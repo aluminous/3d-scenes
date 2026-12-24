@@ -1,6 +1,6 @@
-//! No sheet's camera ever comes so close to a wall that the page would cut into it, however far somebody leans.
+//! No sheet's camera ever comes so close to a wall that the page would cut into it, however far somebody leans. Birds fly in the open too.
 mod walls;
-use unfinished_city_core::{city::Site, grove::Table, math::*, sheets::*, stage::LEAN};
+use unfinished_city_core::{city::Site, flocks::Round, grove::Table, math::*, sheets::*, stage::LEAN};
 use walls::*;
 
 /// Metres that have to stay free around the eye: the corners of the page are drawn from up to 1.3 m away.
@@ -34,5 +34,17 @@ fn there_is_room_to_lean() {
         }
         println!("{}: at least {:.1} m, after {:.0} s", sheet.name, tightest.0.min(hypot(LEAN)), tightest.1);
         assert!(tightest.0 > FREE, "{}: {:.2} m from a wall after {:.1} s", sheet.name, tightest.0, tightest.1);
+    }
+}
+
+#[test]
+fn flocks_have_room_to_fly() {
+    let site = Site::new(7);
+    let walls = Walls::new(&Table::new(&site.b.plots, &site.b.r));
+    for (sheet, round) in SHEETS.iter().zip(Round::all()) {
+        let free = |i: usize| nearest(&walls.around(round.at(i as f64 / 128.0 * TAU), round.wide), [0.0; 3]).min(round.wide);
+        let tightest = (0..128).map(free).fold(f64::INFINITY, f64::min);
+        println!("{}: a flock {:.0} m wide has at least {tightest:.0} m to every side", sheet.name, round.wide);
+        assert!(tightest > round.wide * 0.6, "{}: {tightest:.1} m", sheet.name);
     }
 }

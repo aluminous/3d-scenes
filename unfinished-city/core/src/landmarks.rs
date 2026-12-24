@@ -1,5 +1,5 @@
 //! The places you would fly across the city to see.
-use crate::{builder::*, city::*, math::*, plan::*};
+use crate::{builder::*, city::*, clocks::HUB, math::*, plan::*};
 use Skin::*;
 
 impl Site {
@@ -473,8 +473,9 @@ impl Site {
             let lines = |k: usize| if k > 0 { ink(0.85, 14.0) } else { None };
             self.b.grid(&pts, 27, 3, Look { skin: White, size: 9.0, line_k: Some(&lines), ..USUAL });
             for hand in [[0.9, 1.9], [-2.2, 0.8]] {
-                self.b.line(f.at(0.0, 0.0, 0.7), f.at(hand[0], hand[1], 0.7), 0.95, 6.0, line::POLY);
+                self.b.line(f.at(HUB[0], HUB[1], HUB[2]), f.at(hand[0], hand[1], HUB[2]), 0.95, 6.0, line::POLY);
             }
+            self.clocks.push(f);
         }
     }
 

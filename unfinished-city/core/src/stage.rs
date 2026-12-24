@@ -1,6 +1,7 @@
 //! What happens on the board: which sheet lies there, how much of it is drawn, where the eye is and how it moves on.
 use crate::{
     city::Site,
+    clocks::Clocks,
     engine::{Engine, Page},
     grove::Table,
     math::*,
@@ -97,6 +98,7 @@ pub struct Stage {
     tour: Tour,
     traffic: Traffic,
     moment: Moment,
+    clocks: Clocks,
     fit: Fit,
     sheet: usize,
     next: usize,
@@ -153,14 +155,15 @@ impl Stage {
     /// Builds the city, which takes a moment. `calm` shows finished sheets that change only when asked to.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, sheet: usize, calm: bool) -> Self {
         let mut site = Site::new(7);
-        let table = Table::new(&site.b.plots, &site.b.r);
-        let traffic = site.traffic();
+        let mut table = Table::new(&site.b.plots, &site.b.r);
+        let (clocks, traffic) = (Clocks::new(&site.clocks, &mut table), site.traffic());
         let tour = Tour::new(site); // that was the last use of the plots, which are large
         let mut stage = Stage {
             engine: Engine::new(device, queue, format, table),
             tour,
             traffic,
             moment: Moment::default(),
+            clocks,
             fit: Fit { size: [2, 2], px: 1.0, margin: [0.0; 4], spare: 1.0 },
             sheet: 0,
             next: sheet % SHEETS.len(),
@@ -290,6 +293,13 @@ impl Stage {
     pub fn night(&self) -> bool {
         self.night
     }
+    /// Has the clocks of the station show the right time, from 0 to 24.
+    pub fn tell_time(&mut self, hour: f64) {
+        for (hand, end) in self.clocks.show(hour) {
+            self.engine.redirect(hand, end);
+            self.drew = None; // a sheet that is held still has to be drawn once more
+        }
+    }
     /// Moves the sun on by a fixed step.
     pub fn move_sun(&mut self) {
         let from = self.sun[0];
@@ -311,6 +321,11 @@ impl Stage {
         if self.drew.is_none() {
             self.border.now = self.border.to;
         }
+    }
+    /// Lets the great flocks of birds out, or leaves them out, as in the first version of the scene.
+    pub fn set_flocks(&mut self, on: bool) {
+        self.engine.flocks.out = on;
+        self.drew = None;
     }
     /// Turns the head, by radians across and up.
     pub fn look(&mut self, across: f64, up: f64) {

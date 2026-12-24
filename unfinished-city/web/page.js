@@ -238,7 +238,8 @@ function loop(now) {
   if (!board || document.hidden) { last = now; return; } /* there is no board while the graphics card is away */
   if (board.boils) { const k = Math.floor(now / 83.4); if (k === leaf) return; leaf = k; } /* a flip-book has twelve leaves a second */
   if (touch && now - last < 10.5) return; /* sixty a second is plenty in the hand, and keeps it cool */
-  const ms = now - last; last = now;
+  const ms = now - last, time = new Date(); last = now;
+  board.tell_time(time.getHours() + time.getMinutes() / 60 + 0.001); /* whole minutes, safe from rounding */
   step(Math.min(ms, 120) / 1000);
   if (fit.fresh) resize();
   if (board.still()) { pace.times.length = 0; return; }

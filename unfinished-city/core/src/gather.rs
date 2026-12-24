@@ -13,6 +13,15 @@ pub enum Order {
     /// One order for good: strokes lie over each other.
     Fixed,
 }
+/// The top of a group's number: which copy of the tile it is in, row by row and column by column.
+fn which(i: i32, j: i32) -> u32 {
+    (i as u32) << 22 | (j as u32) << 25
+}
+/// The same for the copy that is so many tiles away from the first.
+pub fn copy_of(eye: V3, tile: P2) -> u32 {
+    let own = |x: f64| (x / P).floor();
+    which((tile[0] - own(eye[0])) as i32 + TILES, (tile[1] - own(eye[2])) as i32 + TILES)
+}
 /// What to look for.
 pub struct Search<'a> {
     pub eye: V3,
@@ -133,7 +142,7 @@ impl Kind {
                         Order::Near => w,
                         Order::Far => reach(&s.along, &lo, &hi, true) + away,
                     };
-                    found.push((step(far), (first + n.leaf as usize * each) as u32 | (i as u32) << 22 | (j as u32) << 25));
+                    found.push((step(far), (first + n.leaf as usize * each) as u32 | which(i, j)));
                 }
                 a += 1;
             }

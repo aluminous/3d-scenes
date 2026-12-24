@@ -135,6 +135,10 @@ impl Board {
     pub fn loosen(&mut self) -> bool {
         self.stage.loosen()
     }
+    /// Tells the clocks in the city what time it is, from 0 to 24.
+    pub fn tell_time(&mut self, hour: f64) {
+        self.stage.tell_time(hour);
+    }
     pub fn move_sun(&mut self) {
         self.stage.move_sun();
     }
@@ -165,6 +169,10 @@ impl Board {
     #[wasm_bindgen(setter)]
     pub fn set_boils(&mut self, on: bool) {
         self.stage.boils = on;
+    }
+    #[wasm_bindgen(setter)]
+    pub fn set_flocks(&mut self, on: bool) {
+        self.stage.set_flocks(on);
     }
     #[wasm_bindgen(getter)]
     pub fn night(&self) -> bool {

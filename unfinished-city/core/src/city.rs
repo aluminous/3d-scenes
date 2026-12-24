@@ -159,6 +159,8 @@ pub struct Site {
     /// The road down to the Gate and the unfinished span, which cameras follow.
     pub approach: Deck,
     pub span: Deck,
+    /// The clocks of the station.
+    pub clocks: Vec<Frame>,
     /// Where roads end in mid-air, half their width there and how deep they are.
     seals: Vec<(Frame, f64, f64)>,
 }
@@ -168,7 +170,8 @@ impl Site {
         let none = || Deck::new([0.0; 3], [0.0, 0.0, 1.0]);
         let (b, r) = (Builder::new(P, 8, seed), Rng::new(seed));
         let (approach, span) = (none(), none());
-        let mut site = Site { b, r, seed, blocks: Default::default(), rails: vec![], vents: vec![], approach, span, seals: vec![] };
+        let (blocks, rails, vents, clocks, seals) = Default::default();
+        let mut site = Site { b, r, seed, blocks, rails, vents, approach, span, clocks, seals };
         site.part(1);
         site.walls();
         site.part(2);

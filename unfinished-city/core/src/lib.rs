@@ -1,7 +1,9 @@
 //! The unfinished city: a drawing of a city without end.
 pub mod builder;
 pub mod city;
+mod clocks;
 pub mod engine;
+pub mod flocks;
 mod gather;
 mod gpu;
 pub mod grove;

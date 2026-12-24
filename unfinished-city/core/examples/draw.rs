@@ -4,7 +4,7 @@
 //!
 //! The size is that of the page on its screen and the pixels to a point. A view is a sheet, the seconds spent on it, and perhaps `n` for
 //! night and `d` with how far it is drawn. With MOVE=30 the picture is the last of so many frames in motion, and the time that each took
-//! is printed. DETAIL=1.5 leaves out more small things, as on a phone.
+//! is printed. DETAIL=1.5 leaves out more small things, as on a phone, and FLOCKS=0 the birds that the first version did not have.
 mod easel;
 use easel::Easel;
 use std::{env, fs, time::Instant};
@@ -35,6 +35,7 @@ fn main() {
     let pixels = [w, h].map(|x| (x * dense) as u32);
     let spare = number("DETAIL").unwrap_or(if w.min(h) < 560.0 { 1.5 } else { 1.0 });
     stage.resize(Fit { size: pixels, px: dense * unit, margin: margin.map(|m| m / unit), spare });
+    stage.set_flocks(number("FLOCKS") != Some(0.0));
     let to = easel.page(pixels);
 
     fs::create_dir_all(&folder).unwrap();

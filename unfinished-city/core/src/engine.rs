@@ -1,6 +1,9 @@
 //! Draws one sheet per frame: surfaces, then how closed in everything is, then haze, then ink, and the page that they make together.
 //! The city is a tile that repeats, so one can fly for ever.
-use crate::{gather::*, gpu::*, grove::*, lens::*, materials, math::*, plan::P, sheets::Camera, sunlight::Sunlight, traffic::*, veil::*};
+use crate::{
+    flocks::Flocks, gather::*, gpu::*, grove::*, lens::*, materials, math::*, plan::P, sheets::Camera, sunlight::Sunlight, traffic::*,
+    veil::*,
+};
 use bytemuck::{Pod, Zeroable};
 use std::sync::{
     atomic::{AtomicU8, Ordering},
@@ -18,6 +21,7 @@ const TILES: &str = wgsl!("common" "whole" "tiles");
 const AROUND: &str = wgsl!("whole" "around");
 const CORNERS: &str = wgsl!("common" "normals" "rays" "whole" "corners");
 const HAZE: &str = wgsl!("common" "rays" "whole" "haze");
+const FLOCK: &str = wgsl!("common" "flock");
 const PIECES: &str = wgsl!("common" "table" "stroke" "pieces");
 const LINES: &str = wgsl!("common" "table" "card" "places" "stroke" "lines");
 const PEOPLE: &str = wgsl!("common" "table" "card" "people");
@@ -73,8 +77,8 @@ struct Frame {
 
 /// More stretches of strokes than any page shows.
 const MOST_PIECES: usize = 1 << 17;
-/// More groups of one kind than any view shows.
-const MOST: usize = 1 << 16;
+/// More groups of one kind than any view shows, and as many as one pass may look through.
+const MOST: usize = 65535;
 
 /// One kind of thing that the city is made of, and what is drawn of it now.
 struct Layer {
@@ -210,8 +214,10 @@ pub struct Engine {
     pieces: Buffer,
     tally: Buffer,
     fleet: Fleet,
+    pub flocks: Flocks,
     /// Four corners after four, as two triangles each.
     quads: Buffer,
+    table: Buffer,
     city: BindGroup,
     frame: Buffer,
     see_frame: BindGroup,
@@ -365,8 +371,9 @@ impl Engine {
         let most = fleet.models.iter().map(|m| m.strokes[1] as usize).fold(WINGS.max(MANY), usize::max) as u16;
         // each half of a face begins with a corner of its own, which tells the two apart
         let quads: Vec<u16> = (0..most).flat_map(|i| [0, 1, 2, 2, 3, 0].map(|k| i * 4 + k)).collect();
-        let city = gpu.filled(BufferUsages::STORAGE, bytemuck::cast_slice(&table.rows));
-        let city = gpu.bind(&rows, vec![city.as_entire_binding()]);
+        let rows_of_city = gpu.filled(BufferUsages::STORAGE, bytemuck::cast_slice(&table.rows));
+        let city = gpu.bind(&rows, vec![rows_of_city.as_entire_binding()]);
+        let flocks = Flocks::new(&gpu, &see_all, FLOCK, &rows_of_city);
         let frame = gpu.buffer(BufferUsages::UNIFORM | BufferUsages::COPY_DST, size_of::<Frame>() as u64);
         let see_frame = gpu.bind(&see_all, vec![frame.as_entire_binding()]);
         let size = [64, 64];
@@ -386,6 +393,8 @@ impl Engine {
             gpu,
             sunlight,
             fleet,
+            flocks,
+            table: rows_of_city,
             city,
             frame,
             see_frame,
@@ -412,6 +421,11 @@ impl Engine {
             let lists = [&self.faces.groups, &self.strokes.groups, &self.pieces, &self.tally];
             self.targets = Targets::new(&self.gpu, &self.layouts, &self.materials, &self.sunlight, lists, size, px);
         }
+    }
+    /// Has a stroke of the city, given by its first row, end somewhere else.
+    pub fn redirect(&self, row: usize, end: V3) {
+        // three numbers for where it begins come first
+        self.gpu.queue.write_buffer(&self.table, row as u64 * 16 + 12, bytemuck::cast_slice(&end.map(|x| x as f32)));
     }
     /// The longest side that a page can have.
     pub fn largest(&self) -> u32 {
@@ -461,7 +475,12 @@ impl Engine {
         look(&mut self.people, 1, 2.19, Order::Near);
         look(&mut self.green, 0, 2.99, Order::Near);
         self.fleet.look(gpu, now, &view, &planes, veil);
+        // birds go after all other strokes
+        let mut birds = self.flocks.look(gpu, page.time, &view, &planes, veil);
+        birds.truncate(MOST - self.strokes.count);
+        gpu.queue.write_buffer(&self.strokes.groups, self.strokes.count as u64 * 4, bytemuck::cast_slice(&birds));
         self.tell(&view, page, now);
+        self.flocks.fly(&mut encoder, &self.see_frame);
 
         self.surfaces(&mut encoder);
         let t = &self.targets;
@@ -469,7 +488,7 @@ impl Engine {
         let asks = self.asked.is_none() && (!slow || self.beat & 1 == 1 || self.veil.is_none());
         let asked = asks.then(|| self.ask(&mut encoder, view));
         self.whole(&mut encoder, &self.pipelines.around, &t.see_around, &t.around);
-        self.sort_out(&mut encoder);
+        self.sort_out(&mut encoder, self.strokes.count + birds.len());
         self.whole(&mut encoder, &self.pipelines.corners, &t.see_tiles, &t.corners);
         self.whole(&mut encoder, &self.pipelines.haze, &t.see_haze, &t.haze);
         self.ink(&mut encoder, now.wings.len().min(WINGS));
@@ -569,7 +588,7 @@ impl Engine {
     }
 
     /// Finds the stretches of strokes that may show.
-    fn sort_out(&self, encoder: &mut CommandEncoder) {
+    fn sort_out(&self, encoder: &mut CommandEncoder, groups: usize) {
         let none: [u32; 6] = [MANY as u32 * 6, 0, 0, 0, 0, 0];
         self.gpu.queue.write_buffer(&self.tally, 0, bytemuck::bytes_of(&none));
         let mut pass = encoder.begin_compute_pass(&Default::default());
@@ -577,7 +596,7 @@ impl Engine {
         pass.set_bind_group(0, &self.see_frame, &[]);
         pass.set_bind_group(1, &self.city, &[]);
         pass.set_bind_group(2, &self.targets.see_pieces, &[]);
-        pass.dispatch_workgroups(self.strokes.count as u32, 1, 1);
+        pass.dispatch_workgroups(groups as u32, 1, 1);
     }
 
     /// Strokes, and the crowd over them.

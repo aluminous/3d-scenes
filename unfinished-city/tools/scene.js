@@ -24,6 +24,7 @@ const FIRST = () => {
       Object.assign(S, { phase: 'on', draw: 9, t: seconds, world: 9 + seconds, open: 1, idle: 0, hold, night });
       S.flip = E.boil = false; E.night = night ? 1 : 0; E.rule = 1.1; step(1 / 30);
     },
+    plain() {}, /* leaves out what only the port has */
     step: (seconds) => step(seconds),
     paint: () => UC.app.paint(),
     painted: () => painted,
@@ -83,6 +84,7 @@ const PORT = () => {
     pose(sheet, seconds, { night = false, hold = true } = {}) {
       board.night = night; board.boils = false; board.show(sheet, seconds, 9); board.holds = hold; board.step(1 / 30, 0, 0, 0, false);
     },
+    plain() { board.flocks = false; },
     step: (seconds) => board.step(seconds, 0, 0, 0, false),
     paint: () => board.draw(),
     painted: () => painted,

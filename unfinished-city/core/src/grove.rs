@@ -1,6 +1,6 @@
 //! The whole city as one table of numbers: faces first, then strokes, people and leaves, each kind cut into groups of 64 that lie
 //! close together, with a tree over the groups so that whole districts can be passed over at once.
-use crate::{builder::*, math::*};
+use crate::{builder::*, flocks, math::*};
 use bytemuck::{cast, Pod, Zeroable};
 
 /// Things in a group.
@@ -10,6 +10,7 @@ pub const MANY: usize = 64;
 pub type Row = [u32; 4];
 
 pub struct Table {
+    /// The last `flocks::ROWS` of them are for birds.
     pub rows: Vec<Row>,
     pub faces: Grove,
     pub strokes: Grove,
@@ -77,7 +78,7 @@ impl Table {
         }
         // room for everything from the start: growing would take twice the memory, and a web page never gives any back
         let others: usize = plots.iter().map(|k| k.strokes.len() + k.people.len() + k.green.len()).sum();
-        let mut rows = Vec::with_capacity((quads.len() * 8 + others * 2) / 32 * 33);
+        let mut rows = Vec::with_capacity((quads.len() * 8 + others * 2) / 32 * 33 + flocks::ROWS);
         let faces = Grove::plant::<8>(&things, &mut rows, |i| {
             let texels = |c: &Corner| {
                 let w: [u32; 7] = cast(*c);
@@ -128,7 +129,23 @@ impl Table {
             let place = [p[0], p[1], p[2], *size].map(|x| (x as f32).to_bits());
             [place, [u32::from_le_bytes([*kind, luck[0], luck[1], 0]), 0, 0, 1]]
         });
+        rows.resize(rows.len() + flocks::ROWS, [0; 4]);
         Table { rows, faces, strokes, people, green }
+    }
+
+    /// The first rows of all strokes that begin exactly there. Their groups are given room for them to turn about that point.
+    pub fn strokes_from(&mut self, hub: V3, reach: f64) -> Vec<usize> {
+        let (hub, Grove { first, each, groups, nodes, .. }) = (hub.map(|x| x as f32), &mut self.strokes);
+        let begins = |row: &usize| self.rows[*row][..3] == hub.map(f32::to_bits);
+        let found: Vec<usize> = (*first..*first + *groups * *each).step_by(2).filter(begins).collect();
+        for row in &found {
+            let leaf = nodes.iter().position(|n| n.leaf == ((row - *first) / *each) as i32).unwrap();
+            for n in nodes[..=leaf].iter_mut().enumerate().filter_map(|(i, n)| (i == leaf || n.skip as usize > leaf).then_some(n)) {
+                n.lo = std::array::from_fn(|x| n.lo[x].min(hub[x] - reach as f32));
+                n.hi = std::array::from_fn(|x| n.hi[x].max(hub[x] + reach as f32));
+            }
+        }
+        found
     }
 }
 

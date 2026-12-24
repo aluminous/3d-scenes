@@ -120,6 +120,7 @@ impl Wallpaper {
 
     fn obey(&mut self, input: &Input) {
         let s = &mut self.stage;
+        s.tell_time(within(input.hour, 0.0, 24.0));
         s.set_night(input.black());
         s.set_day(input.sun(), input.dt == 0.0);
         s.set_border(input.border());
