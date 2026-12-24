@@ -23,13 +23,22 @@ pub const FOUNTAIN_CORNERS: u32 = 4680;
 const FORMAT: TextureFormat = TextureFormat::Rg8Unorm;
 const TEXELS: u32 = 512;
 
-/// What a tree is to shaders/petals.wgsl: 1 for a cherry, 0 for a plane tree. Nothing falls from the others.
-pub fn sheds(kind: Kind) -> Option<f32> {
+/// What a tree is to shaders/petals.wgsl: 1 for a cherry, 0 for a plane tree. Nothing falls from the others, nor from plane
+/// trees that are still green. `loses_any` in the shader has the last word on those.
+pub fn sheds(kind: Kind, seed: f32) -> Option<f32> {
     match kind {
         Kind::Cherry0 | Kind::Cherry1 => Some(1.),
-        Kind::Plane0 | Kind::Plane1 | Kind::Plane2 => Some(0.),
+        Kind::Plane0 | Kind::Plane1 | Kind::Plane2 if rand1(seed * 17.3 + 3.) > 0.899 => Some(0.),
         _ => None,
     }
+}
+
+/// The same as in shaders/common.wgsl, but for the last digits.
+fn rand1(x: f32) -> f32 {
+    let mut p = (x * 0.1031).fract();
+    p *= p + 33.33;
+    p *= p + p;
+    p.fract()
 }
 
 /// How much lies where. It covers the same part of the city as the map of heights and is drawn together with it.

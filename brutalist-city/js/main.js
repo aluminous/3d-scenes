@@ -100,7 +100,7 @@ function loop(now) {
   requestAnimationFrame(loop); const raw = prev ? now - prev : 16; prev = now; if (document.hidden) return;
   // fewer pixels when it gets too slow. After a while without trouble it tries more again, and waits longer after a try that failed
   if (raw < 250) { ema += (raw - ema) * .06; calm += raw; if (calm > 1800) {
-    if (ema > 25 && scale > .5) { scale = Math.max(.5, scale * .85); if (tried) patience *= 2; tried = false; calm = 0; ema = 18; } else if (ema < 17.6 && scale < 1 && calm > patience) { scale = Math.min(1, scale / .85); tried = true; calm = 0; } } }
+    if (ema > 25 && scale > .5) { scale = Math.max(.5, scale * .85); if (tried) patience *= 2; tried = false; calm = 0; ema = 18; } else if (ema < 20.5 && scale < 1 && calm > patience) { scale = Math.min(1, scale / .85); tried = true; calm = 0; } } }
   size(); tick(Math.min(.05, raw / 1000)); if (R.frame % 12 === 0) hud();
 }
 

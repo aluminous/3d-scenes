@@ -102,7 +102,7 @@ float fint(float y0,float dy,float t){float a=dy*t;float r=0.;for(int i=0;i<2;i+
 `;
 export const LIGHT_FS = (tex) => HEAD + `const float uTexel=${(1 / tex).toFixed(8)};` + GEO + SKYLIB + SHADOW + HFIELD + VN + FOGLIB + `
 in vec2 vT; out vec4 o; uniform sampler2D uG0,uG1,uG2,uAO,uClouds,uPano,uIrr,uHist; uniform vec3 uLightDir,uLightCol,uGround; uniform mat4 uPrevVP; uniform vec3 uCamD;
-uniform float uWet,uRain,uSnow,uStars,uDisc,uCShadow; uniform vec3 uLampIn,uAmbK,uFogTint; uniform float uCool; bool ins=false;
+uniform float uWet,uRain,uSnow,uStars,uDisc,uCShadow; uniform vec3 uLampIn,uAmbK,uFogTint; uniform float uCool,uReset; bool ins=false;
 vec3 pano(vec3 d,float l){return textureLod(uPano,vec2(atan(d.x,d.z)/(2.*PI)+.5,asin(clamp(d.y,-1.,1.))/PI+.5),l).rgb;}
 vec3 irr(vec3 n){vec3 c=textureLod(uIrr,vec2(atan(n.x,n.z)/(2.*PI)+.5,asin(clamp(n.y,-1.,1.))/PI+.5),0.).rgb;return mix(c,lum(c)*vec3(.92,1.01,1.15),uCool);}
 vec2 ripple(vec2 p,float t){vec2 g=vec2(0);for(int k=0;k<2;k++){vec2 q=p*(k==0?2.1:3.3)+float(k)*7.7,c=floor(q);vec2 h=h22(c);float ph=fract(t*(.7+h.x*.5)+h.y);vec2 v=q-c-.5-(h-.5)*.4;float d=length(v),w=(d-ph*.5)*34.;g+=v/max(d,1e-3)*sin(w)*exp(-w*w*.06)*(1.-ph)*step(d,.5);}return g;}
@@ -118,7 +118,7 @@ vec3 reflectCity(vec3 p,vec3 r,float ro,float j,float skyV){
  vec3 fb;if(ins)fb=irr(vec3(0,1,0))*uAmbK*.10+uLampIn*.10;else{float s=2.*pow(1.25,j),h=0.,hd=900.;for(int i=0;i<24&&h<1.;i++){vec3 q=p+r*s;h=max(h,sat((topH(q.xz)-q.y-uTopM.w)/(.05*s)+.5));if(h>.5)hd=min(hd,s);s*=1.25;}
   vec3 sky=pano(vec3(r.x,max(r.y,.02),r.z),ro*6.);vec3 fr=normalize(vec3(-r.x,.12,-r.z));vec3 w=irr(fr)*.2+uLightCol*max(0.,dot(fr,uLightDir))*.035;fb=mix(sky,w,r.y<-.02?1.:h);
   fb=mix(fb,mix(uCloudAmb*.62,skyLUT(normalize(vec3(r.x,.06,r.z)))*uFogTint,.5),1.-exp(-fint(p.y+uCam.y,max(r.y,.01),hd)*.8));}
- if(ok){vec4 c=uPrevVP*vec4(hit+uCamD,1);vec2 u=c.xy/c.w*.5+.5;vec2 f=smoothstep(vec2(0),vec2(.09),u)*smoothstep(vec2(0),vec2(.09),1.-u);if(c.w>0.)return mix(fb,min(textureLod(uHist,u,0.).rgb,vec3(40.)),f.x*f.y);}
+ if(ok&&uReset<.5){vec4 c=uPrevVP*vec4(hit+uCamD,1);vec2 u=c.xy/c.w*.5+.5;vec2 f=smoothstep(vec2(0),vec2(.09),u)*smoothstep(vec2(0),vec2(.09),1.-u);if(c.w>0.)return mix(fb,min(textureLod(uHist,u,0.).rgb,vec3(40.)),f.x*f.y);}
  return fb;}
 void main(){ivec2 px=ivec2(gl_FragCoord.xy);float dz=texelFetch(uDepth,px,0).r;vec3 p=relAt(vT,dz);vec3 V=normalize(p);
  if(dz>=1.){vec3 c=skyLUT(V);vec4 k=textureLod(uClouds,vT,0.);

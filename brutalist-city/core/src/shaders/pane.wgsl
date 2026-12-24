@@ -38,7 +38,7 @@ fn paint_pane(in: PaneCorner) -> @location(0) vec4f {
         let h = saturate(dot(n, normalize(frame.light - v)));
         let a = 0.0050;
         let d = h * h * (a * a - 1.0) + 1.0;
-        c += min(a * a / (PI * d * d) * 0.25 * share, 24.0) * sunny * soft_light(in.p, n, turn) * frame.light_color;
+        c += min(a * a / (PI * d * d) * 0.25 * share, 24.0) * sunny * soft_light(in.p, n, n, turn) * frame.light_color;
     }
     let clear = exp(-fog_depth(frame.camera.y, v.y, length(in.p)));
     return vec4f(c * clear, (1.0 - 0.84 * (1.0 - share)) * clear);

@@ -4,6 +4,7 @@
 struct Spot {
     p: vec3f,           // relative to the camera
     v: vec3f,           // direction from the camera
+    plane: vec3f,       // which way the surface faces there, without its bumps
     away: f32,
     world: vec3f,       // comes round every 3072 m, and every size of a cell of noise below divides that
     flat_at: vec2f,     // on the ground
@@ -280,7 +281,7 @@ fn reflected(p: vec3f, r: vec3f, m: Surface, turn: f32) -> vec3f {
     let hit = seen_in_picture(p, r, turn);
     var share = 0.0;
     var uv = vec2f(0.0);
-    if hit.w > 0.0 {
+    if hit.w > 0.0 && frame.restart < 0.5 {
         let c = frame.last_view * vec4f(hit.xyz + frame.camera_step, 1.0);
         if c.w > 0.0 {
             uv = c.xy / c.w * 0.5 + 0.5;
@@ -343,9 +344,9 @@ fn sun_reaches(m: Surface, s: Spot, facing: f32) -> f32 {
     }
     var lit = 0.0;
     if m.kind == LEAF {
-        lit = soft_light(s.p, m.normal * 0.2, s.turn);
+        lit = soft_light(s.p, m.normal * 0.2, frame.light, s.turn);
     } else if facing >= 0.0 {
-        lit = soft_light(s.p, m.normal, s.turn);
+        lit = soft_light(s.p, m.normal, s.plane, s.turn);
     }
     if lit <= 0.0 {
         return 0.0;
@@ -404,6 +405,7 @@ fn paint_light(in: Full) -> @location(0) vec4f {
     var s: Spot;
     s.p = position_at(in.uv, depth);
     s.v = normalize(s.p);
+    let plane = normalize(cross(dpdx(s.p), dpdy(s.p)));
     if depth >= 1.0 {
         return vec4f(sky_behind(s.v, in.uv), 1.0);
     }
@@ -421,6 +423,9 @@ fn paint_light(in: Full) -> @location(0) vec4f {
     m.sky_indoors = shape.w - INDOORS;
     m.kind = select(shape.w, INDOORS, m.indoors);
 
+    // where an edge runs between the pixels, their places do not tell which way the surface faces
+    let facing_us = plane * -sign(dot(plane, s.v));
+    s.plane = select(m.normal, facing_us, dot(facing_us, m.normal) > 0.7);
     s.away = length(s.p);
     s.world = s.p + frame.camera;
     s.flat_at = s.world.xz;

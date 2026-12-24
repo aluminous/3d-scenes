@@ -26,7 +26,7 @@ use crate::gait;
 use crate::kinds::Kind;
 use crate::life::{Beam, Mover};
 use crate::math::{Vec3, modulo, v3};
-use crate::path::wrap;
+use crate::path::{waves, wrap};
 use crate::people::{self, item};
 use crate::props;
 use crate::stretch::Key;
@@ -494,6 +494,7 @@ impl Renderer {
             fine: fine as f32,
             lamps: lamps.len() as f32,
             bounced,
+            waves: waves(eye.z).map(|v| v as f32),
             lawns: {
                 let [x, z, size] = self.grass.place(eye);
                 [x, z, size, self.quality.rain].map(|v| v as f32)
@@ -508,6 +509,7 @@ impl Renderer {
         queue.write_buffer(self.screen.lamps(), 0, bytemuck::cast_slice(&lamps));
         let bytes: &[u8] = bytemuck::cast_slice(&instances);
         if bytes.len() as u64 > self.instances.size() {
+            self.instances.destroy();
             self.instances = self.gpu.buffer("instances", BufferUsages::VERTEX, bytes.len() as u64 * 3 / 2 / 4 * 4);
         }
         queue.write_buffer(&self.instances, 0, bytes);
@@ -899,7 +901,7 @@ fn thing(p: &crate::builder::Prop, at: Vec3) -> Instance {
 
 /// A tree that something falls from, for shaders/petals.wgsl.
 fn shedding(p: &crate::builder::Prop, at: Vec3, shown: f64) -> Option<Instance> {
-    let sort = petals::sheds(Kind::ALL[p.kind as usize]).filter(|_| p.light[0] < 0.)?;
+    let sort = petals::sheds(Kind::ALL[p.kind as usize], p.seed).filter(|_| p.light[0] < 0.)?;
     let mut i = thing(p, at);
     (i[7], i[10]) = (sort, shown as f32);
     Some(i)

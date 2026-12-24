@@ -11,6 +11,7 @@ struct Slice {
 @group(1) @binding(30) var<storage, read_write> points: array<vec4f>;
 @group(1) @binding(31) var<uniform> slices: array<Slice, 64>;
 @group(1) @binding(32) var grid: texture_storage_3d<rgba16float, write>;
+@group(1) @binding(33) var<storage, read> before: array<vec4f>; // `points` as they were when all this began
 
 const RAYS = 32;
 /// How much light concrete throws back, and the ground.
@@ -27,11 +28,11 @@ fn free_place(p: vec3f) -> vec4f {
     if !filled(p) {
         return vec4f(p, 1.0);
     }
-    let to_street = select(1.0, -1.0, p.x + frame.camera.x > 0.0);
+    let to_street = select(1.0, -1.0, p.x > street_at(p.z));
     for (var i = 1; i <= 4; i++) {
         let r = f32(i) * 2.4;
         for (var k = 0; k < 4; k++) {
-            let way = select(vec2f(0.0, f32(k) * 2.0 - 3.0), vec2f(to_street * (1.0 - f32(k)), 0.0), (k & 1) == 0);
+            let way = select(vec2f(0.0, f32(k) - 2.0), vec2f(to_street * (1.0 - f32(k)), 0.0), (k & 1) == 0);
             let q = p + vec3f(way.x, 0.0, way.y) * r;
             if !filled(q) {
                 return vec4f(q, 1.0);
@@ -47,7 +48,7 @@ fn thrown_before(p: vec3f, n: vec3f) -> f32 {
     if any(at.yz < vec2f(0.0)) || any(at.yz >= vec2f(1.0)) {
         return 0.0;
     }
-    let point = points[number_of_point(vec3u(vec3f(fract(at.x), at.yz) * POINTS))];
+    let point = before[number_of_point(vec3u(vec3f(fract(at.x), at.yz) * POINTS))];
     return max(dot(point.xyz, n) + point.w, 0.0);
 }
 
@@ -91,7 +92,7 @@ fn light_along(p: vec3f, way: vec3f) -> f32 {
 fn throw_back(@builtin(global_invocation_id) id: vec3u) {
     let slice = slices[id.z];
     let at = (vec2f(id.xy) + 0.5) * POINTS_APART + GRID_FROM;
-    let place = free_place(vec3f(at.y - frame.camera.x, at.x - frame.camera.y, slice.at));
+    let place = free_place(vec3f(at.y + street_at(slice.at), at.x - frame.camera.y, slice.at));
 
     // the usual light where one cannot know better
     let away = normalize(frame.light.xz + 1e-4) * -0.5;

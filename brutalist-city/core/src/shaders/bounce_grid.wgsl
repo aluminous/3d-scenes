@@ -1,17 +1,22 @@
-// A grid of points in the air over the avenue, 6 m apart: 64 along it, 12 up, 24 across. Along the avenue it comes round every
-// 384 m, so a point keeps its place while the camera moves on. Each knows how much light the sunny parts of the street throw to
-// it, relative to that of the sun: w is the average over all directions, xyz twice the average of light times direction. That
-// way dot(xyz, n) + w is what a surface gets that faces n.
+// A grid of points in the air over the avenue, 6 m apart: 64 along it, 12 up, 24 across. It bends with the avenue, and comes
+// round every 384 m, so a point keeps its place while the camera moves on. Each knows how much light the sunny parts of the
+// street throw to it, relative to that of the sun: w is the average over all directions, xyz twice the average of light times
+// direction. That way dot(xyz, n) + w is what a surface gets that faces n.
 
 const POINTS = vec3f(64.0, 12.0, 24.0);
 const POINTS_APART = 6.0;
 /// The lowest and leftmost corner of the grid, in meters from the middle of the street.
 const GRID_FROM = vec2f(-4.0, -72.0);
 
+/// How far to the side of the camera the middle of the street is, `z` meters farther along: `path_x` in path.rs.
+fn street_at(z: f32) -> f32 {
+    return 92.0 * sin(frame.waves.x + z / 318.0) + 30.0 * sin(frame.waves.y + z / 151.0) - frame.camera.x;
+}
+
 /// Where in the grid something is, 0 to 1. `p` is relative to the camera.
 fn place_in_grid(p: vec3f) -> vec3f {
     let along = p.z + frame.camera.z;
-    let rest = vec2f(p.y + frame.camera.y, p.x + frame.camera.x) - GRID_FROM;
+    let rest = vec2f(p.y + frame.camera.y, p.x - street_at(p.z)) - GRID_FROM;
     return vec3f(along, rest) / (POINTS * POINTS_APART);
 }
 

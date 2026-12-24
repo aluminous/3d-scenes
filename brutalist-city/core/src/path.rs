@@ -1,7 +1,7 @@
 //! The route through the city. Everything here depends only on the number of a chunk or on a distance, so the city is
 //! endless and always the same city.
 
-use crate::math::{Vec2, hash, modulo, v2};
+use crate::math::{TAU, Vec2, hash, modulo, v2};
 
 /// How long a chunk is, in meters along the avenue.
 pub const L: f64 = 64.;
@@ -11,6 +11,11 @@ pub const HW: f64 = 19.;
 /// How far the middle of the avenue lies to the side, `z` meters along.
 pub fn path_x(z: f64) -> f64 {
     92. * (z / 318.).sin() + 30. * (z / 151. + 1.3).sin()
+}
+
+/// How far through its two waves the avenue is, in radians: the shaders go on from there, see shaders/bounce_grid.wgsl.
+pub fn waves(z: f64) -> [f64; 2] {
+    [z / 318., z / 151. + 1.3].map(|a| a.rem_euclid(TAU))
 }
 
 /// How fast that changes.
@@ -408,4 +413,21 @@ const WRAP: f64 = 3072.;
 
 pub fn wrap(z: f64) -> f64 {
     modulo(z, WRAP)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `street_at` does in shaders/bounce_grid.wgsl.
+    #[test]
+    fn waves_go_on_from_anywhere() {
+        for z in [-1e6, 0., 95., 2690., 1e7] {
+            let [a, b] = waves(z);
+            for farther in [-190., 0., 200.] {
+                let x = 92. * (a + farther / 318.).sin() + 30. * (b + farther / 151.).sin();
+                assert!((x - path_x(z + farther)).abs() < 1e-6);
+            }
+        }
+    }
 }

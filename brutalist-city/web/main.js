@@ -122,7 +122,7 @@ function adapt(ms) {
     tried = false;
     since = 0;
     usual = 18;
-  } else if (usual < 17.6 && share < 1 && since > patience) {
+  } else if (usual < 20.5 && share < 1 && since > patience) {
     share = Math.min(1, share / 0.85);
     tried = true;
     since = 0;

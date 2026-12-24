@@ -40,7 +40,7 @@ pub struct Bouncer {
 
 impl Bouncer {
     pub fn new(gpu: &Gpu, base: &BindGroupLayout) -> Self {
-        let own = [(30, Holds::Fill), (31, Holds::Slot(LIST)), (32, Holds::FillSpace)];
+        let own = [(30, Holds::Fill), (31, Holds::Slot(LIST)), (32, Holds::FillSpace), (33, Holds::List)];
         let maps = [(10, Holds::DepthLayers), (11, Holds::Compare), (12, Holds::Depth)];
         let layout = gpu.layout("bounce", ShaderStages::COMPUTE, &[&maps[..], &own[..]].concat());
         let module = gpu.module("bounce", wgsl!("common" "frame" "screen" "shadow" "height" "bounce_grid" "bounce"));
@@ -51,6 +51,9 @@ impl Bouncer {
 /// The grid.
 pub struct Bounce {
     pub view: TextureView,
+    /// What the points know, and a copy of it for those that look at others.
+    points: Buffer,
+    before: Buffer,
     group: BindGroup,
     /// Lists of the slices that take a look, one after the other.
     lists: Buffer,
@@ -74,7 +77,8 @@ impl Bounce {
     pub fn new(gpu: &Gpu, program: &Bouncer, [shadows, heights]: [&TextureView; 2], in_light: &Sampler) -> Self {
         let view = gpu.space("bounce", POINTS).create_view(&Default::default());
         let all: u64 = POINTS.iter().map(|n| u64::from(*n)).product();
-        let points = gpu.buffer("points", BufferUsages::STORAGE, all * 16);
+        let points = gpu.buffer("points", BufferUsages::STORAGE | BufferUsages::COPY_SRC, all * 16);
+        let before = gpu.buffer("points before", BufferUsages::STORAGE, all * 16);
         let lists = gpu.buffer("slices", BufferUsages::UNIFORM, LIST * AT_ONCE as u64);
         let group = gpu.bind(
             "bounce",
@@ -86,9 +90,10 @@ impl Bounce {
                 (30, points.as_entire_binding()),
                 (31, slot(&lists, LIST)),
                 (32, BindingResource::TextureView(&view)),
+                (33, before.as_entire_binding()),
             ],
         );
-        Self { view, group, lists, counts: Vec::new(), turns: Turns::NONE, light: Vec3::ZERO }
+        Self { view, points, before, group, lists, counts: Vec::new(), turns: Turns::NONE, light: Vec3::ZERO }
     }
 
     /// Gets ready for a frame, and tells from where to where the grid reaches along the avenue, relative to the camera. `light`:
@@ -116,13 +121,11 @@ impl Bounce {
 
     /// Fills the points that are due.
     pub fn run(&self, gpu: &Gpu, program: &Bouncer, base: &BindGroup, encoder: &mut CommandEncoder) {
-        if self.counts.is_empty() {
-            return;
-        }
-        let mut pass = gpu.work(encoder, "bounce");
-        pass.set_pipeline(&program.pipeline);
-        pass.set_bind_group(0, base, &[]);
         for (round, &count) in self.counts.iter().enumerate() {
+            encoder.copy_buffer_to_buffer(&self.points, 0, &self.before, 0, None);
+            let mut pass = gpu.work(encoder, "bounce");
+            pass.set_pipeline(&program.pipeline);
+            pass.set_bind_group(0, base, &[]);
             pass.set_bind_group(1, &self.group, &[round as u32 * LIST as u32]);
             pass.dispatch_workgroups(POINTS[1] / JOB[0], POINTS[2] / JOB[1], count);
         }

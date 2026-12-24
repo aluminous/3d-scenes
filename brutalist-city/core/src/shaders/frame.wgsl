@@ -78,6 +78,8 @@ struct Frame {
     lamps: f32,                 // how many are lit
     rain_shift: vec2f,          // how far the wind has carried the drops, in meters
     bounced: vec2f,             // from where to where light is known that the street throws back, along the avenue
+    waves: vec2f,               // how far through its two waves the avenue is at the camera, in radians
+    spare: vec2f,
     lawns: vec4f,               // the map of lawns: x and z of its middle, meters across; then the share of the grass to draw
 }
 
