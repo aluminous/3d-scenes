@@ -16,6 +16,8 @@ const LEAVES: f64 = 1.1;
 const DONE: f64 = 9.0;
 /// As far up or down as one can look.
 const STEEP: f64 = 1.25;
+/// A sheet that stays is drawn afresh after so many seconds.
+const LONG: f64 = 600.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -32,6 +34,16 @@ pub struct Stick {
     pub rise: f64,
     pub fast: bool,
 }
+/// How far somebody leans who looks at the sheet from the side: metres to the right and up, and radians to turn right and up.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Lean {
+    pub right: f64,
+    pub up: f64,
+    pub turn: f64,
+    pub nod: f64,
+}
+/// The farthest that a lean may go sideways and up or down: tests/paths.rs makes sure that there is room for it on every sheet.
+pub const LEAN: P2 = [12.0, 3.0];
 /// Something that follows where it is wanted.
 #[derive(Clone, Copy)]
 struct Eased {
@@ -113,6 +125,11 @@ pub struct Stage {
     night: bool,
     /// Every line is drawn again a few times a second.
     pub boils: bool,
+    /// The sheet stays, instead of making room for the next one after a while.
+    pub stays: bool,
+    pub lean: Lean,
+    /// How far the sun stands from where a sheet has it.
+    day: P2,
     /// No motion that was not asked for.
     calm: bool,
     /// What was drawn last, and for how long it has been the same.
@@ -145,7 +162,7 @@ impl Stage {
             traffic,
             moment: Moment::default(),
             fit: Fit { size: [2, 2], px: 1.0, margin: [0.0; 4], spare: 1.0 },
-            sheet,
+            sheet: 0,
             next: sheet % SHEETS.len(),
             phase: if calm { Phase::On } else { Phase::In },
             clock: 0.0,
@@ -165,6 +182,9 @@ impl Stage {
             holds: calm,
             night: false,
             boils: false,
+            stays: false,
+            lean: Lean::default(),
+            day: [0.0; 2],
             calm,
             drew: None,
             settled: 0,
@@ -213,12 +233,22 @@ impl Stage {
             self.clock = (LEAVES * (1.0 - self.drawn / 1.15)).max(0.0);
         }
     }
+    /// Lays a sheet on the board at once, still bare, for when nobody is looking.
+    pub fn begin(&mut self, sheet: usize) {
+        self.next = sheet % SHEETS.len();
+        self.arrive();
+        (self.phase, self.clock, self.drawn, self.ruled) = (Phase::In, 0.0, 0.0, 0.0);
+    }
+    /// Has everything on this sheet been seen?
+    pub fn seen(&self) -> bool {
+        self.phase == Phase::On && self.t > SHEETS[self.sheet].stay
+    }
     /// Lays the next sheet on the board.
     fn arrive(&mut self) {
         (self.sheet, self.t, self.idle) = (self.next, 0.0, 0.0);
         (self.free, self.flies, self.turn) = (None, false, None);
         (self.yaw, self.pitch, self.zoom) = (Eased::at(0.0), Eased::at(0.0), Eased::at(1.0));
-        self.sun = SHEETS[self.sheet].sun;
+        self.sun = self.own_sun();
         self.engine.sunlight.shine(self.sun);
         // the page is bare: nobody sees the world begin again, and numbers stay small
         if self.world > 3600.0 {
@@ -235,8 +265,13 @@ impl Stage {
     /// Draws the sheet again, from so many seconds in.
     fn redraw(&mut self, from: f64) {
         if !self.calm && self.phase != Phase::Out {
+            let from = if self.phase == Phase::In { from.min(self.clock) } else { from };
             (self.phase, self.clock) = (Phase::In, from);
         }
+    }
+    fn own_sun(&self) -> P2 {
+        let ([bearing, height], [on, up]) = (SHEETS[self.sheet].sun, self.day);
+        [bearing + on, height + up]
     }
 
     /* ---------------- controls ---------------- */
@@ -261,9 +296,21 @@ impl Stage {
         let turn = Turn { from, to: self.turn.as_ref().map_or(from, |t| t.to) + 0.95, t: if self.calm { 1.0 } else { 0.0 } };
         self.turn = Some(turn);
     }
+    /// Has the sun stand so far, in bearing and height, from where the sheets have it. From the next sheet on, or at once.
+    pub fn set_day(&mut self, day: P2, at_once: bool) {
+        self.day = day;
+        let sun = self.own_sun();
+        if at_once && sun != self.sun {
+            (self.sun, self.turn) = (sun, None);
+            self.engine.sunlight.shine(sun);
+        }
+    }
     /// Shows or hides the border.
     pub fn set_border(&mut self, on: bool) {
         self.border.to = on as u8 as f64;
+        if self.drew.is_none() {
+            self.border.now = self.border.to;
+        }
     }
     /// Turns the head, by radians across and up.
     pub fn look(&mut self, across: f64, up: f64) {
@@ -292,6 +339,14 @@ impl Stage {
     fn camera(&self) -> Camera {
         let c = self.free.map_or_else(|| self.tour.pose(self.sheet, self.t), |(c, _)| c);
         Camera { yaw: c.yaw + self.yaw.now, pitch: clamp(c.pitch + self.pitch.now, -STEEP, STEEP), ..c }
+    }
+    /// The same, leaning, and with the lens for this page.
+    fn view(&self) -> Camera {
+        let (c, l) = (self.camera(), self.lean);
+        let k = if self.free.is_some() { [0.0; 2] } else { room(self.sheet, c.p[2]) };
+        let [right, up] = [clamp(l.right, -LEAN[0], LEAN[0]) * k[0], clamp(l.up, -LEAN[1], LEAN[1]) * k[1]];
+        let p = add(c.p, [-c.yaw.cos() * right, up, c.yaw.sin() * right]);
+        Camera { p, yaw: c.yaw - l.turn, pitch: clamp(c.pitch + l.nod, -STEEP, STEEP), fov: self.lens(c.fov) }
     }
     /// The lens for this page: a taller one gets a taller lens.
     fn lens(&self, fov: f64) -> f64 {
@@ -375,8 +430,8 @@ impl Stage {
             self.world += dt;
             if self.free.is_none() {
                 self.t += dt * smooth(0.2, 1.1, self.drawn);
-                if self.phase == Phase::On && self.t > SHEETS[self.sheet].stay && self.idle > 25.0 {
-                    self.turn_to(self.sheet + 1);
+                if self.seen() && self.idle > 25.0 && (!self.stays || self.t > LONG) {
+                    self.turn_to(self.sheet + !self.stays as usize);
                 }
             }
         }
@@ -401,16 +456,14 @@ impl Stage {
         }
     }
     pub fn draw(&mut self, to: &wgpu::TextureView) {
-        let (c, page) = (self.camera(), self.page());
-        let c = Camera { fov: self.lens(c.fov), ..c };
+        let (c, page) = (self.view(), self.page());
         self.traffic.at(self.world, &c, &mut self.moment);
         self.engine.draw(to, &c, &page, &self.moment);
         self.drew = Some((c, page, self.sun));
     }
     /// A finished sheet that is held still can be left alone: is the last drawing of it as good as a new one?
     pub fn still(&mut self) -> bool {
-        let c = self.camera();
-        let c = Camera { fov: self.lens(c.fov), ..c };
+        let c = self.view();
         let same = self.holds
             && self.phase != Phase::Out
             && !self.engine.sunlight.busy()

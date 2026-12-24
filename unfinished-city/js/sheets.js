@@ -19,11 +19,13 @@
 
   UC.sheets = (city) => {
     const S = city.sights;
-    /* the clear way through the canyon: over the banners and through the ring, under one bridge, over one train */
-    const wayY = (z) => { z = mod(z, P); return C.wayY(z) + 50 * ease(1165, 1290, z) * (1 - ease(1420, 1640, z)) - 15 * ease(2250, 2360, z) * (1 - ease(2430, 2540, z)) + 11 * ease(3470, 3560, z) * (1 - ease(3620, 3720, z)); };
+    /* the clear way through the canyon: over the banners and through the ring, under one bridge, between the threads of a waterfall, over one train */
+    const hump = (z, a, b, c, d) => ease(a, b, mod(z, P)) * (1 - ease(c, d, mod(z, P)));
+    const wayX = (z) => C.wayX(z) - 16.5 * hump(z, 2730, 2840, 2870, 2980);
+    const wayY = (z) => C.wayY(z) + 50 * hump(z, 1165, 1290, 1420, 1640) - 15 * hump(z, 2250, 2360, 2430, 2540) + 11 * hump(z, 3470, 3560, 3620, 3720);
     /* flying along it, glancing at whatever is worth it */
     const flight = (z) => {
-      const p = [C.wayX(z), wayY(z), z], q = [C.wayX(z + 170), wayY(z + 170), z + 170]; let d = V.norm([q[0] - p[0], (q[1] - p[1]) * 0.55, 170]);
+      const p = [wayX(z), wayY(z), z], q = [wayX(z + 170), wayY(z + 170), z + 170]; let d = V.norm([q[0] - p[0], (q[1] - p[1]) * 0.55, 170]);
       for (const s of S) {
         const w = [s.p[0] - p[0], s.p[1] - p[1], near(s.p[2] - z)]; if (w[2] < s.a || w[2] > s.b) continue;
         const k = s.pull * smooth(s.b, s.b * 0.6, w[2]) * smooth(s.a, s.a + 110, w[2]); d = V.norm(V.lerp(d, V.norm(w), k));

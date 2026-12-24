@@ -78,12 +78,31 @@ fn dolly(a: Camera, b: Camera, over: f64, t: f64) -> Camera {
     let left = (1.0 - t / over).max(0.0);
     a.mix(b, 1.0 - left.powf(1.7) * 0.97 - 0.03 * left)
 }
-/// The clear way through the canyon: over the banners and through the ring, under one bridge, over one train.
-fn clear(z: f64) -> f64 {
-    let z = wrap(z, P);
-    let hump = |up: [f64; 2], down: [f64; 2]| ease(up[0], up[1], z) * (1.0 - ease(down[0], down[1], z));
-    way_y(z) + 50.0 * hump([1165.0, 1290.0], [1420.0, 1640.0]) - 15.0 * hump([2250.0, 2360.0], [2430.0, 2540.0])
-        + 11.0 * hump([3470.0, 3560.0], [3620.0, 3720.0])
+/// The clear way through the canyon: over the banners and through the ring, under one bridge, between the threads of a waterfall,
+/// over one train.
+fn clear(z: f64) -> V3 {
+    let up = 50.0 * hump(z, [1165.0, 1290.0, 1420.0, 1640.0]) - 15.0 * hump(z, [2250.0, 2360.0, 2430.0, 2540.0])
+        + 11.0 * hump(z, [3470.0, 3560.0, 3620.0, 3720.0]);
+    [way_x(z) - 16.5 * hump(z, [2730.0, 2840.0, 2870.0, 2980.0]), way_y(z) + up, z]
+}
+/// Rises to 1 between two places in the canyon, and falls to 0 between two others.
+fn hump(z: f64, [a, b, c, d]: [f64; 4]) -> f64 {
+    ease(a, b, wrap(z, P)) * (1.0 - ease(c, d, wrap(z, P)))
+}
+/// How far the eye of a sheet may lean sideways, and up or down, as a share of the farthest that it ever does.
+pub fn room(sheet: usize, z: f64) -> P2 {
+    let past = |a, b| lerp(0.15, 1.0, ease(a, b, z));
+    let between = 1.0 - 0.5 * hump(z, [2760.0, 2840.0, 2870.0, 2950.0]);
+    match sheet {
+        // first down among the crowd
+        1 => [past(1141.0, 1280.0) * between, past(1141.0, 1280.0)],
+        // first close under the clocks of the station
+        5 => [between, past(2170.0, 2290.0)],
+        // close beside a bridge
+        6 => [0.7, 1.0],
+        8 => [between, 1.0],
+        _ => [1.0; 2],
+    }
 }
 /// A viewpoint given by how far along the canyon, how far across, how high.
 fn stand(z: f64, s: f64, y: f64, yaw: f64, pitch: f64, fov: f64) -> Camera {
@@ -132,7 +151,7 @@ impl Tour {
 
     /// Flying along the canyon, glancing at whatever is worth it.
     fn flight(&self, z: f64) -> Camera {
-        let (p, q) = ([way_x(z), clear(z), z], [way_x(z + 170.0), clear(z + 170.0), z + 170.0]);
+        let (p, q) = (clear(z), clear(z + 170.0));
         let mut d = norm([q[0] - p[0], (q[1] - p[1]) * 0.55, 170.0]);
         for s in &self.sights {
             let ahead = wrap(s.p[2] - z + P / 2.0, P) - P / 2.0;

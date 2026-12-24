@@ -413,8 +413,9 @@ impl Engine {
             self.targets = Targets::new(&self.gpu, &self.layouts, &self.materials, &self.sunlight, lists, size, px);
         }
     }
-    pub fn size(&self) -> [u32; 2] {
-        self.size
+    /// The longest side that a page can have.
+    pub fn largest(&self) -> u32 {
+        self.gpu.device.limits().max_texture_dimension_2d
     }
     /// Metres to the nearest things in the middle of the page, as they were a moment ago.
     pub fn ahead(&self) -> f64 {

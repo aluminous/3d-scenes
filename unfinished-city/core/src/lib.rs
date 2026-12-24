@@ -15,3 +15,4 @@ pub mod stage;
 mod sunlight;
 pub mod traffic;
 mod veil;
+pub mod wallpaper;
