@@ -1,27 +1,40 @@
 # Windy hill
 
-A live hillside in the style of a hand-inked anime background: tall clouds, wind moving through grass, rocks that break in flat slabs, and nine places to see it from, one of them in the air.
+A live hillside in the style of a hand-inked anime background: tall clouds, wind moving through grass, rocks that break in flat slabs, and nine places to see it from, one of them in the air. The hours run from noon over dusk and night to dawn.
 
-WebGL 2, no libraries and no image files: everything is worked out by the page itself. The only thing it loads is a typeface, Klee One from Google Fonts, and it does without if that fails.
+A core in Rust draws it with WebGPU (wgpu). There are no image files and no models: everything is worked out while it loads. Thin shells carry the core: a web page, an Android live wallpaper (`../wallpaper-app/`), and a program that takes pictures without a window.
 
-A port to Rust and WebGPU is under way in `core/` and `native/`: see `PROGRESS.md`. What follows is about the original page.
+It began as a WebGL 2 page in plain JavaScript. That page stays in `parts/` as the reference that the port is measured against. How the port went, what is held back and why: `PROGRESS.md`.
 
 ## Build
 
-`bash parts/build.sh` joins the files in `parts/` into `index.html`, one page that opens as it is. That page is build output, so it is not kept here.
+Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindgen` 0.2.130 and `wasm-opt`.
+
+- `web/build.sh OUT` makes the web page: static files, to be served over http.
+- `cargo run --release -p native -- OUT cliff:place=3,hour=0.6` writes `OUT/cliff.png`. `native/src/main.rs` lists all keys; `frames=10` also measures how long each pass takes.
+- `cargo run --release -p native --bin wallpaper -- check` runs the three calls that the wallpaper app makes, with odd sizes, hours and settings. With `OUT.png` instead of `check` it takes a picture as a phone would show it.
+- `cargo test -p windy-hill` checks what is easily broken unseen: that flights stay above the ground, that no rock reaches out of the ball by which it is left out, and the places and hours of the wallpaper.
+- `tools/compare/compare.sh` takes the same pictures with the page and with the port, on the same software driver, and says how far they differ. `extras=0` leaves out what the page does not have.
+- `bash parts/build.sh` joins the original page into `index.html`.
 
 ## What is where
 
-The number at the front of a file gives its place in the page.
+`core/` has no browser code, no window and no clock of its own.
 
-- `00_head.html` title, buttons, sliders and styles.
-- `10` to `19` the shaders, all collected in the object `S`: shared code, ground and water, rock, grass, trees and far country, sky and clouds, finishing passes, the tarn, flowers, gulls.
-- `20` to `27` the world, worked out in JavaScript at the start: land, colors by hour and the nine places (`VIEWS`), fields and woods, shapes, rocks, the newer places, things made by hand, flowers, the flight.
-- `30_main.js` renderer, camera and controls.
+- What there is: `land.rs` the lie of the land, `places.rs` what stands where, `views.rs` the nine places, `world.rs` all of it together, `fields.rs` and `country.rs` the open country, `flowers.rs`, `clouds.rs`, `palette.rs` the colors of the hours.
+- What it is made of: `rocks.rs` and `quarry.rs` (rocks are carved on the graphics card), `geometry.rs` trees and shrubs, `craft.rs` things made by hand, `leaves.rs`, `textures.rs` and `atlas.rs` the textures, `ground.rs`, `stage.rs` all meshes.
+- What moves: `visit.rs` and `flight.rs` the visitor and the gulls, `crops.rs` grass and flowers, `stir.rs` what a finger leaves behind in grass and water, `petals.rs`, `starlings.rs`, `spray.rs`, `lamps.rs` the light of fireflies, `mist.rs`, `panorama.rs` the clouds.
+- How it is drawn: `scene.rs` one frame from start to end, `programs.rs` what everything is drawn with, `page.rs` the last passes, `patches.rs` and `crowns.rs` leave out what cannot be seen, `props.rs` picks how finely, `gpu.rs` helpers over wgpu.
+- `wallpaper.rs` the scene as a live wallpaper: the calls of `../wallpaper-app/INTERFACE.md`.
+- `shaders/` pieces in WGSL, joined in `shaders.rs`.
+
+`web/` is the page round it, `native/` pictures, timing and the check for the wallpaper, `wallpaper/` what the app needs to know about the scene.
+
+`parts/` is the original page. The number at the front of a file gives its place in it: `00_head.html` buttons and styles, `10` to `19` the shaders, `20` to `27` the world, `30_main.js` renderer, camera and controls. For tests, `window.__OPT = {manual: true}` before the page's script lets it stand still and hands over `window.__w`.
 
 ## Good to know
 
-- Some rules exist twice, in JavaScript and in the shaders, and must give the same answer, or things float, sink or change as you come closer: `h3`, `rnd3`, `fieldWarp`, `woodAt`, `riverAt`, `lobes`, `tarnAt`, `shoreAt` (`onShore` in the shaders), `bare`, and the choice of flowers (`bed` and `S.flower`).
-- Rocks are carved once, at the start, with transform feedback (`S.bake`). With a graphics card that should be quick; without one it is the slowest part of loading.
-- For tests, set `window.__OPT = {manual: true}` before the page's script runs. The page then stands still and hands over `window.__w`, with which a script can choose a place, step time and draw. `view`, `tod` (hour, 0 to 1), `dpr`, `dens` (grass), `pano` (width of the painted sky), `msaa` and `fast` (paint the sky once, not twice) can be set the same way.
-- Its speed on a real graphics card has not been measured, and it has not been tested in Safari.
+- Some rules exist twice, in Rust and in WGSL, and must give the same answer, or things float, sink or change as you come closer: the noise, the fields and woods, the river, the edge of the tarn, the shore, where the ground is bare, and the choice of flowers.
+- Pictures are kept with the bottom row first until the last pass, as WebGL does it, so that the shaders can be compared with the original's.
+- Browsers check WGSL more strictly than wgpu does. After a change to a shader, open the page once: all programs are made while loading, so one look finds every mistake.
+- Nothing here has run on a real graphics card yet, only on software drivers.
