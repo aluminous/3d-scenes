@@ -125,15 +125,17 @@ pub fn fern(kit: &mut Kit, rng: &mut Rng, detail: Detail) {
     }
 }
 
-/// The arc of one of the long blades of a palm, a meter out and a meter up.
-const ARCH: [[f64; 4]; 7] = [
+/// The arc of one of the long blades of a palm, a meter out and a meter up. It bends by the same angle at every point.
+const ARCH: [[f64; 4]; 9] = [
     [0., 0., 0.35, 0.],
-    [0.1, 0.36, 0.5, 0.03],
-    [0.25, 0.66, 0.65, 0.07],
-    [0.45, 0.85, 0.8, 0.12],
-    [0.67, 0.88, 0.9, 0.18],
-    [0.86, 0.74, 1., 0.25],
-    [1., 0.52, 1., 0.32],
+    [0.14, 0.5, 0.55, 0.04],
+    [0.3, 0.74, 0.68, 0.08],
+    [0.42, 0.84, 0.78, 0.11],
+    [0.53, 0.88, 0.85, 0.14],
+    [0.63, 0.88, 0.9, 0.17],
+    [0.73, 0.85, 0.95, 0.21],
+    [0.85, 0.77, 1., 0.26],
+    [1., 0.57, 1., 0.32],
 ];
 
 /// Long arching blades.

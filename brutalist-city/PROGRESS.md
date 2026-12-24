@@ -15,7 +15,7 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 
 ## Beyond the original
 
-- Fewer pixels are drawn than shown, each frame in other spots, and the frames before fill the rest. At 44 % of the pixels it comes closer to a perfect picture than all of them did before.
+- Fewer pixels are drawn than shown, each frame in other spots, and the frames before fill the rest. At 44 % of the pixels it comes closer to a perfect picture than all of them did before. Whatever moves is marked, so people and cars drag nothing of themselves along.
 - Compute shaders leave out pieces of the city that others hide: about a third of the triangles is left, without a visible difference.
 - Compute shaders sort the street lamps into tiles, so that each pixel looks only at those that reach it.
 - Shadows get softer the farther off is what casts them.
