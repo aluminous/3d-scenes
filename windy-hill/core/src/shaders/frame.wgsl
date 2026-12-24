@@ -48,6 +48,8 @@ struct Frame {
   shaft: vec4f,
   // the lens: where it is sharp (m), how fast that is lost, the largest blur (pixels), how far it is open
   lens: vec4f,
+  // how much mist there is
+  mist: vec4f,
 }
 @group(0) @binding(0) var<uniform> F: Frame;
 

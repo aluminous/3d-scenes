@@ -1,3 +1,15 @@
+override SAMPLES: i32;
+
+// the mist in front of a pixel. At an edge its samples lie at different distances
+fn mist_at(u: vec2f) -> vec4f {
+  let p = min(vec2i(u*F.res.xy), vec2i(F.res.xy) - 1);
+  var m = vec4f(0.0);
+  for (var i = 0; i < SAMPLES; i++) {
+    m += textureSampleLevel(t_veil, s_clamp, vec3f(u, slice_at(lin(textureLoad(t_dep, p, i)))), 0.0);
+  }
+  return m/f32(SAMPLES);
+}
+
 @fragment
 fn fs(frag: V) -> @location(0) vec4f {
   var out: vec4f;
@@ -54,6 +66,10 @@ fn fs(frag: V) -> @location(0) vec4f {
   } else {
     if md != 1 {
       c = mix(c, F.c_ink.xyz*0.55 + c*0.06, k*0.92);
+    }
+    if F.mist.x > 0.0 {
+      let m = mist_at(frag.U);
+      c = c*m.w + m.xyz;
     }
     let g = textureSampleLevel(t_glow, s_clamp, frag.U, 0.0).xyz;
     c += g*(0.16 + 0.20*(1.0 - c))*(1.0 + F.sun.w);

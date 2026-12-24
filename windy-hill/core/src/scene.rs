@@ -9,6 +9,7 @@ use crate::gpu::*;
 use crate::ground::in_sight;
 use crate::land::{tarn, TARN};
 use crate::math::*;
+use crate::mist::Mist;
 use crate::page::{Page, Press};
 use crate::palette::{palette, Palette};
 use crate::panorama::{Panorama, RISE};
@@ -38,6 +39,8 @@ pub struct Effort {
     pub fine: bool,
     /// How many starlings gather at dusk.
     pub starlings: u32,
+    /// Whether there is mist in the evening.
+    pub mist: bool,
 }
 
 /// What goes on by itself.
@@ -117,6 +120,7 @@ pub struct Scene {
     atlas: Atlas,
     stage: Stage,
     panorama: Panorama,
+    mist: Mist,
     page: Page,
     flowers: Flowers,
     flocks: Flocks,
@@ -250,7 +254,8 @@ impl Scene {
         let flowers = Flowers::new(atlas.noise.clone(), atlas.mask.clone());
         let stage = Stage::new(&gpu, &layouts, &atlas.frame, &world, &flowers.lilies(), effort.fine);
         let panorama = Panorama::new(&gpu, &atlas.billows, &atlas.repeat, effort.panorama);
-        let page = Page::new(&gpu, &layouts, &press, size);
+        let mist = Mist::new(&gpu, &layouts);
+        let page = Page::new(&gpu, &layouts, &press, &mist, size);
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let shades = [0, 1].map(|_| {
             gpu.texture("shadow", [SHADOW_SIZE, SHADOW_SIZE, 1], SHADE, usage, 1, 1).create_view(&Default::default())
@@ -301,6 +306,7 @@ impl Scene {
             atlas,
             stage,
             panorama,
+            mist,
             page,
             flowers,
             frames,
@@ -439,7 +445,7 @@ impl Scene {
 
     pub fn resize(&mut self, size: [u32; 2]) {
         if size != self.page.size {
-            self.page = Page::new(&self.gpu, &self.layouts, &self.press, size);
+            self.page = Page::new(&self.gpu, &self.layouts, &self.press, &self.mist, size);
         }
     }
 
@@ -548,6 +554,8 @@ impl Scene {
         frame.stir = self.stir.place();
         let Gust { way: [x, z], strength, front } = air.gust;
         frame.gust = [x, z, strength, front].map(|v| v as f32);
+        let mist = if self.effort.mist { palette.mist * (1.25 - air.wind * 0.8) } else { 0. };
+        frame.mist[0] = mist as f32;
 
         // everything that stands about, for every pass one after the other
         let mut copies: Vec<Copied> = Vec::with_capacity(1024);
@@ -664,6 +672,9 @@ impl Scene {
             let seen = Shown { frustum, from: eye.at, pixel, tarn, palette };
             let canvas = Canvas::Page { reflected: mirrored.is_some() };
             self.paint(&mut pass, canvas, &self.bound.world[shown], &seen, &list, &count);
+        }
+        if mist > 0. {
+            self.mist.settle(gpu, &mut encoder, &self.atlas.frame, &self.bound.world[shown], &self.page.veil);
         }
         self.page.print(gpu, &self.press, &mut encoder, &self.atlas.frame, rays > 0., sharp, target);
         gpu.submit(encoder);

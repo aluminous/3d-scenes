@@ -123,6 +123,7 @@ pub struct Frame {
     pub gust: [f32; 4],
     pub shaft: [f32; 4],
     pub lens: [f32; 4],
+    pub mist: [f32; 4],
 }
 
 impl Frame {

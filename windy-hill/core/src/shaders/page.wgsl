@@ -10,6 +10,7 @@ struct V {
 @group(1) @binding(4) var t_glow: texture_2d<f32>;
 @group(1) @binding(5) var t_rays: texture_2d<f32>;
 @group(1) @binding(6) var t_soft: texture_2d<f32>;
+@group(1) @binding(7) var t_veil: texture_3d<f32>;
 
 // one triangle over the whole page
 @vertex

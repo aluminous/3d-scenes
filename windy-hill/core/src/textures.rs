@@ -116,8 +116,8 @@ pub fn billows() -> (Vec<u16>, u32) {
     (out, N as u32)
 }
 
-/// A half float from a number between -2 and 2.
-fn half(v: f64) -> u16 {
+/// A half float.
+pub fn half(v: f64) -> u16 {
     let bits = (v.abs() as f32).to_bits();
     let exponent = (bits >> 23) as i32 - 112;
     let size = if exponent <= 0 {

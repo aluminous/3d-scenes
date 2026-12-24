@@ -15,6 +15,7 @@ mod ground;
 mod land;
 mod leaves;
 mod math;
+mod mist;
 mod page;
 mod palette;
 mod panorama;

@@ -8,7 +8,7 @@ pub const COLOR: TextureFormat = TextureFormat::Rgba8Unorm;
 pub const DEPTH: TextureFormat = TextureFormat::Depth24Plus;
 /// What the first pass over the rocks notes (`lay.wgsl`).
 pub const NOTES: TextureFormat = TextureFormat::Rg32Uint;
-/// What is left where something has moved through grass or water (`stir.wgsl`).
+/// What is left where something has moved through grass or water (`stir.wgsl`), and mist (`mist.wgsl`).
 pub const FIELD: TextureFormat = TextureFormat::Rgba16Float;
 /// In a shadow map: steps of 12 mm.
 pub const SHADE: TextureFormat = TextureFormat::Depth16Unorm;
@@ -45,6 +45,7 @@ pub enum Kind {
     Canvas3,
     /// The same, with numbers of 16 bits.
     Field,
+    Field3,
 }
 
 impl Kind {
@@ -81,6 +82,7 @@ impl Kind {
             Kind::Canvas => canvas(COLOR, D2),
             Kind::Canvas3 => canvas(COLOR, D3),
             Kind::Field => canvas(FIELD, D2),
+            Kind::Field3 => canvas(FIELD, D3),
         }
     }
 }

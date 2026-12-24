@@ -1,6 +1,7 @@
 //! The page: the pictures that the world is drawn on, and the last passes, which let it glow, ink it, open the lens and smooth it.
 
 use crate::gpu::*;
+use crate::mist::{Mist, Veil};
 use crate::programs::Layouts;
 use crate::shaders;
 use wgpu::*;
@@ -32,13 +33,19 @@ const BEFORE: u32 = 3;
 const GLOW: u32 = 4;
 const RAYS: u32 = 5;
 const SOFT: u32 = 6;
+const VEIL: u32 = 7;
 
 impl Press {
     /// `format`: of the page itself. `samples`: how many each pixel of the world has.
     pub fn new(gpu: &Gpu, frame: &BindGroupLayout, format: TextureFormat, samples: u32) -> Self {
         let depth = if samples > 1 { Kind::DepthSamples } else { Kind::Depth };
         let stamp = |label: &'static str, source: &str, reads: &[u32], constants: &[(&str, f64)], out: bool| {
-            let kinds: Vec<_> = reads.iter().map(|&b| (b, if b == DEPTHS { depth } else { Kind::Texture })).collect();
+            let kind = |b| match b {
+                DEPTHS => depth,
+                VEIL => Kind::Texture3,
+                _ => Kind::Texture,
+            };
+            let kinds: Vec<_> = reads.iter().map(|&b| (b, kind(b))).collect();
             let layout = gpu.layout(label, ShaderStages::FRAGMENT, &kinds);
             let source = match samples {
                 1 => source.replace("texture_depth_multisampled_2d", "texture_depth_2d"),
@@ -69,7 +76,13 @@ impl Press {
             bright: stamp("bright", shaders::BRIGHT, &[COLORS], &[], false),
             blur: [blur(0., 1.), blur(1., 1.), blur(0., 2.6), blur(1., 2.6)],
             rays: [rays(0.), rays(1.)],
-            ink: stamp("ink", shaders::INK, &[COLORS, NORMALS, DEPTHS, GLOW, RAYS], &[], false),
+            ink: stamp(
+                "ink",
+                shaders::INK,
+                &[COLORS, NORMALS, DEPTHS, GLOW, RAYS, VEIL],
+                &[("SAMPLES", samples.into())],
+                false,
+            ),
             lens: stamp("lens", shaders::LENS, &[DEPTHS, BEFORE], &[], false),
             finish: stamp("finish", shaders::FINISH, &[DEPTHS, BEFORE, SOFT], &[("EVERYWHERE", everywhere)], true),
         }
@@ -95,6 +108,7 @@ pub struct Page {
     rays: [TextureView; 2],
     inked: TextureView,
     soft: TextureView,
+    pub veil: Veil,
     read: Read,
 }
 
@@ -120,7 +134,7 @@ fn halved(size: [u32; 2]) -> [u32; 2] {
 
 impl Page {
     /// Sizes that cannot be are brought in range.
-    pub fn new(gpu: &Gpu, layouts: &Layouts, press: &Press, size: [u32; 2]) -> Self {
+    pub fn new(gpu: &Gpu, layouts: &Layouts, press: &Press, mist: &Mist, size: [u32; 2]) -> Self {
         let size = size.map(|n| n.clamp(1, gpu.device.limits().max_texture_dimension_2d));
         const DRAWN: TextureUsages = TextureUsages::RENDER_ATTACHMENT;
         // needed only while it is drawn on: a phone may keep it on the graphics chip. Browsers may not know this yet
@@ -141,6 +155,7 @@ impl Page {
         let (inked, soft) = (picture("inked", size), picture("soft", half));
         let laid = [("laid rocks", NOTES), ("depths of rocks", DEPTH)].map(|(l, f)| make(l, size, f, READ, 1));
         let mirror = picture("mirror", half);
+        let veil = mist.veil(gpu, size);
         fn view(v: &TextureView) -> BindingResource<'_> {
             BindingResource::TextureView(v)
         }
@@ -162,7 +177,14 @@ impl Page {
             rays: [ray(0, &rays[0]), ray(1, &rays[1])],
             ink: bind(
                 &press.ink,
-                &[(COLORS, &colors), (NORMALS, &normals), (DEPTHS, &depths), (GLOW, &glow[0]), (RAYS, &rays[0])],
+                &[
+                    (COLORS, &colors),
+                    (NORMALS, &normals),
+                    (DEPTHS, &depths),
+                    (GLOW, &glow[0]),
+                    (RAYS, &rays[0]),
+                    (VEIL, &veil.view),
+                ],
             ),
             lens: bind(&press.lens, &[(DEPTHS, &depths), (BEFORE, &inked)]),
             finish: bind(&press.finish, &[(DEPTHS, &depths), (BEFORE, &inked), (SOFT, &soft)]),
@@ -182,6 +204,7 @@ impl Page {
             rays,
             inked,
             soft,
+            veil,
             read,
         }
     }
