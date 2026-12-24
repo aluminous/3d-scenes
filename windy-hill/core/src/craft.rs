@@ -167,7 +167,7 @@ fn rowboat() -> Mesh {
         }
     };
     let mut j = Joiner::new(8);
-    // the planks, outside and then inside
+    // the planks of the sides and of the stern, outside and then inside
     for inside in [false, true] {
         let off = if inside { 0.03 } else { 0. };
         let point = |i: usize, k: usize, lap: f64| {
@@ -177,23 +177,27 @@ fn rowboat() -> Mesh {
         };
         let lap = if inside { 0. } else { 0.014 };
         for k in 0..M {
+            let chance = 0.13 * k as f64 + 0.31 + if inside { 0.5 } else { 0. };
+            let stuff = match (inside, k) {
+                (true, _) => Stuff::Wood,
+                (false, k) if k == M - 1 => Stuff::Blue,
+                _ => Stuff::White,
+            };
+            let [[x, low, z], [x2, high, _]] = [k, k + 1].map(|k| point(0, k, 0.));
+            let (x, z) = (x.max(0.01), z - off);
+            let stern = [[-x, low, z], [x, low, z], [x2, high, z], [-x2, high, z]];
+            j.face(stern, [[-x, 0.], [x, 0.], [x2, 0.13], [-x2, 0.13]], chance + 0.2, stuff);
             for i in 0..N {
                 for e in [-1., 1.] {
                     let p = [point(i, k, lap), point(i + 1, k, lap), point(i + 1, k + 1, 0.), point(i, k + 1, 0.)]
                         .map(|p| [p[0] * e, p[1], p[2]]);
                     let (x, y) = (i as f64 / N as f64 * L, (i + 1) as f64 / N as f64 * L);
-                    let chance = 0.13 * k as f64 + 0.31 + if inside { 0.5 } else { 0. };
-                    let stuff = match (inside, k) {
-                        (true, _) => Stuff::Wood,
-                        (false, k) if k == M - 1 => Stuff::Blue,
-                        _ => Stuff::White,
-                    };
                     j.face(p, [[x, 0.], [y, 0.], [y, 0.13], [x, 0.13]], chance, stuff);
                 }
             }
         }
     }
-    // stem, keel, stern, gunwales, thwarts, floor, oars
+    // stem, keel, gunwales, thwarts, floor, oars
     let wood = Stuff::Wood;
     let (a, b) = (rib(0.), rib(N as f64));
     j.board(
@@ -204,13 +208,8 @@ fn rowboat() -> Mesh {
         wood,
     );
     j.board([0., -0.175, 0.05], [0., 0., 1.25], [0., 0.035, 0.], [0.02, 0., 0.], wood);
-    j.board(
-        [0., (a.s + a.k) / 2. + 0.05, a.z],
-        [a.w * 0.90, 0., 0.],
-        [0., (a.s - a.k) / 2. - 0.05, 0.],
-        [0., 0., 0.02],
-        wood,
-    );
+    let across = |x: f64, y: f64| [a.w * x, a.s + y, a.z];
+    j.pole(&[across(-1., 0.01), across(-0.5, 0.03), across(0.5, 0.03), across(1., 0.01)], |_| 0.024, wood, 6);
     for e in [-1., 1.] {
         let rail: Vec<V3> = (0..=N)
             .map(|i| {

@@ -1,5 +1,6 @@
 //! The lie of the land: the hill, the coast and its cliff, the river, the tarn and the path. x runs east, z south, metres.
 
+use crate::isles;
 use crate::math::*;
 
 /// The detailed ground is a square that reaches this far from the middle, in `HN` by `HN` cells.
@@ -94,8 +95,9 @@ pub fn raw(x: f64, z: f64) -> f64 {
         let q = d + 4.4 * (noise(x / 6.7, z / 6.7, 91, 0) - 0.5) + 1.6 * (noise(x / 2.6, z / 2.6, 92, 0) - 0.5);
         h = mix(h, h.min(SEA - 4. - (d.max(0.) * 0.09).min(20.)), sstep(-1.2, 8., q));
     }
-    // skerries off the headland
-    if z < -1700. && x > 200. {
+    // shoals off the headland, which bear the islands (`isles.rs`). Where they reach above the water nothing is drawn of them, but
+    // chance decides about the plants of the whole country in the same order as on the page
+    if isles::there(x, z) {
         let s = bump(x, z, 1020., -2050., 170., 52., 1.9)
             + bump(x, z, 1330., -2120., 150., 44., 1.8)
             + bump(x, z, 640., -2500., 120., 38., 2.);

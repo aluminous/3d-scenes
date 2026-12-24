@@ -14,6 +14,7 @@ macro_rules! join {
 // the ground and what grows on it
 pub const HILL: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "dash" "pave" "coast" "hill");
 pub const PLAIN: &str = join!("frame" "common" "gbuf" "lattice" "dash" "land" "coast" "plain");
+pub const ISLE: &str = join!("frame" "common" "gbuf" "lattice" "land" "isle");
 pub const SOW_GRASS: &str =
     join!("frame" "common" "stirred" "shadow" "lattice" "pave" "land" "grown" "sow" "blades" "sow_grass");
 pub const SOW_SLAB: &str = join!("frame" "common" "shadow" "lattice" "pave" "grown" "sow" "sow_slab");
@@ -47,6 +48,7 @@ pub const PETAL: &str = join!("frame" "common" "shadow" "gbuf" "petal" "flutter"
 pub const SPRAY: &str = join!("frame" "common" "shadow" "gbuf" "spray");
 pub const SKY: &str = join!("frame" "common" "gbuf" "sky");
 pub const MOTE: &str = join!("frame" "common" "swarm" "gbuf" "mote");
+pub const LAMP: &str = join!("frame" "common" "gbuf" "lamp");
 // the page
 pub const BRIGHT: &str = join!("frame" "common" "page" "bright");
 pub const BLUR: &str = join!("frame" "common" "page" "blur");

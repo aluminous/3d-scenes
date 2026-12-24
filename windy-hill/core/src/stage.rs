@@ -7,6 +7,7 @@ use crate::flowers::{self, Flower, KINDS};
 use crate::geometry::{oak, shrub, Mesh};
 use crate::gpu::*;
 use crate::ground::*;
+use crate::isles::isles;
 use crate::math::*;
 use crate::programs::Layouts;
 use crate::props::*;
@@ -30,6 +31,8 @@ pub struct Stage {
     pub index: Buffer,
     pub hill: Hill,
     pub hill_index: Buffer,
+    pub isles: Block<Part>,
+    pub isle_corners: Buffer,
     pub plain: Vec<Block<Range<u32>>>,
     pub plain_corners: Buffer,
     pub plain_index: Buffer,
@@ -116,11 +119,17 @@ impl Stage {
         });
         let things = things.collect();
 
+        let (mesh, mut isle_corners, mut bounds) = (isles(), Heap::default(), NOTHING);
+        for p in mesh.data.chunks_exact(8) {
+            widen(&mut bounds, [p[0], p[1], p[2]].map(f64::from));
+        }
+        let isles = Block { bounds, part: isle_corners.add(&mesh, 8, &mut index) };
+
         let (plain, plain_blocks) = plain(&world.land);
         let mut plants: Vec<f32> = Vec::new();
         let groves = country().into_iter().map(|grove| {
             let first = (plants.len() / PLANT) as u32;
-            let mut bounds = [[1e9; 3], [-1e9; 3]];
+            let mut bounds = NOTHING;
             for p in grove.plants.chunks_exact(PLANT) {
                 let [x, y, z, height] = [p[0], p[1], p[2], p[3]].map(f64::from);
                 widen(&mut bounds, [x, y, z].map(|v| v - height * 2.3));
@@ -145,6 +154,8 @@ impl Stage {
             index: gpu.filled("triangles", triangles, &index),
             hill_index: gpu.filled("hill", triangles, &hill.index),
             hill,
+            isles,
+            isle_corners: gpu.filled("islands", corners, &isle_corners.data),
             plain: plain_blocks,
             plain_corners: gpu.filled("plain", corners, &plain.data),
             plain_index: gpu.filled("plain", triangles, &plain.index),

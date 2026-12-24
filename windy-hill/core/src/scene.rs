@@ -851,6 +851,13 @@ impl Scene {
         };
         pass.set_pipeline(&set.far);
         groves(pass, false);
+        if on_page && shown.frustum.block(stage.isles.bounds) {
+            let isles = &stage.isles.part;
+            pass.set_pipeline(&self.programs.near.isle);
+            pass.set_vertex_buffer(0, stage.isle_corners.slice(..));
+            pass.set_index_buffer(stage.index.slice(..), IndexFormat::Uint32);
+            pass.draw_indexed(isles.index.clone(), isles.base, 0..1);
+        }
         pass.set_pipeline(&set.plain);
         pass.set_vertex_buffer(0, stage.plain_corners.slice(..));
         pass.set_index_buffer(stage.plain_index.slice(..), IndexFormat::Uint32);
@@ -905,6 +912,10 @@ impl Scene {
             70
         };
         pass.draw(0..6, 0..motes);
+        if on_page && self.effort.extras && p.night > 0.12 {
+            pass.set_pipeline(&self.programs.near.lamp);
+            pass.draw(0..6, 0..4);
+        }
     }
 }
 

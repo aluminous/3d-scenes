@@ -13,6 +13,7 @@ mod flowers;
 mod geometry;
 mod gpu;
 mod ground;
+mod isles;
 mod lamps;
 mod land;
 mod leaves;

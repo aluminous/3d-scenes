@@ -175,8 +175,9 @@ fn fs(frag: V) -> GBuf {
     let st = sstep(0.80, 0.70, n.y)*step(250.0, p.x);
     if st > 0.0 {
       var ik: f32;
-      var rk = cliff_rock(frag.W, n, d, &ik);
-      fringe(frag.W, me, 10.0 - 10.0*sstep(0.16, 0.48, n.y), &rk, &ik);
+      // the cliff is steeper than triangles of this size can show
+      var rk = cliff_rock(frag.W, normalize(vec3f(n.x, n.y*0.3, n.z)), d, &ik);
+      fringe(frag.W, me, 10.0 - 10.0*sstep(0.40, 0.72, n.y), &rk, &ik);
       c = mix(c, rk, st);
       ink = mix(ink, ik, st);
     }

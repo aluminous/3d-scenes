@@ -69,7 +69,7 @@ use VertexStepMode::{Instance, Vertex};
 /// Corners of foliage and things made by hand: place, normal, and four numbers more.
 const FULL: VertexBufferLayout =
     buffer(40, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4]);
-/// Corners of trunks.
+/// Corners of trunks and islands.
 const WOOD: VertexBufferLayout =
     buffer(32, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2]);
 const PLAIN: VertexBufferLayout = buffer(28, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32]);
@@ -103,8 +103,8 @@ pub struct Set {
     pub mote: RenderPipeline,
 }
 
-/// For what is only on the page: what matters underfoot, the first pass over the rocks, spray at the cliff, and the tarn itself, without and with a
-/// picture of the world upside down.
+/// For what is only on the page: what matters underfoot, the first pass over the rocks, the islands, spray at the cliff, and the
+/// tarn itself, without and with a picture of the world upside down.
 pub struct Near {
     pub rock_lay: RenderPipeline,
     /// Poppies, daisies, buds.
@@ -112,6 +112,9 @@ pub struct Near {
     /// Everything that grows in tiles.
     pub grown: [RenderPipeline; CROPS],
     pub far_shade: RenderPipeline,
+    pub isle: RenderPipeline,
+    /// The light of the lighthouse.
+    pub lamp: RenderPipeline,
     pub spray: RenderPipeline,
     pub tarn: [RenderPipeline; 2],
 }
@@ -240,7 +243,7 @@ impl Programs {
         let page = make(blank, rocks, &[over.clone(), UNTOUCHED]);
         let small = Look { targets: &[PLAIN_COLOR], samples: 1, ..blank };
         let rock = Look { layouts: &stone, closed: true, targets: small.targets, samples: 1, ..rock };
-        let mirror = make(small, rock, &[over]);
+        let mirror = make(small, rock, std::slice::from_ref(&over));
         let shape = [&l.frame, &l.nothing, &l.stone];
         let lay = gpu.module("lay rocks", source::ROCK_LAY);
         let near = {
@@ -252,6 +255,8 @@ impl Programs {
             let tarn = gpu.module("tarn", source::TARN);
             let shade = gpu.module("far shade", source::FAR_SHADE);
             let spray = gpu.module("spray", source::SPRAY);
+            let isle = gpu.module("isle", source::ISLE);
+            let lamp = gpu.module("lamp", source::LAMP);
             Near {
                 rock_lay: gpu.pipeline(&Look {
                     label: "lay rocks",
@@ -285,6 +290,14 @@ impl Programs {
                     layouts: &trees,
                     buffers: &[PAIR],
                     targets: &[target(COLOR, Some(TIMES)), UNTOUCHED],
+                    depth: Some((DEPTH, false)),
+                    ..blank
+                }),
+                isle: gpu.pipeline(&Look { label: "isle", module: &isle, buffers: &[WOOD], ..blank }),
+                lamp: gpu.pipeline(&Look {
+                    label: "lamp",
+                    module: &lamp,
+                    targets: &[over, UNTOUCHED],
                     depth: Some((DEPTH, false)),
                     ..blank
                 }),

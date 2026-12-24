@@ -1,6 +1,7 @@
 //! Every tree, hedge and copse out to four kilometres. Each is a picture of one of the twelve far models (`geometry.rs`).
 
 use crate::fields::*;
+use crate::isles;
 use crate::land::*;
 use crate::math::*;
 
@@ -38,6 +39,9 @@ impl Sower {
         let sector = ((at[2].atan2(at[0]) / TAU + 0.5) * SECTORS as f64).floor() as usize % SECTORS;
         let turned = if self.rng.next() < 0.5 { 16. } else { 0. };
         let chance = f64::from(self.rng.below(8)) + self.rng.next() * 0.98;
+        if isles::there(at[0], at[2]) {
+            return;
+        }
         let grove = &mut self.groves[if near { sector } else { SECTORS + sector }];
         grove.extend([at[0], at[1], at[2], height, picture + turned, chance, slope[0], slope[1]].map(|v| v as f32));
     }
@@ -58,7 +62,7 @@ impl Sower {
     }
 }
 
-/// Where something can grow. The skerries and the crest beyond Sea slope stay bare.
+/// Where something can grow. The crest beyond Sea slope stays bare, and the islands have plants of their own.
 fn ground(x: f64, z: f64) -> Option<f64> {
     let y = raw(x, z);
     let bare = y < SEA + 3.5
@@ -138,5 +142,6 @@ pub fn country() -> Vec<Grove> {
         .enumerate()
         .filter(|(_, plants)| !plants.is_empty())
         .map(|(k, plants)| Grove { plants, near: k < SECTORS })
+        .chain([Grove { plants: isles::plants(), near: false }])
         .collect()
 }

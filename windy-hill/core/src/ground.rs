@@ -2,6 +2,7 @@
 
 use crate::camera::Frustum;
 use crate::geometry::{finish, Mesh};
+use crate::isles;
 use crate::land::*;
 use crate::math::*;
 use std::ops::Range;
@@ -12,7 +13,8 @@ pub struct Block<T> {
     pub part: T,
 }
 
-const NOTHING: [V3; 2] = [[1e9; 3], [-1e9; 3]];
+/// The bounds of nothing at all.
+pub const NOTHING: [V3; 2] = [[1e9; 3], [-1e9; 3]];
 
 /// Metres from a box to a point.
 fn gap([lo, hi]: [V3; 2], p: V3) -> f64 {
@@ -180,6 +182,9 @@ pub fn plain(land: &Land) -> (Mesh, Vec<Block<Range<u32>>>) {
             } else {
                 raw(x, z)
             };
+            if isles::there(x, z) {
+                y = y.min(SEA - 3.);
+            }
             above.push((y - SEA) as f32);
             y = y.max(SEA);
             // tucked in under the detailed ground
