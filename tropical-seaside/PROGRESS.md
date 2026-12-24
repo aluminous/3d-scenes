@@ -31,11 +31,19 @@ build it.
 
 ## In progress
 
-- Nothing.
+- Nothing. Work is paused since 24 December 2026, 22:15 UTC. The version on main is complete and works.
 
 ## Next
 
-- The calls that `../wallpaper-app` makes, and a way to look around without walking.
+- Shape the core for `../wallpaper-app/INTERFACE.md`: asked for, not started. On paper its three calls fit. Missing are
+  - a thin `wallpaper.rs` that maps them onto `Engine::new`, `resize` and `render`; a change of quality means a new engine;
+  - a way to look around without walking: the six views as a setting, or a slow camera path;
+  - a clock that wraps, see "Held off";
+  - a list of the limits it needs above `downlevel_defaults()`. Today it asks for WebGPU's defaults, and its water uses all
+    16 textures that a shader may have;
+  - `wallpaper/scene.json` and `wallpaper/thumb.webp`.
+- Browser checks not repeated on the last build: window sizes with the engine running, and memory. The last change to the
+  layout was measured at 18 window sizes without the engine.
 
 ## Held off
 
