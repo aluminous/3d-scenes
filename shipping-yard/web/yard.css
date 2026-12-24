@@ -59,7 +59,7 @@ fieldset { border: 0; margin: 14px 0 0; padding: 0; }
 #hint { position: absolute; left: 0; right: 0; bottom: calc(100% + 14px); margin: 0; text-align: center; text-wrap: balance; font-size: 16px; text-shadow: 0 1px 10px rgb(0 0 0 / .75), 0 0 2px rgb(0 0 0 / .6); transition: opacity .8s; pointer-events: none; }
 #hint.gone { opacity: 0; }
 #time { display: flex; align-items: center; gap: 10px; }
-#now { width: 5.2em; text-align: right; padding-right: 8px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#now { flex: none; width: 5.2em; text-align: right; padding-right: 8px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #clock .pause, #clock[aria-pressed=true] .play { display: none; } #clock[aria-pressed=true] .pause { display: inline; }
 #spots { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 #spots::-webkit-scrollbar { display: none; }
@@ -95,12 +95,13 @@ h1 { font: 700 clamp(46px, 9vw, 92px)/.92 "Big Shoulders Stencil", Impact, "Aria
   :root { --pad: 10px; }
   #keys { display: none; }
   #spots button { padding: 0 12px; }
+  #hint { padding: 0 48px; } /* clear of the arrows */
 }
 @media (max-height: 480px) {
   #dock { display: flex; gap: 8px; width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)); padding: 3px 6px; }
-  #time { flex: 0 0 min(42vw, 360px); } #hint { font-size: 14px; }
+  #time { flex: 0 0 clamp(200px, 42vw, 360px); } #hint { font-size: 14px; }
   #lift { bottom: calc(76px + env(safe-area-inset-bottom)); }
   #panel { max-height: calc(100dvh - 150px); }
-  #panel:not([hidden]) ~ #lift { display: none; }
+  #panel:not([hidden]) ~ #lift, #panel:not([hidden]) ~ #dock #hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } }

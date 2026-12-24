@@ -1,4 +1,4 @@
-// node tools/controls.js [desk] [phone] [link] [kept]
+// node tools/controls.js [desk] [phone] [link] [kept] [sizes]
 //
 // Uses the page as a visitor would, with mouse, keyboard and touch, and checks that the scene follows.
 // Time moves on but nothing is drawn: in software a frame takes seconds.
@@ -218,7 +218,33 @@ async function kept(site, check) {
   check("no errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 }
 
-const all = { desk, phone, link, kept };
+async function sizes(site, check) {
+  const wrong = () => {
+    const box = (id) => { const r = document.createRange(); r.selectNodeContents(document.getElementById(id)); return (id === "hint" ? r : document.getElementById(id)).getBoundingClientRect(); };
+    const over = ([a, b]) => { const p = box(a), q = box(b); return p.width > 0 && q.width > 0 && p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom; };
+    const out = (id) => { const p = box(id); return p.left < 0 || p.top < 0 || p.right > innerWidth || p.bottom > innerHeight || document.getElementById(id).scrollWidth > Math.ceil(p.width); };
+    const look = () => [
+      ...[["hour", "now"], ["now", "spots"], ["tools", "dock"], ["lift", "dock"], ["lift", "tools"], ["lift", "hint"], ["panel", "tools"], ["panel", "dock"], ["panel", "lift"], ["panel", "hint"]].filter(over).map((p) => p.join(" over ")),
+      ...["tools", "dock", "now"].filter(out).map((id) => id + " sticks out"),
+    ];
+    const shut = look();
+    document.getElementById("gear").click();
+    const open = look();
+    document.getElementById("gear").click();
+    return [...shut, ...open];
+  };
+  for (const [phone, list] of [[true, [[320, 568], [390, 780], [568, 320], [844, 390]]], [false, [[400, 225], [1920, 1080]]]]) {
+    const { page } = await visit(site, { phone });
+    for (const [width, height] of list) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(400);
+      const w = await page.evaluate(wrong);
+      check(`${width} × ${height}: controls keep clear of each other`, w.length === 0, w.join(", "));
+    }
+  }
+}
+
+const all = { desk, phone, link, kept, sizes };
 const names = process.argv.slice(2);
 (async () => {
   const site = await start();
