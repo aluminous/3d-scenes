@@ -14,6 +14,7 @@ pub mod fish;
 pub mod floes;
 pub mod humpback;
 pub mod ice;
+pub mod lighten;
 pub mod look;
 pub mod math;
 pub mod ocean;

@@ -111,6 +111,16 @@ impl Gpu {
         self.device.create_buffer_init(&BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(data), usage })
     }
 
+    /// For triangles, in half the room if the corners are few enough.
+    pub fn indices(&self, list: &[u32]) -> (Buffer, IndexFormat) {
+        if list.iter().any(|i| *i > 0xffff) {
+            return (self.filled(list, BufferUsages::INDEX), IndexFormat::Uint32);
+        }
+        let mut short: Vec<_> = list.iter().map(|i| *i as u16).collect();
+        short.resize(list.len().next_multiple_of(2), 0); // buffers come in whole words
+        (self.filled(&short, BufferUsages::INDEX), IndexFormat::Uint16)
+    }
+
     /// A picture that comes from the processor. Its smaller copies still have to be made.
     pub fn picture_of<T: bytemuck::NoUninit>(&self, format: TextureFormat, side: u32, data: &[T]) -> Map {
         let map = self.map(format, [side, side], 1, side.ilog2() + 1);

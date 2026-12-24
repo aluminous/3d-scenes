@@ -104,10 +104,11 @@ impl Life for Deep {
 }
 
 /// Builds everything that lives there.
-pub fn fill(_ground: Rc<Baked>, quality: Quality) -> Job<Box<dyn Life>> {
+pub fn fill(_ground: Rc<Baked>, quality: Quality, error: f64) -> Job<Box<dyn Life>> {
     let (fine, dolphins) = if quality == Quality::Low { (1.35, 4) } else { (1.0, 5) };
     Job::new(async move {
-        let (big, small) = (whales::whale(0.0078 * fine).await, whales::dolphin(0.0110 * fine).await);
+        let big = whales::whale(0.0078 * fine).await.lighten(error / 4.4).await;
+        let small = whales::dolphin(0.0110 * fine).await.lighten(error).await;
         let kinds = [
             Kind::new(big, Rig::Spine { lag: 2.2, sideways: false }, Skin::Whale, [0.7, 0.3, 0.0]),
             Kind::new(small, Rig::Spine { lag: 2.6, sideways: false }, Skin::Plain, [0.7, 0.24, 0.0]),

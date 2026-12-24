@@ -4,26 +4,38 @@ use std::cell::RefCell;
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
+use glam::{Vec3, vec3};
+use half::f16;
 use wgpu::*;
 
 use super::gpu::*;
 use crate::math::{M4, V3};
 use crate::things::{self, Rig};
 
+/// Where a corner is, in the box around its model, and how it moves. Shadows need no more than that.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct Corner {
-    place: [f32; 3],
-    normal: [f32; 3],
+struct Spot {
+    place: [u16; 4],
+    rig: [f16; 4],
+}
+/// What it looks like: its normal, folded flat, and its paint.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Look {
+    normal: [i16; 2],
     paint: [u8; 4],
-    rig: [f32; 4],
 }
 /// What places a copy.
 type Placed = [[f32; 4]; 5];
 
-pub const BUFFERS: [Option<VertexBufferLayout>; 2] = [
-    Some(VertexBufferLayout { array_stride: size_of::<Corner>() as u64, step_mode: VertexStepMode::Vertex, attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4, 3 => Float32x4] }),
-    Some(VertexBufferLayout { array_stride: size_of::<Placed>() as u64, step_mode: VertexStepMode::Instance, attributes: &vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4] }),
+const fn list<T>(step_mode: VertexStepMode, attributes: &[VertexAttribute]) -> Option<VertexBufferLayout<'_>> {
+    Some(VertexBufferLayout { array_stride: size_of::<T>() as u64, step_mode, attributes })
+}
+pub const BUFFERS: [Option<VertexBufferLayout>; 3] = [
+    list::<Spot>(VertexStepMode::Vertex, &vertex_attr_array![0 => Unorm16x4, 1 => Float16x4]),
+    list::<Look>(VertexStepMode::Vertex, &vertex_attr_array![2 => Snorm16x2, 3 => Unorm8x4]),
+    list::<Placed>(VertexStepMode::Instance, &vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4]),
 ];
 
 /// See its namesake in things.wgsl.
@@ -32,12 +44,14 @@ pub const BUFFERS: [Option<VertexBufferLayout>; 2] = [
 struct Kind {
     pivots: [[f32; 4]; 4],
     axes: [[f32; 4]; 4],
-    gloss: [f32; 3],
-    rig: u32,
+    low: [f32; 3],
     lag: f32,
+    size: [f32; 3],
+    rig: u32,
+    gloss: [f32; 3],
     sideways: u32,
     skin: u32,
-    _gap: [u32; 25], // up to STRIDE
+    _gap: [u32; 19], // up to STRIDE
 }
 
 /// Where the model of a kind is in the buffers: its closed shapes, and its thin ones.
@@ -49,8 +63,11 @@ struct Part {
 /// All that lives in one cube.
 pub struct Things {
     parts: Vec<Part>,
-    corners: Buffer,
+    spots: Buffer,
+    looks: Buffer,
     index: Buffer,
+    /// Of the numbers in there.
+    format: IndexFormat,
     kinds: BindGroup,
     copies: RefCell<Copies>,
 }
@@ -63,7 +80,7 @@ struct Copies {
 
 impl Things {
     pub fn new(gpu: &Gpu, layout: &BindGroupLayout, kinds: &[things::Kind]) -> Self {
-        let (mut corners, mut index, mut parts, mut about) = (vec![], vec![], vec![], vec![]);
+        let (mut spots, mut looks, mut index, mut parts, mut about) = (vec![], vec![], vec![], vec![], vec![]);
         for k in kinds {
             let m = &k.model;
             let mut add = |list: &[u32]| {
@@ -71,10 +88,15 @@ impl Things {
                 index.extend_from_slice(list);
                 first..index.len() as u32
             };
-            parts.push(Part { index: [add(&m.index), add(&m.thin)], base: corners.len() as i32 });
-            corners.extend((0..m.position.len()).map(|i| Corner { place: m.position[i], normal: m.normal[i], paint: m.paint[i], rig: m.rig[i] }));
+            parts.push(Part { index: [add(&m.index), add(&m.thin)], base: spots.len() as i32 });
+            let places = || m.position.iter().map(|p| Vec3::from(*p));
+            let low = places().fold(Vec3::MAX, Vec3::min);
+            let size = (places().fold(low, Vec3::max) - low).max(Vec3::splat(1e-6));
+            let into = |p: Vec3| ((p - low) / size * 65535.0).round().extend(0.0).to_array().map(|a| a as u16);
+            spots.extend(places().zip(&m.rig).map(|(p, rig)| Spot { place: into(p), rig: rig.map(f16::from_f32) }));
+            looks.extend(m.normal.iter().zip(&m.paint).map(|(n, paint)| Look { normal: folded(Vec3::from(*n)), paint: *paint }));
 
-            let mut kind = Kind { gloss: k.gloss, skin: k.skin as u32, ..Zeroable::zeroed() };
+            let mut kind = Kind { low: low.into(), size: size.into(), gloss: k.gloss, skin: k.skin as u32, ..Zeroable::zeroed() };
             match k.rig {
                 Rig::Still => {}
                 Rig::Solid(joints) => {
@@ -88,10 +110,13 @@ impl Things {
             about.push(kind);
         }
         let about = gpu.filled(&about, BufferUsages::UNIFORM);
+        let (index, format) = gpu.indices(&index);
         Things {
             parts,
-            corners: gpu.filled(&corners, BufferUsages::VERTEX),
-            index: gpu.filled(&index, BufferUsages::INDEX),
+            spots: gpu.filled(&spots, BufferUsages::VERTEX),
+            looks: gpu.filled(&looks, BufferUsages::VERTEX),
+            index,
+            format,
             kinds: gpu.bind(layout, &[one_of(&about)]),
             copies: RefCell::new(Copies { buffer: room_for(gpu, 64), all: vec![], of: vec![] }),
         }
@@ -116,9 +141,10 @@ impl Things {
     /// Draws the kinds that are wanted, with one pipeline for closed shapes and another one for thin ones.
     pub fn draw(&self, pass: &mut RenderPass, pipelines: [&RenderPipeline; 2], kinds: &[things::Kind], wanted: fn(&things::Kind) -> bool) {
         let copies = self.copies.borrow();
-        pass.set_vertex_buffer(0, self.corners.slice(..));
-        pass.set_vertex_buffer(1, copies.buffer.slice(..));
-        pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
+        for (i, list) in (0..).zip([&self.spots, &self.looks, &copies.buffer]) {
+            pass.set_vertex_buffer(i, list.slice(..));
+        }
+        pass.set_index_buffer(self.index.slice(..), self.format);
         for (shapes, pipeline) in pipelines.into_iter().enumerate() {
             pass.set_pipeline(pipeline);
             for (i, ((k, part), of)) in (0..).zip(kinds.iter().zip(&self.parts).zip(&copies.of)) {
@@ -130,6 +156,13 @@ impl Things {
             }
         }
     }
+}
+
+/// A direction as a point of a square: an octahedron, folded flat. See unfolded() in things.wgsl.
+fn folded(n: Vec3) -> [i16; 2] {
+    let n = n / n.abs().element_sum();
+    let n = if n.z < 0.0 { vec3(1.0 - n.y.abs(), 1.0 - n.x.abs(), 0.0) * n.signum() } else { n };
+    [n.x, n.y].map(|a| (a * 32767.0).round() as i16)
 }
 
 fn room_for(gpu: &Gpu, copies: usize) -> Buffer {

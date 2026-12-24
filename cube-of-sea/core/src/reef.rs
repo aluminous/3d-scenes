@@ -8,7 +8,7 @@ use std::iter;
 use std::rc::Rc;
 
 use crate::corals::Coral::{self, *};
-use crate::corals::{self, Detail, Hue, Plant};
+use crate::corals::{self, Fine, Hue, Plant};
 use crate::fish::{self, Fish, Loner, Manner, Place, School, Threat, Who};
 use crate::math::{Rng, V3, mix, mix3, smooth, v3};
 use crate::ocean::{COARSE, HALF};
@@ -222,16 +222,15 @@ struct Stand {
     yaw: f64,
 }
 impl Stand {
-    /// Plainer models will do for small and distant ones.
-    fn detail(&self, quality: Quality) -> Detail {
+    /// Plainer models will do for small and distant ones: how fine, and whether it is one of the smallest.
+    fn detail(&self, quality: Quality, exact: bool) -> (Fine, bool) {
         let near = HALF - self.x.max(self.z) < 2.4 && self.size > if self.coral == Staghorn { 0.27 } else { 0.17 };
-        if near && quality == Quality::High {
-            Detail::Rich
-        } else if self.size < 0.165 && matches!(self.coral, Bush | Cauliflower) {
-            Detail::Tiny
-        } else {
-            Detail::Plain
-        }
+        let fine = match quality {
+            Quality::Low if !exact => Fine::Rough,
+            Quality::High if near => Fine::Rich,
+            _ => Fine::Plain,
+        };
+        (fine, self.size < 0.165 && matches!(self.coral, Bush | Cauliflower))
     }
 }
 
@@ -355,20 +354,25 @@ async fn plan(ground: &Baked, few: bool) -> Vec<Stand> {
 }
 
 /// The meshes of all the corals and of the palms, and where the corals stand.
-async fn planted(ground: &Baked, quality: Quality) -> (Model, Model, Vec<Stand>) {
+async fn planted(ground: &Baked, quality: Quality, error: f64) -> (Model, Model, Vec<Stand>) {
     let mut list = plan(ground, quality == Quality::Low).await;
     // The nearest first, seen from the usual side: they save the work of drawing what they hide
     list.sort_by(|a, b| (b.x + b.z).total_cmp(&(a.x + a.z)));
+    let detail = |s: &Stand| (s.coral, s.detail(quality, error == 0.0));
     let mut models = HashMap::new();
     for s in &list {
-        if let Entry::Vacant(e) = models.entry((s.coral, s.detail(quality))) {
-            let (coral, detail) = *e.key();
-            e.insert(corals::models(coral, detail).await);
+        if let Entry::Vacant(e) = models.entry(detail(s)) {
+            let (coral, (fine, tiny)) = *e.key();
+            let mut list = vec![];
+            for m in corals::models(coral, fine, tiny).await {
+                list.push(m.lighten(error / habit(coral).to).await);
+            }
+            e.insert(list);
         }
     }
     let (mut garden, mut r) = (vec![], Rng(5));
     for s in &list {
-        let (hues, models) = (hues(s.coral), &models[&(s.coral, s.detail(quality))]);
+        let (hues, models) = (hues(s.coral), &models[&detail(s)]);
         let hue = hues[(r.next().powf(1.5) * hues.len() as f64) as usize];
         let tone = V3::from([(); 3].map(|_| 0.82 + 0.36 * r.next()));
         let hue = hue.map(|c| (V3::from(c) * tone).to_array());
@@ -380,7 +384,7 @@ async fn planted(ground: &Baked, quality: Quality) -> (Model, Model, Vec<Stand>)
 
     const PALM: Hue = [[0.30, 0.22, 0.14], [0.085, 0.235, 0.018]];
     const SHRUB: Hue = [[0.05, 0.15, 0.015], [0.16, 0.34, 0.05]];
-    let (trees, shrubs) = ([3, 8].map(|seed| corals::palm(seed, quality != Quality::High)), [2, 13].map(|seed| corals::lettuce(seed, true)));
+    let (trees, shrubs) = ([3, 8].map(|seed| corals::palm(seed, quality != Quality::High)), [2, 13].map(|seed| corals::lettuce(seed, Fine::Plain)));
     let foot = |x: f64, z: f64| v3(x, ground.height(x, z), z);
     let palm = |model, x, z, size, lean: [f64; 2], yaw| Plant { model, at: foot(x, z), up: v3(lean[0], 1.0, lean[1]).normalize(), yaw, size, hue: PALM, light: 1.0 };
     let mut palms = vec![
@@ -541,14 +545,15 @@ impl Life for Reef {
 }
 
 /// Builds everything, with a pause now and then.
-pub fn fill(ground: Rc<Baked>, quality: Quality) -> Job<Box<dyn Life>> {
+pub fn fill(ground: Rc<Baked>, quality: Quality, error: f64) -> Job<Box<dyn Life>> {
     Job::new(async move {
         let few = quality == Quality::Low;
-        let (garden, palms, corals) = planted(&ground, quality).await;
+        let (garden, palms, corals) = planted(&ground, quality, error).await;
         let still = |model, gloss| Kind::new(model, Rig::Still, Skin::Coral, gloss);
         let [slim, disc, stout] = [fish::SLIM, fish::DISC, fish::STOUT].map(|body| Kind::new(fish::build(&body, few), Rig::Spine { lag: 3.4, sideways: true }, Skin::Fish, [0.8, 0.26, 0.10]));
         pause().await;
-        let turtle = Kind::new(turtle::build(if few { 0.024 } else { 0.0165 }).await, Rig::Solid(turtle::JOINTS), Skin::Plain, [0.5, 0.35, 0.0]);
+        let turtle = turtle::build(if few { 0.024 } else { 0.0165 }).await.lighten(error / 0.86).await;
+        let turtle = Kind::new(turtle, Rig::Solid(turtle::JOINTS), Skin::Plain, [0.5, 0.35, 0.0]);
         let kinds = [Kind { over: false, ..still(garden, [0.18, 0.42, 0.22]) }, Kind { under: false, ..still(palms, [0.30, 0.38, 0.45]) }, slim, disc, stout, turtle];
         Box::new(Reef { kinds, cover: cover(&ground, &corals), animals: Animals::new(&corals, few), ground, corals, few }) as Box<dyn Life>
     })

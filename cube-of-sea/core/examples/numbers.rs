@@ -169,7 +169,7 @@ fn main() {
         if let Some(tint) = &ground.tint {
             out.bytes(&name("tint"), tint);
         }
-        let life = cube.fill.map(|fill| fill(ground.clone(), quality).finish());
+        let life = cube.fill.map(|fill| fill(ground.clone(), quality, 0.0).finish());
         for (i, kind) in life.iter().flat_map(|l| l.kinds()).enumerate() {
             out.model(&name(&format!("kind{i}")), &kind.model);
         }

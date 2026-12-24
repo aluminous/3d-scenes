@@ -31,8 +31,8 @@ pub struct Cube {
     /// Height of the seam between two layers of it.
     pub seam: f32,
     pub ground: Ground,
-    /// Builds everything that lives there.
-    pub fill: Option<fn(Rc<Baked>, Quality) -> Job<Box<dyn Life>>>,
+    /// Builds everything that lives there. The number: how far models may be off, or 0 for exactly those of the original.
+    pub fill: Option<fn(Rc<Baked>, Quality, f64) -> Job<Box<dyn Life>>>,
 }
 
 const FROM: [f64; 5] = [-3.3, 3.6, 0.72, 1.1, -0.95];

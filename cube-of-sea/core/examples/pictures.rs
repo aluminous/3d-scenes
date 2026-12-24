@@ -78,7 +78,7 @@ fn main() {
         };
         if ready.as_ref().is_none_or(|r| r.0 != [id, quality]) {
             let ground = Rc::new(Job::new(bake(q.fineness().terrain, cube.ground)).finish());
-            let life = cube.fill.map(|fill| fill(ground.clone(), q).finish());
+            let life = cube.fill.map(|fill| fill(ground.clone(), q, q.fineness().error).finish());
             let renderer = Renderer::new(device.clone(), queue.clone(), TextureFormat::Rgba8Unorm, q, &yacht, yacht::field(&yacht));
             let place = renderer.place(cube, &ground, life.as_ref().map_or(&[], |l| l.kinds()));
             ready = Some(([id, quality], renderer, place, World::new(cube, life, q.fineness().waves())));

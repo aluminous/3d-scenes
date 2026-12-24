@@ -15,9 +15,11 @@ struct Way {
 struct Kind {
     pivots: array<vec4f, 4>,
     axes: array<vec4f, 4>,
-    gloss: vec3f,  // strength and roughness of its shine, and how much light comes through it
-    rig: u32,      // 0 stands still, 1 solid with joints, 2 has a spine
+    low: vec3f,    // the box around its corners: where it begins
     lag: f32,      // how far along its swing the tail lags behind the head
+    size: vec3f,   // and how big it is
+    rig: u32,      // 0 stands still, 1 solid with joints, 2 has a spine
+    gloss: vec3f,  // strength and roughness of its shine, and how much light comes through it
     sideways: u32, // swings like a fish, and not up and down like a whale
     skin: u32,     // 0 plain, 1 whale, 2 coral, 3 ice, 4 fish
 }
@@ -25,10 +27,10 @@ struct Kind {
 @group(3) @binding(0) var<uniform> kind: Kind;
 
 struct Copy {
-    @location(0) place: vec3f,
-    @location(1) normal: vec3f,
-    @location(2) paint: vec4f, // square root of the colour, and openness
-    @location(3) rig: vec4f,   // how it moves with its joints or its spine
+    @location(0) place: vec4f, // in that box
+    @location(1) rig: vec4f,   // how it moves with its joints or its spine
+    @location(2) normal: vec2f, // folded flat
+    @location(3) paint: vec4f, // square root of the colour, and openness
     @location(4) a: vec4f,
     @location(5) b: vec4f,
     @location(6) c: vec4f,
@@ -58,9 +60,17 @@ fn turned(q: vec3f, k: vec3f, a: f32) -> vec3f {
     let s = sin(a);
     return q * c + cross(k, q) * s + k * dot(k, q) * (1.0 - c);
 }
+fn place_of(in: Copy) -> vec3f {
+    return kind.low + kind.size * in.place.xyz;
+}
+fn normal_of(in: Copy) -> vec3f {
+    let e = in.normal;
+    let z = 1.0 - abs(e.x) - abs(e.y);
+    return normalize(vec3f(e + min(z, 0.0) * sign(e), z));
+}
 /// Soft things go to and fro with the water, or only with the wind.
 fn still(in: Copy) -> Pose {
-    var p = in.place;
+    var p = place_of(in);
     if in.rig.x > 0.0 {
         var swell = vec2f(0.0);
         if p.y <= 0.3 {
@@ -70,11 +80,11 @@ fn still(in: Copy) -> Pose {
         let lean = (swing + swell) * in.rig.x;
         p += vec3f(lean.x, -dot(lean, lean) * 0.9, lean.y);
     }
-    return Pose(p, in.normal, in.rig);
+    return Pose(p, normal_of(in), in.rig);
 }
 fn solid(in: Copy) -> Pose {
-    var q = in.place;
-    var m = in.normal;
+    var q = place_of(in);
+    var m = normal_of(in);
     let j = i32(in.rig.x + 0.5) - 1;
     if j >= 0 {
         let a = in.d[j] * in.rig.y;
@@ -96,8 +106,8 @@ fn beat(in: Copy, s: f32) -> f32 { // the stroke of the tail: least at the shoul
 fn swimmer(in: Copy) -> Pose {
     // The rig: where along the spine it is attached, how far out on a fin, height and side of the root of that fin
     let s = in.rig.x;
-    var q = in.place;
-    var m = in.normal;
+    var q = place_of(in);
+    var m = normal_of(in);
     if in.rig.y > 0.0 {
         let a = -in.c.w * sign(in.rig.w) * ramp(0.0, 0.35, in.rig.y);
         let root = vec3f(0.0, in.rig.zw);
@@ -161,7 +171,7 @@ fn thing_mesh(in: Copy) -> Part {
     if way.via != 0 {
         at.z = (far + 1.5) / FAR * at.w; // nearest first, counted from the surface
     }
-    return Part(at, p, pose.n, in.place, vec4f(in.paint.rgb * in.paint.rgb, in.paint.a), on, far, pose.own);
+    return Part(at, p, pose.n, place_of(in), vec4f(in.paint.rgb * in.paint.rgb, in.paint.a), on, far, pose.own);
 }
 
 fn over_water(p: vec3f) -> f32 {

@@ -69,7 +69,7 @@ async fn build(number: usize, quality: Quality) -> Built {
     let cube = &CUBES[number];
     let ground = Rc::new(bake(quality.fineness().terrain, cube.ground).await);
     let life = match cube.fill {
-        Some(fill) => Some(fill(ground.clone(), quality).await),
+        Some(fill) => Some(fill(ground.clone(), quality, quality.fineness().error).await),
         None => None,
     };
     (ground, life)

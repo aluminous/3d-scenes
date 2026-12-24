@@ -58,25 +58,25 @@ struct Horns {
 struct Growth {
     m: Shape,
     r: Rng,
-    few: bool,
+    fine: Fine,
 }
 
 /// A thicket of tapering horns with pale tips.
-fn thicket(seed: u32, few: bool, how: &Horns) -> Model {
-    let mut g = Growth { m: Shape::default(), r: Rng(seed), few };
+fn thicket(seed: u32, fine: Fine, how: &Horns) -> Model {
+    let mut g = Growth { m: Shape::default(), r: Rng(seed), fine };
     for i in 0..how.stems {
         let (s, c) = (i as f64 / how.stems as f64 * TAU + g.r.next()).sin_cos();
         let (out, lean) = if i == 0 { (0.0, 0.2 * how.lean) } else { (0.16 + 0.16 * g.r.next(), how.lean) };
         let long = how.long * (0.9 + 0.3 * g.r.next());
-        let level = if few { (i % 2).min(how.forks) } else { 0 };
+        let level = if fine < Fine::Rich { (i % 2).min(how.forks) } else { 0 };
         g.horn(how, v3(out * c, -0.08, out * s), v3(c * lean, 1.0, s * lean).normalize_or_zero(), long, how.thick, level);
     }
     g.m.pack()
 }
 
 /// Sea fan: a lace of branches in one plane.
-fn fan(seed: u32, few: bool) -> Model {
-    let mut g = Growth { m: Shape::default(), r: Rng(seed), few };
+fn fan(seed: u32, fine: Fine) -> Model {
+    let mut g = Growth { m: Shape::default(), r: Rng(seed), fine };
     g.twig(seed as f64, v3(0.0, -0.05, 0.0), 0.0, 0.30, 0.038, 0);
     g.m.pack()
 }
@@ -92,7 +92,7 @@ impl Growth {
         let last = level == how.forks;
         let tip = |t: f64| if last { smooth(0.45, 1.0, t) } else { 0.10 * level as f64 * t };
         let paint = |t: f64, p: V3| [tip(t), 0.75 + 0.25 * t, 0.0, smooth(-0.1, 0.62, (p.x * 0.75).hypot(p.y))];
-        self.m.tube(&points, |t| wide * mix(1.0, if last { 0.42 } else { 0.74 }, t), if self.few { 4 } else { 5 }, true, paint, |_, _| stiff(Knobs, 1.0));
+        self.m.tube(&self.fine.bends(points), |t| wide * mix(1.0, if last { 0.42 } else { 0.74 }, t), self.fine.of([3, 4, 5]), true, paint, |_, _| stiff(Knobs, 1.0));
         if last {
             return;
         }
@@ -103,7 +103,7 @@ impl Growth {
             let long = long * (0.72 + 0.22 * self.r.next());
             self.horn(how, points[2], d, long, wide * 0.72, level + 1);
         }
-        if !self.few && level < 2 {
+        if self.fine == Fine::Rich && level < 2 {
             let d = veer(dir, 0.9, self.r.next() * TAU);
             self.horn(how, points[1], d, long * 0.6, wide * 0.6, (level + 1).max(how.forks - 1));
         }
@@ -117,9 +117,9 @@ impl Growth {
             a += 0.22 * (self.r.next() - 0.5);
             points[i + 1] = v3(p.x + a.sin() * long * 0.5, p.y + a.cos() * long * 0.5, 0.10 * noise(p.x * 1.4 + seed, p.y * 1.4));
         }
-        let levels = if self.few { 4 } else { 5 };
+        let levels = self.fine.of([4, 4, 5]);
         let paint = |t: f64, _| [(level as f64 + t) / (levels + 1) as f64, 0.95, 0.0];
-        self.m.tube(&points, |t| wide * mix(1.0, 0.72, t), 3, level == levels, paint, |_, p| soft(Smooth, 0.42 * p.y.max(0.0).powf(1.5), seed * 0.37));
+        self.m.tube(&self.fine.bends(points), |t| wide * mix(1.0, 0.72, t), 3, level == levels, paint, |_, p| soft(Smooth, 0.42 * p.y.max(0.0).powf(1.5), seed * 0.37));
         if level == levels {
             return;
         }
@@ -132,16 +132,17 @@ impl Growth {
 }
 
 /// Fingers: thick upright columns with round ends.
-fn fingers(seed: u32, few: bool) -> Model {
+fn fingers(seed: u32, fine: Fine) -> Model {
     let (mut m, mut r) = (Shape::default(), Rng(seed));
     for i in 0..15 {
         let i = i as f64;
         let ((s, c), out) = ((i * 2.4 + 0.5 * r.next()).sin_cos(), 0.72 * ((i + 0.3) / 15.0).sqrt());
         let tall = 0.95 * (1.05 - 0.55 * out) * (0.75 + 0.4 * r.next());
         let wide = 0.125 * (0.85 + 0.35 * r.next());
-        let points = [0.0, 0.3, 0.6, 0.85, 1.0].map(|t| v3(c, 0.0, s) * (out + 0.45 * out * t * t * tall) + V3::Y * (tall * t - 0.1));
+        let along: &[f64] = if fine == Fine::Rough { &[0.0, 0.5, 1.0] } else { &[0.0, 0.3, 0.6, 0.85, 1.0] };
+        let points: Vec<_> = along.iter().map(|t| v3(c, 0.0, s) * (out + 0.45 * out * t * t * tall) + V3::Y * (tall * t - 0.1)).collect();
         let radius = |t: f64| wide * (0.85 + 0.22 * (t * 2.6 + i).sin()) * if t > 0.86 { (1.0 - ((t - 0.86) / 0.165).powi(2)).max(0.05).sqrt() } else { 1.0 };
-        m.tube(&points, radius, if few { 5 } else { 7 }, true, |t, p| [smooth(0.55, 1.0, t), 0.7 + 0.3 * t, 0.0, smooth(-0.1, 0.55, p.y)], |_, _| stiff(Knobs, 1.5));
+        m.tube(&points, radius, fine.of([4, 5, 7]), true, |t, p| [smooth(0.55, 1.0, t), 0.7 + 0.3 * t, 0.0, smooth(-0.1, 0.55, p.y)], |_, _| stiff(Knobs, 1.5));
     }
     m.pack()
 }
@@ -162,17 +163,17 @@ fn open(y: f64, room: f64) -> f64 {
 }
 
 /// Brain and star corals: low domes. The pattern is drawn by the skin.
-fn brain(seed: u32, few: bool, pattern: Pattern, fine: f64) -> Model {
+fn brain(seed: u32, fine: Fine, pattern: Pattern, grain: f64) -> Model {
     let mut m = Shape::default();
     let shape = |d: V3| (0.94 + 0.13 * noise(d.x * 1.5 + seed as f64, d.z * 1.5 + d.y)) * (1.0 - 0.24 * d.y * d.y);
-    let (nu, nv) = if few { (14, 6) } else { (22, 10) };
-    m.sheet(dome(1.95, shape), nu, nv, |_, _, p| [0.0, 1.0, 0.0, open(p.y, 0.35)], |_, _, _| stiff(pattern, fine));
+    let (nu, nv) = fine.of([(10, 5), (14, 6), (22, 10)]);
+    m.sheet(dome(1.95, shape), nu, nv, |_, _, p| [0.0, 1.0, 0.0, open(p.y, 0.35)], |_, _, _| stiff(pattern, grain));
     m.pack()
 }
 
 /// n balls grown together: boulders with a few big lobes, or cauliflowers with many small ones.
 /// out: how far out their middles are
-fn lobes(seed: u32, few: bool, n: usize, size: f64, out: f64, fine: f64) -> Model {
+fn lobes(seed: u32, fine: Fine, n: usize, size: f64, out: f64, grain: f64) -> Model {
     let (mut m, mut r, many) = (Shape::default(), Rng(seed), n > 12);
     let ball = |i| {
         let y = 1.0 - 1.15 * (i as f64 + 0.5) / n as f64;
@@ -188,14 +189,14 @@ fn lobes(seed: u32, few: bool, n: usize, size: f64, out: f64, fine: f64) -> Mode
         })
     };
     let tip = |p: V3| if many { smooth(out * 0.86, out + size * 0.9, p.length()) } else { 0.25 * smooth(0.2, 1.0, p.y) };
-    let (nu, nv) = if many { if few { (23, 11) } else { (36, 17) } } else if few { (15, 7) } else { (24, 11) };
-    m.sheet(dome(1.95, shape), nu, nv, |_, _, p| [tip(p), 1.0, 0.0, open(p.y, 0.45)], |_, _, _| stiff(Knobs, fine));
+    let (nu, nv) = fine.of(if many { [(17, 8), (23, 11), (36, 17)] } else { [(12, 5), (15, 7), (24, 11)] });
+    m.sheet(dome(1.95, shape), nu, nv, |_, _, p| [tip(p), 1.0, 0.0, open(p.y, 0.45)], |_, _, _| stiff(Knobs, grain));
     m.pack()
 }
 
 /// Table coral: a wide thin plate on a foot, open to the light.
-fn table(seed: u32, few: bool) -> Model {
-    let (mut m, nu, q) = (Shape::default(), if few { 26 } else { 44 }, seed as f64 * 1.7);
+fn table(seed: u32, fine: Fine) -> Model {
+    let (mut m, (nu, rings), q) = (Shape::default(), fine.of([(20, [3, 2]), (26, [6, 4]), (44, [6, 4])]), seed as f64 * 1.7);
     let rim = |a: f64| 0.93 + 0.10 * (2.0 * a + q).sin() + 0.06 * (5.0 * a + 2.0 * q).sin() + 0.030 * (11.0 * a + 3.0 * q).sin() + 0.018 * (23.0 * a).sin();
     let top = |u: f64, v: f64| {
         let ((s, c), l) = ((u * TAU).sin_cos(), v.max(0.012) * rim(u * TAU));
@@ -206,17 +207,17 @@ fn table(seed: u32, few: bool) -> Model {
         top(u, v) - V3::Y * (0.034 + 0.30 * (1.0 - v).powi(4) + 0.03 * (1.0 - v))
     };
     // Leaves, because their rims do not quite meet
-    m.leaf(top, nu, 6, |_, v, _| [smooth(0.70, 1.0, v), 0.86 + 0.14 * v, 0.0], |_, _, _| stiff(Knobs, 2.2));
-    m.leaf(under, nu, 4, |_, v, _| [smooth(0.85, 1.0, v), 0.6, 0.0, 0.30 + 0.4 * v], |_, _, _| stiff(Ribs, 1.0));
+    m.leaf(top, nu, rings[0], |_, v, _| [smooth(0.70, 1.0, v), 0.86 + 0.14 * v, 0.0], |_, _, _| stiff(Knobs, 2.2));
+    m.leaf(under, nu, rings[1], |_, v, _| [smooth(0.85, 1.0, v), 0.6, 0.0, 0.30 + 0.4 * v], |_, _, _| stiff(Ribs, 1.0));
     let foot = [v3(0.0, -0.15, 0.0), v3(0.02, 0.1, 0.0), v3(0.0, 0.26, 0.01), v3(0.0, 0.40, 0.0)];
-    m.tube(&foot, |t| 0.15 + 0.12 * (1.0 - t).powi(2) + 0.10 * t.powi(4), 7, false, |_, _| [0.0, 0.5, 0.0, 0.35], |_, _| stiff(Knobs, 1.0));
+    m.tube(&foot, |t| 0.15 + 0.12 * (1.0 - t).powi(2) + 0.10 * t.powi(4), fine.of([5, 7, 7]), false, |_, _| [0.0, 0.5, 0.0, 0.35], |_, _| stiff(Knobs, 1.0));
     m.pack()
 }
 
 /// Lettuce coral: thin curled plates, one behind the other.
-pub fn lettuce(seed: u32, few: bool) -> Model {
+pub fn lettuce(seed: u32, fine: Fine) -> Model {
     let (mut m, mut r) = (Shape::default(), Rng(seed));
-    let (n, nu, nv) = if few { (5, 9, 3) } else { (8, 16, 5) };
+    let (n, nu, nv) = fine.of([(5, 6, 2), (5, 9, 3), (8, 16, 5)]);
     for i in 0..n {
         let behind = i as f64 / n as f64;
         let (a, wide, q) = (i as f64 * 2.4 + 0.5 * r.next(), 1.0 + 0.5 * r.next(), r.next() * 9.0);
@@ -234,8 +235,8 @@ pub fn lettuce(seed: u32, few: bool) -> Model {
 // ---------------------------------------------------------------- soft things
 
 /// Anemone: a carpet of swaying tentacles.
-fn anemone(seed: u32, few: bool) -> Model {
-    let (mut m, mut r, n) = (Shape::default(), Rng(seed), if few { 56 } else { 150 });
+fn anemone(seed: u32, fine: Fine) -> Model {
+    let (mut m, mut r, n) = (Shape::default(), Rng(seed), fine.of([56, 56, 150]));
     m.sheet(dome(1.8, |d| 0.56 * (1.0 - 0.45 * d.y)), 12, 4, |_, _, p| [0.0, 1.0, 0.0, open(p.y, 0.35)], |_, _, _| stiff(Smooth, 1.0));
     for i in 0..n {
         let ((s, c), l) = ((i as f64 * 2.39996).sin_cos(), ((i as f64 + 0.5) / n as f64).sqrt());
@@ -245,7 +246,7 @@ fn anemone(seed: u32, few: bool) -> Model {
         let points = [0.0, 0.4, 0.75, 1.0].map(|t| foot + (v3(c, 0.0, s) * (out * (1.0 - 0.25 * t)) + V3::Y * (1.0 - 0.55 * l * t)) * (tall * t));
         let radius = |t: f64| 0.044 * (1.0 - 0.30 * t) + if t > 0.7 { 0.014 } else { 0.0 };
         let paint = |t: f64, _| [smooth(0.72, 1.0, t), 0.72 + 0.28 * t, 0.0, 0.45 + 0.55 * t];
-        m.tube(&points, radius, if few { 3 } else { 4 }, true, paint, |t, _| soft(Smooth, 0.75 * t * t, phase));
+        m.tube(&points, radius, fine.of([3, 3, 4]), true, paint, |t, _| soft(Smooth, 0.75 * t * t, phase));
     }
     m.pack()
 }
@@ -255,7 +256,7 @@ const WALL: [[f64; 3]; 9] = [
     [0.0, 0.62, 0.55], [0.12, 0.80, 0.7], [0.45, 0.92, 0.85], [0.82, 1.02, 0.95], [0.97, 1.08, 1.0], [1.0, 0.98, 1.0], [0.97, 0.80, 0.55], [0.80, 0.68, 0.16], [0.55, 0.60, 0.04],
 ];
 /// Tube sponges: open pipes with thick lips.
-fn pipes(seed: u32, few: bool) -> Model {
+fn pipes(seed: u32, fine: Fine) -> Model {
     const N: f64 = WALL.len() as f64 - 1.0;
     let (mut m, mut r) = (Shape::default(), Rng(seed));
     for i in 0..4 {
@@ -271,19 +272,19 @@ fn pipes(seed: u32, few: bool) -> Model {
             let k = (v * N).round() as usize;
             [if (4..7).contains(&k) { 0.8 } else { 0.15 }, WALL[k][2], 0.0, WALL[k][2]]
         };
-        m.sheet(wall, if few { 7 } else { 11 }, N as u32, paint, |_, _, _| stiff(Ribs, 1.6));
+        m.sheet(wall, fine.of([6, 7, 11]), N as u32, paint, |_, _, _| stiff(Ribs, 1.6));
     }
     m.pack()
 }
 
-fn starfish(few: bool) -> Model {
+fn starfish(fine: Fine) -> Model {
     let mut m = Shape::default();
     let star = |u: f64, v: f64| {
         let ((s, c), arm) = ((u * TAU).sin_cos(), (2.5 * u * TAU).cos().abs().powf(1.7));
         let out = v * (0.26 + 0.74 * arm);
         v3(out * c, 0.015 + 0.17 * (1.0 - v.powf(2.4)) * (1.0 - 0.55 * v * arm), out * s)
     };
-    let (nu, nv) = if few { (30, 4) } else { (50, 6) };
+    let (nu, nv) = fine.of([(20, 3), (30, 4), (50, 6)]);
     m.sheet(star, nu, nv, |_, v, _| [smooth(0.6, 1.0, v), 1.0, 0.0], |_, _, _| stiff(Knobs, 1.8));
     m.pack()
 }
@@ -346,33 +347,43 @@ pub enum Coral {
 }
 
 /// How finely a model is made.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Detail {
-    /// Simpler shapes for the smallest bushes and cauliflowers.
-    Tiny,
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Fine {
+    /// For low quality.
+    Rough,
     Plain,
     Rich,
 }
+impl Fine {
+    /// The one of three that is meant for it.
+    fn of<T: Copy>(self, each: [T; 3]) -> T {
+        each[self as usize]
+    }
+    /// The points along a branch: a rough one is straight.
+    fn bends(self, [a, b, c]: [V3; 3]) -> Vec<V3> {
+        if self == Fine::Rough { vec![a, c] } else { vec![a, b, c] }
+    }
+}
 
 /// Builds the models of a coral: a few that differ a little.
-pub async fn models(coral: Coral, detail: Detail) -> Vec<Model> {
-    let few = detail != Detail::Rich;
-    let (seeds, build): (&[u32], &dyn Fn(u32) -> Model) = match (coral, detail) {
-        (Coral::Staghorn, _) => (&[3, 11, 24], &|s| thicket(s, few, &Horns { stems: 8, forks: 2, thick: 0.070, long: 0.44, lean: 0.75, tight: 0.55 })),
-        (Coral::Bush, Detail::Tiny) => (&[7, 19], &|s| thicket(s, few, &Horns { stems: 9, forks: 0, thick: 0.075, long: 0.95, lean: 1.0, tight: 0.55 })),
-        (Coral::Bush, _) => (&[5, 17], &|s| thicket(s, few, &Horns { stems: 13, forks: 1, thick: 0.062, long: 0.50, lean: 1.0, tight: 0.62 })),
-        (Coral::Fingers, _) => (&[2, 9], &|s| fingers(s, few)),
-        (Coral::Fan, _) => (&[1, 4, 7], &|s| fan(s, few)),
-        (Coral::Maze, _) => (&[1, 6], &|s| brain(s, few, Maze, 1.0)),
-        (Coral::Stars, _) => (&[3, 8], &|s| brain(s, few, Stars, 2.1)),
-        (Coral::Boulder, _) => (&[4, 12], &|s| lobes(s, few, 7, 0.50, 0.52, 1.9)),
-        (Coral::Cauliflower, Detail::Tiny) => (&[6, 21], &|s| lobes(s, few, 12, 0.34, 0.66, 1.7)),
-        (Coral::Cauliflower, _) => (&[6, 21, 33], &|s| lobes(s, few, 34, 0.20, 0.80, 1.7)),
-        (Coral::Table, _) => (&[1, 5, 8], &|s| table(s, few)),
-        (Coral::Lettuce, _) => (&[2, 13], &|s| lettuce(s, few)),
-        (Coral::Anemone, _) => (&[1], &|s| anemone(s, few)),
-        (Coral::Pipes, _) => (&[3, 10], &|s| pipes(s, few)),
-        (Coral::Starfish, _) => (&[0], &|_| starfish(few)),
+/// tiny: simpler shapes, for the smallest bushes and cauliflowers
+pub async fn models(coral: Coral, fine: Fine, tiny: bool) -> Vec<Model> {
+    let (seeds, build): (&[u32], &dyn Fn(u32) -> Model) = match (coral, tiny) {
+        (Coral::Staghorn, _) => (&[3, 11, 24], &|s| thicket(s, fine, &Horns { stems: 8, forks: 2, thick: 0.070, long: 0.44, lean: 0.75, tight: 0.55 })),
+        (Coral::Bush, true) => (&[7, 19], &|s| thicket(s, fine, &Horns { stems: 9, forks: 0, thick: 0.075, long: 0.95, lean: 1.0, tight: 0.55 })),
+        (Coral::Bush, _) => (&[5, 17], &|s| thicket(s, fine, &Horns { stems: 13, forks: 1, thick: 0.062, long: 0.50, lean: 1.0, tight: 0.62 })),
+        (Coral::Fingers, _) => (&[2, 9], &|s| fingers(s, fine)),
+        (Coral::Fan, _) => (&[1, 4, 7], &|s| fan(s, fine)),
+        (Coral::Maze, _) => (&[1, 6], &|s| brain(s, fine, Maze, 1.0)),
+        (Coral::Stars, _) => (&[3, 8], &|s| brain(s, fine, Stars, 2.1)),
+        (Coral::Boulder, _) => (&[4, 12], &|s| lobes(s, fine, 7, 0.50, 0.52, 1.9)),
+        (Coral::Cauliflower, true) => (&[6, 21], &|s| lobes(s, fine, 12, 0.34, 0.66, 1.7)),
+        (Coral::Cauliflower, _) => (&[6, 21, 33], &|s| lobes(s, fine, 34, 0.20, 0.80, 1.7)),
+        (Coral::Table, _) => (&[1, 5, 8], &|s| table(s, fine)),
+        (Coral::Lettuce, _) => (&[2, 13], &|s| lettuce(s, fine)),
+        (Coral::Anemone, _) => (&[1], &|s| anemone(s, fine)),
+        (Coral::Pipes, _) => (&[3, 10], &|s| pipes(s, fine)),
+        (Coral::Starfish, _) => (&[0], &|_| starfish(fine)),
     };
     let mut list = vec![];
     for seed in seeds {

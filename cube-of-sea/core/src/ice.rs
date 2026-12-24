@@ -374,17 +374,17 @@ impl Ice {
 }
 
 /// Builds everything.
-pub fn fill(_ground: Rc<Baked>, quality: Quality) -> Job<Box<dyn Life>> {
+pub fn fill(_ground: Rc<Baked>, quality: Quality, error: f64) -> Job<Box<dyn Life>> {
     Job::new(async move {
         let few = quality == Quality::Low;
         let coarse = if few { 1.35 } else { 1.0 };
         let ice = |model| Kind::new(model, RIGID, Skin::Ice, [0.7, 0.22, 0.35]);
         let kinds = [
-            ice(berg(0.062 * coarse).await),
-            ice(floe(3, TALL[0], 0.05 * coarse).await),
-            ice(floe(8, TALL[1], 0.05 * coarse).await),
-            ice(chunk(5).await),
-            Kind::new(penguin(0.018 * coarse).await, Rig::Solid(JOINTS), Skin::Plain, [0.4, 0.34, 0.0]),
+            ice(berg(0.062 * coarse).await.lighten(error).await),
+            ice(floe(3, TALL[0], 0.05 * coarse).await.lighten(error).await),
+            ice(floe(8, TALL[1], 0.05 * coarse).await.lighten(error / 0.72).await),
+            ice(chunk(5).await.lighten(error / 0.17).await),
+            Kind::new(penguin(0.018 * coarse).await.lighten(error / 0.46).await, Rig::Solid(JOINTS), Skin::Plain, [0.4, 0.34, 0.0]),
         ];
         Box::new(Ice::new(kinds, few)) as Box<dyn Life>
     })
