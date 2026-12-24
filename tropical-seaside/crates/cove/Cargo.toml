@@ -1,0 +1,10 @@
+[package]
+name = "cove"
+version.workspace = true
+edition.workspace = true
+description = "Castaway cove: procedural seaside scene, simulation and renderer. No platform code."
+
+[dependencies]
+wgpu = { workspace = true, features = ["wgsl", "std"] }
+glam.workspace = true
+bytemuck.workspace = true

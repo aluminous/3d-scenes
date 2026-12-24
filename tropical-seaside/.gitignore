@@ -1,0 +1,3 @@
+# made by cargo and build-web.sh
+target/
+dist/

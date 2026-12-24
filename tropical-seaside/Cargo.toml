@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["crates/cove", "crates/cove-web", "crates/cove-shot"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+wgpu = { version = "31.0.1", default-features = false }
+glam = { version = "0.30", features = ["bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.wasm]
+inherits = "release"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo" # wasm-bindgen still needs to see which features are in use
+
+# quick incremental builds for the capture tool
+[profile.shot]
+inherits = "release"
+lto = false
+incremental = true
+codegen-units = 16

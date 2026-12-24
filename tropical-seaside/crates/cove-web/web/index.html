@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Castaway cove</title>
+<meta name="claude:search" content="An explorable 3D tropical beach drawn live in the browser: a canvas tent under gnarled trees, palms, driftwood, a moored dinghy and turquoise surf under cumulus clouds. Walk around, ripple the water, draw in the sand, light the camp fire, and change the time of day, wind, swell and clouds. A real-time graphics demo or relaxing island scene, made with Rust and WebGPU.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#f8ecd3;--dim:#c5cfc1;--sand:#f2dcae;--night:#12302f;--rope:#e4553b;--line:rgb(248 236 211/.17);
+--l:max(12px,env(safe-area-inset-left,0px));--r:max(12px,env(safe-area-inset-right,0px));--t:max(12px,env(safe-area-inset-top,0px));--b:max(12px,env(safe-area-inset-bottom,0px))}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;position:relative;overflow:hidden;background:#1d6f86;color:var(--ink);font:500 16px/1.4 "Familjen Grotesk",system-ui,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#stage{position:absolute;inset:0;touch-action:none;outline:0;cursor:grab}
+#stage.drag{cursor:grabbing}#stage.touch{cursor:crosshair}
+#stage:focus-visible{box-shadow:inset 0 0 0 3px var(--sand);z-index:0}
+#stage canvas{width:100%;height:100%;display:block}
+
+header{position:absolute;left:0;right:0;top:0;padding:var(--t) var(--r) 0 max(20px,var(--l));display:flex;align-items:center;justify-content:space-between;gap:12px;pointer-events:none}
+h1{margin:0;font-size:24px;font-weight:600;line-height:44px;text-shadow:0 1px 12px rgb(4 28 32/.8);white-space:nowrap}
+.share{display:flex;gap:6px;pointer-events:auto;--claude-color:var(--ink);--claude-background:rgb(12 51 55/.9);--claude-radius:10px;--claude-font-family:inherit}
+
+button{font:inherit;color:inherit;background:none;border:0;border-radius:9px;min-height:44px;padding:0 13px;cursor:pointer;white-space:nowrap}
+button:hover{background:rgb(248 236 211/.13)}
+button[aria-pressed=true],button[aria-expanded=true]{background:var(--sand);color:var(--night)}
+:is(button,input,select):focus-visible{outline:3px solid var(--sand);outline-offset:2px}
+button[aria-pressed=true]:focus-visible{outline-color:var(--rope)}
+.icon{width:44px;padding:0;display:grid;place-items:center;flex:none}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.panel{background:rgb(12 51 55/.92);border:1px solid var(--line);border-radius:14px;pointer-events:auto}
+
+#ui{position:absolute;inset:calc(var(--t) + 52px) 0 0;padding:0 var(--r) var(--b) var(--l);display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:10px;pointer-events:none}
+#ui>*{width:100%;max-width:980px;margin:0}
+.aside{min-height:0;display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:flex-end;gap:12px}
+#weather{width:min(380px,100%);max-height:100%;overflow:auto;padding:6px 16px 12px;display:grid;grid-template-columns:auto 1fr 3.7em;column-gap:14px;align-items:center}
+#weather output{color:var(--dim);text-align:end;font-variant-numeric:tabular-nums}
+.row{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
+.row button{background:rgb(248 236 211/.13);margin-right:auto}
+select{font:inherit;color:var(--ink);background:#174a4e;border:1px solid var(--line);border-radius:9px;min-height:44px;padding:0 10px}
+
+#stick{position:relative;flex:none;width:112px;height:112px;margin:0 0 4px 6px;border-radius:50%;background:rgb(12 51 55/.42);border:2px solid rgb(248 236 211/.5);touch-action:none;pointer-events:auto;display:none}
+#stick i{position:absolute;left:31px;top:31px;width:46px;height:46px;border-radius:50%;background:rgb(248 236 211/.85)}
+@media(pointer:coarse){#stick{display:block}#weather:not([hidden])~#stick{display:none}}
+
+#ui>.note{width:auto;max-width:min(600px,100%);padding:9px 15px;text-align:center;text-wrap:balance;order:-1}
+#hint{pointer-events:none;transition:opacity .5s}#hint.gone{opacity:0}
+#slow{display:flex;gap:10px;align-items:center;text-align:start!important}
+#ui>.aside{order:0}
+
+#dock{padding:7px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;order:1}
+#views{grid-column:1/-1;display:flex;gap:3px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line);padding-bottom:6px}
+#views::-webkit-scrollbar{display:none}
+#views button{flex:1 0 auto}
+.time{display:flex;align-items:center;gap:8px}
+.time output{width:2.9em;text-align:end;font-variant-numeric:tabular-nums}
+.tools{display:flex;gap:2px;align-items:center}
+.mode{display:flex;border:1px solid var(--line);border-radius:10px;margin-right:4px}
+
+input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:none;cursor:pointer;--track:rgb(248 236 211/.3)}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:var(--track)}
+input[type=range]::-moz-range-track{height:8px;border-radius:4px;background:var(--track)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-7px;border-radius:50%;background:var(--rope);border:3px solid var(--ink)}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--rope);border:3px solid var(--ink)}
+#hour{--track:linear-gradient(90deg,#0b1733 0 18%,#4a3a6b 22%,#e08a5c 25.5%,#f3cf94 29%,#8cc3ea 38%,#5aa9e4 50%,#8cc3ea 64%,#f4c678 71%,#dd6b46 75%,#573a68 79%,#0b1733 85%)}
+
+#show{position:absolute;right:var(--r);bottom:var(--b)}
+.bare :is(header,#dock,#weather,#stick,#hint){display:none}
+
+#veil{position:absolute;inset:0;display:grid;align-content:end;background:#1d6f86 url(poster.jpg) center/cover;transition:opacity 1.2s,visibility 0s 1.2s}
+#veil.gone{opacity:0;visibility:hidden;pointer-events:none}
+#veil div{padding:110px max(24px,6vw) calc(var(--b) + 30px);background:linear-gradient(transparent,rgb(6 34 38/.9) 60%)}
+#veil strong{display:block;font-size:clamp(34px,6vw,52px);line-height:1.05;font-weight:600}
+#veil p{margin:8px 0 0;max-width:58ch;-webkit-user-select:text;user-select:text}
+progress{appearance:none;-webkit-appearance:none;display:block;width:min(440px,100%);height:8px;margin-top:18px;border:0;border-radius:4px;overflow:hidden;background:rgb(248 236 211/.28)}
+progress::-webkit-progress-bar{background:none}
+progress::-webkit-progress-value{background:var(--rope)}
+progress::-moz-progress-bar{background:var(--rope)}
+#veil button{margin-top:16px;background:var(--sand);color:var(--night)}
+
+@media(max-width:640px){
+#dock{grid-template-columns:minmax(0,1fr)}.tools{justify-content:space-between}.time{padding-right:9px}
+#views{margin:0 -7px;padding:0 7px 6px}h1{font-size:21px}}
+@media(max-height:480px){
+#ui{gap:6px}#weather input{height:36px}
+#ui>.note{position:absolute;top:0}#ui:has(#weather:not([hidden]))>#hint{display:none}}
+@media(max-height:480px) and (min-width:600px){
+#weather{width:min(620px,100%);grid-template-columns:auto 1fr 3.7em auto;padding:8px 16px}
+.row{grid-area:1/4/4/5;display:grid;grid-template-columns:auto auto;align-content:center;border:0;border-left:1px solid var(--line);padding:0 0 0 16px;margin:0}
+.row button{grid-column:1/-1;margin:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="stage" tabindex="0" role="img" aria-label="A sandy cove with a canvas tent under trees, palms, driftwood, a small moored boat and breaking waves. Drag to look around. The keys W, A, S and D or the up and down arrows walk; the left and right arrows turn."></div>
+
+<header>
+  <h1>Castaway cove</h1>
+  <div class="share"><claude-people></claude-people><claude-comment></claude-comment><claude-share></claude-share></div>
+</header>
+
+<div id="ui">
+  <p id="hint" class="panel note gone" role="status"></p>
+  <p id="slow" class="panel note" hidden><span id="slow-say">Drawing is slow on this device.</span><button type="button" id="lighter">Use lower quality</button></p>
+  <div class="aside">
+    <section id="weather" class="panel" aria-label="Weather and settings" hidden>
+      <label for="wind">Wind</label><input type="range" id="wind" min="0" max="14" step="0.5"><output id="wind-o" for="wind"></output>
+      <label for="swell">Swell</label><input type="range" id="swell" min="0.2" max="1.6" step="0.05"><output id="swell-o" for="swell"></output>
+      <label for="cloud">Clouds</label><input type="range" id="cloud" min="0" max="1" step="0.02"><output id="cloud-o" for="cloud"></output>
+      <div class="row"><button type="button" id="fire">Light the fire</button><label for="tier">Quality</label><select id="tier"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select></div>
+    </section>
+    <div id="stick" aria-hidden="true"><i></i></div>
+  </div>
+  <section id="dock" class="panel" aria-label="Controls">
+    <div id="views" role="group" aria-label="Views"></div>
+    <div class="time">
+      <button type="button" class="icon" id="run" aria-pressed="false" aria-label="Let the day run"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></button>
+      <input type="range" id="hour" min="0" max="24" step="0.05" aria-label="Time of day"><output id="hour-o" for="hour"></output>
+    </div>
+    <div class="tools">
+      <div class="mode" role="group" aria-label="What dragging does"><button type="button" id="look" aria-pressed="true">Look</button><button type="button" id="touch" aria-pressed="false">Touch</button></div>
+      <button type="button" class="icon" id="more" aria-expanded="false" aria-controls="weather" aria-label="Weather and settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+      <button type="button" class="icon" id="sound" aria-pressed="false" aria-label="Sound of the sea"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg></button>
+      <button type="button" class="icon" id="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button type="button" class="icon" id="hide" aria-label="Hide the controls"><svg viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></button>
+    </div>
+  </section>
+</div>
+<button type="button" id="show" class="panel icon" aria-label="Show the controls" hidden><svg viewBox="0 0 24 24"><path d="M6 14.5l6-6 6 6"/></svg></button>
+
+<div id="veil"><div>
+  <strong id="head">Castaway cove</strong>
+  <p id="step" role="status">Fetching the engine</p>
+  <progress id="bar" max="1" value="0" aria-label="Loading"></progress>
+  <button type="button" id="again" hidden>Start again</button>
+</div></div>
+
+<script type="module" src="page.js"></script>
+</body>
+</html>
