@@ -27,7 +27,7 @@ async function pickQuality() {
   const { vendor = '', architecture = '', description = '' } = adapter?.info ?? {}, name = `${vendor} ${architecture} ${description}`;
   if (adapter?.info?.isFallbackAdapter || /swiftshader|llvmpipe|software|basic render/i.test(name)) return 'low';
   if (matchMedia('(pointer: coarse)').matches) return /apple/i.test(name) || (navigator.hardwareConcurrency || 4) >= 8 ? 'medium' : 'low';
-  if (/intel/i.test(name) && !/arc|xe/i.test(name)) return 'medium';
+  if (/intel/i.test(name) && !/arc|xe|12hp/i.test(name)) return 'medium'; // gen-12hp: Arc A cards
   return 'high';
 }
 
@@ -309,7 +309,7 @@ function tick(now) {
   if (CUBES[sea.cube()] !== app.cube) entered();
   sea.work(sea.is_late() ? 40 : clamp(0.3 * ms, 5, 40)); // the other cubes follow while this one is running
   showDials();
-  if (!app.paused && ms < 1000) keepPace(ms);
+  if (!app.paused && !sea.is_late() && ms < 1000) keepPace(ms); // fewer pixels do not build a cube any faster
 }
 
 const dial = $('heading');
@@ -329,4 +329,4 @@ function broken(e) {
   console.error(e);
   fail('The scene could not start on this device. The browser console has the details.');
 }
-app.start = start().catch(broken);
+app.start = start(); // if that fails, index.html turns to the original

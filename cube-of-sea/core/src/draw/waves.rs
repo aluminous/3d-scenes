@@ -89,7 +89,7 @@ impl Waves {
             sums,
             maps: gpu.bind(&from, &[&long_z, &short_z, &long_shift, &short_shift].map(BindingResource::TextureView)),
             surface: gpu.pipeline(Recipe { paint: Some("surface"), into: &OUT, constants: &constants, ..screen(&gpu.pipeline_layout(&[place, &from]), surface) }),
-            surf: gpu.map(OUT[0], [q.surface; 2], 1, q.surface.ilog2() + 1),
+            surf: gpu.map(OUT[0], [q.surface; 2], 1, 7),
             shift: gpu.map(OUT[1], [q.surface; 2], 1, 1),
         }
     }

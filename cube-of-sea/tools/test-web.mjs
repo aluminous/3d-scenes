@@ -6,7 +6,7 @@
 //   switch               a look at every cube
 //   lose                 loss of the graphics
 //   calm                 a wish for less motion
-//   fallback             the WebGL original, in a browser that knows no WebGPU
+//   fallback             the WebGL original, in a browser that knows no WebGPU, or where it does not work
 //   motion               leaning the block with a phone
 // With PICTURES=<folder> in the environment it also saves pictures of the page, one of the end of each part and some more.
 
@@ -275,14 +275,18 @@ const parts = {
   },
 
   async fallback() {
-    const page = await open(`${site}?quality=low`, { gpu: 'old' }), there = await ready(page);
-    const [webgl, colour] = await page.evaluate(async () => {
-      const { app, draw } = await import('/webgl/js/main.js');
-      go(0.1);
-      return [!window.device && document.getElementById('scene').getContext('webgl2') === app.gl, look(() => draw(0))];
-    });
-    await keep(page, 'fallback');
-    say(there && webgl && lit(colour), 'without WebGPU the WebGL original runs, mean colour', colour);
+    const cases = { 'without WebGPU': { gpu: 'old' }, 'without a device': { gpu: 'webgpu', spoil: 'device' }, 'with a shader turned down': { gpu: 'webgpu', spoil: 'shader' } };
+    for (const [name, how] of Object.entries(cases)) {
+      const page = await open(`${site}?quality=low`, how), there = await ready(page);
+      const [webgl, colour] = await page.evaluate(async () => {
+        const { app, draw } = await import('/webgl/js/main.js');
+        go(0.1);
+        return [document.getElementById('scene').getContext('webgl2') === app.gl, look(() => draw(0))];
+      });
+      await keep(page, 'fallback');
+      say(there && webgl && lit(colour), name, 'the WebGL original runs, mean colour', colour);
+      await page.close();
+    }
   },
 
   async motion() {

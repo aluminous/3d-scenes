@@ -46,9 +46,10 @@ const NOISE = /ERR_FAILED|GPU stall|GL_CLOSE_PATH|external Instance reference/;
  * Opens a page, and tells of everything that goes wrong in it.
  *   gpu: which of the SWITCHES; size: of the window; touch: on a phone; calm: for somebody who wants less motion
  *   live: with its own clock, see `before`; only: the one cube that the original gets ready; block: what not to load
+ *   spoil: 'device' for a browser that has WebGPU but gives no device, 'shader' for one that turns down a shader
  */
 export async function open(url, how = {}) {
-  const { gpu = 'webgl', size = [1280, 800], touch = false, calm = false, live, only, block = /^https:/ } = how;
+  const { gpu = 'webgl', size = [1280, 800], touch = false, calm = false, live, only, spoil, block = /^https:/ } = how;
   const browser = (browsers[gpu] ??= await chromium.launch({ args: SWITCHES[gpu] }));
   const page = await browser.newPage({
     viewport: { width: size[0], height: size[1] },
@@ -64,7 +65,7 @@ export async function open(url, how = {}) {
     if (m.type() === 'warning') console.log('    ', m.text());
   });
   await page.route(block, (r) => r.abort());
-  await page.addInitScript(before, { live, only });
+  await page.addInitScript(before, { live, only, spoil });
   await page.goto(url);
   return page;
 }
@@ -78,7 +79,7 @@ export async function stop() {
 }
 
 /** In the page, before its own scripts run. */
-async function before({ live, only }) {
+async function before({ live, only, spoil }) {
   // Dice that fall the same way every time
   let a = 1;
   window.shuffle = (seed) => { a = seed; };
@@ -121,7 +122,14 @@ async function before({ live, only }) {
   // The graphics device of the port, to wait for
   if (window.GPUAdapter) {
     const ask = GPUAdapter.prototype.requestDevice;
-    GPUAdapter.prototype.requestDevice = async function (...what) { return (window.device = await ask.apply(this, what)); };
+    GPUAdapter.prototype.requestDevice = async function (...what) {
+      if (spoil === 'device') throw new DOMException('There is no device', 'OperationError');
+      return (window.device = await ask.apply(this, what));
+    };
+  }
+  if (spoil === 'shader') {
+    const make = GPUDevice.prototype.createShaderModule;
+    GPUDevice.prototype.createShaderModule = function (what) { return make.call(this, { ...what, code: `${what.code} nonsense` }); };
   }
 
   if (only) {

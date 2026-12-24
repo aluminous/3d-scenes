@@ -5,7 +5,6 @@ diagnostic(off, derivative_uniformity);
 
 const SIDE = 10.0;
 const HALF = 5.0;
-const PI = 3.14159265;
 const INDEX = 1.333; // of light in water
 
 /// The same for everything in one picture. Filled in by frame.rs.
@@ -100,11 +99,6 @@ struct Frame {
 @group(0) @binding(8) var terrain: texture_2d<f32>;     // height, normal x, normal z, openness to the sky
 @group(0) @binding(9) var ground_tint: texture_2d<f32>; // colour of the ground where it is not plain sand, and how much it covers
 
-/// Runs smoothly from 0 at a to 1 at b, which may also be the smaller one.
-fn ramp(a: f32, b: f32, x: f32) -> f32 {
-    let t = saturate((x - a) / (b - a));
-    return t * t * (3.0 - 2.0 * t);
-}
 /// A place on a map of the block.
 fn on_map(x: vec2f) -> vec2f {
     return x / SIDE + 0.5;
@@ -123,13 +117,3 @@ fn noise(at: vec2f, lod: f32) -> vec4f {
     return textureSampleLevel(noise_map, tiled, at, lod);
 }
 
-struct Screen {
-    @builtin(position) at: vec4f,
-    @location(0) uv: vec2f, // from the top left
-}
-/// Covers everything with one triangle.
-@vertex
-fn screen(@builtin(vertex_index) i: u32) -> Screen {
-    let uv = vec2f(f32((i << 1) & 2), f32(i & 2));
-    return Screen(vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0), uv);
-}

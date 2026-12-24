@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="scene" tabindex="0" ></canvas>
+<canvas id="scene" tabindex="0"></canvas>
 
 <header id="head">
   <h1>Cube of sea</h1>
@@ -89,9 +89,16 @@
 <div id="message" role="alert" hidden><p></p></div>
 
 <script type="module">
-  // WebGPU where there is any, and the WebGL original elsewhere
-  const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
-  await import(adapter ? './js/main.js' : './webgl/js/main.js');
+  // WebGPU where it works, and the WebGL original elsewhere
+  try {
+    if (!await navigator.gpu?.requestAdapter()) throw 'There is no WebGPU here.';
+    await (await import('./js/main.js')).app.start;
+  } catch (e) {
+    console.warn(e);
+    const canvas = document.getElementById('scene');
+    canvas.replaceWith(canvas.cloneNode()); // one that WebGPU has not taken
+    await import('./webgl/js/main.js');
+  }
 </script>
 </body>
 </html>

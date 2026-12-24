@@ -189,7 +189,6 @@ impl Frame {
         let mut splashes = [[0.0; 4]; 12];
         splashes[..world.splashes.len()].copy_from_slice(&world.splashes);
 
-        let axis = |v: V3| vector(v).into_iter().chain([0.0]).collect::<Vec<_>>().try_into().unwrap();
         let frame = Frame {
             view: matrix(clip),
             back: matrix(back),
@@ -198,8 +197,8 @@ impl Frame {
             to_shadow: matrix(on_map() * shadow),
             to_cast: matrix(on_map() * cast),
             to_sunk: matrix(on_map() * sunk),
-            to_world: [to_world.x_axis, to_world.y_axis, to_world.z_axis].map(|a| axis(a.truncate())),
-            apart: [(far(1.0, 0.0) - far(-1.0, 0.0)) / (w * reach), (far(0.0, -1.0) - far(0.0, 1.0)) / (h * reach)].map(axis),
+            to_world: [to_world.x_axis, to_world.y_axis, to_world.z_axis].map(|a| a.as_vec4().to_array()),
+            apart: [(far(1.0, 0.0) - far(-1.0, 0.0)) / (w * reach), (far(0.0, -1.0) - far(0.0, 1.0)) / (h * reach)].map(|v| v.extend(0.0).as_vec4().to_array()),
 
             eye: vector(eye),
             aspect: (width / height) as f32,

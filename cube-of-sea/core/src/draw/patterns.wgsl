@@ -1,7 +1,5 @@
 // Tiling patterns, drawn once at the start.
 
-const PI = 3.14159265;
-
 fn hash(p: vec2i, n: i32, seed: u32) -> u32 {
     let q = (vec2u(((p % n) + n) % n) + seed * 131u) * vec2u(1597334673u, 3812015801u);
     let h = (q.x ^ q.y) * 1597334673u;
@@ -10,10 +8,6 @@ fn hash(p: vec2i, n: i32, seed: u32) -> u32 {
 fn dice(p: vec2i, n: i32, seed: u32) -> vec2f {
     let h = hash(p, n, seed);
     return vec2f(f32(h & 0xffffu), f32(h >> 16u)) / 65535.0;
-}
-fn ramp(a: f32, b: f32, x: f32) -> f32 {
-    let t = saturate((x - a) / (b - a));
-    return t * t * (3.0 - 2.0 * t);
 }
 /// Distance to the nearest and the second nearest of the points strewn over n x n cells.
 fn cells(uv: vec2f, n: i32, seed: u32) -> vec2f {
@@ -45,16 +39,6 @@ fn perlin(uv: vec2f, n: i32, seed: u32) -> f32 {
     let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     return mix(mix(slope(i, f, n, seed), slope(i + vec2i(1, 0), f - vec2f(1.0, 0.0), n, seed), u.x),
                mix(slope(i + vec2i(0, 1), f - vec2f(0.0, 1.0), n, seed), slope(i + vec2i(1, 1), f - vec2f(1.0, 1.0), n, seed), u.x), u.y);
-}
-
-struct Screen {
-    @builtin(position) at: vec4f,
-    @location(0) uv: vec2f,
-}
-@vertex
-fn screen(@builtin(vertex_index) i: u32) -> Screen {
-    let uv = vec2f(f32((i << 1) & 2), f32(i & 2));
-    return Screen(vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0), uv);
 }
 
 /// r: foam lace, g: fine bubbles, b: soft clouds, a: fine grain

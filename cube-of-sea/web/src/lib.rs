@@ -61,10 +61,12 @@ impl Sea {
         device.set_device_lost_callback(move |reason, _| tell.store(reason != DeviceLostReason::Destroyed, Ordering::Relaxed));
         let config = surface.get_default_config(&adapter, 2, 2).ok_or_else(|| JsError::new("this canvas cannot show what the graphics device draws"))?;
 
+        let errors = device.push_error_scope(ErrorFilter::Validation);
         shuffle((js_sys::Math::random() * f64::from(u32::MAX)) as u32);
         let quality = [Quality::Low, Quality::Medium, Quality::High][quality.min(2) as usize];
         let mut job = Job::new(Scene::new(device.clone(), queue.clone(), config.format, quality, cube, calm));
         let mut done = 0;
+        let rest = async |done: u32| JsFuture::from(breathe.call1(&JsValue::NULL, &done.into())?.dyn_into::<Promise>()?).await;
         let scene = 'load: loop {
             let start = now();
             while now() - start < SLICE {
@@ -73,15 +75,31 @@ impl Sea {
                 }
                 done += 1;
             }
-            JsFuture::from(breathe.call1(&JsValue::NULL, &done.into())?.dyn_into::<Promise>()?).await?;
+            rest(done).await?;
         };
-        Ok(Sea { scene, surface, config, device, queue, lost })
+        surface.configure(&device, &config);
+        let mut sea = Sea { scene, surface, config, device, queue, lost };
+
+        // The first picture takes a while: the browser compiles the shaders for it
+        sea.draw();
+        let shown = Arc::new(AtomicBool::new(false));
+        let tell = shown.clone();
+        sea.queue.on_submitted_work_done(move || tell.store(true, Ordering::Relaxed));
+        while !shown.load(Ordering::Relaxed) && !sea.is_lost() {
+            done += 1;
+            rest(done).await?;
+        }
+        match errors.pop().await {
+            Some(e) => Err(JsError::new(&e.to_string()).into()), // this browser turns down a shader that others take
+            None => Ok(sea),
+        }
     }
 
     /// The size of the canvas, how much of its edges the controls cover, how many pixels to draw, and the share of them, along
     /// either axis, that the water is worked out for.
     #[allow(clippy::too_many_arguments)]
     pub fn resize(&mut self, w: f64, h: f64, left: f64, right: f64, top: f64, bottom: f64, width: u32, height: u32, share: f64) {
+        let [width, height] = [width, height].map(|v| v.min(self.device.limits().max_texture_dimension_2d));
         if [width, height] != [self.config.width, self.config.height] {
             (self.config.width, self.config.height) = (width, height);
             self.surface.configure(&self.device, &self.config);

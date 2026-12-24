@@ -10,15 +10,6 @@ struct Finish {
 @group(1) @binding(1) var old: texture_2d<f32>;
 @group(1) @binding(2) var<uniform> how: Finish;
 
-struct Screen {
-    @builtin(position) at: vec4f,
-    @location(0) uv: vec2f,
-}
-@vertex
-fn screen(@builtin(vertex_index) i: u32) -> Screen {
-    let uv = vec2f(f32((i << 1) & 2), f32(i & 2));
-    return Screen(vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0), uv);
-}
 fn look(uv: vec2f) -> vec3f {
     return textureSampleLevel(picture, clamped, uv, 0.0).rgb;
 }

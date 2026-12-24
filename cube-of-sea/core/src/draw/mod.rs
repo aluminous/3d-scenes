@@ -212,7 +212,9 @@ pub struct Renderer {
 /// The rows of a grid of n x n cells as triangles, with n + 1 corners to a row.
 fn cells(n: u32) -> Vec<u32> {
     let cell = |a: u32| [a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2];
-    (0..n).flat_map(|j| (0..n).flat_map(move |i| cell(j * (n + 1) + i))).collect()
+    // In strips so narrow that a graphics chip still remembers the corners of the row before
+    let strip = |k: u32| (0..n).flat_map(move |j| (k..n.min(k + 6)).flat_map(move |i| cell(j * (n + 1) + i)));
+    (0..n).step_by(6).flat_map(strip).collect()
 }
 /// The top of the block and its four cut faces, see corner() in shell.wgsl. Its underside comes last.
 fn block(n: u32) -> Vec<u32> {
@@ -304,6 +306,18 @@ impl Canvas {
     }
 }
 
+impl Drop for Canvas {
+    /// A browser would keep all of this until it next collects its garbage.
+    fn drop(&mut self) {
+        let seen = self.seen.iter();
+        let maps = self.glow.iter().chain([&self.scene, &self.block.sides, &self.block.look]).chain(seen.clone().flat_map(|s| [&s.colour, &s.far]));
+        let parts = self.colour.iter().chain([&self.depth, &self.block.depths]).chain(seen.flat_map(|s| s.parts.iter().flatten().chain([&s.depth])));
+        for view in maps.map(|m| &m.view).chain(parts) {
+            view.texture().destroy();
+        }
+    }
+}
+
 /// Draws into a map: directly, or by way of a part with several samples to a pixel.
 fn smooth<'a>(part: &'a Option<TextureView>, map: &'a TextureView) -> Option<RenderPassColorAttachment<'a>> {
     match part {
@@ -320,7 +334,7 @@ impl Maps {
             foam: [(); 2].map(|_| gpu.map(COLOUR, [q.foam; 2], 1, 1)),
             look_at_flow: gpu.look_at(&flow),
             flow,
-            caustics: gpu.map(LIGHT, [q.caustic; 2], 1, q.caustic.ilog2() + 1),
+            caustics: gpu.map(LIGHT, [q.caustic; 2], 1, 7),
             shadow: gpu.depths([q.shadow; 2]),
             others: None,
             no_picture: gpu.map(COLOUR, [1; 2], 1, 1),
@@ -353,14 +367,14 @@ impl Renderer {
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: Quality, yacht: &Yacht, field: Field) -> Self {
         let q = quality.fineness();
         let code = |label, text: &str| device.create_shader_module(ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(text.into()) });
-        let patterns = code("patterns", include_str!("patterns.wgsl"));
+        let patterns = code("patterns", concat!(include_str!("basics.wgsl"), include_str!("patterns.wgsl")));
         let waves = code("waves", include_str!("waves.wgsl"));
-        let surface = code("surface", concat!(include_str!("common.wgsl"), include_str!("surface.wgsl")));
+        let surface = code("surface", concat!(include_str!("common.wgsl"), include_str!("basics.wgsl"), include_str!("surface.wgsl")));
         let scene = code("scene", concat!(
-            include_str!("common.wgsl"), include_str!("maps.wgsl"), include_str!("foam.wgsl"), include_str!("caustic.wgsl"), include_str!("things.wgsl"), include_str!("shell.wgsl"),
-            include_str!("water.wgsl"), include_str!("block.wgsl"), include_str!("yacht.wgsl"), include_str!("backdrop.wgsl"), include_str!("spray.wgsl"),
+            include_str!("common.wgsl"), include_str!("basics.wgsl"), include_str!("maps.wgsl"), include_str!("foam.wgsl"), include_str!("caustic.wgsl"), include_str!("things.wgsl"),
+            include_str!("shell.wgsl"), include_str!("water.wgsl"), include_str!("block.wgsl"), include_str!("yacht.wgsl"), include_str!("backdrop.wgsl"), include_str!("spray.wgsl"),
         ));
-        let finish = code("finish", include_str!("finish.wgsl"));
+        let finish = code("finish", concat!(include_str!("basics.wgsl"), include_str!("finish.wgsl")));
         let gpu = Gpu::new(device, queue, &finish);
         let layouts = Layouts {
             place: gpu.layout(&[UNIFORM, SMOOTHLY, SMOOTHLY, SMOOTHLY, COMPARING, PICTURE, PICTURE, SOLID, PICTURE, PICTURE]),
@@ -473,7 +487,7 @@ impl Renderer {
         let mut to = self.gpu.device.create_command_encoder(&Default::default());
         paint(&mut to, &[&old.into[0]], &self.pipelines.keep, &[&self.canvas.looks[0], &self.finish]);
         self.gpu.queue.submit([to.finish()]);
-        self.old = old;
+        std::mem::replace(&mut self.old, old).view.texture().destroy();
         self.finish = finishing(&self.gpu, &self.layouts, &self.canvas, &self.old, &self.how);
         true
     }
