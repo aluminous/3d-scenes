@@ -61,7 +61,10 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = now - pace.last, begun = performance.now();
   pace.last = now;
-  if (document.hidden) return;
+  if (document.hidden) {
+    told.time = 0;
+    return;
+  }
   const dt = Math.min(raw/1000, .1);
   resize();
   hill.step(dt);
@@ -71,6 +74,23 @@ function frame(now) {
   // a browser that saves power shows 30 frames a second, however quick we are
   if (pace.mean > 24) hill.settled().then(() => { pace.busy += (performance.now() - begun - pace.busy)*.06; });
   hold(raw, dt);
+  tell(now, begun);
+}
+
+/** Frames since the speed was last written down, and when that was. */
+const told = {frames: 0, time: 0};
+
+/** Writes the speed into the panel once a second: whoever tries the page on another device can read it off. */
+function tell(now, begun) {
+  if (!told.time) [told.frames, told.time] = [0, now];
+  else told.frames++;
+  if (now - told.time < 1000) return;
+  const rate = 1000*told.frames/(now - told.time);
+  [told.frames, told.time] = [0, now];
+  hill.settled().then(() => {
+    const work = Math.round(performance.now() - begun);
+    $('speed').textContent = `${rate.toFixed(rate < 10 ? 1 : 0)} frames a second, ${work} ms of work each, ${canvas.width}\u00a0×\u00a0${canvas.height}\u00a0pixels`;
+  });
 }
 
 /** Holds the frame rate: paints fewer clouds, then draws fewer blades of grass, then fewer pixels, then still fewer blades. */

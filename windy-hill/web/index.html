@@ -24,6 +24,7 @@ button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 #panel[hidden]{display:none}
 #panel .row{grid-column:1/-1;padding-top:4px}
 #panel select{grid-column:2;width:100%;padding:4px 8px}
+#speed{grid-column:1/-1;width:0;min-width:100%;min-height:2.7em;margin:4px 0 0;font-size:14px;font-variant-numeric:tabular-nums}
 input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:linear-gradient(var(--ink),var(--ink)) center/100% 2px no-repeat;cursor:pointer}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--poppy);border:1.5px solid var(--ink)}
 input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--poppy);border:1.5px solid var(--ink)}
@@ -59,6 +60,7 @@ body.bare h1,body.bare #bar,body.bare #hint{display:none}
         <option value="0">Finished frame</option><option value="1">Without ink</option><option value="2">Ink lines only</option>
         <option value="3">Surface normals</option><option value="4">Depth</option><option value="5">Cloud light field</option>
       </select>
+      <p id="speed"></p>
     </div>
     <div class="row">
       <button id="play" aria-pressed="false">Pause</button>
