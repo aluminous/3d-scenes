@@ -73,7 +73,9 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 
 ## Next
 
-- Try it on a real phone and a real graphics card, and in Firefox and Safari.
+- Try it on a real phone and a real graphics card, and in Firefox and Safari. So far it has only run on software drivers. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
+- People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs` and `js/gait.js`).
+- The app could keep wgpu's pipeline cache from one start to the next, see "Speed".
 
 ## Tried and left out
 
