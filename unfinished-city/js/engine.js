@@ -31,10 +31,13 @@
       if (odd * 50 > n) { this.far.fill(65535); this.good = 0; }
     }
     from(eye) {
-      const { far, near, code, w, h, W, H } = this, e = this.eye, m = e.vp, n = far.length; this.loose = off(eye, e) > 4;
+      const { far, near, code, w, h, W, H } = this, e = this.eye, m = e.vp, n = far.length; this.turned = off(eye, e);
       /* how far something one metre away slides across the page: now, and by the next frame */
       const x = eye.x - e.x, y = eye.y - e.y, z = eye.z - e.z, [p, q, r] = eye.go, slide = (x, y, z) => [(m[0] * x + m[4] * y + m[8] * z) * W / 2, (m[1] * x + m[5] * y + m[9] * z) * H / 2, m[3] * x + m[7] * y + m[11] * z];
-      const [a0, a1, a2] = slide(x, y, z), [b0, b1, b2] = slide(x + p, y + q, z + r); if (Math.max(Math.abs(a0), Math.abs(a1), Math.abs(a2), Math.abs(b0), Math.abs(b1), Math.abs(b2)) < 1e-3) { code.set(far); return this; }
+      const [a0, a1, a2] = slide(x, y, z), [b0, b1, b2] = slide(x + p, y + q, z + r);
+      /* and how much of it has come in from the left, below, the right and above */
+      const comes = (x, y, z) => [-x - W / 2 * z, -y - H / 2 * z, x - W / 2 * z, y - H / 2 * z], c = comes(b0, b1, b2); this.come = comes(a0, a1, a2).map((d, i) => Math.max(d, c[i], 0));
+      if (Math.max(Math.abs(a0), Math.abs(a1), Math.abs(a2), Math.abs(b0), Math.abs(b1), Math.abs(b2)) < 1e-3) { code.set(far); return this; }
       const t = this.t || (this.t = new Uint16Array(n)), f = this.f || (this.f = [0, 1, 2].map(() => new Uint16Array(n))), k = OCT / 2; let good = 0;
       if (!this.wide) { this.wide = true; around(far, f[0], t, w, h); around(f[0], f[1], t, w, h); around(f[1], f[2], t, w, h); }
       for (let j = 0, i = 0; j < h; j++) for (let l = 0; l < w; l++, i++) {
@@ -52,7 +55,8 @@
         const i = k & 1, j = k & 2, l = k & 4, q = 1 / ((i ? fx : ex) + (j ? fy : ey) + (l ? fz : ez)), u = ((i ? bx : ax) + (j ? by : ay) + (l ? bz : az)) * q, v = ((i ? dx : cx) + (j ? dy : cy) + (l ? dz : cz)) * q;
         if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
       }
-      if (this.loose && (u0 < -1 || v0 < -1 || u1 > 1 || v1 > 1)) return false; /* the page has turned towards something not seen before */
+      /* a part of it that was off the page may have come into view */
+      const come = this.come, most = (4 - this.turned) * edge; if ((u0 < -1 && come[0] > most) || (v0 < -1 && come[1] > most) || (u1 > 1 && come[2] > most) || (v1 > 1 && come[3] > most)) return false;
       const w_ = this.w, h_ = this.h, sx = this.W / 2, sy = this.H / 2, code = this.code, c = Math.log2(edge) * OCT;
       let a = Math.floor(((u0 + 1) * sx - 3) / TILE), b = Math.floor(((u1 + 1) * sx + 3) / TILE), y = Math.floor(((v0 + 1) * sy - 3) / TILE), e = Math.floor(((v1 + 1) * sy + 3) / TILE);
       if (a < 0) a = 0; if (y < 0) y = 0; if (b >= w_) b = w_ - 1; if (e >= h_) e = h_ - 1;

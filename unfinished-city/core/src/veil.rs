@@ -21,8 +21,10 @@ pub struct Veil {
     around: Option<[Vec<u16>; 3]>,
     /// What still hides things now that the eye has moved.
     now: Vec<u16>,
-    /// The page has turned since.
-    loose: bool,
+    /// How many pixels the page has turned since, and how many of something one metre away have come in since from the left, below, the
+    /// right and above.
+    turned: f64,
+    come: [f64; 4],
 }
 
 /// The greatest of every square and its eight neighbours.
@@ -38,12 +40,12 @@ impl Veil {
     pub fn new(view: View, w: usize, squares: impl Iterator<Item = [u16; 2]>) -> Self {
         let (far, near): (Vec<u16>, Vec<u16>) = squares.map(|[f, n]| (if f == 0 { u16::MAX } else { f }, n)).unzip();
         let closed = far.iter().filter(|f| **f < u16::MAX).count();
-        Veil { view, w, h: far.len() / w, now: far.clone(), far, near, closed, around: None, loose: false }
+        Veil { view, w, h: far.len() / w, now: far.clone(), far, near, closed, around: None, turned: 0.0, come: [0.0; 4] }
     }
 
     /// Works out what can be relied on from where the eye is now, and will be after moving on by `go`. False if that is next to nothing.
     pub fn follow(&mut self, view: &View, go: V3) -> bool {
-        self.loose = view.turned(&self.view) > 4.0;
+        self.turned = view.turned(&self.view);
         // how far something one metre away slides across the page: now, and by the next frame
         let (m, half) = (self.view.m.map(|x| x as f64), self.view.size.map(|x| x / 2.0));
         let slide = |d: V3| {
@@ -52,6 +54,8 @@ impl Veil {
         };
         let moved = sub(view.eye, self.view.eye);
         let (a, b) = (slide(moved), slide(add(moved, go)));
+        let comes = |s: V3| [-s[0] - half[0] * s[2], -s[1] - half[1] * s[2], s[0] - half[0] * s[2], s[1] - half[1] * s[2]];
+        self.come = std::array::from_fn(|side| comes(a)[side].max(comes(b)[side]).max(0.0));
         if a.iter().chain(&b).all(|x| x.abs() < 1e-3) {
             self.now.copy_from_slice(&self.far);
             return true;
@@ -105,8 +109,11 @@ impl Veil {
                 to[i] = to[i].max(p);
             }
         }
-        if self.loose && (from.iter().any(|x| *x < -1.0) || to.iter().any(|x| *x > 1.0)) {
-            return false; // the page has turned towards something not seen before
+        // a part of it that was off the page may have come into view
+        let beyond = [from[0] < -1.0, from[1] < -1.0, to[0] > 1.0, to[1] > 1.0];
+        let most = (4.0 - self.turned) * nearest;
+        if beyond.into_iter().zip(self.come).any(|(beyond, come)| beyond && come > most) {
+            return false;
         }
         let square = |i: usize, p: f64, more: f64| ((p + 1.0) * self.view.size[i] / 2.0 + more) / SQUARE as f64;
         let least = |i: usize| square(i, from[i], -3.0).max(0.0) as usize;
