@@ -306,11 +306,11 @@ fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let g = mix(0.24, 0.76, high);
   var ink = mix(ramp(-0.42, 0.42, d - g) * ramp(0.0, 0.16, d), d, 0.58 - 0.12 * sharp);
   let li = textureLoad(lines, vec2i(px), 0);
-  ink *= 1.0 - li.b * 0.9;
-  let hard = max(detail * 0.92, edge * 0.95) * (1.0 - li.b);
+  ink *= 1.0 - li.g * 0.9;
+  let hard = max(detail * 0.92, edge * 0.95) * (1.0 - li.g);
   let on = sheet(rf);
   let rule = ruled(max(on.rule, underdrawing(rf) * 0.62 * on.lines), high);
-  let line1 = saturate(li.r * 1.25 - 0.34 * (1.0 - li.r) * (high - 0.25)) * mix(on.lines, on.tone, step(0.02, li.b));
+  let line1 = saturate(li.r * 1.25 - 0.34 * (1.0 - li.r) * (high - 0.25)) * mix(on.lines, on.tone, step(0.02, li.g));
   let line2 = saturate(hard * 1.2 - 0.42 * (1.0 - hard) * (high - 0.2)) * step(0.01, hard) * on.tone;
 
   if !night {

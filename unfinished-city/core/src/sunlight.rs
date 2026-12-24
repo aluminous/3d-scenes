@@ -9,6 +9,8 @@ use wgpu::*;
 const SIDE: u32 = 2048;
 const REACH: [f64; 2] = [420.0, 1900.0];
 const DEEP: f64 = 2600.0;
+/// Its steps are 8 cm, far less than what the surfaces keep from their own shadows.
+const MAP: TextureFormat = TextureFormat::Depth16Unorm;
 /// So many groups are drawn into the next far map in every frame.
 const SLICE: usize = 800;
 /// The side of the picture of all bands.
@@ -62,7 +64,7 @@ pub struct Sunlight {
 impl Sunlight {
     pub fn new(gpu: &Gpu, rows: &BindGroupLayout) -> Self {
         let light = gpu.layout(&[Slot::Uniform]);
-        let bias = DepthBiasState { constant: 3, slope_scale: 1.6, clamp: 0.0 };
+        let bias = DepthBiasState { slope_scale: 1.6, ..Default::default() };
         let cast = gpu.pipeline(Recipe {
             name: "shadow",
             code: &gpu.shader("shadow", SHADOW),
@@ -71,7 +73,7 @@ impl Sunlight {
             groups: [Some(&light), Some(rows), None],
             buffers: &[GROUPS],
             targets: &[],
-            depth: Some(DepthStencilState { bias, ..ahead_of_others() }),
+            depth: Some(DepthStencilState { format: MAP, bias, ..ahead_of_others() }),
         });
         let format = TextureFormat::R8Unorm;
         let bars = VertexBufferLayout {
@@ -97,7 +99,7 @@ impl Sunlight {
         Sunlight {
             sun: [0.0, 1.0, 0.0],
             bands: gpu.target([BANDS; 2], format, TextureUsages::empty()),
-            maps: std::array::from_fn(|_| gpu.target([SIDE; 2], DEPTH, TextureUsages::empty())),
+            maps: std::array::from_fn(|_| gpu.target([SIDE; 2], MAP, TextureUsages::empty())),
             far: 1,
             cascades: [cascade(), cascade()],
             job: None,

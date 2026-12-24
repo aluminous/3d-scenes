@@ -112,6 +112,12 @@ impl Gpu {
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | more;
         self.texture(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, 1, format, usage).create_view(&Default::default())
     }
+    /// Depths that nobody asks for after the pass. Many phones need no memory for them.
+    pub fn passing(&self, [w, h]: [u32; 2]) -> TextureView {
+        let saves = self.device.adapter_info().transient_saves_memory == Some(true);
+        let usage = TextureUsages::RENDER_ATTACHMENT | if saves { TextureUsages::TRANSIENT_ATTACHMENT } else { TextureUsages::empty() };
+        self.texture(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, 1, DEPTH, usage).create_view(&Default::default())
+    }
     fn texture(&self, size: Extent3d, mip_level_count: u32, format: TextureFormat, usage: TextureUsages) -> Texture {
         let dimension = if size.depth_or_array_layers > 1 { TextureDimension::D3 } else { TextureDimension::D2 };
         let view_formats = &[];

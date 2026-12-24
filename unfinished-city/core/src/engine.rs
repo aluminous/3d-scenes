@@ -75,6 +75,8 @@ struct Frame {
     puff_strength: [f32; PUFFS],
 }
 
+/// Ink, and paper that is kept free of it.
+const INK: TextureFormat = TextureFormat::Rg8Unorm;
 /// More stretches of strokes than any page shows.
 const MOST_PIECES: usize = 1 << 17;
 /// More groups of one kind than any view shows, and as many as one pass may look through.
@@ -275,7 +277,7 @@ impl Engine {
 
         let plain = |format| ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL };
         // strokes that cross get darker, never lighter
-        let over = ColorTargetState { blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), ..plain(rgba) };
+        let over = ColorTargetState { blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), ..plain(INK) };
         let anywhere =
             DepthStencilState { depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::Always), ..ahead_of_others() };
         let corner = VertexBufferLayout {
@@ -671,11 +673,10 @@ impl Targets {
     #[allow(clippy::too_many_arguments)]
     fn new(gpu: &Gpu, layouts: &Layouts, m: &Materials, sunlight: &Sunlight, lists: [&Buffer; 4], size: [u32; 2], px: f64) -> Self {
         let rgba = |size: [u32; 2]| gpu.target(size, TextureFormat::Rgba8Unorm, TextureUsages::empty());
-        let deep = || gpu.target(size, DEPTH, TextureUsages::empty());
         let squares_size = size.map(|x| x.div_ceil(SQUARE));
         let haze_size = size.map(|x| (x as f64 / (4.0 * (px * 0.75).max(1.0))).ceil() as u32);
-        let faces = gpu.target(size, TextureFormat::R32Uint, TextureUsages::empty());
-        let (strokes, forms, depth, crowd, lines) = (rgba(size), rgba(size), deep(), deep(), rgba(size));
+        let [faces, depth, lines] = [TextureFormat::R32Uint, DEPTH, INK].map(|f| gpu.target(size, f, TextureUsages::empty()));
+        let (strokes, forms, crowd) = (rgba(size), rgba(size), gpu.passing(size));
         let (corners, haze) = (rgba(size.map(|x| x.div_ceil(2))), rgba(haze_size));
         let squares = gpu.target(squares_size, TextureFormat::Rg16Uint, TextureUsages::COPY_SRC);
         let around = gpu.target(squares_size, TextureFormat::R16Uint, TextureUsages::empty());

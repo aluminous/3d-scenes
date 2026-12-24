@@ -59,9 +59,9 @@ The whole city is one table of faces, strokes, people and leaves, in groups of
    everything that the pencil does by accident.
 
 Shadow maps are only drawn anew when the sun or the view has moved far enough,
-and the large one a slice at a time. All randomness comes from fixed seeds, drawn in the
-same order as in the first version, so both build the same city, down to the
-last stroke.
+and the large one a slice at a time. All randomness comes from fixed seeds,
+drawn in the same order as in the first version, so both build the same city,
+down to the last stroke.
 
 ## Where it differs from the first version
 
@@ -70,7 +70,7 @@ last stroke.
 - As a wallpaper it takes in the time of day (the sun's bearing), the home
   screen that shows, and how the phone is tilted. All of it is optional.
 
-Otherwise the picture is the same: over 46 views, by day and by night, a third
-of a percent of all pixels are off by more than 16 levels of 255, all of them
-along edges. In Chromium with software rendering, on a page of 780 x 1440
-pixels, a frame takes 0.63 times as long as in the first version.
+Otherwise the picture is the same. Over 46 views, by day and by night, both drawn
+in software, a fifth of a percent of all pixels are off by more than 16 levels
+of 255, all of them along edges. In Chromium, again in software and on a page of
+780 x 1440 pixels, a frame takes 0.63 times as long as in the first version.

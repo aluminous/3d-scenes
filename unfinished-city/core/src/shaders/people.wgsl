@@ -88,7 +88,7 @@ fn shade(v: Person) -> @location(0) vec4f {
   let a = (0.2 + 0.4 * ramp(0.25, 0.8, strokes)) * ramp(9.0, 22.0, v.who.z) * pow(air(v.who.x, frame.eye.y + v.who.y), 0.8) * now * (1.0 - 0.4 * v.up);
   return vec4f(a, 0.0, 0.0, a);
 }
-/// Red is ink, blue is paper kept free of what was drawn before.
+/// Red is ink, green is paper kept free of what was drawn before.
 @fragment
 fn figure(v: Person) -> @location(0) vec4f {
   let c = textureSample(crowd, soft, v.uv);
@@ -112,5 +112,5 @@ fn figure(v: Person) -> @location(0) vec4f {
   let ink = mix(c.r, c.g * 0.86, 1.0 - ramp(5.0, 24.0, px)) * pow(left, 0.7) * (1.0 - mist * part * part * 0.9) * now;
   let seen = now * pow(left, 0.5);
   let big = ramp(9.0, 20.0, px);
-  return vec4f(ink, 0.0, c.g * seen * big, max(ink, max(c.g * big, halo * 0.86) * seen));
+  return vec4f(ink, c.g * seen * big, 0.0, max(ink, max(c.g * big, halo * 0.86) * seen));
 }
