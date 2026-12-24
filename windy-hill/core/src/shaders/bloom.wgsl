@@ -243,13 +243,13 @@ fn fs(frag: V) -> GBuf {
   if part == 0 {
     c = mix(vec3f(0.38, 0.48, 0.19), vec3f(0.54, 0.62, 0.27), step(0.1, dot(n, F.sun.xyz)));
     thin = 0.45;
-    // the stem of a poppy is hairy, and the hairs catch the light
+    // the stem of a poppy is hairy, and the hairs catch the light. From afar they would be a row of dots
     let s = abs(u) - 1.0;
     if s > 0.0 {
       let sd = select(0.5, 0.0, u > 0.0);
       let k = v*0.55 + sd - s*0.35;
       let w = (1.0 - s/1.6)*(0.5 + 0.5*h3(vec3i(i32(floor(k)), i32(sd*2.0), 3), 8).x);
-      al = cov(abs(fract(k) - 0.5)*1.8, 0.16*step(0.12, w), fwidth(v) + 0.08)*step(s, w*1.6);
+      al = cov(abs(fract(k) - 0.5)*1.8, 0.16*step(0.12, w), fwidth(v) + 0.08)*step(s, w*1.6)*sstep(0.45, 0.15, fwidth(u));
       c = vec3f(0.62, 0.66, 0.40);
       thin = 1.0;
       if al < 0.05 {

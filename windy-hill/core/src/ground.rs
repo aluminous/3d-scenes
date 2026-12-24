@@ -170,7 +170,8 @@ pub fn plain(land: &Land) -> (Mesh, Vec<Block<Range<u32>>>) {
             let far = x.abs().max(z.abs());
             let mut y = if far < HALF {
                 if x > 250. && (far < HALF - 13. || land.height(x, z) < SEA + 2.) {
-                    SEA
+                    // the land's own map ends at the surface
+                    raw(x, z).min(SEA)
                 } else {
                     land.height(x, z)
                 }
