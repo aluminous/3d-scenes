@@ -1,8 +1,9 @@
-//! Everything that moves: trains keep to the rail lines, skiffs thread the canyon, airships cross above it, birds turn on the
-//! updraughts and vents let off steam. All of it follows from the time alone.
+//! Everything that moves: trains keep to their rails, skiffs, freighters and airships to their lanes, birds turn on the updraughts and vents
+//! let off steam. All of it follows from the time alone.
 use crate::{
     builder::*,
     city::{Rail, Site, Vent},
+    lanes::*,
     math::*,
     plan::*,
     sheets::Camera,
@@ -44,35 +45,24 @@ pub struct Moment {
     pub wings: Vec<Stroke>,
 }
 
+/// The rails of a train, or a lane.
 struct Line {
     path: Vec<V3>,
     /// How far along the line each point is.
     run: Vec<f64>,
     len: f64,
-    gauge: f64,
 }
-struct Train {
+/// Whatever keeps to a line: a coach of a train, or a craft.
+struct Rider {
+    craft: Craft,
     line: usize,
-    way: f64,
-    from: f64,
-    speed: f64,
-    cars: usize,
-}
-/// Light craft weave through the canyon; heavier ones hold their height.
-struct Weaver {
-    craft: Craft,
-    z: f64,
+    /// How far beside it.
     side: f64,
-    up: f64,
-    way: f64,
+    from: f64,
+    /// Below 0 for those that go the other way.
     speed: f64,
-    ph: f64,
-}
-struct Cruiser {
-    craft: Craft,
-    p: V3,
-    yaw: f64,
-    speed: f64,
+    /// 1 if its front points along the line, or else -1.
+    front: f64,
     scale: f64,
 }
 struct Bird {
@@ -92,9 +82,7 @@ struct Flock {
 
 pub struct Traffic {
     lines: Vec<Line>,
-    trains: Vec<Train>,
-    weavers: Vec<Weaver>,
-    cruisers: Vec<Cruiser>,
+    riders: Vec<Rider>,
     flocks: Vec<Flock>,
     vents: Vec<Vent>,
 }
@@ -107,47 +95,58 @@ fn near(d: f64) -> f64 {
 impl Traffic {
     pub fn new(rails: &[Rail], vents: Vec<Vent>) -> Self {
         let r = Rng::new(99);
-        let measure = |t: &Rail| {
-            let mut run = vec![0.0];
-            for w in t.path.windows(2) {
-                run.push(run[run.len() - 1] + dist(w[1], w[0]));
-            }
-            Line { path: t.path.clone(), len: run[run.len() - 1], run, gauge: t.gauge }
-        };
-        let lines: Vec<Line> = rails.iter().map(measure).collect();
-        let mut trains = vec![];
-        for (line, l) in lines.iter().enumerate() {
-            let (ways, n): (&[f64], _) = if l.gauge > 0.0 { (&[1.0, -1.0], 4) } else { (&[1.0], 3) };
+        let (mut lines, mut riders) = (vec![], vec![]);
+        for t in rails {
+            let line = Line::new(t.path.iter().map(|p| add(*p, [0.0, 0.1, 0.0])).collect());
+            let (ways, n): (&[f64], _) = if t.gauge > 0.0 { (&[1.0, -1.0], 4) } else { (&[1.0], 3) };
             for &way in ways {
                 let mut pace = None; // the same for all of them, or they would run into each other
                 for k in 0..n {
-                    let from = (k as f64 + r.next() * 0.5) / n as f64 * l.len;
+                    let first = (k as f64 + r.next() * 0.5) / n as f64 * line.len;
                     let speed = r.range(24.0, 36.0);
-                    trains.push(Train { line, way, from, speed: *pace.get_or_insert(speed), cars: r.int(6, 9) as usize });
+                    let speed = *pace.get_or_insert(speed) * way;
+                    let last = r.int(6, 9) - 1;
+                    for i in 0..=last {
+                        // both ends of a train have a nose
+                        let craft = if i == 0 || i == last { Craft::Nose } else { Craft::Coach };
+                        let (from, front) = (first - way * i as f64 * 27.0, if i == last { -way } else { way });
+                        riders.push(Rider { craft, line: lines.len(), side: t.gauge * way, from, speed, front, scale: 1.0 });
+                    }
                 }
             }
+            lines.push(line);
         }
-        let weaver = |_| Weaver {
-            craft: if r.chance(0.86) { Craft::Skiff } else { Craft::Freighter },
-            z: r.next() * P,
-            side: r.range(-0.6, 0.6),
-            up: if r.chance(0.7) { r.range(70.0, 260.0) } else { r.range(-130.0, -70.0) },
-            way: r.sign(),
-            speed: r.range(30.0, 70.0),
-            ph: r.next() * 9.0,
+
+        let r = Rng::new(5);
+        let mut fly = |path: Vec<V3>, speed: f64, from: &[f64], craft: fn(&Rng) -> (Craft, f64)| {
+            let line = Line::new(path);
+            for from in from {
+                let (craft, scale) = craft(&r);
+                riders.push(Rider { craft, line: lines.len(), side: 0.0, from: from * line.len, speed, front: speed.signum(), scale });
+            }
+            lines.push(line);
         };
-        let weavers = (0..64).map(weaver).collect();
-        let cruiser = |_| {
-            let (x, z, y) = (r.next() * P, r.next() * P, r.range(620.0, 1120.0));
-            let yaw = round(r.next() * 4.0) * PI / 2.0 + r.range(-0.12, 0.12);
-            let speed = r.range(26.0, 60.0);
-            let craft = if r.chance(0.62) { Craft::Skiff } else { Craft::Freighter };
-            Cruiser { craft, p: [x, y, z], yaw, speed, scale: r.range(1.2, 2.0) }
-        };
-        let mut cruisers: Vec<Cruiser> = (0..40).map(cruiser).collect();
-        for [x, z, y, yaw] in [[0.32, 0.5, 610.0, 0.2], [0.62, 0.2, 760.0, 2.9], [0.45, 0.8, 890.0, 0.5], [0.9, 0.55, 1020.0, 4.0]] {
-            cruisers.push(Cruiser { craft: Craft::Airship, p: [x * P, y, z * P], yaw, speed: 7.0, scale: 1.0 });
+        let spread = |n: usize| (0..n).map(|k| (k as f64 + r.next() * 0.5) / n as f64).collect::<Vec<_>>();
+        let way = |i: usize| [1.0, -1.0][i % 2]; // every other lane goes the other way
+        for (i, points) in SKIFFS.iter().enumerate() {
+            fly(curve(points, false), way(i) * r.range(30.0, 70.0), &spread(6), |_| (Craft::Skiff, 1.0));
         }
+        for (i, points) in FREIGHTERS.iter().enumerate() {
+            fly(curve(points, false), way(i) * r.range(30.0, 50.0), &spread(3), |_| (Craft::Freighter, 1.0));
+        }
+        for (i, points) in ALONG.iter().chain(&ACROSS).enumerate() {
+            fly(curve(points, i >= ALONG.len()), way(i) * r.range(26.0, 60.0), &spread(4), |r| {
+                (if r.chance(0.62) { Craft::Skiff } else { Craft::Freighter }, r.range(1.2, 2.0))
+            });
+        }
+        for (i, (from, points)) in AIRSHIPS.iter().enumerate() {
+            fly(curve(points, false), way(i) * 7.0, &[*from], |_| (Craft::Airship, 1.0));
+        }
+        for (i, (middle, wide)) in ROUNDS.into_iter().enumerate() {
+            fly(circle(middle, wide), way(i) * r.range(12.0, 16.0), &spread(2), |_| (Craft::Skiff, 1.0));
+        }
+
+        let r = Rng::new(469_402_672);
         let flock = |i| {
             let z = (i as f64 + r.next() * 0.6) / 9.0 * P;
             let p = [gx(z) + r.range(-0.5, 0.5) * gw(z), way_y(z) + r.range(-20.0, 110.0), z];
@@ -163,7 +162,7 @@ impl Traffic {
             Flock { p, r: radius, birds, turn: r.range(0.1, 0.18) * r.sign(), ph: r.next() * 9.0 }
         };
         let flocks = (0..9).map(flock).collect();
-        Traffic { lines, trains, weavers, cruisers, flocks, vents }
+        Traffic { lines, riders, flocks, vents }
     }
 
     /// Where everything is `time` seconds in, seen from here.
@@ -179,48 +178,18 @@ impl Traffic {
         for places in &mut now.places {
             places.clear();
         }
-        let mut put = |craft: Craft, p: V3, d: V3, scale: f64| {
-            let or_one = |x: f64| if x == 0.0 { 1.0 } else { x };
-            let h = or_one(hypot([d[0], d[2]]));
-            let l = or_one(hypot([h, d[1]]));
-            let turn = [d[2] / h, d[0] / h, -d[1] / l, h / l].map(|x| x as f32);
-            now.places[craft as usize].push(Place { p: p.map(|x| x as f32), scale: scale as f32, turn });
-        };
-
-        for t in &self.trains {
-            let line = &self.lines[t.line];
-            let (lead, off) = (t.from + t.way * t.speed * time, line.gauge * t.way);
-            for i in 0..t.cars {
-                let s = lead - t.way * i as f64 * 27.0;
-                let p = line.at(s, off);
-                let [x, z] = far(p[0], p[2]);
-                if x * x + z * z > FAR * FAR {
-                    continue;
-                }
-                // both ends of a train have a nose
-                let (a, b, end) = (line.at(s - 8.0, off), line.at(s + 8.0, off), i == 0 || i == t.cars - 1);
-                let k = if i == t.cars - 1 { -t.way } else { t.way };
-                let d = mul([near(b[0] - a[0]), b[1] - a[1], near(b[2] - a[2])], k);
-                put(if end { Craft::Nose } else { Craft::Coach }, [x, p[1] - eye[1] + 0.1, z], d, 1.0);
+        for r in &self.riders {
+            let (line, s) = (&self.lines[r.line], r.from + r.speed * time);
+            let p = line.at(s, r.side);
+            let [x, z] = far(p[0], p[2]);
+            if matches!(r.craft, Craft::Nose | Craft::Coach) && x * x + z * z > FAR * FAR {
+                continue;
             }
-        }
-        for c in &self.weavers {
-            let at = |q: f64| {
-                let z = c.z + c.way * c.speed * q;
-                let x = gx(z) + (c.side + 0.12 * (q * 0.21 + c.ph).sin()) * gw(z);
-                [x, way_y(z) + c.up + 9.0 * (q * 0.33 + c.ph * 2.0).sin(), z]
-            };
-            let (p, q) = (at(time), at(time + 0.4));
-            let (x, z) = (near(p[0] - eye[0]), near(p[2] - eye[2]));
-            if x * x + z * z < 1800.0 * 1800.0 {
-                put(c.craft, [x, p[1] - eye[1], z], sub(q, p), 1.0);
-            }
-        }
-        for c in &self.cruisers {
-            let (s, k) = c.yaw.sin_cos();
-            let [x, z] = far(c.p[0] + s * c.speed * time, c.p[2] + k * c.speed * time);
-            let sway = if let Craft::Airship = c.craft { 6.0 * (time * 0.05 + c.yaw).sin() } else { 0.0 };
-            put(c.craft, [x, c.p[1] + sway - eye[1], z], [s, 0.0, k], c.scale);
+            let (a, b) = (line.at(s - 8.0, r.side), line.at(s + 8.0, r.side));
+            let [dx, dy, dz] = mul([near(b[0] - a[0]), b[1] - a[1], near(b[2] - a[2])], r.front);
+            let (h, l) = (hypot([dx, dz]), hypot([dx, dy, dz]));
+            let turn = [dz / h, dx / h, -dy / l, h / l].map(|x| x as f32);
+            now.places[r.craft as usize].push(Place { p: [x, p[1] - eye[1], z].map(|x| x as f32), scale: r.scale as f32, turn });
         }
 
         now.wings.clear();
@@ -280,6 +249,13 @@ impl Traffic {
 }
 
 impl Line {
+    fn new(path: Vec<V3>) -> Self {
+        let mut run = vec![0.0];
+        for w in path.windows(2) {
+            run.push(run[run.len() - 1] + dist(w[1], w[0]));
+        }
+        Line { len: run[run.len() - 1], path, run }
+    }
     /// The point so far along, and to one side.
     fn at(&self, d: f64, off: f64) -> V3 {
         let d = wrap(d, self.len);

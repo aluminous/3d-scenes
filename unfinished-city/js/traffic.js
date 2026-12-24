@@ -1,8 +1,8 @@
 'use strict';
 /* ---------------------------------------------------------------------------
    traffic.js : everything that moves
-   Trains keep to the rail lines, skiffs thread the canyon, airships cross
-   above it, birds turn on the updraughts and vents let off steam.
+   Trains keep to their rails, skiffs, freighters and airships to their
+   lanes, birds turn on the updraughts and vents let off steam.
 --------------------------------------------------------------------------- */
 {
   const { Builder, T, L, V, lerp, mod, rng, TAU, clamp } = UC;
@@ -48,24 +48,92 @@
     for (const s of [-1, 1]) { B.prism({ ...F, o: [s * 24, 0, -84] }, [[-s * 10, -22], [-s * 10, 16], [s * 14, -6], [s * 15, -25]], -0.7, 0.7, { type: T.RIBS, lw: 0.8 }); B.pipe([[s * 21, -19, 20], [s * 21, -19, 34]], 2.6, { sides: 10, tone: 150, size: 12 }); B.beam([s * 14, -17, 27], [s * 20, -19, 27], 1.4, 0.8, { lw: 0.5 }); }
   });
 
+  /* lanes through the air. Each is a smooth curve past points to steer by, which lie evenly spread once around the tile: how far across,
+     and how high. They clear every wall, every train and each other, and keep away from the reader */
+  const SKIFFS = [
+    [[2056, 528], [2084, 536], [2096, 525], [2093, 503], [2078, 480], [2052, 467], [2017, 473], [1976, 494], [1934, 517], [1897, 527], [1870, 512], [1856, 481], [1859, 460], [1891, 462], [1945, 481], [2006, 506]],
+    [[2296, 505], [2278, 526], [2237, 516], [2188, 488], [2146, 457], [2126, 437], [2132, 433], [2135, 442], [2107, 456], [2025, 465], [1926, 461], [1877, 442], [1930, 417], [2068, 408], [2204, 426], [2276, 464]],
+    [[2191, 441], [2221, 438], [2220, 419], [2197, 393], [2159, 370], [2113, 359], [2061, 360], [2006, 362], [1950, 378], [1896, 405], [1860, 416], [1859, 402], [1856, 389], [1903, 391], [2010, 389], [2120, 419]],
+    [[2121, 572], [2155, 581], [2172, 579], [2172, 570], [2155, 556], [2123, 540], [2080, 524], [2029, 510], [1976, 498], [1928, 488], [1895, 480], [1887, 478], [1914, 485], [1961, 502], [2017, 526], [2073, 552]],
+    [[2106, 247], [2109, 265], [2095, 269], [2072, 263], [2050, 256], [2035, 255], [2025, 260], [2014, 269], [1994, 276], [1960, 276], [1914, 264], [1887, 245], [1908, 226], [1964, 212], [2030, 210], [2081, 224]],
+    [[2203, 265], [2219, 302], [2209, 326], [2182, 325], [2149, 305], [2119, 286], [2093, 275], [2065, 271], [2029, 274], [1981, 278], [1924, 274], [1885, 259], [1902, 245], [1968, 233], [2065, 225], [2153, 234]],
+    [[2084, 277], [2120, 274], [2130, 262], [2120, 242], [2098, 220], [2074, 203], [2056, 197], [2036, 206], [1980, 236], [1892, 272], [1836, 284], [1823, 281], [1851, 275], [1902, 272], [1965, 272], [2029, 275]],
+    [[2146, 574], [2182, 586], [2195, 577], [2191, 560], [2176, 548], [2143, 546], [2083, 550], [2009, 555], [1936, 558], [1879, 554], [1855, 538], [1882, 506], [1959, 484], [2006, 478], [2032, 496], [2087, 537]],
+    [[2206, 447], [2214, 455], [2199, 444], [2179, 416], [2173, 375], [2170, 352], [2158, 358], [2131, 367], [2084, 372], [2013, 381], [1935, 393], [1886, 404], [1896, 409], [1962, 403], [2068, 391], [2159, 416]],
+  ];
+  const FREIGHTERS = [
+    [[2060, 511], [2107, 527], [2134, 521], [2141, 500], [2130, 472], [2103, 446], [2062, 430], [2011, 426], [1957, 428], [1910, 431], [1880, 428], [1867, 417], [1860, 410], [1879, 420], [1931, 446], [1997, 480]],
+    [[2296, 274], [2278, 268], [2238, 253], [2189, 232], [2144, 212], [2108, 202], [2081, 206], [2051, 222], [1997, 249], [1928, 272], [1875, 279], [1872, 275], [1944, 267], [2085, 262], [2211, 265], [2278, 271]],
+    [[2096, 654], [2132, 650], [2149, 643], [2142, 634], [2115, 625], [2075, 619], [2027, 617], [1976, 620], [1928, 626], [1889, 634], [1866, 643], [1867, 651], [1894, 657], [1938, 659], [1992, 658], [2047, 656]],
+  ];
+  /* above the roofs; the second lot leads across the canyon, their points are so far along the tile */
+  const ALONG = [
+    [[2355, 1140], [2150, 1125], [2183, 1124], [2358, 1121]],
+    [[305, 689], [279, 705], [289, 733], [153, 714]],
+    [[774, 770], [624, 784], [788, 785], [804, 768]],
+    [[1258, 859], [1272, 844], [1166, 870], [1176, 857]],
+    [[3722, 928], [3811, 947], [3797, 911], [3738, 920]],
+    [[3299, 1092], [3426, 1124], [3287, 1115], [3435, 1131]],
+  ];
+  const ACROSS = [
+    [[3939, 771], [3741, 844], [3730, 727], [3930, 791]],
+    [[1490, 868], [1445, 920], [1432, 1011], [1510, 873]],
+    [[2387, 935], [2398, 953], [2508, 1038], [2489, 985]],
+    [[2907, 1129], [2874, 994], [2909, 1111], [2748, 988]],
+  ];
+  /* where each airship is at first, as a part of its round, and its lane */
+  const AIRSHIPS = [
+    [0.5, [[694, 608], [662, 616], [644, 627], [646, 640], [676, 654], [746, 667], [869, 678], [1047, 686], [1154, 689], [1157, 680], [1102, 660], [1006, 638], [914, 619], [844, 608], [786, 603], [736, 603]]],
+    [0.2, [[2592, 834], [2569, 822], [2551, 805], [2550, 791], [2574, 784], [2608, 783], [2630, 785], [2620, 789], [2599, 795], [2627, 802], [2640, 810], [2635, 818], [2633, 826], [2631, 833], [2625, 837], [2612, 838]]],
+    [0.8, [[2181, 894], [2254, 896], [2301, 898], [2319, 899], [2305, 899], [2263, 898], [2197, 896], [2114, 894], [2022, 892], [1933, 891], [1859, 890], [1822, 890], [1835, 890], [1895, 890], [1986, 891], [2088, 892]]],
+    [0.55, [[1428, 1026], [1679, 1037], [1937, 1048], [2203, 1058], [2480, 1066], [2769, 1070], [3067, 1068], [3368, 1057], [3657, 1042], [3909, 1028], [44, 1017], [268, 1009], [491, 1005], [717, 1005], [947, 1009], [1184, 1016]]],
+  ];
+  /* rounds before the great falls, for those who come to see them: the middle, and how wide */
+  const ROUNDS = [[[1725, 535, 2922], [55, 42]], [[1728, 392, 2922], [50, 38]]];
+
   UC.traffic = (E, city) => {
-    const { P, tracks, gx, gw, wayY } = city, r = rng(99), NEAR = 3000;
+    const { P, tracks, gx, gw, wayY } = city, NEAR = 3000, near = (d) => mod(d + P / 2, P) - P / 2;
     const M = { nose: E.model(coach(true), 90), mid: E.model(coach(false), 260), skiff: E.model(skiff(), 90), freight: E.model(freighter(), 40), ship: E.model(airship(), 12) };
 
     /* arc length along each line, so coaches stay coupled on the bends */
-    const lines = tracks.map((t) => { const s = [0]; for (let i = 1; i < t.path.length; i++) s.push(s[i - 1] + V.dist(t.path[i], t.path[i - 1])); return { t, s, len: s[s.length - 1] }; });
-    const along = (l, d, off) => { d = mod(d, l.len); let a = 0, b = l.s.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (l.s[m] <= d) a = m; else b = m; } const u = (d - l.s[a]) / (l.s[b] - l.s[a]), p = V.lerp(l.t.path[a], l.t.path[b], u), q = V.sub(l.t.path[b], l.t.path[a]), h = Math.hypot(q[0], q[2]); return [p[0] + q[2] / h * off, p[1], p[2] - q[0] / h * off]; };
-    const trains = []; lines.forEach((l, i) => { for (const dir of l.t.gauge ? [1, -1] : [1]) { const n = l.t.gauge ? 4 : 3; for (let k = 0; k < n; k++) { const t = { l, dir, s: (k + r() * 0.5) / n * l.len, v: r.range(24, 36), cars: r.int(6, 9) }; if (k) t.v = trains[trains.length - 1].v; trains.push(t); } } });
+    const lines = [], riders = []; let r = rng(99);
+    const line = (path) => { const s = [0]; for (let i = 1; i < path.length; i++) s.push(s[i - 1] + V.dist(path[i], path[i - 1])); const l = { path, s, len: s[s.length - 1] }; lines.push(l); return l; };
+    const along = (l, d, off) => { d = mod(d, l.len); let a = 0, b = l.s.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (l.s[m] <= d) a = m; else b = m; } const u = (d - l.s[a]) / (l.s[b] - l.s[a]), p = V.lerp(l.path[a], l.path[b], u), q = V.sub(l.path[b], l.path[a]), h = Math.hypot(q[0], q[2]); return [p[0] + q[2] / h * off, p[1], p[2] - q[0] / h * off]; };
+    for (const t of tracks) {
+      const l = line(t.path.map((p) => [p[0], p[1] + 0.1, p[2]]));
+      for (const dir of t.gauge ? [1, -1] : [1]) {
+        const n = t.gauge ? 4 : 3; let pace = 0; /* the same for all of them, or they would run into each other */
+        for (let k = 0; k < n; k++) {
+          const s = (k + r() * 0.5) / n * l.len, v = r.range(24, 36), cars = r.int(6, 9); pace = pace || v;
+          for (let i = 0; i < cars; i++) { const end = i === cars - 1; riders.push({ m: i && !end ? M.mid : M.nose, l, off: t.gauge * dir, s: s - dir * i * 27, v: pace * dir, front: end ? -dir : dir, k: 1, near: true }); } /* both ends of a train have a nose */
+        }
+      }
+    }
 
-    /* light craft weave through the canyon; heavier ones hold their height */
-    const craft = []; for (let i = 0; i < 64; i++) craft.push({ kind: r() < 0.86 ? 'skiff' : 'freight', z: r() * P, side: r.range(-0.6, 0.6), h: r() < 0.7 ? r.range(70, 260) : r.range(-130, -70), dir: r.sign(), v: r.range(30, 70), ph: r() * 9 });
-    const lanes = []; for (let i = 0; i < 40; i++) lanes.push({ x: r() * P, z: r() * P, y: r.range(620, 1120), a: Math.round(r() * 4) * Math.PI / 2 + r.range(-0.12, 0.12), v: r.range(26, 60), kind: r() < 0.62 ? 'skiff' : 'freight', s: r.range(1.2, 2) });
-    const ships = [[0.32, 0.5, 610, 0.2], [0.62, 0.2, 760, 2.9], [0.45, 0.8, 890, 0.5], [0.9, 0.55, 1020, 4.0]].map(([x, z, y, a]) => ({ x: x * P, z: z * P, y, a, v: 7 }));
+    /* the curve of a lane, once around. Where it goes on into the next tile, so do its points: each is taken where it is nearest */
+    const curve = (pts, across) => {
+      const n = pts.length, path = []; let side = pts[0][0];
+      for (let i = 0; i <= 256; i++) {
+        const k = Math.floor(i * n / 256), t = i * n % 256 / 256, u = 1 - t, w = [u * u * u, t * t * (3 * t - 6) + 4, u * u * (3 * u - 6) + 4, t * t * t];
+        let x = 0, y = 0; for (let j = 0; j < 4; j++) { const p = pts[(k + j + n - 1) % n]; x += w[j] / 6 * near(p[0] - side); y += w[j] / 6 * p[1]; }
+        side += x; path.push(across ? [i / 256 * P, y, side] : [side, y, i / 256 * P]);
+      }
+      return path;
+    };
+    const circle = ([x, y, z], [a, b]) => Array.from({ length: 65 }, (_, i) => { const t = i / 64 * TAU, s = Math.sin(t); return [x + a * Math.cos(t), y + 8 * s, z + b * s]; });
+    const fly = (path, v, from, craft) => { const l = line(path); for (const f of from) { const [m, k] = craft(); riders.push({ m, l, off: 0, s: f * l.len, v, front: Math.sign(v), k }); } };
+    const spread = (n) => Array.from({ length: n }, (_, k) => (k + r() * 0.5) / n), way = (i) => (i % 2 ? -1 : 1); /* every other lane goes the other way */
+    r = rng(5);
+    SKIFFS.forEach((p, i) => fly(curve(p), way(i) * r.range(30, 70), spread(6), () => [M.skiff, 1]));
+    FREIGHTERS.forEach((p, i) => fly(curve(p), way(i) * r.range(30, 50), spread(3), () => [M.freight, 1]));
+    [...ALONG, ...ACROSS].forEach((p, i) => fly(curve(p, i >= ALONG.length), way(i) * r.range(26, 60), spread(4), () => [r() < 0.62 ? M.skiff : M.freight, r.range(1.2, 2)]));
+    AIRSHIPS.forEach(([from, p], i) => fly(curve(p), way(i) * 7, [from], () => [M.ship, 1]));
+    ROUNDS.forEach(([middle, wide], i) => fly(circle(middle, wide), way(i) * r.range(12, 16), spread(2), () => [M.skiff, 1]));
 
+    r = rng(469402672);
     const flocks = []; for (let i = 0; i < 9; i++) { const z = (i + r() * 0.6) / 9 * P; flocks.push({ z, x: gx(z) + r.range(-0.5, 0.5) * gw(z), y: wayY(z) + r.range(-20, 110), R: r.range(26, 60), birds: Array.from({ length: r.int(12, 26) }, () => [r() * 1.6, r.range(-9, 9), r.range(-9, 9), r() * 6, r.range(7, 10)]), w: r.range(0.1, 0.18) * r.sign(), ph: r() * 9 }); }
     E.birds(9 * 26 * 2);
 
-    const near = (d) => mod(d + P / 2, P) - P / 2;
     const put = (m, x, y, z, dx, dy, dz, s = 1) => { if (m.count >= m.max) return; const h = Math.hypot(dx, dz) || 1, l = Math.hypot(h, dy) || 1, o = m.count++ * 8; m.data.set([x, y, z, s, dz / h, dx / h, -dy / l, h / l], o); };
 
     /* nearest vents, each a few puffs climbing and thinning */
@@ -81,20 +149,11 @@
       const q = 1500 * Math.cos(cam.pitch), ax = Math.sin(cam.yaw) * q, az = Math.cos(cam.yaw) * q, nx = (d) => near(d - ax) + ax, nz = (d) => near(d - az) + az;
       vents(time, cam);
       for (const k in M) M[k].count = 0;
-      for (const t of trains) {
-        const lead = t.s + t.dir * t.v * time, off = t.l.t.gauge * t.dir;
-        for (let i = 0; i < t.cars; i++) {
-          const s = lead - t.dir * i * 27, p = along(t.l, s, off), x = nx(p[0] - cam.x), z = nz(p[2] - cam.z); if (x * x + z * z > NEAR * NEAR) continue;
-          const a = along(t.l, s - 8, off), b = along(t.l, s + 8, off), k = i === t.cars - 1 ? -t.dir : t.dir, d = [near(b[0] - a[0]) * k, (b[1] - a[1]) * k, near(b[2] - a[2]) * k];
-          put(i === 0 || i === t.cars - 1 ? M.nose : M.mid, x, p[1] - cam.y + 0.1, z, ...d);
-        }
+      for (const c of riders) {
+        const q = c.s + c.v * time, p = along(c.l, q, c.off), x = nx(p[0] - cam.x), z = nz(p[2] - cam.z); if (c.near && x * x + z * z > NEAR * NEAR) continue;
+        const a = along(c.l, q - 8, c.off), b = along(c.l, q + 8, c.off);
+        put(c.m, x, p[1] - cam.y, z, near(b[0] - a[0]) * c.front, (b[1] - a[1]) * c.front, near(b[2] - a[2]) * c.front, c.k);
       }
-      for (const c of craft) {
-        const at = (q) => { const z = c.z + c.dir * c.v * q; return [gx(z) + (c.side + 0.12 * Math.sin(q * 0.21 + c.ph)) * gw(z), wayY(z) + c.h + 9 * Math.sin(q * 0.33 + c.ph * 2), z]; };
-        const p = at(time), q = at(time + 0.4), x = near(p[0] - cam.x), z = near(p[2] - cam.z); if (x * x + z * z < 1800 * 1800) put(M[c.kind], x, p[1] - cam.y, z, q[0] - p[0], q[1] - p[1], q[2] - p[2]);
-      }
-      for (const c of lanes) { const x = nx(c.x + Math.sin(c.a) * c.v * time - cam.x), z = nz(c.z + Math.cos(c.a) * c.v * time - cam.z); put(M[c.kind], x, c.y - cam.y, z, Math.sin(c.a), 0, Math.cos(c.a), c.s); }
-      for (const c of ships) { const x = nx(c.x + Math.sin(c.a) * c.v * time - cam.x), z = nz(c.z + Math.cos(c.a) * c.v * time - cam.z); put(M.ship, x, c.y + 6 * Math.sin(time * 0.05 + c.a) - cam.y, z, Math.sin(c.a), 0, Math.cos(c.a)); }
       let n = 0; const o = E.bird;
       for (const f of flocks) {
         const bx = near(f.x - cam.x), bz = near(f.z - cam.z); if (bx * bx + bz * bz > 1100 * 1100) continue;

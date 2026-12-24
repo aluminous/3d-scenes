@@ -1,10 +1,16 @@
-//! Every wall, floor and roof of the city, to measure how close the eye comes to them.
+//! Every wall, floor and roof of the city, to measure how close the eye, or whatever flies, comes to them.
 use unfinished_city_core::{grove::*, math::*, plan::P};
 
 type Face = [V3; 4];
 
 pub struct Walls {
     groups: Vec<([V3; 2], Vec<Face>)>,
+    /// The box around all of them.
+    all: [V3; 2],
+}
+/// The least or greatest of some corners, along each axis.
+fn ends<'a>(corners: impl Iterator<Item = &'a V3> + Clone, end: fn(f64, f64) -> f64) -> V3 {
+    [0, 1, 2].map(|x| corners.clone().map(|q| q[x]).reduce(end).unwrap())
 }
 impl Walls {
     pub fn new(table: &Table) -> Self {
@@ -17,7 +23,17 @@ impl Walls {
             let faces = (0..MANY).map(face).filter(|f| f.iter().any(|p| *p != [0.0; 3])).collect();
             ([n.lo, n.hi].map(|v| v.map(|x| x as f64)), faces)
         };
-        Walls { groups: nodes.iter().filter(|n| n.leaf >= 0).map(group).collect() }
+        Self::of(nodes.iter().filter(|n| n.leaf >= 0).map(group).collect())
+    }
+    fn of(groups: Vec<([V3; 2], Vec<Face>)>) -> Self {
+        let all = [ends(groups.iter().map(|g| &g.0[0]), f64::min), ends(groups.iter().map(|g| &g.0[1]), f64::max)];
+        Walls { groups, all }
+    }
+    /// The same with a few more faces.
+    #[allow(dead_code)] // only some tests need it
+    pub fn and(mut self, faces: impl Iterator<Item = Face>) -> Self {
+        self.groups.extend(faces.map(|f| ([ends(f.iter(), f64::min), ends(f.iter(), f64::max)], vec![f])));
+        Self::of(self.groups)
     }
     /// All faces that may be closer than `reach` metres, as seen from there.
     pub fn around(&self, eye: V3, reach: f64) -> Vec<Face> {
@@ -25,9 +41,12 @@ impl Walls {
         for copy in 0..9 {
             let p = [wrap(eye[0], P) + (copy / 3 - 1) as f64 * P, eye[1], wrap(eye[2], P) + (copy % 3 - 1) as f64 * P];
             let near = |lo: V3, hi: V3| hypot([0, 1, 2].map(|x| (lo[x] - p[x]).max(p[x] - hi[x]).max(0.0))) < reach;
-            let ends = |f: &Face, end: fn(f64, f64) -> f64| [0, 1, 2].map(|x| f.iter().map(|q| q[x]).reduce(end).unwrap());
+            if !near(self.all[0], self.all[1]) {
+                continue;
+            }
             for (_, faces) in self.groups.iter().filter(|([lo, hi], _)| near(*lo, *hi)) {
-                found.extend(faces.iter().filter(|f| near(ends(f, f64::min), ends(f, f64::max))).map(|f| f.map(|q| sub(q, p))));
+                let close = |f: &&Face| near(ends(f.iter(), f64::min), ends(f.iter(), f64::max));
+                found.extend(faces.iter().filter(close).map(|f| f.map(|q| sub(q, p))));
             }
         }
         found

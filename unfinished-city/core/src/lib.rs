@@ -8,6 +8,7 @@ mod gather;
 mod gpu;
 pub mod grove;
 mod landmarks;
+pub mod lanes;
 mod lens;
 pub mod materials;
 pub mod math;
