@@ -17,8 +17,8 @@ struct Job {
   reach: f32,
   // how it is cut
   stone: u32,
-  // how many patches lie side by side in its strips (`strip.wgsl`), and which patch of all is its first
-  across: u32,
+  // how many patches its strips have (`strip.wgsl`), and which patch of all is its first
+  fold: u32,
   first_patch: u32,
 }
 @group(2) @binding(1) var<uniform> job: Job;

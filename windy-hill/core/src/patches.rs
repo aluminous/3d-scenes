@@ -24,7 +24,7 @@ fn size(patches: u32) -> u64 {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Chunk {
-    /// Which copy; from the 17th bit on, how many patches lie side by side in its strips.
+    /// Which copy; from the 17th bit on, how often its strips are cut in four (`strip.wgsl`).
     copy: u32,
     /// The first corner and the first patch of its mesh.
     corner: u32,
@@ -113,10 +113,10 @@ impl Patches {
         let (first, from) = (self.most, self.chunks.len() as u32);
         for d in rocks {
             let patches = d.part.index.len() as u32;
-            let across = (patches / 5).isqrt();
+            let fold = (patches / 5).ilog2() / 2;
             let (corner, patch) = (d.part.base as u32, d.part.index.start);
             for copy in d.copies.clone() {
-                let chunk = |from| Chunk { copy: copy | across << 16, corner, patch, from };
+                let chunk = |from| Chunk { copy: copy | fold << 16, corner, patch, from };
                 self.chunks.extend((0..patches).step_by(64).map(chunk));
                 self.most += patches;
             }

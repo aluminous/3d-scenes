@@ -45,7 +45,7 @@ struct Job {
     first: u32,
     reach: f32,
     stone: u32,
-    across: u32,
+    fold: u32,
     patch: u32,
 }
 
@@ -88,12 +88,12 @@ impl Orders {
     /// `cuts`: how fine. The rest of `job` says what stands round the rock.
     fn order(&mut self, cuts: usize, job: Job) -> Part {
         let points = self.balls[cuts - COARSEST].clone();
-        let across = 1 << (cuts - COARSEST);
+        let fold = (cuts - COARSEST) as u32;
         let (first, patch) = (self.corners, self.patches);
         let step = 1.107 / (1 << cuts) as f32;
-        self.jobs.push(Job { step, points: points.len() as u32, ball: points.start, first, across, patch, ..job });
+        self.jobs.push(Job { step, points: points.len() as u32, ball: points.start, first, fold, patch, ..job });
         self.corners += points.len() as u32;
-        self.patches += 5 * across * across;
+        self.patches += 5 << (2 * fold);
         Part { index: patch..self.patches, base: first as i32 }
     }
 
@@ -213,7 +213,7 @@ impl Quarry {
             let count = |of: fn(&Job) -> u32| orders.jobs.iter().map(of);
             for (label, source, counts) in [
                 ("carve", shaders::CARVE, count(|job| job.points)),
-                ("bound", shaders::BOUND, count(|job| 5 * job.across * job.across)),
+                ("bound", shaders::BOUND, count(|job| 5 << (2 * job.fold))),
             ] {
                 pass.set_pipeline(&gpu.compute(label, source, &layouts, &[]));
                 for (i, count) in (0..).zip(counts) {

@@ -1,9 +1,18 @@
 // Notes of each patch of a rock where it is and which way it faces, once. What nobody can ever see has a radius below 0
-var<private> p: array<vec3f, 80>;
 
-// which way a triangle faces, or nothing if it has no area
-fn face(a: u32, b: u32, c: u32) -> vec3f {
-  let n = cross(p[b] - p[a], p[c] - p[a]);
+// its corners, and how far they go while it takes the shape of the next coarser mesh (`boulder.wgsl`)
+var<private> p: array<vec3f, 80>;
+var<private> go: array<vec3f, 80>;
+
+fn place(n: u32) -> vec3f {
+  let q = points[n];
+  return vec3f(unpack2x16snorm(q.x), unpack2x16snorm(q.y).x);
+}
+
+// which way a triangle faces, or nothing if it has no area. k: how much of that way they have gone
+fn face(a: u32, b: u32, c: u32, k: f32) -> vec3f {
+  let o = p[a] + go[a]*k;
+  let n = cross(p[b] + go[b]*k - o, p[c] + go[c]*k - o);
   return n/max(length(n), 1e-12);
 }
 
@@ -29,20 +38,27 @@ fn buried(p: vec3f) -> u32 {
 
 @compute @workgroup_size(64)
 fn cs(@builtin(global_invocation_id) id: vec3u) {
-  if id.x >= 5u*job.across*job.across {
+  let fold = job.fold;
+  if id.x >= 5u << (2u*fold) {
     return;
   }
-  let first = job.first + patch_corner(id.x, job.across);
+  let next = job.first + number_of(vec3u(0u, 0u, 5u), fold);
   var hidden = 127u;
   var lo = vec3f(1.0);
   var hi = vec3f(-1.0);
   for (var y = 0u; y < 80u; y += 16u) {
     for (var x = 0u; x <= 8u; x++) {
-      let q = points[first + corner_in(y + x, job.across)];
-      p[y + x] = vec3f(unpack2x16snorm(q.x), unpack2x16snorm(q.y).x);
-      lo = min(lo, p[y + x]);
-      hi = max(hi, p[y + x]);
-      hidden &= buried(p[y + x]);
+      let i = y + x;
+      let at = corner_at(id.x, i, fold);
+      p[i] = place(job.first + number_of(at, fold));
+      var to = p[i];
+      if fold > 0u {
+        to = (place(next + number_of(coarser(at, 0u), fold - 1u)) + place(next + number_of(coarser(at, 1u), fold - 1u)))*0.5;
+      }
+      go[i] = to - p[i];
+      lo = min(lo, min(p[i], to));
+      hi = max(hi, max(p[i], to));
+      hidden &= buried(p[i]) & buried(to);
     }
   }
   let middle = (lo + hi)*0.5;
@@ -51,9 +67,9 @@ fn cs(@builtin(global_invocation_id) id: vec3u) {
   for (var y = 0u; y < 80u; y += 16u) {
     for (var x = 0u; x <= 8u; x++) {
       let i = y + x;
-      r = max(r, distance(p[i], middle));
-      if y < 64u && x < 8u {
-        all += face(i, i + 1u, i + 16u) + face(i + 16u, i + 1u, i + 17u);
+      r = max(r, max(distance(p[i], middle), distance(p[i] + go[i], middle)));
+      for (var k = 0.0; k <= 1.0 && y < 64u && x < 8u; k += 0.5) {
+        all += face(i, i + 1u, i + 16u, k) + face(i + 16u, i + 1u, i + 17u, k);
       }
     }
   }
@@ -63,9 +79,11 @@ fn cs(@builtin(global_invocation_id) id: vec3u) {
   for (var y = 0u; y < 64u; y += 16u) {
     for (var x = 0u; x < 8u; x++) {
       let i = y + x;
-      let n = array<vec3f, 2>(face(i, i + 1u, i + 16u), face(i + 16u, i + 1u, i + 17u));
-      for (var j = 0; j < 2; j++) {
-        least = min(least, select(1.0, dot(n[j], axis), dot(n[j], n[j]) > 0.5));
+      for (var k = 0.0; k <= 1.0; k += 0.5) {
+        let n = array<vec3f, 2>(face(i, i + 1u, i + 16u, k), face(i + 16u, i + 1u, i + 17u, k));
+        for (var j = 0; j < 2; j++) {
+          least = min(least, select(1.0, dot(n[j], axis), dot(n[j], n[j]) > 0.5));
+        }
       }
     }
   }

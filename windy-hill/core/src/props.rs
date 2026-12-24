@@ -4,8 +4,8 @@
 use crate::math::*;
 use std::ops::Range;
 
-/// One copy of a model: where it is, and four numbers of its own. The last number of the pose is what one unit of the model's
-/// corners measures, the last of its first column which carving a rock is from.
+/// One copy of a model: where it is, and four numbers of its own. The last numbers of the columns of its pose say for a rock which
+/// carving it is from, how far it has taken the shape of its next coarser level, nothing, and what one unit of its corners measures.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Copied {
@@ -31,6 +31,9 @@ pub struct Part {
     pub index: Range<u32>,
     pub base: i32,
 }
+
+/// The last part of the range of each level, in which it takes the shape of the next one: from here to 1.
+const MORPH: f64 = 0.75;
 
 /// A model and all its copies.
 pub struct Herd {
@@ -86,6 +89,7 @@ impl Herd {
     /// Puts the copies that can be seen behind those that are in `out` already.
     pub fn pick(&self, sight: &Sight<impl Fn(V3, f64) -> bool>, out: &mut Vec<Copied>, draws: &mut Vec<Draw>) {
         let last = self.levels.len() - 1;
+        // which level, and how far that has taken the shape of the next one, so that nobody sees one take the place of the other
         let level = |&(at, r): &(V3, f64)| {
             if r < sight.least || !(sight.seen)(at, r) {
                 return None;
@@ -96,26 +100,34 @@ impl Herd {
             }
             // a shadow is only an outline
             let size = if sight.grain > 0. { size.min(r / sight.grain) / 4. } else { size };
-            let coarse = if size > self.fine { 0 } else { 1 + (self.fine / size).log2() as usize };
-            Some(coarse.min(last))
+            let coarse = (1. + (self.fine / size).log2()).max(0.);
+            let level = (coarse as usize).min(last);
+            Some((level, if level < last { sstep(MORPH, 1., coarse.fract()) as f32 } else { 0. }))
         };
-        let mut put = |part: &Part, copies: &mut dyn Iterator<Item = Copied>| {
+        let mut put = |part: &Part, copies: &mut dyn Iterator<Item = (Copied, f32)>| {
             let first = out.len() as u32;
-            out.extend(copies);
+            out.extend(copies.map(|(mut copy, morph)| {
+                copy.pose[7] = morph;
+                copy
+            }));
             let copies = first..out.len() as u32;
             if !copies.is_empty() {
                 draws.push(Draw { part: part.clone(), copies });
             }
         };
         if let ([copy], [ball]) = (&self.copies[..], &self.balls[..]) {
-            if let Some(l) = level(ball) {
-                put(&self.levels[l], &mut std::iter::once(*copy));
+            if let Some((l, morph)) = level(ball) {
+                put(&self.levels[l], &mut std::iter::once((*copy, morph)));
             }
             return;
         }
         let levels: Vec<_> = self.balls.iter().map(level).collect();
         for (l, part) in self.levels.iter().enumerate() {
-            put(part, &mut self.copies.iter().zip(&levels).filter(|(_, k)| **k == Some(l)).map(|(c, _)| *c));
+            let here = |(copy, at): (&Copied, &Option<(usize, f32)>)| match at {
+                Some((k, morph)) if *k == l => Some((*copy, *morph)),
+                _ => None,
+            };
+            put(part, &mut self.copies.iter().zip(&levels).filter_map(here));
         }
     }
 }

@@ -3,7 +3,7 @@
 
 // up to 64 patches of one copy
 struct Chunk {
-  // which one; from the 17th bit on, how many patches lie side by side in its strips
+  // which one; from the 17th bit on, `fold` (`strip.wgsl`)
   copy: u32,
   // the first corner and the first patch of its mesh
   corner: u32,
@@ -20,7 +20,7 @@ struct Draw {
 }
 struct Picked {
   draws: array<Draw, 4>,
-  // the first corner, and which copy
+  // see `boulder.wgsl`
   seen: array<vec2u>,
 }
 @group(1) @binding(0) var<storage, read> chunks: array<Chunk>;
@@ -31,9 +31,8 @@ struct Picked {
 @compute @workgroup_size(64)
 fn cs(@builtin(workgroup_id) id: vec3u, @builtin(local_invocation_index) i: u32) {
   let c = chunks[F.rocks.y + id.x];
-  let a = c.copy >> 16u;
   let k = c.start + i;
-  if k >= 5u*a*a {
+  if k >= 5u << (2u*(c.copy >> 16u)) {
     return;
   }
   // a ball round it, which way it faces, and the sine of the angle by which its triangles differ from that (`bound.wgsl`)
@@ -69,5 +68,5 @@ fn cs(@builtin(workgroup_id) id: vec3u, @builtin(local_invocation_index) i: u32)
     return;
   }
   let n = atomicAdd(&picked.draws[F.rocks.x].patches, 1u);
-  picked.seen[F.rocks.z + n] = vec2u(c.corner + patch_corner(k, a), c.copy);
+  picked.seen[F.rocks.z + n] = vec2u(c.corner, c.copy | (k << 19u));
 }
