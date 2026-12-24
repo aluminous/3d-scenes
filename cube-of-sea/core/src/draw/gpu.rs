@@ -12,8 +12,9 @@ pub const COUNTS: BindingType = image(TextureViewDimension::D2, TextureSampleTyp
 pub const SMOOTHLY: BindingType = BindingType::Sampler(SamplerBindingType::Filtering);
 pub const COMPARING: BindingType = BindingType::Sampler(SamplerBindingType::Comparison);
 pub const UNIFORM: BindingType = uniform(false);
-/// For compute shaders: a list to read, and a picture to write to.
-pub const LIST: BindingType = BindingType::Buffer { ty: BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None };
+/// For compute shaders: a list to read, one to change as well, and a picture to write to.
+pub const LIST: BindingType = list(true);
+pub const OPEN_LIST: BindingType = list(false);
 pub const fn written(format: TextureFormat) -> BindingType {
     BindingType::StorageTexture { access: StorageTextureAccess::WriteOnly, format, view_dimension: TextureViewDimension::D2 }
 }
@@ -23,6 +24,9 @@ pub const STRIDE: u64 = 256;
 
 const fn image(view_dimension: TextureViewDimension, sample_type: TextureSampleType) -> BindingType {
     BindingType::Texture { sample_type, view_dimension, multisampled: false }
+}
+const fn list(read_only: bool) -> BindingType {
+    BindingType::Buffer { ty: BufferBindingType::Storage { read_only }, has_dynamic_offset: false, min_binding_size: None }
 }
 const fn uniform(has_dynamic_offset: bool) -> BindingType {
     BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset, min_binding_size: None }

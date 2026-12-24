@@ -1,16 +1,19 @@
-//! The deep: open water over an old lava ridge, far below. A humpback whale and a pod of dolphins pass through it.
+//! The deep: open water over an old lava ridge, far below. A humpback whale, a pod of dolphins and a shoal of small fish pass
+//! through it.
 
 use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use crate::Quality;
 use crate::dolphins::Pod;
+use crate::fish;
 use crate::humpback::Whale;
-use crate::math::{V3, mix, mix3, smooth};
+use crate::math::{V3, mix, mix3, smooth, v3};
 use crate::ocean::{GRAVITY, HALF, Ocean};
 use crate::reach::Ray;
+use crate::shape::Fine;
 use crate::terrain::{Baked, Spot, fbm, noise, soft_min};
-use crate::things::{Kind, Rig, Skin};
+use crate::things::{Kind, Rig, Shoal, Skin, row};
 use crate::whales;
 use crate::work::Job;
 use crate::world::{Found, Life, World};
@@ -46,7 +49,8 @@ pub fn tint(x: f64, z: f64, spot: &Spot) -> [f64; 4] {
 }
 
 struct Deep {
-    kinds: [Kind; 2],
+    /// The whale, the dolphins and, unless everything is to be as in the original, the shoal.
+    kinds: Vec<Kind>,
     whale: Whale,
     pod: Pod,
     /// Points along the spine of the whale after the last step.
@@ -88,9 +92,15 @@ impl Life for Deep {
         }
     }
     fn show(&mut self, world: &World, ahead: f64) {
-        let [big, small] = &mut self.kinds;
+        let [big, small, rest @ ..] = &mut self.kinds[..] else { return };
         self.whale.show(big, ahead);
         self.pod.show(small, world.time, ahead);
+        if let [Kind { shoal: Some(shoal), .. }] = rest {
+            let threats = self.bones.iter().map(|q| row(*q, 1.5)).chain(self.pod.heads().map(|q| row(q, 0.9)));
+            let threats = threats.chain(world.fingers.iter().map(|f| row(v3(f.x, -0.6, f.z), 2.4)));
+            shoal.threats.clear();
+            shoal.threats.extend(threats);
+        }
     }
 
     /// The whale, or nothing.
@@ -109,10 +119,16 @@ pub fn fill(_ground: Rc<Baked>, quality: Quality, error: f64) -> Job<Box<dyn Lif
     Job::new(async move {
         let big = whales::whale(0.0078 * fine).await.lighten(error / 4.4).await;
         let small = whales::dolphin(0.0110 * fine).await.lighten(error).await;
-        let kinds = [
+        let mut kinds = vec![
             Kind::new(big, Rig::Spine { lag: 2.2, sideways: false }, Skin::Whale, [0.7, 0.3, 0.0]),
             Kind::new(small, Rig::Spine { lag: 2.6, sideways: false }, Skin::Plain, [0.7, 0.24, 0.0]),
         ];
+        if error > 0.0 {
+            const SIZE: f64 = 0.15;
+            let model = fish::build(&fish::SLIM, Fine::Rough);
+            let shoal = Shoal { count: quality.fineness().shoal, size: SIZE, floor: -5.2, rates: [0.22, 0.61, 0.53, 0.47], threats: vec![] };
+            kinds.push(Kind { over: false, shoal: Some(shoal), ..Kind::new(model, Rig::Spine { lag: 3.4, sideways: true }, Skin::Fish, [1.2, 0.3, 0.1]) });
+        }
         let (whale, pod) = (Whale::default(), Pod::new(dolphins));
         Box::new(Deep { kinds, bones: whale.bones(), whale, pod }) as Box<dyn Life>
     })

@@ -4,7 +4,7 @@ use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
 
 use crate::math::{V3, clamp01, ease, mix, random, smooth, v3};
-use crate::shape::{Curves, Model, Shape};
+use crate::shape::{Curves, Fine, Model, Shape};
 use crate::swim::{Bounds, keep_clear};
 use crate::things::Kind;
 
@@ -78,8 +78,8 @@ pub const STOUT: Body = Body {
 };
 
 /// The paint says what a corner belongs to: how far out on a fin (red), how high on the body (green), and whether it is
-/// on the tail (blue).
-pub fn build(body: &Body, few: bool) -> Model {
+/// on the tail (blue). A rough one has no other fins than that.
+pub fn build(body: &Body, fine: Fine) -> Model {
     let (mut m, curves) = (Shape::default(), &Curves::new(&body.sections));
     let [top, low, wide] = [0, 1, 2].map(|k| move |s| curves.at(s, k));
     let along = |_: f64, _: f64, p: V3| [clamp01(0.5 - p.x), 0.0, 0.0, 0.0];
@@ -87,22 +87,23 @@ pub fn build(body: &Body, few: bool) -> Model {
         let (s, (sin, cos)) = (0.86 * v.powf(1.25), ((1.0 - u) * TAU).sin_cos());
         v3(0.5 - s, (top(s) + low(s)) / 2.0 + (top(s) - low(s)) / 2.0 * cos, wide(s) * sin)
     };
-    m.sheet(trunk, if few { 8 } else { 12 }, if few { 8 } else { 13 }, |u, _, _| [0.0, 0.5 + 0.5 * (u * TAU).cos(), 0.0], along);
-    for (fin, side) in [(&body.dorsal, 1.0), (&body.anal, -1.0)] {
+    m.sheet(trunk, fine.of([4, 8, 12]), fine.of([4, 8, 13]), |u, _, _| [0.0, 0.5 + 0.5 * (u * TAU).cos(), 0.0], along);
+    let whole = fine > Fine::Rough;
+    for (fin, side) in [(&body.dorsal, 1.0), (&body.anal, -1.0)].into_iter().filter(|_| whole) {
         let ridge = |u: f64, v: f64| {
             let s = mix(fin.from, fin.to, u);
             let high = v * fin.tall * (PI * (0.16 + u * 0.84).min(0.97)).sin().powf(0.6);
             v3(0.5 - s - fin.sweep * v, if side > 0.0 { top(s) } else { low(s) } + side * (high - 0.008), 0.0)
         };
-        m.leaf(ridge, if few { 5 } else { 9 }, 1, |_, v, _| [0.25 + 0.75 * v, side.max(0.0), 0.0], along);
+        m.leaf(ridge, fine.of([0, 5, 9]), 1, |_, v, _| [0.25 + 0.75 * v, side.max(0.0), 0.0], along);
     }
     let Tail { spread, long, fork } = body.tail;
     let tail = |u: f64, v: f64| {
         let y = 2.0 * u - 1.0;
         v3(0.5 - 0.84 - v * (long - fork * (1.0 - y.abs().powf(1.4))), y * mix(0.032, spread, v.powf(0.8)), 0.0)
     };
-    m.leaf(tail, if few { 4 } else { 8 }, 2, |u, v, _| [0.25 + 0.75 * v, u, 1.0], along);
-    for side in [-1.0, 1.0] {
+    m.leaf(tail, fine.of([2, 4, 8]), fine.of([1, 2, 2]), |u, v, _| [0.25 + 0.75 * v, u, 1.0], along);
+    for side in [-1.0, 1.0].into_iter().filter(|_| whole) {
         let pectoral = |u: f64, v: f64| {
             let (l, w) = (body.pectoral * v, u - 0.5);
             v3(0.5 - 0.27 - 0.75 * l - 0.030 * w * (1.0 + 1.6 * v), -0.035 - 0.25 * l + w * 0.075 * (0.4 + v), side * (wide(0.27) * 0.92 + 0.62 * l))

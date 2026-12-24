@@ -146,6 +146,10 @@ impl Pod {
     pub fn size(&self) -> usize {
         self.all.len()
     }
+    /// Where their heads are.
+    pub fn heads(&self) -> impl Iterator<Item = V3> {
+        self.all.iter().map(|d| d.body.pos)
+    }
 
     /// Decides where to go: along their rounds, to a finger in the water, or to the bow of the yacht when it makes way.
     fn lead(&mut self, world: &World, dt: f64) {

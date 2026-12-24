@@ -7,7 +7,7 @@
 use std::f64::consts::{PI, TAU};
 
 use crate::math::{M3, Rng, V3, mix, mix3, smooth, v3};
-use crate::shape::{Model, Rig, Shape};
+use crate::shape::{Fine, Model, Rig, Shape};
 use crate::terrain::{noise, paint};
 use crate::work::pause;
 
@@ -74,6 +74,11 @@ fn thicket(seed: u32, fine: Fine, how: &Horns) -> Model {
     g.m.pack()
 }
 
+/// The points along a branch: a rough one is straight.
+fn bends(fine: Fine, [a, b, c]: [V3; 3]) -> Vec<V3> {
+    if fine == Fine::Rough { vec![a, c] } else { vec![a, b, c] }
+}
+
 /// Sea fan: a lace of branches in one plane.
 fn fan(seed: u32, fine: Fine) -> Model {
     let mut g = Growth { m: Shape::default(), r: Rng(seed), fine };
@@ -92,7 +97,7 @@ impl Growth {
         let last = level == how.forks;
         let tip = |t: f64| if last { smooth(0.45, 1.0, t) } else { 0.10 * level as f64 * t };
         let paint = |t: f64, p: V3| [tip(t), 0.75 + 0.25 * t, 0.0, smooth(-0.1, 0.62, (p.x * 0.75).hypot(p.y))];
-        self.m.tube(&self.fine.bends(points), |t| wide * mix(1.0, if last { 0.42 } else { 0.74 }, t), self.fine.of([3, 4, 5]), true, paint, |_, _| stiff(Knobs, 1.0));
+        self.m.tube(&bends(self.fine, points), |t| wide * mix(1.0, if last { 0.42 } else { 0.74 }, t), self.fine.of([3, 4, 5]), true, paint, |_, _| stiff(Knobs, 1.0));
         if last {
             return;
         }
@@ -119,7 +124,7 @@ impl Growth {
         }
         let levels = self.fine.of([4, 4, 5]);
         let paint = |t: f64, _| [(level as f64 + t) / (levels + 1) as f64, 0.95, 0.0];
-        self.m.tube(&self.fine.bends(points), |t| wide * mix(1.0, 0.72, t), 3, level == levels, paint, |_, p| soft(Smooth, 0.42 * p.y.max(0.0).powf(1.5), seed * 0.37));
+        self.m.tube(&bends(self.fine, points), |t| wide * mix(1.0, 0.72, t), 3, level == levels, paint, |_, p| soft(Smooth, 0.42 * p.y.max(0.0).powf(1.5), seed * 0.37));
         if level == levels {
             return;
         }
@@ -344,25 +349,6 @@ pub enum Coral {
     Anemone,
     Pipes,
     Starfish,
-}
-
-/// How finely a model is made.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Fine {
-    /// For low quality.
-    Rough,
-    Plain,
-    Rich,
-}
-impl Fine {
-    /// The one of three that is meant for it.
-    fn of<T: Copy>(self, each: [T; 3]) -> T {
-        each[self as usize]
-    }
-    /// The points along a branch: a rough one is straight.
-    fn bends(self, [a, b, c]: [V3; 3]) -> Vec<V3> {
-        if self == Fine::Rough { vec![a, c] } else { vec![a, b, c] }
-    }
 }
 
 /// Builds the models of a coral: a few that differ a little.

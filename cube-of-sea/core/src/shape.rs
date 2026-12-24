@@ -120,6 +120,21 @@ pub fn blade(root: V3, tip: V3, front: V3, outline: &[[f64; 5]]) -> impl Fn(V3) 
 
 // ---------------------------------------------------------------- meshes
 
+/// How finely a model is made.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Fine {
+    /// For low quality, or for what is small.
+    Rough,
+    Plain,
+    Rich,
+}
+impl Fine {
+    /// The one of three that is meant for it.
+    pub fn of<T: Copy>(self, each: [T; 3]) -> T {
+        each[self as usize]
+    }
+}
+
 /// The colour of a corner, and how open it is to the sky if the model has an opinion about that.
 pub struct Dye([f64; 3], Option<f64>);
 impl From<[f64; 3]> for Dye {

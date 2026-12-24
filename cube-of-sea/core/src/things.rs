@@ -33,6 +33,20 @@ pub enum Skin {
     Fish = 4,
 }
 
+/// Copies that the graphics chip moves by itself, see shoal.wgsl.
+pub struct Shoal {
+    /// A multiple of 64.
+    pub count: u32,
+    /// Length of a fish.
+    pub size: f64,
+    /// The lowest that they go.
+    pub floor: f64,
+    /// Of the swings that make up their path, in radians a second.
+    pub rates: [f64; 4],
+    /// What they keep clear of: where it is, and from how far away it is felt. There is room for 16.
+    pub threats: Vec<[f32; 4]>,
+}
+
 pub struct Kind {
     pub model: Model,
     pub rig: Rig,
@@ -44,16 +58,18 @@ pub struct Kind {
     pub over: bool,
     /// For each copy: what places it, as things.wgsl reads it.
     pub copies: Vec<[[f32; 4]; 5]>,
+    /// Takes the place of the copies.
+    pub shoal: Option<Shoal>,
 }
 
-fn row(v: V3, w: f64) -> [f32; 4] {
+pub fn row(v: V3, w: f64) -> [f32; 4] {
     [v.x as f32, v.y as f32, v.z as f32, w as f32]
 }
 
 impl Kind {
     pub fn new(model: Model, rig: Rig, skin: Skin, gloss: [f32; 3]) -> Self {
         let copies = if matches!(rig, Rig::Still) { vec![[[0.0; 4]; 5]] } else { vec![] };
-        Kind { model, rig, skin, gloss, under: true, over: true, copies }
+        Kind { model, rig, skin, gloss, under: true, over: true, copies, shoal: None }
     }
 
     /// Adds a copy of a solid: rotation, position, size, the angles of its joints, and four numbers of its own.

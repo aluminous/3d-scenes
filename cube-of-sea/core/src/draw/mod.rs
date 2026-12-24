@@ -3,6 +3,7 @@
 
 mod frame;
 mod gpu;
+mod shoal;
 mod things;
 mod waves;
 
@@ -551,6 +552,9 @@ impl Renderer {
     fn stir(&mut self, to: &mut CommandEncoder, place: &Place, world: &mut World, span: f64) {
         let ahead = world.left;
         self.maps.waves.draw(&self.gpu, to, &place.group, &mut world.ocean, ahead);
+        if let Some(things) = &place.things {
+            things.swim(&self.gpu, to, world.kinds(), world.time + ahead);
+        }
         if span > 0.0 {
             let flow: Vec<_> = world.flow.0.iter().map(|f| [f[0], f[1]].map(f16::from_f32)).collect();
             self.gpu.upload(&self.maps.flow, &flow);

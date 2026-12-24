@@ -8,13 +8,13 @@ use std::iter;
 use std::rc::Rc;
 
 use crate::corals::Coral::{self, *};
-use crate::corals::{self, Fine, Hue, Plant};
+use crate::corals::{self, Hue, Plant};
 use crate::fish::{self, Fish, Loner, Manner, Place, School, Threat, Who};
 use crate::math::{Rng, V3, mix, mix3, smooth, v3};
 use crate::ocean::{COARSE, HALF};
 use crate::quality::Quality;
 use crate::reach::Ray;
-use crate::shape::Model;
+use crate::shape::{Fine, Model};
 use crate::terrain::{Baked, Spot, hash, noise, soft_min};
 use crate::things::{Kind, Rig, Skin};
 use crate::turtle::{self, Turtle};
@@ -550,7 +550,7 @@ pub fn fill(ground: Rc<Baked>, quality: Quality, error: f64) -> Job<Box<dyn Life
         let few = quality == Quality::Low;
         let (garden, palms, corals) = planted(&ground, quality, error).await;
         let still = |model, gloss| Kind::new(model, Rig::Still, Skin::Coral, gloss);
-        let [slim, disc, stout] = [fish::SLIM, fish::DISC, fish::STOUT].map(|body| Kind::new(fish::build(&body, few), Rig::Spine { lag: 3.4, sideways: true }, Skin::Fish, [0.8, 0.26, 0.10]));
+        let [slim, disc, stout] = [fish::SLIM, fish::DISC, fish::STOUT].map(|body| Kind::new(fish::build(&body, if few { Fine::Plain } else { Fine::Rich }), Rig::Spine { lag: 3.4, sideways: true }, Skin::Fish, [0.8, 0.26, 0.10]));
         pause().await;
         let turtle = turtle::build(if few { 0.024 } else { 0.0165 }).await.lighten(error / 0.86).await;
         let turtle = Kind::new(turtle, Rig::Solid(turtle::JOINTS), Skin::Plain, [0.5, 0.35, 0.0]);

@@ -37,11 +37,13 @@ pub struct Fineness {
     pub terrain: usize,
     /// How far models with fewer triangles may be off: less than half a pixel in the usual view.
     pub error: f64,
+    /// Fish in a shoal, a multiple of 64.
+    pub shoal: u32,
 }
 
-const HIGH: Fineness = Fineness { modes: 128, long: 256, short: 128, surface: 768, foam: 512, caustic: 1024, shadow: 1536, caustic_grid: 288, shell: 256, haze: 7, land: 26, bounces: 3, search: 7, samples: 4, terrain: 512, error: 0.003 };
-const MEDIUM: Fineness = Fineness { modes: 112, long: 224, short: 128, surface: 512, foam: 384, caustic: 768, shadow: 1024, caustic_grid: 224, shell: 192, haze: 5, land: 22, bounces: 3, search: 6, samples: 4, terrain: 384, error: 0.005 };
-const LOW: Fineness = Fineness { modes: 96, long: 192, short: 64, surface: 384, foam: 256, caustic: 512, shadow: 1024, caustic_grid: 160, shell: 128, haze: 4, land: 18, bounces: 2, search: 5, samples: 4, terrain: 320, error: 0.008 };
+const HIGH: Fineness = Fineness { modes: 128, long: 256, short: 128, surface: 768, foam: 512, caustic: 1024, shadow: 1536, caustic_grid: 288, shell: 256, haze: 7, land: 26, bounces: 3, search: 7, samples: 4, terrain: 512, error: 0.003, shoal: 2304 };
+const MEDIUM: Fineness = Fineness { modes: 112, long: 224, short: 128, surface: 512, foam: 384, caustic: 768, shadow: 1024, caustic_grid: 224, shell: 192, haze: 5, land: 22, bounces: 3, search: 6, samples: 4, terrain: 384, error: 0.005, shoal: 1536 };
+const LOW: Fineness = Fineness { modes: 96, long: 192, short: 64, surface: 384, foam: 256, caustic: 512, shadow: 1024, caustic_grid: 160, shell: 128, haze: 4, land: 18, bounces: 2, search: 5, samples: 4, terrain: 320, error: 0.008, shoal: 768 };
 
 impl Quality {
     pub fn fineness(self) -> Fineness {

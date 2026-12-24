@@ -9,6 +9,7 @@ use half::f16;
 use wgpu::*;
 
 use super::gpu::*;
+use super::shoal::Shoal;
 use crate::math::{M4, V3};
 use crate::things::{self, Rig};
 
@@ -70,6 +71,8 @@ pub struct Things {
     format: IndexFormat,
     kinds: BindGroup,
     copies: RefCell<Copies>,
+    /// In a cube that has one.
+    shoal: Option<Shoal>,
 }
 struct Copies {
     buffer: Buffer,
@@ -119,6 +122,14 @@ impl Things {
             format,
             kinds: gpu.bind(layout, &[one_of(&about)]),
             copies: RefCell::new(Copies { buffer: room_for(gpu, 64), all: vec![], of: vec![] }),
+            shoal: kinds.iter().find_map(|k| k.shoal.as_ref()).map(|s| Shoal::new(gpu, s, size_of::<Placed>())),
+        }
+    }
+
+    /// Lets the shoal swim on until this time.
+    pub fn swim(&self, gpu: &Gpu, to: &mut CommandEncoder, kinds: &[things::Kind], time: f64) {
+        if let (Some(shoal), Some(about)) = (&self.shoal, kinds.iter().find_map(|k| k.shoal.as_ref())) {
+            shoal.swim(gpu, to, about, time);
         }
     }
 
@@ -130,7 +141,7 @@ impl Things {
         for k in kinds {
             let first = copies.all.len() as u32;
             copies.all.extend_from_slice(&k.copies);
-            copies.of.push(first..copies.all.len() as u32);
+            copies.of.push(k.shoal.as_ref().map_or(first..copies.all.len() as u32, |s| 0..s.count));
         }
         if copies.buffer.size() < size_of_val(&copies.all[..]) as u64 {
             copies.buffer = room_for(gpu, copies.all.len().next_power_of_two());
@@ -141,7 +152,7 @@ impl Things {
     /// Draws the kinds that are wanted, with one pipeline for closed shapes and another one for thin ones.
     pub fn draw(&self, pass: &mut RenderPass, pipelines: [&RenderPipeline; 2], kinds: &[things::Kind], wanted: fn(&things::Kind) -> bool) {
         let copies = self.copies.borrow();
-        for (i, list) in (0..).zip([&self.spots, &self.looks, &copies.buffer]) {
+        for (i, list) in (0..).zip([&self.spots, &self.looks]) {
             pass.set_vertex_buffer(i, list.slice(..));
         }
         pass.set_index_buffer(self.index.slice(..), self.format);
@@ -150,6 +161,8 @@ impl Things {
             for (i, ((k, part), of)) in (0..).zip(kinds.iter().zip(&self.parts).zip(&copies.of)) {
                 let index = part.index[shapes].clone();
                 if wanted(k) && !of.is_empty() && !index.is_empty() {
+                    let placed = self.shoal.as_ref().filter(|_| k.shoal.is_some()).map_or(&copies.buffer, |s| &s.fish);
+                    pass.set_vertex_buffer(2, placed.slice(..));
                     pass.set_bind_group(3, &self.kinds, &[i * STRIDE as u32]);
                     pass.draw_indexed(index, part.base, of.clone());
                 }

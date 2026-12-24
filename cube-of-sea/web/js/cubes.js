@@ -14,7 +14,7 @@ export const CUBES = [
   {
     id: 'deep',
     hint: 'Tap the whale and it may leap. Stir the water to call the dolphins, or drag beside the block to look around.',
-    about: 'A deep cube of open sea, with a humpback whale, dolphins and a yacht.',
+    about: 'A deep cube of open sea, with a humpback whale, dolphins, a school of small fish and a yacht.',
   },
   {
     id: 'ice',

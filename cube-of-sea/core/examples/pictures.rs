@@ -2,7 +2,8 @@
 //!
 //! Draws the pictures listed in tools/pictures.txt without a window, as tools/pictures.mjs does with the original.
 //! With FRAMES=5 in the environment it draws each of them five more times, and tells the median of the times that takes.
-//! With SHARE=0.7 it works out the water for fewer pixels, see `Renderer::resize`.
+//! With SHARE=0.7 it works out the water for fewer pixels, see `Renderer::resize`. SHOAL=1 leaves in the shoal of small fish,
+//! which the original does not have.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -49,6 +50,7 @@ fn save(device: &Device, queue: &Queue, picture: &Texture, path: &str) {
 fn play(world: &mut World, renderer: &mut Renderer, place: &Place, frames: usize) {
     for _ in 0..frames {
         let span = world.advance(1.0 / 60.0);
+        world.with_life(|life, world| life.show(world, world.left));
         renderer.skip(place, world, span);
     }
 }
@@ -58,7 +60,7 @@ fn main() {
     let out = args.next().expect("where to?");
     let names: Vec<_> = args.collect();
     let number = |name, usual: f64| std::env::var(name).map_or(usual, |n| n.parse().unwrap());
-    let (frames, share) = (number("FRAMES", 0.0) as usize, number("SHARE", 1.0));
+    let (frames, share, shoal) = (number("FRAMES", 0.0) as usize, number("SHARE", 1.0), number("SHOAL", 0.0) > 0.0);
     fs::create_dir_all(&out).unwrap();
     let (device, queue) = device();
     let yacht = yacht::build();
@@ -80,7 +82,9 @@ fn main() {
             let ground = Rc::new(Job::new(bake(q.fineness().terrain, cube.ground)).finish());
             let life = cube.fill.map(|fill| fill(ground.clone(), q, q.fineness().error).finish());
             let renderer = Renderer::new(device.clone(), queue.clone(), TextureFormat::Rgba8Unorm, q, &yacht, yacht::field(&yacht));
-            let place = renderer.place(cube, &ground, life.as_ref().map_or(&[], |l| l.kinds()));
+            let kinds = life.as_ref().map_or(&[][..], |l| l.kinds());
+            let known = kinds.iter().take_while(|k| shoal || k.shoal.is_none()).count();
+            let place = renderer.place(cube, &ground, &kinds[..known]);
             ready = Some(([id, quality], renderer, place, World::new(cube, life, q.fineness().waves())));
         }
         let (_, renderer, place, world) = ready.as_mut().unwrap();
