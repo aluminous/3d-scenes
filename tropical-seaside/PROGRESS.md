@@ -16,8 +16,8 @@ build it.
   WebGPU is missing.
 - Code review by four reviewers who had not seen the code: water, renderer, generated geometry, sky and web shell. A
   fifth one went over the changes that came out of it. What was clear-cut is fixed; the rest is under "Held off".
-- Faster: 12 to 43 % less time per frame than before the review in twelve views (high quality, software rendering), and
-  a third less on the processor. The page holds 36 to 54 MB in memory instead of 89 to 115.
+- Faster: 10 to 42 % less time per frame than before the review in twelve views (high quality, software rendering), and
+  about a quarter less on the processor. The page holds 36 to 54 MB in memory instead of 89 to 115.
 - Plants and props change their level of detail over half a second instead of from one frame to the next, and what is at
   the edge of its range fades in and out.
 - Leaves and petals within reach have smooth outlines, and the bushes are in flower from close by too.
