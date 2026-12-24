@@ -8,10 +8,10 @@ For every scene: a Rust core with the three calls of `INTERFACE.md`, `wallpaper/
 |---|---|---|---|
 | archipelago | **in the app** | code on main | Nothing. Settings: squalls, clouds, islands. `page` and `tilt` turn the view. |
 | cube-of-sea | **in the app** | code on main | It brings the three calls itself (`core/src/wallpaper.rs`), with `down`, `tilt`, `page` and `touch`. Settings: which cube, sea, yacht, zoom. A change of quality makes the scene again. |
-| unfinished-city | **in the app** | code on main | The sheets turn by themselves, or one stays. `page` turns the head. `hour` can turn the page black at night. The flip-book draws about 11 pictures a second, which saves power (`lasts` in its adapter). The title and notes are page furniture and stay out. A wish for its own folder: with one sheet kept, its clock (`Stage::world`) only grows, so it should wrap. |
+| unfinished-city | **in the app** | code on main | It brings the three calls itself, with `hour`, `page` and `tilt`. Settings: sheet, turning the sheets, white on black, flip-book, border. The flip-book draws about 11 pictures a second, which saves power. |
 | six-forests | not started | not pushed | About 23 MB of textures: the largest part of the app unless they shrink. Settings: which forest. |
-| brutalist-city | port begun | its progress note | `page` shifts the view, if it suits. |
-| tabletop-city | not started | its page on main | `page` or `tilt` shifts the view, if it suits. |
+| brutalist-city | **in the app** | code on main | It brings the three calls itself, with `hour`, `page` and `tilt`. Settings: fly or walk, speed, weather. New stretches of the city are built between frames, one at a time: watch on a phone whether that shows as a stutter. |
+| tabletop-city | port begun | its progress note | `page` or `tilt` shifts the view, if it suits. |
 | windy-hill | **in the app** | code on main | It brings the three calls itself (`core/src/wallpaper.rs`), with `hour`, `page`, `tilt` and `touch`. Settings: place, wind, ink lines. |
 | tropical-seaside | Rust and wgpu from the start, still being built | not pushed | A way to look without walking: a slow camera path, or fixed views as a setting. |
 | shipping-yard | **in the app** | code on main | Two wishes for its own folder: its clock (`App::t`) grows for as long as the scene is on show, so it should wrap within a day; and 1.4 million triangles a frame at medium quality is a lot for a phone, so low and medium could draw fewer. Settings: view, moving between views, rain, wind. `page` and `tilt` turn the head. |
