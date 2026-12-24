@@ -1,0 +1,13 @@
+<resources>
+    <string name="app">Archipelago</string>
+    <string name="about">Islands and clouds from above, following the time of day.</string>
+    <color name="ink">#0B2A55</color>
+    <color name="sun">#FFD58A</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/sun</item>
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+</resources>

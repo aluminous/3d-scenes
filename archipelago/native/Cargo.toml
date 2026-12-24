@@ -1,0 +1,10 @@
+[package]
+name = "native"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+archipelago = { path = "../core" }
+wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "vulkan", "metal"] }
+pollster = "0.4"
+png = "0.18"
