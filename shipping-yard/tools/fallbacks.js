@@ -59,6 +59,6 @@ const { start, settled, fetched, tally, shots } = require("./page.js");
     check("a card lost along the way is explained, in view",
       /interrupted/.test(await page.textContent("#say")) && await page.isVisible("#more button"));
   };
-  try { await Promise.all([noWebgpu(), noCard(), lostCard()]); end(); }
+  try { await Promise.all([noWebgpu(), noCard(), refused(), lostCard()]); end(); }
   finally { await site.stop(); }
 })().catch((e) => { console.error(e); process.exit(1); });

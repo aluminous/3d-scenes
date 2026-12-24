@@ -367,8 +367,9 @@ impl App {
             spline(&path, 14)
         };
         // the gentlest climb that clears the boxes close by, or the one that cuts them least
-        let curve =
-            [0.22, 0.1, 0.0].map(way).into_iter().min_by(|a, b| self.cut_by(a).total_cmp(&self.cut_by(b))).unwrap();
+        let own = (path.len() - 1) * 14; // the way out of the box one stands in does not count
+        let cut = |w: &Vec<Vec3>| self.cut_by(&w[own..]);
+        let curve = [0.22, 0.1, 0.0].map(way).into_iter().min_by(|a, b| cut(a).total_cmp(&cut(b))).unwrap();
         let mut dist = vec![0.0f32];
         for w in curve.windows(2) {
             dist.push(dist.last().unwrap() + (w[1] - w[0]).length());
@@ -611,8 +612,10 @@ impl App {
         let home = p.clamp(EDGE[0], EDGE[1]) - p;
         let way = vec3(self.vel.x, 0.0, self.vel.z) * dt + home * (1.0 - (-dt * 4.0).exp());
         let paces = (way.length() / 0.25).ceil().max(1.0);
+        // out of a box a flight was broken off in or just over, it is a slide, not a jump
+        let most = (way.length() + 4.0 * dt) / paces;
         for _ in 0..paces as usize {
-            let q = self.collide(p + way / paces);
+            let q = p + (self.collide(p + way / paces) - p).clamp_length_max(most);
             if self.squeezed(p, q) {
                 break;
             }
@@ -1124,10 +1127,7 @@ mod tests {
                 if a.flight.is_none() {
                     break;
                 }
-                for b in &a.yard.world.blinds {
-                    let l = b.h - b.local(a.pos).abs();
-                    worst = worst.max(l.min_element());
-                }
+                worst = worst.max(a.cut_by(&[a.pos]));
             }
             let v = a.yard.views[i];
             assert!((a.pos - v.pos).length() < 0.4, "{}: {} vs {}", v.name, a.pos, v.pos);
@@ -1190,6 +1190,19 @@ mod tests {
     }
 
     #[test]
+    fn flights_out_of_a_box_miss_the_others() {
+        let mut a = app();
+        for (from, i) in [(vec3(16.4, 1.77, -9.8), 4), (vec3(13.4, 1.77, 2.4), 2)] {
+            a.stand(from, 0.0, 0.0);
+            assert!(a.exit(a.pos).is_some(), "{from} is in no box");
+            a.go(i);
+            let f = a.flight.take().unwrap();
+            let cut = a.cut_by(&f.path[14..]); // once out of the doors
+            assert!(cut < 0.25, "from {from} to {}: {cut} m into a box", a.yard.views[i].name);
+        }
+    }
+
+    #[test]
     fn rising_past_an_edge_is_smooth() {
         let mut a = app();
         let mut spots = footholds(&a, 150, [-20.0, 19.0], [-32.0, 25.0]);
@@ -1225,16 +1238,19 @@ mod tests {
     }
 
     #[test]
-    fn a_flight_broken_off_beyond_the_edge_ends_gently() {
+    fn a_flight_broken_off_anywhere_ends_gently() {
         let mut a = app();
-        a.stand(vec3(-22.6, 3.0, -9.0), 0.0, 0.0);
-        for _ in 0..240 {
-            let was = a.pos;
-            a.update(1.0 / 60.0);
-            let side = (a.pos - was).with_y(0.0).length();
-            assert!(side < 0.1, "a jolt of {side} m at {was}");
+        // beyond the edge, and just over a roof
+        for from in [vec3(-22.6, 3.0, -9.0), vec3(12.31, 4.21, 19.8)] {
+            a.stand(from, 0.0, 0.0);
+            for _ in 0..240 {
+                let was = a.pos;
+                a.update(1.0 / 60.0);
+                let side = (a.pos - was).with_y(0.0).length();
+                assert!(side < 0.1, "a jolt of {side} m at {was}");
+            }
+            assert!(a.pos.x > -21.55 && a.cut_by(&[a.pos]) == 0.0, "{}", a.pos);
         }
-        assert!(a.pos.x > -21.55, "{}", a.pos);
     }
 
     #[test]

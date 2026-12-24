@@ -90,8 +90,8 @@ function pixels() {
   return [Math.max(16, Math.round(w * k)), Math.max(16, Math.round(h * k))];
 }
 
-// `was` is the visitor's place, handed over when a new version of the page loads.
-async function boot(was) {
+let was; // the visitor's place, handed over when a new version of the page loads
+async function boot() {
   if (!navigator.gpu) {
     postcards();
     return stop("This browser cannot draw the live yard", "The scene needs WebGPU. A current Chrome, Edge or Safari has it; on a phone, opening this page in the browser itself often helps.");
@@ -120,9 +120,9 @@ async function boot(was) {
   calm.addEventListener("change", () => stage.set_calm(calm.matches));
   fit(); // the window may have changed meanwhile
   controls();
-  if (was?.pose) stage.stand(...was.pose, was.hour, was.own === true);
   if (was?.rain) $("rain").click();
   if (was?.clock) $("clock").click();
+  if (was?.pose) stage.stand(...was.pose, was.hour, was.own === true); // last, as it settles the weather
   refresh();
   $("cover").classList.add("open");
   opening = [
@@ -378,7 +378,7 @@ function controls() {
 
 // Keep the visitor where they stand when the page is updated under them.
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => stage ? { pose: [...stage.pose()].slice(0, 5), hour: stage.hour(), own: stage.own_time(), clock: $("clock").getAttribute("aria-pressed") === "true", rain: $("rain").getAttribute("aria-pressed") === "true" } : {});
-if (hot?.ready) hot.ready((d) => { boot(d); }); else boot(hot?.data);
+hot?.snapshot?.(() => stage ? { pose: [...stage.pose()].slice(0, 5), hour: stage.hour(), own: stage.own_time(), clock: $("clock").getAttribute("aria-pressed") === "true", rain: $("rain").getAttribute("aria-pressed") === "true" } : was ?? {});
+if (hot?.ready) hot.ready((d) => { was = d; boot(); }); else { was = hot?.data; boot(); }
 // for tests
 window.yard = () => stage;

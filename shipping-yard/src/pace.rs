@@ -8,6 +8,8 @@ const TRIM: [f32; 7] = [0.55, 0.64, 0.74, 0.84, 0.93, 1.0, 1.0];
 const TOP: usize = SCALES.len() - 1;
 /// Lowest step worth using in each tier before the next tier down looks better.
 const LEAST: [usize; 3] = [0, 2, 3];
+/// Step to begin with in each tier.
+const FIRST: [usize; 3] = [3, 4, 5];
 /// Calm frames before a step up, before one that may fail again, and before a richer tier.
 const SOON: u32 = 150;
 const LATER: u32 = 3000;
@@ -28,8 +30,8 @@ pub struct Pace {
     auto: bool,
     /// Richest tier to try.
     best: usize,
-    /// Tier the automatic choice had come to when the visitor last chose.
-    found: usize,
+    /// Tier and step the automatic choice had come to when the visitor last chose.
+    found: (usize, usize),
     step: usize,
     /// Smoothed time between frames.
     pub frame_ms: f32,
@@ -38,8 +40,9 @@ pub struct Pace {
     /// Frames with time to spare, and how many it takes to step up.
     calm: u32,
     wait: u32,
-    /// Frames since the last step up.
+    /// Frames since the last step up, and since the last richer tier.
     raised: u32,
+    richer: u32,
 }
 
 impl Pace {
@@ -50,23 +53,23 @@ impl Pace {
             tier,
             auto: pick.is_none(),
             best: guess,
-            found: guess,
-            step: [3, 4, 5][tier],
+            found: (guess, FIRST[guess]),
+            step: FIRST[tier],
             frame_ms: 16.0,
             settle: 60,
             calm: 0,
             wait: SOON,
             raised: 9999,
+            richer: 9999,
         }
     }
     /// The visitor chose a tier, or left it to the card again.
     pub fn choose(&mut self, guess: usize, pick: Option<usize>) {
         if self.auto {
-            self.found = self.tier;
+            self.found = (self.tier, self.step);
         }
-        self.tier = pick.unwrap_or(self.found);
+        (self.tier, self.step) = pick.map_or(self.found, |t| (t, self.step.max(LEAST[t])));
         (self.auto, self.best) = (pick.is_none(), guess);
-        self.step = self.step.max(LEAST[self.tier]);
         (self.calm, self.wait) = (0, SOON);
         self.rest(45);
     }
@@ -102,6 +105,7 @@ impl Pace {
     pub fn judge(&mut self, ms: f32, card: Option<f32>) -> Change {
         self.frame_ms += (ms.min(120.0) - self.frame_ms) * 0.08;
         self.raised = self.raised.saturating_add(1);
+        self.richer = self.richer.saturating_add(1);
         if self.settle > 0 {
             self.settle -= 1;
             return Change::None;
@@ -116,7 +120,7 @@ impl Pace {
             if self.step > least {
                 self.step = self.step.saturating_sub(if self.frame_ms > 40.0 { 2 } else { 1 }).max(least);
             } else if self.auto && was > 0 {
-                if self.raised < 2 * LONG {
+                if self.richer < 2 * LONG {
                     self.best = was - 1; // tried and found too much
                 }
                 (self.tier, self.step) = (was - 1, 3);
@@ -134,7 +138,7 @@ impl Pace {
                 && self.calm >= LONG
                 && card.is_some_and(|c| c < 5.0)
             {
-                (self.tier, self.step) = (was + 1, LEAST[was + 1] + 1);
+                (self.tier, self.step, self.richer) = (was + 1, LEAST[was + 1] + 1, 0);
             } else {
                 return Change::None;
             }
@@ -223,6 +227,15 @@ mod tests {
     }
 
     #[test]
+    fn nor_does_one_soon_after_a_step_up() {
+        let mut p = Pace::new(2, None);
+        run(&mut p, 4.0, 20.0, true);
+        run(&mut p, 40.0, 6.0, true);
+        run(&mut p, 4.0, 90.0, true);
+        assert_eq!((p.tier, p.step), (2, TOP));
+    }
+
+    #[test]
     fn slower_screens_recover_as_well() {
         for hz in [48.0, 50.0, 144.0] {
             let mut p = Pace::new(2, None);
@@ -236,12 +249,14 @@ mod tests {
     fn auto_goes_back_to_where_it_stood() {
         let mut p = Pace::new(2, None);
         run(&mut p, 90.0, 30.0, true);
-        let found = p.tier;
-        assert!(found < 2);
-        p.choose(2, Some(2));
-        run(&mut p, 90.0, 2.0, true);
-        p.choose(2, None);
-        assert_eq!(p.tier, found);
+        let found = (p.tier, p.step);
+        assert!(found.0 < 2);
+        for pick in [2, 0] {
+            p.choose(2, Some(pick));
+            run(&mut p, 90.0, 20.0, true);
+            p.choose(2, None);
+            assert_eq!((p.tier, p.step), found);
+        }
     }
 
     #[test]

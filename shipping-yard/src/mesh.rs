@@ -181,9 +181,6 @@ impl HMesh {
             );
         }
     }
-    pub fn aabb(&mut self, lo: Vec3, hi: Vec3, mat: [u8; 4]) {
-        self.boxed((lo + hi) * 0.5, (hi - lo) * 0.5, [Vec3::X, Vec3::Y, Vec3::Z], mat);
-    }
     /// Box beam between two points with a square-ish section.
     pub fn beam(&mut self, a: Vec3, b: Vec3, w: f32, h: f32, mat: [u8; 4]) {
         let d = (b - a).normalize_or(Vec3::Y);

@@ -31,7 +31,7 @@ async function visit(site, { hash = "", phone = false, before, during } = {}) {
     wait: (ms) => page.waitForTimeout(ms),
     landed: () => page.waitForFunction(() => yard().pose()[5] === 0, null, { timeout: 15000 }),
     // true once this holds in the page, however slow the machine is just now
-    soon: (what) => page.waitForFunction(what, null, { timeout: 5000 }).then(() => true, () => false),
+    soon: (what, about) => page.waitForFunction(what, about, { timeout: 15000 }).then(() => true, () => false),
     // where the visitor stands once they have not moved for eight frames
     rest: async () => {
       await page.evaluate(() => new Promise((go) => {
@@ -68,9 +68,10 @@ async function desk(site, check) {
   check("dragging down tilts it up", b[4] > a[4]);
 
   a = await pose();
-  await page.keyboard.down("w"); await wait(2400); await page.keyboard.up("w");
+  await page.keyboard.down("w");
+  check("W walks", await soon(([x, , z]) => Math.hypot(yard().pose()[0] - x, yard().pose()[2] - z) > 3, a));
+  await page.keyboard.up("w");
   b = await rest();
-  check("W walks", apart(a, b) > 3, metres(apart(a, b)));
   check("no viewpoint is marked after leaving it", await soon(() => !document.querySelector("#spots [data-i][aria-pressed=true]")));
   await page.keyboard.down("Space"); await wait(900); await page.keyboard.up("Space"); await wait(100);
   a = await pose();
@@ -221,14 +222,16 @@ async function link(site, check) {
 
 // When the page is updated while open, claude.ai hands its state from the old version to the new one.
 async function kept(site, check) {
+  let early;
   const { page, errors, pose, hour, wait, pressed } = await visit(site, { before: () => {
     const data = { pose: [-6.0, 1.62, 3.0, 1.1, -0.1], hour: 20.5, own: true, rain: true };
     window.claude = { hot: { data, snapshot(f) { window.state = f; } } };
-  } });
+  }, during: async (page) => { early = await page.evaluate(() => state()); } });
   const a = await pose();
   check("the visitor stays put", apart(a, [-6, 0, 3]) < 0.3 && Math.abs(a[3] - 1.1) < 0.02);
   check("the hour stays", Math.abs(await hour() - 20.5) < 0.1);
-  check("the rain stays", await pressed("#rain"));
+  check("the rain stays", await pressed("#rain") && await page.evaluate(() => yard().air()[1]) > 0.9);
+  check("another update while loading loses nothing", early.pose?.[0] === -6 && early.rain === true);
   const s = await page.evaluate(() => state());
   check("the state is plain data", s.pose.length === 5 && typeof s.hour === "number" && s.own === true && s.rain === true && s.clock === false);
   await page.click('#spots [data-i="7"]'); await wait(200);
