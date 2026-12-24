@@ -26,8 +26,9 @@ use crate::views::views;
 /// How much detail there is.
 #[derive(Clone, Copy, Debug)]
 pub struct Quality {
-    /// pixels along a tile of the material maps
+    /// pixels along a tile of the material maps, and how often they are looked up where a surface is seen from the side
     pub maps: u32,
+    pub slant: u16,
     /// samples to the pixel: 1 or 4
     pub samples: u32,
     /// pixels along the shadow maps: of what is in view, and of the whole city
@@ -42,6 +43,7 @@ pub struct Quality {
 impl Quality {
     pub const LARGE: Quality = Quality {
         maps: 512,
+        slant: 8,
         samples: 4,
         shade: [4096; 2],
         sky: [6144, 1280],
@@ -52,6 +54,7 @@ impl Quality {
     /// For phones.
     pub const SMALL: Quality = Quality {
         maps: 256,
+        slant: 4,
         shade: [2048; 2],
         sky: [3072, 768],
         much: Amount { trees: 0.6, cars: 0.6, people: 0.5, card: 1.6 },
@@ -60,6 +63,8 @@ impl Quality {
     };
 }
 
+/// How much more bright spots count in the blur at night.
+const SPARKLE: f64 = 4.0;
 /// Trees whose radius is less than this many pixels show their simplest shape.
 const TREE_PIXELS: f64 = 3.0;
 
@@ -115,7 +120,7 @@ impl Scene {
         let plan = Plan::new(&gpu, &world);
         let stage = Stage::new(&gpu, &mut world);
         let around = Around { maps: &maps, sky: &sky, shades: &shades, plan: &plan };
-        let bindings = Bindings::new(&gpu, &stage, around);
+        let bindings = Bindings::new(&gpu, &stage, around, quality.slant);
         let light = Hour::Day.light_of(&world);
         let mut scene = Self {
             picture: Looks::picture(&gpu, &bindings.frame_layout, &bindings.around_layout, quality.samples),
@@ -373,7 +378,8 @@ impl Scene {
             self.sky_due = false;
         }
         let [paper, real] = self.mood.both();
-        let view = View { part: Part::Picture, seen: Sides::of(&shot.clip), eye: shot.stand.p, paper, real };
+        let lights = light.night > 0.0 && self.map == 0;
+        let view = View { part: Part::Picture, seen: Sides::of(&shot.clip), eye: shot.stand.p, paper, real, lights };
         // the size of a pixel, seen from the eye
         let pixel = 2.0 * shot.spread[1] / f64::from(canvas.size[1]);
         let detail = Detail { eye: shot.stand.p, fine: 820.0, small: TREE_PIXELS * pixel };
@@ -417,7 +423,8 @@ impl Scene {
             saturation: mixed(light.saturation),
             time,
             map: self.map,
-            _pad: [0; 3],
+            sparkle: single(lerp(0.5, SPARKLE, light.night)),
+            _pad: [0; 2],
         };
         self.lens.run(gpu, encoder, canvas, &focus, target);
     }

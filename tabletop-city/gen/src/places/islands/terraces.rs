@@ -77,6 +77,7 @@ fn crown(city: &mut City, roof: &Floor) {
     b.beam(up(c, y + 7.0), up(c, y + 40.0), 1.0, &metal([236.0, 239.0, 241.0], 253.0));
     planted(city, &Floor { y: y + 1.4, ..*roof }, &Ring { n: 6, out: 0.74, s: 0.42, turn: 0.29 });
     city.top(ngon(c, r * 0.8, r * 0.8, 12), y + 6.0);
+    city.beacons.push(up(c, y + 40.0));
 }
 
 /// Small trees in a ring on a floor.

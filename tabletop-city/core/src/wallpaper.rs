@@ -78,12 +78,12 @@ fn setting(all: &[f32], i: usize, default: f64) -> f64 {
 fn within(v: f32, low: f64, high: f64) -> f64 {
     clamp(if v.is_finite() { f64::from(v) } else { (low + high) / 2.0 }, low, high)
 }
+/// The light goes on by a small step every ten minutes, for most steps need clouds of their own.
 fn light(hour: f32) -> Hour {
     let hour = if hour.is_finite() { hour.rem_euclid(24.0) } else { 12.0 };
-    match hour {
-        h if !(6.0..20.5).contains(&h) => Hour::Night,
-        h if (7.5..17.5).contains(&h) => Hour::Day,
-        _ => Hour::Golden,
+    match f64::from(hour) {
+        h if (5.0..20.0).contains(&h) => Hour::At((h * 6.0).round() / 6.0),
+        _ => Hour::Night,
     }
 }
 fn choice(settings: &[f32]) -> Choice {
@@ -242,6 +242,7 @@ mod tests {
         assert!(choice(&[f32::NAN, 99.0]) == (PlaceId::River, SEEDS[4]));
         assert!(choice(&[-3.0]) == (PlaceId::River, SEEDS[0]));
         assert!([-1.0, 0.0, 24.0, 47.5].iter().all(|h| light(*h) == Hour::Night));
-        assert!(light(12.0) == Hour::Day && light(f32::INFINITY) == Hour::Day && light(19.0) == Hour::Golden);
+        assert!(light(12.0) == Hour::At(12.0) && light(f32::INFINITY) == Hour::At(12.0));
+        assert!(light(18.92) == light(18.95) && light(18.92) != light(19.1));
     }
 }

@@ -40,7 +40,7 @@ pub struct Bindings {
 }
 
 impl Bindings {
-    pub fn new(gpu: &Gpu, stage: &Stage, around: Around) -> Self {
+    pub fn new(gpu: &Gpu, stage: &Stage, around: Around, slant: u16) -> Self {
         let kinds = [Kind::Uniform, Kind::Uniform, Kind::List];
         let frame_layout = gpu.layout("frame", ShaderStages::VERTEX_FRAGMENT, &kinds);
         let frame = gpu.buffer("frame", BufferUsages::UNIFORM, size_of::<Frame>() as u64);
@@ -78,7 +78,7 @@ impl Bindings {
                 compare: Some(CompareFunction::LessEqual),
                 ..Default::default()
             }),
-            gpu.sampler("maps", [true; 2], true, 8),
+            gpu.sampler("maps", [true; 2], true, slant),
         ];
         Self {
             eyes: eyes(gpu, &frame_layout, &frame, &cameras, stage),

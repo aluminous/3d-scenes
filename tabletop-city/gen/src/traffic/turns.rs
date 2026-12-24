@@ -133,17 +133,28 @@ impl Traffic {
             self.vehicles[c].wait > 12.0 && way.junction.get().is_some_and(|j| !net.junctions[j].sig)
         };
         let prio = if insists { 9.0 } else { way.prio };
+        // Two that turn left must not meet inside if they cannot pass each other: another vehicle is, or soon will be,
+        // waiting there for the second stage of its way.
+        let waits_before = |k: usize| self.rows[k - 1].count + self.rows[k - 1].due > 0;
+        let meets = |k: usize| {
+            let other = &net.tracks[k];
+            first && way.turn < 0 && other.turn < 0 && other.stage > 0 && waits_before(k)
+        };
+        // whoever still gets stuck goes past others that stand still as well
+        let stuck = !first && self.vehicles[c].wait > 60.0;
         net.conflicts[way.conflicts.range()].iter().all(|other| {
             let k = other.way as usize;
-            let taken = reserved == Some(k) || self.is_taken(net, k, other.until as f64);
+            let taken = reserved == Some(k) || meets(k) || self.is_taken(net, k, other.until as f64, stuck);
             !taken && !(net.tracks[k].prio > prio && net.tracks[k].stage == 0 && self.is_expected(net, k))
         })
     }
-    /// Whether somebody is on the first `until` metres of a way, or may enter it.
-    fn is_taken(&self, net: &RoadNet, way: usize, until: f64) -> bool {
+    /// Whether somebody is on the first `until` metres of a way, or may enter it. Those who have been standing there for
+    /// a long time need not count.
+    fn is_taken(&self, net: &RoadNet, way: usize, until: f64, past_standing: bool) -> bool {
         let row = &self.rows[way];
+        let first = row.first.get().map(|o| &self.vehicles[o]);
         row.due > 0
-            || row.first.get().is_some_and(|o| self.vehicles[o].rear() < until)
+            || first.is_some_and(|o| o.rear() < until && !(past_standing && o.wait > 30.0))
             || self.tail(net, way).is_some_and(|x| x < until)
     }
     /// Where the rear end of the vehicle that left a way last is, if it has not gone far.

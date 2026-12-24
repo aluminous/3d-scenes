@@ -10,7 +10,7 @@ use crate::light::Light;
 use crate::shrink::Shrink;
 
 #[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
+#[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
 struct Weather {
     sun: [f32; 3],
     cover: f32,
@@ -27,6 +27,8 @@ pub struct Sky {
     other: Option<TextureView>,
     /// number of the strip that comes next, while clouds are being traced
     next: Option<u32>,
+    /// what the last clouds were traced for
+    traced: Option<Weather>,
     weather: Buffer,
     group: BindGroup,
     pipeline: RenderPipeline,
@@ -77,6 +79,7 @@ impl Sky {
             clouds: picture(gpu, [1; 2]),
             other: None,
             next: None,
+            traced: None,
             weather,
             group,
             pipeline,
@@ -104,7 +107,12 @@ impl Sky {
             offset: light.offset.map(|v| v as f32),
             _pad: [0.0; 2],
         };
+        // in the evening only the colours change for a while: then the clouds are there already
+        if self.next.is_none() && self.traced == Some(weather) {
+            return;
+        }
         gpu.write(&self.weather, &[weather]);
+        self.traced = Some(weather);
         self.next = Some(0);
     }
     /// Traces the next strip. Returns how much of the sky is there, from 0 to 1. At 1 the new clouds take their place.

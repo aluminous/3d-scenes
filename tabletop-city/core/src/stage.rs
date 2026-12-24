@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use tabletop_gen::actors::{warning_lamp, warning_lights};
 use tabletop_gen::builder::Buf;
 use tabletop_gen::draw::*;
 use tabletop_gen::world::World;
@@ -33,8 +34,15 @@ pub struct Looks {
     leaf: RenderPipeline,
     thing: RenderPipeline,
     figure: RenderPipeline,
-    /// Water and the hills on the horizon throw no shadows.
-    rest: Option<(RenderPipeline, RenderPipeline)>,
+    rest: Option<Rest>,
+}
+/// What throws no shadows.
+struct Rest {
+    water: RenderPipeline,
+    /// hills in the haze
+    horizon: RenderPipeline,
+    /// light of vehicles on the road
+    beam: RenderPipeline,
 }
 
 const PLACE: [VertexAttribute; 1] = vertex_attr_array![0 => Float32x3];
@@ -67,6 +75,7 @@ impl Looks {
         let land = surface("land", include_str!("shaders/land.wgsl"));
         let tree = surface("tree", include_str!("shaders/tree.wgsl"));
         let water = gpu.module("water", &[FRAME, SKY, AROUND, SHAPES, WAVES, include_str!("shaders/water.wgsl")]);
+        let beams = gpu.module("beams", &[FRAME, SKY, AROUND, SHAPES, include_str!("shaders/beams.wgsl")]);
         let make = |label, module, vertex, fragment, buffers: &[Slot], hides, closed| {
             gpu.pipeline(&Look {
                 label,
@@ -98,10 +107,19 @@ impl Looks {
             leaf: make("leaf", &tree, "vs_leaf", "fs_leaf", &leaf, Hides::Yes, false),
             thing: make("thing", &city, "vs_thing", "fs", &thing, Hides::Yes, true),
             figure: make("figure", &city, "vs_figure", "fs", &figure, Hides::Yes, true),
-            rest: Some((
-                make("water", &water, "vs_still", "fs", still, Hides::Yes, true),
-                make("horizon", &city, "vs_still", "fs", still, Hides::Yes, false),
-            )),
+            rest: Some(Rest {
+                water: make("water", &water, "vs_still", "fs", still, Hides::Yes, true),
+                horizon: make("horizon", &city, "vs_still", "fs", still, Hides::Yes, false),
+                beam: make(
+                    "beam",
+                    &beams,
+                    "vs_beam",
+                    "fs",
+                    &[None, None, copies::<Thing>(&THING)],
+                    Hides::Light,
+                    false,
+                ),
+            }),
         }
     }
     /// For the maps of shadows: depth only.
@@ -162,6 +180,8 @@ pub struct View {
     /// sheets of card belong to the paper look, soft ground to the realistic one
     pub paper: bool,
     pub real: bool,
+    /// it is dark enough for warning lights and for the light that vehicles throw on the road
+    pub lights: bool,
 }
 
 pub struct Stage {
@@ -177,9 +197,11 @@ pub struct Stage {
     placed: Moving<Placed>,
     things: Moving<Thing>,
     figures: Moving<Figure>,
-    /// the first belong to `placed`: actors, then leaves
+    /// the first belong to `placed`: actors, leaves, red lights on masts and high roofs
     actors: Vec<Crew>,
     foliage: Vec<Crew>,
+    lamps: Crew,
+    lights: Vec<Placed>,
     cars: Vec<Crew>,
     furniture: Vec<Crew>,
     people: Vec<Crew>,
@@ -231,6 +253,8 @@ impl Stage {
         let furniture = furniture.map(|s| s.map_or_else(Crew::default, |s| crew(&s.mesh))).collect();
         let folk = &world.people.sets;
         let people = [&folk.fine, &folk.plain, &folk.dog].map(|s| crew(&s.mesh)).to_vec();
+        let lamps = crew(&warning_lamp());
+        let lights = warning_lights(&world.city);
 
         let forest = Forest::new(gpu, &world.groves, &mut shapes);
         let foliage = world.leaves.sets.iter().map(|s| Crew {
@@ -241,7 +265,8 @@ impl Stage {
 
         let most = |n: usize| n.max(1);
         let placed = world.actors.sets.iter().map(|s| s.max).sum::<usize>()
-            + world.leaves.sets.iter().flatten().map(|s| s.max).sum::<usize>();
+            + world.leaves.sets.iter().flatten().map(|s| s.max).sum::<usize>()
+            + lights.len();
         let things = world.cars.sets.iter().flatten().map(|s| s.max).sum::<usize>()
             + world.furniture.sets.iter().map(|s| s.near.max + s.far.as_ref().map_or(0, |f| f.max)).sum::<usize>();
         let figures = folk.fine.max + folk.plain.max + folk.dog.max;
@@ -262,6 +287,8 @@ impl Stage {
             cars,
             furniture,
             people,
+            lamps,
+            lights,
         }
     }
 
@@ -274,6 +301,7 @@ impl Stage {
         for (crew, set) in self.foliage.iter_mut().zip(&world.leaves.sets) {
             self.placed.put(crew, set.as_ref().map_or(&[], |s| &s.list));
         }
+        self.placed.put(&mut self.lamps, &self.lights);
         self.things.list.clear();
         for (crew, set) in self.cars.iter_mut().zip(&world.cars.sets) {
             self.things.put(crew, set.as_ref().map_or(&[], |s| &s.list));
@@ -304,8 +332,8 @@ impl Stage {
             self.corners(pass, &self.corners.solid);
             pass.set_pipeline(&looks.still);
             self.ground.iter().filter(|b| view.seen.meets(b.ball.p, b.ball.r)).for_each(|b| b.draw(pass, None));
-            if let Some((_, look)) = &looks.rest {
-                self.blocks(pass, look, view, &mut self.horizon.iter());
+            if let Some(rest) = &looks.rest {
+                self.blocks(pass, &rest.horizon, view, &mut self.horizon.iter());
             }
             let look = if view.real && view.paper { &looks.split } else { &looks.land };
             let cards = self.cards.iter().filter(|_| view.paper);
@@ -323,9 +351,25 @@ impl Stage {
             pass.set_vertex_buffer(0, self.corners.leaves.slice(..));
             self.crews(pass, &looks.leaf, &self.placed.buffer, &mut self.foliage.iter());
         }
-        if let (Part::Picture, Some((look, _))) = (view.part, &looks.rest) {
+        if let (Part::Picture, Some(rest)) = (view.part, &looks.rest) {
             self.corners(pass, &self.corners.solid);
-            self.blocks(pass, look, view, &mut self.water.iter());
+            if view.lights {
+                self.crews(pass, &looks.placed, &self.placed.buffer, &mut std::iter::once(&self.lamps));
+            }
+            self.blocks(pass, &rest.water, view, &mut self.water.iter());
+            if view.lights {
+                self.beams(pass, &rest.beam);
+            }
+        }
+    }
+    /// The light that moving vehicles throw on the road.
+    fn beams(&self, pass: &mut RenderPass, look: &RenderPipeline) {
+        pass.set_pipeline(look);
+        pass.set_vertex_buffer(2, self.things.buffer.slice(..));
+        for (i, c) in self.cars.iter().enumerate().filter(|(_, c)| !c.list.is_empty()) {
+            // each kind has two lists, near and far; the shader makes twelve corners for each kind
+            let first = i as u32 / 2 * 12;
+            pass.draw(first..first + 12, c.list.clone());
         }
     }
     fn corners(&self, pass: &mut RenderPass, [places, rest]: &[Buffer; 2]) {

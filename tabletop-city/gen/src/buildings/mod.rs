@@ -218,6 +218,7 @@ fn plain_volumes(city: &mut City, o: &House) -> Option<f64> {
     }
     b.prism_top(&p, y, o.h, &m, &o.roof);
     plant_room(b, rng, &p, o.h, &m, &o.roof);
+    city.roof_lights(&p, o.h);
     Some(o.h)
 }
 fn rough_blocks(city: &mut City, o: &House) -> Option<f64> {

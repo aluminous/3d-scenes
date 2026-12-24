@@ -100,6 +100,8 @@ pub enum Hides {
     Never,
     /// It throws shadows, from a little further back than it is.
     Shadow,
+    /// It is light: it is added to what is there, and hides nothing.
+    Light,
 }
 
 impl Gpu {
@@ -186,8 +188,19 @@ impl Gpu {
     }
 
     pub fn pipeline(&self, look: &Look) -> RenderPipeline {
-        let targets: Vec<_> = look.targets.iter().map(|f| Some(ColorTargetState::from(*f))).collect();
         let shadow = look.depth == Some(Hides::Shadow);
+        let light = look.depth == Some(Hides::Light);
+        let add = BlendComponent {
+            src_factor: BlendFactor::One,
+            dst_factor: BlendFactor::One,
+            operation: BlendOperation::Add,
+        };
+        let target = |format| ColorTargetState {
+            format,
+            blend: light.then_some(BlendState { color: add, alpha: BlendComponent::REPLACE }),
+            write_mask: if light { ColorWrites::COLOR } else { ColorWrites::ALL },
+        };
+        let targets: Vec<_> = look.targets.iter().map(|f| Some(target(*f))).collect();
         self.device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(look.label),
             layout: Some(&self.pipeline_layout(look.label, look.layouts)),
@@ -205,7 +218,7 @@ impl Gpu {
             },
             depth_stencil: look.depth.map(|hides| DepthStencilState {
                 format: DEPTH,
-                depth_write_enabled: Some(hides != Hides::Never),
+                depth_write_enabled: Some(!matches!(hides, Hides::Never | Hides::Light)),
                 depth_compare: Some(if hides == Hides::First {
                     CompareFunction::Less
                 } else {

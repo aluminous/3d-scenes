@@ -2,31 +2,63 @@
 
 The page in `src/` stays as the reference; the Rust version lives beside it. What is where, and how to build it, is in `README.md`.
 
+**Done except for the last checks**: the click-through of the final web page, and people who cross the canals' brick junctions without looking (being repaired). Nothing is blocked. What could not be checked here: no real graphics card and no phone, so the speed there is unknown.
+
+## How close it is
+
+- **Picture**: 41 pictures of all places, looks and lights at 1280 x 800, both versions with the same software driver. On average the port differs by 0.19 of 255, at most by 0.47. The gaps that remain: tree shadows seen from high above have simpler outlines, flecks in falling water lie a little differently, and some trees in the middle distance are finer than in the original. The improvements below came in after this comparison.
+- **Speed**: for ten views the port needs 64 % of the processor time of the original. Before the optimization it needed 94 %. The improvements below cost nothing on top.
+- **Numbers**: the generators of both versions give the same city to the last digit, in all six places.
+
+| Processor time for one frame, in ms | Original | Port |
+|---|---|---|
+| River, whole city | 4,474 | 3,162 |
+| River, whole city, paper look | 4,458 | 2,910 |
+| River, street | 2,326 | 1,310 |
+| River, from above | 3,268 | 1,882 |
+| River, bridge | 3,240 | 2,046 |
+| Harbour, whole city | 4,746 | 2,826 |
+| Harbour, port, paper look | 2,278 | 1,508 |
+| Mountains, whole valley | 2,720 | 1,730 |
+| Mountains, waterfall | 1,008 | 658 |
+| Canals at night | 2,668 | 1,844 |
+| **All ten** | **31,186** | **19,876** |
+
 ## Done
 
-- **The generator**: all six places, roads, traffic, people, street furniture. `tools/numbers.mjs` runs the original and the port side by side, stage by stage, and shows the first number that differs.
-- **The renderer**: materials, clouds, both looks, shadows, water, lens. Before any optimization, 41 pictures of all places, looks and lights at 1280 x 800 differed from the original by 0.01 to 0.29 of 255 on average. The largest local difference: the flecks in falling water lie a little differently.
-- **Speed**: with the same software driver, ten views took 38.2 s of processor time in the original, 35.9 s in the port, and 22.2 s after the first optimization. A compute shader picks the trees to draw and how finely (indirect draws), shadows of all that stands still are kept while the view hardly moves, walls that face away are left out, and near things are drawn first: a pixel is painted 1.4 to 1.8 times on average.
-- **The web page**: every button, key and gesture clicked through in a browser. Browsers without WebGPU get the original.
-- **The wallpaper calls** (`core/src/wallpaper.rs`): drawn in all places, looks and lights, in portrait. The home screens shift the view, tilting the phone moves the camera a little, and the light follows the time of day. It looks right without either input.
-- **Review by fresh eyes**: the renderer, and most of the generator. Repairs are in the original too where it had the same fault.
+- The generator, the renderer, the web page (browsers without WebGPU get the original), the wallpaper calls with home screen position and tilt, thumbnail and settings.
+- Optimization: a compute shader picks the trees and how finely each is drawn (indirect draws), shadows of all that stands still are kept while the view hardly moves, walls that face away are left out, near things are drawn first (a pixel is painted 1.4 to 1.8 times on average). On phones the blur far from the focus and textures on slanted surfaces cost less.
+- Improvements beyond the original: see `README.md`.
+- Review of all Rust code by fresh eyes, in seven parts. What was clear-cut is fixed, in both versions where both had the fault.
 
-## In progress
+## Faults that both versions had, now repaired
 
-- The last parts of the generator's review.
-- Improvements beyond the original: warning lights on masts and towers, headlight beams, lit windows that change now and then, light discs in the blur, a cheaper blur and cheaper slanted textures on phones.
+- **Traffic** got stuck for good in one of the cities (islands 3) after 10 to 20 minutes: two vehicles that turned left met inside a junction. Now traffic flows for hours in all cities that the wallpaper offers.
+- **Vehicles** hopped when changing lanes, at the start of turns and on the harbour's ring road, brake lights flashed for a moment, and lanes drove through each other where wide roads end.
+- **People** walked through walls, over water, on roads and inside parapets, blinked, and jumped at the ends of bridges.
+- **Bridges**: pavements hung beside the deck, light strips lay across the roads along the bank, cables of the cable-stayed bridges ended far beyond the bridge.
+- **Trees** stood on roads, in houses and in the car park; cable cars drove through treetops and, in most hill cities, through roofs.
+- **Boats and ships** sailed over land and through piers, lighthouses and yachts.
+- **Ground**: a mountain road ran in a slot up to 55 m deep, sheets of card stood on roads in the paper look, the waterfront of the canals had holes, the river city's railway ran through the stadium with 33 of 80 numbers.
+- **Flicker**: at the foot of terraced houses, on flat roofs and on market stalls.
+- **Hanging in the air or sunk**: chimneys, lighthouses, lamps, bus shelters, balcony walls.
+- **Renderer**: shadows of the old look after a change, blots, a blurred first frame, stuck keys, memory of old cities that was not given back.
 
-## Next
+## Held off, with the trade-off
 
-- Pictures and speed once more, against the original with the same repairs. The improvements come in after that, so that the comparison stays fair.
+- **Canals: people on the brick lanes cross junctions without looking**, and turning vehicles drive through them, up to 14 times a minute at a busy one. The most visible fault left. About 60 lines in each version, and all people would walk elsewhere.
+- **Hills: a pavement lies 1 to 2 m above the expressway** at one spot, and vehicles run through people's legs. The footways would have to know the expressway.
+- **River: some promenade trees stand beside their strip of grass.** A repair is tested, but it moves 1,557 trees and sends the "Street life" view to another café.
+- **Trees round churches stand along the map's axes**, so slanted churches have few. A repair changes the random draws and with them much of the canal city.
+- **Canals: front steps of houses reach into the pavement**, and people walk through them. The houses would have to change.
+- **The camera can enter the domes of city hall and stadium.** Their true heights would darken the walls around them; a second list for the camera alone is about 15 lines in each version.
+- **Both looks of the ground are always kept in memory.** Keeping one would save 15 to 70 MB on a phone, but a change of look would have to lay the ground again.
+- **Small things**: sharp right turns far out in the river city, a few bits of card at road edges, split towers whose canopies overlap by 1 m, wheels in the edge of a promenade, short steep slopes where streets branch off the shore road.
 
 ## Choices made
 
 - The generator computes in 64-bit floats and draws its random numbers in the same order as the page. So both can be compared number by number, and a place and a number give the same city in both.
-- All houses of a city share one stream of random numbers. A repair that changes how many are drawn would give the tuned cities another face; such repairs are left out and listed.
+- All houses of a city share one stream of random numbers. A repair that changes how many are drawn would give the tuned cities another face; such repairs are left out and listed above.
 - Browsers round `sin`, `cos` and the like differently. For some numbers (canals 3, hills 11, harbour 3) that is enough to give another city than the page shows in a given browser.
 - The wallpaper's settings: place, city, look, which view, how strong the miniature effect is. The light is not a setting, since the app passes the time of day.
-
-## Blocked
-
-Nothing.
+- Without a position from the launcher the view stays in the middle; without a tilt sensor it does not move.

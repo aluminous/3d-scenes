@@ -36,24 +36,52 @@ pub struct Light {
     pub cloud_sky: Pair,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Hour {
     #[default]
     Day,
     Golden,
     Night,
+    /// the time by the clock, 0 to 24
+    At(f64),
 }
 impl Hour {
     /// The light of this hour in this place: some have a sun of their own.
     pub fn light_of(self, world: &World) -> Light {
         let suns = world.cx.facts.suns.unwrap_or([DAY.sun, GOLDEN.sun]);
-        let (light, sun) = match self {
-            Hour::Day => (DAY, suns[0]),
-            Hour::Golden => (GOLDEN, suns[1]),
-            Hour::Night => (NIGHT, NIGHT.sun),
-        };
-        Light { sun: normal(sun), ..light }
+        match self {
+            Hour::Day => DAY.from(suns[0]),
+            Hour::Golden => GOLDEN.from(suns[1]),
+            Hour::Night => NIGHT.from(NIGHT.sun),
+            Hour::At(time) => by_the_clock(time, suns),
+        }
     }
+}
+/// The light changes little by little all day long. The suns are those of the day and of the evening.
+fn by_the_clock(time: f64, [day, west]: [P3; 2]) -> Light {
+    // it rises where it does not set, and in the middle of the day it stands high in the south
+    let east = [-west[0], west[1], 0.25];
+    let south = [0.0, 0.8, 0.6];
+    let times = [
+        (5.0, NIGHT.from(NIGHT.sun)),
+        (6.0, DUSK.from(east)),
+        (7.0, MORNING.from(east)),
+        (9.0, DAY.from(mix3(normal(east), south, 0.4))),
+        (12.5, DAY.from(south)),
+        (15.5, DAY.from(day)),
+        (17.5, GOLDEN.from(west)),
+        (18.9, DUSK.from(west)),
+        (20.0, NIGHT.from(NIGHT.sun)),
+    ];
+    let next = times.iter().position(|t| time < t.0).unwrap_or(0);
+    if next == 0 {
+        return times[0].1;
+    }
+    let ((t, a), (u, b)) = (times[next - 1], times[next]);
+    let k = (time - t) / (u - t);
+    // each has clouds that suit it
+    let Light { cover, offset, .. } = if k < 0.5 { a } else { b };
+    Light { cover, offset, ..a.toward(&b, k) }
 }
 
 const DAY: Light = Light {
@@ -96,6 +124,48 @@ const GOLDEN: Light = Light {
     cloud_sun: [[1.6, 0.92, 0.55], [1.8, 0.95, 0.5]],
     cloud_sky: [[0.42, 0.38, 0.50], [0.38, 0.34, 0.46]],
 };
+/// The sun is still low, but the air is clear. Where it stands depends on the place, here and at dusk.
+const MORNING: Light = Light {
+    sun: [0.86, 0.33, 0.25],
+    cover: 0.485,
+    offset: [1200.0, -4800.0],
+    night: 0.0,
+    lit: 0.1,
+    glow: 1.1,
+    threshold: 1.15,
+    bloom: [0.2, 0.32],
+    exposure: [1.08, 1.16],
+    saturation: [1.1, 1.03],
+    sun_light: [[2.1, 1.5, 1.05], [2.5, 1.66, 1.05]],
+    sky_light: [[0.30, 0.38, 0.54], [0.33, 0.41, 0.60]],
+    ground_light: [[0.24, 0.24, 0.30], [0.21, 0.19, 0.19]],
+    zenith: [[0.03, 0.18, 0.45], [0.045, 0.16, 0.39]],
+    middle: [[0.26, 0.44, 0.66], [0.34, 0.44, 0.60]],
+    horizon: [[0.86, 0.72, 0.64], [0.92, 0.72, 0.60]],
+    cloud_sun: [[1.6, 1.2, 0.95], [1.75, 1.25, 0.98]],
+    cloud_sky: [[0.40, 0.42, 0.55], [0.38, 0.39, 0.50]],
+};
+/// The sun has gone, or is not there yet: a last glow at the horizon, and the first lamps are lit.
+const DUSK: Light = Light {
+    sun: [-0.86, 0.33, -0.10],
+    cover: 0.485,
+    offset: [-3200.0, 9800.0],
+    night: 0.75,
+    lit: 0.75,
+    glow: 1.3,
+    threshold: 0.7,
+    bloom: [0.5, 0.65],
+    exposure: [1.2, 1.28],
+    saturation: [1.1, 1.08],
+    sun_light: [[0.42, 0.30, 0.34], [0.40, 0.27, 0.30]],
+    sky_light: [[0.17, 0.22, 0.40], [0.13, 0.17, 0.33]],
+    ground_light: [[0.12, 0.12, 0.18], [0.09, 0.085, 0.11]],
+    zenith: [[0.02, 0.06, 0.20], [0.018, 0.05, 0.16]],
+    middle: [[0.12, 0.17, 0.36], [0.12, 0.15, 0.30]],
+    horizon: [[0.62, 0.36, 0.32], [0.66, 0.34, 0.27]],
+    cloud_sun: [[0.75, 0.42, 0.38], [0.80, 0.42, 0.34]],
+    cloud_sky: [[0.17, 0.18, 0.30], [0.15, 0.16, 0.27]],
+};
 const NIGHT: Light = Light {
     sun: [0.45, 0.62, 0.42],
     cover: 0.50,
@@ -118,6 +188,10 @@ const NIGHT: Light = Light {
 };
 
 impl Light {
+    /// This light from another direction.
+    fn from(self, sun: P3) -> Self {
+        Self { sun: normal(sun), ..self }
+    }
     /// The light on the way from this one to another. The clouds are those of the other.
     pub fn toward(&self, to: &Light, k: f64) -> Light {
         let pair = |a: Pair, b: Pair| [mix3(a[0], b[0], k), mix3(a[1], b[1], k)];
@@ -142,5 +216,25 @@ impl Light {
             cloud_sun: pair(self.cloud_sun, to.cloud_sun),
             cloud_sky: pair(self.cloud_sky, to.cloud_sky),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_day_goes_round_without_a_jump() {
+        let suns = [DAY.sun, GOLDEN.sun];
+        let all: Vec<Light> = (0..=1440).map(|m| by_the_clock(f64::from(m) / 60.0, suns)).collect();
+        for pair in all.windows(2) {
+            assert!(pair[1].sun[1] > 0.2 && length(sub(pair[0].sun, pair[1].sun)) < 0.05);
+            assert!(
+                (pair[0].night - pair[1].night).abs() < 0.02
+                    && (pair[0].exposure[0] - pair[1].exposure[0]).abs() < 0.01
+            );
+        }
+        assert!(all[0] == NIGHT.from(NIGHT.sun) && all[1440] == all[0]);
+        assert!(all[1050] == GOLDEN.from(GOLDEN.sun));
     }
 }

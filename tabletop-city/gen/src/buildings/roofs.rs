@@ -48,6 +48,7 @@ impl Deck {
 /// Plant rooms, tanks, solar panels, gardens and helipads on a flat roof.
 pub fn rooftop(city: &mut City, o: &House, p: &[P2], y: f64, tall: bool) {
     step!("rooftop");
+    city.roof_lights(p, y);
     let q = inset(p, 1.5);
     let r = fit_rect(if q.len() > 2 { &q } else { p });
     if r.w < 6.0 || r.d < 6.0 {
@@ -180,8 +181,9 @@ pub fn hip(b: &mut Builder, q: &[P2], r: &Rect, y: f64, m: &Mat) -> f64 {
     top
 }
 /// Three steps, a steep metal roof and a needle on top of a stone tower.
-pub fn crown(b: &mut Builder, rng: &mut Rng, p: &[P2], h: f64, m: &Mat) {
+pub fn crown(city: &mut City, p: &[P2], h: f64, m: &Mat) {
     step!("crown");
+    let (b, rng) = (&mut city.b, &mut city.rng);
     let stone = m.layer(layer::STONE);
     b.ledge(p, h - 1.0, 1.0, 0.8, m);
     b.cap(p, h, &stone);
@@ -198,5 +200,7 @@ pub fn crown(b: &mut Builder, rng: &mut Rng, p: &[P2], h: f64, m: &Mat) {
     let t = rng.range(10.0, 20.0);
     b.loft(&scale_poly(&q, 0.9), &scale_poly(&q, 0.12), y, y + t, &roof);
     let (c, needle) = (centroid(&q), rng.range(12.0, 26.0));
-    b.beam(up(c, y + t - 1.0), up(c, y + t + needle), 0.6, &metal([220.0; 3], 240.0));
+    let tip = up(c, y + t + needle);
+    b.beam(up(c, y + t - 1.0), tip, 0.6, &metal([220.0; 3], 240.0));
+    city.mast_light(tip);
 }

@@ -1,6 +1,7 @@
 //! Trees, trains, balloons, the big wheel, and the water: shapes that are not part of the city's own geometry, and
 //! where the moving ones are at a given time.
 
+mod lights;
 mod shapes;
 mod skyline;
 mod trees;
@@ -12,6 +13,7 @@ use crate::prelude::*;
 use crate::river::River;
 use crate::ships::{vessel, VESSELS};
 
+pub use lights::*;
 pub use skyline::*;
 pub use trees::*;
 pub use water::*;

@@ -33,6 +33,15 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 a
 - `src/` is the original. The number at the front of a file gives its place in the page; all files share one scope. `page.html` has controls and styles, `places.webp` the pictures in the place picker. `00` to `12` are maths, geometry and shorelines, `20` to `29c` the places, `30` to `32` materials, sky and shaders, `40` to `48` all that moves, `50` the lens, `60` light, camera and controls.
 - `tools/` compares both versions. `numbers.mjs` runs the generators side by side and shows the first number that differs, `pictures.mjs` takes the original's pictures with the keys of `native`, `page.mjs` clicks through the web page.
 
+## More than the original
+
+The Rust version looks the same as the original by day. It adds:
+
+- **Night**: headlights that shine on the road, red light behind vehicles that brake, warning lights on masts and high roofs, windows that go on and off now and then.
+- **Blur**: points of light out of focus become discs, as in a real lens.
+- **Wallpaper**: the light changes little by little all day long, with a dawn, a sun that wanders and a dusk (`by_the_clock` in `core/src/light.rs`). The home screens shift the view, and tilting the phone moves the camera a little; without either it looks right too.
+- **Less work**: a compute shader picks trees one by one and how finely each is drawn (the original does it for whole groups), shadows of all that stands still are kept while the view hardly moves, and walls that face away are left out. On phones the blur far from the focus and textures on slanted surfaces cost less.
+
 ## Good to know
 
 - Metres, x east, y up, z south.

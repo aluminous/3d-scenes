@@ -122,10 +122,19 @@ impl Traffic {
                 self.revoke(net, c);
             }
         }
-        let leads = ahead.get().is_none_or(|o| self.vehicles[o].granted > 0);
+        let leads = ahead.get().is_none_or(|o| self.vehicles[o].granted > 0) && !self.is_held_up(net, c, k, here.t);
         if asks && leads && self.vehicles[c].granted == 0 && self.grant(net, c, k, here.d) {
             self.vehicles[c].granted = 1;
         }
+    }
+    /// Whether the last vehicle that left lane t for another way stands inside the junction, where this one could not get
+    /// past it. Then it does not drive in either: others may need that room before anybody can move on.
+    fn is_held_up(&self, net: &RoadNet, c: usize, way: usize, t: usize) -> bool {
+        self.rows[t].gone.get().is_some_and(|w| {
+            let other = &self.drivers[w];
+            let beside = other.left == t && other.way != way && self.cleared(w) < fork(net, other.way);
+            w != c && beside && self.vehicles[w].v < 0.3
+        })
     }
     /// Goes along the tracks beyond the end of this one, up to the next vehicle. It has to slow down for bends in time, and
     /// may have to stop inside the junction.

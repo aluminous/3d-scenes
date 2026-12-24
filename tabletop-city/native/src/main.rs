@@ -6,11 +6,12 @@
 //!
 //!     place=river  seed=7  size=1280x800  style=0  light=day  view=overview  blur=13  map=0
 //!     at=40/10/-200/-0.27/0.225/1240  step=0.016  steps=1  frames=0
-//!     small=0  samples=4  maps=512  shade=4096  sky=6144x1280
+//!     small=0  samples=4  maps=512  slant=8  shade=4096  sky=6144x1280
 //!
-//! `at` puts the camera anywhere: the spot it looks at, azimuth, elevation, distance. `steps` frames of `step` seconds
-//! pass before the picture is taken; the camera follows at once. `frames`: how many to time after that. `small` takes
-//! the settings for phones. The last line, `place` and `seed` count only in the first picture.
+//! `light` is day, golden, night, or a time such as 18.5. `at` puts the camera anywhere: the spot it looks at, azimuth,
+//! elevation, distance. `steps` frames of `step` seconds pass before the picture is taken; the camera follows at once.
+//! `frames`: how many to time after that. `small` takes the settings for phones. The last line, `place` and `seed` count
+//! only in the first picture.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -45,7 +46,8 @@ impl<'a> Shot<'a> {
         match self.text("light", "day") {
             "golden" => Hour::Golden,
             "night" => Hour::Night,
-            _ => Hour::Day,
+            "day" => Hour::Day,
+            time => Hour::At(time.parse().expect("a light or a time of day")),
         }
     }
     fn style(&self) -> Style {
@@ -79,6 +81,7 @@ fn main() {
     let quality = Quality {
         samples: first.number("samples", 4.0) as u32,
         maps: first.number("maps", quality.maps.into()) as u32,
+        slant: first.number("slant", quality.slant.into()) as u16,
         shade: quality.shade.map(|s| first.number("shade", s.into()) as u32),
         sky: first.size("sky").unwrap_or(quality.sky),
         ..quality

@@ -27,7 +27,8 @@ pub struct Focus {
     pub saturation: f32,
     pub time: f32,
     pub map: u32,
-    pub _pad: [u32; 3],
+    pub sparkle: f32,
+    pub _pad: [u32; 2],
 }
 
 /// The pictures that the passes read and paint on.
@@ -41,6 +42,7 @@ enum Pic {
     Soft,
     Resolved,
     Half,
+    Coarse,
     Blurred,
     Smooth,
     Bloom,
@@ -56,13 +58,15 @@ use Pic::*;
 
 impl Pic {
     /// Those that a canvas brings along.
-    const OWN: [Pic; 13] =
-        [Colour, Depth, Distances, Occlusion, Soft, Resolved, Half, Blurred, Smooth, Bloom, Aside, FarBloom, FarAside];
+    const OWN: [Pic; 14] = [
+        Colour, Depth, Distances, Occlusion, Soft, Resolved, Half, Coarse, Blurred, Smooth, Bloom, Aside, FarBloom,
+        FarAside,
+    ];
     /// So many pixels of the whole picture go into the width of one of these.
     fn part(self) -> u32 {
         match self {
             Occlusion | Soft | Half | Blurred | Smooth => 2,
-            Bloom | Aside => 4,
+            Coarse | Bloom | Aside => 4,
             FarBloom | FarAside => 12,
             _ => 1,
         }
@@ -103,13 +107,14 @@ const RESOLVE: &str = concat!(include_str!("shaders/lens/resolve.wgsl"), include
 
 /// In the order in which they run.
 #[rustfmt::skip]
-const STEPS: [Step; 14] = [
+const STEPS: [Step; 15] = [
     Step { label: "distance", source: include_str!("shaders/lens/distance.wgsl"), entry: "fs", reads: &[Depth], paints: Distances },
     Step { label: "occlusion", source: include_str!("shaders/lens/occlusion.wgsl"), entry: "fs", reads: &[Distances], paints: Occlusion },
     Step { label: "soften", source: include_str!("shaders/lens/soften.wgsl"), entry: "fs", reads: &[Occlusion], paints: Soft },
     Step { label: "resolve", source: RESOLVE, entry: "fs", reads: &[Colour, Distances, Soft, Noise], paints: Resolved },
     Step { label: "half", source: HALF, entry: "fs", reads: &[Resolved], paints: Half },
-    Step { label: "blur", source: include_str!("shaders/lens/blur.wgsl"), entry: "fs", reads: &[Half], paints: Blurred },
+    Step { label: "coarse", source: include_str!("shaders/lens/coarse.wgsl"), entry: "fs", reads: &[Half], paints: Coarse },
+    Step { label: "blur", source: include_str!("shaders/lens/blur.wgsl"), entry: "fs", reads: &[Half, Coarse], paints: Blurred },
     Step { label: "smooth", source: include_str!("shaders/lens/smooth.wgsl"), entry: "fs", reads: &[Blurred], paints: Smooth },
     Step { label: "bloom", source: BLOOM, entry: "fs", reads: &[Smooth], paints: Bloom },
     Step { label: "bloom", source: BLOOM, entry: "fs_sideways", reads: &[Bloom], paints: Aside },

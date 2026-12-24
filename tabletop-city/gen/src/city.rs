@@ -18,6 +18,9 @@ use crate::random::Rng;
 const BUILT: f64 = 640.0;
 const GROUND: f64 = 1280.0;
 
+/// Roofs that rise further than this above the ground carry warning lights, in metres.
+const HIGH: f64 = 150.0;
+
 /// The seed whose cities were tuned by hand.
 pub const DEFAULT_SEED: f64 = 7.0;
 
@@ -307,6 +310,8 @@ pub struct City {
     pub mills: Vec<Mill>,
     pub cables: Vec<Cable>,
     pub airport: Option<crate::places::islands::Airport>,
+    /// places of the red warning lights on masts and high roofs
+    pub beacons: Vec<P3>,
     /// see `on_streets` and `on_walks`
     pub street_test: RefCell<Rc<LineTest>>,
     pub walk_test: RefCell<Rc<LineTest>>,
@@ -342,6 +347,7 @@ impl City {
             mills: Vec::new(),
             cables: Vec::new(),
             airport: None,
+            beacons: Vec::new(),
             street_test: RefCell::default(),
             walk_test: RefCell::default(),
         }
@@ -365,6 +371,18 @@ impl City {
     }
     pub fn top(&mut self, p: Vec<P2>, y: f64) {
         self.tops.push(Top { p, y, base: None });
+    }
+    /// Red lights for aircraft on two corners of a flat roof, if it is high enough.
+    pub fn roof_lights(&mut self, p: &[P2], y: f64) {
+        if y > HIGH && p.len() > 2 {
+            self.beacons.extend([p[0], p[p.len() / 2]].map(|q| up(q, y + 1.6)));
+        }
+    }
+    /// The same on the tip of a mast.
+    pub fn mast_light(&mut self, tip: P3) {
+        if tip[1] > HIGH {
+            self.beacons.push(tip);
+        }
     }
     #[allow(clippy::too_many_arguments)]
     pub fn view(&mut self, name: &str, label: &str, target: P3, az: f64, el: f64, dist: f64) {
@@ -408,6 +426,7 @@ struct Mark {
     parked_cars: usize,
     streets: usize,
     moored: usize,
+    beacons: usize,
     views: usize,
     wheel: bool,
 }
@@ -422,6 +441,7 @@ impl Mark {
             parked_cars: city.parked_cars.len(),
             streets: city.streets.len(),
             moored: city.moored.len(),
+            beacons: city.beacons.len(),
             views: city.views.len(),
             wheel: city.wheel.is_some(),
         }
@@ -444,6 +464,7 @@ pub fn unseen(city: &mut City, f: impl FnOnce(&mut City)) {
     city.parked_cars.truncate(had.parked_cars);
     city.streets.truncate(had.streets);
     city.moored.truncate(had.moored);
+    city.beacons.truncate(had.beacons);
 }
 /// Runs a piece of the generator that knows only level ground, and lifts all it makes to height h.
 pub fn at_level(city: &mut City, h: f64, f: impl FnOnce(&mut City)) {
@@ -465,6 +486,9 @@ pub fn at_level(city: &mut City, h: f64, f: impl FnOnce(&mut City)) {
     }
     for p in &mut city.ponds[had.ponds..] {
         p.y = Some(p.y() + h);
+    }
+    for light in &mut city.beacons[had.beacons..] {
+        light[1] += h;
     }
     for v in city.views.values_mut().skip(had.views) {
         v.target[1] += h;

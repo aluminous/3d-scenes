@@ -32,12 +32,16 @@ function makeTraffic(city, net, share, seed) {
   const keep = (c, code, x) => { cells(code, 1); for (let i = c * 4, e = i + 4; i < e; i++) if (hc[i] < 0 || i === e - 1) { if (hc[i] >= 0) cells(hc[i], -1); hc[i] = code; hd[i] = x; return; } }, drop = (c, code) => { for (let i = c * 4 + 3; i >= c * 4; i--) if (hc[i] === code) { cells(code, -1); hc[i] = -1; return; } };
   const people = (code, c) => { const i = code >> 6, j = i + (code & 63), z = cellZ[i], Z = net.zebras[z], a = Math.max(Z.cell, i - 2), b = Math.min(Z.cell + Z.m - 1, j + 2); for (let q = a; q <= b; q++) if (cellPed[q]) return true; if (time - want[z] < 0.35) { if (Z.sig || wait[c] < 5) return true; held[z] = time; } return false; };
   const tail = k => { const o = out[k]; if (o < 0) return 1e9; if (pr[o] === k) return len[k] + s[o] - L[o]; if (p2[o] === k) return len[k] + len[pr[o]] + s[o] - L[o]; return 1e9; };
+  // the last one that left lane t for another way stands inside the junction, where c could not get past it: then c does not drive in either, for others may need that room before anybody can move on
+  const heldUp = (c, k, t) => { const w = out[t]; return w >= 0 && w !== c && lane0[w] === t && k1[w] !== k && v[w] < 0.3 && since[w] - L[w] < div[k1[w]]; };
   function grant(c, K, D) {
     const j = jun[K], g = grp[K]; if (g >= 0 && sig[j * 2 + g] !== 2) return false; const q = to[K];
     if (stage[K] === 0) { const o = first[q], h = hold[q], room = (o < 0 ? len[q] : s[o] - L[o] + Math.min(18, v[o] * 1.5)) - res[q] - (h >= 0 && h !== c && wait[h] > 22 && nx[h] >= 0 && to[nx[h]] === q ? L[h] + 2 : 0); if (room < Math.min(L[c] + 1.5, len[q] - 0.5)) return false; }
     const J2 = due(K), h1 = claim[J2], ck = stage[K] > 0 || h1 < 0 || h1 === c || (g >= 0 && wait[h1] < 44 && to[claimK[J2]] !== q) ? -1 : claimK[J2], mine = (stage[K] ? !net.junctions[j].sig && wait[c] > 12 : h1 === c && (g < 0 || wait[c] > 44)) ? 9 : prio[K];   // once it is its turn, the others hold back
+    const left = stage[K] === 0 && T.turn[K] < 0, stuck = stage[K] > 0 && wait[c] > 60;   // whoever still gets stuck goes past others that stand still as well
     for (let i = cf0[K], e = i + cfN[K]; i < e; i++) {
-      const k = cfT[i], B = cfB[i]; if (pend[k] || k === ck) return false; const o = first[k]; if ((o >= 0 && s[o] - L[o] < B) || tail(k) < B) return false;
+      const k = cfT[i], B = cfB[i]; if (pend[k] || k === ck) return false; const o = first[k]; if ((o >= 0 && s[o] - L[o] < B && !(stuck && wait[o] > 30)) || tail(k) < B) return false;
+      if (left && T.turn[k] < 0 && stage[k] && count[k - 1] + pend[k - 1]) return false;   // two that turn left must not meet inside if they cannot pass each other: another one waits there for the second stage of its way
       // give way to a vehicle with priority that is about to arrive
       if (prio[k] > mine && stage[k] === 0) { let a = last[from[k]]; for (let h = 0; h < 2 && a >= 0; h++, a = behind[a]) { if (v[a] < 0.6 && wait[a] > 1.5) break; if (nx[a] === k && (grp[k] < 0 || sig[j * 2 + grp[k]] === 2) && len[from[k]] - s[a] < 7 + Math.max(v[a], 3) * 3.4) return false; } }
     }
@@ -56,7 +60,7 @@ function makeTraffic(city, net, share, seed) {
         const near = d < sp * sp / 5 + sp * 0.6 + 5, gated = k >= 0 && gate[k];
         if (gated) {
           if (ok[c] && grp[k] >= 0 && sig[jun[k] * 2 + grp[k]] !== 2 && (d > sp * sp / 6 + 0.6 || (sp < 2 && sig[jun[k] * 2 + grp[k]] === 0))) revoke(c);
-          if (!ok[c] && near && (o < 0 || ok[o]) && grant(c, k, d)) ok[c] = 1;
+          if (!ok[c] && near && (o < 0 || ok[o]) && !heldUp(c, k, t) && grant(c, k, d)) ok[c] = 1;
           if (!ok[c] && near) { if (d + 1.6 < gap) { gap = d + 1.6; lv = 0; } }
         }
         // the one that has just left the lane: its rear may still be in the way, even if it goes elsewhere

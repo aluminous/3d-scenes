@@ -2,8 +2,14 @@
 
 use crate::prelude::*;
 
-/// How far each of the two ropes runs beside the middle line.
+/// How far each of the two ropes runs beside the middle line, and how far to both sides the cabins reach.
 const BESIDE: f64 = 4.4;
+const REACH: f64 = 6.5;
+/// Ropes are at most this high above the ground at the ends of a line, and at its masts.
+const END: f64 = 22.0;
+const MAST: f64 = 45.0;
+/// Room between two supports.
+const GAP: f64 = 40.0;
 
 /// A cable car over `stops`: x, z, height of the rope above the ground. The first and the last are stations, the others
 /// masts; more masts come in where the rope would hang too low.
@@ -12,7 +18,7 @@ pub fn cableway(city: &mut City, cx: &Ctx, stops: &[P3], cabins: usize) {
     let Some(last) = stops.len().checked_sub(1).filter(|n| *n > 0) else { return };
     let u = unit([stops[0][0], stops[0][1]], [stops[last][0], stops[last][1]]);
     let mut stops = stops.to_vec();
-    make_room(cx, &city.on_streets(), &mut stops);
+    make_room(city, cx, &mut stops);
     let tops: Vec<P3> = stops.iter().map(|s| [s[0], top_of(cx, s), s[1]]).collect();
     let last = tops.len() - 1;
 
@@ -62,6 +68,64 @@ fn heading(tops: &[P3], i: usize) -> P2 {
     unit([a[0], a[2]], [b[0], b[2]])
 }
 
+/// A roof below the line.
+struct Roof {
+    /// from where to where it lies along the line
+    from: f64,
+    to: f64,
+    y: f64,
+    /// whether the ropes can be lifted over it
+    ok: bool,
+}
+/// All roofs below a line that starts at o in the direction u.
+struct Roofs {
+    o: P2,
+    u: P2,
+    list: Vec<Roof>,
+}
+impl Roofs {
+    fn new(city: &City, cx: &Ctx, o: P2, e: P2) -> Self {
+        let u = unit(o, e);
+        step!("roofsBelow", Self { o, u, list: Vec::new() });
+        let len = hypot(e[0] - o[0], e[1] - o[1]);
+        // how high a rope can hang at most
+        let most = |s: f64| {
+            let share = clamp(s.min(len - s) / GAP, 0.0, 1.0);
+            surface(cx, o[0] + u[0] * s, o[1] + u[1] * s) + lerp(END, MAST - 1.0, share)
+        };
+        let roof = |t: &Top| {
+            let (from, to) = stretch(&t.p, o, u)?;
+            let ends = [from.max(16.0), to.min(len - 16.0)];
+            let ok = most(ends[0]).min(most(ends[1])) > t.y + 9.0;
+            (to > 16.0 && from < len - 16.0).then_some(Roof { from, to, y: t.y, ok })
+        };
+        Self { o, u, list: city.tops.iter().filter_map(roof).collect() }
+    }
+    /// The numbers of the roofs within m metres along the line.
+    fn at(&self, x: f64, z: f64, m: f64) -> impl Iterator<Item = usize> + '_ {
+        let s = (x - self.o[0]) * self.u[0] + (z - self.o[1]) * self.u[1];
+        (0..).zip(&self.list).filter(move |(_, r)| s > r.from - m && s < r.to + m).map(|(i, _)| i)
+    }
+}
+/// From where to where the cabins of a line that starts at o in the direction u are above a polygon.
+fn stretch(p: &[P2], o: P2, u: P2) -> Option<(f64, f64)> {
+    let along = |[x, z]: P2| [(x - o[0]) * u[0] + (z - o[1]) * u[1], (z - o[1]) * u[0] - (x - o[0]) * u[1]];
+    let (mut from, mut to) = (f64::INFINITY, f64::NEG_INFINITY);
+    for (i, a) in p.iter().enumerate() {
+        let ([s, c], [s2, c2]) = (along(*a), along(p[(i + 1) % p.len()]));
+        let k = if c2 == c { 1e-9 } else { c2 - c };
+        let (m, n) = ((-REACH - c) / k, (REACH - c) / k);
+        // the part of this side within reach
+        let part = [m.min(n).max(0.0), m.max(n).min(1.0)];
+        if part[0] <= part[1] {
+            for v in part.map(|t| lerp(s, s2, t)) {
+                (from, to) = (from.min(v), to.max(v));
+            }
+        }
+    }
+    (from <= to).then_some((from, to))
+}
+
 /// The spot at which a rope hangs lowest above what is below it.
 struct Low {
     /// how much room there is to spare; below zero, for only such spots count
@@ -70,11 +134,18 @@ struct Low {
     next: usize,
     d: f64,
     l: f64,
+    /// number of the roof that is in the way there
+    roof: Option<usize>,
 }
 /// Finds the worst spot of the line, if there is one: people, houses and lorries need room below the cabins.
-fn lowest(cx: &Ctx, road: &LineTest, stops: &[P3]) -> Option<Low> {
+fn lowest(cx: &Ctx, road: &LineTest, roofs: &Roofs, stops: &[P3]) -> Option<Low> {
     let last = stops.len() - 1;
     let mut low: Option<Low> = None;
+    let mut look = |now: Low| {
+        if now.spare < low.as_ref().map_or(0.0, |w| w.spare) {
+            low = Some(now);
+        }
+    };
     for next in 1..=last {
         let (a, b) = (stops[next - 1], stops[next]);
         let (ya, yb) = (top_of(cx, &a), top_of(cx, &b));
@@ -90,20 +161,38 @@ fn lowest(cx: &Ctx, road: &LineTest, stops: &[P3]) -> Option<Low> {
             } else {
                 11.0
             };
-            let spare = hang(ya, yb, t, l) - surface(cx, x, z) - room;
-            if spare < 0.0 && low.as_ref().is_none_or(|w| spare < w.spare) {
-                low = Some(Low { spare, next, d, l });
+            let rope = hang(ya, yb, t, l);
+            look(Low { spare: rope - surface(cx, x, z) - room, next, d, l, roof: None });
+            for i in roofs.at(x, z, 3.0).filter(|i| roofs.list[*i].ok) {
+                look(Low { spare: rope - roofs.list[i].y - 9.0, next, d, l, roof: Some(i) });
             }
         }
     }
     low
 }
-/// Raises the ends of the line and adds masts until the ropes hang high enough everywhere.
-fn make_room(cx: &Ctx, road: &LineTest, stops: &mut Vec<P3>) {
-    const SHIFTS: [f64; 15] =
-        [0.0, 4.0, -4.0, 8.0, -8.0, 12.0, -12.0, 16.0, -16.0, 20.0, -20.0, 26.0, -26.0, 32.0, -32.0];
-    for _ in 0..9 {
-        let Some(Low { spare, next, d, l }) = lowest(cx, road, stops) else { return };
+/// Lifts a stop so that a rope gains the height that it lacks at a spot where this stop has a share in it. False if the
+/// stop is too far away or as high as can be.
+fn lift(stops: &mut [P3], i: usize, share: f64, spare: f64) -> bool {
+    let most = if i == 0 || i == stops.len() - 1 { END } else { MAST };
+    let h = &mut stops[i][2];
+    if share < 0.2 || *h >= most {
+        return false;
+    }
+    *h = (*h - spare / share + 1.0).min(most);
+    true
+}
+/// Raises the stops of the line and adds masts until the ropes hang high enough everywhere. A roof that is too high for
+/// that stays in the way.
+fn make_room(city: &City, cx: &Ctx, stops: &mut Vec<P3>) {
+    const SHIFTS: [f64; 19] = [
+        0.0, 4.0, -4.0, 8.0, -8.0, 12.0, -12.0, 16.0, -16.0, 20.0, -20.0, 26.0, -26.0, 32.0, -32.0, 40.0, -40.0, 48.0,
+        -48.0,
+    ];
+    let road = &*city.on_streets();
+    let last = stops.len() - 1;
+    let mut roofs = Roofs::new(city, cx, [stops[0][0], stops[0][1]], [stops[last][0], stops[last][1]]);
+    for _ in 0..30 {
+        let Some(Low { spare, next, d, l, roof }) = lowest(cx, road, &roofs, stops) else { return };
         let last = stops.len() - 1;
         let end = if next == 1 && d < 48.0 {
             Some(0)
@@ -112,17 +201,34 @@ fn make_room(cx: &Ctx, road: &LineTest, stops: &mut Vec<P3>) {
         } else {
             None
         };
-        if let Some(s) = end.map(|e| &mut stops[e]).filter(|s| s[2] < 22.0) {
-            s[2] = (s[2] - spare * 1.3 + 0.5).min(22.0);
+        if let Some(s) = end.map(|e| &mut stops[e]).filter(|s| s[2] < END) {
+            s[2] = (s[2] - spare * 1.3 + 0.5).min(END);
+            continue;
+        }
+        // over a roof the nearer stop goes up first, then the other one
+        let t = d / l;
+        let mut sides = [(next - 1, 1.0 - t), (next, t)];
+        if t >= 0.5 {
+            sides.reverse();
+        }
+        if roof.is_some() && sides.iter().any(|(i, share)| lift(stops, *i, *share, spare)) {
             continue;
         }
         let (a, b) = (stops[next - 1], stops[next]);
         let u = unit([a[0], a[1]], [b[0], b[1]]);
         let at = |k: f64| [a[0] + u[0] * k, a[1] + u[1] * k];
-        // masts do not stand on roads
-        let free = |k: &f64| *k > 40.0 && *k < l - 40.0 && !road.hit(at(*k)[0], at(*k)[1], 7.0, 1e9);
-        let [x, z] = at(SHIFTS.iter().map(|s| d + s).find(free).unwrap_or(d));
-        stops.insert(next, [x, z, 19.0]);
+        // masts do not stand on roads, and on houses only where there is no other room
+        let free = |k: &f64| *k > GAP && *k < l - GAP && !road.hit(at(*k)[0], at(*k)[1], 7.0, 1e9);
+        let free: Vec<f64> = SHIFTS.iter().map(|s| d + s).filter(free).collect();
+        let bare = |k: &&f64| roofs.at(at(**k)[0], at(**k)[1], 7.0).next().is_none();
+        let k = free.iter().find(bare).or(free.first()).copied();
+        if let (Some(i), None) = (roof, k) {
+            roofs.list[i].ok = false;
+            continue;
+        }
+        let [x, z] = at(k.unwrap_or(d));
+        let h = roof.map_or(19.0, |i| clamp(roofs.list[i].y + 14.0 - surface(cx, x, z), 19.0, MAST));
+        stops.insert(next, [x, z, h]);
     }
 }
 

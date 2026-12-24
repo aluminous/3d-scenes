@@ -23,6 +23,7 @@ pub fn tower(city: &mut City, cx: &Ctx, plot: &Plot) {
     works.mast(b);
     b.cuboid_top(c, [0.94, 0.34], 34.0, 34.0, 0.4, 8.0, &mat(layer::RIBBON, pal::WHITE[1]).seed(5.0), &GARDEN);
     b.prism(&ngon(c, 12.0, 12.0, 30), 8.0, 12.0, &WHITE.tone(250.0));
+    city.beacons.push(up(c, Observation::TOP + 64.0));
     city.view("tower", "Observation tower", up(c, 105.0), 0.55, 0.3, 480.0);
 }
 /// The observation tower while it is built.
@@ -126,6 +127,7 @@ pub fn crown(city: &mut City, _cx: &Ctx, plot: &Plot) {
         }
     }
     works.bell(&mut city.b);
+    city.beacons.push(up(r.c, 346.0));
     city.view("downtown", "Downtown", up(r.c, 95.0), -0.5, 0.33, 620.0);
 }
 /// The stone skyscraper while it is built.
@@ -236,6 +238,8 @@ pub fn trio(city: &mut City, _cx: &Ctx, plot: &Plot) {
         let p = ngon_turned(c, radius * 1.12, radius * 0.92, 24, turn + slope);
         let roof = Slant { c, height, u: [cos(slope), sin(slope)] };
         slanted_tower(&mut city.b, &p, &roof, radius * 1.3, &glass);
+        let highest = p.iter().map(|q| up(*q, roof.at(*q) + 1.6)).max_by(|a, b| a[1].total_cmp(&b[1]));
+        city.beacons.extend(highest);
         city.top(p, height - 6.0);
     }
     let spots = towers.map(|t| t.0);
@@ -334,9 +338,10 @@ pub fn twist(city: &mut City, _cx: &Ctx, plot: &Plot) {
     }
     let top = outline(1.0);
     b.cap(&top, HEIGHT, &fin);
-    for p in top {
-        b.beam(up(p, HEIGHT), up(mix2(p, r.c, 0.5), HEIGHT + 20.0), 0.7, &fin);
+    for p in &top {
+        b.beam(up(*p, HEIGHT), up(mix2(*p, r.c, 0.5), HEIGHT + 20.0), 0.7, &fin);
     }
+    city.roof_lights(&top, HEIGHT);
     city.top(outline(0.0), HEIGHT);
 }
 
@@ -366,6 +371,7 @@ pub fn halo(city: &mut City, _cx: &Ctx, plot: &Plot) {
         foot = top;
     }
     floating_rings(&mut city.b, r.c, radius);
+    city.beacons.push(up(r.c, 330.0));
 }
 /// Rings that get smaller as they rise, and the ribs that hold them on a needle.
 fn floating_rings(b: &mut Builder, c: P2, radius: f64) {
@@ -423,6 +429,7 @@ pub fn basalt(city: &mut City, _cx: &Ctx, plot: &Plot) {
             let louver = mat(layer::LOUVER, pal::WHITE[0]).seed(4.0).tone(250.0);
             city.b.prism_top(&scale_poly(&p, 0.5), h, h + 9.0, &louver, &WHITE);
             city.b.beam([x, h + 9.0, z], [x, h + 40.0, z], 0.8, &PAINTED);
+            city.beacons.push([x, h + 40.0, z]);
         } else {
             city.b.cap(&p, h, &GARDEN);
             for k in 0..4 {

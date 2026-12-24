@@ -109,13 +109,12 @@ pub fn setback(city: &mut City, o: &House) -> Option<f64> {
         p = q;
         top = lerp(y, h, city.rng.range(0.4, 0.62));
     }
-    let (b, rng) = (&mut city.b, &mut city.rng);
-    b.walls(&p, y, h, &m);
-    if stone && h > 90.0 && rng.chance(0.6) {
-        crown(b, rng, &p, h, &m);
+    city.b.walls(&p, y, h, &m);
+    if stone && h > 90.0 && city.rng.chance(0.6) {
+        crown(city, &p, h, &m);
     } else {
-        b.ledge(&p, h - 1.2, 1.2, 0.7, &m);
-        b.roof(&p, h, &m, &o.roof);
+        city.b.ledge(&p, h - 1.2, 1.2, 0.7, &m);
+        city.b.roof(&p, h, &m, &o.roof);
         rooftop(city, o, &p, h, true);
     }
     Some(h)
@@ -212,7 +211,9 @@ pub fn cylinder(city: &mut City, o: &House) -> Option<f64> {
     b.walls(&q, h, top, &m);
     b.roof(&q, top, &m, &o.roof);
     if h > 80.0 {
-        b.beam(up(o.r.c, top), up(o.r.c, h + 26.0), 0.7, &metal([220.0; 3], 240.0));
+        let tip = up(o.r.c, h + 26.0);
+        b.beam(up(o.r.c, top), tip, 0.7, &metal([220.0; 3], 240.0));
+        city.mast_light(tip);
     }
     Some(h)
 }

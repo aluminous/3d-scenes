@@ -85,14 +85,21 @@ fn mirrored(r: vec3f, blur: f32) -> vec3f {
     let uv = vec2f(fract(atan2(r.x, -r.z) / 6.2831853), asin(clamp(r.y, -1., 1.)) / 3.14159 + .5);
     return textureSampleLevel(mirrored_sky, sky_sampler, uv, blur * 6.).rgb;
 }
-fn haze(c: vec3f, p: vec3f, to_eye: vec3f, look: f32) -> vec3f {
+// How much of what is there the haze hides.
+fn thickness(p: vec3f) -> f32 {
     let far = length(frame.eye - p) - frame.haze.x;
     if far <= 0. {
+        return 0.;
+    }
+    return saturate(1. - exp(-pow(far / frame.haze.y, 1.25) * 1.9));
+}
+fn haze(c: vec3f, p: vec3f, to_eye: vec3f, look: f32) -> vec3f {
+    let k = thickness(p);
+    if k <= 0. {
         return c;
     }
-    let k = 1. - exp(-pow(far / frame.haze.y, 1.25) * 1.9);
     let there = vec3f(-to_eye.x, max(-to_eye.y, .015), -to_eye.z);
-    return mix(c, sky_gradient(normalize(there), look), saturate(k));
+    return mix(c, sky_gradient(normalize(there), look), k);
 }
 // How strongly a surface of this roughness gleams when its normal is this close to the ideal one.
 fn gleam(nh: f32, rough: f32) -> f32 {

@@ -242,6 +242,16 @@ fn textured(p: Point, layer: i32, flag: i32, tint: vec3f, dx: vec2f, dy: vec2f, 
         glow = (.22 + .78 * exp(-dot(q, q) / 50.)) * .3 * frame.night;
     }
 }
+// Whether there is light in a room. After so many seconds that may have changed, for each room at its own time. The
+// clock starts again after 80 such evenings.
+const EVENING = 125.;
+fn lit(room: vec2f, share: f32) -> f32 {
+    if frame.lit <= 0. {
+        return 0.;
+    }
+    let evening = floor(frame.time / EVENING + hash(room + 5.1)) % 80.;
+    return step(hash(room + evening * vec2f(17.3, 9.1)), share * frame.lit);
+}
 // Blinds, crooked panes and lights behind the windows.
 fn windows(uv: vec2f, cell: vec2f, layer: i32, seed: f32, one: f32, blend: f32, across: vec3f, up: vec3f) {
     var other = hash(cell.yx + seed * 1.7 + 9.);
@@ -257,10 +267,10 @@ fn windows(uv: vec2f, cell: vec2f, layer: i32, seed: f32, one: f32, blend: f32, 
     // some houses are busier than others
     let busy = .35 + 1.1 * hash(vec2f(seed, 4.));
     let share = select(.30, .9, layer == 12) * busy;
-    var on = step(hash(cell + seed * 5.3 + 2.), share * frame.lit);
+    var on = lit(cell + seed * 5.3 + 2., share);
     if layer < 3 {
         // whole floors of offices
-        on = max(on * .8, step(hash(vec2f(cell.y, seed)), .13 * busy * frame.lit));
+        on = max(on * .8, lit(vec2f(cell.y, seed), .13 * busy));
     }
     on = mix(on, share * frame.lit * .95, blend);
     other = mix(other, .5, blend);
@@ -320,7 +330,9 @@ fn plain(p: Point, kind: i32, flag: i32, tint: vec3f) {
         case 1: { card = tint * 1.05; }
         case 2: { glow = frame.lit; }
         case 3: {
-            glow = night * 3.;
+            // warning lights blink; what is part of a crane has a whole number here, and glows steadily
+            let beat = abs(fract(frame.time * .5 + p.mat.y) - .5) * 2.;
+            glow = night * select(mix(1.2, 5., rise(.35, .65, beat)), 3., fract(p.mat.y) == 0.);
             glow_colour = vec3f(1., .12, .06);
             card = mix(card, vec3f(.9, .5, .45), .5);
         }
@@ -382,5 +394,5 @@ fn fs(p: Point) -> @location(0) vec4f {
     if (kind > 0 && kind <= 5) || (layer == PAVERS && flag == 2) {
         lamps = 0.;
     }
-    return finished(tint, lamps, flag > 5 && flag < 15 && layer > 32, false, layer < 2);
+    return finished(tint, lamps, (flag == 3 || (flag > 5 && flag < 15)) && layer > 32, false, layer < 2);
 }

@@ -24,7 +24,12 @@ fn turned(at: Placed, n: vec3f) -> vec3f {
 }
 @vertex
 fn vs_placed(c: Corner, at: Placed) -> Point {
-    return point(placed(at, c.pos), turned(at, c.nor.xyz), c.uv, vec4f(c.mat), c.col);
+    var mat = vec4f(c.mat);
+    if c.mat.w == 3u {
+        // a warning light blinks to a beat of its own
+        mat.y = at.own.x;
+    }
+    return point(placed(at, c.pos), turned(at, c.nor.xyz), c.uv, mat, c.col);
 }
 @vertex
 fn vs_tree(c: Bark, @location(5) number: u32) -> Point {
