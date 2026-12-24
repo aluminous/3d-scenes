@@ -24,8 +24,7 @@ const { start, settled, tally, shots } = require("./page.js");
     check("without WebGPU it says so", /cannot draw/.test(await page.textContent("#say")));
     check("and what helps", /WebGPU/.test(await page.textContent("#more")));
     const first = await page.getAttribute("#still", "src");
-    await page.waitForTimeout(900);
-    check("pictures take turns", await page.getAttribute("#still", "src") !== first);
+    check("pictures take turns", await page.waitForFunction((was) => document.getElementById("still").getAttribute("src") !== was, first, { timeout: 5000 }).then(() => true, () => false));
     check("and load", await page.waitForFunction(() => { const i = document.getElementById("still"); return i.complete && i.naturalWidth > 0; }, null, { timeout: 3000 }).then(() => true, () => false));
     check("the text fits a phone", await page.evaluate(() =>
       document.documentElement.scrollWidth <= innerWidth && document.querySelector(".card").getBoundingClientRect().top > 0));
@@ -38,6 +37,11 @@ const { start, settled, tally, shots } = require("./page.js");
     check("without a graphics card it says so", /No graphics card/.test(await page.textContent("#say")));
     check("and offers another try", await page.isVisible("#more button"));
     await page.screenshot({ path: shots + "/no-card.png" });
+  };
+  const refused = async () => {
+    const page = await open(900, 560, () => { GPUAdapter.prototype.requestDevice = async () => { throw new TypeError("Failed to execute 'requestDevice' on 'GPUAdapter'"); }; });
+    await settled(page);
+    check("another refusal is not blamed on the settings", /would not open/.test(await page.textContent("#say")) && /requestDevice/.test(await page.textContent("#more")));
   };
   const lostCard = async () => {
     const page = await open(700, 400, () => {

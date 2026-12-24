@@ -97,11 +97,9 @@ impl Stage {
         let shaders = Shaders::new(&gpu, conf.format, Quality::tier(pace.tier));
         let mut b = Builder::new(pace.tier == 0);
         let mut t = now();
-        loop {
-            let label = b.label();
-            let Some(f) = b.step() else { break };
+        while let Some(f) = b.step() {
             if now() - t > 24.0 {
-                say(0.04 + 0.70 * f, &label).await;
+                say(0.04 + 0.70 * f, &b.label()).await;
                 t = now();
             }
         }
@@ -117,22 +115,23 @@ impl Stage {
         // first pictures off screen, so pipelines compile behind the curtain;
         // the last few are timed to pick settings this card can hold
         let warm = r.gpu.target("warm up", size.0, size.1, conf.format);
-        let (mut late, mut bar) = (0.0, 0.86);
+        let (mut late, mut bar) = (f32::MAX, 0.86);
         loop {
             let mut ms = 0.0;
             for k in 0..10 {
-                if k == 6 {
-                    // nothing is left to do now, so this is the delay of the news alone
+                if k >= 6 {
+                    // Nothing is left to do now, so this is the delay of the news alone.
+                    // Any one of the four may be held up, so the shortest counts.
                     let t = now();
                     done(&r.gpu.q).await;
-                    late = (now() - t) as f32;
+                    late = late.min((now() - t) as f32);
                 }
                 let t = now();
                 let f = app.update(1.0 / 60.0);
                 r.frame(&app.yard.world, &f, &warm.v);
                 done(&r.gpu.q).await;
                 if k >= 6 {
-                    ms += ((now() - t) as f32 - late).max(0.0) * 0.25;
+                    ms += (now() - t) as f32 * 0.25;
                 }
                 bar += (0.995 - bar) * 0.12;
                 say(bar, "Letting the light in").await;
@@ -140,6 +139,7 @@ impl Stage {
             if late > LATE {
                 break;
             }
+            let ms = (ms - late).max(0.0);
             if !pace.too_slow(ms) {
                 pace.open(ms);
                 break;
@@ -264,15 +264,19 @@ impl Stage {
         self.app.place(i);
     }
     /// Stand exactly here at this hour, without a flight or a fade.
-    pub fn stand(&mut self, x: f32, y: f32, z: f32, yaw: f32, pitch: f32, hour: f32) {
+    /// `own_time`: viewpoints still bring their own hour.
+    pub fn stand(&mut self, x: f32, y: f32, z: f32, yaw: f32, pitch: f32, hour: f32, own_time: bool) {
         self.app.stand(vec3(x, y, z), yaw, pitch);
-        self.app.own_time = false;
+        self.app.own_time = own_time;
         self.app.hour_to = hour.rem_euclid(24.0);
         self.app.settle();
     }
     pub fn set_hour(&mut self, h: f32) {
         self.app.own_time = false;
         self.app.hour_to = h.rem_euclid(24.0);
+    }
+    pub fn own_time(&self) -> bool {
+        self.app.own_time
     }
     /// The hour as set; the light takes a moment to follow.
     pub fn hour(&self) -> f32 {
@@ -305,27 +309,14 @@ impl Stage {
         self.r.set_quality(Quality::tier(self.pace.tier));
         self.fit();
     }
-    pub fn tier(&self) -> usize {
-        self.pace.tier
-    }
     /// Wind, rain, night and shelter, for the sound of the place.
     pub fn air(&self) -> Vec<f32> {
         self.app.air_state().to_vec()
     }
-    pub fn info(&self) -> String {
-        let s = self.r.stats;
+    /// Milliseconds between frames, width and height drawn at, and triangles in view.
+    pub fn info(&self) -> Vec<f32> {
         let (w, h) = self.r.render_size();
-        format!(
-            "{{\"tris\":{},\"shadow\":{},\"draws\":{},\"objs\":{},\"w\":{w},\"h\":{h},\"tier\":{},\"gpu\":{:.1},\"ms\":{:.1},\"card\":\"{}\"}}",
-            s.tris,
-            s.shadow_tris,
-            s.draws,
-            s.objs,
-            self.pace.tier,
-            self.gpu_ms.get(),
-            self.pace.frame_ms,
-            self.card.replace(['"', '\\'], "")
-        )
+        vec![self.pace.frame_ms, w as f32, h as f32, self.r.stats.tris as f32]
     }
 }
 

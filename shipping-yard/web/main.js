@@ -43,7 +43,7 @@ function stop(title, text, retry) {
     $("more").append(b);
   }
   opening.forEach(clearTimeout);
-  sound?.c.suspend();
+  sound?.toggle(false);
   $("cover").hidden = false;
   $("cover").classList.remove("open");
   document.body.classList.add("loading");
@@ -109,7 +109,7 @@ async function boot(was) {
   } catch (e) {
     console.error(e);
     postcards();
-    const none = /adapter/i.test(String(e));
+    const none = /no (suitable graphics )?adapter/i.test(String(e));
     return stop(
       none ? "No graphics card answered" : "The yard would not open",
       none ? "WebGPU is here, but the browser could not reach a graphics card. Hardware acceleration may be switched off in its settings." : "Something went wrong while building the scene. " + String(e?.message ?? e).slice(0, 160),
@@ -120,8 +120,9 @@ async function boot(was) {
   calm.addEventListener("change", () => stage.set_calm(calm.matches));
   fit(); // the window may have changed meanwhile
   controls();
-  if (was?.pose) stage.stand(...was.pose, was.hour);
+  if (was?.pose) stage.stand(...was.pose, was.hour, was.own === true);
   if (was?.rain) $("rain").click();
+  if (was?.clock) $("clock").click();
   refresh();
   $("cover").classList.add("open");
   opening = [
@@ -168,8 +169,8 @@ function refresh() {
   $("tour").setAttribute("aria-pressed", stage.touring());
   sound?.update(stage.air());
   if (!$("panel").hidden) {
-    const i = JSON.parse(stage.info());
-    $("stats").textContent = `${(1000 / i.ms).toFixed(0)} frames a second at ${i.w} × ${i.h}, ${(i.tris / 1e6).toFixed(1)} million triangles`;
+    const [ms, w, h, triangles] = stage.info();
+    $("stats").textContent = `${(1000 / ms).toFixed(0)} frames a second at ${w} × ${h}, ${(triangles / 1e6).toFixed(1)} million triangles`;
   }
 }
 function fit() {
@@ -194,10 +195,10 @@ canvas.addEventListener("pointerdown", (e) => {
   if (!stage || e.button > 0) return;
   canvas.setPointerCapture(e.pointerId);
   canvas.focus({ preventScroll: true });
-  const thumb = [...fingers.values()].find((f) => f.walk);
-  const both = thumb && thumb.far < 6 && e.timeStamp - thumb.t0 < 150; // two fingers at once are a pinch
-  if (both) thumb.walk = false;
-  const walk = !both && !thumb && e.pointerType === "touch" && e.clientX < innerWidth * 0.42 && e.clientY > innerHeight * 0.3;
+  const down = [...fingers.values()];
+  const both = down.find((f) => f.far < 6 && e.timeStamp - f.t0 < 150); // two fingers at once are a pinch
+  if (both) both.walk = false;
+  const walk = !both && !down.some((f) => f.walk) && e.pointerType === "touch" && e.clientX < innerWidth * 0.42 && e.clientY > innerHeight * 0.3;
   fingers.set(e.pointerId, { walk, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: e.timeStamp, t: e.timeStamp, vx: 0, vy: 0, far: 0 });
   if (!walk) canvas.classList.add("held");
   pinch = 0;
@@ -213,6 +214,7 @@ canvas.addEventListener("pointermove", (e) => {
     const d = Math.hypot(free[0].x - free[1].x, free[0].y - free[1].y);
     if (pinch) stage.zoom(pinch / d);
     pinch = d;
+    f.vx = f.vy = 0;
     return;
   }
   if (f.walk) {
@@ -340,7 +342,7 @@ function controls() {
     b.onclick = () => go(i);
     return b;
   }));
-  $("hour").oninput = (e) => { stage.set_hour(Number(e.target.value)); $("now").value = clockText(Number(e.target.value)); };
+  $("hour").oninput = (e) => { stage.set_hour(Number(e.target.value)); refresh(); };
   $("clock").onclick = () => stage.set_clock(flip($("clock")));
   $("rain").onclick = () => stage.set_rain(flip($("rain")));
   $("sound").onclick = () => {
@@ -375,7 +377,7 @@ function controls() {
 
 // Keep the visitor where they stand when the page is updated under them.
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => stage ? { pose: [...stage.pose()].slice(0, 5), hour: stage.hour(), rain: $("rain").getAttribute("aria-pressed") === "true" } : {});
+hot?.snapshot?.(() => stage ? { pose: [...stage.pose()].slice(0, 5), hour: stage.hour(), own: stage.own_time(), clock: $("clock").getAttribute("aria-pressed") === "true", rain: $("rain").getAttribute("aria-pressed") === "true" } : {});
 if (hot?.ready) hot.ready((d) => { boot(d); }); else boot(hot?.data);
 // for tests
 window.yard = () => stage;

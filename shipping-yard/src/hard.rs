@@ -345,7 +345,7 @@ pub fn tyre() -> HMesh {
 
 pub fn watering_can() -> HMesh {
     let mut g = HMesh::default();
-    let mt = [hm::GALV, 1, 0, 0];
+    let mt = [hm::GALV, 0, 0, 0];
     g.lathe(&[(0.0, 0.0), (0.112, 0.0), (0.116, 0.010), (0.110, 0.016), (0.104, 0.170), (0.110, 0.176), (0.100, 0.185), (0.048, 0.215), (0.050, 0.222)], 22, mt);
     g.tube(&[vec3(0.095, 0.045, 0.0), vec3(0.19, 0.115, 0.0), vec3(0.275, 0.235, 0.0)], |t| 0.020 - 0.007 * t, 10, mt, false);
     let d = vec3(0.7, 0.72, 0.0).normalize();
@@ -424,7 +424,7 @@ pub fn bollard() -> HMesh {
 pub fn mound(seed: u64, r: f32, h: f32) -> HMesh {
     let mut g = HMesh::default();
     let (rings, seg) = (6usize, 22usize);
-    let mat = [hm::SOIL, 1, 0, 0];
+    let mat = [hm::SOIL, 0, 0, 0];
     let f = |a: f32, q: f32| -> Vec3 {
         let e = 1.0 + 0.28 * perlin2(a.cos() * 1.6 + 9.0, a.sin() * 1.6 + seed as f32, 0, 5);
         let rr = r * q * e;
@@ -447,18 +447,22 @@ pub fn mound(seed: u64, r: f32, h: f32) -> HMesh {
     g
 }
 
-/// String of festoon bulbs along a catenary, in world space. Returns bulb centres.
+/// Point `t` of the way along a line that hangs through by `sag` in the middle.
+fn on_cable(a: Vec3, b: Vec3, sag: f32, t: f32) -> Vec3 {
+    a.lerp(b, t) - Vec3::Y * (sag * 4.0 * t * (1.0 - t))
+}
+
+/// String of festoon bulbs along a hanging cable, in world space. Returns bulb centres.
 pub fn festoon(g: &mut HMesh, a: Vec3, b: Vec3, sag: f32, spacing: f32) -> Vec<Vec3> {
     let span = (b - a).length();
     let n = (span / 0.35).ceil() as usize;
-    let pt = |t: f32| a.lerp(b, t) - Vec3::Y * (sag * 4.0 * t * (1.0 - t));
-    let path: Vec<Vec3> = (0..=n).map(|i| pt(i as f32 / n as f32)).collect();
+    let path: Vec<Vec3> = (0..=n).map(|i| on_cable(a, b, sag, i as f32 / n as f32)).collect();
     g.tube(&path, |_| 0.0055, 5, [hm::CABLE, 0, 0, 0], false);
     let k = (span / spacing).floor().max(1.0) as usize;
     let mut out = vec![];
     for i in 0..k {
         let t = (i as f32 + 0.5) / k as f32;
-        let p = pt(t);
+        let p = on_cable(a, b, sag, t);
         g.tube(&[p, p - Vec3::Y * 0.045, p - Vec3::Y * 0.085], |t| 0.008 + 0.008 * t, 7, [hm::CABLE, 0, 0, 0], true);
         let c = p - Vec3::Y * 0.122;
         let base = g.v.len() as u32;
@@ -475,12 +479,7 @@ pub fn festoon(g: &mut HMesh, a: Vec3, b: Vec3, sag: f32, spacing: f32) -> Vec<V
 /// Plain hanging cable.
 pub fn cable(g: &mut HMesh, a: Vec3, b: Vec3, sag: f32, r: f32, mat: u8) {
     let n = ((b - a).length() / 0.5).ceil().max(4.0) as usize;
-    let path: Vec<Vec3> = (0..=n)
-        .map(|i| {
-            let t = i as f32 / n as f32;
-            a.lerp(b, t) - Vec3::Y * (sag * 4.0 * t * (1.0 - t))
-        })
-        .collect();
+    let path: Vec<Vec3> = (0..=n).map(|i| on_cable(a, b, sag, i as f32 / n as f32)).collect();
     g.tube(&path, |_| r, 5, [mat, 0, 0, 0], false);
 }
 

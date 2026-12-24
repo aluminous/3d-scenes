@@ -245,7 +245,7 @@ impl App {
         }
     }
     pub fn moving(&self) -> bool {
-        self.flight.is_some()
+        self.flight.is_some() || self.fade_to.is_some()
     }
     pub fn in_air(&self) -> bool {
         self.air
@@ -317,18 +317,21 @@ impl App {
                 }
             }
         }
-        if span > 3.0 {
-            for f in [0.22, 0.5, 0.78] {
-                let mut p = out.lerp(into, f);
-                p.y = p.y.max(if f == 0.5 { top } else { lerp(p.y, top, 0.86) });
-                path.push(p);
+        let way = |k: f32| {
+            let mut path = path.clone();
+            if span > 3.0 {
+                for f in [k, 0.5, 1.0 - k] {
+                    let mut p = out.lerp(into, f);
+                    p.y = p.y.max(if f == 0.5 { top } else { lerp(p.y, top, 0.86) });
+                    path.push(p);
+                }
             }
-        }
-        if let Some(g) = gate {
-            path.push(g);
-        }
-        path.push(b);
-        let curve = spline(&path, 14);
+            path.extend(gate);
+            path.push(b);
+            spline(&path, 14)
+        };
+        // the gentlest climb that clears the boxes close by, or the one that cuts them least
+        let curve = [0.22, 0.1, 0.0].map(way).into_iter().min_by(|a, b| self.cut_by(a).total_cmp(&self.cut_by(b))).unwrap();
         let mut dist = vec![0.0f32];
         for w in curve.windows(2) {
             dist.push(dist.last().unwrap() + (w[1] - w[0]).length());
@@ -344,6 +347,12 @@ impl App {
         });
     }
 
+    /// How deep a path goes into closed boxes.
+    fn cut_by(&self, path: &[Vec3]) -> f32 {
+        let deep = |p: &Vec3| self.yard.world.blinds.iter().map(|b| (b.h - b.local(*p).abs()).min_element()).fold(0.0, f32::max);
+        path.iter().map(deep).fold(0.0, f32::max)
+    }
+
     /// If a point is under a container roof, a spot just outside its doors.
     fn exit(&self, p: Vec3) -> Option<Vec3> {
         let b = self.yard.rooms.iter().find(|b| {
@@ -356,7 +365,7 @@ impl App {
     /// Ray through a point of the picture, x and y in -1..1 with +y up.
     fn ray(&self, ndc: Vec2, aspect: f32) -> Vec3 {
         let ty = (self.fov * self.zoom * 0.5).tan();
-        let (f, r, u) = basis(self.yaw, self.pitch);
+        let (f, r, u) = basis(self.yaw + self.sway(), self.pitch);
         (f + r * (ndc.x * ty * aspect) + u * (ndc.y * ty)).normalize()
     }
 
@@ -461,13 +470,15 @@ impl App {
         eye.y - self.ground(eye) > EYE + 0.35
     }
     /// How high the eyes can rise from here: to the roof overhead, or as far as is fun.
-    /// Someone under a mere edge slides out from under it instead.
+    /// Under a mere edge the head may touch it, so that `collide` slides the body out.
     fn ceiling(&self, eye: Vec3) -> f32 {
-        let over = |b: &&Obb| {
-            let l = b.local(eye).abs();
-            l.x < b.h.x - 0.35 && l.z < b.h.z - 0.35 && b.c.y - b.h.y > eye.y
+        let over = |b: &Obb| {
+            let (l, low) = (b.local(eye).abs(), b.c.y - b.h.y);
+            let out = vec2(l.x - b.h.x, l.z - b.h.z);
+            let under = low > eye.y && out.max(Vec2::ZERO).length() < BODY - 0.001;
+            under.then(|| low - HEAD + if out.max_element() < -0.35 { -0.02 } else { 0.02 })
         };
-        self.yard.world.solids.iter().filter(over).map(|b| b.c.y - b.h.y - HEAD - 0.02).fold(18.5, f32::min)
+        self.yard.world.solids.iter().filter_map(over).fold(18.5, f32::min)
     }
 
     /// Push a standing body out of walls.
@@ -495,6 +506,8 @@ impl App {
                     let (ex, ez) = (b.h.x - l.x.abs(), b.h.z - l.z.abs());
                     if ex < ez { vec2(l.x.signum() * (ex + BODY), 0.0) } else { vec2(0.0, l.z.signum() * (ez + BODY)) }
                 };
+                // gently from under an edge overhead
+                let out = if lo > p.y { out.clamp_length_max(0.02) } else { out };
                 p += b.ax[0] * out.x + b.ax[2] * out.y;
             }
             if !hit {
@@ -702,7 +715,7 @@ impl App {
         self.hour = self.hour_to;
         self.rain = self.raining as u32 as f32;
         self.wet = self.rain;
-        self.wind = self.windy;
+        self.wind = self.windy + 0.35 * self.rain;
         self.fade = 0.0;
         self.cut = true;
     }
@@ -1033,6 +1046,48 @@ mod tests {
         a.input.rise = -1.0;
         run(&mut a, 3.0);
         assert!(!a.air && (a.pos - from).length() < 0.05, "{from} to {}", a.pos);
+    }
+
+    /// Places where a walker may stand.
+    fn footholds(a: &App, n: usize) -> Vec<Vec3> {
+        let mut rng = Rng::new(3);
+        let spot = |rng: &mut Rng| {
+            let mut p = vec3(rng.r(-20.0, 19.0), EYE, rng.r(-32.0, 25.0));
+            p.y = a.ground(p) + EYE;
+            p
+        };
+        let clear = |p: &Vec3| a.exit(*p).is_none() && !a.aloft(*p) && (a.collide(*p) - *p).length() < 1e-4;
+        std::iter::repeat_with(|| spot(&mut rng)).filter(clear).take(n).collect()
+    }
+
+    #[test]
+    fn flights_from_anywhere_keep_out_of_the_boxes() {
+        let mut a = app();
+        let deep = |a: &mut App, (k, p): (usize, Vec3)| {
+            a.stand(p, 0.0, 0.0);
+            a.go(k % a.yard.views.len());
+            let f = a.flight.take().unwrap();
+            a.cut_by(&f.path) > 0.25
+        };
+        let bad = footholds(&a, 600).into_iter().enumerate().filter(|f| deep(&mut a, *f)).count();
+        assert!(bad <= 3, "{bad} of 600 flights go through a box");
+    }
+
+    #[test]
+    fn rising_past_an_edge_is_smooth() {
+        let mut a = app();
+        let mut spots = footholds(&a, 150);
+        spots.push(vec3(-13.25, 1.77, 3.99)); // the doorway of the open box
+        for from in spots {
+            a.stand(from, 0.0, 0.0);
+            a.input.rise = 1.0;
+            for _ in 0..150 {
+                let was = a.pos;
+                a.update(1.0 / 60.0);
+                let side = (a.pos - was).with_y(0.0).length();
+                assert!(side < 0.1, "a jolt of {side} m at {was}");
+            }
+        }
     }
 
     #[test]

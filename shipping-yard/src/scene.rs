@@ -352,7 +352,6 @@ impl Builder {
     // ------------------------------------------------------------ containers
 
     /// Place a container. `yaw` in degrees: 0 = doors east, -90 = doors south.
-    #[allow(clippy::too_many_arguments)]
     fn can(&mut self, x: f32, y: f32, z: f32, yaw: f32, long: bool, paint: usize, rust: f32, open: (f32, f32)) -> Can {
         let len = if long { L40 } else { L20 };
         let yaw = yaw.to_radians();
@@ -811,7 +810,7 @@ impl Builder {
             }
         }
         // one box closes most of the view behind the wall
-        self.w.blinds.push(Obb::new(vec3(0.9, H * 1.9, -34.2), vec3(13.0, H * 1.85, 1.2), 0.0));
+        self.w.blinds.push(Obb::new(vec3(2.15, H * 1.9, -34.2), vec3(12.45, H * 1.85, 1.2), 0.0));
         // trees that took root up there
         for (name, k, x, y, z, s) in [("slim", 0, -1.4, 6.0, -33.6, 0.82), ("slim", 1, 8.9, 5.0, -33.4, 0.80), ("slim", 1, 6.2, 5.0, -34.4, 0.62), ("sapling", 0, -9.0, 4.0, -32.4, 1.5), ("sapling", 1, 11.3, 5.0, -32.0, 1.7)] {
             let id = self.fl.nth(name, k);

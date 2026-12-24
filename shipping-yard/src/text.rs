@@ -21,7 +21,6 @@ struct Canvas {
 impl Canvas {
     /// Draw `s` so its cap height spans `cap` pixels with baseline at `y`.
     /// `sx` stretches horizontally; returns the advance in pixels.
-    #[allow(clippy::too_many_arguments)]
     fn text(&mut self, f: &Font, s: &str, x: f32, y: f32, cap: f32, sx: f32, slope: f32, clip: (usize, usize, usize, usize)) -> f32 {
         let m = f.metrics('H', 100.0);
         let px = cap * 100.0 / m.height.max(1) as f32;

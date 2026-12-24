@@ -1,4 +1,4 @@
-//! Small deterministic RNG and noise used by every generator.
+//! Random numbers and noise for the generators, camera axes, and the numbers shared with the shaders.
 use glam::{Vec2, Vec3, vec2, vec3};
 use std::sync::LazyLock;
 

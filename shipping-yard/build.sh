@@ -5,8 +5,7 @@
 set -e
 cd "$(dirname "$0")"
 P=${1:-release}
-if [ "$P" = release ]; then cargo build --release --target wasm32-unknown-unknown --lib --no-default-features
-else cargo build --profile "$P" --target wasm32-unknown-unknown --lib --no-default-features; fi
+cargo build --profile "$P" --target wasm32-unknown-unknown --lib --no-default-features
 mkdir -p dist
 "${WASM_BINDGEN:-wasm-bindgen}" --target web --no-typescript --out-dir dist --out-name yard "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$P/overgrown_yard.wasm"
 if [ "$P" = release ] && command -v "${WASM_OPT:-wasm-opt}" >/dev/null; then

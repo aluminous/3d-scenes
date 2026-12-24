@@ -28,6 +28,8 @@ pub struct Pace {
     auto: bool,
     /// Richest tier to try.
     best: usize,
+    /// Tier the automatic choice had come to when the visitor last chose.
+    found: usize,
     step: usize,
     /// Smoothed time between frames.
     pub frame_ms: f32,
@@ -44,11 +46,14 @@ impl Pace {
     /// `guess` is the tier this card should manage, `pick` the visitor's choice if there is one.
     pub fn new(guess: usize, pick: Option<usize>) -> Self {
         let tier = pick.unwrap_or(guess);
-        Self { tier, auto: pick.is_none(), best: guess, step: [3, 4, 5][tier], frame_ms: 16.0, settle: 60, calm: 0, wait: SOON, raised: 9999 }
+        Self { tier, auto: pick.is_none(), best: guess, found: guess, step: [3, 4, 5][tier], frame_ms: 16.0, settle: 60, calm: 0, wait: SOON, raised: 9999 }
     }
     /// The visitor chose a tier, or left it to the card again.
     pub fn choose(&mut self, guess: usize, pick: Option<usize>) {
-        self.tier = pick.unwrap_or(guess);
+        if self.auto {
+            self.found = self.tier;
+        }
+        self.tier = pick.unwrap_or(self.found);
         (self.auto, self.best) = (pick.is_none(), guess);
         self.step = self.step.max(LEAST[self.tier]);
         (self.calm, self.wait) = (0, SOON);
@@ -107,7 +112,8 @@ impl Pace {
             } else {
                 return Change::None;
             }
-        } else if self.frame_ms < 17.6 && card.is_none_or(|c| c < 9.5) {
+        } else if self.frame_ms < card.map_or(17.6, |_| 21.2) && card.is_none_or(|c| c < 9.5) {
+            // a card known to be idle is on time at 48 pictures a second, too
             self.calm += 1;
             if self.step < TOP && self.calm >= self.wait {
                 self.step += 1;
@@ -145,10 +151,14 @@ mod tests {
 
     /// Run on a pretend card that needs `cost` ms for tier 2 at full resolution.
     fn run(p: &mut Pace, cost: f32, secs: f32, tells: bool) -> usize {
+        run_at(p, cost, secs, tells, 60.0)
+    }
+    fn run_at(p: &mut Pace, cost: f32, secs: f32, tells: bool, hz: f32) -> usize {
         let (mut t, mut changes) = (0.0, 0);
+        let beat = 1000.0 / hz;
         while t < secs * 1000.0 {
             let work = cost * [0.25, 0.5, 1.0][p.tier] * p.scale().powi(2).max(0.2);
-            let ms = (work / 16.7).ceil().max(1.0) * 16.7;
+            let ms = (work / beat).ceil().max(1.0) * beat;
             changes += (p.judge(ms, tells.then_some(work)) != Change::None) as usize;
             t += ms;
         }
@@ -180,6 +190,28 @@ mod tests {
         assert!(p.tier < 2);
         run(&mut p, 4.0, 90.0, true);
         assert_eq!((p.tier, p.step), (2, TOP));
+    }
+
+    #[test]
+    fn slower_screens_recover_as_well() {
+        for hz in [48.0, 50.0, 144.0] {
+            let mut p = Pace::new(2, None);
+            run_at(&mut p, 90.0, 10.0, true, hz);
+            run_at(&mut p, 4.0, 90.0, true, hz);
+            assert_eq!((p.tier, p.step), (2, TOP), "at {hz} Hz");
+        }
+    }
+
+    #[test]
+    fn auto_goes_back_to_where_it_stood() {
+        let mut p = Pace::new(2, None);
+        run(&mut p, 90.0, 30.0, true);
+        let found = p.tier;
+        assert!(found < 2);
+        p.choose(2, Some(2));
+        run(&mut p, 90.0, 2.0, true);
+        p.choose(2, None);
+        assert_eq!(p.tier, found);
     }
 
     #[test]

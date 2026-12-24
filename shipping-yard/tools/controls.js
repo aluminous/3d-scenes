@@ -82,6 +82,9 @@ async function desk(site, check) {
   a = await pose();
   await page.keyboard.down("ArrowUp"); await wait(700); await page.keyboard.up("ArrowUp");
   check("the arrows then walk again", apart(a, await pose()) > 0.5 && Math.abs(await hour() - set) < 0.01);
+  await page.focus("#hour"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
+  check("the slider also tells the hour to those who cannot see it", await hour() > set && await page.getAttribute("#hour", "aria-valuetext") === await page.locator("#now").innerText());
+  await page.focus("#view");
   await page.click("#clock"); await wait(1500);
   check("time passes when asked to", await hour() > set + 0.02);
   await page.click("#clock");
@@ -145,11 +148,19 @@ async function phone(site, check) {
   check("the stick goes away", !(await page.isVisible("#stick")));
 
   const before = await pose();
-  await touch("touchStart", [80, 520, 4], [120, 480, 5]);
-  for (let k = 1; k < 6; k++) await touch("touchMove", [80 - 8 * k, 520 + 8 * k, 4], [120 + 8 * k, 480 - 8 * k, 5]);
-  check("two fingers at once are a pinch, also at the lower left", !(await page.isVisible("#stick")));
-  await touch("touchEnd"); await wait(300);
+  for (const [order, l, r] of [["left", 4, 5], ["right", 7, 6]]) {
+    const at = (k) => [[80 - 8 * k, 520 + 8 * k, l], [120 + 8 * k, 480 - 8 * k, r]].sort((a, b) => a[2] - b[2]);
+    await touch("touchStart", at(0)[0]); await touch("touchStart", ...at(0));
+    for (let k = 1; k < 6; k++) await touch("touchMove", ...at(k));
+    check(`two fingers at once are a pinch, also at the lower left with the ${order} one first`, !(await page.isVisible("#stick")));
+    await touch("touchEnd"); await wait(300);
+  }
   check("and walk nowhere", apart(before, await pose()) < 0.05);
+  for (let k = 0; k < 6; k++) await touch(k ? "touchMove" : "touchStart", [340 - 16 * k, 300, 8]);
+  for (let k = 0; k < 6; k++) { await touch(k ? "touchMove" : "touchStart", [260 - 6 * k, 300, 8], [340 + 6 * k, 380, 9]); await wait(40); }
+  const held = await pose();
+  await touch("touchEnd"); await wait(500);
+  check("the view rests after a pinch", Math.abs((await pose())[3] - held[3]) < 0.01);
 
   const low = await pose(), up = await page.locator("#up").boundingBox();
   await touch("touchStart", [up.x + 20, up.y + 20, 3]); await wait(900); await touch("touchEnd");
@@ -190,8 +201,8 @@ async function link(site, check) {
 
 // When the page is updated while open, claude.ai hands its state from the old version to the new one.
 async function kept(site, check) {
-  const { page, errors, pose, hour, pressed } = await visit(site, { before: () => {
-    const data = { pose: [-6.0, 1.62, 3.0, 1.1, -0.1], hour: 20.5, rain: true };
+  const { page, errors, pose, hour, wait, pressed } = await visit(site, { before: () => {
+    const data = { pose: [-6.0, 1.62, 3.0, 1.1, -0.1], hour: 20.5, own: true, rain: true };
     window.claude = { hot: { data, snapshot(f) { window.state = f; } } };
   } });
   const a = await pose();
@@ -199,7 +210,11 @@ async function kept(site, check) {
   check("the hour stays", Math.abs(await hour() - 20.5) < 0.1);
   check("the rain stays", await pressed("#rain"));
   const s = await page.evaluate(() => state());
-  check("the state is plain data", s.pose.length === 5 && typeof s.hour === "number" && s.rain === true);
+  check("the state is plain data", s.pose.length === 5 && typeof s.hour === "number" && s.own === true && s.rain === true && s.clock === false);
+  await page.click('#spots [data-i="7"]'); await wait(200);
+  check("viewpoints still bring their own hour", Math.abs(await hour() - 18.1) < 0.1);
+  await page.click("#clock");
+  check("a running clock is handed on", await page.evaluate(() => state().clock) === true);
   check("no errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 }
 

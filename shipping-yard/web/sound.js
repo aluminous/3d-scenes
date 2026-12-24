@@ -63,7 +63,7 @@ export class Ambience {
     this.out.gain.setTargetAtTime(on ? 0.85 : 0, this.c.currentTime, on ? 0.8 : 0.15);
     if (!on) setTimeout(() => { if (!this.on) this.c.suspend(); }, 900);
   }
-  /** wind, rain, night, shelter in 0..1; call a few times a second. */
+  /** wind up to 1.75, rain, night and shelter up to 1; call a few times a second. */
   update(air) {
     if (!this.on) return;
     const [wind, rain, night, roof] = air, t = this.c.currentTime;
