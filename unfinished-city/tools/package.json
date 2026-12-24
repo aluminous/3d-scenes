@@ -1,0 +1,13 @@
+{
+  "name": "unfinished-city-tools",
+  "private": true,
+  "description": "Checks for The unfinished city: its pictures, its movement and its controls",
+  "scripts": {
+    "compare": "node compare.js",
+    "motion": "node motion.js",
+    "controls": "node controls.js"
+  },
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}
