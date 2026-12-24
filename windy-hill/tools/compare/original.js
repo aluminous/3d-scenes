@@ -1,6 +1,6 @@
 // Pictures of the WebGL page, to compare the Rust scene with.
 //   node original.js OUT_FOLDER name:key=value,key=value ...
-// Takes the same keys as `native` (place, hour, size, time, wind, travelled, turned, look, zoom, layer, clouds, blades, samples) and writes
+// Takes the same keys as `native` (see native/src/main.rs) and writes
 // OUT_FOLDER/name.png for each. With frames=N it also times N frames.
 const {chromium} = require('playwright'), fs = require('fs'), path = require('path');
 const page_ = 'file://' + path.resolve(__dirname, '../../index.html');
@@ -21,18 +21,22 @@ async function shoot(browser, shot) {
   await page.waitForFunction('window.__ready||/could not|needs/.test(document.getElementById("loadt")?.textContent||"")');
   const loaded = Date.now() - start;
   const state = {time: n('time', 20), wind: n('wind', .5), windT: n('travelled', 160), rot: n('turned', 0), layer: n('layer', 0), zoom: n('zoom', 1), zoomT: n('zoom', 1)};
-  const r = await page.evaluate(([state, yaw, pitch, step, frames]) => {
-    const {state: s, step: go, render, gl, paintClouds} = window.__w;
+  const pair = k => o[k] ? o[k].split('/').map(Number) : null;
+  const r = await page.evaluate(([state, yaw, pitch, step, frames, place, walk, point]) => {
+    const {state: s, step: go, render, gl, paintClouds, setView} = window.__w;
     const wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     Object.assign(s, state, {tour: false});
     s.off.y = s.off.ty = yaw; s.off.p = s.off.tp = pitch;
-    go(step);
+    if (place !== null) setView(place);
+    if (walk) s.keys = {w: +(walk[0] > 0), s: +(walk[0] < 0), d: +(walk[1] > 0), a: +(walk[1] < 0)};
+    if (point) { render(); document.getElementById('c').dispatchEvent(new PointerEvent('pointermove', {clientX: point[0]*innerWidth, clientY: point[1]*innerHeight})); }
+    for (let i = 0; i < Math.round(step*60); i++) go(1/60);
     const t = performance.now();
     render(); wait();
     const first = performance.now() - t, picture = document.getElementById('c').toDataURL('image/png'), times = [];
     for (let i = 0; i < frames; i++) { const t = performance.now(); go(1/60); paintClouds(2); render(); wait(); times.push(performance.now() - t); }
     return {error: gl.getError(), first, picture, times: times.sort((a, b) => a - b)};
-  }, [state, yaw, pitch, n('step', 0), n('frames', 0)]);
+  }, [state, yaw, pitch, n('step', 0), n('frames', 0), n('go', null), pair('walk'), pair('point')]);
   fs.writeFileSync(`${out}/${name}.png`, Buffer.from(r.picture.split(',')[1], 'base64'));
   console.log(`${name}: loaded in ${(loaded/1000).toFixed(1)} s, first frame ${r.first.toFixed(0)} ms${r.error ? ', GL error ' + r.error : ''}${r.times.length ? `, ${r.times.length} frames: ${r.times[r.times.length >> 1].toFixed(1)} ms each` : ''}`);
   await page.close();

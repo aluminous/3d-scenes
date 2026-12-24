@@ -1,0 +1,222 @@
+//! Windy hill on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
+use std::fmt::Display;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use wasm_bindgen::prelude::*;
+use wgpu::*;
+use windy_hill::views::VIEWS;
+use windy_hill::{Effort, Gpu, Scene, Steps};
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console)]
+    fn error(message: &str);
+}
+
+/// Puts the reason for a crash in the browser's console.
+#[wasm_bindgen(start)]
+fn start() {
+    std::panic::set_hook(Box::new(|p| error(&p.to_string())));
+}
+
+fn fail(e: impl Display) -> JsValue {
+    JsError::new(&e.to_string()).into()
+}
+
+#[wasm_bindgen]
+pub struct Hill {
+    scene: Scene,
+    surface: Surface<'static>,
+    config: SurfaceConfiguration,
+    lost: Arc<AtomicBool>,
+}
+
+#[wasm_bindgen]
+impl Hill {
+    /// Opens the canvas and makes the world; then call `prepare` until it returns 1. `clouds`: pixels round the painted sky.
+    /// `samples`: 1 or 4 to a pixel. `hour`: from 0 noon to 1 night; without one, the hour of that place.
+    pub async fn open(
+        canvas: web_sys::HtmlCanvasElement,
+        clouds: u32,
+        samples: u32,
+        place: usize,
+        hour: Option<f64>,
+    ) -> Result<Hill, JsValue> {
+        let size = [canvas.width(), canvas.height()];
+        let mut d = InstanceDescriptor::new_without_display_handle();
+        d.backends = Backends::BROWSER_WEBGPU;
+        let instance = Instance::new(d);
+        let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
+        let options = RequestAdapterOptions {
+            power_preference: PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        };
+        let adapter = instance.request_adapter(&options).await.map_err(fail)?;
+        let limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let wanted = DeviceDescriptor { required_limits: limits, ..Default::default() };
+        let (device, queue) = adapter.request_device(&wanted).await.map_err(fail)?;
+        let lost = Arc::new(AtomicBool::new(false));
+        let gone = lost.clone();
+        device.set_device_lost_callback(move |why, message| {
+            gone.store(true, Ordering::Relaxed);
+            error(&format!("the graphics device is gone ({why:?}): {message}"));
+        });
+        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| error(&e.to_string())));
+
+        // the scene writes colors as the screen wants them
+        let formats = surface.get_capabilities(&adapter).formats;
+        let plain = formats.into_iter().find(|f| f.remove_srgb_suffix() == *f);
+        let mut config =
+            surface.get_default_config(&adapter, size[0], size[1]).ok_or_else(|| fail("no canvas format"))?;
+        config.format = plain.ok_or_else(|| fail("no plain canvas format"))?;
+        config.view_formats = vec![];
+        config.alpha_mode = CompositeAlphaMode::Opaque;
+        surface.configure(&device, &config);
+
+        let effort = Effort { panorama: clouds, tiles: 2, blades: 0.8, samples };
+        let gpu = Gpu { device, queue, timer: None };
+        let scene = Scene::new(gpu, config.format, effort, size, place.min(VIEWS.len() - 1), hour);
+        Ok(Hill { scene, surface, config, lost })
+    }
+
+    /// Paints a little of the first clouds. `done`: what it returned last time, from 0 to 1.
+    pub fn prepare(&mut self, done: f64) -> f64 {
+        self.scene.prepare(done)
+    }
+
+    /// Resolves when the graphics card has done all it was given.
+    pub fn settled(&self) -> js_sys::Promise {
+        js_sys::Promise::new(&mut |done, _| {
+            self.scene.gpu.queue.on_submitted_work_done(move || drop(done.call0(&JsValue::NULL)));
+        })
+    }
+
+    /// The browser has taken the graphics device away. Nothing is drawn any more.
+    pub fn lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+    }
+
+    /// To be called after the canvas has changed its size.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        (self.config.width, self.config.height) = (width, height);
+        self.surface.configure(&self.scene.gpu.device, &self.config);
+        self.scene.resize([width, height]);
+    }
+
+    /// Lets time pass.
+    pub fn step(&mut self, seconds: f64) {
+        self.scene.step(seconds);
+    }
+
+    pub fn draw(&mut self) {
+        use CurrentSurfaceTexture::{Suboptimal, Success};
+        if let Success(t) | Suboptimal(t) = self.surface.get_current_texture() {
+            self.scene.draw(&t.texture.create_view(&Default::default()));
+            self.scene.gpu.queue.present(t);
+        }
+    }
+
+    /// `tiles`: how many pieces of cloud to paint in a frame. `blades`: the share of the grass to draw.
+    pub fn effort(&mut self, tiles: u32, blades: f64) {
+        (self.scene.effort.tiles, self.scene.effort.blades) = (tiles, blades);
+    }
+
+    pub fn places() -> Vec<String> {
+        VIEWS.iter().map(|v| v.name.to_owned()).collect()
+    }
+
+    /// The place the visitor is at or on the way to.
+    #[wasm_bindgen(getter)]
+    pub fn place(&self) -> usize {
+        self.scene.visit.view
+    }
+
+    pub fn go(&mut self, place: usize) {
+        self.scene.go(place);
+    }
+
+    /// The hour that it is or soon will be.
+    #[wasm_bindgen(getter)]
+    pub fn hour(&self) -> f64 {
+        self.scene.air.hour_to()
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_hour(&mut self, hour: f64) {
+        self.scene.pick_hour(hour);
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_wind(&mut self, wind: f64) {
+        self.scene.air.wind = wind;
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_layer(&mut self, layer: u32) {
+        self.scene.layer = layer;
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn moves(&self) -> bool {
+        self.scene.air.moves
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_moves(&mut self, moves: bool) {
+        self.scene.air.moves = moves;
+    }
+
+    /// Whether the camera sways a little.
+    #[wasm_bindgen(setter)]
+    pub fn set_sways(&mut self, sways: bool) {
+        self.scene.air.sways = sways;
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_tour(&mut self, tour: bool) {
+        self.scene.visit.tour = tour;
+    }
+
+    /// How strong the wind is where the visitor stands, 0 to 1.
+    pub fn gust(&self) -> f64 {
+        self.scene.gust()
+    }
+
+    /// Which way the visitor walks: ahead and to the right, from -1 to 1.
+    pub fn walk(&mut self, ahead: f64, right: f64, run: bool) {
+        self.scene.visit.steps = Steps { ahead, right, run };
+    }
+
+    /// The view is dragged, by parts of the canvas's height.
+    pub fn drag(&mut self, right: f64, down: f64) {
+        self.scene.drag([right, down]);
+    }
+
+    pub fn zoom(&mut self, by: f64) {
+        self.scene.visit.magnify(by);
+    }
+
+    /// The pointer is here, from 0 to 1 from the upper left.
+    pub fn point(&mut self, x: f64, y: f64) {
+        self.scene.pointer = Some([x, y]);
+    }
+
+    /// The pointer has left.
+    pub fn unpoint(&mut self) {
+        self.scene.pointer = None;
+    }
+
+    /// For tests: seconds since the beginning, and how far the wind has travelled and the sky has turned.
+    pub fn at(&mut self, time: f64, travelled: f64, turned: f64) {
+        let air = &mut self.scene.air;
+        (air.time, air.travelled, air.turned) = (time, travelled, turned);
+    }
+
+    /// For tests: turns the head and zooms at once.
+    pub fn pose(&mut self, yaw: f64, pitch: f64, zoom: f64) {
+        let v = &mut self.scene.visit;
+        (v.turned, v.turn_to) = ([yaw, pitch], [yaw, pitch]);
+        (v.zoom, v.zoom_to) = (zoom, zoom);
+    }
+}

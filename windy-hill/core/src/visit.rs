@@ -145,6 +145,10 @@ impl Visit {
         Eye { at, right, up: cross(right, ahead), ahead, height, aspect }
     }
 
+    pub fn magnify(&mut self, by: f64) {
+        self.zoom_to = clamp(self.zoom_to * by, 0.8, 4.);
+    }
+
     /// Sets out for another place.
     pub fn go(&mut self, world: &World, view: usize) {
         let view = view.min(VIEWS.len() - 1);

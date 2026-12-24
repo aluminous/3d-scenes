@@ -5,14 +5,15 @@
 //! writes OUT_FOLDER/name.png for each. The keys, all of them optional:
 //!
 //!     place=0  hour=0.3  size=1280x720  time=20  wind=0.5  travelled=160  turned=0  look=0/0  zoom=1  layer=0
-//!     clouds=3072  blades=0.8  samples=4  step=0  frames=0
+//!     go=5  walk=1/0  point=0.5/0.8  step=0  clouds=3072  blades=0.8  samples=4  frames=0
 //!
 //! `hour` runs from 0 noon to 1 night; without it each place has its own. `step`: seconds that pass before the picture is taken.
-//! `frames`: how many to time after that. `clouds` and `samples` count only in the first picture.
+//! In that time the visitor sets out for place `go`, or walks ahead and to the right, and the pointer is at `point`, from the upper
+//! left. `frames`: how many to time after that. `clouds` and `samples` count only in the first picture.
 use std::collections::HashMap;
 use std::time::Instant;
 use wgpu::*;
-use windy_hill::{Effort, Gpu, Scene, Timer};
+use windy_hill::{Effort, Gpu, Scene, Steps, Timer};
 
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
@@ -111,7 +112,15 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         wait(&scene.gpu.device);
         [told, start.elapsed()].map(|t| t.as_secs_f64() * 1e3)
     };
-    scene.step(shot.number("step", 0.));
+    if shot.0.contains_key("go") {
+        scene.go(shot.number("go", 0.) as usize);
+    }
+    let [ahead, right] = shot.pair("walk", '/', [0.; 2]);
+    scene.visit.steps = Steps { ahead, right, run: false };
+    scene.pointer = shot.0.contains_key("point").then(|| shot.pair("point", '/', [0.; 2]));
+    for _ in 0..(shot.number("step", 0.) * 60.).round() as usize {
+        scene.step(1. / 60.);
+    }
     let first = frame(scene)[1];
     save(path, &scene.gpu, &target);
     let mut report = format!("clouds {painted:.1} s, first frame {first:.0} ms");
@@ -152,6 +161,7 @@ async fn open() -> (Gpu, String) {
     let required_features = adapter.features() & Features::TIMESTAMP_QUERY;
     let wanted = DeviceDescriptor { required_limits, required_features, ..Default::default() };
     let (device, queue) = adapter.request_device(&wanted).await.expect("no graphics device");
+    device.set_device_lost_callback(|why, message| eprintln!("the graphics device is gone ({why:?}): {message}"));
     let timer = (!required_features.is_empty()).then(|| Timer::new(&device));
     (Gpu { device, queue, timer }, adapter.get_info().name)
 }

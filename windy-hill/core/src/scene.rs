@@ -24,7 +24,7 @@ use wgpu::*;
 pub struct Effort {
     /// Pixels in the panorama of clouds, all the way round.
     pub panorama: u32,
-    /// Tiles of it painted in a frame.
+    /// Tiles of it painted in a frame. 0: the clouds stay as they are.
     pub tiles: u32,
     /// Share of the blades of grass that are drawn.
     pub blades: f64,
@@ -47,7 +47,9 @@ pub struct Air {
     pub turned: f64,
     /// The hour, from 0 noon to 1 night, and where it is going.
     pub hour: f64,
-    pub hour_to: f64,
+    hour_to: f64,
+    /// Each place has its hour, until the visitor picks one.
+    picked: bool,
 }
 
 /// Where grass or water was touched.
@@ -76,6 +78,9 @@ const PAGE: u32 = 0;
 const MIRROR: u32 = 1;
 const SHADE: [u32; 2] = [2, 3];
 
+/// Which way it blows.
+const WIND: [f64; 2] = [0.86, -0.51];
+
 /// The most tiles of grass, flowers and paving there can be round the camera.
 const MOST_TILES: usize = 2048;
 
@@ -101,8 +106,6 @@ pub struct Scene {
     paved: Paved,
     crops: Crops,
     touches: Touches,
-    /// The camera of the last frame.
-    eye: Option<Eye>,
     frames: Buffer,
     copies: Stream,
     tiles: Buffer,
@@ -182,6 +185,13 @@ struct Shown {
     palette: Palette,
 }
 
+impl Air {
+    /// The hour that it is or soon will be.
+    pub fn hour_to(&self) -> f64 {
+        self.hour_to
+    }
+}
+
 impl Scene {
     /// Makes everything but the clouds: call [`Scene::prepare`] until it returns 1. `view`: where to begin. `hour`: from 0 noon
     /// to 1 night; without one, the hour of that place.
@@ -216,7 +226,17 @@ impl Scene {
         let hour = hour.unwrap_or(VIEWS[view].tod);
         Self {
             visit: Visit::new(&world, view),
-            air: Air { moves: true, sways: true, time: 0., wind: 0.5, travelled: 0., turned: 0., hour, hour_to: hour },
+            air: Air {
+                moves: true,
+                sways: true,
+                time: 0.,
+                wind: 0.5,
+                travelled: 0.,
+                turned: 0.,
+                hour,
+                hour_to: hour,
+                picked: false,
+            },
             layer: 0,
             pointer: None,
             effort,
@@ -224,7 +244,6 @@ impl Scene {
             paved: Paved::new(&world.paths),
             crops: Crops::default(),
             touches: Touches::default(),
-            eye: None,
             copies: Stream::new(&gpu, "copies", 1 << 16),
             blooms: Stream::new(&gpu, "blooms", 1 << 16),
             birds: Stream::new(&gpu, "birds", 1 << 12),
@@ -253,7 +272,8 @@ impl Scene {
     pub fn begin(&mut self, view: usize, hour: Option<f64>) {
         let hour = hour.unwrap_or(VIEWS[view].tod);
         self.visit = Visit::new(&self.world, view);
-        (self.air.hour, self.air.hour_to) = (hour, hour);
+        (self.air.hour, self.air.hour_to, self.air.picked) = (hour, hour, false);
+        self.touches = Touches::default();
         self.panorama.restart();
         // both shadow maps are out of date
         self.tick = 0;
@@ -269,6 +289,58 @@ impl Scene {
         self.panorama.paint(&self.gpu, &mut encoder, panorama::MOST, light, self.air.turned, rise);
         self.gpu.submit(encoder);
         (done + f64::from(panorama::MOST) / ALL).min(1.)
+    }
+
+    /// Sets out for another place.
+    pub fn go(&mut self, view: usize) {
+        self.visit.go(&self.world, view);
+        self.keep_hour();
+    }
+
+    /// Picks an hour. From now on it no longer depends on the place.
+    pub fn pick_hour(&mut self, hour: f64) {
+        self.air.picked = true;
+        self.pass_to(clamp(hour, 0., 1.));
+    }
+
+    /// Turns the head as the view is dragged, by parts of the page's height.
+    pub fn drag(&mut self, [right, down]: [f64; 2]) {
+        let height = self.eye().height;
+        let [yaw, pitch] = &mut self.visit.turn_to;
+        *yaw -= right * height;
+        *pitch = clamp(*pitch + down * height, -1., 0.8);
+    }
+
+    /// How strong the wind is where the visitor is, 0 to 1. It comes in gusts.
+    pub fn gust(&self) -> f64 {
+        let ([x, _, z], Air { wind, travelled, .. }) = (self.visit.pose.at, &self.air);
+        let air = fbm((x - travelled * WIND[0]) / 34., (z - travelled * WIND[1]) / 34., 3, 3);
+        if self.air.moves {
+            wind * sstep(0.4, 0.7, air)
+        } else {
+            0.
+        }
+    }
+
+    /// The hour comes with the place.
+    fn keep_hour(&mut self) {
+        if !self.air.picked {
+            self.pass_to(VIEWS[self.visit.view].tod);
+        }
+    }
+
+    /// Lets the hours pass until this one. The clouds are painted faster then, because their light changes.
+    fn pass_to(&mut self, hour: f64) {
+        if hour != self.air.hour_to {
+            self.air.hour_to = hour;
+            self.panorama.hurry = 3;
+        }
+    }
+
+    /// What the visitor sees now.
+    fn eye(&self) -> Eye {
+        let [w, h] = self.page.size.map(f64::from);
+        self.visit.eye((self.air.sways && self.air.moves).then_some(self.air.time), w / h)
     }
 
     pub fn size(&self) -> [u32; 2] {
@@ -296,17 +368,22 @@ impl Scene {
         if (air.hour - air.hour_to).abs() < 0.0005 {
             air.hour = air.hour_to;
         }
+        let view = self.visit.view;
         self.visit.step(&self.world, dt, air.moves);
+        if self.visit.view != view {
+            self.keep_hour();
+        }
         self.stir(dt);
     }
 
     /// Parts the grass, or stirs the water, where the pointer is.
     fn stir(&mut self, dt: f64) {
+        let eye = self.eye();
         let t = &mut self.touches;
         for mark in &mut t.marks {
             mark[2] *= (-dt * 1.5).exp() as f32;
         }
-        let (Some(pointer), Some(eye)) = (self.pointer, &self.eye) else { return };
+        let Some(pointer) = self.pointer else { return };
         let ahead = eye.through(pointer);
         let mut d = 0.5;
         for _ in 0..70 {
@@ -332,8 +409,8 @@ impl Scene {
     pub fn draw(&mut self, target: &TextureView) {
         let palette = palette(self.air.hour);
         let mut encoder = self.gpu.encoder("frame");
-        if self.air.moves || self.panorama.hurry > 0 {
-            let tiles = if self.panorama.hurry > 0 { (self.effort.tiles * 3).max(2) } else { self.effort.tiles };
+        if self.effort.tiles > 0 && (self.air.moves || self.panorama.hurry > 0) {
+            let tiles = if self.panorama.hurry > 0 { self.effort.tiles * 3 } else { self.effort.tiles };
             let rise = 26. * (0.35 + self.air.wind);
             self.panorama.paint(&self.gpu, &mut encoder, tiles, palette.dir, self.air.turned, rise);
         }
@@ -361,7 +438,7 @@ impl Scene {
         frame.up[3] = self.layer as f32;
         frame.sun = four(palette.dir, palette.night);
         frame.disc = four(palette.dir, palette.disc);
-        frame.wind = [0.86, -0.51, air.wind as f32, air.travelled as f32];
+        frame.wind = [WIND[0], WIND[1], air.wind, air.travelled].map(|v| v as f32);
         frame.misc = [NEAR, FAR, air.turned, first].map(|v| v as f32);
         let p = &palette;
         let [a, b, c, d, e] = p.cloud;
@@ -476,7 +553,6 @@ impl Scene {
         }
         self.page.print(gpu, &self.press, &mut encoder, &self.atlas.frame, rays > 0., sharp, target);
         gpu.submit(encoder);
-        self.eye = Some(eye);
     }
 
     fn darken(&self, pass: &mut RenderPass, frame: u32, list: &List) {
