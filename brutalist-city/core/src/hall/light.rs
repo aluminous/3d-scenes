@@ -16,7 +16,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 static SECTION: LazyLock<Section> = LazyLock::new(Section::solve);
 /// What is known about their walls, floors and ceilings, which are much the same in all of them.
 static WALLS: Mutex<Known> = Mutex::new(Known::with_hasher(BuildHasherDefault::new()));
-/// How many spots to remember. One hall has a few thousand.
+/// With more spots than this all of them are forgotten, and the next hall starts afresh. One hall has a few thousand.
 const MOST: usize = 30_000;
 
 pub fn bake(hall: Hall) -> Bake {

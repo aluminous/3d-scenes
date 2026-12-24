@@ -1,7 +1,7 @@
 // How somebody stands, walks or sits. Every corner of a figure hangs on one or two of its 23 bones, and the texture `poses` knows
 // how each of these is turned at 64 moments of every movement. The program puts the numbers of the skeleton in front of this
-// file: BONES, PHASES, CLIPS (how many movements there are), REST (the joints of the figure at rest), and ARM_X and ARM_Y (which
-// way its left arm points).
+// file: BONES, PHASES, CLIPS (how many movements there are), RIDE (the one of a cyclist), REST (the joints of the figure at rest),
+// and ARM_X and ARM_Y (which way its left arm points).
 
 // The bones that do more than to carry what hangs on them.
 const NECK = 3u;
@@ -131,7 +131,14 @@ fn posed(c: Corner, at: Moment) -> Placed {
 
 /// The corner relative to the camera, and the direction it faces.
 fn place_folk(c: Corner, at: Moment) -> Placed {
-    let placed = sized_and_turned(posed(c, at), c);
+    var figure = posed(c, at);
+    var slope = c.light.w;
+    if slope != 0.0 && c.extra.x != RIDE {
+        // on stairs people stay upright, and the foot ahead stands higher or lower than the one behind
+        figure.position.y += slope * figure.position.z * ease(0.90, 0.15, figure.position.y);
+        slope = 0.0;
+    }
+    let placed = sized_and_turned(figure, c, slope);
     return Placed(placed.position + c.place.xyz, placed.normal);
 }
 

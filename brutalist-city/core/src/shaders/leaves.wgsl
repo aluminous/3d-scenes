@@ -88,9 +88,10 @@ fn inner_leaves(s: ptr<function, Surface>, p: Spot) {
     let second = p.uv.yx / 0.29;
     let front = textureSampleGrad(leaves, cut_out, fract(first), BIRCH_LEAVES, p.uv_dx / 0.34, p.uv_dy / 0.34);
     let back = textureSampleGrad(leaves, cut_out, fract(second), BIRCH_LEAVES, p.uv_dx.yx / 0.29, p.uv_dy.yx / 0.29);
+    let far = ease(0.008, 0.05, p.pixel); // from there on single leaves run together
     var color = vec3f(0.020, 0.036, 0.011);
-    color = mix(color, vec3f(0.036, 0.070, 0.016) * (0.5 + back.r), ease(0.35, 0.65, back.a));
-    color = mix(color, vec3f(0.056, 0.105, 0.022) * (0.5 + front.r), ease(0.35, 0.65, front.a));
+    color = mix(color, vec3f(0.036, 0.070, 0.016) * (0.5 + back.r), mix(ease(0.35, 0.65, back.a), 0.3, far));
+    color = mix(color, vec3f(0.056, 0.105, 0.022) * (0.5 + front.r), mix(ease(0.35, 0.65, front.a), 0.3, far));
     (*s).color = color;
     (*s).roughness = 0.8;
     let sideways = normalize(cross(vec3f(0.02, 1.0, 0.03), (*s).normal));

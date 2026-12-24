@@ -290,8 +290,6 @@ vec3 gravel(vec2 q){
  vec4 M2=damp(q,3.),M=vn(mat2(.91,-.42,.42,.91)*q/4.3+(M2.xy-.5)*.28+23.),M0=vn(q/19.),g=vec4(.5,.5,.056,.81),sn=vec4(.5,.5,.5,1);Sto s=sto(M0,M,M2,2.);if(px<.4){float k=smoothstep(.2,.4,px);g=mix(two(uGrunge,3.,s),g,k);sn=mix(two(uStone,1.9,s),vec4(.5,.5,.5,.88),k);}
  vec3 al=mix(vec3(.15,.146,.138),vec3(.45,.437,.41),sn.b*sn.b*1.15)*(.72+.5*M.x);al=mix(al,al*vec3(1.05,.86,.70),M2.y*.5);G+=(sn.xy-.5)*2.9*fk(.13,px);C*=mix(1.,.45+.55*sn.a,fk(.13,px));
  float mo=smoothstep(.06,.66,(M0.x-.5)*1.3+(M.w-.5)*.8+(M2.z-.5)*.8+(g.r-.5)*1.1+(sn.a-.5)*.25);al=mix(al,mix(vec3(.050,.060,.026),vec3(.125,.125,.060),g.r),mo*.66);G*=1.-.6*mo;al*=1.-.34*smoothstep(-.1,.7,(M0.z-.5)*1.2+(M.z-.5)*.8+(M2.w-.5)*.5+(g.r-.5)*.9);Ro=.94;return al;}
-
-vec3 bark(){vec4 g=textureGrad(uGrunge,vec2(W.x*1.6,W.y*.5)+S*.13,Wx*1.6,Wy*.5),n=vn(vec2(W.x/.05,W.y/.35)+S);float f=smoothstep(.25,.7,g.g*.6+n.x*.5);G.x+=(n.y-.5)*1.4;C*=.55+.45*f;Ro=.95;return mix(vec3(.028,.022,.018),mix(vec3(.105,.088,.070),vec3(.11,.12,.075),n.z*g.r*1.3),f);}
 `;
 
 // ---------------------------------------------------------------- rooms behind the glass: a box traced per pixel, furnished, lit by one lamp that casts shadows
@@ -443,7 +441,7 @@ void main(){
  else if(m==7){al=asphalt(uv);ft=4.;}
  else if(m==8){al=vec3(.030,.062,.054);Ro=.03;ft=2.;}
  else if(m==9){em=(S<90.?vec3(1.,.52,.18):S<166.?vec3(1.,.7,.42):vec3(.72,.88,1.))*26.*uLamp;al=vec3(.5);}
- else if(m==10){bool tr=abs(N.y)<.8,gr=(fl&2)!=0;al=tr?bark():gr?grille():earth(W);ft=tr||gr?0.:4.;}
+ else if(m==10){bool gr=(fl&2)!=0;al=gr?grille():earth(W);ft=gr?0.:4.;}
  else if(m==11){al=gravel(W);}
  else if(m==12){}
  else if(m==13){ // back-lit slats, amber like the great windows of the fourth reference

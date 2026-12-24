@@ -70,46 +70,42 @@ struct Blade<'a> {
     angle: f64,
     /// Half its width.
     half: f64,
-    /// Points along it: how far out, how high.
-    curve: &'a [[f64; 2]],
+    /// Points along it from its foot on: how far out, how high, how open to the light, and how far it sways.
+    points: &'a [[f64; 4]],
     /// How much more than its slope it turns to the sky.
     lift: f64,
 }
 
 impl Blade<'_> {
-    /// Adds a card for each piece between two points. `light` gives the openness and the sway at the start and at the end of
-    /// a piece.
-    fn add(
-        &self,
-        kit: &mut Kit,
-        rng: &mut Rng,
-        leaf: Leaf,
-        detail: Detail,
-        light: impl Fn(usize) -> ([f64; 2], [f64; 2]),
-    ) {
+    /// Adds a card for each piece between two points. The light runs smoothly from one to the next.
+    fn add(&self, kit: &mut Kit, rng: &mut Rng, leaf: Leaf, detail: Detail) {
         let (sin, cos) = self.angle.sin_cos();
-        let pieces = self.curve.len() - 1;
-        for i in 0..pieces {
-            let (p, q) = (self.curve[i], self.curve[i + 1]);
-            let at = |[out, y]: [f64; 2], side: f64| {
-                v3(cos * out + sin * self.half * side, y, sin * out - cos * self.half * side)
-            };
+        let last = self.points.len() - 1;
+        let at = |[out, y, ..]: [f64; 4], side: f64| {
+            v3(cos * out + sin * self.half * side, y, sin * out - cos * self.half * side)
+        };
+        let facing = |i: usize| {
+            let (p, q) = (self.points[i.saturating_sub(1)], self.points[(i + 1).min(last)]);
             let rise = q[1] - p[1];
-            let ([open0, open1], [sway0, sway1]) = light(i);
+            unit(v3(-cos * rise, q[0] - p[0] + self.lift, -sin * rise))
+        };
+        let part = leaves::any_part(rng);
+        for i in 0..last {
+            let (p, q) = (self.points[i], self.points[i + 1]);
             let card = Card {
                 at: [at(p, 1.), at(p, -1.), at(q, -1.), at(q, 1.)],
-                facing: [unit(v3(-cos * rise, q[0] - p[0] + self.lift, -sin * rise)); 4],
-                uv: leaves::strip(i, pieces),
-                open: [open0, open0, open1, open1],
-                sway: [sway0, sway0, sway1, sway1],
+                facing: [facing(i), facing(i), facing(i + 1), facing(i + 1)],
+                uv: leaves::strip(i, last),
+                open: [p[2], p[2], q[2], q[2]],
+                sway: [p[3], p[3], q[3], q[3]],
                 size: 0.4,
             };
-            leaves::add(kit, rng, leaf, detail, card);
+            leaves::add_part(kit, part, leaf, detail, card);
         }
     }
 }
 
-/// The arc of a frond, up at first and then over: how far out, how high, how open and how much it sways, from its foot on.
+/// The arc of a frond a meter long: up at first and then over.
 const FROND: [[f64; 4]; 5] = [
     [0., 0., 0.3, 0.],
     [0.17, 0.3, 0.6, 0.04],
@@ -120,31 +116,37 @@ const FROND: [[f64; 4]; 5] = [
 
 pub fn fern(kit: &mut Kit, rng: &mut Rng, detail: Detail) {
     let (fronds, step) = if detail == Detail::Fine { (15, 1) } else { (6, 2) };
-    let arc: Vec<_> = FROND.iter().step_by(step).collect();
     for i in 0..fronds {
         let angle = f64::from(i) / f64::from(fronds) * TAU + rng.range(-0.3, 0.3);
         let l = rng.range(0.5, 0.85);
-        let curve: Vec<_> = arc.iter().map(|p| [p[0] * l, 0.05 + p[1] * l]).collect();
-        Blade { angle, half: l * 0.17, curve: &curve, lift: 0. }.add(kit, rng, Leaf::Fern, detail, |j| {
-            let (p, q) = (arc[j], arc[j + 1]);
-            ([p[2], q[2]], [p[3], q[3]])
-        });
+        let points: Vec<_> =
+            FROND.iter().step_by(step).map(|&[out, y, open, sway]| [out * l, 0.05 + y * l, open, sway]).collect();
+        Blade { angle, half: l * 0.17, points: &points, lift: 0. }.add(kit, rng, Leaf::Fern, detail);
     }
 }
 
+/// The arc of one of the long blades of a palm, a meter out and a meter up.
+const ARCH: [[f64; 4]; 7] = [
+    [0., 0., 0.35, 0.],
+    [0.1, 0.36, 0.5, 0.03],
+    [0.25, 0.66, 0.65, 0.07],
+    [0.45, 0.85, 0.8, 0.12],
+    [0.67, 0.88, 0.9, 0.18],
+    [0.86, 0.74, 1., 0.25],
+    [1., 0.52, 1., 0.32],
+];
+
 /// Long arching blades.
 pub fn palm(kit: &mut Kit, rng: &mut Rng, detail: Detail) {
-    let blades = if detail == Detail::Fine { 17 } else { 7 };
+    let (blades, step, scale) = if detail == Detail::Fine { (30, 1, 1.) } else { (12, 2, 1.7) };
     for i in 0..blades {
         let angle = f64::from(i) * 2.4 + rng.range(-0.2, 0.2);
         let l = rng.range(0.85, 1.35);
         let up = rng.range(0.55, 1.25);
-        let half = rng.range(0.10, 0.15);
-        let curve = &[[0.03, 0.1], [l * 0.32, 0.1 + up * 0.72], [l * 0.72, 0.1 + up * 0.86], [l, 0.1 + up * 0.55]];
-        Blade { angle, half, curve, lift: 0.15 }.add(kit, rng, Leaf::Palm, detail, |piece| {
-            let j = piece as f64;
-            ([0.35 + j * 0.25, 0.6 + j * 0.2], [j * 0.1, 0.1 + j * 0.1])
-        });
+        let half = rng.range(0.04, 0.06) * scale;
+        let points: Vec<_> =
+            ARCH.iter().step_by(step).map(|&[out, y, open, sway]| [out * l, 0.1 + y * up, open, sway]).collect();
+        Blade { angle, half, points: &points, lift: 0.15 }.add(kit, rng, Leaf::Palm, detail);
     }
 }
 

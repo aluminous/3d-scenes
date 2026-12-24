@@ -1,4 +1,4 @@
-// Ground that is not paved: lawns, trampled earth, gravel, water. And bark, which grows from it.
+// Ground that is not paved: lawns, beds, the iron grilles around trees, gravel, water.
 
 /// Patches of a meter or so: three sizes on grids turned different ways, so that none of them shows.
 fn patchwork(at: vec2f, salt: f32, pixel: f32) -> vec4f {
@@ -125,7 +125,9 @@ fn planted(p: Place) -> Surface {
     let cover = saturate(0.76 + (f.small.x - 0.5) * 2.0 + (clods.x - 0.5) * 0.6 + 0.3 * ease(0.35, 0.0, min(rim.x, rim.y)));
     for (var i = 0; i < 2; i++) { // the lower leaves, then those on top
         let leaf = strewn(p, select(0.32, 0.375, i == 1), f32(i) * 0.5);
-        let there = ease(0.40, 0.60, leaf.a * min(1.0, cover * 1.25));
+        let share = min(1.0, cover * 1.25);
+        // from afar single leaves run together. Then as much of the soil is covered as before, but evenly
+        let there = mix(ease(0.40, 0.60, leaf.a * share), 0.3 * share, ease(0.008, 0.05, p.pixel));
         let light = saturate(leaf.r + 0.4 * (f.small.z - 0.5));
         let green = mix(vec3f(0.032, 0.070, 0.020), vec3f(0.125, 0.190, 0.048), light) * select(0.55, 1.0, i == 1);
         s.color = mix(s.color, green, there);

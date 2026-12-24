@@ -66,9 +66,18 @@ pub fn square(middle: Vec3, right: Vec3, up: Vec3, half: f64) -> [Vec3; 4] {
     [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]].map(|[x, y]| middle + right * (x * half) + up * (y * half))
 }
 
-/// Adds a card. Which way round the picture is and its shade are left to chance.
+/// Which way round the picture on a card is, and its shade.
+pub fn any_part(rng: &mut Rng) -> u8 {
+    (rng.unit() * 256.) as u8
+}
+
+/// Adds a card with any part.
 pub fn add(kit: &mut Kit, rng: &mut Rng, leaf: Leaf, detail: Detail, card: Card) {
-    let part = (rng.unit() * 256.) as u8;
+    let part = any_part(rng);
+    add_part(kit, part, leaf, detail, card);
+}
+
+pub fn add_part(kit: &mut Kit, part: u8, leaf: Leaf, detail: Detail, card: Card) {
     let finish = Finish {
         size: [leaf.layer(detail), card.size],
         open: card.open,

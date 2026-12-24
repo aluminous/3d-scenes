@@ -12,9 +12,10 @@ pub(super) const ELDER: usize = 6;
 impl Life {
     /// Somebody new who goes along the street, on one side of it and one way: 1 or -1.
     pub(super) fn newcomer(&mut self, side: f64, way: f64, z: f64) -> Walker {
+        let wet = self.is_wet(z);
         let rng = &mut self.rng;
         let (r, luck) = (rng.unit(), rng.unit());
-        let (who, clip, items) = dress(r, luck, self.day.wet, self.day.cold);
+        let (who, clip, items) = dress(r, luck, wet, self.day.cold);
         // every other figure is a woman, a little shorter
         let size = rng.range(0.945, 1.045) * if who % 2 == 1 { 0.955 } else { 1. };
         let is_garden = |z| place(chunk(z)) == Place::Garden;

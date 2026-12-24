@@ -4,7 +4,7 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 
 | Step | State |
 | --- | --- |
-| Bugs of the original | looked for before and during the port, about 90 fixed, see below |
+| Bugs of the original | looked for before and during the port, about 95 fixed, see below |
 | Port: city, halls, things, vehicles, people, traffic, weather, renderer | done |
 | Numbers compared with the original (`tools/numbers.mjs`) | all the same, about 65 million values in seven sets |
 | Picture compared with the original (`tools/shots.txt`) | matched: 16 views differ by 0.3 to 1.1 of 255 on average. Since then it goes its own way on purpose, see "Beyond the original" |
@@ -68,7 +68,7 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 - City: finned facades with dashes of sky from below; about 1,800 pairs of faces that flickered in one another; pools and climbing blocks swallowed by lawns; street lamps on flyovers that pointed away from the road; parapets, stairs and planters without backs; light on one side of the halls that ran the wrong way round; three kinds of garden that could stop the page.
 - Shaders: every window in the halls showed a cafe, whatever the sign said; stray black or white pixels in windows; cracks in the road that cut gaps into others; powers of negative numbers, which some phones turn into black spots.
 - Page: after a slow spell it never got sharp again, on screens with 50 Hz or slightly more than 100 not at all.
-- Later: people and tables of cafes inside columns; the place one has just left mirrored in the ground for a moment; footprints in the snow that looked like a brown streak; a zip on the back of jackets; street lamps that all jumped at once when mist drew in; black holes in hedges; ferns like folded paper. Trees on the pavement stand in iron grilles instead of squares of mud.
+- Later: people and tables of cafes inside columns and shafts; the place one has just left mirrored in the ground for a moment; footprints in the snow that looked like a brown streak; a zip on the back of jackets; street lamps that all jumped at once when mist drew in; black holes in hedges; ferns and palms like folded paper; umbrellas left open inside the halls; people whose feet sank into the stairs there; white specks and fringes on the polished floor. Trees on the pavement stand in iron grilles instead of squares of mud.
 
 ## Next
 

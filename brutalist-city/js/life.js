@@ -143,7 +143,7 @@ export class Life {
 
   // ---------------------------------------------------------------- people on foot. o: metres from the middle of the street, z: along it, d: which way
   walker(side, d, z, there) {
-    const R = this.R, r = R(), q = R(), [who, clip, items] = dress(r, q, this.wet, this.cold), size = R.r(.945, 1.045) * ([1, 3, 5, 7, 9, 11].includes(who) ? .955 : 1.0), g = place(floor(z / L)) === 'garden' && place(floor((z + d * 70) / L)) === 'garden' && R.p(.45);
+    const R = this.R, r = R(), q = R(), [who, clip, items] = dress(r, q, this.rainsOn(z), this.cold), size = R.r(.945, 1.045) * ([1, 3, 5, 7, 9, 11].includes(who) ? .955 : 1.0), g = place(floor(z / L)) === 'garden' && place(floor((z + d * 70) / L)) === 'garden' && R.p(.45);
     const f = { who, clip, items, q, size, seed: R(), th: R(), side, d, z, u: R(), g, v0: PACE[clip] * sqrt(size) * R.r(.90, 1.10), ph: R(), mix: 0, look: 0, st: 'walk', shown: there, yaw: null, idle: CLIP.stand, w: 0, vo: 0, off: 0, turn: 0, open: 1 };
     f.v = f.v0; f.o = this.line(f); this.folk.push(f);
     // two who belong together, or somebody with a child
@@ -211,9 +211,11 @@ export class Life {
       }
     }
   }
-  // when the rain begins, umbrellas go up one after another, and when it stops they are put away again. Nobody does it right in front of the viewer
+  // not in a hall
+  rainsOn(z) { return this.wet && place(floor(z / L)) !== 'hall'; }
+  // when the rain begins, umbrellas go up one after another, and when it stops or in a hall they are put away again. Nobody does it right in front of the viewer
   umbrella(f, dt) {
-    const up = f.clip === CLIP.brolly, want = this.wet && f.q < .82; if (up === want) { f.turn = 0; if (f.open < 1) f.open = min(1, f.open + dt * 2); return; }
+    const up = f.clip === CLIP.brolly, want = this.rainsOn(f.z) && f.q < .82; if (up === want) { f.turn = 0; if (f.open < 1) f.open = min(1, f.open + dt * 2); return; }
     f.turn += dt; const D = hypot(f.z - this.cam[2], this.cam[1] - 1.5), away = f.shown < .05; if (!away && !(f.open < 1) && (f.turn < 1.5 + 13 * (f.seed * 17 % 1) || D < (f.turn > 25 ? 10 : 24))) return;
     if (!up) { f.had = [f.clip, f.items, f.v0]; f.clip = CLIP.brolly; f.items = ITEM.brolly; f.v0 = min(f.v0, PACE[CLIP.brolly] * 1.08); f.open = 0; return; }
     f.open = away ? 0 : f.open - dt * 1.8; if (f.open > 0) return; f.open = 1; if (f.had) [f.clip, f.items, f.v0] = f.had; else { [f.clip, f.items] = ways(f.who, f.seed * 7 % 1); f.v0 = PACE[f.clip] * sqrt(f.size) * (.9 + .2 * (f.seed * 23 % 1)); }
@@ -250,7 +252,7 @@ export class Life {
   }
 
   // ---------------------------------------------------------------- set routes that some chunks bring with them, and boats
-  stroller(h, x, y, z, yaw, v, t, dt, sky, lamp, mx, my, mz) { const [who, clip, items] = dress(h, h * 997 % 1, sky < 0 && this.wet, this.cold), size = .95 + .09 * (h * 313 % 1), S = STRIDE_OF[clip] * size; this.put(-1 - who, items, x, y, z, yaw, size, h * 61 % 1, 1, mod(v * t / S + h * 40, 1), sky, lamp, 1, 0, mx, my, mz, v * dt / S, clip, CLIP.stand, 0, .5 * sin(t * .3 + h * 90)); }
+  stroller(h, x, y, z, yaw, v, t, dt, sky, lamp, slope, mx, my, mz) { const [who, clip, items] = dress(h, h * 997 % 1, sky < 0 && this.wet, this.cold), size = .95 + .09 * (h * 313 % 1), S = STRIDE_OF[clip] * size; this.put(-1 - who, items, x, y, z, yaw, size, h * 61 % 1, 1, mod(v * t / S + h * 40, 1), sky, lamp, 1, slope, mx, my, mz, v * dt / S, clip, CLIP.stand, 0, .5 * sin(t * .3 + h * 90)); }
   routes(t, dt, E, meshes) {
     const z0 = this.z0; for (const m of meshes) {
       if (!m.ways || !m.ways.length || m.z0 > z0 + 460 || m.z0 < z0 - 140) continue;
@@ -265,7 +267,7 @@ export class Life {
           const R = .32, P = 2 * len + TAU * R, n = max(1, floor(P / S)); for (let k = 0; k < n; k++) {
             if (hash(k + seed * 1000, 37) > .60) continue; const q = ((k + hash(k, seed * 100 | 0) * .6) * P / n + v * t) % P, half = P / 2, u = q % half, back = q >= half, a = max(0, u - len) / R; let r = min(u, len) / len, turned = a, e = sin(a) * R, f = -cos(a) * R;
             if (back) { r = 1 - r; turned += PI; e = -e; f = -f; } const w = yaw + turned, up = a > 0 ? 0 : (back ? -1 : 1) * ay / len;
-            this.stroller(hash(k + seed * 777, 5), x0 + ax * r + sx * e + cz * f, y0 + ay * r, m.z0 + za + az * r + cz * e - sx * f, w, v, t, dt, sky, lamp, sin(w) * v * dt, up * v * dt, cos(w) * v * dt);
+            this.stroller(hash(k + seed * 777, 5), x0 + ax * r + sx * e + cz * f, y0 + ay * r, m.z0 + za + az * r + cz * e - sx * f, w, v, t, dt, sky, lamp, up * sat(max(0, min(u, len - u)) / .6), sin(w) * v * dt, up * v * dt, cos(w) * v * dt);
           }
         }
       }

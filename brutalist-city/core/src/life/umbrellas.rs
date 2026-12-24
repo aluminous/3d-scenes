@@ -1,15 +1,21 @@
-//! When the rain begins, umbrellas go up one after another, and when it stops they are put away again.
+//! When the rain begins, umbrellas go up one after another. When it stops, and in a hall, they are put away again.
 
 use super::Life;
 use super::crowd::Walker;
 use crate::clips::Clip;
+use crate::path::{Place, chunk, place};
 use crate::people::{item, ways};
 
 impl Life {
+    /// Whether it rains on whoever is at `z`.
+    pub(super) fn is_wet(&self, z: f64) -> bool {
+        self.day.wet && place(chunk(z)) != Place::Hall
+    }
+
     /// Nobody does it right in front of the camera.
     pub(super) fn mind_umbrella(&self, w: &mut Walker, dt: f64) {
         let has_one = w.clip == Clip::Brolly;
-        let wants_one = self.day.wet && w.luck < 0.82;
+        let wants_one = self.is_wet(w.z) && w.luck < 0.82;
         if has_one == wants_one {
             w.umbrella.urge = 0.;
             w.umbrella.open = (w.umbrella.open + dt * 2.).min(1.);

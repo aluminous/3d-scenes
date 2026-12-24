@@ -1,9 +1,9 @@
 //! People who walk along the galleries, and up and down the stairs.
 
-use super::decks::{DECKS, STAIR};
+use super::decks::{DECKS, STAIR, STEPS};
 use super::{EDGE, FLOOR, Hall, LEVEL};
 use crate::builder::{Builder, Way};
-use crate::math::{Rng, Vec3};
+use crate::math::{Rng, Vec3, v3};
 
 pub fn walkers(b: &mut Builder, rng: &mut Rng, hall: &Hall) {
     for side in [1., -1.] {
@@ -14,11 +14,18 @@ pub fn walkers(b: &mut Builder, rng: &mut Rng, hall: &Hall) {
         }
     }
     for deck in DECKS.iter().filter(|deck| deck.stair.is_some() && hall.holds(deck.z[0])) {
-        let foot = deck.z[0] - STAIR;
-        for (o, up) in [(1.2, true), (-1.2, false)] {
-            let ends = [hall.point(o, FLOOR, foot), hall.point(o, LEVEL[0], deck.z[0])];
-            route(b, ends, up, Pace { speed: 0.62, gap: 4.2, seed: rng.unit() }, [0.35, 0.3]);
+        hall.stand(b, [0., 0., deck.z[0] - STAIR], 0.);
+        // that much before the first step the line up begins to run along the treads, and nobody sinks into them
+        let start = -0.9 * STAIR / f64::from(STEPS);
+        for (x, up) in [(1.2, true), (-1.2, false)] {
+            let (foot, top) = (v3(x, FLOOR, start), v3(x, LEVEL[0], start + STAIR));
+            let (from, to) = if up { (foot, top) } else { (top, foot) };
+            b.way(true, from, to, 0.62, 4.2, rng.unit());
+            if let Some(way) = b.ways.last_mut() {
+                way.light = [0.35, 0.3];
+            }
         }
+        b.pop();
     }
 }
 

@@ -50,6 +50,14 @@ function tree(k, sp, seed, lod) {
 // cards round a centre: the building block of small plants
 function leaves(k, R, n, layer, f) { for (let i = 0; i < n; i++) { const c = f(i / n, i); k.n4(c.p, c.n, c.u || [[0, 0], [1, 0], [1, 1], [0, 1]], M.LEAF, floor(R() * 256), { a: c.a || [.35, .35, 1, 1], sway: c.s || [0, 0, .3, .3], w: layer, h: c.h || .3 }); } }
 const upright = (x, y, z, a, w, h, tilt = 0) => { const c = cos(a), s = sin(a), o = tilt * h; return { p: [[x - c * w, y, z - s * w], [x + c * w, y, z + s * w], [x + c * w - s * o, y + h, z + s * w + c * o], [x - c * w - s * o, y + h, z - s * w + c * o]], n: Array(4).fill(unit([-s * tilt, .9, c * tilt])) }; };
+// a frond or a long leaf that bends over as it goes out, w half its width. For each point along it: how far out, how high, how open to the light, how far it sways
+function blade(k, R, a, w, q, layer, lift) {
+  const c = cos(a), s = sin(a), m = q.length - 1, id = floor(R() * 256), at = (p, x) => [c * p[0] + s * w * x, p[1], s * p[0] - c * w * x];
+  const n = q.map((p, i) => { const u = q[max(0, i - 1)], v = q[min(m, i + 1)], y = v[1] - u[1]; return unit([-c * y, v[0] - u[0] + lift, -s * y]); });
+  for (let i = 0; i < m; i++) { const p = q[i], r = q[i + 1]; k.n4([at(p, 1), at(p, -1), at(r, -1), at(r, 1)], [n[i], n[i], n[i + 1], n[i + 1]], [[0, i / m], [1, i / m], [1, (i + 1) / m], [0, (i + 1) / m]], M.LEAF, id, { a: [p[2], p[2], r[2], r[2]], sway: [p[3], p[3], r[3], r[3]], w: layer, h: .4 }); }
+}
+const FROND = [[0, 0, .3, 0], [.17, .3, .6, .04], [.42, .5, .85, .12], [.72, .55, .95, .22], [1, .44, 1, .35]];
+const ARCH = [[0, 0, .35, 0], [.1, .36, .5, .03], [.25, .66, .65, .07], [.45, .85, .8, .12], [.67, .88, .9, .18], [.86, .74, 1, .25], [1, .52, 1, .32]];
 const PLANTS = {
   bush(k, R, lod) { k.rings([[-.05, .46], [.28, .50], [.52, .34], [.62, .02]], lod ? 6 : 9, M.LEAF, 0, { w: -1 }); leaves(k, R, lod ? 26 : 96, far(R.p(.5) ? 0 : 1, lod), () => { const z = R.r(-.1, 1), a = R() * TAU, r = sqrt(1 - z * z), d = [cos(a) * r, z, sin(a) * r], c = [d[0] * .62, .1 + d[1] * .62, d[2] * .62], g = unit(mad(d, [R() - .5, R() - .5, R() - .5], .9)), s = R.r(.14, .22) * (lod ? 1.9 : 1); const rt = unit(cross([0, 1, .01], g)), up = cross(g, rt); return { p: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [0, 1, 2].map(q => c[q] + rt[q] * x * s + up[q] * y * s)), n: Array(4).fill(unit([d[0], d[1] + .3, d[2]])), a: Array(4).fill(.45 + .5 * z), s: Array(4).fill(.12) }; }); },
   hedge(k, R, lod) { // clipped, two metres long, a metre high
@@ -59,10 +67,7 @@ const PLANTS = {
     for (const [d, m, x, y, [nx, ny]] of [[[0, 1, 0], [0, .95, 0], X, Z, top], [[0, .15, 1], [0, .5, .35], X, Y, side], [[0, .15, -1], [0, .5, -.35], X, Y, side], [[1, .15, 0], [.98, .5, 0], Z, Y, end], [[-1, .15, 0], [-.98, .5, 0], Z, Y, end]])
       leaves(k, R, nx * ny, 1, (t, i) => { const u = 2 * (i % nx + R()) / nx - 1, v = 2 * (floor(i / nx) + R()) / ny - 1, c = mad(mad(m, x, u), y, v), s = R.r(.13, .19) * (lod ? 1.8 : 1), g = unit(mad(d, [R() - .5, R() - .5, R() - .5], .8)), rt = unit(cross([.01, 1, .02], g)), up = cross(g, rt), o = .5 + .5 * c[1]; return { p: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [0, 1, 2].map(q => c[q] + rt[q] * x * s + up[q] * y * s)), n: Array(4).fill(unit(mad(d, [0, 1, 0], .3))), a: [o, o, o, o], s: [0, 0, 0, 0] }; });
   },
-  fern(k, R, lod) { // each frond goes up at first and then over in an arc: how far out, how high, how open, how much it sways
-    const n = lod ? 6 : 15, arc = [[0, 0, .3, 0], [.17, .3, .6, .04], [.42, .5, .85, .12], [.72, .55, .95, .22], [1, .44, 1, .35]].filter((p, j) => !lod || j % 2 === 0), m = arc.length - 1;
-    for (let i = 0; i < n; i++) { const a = i / n * TAU + R.r(-.3, .3), L = R.r(.5, .85), c = cos(a), s = sin(a), w = L * .17; for (let j = 0; j < m; j++) { const [P, Q] = [arc[j], arc[j + 1]], p = [P[0] * L, .05 + P[1] * L], q = [Q[0] * L, .05 + Q[1] * L], n0 = unit([-c * (q[1] - p[1]), q[0] - p[0], -s * (q[1] - p[1])]); k.n4([[c * p[0] + s * w, p[1], s * p[0] - c * w], [c * p[0] - s * w, p[1], s * p[0] + c * w], [c * q[0] - s * w, q[1], s * q[0] + c * w], [c * q[0] + s * w, q[1], s * q[0] - c * w]], Array(4).fill(n0), [[0, j / m], [1, j / m], [1, (j + 1) / m], [0, (j + 1) / m]], M.LEAF, floor(R() * 256), { a: [P[2], P[2], Q[2], Q[2]], sway: [P[3], P[3], Q[3], Q[3]], w: 3, h: .4 }); } }
-  },
+  fern(k, R, lod) { const n = lod ? 6 : 15; for (let i = 0; i < n; i++) { const a = i / n * TAU + R.r(-.3, .3), L = R.r(.5, .85); blade(k, R, a, L * .17, FROND.filter((p, j) => !lod || j % 2 === 0).map(p => [p[0] * L, .05 + p[1] * L, p[2], p[3]]), 3, 0); } },
   grass(k, R, lod) { leaves(k, R, lod ? 4 : 9, 6, (t, i) => { const a = i * 1.1 + R.r(-.4, .4), r = R() * .22; return { ...upright(cos(a * 3) * r, 0, sin(a * 3) * r, a, R.r(.34, .5), R.r(.75, 1.15), R.r(-.25, .25)), s: [0, 0, .75, .75] }; }); },
   flowers(k, R, lod) { leaves(k, R, lod ? 6 : 16, 8, (t, i) => { const a = R() * TAU, r = sqrt(R()) * .5; return { ...upright(cos(a) * r, 0, sin(a) * r, R() * PI, .3, R.r(.38, .58), R.r(-.3, .3)), s: [0, 0, .25, .25] }; }); },
   // hangs over an edge that runs along x, falling towards +z
@@ -71,7 +76,7 @@ const PLANTS = {
     leaves(k, R, lod ? 7 : 22, far(0, lod), () => { const a = R() * TAU, s = R.r(.13, .22) * (lod ? 1.6 : 1), c = [R.r(-.9, .9), R.r(.02, .26), R.r(-.16, .12)], g = unit([R() - .5, R.r(.2, 1), R.r(-.3, .8)]), rt = unit(cross([cos(a), .2, sin(a)], g)), up = cross(g, rt); return { p: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [0, 1, 2].map(q => c[q] + rt[q] * x * s + up[q] * y * s)), n: Array(4).fill(unit([g[0] * .5, 1, g[2] * .6 + .2])), a: Array(4).fill(.55 + c[1] * 1.6) }; });
   },
   // long arching blades, as beside the gallery in the second interior picture
-  palm(k, R, lod) { const n = lod ? 7 : 17; for (let i = 0; i < n; i++) { const a = i * 2.4 + R.r(-.2, .2), L = R.r(.85, 1.35), up = R.r(.55, 1.25), c = cos(a), s = sin(a), w = R.r(.10, .15), r = [[.03, .1], [L * .32, .1 + up * .72], [L * .72, .1 + up * .86], [L, .1 + up * .55]]; for (let j = 0; j < 3; j++) { const p = r[j], q = r[j + 1], n0 = unit([-c * (q[1] - p[1]), q[0] - p[0] + .15, -s * (q[1] - p[1])]); k.n4([[c * p[0] + s * w, p[1], s * p[0] - c * w], [c * p[0] - s * w, p[1], s * p[0] + c * w], [c * q[0] - s * w, q[1], s * q[0] + c * w], [c * q[0] + s * w, q[1], s * q[0] - c * w]], Array(4).fill(n0), [[0, j / 3], [1, j / 3], [1, (j + 1) / 3], [0, (j + 1) / 3]], M.LEAF, floor(R() * 256), { a: [.35 + j * .25, .35 + j * .25, .6 + j * .2, .6 + j * .2], sway: [j * .1, j * .1, .1 + j * .1, .1 + j * .1], w: 7, h: .4 }); } } },
+  palm(k, R, lod) { const n = lod ? 12 : 30; for (let i = 0; i < n; i++) { const a = i * 2.4 + R.r(-.2, .2), L = R.r(.85, 1.35), up = R.r(.55, 1.25), w = R.r(.04, .06) * (lod ? 1.7 : 1); blade(k, R, a, w, ARCH.filter((p, j) => !lod || j % 2 === 0).map(p => [p[0] * L, .1 + p[1] * up, p[2], p[3]]), 7, .15); } },
 };
 
 // ------------------------------------------------------------------ furniture and street things. Cloth parts from 10 up have fixed colours

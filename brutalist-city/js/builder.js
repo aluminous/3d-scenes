@@ -54,9 +54,11 @@ export class Builder {
     const X = this.ox + x * this.c + z * this.s, Y = this.oy + y, Z = this.oz - x * this.s + z * this.c, l = this.bake ? this.bake(X, Y + 0.9 * size, Z, 0, 1, 0, 1) : [-1, 0];
     this.props.push(kind, X, Y, Z, yaw + Math.atan2(this.s, this.c), size, seed, tall, l[0], l[1]);
   }
-  // take away the things and people on the ground between these bounds: something else stands there now
-  clear(x0, x1, z0, z1) {
-    const stays = (X, Y, Z) => { const u = X - this.ox, v = Z - this.oz, x = u * this.c - v * this.s, z = u * this.s + v * this.c; return Y - this.oy > 3 || x < x0 || x > x1 || z < z0 || z > z1; };
+  // take away the things and people on the ground between these bounds, where something else stands now, and also the chairs of every table that goes, with whoever sits there. table: the number of its kind
+  clear(x0, x1, z0, z1, table) {
+    const from = (X, Y, Z) => { const u = X - this.ox, v = Z - this.oz; return [u * this.c - v * this.s, Y - this.oy, u * this.s + v * this.c]; }, between = ([x, y, z]) => y <= 3 && x >= x0 && x <= x1 && z >= z0 && z <= z1;
+    const tables = []; for (let k = 0; k < this.props.length; k += 10) if (this.props[k] === table) { const p = from(...this.props.slice(k + 1, k + 4)); if (between(p)) tables.push(p); }
+    const stays = (X, Y, Z) => { const p = from(X, Y, Z); return !between(p) && !tables.some(t => p[1] <= 3 && Math.hypot(p[0] - t[0], p[2] - t[2]) < .8); };
     const sift = (list, n, i) => { let to = 0; for (let k = 0; k < list.length; k += n) if (stays(list[k + i], list[k + i + 1], list[k + i + 2])) for (let j = 0; j < n; j++) list[to++] = list[k + j]; list.length = to; };
     sift(this.props, 10, 1); sift(this.folk, 12, 3);
   }

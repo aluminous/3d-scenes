@@ -42,6 +42,7 @@ pub fn build(b: &mut Builder, rng: &mut Rng, lot: Lot, style: &Style) {
         let mat = rng.pick(&[M::Board, M::Rib]);
         let skin = paneled(STANDING, half * 2., FLOOR);
         b.block([x - half, 0., -3.], [x + half, height, front], mat, rng.unit(), skin);
+        b.clear([x - half - 1.5, x + half + 1.5], [-3., front + 0.95]);
     }
 }
 

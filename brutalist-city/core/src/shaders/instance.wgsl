@@ -34,14 +34,14 @@ fn pitch(angle: f32) -> mat3x3f {
     return mat3x3f(1.0, 0.0, 0.0, 0.0, c, -s, 0.0, s, c);
 }
 
-/// Gives a corner the size of its copy and turns it to where that faces. All that is left is to add `place`.
-fn sized_and_turned(at: Placed, c: Corner) -> Placed {
+/// Gives a corner the size of its copy and turns it to where that faces, `slope` upward. All that is left is to add `place`.
+fn sized_and_turned(at: Placed, c: Corner, slope: f32) -> Placed {
     var p = at.position * (vec3f(1.0, c.shape.z, 1.0) * c.shape.x);
     var n = at.normal;
-    if c.light.w != 0.0 { // on a slope
-        let slope = pitch(c.light.w);
-        p = slope * p;
-        n = slope * n;
+    if slope != 0.0 {
+        let tilt = pitch(slope);
+        p = tilt * p;
+        n = tilt * n;
     }
     let turn = yaw(c.place.w);
     return Placed(turn * p, turn * n);

@@ -291,14 +291,17 @@ fn reflected(p: vec3f, r: vec3f, m: Surface, turn: f32) -> vec3f {
     }
     var beyond = vec3f(0.0);
     if share < 1.0 {
-        if m.indoors {
-            beyond = sky_light(vec3f(0.0, 1.0, 0.0)) * frame.ambient * 0.10 + frame.lamp_indoors * 0.10;
+        if m.indoors { // walls about as light as this place
+            beyond = sky_light(vec3f(0.0, 1.0, 0.0)) * frame.ambient * m.sky_indoors * 0.3 + frame.lamp_indoors * 0.10;
         } else {
             beyond = seen_beyond(p, r, m.roughness, turn);
         }
     }
     if share > 0.0 {
-        return mix(beyond, min(textureSampleLevel(history, clamped, uv, 0.0).rgb, vec3f(40.0)), share);
+        // the few rays that happen to meet a lamp in the ceiling would show as specks on the floor
+        let most = select(40.0, mix(40.0, 0.8 * frame.lamp_indoors.r, ease(0.05, 0.20, m.roughness)), m.indoors);
+        let seen = textureSampleLevel(history, clamped, uv, 0.0).rgb;
+        return mix(beyond, seen * min(1.0, most / max(max(seen.r, seen.g), max(seen.b, 1e-4))), share);
     }
     return beyond;
 }

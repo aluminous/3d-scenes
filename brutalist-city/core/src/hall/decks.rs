@@ -21,8 +21,9 @@ pub const DECKS: [Deck; 4] = [
     Deck { z: [78., 82.], story: 2, stair: None },
 ];
 
-/// How long a stair is, seen from above, and how thick its parapets are.
+/// How long a stair is, seen from above, how many steps it has, and how thick its parapets are.
 pub const STAIR: f64 = 11.2;
+pub const STEPS: i32 = 26;
 const PARAPET_THICK: f64 = 0.32;
 
 pub fn decks(b: &mut Builder, rng: &mut Rng, hall: &Hall) {
@@ -115,7 +116,6 @@ impl Deck {
 
 /// From the floor up to the first gallery, between two solid parapets. `half` is half its width.
 fn stair(b: &mut Builder, half: f64) {
-    const STEPS: i32 = 26;
     let tread = STAIR / f64::from(STEPS);
     let riser = (LEVEL[0] - FLOOR) / f64::from(STEPS);
     let w = 2. * half;

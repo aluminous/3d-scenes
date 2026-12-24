@@ -107,9 +107,11 @@ impl Life {
             let yaw = line.yaw + turned + back;
             let aside = v3(-yaw.cos(), 0., yaw.sin()) * TURN;
             let climb = if turned > 0. { 0. } else { line.along.y / line.length * if is_back { -1. } else { 1. } };
+            let to_the_end = there.min(line.length - there).max(0.);
             let sight = Sight {
                 at: line.at(share) + aside,
                 yaw,
+                pitch: climb * sat(to_the_end / 0.6),
                 light: way.light,
                 moved: v3(yaw.sin(), climb, yaw.cos()) * way.speed * now.dt,
                 ..SIGHT

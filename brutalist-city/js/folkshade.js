@@ -2,7 +2,7 @@
 // made in gait.js; the fragment shader paints skin, faces and clothes by where a point lies on the
 // figure at rest, so that a button stays a button whatever the arm is doing.
 import { HEAD, VN } from './bake.js';
-import { BONES, PHASES, CLIPS, REST, J } from './gait.js';
+import { BONES, PHASES, CLIPS, CLIP, REST, J } from './gait.js';
 
 const AD = J.armDir, N = Object.keys(CLIPS).length, f3 = v => `vec3(${v.map(c => c.toFixed(4)).join(',')})`;
 const PLACE = `
@@ -28,8 +28,10 @@ void bone(int b,float u,float t,inout vec3 p,inout vec3 n){vec4 q=vec4(0,0,0,1),
   o.xz=mix(o.xz,sign(c)*pow(abs(c),vec2(.6))*w,x.w);vec2 m=sign(c)*pow(abs(c),vec2(1.4))/w*(i<1.?-1.:1.);n=normalize(mix(n,normalize(vec3(m.x,0.,m.y)),.8*x.w));}
  p=qv(q,o)+x.xyz;n=qv(q,n);}
 void pose(float u,float t,out vec3 p,out vec3 n){float w=aJ.z/255.;p=aP;n=aN.xyz;bone(int(aJ.x+.5),u,t,p,n);if(w>.004){vec3 a=aP,m=aN.xyz;bone(int(aJ.y+.5),u,t,a,m);p=mix(p,a,w);n=mix(n,m,w);}}
-void place(inout vec3 p,inout vec3 n){p*=vec3(1.,iB.z,1.)*iB.x;
- if(iC.w!=0.){float c=cos(iC.w),s=sin(iC.w);p.yz=vec2(p.y*c+p.z*s,p.z*c-p.y*s);n.yz=vec2(n.y*c+n.z*s,n.z*c-n.y*s);}
+void place(inout vec3 p,inout vec3 n){bool walks=iE.x!=${CLIP.ride}.; // on stairs people stay upright, and the foot ahead stands higher or lower than the one behind
+ if(iC.w!=0.&&walks)p.y+=iC.w*p.z*(1.-smoothstep(.15,.90,p.y));
+ p*=vec3(1.,iB.z,1.)*iB.x;
+ if(iC.w!=0.&&!walks){float c=cos(iC.w),s=sin(iC.w);p.yz=vec2(p.y*c+p.z*s,p.z*c-p.y*s);n.yz=vec2(n.y*c+n.z*s,n.z*c-n.y*s);}
  float c=cos(iA.w),s=sin(iA.w);p=vec3(p.x*c+p.z*s,p.y,p.z*c-p.x*s)+iA.xyz;n=vec3(n.x*c+n.z*s,n.y,n.z*c-n.x*s);}
 float idle(){return uTime*(.095+.03*fract(iB.y*7.7))+iB.y*31.;}
 `;

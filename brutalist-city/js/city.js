@@ -311,7 +311,7 @@ const A = {
     face(b.frame(W / 2, 0, W / 2, -D, base, base + H, base + H + 1), Math.max(2, Math.round(D / 8.4)));
     vol(b, R, -W / 2, W / 2, base + H, base + H + 0.6, -D, 0, ['blind', 'blind', 'blind', 'blind'], { ...o, roof: true });
     // service shafts standing proud, splitting the frontage
-    for (let k = 0, n = R.i(1, 3); k < n; k++) { const x = -W / 2 + w * R.i(1, nx - 1), s = R.r(1.2, 2.4), t = R.r(0.8, 2.4), hh = base + H + R.r(3, 12); b.box(x - s, 0, -3, x + s, hh, t, R.pick([M.BOARD, M.RIB]), R(), { mask: 31, pw: s * 2, ph: 8.2 }); }
+    for (let k = 0, n = R.i(1, 3); k < n; k++) { const x = -W / 2 + w * R.i(1, nx - 1), s = R.r(1.2, 2.4), t = R.r(0.8, 2.4), hh = base + H + R.r(3, 12); b.box(x - s, 0, -3, x + s, hh, t, R.pick([M.BOARD, M.RIB]), R(), { mask: 31, pw: s * 2, ph: 8.2 }); b.clear(x - s - 1.5, x + s + 1.5, -3, t + .95, KIND.round); }
     return base + H;
   },
 
@@ -362,7 +362,7 @@ const A = {
     vol(b, R, x0 + 3, x1 - 3, 0, base, -D + 2, -5, [R.p(0.7) ? 'shop' : 'ribbon', 'blind', null, 'blind'], { ...o, par: 0, fh: base, porch: 5 });
     colonnade(b, R, x0 + 0.6, x1 - 0.6, base, -1, o);
     vol(b, R, x0, x1, base, base + H, -D, 0, [st, st, null, st], { ...o, soffit: 6, roof: true, par: 2.4 });
-    if (R.p(0.6)) { const w = R.r(6, 11), x = R.r(x0 + 4, x1 - w - 4); vol(b, R, x, x + w, 0, base + H + R.r(6, 14), -D * 0.8, 1.6, ['ribs', 'blind', 'blind', 'blind'], { ...o, mat: M.BOARD }); b.clear(x - 0.4, x + w + 0.4, -5, 2); }
+    if (R.p(0.6)) { const w = R.r(6, 11), x = R.r(x0 + 4, x1 - w - 4); vol(b, R, x, x + w, 0, base + H + R.r(6, 14), -D * 0.8, 1.6, ['ribs', 'blind', 'blind', 'blind'], { ...o, mat: M.BOARD }); b.clear(x - 1.5, x + w + 1.5, -5, 2, KIND.round); }
     return base + H;
   },
 

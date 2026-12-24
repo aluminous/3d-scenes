@@ -102,7 +102,7 @@ float fint(float y0,float dy,float t){float a=dy*t;float r=0.;for(int i=0;i<2;i+
 `;
 export const LIGHT_FS = (tex) => HEAD + `const float uTexel=${(1 / tex).toFixed(8)};` + GEO + SKYLIB + SHADOW + HFIELD + VN + FOGLIB + `
 in vec2 vT; out vec4 o; uniform sampler2D uG0,uG1,uG2,uAO,uClouds,uPano,uIrr,uHist; uniform vec3 uLightDir,uLightCol,uGround; uniform mat4 uPrevVP; uniform vec3 uCamD;
-uniform float uWet,uRain,uSnow,uStars,uDisc,uCShadow; uniform vec3 uLampIn,uAmbK,uFogTint; uniform float uCool,uReset; bool ins=false;
+uniform float uWet,uRain,uSnow,uStars,uDisc,uCShadow; uniform vec3 uLampIn,uAmbK,uFogTint; uniform float uCool,uReset; bool ins=false; float skyIn=0.;
 vec3 pano(vec3 d,float l){return textureLod(uPano,vec2(atan(d.x,d.z)/(2.*PI)+.5,asin(clamp(d.y,-1.,1.))/PI+.5),l).rgb;}
 vec3 irr(vec3 n){vec3 c=textureLod(uIrr,vec2(atan(n.x,n.z)/(2.*PI)+.5,asin(clamp(n.y,-1.,1.))/PI+.5),0.).rgb;return mix(c,lum(c)*vec3(.92,1.01,1.15),uCool);}
 vec2 ripple(vec2 p,float t){vec2 g=vec2(0);for(int k=0;k<2;k++){vec2 q=p*(k==0?2.1:3.3)+float(k)*7.7,c=floor(q);vec2 h=h22(c);float ph=fract(t*(.7+h.x*.5)+h.y);vec2 v=q-c-.5-(h-.5)*.4;float d=length(v),w=(d-ph*.5)*34.;g+=v/max(d,1e-3)*sin(w)*exp(-w*w*.06)*(1.-ph)*step(d,.5);}return g;}
@@ -115,10 +115,12 @@ vec3 reflectCity(vec3 p,vec3 r,float ro,float j,float skyV){
   float df=c.w-lin(textureLod(uDepth,u,0.).r);
   if(df>0.){if(front){float a=pt,b=t,g=df;for(int k=0;k<6;k++){float m=(a+b)*.5;vec4 e=uVPj*vec4(p+r*m,1);float s=e.w-lin(textureLod(uDepth,e.xy/e.w*.5+.5,0.).r);if(s>0.){b=m;g=s;}else a=m;}if(g<.12+b*.02){hit=p+r*b;ok=true;break;}}front=false;}else front=true;
   pt=t;t+=max(.3,t*.17);if(t>420.)break;}
- vec3 fb;if(ins)fb=irr(vec3(0,1,0))*uAmbK*.10+uLampIn*.10;else{float s=2.*pow(1.25,j),h=0.,hd=900.;for(int i=0;i<24&&h<1.;i++){vec3 q=p+r*s;h=max(h,sat((topH(q.xz)-q.y-uTopM.w)/(.05*s)+.5));if(h>.5)hd=min(hd,s);s*=1.25;}
+ vec3 fb;if(ins)fb=irr(vec3(0,1,0))*uAmbK*skyIn*.3+uLampIn*.10;else{float s=2.*pow(1.25,j),h=0.,hd=900.;for(int i=0;i<24&&h<1.;i++){vec3 q=p+r*s;h=max(h,sat((topH(q.xz)-q.y-uTopM.w)/(.05*s)+.5));if(h>.5)hd=min(hd,s);s*=1.25;}
   vec3 sky=pano(vec3(r.x,max(r.y,.02),r.z),ro*6.);vec3 fr=normalize(vec3(-r.x,.12,-r.z));vec3 w=irr(fr)*.2+uLightCol*max(0.,dot(fr,uLightDir))*.035;fb=mix(sky,w,r.y<-.02?1.:h);
   fb=mix(fb,mix(uCloudAmb*.62,skyLUT(normalize(vec3(r.x,.06,r.z)))*uFogTint,.5),1.-exp(-fint(p.y+uCam.y,max(r.y,.01),hd)*.8));}
- if(ok&&uReset<.5){vec4 c=uPrevVP*vec4(hit+uCamD,1);vec2 u=c.xy/c.w*.5+.5;vec2 f=smoothstep(vec2(0),vec2(.09),u)*smoothstep(vec2(0),vec2(.09),1.-u);if(c.w>0.)return mix(fb,min(textureLod(uHist,u,0.).rgb,vec3(40.)),f.x*f.y);}
+ if(ok&&uReset<.5){vec4 c=uPrevVP*vec4(hit+uCamD,1);vec2 u=c.xy/c.w*.5+.5;vec2 f=smoothstep(vec2(0),vec2(.09),u)*smoothstep(vec2(0),vec2(.09),1.-u);
+  // the few rays that happen to meet a lamp in the ceiling of a hall would show as specks on the floor
+  if(c.w>0.){vec3 s=textureLod(uHist,u,0.).rgb;float top=ins?mix(40.,.8*uLampIn.r,smoothstep(.05,.2,ro)):40.;return mix(fb,s*min(1.,top/max(max(s.r,s.g),max(s.b,1e-4))),f.x*f.y);}}
  return fb;}
 void main(){ivec2 px=ivec2(gl_FragCoord.xy);float dz=texelFetch(uDepth,px,0).r;vec3 p=relAt(vT,dz);vec3 V=normalize(p);
  if(dz>=1.){vec3 c=skyLUT(V);vec4 k=textureLod(uClouds,vT,0.);
@@ -128,7 +130,7 @@ void main(){ivec2 px=ivec2(gl_FragCoord.xy);float dz=texelFetch(uDepth,px,0).r;v
   c=c*k.a+k.rgb;o=vec4(c,1);return;}
  vec4 g0=texelFetch(uG0,px,0),g1=texelFetch(uG1,px,0);vec4 g2=texelFetch(uG2,px,0);vec3 al=g0.rgb*g0.rgb,em=g2.rgb;vec3 N=unoct(g1.xy);float ro=g1.z,fl=g1.w,dist=length(p);
  // types: 0 plain, 1 glass, 2 water, 3 leaf, 4 ground, 7 enamel, 8 chrome. From 5 up to 6 is indoors, and the rest of the number says how much sky gets in there
- float skyIn=fl-5.;ins=fl>4.5&&fl<6.;if(ins)fl=5.;
+ skyIn=fl-5.;ins=fl>4.5&&fl<6.;if(ins)fl=5.;
  // the two must drift at different rates: in step, their difference would stay on screen as a hatch
  float j=bn(gl_FragCoord.xy,.7548777),j2=bn(gl_FragCoord.yx+vec2(37.,17.),.5698403);
  vec3 wp=p+uCam;float hgt=wp.y;

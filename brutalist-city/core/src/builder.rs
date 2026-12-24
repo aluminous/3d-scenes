@@ -1,5 +1,6 @@
 //! A small kit for modelling buildings. Everything in the city is quads.
 
+use crate::kinds::Kind;
 use crate::math::{TAU, Vec2, Vec3, round, v2, v3};
 use bytemuck::{Pod, Zeroable};
 
@@ -472,7 +473,7 @@ impl Builder {
     }
 
     /// Stands a thing here. `size` scales all of it, `tall` its height once more.
-    pub fn prop(&mut self, kind: crate::kinds::Kind, at: [f64; 3], yaw: f64, size: f64, seed: f64, tall: f64) {
+    pub fn prop(&mut self, kind: Kind, at: [f64; 3], yaw: f64, size: f64, seed: f64, tall: f64) {
         let (at, yaw, light) = self.stand(at.into(), yaw, size);
         let [size, seed, tall] = [size, seed, tall].map(|v| v as f32);
         self.props.push(Prop { kind: f32::from(kind as u8), at, yaw, size, seed, tall, light });
@@ -494,13 +495,21 @@ impl Builder {
         self.folk.push(Person { who, items, clip, at, yaw, size: size as f32, seed: seed as f32, look: 0., light });
     }
 
-    /// Takes away the things and people on the ground between these bounds: something else stands there now.
+    /// Takes away the things and people on the ground between these bounds, where something else stands now, and also the
+    /// chairs of every table that goes, with whoever sits there.
     pub fn clear(&mut self, [x0, x1]: [f64; 2], [z0, z1]: [f64; 2]) {
         let Spot { at, c, s } = self.spot;
-        let stays = |p: [f32; 3]| {
+        let from_here = |p: [f32; 3]| {
             let p = Vec3::from(p.map(f64::from)) - at;
-            let (x, z) = (p.x * c - p.z * s, p.x * s + p.z * c);
-            p.y > 3. || x < x0 || x > x1 || z < z0 || z > z1
+            v3(p.x * c - p.z * s, p.y, p.x * s + p.z * c)
+        };
+        let is_between = |p: Vec3| p.y <= 3. && p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+        let tables = self.props.iter().filter(|p| p.kind == Kind::Round as u32 as f32).map(|p| from_here(p.at));
+        let tables: Vec<Vec3> = tables.filter(|&p| is_between(p)).collect();
+        let stays = |p: [f32; 3]| {
+            let p = from_here(p);
+            let has_table = |t: &Vec3| p.y <= 3. && (p.x - t.x).hypot(p.z - t.z) < 0.8;
+            !is_between(p) && !tables.iter().any(has_table)
         };
         self.props.retain(|p| stays(p.at));
         self.folk.retain(|p| stays(p.at));

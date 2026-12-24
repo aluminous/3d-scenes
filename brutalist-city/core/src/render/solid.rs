@@ -179,12 +179,12 @@ fn skeleton() -> String {
         let [x, y, z] = p.as_vec3().to_array();
         format!("vec3f({x:?}, {y:?}, {z:?})")
     };
-    let (bones, phases, clips) = (gait::BONES, gait::PHASES, Clip::ALL.len());
+    let (bones, phases, clips, ride) = (gait::BONES, gait::PHASES, Clip::ALL.len(), Clip::Ride as u32);
     let [arm_x, arm_y, _] = gait::ARM.as_vec3().to_array();
     let rest: Vec<_> = gait::REST.iter().map(point).collect();
     format!(
-        "const BONES = {bones}u;\nconst PHASES = {phases}.0;\nconst CLIPS = {clips}.0;\nconst ARM_X = {arm_x:?};\n\
-         const ARM_Y = {arm_y:?};\nconst REST = array<vec3f, {bones}>({});\n",
+        "const BONES = {bones}u;\nconst PHASES = {phases}.0;\nconst CLIPS = {clips}.0;\nconst RIDE = {ride}.0;\n\
+         const ARM_X = {arm_x:?};\nconst ARM_Y = {arm_y:?};\nconst REST = array<vec3f, {bones}>({});\n",
         rest.join(", ")
     )
 }

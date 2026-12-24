@@ -159,7 +159,9 @@ export function hallChunk(b, R, i, half, at, { vol, opts, foot }) {
   set(KIND.slabtable, 1.1, 7.2, .0, 1); sit(0, 56, .5); sit(0, 72, -.4); sit(0, 88, 2.8); set(KIND.board, -5.6, 3.2, 0); set(KIND.board, 5.1, 95, .3);
   // people upstairs, on the stairs and the landings
   for (const s of [1, -1]) for (let l = 0; l < 3; l++) for (const [za, zb] of [[1, 32], [32, 63]]) { const f = R.p(.5), o = s * (EDGE[l] + 2 + R.r(0, 1.2)), A = G(o, f ? za : zb), B = G(o, f ? zb : za), C = G(o, za + 9), lt = bake(C[0], LEVEL[l] + 1, C[1], 0, 1, 0, 1); b.ways.push([1, A[0], LEVEL[l], A[1], B[0], LEVEL[l], B[1], R.r(.9, 1.3), 10, R(), lt[0], lt[1]]); }
-  for (const [a, c] of LAND) { const za = a - 11.2 + start - z0; if (za >= 0 && za < L) for (const [x, f] of [[1.2, 1], [-1.2, 0]]) { const A = G(x, za), B = G(x, min(L - .1, za + 11.2)), p = [A[0], FLOOR, A[1]], q = [B[0], LEVEL[0], B[1]]; b.ways.push([1, ...(f ? p : q), ...(f ? q : p), .62, 4.2, R(), .35, .3]); } }
+  for (const [a] of LAND) { const za = a - 11.2 + start - z0, s = -.9 * 11.2 / 26; if (za >= 0 && za < L) put(0, za, () => { // that much before the first step the line up begins to run along the treads, and nobody sinks into them
+    for (const [x, up] of [[1.2, 1], [-1.2, 0]]) { const p = [x, FLOOR, s], q = [x, LEVEL[0], s + 11.2]; b.way(1, up ? p : q, up ? q : p, .62, 4.2, R(), .35, .3); }
+  }); }
 
   // ---- the ends: a wall over the doorway on the inside, the front of the building on the outside
   const end = half === 1 ? 0 : L, dir = half === 1 ? -1 : 1, yaw = half === 1 ? PI : 0;

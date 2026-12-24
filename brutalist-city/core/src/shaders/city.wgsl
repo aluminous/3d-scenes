@@ -2,7 +2,7 @@
 // faces, and here the material is picked. Where to look for one:
 //   concrete.wgsl  boards, ridges, joints, holes         stains.wgsl    soot, rust, lime, cracks, moss, lichen
 //   skyline.wgsl   towers far away                       paving.wgsl    slabs, setts, curbs
-//   road.wgsl      lanes, marks, repairs, covers         ground.wgsl    lawn, earth, gravel, bark, water
+//   road.wgsl      lanes, marks, repairs, covers         ground.wgsl    lawn, beds, grilles, gravel, water
 //   window.wgsl    frames, glass, curtains, lamplight    rooms.wgsl     furniture and what it is made of
 //   hall.wgsl      floors of the great halls             fittings.wgsl  metal, wood, panels, signs, lamps
 //   graphic.wgsl   posters and inks                      place.wgsl     what all of them share

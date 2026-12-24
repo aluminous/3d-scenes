@@ -65,7 +65,7 @@ fn place_thing(c: Corner) -> Placed {
             }
         }
     }
-    at = sized_and_turned(at, c);
+    at = sized_and_turned(at, c, c.light.w);
     let softness = f32(c.what.z) / 255.0;
     if softness > 0.0 && c.light.x < 0.0 { // no wind indoors
         let push = push_of_wind(at.position, c, softness);
