@@ -22,8 +22,8 @@ const BASE = 0.95;
 const TOP = 3.7;
 const SIGMA = 40.0;        // extinction per km inside a dense cloud
 
-// The field of heaps, repeating. x: height of the smooth hull above the base, y: cosine of its slope,
-// z: size of the heap it belongs to
+// The field of heaps, repeating. x: height of the smooth hull above the base, yz: how it rises to the east and south,
+// w: size of the heap it belongs to
 const MAP_KM = 46.0;
 
 struct Heap { h: f32, size: f32 };
@@ -75,22 +75,21 @@ fn field(p: vec2f) -> Heap {
 fn cs_field(@builtin(global_invocation_id) id: vec3u) {
   let n = f32(textureDimensions(out_map).x);
   let o = field((vec2f(id.xy) + 0.5) / n * MAP_KM);
-  textureStore(out_map, id.xy, vec4f(o.h, 1.0, o.size, 1.0));
+  textureStore(out_map, id.xy, vec4f(o.h, 0.0, 0.0, o.size));
 }
 
-// The same again with the cosine of the hull's slope.
+// The same again with the rise of the hull.
 @compute @workgroup_size(8, 8, 1)
 fn cs_slope(@builtin(global_invocation_id) id: vec3u) {
   let n = vec2i(textureDimensions(t_raw)); let p = vec2i(id.xy); let o = textureLoad(t_raw, p, 0);
   let e = 2.0 * MAP_KM / f32(n.x);
   let r = textureLoad(t_raw, (p + vec2i(1, 0)) % n, 0).x; let l = textureLoad(t_raw, (p + vec2i(n.x - 1, 0)) % n, 0).x;
   let d = textureLoad(t_raw, (p + vec2i(0, 1)) % n, 0).x; let u = textureLoad(t_raw, (p + vec2i(0, n.y - 1)) % n, 0).x;
-  let g = vec2f(r - l, d - u) / e;
-  textureStore(out_map, id.xy, vec4f(min(o.x, TOP - BASE - 0.05), inverseSqrt(1.0 + dot(g, g)), o.z, 1.0));
+  textureStore(out_map, id.xy, vec4f(min(o.x, TOP - BASE - 0.05), vec2f(r - l, d - u) / e, o.w));
 }
 
-fn weather(p: vec2f) -> vec3f {
-  var w = textureSampleLevel(t_map, s_rep, (p - cloud_drift(C.time)) / MAP_KM, 0.0).xyz;
+fn weather(p: vec2f) -> vec4f {
+  var w = textureSampleLevel(t_map, s_rep, (p - cloud_drift(C.time)) / MAP_KM, 0.0);
   // keep the cove itself in the sun unless the sky is mostly covered
   let hit = F.key.xz / max(F.key.y, 0.12) * 1.8;
   let el = max(F.key.y, 0.25);
@@ -108,16 +107,18 @@ fn lobes(c: vec3f) -> vec3f { let d = 1.0 - c; return sat3(d * d * 1.5); }
 var<private> fold: f32;
 
 // Cumulus as a smooth hull worn down by billows of three sizes and then by finer ones.
-fn density(p: vec3f, w: vec3f, fine: bool) -> f32 {
+fn density(p: vec3f, w: vec4f, fine: bool) -> f32 {
   let y = p.y - BASE;
-  let deep = (w.x - y) * w.y;
+  let nrm = normalize(vec3f(-w.y, 1.0, -w.z));
+  let deep = (w.x - y) * nrm.y;
   if (y < 0.0 || deep <= 0.0) { return 0.0; }
   let q = p.xz - cloud_drift(C.time);
-  let n = textureSampleLevel(t_shape, s_rep, vec3f(q.x, p.y, q.y) / 2.9, 0.0);
-  let big = clamp(w.z / 1.15, 0.28, 1.0);
+  // Looked up halfway to the hull, billows are drawn out towards the inside of the cloud. Without that a crease can
+  // pass below one and leave it floating beside the cloud as a ball.
+  let n = textureSampleLevel(t_shape, s_rep, (vec3f(q.x, p.y, q.y) + nrm * (0.5 * deep)) / 2.9, 0.0);
+  let big = clamp(w.w / 1.15, 0.28, 1.0);
   let l = lobes(n.gba);
-  // the smaller ones meet in shallow creases: deep ones would cut them loose, to float beside the cloud as balls
-  let s = l.yz * (1.0 - 0.7 * l.yz);
+  let s = l.yz * (1.0 - 0.7 * l.yz); // shallow creases between the smaller ones keep them round
   var e = deep - (l.x * 0.36 * big + s.x * 0.29 * sqrt(big)) * smoothstep(-0.05, 0.25, y);
   if (!fine) { return smoothstep(0.0, 0.10, e); }
   e -= s.y * 0.14;
