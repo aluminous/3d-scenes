@@ -1,6 +1,4 @@
 // What the visitor sees around the canvas and does with it. The city itself is in Rust.
-import init, { Table } from './web.js';
-
 const $ = id => document.getElementById(id);
 const limit = (x, a, b) => Math.min(b, Math.max(a, x));
 const canvas = $('view');
@@ -54,15 +52,15 @@ const pace = { last: 0, frames: 0, slow: 0, fast: 0, scale: 1 };
 
 function size() {
   const most = phone ? 1.1e6 : 2.6e6, w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
-  let k = Math.min(devicePixelRatio || 1, 2) * pace.scale;
-  k *= Math.min(1, Math.sqrt(most / (w * h * k * k)));
+  let k = Math.min(devicePixelRatio || 1, 2);
+  k *= Math.min(1, Math.sqrt(most / (w * h * k * k))) * pace.scale;
   return [w, h].map(n => Math.max(2, Math.round(n * k)));
 }
 function resize() {
   const [w, h] = size();
   if (w === canvas.width && h === canvas.height) return;
   [canvas.width, canvas.height] = [w, h];
-  city.resize(w, h, pace.scale <= 0.85);
+  city.resize(w, h);
 }
 function adapt(ms) {
   const p = pace;
@@ -85,14 +83,20 @@ function adapt(ms) {
 
 function frame(now) {
   if (city.lost()) return fail('The graphics driver stopped responding. Reload the page to rebuild the city.');
-  requestAnimationFrame(frame);
   const ms = now - pace.last;
   pace.last = now;
-  if (document.hidden) return;
-  resize();
-  city.frame(Math.min(ms, 60) / 1000);
-  pace.frames++;
-  adapt(ms);
+  if (!document.hidden) {
+    try {
+      resize();
+      city.frame(Math.min(ms, 60) / 1000);
+    } catch (e) {
+      console.error(e);
+      return fail('The city has stopped. Reload the page to rebuild it.');
+    }
+    pace.frames++;
+    adapt(ms);
+  }
+  requestAnimationFrame(frame);
 }
 
 /* ───────── buttons and panels ───────── */
@@ -151,7 +155,9 @@ async function go(place, seed, words = PLACES[place][1]) {
   try {
     city.go(place, seed);
     describe();
-    history.replaceState(null, '', `#${place === 'river' ? 'city' : place}-${seed}`);
+    try {
+      history.replaceState(null, '', `#${place === 'river' ? 'city' : place}-${seed}`);
+    } catch { /* not allowed inside some other pages */ }
   } finally {
     state.busy = $('new').disabled = false;
     $('toast').hidden = true;
@@ -199,7 +205,7 @@ function listen() {
     if (l) go(...l);
   });
   addEventListener('keydown', e => {
-    if (e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.repeat || e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === 'm') setMode(1 - state.mode);
     else if (k === 'l') setLight(LIGHTS[(LIGHTS.indexOf(state.light) + 1) % 3]);
@@ -284,17 +290,18 @@ function touch() {
     d: [0, 1, 0, 0], arrowright: [0, 1, 0, 0], a: [0, -1, 0, 0], arrowleft: [0, -1, 0, 0],
     q: [0, 0, 1, 0], e: [0, 0, -1, 0], '-': [0, 0, 0, 1], '+': [0, 0, 0, -1], '=': [0, 0, 0, -1],
   };
-  const held = new Set();
-  const steer = () => city.steer(...[0, 1, 2, 3].map(i => limit([...held].reduce((sum, k) => sum + ways[k][i], 0), -1, 1)));
+  // by key, not by what it types: that may differ when it is let go
+  const held = new Map();
+  const steer = () => city.steer(...[0, 1, 2, 3].map(i => limit([...held.values()].reduce((sum, way) => sum + way[i], 0), -1, 1)));
   canvas.addEventListener('keydown', e => {
-    const k = e.key.toLowerCase();
-    if (!ways[k] || e.metaKey || e.ctrlKey) return;
-    held.add(k);
+    const way = ways[e.key.toLowerCase()];
+    if (!way || e.metaKey || e.ctrlKey) return;
+    held.set(e.code, way);
     steer();
     e.preventDefault();
   });
   addEventListener('keyup', e => {
-    if (held.delete(e.key.toLowerCase())) steer();
+    if (held.delete(e.code)) steer();
   });
   addEventListener('blur', () => {
     held.clear();
@@ -304,16 +311,22 @@ function touch() {
 
 /* ───────── begin ───────── */
 
+/** The original does with WebGL 2. */
+const instead = () => location.replace(`original.html${location.hash}`);
+
 async function begin() {
-  if (!navigator.gpu || !await navigator.gpu.requestAdapter()) {
-    // the original does with WebGL 2
-    location.replace(`original.html${location.hash}`);
-    return;
-  }
+  if (!navigator.gpu || !await navigator.gpu.requestAdapter()) return instead();
   say('Unpacking the city', 0.03);
+  const { default: init, Table } = await import('./web.js');
   await init();
   [canvas.width, canvas.height] = size();
-  const table = await Table.open(canvas);
+  let table;
+  try {
+    table = await Table.open(canvas);
+  } catch (e) {
+    console.error(e);
+    return instead();
+  }
   say('Laying out streets and raising buildings', 0.15);
   await breath();
   const [place, seed] = wanted.place ? [wanted.place, wanted.seed ?? FIRST] : linked() ?? ['river', wanted.seed ?? FIRST];

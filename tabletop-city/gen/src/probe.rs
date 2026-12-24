@@ -3,7 +3,7 @@
 #[cfg(feature = "tools")]
 mod on {
     use std::cell::{Cell, RefCell};
-    use std::collections::{BTreeSet, HashSet};
+    use std::collections::HashSet;
 
     /// The start of a step: how many random numbers were drawn and how many corners were built before it.
     #[derive(Clone, Debug)]
@@ -17,7 +17,6 @@ mod on {
         static CORNERS: Cell<u64> = const { Cell::new(0) };
         static TRACE: RefCell<Option<Vec<Entry>>> = const { RefCell::new(None) };
         static SKIP: RefCell<HashSet<String>> = RefCell::default();
-        static MISSING: RefCell<BTreeSet<String>> = RefCell::default();
     }
     pub fn draw() {
         DRAWS.set(DRAWS.get() + 1);
@@ -32,10 +31,10 @@ mod on {
         CORNERS.set(0);
         TRACE.set(Some(Vec::new()));
         SKIP.set(skip.iter().cloned().collect());
-        MISSING.set(BTreeSet::new());
     }
-    pub fn take() -> (Vec<Entry>, Vec<String>) {
-        (TRACE.take().unwrap_or_default(), MISSING.take().into_iter().collect())
+    /// The steps since the start.
+    pub fn take() -> Vec<Entry> {
+        TRACE.take().unwrap_or_default()
     }
     pub fn enter(name: &str) -> bool {
         TRACE.with_borrow_mut(|t| {
@@ -45,16 +44,9 @@ mod on {
         });
         SKIP.with_borrow(|s| s.contains(name))
     }
-    pub fn missing(name: &str) {
-        enter(name);
-        MISSING.with_borrow_mut(|m| m.insert(name.into()));
-    }
 }
 #[cfg(feature = "tools")]
 pub use on::*;
-
-#[cfg(not(feature = "tools"))]
-pub fn missing(_name: &str) {}
 
 /// Marks the start of a step that the original has under this name. The tools can leave it out on both sides:
 /// it then returns at once, with the second argument if there is one.
@@ -72,15 +64,4 @@ macro_rules! step {
             return $none;
         }
     };
-}
-/// Stands in for a step that is not written yet; the tools leave it out of the original too.
-#[macro_export]
-macro_rules! unported {
-    ($name:literal) => {
-        $crate::probe::missing($name)
-    };
-    ($name:literal, $none:expr) => {{
-        $crate::probe::missing($name);
-        $none
-    }};
 }

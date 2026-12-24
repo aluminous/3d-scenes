@@ -18,8 +18,8 @@ pub struct Furniture {
     pub sets: Vec<PropSet>,
     /// number of parked cars
     pub parked: usize,
-    /// place and direction of the camera when the lists were made
-    seen: Option<(P3, P3)>,
+    /// the camera for which the lists were made
+    seen: Option<Eye>,
 }
 /// All things of a kind.
 pub struct PropSet {
@@ -87,17 +87,13 @@ impl Furniture {
             seen: None,
         }
     }
-    /// Lists what can be seen again if the camera has moved or turned; otherwise only the signals change.
+    /// Lists what can be seen if the view has changed; otherwise only the signals change.
     pub fn update(&mut self, net: &RoadNet, traffic: &Traffic, eye: &Eye) {
         let lights = |s: &Signal| lights(net, traffic, s);
-        let still = self.seen.is_some_and(|(p, d)| {
-            let way = (eye.p[0] - p[0]).abs() + (eye.p[1] - p[1]).abs() + (eye.p[2] - p[2]).abs();
-            way <= 4.0 && eye.dir[0] * d[0] + eye.dir[1] * d[1] + eye.dir[2] * d[2] >= 0.9985
-        });
-        if still {
+        if self.seen.is_some_and(|was| eye.stays(&was)) {
             return self.sets.iter_mut().for_each(|s| s.relight(lights));
         }
-        self.seen = Some((eye.p, eye.dir));
+        self.seen = Some(*eye);
         self.sets.iter_mut().for_each(|s| s.gather(eye, lights));
     }
 }
@@ -168,11 +164,7 @@ impl PropSet {
         for (crowd, shown) in [Some(&mut self.near), self.far.as_mut()].into_iter().zip(&self.shown) {
             let Some(crowd) = crowd else { continue };
             for (thing, signal) in crowd.list.iter_mut().zip(shown) {
-                let now = lights(signal);
-                if thing.b[3] != now {
-                    thing.b[3] = now;
-                    crowd.fresh = true;
-                }
+                thing.b[3] = lights(signal);
             }
         }
     }

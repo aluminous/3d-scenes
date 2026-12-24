@@ -3,8 +3,10 @@
 
 use std::collections::HashSet;
 
-use super::cells::{Bounds, Cells};
+use serde::{Deserialize, Serialize};
+
 use super::roofs::Roofs;
+use crate::cells::{Bounds, Cells};
 use crate::landmarks::bridge_end;
 use crate::prelude::*;
 use crate::roads::*;
@@ -15,7 +17,7 @@ const REACH: f64 = 1750.0;
 const SIDE: f64 = 24.0;
 
 /// From one line to another: over a zebra crossing, or straight across where two lines meet.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Gate {
     /// how far along its line it lies; line and place it leads to
     pub s: f64,
@@ -31,7 +33,7 @@ pub struct Gate {
     pub mate: usize,
 }
 /// A line to walk along. A closed one repeats its first point at the end.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WayLine {
     pub p: Vec<P3>,
     pub s: Vec<f64>,
@@ -122,20 +124,13 @@ impl WayLine {
         let sides: Vec<P2> = p.windows(2).map(|q| across(q[0], q[1])).collect();
         let n = sides.len();
         let corner = |i: usize| {
-            let a = sides[if i > 0 {
-                i - 1
-            } else if closed {
-                n - 1
-            } else {
-                0
-            }];
-            let b = sides[if i < n {
-                i
-            } else if closed {
-                0
-            } else {
-                n - 1
-            }];
+            let (before, after) = match i {
+                1.. if i < n => (i - 1, i),
+                _ if closed => (n - 1, 0),
+                0 => (0, 0),
+                _ => (n - 1, n - 1),
+            };
+            let (a, b) = (sides[before], sides[after]);
             let k = 1.0 / (1.0 + a[0] * b[0] + a[1] * b[1]).max(0.42);
             [(a[0] + b[0]) * k, (a[1] + b[1]) * k]
         };

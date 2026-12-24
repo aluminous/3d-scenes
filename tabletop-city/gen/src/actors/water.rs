@@ -35,8 +35,8 @@ fn sea(b: &mut Buf, y: f64) {
         for i in 0..N {
             let a = b.v([at(i), y, at(j) - 400.0], UP, [1000.0, 0.0], &WATER);
             if i > 0 && j > 0 {
-                b.t(a - 14, a - 1, a);
-                b.t(a - 14, a, a - 13);
+                b.t(a - N - 1, a - 1, a);
+                b.t(a - N - 1, a, a - N);
             }
         }
     }

@@ -3,9 +3,11 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::city::Line;
 use crate::mat::Rgb;
 use crate::math::*;
+use crate::path::Line;
+use crate::plan::*;
+use crate::random::Rng;
 
 /// How a street grid is laid out.
 pub struct GridPlan {
@@ -310,28 +312,6 @@ impl Grid {
         }
         set_back(&pts, 0.25)
     }
-}
-
-/// Moves every corner in along its mitre; each edge has its own distance. Copes with the gentle curves of merged cells.
-pub fn set_back(pts: &[(P2, f64)], flat: f64) -> Vec<P2> {
-    let n = pts.len();
-    let normal = |a: P2, b: P2| {
-        let l = or1(dist2(b, a));
-        [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]
-    };
-    (0..n)
-        .map(|q| {
-            let ((before, d1), (p, d2), (after, _)) = (pts[(q + n - 1) % n], pts[q], pts[(q + 1) % n]);
-            let (a, b) = (normal(before, p), normal(p, after));
-            let (det, c) = (a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
-            if det.abs() < flat {
-                let d = d1.max(d2) / (1.0 + c);
-                [p[0] - (a[0] + b[0]) * d, p[1] - (a[1] + b[1]) * d]
-            } else {
-                [p[0] - (d1 * b[1] - d2 * a[1]) / det, p[1] - (d2 * a[0] - d1 * b[0]) / det]
-            }
-        })
-        .collect()
 }
 
 /// Distances between lines: random ones from lo to hi until they reach the total.

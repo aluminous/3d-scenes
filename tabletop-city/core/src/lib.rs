@@ -4,6 +4,7 @@
 //! There is no browser code here, no window, no thread and no clock: whoever shows the city passes the time in.
 
 pub mod camera;
+mod forest;
 mod frame;
 pub mod gpu;
 mod lens;
@@ -12,6 +13,7 @@ mod maps;
 mod math;
 pub mod scene;
 mod shade;
+mod shapes;
 mod sky;
 mod stage;
 pub mod wallpaper;

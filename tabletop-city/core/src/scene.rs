@@ -7,15 +7,16 @@ use tabletop_gen::world::{Amount, World};
 use wgpu::*;
 
 use crate::camera::{Camera, Pose, FAR};
+use crate::forest::Detail;
 use crate::frame::Frame;
 use crate::gpu::*;
 use crate::lens::{Canvas, Focus, Lens};
 use crate::light::{Hour, Light};
 use crate::maps::Maps;
 use crate::math::*;
-use crate::shade::Shade;
+use crate::shade::Shades;
 use crate::sky::Sky;
-use crate::stage::{Looks, Stage, View};
+use crate::stage::{Looks, Part, Stage, View};
 
 /// How much detail there is.
 #[derive(Clone, Copy, Debug)]
@@ -87,9 +88,15 @@ struct Fade {
     age: f64,
 }
 
+/// Trees whose radius is less than this many pixels show their simplest shape.
+const TREE_PIXELS: f64 = 3.0;
+
 /// One camera's matrix lies in each slot: for the picture, both shadow maps, and the sky.
 const EYES: usize = 4;
 const DOME: usize = 3;
+/// After so many seconds the clock of the shaders starts again, long before it gets coarse. All that they move fits into
+/// it a whole number of times, so nobody sees it.
+const LOOP: f64 = 10_000.0;
 
 pub struct Scene {
     pub gpu: Gpu,
@@ -102,11 +109,8 @@ pub struct Scene {
     pub blur: f64,
     /// 0 the finished picture, 1 colours, 2 relief, 3 reflectivity
     pub map: u32,
-    /// draws the shadows round the camera only in every second frame
-    pub thrifty: bool,
 
     time: f64,
-    frames: u32,
     style: Style,
     hour: Hour,
     /// 0 paper to 1 realistic, for all that cannot be split by the circle
@@ -121,6 +125,7 @@ pub struct Scene {
     frame: Frame,
     frame_buffer: Buffer,
     eyes: Buffer,
+    frame_layout: BindGroupLayout,
     eye_groups: Vec<BindGroup>,
     around_layout: BindGroupLayout,
     around: BindGroup,
@@ -130,9 +135,7 @@ pub struct Scene {
     samplers: [Sampler; 5],
     maps: Maps,
     sky: Sky,
-    shade_maps: [TextureView; 2],
-    /// what the map round the camera shows
-    near: Shade,
+    shades: Shades,
     ground_maps: GroundMaps,
     stage: Stage,
     picture: Looks,
@@ -141,8 +144,7 @@ pub struct Scene {
     mirror: RenderPipeline,
     lens: Lens,
     canvas: Option<Canvas>,
-    /// how often the shadows of the whole city must still be drawn, and whether the mirrored sky must be
-    far_due: u32,
+    /// the mirrored sky must be drawn anew
     sky_due: bool,
 }
 
@@ -151,6 +153,13 @@ struct GroundMaps {
     heights: TextureView,
     shore: TextureView,
     lamps: TextureView,
+}
+impl Drop for GroundMaps {
+    fn drop(&mut self) {
+        for v in [&self.heights, &self.shore, &self.lamps] {
+            v.texture().destroy();
+        }
+    }
 }
 impl GroundMaps {
     fn new(gpu: &Gpu, world: &World) -> Self {
@@ -179,20 +188,21 @@ fn format_size(format: TextureFormat) -> u32 {
 
 impl Scene {
     /// `format` is that of the pictures it will paint on.
-    pub fn new(gpu: Gpu, format: TextureFormat, world: World, quality: Quality) -> Self {
+    pub fn new(gpu: Gpu, format: TextureFormat, mut world: World, quality: Quality) -> Self {
+        // the largest pictures are wider than some devices allow
+        let most = gpu.device.limits().max_texture_dimension_2d;
+        let [shade, sky] = [quality.shade, quality.sky].map(|size| size.map(|s| s.min(most)));
+        let quality = Quality { shade, sky, ..quality };
         let maps = Maps::paint(&gpu, quality.maps);
         let sky = Sky::new(&gpu, &maps.noise, quality.sky, quality.strips);
         let lens = Lens::new(&gpu, format, quality.samples);
 
         let stages = ShaderStages::VERTEX_FRAGMENT;
-        let frame_layout = gpu.layout("frame", stages, &[Kind::Uniform, Kind::Uniform]);
+        let frame_layout = gpu.layout("frame", stages, &[Kind::Uniform, Kind::Uniform, Kind::List]);
         let frame_buffer = gpu.buffer("frame", BufferUsages::UNIFORM, size_of::<Frame>() as u64);
         let eyes = gpu.buffer("eyes", BufferUsages::UNIFORM, SLOT * EYES as u64);
-        let eye_group = |i: usize| {
-            let resources = [frame_buffer.as_entire_binding(), part(&eyes, i as u64 * SLOT, 64)];
-            gpu.bind("frame", &frame_layout, &resources)
-        };
-        let eye_groups = (0..EYES).map(eye_group).collect();
+        let stage = Stage::new(&gpu, &mut world);
+        let eye_groups = eye_groups(&gpu, &frame_layout, &frame_buffer, &eyes, &stage);
 
         // in the order of the shaders: sky, around, surface
         let kinds = [
@@ -229,13 +239,9 @@ impl Scene {
             }),
             gpu.sampler("maps", [true; 2], true, 8),
         ];
-        let shade_map = |side| {
-            let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
-            gpu.texture("shade", [side, side, 1], DEPTH, usage).create_view(&Default::default())
-        };
-        let shade_maps = quality.shade.map(shade_map);
+        let shades = Shades::new(&gpu, quality.shade);
         let ground_maps = GroundMaps::new(&gpu, &world);
-        let around = around(&gpu, &around_layout, &samplers, &maps, &sky, &shade_maps, &ground_maps);
+        let around = around(&gpu, &around_layout, &samplers, &maps, &sky, &shades.views, &ground_maps);
         let clouds = clouds(&gpu, &clouds_layout, &samplers[0], &sky);
 
         let parts = [
@@ -263,7 +269,7 @@ impl Scene {
 
         let light = light_of(&world, Hour::Day);
         let mut scene = Self {
-            stage: Stage::new(&gpu, &world),
+            stage,
             picture: Looks::picture(&gpu, &frame_layout, &around_layout, quality.samples),
             shadows: Looks::shadows(&gpu, &frame_layout),
             quality,
@@ -272,9 +278,7 @@ impl Scene {
             world,
             blur: 13.0,
             map: 0,
-            thrifty: false,
             time: 0.0,
-            frames: 0,
             style: Style::Paper,
             hour: Hour::Day,
             look: 0.0,
@@ -286,6 +290,7 @@ impl Scene {
             frame: Frame::zeroed(),
             frame_buffer,
             eyes,
+            frame_layout,
             eye_groups,
             around_layout,
             around,
@@ -294,14 +299,12 @@ impl Scene {
             samplers,
             maps,
             sky,
-            shade_maps,
-            near: Shade::new(light.sun, 0.0, 0.0, 1.0, 1),
+            shades,
             ground_maps,
             dome,
             mirror,
             lens,
             canvas: None,
-            far_due: 2,
             sky_due: true,
             gpu,
         };
@@ -328,7 +331,7 @@ impl Scene {
         }
         self.views = views(&self.world);
         self.camera.farthest = self.views["overview"].dist * 1.3;
-        self.far_due = 2;
+        self.shades.outdate();
     }
     /// Comes into view from a little further away.
     pub fn enter(&mut self) {
@@ -343,7 +346,9 @@ impl Scene {
     pub fn show(&mut self, world: World) {
         let moved = world.city.place != self.world.city.place;
         self.world = world;
-        self.stage = Stage::new(&self.gpu, &self.world);
+        self.stage = Stage::new(&self.gpu, &mut self.world);
+        self.eye_groups =
+            eye_groups(&self.gpu, &self.frame_layout, &self.frame_buffer, &self.eyes, &self.stage);
         self.ground_maps = GroundMaps::new(&self.gpu, &self.world);
         self.bind_around();
         self.settle_in();
@@ -363,7 +368,7 @@ impl Scene {
     pub fn counts(&self) -> [u32; 4] {
         let w = &self.world;
         let trees = w.groves.iter().map(|g| g.list.len()).sum();
-        [w.city.tops.len(), trees, w.traffic.n + w.furniture.parked, w.people.figures].map(|n| n as u32)
+        [w.city.tops.len(), trees, w.traffic.vehicles.len() + w.furniture.parked, w.people.figures].map(|n| n as u32)
     }
     fn bind_around(&mut self) {
         self.around = around(
@@ -372,7 +377,7 @@ impl Scene {
             &self.samplers,
             &self.maps,
             &self.sky,
-            &self.shade_maps,
+            &self.shades.views,
             &self.ground_maps,
         );
         self.clouds = clouds(&self.gpu, &self.clouds_layout, &self.samplers[0], &self.sky);
@@ -382,6 +387,8 @@ impl Scene {
     pub fn resize(&mut self, size: [u32; 2]) {
         let size = size.map(|s| s.max(2));
         if self.canvas.as_ref().is_none_or(|c| c.size != size) {
+            // the old one goes first: both at once may be too much for a phone
+            self.canvas = None;
             self.canvas = Some(self.lens.canvas(&self.gpu, size, &self.maps.noise));
             self.camera.set_aspect(f64::from(size[0]) / f64::from(size[1]));
         }
@@ -390,6 +397,10 @@ impl Scene {
     /// Seconds that have passed in the city.
     pub fn time(&self) -> f64 {
         self.time
+    }
+    /// Puts the clock back to 0: trains, boats and clouds are again where they began.
+    pub fn rewind(&mut self) {
+        self.time = 0.0;
     }
     pub fn style(&self) -> Style {
         self.style
@@ -404,6 +415,8 @@ impl Scene {
             self.look = style.value();
             self.wipe = None;
             self.sky_due = true;
+            // the ground is another one, too
+            self.shades.outdate();
             return;
         }
         if style == self.style {
@@ -426,7 +439,6 @@ impl Scene {
         self.light = light_of(&self.world, hour);
         self.settled = self.light;
         (self.tracing, self.fade) = (None, None);
-        self.far_due = 2;
         self.sky.begin(&self.gpu, &self.light);
     }
     fn trace(&mut self, from: Light) {
@@ -458,7 +470,6 @@ impl Scene {
             return;
         }
         let mut encoder = self.gpu.encoder("frame");
-        self.frames = self.frames.wrapping_add(1);
         self.time += dt;
         let sun = normal(self.light.sun);
         let day = 1.0 - self.light.night;
@@ -466,7 +477,7 @@ impl Scene {
         self.change_look(dt);
         self.change_light(dt, &mut encoder);
         self.live(dt);
-        self.paint(target, &mut encoder);
+        self.paint(target, &mut encoder, dt);
         self.gpu.submit(encoder);
     }
 
@@ -489,6 +500,7 @@ impl Scene {
             f.wipe = [0.0, 0.0, 1e6, 0.0];
             (f.look_out, f.look_in) = (self.look as f32, self.look as f32);
             self.wipe = None;
+            self.shades.outdate();
         }
     }
     fn change_light(&mut self, dt: f64, encoder: &mut CommandEncoder) {
@@ -510,7 +522,6 @@ impl Scene {
             self.frame.cloud_mix = e as f32;
             self.light = fade.from.toward(&fade.to, e);
             self.sky_due = true;
-            self.far_due = 1;
             if k >= 1.0 {
                 self.fade = None;
             }
@@ -529,7 +540,7 @@ impl Scene {
         self.stage.update(&self.gpu, w);
     }
 
-    fn paint(&mut self, target: &TextureView, encoder: &mut CommandEncoder) {
+    fn paint(&mut self, target: &TextureView, encoder: &mut CommandEncoder, dt: f64) {
         let Some(canvas) = &self.canvas else { return };
         let (gpu, camera) = (&self.gpu, &self.camera);
         let shot = camera.shot;
@@ -541,12 +552,8 @@ impl Scene {
         let ahead = camera.now.d * 0.22 * if shot.close > 0.0 { shot.el.cos() } else { 1.0 };
         let (x, z) = (x - shot.az.sin() * ahead, z - shot.az.cos() * ahead);
         let half = clamp(camera.now.d * 0.72, 125.0, 1250.0);
-        let fresh = !self.thrifty || self.frames % 2 == 1;
-        if fresh {
-            self.near = Shade::new(sun, x, z, half, self.quality.shade[0]);
-        }
-        let near = self.near;
-        let far = Shade::new(sun, 0.0, -900.0, 3300.0, self.quality.shade[1]);
+        self.shades.aim(sun, [x, z], half, self.fade.is_some());
+        let [near, far] = self.shades.shown;
 
         let f = &mut self.frame;
         f.set_light(&self.light);
@@ -557,8 +564,9 @@ impl Scene {
         let spread = clamp(0.55 / (near.grain * size[0]), 1.1 / size[0], 3.0 / size[0]);
         f.shade_spread = [spread as f32, (1.1 / size[1]) as f32];
         f.eye = shot.stand.p.map(|v| v as f32);
-        f.time = self.time as f32;
-        f.drift = (self.time * 0.00006) as f32;
+        let time = (self.time % LOOP) as f32;
+        f.time = time;
+        f.drift = (self.time * 0.00006).fract() as f32;
         let air = self.world.cx.facts.air;
         f.haze = [air[0].max(camera.now.d * 1.55) as f32, air[1] as f32];
         f.sky_look = self.look as f32;
@@ -580,24 +588,18 @@ impl Scene {
             self.sky_due = false;
         }
         let view = View {
+            part: Part::Picture,
             seen: Sides::of(&shot.clip),
             eye: shot.stand.p,
             paper: self.look < 0.999 || self.wipe.is_some(),
             real: self.look > 0.001 || self.wipe.is_some(),
-            movers: true,
         };
-        let shadows = |encoder: &mut CommandEncoder, i: usize, shade: &Shade, movers| {
-            let mut pass = gpu.draw(encoder, ["near shade", "far shade"][i], &[], Some(depths(&self.shade_maps[i])));
-            pass.set_bind_group(0, &self.eye_groups[1 + i], &[]);
-            self.stage.draw(&mut pass, &self.shadows, &View { seen: Sides::of(&shade.clip), movers, ..view });
-        };
-        if self.far_due > 0 {
-            shadows(encoder, 1, &far, false);
-            self.far_due -= 1;
-        }
-        if fresh {
-            shadows(encoder, 0, &near, true);
-        }
+        // the size of a pixel, seen from the eye
+        let pixel = 2.0 * shot.spread[1] / f64::from(canvas.size[1]);
+        let detail = Detail { eye: shot.stand.p, fine: 820.0, small: TREE_PIXELS * pixel };
+        let clock = [self.time, dt];
+        self.shades.draw(gpu, encoder, &self.stage, &self.shadows, &self.eye_groups[1..], &view, &detail, clock);
+        self.stage.forest.pick(gpu, encoder, Part::Picture, &view.seen, &detail);
 
         let colour = match &canvas.samples {
             Some(samples) => paint(samples, Some(&canvas.colour)),
@@ -632,7 +634,7 @@ impl Scene {
             bloom: mixed(self.light.bloom),
             exposure: mixed(self.light.exposure) * single(shot.lift),
             saturation: mixed(self.light.saturation),
-            time: single(self.time),
+            time,
             map: self.map,
             _pad: [0; 3],
         };
@@ -689,6 +691,14 @@ fn views(world: &World) -> IndexMap<String, Spot> {
     all
 }
 
+/// Binds what every pass knows: the frame, one of the cameras, and where the trees stand.
+fn eye_groups(gpu: &Gpu, layout: &BindGroupLayout, frame: &Buffer, eyes: &Buffer, stage: &Stage) -> Vec<BindGroup> {
+    let group = |i: usize| {
+        let eye = part(eyes, i as u64 * SLOT, 64);
+        gpu.bind("frame", layout, &[frame.as_entire_binding(), eye, stage.forest.places.as_entire_binding()])
+    };
+    (0..EYES).map(group).collect()
+}
 /// Binds what the sky looks up.
 fn clouds(gpu: &Gpu, layout: &BindGroupLayout, sampler: &Sampler, sky: &Sky) -> BindGroup {
     let [old, new] = sky.clouds().map(BindingResource::TextureView);
@@ -701,7 +711,7 @@ fn around(
     samplers: &[Sampler; 5],
     maps: &Maps,
     sky: &Sky,
-    shade_maps: &[TextureView; 2],
+    shade_views: &[TextureView; 2],
     ground: &GroundMaps,
 ) -> BindGroup {
     let [s_sky, s_tiled, s_smooth, s_shade, s_maps] = samplers.each_ref().map(BindingResource::Sampler);
@@ -715,8 +725,8 @@ fn around(
         s_smooth,
         s_shade,
         view(&maps.noise),
-        view(&shade_maps[0]),
-        view(&shade_maps[1]),
+        view(&shade_views[0]),
+        view(&shade_views[1]),
         view(&sky.mirrored),
         view(&ground.heights),
         view(&ground.shore),

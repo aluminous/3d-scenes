@@ -3,10 +3,13 @@
 fn foliage(p: Point, own: f32) {
     let random = p.col.r;
     let kind = p.col.g;
-    let q = (spot * .62 + random * 40.) / 9.;
-    let tufts = vec3f(noise(q).g, noise(q + .33).g, noise(q + .66).g) - .5;
     let near = rise(1300., 200., dist);
-    normal = normalize(normal + tufts * 2.1 * near);
+    var tufts = vec3f(0.);
+    if near > 0. || look > .001 {
+        let q = (spot * .62 + random * 40.) / 9.;
+        tufts = vec3f(noise(q).g, noise(q + .33).g, noise(q + .66).g) - .5;
+        normal = normalize(normal + tufts * 2.1 * near);
+    }
     photo = mix(vec3f(.065, .125, .035), vec3f(.135, .175, .05), random);
     photo = mix(photo, vec3f(.035, .085, .045), min(kind, 1.));
     if kind > 1.5 {

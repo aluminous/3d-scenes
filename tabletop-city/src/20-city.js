@@ -93,6 +93,7 @@ function buildCity(seed, Q) {
   const rail = new Path(railPts, true, 12);
   city.rail = rail; city.hway = hway;
   const blocked = (p, m = 0) => { const c = centroid(p); for (const [path, w] of [[hway, 17], [rail, 10]]) { if (path.dist(c[0], c[1]) < w + m + 60) for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; for (const t of [0, 0.33, 0.66]) if (path.dist(lerp(a[0], b[0], t), lerp(a[1], b[1], t)) < w + m) return true; if (path.dist(c[0], c[1]) < w + m) return true; } } return false; };
+  const crossed = p => [[hway, 17], [rail, 10]].some(([path, w]) => { const q = grow(p, w); return path.p.some(a => insideAny(q, a[0], a[2])); });   // for a block of any size; a line can slip through between the few spots that blocked looks at
 
   // ── reserve merged cells for landmarks and parks
   const region = {}, key = (s, j, k) => s + ',' + j + ',' + k; let nextRegion = 1; const special = [];
@@ -101,7 +102,7 @@ function buildCity(seed, Q) {
     for (let k = 0; k < rows.length - nk; k++) for (let j = 0; j < cols[s].length - nj; j++) {
       const a = node(s, j, k), b = node(s, j + nj, k + nk), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2, D = Math.hypot(cx - x, cz - z); if (D > 420 * search || (best && D > best.D)) continue;
       let ok = true; for (let q = 0; q < nk && ok; q++) for (let p = 0; p < nj; p++) if (region[key(s, j + p, k + q)]) { ok = false; break; } if (!ok) continue;
-      const poly = regionPoly(s, j, k, nj, nk, 0); if (blocked(poly, 2)) continue; best = { D, j, k };
+      const poly = regionPoly(s, j, k, nj, nk, 0); if (blocked(poly, 2) || (type === 'stadium' && crossed(poly))) continue; best = { D, j, k };
     }
     if (!best) return null; const id = nextRegion++; for (let q = 0; q < nk; q++) for (let p = 0; p < nj; p++) region[key(s, best.j + p, best.k + q)] = id;
     const r = { type, s, j: best.j, k: best.k, nj, nk, id }; special.push(r); return r;

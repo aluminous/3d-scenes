@@ -28,6 +28,9 @@ pub struct Input<'a> {
 const SEEDS: [f64; 5] = [DEFAULT_SEED, 3.0, 11.0, 21.0, 42.0];
 /// On a round trip, the camera stays this many seconds at each view.
 const STAY: f64 = 24.0;
+/// After so many seconds the clouds have drifted away from the side on which the sun was when they were traced. The clock
+/// goes back as soon as nobody looks.
+const REWIND: f64 = 1800.0;
 
 /// Settings that decide which city there is.
 type Choice = (PlaceId, f64);
@@ -138,6 +141,9 @@ impl Wallpaper {
     pub fn frame(&mut self, target: &TextureView, input: &Input) {
         let dt = within(input.dt, 0.0, 0.1);
         let back = dt == 0.0;
+        if back && self.scene.time() > REWIND {
+            self.scene.rewind();
+        }
         let choice = choice(input.settings);
         if choice != self.choice {
             self.choice = choice;

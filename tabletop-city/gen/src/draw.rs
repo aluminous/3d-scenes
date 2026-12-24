@@ -10,8 +10,9 @@ use crate::math::*;
 pub struct Eye {
     pub p: P3,
     pub dir: P3,
-    /// height of the picture in degrees
+    /// height of the picture in degrees, and its width divided by its height
     pub fov: f64,
+    pub aspect: f64,
     /// right, left, lower and upper side of the view: a spot is inside where n·p + d >= 0
     pub planes: [[f64; 4]; 4],
 }
@@ -19,6 +20,12 @@ impl Eye {
     /// Whether a ball round a spot lies wholly beyond one side of the view.
     pub fn misses(&self, p: P3, r: f64) -> bool {
         self.planes.iter().any(|q| q[0] * p[0] + q[1] * p[1] + q[2] * p[2] + q[3] < -r)
+    }
+    /// Whether what was listed for an earlier camera will still do: this one has moved less than 4 m and turned less
+    /// than 3 degrees since, and the picture has kept its shape.
+    pub fn stays(&self, was: &Eye) -> bool {
+        let turn = self.dir[0] * was.dir[0] + self.dir[1] * was.dir[1] + self.dir[2] * was.dir[2];
+        dist3(self.p, was.p) < 4.0 && turn > 0.9985 && (self.aspect - was.aspect).abs() < 1e-3
     }
 }
 
@@ -54,13 +61,9 @@ pub struct Placed {
 impl Placed {
     /// x points along d, y up; `roll` leans it sideways.
     pub fn along(p: P3, d: P3, s: f64, roll: f64) -> Self {
-        let norm = |v: P3| {
-            let l = or1(hypot3(v[0], v[1], v[2]));
-            v.map(|c| c / l)
-        };
-        let x = norm(d);
-        let mut z = norm([-x[2], 0.0, x[0]]);
-        let mut y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+        let x = unit3(d);
+        let mut z = unit3([-x[2], 0.0, x[0]]);
+        let mut y = cross3(z, x);
         if roll != 0.0 {
             let (c, n, old) = (cos(roll), sin(roll), y);
             for k in 0..3 {
@@ -112,23 +115,19 @@ pub struct Crowd<T, M = Buf> {
     /// the list never grows beyond this
     pub max: usize,
     pub list: Vec<T>,
-    /// the list has changed since the last frame
-    pub fresh: bool,
 }
 impl<T, M> Crowd<T, M> {
     pub fn new(mesh: M, max: usize) -> Self {
-        Self { mesh, max, list: Vec::with_capacity(max), fresh: true }
+        Self { mesh, max, list: Vec::with_capacity(max) }
     }
     pub fn full(&self) -> bool {
         self.list.len() >= self.max
     }
     /// Empties the list to fill it again.
     pub fn restart(&mut self) {
-        self.fresh |= !self.list.is_empty();
         self.list.clear();
     }
     pub fn put(&mut self, one: T) {
-        self.fresh = true;
         self.list.push(one);
     }
 }

@@ -163,6 +163,7 @@ fn line_trees(city: &mut City, grid: &RiverGrid, a: P2, b: P2, off: f64, gap: f6
     while d < l - 5.0 {
         // trees in the middle keep clear of the zebra crossings
         let along = if off > 0.0 { d } else { clamp(d, 9.6, (l - 9.6).max(9.6)) };
+        let first = city.trees.len();
         for o in [-off, off] {
             if city.rng.chance(share) {
                 let [x, z] = axes.at(along, o);
@@ -171,6 +172,10 @@ fn line_trees(city: &mut City, grid: &RiverGrid, a: P2, b: P2, off: f64, gap: f6
                     city.tree(x, z, size, BROADLEAF);
                 }
             }
+        }
+        if off == 0.0 {
+            // both sides are the same spot
+            city.trees.truncate(first + 1);
         }
         d += gap;
     }

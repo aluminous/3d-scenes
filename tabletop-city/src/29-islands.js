@@ -8,6 +8,17 @@ function linkBridge(city, C, x, z, type, o = {}) {
   return { deck, c: deck.at(deck.len / 2), len: l, dir: unit(a, b) };
 }
 
+// a boat's round, kept 25 m off the shore and off a round islet [x, z, radius]
+function offshore(C, [ix, iz, r], pts) {
+  if (!curve2(pts, true, 16).p.some(p => C.D.at(p[0], p[2]) > -25 || Math.hypot(p[0] - ix, p[2] - iz) < r + 25)) return pts;
+  const q = curve2(pts, true, 48).p.slice(0, -1).map(p => [p[0], p[2]]), n = q.length, back = (p, d, g) => { if (d > 0) { p[0] -= g[0] * d; p[1] -= g[1] * d; } };
+  for (let k = 0; k < 8; k++) {
+    for (const p of q) { back(p, C.D.at(...p) + 30, C.D.grad(...p)); back(p, r + 30 - Math.hypot(p[0] - ix, p[1] - iz), unit(p, [ix, iz])); }
+    if (k < 6) { const o = q.map(p => [...p]); q.forEach((p, i) => { const a = o[(i + n - 1) % n], b = o[(i + 1) % n]; for (const j of [0, 1]) p[j] = lerp(p[j], (a[j] + b[j]) / 2, 0.4); }); }   // the kinks go
+  }
+  return q;
+}
+
 // ── airport on its own island. f: origin at the centre, a along the runway, b towards the terminal
 const face3 = (b, pts, out, m, uv) => { const [p, q, r] = pts, n = [(q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]), (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]), (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])], P = n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0 ? pts.slice().reverse() : pts; b.quad(P[0], P[1], P[2], P[3] || P[2], m, uv); };
 const tubeX = (b, rings, n, m) => { const q = b.b, i0 = q.n; for (const [x, y, r, k = 1] of rings) for (let i = 0; i <= n; i++) { const a = i / n * TAU; q.v(x, y + Math.cos(a) * r * k, Math.sin(a) * r, 0, Math.cos(a), Math.sin(a), 0, 0, m); } for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < n; i++) { const a = i0 + j * (n + 1) + i, c = a + n + 1; const s = rings[j + 1][0] > rings[j][0]; if (s) { q.t(a, a + 1, c); q.t(a + 1, c + 1, c); } else { q.t(a, c, a + 1); q.t(a + 1, c, c + 1); } } };

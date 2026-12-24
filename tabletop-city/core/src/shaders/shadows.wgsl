@@ -9,6 +9,10 @@ fn vs_placed(@location(0) pos: vec3f, at: Placed) -> @builtin(position) vec4f {
     return to_clip * vec4f(placed(at, pos), 1.);
 }
 @vertex
+fn vs_tree(@location(0) pos: vec3f, @location(5) number: u32) -> @builtin(position) vec4f {
+    return to_clip * vec4f(placed(tree(number), pos), 1.);
+}
+@vertex
 fn vs_leaf(c: Leaf, at: Placed) -> @builtin(position) vec4f {
     return to_clip * vec4f(leaf(c, at), 1.);
 }

@@ -1,5 +1,8 @@
 //! What a surface is made of. The numbers are read by the shaders.
 
+use crate::math::*;
+use crate::random::Rng;
+
 pub type Rgb = [f64; 3];
 
 /// Layers of the texture maps.
@@ -117,6 +120,12 @@ pub const fn white_steel() -> Mat {
     metal([214.0, 218.0, 220.0], 252.0)
 }
 
+/// Shifts a colour at random by up to `a`, 14 as a rule.
+pub fn jitter(rng: &mut Rng, c: Rgb, a: f64) -> Rgb {
+    let k = rng.range(-a, a);
+    c.map(|v| clamp(round(v + k + rng.range(-4.0, 4.0)), 8.0, 250.0))
+}
+
 impl Mat {
     pub const fn layer(self, layer: u8) -> Self {
         Self { layer, ..self }
@@ -144,6 +153,11 @@ impl Mat {
     }
     pub const fn v0(self, v0: f64) -> Self {
         Self { v0, ..self }
+    }
+    /// What the graphics card reads: layer, seed, kind and flag, then tint and tone.
+    pub fn bytes(&self) -> [[u8; 4]; 2] {
+        let [r, g, b] = self.tint.map(to_u8);
+        [[self.layer, to_u8(self.seed), self.kind, self.flag], [r, g, b, to_u8(self.tone)]]
     }
 }
 

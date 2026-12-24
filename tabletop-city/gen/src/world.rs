@@ -62,12 +62,11 @@ impl World {
         let mut roofs = roof_index(&city, &cx);
         let mut net = road_net(&city);
         prune_trees(&mut city, &cx, &net, &roofs);
-        roofs.trees.clone_from(&city.trees);
         road_marks(&mut city, &net);
         let ways = walk_net(&city, &mut net, &roofs);
         bed_roads(&mut city, &mut cx, &net, &ways, much.card);
-        roofs.trees.clone_from(&city.trees);
         let kit = furnish(&mut city, &cx, &mut net, &ways, &roofs, seed);
+        // some trees were moved or taken out by now
         roofs.trees.clone_from(&city.trees);
         let scenes = scenes(&city, &cx, &net, &roofs, &kit);
         let lamps = lamp_map(&kit, &net);

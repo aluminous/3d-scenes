@@ -4,7 +4,7 @@
 
 use crate::draw::*;
 use crate::prelude::*;
-use crate::roads::RoadNet;
+use crate::roads::{RoadNet, Track};
 use crate::traffic::Traffic;
 
 /// Kinds of vehicle. The first four are those of `Traffic::kind`; some of its cars are drawn as estate cars.
@@ -363,6 +363,12 @@ struct Look {
     col: Rgb,
 }
 
+/// Vehicles further away than this have the plain shape; nobody sees those beyond the other distance (squared).
+const NEAR: f64 = 290.0;
+const FARTHEST: f64 = 3.4e7;
+/// Room round the front axle in which all of a vehicle and its shadow lie.
+const ROOM: f64 = 26.0;
+
 /// The moving traffic.
 pub struct Cars {
     /// for each kind: close by, further away
@@ -377,7 +383,7 @@ impl Cars {
         step!("drawTraffic", Self { sets: Vec::new(), looks: Vec::new() });
         let mut rng = Rng::new(seed + 91.0);
         let livery = rng.pick(LIVERIES);
-        let looks: Vec<Look> = traffic.kind.iter().map(|&kind| look(&mut rng, kind, &livery)).collect();
+        let looks: Vec<Look> = traffic.vehicles.iter().map(|v| look(&mut rng, v.kind, &livery)).collect();
         let mut total = [0; KINDS];
         looks.iter().for_each(|l| total[l.kind as usize] += 1);
         let set = |kind: usize, fine: bool| {
@@ -390,24 +396,29 @@ impl Cars {
     pub fn update(&mut self, net: &RoadNet, traffic: &Traffic, eye: &Eye) {
         self.sets.iter_mut().flatten().for_each(Crowd::restart);
         for (c, look) in self.looks.iter().enumerate() {
+            let car = &traffic.vehicles[c];
+            let track = &net.tracks[car.track as usize];
+            if far_from_view(net, track, eye) {
+                continue;
+            }
             let [x, y, z, hx, hz] = traffic.at(net, c, 1.06);
             let (dx, dy, dz) = (x - eye.p[0], y - eye.p[1], z - eye.p[2]);
             let d2 = dx * dx + dy * dy + dz * dz;
-            if d2 > 3.4e7 || eye.misses([x, y, z], 26.0) {
+            if d2 > FARTHEST || eye.misses([x, y, z], ROOM) {
                 continue;
             }
             let k = look.kind as usize * 2;
-            let far = d2 > 84100.0 || self.sets[k].as_ref().is_none_or(Crowd::full);
+            let far = d2 > NEAR * NEAR || self.sets[k].as_ref().is_none_or(Crowd::full);
             let Some(set) = &mut self.sets[k + usize::from(far)] else { continue };
             // it stands on its axles, so it tilts on slopes and cuts corners
-            let [u, v, w, ..] = traffic.at(net, c, traffic.l[c] as f64 - 1.06);
+            let [u, v, w, ..] = traffic.at(net, c, car.length() - 1.06);
             let mut ahead = [x - u, y - v, z - w];
             if ahead[0] * ahead[0] + ahead[2] * ahead[2] < 0.01 {
                 ahead = [hx, 0.0, hz];
             }
-            let size = grown(net, traffic.tr[c] as usize, traffic.s[c] as f64);
-            let lights = i32::from(traffic.brake[c])
-                + match traffic.blink[c] {
+            let size = grown(track, car.s as f64);
+            let lights = i32::from(car.brake)
+                + match car.blink {
                     ..=-1 => 2,
                     0 => 0,
                     1.. => 4,
@@ -420,6 +431,13 @@ impl Cars {
             });
         }
     }
+}
+/// Whether a track lies so far out of view that no vehicle on it can be seen. This is quick to tell and true of most.
+fn far_from_view(net: &RoadNet, track: &Track, eye: &Eye) -> bool {
+    // a vehicle is shown a little behind where it is, perhaps still on the track before this one or on the lane beside
+    const BEHIND: f64 = 14.0;
+    let start = net.line(track)[0].p.map(f64::from);
+    eye.misses(start, track.len as f64 + ROOM + BEHIND)
 }
 /// Kind and colour of a vehicle.
 fn look(rng: &mut Rng, kind: u8, livery: &[Rgb; 2]) -> Look {
@@ -438,9 +456,9 @@ fn look(rng: &mut Rng, kind: u8, livery: &[Rgb; 2]) -> Look {
     Look { kind: if estate && !taxi { ESTATE as u8 } else { kind }, taxi, col }
 }
 /// Size of a vehicle s metres along a track: on lanes that begin and end in the haze it grows and shrinks there.
-fn grown(net: &RoadNet, track: usize, s: f64) -> f64 {
-    if net.wrap[track] == 0 {
+fn grown(track: &Track, s: f64) -> f64 {
+    if !track.expressway {
         return 1.0;
     }
-    (smooth(0.0, 160.0, s) * smooth(0.0, 160.0, net.len[track] as f64 - s)).max(0.01)
+    (smooth(0.0, 160.0, s) * smooth(0.0, 160.0, track.len as f64 - s)).max(0.01)
 }

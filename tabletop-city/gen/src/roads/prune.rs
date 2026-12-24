@@ -1,7 +1,7 @@
 //! Which trees have to give way to the roads.
 
 use super::*;
-use crate::walks::cells::{Bounds, Cells};
+use crate::cells::{Bounds, Cells};
 use crate::walks::Roofs;
 
 /// Nothing that grows stands in a lane or a turning place, or reaches up through the deck of an expressway or a
@@ -45,14 +45,11 @@ fn clear_lanes(trees: &mut [Tree], net: &RoadNet) {
             }
         }
     };
-    for t in 0..net.n {
-        let points = net.pts[net.p0[t] as usize * 6..][..(net.m[t] as usize + 1) * 6].chunks_exact(6);
-        let mut points = points.map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]);
-        let Some(mut a) = points.next() else { continue };
-        for b in points {
+    for t in &net.tracks {
+        for w in net.line(t).windows(2) {
+            let [a, b] = [w[0], w[1]].map(|q| q.p.map(f64::from));
             let n = (hyp(b, a) / 2.0).ceil().max(1.0);
             (0..n as usize).for_each(|k| clear([0, 1, 2].map(|i| lerp(a[i], b[i], k as f64 / n))));
-            a = b;
         }
     }
     for (i, e) in net.edges.iter().enumerate().filter(|(_, e)| e.av) {

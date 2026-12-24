@@ -1,7 +1,5 @@
 //! Who may enter a junction.
 
-use std::ops::RangeInclusive;
-
 use super::*;
 
 // what a traffic light shows
@@ -9,14 +7,9 @@ pub(super) const RED: u8 = 0;
 const YELLOW: u8 = 1;
 const GREEN: u8 = 2;
 
-/// The claim that counts for a way: number of its junction and whether it comes from the main road or the side road.
-pub(super) fn claim_of(net: &RoadNet, way: usize) -> usize {
-    net.jun[way] as usize * 2 + usize::from(net.grp[way] > 0)
-}
-/// The cells of a zebra crossing, from a number as in `RoadNet::zi`.
-fn cells(code: i32) -> RangeInclusive<usize> {
-    let first = (code >> 6) as usize;
-    first..=first + (code & 63) as usize
+/// The claim that counts for a way through a junction: there is one for the main road and one for the side road.
+pub(super) fn claim_of(way: &Track) -> Option<usize> {
+    way.junction.get().map(|j| j * 2 + usize::from(way.phase == Some(1)))
 }
 
 impl Traffic {
@@ -36,7 +29,8 @@ impl Traffic {
     }
     /// The light for a way; none if there are no traffic lights.
     pub(super) fn light(&self, net: &RoadNet, way: usize) -> Option<u8> {
-        some(net.grp[way]).map(|g| self.sig[net.jun[way] as usize * 2 + g])
+        let way = &net.tracks[way];
+        way.junction.get().zip(way.phase).map(|(j, p)| self.sig[j * 2 + p as usize])
     }
     /// Whether the light is green, if there is one.
     pub(super) fn is_open(&self, net: &RoadNet, way: usize) -> bool {
@@ -44,180 +38,189 @@ impl Traffic {
     }
     /// Asks for a stage of a way that begins d metres ahead of vehicle c. If it may enter, all that it needs is kept free
     /// for it.
-    pub(super) fn grant(&mut self, net: &RoadNet, c: usize, way: usize, d: f64) -> bool {
-        let (q, first) = (net.to[way] as usize, net.stage[way] == 0);
-        if !self.is_open(net, way) || (first && !self.has_room(net, c, q)) || !self.is_clear(net, c, way) {
+    pub(super) fn grant(&mut self, net: &RoadNet, c: usize, k: usize, d: f64) -> bool {
+        let way = &net.tracks[k];
+        let Some(q) = way.to.get() else { return false };
+        let first = way.stage == 0;
+        if !self.is_open(net, k) || (first && !self.has_room(net, c, q)) || !self.is_clear(net, c, k) {
             return false;
         }
-        let (enter, exit) = (net.zi[way], net.zo[way]);
-        if (enter >= 0 && self.is_crossed(net, c, enter)) || (exit >= 0 && self.is_crossed(net, c, exit)) {
+        if self.is_crossed(net, c, way.enter) || self.is_crossed(net, c, way.exit) {
             return false;
         }
-        let l = self.l[c] as f64;
-        self.rows[way].due += 1;
+        let l = self.vehicles[c].length();
+        self.rows[k].due += 1;
         if first {
             add(&mut self.rows[q].promised, l + 2.0);
         }
-        if enter >= 0 {
-            self.keep(c, enter, d + net.zr[way] as f64 + l + if net.turn[way] != 0 { 1.5 } else { 0.0 });
+        if !way.enter.is_empty() {
+            self.keep(c, way.enter, d + way.entered as f64 + l + if way.turn != 0 { 1.5 } else { 0.0 });
         }
-        if exit >= 0 {
-            let rest = some(net.next[way]).filter(|&k| net.lane[k] == 0).map_or(0.0, |k| net.len[k] as f64);
-            self.keep(c, exit, d + net.len[way] as f64 + rest + l);
+        if !way.exit.is_empty() {
+            let rest = way.next.get().map(|k| &net.tracks[k]).filter(|t| !t.lane).map_or(0.0, |t| t.len as f64);
+            self.keep(c, way.exit, d + way.len as f64 + rest + l);
         }
-        self.drop_claim(c, claim_of(net, way));
-        if self.rows[q].kept_for == c as i32 {
-            self.rows[q].kept_for = -1;
+        self.drop_claim(c, way);
+        if self.rows[q].kept_for == c {
+            self.rows[q].kept_for = Id::NONE;
         }
         true
     }
     /// Gives back what was granted.
     pub(super) fn revoke(&mut self, net: &RoadNet, c: usize) {
-        let mut next = some(self.drivers[c].next);
-        if let Some(way) = next {
-            add(&mut self.rows[net.to[way] as usize].promised, -(self.l[c] as f64 + 2.0));
+        let mut next = self.drivers[c].next.get();
+        let l = self.vehicles[c].length();
+        if let Some(q) = next.and_then(|k| net.tracks[k].to.get()) {
+            add(&mut self.rows[q].promised, -(l + 2.0));
         }
-        for _ in 0..std::mem::take(&mut self.drivers[c].granted) {
-            let Some(way) = next else { return };
-            self.rows[way].due -= 1;
-            for code in [net.zi[way], net.zo[way]].into_iter().filter(|z| *z >= 0) {
+        for _ in 0..std::mem::take(&mut self.vehicles[c].granted) {
+            let Some(k) = next else { return };
+            self.rows[k].due -= 1;
+            let way = &net.tracks[k];
+            for cells in [way.enter, way.exit].into_iter().filter(|z| !z.is_empty()) {
                 let held = &mut self.drivers[c].crossings;
-                if let Some(h) = held.iter_mut().rev().find(|h| h.cells == code) {
-                    h.cells = -1;
-                    self.free(code);
+                if let Some(h) = held.iter_mut().rev().find(|h| h.cells == cells) {
+                    h.cells = Span::default();
+                    self.free(cells);
                 }
             }
-            next = some(net.next[way]);
+            next = way.next.get();
         }
     }
-    pub(super) fn drop_claim(&mut self, c: usize, claim: usize) {
-        if self.claims[claim].by == c as i32 {
-            self.claims[claim].by = -1;
+    /// It is no longer the turn of vehicle c, if it was.
+    pub(super) fn drop_claim(&mut self, c: usize, way: &Track) {
+        if let Some(claim) = claim_of(way).map(|i| &mut self.claims[i]).filter(|x| x.by == c) {
+            claim.by = Id::NONE;
         }
     }
 
     /// Room at the start of lane q that is not promised to anybody.
     pub(super) fn room(&self, net: &RoadNet, q: usize) -> f64 {
-        some(self.rows[q].first).map_or(net.len[q] as f64, |o| self.rear(o)) - self.rows[q].promised as f64
+        let row = &self.rows[q];
+        row.first.get().map_or(net.tracks[q].len as f64, |o| self.vehicles[o].rear()) - row.promised as f64
     }
     /// The room that vehicle c needs there.
     pub(super) fn needed(&self, net: &RoadNet, c: usize, q: usize) -> f64 {
-        (self.l[c] as f64 + 1.5).min(net.len[q] as f64 - 0.5)
+        (self.vehicles[c].length() + 1.5).min(net.tracks[q].len as f64 - 0.5)
     }
     /// Whether vehicle c can leave the junction on lane q. The last one there will have moved on a little by then; a
     /// place that is kept for somebody else does not count.
     fn has_room(&self, net: &RoadNet, c: usize, q: usize) -> bool {
         let row = &self.rows[q];
-        let free = some(row.first).map_or(net.len[q] as f64, |o| self.rear(o) + (self.v[o] as f64 * 1.5).min(18.0));
-        let bound_for = |h: usize| some(self.drivers[h].next).is_some_and(|k| net.to[k] as usize == q);
-        let kept = some(row.kept_for).filter(|&h| h != c && self.wait[h] > 22.0 && bound_for(h));
-        free - row.promised as f64 - kept.map_or(0.0, |h| self.l[h] as f64 + 2.0) >= self.needed(net, c, q)
+        let free = row
+            .first
+            .get()
+            .map(|o| &self.vehicles[o])
+            .map_or(net.tracks[q].len as f64, |o| o.rear() + (o.v as f64 * 1.5).min(18.0));
+        let bound_for = |h: usize| self.drivers[h].next.get().is_some_and(|k| net.tracks[k].to == q);
+        let kept = row.kept_for.get().filter(|&h| h != c && self.vehicles[h].wait > 22.0 && bound_for(h));
+        free - row.promised as f64 - kept.map_or(0.0, |h| self.vehicles[h].length() + 2.0) >= self.needed(net, c, q)
     }
 
     /// Whether nobody is, or will soon be, in the way of vehicle c.
-    fn is_clear(&self, net: &RoadNet, c: usize, way: usize) -> bool {
-        let (first, lights) = (net.stage[way] == 0, net.grp[way] >= 0);
-        let claim = self.claims[claim_of(net, way)];
+    fn is_clear(&self, net: &RoadNet, c: usize, k: usize) -> bool {
+        let way = &net.tracks[k];
+        let (first, lights) = (way.stage == 0, way.phase.is_some());
+        let claim = claim_of(way).map(|i| self.claims[i]).unwrap_or_default();
         // The way of a vehicle whose turn it is stays free for it. With traffic lights only those bound for the same lane
         // hold back, and everyone once it has missed a whole green.
-        let holds = |h: usize| !lights || self.wait[h] >= 44.0 || net.to[claim.way as usize] == net.to[way];
-        let reserved = some(claim.by).filter(|&h| first && h != c && holds(h)).map(|_| claim.way);
+        let same_lane = || claim.way.get().is_some_and(|k| net.tracks[k].to == way.to);
+        let holds = |h: usize| !lights || self.vehicles[h].wait >= 44.0 || same_lane();
+        let reserved = claim.by.get().filter(|&h| first && h != c && holds(h)).and(claim.way.get());
         // once it is the turn of this one, others no longer go first
         let insists = if first {
-            claim.by == c as i32 && (!lights || self.wait[c] > 44.0)
+            claim.by == c && (!lights || self.vehicles[c].wait > 44.0)
         } else {
-            !net.junctions[net.jun[way] as usize].sig && self.wait[c] > 12.0
+            self.vehicles[c].wait > 12.0 && way.junction.get().is_some_and(|j| !net.junctions[j].sig)
         };
-        let prio = if insists { 9.0 } else { net.prio[way] };
-        let from = net.cf0[way] as usize;
-        let list = from..from + net.cf_n[way] as usize;
-        net.cf_t[list.clone()].iter().zip(&net.cf_b[list]).all(|(&other, &until)| {
-            let k = other as usize;
-            let taken = reserved == Some(other) || self.is_taken(net, k, until as f64);
-            !taken && !(net.prio[k] > prio && net.stage[k] == 0 && self.is_expected(net, k))
+        let prio = if insists { 9.0 } else { way.prio };
+        net.conflicts[way.conflicts.range()].iter().all(|other| {
+            let k = other.way as usize;
+            let taken = reserved == Some(k) || self.is_taken(net, k, other.until as f64);
+            !taken && !(net.tracks[k].prio > prio && net.tracks[k].stage == 0 && self.is_expected(net, k))
         })
     }
     /// Whether somebody is on the first `until` metres of a way, or may enter it.
     fn is_taken(&self, net: &RoadNet, way: usize, until: f64) -> bool {
         let row = &self.rows[way];
         row.due > 0
-            || some(row.first).is_some_and(|o| self.rear(o) < until)
+            || row.first.get().is_some_and(|o| self.vehicles[o].rear() < until)
             || self.tail(net, way).is_some_and(|x| x < until)
     }
     /// Where the rear end of the vehicle that left a way last is, if it has not gone far.
     fn tail(&self, net: &RoadNet, way: usize) -> Option<f64> {
-        let o = some(self.rows[way].gone)?;
-        let len = net.len[way] as f64;
+        let o = self.rows[way].gone.get()?;
+        let len = net.tracks[way].len as f64;
         let len = match self.trail[o].was {
-            [a, _] if a == way as i32 => len,
-            [a, b] if b == way as i32 => len + net.len[some(a)?] as f64,
+            [a, _] if a == way => len,
+            [a, b] if b == way => len + net.tracks[a.get()?].len as f64,
             _ => return None,
         };
-        Some(len + self.s[o] as f64 - self.l[o] as f64)
+        let o = &self.vehicles[o];
+        Some(len + o.s as f64 - o.length())
     }
     /// Whether one of the first two vehicles on the lane before a way is about to take it.
     fn is_expected(&self, net: &RoadNet, way: usize) -> bool {
-        let lane = net.from[way] as usize;
-        let mut next = some(self.rows[lane].last);
+        let Some(lane) = net.tracks[way].from.get() else { return false };
+        let mut next = self.rows[lane].last;
         for _ in 0..2 {
-            let Some(o) = next else { return false };
-            let v = self.v[o] as f64;
-            if v < 0.6 && self.wait[o] > 1.5 {
+            let Some(o) = next.get() else { return false };
+            let (other, driver) = (&self.vehicles[o], &self.drivers[o]);
+            let v = other.v as f64;
+            if v < 0.6 && other.wait > 1.5 {
                 return false;
             }
-            let close = net.len[lane] as f64 - (self.s[o] as f64) < 7.0 + v.max(3.0) * 3.4;
-            if close && self.drivers[o].next == way as i32 && self.is_open(net, way) {
+            let close = net.tracks[lane].len as f64 - (other.s as f64) < 7.0 + v.max(3.0) * 3.4;
+            if close && driver.next == way && self.is_open(net, way) {
                 return true;
             }
-            next = some(self.drivers[o].behind);
+            next = driver.behind;
         }
         false
     }
 
     /// Whether people are near the cells of a zebra crossing that vehicle c needs, or want to walk there. Without traffic
     /// lights it no longer lets those go first once it has waited for a while.
-    fn is_crossed(&mut self, net: &RoadNet, c: usize, code: i32) -> bool {
-        let (first, last) = cells(code).into_inner();
+    fn is_crossed(&mut self, net: &RoadNet, c: usize, cells: Span) -> bool {
+        if cells.is_empty() {
+            return false;
+        }
+        let (first, end) = (cells.first as usize, cells.range().end);
         let number = self.zebra_of[first] as usize;
         let z = &net.zebras[number];
-        let near = first.saturating_sub(2).max(z.cell)..=(last + 2).min(z.cell + z.m - 1);
+        let near = first.saturating_sub(2).max(z.cell)..(end + 2).min(z.cell + z.m);
         if self.cell_ped[near].iter().any(|n| *n > 0) {
             return true;
         }
-        if self.time - (self.want[number] as f64) < 0.35 {
-            if z.sig || self.wait[c] < 5.0 {
+        if self.time - self.want[number] < 0.35 {
+            if z.sig || self.vehicles[c].wait < 5.0 {
                 return true;
             }
-            self.held[number] = self.time as f32;
+            self.held[number] = self.time;
         }
         false
     }
     /// Keeps the cells of a crossing free for vehicle c until it has gone another `dist` metres.
-    fn keep(&mut self, c: usize, code: i32, dist: f64) {
-        self.cell_car[cells(code)].iter_mut().for_each(|n| *n += 1);
+    fn keep(&mut self, c: usize, cells: Span, dist: f64) {
+        self.cell_car[cells.range()].iter_mut().for_each(|n| *n += 1);
         let held = &mut self.drivers[c].crossings;
-        let i = held.iter().position(|h| h.cells < 0).unwrap_or(held.len() - 1);
-        let old = std::mem::replace(&mut held[i], Kept { cells: code, dist: dist as f32 });
-        if old.cells >= 0 {
-            self.free(old.cells);
-        }
+        let i = held.iter().position(|h| h.cells.is_empty()).unwrap_or(held.len() - 1);
+        let old = std::mem::replace(&mut held[i], Kept { cells, dist: dist as f32 });
+        self.free(old.cells);
     }
     /// One vehicle less needs these cells.
-    fn free(&mut self, code: i32) {
-        self.cell_car[cells(code)].iter_mut().for_each(|n| *n -= 1);
+    fn free(&mut self, cells: Span) {
+        self.cell_car[cells.range()].iter_mut().for_each(|n| *n -= 1);
     }
     /// Frees the crossings that vehicle c has left behind after another `m` metres.
     pub(super) fn leave_crossings(&mut self, c: usize, m: f64) {
-        for i in 0..self.drivers[c].crossings.len() {
-            let h = &mut self.drivers[c].crossings[i];
-            let (code, left) = (h.cells, h.dist as f64 - m);
-            if code < 0 {
-                continue;
-            }
+        let Self { drivers, cell_car, .. } = self;
+        for h in drivers[c].crossings.iter_mut().filter(|h| !h.cells.is_empty()) {
+            let left = h.dist as f64 - m;
             h.dist = left as f32;
             if left <= 0.0 {
-                h.cells = -1;
-                self.free(code);
+                cell_car[h.cells.range()].iter_mut().for_each(|n| *n -= 1);
+                h.cells = Span::default();
             }
         }
     }

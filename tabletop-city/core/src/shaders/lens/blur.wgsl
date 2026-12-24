@@ -1,6 +1,9 @@
 // Depth of field: gathers colours on a spiral, from every pixel whose own blur reaches this far.
 @group(0) @binding(2) var colour: texture_2d<f32>;
 
+// From one arm of the spiral to the next: cosine and sine of 2.39996.
+const TURN = vec2f(-.7373667, .6754927);
+
 @fragment
 fn fs(p: Flat) -> @location(0) vec4f {
     let e = pixel(colour);
@@ -9,13 +12,14 @@ fn fs(p: Flat) -> @location(0) vec4f {
     var sum = c.rgb;
     var weight = 1.;
     var r = lens.step;
-    var a = dither(p.at.xy) * 2.4;
+    let a = dither(p.at.xy) * 2.4;
+    var way = vec2f(cos(a), sin(a));
     for (var i = 0; i < 160; i++) {
         if r >= lens.max_blur {
             break;
         }
-        a += 2.39996;
-        let s = read(colour, p.uv + vec2f(cos(a), sin(a)) * e * r);
+        way = vec2f(way.x * TURN.x - way.y * TURN.y, way.x * TURN.y + way.y * TURN.x);
+        let s = read(colour, p.uv + way * e * r);
         var size = abs(s.a) * .5;
         if s.a > c.a {
             // what lies behind does not spill over what is sharp

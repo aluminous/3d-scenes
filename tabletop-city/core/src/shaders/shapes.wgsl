@@ -19,6 +19,13 @@ fn placed(at: Placed, pos: vec3f) -> vec3f {
     return vec3f(dot(at.x, p), dot(at.y, p), dot(at.z, p));
 }
 
+// All trees, two numbers at a time: three rows of a matrix, then two numbers of its own.
+@group(0) @binding(2) var<storage, read> trees: array<array<vec2f, 7>>;
+fn tree(number: u32) -> Placed {
+    let t = &trees[number];
+    return Placed(vec4f(t[0], t[1]), vec4f(t[2], t[3]), vec4f(t[4], t[5]), t[6]);
+}
+
 struct Bark {
     @location(0) pos: vec3f,
     @location(1) nor: vec3f,
@@ -39,9 +46,9 @@ fn leaf(c: Leaf, at: Placed) -> vec3f {
     let k = 1. - rise(105., 175., distance(o, frame.eye));
     let t = frame.time;
     let flutter = vec3f(
-        sin(t * 1.6 + c.pos.y * 1.7 + o.x),
-        sin(t * 2.1 + c.pos.x * 1.3),
-        cos(t * 1.3 + c.pos.y * 1.1 + o.z),
+        sin(t * 1.599699 + c.pos.y * 1.7 + o.x),
+        sin(t * 2.0998405 + c.pos.x * 1.3),
+        cos(t * 1.299991 + c.pos.y * 1.1 + o.z),
     );
     return placed(at, c.pos + c.off * k - c.nor * .3 * (1. - k) + flutter * .035 * k);
 }

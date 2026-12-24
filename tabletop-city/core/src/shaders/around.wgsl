@@ -18,6 +18,11 @@ fn noise(p: vec3f) -> vec4f {
 var<private> rim: f32;
 // 0 paper, 1 realistic.
 fn look_at(p: vec3f) -> f32 {
+    rim = 0.;
+    if frame.look_out == frame.look_in {
+        // no circle is under way
+        return frame.look_in;
+    }
     let d = length(p.xz - frame.wipe.xy) + p.y * .4 + 16. * sin(p.x * .021) * sin(p.z * .017);
     let inside = 1. - rise(frame.wipe.z - 14., frame.wipe.z, d);
     rim = frame.wipe.w * exp(-abs(d - frame.wipe.z) / 9.);
@@ -26,10 +31,12 @@ fn look_at(p: vec3f) -> f32 {
 
 fn sunlit(map: texture_depth_2d, p: vec3f, spread: f32) -> f32 {
     var s = textureSampleCompareLevel(map, shade_sampler, p.xy, p.z) * .2;
+    // eight more in a ring, by turns further out and closer in
+    var way = vec2f(.92106, .38942) * spread;
     for (var i = 0; i < 8; i++) {
-        let a = f32(i) * .7854 + .4;
-        let r = spread * select(.75, 1.35, (i & 1) == 0);
-        s += textureSampleCompareLevel(map, shade_sampler, p.xy + vec2f(cos(a), sin(a)) * r, p.z) * .1;
+        let r = select(.75, 1.35, (i & 1) == 0);
+        s += textureSampleCompareLevel(map, shade_sampler, p.xy + way * r, p.z) * .1;
+        way = vec2f(way.x - way.y, way.x + way.y) * .70711;
     }
     return s;
 }
@@ -79,8 +86,11 @@ fn mirrored(r: vec3f, blur: f32) -> vec3f {
     return textureSampleLevel(mirrored_sky, sky_sampler, uv, blur * 6.).rgb;
 }
 fn haze(c: vec3f, p: vec3f, to_eye: vec3f, look: f32) -> vec3f {
-    let d = length(frame.eye - p);
-    let k = 1. - exp(-pow(max(d - frame.haze.x, 0.) / frame.haze.y, 1.25) * 1.9);
+    let far = length(frame.eye - p) - frame.haze.x;
+    if far <= 0. {
+        return c;
+    }
+    let k = 1. - exp(-pow(far / frame.haze.y, 1.25) * 1.9);
     let there = vec3f(-to_eye.x, max(-to_eye.y, .015), -to_eye.z);
     return mix(c, sky_gradient(normalize(there), look), saturate(k));
 }

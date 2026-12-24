@@ -42,17 +42,20 @@ fn fs(p: Point) -> @location(0) vec4f {
     }
     let bank = select(max(-shore.x, 0.), p.uv.x, pond);
     let wild = shore.y;
-    let lap = rise(0., 1., 1. - bank / (2.2 + 1.4 * noise(vec3f(at.xz / 22., frame.time * .03)).g));
-    foam += lap * .55 * step(frame.sea + .1, at.y);
-    if wild > .02 {
+    if bank < 3.6 && at.y >= frame.sea + .1 {
+        // ponds lap at their banks
+        foam += .55 * rise(0., 1., 1. - bank / (2.2 + 1.4 * noise(vec3f(at.xz / 22., frame.time * .03)).g));
+    }
+    if wild > .02 && bank < 200. {
         // surf
         let swell = noise(vec3f(at.xz / 70., .3 + frame.time * .006)).g;
         let b = bank + (swell - .5) * 22.;
-        let line = rise(.80, .97, sin(b * .30 + frame.time * .55)) * exp(-b / 20.) * rise(.30, .55, swell);
+        let line = rise(.80, .97, sin(b * .30 + frame.time * .5497787)) * exp(-b / 20.) * rise(.30, .55, swell);
         foam += wild * (rise(5., 0., b) * .8 + line * .9);
     }
-    foam *= .55 + .9 * noise(vec3f(at.xz / 9., frame.time * .05)).g;
-    foam = saturate(foam);
+    if foam > 0. {
+        foam = saturate(foam * (.55 + .9 * noise(vec3f(at.xz / 9., frame.time * .05)).g));
+    }
     n = normalize(n);
     if frame.map > 0u {
         switch frame.map {
@@ -64,7 +67,7 @@ fn fs(p: Point) -> @location(0) vec4f {
 
     let sun = shadow(at, vec3f(0., 1., 0.)) * cloud_shadow(at);
     let direct = max(dot(n, frame.sun), 0.);
-    let mirror = .02 + .98 * pow(1. - max(dot(n, eye), 0.), 5.);
+    let mirror = .02 + .98 * fifth(1. - max(dot(n, eye), 0.));
     var r = reflect(-eye, n);
     r.y = abs(r.y);
     let e = mirrored(r, .12);

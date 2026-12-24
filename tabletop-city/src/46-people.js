@@ -116,7 +116,7 @@ function makePeople(city, net, X, share, seed, V = walkNet(city, net), folk = []
     update(cam, dt) {
       const e = cam.position; if (tickN++ % 12 === 0 || Math.abs(e.x - woke[0]) + Math.abs(e.y - woke[1]) + Math.abs(e.z - woke[2]) > 50) { woke[0] = e.x; woke[1] = e.y; woke[2] = e.z; this.wake(e, 800 * 0.2493 / Math.tan(cam.fov * Math.PI / 360)); } if (sets) for (const k of ['fine', 'plain', 'dog']) sets[k].i = 0; M4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); F.setFromProjectionMatrix(M4); const pl = F.planes.slice(0, 4);
       shown.length = 0; for (const w of active) {
-        const l = lists[w], b = w * 4, d = Math.hypot(box[b] - e.x, box[b + 1] - e.y, box[b + 2] - e.z) - box[b + 3]; let seen = d < reach; if (seen) for (const q of pl) if (q.normal.x * box[b] + q.normal.y * box[b + 1] + q.normal.z * box[b + 2] + q.constant < -box[b + 3]) { seen = false; break; }
+        const l = lists[w], b = w * 4, d = Math.hypot(box[b] - e.x, box[b + 1] - e.y, box[b + 2] - e.z) - box[b + 3]; let seen = d < reach; if (seen) for (const q of pl) if (q.normal.x * box[b] + q.normal.y * box[b + 1] + q.normal.z * box[b + 2] + q.constant < -box[b + 3] - 32) { seen = false; break; }   // 32 m: how far those on a crossing get away from the line they come from
         const every = !seen ? 6 : d < 190 ? 1 : d < 420 ? 2 : 4; acc[w] += dt; if ((tickN + w) % every === 0 && acc[w] > 0) { const t = Math.min(acc[w], 0.25); acc[w] = 0; for (let i = l.length - 1; i >= 0; i--) step(l[i], t); } if (seen && sets) shown.push(w);
       }
       // only now that all have moved, or those who change to a line that was listed before would be missing

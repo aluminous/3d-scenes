@@ -301,7 +301,7 @@ impl Place for Canals {
         railway(city, cx, track, &|_| false);
         city.view("bridge", "Harbour bridge", [bridge.c[0], 40.0, bridge.c[2]], -0.95, 0.22, 760.0);
         self.town.ramparts(city);
-        city.stations = vec![station_island(city, cx, track)];
+        city.stations = vec![station_island(city, cx, track, self.town.side_bridges())];
         for d in pick_stations(cx, track, 1, &|p, _| in_modern(self.modern, p[0], p[2], 1.1)) {
             crate::landmarks::station(city, cx, track, d, 170.0, 22);
             city.stations.push(d);

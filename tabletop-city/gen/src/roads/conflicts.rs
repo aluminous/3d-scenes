@@ -2,7 +2,7 @@
 
 use super::curves::SPACING;
 use super::junctions::along;
-use super::tracks::{Bead, Track, Tracks};
+use super::tracks::{Bead, Tracks};
 use super::turns::{Turn, Way};
 use super::*;
 
@@ -21,7 +21,7 @@ struct Hit {
 struct Passage {
     hits: Vec<Hit>,
     /// how far it runs beside another way from the same lane
-    div: f64,
+    fork: f64,
     /// vehicles have to ask before they enter
     gate: bool,
     /// where its stages begin, and where the last one ends
@@ -72,7 +72,7 @@ impl<'a> Conflicts<'a> {
                     let together = first[..na.min(nb) - 1].iter().take_while(|m| **m).count();
                     let d = together as f64 / (na - 1) as f64 * a.curve.len + 2.0;
                     for c in [i, j] {
-                        self.passages[c].div = self.passages[c].div.max(d);
+                        self.passages[c].fork = self.passages[c].fork.max(d);
                     }
                 } else {
                     self.passages[i].hits.push(Hit { other: j, mine, theirs });
@@ -92,10 +92,10 @@ impl<'a> Conflicts<'a> {
             let plain = self.track(i, tracks);
             let mut ids: Vec<usize> = Vec::with_capacity(2);
             for (s, c) in cuts.windows(2).enumerate() {
-                let t = self.stage(i, s, s == cuts.len() - 2, plain.clone());
+                let t = self.stage(i, s, s == cuts.len() - 2, plain);
                 let id = tracks.add(&line.part(c[0], c[1]), t);
                 if let Some(before) = ids.last() {
-                    tracks.list[*before].next = Some(id);
+                    tracks.list[*before].next = id.into();
                 }
                 ids.push(id);
             }
@@ -105,23 +105,21 @@ impl<'a> Conflicts<'a> {
     /// What the tracks of all stages of way i have in common.
     fn track(&self, i: usize, tracks: &Tracks) -> Track {
         let (w, passage) = (&self.ways[i], &self.passages[i]);
-        let v = clamp((2.7 * w.curve.tight).sqrt(), 3.1, 13.5);
+        let v = clamp((2.7 * w.curve.tight).sqrt(), 3.1, 13.5) as f32;
         Track {
             v: v.min(tracks.list[w.from].v.max(tracks.list[w.to].v)),
-            lane: false,
             gate: passage.gate,
-            from: Some(w.from),
-            to: Some(w.to),
-            next: Some(w.to),
-            junction: Some(self.number),
+            from: w.from.into(),
+            to: w.to.into(),
+            next: w.to.into(),
+            junction: self.number.into(),
             prio: self.priority(w),
             turn: match w.turn {
                 Turn::Ahead => 0,
                 Turn::Right => 1,
                 Turn::Left | Turn::Back => -1,
             },
-            tight: w.curve.tight,
-            div: passage.div,
+            fork: passage.fork as f32,
             ..Track::default()
         }
     }
@@ -130,16 +128,16 @@ impl<'a> Conflicts<'a> {
     fn stage(&self, i: usize, stage: usize, last: bool, mut t: Track) -> Track {
         let w = &self.ways[i];
         let (a, b) = (&self.net.arms[w.a], &self.net.arms[w.b]);
-        t.stage = stage as i32;
+        t.stage = stage as u8;
         if stage == 0 {
-            t.grp = self.junction().sig.then_some(a.g);
+            t.phase = self.junction().sig.then_some(a.g);
             if t.gate {
-                t.zi = self.cells(a, w.lat[0]);
-                t.zr = a.zebra.map_or(0.0, |z| a.ds - z[0] + 0.4);
+                t.enter = self.cells(a, w.lat[0]);
+                t.entered = a.zebra.map_or(0.0, |z| a.ds - z[0] + 0.4) as f32;
             }
         }
         if t.gate && last {
-            t.zo = self.cells(b, w.lat[1]);
+            t.exit = self.cells(b, w.lat[1]);
         }
         t
     }
@@ -173,7 +171,7 @@ impl<'a> Conflicts<'a> {
         (w.turn == Turn::Right && s > 9.2 && s < len - 3.0).then_some(s)
     }
     /// Main roads come first, and those who go straight on before those who turn.
-    fn priority(&self, w: &Way) -> f64 {
+    fn priority(&self, w: &Way) -> f32 {
         let j = self.junction();
         let main = !j.sig && !j.even && j.arms.len() > 2 && self.net.arms[w.a].g == 0;
         let turn = match w.turn {
@@ -187,14 +185,13 @@ impl<'a> Conflicts<'a> {
             turn
         }
     }
-    /// The cells of a zebra crossing that a vehicle needs, `lat` metres beside the middle of the road: the first one, and
-    /// how many more.
-    fn cells(&self, a: &Arm, lat: f64) -> Option<(usize, usize)> {
-        let z = &self.net.zebras[a.z?];
+    /// The cells of the zebra crossing on an arm that a vehicle needs, `lat` metres beside the middle of the road.
+    fn cells(&self, a: &Arm, lat: f64) -> Span {
+        let Some(z) = a.z.map(|z| &self.net.zebras[z]) else { return Span::default() };
         let (c, m) = (lat * z.half / a.w + z.half, if z.sig { 1.6 } else { 2.6 });
         let cell = |c: f64| clamp((c / z.size).floor(), 0.0, z.m as f64 - 1.0) as usize;
         let (first, last) = (cell(c - m), cell(c + m));
-        Some((z.cell + first, last - first))
+        Span::new(z.cell + first, last - first + 1)
     }
 
     /// Lists for every track the others that come too close, and for every lane the ways that leave it.
@@ -213,11 +210,11 @@ impl<'a> Conflicts<'a> {
                     }
                     for (t, &id2) in oc.ids.iter().enumerate() {
                         if let Some(e) = self.reach(o, h.theirs, &oc.cuts[t..]).filter(|e| *e >= 0.0) {
-                            tracks.conflicts.push((id2, e + 1.4));
+                            tracks.conflicts.push(Conflict { way: id2 as u32, until: (e + 1.4) as f32 });
                         }
                     }
                 }
-                tracks.list[id].conflicts = (start, tracks.conflicts.len() - start);
+                tracks.list[id].conflicts = Span::new(start, tracks.conflicts.len() - start);
             }
         }
         for (i, w) in self.ways.iter().enumerate() {
@@ -226,8 +223,8 @@ impl<'a> Conflicts<'a> {
             }
             let start = tracks.outs.len();
             let same = self.ways.iter().zip(&self.passages).filter(|(o, _)| o.from == w.from);
-            tracks.outs.extend(same.map(|(_, c)| c.ids[0]));
-            tracks.list[w.from].outs = (start, tracks.outs.len() - start);
+            tracks.outs.extend(same.map(|(_, c)| c.ids[0] as u32));
+            tracks.list[w.from].outs = Span::new(start, tracks.outs.len() - start);
         }
     }
     /// Up to where the marks on a way lie in the stage that begins at cuts[0] and ends at cuts[1], measured from its start.

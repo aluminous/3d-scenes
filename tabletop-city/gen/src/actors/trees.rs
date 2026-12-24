@@ -66,19 +66,39 @@ fn unit_by_root(p: P3) -> P3 {
     p.map(|v| v * k)
 }
 
-/// A round crown with nine bulges.
-fn crown(m: &mut Mesh<TreeVertex>, detail: u32, rng: &mut Rng) {
-    let bulges: [P3; 9] = std::array::from_fn(|_| {
-        let (a, y) = (rng.next() * TAU, rng.range(-0.3, 0.95));
-        let q = (1.0 - y * y).sqrt();
-        [cos(a) * q, y, sin(a) * q]
-    });
-    let (points, idx) = ball(detail);
-    for p in points {
+/// The point of a ball at the height y, in the direction a.
+pub fn on_ball(a: f64, y: f64) -> P3 {
+    let r = (1.0 - y * y).max(0.0).sqrt();
+    [cos(a) * r, y, sin(a) * r]
+}
+/// The round crown of a broadleaf: a ball with nine bulges.
+pub struct Crown {
+    bulges: [P3; 9],
+}
+impl Crown {
+    pub fn new(rng: &mut Rng) -> Self {
+        let mut bulge = || {
+            let a = rng.next() * TAU;
+            on_ball(a, rng.range(-0.3, 0.95))
+        };
+        Self { bulges: std::array::from_fn(|_| bulge()) }
+    }
+    /// How far it bulges at a point of the ball, from 0 to 1.
+    pub fn bulge(&self, p: P3) -> f64 {
         let towards = |l: &P3| pow((p[0] * l[0] + p[1] * l[1] + p[2] * l[2]).max(0.0), 7.0);
-        let k = bulges.iter().map(towards).fold(0.0, f64::max);
-        let r = 4.0 * (0.72 + 0.36 * k);
-        m.leaf([p[0] * r, 5.6 + p[1] * r * 0.84, p[2] * r], clamp(0.3 + 0.5 * k + 0.3 * p[1], 0.05, 1.0));
+        self.bulges.iter().map(towards).fold(0.0, f64::max)
+    }
+    /// Where a point of the ball lies on the tree. Leaves grow a little further in or out, by the factor k.
+    pub fn at(p: P3, bulge: f64, k: f64) -> P3 {
+        let r = 4.0 * (0.72 + 0.36 * bulge) * k;
+        [p[0] * r, 5.6 + p[1] * r * 0.84, p[2] * r]
+    }
+}
+fn crown(m: &mut Mesh<TreeVertex>, detail: u32, rng: &mut Rng) {
+    let (crown, (points, idx)) = (Crown::new(rng), ball(detail));
+    for p in points {
+        let k = crown.bulge(p);
+        m.leaf(Crown::at(p, k, 1.0), clamp(0.3 + 0.5 * k + 0.3 * p[1], 0.05, 1.0));
     }
     m.idx.extend(idx);
 }
@@ -192,19 +212,40 @@ fn trunk(m: &mut Mesh<TreeVertex>) {
 
 /// Where the fronds of a palm grow from its trunk.
 const PALM_TOP: P3 = [1.1, 9.6, 0.3];
+/// A palm that is seen close by has so many fronds.
+pub const FRONDS: usize = 11;
 
-/// Arching fronds, each folded along its midrib.
+/// An arching frond of a palm.
+pub struct Frond {
+    /// the way it grows
+    pub u: P2,
+    len: f64,
+    rise: f64,
+}
+impl Frond {
+    /// Frond i of n.
+    pub fn new(i: usize, n: usize, rng: &mut Rng) -> Self {
+        let a = i as f64 / n as f64 * TAU + rng.range(-0.2, 0.2);
+        let len = rng.range(4.2, 5.4);
+        let rise = if i.is_multiple_of(3) { 1.9 } else { rng.range(0.7, 1.4) };
+        Self { u: [cos(a), sin(a)], len, rise }
+    }
+    /// Its midrib, from the trunk at 0 to the tip at 1.
+    pub fn rib(&self, t: f64) -> P3 {
+        let (d, [x, y, z]) = (self.len * (t - 0.12 * t * t), PALM_TOP);
+        [x + self.u[0] * d, y + self.rise * t * 1.6 - 3.6 * t * t, z + self.u[1] * d]
+    }
+}
+/// Fronds folded along their midribs.
 fn fronds(m: &mut Mesh<TreeVertex>, fine: bool, rng: &mut Rng) {
-    let (n, parts) = if fine { (11, 4) } else { (7, 2) };
-    for f in 0..n {
-        let a = f64::from(f) / f64::from(n) * TAU + rng.range(-0.2, 0.2);
-        let (long, rise) = (rng.range(4.2, 5.4), if f % 3 == 0 { 1.9 } else { rng.range(0.7, 1.4) });
+    let (n, parts) = if fine { (FRONDS, 4) } else { (7, 2) };
+    for i in 0..n {
+        let frond = Frond::new(i, n, rng);
         // a point at a share t of its length, on side s of the midrib or on it, and its light
         let at = |t: f64, s: f64| {
             let w = s * 0.95 * sin(PI * (0.16 + t * 0.86).min(1.0));
-            let (d, [x, y, z]) = (long * (t - 0.12 * t * t), PALM_TOP);
-            let y = y + rise * t * 1.6 - 3.6 * t * t - s.abs() * 0.55;
-            ([x + cos(a) * d - sin(a) * w, y, z + sin(a) * d + cos(a) * w], 0.45 + 0.55 * t)
+            let ([x, y, z], [ux, uz]) = (frond.rib(t), frond.u);
+            ([x - uz * w, y - s.abs() * 0.55, z + ux * w], 0.45 + 0.55 * t)
         };
         let mut triangle = |q: [(P3, f64); 3], light: f64| {
             let i = m.n();
@@ -255,15 +296,17 @@ pub struct Grove {
     /// highest foot
     pub y: f64,
 }
+/// The trees that are drawn, if only a share of them is wanted.
+pub fn drawn(trees: &[Tree], share: f64) -> impl Iterator<Item = &Tree> {
+    let standing = trees.iter().filter(|t| !t.gone).enumerate();
+    standing.filter(move |(i, _)| share >= 1.0 || hash2i(*i as i32, 7) <= share).map(|(_, t)| t)
+}
 /// Sorts the trees into squares of 480 m; `share` is the part of them that is drawn.
 pub fn groves(trees: &[Tree], share: f64) -> Vec<Grove> {
     step!("plantTrees", Vec::new());
     const SIDE: f64 = 480.0;
     let mut groves = IndexMap::new();
-    for (i, t) in trees.iter().filter(|t| !t.gone).enumerate() {
-        if share < 1.0 && hash2(i as f64, 7.0) > share {
-            continue;
-        }
+    for t in drawn(trees, share) {
         let square = [t.x, t.z].map(|v| (v / SIDE).floor() as i32);
         let g = groves.entry((square, t.kind)).or_insert_with(|| Grove { kind: t.kind, list: Vec::new(), y: 0.0 });
         g.list.push(stand(t));

@@ -2,10 +2,10 @@
 
 use super::site::{tree_cells, Site};
 use super::{Kit, Prop};
+use crate::cells::Cells;
 use crate::people::Folk;
 use crate::prelude::*;
 use crate::roads::RoadNet;
-use crate::walks::cells::Cells;
 use crate::walks::{Roofs, Ways};
 
 /// Trees stand at least this far apart where people walk.
@@ -13,7 +13,7 @@ const ROOM: f64 = 2.8;
 /// Height of the paving round a kiosk.
 pub const PAD: f64 = 0.46;
 
-/// Puts up signals, lamps, benches, cafés and parked cars. Bus stops go into `net.stop`.
+/// Puts up signals, lamps, benches, cafés and parked cars. Bus stops are noted at the tracks.
 pub fn furnish(city: &mut City, cx: &Ctx, net: &mut RoadNet, ways: &Ways, roofs: &Roofs, seed: f64) -> Kit {
     step!("furnish", Kit::default());
     let cells = tree_cells(&city.trees);
@@ -23,7 +23,7 @@ pub fn furnish(city: &mut City, cx: &Ctx, net: &mut RoadNet, ways: &Ways, roofs:
         site: Site::new(net, ways, roofs, &city.trees, cells),
         rng: Rng::new(seed + 707.0),
         kit: Kit::default(),
-        stops: vec![0.0; net.n],
+        stops: vec![0.0; net.tracks.len()],
         pads: Vec::new(),
     };
     crew.signals();
@@ -34,7 +34,7 @@ pub fn furnish(city: &mut City, cx: &Ctx, net: &mut RoadNet, ways: &Ways, roofs:
     for p in &pads {
         city.g.at(p[0][0], p[0][1]).cap(p, PAD, &city.mats.walk);
     }
-    net.stop = stops;
+    net.tracks.iter_mut().zip(stops).for_each(|(t, s)| t.stop = s);
     kit
 }
 /// Of trees crowded together where people walk, one stays.

@@ -6,6 +6,7 @@ use crate::earcut::triangulate;
 use crate::mat::*;
 use crate::math::*;
 use crate::path::Path;
+use crate::plan::*;
 
 /// One corner of a triangle, as the graphics card reads it.
 #[repr(C)]
@@ -38,20 +39,26 @@ impl Buf {
     pub fn n(&self) -> u32 {
         self.v.len() as u32
     }
+    /// One corner: place, normal, texture coordinates, material. Gives its number.
     pub fn v(&mut self, p: P3, n: P3, uv: P2, m: &Mat) -> u32 {
-        #[cfg(feature = "tools")]
-        self.log.push(crate::probe::corner());
+        self.flat([(p, uv)], n, m)
+    }
+    /// Corners with one normal. Gives the number of the first.
+    pub fn flat(&mut self, corners: impl IntoIterator<Item = (P3, P2)>, n: P3, m: &Mat) -> u32 {
         let i = self.n();
-        let nor = |v: f64| to_i32(v * 127.0) as i8;
-        self.v.push(Vertex {
+        let ([x, y, z], [mat, col]) = (n.map(|v| to_i32(v * 127.0) as i8), m.bytes());
+        self.v.extend(corners.into_iter().map(|(p, uv)| Vertex {
             pos: [p[0] as f32, (p[1] + self.yo) as f32, p[2] as f32],
-            nor: [nor(n[0]), nor(n[1]), nor(n[2]), 0],
-            uv: [uv[0] as f32, uv[1] as f32],
-            mat: [m.layer, to_u8(m.seed), m.kind, m.flag],
-            col: [to_u8(m.tint[0]), to_u8(m.tint[1]), to_u8(m.tint[2]), to_u8(m.tone)],
-        });
+            nor: [x, y, z, 0],
+            uv: uv.map(|v| v as f32),
+            mat,
+            col,
+        }));
+        #[cfg(feature = "tools")]
+        self.log.resize_with(self.v.len(), crate::probe::corner);
         i
     }
+    /// A triangle between three corners, counter-clockwise seen from outside.
     pub fn t(&mut self, a: u32, b: u32, c: u32) {
         self.idx.extend([a, b, c]);
     }
@@ -118,20 +125,15 @@ impl Builder {
     pub fn quad(&mut self, q: [P3; 4], m: &Mat) {
         self.quad_uv(q, m, UNIT_UV);
     }
+    /// The same with texture coordinates from the first corner to the third.
     pub fn quad_uv(&mut self, q: [P3; 4], m: &Mat, uv: [f64; 4]) {
-        let [a, b, c, d] = q;
-        let (ux, uy, uz) = (c[0] - a[0], c[1] - a[1], c[2] - a[2]);
-        let (vx, vy, vz) = (d[0] - b[0], d[1] - b[1], d[2] - b[2]);
-        let n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-        let l = or1(hypot3(n[0], n[1], n[2]));
-        self.quad_n(q, m, uv, [n[0] / l, n[1] / l, n[2] / l]);
+        let n = unit3(cross3(from_to(q[0], q[2]), from_to(q[1], q[3])));
+        self.quad_n(q, m, uv, n);
     }
-    pub fn quad_n(&mut self, q: [P3; 4], m: &Mat, uv: [f64; 4], n: P3) {
+    /// The same with a normal of its own.
+    pub fn quad_n(&mut self, [p, q, r, s]: [P3; 4], m: &Mat, [u0, v0, u1, v1]: [f64; 4], n: P3) {
         let b = self.buf();
-        let i = b.v(q[0], n, [uv[0], uv[1]], m);
-        b.v(q[1], n, [uv[2], uv[1]], m);
-        b.v(q[2], n, [uv[2], uv[3]], m);
-        b.v(q[3], n, [uv[0], uv[3]], m);
+        let i = b.flat([(p, [u0, v0]), (q, [u1, v0]), (r, [u1, v1]), (s, [u0, v1])], n, m);
         b.t(i, i + 1, i + 2);
         b.t(i, i + 2, i + 3);
     }
@@ -208,12 +210,7 @@ impl Builder {
         }
     }
     fn flat(&mut self, p: &[P2], y: f64, m: &Mat, s: f64, n: P3) -> u32 {
-        let b = self.buf();
-        let i0 = b.n();
-        for q in p {
-            b.v([q[0], y, q[1]], n, [q[0] * s, q[1] * s], m);
-        }
-        i0
+        self.buf().flat(p.iter().map(|q| (up(*q, y), [q[0] * s, q[1] * s])), n, m)
     }
     /// Walls and a top.
     pub fn prism(&mut self, p: &[P2], y0: f64, y1: f64, m: &Mat) {
@@ -278,7 +275,7 @@ impl Builder {
     }
     /// A bar of thickness t across and t2 up.
     pub fn beam2(&mut self, a: P3, b: P3, t: f64, t2: f64, m: &Mat) {
-        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let d = from_to(a, b);
         let l = hypot3(d[0], d[1], d[2]);
         if l < 1e-3 {
             return;
@@ -287,7 +284,7 @@ impl Builder {
         let s = if d[1].abs() > 0.95 { [1.0, 0.0, 0.0] } else { [-d[2], 0.0, d[0]] };
         let sl = hypot3(s[0], s[1], s[2]);
         let s = s.map(|v| v / sl);
-        let u = [s[1] * d[2] - s[2] * d[1], s[2] * d[0] - s[0] * d[2], s[0] * d[1] - s[1] * d[0]];
+        let u = cross3(s, d);
         let c = |p: P3, k: P2| -> P3 { std::array::from_fn(|i| p[i] + s[i] * k[0] * t / 2.0 + u[i] * k[1] * t2 / 2.0) };
         const K: [P2; 4] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
         for i in 0..4 {
@@ -406,33 +403,10 @@ pub fn single(build: impl FnOnce(&mut Builder)) -> Buf {
     build(&mut b);
     b.into_buf()
 }
-/// A point of the plan at a height.
-pub fn up(p: P2, y: f64) -> P3 {
-    [p[0], y, p[1]]
-}
 /// Whether a material has a facade texture, how wide its bays are, and how many floors fit.
 fn storeys(m: &Mat, h: f64) -> (bool, f64, f64) {
     match (BAY.get(m.layer as usize), FLOOR.get(m.layer as usize)) {
         (Some(&bay), Some(&floor)) => (true, bay, round(h / floor).max(1.0)),
         _ => (false, 4.0, h / 4.0),
-    }
-}
-
-impl Path {
-    /// The points before and after point i.
-    pub fn around(&self, i: usize) -> (P3, P3) {
-        let (p, n) = (&self.p, self.p.len());
-        if self.closed && (i == 0 || i == n - 1) {
-            (p[n - 2], p[1])
-        } else {
-            (p[i.saturating_sub(1)], p[(i + 1).min(n - 1)])
-        }
-    }
-    /// Direction to the right-hand side at point i, on the plan.
-    pub fn side(&self, i: usize) -> P2 {
-        let (a, b) = self.around(i);
-        let (x, z) = (b[0] - a[0], b[2] - a[2]);
-        let l = or1(hypot(x, z));
-        [-z / l, x / l]
     }
 }

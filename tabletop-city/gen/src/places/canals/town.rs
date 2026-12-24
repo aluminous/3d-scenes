@@ -89,6 +89,14 @@ impl Town {
             wind,
         }
     }
+    /// How far from the middle the outer bridges to the station's island stand: beside the mouths of the first canal.
+    pub fn side_bridges(&self) -> f64 {
+        if self.banks[0] > 160.0 {
+            150.0
+        } else {
+            180.0
+        }
+    }
     /// A spot halfway between the inner and the outer street of a belt.
     pub fn within(&self, belt: usize, a: f64) -> P2 {
         let l = &self.lines[belt];

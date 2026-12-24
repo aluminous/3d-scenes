@@ -99,16 +99,22 @@ fn flip_short(u: &mut [u8], v: u8, len: usize) {
 /// Heights of the ground: those of the streets where there are streets, the relief elsewhere, and a soft join.
 pub fn raster_ground(cx: &Ctx, streets: Field) -> Land {
     let mut ground = streets;
-    // how much higher the ground is than the relief, where streets and quays decide that
+    // where streets and quays decide how high the ground is, and how much higher than the relief it is there
+    let town = |k: usize| {
+        let [x, z] = ground.spot(k);
+        cx.built.a[k] != 0.0 || cx.paved(x, z) || cx.on_quay(x, z, 46.0)
+    };
+    let town: Vec<bool> = (0..N * N).map(town).collect();
     let (mut off, mut drop) = (vec![None; N * N], vec![0; N * N]);
     for k in 0..N * N {
         let [x, z] = ground.spot(k);
-        let (h, paved) = (cx.relief(x, z), cx.paved(x, z));
-        if cx.built.a[k] == 0.0 && !paved && !cx.on_quay(x, z, 46.0) {
-            ground.a[k] = h as f32;
+        if !town[k] {
+            ground.a[k] = cx.relief(x, z) as f32;
         } else if cx.d.at(x, z) > 0.0 {
-            off[k] = Some((ground.a[k] as f64 - h) as f32);
-            drop[k] = u8::from(cx.built.a[k] != 2.0 || paved);
+            // only asked for beside open country
+            let inside = is_inner(k) && around(k).iter().all(|&q| town[q]);
+            off[k] = Some(if inside { 0.0 } else { (ground.a[k] as f64 - cx.relief(x, z)) as f32 });
+            drop[k] = u8::from(cx.built.a[k] != 2.0 || cx.paved(x, z));
         } else {
             off[k] = Some(0.0);
             ground.a[k] = (cx.facts.sea - 9.0) as f32;
@@ -118,18 +124,30 @@ pub fn raster_ground(cx: &Ctx, streets: Field) -> Land {
     fade_out(cx, &mut ground, off);
     Land { ground, drop, mend: vec![0; (N - 1) * (N - 1)], bed: None }
 }
+/// Whether a point has neighbours on all sides.
+fn is_inner(k: usize) -> bool {
+    [k % N, k / N].iter().all(|i| (1..N - 1).contains(i))
+}
+/// The eight neighbours of a point.
+fn around(k: usize) -> [usize; 8] {
+    [k + 1, k - 1, k + N, k - N, k + N + 1, k + N - 1, k + 1 - N, k - 1 - N]
+}
 /// Lets the difference to the relief fade out over the eight squares around streets and quays.
 fn fade_out(cx: &Ctx, ground: &mut Field, mut off: Vec<Option<f32>>) {
+    let mut asked: Vec<usize> = (0..N * N).collect();
     for s in 1..=8 {
         let mut next = Vec::new();
-        for k in (1..N - 1).flat_map(|j| (1..N - 1).map(move |i| j * N + i)).filter(|k| off[*k].is_none()) {
-            let around = [k + 1, k - 1, k + N, k - N, k + N + 1, k + N - 1, k + 1 - N, k - 1 - N];
-            let known = around.into_iter().filter_map(|q| off[q]);
+        for &k in asked.iter().filter(|k| is_inner(**k) && off[**k].is_none()) {
+            let known = around(k).into_iter().filter_map(|q| off[q]);
             let (n, sum) = known.fold((0.0, 0.0), |(n, sum), v| (n + 1.0, sum + v as f64));
             if n > 0.0 {
                 next.push((k, sum / n));
             }
         }
+        // the neighbours of these points come next
+        asked = next.iter().flat_map(|(k, _)| around(*k)).collect();
+        asked.sort_unstable();
+        asked.dedup();
         let share = 1.0 - smooth(0.0, 8.5, s as f64);
         for (k, v) in next {
             off[k] = Some(v as f32);

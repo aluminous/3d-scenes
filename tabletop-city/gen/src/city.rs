@@ -9,8 +9,14 @@ use serde::{Deserialize, Serialize};
 use crate::builder::Builder;
 use crate::mat::*;
 use crate::math::*;
-use crate::parts::LineTest;
+use crate::nearby::LineTest;
 use crate::path::Path;
+use crate::plan::*;
+use crate::random::Rng;
+
+/// Sides of the squares that buildings and the ground are drawn by.
+const BUILT: f64 = 640.0;
+const GROUND: f64 = 1280.0;
 
 /// The seed whose cities were tuned by hand.
 pub const DEFAULT_SEED: f64 = 7.0;
@@ -314,8 +320,8 @@ impl City {
             place,
             seed,
             rng,
-            b: Builder::new(640.0),
-            g: Builder::new(1280.0),
+            b: Builder::new(BUILT),
+            g: Builder::new(GROUND),
             mats: Mats::default(),
             sea: -5.0,
             trees: Vec::new(),
@@ -375,7 +381,102 @@ impl City {
     pub fn moor(&mut self, kind: u8, x: f64, z: f64, angle: f64, scale: f64) {
         self.moored.push(Moored { kind, x, z, angle, scale });
     }
+    /// A line to walk along round a block, `off` metres inside its outline (2.65 as a rule, with w 0.5).
+    pub fn footway(&mut self, poly: &[P2], y: impl Fn(f64, f64) -> f64, off: f64, w: f64) {
+        let p = grow(&tidy(poly, 1.5), -off);
+        if p.len() > 2 && poly_area(&p) > 80.0 {
+            let kind = if off < 0.0 { WalkKind::Lane } else { WalkKind::Block };
+            self.walk(p.iter().map(|q| [q[0], y(q[0], q[1]), q[1]]).collect(), w, kind, true);
+        }
+    }
+    /// A round place to turn at the end of a road; the network leads traffic round it.
+    pub fn turn_circle(&mut self, x: f64, y: f64, z: f64, r: f64, m: &Mat) {
+        let rim = self.mats.walk.layer(layer::STONE).tone(250.0);
+        let g = self.g.at(x, z);
+        g.cap(&ngon([x, z], r + 0.6, r + 0.6, 40), y - 0.03, &rim);
+        g.cap(&ngon([x, z], r, r, 40), y + 0.012, m);
+        self.circles.push([x, y, z, r]);
+    }
 }
 
-/// A line that several parts of the generator hold on to.
-pub type Line = Rc<Path>;
+/// How much of everything there is in a city, to tell later what is new.
+struct Mark {
+    trees: usize,
+    tops: usize,
+    ponds: usize,
+    lakes: usize,
+    walks: usize,
+    parked_cars: usize,
+    streets: usize,
+    moored: usize,
+    beacons: usize,
+    views: usize,
+    wheel: bool,
+}
+impl Mark {
+    fn of(city: &City) -> Self {
+        Self {
+            trees: city.trees.len(),
+            tops: city.tops.len(),
+            ponds: city.ponds.len(),
+            lakes: city.lakes.len(),
+            walks: city.walks.len(),
+            parked_cars: city.parked_cars.len(),
+            streets: city.streets.len(),
+            moored: city.moored.len(),
+            beacons: city.beacons.len(),
+            views: city.views.len(),
+            wheel: city.wheel.is_some(),
+        }
+    }
+}
+/// Runs a piece of the generator without keeping anything it makes: the random numbers move on as before, so all that
+/// follows stays where it was.
+pub fn unseen(city: &mut City, f: impl FnOnce(&mut City)) {
+    let had = Mark::of(city);
+    let b = std::mem::replace(&mut city.b, Builder::new(BUILT));
+    let g = std::mem::replace(&mut city.g, Builder::new(GROUND));
+    f(city);
+    city.b = b;
+    city.g = g;
+    city.trees.truncate(had.trees);
+    city.tops.truncate(had.tops);
+    city.ponds.truncate(had.ponds);
+    city.lakes.truncate(had.lakes);
+    city.walks.truncate(had.walks);
+    city.parked_cars.truncate(had.parked_cars);
+    city.streets.truncate(had.streets);
+    city.moored.truncate(had.moored);
+    city.beacons.truncate(had.beacons);
+}
+/// Runs a piece of the generator that knows only level ground, and lifts all it makes to height h.
+pub fn at_level(city: &mut City, h: f64, f: impl FnOnce(&mut City)) {
+    let had = Mark::of(city);
+    city.b.level(h);
+    city.g.level(h);
+    f(city);
+    city.b.level(0.0);
+    city.g.level(0.0);
+    if h == 0.0 {
+        return;
+    }
+    for t in &mut city.trees[had.trees..] {
+        t.y = Some(t.y() + h);
+    }
+    for p in &mut city.tops[had.tops..] {
+        p.y += h;
+        p.base = Some(h);
+    }
+    for p in &mut city.ponds[had.ponds..] {
+        p.y = Some(p.y() + h);
+    }
+    for light in &mut city.beacons[had.beacons..] {
+        light[1] += h;
+    }
+    for v in city.views.values_mut().skip(had.views) {
+        v.target[1] += h;
+    }
+    if let (false, Some(w)) = (had.wheel, &mut city.wheel) {
+        w.c[1] += h;
+    }
+}

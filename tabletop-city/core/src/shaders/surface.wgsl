@@ -88,8 +88,11 @@ fn city_mirrored(p: vec3f, r: vec3f) -> vec3f {
 }
 
 fn paper(vis: f32, light_above: f32, open: f32, streets: vec3f, lamp: bool) -> vec3f {
-    let grain = (noise(spot * .43).g - .5) * rise(420., 60., dist);
-    let a = card * (1. + grain * .05);
+    var a = card;
+    if dist < 420. {
+        // the grain of the card
+        a *= 1. + (noise(spot * .43).g - .5) * rise(420., 60., dist) * .05;
+    }
     let d = max(dot(normalize(mix(flat_normal, normal, .85)), frame.sun), 0.);
     let around = mix(frame.ground_light[0].rgb, frame.sky_light[0].rgb, light_above) * open * mix(1., open_sky, .9)
         * (1. + .3 * frame.close);
@@ -109,7 +112,7 @@ fn realistic(vis: f32, light_above: f32, open: f32, streets: vec3f, tint: vec3f,
     around = mix(around, grey, .45 * frame.close) * (1. + .4 * frame.close);
     let bounce = sun * vec3f(.075, .066, .055) * (1. - .7 * light_above) * open;
     let facing = max(dot(normal, to_eye), .02);
-    let mirror = base + (1. - base) * pow(1. - facing, 5.) * (1. - rough) * .85;
+    let mirror = base + (1. - base) * fifth(1. - facing) * (1. - rough) * .85;
     let highlight = gleam(max(dot(normal, half), 0.), max(rough, .13)) * .25;
     var direct = max(dot(normal, frame.sun), 0.);
     if leafy {
@@ -141,18 +144,24 @@ fn finished(tint: vec3f, lamps: f32, lamp: bool, leafy: bool, pale: bool) -> vec
         return vec4f(material(), 0.);
     }
     let open = mix(openness(spot, flat_normal), 1., frame.close * .5);
-    let facing = rise(-.02, .12, dot(flat_normal, frame.sun));
-    let vis = shadow(spot, flat_normal) * open_sun * facing * cloud_shadow(spot);
+    // what turns away from the sun lies in the shade anyway
+    var vis = open_sun * rise(-.02, .12, dot(flat_normal, frame.sun));
+    if vis > 0. {
+        vis *= shadow(spot, flat_normal) * cloud_shadow(spot);
+    }
     let light_above = normal.y * .5 + .5;
-    // lit streets shine up the walls
-    let around = heights_at(spot.xz);
-    let up = max(spot.y - around.b, 0.);
-    var streets = vec3f(1., .52, .2) * frame.night * exp(-up / 10.) * rise(1., 9., around.g);
-    if frame.night > .01 && dist < 640. && lamps > 0. {
-        let pool = textureSampleLevel(lamp_map, smooth_edge, (spot.xz + vec2f(0., 250.)) / 3840. + .5, 0.).r;
-        let above = max(spot.y - around.b - 1.5, 0.) / 5.5;
-        streets += vec3f(1., .64, .32) * frame.night * rise(640., 380., dist) * pool * exp(-above * above)
-            * (.42 + .58 * max(normal.y, 0.)) * lamps;
+    var streets = vec3f(0.);
+    if frame.night > 0. {
+        // lit streets shine up the walls
+        let around = heights_at(spot.xz);
+        let up = max(spot.y - around.b, 0.);
+        streets = vec3f(1., .52, .2) * frame.night * exp(-up / 10.) * rise(1., 9., around.g);
+        if dist < 640. && lamps > 0. {
+            let pool = textureSampleLevel(lamp_map, smooth_edge, (spot.xz + vec2f(0., 250.)) / 3840. + .5, 0.).r;
+            let above = max(up - 1.5, 0.) / 5.5;
+            streets += vec3f(1., .64, .32) * frame.night * rise(640., 380., dist) * pool * exp(-above * above)
+                * (.42 + .58 * max(normal.y, 0.)) * lamps;
+        }
     }
     var c = vec3f(0.);
     if look < .999 {

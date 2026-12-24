@@ -24,9 +24,8 @@ fn main() {
     } else {
         probe::start(&list("--skip"));
         assert!(case(&word("--case"), seed, &mut out), "no such case");
-        let (steps, missing) = probe::take();
-        let steps: Vec<_> = steps.iter().map(|e| serde_json::json!([e.name, e.draws, e.corners])).collect();
-        let v = serde_json::json!({ "trace": { "case": steps }, "missing": missing });
+        let steps: Vec<_> = probe::take().iter().map(|e| serde_json::json!([e.name, e.draws, e.corners])).collect();
+        let v = serde_json::json!({ "trace": { "case": steps } });
         serde_json::from_value(v).unwrap()
     };
     out.write(&args[3], more);

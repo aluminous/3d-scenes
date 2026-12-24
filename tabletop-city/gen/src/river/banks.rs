@@ -207,10 +207,15 @@ impl RiverGrid {
         let g = r.df(z, 0.0);
         (x - r.f(z, 0.0)).abs() < (r.hw(z) + m) * (1.0 + g * g).sqrt()
     }
-    /// Whether the expressway or the railway passes within m metres of a polygon.
+    /// The expressway and the railway, each with the distance from its middle at which something is m metres beside it.
+    fn lines(&self, m: f64) -> [(&Path, f64); 2] {
+        [(&self.road, 17.0 + m), (&self.track, 10.0 + m)]
+    }
+    /// Whether the expressway or the railway passes within m metres of a polygon. Looks at a few spots only, so that a
+    /// line can slip through a large block.
     pub fn blocked(&self, p: &[P2], m: f64) -> bool {
         let c = centroid(p);
-        [(&self.road, 17.0 + m), (&self.track, 10.0 + m)].iter().any(|(line, w)| {
+        self.lines(m).iter().any(|(line, w)| {
             let far = line.dist(c[0], c[1]);
             far < *w
                 || far < w + 60.0
@@ -220,6 +225,13 @@ impl RiverGrid {
                             line.dist(q[0], q[1]) < *w
                         })
                     })
+        })
+    }
+    /// Whether one of them runs through a block of any size.
+    fn crossed(&self, p: &[P2]) -> bool {
+        self.lines(0.0).iter().any(|(line, w)| {
+            let around = grow(p, *w);
+            line.p.iter().any(|q| inside_any(&around, q[0], q[2]))
         })
     }
 
@@ -282,7 +294,9 @@ impl RiverGrid {
                     continue;
                 }
                 let free = (0..n).all(|q| (0..m).all(|p| bank.region(j + p, k + q) == 0));
-                if free && !self.blocked(&self.outline(bank, [j, k], [m, n]), 2.0) {
+                // no line may run through the stands, which fill the whole block
+                let clear = |p: &[P2]| !self.blocked(p, 2.0) && (kind != "stadium" || !self.crossed(p));
+                if free && clear(&self.outline(bank, [j, k], [m, n])) {
                     best = Some((d, [j, k]));
                 }
             }

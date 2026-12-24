@@ -1,8 +1,8 @@
 //! What is in the way of a thing that is to be put up.
 
+use crate::cells::{Bounds, Cells};
 use crate::prelude::*;
 use crate::roads::RoadNet;
-use crate::walks::cells::{Bounds, Cells};
 use crate::walks::{Roofs, Ways};
 
 /// Side of the squares by which trees and lanes are found.
@@ -10,7 +10,7 @@ const SIDE: f64 = 8.0;
 /// Trees and lanes are found up to this distance.
 const REACH: f64 = 3.5;
 /// So many steps of a track are looked up together.
-const RUN: i32 = 4;
+const RUN: usize = 4;
 
 /// Knows where trees and houses stand and where vehicles pass.
 pub struct Site<'a> {
@@ -32,14 +32,16 @@ pub fn tree_cells(trees: &[Tree]) -> Cells {
 impl<'a> Site<'a> {
     /// `tree_cells` belongs to the trees, see there.
     pub fn new(net: &'a RoadNet, ways: &'a Ways, roofs: &'a Roofs, trees: &'a [Tree], tree_cells: Cells) -> Self {
-        let runs: Vec<_> = (0..net.n)
-            .filter(|&t| net.wrap[t] == 0)
+        let runs: Vec<_> = net
+            .tracks
+            .iter()
+            .filter(|t| !t.expressway)
             .flat_map(|t| {
-                let (p0, m) = (net.p0[t], net.m[t]);
-                (0..m).step_by(RUN as usize).map(move |i| ((p0 + i) as usize, (m - i).min(RUN) as usize))
+                let (first, last) = (t.points.first as usize, t.points.range().end - 1);
+                (first..last).step_by(RUN).map(move |i| (i, (last - i).min(RUN)))
             })
             .collect();
-        let spot = |i: usize| [net.pts[i * 6] as f64, net.pts[i * 6 + 2] as f64];
+        let spot = |i: usize| [net.points[i].p[0] as f64, net.points[i].p[2] as f64];
         let bounds: Vec<_> = runs.iter().map(|&(i, n)| Bounds::of((i..=i + n).map(spot)).grown(REACH)).collect();
         Self { net, ways, roofs, trees, tree_cells, runs, run_cells: Cells::new(SIDE, &bounds) }
     }
@@ -62,7 +64,7 @@ impl<'a> Site<'a> {
     }
     /// The middle of a vehicle passes closer than m metres.
     pub fn driven(&self, [x, y, z]: P3, m: f64) -> bool {
-        let point = |i: usize| [0, 1, 2].map(|k| self.net.pts[i * 6 + k] as f64);
+        let point = |i: usize| self.net.points[i].p.map(f64::from);
         let passes = |i: usize| {
             let ([x0, y0, z0], [x1, y1, z1]) = (point(i), point(i + 1));
             let (ex, ez) = (x1 - x0, z1 - z0);

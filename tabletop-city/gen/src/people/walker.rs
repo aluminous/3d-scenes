@@ -314,8 +314,8 @@ impl Walker {
         let (traffic, brisk) = (&mut *town.traffic, self.pace as f64 * 1.1);
         let now = traffic.time;
         if !q.sig {
-            traffic.want[z] = now as f32;
-            let first = now - traffic.held[z] as f64 > 4.0;
+            traffic.want[z] = now;
+            let first = now - traffic.held[z] > 4.0;
             return (first && free(q, side, 0..q.m, traffic)).then_some(brisk.min(FASTEST) as f32);
         }
         let j = &town.net.junctions[q.junction];
@@ -331,7 +331,7 @@ impl Walker {
             since
         };
         if nearly > -1.2 && nearly < 2.4 {
-            traffic.want[z] = now as f32;
+            traffic.want[z] = now;
         }
         let in_time = since > self.react as f64 && since < green && green - since + 3.4 > width / pace;
         (in_time && free(q, side, 0..1, traffic)).then_some(pace as f32)

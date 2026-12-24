@@ -1,5 +1,7 @@
 //! Lines through space, measured along their length.
 
+use std::rc::Rc;
+
 use crate::math::*;
 
 /// A 3-D polyline with the distance from its start at every point. A closed one repeats its first point at the end.
@@ -12,6 +14,8 @@ pub struct Path {
     /// ribbons along it are lit as slopes
     pub graded: bool,
 }
+/// A line that several parts of the generator hold on to.
+pub type Line = Rc<Path>;
 
 impl Path {
     pub fn new(p: Vec<P3>) -> Self {
@@ -20,7 +24,7 @@ impl Path {
     pub fn closed(p: Vec<P3>) -> Self {
         Self::build(p, true)
     }
-    /// A smooth curve through the points, as evenly spaced points about `step` apart.
+    /// A smooth curve through two or more points, as evenly spaced points about `step` apart.
     pub fn smooth(p: &[P3], closed: bool, step: f64) -> Self {
         let curve = Curve::new(p, closed);
         let mut q = curve.spaced((curve.len() / step).ceil() as usize);
@@ -46,7 +50,7 @@ impl Path {
         let d = if self.closed { ((d % self.len) + self.len) % self.len } else { clamp(d, 0.0, self.len) };
         let (mut lo, mut hi) = (0, self.s.len() - 1);
         while hi - lo > 1 {
-            let m = (lo + hi) >> 1;
+            let m = (lo + hi) / 2;
             if self.s[m] <= d {
                 lo = m;
             } else {
@@ -56,6 +60,7 @@ impl Path {
         let (a, b, t) = (self.p[lo], self.p[hi], (d - self.s[lo]) / or1(self.s[hi] - self.s[lo]));
         [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
     }
+    /// The direction of the line `d` metres along it.
     pub fn dir(&self, d: f64) -> P3 {
         let (a, b) = (self.at(d - 3.0), self.at(d + 3.0));
         let l = or1(dist3(b, a));
@@ -63,23 +68,65 @@ impl Path {
     }
     /// Distance from the line on the plan.
     pub fn dist(&self, x: f64, z: f64) -> f64 {
-        let mut m = 1e18;
-        for w in self.p.windows(2) {
-            let (ax, az) = (w[0][0], w[0][2]);
-            let (ex, ez) = (w[1][0] - ax, w[1][2] - az);
-            let t = clamp(((x - ax) * ex + (z - az) * ez) / or1(ex * ex + ez * ez), 0.0, 1.0);
-            let (dx, dz) = (x - ax - ex * t, z - az - ez * t);
-            let d = dx * dx + dz * dz;
-            if d < m {
-                m = d;
+        // the line is taken in stretches, most of which are told to be too far away by their ends alone
+        const STRETCH: usize = 16;
+        let last = self.p.len().saturating_sub(1);
+        let stretches = || (0..last).step_by(STRETCH).map(|i| (i, (i + STRETCH).min(last)));
+        let from = |i: usize| ((self.p[i][0] - x).powi(2) + (self.p[i][2] - z).powi(2)).sqrt();
+
+        let mut near = stretches().fold(f64::INFINITY, |near, (i, _)| near.min(from(i)));
+        let mut best = 1e18;
+        for (i, j) in stretches() {
+            // the way from end to end by the spot is not shorter than the stretch
+            if (from(i) + from(j) - (self.s[j] - self.s[i])) / 2.0 > near + 0.01 {
+                continue;
             }
+            for w in self.p[i..=j].windows(2) {
+                let (_, [dx, dz]) = closest([w[0][0], w[0][2]], [w[1][0], w[1][2]], [x, z]);
+                best = (dx * dx + dz * dz).min(best);
+            }
+            near = near.min(best.sqrt());
         }
-        m.sqrt()
+        best.sqrt()
+    }
+    /// The points before and after point i.
+    pub fn around(&self, i: usize) -> (P3, P3) {
+        let (p, n) = (&self.p, self.p.len());
+        if self.closed && (i == 0 || i == n - 1) {
+            (p[n - 2], p[1])
+        } else {
+            (p[i.saturating_sub(1)], p[(i + 1).min(n - 1)])
+        }
+    }
+    /// Direction to the right-hand side at point i, on the plan.
+    pub fn side(&self, i: usize) -> P2 {
+        let (a, b) = self.around(i);
+        let (x, z) = (b[0] - a[0], b[2] - a[2]);
+        let l = or1(hypot(x, z));
+        [-z / l, x / l]
     }
 }
 
-pub fn dist3(a: P3, b: P3) -> f64 {
-    hypot3(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+/// Points of the plan, taken as points in space at height 0.
+pub fn flat3(p: &[P2]) -> Vec<P3> {
+    p.iter().map(|q| up(*q, 0.0)).collect()
+}
+/// A smooth, evenly spaced line through points of the plan.
+pub fn curve2(p: &[P2], closed: bool, step: f64) -> Path {
+    Path::smooth(&flat3(p), closed, step)
+}
+/// Distance along a path at its point closest to a spot.
+pub fn along(path: &Path, x: f64, z: f64) -> f64 {
+    let (mut best, mut r) = (1e18, 0.0);
+    for (p, s) in path.p.iter().zip(&path.s) {
+        let (dx, dz) = (p[0] - x, p[2] - z);
+        let q = dx * dx + dz * dz;
+        if q < best {
+            best = q;
+            r = *s;
+        }
+    }
+    r
 }
 
 /// The square of the distance between two points.
@@ -88,10 +135,11 @@ fn squared(a: P3, b: P3) -> f64 {
     x * x + y * y + z * z
 }
 
-/// A centripetal Catmull-Rom curve, the same as three.js draws it.
+/// A curve that runs through all its points without loops or sharp bends (centripetal Catmull-Rom).
 struct Curve<'a> {
     p: &'a [P3],
     closed: bool,
+    /// how far it is from the start to each of 200 equal steps of the parameter
     lengths: Vec<f64>,
 }
 
@@ -110,6 +158,7 @@ impl<'a> Curve<'a> {
     fn len(&self) -> f64 {
         self.lengths[200]
     }
+    /// Its start and n more points, at equal distances.
     fn spaced(&self, n: usize) -> Vec<P3> {
         (0..=n).map(|i| self.point(self.param(i as f64 / n as f64))).collect()
     }
@@ -144,6 +193,8 @@ impl<'a> Curve<'a> {
             i = l - 2;
             w = 1.0;
         }
+        // the two points round this piece of the curve, and one more at either side; an open line is carried on
+        // beyond its ends
         let beyond = |a: P3, b: P3| [a[0] - b[0] + a[0], a[1] - b[1] + a[1], a[2] - b[2] + a[2]];
         let p3 = if self.closed || i + 2 < l { p[(i + 2) % l] } else { beyond(p[l - 1], p[l - 2]) };
         let p0 = if self.closed || i > 0 {
@@ -151,7 +202,7 @@ impl<'a> Curve<'a> {
         } else if i + 2 < l {
             beyond(p[0], p[1])
         } else {
-            p3 // three.js keeps both ends in one place, so a line of two points bends a little
+            p3 // so a line of only two points bends a little
         };
         let (p1, p2) = (p[i % l], p[(i + 1) % l]);
         let gap = |a: P3, b: P3| pow(squared(a, b), 0.25);

@@ -96,7 +96,7 @@ impl HeightMap {
             for i in first(lo[0] - self.x0)..=i1 as usize {
                 let [x, z] = self.spot(i, j);
                 let roof = &mut self.roof[j * N + i];
-                if inside_poly(&top.p, x, z) && f64::from(*roof) < top.y {
+                if f64::from(*roof) < top.y && inside_poly(&top.p, x, z) {
                     *roof = top.y as f32;
                 }
             }

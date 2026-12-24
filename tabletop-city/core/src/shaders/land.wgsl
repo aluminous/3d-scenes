@@ -5,10 +5,21 @@ const CARD = 15;
 @fragment
 fn fs(p: Point) -> @location(0) vec4f {
     begin(p);
+    return land(p, i32(p.mat.z + .5) == CARD);
+}
+// While a new look spreads, both grounds are there: inside the circle one shows, outside the other. Kept apart because
+// all that may be discarded is hidden later, and so costs more.
+@fragment
+fn fs_split(p: Point) -> @location(0) vec4f {
+    begin(p);
     let stacked = i32(p.mat.z + .5) == CARD;
     if stacked == (look > .5) {
         discard;
     }
+    return land(p, stacked);
+}
+
+fn land(p: Point, stacked: bool) -> vec4f {
     let tint = p.col.rgb * p.col.rgb;
     let steep = 1. - flat_normal.y;
     let woods = p.col.r;

@@ -2,8 +2,8 @@
 
 use super::obstacles::Obstacle;
 use super::{narrow, wide};
+use crate::cells::Bounds;
 use crate::prelude::*;
-use crate::walks::cells::Bounds;
 use crate::walks::{WayLine, Ways};
 
 /// There are never more groups of people than this.

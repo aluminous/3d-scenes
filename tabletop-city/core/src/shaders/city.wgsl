@@ -29,13 +29,17 @@ fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy:
     let x = uv.x;
     let y = uv.y;
     let a = abs(x);
-    let wear = noise(vec3f(spot.xz / 60., .2)).r;
-    let own = select(ASPHALT, layer, layer < 20);
-    var t = textureSampleGrad(colour_map, maps, spot.xz * .06, own, dx * .06, dy * .06).rgb;
-    if layer == ASPHALT || layer > 20 {
-        t = asphalt(t, dx, dy);
+    var wear = .5;
+    if look > .001 {
+        // card has no grain
+        wear = noise(vec3f(spot.xz / 60., .2)).r;
+        let own = select(ASPHALT, layer, layer < 20);
+        var t = textureSampleGrad(colour_map, maps, spot.xz * .06, own, dx * .06, dy * .06).rgb;
+        if layer == ASPHALT || layer > 20 {
+            t = asphalt(t, dx, dy);
+        }
+        photo = tint * (t * t) * 1.75 * (.8 + .4 * wear);
     }
-    photo = tint * (t * t) * 1.75 * (.8 + .4 * wear);
     var white = 0.;
     var yellow = 0.;
     var lamps = 0.;
@@ -112,7 +116,7 @@ fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy:
         patches(x, y, hw, kind);
     }
     white = saturate(white);
-    if dist < 300. {
+    if dist < 300. && white > 0. {
         let worn = noise(vec3f(spot.xz * .23, .37)).g * .45 + noise(vec3f(spot.xz * 1.9, .61)).r * .55;
         white *= 1. - .42 * rise(300., 120., dist) * rise(.44, .78, worn);
     }
@@ -157,10 +161,10 @@ fn textured(p: Point, layer: i32, flag: i32, tint: vec3f, dx: vec2f, dy: vec2f, 
     }
     var uv = p.uv * .25;
     let near = rise(frame.relief_reach, frame.relief_reach * .55, dist);
-    if near > 0. && layer < 13 {
-        // walk along the line of sight through the relief, then on toward the sun
+    let deep = near > 0. && layer < 13;
+    if deep {
+        // walk along the line of sight through the relief
         let eye = vec3f(dot(to_eye, across), dot(to_eye, up), dot(to_eye, normal));
-        let sun = vec3f(dot(frame.sun, across), dot(frame.sun, up), dot(frame.sun, normal));
         let slope = -eye.xy / max(eye.z, .22) * .046 * near / 9.;
         var h = 1.;
         var s = textureSampleGrad(relief_map, maps, uv, layer, gx, gy).b;
@@ -173,20 +177,21 @@ fn textured(p: Point, layer: i32, flag: i32, tint: vec3f, dx: vec2f, dy: vec2f, 
             s = textureSampleGrad(relief_map, maps, uv, layer, gx, gy).b;
         }
         uv -= slope * saturate((s - h) * 9.);
-        if sun.z > .02 {
-            let way = sun.xy / max(sun.z, .2) * .046;
-            let here = textureSampleGrad(relief_map, maps, uv, layer, gx, gy).b;
-            var k = 0.;
-            for (var i = 1; i <= 5; i++) {
-                let f = f32(i) / 5. * (1. - here);
-                k = max(k, textureSampleGrad(relief_map, maps, uv + way * f, layer, gx, gy).b - here - f - .02);
-            }
-            open_sun = mix(1., 1. - saturate(k * 7.), near);
-        }
     }
     var a = textureSampleGrad(colour_map, maps, uv, layer, gx, gy);
     var f = textureSampleGrad(finish_map, maps, uv, layer, gx, gy);
     var r = textureSampleGrad(relief_map, maps, uv, layer, gx, gy);
+    let sun = vec3f(dot(frame.sun, across), dot(frame.sun, up), dot(frame.sun, normal));
+    if deep && sun.z > .02 {
+        // and from there on toward the sun
+        let way = sun.xy / max(sun.z, .2) * .046;
+        var k = 0.;
+        for (var i = 1; i <= 5; i++) {
+            let f = f32(i) / 5. * (1. - r.b);
+            k = max(k, textureSampleGrad(relief_map, maps, uv + way * f, layer, gx, gy).b - r.b - f - .02);
+        }
+        open_sun = mix(1., 1. - saturate(k * 7.), near);
+    }
     if layer == PAVERS && dist < 420. {
         // smaller stones close by
         let z = select(2., 3., flag == 2);

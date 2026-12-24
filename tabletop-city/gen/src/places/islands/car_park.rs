@@ -11,6 +11,8 @@ const LEN: f64 = A1 - A0;
 const MID: f64 = (A0 + A1) / 2.0;
 /// How far the upper floors lie above the ground.
 const FLOORS: [f64; 4] = [5.4, 8.7, 12.0, 15.3];
+/// The colour of its signs.
+const BLUE: Mat = plain([22.0, 104.0, 196.0]).flag(flag::BLUE).tone(246.0);
 
 /// A car park over the end of an expressway: f runs along the road, whose surface lies at y0. Cars come and go through
 /// its open ground floor.
@@ -78,7 +80,6 @@ fn parked(city: &mut City, f: &Axes, roof: f64) {
         }
     }
 }
-const BLUE: Mat = plain([22.0, 104.0, 196.0]).flag(flag::BLUE).tone(246.0);
 /// The stair tower at one corner, up to height t, with a white P on a blue board.
 fn stairs(b: &mut Builder, f: &Axes, t: f64, con: &Mat) {
     const GLASS: Mat = plain([112.0, 150.0, 168.0]).kind(kind::GLASSPANE).flag(flag::WARM).tone(222.0).seed(1.0);

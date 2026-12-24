@@ -22,8 +22,9 @@ pub fn island() -> Loop {
     let Isle { x0, x1, z0, z1 } = ISLE;
     built_shore(vec![[x0, z0], [0.0, z0], [x1, z0], [x1, z1], [0.0, z1], [x0, z1]])
 }
-/// Builds the island with its walls, bridges, trees and yachts, and the station. Returns how far along the railway it is.
-pub fn station_island(city: &mut City, cx: &Ctx, track: &Line) -> f64 {
+/// Builds the island with its walls, bridges, trees and yachts, and the station. The outer bridges stand `side` metres
+/// from its middle. Returns how far along the railway the station is.
+pub fn station_island(city: &mut City, cx: &Ctx, track: &Line, side: f64) -> f64 {
     let Isle { x0, x1, z0, z1 } = ISLE;
     let corners = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
     let paving = city.mats.walk.tint([200.0, 188.0, 170.0]);
@@ -36,7 +37,7 @@ pub fn station_island(city: &mut City, cx: &Ctx, track: &Line) -> f64 {
             quay_wall(city, at(k), at(k + 1), out, 0.4, &brick());
         }
     }
-    for (x, w) in [(0.0, 18.0), (-150.0, 11.0), (150.0, 11.0)] {
+    for (x, w) in [(0.0, 18.0), (-side, 11.0), (side, 11.0)] {
         canal_bridge(city, [x, FRONT], [x, z0], w, false);
     }
     let d = along(track, 0.0, z0 + 50.0);
@@ -46,14 +47,15 @@ pub fn station_island(city: &mut City, cx: &Ctx, track: &Line) -> f64 {
         let x = lerp(x0 + 9.0, x1 - 9.0, i as f64 / 29.0);
         let size = city.rng.range(0.8, 1.0);
         city.tree_at(x, z1 - 6.0, size, BROADLEAF, 0.2);
-        let at_bridge = x.abs() <= 26.0 || (x.abs() - 150.0).abs() <= 12.0;
+        let at_bridge = x.abs() <= 26.0 || (x.abs() - side).abs() <= 12.0;
         if !at_bridge {
             let size = city.rng.range(0.7, 0.9);
             city.tree_at(x, z0 + 5.0, size, BROADLEAF, 0.2);
         }
     }
+    // clear of the railway, which leaves the island on both sides
     for x in [-239.0, -226.0, 226.0, 239.0] {
-        city.moor(8, x, z0 + 45.0, PI / 2.0, 2.1);
+        city.moor(boat::YACHT, x, z0 + 75.0, PI / 2.0, 2.1);
     }
     d
 }

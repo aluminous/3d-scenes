@@ -31,6 +31,10 @@ pub enum Kind {
     DepthSamples,
     Sampler,
     Compare,
+    /// a buffer that shaders read
+    List,
+    /// a buffer that they also write
+    Tally,
     /// written by a compute shader
     Canvas(TextureFormat),
     CanvasVolume(TextureFormat),
@@ -44,17 +48,16 @@ impl Kind {
             multisampled,
         };
         let smooth = TextureSampleType::Float { filterable: true };
+        let buffer = |ty| BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None };
         let canvas = |format, view_dimension| BindingType::StorageTexture {
             access: StorageTextureAccess::WriteOnly,
             format,
             view_dimension,
         };
         match self {
-            Kind::Uniform => BindingType::Buffer {
-                ty: BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
+            Kind::Uniform => buffer(BufferBindingType::Uniform),
+            Kind::List => buffer(BufferBindingType::Storage { read_only: true }),
+            Kind::Tally => buffer(BufferBindingType::Storage { read_only: false }),
             Kind::Texture => texture(smooth, D2, false),
             Kind::Layers => texture(smooth, D2Array, false),
             Kind::Volume => texture(smooth, D3, false),
@@ -78,7 +81,8 @@ pub struct Look<'a> {
     /// Without one only depth is written.
     pub fragment: Option<&'a str>,
     pub layouts: &'a [&'a BindGroupLayout],
-    pub buffers: &'a [VertexBufferLayout<'a>],
+    /// `None` for one that this shader does not need.
+    pub buffers: &'a [Option<VertexBufferLayout<'a>>],
     pub targets: &'a [TextureFormat],
     pub depth: Option<Hides>,
     /// It is closed: what faces away need not be drawn.
@@ -88,8 +92,10 @@ pub struct Look<'a> {
 /// How something and its surroundings hide each other.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Hides {
-    /// It hides what is behind it, and the other way round.
+    /// It hides what is behind it, and the other way round. Of two things equally far away the last one shows.
     Yes,
+    /// The same, but the first one shows.
+    First,
     /// It lies behind everything.
     Never,
     /// It throws shadows, from a little further back than it is.
@@ -180,7 +186,6 @@ impl Gpu {
     }
 
     pub fn pipeline(&self, look: &Look) -> RenderPipeline {
-        let buffers: Vec<_> = look.buffers.iter().cloned().map(Some).collect();
         let targets: Vec<_> = look.targets.iter().map(|f| Some(ColorTargetState::from(*f))).collect();
         let shadow = look.depth == Some(Hides::Shadow);
         self.device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -190,7 +195,7 @@ impl Gpu {
                 module: look.module,
                 entry_point: Some(look.vertex),
                 compilation_options: Default::default(),
-                buffers: &buffers,
+                buffers: look.buffers,
             },
             primitive: PrimitiveState {
                 // pictures lie upside down, and so the corners go round the other way
@@ -201,7 +206,7 @@ impl Gpu {
             depth_stencil: look.depth.map(|hides| DepthStencilState {
                 format: DEPTH,
                 depth_write_enabled: Some(hides != Hides::Never),
-                depth_compare: Some(CompareFunction::LessEqual),
+                depth_compare: Some(if hides == Hides::First { CompareFunction::Less } else { CompareFunction::LessEqual }),
                 stencil: Default::default(),
                 bias: if shadow {
                     DepthBiasState { constant: 3, slope_scale: 1.5, clamp: 0.0 }
@@ -332,9 +337,9 @@ impl Shrink {
         (1..texture.mip_level_count()).map(step).collect()
     }
     pub fn run(&self, gpu: &Gpu, encoder: &mut CommandEncoder, steps: &[(BindGroup, [u32; 3])]) {
+        let mut pass = gpu.work(encoder, "shrink");
+        pass.set_pipeline(&self.pipeline);
         for (group, [x, y, z]) in steps {
-            let mut pass = gpu.work(encoder, "shrink");
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.dispatch_workgroups(*x, *y, *z);
         }
@@ -390,4 +395,9 @@ pub fn paint<'a>(view: &'a TextureView, resolve_target: Option<&'a TextureView>)
 pub fn depths(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
     let depth_ops = Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store });
     RenderPassDepthStencilAttachment { view, depth_ops, stencil_ops: None }
+}
+/// Depth that goes on from what is there.
+pub fn more_depths(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
+    let depth_ops = Some(Operations { load: LoadOp::Load, store: StoreOp::Store });
+    RenderPassDepthStencilAttachment { depth_ops, ..depths(view) }
 }

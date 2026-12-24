@@ -18,7 +18,9 @@ pub fn pass_road(city: &mut City, cx: &Ctx, path: &Path) {
         Some((way, w)) => (way, Some(w)),
         None => (Vec::new(), None),
     };
+    let joint = line.len();
     line.extend(&path.p);
+    ease_start(&mut line, joint);
     let Some(hub) = level_end(&mut line) else { return };
     let whole = Path::new(line);
     city.street(whole.p.iter().map(|p| [p[0], p[1] + 0.07, p[2]]).collect(), 4.2, Street::default());
@@ -70,6 +72,18 @@ fn approach(city: &City, cx: &Ctx, path: &Path) -> Option<(Vec<P3>, f64)> {
         cx.keep(x, z, 9.0);
     }
     Some((way, street.w + 0.2))
+}
+/// Keeps a road from rising by more than 15 % on its first `n` points, and beyond them until it meets the rest.
+fn ease_start(line: &mut [P3], n: usize) {
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i]);
+        let y = a[1] + 0.15 * hypot(b[0] - a[0], b[2] - a[2]);
+        if b[1] > y {
+            line[i][1] = y;
+        } else if i >= n {
+            break;
+        }
+    }
 }
 /// Makes the last metres of a road level. Returns the middle of the place to turn there, and the direction in which the
 /// road comes in.

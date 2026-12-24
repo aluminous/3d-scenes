@@ -136,8 +136,8 @@ impl Crew<'_> {
                 continue;
             }
             for k in [-1.0, 1.0] {
-                let free = |&[x, y, z]: &P3| {
-                    let p = [x, y, z];
+                let free = |&p: &P3| {
+                    let [x, y, z] = p;
                     !self.site.built(p)
                         && !self.site.shaded(p, 1.1)
                         && !self.site.driven(p, 1.5)
@@ -202,7 +202,7 @@ impl Crew<'_> {
             if let Some(o) = every(24.0, 44.0, 2.0).find(free) {
                 let ([x, y, z], h) = at(place(o));
                 self.bus_stop([x, y + 0.32, z], [h[1] * k, -h[0] * k]);
-                self.stops[lane as usize] = (o + 5.0) as f32;
+                self.stops[lane] = (o + 5.0) as f32;
             }
         }
     }

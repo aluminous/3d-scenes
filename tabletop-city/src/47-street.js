@@ -108,16 +108,16 @@ function lampTexture(kit, net) {
 }
 
 function drawStreet(city, kit, mats, group, X) {
-  const FAR = { mast: 760, mastL: 760, stand: 420, lamp: 720, banner: 720, lantern: 460, post: 1900, lot0: 2700, lot4: 2700, bench: 260, cafe: 460, stop: 560, kiosk: 620, bike: 170, car0: 1150, car1: 1150, car4: 1150 }, NEAR = { car0: 170, car1: 170, car4: 170, lot0: 170, lot4: 170, bike: 1e4 }, C = 90, sets = [], F = new THREE.Frustum(), M4 = new THREE.Matrix4(), last = { p: [1e9, 0, 0], d: [0, 0, 0] }, T = new THREE.Vector3(); let count = 0;
+  const FAR = { mast: 760, mastL: 760, stand: 420, lamp: 720, banner: 720, lantern: 460, post: 1900, lot0: 2700, lot4: 2700, bench: 260, cafe: 460, stop: 560, kiosk: 620, bike: 170, car0: 1150, car1: 1150, car4: 1150 }, NEAR = { car0: 170, car1: 170, car4: 170, lot0: 170, lot4: 170, bike: 1e4 }, C = 90, sets = [], F = new THREE.Frustum(), M4 = new THREE.Matrix4(), last = { p: [1e9, 0, 0], d: [0, 0, 0], aspect: 0 }, T = new THREE.Vector3(); let count = 0;
   for (const kind in kit.list) {
     const L = kit.list[kind], car = /^(car|lot)/.test(kind) ? +kind[3] : -1, geo = f => car >= 0 ? vehicleGeometry(car, f) : propGeometry(kind, f), cells = new Map(); L.forEach((o, i) => { const k = Math.floor(o.x / C) + ',' + Math.floor(o.z / C); let l = cells.get(k); if (!l) cells.set(k, l = { x: (Math.floor(o.x / C) + 0.5) * C, z: (Math.floor(o.z / C) + 0.5) * C, y: o.y, i: [] }); l.i.push(i); }); if (car >= 0) count += L.length;
     const mesh = [true, false].map(f => { if (!f && NEAR[kind] > 1e3) return null; const m = vehicleMesh(geo(f), Math.min(L.length, f && car >= 0 ? 500 : f ? 700 : 9000), mats.car, mats.carD); group.add(m); return m; }); sets.push({ kind, L, cells: [...cells.values()], mesh, far: FAR[kind], near: NEAR[kind] || 95, sig: !!L[0].more, shown: [[], []] });
   }
   const lights = o => { const m = o.more, J = city.net.junctions[m.j], v = X.sig[m.j * 2 + m.g]; let e = (((X.time - J.off) % CYCLE) + CYCLE) % CYCLE - m.from; return (v === 2 ? 4 : v === 1 ? 2 : 1) + (e > 0 && e < m.go ? 8 : e >= m.go && e < m.end ? 16 : 0); };
   return { sets, parked: count, update(cam, force) {
-    const e = cam.position; cam.getWorldDirection(T); const moved = force || Math.abs(e.x - last.p[0]) + Math.abs(e.y - last.p[1]) + Math.abs(e.z - last.p[2]) > 4 || T.x * last.d[0] + T.y * last.d[1] + T.z * last.d[2] < 0.9985;
+    const e = cam.position; cam.getWorldDirection(T); const moved = force || cam.aspect !== last.aspect || Math.abs(e.x - last.p[0]) + Math.abs(e.y - last.p[1]) + Math.abs(e.z - last.p[2]) > 4 || T.x * last.d[0] + T.y * last.d[1] + T.z * last.d[2] < 0.9985;
     if (moved) {
-      last.p = [e.x, e.y, e.z]; last.d = [T.x, T.y, T.z]; M4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); F.setFromProjectionMatrix(M4); const pl = F.planes.slice(0, 4).map(q => [q.normal.x, q.normal.y, q.normal.z, q.constant]), wide = 28 / cam.fov;
+      last.p = [e.x, e.y, e.z]; last.d = [T.x, T.y, T.z]; last.aspect = cam.aspect; M4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); F.setFromProjectionMatrix(M4); const pl = F.planes.slice(0, 4).map(q => [q.normal.x, q.normal.y, q.normal.z, q.constant]), wide = 28 / cam.fov;
       for (const S of sets) {
         const far = S.far * wide, n = [0, 0], G = S.mesh.map(m => m && m.geometry.attributes); S.shown[0].length = S.shown[1].length = 0;
         for (const c of S.cells) {

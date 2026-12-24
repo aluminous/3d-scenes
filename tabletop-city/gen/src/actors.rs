@@ -9,6 +9,7 @@ mod water;
 use crate::draw::*;
 use crate::places::islands;
 use crate::prelude::*;
+use crate::river::River;
 use crate::ships::{vessel, VESSELS};
 
 pub use skyline::*;
@@ -16,12 +17,15 @@ pub use trees::*;
 pub use water::*;
 
 /// Everything that moves on its own course: trains, boats, balloons, the wheel, cabins, planes, turbines and mills.
+#[derive(Default)]
 pub struct Actors {
     pub sets: Vec<Crowd<Placed>>,
     /// bow waves: x, z, direction times speed, for the first eight boats
     pub boats: [[f32; 4]; 8],
     /// what moves the things of each set
     courses: Vec<Course>,
+    /// all boats under way
+    fleet: Vec<Boat>,
 }
 #[derive(Clone, Copy, Debug)]
 enum Course {
@@ -46,22 +50,22 @@ enum Course {
 
 impl Actors {
     pub fn new(city: &City, cx: &Ctx) -> Self {
-        step!("makeActors", Self { sets: Vec::new(), boats: [[0.0; 4]; 8], courses: Vec::new() });
+        step!("makeActors", Self::default());
+        const FAR_OFF: [f32; 4] = [1e5, 1e5, 0.0, 1.0];
         const WHITE: Mat = plain([240.0, 238.0, 232.0]).tone(252.0);
         const BLUE: Mat = plain([30.0, 120.0, 200.0]).flag(flag::BLUE).tone(236.0);
         const RED: Mat = plain([206.0, 66.0, 48.0]).tone(250.0);
         const YELLOW: Mat = plain([238.0, 184.0, 60.0]);
-        let far_off = [1e5, 1e5, 0.0, 1.0];
-        let mut all = Self { sets: Vec::new(), boats: [far_off; 8], courses: Vec::new() };
+        let mut all = Self { boats: [FAR_OFF; 8], ..Self::default() };
         if cx.track.is_some() {
             all.add(shapes::railway_car(true), city.trains * 2, Course::TrainEnds);
             all.add(shapes::railway_car(false), city.trains * (CARS - 2), Course::TrainMiddles);
         }
-        let fleet = boats(city, cx, 0.0);
-        for kind in 0..VESSELS as u8 {
-            let n = fleet.iter().filter(|b| b.kind == kind).count();
+        all.fleet.extend(boats(city, cx, 0.0));
+        for kind in 0..VESSELS {
+            let n = all.fleet.iter().filter(|b| b.kind == kind).count();
             if n > 0 {
-                all.add(vessel(kind as usize), n, Course::Boats(kind));
+                all.add(vessel(kind), n, Course::Boats(kind));
             }
         }
         all.add(shapes::balloon(&WHITE, &BLUE), 3, Course::Balloons(&[0, 2, 4]));
@@ -70,10 +74,10 @@ impl Actors {
             all.add(shapes::big_wheel(w.r), 1, Course::Wheel);
             all.add(shapes::gondola(), w.n, Course::Gondolas);
         }
-        for kind in 0..VESSELS as u8 {
+        for kind in 0..VESSELS {
             let list: Vec<_> = city.moored.iter().filter(|b| b.kind == kind).map(|b| moored(b, city.sea)).collect();
             if !list.is_empty() {
-                let set = all.add(vessel(kind as usize), list.len(), Course::Still);
+                let set = all.add(vessel(kind), list.len(), Course::Still);
                 set.list = list;
             }
         }
@@ -93,6 +97,10 @@ impl Actors {
         }
         all
     }
+    /// Whether the things of a set stay where they are. A wheel only turns.
+    pub fn stay(&self, set: usize) -> bool {
+        matches!(self.courses.get(set), Some(Course::Still | Course::Wheel))
+    }
     fn add(&mut self, mesh: Buf, max: usize, course: Course) -> &mut Crowd<Placed> {
         self.courses.push(course);
         self.sets.push(Crowd::new(mesh, max));
@@ -101,8 +109,9 @@ impl Actors {
     }
     /// Puts everything where it is after t seconds.
     pub fn update(&mut self, city: &City, cx: &Ctx, t: f64) {
-        let fleet = boats(city, cx, t);
-        for (wave, b) in self.boats.iter_mut().zip(&fleet) {
+        self.fleet.clear();
+        self.fleet.extend(boats(city, cx, t));
+        for (wave, b) in self.boats.iter_mut().zip(&self.fleet) {
             *wave = [b.p[0], b.p[2], b.d[0] * b.wave, b.d[2] * b.wave].map(|v| v as f32);
         }
         for (set, course) in self.sets.iter_mut().zip(&self.courses) {
@@ -110,7 +119,7 @@ impl Actors {
                 continue;
             }
             set.restart();
-            place(set, *course, city, cx, &fleet, t);
+            place(set, *course, city, cx, &self.fleet, t);
         }
     }
 }
@@ -202,40 +211,45 @@ struct Boat {
     wave: f64,
 }
 /// From the middle of each kind of vessel to its bow.
-const BOW: [f64; VESSELS] = [9.0, 11.0, 3.4, 17.0, 19.0, 2.4, 3.0, 5.0, 0.0, 8.0];
+const BOW: [f64; VESSELS as usize] = [9.0, 11.0, 3.4, 17.0, 19.0, 2.4, 3.0, 5.0, 0.0, 8.0];
 /// Boats of the river city: kind, place between the banks from -1 to 1, speed, where it starts.
 const RIVER_BOATS: [(u8, f64, f64, f64); 8] = [
-    (0, 0.25, 7.0, 640.0),
-    (0, -0.35, -6.0, -260.0),
-    (1, 0.42, 4.4, -1000.0),
-    (2, -0.1, 13.0, 120.0),
-    (2, 0.5, 11.0, -640.0),
-    (1, -0.42, -4.0, 1000.0),
-    (2, 0.05, -12.0, -1500.0),
-    (0, 0.3, -6.0, -1750.0),
+    (boat::FERRY, 0.25, 7.0, 640.0),
+    (boat::FERRY, -0.35, -6.0, -260.0),
+    (boat::FREIGHTER, 0.42, 4.4, -1000.0),
+    (boat::LAUNCH, -0.1, 13.0, 120.0),
+    (boat::LAUNCH, 0.5, 11.0, -640.0),
+    (boat::FREIGHTER, -0.42, -4.0, 1000.0),
+    (boat::LAUNCH, 0.05, -12.0, -1500.0),
+    (boat::FERRY, 0.3, -6.0, -1750.0),
 ];
-/// Where all the boats are after t seconds.
-fn boats(city: &City, cx: &Ctx, t: f64) -> Vec<Boat> {
-    let y = |i: usize| city.sea + 0.1 + 0.12 * sin(t * 1.3 + i as f64);
-    if let Some(grid) = &cx.river {
-        const SPAN: f64 = 3600.0;
-        const START: f64 = 2500.0;
-        let on_river = |(i, (kind, lane, v, z0)): (usize, (u8, f64, f64, f64))| {
-            let z = ((z0 - v * t + START) % SPAN + SPAN) % SPAN - START;
-            let (x, s) = (grid.river.f(z, 0.0) + lane * grid.river.hw(z), -sign(v));
-            let dx = grid.river.df(z, 0.0) * s;
-            let l = hypot(dx, 1.0);
-            Boat { kind, p: [x, y(i), z], d: [dx / l, 0.0, s / l], scale: 1.15, wave: BOW[kind as usize] }
+/// All boats that are under way, as they are after t seconds.
+fn boats<'a>(city: &'a City, cx: &'a Ctx, t: f64) -> impl Iterator<Item = Boat> + 'a {
+    (0..).map_while(move |i| {
+        let mut boat = match &cx.river {
+            Some(grid) => on_river(&grid.river, RIVER_BOATS.get(i)?, t),
+            None => on_course(city.cruises.get(i)?, t),
         };
-        return RIVER_BOATS.into_iter().enumerate().map(on_river).collect();
-    }
-    let on_course = |(i, l): (usize, &Cruise)| {
-        let s = l.s0 + t * l.v;
-        let (p, d, way) = (l.path.at(s), l.path.dir(s), sign(l.v));
-        let wave = BOW.get(l.kind as usize).copied().unwrap_or_default() * (l.v.abs() / 5.0).min(1.0);
-        Boat { kind: l.kind, p: [p[0], y(i), p[2]], d: [d[0] * way, 0.0, d[2] * way], scale: l.scale, wave }
-    };
-    city.cruises.iter().enumerate().map(on_course).collect()
+        boat.p[1] = city.sea + 0.1 + 0.12 * sin(t * 1.3 + i as f64);
+        Some(boat)
+    })
+}
+/// A boat on the river; at one end of its stretch it comes back at the other.
+fn on_river(river: &River, &(kind, lane, v, z0): &(u8, f64, f64, f64), t: f64) -> Boat {
+    const SPAN: f64 = 3600.0;
+    const START: f64 = 2500.0;
+    let z = ((z0 - v * t + START) % SPAN + SPAN) % SPAN - START;
+    let (x, s) = (river.f(z, 0.0) + lane * river.hw(z), -sign(v));
+    let dx = river.df(z, 0.0) * s;
+    let l = hypot(dx, 1.0);
+    Boat { kind, p: [x, 0.0, z], d: [dx / l, 0.0, s / l], scale: 1.15, wave: BOW[kind as usize] }
+}
+/// A boat on its round.
+fn on_course(l: &Cruise, t: f64) -> Boat {
+    let s = l.s0 + t * l.v;
+    let (p, d, way) = (l.path.at(s), l.path.dir(s), sign(l.v));
+    let wave = BOW.get(l.kind as usize).copied().unwrap_or_default() * (l.v.abs() / 5.0).min(1.0);
+    Boat { kind: l.kind, p, d: [d[0] * way, 0.0, d[2] * way], scale: l.scale, wave }
 }
 fn moored(b: &Moored, sea: f64) -> Placed {
     Placed::along([b.x, sea + 0.1, b.z], [cos(b.angle), 0.0, sin(b.angle)], b.scale, 0.0)

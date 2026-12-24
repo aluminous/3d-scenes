@@ -57,17 +57,17 @@ impl LampMap {
         let (x, z) = (x * SCALE + middle, (z + 250.0) * SCALE + middle);
         let r = (wide * 2.7 * SCALE).ceil();
         let near = |v: f64| {
-            let (lo, hi) = ((v.floor() - r).max(0.0), (v.floor() + r + 1.0).clamp(0.0, SIZE as f64));
-            lo as usize..hi as usize
+            let [lo, hi] = [v.floor() - r, v.floor() + r + 1.0].map(|v| v.clamp(0.0, SIZE as f64) as usize);
+            lo..hi
         };
+        // it fades alike in both directions, so what one row needs does for all of them
         let spread = 2.0 * (wide * SCALE * (wide * SCALE));
+        let left = |i: usize, v: f64| exp(-(i as f64 + 0.5 - v) * (i as f64 + 0.5 - v) / spread);
+        let row: Vec<f64> = near(x).map(|i| 255.0 * light * left(i, x)).collect();
         for j in near(z) {
-            let dz = j as f64 + 0.5 - z;
-            for i in near(x) {
-                let dx = i as f64 + 0.5 - x;
-                let q = (dx * dx + dz * dz) / spread;
-                let d = &mut self.data[j * SIZE + i];
-                *d = (*d as f64 + 255.0 * light * exp(-q)).min(255.0) as u8;
+            let here = left(j, z);
+            for (d, more) in self.data[j * SIZE..][near(x)].iter_mut().zip(&row) {
+                *d = (*d as f64 + more * here).min(255.0) as u8;
             }
         }
     }

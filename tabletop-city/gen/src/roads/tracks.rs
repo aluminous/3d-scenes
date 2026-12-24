@@ -16,88 +16,15 @@ impl Bead {
     }
 }
 
-/// A track while the network is built; see `RoadNet` for the meaning of the fields.
-#[derive(Clone, Debug)]
-pub struct Track {
-    pub first: usize,
-    pub steps: usize,
-    pub len: f64,
-    pub v: f64,
-    pub lane: bool,
-    /// from which of the `outs` on, and how many
-    pub outs: (usize, usize),
-    pub next: Option<usize>,
-    pub gate: bool,
-    pub from: Option<usize>,
-    pub to: Option<usize>,
-    pub junction: Option<usize>,
-    pub grp: Option<u8>,
-    pub prio: f64,
-    pub turn: i32,
-    /// from which of the conflicts on, and how many
-    pub conflicts: (usize, usize),
-    /// first cell of a zebra crossing, and number of further ones
-    pub zi: Option<(usize, usize)>,
-    pub zo: Option<(usize, usize)>,
-    pub zr: f64,
-    pub div: f64,
-    pub left: Option<usize>,
-    pub right: Option<usize>,
-    pub tight: f64,
-    pub want: f64,
-    pub stage: i32,
-    pub big: i32,
-    pub fast: bool,
-    pub port: bool,
-    pub wrap: bool,
-    pub apart: f64,
-    pub dead: bool,
-}
-impl Default for Track {
-    fn default() -> Self {
-        Self {
-            first: 0,
-            steps: 0,
-            len: 0.0,
-            v: 11.0,
-            lane: true,
-            outs: (0, 0),
-            next: None,
-            gate: false,
-            from: None,
-            to: None,
-            junction: None,
-            grp: None,
-            prio: 0.0,
-            turn: 0,
-            conflicts: (0, 0),
-            zi: None,
-            zo: None,
-            zr: 0.0,
-            div: 0.0,
-            left: None,
-            right: None,
-            tight: 99.0,
-            want: 0.0,
-            stage: 0,
-            big: 0,
-            fast: false,
-            port: false,
-            wrap: false,
-            apart: 3.3,
-            dead: false,
-        }
-    }
-}
-
-/// All tracks, with full precision until the network is finished.
+/// The tracks while the network is built.
 #[derive(Default)]
 pub struct Tracks {
     pub list: Vec<Track>,
-    pub beads: Vec<Bead>,
-    pub outs: Vec<usize>,
-    /// tracks that come too close, and up to where they do
-    pub conflicts: Vec<(usize, f64)>,
+    points: Vec<Point>,
+    /// the first and the last bead of each track, with full precision
+    ends: Vec<[Bead; 2]>,
+    pub outs: Vec<u32>,
+    pub conflicts: Vec<Conflict>,
 }
 impl Tracks {
     /// Adds a track and returns its number.
@@ -106,37 +33,39 @@ impl Tracks {
             let [x, y, z] = [0, 1, 2].map(|k| w[1].p[k] - w[0].p[k]);
             len + (x * x + y * y + z * z).sqrt()
         });
-        self.list.push(Track { first: self.beads.len(), steps: line.len() - 1, len, ..t });
-        self.beads.extend_from_slice(line);
+        self.list.push(Track { points: Span::new(self.points.len(), line.len()), len: len as f32, ..t });
+        self.points.extend(line.iter().map(|b| Point { p: b.p.map(|v| v as f32), d: b.d.map(|v| v as f32) }));
+        self.ends.push([line[0], line[line.len() - 1]]);
         self.list.len() - 1
     }
-    /// The bead at the start of a track.
+    /// The beads at both ends of a track.
     pub fn start(&self, t: usize) -> Bead {
-        self.beads[self.list[t].first]
+        self.ends[t][0]
     }
     pub fn end(&self, t: usize) -> Bead {
-        self.beads[self.list[t].first + self.list[t].steps]
+        self.ends[t][1]
     }
     /// Tells lanes that run side by side of each other; they are listed from the centre line outwards.
     fn neighbours(&mut self, lanes: &[usize]) {
         for w in lanes.windows(2) {
-            self.list[w[0]].right = Some(w[1]);
-            self.list[w[1]].left = Some(w[0]);
+            self.list[w[0]].right = w[1].into();
+            self.list[w[1]].left = w[0].into();
         }
     }
 
     /// Lays the lanes of an edge; `arms` are those at its ends. Returns their numbers, along the edge and against it.
     pub fn lanes(&mut self, e: &Edge, arms: Option<[&Arm; 2]>) -> [Vec<usize>; 2] {
+        let fewer = lerp(1.0, 0.42, smooth(700.0, 1900.0, radius(e.mid[0], e.mid[2])));
         let plain = Track {
-            big: match e {
-                _ if e.w < 6.0 || e.brick => 0,
-                _ if e.av => 2,
-                _ => 1,
+            width: match e {
+                _ if e.w < 6.0 || e.brick => Width::Narrow,
+                _ if e.av => Width::Wide,
+                _ => Width::Usual,
             },
-            port: e.trucks,
+            trucks: e.trucks,
             apart: if e.av && e.w < 12.0 { 3.6 } else { 3.3 },
-            v: usual_speed(e),
-            want: usual_traffic(e) * lerp(1.0, 0.42, smooth(700.0, 1900.0, radius(e.mid[0], e.mid[2]))),
+            density: (usual_traffic(e) * fewer) as f32,
+            lane: true,
             ..Track::default()
         };
         [false, true].map(|back| {
@@ -145,11 +74,11 @@ impl Tracks {
             }
             let mut lanes = Vec::new();
             for (n, lat) in e.offsets(back).into_iter().enumerate() {
-                let v = if e.av { plain.v - n as f64 * 0.6 } else { plain.v };
-                lanes.push(self.add(&lane_line(e, arms, back, lat), Track { v, ..plain.clone() }));
+                let v = usual_speed(e) - if e.av { n as f64 * 0.6 } else { 0.0 };
+                lanes.push(self.add(&lane_line(e, arms, back, lat), Track { v: v as f32, ..plain }));
             }
             if e.ring {
-                lanes.iter().for_each(|&id| self.list[id].next = Some(id));
+                lanes.iter().for_each(|&id| self.list[id].next = id.into());
             }
             self.neighbours(&lanes);
             lanes
@@ -173,11 +102,18 @@ impl Tracks {
             });
             let mut ids = Vec::with_capacity(3);
             for (l, line) in lanes.iter().enumerate() {
-                let v = 25.0 - l as f64 * 2.6;
-                let want = h.n / path.len / 6.0;
-                let id =
-                    self.add(line, Track { v, want, big: 2, fast: true, wrap: true, apart: 3.55, ..Track::default() });
-                self.list[id].next = Some(id);
+                let (v, density) = (25.0 - l as f64 * 2.6, h.n / path.len / 6.0);
+                let t = Track {
+                    v: v as f32,
+                    density: density as f32,
+                    width: Width::Wide,
+                    apart: 3.55,
+                    lane: true,
+                    expressway: true,
+                    ..Track::default()
+                };
+                let id = self.add(line, t);
+                self.list[id].next = id.into();
                 ids.push(id);
             }
             self.neighbours(&ids);
@@ -187,14 +123,14 @@ impl Tracks {
     /// Lanes that lead nowhere stay empty.
     pub fn close_dead_ends(&mut self) {
         for t in &mut self.list {
-            t.dead = t.lane && t.outs.1 == 0 && t.next.is_none();
+            t.dead = t.lane && t.outs.is_empty() && t.next == Id::NONE;
         }
         loop {
             let mut found = false;
             for i in 0..self.list.len() {
                 let t = &self.list[i];
-                let (o, n) = t.outs;
-                if t.lane && n > 0 && !t.dead && self.outs[o..o + n].iter().all(|&k| self.leads_nowhere(k)) {
+                let open = t.lane && !t.outs.is_empty() && !t.dead;
+                if open && self.outs[t.outs.range()].iter().all(|&k| self.leads_nowhere(k)) {
                     self.list[i].dead = true;
                     found = true;
                 }
@@ -204,62 +140,15 @@ impl Tracks {
             }
         }
         for t in self.list.iter_mut().filter(|t| t.dead) {
-            t.want = 0.0;
+            t.density = 0.0;
         }
     }
-    fn leads_nowhere(&self, way: usize) -> bool {
-        self.list[way].to.is_some_and(|t| self.list[t].dead)
+    fn leads_nowhere(&self, way: u32) -> bool {
+        self.list[way as usize].to.get().is_some_and(|t| self.list[t].dead)
     }
-
-    /// Writes all tracks into the lists of the network.
+    /// Hands them over to the network.
     pub fn finish(self, net: &mut RoadNet) {
-        let list = &self.list;
-        net.n = list.len();
-        net.pts =
-            self.beads.iter().flat_map(|b| [b.p[0], b.p[1], b.p[2], b.d[0], 0.0, b.d[1]]).map(|v| v as f32).collect();
-        net.outs = self.outs.iter().map(|&t| t as i32).collect();
-        net.cf_t = self.conflicts.iter().map(|c| c.0 as i32).collect();
-        net.cf_b = self.conflicts.iter().map(|c| c.1 as f32).collect();
-        let whole = |f: fn(&Track) -> i32| -> Vec<i32> { list.iter().map(f).collect() };
-        let float = |f: fn(&Track) -> f64| -> Vec<f32> { list.iter().map(|t| f(t) as f32).collect() };
-        fn number(t: Option<usize>) -> i32 {
-            t.map_or(-1, |t| t as i32)
-        }
-        fn cells(z: Option<(usize, usize)>) -> i32 {
-            z.map_or(-1, |(first, more)| (first * 64 + more) as i32)
-        }
-        net.p0 = whole(|t| t.first as i32);
-        net.m = whole(|t| t.steps as i32);
-        net.len = float(|t| t.len);
-        net.v = float(|t| t.v);
-        net.lane = whole(|t| t.lane.into());
-        net.out0 = whole(|t| t.outs.0 as i32);
-        net.out_n = whole(|t| t.outs.1 as i32);
-        net.next = whole(|t| number(t.next));
-        net.gate = whole(|t| t.gate.into());
-        net.from = whole(|t| number(t.from));
-        net.to = whole(|t| number(t.to));
-        net.jun = whole(|t| number(t.junction));
-        net.grp = whole(|t| t.grp.map_or(-1, i32::from));
-        net.prio = float(|t| t.prio);
-        net.turn = whole(|t| t.turn);
-        net.cf0 = whole(|t| t.conflicts.0 as i32);
-        net.cf_n = whole(|t| t.conflicts.1 as i32);
-        net.zi = whole(|t| cells(t.zi));
-        net.zo = whole(|t| cells(t.zo));
-        net.zr = float(|t| t.zr);
-        net.div = float(|t| t.div);
-        net.left = whole(|t| number(t.left));
-        net.right = whole(|t| number(t.right));
-        net.tight = float(|t| t.tight);
-        net.want = float(|t| t.want);
-        net.stage = whole(|t| t.stage);
-        net.big = whole(|t| t.big);
-        net.fast = whole(|t| t.fast.into());
-        net.port = whole(|t| t.port.into());
-        net.wrap = whole(|t| t.wrap.into());
-        net.apart = float(|t| t.apart);
-        net.dead = whole(|t| t.dead.into());
+        (net.tracks, net.points, net.outs, net.conflicts) = (self.list, self.points, self.outs, self.conflicts);
     }
 }
 

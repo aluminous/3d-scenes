@@ -3,12 +3,13 @@
 //! Three square sheets lie inside each other, each with points four times as far apart as the one within. The fine one
 //! in the middle has the points of the ground raster.
 
+use crate::lay::TOWN;
 use crate::prelude::*;
 use crate::roads::RoadNet;
 use crate::walks::Ways;
 
 /// Points on each side of the fine sheet.
-const N: usize = 337;
+const N: usize = TOWN.nx;
 
 /// The layer of card that is on top where the relief has height h: it begins 0.4 of its thickness below its own height.
 fn layer_at(h: f64, step: f64) -> f64 {
@@ -194,13 +195,10 @@ pub fn bed_roads(city: &mut City, cx: &mut Ctx, net: &RoadNet, ways: &Ways, coar
     for s in &city.streets {
         beds.along_all(&s.p, &[-s.w - 0.8, -s.w / 2.0, 0.0, s.w / 2.0, s.w + 0.8], 0.0, 4.0);
     }
-    for t in (0..net.n).filter(|&t| net.wrap[t] == 0) {
-        let point = |i: i32| {
-            let a = (net.p0[t] + i) as usize * 6;
-            [net.pts[a] as f64, net.pts[a + 1] as f64, net.pts[a + 2] as f64]
-        };
-        for i in 0..net.m[t] {
-            beds.along(point(i), point(i + 1), &[-1.0, 1.0], 0.0, 3.0);
+    for t in net.tracks.iter().filter(|t| !t.expressway) {
+        for w in net.line(t).windows(2) {
+            let [a, b] = [w[0], w[1]].map(|q| q.p.map(f64::from));
+            beds.along(a, b, &[-1.0, 1.0], 0.0, 3.0);
         }
     }
     for [x, y, z, r] in &city.circles {
@@ -284,16 +282,16 @@ struct Tile {
 
 /// Heights of all points of a sheet: `known`, or taken from the relief. Its rim follows the straight edges of the
 /// sheet round it, whose points are `gap` times as far apart.
-fn raster(f: Frame, gap: usize, relief: &dyn Fn(f64, f64) -> f64, known: Option<&[f32]>) -> Field {
+fn raster(f: Frame, gap: usize, cx: &Ctx, known: &dyn Fn(usize, usize) -> Option<f32>) -> Field {
     let mut sheet = Field::new(f, 0.0);
     let (n, last) = (sheet.nx, sheet.nx - 1);
-    let at = |i: usize, j: usize| relief(f.x0 + i as f64 * f.cell, f.z0 + j as f64 * f.cell);
+    let at = |i: usize, j: usize| cx.relief(f.x0 + i as f64 * f.cell, f.z0 + j as f64 * f.cell);
     for (k, h) in sheet.a.iter_mut().enumerate() {
         let (i, j) = (k % n, k / n);
         let (u, v) = (i % gap, j % gap);
         let rim = i == 0 || j == 0 || i == last || j == last;
-        *h = match known {
-            Some(known) if !rim => known[k],
+        *h = match known(i, j) {
+            Some(h) if !rim => h,
             _ if rim && u > 0 => lerp(at(i - u, j), at(i - u + gap, j), u as f64 / gap as f64) as f32,
             _ if rim && v > 0 => lerp(at(i, j - v), at(i, j - v + gap), v as f64 / gap as f64) as f32,
             _ => at(i, j) as f32,
@@ -307,13 +305,12 @@ pub fn land_meshes(city: &City, cx: &Ctx, coarse: f64) -> LandMeshes {
     step!("landMeshes", LandMeshes::default());
     let mut out = LandMeshes::default();
     let Some(land) = &cx.land else { return out };
-    let relief = |x: f64, z: f64| cx.relief(x, z);
     let step = cx.facts.card * coarse;
 
     let fine = Fine { land, sink: cx.facts.sink };
     let bed = land.bed.clone().unwrap_or_else(|| [fine.heights(), fine.heights()]);
     let frame = Frame { x0: land.ground.x0, z0: land.ground.z0, cell: 16.0, nx: N, nz: N };
-    let [soft, card] = bed.map(|h| raster(frame, 4, &relief, Some(&h)));
+    let [soft, card] = bed.map(|h| raster(frame, 4, cx, &|i, j| Some(h[j * N + i])));
     out.add(cx, city.sea, &Sheet { soft, card: card.a, step, square: &|i, j| fine.square(i, j), skirt: false });
 
     for (cell, n, gap, thicker) in [(64.0, 168, 4, 1.0), (256.0, 84, 1, 2.0)] {
@@ -325,8 +322,11 @@ pub fn land_meshes(city: &City, cx: &Ctx, coarse: f64) -> LandMeshes {
                 Square::Open
             }
         };
+        // nobody asks how high the ground is there, not even for the slopes at the edge of the hole
+        let within = |i: usize| (hole.start + 2..hole.end - 1).contains(&(i as i32));
         let points = n as usize + 1;
-        let soft = raster(Frame { x0: -half, z0: -400.0 - half, cell, nx: points, nz: points }, gap, &relief, None);
+        let frame = Frame { x0: -half, z0: -400.0 - half, cell, nx: points, nz: points };
+        let soft = raster(frame, gap, cx, &|i, j| (within(i) && within(j)).then_some(0.0));
         let (card, step) = (soft.a.clone(), step * cx.facts.card_far * thicker);
         out.add(cx, city.sea, &Sheet { soft, card, step, square: &square, skirt: gap > 1 });
     }
@@ -402,7 +402,7 @@ impl LandMeshes {
             for half in t.halves {
                 let half = half.map(|n| p[n]);
                 if t.patch {
-                    piece(b, &half, tint);
+                    piece(b, half.into_iter(), tint);
                 } else {
                     layers(b, half, s.step, tint);
                 }
@@ -419,13 +419,10 @@ impl LandMeshes {
 }
 
 /// A convex piece of card.
-fn piece(b: &mut Builder, p: &[P3], tint: Rgb) {
+fn piece(b: &mut Builder, p: impl Iterator<Item = P3>, tint: Rgb) {
     let (m, b) = (plain(tint).kind(kind::CARD).tone(244.0), b.buf());
-    let i0 = b.n();
-    for q in p {
-        b.v(*q, [0.0, 1.0, 0.0], [0.0; 2], &m);
-    }
-    b.fan(i0, p.len());
+    let i0 = b.flat(p.map(|q| (q, [0.0; 2])), [0.0, 1.0, 0.0], &m);
+    b.fan(i0, (b.n() - i0) as usize);
 }
 /// The upright edge of a layer of card along the line from a to c, between two heights; it faces n.
 fn wall(b: &mut Builder, a: P3, c: P3, y: P2, n: P2, tint: Rgb) {
@@ -442,10 +439,7 @@ fn layers(b: &mut Builder, p: [P3; 3], step: f64, tint: Rgb) {
     if last - first > 60.0 {
         return;
     }
-    let flat = |b: &mut Builder, p: &[P3], k: f64| {
-        let level: Vec<P3> = p.iter().map(|q| [q[0], k * step, q[2]]).collect();
-        piece(b, &level, tint);
-    };
+    let flat = |b: &mut Builder, p: &[P3], k: f64| piece(b, p.iter().map(|q| [q[0], k * step, q[2]]), tint);
     if first == last {
         return flat(b, &p, first);
     }
@@ -455,18 +449,20 @@ fn layers(b: &mut Builder, p: [P3; 3], step: f64, tint: Rgb) {
     let (gx, gz) = ((s[1] * t[2] - s[2] * t[1]) / det, (s[0] * t[1] - s[1] * t[0]) / det);
     let l = or1(hypot(gx, gz));
     let down = [-(gx / l), -(gz / l)];
+    let whole = Part::of(p);
     for i in 0..=(last - first) as i32 {
         let k = first + i as f64;
         let edge = |k: f64| k * step - 0.4 * step;
-        let mut q = p.to_vec();
+        let mut part = whole;
         if k > first {
-            q = cut(&q, edge(k), 1.0);
+            part = part.cut(edge(k), 1.0);
         }
         if k < last {
-            q = cut(&q, edge(k + 1.0), -1.0);
+            part = part.cut(edge(k + 1.0), -1.0);
         }
+        let q = part.corners();
         if q.len() > 2 {
-            flat(b, &q, k);
+            flat(b, q, k);
         }
         if k > first {
             let mut rim = q.iter().filter(|q| (q[1] - edge(k)).abs() < 1e-4);
@@ -476,21 +472,39 @@ fn layers(b: &mut Builder, p: [P3; 3], step: f64, tint: Rgb) {
         }
     }
 }
-/// The part of a convex piece above a height (side 1) or below it (side -1).
-fn cut(p: &[P3], h: f64, side: f64) -> Vec<P3> {
-    let mut out = Vec::with_capacity(p.len() + 1);
-    for (i, &a) in p.iter().enumerate() {
-        let b = p[(i + 1) % p.len()];
-        let (da, db) = ((a[1] - h) * side, (b[1] - h) * side);
-        if da >= 0.0 {
-            out.push(a);
-        }
-        if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
-            let t = da / (da - db);
-            out.push([lerp(a[0], b[0], t), h, lerp(a[2], b[2], t)]);
-        }
+/// A convex part of a triangle. Two cuts leave it no more than six corners.
+#[derive(Clone, Copy)]
+struct Part {
+    p: [P3; 6],
+    n: usize,
+}
+impl Part {
+    fn of([a, b, c]: [P3; 3]) -> Self {
+        Self { p: [a, b, c, a, a, a], n: 3 }
     }
-    out
+    fn corners(&self) -> &[P3] {
+        &self.p[..self.n]
+    }
+    /// What lies above a height (side 1) or below it (side -1).
+    fn cut(&self, h: f64, side: f64) -> Self {
+        let (p, mut out) = (self.corners(), Self { n: 0, ..*self });
+        let mut add = |q: P3| {
+            out.p[out.n] = q;
+            out.n += 1;
+        };
+        for (i, &a) in p.iter().enumerate() {
+            let b = p[(i + 1) % p.len()];
+            let (da, db) = ((a[1] - h) * side, (b[1] - h) * side);
+            if da >= 0.0 {
+                add(a);
+            }
+            if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+                let t = da / (da - db);
+                add([lerp(a[0], b[0], t), h, lerp(a[2], b[2], t)]);
+            }
+        }
+        out
+    }
 }
 
 /// Distance to the shore and share of natural shore, for the shader of the water: two half floats to the point.

@@ -3,9 +3,9 @@
 use indexmap::IndexMap;
 
 use super::Kit;
+use crate::cells::{Bounds, Cells};
 use crate::prelude::*;
 use crate::roads::RoadNet;
-use crate::walks::cells::{Bounds, Cells};
 use crate::walks::Roofs;
 
 /// Towards the sun by day, where a place does not say otherwise.

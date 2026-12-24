@@ -91,15 +91,15 @@ impl Brush<'_> {
         );
     }
     /// Arrows on the lanes of an avenue, before traffic lights.
-    fn arrows(&mut self, lanes: &[i32]) {
+    fn arrows(&mut self, lanes: &[usize]) {
         let (net, a, e) = (self.net, self.a, self.e);
         let offsets = lanes_for(e.one != 0, e.av, e.w);
         if !e.av || !self.j.sig || self.j.r > 1350.0 || offsets.len() < 2 || e.len < 48.0 {
             return;
         }
         for (&t, off) in lanes.iter().zip(offsets) {
-            let (o, n) = (net.out0[t as usize] as usize, net.out_n[t as usize] as usize);
-            let leads = |turn: i32| net.outs[o..o + n].iter().any(|&t| net.turn[t as usize] == turn);
+            let ways = &net.outs[net.tracks[t].outs.range()];
+            let leads = |turn: i8| ways.iter().any(|&k| net.tracks[k as usize].turn == turn);
             // corners as the driver sees them: ahead, and to the right
             let mut shape = |p: &[P2]| {
                 let corners: Vec<P2> = p.iter().map(|[u, v]| [a.ds + 7.5 - u, -off - v]).collect();

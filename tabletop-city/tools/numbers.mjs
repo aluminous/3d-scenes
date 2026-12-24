@@ -5,7 +5,7 @@
 //
 // Stages run in the order of STAGES. Those named with --run run in Rust, on top of what the original made of all stages before
 // them, so each part can be checked long before the others are done. Without --run, every stage that is ported runs.
-// --skip leaves steps out on both sides; steps that are not ported yet (`unported!`) are left out by themselves when a city is laid.
+// --skip leaves steps out on both sides.
 // --libm gives the original the sines, logarithms and powers of the port: a difference that is gone with it was one of the last digit only.
 // Needs three.js: set THREE to the path of three.module.js if it is not in tools/node_modules.
 import fs from 'fs'; import path from 'path'; import { spawnSync } from 'child_process'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
@@ -19,9 +19,8 @@ const STAGES = { lay: [place === 'river' ? 'buildCity' : 'buildPlace', []], roof
 // ── what the port marks as steps
 const files = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(f => f.isDirectory() ? files(path.join(d, f.name)) : f.name.endsWith('.rs') ? [path.join(d, f.name)] : []);
 const mine = f => { const p = /places[\\/](\w+)/.exec(f)?.[1]; return kase || !p || p === 'mod' || p === place; };   // steps like R.build have the same name in every place, so they count only in the files of this one
-const rust = files(path.join(ROOT, 'gen/src')).map(f => { const t = fs.readFileSync(f, 'utf8'); return mine(f) ? t : t.replace(/"R\.\w+"/g, '""'); }).join('\n').replace(/^\s*\/\/.*$/gm, ''), names = k => new Set([...rust.matchAll(new RegExp(`\\b${k}!\\(\\s*"([^"]+)"`, 'g'))].map(m => m[1]));
-const steps = names('step'), blank = names('unported'), main = new Set(Object.values(STAGES).map(s => s[0]));
-const wanted = run === 'all' ? Object.keys(STAGES) : run ? run.split(',') : Object.keys(STAGES).filter(s => !blank.has(STAGES[s][0]) && s !== 'shapes'), runs = new Set(wanted); for (const s of runs) if (!STAGES[s]) throw new Error(`no stage "${s}"; there are ${Object.keys(STAGES).join(', ')}`);
+const rust = files(path.join(ROOT, 'gen/src')).map(f => { const t = fs.readFileSync(f, 'utf8'); return mine(f) ? t : t.replace(/"R\.\w+"/g, '""'); }).join('\n').replace(/^\s*\/\/.*$/gm, ''), steps = [...new Set([...rust.matchAll(/\bstep!\(\s*"([^"]+)"/g)].map(m => m[1]))];
+const wanted = run === 'all' ? Object.keys(STAGES) : run ? run.split(',') : Object.keys(STAGES).filter(s => s !== 'shapes'), runs = new Set(wanted); for (const s of runs) if (!STAGES[s]) throw new Error(`no stage "${s}"; there are ${Object.keys(STAGES).join(', ')}`);
 if (place === 'river') runs.delete('shore'), runs.delete('land'), runs.delete('bed'); else runs.delete('horizon');
 
 // ── the original
@@ -30,14 +29,13 @@ let js = fs.readdirSync(src).filter(f => /^([0-2]|3[0-2]|4)\d?.*\.js$/.test(f)).
 if (libm) js = libm.powers(js);
 const patch = (a, b) => { if (js.split(a).length !== 2) throw new Error('the original has changed: ' + a); js = js.replace(a, () => b); };
 patch('const r = () => { a = (a + 0x6D2B79F5) | 0;', 'const r = () => { __draws++; a = (a + 0x6D2B79F5) | 0;'); patch('return this.n++;', '(this.log ||= []).push(++__corners); return this.n++;'); patch('return { N, kind, L, v, s, tr, ds, ok,', 'return { v0, pr, p2, latT, N, kind, L, v, s, tr, ds, ok,');
-const parts = new Set([...skip, ...[...blank].filter(n => !main.has(n) && !/Geometry$/.test(n))]), follow = [...new Set([...steps, ...blank])];
-const wrap = follow.map(n => { const [a, b] = n.split('.'); return b === undefined ? `if (typeof ${n} === 'function') ${n} = follow('${n}', ${n});` : a === 'R' ? '' : `if (typeof ${a} === 'object' && typeof ${a}.${b} === 'function') ${a}.${b} = follow('${n}', ${a}.${b});`; }).join('\n') +
-  `\nfor (const k in PLACES) { const m = PLACES[k].make; if (m) PLACES[k].make = function (...a) { const R = m.apply(this, a); for (const n of ${JSON.stringify(follow.filter(n => n.startsWith('R.')).map(n => n.slice(2)))}) if (typeof R[n] === 'function') R[n] = follow('R.' + n, R[n]); return R; }; }`;
+const wrap = steps.map(n => { const [a, b] = n.split('.'); return b === undefined ? `if (typeof ${n} === 'function') ${n} = follow('${n}', ${n});` : a === 'R' ? '' : `if (typeof ${a} === 'object' && typeof ${a}.${b} === 'function') ${a}.${b} = follow('${n}', ${a}.${b});`; }).join('\n') +
+  `\nfor (const k in PLACES) { const m = PLACES[k].make; if (m) PLACES[k].make = function (...a) { const R = m.apply(this, a); for (const n of ${JSON.stringify(steps.filter(n => n.startsWith('R.')).map(n => n.slice(2)))}) if (typeof R[n] === 'function') R[n] = follow('R.' + n, R[n]); return R; }; }`;
 const cases = fs.readdirSync(path.join(ROOT, 'tools/cases')).filter(f => f.endsWith('.js')).map(f => fs.readFileSync(path.join(ROOT, 'tools/cases', f), 'utf8')).join('\n');
-const blanks = path.join(ROOT, 'tools/blanks.js'), harness = fs.readFileSync(path.join(ROOT, 'tools/harness.js'), 'utf8').replace('/*WRAP*/', () => wrap).replace('/*CASES*/', () => cases);
+const harness = fs.readFileSync(path.join(ROOT, 'tools/harness.js'), 'utf8').replace('/*WRAP*/', () => wrap).replace('/*CASES*/', () => cases);
 const file = path.join(OUT, `original-${process.pid}.mjs`); fs.writeFileSync(file, `import * as THREE from '${pathToFileURL(three)}';\nlet DEFAULT_SEED = 7, __draws = 0, __corners = 0, __trace = null;\n${js}\n${harness}`);
-globalThis.LIGHTS = { day: { sun: [-0.62, 0.56, 0.56] } }; if (fs.existsSync(blanks)) await import(pathToFileURL(blanks));
-let round = 0; async function original(runs, left, kase) { const need = new Set(), ask = s => { if (need.has(s)) return; need.add(s); STAGES[s][1].forEach(ask); }; runs.forEach(ask); globalThis.OPTIONS = { place, seed, much: { trees: much, cars: much, people: much, card: much < 1 ? 1.6 : 1 }, skip: left, runs, need, kase }; await import(pathToFileURL(file) + '?' + round++); return globalThis.RESULT; }
+globalThis.LIGHTS = { day: { sun: [-0.62, 0.56, 0.56] } };
+let round = 0; async function original(runs, kase) { const need = new Set(), ask = s => { if (need.has(s)) return; need.add(s); STAGES[s][1].forEach(ask); }; runs.forEach(ask); globalThis.OPTIONS = { place, seed, much: { trees: much, cars: much, people: much, card: much < 1 ? 1.6 : 1 }, skip, runs, need, kase }; await import(pathToFileURL(file) + '?' + round++); return globalThis.RESULT; }
 
 // ── the file that both sides read and write: length of the header, header, numbers
 const KINDS = { Float32Array: 'f32', Float64Array: 'f64', Int32Array: 'i32', Uint32Array: 'u32', Uint16Array: 'u16', Uint8Array: 'u8', Int8Array: 'i8' }, TYPES = Object.fromEntries(Object.entries(KINDS).map(([a, b]) => [b, globalThis[a]]));
@@ -68,12 +66,12 @@ function compare(J, R, stage) {
 const build = spawnSync('cargo', ['build', '--quiet', '--profile', profile, '-p', 'tabletop-gen', '--features', 'tools', '--bin', 'numbers'], { cwd: ROOT, stdio: 'inherit' }); if (build.status) process.exit(1);
 const target = process.env.CARGO_TARGET_DIR || path.join(ROOT, 'target'); let differ = 0;
 async function both(runs, kase) {
-  const left = kase || runs.has('lay') ? parts : skip, t0 = performance.now(), J = await original(runs, left, kase); J.json.much = globalThis.OPTIONS.much; const t1 = performance.now(), given = path.join(OUT, `given-${process.pid}.bin`), made = path.join(OUT, `made-${process.pid}.bin`); write(given, J);
+  const t0 = performance.now(), J = await original(runs, kase); J.json.much = globalThis.OPTIONS.much; const t1 = performance.now(), given = path.join(OUT, `given-${process.pid}.bin`), made = path.join(OUT, `made-${process.pid}.bin`); write(given, J);
   const r = spawnSync(path.join(target, profile, 'numbers'), [place, String(seed), given, made, '--skip', [...skip].join(','), ...(kase ? ['--case', kase] : ['--run', [...runs].join(',')])], { stdio: 'inherit' }); if (r.status) { console.log(`${kase || place + ' ' + seed}: the port stopped (${r.signal || r.status})`); differ++; return; } const R = read(made), t2 = performance.now(); fs.rmSync(given); fs.rmSync(made);
-  const gone = R.missing.filter(n => !left.has(n)); console.log(`${kase ? 'case ' + kase : `${place} ${seed}, stages ${[...runs].join(' ')}`}   (original ${(t1 - t0).toFixed(0)} ms, port ${(t2 - t1).toFixed(0)} ms with files)${left.size ? `\n  left out: ${[...left].join(' ')}` : ''}${gone.length ? `\n  not ported, but not left out of the original: ${gone.join(' ')}` : ''}`);
+  console.log(`${kase ? 'case ' + kase : `${place} ${seed}, stages ${[...runs].join(' ')}`}   (original ${(t1 - t0).toFixed(0)} ms, port ${(t2 - t1).toFixed(0)} ms with files)${skip.size ? `\n  left out: ${[...skip].join(' ')}` : ''}`);
   for (const s of kase ? ['case'] : runs) { const { lines, good, numbers } = compare(J, R, s), n = (J.trace[s] || []).length; if (lines.length) differ++; console.log(`${lines.length ? 'DIFFERS' : 'same   '} ${s}: ${numbers.toLocaleString('en')} numbers, ${n} steps${R.time?.[s] !== undefined ? `, port ${R.time[s].toFixed(1)} ms` : ''}${lines.length ? `, ${good} lists the same` : ''}`); lines.forEach(l => console.log(l)); }
 }
-if (kase) { const all = (await original(new Set(), skip)).cases; for (const k of kase === 'all' ? all : kase.split(',')) await both(new Set(), k); }
-else if (runs.has('lay') && parts.size) { await both(new Set(['lay'])); runs.delete('lay'); if (runs.size) await both(runs); }   // with steps left out, the later stages start from the original's city
+if (kase) { const all = (await original(new Set())).cases; for (const k of kase === 'all' ? all : kase.split(',')) await both(new Set(), k); }
+else if (runs.has('lay') && skip.size) { await both(new Set(['lay'])); runs.delete('lay'); if (runs.size) await both(runs); }   // with steps left out, the later stages start from the original's city
 else await both(runs);
 fs.rmSync(file); process.exit(differ ? 1 : 0);

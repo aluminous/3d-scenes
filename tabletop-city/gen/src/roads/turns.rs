@@ -82,7 +82,7 @@ impl Layout<'_> {
     /// The way from lane l of arm a to lane k of arm b.
     fn way(&self, [a, b]: [usize; 2], [l, k]: [usize; 2], turn: Turn) -> Way {
         let net = self.net;
-        let (from, to) = (net.lanes_in(a)[l] as usize, net.lanes_out(b)[k] as usize);
+        let (from, to) = (net.lanes_in(a)[l], net.lanes_out(b)[k]);
         let (i, o) = (&net.arms[a], &net.arms[b]);
         let (e, f) = (&net.edges[i.edge], &net.edges[o.edge]);
         let (p, q) = (self.tracks.end(from), self.tracks.start(to));

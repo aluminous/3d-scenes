@@ -29,13 +29,22 @@ struct Oval {
     /// half axes
     r: P2,
     turn: f64,
+    /// direction of the first axis
+    u: P2,
 }
 impl Oval {
+    fn new(c: P2, r: P2, turn: f64) -> Self {
+        Self { c, r, turn, u: [cos(turn), sin(turn)] }
+    }
     /// How far out a spot lies: 0 in the middle, 1 at the edge.
     fn out(&self, x: f64, z: f64) -> f64 {
-        let (c, s) = (cos(self.turn), sin(self.turn));
-        let (dx, dz) = (x - self.c[0], z - self.c[1]);
+        let ([c, s], dx, dz) = (self.u, x - self.c[0], z - self.c[1]);
         hypot((dx * c + dz * s) / self.r[0], (-dx * s + dz * c) / self.r[1])
+    }
+    /// A quick test: far more than k times as far away as the edge.
+    fn beyond(&self, x: f64, z: f64, k: f64) -> bool {
+        let far = 1.01 * k * self.r[0].max(self.r[1]);
+        (x - self.c[0]).abs() > far || (z - self.c[1]).abs() > far
     }
 }
 /// An island with a town.
@@ -86,8 +95,12 @@ struct Wild {
 }
 impl Wild {
     fn height(&self, x: f64, z: f64, seed: f64) -> f64 {
+        const END: f64 = 1.25;
+        if self.oval.beyond(x, z, END) {
+            return 0.0;
+        }
         let (h, q) = (self.h, self.oval.out(x, z));
-        if q > 1.25 {
+        if q > END {
             return 0.0;
         }
         let rough = 0.72 + 0.62 * rolling(x / (150.0 + h) + seed, z / (150.0 + h), 4) + 0.35;
@@ -158,7 +171,7 @@ impl Islands {
         };
         let mut town = |c: P2, k: f64, r: P2, turn: f64, streets: f64, beach: P2| {
             let c = if k > 0.0 { near(c, k) } else { c };
-            Town { oval: Oval { c, r, turn }, streets, beach }
+            Town { oval: Oval::new(c, r, turn), streets, beach }
         };
         let towns = [
             town([-20.0, -330.0], 0.0, [750.0, 480.0], -0.1, -0.14, [0.3, 0.49]),
@@ -167,7 +180,7 @@ impl Islands {
             town([430.0, -1470.0], 40.0, [660.0, 310.0], 0.1, 0.06, [0.52, 0.98]),
         ];
         let mut isle = |x: f64, z: f64, a: f64, b: f64, turn: f64, h: f64| Wild {
-            oval: Oval { c: near([x, z], 60.0), r: [a, b], turn },
+            oval: Oval::new(near([x, z], 60.0), [a, b], turn),
             h,
         };
         let wild = vec![

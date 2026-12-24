@@ -73,13 +73,13 @@ fn live(w: &mut World) {
         check_lists(w);
     }
     assert!(w.people.n == 0 || w.people.figures >= w.people.n);
-    finite("traffic", w.traffic.s.iter().chain(&w.traffic.v).chain(&w.traffic.wait));
+    finite("traffic", w.traffic.vehicles.iter().flat_map(|c| [&c.s, &c.v, &c.wait]));
 }
 /// The camera at a view. It turns and backs off a little with every frame, through pictures of any shape.
 fn eye(v: &View, frame: usize) -> Eye {
     let step = (frame % STAY) as f64;
     let (az, dist) = (v.az + step * 0.02, v.dist * (1.0 + step * 0.03));
-    let (fov, aspect): (f64, f64) = if frame / STAY % 2 == 0 { (28.0, 2.2) } else { (50.0, 0.45) };
+    let (fov, aspect): (f64, f64) = if (frame / STAY).is_multiple_of(2) { (28.0, 2.2) } else { (50.0, 0.45) };
     let back = [sin(az) * cos(v.el), sin(v.el), cos(az) * cos(v.el)];
     let p = [0, 1, 2].map(|k| v.target[k] + back[k] * dist);
     let dir = back.map(|c| -c);
@@ -93,14 +93,17 @@ fn eye(v: &View, frame: usize) -> Eye {
     };
     let across = half * aspect;
     let planes = [plane(right, 1.0, across), plane(right, -1.0, across), plane(up, -1.0, half), plane(up, 1.0, half)];
-    Eye { p, dir, fov, planes }
+    Eye { p, dir, fov, aspect, planes }
 }
 
 fn finite<'a>(what: &str, mut numbers: impl Iterator<Item = &'a f32>) {
     assert!(numbers.all(|v| v.is_finite()), "{what}: a number that is not finite");
 }
 fn corners_exist(what: &str, corners: usize, idx: &[u32]) {
-    assert!(idx.len() % 3 == 0 && idx.iter().all(|&i| (i as usize) < corners), "{what}: a corner that does not exist");
+    assert!(
+        idx.len().is_multiple_of(3) && idx.iter().all(|&i| (i as usize) < corners),
+        "{what}: a corner that does not exist"
+    );
 }
 fn check_buf(what: &str, b: &Buf) {
     corners_exist(what, b.v.len(), &b.idx);

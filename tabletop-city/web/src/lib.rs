@@ -136,12 +136,11 @@ impl City {
     pub fn lost(&self) -> bool {
         self.lost.load(Ordering::Relaxed)
     }
-    /// To be called after the canvas has changed its size. `thrifty`: saves work where it hardly shows.
-    pub fn resize(&mut self, width: u32, height: u32, thrifty: bool) {
+    /// To be called after the canvas has changed its size.
+    pub fn resize(&mut self, width: u32, height: u32) {
         (self.config.width, self.config.height) = (width, height);
         self.surface.configure(&self.scene.gpu.device, &self.config);
         self.scene.resize([width, height]);
-        self.scene.thrifty = thrifty;
     }
     /// Lets time pass and draws a picture.
     pub fn frame(&mut self, seconds: f64) {
@@ -230,6 +229,11 @@ impl City {
         self.scene.camera.steer = Steer { ahead, right, turn, back };
     }
 
+    /// For tests: where the camera is going. The spot it looks at, then direction, height and distance.
+    pub fn pose(&self) -> Vec<f64> {
+        let Pose { t, az, el, d } = self.scene.camera.goal;
+        [&t[..], &[az, el, d]].concat()
+    }
     /// For tests: stands here at once and follows without delay.
     pub fn stand(&mut self, x: f64, y: f64, z: f64, az: f64, el: f64, d: f64) {
         self.scene.camera.at_once = true;

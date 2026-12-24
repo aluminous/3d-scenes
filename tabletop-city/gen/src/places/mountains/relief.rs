@@ -142,7 +142,13 @@ impl Massif {
         for [a, b] in &self.floors {
             let (ex, ez) = (b[0] - a[0], b[1] - a[1]);
             let t = clamp(((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez), 0.0, 1.0);
-            let d = hypot(x - a[0] - ex * t, z - a[1] - ez * t) - lerp(a[2], b[2], t);
+            let (dx, dz, wide) = (x - a[0] - ex * t, z - a[1] - ez * t, lerp(a[2], b[2], t));
+            // no root for a stretch that is further away than the nearest so far
+            let most = near.0 + wide;
+            if dx * dx + dz * dz > 1.000001 * most * most {
+                continue;
+            }
+            let d = hypot(dx, dz) - wide;
             if d < near.0 {
                 near = (d, lerp(a[3], b[3], t));
             }
@@ -181,6 +187,9 @@ impl Massif {
         let mut top = 0.0f64;
         for p in &self.peaks {
             let (dx, dz, [c, s]) = (x - p.c[0], z - p.c[1], p.u);
+            if dx.abs().max(dz.abs()) * 0.79 > p.reach {
+                continue;
+            }
             let e = hypot((dx * c + dz * s) * 0.8, (dz * c - dx * s) * 1.3);
             if e >= p.reach {
                 continue;

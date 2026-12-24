@@ -19,7 +19,7 @@ use crate::probe;
 use crate::river::{River, RiverGrid};
 use crate::roads::*;
 use crate::street::*;
-use crate::traffic::{Traffic, Trail};
+use crate::traffic::{Traffic, Trail, Vehicle};
 use crate::vehicles::{self, Cars};
 use crate::walks::*;
 use crate::world::Amount;
@@ -361,208 +361,50 @@ impl Dump {
     }
 
     fn net(&mut self, n: &RoadNet) {
-        self.say("net/n", (n.n, n.cells));
-        self.put("net/pts", &n.pts);
-        for (name, list) in int_lists(n) {
-            self.put(format!("net/{name}"), list);
+        self.say("net/n", (n.tracks.len(), n.cells));
+        let point = |q: &Point| [q.p[0], q.p[1], q.p[2], q.d[0], 0.0, q.d[1]];
+        self.put("net/pts", &n.points.iter().flat_map(point).collect::<Vec<_>>());
+        self.put("net/outs", &column(&n.outs, |t| *t as i32));
+        self.put("net/cf_t", &column(&n.conflicts, |c| c.way as i32));
+        self.put("net/cf_b", &column(&n.conflicts, |c| c.until));
+        for (k, name) in WHOLE.into_iter().enumerate() {
+            self.put(format!("net/{name}"), &column(&n.tracks, |t| whole(t)[k]));
         }
-        for (name, list) in float_lists(n) {
-            self.put(format!("net/{name}"), list);
+        for (k, name) in FLOAT.into_iter().enumerate() {
+            self.put(format!("net/{name}"), &column(&n.tracks, |t| float(t)[k]));
         }
-        let arms: Vec<_> = n
-            .arms
-            .iter()
-            .map(|a| {
-                json!({
-                    "edge": a.edge, "end": a.end, "w": a.w, "o": a.o, "p": a.p, "t": a.t, "k": a.k, "zebra": a.zebra,
-                    "ds": a.ds, "g": a.g, "z": a.z, "fresh": a.fresh, "plain": a.plain,
-                })
-            })
-            .collect();
-        self.say("net/arms", arms);
-        let junctions: Vec<_> = n
-            .junctions
-            .iter()
-            .map(|j| {
-                json!({
-                    "x": j.x, "y": j.y, "z": j.z, "r": j.r, "arms": j.arms, "sig": j.sig, "off": j.off, "ga": j.ga,
-                    "gb": j.gb, "even": j.even, "ways": j.ways,
-                })
-            })
-            .collect();
-        self.say("net/junctions", junctions);
-        let zebras: Vec<_> = n
-            .zebras
-            .iter()
-            .map(|z| {
-                json!({
-                    "x": z.x, "y": z.y, "z": z.z, "d": z.d, "o": z.o, "half": z.half, "deep": z.deep, "cell": z.cell,
-                    "m": z.m, "size": z.size, "junction": z.junction, "sig": z.sig, "g": z.g, "arm": z.arm, "av": z.av,
-                })
-            })
-            .collect();
-        self.say("net/zebras", zebras);
-        let edges: Vec<_> = n
-            .edges
-            .iter()
-            .map(|e| {
-                json!({
-                    "p": e.p, "c": e.c, "len": e.len, "w": e.w, "av": e.av, "deck": e.deck, "one": e.one, "off": e.off,
-                    "brick": e.brick, "quay": e.quay, "trucks": e.trucks, "ring": e.ring, "u0": e.u0,
-                    "mid": e.mid, "lanes": e.lanes, "ja": e.ja, "jb": e.jb,
-                })
-            })
-            .collect();
-        self.say("net/edges", edges);
+        self.say("net/arms", &n.arms);
+        self.say("net/junctions", &n.junctions);
+        self.say("net/zebras", &n.zebras);
+        self.say("net/edges", &n.edges);
     }
     fn read_net(&self) -> RoadNet {
-        fn of<T: DeserializeOwned>(v: &Value, k: &str) -> T {
-            serde_json::from_value(v[k].clone()).unwrap_or_else(|e| panic!("{k}: {e}"))
+        let (n, cells) = self.record::<(usize, usize)>("net/n");
+        let whole = WHOLE.map(|name| self.get::<i32>(&format!("net/{name}")));
+        let float = FLOAT.map(|name| self.get::<f32>(&format!("net/{name}")));
+        let conflicts = self.get::<i32>("net/cf_t").into_iter().zip(self.get("net/cf_b"));
+        RoadNet {
+            tracks: (0..n).map(|t| track(whole.each_ref().map(|l| l[t]), float.each_ref().map(|l| l[t]))).collect(),
+            points: self.get("net/pts").chunks(6).map(|q| Point { p: [q[0], q[1], q[2]], d: [q[3], q[5]] }).collect(),
+            outs: column(&self.get::<i32>("net/outs"), |t| *t as u32),
+            conflicts: conflicts.map(|(way, until)| Conflict { way: way as u32, until }).collect(),
+            cells,
+            arms: self.record("net/arms"),
+            junctions: self.record("net/junctions"),
+            zebras: self.record("net/zebras"),
+            edges: self.record("net/edges"),
         }
-        let (n, cells) = self.record("net/n");
-        let mut net = RoadNet { n, cells, pts: self.get("net/pts"), ..RoadNet::default() };
-        for (name, list) in int_lists_mut(&mut net) {
-            *list = self.get(&format!("net/{name}"));
-        }
-        for (name, list) in float_lists_mut(&mut net) {
-            *list = self.get(&format!("net/{name}"));
-        }
-        net.arms = self
-            .record::<Vec<Value>>("net/arms")
-            .iter()
-            .map(|a| Arm {
-                edge: of(a, "edge"),
-                end: of(a, "end"),
-                w: of(a, "w"),
-                o: of(a, "o"),
-                p: of(a, "p"),
-                t: of(a, "t"),
-                k: of(a, "k"),
-                zebra: of(a, "zebra"),
-                ds: of(a, "ds"),
-                g: of(a, "g"),
-                z: of(a, "z"),
-                fresh: of(a, "fresh"),
-                plain: of(a, "plain"),
-            })
-            .collect();
-        net.junctions = self
-            .record::<Vec<Value>>("net/junctions")
-            .iter()
-            .map(|j| Junction {
-                x: of(j, "x"),
-                y: of(j, "y"),
-                z: of(j, "z"),
-                r: of(j, "r"),
-                arms: of(j, "arms"),
-                sig: of(j, "sig"),
-                off: of(j, "off"),
-                ga: of(j, "ga"),
-                gb: of(j, "gb"),
-                even: of(j, "even"),
-                ways: of(j, "ways"),
-            })
-            .collect();
-        net.zebras = self
-            .record::<Vec<Value>>("net/zebras")
-            .iter()
-            .map(|z| Zebra {
-                x: of(z, "x"),
-                y: of(z, "y"),
-                z: of(z, "z"),
-                d: of(z, "d"),
-                o: of(z, "o"),
-                half: of(z, "half"),
-                deep: of(z, "deep"),
-                cell: of(z, "cell"),
-                m: of(z, "m"),
-                size: of(z, "size"),
-                junction: of(z, "junction"),
-                sig: of(z, "sig"),
-                g: of(z, "g"),
-                arm: of(z, "arm"),
-                av: of(z, "av"),
-                open: false,
-            })
-            .collect();
-        net.edges = self
-            .record::<Vec<Value>>("net/edges")
-            .iter()
-            .map(|e| Edge {
-                p: of(e, "p"),
-                c: of(e, "c"),
-                len: of(e, "len"),
-                w: of(e, "w"),
-                av: of(e, "av"),
-                deck: of(e, "deck"),
-                one: of(e, "one"),
-                off: of(e, "off"),
-                brick: of(e, "brick"),
-                quay: of(e, "quay"),
-                trucks: of(e, "trucks"),
-                ring: of(e, "ring"),
-                u0: of(e, "u0"),
-                mid: of(e, "mid"),
-                lanes: of(e, "lanes"),
-                ja: of(e, "ja"),
-                jb: of(e, "jb"),
-            })
-            .collect();
-        net
     }
     fn ways(&mut self, net: &RoadNet, ways: &Ways) {
         self.say("ways/lost", &ways.lost);
         self.say("ways/open", net.zebras.iter().map(|z| z.open).collect::<Vec<_>>());
-        let gate = |g: &Gate| {
-            json!({
-                "s": g.s, "to": g.to, "ts": g.ts, "z": g.z, "side": g.side, "p": g.p, "id": g.id, "mate": g.mate,
-            })
-        };
-        let list: Vec<_> = ways
-            .w
-            .iter()
-            .map(|w| {
-                json!({
-                    "p": w.p, "s": w.s, "len": w.len, "closed": w.closed, "w": w.w, "kind": w.kind, "bank": w.bank,
-                    "m": w.m, "gates": w.gates.iter().map(gate).collect::<Vec<_>>(),
-                })
-            })
-            .collect();
-        self.say("ways/w", list);
+        self.say("ways/w", &ways.w);
     }
     fn read_ways(&self, city: &City, net: &mut RoadNet) -> Ways {
-        fn of<T: DeserializeOwned>(v: &Value, k: &str) -> T {
-            serde_json::from_value(v[k].clone()).unwrap_or_else(|e| panic!("{k}: {e}"))
-        }
         for (z, open) in net.zebras.iter_mut().zip(self.record::<Vec<bool>>("ways/open")) {
             z.open = open;
         }
-        let gate = |g: &Value| Gate {
-            s: of(g, "s"),
-            to: of(g, "to"),
-            ts: of(g, "ts"),
-            z: of(g, "z"),
-            side: of(g, "side"),
-            p: of(g, "p"),
-            id: of(g, "id"),
-            mate: of(g, "mate"),
-        };
-        let w = self
-            .record::<Vec<Value>>("ways/w")
-            .iter()
-            .map(|w| WayLine {
-                p: of(w, "p"),
-                s: of(w, "s"),
-                len: of(w, "len"),
-                closed: of(w, "closed"),
-                w: of(w, "w"),
-                kind: of(w, "kind"),
-                bank: of(w, "bank"),
-                gates: w["gates"].as_array().unwrap().iter().map(gate).collect(),
-                m: of(w, "m"),
-            })
-            .collect();
-        Ways::of(w, self.record("ways/lost"), &city.streets)
+        Ways::of(self.record("ways/w"), self.record("ways/lost"), &city.streets)
     }
     fn kit(&mut self, kit: &Kit, net: &RoadNet) {
         self.say("kit/kinds", kit.list.keys().collect::<Vec<_>>());
@@ -576,10 +418,10 @@ impl Dump {
         }
         let folk = |f: &Folk| [f.p[0], f.p[1], f.p[2], f.h[0], f.h[1], f.gait, f.look as f64, f.size];
         self.put("kit/folk", &kit.folk.iter().flat_map(folk).collect::<Vec<f64>>());
-        self.put("kit/halts", &net.stop);
+        self.put("kit/halts", &column(&net.tracks, |t| t.stop));
     }
     fn read_kit(&self, net: &mut RoadNet) -> Kit {
-        net.stop = self.get("kit/halts");
+        net.tracks.iter_mut().zip(self.get("kit/halts")).for_each(|(t, s)| t.stop = s);
         let mut kit = Kit::default();
         for kind in self.record::<Vec<String>>("kit/kinds") {
             let prop = |r: &[f64]| Prop {
@@ -604,68 +446,151 @@ impl Dump {
         kit
     }
     fn traffic(&mut self, n: usize, t: &Traffic) {
-        self.put(format!("traffic/{n}/kind"), &t.kind);
-        self.put(format!("traffic/{n}/l"), &t.l);
-        self.put(format!("traffic/{n}/v"), &t.v);
-        self.put(format!("traffic/{n}/tr"), &t.tr);
-        self.put(format!("traffic/{n}/s"), &t.s);
-        self.put(format!("traffic/{n}/brake"), &t.brake);
-        self.put(format!("traffic/{n}/blink"), &t.blink);
-        self.put(format!("traffic/{n}/wait"), &t.wait);
-        self.put(format!("traffic/{n}/cell_car"), &t.cell_car);
-        self.put(format!("traffic/{n}/cell_ped"), &t.cell_ped);
-        self.put(format!("traffic/{n}/want"), &t.want);
-        self.put(format!("traffic/{n}/held"), &t.held);
-        self.put(format!("traffic/{n}/sig"), &t.sig);
-        self.put(format!("traffic/{n}/v0"), &t.trail.iter().map(|q| q.v0).collect::<Vec<_>>());
-        self.put(format!("traffic/{n}/ds"), &t.trail.iter().map(|q| q.ds).collect::<Vec<_>>());
-        self.put(format!("traffic/{n}/was0"), &t.trail.iter().map(|q| q.was[0]).collect::<Vec<_>>());
-        self.put(format!("traffic/{n}/was1"), &t.trail.iter().map(|q| q.was[1]).collect::<Vec<_>>());
-        self.put(format!("traffic/{n}/lat"), &t.trail.iter().map(|q| q.lat).collect::<Vec<_>>());
-        self.put(format!("traffic/{n}/lat_t"), &t.trail.iter().map(|q| q.lat_t).collect::<Vec<_>>());
-        self.say(format!("traffic/{n}/time"), [t.time, t.f, t.now]);
+        let name = |k: &str| format!("traffic/{n}/{k}");
+        self.put(name("kind"), &column(&t.vehicles, |c| c.kind));
+        self.put(name("l"), &column(&t.vehicles, |c| c.length() as f32));
+        self.put(name("v"), &column(&t.vehicles, |c| c.v));
+        self.put(name("tr"), &column(&t.vehicles, |c| c.track as i32));
+        self.put(name("s"), &column(&t.vehicles, |c| c.s));
+        self.put(name("brake"), &column(&t.vehicles, |c| u8::from(c.brake)));
+        self.put(name("blink"), &column(&t.vehicles, |c| c.blink));
+        self.put(name("wait"), &column(&t.vehicles, |c| c.wait));
+        self.put(name("cell_car"), &t.cell_car);
+        self.put(name("cell_ped"), &t.cell_ped);
+        self.put(name("want"), &t.want);
+        self.put(name("held"), &t.held);
+        self.put(name("sig"), &t.sig);
+        self.put(name("v0"), &column(&t.trail, |q| q.v0));
+        self.put(name("ds"), &column(&t.trail, |q| q.ds));
+        self.put(name("was0"), &column(&t.trail, |q| number(q.was[0])));
+        self.put(name("was1"), &column(&t.trail, |q| number(q.was[1])));
+        self.put(name("lat"), &column(&t.trail, |q| q.lat));
+        self.put(name("lat_t"), &column(&t.trail, |q| q.lat_t));
+        self.say(name("time"), [t.time, t.f]);
     }
     /// Traffic that stands still, for the parts that only look at it.
     fn read_traffic(&self) -> Traffic {
-        let float = |k: &str| self.get::<f32>(&format!("traffic/0/{k}"));
-        let whole = |k: &str| self.get::<i32>(&format!("traffic/0/{k}"));
-        let (v0, ds, lat, lat_t) = (float("v0"), float("ds"), float("lat"), float("lat_t"));
-        let (was0, was1) = (whole("was0"), whole("was1"));
-        let trail = |c: usize| Trail { v0: v0[c], ds: ds[c], was: [was0[c], was1[c]], lat: lat[c], lat_t: lat_t[c] };
+        let name = |k: &str| format!("traffic/0/{k}");
+        let [v, s, wait, v0, ds, lat, lat_t] =
+            ["v", "s", "wait", "v0", "ds", "lat", "lat_t"].map(|k| self.get::<f32>(&name(k)));
+        let [track, was0, was1] = ["tr", "was0", "was1"].map(|k| self.get::<i32>(&name(k)));
+        let (kind, brake, blink) = (self.get(&name("kind")), self.get::<u8>(&name("brake")), self.get(&name("blink")));
+        let vehicle = |c: usize| Vehicle {
+            track: track[c] as u32,
+            s: s[c],
+            v: v[c],
+            wait: wait[c],
+            kind: kind[c],
+            brake: brake[c] > 0,
+            blink: blink[c],
+            granted: 0,
+        };
+        let trail =
+            |c: usize| Trail { v0: v0[c], ds: ds[c], was: [id(was0[c]), id(was1[c])], lat: lat[c], lat_t: lat_t[c] };
         let mut t = Traffic::default();
-        t.kind = self.get("traffic/0/kind");
-        t.n = t.kind.len();
-        t.trail = (0..t.n).map(trail).collect();
-        t.l = float("l");
-        t.v = float("v");
-        t.tr = whole("tr");
-        t.s = float("s");
-        t.brake = self.get("traffic/0/brake");
-        t.blink = self.get("traffic/0/blink");
-        t.wait = float("wait");
-        t.cell_car = self.get("traffic/0/cell_car");
-        t.cell_ped = self.get("traffic/0/cell_ped");
-        t.want = float("want");
-        t.held = float("held");
-        t.sig = self.get("traffic/0/sig");
-        [t.time, t.f, t.now] = self.record("traffic/0/time");
+        t.vehicles = (0..s.len()).map(vehicle).collect();
+        t.trail = (0..s.len()).map(trail).collect();
+        t.cell_car = self.get(&name("cell_car"));
+        t.cell_ped = self.get(&name("cell_ped"));
+        t.want = self.get(&name("want"));
+        t.held = self.get(&name("held"));
+        t.sig = self.get(&name("sig"));
+        [t.time, t.f] = self.record(&name("time"));
         t
     }
 }
 
-macro_rules! lists {
-    ($name:ident, $name_mut:ident, $t:ty, $($f:ident)*) => {
-        fn $name(n: &RoadNet) -> Vec<(&'static str, &Vec<$t>)> {
-            vec![$((stringify!($f), &n.$f)),*]
-        }
-        fn $name_mut(n: &mut RoadNet) -> Vec<(&'static str, &mut Vec<$t>)> {
-            vec![$((stringify!($f), &mut n.$f)),*]
-        }
-    };
+/// One number of everything in a list.
+fn column<T, N>(list: &[T], f: impl Fn(&T) -> N) -> Vec<N> {
+    list.iter().map(f).collect()
 }
-lists!(int_lists, int_lists_mut, i32, p0 m lane outs out0 out_n next gate from to jun grp turn cf0 cf_n cf_t zi zo left
-    right stage big fast port wrap dead);
-lists!(float_lists, float_lists_mut, f32, len v prio cf_b zr div tight want apart);
+// The original has a list for each property of the tracks. There -1 stands for none, and cells of a zebra crossing are
+// the first one times 64 plus the number of further ones.
+const WHOLE: [&str; 23] = [
+    "p0", "m", "out0", "out_n", "cf0", "cf_n", "next", "from", "to", "jun", "left", "right", "zi", "zo", "lane",
+    "gate", "fast", "port", "dead", "grp", "turn", "stage", "big",
+];
+const FLOAT: [&str; 7] = ["len", "v", "prio", "zr", "div", "want", "apart"];
+fn number(i: Id) -> i32 {
+    i.get().map_or(-1, |i| i as i32)
+}
+fn id(i: i32) -> Id {
+    usize::try_from(i).ok().into()
+}
+fn whole(t: &Track) -> [i32; 23] {
+    let [p0, out0, out_n, cf0, cf_n] =
+        [t.points.first, t.outs.first, t.outs.n, t.conflicts.first, t.conflicts.n].map(|v| v as i32);
+    let [next, from, to, jun, left, right] = [t.next, t.from, t.to, t.junction, t.left, t.right].map(number);
+    let [zi, zo] = [t.enter, t.exit].map(|c| if c.is_empty() { -1 } else { (c.first * 64 + c.n - 1) as i32 });
+    let [lane, gate, fast, port, dead] = [t.lane, t.gate, t.expressway, t.trucks, t.dead].map(i32::from);
+    let (grp, turn, stage, big) = (t.phase.map_or(-1, i32::from), t.turn.into(), t.stage.into(), t.width as i32);
+    [
+        p0,
+        t.points.n as i32 - 1,
+        out0,
+        out_n,
+        cf0,
+        cf_n,
+        next,
+        from,
+        to,
+        jun,
+        left,
+        right,
+        zi,
+        zo,
+        lane,
+        gate,
+        fast,
+        port,
+        dead,
+        grp,
+        turn,
+        stage,
+        big,
+    ]
+}
+fn float(t: &Track) -> [f32; 7] {
+    // the ways have a distance as well there, but nobody asks for it
+    [t.len, t.v, t.prio, t.entered, t.fork, t.density, if t.lane { t.apart } else { 3.3 }]
+}
+fn track(whole: [i32; 23], float: [f32; 7]) -> Track {
+    let [p0, m, out0, out_n, cf0, cf_n, next, from, to, jun, left, right, zi, zo, lane, gate, fast, port, dead, grp, turn, stage, big] =
+        whole;
+    let [len, v, prio, entered, fork, density, apart] = float;
+    let span = |first: i32, n: i32| Span::new(first as usize, n as usize);
+    let cells = |code: i32| if code < 0 { Span::default() } else { span(code / 64, code % 64 + 1) };
+    Track {
+        points: span(p0, m + 1),
+        len,
+        v,
+        lane: lane > 0,
+        next: id(next),
+        outs: span(out0, out_n),
+        left: id(left),
+        right: id(right),
+        apart,
+        density,
+        width: [Width::Narrow, Width::Usual, Width::Wide][big as usize],
+        expressway: fast > 0,
+        trucks: port > 0,
+        dead: dead > 0,
+        stop: 0.0,
+        junction: id(jun),
+        from: id(from),
+        to: id(to),
+        turn: turn as i8,
+        stage: stage as u8,
+        gate: gate > 0,
+        phase: u8::try_from(grp).ok(),
+        prio,
+        conflicts: span(cf0, cf_n),
+        fork,
+        enter: cells(zi),
+        exit: cells(zo),
+        entered,
+    }
+}
 
 /// How many corners and indices each square of a builder has.
 type Sizes = HashMap<[i32; 2], (usize, usize)>;
@@ -738,6 +663,7 @@ fn eyes(given: &Dump) -> Vec<Eye> {
         p: serde_json::from_value(v["p"].clone()).unwrap(),
         dir: serde_json::from_value(v["dir"].clone()).unwrap(),
         fov: v["fov"].as_f64().unwrap(),
+        aspect: v["aspect"].as_f64().unwrap(),
         planes: serde_json::from_value(v["planes"].clone()).unwrap(),
     };
     list.iter().map(of).collect()
@@ -769,7 +695,7 @@ pub struct Job<'a> {
 pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
     let (given, much, seed) = (job.given, job.much, job.seed);
     let runs = |s: &str| job.run.contains(s);
-    let (mut trace, mut time, mut missing) = (Map::new(), Map::new(), Vec::new());
+    let (mut trace, mut time) = (Map::new(), Map::new());
     let mut clock = Instant::now();
     let mut start = || {
         probe::start(&job.skip);
@@ -778,9 +704,10 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
     };
     let mut stop = |s: &str, t: Instant| {
         time.insert(s.into(), json!(t.elapsed().as_secs_f64() * 1e3));
-        let (steps, gone) = probe::take();
-        trace.insert(s.into(), steps.iter().map(|e| json!([e.name, e.draws, e.corners])).collect::<Vec<_>>().into());
-        missing.extend(gone);
+        trace.insert(
+            s.into(),
+            probe::take().iter().map(|e| json!([e.name, e.draws, e.corners])).collect::<Vec<_>>().into(),
+        );
     };
     /// Runs a stage and keeps its time and its steps.
     macro_rules! timed {
@@ -797,7 +724,7 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
     }
     let laid = given.json.contains_key("lay/city");
     if !laid && !runs("lay") {
-        return header(trace, time, missing);
+        return header(trace, time);
     }
     let (mut city, mut cx) = if runs("lay") {
         let r = timed!("lay", crate::world::lay(job.place, seed));
@@ -850,7 +777,7 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
     }
 
     if !given.has("net/pts") && !runs("net") {
-        return header(trace, time, missing);
+        return header(trace, time);
     }
     let mut net = if runs("net") {
         let n = timed!("net", road_net(&city));
@@ -872,7 +799,7 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
         out.builder("marks/G", &city.g, &from);
     }
     if !given.json.contains_key("ways/w") && !runs("ways") {
-        return header(trace, time, missing);
+        return header(trace, time);
     }
     let ways = if runs("ways") {
         let w = timed!("ways", walk_net(&city, &mut net, &roofs));
@@ -901,7 +828,7 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
         out.builder("land/cards", &m.cards, &Sizes::new());
     }
     if !given.json.contains_key("kit/kinds") && !runs("kit") {
-        return header(trace, time, missing);
+        return header(trace, time);
     }
     let kit = if runs("kit") {
         let from = (sizes(&city.b), sizes(&city.g));
@@ -948,7 +875,7 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
         }
     }
     if !given.json.contains_key("traffic/0/time") && !runs("traffic") {
-        return header(trace, time, missing);
+        return header(trace, time);
     }
     let mut traffic = if runs("traffic") {
         let mut t = timed!("traffic", Traffic::new(&net, much.cars, seed));
@@ -960,8 +887,8 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
             out.traffic(i, &t);
         }
         let mut spots = Vec::new();
-        for c in 0..t.n {
-            for back in [0.6, t.l[c] as f64 * 0.8] {
+        for (c, v) in t.vehicles.iter().enumerate() {
+            for back in [0.6, v.length() * 0.8] {
                 spots.extend(t.at(&net, c, back));
             }
         }
@@ -1016,13 +943,10 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
             }
         }
     }
-    header(trace, time, missing)
+    header(trace, time)
 }
-fn header(trace: Map<String, Value>, time: Map<String, Value>, mut missing: Vec<String>) -> Map<String, Value> {
-    missing.sort();
-    missing.dedup();
-    let v = json!({ "trace": trace, "time": time, "missing": missing });
-    serde_json::from_value(v).unwrap()
+fn header(trace: Map<String, Value>, time: Map<String, Value>) -> Map<String, Value> {
+    [("trace", trace), ("time", time)].into_iter().map(|(name, v)| (name.into(), v.into())).collect()
 }
 
 /// A line and the distances along it, which stay as they were first measured when its heights change.

@@ -1,6 +1,6 @@
 //! Exact heights of roofs and tree crowns, and lines of sight between them.
 
-use super::cells::{Bounds, Cells};
+use crate::cells::{Bounds, Cells};
 use crate::prelude::*;
 
 /// Sides of the squares by which roofs and pools are found, and by which trees are.
@@ -10,8 +10,8 @@ const CROWN: f64 = 10.0;
 /// Looks up roofs, pools and tree crowns at a spot.
 #[derive(Clone, Debug, Default)]
 pub struct Roofs {
-    /// The trees as they stand now. Each is looked for near the place where it stood when this was made, even if it
-    /// was moved or taken out since.
+    /// The trees, to be copied again when some were moved or taken out. Each is looked for near the place where it
+    /// stood when this was made.
     pub trees: Vec<Tree>,
     pub tops: Vec<Top>,
     pub pools: Vec<Pool>,

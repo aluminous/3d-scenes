@@ -2,118 +2,31 @@
 
 use std::ops::Range;
 
-use bytemuck::Zeroable;
-use tabletop_gen::actors::tree;
-use tabletop_gen::builder::{Buf, Vertex};
+use tabletop_gen::builder::Buf;
 use tabletop_gen::draw::*;
 use tabletop_gen::world::World;
 use wgpu::*;
 
+use crate::forest::Forest;
 use crate::gpu::*;
 use crate::math::*;
-
-/// Trees closer than this show their finer shape.
-const FINE: f64 = 820.0;
-
-/// A ball round something.
-#[derive(Clone, Copy, Debug, Default)]
-struct Ball {
-    p: P3,
-    r: f64,
-}
-impl Ball {
-    /// Round all these places.
-    fn round(points: impl Iterator<Item = [f32; 3]> + Clone) -> Self {
-        let (mut low, mut high) = ([f64::MAX; 3], [f64::MIN; 3]);
-        for p in points.clone() {
-            for k in 0..3 {
-                low[k] = low[k].min(p[k].into());
-                high[k] = high[k].max(p[k].into());
-            }
-        }
-        let p: P3 = std::array::from_fn(|k| (low[k] + high[k]) / 2.0);
-        Self { p, r: points.map(|q| length(sub(q.map(f64::from), p))).fold(0.0, f64::max) }
-    }
-    /// Grows until it holds another ball.
-    fn hold(&mut self, o: Ball) {
-        let d = sub(o.p, self.p);
-        let l = length(d);
-        if l == 0.0 {
-            self.r = self.r.max(o.r);
-            return;
-        }
-        for side in [1.0, -1.0] {
-            let v = sub(add(o.p, d, side * o.r / l), self.p);
-            let l = length(v);
-            if l > self.r {
-                let grow = (l - self.r) / 2.0;
-                self.p = add(self.p, v, grow / l);
-                self.r += grow;
-            }
-        }
-    }
-    /// The same ball round something that has been moved, turned and stretched.
-    fn placed(&self, at: &Placed) -> Self {
-        let m = at.m.map(|r| r.map(f64::from));
-        let p = m.map(|r| r[0] * self.p[0] + r[1] * self.p[1] + r[2] * self.p[2] + r[3]);
-        let stretch = (0..3).map(|k| m[0][k] * m[0][k] + m[1][k] * m[1][k] + m[2][k] * m[2][k]);
-        Self { p, r: self.r * stretch.fold(0.0, f64::max).sqrt() }
-    }
-}
-
-/// Which part of the buffers a shape takes up.
-#[derive(Clone, Debug, Default)]
-struct Shape {
-    indices: Range<u32>,
-    base: i32,
-}
-/// A shape that stays where it is.
-struct Block {
-    shape: Shape,
-    ball: Ball,
-}
-/// Trees of one kind that stand close together: one shape for close by, one for further away.
-struct Grove {
-    shapes: [Shape; 2],
-    ball: Ball,
-    places: Range<u32>,
-}
-
-/// Collects shapes for the big buffers.
-#[derive(Default)]
-struct Shapes {
-    corners: Vec<Vertex>,
-    bark: Vec<TreeVertex>,
-    leaves: Vec<LeafVertex>,
-    indices: Vec<u32>,
-}
-impl Shapes {
-    fn put<V: Copy>(to: &mut Vec<V>, indices: &mut Vec<u32>, corners: &[V], order: &[u32]) -> Shape {
-        let shape = Shape { indices: indices.len() as u32..(indices.len() + order.len()) as u32, base: to.len() as i32 };
-        to.extend_from_slice(corners);
-        indices.extend_from_slice(order);
-        shape
-    }
-    fn solid(&mut self, b: &Buf) -> Shape {
-        Self::put(&mut self.corners, &mut self.indices, &b.v, &b.idx)
-    }
-    fn block(&mut self, b: &Buf) -> Option<Block> {
-        let ball = || Ball::round(b.v.iter().map(|v| v.pos));
-        (!b.is_empty()).then(|| Block { shape: self.solid(b), ball: ball() })
-    }
-}
+use crate::shapes::*;
 
 /// Things of one kind that move or come and go: their shape, and where in the list of this frame they are.
 #[derive(Clone, Default)]
 struct Crew {
     shape: Shape,
     list: Range<u32>,
+    /// they do stay where they are
+    stay: bool,
 }
 
 /// One set of pipelines: for the picture, or for shadows.
 pub struct Looks {
     still: RenderPipeline,
     land: RenderPipeline,
+    /// the ground of both looks at once, while one spreads
+    split: RenderPipeline,
     placed: RenderPipeline,
     tree: RenderPipeline,
     leaf: RenderPipeline,
@@ -123,19 +36,21 @@ pub struct Looks {
     rest: Option<(RenderPipeline, RenderPipeline)>,
 }
 
-const CORNER: [VertexAttribute; 5] =
-    vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 3 => Uint8x4, 4 => Unorm8x4];
-const BARK: [VertexAttribute; 3] = vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
+const PLACE: [VertexAttribute; 1] = vertex_attr_array![0 => Float32x3];
+const FINISH: [VertexAttribute; 4] = vertex_attr_array![1 => Snorm8x4, 2 => Float32x2, 3 => Uint8x4, 4 => Unorm8x4];
+const BARK: [VertexAttribute; 2] = vertex_attr_array![1 => Float32x3, 2 => Float32x2];
 const LEAF: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x2];
 const PLACED: [VertexAttribute; 4] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x2];
+const TREE: [VertexAttribute; 1] = vertex_attr_array![5 => Uint32];
 const THING: [VertexAttribute; 3] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4];
 const FIGURE: [VertexAttribute; 4] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4, 8 => Unorm8x4];
 
-fn corners<V>(attributes: &'static [VertexAttribute]) -> VertexBufferLayout<'static> {
-    VertexBufferLayout { array_stride: size_of::<V>() as u64, step_mode: VertexStepMode::Vertex, attributes }
+type Slot = Option<VertexBufferLayout<'static>>;
+fn corners<V>(attributes: &'static [VertexAttribute]) -> Slot {
+    Some(VertexBufferLayout { array_stride: size_of::<V>() as u64, step_mode: VertexStepMode::Vertex, attributes })
 }
-fn copies<V>(attributes: &'static [VertexAttribute]) -> VertexBufferLayout<'static> {
-    VertexBufferLayout { step_mode: VertexStepMode::Instance, ..corners::<V>(attributes) }
+fn copies<V>(attributes: &'static [VertexAttribute]) -> Slot {
+    Some(VertexBufferLayout { array_stride: size_of::<V>() as u64, step_mode: VertexStepMode::Instance, attributes })
 }
 
 impl Looks {
@@ -152,7 +67,7 @@ impl Looks {
         let land = surface("land", include_str!("shaders/land.wgsl"));
         let tree = surface("tree", include_str!("shaders/tree.wgsl"));
         let water = gpu.module("water", &[FRAME, SKY, AROUND, SHAPES, WAVES, include_str!("shaders/water.wgsl")]);
-        let make = |label, module, vertex, fragment, buffers: &[VertexBufferLayout], closed| {
+        let make = |label, module, vertex, fragment, buffers: &[Slot], hides, closed| {
             gpu.pipeline(&Look {
                 label,
                 module,
@@ -161,29 +76,31 @@ impl Looks {
                 layouts: &[frame, around],
                 buffers,
                 targets: &[COLOUR],
-                depth: Some(Hides::Yes),
+                depth: Some(hides),
                 closed,
                 samples,
             })
         };
-        let corner = corners::<Vertex>(&CORNER);
-        let placed = copies::<Placed>(&PLACED);
-        let bark = [corners::<TreeVertex>(&BARK), placed.clone()];
-        let leaf = [corners::<LeafVertex>(&LEAF), placed.clone()];
-        let thing = [corner.clone(), copies::<Thing>(&THING)];
-        let figure = [corner.clone(), copies::<Figure>(&FIGURE)];
-        let still = std::slice::from_ref(&corner);
+        // places, all the rest, and where each copy is
+        let (place, finish) = (corners::<[f32; 3]>(&PLACE), corners::<Finish>(&FINISH));
+        let solid = |copies| [place.clone(), finish.clone(), copies];
+        let still = &solid(None)[..2];
+        let bark = [place.clone(), corners::<Bark>(&BARK), copies::<u32>(&TREE)];
+        let leaf = [corners::<LeafVertex>(&LEAF), None, copies::<Placed>(&PLACED)];
+        let placed = solid(copies::<Placed>(&PLACED));
+        let (thing, figure) = (solid(copies::<Thing>(&THING)), solid(copies::<Figure>(&FIGURE)));
         Self {
-            still: make("city", &city, "vs_still", "fs", still, true),
-            land: make("land", &land, "vs_still", "fs", still, true),
-            placed: make("placed", &city, "vs_placed", "fs", &[corner.clone(), placed], true),
-            tree: make("tree", &tree, "vs_tree", "fs", &bark, true),
-            leaf: make("leaf", &tree, "vs_leaf", "fs_leaf", &leaf, false),
-            thing: make("thing", &city, "vs_thing", "fs", &thing, true),
-            figure: make("figure", &city, "vs_figure", "fs", &figure, true),
+            still: make("city", &city, "vs_still", "fs", still, Hides::First, true),
+            land: make("land", &land, "vs_still", "fs", still, Hides::First, true),
+            split: make("land", &land, "vs_still", "fs_split", still, Hides::First, true),
+            placed: make("placed", &city, "vs_placed", "fs", &placed, Hides::Yes, true),
+            tree: make("tree", &tree, "vs_tree", "fs", &bark, Hides::Yes, true),
+            leaf: make("leaf", &tree, "vs_leaf", "fs_leaf", &leaf, Hides::Yes, false),
+            thing: make("thing", &city, "vs_thing", "fs", &thing, Hides::Yes, true),
+            figure: make("figure", &city, "vs_figure", "fs", &figure, Hides::Yes, true),
             rest: Some((
-                make("water", &water, "vs_still", "fs", still, true),
-                make("horizon", &city, "vs_still", "fs", still, false),
+                make("water", &water, "vs_still", "fs", still, Hides::Yes, true),
+                make("horizon", &city, "vs_still", "fs", still, Hides::Yes, false),
             )),
         }
     }
@@ -195,7 +112,7 @@ impl Looks {
             include_str!("shaders/shadows.wgsl"),
         ];
         let module = gpu.module("shadows", &parts);
-        let make = |label, vertex, buffers: &[VertexBufferLayout]| {
+        let make = |label, vertex, buffers: &[Slot]| {
             gpu.pipeline(&Look {
                 label,
                 module: &module,
@@ -209,47 +126,57 @@ impl Looks {
                 samples: 1,
             })
         };
-        let corner = corners::<Vertex>(&CORNER);
+        let (place, finish) = (corners::<[f32; 3]>(&PLACE), corners::<Finish>(&FINISH));
+        let still = make("city", "vs_still", std::slice::from_ref(&place));
         let placed = copies::<Placed>(&PLACED);
-        let still = make("city", "vs_still", std::slice::from_ref(&corner));
         Self {
             land: still.clone(),
+            split: still.clone(),
             still,
-            placed: make("placed", "vs_placed", &[corner.clone(), placed.clone()]),
-            tree: make("tree", "vs_placed", &[corners::<TreeVertex>(&BARK), placed.clone()]),
-            leaf: make("leaf", "vs_leaf", &[corners::<LeafVertex>(&LEAF), placed]),
-            thing: make("thing", "vs_thing", &[corner.clone(), copies::<Thing>(&THING)]),
-            figure: make("figure", "vs_figure", &[corner, copies::<Figure>(&FIGURE)]),
+            placed: make("placed", "vs_placed", &[place.clone(), None, placed.clone()]),
+            tree: make("tree", "vs_tree", &[place.clone(), None, copies::<u32>(&TREE)]),
+            leaf: make("leaf", "vs_leaf", &[corners::<LeafVertex>(&LEAF), None, placed]),
+            thing: make("thing", "vs_thing", &[place.clone(), finish.clone(), copies::<Thing>(&THING)]),
+            figure: make("figure", "vs_figure", &[place, finish, copies::<Figure>(&FIGURE)]),
             rest: None,
         }
     }
 }
 
-/// What to leave out of a pass.
+/// Which things a pass draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Part {
+    /// all that the eye can see
+    Picture,
+    /// what stands still, for the shadows close by
+    Still,
+    /// and all that moves
+    Movers,
+    /// what never leaves its place, for the shadows of the whole city
+    Lasting,
+}
+
+/// How a pass sees the city.
 #[derive(Clone, Copy, Debug)]
 pub struct View {
+    pub part: Part,
     /// only what lies within these sides
     pub seen: Sides,
     pub eye: P3,
     /// sheets of card belong to the paper look, soft ground to the realistic one
     pub paper: bool,
     pub real: bool,
-    /// cars, people and all else that moves about in the streets
-    pub movers: bool,
 }
 
 pub struct Stage {
-    corners: Buffer,
-    bark: Buffer,
-    leaves: Buffer,
-    indices: Buffer,
-    blocks: Vec<Block>,
+    corners: Buffers,
+    houses: Vec<Block>,
+    ground: Vec<Block>,
     soft: Option<Block>,
     cards: Vec<Block>,
     water: Option<Block>,
     horizon: Option<Block>,
-    groves: Vec<Grove>,
-    trees: Buffer,
+    pub forest: Forest,
     /// this frame's lists of all that moves, one buffer for each layout
     placed: Moving<Placed>,
     things: Moving<Thing>,
@@ -267,7 +194,7 @@ struct Moving<T> {
     buffer: Buffer,
     list: Vec<T>,
 }
-impl<T: Zeroable + bytemuck::NoUninit> Moving<T> {
+impl<T: bytemuck::NoUninit> Moving<T> {
     fn new(gpu: &Gpu, label: &str, most: usize) -> Self {
         let size = (most.max(1) * size_of::<T>()) as u64;
         Self { buffer: gpu.buffer(label, BufferUsages::VERTEX, size), list: Vec::with_capacity(most) }
@@ -280,48 +207,39 @@ impl<T: Zeroable + bytemuck::NoUninit> Moving<T> {
     }
 }
 
-impl Stage {
-    pub fn new(gpu: &Gpu, world: &World) -> Self {
-        let mut shapes = Shapes::default();
-        let city = world.city.b.chunks.iter().chain(&world.city.g.chunks);
-        let blocks = city.filter_map(|(_, b)| shapes.block(b)).collect();
-        let water = shapes.block(&world.water);
-        let horizon = world.horizon.as_ref().and_then(|b| shapes.block(b));
-        let soft = world.land.as_ref().and_then(|l| shapes.block(&l.soft));
-        let cards = world.land.iter().flat_map(|l| &l.cards.chunks).filter_map(|(_, b)| shapes.block(b)).collect();
+impl<T> Drop for Moving<T> {
+    fn drop(&mut self) {
+        self.buffer.destroy();
+    }
+}
 
-        let mut crew = |b: &Buf| Crew { shape: shapes.solid(b), list: 0..0 };
-        let actors: Vec<_> = world.actors.sets.iter().map(|s| crew(&s.mesh)).collect();
+impl Stage {
+    /// Takes the large shapes out of the world: from here on only the graphics card needs them.
+    pub fn new(gpu: &Gpu, world: &mut World) -> Self {
+        let mut shapes = Shapes::new();
+        let [houses, ground] = [&mut world.city.b, &mut world.city.g].map(|b| std::mem::take(&mut b.chunks));
+        let houses = houses.into_iter().filter_map(|(_, b)| shapes.block(&b, Order::OutsideIn)).collect();
+        // what lies further up in the pile comes later in the list, also from square to square
+        let ground = ground.into_iter().rev().filter_map(|(_, b)| shapes.block(&b, Order::TopDown)).collect();
+        let water = shapes.block(&std::mem::take(&mut world.water), Order::Given);
+        let horizon = world.horizon.take().and_then(|b| shapes.block(&b, Order::Given));
+        let (soft, cards) = world.land.take().map(|l| (l.soft, l.cards.chunks)).unwrap_or_default();
+        let soft = shapes.block(&soft, Order::TopDown);
+        let cards = cards.into_iter().filter_map(|(_, b)| shapes.block(&b, Order::OutsideIn)).collect();
+
+        let mut crew = |b: &Buf| Crew { shape: shapes.solid(b), ..Crew::default() };
+        let actors = world.actors.sets.iter().enumerate();
+        let actors = actors.map(|(i, s)| Crew { stay: world.actors.stay(i), ..crew(&s.mesh) }).collect();
         let cars = world.cars.sets.iter().map(|s| s.as_ref().map_or_else(Crew::default, |s| crew(&s.mesh))).collect();
         let furniture = world.furniture.sets.iter().flat_map(|s| [Some(&s.near), s.far.as_ref()]);
         let furniture = furniture.map(|s| s.map_or_else(Crew::default, |s| crew(&s.mesh))).collect();
         let folk = &world.people.sets;
         let people = [&folk.fine, &folk.plain, &folk.dog].map(|s| crew(&s.mesh)).to_vec();
 
-        // trees: two shapes for each kind
-        let meshes: [[_; 2]; 3] =
-            std::array::from_fn(|kind| [2, 1].map(|detail| tree(detail, kind as u8, 5.0 + kind as f64)));
-        let kinds = meshes.each_ref().map(|pair| {
-            pair.each_ref().map(|m| Shapes::put(&mut shapes.bark, &mut shapes.indices, &m.v, &m.idx))
-        });
-        let balls = meshes.each_ref().map(|pair| Ball::round(pair[0].v.iter().map(|v| v.pos)));
-        let mut trees: Vec<Placed> = Vec::new();
-        let mut groves = Vec::new();
-        for g in &world.groves {
-            let kind = usize::from(g.kind).min(2);
-            let mut around = g.list.iter().map(|t| balls[kind].placed(t));
-            let Some(mut ball) = around.next() else { continue };
-            around.for_each(|b| ball.hold(b));
-            let start = trees.len() as u32;
-            trees.extend_from_slice(&g.list);
-            groves.push(Grove { shapes: kinds[kind].clone(), ball, places: start..trees.len() as u32 });
-        }
-        let foliage = world.leaves.sets.iter().map(|s| match s {
-            Some(s) => {
-                let shape = Shapes::put(&mut shapes.leaves, &mut shapes.indices, &s.mesh.v, &s.mesh.idx);
-                Crew { shape, list: 0..0 }
-            }
-            None => Crew::default(),
+        let forest = Forest::new(gpu, &world.groves, &mut shapes);
+        let foliage = world.leaves.sets.iter().map(|s| Crew {
+            shape: s.as_ref().map_or_else(Shape::default, |s| shapes.leaves(&s.mesh)),
+            ..Crew::default()
         });
         let foliage = foliage.collect();
 
@@ -332,17 +250,14 @@ impl Stage {
             + world.furniture.sets.iter().map(|s| s.near.max + s.far.as_ref().map_or(0, |f| f.max)).sum::<usize>();
         let figures = folk.fine.max + folk.plain.max + folk.dog.max;
         Self {
-            corners: gpu.filled("corners", BufferUsages::VERTEX, &shapes.corners),
-            bark: gpu.filled("bark", BufferUsages::VERTEX, &shapes.bark),
-            leaves: gpu.filled("leaves", BufferUsages::VERTEX, &shapes.leaves),
-            indices: gpu.filled("indices", BufferUsages::INDEX, &shapes.indices),
-            blocks,
+            corners: shapes.filled(gpu),
+            houses,
+            ground,
             soft,
             cards,
             water,
             horizon,
-            groves,
-            trees: gpu.filled("trees", BufferUsages::VERTEX, &trees),
+            forest,
             placed: Moving::new(gpu, "placed", most(placed)),
             things: Moving::new(gpu, "things", most(things)),
             figures: Moving::new(gpu, "figures", most(figures)),
@@ -382,66 +297,60 @@ impl Stage {
     }
 
     pub fn draw(&self, pass: &mut RenderPass, looks: &Looks, view: &View) {
-        let one = |pass: &mut RenderPass, b: &Block| {
-            if view.seen.meets(b.ball.p, b.ball.r) {
-                pass.draw_indexed(b.shape.indices.clone(), b.shape.base, 0..1);
+        pass.set_index_buffer(self.corners.indices.slice(..), IndexFormat::Uint32);
+        self.corners(pass, &self.corners.solid);
+        if view.part != Part::Movers {
+            self.blocks(pass, &looks.still, view, &mut self.houses.iter());
+            pass.set_pipeline(&looks.tree);
+            self.corners(pass, &self.corners.trees);
+            self.forest.draw(pass, view.part);
+            // the ground after what stands on it
+            self.corners(pass, &self.corners.solid);
+            pass.set_pipeline(&looks.still);
+            self.ground.iter().filter(|b| view.seen.meets(b.ball.p, b.ball.r)).for_each(|b| b.draw(pass, None));
+            if let Some((_, look)) = &looks.rest {
+                self.blocks(pass, look, view, &mut self.horizon.iter());
             }
-        };
-        // near ones first: they hide much of the others, which then need no painting
-        let sorted = |pass: &mut RenderPass, blocks: &mut dyn Iterator<Item = &Block>| {
-            let mut seen: Vec<_> = blocks
-                .filter(|b| view.seen.meets(b.ball.p, b.ball.r))
-                .map(|b| (length(sub(b.ball.p, view.eye)), &b.shape))
-                .collect();
-            seen.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for (_, shape) in seen {
-                pass.draw_indexed(shape.indices.clone(), shape.base, 0..1);
-            }
-        };
-        let crews = |pass: &mut RenderPass, look: &RenderPipeline, places: &Buffer, crews: &mut dyn Iterator<Item = &Crew>| {
-            pass.set_pipeline(look);
-            pass.set_vertex_buffer(1, places.slice(..));
-            for c in crews.filter(|c| !c.list.is_empty()) {
-                pass.draw_indexed(c.shape.indices.clone(), c.shape.base, c.list.clone());
-            }
-        };
-        pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
-        pass.set_vertex_buffer(0, self.corners.slice(..));
-        pass.set_pipeline(&looks.still);
-        sorted(pass, &mut self.blocks.iter());
-        crews(pass, &looks.placed, &self.placed.buffer, &mut self.actors.iter());
-        if let (Some((_, look)), Some(b)) = (&looks.rest, &self.horizon) {
-            pass.set_pipeline(look);
-            one(pass, b);
-        }
-        if self.soft.is_some() {
-            pass.set_pipeline(&looks.land);
+            let look = if view.real && view.paper { &looks.split } else { &looks.land };
             let cards = self.cards.iter().filter(|_| view.paper);
-            sorted(pass, &mut self.soft.iter().filter(|_| view.real).chain(cards));
+            self.blocks(pass, look, view, &mut self.soft.iter().filter(|_| view.real).chain(cards));
         }
-
-        pass.set_pipeline(&looks.tree);
-        pass.set_vertex_buffer(0, self.bark.slice(..));
-        pass.set_vertex_buffer(1, self.trees.slice(..));
-        let mut seen: Vec<_> = self.groves.iter().filter(|g| view.seen.meets(g.ball.p, g.ball.r)).collect();
-        let away = |g: &Grove| length(sub(g.ball.p, view.eye));
-        seen.sort_by(|a, b| away(a).total_cmp(&away(b)));
-        for g in seen {
-            let shape = &g.shapes[usize::from(away(g) >= FINE)];
-            pass.draw_indexed(shape.indices.clone(), shape.base, g.places.clone());
+        let actors = self.actors.iter().filter(|c| match view.part {
+            Part::Picture | Part::Movers => true,
+            Part::Still => false,
+            Part::Lasting => c.stay,
+        });
+        self.crews(pass, &looks.placed, &self.placed.buffer, &mut { actors });
+        if matches!(view.part, Part::Picture | Part::Movers) {
+            self.crews(pass, &looks.thing, &self.things.buffer, &mut self.cars.iter().chain(&self.furniture));
+            self.crews(pass, &looks.figure, &self.figures.buffer, &mut self.people.iter());
+            pass.set_vertex_buffer(0, self.corners.leaves.slice(..));
+            self.crews(pass, &looks.leaf, &self.placed.buffer, &mut self.foliage.iter());
         }
-        if view.movers {
-            pass.set_vertex_buffer(0, self.leaves.slice(..));
-            crews(pass, &looks.leaf, &self.placed.buffer, &mut self.foliage.iter());
+        if let (Part::Picture, Some((look, _))) = (view.part, &looks.rest) {
+            self.corners(pass, &self.corners.solid);
+            self.blocks(pass, look, view, &mut self.water.iter());
         }
-        pass.set_vertex_buffer(0, self.corners.slice(..));
-        if view.movers {
-            crews(pass, &looks.thing, &self.things.buffer, &mut self.cars.iter().chain(&self.furniture));
-            crews(pass, &looks.figure, &self.figures.buffer, &mut self.people.iter());
-        }
-        if let (Some((look, _)), Some(b)) = (&looks.rest, &self.water) {
-            pass.set_pipeline(look);
-            one(pass, b);
+    }
+    fn corners(&self, pass: &mut RenderPass, [places, rest]: &[Buffer; 2]) {
+        pass.set_vertex_buffer(0, places.slice(..));
+        pass.set_vertex_buffer(1, rest.slice(..));
+    }
+    /// Near ones first: they hide much of the others, which then need no painting.
+    fn blocks(&self, pass: &mut RenderPass, look: &RenderPipeline, view: &View, blocks: &mut dyn Iterator<Item = &Block>) {
+        let blocks = blocks.filter(|b| view.seen.meets(b.ball.p, b.ball.r));
+        let mut blocks: Vec<_> = blocks.map(|b| (length(sub(b.ball.p, view.eye)), b)).collect();
+        blocks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // what turns its back on the eye may still throw a shadow
+        let eye = (view.part == Part::Picture).then_some(view.eye);
+        pass.set_pipeline(look);
+        blocks.iter().for_each(|(_, b)| b.draw(pass, eye));
+    }
+    fn crews(&self, pass: &mut RenderPass, look: &RenderPipeline, places: &Buffer, crews: &mut dyn Iterator<Item = &Crew>) {
+        pass.set_pipeline(look);
+        pass.set_vertex_buffer(2, places.slice(..));
+        for c in crews.filter(|c| !c.list.is_empty()) {
+            pass.draw_indexed(c.shape.indices.clone(), c.shape.base, c.list.clone());
         }
     }
 }

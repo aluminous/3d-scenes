@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use crate::actors::stand;
+use crate::actors::{drawn, on_ball, stand, Crown, Frond, FRONDS};
 use crate::draw::*;
 use crate::prelude::*;
 
@@ -65,28 +65,20 @@ pub fn leaves_of(kind: u8, seed: f64) -> Mesh<LeafVertex> {
     leaves.iter().for_each(|l| l.add_to(&mut mesh));
     mesh
 }
-/// Leaves over a crown with nine lobes.
+/// Leaves all over a round crown.
 fn foliage(shape: &mut Rng, rng: &mut Rng) -> Vec<Leaf> {
     const N: usize = 760;
-    let on_ball = |a: f64, y: f64| {
-        let k = (1.0 - y * y).max(0.0).sqrt();
-        [cos(a) * k, y, sin(a) * k]
-    };
-    let lobes: [P3; 9] = std::array::from_fn(|_| {
-        let a = shape.next() * TAU;
-        on_ball(a, shape.range(-0.3, 0.95))
-    });
+    let crown = Crown::new(shape);
     let mut leaves = Vec::with_capacity(N);
     for i in 0..N {
         let y = 1.0 - (i as f64 + 0.5) / N as f64 * 1.74;
         let p = on_ball(i as f64 * GOLDEN_ANGLE + rng.range(-0.05, 0.05), y);
-        let bulge =
-            lobes.iter().map(|l| pow((p[0] * l[0] + p[1] * l[1] + p[2] * l[2]).max(0.0), 7.0)).fold(0.0, f64::max);
-        let r = 4.0 * (0.72 + 0.36 * bulge) * rng.range(0.95, 1.09);
+        let bulge = crown.bulge(p);
+        let at = Crown::at(p, bulge, rng.range(0.95, 1.09));
         let out = unit3([p[0] + rng.range(-0.55, 0.55), p[1] + rng.range(-0.35, 0.65), p[2] + rng.range(-0.55, 0.55)]);
         let along = unit3(cross3(out, std::array::from_fn(|_| rng.range(-1.0, 1.0))));
         leaves.push(Leaf {
-            at: [p[0] * r, 5.6 + p[1] * r * 0.84, p[2] * r],
+            at,
             out,
             along,
             len: rng.range(0.62, 0.92),
@@ -124,23 +116,14 @@ fn needles(rng: &mut Rng) -> Vec<Leaf> {
 }
 /// Feathers along both sides of every frond of a palm.
 fn feathers(shape: &mut Rng, rng: &mut Rng) -> Vec<Leaf> {
-    const FRONDS: usize = 11;
     const PAIRS: usize = 17;
-    const TOP: P3 = [1.1, 9.6, 0.3];
     let mut leaves = Vec::with_capacity(FRONDS * PAIRS * 2);
-    for f in 0..FRONDS {
-        let a = f as f64 / FRONDS as f64 * TAU + shape.range(-0.2, 0.2);
-        let len = shape.range(4.2, 5.4);
-        let rise = if f % 3 == 0 { 1.9 } else { shape.range(0.7, 1.4) };
-        let (x, z) = (cos(a), sin(a));
-        // the frond's midrib, from the trunk at 0 to its tip at 1
-        let rib = |t: f64| {
-            let d = len * (t - 0.12 * t * t);
-            [TOP[0] + x * d, TOP[1] + rise * t * 1.6 - 3.6 * t * t, TOP[2] + z * d]
-        };
+    for i in 0..FRONDS {
+        let frond = Frond::new(i, FRONDS, shape);
+        let [x, z] = frond.u;
         for k in 0..PAIRS {
             let t = 0.1 + k as f64 / PAIRS as f64 * 0.9;
-            let (c, p, q) = (rib(t), rib(t - 0.04), rib((t + 0.04).min(1.0)));
+            let (c, p, q) = (frond.rib(t), frond.rib(t - 0.04), frond.rib((t + 0.04).min(1.0)));
             let g = unit3([q[0] - p[0], q[1] - p[1], q[2] - p[2]]);
             let len = 0.62 + 1.05 * sin(PI * (0.14 + t * 0.82).min(1.0));
             for s in [-1.0, 1.0] {
@@ -165,8 +148,8 @@ fn feathers(shape: &mut Rng, rng: &mut Rng) -> Vec<Leaf> {
 pub struct Leaves {
     pub sets: [Option<Crowd<Placed, Mesh<LeafVertex>>>; 3],
     squares: HashMap<[i32; 2], Vec<Tree>>,
-    /// place and direction of the camera when the lists were made
-    seen: Option<(P3, P3)>,
+    /// the camera for which the lists were made
+    seen: Option<Eye>,
     /// trees within reach: distance, number in the order in which they were found
     near: Vec<(f64, usize, Tree)>,
 }
@@ -175,10 +158,8 @@ impl Leaves {
     pub fn new(trees: &[Tree], share: f64) -> Self {
         step!("growLeaves", Self::default());
         let mut squares: HashMap<_, Vec<Tree>> = HashMap::new();
-        for (i, t) in trees.iter().filter(|t| !t.gone).enumerate() {
-            if share >= 1.0 || hash2i(i as i32, 7) <= share {
-                squares.entry([square(t.x), square(t.z)]).or_default().push(*t);
-            }
+        for t in drawn(trees, share) {
+            squares.entry([square(t.x), square(t.z)]).or_default().push(*t);
         }
         let sets = [BROADLEAF, CONIFER, PALM].map(|kind| {
             let any = trees.iter().any(|t| t.kind == kind && !t.gone);
@@ -186,15 +167,12 @@ impl Leaves {
         });
         Self { sets, squares, ..Self::default() }
     }
-    /// Lists the trees around the camera again if it has moved or turned, the closest first.
+    /// Lists the trees around the camera if the view has changed, the closest first.
     pub fn update(&mut self, eye: &Eye) {
-        if let Some((p, d)) = self.seen {
-            let turned = eye.dir[0] * d[0] + eye.dir[1] * d[1] + eye.dir[2] * d[2] <= 0.9985;
-            if dist3(eye.p, p) < 4.0 && !turned {
-                return;
-            }
+        if self.seen.is_some_and(|was| eye.stays(&was)) {
+            return;
         }
-        self.seen = Some((eye.p, eye.dir));
+        self.seen = Some(*eye);
         self.sets.iter_mut().flatten().for_each(Crowd::restart);
         self.near.clear();
         let [x, y, z] = eye.p;

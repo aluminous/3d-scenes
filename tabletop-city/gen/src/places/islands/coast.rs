@@ -23,13 +23,15 @@ fn landing(cx: &Ctx, at: P2, d: f64) -> Option<(P2, P2)> {
     Some((shore.at(l.i, d), shore.normal(l.i)))
 }
 
+/// Radius of the tower's islet.
+const ISLET: f64 = 87.0;
 /// The observation tower on a round islet of its own, which a footbridge leads to. Returns the middle of the islet.
 fn tower_islet(city: &mut City, cx: &Ctx) -> Option<P2> {
     let (o, n) = landing(cx, [330.0, 130.0], 0.0)?;
     let f = Axes::new(o, [-n[0], -n[1]]);
     let c = f.at(178.0, 0.0);
     let (quay, walk, sea) = (city.mats.quay, city.mats.walk, city.sea);
-    let (rim, step) = (ngon(c, 84.0, 84.0, 64), ngon(c, 87.0, 87.0, 64));
+    let (rim, step) = (ngon(c, 84.0, 84.0, 64), ngon(c, ISLET, ISLET, 64));
     city.at(c);
     city.b.walls(&rim, sea - 4.0, 1.4, &quay);
     city.g.cap(&rim, 1.4, &walk.tone(250.0));
@@ -68,7 +70,7 @@ fn lagoon(city: &mut City, cx: &Ctx) {
 /// A cruise ship at its berth.
 fn liner(city: &mut City, cx: &Ctx) {
     let Some((o, n)) = landing(cx, [-230.0, 160.0], -23.0) else { return };
-    city.moor(4, o[0], o[1], atan2(-n[0], n[1]), 1.0);
+    city.moor(boat::CRUISE_SHIP, o[0], o[1], atan2(-n[0], n[1]), 1.0);
     city.view("liner", "Cruise ship", up(o, 14.0), 0.5, 0.3, 360.0);
 }
 /// Parasols on the beaches of the towns, and a view of the largest beach.
@@ -88,8 +90,8 @@ fn boats(city: &mut City, cx: &Ctx, islet: Option<P2>) {
     if let Some((c, n)) = landing(cx, [-560.0, 860.0], -120.0) {
         marina(city, cx, c, n, 4, 60.0, 170.0);
     }
-    for (kind, course, v, s0) in COURSES {
-        cruise(city, kind, course, v, s0, 1.0);
+    for (kind, v, s0, course) in ROUNDS {
+        cruise(city, kind, &offshore(cx, islet, course), v, s0, 1.0);
     }
     let mut avoid = vec![[ROCK[0], ROCK[1], 130.0], [-250.0, 180.0, 150.0], [150.0, 900.0, 190.0]];
     avoid.extend(islet.map(|c| [c[0], c[1], 150.0]));
@@ -97,79 +99,63 @@ fn boats(city: &mut City, cx: &Ctx, islet: Option<P2>) {
     sailing(city, cx, 12, [-600.0, -1300.0, 1900.0, -760.0], &[]);
 }
 
-/// Boats on their rounds: kind, course, speed, where it starts.
-const COURSES: [(u8, &[P2], f64, f64); 8] = [
-    (
-        0,
-        &[
-            [-300.0, 330.0],
-            [60.0, 420.0],
-            [560.0, 420.0],
-            [760.0, 640.0],
-            [500.0, 680.0],
-            [40.0, 620.0],
-            [-330.0, 520.0],
-        ],
-        8.0,
-        0.0,
-    ),
-    (
-        0,
-        &[
-            [-190.0, 1080.0],
-            [-180.0, 760.0],
-            [-150.0, 470.0],
-            [420.0, 470.0],
-            [650.0, 700.0],
-            [640.0, 1040.0],
-            [200.0, 1100.0],
-        ],
-        7.0,
-        300.0,
-    ),
-    (2, &[[620.0, 180.0], [760.0, 120.0], [830.0, 330.0], [700.0, 560.0], [480.0, 520.0], [470.0, 330.0]], 10.0, 0.0),
-    (
-        0,
-        &[[700.0, 360.0], [860.0, 760.0], [1200.0, 940.0], [1500.0, 1050.0], [1100.0, 1120.0], [700.0, 900.0]],
-        8.0,
-        500.0,
-    ),
-    (
-        2,
-        &[[-300.0, -960.0], [160.0, -1010.0], [640.0, -960.0], [900.0, -880.0], [560.0, -1060.0], [60.0, -1090.0]],
-        11.0,
-        200.0,
-    ),
-    (1, &[[1700.0, 300.0], [1720.0, -200.0], [1900.0, -900.0], [2300.0, -700.0], [2000.0, 0.0]], 5.0, 0.0),
-    (
-        0,
-        &[
-            [-700.0, 260.0],
-            [-1000.0, 180.0],
-            [-1330.0, 330.0],
-            [-1560.0, 640.0],
-            [-1500.0, 1080.0],
-            [-1000.0, 1150.0],
-            [-560.0, 1190.0],
-            [-215.0, 1060.0],
-            [-200.0, 720.0],
-            [-420.0, 400.0],
-        ],
-        6.0,
-        900.0,
-    ),
-    (
-        3,
-        &[
-            [2500.0, 2300.0],
-            [1500.0, 1700.0],
-            [300.0, 1720.0],
-            [-900.0, 1700.0],
-            [-2300.0, 1800.0],
-            [-1500.0, 2500.0],
-            [600.0, 2700.0],
-        ],
-        5.0,
-        2600.0,
-    ),
+/// A boat's round, kept 25 m off the shore and off the tower's islet.
+fn offshore(cx: &Ctx, islet: Option<P2>, course: &[P2]) -> Vec<P2> {
+    let line = |step: f64| curve2(course, true, step).p.into_iter().map(|p| [p[0], p[2]]);
+    let near = |p: P2| cx.d.at(p[0], p[1]) > -25.0 || islet.is_some_and(|c| dist2(p, c) < ISLET + 25.0);
+    if !line(16.0).any(near) {
+        return course.to_vec();
+    }
+    let mut round: Vec<P2> = line(48.0).collect();
+    round.pop(); // the first point once more
+    let back = |p: P2, d: f64, u: P2| [p[0] - u[0] * d.max(0.0), p[1] - u[1] * d.max(0.0)];
+    for k in 0..8 {
+        for p in &mut round {
+            *p = back(*p, cx.d.at(p[0], p[1]) + 30.0, cx.d.grad(p[0], p[1]));
+            if let Some(c) = islet {
+                *p = back(*p, ISLET + 30.0 - dist2(*p, c), unit(*p, c));
+            }
+        }
+        if k < 6 {
+            round = relaxed(&round);
+        }
+    }
+    round
+}
+/// A closed line with its kinks smoothed: every point moves towards the middle between its neighbours.
+fn relaxed(line: &[P2]) -> Vec<P2> {
+    let n = line.len();
+    (0..n).map(|i| mix2(line[i], mid(line[(i + n - 1) % n], line[(i + 1) % n]), 0.4)).collect()
+}
+
+/// The rounds of the boats: kind, speed, how far along the round they start, course.
+#[rustfmt::skip]
+const ROUNDS: [(u8, f64, f64, &[P2]); 8] = [
+    (boat::FERRY, 8.0, 0.0, &[
+        [-300.0, 330.0], [60.0, 420.0], [560.0, 420.0], [760.0, 640.0], [500.0, 680.0], [40.0, 620.0], [-330.0, 520.0],
+    ]),
+    (boat::FERRY, 7.0, 300.0, &[
+        [-190.0, 1080.0], [-180.0, 760.0], [-150.0, 470.0], [420.0, 470.0], [650.0, 700.0], [640.0, 1040.0],
+        [200.0, 1100.0],
+    ]),
+    (boat::LAUNCH, 10.0, 0.0, &[
+        [620.0, 180.0], [760.0, 120.0], [830.0, 330.0], [700.0, 560.0], [480.0, 520.0], [470.0, 330.0],
+    ]),
+    (boat::FERRY, 8.0, 500.0, &[
+        [700.0, 360.0], [860.0, 760.0], [1200.0, 940.0], [1500.0, 1050.0], [1100.0, 1120.0], [700.0, 900.0],
+    ]),
+    (boat::LAUNCH, 11.0, 200.0, &[
+        [-300.0, -960.0], [160.0, -1010.0], [640.0, -960.0], [900.0, -880.0], [560.0, -1060.0], [60.0, -1090.0],
+    ]),
+    (boat::FREIGHTER, 5.0, 0.0, &[
+        [1700.0, 300.0], [1720.0, -200.0], [1900.0, -900.0], [2300.0, -700.0], [2000.0, 0.0],
+    ]),
+    (boat::FERRY, 6.0, 900.0, &[
+        [-700.0, 260.0], [-1000.0, 180.0], [-1330.0, 330.0], [-1560.0, 640.0], [-1500.0, 1080.0], [-1000.0, 1150.0],
+        [-560.0, 1190.0], [-215.0, 1060.0], [-200.0, 720.0], [-420.0, 400.0],
+    ]),
+    (boat::CONTAINER_SHIP, 5.0, 2600.0, &[
+        [2500.0, 2300.0], [1500.0, 1700.0], [300.0, 1720.0], [-900.0, 1700.0], [-2300.0, 1800.0], [-1500.0, 2500.0],
+        [600.0, 2700.0],
+    ]),
 ];

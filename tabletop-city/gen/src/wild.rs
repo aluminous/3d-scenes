@@ -1,7 +1,9 @@
 //! Open country, and the last touches to a finished place: ground beside streets, clear views, balloons.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
+use crate::cells::{Bounds, Cells};
+use crate::lay::TOWN;
 use crate::prelude::*;
 
 /// Woods and fields outside the town.
@@ -47,7 +49,7 @@ fn free(cx: &Ctx, x: f64, z: f64) -> bool {
 }
 
 /// Points on each side of the ground raster, and how many spots along each side of its squares are looked at.
-const N: usize = 337;
+const N: usize = TOWN.nx;
 const FINE: usize = 12;
 /// The same for the whole raster.
 const SPOTS: usize = (N - 1) * FINE;
@@ -162,35 +164,20 @@ fn bank(cx: &Ctx, land: &Land, sea: f64, k: usize) -> f64 {
     low.max(sea - 40.0)
 }
 
-/// What may stand in front of a camera, sorted into squares of the plan.
+/// What may stand in front of a camera.
 struct Obstacles<'a> {
     cx: &'a Ctx,
-    tops: HashMap<[i32; 2], Vec<&'a Top>>,
-    trees: HashMap<[i32; 2], Vec<&'a Tree>>,
+    tops: &'a [Top],
+    trees: &'a [Tree],
+    /// find them by their place
+    top_cells: Cells,
+    tree_cells: Cells,
 }
 impl<'a> Obstacles<'a> {
-    fn cell(x: f64, z: f64) -> [i32; 2] {
-        [(x / 48.0).floor() as i32, (z / 48.0).floor() as i32]
-    }
     fn new(cx: &'a Ctx, tops: &'a [Top], trees: &'a [Tree]) -> Self {
-        let mut o = Self { cx, tops: HashMap::new(), trees: HashMap::new() };
-        for top in tops {
-            let side = |k: usize| {
-                let v = top.p.iter().map(|q| q[k]);
-                (v.clone().fold(1e9, f64::min), v.fold(-1e9, f64::max))
-            };
-            let ((x0, x1), (z0, z1)) = (side(0), side(1));
-            let (a, b) = (Self::cell(x0, z0), Self::cell(x1, z1));
-            for i in a[0]..=b[0] {
-                for j in a[1]..=b[1] {
-                    o.tops.entry([i, j]).or_default().push(top);
-                }
-            }
-        }
-        for tree in trees {
-            o.trees.entry(Self::cell(tree.x, tree.z)).or_default().push(tree);
-        }
-        o
+        let around: Vec<_> = tops.iter().map(|t| Bounds::of(t.p.iter().copied())).collect();
+        let spots: Vec<_> = trees.iter().map(|t| Bounds::of([[t.x, t.z]])).collect();
+        Self { cx, tops, trees, top_cells: Cells::new(48.0, &around), tree_cells: Cells::new(48.0, &spots) }
     }
     /// How much hides a target that is seen from a direction: ground, roofs and trees along three lines that spread
     /// out towards the target, from some way before it up to the camera.
@@ -220,12 +207,12 @@ impl<'a> Obstacles<'a> {
     }
     /// Whether a spot lies inside a building.
     fn solid(&self, x: f64, y: f64, z: f64) -> bool {
-        let mut tops = self.tops.get(&Self::cell(x, z)).into_iter().flatten();
+        let mut tops = self.top_cells.at(x, z).map(|i| &self.tops[i]);
         tops.any(|t| t.y > y && t.base.unwrap_or(-1e9) < y && inside_any(&t.p, x, z))
     }
     /// Trees whose crowns reach a spot.
-    fn leaves(&self, x: f64, y: f64, z: f64) -> impl Iterator<Item = &&'a Tree> {
-        self.trees.get(&Self::cell(x, z)).into_iter().flatten().filter(move |t| {
+    fn leaves(&self, x: f64, y: f64, z: f64) -> impl Iterator<Item = &Tree> {
+        self.tree_cells.at(x, z).map(|i| &self.trees[i]).filter(move |t| {
             let foot = || t.y.unwrap_or_else(|| self.cx.ground(t.x, t.z));
             hypot(t.x - x, t.z - z) < 5.0 * t.s && y < foot() + 15.0 * t.s
         })

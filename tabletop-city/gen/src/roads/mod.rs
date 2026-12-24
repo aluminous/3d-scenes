@@ -4,6 +4,10 @@
 //! meeting points become junctions, and lanes and turns are laid through them as "tracks": evenly spaced points that
 //! vehicles run along.
 
+use std::ops::Range;
+
+use serde::{Deserialize, Serialize};
+
 use crate::prelude::*;
 
 mod conflicts;
@@ -25,7 +29,7 @@ pub const AMBER: f64 = 3.0;
 pub const CLEAR: f64 = 1.5;
 
 /// A piece of street between two junctions.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Edge {
     pub p: Vec<P3>,
     /// distance on the plan from its start, for each point
@@ -47,13 +51,13 @@ pub struct Edge {
     /// the point halfway
     pub mid: P3,
     /// numbers of the lanes along it and against it, from the centre line outwards
-    pub lanes: [Vec<i32>; 2],
+    pub lanes: [Vec<usize>; 2],
     /// numbers of the arms at its start and its end
     pub ja: Option<usize>,
     pub jb: Option<usize>,
 }
 /// One end of an edge at a junction. Distances are measured from the junction outwards.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Arm {
     pub edge: usize,
     /// 0 for the start of the edge, 1 for its end
@@ -77,7 +81,7 @@ pub struct Arm {
     pub fresh: bool,
     pub plain: bool,
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Junction {
     pub x: f64,
     pub y: f64,
@@ -96,7 +100,7 @@ pub struct Junction {
     /// number of ways through it
     pub ways: usize,
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Zebra {
     pub x: f64,
     pub y: f64,
@@ -116,67 +120,143 @@ pub struct Zebra {
     pub g: u8,
     pub arm: usize,
     pub av: bool,
-    /// people can reach it from both sides
+    /// people can reach it from both sides, which is only known once their lines are laid
+    #[serde(skip)]
     pub open: bool,
 }
 
-/// The network. A track is a lane of an edge or a way through a junction; -1 stands for none.
+/// The number of something in a list, or none: an `Option<usize>` in four bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Id(u32);
+impl Id {
+    pub const NONE: Self = Self(u32::MAX);
+    pub fn get(self) -> Option<usize> {
+        (self != Self::NONE).then_some(self.0 as usize)
+    }
+}
+impl Default for Id {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+impl From<usize> for Id {
+    fn from(i: usize) -> Self {
+        Self(i as u32)
+    }
+}
+impl From<Option<usize>> for Id {
+    fn from(i: Option<usize>) -> Self {
+        i.map_or(Self::NONE, Self::from)
+    }
+}
+impl PartialEq<usize> for Id {
+    fn eq(&self, i: &usize) -> bool {
+        self.get() == Some(*i)
+    }
+}
+/// A part of a list: the number of its first item, and how many there are.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Span {
+    pub first: u32,
+    pub n: u32,
+}
+impl Span {
+    pub fn new(first: usize, n: usize) -> Self {
+        Self { first: first as u32, n: n as u32 }
+    }
+    pub fn is_empty(self) -> bool {
+        self.n == 0
+    }
+    pub fn range(self) -> Range<usize> {
+        self.first as usize..(self.first + self.n) as usize
+    }
+}
+
+/// How wide the road is: buses and lorries keep to wide ones.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Width {
+    #[default]
+    Narrow,
+    Usual,
+    Wide,
+}
+/// A line that vehicles run along: a lane, or a way through a junction. A way where vehicles may have to wait inside the
+/// junction is divided into two stages, each a track of its own.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Track {
+    /// its points in `RoadNet::points`, at equal distances
+    pub points: Span,
+    pub len: f32,
+    /// usual speed
+    pub v: f32,
+    /// it is a lane
+    pub lane: bool,
+    /// the track that follows, where there is only one
+    pub next: Id,
+
+    // of lanes
+    /// the ways that leave it, in `RoadNet::outs`
+    pub outs: Span,
+    /// neighbours in the same direction, and the distance to them
+    pub left: Id,
+    pub right: Id,
+    pub apart: f32,
+    /// vehicles to the metre
+    pub density: f32,
+    pub width: Width,
+    /// it belongs to an expressway: it begins and ends far out in the haze, and vehicles go round and round
+    pub expressway: bool,
+    /// only lorries use it
+    pub trucks: bool,
+    /// it leads nowhere, so it stays empty
+    pub dead: bool,
+    /// how far along it buses stop, 0 if they do not; set by `street::furnish`
+    pub stop: f32,
+
+    // of ways
+    pub junction: Id,
+    /// the lanes that it connects
+    pub from: Id,
+    pub to: Id,
+    /// -1 left, 0 straight on, 1 right
+    pub turn: i8,
+    /// number of the stage
+    pub stage: u8,
+    /// vehicles have to ask before they enter
+    pub gate: bool,
+    /// with which arms it has green: 0 for the main road, 1 for the side road
+    pub phase: Option<u8>,
+    /// those with more go first
+    pub prio: f32,
+    /// others that come too close, in `RoadNet::conflicts`
+    pub conflicts: Span,
+    /// up to where it runs beside others from the same lane
+    pub fork: f32,
+    /// cells of the zebra crossings on the way in and out, and where the first one lies behind
+    pub enter: Span,
+    pub exit: Span,
+    pub entered: f32,
+}
+/// A point of a track, and the direction there on the plan.
+#[derive(Clone, Copy, Debug)]
+pub struct Point {
+    pub p: [f32; 3],
+    pub d: [f32; 2],
+}
+/// A way that comes too close to another one, and up to where it does.
+#[derive(Clone, Copy, Debug)]
+pub struct Conflict {
+    pub way: u32,
+    pub until: f32,
+}
+
+/// The network.
 #[derive(Clone, Debug, Default)]
 pub struct RoadNet {
-    /// number of tracks
-    pub n: usize,
-    /// six numbers for every point of every track: x, y, z, direction x, 0, direction z
-    pub pts: Vec<f32>,
-    /// first point and number of steps of each track
-    pub p0: Vec<i32>,
-    pub m: Vec<i32>,
-    pub len: Vec<f32>,
-    /// usual speed
-    pub v: Vec<f32>,
-    /// 1 for lanes, 0 for ways through a junction
-    pub lane: Vec<i32>,
-    /// the ways that leave a lane: out_n of them in `outs` from number out0 on
-    pub outs: Vec<i32>,
-    pub out0: Vec<i32>,
-    pub out_n: Vec<i32>,
-    /// the track that follows, where there is only one
-    pub next: Vec<i32>,
-    /// a vehicle has to ask before it enters
-    pub gate: Vec<i32>,
-    pub from: Vec<i32>,
-    pub to: Vec<i32>,
-    pub jun: Vec<i32>,
-    /// phase of the lights that lets it in
-    pub grp: Vec<i32>,
-    pub prio: Vec<f32>,
-    /// 0 straight on, 1 right, -1 left
-    pub turn: Vec<i32>,
-    /// ways that come too close: cf_n of them in `cf_t` from number cf0 on, and up to where they do in `cf_b`
-    pub cf0: Vec<i32>,
-    pub cf_n: Vec<i32>,
-    pub cf_t: Vec<i32>,
-    pub cf_b: Vec<f32>,
-    /// cells of the zebra crossings it passes on the way in and out: first cell * 64 + number of further ones
-    pub zi: Vec<i32>,
-    pub zo: Vec<i32>,
-    pub zr: Vec<f32>,
-    pub div: Vec<f32>,
-    /// neighbouring lanes in the same direction
-    pub left: Vec<i32>,
-    pub right: Vec<i32>,
-    pub tight: Vec<f32>,
-    /// vehicles to the metre
-    pub want: Vec<f32>,
-    pub stage: Vec<i32>,
-    pub big: Vec<i32>,
-    pub fast: Vec<i32>,
-    pub port: Vec<i32>,
-    pub wrap: Vec<i32>,
-    /// distance to the next lane
-    pub apart: Vec<f32>,
-    pub dead: Vec<i32>,
-    /// where buses stop, set by `street::furnish`
-    pub stop: Vec<f32>,
+    pub tracks: Vec<Track>,
+    pub points: Vec<Point>,
+    pub outs: Vec<u32>,
+    pub conflicts: Vec<Conflict>,
     pub edges: Vec<Edge>,
     pub arms: Vec<Arm>,
     pub junctions: Vec<Junction>,
@@ -305,13 +385,17 @@ impl RoadNet {
         }
     }
     /// Lanes that lead to the junction along an arm, and those that leave it, from the centre line outwards.
-    pub fn lanes_in(&self, arm: usize) -> &[i32] {
+    pub fn lanes_in(&self, arm: usize) -> &[usize] {
         let a = &self.arms[arm];
         &self.edges[a.edge].lanes[1 - a.end]
     }
-    pub fn lanes_out(&self, arm: usize) -> &[i32] {
+    pub fn lanes_out(&self, arm: usize) -> &[usize] {
         let a = &self.arms[arm];
         &self.edges[a.edge].lanes[a.end]
+    }
+    /// The points of a track.
+    pub fn line(&self, t: &Track) -> &[Point] {
+        &self.points[t.points.range()]
     }
     /// A green median runs between the stop lines of an avenue that is wide enough: from where to where.
     pub fn median(&self, edge: usize) -> Option<P2> {
@@ -335,7 +419,7 @@ pub fn road_net(city: &City) -> RoadNet {
     let mut tracks = tracks::Tracks::default();
     for e in &mut net.edges {
         let arms = e.ja.zip(e.jb).map(|(a, b)| [&net.arms[a], &net.arms[b]]);
-        e.lanes = tracks.lanes(e, arms).map(|l| l.into_iter().map(|t| t as i32).collect());
+        e.lanes = tracks.lanes(e, arms);
     }
     for h in &city.highways {
         tracks.expressway(h);

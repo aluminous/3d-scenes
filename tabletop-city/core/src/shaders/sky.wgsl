@@ -19,8 +19,11 @@ fn sky_gradient(d: vec3f, look: f32) -> vec3f {
     return c + sun * frame.glow * (pow(s, 7.) * .13 + pow(s, 60.) * .25) * (1. - frame.night * .8);
 }
 fn cloud(uv: vec2f) -> vec4f {
-    let old = textureSampleLevel(clouds_old, sky_sampler, uv, 0.);
-    return mix(old, textureSampleLevel(clouds_new, sky_sampler, uv, 0.), frame.cloud_mix);
+    let c = textureSampleLevel(clouds_new, sky_sampler, uv, 0.);
+    if frame.cloud_mix >= 1. {
+        return c;
+    }
+    return mix(textureSampleLevel(clouds_old, sky_sampler, uv, 0.), c, frame.cloud_mix);
 }
 // Sunlight, skylight, how clear the air in between is, and how dense the cloud is in this direction.
 fn clouds_at(d: vec3f, drift: f32) -> vec4f {

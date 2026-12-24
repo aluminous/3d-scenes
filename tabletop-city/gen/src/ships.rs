@@ -4,7 +4,7 @@ use crate::places::harbour::box_paint;
 use crate::prelude::*;
 
 /// How many kinds of vessel there are.
-pub const VESSELS: usize = 10;
+pub const VESSELS: u8 = 10;
 
 const AHEAD: P2 = [1.0, 0.0];
 const WHITE: Mat = plain([240.0, 241.0, 240.0]).tone(252.0);
@@ -14,20 +14,19 @@ const STEEL: Mat = plain([96.0, 104.0, 112.0]).tone(226.0);
 const BLUE: Mat = plain([24.0, 92.0, 168.0]).flag(flag::BLUE).tone(236.0);
 const RED: Mat = plain([164.0, 48.0, 36.0]).tone(226.0);
 
-/// Shape of a vessel: 0 ferry, 1 river freighter, 2 launch, 3 container ship, 4 cruise ship, 5 sailing boat,
-/// 6 canal boat, 7 tug, 8 moored yacht, 9 lake steamer.
-pub fn vessel(kind: usize) -> Buf {
+/// Shape of a vessel of a kind in `boat`.
+pub fn vessel(kind: u8) -> Buf {
     step!("boatGeometry", Buf::default());
     single(|b| match kind {
-        0 => ferry(b),
-        1 => freighter(b),
-        2 => launch(b),
-        3 => container_ship(b),
-        4 => cruise_ship(b),
-        5 => sailing_boat(b, false),
-        6 => canal_boat(b),
-        8 => sailing_boat(b, true),
-        9 => steamer(b),
+        boat::FERRY => ferry(b),
+        boat::FREIGHTER => freighter(b),
+        boat::LAUNCH => launch(b),
+        boat::CONTAINER_SHIP => container_ship(b),
+        boat::CRUISE_SHIP => cruise_ship(b),
+        boat::SAILING_BOAT => sailing_boat(b, false),
+        boat::CANAL_BOAT => canal_boat(b),
+        boat::YACHT => sailing_boat(b, true),
+        boat::LAKE_STEAMER => steamer(b),
         _ => tug(b),
     })
 }

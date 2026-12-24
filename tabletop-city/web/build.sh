@@ -15,11 +15,13 @@ if command -v wasm-opt >/dev/null; then
     --enable-multivalue "$out/web_bg.wasm" -o "$out/web_bg.wasm"
 fi
 # the page is that of the original, with the new script in place of the old one
+sh build.sh
 python3 - "$out" <<'P'
 import re, shutil, sys
 page = open('src/page.html').read()
-page = re.sub(r'<script type="importmap">.*?</script>\n<script type="module">.*?</script>',
-              '<script type="module" src="page.js"></script>', page, flags=re.S)
+page, found = re.subn(r'<script type="importmap">.*?</script>\n<script type="module">.*?</script>',
+                      '<script type="module" src="page.js"></script>', page, flags=re.S)
+assert found == 1, 'the scripts of the page have changed'
 page = page.replace('JavaScript and WebGL 2', 'JavaScript').replace('Loading the 3D library', 'Loading')
 page = page.replace('A WebGL showcase', 'A WebGPU showcase').replace('%THUMBS%', 'places.webp')
 open(sys.argv[1] + '/index.html', 'w').write(page)

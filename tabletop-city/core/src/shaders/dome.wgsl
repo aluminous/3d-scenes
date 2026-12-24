@@ -24,10 +24,11 @@ fn fs(ray: Ray) -> @location(0) vec4f {
     d = normalize(vec3f(d.x, d.y + .042, d.z));
     var c = sky(vec3f(d.x, max(d.y, .004), d.z), frame.sky_look, frame.drift);
     if frame.night > .01 && d.y > 0. {
-        let there = step(.9965, star(floor(d * 190.)));
-        let f = fract(d * 190.) - .5;
-        let clear = 1. - clouds_at(d, frame.drift).a;
-        c += there * exp(-dot(f, f) * 26.) * frame.night * .8 * clear * rise(.03, .25, d.y);
+        if star(floor(d * 190.)) >= .9965 {
+            let f = fract(d * 190.) - .5;
+            let clear = 1. - clouds_at(d, frame.drift).a;
+            c += exp(-dot(f, f) * 26.) * frame.night * .8 * clear * rise(.03, .25, d.y);
+        }
     }
     return vec4f(c, 0.);
 }

@@ -22,6 +22,7 @@ struct Frame {
     sun: vec3f,
     night: f32,
     eye: vec3f,
+    // starts again every 10000 seconds: whatever moves must fit into that a whole number of times
     time: f32,
     // the circle in which a new look applies: middle, radius, brightness of its rim
     wipe: vec4f,
@@ -60,6 +61,11 @@ struct Frame {
 fn rise(a: f32, b: f32, x: f32) -> f32 {
     let t = saturate((x - a) / (b - a));
     return t * t * (3. - 2. * t);
+}
+// x to the fifth power; rounding may have made it a little less than 0, which `pow` cannot take.
+fn fifth(x: f32) -> f32 {
+    let s = x * x;
+    return s * s * x;
 }
 // The rest of x / y, never negative.
 fn rest(x: f32, y: f32) -> f32 {

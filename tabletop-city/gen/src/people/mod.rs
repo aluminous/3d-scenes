@@ -30,6 +30,9 @@ use walker::{Tick, Town, Walker};
 /// longer lens they are drawn from further away.
 const REACH: f64 = 800.0;
 const LENS: f64 = 0.2493;
+/// People on a crossing still count as people of the line that they come from. They get this far away from the ball
+/// round it.
+const CROSSING: f64 = 32.0;
 
 /// Somebody who sits or stands about.
 #[derive(Clone, Copy, Debug)]
@@ -121,8 +124,8 @@ impl People {
             let w = self.active[i];
             let line = &mut self.lines[w];
             let (middle, radius) = (wide(line.middle), line.radius as f64);
-            let d = distance(middle, eye.p) - radius;
-            let seen = d < self.reach && !eye.misses(middle, radius);
+            let d = dist3(middle, eye.p) - radius;
+            let seen = d < self.reach && !eye.misses(middle, radius + CROSSING);
             line.due = (line.due as f64 + dt) as f32;
             if self.frame.wrapping_add(w).is_multiple_of(frames(seen, d)) && line.due > 0.0 {
                 let tick = Tick::new((line.due as f64).min(0.25));
@@ -153,7 +156,7 @@ impl People {
             let line = &mut self.lines[w];
             let was = line.live;
             let near = self.reach + line.radius as f64 + if was { 40.0 } else { 0.0 };
-            line.live = distance(wide(line.middle), self.woke) < near;
+            line.live = dist3(wide(line.middle), self.woke) < near;
             if line.live {
                 self.active.push(w);
             }
@@ -211,7 +214,4 @@ fn frames(seen: bool, d: f64) -> usize {
     } else {
         4
     }
-}
-fn distance(a: P3, b: P3) -> f64 {
-    hypot3(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 }

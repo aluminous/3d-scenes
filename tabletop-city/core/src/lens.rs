@@ -123,6 +123,18 @@ pub struct Canvas {
     groups: Vec<BindGroup>,
 }
 
+impl Drop for Canvas {
+    /// A browser would keep the pictures until it cleans up, and make new ones for every step of a changing window.
+    fn drop(&mut self) {
+        let p = &self.pictures;
+        let single = [&self.colour, &self.depth, &p.distances, &p.resolved, &p.half];
+        let pairs = [&p.occlusion, &p.blurred, &p.bloom, &p.far];
+        for view in self.samples.iter().chain(single).chain(pairs.into_iter().flatten()) {
+            view.texture().destroy();
+        }
+    }
+}
+
 pub struct Lens {
     samples: u32,
     settings: Buffer,
@@ -181,7 +193,10 @@ impl Lens {
         let one = |label, part, format| picture(label, part, format, 1, usage);
         let two = |label, part, format| [one(label, part, format), one(label, part, format)];
         let several = self.samples > 1;
-        let samples = several.then(|| picture("samples", 1, COLOUR, self.samples, TextureUsages::RENDER_ATTACHMENT));
+        // the samples never leave the tiles of a phone's graphics chip: there they need no memory
+        let mut passing = TextureUsages::RENDER_ATTACHMENT;
+        passing.set(TextureUsages::TRANSIENT_ATTACHMENT, !cfg!(target_arch = "wasm32"));
+        let samples = several.then(|| picture("samples", 1, COLOUR, self.samples, passing));
         let colour = one("colour", 1, COLOUR);
         let depth = picture("depth", 1, DEPTH, self.samples, usage);
         let pictures = Pictures {

@@ -1,7 +1,7 @@
 // The shared base: polygons, curves, noise, shapes. The same as gen/src/cases/base.rs.
 CASES.numbers = (city, C, out) => {
   const r = makeRng(12345), o = [], H = THREE.DataUtils.toHalfFloat;
-  for (let i = 0; i < 2000; i++) { const x = r.range(-3000, 3000), y = r.range(-3000, 3000); o.push(x, hash2(x, y), noise2(x / 99, y / 77), pnoise(x / 60, y / 70), rolling(x / 500, y / 500), ridged(x / 700, y / 600), r.int(-3, 9), Math.sin(x), Math.cos(y), Math.atan2(x, y), Math.exp(x / 1000), Math.hypot(x, y), Math.abs(x) ** 1.3, Math.round(x / 10), r.pick([1, 5, 9]), r.weighted([[1, 3], [2, 5], [7, 0.4]]), H(x / 360), H(x * y * 1e-12)); }
+  for (let i = 0; i < 2000; i++) { const x = r.range(-3000, 3000), y = r.range(-3000, 3000); o.push(x, hash2(x, y), noise2(x / 99, y / 77), pnoise(x / 60, y / 70), rolling(x / 500, y / 500), ridged(x / 700, y / 600), r.int(-3, 9), Math.sin(x), Math.cos(y), Math.atan2(x, y), Math.exp(x / 1000), Math.hypot(x, y), Math.pow(Math.abs(x), 1.3), Math.round(x / 10), r.pick([1, 5, 9]), r.weighted([[1, 3], [2, 5], [7, 0.4]]), H(x / 360), H(x * y * 1e-12)); }
   out.put('numbers', Float64Array.from(o)); const polys = [];
   for (let i = 0; i < 60; i++) { const c = [r.range(-900, 900), r.range(-900, 900)], n = 4 + i % 7, rx = r.range(20, 90), rz = r.range(20, 90), p = ngon(...c, rx, rz, n), q = fitRect(p), b = obb(p); polys.push([inset(p, 6), grow(p, 3), scalePoly(p, 0.8), centroid(p), polyArea(p)], [chamfer(p, 0.2), rectPoly(q.c, q.u, q.w, q.d), rectPoly(b.c, b.u, b.w, b.d), [insidePoly(p, c[0] + 15, c[1]) ? 1 : 0, insideAny(p, c[0], c[1] + 40) ? 1 : 0], q.w]); for (const s of subdivide(p, 900, r)) polys.push([tidy(s), clipHalf(s, ...c, 0.6, 0.8), [], [0, 0], 0]); } out.say('polys', polys);
 };

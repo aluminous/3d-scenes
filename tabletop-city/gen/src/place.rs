@@ -7,6 +7,9 @@ use crate::city::*;
 use crate::field::*;
 use crate::grid::*;
 use crate::math::*;
+use crate::path::Line;
+use crate::plan::*;
+use crate::shore::*;
 
 /// Facts about a place that do not change from spot to spot.
 #[derive(Clone, Debug)]
@@ -181,10 +184,10 @@ impl Near {
             Self::None => 1e9,
             Self::Path(p) => p.dist(x, z),
             Self::Field(f) => {
-                if x.abs() > 2680.0 || !(-3080.0..=2280.0).contains(&z) {
-                    1e9
-                } else {
+                if f.holds(x, z, f.cell / 2.0) {
                     f.at(x, z)
+                } else {
+                    1e9
                 }
             }
         }
@@ -302,19 +305,15 @@ impl Ctx {
             return 0.0;
         }
         let (d, sea) = (self.d.at(x, z), self.facts.sea);
-        let mut h = self.place.hill(x, z, d);
-        if d < 90.0 {
-            h = if d <= 0.0 {
-                sea - 1.0 + (d * 0.3).max(-11.0)
-            } else {
-                // beaches and cliffs come down to the water
-                let below = match self.coast(x, z) {
-                    Coast::Low => 0.0,
-                    Coast::Beach => smooth(0.0, 58.0, d) - 1.0,
-                    Coast::Cliff => smooth(0.0, 26.0, d) - 1.0,
-                };
-                h * smooth(0.0, 90.0, d) + below * -(sea + 0.4)
+        let mut h = if d <= 0.0 { sea - 1.0 + (d * 0.3).max(-11.0) } else { self.place.hill(x, z, d) };
+        if d > 0.0 && d < 90.0 {
+            // beaches and cliffs come down to the water
+            let below = match self.coast(x, z) {
+                Coast::Low => 0.0,
+                Coast::Beach => smooth(0.0, 58.0, d) - 1.0,
+                Coast::Cliff => smooth(0.0, 26.0, d) - 1.0,
             };
+            h = h * smooth(0.0, 90.0, d) + below * -(sea + 0.4);
         }
         for f in &self.flats {
             let q = hypot(x - f.x, z - f.z);
@@ -327,7 +326,7 @@ impl Ctx {
     /// Height of the ground, streets included once they are laid.
     pub fn ground(&self, x: f64, z: f64) -> f64 {
         if let Some(Land { ground: g, .. }) = &self.land {
-            if x > g.x0 && x < -g.x0 && z > g.z0 && z < g.z0 + 5376.0 {
+            if g.holds(x, z, 0.0) {
                 return g.at(x, z);
             }
         }
@@ -367,8 +366,7 @@ impl Ctx {
         self.paved.iter().any(|p| inside_poly(p, x, z))
     }
     pub fn in_built(&self, x: f64, z: f64) -> bool {
-        let b = &self.built;
-        x > b.x0 && x < -b.x0 && z > b.z0 && z < b.z0 + 5376.0 && b.near(x, z) > 0.0
+        self.built.holds(x, z, 0.0) && self.built.near(x, z) > 0.0
     }
     /// Whether a spot lies on a quay that is m metres deep (46 as a rule).
     pub fn on_quay(&self, x: f64, z: f64, m: f64) -> bool {

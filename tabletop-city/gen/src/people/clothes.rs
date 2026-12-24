@@ -1,6 +1,7 @@
 //! What people wear, and the coats of dogs.
 
 use crate::math::*;
+use crate::random::Rng;
 
 /// Number of different outfits.
 pub const LOOKS: usize = 2048;

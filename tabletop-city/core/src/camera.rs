@@ -111,7 +111,13 @@ pub struct Shot {
 impl Shot {
     pub fn eye(&self) -> Eye {
         let [right, left, lower, upper, ..] = Sides::of(&self.clip).0;
-        Eye { p: self.stand.p, dir: self.stand.z.map(|v| -v), fov: self.fov, planes: [right, left, lower, upper] }
+        Eye {
+            p: self.stand.p,
+            dir: self.stand.z.map(|v| -v),
+            fov: self.fov,
+            aspect: self.spread[0] / self.spread[1],
+            planes: [right, left, lower, upper],
+        }
     }
 }
 
@@ -191,6 +197,7 @@ impl Camera {
     /// Stands there at once.
     pub fn stand_at(&mut self, at: Pose) {
         (self.now, self.goal) = (at, at);
+        self.focus = at.d;
         self.pick = None;
         self.flight = None;
     }
