@@ -562,8 +562,10 @@ impl Renderer {
         let mut plans = Vec::new();
         let (eye, ahead) = (shot.camera.at, shot.camera.ahead);
         if shot.env.light_color.max_element() > 1e-4 {
+            // moonlight is so weak beside the lamps that nobody sees how old its shadows are
+            let lazy = self.quality.lazy * if shot.env.night > 0.5 { 3 } else { 1 };
+            let texels = self.quality.shadow;
             for i in 0..4 {
-                let (texels, lazy) = (self.quality.shadow, self.quality.lazy);
                 if self.shadows[i].follow(i, eye, ahead, shot.env.light, texels, lazy, self.restart) {
                     plans.push(self.plan_shadow(i, shot, instances));
                 }
