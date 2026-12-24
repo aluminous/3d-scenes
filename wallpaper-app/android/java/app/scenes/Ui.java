@@ -3,6 +3,7 @@ package app.scenes;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -108,11 +109,12 @@ final class Ui {
         return l;
     }
     /** Keeps a view's content clear of the system bars and the camera cutout. */
-    static void inset(View v, int left, int top, int right, int bottom, boolean atTop) {
+    static void inset(View v, int gap) {
         v.setOnApplyWindowInsetsListener((w, in) -> {
-            android.graphics.Insets s = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            w.setPadding(left + s.left, top + (atTop ? s.top : 0), right + s.right, bottom + s.bottom);
+            Insets s = bars(in);
+            w.setPadding(gap + s.left, gap + s.top, gap + s.right, gap + s.bottom);
             return in;
         });
     }
+    static Insets bars(WindowInsets in) { return in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()); }
 }

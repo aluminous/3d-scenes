@@ -25,9 +25,12 @@ def need(ok, where, text):
 
 # ---- the scenes: every folder in scenes/ is one, with its files next to it or in the scene's own folder at the top of the repository
 def read(folder):
-    files = next((d for d in (folder / "wallpaper", APP.parent / folder.name / "wallpaper") if (d / "scene.json").exists()), None)
-    need(files, folder.name, "no wallpaper/scene.json")
-    s, f = json.loads((files / "scene.json").read_text()), files / "scene.json"
+    def find(name):
+        f = next((d / name for d in (folder / "wallpaper", APP.parent / folder.name / "wallpaper") if (d / name).exists()), None)
+        need(f, folder.name, f"no wallpaper/{name}")
+        return f
+    f, thumb = find("scene.json"), find("thumb.webp")
+    s = json.loads(f.read_text())
     need(set(s) == {"id", "name", "about", "color", "uses", "settings"}, f, "needs exactly id, name, about, color, uses and settings")
     need(re.fullmatch(r"[a-z][a-z0-9_]*", s["id"]), f, "id: small letters, digits and _")
     need(re.fullmatch(r"#[0-9a-fA-F]{6}", s["color"]), f, "color: #rrggbb")
@@ -37,10 +40,9 @@ def read(folder):
     for t in s["settings"]:
         if "choices" in t: need(set(t) == {"name", "choices", "default"} and t["default"] in range(len(t["choices"])), f, f"setting {t['name']}: default must be one of the choices, counted from 0")
         else: need(set(t) == {"name", "from", "to", "default"} and t["from"] <= t["default"] <= t["to"] and t["from"] < t["to"], f, f"setting {t['name']}: needs from <= default <= to")
-    need((files / "thumb.webp").exists(), f, "no thumb.webp next to it")
     crate = re.search(r'^name = "(.+)"', (folder / "Cargo.toml").read_text(), re.M)[1]
     need(crate.replace("-", "_") == "scene_" + s["id"], folder / "Cargo.toml", f"the crate must be called scene-{s['id'].replace('_', '-')}")
-    return s, files / "thumb.webp", crate
+    return s, thumb, crate
 folders = sorted(p.parent for p in (APP / "scenes").glob("*/Cargo.toml"))
 if "--test" not in flags and len(folders) > 1: folders = [f for f in folders if f.name != "test"]
 scenes = [read(f) for f in folders]

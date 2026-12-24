@@ -8,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -103,7 +104,15 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         p.setBackground(back);
         p.setClickable(true);
         int side = Ui.dp(this, 20);
-        Ui.inset(p, side, side, side, Ui.dp(this, 14), false);
+        p.setPadding(side, side, side, 0);
+        p.setOnApplyWindowInsetsListener((v, in) -> { // clear of the bars and the camera cutout: beside them, and with the panel's color below
+            Insets s = Ui.bars(in);
+            FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) v.getLayoutParams();
+            at.setMargins(s.left, 0, s.right, 0);
+            v.setLayoutParams(at);
+            v.setPadding(side, side, side, Ui.dp(this, 14) + s.bottom);
+            return in;
+        });
         p.addView(scroll);
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, Ui.dp(this, 52));
         at.topMargin = Ui.dp(this, 14);

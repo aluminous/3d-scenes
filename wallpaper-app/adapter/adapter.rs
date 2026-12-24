@@ -71,10 +71,12 @@ impl<C: Core> Stage<C> {
         let instance = Instance::new(d);
         let opened = pollster::block_on(async {
             let adapter = instance.request_adapter(&RequestAdapterOptions::default()).await.map_err(|e| e.to_string())?;
+            // small blocks take less memory, but an emulator's driver has been seen to fall over them when two scenes open and close side by side
+            let software = adapter.get_info().device_type == DeviceType::Cpu;
             let (device, queue) = adapter.request_device(&DeviceDescriptor {
                 required_features: C::WANTED & adapter.features(),
                 required_limits: C::limits(adapter.limits()),
-                memory_hints: MemoryHints::MemoryUsage,
+                memory_hints: if software { MemoryHints::Performance } else { MemoryHints::MemoryUsage },
                 ..Default::default()
             }).await.map_err(|e| e.to_string())?;
             Ok::<_, String>((adapter, device, queue))

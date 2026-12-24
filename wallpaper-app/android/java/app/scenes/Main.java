@@ -37,7 +37,7 @@ public class Main extends Activity {
         grid.setVerticalSpacing(gap);
         grid.setClipToPadding(false);
         grid.setSelector(android.R.color.transparent);
-        Ui.inset(grid, gap, gap, gap, gap, true);
+        Ui.inset(grid, gap);
         cards = new BaseAdapter() {
             @Override public int getCount() { return scenes.size(); }
             @Override public Object getItem(int i) { return scenes.get(i); }

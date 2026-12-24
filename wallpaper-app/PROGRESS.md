@@ -1,6 +1,6 @@
 # Wallpaper app: progress
 
-Ready to build and try in an emulator: **yes** (first version, with the test scene, the archipelago, the overgrown yard, the cube of sea, the unfinished city and the windy hill). On the emulator (the archipelago session's run) the picker, the archipelago, its settings and setting it as wallpaper work, and behind another app it uses next to no processor time. Lock screen, tilt, the settings gear and turning the screen are still being tried. The other scenes have not been tried on Android.
+Ready to build and try: **yes**, with the archipelago, the overgrown yard, the cube of sea, the unfinished city, the windy hill and a test scene. In an Android 14 emulator all seven checks below pass (the archipelago session's run, `archipelago/WALLPAPER-APP-TEST.md`): picker, settings, setting it on home and lock screen, the settings gear, no work behind another app, tilt, turning the screen. The archipelago and the test scene were set as wallpaper there; the unfinished city and the windy hill drew on their scene pages; the overgrown yard and the cube of sea have not been opened there. No real phone yet, so nothing is known about speed.
 
 ## Build and try it
 
@@ -27,13 +27,16 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - `INTERFACE.md`: three calls, one struct of inputs.
 - The adapter, the drawing thread with its tests, the picker, the scene page, one wallpaper service per scene, and the build.
 - Fixed after the archipelago session read the code: a lost graphics device or a late graphics error now makes the scene again instead of ending the app, and one that keeps failing is tried ever more rarely; a lost surface is replaced; a null window is no longer released; `CARGO_TARGET_DIR` works.
+- The settings panel moves aside for a camera cutout instead of getting narrower (found in the emulator, not yet looked at there again).
+- The emulator itself stopped four times while one copy of a scene opened beside another. It looks like a fault of its graphics driver with many small blocks of memory, so on a software renderer the app now asks for large ones. Phones keep the small ones, which take less memory: worth watching on the first real phone.
 - Low detail draws the archipelago's clouds every other frame.
 - Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), a scene that causes a graphics error, the resources and Java against Android's own framework.
 
 - The archipelago, the overgrown yard (`shipping-yard`), the cube of sea, the unfinished city and the windy hill are in, and draw on a computer through the same calls the app makes.
 
 ## Next
-- Run it in an emulator, fix what shows.
+- Try it on a real phone: speed, warmth, memory, and setting a wallpaper several times in a row.
+- Look once more in the emulator at the settings with the phone on its side, and at the overgrown yard and the cube of sea.
 - Add the other scenes as their ports finish.
 
 ## Blocked
