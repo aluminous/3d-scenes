@@ -2,7 +2,7 @@
 
 The page in `parts/` stays as the reference. The port is a Rust core on wgpu (`core/`) without any browser code. Thin shells carry it: a web page (`web/`), an Android live wallpaper (through `../wallpaper-app/INTERFACE.md`), and a program that takes pictures and times without a window (`native/`).
 
-**Where it stands:** the port is finished. It looks like the page, draws a frame 2.6 to 7.5 times as fast on the same software driver, and has some things that the page does not have. **It has never run on a real graphics card or phone**, because there is none here.
+**Where it stands:** the port is finished. It looks like the page, draws a frame 2.8 to 7 times as fast on the same software driver, and has some things that the page does not have. **It has never run on a real graphics card or phone**, because there is none here.
 
 **Next:** a look at it on a phone and on a graphics card, then the choices under "Held back".
 
@@ -12,15 +12,15 @@ The page in `parts/` stays as the reference. The port is a Rust core on wgpu (`c
 
 | | right after the port | now |
 |---|---|---|
-| the nine places | 0.01 to 0.14 | 0.48 to 1.10, the two cliffs 3.01 and 3.20 |
+| the nine places | 0.01 to 0.14 | 0.49 to 1.13, the two cliffs 3.01 and 3.20 |
 | 20 other pictures: hours, layers, upright, zoomed, storm, on foot | 0.00 to 0.12 | 0.02 to 1.69, the storm at the cliff 2.99 |
-| 4 pictures from the air | 0.00 to 0.12 | 2.76 to 6.45, and 30.5 on one flight that takes another way now |
+| 4 pictures from the air | 0.00 to 0.12 | 2.97 to 6.45, and 30.5 on one flight that takes another way now |
 
 What grew since then, and why:
 
 - Rocks come in more levels of detail, so small triangles and the thin ink lines on them lie elsewhere. Side by side the pictures look the same.
 - Fireflies and dust fly elsewhere, because they no longer jump at nightfall.
-- Two things are painted better than on the page: the brush marks on the last hills lie across the slope instead of standing upright like curtains, and the stems of far poppies are no longer dotted.
+- Three things are painted better than on the page: the brush marks on the last hills lie across the slope instead of standing upright like curtains, the stems of far poppies are no longer dotted, and far hedges and shrubs are no longer cut off at the edge of their picture.
 - Flights between places take another way: the page flew through the hill, the port flies over it.
 
 ## Speed
@@ -29,21 +29,21 @@ One frame at 960 × 540 in the browser, both on the same software driver:
 
 | Place | page | port | times as fast |
 |---|---|---|---|
-| Stone path | 11.6 s | 2.7 s | 4.2 |
-| Sea slope | 10.8 s | 2.9 s | 3.7 |
-| Old oak | 11.5 s | 2.9 s | 3.9 |
-| Gull cliff | 21.9 s | 2.9 s | 7.5 |
-| Poppies | 9.6 s | 2.3 s | 4.2 |
-| The swing | 8.6 s | 3.2 s | 2.7 |
-| With the gulls | 21.2 s | 3.0 s | 7.1 |
-| Standing stones | 12.1 s | 4.7 s | 2.6 |
-| Mirror tarn | 9.7 s | 3.5 s | 2.7 |
+| Stone path | 11.8 s | 2.9 s | 4.1 |
+| Sea slope | 10.7 s | 2.9 s | 3.7 |
+| Old oak | 10.8 s | 3.1 s | 3.5 |
+| Gull cliff | 19.7 s | 2.8 s | 7.0 |
+| Poppies | 8.5 s | 2.1 s | 4.0 |
+| The swing | 8.4 s | 3.0 s | 2.8 |
+| With the gulls | 20.6 s | 3.0 s | 7.0 |
+| Standing stones | 11.8 s | 2.9 s | 4.0 |
+| Mirror tarn | 8.8 s | 3.0 s | 2.9 |
 
-Loading takes longer: 15 to 19 seconds there, against 9 to 12 for the page. All programs are made and all rocks are carved before the first picture.
+Loading takes longer: 14 to 15 seconds there, against 9 for the page. All programs are made and all rocks are carved before the first picture.
 
 Software drivers make heavy pixels and small triangles look dearer than a graphics card does. So these figures say how much less work the port does, not how fast it will be.
 
-As a wallpaper it takes 150 MB of graphics memory at low quality, 210 MB at medium and 340 MB at high, on a page of 1080 × 2400 pixels.
+As a wallpaper it takes 150 MB of graphics memory at low quality, 210 MB at medium and 345 MB at high, on a page of 1080 × 2400 pixels.
 
 ## What WebGPU is used for
 
@@ -58,14 +58,16 @@ WebGPU has no geometry shaders. Compute shaders with indirect draws do that work
 
 ## What the page does not have
 
+- Real grass on the open meadow, out to where the fields begin. The page only painted it. It costs less than 3 % of a frame.
 - By itself: mist over water and low ground from dusk to morning, starlings that gather at dusk, spray where waves meet the cliff, light that fireflies throw on grass and water, a light of its own for dawn, and a round trip that goes from place to place.
 - By hand: grass and water part under a finger, a flick sends a gust, and gusts whirl up petals.
+- The panel says how many frames a second the page draws and how long each one takes.
 - As a wallpaper: the view follows the home screen and the tilt of the phone, and a swipe sends a gust. Without those inputs it looks right too.
 
 ## Repaired on the way
 
 - In page and port: leaves were sorted with a random comparison, so their order depended on the browser.
-- Only in the port: flights went through the hill, dust jumped at nightfall and at the edge of its swarm, brown slivers lay in the sea off the cliffs.
+- Only in the port: flights went through the hill, dust jumped at nightfall and at the edge of its swarm, brown slivers lay in the sea off the cliffs. Pieces of rock were drawn in an order that could change from frame to frame, which can flicker on a graphics card where two of them lie in one plane; now the order is fixed.
 - In what is new: spray flew by an uneven clock, a resting mouse whirled up petals, dust came and went at once at two hours, and the light of fireflies ended at straight edges.
 - Three reviews by a fresh reader each. What was clear-cut is repaired, the rest is listed below.
 
@@ -73,7 +75,8 @@ WebGPU has no geometry shaders. Compute shaders with indirect draws do that work
 
 - 117 sets of numbers of the world against the page's: the same but for rounding.
 - In motion, frame by frame, at all places and on the flights: nothing pops or flickers.
-- Two long runs in which days of use go by, with touches, flights, gusts, other sizes and settings: going on while this is written, no error and no growing memory so far.
+- Three long runs with touches, flights, gusts, other sizes and settings: 7 hours of busy use, 35 hours of quiet use, and 2.6 busy hours with the last version. No error, and memory stays level.
+- The same moment gives the same picture in every run, to the last bit (11 pictures, three runs each), and in the browser the same as without one (two pictures).
 - `wallpaper check`: odd sizes, hours and settings, within the limits that the app asks for. The app's own crate for this scene builds with this core and draws through the app's calls.
 - `cargo clippy` without a warning, `cargo test`.
 
