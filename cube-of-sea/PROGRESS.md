@@ -4,11 +4,12 @@ A cube of sea with a yacht in it, ported from WebGL to Rust and WebGPU (wgpu), f
 wallpaper from the same core.
 
 - `webgl/`: the WebGL original, which stays as the reference. Serve the folder over HTTP to run it.
-- `core/`: the port. Simulation and drawing, without any platform code. `core/src/wallpaper.rs` is its face for a wallpaper.
+- `core/`: the port. Simulation and drawing, without any platform code. `core/src/wallpaper.rs` is its face for a wallpaper,
+  which `core/tests/` drives as a phone would (`cargo test --release`).
 - `web/`: the web page around the core. `build.sh` makes `web/dist`, with the original in it for browsers without WebGPU.
 - `wallpaper/`: what the app in `../wallpaper-app` needs to know about the scene.
-- `tools/`: checks of the port against the original: numbers (`numbers.mjs`, `compare.py`), pictures and speed
-  (`pictures.mjs`, `compare-pictures.py`). `core/examples/` has the other half of each.
+- `tools/`: tests of both pages in a browser, and checks of the port against the original: numbers, pictures and speed. See
+  its `README.md`. `core/examples/` has the port's half of the comparisons.
 
 ## Done
 
@@ -19,6 +20,8 @@ wallpaper from the same core.
   mirrored in WebGPU.
 - Web page on the Rust core, tested with mouse, touch, keyboard, phone motion, change of cube, loss of the graphics device,
   reduced motion, and with the WebGL original where there is no WebGPU.
+- Wallpaper: runs through its own calls in all four cubes, also with odd sizes, sensors that give nonsense, changes of cube and
+  quality, and for minutes on end. The water runs to whichever side the phone is tipped, and shaking throws it up.
 - Bug check of the original by two reviewers. The fixes are in both versions.
 - Speed measured in software against the original (table below).
 
@@ -41,10 +44,11 @@ compare.
 
 ## Next
 
-1. Wallpaper: try odd sizes, changes of quality and cube, and a long run; `wallpaper/thumb.webp`.
-2. Code review by someone fresh.
-3. Optimisation with what WebGPU offers. Most of the time goes into the water's shader, which runs several times for a pixel
-   wherever the edges of the fine wave mesh cross it.
+1. Code review by someone fresh: under way.
+2. Optimisation with what WebGPU offers. Done so far: the water and the ground are worked out once per pixel instead of once
+   per sample, if need be at a lower resolution than the outlines, and the back sides of closed shapes are left out. The times
+   above are from before that.
+3. A real phone: motion, speed and power can't be judged here.
 
 ## Choices
 

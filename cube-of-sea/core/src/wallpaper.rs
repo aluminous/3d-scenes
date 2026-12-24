@@ -38,6 +38,8 @@ pub struct Wallpaper {
     chip: (Device, Queue, TextureFormat),
     quality: Quality,
     scene: Scene,
+    /// The cube whose sea is as rough as it was asked to be.
+    known: Option<usize>,
     /// Size of the picture in points.
     size: [f64; 2],
     /// How far the view is turned from the usual one.
@@ -56,13 +58,20 @@ struct Finger {
 fn grade(quality: u32) -> Quality {
     [Quality::Low, Quality::Medium, Quality::High][quality.min(2) as usize]
 }
+/// An input within its limits, or the usual if it is no number at all.
+fn within(v: f32, from: f64, to: f64, usual: f64) -> f64 {
+    if v.is_finite() { f64::from(v).clamp(from, to) } else { usual }
+}
+fn which(cube: f32) -> usize {
+    (cube as usize).min(CUBES.len() - 1)
+}
 
 impl Wallpaper {
     /// format: of the pictures to draw into. What they get is ready for the screen. quality: 0 to 2.
     pub async fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
         let (quality, chip) = (grade(quality), (device.clone(), queue.clone(), format));
-        let scene = Scene::new(device, queue, format, quality, first.settings[0] as usize, false).await;
-        Wallpaper { chip, quality, scene, size: [1.0; 2], turn: [0.0; 2], finger: None, pilot: Pilot::default() }
+        let scene = Scene::new(device, queue, format, quality, which(first.settings[0]), false).await;
+        Wallpaper { chip, quality, scene, known: None, size: [1.0; 2], turn: [0.0; 2], finger: None, pilot: Pilot::default() }
     }
 
     /// Size of the window in pixels, and pixels to a point. Returns the size to draw at, which may be smaller.
@@ -71,10 +80,12 @@ impl Wallpaper {
             self.quality = grade(quality);
             let (device, queue, format) = self.chip.clone();
             self.scene = Job::new(Scene::new(device, queue, format, self.quality, self.scene.cube(), false)).finish();
+            (self.known, self.finger, self.pilot) = (None, None, Pilot::default());
         }
         let [w, h] = [width, height].map(|v| f64::from(v.max(1)));
         self.size = [w, h].map(|v| v / f64::from(density).max(0.1));
-        let [all, water] = PIXELS[self.quality as usize].map(|n| (n / (w * h)).sqrt().min(1.0));
+        let fits = f64::from(self.chip.0.limits().max_texture_dimension_2d) / w.max(h);
+        let [all, water] = PIXELS[self.quality as usize].map(|n| (n / (w * h)).sqrt().min(fits).min(1.0));
         let pixels = [w, h].map(|v| (v * all).round().max(1.0) as u32);
         // On a screen that stands upright the block keeps clear of the clock above it and the icons below it
         let [w, h] = self.size;
@@ -90,8 +101,9 @@ impl Wallpaper {
     }
     /// All of that but the drawing.
     pub fn update(&mut self, input: &Input) {
-        let Input { dt, settings: [cube, sea, anchored, near], page, tilt, down, touch } = *input;
-        let (dt, cube) = (f64::from(dt), (cube as usize).min(CUBES.len() - 1));
+        let Input { settings: [cube, sea, anchored, near], tilt, down, touch, .. } = *input;
+        let (dt, page) = (within(input.dt, 0.0, 0.1, 0.0), within(input.page, 0.0, 1.0, 0.5));
+        let (cube, sea, near) = (which(cube), within(sea, 0.0, 1.0, 0.35), within(near, 1.0, 2.0, 1.0));
         let scene = &mut self.scene;
         if dt == 0.0 {
             scene.rest(); // whoever holds the phone may have turned it meanwhile
@@ -102,12 +114,18 @@ impl Wallpaper {
             steps += 1;
             steps > STEPS
         });
-        if scene.sea() != f64::from(sea) {
-            scene.set_sea(f64::from(sea));
+        if scene.sea() != sea {
+            scene.set_sea(sea);
         }
-        scene.feel(down.map(f64::from), dt);
+        if self.known != Some(scene.cube()) {
+            self.known = Some(scene.cube());
+            scene.world().set_sea(sea, true); // it has only just come: no need to see the sea get up
+        }
+        if down.iter().all(|v| v.is_finite()) {
+            scene.feel(down.map(f64::from), dt);
+        }
 
-        let touch = touch.map(|at| [0, 1].map(|k| f64::from(at[k]) * self.size[k]));
+        let touch = touch.map(|at| [0, 1].map(|k| within(at[k], 0.0, 1.0, 0.5) * self.size[k]));
         match (touch, &mut self.finger) {
             (Some(at), None) => {
                 scene.press(0, at, Tool::Finger);
@@ -125,10 +143,11 @@ impl Wallpaper {
         }
 
         // The view follows the home screens and, a little, the phone, as if the block stood behind its screen
-        let want = [0.8 * (page - 0.5) - 0.10 * tilt[0], -0.08 * tilt[1]].map(f64::from);
+        let tilt = tilt.map(|v| within(v, -1.0, 1.0, 0.0));
+        let want = [0.8 * (page - 0.5) - 0.10 * tilt[0], -0.08 * tilt[1]];
         let k = if dt == 0.0 { 1.0 } else { ease(dt, 0.1) };
         self.turn = [0, 1].map(|i| mix(self.turn[i], want[i], k));
-        scene.camera.look([HOME[0] + self.turn[0], HOME[1] + self.turn[1]], f64::from(near));
+        scene.camera.look([HOME[0] + self.turn[0], HOME[1] + self.turn[1]], near);
 
         if anchored < 0.5 {
             self.pilot.steer(scene.world(), dt);
@@ -141,6 +160,13 @@ impl Wallpaper {
         if scene.cube() == cube {
             scene.forget(); // the others only take up room
         }
+    }
+    /// The number of the cube on show, and what goes on in it.
+    pub fn cube(&self) -> usize {
+        self.scene.cube()
+    }
+    pub fn world(&mut self) -> &mut World {
+        self.scene.world()
     }
 }
 

@@ -30,6 +30,7 @@ export class Pad {
       el.classList.remove('held');
       set(0, 0);
     };
+    el.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }); // else a tap right after a swipe goes missing
     el.addEventListener('pointerdown', (e) => {
       if (e.button) return;
       this.held = true;
@@ -128,6 +129,7 @@ export class Controls {
       if (p.kind === 'lean') this.world.setLean(0, 0);
     };
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }); // else a tap right after a swipe goes missing
     canvas.addEventListener('pointerdown', (e) => {
       const [x, y] = at(e);
       canvas.setPointerCapture(e.pointerId);

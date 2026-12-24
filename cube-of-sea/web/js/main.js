@@ -183,6 +183,7 @@ function pointers() {
     return [e.clientX - r.left, e.clientY - r.top];
   };
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }); // else a tap right after a swipe goes missing
   canvas.addEventListener('pointerdown', (e) => {
     const [x, y] = at(e), tool = e.shiftKey ? 'lean' : e.button || e.ctrlKey || e.metaKey ? 'look' : e.pointerType;
     canvas.setPointerCapture(e.pointerId);

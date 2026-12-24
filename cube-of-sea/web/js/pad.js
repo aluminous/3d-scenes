@@ -25,6 +25,7 @@ export class Pad {
       el.classList.remove('held');
       set(0, 0);
     };
+    el.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }); // else a tap right after a swipe goes missing
     el.addEventListener('pointerdown', (e) => {
       if (e.button) return;
       this.held = true;

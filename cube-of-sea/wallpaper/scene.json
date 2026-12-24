@@ -6,7 +6,7 @@
   "uses": ["tilt", "down", "page", "touch"],
   "settings": [
     { "name": "Cube", "choices": ["Sandbank", "Reef", "Deep sea", "Ice"], "default": 0 },
-    { "name": "Sea", "from": 0, "to": 1, "default": 0.35 },
+    { "name": "Waves", "from": 0, "to": 1, "default": 0.35 },
     { "name": "Yacht", "choices": ["Cruising", "At anchor"], "default": 0 },
     { "name": "Zoom", "from": 1, "to": 2, "default": 1 }
   ]

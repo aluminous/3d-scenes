@@ -6,44 +6,15 @@
 // Needs Playwright with Chromium.
 
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { open, serve, stop } from './browser.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const [root, out, ...names] = process.argv.slice(2);
 const list = fs.readFileSync(new URL('pictures.txt', import.meta.url), 'utf8').split('\n').filter((l) => l && l[0] !== '#').map((l) => {
   const [name, cube, quality, ...rest] = l.split(/\s+/), [w, h, , az, el, zoom] = rest.map(Number);
   return { name, cube, quality, w, h, scene: rest[2], az, el, zoom, frames: Number(process.env.FRAMES ?? 0) };
 }).filter((p) => !names.length || names.some((n) => p.name.startsWith(n)));
 fs.mkdirSync(out, { recursive: true });
-
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-const server = http.createServer((ask, answer) => {
-  const file = path.join(root, new URL(ask.url, 'http://x').pathname.replace(/\/$/, '/index.html'));
-  fs.readFile(file, (error, data) => {
-    answer.writeHead(error ? 404 : 200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' });
-    answer.end(data);
-  });
-});
-await new Promise((r) => server.listen(0, r));
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-
-/** Before the page loads: random numbers that can be chosen, no frames of its own, and none of the other cubes. */
-const before = async (id) => {
-  let a = 1;
-  window.shuffle = (seed) => { a = seed; };
-  Math.random = () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  window.requestAnimationFrame = () => 0;
-  const { CUBES } = await import('/js/cubes.js');
-  for (const c of CUBES) if (c.id !== id) c.ready = new Promise(() => {});
-};
 
 const draw = async (p) => {
   const { app, draw, flow } = await import('/js/main.js');
@@ -88,13 +59,10 @@ const draw = async (p) => {
   return { picture, time: times.sort((a, b) => a - b)[p.frames >> 1] };
 };
 
+const site = await serve(root);
 for (const group of Object.values(Object.groupBy(list, (p) => `${p.cube} ${p.quality}`))) {
   const { cube, quality } = group[0];
-  const page = await browser.newPage();
-  page.on('pageerror', (e) => console.log(String(e.stack ?? e)));
-  await page.route(/^https:/, (r) => r.abort());
-  await page.addInitScript(before, cube);
-  await page.goto(`http://localhost:${server.address().port}/?quality=${quality}&cube=${cube}`);
+  const page = await open(`${site}?quality=${quality}&cube=${cube}`, { only: cube });
   for (const p of group) {
     const start = Date.now(), { picture, time } = await page.evaluate(draw, p);
     fs.writeFileSync(path.join(out, `${p.name}.png`), Buffer.from(picture.split(',')[1], 'base64'));
@@ -102,5 +70,4 @@ for (const group of Object.values(Object.groupBy(list, (p) => `${p.cube} ${p.qua
   }
   await page.close();
 }
-await browser.close();
-server.close();
+await stop();

@@ -21,27 +21,49 @@ var<private> pixel: f32;
 var<private> spread: f32;
 var<private> blur: f32;
 
-/// The beam through the cut face without its pattern, cheap enough for every step through the haze.
-fn plain_beam(p: vec3f, k: vec3f) -> vec3f {
-    let t = (p.x - sign(frame.sun.x) * HALF) / frame.ray_x.x;
-    let e = p - frame.ray_x * t;
-    return frame.beam_x * exp(-k * t) * ramp(0.02, -0.05, e.y) * ramp(frame.bed.x, frame.bed.y, e.y) * ramp(HALF, HALF - 0.05, abs(e.z)) * 0.9;
-}
 /// Light scattered towards the eye along a stretch of water. 'through' is what is left of the light behind it.
+/// It has the sun, the beam through the cut face without its pattern, and the ambient light of maps.wgsl. All of them fade
+/// evenly along the way, so a step only takes a product for what would otherwise be an exponential.
 fn haze(ro: vec3f, rd: vec3f, len: f32, through: ptr<function, vec3f>) -> vec3f {
     let k = frame.absorb + frame.scatter;
     let dt = len / f32(frame.haze);
-    let fade = exp(-k * dt);
+    let go = rd * dt;
     let c = dot(rd, frame.ray);
     let phase = 0.24 + 0.36 * pow(saturate(0.5 - 0.5 * c), 3.0) + 0.12 * c * c;
+    var p = ro + 0.5 * go;
+    let slant = -1.0 / frame.ray.y;
+    let along = (p.x - sign(frame.sun.x) * HALF) / frame.ray_x.x; // how far the beam has come from the face
+    let on = go.x / frame.ray_x.x;
+    var beam = p.yz - frame.ray_x.yz * along; // where it came through
+    let beam_go = go.yz - frame.ray_x.yz * on;
+    let fade = exp(-k * dt);
+    let fade_sun = exp(k * go.y * slant);
+    let fade_beam = exp(-k * on);
+    let fade_sky = exp(k * go.y * 1.25);
+    let fade_x = exp(k * go.x * 1.2);
+    let fade_z = exp(k * go.z * 1.2);
     var t = *through * exp(-k * dt * 0.5);
+    var sun = exp(k * p.y * slant);
+    var beam_sun = exp(-k * along);
+    var sky = exp(k * p.y * 1.25);
+    var face_x = exp(k * (p.x - HALF) * 1.2);
+    var face_z = exp(k * (p.z - HALF) * 1.2);
+    let back = 0.45 * exp(-k * SIDE * 1.2);
     var sum = vec3f(0.0);
     for (var i = 0u; i < frame.haze; i++) {
-        let p = ro + rd * (f32(i) + 0.5) * dt;
         let shaft = caustic(p, 4.2 + blur); // soft enough for the few steps not to show
-        let sun = frame.beam * exp(-k * max(-p.y, 0.0) / -frame.ray.y) * mix(1.0, shaft, 0.85) * step(1e-4, shaft) + plain_beam(p, k);
-        sum += t * (sun * phase + ambient(p) * 0.8);
+        var light = frame.beam * min(sun, vec3f(1.0)) * mix(1.0, shaft, 0.85) * step(1e-4, shaft);
+        light += frame.beam_x * beam_sun * ramp(0.02, -0.05, beam.x) * ramp(frame.bed.x, frame.bed.y, beam.x) * ramp(HALF, HALF - 0.05, abs(beam.y)) * 0.9;
+        let soft = frame.sky_up * min(sky, vec3f(1.0)) * 0.8 + frame.sky_side * (face_x + face_z + back / face_x) * frame.sides;
+        sum += t * (light * phase + soft * 0.8);
+        p += go;
+        beam += beam_go;
         t *= fade;
+        sun *= fade_sun;
+        beam_sun *= fade_beam;
+        sky *= fade_sky;
+        face_x *= fade_x;
+        face_z *= fade_z;
     }
     *through *= exp(-k * len);
     return sum * frame.scatter * dt;
