@@ -16,7 +16,7 @@ pub fn wheel(city: &mut City, cx: &Ctx, plot: &Plot) {
     let steel = metal([238.0, 240.0, 242.0], 252.0);
     let shop = mat(layer::SHOP, pal::WHITE[0]).seed(4.0);
     let b = city.b.at(c[0], c[1]);
-    b.cuboid(c, f.u, 62.0, 30.0, 0.4, 1.6, &conc().tone(246.0));
+    b.cuboid(c, f.u, 62.0, 30.0, 0.4, 1.6, &concrete().tone(246.0));
     b.cuboid_top(c, f.u, 26.0, 20.0, 1.6, 6.5, &shop, &mat(layer::STONE, pal::WHITE[0]));
     for s in [-1.0, 1.0] {
         for a in [-27.0, 27.0] {
@@ -25,7 +25,7 @@ pub fn wheel(city: &mut City, cx: &Ctx, plot: &Plot) {
         b.beam(f.up(-14.0, s * 9.2, HUB * 0.52), f.up(14.0, s * 9.2, HUB * 0.52), 0.9, &steel);
     }
     b.beam(f.up(0.0, -7.0, HUB), f.up(0.0, 7.0, HUB), 3.0, &steel);
-    city.top(ngon_turned(c, 40.0, 12.0, 12, TURNED), 30.0);
+    city.top(f.oval([0.0; 2], 40.0, 12.0, 12), 30.0);
     city.view("wheel", "Ferris wheel", up(c, 48.0), -0.45, 0.21, 350.0);
 }
 
@@ -40,8 +40,7 @@ impl Oval {
         self.with(k, Self::N)
     }
     fn with(&self, k: f64, corners: usize) -> Vec<P2> {
-        let ring = ngon([0.0; 2], 98.0 * k * self.size, 80.0 * k * self.size, corners);
-        ring.into_iter().map(|q| self.f.at(q[0], q[1])).collect()
+        self.f.oval([0.0; 2], 98.0 * k * self.size, 80.0 * k * self.size, corners)
     }
     /// A wall from outline k0 at height y0 up to outline k1 at height y1.
     fn wall(&self, b: &mut Builder, (k0, y0): (f64, f64), (k1, y1): (f64, f64), m: &Mat) {

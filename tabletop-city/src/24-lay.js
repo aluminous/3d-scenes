@@ -254,11 +254,11 @@ function slopeBlock(city, C, poly, gf, c, d, slab = poly) {
   G.at(...c); for (let i = 0; i < slab.length; i++) { const a = slab[i], b = slab[(i + 1) % slab.length], ha = gf(...a), hb = gf(...b), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; G.quad([b[0], hb - 0.6, b[1]], [a[0], ha - 0.6, a[1]], [a[0], ha + 0.4, a[1]], [b[0], hb + 0.4, b[1]], { ...mats.mWalk, L: LAYER.STONE }, [0, 0, l / 4, 0.25], [(b[1] - a[1]) / l, 0, -(b[0] - a[0]) / l]); }
   if (inner.length === poly.length && slab === poly) for (let i = 0; i < poly.length; i++) { const j = (i + 1) % poly.length; tri([poly[i], poly[j], inner[j], inner[i]], 0.4, mats.mWalk); } else tri(slab, 0.4, mats.mWalk);
   if (R.slope?.(city, C, poly, inner, gf, c, d)) return;
-  const D = C.dens(...c), lod = d < 1750 ? 0 : d < 2800 ? 1 : 2, area = lod ? 1300 : D > 0.5 ? rng.range(800, 1500) : rng.range(330, 700), lots = subdivide(inner, area, rng), family = rng.int(0, 5);
+  const D = C.dens(...c), lod = d < 1750 ? 0 : d < 2800 ? 1 : 2, area = lod ? 1300 : D > 0.5 ? rng.range(800, 1500) : rng.range(330, 700), lots = subdivide(inner, area, rng); rng();     // not used, but all that comes after depends on how many numbers were drawn
   for (const lot of lots) {
     const hs = lot.map(q => gf(...q)), lo = Math.min(...hs), hi = Math.max(...hs), base = lo + (hi - lo) * 0.4, lc = centroid(lot); B.at(...lc); G.at(...lc);
     for (let i = 0; i < lot.length; i++) { const j = (i + 1) % lot.length, a = lot[i], b = lot[j], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = [(b[1] - a[1]) / l, 0, -(b[0] - a[0]) / l], uv = [0, 0, l / 4, 1]; if (Math.min(hs[i], hs[j]) < base) G.quad([b[0], Math.min(hs[j], base) - 0.4, b[1]], [a[0], Math.min(hs[i], base) - 0.4, a[1]], [a[0], base + 0.42, a[1]], [b[0], base + 0.42, b[1]], stone, uv, n); if (Math.max(hs[i], hs[j]) > base) G.quad([a[0], base, a[1]], [b[0], base, b[1]], [b[0], Math.max(hs[j], base) + 0.42, b[1]], [a[0], Math.max(hs[i], base) + 0.42, a[1]], stone, uv, n.map(v => -v)); }
-    atLevel(city, base, () => { G.cap(lot, 0.4, rng.chance(0.4) ? mats.mGrass : mats.mWalk); if (d < 3400 && C.blocked(lot, 2)) { G.cap(inset(lot, 0.6), 0.5, mats.mGrass); return; } fillLot(city, C, lot, lc, lod, family, C.front(...lc)); });
+    atLevel(city, base, () => { G.cap(lot, 0.4, rng.chance(0.4) ? mats.mGrass : mats.mWalk); if (d < 3400 && C.blocked(lot, 2)) { G.cap(inset(lot, 0.6), 0.5, mats.mGrass); return; } fillLot(city, C, lot, lc, lod, C.front(...lc)); });
   }
 }
 

@@ -17,7 +17,7 @@ const line = p => ({ p: p.closed ? p.p.slice(0, -1) : p.p, closed: !!p.closed, s
 // all trees that were ever planted, in that order; the last number tells which were taken out again
 const planted = [], treeRows = list => { const now = new Set(list), had = new Set(planted); for (const t of list) if (!had.has(t)) planted.push(t); const a = new Float64Array(planted.length * 7); planted.forEach((t, i) => { for (let k = 0; k < 5; k++) a[i * 7 + k] = t[k]; a[i * 7 + 5] = t[5] ?? NaN; a[i * 7 + 6] = now.has(t) ? 0 : 1; }); return a; };
 const cityData = c => ({
-  sea: c.sea ?? -5, trains: c.trains || 6, stations: c.stations || [], circles: c.circles || [], beacons: c.beacons || [], beacons2: c.beacons2 || [],
+  sea: c.sea ?? -5, trains: c.trains || 6, stations: c.stations || [], circles: c.circles || [],
   tops: c.heightPolys.map(h => ({ p: h[0], y: h[1], base: or(h[2], null) })), ponds: (c.ponds || []).map(p => ({ p: [...p], y: or(p.y, null) })), lakes: (c.lakes || []).map(p => ({ p: [...p], y: or(p.y, null) })),
   streets: (c.streets || []).map(s => ({ p: s.p, w: s.w, av: !!s.av, deck: !!s.deck, a: end(s.a), b: end(s.b), u0: s.u0 || 0, one: s.one || 0, off: s.off || 0, brick: !!s.brick, closed: !!s.closed, quay: !!s.quay, trucks: !!s.trucks })),
   walks: (c.walks || []).map(w => ({ p: w.p, w: w.w, kind: w.kind, closed: !!w.closed, bank: w.bank || 0 })), lots: (c.lots || []).map(l => ({ p: l.slice(0, 3), u: l.slice(3, 5), tint: l[5] })),

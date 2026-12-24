@@ -123,11 +123,11 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
 
     let step = shot.number("step", 0.016);
     let frame = |scene: &mut Scene| {
-        let start = Instant::now();
+        let (start, work) = (Instant::now(), work());
         scene.frame(&view, step);
-        let told = start.elapsed();
+        let told = start.elapsed().as_secs_f64();
         wait(&scene.gpu.device);
-        [told, start.elapsed()].map(|t| t.as_secs_f64() * 1e3)
+        [told * 1e3, start.elapsed().as_secs_f64() * 1e3, self::work() - work]
     };
     let mut first = 0.0;
     for _ in 0..(shot.number("steps", 1.0) as usize).max(1) {
@@ -152,13 +152,23 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
             })
             .collect();
         times.sort_by(|a, b| a[1].total_cmp(&b[1]));
-        let [told, all] = times[count / 2];
-        report += &format!(", {count} frames: {all:.1} ms each, {told:.1} ms of it on the processor\n   ");
+        let [told, all, _] = times[count / 2];
+        let work = times.iter().map(|t| t[2]).sum::<f64>() / count as f64;
+        report += &format!(", {count} frames: {all:.1} ms each, {told:.1} ms of it before drawing, {work:.0} ms of work\n   ");
         for (pass, ms) in parts {
             report += &format!(" {pass} {:.1}", ms / count as f64);
         }
     }
     report
+}
+
+/// The processor time that this program has used on all cores, in milliseconds: tells the cost of a frame in a software
+/// driver even when the machine has other things to do. 0 where the system does not say.
+fn work() -> f64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    // after the name in brackets: state and ten more, then ticks of 10 ms in the program and in the system
+    let numbers = stat.rsplit(')').next().unwrap_or("").split_whitespace().skip(11).take(2);
+    numbers.filter_map(|n| n.parse::<f64>().ok()).sum::<f64>() * 10.0
 }
 
 /// How long each pass of the last frame took, in milliseconds. Passes of the same name count as one.

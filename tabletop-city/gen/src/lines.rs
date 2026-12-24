@@ -35,7 +35,7 @@ impl Shape {
 pub struct Low {
     shape: Shape,
     path: Line,
-    shelf: Shelf,
+    shelf: NearLine,
     /// a street cannot run along below it, because it stands on stone arches
     solid: bool,
 }
@@ -129,7 +129,7 @@ pub fn lift_lines(cx: &mut Ctx) {
         }
         points(line).iter().for_each(|p| spots.add(*p, shape.w, true));
         let solid = cx.facts.arches && way == Way::Track;
-        cx.low.push(Low { shape, path: line.clone(), shelf: Shelf::new(line, 44.0), solid });
+        cx.low.push(Low { shape, path: line.clone(), shelf: NearLine::new(line, 44.0), solid });
     }
 }
 /// The points of a line, each only once.

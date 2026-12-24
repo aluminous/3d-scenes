@@ -20,6 +20,8 @@ const TAXIWAY: f64 = RUNWAY + 92.0;
 const AIRSIDE: f64 = WIDE - 128.0;
 const LANDSIDE: f64 = WIDE - 76.0;
 const FORECOURT: f64 = WIDE - 57.0;
+/// The multi-storey car park at the end of the expressway: it reaches 40 m back from here and 17 m on.
+pub const CAR_PARK: P2 = [-250.0, HALF_WIDE - 78.0];
 /// Half the length of the marked runway and of the terminal.
 const MARKED: f64 = LEN - 26.0;
 const HALL: f64 = 268.0;
@@ -156,7 +158,8 @@ fn taxiway_marks(g: &mut Builder, f: &Axes) {
         paint(g, f, [a - 0.35, a + 0.35], [RUNWAY, TAXIWAY], &YELLOW);
     }
 }
-/// A digit at one end of the runway, `side` metres beside its middle, made of seven bars like those of a clock.
+/// A digit at one end of the runway for the planes that land there, `side` metres to the right of its middle. It is made
+/// of seven bars like those of a clock.
 fn digit(g: &mut Builder, f: &Axes, n: usize, end: f64, side: f64) {
     const H: f64 = 18.0;
     const W: f64 = 8.0;
@@ -177,7 +180,7 @@ fn digit(g: &mut Builder, f: &Axes, n: usize, end: f64, side: f64) {
     for (i, [x0, x1, y0, y1]) in BARS.into_iter().enumerate() {
         if DIGITS[n % 10] >> (6 - i) & 1 == 1 {
             let a = [foot - end * (H - y0), foot - end * (H - y1)];
-            paint(g, f, a, [RUNWAY + end * (side + x0), RUNWAY + end * (side + x1)], &WHITE);
+            paint(g, f, a, [RUNWAY - end * (side + x0), RUNWAY - end * (side + x1)], &WHITE);
         }
     }
 }
@@ -205,8 +208,8 @@ fn lights(city: &mut City, cx: &Ctx, f: &Axes) {
             }
             let (wide, lamps): (f64, &[f64]) =
                 if i % 3 == 0 { (16.0, &[-7.0, -4.6, -2.4, 0.0, 2.4, 4.6, 7.0]) } else { (7.0, &[-2.4, 0.0, 2.4]) };
-            b.at(p[0], p[1]).beam(up(p, sea - 3.0), up(p, 2.4), 0.7, &conc());
-            b.cuboid(p, f.u, 1.0, wide, 2.4, 3.0, &conc());
+            b.at(p[0], p[1]).beam(up(p, sea - 3.0), up(p, 2.4), 0.7, &concrete());
+            b.cuboid(p, f.u, 1.0, wide, 2.4, 3.0, &concrete());
             for k in lamps {
                 b.cuboid(f.at(a, RUNWAY + k), f.u, 0.8, 0.8, 3.0, 3.6, &LAMP);
             }
@@ -368,7 +371,7 @@ fn control_tower(city: &mut City, f: &Axes) {
     b.lathe(c, &[[9.8, 60.3], [10.0, 61.4], [6.0, 62.6], [5.6, 66.0], [0.3, 67.0]], 20, &FRAME);
     b.beam(up(c, 66.0), up(c, 80.0), 0.5, &FRAME);
     b.cuboid(c, f.u, 26.0, 18.0, 0.4, 7.0, &STONE.layer(layer::RIBBON).seed(3.0));
-    city.beacons2.push(up(c, 80.0));
+    city.beacons.push(up(c, 80.0));
     city.top(ngon(c, 8.0, 8.0, 10), 60.0);
 }
 /// The open car park beside the terminal, and trees along the rest of the quay.
@@ -378,7 +381,7 @@ fn parking(city: &mut City, f: &Axes) {
         for row in [38.0, 26.0, 20.0, 8.0] {
             if city.rng.chance(0.74) {
                 let tint = city.rng.pick(&LOT);
-                city.lots.push(Lot { p: f.up(a, WIDE - row, 0.49), u: f.v, tint });
+                city.parked_cars.push(ParkedCar { p: f.up(a, WIDE - row, 0.49), u: f.v, tint });
             }
         }
     }
@@ -386,7 +389,11 @@ fn parking(city: &mut City, f: &Axes) {
         if city.rng.chance(0.8) {
             let p = f.at(a, WIDE - 22.0 + city.rng.range(-12.0, 12.0));
             let s = city.rng.range(0.8, 1.3);
-            city.tree_at(p[0], p[1], s, BROADLEAF, 0.3);
+            if a > CAR_PARK[0] - 47.0 && a < CAR_PARK[0] + 24.0 {
+                city.rng.next(); // no tree here, but the same random numbers
+            } else {
+                city.tree_at(p[0], p[1], s, BROADLEAF, 0.3);
+            }
         }
     }
 }

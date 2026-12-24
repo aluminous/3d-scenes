@@ -72,12 +72,12 @@ function makeTraffic(city, net, share, seed) {
       // buses call at the stops along the outer lane
       if (kind[c] === 2 && halt[t] > 0 && done[c] !== t) { const g = halt[t] - x; if (g < -1) done[c] = t; else if (g < look) { if (g + 1.6 < gap) { gap = g + 1.6; lv = 0; } if (sp < 0.2 && g < 3) { dwell[c] += TICK; if (dwell[c] > 9) { dwell[c] = 0; done[c] = t; } } } }
       // follow: free acceleration, less what is needed to keep a safe distance
-      const A = pull[c]; let a = sp > lim ? Math.max(-3.4, (lim - sp) * 1.8) : A * (1 - (sp / lim) ** 4); if (gap < 160) { const w = 2.2 + Math.max(0, sp * 1.05 + sp * (sp - lv) / (2 * Math.sqrt(A * 2.8))), q = w / Math.max(gap, 0.15); a -= A * q * q; } a = Math.max(-8, a);
+      const A = pull[c], u = sp / lim; let a = sp > lim ? Math.max(-3.4, (lim - sp) * 1.8) : A * (1 - u * u * u * u); if (gap < 160) { const w = 2.2 + Math.max(0, sp * 1.05 + sp * (sp - lv) / (2 * Math.sqrt(A * 2.8))), q = w / Math.max(gap, 0.15); a -= A * q * q; } a = Math.max(-8, a);
       let e = sp + a * TICK, m; if (e < 0) { m = a < 0 ? sp * sp / (-2 * a) : 0; e = 0; } else m = (sp + e) / 2 * TICK; if (m > gap - 0.25) { m = Math.max(0, gap - 0.25); e = Math.min(e, m / TICK); } if (e < 0.05 && gap < 3.2) { e = 0; m = Math.min(m, 0.004); }
       v0[c] = sp; v[c] = e; ds[c] = m; s[c] = x + m; since[c] += m; brake[c] = a < -0.7 || (e < 0.4 && gap < 6) ? 1 : 0; latT[c] += TICK;
       // waiting: after a while it is this one's turn. At a signal that holds against others bound for the same lane, and against everyone, with a place kept
       // free for it, once it has missed a whole green. In the end it goes another way.
-      if (e < 0.5 && gap < 9 && (o < 0 || gap > 1e8)) { wait[c] += TICK; const k = nx[c]; if (o < 0 && k >= 0 && gate[k] && !ok[c] && d < 9) {
+      if (e < 0.5 && gap < 9 && o < 0) { wait[c] += TICK; const k = nx[c]; if (k >= 0 && gate[k] && !ok[c] && d < 9) {
         const j = due(k), q = to[k], f = first[q], w = wait[c], p = grp[k] < 0 ? 22 : 100;
         if ((f < 0 ? len[q] : s[f] - L[f]) - res[q] < Math.min(L[c] + 1.5, len[q] - 0.5)) { if (claim[j] === c) claim[j] = -1; if (w > 22 && (hold[q] < 0 || wait[hold[q]] < w)) hold[q] = c; } else if (w > 7 && (claim[j] < 0 || claim[j] === c || wait[claim[j]] < w - 1)) { claim[j] = c; claimK[j] = k; }
         if (w > p && outN[t] > 1 && lane[t] && (w - p) % 15 < TICK) { if (claim[j] === c) claim[j] = -1; choose(c); }

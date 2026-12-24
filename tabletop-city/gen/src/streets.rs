@@ -41,7 +41,7 @@ impl Hop {
     /// Numbers of both nodes.
     pub fn nodes(self, g: &Grid) -> [usize; 2] {
         let [i, j] = self.end();
-        [g.k(self.i, self.j), g.k(i, j)]
+        [g.node_id(self.i, self.j), g.node_id(i, j)]
     }
     /// Half its width.
     pub fn half(self, g: &Grid) -> f64 {
@@ -430,7 +430,7 @@ impl<'a> Streets<'a> {
     /// The level crossing at a node.
     fn crossing(&self, city: &mut City, i: i32, j: i32) {
         let (g, cx) = (self.g, self.cx);
-        let (k, n) = (g.k(i, j), g.node(i, j));
+        let (k, n) = (g.node_id(i, j), g.node(i, j));
         let any = [[0, 0], [-1, 0], [0, -1], [-1, -1]].iter().any(|[a, b]| g.built(i + a, j + b));
         if !any || g.on_road[k] {
             return;
@@ -443,7 +443,7 @@ impl<'a> Streets<'a> {
         city.g.at(n[0], n[1]);
         let ways = [[-1, 0], [1, 0], [0, -1], [0, 1]];
         let street = |[a, b]: [i32; 2]| {
-            let far = g.has(i + a, j + b).then(|| g.k(i + a, j + b));
+            let far = g.has(i + a, j + b).then(|| g.node_id(i + a, j + b));
             far.is_some_and(|q| self.drawn.contains(&if a + b > 0 { [k, q] } else { [q, k] }))
         };
         if self.closed.contains(&k) && !ways.into_iter().any(street) {

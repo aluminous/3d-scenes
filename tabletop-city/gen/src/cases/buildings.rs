@@ -1,8 +1,7 @@
 //! Houses, lots and blocks.
 
 use super::*;
-use crate::buildings::building;
-use crate::ground::{fill_block, fill_lot};
+use crate::buildings::{building, fill_block, fill_lot};
 use crate::prelude::*;
 
 pub const CASES: &[Case] = &[("buildings", buildings), ("blocks", blocks)];
@@ -47,6 +46,6 @@ fn blocks(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
         let d = r.pick(&[300.0, 900.0, 1500.0, 2000.0, 3000.0, 4000.0]);
         fill_block(city, cx, &p, c, d);
         let q = lot(&mut r, i, [c[0] + 200.0, c[1]]);
-        fill_lot(city, cx, &q, centroid(&q), (i % 3) as u8, 2, r.range(0.3, 1.0));
+        fill_lot(city, cx, &q, centroid(&q), (i % 3) as u8, r.range(0.3, 1.0));
     }
 }

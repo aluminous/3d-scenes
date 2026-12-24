@@ -177,7 +177,7 @@ fn far_bank(rng: &mut Rng, tuned: bool) -> Loop {
         [-FAR, FAR],
     ];
     let pts = bank.map(|[x, z]| if x.abs() > 3000.0 { [x, z] } else { [x, z + shift(rng, tuned, 40.0)] });
-    Loop::new(pts.to_vec(), |x, _, _| u8::from(x <= -700.0 || x >= 1600.0))
+    Loop::new(pts.to_vec(), |x, _, _| Coast::beach_if(x <= -700.0 || x >= 1600.0))
 }
 /// How a grid of ordinary streets lies in the land.
 struct Lay {
@@ -288,7 +288,7 @@ impl Place for Canals {
             (_, true) => {
                 Rows { w: [7.5, 11.0], d: [9.0, 11.0], h: [6.0, 8.5], gap: 0.3, fine: d < 1000.0, ..Rows::default() }
             }
-            _ => return crate::ground::fill_block(city, cx, p, c, d),
+            _ => return crate::buildings::fill_block(city, cx, p, c, d),
         };
         row_houses(city, cx, p, plan.old, &|_, _| 0.0, Rows { dutch: true, ..rows });
         yard(city, p, c);

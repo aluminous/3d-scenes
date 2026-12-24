@@ -163,8 +163,7 @@ impl Fall {
         let (f, len, w) = (&self.f, self.len, self.w[1]);
         let c = f.at(len, 0.0);
         let y = cx.ground(c[0], c[1]) + 1.2;
-        let edge = ngon([0.0; 2], len * 0.2, w * 0.62, 22);
-        let p = orient(edge.iter().map(|q| f.at(len + q[0], q[1])).collect());
+        let p = orient(f.oval([len, 0.0], len * 0.2, w * 0.62, 22));
         city.ponds.push(Pool { p, y: Some(y) });
         for i in 0..26 {
             let a = i as f64 / 26.0 * TAU;

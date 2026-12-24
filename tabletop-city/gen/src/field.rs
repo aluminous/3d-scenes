@@ -14,13 +14,19 @@ pub struct Field {
     pub a: Vec<f32>,
 }
 
-/// Where a raster lies: x0, z0, side of a cell, columns, rows.
+/// Where a raster lies: its first corner, the side of a cell, and how many numbers there are along x and z.
 #[derive(Clone, Copy, Debug)]
-pub struct Frame(pub f64, pub f64, pub f64, pub usize, pub usize);
+pub struct Frame {
+    pub x0: f64,
+    pub z0: f64,
+    pub cell: f64,
+    pub nx: usize,
+    pub nz: usize,
+}
 
 impl Field {
-    pub fn new(f: Frame, fill: f64) -> Self {
-        Self { x0: f.0, z0: f.1, cell: f.2, nx: f.3, nz: f.4, a: vec![fill as f32; f.3 * f.4] }
+    pub fn new(Frame { x0, z0, cell, nx, nz }: Frame, fill: f64) -> Self {
+        Self { x0, z0, cell, nx, nz, a: vec![fill as f32; nx * nz] }
     }
     pub fn at(&self, x: f64, z: f64) -> f64 {
         let n = self.nx;
@@ -145,17 +151,43 @@ pub fn blob(c: P2, r: P2, rot: f64, rng: &mut Rng, rough: f64, n: usize) -> Vec<
         .collect()
 }
 
+/// What a stretch of shore is like. A raster holds these as numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Coast {
+    /// a quay or a meadow
+    Low,
+    Beach,
+    Cliff,
+}
+impl Coast {
+    pub fn from_number(v: f64) -> Self {
+        match v {
+            0.0 => Self::Low,
+            1.0 => Self::Beach,
+            _ => Self::Cliff,
+        }
+    }
+    /// A beach, or low ground where there is none.
+    pub fn beach_if(sandy: bool) -> Self {
+        if sandy {
+            Self::Beach
+        } else {
+            Self::Low
+        }
+    }
+}
+
 /// An outline of land, before it is smoothed.
 pub struct Loop {
     pub pts: Vec<P2>,
-    /// kind of shore at a point (x, z, share of the way round): 0 quay or meadow, 1 beach, 2 cliff
-    pub kind: Box<dyn Fn(f64, f64, f64) -> u8>,
+    /// what the shore is like at a point: x, z, share of the way round
+    pub kind: Box<dyn Fn(f64, f64, f64) -> Coast>,
     pub step: f64,
     /// a place draws the walls of this one itself
     pub own: bool,
 }
 impl Loop {
-    pub fn new(pts: Vec<P2>, kind: impl Fn(f64, f64, f64) -> u8 + 'static) -> Self {
+    pub fn new(pts: Vec<P2>, kind: impl Fn(f64, f64, f64) -> Coast + 'static) -> Self {
         Self { pts, kind: Box::new(kind), step: 16.0, own: false }
     }
 }
@@ -167,7 +199,7 @@ pub struct Shore {
     pub n: usize,
     pub p: Vec<P2>,
     pub nor: Vec<P2>,
-    pub kind: Vec<u8>,
+    pub kind: Vec<Coast>,
     pub own: bool,
     /// 1 where a quay is built from this point on
     pub quay: Vec<u8>,
@@ -207,7 +239,7 @@ pub fn make_shore(loops: &[Loop], frame: Frame) -> (Field, Field, Vec<Shore>) {
             s.turn();
         }
         for i in 0..n {
-            d.stamp(p[i], p[(i + 1) % n], REACH, |k| t.a[k] = s.kind[i] as f32);
+            d.stamp(p[i], p[(i + 1) % n], REACH, |k| t.a[k] = s.kind[i] as u8 as f32);
         }
         s.p = p;
         shores.push(s);

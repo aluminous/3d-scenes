@@ -25,7 +25,7 @@ pub fn half_circle(r: f64, n: usize) -> Vec<P2> {
 }
 /// A shore whose walls the town builds itself.
 pub fn built_shore(pts: Vec<P2>) -> Loop {
-    Loop { step: 10.0, own: true, ..Loop::new(pts, |_, _, _| 0) }
+    Loop { step: 10.0, own: true, ..Loop::new(pts, |_, _, _| Coast::Low) }
 }
 
 /// The plan of the old town.
@@ -105,7 +105,8 @@ impl Town {
     /// The coast, the ring canals, and the moat with its islands.
     pub fn shores(&self) -> Vec<Loop> {
         let (x, far) = (CENTRE[0], self.ring + 30.0);
-        let mut list = vec![Loop { own: true, ..Loop::new(self.coast(), move |x, _, _| u8::from(x.abs() >= far)) }];
+        let mut list =
+            vec![Loop { own: true, ..Loop::new(self.coast(), move |x, _, _| Coast::beach_if(x.abs() >= far)) }];
         for &r in &self.banks[..self.banks.len() - 1] {
             let mut p = vec![[x + r, FRONT]];
             p.extend(half_circle(r, 26));

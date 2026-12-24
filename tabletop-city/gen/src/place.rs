@@ -136,7 +136,7 @@ pub trait Place {
     }
     /// What fills a level block; p is its outline, c its centre, d its distance from the middle of the map.
     fn block(&self, city: &mut City, cx: &Ctx, p: &[P2], c: P2, d: f64, cell: Cell) {
-        crate::ground::fill_block(city, cx, p, c, d);
+        crate::buildings::fill_block(city, cx, p, c, d);
     }
     /// What fills a sloping block, if this place has something of its own; `inner` is the outline inside the pavement.
     fn slope(&self, city: &mut City, cx: &Ctx, p: &[P2], inner: &[P2], gf: Slope, c: P2, d: f64) -> bool {
@@ -227,7 +227,7 @@ pub struct Ctx {
     pub facts: Facts,
     /// distance to the shore, positive on land
     pub d: Field,
-    /// kind of the nearest shore: 0 quay or meadow, 1 beach, 2 cliff
+    /// kind of the nearest shore, see `coast`
     pub t: Field,
     pub shores: Vec<Rc<Shore>>,
     pub flats: Vec<Flat>,
@@ -292,6 +292,10 @@ impl Ctx {
             river: None,
         }
     }
+    /// What the nearest shore is like.
+    pub fn coast(&self, x: f64, z: f64) -> Coast {
+        Coast::from_number(self.t.near(x, z))
+    }
     /// The relief of the open country, with beaches, cliffs and levelled spots.
     pub fn relief(&self, x: f64, z: f64) -> f64 {
         if self.river.is_some() {
@@ -300,12 +304,16 @@ impl Ctx {
         let (d, sea) = (self.d.at(x, z), self.facts.sea);
         let mut h = self.place.hill(x, z, d);
         if d < 90.0 {
-            let t = self.t.near(x, z);
             h = if d <= 0.0 {
                 sea - 1.0 + (d * 0.3).max(-11.0)
             } else {
-                let c = if t == 0.0 { 0.0 } else { smooth(0.0, if t == 2.0 { 26.0 } else { 58.0 }, d) - 1.0 };
-                h * smooth(0.0, 90.0, d) + c * -(sea + 0.4) * if t == 0.0 { 0.0 } else { 1.0 }
+                // beaches and cliffs come down to the water
+                let below = match self.coast(x, z) {
+                    Coast::Low => 0.0,
+                    Coast::Beach => smooth(0.0, 58.0, d) - 1.0,
+                    Coast::Cliff => smooth(0.0, 26.0, d) - 1.0,
+                };
+                h * smooth(0.0, 90.0, d) + below * -(sea + 0.4)
             };
         }
         for f in &self.flats {

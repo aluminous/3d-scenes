@@ -249,7 +249,7 @@ pub struct Relief {
     /// the pass road, and the quiet road to the dam
     pub pass: Line,
     pub glen: Line,
-    shelves: [Shelf; 2],
+    shelves: [NearLine; 2],
 }
 impl Relief {
     pub fn make(rng: &mut Rng, tuned: bool, ph: f64) -> Self {
@@ -285,7 +285,7 @@ impl Relief {
             false,
             10.0,
         ));
-        let shelves = [Shelf::new(&pass, SHELF), Shelf::new(&glen, SHELF)];
+        let shelves = [NearLine::new(&pass, SHELF), NearLine::new(&glen, SHELF)];
         Self { massif, river, lake, wall, pass, glen, shelves }
     }
     /// Height of the ground, for roads and for everything else.
@@ -319,16 +319,16 @@ impl Relief {
         near.1
     }
     /// 1 for the beach, 0 for the quays of the town and of the river, 2 for rocks.
-    pub fn shore_kind(&self, x: f64, z: f64) -> u8 {
+    pub fn shore_kind(&self, x: f64, z: f64) -> Coast {
         if x > 755.0 && x < 1240.0 && z > 290.0 && z < 480.0 {
-            return 1;
+            return Coast::Beach;
         }
         let lakefront = x > -800.0 && x < 725.0 && z > -20.0 && z < 480.0;
         let river = z <= -20.0 && z > -585.0 && (x - self.river_x(z)).abs() < 90.0;
         if lakefront || river {
-            0
+            Coast::Low
         } else {
-            2
+            Coast::Cliff
         }
     }
     /// Whether the town may spread to a spot: the top of the castle rock, and the valley floor between lake and gorge.

@@ -1,9 +1,11 @@
 //! Houses and towers: what is built on a lot, by its height, its shape and its neighbourhood.
 
 mod kinds;
+mod lots;
 mod roofs;
 
 use kinds::*;
+pub use lots::*;
 use roofs::*;
 
 use crate::prelude::*;
@@ -107,20 +109,26 @@ impl<'a> House<'a> {
 pub fn building(city: &mut City, lot: &[P2], h: f64, dens: f64, lod: u8) {
     step!("building");
     let o = House::new(&mut city.rng, lot, h, dens);
-    city.top(lot.to_vec(), h);
-    match lod {
+    let roof = match lod {
         0 => {
             let build = choose(&mut city.rng, &o);
             if lot.len() > 2 {
-                build(city, &o);
+                build(city, &o)
+            } else {
+                None
             }
         }
         1 => simple(city, &o),
         _ => blocks(city, &o),
+    };
+    if let Some(y) = roof {
+        city.top(lot.to_vec(), y);
     }
 }
 
-type Kind = fn(&mut City, &House);
+/// Builds a house and gives the height of its roof, which need not be what was wished for; `None` if the lot is too
+/// small to build on.
+type Kind = fn(&mut City, &House) -> Option<f64>;
 
 /// The kind of house that suits the height and the lot.
 fn choose(rng: &mut Rng, o: &House) -> Kind {
@@ -167,7 +175,7 @@ fn choose(rng: &mut Rng, o: &House) -> Kind {
 }
 
 /// Further out: one or two plain volumes and a plant room.
-fn simple(city: &mut City, o: &House) {
+fn simple(city: &mut City, o: &House) -> Option<f64> {
     let (b, rng) = (&mut city.b, &mut city.rng);
     let m = if o.dens > 0.4 {
         let layers = &[layer::GLASS, layer::GLASSDARK, layer::RIBBON, layer::PIERS, layer::GRID];
@@ -178,7 +186,7 @@ fn simple(city: &mut City, o: &House) {
     };
     let mut p = inset(o.lot, rng.range(1.0, 3.0));
     if p.len() < 3 {
-        return;
+        return None;
     }
     let mut y = 0.0;
     if o.h > 60.0 && rng.chance(0.6) {
@@ -189,9 +197,10 @@ fn simple(city: &mut City, o: &House) {
     }
     b.prism_top(&p, y, o.h, &m, &o.roof);
     plant_room(b, rng, &p, o.h, &m, &o.roof);
+    Some(o.h)
 }
 /// Far away: a few plain blocks.
-fn blocks(city: &mut City, o: &House) {
+fn blocks(city: &mut City, o: &House) -> Option<f64> {
     let (b, rng) = (&mut city.b, &mut city.rng);
     let layers = &[layer::GLASS, layer::RIBBON, layer::PIERS, layer::BRICK, layer::MASONRY, layer::PANEL];
     let m = o.look.mat(rng, layers, &[pal::STONE, pal::CONCRETE, pal::GLASS, pal::STUCCO]);
@@ -201,4 +210,5 @@ fn blocks(city: &mut City, o: &House) {
             b.prism_top(&q, 0.0, o.h * rng.range(0.6, 1.2), &m, &o.roof);
         }
     }
+    Some(o.h)
 }

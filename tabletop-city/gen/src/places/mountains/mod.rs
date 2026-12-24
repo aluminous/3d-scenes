@@ -14,7 +14,7 @@ mod water;
 use std::cell;
 
 use super::*;
-use crate::ground::fill_block;
+use crate::buildings::fill_block;
 use crate::lay::line_field;
 use relief::Relief;
 
@@ -154,7 +154,7 @@ impl Place for Mountains {
         let edge = vec![[-FAR, -FAR], [FAR, -FAR], [FAR, FAR], [-FAR, FAR]];
         let land = self.land.clone();
         vec![
-            Loop { step: 800.0, ..Loop::new(edge, |_, _, _| 2) },
+            Loop { step: 800.0, ..Loop::new(edge, |_, _, _| Coast::Cliff) },
             Loop::new(self.land.lake.clone(), move |x, z, _| land.shore_kind(x, z)),
         ]
     }

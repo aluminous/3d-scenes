@@ -38,7 +38,7 @@ function rowHouses(city, C, poly, gf, o = {}) {
       const g = axes(f(t - w / 2, 0.2), u), style = rng(), H = w / 2 * (dutch ? 1.18 : 0.86), flat = !o.pitch && style > (dutch ? 0.8 : 0.66);
       if (flat && !dutch) { B.roof(rect, y, m, { L: LAYER.GRAVEL, tint: rng.pick(PAL.roof), seed: 0, tone: 246 }, 0.9, 0.4); B.box(g(0, -0.25), u, w, 0.9, y - 0.3, y + 0.8, trim); }
       else { const e = dutch ? 0 : 0.45, P = (x, z, yy) => g(x, z, yy), R = w * 0.4925; for (const s of [-1, 1]) { const p = [P(s * (R + e), -e, y - e * 0.8), P(s * (R + e), d + e, y - e * 0.8), P(0, d + e, y + H), P(0, -e, y + H)]; if (s > 0) p.reverse(); B.quad(p[0], p[1], p[2], p[3], rt, s < 0 ? [0, 0, d / 2, w / 5] : [0, w / 5, d / 2, 0]); } for (const [z, s] of [[0, -1], [d, 1]]) { const p = [P(-R, z, y), P(R, z, y), P(0, z, y + H)]; if (s < 0) p.reverse(); B.quad(p[0], p[1], p[2], p[2], st, [0, 0, 1, 1], [g.v[0] * s, 0, g.v[1] * s]); } }
-      if (!fine) continue; const top = y + H;
+      if (!fine) continue; const top = y + (flat && !dutch ? 0.8 : H);
       if (dutch) { const slab = (hw, y1, y2, mm = m) => B.box(g(0, 0.05), u, hw * 2, 0.7, y1, y2, { ...mm, L: LAYER.STONE }), R = w * 0.49;
         if (style < 0.3) { const k = 4, dh = (H + 0.9) / k; for (let q = 0; q < k; q++) { slab(R * (1 - q / k * 0.9), y - 0.2 + q * dh, y - 0.2 + (q + 1) * dh); } }
         else if (style < 0.58) { slab(R, y - 0.2, y + 0.9); slab(R * 0.52, y + 0.9, top + 0.2); slab(R * 0.62, top + 0.2, top + 0.7, trim); slab(R * 0.3, top + 0.7, top + 1.3, trim); for (const s of [-1, 1]) B.box(g(s * R * 0.72, 0.02), u, R * 0.34, 0.5, y + 0.9, y + 1.9, trim); }

@@ -109,6 +109,14 @@ pub const fn metal(tint: Rgb, tone: f64) -> Mat {
     plain(tint).kind(kind::METAL).tone(tone)
 }
 
+/// Light concrete, for piers, posts and platforms.
+pub const fn concrete() -> Mat {
+    mat(layer::STONE, pal::CONCRETE[2]).tone(248.0)
+}
+pub const fn white_steel() -> Mat {
+    metal([214.0, 218.0, 220.0], 252.0)
+}
+
 impl Mat {
     pub const fn layer(self, layer: u8) -> Self {
         Self { layer, ..self }

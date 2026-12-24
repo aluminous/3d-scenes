@@ -10,11 +10,11 @@ pub fn plant_room(b: &mut Builder, rng: &mut Rng, p: &[P2], y: f64, m: &Mat, roo
     if r.w.min(r.d) <= 9.0 {
         return;
     }
-    let x = r.c[0] + r.u[0] * r.w * rng.range(-0.15, 0.15);
-    let z = r.c[1] + r.u[1] * r.w * rng.range(-0.15, 0.15);
+    let (along, across) = (rng.range(-0.15, 0.15) * r.w, rng.range(-0.15, 0.15) * r.d);
+    let c = Axes::new(r.c, r.u).at(along, across);
     let (w, d) = (r.w * rng.range(0.25, 0.45), r.d * rng.range(0.3, 0.5));
     let top = y + rng.range(2.5, 5.0);
-    b.cuboid_top([x, z], r.u, w, d, y, top, &m.layer(layer::LOUVER).tint(roof.tint), roof);
+    b.cuboid_top(c, r.u, w, d, y, top, &m.layer(layer::LOUVER).tint(roof.tint), roof);
 }
 
 /// A flat roof and the lift house on it.
@@ -159,9 +159,9 @@ pub fn chimneys(b: &mut Builder, rng: &mut Rng, p: &[P2], y: f64, m: &Mat, n: us
         b.cuboid(mix2(s, e, t), unit(s, e), 1.8, 1.0, y - 1.5, y + 2.2, &m.layer(layer::STONE));
     }
 }
-/// The low hipped roof that closes a rectangle q round the middle of r.
-pub fn hip(b: &mut Builder, q: &[P2], r: &Rect, y: f64, m: &Mat) {
-    step!("hip");
+/// The low hipped roof that closes a rectangle q round the middle of r. Gives the height of its ridge.
+pub fn hip(b: &mut Builder, q: &[P2], r: &Rect, y: f64, m: &Mat) -> f64 {
+    step!("hip", y);
     let (w, d) = (dist2(q[1], q[0]), dist2(q[2], q[1]));
     let mut e: Vec<P3> = q.iter().map(|q| up(*q, y)).collect();
     let mut u = r.u;
@@ -177,6 +177,7 @@ pub fn hip(b: &mut Builder, q: &[P2], r: &Rect, y: f64, m: &Mat) {
     b.quad_uv([e[3], e[2], k[1], k[0]], m, [0.0, 0.0, long, short]);
     b.quad_uv([e[2], e[1], k[1], k[1]], m, [0.0, 0.0, short * 2.0, short]);
     b.quad_uv([e[0], e[3], k[0], k[0]], m, [0.0, 0.0, short * 2.0, short]);
+    top
 }
 /// Three steps, a steep metal roof and a needle on top of a stone tower.
 pub fn crown(b: &mut Builder, rng: &mut Rng, p: &[P2], h: f64, m: &Mat) {

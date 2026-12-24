@@ -29,7 +29,7 @@ fn describe(city: &mut City, cx: &mut Ctx, tuned: bool, out: &mut Dump) {
         spots.push([r.range(-4000.0, 4000.0), r.range(-4500.0, 3500.0)]);
     }
     let l = &place.loops()[0];
-    out.say("case/shore", (&l.pts, spots.iter().map(|p| (l.kind)(p[0], p[1], 0.0)).collect::<Vec<_>>()));
+    out.say("case/shore", (&l.pts, spots.iter().map(|p| (l.kind)(p[0], p[1], 0.0) as u8).collect::<Vec<_>>()));
     let g = &place.grids()[0];
     out.say("case/grid", (g.a0, g.b0, &g.si, &g.sj));
     out.say("case/avenues", (0..20).map(|i| [(g.av_i)(i), (g.av_j)(i)]).collect::<Vec<_>>());
@@ -52,8 +52,8 @@ fn describe(city: &mut City, cx: &mut Ctx, tuned: bool, out: &mut Dump) {
 /// An island in the sea of the small cases.
 fn island(cx: &mut Ctx) {
     let mut r = Rng::new(5.0);
-    let land = Loop::new(blob([100.0, -100.0], [520.0, 380.0], 0.3, &mut r, 0.12, 40), |_, _, _| 0);
-    let (d, t, shores) = make_shore(&[land], Frame(-1352.0, -1352.0, 16.0, 170, 170));
+    let land = Loop::new(blob([100.0, -100.0], [520.0, 380.0], 0.3, &mut r, 0.12, 40), |_, _, _| Coast::Low);
+    let (d, t, shores) = make_shore(&[land], Frame { x0: -1352.0, z0: -1352.0, cell: 16.0, nx: 170, nz: 170 });
     (cx.d, cx.t) = (d, t);
     cx.shores = shores.into_iter().map(Rc::new).collect();
 }

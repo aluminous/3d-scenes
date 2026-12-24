@@ -66,9 +66,9 @@ pub fn lifted_at(p: &[P2], y: f64, step: f64) -> Path {
     Path::smooth(&p.iter().map(|q| [q[0], y, q[1]]).collect::<Vec<_>>(), false, step)
 }
 /// The course of a boat, round and round.
-pub fn lane(city: &mut City, kind: u8, p: &[P2], v: f64, s0: f64, scale: f64) {
+pub fn cruise(city: &mut City, kind: u8, p: &[P2], v: f64, s0: f64, scale: f64) {
     let path = Path::smooth(&flat3(p), true, 16.0);
-    city.lanes.push(Lane { kind, path, v, s0, scale });
+    city.cruises.push(Cruise { kind, path, v, s0, scale });
 }
 /// Sailing boats on n rounds within a rectangle x0, z0, x1, z1; they keep away from the circles x, z, r.
 pub fn sailing(city: &mut City, cx: &Ctx, n: usize, area: [f64; 4], avoid: &[P3]) {
@@ -96,7 +96,7 @@ pub fn sailing(city: &mut City, cx: &Ctx, n: usize, area: [f64; 4], avoid: &[P3]
         }
         let v = rng.range(2.2, 4.0) * if rng.chance(0.5) { 1.0 } else { -1.0 };
         let (s0, scale) = (rng.next() * 900.0, rng.range(0.9, 1.3));
-        lane(city, boat::SAILING_BOAT, &round, v, s0, scale);
+        cruise(city, boat::SAILING_BOAT, &round, v, s0, scale);
         left -= 1;
     }
 }

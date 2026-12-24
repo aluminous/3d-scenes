@@ -12,11 +12,11 @@ pub async fn open() -> (Gpu, String) {
     let instance = Instance::new(d);
     let adapter = instance.request_adapter(&Default::default()).await.expect("no graphics adapter");
     let required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-    let required_features = adapter.features() & Features::TIMESTAMP_QUERY;
+    let required_features = adapter.features() & (Features::TIMESTAMP_QUERY | Features::SHADER_EARLY_DEPTH_TEST);
     let wanted = DeviceDescriptor { required_limits, required_features, ..Default::default() };
     let (device, queue) = adapter.request_device(&wanted).await.expect("no graphics device");
     device.set_device_lost_callback(|why, message| eprintln!("the graphics device is gone ({why:?}): {message}"));
-    let timer = (!required_features.is_empty()).then(|| Timer::new(&device));
+    let timer = required_features.contains(Features::TIMESTAMP_QUERY).then(|| Timer::new(&device));
     (Gpu { device, queue, timer }, adapter.get_info().name)
 }
 

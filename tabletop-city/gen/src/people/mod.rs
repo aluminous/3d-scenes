@@ -59,6 +59,8 @@ pub struct People {
     /// numbers of the lines near the camera, and where the camera was when they were looked up
     active: Vec<usize>,
     woke: P3,
+    /// numbers of the lines in view
+    seen: Vec<usize>,
     /// how far away people are drawn
     reach: f64,
     frame: usize,
@@ -93,6 +95,7 @@ impl People {
             figures: folk.len() + walkers.iter().map(|w| GROUPS[w.group].members.len()).sum::<usize>(),
             sets: PeopleSets::new(),
             active: Vec::with_capacity(lines.len()),
+            seen: Vec::with_capacity(lines.len()),
             woke: [f64::INFINITY; 3],
             reach: 0.0,
             frame: 0,
@@ -113,7 +116,7 @@ impl People {
             self.wake(net, ways, traffic);
         }
         self.frame = self.frame.wrapping_add(1);
-        self.sets.restart();
+        self.seen.clear();
         for i in 0..self.active.len() {
             let w = self.active[i];
             let line = &mut self.lines[w];
@@ -127,10 +130,17 @@ impl People {
                 self.each(w, net, ways, traffic, |walker, town| walker.step(town, &tick));
             }
             if seen {
-                for &a in &self.lines[w].people {
-                    self.sets.add_walker(&self.walkers[a], &self.looks, eye, self.reach);
-                }
+                self.seen.push(w);
             }
+        }
+        self.list(eye);
+    }
+    /// Lists all who are in view. This comes after all have moved: somebody who changes to another line would be
+    /// missing for a moment if that one had been listed before.
+    fn list(&mut self, eye: &Eye) {
+        self.sets.restart();
+        for a in self.seen.iter().flat_map(|&w| &self.lines[w].people) {
+            self.sets.add_walker(&self.walkers[*a], &self.looks, eye, self.reach);
         }
         for f in &self.folk {
             self.sets.add_folk(f, &self.looks, eye, self.reach);

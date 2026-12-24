@@ -266,19 +266,19 @@ pub fn lay_blocks(city: &mut City, cx: &Ctx) {
     for (number, g) in cx.grids.iter().enumerate() {
         let mut done = HashSet::new();
         for (i, j) in g.cells() {
-            let Some(c) = g.c(i, j).filter(|&c| g.st[c] > 0) else { continue };
+            let Some(c) = g.cell_id(i, j).filter(|&c| g.state[c] != CellState::Open) else { continue };
             // merged cells are one block
-            if g.reg[c] == 0 || done.insert(g.reg[c]) {
+            if g.region[c] == 0 || done.insert(g.region[c]) {
                 lay_block(city, cx, g, Cell { g: number, i, j }, c);
             }
         }
     }
 }
 fn lay_block(city: &mut City, cx: &Ctx, g: &Grid, cell: Cell, number: usize) {
-    let id = g.reg[number];
+    let id = g.region[number];
     let site = g.special.iter().find(|s| id > 0 && s.id == id);
     let size = site.map(|s| [s.m, s.n]).or_else(|| g.span.get(&id).copied()).unwrap_or([1, 1]);
-    let p = outline(city, cx, g, cell, size, g.st[number] == 2);
+    let p = outline(city, cx, g, cell, size, g.state[number] == CellState::Cut);
     if p.len() < 3 {
         return;
     }
@@ -478,7 +478,7 @@ pub fn slope_block(city: &mut City, cx: &Ctx, p: &[P2], gf: Slope, c: P2, d: f64
         city.rng.range(330.0, 700.0)
     };
     let lots = subdivide(&inner, area, &mut city.rng);
-    let family = city.rng.int(0, 5);
+    city.rng.next(); // not used, but all that comes after depends on how many numbers were drawn
     for lot in lots {
         let lc = centroid(&lot);
         city.at(lc);
@@ -491,7 +491,7 @@ pub fn slope_block(city: &mut City, cx: &Ctx, p: &[P2], gf: Slope, c: P2, d: f64
                 city.g.cap(&inset(&lot, 0.6), 0.5, &grass);
             } else {
                 let front = cx.front(lc[0], lc[1]);
-                crate::ground::fill_lot(city, cx, &lot, lc, lod, family, front);
+                crate::buildings::fill_lot(city, cx, &lot, lc, lod, front);
             }
         });
     }

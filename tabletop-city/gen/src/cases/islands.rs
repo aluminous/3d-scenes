@@ -25,7 +25,8 @@ fn describe(city: &mut City, tuned: bool, out: &mut Dump) {
     let place = Islands::make(&mut city.rng, tuned);
     out.say("case/next", city.rng.next());
     let loops = place.loops();
-    let kinds = |l: &Loop| (0..200).map(|i| (l.kind)(i as f64 * 9.0, i as f64 * -7.0, i as f64 / 200.0)).collect();
+    let kinds =
+        |l: &Loop| (0..200).map(|i| (l.kind)(i as f64 * 9.0, i as f64 * -7.0, i as f64 / 200.0) as u8).collect();
     let rows: Vec<(Vec<P2>, Vec<u8>)> = loops.iter().map(|l| (l.pts.clone(), kinds(l))).collect();
     out.say("case/loops", rows);
     let mut grids = Vec::new();
@@ -69,8 +70,8 @@ fn lagoon(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
 fn beach(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
     let mut r = Rng::new(5.0);
     let outline = blob([300.0, -200.0], [900.0, 700.0], 0.4, &mut r, 0.3, 40);
-    let kind = |x: f64, _: f64, _: f64| u8::from(x > 100.0);
-    let (_, _, shores) = make_shore(&[Loop::new(outline, kind)], Frame(-4352.0, -4752.0, 16.0, 545, 545));
+    let kind = |x: f64, _: f64, _: f64| Coast::beach_if(x > 100.0);
+    let (_, _, shores) = make_shore(&[Loop::new(outline, kind)], crate::lay::WIDE);
     beach_life(city, cx, &shores[0], &|_, _| true, 11.0);
     beach_life(city, cx, &shores[0], &|_, z| z < 0.0, 15.0);
 }

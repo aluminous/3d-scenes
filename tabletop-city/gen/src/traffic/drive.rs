@@ -191,8 +191,8 @@ impl Traffic {
     fn follow(&mut self, c: usize, here: &Here, view: &View) -> (f64, f64) {
         let (v, gap, me) = (here.v, view.gap, &mut self.drivers[c]);
         let pull = me.pull as f64;
-        let mut a =
-            if v > view.limit { ((view.limit - v) * 1.8).max(-3.4) } else { pull * (1.0 - pow(v / view.limit, 4.0)) };
+        let u = v / view.limit;
+        let mut a = if v > view.limit { ((view.limit - v) * 1.8).max(-3.4) } else { pull * (1.0 - u * u * u * u) };
         if gap < 160.0 {
             let safe = 2.2 + (v * 1.05 + v * (v - view.v) / (2.0 * (pull * 2.8).sqrt())).max(0.0);
             let q = safe / gap.max(0.15);
@@ -269,11 +269,7 @@ impl Traffic {
         for (u, side) in [(net.left[t], 1.0), (net.right[t], -1.0)] {
             let Some(u) = some(u) else { continue };
             let y = x * net.len[u] as f64 / net.len[t] as f64;
-            let (mut behind, mut ahead) = (None, some(self.rows[u].first));
-            while let Some(o) = ahead.filter(|&o| self.s[o] as f64 <= y) {
-                behind = ahead;
-                ahead = some(self.drivers[o].ahead);
-            }
+            let (behind, ahead) = self.around(u, y);
             let before = ahead.map_or(1e9, |o| self.rear(o) - y);
             let after = behind.map_or(1e9, |o| y - l - self.s[o] as f64);
             let next_v = self.v[behind.unwrap_or(c)] as f64;
@@ -291,46 +287,60 @@ impl Traffic {
         }
     }
 
-    /// Passes on to the next track at the end of this one.
+    /// The vehicles before and after a spot on a track.
+    fn around(&self, t: usize, x: f64) -> (Option<usize>, Option<usize>) {
+        let (mut behind, mut ahead) = (None, some(self.rows[t].first));
+        while let Some(o) = ahead.filter(|&o| self.s[o] as f64 <= x) {
+            behind = ahead;
+            ahead = some(self.drivers[o].ahead);
+        }
+        (behind, ahead)
+    }
+
+    /// At the end of its track, a vehicle passes on to the next one or stops.
     fn go_on(&mut self, net: &RoadNet, c: usize) {
         while self.s[c] >= net.len[self.tr[c] as usize] {
-            let (u, len) = (self.tr[c] as usize, net.len[self.tr[c] as usize] as f64);
+            let t = self.tr[c] as usize;
             let may_enter = |k: &usize| net.gate[*k] == 0 || self.drivers[c].granted > 0;
             let Some(k) = some(self.drivers[c].next).filter(may_enter) else {
-                self.s[c] = (len - 0.01) as f32;
+                self.s[c] = (net.len[t] as f64 - 0.01) as f32;
                 self.v[c] = 0.0;
                 return;
             };
-            self.leave(c);
-            add(&mut self.s[c], -len);
-            let gone = std::mem::replace(&mut self.rows[u].gone, c as i32);
-            let other = some(gone).filter(|&w| w != c && self.drivers[w].left == u as i32);
-            let (me, trail) = (&mut self.drivers[c], &mut self.trail[c]);
-            trail.was = [u as i32, trail.was[0]];
-            if net.wrap[u] > 0 {
-                trail.was = [-1; 2];
-                me.since = 1e4;
+            self.pass(net, c, t, k);
+        }
+    }
+    /// Vehicle c passes on from track t to track k.
+    fn pass(&mut self, net: &RoadNet, c: usize, t: usize, k: usize) {
+        self.leave(c);
+        add(&mut self.s[c], -(net.len[t] as f64));
+        let gone = std::mem::replace(&mut self.rows[t].gone, c as i32);
+        let other = some(gone).filter(|&w| w != c && self.drivers[w].left == t as i32);
+        let (me, trail) = (&mut self.drivers[c], &mut self.trail[c]);
+        trail.was = [t as i32, trail.was[0]];
+        if net.wrap[t] > 0 {
+            trail.was = [-1; 2];
+            me.since = 1e4;
+        }
+        if net.gate[k] > 0 {
+            me.granted -= 1;
+            self.rows[k].due -= 1;
+        }
+        if net.lane[t] > 0 {
+            me.lead = number(other);
+            if net.lane[k] == 0 {
+                (me.left, me.way, me.since) = (t as i32, k as i32, self.s[c]);
             }
-            if net.gate[k] > 0 {
-                me.granted -= 1;
-                self.rows[k].due -= 1;
-            }
-            if net.lane[u] > 0 {
-                me.lead = number(other);
-                if net.lane[k] == 0 {
-                    (me.left, me.way, me.since) = (u as i32, k as i32, self.s[c]);
-                }
-            } else if net.lane[k] > 0 && net.gate[u] > 0 {
-                let promised = &mut self.rows[k].promised;
-                *promised = (*promised as f64 - self.l[c] as f64 - 2.0).max(0.0) as f32;
-            }
-            self.enter(c, k, None, some(self.rows[k].first));
-            if net.lane[k] > 0 {
-                self.choose(net, c);
-                self.wait[c] = 0.0;
-            } else {
-                self.drivers[c].next = net.next[k];
-            }
+        } else if net.lane[k] > 0 && net.gate[t] > 0 {
+            let promised = &mut self.rows[k].promised;
+            *promised = (*promised as f64 - self.l[c] as f64 - 2.0).max(0.0) as f32;
+        }
+        self.enter(c, k, None, some(self.rows[k].first));
+        if net.lane[k] > 0 {
+            self.choose(net, c);
+            self.wait[c] = 0.0;
+        } else {
+            self.drivers[c].next = net.next[k];
         }
     }
 

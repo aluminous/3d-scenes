@@ -76,7 +76,7 @@ pub fn beach_life(city: &mut City, cx: &Ctx, shore: &Shore, ok: &dyn Fn(f64, f64
         let i = next;
         next += 1;
         let p = shore.at(i, 0.0);
-        if shore.kind[i as usize] != 1 || !ok(p[0], p[1]) {
+        if shore.kind[i as usize] != Coast::Beach || !ok(p[0], p[1]) {
             continue;
         }
         left -= 1;

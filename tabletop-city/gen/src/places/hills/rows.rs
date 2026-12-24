@@ -175,12 +175,13 @@ impl House {
     }
     fn build(&self, city: &mut City, o: &Rows) {
         let City { b, rng, .. } = city;
-        let (y, top) = (self.y, self.y + self.rise);
+        let flat = self.style > 0.66 && !o.pitch && !o.dutch;
+        let (y, top) = (self.y, self.y + if flat { 0.8 } else { self.rise });
         self.walls(b);
-        if self.style > 0.66 && !o.pitch && !o.dutch {
+        if flat {
             let gravel = mat(layer::GRAVEL, rng.pick(pal::ROOF)).tone(246.0);
             b.roof_with(&self.plan, y, &self.wall, &gravel, 0.9, 0.4);
-            self.slab(b, [0.0, -0.25], [self.w, 0.9], [y - 0.3, y + 0.8], &self.trim);
+            self.slab(b, [0.0, -0.25], [self.w, 0.9], [y - 0.3, top], &self.trim);
         } else {
             self.gabled(b, if o.dutch { 0.0 } else { 0.45 });
         }

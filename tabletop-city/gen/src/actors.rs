@@ -229,13 +229,13 @@ fn boats(city: &City, cx: &Ctx, t: f64) -> Vec<Boat> {
         };
         return RIVER_BOATS.into_iter().enumerate().map(on_river).collect();
     }
-    let on_course = |(i, l): (usize, &Lane)| {
+    let on_course = |(i, l): (usize, &Cruise)| {
         let s = l.s0 + t * l.v;
         let (p, d, way) = (l.path.at(s), l.path.dir(s), sign(l.v));
         let wave = BOW.get(l.kind as usize).copied().unwrap_or_default() * (l.v.abs() / 5.0).min(1.0);
         Boat { kind: l.kind, p: [p[0], y(i), p[2]], d: [d[0] * way, 0.0, d[2] * way], scale: l.scale, wave }
     };
-    city.lanes.iter().enumerate().map(on_course).collect()
+    city.cruises.iter().enumerate().map(on_course).collect()
 }
 fn moored(b: &Moored, sea: f64) -> Placed {
     Placed::along([b.x, sea + 0.1, b.z], [cos(b.angle), 0.0, sin(b.angle)], b.scale, 0.0)

@@ -4,7 +4,7 @@ use crate::lay::{TOWN, WIDE};
 use crate::prelude::*;
 
 /// Points along a side of the raster of the town.
-const N: usize = TOWN.3;
+const N: usize = TOWN.nx;
 
 /// Marks where blocks lie, see `Ctx::built`, and gives the heights of the streets there.
 pub fn mark_blocks(cx: &mut Ctx) -> Field {
@@ -67,7 +67,8 @@ pub fn mark_quays(cx: &mut Ctx) {
             let p = s.at(i, 0.0);
             cx.place.quay(p[0], p[1])
         };
-        let quay = |i: usize| s.kind[i] == 0 && (town(i as i32, 48.0) || town(i as i32, 64.0) || asked(i as i32));
+        let quay =
+            |i: usize| s.kind[i] == Coast::Low && (town(i as i32, 48.0) || town(i as i32, 64.0) || asked(i as i32));
         s.quay = (0..s.n).map(|i| u8::from(quay(i))).collect();
         flip_short(&mut s.quay, 0, 7);
         flip_short(&mut s.quay, 1, 6);

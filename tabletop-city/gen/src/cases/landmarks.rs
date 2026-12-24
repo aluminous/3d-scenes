@@ -68,7 +68,7 @@ fn bridges(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
 /// An expressway and a railway over a river, streets and people.
 fn lines(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
     let mut r = Rng::new(41.0);
-    cx.d = Field::new(Frame(-2688.0, -3088.0, 16.0, 337, 337), 300.0);
+    cx.d = Field::new(crate::lay::TOWN, 300.0);
     cx.d.stamp([-400.0, -2400.0], [300.0, 1900.0], 300.0, |_| {});
     cx.d.a.iter_mut().for_each(|v| *v -= 70.0);
     for _ in 0..160 {

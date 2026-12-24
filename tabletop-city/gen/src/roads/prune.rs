@@ -9,9 +9,9 @@ use crate::walks::Roofs;
 pub fn prune_trees(city: &mut City, cx: &Ctx, net: &RoadNet, roofs: &Roofs) {
     step!("pruneTrees");
     clear_lanes(&mut city.trees, net);
-    let lines: Vec<(Shelf, f64, f64)> = [(&cx.road, 13.4, 2.8), (&cx.track, 5.8, 2.2)]
+    let lines: Vec<(NearLine, f64, f64)> = [(&cx.road, 13.4, 2.8), (&cx.track, 5.8, 2.2)]
         .into_iter()
-        .filter_map(|(line, w, deep)| Some((Shelf::new(line.as_ref()?, 30.0), w, deep)))
+        .filter_map(|(line, w, deep)| Some((NearLine::new(line.as_ref()?, 30.0), w, deep)))
         .collect();
     let City { trees, circles, lakes, .. } = city;
     for t in trees.iter_mut().filter(|t| !t.gone) {
@@ -19,7 +19,7 @@ pub fn prune_trees(city: &mut City, cx: &Ctx, net: &RoadNet, roofs: &Roofs) {
         let on_circle = |c: &[f64; 4]| hypot(c[0] - x, c[2] - z) < c[3] + 1.2 && (c[1] - y).abs() < 5.0;
         let in_lake = |p: &Pool| p.y.is_some_and(|q| (q - y).abs() < 3.0) && inside_any(&p.p, x, z);
         // it stands below a deck and is too tall for that
-        let through = |(shelf, w, deep): &(Shelf, f64, f64)| {
+        let through = |(shelf, w, deep): &(NearLine, f64, f64)| {
             shelf.at(x, z).is_some_and(|(d, top, _)| d < *w && y < top && y + 9.2 * t.s > top - deep)
         };
         t.gone = circles.iter().any(on_circle)
@@ -95,7 +95,7 @@ fn clear_crossings(trees: &mut [Tree], net: &RoadNet) {
         let free = c.measure(t.x, t.z)[0].abs() > c.half
             && zone(x, t.y(), z).is_none()
             && !(-1..2).any(|i| (-1..2).any(|j| wood.at(x + i as f64 * SIDE, z + j as f64 * SIDE).any(close)));
-        trees[i] = if free { Tree { x, z, ..t } } else { Tree { s: 0.0, gone: true, ..t } };
+        trees[i] = if free { Tree { x, z, ..t } } else { Tree { gone: true, ..t } };
     }
 }
 

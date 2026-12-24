@@ -83,17 +83,17 @@ function fillBlock(city, C, poly, c, d) {
   const lod = d < 1750 ? 0 : d < 2800 ? 1 : 2, front = C.front ? C.front(c[0], c[1]) : c[1] > 420 ? 0.72 : 1;
   const inner = inset(poly, lod < 2 ? 3.4 : 1); if (inner.length < 3) return;
   const area = lod === 2 ? 3400 : lod === 1 ? 1700 : D > 0.55 ? rng.range(1100, 2300) : D > 0.28 ? rng.range(620, 1300) : rng.range(420, 900);
-  const lots = subdivide(inner, area, rng); const family = rng.int(0, 5);
+  const lots = subdivide(inner, area, rng); rng();     // not used, but all that comes after depends on how many numbers were drawn
   for (let lot of lots) {
     const lc = centroid(lot); B.at(lc[0], lc[1]); G.at(lc[0], lc[1]);
     if (d < 3400 && blocked(lot, 2)) { if (lod === 0) { G.cap(inset(lot, 0.6), 0.5, city.mats.mGrass); const n = rng.int(2, 5); for (let i = 0; i < n; i++) { const o = obb(lot), x = lc[0] + rng.range(-0.4, 0.4) * o.w, z = lc[1] + rng.range(-0.4, 0.4) * o.d; if (insidePoly(lot, x, z) && C.hway.dist(x, z) > 18 && C.rail.dist(x, z) > 10) city.tree(x, z, rng.range(0.7, 1.2)); } } continue; }
-    fillLot(city, C, lot, lc, lod, family, front);
+    fillLot(city, C, lot, lc, lod, front);
   }
 }
-function fillLot(city, C, lot, lc, lod, family, front) {
+function fillLot(city, C, lot, lc, lod, front) {
   const { rng, dens } = C, dl = clamp(dens(lc[0], lc[1]) + rng.range(-0.08, 0.08), 0, 1);
   let h = (13 + 26 * rng() ** 1.4 + 205 * dl ** 1.7 * rng.range(0.32, 1.15)) * front; if (rng.chance(0.045) && dl > 0.12) h *= rng.range(1.35, 1.8); h = Math.min(h, 250);
   if (lod === 0 && rng.chance(0.05)) { pocketGreen(city, C, lot); return; }
-  building(city, C, lot, h, dl, lod, family);
+  building(city, C, lot, h, dl, lod);
 }
 function pocketGreen(city, C, lot) { const { rng } = C, q = inset(lot, 1.5); if (q.length < 3) return; city.G.cap(q, 0.5, city.mats.mGrass); const o = obb(q), c = centroid(q), n = Math.round(polyArea(q) / 90); for (let i = 0; i < n; i++) { const x = c[0] + rng.range(-0.5, 0.5) * o.w, z = c[1] + rng.range(-0.5, 0.5) * o.d; if (insidePoly(q, x, z)) city.tree(x, z, rng.range(0.7, 1.35)); } }

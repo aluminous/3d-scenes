@@ -147,7 +147,7 @@ impl Roofs {
         for i in i - 1..=i + 1 {
             for j in j - 1..=j + 1 {
                 for t in self.tree_cells.list([i, j]).map(|i| &self.trees[i]) {
-                    if hypot(t.x - x, t.z - z) < 4.4 * t.s {
+                    if !t.gone && hypot(t.x - x, t.z - z) < 4.4 * t.s {
                         y = y.max(t.y() + 9.6 * t.s);
                     }
                 }

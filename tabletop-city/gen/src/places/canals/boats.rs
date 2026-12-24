@@ -2,7 +2,7 @@
 
 use super::station::ISLE;
 use super::town::*;
-use crate::places::lane;
+use crate::places::cruise;
 use crate::prelude::*;
 
 impl Town {
@@ -20,7 +20,7 @@ impl Town {
             }
             let (len, n) = (PI * r + 2.4 * r, 4 + t);
             for i in 0..n {
-                lane(city, 6, &course, 4.2, i as f64 * len / n as f64, 0.95);
+                cruise(city, 6, &course, 4.2, i as f64 * len / n as f64, 0.95);
             }
         }
     }
@@ -39,7 +39,7 @@ impl Town {
         let (x, z) = (self.wall + 26.0, FRONT + 60.0);
         course.extend([[x, z], [self.wall * 0.6, 640.0], [-self.wall * 0.6, 640.0], [-x, z]]);
         for s0 in [0.0, 1700.0] {
-            lane(city, 2, &course, 6.0, s0, 0.8);
+            cruise(city, 2, &course, 6.0, s0, 0.8);
         }
     }
 }
@@ -85,11 +85,11 @@ pub fn harbour_boats(city: &mut City, cx: &Ctx) {
         [2500.0, 1010.0],
         [3800.0, 1330.0],
     ];
-    lane(city, 0, &FERRY, 7.0, 0.0, 1.0);
-    lane(city, 0, &FERRY_EAST, 7.0, 200.0, 1.0);
-    lane(city, 1, &COASTER, 5.0, 900.0, 1.0);
-    lane(city, 1, &COASTER_WEST, 5.5, 3100.0, 1.0);
-    lane(city, 3, &CONTAINERS, 4.5, 900.0, 1.0);
+    cruise(city, 0, &FERRY, 7.0, 0.0, 1.0);
+    cruise(city, 0, &FERRY_EAST, 7.0, 200.0, 1.0);
+    cruise(city, 1, &COASTER, 5.0, 900.0, 1.0);
+    cruise(city, 1, &COASTER_WEST, 5.5, 3100.0, 1.0);
+    cruise(city, 3, &CONTAINERS, 4.5, 900.0, 1.0);
     if let Some(l) = near_shore(cx, 700.0, 1040.0) {
         let shore = &cx.shores[l.s];
         let (n, p) = (shore.normal(l.i), shore.at(l.i, -23.0));

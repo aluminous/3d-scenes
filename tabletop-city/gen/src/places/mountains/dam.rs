@@ -120,8 +120,8 @@ fn crest(b: &mut Builder, wall: &Wall) {
     }
     for d in every(14.0, line.len - 8.0, 24.0) {
         let [x, y, z] = line.at(d);
-        b.beam([x, y, z], [x, y + 6.4, z], 0.26, &steel_w());
-        b.cuboid([x, z], wall.f.u, 1.5, 0.6, y + 6.2, y + 6.6, &steel_w().flag(flag::HEAD));
+        b.beam([x, y, z], [x, y + 6.4, z], 0.26, &white_steel());
+        b.cuboid([x, z], wall.f.u, 1.5, 0.6, y + 6.2, y + 6.6, &white_steel().flag(flag::HEAD));
     }
 }
 /// A round intake tower on the lake side, with a gangway to the crest.
@@ -178,7 +178,7 @@ fn spillway(b: &mut Builder, rng: &mut Rng, wall: &Wall, foot: f64, number: usiz
 /// Stilling basin and turbine hall at the foot.
 fn works(city: &mut City, cx: &Ctx, wall: &Wall, foot: f64) {
     let (f, o) = (&wall.f, wall.dry(0.0, 1.0) + 58.0);
-    let p: Vec<P2> = ngon([0.0; 2], 58.0, 40.0, 30).iter().map(|q| f.at(q[0], o + q[1])).collect();
+    let p = f.oval([0.0, o], 58.0, 40.0, 30);
     let (b, rim) = (&mut city.b, grow(&p, 3.0));
     b.walls(&rim, foot - 6.0, foot + 1.6, &concrete());
     b.ring(&rim, &p, foot + 1.6, &concrete().tone(253.0));

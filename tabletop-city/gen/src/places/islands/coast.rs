@@ -89,7 +89,7 @@ fn boats(city: &mut City, cx: &Ctx, islet: Option<P2>) {
         marina(city, cx, c, n, 4, 60.0, 170.0);
     }
     for (kind, course, v, s0) in COURSES {
-        lane(city, kind, course, v, s0, 1.0);
+        cruise(city, kind, course, v, s0, 1.0);
     }
     let mut avoid = vec![[ROCK[0], ROCK[1], 130.0], [-250.0, 180.0, 150.0], [150.0, 900.0, 190.0]];
     avoid.extend(islet.map(|c| [c[0], c[1], 150.0]));

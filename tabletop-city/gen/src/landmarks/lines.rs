@@ -93,7 +93,7 @@ fn footing(city: &City, path: &Path, d: f64, stand: &Stand) -> Option<Footing> {
 /// Columns and the beam they carry.
 fn bent(city: &mut City, cx: &Ctx, path: &Path, d: f64, at: &Footing, stand: &Stand, wet: bool) {
     step!("bent");
-    let stone = conc();
+    let stone = concrete();
     let (p, t) = (path.at(d + at.shift), path.dir(d + at.shift));
     let f = Axes::new([p[0], p[2]], [t[0], t[2]]);
     let wide = match at.beside.len() {
@@ -122,7 +122,7 @@ fn carry(city: &mut City, cx: &Ctx, path: &Path, d: f64, stand: &Stand) {
     }
     bent(city, cx, path, d, &Footing { shift: 0.0, beside: vec![0.0] }, stand, true);
     let [long, wide, top] = stand.foot;
-    city.b.prism(&rect_poly([p[0], p[2]], [t[0], t[2]], long, wide), -9.0, top, &conc());
+    city.b.prism(&rect_poly([p[0], p[2]], [t[0], t[2]], long, wide), -9.0, top, &concrete());
 }
 /// Cross-section of a low wall along a line, `side` metres beside its middle.
 fn parapet(side: f64, half: f64, h: f64) -> [P2; 4] {
@@ -132,7 +132,7 @@ fn parapet(side: f64, half: f64, h: f64) -> [P2; 4] {
 /// The expressway on its columns. `skip` tells where something else carries it: point and distance along it.
 pub fn expressway(city: &mut City, cx: &Ctx, path: &Line, skip: &dyn Fn(P3, f64) -> bool) {
     step!("expressway");
-    let stone = conc();
+    let stone = concrete();
     let deck = [[-13.0, -1.6], [-6.0, -2.8], [6.0, -2.8], [13.0, -1.6], [13.0, 0.0], [-13.0, 0.0]];
     city.b.chunked(path, &deck, &stone, 40);
     let road = mat(layer::ASPHALT, tint::ASPHALT).seed(12.0).kind(kind::HIGHWAY).tone(228.0);
@@ -159,7 +159,7 @@ pub fn expressway(city: &mut City, cx: &Ctx, path: &Line, skip: &dyn Fn(P3, f64)
 }
 /// Lamps on both sides of the expressway that reach out over its lanes.
 fn road_lamps(b: &mut Builder, p: P3, u: P2) {
-    let (f, steel) = (Axes::new([p[0], p[2]], u), steel_w());
+    let (f, steel) = (Axes::new([p[0], p[2]], u), white_steel());
     for s in [-1.0, 1.0] {
         let post = |h: f64| f.up(0.0, 12.6 * s, p[1] + h);
         b.beam(post(0.0), post(9.0), 0.28, &steel);
@@ -170,7 +170,7 @@ fn road_lamps(b: &mut Builder, p: P3, u: P2) {
 /// The railway on its columns.
 pub fn railway(city: &mut City, cx: &Ctx, path: &Line, skip: &dyn Fn(f64) -> bool) {
     step!("railway");
-    let stone = conc();
+    let stone = concrete();
     let deck = [[-5.6, -1.2], [-3.0, -2.2], [3.0, -2.2], [5.6, -1.2], [5.6, 0.0], [-5.6, 0.0]];
     city.b.chunked(path, &deck, &stone, 40);
     let ballast = mat(layer::GRAVEL, [150.0, 140.0, 128.0]).seed(5.0).kind(kind::RAIL).tone(226.0);
@@ -224,7 +224,7 @@ pub fn pick_stations(cx: &Ctx, path: &Line, n: usize, clear: &dyn Fn(P3, f64) ->
 /// long in 22 bays.
 pub fn station(city: &mut City, cx: &Ctx, path: &Line, d: f64, len: f64, n: usize) {
     step!("station");
-    let (stone, paving, road) = (conc(), city.mats.walk, city.on_streets());
+    let (stone, paving, road) = (concrete(), city.mats.walk, city.on_streets());
     let bay = len / n as f64;
     for i in 0..n {
         let s = d - len / 2.0 + i as f64 * len / n as f64;
@@ -237,7 +237,7 @@ pub fn station(city: &mut City, cx: &Ctx, path: &Line, d: f64, len: f64, n: usiz
             // the posts stand on the ground, but not on a road
             let post = [platform[0] - t[2] * side * 2.8, platform[1] + t[0] * side * 2.8];
             let blocked = road.hit(post[0], post[1], 0.8, p[1] - 2.0);
-            let foot = if blocked { p[1] - 1.0 } else { cx.ground(platform[0], platform[1]) };
+            let foot = if blocked { p[1] - 1.0 } else { cx.ground(post[0], post[1]) };
             b.beam(up(post, foot), up(post, p[1] + 3.6), 0.8, &stone);
         }
     }

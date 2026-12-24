@@ -144,8 +144,8 @@ pub fn bowstring(city: &mut City, path: &Line, s0: f64, s1: f64) -> Span {
     for s in [s0, s0 + len] {
         let (p, d) = (path.at(s), path.dir(s));
         let (c, u) = ([p[0], p[2]], unit([0.0, 0.0], [d[0], d[2]]));
-        b.at(p[0], p[2]).cuboid(c, u, 9.0, 36.0, sea - 5.0, p[1] - 3.0, &conc());
-        b.prism(&chamfer(&rect_poly(c, u, 17.0, 48.0), 0.3), sea - 5.0, sea + 1.6, &conc());
+        b.at(p[0], p[2]).cuboid(c, u, 9.0, 36.0, sea - 5.0, p[1] - 3.0, &concrete());
+        b.prism(&chamfer(&rect_poly(c, u, 17.0, 48.0), 0.3), sea - 5.0, sea + 1.6, &concrete());
     }
     road.deck(b, &[[-9.0, -4.6], [9.0, -4.6], [14.4, -1.8], [-14.4, -1.8]], &white);
     let mid = (s0 + s1) / 2.0;

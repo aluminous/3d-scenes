@@ -162,7 +162,7 @@ impl Town {
         }
         if away > 16.0 && city.rng.chance(0.62) {
             let tint = city.rng.pick(&LOT);
-            city.lots.push(Lot { p: up(on_arc(r - s * 2.0, m + 4.4 / r), 0.03), u, tint });
+            city.parked_cars.push(ParkedCar { p: up(on_arc(r - s * 2.0, m + 4.4 / r), 0.03), u, tint });
         }
         if away > 22.0 && mooring && city.rng.chance(0.62) {
             let (c, out) = (on_arc(r + s * 3.4, m), [cos(m) * s, -sin(m) * s]);

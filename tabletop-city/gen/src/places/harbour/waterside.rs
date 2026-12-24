@@ -12,7 +12,7 @@ pub fn finger_piers(city: &mut City, _cx: &Ctx, shore: &Shore, at: &[i32], len: 
 }
 /// A long hall on piles, with ferries alongside; a runs out to sea.
 fn finger_pier(city: &mut City, f: Axes, len: f64, wide: f64) {
-    let (sea, con) = (city.sea, conc());
+    let (sea, con) = (city.sea, concrete());
     city.at(f.at(len / 2.0, 0.0));
     let p = f.rect(-3.0, len, -wide / 2.0, wide / 2.0);
     city.b.walls(&p, -1.4, 0.7, &con);

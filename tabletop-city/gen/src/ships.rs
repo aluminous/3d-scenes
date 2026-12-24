@@ -103,13 +103,17 @@ fn ferry(b: &mut Builder) {
 /// A river freighter with containers, one or two on top of each other.
 fn freighter(b: &mut Builder) {
     const Y: f64 = 2.4;
-    const PAINTS: [Rgb; 4] = [[176.0, 62.0, 44.0], [40.0, 98.0, 150.0], [214.0, 158.0, 52.0], [92.0, 126.0, 96.0]];
+    const PAINTS: [Mat; 4] = [
+        plain([176.0, 62.0, 44.0]),
+        plain([40.0, 98.0, 150.0]).flag(flag::BLUE),
+        plain([214.0, 158.0, 52.0]),
+        plain([92.0, 126.0, 96.0]),
+    ];
     Hull::small(58.0, 11.0).build(b, [0.86, 0.96], -0.6, Y, &plain([150.0, 60.0, 44.0]).tone(246.0), &DECK);
     for i in 0..6 {
         for j in 0..2 {
             for k in 0..1 + (i * 7 + j) % 2 {
-                let flag = if (i + j) % 3 == 0 { flag::BLUE } else { flag::NONE };
-                let paint = plain(PAINTS[(i + j * 2 + k) % 4]).flag(flag).tone(244.0);
+                let paint = PAINTS[(i + j * 2 + k) % PAINTS.len()].tone(244.0);
                 let (c, y) = ([-12.0 + i as f64 * 6.3, j as f64 * 4.2 - 2.1], Y + k as f64 * 2.6);
                 b.cuboid(c, AHEAD, 5.9, 3.8, y, y + 2.5, &paint);
             }
@@ -204,11 +208,19 @@ fn cabins(b: &mut Builder, y: f64) {
         }
         // walls between the balconies
         for k in 0..40 {
+            let x = -98.0 + k as f64 * 4.6;
+            let Some(edge) = half_width(&p, x) else { continue };
             for s in [-1.0, 1.0] {
-                b.cuboid([-98.0 + k as f64 * 4.6, s * 14.1], AHEAD, 0.3, 1.2, y, y + 2.2, &WHITE);
+                b.cuboid([x, s * (edge - 0.65)], AHEAD, 0.3, 1.2, y, y + 2.2, &WHITE);
             }
         }
     }
+}
+/// How far a deck reaches to each side at x; nothing before its stern and beyond its bow.
+fn half_width(deck: &[P2], x: f64) -> Option<f64> {
+    let i = deck.iter().position(|q| q[0] >= x)?;
+    let ([x0, z0], [x1, z1]) = (*deck.get(i.checked_sub(1)?)?, deck[i]);
+    Some(-lerp(z0, z1, (x - x0) / (x1 - x0)))
 }
 
 /// A sailing boat under way, or moored, with a bare mast and its sail under a cover.
@@ -224,18 +236,19 @@ fn sailing_boat(b: &mut Builder, moored: bool) {
     if moored {
         b.beam([0.4, 2.55, 0.0], [-4.6, 2.55, 0.0], 0.42, &BLUE);
     } else {
-        sail(b, [-4.7, 0.5], 2.5, [0.62, 14.2], 0.9);
-        sail(b, [0.9, 5.3], 2.0, [0.8, 12.6], -0.8);
+        sail(b, [[-4.7, 2.5], [0.5, 2.5]], [0.62, 14.2], 0.9);
+        sail(b, [[0.9, 2.0], [5.3, 1.4]], [0.8, 12.6], -0.8);
     }
 }
-/// A sail that can be seen from both sides: x of the two ends of its foot, height of the foot, x and height of its top.
-fn sail(b: &mut Builder, foot: P2, y: f64, top: P2, bulge: f64) {
+/// A sail that can be seen from both sides: x and height of the two ends of its foot and of its top.
+fn sail(b: &mut Builder, foot: [P2; 2], top: P2, bulge: f64) {
     const UP: usize = 5;
     const ALONG: usize = 3;
     let at = |i: usize, j: usize| {
         let (u, v) = (i as f64 / UP as f64, j as f64 / ALONG as f64);
-        let [from, to] = foot.map(|x| lerp(x, top[0], u));
-        [lerp(from, to, v), lerp(y, top[1], u), sin(PI * v) * (1.0 - u) * bulge]
+        let [from, to] = foot.map(|p| lerp(p[0], top[0], u));
+        let y = lerp(lerp(foot[0][1], foot[1][1], v), top[1], u);
+        [lerp(from, to, v), y, sin(PI * v) * (1.0 - u) * bulge]
     };
     for i in 0..UP {
         for j in 0..ALONG {

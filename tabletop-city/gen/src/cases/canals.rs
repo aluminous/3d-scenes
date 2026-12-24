@@ -30,7 +30,7 @@ fn place(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
         .loops()
         .into_iter()
         .map(|l| {
-            let kinds: Vec<u8> = spots[..200].iter().map(|p| (l.kind)(p[0] * 0.4, p[1] * 0.4, 0.5)).collect();
+            let kinds: Vec<u8> = spots[..200].iter().map(|p| (l.kind)(p[0] * 0.4, p[1] * 0.4, 0.5) as u8).collect();
             (l.pts, l.step, l.own, kinds)
         })
         .collect();
@@ -123,7 +123,7 @@ fn landmarks(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
         p.iter_mut().flatten().for_each(|v| *v += r.range(-6.0, 6.0));
         let c = centroid(&p);
         let wish = Wish { tall: Some(1.2), ..Wish::default() };
-        let site = Site { kind: "church", i: 0, j: 0, m: 1, n: 1, id: 1, c, wish, h: None, side: 0 };
+        let site = Site { kind: "church", i: 0, j: 0, m: 1, n: 1, id: 1, c, wish, h: None };
         let plot = Plot { p: &p, c, site: (i % 3 == 0).then_some(&site), gf: None };
         if i % 2 == 0 {
             church(city, cx, &plot);

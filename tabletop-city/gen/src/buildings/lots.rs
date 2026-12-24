@@ -1,6 +1,6 @@
 //! How blocks and lots are filled with houses.
 
-use crate::buildings::building;
+use super::building;
 use crate::prelude::*;
 
 /// Fills a level block with houses: outline, centre, distance from the middle of the map.
@@ -28,7 +28,7 @@ pub fn fill_block(city: &mut City, cx: &Ctx, p: &[P2], c: P2, d: f64) {
         _ => rng.range(420.0, 900.0),
     };
     let lots = subdivide(&inner, area, rng);
-    let family = rng.int(0, 5);
+    rng.next(); // not used, but all that comes after depends on how many numbers were drawn
     for lot in &lots {
         let c = centroid(lot);
         city.at(c);
@@ -37,7 +37,7 @@ pub fn fill_block(city: &mut City, cx: &Ctx, p: &[P2], c: P2, d: f64) {
                 verge(city, cx, lot, c);
             }
         } else {
-            fill_lot(city, cx, lot, c, lod, family, front);
+            fill_lot(city, cx, lot, c, lod, front);
         }
     }
 }
@@ -54,10 +54,8 @@ fn verge(city: &mut City, cx: &Ctx, lot: &[P2], c: P2) {
         }
     }
 }
-/// Fills one lot; `front` lowers houses near the shore. `_family` is a number that all lots of a block have in common;
-/// nothing depends on it.
-#[allow(clippy::too_many_arguments)]
-pub fn fill_lot(city: &mut City, cx: &Ctx, lot: &[P2], c: P2, lod: u8, _family: i32, front: f64) {
+/// Fills one lot; `front` lowers houses near the shore.
+pub fn fill_lot(city: &mut City, cx: &Ctx, lot: &[P2], c: P2, lod: u8, front: f64) {
     step!("fillLot");
     let rng = &mut city.rng;
     let dens = clamp(cx.dens(c[0], c[1]) + rng.range(-0.08, 0.08), 0.0, 1.0);

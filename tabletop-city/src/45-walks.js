@@ -8,7 +8,7 @@ function roofIndex(city) {
   city.wetAt = (x, y, z) => { for (const p of pools.get(Math.floor(x / K) * 8192 + Math.floor(z / K)) || none) if (Math.abs((p.y || 0.62) - y) < 2.5 && insideAny(p, x, z)) return true; return false; };
   // tops of the tree crowns
   const Q = 10, crowns = new Map(); for (const t of city.trees) { const k = Math.floor(t[0] / Q) * 8192 + Math.floor(t[1] / Q); (crowns.get(k) || crowns.set(k, []).get(k)).push(t); }
-  city.crownAt = (x, z) => { let y = 0; const i = Math.floor(x / Q), j = Math.floor(z / Q); for (let u = -1; u < 2; u++) for (let v = -1; v < 2; v++) for (const t of crowns.get((i + u) * 8192 + j + v) || none) if (Math.hypot(t[0] - x, t[1] - z) < 4.4 * t[2]) y = Math.max(y, (t[5] ?? 0.3) + 9.6 * t[2]); return y; };
+  city.crownAt = (x, z) => { let y = 0; const i = Math.floor(x / Q), j = Math.floor(z / Q); for (let u = -1; u < 2; u++) for (let v = -1; v < 2; v++) for (const t of crowns.get((i + u) * 8192 + j + v) || none) if (!t.gone && Math.hypot(t[0] - x, t[1] - z) < 4.4 * t[2]) y = Math.max(y, (t[5] ?? 0.3) + 9.6 * t[2]); return y; };
   // turrets, spires and bridge towers rise above the roofs known so far: take their height from the walls as drawn
   const c6 = 6, hw = 1900, n6 = Math.ceil(2 * hw / c6), hi = new Float32Array(n6 * n6).fill(-1e3), lo = new Float32Array(n6 * n6).fill(1e3), tall = new Float32Array(n6 * n6);
   for (const b of city.B.chunks.values()) { const p = b.pos; for (let i = 0, k = 0; i < b.n; i++, k += 3) { const x = ((p[k] + hw) / c6) | 0, z = ((p[k + 2] + hw + 250) / c6) | 0; if (x < 0 || z < 0 || x >= n6 || z >= n6) continue; const j = x * n6 + z, y = p[k + 1]; if (y > hi[j]) hi[j] = y; if (y < lo[j]) lo[j] = y; } }

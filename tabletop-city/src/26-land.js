@@ -23,7 +23,7 @@ function bedRoads(city, net, ways, coarse = 1) {
   if (!T.length) return; for (const [h, e] of [[soft, 6], [card, 7]]) for (let pass = 0; pass < 14; pass++) { let left = 0; for (const t of T) { const d = t[3] * h[t[0]] + t[4] * h[t[1]] + t[5] * h[t[2]] - t[e]; if (d <= 0.004) continue; left++; const k = pass > 11 ? 0 : d / (t[3] * t[3] + t[4] * t[4] + t[5] * t[5]); for (let i = 0; i < 3; i++) h[t[i]] -= k ? k * t[3 + i] : d; } if (!left) break; }
   land.bed = { soft, card };
   // trees there go down with the ground; those left standing above a lowered step are dropped
-  city.trees = city.trees.filter(t => { const s = t[5] === undefined ? 0 : under(t[0], t[1]); if (!s) return true; const h = high(was); if (Math.abs(t[5] - h) > 1.6) return true; if (s === 1 && level(high(card)) !== level(h)) return false; t[5] -= h - high(soft); return true; });
+  city.trees = city.trees.filter(t => { const s = t[5] === undefined ? 0 : under(t[0], t[1]); if (!s) return true; const h = high(was); if (Math.abs(t[5] - h) > 1.6) return true; if (s === 1 && level(high(card)) !== level(h)) return !(t.gone = true); t[5] -= h - high(soft); return true; });
 }
 // the relief of a place, in both looks
 function landMeshes(city, coarse = 1) {

@@ -210,15 +210,15 @@ impl Dump {
             .iter()
             .map(|h| json!({ "path": line_data(&h.path), "lanes": h.lanes, "w": h.w, "n": h.n }))
             .collect();
-        let lanes: Vec<_> = c
-            .lanes
+        let cruises: Vec<_> = c
+            .cruises
             .iter()
             .map(|l| json!({ "kind": l.kind, "path": line_data(&l.path), "v": l.v, "s0": l.s0, "scale": l.scale }))
             .collect();
         let v = json!({
-            "sea": c.sea, "trains": c.trains, "stations": c.stations, "circles": c.circles, "beacons": c.beacons,
-            "beacons2": c.beacons2, "tops": c.tops, "ponds": c.ponds, "lakes": c.lakes, "streets": c.streets,
-            "walks": c.walks, "lots": c.lots, "views": c.views, "highways": highways, "bores": c.bores, "lanes": lanes,
+            "sea": c.sea, "trains": c.trains, "stations": c.stations, "circles": c.circles, "tops": c.tops,
+            "ponds": c.ponds, "lakes": c.lakes, "streets": c.streets, "walks": c.walks, "lots": c.parked_cars,
+            "views": c.views, "highways": highways, "bores": c.bores, "lanes": cruises,
             "moored": c.moored, "wheel": c.wheel, "turbines": c.turbines, "mills": c.mills,
         });
         self.json.insert(format!("{name}/city"), v);
@@ -258,8 +258,8 @@ impl Dump {
         for (i, g) in cx.grids.iter().enumerate() {
             self.put(format!("{name}/grid{i}/p"), &g.p.iter().flatten().copied().collect::<Vec<f64>>());
             self.put(format!("{name}/grid{i}/h"), &g.h);
-            self.put(format!("{name}/grid{i}/st"), &g.st.iter().map(|v| *v as i32).collect::<Vec<_>>());
-            self.put(format!("{name}/grid{i}/reg"), &g.reg);
+            self.put(format!("{name}/grid{i}/st"), &g.state.iter().map(|v| *v as i32).collect::<Vec<_>>());
+            self.put(format!("{name}/grid{i}/reg"), &g.region);
         }
     }
 
@@ -279,14 +279,12 @@ impl Dump {
         c.trains = of(v, "trains");
         c.stations = of(v, "stations");
         c.circles = of(v, "circles");
-        c.beacons = of(v, "beacons");
-        c.beacons2 = of(v, "beacons2");
         c.tops = of(v, "tops");
         c.ponds = of(v, "ponds");
         c.lakes = of(v, "lakes");
         c.streets = of(v, "streets");
         c.walks = of(v, "walks");
-        c.lots = of(v, "lots");
+        c.parked_cars = of(v, "lots");
         c.views = of(v, "views");
         c.bores = of(v, "bores");
         c.moored = of(v, "moored");
@@ -298,9 +296,9 @@ impl Dump {
             .iter()
             .map(|h| Highway { path: line(&h["path"]).unwrap(), lanes: of(h, "lanes"), w: of(h, "w"), n: of(h, "n") })
             .collect();
-        c.lanes = list("lanes")
+        c.cruises = list("lanes")
             .iter()
-            .map(|l| Lane {
+            .map(|l| Cruise {
                 kind: of(l, "kind"),
                 path: line(&l["path"]).unwrap(),
                 v: of(l, "v"),
@@ -750,7 +748,7 @@ pub fn case(name: &str, seed: f64, out: &mut Dump) -> bool {
     let Some((_, run)) = crate::cases::all().into_iter().find(|c| c.0 == name) else { return false };
     let mut city = City::new(PlaceId::River, seed, Rng::new(seed + 100.0));
     let mut cx = Ctx::new(Rc::new(Plain(Facts::default())));
-    let far = Frame(-4352.0, -4752.0, 2176.0, 5, 5);
+    let far = Frame { x0: -4352.0, z0: -4752.0, cell: 2176.0, nx: 5, nz: 5 };
     cx.d = Field::new(far, 300.0);
     cx.t = Field::new(far, 0.0);
     run(&mut city, &mut cx, out);

@@ -29,7 +29,7 @@ pub fn furnish(city: &mut City, cx: &Ctx, net: &mut RoadNet, ways: &Ways, roofs:
     crew.signals();
     crew.along_streets();
     crew.along_ways();
-    crew.lots(&city.lots);
+    crew.lots(&city.parked_cars);
     let Crew { kit, stops, pads, .. } = crew;
     for p in &pads {
         city.g.at(p[0][0], p[0][1]).cap(p, PAD, &city.mats.walk);
@@ -50,8 +50,7 @@ fn thin_trees(trees: &mut [Tree], cells: &Cells, ways: &Ways) {
         }
         let way = ways.nearest([t.x, t.y() + 0.2, t.z], 3.0, None);
         if way.is_some_and(|b| b.d < ways.w[b.w].w + 0.7) {
-            // without a size its crown no longer hides anything either
-            trees[i] = Tree { gone: true, s: 0.0, ..t };
+            trees[i].gone = true;
         }
     }
 }
@@ -78,7 +77,7 @@ impl Crew<'_> {
         self.kit.folk.push(Folk { p, h, gait: if sits { -1.0 } else { 0.0 }, look, size });
     }
     /// Cars that the places park themselves: along the canals, at the airport.
-    fn lots(&mut self, lots: &[Lot]) {
+    fn lots(&mut self, lots: &[ParkedCar]) {
         for lot in lots {
             let ([x, y, z], [ux, uz]) = (lot.p, lot.u);
             let k = if self.rng.chance(0.5) { 1.0 } else { -1.0 };

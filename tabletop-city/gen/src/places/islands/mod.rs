@@ -230,15 +230,15 @@ impl Islands {
         let mut loops = Vec::new();
         for &t in towns {
             let pts = blob(t.oval.c, t.oval.r, t.oval.turn, rng, 0.075, 34);
-            loops.push(Loop::new(pts, move |_, _, q| u8::from(t.sandy(q))));
+            loops.push(Loop::new(pts, move |_, _, q| Coast::beach_if(t.sandy(q))));
         }
-        loops.push(Loop::new(airport::outline(), |_, _, _| 0));
+        loops.push(Loop::new(airport::outline(), |_, _, _| Coast::Low));
         for &w in wild {
             let pts = blob(w.oval.c, w.oval.r, w.oval.turn, rng, 0.16, 30);
             let cliff = move |x: f64, z: f64| w.h > 60.0 && noise2(x / 260.0 + seed, z / 260.0) > 0.6;
-            loops.push(Loop::new(pts, move |x, z, _| if cliff(x, z) { 2 } else { 1 }));
+            loops.push(Loop::new(pts, move |x, z, _| if cliff(x, z) { Coast::Cliff } else { Coast::Beach }));
         }
-        loops.push(Loop::new(blob(ROCK, [74.0, 52.0], 0.4, rng, 0.12, 18), |_, _, _| 2));
+        loops.push(Loop::new(blob(ROCK, [74.0, 52.0], 0.4, rng, 0.12, 18), |_, _, _| Coast::Cliff));
         loops
     }
 }
@@ -372,10 +372,11 @@ impl Place for Islands {
 fn airport_road(city: &mut City, cx: &Ctx, road: &Line) {
     let f = airport::axes();
     expressway(city, cx, road, &|_, _| false);
-    car_park(city, &Axes::new(f.at(-250.0, HALF_WIDE - 78.0), f.u), 1.2);
+    let [a, b] = airport::CAR_PARK;
+    car_park(city, &Axes::new(f.at(a, b), f.u), 1.2);
     // no parked cars where the road comes down to the ground
-    let low = Shelf::new(road, 20.0);
-    city.lots.retain(|l| {
+    let low = NearLine::new(road, 20.0);
+    city.parked_cars.retain(|l| {
         let [x, y, z] = l.p;
         low.at(x, z).is_none_or(|(d, h, _)| d > 14.0 || y > h || h - 2.8 > y + 2.0)
     });

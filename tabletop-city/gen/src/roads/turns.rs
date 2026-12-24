@@ -86,16 +86,15 @@ impl Layout<'_> {
         let (i, o) = (&net.arms[a], &net.arms[b]);
         let (e, f) = (&net.edges[i.edge], &net.edges[o.edge]);
         let (p, q) = (self.tracks.end(from), self.tracks.start(to));
+        let (u, v) = (e.offsets(i.end == 0)[l], f.offsets(o.end == 1)[k]);
         let curve = match self.turn {
             Some(turn) => Curve::round(&p, &q, turn, &self.ground),
             None => {
-                let (u, v) = (e.offsets(i.end == 0)[l], f.offsets(o.end == 1)[k]);
                 let room = [(i.w - u).min(o.w - v), (i.w + u).min(o.w + v)];
                 Curve::between(&p, &q, matches!(turn, Turn::Right | Turn::Back), room, &self.ground)
             }
         };
-        let lat = [-lanes_for(e.one != 0, e.av, e.w)[l], lanes_for(f.one != 0, f.av, f.w)[k]];
-        Way { a, b, from, to, turn, lat, curve }
+        Way { a, b, from, to, turn, lat: [-u, v], curve }
     }
 }
 

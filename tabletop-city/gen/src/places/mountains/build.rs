@@ -215,7 +215,7 @@ impl Mountains {
     /// Boats and bathers.
     pub fn lake(&self, city: &mut City, cx: &Ctx) {
         for (kind, v, s0, course) in ROUNDS {
-            lane(city, kind, course, v, s0, 1.0);
+            cruise(city, kind, course, v, s0, 1.0);
         }
         marina(city, cx, [560.0, 560.0], [0.1, -1.0], 3, 58.0, 170.0);
         sailing(city, cx, 30, [-1700.0, 560.0, 2000.0, 1800.0], &[[560.0, 560.0, 150.0]]);

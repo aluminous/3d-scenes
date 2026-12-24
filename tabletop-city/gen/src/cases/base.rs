@@ -126,16 +126,16 @@ fn shore(_: &mut City, _: &mut Ctx, out: &mut Dump) {
     let loops = [
         Loop::new(a, |x, z, t| {
             if x > 700.0 {
-                1
+                Coast::Beach
             } else if z < -500.0 && t > 0.2 {
-                2
+                Coast::Cliff
             } else {
-                0
+                Coast::Low
             }
         }),
-        Loop::new(b, |_, _, _| 1),
+        Loop::new(b, |_, _, _| Coast::Beach),
     ];
-    let (d, t, shores) = make_shore(&loops, Frame(-4352.0, -4752.0, 16.0, 545, 545));
+    let (d, t, shores) = make_shore(&loops, crate::lay::WIDE);
     out.put("case/d", &d.a);
     out.put("case/t", &t.a);
     let mut o = Vec::new();

@@ -85,7 +85,7 @@ fn portal(city: &mut City, cx: &Ctx, road: &Stretch, s: f64, [w, h]: P2, m: &Mat
     let b = city.b.at(p[0], p[2]);
     if cx.d.at(p[0], p[2]) < 4.0 {
         let pier = chamfer(&rect_poly([p[0], p[2]], [d[0], d[2]], 26.0, 52.0), 0.3);
-        b.prism(&pier, city.sea - 5.0, -1.5, &conc());
+        b.prism(&pier, city.sea - 5.0, -1.5, &concrete());
     }
     for o in [-w - 2.6, w + 2.6] {
         let head = road.side_at(s, o * 0.9, h);
@@ -102,7 +102,7 @@ fn main_cable(road: &Stretch, [t0, t1]: P2, top: f64, s: f64) -> f64 {
     if s <= t0 {
         climb((s - road.s0) / (t0 - road.s0))
     } else if s >= t1 {
-        climb((road.s1 - s) / (road.s1 - t1))
+        climb((road.s1 - s).max(0.0) / (road.s1 - t1))
     } else {
         let mid = (t0 + t1) / 2.0;
         let (low, q) = (road.path.at(mid)[1] + 5.0, (s - mid) / ((t1 - t0) / 2.0));
@@ -130,7 +130,7 @@ impl Leaf {
         const N: usize = 34;
         let (h, p) = (self.h, road.path.at(self.s));
         b.at(p[0], p[2]);
-        b.prism(&ngon([p[0], p[2]], 17.0, 17.0, 20), self.foot, -1.6, &conc());
+        b.prism(&ngon([p[0], p[2]], 17.0, 17.0, 20), self.foot, -1.6, &concrete());
         for k in [-1.0, 1.0] {
             for i in 0..N {
                 let y = |i: usize| lerp(self.foot + 2.0, h, i as f64 / N as f64);
@@ -168,7 +168,7 @@ pub fn stayed(city: &mut City, _cx: &Ctx, path: &Line, s0: f64, s1: f64, h: f64,
     for (s, out) in towers.into_iter().zip([-1.0, 1.0]) {
         let tower = Leaf { s, foot: city.sea - 4.0, h };
         tower.build(b, &road, &white);
-        tower.stays(b, &road, out * (s - s0 - 10.0), w + 0.6, &white);
+        tower.stays(b, &road, out * ((s - s0).min(s1 - s) - 10.0), w + 0.6, &white);
         tower.stays(b, &road, -out * (l * 0.26 - 4.0), w + 0.6, &white);
     }
     road.deck(b, &[[-9.0, -5.0], [9.0, -5.0], [14.2, -1.8], [-14.2, -1.8]], &white);

@@ -129,7 +129,16 @@ fn leg(b: &mut Builder, right: u8, z: f64) {
     tube(b.buf(), &thigh, 6, &part(LEGS).flag(THIGH + right));
     tube(b.buf(), &shin, 6, &part(SHINS).flag(SHIN + right));
     let (heel, toe) = (-0.075, 0.18);
-    b.cuboid([(heel + toe) / 2.0, z], [1.0, 0.0], toe - heel, 0.095, 0.0, 0.085, &part(SHOES).flag(SHIN + right));
+    let shoe = [toe - heel, 0.095, 0.085];
+    block(b, [(heel + toe) / 2.0, z], shoe, 0.0, &part(SHOES).flag(SHIN + right));
+}
+/// A box on the ground that is part of a leg: its middle, its length, width and height, and how far ahead the hip lies.
+fn block(b: &mut Builder, at: P2, [length, width, height]: P3, hip: f32, m: &Mat) {
+    let i0 = b.buf().v.len();
+    b.cuboid(at, [1.0, 0.0], length, width, 0.0, height, m);
+    for v in &mut b.buf().v[i0..] {
+        v.uv[0] = hip;
+    }
 }
 /// Upper arm, forearm and hand on side s.
 fn arm(b: &mut Buf, right: u8, s: f64) {
@@ -193,11 +202,7 @@ pub fn dog() -> Buf {
             b.cuboid([0.72, s * 0.11], [1.0, 0.0], 0.06, 0.09, 1.74, 1.9, &coat);
         }
         for (x, s, limb) in [(0.46, -1.0, 0), (0.46, 1.0, 1), (-0.58, 1.0, 0), (-0.58, -1.0, 1)] {
-            let i0 = b.buf().v.len();
-            b.cuboid([x, s * 0.12], [1.0, 0.0], 0.13, 0.11, 0.0, 1.0, &coat.flag(THIGH + limb));
-            for v in &mut b.buf().v[i0..] {
-                v.uv[0] = x as f32;
-            }
+            block(b, [x, s * 0.12], [0.13, 0.11, 1.0], x as f32, &coat.flag(THIGH + limb));
         }
     })
 }

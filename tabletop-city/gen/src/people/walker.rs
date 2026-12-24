@@ -2,7 +2,7 @@
 
 use super::clothes::LOOKS;
 use super::crossing::{free, Crossing};
-use super::groups::{ALONE, GROUPS, WITH_DOG};
+use super::groups::{ALONE, GROUPS, TURNS, WITH_DOG};
 use super::lines::Line;
 use super::{narrow, wide};
 use crate::prelude::*;
@@ -414,8 +414,7 @@ impl Walker {
         self.h = narrow([0, 1].map(|i| h[i] + (to[i] - h[i]) * tick.heading * slowly));
         self.phase = (self.phase as f64 + l * 4.05 / self.size as f64) as f32;
         if self.phase > 1000.0 {
-            // whole turns
-            self.phase = (self.phase as f64 - (1000.0 - 1000.0 % TAU)) as f32;
+            self.phase = (self.phase as f64 - TURNS * TAU) as f32;
         }
         self.gait = (self.gait as f64 + ((v / USUAL).min(1.25) - self.gait as f64) * tick.heading) as f32;
     }

@@ -199,5 +199,5 @@ fn mast(b: &mut Builder, cx: &Ctx, f: &Axes, y: f64) {
         }
     }
     b.beam(f.up(0.0, -6.4, y), f.up(0.0, 6.4, y), 1.3, &steel);
-    b.prism(&rect_poly(f.o, f.u, 11.0, 11.0), g - 3.0, g + 0.8, &conc());
+    b.prism(&rect_poly(f.o, f.u, 11.0, 11.0), g - 3.0, g + 0.8, &concrete());
 }

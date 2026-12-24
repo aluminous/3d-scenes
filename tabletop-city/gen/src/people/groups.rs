@@ -40,7 +40,21 @@ pub const GROUPS: [Group; 5] = [
 /// Numbers of the first and the last one of the list.
 pub const ALONE: usize = 0;
 pub const WITH_DOG: usize = 4;
+/// How fast the steps of a dog are, compared with those of its owner.
+pub const DOG_STEPS: f64 = 2.2;
+/// After so many turns of the first in a group, all the others and dogs have made whole turns too, so that the phase
+/// can go back by that much without anybody's legs jumping.
+pub const TURNS: f64 = 150.0;
 
 const fn first(side: f64) -> Member {
     Member { side, ahead: 0.0, size: 1.0, number: 0, steps: 1.0 }
+}
+
+#[test]
+fn turns_are_whole_for_everybody() {
+    let members = GROUPS.iter().flat_map(|g| g.members).map(|m| m.steps);
+    for steps in members.chain([DOG_STEPS]) {
+        let turns = steps * TURNS;
+        assert!((turns - turns.round()).abs() < 1e-9, "{steps} steps");
+    }
 }

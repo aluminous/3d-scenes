@@ -41,7 +41,7 @@ fn place(city: &mut City, _: &mut Ctx, out: &mut Dump) {
     for (i, tuned) in [true, false, false].into_iter().enumerate() {
         let place = crate::places::make(PlaceId::Mountains, &mut city.rng, tuned);
         let mut cx = Ctx::new(place.clone());
-        let far = Frame(-4352.0, -4752.0, 2176.0, 5, 5);
+        let far = Frame { x0: -4352.0, z0: -4752.0, cell: 2176.0, nx: 5, nz: 5 };
         cx.d = Field::new(far, 300.0);
         cx.t = Field::new(far, 0.0);
         place.lines(city, &mut cx);
@@ -56,7 +56,7 @@ fn place(city: &mut City, _: &mut Ctx, out: &mut Dump) {
         }
         out.put(format!("case/spots{i}"), &spots);
         for (k, l) in place.loops().into_iter().enumerate() {
-            let kinds: Vec<u8> = l.pts.iter().map(|p| (l.kind)(p[0], p[1], 0.0)).collect();
+            let kinds: Vec<u8> = l.pts.iter().map(|p| (l.kind)(p[0], p[1], 0.0) as u8).collect();
             out.say(format!("case/loop{i}.{k}"), (l.pts, kinds, l.step));
         }
         for (k, g) in place.grids().into_iter().enumerate() {
@@ -117,7 +117,7 @@ fn houses(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
     }
     lookout(city, cx, [200.0, 300.0], 0.7);
     lookout(city, cx, [-500.0, 100.0], -2.2);
-    let mut built = Field::new(Frame(-2688.0, -3088.0, 16.0, 337, 337), 0.0);
+    let mut built = Field::new(crate::lay::TOWN, 0.0);
     for (i, v) in built.a.iter_mut().enumerate() {
         *v = if i % 7 < 2 { 1.0 } else { 0.0 };
     }
@@ -166,10 +166,10 @@ fn roads(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
 
 /// The landmarks, on blocks of many shapes, with the water now on one side and now on the other.
 fn sights(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
-    let far = Frame(-4352.0, -4752.0, 16.0, 545, 545);
+    let far = crate::lay::WIDE;
     cx.d = Field::new(far, 0.0);
-    for i in 0..far.3 * far.4 {
-        let (x, z) = (far.0 + (i % far.3) as f64 * far.2, far.1 + (i / far.3) as f64 * far.2);
+    for i in 0..far.nx * far.nz {
+        let (x, z) = (far.x0 + (i % far.nx) as f64 * far.cell, far.z0 + (i / far.nx) as f64 * far.cell);
         cx.d.a[i] = (100.0 * sin(x / 150.0) + 80.0 * cos(z / 170.0)) as f32;
     }
     let mut r = Rng::new(31.0);
@@ -187,7 +187,7 @@ fn sights(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
         if i % 2 == 0 {
             (wish.gate, wish.az) = (Some(0.95 + i as f64), Some(0.5));
         }
-        let site = Site { kind: "citadel", i: 0, j: 0, m: 2, n: 2, id: 0, c: plans[1].1, wish, h: None, side: 0 };
+        let site = Site { kind: "citadel", i: 0, j: 0, m: 2, n: 2, id: 0, c: plans[1].1, wish, h: None };
         let ((p, c), none) = (plot(0), None);
         hotel(city, cx, &Plot { p, c, site: none, gf: None });
         let (p, c) = plot(1);

@@ -31,6 +31,10 @@ impl Axes {
     pub fn rect(&self, a0: f64, a1: f64, b0: f64, b1: f64) -> Vec<P2> {
         orient(vec![self.at(a0, b0), self.at(a1, b0), self.at(a1, b1), self.at(a0, b1)])
     }
+    /// An oval of n points round the spot c on these axes; its half axes lie along and across.
+    pub fn oval(&self, c: P2, along: f64, across: f64, n: usize) -> Vec<P2> {
+        ngon(c, along, across, n).into_iter().map(|q| self.at(q[0], q[1])).collect()
+    }
 }
 
 /// Shifts a colour at random by up to `a`, 14 as a rule.
@@ -52,12 +56,6 @@ pub fn chamfer(p: &[P2], k: f64) -> Vec<P2> {
     }
     o
 }
-pub fn conc() -> Mat {
-    mat(layer::STONE, pal::CONCRETE[2]).tone(248.0)
-}
-pub fn steel_w() -> Mat {
-    metal([214.0, 218.0, 220.0], 252.0)
-}
 
 impl Builder {
     /// Shop windows on the ground floor, with a canopy; y is 5.6 as a rule.
@@ -75,9 +73,9 @@ impl Builder {
         self.ring(&q, &scale_poly(p, 0.985), y + t, &k);
         self.under(&q, y, &k);
     }
-    /// A gabled roof on a rectangle; the ridge runs along `dir`.
+    /// A gabled roof on a rectangle; the ridge runs along `dir`. Gives the height of the ridge.
     #[allow(clippy::too_many_arguments)]
-    pub fn gable(&mut self, c: P2, dir: P2, w: f64, d: f64, u: P2, y: f64, m: &Mat, roof: &Mat) {
+    pub fn gable(&mut self, c: P2, dir: P2, w: f64, d: f64, u: P2, y: f64, m: &Mat, roof: &Mat) -> f64 {
         let along = (dir[0] * u[0] + dir[1] * u[1]).abs() > 0.5;
         let v = [-u[1], u[0]];
         let (a, b) = if along { (u, v) } else { (v, [-u[0], -u[1]]) };
@@ -99,6 +97,7 @@ impl Builder {
             self.quad_n([q[0], q[1], q[2], q[2]], &stone, UNIT_UV, n);
             self.quad_n([q[1], q[0], q[2], q[2]], &stone, UNIT_UV, n);
         }
+        y + h
     }
     /// Three or four corners that face `out`, whichever way round they are given.
     pub fn face(&mut self, p: &[P3], out: P3, m: &Mat) {
@@ -237,12 +236,12 @@ pub fn near_shore(cx: &Ctx, x: f64, z: f64) -> Option<Landing> {
 }
 
 /// Looks up how far a spot is from a long line, how high the line runs there, and which of its points comes next.
-pub struct Shelf {
+pub struct NearLine {
     path: Line,
     reach: f64,
     cells: HashMap<[i32; 2], Vec<usize>>,
 }
-impl Shelf {
+impl NearLine {
     const K: f64 = 64.0;
     pub fn new(path: &Line, reach: f64) -> Self {
         let mut cells: HashMap<[i32; 2], Vec<usize>> = HashMap::new();
@@ -452,9 +451,10 @@ pub fn unseen(city: &mut City, f: impl FnOnce(&mut City)) {
         city.ponds.len(),
         city.lakes.len(),
         city.walks.len(),
-        city.lots.len(),
+        city.parked_cars.len(),
         city.streets.len(),
         city.moored.len(),
+        city.beacons.len(),
     ];
     let b = std::mem::replace(&mut city.b, Builder::new(640.0));
     let g = std::mem::replace(&mut city.g, Builder::new(1280.0));
@@ -466,13 +466,14 @@ pub fn unseen(city: &mut City, f: impl FnOnce(&mut City)) {
     city.ponds.truncate(had[2]);
     city.lakes.truncate(had[3]);
     city.walks.truncate(had[4]);
-    city.lots.truncate(had[5]);
+    city.parked_cars.truncate(had[5]);
     city.streets.truncate(had[6]);
     city.moored.truncate(had[7]);
+    city.beacons.truncate(had[8]);
 }
 /// Runs a piece of the generator that knows only level ground, and lifts all it makes to height h.
 pub fn at_level(city: &mut City, h: f64, f: impl FnOnce(&mut City)) {
-    let (t0, p0, q0) = (city.trees.len(), city.tops.len(), city.ponds.len());
+    let (t0, p0, q0, l0) = (city.trees.len(), city.tops.len(), city.ponds.len(), city.beacons.len());
     let (views, wheel): (Vec<String>, _) = (city.views.keys().cloned().collect(), city.wheel.is_some());
     city.b.level(h);
     city.g.level(h);
@@ -496,6 +497,9 @@ pub fn at_level(city: &mut City, h: f64, f: impl FnOnce(&mut City)) {
     }
     for p in &mut city.ponds[q0..] {
         p.y = Some(p.y() + h);
+    }
+    for light in &mut city.beacons[l0..] {
+        light[1] += h;
     }
     if let (false, Some(w)) = (wheel, &mut city.wheel) {
         w.c[1] += h;

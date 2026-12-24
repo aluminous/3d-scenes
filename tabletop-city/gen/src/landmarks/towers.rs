@@ -23,7 +23,7 @@ pub fn tower(city: &mut City, cx: &Ctx, plot: &Plot) {
     works.mast(b);
     b.cuboid_top(c, [0.94, 0.34], 34.0, 34.0, 0.4, 8.0, &mat(layer::RIBBON, pal::WHITE[1]).seed(5.0), &GARDEN);
     b.prism(&ngon(c, 12.0, 12.0, 30), 8.0, 12.0, &WHITE.tone(250.0));
-    city.beacons = vec![up(c, Observation::TOP + 64.0)];
+    city.beacons.push(up(c, Observation::TOP + 64.0));
     city.view("tower", "Observation tower", up(c, 105.0), 0.55, 0.3, 480.0);
 }
 /// The observation tower while it is built.
@@ -127,7 +127,7 @@ pub fn crown(city: &mut City, _cx: &Ctx, plot: &Plot) {
         }
     }
     works.bell(&mut city.b);
-    city.beacons2.push(up(r.c, 346.0));
+    city.beacons.push(up(r.c, 346.0));
     city.view("downtown", "Downtown", up(r.c, 95.0), -0.5, 0.33, 620.0);
 }
 /// The stone skyscraper while it is built.
@@ -246,7 +246,7 @@ pub fn trio(city: &mut City, _cx: &Ctx, plot: &Plot) {
             glazed_bridge(&mut city.b, spots[i], spots[j], radius * 1.2, *y);
         }
     }
-    city.beacons2.push(up(spots[0], 336.0));
+    city.beacons.push(up(spots[0], towers[0].1)); // on the roof of the tallest
     city.view("downtown", "Downtown", up(r.c, 95.0), -0.5, 0.33, 620.0);
 }
 /// A roof that slopes: its height at the centre c, and the direction in which it rises.
@@ -340,7 +340,7 @@ pub fn twist(city: &mut City, _cx: &Ctx, plot: &Plot) {
     for p in top {
         b.beam(up(p, HEIGHT), up(mix2(p, r.c, 0.5), HEIGHT + 20.0), 0.7, &fin);
     }
-    city.top(outline(0.0), 230.0);
+    city.top(outline(0.0), HEIGHT);
 }
 
 /// A tower with gardens on its steps and a cone of floating rings on top.
@@ -369,7 +369,7 @@ pub fn halo(city: &mut City, _cx: &Ctx, plot: &Plot) {
         foot = top;
     }
     floating_rings(&mut city.b, r.c, radius);
-    city.beacons2.push(up(r.c, 330.0));
+    city.beacons.push(up(r.c, 330.0));
 }
 /// Rings that get smaller as they rise, and the ribs that hold them on a needle.
 fn floating_rings(b: &mut Builder, c: P2, radius: f64) {

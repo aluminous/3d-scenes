@@ -48,7 +48,7 @@ fn hills(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
             let (t, d, h, sl) = (q.next(), q.range(0.0, 60.0), q.range(0.0, 120.0), q.range(0.0, 0.3));
             o.extend([place.hill(x, z, 0.0), place.dens(x / 4.0, z / 4.0), place.front(x, z)]);
             o.extend([place.wood(x, z, h, sl, d), place.pine(x, z, h), place.field(x, z, h, sl, d)]);
-            o.extend(loops.iter().map(|l| (l.kind)(x, z, t) as f64));
+            o.extend(loops.iter().map(|l| (l.kind)(x, z, t) as u8 as f64));
             o.extend((g.map)(x, z));
             o.push(f64::from((g.inside)(x / 2.0, z / 2.0)));
             o.extend([cx.hway.dist(x / 2.0, z / 2.0), cx.rail.dist(x / 2.0, z / 2.0)]);

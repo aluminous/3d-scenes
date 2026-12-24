@@ -106,8 +106,6 @@ pub struct Site {
     pub wish: Wish,
     /// height, if it was levelled
     pub h: Option<f64>,
-    /// river city: the bank it lies on
-    pub side: i32,
 }
 impl Site {
     /// Outlines of large merged blocks may be concave: cap them with `cap_any`.
@@ -140,6 +138,17 @@ pub struct Quay {
     pub all: bool,
 }
 
+/// What a cell of a street grid holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellState {
+    /// nothing: open country or water
+    Open,
+    /// a block, or a part of one
+    Built,
+    /// a block that the shore cuts into
+    Cut,
+}
+
 /// A street grid. Crossings are level, streets are ramps between them.
 #[derive(Clone)]
 pub struct Grid {
@@ -156,15 +165,14 @@ pub struct Grid {
     /// half widths of the streets
     pub wi: Vec<f64>,
     pub wj: Vec<f64>,
-    /// cells: 0 open, 1 built, 2 built and cut by the shore
-    pub st: Vec<i8>,
-    /// merged blocks have a number in common
-    pub reg: Vec<i32>,
+    /// cells, and the number that those of a merged block have in common, or 0
+    pub state: Vec<CellState>,
+    pub region: Vec<i32>,
     pub special: Vec<Site>,
     /// size of merged blocks that are not special
     pub span: HashMap<i32, [i32; 2]>,
     /// heights of levelled nodes
-    pub lv: HashMap<usize, f64>,
+    pub levels: HashMap<usize, f64>,
 }
 
 impl Grid {
@@ -193,11 +201,11 @@ impl Grid {
             wj: av_j.iter().map(width).collect(),
             av_i,
             av_j,
-            st: vec![0; ni * nj],
-            reg: vec![0; ni * nj],
+            state: vec![CellState::Open; ni * nj],
+            region: vec![0; ni * nj],
             special: Vec::new(),
             span: HashMap::new(),
-            lv: HashMap::new(),
+            levels: HashMap::new(),
             plan,
         }
     }
@@ -212,26 +220,30 @@ impl Grid {
         (0..ni).flat_map(move |i| (0..nj).map(move |j| (i, j)))
     }
     /// Number of a node.
-    pub fn k(&self, i: i32, j: i32) -> usize {
+    pub fn node_id(&self, i: i32, j: i32) -> usize {
         (i * (self.nj + 1) + j) as usize
     }
     pub fn node(&self, i: i32, j: i32) -> P2 {
-        self.p[self.k(i, j)]
+        self.p[self.node_id(i, j)]
     }
     pub fn height(&self, i: i32, j: i32) -> f64 {
-        self.h[self.k(i, j)] as f64
+        self.h[self.node_id(i, j)] as f64
     }
     /// Number of a cell, if there is one.
-    pub fn c(&self, i: i32, j: i32) -> Option<usize> {
+    pub fn cell_id(&self, i: i32, j: i32) -> Option<usize> {
         (i >= 0 && j >= 0 && i < self.ni && j < self.nj).then(|| (i * self.nj + j) as usize)
     }
     pub fn built(&self, i: i32, j: i32) -> bool {
-        self.c(i, j).is_some_and(|c| self.st[c] > 0)
+        self.cell_id(i, j).is_some_and(|c| self.state[c] != CellState::Open)
+    }
+    /// Whether a whole block lies in a cell that is not merged with others or kept for something.
+    pub fn is_free(&self, c: usize) -> bool {
+        self.state[c] == CellState::Built && self.region[c] == 0
     }
     /// Whether two cells belong to the same merged block.
     pub fn same(&self, a: [i32; 2], b: [i32; 2]) -> bool {
-        match (self.c(a[0], a[1]), self.c(b[0], b[1])) {
-            (Some(a), Some(b)) => self.reg[a] > 0 && self.reg[a] == self.reg[b],
+        match (self.cell_id(a[0], a[1]), self.cell_id(b[0], b[1])) {
+            (Some(a), Some(b)) => self.region[a] > 0 && self.region[a] == self.region[b],
             _ => false,
         }
     }

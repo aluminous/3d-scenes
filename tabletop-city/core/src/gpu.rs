@@ -146,8 +146,12 @@ impl Gpu {
     }
 
     pub fn module(&self, label: &str, parts: &[&str]) -> ShaderModule {
-        let source = ShaderSource::Wgsl(parts.concat().into());
-        let descriptor = ShaderModuleDescriptor { label: Some(label), source };
+        let mut source = parts.concat();
+        // Graphics cards leave out hidden pixels by themselves; software drivers only do so when they are told.
+        if self.device.features().contains(Features::SHADER_EARLY_DEPTH_TEST) && !source.contains("discard") {
+            source = source.replace("@fragment", "@early_depth_test(force) @fragment");
+        }
+        let descriptor = ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(source.into()) };
         // Safety: these are our own shaders. Their loops all end and their indices stay in range, so the guards are not needed.
         unsafe { self.device.create_shader_module_trusted(descriptor, ShaderRuntimeChecks::unchecked()) }
     }

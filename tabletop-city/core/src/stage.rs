@@ -144,7 +144,7 @@ impl Looks {
         const FRAME: &str = include_str!("shaders/frame.wgsl");
         const SKY: &str = include_str!("shaders/sky.wgsl");
         const AROUND: &str = include_str!("shaders/around.wgsl");
-        const SHAPES: &str = include_str!("shaders/shapes.wgsl");
+        const SHAPES: &str = concat!(include_str!("shaders/shapes.wgsl"), include_str!("shaders/points.wgsl"));
         const SURFACE: &str = include_str!("shaders/surface.wgsl");
         const WAVES: &str = include_str!("shaders/waves.wgsl");
         let surface = |name, own| gpu.module(name, &[FRAME, SKY, AROUND, SHAPES, SURFACE, own]);
@@ -189,7 +189,11 @@ impl Looks {
     }
     /// For the maps of shadows: depth only.
     pub fn shadows(gpu: &Gpu, frame: &BindGroupLayout) -> Self {
-        let parts = [include_str!("shaders/frame.wgsl"), include_str!("shaders/shapes.wgsl")];
+        let parts = [
+            include_str!("shaders/frame.wgsl"),
+            include_str!("shaders/shapes.wgsl"),
+            include_str!("shaders/shadows.wgsl"),
+        ];
         let module = gpu.module("shadows", &parts);
         let make = |label, vertex, buffers: &[VertexBufferLayout]| {
             gpu.pipeline(&Look {
@@ -212,7 +216,7 @@ impl Looks {
             land: still.clone(),
             still,
             placed: make("placed", "vs_placed", &[corner.clone(), placed.clone()]),
-            tree: make("tree", "vs_tree", &[corners::<TreeVertex>(&BARK), placed.clone()]),
+            tree: make("tree", "vs_placed", &[corners::<TreeVertex>(&BARK), placed.clone()]),
             leaf: make("leaf", "vs_leaf", &[corners::<LeafVertex>(&LEAF), placed]),
             thing: make("thing", "vs_thing", &[corner.clone(), copies::<Thing>(&THING)]),
             figure: make("figure", "vs_figure", &[corner, copies::<Figure>(&FIGURE)]),
@@ -383,6 +387,17 @@ impl Stage {
                 pass.draw_indexed(b.shape.indices.clone(), b.shape.base, 0..1);
             }
         };
+        // near ones first: they hide much of the others, which then need no painting
+        let sorted = |pass: &mut RenderPass, blocks: &mut dyn Iterator<Item = &Block>| {
+            let mut seen: Vec<_> = blocks
+                .filter(|b| view.seen.meets(b.ball.p, b.ball.r))
+                .map(|b| (length(sub(b.ball.p, view.eye)), &b.shape))
+                .collect();
+            seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, shape) in seen {
+                pass.draw_indexed(shape.indices.clone(), shape.base, 0..1);
+            }
+        };
         let crews = |pass: &mut RenderPass, look: &RenderPipeline, places: &Buffer, crews: &mut dyn Iterator<Item = &Crew>| {
             pass.set_pipeline(look);
             pass.set_vertex_buffer(1, places.slice(..));
@@ -393,7 +408,7 @@ impl Stage {
         pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
         pass.set_vertex_buffer(0, self.corners.slice(..));
         pass.set_pipeline(&looks.still);
-        self.blocks.iter().for_each(|b| one(pass, b));
+        sorted(pass, &mut self.blocks.iter());
         crews(pass, &looks.placed, &self.placed.buffer, &mut self.actors.iter());
         if let (Some((_, look)), Some(b)) = (&looks.rest, &self.horizon) {
             pass.set_pipeline(look);
@@ -401,14 +416,18 @@ impl Stage {
         }
         if self.soft.is_some() {
             pass.set_pipeline(&looks.land);
-            self.soft.iter().filter(|_| view.real).chain(self.cards.iter().filter(|_| view.paper)).for_each(|b| one(pass, b));
+            let cards = self.cards.iter().filter(|_| view.paper);
+            sorted(pass, &mut self.soft.iter().filter(|_| view.real).chain(cards));
         }
 
         pass.set_pipeline(&looks.tree);
         pass.set_vertex_buffer(0, self.bark.slice(..));
         pass.set_vertex_buffer(1, self.trees.slice(..));
-        for g in self.groves.iter().filter(|g| view.seen.meets(g.ball.p, g.ball.r)) {
-            let shape = &g.shapes[usize::from(length(sub(g.ball.p, view.eye)) >= FINE)];
+        let mut seen: Vec<_> = self.groves.iter().filter(|g| view.seen.meets(g.ball.p, g.ball.r)).collect();
+        let away = |g: &Grove| length(sub(g.ball.p, view.eye));
+        seen.sort_by(|a, b| away(a).total_cmp(&away(b)));
+        for g in seen {
+            let shape = &g.shapes[usize::from(away(g) >= FINE)];
             pass.draw_indexed(shape.indices.clone(), shape.base, g.places.clone());
         }
         if view.movers {

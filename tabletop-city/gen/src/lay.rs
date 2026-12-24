@@ -14,9 +14,9 @@ pub const ROAD_D: f64 = 31.0;
 pub const ROAD_W: f64 = 7.5;
 
 /// Rasters that also cover the open country and the sea.
-pub const WIDE: Frame = Frame(-4352.0, -4752.0, 16.0, 545, 545);
+pub const WIDE: Frame = Frame { x0: -4352.0, z0: -4752.0, cell: 16.0, nx: 545, nz: 545 };
 /// Rasters that only cover the town and what lies around it.
-pub const TOWN: Frame = Frame(-2688.0, -3088.0, 16.0, 337, 337);
+pub const TOWN: Frame = Frame { x0: -2688.0, z0: -3088.0, cell: 16.0, nx: 337, nz: 337 };
 
 /// Builds any place but the river city.
 pub fn build_place(id: PlaceId, seed: f64) -> (City, Ctx) {

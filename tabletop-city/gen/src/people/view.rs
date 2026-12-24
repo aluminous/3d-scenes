@@ -1,7 +1,7 @@
 //! Lists of the people who are in view.
 
 use super::clothes::{Look, COATS, LOOKS};
-use super::groups::{GROUPS, WITH_DOG};
+use super::groups::{DOG_STEPS, GROUPS, WITH_DOG};
 use super::walker::Walker;
 use super::{dog, narrow, person, wide, Folk};
 use crate::draw::*;
@@ -81,7 +81,7 @@ impl PeopleSets {
             let [r, g, b] = COATS[w.look % COATS.len()];
             let look = Look { top: [r, g, b, looks[0].top[3]], ..looks[0] };
             let small = 0.34 + (w.look % 7) as f64 * 0.022;
-            put(&mut self.dog, at(0.5, 0.75), size * small, [hx, hz], phase * 2.2, gait * 1.1, &look);
+            put(&mut self.dog, at(0.5, 0.75), size * small, [hx, hz], phase * DOG_STEPS, gait * 1.1, &look);
         }
     }
     /// Lists somebody who sits or stands about, if in view and within reach.

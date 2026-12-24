@@ -16,7 +16,7 @@ const FLOORS: [f64; 4] = [5.4, 8.7, 12.0, 15.3];
 /// its open ground floor.
 pub fn car_park(city: &mut City, f: &Axes, y0: f64) {
     step!("carPark");
-    let (con, roof) = (conc().tone(252.0), y0 + FLOORS[3]);
+    let (con, roof) = (concrete().tone(252.0), y0 + FLOORS[3]);
     let c = f.at(MID, 0.0);
     let b = city.b.at(c[0], c[1]);
     ground_floor(b, f, y0, &con);
@@ -74,7 +74,7 @@ fn parked(city: &mut City, f: &Axes, roof: f64) {
             }
             let tint = LOT[(q * 997.0) as usize % LOT.len()];
             let p = f.up(A0 + 5.0 + i as f64 * 3.05, row, roof + 0.02);
-            city.lots.push(Lot { p, u: [f.v[0] * s, f.v[1] * s], tint });
+            city.parked_cars.push(ParkedCar { p, u: [f.v[0] * s, f.v[1] * s], tint });
         }
     }
 }

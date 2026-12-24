@@ -18,12 +18,12 @@ fn block(b: &mut Builder, p: &[P2], h: f64, m: &Mat, roof: &Mat) {
 }
 
 /// A plain block, perhaps with a ledge or two.
-pub fn slab(city: &mut City, o: &House) {
-    step!("T.box");
+pub fn slab(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.box", None);
     let (b, rng, h) = (&mut city.b, &mut city.rng, o.h);
     let p = inset(o.lot, rng.range(0.3, 1.6));
     if p.len() < 3 {
-        return;
+        return None;
     }
     let m = o.look.facade(rng, MIDDLE);
     b.shop_base(&p, &m, SHOPS);
@@ -36,15 +36,16 @@ pub fn slab(city: &mut City, o: &House) {
     }
     b.roof(&p, h, &m, &o.roof);
     rooftop(city, o, &p, h, h > 60.0);
+    Some(h)
 }
 
 /// Two volumes of different heights side by side.
-pub fn notch(city: &mut City, o: &House) {
-    step!("T.notch");
+pub fn notch(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.notch", None);
     let (rng, h) = (&mut city.rng, o.h);
     let p = inset(o.lot, 1.0);
     if p.len() < 3 {
-        return;
+        return None;
     }
     let (r, t) = (obb(&p), rng.range(-0.14, 0.14));
     let n = if r.w > r.d { r.u } else { [-r.u[1], r.u[0]] };
@@ -56,21 +57,24 @@ pub fn notch(city: &mut City, o: &House) {
     let low = h * rng.range(0.55, 0.8);
     let heights = if swap { [h, low] } else { [low, h] };
     let half = House { area: o.area / 2.0, ..*o };
+    let mut top: f64 = 0.0;
     for (n, h, m) in [(n, heights[0], m), ([-n[0], -n[1]], heights[1], m2)] {
         let q = tidy(&clip_half(&p, at, n), 0.4);
         if q.len() > 2 && poly_area(&q) > 50.0 {
             block(&mut city.b, &q, h, &m, &o.roof);
             rooftop(city, &half, &q, h, h > 70.0);
+            top = top.max(h);
         }
     }
+    (top > 0.0).then_some(top)
 }
 
 /// A tower that steps back as it rises. Stone ones may end in a crown.
-pub fn setback(city: &mut City, o: &House) {
-    step!("T.setback");
+pub fn setback(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.setback", None);
     let mut p = inset(o.lot, 0.8);
     if p.len() < 3 {
-        return;
+        return None;
     }
     let (rng, mut h) = (&mut city.rng, o.h);
     let stone = rng.chance(0.75);
@@ -91,7 +95,6 @@ pub fn setback(city: &mut City, o: &House) {
     city.b.shop_base(&p, &m, SHOPS);
     for i in 1..steps {
         city.b.walls(&p, y, top, &m);
-        city.b.roof_with(&p, top, &m, &o.roof, 1.1, 0.6);
         if i == 1 && city.rng.chance(0.4) {
             edge_trees(city, &p, top);
         }
@@ -102,17 +105,20 @@ pub fn setback(city: &mut City, o: &House) {
             h = top;
             break;
         }
+        city.b.roof_with(&p, top, &m, &o.roof, 1.1, 0.6);
         p = q;
         top = lerp(y, h, city.rng.range(0.4, 0.62));
     }
     let (b, rng) = (&mut city.b, &mut city.rng);
     b.walls(&p, y, h, &m);
     if stone && h > 90.0 && rng.chance(0.6) {
-        return crown(b, rng, &p, h, &m);
+        crown(b, rng, &p, h, &m);
+    } else {
+        b.ledge(&p, h - 1.2, 1.2, 0.7, &m);
+        b.roof(&p, h, &m, &o.roof);
+        rooftop(city, o, &p, h, true);
     }
-    b.ledge(&p, h - 1.2, 1.2, 0.7, &m);
-    b.roof(&p, h, &m, &o.roof);
-    rooftop(city, o, &p, h, true);
+    Some(h)
 }
 /// Six small trees along the edges of a roof.
 fn edge_trees(city: &mut City, p: &[P2], y: f64) {
@@ -125,11 +131,11 @@ fn edge_trees(city: &mut City, p: &[P2], y: f64) {
 }
 
 /// A slimmer block or tower on a broad base.
-pub fn podium(city: &mut City, o: &House) {
-    step!("T.podium");
+pub fn podium(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.podium", None);
     let p = inset(o.lot, 0.6);
     if p.len() < 3 {
-        return;
+        return None;
     }
     let (b, rng, h) = (&mut city.b, &mut city.rng, o.h);
     let base = o.look.facade(rng, MIDDLE);
@@ -152,11 +158,12 @@ pub fn podium(city: &mut City, o: &House) {
     }
     b.roof_with(&q, h, &m, &o.roof, rng.range(1.2, 4.0), 0.7);
     rooftop(city, o, &q, h, true);
+    Some(h)
 }
 
 /// A glass tower over a set-back lobby, with a band of louvres halfway up.
-pub fn glass(city: &mut City, o: &House) {
-    step!("T.glass");
+pub fn glass(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.glass", None);
     let (b, rng, h) = (&mut city.b, &mut city.rng, o.h);
     let layers = &[layer::GLASS, layer::GLASS, layer::GLASSDARK];
     let m = o.look.mat(rng, layers, &[pal::GLASS, pal::GLASS, pal::BRONZE]);
@@ -175,11 +182,12 @@ pub fn glass(city: &mut City, o: &House) {
     b.walls(&p, above, h, &m);
     b.roof_with(&p, h, &m, &o.roof, rng.range(2.0, 7.0), 0.5);
     rooftop(city, o, &p, h, true);
+    Some(h)
 }
 
 /// A round tower.
-pub fn cylinder(city: &mut City, o: &House) {
-    step!("T.round");
+pub fn cylinder(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.round", None);
     let (b, rng, h) = (&mut city.b, &mut city.rng, o.h);
     let k = rng.range(0.44, 0.48);
     let ribbons = rng.chance(0.5);
@@ -206,11 +214,12 @@ pub fn cylinder(city: &mut City, o: &House) {
     if h > 80.0 {
         b.beam(up(o.r.c, top), up(o.r.c, h + 26.0), 0.7, &metal([220.0; 3], 240.0));
     }
+    Some(h)
 }
 
 /// A glass tower with ribs that lean inwards.
-pub fn taper(city: &mut City, o: &House) {
-    step!("T.taper");
+pub fn taper(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.taper", None);
     let (b, rng, h) = (&mut city.b, &mut city.rng, o.h);
     let m = o.look.mat(rng, &[layer::GLASS], &[pal::GLASS, pal::BRONZE]);
     let p = chamfer(&o.rect(o.r.w * 0.94, o.r.d * 0.94), 0.12);
@@ -222,11 +231,12 @@ pub fn taper(city: &mut City, o: &House) {
     for (foot, top) in p.iter().zip(&q) {
         city.b.beam(up(*foot, FOOT), up(*top, h + 3.0), 0.9, &ribs);
     }
+    Some(h)
 }
 
 /// Flats: a long block with balconies on both sides, and trees if there is room for them.
-pub fn balcony(city: &mut City, o: &House) {
-    step!("T.balcony");
+pub fn balcony(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.balcony", None);
     let (b, rng, r, h) = (&mut city.b, &mut city.rng, o.r, o.h);
     let (w, d, shops, axes) = (r.w * 0.93, (r.d * 0.9).min(24.0), 5.2, o.axes());
     let m = o.look.mat(rng, &[layer::BALCONY], &[pal::STUCCO, pal::WHITE, pal::CONCRETE]);
@@ -259,23 +269,21 @@ pub fn balcony(city: &mut City, o: &House) {
     }
     b.roof(&p, h, &m, &o.roof);
     rooftop(city, o, &p, h, false);
-    if r.d <= d + 8.0 {
-        return;
-    }
-    let far = ((r.d - d) / 2.0).max(2.6);
-    for _ in 0..5 {
-        for s in SIDES {
+    if r.d > d + 8.0 {
+        let far = ((r.d - d) / 2.0).max(2.6);
+        for s in [SIDES; 5].concat() {
             let rng = &mut city.rng;
             let (a, k) = (rng.range(-0.45, 0.45) * w, d / 2.0 + rng.range(2.5, far));
             let (q, size) = (axes.at(a, s * k), rng.range(0.6, 1.0));
             city.tree(q[0], q[1], size, BROADLEAF);
         }
     }
+    Some(h)
 }
 
 /// A block that steps down to one side, with planted terraces.
-pub fn terrace(city: &mut City, o: &House) {
-    step!("T.terrace");
+pub fn terrace(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.terrace", None);
     let (rng, r) = (&mut city.rng, o.r);
     let steps = rng.int(3, 5);
     let layers = &[layer::RIBBON, layer::GRID, layer::BALCONY];
@@ -305,11 +313,12 @@ pub fn terrace(city: &mut City, o: &House) {
         }
         y = top;
     }
+    Some(o.h)
 }
 
 /// Four wings round a garden.
-pub fn court(city: &mut City, o: &House) {
-    step!("T.court");
+pub fn court(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.court", None);
     let (b, rng, r) = (&mut city.b, &mut city.rng, o.r);
     let layers = &[layer::STUCCO, layer::MASONRY, layer::ARCH, layer::BRICK];
     let m = o.look.mat(rng, layers, &[pal::STUCCO, pal::STONE, pal::BRICK]);
@@ -320,9 +329,11 @@ pub fn court(city: &mut City, o: &House) {
     b.walls(&p, SHOPS, h, &m);
     b.walls_in(&q, FOOT, h, &m);
     b.ledge(&p, h - 0.6, 0.6, 0.8, &m);
+    let mut top = h;
     if rng.chance(0.72) {
         let tiles = o.look.pitched(rng, 0.7);
-        let (ridge, top) = (o.rect(r.w * 0.97 - t, r.d * 0.97 - t), h + t * 0.36);
+        let ridge = o.rect(r.w * 0.97 - t, r.d * 0.97 - t);
+        top = h + t * 0.36;
         let eaves = grow(&p, 0.7);
         for i in 0..4 {
             let j = (i + 1) % 4;
@@ -342,11 +353,12 @@ pub fn court(city: &mut City, o: &House) {
         let (c, size) = (o.axes().at(a, b), rng.range(0.55, 1.0));
         city.tree(c[0], c[1], size, BROADLEAF);
     }
+    Some(top)
 }
 
 /// An old block of flats under a steep roof with dormers.
-pub fn mansard(city: &mut City, o: &House) {
-    step!("T.mansard");
+pub fn mansard(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.mansard", None);
     let (b, rng, r) = (&mut city.b, &mut city.rng, o.r);
     let m = o.look.mat(rng, &[layer::STUCCO, layer::ARCH, layer::MASONRY], &[pal::STUCCO, pal::STONE]);
     let h = clamp(o.h, 12.0, 34.0);
@@ -359,7 +371,7 @@ pub fn mansard(city: &mut City, o: &House) {
     let q = o.rect(r.w * 0.96 - k, r.d * 0.96 - k);
     let rise = rng.range(3.4, 5.4);
     b.loft(&p, &q, h, h + rise, &tiles);
-    hip(b, &q, &r, h + rise, &tiles);
+    let top = hip(b, &q, &r, h + rise, &tiles);
     chimneys(b, rng, &q, h + rise - 1.0, &m, 4);
     let (side, stone) = (r.d * 0.48 - k * 0.32, m.layer(layer::STONE));
     let mut a = -r.w / 2.0 + 4.0;
@@ -369,32 +381,37 @@ pub fn mansard(city: &mut City, o: &House) {
         }
         a += 6.0;
     }
+    Some(top)
 }
 
 /// Row houses, in two rows with trees between them if the lot is deep.
-pub fn row(city: &mut City, o: &House) {
-    step!("T.row");
+pub fn row(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.row", None);
     let r = o.r;
     let n = round(r.w / city.rng.range(7.5, 10.0)).max(1.0);
     let (w, d) = (r.w / n, (r.d * 0.9).min(15.0));
     let two = r.d > 32.0;
+    let mut top: f64 = 0.0;
     for s in if two { &SIDES[..] } else { &[0.0] } {
         for i in 0..n as i32 {
             let c = o.axes().at((i as f64 + 0.5) * w - r.w / 2.0, s * (r.d * 0.49 - d / 2.0));
-            row_house(city, o, c, w, d);
+            top = top.max(row_house(city, o, c, w, d));
         }
     }
     if two {
+        // how far the trees may stand from the middle line between the rows
+        let free = (r.d * 0.98 - 2.0 * d - 4.0).max(0.0);
         for _ in 0..n as i32 {
             let rng = &mut city.rng;
-            let x = r.c[0] + r.u[0] * rng.range(-0.45, 0.45) * r.w;
-            let z = r.c[1] + r.u[1] * rng.range(-0.45, 0.45) * r.w;
-            let size = rng.range(0.5, 0.9);
-            city.tree(x, z, size, BROADLEAF);
+            let (a, b) = (rng.range(-0.45, 0.45) * r.w, rng.range(-0.45, 0.45) * free);
+            let (q, size) = (o.axes().at(a, b), rng.range(0.5, 0.9));
+            city.tree(q[0], q[1], size, BROADLEAF);
         }
     }
+    Some(top)
 }
-fn row_house(city: &mut City, o: &House, c: P2, w: f64, d: f64) {
+/// One house of a row, with its middle at c. Gives the height of its roof.
+fn row_house(city: &mut City, o: &House, c: P2, w: f64, d: f64) -> f64 {
     let (b, rng, axes) = (&mut city.b, &mut city.rng, Axes::new(c, o.r.u));
     let (u, v) = (axes.u, axes.v);
     let h = clamp(o.h, 8.0, 16.0) * rng.range(0.85, 1.2);
@@ -404,21 +421,23 @@ fn row_house(city: &mut City, o: &House, c: P2, w: f64, d: f64) {
     let p = rect_poly(c, u, w * 0.985, d);
     b.walls(&p, FOOT, h, &m);
     let tiles = o.look.pitched(rng, 0.8);
-    if rng.chance(0.75) {
+    let top = if rng.chance(0.75) {
         let ridge = if rng.chance(0.55) { u } else { v };
-        b.gable(c, ridge, w, d, u, h, &m, &tiles);
+        b.gable(c, ridge, w, d, u, h, &m, &tiles)
     } else {
         b.roof_with(&p, h, &m, &o.roof, 0.9, 0.5);
-    }
+        h
+    };
     if rng.chance(0.6) {
         let q = [c[0] + v[0] * d * 0.22 + u[0] * w * 0.3, c[1] + v[1] * d * 0.22 + u[1] * w * 0.3];
         b.cuboid(q, u, 1.2, 1.0, h, h + 4.4, &m.layer(layer::STONE));
     }
+    top
 }
 
 /// Works under a saw-tooth roof with glazed steps.
-pub fn shed(city: &mut City, o: &House) {
-    step!("T.shed");
+pub fn shed(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.shed", None);
     let (b, rng, axes) = (&mut city.b, &mut city.rng, o.axes());
     let m = o.look.mat(rng, &[layer::LOUVER, layer::BRICK], &[pal::CONCRETE, pal::BRICK]);
     let (w, d, h) = (o.r.w * 0.94, o.r.d * 0.92, rng.range(8.0, 12.0));
@@ -443,11 +462,12 @@ pub fn shed(city: &mut City, o: &House) {
             b.quad_n([t[0], t[1], t[2], t[2]], &end, UNIT_UV, [axes.v[0] * s, 0.0, axes.v[1] * s]);
         }
     }
+    Some(top)
 }
 
 /// A concrete frame under construction, with its crane.
-pub fn unfinished(city: &mut City, o: &House) {
-    step!("T.crane");
+pub fn unfinished(city: &mut City, o: &House) -> Option<f64> {
+    step!("T.crane", None);
     let (b, rng, r, axes) = (&mut city.b, &mut city.rng, o.r, o.axes());
     let (w, d, storey) = (r.w * 0.8, r.d * 0.8, 4.6);
     let concrete = o.look.mat(rng, &[layer::STONE], &[pal::CONCRETE]).tone(246.0);
@@ -473,6 +493,7 @@ pub fn unfinished(city: &mut City, o: &House) {
     }
     let foot = axes.at(-r.w * 0.46, r.d * 0.1);
     tower_crane(b, foot, top + 26.0, rng.next() * TAU);
+    Some(top + 3.4)
 }
 /// A tower crane of height h whose jib points in direction a.
 fn tower_crane(b: &mut Builder, c: P2, h: f64, a: f64) {

@@ -95,13 +95,13 @@ const ROUNDS: [(u8, f64, f64, &[P2]); 6] = [
 ];
 
 /// Quays and meadows in the town, a cliff on the cape west of it, beaches further out.
-fn shore_kind(x: f64, z: f64) -> u8 {
+fn shore_kind(x: f64, z: f64) -> Coast {
     if z <= 600.0 || (-1180.0..=1500.0).contains(&x) {
-        0
+        Coast::Low
     } else if x > -1720.0 && x < 0.0 {
-        2
+        Coast::Cliff
     } else {
-        1
+        Coast::Beach
     }
 }
 
@@ -116,7 +116,7 @@ pub struct Harbour {
     rows: Vec<f64>,
     turn: f64,
     /// tells how far the railway is
-    track: OnceCell<Shelf>,
+    track: OnceCell<NearLine>,
 }
 impl Harbour {
     pub fn make(rng: &mut Rng, tuned: bool) -> Self {
@@ -220,7 +220,7 @@ impl Place for Harbour {
         let mut course: Vec<P2> = first.p.iter().filter(|p| p[0] < 1700.0).map(|p| [p[0], p[2]]).collect();
         course.extend(TRACK_EAST);
         let track = Rc::new(lifted_at(&course, TRACK_HEIGHT, 12.0));
-        self.track.get_or_init(|| Shelf::new(&track, 40.0));
+        self.track.get_or_init(|| NearLine::new(&track, 40.0));
         cx.road = Some(Rc::new(road));
         cx.track = Some(track);
         cx.paved = vec![port::axes().rect(-13.0, 739.0, -26.0, 311.0)];
@@ -326,7 +326,7 @@ fn waterfront(city: &mut City, cx: &Ctx) {
 /// Ships and boats on their rounds, and sailing boats outside and in the inner harbour.
 fn boats(city: &mut City, cx: &Ctx) {
     for (kind, v, s0, course) in ROUNDS {
-        lane(city, kind, course, v, s0, 1.0);
+        cruise(city, kind, course, v, s0, 1.0);
     }
     let quiet = [[-335.0, 780.0, 160.0], [260.0, 1500.0, 260.0], [-700.0, 1180.0, 200.0], [650.0, 1160.0, 260.0]];
     sailing(city, cx, 26, [-1500.0, 880.0, 1900.0, 2300.0], &quiet);

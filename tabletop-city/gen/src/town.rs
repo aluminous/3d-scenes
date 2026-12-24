@@ -15,13 +15,13 @@ pub fn shore_grid(cx: &Ctx, plan: GridPlan) -> Grid {
             }
         }
     }
-    g.st = g.cells().map(|(i, j)| ground_for(cx, &g, i, j)).collect();
+    g.state = g.cells().map(|(i, j)| ground_for(cx, &g, i, j)).collect();
     g
 }
 /// Where a node slides if the waterfront road passes close to it.
 fn onto_road(cx: &Ctx, p: P2) -> Option<P2> {
     let mut d = cx.d.at(p[0], p[1]);
-    if cx.t.near(p[0], p[1]) != 0.0 || (d - ROAD_D).abs() >= 38.0 {
+    if cx.coast(p[0], p[1]) != Coast::Low || (d - ROAD_D).abs() >= 38.0 {
         return None;
     }
     let mut q = p;
@@ -32,26 +32,26 @@ fn onto_road(cx: &Ctx, p: P2) -> Option<P2> {
     }
     ((d - ROAD_D).abs() < 3.0).then_some(q)
 }
-/// Whether a cell can be built on, see `Grid::st`.
-fn ground_for(cx: &Ctx, g: &Grid, i: i32, j: i32) -> i8 {
+/// Whether a cell can be built on, see `Grid::state`.
+fn ground_for(cx: &Ctx, g: &Grid, i: i32, j: i32) -> CellState {
     let (q, o) = (g.cell(i, j), &g.plan);
     let c = centroid(&q);
     if poly_area(&q) < o.min_area || !(o.inside)(c[0], c[1]) {
-        return 0;
+        return CellState::Open;
     }
     let shore = |p: P2| cx.d.at(p[0], p[1]);
     let edges = (0..4).flat_map(|a| [0.0, 0.5].map(|t| shore(mix2(q[a], q[(a + 1) % 4], t))));
     let (lo, hi) = edges.chain([shore(c)]).fold((1e9f64, -1e9f64), |(lo, hi), d| (lo.min(d), hi.max(d)));
     if o.no_shore {
-        return i8::from(lo > 0.0);
+        return if lo > 0.0 { CellState::Built } else { CellState::Open };
     }
-    let wild = |p: &P2| cx.t.near(p[0], p[1]) != 0.0 && shore(*p) < 84.0;
+    let wild = |p: &P2| cx.coast(p[0], p[1]) != Coast::Low && shore(*p) < 84.0;
     if (lo < 84.0 && (q.iter().any(wild) || wild(&c))) || hi < ROAD_D + ROAD_W + 26.0 {
-        0
+        CellState::Open
     } else if lo > ROAD_D + ROAD_W + 5.0 {
-        1
+        CellState::Built
     } else {
-        2
+        CellState::Cut
     }
 }
 
@@ -79,15 +79,15 @@ impl Ctx {
             self.flats.push(Flat { x: c[0], z: c[1], r, h });
         }
         let id = self.new_region();
-        let site = Site { kind, i, j, m, n, id, c, wish, h, side: 0 };
+        let site = Site { kind, i, j, m, n, id, c, wish, h };
         let g = Rc::make_mut(&mut self.grids[grid]);
         for (s, t) in block(m, n) {
-            if let Some(c) = g.c(i + s, j + t) {
-                g.reg[c] = id;
+            if let Some(c) = g.cell_id(i + s, j + t) {
+                g.region[c] = id;
             }
         }
         if let Some(h) = h {
-            g.lv.extend(nodes.into_iter().map(|k| (k, h)));
+            g.levels.extend(nodes.into_iter().map(|k| (k, h)));
         }
         g.special.push(site.clone());
         Some(site)
@@ -119,13 +119,13 @@ impl Ctx {
         best
     }
     fn free(&self, g: &Grid, i: i32, j: i32, m: i32, n: i32, wish: &Wish) -> bool {
-        let empty = |c: usize| g.st[c] == 1 && g.reg[c] == 0;
-        block(m, n).all(|(s, t)| g.c(i + s, j + t).is_some_and(empty))
+        let empty = |c: usize| g.is_free(c);
+        block(m, n).all(|(s, t)| g.cell_id(i + s, j + t).is_some_and(empty))
             && (wish.over || !self.blocked(&g.outline(i, j, m, n), 2.0))
     }
     /// Levelled lots that share a corner share one height: gives it if there is one, or an error if it does not suit.
     fn shared_level(&self, g: &Grid, nodes: &[usize], wish: &Wish) -> Result<Option<f64>, ()> {
-        let set: Vec<f64> = nodes.iter().filter_map(|k| g.lv.get(k).copied()).collect();
+        let set: Vec<f64> = nodes.iter().filter_map(|k| g.levels.get(k).copied()).collect();
         let Some(&h) = set.first().filter(|_| !wish.drape) else { return Ok(None) };
         let pts: Vec<P2> = nodes.iter().map(|&k| g.p[k]).collect();
         let most = if wish.h.is_none() { 7.0 } else { 0.35 };
@@ -149,7 +149,7 @@ fn block(m: i32, n: i32) -> impl Iterator<Item = (i32, i32)> {
 }
 /// Numbers of all nodes of a block of m by n cells.
 fn corners_of(g: &Grid, i: i32, j: i32, m: i32, n: i32) -> Vec<usize> {
-    block(m + 1, n + 1).map(|(s, t)| g.k(i + s, j + t)).collect()
+    block(m + 1, n + 1).map(|(s, t)| g.node_id(i + s, j + t)).collect()
 }
 
 /// Gives all nodes their heights, leaves out blocks that would be too steep or stand alone, and merges some.
@@ -158,10 +158,10 @@ pub fn settle_grids(rng: &mut Rng, cx: &mut Ctx) {
     for g in &mut grids {
         let g = Rc::make_mut(g);
         for (h, p) in g.h.iter_mut().zip(&g.p) {
-            let flat = cx.d.at(p[0], p[1]) < 60.0 && cx.t.near(p[0], p[1]) == 0.0;
+            let flat = cx.d.at(p[0], p[1]) < 60.0 && cx.coast(p[0], p[1]) == Coast::Low;
             *h = if flat { 0.0 } else { cx.relief(p[0], p[1]).max(0.0) as f32 };
         }
-        for (&k, &h) in &g.lv {
+        for (&k, &h) in &g.levels {
             g.h[k] = h as f32;
         }
         leave_out_steep(g, cx.facts.steep);
@@ -181,8 +181,8 @@ fn leave_out_steep(g: &mut Grid, steep: f64) {
     for (c, (i, j)) in g.cells().enumerate() {
         let (q, h) = (g.cell(i, j), g.heights(i, j));
         let slope = |a: usize| (h[a] - h[(a + 1) % 4]).abs() / dist2(q[a], q[(a + 1) % 4]);
-        if g.reg[c] == 0 && (0..4).any(|a| slope(a) > steep) {
-            g.st[c] = 0;
+        if g.region[c] == 0 && (0..4).any(|a| slope(a) > steep) {
+            g.state[c] = CellState::Open;
         }
     }
 }
@@ -190,8 +190,8 @@ fn leave_out_lonely(g: &mut Grid) {
     for _ in 0..2 {
         for (c, (i, j)) in g.cells().enumerate() {
             let around = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-            if g.reg[c] == 0 && around.iter().filter(|[a, b]| g.built(i + a, j + b)).count() < 2 {
-                g.st[c] = 0;
+            if g.region[c] == 0 && around.iter().filter(|[a, b]| g.built(i + a, j + b)).count() < 2 {
+                g.state[c] = CellState::Open;
             }
         }
     }
@@ -199,14 +199,14 @@ fn leave_out_lonely(g: &mut Grid) {
 /// Makes some blocks on level ground twice as long.
 fn merge_pairs(g: &mut Grid, rng: &mut Rng, cx: &mut Ctx) {
     for (i, j) in g.cells() {
-        let (Some(a), Some(b)) = (g.c(i, j), g.c(i, j + 1)) else { continue };
-        let free = [a, b].iter().all(|&c| g.st[c] == 1 && g.reg[c] == 0) && !g.av_j[j as usize + 1];
+        let (Some(a), Some(b)) = (g.cell_id(i, j), g.cell_id(i, j + 1)) else { continue };
+        let free = [a, b].iter().all(|&c| g.is_free(c)) && !g.av_j[j as usize + 1];
         let level = || g.heights(i, j).iter().chain(&g.heights(i, j + 1)).all(|h| *h < 0.05);
         if free && level() && rng.chance(0.13) {
             let id = cx.new_region();
             g.span.insert(id, [1, 2]);
-            g.reg[a] = id;
-            g.reg[b] = id;
+            g.region[a] = id;
+            g.region[b] = id;
         }
     }
 }
@@ -215,12 +215,12 @@ fn merge_rows(g: &mut Grid, cx: &mut Ctx) {
     let join = g.plan.join;
     for j in 0..g.nj {
         for i in (0..=g.ni - join as i32).step_by(join) {
-            let cells: Vec<usize> = (i..i + join as i32).filter_map(|i| g.c(i, j)).collect();
-            if cells.iter().all(|&c| g.st[c] == 1 && g.reg[c] == 0) {
+            let cells: Vec<usize> = (i..i + join as i32).filter_map(|i| g.cell_id(i, j)).collect();
+            if cells.iter().all(|&c| g.is_free(c)) {
                 let id = cx.new_region();
                 g.span.insert(id, [join as i32, 1]);
                 for c in cells {
-                    g.reg[c] = id;
+                    g.region[c] = id;
                 }
             }
         }

@@ -287,7 +287,7 @@ struct Tile {
 fn raster(f: Frame, gap: usize, relief: &dyn Fn(f64, f64) -> f64, known: Option<&[f32]>) -> Field {
     let mut sheet = Field::new(f, 0.0);
     let (n, last) = (sheet.nx, sheet.nx - 1);
-    let at = |i: usize, j: usize| relief(f.0 + i as f64 * f.2, f.1 + j as f64 * f.2);
+    let at = |i: usize, j: usize| relief(f.x0 + i as f64 * f.cell, f.z0 + j as f64 * f.cell);
     for (k, h) in sheet.a.iter_mut().enumerate() {
         let (i, j) = (k % n, k / n);
         let (u, v) = (i % gap, j % gap);
@@ -312,7 +312,7 @@ pub fn land_meshes(city: &City, cx: &Ctx, coarse: f64) -> LandMeshes {
 
     let fine = Fine { land, sink: cx.facts.sink };
     let bed = land.bed.clone().unwrap_or_else(|| [fine.heights(), fine.heights()]);
-    let frame = Frame(land.ground.x0, land.ground.z0, 16.0, N, N);
+    let frame = Frame { x0: land.ground.x0, z0: land.ground.z0, cell: 16.0, nx: N, nz: N };
     let [soft, card] = bed.map(|h| raster(frame, 4, &relief, Some(&h)));
     out.add(cx, city.sea, &Sheet { soft, card: card.a, step, square: &|i, j| fine.square(i, j), skirt: false });
 
@@ -326,7 +326,7 @@ pub fn land_meshes(city: &City, cx: &Ctx, coarse: f64) -> LandMeshes {
             }
         };
         let points = n as usize + 1;
-        let soft = raster(Frame(-half, -400.0 - half, cell, points, points), gap, &relief, None);
+        let soft = raster(Frame { x0: -half, z0: -400.0 - half, cell, nx: points, nz: points }, gap, &relief, None);
         let (card, step) = (soft.a.clone(), step * cx.facts.card_far * thicker);
         out.add(cx, city.sea, &Sheet { soft, card, step, square: &square, skirt: gap > 1 });
     }
@@ -364,7 +364,7 @@ impl Sheet<'_> {
 /// Shares of woods, fields and natural shore, each from 0 to 255.
 fn cover(cx: &Ctx, [x, z]: P2, h: f64, slope: f64) -> Rgb {
     let d = cx.d.at(x, z);
-    let shore = if cx.t.near(x, z) == 0.0 { 0.0 } else { 1.0 - smooth(60.0, 160.0, d) };
+    let shore = if cx.coast(x, z) == Coast::Low { 0.0 } else { 1.0 - smooth(60.0, 160.0, d) };
     let (wood, field) = (cx.place.wood(x, z, h, slope, d), cx.place.field(x, z, h, slope, d));
     [wood * cx.facts.wood_tone, field, shore].map(|v| round(clamp(v, 0.0, 1.0) * 255.0))
 }

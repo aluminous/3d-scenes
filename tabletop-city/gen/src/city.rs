@@ -188,9 +188,9 @@ pub mod boat {
     pub const YACHT: u8 = 8;
     pub const LAKE_STEAMER: u8 = 9;
 }
-/// A boat that goes round and round.
+/// The course of a boat that goes round and round.
 #[derive(Clone, Debug)]
-pub struct Lane {
+pub struct Cruise {
     pub kind: u8,
     pub path: Path,
     /// speed
@@ -210,7 +210,7 @@ pub struct Moored {
 }
 /// A parked car: where it stands, its direction, its colour.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct Lot {
+pub struct ParkedCar {
     pub p: P3,
     pub u: P2,
     pub tint: Rgb,
@@ -287,23 +287,22 @@ pub struct City {
     pub walks: Vec<Walk>,
     /// round places to turn: x, y, z, radius
     pub circles: Vec<[f64; 4]>,
-    pub lots: Vec<Lot>,
+    pub parked_cars: Vec<ParkedCar>,
     pub views: IndexMap<String, View>,
     pub highways: Vec<Highway>,
     /// distances along the railway
     pub stations: Vec<f64>,
     pub trains: usize,
     pub bores: Vec<Bore>,
-    pub lanes: Vec<Lane>,
+    pub cruises: Vec<Cruise>,
     pub moored: Vec<Moored>,
     pub wheel: Option<Wheel>,
     pub turbines: Vec<Turbine>,
     pub mills: Vec<Mill>,
     pub cables: Vec<Cable>,
     pub airport: Option<crate::places::islands::Airport>,
-    /// red lights on the tallest things
+    /// places of the red warning lights on the tallest things
     pub beacons: Vec<P3>,
-    pub beacons2: Vec<P3>,
     /// see `on_streets` and `on_walks`
     pub street_test: RefCell<Rc<LineTest>>,
     pub walk_test: RefCell<Rc<LineTest>>,
@@ -326,13 +325,13 @@ impl City {
             streets: Vec::new(),
             walks: Vec::new(),
             circles: Vec::new(),
-            lots: Vec::new(),
+            parked_cars: Vec::new(),
             views: IndexMap::new(),
             highways: Vec::new(),
             stations: Vec::new(),
             trains: 6,
             bores: Vec::new(),
-            lanes: Vec::new(),
+            cruises: Vec::new(),
             moored: Vec::new(),
             wheel: None,
             turbines: Vec::new(),
@@ -340,7 +339,6 @@ impl City {
             cables: Vec::new(),
             airport: None,
             beacons: Vec::new(),
-            beacons2: Vec::new(),
             street_test: RefCell::default(),
             walk_test: RefCell::default(),
         }

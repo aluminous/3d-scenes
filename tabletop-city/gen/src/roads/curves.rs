@@ -160,6 +160,26 @@ impl Curve {
         plan.0.push(f);
         plan.spaced(a, b, ground)
     }
+    /// Evens out the heights between its ends.
+    fn smooth(&mut self) {
+        let y: Vec<f64> = self.line.iter().map(|q| q.p[1]).collect();
+        for (q, y) in self.line[1..].iter_mut().zip(y.windows(3)) {
+            q.p[1] = y[1] / 2.0 + (y[0] + y[2]) / 4.0;
+        }
+    }
+    /// Sets the directions between the given ones at its ends, and finds the smallest radius.
+    fn direct(&mut self, first: P2, last: P2) {
+        let (n, line) = (self.line.len() - 1, &mut self.line);
+        (line[0].d, line[n].d) = (first, last);
+        for i in 1..n {
+            let (p, q) = (line[i - 1].p, line[i + 1].p);
+            let l = or1(hyp(p, q));
+            line[i].d = [(q[0] - p[0]) / l, (q[2] - p[2]) / l];
+        }
+        let turned = |w: &[Bead]| acos(clamp(w[1].d[0] * w[0].d[0] + w[1].d[1] * w[0].d[1], -1.0, 1.0));
+        let bends = line.windows(2).map(turned).filter(|g| *g > 0.01);
+        self.tight = bends.fold(self.tight, |r, g| r.min(self.len / n as f64 / g));
+    }
     /// The part from s0 to s1, as points about 1.5 metres apart.
     pub fn part(&self, s0: f64, s1: f64) -> Vec<Bead> {
         let (n, m) = (self.line.len() - 1, ((s1 - s0) / 1.5).ceil().max(1.0));
@@ -220,19 +240,9 @@ impl Plan {
             };
             line.push(Bead { p: [x, y, z], d: [0.0; 2] });
         }
-        let y: Vec<f64> = line.iter().map(|q| q.p[1]).collect();
-        for i in 1..n {
-            line[i].p[1] = y[i] / 2.0 + (y[i - 1] + y[i + 1]) / 4.0;
-        }
-        (line[0].d, line[n].d) = (a.d, b.d);
-        for i in 1..n {
-            let (p, q) = (line[i - 1].p, line[i + 1].p);
-            let l = or1(hyp(p, q));
-            line[i].d = [(q[0] - p[0]) / l, (q[2] - p[2]) / l];
-        }
-        let turned = |w: &[Bead]| acos(clamp(w[1].d[0] * w[0].d[0] + w[1].d[1] * w[0].d[1], -1.0, 1.0));
-        let bends = line.windows(2).map(turned).filter(|g| *g > 0.01);
-        let tight = bends.fold(99.0, |r: f64, g| r.min(len / n as f64 / g));
-        Curve { line, len, tight }
+        let mut curve = Curve { line, len, tight: 99.0 };
+        curve.smooth();
+        curve.direct(a.d, b.d);
+        curve
     }
 }

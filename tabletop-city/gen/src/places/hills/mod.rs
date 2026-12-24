@@ -229,12 +229,12 @@ impl Place for Hills {
     }
     fn loops(&self) -> Vec<Loop> {
         let town = |x, z, _| match () {
-            _ if x < -1480.0 && z > -420.0 => 1,
-            _ if x < -1050.0 && z < -400.0 => 2,
-            _ if x > 1750.0 => 1,
-            _ => 0,
+            _ if x < -1480.0 && z > -420.0 => Coast::Beach,
+            _ if x < -1050.0 && z < -400.0 => Coast::Cliff,
+            _ if x > 1750.0 => Coast::Beach,
+            _ => Coast::Low,
         };
-        vec![Loop::new(self.coast.clone(), town), Loop::new(HEADLAND.to_vec(), |_, _, _| 2)]
+        vec![Loop::new(self.coast.clone(), town), Loop::new(HEADLAND.to_vec(), |_, _, _| Coast::Cliff)]
     }
     fn grids(&self) -> Vec<GridPlan> {
         let (ph, relief) = (self.ph, self.relief.clone());
@@ -404,7 +404,7 @@ fn boats(city: &mut City, cx: &Ctx) {
         [100.0, -2300.0],
         [200.0, -1700.0],
     ];
-    lane(city, 0, &west, 8.0, 0.0, 1.0);
+    cruise(city, 0, &west, 8.0, 0.0, 1.0);
     let strait = [
         [-4200.0, -1200.0],
         [-2600.0, -1420.0],
@@ -419,8 +419,8 @@ fn boats(city: &mut City, cx: &Ctx) {
         [-2600.0, -1640.0],
         [-4200.0, -1700.0],
     ];
-    lane(city, 3, &strait, 6.0, 2700.0, 1.0);
-    lane(
+    cruise(city, 3, &strait, 6.0, 2700.0, 1.0);
+    cruise(
         city,
         0,
         &[[300.0, -1580.0], [900.0, -1750.0], [1300.0, -2200.0], [700.0, -2500.0], [250.0, -1900.0]],
@@ -428,7 +428,7 @@ fn boats(city: &mut City, cx: &Ctx) {
         500.0,
         1.0,
     );
-    lane(city, 7, &[[-300.0, -1640.0], [-60.0, -1800.0], [300.0, -1700.0], [60.0, -1560.0]], 4.0, 0.0, 1.0);
+    cruise(city, 7, &[[-300.0, -1640.0], [-60.0, -1800.0], [300.0, -1700.0], [60.0, -1560.0]], 4.0, 0.0, 1.0);
     sailing(city, cx, 26, [-1500.0, -2600.0, 1500.0, -1500.0], &[]);
     sailing(city, cx, 6, [-2900.0, -900.0, -1900.0, 700.0], &[]);
 }
