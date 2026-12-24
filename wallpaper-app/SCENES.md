@@ -13,8 +13,8 @@ For every scene: a Rust core with the three calls of `INTERFACE.md`, `wallpaper/
 | brutalist-city | **in the app** | code on main | It brings the three calls itself, with `hour`, `page` and `tilt`. Settings: fly or walk, speed, weather. New stretches of the city are built between frames, one at a time: watch on a phone whether that shows as a stutter. |
 | tabletop-city | **in the app** | code on main | It brings the three calls itself, with `hour`, `page` and `tilt`. Settings: place, city, look, view, miniature. A change of quality makes the scene again. Another place or city is built between two frames, so the picture stands still for that long. |
 | windy-hill | **in the app** | code on main | It brings the three calls itself (`core/src/wallpaper.rs`), with `hour`, `page`, `tilt` and `touch`. Settings: place, wind, ink lines. |
-| tropical-seaside | Rust and wgpu from the start, still being built | not pushed | A way to look without walking: a slow camera path, or fixed views as a setting. |
-| shipping-yard | **in the app** | code on main | Two wishes for its own folder: its clock (`App::t`) grows for as long as the scene is on show, so it should wrap within a day; and 1.4 million triangles a frame at medium quality is a lot for a phone, so low and medium could draw fewer. Settings: view, moving between views, rain, wind. `page` and `tilt` turn the head. |
+| tropical-seaside | Rust and wgpu from the start, scene on main | its README | Waits for its wallpaper calls. A way to look without walking: a slow camera path, or fixed views as a setting. It has not run on a phone: its water uses all 16 textures that a shader may have by default. |
+| shipping-yard | **in the app** | code on main | Its clock wraps and it draws far fewer triangles now, so both wishes are settled. Settings: view, moving between views, rain, wind. `page` and `tilt` turn the head. |
 
 ## True for all of them
 
