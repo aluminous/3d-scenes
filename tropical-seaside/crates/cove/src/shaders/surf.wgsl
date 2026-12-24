@@ -67,7 +67,8 @@ fn cs_foam(@builtin(global_invocation_id) id: vec3u) {
           + smoothstep(0.22 * ease, 0.62 * ease, front) * smoothstep(0.3, 1.2, speed) * smoothstep(0.03, 0.12, h);
   // water thrown against rock
   let gb = vec2f(bed(p + vec2i(1, 0)) - bed(p - vec2i(1, 0)), bed(p + vec2i(0, 1)) - bed(p - vec2i(0, 1))) / (2.0 * dx);
-  let hit = max(dot(v, gb), 0.0) * smoothstep(0.45, 1.0, length(gb)) * smoothstep(0.02, 0.15, h);
+  let rock = smoothstep(0.45, 1.0, length(gb));
+  let hit = max(dot(v, gb), 0.0) * rock * smoothstep(0.02, 0.15, h);
   brk = min(brk + smoothstep(0.35, 1.6, hit), 1.0);
   // the thin leading edge of the swash is always frothy
   let edge = smoothstep(0.05, 0.015, h) * step(FILM, h) * smoothstep(0.5, 1.4, speed);
@@ -95,9 +96,10 @@ fn cs_foam(@builtin(global_invocation_id) id: vec3u) {
   textureStore(out_slope, p, vec4f(g, v / max(speed, 0.1) * brk * smoothstep(0.15, 0.6, h)));
 
   // How far the water here has travelled, in two overlapping generations, so foam texture can ride the
-  // flow and be renewed without a visible jump.
+  // flow and be renewed without a visible jump. Jets over a rock would draw it out into smooth bands: there it lags.
   let ph = generations(F.cam.w); let was = generations(F.cam.w - dt);
-  var d = textureSampleLevel(t_drift, s_clamp, from_uv, 0.0) + vec4f(v, v) * dt;
+  let ride = v * mix(1.0, min(1.0, 0.5 / max(speed, 0.01)), rock);
+  var d = textureSampleLevel(t_drift, s_clamp, (vec2f(p) + 0.5 - ride * dt / dx) / n, 0.0) + vec4f(ride, ride) * dt;
   d = vec4f(select(d.xy, vec2f(0.0), ph.x < was.x), select(d.zw, vec2f(0.0), ph.y < was.y));
   textureStore(out_drift, p, d);
 }
