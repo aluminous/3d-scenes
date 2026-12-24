@@ -347,19 +347,29 @@ fn sun_reaches(m: Surface, s: Spot, facing: f32) -> f32 {
     return select(lit, lit * 0.5, m.indoors);
 }
 
-/// Light from the sky, and light that the sunny side of the street throws back.
+/// Light that the sunny parts of the street throw back, relative to that of the sun.
+fn thrown_back(m: Surface, s: Spot) -> f32 {
+    let usual = usual_bounce(m.normal, s.sky);
+    let known = saturate(min(s.p.z - frame.bounced.x, frame.bounced.y - s.p.z) / 24.0 - 0.25);
+    if known <= 0.0 {
+        return usual;
+    }
+    let found = textureSampleLevel(bounced, around, place_in_grid(s.p + m.normal * 3.0), 0.0);
+    // the rest has gone to and fro many times, so it comes from everywhere
+    return mix(usual, max(dot(found.xyz, m.normal) + found.w, 0.0) * 0.9 + usual * 0.55, known);
+}
+
+/// Light from the sky, and what the street throws back.
 fn light_all_round(m: Surface, s: Spot) -> vec3f {
     if m.indoors {
         return sky_light(vec3f(0.0, 1.0, 0.0)) * frame.ambient * m.sky_indoors;
     }
     let down = saturate(0.5 - 0.5 * m.normal.y);
     var sky = sky_light(m.normal) * frame.ambient * mix(s.sky, mix(0.45, 1.0, s.open), down * 0.6);
-    let across = saturate(0.5 - 0.5 * dot(normalize(m.normal.xz + 1e-4), normalize(frame.light.xz + 1e-4)));
-    let bounce = frame.light_color * max(frame.light.y, 0.06) * 0.06 * mix(0.35, 1.0, s.sky) * (0.35 + across);
     if m.kind == LEAF {
         sky *= 1.5; // leaves pass light on to one another
     }
-    return sky + bounce * vec3f(1.05, 0.98, 0.88);
+    return sky + frame.light_color * thrown_back(m, s) * vec3f(1.05, 0.98, 0.88);
 }
 
 /// The glint of the sun itself.

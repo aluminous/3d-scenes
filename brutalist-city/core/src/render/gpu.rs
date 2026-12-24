@@ -38,6 +38,9 @@ pub enum Holds {
     Texture,
     Layers,
     /// Read texel by texel only.
+    /// A texture that has a depth as well, to be read or to be filled.
+    Space,
+    FillSpace,
     Depth,
     DepthLayers,
     Sampler,
@@ -48,7 +51,7 @@ pub enum Holds {
 
 impl Holds {
     fn ty(self) -> BindingType {
-        use TextureViewDimension::{D2, D2Array};
+        use TextureViewDimension::{D2, D2Array, D3};
         let uniform = |has_dynamic_offset, size| BindingType::Buffer {
             ty: BufferBindingType::Uniform,
             has_dynamic_offset,
@@ -69,6 +72,12 @@ impl Holds {
             Holds::Fill => list(false),
             Holds::Texture => texture(color, D2),
             Holds::Layers => texture(color, D2Array),
+            Holds::Space => texture(color, D3),
+            Holds::FillSpace => BindingType::StorageTexture {
+                access: StorageTextureAccess::WriteOnly,
+                format: LIGHT,
+                view_dimension: D3,
+            },
             Holds::Depth => texture(TextureSampleType::Depth, D2),
             Holds::DepthLayers => texture(TextureSampleType::Depth, D2Array),
             Holds::Sampler => BindingType::Sampler(SamplerBindingType::Filtering),
@@ -145,6 +154,21 @@ impl Gpu {
     /// Something to draw on and to read later. `size`: width, height, layers.
     pub fn canvas(&self, label: &str, size: [u32; 3], format: TextureFormat, mips: u32) -> Texture {
         self.texture(label, size, format, mips, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING)
+    }
+
+    /// A texture that has a depth as well, for compute shaders to fill.
+    pub fn space(&self, label: &str, size: [u32; 3]) -> Texture {
+        self.device.create_texture(&TextureDescriptor {
+            label: Some(label),
+            size: Extent3d { width: size[0], height: size[1], depth_or_array_layers: size[2] },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D3,
+            format: LIGHT,
+            usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
     }
 
     fn texture(&self, label: &str, size: [u32; 3], format: TextureFormat, mips: u32, usage: TextureUsages) -> Texture {

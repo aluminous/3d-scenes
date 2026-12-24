@@ -2,6 +2,7 @@
 //! glass, lamps, rain, and what a camera makes of it all. The shaders of each part are in `shaders/`.
 
 mod bake;
+mod bounce;
 mod frame;
 mod gpu;
 mod hidden;
@@ -444,6 +445,8 @@ impl Renderer {
         let candidates = plan.stretches.iter().map(|&i| &self.stretches[i as usize]);
         let candidates = candidates.map(|s| Seen { place: s.place, offset: offset(s), painted: &s.painted });
         self.hidden.prepare(&self.gpu, candidates, self.screen.depth());
+        let light = (shot.env.light_color.max_element() > 1e-4).then_some(shot.env.light);
+        let bounced = self.screen.bounce().prepare(&self.gpu, eye, camera.ahead, light, self.restart);
         let frame = Frame {
             view: views[0][0],
             steady_view: mat(view.steady),
@@ -460,6 +463,7 @@ impl Renderer {
             zoom: view.zoom as f32,
             fine: fine as f32,
             lamps: lamps.len() as f32,
+            bounced,
             cloud_steps: self.quality.clouds as f32,
             ..frame_of(shot, self.restart)
         };
@@ -487,6 +491,7 @@ impl Renderer {
         if number.is_multiple_of(3) || self.restart || shot.climate.lightning.flash > 0.02 {
             self.screen.sky(&f, &mut encoder);
         }
+        self.screen.throw_back(&f, &mut encoder);
         self.screen.light(&f, &mut encoder);
         if !lamps.is_empty() {
             self.screen.find_lamps(&f, &mut encoder);

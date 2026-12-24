@@ -77,7 +77,7 @@ struct Frame {
     birds: vec3f,               // middle of their flock, relative to the camera
     lamps: f32,                 // how many are lit
     rain_shift: vec2f,          // how far the wind has carried the drops, in meters
-    unused3: vec2f,
+    bounced: vec2f,             // from where to where light is known that the street throws back, along the avenue
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

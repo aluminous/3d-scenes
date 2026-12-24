@@ -1,0 +1,22 @@
+// A grid of points in the air over the avenue, 6 m apart: 64 along it, 12 up, 24 across. Along the avenue it comes round every
+// 384 m, so a point keeps its place while the camera moves on. Each knows how much light the sunny parts of the street throw to
+// it, relative to that of the sun: w is the average over all directions, xyz twice the average of light times direction. That
+// way dot(xyz, n) + w is what a surface gets that faces n.
+
+const POINTS = vec3f(64.0, 12.0, 24.0);
+const POINTS_APART = 6.0;
+/// The lowest and leftmost corner of the grid, in meters from the middle of the street.
+const GRID_FROM = vec2f(-4.0, -72.0);
+
+/// Where in the grid something is, 0 to 1. `p` is relative to the camera.
+fn place_in_grid(p: vec3f) -> vec3f {
+    let along = p.z + frame.camera.z;
+    let rest = vec2f(p.y + frame.camera.y, p.x + frame.camera.x) - GRID_FROM;
+    return vec3f(along, rest) / (POINTS * POINTS_APART);
+}
+
+/// Without a grid: the more of the sky one sees from there, and the farther a surface turns away from the sun, the more it gets.
+fn usual_bounce(n: vec3f, sky: f32) -> f32 {
+    let across = saturate(0.5 - 0.5 * dot(normalize(n.xz + 1e-4), normalize(frame.light.xz + 1e-4)));
+    return max(frame.light.y, 0.06) * 0.06 * mix(0.35, 1.0, sky) * (0.35 + across);
+}

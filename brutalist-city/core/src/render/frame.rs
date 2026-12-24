@@ -101,7 +101,7 @@ twin! {
         pub birds: V3,
         pub lamps: f32,
         pub rain_shift: [f32; 2],
-        pub unused3: [f32; 2],
+        pub bounced: [f32; 2],
     }
 }
 

@@ -1,6 +1,7 @@
 //! The passes over the whole picture, in the order in which they run, and the pictures they hand on to one another.
 
 use super::bake::{Shrink, ShrinkStep};
+use super::bounce::{Bounce, Bouncer};
 use super::gpu::{
     ADD, BYTES, DEPTH, Gpu, Holds, LIGHT, Look, PAIR, all_mips, depths, depths_as_they_are, depths_so_far, paint, part,
     target, wgsl,
@@ -42,6 +43,7 @@ enum Slot {
     Lamps,
     LampsOfTiles,
     FoundLamps,
+    Bounced,
 }
 use Slot::*;
 
@@ -53,6 +55,7 @@ impl Slot {
             InLight => Holds::Compare,
             Lamps | LampsOfTiles => Holds::List,
             FoundLamps => Holds::Fill,
+            Bounced => Holds::Space,
             _ => Holds::Texture,
         }
     }
@@ -109,6 +112,7 @@ struct Fixed {
     irradiance: TextureView,
     exposure: [TextureView; 2],
     lamps: Buffer,
+    bounce: Bounce,
 }
 
 /// How large the pictures of a frame are, in pixels.
@@ -182,6 +186,7 @@ struct Passes {
     light: Pass,
     fog: Pass,
     lamps: Finder,
+    bounce: Bouncer,
     lay_fog: Pass,
     pane: Pass,
     steady: Pass,
@@ -282,15 +287,19 @@ impl Passes {
             ),
             light: one(
                 "light",
-                wgsl!("common" "frame" "full" "noise" "screen" "around" "sky" "shadow" "height" "fog_density" "light"),
+                wgsl!(
+                    "common" "frame" "full" "noise" "screen" "around" "sky" "shadow" "height" "fog_density" "bounce_grid"
+                    "light"
+                ),
                 "paint_light",
                 &[
                     Depth, Color, Shape, Glow, Occlusion, Clouds, SkyTable, Panorama, Irradiance, Shadows, InLight,
-                    Heights, History,
+                    Heights, History, Bounced,
                 ],
             ),
             fog: full("fog", &fog, "paint_fog", light.clone(), &[Depth, SkyTable, Shadows, InLight, Heights]),
             lamps,
+            bounce: Bouncer::new(gpu, layouts.base),
             lay_fog,
             pane,
             steady: one(
@@ -317,26 +326,31 @@ impl Passes {
 }
 
 impl Fixed {
-    fn new(gpu: &Gpu, shrink: &Shrink, shadow_texels: u32) -> Self {
+    fn new(gpu: &Gpu, passes: &Passes, shadow_texels: u32) -> Self {
         let view = |t: Texture| t.create_view(&Default::default());
         let light = |label, w, h| view(gpu.canvas(label, [w, h, 1], LIGHT, 1));
         let shadows = gpu.canvas("shadows", [shadow_texels, shadow_texels, 4], DEPTH, 1);
         let panorama = gpu.canvas("panorama", [256, 128, 1], LIGHT, all_mips([256, 128]));
         let texels = HeightMap::TEXELS;
+        let heights = view(gpu.canvas("heights", [texels, texels, 1], DEPTH, 1));
+        let shadow_layers = std::array::from_fn(|i| part(&shadows, i as u32, 0));
+        let shadows = view(shadows);
+        let in_light = gpu.device.create_sampler(&SamplerDescriptor {
+            label: Some("in light"),
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            compare: Some(CompareFunction::LessEqual),
+            ..Default::default()
+        });
         Self {
-            shadow_layers: std::array::from_fn(|i| part(&shadows, i as u32, 0)),
-            shadows: view(shadows),
-            in_light: gpu.device.create_sampler(&SamplerDescriptor {
-                label: Some("in light"),
-                mag_filter: FilterMode::Linear,
-                min_filter: FilterMode::Linear,
-                compare: Some(CompareFunction::LessEqual),
-                ..Default::default()
-            }),
-            heights: view(gpu.canvas("heights", [texels, texels, 1], DEPTH, 1)),
+            bounce: Bounce::new(gpu, &passes.bounce, [&shadows, &heights], &in_light),
+            shadow_layers,
+            shadows,
+            in_light,
+            heights,
             sky_table: light("sky table", 256, 96),
             panorama_largest: part(&panorama, 0, 0),
-            panorama_sizes: shrink.steps(gpu, &panorama, 0),
+            panorama_sizes: passes.shrink.steps(gpu, &panorama, 0),
             panorama: view(panorama),
             irradiance: light("irradiance", 32, 16),
             exposure: std::array::from_fn(|_| light("exposure", 1, 1)),
@@ -431,6 +445,7 @@ impl Chain {
                         Measured => view(&f.exposure[1 - odd]),
                         Lamps => f.lamps.as_entire_binding(),
                         LampsOfTiles | FoundLamps => s.lamps_of_tiles.as_entire_binding(),
+                        Bounced => view(&f.bounce.view),
                     };
                     let resources: Vec<_> = slots.iter().map(|&slot| (slot as u32, resource(slot))).collect();
                     gpu.bind(label, layout, &resources)
@@ -490,7 +505,7 @@ pub struct Context<'a> {
 impl Screen {
     pub fn new(gpu: &Gpu, layouts: &Layouts, format: TextureFormat, shadow_texels: u32, sizes: Sizes) -> Self {
         let passes = Passes::new(gpu, layouts, format);
-        let fixed = Fixed::new(gpu, &passes.shrink, shadow_texels);
+        let fixed = Fixed::new(gpu, &passes, shadow_texels);
         let chain = Chain::new(gpu, &passes, &fixed, sizes);
         Self { passes, fixed, chain }
     }
@@ -503,7 +518,7 @@ impl Screen {
 
     /// Shadow maps of another size from now on.
     pub fn resize_shadows(&mut self, gpu: &Gpu, texels: u32) {
-        self.fixed = Fixed::new(gpu, &self.passes.shrink, texels);
+        self.fixed = Fixed::new(gpu, &self.passes, texels);
         self.resize(gpu, self.sizes());
     }
 
@@ -571,6 +586,15 @@ impl Screen {
             step.run(&self.passes.shrink, encoder);
         }
         self.chain.irradiance.run(f, encoder);
+    }
+
+    /// The light that the street throws back: see [`Bounce`].
+    pub fn bounce(&mut self) -> &mut Bounce {
+        &mut self.fixed.bounce
+    }
+
+    pub fn throw_back(&self, f: &Context, encoder: &mut CommandEncoder) {
+        self.fixed.bounce.run(f.gpu, &self.passes.bounce, f.base, encoder);
     }
 
     /// Light on everything that has been drawn, and the fog between.
