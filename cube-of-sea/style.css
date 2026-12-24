@@ -1,0 +1,164 @@
+/* One palette for every theme: the scene is lit like a studio photograph. */
+:root {
+  color-scheme: dark;
+  --dark: #04262f;
+  --ink: var(--dark);
+  --foam: #f2faf8;
+  --plate: rgb(4 40 50 / 0.56);
+  --line: rgb(242 250 248 / 0.42);
+  --buoy: #ff6b3d;
+  --edge: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+*, ::before, ::after { box-sizing: border-box; }
+* { min-width: 0; }
+[hidden] { display: none !important; }
+body[data-cube="deep"] { --ink: #e8f5f7; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body {
+  position: relative;
+  background: #2b7480;
+  color: var(--foam);
+  font: 16px/1.4 "Libre Caslon Text", "Iowan Old Style", Palatino, Georgia, serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; opacity: 0; transition: opacity 0.7s; }
+.ready #scene { opacity: 1; }
+#scene[data-cursor="water"] { cursor: pointer; }
+#scene[data-cursor="yacht"] { cursor: grab; }
+#scene[data-cursor="view"] { cursor: move; }
+#scene[data-cursor="held"] { cursor: grabbing; }
+
+/* Title, set the way charts name open water */
+#head { position: absolute; left: calc(var(--edge) + 4px); top: max(16px, env(safe-area-inset-top)); width: min(20rem, calc(100% - 2 * var(--edge) - 8px)); color: var(--ink); pointer-events: none; transition: color 0.8s; }
+h1 { max-width: calc(100% - 9.5rem + 2 * var(--edge)); margin: 0; font: italic 400 clamp(28px, 2.9vw, 38px)/1.1 "Libre Caslon Text", "Iowan Old Style", Palatino, Georgia, serif; letter-spacing: -0.01em; }
+#hint { margin: 10px 0 0; font-size: 15px; line-height: 1.45; text-wrap: balance; transition: opacity 0.8s; }
+.known #hint { opacity: 0; }
+
+/* The cubes to choose from */
+#cubes { display: flex; gap: 2px; margin: 10px 0 0 -8px; padding: 0; border: 0; pointer-events: auto; }
+legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#cubes label { position: relative; flex: 0 1 66px; padding: 7px 0 6px; border-radius: 16px; font-size: 13px; line-height: 1.2; text-align: center; white-space: nowrap; transition: background 0.4s, color 0.4s; }
+#cubes label.on { background: var(--plate); color: var(--foam); }
+#cubes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#cubes svg { display: block; width: 42px; height: 42px; margin: 0 auto 3px; transition: transform 0.3s; }
+#cubes label:hover svg, #cubes label.on svg { transform: translateY(-2px); }
+#cubes label.busy svg { animation: wait 0.9s ease-in-out infinite alternate; }
+#cubes label.seen { outline: 3px solid currentColor; outline-offset: 1px; }
+@keyframes wait { to { transform: translateY(-5px); } }
+
+#tools { position: absolute; right: var(--edge); top: max(14px, env(safe-area-inset-top)); display: flex; gap: 6px; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+#tools button { width: 44px; height: 44px; padding: 10px; border-radius: 50%; background: var(--plate); }
+#tools svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#pause .when-off, #pause.off .when-on { display: none; }
+#pause.off .when-off { display: inline; fill: currentColor; }
+
+/* Instruments */
+#dock {
+  position: absolute; inset: auto var(--edge) max(16px, env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: end;
+  pointer-events: none;
+}
+.plate { pointer-events: auto; padding: 8px 12px 12px; border-radius: 18px; background: var(--plate); }
+h2 { margin: 0; font: italic 400 17px/1.5 "Libre Caslon Text", "Iowan Old Style", Palatino, Georgia, serif; }
+.pad { position: relative; width: 96px; height: 96px; margin-top: 2px; border-radius: 50%; touch-action: none; cursor: grab; }
+.pad.held { cursor: grabbing; }
+.pad svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.rim { fill: rgb(242 250 248 / 0.07); stroke: var(--line); }
+.ring { fill: none; stroke: var(--line); }
+.knob { position: absolute; inset: 0; pointer-events: none; }
+#tilt .knob::after { content: ""; position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px; border-radius: 50%; background: var(--buoy); border: 3px solid var(--foam); }
+#heading { fill: var(--buoy); stroke: var(--foam); stroke-width: 3; stroke-linejoin: round; }
+
+#weather { justify-self: start; width: 100%; max-width: 236px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 10px; padding-bottom: 6px; }
+#sea-name { text-align: right; font-size: 14px; white-space: nowrap; }
+.track { --at: 0.36; position: relative; grid-column: 1 / -1; height: 44px; }
+.track svg { position: absolute; inset: 2px 0; width: 100%; height: 40px; fill: none; stroke: var(--line); stroke-width: 2; }
+.track path { vector-effect: non-scaling-stroke; }
+.track .run { stroke: var(--foam); clip-path: inset(-10px calc(100% - 100% * var(--at)) -10px 0); }
+#sea { position: absolute; inset: 0; width: 100%; height: 44px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: grab; touch-action: none; }
+#sea::-webkit-slider-runnable-track { height: 44px; background: none; }
+#sea::-moz-range-track { height: 44px; background: none; }
+#sea::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: 8px; border-radius: 50%; background: var(--buoy); border: 3px solid var(--foam); }
+#sea::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--buoy); border: 3px solid var(--foam); }
+
+#phone, #phone-note { grid-column: 1 / -1; justify-self: center; order: -1; }
+#phone { pointer-events: auto; min-height: 46px; padding: 6px 22px; border-radius: 23px; background: var(--foam); color: var(--dark); }
+#phone:disabled { opacity: 0.7; }
+#phone-note { margin: 0; padding: 6px 14px; border-radius: 14px; background: var(--plate); font-size: 14px; text-align: center; }
+#phone-note:empty { display: none; }
+
+:focus-visible { outline: 3px solid var(--foam); outline-offset: 3px; }
+#scene:focus-visible { outline: 3px solid var(--foam); outline-offset: -6px; }
+
+#loading, #message { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; }
+#loading label { display: grid; gap: 12px; font-style: italic; }
+progress { width: 200px; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: rgb(242 250 248 / 0.25); -webkit-appearance: none; appearance: none; }
+progress::-webkit-progress-bar { background: rgb(242 250 248 / 0.25); }
+progress::-webkit-progress-value { background: var(--foam); }
+progress::-moz-progress-bar { background: var(--foam); }
+#message { pointer-events: none; }
+#message p { max-width: 30rem; margin: 0; padding: 18px 22px; border-radius: 16px; background: rgb(4 40 50 / 0.88); }
+
+body:not(.ready) :is(#tools, #dock, #cubes, #hint) { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media (max-width: 480px) {
+  #hint { margin-top: 14px; }
+  #cubes { margin-top: 15px; }
+  #dock { gap: 8px; }
+  .plate { padding: 6px 10px 10px; }
+  #weather { padding-bottom: 4px; }
+  #weather h2 { grid-column: 1 / -1; line-height: 1.2; }
+  #sea-name { grid-column: 1 / -1; text-align: left; }
+}
+@media (max-width: 480px) and (max-height: 700px) {
+  h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #cubes { max-width: calc(100vw - 160px); margin-top: 0; }
+  #cubes label { font-size: 12px; }
+  #tools { gap: 4px; }
+  #tools button { width: 40px; height: 40px; padding: 8px; }
+}
+@media (max-width: 375px) and (max-height: 700px) { #cubes label { font-size: 11px; } }
+@media (max-width: 350px) and (max-height: 700px) {
+  #cubes span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 375px) {
+  .pad { width: 84px; height: 84px; }
+  #sea-name { font-size: 13px; }
+}
+@media (max-width: 350px) {
+  .pad { width: 72px; height: 72px; }
+  #sea-name { font-size: 11.5px; }
+}
+/* Where there is room, the hint stands on the other side, above the lightest part of the backdrop */
+@media (min-width: 560px) and (min-height: 481px) {
+  #hint { position: fixed; right: calc(var(--edge) + 4px); top: calc(max(14px, env(safe-area-inset-top)) + 54px); width: 15.5rem; margin: 0; color: var(--dark); text-align: right; }
+}
+
+/* A phone held sideways: everything moves into two columns, with the block between them */
+@media (max-height: 480px) and (min-aspect-ratio: 3/2) {
+  .told #hint { opacity: 0; } /* it lies on the block, so only for a while */
+  #head { width: 116px; }
+  h1 { max-width: none; font-size: 23px; white-space: nowrap; }
+  #cubes { flex-wrap: wrap; width: 122px; margin: 5px 0 0 -6px; }
+  #cubes label { flex: 0 0 60px; padding: 4px 0; border-radius: 14px; font-size: 12px; }
+  #cubes svg { width: 36px; height: 36px; margin-bottom: 1px; }
+  #hint, #phone-note { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); width: max-content; max-width: min(400px, calc(100vw - 330px)); margin: 0; padding: 6px 14px; border-radius: 14px; background: var(--plate); color: var(--foam); font-size: 14px; text-align: center; }
+  #dock { grid-template-columns: auto minmax(0, 148px) 1fr; gap: 8px; }
+  #dock section { padding: 5px 12px 10px; }
+  #dock section:last-of-type { justify-self: end; }
+  #weather { padding-bottom: 4px; }
+  #weather h2 { grid-column: 1 / -1; line-height: 1.2; }
+  #sea-name { grid-column: 1 / -1; text-align: left; }
+  .pad { width: 84px; height: 84px; }
+  #phone { position: absolute; right: 0; bottom: 134px; width: 108px; min-height: 44px; padding: 4px 8px; font-size: 14px; line-height: 1.25; }
+}
+@media (max-height: 336px) and (min-aspect-ratio: 3/2) {
+  #cubes span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-height: 300px) and (min-aspect-ratio: 3/2) {
+  h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #cubes { margin-top: 0; }
+}
