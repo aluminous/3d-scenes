@@ -117,7 +117,20 @@ function paint() {
   for (const b of document.querySelectorAll('#weather button')) b.setAttribute('aria-pressed', b.dataset.k === 'auto' ? st.auto : !st.auto && b.dataset.k === st.kind);
   $('flow').setAttribute('aria-pressed', st.flow); $('play').textContent = st.walk ? st.pace ? 'Stop' : 'Go' : st.target ? 'Stop' : 'Fly'; $('walk').setAttribute('aria-pressed', st.walk); const s = $('speed'); s.max = st.walk ? 3 : 60; s.step = st.walk ? .05 : 1; s.value = st.walk ? st.pace : st.target; $('sound').setAttribute('aria-pressed', sndOn);
 }
-function go(v) { const f = $('cut'); f.className = 'on'; setTimeout(() => { if (v.d != null) { st.d = v.d; st.time = v.time; st.auto = false; st.flow = false; setWeather(v.kind, true); } land(!!v.walk, v.side); st.yaw = st.pitch = 0; st.next = 1.2; st.cut = 1; for (let i = 0; i < 40 && !worker; i++) stream(1); paint(); hud(); const t0 = performance.now(), w = () => { if (stream(3) > .8 || performance.now() - t0 > 4000) f.className = ''; else setTimeout(w, 40); }; w(); }, still ? 0 : 380); }
+// somewhere else, behind a dark curtain that stays closed until all of the place is there
+function go(v) {
+  const curtain = $('cut'); curtain.className = 'on';
+  setTimeout(() => {
+    if (v.d != null) { st.d = v.d; st.time = v.time; st.auto = false; st.flow = false; setWeather(v.kind, true); }
+    land(!!v.walk, v.side); st.yaw = st.pitch = 0; st.next = 1.2; paint(); hud();
+    const t0 = performance.now(), open = () => {
+      if (stream(9) < 1 && performance.now() - t0 < 4000) { setTimeout(open, 8); return; }
+      for (const m of R.meshes.values()) m.fade = 1;
+      R.reset = 1; curtain.className = '';
+    };
+    open();
+  }, still ? 0 : 380);
+}
 function wake() { document.body.classList.remove('quiet'); clearTimeout(quiet); quiet = setTimeout(() => { if (!document.activeElement?.matches?.('#panel :focus-visible') && !scrub) document.body.classList.add('quiet'); }, 4500); }
 function ui() {
   $('weather').innerHTML = [['auto', 'Changing'], ...Object.entries(WEATHER).map(([k, v]) => [k, v.name])].map(([k, n]) => `<button type="button" data-k="${k}">${n}</button>`).join('');

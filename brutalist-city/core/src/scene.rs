@@ -176,10 +176,12 @@ impl Scene {
         self.look_ahead();
     }
 
+    /// The camera is somewhere else all of a sudden.
     fn look_ahead(&mut self) {
         self.glance = Glance::AWAY;
         self.turn = 0.;
         self.last = None;
+        self.renderer.cut();
     }
 
     /// Puts more or less work into the next pictures. With another share of people, the street fills anew.

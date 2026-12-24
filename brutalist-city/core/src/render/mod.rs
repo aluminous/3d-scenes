@@ -415,11 +415,12 @@ impl Renderer {
         });
     }
 
-    /// Shows whatever is there at once, without letting it appear bit by bit.
+    /// Shows whatever is there at once, without letting it appear bit by bit, as after a cut in a film.
     pub fn show_all(&mut self) {
         for s in &mut self.stretches {
             s.shown = 1.;
         }
+        self.cut();
     }
 
     /// Stretches of the street, each with the place where it begins.

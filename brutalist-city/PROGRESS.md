@@ -67,7 +67,7 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 - People: some flickered every other frame; umbrellas stuck half closed; a dress one could look into; hair that fell apart from afar.
 - City: finned facades with dashes of sky from below; about 1,800 pairs of faces that flickered in one another; pools and climbing blocks swallowed by lawns; street lamps on flyovers that pointed away from the road; parapets, stairs and planters without backs; light on one side of the halls that ran the wrong way round; three kinds of garden that could stop the page.
 - Shaders: every window in the halls showed a cafe, whatever the sign said; stray black or white pixels in windows; cracks in the road that cut gaps into others; powers of negative numbers, which some phones turn into black spots.
-- Page: after a slow spell it never got sharp again, on screens with 50 Hz or slightly more than 100 not at all.
+- Page: after a slow spell it never got sharp again, on screens with 50 Hz or slightly more than 100 not at all; after a jump to another place, people hung in the air for a second until the place had appeared around them, and halls were too dark at first.
 - Later: people and tables of cafes inside columns and shafts; the place one has just left mirrored in the ground for a moment; footprints in the snow that looked like a brown streak; a zip on the back of jackets; street lamps that all jumped at once when mist drew in; black holes in hedges; ferns and palms like folded paper; umbrellas left open inside the halls; people whose feet sank into the stairs there; white specks and fringes on the polished floor. Trees on the pavement stand in iron grilles instead of squares of mud.
 
 ## Next

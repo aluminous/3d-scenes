@@ -72,6 +72,9 @@ impl Fallen {
     /// `trees`: which of the instances these are.
     pub fn draw(&self, gpu: &Gpu, frame: &BindGroup, encoder: &mut CommandEncoder, all: &Buffer, trees: Range<u32>) {
         let mut pass = gpu.draw(encoder, "fallen", &[paint(&self.map, false)], None);
+        if trees.is_empty() {
+            return;
+        }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, frame, &[]);
         pass.set_vertex_buffer(0, all.slice(..));

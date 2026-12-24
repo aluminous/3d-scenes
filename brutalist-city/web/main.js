@@ -192,7 +192,7 @@ function paint() {
   Object.assign($('speed'), { max: walks ? 3 : 60, step: walks ? 0.05 : 1, value: pace });
 }
 
-// Somewhere else, behind a dark curtain
+// Somewhere else, behind a dark curtain that stays closed until all of the place is there
 async function go(move) {
   const curtain = $('cut');
   curtain.className = 'on';
@@ -201,7 +201,8 @@ async function go(move) {
   paint();
   report();
   const start = performance.now();
-  while (stream(3) > 5 && performance.now() - start < 4000) await wait(40);
+  while (stream(9) && performance.now() - start < 4000) await wait(8);
+  city.show_all();
   curtain.className = '';
 }
 
