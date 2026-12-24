@@ -324,7 +324,7 @@ function touch() {
 
 /* ───────── begin ───────── */
 
-/** The original does with WebGL 2. */
+/** The original does with WebGL 2: it takes over wherever this version cannot begin. */
 const instead = () => location.replace(`original.html${location.hash}`);
 
 async function begin() {
@@ -333,13 +333,7 @@ async function begin() {
   const { default: init, Table } = await import('./web.js');
   await init();
   [canvas.width, canvas.height] = size();
-  let table;
-  try {
-    table = await Table.open(canvas);
-  } catch (e) {
-    console.error(e);
-    return instead();
-  }
+  const table = await Table.open(canvas);
   say('Laying out streets and raising buildings', 0.15);
   await breath();
   const [place, seed] = wanted.place ? [wanted.place, wanted.seed ?? FIRST] : linked() ?? ['river', wanted.seed ?? FIRST];
@@ -358,6 +352,8 @@ async function begin() {
   }
   touch();
   city.frame(0.016);
+  await city.settled();
+  if (city.lost() || city.refused()) return instead();
   say('Ready', 1);
   document.body.classList.add('ready');
   globalThis.tabletop = city;
@@ -372,5 +368,5 @@ const dock = $('dock');
 new ResizeObserver(() => document.documentElement.style.setProperty('--dock', `${dock.offsetHeight}px`)).observe(dock);
 begin().catch(e => {
   console.error(e);
-  fail(`The city could not be built: ${e.message ?? e}`);
+  instead();
 });

@@ -30,12 +30,13 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 
 - Traffic, for two simulated hours in each of the 30 cities that the wallpaper offers: nobody waits longer than about three minutes, and at the end vehicles drive 2 % slower than in the first minute.
 - A million frames with random settings, window sizes, hours, pauses and odd numbers, on a device that checks every call: no complaint, and memory does not grow.
-- The web page in Chromium with a graphics driver in software: every look, light, view, key and link, mouse and fingers, a narrow window, a new city, and what a browser without WebGPU gets.
+- The web page in Chromium with a graphics driver in software: every look, light, view, key and link, mouse and fingers, a narrow window and a new city. Browsers without WebGPU, without a graphics device, or that refuse a shader get the original.
 - Every view of the first city of each place in both looks, by eye.
+- The core compiles for 64-bit Android phones and for Macs with Metal, and every shader translates for Metal, Direct3D and Vulkan.
 
 ## Done
 
-- The generator, the renderer, the web page (browsers without WebGPU get the original), the wallpaper calls with home screen position and tilt, thumbnail and settings.
+- The generator, the renderer, the web page (browsers that cannot run it get the original), the wallpaper calls with home screen position and tilt, thumbnail and settings.
 - Optimization: a compute shader picks the trees and how finely each is drawn (indirect draws), shadows of all that stands still are kept while the view hardly moves, walls that face away are left out, near things are drawn first (a pixel is painted 1.4 to 1.8 times on average). On phones the blur far from the focus and textures on slanted surfaces cost less.
 - Improvements beyond the original: see `README.md`.
 - Review of all Rust code by fresh eyes, in seven parts. What was clear-cut is fixed, in both versions where both had the fault.

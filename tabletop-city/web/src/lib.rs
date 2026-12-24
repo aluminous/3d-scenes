@@ -3,7 +3,7 @@
 //! other half.
 
 use std::fmt::Display;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 
 use tabletop_city::camera::{Pose, Steer};
@@ -31,13 +31,20 @@ fn fail(e: impl Display) -> JsValue {
     JsError::new(&e.to_string()).into()
 }
 
+/// What the browser has reported about the graphics device.
+#[derive(Default)]
+struct Reports {
+    lost: AtomicBool,
+    errors: AtomicBool,
+}
+
 /// A canvas with a graphics device, before there is a city.
 #[wasm_bindgen]
 pub struct Table {
     gpu: Gpu,
     surface: Surface<'static>,
     config: SurfaceConfiguration,
-    lost: Arc<AtomicBool>,
+    reports: Arc<Reports>,
 }
 
 #[wasm_bindgen]
@@ -57,13 +64,17 @@ impl Table {
         let limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
         let wanted = DeviceDescriptor { required_limits: limits, ..Default::default() };
         let (device, queue) = adapter.request_device(&wanted).await.map_err(fail)?;
-        let lost = Arc::new(AtomicBool::new(false));
-        let gone = lost.clone();
+        let reports = Arc::new(Reports::default());
+        let r = reports.clone();
         device.set_device_lost_callback(move |why, message| {
-            gone.store(true, Ordering::Relaxed);
+            r.lost.store(true, Relaxed);
             error(&format!("the graphics device is gone ({why:?}): {message}"));
         });
-        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| error(&e.to_string())));
+        let r = reports.clone();
+        device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
+            r.errors.store(true, Relaxed);
+            error(&e.to_string());
+        }));
 
         // the scene writes colours as the screen wants them
         let formats = surface.get_capabilities(&adapter).formats;
@@ -74,7 +85,7 @@ impl Table {
         config.view_formats = vec![];
         config.alpha_mode = CompositeAlphaMode::Opaque;
         surface.configure(&device, &config);
-        Ok(Table { gpu: Gpu { device, queue, timer: None }, surface, config, lost })
+        Ok(Table { gpu: Gpu { device, queue, timer: None }, surface, config, reports })
     }
 
     /// Builds a city. Then call `load` until it returns 1. `phone`: with less detail.
@@ -89,7 +100,7 @@ impl Table {
         scene.set_style(style_of(style), true);
         scene.resize(size);
         scene.enter();
-        City { scene, much: quality.much, surface: self.surface, config: self.config, lost: self.lost }
+        City { scene, much: quality.much, surface: self.surface, config: self.config, reports: self.reports }
     }
 }
 
@@ -117,7 +128,7 @@ pub struct City {
     much: tabletop_city::gen::world::Amount,
     surface: Surface<'static>,
     config: SurfaceConfiguration,
-    lost: Arc<AtomicBool>,
+    reports: Arc<Reports>,
 }
 
 #[wasm_bindgen]
@@ -134,7 +145,11 @@ impl City {
     }
     /// The browser has taken the graphics device away. Nothing is drawn any more.
     pub fn lost(&self) -> bool {
-        self.lost.load(Ordering::Relaxed)
+        self.reports.lost.load(Relaxed)
+    }
+    /// The browser did not accept something: at least a part of the picture is missing.
+    pub fn refused(&self) -> bool {
+        self.reports.errors.load(Relaxed)
     }
     /// To be called after the canvas has changed its size.
     pub fn resize(&mut self, width: u32, height: u32) {

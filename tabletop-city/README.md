@@ -5,7 +5,7 @@ A generated city seen from the air through a tilt-shift lens, so that it looks l
 It exists twice:
 
 - **In Rust with WebGPU** (`gen/`, `core/`, `web/`, `native/`, `wallpaper/`): for the web and as an Android live wallpaper, from the same core. This is the version to work on.
-- **The original** in JavaScript with three.js and WebGL 2 (`src/`): the reference for how everything should look, and what browsers without WebGPU get. A repair that both need goes into both.
+- **The original** in JavaScript with three.js and WebGL 2 (`src/`): the reference for how everything should look, and what browsers get that cannot run the Rust version. A repair that both need goes into both.
 
 `PROGRESS.md` says what has been measured and what is still open.
 
