@@ -45,9 +45,13 @@ fn stick(m: &mut Mesh, pts: &[Vec4], kind: u8, sides: usize, seed: u32) {
     let look = Look { mat: kind, tint: 0.5, ..Default::default() };
     let turns = (TAU * pts[0].w / 0.35).round().max(1.0);
     let start = m.verts.len() as u32;
-    m.tube(pts, sides, vec2(turns, 1.4), |_| look, |a, i, p| {
-        1.0 + 0.16 * noise3(p * vec3(5.0, 5.0, 5.0) + a.sin() * 0.2, seed) + 0.10 * (a * 3.0 + i as f32 * 0.7).sin()
-    });
+    m.tube(
+        pts,
+        sides,
+        vec2(turns, 1.4),
+        |_| look,
+        |a, i, p| 1.0 + 0.16 * noise3(p * vec3(5.0, 5.0, 5.0) + a.sin() * 0.2, seed) + 0.10 * (a * 3.0 + i as f32 * 0.7).sin(),
+    );
     let w = sides as u32 + 1;
     let n = pts.len();
     let dir = |i: usize, j: usize| (pts[i].truncate() - pts[j].truncate()).normalize_or(Vec3::Y);
@@ -115,7 +119,11 @@ pub fn tent(t: &Terrain, at: Vec2, facing: f32) -> Tent {
     let foot = |s: f32, k: f32| {
         // where the hem meets the ground; the near side is drawn out wide like an awning
         let z = mix(-1.62, 1.62, k);
-        if s < 0.0 { place(vec3(-1.42 - 0.10 * k, 0.05, z)) } else { place(vec3(1.40 + 0.95 * k * k, 0.05 + 0.16 * k * k, z + 0.35 * k * k)) }
+        if s < 0.0 {
+            place(vec3(-1.42 - 0.10 * k, 0.05, z))
+        } else {
+            place(vec3(1.40 + 0.95 * k * k, 0.05 + 0.16 * k * k, z + 0.35 * k * k))
+        }
     };
     for v in 0..NV {
         let k = v as f32 / (NV - 1) as f32;
@@ -199,7 +207,15 @@ pub fn tent(t: &Terrain, at: Vec2, facing: f32) -> Tent {
             let loose = pins.iter().map(|(_, c)| c.distance(q)).fold(9.0, f32::min);
             let off_ridge = smooth(0.0, 0.5, (u as f32 - mid as f32).abs() / mid as f32);
             let free = smooth(0.05, 0.9, loose) * off_ridge;
-            let l = Look { mat: mat::CANVAS, tint: 0.5, sway: 0.10 * free, flutter: 0.42 * free, phase: 0.3, through: 0.5, ..Default::default() };
+            let l = Look {
+                mat: mat::CANVAS,
+                tint: 0.5,
+                sway: 0.10 * free,
+                flutter: 0.42 * free,
+                phase: 0.3,
+                through: 0.5,
+                ..Default::default()
+            };
             cloth.push(q, Vec3::Y, vec2(u as f32 * 0.047, v as f32 * 0.050), &l);
         }
     }
@@ -223,8 +239,22 @@ pub fn tent(t: &Terrain, at: Vec2, facing: f32) -> Tent {
     let out = (front - back).normalize();
     pole(&mut wood, (back - out * 0.35).extend(0.034), (front + out * 0.42).extend(0.026), mat::DRIFT, 0.03, 5);
     for (top, z, s) in [(front, 1.62, 1.0), (back, -1.62, 0.9)] {
-        pole(&mut wood, place(vec3(-0.72 * s, -0.2, z)).extend(0.030), (top + rot * vec3(0.10, 0.20, 0.0)).extend(0.022), mat::DRIFT, 0.04, 9 + s as u32);
-        pole(&mut wood, place(vec3(0.70 * s, -0.2, z)).extend(0.030), (top + rot * vec3(-0.12, 0.22, 0.02)).extend(0.021), mat::DRIFT, 0.05, 19 + s as u32);
+        pole(
+            &mut wood,
+            place(vec3(-0.72 * s, -0.2, z)).extend(0.030),
+            (top + rot * vec3(0.10, 0.20, 0.0)).extend(0.022),
+            mat::DRIFT,
+            0.04,
+            9 + s as u32,
+        );
+        pole(
+            &mut wood,
+            place(vec3(0.70 * s, -0.2, z)).extend(0.030),
+            (top + rot * vec3(-0.12, 0.22, 0.02)).extend(0.021),
+            mat::DRIFT,
+            0.05,
+            19 + s as u32,
+        );
     }
     // guy ropes and their pegs
     let mut ropes = Mesh::default();
@@ -489,7 +519,13 @@ pub fn crate_box(half: Vec3) -> Mesh {
         for v in &mut b.verts {
             let p = Vec3::from(v.pos);
             // grain runs along each board
-            let long = if h.x > h.y.max(h.z) { (p.x, p.y + p.z) } else if h.z > h.y { (p.z, p.x + p.y) } else { (p.y, p.x + p.z) };
+            let long = if h.x > h.y.max(h.z) {
+                (p.x, p.y + p.z)
+            } else if h.z > h.y {
+                (p.z, p.x + p.y)
+            } else {
+                (p.y, p.x + p.z)
+            };
             v.uv = [long.1 * 2.0 + o.x, long.0 * 1.3 + o.y];
         }
         m.append(&b, c, Quat::from_rotation_y(r.s() * 0.012) * Quat::from_rotation_z(r.s() * 0.01));
@@ -529,7 +565,8 @@ pub fn canister() -> Mesh {
         })
         .collect();
     m.tube(&arc, 7, vec2(1.0, 1.0), |_| l, |_, _, _| 1.0);
-    let cap: Vec<Vec4> = [(0.145, 0.022), (0.175, 0.022), (0.176, 0.028), (0.20, 0.028), (0.201, 0.002)].map(|(y, r)| vec4(0.0, y, -0.075, r)).to_vec();
+    let cap: Vec<Vec4> =
+        [(0.145, 0.022), (0.175, 0.022), (0.176, 0.028), (0.20, 0.028), (0.201, 0.002)].map(|(y, r)| vec4(0.0, y, -0.075, r)).to_vec();
     m.tube(&cap, 10, vec2(1.0, 1.0), |_| Look { tint: 0.6, ..l }, |_, _, _| 1.0);
     m
 }
@@ -538,7 +575,9 @@ pub fn canister() -> Mesh {
 pub fn lantern() -> (Mesh, Mesh) {
     let mut frame = Mesh::default();
     let l = Look { mat: mat::PLAIN, tint: 0.1, ..Default::default() };
-    for (a, b) in [((0.0, 0.055), (0.05, 0.060)), ((0.05, 0.060), (0.06, 0.035)), ((0.19, 0.030), (0.21, 0.045)), ((0.21, 0.045), (0.24, 0.016))] {
+    for (a, b) in
+        [((0.0, 0.055), (0.05, 0.060)), ((0.05, 0.060), (0.06, 0.035)), ((0.19, 0.030), (0.21, 0.045)), ((0.21, 0.045), (0.24, 0.016))]
+    {
         frame.tube(&[vec4(0.0, a.0, 0.0, a.1), vec4(0.0, b.0, 0.0, b.1)], 12, vec2(1.0, 1.0), |_| l, |_, _, _| 1.0);
     }
     for i in 0..4 {
@@ -661,14 +700,30 @@ pub fn swing(a: Vec3, b: Vec3, seat: f32) -> (Mesh, Mesh) {
     let lean = |y: f32| 0.62 * ((a.y.max(b.y) - y) / len).clamp(0.0, 1.0).powf(0.75);
     for p in [a, b] {
         let pts: Vec<Vec4> = (0..=n).map(|i| vec3(p.x, mix(p.y, seat - 0.05, i as f32 / n as f32), p.z).extend(0.010)).collect();
-        ropes.tube(&pts, 5, vec2(1.0, 1.0), |i| Look { mat: mat::ROPE, lean: lean(pts[i].y), phase: 0.5, ..Default::default() }, |_, _, _| 1.0);
+        ropes.tube(
+            &pts,
+            5,
+            vec2(1.0, 1.0),
+            |i| Look { mat: mat::ROPE, lean: lean(pts[i].y), phase: 0.5, ..Default::default() },
+            |_, _, _| 1.0,
+        );
         // a loose tail below the knot, frayed
-        let tail: Vec<Vec4> = (0..=3).map(|i| vec3(p.x + 0.01 * i as f32, seat - 0.05 - 0.05 * i as f32, p.z).extend(0.010 + 0.002 * i as f32)).collect();
-        ropes.tube(&tail, 5, vec2(1.0, 1.0), |_| Look { mat: mat::ROPE, lean: lean(seat), phase: 0.5, ..Default::default() }, |_, _, _| 1.0);
+        let tail: Vec<Vec4> =
+            (0..=3).map(|i| vec3(p.x + 0.01 * i as f32, seat - 0.05 - 0.05 * i as f32, p.z).extend(0.010 + 0.002 * i as f32)).collect();
+        ropes.tube(
+            &tail,
+            5,
+            vec2(1.0, 1.0),
+            |_| Look { mat: mat::ROPE, lean: lean(seat), phase: 0.5, ..Default::default() },
+            |_, _, _| 1.0,
+        );
     }
     let d = b - a;
     let mut s = Mesh::default();
-    s.boxy(vec3(d.length() * 0.5 + 0.09, 0.016, 0.10), &Look { mat: mat::DRIFT, tint: 0.4, lean: lean(seat), phase: 0.5, ..Default::default() });
+    s.boxy(
+        vec3(d.length() * 0.5 + 0.09, 0.016, 0.10),
+        &Look { mat: mat::DRIFT, tint: 0.4, lean: lean(seat), phase: 0.5, ..Default::default() },
+    );
     for v in &mut s.verts {
         v.uv = [v.pos[2] * 2.0, v.pos[0] * 1.2];
     }

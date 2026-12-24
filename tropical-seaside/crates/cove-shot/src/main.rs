@@ -200,7 +200,10 @@ fn main() {
         enc.set_depth(png::BitDepth::Eight);
         enc.write_header().unwrap().write_image_data(&rgb).unwrap();
         let [seen, cast] = e.drawn().map(|n| n as f32 / 1e6);
-        println!("{path}: {frames} frames in {:.2} s, {seen:.2} M triangles in view, {cast:.2} M casting shadows", t.elapsed().as_secs_f32());
+        println!(
+            "{path}: {frames} frames in {:.2} s, {seen:.2} M triangles in view, {cast:.2} M casting shadows",
+            t.elapsed().as_secs_f32()
+        );
     }
 }
 

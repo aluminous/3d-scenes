@@ -29,8 +29,7 @@ pub struct Terrain {
 /// Rocky arms on either side: points with radius and crest height.
 const EAST: [[f32; 4]; 5] =
     [[104.0, 48.0, 34.0, 21.0], [74.0, 14.0, 25.0, 17.0], [54.0, -16.0, 15.0, 12.0], [44.0, -36.0, 8.5, 6.0], [39.0, -47.0, 4.5, 1.6]];
-const WEST: [[f32; 4]; 4] =
-    [[-104.0, 46.0, 30.0, 12.0], [-72.0, 14.0, 19.0, 8.5], [-54.0, -8.0, 10.0, 4.6], [-46.0, -21.0, 5.0, 1.3]];
+const WEST: [[f32; 4]; 4] = [[-104.0, 46.0, 30.0, 12.0], [-72.0, 14.0, 19.0, 8.5], [-54.0, -8.0, 10.0, 4.6], [-46.0, -21.0, 5.0, 1.3]];
 
 /// Signed distance into a rocky arm (positive inside) and its crest height there.
 fn arm(p: Vec2, pts: &[[f32; 4]]) -> (f32, f32) {

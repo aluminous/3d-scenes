@@ -109,11 +109,7 @@ impl Tree {
                 *pull.entry(a.1).or_default() += (a.0 - nodes[a.1].p).normalize_or_zero();
             }
             for (i, d) in pull {
-                let was = if nodes[i].parent >= 0 {
-                    (nodes[i].p - nodes[nodes[i].parent as usize].p).normalize_or_zero()
-                } else {
-                    Vec3::Y
-                };
+                let was = if nodes[i].parent >= 0 { (nodes[i].p - nodes[nodes[i].parent as usize].p).normalize_or_zero() } else { Vec3::Y };
                 let dir = d.normalize_or(Vec3::Y) + Vec3::Y * g.lift + r.dir() * g.wiggle + was * 0.45;
                 let p = nodes[i].p + dir.normalize_or(Vec3::Y) * g.step;
                 if nodes[i].kids.iter().any(|k| nodes[*k as usize].p.distance(p) < g.step * 0.4) {
@@ -223,7 +219,8 @@ impl Tree {
                     let h = (p.y - ground).max(0.0);
                     let flare = if root { (-h / (r * 2.6)).exp() } else { 0.0 };
                     let lobes = (a * 5.0 + 1.3 * noise3(base * 0.7, 3) * 3.0 + h * 0.8).sin() * 0.5 + 0.5;
-                    1.0 + gnarl * (0.42 * noise3(p * vec3(2.3, 0.9, 2.3), 5) + 0.16 * noise3(p * 6.0, 6)) + flare * (0.35 + 1.15 * lobes * lobes)
+                    1.0 + gnarl * (0.42 * noise3(p * vec3(2.3, 0.9, 2.3), 5) + 0.16 * noise3(p * 6.0, 6))
+                        + flare * (0.35 + 1.15 * lobes * lobes)
                 },
             );
         }
@@ -386,7 +383,19 @@ fn whorl_of(m: &mut Mesh, r: &mut Rng, c: Vec3, axis: Vec3, out: Vec3, l: &Leave
         let up = axis * el.cos() - ray * el.sin() + r.dir() * 0.22;
         let len = l.len * mix(1.12, 0.58, t) * r.range(0.86, 1.12);
         let tint = l.tint(r, t);
-        leaflet(m, c + dir * (len * 0.10), dir, up, out, len, len * l.wide * r.range(0.9, 1.1), l.shape, mix(0.42, 0.08, t) * r.range(0.5, 1.3), l.fine, &Look { tint, ..*look });
+        leaflet(
+            m,
+            c + dir * (len * 0.10),
+            dir,
+            up,
+            out,
+            len,
+            len * l.wide * r.range(0.9, 1.1),
+            l.shape,
+            mix(0.42, 0.08, t) * r.range(0.5, 1.3),
+            l.fine,
+            &Look { tint, ..*look },
+        );
     }
 }
 
@@ -396,7 +405,8 @@ fn whorl_of(m: &mut Mesh, r: &mut Rng, c: Vec3, axis: Vec3, out: Vec3, l: &Leave
 fn leaflet(m: &mut Mesh, at: Vec3, dir: Vec3, up: Vec3, soft: Vec3, len: f32, half: f32, shape: f32, sag: f32, fine: bool, look: &Look) {
     let across = dir.cross(up).normalize_or(Vec3::X);
     let up = across.cross(dir);
-    let near = [(0.30, if shape < 0.0 { 1.0 } else { mix(0.86, 0.58, shape) }), (0.70, if shape < 0.0 { 0.62 } else { mix(0.86, 1.0, shape) })];
+    let near =
+        [(0.30, if shape < 0.0 { 1.0 } else { mix(0.86, 0.58, shape) }), (0.70, if shape < 0.0 { 0.62 } else { mix(0.86, 1.0, shape) })];
     let plain = [(if shape < 0.0 { 0.36 } else { mix(0.50, 0.64, shape) }, 1.0)];
     let rows: &[(f32, f32)] = if fine { &near } else { &plain };
     let fall = (up * 0.35 + Vec3::Y * 0.65) * (sag * len);
@@ -492,13 +502,19 @@ fn whorl(m: &mut Mesh, c: Vec3, face: Vec3, size: f32, spin: f32, soft: Vec3, ma
     let t = face.cross(s);
     let l0 = Look { flutter: 0.15, ..*look };
     let l1 = Look { flutter: 0.6, ..*look };
-    let mid = m.push(c + face * size * 0.10, (soft * mix(0.6, 1.0, mass) + face * mix(0.6, 0.22, mass)).normalize_or(face), vec2(0.5, 0.5), &l0);
+    let mid =
+        m.push(c + face * size * 0.10, (soft * mix(0.6, 1.0, mass) + face * mix(0.6, 0.22, mass)).normalize_or(face), vec2(0.5, 0.5), &l0);
     let mut ring = [0; 4];
     for (k, r) in ring.iter_mut().enumerate() {
         let a = spin + k as f32 * PI * 0.5;
         let d = s * a.cos() + t * a.sin();
         let (u, v) = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)][k];
-        *r = m.push(c + d * size * 0.707 - face * size * 0.06, (soft * mix(0.65, 1.0, mass) + face * mix(0.4, 0.15, mass) + d * mix(0.35, 0.22, mass)).normalize_or(face), vec2(u, v), &l1);
+        *r = m.push(
+            c + d * size * 0.707 - face * size * 0.06,
+            (soft * mix(0.65, 1.0, mass) + face * mix(0.4, 0.15, mass) + d * mix(0.35, 0.22, mass)).normalize_or(face),
+            vec2(u, v),
+            &l1,
+        );
     }
     for k in 0..4 {
         m.tri(mid, ring[k], ring[(k + 1) % 4]);
@@ -759,7 +775,11 @@ pub fn fern(seed: u64, len: f32, fronds: usize, rows: usize) -> Mesh {
         };
         let across = vec3(-az.sin(), r.s() * 0.25, az.cos());
         let soft = (Vec3::Y + out * 0.35).normalize();
-        card(&mut m, &Card { base: Vec3::Y * 0.02, dir, across, w: l * 0.62, h: l, rows, droop: r.range(0.55, 0.85), soft, mass: 0.0 }, &look);
+        card(
+            &mut m,
+            &Card { base: Vec3::Y * 0.02, dir, across, w: l * 0.62, h: l, rows, droop: r.range(0.55, 0.85), soft, mass: 0.0 },
+            &look,
+        );
     }
     m.rooted(len)
 }
@@ -858,7 +878,13 @@ pub fn taro(seed: u64, height: f32, leaves: usize) -> Mesh {
                 vec3(tip.x * s * s, h * (1.0 - (1.0 - s) * (1.0 - s)), tip.z * s * s).extend(mix(0.016, 0.008, s) * height)
             })
             .collect();
-        m.tube(&stalk, 5, vec2(1.0, 1.0), |k| Look { mat: mat::FERN, tint: 0.35, ao: 0.4 + 0.1 * k as f32, ..move_(k as f32 / 5.0) }, |_, _, _| 1.0);
+        m.tube(
+            &stalk,
+            5,
+            vec2(1.0, 1.0),
+            |k| Look { mat: mat::FERN, tint: 0.35, ao: 0.4 + 0.1 * k as f32, ..move_(k as f32 / 5.0) },
+            |_, _, _| 1.0,
+        );
         let len = height * r.range(0.48, 0.68) * mix(0.75, 1.0, t.min(0.5) * 2.0);
         let look = Look { mat: mat::BROAD, tint: r.range(0.1, 0.95), ao: mix(1.0, 0.75, t), flutter: 0.25, ..move_(1.0) };
         let dir = out * 0.9 - Vec3::Y * r.range(0.25, 0.7);
@@ -929,14 +955,26 @@ pub fn creeper(seed: u64, len: f32, rows: usize) -> Mesh {
                 let foot = q.truncate();
                 let tip = foot + out * r.range(0.02, 0.07) + Vec3::Y * r.range(0.030, 0.085) * mix(1.0, 0.6, old);
                 let knee = foot.lerp(tip, 0.55) + Vec3::Y * 0.008;
-                m.tube(&[foot.extend(0.0021), knee.extend(0.0017), tip.extend(0.0013)], 3, vec2(1.0, 1.0), |_| Look { mat: mat::FERN, tint: 0.55, ..calm }, |_, _, _| 1.0);
+                m.tube(
+                    &[foot.extend(0.0021), knee.extend(0.0017), tip.extend(0.0013)],
+                    3,
+                    vec2(1.0, 1.0),
+                    |_| Look { mat: mat::FERN, tint: 0.55, ..calm },
+                    |_, _, _| 1.0,
+                );
                 let look = Look { mat: mat::BROAD, tint: r.range(0.2, 1.0), flutter: 0.12, through: 0.5, phase: r.f(), ..calm };
                 let up = (Vec3::Y - out * r.range(0.0, 0.5) + r.dir() * 0.35).normalize();
                 blade(&mut m, tip, out + Vec3::Y * r.range(0.0, 0.3), up, l, l * 0.50, rows, 0.35, 0.30, 0.8, &look);
             }
             if r.chance(0.05) {
                 let c = q.truncate() + Vec3::Y * r.range(0.07, 0.11);
-                m.tube(&[q.truncate().extend(0.0018), c.extend(0.0024)], 3, vec2(1.0, 1.0), |_| Look { mat: mat::FERN, tint: 0.5, ..calm }, |_, _, _| 1.0);
+                m.tube(
+                    &[q.truncate().extend(0.0018), c.extend(0.0024)],
+                    3,
+                    vec2(1.0, 1.0),
+                    |_| Look { mat: mat::FERN, tint: 0.5, ..calm },
+                    |_, _, _| 1.0,
+                );
                 flower(&mut m, c, (Vec3::Y + r.dir() * 0.4).normalize(), 0.036, mat::GLORY, 5, &calm);
             }
         }
@@ -967,7 +1005,19 @@ pub fn fallen(seed: u64, len: f32) -> Mesh {
     let look = Look { mat: mat::SHED, tint: r.f(), through: 0.42, phase: r.f(), ..Default::default() };
     // curled along its length and folded along the midrib, as they dry
     let curl = r.range(0.35, 1.15) * if r.f() < 0.7 { -1.0 } else { 0.7 };
-    blade(&mut m, vec3(-len * 0.5, len * 0.05, 0.0), Vec3::X, Vec3::Y, len, len * r.range(0.21, 0.29), 7, curl, r.range(0.18, 0.55), 0.0, &look);
+    blade(
+        &mut m,
+        vec3(-len * 0.5, len * 0.05, 0.0),
+        Vec3::X,
+        Vec3::Y,
+        len,
+        len * r.range(0.21, 0.29),
+        7,
+        curl,
+        r.range(0.18, 0.55),
+        0.0,
+        &look,
+    );
     // what is left of the stalk
     let stalk = [vec4(-len * 0.70, len * 0.10, len * r.range(-0.06, 0.06), len * 0.011), vec4(-len * 0.49, len * 0.052, 0.0, len * 0.014)];
     m.tube(&stalk, 3, vec2(1.0, 1.0), |_| Look { mat: mat::SHED, tint: 1.0, ..Default::default() }, |_, _, _| 1.0);

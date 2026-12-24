@@ -2,8 +2,8 @@
 
 use crate::frame::Frame;
 use crate::gfx::*;
-use wgpu::*;
 use crate::wgsl::wgsl;
+use wgpu::*;
 
 pub struct Shared {
     pub layout: BindGroupLayout,
@@ -15,15 +15,9 @@ pub struct Shared {
 
 impl Shared {
     pub fn new(g: &Gfx, mips: &MipGen) -> Self {
-        let layout = g.layout(
-            ShaderStages::VERTEX_FRAGMENT | ShaderStages::COMPUTE,
-            &[B::Uni, B::Samp, B::Samp, B::Samp, B::SampCmp, B::Tex],
-        );
-        let frame = g.buffer(
-            "frame",
-            std::mem::size_of::<Frame>() as u64,
-            BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-        );
+        let layout =
+            g.layout(ShaderStages::VERTEX_FRAGMENT | ShaderStages::COMPUTE, &[B::Uni, B::Samp, B::Samp, B::Samp, B::SampCmp, B::Tex]);
+        let frame = g.buffer("frame", std::mem::size_of::<Frame>() as u64, BufferUsages::UNIFORM | BufferUsages::COPY_DST);
         let samp = |mode, aniso| {
             g.device.create_sampler(&SamplerDescriptor {
                 address_mode_u: mode,
@@ -46,14 +40,8 @@ impl Shared {
             ..Default::default()
         });
         let f8 = TextureFormat::Rgba8Unorm;
-        let noise = g.tex_full(
-            "noise",
-            Extent3d { width: 512, height: 512, depth_or_array_layers: 1 },
-            10,
-            f8,
-            STORE,
-            TextureDimension::D2,
-        );
+        let noise =
+            g.tex_full("noise", Extent3d { width: 512, height: 512, depth_or_array_layers: 1 }, 10, f8, STORE, TextureDimension::D2);
         let white = g.tex("white", 1, 1, f8, TEX | TextureUsages::COPY_DST);
         g.upload(&white.t, &[255u8; 4], 4);
 
@@ -70,11 +58,7 @@ impl Shared {
             mips.run(&mut pass, f8, &steps);
         });
 
-        let bind = g.bind(
-            "shared",
-            &layout,
-            &[R::B(&frame), R::S(&rep), R::S(&clamp), R::S(&aniso), R::S(&cmp), R::V(&noise.v)],
-        );
+        let bind = g.bind("shared", &layout, &[R::B(&frame), R::S(&rep), R::S(&clamp), R::S(&aniso), R::S(&cmp), R::V(&noise.v)]);
         Self { layout, bind, frame, noise, white }
     }
 }

@@ -79,14 +79,7 @@ impl Sky {
     pub fn new(g: &Gfx, s: &Shared, mips: &MipGen, q: &SkyQuality) -> Self {
         let f8 = TextureFormat::Rgba8Unorm;
         let vol = |label, n: u32, format| {
-            g.tex_full(
-                label,
-                Extent3d { width: n, height: n, depth_or_array_layers: n },
-                1,
-                format,
-                STORE,
-                TextureDimension::D3,
-            )
+            g.tex_full(label, Extent3d { width: n, height: n, depth_or_array_layers: n }, 1, format, STORE, TextureDimension::D3)
         };
         let trans = g.tex("transmittance", 256, 64, HDR, STORE);
         let ms = g.tex("multi scattering", 32, 32, HDR, STORE);
@@ -95,14 +88,8 @@ impl Sky {
         let shape = vol("cloud shape", q.volume, f8);
         let detail = vol("cloud detail", 32, f8);
         let pano = [0, 1, 2].map(|_| g.tex("cloud panorama", q.pano.0, q.pano.1, HDR, STORE));
-        let env = g.tex_full(
-            "environment",
-            Extent3d { width: 256, height: 64, depth_or_array_layers: 1 },
-            6,
-            HDR,
-            STORE,
-            TextureDimension::D2,
-        );
+        let env =
+            g.tex_full("environment", Extent3d { width: 256, height: 64, depth_or_array_layers: 1 }, 6, HDR, STORE, TextureDimension::D2);
         let cloud_shadow = g.tex("cloud shadow", 256, 256, HDR, STORE);
         let sh = g.buffer("ambient harmonics", 9 * 16, BufferUsages::STORAGE);
 

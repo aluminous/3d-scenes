@@ -1,9 +1,9 @@
 //! Thin helpers over wgpu: terse layouts, bind groups, pipelines and textures.
 
+use crate::wgsl::wgsl;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use wgpu::*;
-use crate::wgsl::wgsl;
 
 /// One entry of a bind group layout. Bindings are numbered in order.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -97,12 +97,7 @@ impl Gfx {
         let list: Vec<_> = entries
             .iter()
             .enumerate()
-            .map(|(i, b)| BindGroupLayoutEntry {
-                binding: i as u32,
-                visibility: vis,
-                ty: binding_type(*b),
-                count: None,
-            })
+            .map(|(i, b)| BindGroupLayoutEntry { binding: i as u32, visibility: vis, ty: binding_type(*b), count: None })
             .collect();
         let l = self.device.create_bind_group_layout(&BindGroupLayoutDescriptor { label: None, entries: &list });
         self.layouts.borrow_mut().insert(key, l.clone());
@@ -119,9 +114,7 @@ impl Gfx {
                     R::V(v) => BindingResource::TextureView(v),
                     R::S(s) => BindingResource::Sampler(s),
                     R::B(b) => b.as_entire_binding(),
-                    R::Win(b, n) => {
-                        BindingResource::Buffer(BufferBinding { buffer: b, offset: 0, size: BufferSize::new(*n) })
-                    }
+                    R::Win(b, n) => BindingResource::Buffer(BufferBinding { buffer: b, offset: 0, size: BufferSize::new(*n) }),
                 },
             })
             .collect();
@@ -141,19 +134,12 @@ impl Gfx {
         if let Ok(dir) = std::env::var("COVE_DUMP") {
             let _ = std::fs::write(format!("{dir}/{}.wgsl", label.replace(' ', "_")), parts.join("\n"));
         }
-        self.device.create_shader_module(ShaderModuleDescriptor {
-            label: Some(label),
-            source: ShaderSource::Wgsl(parts.join("\n").into()),
-        })
+        self.device.create_shader_module(ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(parts.join("\n").into()) })
     }
 
     fn pipeline_layout(&self, layouts: &[&BindGroupLayout]) -> PipelineLayout {
         let l: Vec<_> = layouts.iter().map(|l| Some(*l)).collect();
-        self.device.create_pipeline_layout(&PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &l,
-            immediate_size: 0,
-        })
+        self.device.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &l, immediate_size: 0 })
     }
 
     pub fn compute(&self, label: &str, layouts: &[&BindGroupLayout], module: &ShaderModule, entry: &str) -> ComputePipeline {
@@ -171,12 +157,7 @@ impl Gfx {
         self.device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(r.label),
             layout: Some(&self.pipeline_layout(r.layouts)),
-            vertex: VertexState {
-                module: r.module,
-                entry_point: Some(r.vs),
-                compilation_options: Default::default(),
-                buffers: r.buffers,
-            },
+            vertex: VertexState { module: r.module, entry_point: Some(r.vs), compilation_options: Default::default(), buffers: r.buffers },
             primitive: PrimitiveState { topology: r.topology, cull_mode: r.cull, ..Default::default() },
             depth_stencil: r.depth.map(|(format, write, compare)| DepthStencilState {
                 format,
@@ -313,16 +294,8 @@ fn binding_type(b: B) -> BindingType {
         view_dimension,
         multisampled: false,
     };
-    let depth = |view_dimension| BindingType::Texture {
-        sample_type: TextureSampleType::Depth,
-        view_dimension,
-        multisampled: false,
-    };
-    let out = |format, view_dimension| BindingType::StorageTexture {
-        access: StorageTextureAccess::WriteOnly,
-        format,
-        view_dimension,
-    };
+    let depth = |view_dimension| BindingType::Texture { sample_type: TextureSampleType::Depth, view_dimension, multisampled: false };
+    let out = |format, view_dimension| BindingType::StorageTexture { access: StorageTextureAccess::WriteOnly, format, view_dimension };
     let buf = |ty, has_dynamic_offset| BindingType::Buffer { ty, has_dynamic_offset, min_binding_size: None };
     use TextureViewDimension as D;
     match b {
@@ -479,10 +452,10 @@ pub mod clock {
             return vec![];
         }
         let n = names.len() as u32 * 2;
-        let make = |usage| {
-            device.create_buffer(&BufferDescriptor { label: Some("clock"), size: n as u64 * 8, usage, mapped_at_creation: false })
-        };
-        let (out, back) = (make(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC), make(BufferUsages::MAP_READ | BufferUsages::COPY_DST));
+        let make =
+            |usage| device.create_buffer(&BufferDescriptor { label: Some("clock"), size: n as u64 * 8, usage, mapped_at_creation: false });
+        let (out, back) =
+            (make(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC), make(BufferUsages::MAP_READ | BufferUsages::COPY_DST));
         let mut enc = device.create_command_encoder(&Default::default());
         enc.resolve_query_set(&set, 0..n, &out, 0);
         enc.copy_buffer_to_buffer(&out, 0, &back, 0, n as u64 * 8);

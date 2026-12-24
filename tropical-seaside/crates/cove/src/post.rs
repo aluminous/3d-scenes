@@ -144,11 +144,8 @@ impl Post {
         let l_one = g.layout(FS, &[B::Tex]);
         let m = g.shader("bloom", &[&common, wgsl!("bloom")]);
         let p_down = g.fullscreen("bloom down", &[l0, &l_one], &m, "fs_down", &[target(HDR)]);
-        let lerp = BlendComponent {
-            src_factor: BlendFactor::Constant,
-            dst_factor: BlendFactor::OneMinusConstant,
-            operation: BlendOperation::Add,
-        };
+        let lerp =
+            BlendComponent { src_factor: BlendFactor::Constant, dst_factor: BlendFactor::OneMinusConstant, operation: BlendOperation::Add };
         let p_up = g.fullscreen("bloom up", &[l0, &l_one], &m, "fs_up", &[blended(HDR, BlendState { color: lerp, alpha: lerp })]);
 
         let l_expose = g.layout(CS, &[B::Tex, B::Rw]);

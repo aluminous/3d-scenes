@@ -326,8 +326,8 @@ pub fn build(g: &Gfx, mips: &MipGen, n: u32) -> [Tex; 2] {
     let size = Extent3d { width: n, height: n, depth_or_array_layers: layer::COUNT };
     // stop before neighbouring leaves blur into one another completely
     let levels = n.ilog2() - 1;
-    let tex = ["leaf colour", "leaf normal"]
-        .map(|l| g.tex_full(l, size, levels, f8, STORE | TextureUsages::COPY_SRC, TextureDimension::D2));
+    let tex =
+        ["leaf colour", "leaf normal"].map(|l| g.tex_full(l, size, levels, f8, STORE | TextureUsages::COPY_SRC, TextureDimension::D2));
     let l = g.layout(CS, &[B::Buf, B::Buf, B::OutArr(f8), B::OutArr(f8)]);
     let consts = format!("const BINS = {BINS}u; const CLUMPS = {}u;", layer::CLUMP);
     let m = g.shader("leaves", &[&consts, wgsl!("leaves")]);

@@ -317,10 +317,7 @@ impl World {
         let verts = stage.verts.hand_over(g, "vertices", BufferUsages::VERTEX);
         let idx = stage.idx.hand_over(g, "indices", BufferUsages::INDEX);
 
-        let layout = g.layout(
-            VF,
-            &[B::Buf, B::Buf, B::TexArr, B::TexArr, B::TexArr, B::Tex, B::Tex, B::Tex, B::Tex, B::Buf, B::Buf],
-        );
+        let layout = g.layout(VF, &[B::Buf, B::Buf, B::TexArr, B::TexArr, B::TexArr, B::Tex, B::Tex, B::Tex, B::Tex, B::Buf, B::Buf]);
         let binds = [0, 1].map(|k| {
             g.bind(
                 "world",
@@ -376,8 +373,7 @@ impl World {
         }
         let tile_verts = g.buffer_init("tile vertices", &tv, BufferUsages::VERTEX);
         let tile_idx = g.buffer_init("tile indices", &ti, BufferUsages::INDEX);
-        let tile_insts =
-            g.buffer("tiles", (TILES * TILES * (CASCADES + 1) * 16) as u64, BufferUsages::VERTEX | BufferUsages::COPY_DST);
+        let tile_insts = g.buffer("tiles", (TILES * TILES * (CASCADES + 1) * 16) as u64, BufferUsages::VERTEX | BufferUsages::COPY_DST);
         let mut tile_bounds = vec![];
         for j in 0..TILES {
             for i in 0..TILES {
@@ -593,7 +589,8 @@ impl World {
             if !self.due[i] {
                 continue;
             }
-            let mut p = color_pass(enc, ["shadows 0", "shadows 1", "shadows 2", "shadows 3"][i], &[], Some((&self.shadow_layers[i], Some(0.0))));
+            let mut p =
+                color_pass(enc, ["shadows 0", "shadows 1", "shadows 2", "shadows 3"][i], &[], Some((&self.shadow_layers[i], Some(0.0))));
             p.set_bind_group(0, &s.bind, &[]);
             p.set_bind_group(1, &self.binds[foam], &[]);
             p.set_bind_group(2, &self.light_bind, &[256 * i as u32]);

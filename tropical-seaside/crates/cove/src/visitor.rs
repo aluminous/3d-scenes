@@ -225,7 +225,11 @@ impl Visitor {
         self.height += (rest - self.height) * k;
         self.walked += went;
         let stride = if input.run { 1.05 } else { 0.72 };
-        let bob = if self.calm { 0.0 } else { (self.walked / stride * std::f32::consts::PI).sin().abs() * 0.028 * (went / dt.max(1e-3) / 2.3).min(1.0) };
+        let bob = if self.calm {
+            0.0
+        } else {
+            (self.walked / stride * std::f32::consts::PI).sin().abs() * 0.028 * (went / dt.max(1e-3) / 2.3).min(1.0)
+        };
         cam.pos = vec3(p.x, self.height + bob, p.y);
         let feet = (self.height - rest).abs() < 0.25;
         if !feet {

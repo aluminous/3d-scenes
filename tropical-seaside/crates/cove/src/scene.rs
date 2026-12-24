@@ -311,12 +311,18 @@ fn species(stage: &mut Stage, seed: u64, plenty: Plenty) -> Species {
     for i in 0..n {
         let a = i as f32 / n as f32 * TAU + r.s() * 0.5;
         let d = r.range(1.7, 2.6);
-        pads.push((vec3(lean + a.cos() * d, h - r.range(0.3, 1.5), a.sin() * d), vec3(r.range(1.5, 2.1), r.range(0.85, 1.25), r.range(1.5, 2.1))));
+        pads.push((
+            vec3(lean + a.cos() * d, h - r.range(0.3, 1.5), a.sin() * d),
+            vec3(r.range(1.5, 2.1), r.range(0.85, 1.25), r.range(1.5, 2.1)),
+        ));
     }
     // lower boughs, so the crown is deep rather than a parasol
     for _ in 0..2 + seed as usize % 2 {
         let a = r.f() * TAU;
-        pads.push((vec3(lean * 0.6 + a.cos() * 1.5, h * r.range(0.50, 0.68), a.sin() * 1.5), vec3(r.range(1.2, 1.7), r.range(0.75, 1.0), r.range(1.2, 1.7))));
+        pads.push((
+            vec3(lean * 0.6 + a.cos() * 1.5, h * r.range(0.50, 0.68), a.sin() * 1.5),
+            vec3(r.range(1.2, 1.7), r.range(0.75, 1.0), r.range(1.2, 1.7)),
+        ));
     }
     let g = Grow {
         seed: seed + 100,
@@ -493,9 +499,7 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
     let shrubs: Vec<[usize; 2]> = mixes
         .iter()
         .enumerate()
-        .map(|(i, l)| {
-            [stage.mesh(&shrub(400 + i as u64, 1.5, l, 120, 0.50)), stage.mesh(&shrub(400 + i as u64, 1.5, l, 34, 0.95))]
-        })
+        .map(|(i, l)| [stage.mesh(&shrub(400 + i as u64, 1.5, l, 120, 0.50)), stage.mesh(&shrub(400 + i as u64, 1.5, l, 34, 0.95))])
         .collect();
     // the same bushes with every leaf modelled, for when the visitor stands beside them
     let close = Leaves { count: 7, len: 0.125, wide: 0.22, shape: 0.85, fine: false, old: 0.012 };
@@ -534,7 +538,9 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
     let mut s_creep: Vec<Vec<Inst>> = vec![vec![]; 3];
 
     let mut spots = Spots::default();
-    for (x, z, s) in [(-1.0, 21.0, 2.4), (0.3, 26.0, 1.6), (0.4, 31.0, 1.4), (-1.4, 11.5, 2.6), (1.6, 14.5, 1.8), (0.5, 17.5, 1.6), (3.4, 13.4, 1.0)] {
+    for (x, z, s) in
+        [(-1.0, 21.0, 2.4), (0.3, 26.0, 1.6), (0.4, 31.0, 1.4), (-1.4, 11.5, 2.6), (1.6, 14.5, 1.8), (0.5, 17.5, 1.6), (3.4, 13.4, 1.0)]
+    {
         spots.0.push((vec2(x, z), s));
     }
     spots.0.push((TENT, 2.9));
@@ -557,7 +563,14 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
         spots.take(vec2(x, z), 0.5 * s);
         s_shrub[k].push(Inst::new(terrain.on_ground(x, z), s, spin(&mut r), WHITE * r.range(0.9, 1.08), r.f()));
     }
-    for (x, z, s, k) in [(1.75, 17.35, 1.05, 0usize), (2.55, 17.0, 1.25, 1), (3.1, 17.9, 1.4, 2), (-5.3, 18.2, 1.1, 1), (2.2, 18.1, 0.95, 2), (-3.4, 18.6, 0.85, 0)] {
+    for (x, z, s, k) in [
+        (1.75, 17.35, 1.05, 0usize),
+        (2.55, 17.0, 1.25, 1),
+        (3.1, 17.9, 1.4, 2),
+        (-5.3, 18.2, 1.1, 1),
+        (2.2, 18.1, 0.95, 2),
+        (-3.4, 18.6, 0.85, 0),
+    ] {
         spots.take(vec2(x, z), 0.35);
         s_taro[k].push(Inst::new(terrain.on_ground(x, z), s, spin(&mut r), WHITE, r.f()));
     }
@@ -632,7 +645,21 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
         let gold = mix(0.75, 1.15, r.f());
         s_tuft[k].push(Inst::new(terrain.on_ground(p.x, p.y), r.range(0.6, 1.25), spin(&mut r), vec3(1.05, 0.98, 0.85) * gold, r.f()));
     }
-    for (x, z) in [(-2.9, 15.9), (-3.75, 15.4), (-4.7, 16.4), (-2.45, 16.7), (-3.0, 18.0), (4.3, 15.2), (3.45, 15.9), (4.9, 14.2), (-4.1, 11.9), (3.9, 11.0), (8.0, 9.9), (6.9, 9.6), (7.0, 8.6)] {
+    for (x, z) in [
+        (-2.9, 15.9),
+        (-3.75, 15.4),
+        (-4.7, 16.4),
+        (-2.45, 16.7),
+        (-3.0, 18.0),
+        (4.3, 15.2),
+        (3.45, 15.9),
+        (4.9, 14.2),
+        (-4.1, 11.9),
+        (3.9, 11.0),
+        (8.0, 9.9),
+        (6.9, 9.6),
+        (7.0, 8.6),
+    ] {
         for _ in 0..3 {
             let p = vec2(x, z) + r.disk() * 0.38;
             s_tuft[r.below(3)].push(Inst::new(terrain.on_ground(p.x, p.y), r.range(0.7, 1.15), spin(&mut r), vec3(1.1, 1.0, 0.85), r.f()));
@@ -827,18 +854,24 @@ fn washed_up(terrain: &mut Terrain, stage: &mut Stage) {
         (0.9, 0.022, false),
     ];
     let seeded = |i: usize| 500 + i as u64;
-    let kinds: Vec<[usize; 2]> = (0..logs.len())
-        .map(|i| [5, 0].map(|d| stage.mesh(&props::driftwood(seeded(i), logs[i].0, logs[i].1, logs[i].2, d))))
-        .collect();
-    let hearts: Vec<Vec<Vec4>> = (0..logs.len())
-        .map(|i| props::heartwood(&mut Rng::new(seeded(i)), seeded(i), logs[i].0, logs[i].1, 18))
-        .collect();
+    let kinds: Vec<[usize; 2]> =
+        (0..logs.len()).map(|i| [5, 0].map(|d| stage.mesh(&props::driftwood(seeded(i), logs[i].0, logs[i].1, logs[i].2, d)))).collect();
+    let hearts: Vec<Vec<Vec4>> =
+        (0..logs.len()).map(|i| props::heartwood(&mut Rng::new(seeded(i)), seeded(i), logs[i].0, logs[i].1, 18)).collect();
     let mut sets: Vec<Vec<Inst>> = vec![vec![]; kinds.len()];
     let lay = |sets: &mut Vec<Vec<Inst>>, t: &Terrain, r: &mut Rng, k: usize, p: Vec2, a: f32, up: f32, s: f32| {
         let n = t.normal(p);
-        let rot = Quat::from_rotation_arc(Vec3::Y, n) * Quat::from_rotation_y(a) * Quat::from_rotation_z(r.s() * if up > 0.03 { 0.22 } else { 0.04 });
+        let rot = Quat::from_rotation_arc(Vec3::Y, n)
+            * Quat::from_rotation_y(a)
+            * Quat::from_rotation_z(r.s() * if up > 0.03 { 0.22 } else { 0.04 });
         let grey = r.range(0.72, 1.12);
-        sets[k].push(Inst::new(t.on_ground(p.x, p.y) + Vec3::Y * up, s, rot, vec3(1.0, r.range(0.90, 0.98), r.range(0.78, 0.94)) * grey, r.f()));
+        sets[k].push(Inst::new(
+            t.on_ground(p.x, p.y) + Vec3::Y * up,
+            s,
+            rot,
+            vec3(1.0, r.range(0.90, 0.98), r.range(0.78, 0.94)) * grey,
+            r.f(),
+        ));
     };
     // heaps where storms have thrown everything together
     for (x, z, size, n) in [(9.6, 6.6, 2.5, 26), (-8.4, 8.0, 1.9, 17), (-17.5, 6.8, 2.2, 15), (23.0, 6.0, 2.8, 20), (4.2, 8.4, 1.0, 6)] {
@@ -873,7 +906,14 @@ fn washed_up(terrain: &mut Terrain, stage: &mut Stage) {
         let (a, s) = (r.s() * 0.6, r.range(0.6, 1.1));
         lay(&mut sets, terrain, &mut r, k, p, a, 0.0, s);
     }
-    for (k, x, z, a, s) in [(4usize, -1.95, 14.7, 0.5f32, 1.0f32), (3, 2.75, 15.4, 2.2, 1.0), (6, 1.1, 16.4, 0.9, 1.1), (4, -3.4, 15.0, 1.9, 0.9), (6, -0.4, 14.6, 2.6, 1.2), (2, 3.4, 12.0, 1.0, 0.9)] {
+    for (k, x, z, a, s) in [
+        (4usize, -1.95, 14.7, 0.5f32, 1.0f32),
+        (3, 2.75, 15.4, 2.2, 1.0),
+        (6, 1.1, 16.4, 0.9, 1.1),
+        (4, -3.4, 15.0, 1.9, 0.9),
+        (6, -0.4, 14.6, 2.6, 1.2),
+        (2, 3.4, 12.0, 1.0, 0.9),
+    ] {
         lay(&mut sets, terrain, &mut r, k, vec2(x, z), a, 0.0, s);
     }
     for (k, s) in kinds.iter().zip(&sets) {
@@ -906,7 +946,8 @@ fn afloat(terrain: &Terrain, stage: &mut Stage) -> Vec<Body> {
     let anchor = vec2(8.4, -10.2);
     let bed = terrain.at(anchor);
     let mut bodies = vec![
-        Body::boxed(vec3(8.4, 0.10, -6.7), std::f32::consts::PI + 0.15, vec3(0.60, 0.26, 1.62), 0.31).moored(vec3(anchor.x, bed.max(-0.5) + 0.35, anchor.y), 2.1),
+        Body::boxed(vec3(8.4, 0.10, -6.7), std::f32::consts::PI + 0.15, vec3(0.60, 0.26, 1.62), 0.31)
+            .moored(vec3(anchor.x, bed.max(-0.5) + 0.35, anchor.y), 2.1),
     ];
     let (paint, wood, line) = props::dinghy();
     // the mesh is drawn about its waterline, the body about its middle
@@ -929,7 +970,13 @@ fn afloat(terrain: &Terrain, stage: &mut Stage) -> Vec<Body> {
         let rad = r.range(0.105, 0.130);
         bodies.push(Body::ball(vec3(x, 0.05, z), rad, 0.70));
         let tint = vec3(1.0, r.range(0.85, 1.1), r.range(0.7, 1.0)) * r.range(0.9, 1.5);
-        stage.roaming(&[(Solid, nut, 48.0)], 3, 24.0, vec3(x, 0.0, z), &[Inst::new(Vec3::ZERO, rad, Quat::IDENTITY, tint, r.f()).moving(AFLOAT, bodies.len() - 1)]);
+        stage.roaming(
+            &[(Solid, nut, 48.0)],
+            3,
+            24.0,
+            vec3(x, 0.0, z),
+            &[Inst::new(Vec3::ZERO, rad, Quat::IDENTITY, tint, r.f()).moving(AFLOAT, bodies.len() - 1)],
+        );
     }
     bodies.push(Body::boxed(vec3(-9.5, 0.05, -7.0), 0.5, vec3(0.14, 0.12, 1.0), 0.62));
     let id = stage.mesh(&props::driftwood(540, 2.0, 0.13, false, 5));

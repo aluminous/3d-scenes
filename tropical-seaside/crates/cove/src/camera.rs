@@ -1,6 +1,6 @@
 //! Camera state and projection.
 
-use glam::{Mat4, Vec2, Vec3, vec3};
+use glam::{Mat4, Vec2, Vec3, vec3, vec4};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -46,12 +46,12 @@ impl Camera {
     /// Reversed depth, infinite far plane.
     pub fn proj(&self, aspect: f32, jitter: Vec2) -> Mat4 {
         let t = self.tans(aspect);
-        Mat4::from_cols_array(&[
-            1.0 / t.x, 0.0, 0.0, 0.0,
-            0.0, 1.0 / t.y, 0.0, 0.0,
-            -jitter.x, -jitter.y, 0.0, -1.0,
-            0.0, 0.0, NEAR, 0.0,
-        ])
+        Mat4::from_cols(
+            vec4(1.0 / t.x, 0.0, 0.0, 0.0),
+            vec4(0.0, 1.0 / t.y, 0.0, 0.0),
+            vec4(-jitter.x, -jitter.y, 0.0, -1.0),
+            vec4(0.0, 0.0, NEAR, 0.0),
+        )
     }
 }
 

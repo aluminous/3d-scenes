@@ -123,7 +123,13 @@ pub fn noise3(p: Vec3, seed: u32) -> f32 {
         let h = h2(c[0] + dx, c[1] + dy, seed ^ (c[2] + dz) as u32 ^ (((c[2] + dz) as u32) << 9)) & 15;
         let q = f - vec3(dx as f32, dy as f32, dz as f32);
         let u = if h < 8 { q.x } else { q.y };
-        let v = if h < 4 { q.y } else if h == 12 || h == 14 { q.x } else { q.z };
+        let v = if h < 4 {
+            q.y
+        } else if h == 12 || h == 14 {
+            q.x
+        } else {
+            q.z
+        };
         (if h & 1 == 0 { u } else { -u }) + (if h & 2 == 0 { v } else { -v })
     };
     let (u, v, w) = (fade(f.x), fade(f.y), fade(f.z));

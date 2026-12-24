@@ -218,14 +218,8 @@ impl Water {
 
         // caustics
         let c = q.caustic;
-        let caustic = g.tex_full(
-            "caustics",
-            Extent3d { width: c, height: c, depth_or_array_layers: 1 },
-            5,
-            HDR,
-            STORE,
-            TextureDimension::D2,
-        );
+        let caustic =
+            g.tex_full("caustics", Extent3d { width: c, height: c, depth_or_array_layers: 1 }, 5, HDR, STORE, TextureDimension::D2);
         let bins = g.buffer("photon bins", (c * c * 4) as u64, BufferUsages::STORAGE | BufferUsages::COPY_DST);
         let consts = format!("const M = {c}u;");
         let m = g.shader("caustics", &[wgsl!("common"), &consts, wgsl!("caustics")]);
@@ -317,13 +311,7 @@ impl Water {
     fn write_step(&mut self, g: &Gfx, dt: f32) -> u32 {
         self.clock += dt as f64;
         let b = self.brush;
-        let s = Step {
-            t: self.clock as f32,
-            dt,
-            brush: [b.amount * dt * 60.0, b.radius.max(0.1)],
-            pos: b.pos.into(),
-            vel: b.vel.into(),
-        };
+        let s = Step { t: self.clock as f32, dt, brush: [b.amount * dt * 60.0, b.radius.max(0.1)], pos: b.pos.into(), vel: b.vel.into() };
         let at = (self.slot % SLOTS) * 256;
         self.slot += 1;
         g.queue.write_buffer(&self.steps, at, bytemuck::bytes_of(&s));
