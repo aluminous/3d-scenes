@@ -50,7 +50,8 @@ function resize() {
 
 /* ───────── each frame ───────── */
 
-const pace = {last: 0, mean: 16, slow: 0, fast: 0, time: 0};
+/** Milliseconds from one frame to the next, and how long the graphics card needs for one. */
+const pace = {last: 0, mean: 16, busy: 16, slow: 0, fast: 0, time: 0};
 
 function frame(now) {
   if (hill.lost()) {
@@ -58,7 +59,7 @@ function frame(now) {
     return;
   }
   requestAnimationFrame(frame);
-  const raw = now - pace.last;
+  const raw = now - pace.last, begun = performance.now();
   pace.last = now;
   if (document.hidden) return;
   const dt = Math.min(raw/1000, .1);
@@ -67,6 +68,8 @@ function frame(now) {
   hill.draw();
   show();
   breathe();
+  // a browser that saves power shows 30 frames a second, however quick we are
+  if (pace.mean > 24) hill.settled().then(() => { pace.busy += (performance.now() - begun - pace.busy)*.06; });
   hold(raw, dt);
 }
 
@@ -76,7 +79,7 @@ function hold(raw, dt) {
   p.mean += (Math.min(raw, 400) - p.mean)*.06;
   p.time += dt;
   if (p.time < 2) return;
-  if (p.mean > 24) {
+  if (p.mean > 24 && p.busy > 17) {
     if (++p.slow > 45) {
       [p.slow, p.fast] = [0, -600];
       if (e.tiles > 60) e.tiles = 60;
@@ -169,7 +172,7 @@ function wire() {
   const fingers = new Map();
   let pinch = 0;
   const at = e => [e.clientX/canvas.clientHeight, e.clientY/canvas.clientHeight];
-  const point = e => hill.point(e.clientX/canvas.clientWidth, e.clientY/canvas.clientHeight);
+  const point = e => fingers.size > 1 ? hill.unpoint() : hill.point(e.clientX/canvas.clientWidth, e.clientY/canvas.clientHeight);
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId);
     fingers.set(e.pointerId, {at: at(e), pace: [0, 0], time: e.timeStamp});
@@ -191,6 +194,7 @@ function wire() {
       const [a, b] = [...fingers.values()].map(f => f.at), d = Math.hypot(a[0] - b[0], a[1] - b[1]);
       if (pinch) hill.zoom(d/pinch);
       pinch = d;
+      for (const f of fingers.values()) f.pace = [0, 0];
       return;
     }
     hill.drag(...way);

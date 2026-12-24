@@ -140,7 +140,7 @@ impl Starlings {
             rest: [0; 2],
         };
         gpu.queue.write_buffer(&self.turn, 0, bytemuck::bytes_of(&turn));
-        let mut pass = encoder.begin_compute_pass(&Default::default());
+        let mut pass = gpu.work(encoder, "starlings");
         pass.set_pipeline(&self.program);
         for _ in 0..count {
             pass.set_bind_group(0, &self.steer[self.at], &[]);

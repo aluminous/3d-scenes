@@ -19,12 +19,12 @@ fn thickness(p: vec3f) -> f32 {
     let over = max(p.y - ground, 0.0);
     a += 0.016*exp(-over/2.4)*sstep(0.34, 0.60, wisps);
     // some between the standing stones, and most over the tarn
-    let stones = p.xz - vec2f(45.0, 10.0);
+    let stones = p.xz - RING;
     a += 0.075*exp(-dot(stones, stones)/300.0 - over/0.9)*sstep(0.30, 0.62, nz(q/17.0 + p.y*0.04).z*0.7 + wisps*0.3);
-    let near = sstep(56.0, 26.0, distance(p.xz, vec2f(-296.0, 216.0)));
+    let near = sstep(56.0, 26.0, distance(p.xz, TARN.xz));
     if near > 0.0 {
       let puffs = nz(q/23.0 + p.y*0.05).z*0.6 + nz(q/9.0 - p.y*0.03).x*0.4;
-      a += 0.11*near*exp(-max(p.y - 7.6, 0.0)/0.8)*sstep(0.36, 0.62, puffs);
+      a += 0.11*near*exp(-max(p.y - TARN.y, 0.0)/0.8)*sstep(0.36, 0.62, puffs);
     }
   }
   // a gust that was sent off tears it open. k: metres behind its front

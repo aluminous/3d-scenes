@@ -109,7 +109,7 @@ fn rim_of(p: vec2f) -> f32 {
 
 // sand and cliff faces grow nothing
 fn bare(p: vec2f, hg: vec3f) -> bool {
-  let q = p - vec2f(-296.0, 216.0);
+  let q = p - TARN.xz;
   return (p.x > 250.0 && (hg.x < -34.0 || hg.y*hg.y + hg.z*hg.z > 1.1)) || (hg.x < 7.66 && dot(q, q) < 2600.0);
 }
 

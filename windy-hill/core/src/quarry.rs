@@ -8,7 +8,7 @@ use crate::land::HALF;
 use crate::math::*;
 use crate::programs::Layouts;
 use crate::props::*;
-use crate::rocks::{pose, Carving, Kind as Rock, Stone, LOOSE, SIDES};
+use crate::rocks::{self, pose, Carving, Stone, LOOSE, SIDES};
 use crate::shaders;
 use crate::world::World;
 use std::ops::Range;
@@ -108,14 +108,14 @@ impl Orders {
         let rocks = &world.places.rocks;
         let heroes: Vec<_> = rocks.iter().filter_map(|r| r.hero().map(|s| (r, s))).collect();
         for &(r, stone) in &heroes {
-            let Rock::Hero { detail, .. } = r.kind else { continue };
+            let rocks::Kind::Hero { detail, .. } = r.kind else { continue };
             let mut job: Job = bytemuck::Zeroable::zeroed();
             let mut near: Vec<_> = heroes
                 .iter()
                 .filter(|(b, s)| !std::ptr::eq(*b, r) && len(sub(b.at, r.at)) < s.reach + stone.reach + r.radius)
                 .collect();
             // the closest first
-            let gap = |b: &crate::rocks::Rock| hypot(b.at[0] - r.at[0], b.at[2] - r.at[2]) - b.radius;
+            let gap = |b: &rocks::Rock| hypot(b.at[0] - r.at[0], b.at[2] - r.at[2]) - b.radius;
             near.sort_by(|a, b| gap(a.0).total_cmp(&gap(b.0)));
             let mut n = 0;
             for j in 0..LEANING {
@@ -152,7 +152,7 @@ impl Orders {
         self.carvings.extend(models.iter().map(|m| m.carving));
         let mut copies: [Vec<Copied>; LOOSE] = Default::default();
         for r in rocks {
-            if let Rock::Loose { model, size, yaw, dip, roll } = r.kind {
+            if let rocks::Kind::Loose { model, size, yaw, dip, roll } = r.kind {
                 let own = [rng.next(), r.tone, 0.95 + rng.next() * 0.1, r.moss].map(|v| v as f32);
                 let copy = Copied { pose: pose(r.at, size, yaw, dip, roll), own };
                 copies[model].push(copy.rock(models[model].reach, first + model));

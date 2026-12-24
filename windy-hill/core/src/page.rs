@@ -99,7 +99,7 @@ pub struct Page {
     raw: Option<[TextureView; 2]>,
     /// What the first pass over the rocks notes, and how far away that is.
     laid: [TextureView; 2],
-    pub rocks: Rocks,
+    pub rocks: BindGroup,
     /// The world as the tarn shows it, half as large.
     mirror: TextureView,
     pub mirrored: BindGroup,
@@ -110,12 +110,6 @@ pub struct Page {
     soft: TextureView,
     pub veil: Veil,
     read: Read,
-}
-
-/// The rocks: what was noted of them, and their colours once they are painted.
-pub struct Rocks {
-    pub laid: BindGroup,
-    pub painted: BindGroup,
 }
 
 /// What each of the last passes reads.
@@ -159,12 +153,6 @@ impl Page {
         fn view(v: &TextureView) -> BindingResource<'_> {
             BindingResource::TextureView(v)
         }
-        let show = |picture| gpu.bind("picture", &layouts.picture, &[(0, view(picture))]);
-        let rocks = Rocks {
-            laid: gpu.bind("laid", &layouts.laid, &[(0, view(&laid[0])), (1, view(&laid[1]))]),
-            // nobody needs the inked page yet when they are painted
-            painted: show(&inked),
-        };
         let bind = |stamp: &Stamp, views: &[(u32, &TextureView)]| {
             let resources: Vec<_> = views.iter().map(|&(b, v)| (b, view(v))).collect();
             gpu.bind("page", &stamp.layout, &resources)
@@ -192,9 +180,9 @@ impl Page {
         Self {
             size,
             raw: (press.samples > 1).then(raw),
+            rocks: gpu.bind("laid", &layouts.laid, &[(0, view(&laid[0])), (1, view(&laid[1]))]),
             laid,
-            rocks,
-            mirrored: show(&mirror),
+            mirrored: gpu.bind("mirrored", &layouts.mirrored, &[(0, view(&mirror))]),
             mirror,
             mirror_depths: make("depths in the mirror", half, DEPTH, PASSING, 1),
             colors,
@@ -217,11 +205,6 @@ impl Page {
     pub fn lay<'e>(&self, gpu: &Gpu, encoder: &'e mut CommandEncoder) -> RenderPass<'e> {
         let [notes, far] = &self.laid;
         gpu.draw(encoder, "lay rocks", &[Some(paint(notes, None))], Some(depths(far, StoreOp::Store)))
-    }
-
-    /// Begins to paint the rocks.
-    pub fn paint_rocks<'e>(&self, gpu: &Gpu, encoder: &'e mut CommandEncoder) -> RenderPass<'e> {
-        gpu.draw(encoder, "paint rocks", &[Some(paint(&self.inked, None))], None)
     }
 
     /// Begins to draw the world.

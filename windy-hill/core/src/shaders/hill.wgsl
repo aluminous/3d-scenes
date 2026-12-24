@@ -226,7 +226,7 @@ fn fs(frag: V) -> GBuf {
     }
   }
   if p.x < -240.0 && p.y > 160.0 && abs(frag.W.y - 7.5) < 0.7 {
-    var q = p - vec2f(-296.0, 216.0);
+    let q = p - TARN.xz;
     let mu = sstep(7.95, 7.68, frag.W.y + (D.x - 0.5)*0.24)*sstep(3000.0, 2600.0, dot(q, q));
     let w1 = mix(vec3f(0.42, 0.34, 0.24), vec3f(0.60, 0.50, 0.36), sstep(0.46, 0.50, D.z));
     m.al = mix(m.al, w1*mix(0.72, 1.0, sstep(7.60, 7.75, frag.W.y)), mu);

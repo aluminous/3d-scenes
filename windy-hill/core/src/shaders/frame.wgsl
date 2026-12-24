@@ -1,6 +1,3 @@
-// The programs are ours: derivatives in branches are wanted
-diagnostic(off, derivative_uniformity);
-
 // One pass: where it looks from, the light, the colours of the hour. Every pass has its own (`camera.rs`).
 struct Frame {
   // world to clip space, and back. In a shadow pass: the light's
@@ -96,4 +93,9 @@ fn mod1(x: f32, y: f32) -> f32 {
 
 fn mod2v(x: vec2f, y: vec2f) -> vec2f {
   return x - y*floor(x/y);
+}
+
+// metres in front of the camera, from what a depth texture holds
+fn lin(z: f32) -> f32 {
+  return 2.0*F.misc.x*F.misc.y/(F.misc.y + F.misc.x - (z*2.0 - 1.0)*(F.misc.y - F.misc.x));
 }

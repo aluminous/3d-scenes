@@ -4,8 +4,16 @@ override SAMPLES: i32;
 fn mist_at(u: vec2f) -> vec4f {
   let p = min(vec2i(u*F.res.xy), vec2i(F.res.xy) - 1);
   var m = vec4f(0.0);
+  // on one surface a single look does for all of them
+  var last = vec4f(0.0);
+  var at = -1.0;
   for (var i = 0; i < SAMPLES; i++) {
-    m += textureSampleLevel(t_veil, s_clamp, vec3f(u, slice_at(lin(textureLoad(t_dep, p, i)))), 0.0);
+    let s = slice_at(lin(textureLoad(t_dep, p, i)));
+    if abs(s - at) > 0.005 {
+      at = s;
+      last = textureSampleLevel(t_veil, s_clamp, vec3f(u, s), 0.0);
+    }
+    m += last;
   }
   return m/f32(SAMPLES);
 }

@@ -1,6 +1,4 @@
 // The outline of the tarn; `land.rs` has the same
-const TARN = vec3f(-296.0, 7.6, 216.0);
-
 fn lobes(a: f32) -> f32 {
   return 20.5 + 3.2*sin(a*2.0 + 0.6) + 2.1*sin(a*3.0 + 2.0) + 1.1*sin(a*5.0 + 0.4) + 0.5*sin(a*9.0 + 1.0);
 }

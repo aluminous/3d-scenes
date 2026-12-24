@@ -19,8 +19,8 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V {
   let t2 = mod2v(p.xz - F.cam.xz, box.xz) - box.xz*0.5 + F.cam.xz;
   p.x = t2.x;
   p.z = t2.y;
-  let tq = p.xz - vec2f(-296.0, 216.0);
-  p.y = max(h_grad(p.xz).x, select(-40.0, 7.6, dot(tq, tq) < 900.0)) + 0.3 + mod1(p.y, box.y)*mix(1.0, 0.28, nt);
+  let tq = p.xz - TARN.xz;
+  p.y = max(h_grad(p.xz).x, select(-40.0, TARN.y, dot(tq, tq) < 900.0)) + 0.3 + mod1(p.y, box.y)*mix(1.0, 0.28, nt);
   let q = array<vec2f, 6>(vec2f(-1, -1), vec2f(1, -1), vec2f(1, 1), vec2f(-1, -1), vec2f(1, 1), vec2f(-1, 1))[i32(vi)];
   let bl = pow(sat(sin(F.cam.w*(0.8 + s.x) + s.y*30.0)*0.5 + 0.5), 3.0);
   var sz = mix(0.009 + 0.012*s.z, 0.10, nt);

@@ -23,8 +23,3 @@ fn depth_at(u: vec2f) -> f32 {
   let p = clamp(vec2i(floor(u*F.res.xy)), vec2i(0), vec2i(F.res.xy) - 1);
   return textureLoad(t_dep, p, 0);
 }
-
-// metres in front of the camera
-fn lin(z: f32) -> f32 {
-  return 2.0*F.misc.x*F.misc.y/(F.misc.y + F.misc.x - (z*2.0 - 1.0)*(F.misc.y - F.misc.x));
-}

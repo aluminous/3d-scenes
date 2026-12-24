@@ -1,7 +1,7 @@
 //! What things are drawn with: a program for every kind of thing, and what these programs read.
 
 use crate::camera::Frame;
-use crate::crops::{self, CROPS, FIELD};
+use crate::crops::{self, CROPS, FIELD_SIZE};
 use crate::gpu::*;
 use crate::shaders as source;
 use wgpu::*;
@@ -21,8 +21,8 @@ pub struct Layouts {
     pub reckon: BindGroupLayout,
     pub harvest: BindGroupLayout,
     pub trees: BindGroupLayout,
-    /// A picture that was painted before: the rocks, or the world as the tarn shows it.
-    pub picture: BindGroupLayout,
+    /// The world as the tarn shows it.
+    pub mirrored: BindGroupLayout,
     /// What the first pass over the rocks has noted.
     pub laid: BindGroupLayout,
     pub starlings: BindGroupLayout,
@@ -50,9 +50,9 @@ impl Layouts {
             nothing: gpu.layout("nothing", ShaderStages::NONE, &[]),
             sow: gpu.layout("sow", compute, &sow),
             reckon: gpu.layout("reckon", compute, &reckon),
-            harvest: gpu.layout("harvest", vertex, &[(0, Slot(FIELD)), (1, Storage)]),
+            harvest: gpu.layout("harvest", vertex, &[(0, Slot(FIELD_SIZE)), (1, Storage)]),
             trees: gpu.layout("trees", vertex | fragment, &[(0, Uniform), (1, Texture), (2, Texture)]),
-            picture: gpu.layout("picture", fragment, &[(0, Texture)]),
+            mirrored: gpu.layout("mirrored", fragment, &[(0, Texture)]),
             laid: gpu.layout("laid", fragment, &[(0, Notes), (1, Depth)]),
             starlings: gpu.layout("starlings", vertex, &[(0, Uniform), (1, Storage)]),
         }
@@ -100,11 +100,10 @@ pub struct Set {
     pub mote: RenderPipeline,
 }
 
-/// For what is only on the page: what matters underfoot, the first two passes over the rocks, and the tarn itself, without and with
-/// a picture of the world upside down.
+/// For what is only on the page: what matters underfoot, the first pass over the rocks, and the tarn itself, without and with a
+/// picture of the world upside down.
 pub struct Near {
     pub rock_lay: RenderPipeline,
-    pub rock_paint: RenderPipeline,
     /// Poppies, daisies, buds.
     pub bloom: [RenderPipeline; 3],
     /// Everything that grows in tiles.
@@ -166,7 +165,7 @@ impl Programs {
         let harvest = [&l.frame, &l.world, &l.harvest];
         let trees = [&l.frame, &l.world, &l.trees];
         let starlings = [&l.frame, &l.world, &l.starlings];
-        let water = [&l.frame, &l.world, &l.picture];
+        let water = [&l.frame, &l.world, &l.mirrored];
         let bloom = gpu.module("bloom", source::BLOOM);
         let bird = gpu.module("bird", source::BIRD);
         // a blank program that every other one is a change of
@@ -228,12 +227,12 @@ impl Programs {
             }
         };
         let over = target(COLOR, Some(OVER));
-        let seen = gpu.module("rock", source::ROCK_SEEN);
-        let laid = [&l.frame, &l.world, &l.picture, &l.laid];
-        let rock = Look { label: "rock", module: &seen, layouts: &laid, ..blank };
-        let page = make(blank, rock, &[over.clone(), UNTOUCHED]);
+        let rock = Look { label: "rock", module: &modules.rock, ..blank };
+        let laid = [&l.frame, &l.world, &l.stone, &l.laid];
+        let rocks = Look { vertex: "vs_page", fragment: Some("fs_page"), layouts: &laid, ..rock };
+        let page = make(blank, rocks, &[over.clone(), UNTOUCHED]);
         let small = Look { targets: &[PLAIN_COLOR], samples: 1, ..blank };
-        let rock = Look { label: "rock", module: &modules.rock, layouts: &stone, closed: true, ..small };
+        let rock = Look { layouts: &stone, closed: true, targets: small.targets, samples: 1, ..rock };
         let mirror = make(small, rock, &[over]);
         let shape = [&l.frame, &l.nothing, &l.stone];
         let lay = gpu.module("lay rocks", source::ROCK_LAY);
@@ -252,17 +251,6 @@ impl Programs {
                     layouts: &shape,
                     closed: true,
                     targets: &[target(NOTES, None)],
-                    samples: 1,
-                    ..blank
-                }),
-                rock_paint: gpu.pipeline(&Look {
-                    label: "paint rocks",
-                    module: &modules.rock,
-                    vertex: "vs_page",
-                    fragment: Some("fs_page"),
-                    layouts: &[&l.frame, &l.world, &l.stone, &l.laid],
-                    targets: &[PLAIN_COLOR],
-                    depth: None,
                     samples: 1,
                     ..blank
                 }),

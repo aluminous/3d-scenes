@@ -163,7 +163,8 @@ impl Wallpaper {
         self.calm -= dt;
         if pace.abs() > 0.3 && self.calm < 0. {
             self.scene.blow([-pace.signum(), 0.35], clamp(pace.abs() * 0.7, 0.4, 1.));
-            self.calm = 1.5;
+            // by then this one has passed
+            self.calm = 4.;
         }
     }
 

@@ -1,4 +1,4 @@
-//! Shapes made of triangles: balls to carve rocks from, trees, shrubs, and the sixteen models of the far country.
+//! Shapes made of triangles: balls to carve rocks from, trees, shrubs, and the twelve models of the far country.
 
 use crate::math::*;
 
@@ -308,7 +308,7 @@ pub fn shrub(rng: &mut Rng, kind: usize) -> Mesh {
     sprays(&clumps, kind as i64 + 60, 330., 0.165)
 }
 
-/// One of the sixteen pictures that stand for the trees of the far country.
+/// One of the twelve pictures that stand for the trees of the far country.
 pub struct Sprite {
     /// Width in heights of the tree, and the height that has to fit.
     pub width: f64,
@@ -397,25 +397,6 @@ pub fn sprites() -> Vec<Sprite> {
             }
             for i in 0..3 {
                 far_shrub(c, [-0.8 + f64::from(i) * 0.8, 0.5], 0.30 + r.next() * 0.1, 0.6, i64::from(90 + k * 5 + i));
-            }
-        });
-    }
-    for k in 0..4 {
-        add(4.4, 300., 0.115, &mut |l, c, r| {
-            for i in 0..10 {
-                let x = (f64::from(i) / 9. - 0.5) * 3.7 + r.next() * 0.2;
-                let z = r.around(1.) * 0.9;
-                let h = 0.58 + r.next() * 0.42;
-                far_tree(l, c, [x, z], h, 0.58 + r.next() * 0.26, i64::from(130 + k * 17 + i));
-            }
-            for i in 0..6 {
-                far_shrub(
-                    c,
-                    [-1.8 + f64::from(i) * 0.72, 0.55],
-                    0.26 + r.next() * 0.12,
-                    0.66,
-                    i64::from(200 + k * 9 + i),
-                );
             }
         });
     }

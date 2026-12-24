@@ -134,7 +134,7 @@ struct Field {
     joints: u32,
     rest: [u32; 57],
 }
-pub const FIELD: u64 = size_of::<Field>() as u64;
+pub const FIELD_SIZE: u64 = size_of::<Field>() as u64;
 
 /// Bytes to one thing that grows (`Grown` in `grown.wgsl`), and to one draw.
 const GROWN: u64 = 32;
@@ -213,7 +213,7 @@ impl Crops {
         });
         let lots = lots.collect();
         let [fields, counts, draws] = [
-            ("fields", BufferUsages::UNIFORM, FIELD),
+            ("fields", BufferUsages::UNIFORM, FIELD_SIZE),
             ("counts", BufferUsages::STORAGE, 4),
             ("draws", BufferUsages::STORAGE | BufferUsages::INDIRECT, DRAW),
         ]
@@ -329,7 +329,7 @@ impl Crops {
         pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);
         for (i, ring) in RINGS.iter().enumerate().filter(|(i, _)| self.sown.fields[*i].most > 0) {
             pass.set_pipeline(&programs.near.grown[ring.crop as usize]);
-            pass.set_bind_group(2, &self.bound.harvest, &[(i as u64 * FIELD) as u32]);
+            pass.set_bind_group(2, &self.bound.harvest, &[(i as u64 * FIELD_SIZE) as u32]);
             pass.draw_indexed_indirect(&self.draws, i as u64 * DRAW);
         }
     }
@@ -340,7 +340,7 @@ impl Bound {
         let [fields, counts, draws, tiles, chunks, grown] = buffers.map(|b| b.as_entire_binding());
         let sow = [(0, fields.clone()), (1, tiles), (2, chunks), (3, counts.clone()), (4, grown.clone())];
         let reckon = [(0, fields), (1, counts), (2, grown.clone()), (3, draws)];
-        let harvest = [(0, slot(buffers[0], FIELD)), (1, grown)];
+        let harvest = [(0, slot(buffers[0], FIELD_SIZE)), (1, grown)];
         Self {
             sow: gpu.bind("sow", &layouts.sow, &sow),
             reckon: gpu.bind("reckon", &layouts.reckon, &reckon),

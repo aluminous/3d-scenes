@@ -28,7 +28,7 @@ pub const FRAME_SLOT: u64 = (size_of::<Frame>() as u64).next_multiple_of(SLOT);
 
 /// The pictures of the far trees: pixels along a side, how many side by side, the empty edge round each.
 const SIDE: u32 = 256;
-const ACROSS: u32 = 8;
+const ACROSS: u32 = 6;
 const EDGE: u32 = 3;
 /// Smaller versions of them.
 const SMALLER: u32 = 6;
@@ -72,7 +72,6 @@ impl Atlas {
         stirred: &TextureView,
         fine: bool,
     ) -> Self {
-        const BYTES: TextureFormat = TextureFormat::Rgba8Unorm;
         let samplers = Samplers::new(gpu, if fine { 4 } else { 2 });
         let square = |n: usize| [n as u32, n as u32, 1];
         let with_mips = |label, data: &[u8], size: usize, format: TextureFormat| {
@@ -85,9 +84,9 @@ impl Atlas {
         let (billows, n) = billows();
         let heights = bytemuck::cast_slice(&world.land.heights);
         let views = [
-            with_mips("noise", &noise.data, noise.size, BYTES),
+            with_mips("noise", &noise.data, noise.size, COLOR),
             gpu.image("heights", square(HN + 1), TextureFormat::R32Float, &[heights]),
-            gpu.image("mask", square(mask.size), BYTES, &[&mask.data]),
+            gpu.image("mask", square(mask.size), COLOR, &[&mask.data]),
             gpu.image("shore", [shore.width, shore.height, 1], TextureFormat::R8Unorm, &[&shore.data]),
             with_mips("leaves", &leaves::leaves(), leaves::SIZE, TextureFormat::Rg8Unorm),
             marble(gpu),

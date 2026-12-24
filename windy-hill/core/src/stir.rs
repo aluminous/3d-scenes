@@ -140,7 +140,7 @@ impl Stir {
         for (i, step) in [first, Step { before: middle, ..first }].iter().enumerate() {
             gpu.queue.write_buffer(&self.steps, i as u64 * SLOT, bytemuck::bytes_of(step));
         }
-        let mut pass = encoder.begin_compute_pass(&Default::default());
+        let mut pass = gpu.work(encoder, "stir");
         pass.set_pipeline(&self.program);
         for i in 0..count {
             pass.set_bind_group(0, &self.bound[i as usize % 2], &[i.min(1) * SLOT as u32]);

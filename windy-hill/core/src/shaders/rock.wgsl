@@ -268,9 +268,15 @@ fn next(seen: vec3f, side: vec3f, ray: vec3f, n: vec3f) -> vec3f {
   return select(seen, meant, dot(seen, seen) > max(dot(meant, meant), 64.0*dot(side, side)));
 }
 
-// every pixel of the page that the first pass has found a rock at
+struct Seen {
+  @builtin(frag_depth) z: f32,
+  @location(0) c: vec4f,
+  @location(1) n: vec4f,
+}
+
+// every pixel of the page that the first pass has found a rock at, each once
 @fragment
-fn fs_page(frag: Pixel) -> @location(0) vec4f {
+fn fs_page(frag: Pixel) -> Seen {
   let at = vec2i(frag.pos.xy);
   let z = textureLoad(t_far, at, 0);
   let far = lin(z);
@@ -286,5 +292,6 @@ fn fs_page(frag: Pixel) -> @location(0) vec4f {
   let p = far*F.right.w;
   let back = f32(l.y & 65535u)/65535.0*2.0 - 1.0;
   let c = colour(F.cam.xyz + W, next(wx, F.right.xyz*p, ray, n), next(wy, F.up.xyz*p, ray, n), n, back, f32(l.x >> 24u)/127.5, l.y >> 16u);
-  return vec4f(c, 1.0);
+  let g = put(c, n, 1.0);
+  return Seen(z, g.c, g.n);
 }

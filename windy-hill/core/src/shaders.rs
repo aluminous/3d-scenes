@@ -1,8 +1,13 @@
-//! The shaders, each joined from the pieces it needs.
+//! The shaders, each joined from the pieces it needs. All of them know where the places are.
 
 macro_rules! join {
     ($($piece:literal)*) => {
-        concat!($(include_str!(concat!("shaders/", $piece, ".wgsl")), "\n"),*)
+        concat!(
+            // they are ours: derivatives in branches are wanted
+            "diagnostic(off, derivative_uniformity);\n",
+            include_str!("shaders/places.wgsl"),
+            $("\n", include_str!(concat!("shaders/", $piece, ".wgsl"))),*
+        )
     };
 }
 
@@ -28,7 +33,6 @@ pub const TARN: &str = join!("frame" "common" "stirred" "shadow" "gbuf" "lattice
 pub const PICK: &str = join!("frame" "strip" "copy" "pick");
 pub const ROCK: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "stone" "strip" "copy" "boulder" "laid" "rock");
 pub const ROCK_LAY: &str = join!("frame" "strip" "copy" "boulder" "lay");
-pub const ROCK_SEEN: &str = join!("frame" "gbuf" "laid" "seen");
 pub const BARK: &str = join!("frame" "common" "shadow" "gbuf" "bark");
 pub const LEAF: &str = join!("frame" "common" "shadow" "gbuf" "leaf");
 pub const CRAFT: &str = join!("frame" "common" "shadow" "gbuf" "craft");

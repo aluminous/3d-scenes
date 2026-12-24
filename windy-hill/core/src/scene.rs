@@ -59,6 +59,8 @@ pub struct Air {
     pub turned: f64,
     risen: f64,
     gust: Gust,
+    /// The one that sets out as soon as this one has died down.
+    next: Option<Gust>,
     /// Time and way of the wind from which the shaders count. Their numbers are too coarse to count for days.
     since: [f64; 2],
     /// The hour, from 0 noon over 1 night to 2, and where it is going.
@@ -69,7 +71,7 @@ pub struct Air {
 }
 
 /// A gust that was sent off: a front that runs over the hill, on top of the wind.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Gust {
     /// Where it goes, one metre long.
     way: [f64; 2],
@@ -83,6 +85,12 @@ impl Gust {
     const REACH: [f64; 2] = [26., 130.];
     /// Metres a second.
     const PACE: f64 = 16.;
+
+    /// How strong it is now: it rises before it reaches the visitor, and dies down before it ends.
+    fn now(&self) -> f64 {
+        let [before, past] = Gust::REACH;
+        self.strength * sstep(-before, 12. - before, self.front) * sstep(past, past - 40., self.front)
+    }
 }
 
 /// One of the two shadow maps: half its width in metres, how far ahead of us it lies, and the smallest rock it shows.
@@ -252,6 +260,7 @@ impl Scene {
                 turned: 0.,
                 risen: 2. * RISE,
                 gust: Gust::default(),
+                next: None,
                 since: [0.; 2],
                 hour,
                 hour_to: hour,
@@ -334,7 +343,7 @@ impl Scene {
         self.panorama.catch_up();
         self.stir.rest();
         self.starlings.leave();
-        self.air.gust = Gust::default();
+        (self.air.gust, self.air.next) = Default::default();
         // both shadow maps are out of date
         self.tick = 0;
     }
@@ -360,7 +369,7 @@ impl Scene {
             return 0.;
         }
         let air = fbm((x - travelled * WIND[0]) / 34., (z - travelled * WIND[1]) / 34., 3, 3);
-        let sent = gust.strength * clamp(gust.front * 0.2, 0., 1.) * (-gust.front.max(0.) * 0.11).exp();
+        let sent = gust.now() * clamp(gust.front * 0.2, 0., 1.) * (-gust.front.max(0.) * 0.11).exp();
         (wind * sstep(0.4, 0.7, air) + sent).min(1.)
     }
 
@@ -369,8 +378,8 @@ impl Scene {
         let eye = self.eye();
         let way = [0, 2].map(|i| eye.right[i] * right + eye.ahead[i] * ahead);
         let l = hypot(way[0], way[1]);
-        if l > 0. {
-            self.air.gust = Gust { way: way.map(|v| v / l), strength, front: -Gust::REACH[0] };
+        if l > 0. && self.air.moves {
+            self.air.next = Some(Gust { way: way.map(|v| v / l), strength, front: -Gust::REACH[0] });
         }
     }
 
@@ -432,6 +441,12 @@ impl Scene {
             // from time to time from the ground up: the shader's numbers get coarse with height
             air.risen = if air.risen > 5e5 { 2. * RISE } else { air.risen + dt * 16.25 * (0.35 + air.wind) };
             air.gust.front += dt * Gust::PACE;
+            if let Some(next) = air.next {
+                air.gust.strength *= (-dt * 6.).exp();
+                if air.gust.now() < 0.02 {
+                    (air.gust, air.next) = (next, None);
+                }
+            }
             if air.gust.front > Gust::REACH[1] {
                 air.gust = Gust::default();
             }
@@ -509,7 +524,8 @@ impl Scene {
         let frustum = Frustum::new(&vp);
         let pixel = eye.height / f64::from(h);
         let from = self.visit.pose.at;
-        let (shown, first) = self.panorama.shown();
+        let (picture, first) = self.panorama.shown();
+        let sky = &self.skies[picture];
 
         let mut frame: Frame = bytemuck::Zeroable::zeroed();
         frame.look(&eye, vp, ivp, self.page.size);
@@ -523,8 +539,8 @@ impl Scene {
         let [a, b, c, d, e] = p.cloud;
         frame.colors = [p.sun, p.shade, p.fog, p.top, p.mid, p.hor, a, b, c, d, e, p.ink, p.air].map(|c| four(c, 1.));
         frame.stir = self.stir.place();
-        let Gust { way: [x, z], strength, front } = air.gust;
-        frame.gust = [x, z, strength, front].map(|v| v as f32);
+        let Gust { way: [x, z], front, .. } = air.gust;
+        frame.gust = [x, z, air.gust.now(), front].map(|v| v as f32);
         let mist = if self.effort.mist { palette.mist * (1.25 - air.wind * 0.8) } else { 0. };
         frame.mist[0] = mist as f32;
 
@@ -639,25 +655,29 @@ impl Scene {
         }
         self.crops.grow(gpu, &mut encoder, &self.programs, |pass| {
             pass.set_bind_group(0, &self.atlas.frame, &[PAGE * FRAME_SLOT as u32]);
-            pass.set_bind_group(1, &self.skies[shown], &[]);
+            pass.set_bind_group(1, sky, &[]);
         });
+        if mist > 0. {
+            self.mist.settle(gpu, &mut encoder, &self.atlas.frame, sky, &self.page.veil);
+        }
         let starlings = self.starlings.seen(gpu);
         let count = Counts { birds: birds.len() as u32, gulls: gulls.len() as u32, starlings, blooms };
-        if let Some((_, shown_, list)) = &mirrored {
+        if let Some((_, shown, list)) = &mirrored {
             let mut pass = self.page.draw_mirror(gpu, &mut encoder);
-            self.paint(&mut pass, Canvas::Mirror, &self.skies[shown], shown_, list, &count);
+            self.paint(&mut pass, Canvas::Mirror, sky, shown, list, &count);
         }
         if !list.rocks.is_empty() {
-            self.paint_rocks(&mut encoder, &self.skies[shown]);
+            let mut pass = self.page.lay(gpu, &mut encoder);
+            pass.set_pipeline(&self.programs.near.rock_lay);
+            pass.set_bind_group(0, &self.atlas.frame, &[PAGE * FRAME_SLOT as u32]);
+            pass.set_bind_group(1, &self.patches.nothing, &[]);
+            self.patches.draw(&mut pass, PAGE);
         }
         {
             let mut pass = self.page.draw(gpu, &mut encoder);
-            let seen = Shown { frustum, from: eye.at, pixel, tarn, palette };
+            let shown = Shown { frustum, from: eye.at, pixel, tarn, palette };
             let canvas = Canvas::Page { reflected: mirrored.is_some() };
-            self.paint(&mut pass, canvas, &self.skies[shown], &seen, &list, &count);
-        }
-        if mist > 0. {
-            self.mist.settle(gpu, &mut encoder, &self.atlas.frame, &self.skies[shown], &self.page.veil);
+            self.paint(&mut pass, canvas, sky, &shown, &list, &count);
         }
         self.page.print(gpu, &self.press, &mut encoder, &self.atlas.frame, rays > 0., sharp, target);
         gpu.submit(encoder);
@@ -684,25 +704,6 @@ impl Scene {
                 pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
             }
         }
-    }
-
-    /// Works out the colours of the rocks on the page, each pixel once.
-    fn paint_rocks(&self, encoder: &mut CommandEncoder, world: &BindGroup) {
-        let near = &self.programs.near;
-        {
-            let mut pass = self.page.lay(&self.gpu, encoder);
-            pass.set_pipeline(&near.rock_lay);
-            pass.set_bind_group(0, &self.atlas.frame, &[PAGE * FRAME_SLOT as u32]);
-            pass.set_bind_group(1, &self.patches.nothing, &[]);
-            self.patches.draw(&mut pass, PAGE);
-        }
-        let mut pass = self.page.paint_rocks(&self.gpu, encoder);
-        pass.set_pipeline(&near.rock_paint);
-        pass.set_bind_group(0, &self.atlas.frame, &[PAGE * FRAME_SLOT as u32]);
-        for (i, group) in [world, &self.patches.stone, &self.page.rocks.laid].into_iter().enumerate() {
-            pass.set_bind_group(i as u32 + 1, group, &[]);
-        }
-        pass.draw(0..3, 0..1);
     }
 
     /// Everything there is to see.
@@ -761,8 +762,8 @@ impl Scene {
         if !list.rocks.is_empty() {
             pass.set_pipeline(&set.rock);
             if on_page {
-                pass.set_bind_group(2, &self.page.rocks.painted, &[]);
-                pass.set_bind_group(3, &self.page.rocks.laid, &[]);
+                pass.set_bind_group(2, &self.patches.stone, &[]);
+                pass.set_bind_group(3, &self.page.rocks, &[]);
                 pass.draw(0..3, 0..1);
             } else {
                 self.patches.draw(pass, view);

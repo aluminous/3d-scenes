@@ -1,4 +1,4 @@
-//! Every tree, hedge and copse out to four kilometres. Each is a picture of one of the sixteen far models (`geometry.rs`).
+//! Every tree, hedge and copse out to four kilometres. Each is a picture of one of the twelve far models (`geometry.rs`).
 
 use crate::fields::*;
 use crate::land::*;

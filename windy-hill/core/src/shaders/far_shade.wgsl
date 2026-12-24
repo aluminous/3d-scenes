@@ -5,7 +5,7 @@ struct V {
 }
 
 // width over height of each picture, and its place in the atlas
-@group(2) @binding(0) var<uniform> boxes: array<vec4f, 16>;
+@group(2) @binding(0) var<uniform> boxes: array<vec4f, 12>;
 
 struct A {
   @location(3) i0: vec4f,

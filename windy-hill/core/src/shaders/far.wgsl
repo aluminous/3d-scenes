@@ -10,7 +10,7 @@ struct V {
 }
 
 // width over height of each picture, and its place in the atlas
-@group(2) @binding(0) var<uniform> boxes: array<vec4f, 16>;
+@group(2) @binding(0) var<uniform> boxes: array<vec4f, 12>;
 // the pictures: normals, then tone and height
 @group(2) @binding(1) var t_trees: texture_2d<f32>;
 @group(2) @binding(2) var t_tones: texture_2d<f32>;
@@ -35,7 +35,7 @@ fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
   let t1 = P.xz + F.wind.xy*w*q.y*vert.i0.w*0.025;
   P.x = t1.x;
   P.z = t1.y;
-  out.U = bx.yz + vec2f(q.x*mi*0.5 + 0.5, q.y)*vec2f(0.125, 0.5);
+  out.U = bx.yz + vec2f(q.x*mi*0.5 + 0.5, q.y)*vec2f(1.0/6.0, 0.5);
   out.H = q.y;
   out.W = P;
   out.R = r*mi;
