@@ -26,43 +26,21 @@ everything drawn, and fails if the two differ by more than a stray pixel.
 const { flags } = options(USAGE, { sheets: '1,5', moves: 'cruise,dash', frames: '16', step: 1 / 15, late: '2', size: '390x720x1', scene: SCENE, save: false });
 if (list(flags.moves).some((m) => !MOVES.includes(m))) { console.log(USAGE); process.exit(2); }
 
-/* --- these three run in the page --- */
-function prepare([everything, late]) {
-  const { E } = UC.app, veiled = E.veiled.bind(E); let waited = 0;
-  E.seeAll = everything; E.probe = () => 200; /* free flight at one speed, whatever lies ahead */
-  E.veiled = function (eye) {
-    if (this.asked && waited < late) { waited++; return this.veil && !this.seeAll ? this.veil.from(eye) : null; }
-    waited = 0; return veiled(eye);
-  };
-}
-function begin([sheet, move]) {
-  const { S, sheets } = UC.app; S.keys.clear(); pose(sheet, 0, { hold: false });
-  if (move === 'fly' || move === 'dash') Object.assign(S, { me: { ...sheets[sheet].pose(0) }, free: true, fly: true, vel: [0, 0, 0] });
-  if (move === 'dash') S.keys.add('ShiftLeft');
-}
-function advance([move, step]) {
-  const { S } = UC.app; S.idle = 0;
-  if (move === 'look') S.look.ty = S.look.yaw += 0.05;
-  if (move === 'whip') S.look.ty = S.look.yaw += 0.16;
-  if (move === 'zoom') S.zoom = S.tz = Math.max(0.15, S.zoom * 0.9);
-  UC.app.step(step);
-}
-
 run(async () => {
   let sound = true; const complain = (text) => { sound = false; console.log(text); };
   const pages = await Promise.all([true, false].map(async (everything) => {
     const page = await open({ scene: flags.scene, size: flags.size, touch: parseInt(flags.size, 10) < 600, complain });
-    await stop(page); await page.evaluate(prepare, [everything, +flags.late]);
+    await stop(page); await page.evaluate(([on, late]) => scene.hides(on, late), [!everything, +flags.late]);
     return page;
   }));
 
   for (const sheet of list(flags.sheets).map(Number)) for (const move of list(flags.moves)) {
     const off = [], n = [0, 0]; let worst = -1, shots;
-    await Promise.all(pages.map((page) => page.evaluate(begin, [sheet, move])));
+    await Promise.all(pages.map((page) => page.evaluate(([sheet, move]) => scene.begin(sheet, move), [sheet, move])));
     for (let i = 0; i < +flags.frames; i++) {
       const [all, some] = await Promise.all(pages.map(async (page) => {
-        if (i) await page.evaluate(advance, [move, +flags.step]);
-        const picture = await paint(page); await page.evaluate(() => answered());
+        if (i) await page.evaluate(([move, step]) => scene.advance(move, step), [move, +flags.step]);
+        const picture = await paint(page); await page.evaluate(() => scene.answered());
         return picture;
       }));
       const d = difference(all, some); off.push(d.faint); n[0] += all.triangles; n[1] += some.triangles;

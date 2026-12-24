@@ -36,9 +36,9 @@
     const { B, r, R, gx, gw, sweep, road, roadTypes, roadLines, furnish, ground, tree, someone, lamp } = K, z0 = 1128, z1 = 1462, hw = 9.5, Ri = gw(1480) * 1.1 - 30, y1 = 306 - Ri * 0.8;
     const A = [gx(z0) + 0.7 * gw(z0), 262, z0], C = [gx(z1) + 0.12 * gw(z1), y1, z1]; B.at(gx(1300), 1300); const d = (s) => 4.4 + 3 * Math.sin(Math.PI * s);
     const D = sweep(A, C, 60, road(hw, d, 0.5), { types: roadTypes, lineK: roadLines, bow: (s) => 24 * Math.sin(Math.PI * 2 * s) * (1 - s * 0.4), arc: (s) => 9 * Math.sin(Math.PI * s), size: 160 });
-    furnish(D, hw, { crowd: 0.8, green: 0, lamps: true, depth: d, junk: 0.5 }); K.approach = D; UC.approach = D;
+    furnish(D, hw, { crowd: 0.8, green: 0, lamps: true, depth: d, junk: 0.5 }); K.seal(D, 0, hw, d(0)); K.approach = D; UC.approach = D;
     for (let i = 1; i < 7; i++) { const s = i / 7, p = D.at(s, 0, -d(s)), q = D.across(s), F = B.frame(p[0], 0, p[2], Math.atan2(q[0], q[2])), y = ground(p[0], p[2]) - 8; B.box(F, -2.6, 2.6, y, p[1] - 12, -4.4, 4.4, { type: T.RIBS, tone: 124, lw: 0.75, ls: 90 }); B.prism(F, [[-2.6, -4.4], [2.6, -4.4], [2.6, 4.4], [-2.6, 4.4]], p[1] - 12, p[1] + 1, { top: [[-7, -4.4], [7, -4.4], [7, 4.4], [-7, 4.4]], type: T.PLAIN, lw: 0.65, cap: null }); }
-    for (let i = 0; i < 110; i++) { const s = 0.12 + 0.86 * Math.pow(r(), 0.8), q = D.across(s); for (let k = r.int(1, 4); k--;) { const p = D.at(s, R(-0.8, 0.8) * hw); someone([p[0] + R(-1, 1), p[1], p[2] + R(-1, 1)], Math.atan2(-q[2], q[0]), 0.7); } }
+    for (let i = 0; i < 110; i++) { const s = 0.12 + 0.86 * Math.pow(r(), 0.8), w = K.stroll(D, s); for (let k = r.int(1, 4); k--;) { const p = D.at(s, R(-0.8, 0.8) * hw); someone([p[0] + R(-1, 1), p[1], p[2] + R(-1, 1)], w[0], 0.7, w[1], w[2]); } }
     /* pylons with long banners, marching down the wall side */
     for (let i = 0; i < 9; i++) {
       const s = 0.085 + i * 0.104, q = D.across(s), c = D.at(s, hw + 2.1, 0), F = B.frame(c[0], c[1], c[2], Math.atan2(q[2], -q[0]) + Math.PI), h = 41, y0 = 11, w = 5.2, e = -1.2; /* F looks back up the ramp; -x reaches out over it */
@@ -49,7 +49,7 @@
       lamp(D.at(s, hw - 1.3, 0), 4);
     }
     /* leave the near end clear for whoever is looking */
-    { const q = B.k.people, e = D.at(0.03, 0), keep = []; for (let i = 0; i < q.length; i += 6) if (Math.hypot(q[i] - B.sx - e[0], q[i + 2] - B.sz - e[2]) > 9.5 || Math.abs(q[i + 1] - e[1]) > 4) for (let j = 0; j < 6; j++) keep.push(q[i + j]); B.k.people = keep; }
+    { const q = B.k.people, e = D.at(0.03, 0), keep = []; for (let i = 0; i < q.length; i += 8) if (Math.hypot(q[i] - B.sx - e[0], q[i + 2] - B.sz - e[2]) > 9.5 || Math.abs(q[i + 1] - e[1]) > 4) for (let j = 0; j < 8; j++) keep.push(q[i + j]); B.k.people = keep; }
     /* five who have stopped to look */
     for (const [s, a, k] of [[0.0535, 4.3, 9], [0.0560, 2.9, 8], [0.0690, -1.7, 10], [0.0715, -2.8, 11], [0.0725, -3.9, 8]]) B.person(D.at(s, a, 0), k, 0, 0);
   };
@@ -110,7 +110,7 @@
       const S = [[8.7, 1.5], [24, 1.5], [24, 2.6], [24.8, 2.6], [24.8, -1.2], [17, -7.5], [8.7, -4.2], [8.7, 1.5]], P = []; for (let i = 0; i <= n; i++) for (const p of S) P.push(at(Z(i), s * p[0], p[1]));
       B.grid(P, n + 1, S.length, { types: [T.DECK, T.WHITE, T.WHITE, T.WHITE, T.HULL, T.HULL, T.WHITE], tone: 124, size: 100, lineK: (k) => [k === 3 || k === 4 ? 0.85 : 0.6, k === 2 || k === 1 ? 4 : 60], lineI: (i) => (i === 0 || i === n ? [0.8, 30, L.CORNER] : 0) });
       const e = [], g = []; for (let i = 0; i <= n; i++) { e.push(at(Z(i), s * 23.6, 1.5)); g.push(at(Z(i), s * 10, 1.5)); } B.rail(e.map((p) => [p[0], p[1] + 0.9, p[2]]), 0.7, 2.4); lineUp(e, 0.6, s * 1.2); lineUp(g, 1.25, -s * 0.8); lineUp(g, 0.9, -s * 2.4);
-      for (let i = 0; i < 190; i++) someone(at(R(z0 + 4, z1 - 4), s * R(10.5, 22), 1.5), r() < 0.5 ? 0 : Math.PI, 0.55);
+      for (let i = 0; i < 190; i++) { const z = R(z0 + 4, z1 - 4); someone(at(z, s * R(10.5, 22), 1.5), (r() < 0.5 ? 0 : Math.PI) + Math.atan2(t.X(z + 1) - t.X(z - 1), 2), 0.55, Math.min(z - z0, z1 - z)); }
       for (let i = 1; i < n; i += 3) { const p = at(Z(i), s * 16, 1.5); B.box(B.frame(p[0], p[1], p[2], 0), -2.4, 2.4, 0, 3.2, -4, 4, { type: T.GLASS, cap: T.WHITE, lw: 0.6 }); lamp(at(Z(i) + 9, s * 13, 1.5), 5.5); }
       for (let i = 0; i <= n; i += 5) { const p = at(Z(i), s * 14, -6), y = K.ground(p[0], p[2]) - 6; B.beam([p[0], y, p[2]], p, 4, 5, { tone: 126, lw: 0.7 }); }
     }
@@ -200,12 +200,12 @@
     for (let i = 0; i < flights; i++) {
       B.extr(F, [[z, y], [z - run, y + rise], [z - run, y - 30], [z, y - 30]], -a, a, { type: T.STEPS, types: [T.STEPS, T.PLAIN, T.PLAIN, T.PLAIN], lw: 0.7, ls: 120, tone: 120 }); slope.push([z, y, z - run, y + rise]); z -= run; y += rise;
       B.box(F, -a, a, y - 8, y, z - land, z, { type: T.WHITE, cap: T.DECK, tone: 122, lw: 0.55, ls: 80 });
-      for (let k = 0; k < 60; k++) someone(B.w(F, R(-a + 4, a - 4), y, z - R(1, land - 1)), r() * TAU, 0.3); for (const s of [-1, 1]) { tree(B.w(F, s * a * 0.42, y, z - land / 2), R(7, 10)); B.box(F, s * a * 0.42 - 3, s * a * 0.42 + 3, y, y + 1.1, z - land + 1.5, z - 1.5, { type: T.WHITE, lw: 0.5 }); } z -= land;
+      for (let k = 0; k < 60; k++) someone(B.w(F, R(-a + 4, a - 4), y, z - R(1, land - 1)), r() * TAU, 0.3, 0); for (const s of [-1, 1]) { tree(B.w(F, s * a * 0.42, y, z - land / 2), R(7, 10)); B.box(F, s * a * 0.42 - 3, s * a * 0.42 + 3, y, y + 1.1, z - land + 1.5, z - 1.5, { type: T.WHITE, lw: 0.5 }); } z -= land;
     }
     for (const [z0, ya, z1, yb] of slope) for (let k = 0; k < 92; k++) { const t = r(), x = (r() + r() - 1) * (a - 4); for (let j = r.int(1, 4); j--;) { const u = clamp(t + R(-0.04, 0.04), 0, 1); someone(B.w(F, x + R(-1.6, 1.6), lerp(ya, yb, u) + 0.15, lerp(z0, z1, u)), 0, 0); } }
     const top = z; for (const s of [-1, 1]) { const pr = [[30, y0 - 60], [30, y0 + 9], [top, y + 12], [top, y0 - 60]]; B.extr(B.sub(F, s * (a + 6), 0, 0), pr, -6.5, 6.5, { type: T.PLAIN, slope: T.WHITE, ends: T.SHARDS, tone: 116, lw: 0.9, ls: 300 }); for (let i = 0; i < 6; i++) { const t = i / 5.5, G = B.sub(F, s * (a + 6), lerp(y0 + 9, y + 12, t), lerp(30, top, t)); B.box(G, -4, 4, -8, 7, -4, 4, { type: T.SHARDS, lw: 0.7 }); B.lathe(B.sub(G, 0, 7, 0), [[2.6, 0], [1.4, 3], [1.7, 9], [3, 13], [2.4, 17], [0, 18.6]], 0, TAU, 12, { type: T.PLAIN, tone: 132, lw: 0.6 }); } }
     B.box(F, -a - 12, a + 12, -40, y, top - 60, top, { type: T.PANELS, cap: T.DECK, lw: 0.8 });
     for (let i = 0; i < 9; i++) { const x = lerp(-a + 6, a - 6, i / 8); B.lathe(B.sub(F, x, y, top - 14), [[4.6, 0], [4.6, 3], [3.5, 5], [3.1, 58], [4.8, 63], [4.8, 67]], 0, TAU, 16, { type: T.RIBS, tone: 116, lw: 0.55 }); } B.extr(F, [[top - 5, y + 67], [top - 5, y + 82], [top - 40, y + 82], [top - 40, y + 67]], -a - 6, a + 6, { type: T.PANELS, slope: T.UNDER, tone: 118, lw: 0.9, ls: 200 }); B.box(F, -a, a, y, y + 67, top - 60, top - 38, { type: T.DARK, lw: 0.5 });
-    B.prism(F, [[-a - 6, top - 40], [a + 6, top - 40], [a + 6, top - 5], [-a - 6, top - 5]], y + 82, (x) => y + 82 + 26 * (1 - Math.abs(x) / (a + 6)), { type: T.PLAIN, lw: 0.6, cap: null });
+    B.extr(B.sub(F, 0, 0, top - 22.5, Math.PI / 2), [[-a - 6, y + 82], [a + 6, y + 82], [0, y + 108]], -17.5, 17.5, { type: T.PLAIN, slope: T.PLAIN, lw: 0.6 }); B.r(); B.r(); B.r();
   };
 }

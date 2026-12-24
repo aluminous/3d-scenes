@@ -154,7 +154,15 @@ pub struct Person {
     pub kind: u8,
     pub dir: f64,
     pub speed: f64,
+    pub room: Room,
 }
+/// How far somebody may walk either way, in metres, and how much they climb for each metre.
+#[derive(Clone, Copy)]
+pub struct Room {
+    pub reach: f64,
+    pub climb: f64,
+}
+pub const ROOMY: Room = Room { reach: 15.0, climb: 0.0 };
 #[derive(Clone, Copy)]
 pub struct Bush {
     pub p: V3,
@@ -291,9 +299,11 @@ impl Builder {
         };
         self.poly(&(0..=n).map(hang).collect::<Vec<_>>(), weight, size, line::CABLE);
     }
-    pub fn person(&mut self, p: V3, kind: u8, dir: f64, speed: f64) {
+    pub fn person(&mut self, p: V3, kind: u8, dir: f64, speed: f64, room: Room) {
         let p = [p[0] + self.sx, p[1], p[2] + self.sz];
-        self.plots[self.k].people.push(Person { p, kind, dir, speed });
+        let room = Room { reach: room.reach.min(ROOMY.reach), ..room };
+        let speed = if room.reach < 2.0 { 0.0 } else { speed };
+        self.plots[self.k].people.push(Person { p, kind, dir, speed, room });
     }
     pub fn bush(&mut self, p: V3, size: f64, kind: u8) {
         let p = [p[0] + self.sx, p[1], p[2] + self.sz];

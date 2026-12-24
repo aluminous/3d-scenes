@@ -519,7 +519,7 @@ pub fn leaves() -> Picture {
             let (t, u) = (i as f64 / 29.0, r.next() - 0.5);
             let size = r.range(20.0, 34.0) * (1.0 - 0.35 * u.abs() * 2.0);
             let top = 200.0 * (1.0 - (u.abs() * 2.0).powf(2.4)) * r.range(0.55, 1.0);
-            let y = clamp(248.0 - top * (1.0 - t * 0.85), size + 6.0, 250.0);
+            let y = clamp(248.0 - top * (1.0 - t * 0.85), size + 6.0, 254.0 - size * 1.16); // and stays clear of the trees below
             lump(&mut ink, &mut mask, c as f64 * 256.0 + 128.0 + u * 196.0, y, size);
         }
     }

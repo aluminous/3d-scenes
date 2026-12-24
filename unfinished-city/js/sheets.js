@@ -36,6 +36,7 @@
 
     /* out along the span, past its end, and on over the city */
     const E = UC.span, span = (t) => {
+      t = t < 150 ? t : 190 - 40 * Math.exp((150 - t) / 40); /* and comes to rest before the first tower in the way */
       const m = gone(Math.max(0, t - 12), 0, 10, 30) + t * 0.35, s = 0.8 + m / E.len, k = ease(0.86, 1.7, s), p = E.at(Math.min(s, 1), lerp(30, 15, k), 0), over = Math.max(0, s - 1) * E.len;
       return cam([p[0] + Math.sin(-0.06) * over, 1264 + lerp(0, -4, k) - 30 * ease(1.4, 3.4, s), p[2] + Math.cos(-0.06) * over], lerp(-0.55, -0.02, k), lerp(-0.28, -0.32, k), 1.1);
     };

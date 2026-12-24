@@ -276,7 +276,7 @@ fn facade(skin: i32, p: vec2f, seed: i32, f: vec2f) -> vec3f {
       win = step(0.55, q) * v;
     }
     case 22: { // falling water: paper, with threads of current
-      let y = p.y + frame.time * 34.0;
+      let y = p.y - frame.time * 34.0;
       let x = p.x + 1.6 * sin(p.y * 0.031 + f32(seed)) + 0.7 * sin(p.y * 0.11 + p.x * 0.4);
       let g = cells(x, 2.3, seed);
       let h = cells(x, 9.0, seed + 5);

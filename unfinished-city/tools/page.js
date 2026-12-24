@@ -8,10 +8,13 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { chromium } = require('playwright');
+const { PACK, FIRST, PORT, LISTEN } = require('./scene.js');
 
 const SCENE = path.resolve(__dirname, '..');
 const SHOTS = path.join(__dirname, 'shots');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+/* Chromium leaves WebGPU out where there is no graphics chip, unless told to do it in software */
+const SOFTWARE = ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--disable-gpu-watchdog'];
 
 /* Reads --name=value and --name from the command line. A name that is not among
    the defaults prints the usage text and stops, so a slip cannot go unnoticed. */
@@ -40,71 +43,60 @@ function serve(root) {
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
+/* is it the version in Rust? */
+const isPort = (scene) => fs.existsSync(path.join(scene, 'city_bg.wasm'));
+
 /* every page gets a browser to itself: pages that share one have to take turns drawing */
 const browsers = new Set();
 
-/* Opens the scene in `scene` and waits until its city stands. `size` is width x
-   height x pixel density, `calm` a reader who has asked for less motion, `first`
-   a function to run in the page before anything else does. */
+/* Opens the scene in `scene`, either version, and waits until its city stands.
+   `size` is width x height x pixel density, `calm` a reader who has asked for
+   less motion, `first` a function to run in the page before anything else does.
+   Leaves window.scene in the page: see scene.js. */
 async function open({ scene = SCENE, size = '390x720x1', touch = false, calm = false, first, complain = console.error }) {
   const root = path.resolve(scene), [width, height, deviceScaleFactor = 1] = size.split('x').map(Number);
   if (!fs.existsSync(path.join(root, 'index.html'))) throw new Error(`there is no index.html in ${root}`);
-  const [server, browser] = await Promise.all([serve(root), chromium.launch()]); browsers.add(browser);
+  const port = isPort(root);
+  if (fs.existsSync(path.join(root, 'build.sh'))) throw new Error(`build the page in ${root} first, with build.sh, and name its dist folder`);
+  const launch = port ? { args: SOFTWARE, executablePath: process.env.WEBGPU_CHROMIUM || undefined } : {};
+  const [server, browser] = await Promise.all([serve(root), chromium.launch(launch)]); browsers.add(browser);
   const page = await browser.newPage({
     viewport: { width, height }, deviceScaleFactor, hasTouch: touch, isMobile: touch, reducedMotion: calm ? 'reduce' : 'no-preference',
   });
   page.setDefaultTimeout(300000);
   page.on('pageerror', (e) => complain(`page error: ${e.stack || e}`));
-  /* Chromium remarks on every picture that is read back; that is what these tools do */
-  page.on('console', (m) => { if (!/ReadPixels/.test(m.text())) complain(`console ${m.type()}: ${m.text()}`); });
+  /* Chromium remarks on every picture that is read back, which is what these tools do, and on draws that turn out empty */
+  page.on('console', (m) => { if (!/ReadPixels|instance count of 0/.test(m.text())) complain(`console ${m.type()}: ${m.text()}`); });
   const broken = new Promise((_, fail) => { page.once('pageerror', () => fail(new Error('the page broke before it could start'))); });
   broken.catch(() => {}); /* later on that is for `complain` alone */
+  if (port) await page.addInitScript(LISTEN);
   if (first) await page.addInitScript(first);
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  const stands = () => typeof UC !== 'undefined' && UC.app && (UC.app.S.phase !== 'wait' || !document.getElementById('note').hidden);
+  const stands = () => window.city?.board || (typeof UC !== 'undefined' && UC.app && UC.app.S.phase !== 'wait') || !document.getElementById('note').hidden;
   await Promise.race([broken, page.waitForFunction(stands, null, { polling: 100 })]);
   const note = await page.evaluate(() => (document.getElementById('note').hidden ? '' : document.getElementById('note-text').textContent));
   if (note) throw new Error(`the page says: ${note}`);
+  await page.evaluate(PACK); await page.evaluate(await page.evaluate(() => !!window.city?.board) ? PORT : FIRST); /* without WebGPU the port shows the first version */
   return page;
 }
 
 const close = async (page) => { const browser = page.context().browser(); browsers.delete(browser); await browser.close(); };
 
 /* Stops the page's own loop. From here on it paints only when asked to, at full
-   size and with a fixed amount of detail, however fast this machine is.
-   Leaves two helpers in the page: pose() and answered(). */
+   size and with a fixed amount of detail, however fast this machine is. */
 async function stop(page, detail = 1.5) {
-  await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
-  await page.waitForTimeout(400); /* for a frame that was already on its way */
-  await page.evaluate((detail) => {
-    const { S, E, Q, fit, go, step } = UC.app, density = Math.min(devicePixelRatio, 2);
-    Q.scale = 1; S.flip = E.boil = false; E.lod = detail; E.resize(fit.w * density, fit.h * density, density * fit.unit);
-    /* a sheet as it stands when finished, so many seconds into its camera move */
-    window.pose = (sheet, seconds, { night = false, hold = true } = {}) => {
-      go(sheet);
-      Object.assign(S, { phase: 'on', draw: 9, t: seconds, world: 9 + seconds, open: 1, idle: 0, hold, night });
-      E.night = night ? 1 : 0; E.rule = 1.1; step(1 / 30);
-    };
-    /* the engine asks how far away things are and hears back a little later: wait for that */
-    window.answered = async () => {
-      const gl = E.gl, nap = () => new Promise((f) => setTimeout(f, 5));
-      for (let i = 0; i < 4000 && E.asked && gl.getSyncParameter(E.asked.s, gl.SYNC_STATUS) !== gl.SIGNALED; i++) await nap();
-      await nap();
-    };
-  }, detail);
+  await page.evaluate((detail) => new Promise((done) => {
+    const real = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = () => 0;
+    real(() => { scene.fine(1, detail); done(); }); /* after a frame that was already on its way */
+  }), detail);
 }
 
 /* What stands hidden is judged from earlier frames, so paint a few first. */
-const settle = (page, frames = 4) => page.evaluate(async (n) => { while (n--) { UC.app.paint(); await answered(); } }, frames);
+const settle = (page, frames = 4) => page.evaluate(async (n) => { while (n--) { scene.paint(); await scene.answered(); } }, frames);
 
 /* Paints one frame and reads it back, bottom row first. */
 async function paint(page) {
-  const picture = await page.evaluate(() => {
-    const { E, paint } = UC.app, gl = E.gl, a = new Uint8Array(E.W * E.H * 4); let text = '';
-    paint(); gl.readPixels(0, 0, E.W, E.H, gl.RGBA, gl.UNSIGNED_BYTE, a);
-    for (let i = 0; i < a.length; i += 32768) text += String.fromCharCode.apply(null, a.subarray(i, i + 32768));
-    return { width: E.W, height: E.H, data: btoa(text), triangles: E.stats.tris, strokes: E.stats.lines, error: gl.getError() };
-  });
+  const picture = await page.evaluate(() => ({ ...scene.picture(), error: scene.fault() }));
   return { ...picture, data: Buffer.from(picture.data, 'base64') };
 }
 
@@ -139,4 +131,4 @@ async function run(tool) {
   await Promise.all([...browsers].map((browser) => browser.close()));
 }
 
-module.exports = { SCENE, options, list, open, close, stop, settle, paint, difference, save, run };
+module.exports = { SCENE, isPort, options, list, open, close, stop, settle, paint, difference, save, run };

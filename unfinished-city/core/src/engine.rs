@@ -202,6 +202,8 @@ pub struct Engine {
     px: f64,
     /// Above 1 leaves out more small things.
     pub spare: f64,
+    /// Draws what is behind other things as well, for tests.
+    pub sees_all: bool,
     beat: u64,
     last: Option<(View, f64)>,
     asked: Option<Asked>,
@@ -356,6 +358,7 @@ impl Engine {
             size,
             px: 1.0,
             spare: 1.0,
+            sees_all: false,
             beat: 1,
             last: None,
             asked: None,
@@ -397,7 +400,7 @@ impl Engine {
         let slow = last.is_some_and(|(l, spare)| {
             l.size == view.size && spare == self.spare && tile(&l) == tile(&view) && hypot(go) < 0.5 && view.turned(&l) < 10.0
         });
-        let veil = self.veil.as_mut().and_then(|v| v.follow(&view, go).then_some(&*v));
+        let veil = self.veil.as_mut().and_then(|v| (v.follow(&view, go) && !self.sees_all).then_some(&*v));
         let planes = [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)].map(|(axis, sign)| plane(&view.m, axis, sign, 1.04));
         let planes = [planes[0], planes[1], planes[2], planes[3], plane(&view.m, 2, -1.0, 1.0)];
         let (beat, gpu) = (self.beat, &self.gpu);
@@ -476,9 +479,10 @@ impl Engine {
     fn surfaces(&self, encoder: &mut CommandEncoder) {
         let t = &self.targets;
         let bare = Color { r: 0.5, g: 0.5, b: 0.0, a: 0.5 };
+        let sky = Color { a: 0.0, ..bare }; // no skin, and nothing that glows
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("surfaces"),
-            color_attachments: &[Some(color(&t.strokes, bare)), Some(color(&t.forms, bare))],
+            color_attachments: &[Some(color(&t.strokes, bare)), Some(color(&t.forms, sky))],
             depth_stencil_attachment: Some(depth(&t.depth, true, StoreOp::Store)),
             ..Default::default()
         });

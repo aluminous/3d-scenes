@@ -165,7 +165,7 @@ vec3 facade(int t,vec2 p,int S,vec2 f){
     ink=rep(p.x,1.9,f.x,1.)*.55*step(1.2,abs(fract(p.y/7.)-.5)*7.*-1.+3.5);float y=(fract(p.y/7.)-.5)*7.;
     ink=max(ink,max(ln(abs(y)-1.1,f.y,1.2),ln(abs(y)-1.5,f.y,.8)*vis(1.,f.y))*vis(2.,f.y));add=.08;
   }else if(t==22){ /* falling water: paper, with threads of current */
-    float y=p.y+uTime*34.,x=p.x+1.6*sin(p.y*.031+float(S))+.7*sin(p.y*.11+p.x*.4);vec3 g=cells(x,2.3,S),h=cells(x,9.,S+5);
+    float y=p.y-uTime*34.,x=p.x+1.6*sin(p.y*.031+float(S))+.7*sin(p.y*.11+p.x*.4);vec3 g=cells(x,2.3,S),h=cells(x,9.,S+5);
     ink=ln(x-g.y,f.x,.85)*smoothstep(.46,.74,n2(vec2(g.x*3.7,y*.016),S))*.7*vis(2.3,f.x);
     ink=max(ink,ln(x-h.y,f.x,1.25)*smoothstep(.38,.7,n2(vec2(h.x*2.3,y*.008),S+2))*.8*vis(9.,f.x));
     /* ropes of water, each with a shaded flank, and long dark rents between them */
@@ -368,7 +368,7 @@ void main(){
   vec4 aP=uintBitsToFloat(row(i)),aD=four(b.x)/255.;vec3 r=aP.xyz+here();float sp=aD.y*2.55,sd=aD.z,d=length(r);
   float h=mix(1.62,1.95,aD.w)*1.12,px=h/(d*uPixA);if(px<(uShade>0.?9.:2.2))return;
   float k=floor(aD.x*255.+.5);bool hero=k>7.5;float walk=0.;
-  if(sp>.01){float T=30.,ph=fract(uTime*sp/(2.*T)+sd);float x=abs(ph*2.-1.)*T-T*.5;r.xz+=vec2(sin(aP.w),cos(aP.w))*x;walk=1.;}
+  if(sp>.01){float T=2.*uintBitsToFloat(b.y),ph=fract(uTime*sp/(2.*T)+sd);float x=abs(ph*2.-1.)*T-T*.5;r+=vec3(sin(aP.w),uintBitsToFloat(b.z),cos(aP.w))*x;walk=1.;}
   vec3 f=normalize(vec3(r.x,0.,r.z)),x=vec3(-f.z,0.,f.x);
   vec2 c=vec2(n&1,n>>1);float bob=walk*abs(sin(uTime*5.+sd*30.))*.035;
   float hh=h*256./236.;vec3 p=r+x*(c.x-.5)*hh*.5+vec3(0.,c.y*hh-h*.03+bob,0.);

@@ -29,7 +29,7 @@ pub enum Kind {
     Stair,
 }
 
-/// A railway: points along its middle, and how far apart its two tracks are (0 for one track).
+/// A railway: points along its middle, and how far from there each of its two tracks is (0 for one track).
 pub struct Rail {
     pub path: Vec<V3>,
     pub gauge: f64,
@@ -95,6 +95,13 @@ impl Deck {
     pub fn edge(&self, a: f64, y: f64, m: usize) -> Vec<V3> {
         (0..=m).map(|i| self.at(i as f64 / m as f64, a, y)).collect()
     }
+    /// Which way it runs there, how steeply, and how far it goes on.
+    pub fn stroll(&self, s: f64) -> (f64, Room) {
+        let (q, e) = (self.across(s), 4.0 / self.len);
+        let (a, b) = (self.mid((s - e).max(0.0)), self.mid((s + e).min(1.0)));
+        let climb = (b[1] - a[1]) / hypot([b[0] - a[0], b[2] - a[2]]);
+        ((-q[2]).atan2(q[0]), Room { reach: s.min(1.0 - s) * self.len - 1.0, climb })
+    }
     /// A frame there, facing across.
     pub fn frame(&self, s: f64, a: f64, y: f64) -> Frame {
         let q = self.across(s);
@@ -152,13 +159,16 @@ pub struct Site {
     /// The road down to the Gate and the unfinished span, which cameras follow.
     pub approach: Deck,
     pub span: Deck,
+    /// Where roads end in mid-air, half their width there and how deep they are.
+    seals: Vec<(Frame, f64, f64)>,
 }
 
 impl Site {
     pub fn new(seed: u32) -> Self {
         let none = || Deck::new([0.0; 3], [0.0, 0.0, 1.0]);
         let (b, r) = (Builder::new(P, 8, seed), Rng::new(seed));
-        let mut site = Site { b, r, seed, blocks: Default::default(), rails: vec![], vents: vec![], approach: none(), span: none() };
+        let (approach, span) = (none(), none());
+        let mut site = Site { b, r, seed, blocks: Default::default(), rails: vec![], vents: vec![], approach, span, seals: vec![] };
         site.part(1);
         site.walls();
         site.part(2);
@@ -180,6 +190,9 @@ impl Site {
         site.cables();
         site.part(12);
         site.steam();
+        site.part(13);
+        site.close_roads();
+        site.part(12);
         site
     }
     /// Begins a part of the work with chances of its own, so that changing one part leaves the others alone.
@@ -192,9 +205,12 @@ impl Site {
 
     /// Somebody, who may be walking.
     pub fn someone(&mut self, p: V3, dir: f64, walk: f64) {
+        self.someone_in(p, dir, walk, ROOMY);
+    }
+    pub fn someone_in(&mut self, p: V3, dir: f64, walk: f64, room: Room) {
         let kind = if self.r.chance(0.06) { 7 } else { self.r.int(0, 6) as u8 };
         let speed = if self.r.chance(walk) { self.r.range(0.5, 1.5) } else { 0.0 };
-        self.b.person(p, kind, dir, speed);
+        self.b.person(p, kind, dir, speed, room);
     }
     /// People gather along an edge, lean on it, leave gaps.
     pub fn line_up(&mut self, pts: &[V3], density: f64, inset: f64) {
@@ -215,9 +231,11 @@ impl Site {
         for _ in 0..n {
             let group = if self.r.chance(0.5) { 1 } else { 3 };
             let (x, z) = (self.r.range(x0, x1), self.r.range(z0, z1));
+            let reach = (x - x0).min(x1 - x).min(z - z0).min(z1 - z) + 1.0;
             for k in 0..group {
                 let off = |r: &Rng| if k > 0 { r.range(-1.4, 1.4) } else { 0.0 };
-                self.someone(f.at(x + off(&self.r), y, z + off(&self.r)), self.r.next() * TAU, 0.6);
+                let p = f.at(x + off(&self.r), y, z + off(&self.r));
+                self.someone_in(p, self.r.next() * TAU, 0.6, Room { reach, ..ROOMY });
             }
         }
     }
@@ -534,7 +552,7 @@ impl Site {
         let mut y = self.r.range(80.0, 130.0);
         while y < h - 30.0 {
             let t = self.r.range(5.0, 10.0);
-            let z = [-o * 0.75, -o * self.r.range(0.1, 0.35)];
+            let z = [-o * 0.75, -o * self.r.range(0.1, 0.35).min(0.2 + 1.0 / o)]; // people stand on it
             self.b.block(f, [-w / 2.0, w / 2.0], [y, y + t], z, Look { skin: White, tone: 126.0, lw: 0.55, ..USUAL });
             if self.r.chance(0.6) {
                 self.line_up(&[f.at(-w / 2.0, y + t, -o * 0.2), f.at(w / 2.0, y + t, -o * 0.2)], 0.35, -1.6);
@@ -854,6 +872,19 @@ impl Site {
         self.b.grid(&pts, n + 1, nk, o);
         deck
     }
+    /// A road that ends in mid-air at s, so wide and deep, needs a wall there.
+    pub fn seal(&mut self, d: &Deck, s: f64, hw: f64, deep: f64) {
+        self.seals.push((d.frame(s, 0.0, 0.0), hw, deep));
+    }
+    fn close_roads(&mut self) {
+        for (f, hw, deep) in std::mem::take(&mut self.seals) {
+            self.b.at(f.o[0], f.o[2]);
+            let half = [[-hw, 0.0], [-hw, -1.7], [-hw * 0.74, -1.7 - (deep - 1.7) * 0.72], [-hw / 2.0, -deep]];
+            let prof: Vec<P2> = half.into_iter().chain(half.into_iter().rev().map(|p| [-p[0], p[1]])).collect();
+            let look = Look { skin: White, slope: Plain, ends: Some(White), lw: 0.75, ..USUAL };
+            self.b.extrude(&f, &prof, -0.3, 0.3, look);
+        }
+    }
     /// Rails, people, lamps, plants and things that hang below.
     pub fn furnish(&mut self, d: &Deck, hw: f64, o: Life) {
         for s in [-1.0, 1.0] {
@@ -867,12 +898,13 @@ impl Site {
             }
         }
         for _ in 0..(d.len * hw * 0.011 * o.crowd * 2.0).ceil() as usize {
-            let p = d.at(self.r.range(0.03, 0.97), self.r.range(-0.8, 0.8) * hw, 0.0);
-            let q = d.across(0.5);
-            let dir = (-q[2]).atan2(q[0]);
+            let s = self.r.range(0.03, 0.97);
+            let p = d.at(s, self.r.range(-0.8, 0.8) * hw, 0.0);
+            let (dir, room) = d.stroll(s);
             for _ in 0..self.r.int(1, 3) {
                 let p = [p[0] + self.r.range(-1.0, 1.0), p[1], p[2] + self.r.range(-1.0, 1.0)];
-                self.someone(p, dir + if self.r.chance(0.5) { PI } else { 0.0 }, 0.7);
+                let (turn, climb) = if self.r.chance(0.5) { (PI, -room.climb) } else { (0.0, room.climb) };
+                self.someone_in(p, dir + turn, 0.7, Room { climb, ..room });
             }
         }
         if o.lamps {
@@ -1108,6 +1140,7 @@ impl Site {
         let d = |s: f64| 2.4 + 26.0 * (1.0 - s).powf(2.2);
         let deck = self.sweep(Deck::new(a, tip), 20, &road(hw, &d, 0.5), paved(80.0));
         self.furnish(&deck, hw, Life { crowd: 0.7, depth: &d, junk: 0.8, ..LIVELY });
+        self.seal(&deck, 1.0, hw, d(1.0));
         let (f, l) = (deck.frame(0.84, 0.0, 0.0), deck.len * 0.14);
         let look = Look { skin: White, base: Some(Under), lw: 0.75, ls: 80.0, ..USUAL };
         self.b.block(&f, [-l, l], [7.0, 8.2], [-hw * 0.9, hw * 0.9], look);
@@ -1203,7 +1236,8 @@ impl Site {
             for _ in 0..self.r.int(1, 4) {
                 let r = &self.r;
                 let p = g.at(a.sin() * o + r.range(-1.6, 1.6), 0.0, a.cos() * o + r.range(-1.6, 1.6));
-                self.someone(p, self.r.next() * TAU, 0.6);
+                let reach = (q - 3.5 - o).min(4.0 + a.cos() * o);
+                self.someone_in(p, self.r.next() * TAU, 0.6, Room { reach, ..ROOMY });
             }
         }
         for s in [-1.0, 1.0] {
@@ -1432,7 +1466,8 @@ impl Site {
                 pts.extend(sec.iter().map(|s| [path[j][0] + q[2] * s[0], path[j][1] + s[1], path[j][2] + -q[0] * s[0]]));
             }
             let u0 = (c * 8) as f64 * st;
-            self.b.grid(&pts, 9, sec.len(), Look { u0, types, size: 60.0, line_k: Some(&lines), ..USUAL });
+            let v0 = if gauge > 0.0 { -1.333 } else { 0.755 }; // where the rails lie across it
+            self.b.grid(&pts, 9, sec.len(), Look { u0, v0, types, size: 60.0, line_k: Some(&lines), ..USUAL });
             // a pier under every length, or a bracket where the ground is too far down
             let (top, floor) = (p[1] - 4.4, ground(p[0], p[2]) - 8.0);
             if top - floor < 330.0 {

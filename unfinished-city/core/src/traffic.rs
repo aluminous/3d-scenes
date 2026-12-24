@@ -5,6 +5,7 @@ use crate::{
     city::{Rail, Site, Vent},
     math::*,
     plan::*,
+    sheets::Camera,
 };
 use bytemuck::{Pod, Zeroable};
 use Skin::*;
@@ -118,9 +119,11 @@ impl Traffic {
         for (line, l) in lines.iter().enumerate() {
             let (ways, n): (&[f64], _) = if l.gauge > 0.0 { (&[1.0, -1.0], 4) } else { (&[1.0], 3) };
             for &way in ways {
+                let mut pace = None; // the same for all of them, or they would run into each other
                 for k in 0..n {
                     let from = (k as f64 + r.next() * 0.5) / n as f64 * l.len;
-                    trains.push(Train { line, way, from, speed: r.range(24.0, 36.0), cars: r.int(6, 9) as usize });
+                    let speed = r.range(24.0, 36.0);
+                    trains.push(Train { line, way, from, speed: *pace.get_or_insert(speed), cars: r.int(6, 9) as usize });
                 }
             }
         }
@@ -163,8 +166,15 @@ impl Traffic {
         Traffic { lines, trains, weavers, cruisers, flocks, vents }
     }
 
-    /// Where everything is `time` seconds in, seen from `eye`.
-    pub fn at(&self, time: f64, eye: V3, now: &mut Moment) {
+    /// Where everything is `time` seconds in, seen from here.
+    pub fn at(&self, time: f64, from: &Camera, now: &mut Moment) {
+        let eye = from.p;
+        // of far things the copy nearest to a point ahead is shown, so that they change sides out of sight
+        let ahead = [from.yaw.sin(), from.yaw.cos()].map(|x| x * from.pitch.cos() * 1500.0);
+        let far = |x: f64, z: f64| {
+            let around = |d: f64, a: f64| near(d - a) + a;
+            [around(x - eye[0], ahead[0]), around(z - eye[2], ahead[1])]
+        };
         self.steam(time, eye, &mut now.puffs);
         for places in &mut now.places {
             places.clear();
@@ -179,11 +189,11 @@ impl Traffic {
 
         for t in &self.trains {
             let line = &self.lines[t.line];
-            let (lead, off) = (t.from + t.way * t.speed * time, line.gauge / 2.0 * t.way);
+            let (lead, off) = (t.from + t.way * t.speed * time, line.gauge * t.way);
             for i in 0..t.cars {
                 let s = lead - t.way * i as f64 * 27.0;
                 let p = line.at(s, off);
-                let (x, z) = (near(p[0] - eye[0]), near(p[2] - eye[2]));
+                let [x, z] = far(p[0], p[2]);
                 if x * x + z * z > FAR * FAR {
                     continue;
                 }
@@ -208,7 +218,7 @@ impl Traffic {
         }
         for c in &self.cruisers {
             let (s, k) = c.yaw.sin_cos();
-            let (x, z) = (near(c.p[0] + s * c.speed * time - eye[0]), near(c.p[2] + k * c.speed * time - eye[2]));
+            let [x, z] = far(c.p[0] + s * c.speed * time, c.p[2] + k * c.speed * time);
             let sway = if let Craft::Airship = c.craft { 6.0 * (time * 0.05 + c.yaw).sin() } else { 0.0 };
             put(c.craft, [x, c.p[1] + sway - eye[1], z], [s, 0.0, k], c.scale);
         }

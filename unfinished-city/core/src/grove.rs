@@ -105,12 +105,19 @@ impl Table {
             size: size as f32,
             rank,
         };
-        // whoever walks needs room to do so; the last number of a row says that somebody is really there
-        let things: Vec<Thing> = folk.iter().map(|(p, _)| about(p.p, if p.speed > 0.0 { 16.0 } else { 1.0 }, 0.2, 2.6, 2.2, 0)).collect();
+        // whoever walks needs room to do so
+        let walker = |(q, _): &(&Person, _)| {
+            let w = if q.speed > 0.0 { q.room.reach } else { 0.0 };
+            let u = w * q.room.climb.abs();
+            about(q.p, w + 1.0, 0.2 + u, 2.6 + u, 2.2, 0)
+        };
+        let things: Vec<Thing> = folk.iter().map(walker).collect();
+        // the last number of a row says that somebody is really there
         let people = Grove::plant(&things, &mut rows, 2, |i| {
-            let (Person { p, kind, dir, speed }, luck) = folk[i];
+            let (Person { p, kind, dir, speed, room }, luck) = folk[i];
             let place = [p[0], p[1], p[2], *dir].map(|x| (x as f32).to_bits());
-            vec![place, [u32::from_le_bytes([*kind, (speed * 100.0) as u8, luck[0], luck[1]]), 0, 0, 1]]
+            let [reach, climb] = [room.reach, room.climb].map(|x| (x as f32).to_bits());
+            vec![place, [u32::from_le_bytes([*kind, (speed * 100.0) as u8, luck[0], luck[1]]), reach, climb, 1]]
         });
         let things: Vec<Thing> =
             green.iter().map(|(b, _)| about(b.p, b.size * 0.56, b.size * 0.05, b.size, b.size, octave(b.size))).collect();

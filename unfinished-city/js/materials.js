@@ -230,7 +230,7 @@
       for (let i = 0; i < 30; i++) {
         const t = i / 29, u = (r() - 0.5), R = r.range(20, 34) * (1 - 0.35 * Math.abs(u) * 2);
         const top = 200 * (1 - Math.pow(Math.abs(u) * 2, 2.4)) * r.range(0.55, 1);
-        lump(x0 + 128 + u * 196, clamp(248 - top * (1 - t * 0.85), R + 6, 250), R);
+        lump(x0 + 128 + u * 196, clamp(248 - top * (1 - t * 0.85), R + 6, 254 - R * 1.16), R);
       }
     }
     for (let c = 0; c < 4; c++) { /* trees */

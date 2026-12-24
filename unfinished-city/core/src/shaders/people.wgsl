@@ -34,9 +34,11 @@ fn person(vertex: u32, g: u32, shade: bool) -> Person {
   let walks = speed > 0.01;
   let stride = frame.time * 5.0 + luck * 30.0;
   if walks {
-    let far = 30.0;
+    // to and fro, as far as there is room
+    let room = bitcast<vec2f>(b.yz);
+    let far = 2.0 * room.x;
     let there = fract(frame.time * speed / (2.0 * far) + luck);
-    r += vec3f(sin(a.w), 0.0, cos(a.w)) * (abs(there * 2.0 - 1.0) * far - far * 0.5);
+    r += vec3f(sin(a.w), room.y, cos(a.w)) * (abs(there * 2.0 - 1.0) * far - far * 0.5);
   }
   let ahead = normalize(vec3f(r.x, 0.0, r.z));
   let side = vec3f(-ahead.z, 0.0, ahead.x);
@@ -77,7 +79,7 @@ fn shade(v: Person) -> @location(0) vec4f {
   let c = textureSample(crowd, soft, v.uv);
   let d = metres(textureLoad(depth, vec2i(v.at.xy), 0));
   if c.g < 0.4 || abs(v.w - d) > 0.5 + d * 0.02 {
-    discard;
+    return vec4f(0.0);
   }
   let q = v.at.xy / frame.px;
   let strokes = n2(vec2f((q.x * 0.3 + q.y) / 1.7, (q.x - q.y * 0.3) / 44.0), 4); // a few quick slanting ones
@@ -95,10 +97,12 @@ fn figure(v: Person) -> @location(0) vec4f {
   let halo = ramp(rim - 0.05, rim + 0.07, c.b) * ramp(0.02, 0.12, v.up);
   if max(halo, c.g) < 0.05 {
     discard;
+    return vec4f(0.0); // or it goes on for nothing
   }
   let d = metres(textureLoad(depth, vec2i(v.at.xy), 0));
   if w > d * 1.006 + 0.6 {
     discard;
+    return vec4f(0.0); // or it goes on for nothing
   }
   let mist = textureLoad(haze, vec2i(v.at.xy / frame.size * frame.haze_size), 0).r;
   let part = min(w / max(d, 1.0), 1.0);

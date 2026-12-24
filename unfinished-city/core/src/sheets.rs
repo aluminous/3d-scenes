@@ -146,6 +146,7 @@ impl Tour {
     }
     /// Out along the span, past its end, and on over the city.
     fn along_the_span(&self, t: f64) -> Camera {
+        let t = if t < 150.0 { t } else { 190.0 - 40.0 * ((150.0 - t) / 40.0).exp() }; // rests before the first tower in the way
         let m = gone((t - 12.0).max(0.0), 0.0, 10.0, 30.0) + t * 0.35;
         let s = 0.8 + m / self.span.len;
         let (k, over) = (ease(0.86, 1.7, s), (s - 1.0).max(0.0) * self.span.len);

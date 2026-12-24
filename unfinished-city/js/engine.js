@@ -64,7 +64,7 @@
   let gx = new Int8Array(4096), gz = new Int8Array(4096), gf = new Uint32Array(4096), gk = new Uint8Array(4096); const pq = new Float64Array(24), pc = new Float64Array(8), pi = new Uint8Array(24), po = new Uint8Array(24);
   const more = () => { [gx, gz, gf, gk] = [gx, gz, gf, gk].map((a) => { const b = new a.constructor(a.length * 2); b.set(a); return b; }); };
   /* how far the page has turned between two looks, in pixels */
-  const off = (a, b) => Math.max(V.dist(a.F, b.F), V.dist(a.U, b.U)) * a.focal + Math.abs(a.focal / a.H - b.focal / b.H) * a.H;
+  const off = (a, b) => Math.max(V.dist(a.F, b.F), V.dist(a.U, b.U)) * a.focal + Math.abs(a.focal / a.H - b.focal / b.H) * a.H + Math.abs(a.focal / a.W - b.focal / b.W) * a.W;
 
   const gl_done = (gl, p, ext) => gl.getProgramParameter(p.p, ext.COMPLETION_STATUS_KHR);
 
@@ -324,7 +324,7 @@
         uRF: V.add(F, V.mul(U, shift)), uRR: V.mul(R, th * asp), uRU: V.mul(U, th), uMRes: [this.mw, this.mh], uSM0: smAt(this.sh[0]), uSM1: smAt(this.sh[1]), uPuff: this.puff, uPuffA: this.puffA,
       };
       /* what is there to see? The lists last two frames, made in turn, unless the page moves fast */
-      const last = this.look, eye = this.look = { x: cam.x, y: cam.y, z: cam.z, F, U, vp: Float64Array.from(vp), pixA, focal: H / 2 / th, H, lod: this.lod, step: 0, go: [0, 0, 0] }; if (last) { eye.go = [cam.x - last.x, cam.y - last.y, cam.z - last.z]; eye.step = Math.hypot(...eye.go); }
+      const last = this.look, eye = this.look = { x: cam.x, y: cam.y, z: cam.z, F, U, vp: Float64Array.from(vp), pixA, focal: H / 2 / th, H, W, lod: this.lod, step: 0, go: [0, 0, 0] }; if (last) { eye.go = [cam.x - last.x, cam.y - last.y, cam.z - last.z]; eye.step = Math.hypot(...eye.go); }
       const slow = last && last.H === H && last.lod === this.lod && eye.step < 0.5 && off(eye, last) < 10, row = (i, k, g = 1) => [0, 4, 8, 12].map((c) => vp[c + 3] * g + k * vp[c + i]);
       const q = { eye, ahead: [vp[3], vp[7], vp[11]], veil: this.veiled(eye), planes: [row(0, 1, 1.04), row(0, -1, 1.04), row(1, 1, 1.04), row(1, -1, 1.04), row(2, -1)] };
       const L = this.list, K = this.kinds, due = (l, turn) => !slow || this.beat - l.at > 1 || (l.blind && q.veil) || (this.beat & 1) === turn;
@@ -337,7 +337,7 @@
 
       /* surfaces */
       gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.f.g); gl.viewport(0, 0, W, H); gl.clearColor(0.5, 0.5, 0, 0.5); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.f.g); gl.viewport(0, 0, W, H); gl.clearColor(0.5, 0.5, 0, 0.5); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.clearBufferfv(gl.COLOR, 1, [0.5, 0.5, 0, 0]);
       let p = this.set(this.pr.surf, all); this.draw(p, L.face, eye);
       if (mv.length) {
         p = this.set(this.pr.surfI, all);

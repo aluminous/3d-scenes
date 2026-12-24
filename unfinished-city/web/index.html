@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The unfinished city</title>
+<meta name="claude:search" content="An endless futuristic city drawn live in pencil. Fly through a canyon of towers, bridges, trains and crowds that is sketched stroke by stroke on paper, in real time. Turn to other sheets, move the light, switch to white pencil on black paper, or play it as a flip-book. Also: real-time 3D WebGPU scene, sketch shader, graphite concept art, sci-fi megacity.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root { --paper: #ecebe8; --lead: #1b1b1e; color-scheme: light; }
+  :root.night { --paper: #15161b; --lead: #eae8e0; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--paper); color: var(--lead); overflow: hidden; font: 16px/1.45 ui-sans-serif, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+  #sheet { position: fixed; inset: 0; overflow: hidden; }
+  #safe { position: absolute; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #page { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .5s; touch-action: none; cursor: grab; }
+  #page.on { opacity: 1; }
+  #page.held { cursor: grabbing; }
+  #page:focus-visible { outline: 2px solid var(--lead); outline-offset: -5px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hand { display: block; overflow: visible; }
+  .hand path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+  @keyframes pen { to { stroke-dashoffset: 0; } }
+
+  /* everything written on the sheet sits in its margins, never on the drawing */
+  #head, #tools { position: absolute; display: flex; align-items: center; transition: opacity .35s, visibility .35s; }
+  #head { left: var(--ml); gap: 22px; margin: 0; pointer-events: none; }
+  #title, #name { margin: 0; font: inherit; }
+  #name { opacity: .74; }
+  #tools { right: calc(var(--mr) - 11px); }
+  .bare #head, .bare #tools { opacity: 0; visibility: hidden; }
+  .wide #head, .low #head { bottom: var(--sb); height: calc(var(--mb) - var(--sb)); }
+  .wide #tools, .low #tools { bottom: var(--sb); height: calc(var(--mb) - var(--sb)); }
+  .low #title { display: none; }
+  .tight #name .ink { display: none; }
+  .mid #head, .phone #head { top: var(--st); right: var(--mr); height: calc(var(--mt) - var(--st)); justify-content: space-between; }
+  .mid #tools { left: calc(var(--ml) - 11px); bottom: var(--sb); height: calc(var(--mb) - var(--sb)); justify-content: space-between; }
+  .phone #tools { left: calc(var(--ml) - 6px); right: calc(var(--mr) - 6px); bottom: var(--sb); height: calc(var(--mb) - var(--sb)); display: grid; grid-template-columns: repeat(4, 1fr); }
+
+  button { position: relative; min-width: 44px; height: 44px; margin: 0; padding: 0 11px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; display: grid; place-items: center; touch-action: manipulation; }
+  button > .ink { opacity: .8; transition: opacity .15s; }
+  button:hover > .ink, button[aria-pressed="true"] > .ink, button[aria-expanded="true"] > .ink { opacity: 1; }
+  button:focus-visible { outline: 2px solid var(--lead); outline-offset: -4px; border-radius: 3px; }
+  button .mark { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  button .mark path { fill: none; stroke: currentColor; stroke-width: 1.15; stroke-linecap: round; stroke-dasharray: 1 1.3; stroke-dashoffset: 1.05; transition: stroke-dashoffset .28s linear; }
+  button:hover .under, button:active .under { stroke-dashoffset: 0; }
+  button[aria-pressed="true"] .ring, button[aria-expanded="true"] .ring { stroke-dashoffset: 0; }
+  button[aria-pressed="true"] .under, button[aria-expanded="true"] .under { stroke-dashoffset: 1.05; }
+  @media (hover: none) { button:hover .under { stroke-dashoffset: 1.05; } }
+
+  /* a slip of paper laid on the sheet */
+  #slip, #note { position: absolute; background: var(--paper); border: 1.2px solid var(--lead); box-shadow: 3px 4px 0 color-mix(in srgb, var(--lead) 16%, transparent); }
+  #slip { right: calc(var(--mr) + 10px); bottom: calc(var(--mb) + 12px); max-width: calc(100% - var(--ml) - var(--mr) - 20px); max-height: calc(100% - var(--mt) - var(--mb) - 24px); overflow: auto; padding: 16px 20px 14px; transform: rotate(-.5deg); }
+  #slip ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+  #slip li { display: grid; grid-template-columns: var(--k) auto; gap: 14px; align-items: center; }
+  #slip li b { font: inherit; opacity: .7; }
+  #slip[hidden], #note[hidden], #tools[hidden], #name[hidden] { display: none; }
+  #note { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100% - 48px)); padding: 22px 24px; }
+  #note p { margin: 0; }
+  @media (prefers-reduced-motion: reduce) { #page, #head, #tools, button .mark path { transition: none; } .hand path { animation: none !important; stroke-dashoffset: 0 !important; } }
+</style>
+</head>
+<body>
+<main id="sheet" class="wide">
+  <div id="safe"></div>
+  <canvas id="page" tabindex="0" role="img" aria-label="A vast city of towers, bridges and trains along a river canyon, drawn live in pencil on paper"></canvas>
+  <div id="head">
+    <h1 id="title"><span class="sr">The unfinished city</span><span class="ink"></span></h1>
+    <p id="name" role="status"><span class="sr">Setting out the city</span><span class="ink"></span></p>
+  </div>
+  <nav id="tools" aria-label="Drawing">
+    <button type="button" id="b-back" data-word="Back" aria-label="Back to the last sheet"></button>
+    <button type="button" id="b-next" data-word="Next" aria-label="Next sheet"></button>
+    <button type="button" id="b-hold" data-word="Hold" aria-label="Hold still" aria-pressed="false"></button>
+    <button type="button" id="b-fly" data-word="Fly" aria-label="Fly where you look" aria-pressed="false"></button>
+    <button type="button" id="b-light" data-word="Light" aria-label="Light: move the sun"></button>
+    <button type="button" id="b-night" data-word="Night" aria-label="Night: white pencil on black paper" aria-pressed="false"></button>
+    <button type="button" id="b-flip" data-word="Flip-book" data-short="Flip" aria-label="Flip-book: twelve drawings a second" aria-pressed="false"></button>
+    <button type="button" id="b-keys" data-word="Keys" aria-label="Keys and gestures" aria-expanded="false" aria-controls="slip"></button>
+  </nav>
+  <section id="slip" aria-label="Keys and gestures" hidden><ul id="slip-list"></ul></section>
+  <div id="note" role="alert" hidden><p id="note-text"></p></div>
+</main>
+<script src="js/core.js"></script>
+<script src="js/lettering.js"></script>
+<script type="module" src="page.js"></script>
+</body>
+</html>

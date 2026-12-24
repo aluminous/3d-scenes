@@ -74,7 +74,7 @@ fn play(w: f32) -> f32 {
 
 fn strip(a: vec3f, b: vec3f, marks: vec4u, corner: vec2f) -> Strip {
   let size = exp2((f32(marks.z) - 32.0) / 16.0);
-  var out = Strip(NOWHERE, 0.0, vec2f(0.0), 0.0, 0.0, 0.0, vec2f(0.0), size, marks);
+  let none = Strip(NOWHERE, 0.0, vec2f(0.0), 0.0, 0.0, 0.0, vec2f(0.0), size, marks);
   var ca = frame.view * vec4f(a, 1.0);
   var cb = frame.view * vec4f(b, 1.0);
   let near = NEAR * 1.02;
@@ -82,7 +82,7 @@ fn strip(a: vec3f, b: vec3f, marks: vec4u, corner: vec2f) -> Strip {
   var s0 = 0.0;
   var s1 = long;
   if ca.w < near && cb.w < near {
-    return out;
+    return none;
   }
   if ca.w < near {
     let t = (near - ca.w) / (cb.w - ca.w);
@@ -95,13 +95,13 @@ fn strip(a: vec3f, b: vec3f, marks: vec4u, corner: vec2f) -> Strip {
   }
   let closest = min(ca.w, cb.w);
   if size < 5.0 * frame.spare * frame.fine * closest {
-    return out;
+    return none;
   }
   let sa = (ca.xy / ca.w * 0.5 + 0.5) * frame.size;
   let sb = (cb.xy / cb.w * 0.5 + 0.5) * frame.size;
   let len = length(sb - sa);
   if len < 0.35 * frame.px {
-    return out;
+    return none;
   }
   let d = (sb - sa) / len;
   let across = vec2f(-d.y, d.x);
@@ -132,7 +132,7 @@ fn strip(a: vec3f, b: vec3f, marks: vec4u, corner: vec2f) -> Strip {
   var u1 = min(t1, min(max(lo.x, hi.x), max(lo.y, hi.y)));
   let m = u1 - u0;
   if m <= 0.0 {
-    return out;
+    return none;
   }
   let coarse = m > 216.0;
   let n = i32(ceil(m / select(27.0, 154.0, coarse)));
@@ -153,7 +153,7 @@ fn strip(a: vec3f, b: vec3f, marks: vec4u, corner: vec2f) -> Strip {
       }
     }
     if i0 < 0 {
-      return out;
+      return none;
     }
     if i1 < n - 1 {
       u1 = u0 + f32(i1 + 1) * st;
@@ -167,15 +167,17 @@ fn strip(a: vec3f, b: vec3f, marks: vec4u, corner: vec2f) -> Strip {
   let ks = (s1 * ib - s0 * ia) / len;
   let y0 = mix(a.y, b.y, s0 / max(long, 1e-3));
   let y1 = mix(a.y, b.y, s1 / max(long, 1e-3));
-  out.near = mix(max(ia - k * over.x, 1e-6), max(ib + k * over.y, 1e-6), u);
-  out.along = mix(vec2f(s0 * ia - ks * over.x, y0 * ia), vec2f(s1 * ib + ks * over.y, y1 * ib), u);
-  out.x = side;
-  out.y = t;
-  out.len = len;
-  out.across = across;
-  let p = (sa + d * t + across * side) / frame.size * 2.0 - 1.0;
-  out.at = to_picture(vec4f(p, 0.0, 1.0));
-  return out;
+  return Strip(
+    to_picture(vec4f((sa + d * t + across * side) / frame.size * 2.0 - 1.0, 0.0, 1.0)),
+    mix(max(ia - k * over.x, 1e-6), max(ib + k * over.y, 1e-6), u),
+    mix(vec2f(s0 * ia - ks * over.x, y0 * ia), vec2f(s1 * ib + ks * over.y, y1 * ib), u),
+    side,
+    t,
+    len,
+    across,
+    size,
+    marks,
+  );
 }
 
 fn behind(p: vec2f) -> f32 {
@@ -194,14 +196,14 @@ fn pencil(v: Strip) -> @location(0) vec4f {
   let cable = (v.marks.w & CABLE) != 0u;
   let shows = ramp(5.0, 14.0, v.size / (mpp * frame.spare));
   if shows <= 0.0 {
-    discard;
+    return vec4f(0.0);
   }
   // most hidden strokes can be told from the coarse map alone; the test is made on the true edge, not on the wobbled one
   let c = v.at.xy - v.across * v.x;
   let bias = play(w);
   let beside = v.across * 1.3;
   if log2(max(w - bias, 1.0)) > f32(max(farthest(c + beside), farthest(c - beside))) / CODE {
-    discard;
+    return vec4f(0.0);
   }
 
   // the hand: slow drift, a faster tremor, and in the flip-book a little boil
@@ -225,7 +227,7 @@ fn pencil(v: Strip) -> @location(0) vec4f {
   let wide = thickness(v.marks, near);
   let again = twice(v.marks, near);
   if !again && abs(v.x - off) > wide * 0.64 + 0.55 {
-    discard;
+    return vec4f(0.0);
   }
   let press = n1(s * 1.7 + sd * 2.3 + 4.0) * 0.6 + n1(s * 7.0 + sd + frame.leaf * 3.1) * 0.4;
   let thick = wide * (0.72 + 0.56 * press);
@@ -242,13 +244,13 @@ fn pencil(v: Strip) -> @location(0) vec4f {
     ink *= mix(0.35, 1.0, ramp(-6.0 * px, 5.0 * px, v.y)) * mix(0.2, 1.0, 1.0 - ramp(v.len - 9.0 * px, v.len + 8.0 * px, v.y));
   }
   if cover * ink < 0.004 {
-    discard;
+    return vec4f(0.0);
   }
 
   // hidden-line removal
   let most = max(behind(c), max(behind(c + beside), behind(c - beside)));
   if w > most + bias {
-    discard;
+    return vec4f(0.0);
   }
   // leave a breath of paper where a line passes behind something nearer
   if !guide {

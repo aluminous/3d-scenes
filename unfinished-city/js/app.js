@@ -10,7 +10,8 @@
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches;
   /* every sheet has an address of its own: #the-falls, #low-water */
   const slug = (s) => s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), asked = () => sheets.findIndex((s) => '#' + slug(s) === location.hash);
-  const address = () => { const h = '#' + slug(sheets[S.i]); if (location.hash !== h) try { location.replace(location.href.replace(/#.*/, '') + h); } catch (e) { /* the drawing does not need it */ } };
+  let own = ''; /* the address the page gave itself: not a wish of the reader's */
+  const address = () => { own = '#' + slug(sheets[S.i]); if (location.hash !== own) try { location.replace(location.href.replace(/#.*/, '') + own); } catch (e) { /* the drawing does not need it */ } };
 
   const S = {
     i: 0, t: 0, world: 3, draw: 0, phase: 'wait', clock: 0, hold: calm, fly: false, free: false, night: false, flip: false, bare: false, open: 0,
@@ -48,7 +49,7 @@
       for (const b of $('tools').querySelectorAll('button')) { word(b, kind === 'phone' && b.dataset.short ? b.dataset.short : b.dataset.word, 10.2); marks(b); }
       slip();
     } else squeeze();
-    if (E) resize();
+    fit.fresh = true; /* loop() makes the canvas anew just before it paints: a canvas that is resized and not painted shows black */
   }
   function slip() {
     const list = touch ? [['Drag', 'Look around'], ['Pinch', 'Look closer'], ['Fly', 'Go where you look'], ['Light', 'Move the sun'], ['Back, next', 'Other sheets']]
@@ -96,8 +97,8 @@
     S.phase = 'out'; S.clock = Math.max(0, 1.1 * (1 - S.draw / 1.15)); say(sheets[S.next].name);
   }
   function arrive() {
-    S.i = S.next; S.t = 0; S.free = false; S.me = null; if (S.fly) press('b-fly', S.fly = false); S.look = { yaw: 0, pitch: 0, ty: 0, tp: 0 }; S.zoom = S.tz = 1; S.turn = null; S.idle = 0;
-    const s = sheets[S.i]; S.sun = s.sun.slice(); E.setSun(...S.sun); E.haze = s.haze ?? 1; if (calm) say(s.name, false); if (S.phase !== 'wait') address();
+    S.i = S.next; S.t = 0; S.world %= 3600; /* the page is blank now: nobody sees the clock wrap, and the shaders keep their precision */ S.free = false; S.me = null; if (S.fly) press('b-fly', S.fly = false); S.look = { yaw: 0, pitch: 0, ty: 0, tp: 0 }; S.zoom = S.tz = 1; S.turn = null; S.idle = 0;
+    const s = sheets[S.i]; S.sun = s.sun.slice(); E.setSun(...S.sun); E.haze = s.haze ?? 1; if (calm) say(s.name, false); else if (S.phase !== 'wait' && $('name').querySelector('.sr').textContent !== s.name) say(s.name); if (S.phase !== 'wait') address();
   }
   /* time spent drawing -> how far the drawing has got */
   const TAKES = 6.4, drawn = (t) => { const k = t / TAKES; return k < 0.15 ? k / 0.15 * 0.26 : k < 0.82 ? 0.26 + (k - 0.15) / 0.67 * 0.62 : 0.88 + (k - 0.82) / 0.18 * 0.5; };
@@ -130,11 +131,11 @@
     const MOVE = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, KeyQ: 1, KeyE: 1, ShiftLeft: 1, ShiftRight: 1 };
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || S.phase === 'wait') return; const c = e.code, onButton = e.target instanceof HTMLButtonElement; S.idle = 0;
-      if (MOVE[c]) { S.keys.add(c); if (c[0] === 'K') loosen(); return; } if (e.repeat) return;
+      if (MOVE[c]) { S.keys.add(c); if (c[0] === 'K') { loosen(); if (S.hold) hold(false); } return; } if (e.repeat) return;
       if (c === 'Space' && !onButton) { e.preventDefault(); hold(); } else if (c === 'ArrowRight') $('b-next').click(); else if (c === 'ArrowLeft') $('b-back').click();
       else if (c === 'KeyL') light(); else if (c === 'KeyN') night(); else if (c === 'KeyF') flip(); else if (c === 'KeyH') bare(); else if (c === 'KeyK' || e.key === '?') keys($('slip').hidden); else if (c === 'Escape') { if (S.bare) bare(); keys(false); }
     });
-    addEventListener('hashchange', () => { const i = asked(); if (i >= 0 && i !== (S.phase === 'out' ? S.next : S.i)) turnTo(i); });
+    addEventListener('hashchange', () => { const i = asked(); if (location.hash !== own && i >= 0 && i !== (S.phase === 'out' ? S.next : S.i)) turnTo(i); });
     addEventListener('keyup', (e) => S.keys.delete(e.code)); addEventListener('blur', () => S.keys.clear());
   }
 
@@ -177,7 +178,7 @@
     requestAnimationFrame(loop); if (document.hidden) { last = now; return; }
     if (S.flip) { const k = Math.floor(now / 83.4); if (k === S.tick) return; S.tick = k; }
     if (touch && now - last < 10.5) return; /* sixty a second is plenty in the hand, and keeps it cool */
-    const ms = now - last; last = now; step(Math.min(ms, 120) / 1000); if (still()) { Q.dt.length = 0; return; }
+    const ms = now - last; last = now; step(Math.min(ms, 120) / 1000); if (fit.fresh) { fit.fresh = false; resize(); } if (still()) { Q.dt.length = 0; return; }
     pace(ms); paint();
   }
 

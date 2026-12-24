@@ -85,8 +85,8 @@ impl View {
     }
     /// How far the page has turned since another view, in pixels.
     pub fn turned(&self, from: &View) -> f64 {
-        let zoom = (self.focal() / self.size[1] - from.focal() / from.size[1]).abs() * self.size[1];
-        dist(self.ahead, from.ahead).max(dist(self.up, from.up)) * self.focal() + zoom
+        let zoom = |i: usize| (self.focal() / self.size[i] - from.focal() / from.size[i]).abs() * self.size[i];
+        dist(self.ahead, from.ahead).max(dist(self.up, from.up)) * self.focal() + zoom(0) + zoom(1)
     }
     /// How far something at p is along the view is a sum of its coordinates, each times one of these.
     pub fn along(&self) -> V3 {

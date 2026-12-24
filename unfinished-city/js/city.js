@@ -33,7 +33,9 @@
     };
 
     /* ---------------- small things ---------------- */
-    const someone = (p, dir = r() * TAU, walk = 0.35) => B.person(p, r() < 0.06 ? 7 : Math.floor(r() * 7), dir, r() < walk ? R(0.5, 1.5) : 0);
+    const someone = (p, dir = r() * TAU, walk = 0.35, reach = 15, climb = 0) => B.person(p, r() < 0.06 ? 7 : Math.floor(r() * 7), dir, r() < walk ? R(0.5, 1.5) : 0, reach, climb);
+    /* which way a deck runs at s, how steeply, and how far it goes on */
+    const stroll = (D, s) => { const q = D.across(s), e = 4 / D.len, a = D.mid(Math.max(0, s - e)), b = D.mid(Math.min(1, s + e)); return [Math.atan2(-q[2], q[0]), Math.min(s, 1 - s) * D.len - 1, (b[1] - a[1]) / Math.hypot(b[0] - a[0], b[2] - a[2])]; };
     /* people gather along an edge, lean on it, leave gaps */
     const lineUp = (pts, density, inset = 1.2) => {
       for (let i = 0; i < pts.length - 1; i++) {
@@ -42,7 +44,7 @@
         while (s < d) { if (pnoise((a[0] + a[2] + s) * 0.045, a[1] * 0.1, 4096, 3) > 0.62 - density * 0.5) someone(V.mad(V.lerp(a, b, s / d), n, inset * R(0.7, 2.6)), 0, 0); s += R(0.55, 2.1) / (0.5 + density); }
       }
     };
-    const scatter = (F, x0, x1, z0, z1, y, n, dir) => { for (let i = 0; i < n; i++) { const c = R(0, 1) < 0.5 ? 1 : 3, x = R(x0, x1), z = R(z0, z1); for (let k = 0; k < c; k++) someone(B.w(F, x + (k ? R(-1.4, 1.4) : 0), y, z + (k ? R(-1.4, 1.4) : 0)), dir ?? r() * TAU, 0.6); } };
+    const scatter = (F, x0, x1, z0, z1, y, n, dir) => { for (let i = 0; i < n; i++) { const c = R(0, 1) < 0.5 ? 1 : 3, x = R(x0, x1), z = R(z0, z1); for (let k = 0; k < c; k++) someone(B.w(F, x + (k ? R(-1.4, 1.4) : 0), y, z + (k ? R(-1.4, 1.4) : 0)), dir ?? r() * TAU, 0.6, Math.min(x - x0, x1 - x, z - z0, z1 - z) + 1); } };
     const hedge = (pts, size = 5, gap = 0.62) => { for (let i = 0; i < pts.length - 1; i++) { const d = V.dist(pts[i], pts[i + 1]); for (let s = 0; s < d; s += size * gap * R(0.7, 1.5)) B.bush(V.lerp(pts[i], pts[i + 1], s / d), size * R(0.65, 1.3), Math.floor(r() * 4)); } };
     const tree = (p, s) => B.bush(p, s, 4 + Math.floor(r() * 4));
     const lamp = (p, h = 7) => { B.line(p, [p[0], p[1] + h, p[2]], 0.75, 9, L.POLY); B.line([p[0], p[1] + h, p[2]], [p[0] + 1.6, p[1] + h + 0.3, p[2]], 0.75, 5, L.POLY); };
@@ -70,7 +72,7 @@
     const sign = (F, x, y, z, s) => { B.open({ type: T.SIGN, seed: Math.floor(r() * 16), cast: false }, s * 1.4); const q = [[x - s / 2, y], [x + s / 2, y], [x + s / 2, y + s], [x - s / 2, y + s]].map((a) => B.w(F, a[0], a[1], z)), n = [F.s, 0, F.c]; const i = B.vx(q[0], 0, 0, n); B.vx(q[1], 1, 0, n); B.vx(q[2], 1, 1, n); B.vx(q[3], 0, 1, n); B.tri(i, i + 1, i + 2); B.tri(i, i + 2, i + 3); B.shut(); };
     const mast = (F, x, y, z, h) => { const a = B.w(F, x, y, z), b = B.w(F, x, y + h, z); B.line(a, b, 0.75, Math.min(60, h), L.POLY); for (let i = 1; i < 5; i++) { const q = y + h * i / 5, s = (1 - i / 6) * h * 0.06; B.line(B.w(F, x - s, q, z), B.w(F, x + s, q, z), 0.5, 9, L.POLY); } };
 
-    Object.assign(K, { someone, lineUp, scatter, hedge, tree, lamp, dangle, plant, pipes, ledge, sign, mast });
+    Object.assign(K, { someone, stroll, lineUp, scatter, hedge, tree, lamp, dangle, plant, pipes, ledge, sign, mast });
 
     /* ---------------- walls and towers ---------------- */
 
@@ -143,7 +145,7 @@
         const n = Math.max(3, Math.round(w / R(24, 36))), s = w / n, t = R(6, 10), out = R(14, 30);
         B.box(F, -w / 2, w / 2, -40, H - 8, -dep, -out * 0.7, { type: pick([T.WINDOWS, T.LOUVRE, T.FLOORS, T.PANELS]), tone: 146, lw: 0.6 });
         for (let i = 0; i <= n; i++) { const x = -w / 2 + i * s; B.extr(F, [[-out * 0.8, -40], [out * 0.6, -40], [out * 0.45, H * 0.42], [out * 0.1, H * 0.8], [-out * 0.35, H + 6], [-out * 0.8, H + 6]], x - t / 2, x + t / 2, { type: T.SHARDS, ends: T.PANELS, tone: 116, lw: 0.75, ls: 160 }); }
-        let y = R(80, 130); while (y < H - 30) { const h = R(5, 10); B.box(F, -w / 2, w / 2, y, y + h, -out * 0.75, -out * R(0.1, 0.35), { type: T.WHITE, tone: 126, lw: 0.55 }); if (r() < 0.6) { const a = B.w(F, -w / 2, y + h, -out * 0.2), b = B.w(F, w / 2, y + h, -out * 0.2); lineUp([a, b], 0.35, -1.6); } y += R(48, 104); }
+        let y = R(80, 130); while (y < H - 30) { const h = R(5, 10); B.box(F, -w / 2, w / 2, y, y + h, -out * 0.75, -out * Math.min(R(0.1, 0.35), 0.2 + 1 / out), { type: T.WHITE, tone: 126, lw: 0.55 }); if (r() < 0.6) { const a = B.w(F, -w / 2, y + h, -out * 0.2), b = B.w(F, w / 2, y + h, -out * 0.2); lineUp([a, b], 0.35, -1.6); } y += R(48, 104); }
         B.box(F, -w / 2 - 6, w / 2 + 6, H, H + R(14, 26), -dep, out * 0.35, { type: T.PANELS, base: T.UNDER, tone: 124, lw: 0.8, ls: 200 });
         for (let i = 0; i < n; i++) if (r() < 0.35) pipes(F, -w / 2 + (i + 0.4) * s, -out * 0.45, 20, R(140, H * 0.8), r.int(1, 3));
       },
@@ -247,6 +249,8 @@
     };
     /* the classic section: white parapets, a shadowed belly of depth d(s) */
     const road = (hw, d, belly = 0.5) => (s) => { const D = d(s); return [[-hw + 0.9, 0], [-hw + 0.9, 1.1], [-hw, 1.1], [-hw, -1.7], [-hw * 0.74, -1.7 - (D - 1.7) * 0.72], [-hw * belly, -D], [hw * belly, -D], [hw * 0.74, -1.7 - (D - 1.7) * 0.72], [hw, -1.7], [hw, 1.1], [hw - 0.9, 1.1], [hw - 0.9, 0], [-hw + 0.9, 0]]; };
+    /* closes a road where it ends in mid-air; done last, so that nobody else's luck changes */
+    const seals = [], seal = (D, s, hw, d) => seals.push(() => { const p = D.at(s, 0), q = D.across(s), k = -1.7 - (d - 1.7) * 0.72; B.at(p[0], p[2]); B.extr(B.frame(...p, Math.atan2(q[0], q[2])), [[-hw, 0], [-hw, -1.7], [-hw * 0.74, k], [-hw / 2, -d], [hw / 2, -d], [hw * 0.74, k], [hw, -1.7], [hw, 0]], -0.3, 0.3, { type: T.WHITE, slope: T.PLAIN, ends: T.WHITE, lw: 0.75 }); });
     const roadTypes = [T.WHITE, T.WHITE, T.WHITE, T.HULL, T.HULL, T.UNDER, T.HULL, T.HULL, T.WHITE, T.WHITE, T.WHITE, T.DECK];
     const roadLines = (k) => ({ 2: [0.9, 140], 9: [0.9, 140], 3: [0.75, 70], 8: [0.75, 70], 1: [0.4, 4], 10: [0.4, 4], 0: [0.35, 4], 11: [0.35, 4], 5: [0.65, 40], 6: [0.65, 40], 4: [0.45, 24], 7: [0.45, 24] }[k] || 0);
 
@@ -254,7 +258,7 @@
     const furnish = (D, hw, o = {}) => {
       const { crowd = 0.5, green = 0, lamps = true, junk = 0.6 } = o;
       for (const s of [-1, 1]) { const e = D.edge(s * (hw - 0.45), 0, 40); B.rail(e.map((p) => [p[0], p[1] + 0.9, p[2]]), 0.7, 2.6, 0.5); lineUp(e, crowd, s * 1.1); if (green && r() < green) hedge(D.edge(s * (hw - 1.6), 0.4, 24), R(3, 5.4)); }
-      for (let i = 0; i < D.len * hw * 0.011 * crowd * 2; i++) { const p = D.at(R(0.03, 0.97), R(-0.8, 0.8) * hw); const q = D.across(0.5), dir = Math.atan2(-q[2], q[0]); for (let k = r.int(1, 3); k--;) someone([p[0] + R(-1, 1), p[1], p[2] + R(-1, 1)], dir + (r() < 0.5 ? Math.PI : 0), 0.7); }
+      for (let i = 0; i < D.len * hw * 0.011 * crowd * 2; i++) { const s = R(0.03, 0.97), p = D.at(s, R(-0.8, 0.8) * hw), [dir, reach, climb] = stroll(D, s); for (let k = r.int(1, 3); k--;) { const at = [p[0] + R(-1, 1), p[1], p[2] + R(-1, 1)], back = r() < 0.5; someone(at, dir + (back ? Math.PI : 0), 0.7, reach, back ? -climb : climb); } }
       if (lamps) for (let s = 0.06; s < 0.96; s += 26 / D.len) lamp(D.at(s, (hw - 1.4) * (Math.round(s * 100) % 2 ? 1 : -1)));
       const dn = Math.round(D.len / 46 * junk * 3); for (let i = 0; i < dn; i++) dangle(D.at(R(0.05, 0.95), r.sign() * hw * R(0.4, 0.96), -2.5), R(3, 26));
       for (let i = 0; i < 2; i++) if (r() < junk) { const s = R(0.12, 0.88), p = D.at(s, R(-0.3, 0.3) * hw, 0), q = D.across(s); plant(B.frame(p[0], p[1], p[2], Math.atan2(q[0], q[2])), 0, -(o.depth ? o.depth(s) : 4) + 1, 0, R(6, 12)); }
@@ -279,7 +283,7 @@
       curve(z, y) { const [a, b] = ends(z, y, R(-120, 120)), hw = R(9, 14), A = R(26, 60) * r.sign(), d = (s) => 5 + 9 * Math.pow(Math.abs(2 * s - 1), 3); B.at(gx(z), z); const one = r() < 0.5, D = sweep(a, b, 46, road(hw, d, 0.3), { types: roadTypes, lineK: roadLines, bow: (s) => A * (one ? Math.sin(Math.PI * s) : Math.sin(TAU * s)), size: 90 }); furnish(D, hw, { crowd: 0.65, green: 0.7, depth: d }); return D; },
       tube(z, y) { const [a, b] = ends(z, y, R(-70, 70)), q = R(4.5, 7), n = 26, pts = []; B.at(gx(z), z); for (let i = 0; i <= n; i++) pts.push(V.lerp(a, b, i / n)); B.pipe(pts, q, { sides: 14, type: T.GLASS, tone: 120, size: 60, ls: 30 }); for (let i = 1; i < 14; i++) { const p = V.lerp(a, b, i / 14), t = V.norm(V.sub(b, a)); B.pipe([V.mad(p, t, -0.8), V.mad(p, t, 0.8)], q * 1.1, { sides: 14, type: T.WHITE, size: 9 }); } for (let i = 0; i < 5; i++) dangle(V.add(V.lerp(a, b, R(0.1, 0.9)), [0, -q, 0]), R(5, 30)); return { len: V.dist(a, b), mid: (s) => V.lerp(a, b, s) }; },
       /* a pier that stops in mid-air, with a canopy at its tip */
-      pier(z, y) { const [a, b] = ends(z, y, R(-30, 30)), k = r() < 0.5, A = k ? a : b, e = V.lerp(A, k ? b : a, R(0.42, 0.68)), hw = R(9, 13), d = (s) => 2.4 + 26 * Math.pow(1 - s, 2.2); B.at(gx(z), z); const D = sweep(A, e, 20, road(hw, d, 0.5), { types: roadTypes, lineK: roadLines, size: 80 }); furnish(D, hw, { crowd: 0.7, depth: d, junk: 0.8 });
+      pier(z, y) { const [a, b] = ends(z, y, R(-30, 30)), k = r() < 0.5, A = k ? a : b, e = V.lerp(A, k ? b : a, R(0.42, 0.68)), hw = R(9, 13), d = (s) => 2.4 + 26 * Math.pow(1 - s, 2.2); B.at(gx(z), z); const D = sweep(A, e, 20, road(hw, d, 0.5), { types: roadTypes, lineK: roadLines, size: 80 }); furnish(D, hw, { crowd: 0.7, depth: d, junk: 0.8 }); seal(D, 1, hw, d(1));
         const q = D.across(1), F = B.frame(...D.at(0.84, 0, 0), Math.atan2(q[0], q[2])), l = D.len * 0.14; B.box(F, -l, l, 7, 8.2, -hw * 0.9, hw * 0.9, { type: T.WHITE, cap: T.ROOF, base: T.UNDER, lw: 0.75, ls: 80 }); for (let x = -l + 3; x < l; x += 7) for (const s of [-1, 1]) B.line(B.w(F, x, 0, s * hw * 0.6), B.w(F, x, 7, s * hw * 0.6), 0.7, 12, L.POLY); B.box(F, l - 1, l, 0, 7, -hw * 0.9, hw * 0.9, { type: T.GLASS, lw: 0.4 });
         const tip = e, hi = [A[0], A[1] + 130, A[2]]; for (const s of [-1, 1]) for (const u of [0.5, 0.75, 1]) B.line(D.at(u, s * hw, 1), hi, 0.5, 26, L.CABLE); return D; },
       /* a building that happens to be a bridge */
@@ -309,7 +313,7 @@
       for (let i = 1; i < 12; i++) { const a = -1.6 + 3.2 * i / 12, c = [[Q, -2.4], [Q * 0.93, -Q * 0.13], [Q * 0.72, -Q * 0.32], [Q * 0.44, -Q * 0.52], [Q * 0.2, -Q * 0.78]].map((p) => B.w(G, Math.sin(a) * p[0] * 1.004, p[1] - 0.2, Math.cos(a) * p[0] * 1.004)); B.poly(c, 0.6, 26); }
       const e = []; for (let i = 0; i <= 36; i++) { const a = -1.6 + 3.2 * i / 36; e.push(B.w(G, Math.sin(a) * (Q - 1.4), 0, Math.cos(a) * (Q - 1.4))); }
       B.rail(e, 1.7, 2.1, 0.6); lineUp(e, 1, -1.2); lineUp(e, 0.6, -3.4);
-      for (let i = 0; i < Q * 1.2; i++) { const a = R(-1.4, 1.4), q = Math.sqrt(r()) * Q * 0.85; for (let k = r.int(1, 4); k--;) someone(B.w(G, Math.sin(a) * q + R(-1.6, 1.6), 0, Math.cos(a) * q + R(-1.6, 1.6)), r() * TAU, 0.6); }
+      for (let i = 0; i < Q * 1.2; i++) { const a = R(-1.4, 1.4), q = Math.sqrt(r()) * Q * 0.85; for (let k = r.int(1, 4); k--;) someone(B.w(G, Math.sin(a) * q + R(-1.6, 1.6), 0, Math.cos(a) * q + R(-1.6, 1.6)), r() * TAU, 0.6, Math.min(Q - 3.5 - q, 4 + Math.cos(a) * q)); }
       for (const s of [-1, 1]) B.box(G, s * Q * 0.22 - 3.4, s * Q * 0.22 + 3.4, 0, 6.4, Q * 0.3, Q * 0.3 + 5, { type: T.PLAIN, tone: 158, lw: 0.75 });
       B.box(G, -Q * 0.5, Q * 0.5, 0, 0.7, Q * 0.24, Q * 0.52, { type: T.WHITE, cap: T.DECK, lw: 0.5 });
       for (let i = 0; i < 5; i++) if (r() < 0.75) tree(B.w(G, R(-0.6, 0.6) * Q, 0, R(0.08, 0.3) * Q), R(7, 13));
@@ -340,7 +344,7 @@
       for (let c = 0; c < 32; c++) {
         const pts = [], S = sec(); const m = path[c * 8 + 4]; B.at(m[0], m[2]);
         for (let i = 0; i <= 8; i++) { const j = c * 8 + i, p = path[j], a = j ? path[j - 1] : [X(-st), y(-st), -st], b = j < n ? path[j + 1] : [X(P + st), y(P + st), P + st], t = V.norm(V.sub(b, a)), q = [t[2], 0, -t[0]]; for (const s of S) pts.push([p[0] + q[0] * s[0], p[1] + s[1], p[2] + q[2] * s[0]]); }
-        B.grid(pts, 9, S.length, { u0: c * 8 * st, types: [T.WHITE, T.WHITE, T.WHITE, T.PLAIN, T.UNDER, T.PLAIN, T.WHITE, T.WHITE, T.WHITE, T.TRACK], size: 60, lineK: (k) => ({ 2: [0.85, 110], 7: [0.85, 110], 3: [0.65, 50], 6: [0.65, 50], 4: [0.5, 30], 5: [0.5, 30], 1: [0.4, 4], 8: [0.4, 4], 0: [0.3, 3], 9: [0.3, 3] }[k] || 0) });
+        B.grid(pts, 9, S.length, { u0: c * 8 * st, v0: gauge ? -1.333 : 0.755, types: [T.WHITE, T.WHITE, T.WHITE, T.PLAIN, T.UNDER, T.PLAIN, T.WHITE, T.WHITE, T.WHITE, T.TRACK], size: 60, lineK: (k) => ({ 2: [0.85, 110], 7: [0.85, 110], 3: [0.65, 50], 6: [0.65, 50], 4: [0.5, 30], 5: [0.5, 30], 1: [0.4, 4], 8: [0.4, 4], 0: [0.3, 3], 9: [0.3, 3] }[k] || 0) });
         /* a pier under every other length */
         const p = path[c * 8 + 4], F = B.frame(p[0], 0, p[2], Math.atan2(dgx(p[2]), 1)), top = p[1] - 4.4, floor = ground(p[0], p[2]) - 8;
         if (top - floor < 330) { B.box(F, -3.4, 3.4, floor, top - 9, -5, 5, { type: T.RIBS, tone: 124, lw: 0.75, ls: 90 }); B.prism(F, [[-3.4, -5], [3.4, -5], [3.4, 5], [-3.4, 5]], top - 9, top, { top: [[-hw, -5], [hw, -5], [hw, 5], [-hw, 5]], type: T.PLAIN, lw: 0.65, cap: null }); }
@@ -390,7 +394,7 @@
     line((z) => 0.5 * gw(z), () => 150, 7.4, 3.6);
     line((z) => 0.24 * gw(z), (z) => 462 + 26 * Math.sin(3 * w1 * z), 5.4, 0);
 
-    Object.assign(K, { wall, sweep, road, roadTypes, roadLines, furnish, ends, ground, strips, collar, blockAt, blocks });
+    Object.assign(K, { wall, sweep, seal, road, roadTypes, roadLines, furnish, ends, ground, strips, collar, blockAt, blocks });
     UC.landmarks.forEach((f, i) => { part(40 + i); f(K); });
 
     /* ---------------- cables, everywhere ---------------- */
@@ -407,6 +411,7 @@
       { p: [gx(1480), 306, 1480], a: 10, b: 620, pull: 0.9 }, { p: [tracks[0].X(1960), 226, 1960], a: 60, b: 420, pull: 0.75 }, { p: [gx(h[0]) + h[1] * gw(h[0]), 340, h[0]], a: 40, b: 330, pull: 0.5 },
       { p: [gx(2830) - 0.36 * gw(2830), 330, 2830], a: 60, b: 420, pull: 0.55 }, { p: [gx(3180), 470, 3180], a: 90, b: 330, pull: 0.6 }, { p: [g.o[0], 270, g.o[2]], a: 40, b: 420, pull: 0.62 }, { p: [gx(520), 640, 520], a: 120, b: 620, pull: 0.55 },
     ];
+    part(13); for (const f of seals) f(); part(12);
     return { P, N, gx, gw, wayX, wayY, dgx, ground, wall, blocks, decks, tracks, steam, sights, table: B.pack() };
   }
 

@@ -114,6 +114,7 @@ impl Site {
         let deck = Deck::new(a, c).bow(|s| 24.0 * (PI * 2.0 * s).sin() * (1.0 - s * 0.4)).arc(|s| 9.0 * (PI * s).sin());
         let deck = self.sweep(deck, 60, &road(hw, &d, 0.5), paved(160.0));
         self.furnish(&deck, hw, Life { crowd: 0.8, depth: &d, junk: 0.5, ..LIVELY });
+        self.seal(&deck, 0.0, hw, d(0.0));
         for i in 1..7 {
             let s = i as f64 / 7.0;
             let (p, q) = (deck.at(s, 0.0, -d(s)), deck.across(s));
@@ -126,11 +127,11 @@ impl Site {
         }
         for _ in 0..110 {
             let s = 0.12 + 0.86 * self.r.next().powf(0.8);
-            let q = deck.across(s);
+            let (dir, room) = deck.stroll(s);
             for _ in 0..self.r.int(1, 4) {
                 let p = deck.at(s, self.r.range(-0.8, 0.8) * hw, 0.0);
                 let p = [p[0] + self.r.range(-1.0, 1.0), p[1], p[2] + self.r.range(-1.0, 1.0)];
-                self.someone(p, (-q[2]).atan2(q[0]), 0.7);
+                self.someone_in(p, dir, 0.7, room);
             }
         }
         // pylons with long banners, marching down the wall side
@@ -181,7 +182,7 @@ impl Site {
         let plot = &mut self.b.plots[self.b.k];
         plot.people.retain(|q| hypot([q.p[0] - sx - e[0], q.p[2] - sz - e[2]]) > 9.5 || (q.p[1] - e[1]).abs() > 4.0);
         for (s, a, kind) in [(0.0535, 4.3, 9), (0.0560, 2.9, 8), (0.0690, -1.7, 10), (0.0715, -2.8, 11), (0.0725, -3.9, 8)] {
-            self.b.person(deck.at(s, a, 0.0), kind, 0.0, 0.0);
+            self.b.person(deck.at(s, a, 0.0), kind, 0.0, 0.0, ROOMY);
         }
         self.approach = deck;
     }
@@ -418,9 +419,10 @@ impl Site {
             self.line_up(&g, 1.25, -s * 0.8);
             self.line_up(&g, 0.9, -s * 2.4);
             for _ in 0..190 {
-                let p = at(self.r.range(z0 + 4.0, z1 - 4.0), s * self.r.range(10.5, 22.0), 1.5);
-                let dir = if self.r.chance(0.5) { 0.0 } else { PI };
-                self.someone(p, dir, 0.55);
+                let z = self.r.range(z0 + 4.0, z1 - 4.0);
+                let p = at(z, s * self.r.range(10.5, 22.0), 1.5);
+                let dir = if self.r.chance(0.5) { 0.0 } else { PI } + (rx(z + 1.0) - rx(z - 1.0)).atan2(2.0);
+                self.someone_in(p, dir, 0.55, Room { reach: (z - z0).min(z1 - z), ..ROOMY });
             }
             for i in (1..N).step_by(3) {
                 let f = Frame::new(at(zs(i), s * 16.0, 1.5), 0.0);
@@ -697,7 +699,7 @@ impl Site {
         }
         self.b.at(o[0], z0 + 110.0);
         for (s, a, kind, dir) in [(0.928, 2.6, 10, 0.0), (0.978, 0.6, 5, 0.0), (0.9, -5.2, 2, 1.0), (0.893, -4.1, 4, 2.0)] {
-            self.b.person(deck.at(s, a, 0.0), kind, dir, 0.0);
+            self.b.person(deck.at(s, a, 0.0), kind, dir, 0.0, ROOMY);
         }
         for _ in 0..16 {
             let p = deck.at(self.r.range(0.05, 0.72), self.r.range(-0.7, 0.7) * hw, 0.0);
@@ -881,7 +883,7 @@ impl Site {
             self.b.block(f, [-a, a], [y - 8.0, y], [z - land, z], look);
             for _ in 0..60 {
                 let p = f.at(self.r.range(-a + 4.0, a - 4.0), y, z - self.r.range(1.0, land - 1.0));
-                self.someone(p, self.r.next() * TAU, 0.3);
+                self.someone_in(p, self.r.next() * TAU, 0.3, Room { reach: 0.0, ..ROOMY });
             }
             for s in [-1.0, 1.0] {
                 let x = s * a * 0.42;
@@ -930,9 +932,13 @@ impl Site {
         self.b.extrude(f, &prof, -a - 6.0, a + 6.0, look);
         let look = Look { skin: Dark, lw: 0.5, ..USUAL };
         self.b.block(f, [-a, a], [y, y + 67.0], [top - 60.0, top - 38.0], look);
-        let poly = [[-a - 6.0, back], [a + 6.0, back], [a + 6.0, front], [-a - 6.0, front]];
-        let gable = |x: f64, _: f64| y + 82.0 + 26.0 * (1.0 - x.abs() / (a + 6.0));
-        self.b.prism_cut(f, &poly, y + 82.0, &gable, Look { cap: None, ..USUAL });
+        // its gable faces the front
+        let (g, eaves) = (f.sub(0.0, 0.0, (front + back) / 2.0, PI / 2.0), y + 82.0);
+        let prof = [[-a - 6.0, eaves], [a + 6.0, eaves], [0.0, eaves + 26.0]];
+        self.b.extrude(&g, &prof, -17.5, 17.5, USUAL);
+        for _ in 0..3 {
+            self.b.r.next(); // keeps everybody else's chances as they were
+        }
     }
 }
 

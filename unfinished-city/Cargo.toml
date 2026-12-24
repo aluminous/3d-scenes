@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["core"]
+members = ["core", "web"]
 
 [profile.release]
 opt-level = 3
+lto = "fat"
+codegen-units = 1

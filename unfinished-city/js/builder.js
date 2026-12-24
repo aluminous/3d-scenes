@@ -78,7 +78,7 @@
       const p = []; for (let i = 0; i <= n; i++) { const t = i / n, q = V.lerp(a, b, t); q[1] -= sag * 4 * t * (1 - t); p.push(q); }
       this.poly(p, w, size, L.CABLE);
     }
-    person(p, kind, dir = 0, speed = 0) { this.k.people.push(p[0] + this.sx, p[1], p[2] + this.sz, kind, dir, speed); }
+    person(p, kind, dir = 0, speed = 0, reach = 15, climb = 0) { reach = Math.min(reach, 15); this.k.people.push(p[0] + this.sx, p[1], p[2] + this.sz, kind, dir, reach < 2 ? 0 : speed, reach, climb); }
     bush(p, size, kind) { this.k.green.push(p[0] + this.sx, p[1], p[2] + this.sz, size, kind); }
 
     /* --- forms --- */
@@ -312,10 +312,10 @@
       const line = kind('line', 2, n, room, size, rank);
 
       const folk = [], green = [], luck = [[], []], roll = () => r() * 255; /* chance values are drawn here, before sorting, so everybody keeps their own */
-      for (const k of K) { for (const v of k.people) folk.push(v); for (const v of k.green) green.push(v); for (const [i, m] of [[0, k.people.length / 6], [1, k.green.length / 5]]) for (let j = 0; j < m * 2; j++) luck[i].push(roll()); }
+      for (const k of K) { for (const v of k.people) folk.push(v); for (const v of k.green) green.push(v); for (const [i, m] of [[0, k.people.length / 8], [1, k.green.length / 5]]) for (let j = 0; j < m * 2; j++) luck[i].push(roll()); }
       const spread = (m, each) => { n = m; room = new Float32Array(n * 6); size = new Float32Array(n); rank = new Uint8Array(n); for (let i = 0; i < n; i++) each(i, i * 6); };
       const about = (o, x, y, z, w, lo, hi) => { room[o] = x - w; room[o + 1] = y - lo; room[o + 2] = z - w; room[o + 3] = x + w; room[o + 4] = y + hi; room[o + 5] = z + w; };
-      spread(folk.length / 6, (i, o) => { about(o, folk[o], folk[o + 1], folk[o + 2], folk[o + 5] ? 16 : 1, 0.2, 2.6); size[i] = 2.2; });
+      spread(folk.length / 8, (i, o) => { const s = i * 8, w = folk[s + 5] ? folk[s + 6] : 0, u = w * Math.abs(folk[s + 7]); about(o, folk[s], folk[s + 1], folk[s + 2], w + 1, 0.2 + u, 2.6 + u); size[i] = 2.2; });
       const people = kind('people', 2, n, room, size, rank);
       spread(green.length / 5, (i, o) => { const g = i * 5, s = green[g + 3]; about(o, green[g], green[g + 1], green[g + 2], s * 0.56, s * 0.05, s); size[i] = s; rank[i] = octave(s); });
       const bush = kind('green', 2, n, room, size, rank);
@@ -324,7 +324,7 @@
       for (let i = 0; i < face.order.length; i++) { const t = face.order[i]; if (t < 0) continue; const v = words[of[t]][0]; for (let c = 0, o = (face.first + i * 8) * 4; c < 4; c++, o += 8) { const s = q[t * 4 + c] * 7; table[o] = v[s]; table[o + 1] = v[s + 1]; table[o + 2] = v[s + 2]; table[o + 3] = v[s + 5]; table[o + 4] = v[s + 3]; table[o + 5] = v[s + 4]; table[o + 6] = v[s + 6]; } }
       for (let i = 0; i < line.order.length; i++) { const t = line.order[i]; if (t < 0) continue; const v = words[lof[t]][1], s = from[t] * 7, o = (line.first + i * 2) * 4; for (let j = 0; j < 7; j++) table[o + j] = v[s + j]; }
       /* the fourth word of the second texel says that somebody is really there */
-      for (let i = 0; i < people.order.length; i++) { const t = people.order[i]; if (t < 0) continue; const s = t * 6, o = (people.first + i * 2) * 4; for (let j = 0; j < 3; j++) real[o + j] = folk[s + j]; real[o + 3] = folk[s + 4]; small.set([folk[s + 3], folk[s + 5] * 100, luck[0][t * 2], luck[0][t * 2 + 1]], (o + 4) * 4); table[o + 7] = 1; }
+      for (let i = 0; i < people.order.length; i++) { const t = people.order[i]; if (t < 0) continue; const s = t * 8, o = (people.first + i * 2) * 4; for (let j = 0; j < 3; j++) real[o + j] = folk[s + j]; real[o + 3] = folk[s + 4]; small.set([folk[s + 3], folk[s + 5] * 100, luck[0][t * 2], luck[0][t * 2 + 1]], (o + 4) * 4); real[o + 5] = folk[s + 6]; real[o + 6] = folk[s + 7]; table[o + 7] = 1; }
       for (let i = 0; i < bush.order.length; i++) { const t = bush.order[i]; if (t < 0) continue; const s = t * 5, o = (bush.first + i * 2) * 4; for (let j = 0; j < 4; j++) real[o + j] = green[s + j]; small.set([green[s + 4], luck[1][t * 2], luck[1][t * 2 + 1], 0], (o + 4) * 4); table[o + 7] = 1; }
       for (const k in kinds) { delete kinds[k].order; delete kinds[k].start; }
       return { table, rows, kinds };

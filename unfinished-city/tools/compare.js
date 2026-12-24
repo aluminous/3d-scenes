@@ -5,6 +5,7 @@ const USAGE = `node compare.js BEFORE [AFTER] [options]
 
 Paints the same views with two copies of the scene and says how far apart the
 pictures are. AFTER is the scene this folder belongs to, unless you name another.
+Either can be the first version or the port: name its web/dist.
 
   --sheets=0,1,2   which sheets, counted from 0 (all of them)
   --times=0,14     how many seconds into each sheet's camera move (0)
@@ -23,12 +24,12 @@ run(async () => {
     await stop(page, +flags.detail);
     return page;
   }));
-  const names = await pages[1].evaluate(() => UC.app.sheets.map((s) => s.name));
+  const names = await pages[1].evaluate(() => scene.names);
   const sheets = flags.sheets ? list(flags.sheets).map(Number) : names.map((_, i) => i);
 
   for (const sheet of sheets) for (const time of list(flags.times).map(Number)) {
     const [a, b] = await Promise.all(pages.map(async (page) => {
-      await page.evaluate(([sheet, time, night]) => pose(sheet, time, { night }), [sheet, time, !!flags.night]);
+      await page.evaluate(([sheet, time, night]) => scene.pose(sheet, time, { night }), [sheet, time, !!flags.night]);
       await settle(page);
       return paint(page);
     }));

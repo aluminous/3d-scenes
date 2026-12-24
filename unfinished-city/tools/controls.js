@@ -1,5 +1,5 @@
 'use strict';
-const { SCENE, options, open, close, stop, run } = require('./page.js');
+const { SCENE, isPort, options, open, close, stop, run } = require('./page.js');
 
 const USAGE = `node controls.js [WORD...] [--scene=DIR]
 
@@ -12,9 +12,13 @@ those: "touch" for everything on a phone, "mouse keys" for just the keyboard.
   buttons   the drawing appears; Hold, drag, zoom, Light, Night, Flip-book, Keys
   pages     Next, Back and Fly
   keys      the whole keyboard
-  flight    flown at walls and at the ground, the camera stops short
+  flight    flown at walls and at the ground, the camera stops short (the first
+            version only: the port has tests of its own for that, in core/tests)
   rest      held still the page stops painting, whatever changes the picture
-            wakes it, and fast screens are painted at a steady rate`;
+            wakes it, and fast screens are painted at a steady rate
+  mishaps   the page never goes blank while it changes size, and the port
+            draws on after losing the graphics card
+  old       the port in a browser without WebGPU: it shows the first version`;
 
 const READERS = {
   mouse: { size: '760x520x1', touch: false, calm: false },
@@ -27,11 +31,9 @@ const { flags, words } = options(USAGE, { scene: SCENE });
 function hands(page, reader, ok) {
   const wait = (ms) => page.waitForTimeout(ms);
   const state = () => page.evaluate(() => {
-    const { S } = UC.app, on = (id) => document.getElementById(id);
+    const on = (id) => document.getElementById(id);
     return {
-      sheet: S.i, next: S.next, phase: S.phase, draw: S.draw, world: S.world, hold: S.hold, night: S.night, flip: S.flip, bare: S.bare,
-      fly: S.fly, free: S.free, me: S.me && [S.me.x, S.me.y, S.me.z], yaw: S.look.ty, zoom: S.tz, sun: S.sun[0], turning: !!S.turn,
-      slip: !on('slip').hidden, name: document.querySelector('#name .sr').textContent,
+      ...scene.state(), bare: on('sheet').classList.contains('bare'), slip: !on('slip').hidden, name: document.querySelector('#name .sr').textContent,
       pressed: [...document.querySelectorAll('[aria-pressed=true]')].map((e) => e.id.slice(2)),
     };
   });
@@ -40,7 +42,7 @@ function hands(page, reader, ok) {
   const until = async (test, { hurry = true } = {}) => {
     const end = Date.now() + 120000;
     for (;;) {
-      if (hurry) await page.evaluate(() => { const { S } = UC.app; if (S.phase === 'in' && S.clock < 6) S.clock = 6; });
+      if (hurry) await page.evaluate(() => scene.hurry());
       const s = await state(); if (test(s) || Date.now() > end) return s;
       await wait(120);
     }
@@ -162,31 +164,57 @@ const CHECKS = {
     }
   },
 
+  async mishaps({ page, ok, until, drawn, tap, wait }, port) {
+    await drawn();
+    /* looks at the canvas after every frame of the page's own */
+    await page.evaluate(() => {
+      const canvas = document.querySelector('canvas'), pen = new OffscreenCanvas(9, 9).getContext('2d', { willReadFrequently: true }); window.frames_ = { all: 0, blank: 0, sizes: new Set() };
+      const look = () => {
+        pen.clearRect(0, 0, 9, 9); pen.drawImage(canvas, 0, 0, 9, 9); frames_.all++; frames_.sizes.add(canvas.width);
+        if (pen.getImageData(4, 4, 1, 1).data[0] < 20) frames_.blank++;
+        if (!frames_.enough) requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    for (const [width, height] of [[700, 520], [640, 500], [560, 480], [600, 560], [760, 520]]) { await page.setViewportSize({ width, height }); await wait(500); }
+    const { all, blank, sizes } = await page.evaluate(() => { frames_.enough = true; return { ...frames_, sizes: frames_.sizes.size }; });
+    ok('changing size it is never blank', !blank && sizes > 3, `${blank} of ${all} frames, ${sizes} sizes`);
+    if (!port) return;
+    await tap('next'); await tap('night'); const at = (await until((s) => s.sheet === s.next)).sheet;
+    const lose = () => page.evaluate(() => { const { board } = window.city; window.device.destroy(); return new Promise((done) => { const wait = () => (window.city.board && window.city.board !== board) || !document.getElementById('note').hidden ? done(document.getElementById('note').hidden) : setTimeout(wait, 50); wait(); }); });
+    const back = await lose(), now = await page.evaluate(() => ({ sheet: window.city.board.sheet, night: window.city.board.night }));
+    ok('it draws on after losing the graphics card', back && now.sheet === at && now.night, `sheet ${at}, then ${now.sheet}`);
+    ok('and says so when it happens again at once', !(await lose()));
+  },
+
+  async old({ page, ok, drawn, tap }) {
+    ok('it shows the first version', await page.evaluate(() => !window.city.board && !!UC.app));
+    await drawn(); const s = await tap('night'); ok('which works', s.night);
+  },
+
   async rest({ page, ok, wait }) {
     /* its clock is ours: see CLOCK */
+    await page.evaluate(() => { window.ours = true; scene.fine(0.2, 2); });
+    await wait(700); /* for a frame that was already on its way */
     await page.evaluate(() => {
-      const { S, E, Q, fit } = UC.app, frame = E.frame.bind(E); let painted = 0, now = performance.now();
-      Q.scale = Q.cap = 0.3; E.lod = 2; E.resize(fit.w * 0.2, fit.h * 0.2, 0.2 * fit.unit);
-      E.frame = (...a) => { painted++; frame(...a); }; window.ours = true;
-      window.pass = (frames, ms = 16.67) => { const was = painted; while (frames--) { now += ms; for (const f of window.due.splice(0)) f(now); } return painted - was; };
+      let now = performance.now(); scene.pose(0, 14, { hold: false });
+      window.pass = (frames, ms = 16.67) => { const was = scene.painted(); while (frames--) { now += ms; for (const f of window.due.splice(0)) f(now); } return scene.painted() - was; };
     });
-    await wait(700);
-    await page.evaluate(() => { const { S, E } = UC.app; S.phase = 'on'; S.draw = 9; S.flip = E.boil = false; E.rule = 1.1; });
     const pass = (frames, ms) => page.evaluate(([n, ms]) => window.pass(n, ms), [frames, ms]);
     const click = (name) => page.evaluate((id) => document.getElementById(id).click(), `b-${name}`);
     const wakes = async (what, change, frames = 6) => {
-      await change(); const n = await pass(frames); await page.evaluate(() => { const { S } = UC.app; if (S.phase === 'in') S.clock = 6.3; });
+      await change(); const n = await pass(frames); await page.evaluate(() => scene.hurry());
       await pass(200); const after = await pass(5); ok(`${what} wakes it, then it rests again`, n > 0 && !after, `${n} of ${frames} frames, then ${after}`);
     };
     let n = await pass(12); ok('running, it paints every frame', n === 12);
     await click('hold'); n = await pass(40); ok('held, it stops after a few', n >= 5 && n < 14, `${n} of 40`);
     n = await pass(20); ok('and stays stopped', !n);
-    await wakes('looking round', () => page.evaluate(() => { UC.app.S.look.ty += 0.1; }));
-    await wakes('looking closer', () => page.evaluate(() => { UC.app.S.tz *= 0.8; }));
+    await wakes('looking round', () => page.evaluate(() => scene.look(0.1)));
+    await wakes('looking closer', () => page.evaluate(() => scene.zoom(0.8)));
     await wakes('Light', () => click('light'), 4);
     await wakes('Night', () => click('night'), 4);
     await wakes('hiding the lettering', () => page.keyboard.press('KeyH'));
-    await wakes('a new page size', () => page.evaluate(() => { const { E, fit } = UC.app; E.resize(fit.w * 0.25, fit.h * 0.25, 0.25 * fit.unit); }));
+    await wakes('a new page size', () => page.evaluate(() => scene.fine(0.25, 2)));
     await wakes('Flip-book', () => click('flip'), 20);
     await click('flip'); await click('hold'); n = await pass(10); ok('let go, it runs again', n === 10);
     for (const [rate, want] of [[60, 60], [90, 90], [120, 60], [144, 72]]) {
@@ -194,6 +222,8 @@ const CHECKS = {
     }
   },
 };
+/* what a browser without WebGPU looks like */
+const OLD = () => Object.defineProperty(navigator, 'gpu', { value: undefined });
 /* frames wait here until `rest` calls them, at times of its own choosing */
 const CLOCK = () => {
   const real = window.requestAnimationFrame.bind(window); window.due = []; window.ours = false;
@@ -201,8 +231,9 @@ const CLOCK = () => {
 };
 
 /* ----------------------------------- runs ---------------------------------- */
-const RUNS = ['touch rest', 'mouse keys', 'mouse buttons', 'touch buttons', 'calm buttons', 'calm keys', 'mouse flight', 'mouse pages', 'touch pages', 'calm pages'];
-const chosen = RUNS.filter((name) => words.every((w) => name.split(' ').includes(w)));
+const RUNS = ['touch rest', 'mouse keys', 'mouse buttons', 'touch buttons', 'calm buttons', 'calm keys', 'mouse flight', 'mouse pages', 'touch pages', 'calm pages', 'mouse mishaps', 'mouse old'];
+const skipped = isPort(flags.scene) ? 'flight' : 'old';
+const chosen = RUNS.filter((name) => words.every((w) => name.split(' ').includes(w)) && !name.includes(skipped));
 if (!chosen.length) { console.log(USAGE); process.exit(2); }
 
 run(async () => {
@@ -211,11 +242,11 @@ run(async () => {
     const [who, what] = name.split(' '), reader = READERS[who], lines = []; let bad = 0;
     const ok = (text, good, seen = '') => { if (!good) bad++; lines.push(`  ${good ? 'ok  ' : 'FAIL'} ${text}${seen ? ` (${seen})` : ''}`); };
     try {
-      const page = await open({ ...reader, scene: flags.scene, first: what === 'rest' ? CLOCK : undefined, complain: (text) => ok(text, false) });
+      const page = await open({ ...reader, scene: flags.scene, first: { rest: CLOCK, old: OLD }[what], complain: (text) => { if (!/lost twice/.test(text)) ok(text, false); } }); /* mishaps loses the card twice */
       /* the least work the page can do, so that software rendering keeps up */
-      await page.evaluate(() => { const { E, Q, fit } = UC.app; Q.scale = Q.cap = 0.3; E.lod = 2; E.resize(fit.w * 0.4, fit.h * 0.4, 0.4 * fit.unit); });
-      await CHECKS[what](hands(page, reader, ok));
-      ok('no WebGL errors', !(await page.evaluate(() => UC.app.E.gl.getError())));
+      await page.evaluate(() => scene.fine(0.3, 2));
+      await CHECKS[what](hands(page, reader, ok), isPort(flags.scene));
+      ok('no complaints from the graphics card', !(await page.evaluate(() => scene.fault())));
       await close(page);
     } catch (e) { ok(`stopped short: ${e.message.split('\n')[0]}`, false); }
     faults += bad; console.log(`${name}: ${bad ? `${bad} FAULTS` : 'all fine'}\n${lines.join('\n')}`);

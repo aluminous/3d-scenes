@@ -55,7 +55,7 @@
     /* arc length along each line, so coaches stay coupled on the bends */
     const lines = tracks.map((t) => { const s = [0]; for (let i = 1; i < t.path.length; i++) s.push(s[i - 1] + V.dist(t.path[i], t.path[i - 1])); return { t, s, len: s[s.length - 1] }; });
     const along = (l, d, off) => { d = mod(d, l.len); let a = 0, b = l.s.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (l.s[m] <= d) a = m; else b = m; } const u = (d - l.s[a]) / (l.s[b] - l.s[a]), p = V.lerp(l.t.path[a], l.t.path[b], u), q = V.sub(l.t.path[b], l.t.path[a]), h = Math.hypot(q[0], q[2]); return [p[0] + q[2] / h * off, p[1], p[2] - q[0] / h * off]; };
-    const trains = []; lines.forEach((l, i) => { for (const dir of l.t.gauge ? [1, -1] : [1]) { const n = l.t.gauge ? 4 : 3; for (let k = 0; k < n; k++) trains.push({ l, dir, s: (k + r() * 0.5) / n * l.len, v: r.range(24, 36), cars: r.int(6, 9) }); } });
+    const trains = []; lines.forEach((l, i) => { for (const dir of l.t.gauge ? [1, -1] : [1]) { const n = l.t.gauge ? 4 : 3; for (let k = 0; k < n; k++) { const t = { l, dir, s: (k + r() * 0.5) / n * l.len, v: r.range(24, 36), cars: r.int(6, 9) }; if (k) t.v = trains[trains.length - 1].v; trains.push(t); } } });
 
     /* light craft weave through the canyon; heavier ones hold their height */
     const craft = []; for (let i = 0; i < 64; i++) craft.push({ kind: r() < 0.86 ? 'skiff' : 'freight', z: r() * P, side: r.range(-0.6, 0.6), h: r() < 0.7 ? r.range(70, 260) : r.range(-130, -70), dir: r.sign(), v: r.range(30, 70), ph: r() * 9 });
@@ -77,12 +77,14 @@
     };
 
     return (time, cam) => {
+      /* the one copy that is drawn is the one around a point ahead: a thing changes sides far away or behind the reader */
+      const q = 1500 * Math.cos(cam.pitch), ax = Math.sin(cam.yaw) * q, az = Math.cos(cam.yaw) * q, nx = (d) => near(d - ax) + ax, nz = (d) => near(d - az) + az;
       vents(time, cam);
       for (const k in M) M[k].count = 0;
       for (const t of trains) {
-        const lead = t.s + t.dir * t.v * time, off = t.l.t.gauge / 2 * t.dir;
+        const lead = t.s + t.dir * t.v * time, off = t.l.t.gauge * t.dir;
         for (let i = 0; i < t.cars; i++) {
-          const s = lead - t.dir * i * 27, p = along(t.l, s, off), x = near(p[0] - cam.x), z = near(p[2] - cam.z); if (x * x + z * z > NEAR * NEAR) continue;
+          const s = lead - t.dir * i * 27, p = along(t.l, s, off), x = nx(p[0] - cam.x), z = nz(p[2] - cam.z); if (x * x + z * z > NEAR * NEAR) continue;
           const a = along(t.l, s - 8, off), b = along(t.l, s + 8, off), k = i === t.cars - 1 ? -t.dir : t.dir, d = [near(b[0] - a[0]) * k, (b[1] - a[1]) * k, near(b[2] - a[2]) * k];
           put(i === 0 || i === t.cars - 1 ? M.nose : M.mid, x, p[1] - cam.y + 0.1, z, ...d);
         }
@@ -91,8 +93,8 @@
         const at = (q) => { const z = c.z + c.dir * c.v * q; return [gx(z) + (c.side + 0.12 * Math.sin(q * 0.21 + c.ph)) * gw(z), wayY(z) + c.h + 9 * Math.sin(q * 0.33 + c.ph * 2), z]; };
         const p = at(time), q = at(time + 0.4), x = near(p[0] - cam.x), z = near(p[2] - cam.z); if (x * x + z * z < 1800 * 1800) put(M[c.kind], x, p[1] - cam.y, z, q[0] - p[0], q[1] - p[1], q[2] - p[2]);
       }
-      for (const c of lanes) { const x = near(c.x + Math.sin(c.a) * c.v * time - cam.x), z = near(c.z + Math.cos(c.a) * c.v * time - cam.z); put(M[c.kind], x, c.y - cam.y, z, Math.sin(c.a), 0, Math.cos(c.a), c.s); }
-      for (const c of ships) { const x = near(c.x + Math.sin(c.a) * c.v * time - cam.x), z = near(c.z + Math.cos(c.a) * c.v * time - cam.z); put(M.ship, x, c.y + 6 * Math.sin(time * 0.05 + c.a) - cam.y, z, Math.sin(c.a), 0, Math.cos(c.a)); }
+      for (const c of lanes) { const x = nx(c.x + Math.sin(c.a) * c.v * time - cam.x), z = nz(c.z + Math.cos(c.a) * c.v * time - cam.z); put(M[c.kind], x, c.y - cam.y, z, Math.sin(c.a), 0, Math.cos(c.a), c.s); }
+      for (const c of ships) { const x = nx(c.x + Math.sin(c.a) * c.v * time - cam.x), z = nz(c.z + Math.cos(c.a) * c.v * time - cam.z); put(M.ship, x, c.y + 6 * Math.sin(time * 0.05 + c.a) - cam.y, z, Math.sin(c.a), 0, Math.cos(c.a)); }
       let n = 0; const o = E.bird;
       for (const f of flocks) {
         const bx = near(f.x - cam.x), bz = near(f.z - cam.z); if (bx * bx + bz * bz > 1100 * 1100) continue;

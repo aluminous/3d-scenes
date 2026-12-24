@@ -64,6 +64,22 @@ pub struct Fit {
     pub spare: f64,
 }
 
+/// What goes on, for whoever looks on from outside.
+#[derive(Debug)]
+pub struct State {
+    pub phase: Phase,
+    /// How much of the drawing is done, and the seconds that have passed in the city.
+    pub drawn: f64,
+    pub time: f64,
+    /// Where the reader turned the head to, and how close they look.
+    pub yaw: f64,
+    pub zoom: f64,
+    pub sun: f64,
+    pub turning: bool,
+    /// Where the eye is, once it has left the sheet.
+    pub free: Option<Camera>,
+}
+
 pub struct Stage {
     pub engine: Engine,
     tour: Tour,
@@ -167,12 +183,24 @@ impl Stage {
 
     /* ---------------- turning sheets ---------------- */
 
-    /// The sheet that lies on the board, or the one that is about to.
+    /// The sheet on the board, and the one that is to lie there next.
+    pub fn sheet(&self) -> usize {
+        self.sheet
+    }
     pub fn turning_to(&self) -> usize {
         self.next
     }
-    pub fn phase(&self) -> Phase {
-        self.phase
+    pub fn state(&self) -> State {
+        State {
+            phase: self.phase,
+            drawn: self.drawn,
+            time: self.world,
+            yaw: self.yaw.to,
+            zoom: self.zoom.to,
+            sun: self.sun[0],
+            turning: self.turn.is_some(),
+            free: self.free.map(|(c, _)| c),
+        }
     }
     pub fn turn_to(&mut self, sheet: usize) {
         self.next = sheet % SHEETS.len();
@@ -274,6 +302,12 @@ impl Stage {
         self.lens(self.camera().fov)
     }
 
+    /// Puts the eye, in free flight, somewhere else in the city.
+    pub fn place(&mut self, p: V3, yaw: f64, pitch: f64) {
+        self.free = Some((Camera { p, yaw, pitch, ..self.camera() }, [0.0; 3]));
+        (self.yaw, self.pitch) = (Eased::at(0.0), Eased::at(0.0));
+    }
+
     fn steer(&mut self, dt: f64, stick: &Stick) {
         let k = 1.0 - (-dt * 13.0).exp();
         if self.free.is_none() && SHEETS[self.sheet].flies && self.idle > 3.5 && !self.holds {
@@ -367,7 +401,7 @@ impl Stage {
     pub fn draw(&mut self, to: &wgpu::TextureView) {
         let (c, page) = (self.camera(), self.page());
         let c = Camera { fov: self.lens(c.fov), ..c };
-        self.traffic.at(self.world, c.p, &mut self.moment);
+        self.traffic.at(self.world, &c, &mut self.moment);
         self.engine.draw(to, &c, &page, &self.moment);
         self.drew = Some((c, page, self.sun));
     }
