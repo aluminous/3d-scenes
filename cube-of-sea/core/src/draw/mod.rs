@@ -612,8 +612,7 @@ impl Renderer {
             self.draw_things(&mut p, pipelines.each_ref(), things, kinds, ways, wanted);
             drop(p);
             if layer != SIDES { // the cut faces are flat: there it is looked up as it is
-                self.gpu.halve(to, &seen.colour, layer);
-                self.gpu.halve(to, &seen.far, layer);
+                self.gpu.halve_two(to, [&seen.colour, &seen.far], layer);
             }
         };
         let above = lie.eye.y > 0.05;

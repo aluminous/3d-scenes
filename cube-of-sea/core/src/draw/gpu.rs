@@ -67,6 +67,7 @@ pub struct Gpu {
     /// For shaders that work on a single picture.
     pub picture: BindGroupLayout,
     halve: [(TextureFormat, RenderPipeline); 4],
+    halve_two: RenderPipeline,
 }
 
 impl Gpu {
@@ -75,8 +76,9 @@ impl Gpu {
         let place = pipeline_layout(&device, &[&picture]);
         let halve = [TextureFormat::R16Float, TextureFormat::Rg16Float, TextureFormat::Rgba16Float, TextureFormat::Rgba8Unorm]
             .map(|format| (format, pipeline(&device, Recipe { paint: Some("halve"), into: &[format], ..screen(&place, finish) })));
+        let halve_two = pipeline(&device, Recipe { paint: Some("halve_two"), into: &[TextureFormat::Rgba16Float, TextureFormat::Rg16Float], ..screen(&pipeline_layout(&device, &[&picture; 2]), finish) });
         let smoothly = device.create_sampler(&SamplerDescriptor { mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, mipmap_filter: MipmapFilterMode::Linear, ..Default::default() });
-        Gpu { device, queue, smoothly, picture, halve }
+        Gpu { device, queue, smoothly, picture, halve, halve_two }
     }
 
     pub fn layout(&self, entries: &[BindingType]) -> BindGroupLayout {
@@ -184,6 +186,12 @@ impl Gpu {
         let (_, pipeline) = self.halve.iter().find(|(format, _)| *format == map.format).expect("a format that can be made smaller");
         for (view, from) in &map.smaller[layer] {
             paint(to, &[view], pipeline, &[from]);
+        }
+    }
+    /// The same for two pictures at once, one of four channels and one of two.
+    pub fn halve_two(&self, to: &mut CommandEncoder, [a, b]: [&Map; 2], layer: usize) {
+        for ((a, from_a), (b, from_b)) in a.smaller[layer].iter().zip(&b.smaller[layer]) {
+            paint(to, &[a, b], &self.halve_two, &[from_a, from_b]);
         }
     }
 }

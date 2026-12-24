@@ -9,6 +9,7 @@ struct Finish {
 @group(1) @binding(0) var glow: texture_2d<f32>;
 @group(1) @binding(1) var old: texture_2d<f32>;
 @group(1) @binding(2) var<uniform> how: Finish;
+@group(1) @binding(1) var second: texture_2d<f32>;
 
 fn look(uv: vec2f) -> vec3f {
     return textureSampleLevel(picture, clamped, uv, 0.0).rgb;
@@ -18,6 +19,15 @@ fn look(uv: vec2f) -> vec3f {
 @fragment
 fn halve(in: Screen) -> @location(0) vec4f {
     return textureSampleLevel(picture, clamped, in.uv, 0.0);
+}
+
+struct Two {
+    @location(0) first: vec4f,
+    @location(1) second: vec4f,
+}
+@fragment
+fn halve_two(in: Screen) -> Two {
+    return Two(textureSampleLevel(picture, clamped, in.uv, 0.0), textureSampleLevel(second, clamped, in.uv, 0.0));
 }
 
 /// A softer copy of half the size.

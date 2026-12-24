@@ -31,11 +31,12 @@ is 1 if anything failed. The parts are listed at the top of each script; all of 
 
 ## speed.mjs: how long does a page take for a frame?
 
-    node tools/speed.mjs web/dist
-    node tools/speed.mjs webgl high reef 1280 800
+    node tools/speed.mjs
+    node tools/speed.mjs high 1280 800
 
-For comparing two versions of the same page. To compare the port with the original, let both draw pictures with `FRAMES=5`, as
-below: Chromium has one software driver for WebGL and another for WebGPU.
+With `#speed` at the end of its address the page measures itself: every cube, with WebGL and with WebGPU. That is meant for a
+real device, just open it there. This script does it in software, where the two do not compare: Chromium has one driver for
+WebGL and another for WebGPU. For that let both draw pictures with `FRAMES=5`, as below.
 
 ## numbers.mjs, compare.py: does the port work out the same?
 
