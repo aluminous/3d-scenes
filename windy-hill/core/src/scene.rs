@@ -549,7 +549,13 @@ impl Scene {
             let (x, y) = (round(dot(q, right) / grid) * grid, round(dot(q, up) / grid) * grid);
             let o = add(add(mul(right, x), mul(up, y)), mul(light, dot(q, light) + 400.));
             self.shaded[i] = mul4(&ortho(s.half, 0., 800.), &view(o, right, up, mul(light, -1.)));
-            let seen = |p: V3, r: f64| (dot(p, right) - x).abs() < s.half + r && (dot(p, up) - y).abs() < s.half + r;
+            // the view may turn before the far one is drawn again
+            let slack = |p: V3| if i == 0 { 0. } else { 5. + 0.15 * len(sub(p, eye.at)) };
+            let seen = |p: V3, r: f64| {
+                (dot(p, right) - x).abs() < s.half + r
+                    && (dot(p, up) - y).abs() < s.half + r
+                    && frustum.shadow(p, r + slack(p), light)
+            };
             let sight = Sight { seen, from, pixel, grain: grid, least: s.least };
             let list = List::new(&self.stage, &sight, &mut copies);
             self.patches.list(DARK[i], &list.rocks);

@@ -86,6 +86,13 @@ impl Frustum {
         self.0.iter().all(|p| p[0] * c[0] + p[1] * c[1] + p[2] * c[2] + p[3] >= -r)
     }
 
+    /// Can the shadow of this ball be seen, wherever it falls? Not if it lies beyond an edge and `light`, the way toward the sun, does
+    /// not lead over that edge.
+    pub fn shadow(&self, c: V3, r: f64, light: V3) -> bool {
+        let n = |p: &[f64; 4]| [p[0], p[1], p[2]];
+        self.0.iter().all(|p| dot(n(p), c) + p[3] >= -r || dot(n(p), light) < 0.)
+    }
+
     /// Is any of this box to be seen? Its lower, then its upper corner.
     pub fn block(&self, [lo, hi]: [V3; 2]) -> bool {
         self.0.iter().all(|p| (0..3).map(|i| p[i] * if p[i] > 0. { hi[i] } else { lo[i] }).sum::<f64>() + p[3] >= 0.)
