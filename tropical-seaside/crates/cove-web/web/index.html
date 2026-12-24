@@ -83,7 +83,7 @@ progress::-moz-progress-bar{background:var(--rope)}
 #views{margin:0 -7px;padding:0 7px 6px}h1{font-size:21px}}
 @media(max-height:480px){
 #ui{gap:6px}#weather input{height:36px}
-#ui>.note{position:absolute;top:0}#ui:has(#weather:not([hidden]))>#hint{display:none}}
+#ui>.note{position:absolute;top:0;max-width:min(600px,calc(100% - var(--l) - var(--r)))}#ui:has(#weather:not([hidden]))>#hint{display:none}}
 @media(max-height:480px) and (min-width:600px){
 #weather{width:min(620px,100%);grid-template-columns:auto 1fr 3.7em auto;padding:8px 16px}
 .row{grid-area:1/4/4/5;display:grid;grid-template-columns:auto auto;align-content:center;border:0;border-left:1px solid var(--line);padding:0 0 0 16px;margin:0}
