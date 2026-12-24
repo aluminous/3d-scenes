@@ -1,10 +1,10 @@
 //! The city comes in stretches: the street near the camera with all its details, and towers in the distance. Each can be built at
 //! any time and in any order, from its number alone.
 
-use crate::builder::Chunk;
+use crate::builder::{Chunk, Vertex};
 use crate::city;
 use crate::path::{L, chunk};
-use crate::render::painter;
+use crate::render::{PAINTERS, painter};
 
 /// Which stretch it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,10 +34,22 @@ impl Key {
             Key::Near(i) => city::build_chunk(i),
             Key::Far(i) => city::build_far(i),
         };
-        let (faces, _) = chunk.verts[..chunk.solid as usize].as_chunks_mut::<4>();
-        faces.sort_by_key(|f| painter(f[0].mat));
+        chunk.verts = by_painter(&chunk.verts, chunk.solid as usize);
         chunk
     }
+}
+
+/// Solid faces in the order of who paints them, and then the others.
+fn by_painter(verts: &[Vertex], solid: usize) -> Vec<Vertex> {
+    let (faces, others) = verts.split_at(solid);
+    let mut sorted = Vec::with_capacity(verts.len());
+    for one in 0..PAINTERS {
+        for face in faces.chunks_exact(4).filter(|f| painter(f[0].mat) == one) {
+            sorted.extend_from_slice(face);
+        }
+    }
+    sorted.extend_from_slice(others);
+    sorted
 }
 
 /// The stretches that are needed around `z`, the most urgent first. `ahead`: how many of the street lie in front of the camera.

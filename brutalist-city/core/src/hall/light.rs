@@ -8,31 +8,77 @@ use crate::math::{Vec2, Vec3, round, sat, v2};
 use crate::path::{path_dx, path_x};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::hash::{BuildHasherDefault, Hash, Hasher};
+use std::mem::take;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// The same for all halls.
 static SECTION: LazyLock<Section> = LazyLock::new(Section::solve);
+/// What is known about their walls, floors and ceilings, which are much the same in all of them.
+static WALLS: Mutex<Known> = Mutex::new(Known::with_hasher(BuildHasherDefault::new()));
+/// How many spots to remember. One hall has a few thousand.
+const MOST: usize = 30_000;
 
 pub fn bake(hall: Hall) -> Bake {
-    let light = Indoors { hall, known: RefCell::default() };
+    let known = take(&mut *WALLS.lock().unwrap_or_else(PoisonError::into_inner));
+    let light = Indoors { hall, known: known.into() };
     Box::new(move |at, facing, thing| light.at(at, facing, thing))
 }
+
+type Known = HashMap<Spot, Light, BuildHasherDefault<Quick>>;
 
 struct Indoors {
     hall: Hall,
     /// What has been worked out so far.
-    known: RefCell<HashMap<Spot, Light>>,
+    known: RefCell<Known>,
+}
+
+impl Drop for Indoors {
+    /// Leaves what it knows to the next hall. Things stand somewhere else there.
+    fn drop(&mut self) {
+        let mut known = self.known.take();
+        known.retain(|spot, _| !spot.thing);
+        let mut walls = WALLS.lock().unwrap_or_else(PoisonError::into_inner);
+        if (walls.len()..MOST).contains(&known.len()) {
+            *walls = known;
+        }
+    }
 }
 
 /// A place in the cross-section and which way a surface faces there. It is held on a grid, so that many corners share
 /// one, and so that the last digit of a sine does not decide whether a corner is inside a wall.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Spot {
     /// In centimeters.
     at: [i16; 2],
     /// In twentieths.
     facing: [i16; 2],
     thing: bool,
+}
+
+impl Hash for Spot {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let ([a, b], [c, d]) = (self.at, self.facing);
+        state.write_u64([a, b, c, d].into_iter().fold(u64::from(self.thing), |all, v| (all << 15) ^ v as u64));
+    }
+}
+
+/// There are few spots, and nobody picks them to do harm, so something quick will do.
+#[derive(Default)]
+struct Quick(u64);
+
+impl Hasher for Quick {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|b| self.write_u64(u64::from(*b)));
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0 ^ n).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(26);
+    }
 }
 
 impl Spot {

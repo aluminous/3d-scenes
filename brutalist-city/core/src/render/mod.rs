@@ -15,7 +15,7 @@ mod things;
 mod view;
 
 pub use gpu::{Gpu, Timer};
-pub use solid::painter;
+pub use solid::{PAINTERS, painter};
 pub use view::Camera;
 
 use crate::body::Net;
@@ -37,7 +37,7 @@ use hidden::{Bounds, Hidden, MOST_STRETCHES, PIECE, Seen};
 use petals::Fallen;
 use screen::{Air, Context, Layouts, MOST_LAMPS, Screen, Sizes};
 use shadows::{HeightMap, Placed, ShadowMap};
-use solid::{PAINTERS, Solids};
+use solid::Solids;
 use std::ops::Range;
 use things::{Batch, Detail, Entry, Instance, Stock};
 use view::{FAR, NEAR, View, from_texture, to_card};
