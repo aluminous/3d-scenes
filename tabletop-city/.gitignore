@@ -1,2 +1,6 @@
 # made by build.sh
 /index.html
+# made by cargo and by the tools
+target/
+out/
+node_modules/
