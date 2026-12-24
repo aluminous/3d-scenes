@@ -18,17 +18,20 @@
 - `Scene::thrift`, off by default: draws the clouds, the dearest part, every other frame. A little softer while things move.
 
 ## Next
-- Finish the shared app's checklist in the emulator (`WALLPAPER-APP-TEST.md`), and again whenever that app changes.
+- The shared app's checklist passes in an Android 14 emulator (`WALLPAPER-APP-TEST.md`). Repeat it on Android 17, which is what the phone runs, and whenever that app changes.
+- When the phone has run the speed test: turn half precision on everywhere, or take it out.
 
 ## Choices made
 - The page stays the only source of the shaders, so speed work on them changes the page here too. The live page is still the version before that; they look the same.
 - `android/` got its review fixes but no new features, because the shared app already has them: it does not wait for a scene to load when it closes, shows a color meanwhile, and slows down on battery saver or heat.
+- The Android apps stay targeted at Android 16 and run on 11 and up. A higher target changes nothing in what can be drawn: that comes from the graphics driver. Android 17 brings nothing new for wallpapers.
 
 ## Tried and dropped
 - Preparing the shader programs side by side on several threads: no faster (14.6 s against 15.2 s on a software renderer), and it would have put threads into the engine.
 - Drawing ground and trees in one pass, which would save a phone some memory traffic: the trees read the shade the ground pass has just written.
 
 ## Held off, with reasons
+- **Two things Android 16 offers**, for later: wallpapers that carry their own description (own settings for home and lock screen), and a reading of how much room the graphics chip has left, to lower the detail before the phone gets warm.
 - **Refreshing the weather map every 16th frame instead of every 4th** when there are no squalls. Saves well under 1% of a frame, and adds a second rhythm to keep right.
 - **Browser code in the engine** (waiting, and filling in smaller texture copies on WebGL). Moving it to `web/` needs a hook of its own for about 30 lines.
 - **Graphics device lost while a scene loads.** wgpu ends the process in that case. Catching it means unwinding through wgpu, for a moment of a second or two after the start.
