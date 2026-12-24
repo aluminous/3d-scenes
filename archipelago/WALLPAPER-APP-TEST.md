@@ -2,7 +2,7 @@
 
 Results for `wallpaper-app/`, whose files stay untouched here. Emulators: Android 14 and Android 17 (the phone it is meant for runs 17), x86_64, no hardware speed-up, drawn by a software renderer. So they show whether things work, not how fast they are.
 
-Versions tried on Android 14: e5e17b3 with every scene opened, and the tabletop city set as wallpaper; 1dda70c with all seven checks; 8a5fd80 with the settings in landscape, the cube of sea, the overgrown yard and setting the cube as wallpaper; earlier 9aff797, 3746424 and c659e38.
+Versions tried on Android 14: e5e17b3 with every scene opened but the archipelago, whose code had not changed since 702134a, and the tabletop city set as wallpaper; 1dda70c with all seven checks; 8a5fd80 with the settings in landscape, the cube of sea, the overgrown yard and setting the cube as wallpaper; earlier 9aff797, 3746424 and c659e38.
 
 On Android 17: e5e17b3 with the settings panel, upright and turned, and the tabletop city's page: right. 702134a: the picker, the settings panel, the brutalist city's page, turning the screen, Android's preview, setting the archipelago as wallpaper, home screen and lock screen all work. Behind another app it takes no processor time: none in 20 s, against 21 s while it shows. Tilting, the gear and changing settings were only tried on 14. The app targets Android 16, which 17 accepts as it is.
 
