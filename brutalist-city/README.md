@@ -37,14 +37,15 @@ The page needs the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 and b
 
 Everything is drawn relative to the camera, so numbers stay small however far one goes. Rows of pictures start at the bottom, as in the original.
 
-1. Four shadow maps and a map of heights. The large ones are drawn less often and carried along (`shadows.rs`).
-2. Compute shaders find pieces of the city that others hide, and write the draw calls for the rest (`hidden.rs`).
+1. Four shadow maps and a map of heights. The large ones are drawn less often and carried along, and by moonlight all of them (`shadows.rs`). Along with the heights come two maps of the ground: where the blossoms lie below the trees (`petals.rs`) and where lawns are (`grass.rs`).
+2. Compute shaders find pieces of the city that others hide, and write the draw calls for the rest (`hidden.rs`). Another one lists the tufts of grass near the camera.
 3. Color, surface and distance of what is solid go into four pictures, without light (`solid.rs`, `things.rs`).
 4. Compute shaders work out which lamps reach which part of the picture, and how much light sunny ground and walls throw back into the shade (`bounce.rs`).
-5. Light, reflections, fog, glass and rain, glow (`screen.rs`).
+5. Dark corners, clouds and fog, at half size. Then light and reflections, the fog, the lamps and clear glass, all in one pass (`screen.rs`).
 6. Fewer pixels are drawn than are shown. Each frame samples other spots, and the frames before fill the rest (`steady.wgsl`).
+7. Rain, snow, falling petals and the water of fountains go into a picture of their own. The last pass puts everything together with the glow and the exposure (`print.wgsl`).
 
-It stays within `Limits::downlevel_defaults()` and needs no optional features.
+It stays within `Limits::downlevel_defaults()` and needs no optional features. The core has no thread, clock or timer of its own: whoever uses it says how much time has passed, and builds the city one stretch at a time.
 
 ## The original
 

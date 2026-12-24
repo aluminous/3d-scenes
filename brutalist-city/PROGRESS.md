@@ -4,12 +4,12 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 
 | Step | State |
 | --- | --- |
-| Bugs of the original | looked for before and during the port, about 80 fixed, see below |
+| Bugs of the original | looked for before and during the port, about 90 fixed, see below |
 | Port: city, halls, things, vehicles, people, traffic, weather, renderer | done |
 | Numbers compared with the original (`tools/numbers.mjs`) | all the same, about 65 million values in seven sets |
 | Picture compared with the original (`tools/shots.txt`) | matched: 16 views differ by 0.3 to 1.1 of 255 on average. Since then it goes its own way on purpose, see "Beyond the original" |
 | Speed compared with the original | matched, then faster: see "Speed" |
-| Review of the Rust code by fresh eyes | done: renderer and shells, city and halls, people and traffic, shaders |
+| Review of the Rust code by fresh eyes | done: renderer and shells, city and halls, people and traffic, shaders, and once more everything that came after |
 | What WebGPU does better | done: see "Beyond the original" |
 | Wallpaper: home screen position, tilt, quality, `scene.json` | done, and in the wallpaper app |
 
@@ -20,6 +20,11 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 - Compute shaders sort the street lamps into tiles, so that each pixel looks only at those that reach it.
 - Shadows get softer the farther off is what casts them.
 - Sunny ground and walls light up the shade around them. A compute shader keeps track of that, a little in every frame.
+- Petals and leaves fall from the trees, drift with the wind and lie below them.
+- Lawns have blades of grass near the camera. A compute shader picks the tufts that are in view.
+- The fountains in the gardens run, except in snow.
+- Crowns of trees farther off show clumps of leaves instead of a smooth ball.
+- Light, fog and glass share one pass, and by moonlight shadow maps are drawn a third as often: 12 to 26 % less work at night.
 
 ## Speed
 
@@ -27,8 +32,24 @@ Milliseconds for a frame on software drivers, four processor cores. Nothing has 
 
 | | Original | Port |
 | --- | --- | --- |
-| Chromium's own driver, street, 480 x 270 | 1919 | 893 |
-| Chromium's own driver, night, 480 x 270 | 2182 | 1168 |
+| Chromium's own driver, street, 480 x 270 | 1586 | 864 |
+| Chromium's own driver, night, 480 x 270 | 1982 | 905 |
+| A faster driver, average of the 16 views, 960 x 540 | 310 | 244 |
+
+The port's numbers include all that has been added, and every pixel is drawn in each frame. The page and the wallpaper draw fewer.
+
+The wallpaper on a screen of 1080 x 2400, on the faster driver:
+
+| Quality | Size of the picture | Pixels drawn | One frame | Graphics memory in use |
+| --- | --- | --- | --- | --- |
+| low | 792 x 1762 | 0.35 million | 179 ms | 178 MB |
+| medium | 1038 x 2308 | 0.65 million | 270 ms | 234 MB |
+| high | 1080 x 2400 | 1.2 million | 407 ms | 297 MB |
+
+- It is ready after 3 seconds, nearly all of it for compiling shaders and baking textures. The app could save wgpu's pipeline cache and hand it back at the next start. That needs a line more in the interface.
+- The processor needs about 1 ms for a frame, and up to 3 ms more when a stretch of the city is built, where the original takes up to 22.
+- 9,000 frames at a stretch, through all hours and weathers and with changes of size and quality, ran without a failure and without growing: the scene itself keeps 13.5 MB.
+- `MemoryHints::MemoryUsage` is right for a wallpaper. With the default, wgpu holds on to 480 MB once the highest quality has been used.
 
 ## Choices
 
@@ -45,12 +66,19 @@ Milliseconds for a frame on software drivers, four processor cores. Nothing has 
 - People: some flickered every other frame; umbrellas stuck half closed; a dress one could look into; hair that fell apart from afar.
 - City: finned facades with dashes of sky from below; about 1,800 pairs of faces that flickered in one another; pools and climbing blocks swallowed by lawns; street lamps on flyovers that pointed away from the road; parapets, stairs and planters without backs; light on one side of the halls that ran the wrong way round; three kinds of garden that could stop the page.
 - Shaders: every window in the halls showed a cafe, whatever the sign said; stray black or white pixels in windows; cracks in the road that cut gaps into others; powers of negative numbers, which some phones turn into black spots.
-- Page: after a slow spell it never got sharp again.
+- Page: after a slow spell it never got sharp again, on screens with 50 Hz or slightly more than 100 not at all.
+- Later: people and tables of cafes inside columns; the place one has just left mirrored in the ground for a moment; footprints in the snow that looked like a brown streak; a zip on the back of jackets; street lamps that all jumped at once when mist drew in.
 
 ## Next
 
-- Hide things and people behind buildings as well, and draw them more simply when fewer pixels are drawn.
-- Try it on a real phone and a real graphics card.
+- Try it on a real phone and a real graphics card, and in Firefox and Safari.
+
+## Tried and left out
+
+- Finding things and people that buildings hide, as is done for the city itself: saves a few percent at most.
+- Simpler models when fewer pixels are drawn: saves next to nothing.
+- Dust in the sunlight of the halls: from the middle of a hall the beams overlap to a haze.
+- A thread for building the city: scenes must not have threads of their own, and building has become fast enough.
 
 ## Blocked
 
