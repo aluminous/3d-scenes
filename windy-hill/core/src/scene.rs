@@ -3,6 +3,7 @@
 use crate::atlas::{Atlas, FRAME_SLOT};
 use crate::camera::*;
 use crate::crops::Crops;
+use crate::crowns::Crown;
 use crate::flight::{gulls, Flocks, GULLS};
 use crate::flowers::{Flowers, KINDS};
 use crate::gpu::*;
@@ -177,11 +178,14 @@ impl List {
         for (herds, draws) in [
             (&stage.quarry.rocks, &mut list.rocks),
             (&stage.trunks, &mut list.trunks),
-            (&stage.leaves, &mut list.leaves),
+            (&stage.shrubs, &mut list.leaves),
         ] {
             for herd in herds {
                 herd.pick(sight, out, draws);
             }
+        }
+        for crown in &stage.crowns {
+            crown.herd(sight.grain > 0.).pick(sight, out, &mut list.leaves);
         }
         for (i, (thing, part)) in stage.things.iter().enumerate() {
             if (sight.seen)(out[i].place(), thing.reach) {
@@ -503,9 +507,9 @@ impl Scene {
             self.breathe(&mut frame);
             let at = u64::from(BETWEEN) * FRAME_SLOT;
             self.gpu.queue.write_buffer(&self.frames, at, bytemuck::bytes_of(&frame));
-            let away = |c: &&[V3; 2]| hypot((c[0][0] + c[1][0]) / 2. - x, (c[0][2] + c[1][2]) / 2. - z);
+            let away = |c: &&Crown| hypot(c.middle()[0] - x, c.middle()[2] - z);
             let crown = self.stage.crowns.iter().min_by(|a, b| away(a).total_cmp(&away(b)));
-            let crown = crown.filter(|c| away(c) < 60.).copied();
+            let crown = crown.filter(|c| away(c) < 60.).map(|c| c.bounds);
             let ahead = self.eye().ahead;
             let middle = [x + ahead[0] * 8., z + ahead[2] * 8.];
             self.petals.step(&self.gpu, &mut encoder, time, (&self.atlas.frame, at as u32), middle, crown);
@@ -586,6 +590,10 @@ impl Scene {
         let mist = if self.effort.extras { palette.mist * (1.25 - air.wind * 0.8) } else { 0. };
         let lamps = if self.effort.extras { sstep(0.08, 0.18, palette.night) } else { 0. };
         frame.mist = [mist, lamps, 0., 0.].map(|v| v as f32);
+
+        for crown in &mut self.stage.crowns {
+            crown.sort(&self.gpu, &self.stage.index, from, palette.dir);
+        }
 
         // everything that stands about, for every pass one after the other
         let mut copies: Vec<Copied> = Vec::with_capacity(1024);

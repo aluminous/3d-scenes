@@ -2,6 +2,7 @@
 
 use crate::country::{country, PLANT};
 use crate::craft::{things, Thing};
+use crate::crowns::Crown;
 use crate::flowers::{self, Flower, KINDS};
 use crate::geometry::{oak, shrub, Mesh};
 use crate::gpu::*;
@@ -18,9 +19,9 @@ use wgpu::*;
 pub struct Stage {
     pub quarry: Quarry,
     pub trunks: Vec<Herd>,
-    pub leaves: Vec<Herd>,
-    /// A box round the leaves of each tree: its lower, then its upper corner.
-    pub crowns: Vec<[V3; 2]>,
+    /// The leaves of the trees, and shrubs.
+    pub crowns: Vec<Crown>,
+    pub shrubs: Vec<Herd>,
     pub things: Vec<(Thing, Part)>,
     /// Corners of foliage and things made by hand, and of trunks.
     pub full: Buffer,
@@ -72,7 +73,7 @@ impl Stage {
         let mut index = Vec::new();
         let (mut full, mut wood) = (Heap::default(), Heap::default());
 
-        let (mut trunks, mut leaves, mut crowns, mut hang) = (Vec::new(), Vec::new(), Vec::new(), None);
+        let (mut trunks, mut crowns, mut shrubs, mut hang) = (Vec::new(), Vec::new(), Vec::new(), None);
         for t in &world.places.trees {
             let oak = oak(t.seed, &t.shape);
             let at = [t.x, world.land.height(t.x, t.z) + t.up, t.z];
@@ -84,17 +85,20 @@ impl Stage {
             if let Some(ropes) = oak.hang {
                 hang = Some(ropes.map(across));
             }
-            let mut crown = [[1e9; 3], [-1e9; 3]];
-            for p in oak.leaf.data.chunks_exact(10) {
-                widen(&mut crown, across([p[0], p[1], p[2]].map(f64::from)));
-            }
-            crowns.push(crown);
             trunks.push(Herd::new(vec![wood.add(&oak.wood, 8, &mut index)], reach(&oak.wood, 8), vec![copy]));
-            leaves.push(Herd::new(vec![full.add(&oak.leaf, 10, &mut index)], reach(&oak.leaf, 10), vec![copy]));
+            let part = full.add(&oak.leaf, 10, &mut index);
+            let again = Part { index: part.index.end..part.index.end + oak.leaf.index.len() as u32, ..part };
+            index.extend(&oak.leaf.index);
+            let herds = [part, again].map(|part| {
+                let first = part.index.start;
+                (Herd::new(vec![part], reach(&oak.leaf, 10), vec![copy]), first)
+            });
+            // four corners to a cluster
+            let clusters = oak.leaf.data.chunks_exact(40).map(|p| across([p[0], p[1], p[2]].map(f64::from)));
+            crowns.push(Crown::new(clusters.collect(), herds));
         }
         let mut rng = Rng::new(77);
-        let shrubs = [0, 1, 2].map(|kind| shrub(&mut rng, kind));
-        for (kind, mesh) in shrubs.iter().enumerate() {
+        for (kind, mesh) in [0, 1, 2].map(|kind| shrub(&mut rng, kind)).iter().enumerate() {
             let copies = world.places.bushes.iter().filter(|b| b.kind == kind).map(|b| {
                 let y = b.y.unwrap_or_else(|| world.land.height(b.x, b.z) - 0.05 * b.size);
                 let own = [rng.next(), rng.next(), b.blossom, 0.].map(|v| v as f32);
@@ -103,7 +107,7 @@ impl Stage {
             let copies: Vec<_> = copies.collect();
             if !copies.is_empty() {
                 let herd = Herd::new(vec![full.add(mesh, 10, &mut index)], reach(mesh, 10), copies);
-                leaves.push(herd.least(1.5));
+                shrubs.push(herd.least(1.5));
             }
         }
         let things = things(&world.land, hang).into_iter().map(|t| {
@@ -133,8 +137,8 @@ impl Stage {
         Self {
             quarry: Quarry::new(gpu, layouts, frame, world, fine),
             trunks,
-            leaves,
             crowns,
+            shrubs,
             things,
             full: gpu.filled("foliage and things", corners, &full.data),
             wood: gpu.filled("trunks", corners, &wood.data),
