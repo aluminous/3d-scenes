@@ -2,12 +2,13 @@
 use crate::{
     city::Site,
     clocks::Clocks,
-    engine::{Engine, Page},
+    engine::{Engine, Page, Tools},
     grove::Table,
     math::*,
     plan::*,
     sheets::*,
     traffic::*,
+    underway::Underway,
 };
 
 /// Seconds it takes to draw a sheet, and to rub it out.
@@ -154,12 +155,16 @@ fn progress(clock: f64) -> f64 {
 impl Stage {
     /// Builds the city, which takes a moment. `calm` shows finished sheets that change only when asked to.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, sheet: usize, calm: bool) -> Self {
-        let mut site = Site::new(7);
-        let mut table = Table::new(&site.b.plots, &site.b.r);
-        let (clocks, traffic) = (Clocks::new(&site.clocks, &mut table), site.traffic());
-        let tour = Tour::new(site); // that was the last use of the plots, which are large
+        let city = Underway::new(|| {
+            let mut site = Site::new(7);
+            let mut table = Table::new(&site.b.plots, &site.b.r);
+            let (clocks, traffic) = (Clocks::new(&site.clocks, &mut table), site.traffic());
+            (table, clocks, traffic, Tour::new(site)) // that was the last use of the plots, which are large
+        });
+        let tools = Tools::new(device, queue, format);
+        let (table, clocks, traffic, tour) = city.done();
         let mut stage = Stage {
-            engine: Engine::new(device, queue, format, table),
+            engine: Engine::new(tools, table),
             tour,
             traffic,
             moment: Moment::default(),

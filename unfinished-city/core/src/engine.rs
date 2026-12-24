@@ -2,7 +2,7 @@
 //! The city is a tile that repeats, so one can fly for ever.
 use crate::{
     flocks::Flocks, gather::*, gpu::*, grove::*, lens::*, materials, math::*, plan::P, sheets::Camera, sunlight::Sunlight, traffic::*,
-    veil::*,
+    underway::Underway, veil::*,
 };
 use bytemuck::{Pod, Zeroable};
 use std::sync::{
@@ -191,6 +191,21 @@ struct Pipelines {
     page: RenderPipeline,
 }
 
+/// What there is before the city: the pencil box, and how every pass draws, which a graphics card takes its time to get ready.
+pub struct Tools {
+    gpu: Gpu,
+    /// What every pass knows, the table of the city, and a picture with a way to look at it.
+    see_all: BindGroupLayout,
+    rows: BindGroupLayout,
+    green: BindGroupLayout,
+    layouts: Layouts,
+    pipelines: Pipelines,
+    sunlight: Sunlight,
+    /// Strokes, signs, paper, the crowd and the leaves; and haze.
+    pictures: [Underway<materials::Picture>; 5],
+    haze: Underway<Vec<u8>>,
+}
+
 /// A question to the graphics card: how far away is everything in this view? Nothing waits for the answer; it comes a frame or two
 /// later.
 struct Asked {
@@ -241,9 +256,11 @@ pub struct Engine {
     veil: Option<Veil>,
 }
 
-impl Engine {
-    /// `format`: of the pictures that it will draw to.
-    pub fn new(device: Device, queue: Queue, format: TextureFormat, table: Table) -> Self {
+impl Tools {
+    /// `format`: of the pictures that will be drawn to.
+    pub fn new(device: Device, queue: Queue, format: TextureFormat) -> Self {
+        let pictures = [materials::strokes, materials::signs, materials::paper, materials::crowd, materials::leaves].map(Underway::new);
+        let haze = Underway::new(materials::haze);
         let gpu = Gpu { device, queue };
         let rgba = TextureFormat::Rgba8Unorm;
         let see_all = gpu.layout(&[Slot::Uniform]);
@@ -354,26 +371,35 @@ impl Engine {
             people: ink("people", &people_code, "crowd_itself", "figure", &[GROUPS], &layouts.people, &ahead_of_others()),
             page: whole("page", PAGE, "draw", &layouts.page, format),
         };
+        let sunlight = Sunlight::new(&gpu, &rows);
+        Tools { gpu, see_all, rows, green, layouts, pipelines, sunlight, pictures, haze }
+    }
+}
 
+impl Engine {
+    pub fn new(tools: Tools, table: Table) -> Self {
+        let Tools { gpu, see_all, rows, green, layouts, pipelines, sunlight, pictures, haze } = tools;
+        let rows_of_city = gpu.filled(BufferUsages::STORAGE, bytemuck::cast_slice(&table.rows));
+        drop(table.rows); // room for the pictures
+        let rgba = TextureFormat::Rgba8Unorm;
+        let [strokes, signs, paper, crowd, leaves] = pictures.map(Underway::done);
         let materials = Materials {
-            pencil: gpu.picture(materials::strokes(), rgba, false),
-            signs: gpu.picture(materials::signs(), TextureFormat::R8Unorm, true),
-            paper: gpu.picture(materials::paper(), rgba, false),
-            noise: gpu.volume(materials::HAZE, &materials::haze()),
-            crowd: gpu.picture(materials::crowd(), rgba, true),
+            pencil: gpu.picture(strokes, rgba, false),
+            signs: gpu.picture(signs, TextureFormat::R8Unorm, true),
+            paper: gpu.picture(paper, rgba, false),
+            noise: gpu.volume(materials::HAZE, &haze.done()),
+            crowd: gpu.picture(crowd, rgba, true),
             tiled: gpu.sampler(AddressMode::Repeat, false, None),
             soft: gpu.sampler(AddressMode::ClampToEdge, true, None),
             nearer: gpu.sampler(AddressMode::ClampToEdge, false, Some(CompareFunction::LessEqual)),
         };
-        let leaves = gpu.picture(materials::leaves(), rgba, true);
+        let leaves = gpu.picture(leaves, rgba, true);
         let see_green = gpu.bind(&green, vec![BindingResource::TextureView(&leaves), BindingResource::Sampler(&materials.soft)]);
 
-        let sunlight = Sunlight::new(&gpu, &rows);
         let fleet = Fleet::new(&gpu, &rows);
         let most = fleet.models.iter().map(|m| m.strokes[1] as usize).fold(WINGS.max(MANY), usize::max) as u16;
         // each half of a face begins with a corner of its own, which tells the two apart
         let quads: Vec<u16> = (0..most).flat_map(|i| [0, 1, 2, 2, 3, 0].map(|k| i * 4 + k)).collect();
-        let rows_of_city = gpu.filled(BufferUsages::STORAGE, bytemuck::cast_slice(&table.rows));
         let city = gpu.bind(&rows, vec![rows_of_city.as_entire_binding()]);
         let flocks = Flocks::new(&gpu, &see_all, FLOCK, &rows_of_city);
         let frame = gpu.buffer(BufferUsages::UNIFORM | BufferUsages::COPY_DST, size_of::<Frame>() as u64);
