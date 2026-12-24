@@ -21,7 +21,7 @@ mod android {
         /// Safety: `env` and `surface` are this thread's JNIEnv and a live android.view.Surface.
         pub unsafe fn new(env: *mut c_void, surface: *mut c_void, width: u32, height: u32, density: f32) -> Option<Self> {
             let raw = ANativeWindow_fromSurface(env, surface);
-            (!raw.is_null()).then_some(Window { raw, width, height, density })
+            (!raw.is_null()).then(|| Window { raw, width, height, density })
         }
         /// Tells the display how often a new picture comes, so it can slow down too.
         pub fn rate(&self, fps: f32) { unsafe { ANativeWindow_setFrameRate(self.raw, fps, 0); } }

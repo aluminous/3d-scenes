@@ -26,7 +26,9 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 ## Done
 - `INTERFACE.md`: three calls, one struct of inputs.
 - The adapter, the drawing thread with its tests, the picker, the scene page, one wallpaper service per scene, and the build.
-- Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), the resources and Java against Android's own framework.
+- Fixed after the archipelago session read the code: a lost graphics device or a late graphics error now makes the scene again instead of ending the app, and one that keeps failing is tried ever more rarely; a lost surface is replaced; a null window is no longer released; `CARGO_TARGET_DIR` works.
+- Low detail draws the archipelago's clouds every other frame.
+- Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), a scene that causes a graphics error, the resources and Java against Android's own framework.
 
 - The archipelago is in, and draws on a computer through the same calls the app makes.
 

@@ -127,6 +127,17 @@ fn a_lost_device_and_short_memory_load_it_again() {
     ANSWER.store(LOST, SeqCst);
     wait(150);
     assert_eq!(LOADS.load(SeqCst), 2);
+    wait(50);
+    for _ in 0..3 { ANSWER.store(LOST, SeqCst); wait(150); }
+    assert_eq!(LOADS.load(SeqCst), 2, "one that keeps failing gets a pause");
+    drop(p);
+    while OPEN.load(SeqCst) != 0 { wait(5); }
+    ANSWER.store(DRAWN, SeqCst);
+    LOADS.store(1, SeqCst);
+    let p = Player::start([0.0; 3], CString::default(), || Ok(&PRETEND));
+    p.show(true);
+    p.window(window(50));
+    wait(100);
     p.trim();
     wait(50);
     assert_eq!((LOADS.load(SeqCst), OPEN.load(SeqCst)), (2, 1), "kept while shown");

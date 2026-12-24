@@ -6,7 +6,7 @@ pub use abi::Input;
 
 use abi::*;
 use std::ffi::{c_char, c_void, CStr};
-use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Once};
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc, OnceLock};
 use wgpu::*;
 
 /// The three calls of INTERFACE.md.
@@ -24,7 +24,7 @@ pub trait Core: Sized {
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
 #[allow(dead_code)] // a phone uses one, a computer the other
-enum Target { Window(Surface<'static>, SurfaceConfiguration), Hidden(Texture) }
+enum Target { Window(Surface<'static>, SurfaceConfiguration, *mut c_void), Hidden(Texture) }
 
 #[allow(dead_code)]
 pub struct Stage<C: Core> {
@@ -38,6 +38,12 @@ pub struct Stage<C: Core> {
     lost: Arc<AtomicBool>,
 }
 
+static CRASH: OnceLock<String> = OnceLock::new();
+/// Notes what went wrong, for the log and for the app to show next time.
+fn trouble(s: &str) {
+    log(s);
+    if let Some(file) = CRASH.get() { let _ = std::fs::write(file, s); }
+}
 fn log(s: &str) {
     #[cfg(target_os = "android")]
     {
@@ -69,6 +75,9 @@ impl<C: Core> Stage<C> {
         let lost = Arc::new(AtomicBool::new(false));
         let l = lost.clone();
         device.set_device_lost_callback(move |why, text| if why != DeviceLostReason::Destroyed { l.store(true, Ordering::Relaxed); log(&format!("graphics device lost: {why:?} {text}")) });
+        // Left alone, wgpu ends the app at the first late error, such as no memory left. Making the scene again gives it another chance.
+        let l = lost.clone();
+        device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
         Some(Stage { core: None, target: None, seen: [0; 2], device, queue, adapter, instance, lost })
     }
 
@@ -96,7 +105,7 @@ impl<C: Core> Stage<C> {
         config.format = FORMAT;
         config.present_mode = PresentMode::Fifo;
         surface.configure(&self.device, &config);
-        Some(Target::Window(surface, config))
+        Some(Target::Window(surface, config, window))
     }
     #[cfg(not(target_os = "android"))]
     fn target(&self, _: *mut c_void, width: u32, height: u32) -> Option<Target> { Some(Target::Hidden(self.texture(width, height))) }
@@ -105,7 +114,7 @@ impl<C: Core> Stage<C> {
         let Some(target) = self.target(window, width, height) else { return };
         let (view, shown) = match &target {
             Target::Hidden(t) => (t.create_view(&Default::default()), None),
-            Target::Window(s, _) => match s.get_current_texture() {
+            Target::Window(s, ..) => match s.get_current_texture() {
                 CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => (t.texture.create_view(&Default::default()), Some(t)),
                 _ => return,
             },
@@ -118,8 +127,11 @@ impl<C: Core> Stage<C> {
         });
         self.queue.submit([e.finish()]);
         if let Some(t) = shown { self.queue.present(t); }
-        let _ = self.device.poll(PollType::Wait { submission_index: None, timeout: None });
+        self.finish();
     }
+
+    /// Waits for the graphics chip. Polling a lost device would end the app.
+    fn finish(&self) { if !self.lost.load(Ordering::Relaxed) { let _ = self.device.poll(PollType::Wait { submission_index: None, timeout: None }); } }
 
     pub fn attach(&mut self, window: *mut c_void, width: u32, height: u32, density: f32, quality: u32) -> bool {
         self.target = None;
@@ -132,7 +144,7 @@ impl<C: Core> Stage<C> {
     }
 
     pub fn detach(&mut self) {
-        let _ = self.device.poll(PollType::Wait { submission_index: None, timeout: None });
+        self.finish();
         self.target = None;
     }
 
@@ -141,12 +153,19 @@ impl<C: Core> Stage<C> {
         let (Some(core), Some(target)) = (&mut self.core, &self.target) else { return SKIPPED };
         match target {
             Target::Hidden(t) => core.frame(&t.create_view(&Default::default()), input),
-            Target::Window(s, config) => match s.get_current_texture() {
+            Target::Window(s, config, window) => match s.get_current_texture() {
                 CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => { core.frame(&t.texture.create_view(&Default::default()), input); self.queue.present(t); }
-                CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => { s.configure(&self.device, config); return SKIPPED; }
+                CurrentSurfaceTexture::Outdated => { s.configure(&self.device, config); return SKIPPED; }
+                CurrentSurfaceTexture::Lost => {
+                    let (window, width, height) = (*window, config.width, config.height);
+                    self.target = None; // the window takes a new surface only once the old one is gone
+                    self.target = self.target(window, width, height);
+                    return SKIPPED;
+                }
                 _ => return SKIPPED,
             },
         }
+        if self.lost.load(Ordering::Relaxed) { return LOST; }
         let _ = self.device.poll(PollType::Poll);
         DRAWN
     }
@@ -171,10 +190,8 @@ pub mod c {
     use super::*;
     unsafe fn stage<'a, C: Core>(p: *mut c_void) -> &'a mut Stage<C> { &mut *(p as *mut Stage<C>) }
     pub unsafe extern "C" fn open<C: Core>(crash: *const c_char) -> *mut c_void {
-        static HOOK: Once = Once::new();
-        if !crash.is_null() {
-            let file = CStr::from_ptr(crash).to_string_lossy().into_owned();
-            HOOK.call_once(|| std::panic::set_hook(Box::new(move |p| { log(&p.to_string()); let _ = std::fs::write(&file, p.to_string()); })));
+        if !crash.is_null() && CRASH.set(CStr::from_ptr(crash).to_string_lossy().into_owned()).is_ok() {
+            std::panic::set_hook(Box::new(|p| trouble(&p.to_string())));
         }
         Stage::<C>::open().map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)) as _)
     }

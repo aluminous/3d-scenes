@@ -115,7 +115,8 @@ struct Attached { id: u64, window: Arc<Window>, quality: u32, fps: f32 }
 fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
     let mut scene: Option<Scene> = None;
     let mut on: Option<Attached> = None;
-    let mut failures = 0;
+    let (mut failures, mut drawn) = (0u32, 0u32); // drawn: frames since the scene was made
+    let pause = |failures: u32| Duration::from_secs(if failures < 2 { 0 } else { 1 << failures.min(6) });
     let (mut last, mut next) = (None::<Instant>, Instant::now()); // last: when the frame before was drawn, none if out of sight since
     let release = |scene: &Option<Scene>, on: &mut Option<Attached>| {
         if let Some(old) = on.take() {
@@ -162,11 +163,12 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
                 if x.ready { scene = Some(x); }
             }
             s = shared.lock();
-            if scene.is_some() { s.problem = None; next = Instant::now(); }
+            drawn = 0;
+            if scene.is_some() { next = Instant::now(); }
             else {
                 failures += 1;
                 s.problem = Some("The graphics device did not start.".into());
-                next = Instant::now() + Duration::from_secs(1 << failures.min(6));
+                next = Instant::now() + pause(failures.max(2));
             }
             last = None;
             continue;
@@ -191,10 +193,15 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
         let o = on.as_mut().unwrap();
         if o.fps != look.fps { o.fps = look.fps; o.window.rate(look.fps); }
         let answer = unsafe { (api.frame)(p, &input) };
-        if answer == LOST { release(&scene, &mut on); scene = None; }
+        if answer == LOST { release(&scene, &mut on); scene = None; failures += 1; }
         let step = Duration::from_secs_f32(1.0 / look.fps.clamp(1.0, 240.0));
-        next = if answer == DRAWN { (next + step).max(Instant::now().checked_sub(step).unwrap_or(now)) } else { Instant::now() + Duration::from_millis(30) };
+        next = if answer == DRAWN { (next + step).max(Instant::now().checked_sub(step).unwrap_or(now)) } else { Instant::now() + Duration::from_millis(30) + if answer == LOST { pause(failures) } else { Duration::ZERO } };
         s = shared.lock();
-        if answer == DRAWN { failures = 0; s.frames += 1; }
+        if answer == DRAWN {
+            s.frames += 1;
+            drawn = drawn.saturating_add(1);
+            if drawn == 1 { s.problem = None; }
+            if drawn == 300 { failures = 0; } // it lasts; one that keeps failing is tried ever more rarely
+        }
     }
 }

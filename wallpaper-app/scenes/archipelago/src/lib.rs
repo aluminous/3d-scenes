@@ -23,6 +23,7 @@ impl Core for Archipelago {
     fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) {
         let d = density as f64;
         self.0.set_level(quality as usize);
+        self.0.thrift = quality == 0; // clouds every other frame: a little softer while things move, and much less work
         self.0.resize(width as f64 / d, height as f64 / d, d).into()
     }
     fn frame(&mut self, target: &wgpu::TextureView, i: &Input) {

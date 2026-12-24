@@ -103,9 +103,10 @@ env = {**os.environ, f"CARGO_TARGET_{T}_LINKER": str(clang), f"CC_{target.replac
        f"CARGO_TARGET_{T}_RUSTFLAGS": "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,defs -C link-arg=-Wl,--build-id"}
 profile = "quick" if "--quick" in flags else "release"
 libs = []
+built = Path(os.environ.get("CARGO_TARGET_DIR", "target")) # a relative one counts from where cargo runs
 for crate in ["shell"] + [c for _, _, c in scenes]:
     run("cargo", "build", "--target", target, "--profile", profile, "-p", crate, "--lib", cwd=APP, env=env)
-    libs.append(APP / f"target/{target}/{profile}/lib{crate.replace('-', '_')}.so")
+    libs.append(APP / built / f"{target}/{profile}/lib{crate.replace('-', '_')}.so")
 
 # ---- all in one file; libraries go in uncompressed, so Android runs them in place
 with zipfile.ZipFile(bare, "a", zipfile.ZIP_DEFLATED) as z:
