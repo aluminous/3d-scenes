@@ -30,6 +30,14 @@ pub struct MeshDef {
     pub fade: f32,
 }
 
+impl MeshDef {
+    /// Where the bounding ball ends up, and how large it is there.
+    fn ball(&self, m: &Affine3A) -> (Vec3, f32) {
+        let s = [m.x_axis, m.y_axis, m.z_axis].iter().map(|v| v.length()).fold(0.0, f32::max);
+        (m.transform_point3(self.c), self.r * s)
+    }
+}
+
 /// Apparent size of a blade (its size over distance) that no longer needs its shape.
 const GRAIN: f32 = 0.004;
 
@@ -51,7 +59,7 @@ impl Bank {
         self.fi = vec![];
     }
     pub fn hard(&mut self, lods: Vec<HMesh>) -> u32 {
-        let (c, r) = bounds(lods[0].v.iter().map(|v| v.pos));
+        let (c, r) = bounds(lods.iter().flat_map(|m| m.v.iter().map(|v| v.pos)));
         let mut out = vec![];
         for m in &lods {
             out.push(Lod { first: self.hi.len() as u32, count: m.i.len() as u32, base: self.hv.len() as i32 });
@@ -62,10 +70,10 @@ impl Bank {
         self.defs.push(MeshDef { kind: Kind::Hard, lods: out, c, r, tall, steps: [0.50, 0.155, 0.0], fade: 0.0 });
         self.defs.len() as u32 - 1
     }
-    /// All four detail levels of a plant, or three from the second finest on; other
-    /// things have one. `keep` scales how large it must look to keep its detail.
+    /// The detail levels of a plant: all four, or only the coarser three or two.
+    /// Other things have one. `keep` scales how large it must look to keep its detail.
     pub fn leaf(&mut self, lods: Vec<FMesh>, keep: f32, fade: f32) -> u32 {
-        let (c, r) = bounds(lods[0].v.iter().map(|v| v.pos));
+        let (c, r) = bounds(lods.iter().flat_map(|m| m.v.iter().map(|v| v.pos)));
         let mut out = vec![];
         for m in &lods {
             out.push(Lod { first: self.fi.len() as u32, count: m.i.len() as u32, base: self.fv.len() as i32 });
@@ -77,7 +85,8 @@ impl Bank {
         let far = lods.iter().rev().nth(1).and_then(FMesh::grain).map_or(0.0, |g| GRAIN * r / g);
         let steps = match lods.len() {
             4 => [0.50 / keep, 0.155 / keep, far],
-            3 => [0.81 / keep, far * 0.62, 0.0],
+            3 => [0.28 / keep, far * 0.75, 0.0],
+            2 => [far * 0.75, 0.0, 0.0],
             _ => [0.0; 3],
         };
         self.defs.push(MeshDef { kind: Kind::Leaf, lods: out, c, r, tall, steps, fade });
@@ -120,6 +129,8 @@ pub struct Obj {
     pub inst: u32,
     pub c: Vec3,
     pub r: f32,
+    /// How far wind may carry its parts out of that ball.
+    pub sway: f32,
     pub cast: bool,
     pub show: bool,
 }
@@ -238,18 +249,17 @@ pub struct World {
 impl World {
     pub fn place(&mut self, mesh: u32, m: &Affine3A, a: [f32; 4], b: [f32; 4]) -> usize {
         let d = &self.bank.defs[mesh as usize];
-        let c = m.transform_point3(d.c);
-        let s = [m.x_axis, m.y_axis, m.z_axis].iter().map(|v| v.length()).fold(0.0, f32::max);
+        let (c, r) = d.ball(m);
+        let sway = if d.kind == Kind::Leaf { a[1] + 0.15 * a[2] } else { 0.0 };
         let inst = self.insts.len() as u32;
         self.insts.push(Inst::new(m, a, b));
-        self.objs.push(Obj { mesh, inst, c, r: d.r * s, cast: true, show: true });
+        self.objs.push(Obj { mesh, inst, c, r, sway, cast: true, show: true });
         self.objs.len() - 1
     }
-    /// Move an object; returns nothing but keeps bounds in step.
+    /// Move an object and its bounds.
     pub fn move_to(&mut self, obj: usize, m: &Affine3A) {
-        let o = self.objs[obj];
-        let d = &self.bank.defs[o.mesh as usize];
-        self.objs[obj].c = m.transform_point3(d.c);
+        let o = &mut self.objs[obj];
+        (o.c, o.r) = self.bank.defs[o.mesh as usize].ball(m);
         self.insts[o.inst as usize].set(m);
     }
 }

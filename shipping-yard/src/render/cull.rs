@@ -161,20 +161,21 @@ impl Sorter {
                 continue;
             }
             let d = &defs[o.mesh as usize];
+            let r = o.r + o.sway;
             let k = match &view {
                 View::Eye(blind) => {
-                    if !eye.sees(o.c, o.r) || blind.hides(o.c, o.r) {
+                    if !eye.sees(o.c, r) || blind.hides(o.c, r) {
                         continue;
                     }
                     1.0
                 }
                 View::Sun(s) => {
-                    if !o.cast || o.r < s.least.0 || d.tall * o.r < s.least.1 * d.r || !s.slab.sees(o.c, o.r) {
+                    if !o.cast || o.r < s.least.0 || d.tall * o.r < s.least.1 * d.r || !s.slab.sees(o.c, r) {
                         continue;
                     }
                     // follow the shadow down to the ground
-                    let path = s.slab.away * ((o.c.y + o.r + 0.5) / (-s.slab.away.y).max(0.02));
-                    if s.in_view && !eye.meets(o.c, o.r + 0.3, path) {
+                    let path = s.slab.away * ((o.c.y + r + 0.5) / (-s.slab.away.y).max(0.02));
+                    if s.in_view && !eye.meets(o.c, r + 0.1, path) {
                         continue;
                     }
                     s.detail

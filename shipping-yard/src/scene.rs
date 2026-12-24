@@ -235,8 +235,10 @@ impl Builder {
         let mut todo = species();
         let total = todo.len();
         todo.reverse();
+        let mut w = World::default();
+        Flora::make_room(&mut w.bank, light);
         Self {
-            w: World::default(),
+            w,
             fl: Flora::default(),
             todo,
             total,
@@ -293,7 +295,7 @@ impl Builder {
         let poses = |n: &str| self.fl.all(n).to_vec();
         let leaf_mesh = {
             let mut g = crate::mesh::FMesh::default();
-            let l = crate::mesh::Leaf { len: 0.075, width: 0.034, fold: 0.25, droop: 0.5, twist: 0.3, rows: 3, shape: crate::mesh::Shape::Oval };
+            let l = crate::mesh::Leaf { len: 0.075, width: 0.034, fold: 0.25, droop: 0.25, twist: 0.3, rows: 3, shape: crate::mesh::Shape::Oval };
             let w = crate::grow::wind(0.0, 0.0, 0.0, 0.0);
             g.leaf(vec3(-0.035, 0.0, 0.0), Vec3::X, Vec3::Y, &l, w, w, crate::grow::tint(0.8, 1.0, crate::grow::m::DRY, 0.0), None);
             self.w.bank.leaf(vec![g], 1.0, 0.002)

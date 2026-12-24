@@ -10,9 +10,17 @@ pub struct Species {
     pub name: &'static str,
     keep: f32,
     fade: f32,
-    /// Animals look the same at every detail level.
-    animal: bool,
+    sort: Sort,
     make: Box<dyn Fn(usize) -> FMesh>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sort {
+    Plant,
+    /// Its crown stays well above the visitor.
+    Tree,
+    /// Looks the same at every detail level.
+    Animal,
 }
 
 impl Species {
@@ -54,21 +62,37 @@ impl Species {
     }
 }
 
+/// Leaf vertices and indices of the whole list, full and light.
+const ROOM: [(usize, usize); 2] = [(2_260_000, 5_020_000), (570_000, 1_070_000)];
+
 #[derive(Default)]
 pub struct Flora {
     ids: HashMap<&'static str, Vec<u32>>,
 }
 
 impl Flora {
-    /// Build a species at four detail levels; `light` leaves out the finest.
+    /// Ask for the memory once: growing the arrays bit by bit would need up to
+    /// twice as much, and web pages never give memory back.
+    pub fn make_room(bank: &mut Bank, light: bool) {
+        let (v, i) = ROOM[light as usize];
+        bank.fv.reserve_exact(v);
+        bank.fi.reserve_exact(i);
+    }
+    /// Build a species at four detail levels; `light` leaves out the finest, and
+    /// of trees also the next.
     pub fn add(&mut self, bank: &mut Bank, s: &Species, light: bool) {
-        let lods = if s.animal {
-            vec![(s.make)(0)]
-        } else {
-            let (mid, low) = ((s.make)(1).flat(), (s.make)(2).flat());
+        let mut lods = vec![];
+        if !light || s.sort == Sort::Animal {
+            lods.push((s.make)(0));
+        }
+        if s.sort != Sort::Animal {
+            if !light || s.sort == Sort::Plant {
+                lods.push((s.make)(1).flat());
+            }
+            let low = (s.make)(2).flat();
             let far = low.far();
-            if light { vec![mid, low, far] } else { vec![(s.make)(0), mid, low, far] }
-        };
+            lods.extend([low, far]);
+        }
         let id = bank.leaf(lods, s.keep, s.fade);
         self.ids.entry(s.name).or_default().push(id);
     }
@@ -105,7 +129,8 @@ pub fn tree_kinds() -> Vec<(&'static str, u64, Tree)> {
 pub fn species() -> Vec<Species> {
     let mut v: Vec<Species> = vec![];
     fn sp(v: &mut Vec<Species>, name: &'static str, keep: f32, fade: f32, make: impl Fn(usize) -> FMesh + 'static) {
-        v.push(Species { name, keep, fade, animal: false, make: Box::new(make) });
+        let sort = if ["rain", "fig", "slim", "fartree"].contains(&name) { Sort::Tree } else { Sort::Plant };
+        v.push(Species { name, keep, fade, sort, make: Box::new(make) });
     }
     let leaf = |len: f32, width: f32, droop: f32, rows: usize, shape: Shape| Leaf { len, width, fold: 0.24, droop, twist: 0.0, rows, shape };
 
@@ -141,30 +166,30 @@ pub fn species() -> Vec<Species> {
         sp(&mut v, "taro", 1.0, 0.008, move |q| taro(s, q));
         sp(&mut v, "monstera", 1.0, 0.008, move |q| monstera(s, q));
     }
-    let nest = Rosette { n: 26, len: 0.68, width: 0.125, el: (1.40, 0.30), droop: 0.95, fold: 0.22, mat: m::NEST, heart: None, shape: Shape::Strap, base_r: 0.05 };
+    let nest = Rosette { n: 26, len: 0.68, width: 0.125, el: (1.40, 0.30), droop: 0.75, fold: 0.22, mat: m::NEST, heart: None, shape: Shape::Strap, base_r: 0.05 };
     sp(&mut v, "nest", 1.0, 0.009, move |q| rosette(3, &nest, q));
     sp(&mut v, "nest", 1.0, 0.009, move |q| rosette(12, &Rosette { n: 20, len: 0.5, ..nest }, q));
-    let brom = Rosette { n: 24, len: 0.36, width: 0.046, el: (1.35, 0.35), droop: 0.95, fold: 0.42, mat: m::SHRUB, heart: Some((m::CORDYLINE, 8)), shape: Shape::Strap, base_r: 0.03 };
+    let brom = Rosette { n: 24, len: 0.36, width: 0.046, el: (1.35, 0.35), droop: 0.75, fold: 0.42, mat: m::SHRUB, heart: Some((m::CORDYLINE, 8)), shape: Shape::Strap, base_r: 0.03 };
     sp(&mut v, "bromeliad", 1.0, 0.010, move |q| rosette(5, &brom, q));
-    let spider = Rosette { n: 46, len: 0.46, width: 0.020, el: (1.48, 0.45), droop: 1.7, fold: 0.35, mat: m::GRASS, heart: None, shape: Shape::Lance, base_r: 0.04 };
+    let spider = Rosette { n: 46, len: 0.46, width: 0.020, el: (1.48, 0.45), droop: 1.35, fold: 0.35, mat: m::GRASS, heart: None, shape: Shape::Lance, base_r: 0.04 };
     sp(&mut v, "spider", 1.0, 0.010, move |q| rosette(8, &spider, q));
 
     // shrubs
-    let bush = Shrub { h: 0.92, spread: 1.0, stems: 17, shoots: 7, leaves: 15, leaf: leaf(0.088, 0.052, 0.3, 2, Shape::Oval), mat: m::SHRUB, flower: None, hue: (0.30, 0.85) };
+    let bush = Shrub { h: 0.92, spread: 1.0, stems: 17, shoots: 7, leaves: 15, leaf: leaf(0.088, 0.052, 0.09, 2, Shape::Oval), mat: m::SHRUB, flower: None, hue: (0.30, 0.85) };
     sp(&mut v, "bush", 1.0, 0.008, move |q| shrub(3, &bush, q));
     sp(&mut v, "bush", 1.0, 0.008, move |q| shrub(17, &Shrub { h: 0.68, stems: 15, hue: (0.5, 1.0), ..bush }, q));
-    let loose = Shrub { h: 1.15, spread: 0.85, stems: 8, shoots: 6, leaves: 11, leaf: leaf(0.135, 0.062, 0.5, 4, Shape::Oval), mat: m::SHRUB, flower: None, hue: (0.55, 1.0) };
+    let loose = Shrub { h: 1.15, spread: 0.85, stems: 8, shoots: 6, leaves: 11, leaf: leaf(0.135, 0.062, 0.30, 4, Shape::Oval), mat: m::SHRUB, flower: None, hue: (0.55, 1.0) };
     sp(&mut v, "loose", 1.0, 0.008, move |q| shrub(9, &loose, q));
     sp(&mut v, "loose", 1.0, 0.008, move |q| shrub(21, &Shrub { h: 1.5, stems: 9, hue: (0.25, 0.8), ..loose }, q));
-    let broad = Shrub { h: 1.65, spread: 0.8, stems: 7, shoots: 5, leaves: 9, leaf: leaf(0.215, 0.120, 0.45, 5, Shape::Oval), mat: m::MONSTERA, flower: None, hue: (0.35, 1.0) };
+    let broad = Shrub { h: 1.65, spread: 0.8, stems: 7, shoots: 5, leaves: 9, leaf: leaf(0.215, 0.120, 0.30, 5, Shape::Oval), mat: m::MONSTERA, flower: None, hue: (0.35, 1.0) };
     sp(&mut v, "broad", 1.0, 0.008, move |q| shrub(6, &broad, q));
-    let hib = Shrub { h: 1.35, spread: 0.85, stems: 9, shoots: 6, leaves: 11, leaf: leaf(0.095, 0.058, 0.4, 3, Shape::Oval), mat: m::SHRUB, flower: Some((m::BRACT, 0.55, 0.062, 5)), hue: (0.15, 0.6) };
+    let hib = Shrub { h: 1.35, spread: 0.85, stems: 9, shoots: 6, leaves: 11, leaf: leaf(0.095, 0.058, 0.20, 3, Shape::Oval), mat: m::SHRUB, flower: Some((m::BRACT, 0.55, 0.062, 5)), hue: (0.15, 0.6) };
     sp(&mut v, "hibiscus", 1.0, 0.008, move |q| shrub(4, &hib, q));
-    let jas = Shrub { h: 0.8, spread: 1.0, stems: 9, shoots: 6, leaves: 10, leaf: leaf(0.060, 0.030, 0.3, 3, Shape::Oval), mat: m::SHRUB, flower: Some((m::BLOSSOM, 0.85, 0.022, 5)), hue: (0.2, 0.8) };
+    let jas = Shrub { h: 0.8, spread: 1.0, stems: 9, shoots: 6, leaves: 10, leaf: leaf(0.060, 0.030, 0.15, 3, Shape::Oval), mat: m::SHRUB, flower: Some((m::BLOSSOM, 0.85, 0.022, 5)), hue: (0.2, 0.8) };
     sp(&mut v, "jasmine", 1.0, 0.009, move |q| shrub(11, &jas, q));
-    let cro = Shrub { h: 0.85, spread: 0.8, stems: 9, shoots: 4, leaves: 13, leaf: leaf(0.165, 0.048, 0.5, 4, Shape::Lance), mat: m::CROTON, flower: None, hue: (0.05, 0.85) };
+    let cro = Shrub { h: 0.85, spread: 0.8, stems: 9, shoots: 4, leaves: 13, leaf: leaf(0.165, 0.048, 0.30, 4, Shape::Lance), mat: m::CROTON, flower: None, hue: (0.05, 0.85) };
     sp(&mut v, "croton", 1.0, 0.009, move |q| shrub(13, &cro, q));
-    let ger = Shrub { h: 0.34, spread: 1.0, stems: 13, shoots: 4, leaves: 8, leaf: leaf(0.060, 0.054, 0.3, 2, Shape::Heart), mat: m::SHRUB, flower: Some((m::BRACT, 0.9, 0.026, 5)), hue: (0.4, 0.9) };
+    let ger = Shrub { h: 0.34, spread: 1.0, stems: 13, shoots: 4, leaves: 8, leaf: leaf(0.060, 0.054, 0.09, 2, Shape::Heart), mat: m::SHRUB, flower: Some((m::BRACT, 0.9, 0.026, 5)), hue: (0.4, 0.9) };
     sp(&mut v, "geranium", 1.0, 0.012, move |q| shrub(15, &ger, q));
     for (s, c) in [(3, 4), (7, 6)] {
         sp(&mut v, "cordyline", 1.0, 0.008, move |q| cordyline(s, c, m::CORDYLINE, q));
@@ -234,8 +259,8 @@ pub fn species() -> Vec<Species> {
     // visitors: a wing beat as a run of poses
     for k in 0..8 {
         let a = (k as f32 / 8.0 * std::f32::consts::TAU).sin();
-        v.push(Species { name: "butterfly", keep: 1.0, fade: 0.004, animal: true, make: Box::new(move |_| butterfly(0.55 + 0.75 * a)) });
-        v.push(Species { name: "bird", keep: 1.0, fade: 0.0008, animal: true, make: Box::new(move |_| bird(a)) });
+        v.push(Species { name: "butterfly", keep: 1.0, fade: 0.004, sort: Sort::Animal, make: Box::new(move |_| butterfly(0.55 + 0.75 * a)) });
+        v.push(Species { name: "bird", keep: 1.0, fade: 0.0008, sort: Sort::Animal, make: Box::new(move |_| bird(a)) });
     }
     v
 }
@@ -244,6 +269,18 @@ pub fn species() -> Vec<Species> {
 mod tests {
     use super::*;
     use glam::Vec3;
+
+    #[test]
+    fn the_room_asked_for_fits() {
+        for light in [false, true] {
+            let (mut bank, mut flora) = (Bank::default(), Flora::default());
+            species().iter().for_each(|s| flora.add(&mut bank, s, light));
+            let (v, i) = ROOM[light as usize];
+            for (have, room) in [(bank.fv.len(), v), (bank.fi.len(), i)] {
+                assert!(have + 100 < room && room < have * 26 / 25, "{have} of {room}");
+            }
+        }
+    }
 
     #[test]
     fn the_far_level_is_cheap_and_shows_as_much_leaf() {

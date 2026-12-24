@@ -2,13 +2,8 @@
 use super::*;
 use glam::Vec2;
 
-fn q3<T: Copy>(q: usize, v: [T; 3]) -> T {
-    v[q.min(2)]
-}
-
 /// Round leaf held at its centre, with veins fanning out from the stalk.
 /// `dish` curls the rim up, `notch` cuts a lily pad's slit (radians).
-#[allow(clippy::too_many_arguments)]
 fn disc(g: &mut FMesh, c: Vec3, up: Vec3, r: f32, dish: f32, notch: f32, spin: f32, w: Wind, t: Tint, q: usize, rng: &mut Rng) {
     let up = up.normalize_or(Vec3::Y);
     let s = perp(up);
@@ -71,7 +66,7 @@ pub fn pads(seed: u64, radius: f32, count: usize, flowers: usize, q: usize) -> F
             &mut rng,
         );
     }
-    for _ in 0..flowers {
+    for (_, mut rng) in kept(flowers, 1.0, &mut rng) {
         let p = rng.in_disc() * radius * 0.8;
         lotus_flower(&mut g, vec3(p.x, rng.r(0.03, 0.09), p.y), rng.r(0.07, 0.10), rng.r(0.5, 1.0), wind(0.05, 0.1, rng.f(), 0.1), q, &mut rng);
     }
@@ -86,7 +81,7 @@ fn lotus_flower(g: &mut FMesh, c: Vec3, size: f32, open: f32, w: Wind, q: usize,
         for i in 0..n {
             let a = (i as f32 + 0.5 * k as f32) / n as f32 * TAU + rng.s(0.1);
             let el = lerp(0.30, 1.25, f) + (1.0 - open) * 0.5;
-            let l = Leaf { len: size * lerp(1.0, 0.72, f), width: size * 0.46, fold: 0.42, droop: -0.7, twist: 0.0, rows: q3(q, [4, 3, 2]), shape: Shape::Oval };
+            let l = Leaf { len: size * lerp(1.0, 0.72, f), width: size * 0.46, fold: 0.42, droop: -0.42, twist: 0.0, rows: q3(q, [4, 3, 2]), shape: Shape::Oval };
             g.leaf(c, dir_ae(a, el), Vec3::Y, &l, w, w, tint(lerp(0.15, 1.0, f * 0.7 + 0.3 * rng.f()), lerp(1.0, 0.8, f), m::PINK, 0.0), None);
         }
     }
@@ -98,7 +93,7 @@ pub fn lotus(seed: u64, leaves: usize, flowers: usize, q: usize) -> FMesh {
     let mut rng = Rng::new(seed);
     let mut g = FMesh::default();
     let total = leaves + flowers;
-    for i in 0..total {
+    for (i, mut rng) in kept(total, 1.0, &mut rng) {
         let is_flower = i >= leaves;
         let a = i as f32 * GOLDEN;
         let rr = ((i as f32 + 0.5) / total as f32).sqrt() * 0.75;
@@ -109,7 +104,7 @@ pub fn lotus(seed: u64, leaves: usize, flowers: usize, q: usize) -> FMesh {
         let ph = rng.f();
         let tip = wind(0.35, 0.0, ph, 0.25);
         let path = [vec3(base.x, -0.35, base.z), base.lerp(top, 0.5) + rng.unit() * 0.02, top];
-        g.stem(&path, |_| 0.0065, q3(q, [5, 4, 3]), |t| wind(0.35 * t * t, 0.0, ph, 0.25 * t), |t| tint(0.55, 0.5 + 0.5 * t, m::STEM, 0.0), h);
+        g.stem(&path, |_| 0.0065, q3(q, [5, 4, 3]), |t, _| wind(0.35 * t * t, 0.0, ph, 0.25 * t), |t| tint(0.55, 0.5 + 0.5 * t, m::STEM, 0.0), h);
         if is_flower {
             lotus_flower(&mut g, top, rng.r(0.10, 0.145), rng.r(0.25, 1.0), tip, q, &mut rng);
         } else {
@@ -124,24 +119,26 @@ pub fn lotus(seed: u64, leaves: usize, flowers: usize, q: usize) -> FMesh {
 pub fn papyrus(seed: u64, stems: usize, q: usize) -> FMesh {
     let mut rng = Rng::new(seed);
     let mut g = FMesh::default();
-    for i in 0..stems {
+    for (i, mut rng) in kept(stems, 1.0, &mut rng) {
         let a = i as f32 * GOLDEN + rng.s(0.4);
         let f = (i as f32 + 0.5) / stems as f32;
         let base = vec3(a.cos(), 0.0, a.sin()) * f.sqrt() * 0.22;
         let h = rng.r(0.85, 1.75);
         let el = lerp(1.52, 1.18, f) + rng.s(0.05);
-        let nd = arch(base, dir_ae(a, el), Vec3::X, h, 5, 0.16, 1.6);
+        let nd = arch(base, dir_ae(a, el), Vec3::X, h, 5, 0.12, 1.6);
         let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
         let ph = rng.f();
-        let bw = |t: f32| (h * t / 1.75).powf(1.6);
-        g.stem(&path, |t| 0.0075 * (1.0 - 0.45 * t), q3(q, [5, 3, 3]), |t| wind(bw(t), 0.0, ph, 0.1 * t), |t| tint(0.45, 0.35 + 0.65 * t, m::STEM, 0.0), h);
+        let ride = |t: f32, p: Vec3| wind(give(p.y, 1.75, 1.6), 0.0, ph, 0.1 * t);
+        g.stem(&path, |t| 0.0075 * (1.0 - 0.45 * t), q3(q, [5, 3, 3]), ride, |t| tint(0.45, 0.35 + 0.65 * t, m::STEM, 0.0), h);
         let top = nd[5];
-        let rays = q3(q, [56, 30, 15]);
-        for k in 0..rays {
+        let w = ride(1.0, top.p);
+        let rays = 56;
+        for (k, mut rng) in kept(rays, q3(q, [1.0, 0.5, 0.25]), &mut rng) {
             let u = k as f32 / rays as f32;
             let az = k as f32 * GOLDEN;
-            let l = Leaf { len: rng.r(0.24, 0.40), width: 0.0068 * q3(q, [1.0, 1.9, 4.0]), fold: 0.3, droop: rng.r(0.5, 1.6), twist: 0.0, rows: q3(q, [4, 3, 2]), shape: Shape::Blade };
-            g.leaf(top.p, dir_ae(az, lerp(1.45, -0.15, u)), Vec3::Y, &l, wind(bw(1.0), 0.0, ph, 0.1), wind(bw(1.0), 0.7, ph + rng.f() * 0.2, 0.5), tint(rng.r(0.3, 1.0), 0.95, m::GRASS, 0.0), None);
+            let l = Leaf { len: rng.r(0.24, 0.40), width: 0.0068 * q3(q, [1.0, 1.9, 4.0]), fold: 0.3, droop: rng.r(0.30, 0.96), twist: 0.0, rows: q3(q, [4, 3, 2]), shape: Shape::Blade };
+            let end = Wind { flutter: 0.7, phase: ph + rng.f() * 0.2, bob: 0.5, ..w };
+            g.leaf(top.p, dir_ae(az, lerp(1.45, -0.15, u)), Vec3::Y, &l, w, end, tint(rng.r(0.3, 1.0), 0.95, m::GRASS, 0.0), None);
         }
     }
     g
@@ -159,7 +156,7 @@ pub fn butterfly(lift: f32) -> FMesh {
             g.leaf(vec3(0.0, 0.0, dz * 0.006), (out + Vec3::Z * dz).normalize(), up, &l, w, w, tint(h, 1.0, m::BUTTERFLY, 0.0), None);
         }
     }
-    g.stem(&[vec3(0.0, -0.002, -0.022), Vec3::ZERO, vec3(0.0, 0.001, 0.017)], |t| 0.0032 * (1.0 - (t * 2.0 - 1.2).abs() * 0.4), 5, |_| w, |_| tint(0.1, 0.6, m::BARK, 0.0), 0.04);
+    g.stem(&[vec3(0.0, -0.002, -0.022), Vec3::ZERO, vec3(0.0, 0.001, 0.017)], |t| 0.0032 * (1.0 - (t * 2.0 - 1.2).abs() * 0.4), 5, |_, _| w, |_| tint(0.1, 0.6, m::BARK, 0.0), 0.04);
     g
 }
 
@@ -172,7 +169,7 @@ pub fn bird(flap: f32) -> FMesh {
         &[vec3(0.0, 0.0, -0.30), vec3(0.0, 0.0, -0.16), vec3(0.0, 0.0, 0.0), vec3(0.0, 0.01, 0.14), vec3(0.0, 0.03, 0.24), vec3(0.0, 0.025, 0.34)],
         |u| [0.012, 0.035, 0.055, 0.045, 0.026, 0.004][(u * 5.0).round() as usize],
         6,
-        |_| w,
+        |_, _| w,
         |u| t(1.0 - u * 0.3),
         0.6,
     );

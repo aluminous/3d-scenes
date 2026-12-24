@@ -277,11 +277,6 @@ fn ink(layer: i32, uv: vec2f, dx: vec2f, dy: vec2f, k: vec2f) -> f32 {
       s.alb = mix(i.a.yzw, vec3f(0.12, 0.10, 0.075), smoothstep(0.5, 0.85, a.x) * 0.45);
       s.rough = 0.46 + 0.3 * a.x;
     }
-    case MAT_CONCRETE: {
-      let a = nz(i.uv + so, dx, dy, 0.5);
-      s.alb = mix(vec3f(0.20, 0.195, 0.18), vec3f(0.36, 0.35, 0.32), a.x) * (0.8 + 0.3 * a.z);
-      s.rough = 0.92;
-    }
     case MAT_BULB: { // festoon bulb
       s.alb = vec3f(0.80, 0.72, 0.58);
       s.rough = 0.12;
@@ -329,12 +324,6 @@ fn ink(layer: i32, uv: vec2f, dx: vec2f, dy: vec2f, k: vec2f) -> f32 {
       s.alb = select(select(vec3f(0.52, 0.51, 0.47), vec3f(0.62, 0.42, 0.03), i.mat.z == 90u), vec3f(0.66, 0.64, 0.58), i.mat.z == 180u);
       s.alb = mix(s.alb, rust_tone(a.x, a.z), smoothstep(0.55, 0.72, a.x));
       s.rough = 0.5;
-    }
-    case MAT_TARP: {
-      let a = nz(i.uv + so, dx, dy, 0.7);
-      s.alb = i.a.yzw * (0.6 + 0.6 * a.x);
-      s.rough = 0.72;
-      s.g = gr(i.uv + so, dx, dy, 0.7).xy * 0.02;
     }
     default: {}
   }

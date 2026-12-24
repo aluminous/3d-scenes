@@ -1,15 +1,14 @@
 //! Hard-surface geometry: shipping containers, yard props, crane, skyline.
-use crate::mesh::HMesh;
+use crate::mesh::{HMesh, grid, sphere};
 use crate::util::*;
 use glam::{Vec3, vec3};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 shared_ids!(
     /// Hard materials.
     hm, "MAT_",
     PANEL = 0, FRAME = 1, GALV = 2, RUBBER = 3, WOOD = 4, HOLE = 5, TERRACOTTA = 6, PLASTIC = 7,
-    CONCRETE = 8, RUST = 9, BULB = 10, CABLE = 11, SOIL = 12, TOWER = 13, ROPE = 14, METAL = 15, PLATE = 16,
-    TARP = 17,
+    RUST = 9, BULB = 10, CABLE = 11, SOIL = 12, TOWER = 13, ROPE = 14, METAL = 15, PLATE = 16,
 );
 shared_ids!(
     /// Sub-part flags carried in `mat[1]`: container parts, then one each for
@@ -31,7 +30,6 @@ const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 
 /// Trapezoid-corrugated sheet. Ridges run along `v`; the profile advances
 /// along `u`. The outer plane is at `o`, recesses go `depth` along `-n`.
-#[allow(clippy::too_many_arguments)]
 fn corrugated(g: &mut HMesh, o: Vec3, u: Vec3, v: Vec3, n: Vec3, wu: f32, hv: f32, period: f32, depth: f32, rows: usize, mat: [u8; 4]) {
     let count = (wu / period).round().max(1.0);
     let per = wu / count;
@@ -51,10 +49,7 @@ fn corrugated(g: &mut HMesh, o: Vec3, u: Vec3, v: Vec3, n: Vec3, wu: f32, hv: f3
                 g.push(a + v * t, nn, 1.0 - d0, [u0, t], mat);
                 g.push(b + v * t, nn, 1.0 - d1, [u1, t], mat);
             }
-            for r in 0..rows as u32 {
-                let i = base + r * 2;
-                g.i.extend([i, i + 1, i + 3, i, i + 3, i + 2]);
-            }
+            grid(&mut g.i, base, rows, 1);
         }
     }
 }
@@ -136,7 +131,7 @@ pub fn container_body(len: f32, lod: usize) -> HMesh {
     // floor
     g.boxed_faces(vec3(0.0, 0.135, 0.0), vec3(hx - 0.05, 0.014, hz - 0.05), AXES, [hm::WOOD, 0, 0, 0], 0b001100);
     if lod == 0 {
-        // tie-down rings and header eyebrow
+        // rain lip over the doors
         g.boxed(vec3(hx + 0.012, H - 0.018, 0.0), vec3(0.018, 0.006, hz - 0.17), AXES, fr);
     }
     g
@@ -194,7 +189,7 @@ pub fn door_leaf(right: bool, lod: usize) -> HMesh {
     for (x0, x1) in [(0.0, edge), (w - edge, w)] {
         g.quad([vec3(x0, 0.0, 0.0), vec3(x1, 0.0, 0.0), vec3(x1, h, 0.0), vec3(x0, h, 0.0)], [[x0, 0.0], [x1, 0.0], [x1, h], [x0, h]], [1.0; 4], mat);
     }
-    g.boxed_faces(vec3(w * 0.5, h * 0.5, -0.045), vec3(w * 0.5, h * 0.5, 0.012), AXES, [hm::PANEL, hf::NONE, 0, 0], 0b101111);
+    g.boxed_faces(vec3(w * 0.5, h * 0.5, -0.0285), vec3(w * 0.5, h * 0.5, 0.0285), AXES, [hm::PANEL, hf::NONE, 0, 0], 0b101111);
     let rub = [hm::RUBBER, 0, 0, 0];
     let e = 0.0025;
     g.boxed_faces(vec3(w - 0.004, h * 0.5, e), vec3(0.009, h * 0.5, 0.004), AXES, rub, 0b010011);
@@ -236,11 +231,11 @@ pub fn door_leaf(right: bool, lod: usize) -> HMesh {
             g.tube(&[vec3(-0.012, y - 0.062, 0.016), vec3(-0.012, y + 0.062, 0.016)], |_| 0.014, 7, galv, true);
         }
         if right {
-            g.boxed(vec3(0.565, 0.560, -0.022), vec3(0.092, 0.115, 0.004), AXES, [hm::PLATE, 0, 0, 0]);
-            g.boxed(vec3(0.565, 0.300, 0.003), vec3(0.055, 0.045, 0.002), AXES, [hm::PLATE, 0, 90, 0]);
+            g.boxed(vec3(0.565, 0.703, -0.026), vec3(0.092, 0.115, 0.004), AXES, [hm::PLATE, 0, 0, 0]);
+            g.boxed(vec3(0.565, 0.300, -0.028), vec3(0.055, 0.045, 0.002), AXES, [hm::PLATE, 0, 90, 0]);
         } else {
-            g.boxed(vec3(0.585, 1.900, 0.003), vec3(0.070, 0.055, 0.002), AXES, [hm::PLATE, 0, 180, 0]);
-            g.boxed(vec3(0.565, 0.720, 0.003), vec3(0.060, 0.045, 0.002), AXES, [hm::PLATE, 0, 90, 0]);
+            g.boxed(vec3(0.585, 1.950, -0.028), vec3(0.070, 0.055, 0.002), AXES, [hm::PLATE, 0, 180, 0]);
+            g.boxed(vec3(0.565, 0.720, -0.028), vec3(0.060, 0.045, 0.002), AXES, [hm::PLATE, 0, 90, 0]);
         }
     }
     if right {
@@ -341,7 +336,7 @@ pub fn tyre() -> HMesh {
         .map(|i| {
             let a = i as f32 / 14.0 * TAU * 0.80 + TAU * 0.60;
             let k = 1.0 + 0.10 * (a * 2.0).cos();
-            (rr - r * 1.15 * a.cos() * k * 0.95, r + r * a.sin() * 0.96)
+            (rr + r * 1.15 * a.cos() * k * 0.95, r + r * a.sin() * 0.96)
         })
         .collect();
     g.lathe(&prof, 30, [hm::RUBBER, hf::TREAD, 0, 0]);
@@ -448,13 +443,7 @@ pub fn mound(seed: u64, r: f32, h: f32) -> HMesh {
             g.push(p, if n.y < 0.0 { -n } else { n }, 1.0, [p.x, p.z], mat);
         }
     }
-    let w = seg as u32 + 1;
-    for i in 0..rings as u32 {
-        for j in 0..seg as u32 {
-            let a = b + i * w + j;
-            g.i.extend([a, a + w + 1, a + w, a, a + 1, a + w + 1]);
-        }
-    }
+    grid(&mut g.i, b, rings, seg);
     g
 }
 
@@ -473,21 +462,11 @@ pub fn festoon(g: &mut HMesh, a: Vec3, b: Vec3, sag: f32, spacing: f32) -> Vec<V
         g.tube(&[p, p - Vec3::Y * 0.045, p - Vec3::Y * 0.085], |t| 0.008 + 0.008 * t, 7, [hm::CABLE, 0, 0, 0], true);
         let c = p - Vec3::Y * 0.122;
         let base = g.v.len() as u32;
-        let (r, seg, rings) = (0.036f32, 10u32, 6u32);
-        for i in 0..=rings {
-            let th = PI * i as f32 / rings as f32;
-            for j in 0..=seg {
-                let ph = TAU * j as f32 / seg as f32;
-                let nn = vec3(th.sin() * ph.cos(), th.cos(), th.sin() * ph.sin());
-                g.push(c + nn * r * vec3(1.0, 1.22, 1.0), nn, 1.0, [0.0, 0.0], [hm::BULB, 0, 0, 0]);
-            }
+        let (seg, rings) = (10, 6);
+        for (n, _) in sphere(rings, seg) {
+            g.push(c + n * vec3(0.036, 0.044, 0.036), n, 1.0, [0.0, 0.0], [hm::BULB, 0, 0, 0]);
         }
-        for i in 0..rings {
-            for j in 0..seg {
-                let a = base + i * (seg + 1) + j;
-                g.i.extend([a, a + 1, a + seg + 2, a, a + seg + 2, a + seg + 1]);
-            }
-        }
+        grid(&mut g.i, base, rings, seg);
         out.push(c);
     }
     out

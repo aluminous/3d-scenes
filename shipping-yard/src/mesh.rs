@@ -2,6 +2,7 @@
 use crate::util::perp;
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec3, vec3};
+use std::f32::consts::{PI, TAU};
 
 /// Hard-surface vertex: `nrm.w` carries a recess/ao term, `uv` is in metres.
 #[repr(C)]
@@ -29,7 +30,7 @@ pub fn u8n(x: f32) -> u8 {
     (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 fn i8n(x: f32) -> i8 {
-    (x.clamp(-1.0, 1.0) * 127.0).round() as i8
+    ((x.clamp(-1.0, 1.0) * 127.0 + 128.5) as i32 - 128) as i8
 }
 pub fn pack_n(n: Vec3, w: f32) -> [i8; 4] {
     [i8n(n.x), i8n(n.y), i8n(n.z), i8n(w)]
@@ -66,6 +67,74 @@ pub fn bounds(points: impl Iterator<Item = [f32; 3]> + Clone) -> (Vec3, f32) {
     let c = (lo + hi) * 0.5;
     let r = points.map(|p| (Vec3::from(p) - c).length()).fold(0.0, f32::max);
     (c, r)
+}
+
+/// Rings to sweep along a polyline: for each point its place, two axes across the
+/// path, and the length so far.
+fn sweep(path: &[Vec3]) -> impl Iterator<Item = (Vec3, Vec3, Vec3, f32)> {
+    let mut d = (path[1] - path[0]).normalize_or(Vec3::Y);
+    let mut s = perp(d);
+    let mut len = 0.0;
+    (0..path.len()).map(move |k| {
+        let p = path[k];
+        if k > 0 {
+            len += p.distance(path[k - 1]);
+        }
+        let next = if k + 1 < path.len() { path[k + 1] - p } else { p - path[k - 1] };
+        let next = next.normalize_or(d);
+        let mid = (d + next).normalize_or(next);
+        s = (s - mid * s.dot(mid)).normalize_or(perp(mid));
+        d = next;
+        (p, s, mid.cross(s), len)
+    })
+}
+
+/// Two triangles for every cell of a sheet of vertices that starts at `base` and
+/// has `cols` cells to a row.
+pub fn grid(i: &mut Vec<u32>, base: u32, rows: usize, cols: usize) {
+    let w = cols as u32 + 1;
+    for a in (0..rows as u32).flat_map(|r| (0..cols as u32).map(move |c| base + r * w + c)) {
+        i.extend([a, a + 1, a + w + 1, a, a + w + 1, a + w]);
+    }
+}
+
+/// Directions over a whole sphere and texture coordinates, in the order of `grid`.
+pub fn sphere(rings: usize, sides: usize) -> impl Iterator<Item = (Vec3, [f32; 2])> {
+    (0..=rings).flat_map(move |i| {
+        (0..=sides).map(move |j| {
+            let (u, v) = (j as f32 / sides as f32, i as f32 / rings as f32);
+            let ((st, ct), (sp, cp)) = ((PI * v).sin_cos(), (TAU * u).sin_cos());
+            (vec3(st * cp, ct, st * sp), [u, v])
+        })
+    })
+}
+
+/// A curve that bends toward the ground in the upright plane it starts in, so its
+/// shape does not depend on how many pieces it is cut into.
+pub struct Bow {
+    out: Vec3,
+    across: Vec3,
+    /// Angle between the start and straight down, and how far the sides lean.
+    fall: f32,
+    lean: f32,
+}
+
+impl Bow {
+    pub fn new(dir: Vec3, up: Vec3) -> Self {
+        let d = dir.normalize_or(Vec3::Y);
+        let side = d.cross(up).normalize_or(perp(d));
+        let out = vec3(d.x, 0.0, d.z).normalize_or(perp(d));
+        let across = out.cross(Vec3::Y);
+        let fall = (-d.y).clamp(-1.0, 1.0).acos();
+        let over = out * fall.cos() + Vec3::Y * fall.sin();
+        Self { out, across, fall, lean: side.dot(over).atan2(side.dot(across)) }
+    }
+    /// Direction and right-hand side after bending by `bend` and twisting by `twist`.
+    pub fn at(&self, bend: f32, twist: f32) -> (Vec3, Vec3) {
+        let (s, c) = (self.fall - bend).clamp(0.0, PI).sin_cos();
+        let (ls, lc) = (self.lean + twist).sin_cos();
+        (self.out * s - Vec3::Y * c, self.across * lc + (self.out * c + Vec3::Y * s) * ls)
+    }
 }
 
 impl HMesh {
@@ -128,34 +197,17 @@ impl HMesh {
         if n < 2 {
             return;
         }
-        let mut d = (path[1] - path[0]).normalize_or(Vec3::Y);
-        let mut s = perp(d);
         let base = self.v.len() as u32;
-        let mut len = 0.0;
-        for k in 0..n {
-            let nd = if k + 1 < n { path[k + 1] - path[k] } else { path[k] - path[k - 1] };
-            let nd = nd.normalize_or(d);
-            let bis = (d + nd).normalize_or(nd);
-            s = (s - bis * s.dot(bis)).normalize_or(perp(bis));
-            let u = bis.cross(s);
-            let r = radius(k as f32 / (n - 1) as f32);
-            if k > 0 {
-                len += (path[k] - path[k - 1]).length();
-            }
-            for j in 0..=sides {
-                let a = j as f32 / sides as f32 * std::f32::consts::TAU;
-                let nn = s * a.cos() + u * a.sin();
-                self.push(path[k] + nn * r, nn, 1.0, [a * r, len], mat);
-            }
-            d = nd;
-        }
         let w = sides as u32 + 1;
-        for k in 0..n as u32 - 1 {
-            for j in 0..sides as u32 {
-                let a = base + k * w + j;
-                self.i.extend([a, a + 1, a + w + 1, a, a + w + 1, a + w]);
+        for (k, (p, s, u, len)) in sweep(path).enumerate() {
+            let r = radius(k as f32 / (n - 1) as f32);
+            for j in 0..=sides {
+                let a = j as f32 / sides as f32 * TAU;
+                let nn = s * a.cos() + u * a.sin();
+                self.push(p + nn * r, nn, 1.0, [a * r, len], mat);
             }
         }
+        grid(&mut self.i, base, n - 1, sides);
         if caps {
             for (k, sgn) in [(0usize, -1.0f32), (n - 1, 1.0)] {
                 let dir = if k == 0 { path[1] - path[0] } else { path[n - 1] - path[n - 2] };
@@ -183,32 +235,19 @@ impl HMesh {
         for w in prof.windows(2) {
             let ((r0, y0), (r1, y1)) = (w[0], w[1]);
             let nn = vec3(y1 - y0, r0 - r1, 0.0).normalize_or(Vec3::Y);
+            // discs carry their texture flat, walls have it wrapped around
+            let disc = nn.y.abs() > 0.9;
             let base = self.v.len() as u32;
             for j in 0..=sides {
-                let a = j as f32 / sides as f32 * std::f32::consts::TAU;
+                let a = j as f32 / sides as f32 * TAU;
                 let (s, c) = a.sin_cos();
-                let n = vec3(nn.x * c, nn.y, nn.x * s);
-                self.push(vec3(r0 * c, y0, r0 * s), n, 1.0, [a * r0.max(r1), y0], mat);
-                self.push(vec3(r1 * c, y1, r1 * s), n, 1.0, [a * r0.max(r1), y1], mat);
+                for (r, y) in [(r0, y0), (r1, y1)] {
+                    let uv = if disc { [r * c, r * s] } else { [a * r0.max(r1), y] };
+                    self.push(vec3(r * c, y, r * s), vec3(nn.x * c, nn.y, nn.x * s), 1.0, uv, mat);
+                }
             }
-            for j in 0..sides as u32 {
-                let a = base + j * 2;
-                self.i.extend([a, a + 1, a + 3, a, a + 3, a + 2]);
-            }
+            grid(&mut self.i, base, sides, 1);
         }
-    }
-    pub fn append(&mut self, o: &HMesh, f: impl Fn(Vec3) -> Vec3, nf: impl Fn(Vec3) -> Vec3) {
-        let b = self.v.len() as u32;
-        for v in &o.v {
-            let n = vec3(v.nrm[0] as f32, v.nrm[1] as f32, v.nrm[2] as f32) / 127.0;
-            let nn = nf(n);
-            self.v.push(HVert {
-                pos: f(v.pos.into()).into(),
-                nrm: [i8n(nn.x), i8n(nn.y), i8n(nn.z), v.nrm[3]],
-                ..*v
-            });
-        }
-        self.i.extend(o.i.iter().map(|i| i + b));
     }
 }
 
@@ -261,10 +300,20 @@ pub enum Shape {
 }
 
 impl Shape {
+    /// Where to cut a blade of only two pieces: at its widest point.
+    fn waist(self) -> f32 {
+        match self {
+            Shape::Oval => 0.42,
+            Shape::Lance | Shape::Heart => 0.26,
+            Shape::Strap | Shape::Blade => 0.50,
+            Shape::Fan => 0.60,
+        }
+    }
+    /// Width along the blade, as a share of the greatest.
     pub fn w(self, t: f32) -> f32 {
         match self {
             Shape::Oval => {
-                let s = (std::f32::consts::PI * t.powf(0.82)).sin().max(0.0);
+                let s = (PI * t.powf(0.82)).sin().max(0.0);
                 s.powf(0.8)
             }
             Shape::Lance => {
@@ -303,7 +352,7 @@ impl FMesh {
                 (uv[0].clamp(0.0, 1.0) * 65535.0) as u16,
                 (uv[1].clamp(0.0, 1.0) * 65535.0) as u16,
             ],
-            wind: [u8n(w.bend), u8n(w.flutter), (w.phase.rem_euclid(1.0) * 255.0) as u8, u8n(w.bob)],
+            wind: [u8n(w.bend), u8n(w.flutter), ((w.phase - w.phase.floor()) * 255.0) as u8, u8n(w.bob)],
             tint: [u8n(t.hue), u8n(t.ao), t.mat, u8n(t.dry)],
         });
         self.v.len() as u32 - 1
@@ -311,7 +360,6 @@ impl FMesh {
 
     /// Grow one leaf blade. `dir` points along the blade, `up` is the desired
     /// upper face. `soft` blends blade normals toward `soft_n` for dense crowns.
-    #[allow(clippy::too_many_arguments)]
     pub fn leaf(
         &mut self,
         base: Vec3,
@@ -324,22 +372,29 @@ impl FMesh {
         soft: Option<(Vec3, f32)>,
     ) {
         let start = (self.v.len(), self.i.len());
-        let mut d = dir.normalize_or(Vec3::X);
-        let mut side = d.cross(up).normalize_or(perp(d));
+        let bow = Bow::new(dir, up);
+        // gravity bends it more toward the tip
+        let bend = |t: f32| l.droop * 0.5 * t * (1.0 + t);
         let rows = l.rows.max(1);
-        let ds = l.len / rows as f32;
+        let cut = |k: usize| if (k, rows) == (1, 2) { l.shape.waist() } else { k as f32 / rows as f32 };
         let mut c = base;
         let (sf, cf) = l.fold.sin_cos();
         let mut prev: Option<[u32; 3]> = None;
         let mut prev_tip = false;
         for k in 0..=rows {
-            let t = k as f32 / rows as f32;
-            let nrm = side.cross(d).normalize_or(Vec3::Y);
+            let t = cut(k);
+            if k > 0 {
+                let t0 = cut(k - 1);
+                c += bow.at(bend((t0 + t) * 0.5), 0.0).0 * (l.len * (t - t0));
+            }
+            let (d, side) = bow.at(bend(t), l.twist * t);
+            let nrm = side.cross(d);
             let hw = l.width * 0.5 * l.shape.w(t);
             let wind = Wind {
                 bend: w0.bend + (w1.bend - w0.bend) * t,
                 flutter: w0.flutter + (w1.flutter - w0.flutter) * t,
-                phase: w0.phase,
+                // held at the base, all the rest moves as one
+                phase: if k == 0 { w0.phase } else { w1.phase },
                 bob: w0.bob + (w1.bob - w0.bob) * t,
             };
             let sn = |n: Vec3| match soft {
@@ -378,19 +433,6 @@ impl FMesh {
             }
             prev = Some(row);
             prev_tip = tip;
-            if k < rows {
-                c += d * ds;
-                // gravity droop, stronger toward the tip
-                let g = l.droop / rows as f32 * (0.5 + t);
-                let down = (Vec3::NEG_Y - d * d.dot(Vec3::NEG_Y)).normalize_or(Vec3::ZERO);
-                d = (d * g.cos() + down * g.sin()).normalize_or(d);
-                side = (side - d * side.dot(d)).normalize_or(perp(d));
-                if l.twist != 0.0 {
-                    let a = l.twist / rows as f32;
-                    let n2 = side.cross(d);
-                    side = side * a.cos() + n2 * a.sin();
-                }
-            }
         }
         self.blade(start);
     }
@@ -400,72 +442,39 @@ impl FMesh {
         self.blades.push(Blade { v: [start.0, self.v.len()], i: [start.1, self.i.len()] });
     }
 
-    /// Tapered stem or trunk along a polyline with per-point wind. Its texture
-    /// runs over `uv_len` metres, which the shader unpacks again.
+    /// Tapered stem or trunk along a polyline. `wind` gets the share of the length
+    /// so far and the point itself, so that what grows from there can move along.
+    /// The texture runs over `uv_len` metres, which the shader unpacks again.
     pub fn stem(
         &mut self,
         path: &[Vec3],
         radius: impl Fn(f32) -> f32,
         sides: usize,
-        wind: impl Fn(f32) -> Wind,
+        wind: impl Fn(f32, Vec3) -> Wind,
         tint: impl Fn(f32) -> Tint,
         uv_len: f32,
     ) {
-        let n = path.len();
-        if n < 2 {
+        if path.len() < 2 {
             return;
         }
-        let mut d = (path[1] - path[0]).normalize_or(Vec3::Y);
-        let mut s = perp(d);
         let base = self.v.len() as u32;
-        let total = path.windows(2).map(|w| (w[1] - w[0]).length()).sum::<f32>().max(1e-6);
-        let mut run = 0.0;
-        for k in 0..n {
-            if k > 0 {
-                run += (path[k] - path[k - 1]).length();
-            }
-            let nd = if k + 1 < n { path[k + 1] - path[k] } else { path[k] - path[k - 1] };
-            let nd = nd.normalize_or(d);
-            let bis = (d + nd).normalize_or(nd);
-            s = (s - bis * s.dot(bis)).normalize_or(perp(bis));
-            let u = bis.cross(s);
-            let t = (run / total).min(1.0);
+        let total = path.windows(2).map(|w| w[1].distance(w[0])).sum::<f32>().max(1e-6);
+        for (p, s, u, len) in sweep(path) {
+            let t = (len / total).min(1.0);
             let r = radius(t);
             for j in 0..=sides {
                 let a = j as f32 / sides as f32;
-                let (sa, ca) = (a * std::f32::consts::TAU).sin_cos();
+                let (sa, ca) = (a * TAU).sin_cos();
                 let nn = s * ca + u * sa;
-                self.push(path[k] + nn * r, nn, [a, t * uv_len / STEM_UV], wind(t), tint(t));
-            }
-            d = nd;
-        }
-        let w = sides as u32 + 1;
-        for k in 0..n as u32 - 1 {
-            for j in 0..sides as u32 {
-                let a = base + k * w + j;
-                self.i.extend([a, a + 1, a + w + 1, a, a + w + 1, a + w]);
+                self.push(p + nn * r, nn, [a, t * uv_len / STEM_UV], wind(t, p), tint(t));
             }
         }
-    }
-
-    pub fn append(&mut self, o: &FMesh, m: &glam::Affine3A) {
-        let b = self.v.len() as u32;
-        for v in &o.v {
-            let p = m.transform_point3(v.pos.into());
-            let n = vec3(v.nrm[0] as f32, v.nrm[1] as f32, v.nrm[2] as f32) / 127.0;
-            let n = m.transform_vector3(n).normalize_or(Vec3::Y);
-            self.v.push(FVert { pos: p.into(), nrm: pack_n(n, 0.0), ..*v });
-        }
-        self.i.extend(o.i.iter().map(|i| i + b));
-    }
-    pub fn tris(&self) -> usize {
-        self.i.len() / 3
+        grid(&mut self.i, base, path.len() - 1, sides);
     }
 }
 
 impl FMesh {
     /// Cheapest leaf: a rhombus folded along its midrib (2 triangles).
-    #[allow(clippy::too_many_arguments)]
     pub fn leaf2(&mut self, base: Vec3, dir: Vec3, up: Vec3, len: f32, width: f32, fold: f32, w0: Wind, w1: Wind, t: Tint, soft: Option<(Vec3, f32)>) {
         let d = dir.normalize_or(Vec3::X);
         let side = d.cross(up).normalize_or(perp(d));

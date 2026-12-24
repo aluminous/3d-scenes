@@ -127,8 +127,8 @@ impl Gpu {
         for e in pollster::block_on(m.get_compilation_info()).messages {
             let n = e.location.map_or(0, |l| l.line_number as usize);
             eprintln!("[{label}] {}", e.message);
-            for k in n.saturating_sub(2)..(n + 1).min(lines.len()) {
-                eprintln!("  {:>4} {}", k + 1, lines[k]);
+            for (k, line) in lines.iter().enumerate().take(n + 1).skip(n.saturating_sub(2)) {
+                eprintln!("  {:>4} {line}", k + 1);
             }
         }
         m

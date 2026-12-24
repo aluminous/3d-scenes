@@ -45,7 +45,6 @@ pub fn skeleton(seed: u64, t: &Tree) -> Skeleton {
     s
 }
 
-#[allow(clippy::too_many_arguments)]
 fn rec(rng: &mut Rng, t: &Tree, s: &mut Skeleton, p0: Vec3, d0: Vec3, r: f32, len: f32, level: usize) {
     let segs = if level == 0 { 7 } else { 5 };
     let mut p = p0;
@@ -113,9 +112,9 @@ pub fn tree(seed: u64, t: &Tree, sk: &Skeleton, q: usize) -> FMesh {
     }
     let cen = Vec3::Y * lerp(lo, hi, 0.35);
     let rad = vec3(t.spread * 1.05, (hi - lo) * 0.72, t.spread * 1.05);
-    let bw = |p: Vec3| (p.y.max(0.0) / t.height).powf(2.0) * 0.55 + (vec3(p.x, 0.0, p.z).length() / t.spread).powi(2) * 0.30;
+    let bend = |p: Vec3| (p.y.max(0.0) / t.height).powi(2) * 0.55 + (vec3(p.x, 0.0, p.z).length() / t.spread).powi(2) * 0.30;
 
-    let max_level = [t.levels, t.levels.saturating_sub(1), t.levels.saturating_sub(2).max(2)][q.min(2)];
+    let max_level = q3(q, [t.levels, t.levels - 1, (t.levels - 2).max(2)]);
     let mut rng = Rng::new(seed ^ 0xBEEF);
     for b in &sk.branches {
         let ph = rng.f();
@@ -132,7 +131,6 @@ pub fn tree(seed: u64, t: &Tree, sk: &Skeleton, q: usize) -> FMesh {
             (_, 0) => 4,
             _ => 3,
         };
-        let (y0, y1) = (b.path[0], *b.path.last().unwrap());
         let v0 = g.v.len();
         let len: f32 = b.path.windows(2).map(|w| (w[1] - w[0]).length()).sum();
         let lv = b.level as f32;
@@ -163,7 +161,7 @@ pub fn tree(seed: u64, t: &Tree, sk: &Skeleton, q: usize) -> FMesh {
             &path,
             girth,
             sides,
-            |u| wind(bw(y0.lerp(y1, u)), 0.0, ph, if b.level >= 3 { 0.12 * (lv - 2.0) * u } else { 0.0 }),
+            |u, p| wind(bend(p), 0.0, ph, if b.level >= 3 { 0.12 * (lv - 2.0) * u } else { 0.0 }),
             |u| tint(0.35 + 0.3 * u, lerp(0.75, 0.60, (lv / 4.0).min(1.0)), m::BARK, 0.0),
             len,
         );
@@ -179,21 +177,21 @@ pub fn tree(seed: u64, t: &Tree, sk: &Skeleton, q: usize) -> FMesh {
                 v.pos[2] *= f;
                 v.tint[1] = u8n(lerp(0.40 + 0.4 * lobe, 0.8, (y / 1.2).min(1.0)));
             }
+            round(&mut g.v[v0..], sides);
         }
     }
 
-    let keep = [1.0, 0.52, 0.22][q.min(2)];
-    let grow = [1.0, 1.36, 2.05][q.min(2)];
+    let (keep, grow) = q3(q, [(1.0, 1.0), (0.5, 1.38), (0.19, 2.05)]);
     let mut rng = Rng::new(seed ^ 0x1EAF);
     for (tp, td) in &sk.tips {
+        // the cluster's own numbers, then those of its leaves
         let ph = rng.f();
         let hue0 = rng.r(t.hue.0, t.hue.1);
         let o = (*tp - cen) / rad;
         let depth = o.length();
         let crown_n = (o / rad * t.spread).normalize_or(Vec3::Y);
-        let n = (t.leaves as f32 * keep) as usize;
-        let b = bw(*tp);
-        for _ in 0..n {
+        let b = bend(*tp);
+        for (_, mut rng) in kept(t.leaves, keep, &mut rng) {
             let e = rng.in_ball();
             let e = vec3(e.x, e.y * 0.62, e.z);
             let lp = *tp + e * t.cluster_r;
@@ -219,6 +217,18 @@ pub fn tree(seed: u64, t: &Tree, sk: &Skeleton, q: usize) -> FMesh {
         }
     }
     g
+}
+
+/// Light a tube anew after its rings of `sides` + 1 points were pushed about.
+fn round(v: &mut [FVert], sides: usize) {
+    let w = sides + 1;
+    let p: Vec<Vec3> = v.iter().map(|v| v.pos.into()).collect();
+    for (k, v) in v.iter_mut().enumerate() {
+        let (row, j) = (k / w * w, k % w);
+        let around = p[row + if j == sides { 1 } else { j + 1 }] - p[row + if j == 0 { sides - 1 } else { j - 1 }];
+        let along = p[if k + w < p.len() { k + w } else { k }] - p[k.checked_sub(w).unwrap_or(k)];
+        v.nrm = pack_n(around.cross(along).normalize_or(Vec3::Y), 0.0);
+    }
 }
 
 /// Trees for the middle distance and beyond: solid lobes wrapped in small
@@ -251,17 +261,17 @@ pub fn crown(seed: u64, c: &Crown, q: usize) -> FMesh {
         lobes.push((p + rng.unit() * c.spread * 0.07, r, rng.f()));
     }
     let mut g = FMesh::default();
-    let bw = |p: Vec3| (p.y.max(0.0) / c.height).powf(2.0) * 0.5 + (vec3(p.x, 0.0, p.z).length() / c.spread).powi(2) * 0.2;
+    let bend = |p: Vec3| (p.y.max(0.0) / c.height).powi(2) * 0.5 + (vec3(p.x, 0.0, p.z).length() / c.spread).powi(2) * 0.2;
     let bark = |ao: f32| tint(0.45, ao, m::BARK, 0.0);
 
     // trunk and the limbs that carry the lobes
-    let sides = [9, 6, 4][q.min(2)];
+    let sides = q3(q, [9, 6, 4]);
     let fork = vec3(rng.s(0.3), c.base * 0.62, rng.s(0.3));
     let path = [Vec3::ZERO, fork * vec3(0.6, 0.45, 0.6), fork, vec3(fork.x, c.base + rise * 0.25, fork.z)];
-    g.stem(&path, |u| c.trunk_r * lerp(1.25, 0.55, u), sides, |u| wind(0.3 * u * u, 0.0, 0.0, 0.0), |_| bark(0.6), c.base * 1.3);
+    g.stem(&path, |u| c.trunk_r * lerp(1.25, 0.55, u), sides, |u, _| wind(0.3 * u * u, 0.0, 0.0, 0.0), |_| bark(0.6), c.base * 1.3);
     for (p, r, ph) in lobes.iter().skip(c.lobes / 3).step_by(q + 1) {
         let mid = fork.lerp(*p, 0.5) - Vec3::Y * r * 0.25;
-        g.stem(&[fork, mid, *p], |u| c.trunk_r * lerp(0.42, 0.10, u), (sides / 2).max(3), |u| wind(bw(fork.lerp(*p, u)), 0.0, *ph, 0.0), |_| bark(0.45), 4.0);
+        g.stem(&[fork, mid, *p], |u| c.trunk_r * lerp(0.42, 0.10, u), (sides / 2).max(3), |_, p| wind(bend(p), 0.0, *ph, 0.0), |_| bark(0.45), 4.0);
     }
     // how deep a point sits among the other lobes
     let buried = |p: Vec3, own: usize| lobes.iter().enumerate().filter(|(k, _)| *k != own).map(|(_, l)| 1.0 - smoothstep(0.72, 1.35, (p - l.0).length() / l.1)).fold(0.0f32, f32::max);
@@ -269,19 +279,19 @@ pub fn crown(seed: u64, c: &Crown, q: usize) -> FMesh {
     for (p, r, ph) in &lobes {
         let hue = lerp(c.hue.0, c.hue.1, *ph) * 0.5;
         let first = g.v.len();
-        g.ball(*p, r * 0.70, [9, 7, 6][q.min(2)], wind(bw(*p), 0.0, *ph, 0.0), tint(hue, 0.20, m::CANOPY, 0.0));
+        g.ball(*p, r * 0.70, q3(q, [9, 7, 6]), wind(bend(*p), 0.0, *ph, 0.0), tint(hue, 0.20, m::CANOPY, 0.0));
         for v in &mut g.v[first..] {
             let d = (Vec3::from(v.pos) - *p) * (0.86 + 0.28 * crate::util::hash01((v.pos[0] * 40.0) as i32, (v.pos[1] * 40.0 + v.pos[2] * 97.0) as i32, seed as u32));
             v.pos = (*p + d).into();
         }
     }
     let total: f32 = lobes.iter().map(|l| l.1 * l.1).sum();
-    let n = (c.leaves as f32 * [1.0, 0.44, 0.18][q.min(2)]) as usize;
-    let size = c.leaf * [1.0, 1.42, 2.15][q.min(2)];
+    let (keep, grow) = q3(q, [(1.0, 1.0), (0.44, 1.42), (0.18, 2.15)]);
+    let size = c.leaf * grow;
     let mut rng = Rng::new(seed ^ 0x1EAF);
     for (k, (p, r, ph)) in lobes.iter().enumerate() {
         let hue0 = lerp(c.hue.0, c.hue.1, *ph);
-        for _ in 0..(n as f32 * r * r / total) as usize {
+        for (_, mut rng) in kept((c.leaves as f32 * r * r / total) as usize, keep, &mut rng) {
             let mut d = rng.unit();
             if d.y < -0.35 {
                 d.y = -d.y;
@@ -297,7 +307,7 @@ pub fn crown(seed: u64, c: &Crown, q: usize) -> FMesh {
             let soft = (d * 0.62 + whole * 0.38).normalize_or(d);
             let ao = lerp(0.50, 1.0, 0.5 + 0.5 * d.y) * (1.0 - 0.55 * dig);
             let len = size * rng.r(0.75, 1.3);
-            let b = bw(lp);
+            let b = bend(lp);
             let w = ph + rng.f() * 0.2;
             g.leaf2(lp, dir, up, len, len * 0.64, 0.28, wind(b, 0.3, w, 0.4), wind(b, 0.8, w, 0.5), tint((hue0 + rng.s(0.2)).clamp(0.0, 1.0), ao, m::CANOPY, rng.f().powi(14)), Some((soft, 0.55)));
         }
