@@ -43,7 +43,7 @@ struct GlobalsB {
     pU: vec3<f32>,
     uReset: f32,
     pF: vec3<f32>,
-    uBrush: f32,
+    uKeep: f32,
     uTan: vec2<f32>,
     uRes: vec2<f32>,
     uW1_: vec2<f32>,
@@ -52,8 +52,11 @@ struct GlobalsB {
     uJit: vec2<f32>,
     uLow: vec2<f32>,
     pTan: vec2<f32>,
+    uJitC: vec2<f32>,
     uMove: vec2<f32>,
     uCan: vec2<f32>,
+    uBrush: f32,
+    _e0_: f32,
 }
 
 struct VertexOutput {
@@ -383,8 +386,6 @@ fn main_1() {
 
 fn main_2() {
     var c: i32;
-    var local_9: f32;
-    var local_10: f32;
     var q: vec2<f32>;
 
     main_1();
@@ -392,41 +393,25 @@ fn main_2() {
     c = i32(_e6);
     let _e9 = c;
     let _e12 = c;
-    let _e16 = c;
-    if (((_e9 == 1i) || (_e12 == 2i)) || (_e16 == 4i)) {
-        local_9 = 1f;
-    } else {
-        local_9 = -1f;
-    }
-    let _e23 = local_9;
-    let _e24 = c;
-    let _e27 = c;
-    let _e31 = c;
-    if (((_e24 == 2i) || (_e27 == 4i)) || (_e31 == 5i)) {
-        local_10 = 1f;
-    } else {
-        local_10 = -1f;
-    }
-    let _e38 = local_10;
-    q = vec2<f32>(_e23, _e38);
-    let _e41 = q;
-    vPC = ((_e41 * 0.5f) + vec2(0.5f));
-    let _e47 = gl_Position;
-    let _e50 = gl_Position;
-    if any((abs(_e47.xy) > vec2(_e50.w))) {
+    q = ((vec2<f32>(f32((_e9 & 1i)), f32((_e12 >> 1u))) * 2f) - vec2(1f));
+    let _e24 = q;
+    vPC = ((_e24 * 0.5f) + vec2(0.5f));
+    let _e30 = gl_Position;
+    let _e33 = gl_Position;
+    if any((abs(_e30.xy) > vec2(_e33.w))) {
         q = vec2(0f);
     }
-    let _e57 = gl_Position;
-    let _e59 = q;
-    let _e60 = PS;
-    let _e64 = global.uCan;
-    let _e66 = gl_Position;
-    let _e69 = (_e57.xy + (((_e59 * max(_e60, 1f)) / _e64) * _e66.w));
-    gl_Position.x = _e69.x;
-    gl_Position.y = _e69.y;
-    let _e75 = gl_Position;
-    let _e77 = gl_Position;
-    gl_Position.z = ((_e75.z + _e77.w) * 0.5f);
+    let _e40 = gl_Position;
+    let _e42 = q;
+    let _e43 = PS;
+    let _e47 = global.uCan;
+    let _e49 = gl_Position;
+    let _e52 = (_e40.xy + (((_e42 * max(_e43, 1f)) / _e47) * _e49.w));
+    gl_Position.x = _e52.x;
+    gl_Position.y = _e52.y;
+    let _e58 = gl_Position;
+    let _e60 = gl_Position;
+    gl_Position.z = ((_e58.z + _e60.w) * 0.5f);
     return;
 }
 

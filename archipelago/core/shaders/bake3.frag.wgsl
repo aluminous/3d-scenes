@@ -43,7 +43,7 @@ struct GlobalsB {
     pU: vec3<f32>,
     uReset: f32,
     pF: vec3<f32>,
-    uBrush: f32,
+    uKeep: f32,
     uTan: vec2<f32>,
     uRes: vec2<f32>,
     uW1_: vec2<f32>,
@@ -52,8 +52,11 @@ struct GlobalsB {
     uJit: vec2<f32>,
     uLow: vec2<f32>,
     pTan: vec2<f32>,
+    uJitC: vec2<f32>,
     uMove: vec2<f32>,
     uCan: vec2<f32>,
+    uBrush: f32,
+    _e0_: f32,
 }
 
 struct FragmentOutput {

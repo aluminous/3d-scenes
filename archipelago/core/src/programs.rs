@@ -48,7 +48,7 @@ pub struct Globals {
     pub pU: [f32; 3],
     pub uReset: f32,
     pub pF: [f32; 3],
-    pub uBrush: f32,
+    pub uKeep: f32,
     pub uTan: [f32; 2],
     pub uRes: [f32; 2],
     pub uW1: [f32; 2],
@@ -57,10 +57,13 @@ pub struct Globals {
     pub uJit: [f32; 2],
     pub uLow: [f32; 2],
     pub pTan: [f32; 2],
+    pub uJitC: [f32; 2],
     pub uMove: [f32; 2],
     pub uCan: [f32; 2],
-} // 976 bytes
-const _: () = assert!(core::mem::size_of::<Globals>() == 976);
+    pub uBrush: f32,
+    pub _p0: [f32; 1],
+} // 992 bytes
+const _: () = assert!(core::mem::size_of::<Globals>() == 992);
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -126,9 +129,7 @@ pub const PROGRAMS: &[Program] = &[
     Program { name: "ground", vs: include_str!("../shaders/ground.vert.wgsl"), fs: include_str!("../shaders/ground.frag.wgsl"), tex: &[(0, 2), (1, 2), (2, 2), (4, 2), (5, 2), (6, 2), (8, 2)] },
     Program { name: "tree", vs: include_str!("../shaders/tree.vert.wgsl"), fs: include_str!("../shaders/tree.frag.wgsl"), tex: &[(0, 1), (1, 3), (6, 1), (13, 1)] },
     Program { name: "treeshade", vs: include_str!("../shaders/treeshade.vert.wgsl"), fs: include_str!("../shaders/treeshade.frag.wgsl"), tex: &[(0, 1), (1, 3), (6, 1), (13, 1)] },
-    Program { name: "resolve", vs: include_str!("../shaders/resolve.vert.wgsl"), fs: include_str!("../shaders/resolve.frag.wgsl"), tex: &[(8, 2), (9, 2), (12, 2)] },
-    Program { name: "resolveg", vs: include_str!("../shaders/resolveg.vert.wgsl"), fs: include_str!("../shaders/resolveg.frag.wgsl"), tex: &[(8, 2), (12, 2)] },
-    Program { name: "grade", vs: include_str!("../shaders/grade.vert.wgsl"), fs: include_str!("../shaders/grade.frag.wgsl"), tex: &[(8, 2), (11, 2)] },
+    Program { name: "resolve", vs: include_str!("../shaders/resolve.vert.wgsl"), fs: include_str!("../shaders/resolve.frag.wgsl"), tex: &[(8, 2), (9, 2), (10, 2), (11, 2), (12, 2)] },
     Program { name: "paint", vs: include_str!("../shaders/paint.vert.wgsl"), fs: include_str!("../shaders/paint.frag.wgsl"), tex: &[(1, 2), (11, 2)] },
     Program { name: "light", vs: include_str!("../shaders/light.vert.wgsl"), fs: include_str!("../shaders/light.frag.wgsl"), tex: &[(0, 1), (1, 1), (8, 1), (10, 1)] },
     Program { name: "beam", vs: include_str!("../shaders/beam.vert.wgsl"), fs: include_str!("../shaders/beam.frag.wgsl"), tex: &[(0, 1), (1, 1), (8, 2), (10, 2)] },

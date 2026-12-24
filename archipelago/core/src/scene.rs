@@ -34,13 +34,15 @@ impl Default for State {
 struct Cell { age: f64, life: f64, x: f64, z: f64, r: f64, seed: f64, f: f64, p: f64, u: f64, k: f64, b: f64, ox: f64, oz: f64, lx: f64, lz: f64 }
 #[derive(Default)]
 struct Meteor { a: [f64; 4], b: [f64; 4], t: f64, p: f64, o: [f64; 5] }
-struct Pipes { shadow: Pipe, wx: Pipe, cloud: Pipe, ground: Pipe, treeshade: Pipe, tree: Pipe, resolve: Pipe, resolveg: Pipe, grade: Pipe, paint: Pipe, beam: Pipe, light: Pipe, bolt: Pipe, bird: Pipe }
+struct Pipes { shadow: Pipe, wx: Pipe, cloud: Pipe, ground: Pipe, treeshade: Pipe, tree: Pipe, resolve: Pipe, paint: Pipe, beam: Pipe, light: Pipe, bolt: Pipe, bird: Pipe }
 struct Sized { g: Tex, sh: Tex, c: Tex, d: Tex, h: [Tex; 2], e: [Tex; 2], l: Tex, ds: TextureView, w: u32, he: u32, lw: u32, lh: u32, can: [u32; 2] }
 
 pub struct Scene {
+    /// Draws the clouds, the dearest part, every other frame and moves them along in between. Hard to see from about 30 frames a second.
+    pub thrift: bool,
     /// For timing: steps to leave out, keeping their last result. 1 trees, 2 clouds, 4 ground (only together with trees).
     pub skip: u32,
-    pub gpu: Gpu, pub s: State, level: usize, pipes: Pipes, slots: Slots, shadows: [Tex; 2], sized: Option<Sized>, groups: HashMap<(usize, usize), Option<BindGroup>>,
+    pub gpu: Gpu, pub s: State, level: usize, pipes: Pipes, slots: Slots, shadows: [Tex; 2], quarter: Tex, sized: Option<Sized>, groups: HashMap<(usize, usize), Option<BindGroup>>,
     trees: Buffer, lights: Buffer, n_lights: u32, chunks: Vec<land::Chunk>, houses: Vec<[f64; 3]>, land: [Pipe; 6], view: [f64; 3],
     frame: u32, reset: bool, dice: u64, look: [f64; 3], prev: Option<(Globals, f64, f64)>, sh_front: usize, sh_at: [f32; 2], sh_next: Option<Globals>,
     cells: [Cell; 5], bolt: f64, met: Meteor, flocks: [[f64; 4]; 6],
@@ -93,7 +95,7 @@ impl Scene {
         slots[tL] = Some(gpu.tex(2048, 2048, 1, R16, Wrap::TileMips));
         let add = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
         let land = [gpu.pipe("bakeT", &[HF], Opt::default()), gpu.pipe("enc", &[B8], Opt::default()), gpu.pipe("carve", &[HF], Opt::default()), gpu.pipe("max", &[HF], Opt::default()),
-            gpu.pipe("plant", &[B8], Opt::default()), gpu.pipe("splat", &[R16], Opt { blend: Some(BlendState { color: add, alpha: add }), per_instance: true, depth: None })];
+            gpu.pipe("plant", &[B8], Opt::default()), gpu.pipe("splat", &[R16], Opt { blend: Some(BlendState { color: add, alpha: add }), per_instance: true, strip: true, depth: None })];
 
         let face = StencilFaceState { compare: CompareFunction::Equal, fail_op: StencilOperation::Keep, depth_fail_op: StencilOperation::Keep, pass_op: StencilOperation::IncrementClamp };
         let depth = |write, compare, once: bool| Some(DepthStencilState { format: DS, depth_write_enabled: Some(write), depth_compare: Some(compare), bias: Default::default(),
@@ -106,16 +108,16 @@ impl Scene {
         let pipes = Pipes {
             shadow: plain("shadow", &[HF]), wx: plain("wx", &[HF]), cloud: cloud_pipe(&gpu, level),
             ground: gpu.pipe("ground", &[HF, RG8], Opt { depth: depth(true, CompareFunction::Always, false), ..Default::default() }),
-            treeshade: gpu.pipe("treeshade", &[HF], Opt { blend: darken, depth: depth(false, CompareFunction::LessEqual, true), per_instance: true }),
-            tree: gpu.pipe("tree", &[HF], Opt { depth: depth(true, CompareFunction::LessEqual, false), per_instance: true, blend: None }),
-            resolve: plain("resolve", &[HF]), resolveg: plain("resolveg", &[HF]), grade: plain("grade", &[B8]), paint: plain("paint", &[format]),
-            beam: gpu.pipe("beam", &[format], Opt { blend: glow, ..Default::default() }), light: gpu.pipe("light", &[format], Opt { blend: glow, per_instance: true, depth: None }),
+            treeshade: gpu.pipe("treeshade", &[HF], Opt { blend: darken, depth: depth(false, CompareFunction::LessEqual, true), per_instance: true, strip: false }),
+            tree: gpu.pipe("tree", &[HF], Opt { depth: depth(true, CompareFunction::LessEqual, false), per_instance: true, ..Default::default() }),
+            resolve: plain("resolve", &[HF, HF, B8]), paint: plain("paint", &[format]),
+            beam: gpu.pipe("beam", &[format], Opt { blend: glow, ..Default::default() }), light: gpu.pipe("light", &[format], Opt { blend: glow, per_instance: true, strip: true, depth: None }),
             bolt: gpu.pipe("bolt", &[format], Opt { blend: glow, ..Default::default() }), bird: gpu.pipe("bird", &[format], Opt { blend: both(BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha), ..Default::default() }),
         };
         let empty = || gpu.device.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::VERTEX, mapped_at_creation: false });
         let mut me = Scene {
-            skip: 0,
-            shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), trees: empty(), lights: empty(), s, level, pipes, slots, sized: None, groups: HashMap::new(),
+            thrift: false, skip: 0,
+            shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), s, level, pipes, slots, sized: None, groups: HashMap::new(),
             n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
             cells: Default::default(), bolt: 6.0, met: Meteor { a: [0.0, 0.0, 1.0, 0.0], b: [0.0, 0.0, 1.0, 0.0], t: 7.0, ..Default::default() },
             flocks: std::array::from_fn(|i| { let i = i as f64; [(i * 2.63) % 5.0 - 2.5, -1.5 - (i * 1.71) % 4.5, -1.0 - (i * 0.37) % 1.1, i * 1.3 + 0.4] }), gpu,
@@ -176,7 +178,7 @@ impl Scene {
             let mut r = gpu.pass(&mut e, &[&v], true, None, None);
             gpu.bind(&mut r, &self.land[5], 0, 0, &None);
             r.set_vertex_buffer(0, self.lights.slice(..));
-            r.draw(0..6, 0..self.n_lights);
+            r.draw(0..4, 0..self.n_lights);
         }
         gpu.submit(e);
         gpu.mips(&lamps);
@@ -361,7 +363,9 @@ impl Scene {
             uRes: res(w, h), uBrush: Q[self.level].brush as f32, ..v
         };
 
-        let (mut enc, full, step) = (self.gpu.encoder(), self.reset, self.frame % 4);
+        // the first frame after a while out of sight: the sun has moved, so the shadows cannot wait their turn
+        let moved = dt == 0.0 && self.prev.is_some_and(|p| (p.0.uSid - v.uSid).abs() > 0.01);
+        let (mut enc, full, step) = (self.gpu.encoder(), self.reset || moved, self.frame % 4);
         let e = &mut enc;
         // weather and cloud shadows: a quarter of the shadow map each frame, swapped in when whole
         if full || step == 0 {
@@ -371,19 +375,24 @@ impl Scene {
             self.full(e, |p| &p.wx, 0, &[&to.view], &v);
         }
         if let Some(g) = self.sh_next {
-            let (b, at) = (self.group(|p| &p.shadow, 0), self.gpu.globals(&g));
-            let mut r = self.gpu.pass(e, &[&self.shadows[1 - self.sh_front].view], full, None, None);
-            self.gpu.bind(&mut r, &self.pipes.shadow, at, 0, &b);
-            if !full { r.set_scissor_rect(0, step * SHN / 4, SHN, SHN / 4); }
-            r.draw(0..3, 0..1);
-            drop(r);
-            if full || step == 3 { self.sh_front = 1 - self.sh_front; self.sh_at = g.uShC; if full { self.sh_next = None; } }
+            let back = 1 - self.sh_front;
+            if full {
+                let to = self.shadows[back].view.clone();
+                self.full(e, |p| &p.shadow, 0, &[&to], &g);
+            } else { // drawn on its own and copied over, so that the other quarters stay out of the GPU's working memory
+                let to = self.quarter.clone();
+                self.full(e, |p| &p.shadow, 0, &[&to.view], &Globals { uShC: [g.uShC[0], g.uShC[1] + step as f32 * 12.0], ..g });
+                e.copy_texture_to_texture(to.tex.as_image_copy(), TexelCopyTextureInfo { origin: Origin3d { x: 0, y: step * SHN / 4, z: 0 }, ..self.shadows[back].tex.as_image_copy() }, to.tex.size());
+            }
+            if full || step == 3 { self.sh_front = back; self.sh_at = g.uShC; if full { self.sh_next = None; } }
         }
         v.uShC = self.sh_at;
         let front = self.sh_front;
         self.slots[tS] = Some(self.shadows[front].clone());
-        let jit = f([halton(self.frame % 16 + 1, 2), halton(self.frame % 16 + 1, 3)]);
-        if self.skip & 2 == 0 { self.full(e, |p| &p.cloud, front, &[&z.c.view, &z.d.view], &Globals { uRes: res(z.lw, z.lh), uJit: jit, ..v }); }
+        let jitter = |i: u32| f([halton(i % 16 + 1, 2), halton(i % 16 + 1, 3)]);
+        let keep = self.thrift && !full && self.frame % 2 == 1;
+        let (jit, jit_c) = (jitter(self.frame), jitter(if self.thrift { self.frame / 2 } else { self.frame }));
+        if self.skip & 2 == 0 && !keep { self.full(e, |p| &p.cloud, front, &[&z.c.view, &z.d.view], &Globals { uRes: res(z.lw, z.lh), uJit: jit_c, ..v }); }
 
         self.slots[tC] = Some(z.c.clone());
         self.slots[tSh] = Some(z.sh.clone());
@@ -398,17 +407,14 @@ impl Scene {
 
         let a = (self.frame & 1) as usize;
         let (p, pwx, pwz) = self.prev.unwrap_or((v, wx, wz));
-        let reuse = Globals { pCam: p.uCam, pR: p.uR, pU: p.uU, pF: p.uF, pTan: p.uTan, uLow: res(z.lw, z.lh), uJit: jit, uMove: f([wx - pwx, wz - pwz]), uReset: self.reset as i32 as f32, ..v };
+        let reuse = Globals { pCam: p.uCam, pR: p.uR, pU: p.uU, pF: p.uF, pTan: p.uTan, uLow: res(z.lw, z.lh), uJit: jit, uJitC: jit_c, uKeep: keep as i32 as f32, uMove: f([wx - pwx, wz - pwz]), uReset: self.reset as i32 as f32, ..v };
         self.slots[tD] = Some(z.d.clone());
         self.slots[tH] = Some(z.h[1 - a].clone());
-        self.full(e, |p| &p.resolve, a, &[&z.h[a].view], &reuse);
-        self.slots[tC] = Some(z.g.clone());
-        self.slots[tH] = Some(z.e[1 - a].clone());
-        self.full(e, |p| &p.resolveg, a, &[&z.e[a].view], &Globals { uLow: res(w, h), uMove: [0.0; 2], ..reuse });
+        self.slots[tG] = Some(z.g.clone());
+        self.slots[tE] = Some(z.e[1 - a].clone());
+        self.full(e, |p| &p.resolve, a, &[&z.h[a].view, &z.e[a].view, &z.l.view], &reuse); // sharpens the clouds and the ground, and puts them together
         self.slots[tC] = Some(z.h[a].clone());
         self.slots[tE] = Some(z.e[a].clone());
-        self.slots[tG] = Some(z.e[a].clone());
-        self.full(e, |p| &p.grade, a, &[&z.l.view], &v);
         self.slots[tG] = Some(z.l.clone());
 
         // everything from here on goes straight to the screen, in one pass
@@ -443,7 +449,7 @@ impl Scene {
             self.gpu.bind(&mut r, &p.paint, at, 0, &groups[0]);
             r.draw(0..3, 0..1);
             if lamps > 0 { self.gpu.bind(&mut r, &p.beam, at, 0, &groups[1]); r.draw(0..6, 0..lamps as u32 * 2); }
-            if l.night > 0.05 { self.gpu.bind(&mut r, &p.light, at, 0, &groups[2]); r.set_vertex_buffer(0, self.lights.slice(..)); r.draw(0..6, 0..self.n_lights); }
+            if l.night > 0.05 { self.gpu.bind(&mut r, &p.light, at, 0, &groups[2]); r.set_vertex_buffer(0, self.lights.slice(..)); r.draw(0..4, 0..self.n_lights); }
             if flash > 0.03 { self.gpu.bind(&mut r, &p.bolt, at, 0, &groups[3]); r.draw(0..156, 0..3); }
             self.gpu.bind(&mut r, &p.bird, at, 0, &groups[4]);
             r.draw(0..18, 0..54);

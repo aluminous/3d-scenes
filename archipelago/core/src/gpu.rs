@@ -29,7 +29,7 @@ pub struct Gpu {
 
 /// What a pipeline does beyond drawing a full-screen pass.
 #[derive(Default)]
-pub struct Opt { pub blend: Option<BlendState>, pub depth: Option<DepthStencilState>, pub per_instance: bool }
+pub struct Opt { pub blend: Option<BlendState>, pub depth: Option<DepthStencilState>, pub per_instance: bool, pub strip: bool }
 
 impl Gpu {
     pub fn new(device: Device, queue: Queue) -> Self {
@@ -82,7 +82,7 @@ impl Gpu {
             label: None, size: Extent3d { width: w, height: h, depth_or_array_layers: d }, mip_level_count: if mips { w.ilog2() + 1 } else { 1 }, sample_count: 1,
             dimension: if d > 1 { TextureDimension::D3 } else { TextureDimension::D2 }, format, view_formats: &[], texture_binding_view_dimension: None,
             usage: if format == DS { TextureUsages::RENDER_ATTACHMENT } else if format == TextureFormat::R8Unorm { TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST }
-                else { TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC },
+                else { TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC | TextureUsages::COPY_DST },
         });
         Tex { view: tex.create_view(&Default::default()), tex, samp: self.samplers[wrap as usize].clone() }
     }
@@ -103,7 +103,7 @@ impl Gpu {
         let pipe = self.device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(name), layout: Some(&self.progs[prog].layout), vertex: VertexState { module: &module(p.vs), entry_point: Some("main"), compilation_options: Default::default(), buffers: if o.per_instance { &buffers } else { &[] } },
             fragment: Some(FragmentState { module: &module(p.fs), entry_point: Some("main"), compilation_options: Default::default(), targets: &targets }),
-            primitive: Default::default(), depth_stencil: o.depth, multisample: Default::default(), multiview_mask: None, cache: None,
+            primitive: PrimitiveState { topology: if o.strip { PrimitiveTopology::TriangleStrip } else { PrimitiveTopology::TriangleList }, ..Default::default() }, depth_stencil: o.depth, multisample: Default::default(), multiview_mask: None, cache: None,
         });
         Pipe { prog, pipe }
     }

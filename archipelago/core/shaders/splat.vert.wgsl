@@ -68,8 +68,6 @@ fn main_1() {
 
 fn main_2() {
     var c: i32;
-    var local_4: f32;
-    var local_5: f32;
     var q: vec2<f32>;
 
     main_1();
@@ -77,42 +75,26 @@ fn main_2() {
     c = i32(_e4);
     let _e7 = c;
     let _e10 = c;
-    let _e14 = c;
-    if (((_e7 == 1i) || (_e10 == 2i)) || (_e14 == 4i)) {
-        local_4 = 1f;
-    } else {
-        local_4 = -1f;
-    }
-    let _e21 = local_4;
-    let _e22 = c;
-    let _e25 = c;
-    let _e29 = c;
-    if (((_e22 == 2i) || (_e25 == 4i)) || (_e29 == 5i)) {
-        local_5 = 1f;
-    } else {
-        local_5 = -1f;
-    }
-    let _e36 = local_5;
-    q = vec2<f32>(_e21, _e36);
-    let _e39 = q;
-    vPC = ((_e39 * 0.5f) + vec2(0.5f));
-    let _e45 = gl_Position;
-    let _e48 = gl_Position;
-    if any((abs(_e45.xy) > vec2(_e48.w))) {
+    q = ((vec2<f32>(f32((_e7 & 1i)), f32((_e10 >> 1u))) * 2f) - vec2(1f));
+    let _e22 = q;
+    vPC = ((_e22 * 0.5f) + vec2(0.5f));
+    let _e28 = gl_Position;
+    let _e31 = gl_Position;
+    if any((abs(_e28.xy) > vec2(_e31.w))) {
         q = vec2(0f);
     }
-    let _e55 = gl_Position;
-    let _e57 = q;
-    let _e58 = PS;
-    let _e65 = gl_Position;
-    let _e68 = (_e55.xy + (((_e57 * max(_e58, 1f)) / vec2(2048f)) * _e65.w));
-    gl_Position.x = _e68.x;
-    gl_Position.y = _e68.y;
-    let _e74 = gl_Position;
-    gl_Position.y = -(_e74.y);
-    let _e78 = gl_Position;
-    let _e80 = gl_Position;
-    gl_Position.z = ((_e78.z + _e80.w) * 0.5f);
+    let _e38 = gl_Position;
+    let _e40 = q;
+    let _e41 = PS;
+    let _e48 = gl_Position;
+    let _e51 = (_e38.xy + (((_e40 * max(_e41, 1f)) / vec2(2048f)) * _e48.w));
+    gl_Position.x = _e51.x;
+    gl_Position.y = _e51.y;
+    let _e57 = gl_Position;
+    gl_Position.y = -(_e57.y);
+    let _e61 = gl_Position;
+    let _e63 = gl_Position;
+    gl_Position.z = ((_e61.z + _e63.w) * 0.5f);
     return;
 }
 

@@ -17,7 +17,7 @@ P = [  # name, fragment parts, vertex, defines, drawn straight to the screen?
  ('plant', [C, 's-noise', 's-terr', 's-plant'], 's-vs', '', 0), ('splat', ['s-splatf'], 's-splatv', '', 0), ('shadow', [C, 's-shadow'], 's-vs', '', 0), ('wx', [C, 's-wx'], 's-vs', '', 0),
  *[(f'cloud{n}', [C, 's-cloud'], 's-vs', f'#define STEPS {n}\n', 0) for n in (52, 64, 80, 110)],
  ('ground', [C, 's-terr', 's-ground'], 's-vs', '', 0), ('tree', [C, 's-terr', 's-treef'], 's-treev', '#define SHP false\n', 0), ('treeshade', [C, 's-terr', 's-treef'], 's-treev', '#define SHP true\n', 0),
- ('resolve', [C, 's-resolve'], 's-vs', '', 0), ('resolveg', [C, 's-resolve'], 's-vs', '#define GROUND\n', 0), ('grade', [C, 's-grade'], 's-vs', '', 0),
+ ('resolve', [C, 's-resolve'], 's-vs', '', 0),
  ('paint', [C, 's-paint'], 's-vs', NC, 1), ('light', [C, 's-lightf'], 's-lightv', '', 1), ('beam', [C, 's-beamf'], 's-beamv', '', 1), ('bolt', [C, 's-boltf'], 's-boltv', '', 1), ('bird', [C, 's-birdf'], 's-birdv', NC, 1)]
 
 # ---- uniform blocks (std140), shared by every program
@@ -60,12 +60,12 @@ def spell(t):
 
 def conv(name, t, stage, loc, screen, points):
     t = re.sub(r'\buniform\s+[^;]+;', '', t); t = re.sub(r'precision [^;]+;', '', t); extra = ''
-    if points:  # wgpu has no sized points: each becomes a small square, two triangles per instance
+    if points:  # wgpu has no sized points: each becomes a small square, a strip of four corners per instance
         if stage == 'vert': t = t.replace('gl_PointSize', 'PS'); extra = 'float PS=1.; out vec2 vPC;\n'
         else: t = t.replace('gl_PointCoord', 'vPC'); extra = 'in vec2 vPC;\n'
     if stage == 'vert':
         t = re.sub(r'void main\(\)', 'void main_()', t) + '\nvoid main(){ main_();\n'
-        if points: t += ('  int c=int(gl_VertexIndex); vec2 q=vec2(c==1||c==2||c==4?1.:-1.,c==2||c==4||c==5?1.:-1.); vPC=q*.5+.5; if(any(greaterThan(abs(gl_Position.xy),vec2(gl_Position.w)))) q=vec2(0);\n'
+        if points: t += ('  int c=int(gl_VertexIndex); vec2 q=vec2(c&1,c>>1)*2.-1.; vPC=q*.5+.5; if(any(greaterThan(abs(gl_Position.xy),vec2(gl_Position.w)))) q=vec2(0);\n'
             f'  gl_Position.xy+=q*max(PS,1.)/{"uCan" if screen else "vec2(2048)"}*gl_Position.w;\n')
         t += ('' if screen else '  gl_Position.y=-gl_Position.y;  // keep rows in the order the shaders expect\n') + '  gl_Position.z=(gl_Position.z+gl_Position.w)*.5; }\n'
         if points: t = t.replace('gl_VertexID', 'gl_VertexIndex')
