@@ -39,7 +39,7 @@ struct Frame {
   c_air: vec4f,
   // whether grass or water is stirred, and the middle of the square where it may be (x, z)
   stir: vec4f,
-  // a gust that was sent off: direction (two), strength, how far its front is past us
+  // a gust that was sent off: direction (two), strength, how far its front has come that way
   gust: vec4f,
   // where the sun stands on the page, strength of its shafts
   shaft: vec4f,

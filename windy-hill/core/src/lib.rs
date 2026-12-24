@@ -20,6 +20,7 @@ mod page;
 mod palette;
 mod panorama;
 mod patches;
+mod petals;
 mod places;
 mod programs;
 mod props;

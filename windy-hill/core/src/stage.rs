@@ -19,6 +19,8 @@ pub struct Stage {
     pub quarry: Quarry,
     pub trunks: Vec<Herd>,
     pub leaves: Vec<Herd>,
+    /// A box round the leaves of each tree: its lower, then its upper corner.
+    pub crowns: Vec<[V3; 2]>,
     pub things: Vec<(Thing, Part)>,
     /// Corners of foliage and things made by hand, and of trunks.
     pub full: Buffer,
@@ -70,18 +72,23 @@ impl Stage {
         let mut index = Vec::new();
         let (mut full, mut wood) = (Heap::default(), Heap::default());
 
-        let (mut trunks, mut leaves, mut hang) = (Vec::new(), Vec::new(), None);
+        let (mut trunks, mut leaves, mut crowns, mut hang) = (Vec::new(), Vec::new(), Vec::new(), None);
         for t in &world.places.trees {
             let oak = oak(t.seed, &t.shape);
             let at = [t.x, world.land.height(t.x, t.z) + t.up, t.z];
             let m = pose(at, [t.size; 3], t.yaw, 0., 0.);
             let copy = Copied { pose: m, own: [0.2, 0., 0., 0.] };
+            let m = m.map(f64::from);
+            let across =
+                |q: V3| -> V3 { std::array::from_fn(|i| m[i] * q[0] + m[4 + i] * q[1] + m[8 + i] * q[2] + m[12 + i]) };
             if let Some(ropes) = oak.hang {
-                let m = m.map(f64::from);
-                let across =
-                    |q: V3| std::array::from_fn(|i| m[i] * q[0] + m[4 + i] * q[1] + m[8 + i] * q[2] + m[12 + i]);
                 hang = Some(ropes.map(across));
             }
+            let mut crown = [[1e9; 3], [-1e9; 3]];
+            for p in oak.leaf.data.chunks_exact(10) {
+                widen(&mut crown, across([p[0], p[1], p[2]].map(f64::from)));
+            }
+            crowns.push(crown);
             trunks.push(Herd::new(vec![wood.add(&oak.wood, 8, &mut index)], reach(&oak.wood, 8), vec![copy]));
             leaves.push(Herd::new(vec![full.add(&oak.leaf, 10, &mut index)], reach(&oak.leaf, 10), vec![copy]));
         }
@@ -127,6 +134,7 @@ impl Stage {
             quarry: Quarry::new(gpu, layouts, frame, world, fine),
             trunks,
             leaves,
+            crowns,
             things,
             full: gpu.filled("foliage and things", corners, &full.data),
             wood: gpu.filled("trunks", corners, &wood.data),

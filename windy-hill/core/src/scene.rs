@@ -14,6 +14,7 @@ use crate::page::{Page, Press};
 use crate::palette::{hours_between, palette, Palette};
 use crate::panorama::{Panorama, RISE};
 use crate::patches::{Patches, VIEWS as PASSES};
+use crate::petals::{self, Petals};
 use crate::programs::*;
 use crate::props::*;
 use crate::stage::*;
@@ -76,20 +77,21 @@ struct Gust {
     /// Where it goes, one metre long.
     way: [f64; 2],
     strength: f64,
-    /// How many metres its front is past the visitor.
+    /// Where the visitor was when it was sent off, in metres along its way, and how far its front is past there.
+    from: f64,
     front: f64,
 }
 
 impl Gust {
     /// Metres before the visitor where it begins, and past the visitor where nothing is left of it.
-    const REACH: [f64; 2] = [26., 130.];
+    const REACH: [f64; 2] = [18., 130.];
     /// Metres a second.
     const PACE: f64 = 16.;
 
     /// How strong it is now: it rises before it reaches the visitor, and dies down before it ends.
     fn now(&self) -> f64 {
         let [before, past] = Gust::REACH;
-        self.strength * sstep(-before, 12. - before, self.front) * sstep(past, past - 40., self.front)
+        self.strength * sstep(-before, 8. - before, self.front) * sstep(past, past - 40., self.front)
     }
 }
 
@@ -109,6 +111,8 @@ const SHADOW_SIZE: u32 = 2048;
 const PAGE: u32 = 0;
 const MIRROR: u32 = 1;
 const DARK: [u32; 2] = [2, 3];
+/// No view, but what the air is like while time passes.
+const BETWEEN: u32 = PASSES as u32;
 
 /// Which way it blows.
 const WIND: [f64; 2] = [0.86, -0.51];
@@ -138,6 +142,7 @@ pub struct Scene {
     stir: Stir,
     starlings: Starlings,
     roost: Roost,
+    petals: Petals,
     frames: Buffer,
     copies: Stream,
     blooms: Stream,
@@ -230,7 +235,7 @@ impl Scene {
         let layouts = Layouts::new(&gpu);
         let programs = Programs::new(&gpu, &layouts, effort.samples);
         let press = Press::new(&gpu, &layouts.frame, format, effort.samples);
-        let frames = gpu.buffer("frames", BufferUsages::UNIFORM, FRAME_SLOT * PASSES as u64);
+        let frames = gpu.buffer("frames", BufferUsages::UNIFORM, FRAME_SLOT * (PASSES as u64 + 1));
         let stir = Stir::new(&gpu);
         let atlas = Atlas::new(&gpu, &layouts, &frames, &world, &stir.field, effort.fine);
         let flowers = Flowers::new(atlas.noise.clone(), atlas.mask.clone());
@@ -273,6 +278,7 @@ impl Scene {
             crops: Crops::new(&gpu, &layouts, &world.paths),
             stir,
             starlings: Starlings::new(&gpu, &layouts.starlings, effort.starlings),
+            petals: Petals::new(&gpu, &layouts),
             copies,
             blooms: Stream::new(&gpu, "blooms", 1 << 16),
             birds: Stream::new(&gpu, "birds", 1 << 12),
@@ -343,6 +349,7 @@ impl Scene {
         self.panorama.catch_up();
         self.stir.rest();
         self.starlings.leave();
+        self.petals.rest();
         (self.air.gust, self.air.next) = Default::default();
         // both shadow maps are out of date
         self.tick = 0;
@@ -369,7 +376,8 @@ impl Scene {
             return 0.;
         }
         let air = fbm((x - travelled * WIND[0]) / 34., (z - travelled * WIND[1]) / 34., 3, 3);
-        let sent = gust.now() * clamp(gust.front * 0.2, 0., 1.) * (-gust.front.max(0.) * 0.11).exp();
+        let past = gust.from + gust.front - gust.way[0] * x - gust.way[1] * z;
+        let sent = gust.now() * clamp(past * 0.2, 0., 1.) * (-past.max(0.) * 0.11).exp();
         (wind * sstep(0.4, 0.7, air) + sent).min(1.)
     }
 
@@ -379,7 +387,10 @@ impl Scene {
         let way = [0, 2].map(|i| eye.right[i] * right + eye.ahead[i] * ahead);
         let l = hypot(way[0], way[1]);
         if l > 0. && self.air.moves {
-            self.air.next = Some(Gust { way: way.map(|v| v / l), strength, front: -Gust::REACH[0] });
+            let way = way.map(|v| v / l);
+            let from = way[0] * eye.at[0] + way[1] * eye.at[2];
+            self.air.next = Some(Gust { way, strength, from, front: -Gust::REACH[0] });
+            self.petals.gust();
         }
     }
 
@@ -474,9 +485,34 @@ impl Scene {
             self.roost = roost(&self.world, &self.visit);
         }
         let time = if self.air.moves { dt } else { 0. };
-        if self.starlings.step(&self.gpu, &mut encoder, time, self.air.hour, &self.roost) || stirred {
+        let flying = self.starlings.step(&self.gpu, &mut encoder, time, self.air.hour, &self.roost);
+        let blown = self.petals.wake(time, touched[0]) && time > 0.;
+        if blown {
+            let mut frame: Frame = bytemuck::Zeroable::zeroed();
+            frame.cam = four(self.visit.pose.at, 0.);
+            self.breathe(&mut frame);
+            let at = u64::from(BETWEEN) * FRAME_SLOT;
+            self.gpu.queue.write_buffer(&self.frames, at, bytemuck::bytes_of(&frame));
+            let away = |c: &&[V3; 2]| hypot((c[0][0] + c[1][0]) / 2. - x, (c[0][2] + c[1][2]) / 2. - z);
+            let crown = self.stage.crowns.iter().min_by(|a, b| away(a).total_cmp(&away(b)));
+            let crown = crown.filter(|c| away(c) < 60.).copied();
+            let ahead = self.eye().ahead;
+            let middle = [x + ahead[0] * 8., z + ahead[2] * 8.];
+            self.petals.step(&self.gpu, &mut encoder, time, (&self.atlas.frame, at as u32), middle, crown);
+        }
+        if stirred || flying || blown {
             self.gpu.queue.submit([encoder.finish()]);
         }
+    }
+
+    /// Notes what the air is like: the time, the wind, a gust, and what has been stirred.
+    fn breathe(&self, frame: &mut Frame) {
+        let air = &self.air;
+        frame.cam[3] = (air.time - air.since[0]) as f32;
+        frame.wind = [WIND[0], WIND[1], air.wind, air.travelled - air.since[1]].map(|v| v as f32);
+        frame.stir = self.stir.place();
+        let Gust { way: [x, z], from, front, .. } = air.gust;
+        frame.gust = [x, z, air.gust.now(), from + front].map(|v| v as f32);
     }
 
     /// Where the pointer touches grass or water, if that is near.
@@ -529,18 +565,14 @@ impl Scene {
 
         let mut frame: Frame = bytemuck::Zeroable::zeroed();
         frame.look(&eye, vp, ivp, self.page.size);
-        frame.cam[3] = (air.time - air.since[0]) as f32;
+        self.breathe(&mut frame);
         frame.up[3] = self.layer as f32;
         frame.sun = four(palette.dir, palette.night);
         frame.disc = four(palette.dir, palette.disc);
-        frame.wind = [WIND[0], WIND[1], air.wind, air.travelled - air.since[1]].map(|v| v as f32);
         frame.misc = [NEAR, FAR, air.turned % TAU, first].map(|v| v as f32);
         let p = &palette;
         let [a, b, c, d, e] = p.cloud;
         frame.colors = [p.sun, p.shade, p.fog, p.top, p.mid, p.hor, a, b, c, d, e, p.ink, p.air].map(|c| four(c, 1.));
-        frame.stir = self.stir.place();
-        let Gust { way: [x, z], front, .. } = air.gust;
-        frame.gust = [x, z, air.gust.now(), front].map(|v| v as f32);
         let mist = if self.effort.mist { palette.mist * (1.25 - air.wind * 0.8) } else { 0. };
         frame.mist[0] = mist as f32;
 
@@ -661,7 +693,8 @@ impl Scene {
             self.mist.settle(gpu, &mut encoder, &self.atlas.frame, sky, &self.page.veil);
         }
         let starlings = self.starlings.seen(gpu);
-        let count = Counts { birds: birds.len() as u32, gulls: gulls.len() as u32, starlings, blooms };
+        let (birds, gulls) = (birds.len() as u32, gulls.len() as u32);
+        let count = Counts { birds, gulls, starlings, petals: self.petals.seen(), blooms };
         if let Some((_, shown, list)) = &mirrored {
             let mut pass = self.page.draw_mirror(gpu, &mut encoder);
             self.paint(&mut pass, Canvas::Mirror, sky, shown, list, &count);
@@ -810,6 +843,11 @@ impl Scene {
             pass.set_bind_group(2, flock, &[]);
             pass.draw(0..18, 0..count.starlings.0);
         }
+        if let Some(petals) = count.petals {
+            pass.set_pipeline(&set.petal);
+            pass.set_bind_group(2, petals, &[]);
+            pass.draw(0..6, 0..petals::COUNT);
+        }
         if let (true, Canvas::Page { reflected }) = (shown.tarn, canvas) {
             pass.set_pipeline(&self.programs.near.tarn[usize::from(reflected)]);
             pass.set_bind_group(2, &self.page.mirrored, &[]);
@@ -844,6 +882,7 @@ struct Counts<'a> {
     birds: u32,
     gulls: u32,
     starlings: (u32, &'a BindGroup),
+    petals: Option<&'a BindGroup>,
     /// Where each kind of flower begins, and where the last one ends.
     blooms: [u32; 4],
 }

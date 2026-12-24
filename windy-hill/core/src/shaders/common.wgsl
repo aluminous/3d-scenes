@@ -72,7 +72,7 @@ fn wind_at(p: vec2f) -> vec3f {
   let s = F.wind.z;
   var w = vec3f(F.wind.xy*(0.12 + 0.25*s + g*(0.25 + 1.1*s)), g*(0.35 + 0.9*s));
   // one that was sent off: a front that bends everything and lets it swing back. k: metres behind it
-  let k = F.gust.w - dot(p - F.cam.xz, F.gust.xy) - b*9.0;
+  let k = F.gust.w - dot(p, F.gust.xy) - b*9.0;
   if F.gust.z > 0.0 && k > 0.0 {
     let e = F.gust.z*exp(-k*0.11);
     w += vec3f(F.gust.xy*e*sin(k*0.42)*1.5, e*sat(k*0.5)*0.7);

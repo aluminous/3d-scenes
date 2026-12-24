@@ -28,7 +28,7 @@ fn thickness(p: vec3f) -> f32 {
     }
   }
   // a gust that was sent off tears it open. k: metres behind its front
-  let k = F.gust.w - dot(p.xz - F.cam.xz, F.gust.xy) - wisps*20.0;
+  let k = F.gust.w - dot(p.xz, F.gust.xy) - wisps*20.0;
   if F.gust.z > 0.0 && k > 0.0 {
     a *= 1.0 - F.gust.z*sat(k*0.1)*exp(-k*0.02);
   }
