@@ -18,7 +18,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V {
   sz = max(sz, d*F.right.w*1.5);
   let lo = sstep(0.45, 0.25, F.sun.y)*(1.0 - nt)*pow(sat(dot(normalize(p - F.cam.xyz), F.sun.xyz)), 3.0);
   sz *= 1.0 + lo*0.8;
-  out.K = vec2f(mix((0.9 + lo*0.6)*sstep(1.0, 3.0, d)*sstep(15.0 + lo*12.0, 9.0 + lo*8.0, d)*sstep(0.12*(1.0 - lo), 0.75*(1.0 - lo*0.5), s0/sz), m.bright*sstep(0.7, 2.4, d), nt), nt);
+  out.K = vec2f(mix((0.9 + lo*0.6)*sstep(1.0, 3.0, d)*sstep(15.0 + lo*12.0, 9.0 + lo*8.0, d)*sstep(0.12*(1.0 - lo), 0.75*(1.0 - lo*0.5), s0/sz), m.bright*sstep(0.7, 2.4, d), nt)*m.there, nt);
   out.U = q;
   out.pos = clip(F.vp*vec4f(p + (F.right.xyz*q.x + F.up.xyz*q.y)*sz, 1.0));
   return out;

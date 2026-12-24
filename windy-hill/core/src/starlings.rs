@@ -13,7 +13,9 @@ const MOST: u32 = 3;
 /// The hours when they come and when they go to roost: from 0 noon to 1 night.
 const COME: [f64; 2] = [0.42, 0.52];
 const GO: [f64; 2] = [0.92, 0.82];
-/// They fly along to where the visitor goes, this fast. If that is farther than this they are there anew, and come from the left.
+/// So much of the flock comes or goes in a second at most, however fast the hours pass.
+const JOIN: f64 = 0.3;
+/// They fly along to where the visitor goes, this fast. If that is farther than this they leave, and come anew from the left.
 const FOLLOW: f64 = 13.;
 const FAR: f64 = 260.;
 const ASIDE: f64 = 190.;
@@ -61,8 +63,9 @@ pub struct Starlings {
     /// Seconds that are still to be worked out, and all seconds so far.
     due: f64,
     time: f64,
-    /// How many of them are in the air, from 0 to 1.
+    /// How many of them are in the air, from 0 to 1, and whether that may change at once.
     share: f64,
+    anew: bool,
 }
 
 impl Starlings {
@@ -94,24 +97,28 @@ impl Starlings {
             due: 0.,
             time: 0.,
             share: 0.,
+            anew: true,
         }
     }
 
     /// Lets time pass. `hour`: from 0 noon to 1 night. Returns whether there is work for the graphics card.
     pub fn step(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder, dt: f64, hour: f64, roost: &Roost) -> bool {
-        self.share = sstep(COME[0], COME[1], hour) * sstep(GO[0], GO[1], hour);
-        if self.share == 0. || self.count == 0 {
+        let far = self.home.is_some_and(|home| len(sub(roost.at, home)) > FAR);
+        let share = if far { 0. } else { sstep(COME[0], COME[1], hour) * sstep(GO[0], GO[1], hour) };
+        let most = if self.anew || dt == 0. { 1. } else { JOIN * dt };
+        self.anew = false;
+        self.share += clamp(share - self.share, -most, most);
+        if self.count == 0 || self.share == 0. && !far {
             self.home = None;
             return false;
         }
         let [x, z] = roost.right;
-        let near = self.home.filter(|home| len(sub(roost.at, *home)) < FAR);
-        let home = match (near, self.home) {
-            (Some(home), _) => home,
-            (None, Some(_)) => sub(roost.at, [x * ASIDE, 0., z * ASIDE]),
-            (None, None) => roost.at,
+        let (home, fresh) = match self.home {
+            Some(home) if self.share > 0. => (home, false),
+            Some(_) => (sub(roost.at, [x * ASIDE, 0., z * ASIDE]), true),
+            None => (roost.at, true),
         };
-        self.due = if near.is_some() { self.due + dt } else { STEP };
+        self.due = if fresh { STEP } else { self.due + dt };
         let count = ((self.due / STEP + 0.01) as u32).min(MOST);
         if count == 0 {
             return false;
@@ -136,7 +143,7 @@ impl Starlings {
             time: self.time as f32,
             dt: STEP as f32,
             count: self.count,
-            fresh: u32::from(near.is_none()),
+            fresh: u32::from(fresh),
             rest: [0; 2],
         };
         gpu.queue.write_buffer(&self.turn, 0, bytemuck::bytes_of(&turn));
@@ -159,6 +166,6 @@ impl Starlings {
 
     /// They will be there anew.
     pub fn leave(&mut self) {
-        self.home = None;
+        (self.home, self.anew) = (None, true);
     }
 }

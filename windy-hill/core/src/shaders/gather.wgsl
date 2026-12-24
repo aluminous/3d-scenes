@@ -7,7 +7,7 @@ fn cs(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i: u
   for (var k = i; k < FLIES; k += 64u) {
     let m = mote_at(k);
     // at the edge of the swarm they come and go: there they give no light
-    flies[k] = vec4f(m.at, m.bright*m.night*sstep(22.0, 16.0, distance(m.at.xz, F.cam.xz)));
+    flies[k] = vec4f(m.at, m.bright*m.night*m.there*sstep(22.0, 16.0, distance(m.at.xz, F.cam.xz)));
   }
   workgroupBarrier();
   let cell = group.x*64u + i;
