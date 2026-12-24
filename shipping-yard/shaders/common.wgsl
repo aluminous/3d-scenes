@@ -18,30 +18,32 @@ struct Frame {
   right: vec4f,      // camera basis, w = tan(half fov x)
   up: vec4f,         // w = tan(half fov y)
   fwd: vec4f,
-  prev_cam: vec4f,
   sun_dir: vec4f,    // toward the key light, w = 1 moon, 0 sun, 0.5 afterglow
   sun_col: vec4f,    // key light illuminance, w = penumbra slope
   sky_sun: vec4f,    // true sun direction, w = cloud cover
-  wind: vec4f,       // dir x, dir z, strength, -
+  wind: vec4f,       // dir x, dir z, strength, metres blown so far
   size: vec4f,       // render resolution, inverse
   out_size: vec4f,
-  jitter: vec4f,     // current and previous jitter in ndc
+  jitter: vec4f,     // this picture's shift in ndc, -
   time: vec4f,       // t, dt, frame index, previous t
   fog: vec4f,        // density, height falloff, base height, anisotropy
   env: vec4f,        // wetness, rain, night, lamps
-  misc: vec4f,       // ambient scale, exposure bias, history valid, debug view
+  misc: vec4f,       // ambient scale, exposure bias, history valid, layers of rain rings
   gi_min: vec4f,     // volume origin, cell size
-  gi_dim: vec4f,     // volume dimensions, -
+  gi_dim: vec4f,     // volume dimensions, last frame's fog valid
   player: vec4f,     // feet position, push radius
   touches: array<vec4f, 4>, // position, age in seconds (negative = idle)
   roof: array<vec4f, 2>, // nearest walk-in box: centre xz, axis xz | half sizes, top, present
 };
+// String lights: how many and a ball around them all | colour, that ball's radius | position, reach.
+struct Lamps { info: vec4f, col: vec4f, pos: array<vec4f, 32> };
 @group(0) @binding(0) var<uniform> F: Frame;
 @group(0) @binding(1) var samp: sampler;          // linear clamp
 @group(0) @binding(2) var samp_rep: sampler;      // linear repeat, mips
 @group(0) @binding(3) var samp_cmp: sampler_comparison;
 @group(0) @binding(4) var noise_tex: texture_2d<f32>; // fbm, cells, grain, cracks
 @group(0) @binding(5) var grad_tex: texture_2d<f32>;  // d(fbm), d(grain)
+@group(0) @binding(6) var samp_sky: sampler;      // linear, round the horizon but not over the zenith
 
 fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.0), vec3f(1.0)); }
@@ -87,13 +89,15 @@ fn oct_dec(e: vec2f) -> vec3f {
 // Metres out over the water, negative on land (see `sea` in scene.rs).
 fn offshore(p: vec2f) -> f32 { return dot(p, vec2f(-0.644, -0.765)) - 34.0; }
 
+// Falloff of a lamp at squared distance d2, softened close to the bulb.
+fn lamp_fall(d2: f32, reach: f32, soft: f32) -> f32 { return sq(1.0 - sq(d2 / sq(reach))) / (d2 + soft); }
+
 // Reverse-z infinite projection: depth = near / view distance.
 fn lin_depth(d: f32) -> f32 { return F.cam.w / max(d, 1e-7); }
 fn view_ray(uv: vec2f) -> vec3f {
   let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) - F.jitter.xy;
   return F.fwd.xyz + F.right.xyz * (ndc.x * F.right.w) + F.up.xyz * (ndc.y * F.up.w);
 }
-fn world_at(uv: vec2f, d: f32) -> vec3f { return F.cam.xyz + view_ray(uv) * lin_depth(d); }
 fn to_uv(clip: vec4f) -> vec2f { return clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5; }
 
 // Sky panorama mapping: more texels near the horizon.

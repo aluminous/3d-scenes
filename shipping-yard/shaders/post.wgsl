@@ -26,7 +26,7 @@
   return vec4f(c, 1.0);
 }
 
-struct Eye { ev: f32, target_ev: f32, pad0: f32, pad1: f32 };
+struct Eye { ev: f32 };
 @group(1) @binding(1) var<storage, read_write> eye: Eye;
 @compute @workgroup_size(1)
 fn cs_expose() {
@@ -45,7 +45,6 @@ fn cs_expose() {
   let avg = s / w;
   // keep a little of the scene's own key so night stays night
   let t = clamp(log2(0.25) - avg * 0.86 - 0.14 * 1.3, -4.0, 6.6) + F.misc.y;
-  eye.target_ev = t;
   if (F.misc.z < 0.5 || F.time.z < 3.0) { eye.ev = t; } else { eye.ev = mix(eye.ev, t, 1.0 - exp(-F.time.y * 1.6)); }
 }
 
@@ -70,7 +69,7 @@ fn agx_end(vin: vec3f) -> vec3f {
   let m = mat3x3f(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
                   -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
                   -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
-  return pow(max(m * vin, vec3f(0.0)), vec3f(2.2));
+  return m * vin; // already display values: the 2.2 of the fit and of the screen cancel out
 }
 
 @fragment fn fs_final(i: FsQuad) -> @location(0) vec4f {
@@ -98,13 +97,10 @@ fn agx_end(vin: vec3f) -> vec3f {
   c *= mix(vec3f(1.0 - 0.05 * w, 1.0, 1.0 + 0.09 * w), vec3f(1.0 + 0.09 * w, 1.0, 1.0 - 0.12 * w), smoothstep(0.02, 0.6, l));
 
   var v = agx(c);
-  let y = lum(v);
   v = pow(max(v, vec3f(0.0)), vec3f(grade.b.y));
-  v = y + (v - y) * 1.0;
-  let y2 = lum(v);
-  v = y2 + (v - y2) * grade.b.x;
-  var o = agx_end(v);
-  o = pow(sat3(o), vec3f(1.0 / 2.2));
+  let y = lum(v);
+  v = y + (v - y) * grade.b.x;
+  var o = sat3(agx_end(v));
   let g = hash21(i.pos.xy + fract(F.time.z * 0.618) * 517.0) - 0.5;
   o += g * (grade.a.z * (1.0 - 0.6 * lum(o)) + 1.0 / 255.0);
   return vec4f(sat3(o * (1.0 - grade.b.w)), 1.0);

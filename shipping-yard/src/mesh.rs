@@ -291,6 +291,9 @@ impl Shape {
     }
 }
 
+/// Metres of stem that fit into a packed texture coordinate.
+pub const STEM_UV: f32 = 16.0;
+
 impl FMesh {
     pub fn push(&mut self, p: Vec3, n: Vec3, uv: [f32; 2], w: Wind, t: Tint) -> u32 {
         self.v.push(FVert {
@@ -397,7 +400,8 @@ impl FMesh {
         self.blades.push(Blade { v: [start.0, self.v.len()], i: [start.1, self.i.len()] });
     }
 
-    /// Tapered stem or trunk along a polyline with per-point wind.
+    /// Tapered stem or trunk along a polyline with per-point wind. Its texture
+    /// runs over `uv_len` metres, which the shader unpacks again.
     pub fn stem(
         &mut self,
         path: &[Vec3],
@@ -431,7 +435,7 @@ impl FMesh {
                 let a = j as f32 / sides as f32;
                 let (sa, ca) = (a * std::f32::consts::TAU).sin_cos();
                 let nn = s * ca + u * sa;
-                self.push(path[k] + nn * r, nn, [a, t * uv_len], wind(t), tint(t));
+                self.push(path[k] + nn * r, nn, [a, t * uv_len / STEM_UV], wind(t), tint(t));
             }
             d = nd;
         }

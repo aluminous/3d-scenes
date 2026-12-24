@@ -1,5 +1,7 @@
 //! An overgrown container yard: procedural geometry, a wgpu renderer and the
 //! scene logic. Platform shells (web page, headless tool) sit on top.
+#![allow(clippy::too_many_arguments)] // builders take places, sizes and colours as plain numbers
+
 pub mod app;
 pub mod flora;
 pub mod grow;

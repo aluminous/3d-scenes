@@ -104,7 +104,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3u) {
       let h = trace(p, d, hash21(vec2f(f32(k) + rot.x * 91.0, f32(idx) * 0.31)));
       var L: vec3f;
       if (h.t >= 200.0) {
-        L = min(textureSampleLevel(pano, samp_rep, pano_uv(d), 3.0).rgb, vec3f(30.0));
+        L = min(textureSampleLevel(pano, samp_sky, pano_uv(d), 3.0).rgb, vec3f(30.0));
       } else {
         let q = p + d * h.t + h.n * 0.12;
         let ndl = mix(sat(dot(h.n, F.sun_dir.xyz)), 0.5, h.soft * 0.6);

@@ -169,6 +169,7 @@ impl Stage {
             tier -= 1;
             r.set_quality(Quality::tier(tier));
         }
+        warm.t.destroy();
         let fits = |s: usize| ms * (SCALES[s] / SCALES[step]).powi(2) < 13.0;
         step = (LEAST[tier]..SCALES.len() - (tier == 0) as usize).rev().find(|&s| fits(s)).unwrap_or(LEAST[tier]);
         app.settle();

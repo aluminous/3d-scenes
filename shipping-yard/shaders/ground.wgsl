@@ -5,8 +5,7 @@ struct VOut {
   @location(0) p: vec3f,
   @location(1) n: vec3f,
   @location(2) h: f32,
-  @location(3) cur: vec4f,
-  @location(4) prev: vec4f,
+  @location(3) prev: vec3f,
 };
 // hollows fill up as it rains
 const FLOOD: f32 = 0.026;
@@ -18,18 +17,14 @@ fn water_y() -> f32 { return WATER_Y + FLOOD * F.env.x; }
   o.p = vec3f(v.pos.x, max(v.pos.y, water_y()), v.pos.z);
   o.n = v.nrm.xyz;
   o.clip = F.view_proj * vec4f(o.p, 1.0);
-  o.cur = F.view_proj_nj * vec4f(o.p, 1.0);
-  o.prev = F.prev_view_proj * vec4f(o.p, 1.0);
+  o.prev = was_at(o.p);
   return o;
-}
-@vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4f {
-  return view.vp * vec4f(v.pos - vec3f(0.0, 0.03, 0.0), 1.0);
 }
 
 // Expanding rings from rain drops on a jittered grid.
 fn ripples(p: vec2f, t: f32, amount: f32) -> vec2f {
   var g = vec2f(0.0);
-  for (var l = 0; l < 3; l++) {
+  for (var l = 0; l < i32(F.misc.w); l++) {
     let s = 3.1 + f32(l) * 1.7;
     let q = p * s + f32(l) * 13.7;
     let c = floor(q);
@@ -53,13 +48,36 @@ fn ripples(p: vec2f, t: f32, amount: f32) -> vec2f {
   return g;
 }
 
+// Slope of wind-ruffled water, a lattice of rings on it when it rains.
+fn ruffle(w: vec2f, dx: vec2f, dy: vec2f, dist: f32, depth: f32) -> vec2f {
+  let t = F.time.x;
+  let wv = textureSampleGrad(grad_tex, samp_rep, w * 0.23 + F.wind.xy * t * 0.021, dx * 0.23, dy * 0.23).xy
+         + textureSampleGrad(grad_tex, samp_rep, w * 0.61 - F.wind.yx * t * 0.034, dx * 0.61, dy * 0.61).xy * 0.6;
+  var s = wv * 0.012 * (0.35 + F.wind.z) * smoothstep(0.0, 0.05, depth);
+  if (F.env.y > 0.01 && dist < 26.0) { s += ripples(w, t, F.env.y) * 0.16 * (1.0 - smoothstep(12.0, 26.0, dist)); }
+  return s;
+}
+
+// Open sea: wave faces lean toward the viewer and break up the mirror.
+fn sea(i: VOut, w: vec2f, dx: vec2f, dy: vec2f, dist: f32, depth: f32) -> GOut {
+  let t = F.time.x;
+  let sw = textureSampleGrad(grad_tex, samp_rep, w * 0.021 + F.wind.xy * t * 0.006, dx * 0.021, dy * 0.021).xy
+         + textureSampleGrad(grad_tex, samp_rep, w.yx * 0.083 - F.wind.xy * t * 0.012, dx.yx * 0.083, dy.yx * 0.083).xy;
+  let to = normalize(F.cam.xyz - i.p);
+  let s = ruffle(w, dx, dy, dist, depth) + sw * 0.05 * (0.5 + F.wind.z) - to.xz * 0.15 * smoothstep(8.0, 60.0, dist);
+  let off = offshore(w) + (textureSampleGrad(noise_tex, samp_rep, w * 0.071, dx * 0.071, dy * 0.071).x - 0.5) * 26.0;
+  let alb = mix(vec3f(0.075, 0.185, 0.150), mix(vec3f(0.020, 0.105, 0.115), vec3f(0.006, 0.040, 0.062), smoothstep(40.0, 190.0, off)), smoothstep(4.0, 44.0, off));
+  return pack(alb, 1.0, normalize(vec3f(-s.x, 1.0, -s.y)), 0.20, M_WATER, 0.0, 0.0, 1.0, i.clip, i.prev);
+}
+
 @fragment fn fs_main(i: VOut) -> GOut {
   let w = i.p.xz;
   let dx = dpdx(w);
   let dy = dpdy(w);
   let dist = length(i.p - F.cam.xyz);
-  var gm = textureSampleLevel(ground_map, samp, (w - YARD_MIN) / YARD_SIZE, 0.0);
   let inside = step(abs(w.x - YARD_MIN.x - YARD_SIZE.x * 0.5), YARD_SIZE.x * 0.5) * step(abs(w.y - YARD_MIN.y - YARD_SIZE.y * 0.5), YARD_SIZE.y * 0.5);
+  if (inside < 0.5 && i.h < water_y()) { return sea(i, w, dx, dy, dist, water_y() - i.h); }
+  var gm = textureSampleLevel(ground_map, samp, (w - YARD_MIN) / YARD_SIZE, 0.0);
 
   // beyond the fence grass has won, with a strip of sand along the water
   let sand = (1.0 - inside) * smoothstep(0.34, 0.02, i.h);
@@ -70,11 +88,11 @@ fn ripples(p: vec2f, t: f32, amount: f32) -> vec2f {
   let c = textureSampleGrad(noise_tex, samp_rep, w * 1.37, dx * 1.37, dy * 1.37);
   let d = textureSampleGrad(noise_tex, samp_rep, w.yx * 5.1 + 0.11, dx.yx * 5.1, dy.yx * 5.1);
   let gc = textureSampleGrad(grad_tex, samp_rep, w * 1.37, dx * 1.37, dy * 1.37);
-  let gd = textureSampleGrad(grad_tex, samp_rep, w * 5.1, dx * 5.1, dy * 5.1);
+  let gd = textureSampleGrad(grad_tex, samp_rep, w.yx * 5.1 + 0.11, dx.yx * 5.1, dy.yx * 5.1).yxwz;
 
   // slabs: expansion joints and cracks
   let sl = vec2f(4.35, 5.10);
-  let off = vec2f(0.9, floor(w.x / sl.x) * 0.0);
+  let off = vec2f(0.9, 0.0);
   let jq = abs(fract((w + off) / sl + 0.5) - 0.5) * sl;
   let jd = min(jq.x, jq.y) + (c.x - 0.5) * 0.03;
   let joint = 1.0 - smoothstep(0.012, 0.045, jd);
@@ -92,8 +110,7 @@ fn ripples(p: vec2f, t: f32, amount: f32) -> vec2f {
   let paint = (1.0 - smoothstep(0.052, 0.064, lane)) * wear * inside * step(w.y, 22.0);
   alb = mix(alb, vec3f(0.52, 0.37, 0.055) * (0.75 + 0.4 * d.z), paint * 0.85);
   var rough = 0.80 + 0.12 * d.z;
-  var hgt = vec2f(0.0);
-  hgt += gd.zw * 0.0015 + gc.xy * 0.0035;
+  var hgt = gd.zw * 0.0015 + gc.xy * 0.0035;
   alb = mix(alb, vec3f(0.050, 0.040, 0.028), max(joint, crack) * 0.85);
 
   // laterite silt drifting off the beds
@@ -138,25 +155,11 @@ fn ripples(p: vec2f, t: f32, amount: f32) -> vec2f {
     // tea-stained shallow water over leaf mould
     let murk = 1.0 - exp(-depth * vec3f(24.0, 29.0, 46.0));
     alb = mix(alb, mix(alb, vec3f(0.020, 0.026, 0.012), murk), wat);
-    let t = F.time.x;
-    let wv = textureSampleGrad(grad_tex, samp_rep, w * 0.23 + F.wind.xy * t * 0.021, dx * 0.23, dy * 0.23).xy
-           + textureSampleGrad(grad_tex, samp_rep, w * 0.61 - F.wind.yx * t * 0.034, dx * 0.61, dy * 0.61).xy * 0.6;
-    var rp = wv * 0.012 * (0.35 + F.wind.z) * smoothstep(0.0, 0.05, depth);
-    if (F.env.y > 0.01 && dist < 26.0) { rp += ripples(w, t, F.env.y) * 0.16 * (1.0 - smoothstep(12.0, 26.0, dist)); }
-    // open sea: wave faces lean toward the viewer and break up the mirror
-    let sea = 1.0 - inside;
-    if (sea > 0.0) {
-      let sw = textureSampleGrad(grad_tex, samp_rep, w * 0.021 + F.wind.xy * t * 0.006, dx * 0.021, dy * 0.021).xy
-             + textureSampleGrad(grad_tex, samp_rep, w.yx * 0.083 - F.wind.xy * t * 0.012, dx.yx * 0.083, dy.yx * 0.083).xy;
-      let to = normalize(F.cam.xyz - i.p);
-      rp += sw * 0.05 * (0.5 + F.wind.z) - to.xz * 0.15 * smoothstep(8.0, 60.0, dist);
-      let off = offshore(w) + (a.x - 0.5) * 26.0;
-      alb = mix(vec3f(0.075, 0.185, 0.150), mix(vec3f(0.020, 0.105, 0.115), vec3f(0.006, 0.040, 0.062), smoothstep(40.0, 190.0, off)), smoothstep(4.0, 44.0, off));
-    }
+    let rp = ruffle(w, dx, dy, dist, depth);
     n = normalize(mix(n, vec3f(-rp.x, 1.0, -rp.y), wat));
-    rough = mix(rough, mix(0.035, 0.20, sea), wat);
+    rough = mix(rough, 0.035, wat);
     if (wat > 0.5) { cls = M_WATER; }
   }
   let ao = mix(1.0, gm.a, inside);
-  return pack(alb, ao, n, rough, cls, 0.0, 0.0, max(damp, wetall), i.cur, i.prev);
+  return pack(alb, ao, n, rough, cls, 0.0, 0.0, max(damp, wetall), i.clip, i.prev);
 }

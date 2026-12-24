@@ -1,6 +1,28 @@
 //! Small deterministic RNG and noise used by every generator.
 use glam::{Vec2, Vec3, vec2, vec3};
 
+/// Numbers that Rust writes into vertices and the shaders switch on: a module
+/// of constants, and `WGSL` with the same list under a prefix.
+macro_rules! shared_ids {
+    ($(#[$doc:meta])* $module:ident, $prefix:literal, $($name:ident = $n:literal),* $(,)?) => {
+        $(#[$doc])*
+        pub mod $module {
+            $(pub const $name: u8 = $n;)*
+            pub const WGSL: &str = concat!($("const ", $prefix, stringify!($name), ": u32 = ", $n, "u;\n"),*);
+        }
+    };
+}
+pub(crate) use shared_ids;
+
+/// Forward, right and up for a heading and tilt.
+pub fn basis(yaw: f32, pitch: f32) -> (Vec3, Vec3, Vec3) {
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    let f = vec3(sy * cp, sp, -cy * cp);
+    let r = vec3(cy, 0.0, sy);
+    (f, r, r.cross(f))
+}
+
 #[derive(Clone)]
 pub struct Rng(u64, u64);
 

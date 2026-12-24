@@ -153,7 +153,7 @@ fn cloud_density(p: vec2f, cover: f32, lod: f32) -> f32 {
 
 @fragment fn fs_pano(i: FsQuad) -> @location(0) vec4f {
   let d = pano_dir(i.uv);
-  var c = textureSampleLevel(svlut, samp_rep, i.uv, 0.0).rgb;
+  var c = textureSampleLevel(svlut, samp_sky, i.uv, 0.0).rgb;
   let night = F.env.z;
   // faint airglow and scattered harbour light after dark
   c += mix(vec3f(0.016, 0.022, 0.040), vec3f(0.040, 0.034, 0.034), pow(sat(1.0 - d.y), 6.0)) * 0.55 * night;
@@ -185,8 +185,8 @@ fn cloud_density(p: vec2f, cover: f32, lod: f32) -> f32 {
       let shade = exp(-(s1 * 1.1 + s2 * 0.9) * 1.25);
       let k = dot(d, sd);
       let silver = pow(sat(k), 12.0) * 1.8 * (1.0 - den * 0.7) + 0.55;
-      let amb = textureSampleLevel(svlut, samp_rep, pano_uv(normalize(vec3f(d.x, 1.2, d.z))), 0.0).rgb;
-      let hz = textureSampleLevel(svlut, samp_rep, pano_uv(normalize(vec3f(d.x, 0.08, d.z))), 0.0).rgb;
+      let amb = textureSampleLevel(svlut, samp_sky, pano_uv(normalize(vec3f(d.x, 1.2, d.z))), 0.0).rgb;
+      let hz = textureSampleLevel(svlut, samp_sky, pano_uv(normalize(vec3f(d.x, 0.08, d.z))), 0.0).rgb;
       let lit = F.sun_col.rgb / PI * silver * mix(0.22, 1.0, shade) * 0.62;
       var cc = lit + (amb * 0.8 + hz * 0.35) * mix(1.0, 0.62, den) + vec3f(0.020, 0.022, 0.030) * night;
       cc *= mix(1.0, 0.42, F.env.y); // rain clouds are thick
@@ -198,7 +198,7 @@ fn cloud_density(p: vec2f, cover: f32, lod: f32) -> f32 {
   // overcast veil
   let veil = F.env.y;
   if (veil > 0.0) {
-    let g = lum(textureSampleLevel(svlut, samp_rep, vec2f(i.uv.x, 0.45), 0.0).rgb) * 0.75 + 0.015 * night;
+    let g = lum(textureSampleLevel(svlut, samp_sky, vec2f(i.uv.x, 0.45), 0.0).rgb) * 0.75 + 0.015 * night;
     c = mix(c, vec3f(0.92, 0.98, 1.04) * g * (0.8 + 0.4 * cfbm(d.xz / (max(d.y, 0.0) + 0.3) * 5.0, 1.0)), veil * 0.86);
     alpha = max(alpha, veil);
   }
@@ -214,8 +214,7 @@ fn cloud_density(p: vec2f, cover: f32, lod: f32) -> f32 {
     for (var x = -2; x <= 2; x++) {
       let o = vec2f(f32(x), f32(y));
       let k = exp(-dot(o, o) * 0.32);
-      let uv = vec2f(i.uv.x + o.x * px.x, clamp(i.uv.y + o.y * px.y, 0.002, 0.998));
-      let s = textureSampleLevel(psrc, samp_rep, uv, 0.0);
+      let s = textureSampleLevel(psrc, samp_sky, i.uv + o * px, 0.0);
       c += vec4f(min(s.rgb, vec3f(60.0)), s.a) * k;
       w += k;
     }

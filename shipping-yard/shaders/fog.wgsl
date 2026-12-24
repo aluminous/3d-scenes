@@ -5,7 +5,6 @@
 @group(1) @binding(3) var gi2: texture_3d<f32>;
 @group(1) @binding(4) var prev_t: texture_3d<f32>;
 @group(1) @binding(5) var out_t: texture_storage_3d<rgba16float, write>;
-struct Lamps { info: vec4f, col: vec4f, pos: array<vec4f, 32> };
 @group(1) @binding(6) var<uniform> lamps: Lamps;
 
 //#include shadow_lib
@@ -39,12 +38,12 @@ fn cs_scatter(@builtin(global_invocation_id) id: vec3u) {
   let s = shadow_fast(p, 0);
   var L = F.sun_col.rgb * (s * ph);
   L += gi_mean(p) * F.misc.x * 0.58;
-  if (F.env.w > 0.001) {
+  if (F.env.w > 0.001 && distance(p, lamps.info.yzw) < lamps.col.w) {
     for (var k = 0; k < i32(lamps.info.x); k++) {
-      let dl = lamps.pos[k].xyz - p;
+      let lp = lamps.pos[k];
+      let dl = lp.xyz - p;
       let d2 = dot(dl, dl);
-      let rr = lamps.pos[k].w * lamps.pos[k].w;
-      if (d2 < rr) { L += lamps.col.rgb * F.env.w * sq(1.0 - sq(d2 / rr)) / (d2 + 0.12) * 0.09 * (1.0 - 0.5 * F.env.y); } // rain washes the dust out
+      if (d2 < sq(lp.w)) { L += lamps.col.rgb * F.env.w * lamp_fall(d2, lp.w, 0.12) * 0.09 * (1.0 - 0.5 * F.env.y); } // rain washes the dust out
     }
   }
   var o = vec4f(L * dens, dens);
@@ -53,7 +52,7 @@ fn cs_scatter(@builtin(global_invocation_id) id: vec3u) {
   let uvc = (vec2f(id.xy) + 0.5) / fd.xy;
   let pc = F.cam.xyz + view_ray(uvc) * slice_z((f32(id.z) + 0.5) / fd.z);
   let q = F.prev_view_proj * vec4f(pc, 1.0);
-  if (q.w > FOG_NEAR && F.misc.z > 0.5) {
+  if (q.w > FOG_NEAR && F.gi_dim.w > 0.5) {
     let pu = vec3f(to_uv(q), log(q.w / FOG_NEAR) / log(FOG_FAR / FOG_NEAR));
     if (all(pu > vec3f(0.0)) && all(pu < vec3f(1.0))) {
       let old = textureSampleLevel(prev_t, samp, pu, 0.0);

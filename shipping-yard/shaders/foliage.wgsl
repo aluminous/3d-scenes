@@ -14,33 +14,30 @@ struct VOut {
   @location(3) tone: vec3f, // hue, ao, dryness
   @location(4) @interpolate(flat) mat: u32,
   @location(5) @interpolate(flat) seed: vec3f, // seed, brightness, hue shift
-  @location(6) cur: vec4f,
-  @location(7) prev: vec4f,
+  @location(6) prev: vec3f,
 };
-
-fn place(v: VIn, t: f32, dt: f32) -> vec3f {
-  let i = insts[v.id];
-  let p = xf_point(i, v.pos);
-  let n = normalize(xf_dir(i, v.nrm.xyz));
-  return p + sway(p, n, origin(i), v.wind, i.a.y, i.a.z, t) + nudge(p, v.wind, dt);
-}
 
 @vertex fn vs_main(v: VIn) -> VOut {
   let i = insts[v.id];
+  let rest = xf_point(i, v.pos);
   var o: VOut;
-  o.p = place(v, F.time.x, 0.0);
   o.n = normalize(xf_dir(i, v.nrm.xyz));
-  o.uv = v.uv;
+  o.p = rest + sway(rest, o.n, origin(i), v.wind, i.a.y, i.a.z, F.time.x) + nudge(rest, v.wind, 0.0);
+  let was = rest + sway(rest, o.n, origin(i), v.wind, i.a.y, i.a.z, F.time.w) + nudge(rest, v.wind, F.time.y) - i.c.xyz;
+  // trunks and stalks count metres along their length
+  o.uv = v.uv * vec2f(1.0, select(1.0, STEM_UV, v.tint.z == LOOK_BARK || v.tint.z == LOOK_STEM || v.tint.z == LOOK_PALM_TRUNK));
   o.tone = vec3f(f32(v.tint.x) / 255.0, f32(v.tint.y) / 255.0, sat(f32(v.tint.w) / 255.0 + i.b.y));
   o.mat = v.tint.z;
   o.seed = vec3f(i.a.x, i.a.w, i.b.x);
   o.clip = F.view_proj * vec4f(o.p, 1.0);
-  o.cur = F.view_proj_nj * vec4f(o.p, 1.0);
-  o.prev = F.prev_view_proj * vec4f(place(v, F.time.w, F.time.y) - i.c.xyz, 1.0);
+  o.prev = was_at(was);
   return o;
 }
 @vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4f {
-  return view.vp * vec4f(place(v, F.time.x, 0.0), 1.0);
+  let i = insts[v.id];
+  let p = xf_point(i, v.pos);
+  let n = normalize(xf_dir(i, v.nrm.xyz));
+  return view.vp * vec4f(p + sway(p, n, origin(i), v.wind, i.a.y, i.a.z, F.time.x) + nudge(p, v.wind, 0.0), 1.0);
 }
 
 struct Vein { line: f32, relief: f32 };
@@ -85,7 +82,9 @@ fn venation(style: i32, uv: vec2f, dens: f32, fw: vec2f) -> Vein {
   let fw = abs(dux) + abs(duy);
   let look = looks[min(i.mat, 23u)];
   let style = i32(look.dark.w);
-  let nt = textureSampleLevel(noise_tex, samp_rep, i.uv * vec2f(0.35, 0.8) + i.seed.xy * 3.7, 1.0);
+  // no finer than the pixels, or the grain would sparkle in the distance
+  let fine = log2(max(max(fw.x * 0.35, fw.y * 0.8) * NOISE_SIZE, 2.0));
+  let nt = textureSampleLevel(noise_tex, samp_rep, i.uv * vec2f(0.35, 0.8) + i.seed.xy * 3.7, fine);
   let big = textureSampleLevel(noise_tex, samp_rep, i.p.xz * 0.045 + i.p.y * 0.03, 2.0).x;
 
   let v = venation(style, i.uv, look.light.w, fw);
@@ -110,14 +109,16 @@ fn venation(style: i32, uv: vec2f, dens: f32, fw: vec2f) -> Vein {
     alb = mix(alb, dry, dm * 0.92);
     trans *= 1.0 - 0.5 * dm;
     rough = mix(rough, 0.75, dm);
-  } else if (i.mat == 6u) { // bark: furrows and lichen
-    let bk = textureSampleLevel(noise_tex, samp_rep, vec2f(i.uv.x * 1.0, i.uv.y * 0.14) + i.seed.x, 0.0);
+  } else if (i.mat == LOOK_BARK) { // furrows and lichen
+    let k = vec2f(1.0, 0.14);
+    let bk = textureSampleGrad(noise_tex, samp_rep, i.uv * k + i.seed.x, dux * k, duy * k);
     alb = mix(look.dark.rgb, look.light.rgb, sat(bk.x * 1.5 - 0.35)) * (0.7 + 0.5 * bk.z);
     let up = sat(i.n.y * 0.5 + 0.5);
     let moss = smoothstep(0.50, 0.72, big * 0.7 + bk.y * 0.35 + up * 0.18 - i.uv.y * 0.012);
     alb = mix(alb, vec3f(0.060, 0.098, 0.022), moss * 0.85);
-  } else if (i.mat == 16u) { // palm trunk: leaf-scar rings
-    let bk = textureSampleLevel(noise_tex, samp_rep, vec2f(i.uv.x * 2.0, i.uv.y * 0.6) + i.seed.x, 0.0);
+  } else if (i.mat == LOOK_PALM_TRUNK) { // leaf-scar rings
+    let k = vec2f(2.0, 0.6);
+    let bk = textureSampleGrad(noise_tex, samp_rep, i.uv * k + i.seed.x, dux * k, duy * k);
     let ring = fract(i.uv.y * 7.0 + (bk.x - 0.5) * 0.9);
     let rfade = 1.0 - smoothstep(0.2, 0.7, fw.y * 7.0);
     let r = mix(0.7, smoothstep(0.0, 0.25, ring) * (1.0 - 0.35 * ring), rfade);
@@ -138,6 +139,6 @@ fn venation(style: i32, uv: vec2f, dens: f32, fw: vec2f) -> Vein {
   let wet = F.env.x;
   rough = mix(rough, rough * 0.45, wet);
   alb *= 1.0 - 0.18 * wet;
-  let cls = select(M_LEAF, M_SOLID, i.mat == 6u || i.mat == 16u);
-  return pack(alb, i.tone.y, n, clamp(rough, 0.08, 1.0), cls, trans, 0.0, wet, i.cur, i.prev);
+  let cls = select(M_LEAF, M_SOLID, i.mat == LOOK_BARK || i.mat == LOOK_PALM_TRUNK);
+  return pack(alb, i.tone.y, n, clamp(rough, 0.08, 1.0), cls, trans, 0.0, wet, i.clip, i.prev);
 }

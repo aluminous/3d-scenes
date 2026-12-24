@@ -81,6 +81,9 @@ fn main() {
             let a = |k: &str, d: f32| get(k, d).to_radians();
             app.pose(glam::vec3(get("x", 0.0), get("y", 1.7), get("z", 0.0)), a("yaw", 0.0), a("pitch", 0.0), a("fov", 62.0));
         }
+        if let Some((x, y)) = args.get("tap").and_then(|s| s.split_once(',')) {
+            println!("{:?}", app.tap(glam::vec2(x.parse().unwrap(), y.parse().unwrap()), w as f32 / h as f32, false));
+        }
         let t0 = std::time::Instant::now();
         // probes settle during the first view and stay valid for the rest
         let frames = if n == 0 { frames + get("warm", 0.0) as u32 } else { frames };
@@ -111,7 +114,6 @@ fn specimens(gpu: Gpu, names: &str, get: &dyn Fn(&str, f32) -> f32, q: Quality, 
         pos: c + glam::vec3(0.0, -pitch.sin() * d, pitch.cos() * d),
         yaw: 0.0,
         pitch,
-        roll: 0.0,
         fov,
         t: 10.0,
         dt: 1.0 / 60.0,
@@ -122,7 +124,7 @@ fn specimens(gpu: Gpu, names: &str, get: &dyn Fn(&str, f32) -> f32, q: Quality, 
         roof: Default::default(),
         penumbra: 0.02,
         cover: 0.45,
-        wind: glam::vec3(0.8, 0.6, 0.5),
+        wind: glam::vec4(0.8, 0.6, 0.5, 0.0),
         fog: glam::vec4(0.0, 0.25, 0.0, 0.7),
         wet: 0.0,
         rain: 0.0,

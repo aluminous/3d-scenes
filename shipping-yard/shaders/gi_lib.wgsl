@@ -1,17 +1,19 @@
-// Irradiance volume lookup. Expects gi0..gi3 as texture_3d.
+// Irradiance volume lookup. Expects gi0, gi1 and gi2 as texture_3d.
+struct Around { r: vec4f, g: vec4f, b: vec4f };
 fn gi_coord(p: vec3f) -> vec3f {
   let h = 0.5 / F.gi_dim.xyz;
   return clamp((p - F.gi_min.xyz) / (F.gi_min.w * F.gi_dim.xyz), h, 1.0 - h);
 }
-// Diffuse radiance leaving a white surface facing n.
-fn gi_diffuse(p: vec3f, n: vec3f) -> vec3f {
+fn gi_around(p: vec3f) -> Around {
   let c = gi_coord(p);
-  let w = vec4f(0.282095, 0.325735 * n);
-  let r = textureSampleLevel(gi0, samp, c, 0.0);
-  let g = textureSampleLevel(gi1, samp, c, 0.0);
-  let b = textureSampleLevel(gi2, samp, c, 0.0);
-  return max(vec3f(dot(r, w), dot(g, w), dot(b, w)), vec3f(0.0));
+  return Around(textureSampleLevel(gi0, samp, c, 0.0), textureSampleLevel(gi1, samp, c, 0.0), textureSampleLevel(gi2, samp, c, 0.0));
 }
+// Diffuse radiance leaving a white surface facing n.
+fn gi_facing(a: Around, n: vec3f) -> vec3f {
+  let w = vec4f(0.282095, 0.325735 * n);
+  return max(vec3f(dot(a.r, w), dot(a.g, w), dot(a.b, w)), vec3f(0.0));
+}
+fn gi_diffuse(p: vec3f, n: vec3f) -> vec3f { return gi_facing(gi_around(p), n); }
 // Mean radiance over the sphere, for fog and particles.
 fn gi_mean(p: vec3f) -> vec3f {
   let c = gi_coord(p);

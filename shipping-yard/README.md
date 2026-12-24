@@ -19,7 +19,7 @@ It is written in Rust on wgpu. In a browser it needs WebGPU; without it the page
 ## Build
 
 - Web: `./build.sh` makes `dist/`, to be served over HTTP. It needs `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version 0.2.130`. With `wasm-opt` from binaryen the program comes out a fifth smaller. `WASM_BINDGEN` and `WASM_OPT` say where they are when they are not on the path.
-- A picture: `cargo run --profile fast --bin shot -- view=1 hour=19 size=1280x720 warm=6 out=courtyard.png`. Views count from 0 in the order of the page.
+- A picture: `cargo run --profile fast --bin shot -- view=1 hour=19 size=1280x720 warm=6 out=courtyard.png`. Views count from 0 in the order of the page. `tap=0.3,-0.1` touches that point of the picture first.
 
 ## Check
 

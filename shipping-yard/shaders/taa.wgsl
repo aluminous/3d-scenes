@@ -62,9 +62,12 @@ fn history(uv: vec2f) -> vec3f {
       best = max(best, w);
       m1 += c;
       m2 += c * c;
-      if (abs(x) + abs(y) < 2) { lo = min(lo, c); hi = max(hi, c); }
-      let d = textureLoad(depth_t, t, 0);
-      if (d > near) { near = d; np = t; }
+      if (abs(x) + abs(y) < 2) {
+        lo = min(lo, c);
+        hi = max(hi, c);
+        let d = textureLoad(depth_t, t, 0);
+        if (d > near) { near = d; np = t; }
+      }
     }
   }
   col /= ws;

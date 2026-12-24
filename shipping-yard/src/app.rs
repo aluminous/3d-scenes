@@ -1,7 +1,7 @@
 //! The living scene: time of day, weather, visitors, doors, and the person
 //! walking through. Knows nothing about windows or browsers.
 use crate::render::{FrameIn, HAZE, sky::sun_light};
-use crate::scene::{Heights, Viewpoint, Yard, floor_at};
+use crate::scene::{Viewpoint, Yard, floor_at};
 use crate::util::*;
 use crate::world::*;
 use glam::{Affine3A, Quat, Vec2, Vec3, Vec4, vec2, vec3, vec4};
@@ -92,6 +92,8 @@ pub struct App {
     rain: f32,
     wet: f32,
     wind: f32,
+    /// How far the wind has carried rain and pollen.
+    blown: f32,
     pos: Vec3,
     yaw: f32,
     pitch: f32,
@@ -106,7 +108,8 @@ pub struct App {
     hold: f32,
     fade: f32,
     fade_to: Option<usize>,
-    t: f32,
+    /// Seconds of life so far; starts over now and then to stay exact.
+    t: f64,
     cut: bool,
     touches: [Vec4; 4],
     next: usize,
@@ -176,6 +179,7 @@ impl App {
             rain: 0.0,
             wet: 0.0,
             wind: 0.55,
+            blown: 0.0,
             pos: v.pos,
             yaw: v.yaw,
             pitch: v.pitch,
@@ -586,19 +590,26 @@ impl App {
     // ---------------------------------------------------------------- yard life
 
     fn animate(&mut self, dt: f32) {
-        let t = self.t;
+        let t = self.t as f32;
         let w = &mut self.yard.world;
         w.moved.clear();
         for d in &mut self.yard.doors {
-            let e = d.target - d.open;
+            let (e, was) = (d.target - d.open, d.open);
+            let inst = w.objs[d.obj].inst;
+            let turn = &mut w.insts[inst as usize].c[3];
             if e.abs() < 1e-3 && d.speed.abs() < 1e-3 {
+                // at rest: say so once
+                if std::mem::take(turn) != 0.0 {
+                    w.moved.push(inst);
+                }
                 continue;
             }
             d.speed += (e * 9.0 - d.speed * 5.2) * dt;
             d.open = (d.open + d.speed * dt).max(0.0);
+            *turn = d.sign * (was - d.open);
             let f = d.frame();
             w.move_to(d.obj, &f);
-            w.moved.push(w.objs[d.obj].inst);
+            w.moved.push(inst);
             d.centre = f.transform_point3(vec3(-d.sign * 0.564, 1.131, 0.0));
         }
         // gulls and egrets circling over the yard
@@ -693,7 +704,10 @@ impl App {
     /// Advance by `dt` seconds and describe the next picture.
     pub fn update(&mut self, dt: f32) -> FrameIn {
         let dt = dt.clamp(0.0, 0.1);
-        self.t += dt;
+        self.t += dt as f64;
+        if self.t > 14400.0 {
+            (self.t, self.blown) = (self.t - 14400.0, 0.0);
+        }
         self.idle += dt;
         if self.clock {
             self.hour_to = (self.hour_to + dt * 0.05).rem_euclid(24.0);
@@ -704,6 +718,7 @@ impl App {
         self.rain = ease(self.rain, self.raining as u32 as f32, 0.55, 0.40);
         self.wet = ease(self.wet, if self.rain > 0.3 { 1.0 } else { 0.0 }, 0.35, 0.022);
         self.wind = ease(self.wind, self.windy + 0.35 * self.rain, 1.0, 1.0);
+        self.blown += self.gusting() * dt;
 
         if let Some(i) = self.fade_to {
             self.fade += dt * 4.0;
@@ -758,12 +773,12 @@ impl App {
         let key = if key.y < 0.03 { vec3(key.x, 0.03, key.z).normalize() } else { key };
         let low = (1.0 - smoothstep(0.06, 0.62, up)) * (1.0 - night);
         let dawn = low * (1.0 - smoothstep(8.8, 11.0, self.hour));
-        let lamps = (1.0 - smoothstep(-0.06, 0.13, up)).max(0.5 * smoothstep(0.3, 0.9, wetsky)).max(0.045);
+        let lamps = (1.0 - smoothstep(-0.06, 0.13, up)).max(0.5 * smoothstep(0.3, 0.9, wetsky));
 
         // a resting eye still breathes
         let (mut yaw, mut pitch, mut pos) = (self.yaw, self.pitch, self.pos);
         if !self.calm {
-            let t = self.t;
+            let t = self.t as f32;
             let k = if self.flight.is_some() { 0.3 } else { 1.0 };
             yaw += (0.0040 * (t * 0.23).sin() + 0.0016 * (t * 0.61).sin()) * k;
             pitch += (0.0026 * (t * 0.31 + 1.0).sin() + 0.0010 * (t * 0.73).sin()) * k;
@@ -785,15 +800,13 @@ impl App {
         let roof = self.yard.rooms.iter().map(|b| (near(&b), b)).filter(|(d, _)| *d < 6.0).min_by(|a, b| a.0.total_cmp(&b.0)).map_or([Vec4::ZERO; 2], |(_, b)| {
             [vec4(b.c.x, b.c.z, b.ax[0].x, b.ax[0].z), vec4(b.h.x, b.h.z, b.c.y + b.h.y, 1.0)]
         });
-        let gust = 1.0 + 0.18 * (self.t * 0.13).sin();
         let cut = std::mem::take(&mut self.cut);
         FrameIn {
             pos,
             yaw,
             pitch,
-            roll: 0.0,
             fov: self.fov * self.zoom,
-            t: self.t,
+            t: self.t as f32,
             dt: dt.max(1e-4),
             sun,
             key,
@@ -801,7 +814,7 @@ impl App {
             disc: if by_moon { 1.0 } else if by_glow { 0.5 } else { 0.0 },
             penumbra: if by_moon { 0.014 } else if by_glow { 0.11 } else { 0.017 + 0.05 * wetsky },
             cover: lerp(0.46, 1.0, wetsky),
-            wind: vec3(0.80, 0.60, self.wind * gust),
+            wind: vec4(0.80, 0.60, self.gusting(), self.blown),
             fog: vec4(
                 0.0080 + 0.0150 * dawn + 0.0070 * low * (1.0 - dusk) + 0.004 * night * (1.0 - dusk) + 0.008 * wetsky * (1.0 - 1.25 * night),
                 lerp(0.20, 0.11, dawn),
@@ -823,21 +836,10 @@ impl App {
         }
     }
 
-    pub fn is_night(&self) -> bool {
-        on_sky(self.hour, 23.4).y < -0.03
+    /// Wind strength of the moment.
+    fn gusting(&self) -> f32 {
+        self.wind * (1.0 + 0.18 * (self.t as f32 * 0.13).sin())
     }
-    pub fn heights(&self) -> &Heights {
-        &self.yard.heights
-    }
-}
-
-/// Forward, right and up for a heading and tilt.
-pub fn basis(yaw: f32, pitch: f32) -> (Vec3, Vec3, Vec3) {
-    let (sy, cy) = yaw.sin_cos();
-    let (sp, cp) = pitch.sin_cos();
-    let f = vec3(sy * cp, sp, -cy * cp);
-    let r = vec3(cy, 0.0, sy);
-    (f, r, r.cross(f))
 }
 
 /// Centripetal curve through points, `n` samples per leg.

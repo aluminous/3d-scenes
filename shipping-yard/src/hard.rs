@@ -4,37 +4,20 @@ use crate::util::*;
 use glam::{Vec3, vec3};
 use std::f32::consts::{PI, TAU};
 
-/// Hard material ids, matched by `hard.wgsl`.
-pub mod hm {
-    pub const PANEL: u8 = 0;
-    pub const FRAME: u8 = 1;
-    pub const GALV: u8 = 2;
-    pub const RUBBER: u8 = 3;
-    pub const WOOD: u8 = 4;
-    pub const HOLE: u8 = 5;
-    pub const TERRACOTTA: u8 = 6;
-    pub const PLASTIC: u8 = 7;
-    pub const CONCRETE: u8 = 8;
-    pub const RUST: u8 = 9;
-    pub const BULB: u8 = 10;
-    pub const CABLE: u8 = 11;
-    pub const SOIL: u8 = 12;
-    pub const TOWER: u8 = 13;
-    pub const ROPE: u8 = 14;
-    pub const METAL: u8 = 15;
-    pub const PLATE: u8 = 16;
-    pub const TARP: u8 = 17;
-}
-/// Sub-part flags carried in `mat[1]`.
-pub mod hf {
-    pub const NONE: u8 = 0;
-    pub const SIDE: u8 = 1;
-    pub const DOOR_R: u8 = 2;
-    pub const DOOR_L: u8 = 3;
-    pub const ROOF: u8 = 4;
-    pub const HAZARD: u8 = 5;
-    pub const END: u8 = 6;
-}
+shared_ids!(
+    /// Hard materials.
+    hm, "MAT_",
+    PANEL = 0, FRAME = 1, GALV = 2, RUBBER = 3, WOOD = 4, HOLE = 5, TERRACOTTA = 6, PLASTIC = 7,
+    CONCRETE = 8, RUST = 9, BULB = 10, CABLE = 11, SOIL = 12, TOWER = 13, ROPE = 14, METAL = 15, PLATE = 16,
+    TARP = 17,
+);
+shared_ids!(
+    /// Sub-part flags carried in `mat[1]`: container parts, then one each for
+    /// tyres, rusty steel once painted yellow, and towers without windows.
+    hf, "PART_",
+    NONE = 0, SIDE = 1, DOOR_R = 2, DOOR_L = 3, ROOF = 4, HAZARD = 5, END = 6,
+    TREAD = 1, YELLOW = 2, PLAIN = 1,
+);
 
 pub const W: f32 = 2.438;
 pub const H: f32 = 2.591;
@@ -361,7 +344,7 @@ pub fn tyre() -> HMesh {
             (rr - r * 1.15 * a.cos() * k * 0.95, r + r * a.sin() * 0.96)
         })
         .collect();
-    g.lathe(&prof, 30, [hm::RUBBER, 1, 0, 0]);
+    g.lathe(&prof, 30, [hm::RUBBER, hf::TREAD, 0, 0]);
     g
 }
 
@@ -546,7 +529,7 @@ fn lattice(g: &mut HMesh, a: Vec3, b: Vec3, w: f32, h: f32, bays: usize, t: f32,
 /// Rail-mounted gantry crane straddling the stacks. Span along X.
 pub fn gantry(span: f32, height: f32) -> HMesh {
     let mut g = HMesh::default();
-    let mt = [hm::RUST, 2, 0, 0];
+    let mt = [hm::RUST, hf::YELLOW, 0, 0];
     let (hx, hz) = (span * 0.5, 4.2);
     for sx in [-1.0f32, 1.0] {
         for sz in [-1.0f32, 1.0] {
@@ -585,10 +568,10 @@ pub fn gantry(span: f32, height: f32) -> HMesh {
             g.tube(&[vec3(tx + a * 0.8, height + 1.2, b * 0.9), vec3(tx + a * 0.9, sy, b * 0.8)], |_| 0.018, 4, [hm::CABLE, 0, 0, 0], false);
         }
     }
-    g.boxed(vec3(tx, sy, 0.0), vec3(1.2, 0.20, 1.05), AXES, [hm::RUST, 2, 0, 0]);
-    g.boxed(vec3(tx, sy - 0.28, 0.0), vec3(0.18, 0.12, 3.0), AXES, [hm::RUST, 2, 0, 0]);
+    g.boxed(vec3(tx, sy, 0.0), vec3(1.2, 0.20, 1.05), AXES, [hm::RUST, hf::YELLOW, 0, 0]);
+    g.boxed(vec3(tx, sy - 0.28, 0.0), vec3(0.18, 0.12, 3.0), AXES, [hm::RUST, hf::YELLOW, 0, 0]);
     for s in [-1.0f32, 1.0] {
-        g.boxed(vec3(tx, sy - 0.30, s * 2.95), vec3(1.2, 0.14, 0.14), AXES, [hm::RUST, 2, 0, 0]);
+        g.boxed(vec3(tx, sy - 0.30, s * 2.95), vec3(1.2, 0.14, 0.14), AXES, [hm::RUST, hf::YELLOW, 0, 0]);
     }
     g
 }
@@ -614,11 +597,11 @@ pub fn skyline(seed: u64) -> HMesh {
         if h > 90.0 {
             g.boxed(c + Vec3::Y * (h + 7.0), vec3(w * 0.72, 8.0, d * 0.72), bx, mat);
             if rng.chance(0.6) {
-                g.boxed(c + Vec3::Y * (h + 28.0), vec3(0.7, 16.0, 0.7), bx, [hm::TOWER, 1, 0, 0]);
+                g.boxed(c + Vec3::Y * (h + 28.0), vec3(0.7, 16.0, 0.7), bx, [hm::TOWER, hf::PLAIN, 0, 0]);
             }
         }
     }
-    let mt = [hm::TOWER, 1, 40, 0];
+    let mt = [hm::TOWER, hf::PLAIN, 40, 0];
     // ship-to-shore cranes along the quay
     for (az, r, up) in [(0.34f32, 190.0f32, true), (0.50, 205.0, true), (0.67, 225.0, false), (-0.62, 240.0, true)] {
         let c = place(az, r);

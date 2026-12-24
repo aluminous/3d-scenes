@@ -3,7 +3,7 @@ struct Inst {
   m0: vec4f, m1: vec4f, m2: vec4f, // rows of the 3x4 model matrix
   a: vec4f, // hard: seed, paint rgb            | foliage: seed, sway (m), bob scale, brightness
   b: vec4f, // hard: rust, livery, moss, length | foliage: hue shift, dryness, -, -
-  c: vec4f, // movement since the last frame, for things that fly or fall
+  c: vec4f, // movement since the last frame, for things that fly or fall | turn back to the last frame, for doors
 };
 struct Look { dark: vec4f, light: vec4f, vein: vec4f, opt: vec4f };
 @group(1) @binding(0) var<storage, read> insts: array<Inst>;
@@ -81,12 +81,16 @@ struct GOut {
   @location(3) vel: vec2f,
 };
 
-fn pack(alb: vec3f, ao: f32, n: vec3f, rough: f32, cls: f32, x: f32, emis: f32, wet: f32, cur: vec4f, prev: vec4f) -> GOut {
+// Where a point stood in the last picture, for the motion vectors.
+fn was_at(p: vec3f) -> vec3f { return (F.prev_view_proj * vec4f(p, 1.0)).xyw; }
+
+fn pack(alb: vec3f, ao: f32, n: vec3f, rough: f32, cls: f32, x: f32, emis: f32, wet: f32, pixel: vec4f, prev: vec3f) -> GOut {
   var o: GOut;
   o.g0 = vec4f(sqrt(sat3(alb)), ao);
   o.g1 = vec4f(oct_enc(n), rough, cls / 3.0);
   o.g2 = vec4f(x, emis, wet, 0.0);
-  o.vel = to_uv(cur) - to_uv(prev);
+  let flip = vec2f(0.5, -0.5);
+  o.vel = (pixel.xy * F.size.zw - F.jitter.xy * flip) - (prev.xy / prev.z * flip + 0.5);
   return o;
 }
 // Flip a possibly crown-softened normal so it faces the viewer, mirroring only

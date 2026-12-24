@@ -1,14 +1,15 @@
-// Forward particles over the lit image: pollen in the shafts, rain, fireflies.
+// Particles: pollen in the shafts and fireflies over the lit image, rain over the
+// finished one. They are drawn inside those passes and test depth by hand.
 @group(1) @binding(0) var shadow_t: texture_depth_2d_array;
 @group(1) @binding(1) var gi0: texture_3d<f32>;
 @group(1) @binding(2) var gi1: texture_3d<f32>;
 @group(1) @binding(3) var gi2: texture_3d<f32>;
+@group(1) @binding(4) var scene_depth: texture_depth_2d;
 
 //#include shadow_lib
 //#include gi_lib
 
 struct Vo { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f };
-fn corner(i: u32) -> vec2f { return vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * vec2f(1.0) - 1.0; }
 const QUAD = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0));
 
 fn billboard(p: vec3f, size: f32, vi: u32) -> vec4f {
@@ -26,7 +27,7 @@ fn billboard(p: vec3f, size: f32, vi: u32) -> vec4f {
   let h = vec3f(hash11(k * 1.13 + 0.3), hash11(k * 2.71 + 5.1), hash11(k * 0.57 + 9.7));
   let box = vec3f(11.0, 5.5, 11.0);
   let t = F.time.x;
-  let drift = vec3f(F.wind.x, 0.0, F.wind.y) * t * 0.16 * (0.4 + F.wind.z) + vec3f(sin(t * 0.31 + k), 0.55 * sin(t * 0.23 + k * 1.7) - t * 0.012, cos(t * 0.27 + k * 2.3)) * 0.22;
+  let drift = vec3f(F.wind.x, 0.0, F.wind.y) * 0.16 * (0.4 * t + F.wind.w) + vec3f(sin(t * 0.31 + k), 0.55 * sin(t * 0.23 + k * 1.7) - t * 0.012, cos(t * 0.27 + k * 2.3)) * 0.22;
   let base = h * box + drift;
   let ctr = F.cam.xyz + F.fwd.xyz * 4.5;
   let p = ctr + (fract((base - ctr) / box) - 0.5) * box;
@@ -61,13 +62,13 @@ fn billboard(p: vec3f, size: f32, vi: u32) -> vec4f {
 }
 
 @fragment fn fs_dot(i: Vo) -> @location(0) vec4f {
+  if (textureLoad(scene_depth, vec2i(i.clip.xy), 0) > i.clip.z) { discard; }
   let r = dot(i.uv, i.uv);
   return vec4f(i.col * sq(sat(1.0 - r)), 0.0);
 }
 
 // Rain goes over the finished picture: temporal filtering would average the
-// streaks away. Depth is tested by hand against the smaller geometry buffer.
-@group(1) @binding(0) var scene_depth: texture_depth_2d;
+// streaks away.
 struct Ro { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) a: f32, @location(2) z: f32 };
 
 // Under the roof of the nearest walk-in container?
@@ -86,8 +87,9 @@ fn dry(p: vec3f) -> bool {
   let box = vec3f(15.0, 9.0, 15.0);
   let sp = 8.5 + 2.5 * h.x;
   let vel = normalize(vec3f(F.wind.x * F.wind.z * 0.16, -1.0, F.wind.y * F.wind.z * 0.16));
+  let fallen = vec3f(F.wind.x * F.wind.w * 0.16, -F.time.x, F.wind.y * F.wind.w * 0.16) * sp;
   let ctr = F.cam.xyz + F.fwd.xyz * 5.5;
-  let base = h * box + vel * F.time.x * sp;
+  let base = h * box + fallen;
   let p = ctr + (fract((base - ctr) / box) - 0.5) * box;
   let c = q[vi];
   let side = normalize(cross(vel, p - F.cam.xyz));

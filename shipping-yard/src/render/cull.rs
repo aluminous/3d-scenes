@@ -1,5 +1,5 @@
 //! Visibility: frustum tests, solid occluders and detail levels, on the CPU.
-use crate::world::{Kind, MeshDef, Obb, Obj};
+use crate::world::{Kind, Obb, World};
 use glam::Vec3;
 
 #[derive(Clone, Copy, Debug)]
@@ -22,7 +22,7 @@ pub struct Eye {
 }
 
 impl Eye {
-    fn sees(&self, c: Vec3, r: f32) -> bool {
+    pub fn sees(&self, c: Vec3, r: f32) -> bool {
         let v = c - self.pos;
         let z = v.dot(self.fwd);
         z > -r
@@ -150,13 +150,14 @@ pub struct Sorter {
 impl Sorter {
     /// Bucket visible objects by mesh and detail level and append their instance
     /// ids; the viewer's own come nearest first. `detail` scales with quality and zoom.
-    pub fn gather(&mut self, objs: &[Obj], defs: &[MeshDef], eye: &Eye, view: View, detail: f32, ids: &mut Vec<u32>, out: &mut Vec<Batch>) {
+    pub fn gather(&mut self, world: &World, eye: &Eye, view: View, detail: f32, ids: &mut Vec<u32>, out: &mut Vec<Batch>) {
+        let defs = &world.bank.defs;
         self.buckets.resize_with(defs.len() * LEVELS, Vec::new);
         for b in &mut self.buckets {
             b.clear();
         }
-        for o in objs {
-            if !o.show || o.mesh == u32::MAX {
+        for o in &world.objs {
+            if !o.show {
                 continue;
             }
             let d = &defs[o.mesh as usize];

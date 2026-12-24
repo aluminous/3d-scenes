@@ -12,7 +12,6 @@
 @group(1) @binding(9) var pano: texture_2d<f32>;
 @group(1) @binding(10) var fog_t: texture_3d<f32>;
 @group(1) @binding(11) var hist_t: texture_2d<f32>;
-struct Lamps { info: vec4f, col: vec4f, pos: array<vec4f, 32> };
 @group(1) @binding(12) var<uniform> lamps: Lamps;
 
 //#include shadow_lib
@@ -65,10 +64,11 @@ fn trace_screen(p: vec3f, r: vec3f, noise: f32) -> vec4f {
   let grow = pow(150.0, 1.0 / f32(SSR_STEPS));
   var t = 0.05 + 0.07 * noise;
   var pt = 0.0;
-  let z0 = dot(p - F.cam.xyz, F.fwd.xyz);
-  t *= 1.0 + z0 * 0.12;
+  let c0 = F.view_proj * vec4f(p, 1.0);
+  let cr = F.view_proj * vec4f(r, 0.0);
+  t *= 1.0 + c0.w * 0.12;
   for (var i = 0; i < SSR_STEPS; i++) {
-    let c = F.view_proj * vec4f(p + r * t, 1.0);
+    let c = c0 + cr * t;
     if (c.w <= F.cam.w) { break; }
     let uv = to_uv(c);
     if (any(uv <= vec2f(0.0)) || any(uv >= vec2f(1.0))) { break; }
@@ -79,7 +79,7 @@ fn trace_screen(p: vec3f, r: vec3f, noise: f32) -> vec4f {
       var b = t;
       for (var k = 0; k < 5; k++) {
         let m = (a + b) * 0.5;
-        let cm = F.view_proj * vec4f(p + r * m, 1.0);
+        let cm = c0 + cr * m;
         let dm = lin_depth(textureLoad(depth_t, vec2i(to_uv(cm) * F.size.xy), 0));
         if (cm.w > dm) { b = m; } else { a = m; }
       }
@@ -106,9 +106,10 @@ fn stars(d: vec3f) -> f32 {
 }
 
 fn sky(d: vec3f) -> vec3f {
-  let s = textureSampleLevel(pano, samp_rep, pano_uv(d), 0.0);
+  let s = textureSampleLevel(pano, samp_sky, pano_uv(d), 0.0);
   var c = s.rgb;
-  let k = dot(d, F.sun_dir.xyz);
+  // the key light stays a little above the horizon, the disc itself goes down
+  let k = dot(d, select(F.sun_dir.xyz, F.sky_sun.xyz, F.sun_dir.w < 0.25));
   let clear = 1.0 - s.a;
   if (F.sun_dir.w > 0.75) { // moon
     let m = smoothstep(0.99988, 0.99993, k);
@@ -117,7 +118,7 @@ fn sky(d: vec3f) -> vec3f {
     let m = smoothstep(0.999955, 0.99998, k);
     c += F.sun_col.rgb * 60.0 * m * clear;
   }
-  c += stars(d) * clear * F.env.z * vec3f(0.10, 0.11, 0.13) * smoothstep(0.02, 0.25, d.y);
+  if (F.env.z > 0.0) { c += stars(d) * clear * F.env.z * vec3f(0.10, 0.11, 0.13) * smoothstep(0.02, 0.25, d.y); }
   return c;
 }
 
@@ -129,12 +130,13 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
     let len = length(ray);
     let d2 = (z - far) * len;
     let dir = ray / len;
-    let hz = textureSampleLevel(pano, samp_rep, pano_uv(normalize(vec3f(dir.x, max(dir.y, 0.0) * 0.90 + 0.025, dir.z))), 4.2).rgb * (1.0 - 0.13 * smoothstep(0.02, 0.10, dir.y));
+    let hz = textureSampleLevel(pano, samp_sky, pano_uv(normalize(vec3f(dir.x, max(dir.y, 0.0) * 0.90 + 0.025, dir.z))), 4.2).rgb * (1.0 - 0.13 * smoothstep(0.02, 0.10, dir.y));
     let t = exp(-d2 * 0.00235 * (1.0 + 2.2 * F.env.y));
     col = mix(hz, col, t);
   }
-  let w = log(max(z, FOG_NEAR) / FOG_NEAR) / log(FOG_FAR / FOG_NEAR);
-  let f = textureSampleLevel(fog_t, samp, vec3f(uv, clamp(w, 0.0, 1.0)), 0.0);
+  // a slice holds the haze up to its far side, half a slice beyond its centre
+  let w = log(max(z, FOG_NEAR) / FOG_NEAR) / log(FOG_FAR / FOG_NEAR) - 0.5 / f32(textureDimensions(fog_t).z);
+  let f = textureSampleLevel(fog_t, samp, vec3f(uv, w), 0.0);
   return col * f.a + f.rgb;
 }
 
@@ -173,8 +175,8 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
   let diff = alb * (1.0 - metal);
 
   // --- key light
-  let sh = sun_shadow(p, select(n, n * sign(ndl + 1e-4), leaf), noise);
-  let sun = F.sun_col.rgb * sh;
+  var sun = vec3f(0.0);
+  if (leaf || ndl > 0.0) { sun = F.sun_col.rgb * sun_shadow(p, select(n, n * sign(ndl + 1e-4), leaf), noise); }
   var c = vec3f(0.0);
   if (leaf) {
     // light through the blade: yellower, strongest looking into the sun
@@ -191,24 +193,24 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
 
   // --- bounce and sky light from the probe volume
   let q = p + n * 0.35 + v * 0.12;
-  let e = gi_diffuse(q, n) * F.misc.x;
+  let around = gi_around(q);
+  let e = gi_facing(around, n) * F.misc.x;
   // colour-preserving multi-bounce AO
   let ma = max(vec3f(ao), ((ao * (2.0404 * diff - 0.3324) + (-4.7951 * diff + 0.6417)) * ao + (2.7552 * diff + 0.6903)) * ao);
   c += e * diff * ma;
   if (leaf) {
-    let eb = gi_diffuse(q, -n) * F.misc.x;
+    let eb = gi_facing(around, -n) * F.misc.x;
     c += eb * pow(max(alb, vec3f(1e-4)), vec3f(0.80)) * vec3f(0.95, 1.0, 0.45) * trans * 0.42 * ao;
   }
 
   // --- reflections
   let r0 = reflect(-v, n);
-  var refl = textureSampleLevel(pano, samp_rep, pano_uv(r0), rough * 6.0).rgb;
+  var refl = textureSampleLevel(pano, samp_sky, pano_uv(r0), rough * 6.0).rgb;
   // darken the sky mirror where the probes see little sky
-  let open = lum(gi_diffuse(q + r0 * 0.8, r0)) / max(lum(textureSampleLevel(pano, samp_rep, pano_uv(r0), 5.0).rgb), 1e-4);
+  let open = lum(gi_diffuse(q + r0 * 0.8, r0)) / max(lum(textureSampleLevel(pano, samp_sky, pano_uv(r0), 5.0).rgb), 1e-4);
   var so = sat(open * 1.15);
   so *= mix(sat(pow(ndv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao), 1.0, 0.25);
   refl = refl * so + e * 0.25 * rough;
-#if SSR
   if (rough < 0.40) {
     var h = n;
     if (!water) { // sample the lobe, TAA averages it
@@ -223,33 +225,30 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
     let s = trace_screen(p + n * 0.02, r, noise);
     refl = mix(refl, s.rgb, s.a * (1.0 - smoothstep(0.28, 0.40, rough)));
   }
-#endif
   // level ground under a film of rain mirrors more than its grain would allow
   let film = select(g2.z, 0.0, leaf || water) * smoothstep(0.75, 0.97, n.y) * (1.0 - smoothstep(0.20, 0.42, rough));
   c += refl * env_brdf(f0, rough, ndv) * (1.0 + 1.7 * film);
 
   // --- festoon lamps
-  if (F.env.w > 0.001) {
-    let cnt = i32(lamps.info.x);
-    for (var k = 0; k < cnt; k++) {
+  if (F.env.w > 0.001 && distance(p, lamps.info.yzw) < lamps.col.w) {
+    let through = select(vec3f(0.0), pow(max(alb, vec3f(1e-4)), vec3f(0.8)) * vec3f(1.0, 1.0, 0.45) * trans * 0.45, leaf);
+    for (var k = 0; k < i32(lamps.info.x); k++) {
       let lp = lamps.pos[k];
       let dl = lp.xyz - p;
       let d2 = dot(dl, dl);
-      let rr = lp.w * lp.w;
-      if (d2 > rr) { continue; }
+      if (d2 > sq(lp.w)) { continue; }
       let ld = dl * inverseSqrt(d2);
-      let att = sq(1.0 - sq(d2 / rr)) / (d2 + 0.06);
       let nl = dot(n, ld);
-      let li = lamps.col.rgb * att * F.env.w;
+      let li = lamps.col.rgb * lamp_fall(d2, lp.w, 0.06) * F.env.w;
       c += li * diff * sat(nl) / PI * mix(ao, 1.0, 0.4);
-      if (leaf) { c += li * pow(max(alb, vec3f(1e-4)), vec3f(0.8)) * vec3f(1.0, 1.0, 0.45) * trans * 0.45 * sat(-nl * 0.7 + 0.3) / PI; }
+      c += li * through * sat(-nl * 0.7 + 0.3) / PI;
       c += li * ggx(n, v, ld, max(rough, 0.24), f0) * 0.9; // a bulb has size, so its glint spreads
     }
   }
   // --- emissive: bulbs, and far windows tinted by their panes
   if (g2.y > 0.0) {
     let pane = g2.y < 0.5;
-    c += lamps.col.rgb * select(vec3f(1.0), alb * 7.7, pane) * g2.y * select(F.env.w * 26.0, 3.2, pane);
+    c += lamps.col.rgb * select(vec3f(1.0), alb * 7.7, pane) * g2.y * select(max(F.env.w, 0.045) * 26.0, 3.2, pane);
     if (g2.y > 0.5) { c += vec3f(1.0, 0.8, 0.5) * 0.05; }
   }
   return vec4f(fog_apply(c, uv, z, ray), 1.0);

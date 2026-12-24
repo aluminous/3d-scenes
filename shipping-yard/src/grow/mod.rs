@@ -14,34 +14,13 @@ use crate::util::*;
 use glam::{Vec3, vec3};
 use std::f32::consts::{PI, TAU};
 
-/// Foliage material ids; the colours live in `palette()` and are read by the shader.
-pub mod m {
-    pub const SHRUB: u8 = 0;
-    pub const PALM: u8 = 1;
-    pub const BANANA: u8 = 2;
-    pub const MONSTERA: u8 = 3;
-    pub const GRASS: u8 = 4;
-    pub const BRACT: u8 = 5;
-    pub const BARK: u8 = 6;
-    pub const DRY: u8 = 7;
-    pub const FERN: u8 = 8;
-    pub const IVY: u8 = 9;
-    pub const CORDYLINE: u8 = 10;
-    pub const CANOPY: u8 = 11;
-    pub const STEM: u8 = 12;
-    pub const TARO: u8 = 13;
-    pub const BLOSSOM: u8 = 14;
-    pub const HELICONIA: u8 = 15;
-    pub const PALM_TRUNK: u8 = 16;
-    pub const POTHOS: u8 = 17;
-    pub const NEST: u8 = 18;
-    pub const CROTON: u8 = 19;
-    pub const MOSS: u8 = 20;
-    pub const BIRD: u8 = 21;
-    pub const BUTTERFLY: u8 = 22;
-    pub const PINK: u8 = 23;
-    pub const COUNT: usize = 24;
-}
+shared_ids!(
+    /// Foliage materials; their colours are the rows of `palette()`.
+    m, "LOOK_",
+    SHRUB = 0, PALM = 1, BANANA = 2, MONSTERA = 3, GRASS = 4, BRACT = 5, BARK = 6, DRY = 7, FERN = 8,
+    IVY = 9, CORDYLINE = 10, CANOPY = 11, STEM = 12, TARO = 13, BLOSSOM = 14, HELICONIA = 15,
+    PALM_TRUNK = 16, POTHOS = 17, NEST = 18, CROTON = 19, MOSS = 20, BIRD = 21, BUTTERFLY = 22, PINK = 23,
+);
 
 /// Per-material look: three colour stops, plus light transport numbers.
 #[repr(C)]
@@ -64,7 +43,7 @@ pub fn palette() -> Vec<LeafLook> {
         vein: [vein[0], vein[1], vein[2], vs],
         opt,
     };
-    let mut p = vec![l([0.05, 0.12, 0.03], [0.14, 0.26, 0.05], [0.2, 0.3, 0.1], 1.0, 7.0, 0.5, [0.8, 0.45, 0.2, 0.0]); m::COUNT];
+    let mut p = vec![l([0.05, 0.12, 0.03], [0.14, 0.26, 0.05], [0.2, 0.3, 0.1], 1.0, 7.0, 0.5, [0.8, 0.45, 0.2, 0.0]); 24];
     p[m::SHRUB as usize] = l([0.030, 0.092, 0.018], [0.115, 0.235, 0.035], [0.20, 0.32, 0.09], 1.0, 7.0, 0.55, [0.85, 0.42, 0.15, 0.0]);
     p[m::PALM as usize] = l([0.038, 0.098, 0.020], [0.150, 0.245, 0.038], [0.30, 0.34, 0.10], 2.0, 5.0, 0.45, [0.80, 0.36, 0.35, 0.0]);
     p[m::BANANA as usize] = l([0.055, 0.145, 0.022], [0.165, 0.310, 0.045], [0.34, 0.42, 0.14], 3.0, 46.0, 0.40, [1.00, 0.38, 0.45, 0.0]);
@@ -285,7 +264,7 @@ impl FMesh {
             for j in 0..=sides {
                 let ph = TAU * j as f32 / sides as f32;
                 let n = vec3(th.sin() * ph.cos(), th.cos(), th.sin() * ph.sin());
-                self.push(c + n * r, n, [j as f32 / sides as f32, i as f32 / rings as f32], w, t);
+                self.push(c + n * r, n, [j as f32 / sides as f32, i as f32 / rings as f32 / STEM_UV], w, t);
             }
         }
         let s = sides as u32 + 1;
