@@ -64,9 +64,29 @@ pub struct Map {
     format: TextureFormat,
 }
 
+/// What a shell gives to draw with.
+#[derive(Clone)]
+pub struct Chip {
+    pub device: Device,
+    pub queue: Queue,
+    /// Of the pictures to draw into. What they get is ready for the screen.
+    pub format: TextureFormat,
+    /// Whether a texture that lives no longer than one pass can stay on the chip, where it takes up no memory. Phones and
+    /// Macs can do that.
+    pub brief: bool,
+}
+impl Chip {
+    /// In a browser only the shell can find out what `brief` is.
+    pub fn new(device: Device, queue: Queue, format: TextureFormat) -> Self {
+        let brief = device.adapter_info().transient_saves_memory == Some(true);
+        Chip { device, queue, format, brief }
+    }
+}
+
 pub struct Gpu {
     pub device: Device,
     pub queue: Queue,
+    brief: bool,
     pub smoothly: Sampler,
     /// For shaders that work on a single picture.
     pub picture: BindGroupLayout,
@@ -75,7 +95,7 @@ pub struct Gpu {
 }
 
 impl Gpu {
-    pub fn new(device: Device, queue: Queue, finish: &ShaderModule) -> Self {
+    pub fn new(Chip { device, queue, brief, .. }: Chip, finish: &ShaderModule) -> Self {
         let picture = layout(&device, ShaderStages::VERTEX_FRAGMENT, &[SMOOTHLY, PICTURE]);
         let place = pipeline_layout(&device, &[&picture]);
         let halve = [TextureFormat::R16Float, TextureFormat::Rgba16Float, TextureFormat::Rgba8Unorm]
@@ -83,7 +103,7 @@ impl Gpu {
         let two = [TextureFormat::Rgba16Float, TextureFormat::Rg16Float];
         let halve_two = pipeline(&device, Recipe { paint: Some("halve_two"), into: &two, ..screen(&pipeline_layout(&device, &[&picture; 2]), finish) });
         let smoothly = device.create_sampler(&SamplerDescriptor { mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, mipmap_filter: MipmapFilterMode::Linear, ..Default::default() });
-        Gpu { device, queue, smoothly, picture, halve, halve_two }
+        Gpu { device, queue, brief, smoothly, picture, halve, halve_two }
     }
 
     pub fn layout(&self, entries: &[BindingType]) -> BindGroupLayout {
@@ -168,10 +188,9 @@ impl Gpu {
             texture_binding_view_dimension: None,
         })
     }
-    /// To draw into only, within a single pass. With samples > 1 the edges in it come out smooth.
+    /// To draw into only, within a single pass, see `Chip::brief`. With samples > 1 the edges in it come out smooth.
     pub fn part(&self, format: TextureFormat, [w, h]: [u32; 2], samples: u32) -> TextureView {
-        // Phones keep it on the chip, where it takes up no memory
-        let usage = if self.device.adapter_info().transient_saves_memory == Some(true) { TextureUsages::TRANSIENT_ATTACHMENT } else { TextureUsages::empty() };
+        let usage = if self.brief { TextureUsages::TRANSIENT_ATTACHMENT } else { TextureUsages::empty() };
         self.texture(format, [w, h, 1], 1, samples, usage | TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default())
     }
     pub fn depths(&self, [w, h]: [u32; 2]) -> TextureView {

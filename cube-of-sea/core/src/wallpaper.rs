@@ -9,7 +9,7 @@ use crate::math::{ease, mix, random};
 use crate::scene::Tool;
 use crate::work::Job;
 use crate::world::{Heading, World};
-use crate::{Quality, Scene};
+use crate::{Chip, Quality, Scene};
 
 /// Everything that can change between two pictures.
 #[derive(Clone, Copy, Debug)]
@@ -35,7 +35,7 @@ const PIXELS: [[f64; 2]; 3] = [[1.0e6, 0.45e6], [1.8e6, 0.9e6], [3.0e6, 1.7e6]];
 const STEPS: usize = 4;
 
 pub struct Wallpaper {
-    chip: (Device, Queue, TextureFormat),
+    chip: Chip,
     quality: Quality,
     scene: Scene,
     /// The cube whose sea is as rough as it was asked to be.
@@ -69,8 +69,8 @@ fn which(cube: f32) -> usize {
 impl Wallpaper {
     /// format: of the pictures to draw into. What they get is ready for the screen. quality: 0 to 2.
     pub async fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
-        let (quality, chip) = (grade(quality), (device.clone(), queue.clone(), format));
-        let scene = Scene::new(device, queue, format, quality, which(first.settings[0]), false).await;
+        let (quality, chip) = (grade(quality), Chip::new(device, queue, format));
+        let scene = Scene::new(chip.clone(), quality, which(first.settings[0]), false).await;
         Wallpaper { chip, quality, scene, known: None, size: [1.0; 2], turn: [0.0; 2], finger: None, pilot: Pilot::default() }
     }
 
@@ -78,13 +78,12 @@ impl Wallpaper {
     pub fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) {
         if self.quality != grade(quality) {
             self.quality = grade(quality);
-            let (device, queue, format) = self.chip.clone();
-            self.scene = Job::new(Scene::new(device, queue, format, self.quality, self.scene.cube(), false)).finish();
+            self.scene = Job::new(Scene::new(self.chip.clone(), self.quality, self.scene.cube(), false)).finish();
             (self.known, self.finger) = (None, None);
         }
         let [w, h] = [width, height].map(|v| f64::from(v.max(1)));
         self.size = [w, h].map(|v| v / f64::from(density).max(0.1));
-        let fits = f64::from(self.chip.0.limits().max_texture_dimension_2d) / w.max(h);
+        let fits = f64::from(self.chip.device.limits().max_texture_dimension_2d) / w.max(h);
         let [all, water] = PIXELS[self.quality as usize].map(|n| (n / (w * h)).sqrt().min(fits).min(1.0));
         let pixels = [w, h].map(|v| (v * all).round().max(1.0) as u32);
         // On a screen that stands upright the block keeps clear of the clock above it and the icons below it

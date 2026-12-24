@@ -37,5 +37,6 @@ pub mod work;
 pub mod world;
 pub mod yacht;
 
+pub use draw::Chip;
 pub use quality::Quality;
 pub use scene::Scene;

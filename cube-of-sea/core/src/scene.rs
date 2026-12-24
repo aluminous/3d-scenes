@@ -5,7 +5,7 @@ mod motion;
 
 use std::rc::Rc;
 
-use wgpu::{Device, Queue, TextureFormat, TextureView};
+use wgpu::TextureView;
 
 pub use self::hands::{Grip, Tool};
 use self::hands::Hand;
@@ -13,7 +13,7 @@ use self::motion::Motion;
 use crate::Quality;
 use crate::camera::{Camera, Margins};
 use crate::cubes::CUBES;
-use crate::draw::{Place, Renderer};
+use crate::draw::{Chip, Place, Renderer};
 use crate::math::{V3, smooth};
 use crate::terrain::{Baked, bake};
 use crate::work::{Job, pause};
@@ -85,14 +85,13 @@ impl Ready {
 
 impl Scene {
     /// Gets everything ready that the cube of this number needs. That takes a moment, with pauses to do other things.
-    /// format: of the pictures to draw into, see `Renderer::new`.
-    pub async fn new(device: Device, queue: Queue, format: TextureFormat, quality: Quality, number: usize, calm: bool) -> Self {
+    pub async fn new(chip: Chip, quality: Quality, number: usize, calm: bool) -> Self {
         let number = number.min(CUBES.len() - 1);
         let yacht = yacht::build();
         pause().await;
         let field = yacht::field(&yacht);
         pause().await;
-        let renderer = Renderer::new(device, queue, format, quality, &yacht, field);
+        let renderer = Renderer::new(chip, quality, &yacht, field);
         pause().await;
         let built = build(number, quality).await;
         let on = Ready::new(number, built, &renderer, quality);

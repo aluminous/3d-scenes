@@ -10,7 +10,7 @@ use std::io::BufWriter;
 use std::rc::Rc;
 use std::time::Instant;
 
-use cube_of_sea::Quality;
+use cube_of_sea::{Chip, Quality};
 use cube_of_sea::camera::{Camera, Margins};
 use cube_of_sea::cubes::CUBES;
 use cube_of_sea::draw::{Place, Renderer};
@@ -63,6 +63,7 @@ fn main() {
     let (frames, share, shoal) = (number("FRAMES", 0.0) as usize, number("SHARE", 1.0), number("SHOAL", 0.0) > 0.0);
     fs::create_dir_all(&out).unwrap();
     let (device, queue) = device();
+    let chip = Chip::new(device.clone(), queue.clone(), TextureFormat::Rgba8Unorm);
     let yacht = yacht::build();
 
     let mut ready: Option<([&str; 2], Renderer, Place, World)> = None;
@@ -81,7 +82,7 @@ fn main() {
         if ready.as_ref().is_none_or(|r| r.0 != [id, quality]) {
             let ground = Rc::new(Job::new(bake(q.fineness().terrain, cube.ground)).finish());
             let life = cube.fill.map(|fill| fill(ground.clone(), q, q.fineness().error).finish());
-            let renderer = Renderer::new(device.clone(), queue.clone(), TextureFormat::Rgba8Unorm, q, &yacht, yacht::field(&yacht));
+            let renderer = Renderer::new(chip.clone(), q, &yacht, yacht::field(&yacht));
             let kinds = life.as_ref().map_or(&[][..], |l| l.kinds());
             let known = kinds.iter().take_while(|k| shoal || k.shoal.is_none()).count();
             let place = renderer.place(cube, &ground, &kinds[..known]);

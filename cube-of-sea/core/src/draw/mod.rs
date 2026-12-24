@@ -12,6 +12,7 @@ use half::f16;
 use wgpu::*;
 
 use self::frame::{Frame, Lie};
+pub use self::gpu::Chip;
 use self::gpu::*;
 use self::things::{Things, Way};
 use self::waves::Waves;
@@ -367,10 +368,9 @@ fn finishing(gpu: &Gpu, layouts: &Layouts, canvas: &Canvas, old: &Map, how: &Buf
 }
 
 impl Renderer {
-    /// format: of the pictures to draw into. What they get is ready for the screen.
-    pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: Quality, yacht: &Yacht, field: Field) -> Self {
+    pub fn new(chip: Chip, quality: Quality, yacht: &Yacht, field: Field) -> Self {
         let q = quality.fineness();
-        let code = |label, text: &str| device.create_shader_module(ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(text.into()) });
+        let code = |label, text: &str| chip.device.create_shader_module(ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(text.into()) });
         let patterns = code("patterns", concat!(include_str!("basics.wgsl"), include_str!("patterns.wgsl")));
         let waves = code("waves", include_str!("waves.wgsl"));
         let surface = code("surface", concat!(include_str!("common.wgsl"), include_str!("basics.wgsl"), include_str!("surface.wgsl")));
@@ -379,7 +379,8 @@ impl Renderer {
             include_str!("shell.wgsl"), include_str!("water.wgsl"), include_str!("block.wgsl"), include_str!("yacht.wgsl"), include_str!("backdrop.wgsl"), include_str!("spray.wgsl"),
         ));
         let finish = code("finish", concat!(include_str!("basics.wgsl"), include_str!("finish.wgsl")));
-        let gpu = Gpu::new(device, queue, &finish);
+        let format = chip.format;
+        let gpu = Gpu::new(chip, &finish);
         let layouts = Layouts {
             place: gpu.layout(&[UNIFORM, SMOOTHLY, SMOOTHLY, SMOOTHLY, COMPARING, PICTURE, PICTURE, SOLID, PICTURE, PICTURE]),
             maps: gpu.layout(&[PICTURE, PICTURE, PICTURE, PICTURE, DEPTHS, DEPTHS, DEPTHS]),

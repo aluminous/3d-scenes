@@ -8,7 +8,7 @@ use cube_of_sea::camera::Margins;
 use cube_of_sea::math::shuffle;
 use cube_of_sea::scene::{Grip, Keys, Tool};
 use cube_of_sea::work::Job;
-use cube_of_sea::{Quality, Scene};
+use cube_of_sea::{Chip, Quality, Scene};
 use js_sys::{Function, Promise};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -19,6 +19,9 @@ use wgpu::*;
 extern "C" {
     #[wasm_bindgen(js_namespace = performance)]
     fn now() -> f64;
+    /// What browsers call textures that can stay on the chip, if they know them.
+    #[wasm_bindgen(thread_local_v2, js_namespace = GPUTextureUsage, js_name = TRANSIENT_ATTACHMENT)]
+    static BRIEF: Option<u32>;
 }
 
 /// Longest stretch of work while the page loads, in milliseconds.
@@ -64,7 +67,8 @@ impl Sea {
         let errors = device.push_error_scope(ErrorFilter::Validation);
         shuffle((js_sys::Math::random() * f64::from(u32::MAX)) as u32);
         let quality = [Quality::Low, Quality::Medium, Quality::High][quality.min(2) as usize];
-        let mut job = Job::new(Scene::new(device.clone(), queue.clone(), config.format, quality, cube, calm));
+        let chip = Chip { brief: BRIEF.with(Option::is_some), ..Chip::new(device.clone(), queue.clone(), config.format) };
+        let mut job = Job::new(Scene::new(chip, quality, cube, calm));
         let mut done = 0;
         let rest = async |done: u32| JsFuture::from(breathe.call1(&JsValue::NULL, &done.into())?.dyn_into::<Promise>()?).await;
         let scene = 'load: loop {

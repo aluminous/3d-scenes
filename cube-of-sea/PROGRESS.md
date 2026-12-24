@@ -30,6 +30,9 @@ wallpaper from the same core. Everything on the list for this scene is done but 
   samples a pixel. If need be, that pass works at a lower resolution than the outlines.
 - The waves are added up in compute shaders, four texels at a time: a third of the time.
 - Colour and distance of the things in the water are halved in one pass instead of two: eight passes fewer.
+- Pictures that only one pass needs (those with four samples a pixel, and most depths) stay on the chip of phones and Macs and
+  take up no memory: at medium quality up to 217 MB less on the web page and 144 MB in the wallpaper (worked out, not
+  measured).
 - Not only for WebGPU: animals and ice lose the triangles that make no difference to the picture, corners take 24 bytes
   instead of 44, and back sides of closed shapes are left out.
 - New in the port: a shoal of 768 to 2304 small fish in the deep. A compute shader moves them in the buffer that they are drawn
