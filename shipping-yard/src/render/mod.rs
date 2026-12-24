@@ -446,7 +446,8 @@ impl Renderer {
         self.b = Groups::new(&self.gpu, &self.l, &self.s, &self.maps, &self.fog, &self.full, &self.inner);
     }
 
-    /// Take on a new size, once per frame however often it changed.
+    /// Take on a new size, once per frame however often it changed. The old
+    /// pictures go first, or a turned phone would hold two sets for a moment.
     fn refit(&mut self) {
         let (out, size) = self.want;
         if (out, size) == (self.out, self.size) {
@@ -454,11 +455,13 @@ impl Renderer {
         }
         if out != self.out {
             self.out = out;
+            self.full = Full::new(&self.gpu, (1, 1));
             self.full = Full::new(&self.gpu, out);
             self.since_cut = 0;
         }
         if size != self.size {
             self.size = size;
+            self.inner = Inner::new(&self.gpu, (1, 1));
             self.inner = Inner::new(&self.gpu, size);
         }
         self.regroup();
