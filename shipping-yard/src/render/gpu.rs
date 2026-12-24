@@ -214,7 +214,7 @@ impl Gpu {
     /// Upload 8-bit image data (optionally layered) with a box-filtered mip chain.
     pub fn image(&self, label: &str, w: u32, h: u32, layers: &[&[u8]], format: TextureFormat, mips: bool) -> Texture {
         let ch = (layers[0].len() as u32 / (w * h)).max(1);
-        let signed = matches!(format, TextureFormat::Rgba8Snorm | TextureFormat::R8Snorm);
+        let signed = format == TextureFormat::Rgba8Snorm;
         let levels = if mips { 32 - w.min(h).leading_zeros() } else { 1 };
         let t = self.tex(label, [w, h, layers.len() as u32], levels, TextureDimension::D2, format, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST);
         for (z, src) in layers.iter().enumerate() {

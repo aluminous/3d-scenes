@@ -13,6 +13,12 @@ struct Look { dark: vec4f, light: vec4f, vein: vec4f, opt: vec4f };
 
 struct View { vp: mat4x4f };
 @group(2) @binding(0) var<uniform> view: View;
+// Into a sun map. What stands behind its near side is pressed flat onto it, so that
+// its shadow stays.
+fn on_map(p: vec3f) -> vec4f {
+  let c = view.vp * vec4f(p, 1.0);
+  return vec4f(c.xy, max(c.z, 0.0), c.w);
+}
 
 fn xf_point(i: Inst, p: vec3f) -> vec3f {
   let q = vec4f(p, 1.0);

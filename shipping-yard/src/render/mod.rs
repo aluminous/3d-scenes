@@ -10,7 +10,8 @@ use crate::util::basis;
 use crate::world::{Indices, Inst, Kind, World, YARD};
 use crate::{grow, noisetex, text};
 use bytemuck::{Pod, Zeroable};
-use cull::{Batch, Blind, Eye, Slab, Sorter, Sun, View};
+use cull::{Batch, Blind, Eye, Patch, Slab, Sorter, Sun, View, patches};
+use std::ops::Range;
 use glam::{Mat4, Vec3, Vec4, uvec3, vec3, vec4};
 use gpu::{Gpu, Tex};
 use pipes::{Layouts, Pipes, Tiered};
@@ -156,7 +157,7 @@ struct Stock {
     ids: Buffer,
     /// Vertices, short and long indices by `Kind`, then those of the ground.
     mesh: [(Buffer, [Buffer; 2]); 2],
-    ground: (Buffer, Buffer, u32),
+    ground: (Buffer, Buffer, Vec<Patch>),
 }
 
 /// Layouts and pipelines. A browser compiles them on the side: made before the
@@ -223,6 +224,8 @@ pub struct Renderer {
     ids: Vec<u32>,
     /// What to draw into each cascade, and into the picture.
     lists: [Vec<Batch>; 4],
+    /// Runs of ground indices in the picture.
+    soil: Vec<Range<u32>>,
     pub stats: Stats,
 }
 
@@ -334,7 +337,7 @@ impl Renderer {
             gpu.group("sky 1", &l.sky[1], &[(0, tv(&lut[0].v)), (1, tv(&lut[1].v))]),
             gpu.group("sky 2", &l.sky[2], &[(2, tv(&lut[2].v))]),
         ];
-        let b_mips = pano_mips.iter().map(|v| gpu.group("sky mip", &l.sky[3], &[(3, tv(v))])).collect();
+        let b_mips = pano_mips[..PANO_MIPS as usize - 1].iter().map(|v| gpu.group("sky mip", &l.sky[3], &[(3, tv(v))])).collect();
 
         // light probes
         let probes = gpu.buffer("probes", GI_DIM.element_product() as u64 * 64, sto);
@@ -342,6 +345,7 @@ impl Renderer {
         let [p0, p1, p2] = &probe_tex;
         let b_copy = gpu.group("probe copy", &l.copy, &[(0, probes.as_entire_binding()), (1, tv(&p0.v)), (2, tv(&p1.v)), (3, tv(&p2.v))]);
 
+        let (soil, pieces) = patches(gm);
         let indices = |label, i: &Indices| [gpu.upload(label, &i.short, ib), gpu.upload(label, &i.long, ib)];
         let s = Stock {
             frame,
@@ -364,7 +368,7 @@ impl Renderer {
                 (gpu.upload("hard vertices", &bank.hv, vb), indices("hard indices", &bank.hi)),
                 (gpu.upload("leaf vertices", &bank.fv, vb), indices("leaf indices", &bank.fi)),
             ],
-            ground: (gpu.upload("ground vertices", &gm.v, vb), gpu.upload("ground indices", &gm.i, ib), gm.i.len() as u32),
+            ground: (gpu.upload("ground vertices", &gm.v, vb), gpu.upload("ground indices", &soil, ib), pieces),
         };
         let size = render_size(out, scale);
         let (maps, fog, full, inner) = (Maps::new(&gpu, quality.shadow), Fog::new(&gpu, quality.fog), Full::new(&gpu, out), Inner::new(&gpu, size));
@@ -407,6 +411,7 @@ impl Renderer {
             sorter: Sorter::default(),
             ids: vec![],
             lists: Default::default(),
+            soil: vec![],
             stats: Stats::default(),
         }
     }
@@ -542,7 +547,8 @@ impl Renderer {
         let jit = ((halton(k, 2) - 0.5) * 2.0 / rw as f32, (halton(k, 3) - 0.5) * 2.0 / rh as f32);
         let vp_nj = projection(eye, (0.0, 0.0));
         let hist_ok = self.since_cut > 0;
-        if !hist_ok {
+        // a new size alone keeps the last view: the fog still looks back through it
+        if f.cut {
             (self.prev_vp, self.prev_t) = (vp_nj, f.t);
         }
         let frame = Frame {
@@ -624,12 +630,19 @@ impl Renderer {
             }
         }
         self.gpu.q.write_buffer(&self.s.ids, 0, bytemuck::cast_slice(&self.ids));
+        self.soil.clear();
+        for p in self.s.ground.2.iter().filter(|p| eye.sees(p.c, p.r) && !blind.hides(p.c, p.r)) {
+            match self.soil.last_mut() {
+                Some(l) if l.end == p.i.start => l.end = p.i.end,
+                _ => self.soil.push(p.i.clone()),
+            }
+        }
         let tris = |l: &[Batch]| l.iter().map(|b| defs[b.mesh as usize].lods[b.lod as usize].count / 3 * b.count).sum::<u32>();
         let [maps @ .., seen] = &self.lists;
         self.stats = Stats {
-            tris: tris(seen),
+            tris: tris(seen) + self.soil.iter().map(|r| r.len() as u32 / 3).sum::<u32>(),
             shadow_tris: maps.iter().map(|l| tris(l)).sum(),
-            draws: self.lists.iter().map(|l| l.len() as u32).sum(),
+            draws: (self.lists.iter().map(|l| l.len()).sum::<usize>() + self.soil.len()) as u32,
             objs: seen.iter().map(|b| b.count).sum(),
         };
     }
@@ -682,8 +695,8 @@ impl Renderer {
         let q = self.quality;
         // After a change of light every probe hurries through a few turns, then
         // averages in peace, then rests. The slow drift of a real clock only
-        // wakes them. A door is a small change, too. A jump starts them
-        // anew, all at once.
+        // wakes them, a faster one keeps them in a hurry. A door is a small
+        // change, too. A jump starts them anew, all at once.
         let (key, col, rain) = self.gi_key;
         let was = self.gi_quiet;
         self.gi_quiet += 1;
@@ -739,11 +752,13 @@ impl Renderer {
         self.draw(&mut pass, Kind::Hard, world, &self.lists[3]);
         pass.set_pipeline(&self.p.leaf);
         self.draw(&mut pass, Kind::Leaf, world, &self.lists[3]);
-        let (v, i, n) = &self.s.ground;
+        let (v, i, _) = &self.s.ground;
         pass.set_pipeline(&self.p.ground);
         pass.set_vertex_buffer(0, v.slice(..));
         pass.set_index_buffer(i.slice(..), IndexFormat::Uint32);
-        pass.draw_indexed(0..*n, 0, 0..1);
+        for r in &self.soil {
+            pass.draw_indexed(r.clone(), 0, 0..1);
+        }
     }
 
     /// Ambient occlusion, light, and what drifts in it.

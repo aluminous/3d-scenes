@@ -37,7 +37,7 @@ struct VOut {
   let i = insts[v.id];
   let p = xf_point(i, v.pos);
   let n = normalize(xf_dir(i, v.nrm.xyz));
-  return view.vp * vec4f(p + sway(p, n, origin(i), v.wind, i.a.y, i.a.z, F.time.x) + nudge(p, v.wind, 0.0), 1.0);
+  return on_map(p + sway(p, n, origin(i), v.wind, i.a.y, i.a.z, F.time.x) + nudge(p, v.wind, 0.0));
 }
 
 struct Vein { line: f32, relief: f32 };

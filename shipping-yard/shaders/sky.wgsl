@@ -155,7 +155,7 @@ fn cloud_density(p: vec2f, cover: f32, lod: f32) -> f32 {
   c += mix(vec3f(0.016, 0.022, 0.040), vec3f(0.040, 0.034, 0.034), pow(sat(1.0 - d.y), 6.0)) * 0.55 * night;
   // afterglow: the sky keeps burning where the sun went down
   let up = F.sky_sun.y;
-  if (up < 0.05 && up > -0.30) {
+  if (up < 0.05 && up > -0.50) {
     let az = dot(normalize(d.xz + vec2f(1e-5)), normalize(F.sky_sun.xz + vec2f(1e-5)));
     let near = sq(az * 0.5 + 0.5);
     let e = max(d.y, 0.0);

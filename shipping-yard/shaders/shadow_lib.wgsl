@@ -14,7 +14,7 @@ fn shadow_fast(p: vec3f, first: i32) -> f32 {
   }
   return 1.0;
 }
-// Quarter-ish turn between the taps of a sunflower disc: the golden angle.
+// Turn from one tap of a sunflower disc to the next: the golden angle.
 const TURN = mat2x2f(-0.7373689, 0.6754903, -0.6754903, -0.7373689);
 fn sun_shadow(p: vec3f, n: vec3f, noise: f32) -> f32 {
   let ndl = sat(dot(n, F.sun_dir.xyz));

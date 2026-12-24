@@ -1,6 +1,8 @@
 //! Visibility: frustum tests, solid occluders and detail levels, on the CPU.
-use crate::world::{Kind, Obb, World};
-use glam::Vec3;
+use crate::mesh::bounds;
+use crate::world::{Ground, Kind, Obb, WATER_Y, World, YARD};
+use glam::{Vec3, vec3};
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Batch {
@@ -97,7 +99,7 @@ impl Blind {
         let hulls = pick.iter().map(|&(_, k)| hull(eye.pos, &solids[k])).collect();
         Self { hulls }
     }
-    fn hides(&self, c: Vec3, r: f32) -> bool {
+    pub fn hides(&self, c: Vec3, r: f32) -> bool {
         self.hulls.iter().any(|h| h.iter().all(|(n, d)| n.dot(c) - d >= r))
     }
 }
@@ -181,7 +183,8 @@ impl Sorter {
             let dist = ((o.c - eye.pos).length() - o.r * 0.6).max(0.05);
             let jit = 0.88 + 0.24 * ((o.inst.wrapping_mul(2654435761) >> 16) as f32 / 65535.0);
             let app = o.r / dist * detail;
-            if app < d.fade * jit {
+            // the far map stays while the visitor walks on, so nothing is too small for it
+            if app < d.fade * jit && !matches!(&view, View::Sun(s) if !s.in_view) {
                 continue;
             }
             let lod = d.steps.iter().filter(|s| app * k * jit <= **s).count();
@@ -196,6 +199,63 @@ impl Sorter {
             }
             out.push(Batch { kind: defs[k / LEVELS].kind, mesh: (k / LEVELS) as u32, lod: (k % LEVELS) as u8, first: ids.len() as u32, count: b.len() as u32 });
             ids.extend(b.iter().map(|x| x.1));
+        }
+    }
+}
+
+/// A piece of the ground: a ball around it and its run of indices.
+pub struct Patch {
+    pub c: Vec3,
+    pub r: f32,
+    pub i: Range<u32>,
+}
+
+/// Sort the triangles of the ground into patches that can be left out one by one.
+pub fn patches(g: &Ground) -> (Vec<u32>, Vec<Patch>) {
+    // the shader lifts drowned ground to the water, and rain lifts that a little
+    let at = |k: &u32| {
+        let [x, y, z] = g.v[*k as usize].pos;
+        vec3(x, y.max(WATER_Y), z)
+    };
+    let mut bins = vec![vec![]; 65];
+    for t in g.i.chunks_exact(3) {
+        let c = (at(&t[0]) + at(&t[1]) + at(&t[2])) / 3.0;
+        let (x, z) = ((c.x - YARD[0]) / YARD[2], (c.z - YARD[1]) / YARD[3]);
+        let inside = x.min(z) > 0.0 && x.max(z) < 1.0;
+        bins[if inside { 1 + (x * 8.0) as usize + (z * 8.0) as usize * 8 } else { 0 }].extend(t);
+    }
+    let mut end = 0;
+    let list = bins
+        .iter()
+        .map(|b| {
+            let (c, r) = bounds(b.iter().map(|k| at(k).into()));
+            let start = end;
+            end += b.len() as u32;
+            Patch { c, r: r + 0.05, i: start..end }
+        })
+        .collect();
+    (bins.concat(), list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::Builder;
+
+    #[test]
+    fn a_patch_of_ground_holds_all_its_corners() {
+        let yard = Builder::new(true).finish();
+        let g = &yard.world.ground;
+        let (soil, list) = patches(g);
+        assert_eq!((soil.len(), list.last().unwrap().i.end), (g.i.len(), g.i.len() as u32));
+        for p in &list {
+            for k in &soil[p.i.start as usize..p.i.end as usize] {
+                let [x, y, z] = g.v[*k as usize].pos;
+                // dry, and as high as rain lifts the water
+                for water in [WATER_Y, WATER_Y + 0.026] {
+                    assert!(vec3(x, y.max(water), z).distance(p.c) <= p.r);
+                }
+            }
         }
     }
 }

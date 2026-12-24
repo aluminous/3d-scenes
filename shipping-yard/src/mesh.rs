@@ -397,10 +397,7 @@ impl FMesh {
                 phase: if k == 0 { w0.phase } else { w1.phase },
                 bob: w0.bob + (w1.bob - w0.bob) * t,
             };
-            let sn = |n: Vec3| match soft {
-                Some((s, k)) => (n * (1.0 - k) + s * k).normalize_or(n),
-                None => n,
-            };
+            let sn = |n| soften(n, soft);
             let row = if hw < l.width * 0.02 {
                 let i = self.push(c, sn(nrm), [0.5, t], wind, tint);
                 [i, i, i]
@@ -473,6 +470,11 @@ impl FMesh {
     }
 }
 
+/// Blend a leaf's normal toward that of its crown.
+fn soften(n: Vec3, soft: Option<(Vec3, f32)>) -> Vec3 {
+    soft.map_or(n, |(s, k)| (n * (1.0 - k) + s * k).normalize_or(n))
+}
+
 impl FMesh {
     /// Cheapest leaf: a rhombus folded along its midrib (2 triangles).
     pub fn leaf2(&mut self, base: Vec3, dir: Vec3, up: Vec3, len: f32, width: f32, fold: f32, w0: Wind, w1: Wind, t: Tint, soft: Option<(Vec3, f32)>) {
@@ -483,10 +485,7 @@ impl FMesh {
         let mid = base + d * (len * 0.42);
         let off = side * (width * 0.5 * cf);
         let lift = nrm * (width * 0.5 * sf);
-        let sn = |n: Vec3| match soft {
-            Some((s, k)) => (n * (1.0 - k) + s * k).normalize_or(n),
-            None => n,
-        };
+        let sn = |n| soften(n, soft);
         let wm = Wind { flutter: (w0.flutter + w1.flutter) * 0.5, ..w1 };
         let start = (self.v.len(), self.i.len());
         let b = self.push(base, sn(nrm), [0.5, 0.0], w0, t);

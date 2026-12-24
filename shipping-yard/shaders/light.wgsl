@@ -188,7 +188,8 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
   } else {
     c += sun * diff * sat(ndl) / PI;
   }
-  c += sun * ggx(n, v, l, max(rough, 0.09), f0) * select(1.0, 0.75 * sat(g0.a * 1.35 - 0.2), leaf);
+  // rain clouds hide the disc, so its glint spreads until none is left
+  c += sun * ggx(n, v, l, max(rough, 0.09 + 0.5 * F.env.y), f0) * select(1.0, 0.75 * sat(g0.a * 1.35 - 0.2), leaf);
 
   // --- bounce and sky light from the probe volume
   let q = p + n * 0.35 + v * 0.12;

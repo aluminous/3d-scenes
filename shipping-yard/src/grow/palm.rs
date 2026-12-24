@@ -81,7 +81,7 @@ pub fn areca(seed: u64, q: usize) -> FMesh {
         let lean = rng.r(0.04, 0.30) * (0.4 + r0 * 3.0);
         let h = rng.r(0.55, 1.75) * (1.15 - r0);
         let nodes = arch(base, dir_ae(az, PI * 0.5 - lean), dir_ae(az + PI, 0.3), h, q3(q, [5, 4, 3]), 0.10, 1.0);
-        let path: Vec<Vec3> = nodes.iter().map(|n| n.p).collect();
+        let path = line(&nodes);
         g.stem(
             &path,
             |t| 0.030 - 0.008 * t,
@@ -137,7 +137,7 @@ pub fn pygmy(seed: u64, trunk: f32, q: usize) -> FMesh {
     let mut rng = Rng::new(seed);
     let mut g = FMesh::default();
     let nodes = arch(Vec3::ZERO, vec3(rng.s(0.12), 1.0, rng.s(0.12)), Vec3::X, trunk, 6, 0.0, 1.0);
-    let path: Vec<Vec3> = nodes.iter().map(|n| n.p).collect();
+    let path = line(&nodes);
     g.stem(
         &path,
         |t| 0.055 + 0.022 * t,
@@ -195,7 +195,7 @@ pub fn fan(seed: u64, trunk: f32, q: usize) -> FMesh {
     let mut top = Vec3::ZERO;
     if tall {
         let nodes = arch(Vec3::ZERO, vec3(rng.s(0.1), 1.0, rng.s(0.1)), Vec3::X, trunk, 8, 0.0, 1.0);
-        let path: Vec<Vec3> = nodes.iter().map(|n| n.p).collect();
+        let path = line(&nodes);
         g.stem(
             &path,
             |t| 0.10 - 0.02 * t,
@@ -216,7 +216,7 @@ pub fn fan(seed: u64, trunk: f32, q: usize) -> FMesh {
         let pl = rng.r(0.75, 1.25) * lerp(1.1, 0.9, f);
         let nodes = arch(top, dir_ae(az, el), Vec3::Y, pl, q3(q, [5, 3, 2]), 0.43, 1.4);
         let phase = rng.f();
-        let path: Vec<Vec3> = nodes.iter().map(|n| n.p).collect();
+        let path = line(&nodes);
         let hue = rng.r(0.25, 0.75);
         g.stem(
             &path,
@@ -308,7 +308,7 @@ pub fn tree_fern(seed: u64, trunk: f32, q: usize) -> FMesh {
     let mut g = FMesh::default();
     let bend = |y: f32| give(y, trunk + 1.4, 1.7);
     let nodes = arch(Vec3::ZERO, vec3(rng.s(0.16), 1.0, rng.s(0.16)), Vec3::X, trunk, 7, 0.05, 1.0);
-    let path: Vec<Vec3> = nodes.iter().map(|n| n.p).collect();
+    let path = line(&nodes);
     g.stem(
         &path,
         |t| 0.085 + 0.03 * (1.0 - t).powi(3) + 0.02 * t,
@@ -328,7 +328,7 @@ pub fn tree_fern(seed: u64, trunk: f32, q: usize) -> FMesh {
         let phase = rng.f();
         let old = smoothstep(0.92, 1.0, f) * rng.r(0.2, 0.9);
         let main = arch(top, dir_ae(az, el), Vec3::Y, len, q3(q, [10, 7, 4]), rng.r(0.93, 1.38), 1.35);
-        let mp: Vec<Vec3> = main.iter().map(|n| n.p).collect();
+        let mp = line(&main);
         let ride = |t: f32| wind(bend(top.y), 0.0, phase + 0.2 * t, t * t);
         g.stem(
             &mp,

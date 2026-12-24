@@ -85,7 +85,7 @@ pub fn banana(seed: u64, h: f32, q: usize) -> FMesh {
     let mut rng = Rng::new(seed);
     let mut g = FMesh::default();
     let nodes = arch(Vec3::ZERO, vec3(rng.s(0.09), 1.0, rng.s(0.09)), Vec3::X, h, 7, 0.02, 1.0);
-    let path: Vec<Vec3> = nodes.iter().map(|n| n.p).collect();
+    let path = line(&nodes);
     let bend = |y: f32| give(y, h + 1.9, 1.7);
     g.stem(
         &path,
@@ -147,7 +147,7 @@ pub fn heliconia(seed: u64, flowers: usize, q: usize) -> FMesh {
         let pl = rng.r(0.45, 1.15);
         let phase = rng.f();
         let nd = arch(base, dir_ae(az, el), dir_ae(az + PI, 0.3), pl, q3(q, [4, 3, 2]), 0.12, 1.0);
-        let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
+        let path = line(&nd);
         let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, phase, 0.2 * t * t);
         g.stem(&path, |t| 0.015 - 0.006 * t, q3(q, [6, 4, 3]), ride, |t| tint(0.6, 0.35 + 0.5 * t, m::STEM, 0.0), pl);
         let tip = at(&nd, 1.0);
@@ -172,7 +172,7 @@ pub fn heliconia(seed: u64, flowers: usize, q: usize) -> FMesh {
         let az = i as f32 * 2.1 + rng.s(0.5);
         let h = rng.r(1.0, 1.5);
         let nd = arch(vec3(az.cos() * 0.1, 0.0, az.sin() * 0.1), dir_ae(az, 1.32), dir_ae(az + PI, 0.3), h, q3(q, [5, 3, 2]), 0.08, 1.0);
-        let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
+        let path = line(&nd);
         let phase = rng.f();
         let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, phase, 0.12 * t * t);
         g.stem(&path, |_| 0.010, q3(q, [4, 3, 3]), ride, |_| tint(0.6, 0.7, m::STEM, 0.0), h);
@@ -208,7 +208,7 @@ pub fn taro(seed: u64, q: usize) -> FMesh {
         let pl = rng.r(0.65, 1.30) * lerp(1.1, 0.8, f);
         let phase = rng.f();
         let nd = arch(vec3(az.cos(), 0.0, az.sin()) * 0.05, dir_ae(az, el), dir_ae(az + PI, 0.4), pl, q3(q, [6, 4, 3]), rng.r(0.28, 0.59), 1.8);
-        let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
+        let path = line(&nd);
         let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, phase, 0.3 * t * t);
         g.stem(&path, |t| 0.019 - 0.010 * t, q3(q, [6, 5, 3]), ride, |t| tint(0.55, 0.35 + 0.5 * t, m::STEM, 0.0), pl);
         let hub = at(&nd, 1.0);
@@ -326,7 +326,7 @@ pub fn monstera(seed: u64, q: usize) -> FMesh {
         let pl = rng.r(0.42, 0.82) * lerp(1.0, 0.9, f);
         let phase = rng.f();
         let nd = arch(vec3(az.cos(), 0.0, az.sin()) * 0.05, dir_ae(az, el), dir_ae(az + PI, 0.4), pl, q3(q, [5, 3, 2]), rng.r(0.12, 0.31), 1.5);
-        let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
+        let path = line(&nd);
         let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, phase, 0.3 * t * t);
         g.stem(&path, |t| 0.011 - 0.004 * t, q3(q, [5, 4, 3]), ride, |t| tint(0.3, 0.3 + 0.5 * t, m::STEM, 0.0), pl);
         let hub = at(&nd, 1.0);
@@ -409,7 +409,7 @@ pub fn shrub(seed: u64, p: &Shrub, q: usize) -> FMesh {
         let el = lerp(1.45, 0.62, f * p.spread.min(1.0)) + rng.s(0.08);
         let sl = p.h * rng.r(0.72, 1.08) / el.sin().max(0.62) * lerp(1.0, 0.78, f);
         let nd = arch(vec3(az.cos(), 0.0, az.sin()) * 0.08 * p.spread, dir_ae(az, el), dir_ae(az + PI, 0.2), sl, 6, 0.28 + 0.28 * f, 1.5);
-        let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
+        let path = line(&nd);
         let phase = rng.f();
         let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, phase, 0.3 * t * t);
         if q < 2 {
@@ -431,7 +431,7 @@ pub fn shrub(seed: u64, p: &Shrub, q: usize) -> FMesh {
             let (w0, own) = (ride(t, nn.p), rng.f());
             let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, lerp(phase, own, t), w0.bob + 0.35 * t);
             if q == 0 {
-                let sp: Vec<Vec3> = sh.iter().map(|n| n.p).collect();
+                let sp = line(&sh);
                 g.stem(&sp, |t| 0.0045 * (1.0 - 0.6 * t), 3, ride, |_| tint(0.7, 0.6, m::STEM, 0.2), len);
             }
             for (k, mut rng) in kept(p.leaves, q3(q, [1.0, 0.5, 0.25]), &mut rng) {
@@ -500,7 +500,7 @@ pub fn cordyline(seed: u64, canes: usize, mat: u8, q: usize) -> FMesh {
         let az = i as f32 * GOLDEN + rng.s(0.4);
         let h = rng.r(0.18, 1.10);
         let nd = arch(vec3(az.cos(), 0.0, az.sin()) * 0.10, dir_ae(az, 1.45 - rng.r(0.0, 0.25)), Vec3::X, h, 4, 0.0, 1.0);
-        let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
+        let path = line(&nd);
         g.stem(&path, |_| 0.012, q3(q, [6, 4, 3]), |_, p| wind(bend(p.y), 0.0, 0.0, 0.0), |t| bark(0.012, 0.4 + 0.4 * t), h);
         let n = 22;
         for (k, mut rng) in kept(n, q3(q, [1.0, 0.68, 0.4]), &mut rng) {

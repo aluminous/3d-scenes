@@ -99,6 +99,11 @@ pub struct Node {
     pub n: Vec3,
 }
 
+/// The bare points of a curve.
+fn line(curve: &[Node]) -> Vec<Vec3> {
+    curve.iter().map(|n| n.p).collect()
+}
+
 /// Grow a curve that starts along `dir` and bends toward gravity by `droop`
 /// radians in total. `power` > 1 pushes the bend toward the tip.
 pub fn arch(base: Vec3, dir: Vec3, up: Vec3, len: f32, segs: usize, droop: f32, power: f32) -> Vec<Node> {
@@ -218,7 +223,7 @@ pub struct FrondCtx {
 impl FMesh {
     pub fn frond(&mut self, base: Vec3, dir: Vec3, up: Vec3, f: &Frond, c: &FrondCtx, rng: &mut Rng) {
         let nodes = arch(base, dir, up, f.len, f.segs, f.arch, f.arch_pow);
-        let path: Vec<Vec3> = nodes.iter().map(|n| n.p).collect();
+        let path = line(&nodes);
         // the rachis and what sits on it move as one; the wave needs time to run along
         let ride = |t: f32| wind(lerp(c.bend0, c.bend1, t * t), 0.0, c.phase + 0.09 * f.len * t, t * t);
         if f.stem_sides >= 3 {

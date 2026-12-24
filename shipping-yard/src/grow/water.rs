@@ -126,7 +126,7 @@ pub fn papyrus(seed: u64, stems: usize, q: usize) -> FMesh {
         let h = rng.r(0.85, 1.75);
         let el = lerp(1.52, 1.18, f) + rng.s(0.05);
         let nd = arch(base, dir_ae(a, el), Vec3::X, h, q3(q, [5, 3, 2]), 0.12, 1.6);
-        let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
+        let path = line(&nd);
         let ph = rng.f();
         let ride = |t: f32, p: Vec3| wind(give(p.y, 1.75, 1.6), 0.0, ph, 0.1 * t);
         g.stem(&path, |t| 0.0075 * (1.0 - 0.45 * t), q3(q, [5, 3, 3]), ride, |t| tint(0.45, 0.35 + 0.65 * t, m::STEM, 0.0), h);

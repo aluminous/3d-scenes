@@ -58,7 +58,7 @@ fn dent(v: VIn, i: Inst) -> vec3f {
 }
 @vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4f {
   let i = insts[v.id];
-  return view.vp * vec4f(xf_point(i, dent(v, i)), 1.0);
+  return on_map(xf_point(i, dent(v, i)));
 }
 
 struct Surf { alb: vec3f, rough: f32, metal: f32, g: vec2f, emis: f32, ao: f32 };
