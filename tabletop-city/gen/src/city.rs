@@ -174,6 +174,20 @@ pub struct View {
     pub was: Option<P2>,
 }
 
+/// Kinds of vessels.
+pub mod boat {
+    pub const FERRY: u8 = 0;
+    pub const FREIGHTER: u8 = 1;
+    pub const LAUNCH: u8 = 2;
+    pub const CONTAINER_SHIP: u8 = 3;
+    pub const CRUISE_SHIP: u8 = 4;
+    pub const SAILING_BOAT: u8 = 5;
+    pub const CANAL_BOAT: u8 = 6;
+    pub const TUG: u8 = 7;
+    /// a sailing boat that lies still, with bare masts
+    pub const YACHT: u8 = 8;
+    pub const LAKE_STEAMER: u8 = 9;
+}
 /// A boat that goes round and round.
 #[derive(Clone, Debug)]
 pub struct Lane {

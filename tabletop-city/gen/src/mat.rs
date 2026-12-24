@@ -54,6 +54,25 @@ pub mod flag {
     pub const RED: u8 = 3;
     pub const COLOUR: u8 = 4;
     pub const HEAD: u8 = 5;
+
+    // Lamps that shine as the last number of `Thing::b` says.
+    /// brake lights: 1
+    pub const TAIL: u8 = 6;
+    /// indicators: 2 and 4
+    pub const LEFT: u8 = 7;
+    pub const RIGHT: u8 = 8;
+    /// the sign on a taxi, which other cars do not have: 8
+    pub const TAXI: u8 = 9;
+    /// signals for the traffic: 1, 2 and 4
+    pub const SIGNAL_RED: u8 = 10;
+    pub const SIGNAL_AMBER: u8 = 11;
+    pub const SIGNAL_GREEN: u8 = 12;
+    /// signals for people: 8 to walk, 16 to hurry
+    pub const SIGNAL_WAIT: u8 = 13;
+    pub const SIGNAL_WALK: u8 = 14;
+
+    /// cloth that is light blue in the paper look
+    pub const CLOTH: u8 = 21;
 }
 /// Width of a bay and height of a floor, in metres, of the facade layers.
 pub const BAY: [f64; 13] = [4.0, 3.6, 4.2, 4.4, 4.2, 5.0, 4.6, 5.2, 4.0, 5.0, 4.2, 4.0, 6.0];

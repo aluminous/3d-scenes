@@ -19,7 +19,7 @@ use crate::probe;
 use crate::river::{River, RiverGrid};
 use crate::roads::*;
 use crate::street::*;
-use crate::traffic::Traffic;
+use crate::traffic::{Traffic, Trail};
 use crate::vehicles::{self, Cars};
 use crate::walks::*;
 use crate::world::Amount;
@@ -205,13 +205,15 @@ impl Dump {
     }
 
     pub fn city(&mut self, name: &str, c: &City) {
-        let line = |p: &Path| json!({ "p": &p.p[..p.p.len() - usize::from(p.closed)], "closed": p.closed });
-        let highways: Vec<_> =
-            c.highways.iter().map(|h| json!({ "path": line(&h.path), "lanes": h.lanes, "w": h.w, "n": h.n })).collect();
+        let highways: Vec<_> = c
+            .highways
+            .iter()
+            .map(|h| json!({ "path": line_data(&h.path), "lanes": h.lanes, "w": h.w, "n": h.n }))
+            .collect();
         let lanes: Vec<_> = c
             .lanes
             .iter()
-            .map(|l| json!({ "kind": l.kind, "path": line(&l.path), "v": l.v, "s0": l.s0, "scale": l.scale }))
+            .map(|l| json!({ "kind": l.kind, "path": line_data(&l.path), "v": l.v, "s0": l.s0, "scale": l.scale }))
             .collect();
         let v = json!({
             "sea": c.sea, "trains": c.trains, "stations": c.stations, "circles": c.circles, "beacons": c.beacons,
@@ -225,7 +227,28 @@ impl Dump {
         self.builder(&format!("{name}/G"), &c.g, &Sizes::new());
     }
     fn context(&mut self, name: &str, cx: &Ctx) {
-        let Some(land) = &cx.land else { return };
+        let [track, road] = [&cx.track, &cx.road].map(|l| l.as_deref().map(line_data));
+        let Some(land) = &cx.land else {
+            self.say(format!("{name}/context"), json!({ "track": track, "road": road }));
+            return;
+        };
+        let f = &cx.facts;
+        let facts = json!({
+            "sink": f.sink, "steep": f.steep, "palms": f.palms, "treeStep": f.tree_step, "treeSize": f.tree_size,
+            "maxTrees": f.max_trees, "streetTrees": f.street_trees, "woodTone": f.wood_tone, "pineTone": f.pine_tone,
+            "card": f.card, "cardFar": f.card_far, "snow": f.snow, "crags": f.crags, "balloons": f.balloons,
+            "reach": f.reach, "suns": f.suns.map(|[day, golden]| json!({ "day": day, "golden": golden })), "air": f.air,
+            "arches": f.arches, "homes": f.homes, "view": (f.view.target, f.view.az, f.view.el, f.view.dist),
+        });
+        let flats: Vec<_> = cx.flats.iter().map(|f| json!({ "x": f.x, "z": f.z, "r": f.r, "h": f.h })).collect();
+        let keep: Vec<_> = cx.keep.borrow().iter().map(|k| [k.x, k.z, k.r]).collect();
+        self.say(
+            format!("{name}/context"),
+            json!({
+                "facts": facts, "track": track, "road": road, "flats": flats, "keep": keep, "gates": &*cx.gates.borrow(),
+                "paved": cx.paved,
+            }),
+        );
         self.field(&format!("{name}/d"), &cx.d);
         self.field(&format!("{name}/t"), &cx.t);
         self.field(&format!("{name}/built"), &cx.built);
@@ -245,7 +268,8 @@ impl Dump {
         let v = &self.json["lay/city"];
         let line = |v: &Value| -> Option<Path> {
             let p: Vec<P3> = serde_json::from_value(v.get("p")?.clone()).unwrap();
-            Some(if v["closed"] == json!(true) { Path::closed(p) } else { Path::new(p) })
+            let path = if v["closed"] == json!(true) { Path::closed(p) } else { Path::new(p) };
+            Some(Path { len: v["s"].as_array()?.last()?.as_f64()?, s: of(v, "s"), ..path })
         };
         fn of<T: DeserializeOwned>(v: &Value, k: &str) -> T {
             serde_json::from_value(v[k].clone()).unwrap_or_else(|e| panic!("{k}: {e}"))
@@ -307,10 +331,19 @@ impl Dump {
         set(&mut facts.crags, "crags");
         facts.arches = f["arches"].as_bool().unwrap_or_default() || f["arches"] == json!(1);
         facts.balloons = serde_json::from_value(f["balloons"].clone()).unwrap_or_default();
-        let key = |x: f64, z: f64| [round(x * 1e3) as i64, round(z * 1e3) as i64];
-        let heard: Vec<[f64; 3]> = self.record("dens");
-        let dens = heard.iter().map(|h| (key(h[0], h[1]), h[2])).collect();
-        let mut cx = Ctx::new(Rc::new(Recorded { facts, dens }));
+        facts.suns = serde_json::from_value(json!([f["suns"]["day"], f["suns"]["golden"]])).ok();
+        let dens: Vec<[f64; 3]> = self.record("dens");
+        let country = |k: &str| {
+            let k = format!("heard/{k}");
+            self.has(&k).then(|| Heard::new(self.get::<f64>(&k).chunks(4).map(|r| ([r[0], r[1], r[2]], r[3]))))
+        };
+        let mut cx = Ctx::new(Rc::new(Recorded {
+            facts,
+            dens: Heard::new(dens.iter().map(|h| ([h[0], h[1], 0.0], h[2]))),
+            hill: country("hill"),
+            wood: country("wood"),
+            field: country("field"),
+        }));
         cx.track = line(&x["track"]).map(Rc::new);
         cx.road = line(&x["road"]).map(Rc::new);
         if id == PlaceId::River {
@@ -321,6 +354,8 @@ impl Dump {
             cx.t = self.read_field("lay/t");
             cx.built = self.read_field("lay/built");
             cx.paved = of(x, "paved");
+            let flat = |f: &Value| Flat { x: of(f, "x"), z: of(f, "z"), r: of(f, "r"), h: of(f, "h") };
+            cx.flats = x["flats"].as_array().unwrap().iter().map(flat).collect();
             let ground = self.read_field("lay/ground");
             cx.land = Some(Land { ground, drop: self.get("lay/drop"), mend: self.get("lay/mend"), bed: None });
         }
@@ -375,8 +410,8 @@ impl Dump {
             .map(|e| {
                 json!({
                     "p": e.p, "c": e.c, "len": e.len, "w": e.w, "av": e.av, "deck": e.deck, "one": e.one, "off": e.off,
-                    "brick": e.brick, "quay": e.quay, "trucks": e.trucks, "ring": e.ring, "mid": e.mid,
-                    "lanes": e.lanes, "ja": e.ja, "jb": e.jb,
+                    "brick": e.brick, "quay": e.quay, "trucks": e.trucks, "ring": e.ring, "u0": e.u0,
+                    "mid": e.mid, "lanes": e.lanes, "ja": e.ja, "jb": e.jb,
                 })
             })
             .collect();
@@ -468,6 +503,7 @@ impl Dump {
                 quay: of(e, "quay"),
                 trucks: of(e, "trucks"),
                 ring: of(e, "ring"),
+                u0: of(e, "u0"),
                 mid: of(e, "mid"),
                 lanes: of(e, "lanes"),
                 ja: of(e, "ja"),
@@ -496,7 +532,7 @@ impl Dump {
             .collect();
         self.say("ways/w", list);
     }
-    fn read_ways(&self, net: &mut RoadNet) -> Ways {
+    fn read_ways(&self, city: &City, net: &mut RoadNet) -> Ways {
         fn of<T: DeserializeOwned>(v: &Value, k: &str) -> T {
             serde_json::from_value(v[k].clone()).unwrap_or_else(|e| panic!("{k}: {e}"))
         }
@@ -528,7 +564,7 @@ impl Dump {
                 m: of(w, "m"),
             })
             .collect();
-        Ways::of(w, self.record("ways/lost"))
+        Ways::of(w, self.record("ways/lost"), &city.streets)
     }
     fn kit(&mut self, kit: &Kit, net: &RoadNet) {
         self.say("kit/kinds", kit.list.keys().collect::<Vec<_>>());
@@ -542,10 +578,10 @@ impl Dump {
         }
         let folk = |f: &Folk| [f.p[0], f.p[1], f.p[2], f.h[0], f.h[1], f.gait, f.look as f64, f.size];
         self.put("kit/folk", &kit.folk.iter().flat_map(folk).collect::<Vec<f64>>());
-        self.put("kit/stop", &net.stop);
+        self.put("kit/halts", &net.stop);
     }
     fn read_kit(&self, net: &mut RoadNet) -> Kit {
-        net.stop = self.get("kit/stop");
+        net.stop = self.get("kit/halts");
         let mut kit = Kit::default();
         for kind in self.record::<Vec<String>>("kit/kinds") {
             let prop = |r: &[f64]| Prop {
@@ -583,31 +619,39 @@ impl Dump {
         self.put(format!("traffic/{n}/want"), &t.want);
         self.put(format!("traffic/{n}/held"), &t.held);
         self.put(format!("traffic/{n}/sig"), &t.sig);
+        self.put(format!("traffic/{n}/v0"), &t.trail.iter().map(|q| q.v0).collect::<Vec<_>>());
+        self.put(format!("traffic/{n}/ds"), &t.trail.iter().map(|q| q.ds).collect::<Vec<_>>());
+        self.put(format!("traffic/{n}/was0"), &t.trail.iter().map(|q| q.was[0]).collect::<Vec<_>>());
+        self.put(format!("traffic/{n}/was1"), &t.trail.iter().map(|q| q.was[1]).collect::<Vec<_>>());
+        self.put(format!("traffic/{n}/lat"), &t.trail.iter().map(|q| q.lat).collect::<Vec<_>>());
+        self.put(format!("traffic/{n}/lat_t"), &t.trail.iter().map(|q| q.lat_t).collect::<Vec<_>>());
         self.say(format!("traffic/{n}/time"), [t.time, t.f, t.now]);
     }
     /// Traffic that stands still, for the parts that only look at it.
     fn read_traffic(&self) -> Traffic {
-        let [time, f, now] = self.record("traffic/0/time");
-        let kind: Vec<u8> = self.get("traffic/0/kind");
-        Traffic {
-            n: kind.len(),
-            kind,
-            l: self.get("traffic/0/l"),
-            v: self.get("traffic/0/v"),
-            tr: self.get("traffic/0/tr"),
-            s: self.get("traffic/0/s"),
-            brake: self.get("traffic/0/brake"),
-            blink: self.get("traffic/0/blink"),
-            wait: self.get("traffic/0/wait"),
-            cell_car: self.get("traffic/0/cell_car"),
-            cell_ped: self.get("traffic/0/cell_ped"),
-            want: self.get("traffic/0/want"),
-            held: self.get("traffic/0/held"),
-            sig: self.get("traffic/0/sig"),
-            time,
-            f,
-            now,
-        }
+        let float = |k: &str| self.get::<f32>(&format!("traffic/0/{k}"));
+        let whole = |k: &str| self.get::<i32>(&format!("traffic/0/{k}"));
+        let (v0, ds, lat, lat_t) = (float("v0"), float("ds"), float("lat"), float("lat_t"));
+        let (was0, was1) = (whole("was0"), whole("was1"));
+        let trail = |c: usize| Trail { v0: v0[c], ds: ds[c], was: [was0[c], was1[c]], lat: lat[c], lat_t: lat_t[c] };
+        let mut t = Traffic::default();
+        t.kind = self.get("traffic/0/kind");
+        t.n = t.kind.len();
+        t.trail = (0..t.n).map(trail).collect();
+        t.l = float("l");
+        t.v = float("v");
+        t.tr = whole("tr");
+        t.s = float("s");
+        t.brake = self.get("traffic/0/brake");
+        t.blink = self.get("traffic/0/blink");
+        t.wait = float("wait");
+        t.cell_car = self.get("traffic/0/cell_car");
+        t.cell_ped = self.get("traffic/0/cell_ped");
+        t.want = float("want");
+        t.held = float("held");
+        t.sig = self.get("traffic/0/sig");
+        [t.time, t.f, t.now] = self.record("traffic/0/time");
+        t
     }
 }
 
@@ -631,26 +675,51 @@ fn sizes(b: &Builder) -> Sizes {
     b.chunks.iter().map(|(k, c)| (*k, (c.v.len(), c.idx.len()))).collect()
 }
 
-/// A place that only repeats what the original answered.
+/// What the original answered at spots of the plan: x, z and the slope there, where the answer depends on it.
+struct Heard(HashMap<[i64; 3], f64>);
+impl Heard {
+    fn key([x, z, slope]: P3) -> [i64; 3] {
+        [x * 1e3, z * 1e3, slope * 1e6].map(|v| round(v) as i64)
+    }
+    fn new(rows: impl Iterator<Item = (P3, f64)>) -> Self {
+        Self(rows.map(|(at, v)| (Self::key(at), v)).collect())
+    }
+    /// The answer at a spot; the last digits of the question may differ.
+    fn at(&self, what: &str, x: f64, z: f64, slope: f64) -> f64 {
+        let k = Self::key([x, z, slope]);
+        for i in 0..27 {
+            let near = [i / 9, i / 3 % 3, i % 3].map(|d| [0, -1, 1][d]);
+            if let Some(v) = self.0.get(&[k[0] + near[0], k[1] + near[1], k[2] + near[2]]) {
+                return *v;
+            }
+        }
+        eprintln!("the original did not ask for the {what} at {x}, {z}");
+        0.0
+    }
+}
+/// A place that only repeats what the original answered. Not every place has hills, woods and fields.
 struct Recorded {
     facts: Facts,
-    dens: HashMap<[i64; 2], f64>,
+    dens: Heard,
+    hill: Option<Heard>,
+    wood: Option<Heard>,
+    field: Option<Heard>,
 }
 impl Place for Recorded {
     fn facts(&self) -> &Facts {
         &self.facts
     }
     fn dens(&self, x: f64, z: f64) -> f64 {
-        let (a, b) = (round(x * 1e3) as i64, round(z * 1e3) as i64);
-        for i in [0, -1, 1] {
-            for j in [0, -1, 1] {
-                if let Some(v) = self.dens.get(&[a + i, b + j]) {
-                    return *v;
-                }
-            }
-        }
-        eprintln!("the original did not ask for the density at {x}, {z}");
-        0.0
+        self.dens.at("density", x, z, 0.0)
+    }
+    fn hill(&self, x: f64, z: f64, _: f64) -> f64 {
+        self.hill.as_ref().map_or(0.0, |h| h.at("height", x, z, 0.0))
+    }
+    fn wood(&self, x: f64, z: f64, _: f64, slope: f64, _: f64) -> f64 {
+        self.wood.as_ref().map_or(0.0, |h| h.at("woods", x, z, slope))
+    }
+    fn field(&self, x: f64, z: f64, _: f64, slope: f64, _: f64) -> f64 {
+        self.field.as_ref().map_or(0.0, |h| h.at("fields", x, z, slope))
     }
 }
 /// Level ground far from the sea, for the small cases.
@@ -786,7 +855,7 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
         return header(trace, time, missing);
     }
     let mut net = if runs("net") {
-        let n = timed!("net", road_net(&city, &cx));
+        let n = timed!("net", road_net(&city));
         out.net(&n);
         n
     } else {
@@ -808,11 +877,11 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
         return header(trace, time, missing);
     }
     let ways = if runs("ways") {
-        let w = timed!("ways", walk_net(&city, &cx, &mut net, &roofs));
+        let w = timed!("ways", walk_net(&city, &mut net, &roofs));
         out.ways(&net, &w);
         w
     } else {
-        given.read_ways(&mut net)
+        given.read_ways(&city, &mut net)
     };
     if runs("bed") {
         timed!("bed", land::bed_roads(&mut city, &mut cx, &net, &ways, much.card));
@@ -840,12 +909,15 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
         let from = (sizes(&city.b), sizes(&city.g));
         let k = timed!("kit", furnish(&mut city, &cx, &mut net, &ways, &roofs, seed));
         out.kit(&k, &net);
+        out.trees("kit/trees", &city.trees);
         out.builder("kit/B", &city.b, &from.0);
         out.builder("kit/G", &city.g, &from.1);
         k
     } else {
+        city.trees = given.read_trees("kit/trees");
         given.read_kit(&mut net)
     };
+    roofs.trees.clone_from(&city.trees);
     if runs("scenes") {
         let s = timed!("scenes", scenes(&city, &cx, &net, &roofs, &kit));
         out.say("scenes/list", &s);
@@ -881,7 +953,7 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
         return header(trace, time, missing);
     }
     let mut traffic = if runs("traffic") {
-        let mut t = timed!("traffic", Traffic::new(&city, &net, much.cars, seed));
+        let mut t = timed!("traffic", Traffic::new(&net, much.cars, seed));
         out.traffic(0, &t);
         for i in 1..=3 {
             for _ in 0..600 {
@@ -901,7 +973,7 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
         given.read_traffic()
     };
     if runs("cars") {
-        let mut c = timed!("cars", Cars::new(&traffic));
+        let mut c = timed!("cars", Cars::new(&traffic, seed));
         for (i, eye) in eyes.iter().enumerate() {
             c.update(&net, &traffic, eye);
             for (k, s) in c.sets.iter().enumerate() {
@@ -912,8 +984,7 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
         }
     }
     if runs("people") {
-        let mut p =
-            timed!("people", People::new(&city, &cx, &net, &ways, &roofs, &mut traffic, &kit, much.people, seed));
+        let mut p = timed!("people", People::new(&city, &cx, &ways, &kit, much.people, seed));
         out.say("people/n", [p.n, p.figures]);
         for (i, eye) in eyes.iter().enumerate() {
             for k in 0..90 {
@@ -933,12 +1004,17 @@ pub fn stages(job: &Job, out: &mut Dump) -> Map<String, Value> {
         let mut f = timed!("street", Furniture::new(&kit));
         out.say("street/parked", f.parked);
         for (i, eye) in eyes.iter().enumerate() {
-            f.update(&net, &traffic, eye);
-            for s in &f.sets {
-                out.things(&format!("street/{i}/{}/0", s.kind), &s.near.list);
-                if let Some(far) = &s.far {
-                    out.things(&format!("street/{i}/{}/1", s.kind), &far.list);
+            // each view twice: as it is, and with other lights while the camera stands still
+            for name in [format!("{i}"), format!("{i}still")] {
+                f.update(&net, &traffic, eye);
+                for s in &f.sets {
+                    out.things(&format!("street/{name}/{}/0", s.kind), &s.near.list);
+                    if let Some(far) = &s.far {
+                        out.things(&format!("street/{name}/{}/1", s.kind), &far.list);
+                    }
                 }
+                traffic.sig.iter_mut().for_each(|v| *v = (*v + 1) % 3);
+                net.junctions.iter_mut().for_each(|j| j.off += 17.0);
             }
         }
     }
@@ -949,6 +1025,11 @@ fn header(trace: Map<String, Value>, time: Map<String, Value>, mut missing: Vec<
     missing.dedup();
     let v = json!({ "trace": trace, "time": time, "missing": missing });
     serde_json::from_value(v).unwrap()
+}
+
+/// A line and the distances along it, which stay as they were first measured when its heights change.
+fn line_data(p: &Path) -> Value {
+    json!({ "p": &p.p[..p.p.len() - usize::from(p.closed)], "closed": p.closed, "s": p.s })
 }
 
 /// Asks for roofs and lines of sight at many spots.
@@ -988,14 +1069,14 @@ fn look(out: &mut Dump, cx: &Ctx, roofs: &Roofs) {
 
 /// Every shape that is drawn many times.
 fn shapes(out: &mut Dump) {
-    for (fine, word) in [(true, "fine"), (false, "plain")] {
-        for k in 0..vehicles::KINDS {
+    const FINE: [(bool, &str); 2] = [(true, "fine"), (false, "plain")];
+    for k in 0..vehicles::KINDS {
+        for (fine, word) in FINE {
             out.buf(&format!("shapes/vehicle{k}{word}"), &vehicles::vehicle(k, fine), (0, 0));
         }
+    }
+    for (fine, word) in FINE {
         out.buf(&format!("shapes/person{word}"), &crate::people::person(fine), (0, 0));
-        for k in PROPS {
-            out.buf(&format!("shapes/{k}{word}"), &prop(k, fine), (0, 0));
-        }
     }
     out.buf("shapes/dog", &crate::people::dog(), (0, 0));
     for k in 0..3 {
@@ -1006,5 +1087,10 @@ fn shapes(out: &mut Dump) {
     }
     for k in 0..crate::ships::VESSELS {
         out.buf(&format!("shapes/vessel{k}"), &crate::ships::vessel(k), (0, 0));
+    }
+    for k in PROPS {
+        for (fine, word) in FINE {
+            out.buf(&format!("shapes/{k}{word}"), &prop(k, fine), (0, 0));
+        }
     }
 }

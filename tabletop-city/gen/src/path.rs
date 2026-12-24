@@ -82,6 +82,12 @@ pub fn dist3(a: P3, b: P3) -> f64 {
     hypot3(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 }
 
+/// The square of the distance between two points.
+fn squared(a: P3, b: P3) -> f64 {
+    let (x, y, z) = (a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    x * x + y * y + z * z
+}
+
 /// A centripetal Catmull-Rom curve, the same as three.js draws it.
 struct Curve<'a> {
     p: &'a [P3],
@@ -95,7 +101,7 @@ impl<'a> Curve<'a> {
         let (mut last, mut sum) = (c.point(0.0), 0.0);
         for i in 1..=200 {
             let q = c.point(i as f64 / 200.0);
-            sum += dist3(q, last);
+            sum += squared(q, last).sqrt();
             c.lengths.push(sum);
             last = q;
         }
@@ -148,10 +154,7 @@ impl<'a> Curve<'a> {
             p3 // three.js keeps both ends in one place, so a line of two points bends a little
         };
         let (p1, p2) = (p[i % l], p[(i + 1) % l]);
-        let gap = |a: P3, b: P3| {
-            let (x, y, z) = (a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-            pow(x * x + y * y + z * z, 0.25)
-        };
+        let gap = |a: P3, b: P3| pow(squared(a, b), 0.25);
         let (mut d0, mut d1, mut d2) = (gap(p0, p1), gap(p1, p2), gap(p2, p3));
         if d1 < 1e-4 {
             d1 = 1.0;

@@ -201,6 +201,16 @@ impl Grid {
             plan,
         }
     }
+    /// All nodes, in the order of their numbers.
+    pub fn nodes(&self) -> impl Iterator<Item = (i32, i32)> {
+        let (ni, nj) = (self.ni, self.nj);
+        (0..=ni).flat_map(move |i| (0..=nj).map(move |j| (i, j)))
+    }
+    /// All cells, in the order of their numbers.
+    pub fn cells(&self) -> impl Iterator<Item = (i32, i32)> {
+        let (ni, nj) = (self.ni, self.nj);
+        (0..ni).flat_map(move |i| (0..nj).map(move |j| (i, j)))
+    }
     /// Number of a node.
     pub fn k(&self, i: i32, j: i32) -> usize {
         (i * (self.nj + 1) + j) as usize

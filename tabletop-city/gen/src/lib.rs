@@ -5,6 +5,7 @@
 //! There is no graphics code here, only numbers.
 
 pub mod actors;
+pub mod blocks;
 pub mod builder;
 pub mod buildings;
 pub mod city;
@@ -17,6 +18,7 @@ pub mod land;
 pub mod landmarks;
 pub mod lay;
 pub mod leaves;
+pub mod lines;
 pub mod mat;
 pub mod math;
 pub mod parts;
@@ -27,11 +29,15 @@ pub mod places;
 pub mod probe;
 pub mod river;
 pub mod roads;
+#[cfg(feature = "tools")]
+pub mod same_maths;
 pub mod ships;
 pub mod street;
+pub mod streets;
 pub mod traffic;
 pub mod vehicles;
 pub mod walks;
+pub mod wild;
 pub mod world;
 
 #[cfg(feature = "tools")]

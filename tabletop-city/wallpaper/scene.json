@@ -1,0 +1,18 @@
+{
+  "id": "tabletop_city",
+  "name": "Tabletop city",
+  "about": "A miniature city with traffic, trains and people, in white and blue paper or as a photograph.",
+  "color": "#8fc3e6",
+  "uses": ["hour", "page", "tilt"],
+  "settings": [
+    {
+      "name": "Place",
+      "choices": ["River", "Harbour", "Hills", "Islands", "Canals", "Mountains"],
+      "default": 0
+    },
+    { "name": "City", "choices": ["First", "Second", "Third", "Fourth", "Fifth"], "default": 0 },
+    { "name": "Look", "choices": ["Paper", "Realistic"], "default": 0 },
+    { "name": "View", "choices": ["From afar", "Another each time", "Round trip"], "default": 0 },
+    { "name": "Miniature", "from": 0, "to": 1, "default": 0.4 }
+  ]
+}

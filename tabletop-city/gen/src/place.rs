@@ -248,8 +248,10 @@ pub struct Ctx {
     pub runs: Vec<Run>,
     /// stretches of waterfront road
     pub quays: Vec<Quay>,
-    /// where the lines run low, for `clash`
-    pub low: Vec<crate::lay::Low>,
+    /// the lines that streets must not run into, see `clash`
+    pub low: Vec<crate::lines::Low>,
+    /// number of blocks so far that were merged from several cells or kept for something
+    pub regions: i32,
     pub keep: RefCell<Vec<Keep>>,
     /// x, z, radius: gaps in the rows of trees along a quay
     pub gates: RefCell<Vec<P3>>,
@@ -284,6 +286,7 @@ impl Ctx {
             runs: Vec::new(),
             quays: Vec::new(),
             low: Vec::new(),
+            regions: 0,
             keep: RefCell::default(),
             gates: RefCell::default(),
             river: None,

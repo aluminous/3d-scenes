@@ -1,0 +1,93 @@
+// What a surface knows of its surroundings: shadows, buildings nearby, reflections, haze.
+
+@group(1) @binding(3) var tiled: sampler;
+@group(1) @binding(4) var smooth_edge: sampler;
+@group(1) @binding(5) var shade_sampler: sampler_comparison;
+@group(1) @binding(6) var noise_map: texture_3d<f32>;
+@group(1) @binding(7) var near_map: texture_depth_2d;
+@group(1) @binding(8) var far_map: texture_depth_2d;
+@group(1) @binding(9) var mirrored_sky: texture_2d<f32>;
+@group(1) @binding(10) var height_map: texture_2d<f32>;
+@group(1) @binding(11) var shore_map: texture_2d<f32>;
+
+fn noise(p: vec3f) -> vec4f {
+    return textureSampleLevel(noise_map, tiled, p, 0.);
+}
+
+// How bright the rim of the circle is here in which a new look spreads.
+var<private> rim: f32;
+// 0 paper, 1 realistic.
+fn look_at(p: vec3f) -> f32 {
+    let d = length(p.xz - frame.wipe.xy) + p.y * .4 + 16. * sin(p.x * .021) * sin(p.z * .017);
+    let inside = 1. - rise(frame.wipe.z - 14., frame.wipe.z, d);
+    rim = frame.wipe.w * exp(-abs(d - frame.wipe.z) / 9.);
+    return mix(frame.look_out, frame.look_in, inside);
+}
+
+fn sunlit(map: texture_depth_2d, p: vec3f, spread: f32) -> f32 {
+    var s = textureSampleCompareLevel(map, shade_sampler, p.xy, p.z) * .2;
+    for (var i = 0; i < 8; i++) {
+        let a = f32(i) * .7854 + .4;
+        let r = spread * select(.75, 1.35, (i & 1) == 0);
+        s += textureSampleCompareLevel(map, shade_sampler, p.xy + vec2f(cos(a), sin(a)) * r, p.z) * .1;
+    }
+    return s;
+}
+// 1 in the sun, 0 in the shadow of something.
+fn shadow(p: vec3f, n: vec3f) -> f32 {
+    let off = n * (1. + 1.6 * (1. - saturate(dot(n, frame.sun))));
+    let a = (frame.near_shade * vec4f(p + off * frame.shade_step.x, 1.)).xyz;
+    let e = abs(a.xy - .5);
+    let w = rise(.5, .45, max(e.x, e.y));
+    var far = 1.;
+    var near = 1.;
+    if w < 1. {
+        let b = (frame.far_shade * vec4f(p + off * frame.shade_step.y, 1.)).xyz;
+        let f = abs(b.xy - .5);
+        if max(f.x, f.y) < .5 {
+            far = sunlit(far_map, b, frame.shade_spread.y);
+        }
+    }
+    if w > 0. {
+        near = sunlit(near_map, a, frame.shade_spread.x);
+    }
+    return mix(far, near, w);
+}
+fn cloud_shadow(p: vec3f) -> f32 {
+    let q = (p.xz - frame.sun.xz / max(frame.sun.y, .2) * p.y) / 5200. + vec2f(frame.time * .0011, frame.time * .0004);
+    return 1. - .42 * rise(.47, .62, noise(vec3f(q, .5)).r) * (1. - frame.night);
+}
+
+// Heights in metres: of what stands here, of the buildings around on average, of the ground.
+fn heights_at(p: vec2f) -> vec3f {
+    let uv = (p - frame.heights.xy) * frame.heights.zw;
+    return textureSampleLevel(height_map, smooth_edge, uv, 0.).rgb * 360.;
+}
+// Distance inland in metres, and whether the shore is natural.
+fn shore_at(p: vec2f) -> vec2f {
+    let uv = (p - frame.shore.xy) * frame.shore.zw;
+    return textureSampleLevel(shore_map, smooth_edge, uv, 0.).rg * vec2f(330., 1.);
+}
+// How much of the sky is left between the buildings.
+fn openness(p: vec3f, n: vec3f) -> f32 {
+    let k = heights_at(p.xz + n.xz * 14.);
+    let o = saturate((k.g * 1.15 - (p.y - k.b)) / (k.g + 9.));
+    return 1. - .68 * o * o * (1.2 - .2 * o);
+}
+fn mirrored(r: vec3f, blur: f32) -> vec3f {
+    let uv = vec2f(fract(atan2(r.x, -r.z) / 6.2831853), asin(clamp(r.y, -1., 1.)) / 3.14159 + .5);
+    return textureSampleLevel(mirrored_sky, sky_sampler, uv, blur * 6.).rgb;
+}
+fn haze(c: vec3f, p: vec3f, to_eye: vec3f, look: f32) -> vec3f {
+    let d = length(frame.eye - p);
+    let k = 1. - exp(-pow(max(d - frame.haze.x, 0.) / frame.haze.y, 1.25) * 1.9);
+    let there = vec3f(-to_eye.x, max(-to_eye.y, .015), -to_eye.z);
+    return mix(c, sky_gradient(normalize(there), look), saturate(k));
+}
+// How strongly a surface of this roughness gleams when its normal is this close to the ideal one.
+fn gleam(nh: f32, rough: f32) -> f32 {
+    let r = rough * rough;
+    let a = r * r;
+    let d = nh * nh * (a - 1.) + 1.;
+    return a / (3.14159 * d * d + 1e-5);
+}

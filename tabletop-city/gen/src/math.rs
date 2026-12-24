@@ -3,6 +3,12 @@
 //! Everything is computed in `f64` and in the same order as the original page, so that both build the same city.
 //! Sines, powers and the like come from `libm`, which gives the same answer on every platform.
 
+// The tools round them exactly as the original does.
+#[cfg(feature = "tools")]
+use crate::same_maths as lib;
+#[cfg(not(feature = "tools"))]
+use libm as lib;
+
 pub type P2 = [f64; 2];
 pub type P3 = [f64; 3];
 
@@ -10,10 +16,10 @@ pub const PI: f64 = std::f64::consts::PI;
 pub const TAU: f64 = PI * 2.0;
 
 pub fn sin(x: f64) -> f64 {
-    libm::sin(x)
+    lib::sin(x)
 }
 pub fn cos(x: f64) -> f64 {
-    libm::cos(x)
+    lib::cos(x)
 }
 pub fn tan(x: f64) -> f64 {
     libm::tan(x)
@@ -28,10 +34,10 @@ pub fn exp(x: f64) -> f64 {
     libm::exp(x)
 }
 pub fn ln(x: f64) -> f64 {
-    libm::log(x)
+    lib::log(x)
 }
 pub fn pow(x: f64, y: f64) -> f64 {
-    libm::pow(x, y)
+    lib::pow(x, y)
 }
 
 pub fn clamp(x: f64, a: f64, b: f64) -> f64 {
@@ -49,6 +55,10 @@ pub fn lerp(a: f64, b: f64, t: f64) -> f64 {
 /// Point between two points of a plan.
 pub fn mix2(a: P2, b: P2, t: f64) -> P2 {
     [lerp(a[0], b[0], t), lerp(a[1], b[1], t)]
+}
+/// The point halfway between two others.
+pub fn mid(a: P2, b: P2) -> P2 {
+    [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
 }
 pub fn smooth(a: f64, b: f64, x: f64) -> f64 {
     let t = clamp((x - a) / (b - a), 0.0, 1.0);
@@ -117,7 +127,7 @@ pub fn to_half(x: f64) -> u16 {
 }
 
 /// A stream of random numbers that depends only on its seed.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Rng {
     pub a: u32,
 }
@@ -409,6 +419,19 @@ pub fn unit(a: P2, b: P2) -> P2 {
     let (x, z) = (b[0] - a[0], b[1] - a[1]);
     let l = or1(hypot(x, z));
     [x / l, z / l]
+}
+/// The same direction with length 1.
+pub fn unit3(v: P3) -> P3 {
+    let l = or1(hypot3(v[0], v[1], v[2]));
+    v.map(|c| c / l)
+}
+/// A vector at right angles to two others.
+pub fn cross3(a: P3, b: P3) -> P3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+/// Numbers from a on, `step` apart, up to b.
+pub fn every(a: f64, b: f64, step: f64) -> impl Iterator<Item = f64> {
+    std::iter::successors(Some(a), move |x| Some(x + step)).take_while(move |&x| x < b)
 }
 /// A length to divide by: 1 in place of 0.
 pub fn or1(l: f64) -> f64 {

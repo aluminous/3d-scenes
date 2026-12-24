@@ -72,6 +72,31 @@ pub fn lane(city: &mut City, kind: u8, p: &[P2], v: f64, s0: f64, scale: f64) {
 }
 /// Sailing boats on n rounds within a rectangle x0, z0, x1, z1; they keep away from the circles x, z, r.
 pub fn sailing(city: &mut City, cx: &Ctx, n: usize, area: [f64; 4], avoid: &[P3]) {
-    let _ = (city, cx, n, area, avoid);
-    unported!("sailing")
+    step!("sailing");
+    let [x0, z0, x1, z1] = area;
+    let blocked = |&[x, z]: &P2| {
+        cx.d.at(x, z) > -30.0
+            || cx.hway.dist(x, z) < 34.0
+            || cx.rail.dist(x, z) < 26.0
+            || avoid.iter().any(|k| hypot(k[0] - x, k[1] - z) < k[2])
+    };
+    let mut left = n;
+    for _ in 0..500 {
+        if left == 0 {
+            break;
+        }
+        let rng = &mut city.rng;
+        let c = [rng.range(x0, x1), rng.range(z0, z1)];
+        let a = rng.range(50.0, 170.0);
+        let r = [a, a * rng.range(0.35, 0.7)];
+        let turn = rng.next() * TAU;
+        let round = blob(c, r, turn, rng, 0.12, 12);
+        if round.iter().any(blocked) {
+            continue;
+        }
+        let v = rng.range(2.2, 4.0) * if rng.chance(0.5) { 1.0 } else { -1.0 };
+        let (s0, scale) = (rng.next() * 900.0, rng.range(0.9, 1.3));
+        lane(city, boat::SAILING_BOAT, &round, v, s0, scale);
+        left -= 1;
+    }
 }

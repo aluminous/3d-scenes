@@ -23,6 +23,11 @@ impl Axes {
     pub fn up(&self, a: f64, b: f64, h: f64) -> P3 {
         up(self.at(a, b), h)
     }
+    /// The way back: where on these axes a spot of the plan lies.
+    pub fn local(&self, x: f64, z: f64) -> P2 {
+        let (dx, dz) = (x - self.o[0], z - self.o[1]);
+        [dx * self.u[0] + dz * self.u[1], dx * self.v[0] + dz * self.v[1]]
+    }
     pub fn rect(&self, a0: f64, a1: f64, b0: f64, b1: f64) -> Vec<P2> {
         orient(vec![self.at(a0, b0), self.at(a1, b0), self.at(a1, b1), self.at(a0, b1)])
     }

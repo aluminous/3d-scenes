@@ -1,0 +1,15 @@
+[package]
+name = "native"
+version = "0.1.0"
+edition = "2021"
+description = "Draws Tabletop city without a window: pictures to compare, and timing."
+
+[dependencies]
+tabletop-city = { path = "../core" }
+wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "vulkan", "metal"] }
+pollster = "0.4"
+png = "0.18"
+
+[[bin]]
+name = "native"
+path = "src/main.rs"

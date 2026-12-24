@@ -122,4 +122,13 @@ impl<T, M> Crowd<T, M> {
     pub fn full(&self) -> bool {
         self.list.len() >= self.max
     }
+    /// Empties the list to fill it again.
+    pub fn restart(&mut self) {
+        self.fresh |= !self.list.is_empty();
+        self.list.clear();
+    }
+    pub fn put(&mut self, one: T) {
+        self.fresh = true;
+        self.list.push(one);
+    }
 }

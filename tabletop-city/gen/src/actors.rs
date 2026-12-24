@@ -1,81 +1,282 @@
 //! Trees, trains, balloons, the big wheel, and the water: shapes that are not part of the city's own geometry, and
 //! where the moving ones are at a given time.
 
-use crate::draw::*;
-use crate::prelude::*;
+mod shapes;
+mod skyline;
+mod trees;
+mod water;
 
-/// Shape of a tree: kind as in `Tree`; detail 2 close by, 1 further away.
-pub fn tree(detail: u32, kind: u8, seed: f64) -> Mesh<TreeVertex> {
-    let _ = (detail, kind, seed);
-    unported!("treeGeometry", Mesh::default())
-}
-/// One tree as it stands.
-pub fn stand(t: &Tree) -> Placed {
-    let s = t.s * if t.kind > 0 { 1.15 } else { 1.0 };
-    let size = [s * (0.9 + t.r * 0.25), s * (0.85 + ((t.r * 7.0) % 1.0) * 0.35), s];
-    Placed { own: [t.r as f32, t.kind as f32], ..Placed::turned([t.x, t.y(), t.z], t.r * TAU, size) }
-}
-/// Trees of one kind that stand close together.
-pub struct Grove {
-    pub kind: u8,
-    pub list: Vec<Placed>,
-    /// highest foot
-    pub y: f64,
-}
-/// Sorts the trees into squares of 480 m; `share` is the part of them that is drawn.
-pub fn groves(trees: &[Tree], share: f64) -> Vec<Grove> {
-    let _ = (trees, share);
-    unported!("plantTrees", Vec::new())
-}
+use crate::draw::*;
+use crate::places::islands;
+use crate::prelude::*;
+use crate::ships::{vessel, VESSELS};
+
+pub use skyline::*;
+pub use trees::*;
+pub use water::*;
 
 /// Everything that moves on its own course: trains, boats, balloons, the wheel, cabins, planes, turbines and mills.
 pub struct Actors {
     pub sets: Vec<Crowd<Placed>>,
     /// bow waves: x, z, direction times speed, for the first eight boats
     pub boats: [[f32; 4]; 8],
+    /// what moves the things of each set
+    courses: Vec<Course>,
 }
+#[derive(Clone, Copy, Debug)]
+enum Course {
+    /// first and last cars of the trains
+    TrainEnds,
+    TrainMiddles,
+    /// boats of this kind
+    Boats(u8),
+    /// these of the balloons
+    Balloons(&'static [usize]),
+    Wheel,
+    Gondolas,
+    /// cabins on this one of the ropes
+    Rope(usize),
+    /// planes of this kind
+    Planes(usize),
+    Sails,
+    Blades,
+    /// they stay where they are
+    Still,
+}
+
 impl Actors {
     pub fn new(city: &City, cx: &Ctx) -> Self {
-        let _ = (city, cx);
-        unported!("makeActors", Self { sets: Vec::new(), boats: [[0.0; 4]; 8] })
+        step!("makeActors", Self { sets: Vec::new(), boats: [[0.0; 4]; 8], courses: Vec::new() });
+        const WHITE: Mat = plain([240.0, 238.0, 232.0]).tone(252.0);
+        const BLUE: Mat = plain([30.0, 120.0, 200.0]).flag(flag::BLUE).tone(236.0);
+        const RED: Mat = plain([206.0, 66.0, 48.0]).tone(250.0);
+        const YELLOW: Mat = plain([238.0, 184.0, 60.0]);
+        let far_off = [1e5, 1e5, 0.0, 1.0];
+        let mut all = Self { sets: Vec::new(), boats: [far_off; 8], courses: Vec::new() };
+        if cx.track.is_some() {
+            all.add(shapes::railway_car(true), city.trains * 2, Course::TrainEnds);
+            all.add(shapes::railway_car(false), city.trains * (CARS - 2), Course::TrainMiddles);
+        }
+        let fleet = boats(city, cx, 0.0);
+        for kind in 0..VESSELS as u8 {
+            let n = fleet.iter().filter(|b| b.kind == kind).count();
+            if n > 0 {
+                all.add(vessel(kind as usize), n, Course::Boats(kind));
+            }
+        }
+        all.add(shapes::balloon(&WHITE, &BLUE), 3, Course::Balloons(&[0, 2, 4]));
+        all.add(shapes::balloon(&RED, &YELLOW), 2, Course::Balloons(&[1, 3]));
+        if let Some(w) = &city.wheel {
+            all.add(shapes::big_wheel(w.r), 1, Course::Wheel);
+            all.add(shapes::gondola(), w.n, Course::Gondolas);
+        }
+        for kind in 0..VESSELS as u8 {
+            let list: Vec<_> = city.moored.iter().filter(|b| b.kind == kind).map(|b| moored(b, city.sea)).collect();
+            if !list.is_empty() {
+                let set = all.add(vessel(kind as usize), list.len(), Course::Still);
+                set.list = list;
+            }
+        }
+        for (i, rope) in city.cables.iter().enumerate() {
+            all.add(shapes::rope_cabin(), rope.cabins, Course::Rope(i));
+        }
+        if let Some(port) = &city.airport {
+            for kind in 0..2 {
+                all.add(islands::plane(kind), port.count(kind), Course::Planes(kind));
+            }
+        }
+        if !city.mills.is_empty() {
+            all.add(shapes::sails(), city.mills.len(), Course::Sails);
+        }
+        if !city.turbines.is_empty() {
+            all.add(shapes::blades(), city.turbines.len(), Course::Blades);
+        }
+        all
+    }
+    fn add(&mut self, mesh: Buf, max: usize, course: Course) -> &mut Crowd<Placed> {
+        self.courses.push(course);
+        self.sets.push(Crowd::new(mesh, max));
+        let last = self.sets.len() - 1;
+        &mut self.sets[last]
     }
     /// Puts everything where it is after t seconds.
     pub fn update(&mut self, city: &City, cx: &Ctx, t: f64) {
-        let _ = (city, cx, t);
+        let fleet = boats(city, cx, t);
+        for (wave, b) in self.boats.iter_mut().zip(&fleet) {
+            *wave = [b.p[0], b.p[2], b.d[0] * b.wave, b.d[2] * b.wave].map(|v| v as f32);
+        }
+        for (set, course) in self.sets.iter_mut().zip(&self.courses) {
+            if matches!(course, Course::Still) {
+                continue;
+            }
+            set.restart();
+            place(set, *course, city, cx, &fleet, t);
+        }
+    }
+}
+/// Fills an empty set with its things as they are after t seconds.
+fn place(set: &mut Crowd<Placed>, course: Course, city: &City, cx: &Ctx, fleet: &[Boat], t: f64) {
+    // wheels in the wind that look along u, tilted up a little
+    let turning = |p, u: P2, tilt, s, angle| Placed::along(p, [u[0], tilt, u[1]], s, angle);
+    match course {
+        Course::Still => {}
+        Course::TrainEnds => {
+            for k in 0..city.trains {
+                [0, CARS - 1].into_iter().filter_map(|i| car(city, cx, k, i, t)).for_each(|p| set.put(p));
+            }
+        }
+        Course::TrainMiddles => {
+            for k in 0..city.trains {
+                (1..CARS - 1).filter_map(|i| car(city, cx, k, i, t)).for_each(|p| set.put(p));
+            }
+        }
+        Course::Boats(kind) => {
+            for b in fleet.iter().filter(|b| b.kind == kind) {
+                set.put(Placed::along(b.p, b.d, b.scale, 0.0));
+            }
+        }
+        Course::Balloons(which) => {
+            let all = if cx.facts.balloons.is_empty() { &BALLOONS[..] } else { &cx.facts.balloons };
+            for (i, b) in which.iter().filter_map(|i| Some((*i, all.get(*i)?))) {
+                set.put(drifting(b, i as f64, t));
+            }
+        }
+        Course::Wheel => {
+            if let Some(w) = &city.wheel {
+                set.put(wheel_at(w, t));
+            }
+        }
+        Course::Gondolas => {
+            if let Some(w) = &city.wheel {
+                (0..w.n).for_each(|i| set.put(gondola_at(w, i, t)));
+            }
+        }
+        Course::Rope(i) => {
+            if let Some(rope) = city.cables.get(i) {
+                for i in 0..rope.cabins {
+                    let s = i as f64 / rope.cabins as f64 * rope.path.len + t * rope.speed;
+                    let d = rope.path.dir(s);
+                    set.put(Placed::along(rope.path.at(s), [d[0], 0.0, d[2]], 1.0, 0.0));
+                }
+            }
+        }
+        Course::Planes(kind) => {
+            if let Some(port) = &city.airport {
+                port.planes(kind, t).for_each(|p| set.put(p));
+            }
+        }
+        Course::Sails => {
+            for (i, m) in city.mills.iter().enumerate() {
+                set.put(turning(m.p, m.u, 0.04, m.scale, t * m.v + i as f64));
+            }
+        }
+        Course::Blades => {
+            for (i, m) in city.turbines.iter().enumerate() {
+                set.put(turning(m.p, m.u, 0.03, 1.0, t * 0.9 + i as f64 * 1.7));
+            }
+        }
     }
 }
 
-/// The surface of the sea or the river, and of the ponds.
-pub fn water(city: &City, cx: &Ctx) -> Buf {
-    let _ = (city, cx);
-    unported!("waterMesh", Buf::default())
+/// Cars of a train, and its speed.
+const CARS: usize = 8;
+const SPEED: f64 = 19.0;
+
+/// Car i of train k. Every other train goes against the direction of the track.
+fn car(city: &City, cx: &Ctx, k: usize, i: usize, t: f64) -> Option<Placed> {
+    let track = cx.track.as_ref()?;
+    let way = if k % 2 == 1 { -1.0 } else { 1.0 };
+    let (share, run) = (k as f64 / city.trains as f64, way * t * SPEED);
+    let head = if track.closed {
+        share * track.len + run
+    } else {
+        // a train leaves the track wholly at one end before it comes back at the other
+        let long = CARS as f64 * 21.0;
+        let whole = track.len + long;
+        ((share * whole + run) % whole + whole) % whole + if way < 0.0 { -long } else { 0.0 }
+    };
+    let s = head - way * i as f64 * 20.3;
+    let ([x, y, z], d) = (track.at(s), track.dir(s).map(|v| v * way));
+    let p = [x - d[2] * 2.5, y + 0.05, z + d[0] * 2.5];
+    // the last car looks back
+    Some(Placed::along(p, if i == CARS - 1 { d.map(|v| -v) } else { d }, 1.0, 0.0))
 }
-/// Hazy hills that close off the horizon of the river city.
-pub fn horizon(city: &City, cx: &Ctx) -> Buf {
-    let _ = (city, cx);
-    unported!("hillMesh", Buf::default())
+
+/// A boat under way.
+struct Boat {
+    kind: u8,
+    p: P3,
+    d: P3,
+    scale: f64,
+    /// length of its bow wave
+    wave: f64,
 }
-/// The skyline seen from above, for shade between buildings and reflections in glass.
-#[derive(Clone, Debug, Default)]
-pub struct HeightMap {
-    /// points along one side
-    pub n: usize,
-    pub x0: f64,
-    pub z0: f64,
-    pub side: f64,
-    /// height of roofs or ground in metres
-    pub roof: Vec<f32>,
-    /// For the shaders, four half floats to the point: that height, the same softened, height of the ground, 1.
-    /// All heights are divided by 360.
-    pub half: Vec<u16>,
-}
-pub fn height_map(city: &City, cx: &Ctx) -> HeightMap {
-    let _ = (city, cx);
-    unported!("heightTexture", HeightMap::default())
-}
-impl HeightMap {
-    pub fn at(&self, cx: &Ctx, x: f64, z: f64) -> f64 {
-        let _ = (cx, x, z);
-        0.0
+/// From the middle of each kind of vessel to its bow.
+const BOW: [f64; VESSELS] = [9.0, 11.0, 3.4, 17.0, 19.0, 2.4, 3.0, 5.0, 0.0, 8.0];
+/// Boats of the river city: kind, place between the banks from -1 to 1, speed, where it starts.
+const RIVER_BOATS: [(u8, f64, f64, f64); 8] = [
+    (0, 0.25, 7.0, 640.0),
+    (0, -0.35, -6.0, -260.0),
+    (1, 0.42, 4.4, -1000.0),
+    (2, -0.1, 13.0, 120.0),
+    (2, 0.5, 11.0, -640.0),
+    (1, -0.42, -4.0, 1000.0),
+    (2, 0.05, -12.0, -1500.0),
+    (0, 0.3, -6.0, -1750.0),
+];
+/// Where all the boats are after t seconds.
+fn boats(city: &City, cx: &Ctx, t: f64) -> Vec<Boat> {
+    let y = |i: usize| city.sea + 0.1 + 0.12 * sin(t * 1.3 + i as f64);
+    if let Some(grid) = &cx.river {
+        const SPAN: f64 = 3600.0;
+        const START: f64 = 2500.0;
+        let on_river = |(i, (kind, lane, v, z0)): (usize, (u8, f64, f64, f64))| {
+            let z = ((z0 - v * t + START) % SPAN + SPAN) % SPAN - START;
+            let (x, s) = (grid.river.f(z, 0.0) + lane * grid.river.hw(z), -sign(v));
+            let dx = grid.river.df(z, 0.0) * s;
+            let l = hypot(dx, 1.0);
+            Boat { kind, p: [x, y(i), z], d: [dx / l, 0.0, s / l], scale: 1.15, wave: BOW[kind as usize] }
+        };
+        return RIVER_BOATS.into_iter().enumerate().map(on_river).collect();
     }
+    let on_course = |(i, l): (usize, &Lane)| {
+        let s = l.s0 + t * l.v;
+        let (p, d, way) = (l.path.at(s), l.path.dir(s), sign(l.v));
+        let wave = BOW.get(l.kind as usize).copied().unwrap_or_default() * (l.v.abs() / 5.0).min(1.0);
+        Boat { kind: l.kind, p: [p[0], y(i), p[2]], d: [d[0] * way, 0.0, d[2] * way], scale: l.scale, wave }
+    };
+    city.lanes.iter().enumerate().map(on_course).collect()
+}
+fn moored(b: &Moored, sea: f64) -> Placed {
+    Placed::along([b.x, sea + 0.1, b.z], [cos(b.angle), 0.0, sin(b.angle)], b.scale, 0.0)
+}
+
+/// Balloons for places that have no list of their own: x, y, z, size.
+const BALLOONS: [[f64; 4]; 5] = [
+    [-330.0, 250.0, -150.0, 1.0],
+    [420.0, 330.0, -900.0, 1.0],
+    [-900.0, 300.0, -700.0, 1.1],
+    [240.0, 190.0, 330.0, 0.8],
+    [-150.0, 360.0, -1350.0, 1.1],
+];
+/// A balloon drifts to and fro and turns slowly; i makes it differ from the others.
+fn drifting([x, y, z, s]: &[f64; 4], i: f64, t: f64) -> Placed {
+    let p = [x + 40.0 * sin(t * 0.021 + i), y + 9.0 * sin(t * 0.09 + i * 2.0), z + 50.0 * cos(t * 0.017 + i)];
+    Placed::along(p, [cos(i + t * 0.02), 0.0, sin(i + t * 0.02)], *s, 0.0)
+}
+
+/// How far the big wheel has turned after t seconds.
+fn wheel_angle(t: f64) -> f64 {
+    t * 0.05
+}
+fn wheel_at(w: &Wheel, t: f64) -> Placed {
+    let (c, s, u, v) = (cos(wheel_angle(t)), sin(wheel_angle(t)), w.u, w.v);
+    let rows = [[u[0] * c, -u[0] * s, v[0], w.c[0]], [s, c, 0.0, w.c[1]], [u[1] * c, -u[1] * s, v[1], w.c[2]]];
+    Placed { m: rows.map(|r| r.map(|v| v as f32)), own: [0.0; 2] }
+}
+/// A cabin keeps upright while the wheel turns.
+fn gondola_at(w: &Wheel, i: usize, t: f64) -> Placed {
+    let (q, r) = (wheel_angle(t) + i as f64 / w.n as f64 * TAU, w.r + 0.6);
+    let p = [w.c[0] + w.u[0] * cos(q) * r, w.c[1] + sin(q) * r, w.c[2] + w.u[1] * cos(q) * r];
+    Placed::along(p, [w.u[0], 0.0, w.u[1]], 1.0, 0.0)
 }

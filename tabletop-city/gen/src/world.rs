@@ -60,22 +60,23 @@ impl World {
     pub fn finish(mut city: City, mut cx: Ctx, much: Amount) -> Self {
         let seed = city.seed;
         let mut roofs = roof_index(&city, &cx);
-        let mut net = road_net(&city, &cx);
+        let mut net = road_net(&city);
         prune_trees(&mut city, &cx, &net, &roofs);
         roofs.trees.clone_from(&city.trees);
         road_marks(&mut city, &net);
-        let ways = walk_net(&city, &cx, &mut net, &roofs);
+        let ways = walk_net(&city, &mut net, &roofs);
         bed_roads(&mut city, &mut cx, &net, &ways, much.card);
         roofs.trees.clone_from(&city.trees);
         let kit = furnish(&mut city, &cx, &mut net, &ways, &roofs, seed);
+        roofs.trees.clone_from(&city.trees);
         let scenes = scenes(&city, &cx, &net, &roofs, &kit);
         let lamps = lamp_map(&kit, &net);
         let heights = height_map(&city, &cx);
         let groves = groves(&city.trees, much.trees);
         let leaves = Leaves::new(&city.trees, much.trees);
-        let mut traffic = Traffic::new(&city, &net, much.cars, seed);
-        let cars = Cars::new(&traffic);
-        let people = People::new(&city, &cx, &net, &ways, &roofs, &mut traffic, &kit, much.people, seed);
+        let traffic = Traffic::new(&net, much.cars, seed);
+        let cars = Cars::new(&traffic, seed);
+        let people = People::new(&city, &cx, &ways, &kit, much.people, seed);
         let furniture = Furniture::new(&kit);
         let water = water(&city, &cx);
         let (land, hills) = if cx.land.is_some() {

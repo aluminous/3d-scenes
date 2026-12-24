@@ -1,0 +1,11 @@
+[package]
+name = "tabletop-city"
+version = "0.1.0"
+edition = "2021"
+description = "Tabletop city: the light, the camera and the renderer. No browser code, no window, no clock of its own."
+
+[dependencies]
+tabletop-gen = { path = "../gen" }
+wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
+bytemuck = { version = "1", features = ["derive"] }
+indexmap = "2"
