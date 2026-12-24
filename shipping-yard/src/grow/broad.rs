@@ -15,6 +15,8 @@ struct Paddle {
     wave: f32,
     mat: u8,
     rib: f32,
+    /// From afar there is none (0) and the midrib only drawn.
+    rib_sides: usize,
 }
 
 fn paddle(g: &mut FMesh, base: Vec3, dir: Vec3, up: Vec3, p: &Paddle, w0: Wind, w1: Wind, hue: f32, ao: f32, dry: f32, rng: &mut Rng) {
@@ -26,7 +28,9 @@ fn paddle(g: &mut FMesh, base: Vec3, dir: Vec3, up: Vec3, p: &Paddle, w0: Wind, 
         phase: w0.phase + t * 0.25,
         bob: lerp(w0.bob, w1.bob, t * t),
     };
-    g.stem(&path, |t| p.rib * (1.0 - 0.85 * t), 4, |t, _| mixw(t, 0.0), |_| tint(0.9, ao, m::STEM, dry), p.len);
+    if p.rib_sides >= 3 {
+        g.stem(&path, |t| p.rib * (1.0 - 0.85 * t), p.rib_sides, |t, _| mixw(t, 0.0), |_| tint(0.9, ao, m::STEM, dry), p.len);
+    }
     let prof = |t: f32| (PI * t.clamp(0.0, 1.0).powf(0.80)).sin().max(0.0).powf(0.48);
     let ph = rng.f() * TAU;
     for s in [-1.0f32, 1.0] {
@@ -92,7 +96,7 @@ pub fn banana(seed: u64, h: f32, q: usize) -> FMesh {
     );
     let top = nodes[7].p;
     let n = 10;
-    for (i, mut rng) in kept(n, q3(q, [1.0, 0.87, 0.75]), &mut rng) {
+    for (i, mut rng) in kept(n, 1.0, &mut rng) {
         let f = i as f32 / (n - 1) as f32;
         let az = i as f32 * GOLDEN + rng.s(0.25);
         let el = lerp(1.42, 0.30, f.powf(0.85)) + rng.s(0.08);
@@ -113,7 +117,7 @@ pub fn banana(seed: u64, h: f32, q: usize) -> FMesh {
             len: rng.r(1.55, 2.15) * lerp(0.82, 1.0, smoothstep(0.0, 0.4, f)),
             width: rng.r(0.50, 0.62),
             droop: lerp(0.41, 1.61, f) + rng.s(0.11),
-            strips: q3(q, [24, 13, 7]),
+            strips: q3(q, [24, 12, 6]),
             rows: q3(q, [4, 3, 1]),
             tear: lerp(0.06, 0.42, f),
             vee: 0.34,
@@ -121,6 +125,7 @@ pub fn banana(seed: u64, h: f32, q: usize) -> FMesh {
             wave: 0.055,
             mat: m::BANANA,
             rib: 0.017,
+            rib_sides: q3(q, [4, 3, 0]),
         };
         let tip = wind((w.bend + 0.12).min(1.0), 0.0, w.phase, 0.75);
         paddle(&mut g, base + d * pet, d, Vec3::Y, &p, w, tip, rng.r(0.3, 0.9), 0.95, old, &mut rng);
@@ -133,23 +138,23 @@ pub fn heliconia(seed: u64, flowers: usize, q: usize) -> FMesh {
     let mut rng = Rng::new(seed);
     let mut g = FMesh::default();
     let bend = |y: f32| give(y, 2.0, 1.5);
-    for (i, mut rng) in kept(15, q3(q, [1.0, 0.75, 0.6]), &mut rng) {
+    for (i, mut rng) in kept(15, 1.0, &mut rng) {
         let az = i as f32 * GOLDEN + rng.s(0.3);
         let r0 = rng.r(0.03, 0.22);
         let base = vec3(az.cos() * r0, 0.0, az.sin() * r0);
         let el = 1.5 - rng.r(0.05, 0.42);
         let pl = rng.r(0.45, 1.15);
         let phase = rng.f();
-        let nd = arch(base, dir_ae(az, el), dir_ae(az + PI, 0.3), pl, 4, 0.12, 1.0);
+        let nd = arch(base, dir_ae(az, el), dir_ae(az + PI, 0.3), pl, q3(q, [4, 3, 2]), 0.12, 1.0);
         let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
         let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, phase, 0.2 * t * t);
         g.stem(&path, |t| 0.015 - 0.006 * t, q3(q, [6, 4, 3]), ride, |t| tint(0.6, 0.35 + 0.5 * t, m::STEM, 0.0), pl);
-        let tip = nd[4];
+        let tip = at(&nd, 1.0);
         let p = Paddle {
             len: rng.r(0.62, 0.98),
             width: rng.r(0.17, 0.235),
             droop: rng.r(0.46, 1.06),
-            strips: q3(q, [13, 8, 5]),
+            strips: q3(q, [13, 6, 4]),
             rows: q3(q, [3, 2, 1]),
             tear: 0.05,
             vee: 0.36,
@@ -157,6 +162,7 @@ pub fn heliconia(seed: u64, flowers: usize, q: usize) -> FMesh {
             wave: 0.05,
             mat: m::BANANA,
             rib: 0.008,
+            rib_sides: q3(q, [4, 3, 0]),
         };
         let end = wind(bend(tip.p.y + p.len * 0.7), 0.0, phase, 0.8);
         paddle(&mut g, tip.p, tip.d, tip.n, &p, ride(1.0, tip.p), end, rng.r(0.0, 0.55), lerp(0.62, 1.0, tip.p.y / 1.2), rng.f().powi(5) * 0.5, &mut rng);
@@ -164,12 +170,12 @@ pub fn heliconia(seed: u64, flowers: usize, q: usize) -> FMesh {
     for (i, mut rng) in kept(flowers, 1.0, &mut rng) {
         let az = i as f32 * 2.1 + rng.s(0.5);
         let h = rng.r(1.0, 1.5);
-        let nd = arch(vec3(az.cos() * 0.1, 0.0, az.sin() * 0.1), dir_ae(az, 1.32), dir_ae(az + PI, 0.3), h, 5, 0.08, 1.0);
+        let nd = arch(vec3(az.cos() * 0.1, 0.0, az.sin() * 0.1), dir_ae(az, 1.32), dir_ae(az + PI, 0.3), h, q3(q, [5, 3, 2]), 0.08, 1.0);
         let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
         let phase = rng.f();
         let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, phase, 0.12 * t * t);
-        g.stem(&path, |_| 0.010, 4, ride, |_| tint(0.6, 0.7, m::STEM, 0.0), h);
-        let tip = nd[5];
+        g.stem(&path, |_| 0.010, q3(q, [4, 3, 3]), ride, |_| tint(0.6, 0.7, m::STEM, 0.0), h);
+        let tip = at(&nd, 1.0);
         // zigzag spike of boat-shaped bracts
         let ax = arch(tip.p, tip.d, tip.n, 0.44, 8, 0.44, 1.0);
         let sidev = tip.d.cross(tip.n);
@@ -194,17 +200,17 @@ pub fn taro(seed: u64, q: usize) -> FMesh {
     let mut g = FMesh::default();
     let bend = |y: f32| give(y, 1.7, 1.4);
     let n = 13;
-    for (i, mut rng) in kept(n, q3(q, [1.0, 0.87, 0.7]), &mut rng) {
+    for (i, mut rng) in kept(n, 1.0, &mut rng) {
         let f = i as f32 / (n - 1) as f32;
         let az = i as f32 * GOLDEN + rng.s(0.3);
         let el = lerp(1.46, 0.75, f) + rng.s(0.08);
         let pl = rng.r(0.65, 1.30) * lerp(1.1, 0.8, f);
         let phase = rng.f();
-        let nd = arch(vec3(az.cos(), 0.0, az.sin()) * 0.05, dir_ae(az, el), dir_ae(az + PI, 0.4), pl, 6, rng.r(0.28, 0.59), 1.8);
+        let nd = arch(vec3(az.cos(), 0.0, az.sin()) * 0.05, dir_ae(az, el), dir_ae(az + PI, 0.4), pl, q3(q, [6, 4, 3]), rng.r(0.28, 0.59), 1.8);
         let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
         let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, phase, 0.3 * t * t);
         g.stem(&path, |t| 0.019 - 0.010 * t, q3(q, [6, 5, 3]), ride, |t| tint(0.55, 0.35 + 0.5 * t, m::STEM, 0.0), pl);
-        let hub = nd[6];
+        let hub = at(&nd, 1.0);
         let out = vec3(az.cos(), 0.0, az.sin());
         // blade hangs from the stalk with its tip out and down
         let tilt = rng.r(0.35, 0.95);
@@ -239,10 +245,11 @@ fn heart(g: &mut FMesh, hub: Vec3, tip: Vec3, nrm: Vec3, len: f32, seg: usize, r
     };
     let b = g.v.len() as u32;
     for r in 0..=rings {
-        let q = (r as f32 / rings as f32).max(0.02);
+        let q = r as f32 / rings as f32;
         for s in 0..=seg {
             let a = (s as f32 / seg as f32 * 2.0 - 1.0) * PI;
             let (p, x, y) = f(a, q);
+            let q = q.max(0.02); // the middle has a slope too
             let h = 0.04;
             let n = {
                 let da = f(a + h, q).0 - f(a - h, q).0;
@@ -262,7 +269,8 @@ fn heart(g: &mut FMesh, hub: Vec3, tip: Vec3, nrm: Vec3, len: f32, seg: usize, r
 fn lobed(g: &mut FMesh, base: Vec3, dir: Vec3, up: Vec3, len: f32, w: Wind, hue: f32, ao: f32, dry: f32, q: usize, mat: u8, rng: &mut Rng) {
     let nodes = arch(base, dir, up, len, 8, rng.r(0.43, 0.91), 1.3);
     let k = q3(q, [7, 6, 4]);
-    let rows = q3(q, [5, 3, 2]);
+    // each lobe has a raised middle, except from afar
+    let (rows, cols) = q3(q, [(5, 2), (3, 1), (2, 1)]);
     let width = len * rng.r(0.84, 1.0);
     let (vee, sag) = (rng.r(0.15, 0.4), rng.r(0.5, 1.0));
     for s in [-1.0f32, 1.0] {
@@ -292,20 +300,14 @@ fn lobed(g: &mut FMesh, base: Vec3, dir: Vec3, up: Vec3, len: f32, w: Wind, hue:
                 let ax = nd.d.lerp(perpv, smoothstep(0.0, 0.35, u)).normalize_or(nd.d);
                 let n = (nd.n - cd * (vee - droop * u)).normalize_or(nd.n);
                 let wv = Wind { flutter: 0.6 * u * u, bob: (w.bob + 0.25 * u + 0.2 * tc).min(1.0), ..w };
-                for e in [-1.0f32, 1.0] {
-                    let ridge = nd.n * (-0.10 * hb * (1.0 - u));
+                for j in 0..=cols {
+                    let e = j as f32 / cols as f32 * 2.0 - 1.0;
+                    let ridge = nd.n * (-0.10 * hb * (1.0 - u) * e.abs());
                     let nn = (n + ax * e * 0.22).normalize_or(n);
                     g.push(c + ax * (e * hb * ws) + ridge, nn, [0.5 + 0.5 * s * u, tc + e * (t1 - t0) * 0.5], wv, tint(hue, ao * lerp(0.8, 1.0, u), mat, dry));
                 }
-                g.push(c, n, [0.5 + 0.5 * s * u, tc], wv, tint(hue, ao * lerp(0.8, 1.0, u), mat, dry));
             }
-            for r in 0..rows as u32 {
-                let a = b + r * 3;
-                // columns: 0 = low edge, 2 = centre, 1 = high edge
-                for (l, h) in [(0u32, 2u32), (2, 1)] {
-                    g.i.extend([a + l, a + l + 3, a + h + 3, a + l, a + h + 3, a + h]);
-                }
-            }
+            grid(&mut g.i, b, rows, cols);
         }
     }
 }
@@ -316,17 +318,17 @@ pub fn monstera(seed: u64, q: usize) -> FMesh {
     let mut g = FMesh::default();
     let bend = |y: f32| give(y, 1.3, 1.4);
     let n = 19;
-    for (i, mut rng) in kept(n, q3(q, [1.0, 0.8, 0.6]), &mut rng) {
+    for (i, mut rng) in kept(n, 1.0, &mut rng) {
         let f = i as f32 / (n - 1) as f32;
         let az = i as f32 * GOLDEN + rng.s(0.3);
         let el = lerp(1.40, 0.28, f.powf(0.9)) + rng.s(0.1);
         let pl = rng.r(0.42, 0.82) * lerp(1.0, 0.9, f);
         let phase = rng.f();
-        let nd = arch(vec3(az.cos(), 0.0, az.sin()) * 0.05, dir_ae(az, el), dir_ae(az + PI, 0.4), pl, 5, rng.r(0.12, 0.31), 1.5);
+        let nd = arch(vec3(az.cos(), 0.0, az.sin()) * 0.05, dir_ae(az, el), dir_ae(az + PI, 0.4), pl, q3(q, [5, 3, 2]), rng.r(0.12, 0.31), 1.5);
         let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
         let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, phase, 0.3 * t * t);
         g.stem(&path, |t| 0.011 - 0.004 * t, q3(q, [5, 4, 3]), ride, |t| tint(0.3, 0.3 + 0.5 * t, m::STEM, 0.0), pl);
-        let hub = nd[5];
+        let hub = at(&nd, 1.0);
         let tilt = rng.r(0.0, 0.55);
         let out = vec3(az.cos(), 0.0, az.sin());
         let d = (out * tilt.cos() - Vec3::Y * tilt.sin() + vec3(rng.s(0.2), 0.0, rng.s(0.2))).normalize();

@@ -21,7 +21,7 @@ pub fn coconut(seed: u64, height: f32, q: usize) -> FMesh {
     let top = trunk(1.0);
     let axis = (top - trunk(0.95)).normalize();
     let n = 21;
-    for (i, mut rng) in kept(n, q3(q, [1.0, 0.86, 0.75]), &mut rng) {
+    for (i, mut rng) in kept(n, 1.0, &mut rng) {
         let f = i as f32 / (n - 1) as f32;
         let az = i as f32 * GOLDEN + rng.s(0.22);
         let el = lerp(1.38, -0.42, f.powf(0.86)) + rng.s(0.09);
@@ -39,9 +39,9 @@ pub fn coconut(seed: u64, height: f32, q: usize) -> FMesh {
             ldroop: lerp(0.32, 0.66, f),
             fold: 0.42,
             rows: q3(q, [3, 2, 2]),
-            segs: q3(q, [12, 8, 6]),
+            segs: q3(q, [12, 7, 4]),
             stem_r: 0.034,
-            stem_sides: q3(q, [5, 4, 3]),
+            stem_sides: q3(q, [5, 3, 3]),
             ragged: 0.16 + 0.25 * old,
             ..Default::default()
         };
@@ -62,7 +62,7 @@ pub fn coconut(seed: u64, height: f32, q: usize) -> FMesh {
             let a = i as f32 * GOLDEN;
             let p = top + vec3(a.cos() * 0.21, -0.12 - 0.13 * (i % 3) as f32, a.sin() * 0.21);
             let hue = rng.r(0.1, 0.9);
-            g.ball(p, rng.r(0.085, 0.115), q3(q, [10, 6, 4]), wind(1.0, 0.0, 0.0, 0.0), tint(hue, 0.7, m::STEM, 0.1));
+            g.ball(p, rng.r(0.085, 0.115), q3(q, [10, 5, 4]), wind(1.0, 0.0, 0.0, 0.0), tint(hue, 0.7, m::STEM, 0.1));
         }
     }
     g
@@ -74,23 +74,23 @@ pub fn areca(seed: u64, q: usize) -> FMesh {
     let mut g = FMesh::default();
     let bend = |y: f32| give(y, 3.2, 1.5);
     let stems = 9;
-    for (i, mut rng) in kept(stems, q3(q, [1.0, 0.87, 0.7]), &mut rng) {
+    for (i, mut rng) in kept(stems, 1.0, &mut rng) {
         let az = i as f32 * GOLDEN + rng.s(0.3);
         let r0 = 0.05 + 0.24 * (i as f32 / stems as f32).sqrt();
         let base = vec3(az.cos() * r0, 0.0, az.sin() * r0);
         let lean = rng.r(0.04, 0.30) * (0.4 + r0 * 3.0);
         let h = rng.r(0.55, 1.75) * (1.15 - r0);
-        let nodes = arch(base, dir_ae(az, PI * 0.5 - lean), dir_ae(az + PI, 0.3), h, 5, 0.10, 1.0);
+        let nodes = arch(base, dir_ae(az, PI * 0.5 - lean), dir_ae(az + PI, 0.3), h, q3(q, [5, 4, 3]), 0.10, 1.0);
         let path: Vec<Vec3> = nodes.iter().map(|n| n.p).collect();
         g.stem(
             &path,
             |t| 0.030 - 0.008 * t,
-            q3(q, [8, 5, 3]),
+            q3(q, [8, 4, 3]),
             |_, p| wind(bend(p.y), 0.0, 0.0, 0.0),
             |t| tint(0.75 - 0.3 * t, 0.35 + 0.5 * t, m::STEM, 0.05),
             h,
         );
-        let tip = nodes[5];
+        let tip = at(&nodes, 1.0);
         let nf = 6;
         for (k, mut rng) in kept(nf, q3(q, [1.0, 0.7, 0.6]), &mut rng) {
             let f = k as f32 / (nf - 1) as f32;
@@ -110,7 +110,7 @@ pub fn areca(seed: u64, q: usize) -> FMesh {
                 ldroop: 0.47,
                 fold: 0.40,
                 rows: q3(q, [3, 2, 2]),
-                segs: q3(q, [10, 7, 5]),
+                segs: q3(q, [10, 6, 3]),
                 stem_r: 0.014,
                 stem_sides: q3(q, [4, 3, 3]),
                 ragged: 0.10,
@@ -148,7 +148,7 @@ pub fn pygmy(seed: u64, trunk: f32, q: usize) -> FMesh {
     );
     let top = nodes[6].p;
     let n = 26;
-    for (i, mut rng) in kept(n, q3(q, [1.0, 0.77, 0.62]), &mut rng) {
+    for (i, mut rng) in kept(n, q3(q, [1.0, 0.9, 0.75]), &mut rng) {
         let f = i as f32 / (n - 1) as f32;
         let az = i as f32 * GOLDEN + rng.s(0.2);
         let el = lerp(1.35, 0.02, f.powf(0.9)) + rng.s(0.1);
@@ -165,7 +165,7 @@ pub fn pygmy(seed: u64, trunk: f32, q: usize) -> FMesh {
             ldroop: 0.15,
             fold: 0.3,
             rows: 2,
-            segs: q3(q, [9, 7, 5]),
+            segs: q3(q, [9, 6, 4]),
             stem_r: 0.010,
             stem_sides: 3,
             ragged: 0.10,
@@ -207,26 +207,26 @@ pub fn fan(seed: u64, trunk: f32, q: usize) -> FMesh {
         top = nodes[8].p;
     }
     let n = 19;
-    let segs = q3(q, [30, 20, 12]);
-    for (i, mut rng) in kept(n, q3(q, [1.0, 0.8, 0.53]), &mut rng) {
+    let segs = q3(q, [30, 18, 9]);
+    for (i, mut rng) in kept(n, 1.0, &mut rng) {
         let f = i as f32 / (n - 1) as f32;
         let az = i as f32 * GOLDEN + rng.s(0.25);
         let el = lerp(1.35, if tall { -0.15 } else { 0.35 }, f) + rng.s(0.1);
         let old = if tall { smoothstep(0.85, 1.0, f) * rng.r(0.4, 1.0) } else { rng.f().powi(5) * 0.6 };
         let pl = rng.r(0.75, 1.25) * lerp(1.1, 0.9, f);
-        let nodes = arch(top, dir_ae(az, el), Vec3::Y, pl, 5, 0.43, 1.4);
+        let nodes = arch(top, dir_ae(az, el), Vec3::Y, pl, q3(q, [5, 3, 2]), 0.43, 1.4);
         let phase = rng.f();
         let path: Vec<Vec3> = nodes.iter().map(|n| n.p).collect();
         let hue = rng.r(0.25, 0.75);
         g.stem(
             &path,
             |t| 0.014 - 0.005 * t,
-            q3(q, [5, 4, 3]),
+            q3(q, [5, 3, 3]),
             |t, p| wind(bend(p.y), 0.0, phase, t * t * 0.5),
             |t| tint(0.4, 0.4 + 0.5 * t, m::STEM, old),
             pl,
         );
-        let hub = nodes[5];
+        let hub = at(&nodes, 1.0);
         let r = rng.r(0.52, 0.74);
         let span = 5.35f32; // about 306 degrees
         let side = hub.d.cross(hub.n).normalize_or(Vec3::X);
@@ -262,7 +262,7 @@ pub fn sword_fern(seed: u64, q: usize) -> FMesh {
     let mut rng = Rng::new(seed);
     let mut g = FMesh::default();
     let n = 38;
-    for (i, mut rng) in kept(n, q3(q, [1.0, 0.68, 0.5]), &mut rng) {
+    for (i, mut rng) in kept(n, q3(q, [1.0, 0.75, 0.5]), &mut rng) {
         let f = (i as f32 + 0.5) / n as f32;
         let az = i as f32 * GOLDEN + rng.s(0.35);
         let el = lerp(1.42, 0.32, f.powf(0.8)) + rng.s(0.12);
@@ -319,7 +319,7 @@ pub fn tree_fern(seed: u64, trunk: f32, q: usize) -> FMesh {
     );
     let top = nodes[7].p;
     let n = 15;
-    for (i, mut rng) in kept(n, q3(q, [1.0, 0.8, 0.6]), &mut rng) {
+    for (i, mut rng) in kept(n, 1.0, &mut rng) {
         let f = i as f32 / (n - 1) as f32;
         let az = i as f32 * GOLDEN + rng.s(0.2);
         let el = lerp(1.15, 0.12, f) + rng.s(0.08);
@@ -327,7 +327,7 @@ pub fn tree_fern(seed: u64, trunk: f32, q: usize) -> FMesh {
         let hue = rng.r(0.25, 0.8);
         let phase = rng.f();
         let old = smoothstep(0.92, 1.0, f) * rng.r(0.2, 0.9);
-        let main = arch(top, dir_ae(az, el), Vec3::Y, len, q3(q, [10, 7, 5]), rng.r(0.93, 1.38), 1.35);
+        let main = arch(top, dir_ae(az, el), Vec3::Y, len, q3(q, [10, 7, 4]), rng.r(0.93, 1.38), 1.35);
         let mp: Vec<Vec3> = main.iter().map(|n| n.p).collect();
         let ride = |t: f32| wind(bend(top.y), 0.0, phase + 0.2 * t, t * t);
         g.stem(
@@ -339,7 +339,7 @@ pub fn tree_fern(seed: u64, trunk: f32, q: usize) -> FMesh {
             len,
         );
         let pairs = 22;
-        for (k, mut rng) in kept(pairs, q3(q, [1.0, 0.75, 0.625]), &mut rng) {
+        for (k, mut rng) in kept(pairs, q3(q, [1.0, 0.625, 0.5]), &mut rng) {
             let u = (k as f32 + 0.5) / pairs as f32;
             let t = lerp(0.10, 1.0, u);
             let nd = at(&main, t);
@@ -351,7 +351,7 @@ pub fn tree_fern(seed: u64, trunk: f32, q: usize) -> FMesh {
                 let len = 0.40 * prof * vary;
                 if q == 2 {
                     // a pinna is a single tapered blade from here on
-                    let leaf = Leaf { len, width: 0.125, fold: 0.1, droop: 0.36, twist: 0.0, rows: 2, shape: Shape::Lance };
+                    let leaf = Leaf { len, width: 0.155, fold: 0.1, droop: 0.36, twist: 0.0, rows: 2, shape: Shape::Lance };
                     g.leaf(nd.p, d, nd.n, &leaf, w, Wind { flutter: 0.4, ..w }, tint(hue, 0.55 + 0.45 * u, m::FERN, old), None);
                     continue;
                 }

@@ -63,7 +63,7 @@ impl Species {
 }
 
 /// Leaf vertices, short and long indices of the whole list, full and light.
-const ROOM: [[usize; 3]; 2] = [[2_260_000, 4_100_000, 920_000], [570_000, 1_070_000, 0]];
+const ROOM: [[usize; 3]; 2] = [[2_260_000, 4_030_000, 920_000], [570_000, 1_010_000, 0]];
 
 #[derive(Default)]
 pub struct Flora {

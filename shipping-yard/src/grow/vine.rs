@@ -162,7 +162,9 @@ pub fn trunk_climber(seed: u64, r: f32, h: f32, count: usize, leaf: f32, mat: u8
         let base = out * (r + 0.02) + Vec3::Y * y;
         let ph = rng.f();
         let hub = base + (out + Vec3::Y * 0.4) * rng.r(0.05, 0.16);
-        g.stem(&[base, hub], |_| 0.005, 3, |t, _| wind(0.02 * t, 0.0, ph, 0.1 * t), |_| tint(0.6, 0.5, m::STEM, 0.0), 0.1);
+        if q < 2 {
+            g.stem(&[base, hub], |_| 0.005, 3, |t, _| wind(0.02 * t, 0.0, ph, 0.1 * t), |_| tint(0.6, 0.5, m::STEM, 0.0), 0.1);
+        }
         let l = Leaf { len: sz, width: sz * 0.74, fold: 0.24, droop: rng.r(0.29, 0.79), twist: rng.s(0.2), rows: q3(q, [6, 4, 2]), shape: Shape::Heart };
         g.leaf(hub, d, (out * 0.9 + Vec3::Y * 0.8).normalize(), &l, wind(0.02, 0.0, ph, 0.1), wind(0.05, 0.55, ph, 0.3), tint(rng.r(0.1, 0.9), rng.r(0.65, 1.0), mat, rng.f().powi(8)), None);
     }
@@ -178,7 +180,7 @@ pub fn lianas(seed: u64, w: f32, drop: f32, count: usize, leafy: f32, q: usize) 
         let z = rng.s(w * 0.3);
         let len = drop * rng.r(0.35, 1.0);
         let ph = rng.f();
-        let k = (len / 0.25).ceil() as usize + 1;
+        let k = (len / q3(q, [0.25, 0.35, 0.6])).ceil() as usize + 1;
         let amp = rng.r(0.02, 0.09);
         let path: Vec<Vec3> = (0..=k)
             .map(|i| {

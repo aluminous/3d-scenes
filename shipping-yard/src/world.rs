@@ -50,6 +50,15 @@ impl Indices {
     }
 }
 
+/// The triangles that have an area; at the tip of a leaf or a ball half have none.
+fn solid(i: &[u32], at: impl Fn(u32) -> [f32; 3]) -> Vec<u32> {
+    let any = |t: &&[u32]| {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|k| Vec3::from(at(k)));
+        (b - a).cross(c - a).length_squared() > 1e-16
+    };
+    i.chunks_exact(3).filter(any).flatten().copied().collect()
+}
+
 pub struct MeshDef {
     pub kind: Kind,
     pub lods: Vec<Lod>,
@@ -95,7 +104,7 @@ impl Bank {
         let (c, r) = bounds(lods.iter().flat_map(|m| m.v.iter().map(|v| v.pos)));
         let mut out = vec![];
         for m in &lods {
-            out.push(self.hi.add(&m.i, m.v.len(), self.hv.len()));
+            out.push(self.hi.add(&solid(&m.i, |k| m.v[k as usize].pos), m.v.len(), self.hv.len()));
             self.hv.extend_from_slice(&m.v);
         }
         let tall = height(lods[0].v.iter().map(|v| v.pos[1]));
@@ -108,7 +117,7 @@ impl Bank {
         let (c, r) = bounds(lods.iter().flat_map(|m| m.v.iter().map(|v| v.pos)));
         let mut out = vec![];
         for m in &lods {
-            out.push(self.fi.add(&m.i, m.v.len(), self.fv.len()));
+            out.push(self.fi.add(&solid(&m.i, |k| m.v[k as usize].pos), m.v.len(), self.fv.len()));
             self.fv.extend_from_slice(&m.v);
         }
         let tall = height(lods[0].v.iter().map(|v| v.pos[1]));
