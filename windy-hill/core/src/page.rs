@@ -1,6 +1,7 @@
 //! The page: the pictures that the world is drawn on, and the last passes, which let it glow, ink it, open the lens and smooth it.
 
 use crate::gpu::*;
+use crate::programs::Layouts;
 use crate::shaders;
 use wgpu::*;
 
@@ -83,14 +84,24 @@ pub struct Page {
     depths: TextureView,
     /// Before the samples of a pixel are put together.
     raw: Option<[TextureView; 2]>,
+    /// What the first pass over the rocks notes, and how far away that is.
+    laid: [TextureView; 2],
+    pub rocks: Rocks,
     /// The world as the tarn shows it, half as large.
-    pub mirror: TextureView,
+    mirror: TextureView,
+    pub mirrored: BindGroup,
     mirror_depths: TextureView,
     glow: [TextureView; 2],
     rays: [TextureView; 2],
     inked: TextureView,
     soft: TextureView,
     read: Read,
+}
+
+/// The rocks: what was noted of them, and their colours once they are painted.
+pub struct Rocks {
+    pub laid: BindGroup,
+    pub painted: BindGroup,
 }
 
 /// What each of the last passes reads.
@@ -109,7 +120,7 @@ fn halved(size: [u32; 2]) -> [u32; 2] {
 
 impl Page {
     /// Sizes that cannot be are brought in range.
-    pub fn new(gpu: &Gpu, press: &Press, size: [u32; 2]) -> Self {
+    pub fn new(gpu: &Gpu, layouts: &Layouts, press: &Press, size: [u32; 2]) -> Self {
         let size = size.map(|n| n.clamp(1, gpu.device.limits().max_texture_dimension_2d));
         const DRAWN: TextureUsages = TextureUsages::RENDER_ATTACHMENT;
         // needed only while it is drawn on: a phone may keep it on the graphics chip. Browsers may not know this yet
@@ -128,8 +139,19 @@ impl Page {
         let glow = [picture("glow", quarter), picture("glow", quarter)];
         let rays = [picture("rays", quarter), picture("rays", quarter)];
         let (inked, soft) = (picture("inked", size), picture("soft", half));
+        let laid = [("laid rocks", NOTES), ("depths of rocks", DEPTH)].map(|(l, f)| make(l, size, f, READ, 1));
+        let mirror = picture("mirror", half);
+        fn view(v: &TextureView) -> BindingResource<'_> {
+            BindingResource::TextureView(v)
+        }
+        let show = |picture| gpu.bind("picture", &layouts.picture, &[(0, view(picture))]);
+        let rocks = Rocks {
+            laid: gpu.bind("laid", &layouts.laid, &[(0, view(&laid[0])), (1, view(&laid[1]))]),
+            // nobody needs the inked page yet when they are painted
+            painted: show(&inked),
+        };
         let bind = |stamp: &Stamp, views: &[(u32, &TextureView)]| {
-            let resources: Vec<_> = views.iter().map(|&(b, v)| (b, BindingResource::TextureView(v))).collect();
+            let resources: Vec<_> = views.iter().map(|&(b, v)| (b, view(v))).collect();
             gpu.bind("page", &stamp.layout, &resources)
         };
         let ray = |i: usize, before| bind(&press.rays[i], &[(COLORS, &colors), (DEPTHS, &depths), (BEFORE, before)]);
@@ -148,7 +170,10 @@ impl Page {
         Self {
             size,
             raw: (press.samples > 1).then(raw),
-            mirror: picture("mirror", half),
+            laid,
+            rocks,
+            mirrored: show(&mirror),
+            mirror,
             mirror_depths: make("depths in the mirror", half, DEPTH, PASSING, 1),
             colors,
             normals,
@@ -163,6 +188,17 @@ impl Page {
 
     pub fn mirror_size(&self) -> [u32; 2] {
         halved(self.size)
+    }
+
+    /// Begins to note which rocks are in front.
+    pub fn lay<'e>(&self, gpu: &Gpu, encoder: &'e mut CommandEncoder) -> RenderPass<'e> {
+        let [notes, far] = &self.laid;
+        gpu.draw(encoder, "lay rocks", &[Some(paint(notes, None))], Some(depths(far, StoreOp::Store)))
+    }
+
+    /// Begins to paint the rocks.
+    pub fn paint_rocks<'e>(&self, gpu: &Gpu, encoder: &'e mut CommandEncoder) -> RenderPass<'e> {
+        gpu.draw(encoder, "paint rocks", &[Some(paint(&self.inked, None))], None)
     }
 
     /// Begins to draw the world.

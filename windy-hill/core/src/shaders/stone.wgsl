@@ -11,7 +11,9 @@ struct Carving {
   // from the stone to its grain
   grain: mat3x3f,
 }
-@group(2) @binding(0) var<uniform> stone: Carving;
+@group(2) @binding(0) var<storage, read> stones: array<Carving>;
+// the one that everything below is about
+var<private> which: u32;
 
 // One flake of stone: a point of its face, which way that looks, chance, which block it belongs to
 struct Flake {
@@ -27,7 +29,7 @@ fn body(d: vec3f, g: ptr<function, vec3f>) -> f32 {
   var s = 0.0;
   (*g) = vec3f(0.0);
   for (var k = 0; k < 26; k++) {
-    let c = dot(d, stone.planes[k].xyz);
+    let c = dot(d, stones[which].planes[k].xyz);
     if c > 0.12 {
       var q = c*c;
       q *= q;
@@ -35,27 +37,27 @@ fn body(d: vec3f, g: ptr<function, vec3f>) -> f32 {
       q *= q;
       q *= q;
       s += q;
-      (*g) += stone.planes[k].xyz*(q/c);
+      (*g) += stones[which].planes[k].xyz*(q/c);
     }
   }
   // on its own its length can be too small a number to be squared
   (*g) = normalize((*g)/s);
-  return stone.relief.x*pow(s, -1.0/32.0);
+  return stones[which].relief.x*pow(s, -1.0/32.0);
 }
 
 fn bend(u: vec3f) -> vec3f {
-  return 0.30*sin(u.yzx*1.15 + stone.flake.w) + 0.11*sin(u.zxy*2.7 + stone.flake.w*2.3);
+  return 0.30*sin(u.yzx*1.15 + stones[which].flake.w) + 0.11*sin(u.zxy*2.7 + stones[which].flake.w*2.3);
 }
 
 fn grain(p: vec3f) -> vec3f {
-  let u = stone.grain*p/stone.flake.xyz;
+  let u = stones[which].grain*p/stones[which].flake.xyz;
   return u + bend(u);
 }
 
 fn flake(id: vec3i) -> Flake {
-  let s = i32(stone.flake.w);
+  let s = i32(stones[which].flake.w);
   let u = vec3f(id) + 0.5 + (h3(id, s) - 0.5)*0.85;
-  var p = (u - bend(u))*stone.flake.xyz*stone.grain;
+  var p = (u - bend(u))*stones[which].flake.xyz*stones[which].grain;
   var g: vec3f;
   var f: Flake;
   let d = normalize(p + 1e-5);
@@ -66,7 +68,7 @@ fn flake(id: vec3i) -> Flake {
   var m = 1e9;
   f.b = 0;
   for (var k = 0; k < 7; k++) {
-    let v = stone.grain*(p - stone.blocks[k].xyz)*vec3f(0.45, 1.0, 0.75);
+    let v = stones[which].grain*(p - stones[which].blocks[k].xyz)*vec3f(0.45, 1.0, 0.75);
     let D = dot(v, v);
     if D < m {
       m = D;
@@ -74,12 +76,12 @@ fn flake(id: vec3i) -> Flake {
     }
   }
   q = q*vec3f(0.30, 0.60, 0.74) + (h3(vec3i(f.b, 3, 0), s) - 0.5)*vec3f(0.34, 0.46, 0.56);
-  f.N = normalize(g + q*stone.relief.z*stone.grain);
-  f.P = p + g*((f.r.x - 0.5)*stone.relief.y + stone.blocks[f.b].w);
+  f.N = normalize(g + q*stones[which].relief.z*stones[which].grain);
+  f.P = p + g*((f.r.x - 0.5)*stones[which].relief.y + stones[which].blocks[f.b].w);
   return f;
 }
 
 // how far its plane stands off the body at O
 fn rise(f: Flake, O: vec3f, g: vec3f) -> f32 {
-  return clamp(dot(f.P - O, f.N)/max(dot(g, f.N), 0.35), -0.17*stone.relief.x, 0.10*stone.relief.x);
+  return clamp(dot(f.P - O, f.N)/max(dot(g, f.N), 0.35), -0.17*stones[which].relief.x, 0.10*stones[which].relief.x);
 }

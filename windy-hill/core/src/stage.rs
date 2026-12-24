@@ -2,7 +2,7 @@
 
 use crate::country::{country, PLANT};
 use crate::craft::{things, Thing};
-use crate::flowers::Flower;
+use crate::flowers::{self, Flower, KINDS};
 use crate::geometry::{oak, shrub, sphere, Mesh};
 use crate::gpu::*;
 use crate::ground::*;
@@ -39,13 +39,12 @@ pub struct Stage {
     pub plants: Buffer,
     pub bird: Buffer,
     pub bird_index: Buffer,
+    /// The triangles of every kind of flower near us, the water lilies last.
+    pub blooms: [Range<u32>; KINDS + 1],
+    pub bloom_index: Buffer,
     pub lilies: Buffer,
     pub lily_count: u32,
 }
-
-/// Bytes in a carving, and from one to the next.
-pub const STONE: u64 = size_of::<Carving>() as u64;
-pub const CARVING_SLOT: u64 = STONE.next_multiple_of(SLOT);
 
 /// Collects meshes that share a buffer.
 #[derive(Default)]
@@ -128,6 +127,7 @@ impl Stage {
         let groves = groves.collect();
 
         let hill = Hill::new(&world.land);
+        let (bloom_index, blooms) = flowers::triangles();
         let (corners, triangles) = (BufferUsages::VERTEX, BufferUsages::INDEX);
         let (stones, carvings) = quarry.carve(gpu, layouts, frame);
         Self {
@@ -149,6 +149,8 @@ impl Stage {
             plants: gpu.filled("far trees", corners, &plants),
             bird: gpu.filled("bird", corners, &BIRD),
             bird_index: gpu.filled("bird", triangles, &BIRD_INDEX),
+            blooms,
+            bloom_index: gpu.filled("blooms", triangles, &bloom_index),
             lilies: gpu.filled("lilies", corners, lilies),
             lily_count: lilies.len() as u32,
         }
@@ -196,7 +198,8 @@ struct Job {
     ball: u32,
     first: u32,
     reach: f32,
-    rest: [u32; 3],
+    stone: u32,
+    rest: [u32; 2],
 }
 
 /// Collects the rocks to be carved.
@@ -205,8 +208,7 @@ struct Quarry {
     points: Vec<f32>,
     balls: Vec<(Range<u32>, Range<u32>)>,
     carvings: Vec<Carving>,
-    /// What to carve, and out of which carving.
-    jobs: Vec<(Job, u32)>,
+    jobs: Vec<Job>,
     /// Corners so far.
     corners: u32,
     /// How often triangles are cut at most.
@@ -232,8 +234,7 @@ impl Quarry {
         let (points, index) = self.balls[cuts].clone();
         let first = self.corners;
         let step = 1.107 / (1 << cuts) as f32;
-        let job = Job { step, points: points.len() as u32, ball: points.start, first, ..job };
-        self.jobs.push((job, self.carvings.len() as u32 - 1));
+        self.jobs.push(Job { step, points: points.len() as u32, ball: points.start, first, ..job });
         self.corners += points.len() as u32;
         Part { index, base: first as i32 }
     }
@@ -279,27 +280,34 @@ impl Quarry {
             let on_hill = x.abs().max(z.abs()) < HALF - 8.;
             job.place = [x, y, z, if on_hill { 1. } else { 0. }].map(|v| v as f32);
             job.reach = stone.reach as f32;
+            let carving = self.carvings.len();
+            job.stone = carving as u32;
             self.carvings.push(stone.carving);
             let detail = (detail as usize).min(self.finest);
             let levels = self.levels(detail, job);
             let own = [rng.next(), r.tone, 1., r.moss].map(|v| v as f32);
-            let copy = Copied { pose: pose(r.at, [1.; 3], 0., 0., 0.), own }.times(stone.reach);
-            let herd = Herd::new(levels, stone.reach, vec![copy]).fine(fine(detail));
-            herds.push(herd.stone(self.carvings.len() as u32 - 1));
+            let copy = Copied { pose: pose(r.at, [1.; 3], 0., 0., 0.), own }.rock(stone.reach, carving);
+            herds.push(Herd::new(levels, stone.reach, vec![copy]).fine(fine(detail)));
         }
         let models: [Stone; LOOSE] = std::array::from_fn(Stone::loose);
+        let first = self.carvings.len();
+        self.carvings.extend(models.iter().map(|m| m.carving));
         let mut copies: [Vec<Copied>; LOOSE] = Default::default();
         for r in rocks {
             if let Rock::Loose { model, size, yaw, dip, roll } = r.kind {
                 let own = [rng.next(), r.tone, 0.95 + rng.next() * 0.1, r.moss].map(|v| v as f32);
-                copies[model].push(Copied { pose: pose(r.at, size, yaw, dip, roll), own }.times(models[model].reach));
+                let copy = Copied { pose: pose(r.at, size, yaw, dip, roll), own };
+                copies[model].push(copy.rock(models[model].reach, first + model));
             }
         }
-        for (stone, copies) in models.iter().zip(copies).filter(|(_, c)| !c.is_empty()) {
-            let job = Job { place: [0., 0., 0., -1.], reach: stone.reach as f32, ..bytemuck::Zeroable::zeroed() };
-            self.carvings.push(stone.carving);
-            let levels = self.levels(5, job);
-            herds.push(Herd::new(levels, stone.reach, copies).fine(fine(5)).stone(self.carvings.len() as u32 - 1));
+        for (i, (stone, copies)) in models.iter().zip(copies).enumerate().filter(|(_, (_, c))| !c.is_empty()) {
+            let job = Job {
+                place: [0., 0., 0., -1.],
+                reach: stone.reach as f32,
+                stone: (first + i) as u32,
+                ..bytemuck::Zeroable::zeroed()
+            };
+            herds.push(Herd::new(self.levels(5, job), stone.reach, copies).fine(fine(5)));
         }
         herds
     }
@@ -308,17 +316,12 @@ impl Quarry {
     fn carve(self, gpu: &Gpu, layouts: &Layouts, frame: &BindGroup) -> (Buffer, Buffer) {
         const JOB: u64 = size_of::<Job>() as u64;
         const JOB_SLOT: u64 = JOB.next_multiple_of(SLOT);
-        let spread = |slot: u64, parts: &mut dyn Iterator<Item = &[u8]>| {
-            let mut bytes = Vec::new();
-            for p in parts {
-                bytes.extend(p);
-                bytes.resize(bytes.len().next_multiple_of(slot as usize), 0);
-            }
-            bytes
-        };
-        let carvings = spread(CARVING_SLOT, &mut self.carvings.iter().map(bytemuck::bytes_of));
-        let jobs = spread(JOB_SLOT, &mut self.jobs.iter().map(|(j, _)| bytemuck::bytes_of(j)));
-        let carvings = gpu.filled("carvings", BufferUsages::UNIFORM, &carvings);
+        let mut jobs = Vec::new();
+        for job in &self.jobs {
+            jobs.extend(bytemuck::bytes_of(job));
+            jobs.resize(jobs.len().next_multiple_of(JOB_SLOT as usize), 0);
+        }
+        let carvings = gpu.filled("carvings", BufferUsages::STORAGE, &self.carvings);
         let jobs = gpu.filled("jobs", BufferUsages::UNIFORM, &jobs);
         let balls = gpu.filled("balls", BufferUsages::STORAGE, &self.points);
         let usage = BufferUsages::VERTEX | BufferUsages::STORAGE;
@@ -326,13 +329,13 @@ impl Quarry {
 
         let compute = ShaderStages::COMPUTE;
         let nothing = gpu.layout("nothing", ShaderStages::NONE, &[]);
-        let kinds = [(0, Kind::Slot(STONE)), (1, Kind::Slot(JOB)), (2, Kind::Storage), (3, Kind::Output)];
+        let kinds = [(0, Kind::Storage), (1, Kind::Slot(JOB)), (2, Kind::Storage), (3, Kind::Output)];
         let layout = gpu.layout("carve", compute, &kinds);
         let bound = gpu.bind(
             "carve",
             &layout,
             &[
-                (0, slot(&carvings, STONE)),
+                (0, carvings.as_entire_binding()),
                 (1, slot(&jobs, JOB)),
                 (2, balls.as_entire_binding()),
                 (3, stones.as_entire_binding()),
@@ -344,8 +347,8 @@ impl Quarry {
             pass.set_pipeline(&gpu.compute("carve", shaders::CARVE, &[&layouts.frame, &nothing, &layout], &[]));
             pass.set_bind_group(0, frame, &[0]);
             pass.set_bind_group(1, &gpu.bind("nothing", &nothing, &[]), &[]);
-            for (i, (job, carving)) in (0..).zip(&self.jobs) {
-                pass.set_bind_group(2, &bound, &[carving * CARVING_SLOT as u32, i * JOB_SLOT as u32]);
+            for (i, job) in (0..).zip(&self.jobs) {
+                pass.set_bind_group(2, &bound, &[i * JOB_SLOT as u32]);
                 pass.dispatch_workgroups(job.points.div_ceil(64), 1, 1);
             }
         }

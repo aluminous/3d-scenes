@@ -1,15 +1,41 @@
 //! The flowers near enough to be modelled petal by petal. Farther ones are drawn by `flower.wgsl`, which picks them by the same rules.
 
+use crate::camera::Frustum;
 use crate::fields::stir;
 use crate::land::*;
 use crate::math::*;
 use crate::textures::Lookup;
 use crate::views::*;
 use std::collections::HashMap;
+use std::ops::Range;
 
 /// Eight numbers to a flower: x, z, height, chance, size, tint, how far open, height of its foot (or this, for the ground).
 pub type Flower = [f32; 8];
 const ON_THE_GROUND: f64 = -1000.;
+
+/// The triangles of poppies, daisies, buds and water lilies, and where each kind begins. Corners are counted along the stem, on
+/// from petal to petal, and round what stands in the middle, as `bloom.wgsl` does.
+pub fn triangles() -> (Vec<u16>, [Range<u32>; KINDS + 1]) {
+    let mut index = Vec::new();
+    // petals, and quads along and across each; rings in the middle
+    let kinds = [[4, 5, 6, 3], [14, 3, 1, 3], [0, 0, 0, 6], [24, 4, 2, 3]].map(|[petals, along, across, rings]| {
+        let first = index.len() as u32;
+        let mut corner = 0;
+        let mut grid = |along: u16, across: u16| {
+            for (row, i) in (0..along).flat_map(|row| (0..across).map(move |i| (row, i))) {
+                let a = corner + row * (across + 1) + i;
+                let c = a + across + 1;
+                index.extend([a, a + 1, c + 1, a, c + 1, c]);
+            }
+            corner += (along + 1) * (across + 1);
+        };
+        grid(12, 1);
+        (0..petals).for_each(|_| grid(along, across));
+        grid(rings, 8);
+        first..index.len() as u32
+    });
+    (index, kinds)
+}
 
 /// Kinds of flower. The shaders have the same numbers (`bloom.wgsl`).
 #[derive(Clone, Copy, PartialEq)]
@@ -142,13 +168,18 @@ impl Flowers {
         out
     }
 
-    /// All flowers within reach of the eye, by kind.
-    pub fn gather(&mut self, land: &Land, eye: V3) -> [Vec<Flower>; KINDS] {
+    /// All flowers within reach of the eye that may be in sight, by kind.
+    pub fn gather(&mut self, land: &Land, eye: V3, frustum: &Frustum) -> [Vec<Flower>; KINDS] {
         const REACH: f64 = 7.3;
         let mut out: [Vec<Flower>; KINDS] = Default::default();
         if eye[1] - land.height(eye[0], eye[2]) > REACH {
             return out;
         }
+        // the wind bends them by less than their height
+        let seen = |f: &Flower| {
+            let [x, z, height] = [f[0], f[1], f[2]].map(f64::from);
+            frustum.ball([x, land.height(x, z) + height / 2., z], height * 1.4 + 0.1)
+        };
         let v = &VIEWS[POPPIES];
         let posed = hypot(eye[0] - v.x, eye[2] - v.z) < 14.;
         let squares = |c: f64| ((c - REACH) / SQUARE).floor() as i32..=((c + REACH) / SQUARE).floor() as i32;
@@ -165,7 +196,7 @@ impl Flowers {
                     let (x, z) = (f64::from(f[0]), f64::from(f[1]));
                     let near = (x - eye[0]).powi(2) + (z - eye[2]).powi(2) < 53.;
                     // room for those that are placed by hand
-                    if near && !(posed && hypot(x - v.x, z - v.z) < 0.62) {
+                    if near && !(posed && hypot(x - v.x, z - v.z) < 0.62) && seen(f) {
                         out[*kind as usize].push(*f);
                     }
                 }
@@ -175,7 +206,10 @@ impl Flowers {
             for (kind, [right, d, height, size, tint, open, chance]) in POSED {
                 let (s, c) = (v.yaw + right * PI / 180.).sin_cos();
                 let f = [v.x + s * d, v.z - c * d, height, chance, size, tint, open, ON_THE_GROUND];
-                out[kind as usize].push(f.map(|v| v as f32));
+                let f = f.map(|v| v as f32);
+                if seen(&f) {
+                    out[kind as usize].push(f);
+                }
             }
         }
         out

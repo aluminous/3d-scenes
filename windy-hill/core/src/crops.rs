@@ -252,10 +252,10 @@ impl Crops {
             // only blades can be fewer: then those of grass are wider
             let share = if matches!(ring.crop, Grass | Turf) { blades } else { 1. };
             let width = ring.width / share.min(1.).sqrt();
-            each_tile(land, frustum, eye, ring, &mut |i, j| {
+            for [i, j] in in_sight(land, frustum, eye, ring) {
                 let (x, z) = (f64::from(i) * ring.size, f64::from(j) * ring.size);
                 if matches!(ring.crop, Slab | Turf) && !self.paved.crosses(x, z, ring.size) {
-                    return;
+                    continue;
                 }
                 // the poppies stand closer than that
                 let near_flowers = ring.crop == Flower && ring.level == 0;
@@ -271,7 +271,7 @@ impl Crops {
                     count,
                     rest: [0; 2],
                 });
-            });
+            }
             sown.work[ring.crop as usize] += sown.chunks.len() as u32 - chunk;
             // room for whole instances
             let most = (sown.grown - first).next_multiple_of(*lot);
@@ -349,14 +349,15 @@ impl Bound {
     }
 }
 
-/// Calls `f` for every tile of a ring that can be seen.
-fn each_tile(land: &Land, frustum: &Frustum, eye: V3, ring: &Ring, f: &mut dyn FnMut(i32, i32)) {
+/// The tiles of a ring that can be seen, the nearest first: they hide much of the others.
+fn in_sight(land: &Land, frustum: &Frustum, eye: V3, ring: &Ring) -> Vec<[i32; 2]> {
     let (s, reach) = (ring.size, ring.to * 1.2);
     let range = |c: f64| ((c - reach) / s).floor() as i32..=((c + reach) / s).floor() as i32;
     // distance to the near and to the far side of a stretch
     let near = |lo: f64, hi: f64, c: f64| (lo - c).max(c - hi).max(0.);
     let far = |lo: f64, hi: f64, c: f64| (lo - c).abs().max((hi - c).abs());
     let square = |x: f64, y: f64, z: f64| x * x + y * y + z * z;
+    let mut seen = Vec::new();
     for j in range(eye[2]) {
         for i in range(eye[0]) {
             let (x, z) = (f64::from(i) * s, f64::from(j) * s);
@@ -379,8 +380,10 @@ fn each_tile(land: &Land, frustum: &Frustum, eye: V3, ring: &Ring, f: &mut dyn F
                 continue;
             }
             if frustum.block([[x - 1., lo, z - 1.], [x + s + 1., hi, z + s + 1.]]) {
-                f(i, j);
+                seen.push((square(dx, 0., dz), [i, j]));
             }
         }
     }
+    seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+    seen.into_iter().map(|(_, tile)| tile).collect()
 }

@@ -23,7 +23,9 @@ pub const BLOOM: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "bloom"
 pub const REED: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pond" "reed");
 pub const TARN: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pond" "tarn");
 // what stands on it
-pub const ROCK: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "stone" "rock");
+pub const ROCK: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "stone" "boulder" "laid" "rock");
+pub const ROCK_LAY: &str = join!("frame" "boulder" "lay");
+pub const ROCK_SEEN: &str = join!("frame" "gbuf" "laid" "seen");
 pub const BARK: &str = join!("frame" "common" "shadow" "gbuf" "bark");
 pub const LEAF: &str = join!("frame" "common" "shadow" "gbuf" "leaf");
 pub const CRAFT: &str = join!("frame" "common" "shadow" "gbuf" "craft");

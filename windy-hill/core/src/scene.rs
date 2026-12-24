@@ -4,7 +4,7 @@ use crate::atlas::{Atlas, FRAME_SLOT};
 use crate::camera::*;
 use crate::crops::Crops;
 use crate::flight::{gulls, Flocks, GULLS};
-use crate::flowers::Flowers;
+use crate::flowers::{Flowers, KINDS};
 use crate::gpu::*;
 use crate::ground::in_sight;
 use crate::land::{tarn, TARN};
@@ -127,8 +127,6 @@ struct Bound {
     world: [BindGroup; 3],
     /// How the rocks are cut, and all copies of everything.
     stone: BindGroup,
-    /// The picture in the tarn.
-    mirror: BindGroup,
 }
 
 /// A buffer that is written anew in every frame. It grows when it has to.
@@ -176,7 +174,7 @@ impl List {
         }
         for (i, (thing, part)) in stage.things.iter().enumerate() {
             if (sight.seen)(out[i].place(), thing.reach) {
-                list.things.push(Draw { part: part.clone(), copies: i as u32..i as u32 + 1, stone: 0 });
+                list.things.push(Draw { part: part.clone(), copies: i as u32..i as u32 + 1 });
             }
         }
         // the nearest hide the others
@@ -236,7 +234,7 @@ impl Scene {
         let flowers = Flowers::new(atlas.noise.clone(), atlas.mask.clone());
         let stage = Stage::new(&gpu, &layouts, &atlas.frame, &world, &flowers.lilies(), effort.fine);
         let panorama = Panorama::new(&gpu, &atlas.billows, &atlas.repeat, effort.panorama);
-        let page = Page::new(&gpu, &press, size);
+        let page = Page::new(&gpu, &layouts, &press, size);
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let shades = [0, 1].map(|_| {
             gpu.texture("shadow", [SHADOW_SIZE, SHADOW_SIZE, 1], SHADE, usage, 1, 1).create_view(&Default::default())
@@ -245,7 +243,6 @@ impl Scene {
         let bound = Bound {
             world: bind_world(&gpu, &layouts, &shades, &panorama),
             stone: bind_stone(&gpu, &layouts, &stage, &copies),
-            mirror: gpu.bind("mirror", &layouts.mirror, &[(0, BindingResource::TextureView(&page.mirror))]),
         };
         let view = view.min(VIEWS.len() - 1);
         let hour = hour.unwrap_or(VIEWS[view].tod);
@@ -409,9 +406,7 @@ impl Scene {
 
     pub fn resize(&mut self, size: [u32; 2]) {
         if size != self.page.size {
-            self.page = Page::new(&self.gpu, &self.press, size);
-            let mirror = BindingResource::TextureView(&self.page.mirror);
-            self.bound.mirror = self.gpu.bind("mirror", &self.layouts.mirror, &[(0, mirror)]);
+            self.page = Page::new(&self.gpu, &self.layouts, &self.press, size);
         }
     }
 
@@ -564,7 +559,7 @@ impl Scene {
         let sight = Sight { seen: |p, r| frustum.ball(p, r), from, pixel, grain: 0., least: 0. };
         let list = List::new(&self.stage, &sight, &mut copies);
         self.crops.sow(&self.gpu, &self.layouts, &self.world.land, &frustum, from, self.effort.blades);
-        let gathered = self.flowers.gather(&self.world.land, eye.at);
+        let gathered = self.flowers.gather(&self.world.land, eye.at, &frustum);
         let gulls = gulls(&self.world.route, air.time, eye.at, self.visit.flight());
         let birds = self.flocks.at(air.time);
 
@@ -614,6 +609,9 @@ impl Scene {
             let mut pass = self.page.draw_mirror(gpu, &mut encoder);
             self.paint(&mut pass, Canvas::Mirror, &self.bound.world[shown], shown_, list, &count);
         }
+        if !list.rocks.is_empty() {
+            self.paint_rocks(&mut encoder, &self.bound.world[shown], &list.rocks);
+        }
         {
             let mut pass = self.page.draw(gpu, &mut encoder);
             let seen = Shown { frustum, from: eye.at, pixel, tarn, palette };
@@ -643,6 +641,29 @@ impl Scene {
         }
     }
 
+    /// Works out the colours of the rocks on the page, each pixel once.
+    fn paint_rocks(&self, encoder: &mut CommandEncoder, world: &BindGroup, rocks: &[Draw]) {
+        let (stage, near) = (&self.stage, &self.programs.near);
+        {
+            let mut pass = self.page.lay(&self.gpu, encoder);
+            pass.set_pipeline(&near.rock_lay);
+            pass.set_bind_group(0, &self.atlas.frame, &[PAGE * FRAME_SLOT as u32]);
+            pass.set_index_buffer(stage.index.slice(..), IndexFormat::Uint32);
+            pass.set_vertex_buffer(0, stage.stones.slice(..));
+            pass.set_vertex_buffer(1, self.copies.buffer.slice(..));
+            for d in rocks {
+                pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
+            }
+        }
+        let mut pass = self.page.paint_rocks(&self.gpu, encoder);
+        pass.set_pipeline(&near.rock_paint);
+        pass.set_bind_group(0, &self.atlas.frame, &[PAGE * FRAME_SLOT as u32]);
+        for (i, group) in [world, &self.bound.stone, &self.page.rocks.laid].into_iter().enumerate() {
+            pass.set_bind_group(i as u32 + 1, group, &[]);
+        }
+        pass.draw(0..3, 0..1);
+    }
+
     /// Everything there is to see.
     fn paint(
         &self,
@@ -665,15 +686,17 @@ impl Scene {
         if on_page {
             self.crops.draw(pass, &self.programs);
             pass.set_vertex_buffer(0, self.blooms.buffer.slice(..));
-            for (i, corners) in [936, 468, 360].into_iter().enumerate() {
-                pass.set_pipeline(&self.programs.near.bloom[i]);
-                pass.draw(0..corners, count.blooms[i]..count.blooms[i + 1]);
+            pass.set_index_buffer(stage.bloom_index.slice(..), IndexFormat::Uint16);
+            for (i, pipeline) in self.programs.near.bloom.iter().enumerate() {
+                pass.set_pipeline(pipeline);
+                pass.draw_indexed(stage.blooms[i].clone(), 0, count.blooms[i]..count.blooms[i + 1]);
             }
         }
         if shown.tarn {
             pass.set_pipeline(&set.lily);
             pass.set_vertex_buffer(0, stage.lilies.slice(..));
-            pass.draw(0..1368, 0..stage.lily_count);
+            pass.set_index_buffer(stage.bloom_index.slice(..), IndexFormat::Uint16);
+            pass.draw_indexed(stage.blooms[KINDS].clone(), 0, 0..stage.lily_count);
             let reeds = if on_page { 3400. } else { 1500. } * (self.effort.blades * 1.25).min(1.);
             pass.set_pipeline(&set.reed);
             pass.draw(0..19, 0..round(reeds) as u32);
@@ -692,14 +715,16 @@ impl Scene {
             }
         }
         pass.set_pipeline(&set.rock);
-        pass.set_vertex_buffer(0, stage.stones.slice(..));
-        let mut cut = u32::MAX;
-        for d in &list.rocks {
-            if d.stone != cut {
-                cut = d.stone;
-                pass.set_bind_group(2, &self.bound.stone, &[cut * CARVING_SLOT as u32]);
+        if !on_page {
+            pass.set_vertex_buffer(0, stage.stones.slice(..));
+            pass.set_bind_group(2, &self.bound.stone, &[]);
+            for d in &list.rocks {
+                pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
             }
-            pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
+        } else if !list.rocks.is_empty() {
+            pass.set_bind_group(2, &self.page.rocks.painted, &[]);
+            pass.set_bind_group(3, &self.page.rocks.laid, &[]);
+            pass.draw(0..3, 0..1);
         }
 
         pass.set_pipeline(&set.hill);
@@ -739,7 +764,7 @@ impl Scene {
         }
         if let (true, Canvas::Page { reflected }) = (shown.tarn, canvas) {
             pass.set_pipeline(&self.programs.near.tarn[usize::from(reflected)]);
-            pass.set_bind_group(2, &self.bound.mirror, &[]);
+            pass.set_bind_group(2, &self.page.mirrored, &[]);
             pass.draw(0..6, 0..1);
         }
         pass.set_pipeline(&set.sky);
@@ -766,7 +791,7 @@ struct Counts {
 }
 
 fn bind_stone(gpu: &Gpu, layouts: &Layouts, stage: &Stage, copies: &Stream) -> BindGroup {
-    let resources = [(0, slot(&stage.carvings, STONE)), (1, copies.buffer.as_entire_binding())];
+    let resources = [(0, stage.carvings.as_entire_binding()), (1, copies.buffer.as_entire_binding())];
     gpu.bind("stone", &layouts.stone, &resources)
 }
 

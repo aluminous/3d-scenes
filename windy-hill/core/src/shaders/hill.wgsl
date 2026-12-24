@@ -10,11 +10,11 @@ fn vs(@builtin(vertex_index) corner: u32, @builtin(instance_index) block: u32) -
   var out: V;
   var i = vec2u(corner % 513u, corner/513u);
   // along a coarser neighbour only its own corners count: the others move onto them, so that no gap opens
-  let at = i - vec2u(block & 15u, block >> 4u & 15u)*32u;
+  let at = i - vec2u(block & 15u, (block >> 4u) & 15u)*32u;
   let side = vec4u(block >> 8u, block >> 11u, block >> 14u, block >> 17u) & vec4u(7u);
   let y = select(0u, side.x, at.x == 0u) + select(0u, side.y, at.x == 32u);
   let x = select(0u, side.z, at.y == 0u) + select(0u, side.w, at.y == 32u);
-  i = i >> vec2u(x, y) << vec2u(x, y);
+  i = (i >> vec2u(x, y)) << vec2u(x, y);
   let p = vec2f(i)/HN*2.0*HALF - HALF;
   out.W = vec3f(p.x, textureLoad(t_height, i, 0).x, p.y);
   out.pos = clip(F.vp*vec4f(out.W, 1.0));

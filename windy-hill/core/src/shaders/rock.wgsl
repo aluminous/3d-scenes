@@ -1,13 +1,7 @@
-struct V {
-  @builtin(position) pos: vec4f,
-  @location(0) W: vec3f,
-  @location(1) N: vec3f,
-  // place in the uncut stone, how open the sky is
-  @location(2) O: vec4f,
-  @location(3) @interpolate(flat) copy: u32,
-}
+// Paints the rocks. On the page each pixel once, however many small triangles meet there: the first pass has noted what is in front
+// (`lay.wgsl`), and `seen.wgsl` picks the colour up. In the tarn, which is small, straight away
 
-// One of the rocks. The last number of its pose is what one unit of its corners measures
+// One of the rocks. The last row of its pose: which stone it is, nothing, nothing, what one unit of its corners measures
 struct Copy {
   pose: mat4x4f,
   // chance, palette, brightness, moss
@@ -15,30 +9,15 @@ struct Copy {
 }
 @group(2) @binding(1) var<storage, read> copies: array<Copy>;
 
-struct A {
-  // place, half of how open the sky is
-  @location(0) P: vec4f,
-  // normal, how far the stone stands out along it from where it was before it was cut
-  @location(1) N: vec4f,
-  @location(3) i0: vec4f,
-  @location(4) i1: vec4f,
-  @location(5) i2: vec4f,
-  @location(6) i3: vec4f,
-}
+// how far one pixel to the right and one up lead along the grain, in metres
+var<private> dX: vec3f;
+var<private> dY: vec3f;
 
-@vertex
-fn vs(vert: A, @builtin(instance_index) copy: u32) -> V {
-  let unit = vert.i3.w;
-  let w = vert.i0.xyz*vert.P.x*unit + vert.i1.xyz*vert.P.y*unit + vert.i2.xyz*vert.P.z*unit + vert.i3.xyz;
-  let n = vert.N.xyz;
-  var out: V;
-  out.W = w;
-  // the inverse of the sizes, as normals need it
-  out.N = normalize(vert.i0.xyz*n.x/dot(vert.i0.xyz, vert.i0.xyz) + vert.i1.xyz*n.y/dot(vert.i1.xyz, vert.i1.xyz) + vert.i2.xyz*n.z/dot(vert.i2.xyz, vert.i2.xyz));
-  out.O = vec4f((vert.P.xyz - n*vert.N.w)*unit, vert.P.w*2.0);
-  out.copy = copy;
-  out.pos = clip(F.vp*vec4f(w, 1.0));
-  return out;
+// the noise inside the stone, as coarse as pixels are. `by`: how many times it repeats in a metre
+fn inside(p: vec3f, by: vec3f, blur: f32) -> vec4f {
+  let x = dX*by;
+  let y = dY*by;
+  return textureSampleLevel(t_stone, s_repeat, p, log2(96.0) + 0.5*log2(max(dot(x, x), dot(y, y))) + blur);
 }
 
 // a face that cuts the block of noise at a slant never shows the same mark twice
@@ -50,43 +29,48 @@ fn ramp4(a: vec3f, b: vec3f, c: vec3f, d: vec3f, v: f32, t: vec3f) -> vec3f {
   return mix(mix(mix(a, b, k.x), c, k.y), d, k.z);
 }
 
-@fragment
-fn fs(frag: V) -> GBuf {
-  var out: GBuf;
-  let pose = copies[frag.copy].pose;
-  let own = copies[frag.copy].own;
+// The colour of a rock at W, where it faces n0. `back`: how far it was cut back there. `sky`: how open that is, or 2 if the stone does not know
+fn colour(W: vec3f, n0: vec3f, back: f32, sky: f32, copy: u32) -> vec3f {
+  let pose = copies[copy].pose;
+  let own = copies[copy].own;
+  which = u32(pose[0].w);
   // its sizes, and how it is turned
   let S = vec3f(length(pose[0].xyz), length(pose[1].xyz), length(pose[2].xyz));
   let R = mat3x3f(pose[0].xyz/S.x, pose[1].xyz/S.y, pose[2].xyz/S.z);
-  let d = distance(frag.W, F.cam.xyz);
+  let d = distance(W, F.cam.xyz);
   let p1 = d*F.right.w;
   let sc = (S.x + S.y + S.z)/3.0;
-  let s = i32(stone.flake.w);
-  let O = frag.O.xyz;
+  let s = i32(stones[which].flake.w);
+  let g0 = normalize(n0*R*S);
+  let P = (W - pose[3].xyz)*R/S;
+  // where this was in the uncut stone
+  let O = P - g0*back*pose[3].w;
+  // a pixel covers more of a face that is seen at a slant
+  let ray = (W - F.cam.xyz)/d;
+  let slant = dot(n0, ray);
+  let along = ray/select(max(slant, 0.04), min(slant, -0.04), slant < 0.0);
+  let p0 = p1*dot(ray, cross(F.up.xyz, F.right.xyz));
+  dX = stones[which].grain*((F.right.xyz - along*dot(n0, F.right.xyz))*p0*R/S)*sc;
+  dY = stones[which].grain*((F.up.xyz - along*dot(n0, F.up.xyz))*p0*R/S)*sc;
   var g: vec3f;
   var id: vec3i;
   var nb: vec3i;
   var e: f32;
-  plates3(grain(O), stone.flake.xyz, s, &id, &nb, &e, &g);
+  plates3(grain(O), stones[which].flake.xyz, s, &id, &nb, &e, &g);
   let e2 = ee;
   // flakes only a pixel or two thick blend into the face
   var A = flake(id);
   let B = flake(nb);
-  let T = stone.flake.y*sc;
+  let T = stones[which].flake.y*sc;
   let k1 = sstep(0.62, 0.22, p1/T);
-  let Lo = stone.grain*O*sc;
-  let dX = dpdx(Lo);
-  let dY = dpdy(Lo);
-  let L = stone.grain*((frag.W - pose[3].xyz)*R/S)*sc;
-  let n0 = normalize(frag.N);
+  let L = stones[which].grain*P*sc;
   let NA = normalize(R*(A.N/S));
   let NB = normalize(R*(B.N/S));
   var N = normalize(mix(n0, NA, k1));
   // the joint, measured along the face, its corners rounded as a pen would
-  let gb = g*stone.grain;
+  let gb = g*stones[which].grain;
   let gw = normalize(R*gb);
   let Q = O + gb*e;
-  let g0 = normalize(n0*R*S);
   let gn = dot(gw, N);
   let rt = sqrt(max(1.0 - gn*gn, 0.07));
   // > 0: the neighbour stands higher
@@ -95,14 +79,14 @@ fn fs(frag: V) -> GBuf {
   // the upright step between two flakes: a face of its own that belongs to the higher one
   // (thinner than a line, it is left to the pen)
   let tilt = dot(gb, g0);
-  let wall = step(e, sqrt(max(1.0 - tilt*tilt, 0.06))*0.021*stone.flake.y)*step(1.6, abs(gap)/p1)*step(0.1, k1);
+  let wall = step(e, sqrt(max(1.0 - tilt*tilt, 0.06))*0.021*stones[which].flake.y)*step(1.6, abs(gap)/p1)*step(0.1, k1);
   if wall > 0.0 {
     N = normalize(gw - n0*dot(gw, n0))*select(1.0, -1.0, gap > 0.0);
     if gap > 0.0 {
       A = B;
     }
   }
-  let rr = stone.flake.y*0.42;
+  let rr = stones[which].flake.y*0.42;
   let hh = max(rr - (e2 - e), 0.0)/rr;
   e = (e - hh*hh*rr*0.25)*sc/rt;
   let px = max(length(vec2f(dot(g, dX), dot(g, dY)))/rt, p1*0.6);
@@ -111,14 +95,18 @@ fn fs(frag: V) -> GBuf {
   N = normalize(mix(N, normalize(mix(n0, NB, k1)), hb));
   A.r = mix(A.r, B.r, hb);
   // stone noise that runs with the grain
-  let sd = vec3f(stone.flake.w*0.37, stone.flake.w*0.19, stone.flake.w*0.53) + own.x*7.0;
+  let sd = vec3f(stones[which].flake.w*0.37, stones[which].flake.w*0.19, stones[which].flake.w*0.53) + own.x*7.0;
   let big = sstep(0.7, 1.0, T)*vec3f(1.0);
-  let Lk = L/clamp(T/0.22, 0.45, mix(1.6, 5.5, big.x));
-  let f0 = textureSample(t_stone, s_repeat, L*vec3f(0.045, 0.10, 0.07) + sd.zyx);
-  let f1 = textureSample(t_stone, s_repeat, Lk*vec3f(0.16, 0.62, 0.34) + sd);
-  let b1 = textureSampleLevel(t_stone, s_repeat, L/(stone.flake.xyz*sc)*vec3f(0.13, 0.15, 0.14) + sd*0.31, 2.4);
-  let f2 = textureSample(t_stone, s_repeat, Lk*vec3f(0.55, 1.7, 0.95) + sd.yzx);
-  let f3 = textureSample(t_stone, s_repeat, Lk*vec3f(1.6, 4.1, 2.5) + sd.zxy);
+  let kk = 1.0/clamp(T/0.22, 0.45, mix(1.6, 5.5, big.x));
+  let by0 = vec3f(0.045, 0.10, 0.07);
+  let by1 = vec3f(0.16, 0.62, 0.34)*kk;
+  let by2 = vec3f(0.55, 1.7, 0.95)*kk;
+  let by3 = vec3f(1.6, 4.1, 2.5)*kk;
+  let f0 = inside(L*by0 + sd.zyx, by0, 0.0);
+  let f1 = inside(L*by1 + sd, by1, 0.0);
+  let b1 = textureSampleLevel(t_stone, s_repeat, L/(stones[which].flake.xyz*sc)*vec3f(0.13, 0.15, 0.14) + sd*0.31, 2.4);
+  let f2 = inside(L*by2 + sd.yzx, by2, 0.0);
+  let f3 = inside(L*by3 + sd.zxy, by3, 0.0);
   let eh = h3(id + nb, s + 5);
   let seam = max(sstep(0.05, 0.30, abs(gap)/T), sstep(0.012, 0.06, 1.0 - dot(NA, NB)));
   let brk = sstep(0.34, 0.44, f2.w + 0.30*max(gap, 0.0)/T + select(0.0, 0.2, bl));
@@ -131,7 +119,7 @@ fn fs(frag: V) -> GBuf {
   // a worn, paler arris above a drop
   let rim = sstep(T*0.10 + px*1.4, T*0.03, abs(e - T*0.12 - px))*sstep(-0.10, -0.35, gap/T)*sstep(0.45, 0.55, f2.y)*k1;
   // smaller flakes inside some of the large ones: a face needs quiet places too
-  let S2 = stone.flake.xyz*sc*vec3f(0.40, 0.34, 0.40);
+  let S2 = stones[which].flake.xyz*sc*vec3f(0.40, 0.34, 0.40);
   var r2 = vec3f(0.5);
   var m = N;
   var i2 = 0.0;
@@ -144,7 +132,7 @@ fn fs(frag: V) -> GBuf {
     var j: vec3i;
     var w: f32;
     plates3(a, S2, s + 20, &i, &j, &w, &h2);
-    let hw = normalize(R*(h2*stone.grain));
+    let hw = normalize(R*(h2*stones[which].grain));
     let hn = dot(hw, N);
     let ht = sqrt(max(1.0 - hn*hn, 0.07));
     r2 = h3(i, s + 21);
@@ -155,15 +143,15 @@ fn fs(frag: V) -> GBuf {
     let lo = df > 0.0;
     w /= ht;
     let pw = max(length(vec2f(dot(h2, dX), dot(h2, dY)))/ht, p1*0.6);
-    m = normalize(N + R*(q*vec3f(0.30, 0.55, 0.70)*k2*stone.grain));
+    m = normalize(N + R*(q*vec3f(0.30, 0.55, 0.70)*k2*stones[which].grain));
     let wt = pw*0.16;
     let ww = wt + pw*0.40*select(rj.y, r2.y, lo) + ad*S2.y*0.10;
     i2 = cov2(w, select(wt, ww, lo), select(ww, wt, lo), pw*1.1)*sstep(0.10, 0.30, ad)*sstep(0.40, 0.50, f2.z*0.6 + f1.w*0.4 + 0.10*ad);
     let w2 = min(max(ad - 0.1, 0.0)*S2.y*0.55*max(dot(select(-hw, hw, lo), F.sun.xyz) + 0.25, 0.0)/max(nl, 0.3), S2.y*0.8);
     c2 = cov2(w, select(0.0, w2, lo), select(w2, 0.0, lo), pw*1.1);
   }
-  var ao = frag.O.w;
-  let gy = frag.W.y - h_grad(frag.W.xz).x;
+  var ao = sky;
+  let gy = W.y - h_grad(W.xz).x;
   let ft = sstep(-0.4, 2.2, gy/T + (f2.y - 0.5)*1.4);
   if ao > 1.5 {
     ao = mix(0.45, 1.0, sstep(-0.2, 3.5, gy/T));
@@ -198,8 +186,10 @@ fn fs(frag: V) -> GBuf {
   // under the nose: pits, crystals and short scratches
   let nr = sstep(0.0085, 0.0030, p1);
   if nr > 0.01 {
-    let f4 = textureSampleBias(t_stone, s_repeat, SLANT*(L*vec3f(1.5, 4.3, 2.4)) + sd, 1.7);
-    let f5 = textureSample(t_stone, s_repeat, SLANT*(L*vec3f(9.7, 12.1, 10.3)) + sd.yxz);
+    let by4 = vec3f(1.5, 4.3, 2.4);
+    let by5 = vec3f(9.7, 12.1, 10.3);
+    let f4 = inside(SLANT*(L*by4) + sd, by4, 1.7);
+    let f5 = inside(SLANT*(L*by5) + sd.yxz, by5, 0.0);
     let bz = mix(0.30, 1.0, sstep(0.44, 0.56, f2.z*0.6 + f1.z*0.4));
     al *= 1.0 - (0.10*sstep(0.40, 0.375, f4.x) - 0.07*sstep(0.62, 0.645, f4.z))*nr*bz;
     al = mix(al, al*0.50, sstep(0.33, 0.29, f5.y)*nr*0.8);
@@ -229,8 +219,8 @@ fn fs(frag: V) -> GBuf {
   al = mix(al, mix(al*0.7, mc, 0.86), ms);
   sh = mix(sh, mc*vec3f(0.80, 0.78, 0.60), ms*0.9);
   // where the sea reaches: a pale tide line, dark wet rock and weed under it, foam at the waterline
-  if frag.W.x > 250.0 && frag.W.y < -29.0 {
-    let wy = frag.W.y + 40.0 + (f1.x - 0.5)*2.6 + (f2.y - 0.5)*1.1;
+  if W.x > 250.0 && W.y < -29.0 {
+    let wy = W.y + 40.0 + (f1.x - 0.5)*2.6 + (f2.y - 0.5)*1.1;
     let wt = sstep(4.9, 4.2, wy);
     let we = sstep(3.1, 2.6, wy + (f3.x - 0.5)*1.4);
     al = mix(al, al*1.10 + 0.05, sstep(7.4, 6.2, wy)*(1.0 - wt)*0.8);
@@ -238,7 +228,7 @@ fn fs(frag: V) -> GBuf {
     sh *= mix(1.0, 0.72, wt);
     al = mix(al, vec3f(0.27, 0.35, 0.17), we*0.62);
     sh = mix(sh, vec3f(0.24, 0.33, 0.20), we*0.5);
-    let fo = sstep(0.75, 0.55, frag.W.y + 40.0 + (f2.y - 0.5)*1.5 - 0.45*sin(F.cam.w*0.9 + frag.W.z*0.35 + frag.W.x*0.2));
+    let fo = sstep(0.75, 0.55, W.y + 40.0 + (f2.y - 0.5)*1.5 - 0.45*sin(F.cam.w*0.9 + W.z*0.35 + W.x*0.2));
     al = mix(al, vec3f(0.95, 0.98, 0.97), fo);
     sh = mix(sh, vec3f(1.35, 1.32, 1.22), fo);
     ms *= 1.0 - max(wt, fo);
@@ -247,7 +237,7 @@ fn fs(frag: V) -> GBuf {
   ink = mix(ink, sstep(5.0, 2.2, abs(gap)/p1), wall);
   let line = max(max(ink, i2*k2*0.85*q1), max(hat*0.45, crk*0.75*q1)*(1.0 - ms*0.7))*(1.0 - lic*0.5);
   let open = sstep(0.30, 0.36, ao + (A.r.y - 0.5)*0.16);
-  var lit = sstep(0.0, 0.035, v)*sstep(-0.12, 0.0, dot(N, F.sun.xyz) + (b1.x - 0.5)*0.1)*shadow_at(frag.W + n0*0.11)*mix(0.25, 1.0, cloud_shade(frag.W.xz))*(1.0 - max(shd, c2*k2*0.85)*0.94)*open;
+  var lit = sstep(0.0, 0.035, v)*sstep(-0.12, 0.0, dot(N, F.sun.xyz) + (b1.x - 0.5)*0.1)*shadow_at(W + n0*0.11)*mix(0.25, 1.0, cloud_shade_v(W.xz))*(1.0 - max(shd, c2*k2*0.85)*0.94)*open;
   // where the sun only grazes a face, its steps catch the light here and there
   {
     let gz = dot(n0, F.sun.xyz);
@@ -258,6 +248,39 @@ fn fs(frag: V) -> GBuf {
   sh = mix(sh, dot(sh, vec3f(0.3, 0.59, 0.11))*vec3f(0.82, 1.0, 1.12), Ng);
   var col = mix(sh*F.c_shade.xyz, al*F.c_sun.xyz, lit)*mix(0.70, 1.0, ft)*own.z;
   col = mix(col, F.c_ink.xyz*0.40 + col*0.10, line*0.94);
-  out = put(fog_it(col, frag.W), n0, 1.0);
-  return out;
+  return fog_it(col, W);
+}
+
+// all at once, for the tarn
+@fragment
+fn fs(frag: V) -> GBuf {
+  let n = normalize(frag.N);
+  return put(colour(frag.W, n, frag.own.x, frag.own.y*2.0, frag.copy), n, 1.0);
+}
+
+struct Pixel {
+  @builtin(position) pos: vec4f,
+  // from the camera through this pixel to one metre in front of it
+  @location(0) ray: vec3f,
+}
+
+@vertex
+fn vs_page(@builtin(vertex_index) i: u32) -> Pixel {
+  let p = vec2f(vec2u((i << 1u) & 2u, i & 2u))*2.0 - 1.0;
+  let t = tan(F.right.w*F.res.y*0.5);
+  let ahead = cross(F.up.xyz, F.right.xyz);
+  return Pixel(clip(vec4f(p, 0.0, 1.0)), ahead + F.right.xyz*p.x*t*F.res.x*F.res.w + F.up.xyz*p.y*t);
+}
+
+// every pixel of the page that the first pass has found a rock at
+@fragment
+fn fs_page(frag: Pixel) -> @location(0) vec4f {
+  let at = vec2i(frag.pos.xy);
+  let z = textureLoad(t_far, at, 0);
+  if z == 1.0 {
+    discard;
+  }
+  let l = textureLoad(t_laid, at, 0).xy;
+  let back = f32(l.y & 65535u)/65535.0*2.0 - 1.0;
+  return vec4f(colour(F.cam.xyz + frag.ray*lin(z), facing(l.x), back, f32(l.x >> 24u)/127.5, l.y >> 16u), 1.0);
 }

@@ -3,7 +3,6 @@
 use crate::camera::Frame;
 use crate::crops::{self, CROPS, FIELD};
 use crate::gpu::*;
-use crate::rocks::Carving;
 use crate::shaders as source;
 use wgpu::*;
 
@@ -18,7 +17,10 @@ pub struct Layouts {
     pub reckon: BindGroupLayout,
     pub harvest: BindGroupLayout,
     pub boxes: BindGroupLayout,
-    pub mirror: BindGroupLayout,
+    /// A picture that was painted before: the rocks, or the world as the tarn shows it.
+    pub picture: BindGroupLayout,
+    /// What the first pass over the rocks has noted.
+    pub laid: BindGroupLayout,
 }
 
 impl Layouts {
@@ -39,12 +41,13 @@ impl Layouts {
         Self {
             frame: gpu.layout("frame", every, &frame),
             world: gpu.layout("world", every, &world),
-            stone: gpu.layout("stone", fragment, &[(0, Slot(size_of::<Carving>() as u64)), (1, Storage)]),
+            stone: gpu.layout("stone", fragment, &[(0, Storage), (1, Storage)]),
             sow: gpu.layout("sow", compute, &sow),
             reckon: gpu.layout("reckon", compute, &reckon),
             harvest: gpu.layout("harvest", vertex, &[(0, Slot(FIELD)), (1, Storage)]),
             boxes: gpu.layout("boxes", vertex, &[(0, Uniform)]),
-            mirror: gpu.layout("mirror", fragment, &[(0, Texture)]),
+            picture: gpu.layout("picture", fragment, &[(0, Texture)]),
+            laid: gpu.layout("laid", fragment, &[(0, Notes), (1, Depth)]),
         }
     }
 }
@@ -91,8 +94,11 @@ pub struct Set {
     pub mote: RenderPipeline,
 }
 
-/// For what only matters underfoot, and for the tarn itself, without and with a picture of the world upside down.
+/// For what is only on the page: what matters underfoot, the first two passes over the rocks, and the tarn itself, without and with
+/// a picture of the world upside down.
 pub struct Near {
+    pub rock_lay: RenderPipeline,
+    pub rock_paint: RenderPipeline,
     /// Poppies, daisies, buds.
     pub bloom: [RenderPipeline; 3],
     /// Everything that grows in tiles.
@@ -151,7 +157,7 @@ impl Programs {
         let stone = [&l.frame, &l.world, &l.stone];
         let harvest = [&l.frame, &l.world, &l.harvest];
         let boxes = [&l.frame, &l.world, &l.boxes];
-        let water = [&l.frame, &l.world, &l.mirror];
+        let water = [&l.frame, &l.world, &l.picture];
         let bloom = gpu.module("bloom", source::BLOOM);
         let bird = gpu.module("bird", source::BIRD);
         // a blank program that every other one is a change of
@@ -171,19 +177,12 @@ impl Programs {
             soft: false,
         };
         let modules = Modules::new(gpu);
-        let make = |on: Look, motes: &[ColorTargetState]| {
+        let make = |on: Look, rock: Look, motes: &[ColorTargetState]| {
             let soft = on.samples > 1;
             let full = Look { buffers: &[FULL, COPY], ..on };
             let m = &modules;
             Set {
-                rock: gpu.pipeline(&Look {
-                    label: "rock",
-                    module: &m.rock,
-                    layouts: &stone,
-                    buffers: &[ROCK, COPY],
-                    closed: true,
-                    ..on
-                }),
+                rock: gpu.pipeline(&rock),
                 bark: gpu.pipeline(&Look { label: "bark", module: &m.bark, buffers: &[WOOD, COPY], ..on }),
                 craft: gpu.pipeline(&Look { label: "craft", module: &m.craft, ..full }),
                 leaf: gpu.pipeline(&Look { label: "leaf", module: &m.leaf, soft, ..full }),
@@ -219,8 +218,20 @@ impl Programs {
             }
         };
         let over = target(COLOR, Some(OVER));
-        let page = make(blank, &[over.clone(), UNTOUCHED]);
-        let mirror = make(Look { targets: &[PLAIN_COLOR], samples: 1, ..blank }, &[over]);
+        let seen = gpu.module("rock", source::ROCK_SEEN);
+        let laid = [&l.frame, &l.world, &l.picture, &l.laid];
+        let rock = Look { label: "rock", module: &seen, layouts: &laid, ..blank };
+        let page = make(blank, rock, &[over.clone(), UNTOUCHED]);
+        let small = Look { targets: &[PLAIN_COLOR], samples: 1, ..blank };
+        let rock = Look {
+            label: "rock",
+            module: &modules.rock,
+            layouts: &stone,
+            buffers: &[ROCK, COPY],
+            closed: true,
+            ..small
+        };
+        let mirror = make(small, rock, &[over]);
         let near = {
             let soft = samples > 1;
             let grass = gpu.module("grass", source::GRASS);
@@ -230,6 +241,27 @@ impl Programs {
             let tarn = gpu.module("tarn", source::TARN);
             let shade = gpu.module("far shade", source::FAR_SHADE);
             Near {
+                rock_lay: gpu.pipeline(&Look {
+                    label: "lay rocks",
+                    module: &gpu.module("lay rocks", source::ROCK_LAY),
+                    layouts: &[&l.frame],
+                    buffers: &[ROCK, COPY],
+                    closed: true,
+                    targets: &[target(NOTES, None)],
+                    samples: 1,
+                    ..blank
+                }),
+                rock_paint: gpu.pipeline(&Look {
+                    label: "paint rocks",
+                    module: &modules.rock,
+                    vertex: "vs_page",
+                    fragment: Some("fs_page"),
+                    layouts: &[&l.frame, &l.world, &l.stone, &l.laid],
+                    targets: &[PLAIN_COLOR],
+                    depth: None,
+                    samples: 1,
+                    ..blank
+                }),
                 bloom: [0., 1., 2.].map(|kind| {
                     gpu.pipeline(&Look {
                         label: "bloom",

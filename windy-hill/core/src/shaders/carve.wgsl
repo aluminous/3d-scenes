@@ -15,6 +15,8 @@ struct Job {
   first: u32,
   // radius of a ball that holds it all
   reach: f32,
+  // how it is cut
+  stone: u32,
 }
 @group(2) @binding(1) var<uniform> job: Job;
 @group(2) @binding(2) var<storage, read> ball: array<f32>;
@@ -30,6 +32,7 @@ fn cs(@builtin(global_invocation_id) id_: vec3u) {
   if id_.x >= job.points {
     return;
   }
+  which = job.stone;
   let from_ = (job.ball + id_.x)*3u;
   var d = normalize(vec3f(ball[from_], ball[from_ + 1u], ball[from_ + 2u]));
   var g: vec3f;
@@ -39,29 +42,29 @@ fn cs(@builtin(global_invocation_id) id_: vec3u) {
   var id: vec3i;
   var nb: vec3i;
   var e: f32;
-  plates3(grain(O), stone.flake.xyz, i32(stone.flake.w), &id, &nb, &e, &q);
+  plates3(grain(O), stones[which].flake.xyz, i32(stones[which].flake.w), &id, &nb, &e, &q);
   let A = flake(id);
   let B = flake(nb);
   // on both sides of a joint the nearest points are drawn onto it: every flake ends in a clean edge with an upright step below
-  var tb = q*stone.grain;
+  var tb = q*stones[which].grain;
   tb -= g*dot(tb, g);
   let ts = max(length(tb), 0.25);
   let es = e/ts;
   tb /= ts;
-  if es*length(tb - d*dot(tb, d)) < job.step*r*mix(1.12, 1.6, sstep(2.5, 6.0, stone.flake.y/(job.step*r))) {
-    O += tb*(es - 0.015*stone.flake.y);
+  if es*length(tb - d*dot(tb, d)) < job.step*r*mix(1.12, 1.6, sstep(2.5, 6.0, stones[which].flake.y/(job.step*r))) {
+    O += tb*(es - 0.015*stones[which].flake.y);
     d = normalize(O);
     r = body(d, &g);
     O = d*r;
     e = 0.0;
   }
-  let gr = select(sstep(stone.relief.w*1.1, 0.0, e), 0.0, A.b == B.b);
-  let cut = rise(A, O, g) - stone.relief.w*gr;
-  let P = O + g*cut;
+  let gr = select(sstep(stones[which].relief.w*1.1, 0.0, e), 0.0, A.b == B.b);
+  let back = rise(A, O, g) - stones[which].relief.w*gr;
+  let P = O + g*back;
   // open sky above each point, with the hill and the neighbouring rocks in the way
   var oc = 0.0;
-  let Lm = 1.5*stone.relief.x;
-  let o = P + A.N*0.05*stone.relief.x;
+  let Lm = 1.5*stones[which].relief.x;
+  let o = P + A.N*0.05*stones[which].relief.x;
   let t1 = normalize(cross(A.N, select(vec3f(1, 0, 0), vec3f(0, 1, 0), abs(A.N.y) < 0.9)));
   let t2 = cross(A.N, t1);
   for (var i = 0; i < 12; i++) {
@@ -102,7 +105,7 @@ fn cs(@builtin(global_invocation_id) id_: vec3u) {
     }
     if job.place.w > 0.5 {
       for (var m = 0; m < 3; m++) {
-        let t = (0.12 + 0.35*f32(m*m)*0.5)*stone.relief.x;
+        let t = (0.12 + 0.35*f32(m*m)*0.5)*stones[which].relief.x;
         let w = job.place.xyz + o + l*t;
         if w.y < h_grad(w.xz).x {
           hit = max(hit, 1.0 - t/Lm);
@@ -114,6 +117,6 @@ fn cs(@builtin(global_invocation_id) id_: vec3u) {
   // 2: a loose stone, shaded by its height above the ground instead
   let open = select((1.0 - oc/12.0)*(1.0 - 0.75*gr), 2.0, job.place.w < 0.0);
   let place = vec4f(P/job.reach, open*0.5);
-  let face = vec4f(g, cut/job.reach);
+  let face = vec4f(g, back/job.reach);
   points[job.first + id_.x] = vec4u(pack2x16snorm(place.xy), pack2x16snorm(place.zw), pack2x16snorm(face.xy), pack2x16snorm(face.zw));
 }

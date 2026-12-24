@@ -141,17 +141,13 @@ fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
   }
   let E1 = normalize(cross(A, select(vec3f(1, 0, 0), up, abs(A.y) < 0.95)));
   let E2 = cross(E1, A);
+  // the corners are counted as in `flowers.rs`: the stem, the petals one after the other, what stands in the middle
   var id = i32(vi);
-  let k = id % 6;
-  let c = vec2f(select(0.0, 1.0, k == 1 || k == 2 || k == 4), select(0.0, 1.0, k == 2 || k == 4 || k == 5));
   var P: vec3f;
   var N: vec3f;
-  // the stem
-  if id < 72 {
-    if water {
-      return out;
-    }
-    let t = 1.0 - pow(1.0 - (f32(id/6) + c.y)/12.0, 1.5);
+  if id < 26 {
+    let side = f32(id % 2)*2.0 - 1.0;
+    let t = 1.0 - pow(1.0 - f32(id/2)/12.0, 1.5);
     var q = 1.0 - t;
     var a = root;
     let b = root + up*h*0.55;
@@ -163,61 +159,47 @@ fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
     let S_ = normalize(cross(V_, T));
     let r = max(0.0019*(1.2 - 0.35*t)*select(1.0, 0.75, KIND == 1), distance(P, F.cam.xyz)*F.right.w*0.5);
     let fz = select(2.6, 1.0, KIND == 1);
-    P += S_*(c.x*2.0 - 1.0)*r*fz;
-    N = S_*(c.x*2.0 - 1.0)*0.8 - V_*0.6;
-    out.P = vec3f((c.x*2.0 - 1.0)*fz, t*h/0.0022, 0.0);
+    P += S_*side*r*fz;
+    N = S_*side*0.8 - V_*0.6;
+    out.P = vec3f(side*fz, t*h/0.0022, 0.0);
   } else {
-    id -= 72;
-    var q = id/6;
+    id -= 26;
     var L: vec3f;
     var L1: vec3f;
     var L2: vec3f;
     let e = 0.012;
-    let np = select(select(select(0, 1152, KIND == 3), 252, KIND == 1), 720, KIND == 0);
+    // corners of all petals, of one, and in one of its rows
+    let np = select(select(select(0, 360, KIND == 3), 112, KIND == 1), 168, KIND == 0);
+    let each = select(select(15, 8, KIND == 1), 42, KIND == 0);
+    let row = select(select(3, 2, KIND == 1), 7, KIND == 0);
     if id < np {
+      let p = id/each;
+      let i = id % each;
+      let u = f32(i % row)/f32(row - 1)*2.0 - 1.0;
+      let v = max(f32(i/row)/f32(each/row - 1), 0.004);
       var a: f32;
-      var u: f32;
-      var v: f32;
       var wh = 0.0;
       if KIND == 0 {
-        let p = q/30;
-        let i = q % 30;
-        u = (f32(i % 6) + c.x)/3.0 - 1.0;
-        v = (f32(i/6) + c.y)/5.0;
         wh = f32(p/2);
         a = f32(p % 2)*PI + wh*1.5708 + s.z*6.28;
       } else if KIND == 3 {
-        let p = q/8;
-        let i = q % 8;
-        u = f32(i % 2) + c.x - 1.0;
-        v = (f32(i/2) + c.y)/4.0;
         wh = f32(p/8);
         a = f32(p % 8)*0.7854 + wh*0.39 + s.z;
       } else {
-        let p = q/3;
-        let i = q % 3;
         let n = select(14.0, 9.0, vert.i1.y > 0.72);
         if f32(p) >= n {
           return out;
         }
-        u = c.x*2.0 - 1.0;
-        v = (f32(i) + c.y)/3.0;
         a = f32(p)*6.28318/n + s.z;
       }
-      v = max(v, 0.004);
       L = petal(u, v, a, wh);
       L1 = petal(u + e, v, a, wh) - L;
       L2 = petal(u, v + e, a, wh) - L;
       out.P = vec3f(u, v, 1.0);
     } else {
       id -= np;
-      q = id/6;
-      let nv = select(3, 6, KIND == 2);
-      if q >= 8*nv {
-        return out;
-      }
-      var a = (f32(q % 8) + c.x)*0.785398;
-      var v = (f32(q/8) + c.y)/f32(nv);
+      let a = f32(id % 9)*0.785398;
+      let v = f32(id/9)/select(3.0, 6.0, KIND == 2);
       L = heart(a, v);
       L1 = heart(a + e, v) - L;
       L2 = heart(a, min(v + e, 1.0)) - L;

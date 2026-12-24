@@ -5,7 +5,7 @@ use crate::math::*;
 use std::ops::Range;
 
 /// One copy of a model: where it is, and four numbers of its own. The last number of the pose is what one unit of the model's
-/// corners measures.
+/// corners measures, the last of its first column which carving a rock is from.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Copied {
@@ -14,9 +14,9 @@ pub struct Copied {
 }
 
 impl Copied {
-    /// For a model whose corners are kept from -1 to 1.
-    pub fn times(mut self, unit: f64) -> Self {
-        self.pose[15] = unit as f32;
+    /// For a rock: its corners are kept from -1 to 1.
+    pub fn rock(mut self, unit: f64, carving: usize) -> Self {
+        (self.pose[3], self.pose[15]) = (carving as f32, unit as f32);
         self
     }
 
@@ -43,15 +43,12 @@ pub struct Herd {
     fine: f64,
     /// Radius on the page below which it is not drawn at all.
     least: f64,
-    /// Which carving a rock is from.
-    stone: u32,
 }
 
-/// Something to be drawn: a part, which copies, and which carving.
+/// Something to be drawn: a part, and which copies.
 pub struct Draw {
     pub part: Part,
     pub copies: Range<u32>,
-    pub stone: u32,
 }
 
 /// Who is looking.
@@ -75,7 +72,7 @@ impl Herd {
             let axis = |i: usize| len([m[i], m[i + 1], m[i + 2]]);
             (c.place(), reach * axis(0).max(axis(4)).max(axis(8)))
         };
-        Self { balls: copies.iter().map(ball).collect(), copies, levels, fine: 0., least: 1.1, stone: 0 }
+        Self { balls: copies.iter().map(ball).collect(), copies, levels, fine: 0., least: 1.1 }
     }
 
     pub fn fine(self, fine: f64) -> Self {
@@ -84,10 +81,6 @@ impl Herd {
 
     pub fn least(self, least: f64) -> Self {
         Self { least, ..self }
-    }
-
-    pub fn stone(self, stone: u32) -> Self {
-        Self { stone, ..self }
     }
 
     /// Puts the copies that can be seen behind those that are in `out` already.
@@ -111,7 +104,7 @@ impl Herd {
             out.extend(copies);
             let copies = first..out.len() as u32;
             if !copies.is_empty() {
-                draws.push(Draw { part: part.clone(), copies, stone: self.stone });
+                draws.push(Draw { part: part.clone(), copies });
             }
         };
         if let ([copy], [ball]) = (&self.copies[..], &self.balls[..]) {

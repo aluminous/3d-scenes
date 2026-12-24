@@ -6,6 +6,8 @@ use wgpu::*;
 /// Every picture on the way to the page holds colours as they will be shown.
 pub const COLOR: TextureFormat = TextureFormat::Rgba8Unorm;
 pub const DEPTH: TextureFormat = TextureFormat::Depth24Plus;
+/// What the first pass over the rocks notes (`lay.wgsl`).
+pub const NOTES: TextureFormat = TextureFormat::Rg32Uint;
 /// In a shadow map: steps of 12 mm.
 pub const SHADE: TextureFormat = TextureFormat::Depth16Unorm;
 /// Uniforms that share a buffer begin at multiples of this.
@@ -30,6 +32,8 @@ pub enum Kind {
     Texture3,
     /// Read pixel by pixel only.
     Pixels,
+    /// The same, but whole numbers.
+    Notes,
     Depth,
     DepthSamples,
     Sampler,
@@ -65,6 +69,7 @@ impl Kind {
             Kind::Texture => texture(TextureSampleType::Float { filterable: true }, D2, false),
             Kind::Texture3 => texture(TextureSampleType::Float { filterable: true }, D3, false),
             Kind::Pixels => texture(TextureSampleType::Float { filterable: false }, D2, false),
+            Kind::Notes => texture(TextureSampleType::Uint, D2, false),
             Kind::Depth => texture(TextureSampleType::Depth, D2, false),
             Kind::DepthSamples => texture(TextureSampleType::Depth, D2, true),
             Kind::Sampler => BindingType::Sampler(SamplerBindingType::Filtering),
