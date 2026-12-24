@@ -1,9 +1,9 @@
 # Progress
 
 State of 24 December 2026. The port to Rust and WebGPU is finished: it matches
-the first version, is faster than it, was reviewed by fresh eyes, and is in the
-wallpaper app. Nothing is blocked. What is where, and how to build it, is in
-[README.md](README.md).
+the first version, is faster than it, was reviewed by fresh eyes three times, and
+is in the wallpaper app. Nothing is blocked. What is where, and how to build it,
+is in [README.md](README.md).
 
 ## Needs a person
 
@@ -35,8 +35,9 @@ is known that shows. The processor needs a bit more than a millisecond per frame
   graphics card.
 - New in the port: the flocks, and station clocks that tell the time.
 - As a wallpaper: time of day, home screen and tilt, all optional.
-- Bugs of both versions fixed in both: craft that flew through walls, gaps at the
-  edge of the page after a short jump, stray marks in the margin, and more.
+- Bugs of both versions fixed in both: craft that flew through walls or close past
+  a leaning reader, gaps at the edge of the page after a short jump, stray marks
+  in the margin, a drawing that began up to a second late, and more.
 - Tests of the core, and tools that check pictures, movement and controls of
   both versions in a browser.
 
@@ -70,8 +71,10 @@ is known that shows. The processor needs a bit more than a millisecond per frame
   every bridge, so the city would change.
 - A sheet that is chosen while the wallpaper is out of sight is still rubbed out
   for a second when it comes back. Taste.
-- After the loss of the graphics card the page comes back with the sheet and the
-  colors, but not with the place one had flown to. Rare.
+- In a quick move sideways, something just inside the edge of the page can be
+  missing for a frame, if the wall that hid it ended right beyond the edge. In 870
+  such frames at most 13 of 288,000 pixels differed. To follow it up would mean 1
+  to 9 % more to draw. The same goes for the second of two frames in a fast turn.
 - On the page, after some twelve days of flying without a stop, time moves on in
   steps of 0.06 seconds.
 - 98 columns stand wholly below the ground, and one stroke of a landmark has no

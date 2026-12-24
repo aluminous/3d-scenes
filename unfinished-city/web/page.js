@@ -238,7 +238,7 @@ function loop(now) {
   if (!board || document.hidden) { last = now; return; } /* there is no board while the graphics card is away */
   if (board.boils) { const k = Math.floor(now / 83.4); if (k === leaf) return; leaf = k; } /* a flip-book has twelve leaves a second */
   if (touch && now - last < 10.5) return; /* sixty a second is plenty in the hand, and keeps it cool */
-  const ms = now - last, time = new Date(); last = now;
+  const ms = Math.max(now - last, 0), time = new Date(); last = now; /* the first frame may date from while the city was being built */
   board.tell_time(time.getHours() + time.getMinutes() / 60 + 0.001); /* whole minutes, safe from rounding */
   step(Math.min(ms, 120) / 1000);
   if (fit.fresh) resize();
@@ -251,20 +251,21 @@ function tell(text) { $('note-text').textContent = text; $('note').hidden = fals
 const breath = () => new Promise((done) => { requestAnimationFrame(() => setTimeout(done, 0)); });
 const script = (src) => new Promise((done, fail) => { document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: fail })); });
 
-/* a browser may take the graphics card away, from a tab in the background for one: then the same sheet is drawn again */
+/* a browser may take the graphics card away, from a tab in the background for one: then the same sheet is drawn again, seen from the
+   same place if the reader had flown somewhere */
 let fell = -Infinity;
 async function lost() {
   while (!board) await breath(); /* it was gone before the board was there */
-  const { sheet, night } = board, often = performance.now() - fell < 60000;
+  const { sheet, night, boils, holds, flies } = board, { free } = JSON.parse(board.state()), often = performance.now() - fell < 60000;
   board.free(); board = null; fell = performance.now();
   try {
     if (often) throw new Error('the graphics card was lost twice within a minute');
-    await open(sheet); board.night = night;
+    await open(sheet, (fresh) => { Object.assign(fresh, { night, boils, holds, flies }); if (free) fresh.place(...free); });
   } catch (e) { console.error(e); tell('The graphics card let go of the page. Reload to draw it again.'); }
 }
-async function open(first) {
+async function open(first, ready = () => {}) {
   const opened = await Board.open(page, first, calm, lost);
-  board = opened; resize(); board.draw(); last = performance.now();
+  ready(opened); board = opened; resize(); board.draw(); last = performance.now();
 }
 
 async function begin() {

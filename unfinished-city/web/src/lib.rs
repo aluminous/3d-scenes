@@ -88,16 +88,6 @@ impl Board {
         self.stage.turn_to(sheet);
     }
 
-    /* ---------------- for tests ---------------- */
-
-    /// Holds a sheet as it is so many seconds in and so far drawn.
-    pub fn show(&mut self, sheet: usize, t: f64, drawn: f64) {
-        self.stage.show(sheet, t, drawn);
-    }
-    /// Draws what is behind other things as well.
-    pub fn see_all(&mut self, on: bool) {
-        self.stage.engine.sees_all = on;
-    }
     /// Puts the eye, in free flight, somewhere else in the city.
     pub fn place(&mut self, x: f64, y: f64, z: f64, yaw: f64, pitch: f64) {
         self.stage.place([x, y, z], yaw, pitch);
@@ -111,6 +101,17 @@ impl Board {
             r#"{{"phase":"{phase}","drawn":{},"time":{},"yaw":{},"zoom":{},"sun":{},"turning":{},"free":{free}}}"#,
             s.drawn, s.time, s.yaw, s.zoom, s.sun, s.turning
         )
+    }
+
+    /* ---------------- for tests ---------------- */
+
+    /// Holds a sheet as it is so many seconds in and so far drawn.
+    pub fn show(&mut self, sheet: usize, t: f64, drawn: f64) {
+        self.stage.show(sheet, t, drawn);
+    }
+    /// Draws what is behind other things as well.
+    pub fn see_all(&mut self, on: bool) {
+        self.stage.engine.sees_all = on;
     }
     /// How many groups of faces, strokes, people and leaves were drawn last.
     pub fn groups(&self) -> Vec<usize> {

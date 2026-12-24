@@ -229,7 +229,7 @@ impl Stage {
             zoom: self.zoom.to,
             sun: self.sun[0],
             turning: self.turn.is_some(),
-            free: self.free.map(|(c, _)| c),
+            free: self.free.map(|_| self.camera()),
         }
     }
     pub fn turn_to(&mut self, sheet: usize) {

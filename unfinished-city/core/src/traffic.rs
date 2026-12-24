@@ -146,6 +146,7 @@ impl Traffic {
             fly(circle(middle, wide), way(i) * r.range(12.0, 16.0), &spread(2), |_| (Craft::Skiff, 1.0));
         }
 
+        // the state that seed 99 had come to when lanes were still drawn from it: the flocks are to stay where they always were
         let r = Rng::new(469_402_672);
         let flock = |i| {
             let z = (i as f64 + r.next() * 0.6) / 9.0 * P;
@@ -163,6 +164,11 @@ impl Traffic {
         };
         let flocks = (0..9).map(flock).collect();
         Traffic { lines, riders, flocks, vents }
+    }
+
+    /// Which lane every craft of a kind keeps to, in the order of their places. For tests.
+    pub fn lanes(&self, kind: usize) -> Vec<usize> {
+        self.riders.iter().filter(|r| r.craft as usize == kind).map(|r| r.line).collect()
     }
 
     /// Where everything is `time` seconds in, seen from here.

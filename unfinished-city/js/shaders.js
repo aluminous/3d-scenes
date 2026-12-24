@@ -43,6 +43,11 @@ vec3 here(){return vec3(iG.x,0.,iG.y)*uPeriod+uOrg;}
 vec4 four(uint a){return vec4(a&255u,(a>>8)&255u,(a>>16)&255u,a>>24);}
 vec4 fourS(uint a){return max(vec4(ivec4(a<<24,a<<16,a<<8,a)>>24)/127.,-1.);}
 `;
+  /* only what crosses the border may run on past it: does what reaches from here to there lie wholly beyond? */
+  const BORDER = /* glsl */`
+uniform vec4 uFrame;uniform vec2 uRes;uniform float uPx;
+bool outside(vec2 lo,vec2 hi){return uFrame.x>0.&&(any(lessThan(hi,uFrame.xy*uPx))||any(greaterThan(lo,uRes-uFrame.zw*uPx)));}
+`;
 
   /* ---------------- surfaces ---------------- */
   const SURFACE_VS = COMMON + '\n#ifdef INST\n' + /* glsl */`
@@ -265,8 +270,8 @@ void main(){vec4 c=texture(uGreen,vT);if(c.g<.5)discard;
   o0=vec4(.5,.5,c.r*.8,.42);o1=vec4(octE(N),vId,float(13|64)/255.);}`;
 
   /* ---------------- drawn lines ---------------- */
-  const LINE_VS = COMMON + /* glsl */`
-uniform mat4 uVP;uniform vec2 uRes;uniform vec4 uFrame;uniform float uPx,uPixA,uWob,uLod;uniform sampler2D uShut;
+  const LINE_VS = COMMON + BORDER + /* glsl */`
+uniform mat4 uVP;uniform float uPixA,uWob,uLod;uniform sampler2D uShut;
 #ifdef INST
 layout(location=0) in vec3 aA;layout(location=1) in vec3 aB;layout(location=2) in vec4 aM;layout(location=3) in float aC;
 layout(location=4) in vec4 iP;layout(location=5) in vec4 iR;
@@ -290,9 +295,7 @@ void main(){
   else if(cb.w<n){float t=(n-cb.w)/(ca.w-cb.w);cb=mix(cb,ca,t);s1=L3*(1.-t);}
   if(size<5.*uLod*uPixA*min(ca.w,cb.w))return;
   vec2 sa=(ca.xy/ca.w*.5+.5)*uRes,sb=(cb.xy/cb.w*.5+.5)*uRes,d=sb-sa;float L=length(d);
-  if(L<.35*uPx)return;
-  /* only what crosses the border may run on past it */
-  if(uFrame.x>0.&&(any(lessThan(max(sa,sb),uFrame.xy*uPx))||any(greaterThan(min(sa,sb),uRes-uFrame.zw*uPx))))return;
+  if(L<.35*uPx||outside(min(sa,sb),max(sa,sb)))return;
   d/=L;vec2 nr=vec2(-d.y,d.x);int fl=int(aM.w*255.+.5);
   bool corner=(fl&1)!=0;float over=corner?min(uPx*(2.+10.*fract(aM.y*7.31)*aM.x),L*.12):((fl&16)!=0?.6*uPx:0.);
   float over2=corner?min(uPx*(2.+12.*fract(aM.y*3.77)*aM.x),L*.12):over;
@@ -362,9 +365,9 @@ void main(){
 }`;
 
   /* ---------------- the crowd ---------------- */
-  const PEOPLE_VS = COMMON + TABLE + /* glsl */`
-uniform mat4 uVP;uniform vec3 uSun;uniform vec2 uRes;uniform float uPixA,uTime,uShade;
-out vec2 vT;out float vWs;out float vUp;flat out float vW;flat out float vY;flat out float vH;flat out float vSd;flat out vec2 vFoot;
+  const PEOPLE_VS = COMMON + BORDER + TABLE + /* glsl */`
+uniform mat4 uVP;uniform vec3 uSun;uniform float uPixA,uTime,uShade;
+out vec2 vT;out float vWs;out float vUp;flat out float vW;flat out float vY;flat out float vH;flat out float vSd;
 void main(){
   gl_Position=vec4(2.,2.,2.,1.);vWs=-1e9; /* the distance tells to leave out what would be torn towards a corner behind the eye */
   int i=int(iG.z+.5)+(gl_VertexID>>2)*2,n=gl_VertexID&3;n^=n>>1;uvec4 b=row(i+1);if(b.w==0u)return;
@@ -372,6 +375,9 @@ void main(){
   float h=mix(1.62,1.95,aD.w)*1.12,px=h/(d*uPixA);if(px<(uShade>0.?9.:2.2))return;
   float k=floor(aD.x*255.+.5);bool hero=k>7.5;float walk=0.;
   if(sp>.01){float T=2.*uintBitsToFloat(b.y),ph=fract(uTime*sp/(2.*T)+sd);float x=abs(ph*2.-1.)*T-T*.5;r+=vec3(sin(aP.w),uintBitsToFloat(b.z),cos(aP.w))*x;walk=1.;}
+  /* half of them has to be in the picture, or six pixels: what is left of anyone else beyond the border would be no more than a blot */
+  vec4 g=uVP*vec4(r+vec3(0.,h*.5,0.),1.);
+  if(uShade<=0.&&g.w>uNF.x){vec2 m=(g.xy/g.w*.5+.5)*uRes,e=max(vec2(.15,.5)*px-6.,0.)*uPx;if(outside(m-e,m+e))return;}
   vec3 f=normalize(vec3(r.x,0.,r.z)),x=vec3(-f.z,0.,f.x);
   vec2 c=vec2(n&1,n>>1);float bob=walk*abs(sin(uTime*5.+sd*30.))*.035;
   float hh=h*256./236.;vec3 p=r+x*(c.x-.5)*hh*.5+vec3(0.,c.y*hh-h*.03+bob,0.);
@@ -379,11 +385,11 @@ void main(){
   vec4 q=uVP*vec4(p,1.);if(q.w<uNF.x)return;gl_Position=vec4(q.xyz/q.w,1.);
   float row=walk*step(0.,sin(uTime*5.+sd*30.));float fx=fract(sd*17.)>.5&&!hero?1.-c.x:c.x;
   vUp=c.y;vT=hero?vec2((k-8.+fx)/4.,(2.-c.y)*.5):vec2((k+mix(.5,fx,.97))/8.,(row+1.-c.y)*.25);
-  vec4 g=uVP*vec4(r+vec3(0.,h*.5,0.),1.);vW=g.w;vWs=q.w;vY=r.y;vH=px;vSd=sd;vFoot=(g.xy/g.w*.5+.5)*uRes;
+  vW=g.w;vWs=q.w;vY=r.y;vH=px;vSd=sd;
 }`;
   const PEOPLE_FS = COMMON + /* glsl */`
 uniform sampler2D uCast,uDepth,uMist;uniform vec2 uRes;uniform float uDraw,uPx,uShade;
-in vec2 vT;in float vWs;in float vUp;flat in float vW;flat in float vY;flat in float vH;flat in float vSd;flat in vec2 vFoot;out vec4 o;
+in vec2 vT;in float vWs;in float vUp;flat in float vW;flat in float vY;flat in float vH;flat in float vSd;out vec4 o;
 void main(){vec4 c=texture(uCast,vT);
   if(uShade>0.){float d=lin(texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r);if(c.g<.4||abs(vWs-d)>.5+d*.02)discard;
     vec2 q=gl_FragCoord.xy/uPx;float st=n2(vec2((q.x*.3+q.y)/1.7,(q.x-q.y*.3)/44.),4); /* a few quick slanting strokes */

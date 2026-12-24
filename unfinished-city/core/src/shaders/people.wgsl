@@ -41,6 +41,15 @@ fn person(vertex: u32, g: u32, shade: bool) -> Person {
     let there = fract(frame.time * speed / (2.0 * far) + luck);
     r += vec3f(sin(a.w), room.y, cos(a.w)) * (abs(there * 2.0 - 1.0) * far - far * 0.5);
   }
+  let middle = frame.view * vec4f(r + vec3f(0.0, tall * 0.5, 0.0), 1.0);
+  if !shade && middle.w > NEAR {
+    // half of them has to be in the picture, or six pixels: what is left of anyone else beyond the border would be no more than a blot
+    let at = place_on_page(middle);
+    let reach = max(vec2f(0.15, 0.5) * px - 6.0, vec2f(0.0)) * frame.px;
+    if outside(at - reach, at + reach) {
+      return nobody;
+    }
+  }
   let ahead = normalize(vec3f(r.x, 0.0, r.z));
   let side = vec3f(-ahead.z, 0.0, ahead.x);
   let c = card(vertex);
@@ -63,7 +72,6 @@ fn person(vertex: u32, g: u32, shade: bool) -> Person {
   let mid_step = select(0.0, 1.0, walks && sin(stride) >= 0.0);
   let x = select(c.x, 1.0 - c.x, fract(luck * 17.0) > 0.5 && !large);
   let uv = select(vec2f((k + mix(0.5, x, 0.97)) / 8.0, (mid_step + 1.0 - c.y) * 0.25), vec2f((k - 8.0 + x) / 4.0, (2.0 - c.y) * 0.5), large);
-  let middle = frame.view * vec4f(r + vec3f(0.0, tall * 0.5, 0.0), 1.0);
   return Person(to_picture(vec4f(q.xyz / q.w, 1.0)), uv, q.w, c.y, vec4f(middle.w, r.y, px, luck));
 }
 @vertex

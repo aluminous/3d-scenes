@@ -17,7 +17,7 @@ const FIRST = () => {
   window.scene = {
     names: sheets.map((s) => s.name),
     /* `scale` is how large it is drawn, up to 1; `detail` runs from 1, everything, to 2, fewest small things.
-       How slow the page has been until now no longer counts. */
+       Slow pictures up to now no longer count towards the flip-book, which the page would otherwise turn to by itself. */
     fine(scale, detail) {
       Object.assign(Q, { scale, cap: scale, slow: 0 }); Q.dt.length = 0;
       E.lod = detail; E.resize(fit.w * density * scale, fit.h * density * scale, density * scale * fit.unit);

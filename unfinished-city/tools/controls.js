@@ -164,7 +164,7 @@ const CHECKS = {
     }
   },
 
-  async mishaps({ page, ok, until, drawn, tap, wait }, port) {
+  async mishaps({ page, ok, state, until, drawn, tap, wait }, port) {
     await drawn();
     /* looks at the canvas after every frame of the page's own */
     await page.evaluate(() => {
@@ -180,10 +180,11 @@ const CHECKS = {
     const { all, blank, sizes } = await page.evaluate(() => { frames_.enough = true; return { ...frames_, sizes: frames_.sizes.size }; });
     ok('changing size it is never blank', !blank && sizes > 3, `${blank} of ${all} frames, ${sizes} sizes`);
     if (!port) return;
-    await tap('next'); await tap('night'); const at = (await until((s) => s.sheet === s.next)).sheet;
+    await tap('next'); await tap('night'); await until((s) => s.sheet === s.next); await tap('fly'); await wait(900); const was = await state();
     const lose = () => page.evaluate(() => { const { board } = window.city; window.device.destroy(); return new Promise((done) => { const wait = () => (window.city.board && window.city.board !== board) || !document.getElementById('note').hidden ? done(document.getElementById('note').hidden) : setTimeout(wait, 50); wait(); }); });
-    const back = await lose(), now = await page.evaluate(() => ({ sheet: window.city.board.sheet, night: window.city.board.night }));
-    ok('it draws on after losing the graphics card', back && now.sheet === at && now.night, `sheet ${at}, then ${now.sheet}`);
+    const back = await lose(), now = await page.evaluate(() => { const { board } = window.city, { sheet, night, flies } = board; return { sheet, night, flies, ...JSON.parse(board.state()) }; });
+    ok('it draws on after losing the graphics card', back && now.sheet === was.sheet && now.night, `sheet ${was.sheet}, then ${now.sheet}`);
+    const far = now.free ? apart(now.free, was.me) : Infinity; ok('from where it had flown to', now.flies && far < 400, `${far.toFixed(0)} m on`);
     ok('and says so when it happens again at once', !(await lose()));
   },
 

@@ -120,5 +120,15 @@ fn to_picture(p: vec4f) -> vec4f {
 fn bare(at: vec2f, reach: f32) -> bool {
   return any(at < frame.room.xy - reach) || any(at > frame.room.zw + reach);
 }
+/// Only what crosses the border may run on past it. Does what reaches from here to there lie wholly beyond?
+fn outside(lo: vec2f, hi: vec2f) -> bool {
+  let least = frame.margin.xy * frame.px;
+  let most = frame.size - frame.margin.zw * frame.px;
+  return frame.margin.x > 0.0 && (any(hi < least) || any(lo > most));
+}
+/// Where something that `frame.view` has turned lies on the page, in pixels.
+fn place_on_page(p: vec4f) -> vec2f {
+  return (p.xy / p.w * 0.5 + 0.5) * frame.size;
+}
 /// Nowhere on the page.
 const NOWHERE = vec4f(2.0, 2.0, 2.0, 1.0);

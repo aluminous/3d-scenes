@@ -55,7 +55,8 @@
         const i = k & 1, j = k & 2, l = k & 4, q = 1 / ((i ? fx : ex) + (j ? fy : ey) + (l ? fz : ez)), u = ((i ? bx : ax) + (j ? by : ay) + (l ? bz : az)) * q, v = ((i ? dx : cx) + (j ? dy : cy) + (l ? dz : cz)) * q;
         if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
       }
-      /* a part of it that was off the page may have come into view */
+      /* a part of it that was off the page may have come into view. What stood before it may have ended just beyond the edge as well; that would cost
+         more to follow up than the few pixels it is ever seen in are worth */
       const come = this.come, most = (4 - this.turned) * edge; if ((u0 < -1 && come[0] > most) || (v0 < -1 && come[1] > most) || (u1 > 1 && come[2] > most) || (v1 > 1 && come[3] > most)) return false;
       const w_ = this.w, h_ = this.h, sx = this.W / 2, sy = this.H / 2, code = this.code, c = Math.log2(edge) * OCT;
       let a = Math.floor(((u0 + 1) * sx - 3) / TILE), b = Math.floor(((u1 + 1) * sx + 3) / TILE), y = Math.floor(((v0 + 1) * sy - 3) / TILE), e = Math.floor(((v1 + 1) * sy + 3) / TILE);

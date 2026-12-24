@@ -92,9 +92,9 @@ impl Veil {
     pub fn hides(&self, lo: V3, hi: V3) -> bool {
         let m = &self.view.m;
         let along = self.view.along();
-        let nearest: f64 = (0..3).map(|x| along[x] * if along[x] > 0.0 { lo[x] } else { hi[x] }).sum();
-        let nearest = nearest * (0.994 - 1.5 * self.view.fine) - 0.7;
-        if nearest.is_nan() || nearest <= 1.0 {
+        let edge: f64 = (0..3).map(|x| along[x] * if along[x] > 0.0 { lo[x] } else { hi[x] }).sum();
+        let edge = edge * (0.994 - 1.5 * self.view.fine) - 0.7;
+        if edge.is_nan() || edge <= 1.0 {
             return false;
         }
         // where its eight corners are on the page
@@ -109,19 +109,20 @@ impl Veil {
                 to[i] = to[i].max(p);
             }
         }
-        // a part of it that was off the page may have come into view
+        // a part of it that was off the page may have come into view. What stood before it may have ended just beyond the edge as well; that would
+        // cost more to follow up than the few pixels it is ever seen in are worth
         let beyond = [from[0] < -1.0, from[1] < -1.0, to[0] > 1.0, to[1] > 1.0];
-        let most = (4.0 - self.turned) * nearest;
-        if beyond.into_iter().zip(self.come).any(|(beyond, come)| beyond && come > most) {
+        let little = (4.0 - self.turned) * edge;
+        if beyond.into_iter().zip(self.come).any(|(beyond, come)| beyond && come > little) {
             return false;
         }
         let square = |i: usize, p: f64, more: f64| ((p + 1.0) * self.view.size[i] / 2.0 + more) / SQUARE as f64;
         let least = |i: usize| square(i, from[i], -3.0).max(0.0) as usize;
         let most = |i: usize, n: usize| (square(i, to[i], 3.0).floor() + 1.0).clamp(0.0, n as f64) as usize;
-        let (columns, nearest) = (least(0)..most(0, self.w), nearest.log2() * OCTAVE);
+        let (columns, edge) = (least(0)..most(0, self.w), edge.log2() * OCTAVE);
         (least(1)..most(1, self.h)).all(|y| {
             let row = &self.now[y * self.w..][..self.w];
-            row.get(columns.clone()).is_none_or(|r| r.iter().all(|far| (*far as f64) < nearest))
+            row.get(columns.clone()).is_none_or(|r| r.iter().all(|far| (*far as f64) < edge))
         })
     }
 

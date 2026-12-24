@@ -178,7 +178,8 @@
     requestAnimationFrame(loop); if (document.hidden) { last = now; return; }
     if (S.flip) { const k = Math.floor(now / 83.4); if (k === S.tick) return; S.tick = k; }
     if (touch && now - last < 10.5) return; /* sixty a second is plenty in the hand, and keeps it cool */
-    const ms = now - last; last = now; step(Math.min(ms, 120) / 1000); if (fit.fresh) { fit.fresh = false; resize(); } if (still()) { Q.dt.length = 0; return; }
+    const ms = Math.max(now - last, 0); last = now; /* the first frame may date from while the city was being built */
+    step(Math.min(ms, 120) / 1000); if (fit.fresh) { fit.fresh = false; resize(); } if (still()) { Q.dt.length = 0; return; }
     pace(ms); paint();
   }
 

@@ -78,16 +78,10 @@ fn track(a: vec3f, b: vec3f, marks: vec4u) -> Track {
   if feature(marks) < 5.0 * frame.spare * frame.fine * closest {
     return NO_TRACK;
   }
-  let start = (ca.xy / ca.w * 0.5 + 0.5) * frame.size;
-  let end = (cb.xy / cb.w * 0.5 + 0.5) * frame.size;
+  let start = place_on_page(ca);
+  let end = place_on_page(cb);
   let len = length(end - start);
-  if len < 0.35 * frame.px {
-    return NO_TRACK;
-  }
-  // only what crosses the border may run on past it
-  let low = frame.margin.xy * frame.px;
-  let high = frame.size - frame.margin.zw * frame.px;
-  if frame.margin.x > 0.0 && (any(max(start, end) < low) || any(min(start, end) > high)) {
+  if len < 0.35 * frame.px || outside(min(start, end), max(start, end)) {
     return NO_TRACK;
   }
 
