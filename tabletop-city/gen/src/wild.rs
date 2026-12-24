@@ -1,6 +1,8 @@
-//! Open country, and the last touches to a finished place: ground beside streets, clear views, balloons.
+//! Open country, and the last touches to a finished place: trees in the way, ground beside streets, clear views,
+//! balloons.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use crate::cells::{Bounds, Cells};
 use crate::lay::TOWN;
@@ -46,6 +48,47 @@ fn free(cx: &Ctx, x: f64, z: f64) -> bool {
     cx.hway.dist(x, z) > 18.0
         && cx.rail.dist(x, z) > 11.0
         && !cx.keep.borrow().iter().any(|k| hypot(k.x - x, k.z - z) < k.r)
+}
+
+/// Takes out the trees that stand on a road or in a house. Rows beside a street run on across roads that meet it at a
+/// slant, and neither they nor the woods know what else is built. Trees on quays and lots, numbers `placed`, stay. But
+/// no tree at all may be in the way of a cable car.
+pub fn clear_trees(city: &mut City, placed: Range<usize>) {
+    step!("clearTrees");
+    const SIDE: f64 = 48.0;
+    // how far to both sides a tree can reach into the way of a cabin
+    const REACH: f64 = 14.0;
+    let City { trees, tops, streets, cables, .. } = city;
+    let strip = |a: P3, b: P3, w: f64| Bounds::of([[a[0], a[2]], [b[0], b[2]]]).grown(w);
+    let steps: Vec<_> = streets.iter().flat_map(|s| s.p.windows(2).map(move |w| (s, w[0], w[1]))).collect();
+    let roads = Cells::new(SIDE, &steps.iter().map(|(s, a, b)| strip(*a, *b, s.w)).collect::<Vec<_>>());
+    let spans: Vec<_> = cables.iter().flat_map(|c| c.path.p.windows(2)).map(|w| (w[0], w[1])).collect();
+    let ropes = Cells::new(SIDE, &spans.iter().map(|(a, b)| strip(*a, *b, REACH)).collect::<Vec<_>>());
+    let houses = Cells::new(SIDE, &tops.iter().map(|t| Bounds::of(t.p.iter().copied())).collect::<Vec<_>>());
+    let on_road = |t: &Tree| {
+        roads.at(t.x, t.z).map(|i| steps[i]).any(|(s, a, b)| {
+            let (k, off) = closest([a[0], a[2]], [b[0], b[2]], [t.x, t.z]);
+            let d = hypot(off[0], off[1]);
+            // the middle of an avenue is green
+            d < s.w - 0.5 && !(s.av && d < 2.0) && (lerp(a[1], b[1], k) - t.y()).abs() < 4.0
+        })
+    };
+    let in_house = |t: &Tree| {
+        let mut around = houses.at(t.x, t.z).map(|i| &tops[i]);
+        around.any(|h| h.y > t.y() + 2.0 && h.base.unwrap_or(-1e9) < t.y() + 3.0 && inside_any(&h.p, t.x, t.z))
+    };
+    let brushed = |t: &Tree| {
+        ropes.at(t.x, t.z).map(|i| spans[i]).any(|(a, b)| {
+            let (k, off) = closest([a[0], a[2]], [b[0], b[2]], [t.x, t.z]);
+            // cabins hang up to 9 m below the rope; conifers are the tallest trees
+            hypot(off[0], off[1]) < 2.0 + 4.0 * t.s && t.y() + 12.0 * t.s > lerp(a[1], b[1], k) - 9.0
+        })
+    };
+    let mut number = 0..;
+    trees.retain(|t| {
+        let placed = number.next().is_some_and(|i| placed.contains(&i));
+        !brushed(t) && (placed || !(on_road(t) || in_house(t)))
+    });
 }
 
 /// Points on each side of the ground raster, and how many spots along each side of its squares are looked at.

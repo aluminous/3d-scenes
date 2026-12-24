@@ -61,8 +61,9 @@ impl Crossing {
         let (a, b) = (wide(self.p[leg]), wide(self.p[leg + 1]));
         let y = match zebra {
             Some(q) if leg == 1 && self.cell.is_some() => q.y + 0.05,
-            _ if leg == 1 && f < 0.5 => a[1],
-            _ => b[1],
+            Some(_) if leg == 1 && f < 0.5 => a[1],
+            Some(_) if leg == 1 => b[1],
+            _ => lerp(a[1], b[1], f),
         };
         [lerp(a[0], b[0], f), y, lerp(a[2], b[2], f)]
     }

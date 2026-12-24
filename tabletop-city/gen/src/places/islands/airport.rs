@@ -371,7 +371,6 @@ fn control_tower(city: &mut City, f: &Axes) {
     b.lathe(c, &[[9.8, 60.3], [10.0, 61.4], [6.0, 62.6], [5.6, 66.0], [0.3, 67.0]], 20, &FRAME);
     b.beam(up(c, 66.0), up(c, 80.0), 0.5, &FRAME);
     b.cuboid(c, f.u, 26.0, 18.0, 0.4, 7.0, &STONE.layer(layer::RIBBON).seed(3.0));
-    city.beacons.push(up(c, 80.0));
     city.top(ngon(c, 8.0, 8.0, 10), 60.0);
 }
 /// The open car park beside the terminal, and trees along the rest of the quay.

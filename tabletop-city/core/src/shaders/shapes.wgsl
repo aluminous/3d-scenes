@@ -66,7 +66,7 @@ fn heading(at: Thing) -> mat3x3f {
     return mat3x3f(ahead, cross(right, ahead), right);
 }
 fn thing(at: Thing, pos: vec3f, lamp: u32) -> vec3f {
-    // the beam in front of headlights is only there when the lights are on
+    // only taxis have the sign
     let size = at.place.w * select(1., 0., lamp == 9u && floor(at.state.w + .5) < 7.5);
     return at.place.xyz + heading(at) * pos * size;
 }

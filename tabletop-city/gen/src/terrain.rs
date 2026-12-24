@@ -162,3 +162,35 @@ fn fade_out(cx: &Ctx, ground: &mut Field, mut off: Vec<Option<f32>>) {
         }
     }
 }
+/// Where the level ground of a block blends into the slopes, the shelf of a mountain road stays as it is, except beside
+/// houses. The woods stand there already; they rise and sink with the ground.
+pub fn keep_shelves(city: &mut City, cx: &mut Ctx) {
+    step!("keepShelves");
+    let Some(land) = &cx.land else { return };
+    // the squares of the raster under a house reach this far out
+    const AROUND: f64 = 23.0;
+    let taken = |x: f64, z: f64| cx.keep.borrow().iter().any(|c| hypot(x - c.x, z - c.z) < c.r + AROUND);
+    let shelf = |k: usize| {
+        let [x, z] = land.ground.spot(k);
+        let firm = cx.place.firm(x, z);
+        if firm == 1.0 || cx.built.a[k] != 0.0 || land.drop[k] > 0 {
+            return None;
+        }
+        let d = cx.d.at(x, z);
+        let cut = d >= 90.0 && cx.blends(x, z) && !taken(x, z);
+        cut.then(|| (k, lerp(cx.place.hill(x, z, d), land.ground.a[k] as f64, firm) as f32))
+    };
+    let shelves: Vec<(usize, f32)> = (0..N * N).filter_map(shelf).collect();
+    if shelves.is_empty() {
+        return;
+    }
+    let before: Vec<f64> = city.trees.iter().map(|t| cx.ground(t.x, t.z)).collect();
+    if let Some(land) = &mut cx.land {
+        shelves.into_iter().for_each(|(k, h)| land.ground.a[k] = h);
+    }
+    for (t, before) in city.trees.iter_mut().zip(before) {
+        if let Some(y) = &mut t.y {
+            *y += cx.ground(t.x, t.z) - before;
+        }
+    }
+}

@@ -91,6 +91,12 @@ fn course(a: P3, b: P3) -> Option<P2> {
     let l = hypot(x, z);
     (l >= 1.5).then(|| [x / l, z / l])
 }
+/// How far from the middle of a line a group likes to walk. Larger groups keep closer to it, or some of them would walk
+/// in the walls of the houses.
+fn aside(group: usize, off: f32, line: &Line) -> f64 {
+    let more = GROUPS[group].wide - GROUPS[ALONE].wide;
+    (line.half as f64 - more).max(0.0) * off as f64
+}
 /// The direction in which somebody goes on along a line that a gate leads to: away from the end of the line, or where
 /// it takes the smaller turn. `along` tells how well the course so far agrees with the direction of the line.
 fn onwards(there: &Line, gate: &Gate, along: f64, rng: &mut Rng) -> i8 {
@@ -131,7 +137,7 @@ impl Walker {
         if group == WITH_DOG && here.kind == WalkKind::Block && rng.chance(0.6) {
             group = ALONE;
         }
-        let lat = (dir as f64 * here.half as f64 * off as f64) as f32;
+        let lat = (dir as f64 * aside(group, off, here)) as f32;
         let mut piece = 0;
         let spot = here.spot(s as f64, lat as f64, &mut piece);
         let mut new = Self {
@@ -221,7 +227,7 @@ impl Walker {
         }
         let (line, gates) = (&town.lines[self.line], &town.ways.w[self.line].gates);
         let (m, dir) = (self.pace as f64 * dt, self.dir as f64);
-        let want = dir * line.half as f64 * self.off as f64;
+        let want = dir * aside(self.group, self.off, line);
         let aside = line.dodge(self.s as f64, dir, want, GROUPS[self.group].wide) - self.lat as f64;
         self.lat = (self.lat as f64 + clamp(aside, -m * 0.8, m * 0.8)) as f32;
         self.s = (self.s as f64 + dir * m) as f32;
@@ -293,16 +299,23 @@ impl Walker {
         };
         let [hx, hz] = wide(middle.h);
         let dir = onwards(there, gate, hx * cx + hz * cz, town.rng);
-        let end = wide(there.spot(gate.ts, dir as f64 * there.half as f64 * self.off as f64, &mut 0).p);
+        let end = wide(there.spot(gate.ts, dir as f64 * aside(self.group, self.off, there), &mut 0).p);
         let (kerb, far) = match zebra {
             Some(q) => {
-                // people use the whole width of a zebra crossing and wait somewhere behind the kerb; lanes have no kerb
+                // people use the whole width of a zebra crossing and wait somewhere behind the kerb; on lanes and bridges
+                // they walk on the road itself
                 let lat = (0.12 + 0.88 * self.off as f64) * (q.deep - 0.4);
-                let back = |line: &Line| q.half + if line.kind == WalkKind::Lane { -0.95 } else { 0.4 };
-                let more = if here.kind == WalkKind::Lane { 0.0 } else { town.rng.next() * 1.5 };
+                let on_road = |line: &Line| matches!(line.kind, WalkKind::Lane | WalkKind::Deck);
+                let back = |line: &Line| q.half + if on_road(line) { -0.95 } else { 0.4 };
+                let more = if on_road(here) { 0.0 } else { town.rng.next() * 1.5 };
                 let (before, beyond) = (back(here) + more, back(there));
                 let (x, z) = (q.x - cz * lat, q.z + cx * lat);
-                ([x - cx * before, from[1], z - cz * before], [x + cx * beyond, end[1], z + cz * beyond])
+                // bridges come down to the road
+                let height = |line: &Line, y: f64| if line.kind == WalkKind::Deck { q.y + 0.05 } else { y };
+                (
+                    [x - cx * before, height(here, from[1]), z - cz * before],
+                    [x + cx * beyond, height(there, end[1]), z + cz * beyond],
+                )
             }
             None => (from, end),
         };
@@ -377,7 +390,7 @@ impl Walker {
         self.s = gate.ts as f32;
         self.piece = 0;
         self.dir = way.dir;
-        self.lat = (self.dir as f64 * there.half as f64 * self.off as f64) as f32;
+        self.lat = (self.dir as f64 * aside(self.group, self.off, there)) as f32;
         self.back = Some(gate.mate);
         self.until = (town.traffic.time + 30.0) as f32;
         self.aim(there, &town.ways.w[gate.to].gates, self.s as f64);
@@ -405,17 +418,27 @@ impl Walker {
         let l = hypot(dx, dz);
         let v = l / tick.dt;
 
-        let h = wide(self.h);
-        let (to, slowly) = match outlook {
-            Some(to) if v < 0.25 => (to, 0.4),
-            _ if v > 0.2 => ([dx / l, dz / l], 1.0),
-            _ => (h, 0.0),
-        };
-        self.h = narrow([0, 1].map(|i| h[i] + (to[i] - h[i]) * tick.heading * slowly));
+        match outlook {
+            Some(to) if v < 0.25 => self.turn_to(to, tick.heading * 0.4),
+            _ if v > 0.2 => self.turn_to([dx / l, dz / l], tick.heading),
+            _ => {}
+        }
         self.phase = (self.phase as f64 + l * 4.05 / self.size as f64) as f32;
         if self.phase > 1000.0 {
             self.phase = (self.phase as f64 - TURNS * TAU) as f32;
         }
         self.gait = (self.gait as f64 + ((v / USUAL).min(1.25) - self.gait as f64) * tick.heading) as f32;
+    }
+    /// Covers a part of the turn towards a direction. An about-turn goes by way of the side, or those who walk beside
+    /// the first would change places at once.
+    fn turn_to(&mut self, mut to: P2, part: f64) {
+        let [hx, hz] = wide(self.h);
+        if hx * to[0] + hz * to[1] < 0.0 {
+            let k = if hx * to[1] - hz * to[0] < 0.0 { -1.0 } else { 1.0 };
+            to = [-hz * k, hx * k];
+        }
+        let (x, z) = (hx + (to[0] - hx) * part, hz + (to[1] - hz) * part);
+        let l = or1(hypot(x, z));
+        self.h = narrow([x / l, z / l]);
     }
 }

@@ -233,7 +233,8 @@ mod tests {
         let mut at = 0;
         let names = ["River", "Harbour", "Hills", "Islands", "Canals", "Mountains", "City", "Paper", "Realistic"];
         for name in names.into_iter().chain(["From afar", "Another each time", "Round trip", "Miniature"]) {
-            at += json[at..].find(&format!("\"{name}\"")).unwrap_or_else(|| panic!("{name} is missing or out of order"));
+            at +=
+                json[at..].find(&format!("\"{name}\"")).unwrap_or_else(|| panic!("{name} is missing or out of order"));
         }
     }
     #[test]

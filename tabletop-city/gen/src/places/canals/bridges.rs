@@ -25,6 +25,8 @@ pub fn canal_bridge(city: &mut City, a: P2, b: P2, w: f64, draw: bool) {
     }
 }
 const PIECES: usize = 24;
+/// How far a deck reaches back over the bank that it starts from: that may be curved, the end of the deck is straight.
+const OVERLAP: f64 = 0.6;
 fn paving() -> Mat {
     mat(layer::PAVERS, [176.0, 140.0, 118.0]).tone(236.0)
 }
@@ -63,6 +65,7 @@ fn humpback(b: &mut Builder, f: &Axes, len: f64, w: f64, sea: f64) {
             b.face(&vault, [0.0, -1.0, 0.0], &dark);
         }
     }
+    b.cap(&f.rect(-OVERLAP, 0.0, -s, s), deck(0.0), &paving());
     let at = |i: usize| i as f64 / PIECES as f64 * len;
     let path = Path::new((0..=PIECES).map(|i| f.up(at(i), 0.0, deck(at(i)))).collect());
     for k in [-1.0, 1.0] {
@@ -78,7 +81,7 @@ fn humpback(b: &mut Builder, f: &Axes, len: f64, w: f64, sea: f64) {
 }
 fn drawbridge(b: &mut Builder, f: &Axes, len: f64, w: f64, sea: f64) {
     let white = plain([244.0, 245.0, 243.0]).tone(254.0);
-    let (rect, timber) = (f.rect(0.0, len, -w / 2.0, w / 2.0), plain([232.0, 232.0, 228.0]).tone(250.0));
+    let (rect, timber) = (f.rect(-OVERLAP, len, -w / 2.0, w / 2.0), plain([232.0, 232.0, 228.0]).tone(250.0));
     b.prism_top(&rect, -0.5, 0.12, &timber, &paving());
     b.under(&rect, -0.5, &timber);
     for x in [len * 0.3, len * 0.7] {

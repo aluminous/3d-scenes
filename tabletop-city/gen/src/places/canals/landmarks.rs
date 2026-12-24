@@ -178,11 +178,13 @@ pub fn market(city: &mut City, _: &Ctx, plot: &Plot) {
     let (w, d, back) = (b.w * 0.9, (b.d * 0.3).min(24.0), -b.d * 0.5);
     town_hall(city, &Axes::new(f.at(0.0, back + d * 0.62), b.u), w, d);
     let edge = scale_poly(plot.p, 0.9);
+    // short enough not to reach into the next one of the row
+    let fit = ((w / 9.4 - 0.5) / 6.4).min(1.0);
     for i in 0..9 {
         for j in 0..4 {
             let p = f.at((i as f64 - 4.0) * w / 9.4, back + d * 1.24 + 9.0 + j as f64 * 10.5);
             if inside_poly(&edge, p[0], p[1]) && !city.rng.chance(0.14) {
-                stall(city, &Axes::new(p, b.u));
+                stall(city, &Axes::new(p, b.u), fit);
             }
         }
     }
@@ -224,8 +226,8 @@ fn town_hall(city: &mut City, f: &Axes, w: f64, d: f64) {
     city.top(hall, 26.0);
     city.top(tower, 60.0);
 }
-/// A market stall under a striped cloth.
-fn stall(city: &mut City, f: &Axes) {
+/// A market stall under a striped cloth, 6.4 m long at `fit` 1.
+fn stall(city: &mut City, f: &Axes, fit: f64) {
     /// height of the lower edges of the cloth
     const EAVES: f64 = 2.6;
     const CLOTH: [Mat; 4] = [
@@ -235,16 +237,16 @@ fn stall(city: &mut City, f: &Axes) {
         plain([70.0, 130.0, 96.0]).tone(246.0),
     ];
     let (cloth, white, b) = (city.rng.pick(&CLOTH), plain([244.0, 242.0, 236.0]).tone(254.0), &mut city.b);
-    b.cuboid(f.o, f.u, 5.4, 2.4, 0.45, 1.3, &plain([176.0, 142.0, 98.0]));
+    b.cuboid(f.o, f.u, 5.4 * fit, 2.4, 0.45, 1.3, &plain([176.0, 142.0, 98.0]));
     for i in 0..5 {
-        let (a0, a1) = (-3.2 + i as f64 * 1.28, -1.92 + i as f64 * 1.28);
+        let (a0, a1) = (fit * (-3.2 + i as f64 * 1.28), fit * (-1.92 + i as f64 * 1.28));
         for side in [-2.3, 2.3] {
             let strip =
                 [f.up(a0, 0.0, EAVES + 1.0), f.up(a1, 0.0, EAVES + 1.0), f.up(a1, side, EAVES), f.up(a0, side, EAVES)];
             b.face(&strip, [0.0, 1.0, 0.0], if i % 2 == 1 { &white } else { &cloth });
         }
     }
-    for a in [-3.0, 3.0] {
+    for a in [-3.0 * fit, 3.0 * fit] {
         for side in [-2.0, 2.0] {
             b.beam(f.up(a, side, 0.45), f.up(a, side, EAVES + 0.1), 0.14, &white);
         }

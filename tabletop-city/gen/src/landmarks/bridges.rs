@@ -74,8 +74,9 @@ impl Works<'_> {
         let (deck, w) = (&*self.plan.deck, self.plan.w);
         self.b.sweep(deck, &[[-w, -1.6], [w, -1.6], [w, -0.02], [-w, -0.02]], &self.stone);
         let asphalt = mat(layer::ASPHALT, tint::ASPHALT).seed(round(w - 0.5)).tone(210.0);
+        // as wide as the slab, whose light edge would else lie across the road along the bank
         let mut road = |kind: u8, from: usize, to: usize| {
-            self.b.ribbon_part(deck, 2.0 * w - 1.0, 0.0, &asphalt.kind(kind), 0.0, from, to);
+            self.b.ribbon_part(deck, 2.0 * w, 0.0, &asphalt.kind(kind), 0.0, from, to);
         };
         let n = deck.p.len() - 1;
         if !self.plan.for_cars() {
@@ -88,17 +89,21 @@ impl Works<'_> {
         road(if w > 8.5 { kind::AVENUE } else { kind::STREET }, end, n - end);
         road(kind::NONE, n - end, n);
     }
-    /// Kerbs and railings on both sides, between the junctions at the ends.
+    /// Pavements and railings on both sides, between the junctions at the ends. Small bridges have only a kerb.
     fn railings(&mut self) {
         let BridgePlan { ref deck, w, posts, .. } = *self.plan;
         let l = deck.len;
         let end = if self.plan.for_cars() { bridge_end(l) } else { 0.0 };
         let side = if end > 0.0 { Rc::new(shortened(deck, end)) } else { deck.clone() };
+        let pavement = if self.plan.for_cars() { 2.4 } else { 1.2 };
         for s in [-1.0, 1.0] {
-            let edge = s * w;
-            let kerb = [[edge - 1.2, 0.0], [edge + 0.2, 0.0], [edge + 0.2, 0.35], [edge - 1.2, 0.35]];
-            self.b.sweep(&side, &kerb, &self.stone);
-            self.b.sweep(&side, &[[edge, 1.3], [edge + 0.25, 1.3], [edge + 0.25, 1.6], [edge, 1.6]], &self.steel);
+            // from a to b metres beside the middle, between two heights
+            let mut strip = |a: f64, b: f64, [y0, y1]: P2, m: &Mat| {
+                let [x0, x1] = if s < 0.0 { [-b, -a] } else { [a, b] };
+                self.b.sweep(&side, &[[x0, y0], [x1, y0], [x1, y1], [x0, y1]], m);
+            };
+            strip(w - pavement, w + 0.2, [0.0, 0.35], &self.stone);
+            strip(w, w + 0.25, [1.3, 1.6], &self.steel);
             for i in 0..=posts {
                 let t = i as f64 / posts as f64;
                 if t * l < end || t * l > l - end {

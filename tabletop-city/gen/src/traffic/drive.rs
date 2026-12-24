@@ -222,7 +222,8 @@ impl Traffic {
         add(&mut trail.lat_t, TICK);
         me.v = e as f32;
         me.s = (here.x + m) as f32;
-        me.brake = a < -0.7 || (e < 0.4 && gap < 6.0);
+        // once lit, brake lights stay on until it is clearly over: they must not flicker
+        me.brake = if me.brake { a < -0.4 || (e < 0.8 && gap < 8.0) } else { a < -0.7 || (e < 0.4 && gap < 6.0) };
         e
     }
 
@@ -279,10 +280,9 @@ impl Traffic {
         if !track.lane || !held_up || !settled {
             return;
         }
-        let s = me.s as f64;
         for (u, side) in [(track.left, 1.0), (track.right, -1.0)] {
             let Some(u) = u.get() else { continue };
-            let y = net.beside(t, s, u);
+            let y = net.beside(t, me.s as f64, u);
             let (behind, ahead) = self.around(u, y);
             let before = ahead.get().map_or(1e9, |o| self.vehicles[o].rear() - y);
             let after = behind.get().map_or(1e9, |o| y - l - self.vehicles[o].s as f64);

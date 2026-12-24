@@ -300,11 +300,13 @@ pub fn terrace(city: &mut City, o: &House) -> Option<f64> {
         let top = o.h * (k + 1.0) / n;
         city.b.walls(&p, y, top, &m);
         let roof = if !last && city.rng.chance(0.7) { green } else { o.roof };
-        city.b.roof_with(&p, top, &m, &roof, 1.0, 0.6);
+        // the middle of the strip that the next storeys leave free
+        let a = full * (0.5 - (k + 0.5) / n * 0.72);
+        let free = if last { p.clone() } else { rect_poly(o.axes().at(-s * a, 0.0), r.u, full * 0.72 / n, r.d * 0.94) };
+        city.b.roof_with(&free, top, &m, &roof, 1.0, 0.6);
         if last {
             rooftop(city, o, &p, top, false);
         } else {
-            let a = full * (0.5 - (k + 0.5) / n * 0.72);
             for _ in 0..3 {
                 let b = city.rng.range(-0.38, 0.38) * r.d;
                 let q = o.axes().at(-s * a, b);
@@ -343,7 +345,8 @@ pub fn court(city: &mut City, o: &House) -> Option<f64> {
         }
         chimneys(b, rng, &ridge, top, &m, 5);
     } else {
-        b.ring(&p, &q, h, &o.roof);
+        // a little lower than the stone edge, which reaches over it
+        b.ring(&p, &q, h - 0.02, &o.roof);
     }
     city.g.cap(&q, 0.5, &city.mats.grass);
     let trees = clamp(round(poly_area(&q) / 70.0), 1.0, 9.0);

@@ -223,7 +223,8 @@ impl Shapes {
         }
         let base = self.corners(used.iter().map(|i| &b.v[*i as usize]));
         let shape = self.list(facets.iter().flat_map(|f| f.corners), base);
-        let starts = std::array::from_fn(|way| shape.indices.start + 3 * facets.partition_point(|f| f.way < way) as u32);
+        let starts =
+            std::array::from_fn(|way| shape.indices.start + 3 * facets.partition_point(|f| f.way < way) as u32);
         Some(Block { ball, base: shape.base, starts })
     }
 }

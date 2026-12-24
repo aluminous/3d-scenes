@@ -24,7 +24,12 @@ impl Pose {
         Self { t: v.target, az: v.az, el: v.el, d: v.dist }
     }
     fn toward(&self, o: &Pose, k: f64) -> Pose {
-        Pose { t: mix3(self.t, o.t, k), az: lerp(self.az, o.az, k), el: lerp(self.el, o.el, k), d: lerp(self.d, o.d, k) }
+        Pose {
+            t: mix3(self.t, o.t, k),
+            az: lerp(self.az, o.az, k),
+            el: lerp(self.el, o.el, k),
+            d: lerp(self.d, o.d, k),
+        }
     }
 }
 
@@ -149,11 +154,19 @@ impl Camera {
     }
     /// Upright pictures show a view from further away.
     fn stretch(&self) -> f64 {
-        if self.aspect < 0.8 { 1.25 } else { 1.0 }
+        if self.aspect < 0.8 {
+            1.25
+        } else {
+            1.0
+        }
     }
     /// How much further away than an overview says the camera is at the beginning.
     pub fn entrance(&self) -> f64 {
-        if self.aspect < 0.8 { 1.2 } else { 1.0 }
+        if self.aspect < 0.8 {
+            1.2
+        } else {
+            1.0
+        }
     }
     /// A long lens for close-ups, a wider one when the horizon comes into view.
     fn lens(&mut self) {

@@ -154,7 +154,9 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         times.sort_by(|a, b| a[1].total_cmp(&b[1]));
         let [told, all, _] = times[count / 2];
         let work = times.iter().map(|t| t[2]).sum::<f64>() / count as f64;
-        report += &format!(", {count} frames: {all:.1} ms each, {told:.1} ms of it before drawing, {work:.0} ms of work\n   ");
+        report += &format!(
+            ", {count} frames: {all:.1} ms each, {told:.1} ms of it before drawing, {work:.0} ms of work\n   "
+        );
         for (pass, ms) in parts {
             report += &format!(" {pass} {:.1}", ms / count as f64);
         }

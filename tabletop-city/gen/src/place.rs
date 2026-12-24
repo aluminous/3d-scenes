@@ -194,13 +194,21 @@ impl Near {
     }
 }
 
-/// A level spot in the relief.
+/// A level spot in the relief, r metres around x and z. Beyond that it blends into the slopes.
 #[derive(Clone, Copy, Debug)]
 pub struct Flat {
     pub x: f64,
     pub z: f64,
     pub r: f64,
     pub h: f64,
+}
+impl Flat {
+    /// So many times r from its middle the slopes are as they were.
+    const END: f64 = 1.8;
+    /// How many times r a spot is away from its middle.
+    fn off(&self, x: f64, z: f64) -> f64 {
+        hypot(x - self.x, z - self.z) / self.r
+    }
 }
 /// A circle where nothing else may be put.
 #[derive(Clone, Copy, Debug)]
@@ -317,11 +325,16 @@ impl Ctx {
         }
         for f in &self.flats {
             let q = hypot(x - f.x, z - f.z);
-            if q < f.r * 1.8 {
-                h = lerp(f.h, h, smooth(f.r, f.r * 1.8, q));
+            if q < f.r * Flat::END {
+                h = lerp(f.h, h, smooth(f.r, f.r * Flat::END, q));
             }
         }
         h
+    }
+    /// Whether a level spot blends into the slopes here.
+    pub fn blends(&self, x: f64, z: f64) -> bool {
+        let off = self.flats.iter().map(|f| f.off(x, z)).fold(f64::INFINITY, f64::min);
+        off > 1.0 && off < Flat::END
     }
     /// Height of the ground, streets included once they are laid.
     pub fn ground(&self, x: f64, z: f64) -> f64 {

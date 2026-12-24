@@ -310,7 +310,9 @@ impl Place for Canals {
         self.town.canal_boats(city);
         self.town.moat_boats(city);
         harbour_boats(city, cx);
-        sailing(city, cx, 22, [-1300.0, 560.0, 900.0, 960.0], &[[0.0, 440.0, 260.0]]);
+        // clear of the station's island and of the cruise ship
+        let quiet = [[0.0, 440.0, 260.0], [700.0, 1010.0, 120.0]];
+        sailing(city, cx, 22, [-1300.0, 560.0, 900.0, 960.0], &quiet);
         self.town.views(city);
     }
     fn wood(&self, x: f64, z: f64, _: f64, _: f64, _: f64) -> f64 {

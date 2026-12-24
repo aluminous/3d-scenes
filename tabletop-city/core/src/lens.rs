@@ -3,6 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use wgpu::*;
 
+use crate::code::{FLAT, RISE};
 use crate::gpu::*;
 
 /// Things for `shaders/lens/head.wgsl`; the order is that of the shader.
@@ -55,9 +56,8 @@ use Pic::*;
 
 impl Pic {
     /// Those that a canvas brings along.
-    const OWN: [Pic; 13] = [
-        Colour, Depth, Distances, Occlusion, Soft, Resolved, Half, Blurred, Smooth, Bloom, Aside, FarBloom, FarAside,
-    ];
+    const OWN: [Pic; 13] =
+        [Colour, Depth, Distances, Occlusion, Soft, Resolved, Half, Blurred, Smooth, Bloom, Aside, FarBloom, FarAside];
     /// So many pixels of the whole picture go into the width of one of these.
     fn part(self) -> u32 {
         match self {
@@ -168,7 +168,7 @@ impl Lens {
             let last = step.paints == Finished;
             let pipeline = gpu.pipeline(&Look {
                 label: step.label,
-                module: &gpu.module(step.label, &[head, &step.source.replace("DEPTH", depth)]),
+                module: &gpu.module(step.label, &[RISE, FLAT, head, &step.source.replace("DEPTH", depth)]),
                 vertex: if last { "vs_upright" } else { "vs" },
                 fragment: Some(step.entry),
                 layouts: &[&layout],

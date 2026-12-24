@@ -38,7 +38,7 @@ fn vs_leaf(c: Leaf, at: Placed) -> Point {
 fn bit(state: f32, value: f32) -> f32 {
     return rest(floor(state / value), 2.);
 }
-// How bright a lamp shines. Lamps of a vehicle: 6 brakes, 7 and 8 indicators, 9 headlights. From 10 on they
+// How bright a lamp shines. Lamps of a vehicle: 6 brakes, 7 and 8 indicators, 9 the sign of a taxi. From 10 on they
 // belong to signals: red, amber and green for cars, then stop and walk for people.
 fn lamp_light(lamp: f32, state: f32, rhythm: f32) -> f32 {
     let night = frame.night;

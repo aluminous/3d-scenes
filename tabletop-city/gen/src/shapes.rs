@@ -97,23 +97,6 @@ impl Buf {
             self.t(i0, i0 + 1 + (i + 1) % p.len() as u32, i0 + 1 + i);
         }
     }
-    /// A ribbon that lies on sloping ground.
-    pub fn drape_ribbon(&mut self, path: &Path, w: f64, gf: Slope, dy: f64, m: &Mat) {
-        let (p, i0) = (&path.p, self.n());
-        for i in 0..p.len() {
-            let (a, c) = (p[i.saturating_sub(1)], p[(i + 1).min(p.len() - 1)]);
-            let u = unit([a[0], a[2]], [c[0], c[2]]);
-            for s in [-1.0, 1.0] {
-                let (x, z) = (p[i][0] - u[1] * s * w / 2.0, p[i][2] + u[0] * s * w / 2.0);
-                self.v([x, gf(x, z) + dy, z], [0.0, 1.0, 0.0], [s * w / 2.0, path.s[i]], m);
-            }
-        }
-        for i in 0..p.len() as u32 - 1 {
-            let q = i0 + i * 2;
-            self.t(q, q + 1, q + 2);
-            self.t(q + 1, q + 3, q + 2);
-        }
-    }
 }
 /// The normal of sloping ground at a spot, measured over four metres.
 pub fn lean(gf: Slope, c: P2) -> P3 {

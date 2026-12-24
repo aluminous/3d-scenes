@@ -171,7 +171,6 @@ pub mod tint {
     pub const ASPHALT: Rgb = [92.0, 95.0, 100.0];
     pub const WALK: Rgb = [184.0, 180.0, 172.0];
     pub const GRASS: Rgb = [112.0, 128.0, 72.0];
-    pub const EARTH: Rgb = [170.0, 156.0, 128.0];
     pub const QUAY: Rgb = [172.0, 164.0, 150.0];
     pub const DECK: Rgb = [186.0, 186.0, 184.0];
     pub const STEEL: Rgb = [206.0, 210.0, 212.0];

@@ -7,6 +7,7 @@ use tabletop_gen::draw::*;
 use tabletop_gen::world::World;
 use wgpu::*;
 
+use crate::code::FRAME;
 use crate::forest::Forest;
 use crate::gpu::*;
 use crate::math::*;
@@ -56,7 +57,6 @@ fn copies<V>(attributes: &'static [VertexAttribute]) -> Slot {
 impl Looks {
     /// For the picture itself. `frame` and `around` are the layouts of the two groups of bindings.
     pub fn picture(gpu: &Gpu, frame: &BindGroupLayout, around: &BindGroupLayout, samples: u32) -> Self {
-        const FRAME: &str = include_str!("shaders/frame.wgsl");
         const SKY: &str = include_str!("shaders/sky.wgsl");
         const AROUND: &str = include_str!("shaders/around.wgsl");
         const SHAPES: &str = concat!(include_str!("shaders/shapes.wgsl"), include_str!("shaders/points.wgsl"));
@@ -106,11 +106,7 @@ impl Looks {
     }
     /// For the maps of shadows: depth only.
     pub fn shadows(gpu: &Gpu, frame: &BindGroupLayout) -> Self {
-        let parts = [
-            include_str!("shaders/frame.wgsl"),
-            include_str!("shaders/shapes.wgsl"),
-            include_str!("shaders/shadows.wgsl"),
-        ];
+        let parts = [FRAME, include_str!("shaders/shapes.wgsl"), include_str!("shaders/shadows.wgsl")];
         let module = gpu.module("shadows", &parts);
         let make = |label, vertex, buffers: &[Slot]| {
             gpu.pipeline(&Look {
@@ -337,7 +333,13 @@ impl Stage {
         pass.set_vertex_buffer(1, rest.slice(..));
     }
     /// Near ones first: they hide much of the others, which then need no painting.
-    fn blocks(&self, pass: &mut RenderPass, look: &RenderPipeline, view: &View, blocks: &mut dyn Iterator<Item = &Block>) {
+    fn blocks(
+        &self,
+        pass: &mut RenderPass,
+        look: &RenderPipeline,
+        view: &View,
+        blocks: &mut dyn Iterator<Item = &Block>,
+    ) {
         let blocks = blocks.filter(|b| view.seen.meets(b.ball.p, b.ball.r));
         let mut blocks: Vec<_> = blocks.map(|b| (length(sub(b.ball.p, view.eye)), b)).collect();
         blocks.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -346,7 +348,13 @@ impl Stage {
         pass.set_pipeline(look);
         blocks.iter().for_each(|(_, b)| b.draw(pass, eye));
     }
-    fn crews(&self, pass: &mut RenderPass, look: &RenderPipeline, places: &Buffer, crews: &mut dyn Iterator<Item = &Crew>) {
+    fn crews(
+        &self,
+        pass: &mut RenderPass,
+        look: &RenderPipeline,
+        places: &Buffer,
+        crews: &mut dyn Iterator<Item = &Crew>,
+    ) {
         pass.set_pipeline(look);
         pass.set_vertex_buffer(2, places.slice(..));
         for c in crews.filter(|c| !c.list.is_empty()) {

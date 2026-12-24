@@ -182,7 +182,12 @@ impl Crew<'_> {
         };
         let p = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0 + 0.01, (a[2] + b[2]) / 2.0];
         let h = std::array::from_fn(|i| (b[i] - a[i]) * k * turned);
-        self.add(kind, Prop { col: Some(col), ..Prop::new(p, h, 1.0) });
+        // in some bends the paving of a promenade reaches into the road
+        let ways = self.site.ways;
+        let near = ways.nearest([p[0], p[1] + 0.3, p[2]], 2.75, None);
+        if near.is_none_or(|n| n.d >= ways.w[n.w].w + 1.25) {
+            self.add(kind, Prop { col: Some(col), ..Prop::new(p, h, 1.0) });
+        }
     }
     /// Bus stops on the avenues, a little way after the junction.
     fn bus_stops(&mut self, road: &Stretch) {

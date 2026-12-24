@@ -1,4 +1,4 @@
-// What the passes behind the lens share. Each covers the whole picture; row 0 is the lowest until the last pass.
+// What the passes behind the lens share.
 
 struct Lens {
     // from the camera's space to the city
@@ -30,25 +30,11 @@ struct Lens {
 @group(0) @binding(0) var<uniform> lens: Lens;
 @group(0) @binding(1) var smooth_edge: sampler;
 
-struct Flat {
-    @builtin(position) at: vec4f,
-    @location(0) uv: vec2f,
-}
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> Flat {
-    let uv = vec2f(f32(i & 1u), f32(i >> 1u)) * 2.;
-    return Flat(vec4f(uv * 2. - 1., 0., 1.) * vec4f(1., -1., 1., 1.), uv);
-}
 // For the last pass: screens want their top row first.
 @vertex
 fn vs_upright(@builtin(vertex_index) i: u32) -> Flat {
     let uv = vec2f(f32(i & 1u), f32(i >> 1u)) * 2.;
     return Flat(vec4f(uv * 2. - 1., 0., 1.), uv);
-}
-
-fn rise(a: f32, b: f32, x: f32) -> f32 {
-    let t = saturate((x - a) / (b - a));
-    return t * t * (3. - 2. * t);
 }
 // Noise that hides patterns of sampling: neighbouring pixels differ as much as they can.
 fn dither(p: vec2f) -> f32 {

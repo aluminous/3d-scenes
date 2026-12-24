@@ -328,7 +328,15 @@ fn boats(city: &mut City, cx: &Ctx) {
     for (kind, v, s0, course) in ROUNDS {
         cruise(city, kind, course, v, s0, 1.0);
     }
-    let quiet = [[-335.0, 780.0, 160.0], [260.0, 1500.0, 260.0], [-700.0, 1180.0, 200.0], [650.0, 1160.0, 260.0]];
+    // clear of the concert hall, of the breakwaters and of the way in between them
+    let quiet = [
+        [-335.0, 780.0, 160.0],
+        [260.0, 1500.0, 260.0],
+        [-1000.0, 1060.0, 130.0],
+        [-700.0, 1180.0, 200.0],
+        [650.0, 1160.0, 260.0],
+        [910.0, 960.0, 110.0],
+    ];
     sailing(city, cx, 26, [-1500.0, 880.0, 1900.0, 2300.0], &quiet);
     let quiet = [[380.0, 300.0, 170.0], [-30.0, -20.0, 210.0], [-60.0, 330.0, 170.0]];
     sailing(city, cx, 5, [-100.0, -200.0, 600.0, 900.0], &quiet);

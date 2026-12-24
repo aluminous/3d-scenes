@@ -180,7 +180,8 @@ impl Front<'_> {
             if p.len() > 4 {
                 let path = Rc::new(Path::new(p.clone()));
                 let m = mat(layer::ASPHALT, tint::ASPHALT).seed(8.0).kind(kind::STREET).tone(222.0);
-                city.g.chunk_ribbon(&path, ROAD_W * 2.0, 0.0, &m);
+                // a little above the streets that run into it at a sharp angle, so that only its own lines show there
+                city.g.chunk_ribbon(&path, ROAD_W * 2.0, 0.01, &m);
                 city.street(p, ROAD_W, Street { closed: all, quay: true, ..Street::default() });
                 quays.push(Quay { s: self.number, i0, i1: i - 1, path, all });
             }

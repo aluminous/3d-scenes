@@ -307,8 +307,6 @@ pub struct City {
     pub mills: Vec<Mill>,
     pub cables: Vec<Cable>,
     pub airport: Option<crate::places::islands::Airport>,
-    /// places of the red warning lights on the tallest things
-    pub beacons: Vec<P3>,
     /// see `on_streets` and `on_walks`
     pub street_test: RefCell<Rc<LineTest>>,
     pub walk_test: RefCell<Rc<LineTest>>,
@@ -344,7 +342,6 @@ impl City {
             mills: Vec::new(),
             cables: Vec::new(),
             airport: None,
-            beacons: Vec::new(),
             street_test: RefCell::default(),
             walk_test: RefCell::default(),
         }
@@ -411,7 +408,6 @@ struct Mark {
     parked_cars: usize,
     streets: usize,
     moored: usize,
-    beacons: usize,
     views: usize,
     wheel: bool,
 }
@@ -426,7 +422,6 @@ impl Mark {
             parked_cars: city.parked_cars.len(),
             streets: city.streets.len(),
             moored: city.moored.len(),
-            beacons: city.beacons.len(),
             views: city.views.len(),
             wheel: city.wheel.is_some(),
         }
@@ -449,7 +444,6 @@ pub fn unseen(city: &mut City, f: impl FnOnce(&mut City)) {
     city.parked_cars.truncate(had.parked_cars);
     city.streets.truncate(had.streets);
     city.moored.truncate(had.moored);
-    city.beacons.truncate(had.beacons);
 }
 /// Runs a piece of the generator that knows only level ground, and lifts all it makes to height h.
 pub fn at_level(city: &mut City, h: f64, f: impl FnOnce(&mut City)) {
@@ -471,9 +465,6 @@ pub fn at_level(city: &mut City, h: f64, f: impl FnOnce(&mut City)) {
     }
     for p in &mut city.ponds[had.ponds..] {
         p.y = Some(p.y() + h);
-    }
-    for light in &mut city.beacons[had.beacons..] {
-        light[1] += h;
     }
     for v in city.views.values_mut().skip(had.views) {
         v.target[1] += h;

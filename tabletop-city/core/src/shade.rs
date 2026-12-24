@@ -68,7 +68,8 @@ pub struct Shades {
 }
 impl Shades {
     pub fn new(gpu: &Gpu, sizes: [u32; 2]) -> Self {
-        let map = |label, side, usage| gpu.texture(label, [side, side, 1], DEPTH, usage | TextureUsages::RENDER_ATTACHMENT);
+        let map =
+            |label, side, usage| gpu.texture(label, [side, side, 1], DEPTH, usage | TextureUsages::RENDER_ATTACHMENT);
         let near = map("near shade", sizes[0], TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST);
         let far = map("far shade", sizes[1], TextureUsages::TEXTURE_BINDING);
         let kept = map("still shade", sizes[0], TextureUsages::COPY_SRC);

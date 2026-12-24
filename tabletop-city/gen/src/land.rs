@@ -130,25 +130,41 @@ struct Beds<'a> {
     spots: Vec<(Spot, P2)>,
 }
 impl Beds<'_> {
-    /// Keeps the ground below a spot of a road.
-    fn free(&mut self, x: f64, y: f64, z: f64) {
+    /// Keeps the ground below a spot of a road at height y, and the card at the layer that fits below height `low`.
+    fn free(&mut self, x: f64, y: f64, z: f64, low: f64) {
         let Some(s) = self.fine.spot(x, z) else { return };
-        let layer = (((y - 0.03) / self.step).floor() + 0.6) * self.step - 0.02;
+        let layer = (((low - 0.03) / self.step).floor() + 0.6) * self.step - 0.02;
         let (h, max) = (s.height(self.was), [y - 0.05, if s.patch { 1e9 } else { layer }]);
         if h > max[0] || h > max[1] {
             self.spots.push((s, max));
         }
     }
-    /// The same along a straight piece of road, `dy` above it: at some distances beside its centre line, and at least
-    /// every `gap` metres.
+    /// The same along a straight piece of road, `dy` above it: at some distances beside its centre line, the greatest one
+    /// last, at least every `gap` metres, and where the sheet has a point below it.
     fn along(&mut self, p: P3, q: P3, side: &[f64], dy: f64, gap: f64) {
         let l = or1(hypot(q[0] - p[0], q[2] - p[2]));
         let (n, ux, uz) = ((l / gap).ceil().max(1.0), (q[0] - p[0]) / l, (q[2] - p[2]) / l);
+        // up to the next spot the road may be this much lower: a layer that only fits here would show above it there
+        let down = (q[1] - p[1]).abs() / n;
         for k in 0..=n as usize {
             let t = k as f64 / n;
             let (x, y, z) = (lerp(p[0], q[0], t), lerp(p[1], q[1], t) + dy, lerp(p[2], q[2], t));
             for o in side {
-                self.free(x - uz * o, y, z + ux * o);
+                self.free(x - uz * o, y, z + ux * o, y - down);
+            }
+        }
+        let (r, g) = (side[side.len() - 1], &self.fine.land.ground);
+        let span = |a: f64, b: f64, o: f64| {
+            ((a.min(b) - r - o) / 16.0).ceil() as i32..=((a.max(b) + r - o) / 16.0).floor() as i32
+        };
+        for j in span(p[2], q[2], g.z0) {
+            for i in span(p[0], q[0], g.x0) {
+                let (x, z) = (g.x0 + i as f64 * 16.0, g.z0 + j as f64 * 16.0);
+                let (t, off) = closest([p[0], p[2]], [q[0], q[2]], [x, z]);
+                if hypot(off[0], off[1]) <= r {
+                    let y = lerp(p[1], q[1], t) + dy;
+                    self.free(x, y, z, y - down);
+                }
             }
         }
     }
@@ -205,7 +221,7 @@ pub fn bed_roads(city: &mut City, cx: &mut Ctx, net: &RoadNet, ways: &Ways, coar
         for i in 0..16 {
             let a = i as f64 / 16.0 * TAU;
             for k in [0.4, 0.8, 1.08] {
-                beds.free(x + cos(a) * r * k, *y, z + sin(a) * r * k);
+                beds.free(x + cos(a) * r * k, *y, z + sin(a) * r * k, *y);
             }
         }
     }

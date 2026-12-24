@@ -41,9 +41,7 @@ impl<'a> Conflicts<'a> {
     pub fn new(net: &'a RoadNet, number: usize, ways: &'a [Way]) -> Self {
         let passages = ways.iter().map(|_| Passage::default()).collect();
         let mut c = Self { net, number, ways, passages, marks: Vec::new() };
-        if c.junction().arms.len() > 1 {
-            c.compare();
-        }
+        c.compare();
         c
     }
     fn junction(&self) -> &'a Junction {
@@ -147,8 +145,8 @@ impl<'a> Conflicts<'a> {
         let c = &mut self.passages[i];
         c.gate = j.arms.len() > 2 || a.z.is_some() || b.z.is_some();
         if !c.gate {
-            // at a plain bend, only lanes that merge take turns
-            c.hits.retain(|h| self.ways[h.other].to == w.to);
+            // at a plain bend, only lanes that merge take turns, but all that turn round at the end of a road
+            c.hits.retain(|h| self.ways[h.other].to == w.to || j.arms.len() == 1);
             c.gate = !c.hits.is_empty();
         }
         if !c.gate {

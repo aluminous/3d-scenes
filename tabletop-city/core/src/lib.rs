@@ -5,6 +5,7 @@
 
 mod bindings;
 pub mod camera;
+mod code;
 mod forest;
 mod frame;
 pub mod gpu;

@@ -206,7 +206,11 @@ impl Gpu {
             depth_stencil: look.depth.map(|hides| DepthStencilState {
                 format: DEPTH,
                 depth_write_enabled: Some(hides != Hides::Never),
-                depth_compare: Some(if hides == Hides::First { CompareFunction::Less } else { CompareFunction::LessEqual }),
+                depth_compare: Some(if hides == Hides::First {
+                    CompareFunction::Less
+                } else {
+                    CompareFunction::LessEqual
+                }),
                 stencil: Default::default(),
                 bias: if shadow {
                     DepthBiasState { constant: 3, slope_scale: 1.5, clamp: 0.0 }

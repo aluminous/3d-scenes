@@ -4,7 +4,7 @@
 //   node tools/numbers.mjs --case <name>[,<name>]|all
 //
 // Stages run in the order of STAGES. Those named with --run run in Rust, on top of what the original made of all stages before
-// them, so each part can be checked long before the others are done. Without --run, every stage that is ported runs.
+// them, so a difference shows in the stage that causes it. Without --run, all stages run.
 // --skip leaves steps out on both sides.
 // --libm gives the original the sines, logarithms and powers of the port: a difference that is gone with it was one of the last digit only.
 // Needs three.js: set THREE to the path of three.module.js if it is not in tools/node_modules.
@@ -13,8 +13,8 @@ import fs from 'fs'; import path from 'path'; import { spawnSync } from 'child_p
 const ROOT = path.resolve(import.meta.dirname, '..'), OUT = path.join(ROOT, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf('--' + n); if (i < 0) return d; const v = args.splice(i, 2)[1]; return v; };
 const flag = n => args.includes(n) && !!args.splice(args.indexOf(n), 1), strict = flag('--exact'); const libm = flag('--libm') && await import('./libm.mjs'); if (libm) (0, eval)(libm.script); const run = opt('run'), skip = new Set((opt('skip') || '').split(',').filter(Boolean)), much = +opt('much', 1), show = +opt('show', 3), kase = opt('case'), profile = opt('profile', 'quick'), [place = 'river', seedText = '7'] = args, seed = +seedText;
-// stage → the original's function that does its work, the stages whose results it needs
-const STAGES = { lay: [place === 'river' ? 'buildCity' : 'buildPlace', []], roofs: ['roofIndex', ['lay']], net: ['roadNet', ['lay']], prune: ['pruneTrees', ['net', 'roofs']], marks: ['roadMarks', ['net']], ways: ['walkNet', ['net', 'roofs']], bed: ['bedRoads', ['ways', 'prune']], kit: ['furnish', ['bed']], scenes: ['scenes', ['kit']], lamps: ['lampTexture', ['kit']], heights: ['heightTexture', ['lay']], groves: ['plantTrees', ['kit']], leaves: ['growLeaves', ['kit', 'scenes']], traffic: ['makeTraffic', ['kit']], cars: ['drawTraffic', ['traffic', 'scenes']], people: ['makePeople', ['traffic', 'scenes']], street: ['drawStreet', ['traffic', 'scenes']], water: ['waterMesh', ['lay']], land: ['landMeshes', ['bed']], shore: ['shoreTexture', ['lay']], horizon: ['hillMesh', ['lay']], actors: ['makeActors', ['lay']], shapes: ['', []] };
+// stage → the stages whose results it needs
+const STAGES = { lay: [], roofs: ['lay'], net: ['lay'], prune: ['net', 'roofs'], marks: ['net'], ways: ['net', 'roofs'], bed: ['ways', 'prune'], kit: ['bed'], scenes: ['kit'], lamps: ['kit'], heights: ['lay'], groves: ['kit'], leaves: ['kit', 'scenes'], traffic: ['kit'], cars: ['traffic', 'scenes'], people: ['traffic', 'scenes'], street: ['traffic', 'scenes'], water: ['lay'], land: ['bed'], shore: ['lay'], horizon: ['lay'], actors: ['lay'], shapes: [] };
 
 // ── what the port marks as steps
 const files = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(f => f.isDirectory() ? files(path.join(d, f.name)) : f.name.endsWith('.rs') ? [path.join(d, f.name)] : []);
@@ -35,7 +35,7 @@ const cases = fs.readdirSync(path.join(ROOT, 'tools/cases')).filter(f => f.endsW
 const harness = fs.readFileSync(path.join(ROOT, 'tools/harness.js'), 'utf8').replace('/*WRAP*/', () => wrap).replace('/*CASES*/', () => cases);
 const file = path.join(OUT, `original-${process.pid}.mjs`); fs.writeFileSync(file, `import * as THREE from '${pathToFileURL(three)}';\nlet DEFAULT_SEED = 7, __draws = 0, __corners = 0, __trace = null;\n${js}\n${harness}`);
 globalThis.LIGHTS = { day: { sun: [-0.62, 0.56, 0.56] } };
-let round = 0; async function original(runs, kase) { const need = new Set(), ask = s => { if (need.has(s)) return; need.add(s); STAGES[s][1].forEach(ask); }; runs.forEach(ask); globalThis.OPTIONS = { place, seed, much: { trees: much, cars: much, people: much, card: much < 1 ? 1.6 : 1 }, skip, runs, need, kase }; await import(pathToFileURL(file) + '?' + round++); return globalThis.RESULT; }
+let round = 0; async function original(runs, kase) { const need = new Set(), ask = s => { if (need.has(s)) return; need.add(s); STAGES[s].forEach(ask); }; runs.forEach(ask); globalThis.OPTIONS = { place, seed, much: { trees: much, cars: much, people: much, card: much < 1 ? 1.6 : 1 }, skip, runs, need, kase }; await import(pathToFileURL(file) + '?' + round++); return globalThis.RESULT; }
 
 // ── the file that both sides read and write: length of the header, header, numbers
 const KINDS = { Float32Array: 'f32', Float64Array: 'f64', Int32Array: 'i32', Uint32Array: 'u32', Uint16Array: 'u16', Uint8Array: 'u8', Int8Array: 'i8' }, TYPES = Object.fromEntries(Object.entries(KINDS).map(([a, b]) => [b, globalThis[a]]));

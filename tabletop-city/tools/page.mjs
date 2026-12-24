@@ -4,7 +4,7 @@
 //   node tools/page.mjs FOLDER [FOLDER_FOR_PICTURES]
 //
 // PLACE and SIZE choose the first city and the window. VK_DRIVER_FILES may name a faster software driver.
-import { createReadStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
@@ -67,15 +67,14 @@ let number = 0;
 /** The picture as it is: brightness, how much neighbours differ, and a small copy to compare with others. */
 async function look(name) {
   await pass(0.02, 0.02);
-  const png = await page.screenshot({ timeout: 300000 });
-  if (pictures) writeFileSync(join(pictures, `${String(++number).padStart(2, '0')}_${name}.png`), png);
+  if (pictures) await page.screenshot({ timeout: 300000, path: join(pictures, `${String(++number).padStart(2, '0')}_${name}.png`) });
+  // in a small window the controls cover most of it
+  const png = await page.screenshot({ timeout: 300000, style: 'body > :not(canvas) { visibility: hidden !important }' });
   return page.evaluate(async bytes => {
     const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
     const c = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true });
     c.drawImage(image, 0, 0);
-    // without the edges, where the controls lie
-    const [w, h] = [image.width * 0.8 | 0, image.height * 0.5 | 0];
-    const d = c.getImageData(image.width * 0.1 | 0, image.height * 0.2 | 0, w, h).data;
+    const [w, h] = [image.width, image.height], d = c.getImageData(0, 0, w, h).data;
     const grey = Array.from({ length: w * h }, (_, i) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3);
     let sum = 0, edges = 0;
     for (let i = 0; i < grey.length; i++) {

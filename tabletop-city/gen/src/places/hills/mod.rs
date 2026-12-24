@@ -370,12 +370,14 @@ impl Place for Hills {
             let stops = [stop(0.0, 11.0), stop(l * 0.3, 36.0), stop(l * 0.6, 30.0), stop(l - 88.0, 11.0)];
             cableway(city, cx, &stops, 10);
         }
+        let mut piers = Vec::new();
         if let Some(near) = near_shore(cx, 100.0, -1400.0) {
             let shore = &cx.shores[near.s];
             let at: Vec<i32> = PIERS.iter().filter_map(|x| north_shore(shore, *x)).collect();
             finger_piers(city, shore, &at, 110.0, 24.0);
+            piers = at.iter().map(|i| shore.at(*i, -70.0)).map(|[x, z]| [x, z, 75.0]).collect();
         }
-        boats(city, cx);
+        boats(city, cx, &piers);
     }
     fn wood(&self, x: f64, z: f64, _h: f64, sl: f64, d: f64) -> f64 {
         if d < 26.0 {
@@ -411,10 +413,11 @@ fn north_shore(shore: &Shore, x: f64) -> Option<i32> {
     let near = north.min_by(|(_, p), (_, q)| (p[0] - x).abs().total_cmp(&(q[0] - x).abs()));
     near.map(|(i, _)| i as i32)
 }
-fn boats(city: &mut City, cx: &Ctx) {
+/// Sailing boats keep away from the piers: x, z, r.
+fn boats(city: &mut City, cx: &Ctx, piers: &[P3]) {
     for (kind, v, s0, course) in ROUNDS {
         cruise(city, kind, course, v, s0, 1.0);
     }
-    sailing(city, cx, 26, [-1500.0, -2600.0, 1500.0, -1500.0], &[]);
+    sailing(city, cx, 26, [-1500.0, -2600.0, 1500.0, -1500.0], piers);
     sailing(city, cx, 6, [-2900.0, -900.0, -1900.0, 700.0], &[]);
 }

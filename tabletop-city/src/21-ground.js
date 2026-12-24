@@ -72,7 +72,7 @@ function layGround(city, C) {
     const sp = special.find(r => r.id === id), nk = sp ? sp.nk : id && region[key(s, j, k + 1)] === id ? 2 : 1, nj = sp ? sp.nj : 1;
     const poly = regionPoly(s, j, k, nj, nk); if (poly.length < 3) continue; const c = centroid(poly), d = radius(c[0], c[1]); if (d > 5200) continue;
     B.at(c[0], c[1]); G.at(c[0], c[1]);
-    if (d < 3400) { G.walls(poly, 0, 0.4, { ...mWalk, L: LAYER.STONE }); if (nj * nk > 2) poly.convex = false; G.cap(poly, 0.4, mWalk, 0.25); if (d < 1750) footway(city, poly, 0.4); }
+    if (d < 3400) { G.walls(poly, 0, 0.4, { ...mWalk, L: LAYER.STONE }); if (nj * nk > 2) poly.convex = false; { const plan = poly.slice(); plan.convex = nj * nk < 2; G.cap(plan, 0.4, mWalk, 0.25); } if (d < 1750) footway(city, poly, 0.4); }
     if (sp) landmark(city, C, sp.type, poly, c); else fillBlock(city, C, poly, c, d);
   }
   infrastructure(city, C);

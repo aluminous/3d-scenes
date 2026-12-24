@@ -87,7 +87,12 @@ impl Stand {
 /// because pictures are kept with their lowest row first.
 pub fn perspective(spread: [f64; 2], near: f64, far: f64) -> Mat {
     let k = far / (near - far);
-    Mat([[1.0 / spread[0], 0.0, 0.0, 0.0], [0.0, -1.0 / spread[1], 0.0, 0.0], [0.0, 0.0, k, -1.0], [0.0, 0.0, k * near, 0.0]])
+    Mat([
+        [1.0 / spread[0], 0.0, 0.0, 0.0],
+        [0.0, -1.0 / spread[1], 0.0, 0.0],
+        [0.0, 0.0, k, -1.0],
+        [0.0, 0.0, k * near, 0.0],
+    ])
 }
 /// A view without perspective, `half` metres to each side.
 pub fn orthographic(half: f64, near: f64, far: f64) -> Mat {

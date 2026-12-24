@@ -25,9 +25,8 @@ impl Maps {
         let layers = layer::COUNT as u32;
         let format = TextureFormat::Rgba8Unorm;
         let stack = |label| {
-            let usage = TextureUsages::RENDER_ATTACHMENT
-                | TextureUsages::TEXTURE_BINDING
-                | TextureUsages::STORAGE_BINDING;
+            let usage =
+                TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING;
             let descriptor = plain(label, [side, side, layers], format, usage);
             gpu.device.create_texture(&TextureDescriptor { mip_level_count: levels(side), ..descriptor })
         };

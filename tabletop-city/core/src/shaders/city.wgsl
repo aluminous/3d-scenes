@@ -339,7 +339,7 @@ fn plain(p: Point, kind: i32, flag: i32, tint: vec3f) {
             card = mix(card, vec3f(.88, .46, .42), .6);
         }
         case 7, 8, 9: {
-            // indicators, then headlights
+            // indicators, then the sign of a taxi
             glow = p.mat.y;
             glow_colour = select(vec3f(1., .46, .05), vec3f(1., .86, .5), flag == 9);
             card = mix(card, vec3f(.95, .80, .58), .6);

@@ -108,15 +108,15 @@ pub fn park_ground(city: &mut City, _cx: &Ctx, p: &[P2], dense: f64, holes: &[[f
     let q = scale_poly(p, 0.985);
     city.g.cap_any(&grow(&tidy(p, 1.5), -3.5), 0.46, &city.mats.grass, 0.12);
     let frame = Rect { c: centroid(&q), ..obb(&q) };
-    let paths = park_paths(city, &q, &frame);
+    let paths = park_paths(city, p, &q, &frame);
     if !paths.is_empty() {
         pave_slivers(&mut city.g, &paths, HALF, 0.532, &PATH);
         city.g.at(frame.c[0], frame.c[1]);
     }
     park_trees(city, &q, &frame, dense, holes, &paths);
 }
-/// Paths that wind from the middle of one side to the opposite one.
-fn park_paths(city: &mut City, p: &[P2], frame: &Rect) -> Vec<Path> {
+/// Paths that wind from the middle of one side to the opposite one; `block` is the whole block round the park.
+fn park_paths(city: &mut City, block: &[P2], p: &[P2], frame: &Rect) -> Vec<Path> {
     let Rect { c, w, d, .. } = *frame;
     let (n, mut paths) = (p.len(), Vec::new());
     let gate = |i: usize| {
@@ -133,7 +133,16 @@ fn park_paths(city: &mut City, p: &[P2], frame: &Rect) -> Vec<Path> {
         let path = Path::smooth(&[gate(side), bend(), bend(), gate(side + n / 2)], false, 6.0);
         let y = 0.54 + city.g.yo;
         city.walk(path.p.iter().map(|v| [v[0], y, v[2]]).collect(), 1.4, WalkKind::Park, false);
-        city.g.ribbon(&path, HALF * 2.0, 0.54, &PATH);
+        // in a bent block a path may swing out over the street, where it is not paved
+        let inside: Vec<bool> = path.p.iter().map(|q| inside_any(block, q[0], q[2])).collect();
+        let mut from = 0;
+        for run in inside.chunk_by(|a, b| a == b) {
+            let to = from + run.len();
+            if run[0] && run.len() > 1 {
+                city.g.ribbon_part(&path, HALF * 2.0, 0.54, &PATH, 0.0, from, to - 1);
+            }
+            from = to;
+        }
         paths.push(path);
     }
     paths

@@ -2,31 +2,47 @@
 
 A generated city seen from the air through a tilt-shift lens, so that it looks like a model on a table. There are six places: a river city, a harbour, hills, islands, ringed canals and a mountain valley. Each comes as a white and blue paper model or with realistic materials, by day, at golden hour and at night. Up close there are people, crossings, signals and traffic that keeps to the rules.
 
-It runs on WebGL 2 with three.js 0.170.0, which the page loads from jsDelivr. It also loads a typeface, Jost from Google Fonts, and does without if that fails.
+It exists twice:
 
-## Build
+- **In Rust with WebGPU** (`gen/`, `core/`, `web/`, `native/`, `wallpaper/`): for the web and as an Android live wallpaper, from the same core. This is the version to work on.
+- **The original** in JavaScript with three.js and WebGL 2 (`src/`): the reference for how everything should look, and what browsers without WebGPU get. A repair that both need goes into both.
 
-`sh build.sh` joins the files in `src/` into `index.html`, one page that opens as it is. It needs Python 3. That page is build output, so it is not kept here.
+`PROGRESS.md` says what has been measured and what is still open.
+
+## Build and run
+
+You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 and Python 3; `wasm-opt` from binaryen makes the page a little smaller.
+
+    web/build.sh OUT                          the web page as static files; serve them over http
+    sh build.sh                               the original as one file, index.html
+    cargo test -p tabletop-city               the renderer on a device that only checks what it is told
+    cargo run --release -p native -- OUT a:place=hills,style=1,light=night b:view=street
+                                              pictures without a window; the keys are in native/src/main.rs
+    cargo run --release -p native --bin wallpaper -- OUT.png hour=20 page=0.2
+                                              the wallpaper as the app shows it
+
+`--profile quick` builds faster, for checking changes. Without a graphics card, a Vulkan driver in software does (lavapipe or SwiftShader; `VK_DRIVER_FILES` picks one).
 
 ## What is where
 
-The number at the front of a file gives its place in the page. All files share one scope.
-
-- `page.html` controls and styles. `places.webp` the pictures in the place picker: renders of the page itself, so make them again when a place changes.
-- `00` to `12` maths, polygons, the geometry builder, shorelines and noise.
-- `20` and `21` the river city: its street grid, ground and blocks. `22` and `23` buildings, landmarks, parks, bridges and railways for all places.
-- `24` the general city builder for any shoreline and relief, `25` the six places, `26` open ground, `27` to `29c` what only some places have, from the harbour to the mountains.
-- `30` to `32` materials painted by the graphics card at the start, the sky, and the surface shaders. Every surface works out both looks.
-- `40` and `41` trees, trains, boats and water.
-- `42` to `44` the streets as a network of lanes and junctions, the traffic, the vehicles.
-- `45` to `48` where people walk, the people, street furniture, and leaves for trees seen up close.
-- `50` occlusion, reflections and the lens. `60` light, camera, controls and the loop.
+- `gen/` makes the places, their streets, traffic and people: only numbers, no graphics. Its `lib.rs` has a map of the modules.
+- `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` lets a compute shader pick the trees, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. The shaders are in `core/src/shaders/`.
+- `core/src/wallpaper.rs` is what the Android app calls; `wallpaper/` has its settings and its thumbnail. The app is in `wallpaper-app/`, next to this folder.
+- `web/` is the shell for browsers: `src/lib.rs` hands the core to `page.js`, which has the controls. The page's HTML and styles are those of the original.
+- `native/` has the tools that take pictures and measure time.
+- `src/` is the original. The number at the front of a file gives its place in the page; all files share one scope. `page.html` has controls and styles, `places.webp` the pictures in the place picker. `00` to `12` are maths, geometry and shorelines, `20` to `29c` the places, `30` to `32` materials, sky and shaders, `40` to `48` all that moves, `50` the lens, `60` light, camera and controls.
+- `tools/` compares both versions. `numbers.mjs` runs the generators side by side and shows the first number that differs, `pictures.mjs` takes the original's pictures with the keys of `native`, `page.mjs` clicks through the web page.
 
 ## Good to know
 
 - Metres, x east, y up, z south.
-- A place and a number always give the same city: `index.html#harbour-42`. Every place opens with number 7, and the views were tuned on that one. Random numbers are drawn in a fixed order, so one call to the generator's `rng` more or less changes every city. For anything new, use `makeRng(seed + n)` or `hash2`.
-- Relief exists twice: smooth ground for the realistic look and stacked card for the paper one (`26-land.js`). Check changes to roads and ground in both.
-- For tests, set `globalThis.TABLETOP = { still: true, place: 'hills', seed: 42, mode: 1, light: 'night' }` before the page's script runs. The page then stands still, and `globalThis.tabletop.frame(time, step)` draws a frame. `maps`, `msaa`, `trees` and the other settings at the top of `start()` can be set the same way.
+- A place and a number always give the same city, in both versions: `#harbour-42`. Every place opens with number 7, and the views were tuned on that one.
+- Random numbers are drawn in a fixed order, and all houses of a city share one stream of them. One more or one less changes every city. For anything new, begin a stream of its own (`Rng::new(seed + n)`) or use `hash2`.
+- The generator computes in 64-bit floats and takes its sines and powers from `libm`, so that every device gets the same city. Browsers round their own a little differently. For some numbers the original therefore shows another city than the port.
+- Relief exists twice: smooth ground for the realistic look and stacked card for the paper one (`gen/src/land.rs`). Check changes to roads and ground in both.
+- Pictures are painted with their lowest row first, as in WebGL; the last step of the lens turns them upright.
+- The clock of the shaders starts again every 10,000 seconds. Whatever they move must fit into that a whole number of times.
+- Shaders must not pick from an array of constants with a variable: naga makes code of it that some Vulkan drivers refuse.
+- For tests, set `globalThis.TABLETOP = { still: true, place: 'hills', seed: 42, mode: 1, light: 'night' }` before the page's script runs. The page then stands still until `globalThis.tabletop.frame(seconds)` lets time pass (in the original: `frame(time, step)`).
 - No building copies a real landmark. The dense river city is the one to compare before and after a change.
-- Tests so far ran in Chromium without a graphics card. Its speed on a real one and on phones has not been measured, and it has not been tested in Safari or Firefox.
+- Everything so far ran without a graphics card. The speed on real ones and on phones has not been measured, and Safari and Firefox have not been tried.

@@ -157,13 +157,14 @@ impl Default for Light {
         Self { h: 34.0, red: true, name: None }
     }
 }
+/// Its base reaches down far enough to stand in the water at the end of a breakwater.
 pub fn lighthouse(city: &mut City, c: P2, y: f64, light: Light) {
     step!("lighthouse");
     let white = plain([242.0, 243.0, 240.0]).tone(254.0);
     let band = if light.red { plain([196.0, 44.0, 38.0]).tone(240.0) } else { white };
     let stone = mat(layer::STONE, pal::STONE[2]).tone(248.0);
     let b = city.b.at(c[0], c[1]);
-    b.prism(&ngon(c, 9.0, 9.0, 10), y - 4.0, y + 1.2, &stone);
+    b.prism(&ngon(c, 9.0, 9.0, 10), y - 8.0, y + 1.2, &stone);
     let rim = |i: usize| {
         let t = i as f64 / 5.0;
         [4.4 - 1.7 * t, y + 1.2 + t * light.h]

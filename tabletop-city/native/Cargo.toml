@@ -2,6 +2,7 @@
 name = "native"
 version = "0.1.0"
 edition = "2021"
+default-run = "native"
 description = "Draws Tabletop city without a window: pictures to compare, and timing."
 
 [dependencies]

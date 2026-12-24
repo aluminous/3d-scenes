@@ -5,7 +5,7 @@
 //! The keys, all of them optional: `size=1080x2400  density=2.625  quality=2  hour=12  page=0.5  tilt=0/0
 //! settings=0/0/0/0/0.4  before=0/0/0/0/0.4  frames=40`. So many frames pass, a thirtieth of a second each, before the
 //! picture is taken. Until half of them have passed, the settings are those of `before`, `page` and `tilt` are in the
-//! middle.
+//! middle; with `hour=12/22` it is noon until then.
 
 use std::time::Instant;
 
@@ -25,7 +25,8 @@ fn main() {
     let settings = list("settings", &[0.0, 0.0, 0.0, 0.0, 0.4]);
     let before = list("before", &settings);
     let (page, tilt) = (one("page", 0.5), list("tilt", &[0.0, 0.0]));
-    let mut input = Input { dt: 0.0, hour: one("hour", 12.0), settings: &before, page: 0.5, tilt: [0.0; 2] };
+    let hour = list("hour", &[12.0]);
+    let mut input = Input { dt: 0.0, hour: hour[0], settings: &before, page: 0.5, tilt: [0.0; 2] };
 
     let (gpu, card) = pollster::block_on(open());
     let start = Instant::now();
@@ -39,6 +40,7 @@ fn main() {
     for i in 0..frames.max(1) {
         if i > frames / 2 {
             (input.settings, input.page, input.tilt) = (&settings, page, [tilt[0], tilt[1]]);
+            input.hour = hour[hour.len() - 1];
         }
         wallpaper.frame(&view, &input);
         wait(&gpu.device);

@@ -62,7 +62,7 @@ function breakwater(city, C, pts, light) {
   if (light) { const q = P[P.length - 1]; lighthouse(city, [q[0], q[2]], 1.4, light); }
 }
 function lighthouse(city, c, y, { h = 34, red = true, name } = {}) {
-  const B = city.B, wh = NOTEX([242, 243, 240], 0, 0, 254), rd = red ? NOTEX([190, 44, 36], 0, FLAG.BLUE, 240) : wh, band = red ? { ...rd } : wh; B.at(...c); if (red) band.tint = [196, 44, 38]; const st = M(LAYER.STONE, PAL.stone[2], 0, 0, 0, 248), R = t => 4.4 - 1.7 * t; B.prism(ngon(...c, 9, 9, 10), y - 4, y + 1.2, st); const n = 5;
+  const B = city.B, wh = NOTEX([242, 243, 240], 0, 0, 254), rd = red ? NOTEX([190, 44, 36], 0, FLAG.BLUE, 240) : wh, band = red ? { ...rd } : wh; B.at(...c); if (red) band.tint = [196, 44, 38]; const st = M(LAYER.STONE, PAL.stone[2], 0, 0, 0, 248), R = t => 4.4 - 1.7 * t; B.prism(ngon(...c, 9, 9, 10), y - 8, y + 1.2, st); const n = 5;
   for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; B.lathe(...c, [[R(a), y + 1.2 + a * h], [R(b), y + 1.2 + b * h]], 18, i % 2 ? { ...band, f: 0 } : wh); } const t = y + 1.2 + h; B.lathe(...c, [[2.7, t], [3.9, t + 0.2], [3.9, t + 0.8], [2.2, t + 0.9]], 18, st); for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; B.beam([c[0] + Math.cos(a) * 3.7, t + 0.8, c[1] + Math.sin(a) * 3.7], [c[0] + Math.cos(a) * 3.7, t + 2, c[1] + Math.sin(a) * 3.7], 0.14, wh); }
   B.lathe(...c, [[1.9, t + 0.8], [1.9, t + 4]], 12, NOTEX([255, 236, 180], 0, FLAG.HEAD, 252)); B.lathe(...c, [[2.4, t + 4], [2.3, t + 4.6], [1.2, t + 6], [0.3, t + 6.6], [0.1, t + 8.4]], 14, { ...band, f: 0 }); B.box([c[0] + 6, c[1] + 1], [1, 0], 6, 5, y + 1, y + 5, wh, { L: LAYER.TILES, tint: PAL.tiles[0], tone: 240 });
   if (name) view(city, 'lighthouse', name, c[0], y + 16, c[1], 0.5, 0.2, 190);

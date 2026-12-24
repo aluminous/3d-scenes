@@ -6,7 +6,7 @@ struct Ray {
 }
 // `to_clip` holds the way back here: from corners of the picture to directions.
 @vertex
-fn vs(@builtin(vertex_index) i: u32) -> Ray {
+fn vs_ray(@builtin(vertex_index) i: u32) -> Ray {
     let p = vec2f(f32(i & 1u) * 4. - 1., f32(i >> 1u) * 4. - 1.);
     let d = to_clip * vec4f(p, 1., 1.);
     return Ray(vec4f(p, 1., 1.), d.xyz / d.w);
@@ -33,15 +33,6 @@ fn fs(ray: Ray) -> @location(0) vec4f {
     return vec4f(c, 0.);
 }
 
-struct Flat {
-    @builtin(position) clip: vec4f,
-    @location(0) uv: vec2f,
-}
-@vertex
-fn vs_mirrored(@builtin(vertex_index) i: u32) -> Flat {
-    let uv = vec2f(f32(i & 1u), f32(i >> 1u)) * 2.;
-    return Flat(vec4f(uv * 2. - 1., 0., 1.) * vec4f(1., -1., 1., 1.), uv);
-}
 @fragment
 fn fs_mirrored(p: Flat) -> @location(0) vec4f {
     let turn = p.uv.x * 6.2831853;

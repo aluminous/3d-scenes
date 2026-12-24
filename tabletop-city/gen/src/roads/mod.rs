@@ -343,7 +343,14 @@ impl Edge {
     }
     /// Its direction on the plan there.
     pub fn heading(&self, s: f64) -> P2 {
-        let (a, b) = (self.spot(s - 2.5), self.spot(s + 2.5));
+        // a ring goes on where it ends
+        let around = |s: f64| match s {
+            _ if !self.ring => s,
+            _ if s < 0.0 => s + self.len,
+            _ if s > self.len => s - self.len,
+            _ => s,
+        };
+        let (a, b) = (self.spot(around(s - 2.5)), self.spot(around(s + 2.5)));
         let n = or1(hyp(a, b));
         [(b[0] - a[0]) / n, (b[2] - a[2]) / n]
     }

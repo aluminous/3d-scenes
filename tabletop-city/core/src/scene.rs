@@ -15,8 +15,8 @@ use crate::lens::{Canvas, Focus, Lens};
 use crate::light::Hour;
 use crate::maps::Maps;
 use crate::math::*;
-pub use crate::mood::Style;
 use crate::mood::Mood;
+pub use crate::mood::Style;
 use crate::plan::Plan;
 use crate::shade::Shades;
 use crate::sky::{Dome, Sky};
@@ -269,9 +269,7 @@ impl Scene {
         let share = self.sky.advance(&self.gpu, &mut encoder);
         self.gpu.submit(encoder);
         if share >= 1.0 {
-            self.frame.cloud_mix = 1.0;
-            self.look_round();
-            self.sky_due = true;
+            self.show_clouds(1.0);
         }
         share
     }
@@ -310,8 +308,16 @@ impl Scene {
             self.look_round();
         }
         if let Some(share) = self.mood.shine(dt, self.camera.calm) {
-            self.frame.cloud_mix = share as f32;
-            self.sky_due = true;
+            self.show_clouds(share);
+        }
+    }
+    /// Shows this much of the new clouds; at 1 the old ones are forgotten.
+    fn show_clouds(&mut self, share: f64) {
+        self.frame.cloud_mix = share as f32;
+        self.sky_due = true;
+        if share >= 1.0 {
+            self.sky.forget();
+            self.look_round();
         }
     }
     /// Lets everything in the city move on.

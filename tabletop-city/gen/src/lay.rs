@@ -5,10 +5,10 @@ use crate::landmarks::{bridge, Bridge, BridgePlan};
 use crate::lines::lift_lines;
 use crate::prelude::*;
 use crate::streets::lay_streets;
-use crate::terrain::{mark_blocks, mark_quays, raster_ground};
+use crate::terrain::{keep_shelves, mark_blocks, mark_quays, raster_ground};
 use crate::town::{settle_grids, shore_grid};
 use crate::waterfront::lay_shores;
-use crate::wild::{clear_air, clear_views, mend_ground, plant_wild};
+use crate::wild::{clear_air, clear_trees, clear_views, mend_ground, plant_wild};
 
 /// Waterfront road: distance of its centre from the quay, and half its width.
 pub const ROAD_D: f64 = 31.0;
@@ -34,11 +34,15 @@ pub fn build_place(id: PlaceId, seed: f64) -> (City, Ctx) {
 
     lift_lines(&mut cx);
     lay_streets(&mut city, &mut cx);
+    let rows = city.trees.len();
     place.bridges(&mut city, &cx);
     lay_shores(&mut city, &mut cx);
     lay_blocks(&mut city, &cx);
     place.build(&mut city, &cx);
+    let placed = rows..city.trees.len();
     plant_wild(&mut city, &cx);
+    keep_shelves(&mut city, &mut cx);
+    clear_trees(&mut city, placed);
     turn_to_palms(&mut city, cx.facts.palms);
     mend_ground(&city, &mut cx);
     if let Some(v) = city.views.get_mut("downtown") {

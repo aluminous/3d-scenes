@@ -55,11 +55,6 @@ struct Frame {
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> to_clip: mat4x4f;
 
-// Rises smoothly from 0 at a to 1 at b; b may be the smaller one.
-fn rise(a: f32, b: f32, x: f32) -> f32 {
-    let t = saturate((x - a) / (b - a));
-    return t * t * (3. - 2. * t);
-}
 // x to the fifth power; rounding may have made it a little less than 0, which `pow` cannot take.
 fn fifth(x: f32) -> f32 {
     let s = x * x;

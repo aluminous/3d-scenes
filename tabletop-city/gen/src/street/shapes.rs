@@ -10,6 +10,7 @@ const DARK: Mat = plain([30.0, 32.0, 36.0]).tone(150.0);
 const WOOD: Mat = plain([150.0, 106.0, 70.0]).tone(226.0);
 const BLUE: Mat = plain([22.0, 104.0, 196.0]).flag(flag::BLUE);
 const WHITE: Mat = plain([240.0, 240.0, 236.0]).tone(252.0);
+const STONE: Mat = plain([172.0, 168.0, 160.0]).tone(226.0);
 const YELLOW: Mat = plain([228.0, 178.0, 40.0]).tone(230.0);
 const GLASS: Mat = plain([150.0, 178.0, 190.0]).kind(kind::GLASSPANE).tone(230.0);
 const GLOW: Mat = plain([255.0, 226.0, 176.0]).flag(flag::HEAD).tone(250.0);
@@ -17,6 +18,8 @@ const LIT_ROOM: Mat = plain([255.0, 222.0, 170.0]).flag(flag::WARM).tone(226.0);
 /// Seed 1 stands for the colour of the single thing.
 const PAINT: Mat = plain([255.0; 3]).seed(1.0).tone(244.0);
 
+/// Posts reach into the ground, which may slope.
+const FOOT: f64 = -0.6;
 const MIDDLE: P2 = [0.0, 0.0];
 const AHEAD: P2 = [1.0, 0.0];
 const RIGHT: P2 = [0.0, 1.0];
@@ -119,10 +122,10 @@ impl Shape<'_> {
     }
     /// A signal for the traffic with an arm over the lanes, which carries further signals.
     fn mast(&mut self, arm: f64, over_lanes: &[f64]) {
-        self.tube([0.0; 3], [0.0, 6.4, 0.0], 0.12, self.corners(8, 4), &STEEL);
+        self.tube([0.0, FOOT, 0.0], [0.0, 6.4, 0.0], 0.12, self.corners(8, 4), &STEEL);
         self.tube([0.0, 6.1, 0.0], [0.0, 6.55, arm], 0.08, self.corners(6, 3), &STEEL);
         if self.fine {
-            self.block(MIDDLE, [0.42, 0.42], [0.0, 0.5], &STEEL);
+            self.block(MIDDLE, [0.42, 0.42], [FOOT, 0.5], &STEEL);
             self.tube([0.0, 5.2, 0.0], [0.0, 6.2, 1.4], 0.04, 4, &STEEL);
         }
         for &z in over_lanes {
@@ -133,7 +136,7 @@ impl Shape<'_> {
     }
     /// A small post with a signal for people, and a button to press.
     fn stand(&mut self) {
-        self.tube([0.0; 3], [0.0, 3.1, 0.0], 0.07, self.corners(6, 3), &STEEL);
+        self.tube([0.0, FOOT, 0.0], [0.0, 3.1, 0.0], 0.07, self.corners(6, 3), &STEEL);
         self.walk_signal([0.0, 2.7, 0.2]);
         if self.fine {
             self.block([0.0, 0.12], [0.2, 0.12], [1.05, 1.35], &YELLOW);
@@ -143,9 +146,9 @@ impl Shape<'_> {
     /// A tall street lamp with an arm.
     fn lamp(&mut self) {
         let (n, k) = (self.corners(7, 4), self.corners(5, 3));
-        self.tube([0.0; 3], [0.0, 8.3, 0.0], 0.085, n, &STEEL);
+        self.tube([0.0, FOOT, 0.0], [0.0, 8.3, 0.0], 0.085, n, &STEEL);
         if self.fine {
-            self.b.lathe(MIDDLE, &[[0.2, 0.0], [0.2, 0.7], [0.12, 1.0], [0.09, 1.1]], 8, &STEEL);
+            self.b.lathe(MIDDLE, &[[0.2, FOOT], [0.2, 0.7], [0.12, 1.0], [0.09, 1.1]], 8, &STEEL);
         }
         self.tube([0.0, 8.25, 0.0], [0.8, 8.95, 0.0], 0.06, k, &STEEL);
         self.tube([0.8, 8.95, 0.0], [2.2, 9.05, 0.0], 0.055, k, &STEEL);
@@ -186,9 +189,9 @@ impl Shape<'_> {
     }
     /// A low lamp post for paths and quays.
     fn post(&mut self) {
-        self.tube([0.0; 3], [0.0, 3.35, 0.0], 0.055, self.corners(7, 4), &DARK);
+        self.tube([0.0, FOOT, 0.0], [0.0, 3.35, 0.0], 0.055, self.corners(7, 4), &DARK);
         if self.fine {
-            self.b.lathe(MIDDLE, &[[0.17, 0.0], [0.16, 0.35], [0.09, 0.6], [0.06, 0.7]], 8, &DARK);
+            self.b.lathe(MIDDLE, &[[0.17, FOOT], [0.16, 0.35], [0.09, 0.6], [0.06, 0.7]], 8, &DARK);
         }
         let n = self.corners(6, 4);
         self.b.lathe(MIDDLE, &[[0.05, 3.3], [0.13, 3.4], [0.21, 3.85]], n, &GLOW);
@@ -258,8 +261,9 @@ impl Shape<'_> {
             }
         }
     }
-    /// A shelter with a bench and a sign.
+    /// A shelter with a bench and a sign, on a base that shows only where the ground falls away from the road.
     fn bus_stop(&mut self) {
+        self.block([0.0, 0.4], [1.8, 5.6], [-1.8, -0.06], &STONE);
         self.block(MIDDLE, [1.6, 4.4], [2.5, 2.64], &WHITE);
         for z in [-2.0, 2.0] {
             for x in [-0.62, 0.6] {

@@ -4,6 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::*;
 
 use crate::bindings::Bindings;
+use crate::code::*;
 use crate::gpu::*;
 use crate::light::Light;
 use crate::shrink::Shrink;
@@ -20,10 +21,10 @@ struct Weather {
 pub struct Sky {
     size: [u32; 2],
     strips: u32,
-    /// the old clouds and the new ones, in turns
-    pictures: [TextureView; 2],
-    /// which of them the finished new clouds are in
-    pub new: usize,
+    /// the clouds that were finished last
+    clouds: TextureView,
+    /// those before them until the light has changed, or those that are being traced
+    other: Option<TextureView>,
     /// number of the strip that comes next, while clouds are being traced
     next: Option<u32>,
     weather: Buffer,
@@ -36,14 +37,14 @@ pub struct Sky {
     steps: Vec<(BindGroup, [u32; 3])>,
 }
 
+const PICTURE: TextureUsages = TextureUsages::RENDER_ATTACHMENT.union(TextureUsages::TEXTURE_BINDING);
+fn picture(gpu: &Gpu, size: [u32; 2]) -> TextureView {
+    gpu.texture("clouds", [size[0], size[1], 1], COLOUR, PICTURE).create_view(&Default::default())
+}
+
 impl Sky {
     /// `size` is the size of the picture in pixels; it is traced in as many strips, one at a time.
     pub fn new(gpu: &Gpu, noise: &TextureView, size: [u32; 2], strips: u32) -> Self {
-        let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
-        let picture = || {
-            let texture = gpu.texture("clouds", [size[0], size[1], 1], COLOUR, usage);
-            texture.create_view(&Default::default())
-        };
         let weather = gpu.buffer("weather", BufferUsages::UNIFORM, size_of::<Weather>() as u64);
         let kinds = [Kind::Uniform, Kind::Volume, Kind::Sampler];
         let layout = gpu.layout("clouds", ShaderStages::FRAGMENT, &kinds);
@@ -51,7 +52,7 @@ impl Sky {
         let resources =
             [weather.as_entire_binding(), BindingResource::TextureView(noise), BindingResource::Sampler(&tiled)];
         let group = gpu.bind("clouds", &layout, &resources);
-        let module = gpu.module("clouds", &[include_str!("shaders/clouds.wgsl")]);
+        let module = gpu.module("clouds", &[RISE, FLAT, include_str!("shaders/clouds.wgsl")]);
         let pipeline = gpu.pipeline(&Look {
             label: "clouds",
             module: &module,
@@ -65,14 +66,16 @@ impl Sky {
             samples: 1,
         });
 
-        let descriptor = plain("mirrored sky", [512, 256, 1], COLOUR, usage | TextureUsages::STORAGE_BINDING);
+        let usage = PICTURE | TextureUsages::STORAGE_BINDING;
+        let descriptor = plain("mirrored sky", [512, 256, 1], COLOUR, usage);
         let mirrored = gpu.device.create_texture(&TextureDescriptor { mip_level_count: levels(512), ..descriptor });
         let shrink = Shrink::new(gpu, COLOUR, "rgba16float");
         Self {
             size,
             strips: strips.max(1),
-            pictures: [picture(), picture()],
-            new: 0,
+            // a clear sky until the first clouds are there
+            clouds: picture(gpu, [1; 2]),
+            other: None,
             next: None,
             weather,
             group,
@@ -85,7 +88,13 @@ impl Sky {
     }
     /// The old clouds and the new ones.
     pub fn clouds(&self) -> [&TextureView; 2] {
-        [&self.pictures[1 - self.new], &self.pictures[self.new]]
+        [self.other.as_ref().unwrap_or(&self.clouds), &self.clouds]
+    }
+    /// To be called when the old clouds are not needed any more. They were large, and must be bound no longer.
+    pub fn forget(&mut self) {
+        if let Some(old) = self.other.take() {
+            old.texture().destroy();
+        }
     }
     /// Begins to trace the clouds for a light.
     pub fn begin(&mut self, gpu: &Gpu, light: &Light) {
@@ -104,7 +113,8 @@ impl Sky {
         let [w, h] = self.size;
         let edge = |i: u32| (u64::from(i) * u64::from(w) / u64::from(self.strips)) as u32;
         let (from, to) = (edge(i), edge(i + 1));
-        let mut colour = paint(&self.pictures[1 - self.new], None);
+        let unfinished = self.other.get_or_insert_with(|| picture(gpu, self.size));
+        let mut colour = paint(unfinished, None);
         colour.ops.load = if i > 0 { LoadOp::Load } else { colour.ops.load };
         let mut pass = gpu.draw(encoder, "clouds", &[Some(colour)], None);
         pass.set_pipeline(&self.pipeline);
@@ -114,7 +124,7 @@ impl Sky {
         drop(pass);
         self.next = (i + 1 < self.strips).then_some(i + 1);
         if self.next.is_none() {
-            self.new = 1 - self.new;
+            std::mem::swap(&mut self.clouds, unfinished);
         }
         f64::from(i + 1) / f64::from(self.strips)
     }
@@ -137,16 +147,12 @@ pub struct Dome {
 }
 impl Dome {
     pub fn new(gpu: &Gpu, bindings: &Bindings, samples: u32) -> Self {
-        let parts = [
-            include_str!("shaders/frame.wgsl"),
-            include_str!("shaders/sky.wgsl"),
-            include_str!("shaders/dome.wgsl"),
-        ];
+        let parts = [FRAME, FLAT, include_str!("shaders/sky.wgsl"), include_str!("shaders/dome.wgsl")];
         let module = gpu.module("sky", &parts);
         let wide = Look {
             label: "sky",
             module: &module,
-            vertex: "vs",
+            vertex: "vs_ray",
             fragment: Some("fs"),
             layouts: &[&bindings.frame_layout, &bindings.around_layout],
             buffers: &[],
@@ -157,7 +163,7 @@ impl Dome {
         };
         let mirrored = Look {
             label: "mirrored sky",
-            vertex: "vs_mirrored",
+            vertex: "vs",
             fragment: Some("fs_mirrored"),
             layouts: &[&bindings.frame_layout, &bindings.clouds_layout],
             depth: None,

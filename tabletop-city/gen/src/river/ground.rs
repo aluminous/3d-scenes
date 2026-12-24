@@ -169,7 +169,7 @@ fn lay_blocks(city: &mut City, cx: &Ctx, grid: &RiverGrid, bank: &Bank) {
             }
             city.at(c);
             if d < 3400.0 {
-                pavement(city, &p, m * n > 2);
+                pavement(city, &p, m * n > 1);
                 if d < 1750.0 {
                     city.footway(&p, |_, _| 0.4, 2.65, 0.5);
                 }
