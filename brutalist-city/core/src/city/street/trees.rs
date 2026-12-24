@@ -2,7 +2,7 @@
 
 use super::shelter::shelter;
 use super::{BAYS, Street};
-use crate::builder::{BLOCK, Block, Builder, M};
+use crate::builder::{BLOCK, Block, Builder, M, flag};
 use crate::city::crossings;
 use crate::city::planting::{TURN, bed, plant};
 use crate::city::shapes::{SIDES, STANDING, only};
@@ -164,7 +164,9 @@ fn tree(b: &mut Builder, rng: &mut Rng, row: &Row, size: f64) {
     match row.foot {
         Foot::Pit => {
             let soil = Block { top: Some(M::Soil), ..only(STANDING) };
+            b.flags = flag::GRILLE;
             b.block([-0.9, 0., -0.9], [0.9, 0.035, 0.9], M::Cast, rng.unit(), soil);
+            b.flags = 0;
             plant(b, rng, row.kind, [0.; 3], size);
         }
         Foot::Square => {

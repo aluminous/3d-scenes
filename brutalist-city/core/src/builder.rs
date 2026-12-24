@@ -55,7 +55,7 @@ pub enum M {
 /// What the concrete shader has to know about a wall.
 pub mod flag {
     pub const SOLID_SIDES: u8 = 1;
-    pub const SOLID_LEVELS: u8 = 2;
+    pub const GRILLE: u8 = 2;
     pub const SILL: u8 = 4;
     pub const SHELTER: u8 = 8;
     pub const STAGGER: u8 = 16;

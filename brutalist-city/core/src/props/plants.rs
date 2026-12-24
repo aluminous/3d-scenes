@@ -31,29 +31,36 @@ pub fn bush(kit: &mut Kit, rng: &mut Rng, detail: Detail) {
 pub fn hedge(kit: &mut Kit, rng: &mut Rng, detail: Detail) {
     let shade = Finish { open: [0.3, 0.3, 0.5, 0.5], ..LEAF_SHADE };
     kit.slab([-0.96, 0., -0.32], [0.96, 0.92, 0.32], shade);
-    let (cards, scale) = if detail == Detail::Fine { (190, 1.) } else { (40, 1.8) };
-    for _ in 0..cards {
-        let face = rng.unit();
-        let half = rng.range(0.13, 0.19) * scale;
-        let (middle, way) = if face < 0.34 {
-            (v3(rng.range(-0.95, 0.95), 0.95, rng.range(-0.33, 0.33)), Vec3::Y)
-        } else if face < 0.9 {
-            let ahead = if rng.chance(0.5) { 1. } else { -1. };
-            (v3(rng.range(-0.95, 0.95), rng.range(0.08, 0.92), ahead * 0.35), v3(0., 0.15, ahead))
-        } else {
-            let side = if rng.chance(0.5) { 1. } else { -1. };
-            (v3(side * 0.98, rng.range(0.08, 0.92), rng.range(-0.3, 0.3)), v3(side, 0.15, 0.))
-        };
-        let facing = leaves::near(rng, way, 0.4);
-        let right = unit(v3(0.01, 1., 0.02).cross(facing));
-        let card = Card {
-            at: leaves::square(middle, right, facing.cross(right), half),
-            facing: [unit(way + Vec3::Y * 0.3); 4],
-            open: [0.5 + 0.5 * middle.y; 4],
-            sway: [0.; 4],
-            ..CARD
-        };
-        leaves::add(kit, rng, Leaf::Birch, detail, card);
+    let fine = detail == Detail::Fine;
+    let scale = if fine { 1. } else { 1.8 };
+    let (top, side, end) = if fine { ([12, 4], [10, 5], [3, 4]) } else { ([6, 2], [5, 2], [2, 2]) };
+    // for each face which way it looks, its middle, how far it goes from there to both edges, and how many twigs lie side by
+    // side that way: spread evenly, they leave no holes
+    let (x, y, z) = (v3(0.95, 0., 0.), v3(0., 0.42, 0.), v3(0., 0., 0.33));
+    let faces = [
+        (Vec3::Y, v3(0., 0.95, 0.), [x, z], top),
+        (v3(0., 0.15, 1.), v3(0., 0.5, 0.35), [x, y], side),
+        (v3(0., 0.15, -1.), v3(0., 0.5, -0.35), [x, y], side),
+        (v3(1., 0.15, 0.), v3(0.98, 0.5, 0.), [z, y], end),
+        (v3(-1., 0.15, 0.), v3(-0.98, 0.5, 0.), [z, y], end),
+    ];
+    for (way, middle, [along, across], [m, n]) in faces {
+        for i in 0..m * n {
+            let u = 2. * (f64::from(i % m) + rng.unit()) / f64::from(m) - 1.;
+            let v = 2. * (f64::from(i / m) + rng.unit()) / f64::from(n) - 1.;
+            let at = middle + along * u + across * v;
+            let half = rng.range(0.13, 0.19) * scale;
+            let facing = leaves::near(rng, way, 0.4);
+            let right = unit(v3(0.01, 1., 0.02).cross(facing));
+            let card = Card {
+                at: leaves::square(at, right, facing.cross(right), half),
+                facing: [unit(way + Vec3::Y * 0.3); 4],
+                open: [0.5 + 0.5 * at.y; 4],
+                sway: [0.; 4],
+                ..CARD
+            };
+            leaves::add(kit, rng, Leaf::Birch, detail, card);
+        }
     }
 }
 
@@ -102,14 +109,25 @@ impl Blade<'_> {
     }
 }
 
+/// The arc of a frond, up at first and then over: how far out, how high, how open and how much it sways, from its foot on.
+const FROND: [[f64; 4]; 5] = [
+    [0., 0., 0.3, 0.],
+    [0.17, 0.3, 0.6, 0.04],
+    [0.42, 0.5, 0.85, 0.12],
+    [0.72, 0.55, 0.95, 0.22],
+    [1., 0.44, 1., 0.35],
+];
+
 pub fn fern(kit: &mut Kit, rng: &mut Rng, detail: Detail) {
-    let fronds = if detail == Detail::Fine { 13 } else { 6 };
+    let (fronds, step) = if detail == Detail::Fine { (15, 1) } else { (6, 2) };
+    let arc: Vec<_> = FROND.iter().step_by(step).collect();
     for i in 0..fronds {
         let angle = f64::from(i) / f64::from(fronds) * TAU + rng.range(-0.3, 0.3);
         let l = rng.range(0.5, 0.85);
-        let curve = &[[0., 0.05], [l * 0.55, 0.05 + l * 0.55], [l, 0.05 + l * 0.42]];
-        Blade { angle, half: l * 0.24, curve, lift: 0. }.add(kit, rng, Leaf::Fern, detail, |piece| {
-            if piece == 0 { ([0.3, 0.8], [0., 0.1]) } else { ([0.8, 1.], [0.1, 0.35]) }
+        let curve: Vec<_> = arc.iter().map(|p| [p[0] * l, 0.05 + p[1] * l]).collect();
+        Blade { angle, half: l * 0.17, curve: &curve, lift: 0. }.add(kit, rng, Leaf::Fern, detail, |j| {
+            let (p, q) = (arc[j], arc[j + 1]);
+            ([p[2], q[2]], [p[3], q[3]])
         });
     }
 }

@@ -50,9 +50,6 @@ fn panel_at(p: Place, face: Face) -> Panel {
     if has(p, FLAG_SOLID_SIDES) {
         edge.x = 9.0;
     }
-    if has(p, FLAG_SOLID_LEVELS) {
-        edge.y = 9.0;
-    }
     let joint = select(mix(0.007, 0.017, fract(p.tone * 17.3)), 0.006, face.soffit);
     let key = id * vec2f(61.0, 37.0) + vec2f(p.seed * 3.0, p.seed * 11.0);
     let shown = detail(min(size.x, size.y), p.pixel);

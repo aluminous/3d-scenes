@@ -90,7 +90,7 @@ vec3 concrete(int m,vec2 uv0,vec2 dx,vec2 dy,vec2 sz){
  // a stop in the pour, then the next lift
  float pour=0.,py=1e3;if(wall&&!soff&&m!=3&&h2.y<.34&&sz.y>2.&&sz.x>1.6){py=uv.y-(.22+.55*h2.z)*sz.y-(M2.y-.5)*.30-gr*.07;al*=1.+(h2.w-.5)*.24*smoothstep(F.y+.02,-F.y-.02,py)*pk;pour=line(abs(py),.007,F.y);al*=1.-.55*pour;}
  // honeycomb where the mix did not settle, and broken corners: bare aggregate
- vec2 ed=min(uv,sz-uv);if((fl&1)!=0)ed.x=9.;if((fl&2)!=0)ed.y=9.;float md=min(ed.x,ed.y),jw=soff?.006:mix(.007,.017,fract(tone*17.3));
+ vec2 ed=min(uv,sz-uv);if((fl&1)!=0)ed.x=9.;float md=min(ed.x,ed.y),jw=soff?.006:mix(.007,.017,fract(tone*17.3));
  float hc=0.,rim=0.;if(px<.12&&!soff){
   if(h2.w<.10&&wall&&!in_)hc=smoothstep(.0,.07,M2.z*.75+gr*.85-.42-uv.y*.24);
   vec4 cn=vn(W/.16+bk);float bite=max(0.,cn.x*.65+M2.y*.5-.80)*.30;float q=bite-(md-jw)+gr*.02;float ch=smoothstep(-.002,.004+px*.6,q)*step(.002,bite)*step(jw*.4,md);rim=smoothstep(-.012-px,.0,q)*(1.-ch)*step(.002,bite);hc=max(hc,ch);
@@ -280,6 +280,12 @@ vec3 earth(vec2 q){
  vec3 al=mix(vec3(.082,.063,.045),vec3(.125,.100,.074),sat(M2.z*.9+gr+.3*path))*(.55+.5*g.g+.4*g.r);al=mix(al,mix(vec3(.10,.097,.09),vec3(.30,.285,.26),sn.b),st*sn.a*.9);G+=(sn.xy-.5)*2.4*st+(M3.xy-.5)*.35;
  float cv=smoothstep(-.10,.22,veg)*(1.-.6*st);vec3 gs=mix(mix(vec3(.060,.073,.030),vec3(.098,.102,.044),M2.w),vec3(.225,.186,.100),sat(tf.a*.8+(M.z-.55)*1.1+(M2.y-.5)*.5));al=mix(al,gs*(.16+2.5*tf.b),cv);G=mix(G,(tf.xy-.5)*1.7,cv);C*=mix(.9,.35+1.6*tf.b,cv);Ro=.95;return al;}
 
+vec3 metal(){vec4 n=vn(W/.35+S),g=textureGrad(uGrunge,W/1.2,Wx/1.2,Wy/1.2);float r=smoothstep(.52,.72,n.x*.6+g.r*.5)*fk(.3,px);Ro=mix(.42,.85,r);return mix(vec3(.030,.031,.034),vec3(.115,.055,.028)*(.6+.8*g.r),r*.7);}
+// the iron grille over the roots of a street tree. Its slots run in squares round the hole that the trunk stands in
+vec3 grille(){vec2 q=vU-.5*vSz,a=abs(q);float o=max(a.x,a.y),l=a.x>a.y?q.y:q.x,h=length(q)-.30,e=.5*px+.001;
+ float s=line(abs(fract(o/.07)-.5)*.07,.015,px)*(1.-line(abs(fract(l/.24)-.5)*.24,.016,px))*(1.-line(abs(a.x-a.y)*.71,.022,px))*smoothstep(-e,e,h-.045)*smoothstep(-e,e,.835-o);h=1.-smoothstep(-e,e,h);
+ vec3 g=earth(W),i=metal()*1.1+.020;G*=h;C=mix(mix(1.,.4,s),C,h);Ro=mix(Ro,.95,max(s,h));return mix(mix(i,g*.3,s),g,h);}
+
 vec3 gravel(vec2 q){
  vec4 M2=damp(q,3.),M=vn(mat2(.91,-.42,.42,.91)*q/4.3+(M2.xy-.5)*.28+23.),M0=vn(q/19.),g=vec4(.5,.5,.056,.81),sn=vec4(.5,.5,.5,1);Sto s=sto(M0,M,M2,2.);if(px<.4){float k=smoothstep(.2,.4,px);g=mix(two(uGrunge,3.,s),g,k);sn=mix(two(uStone,1.9,s),vec4(.5,.5,.5,.88),k);}
  vec3 al=mix(vec3(.15,.146,.138),vec3(.45,.437,.41),sn.b*sn.b*1.15)*(.72+.5*M.x);al=mix(al,al*vec3(1.05,.86,.70),M2.y*.5);G+=(sn.xy-.5)*2.9*fk(.13,px);C*=mix(1.,.45+.55*sn.a,fk(.13,px));
@@ -433,11 +439,11 @@ void main(){
  else if(m==15){al=concrete(1,uv*sz,UX*sz,UY*sz,vec2(-40.));float a=mod(S,89.)+10.,t=floor(a/10.+.05);float d=uv.x<.5?t:a-t*10.;vec2 q=vec2(fract(uv.x*2.)*.1+d*.1,1.-uv.y);float k=textureGrad(uDigits,q,UX*vec2(.2,-1.),UY*vec2(.2,-1.)).r;
   vec4 g=textureGrad(uGrunge,W/3.+.4,Wx/3.,Wy/3.);k*=smoothstep(.30,.46,g.r+.25*(g.g-.5))*(1.-.8*smoothstep(.3,.7,g.b));float c=mod(S,4.);al=mix(al,(c<2.?vec3(.55,.07,.03):c<3.?vec3(.72,.72,.68):vec3(.05))*(.65+.6*g.r),k*.88);}
  else if(m==5){plain=false;ft=window_(uv,sz,al,em,Nn)?0.:1.;}
- else if(m==6){vec4 n=vn(W/.35+S),g=textureGrad(uGrunge,W/1.2,Wx/1.2,Wy/1.2);float r=smoothstep(.52,.72,n.x*.6+g.r*.5)*fk(.3,px);al=mix(vec3(.030,.031,.034),vec3(.115,.055,.028)*(.6+.8*g.r),r*.7);Ro=mix(.42,.85,r);}
+ else if(m==6){al=metal();}
  else if(m==7){al=asphalt(uv);ft=4.;}
  else if(m==8){al=vec3(.030,.062,.054);Ro=.03;ft=2.;}
  else if(m==9){em=(S<90.?vec3(1.,.52,.18):S<166.?vec3(1.,.7,.42):vec3(.72,.88,1.))*26.*uLamp;al=vec3(.5);}
- else if(m==10){bool tr=abs(N.y)<.8;al=tr?bark():earth(W);ft=tr?0.:4.;}
+ else if(m==10){bool tr=abs(N.y)<.8,gr=(fl&2)!=0;al=tr?bark():gr?grille():earth(W);ft=tr||gr?0.:4.;}
  else if(m==11){al=gravel(W);}
  else if(m==12){}
  else if(m==13){ // back-lit slats, amber like the great windows of the fourth reference

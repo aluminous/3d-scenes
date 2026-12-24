@@ -37,7 +37,7 @@ const M_DOWNLIGHT = 36u;
 
 // Flags of a face, `flag` in builder.rs.
 const FLAG_SOLID_SIDES = 1u;    // no joints at the sides
-const FLAG_SOLID_LEVELS = 2u;   // and none above and below
+const FLAG_GRILLE = 2u;         // on soil: an iron grille lies over it
 const FLAG_SILL = 4u;           // below a sill
 const FLAG_SHELTER = 8u;        // below an overhang
 const FLAG_STAGGER = 16u;       // panels laid like bricks

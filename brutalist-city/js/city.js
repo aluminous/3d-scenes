@@ -750,7 +750,7 @@ function street(b, R, i, id, at, cr) {
       if (k % 2 === 0 && clear(z, 4)) put(o, z, () => {
         const style = Math.min(tight ? 1 : 2, (i + (s > 0 ? 1 : 0)) % 3); // planted in the ground, in a square planter, or in a long one with a seat along it
         if (canal && up) bed(b, R, -0.55, -3, 0.55, 3, 0, 0.45, ['flowers', 'fern', 'grass', 'flowers'], 1.2); // no room for a tree below the walkway
-        else if (style === 0) { b.box(-0.9, 0, -0.9, 0.9, 0.035, 0.9, M.CAST, R(), { mask: 31, top: M.SOIL }); plant(b, R, kind, 0, 0, 0, size); }
+        else if (style === 0) { b.fl = FL.GRILLE; b.box(-0.9, 0, -0.9, 0.9, 0.035, 0.9, M.CAST, R(), { mask: 31, top: M.SOIL }); b.fl = 0; plant(b, R, kind, 0, 0, 0, size); }
         else if (style === 1) { bed(b, R, -1.2, -1.2, 1.2, 1.2, 0, 0.55, ['bush', 'flowers', 'fern'], 1); plant(b, R, kind, 0, 0.42, 0, size); }
         else { bed(b, R, -1.1, -3, 1.1, 3, 0, 0.6, ['bush', 'grass', 'flowers', 'bush'], 0.85); plant(b, R, kind, 0, 0.45, 0, size); b.box(1.1, 0.4, -2.4, 1.62, 0.47, 2.4, M.WOOD, R(), { mask: 63 }); for (const q of [-2, 2]) b.box(1.12, 0, q - 0.1, 1.5, 0.4, q + 0.1, M.CAST, R(), { mask: 15 }); for (const q of [-1.7, -0.2, 1.4]) if (R.p(0.4)) sitter(b, R, 1.36, 0, q, Math.PI / 2); }
       });

@@ -21,7 +21,7 @@ export const M = {
   CABIN: 38,
 };
 // wall flags, read by the concrete shader
-export const FL = { SOLID_SIDES: 1, SOLID_LEVELS: 2, SILL: 4, SHELTER: 8, STAGGER: 16, ROUND: 32, INSIDE: 64, SPILL: 128 };
+export const FL = { SOLID_SIDES: 1, GRILLE: 2, SILL: 4, SHELTER: 8, STAGGER: 16, ROUND: 32, INSIDE: 64, SPILL: 128 };
 export const STRIDE = 40, WORDS = STRIDE / 4;
 
 export class Builder {

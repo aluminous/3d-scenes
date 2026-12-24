@@ -95,17 +95,23 @@ fn needles(p: vec2f) {
     }
 }
 
+/// Leaflets in pairs. Each has teeth of its own and ends in a point.
 fn fern_frond(p: vec2f) {
     let x = p.x - 0.5;
     let y = p.y;
-    let width = 0.46 * pow(sin(PI * pow(saturate(y * 0.93 + 0.07), 0.72)), 0.8);
-    lay_twig(p, vec2f(0.5, 0.0), vec2f(0.5, 0.98), 0.012, 0.0);
-    let s = y - abs(x) * 0.42;
-    let off = (floor(s * 24.0) + 0.5) / 24.0 - s;
-    let u = abs(x) / max(width, 0.01);
+    let width = 0.47 * pow(sin(PI * pow(saturate(y * 0.93 + 0.07), 0.72)), 0.8);
+    lay_twig(p, vec2f(0.5, 0.0), vec2f(0.5, 0.98), 0.010, 0.0);
+    let rows = 19.0;
+    let s = (y - abs(x) * 0.45) * rows;
+    let row = i32(floor(s)) + select(0, 40, x > 0.0);
+    let off = fract(s) - 0.5;
+    let u = abs(x) / max(width * mix(0.84, 1.0, part_random(row, 91)), 0.01);
     if y > 0.03 && u < 1.0 {
-        let leaflet = 0.0185 * sqrt(max(0.0, 1.0 - u * u)) * (1.0 + 0.22 * cos(abs(x) * 190.0));
-        lay(leaflet - abs(off), 1.0, vec3f(0.50 + 0.35 * u - 0.25 * ease(0.003, 0.0, abs(off)), 0.0, 0.5 + 0.9 * off * 24.0));
+        let teeth = 0.66 + 0.34 * abs(cos(abs(x) * 82.0 + sign(off) * 0.5));
+        let leaflet = 0.45 * pow(1.0 - u, 0.45) * teeth;
+        let rib = ease(0.09, 0.0, abs(off));
+        let bright = 0.42 + 0.30 * u + 0.25 * part_random(row, 92) - 0.22 * rib;
+        lay((leaflet - abs(off)) / rows, 1.0, vec3f(bright, 0.0, 0.5 + 0.9 * off));
     }
 }
 

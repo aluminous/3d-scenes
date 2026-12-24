@@ -22,6 +22,7 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 - Sunny ground and walls light up the shade around them. A compute shader keeps track of that, a little in every frame.
 - Petals and leaves fall from the trees, drift with the wind and lie below them.
 - Lawns have blades of grass near the camera. A compute shader picks the tufts that are in view.
+- Low creepers grow over crumbly soil in the beds.
 - The fountains in the gardens run, except in snow.
 - Crowns of trees farther off show clumps of leaves instead of a smooth ball.
 - Light, fog and glass share one pass, and by moonlight shadow maps are drawn a third as often: 12 to 26 % less work at night.
@@ -67,7 +68,7 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 - City: finned facades with dashes of sky from below; about 1,800 pairs of faces that flickered in one another; pools and climbing blocks swallowed by lawns; street lamps on flyovers that pointed away from the road; parapets, stairs and planters without backs; light on one side of the halls that ran the wrong way round; three kinds of garden that could stop the page.
 - Shaders: every window in the halls showed a cafe, whatever the sign said; stray black or white pixels in windows; cracks in the road that cut gaps into others; powers of negative numbers, which some phones turn into black spots.
 - Page: after a slow spell it never got sharp again, on screens with 50 Hz or slightly more than 100 not at all.
-- Later: people and tables of cafes inside columns; the place one has just left mirrored in the ground for a moment; footprints in the snow that looked like a brown streak; a zip on the back of jackets; street lamps that all jumped at once when mist drew in.
+- Later: people and tables of cafes inside columns; the place one has just left mirrored in the ground for a moment; footprints in the snow that looked like a brown streak; a zip on the back of jackets; street lamps that all jumped at once when mist drew in; black holes in hedges; ferns like folded paper. Trees on the pavement stand in iron grilles instead of squares of mud.
 
 ## Next
 

@@ -82,13 +82,27 @@ fn clumps(p: Spot) -> vec2f {
     return twigs.xy - 0.5 + (boughs.xy - 0.5) * 0.7;
 }
 
+/// Deep inside a bush or a hedge: more leaves in the shade of those in front, two layers of them on the dark.
+fn inner_leaves(s: ptr<function, Surface>, p: Spot) {
+    let first = p.uv / 0.34 + 0.21;
+    let second = p.uv.yx / 0.29;
+    let front = textureSampleGrad(leaves, cut_out, fract(first), BIRCH_LEAVES, p.uv_dx / 0.34, p.uv_dy / 0.34);
+    let back = textureSampleGrad(leaves, cut_out, fract(second), BIRCH_LEAVES, p.uv_dx.yx / 0.29, p.uv_dy.yx / 0.29);
+    var color = vec3f(0.020, 0.036, 0.011);
+    color = mix(color, vec3f(0.036, 0.070, 0.016) * (0.5 + back.r), ease(0.35, 0.65, back.a));
+    color = mix(color, vec3f(0.056, 0.105, 0.022) * (0.5 + front.r), ease(0.35, 0.65, front.a));
+    (*s).color = color;
+    (*s).roughness = 0.8;
+    let sideways = normalize(cross(vec3f(0.02, 1.0, 0.03), (*s).normal));
+    (*s).normal = normalize((*s).normal + sideways * (front.b - 0.5) * front.a);
+}
+
 /// Leaves. `size.x` is the sheet they are cut out of. Below 0 a face is the dark inside of a bush. From 16 up a tree is so far
 /// away that it is made of large pictures of smaller leaves; then the plant whose colors it keeps is in there too.
 fn foliage(s: ptr<function, Surface>, p: Spot) {
     (*s).kind = LEAF;
     if p.size.x < 0.0 {
-        (*s).color = vec3f(0.020, 0.036, 0.011);
-        (*s).roughness = 0.95;
+        inner_leaves(s, p);
         return;
     }
     let sheet = i32(wrap(p.size.x, 16.0) + 0.5);

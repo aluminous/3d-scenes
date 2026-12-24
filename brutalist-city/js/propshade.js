@@ -55,7 +55,8 @@ void main(){
  int m=int(vI.x+.5),pt=int(vI.y+.5);vec2 ux=dFdx(vU),uy=dFdy(vU);float sd=vI.z,px=length(abs(ux)+abs(uy))*.7+1e-5;vec3 N=normalize(vN.xyz),al=vec3(.4),em=vec3(0);float ro=.8,ft=0.,C=vN.w,occ=vN.w;
  if(vS.z<1.){float d=ign(gl_FragCoord.xy,mod(uFrame,8.));if(vS.z>0.?d>=vS.z:d<-vS.z)discard;}
  if(m==12){ // foliage
-  float ly=vSz.x<0.?-1.:mod(vSz.x,16.);if(ly<-.5){al=vec3(.020,.036,.011);ro=.95;ft=3.;}
+  float ly=vSz.x<0.?-1.:mod(vSz.x,16.);if(ly<-.5){ // deep inside a bush or a hedge: two layers of leaves in the shade of those in front
+   vec4 f=textureGrad(uLeaf,vec3(fract(vU/.34+.21),1.),ux/.34,uy/.34),k=textureGrad(uLeaf,vec3(fract(vU.yx/.29),1.),ux.yx/.29,uy.yx/.29);al=mix(mix(vec3(.020,.036,.011),vec3(.036,.070,.016)*(.5+k.r),smoothstep(.35,.65,k.a)),vec3(.056,.105,.022)*(.5+f.r),smoothstep(.35,.65,f.a));N=normalize(N+normalize(cross(vec3(.02,1.,.03),N))*(f.b-.5)*f.a);ro=.8;ft=3.;}
   else{int k=int(ly+.5);vec2 u=vU;if((k<3||k==4)&&(pt&1)==1)u.x=1.-u.x;if(vSz.x>15.5)k=int(vSz.x/16.+.01)-1; // far off, the picture is one of smaller leaves, in the same colours
   vec4 t=textureGrad(uLeaf,vec3(u,ly),ux,uy);float l=log2(max(1.,px*1.41*512.)),cut=int(ly+.5)==2||int(ly+.5)==3?mix(.5,.6,sat(l*.5)):.5-.02*max(0.,l-3.);if(t.a<cut)discard; // keeps the share of covered pixels at every size
    vec4 M=vn(vPos.xz/3.+vPos.y/5.);float h=h11(sd*17.3+3.),pr=h11(float(pt)*.713+sd*9.);

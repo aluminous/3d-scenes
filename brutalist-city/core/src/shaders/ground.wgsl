@@ -62,43 +62,80 @@ fn lawn(p: Place) -> Surface {
     return s;
 }
 
-/// What is steep in it are trunks and roots.
+/// In beds and round the trees on the pavement.
 fn soil(p: Place) -> Surface {
-    if abs(p.normal.y) < 0.8 {
-        return bark(p);
+    if has(p, FLAG_GRILLE) {
+        return grille(p);
     }
-    return earth(p);
+    return planted(p);
 }
 
-/// Trampled ground at the margin: mud, stones, moss, last year's grass.
-fn earth(p: Place) -> Surface {
-    let f = green_fields(p, p.at);
-    let grass = blades(p, f);
-    var stones = vec4f(0.5, 0.5, 0.5, 0.0);
-    if p.pixel < 0.16 {
-        stones = shuffled(stone, 1.2, p, f.shuffle);
+/// The iron grille over the roots of a street tree. Its slots run in squares round the hole that the trunk stands in.
+fn grille(p: Place) -> Surface {
+    let at = p.uv - 0.5 * p.size;
+    let out = max(abs(at.x), abs(at.y));
+    let along = select(at.x, at.y, abs(at.x) > abs(at.y));
+    let from_hole = length(at) - 0.30;
+    let soft = 0.5 * p.pixel + 0.001;
+
+    var slots = line(abs(fract(out / 0.07) - 0.5) * 0.07, 0.015, p.pixel);
+    slots *= 1.0 - line(abs(fract(along / 0.24) - 0.5) * 0.24, 0.016, p.pixel);
+    slots *= 1.0 - line(abs(abs(at.x) - abs(at.y)) * 0.71, 0.022, p.pixel); // ribs to the corners
+    slots *= ease(-soft, soft, from_hole - 0.045) * ease(-soft, soft, 0.835 - out);
+    let hole = 1.0 - ease(-soft, soft, from_hole);
+
+    let ground = planted(p);
+    var s = metal(p);
+    s.color = s.color * 1.1 + 0.020; // shoes keep it bright
+    s.color = mix(mix(s.color, ground.color * 0.3, slots), ground.color, hole);
+    s.slope = ground.slope * hole;
+    s.pores = mix(mix(1.0, 0.4, slots), ground.pores, hole);
+    s.roughness = mix(s.roughness, 0.95, max(slots, hole));
+    return s;
+}
+
+/// Small leaves in sheets of `size` meters side by side, each turned its own way.
+fn strewn(p: Place, size: f32, salt: f32) -> vec4f {
+    let at = p.at / size + salt;
+    let h = random(floor(at) + salt * 40.0);
+    let turn = select(vec2f(1.0), vec2f(-1.0), h.xy > vec2f(0.5)) / size;
+    let uv = (fract(at) - 0.5) * turn * size + 0.5;
+    if h.z > 0.5 {
+        return textureSampleGrad(leaves, cut_out, uv.yx, 1, (p.at_dx * turn).yx, (p.at_dy * turn).yx);
     }
-    let clods = fading_noise(p.at / 0.3, 0.3, p.pixel);
-    let cloud = f.dirt.cloud - 0.5;
-    let path = trodden(p.at);
+    return textureSampleGrad(leaves, cut_out, uv, 1, p.at_dx * turn, p.at_dy * turn);
+}
 
-    let mud = mix(vec3f(0.082, 0.063, 0.045), vec3f(0.125, 0.100, 0.074), saturate(f.small.z * 0.9 + cloud + 0.3 * path));
-    var s = plain_surface(mud * (0.55 + 0.5 * f.dirt.dashes + 0.4 * f.dirt.cloud));
-    var stony = ease(0.05, 0.35, (f.middle.y - 0.52) * 1.6 + (f.small.y - 0.5) * 0.9 + cloud * 0.5);
-    stony *= detail(0.14, p.pixel) * (1.0 - 0.7 * path);
-    s.color = mix(s.color, mix(vec3f(0.10, 0.097, 0.09), vec3f(0.30, 0.285, 0.26), stones.b), stony * stones.a * 0.9);
-    s.slope = (stones.xy - 0.5) * 2.4 * stony + (clods.xy - 0.5) * 0.35;
-
-    var growth = (f.wide.x - 0.5) * 1.2 + (f.middle.x - 0.5) * 1.1 + (f.small.x - 0.5) * 1.1 + cloud * 0.7;
-    growth += (clods.x - 0.5) * 0.25 + (grass.b - 0.337) * 0.7 - 1.1 * path;
-    let cover = ease(-0.10, 0.22, growth) * (1.0 - 0.6 * stony);
-    let dead = saturate(grass.a * 0.8 + (f.middle.z - 0.55) * 1.1 + (f.small.y - 0.5) * 0.5);
-    let color = mix(mix(vec3f(0.060, 0.073, 0.030), vec3f(0.098, 0.102, 0.044), f.small.w), vec3f(0.225, 0.186, 0.100), dead);
-    s.color = mix(s.color, color * (0.16 + 2.5 * grass.b), cover);
-    s.slope = mix(s.slope, (grass.xy - 0.5) * 1.7, cover);
-    s.pores = mix(0.9, 0.35 + 1.6 * grass.b, cover);
+/// Crumbs of soil and bark, and low creepers that have covered most of it, along the rim before all.
+fn planted(p: Place) -> Surface {
+    let f = green_fields(p, p.at);
+    var crumbs = vec4f(0.5, 0.5, 0.5, 0.75);
+    if p.pixel < 0.06 {
+        crumbs = mix(shuffled(stone, 0.5, p, f.shuffle), crumbs, ease(0.02, 0.06, p.pixel));
+    }
+    let brown = mix(vec3f(0.050, 0.036, 0.026), vec3f(0.140, 0.098, 0.065), saturate(crumbs.b + (f.small.y - 0.5) * 1.2));
+    var s = plain_surface(brown * mix(0.35, 1.0, crumbs.a));
+    s.slope = (crumbs.xy - 0.5) * 2.4;
+    s.pores = 0.4 + 0.6 * crumbs.a;
     s.roughness = 0.95;
     s.kind = GROUND;
+
+    let rim = min(p.uv, p.size - p.uv);
+    let clods = fading_noise(p.at / 0.15, 0.15, p.pixel);
+    let cover = saturate(0.76 + (f.small.x - 0.5) * 2.0 + (clods.x - 0.5) * 0.6 + 0.3 * ease(0.35, 0.0, min(rim.x, rim.y)));
+    for (var i = 0; i < 2; i++) { // the lower leaves, then those on top
+        let leaf = strewn(p, select(0.32, 0.375, i == 1), f32(i) * 0.5);
+        let there = ease(0.40, 0.60, leaf.a * min(1.0, cover * 1.25));
+        let light = saturate(leaf.r + 0.4 * (f.small.z - 0.5));
+        let green = mix(vec3f(0.032, 0.070, 0.020), vec3f(0.125, 0.190, 0.048), light) * select(0.55, 1.0, i == 1);
+        s.color = mix(s.color, green, there);
+        s.slope = mix(s.slope, vec2f(leaf.b - 0.5, light - 0.5) * 0.9, there);
+        s.pores = mix(s.pores, select(0.55, 0.75, i == 1) + 0.25 * light, there);
+        s.roughness = mix(s.roughness, 0.6, there);
+        if there > 0.5 {
+            s.kind = LEAF;
+        }
+    }
     return s;
 }
 
@@ -127,20 +164,6 @@ fn gravel(p: Place) -> Surface {
     let stained = (wide.z - 0.5) * 1.2 + (middle.z - 0.5) * 0.8 + (small.w - 0.5) * 0.5 + (dirt.cloud - 0.5) * 0.9;
     s.color *= 1.0 - 0.34 * ease(-0.1, 0.7, stained);
     s.roughness = 0.94;
-    return s;
-}
-
-/// Furrowed bark, a little green in places.
-fn bark(p: Place) -> Surface {
-    let at = p.at * vec2f(1.6, 0.5) + p.seed * 0.13;
-    let rough = textureSampleGrad(grunge, grain, at, p.at_dx * 1.6, p.at_dy * 0.5);
-    let n = noise(vec2f(p.at.x / 0.05, p.at.y / 0.35) + p.seed);
-    let ridge = ease(0.25, 0.7, rough.g * 0.6 + n.x * 0.5);
-    let color = mix(vec3f(0.105, 0.088, 0.070), vec3f(0.11, 0.12, 0.075), n.z * rough.r * 1.3);
-    var s = plain_surface(mix(vec3f(0.028, 0.022, 0.018), color, ridge));
-    s.slope.x = (n.y - 0.5) * 1.4;
-    s.pores = 0.55 + 0.45 * ridge;
-    s.roughness = 0.95;
     return s;
 }
 
