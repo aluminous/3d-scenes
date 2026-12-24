@@ -82,6 +82,8 @@ struct Baker<'a> {
     paint: ShaderModule,
     leaves: ShaderModule,
     relief: BindGroupLayout,
+    /// Where the heights of one surface after another are painted. One picture for all leaves fewer gaps in the memory.
+    heights: Texture,
     shrink: Shrink,
 }
 
@@ -93,6 +95,7 @@ impl<'a> Baker<'a> {
             paint: gpu.module("bake", wgsl!("common" "bake_noise" "bake")),
             leaves: gpu.module("bake leaves", wgsl!("common" "bake_noise" "bake_leaves")),
             relief: gpu.layout("relief", ShaderStages::FRAGMENT, &[(0, Holds::Texture)]),
+            heights: gpu.canvas("heights", [1024, 1024, 1], LIGHT, 1),
             shrink: Shrink::new(gpu, BYTES),
         }
     }
@@ -116,24 +119,23 @@ impl<'a> Baker<'a> {
 
     /// Paints heights first and turns them into slopes. `across`: meters that the texture measures.
     fn relief(&mut self, entry: &str, across: f64, steepest: f64) -> TextureView {
-        let size = [1024, 1024, 1];
-        let texture = self.gpu.canvas(entry, size, BYTES, all_mips([1024; 2]));
+        let texture = self.gpu.canvas(entry, [1024, 1024, 1], BYTES, all_mips([1024; 2]));
         let constants = [("ACROSS", across), ("UP", across), ("STEEPEST", steepest)];
-        self.sloped(entry, size, &constants, &texture);
+        self.sloped(entry, &self.heights.clone(), &constants, &texture);
         self.finish(&texture, TextureViewDimension::D2)
     }
 
     fn planks(&mut self) -> TextureView {
         let texture = self.gpu.canvas("planks", [128, 1024, PLANKS], BYTES, all_mips([128, 1024]));
+        let heights = self.gpu.canvas("heights", [128, 1024, 1], LIGHT, 1);
         let constants = [("ACROSS", 0.14), ("UP", 3.), ("STEEPEST", 0.6), ("ENDS", 1.)];
-        self.sloped("plank", [128, 1024, 1], &constants, &texture);
+        self.sloped("plank", &heights, &constants, &texture);
         self.finish(&texture, TextureViewDimension::D2Array)
     }
 
-    /// Every layer of `texture`, by way of a relief.
-    fn sloped(&mut self, entry: &str, size: [u32; 3], constants: &[(&str, f64)], texture: &Texture) {
-        let heights = self.gpu.canvas("heights", size, LIGHT, 1);
-        let heights = part(&heights, 0, 0);
+    /// Every layer of `texture`, by way of `heights`.
+    fn sloped(&mut self, entry: &str, heights: &Texture, constants: &[(&str, f64)], texture: &Texture) {
+        let heights = part(heights, 0, 0);
         let first = sheet(self.gpu, &self.paint, entry, LIGHT, &[], &[]);
         let second = sheet(self.gpu, &self.paint, "to_slope", BYTES, &[&self.relief], constants);
         let group = self.gpu.bind("relief", &self.relief, &[(0, BindingResource::TextureView(&heights))]);
