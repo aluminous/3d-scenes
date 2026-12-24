@@ -118,8 +118,7 @@ fn fs(frag: V) -> GBuf {
       let R = 0.33*sstep(0.50, 0.74, D.z*0.62 + C.x*0.38);
       fi = mix(fi, vec3f(0.27, 0.39, 0.17), sstep(R, R - 0.035, C.y)*step(0.05, R)*step(0.45, B.z)*0.72);
     }
-    // the foot of the hill is open meadow; fields begin where it levels out
-    let mead = sstep(550.0, 465.0, sqrt(length(p*p)) + (B.x - 0.5)*110.0);
+    let mead = meadow_at(p, B.x);
     var me = grass_col(textureSample(t_noise, s_noise, p/170.0).x, textureSample(t_noise, s_noise, p/43.0).x, textureSample(t_noise, s_noise, p/170.0).z);
     let q = mat2x2f(F.wind.x, F.wind.y, -F.wind.y, F.wind.x)*p;
     me *= 1.0 - 0.105*sstep(0.60, 0.66, textureSample(t_noise, s_noise, q*vec2f(0.055, 0.36)).z);
@@ -164,13 +163,9 @@ fn fs(frag: V) -> GBuf {
       ink = max(ink*(1.0 - wa), cov(abs(rv - wr), rp*0.45, rp)*0.7);
       wd *= 1.0 - wa;
     }
-    // folds: one side takes the sun, the other goes a tone down, with a brushed edge between them
     let nn = normalize(vec3f(n.x*2.6, n.y, n.z*2.6));
     let nl = dot(nn, F.sun.xyz);
-    let tn = nl - F.sun.y + (B.z - 0.5)*0.12 + (C.x - 0.5)*0.07;
-    let bl = sstep(0.0, 90.0, max(abs(p.x), abs(p.y)) - HALF);
-    c *= mix(vec3f(1.0), vec3f(0.66, 0.78, 0.76), sstep(-0.045, -0.075, tn)*bl);
-    c *= 1.0 + 0.07*sstep(0.06, 0.09, tn)*bl;
+    c *= fold_tone(p, nl, B.z, C.x);
     // pen: patches are outlined, and broken lines run with the contours as if following the fall of the ground
     ink = max(ink, cov(e, pw*0.40, pw)*sstep(26.0, 7.0, pw)*sstep(0.15, 0.45, pw)*sstep(0.36, 0.46, D.x*0.5 + C.y*0.5)*open*0.8);
     let hc = frag.W.y/3.6 + B.x*2.6 + C.z*0.35;

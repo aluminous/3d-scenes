@@ -1,10 +1,46 @@
+// Heights of the open country round the detailed ground: `crops.rs` has the same numbers
+const WIDE = 624.0;
+const CELLS = 156.0;
+const CELL = 2.0*WIDE/CELLS;
+@group(2) @binding(5) var t_beyond: texture_2d<f32>;
+
+// like `h_grad`
+fn ground_at(p: vec2f, out: bool) -> vec3f {
+  if !out {
+    return h_grad(p);
+  }
+  let g = clamp((p + WIDE)/CELL, vec2f(0.0), vec2f(CELLS - 0.001));
+  let i = vec2i(g);
+  let f = g - vec2f(i);
+  let a = textureLoad(t_beyond, i, 0).x;
+  let b = textureLoad(t_beyond, i + vec2i(1, 0), 0).x;
+  let c = textureLoad(t_beyond, i + vec2i(0, 1), 0).x;
+  let d = textureLoad(t_beyond, i + vec2i(1, 1), 0).x;
+  return vec3f(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(b - a, d - c, f.y)/CELL, mix(c - a, d - b, f.x)/CELL);
+}
+
+// how much of the open country is meadow there
+fn meadow(p: vec2f, h: f32, b: f32) -> f32 {
+  if h < -36.0 || river_at(p) < 24.0 {
+    return 0.0;
+  }
+  var id: vec2i;
+  var nb: vec2i;
+  var e: f32;
+  var g: vec2f;
+  plates2(field_warp(p)/SF, SF, 5, &id, &nb, &e, &g);
+  return meadow_at(p, b)*(1.0 - wood_at(p, id, e));
+}
+
 fn grow(U: Tile, ii: i32) {
   let r = rnd3(vec3i(ii, U.tile.x + 4096, U.tile.y*8 + 32768 + U.tile.z));
   let p = (vec2f(U.tile.xy) + r.xy)*U.lod.x;
-  if abs(p.x) > HALF - 2.0 || abs(p.y) > HALF - 2.0 {
+  let rim = max(abs(p.x), abs(p.y));
+  let out = rim > HALF - 2.0;
+  if rim > select(HALF - 2.0, WIDE - 4.0, U.wide > 0u) {
     return;
   }
-  let hg = h_grad(p);
+  let hg = ground_at(p, out);
   let d = eye_to(p, hg.x);
   let k1 = mix(0.78, 1.0, r.z);
   var win = 1.0 - sstep(U.lod.z*k1, U.lod.z*k1*1.18, d);
@@ -16,7 +52,7 @@ fn grow(U: Tile, ii: i32) {
     return;
   }
   let s = rnd3(vec3i(ii + 77777, U.tile.x + 99, U.tile.y + U.tile.z*512 + 5555));
-  let mk = mask4(p);
+  let mk = select(mask4(p), vec4f(8.0, 4.0, 0.0, 0.0), out);
   // the same roughened field as the path
   let edge = sstep(0.70, 1.12, rough_path(p, mk));
   if edge < 0.12 && s.y > 0.10 {
@@ -30,7 +66,23 @@ fn grow(U: Tile, ii: i32) {
   }
   let N1 = nz(p/select(3.3, 61.0, U.lod.y > 90.0));
   let N2 = nz(p/21.0);
-  var h = U.height*(0.45 + 0.75*s.x)*(0.55 + 0.55*N1.x + 0.45*N2.z)*mix(0.16, 1.0, edge)*win*mix(0.12, 1.0, sstep(396.0, 350.0, rim_of(p)));
+  var h = U.height*(0.45 + 0.75*s.x)*(0.55 + 0.55*N1.x + 0.45*N2.z)*mix(0.16, 1.0, edge)*win;
+  var bank = 0.0;
+  let B = nz(p/430.0);
+  if U.wide == 0u {
+    h *= mix(0.12, 1.0, sstep(396.0, 350.0, rim_of(p)));
+  } else {
+    if out {
+      let k = meadow(p, hg.x, B.x);
+      if k < 0.1 {
+        return;
+      }
+      h *= k;
+    }
+    // far off single blades say little: there they stand in banks
+    bank = (sstep(0.40, 0.60, N2.z) - 0.5)*sstep(200.0, 340.0, d);
+    h *= 1.0 + 0.6*bank;
+  }
   // longer against the rocks, and none in the lens
   h *= mix(1.35, 1.0, sstep(0.1, 0.9, mk.y))*sstep(0.12, 0.60, distance(p, F.cam.xz));
   // and among the poppies
@@ -56,9 +108,12 @@ fn grow(U: Tile, ii: i32) {
   let broad = nz(p/170.0);
   var b = grass_col(broad.x, nz(p/43.0).x, broad.z);
   b = strokes(b, p, hg.x, sstep(70.0, 210.0, d)*grazing(root));
+  if out {
+    b *= fold_tone(p, dot(normalize(vec3f(-hg.y*2.6, 1.0, -hg.z*2.6)), F.sun.xyz), B.z, nz(p/88.0).x);
+  }
   let tone = mix(floor(s.z*4.0)/3.0, 0.6, sstep(90.0, 240.0, d)*0.7);
-  b *= mix(0.80, 1.16, tone);
-  b = mix(b, vec3f(0.86, 0.80, 0.34), step(0.955, s.y)*0.75);
+  b *= mix(0.80, 1.16, tone)*(1.0 + 0.26*bank);
+  b = mix(b, vec3f(0.86, 0.80, 0.34), step(0.955, s.y)*mix(0.75, 0.2, sstep(180.0, 320.0, d)*f32(U.wide)));
   // some blades are pen strokes, not lights
   let farK = sstep(12.0, 150.0, d);
   let dark = step(s.x, 0.13)*(1.0 - 0.45*farK);

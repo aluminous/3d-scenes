@@ -41,7 +41,7 @@ impl Layouts {
             (7, Pixels), (8, Texture), (9, Texture), (10, Texture), (11, Texture3), (12, Texture), (13, Texture),
         ];
         let world = [(0, Compare), (1, Depth), (2, Depth), (3, Sampler), (4, Texture), (5, Texture)];
-        let sow = [(0, Uniform), (1, Storage), (2, Storage), (3, Output), (4, Output)];
+        let sow = [(0, Uniform), (1, Storage), (2, Storage), (3, Output), (4, Output), (5, Pixels)];
         let reckon = [(0, Uniform), (1, Storage), (2, Output), (3, Output)];
         Self {
             frame: gpu.layout("frame", every, &frame),

@@ -8,6 +8,8 @@ use crate::gpu::*;
 use crate::land::*;
 use crate::math::*;
 use crate::programs::{Layouts, Programs};
+use crate::scene::Effort;
+use crate::world::World;
 use std::ops::Range;
 use wgpu::*;
 
@@ -56,17 +58,29 @@ const fn ring(
 }
 
 /// How many rings there are. `sow.wgsl` and `reckon.wgsl` have the same number.
-const FIELDS: usize = 10;
+const FIELDS: usize = 11;
 #[rustfmt::skip]
 const RINGS: [Ring; FIELDS] = [
     ring(Grass, 0, 3., [0., 8.], [0.0075, 0.40], 4, 2300), ring(Grass, 1, 7., [8., 24.], [0.013, 0.44], 3, 3700),
     ring(Grass, 2, 17., [24., 62.], [0.030, 0.50], 2, 5200), ring(Grass, 3, 42., [62., 155.], [0.075, 0.62], 2, 7600),
-    ring(Grass, 4, 95., [155., 290.], [0.19, 0.85], 1, 8200),
+    ring(Grass, 4, 95., [155., 290.], [0.19, 0.85], 1, 8200), ring(Grass, 5, 95., [290., 620.], [0.30, 0.90], 1, 4000),
     ring(Slab, 0, 4., [0., 40.], [1., 1.], 1, 50),
     ring(Turf, 0, 3., [0., 19.], [0.0042, 0.1], 2, 2700),
     ring(Flower, 0, flowers::SQUARE, [0., 30.], [0.026, 1.], 1, 220), ring(Flower, 1, 32., [30., 150.], [0.055, 1.], 1, 420),
     ring(Weed, 0, 4., [0., 17.], [1., 1.], 1, 190),
 ];
+
+/// Far grass can go on over the border of the detailed ground, this far from the middle. For that the shader has to know how high the
+/// land lies there: on a grid with so many cells along its side. `sow_grass.wgsl` has the same numbers.
+const WIDE: f64 = 624.;
+const CELLS: usize = 156;
+
+fn beyond(gpu: &Gpu) -> TextureView {
+    let at = |k: usize| k as f64 / CELLS as f64 * 2. * WIDE - WIDE;
+    let heights: Vec<f32> = (0..=CELLS).flat_map(|j| (0..=CELLS).map(move |i| raw(at(i), at(j)) as f32)).collect();
+    let side = CELLS as u32 + 1;
+    gpu.image("beyond", [side, side, 1], TextureFormat::R32Float, &[bytemuck::cast_slice(&heights)])
+}
 
 impl Crop {
     /// The number of its first ring.
@@ -81,6 +95,16 @@ pub fn fields() -> [f64; CROPS] {
 }
 
 impl Ring {
+    /// How far from the middle of the land it may grow, if at all. `wide`: far grass goes on over the open country. The last ring is
+    /// there for nothing else.
+    fn border(&self, wide: bool) -> Option<f64> {
+        match (self.crop, self.level) {
+            (Grass, 3..) if wide => Some(WIDE),
+            (Grass, 5) => None,
+            _ => Some(HALF),
+        }
+    }
+
     /// How many are drawn in one instance, and the triangles between their corners.
     fn lot(&self) -> (u32, Vec<u16>) {
         const LOT: u16 = 64;
@@ -118,7 +142,8 @@ struct Tile {
     lod: [f32; 4],
     height: f32,
     count: u32,
-    rest: [u32; 2],
+    wide: u32,
+    rest: u32,
 }
 
 /// The same as `Field` in `grown.wgsl`.
@@ -193,6 +218,7 @@ pub struct Crops {
     tiles: Buffer,
     chunks: Buffer,
     grown: Buffer,
+    beyond: TextureView,
     bound: Bound,
 }
 
@@ -203,7 +229,7 @@ struct Bound {
 }
 
 impl Crops {
-    pub fn new(gpu: &Gpu, layouts: &Layouts, paths: &Paths) -> Self {
+    pub fn new(gpu: &Gpu, layouts: &Layouts, world: &World) -> Self {
         let mut corners: Vec<u16> = Vec::new();
         let lots = RINGS.iter().map(|ring| {
             let first = corners.len() as u32;
@@ -220,10 +246,11 @@ impl Crops {
         .map(|(label, usage, size)| gpu.buffer(label, usage, size * FIELDS as u64));
         let [tiles, chunks, grown] = [("tiles", 1 << 15), ("chunks", 1 << 15), ("grown", 1 << 22)]
             .map(|(label, size)| gpu.buffer(label, BufferUsages::STORAGE, size));
-        let bound = Bound::new(gpu, layouts, [&fields, &counts, &draws, &tiles, &chunks, &grown]);
+        let beyond = beyond(gpu);
+        let bound = Bound::new(gpu, layouts, [&fields, &counts, &draws, &tiles, &chunks, &grown], &beyond);
         let corners = gpu.filled("lots", BufferUsages::INDEX, &corners);
         Self {
-            paved: Paved::new(paths),
+            paved: Paved::new(&world.paths),
             sown: Sown::default(),
             lots,
             corners,
@@ -233,12 +260,21 @@ impl Crops {
             tiles,
             chunks,
             grown,
+            beyond,
             bound,
         }
     }
 
-    /// Picks what may be seen from here. `blades`: share of the grass that is drawn.
-    pub fn sow(&mut self, gpu: &Gpu, layouts: &Layouts, land: &Land, frustum: &Frustum, eye: V3, blades: f64) {
+    /// Picks what may be seen from here. With `extras`, far grass goes on up to where the fields begin.
+    pub fn sow(
+        &mut self,
+        gpu: &Gpu,
+        layouts: &Layouts,
+        land: &Land,
+        frustum: &Frustum,
+        eye: V3,
+        &Effort { blades, extras, .. }: &Effort,
+    ) {
         let sown = &mut self.sown;
         *sown = Sown {
             tiles: std::mem::take(&mut sown.tiles),
@@ -252,7 +288,8 @@ impl Crops {
             // only blades can be fewer: then those of grass are wider
             let share = if matches!(ring.crop, Grass | Turf) { blades } else { 1. };
             let width = ring.width / share.min(1.).sqrt();
-            for [i, j] in in_sight(land, frustum, eye, ring) {
+            let border = ring.border(extras);
+            for [i, j] in border.map_or(Vec::new(), |b| in_sight(land, frustum, eye, ring, b)) {
                 let (x, z) = (f64::from(i) * ring.size, f64::from(j) * ring.size);
                 if matches!(ring.crop, Slab | Turf) && !self.paved.crosses(x, z, ring.size) {
                     continue;
@@ -269,7 +306,8 @@ impl Crops {
                     lod: [ring.size, ring.from, ring.to, width].map(|v| v as f32),
                     height: ring.height as f32,
                     count,
-                    rest: [0; 2],
+                    wide: (border == Some(WIDE)).into(),
+                    rest: 0,
                 });
             }
             sown.work[ring.crop as usize] += sown.chunks.len() as u32 - chunk;
@@ -303,7 +341,7 @@ impl Crops {
         }
         if moved {
             let buffers = [&self.fields, &self.counts, &self.draws, &self.tiles, &self.chunks, &self.grown];
-            self.bound = Bound::new(gpu, layouts, buffers);
+            self.bound = Bound::new(gpu, layouts, buffers, &self.beyond);
         }
         gpu.queue.write_buffer(&self.fields, 0, bytemuck::cast_slice(&sown.fields));
         gpu.queue.write_buffer(&self.tiles, 0, tiles);
@@ -336,9 +374,10 @@ impl Crops {
 }
 
 impl Bound {
-    fn new(gpu: &Gpu, layouts: &Layouts, buffers: [&Buffer; 6]) -> Self {
+    fn new(gpu: &Gpu, layouts: &Layouts, buffers: [&Buffer; 6], beyond: &TextureView) -> Self {
         let [fields, counts, draws, tiles, chunks, grown] = buffers.map(|b| b.as_entire_binding());
-        let sow = [(0, fields.clone()), (1, tiles), (2, chunks), (3, counts.clone()), (4, grown.clone())];
+        let beyond = BindingResource::TextureView(beyond);
+        let sow = [(0, fields.clone()), (1, tiles), (2, chunks), (3, counts.clone()), (4, grown.clone()), (5, beyond)];
         let reckon = [(0, fields), (1, counts), (2, grown.clone()), (3, draws)];
         let harvest = [(0, slot(buffers[0], FIELD_SIZE)), (1, grown)];
         Self {
@@ -350,7 +389,7 @@ impl Bound {
 }
 
 /// The tiles of a ring that can be seen, the nearest first: they hide much of the others.
-fn in_sight(land: &Land, frustum: &Frustum, eye: V3, ring: &Ring) -> Vec<[i32; 2]> {
+fn in_sight(land: &Land, frustum: &Frustum, eye: V3, ring: &Ring, border: f64) -> Vec<[i32; 2]> {
     let (s, reach) = (ring.size, ring.to * 1.2);
     let range = |c: f64| ((c - reach) / s).floor() as i32..=((c + reach) / s).floor() as i32;
     // distance to the near and to the far side of a stretch
@@ -361,11 +400,13 @@ fn in_sight(land: &Land, frustum: &Frustum, eye: V3, ring: &Ring) -> Vec<[i32; 2
     for j in range(eye[2]) {
         for i in range(eye[0]) {
             let (x, z) = (f64::from(i) * s, f64::from(j) * s);
-            if x > HALF || z > HALF || x + s < -HALF || z + s < -HALF {
+            if x > border || z > border || x + s < -border || z + s < -border {
                 continue;
             }
             let (dx, dz) = (near(x, x + s, eye[0]), near(z, z + s, eye[2]));
-            if square(dx, 0., dz) > reach * reach {
+            let block = |lo, hi| frustum.block([[x - 1., lo, z - 1.], [x + s + 1., hi, z + s + 1.]]);
+            // a quick look, before the heights are worked out: the hill is 83 m high
+            if square(dx, 0., dz) > reach * reach || !block(SEA - 20., 110.) {
                 continue;
             }
             let corners =
@@ -379,7 +420,7 @@ fn in_sight(land: &Land, frustum: &Frustum, eye: V3, ring: &Ring) -> Vec<[i32; 2
             if ring.from > 0. && farthest < ring.from * ring.from * 0.6 {
                 continue;
             }
-            if frustum.block([[x - 1., lo, z - 1.], [x + s + 1., hi, z + s + 1.]]) {
+            if block(lo, hi) {
                 seen.push((square(dx, 0., dz), [i, j]));
             }
         }

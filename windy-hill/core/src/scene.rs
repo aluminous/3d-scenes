@@ -44,7 +44,7 @@ pub struct Effort {
     pub fine: bool,
     /// How many starlings gather at dusk.
     pub starlings: u32,
-    /// What the original did not have either: mist, the light of fireflies, spray at the cliff.
+    /// What the original did not have either: mist, the light of fireflies, spray at the cliff, grass out to the fields.
     pub extras: bool,
 }
 
@@ -286,7 +286,7 @@ impl Scene {
             pointer: None,
             effort,
             flocks: Flocks::new(),
-            crops: Crops::new(&gpu, &layouts, &world.paths),
+            crops: Crops::new(&gpu, &layouts, &world),
             stir,
             starlings: Starlings::new(&gpu, &layouts.starlings, effort.starlings),
             petals: Petals::new(&gpu, &layouts),
@@ -668,7 +668,7 @@ impl Scene {
         let sight = Sight { seen: |p, r| frustum.ball(p, r), from, pixel, grain: 0., least: 0. };
         let list = List::new(&self.stage, &sight, &mut copies);
         self.patches.list(PAGE, &list.rocks);
-        self.crops.sow(&self.gpu, &self.layouts, &self.world.land, &frustum, from, self.effort.blades);
+        self.crops.sow(&self.gpu, &self.layouts, &self.world.land, &frustum, from, &self.effort);
         let gathered = self.flowers.gather(&self.world.land, eye.at, &frustum);
         let gulls = gulls(&self.world.route, air.time, eye.at, self.visit.flight());
         let birds = self.flocks.at(air.time);

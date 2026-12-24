@@ -22,6 +22,18 @@ fn field_warp(p: vec2f) -> vec2f {
   return q;
 }
 
+// The foot of the hill is open meadow; fields begin where it levels out. b: noise there
+fn meadow_at(p: vec2f, b: f32) -> f32 {
+  return sstep(550.0, 465.0, sqrt(length(p*p)) + (b - 0.5)*110.0);
+}
+
+// Folds: one side takes the sun, the other goes a tone down, with a brushed edge between them. nl: how much a side faces the sun
+fn fold_tone(p: vec2f, nl: f32, b: f32, c: f32) -> vec3f {
+  let tn = nl - F.sun.y + (b - 0.5)*0.12 + (c - 0.5)*0.07;
+  let bl = sstep(0.0, 90.0, max(abs(p.x), abs(p.y)) - HALF);
+  return mix(vec3f(1.0), vec3f(0.66, 0.78, 0.76), sstep(-0.045, -0.075, tn)*bl)*(1.0 + 0.07*sstep(0.06, 0.09, tn)*bl);
+}
+
 fn river_at(p: vec2f) -> f32 {
   let z = p.y;
   let X = -690.0 + 150.0*sin(z/390.0 + 0.6) + 62.0*sin(z/143.0 + 2.1) + 22.0*sin(z/61.0);
