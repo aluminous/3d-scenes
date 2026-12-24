@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const [js, out, ...parts] = process.argv.slice(2);
 const load = (name) => import(path.resolve(js, name));
-const { rng, v3 } = await import(path.resolve(js, 'math.js'));
+const { rng, m4, v3 } = await import(path.resolve(js, 'math.js'));
 let dice = rng(1);
 Math.random = () => dice(); // the modules take a copy of this when they load
 const shuffle = (seed) => { dice = rng(seed); };
@@ -20,6 +20,8 @@ const { CUBES } = await load('cubes.js');
 const { World } = await load('world.js');
 const { QUALITY, longSpacing, shortSpacing } = await load('renderer.js');
 const { buildYacht, bakeField } = await load('yacht.js');
+const { Camera } = await load('camera.js');
+const { Picker } = await load('pick.js');
 
 fs.mkdirSync(out, { recursive: true });
 const write = (name, width, list) => fs.writeFileSync(path.join(out, `${name}.${width}.f32`), Float32Array.from(list));
@@ -32,8 +34,8 @@ const model = (name, m) => {
   write(`${name}-index`, 3, m.index);
 };
 
+const yacht = buildYacht(), field = bakeField(yacht);
 if (wanted('yacht')) {
-  const yacht = buildYacht(), field = bakeField(yacht);
   model('yacht', yacht);
   write('field', 1, field.data);
   write('field-box', 3, [...field.dim, ...field.min, ...field.size]);
@@ -89,6 +91,41 @@ for (const cube of CUBES) {
     world.arrive();
     frames(480);
   });
+
+  // The camera under a few drags, and what lies under a grid of points on the screen
+  const camera = new Camera(), picker = new Picker(world, field), views = [], picks = [];
+  Object.assign(camera, { base: cube.base, peak: cube.peak ?? null });
+  const look = (n, dx, dy) => {
+    for (let i = 0; i < n; i++) {
+      if (dx || dy) camera.turn(dx, dy);
+      camera.held = !!(dx || dy);
+      camera.update(1 / 60);
+      const { proj, view, eye } = camera.matrices(), clip = m4.mul(proj, view);
+      views.push(...eye, ...clip.filter((_, i) => i % 4 !== 2), camera.moving, ...camera.flat(0.6, -0.8), ...camera.screen(0.6, -0.8));
+    }
+    for (let y = 0.5; y < 24; y++)
+      for (let x = 0.5; x < 24; x++) {
+        const { ro, rd } = camera.ray((camera.w * x) / 24, (camera.h * y) / 24), back = m4.rigidInv(world.matrix());
+        const ray = { ro: m4.point(back, ro), rd: m4.dir(back, rd) }, hit = picker.at(ray, 0.05);
+        const at = hit ? hit.point ?? [hit.x, hit.y, hit.z] : [0, 0, 0], level = picker.level(ray, 0.2);
+        picks.push(hit ? { yacht: 1, water: 2 }[hit.kind] : 0, ...at, ...level, world.life?.find(world, ray) ? 1 : 0);
+      }
+  };
+  for (const [w, h, left, right, top, bottom] of [[1280, 800, 28, 28, 40, 26], [390, 844, 12, 12, 190, 260]]) {
+    camera.home();
+    camera.layout(w, h, { left, right, top, bottom });
+    look(1, 0, 0);
+    look(12, 6, 4);
+    camera.scale(1.8);
+    look(40, 0, 0);
+    look(20, -20, 14);
+    look(30, 0, 0);
+    look(30, 0, -40);
+    look(20, 0, 0);
+  }
+  write(`${cube.id}-views`, 20, views);
+  write(`${cube.id}-picks`, 8, picks);
+
   const { tank, seaA, seaB } = world.ocean.pack(0.004);
   write(`${cube.id}-tank`, 2, Array.from(tank).filter((_, i) => i % 4 < 2));
   write(`${cube.id}-sea-a`, 4, seaA);

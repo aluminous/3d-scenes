@@ -3,14 +3,14 @@
 struct Side {
     @builtin(position) at: vec4f,
     @location(0) p: vec3f,
-    @location(1) @interpolate(flat, either) face: u32, // 0 the top, 1..4 the cut faces +x -x +z -z
+    @location(1) @interpolate(flat, either) face: u32, // 0 the top, 1..4 the cut faces +x -x +z -z, 5 the underside
 }
 
 struct Corner {
-    uv: vec2f, // on the top, or along a cut face and up
+    uv: vec2f, // on the top or the underside, or along a cut face and up
     face: u32,
 }
-/// The mesh of the block: its top as a grid, then the four cut faces as strips.
+/// The mesh of the block: its top as a grid, then the four cut faces as strips, and its underside.
 fn corner(i: u32) -> Corner {
     let row = frame.shell + 1;
     let n = f32(frame.shell);
@@ -18,6 +18,9 @@ fn corner(i: u32) -> Corner {
         return Corner(vec2f(f32(i % row), f32(i / row)) / n, 0);
     }
     let k = i - row * row;
+    if k >= 8 * row {
+        return Corner(vec2f(f32(k & 1), f32((k >> 1) & 1)), 5);
+    }
     return Corner(vec2f(f32(k % (2 * row) / 2) / n, f32(k & 1)), 1 + k / (2 * row));
 }
 /// Where a corner of a cut face is, seen from above.
@@ -27,6 +30,9 @@ fn on_face(c: Corner) -> vec2f {
     return select(vec2f(along, side), vec2f(side, along), c.face < 3) * HALF;
 }
 fn facing_away(face: u32) -> bool {
+    if face == 5 {
+        return frame.eye.y > frame.base;
+    }
     let toward = select(frame.eye.z, frame.eye.x, face < 3);
     return face > 0 && toward * select(-1.0, 1.0, (face & 1) == 1) < HALF;
 }
@@ -80,7 +86,7 @@ fn haze(ro: vec3f, rd: vec3f, len: f32, through: ptr<function, vec3f>) -> vec3f 
     let dt = len / f32(frame.haze);
     let fade = exp(-k * dt);
     let c = dot(rd, frame.ray);
-    let phase = 0.24 + 0.36 * pow(0.5 - 0.5 * c, 3.0) + 0.12 * c * c;
+    let phase = 0.24 + 0.36 * pow(saturate(0.5 - 0.5 * c), 3.0) + 0.12 * c * c;
     var t = *through * exp(-k * dt * 0.5);
     var sum = vec3f(0.0);
     for (var i = 0u; i < frame.haze; i++) {
@@ -218,7 +224,7 @@ struct Thing {
     t: f32,        // distance along the ray
 }
 fn softly(grow: f32, t: f32) -> f32 { // a small wave spreads one pixel over many
-    return clamp(log2(1.0 + grow * t / pixel), 0.0, 4.0);
+    return clamp(log2(1.0 + grow * max(t, 0.0) / pixel), 0.0, 4.0);
 }
 fn on_screen(p: vec3f) -> vec2f {
     let s = frame.view * vec4f(p, 1.0);

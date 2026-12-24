@@ -272,11 +272,12 @@ impl World {
     }
     /// Lets the water make room for what floats in it.
     fn settle(&mut self) {
+        self.ocean.begin();
+        self.boat.press(&mut self.ocean);
         if let Some(life) = &self.life {
-            self.ocean.begin();
             life.press(&mut self.ocean);
-            self.ocean.settle();
         }
+        self.ocean.settle();
     }
 
     /// The yacht motors in from the open side and drops anchor.
@@ -284,6 +285,8 @@ impl World {
         let [x, z, yaw, vx, vz] = self.from;
         self.boat.put(x, z, yaw);
         self.boat.v = v3(vx, 0.0, vz);
+        self.ocean.calm();
+        self.settle();
         self.route = Some(self.time + 6.0);
     }
 
@@ -463,10 +466,12 @@ impl World {
         }
         // Water running off a hull that has just been lifted out
         self.wet = if self.boat.afloat > 0.05 { 1.0 } else { self.wet * (-dt / 0.7).exp() };
-        if self.boat.afloat < 0.05 && random() < self.wet * dt * 150.0 {
-            let at = self.boat.to_block(v3(-1.3 + 2.4 * random(), -0.12, (random() - 0.5) * 0.4));
-            let v = self.boat.v * v3(1.0, 0.5, 1.0);
-            self.spray.add(at, v, 0.007 + 0.008 * random());
+        if self.boat.afloat < 0.05 {
+            for _ in 0..some(self.wet * dt * 150.0) {
+                let at = self.boat.to_block(v3(-1.3 + 2.4 * random(), -0.12, (random() - 0.5) * 0.4));
+                let v = self.boat.v * v3(1.0, 0.5, 1.0);
+                self.spray.add(at, v, 0.007 + 0.008 * random());
+            }
         }
         // The propellers
         self.wash = self.boat.throttle.abs() * self.boat.bite();

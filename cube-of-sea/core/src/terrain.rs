@@ -99,11 +99,13 @@ pub async fn bake(n: usize, ground: Ground) -> Baked {
         }
     }
     let mut high = bare.clone();
-    for j in 1..w - 1 {
-        for i in 1..w - 1 {
-            let o = j * w + i;
-            let slope = f64::hypot((bare[o + 1] - bare[o - 1]) as f64, (bare[o + w] - bare[o - w]) as f64) / (2.0 * cell);
-            high[o] += (ground.relief)(place(i), place(j), bare[o] as f64, slope) as f32;
+    for j in 0..w {
+        let (a, b) = (j.saturating_sub(1), (j + 1).min(w - 1));
+        for i in 0..w {
+            let (c, d) = (i.saturating_sub(1), (i + 1).min(w - 1)); // one-sided along the rim
+            let at = |i: usize, j: usize| bare[j * w + i] as f64;
+            let slope = f64::hypot((at(d, j) - at(c, j)) / (d - c) as f64, (at(i, b) - at(i, a)) / (b - a) as f64) / cell;
+            high[j * w + i] += (ground.relief)(place(i), place(j), at(i, j), slope) as f32;
         }
         if j % 8 == 0 {
             pause().await;

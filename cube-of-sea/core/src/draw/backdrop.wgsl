@@ -1,18 +1,15 @@
 // The backdrop: a seamless studio sweep, with the block's shadow on the floor.
 
-/// How far a ray misses the block, as light: from 0 to 1.
+/// How far a ray misses the block, as light: from 0 to 1. Seen from above, the part of the ray that is no higher and no lower
+/// than the block passes a square.
 fn box_shadow(ro: vec3f, rd: vec3f, half: vec3f) -> f32 {
-    let m = 1.0 / rd;
-    let n = m * ro;
-    let a = abs(m) * half;
-    let enter = -n - a;
-    let leave = -n + a;
-    let t0 = max(max(enter.x, enter.y), enter.z);
-    let t1 = min(min(leave.x, leave.y), leave.z);
-    if t1 < 0.0 {
-        return 1.0;
-    }
-    return ramp(-1.0, 1.0, 0.55 * max(t0 - t1, -3.0));
+    let a = ro.xz + rd.xz * max((-half.y - ro.y) / rd.y, 0.0);
+    let b = ro.xz + rd.xz * (half.y - ro.y) / rd.y;
+    let mid = 0.5 * (a + b);
+    let along = normalize(rd.xz + 1e-5);
+    let off = abs(mid) - 0.5 * abs(b - a) - half.xz;
+    let aside = abs(mid.x * along.y - mid.y * along.x) - dot(half.xz, abs(along.yx));
+    return ramp(-1.0, 1.0, max(max(off.x, off.y), aside));
 }
 
 @fragment

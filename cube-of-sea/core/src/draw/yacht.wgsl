@@ -147,7 +147,7 @@ fn yacht(in: Hull) -> @location(0) vec4f {
     } else {
         mirrored = mix(frame.pool, frame.pool_far, exp(height * 6.0));
     }
-    let f = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    let f = 0.04 + 0.96 * pow(1.0 - saturate(dot(n, v)), 5.0);
     col += mirrored * open * (coat * f * (1.0 - rough * 0.6) + metal * c * 0.95);
     col += frame.sunlight * sun * glint(n, v, max(rough, 0.09)) * (mix(0.04, 0.10, coat) + metal * 0.7) * 2.2;
     return vec4f(min(col, vec3f(12.0)), 1.0);

@@ -66,6 +66,7 @@ struct Finish {
     _gap: [u32; 2],
 }
 
+#[derive(Clone)]
 struct Mesh {
     index: Buffer,
     count: u32,
@@ -132,6 +133,8 @@ struct Groups {
 /// All that depends on the size of the picture.
 struct Canvas {
     size: [u32; 2],
+    /// Nothing was drawn yet.
+    blank: bool,
     /// Several samples to a pixel, unless one will do.
     colour: Option<TextureView>,
     depth: TextureView,
@@ -168,7 +171,9 @@ pub struct Renderer {
 
     yacht: Buffer,
     hull: Mesh,
-    shell: Mesh,
+    block: Mesh,
+    /// The same without its underside.
+    water: Mesh,
     grid: Mesh,
     ways: Buffer,
     way: BindGroup,
@@ -186,12 +191,13 @@ fn cells(n: u32) -> Vec<u32> {
     let cell = |a: u32| [a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2];
     (0..n).flat_map(|j| (0..n).flat_map(move |i| cell(j * (n + 1) + i))).collect()
 }
-/// The top of the block and its four cut faces, see corner() in water.wgsl.
+/// The top of the block and its four cut faces, see corner() in water.wgsl. Its underside comes last.
 fn block(n: u32) -> Vec<u32> {
     let strip = |face: u32| (n + 1) * (n + 1 + 2 * face);
     let step = |a: u32| [a, a + 1, a + 2, a + 2, a + 1, a + 3];
     let mut index = cells(n);
     index.extend((0..4).flat_map(|face| (0..n).flat_map(move |i| step(strip(face) + 2 * i))));
+    index.extend(step(strip(4)));
     index
 }
 
@@ -253,7 +259,7 @@ impl Canvas {
         let looks = [&scene].into_iter().chain(&glow).map(|m| gpu.look_at(&m.view)).collect();
         let levels = 5.min(w.max(h).ilog2() + 1);
         let seen = things.then(|| Seen { colour: gpu.map(COLOUR, size, 3, levels), far: gpu.map(FAR, size, 3, levels), far_part: part(FAR) });
-        Canvas { size, colour: part(COLOUR), depth: gpu.part(DEPTH, size, samples), scene, glow, seen, looks }
+        Canvas { size, blank: true, colour: part(COLOUR), depth: gpu.part(DEPTH, size, samples), scene, glow, seen, looks }
     }
 }
 
@@ -342,6 +348,7 @@ impl Renderer {
         let distances: Vec<_> = field.data.iter().map(|d| f16::from_f32(*d)).collect();
         let maps = Maps::new(&gpu, &layouts, &waves, &q);
         let canvas = Canvas::new(&gpu, [2; 2], q.samples, false);
+        let block = Mesh::new(&gpu, &block(q.shell));
         let ways = gpu.buffer(7 * STRIDE, BufferUsages::UNIFORM);
         let how = gpu.buffer(size_of::<Finish>() as u64, BufferUsages::UNIFORM);
         let old = gpu.map(PAINT, [1; 2], 1, 1);
@@ -352,7 +359,8 @@ impl Renderer {
             groups: maps.groups(&gpu, &layouts, None),
             yacht: gpu.filled(&corners, BufferUsages::VERTEX),
             hull: Mesh::new(&gpu, &yacht.index),
-            shell: Mesh::new(&gpu, &block(q.shell)),
+            water: Mesh { count: block.count - 6, ..block.clone() },
+            block,
             grid: Mesh::new(&gpu, &cells(q.caustic_grid)),
             way: gpu.bind(&layouts.way, &[one_of(&ways)]),
             drops: gpu.buffer((MOST * size_of::<[f32; 8]>()) as u64, BufferUsages::VERTEX),
@@ -410,14 +418,18 @@ impl Renderer {
         self.finish = finishing(&self.gpu, &self.layouts, &self.canvas, &self.old, &self.how);
     }
 
-    /// Keeps the picture that was just drawn, to dissolve from it.
-    pub fn keep(&mut self) {
+    /// Keeps the picture that was just drawn, to dissolve from it. Returns false if there is none at this size.
+    pub fn keep(&mut self) -> bool {
+        if self.canvas.blank {
+            return false;
+        }
         let old = self.gpu.map(PAINT, self.canvas.size, 1, 1);
         let mut to = self.gpu.device.create_command_encoder(&Default::default());
         paint(&mut to, &[&old.into[0]], &self.pipelines.keep, &[&self.canvas.looks[0], &self.finish]);
         self.gpu.queue.submit([to.finish()]);
         self.old = old;
         self.finish = finishing(&self.gpu, &self.layouts, &self.canvas, &self.old, &self.how);
+        true
     }
 
     /// Draws a frame. span: how long the simulation ran since the last one, if it did. fade: how much of the picture that
@@ -440,6 +452,7 @@ impl Renderer {
         self.look_through(&mut to, place, world.kinds(), [wet, dry], &lie);
         self.scene(&mut to, place, world, dry);
         self.glow(&mut to);
+        self.canvas.blank = false;
         self.drawn += 1;
         self.gpu.queue.write_buffer(&self.how, 0, bytes_of(&Finish { fade, number: self.drawn % 32, _gap: [0; 2] }));
         paint(&mut to, &[into], &self.pipelines.finish, &[&self.canvas.looks[0], &self.finish]);
@@ -567,8 +580,8 @@ impl Renderer {
             self.draw_things(&mut p, &draw.thing_in_air, things, world.kinds(), &[STRAIGHT], |k| k.over);
         }
         // Water before the ground: it hides most of it, which then need not be worked out
-        self.shell.draw(&mut p, &draw.water);
-        self.shell.draw(&mut p, &draw.block);
+        self.water.draw(&mut p, &draw.water);
+        self.block.draw(&mut p, &draw.block);
         p.set_pipeline(&draw.backdrop);
         p.draw(0..3, 0..1);
         if !self.packed.is_empty() {

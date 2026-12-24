@@ -468,7 +468,7 @@ pub struct Field {
 }
 
 impl Field {
-    /// The distance at a point in the frame of the yacht: exact within the grid, a lower bound outside.
+    /// The distance at a point in the frame of the yacht: exact within the grid, at least this much outside.
     pub fn at(&self, p: V3) -> f64 {
         let inside = p.clamp(self.min, self.min + self.size);
         let u = (inside - self.min) / self.size;
@@ -481,7 +481,8 @@ impl Field {
         let d = |i: usize, j: usize, k: usize| self.data[(k * ny + j) * nx + i] as f64;
         let row = |j: usize, k: usize| mix(d(i, j, k), d(i + 1, j, k), a);
         let layer = |k: usize| mix(row(j, k), row(j + 1, k), b);
-        p.distance(inside) + mix(layer(k), layer(k + 1), c)
+        let out = p.distance(inside);
+        out.max(mix(layer(k), layer(k + 1), c) - out)
     }
 }
 

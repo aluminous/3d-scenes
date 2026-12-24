@@ -27,8 +27,22 @@ impl<T> Job<T> {
     }
 }
 
+impl<T> Future for Job<T> {
+    type Output = T;
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context) -> Poll<T> {
+        self.0.as_mut().poll(context)
+    }
+}
+
 /// A place where a long job may be interrupted.
 pub async fn pause() {
     let mut paused = false;
-    poll_fn(|_| if std::mem::replace(&mut paused, true) { Poll::Ready(()) } else { Poll::Pending }).await
+    poll_fn(|context| {
+        if std::mem::replace(&mut paused, true) {
+            return Poll::Ready(());
+        }
+        context.waker().wake_by_ref(); // it can go on at any time
+        Poll::Pending
+    })
+    .await
 }

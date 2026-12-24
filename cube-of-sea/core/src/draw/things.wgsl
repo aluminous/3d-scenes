@@ -63,10 +63,10 @@ fn still(in: Copy) -> Pose {
     if in.rig.x > 0.0 {
         var swell = vec2f(0.0);
         if p.y <= 0.3 {
-            swell = textureSampleLevel(shift, clamped, on_map(p.xz), 3.0).xy * exp(0.45 * p.y);
+            swell = textureSampleLevel(shift, clamped, on_map(p.xz), 0.0).xy * exp(0.45 * p.y);
         }
         let swing = 0.10 * vec2f(sin(frame.sway.x + p.x * 1.3 + in.rig.y * 6.0), cos(frame.sway.y + p.z * 1.5 + in.rig.y * 9.0));
-        let lean = (swing - swell * 1.6) * in.rig.x;
+        let lean = (swing + swell) * in.rig.x;
         p += vec3f(lean.x, -dot(lean, lean) * 0.9, lean.y);
     }
     return Pose(p, in.normal);
@@ -445,7 +445,7 @@ fn in_air(in: Part, front: bool) -> vec4f {
     var light = frame.sunlight * sun * (max(nl, 0.0) + it.gloss.z * (0.30 + 0.45 * max(-nl, 0.0))) + sky_light(n) * open;
     light += frame.bounce * 2.0 * open * (0.5 - 0.5 * n.y) * (0.35 + 0.5 * min(dance, 4.0)) * exp(-2.0 * max(over, 0.0));
     var col = it.c * light * 0.80;
-    let f = 0.03 + (0.97 - 0.7 * min(2.0 * it.gloss.y, 1.0)) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    let f = 0.03 + (0.97 - 0.7 * min(2.0 * it.gloss.y, 1.0)) * pow(1.0 - saturate(dot(n, v)), 5.0);
     col += sky_mirror(reflect(-v, n)) * f * it.gloss.x * open;
     col += frame.sunlight * sun * glint(n, v, max(it.gloss.y, 0.08)) * it.gloss.x * 0.10;
     return vec4f(min(col, vec3f(12.0)), 1.0);

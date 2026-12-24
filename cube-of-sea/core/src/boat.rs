@@ -51,7 +51,7 @@ impl Load {
 
 pub struct Boat {
     patches: Vec<Patch>,
-    mass: f64,
+    pub mass: f64,
     inertia: V3,
     centre: V3,        // of mass, in the frame of the model
     bumpers: [V3; 7],  // points that must stay inside the block
@@ -154,7 +154,10 @@ impl Boat {
         (self.afloat, self.shoal, self.idle) = (1.0, 0.0, 0.0);
         self.grab = None;
         for p in &mut self.patches {
+            let at = self.pos + self.r * p.r;
+            (p.x, p.z) = (at.x, at.z);
             p.rest = GRAVITY * p.area * (-(p.r.y + self.centre.y)).max(0.0);
+            p.force = p.rest;
         }
     }
 
@@ -277,6 +280,13 @@ impl Boat {
         // The glass keeps it in, and shallow water sends it back out before it can climb the beach
         let draft = 0.5 + 0.4 * self.sea;
         self.shoal = 0.0;
+        let home = (v3(self.home[0], 0.0, self.home[1]) - flat(pos)).normalize_or_zero();
+        // Down the slope at a point, and h times as hard towards home
+        let down = |x: f64, z: f64, h: f64| {
+            const E: f64 = 0.25;
+            let slope = v3(ground(x - E, z) - ground(x + E, z), 0.0, ground(x, z - E) - ground(x, z + E));
+            (slope + home * h).normalize_or_zero()
+        };
         for b in self.bumpers {
             let arm = r * b;
             let level = flat(arm); // level with the centre, so that it does not trip
@@ -284,8 +294,8 @@ impl Boat {
             let short = if (afloat > 0.0 || aground) && self.grab.is_none() { draft + ground(x, z) } else { 0.0 };
             if short > 0.0 {
                 self.shoal = self.shoal.max((short / 0.3).min(1.0));
-                const E: f64 = 0.25;
-                let n = v3(ground(x - E, z) - ground(x + E, z), 0.0, ground(x, z - E) - ground(x, z + E)).normalize_or_zero(); // down the slope
+                // High and dry it all goes one way, or it would never get off a flat shelf
+                let n = if afloat < 0.5 { down(inside(pos.x), inside(pos.z), 0.12) } else { down(x, z, 0.0) + home * 0.5 };
                 let out = (v + v3(0.0, w.y, 0.0).cross(arm)).dot(n); // it slides out at an easy pace
                 load.push(level, n * ((short.min(0.6) * 40.0 * clamp01(1.0 - out / 0.9) + (-out).max(0.0) * 5.0) * mass));
             }

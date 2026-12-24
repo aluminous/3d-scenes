@@ -1,6 +1,6 @@
 //! An orbiting camera that keeps the whole block inside the free part of the picture.
 
-use std::f64::consts::FRAC_PI_4;
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use crate::math::{M4, V3, ease, look_at, mix, perspective, v3};
 use crate::ocean::HALF;
@@ -32,10 +32,11 @@ pub struct View {
 pub struct Camera {
     w: f64,
     h: f64,
+    margins: Margins,
     /// Underside of the block.
-    pub base: f64,
+    base: f64,
     /// The highest thing on it, if it stands out.
-    pub peak: Option<V3>,
+    peak: Option<V3>,
     reach: f64,
     shift: [f64; 2],
     turn: [f64; 2],
@@ -53,7 +54,7 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Self {
-        Camera { w: 1.0, h: 1.0, base: -6.1, peak: None, reach: REACH, shift: [0.0; 2], turn: HOME, was: HOME, spin: [0.0; 2], zoom: 1.0, zoom_want: 1.0, held: false, moving: true, sweep: 0.0 }
+        Camera { w: 1.0, h: 1.0, margins: Margins::default(), base: -6.1, peak: None, reach: REACH, shift: [0.0; 2], turn: HOME, was: HOME, spin: [0.0; 2], zoom: 1.0, zoom_want: 1.0, held: false, moving: true, sweep: 0.0 }
     }
 }
 
@@ -71,9 +72,20 @@ impl Camera {
     }
 
     /// Size of the picture and its margins, in points. All other places on the screen are in points, too.
-    pub fn layout(&mut self, w: f64, h: f64, m: Margins) {
-        (self.w, self.h) = (w.max(1.0), h.max(1.0));
-        let (w, h) = (self.w, self.h);
+    pub fn layout(&mut self, w: f64, h: f64, margins: Margins) {
+        (self.w, self.h, self.margins) = (w.max(1.0), h.max(1.0), margins);
+        self.fit();
+    }
+    pub fn size(&self) -> [f64; 2] {
+        [self.w, self.h]
+    }
+    /// Turns to a block with this underside, and with this highest thing on it if it stands out.
+    pub fn show(&mut self, base: f64, peak: Option<V3>) {
+        (self.base, self.peak) = (base, peak);
+        self.fit();
+    }
+    fn fit(&mut self) {
+        let (w, h, m) = (self.w, self.h, self.margins);
         let mut corners = Vec::from_iter(self.peak);
         for x in [-HALF, HALF] {
             for z in [-HALF, HALF] {
@@ -132,6 +144,7 @@ impl Camera {
         let el = self.turn[1].clamp(HEIGHTS[0], HEIGHTS[1]); // soft limits
         if el != self.turn[1] {
             self.turn[1] = mix(self.turn[1], el, ease(dt, if self.held { 0.03 } else { 0.09 }));
+            self.turn[1] = self.turn[1].clamp(HEIGHTS[0] - 0.02, FRAC_PI_2 - 0.01); // and hard ones for a brisk swipe
         }
         let zoom = mix(self.zoom, self.zoom_want, ease(dt, 0.09));
         self.moving = self.held || self.sweep != 0.0 || self.spin != [0.0; 2] || (zoom - self.zoom).abs() > 1e-4 || (el - self.turn[1]).abs() > 1e-4;

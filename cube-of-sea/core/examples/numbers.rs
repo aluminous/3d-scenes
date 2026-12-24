@@ -5,15 +5,18 @@
 use std::rc::Rc;
 use std::{env, fs};
 
+use cube_of_sea::camera::{Camera, Margins};
 use cube_of_sea::cubes::CUBES;
-use cube_of_sea::math::{shuffle, v3};
+use cube_of_sea::math::{V3, shuffle, v3};
+use cube_of_sea::pick::{Hit, level, pick};
 use cube_of_sea::reach::Ray;
 use cube_of_sea::shape::Model;
 use cube_of_sea::terrain::bake;
 use cube_of_sea::things::Rig;
 use cube_of_sea::work::Job;
 use cube_of_sea::world::{Heading, World};
-use cube_of_sea::{Quality, yacht};
+use cube_of_sea::yacht::{self, Field};
+use cube_of_sea::Quality;
 
 struct Out(String);
 impl Out {
@@ -79,6 +82,58 @@ fn copy(j: usize, c: &[[f32; 4]; 5]) -> [f32; 21] {
     row
 }
 
+/// The camera under a few drags, and what lies under a grid of points on the screen.
+fn looks(out: &Out, id: &str, world: &World, field: &Field) {
+    let cube = CUBES.iter().find(|c| c.id == id).unwrap();
+    let (mut views, mut picks) = (vec![], vec![]);
+    let mut camera = Camera::default();
+    camera.show(cube.base, cube.peak);
+    let mut look = |camera: &mut Camera, n: usize, dx: f64, dy: f64| {
+        for _ in 0..n {
+            camera.held = dx != 0.0 || dy != 0.0;
+            if camera.held {
+                camera.drag(dx, dy);
+            }
+            camera.update(1.0 / 60.0);
+            let view = camera.now();
+            let mut row = view.eye.to_array().to_vec();
+            row.extend(view.clip.to_cols_array().iter().enumerate().filter(|(i, _)| i % 4 != 2).map(|(_, v)| v));
+            row.push(camera.moving as u8 as f64);
+            row.extend(camera.flat(0.6, -0.8));
+            row.extend(camera.screen(0.6, -0.8));
+            views.push(<[f32; 20]>::try_from(row.iter().map(|v| *v as f32).collect::<Vec<_>>()).unwrap());
+        }
+        let ([w, h], back) = (camera.size(), world.matrix(0.0).inverse());
+        for i in 0..24 * 24 {
+            let ray = camera.ray(w * ((i % 24) as f64 + 0.5) / 24.0, h * ((i / 24) as f64 + 0.5) / 24.0);
+            let ray = Ray { from: back.transform_point3(ray.from), to: back.transform_vector3(ray.to) };
+            let (kind, at) = match pick(world, field, &ray, 0.05) {
+                Some(Hit::Yacht(p)) => (1.0, p),
+                Some(Hit::Water(p)) => (2.0, p),
+                None => (0.0, V3::ZERO),
+            };
+            let (at, level) = (at.as_vec3(), level(&ray, 0.2).as_vec3());
+            let found = world.life.as_ref().and_then(|l| l.find(world, &ray)).is_some() as u8 as f32;
+            picks.push([kind, at.x, at.y, at.z, level.x, level.y, level.z, found]);
+        }
+    };
+    for (w, h, margins) in [(1280.0, 800.0, [28.0, 28.0, 40.0, 26.0]), (390.0, 844.0, [12.0, 12.0, 190.0, 260.0])] {
+        let [left, right, top, bottom] = margins;
+        camera.home();
+        camera.layout(w, h, Margins { left, right, top, bottom });
+        look(&mut camera, 1, 0.0, 0.0);
+        look(&mut camera, 12, 6.0, 4.0);
+        camera.zoom(1.8);
+        look(&mut camera, 40, 0.0, 0.0);
+        look(&mut camera, 20, -20.0, 14.0);
+        look(&mut camera, 30, 0.0, 0.0);
+        look(&mut camera, 30, 0.0, -40.0);
+        look(&mut camera, 20, 0.0, 0.0);
+    }
+    out.write(&format!("{id}-views"), &views);
+    out.write(&format!("{id}-picks"), &picks);
+}
+
 fn main() {
     let mut args = env::args().skip(1);
     let out = Out(args.next().expect("where to?"));
@@ -86,9 +141,9 @@ fn main() {
     let parts: Vec<_> = args.collect();
     let wanted = |part: &str| parts.is_empty() || parts.iter().any(|p| p == part);
 
+    let yacht = yacht::build();
+    let field = yacht::field(&yacht);
     if wanted("yacht") {
-        let yacht = yacht::build();
-        let field = yacht::field(&yacht);
         out.write("yacht-position", &yacht.position);
         out.write("yacht-normal", &yacht.normal);
         out.write("yacht-paint", &yacht.paint.iter().map(|p| *p as f32).collect::<Vec<_>>());
@@ -128,6 +183,7 @@ fn main() {
         world.arrive();
         scene.frames(&mut world, 480, |_, _| {});
         scene.write(&out, &name("arrive"));
+        looks(&out, id, &world, &field);
         world.ocean.pack(0.004);
         out.write(&name("tank"), &world.ocean.tank);
         out.write(&name("sea-a"), &world.ocean.bands[0].out);

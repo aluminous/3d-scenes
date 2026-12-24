@@ -5,25 +5,35 @@
 
 pub mod boat;
 pub mod camera;
+pub mod corals;
 pub mod cubes;
 pub mod deep;
+pub mod dolphins;
 pub mod draw;
+pub mod fish;
+pub mod floes;
+pub mod humpback;
 pub mod ice;
 pub mod look;
 pub mod math;
 pub mod ocean;
+pub mod penguins;
 pub mod pick;
 pub mod quality;
 pub mod reach;
 pub mod reef;
 pub mod sand;
+pub mod scene;
 pub mod shape;
 pub mod spray;
 pub mod swim;
 pub mod terrain;
 pub mod things;
+pub mod turtle;
+pub mod whales;
 pub mod work;
 pub mod world;
 pub mod yacht;
 
 pub use quality::Quality;
+pub use scene::Scene;

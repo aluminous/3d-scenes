@@ -1,4 +1,4 @@
-// What the water lies on: sand, rock, ice. Its mesh is laid out like that of the water.
+// What the water lies on: sand, rock, ice. Its mesh is laid out like that of the water, and has an underside as well.
 
 @vertex
 fn block_mesh(@builtin(vertex_index) i: u32) -> Side {
@@ -6,6 +6,10 @@ fn block_mesh(@builtin(vertex_index) i: u32) -> Side {
     if c.face == 0 {
         let x = (c.uv - 0.5) * SIDE;
         return place(vec3f(x.x, land(x), x.y), 0);
+    }
+    if c.face == 5 {
+        let x = (c.uv - 0.5) * SIDE;
+        return place(vec3f(x.x, frame.base, x.y), 5);
     }
     let x = on_face(c);
     return place(vec3f(x.x, mix(frame.base, land(x), c.uv.y), x.y), c.face);
@@ -39,6 +43,22 @@ fn rock(at: vec2f, lod: f32) -> vec3f {
 }
 fn pores(q: vec2f, lod: f32) -> f32 {
     return 0.62 * cell(q, 0.42, lod) + 0.38 * cell(q, 1.15, lod);
+}
+
+/// Two directions along a cut face, sideways and up, and the one that it faces.
+struct Face {
+    along: mat2x3f,
+    out: vec3f,
+}
+fn cut_face(face: u32) -> Face {
+    if face == 5 {
+        return Face(mat2x3f(1.0, 0.0, 0.0, 0.0, 0.0, 1.0), vec3f(0.0, -1.0, 0.0));
+    }
+    let side = select(-1.0, 1.0, (face & 1) == 1);
+    if face < 3 {
+        return Face(mat2x3f(0.0, 0.0, 1.0, 0.0, 1.0, 0.0), vec3f(side, 0.0, 0.0));
+    }
+    return Face(mat2x3f(1.0, 0.0, 0.0, 0.0, 1.0, 0.0), vec3f(0.0, 0.0, side));
 }
 
 struct Cut {
@@ -106,7 +126,7 @@ fn snow(p: vec3f, v: vec3f, normal: vec3f, tint: vec3f, open: f32, sun: f32, pix
     let c = mix(tint, tint * (0.9 + 0.7 * year), bare);
     let spark = ramp(0.80, 0.95, noise(p.xz * 1.9 + v.xz * 0.35, 0.0).a) * ramp(3.0, 1.0, lod);
     let light = frame.sunlight * max(0.86 * dot(n, frame.sun) + 0.14, 0.0) * sun + sky_light(n) * open + vec3f(0.02, 0.10, 0.15) * bare; // some light comes through it
-    let shine = 0.35 * sky_mirror(reflect(-v, n)) * (0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) + frame.sunlight * glint(n, v, 0.22) * sun * 0.05;
+    let shine = 0.35 * sky_mirror(reflect(-v, n)) * (0.04 + 0.96 * pow(1.0 - saturate(dot(n, v)), 5.0)) + frame.sunlight * glint(n, v, 0.22) * sun * 0.05;
     return c * 0.72 * light + frame.sunlight * sun * spark * 0.35 * (1.0 - bare) + bare * shine;
 }
 
@@ -154,11 +174,10 @@ fn block(in: Side) -> @location(0) vec4f {
         c = mix(sand_colour(s.x, wet), tint.rgb * (0.6 + 0.8 * s.x), tint.a);
     } else {
         // Cut through: packed in layers, some of them coarser or darker
-        let across_x = in.face < 3;
-        let side = select(-1.0, 1.0, (in.face & 1) == 1);
-        let at = select(p.xy, p.zy, across_x);
+        let face = cut_face(in.face);
+        let at = p * face.along;
         open = 0.82 + 0.18 * ramp(frame.base, frame.base + 1.6, p.y);
-        var s = sand_grad(at, select(px.xy, px.zy, across_x), select(py.xy, py.zy, across_x));
+        var s = sand_grad(at, px * face.along, py * face.along);
         let high = textureSampleLevel(terrain, clamped, uv, 4.0).x; // the layers follow the surface, less so further down
         let y = mix(p.y, frame.base + 3.0 * (p.y - frame.base) / (high - frame.base), 0.6) + 0.2 * noise(vec2f(at.x * 0.05, 0.3), 2.0).b;
         let layers = noise(vec2f(at.x * 0.005, y * 0.15), lod - 2.5).b + 0.7 * noise(vec2f(0.5 + at.x * 0.01, y * 0.55), lod - 0.9).b - 0.85;
@@ -171,12 +190,12 @@ fn block(in: Side) -> @location(0) vec4f {
             gloss = cut.gloss;
             tilt = tilt * select(0.0, 0.4, frame.stuff == 1) - cut.tilt;
         }
-        n = normalize(select(vec3f(tilt, side), vec3f(side, tilt.yx), across_x));
+        n = normalize(face.along * tilt + face.out);
     }
     var col = c * 0.68 * (frame.sunlight * max(dot(n, frame.sun), 0.0) * sun + sky_light(n) * open);
     col += 0.5 * film * (frame.sunlight * glint(n, v, 0.2) * sun + 0.04 * sky(reflect(-v, n)));
     if gloss > 0.0 {
-        col += gloss * (0.04 + 0.5 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * sky_mirror(reflect(-v, n));
+        col += gloss * (0.04 + 0.5 * pow(1.0 - saturate(dot(n, v)), 5.0)) * sky_mirror(reflect(-v, n));
     }
     return vec4f(col, 1.0);
 }

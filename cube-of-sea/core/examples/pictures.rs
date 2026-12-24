@@ -88,7 +88,7 @@ fn main() {
         renderer.enter(place);
         renderer.resize(w as u32, h as u32);
         let mut camera = Camera::default();
-        (camera.base, camera.peak) = (cube.base, cube.peak);
+        camera.show(cube.base, cube.peak);
         camera.layout(w, h, Margins { left: 28.0, right: 28.0, top: 40.0, bottom: 26.0 });
         camera.look([az, el], zoom);
 

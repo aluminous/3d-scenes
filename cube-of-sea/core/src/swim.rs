@@ -58,7 +58,7 @@ impl Swimmer {
     pub fn put(&mut self, pos: V3, dir: V3) {
         self.pos = pos;
         self.dir = dir.normalize_or_zero();
-        self.lead = 0.0;
+        self.lead = self.gap();
         self.trail = std::array::from_fn(|i| pos - self.dir * self.gap() * (i + 1) as f64);
     }
     /// Takes over from a body that moved otherwise: its spine becomes the path that it follows.
@@ -150,8 +150,12 @@ pub struct Bounds {
 
 /// Bends the way that a swimmer wants to go so that it keeps clear of the glass, the bottom and the surface.
 pub fn keep_in(body: &Swimmer, want: V3, within: Bounds, bottom: impl Fn(f64, f64) -> f64) -> V3 {
-    let (mut out, pos) = (want, body.pos);
-    let p = pos + body.dir * within.look;
+    keep_clear(body.pos, body.dir, want, within, bottom)
+}
+/// The same for anything at `pos` that heads for `dir`.
+pub fn keep_clear(pos: V3, dir: V3, want: V3, within: Bounds, bottom: impl Fn(f64, f64) -> f64) -> V3 {
+    let mut out = want;
+    let p = pos + dir * within.look;
     for k in [0, 2] {
         let near = ((p[k].abs() - within.wall + within.reach) / within.reach).clamp(0.0, 1.5);
         let s = p[k].signum();

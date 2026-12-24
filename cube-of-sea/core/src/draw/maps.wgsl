@@ -17,14 +17,14 @@ fn level(x: vec2f) -> f32 {
 
 // ------------------------------------------------------------------ the yacht as a distance field, for rays to find it
 
-fn boat_distance(q: vec3f) -> f32 { // q in the frame of the yacht. Exact inside the field, a lower bound outside
+fn boat_distance(q: vec3f) -> f32 { // q in the frame of the yacht. Exact inside the field, a little too much outside
     let away = max(max(frame.field_min - q, q - frame.field_min - frame.field_size), vec3f(0.0));
     return length(away) + textureSampleLevel(boat_field, clamped, saturate((q - frame.field_min) / frame.field_size), 0.0).r;
 }
 fn boat_normal(q: vec3f, w: f32) -> vec3f { // averaged over a width w, in block space
     let e = vec2f(w, -w);
     let n = e.xyy * boat_distance(q + e.xyy) + e.yyx * boat_distance(q + e.yyx) + e.yxy * boat_distance(q + e.yxy) + e.xxx * boat_distance(q + e.xxx);
-    return normalize((vec4f(n, 0.0) * frame.to_boat).xyz);
+    return normalize((vec4f(n, 0.0) * frame.to_boat).xyz + 1e-6);
 }
 fn field_span(ro: vec3f, rd: vec3f) -> vec2f { // where a ray enters and leaves the field: nowhere if x > y
     let i = 1.0 / rd;

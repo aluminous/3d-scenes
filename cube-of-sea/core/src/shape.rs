@@ -167,8 +167,12 @@ impl Shape {
         self.rigs.push(rig);
         self.points.len() as u32 - 1
     }
+    /// Adds triangles between corners that are there already.
+    pub fn faces(&mut self, corners: &[u32]) {
+        self.index.extend(corners);
+    }
     fn quad(&mut self, a: u32, b: u32, c: u32, d: u32) {
-        self.index.extend([a, b, c, a, c, d]);
+        self.faces(&[a, b, c, a, c, d]);
     }
 
     /// Wraps a field in a mesh with one corner in every cell that the surface passes through ("surface nets").

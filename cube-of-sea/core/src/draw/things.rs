@@ -37,7 +37,7 @@ struct Kind {
     lag: f32,
     sideways: u32,
     skin: u32,
-    _gap: [u32; 21], // up to STRIDE
+    _gap: [u32; 25], // up to STRIDE
 }
 
 /// Where the model of a kind is in the buffers.
@@ -77,7 +77,7 @@ impl Things {
                     let row = |v: V3| v.as_vec3().extend(0.0).to_array();
                     kind.rig = 1;
                     kind.pivots = joints.map(|(pivot, _)| row(pivot));
-                    kind.axes = joints.map(|(_, axis)| row(axis));
+                    kind.axes = joints.map(|(_, axis)| row(axis.normalize_or_zero()));
                 }
                 Rig::Spine { lag, sideways } => (kind.rig, kind.lag, kind.sideways) = (2, lag, sideways as u32),
             }
