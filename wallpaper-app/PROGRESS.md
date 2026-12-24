@@ -1,6 +1,6 @@
 # Wallpaper app: progress
 
-Ready to build and try in an emulator: **yes** (first version, with the test scene and the archipelago). It has not run on Android yet.
+Ready to build and try in an emulator: **yes** (first version, with the test scene and the archipelago). On the emulator the picker, the archipelago and its settings work; setting it as wallpaper is being tried.
 
 ## Build and try it
 

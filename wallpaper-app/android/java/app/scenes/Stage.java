@@ -26,7 +26,8 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
     private final SharedPreferences chosen;
     private final PowerManager power;
     private final SensorManager sensors;
-    private final BroadcastReceiver saver = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { look(); } };
+    /** The battery saver went on or off, or the phone's clock was set or moved to another time zone. */
+    private final BroadcastReceiver changes = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { if (player != 0) { look(); clock(); } } };
     private long player;
     private boolean visible, sensing, hot;
 
@@ -51,12 +52,15 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
         if (player == 0 || on == visible) return;
         visible = on;
         if (on) {
-            context.registerReceiver(saver, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+            IntentFilter f = new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+            f.addAction(Intent.ACTION_TIME_CHANGED);
+            f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+            context.registerReceiver(changes, f);
             power.addThermalStatusListener(this); // answers at once with how things stand
             look();
             clock();
         } else {
-            context.unregisterReceiver(saver);
+            context.unregisterReceiver(changes);
             power.removeThermalStatusListener(this);
         }
         sense();
