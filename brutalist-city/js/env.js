@@ -45,7 +45,7 @@ export function environment(time, w) {
   const evening = S(16, 18.4, time) + (1 - S(5, 7.6, time)), late = (1 - S(.5, 2, time)) + S(5, 6.5, time) + S(5, 6, time);
   const lit = Math.min(.8, .13 + .12 * w.over + (time < 12 ? (1 - S(6, 8, time)) * mix(.06, .30, Math.min(1, late)) : S(16, 18.6, time) * mix(.48, .30, S(23, 24, time)))); // by midnight as many are up as just after it
   const shop = Math.max(.22, S(6.4, 7.6, time) * (1 - S(21.6, 23, time)) * .94);
-  const lamp = Math.min(1, 1 - S(-2.5, 5, el) + w.dark * .5 * w.over + (w.fog > .01 ? .6 : 0));
+  const lamp = Math.min(1, 1 - S(-2.5, 5, el) + w.dark * .5 * w.over + .6 * S(.007, .013, w.fog));
   const winI = mix(mix(mix(2, .72, gold * S(8, 0, el)), .40, dusk), .17, night) * mix(1, .6, w.over * (1 - night));
   return {
     ambK: m3([1, 1, 1], [.92, 1.01, 1.08], Math.max(gold, dusk) * (1 - night * .6)).map(v => v * 1.52 * mix(1, .70, Math.max(gold, dusk)) * mix(1, .8, night) * mix(1, .56, cool)),

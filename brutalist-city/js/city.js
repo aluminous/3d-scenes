@@ -145,7 +145,7 @@ const FAC = {
       if (i % 2 === 0) { const l = P((a + c) / 2, 1.9, 1.7); b.light(l[0], l[1], l[2], scale(WARM, 26), 8); }
       if (!out) continue;
       const at = (kind, uu, d, yy = 0, size = 1, seed = R()) => { const q = P(uu, 0.08, d); b.prop(kind, q[0], q[1], q[2], yaw + yy, size, seed); };
-      if (kind === 5) for (let k = 0, n = Math.floor(w / 2.3); k < n; k++) table(b, R, P(a + (k + 0.5) * (c - a) / n, 0.08, 2.5 + (k % 2) * 0.5), yaw, R.p(0.6));
+      if (kind === 5) for (let k = 0, n = Math.floor(w / 2.3); k < n; k++) table(b, R, P(a + (k + 0.5) * (c - a) / n, 0.08, (o.porch ? o.porch + 0.9 : 2.5) + (k % 2) * 0.5), yaw, R.p(0.6)); // before the columns, if there are any
       else { if (R.p(0.4)) at(KIND.board, R.p(0.5) ? a + 0.5 : c - 0.5, 1.8, R.r(-0.3, 0.3)); if (R.p(0.5)) for (const uu of [a + 0.2, c - 0.2]) { at(KIND.box, uu, 0.75, 0, 0.8); at(R.p(0.5) ? KIND.ball0 : any('bush', R()), uu, 0.75, R() * 6, 0.85); b.props[b.props.length - 8] += 0.42; } if (R.p(0.3)) for (let k = 0; k < 3; k++) at(KIND.flowers0, a + 1 + k * 0.7, 0.75, R() * 6, 0.8); }
     }
   },
@@ -343,7 +343,7 @@ const A = {
   fins(b, R, W, D, o) {
     const base = R.r(5.5, 8), H = R.i(6, 14) * o.fh, att = R.r(4, 9), x0 = -W / 2, x1 = W / 2, tw = R.r(6, 10), side = R.p(0.5) ? 1 : -1, body = R.pick(['fins', 'fins', 'ribbon', 'coffer']);
     const a = side > 0 ? x0 : x0 + tw, c = side > 0 ? x1 - tw : x1;
-    vol(b, R, a + 0.5, c - 0.5, 0, base, -D, -4, [R.p(0.7) ? 'shop' : 'ribbon', null, null, null], { ...o, par: 0, fh: base });
+    vol(b, R, a + 0.5, c - 0.5, 0, base, -D, -4, [R.p(0.7) ? 'shop' : 'ribbon', null, null, null], { ...o, par: 0, fh: base, porch: 4 });
     { // its side, where the stair tower does not hide it, and the ceiling of the gap that leaves
       const l = side > 0, x = l ? a + 0.5 : c - 0.5, F = b.frame(x, l ? -D : -4, x, l ? -4 : -D, 0, base); F.fl = FL.SHELTER; b.blind(F, 0, F.len, 0, base, 0, o.mat, 0.5);
       b.box(l ? a : x, base, -D, l ? x : c, base + 0.1, -4, M.SOFFIT, 0.5, { mask: 32, pw: 0.5, ph: 3.2 });
@@ -359,10 +359,10 @@ const A = {
 
   coffer(b, R, W, D, o) {
     const base = R.r(5, 9), nf = R.i(7, 17), H = nf * o.fh, x0 = -W / 2, x1 = W / 2, st = R.pick(['coffer', 'coffer', 'punched']);
-    vol(b, R, x0 + 3, x1 - 3, 0, base, -D + 2, -5, [R.p(0.7) ? 'shop' : 'ribbon', 'blind', null, 'blind'], { ...o, par: 0, fh: base });
+    vol(b, R, x0 + 3, x1 - 3, 0, base, -D + 2, -5, [R.p(0.7) ? 'shop' : 'ribbon', 'blind', null, 'blind'], { ...o, par: 0, fh: base, porch: 5 });
     colonnade(b, R, x0 + 0.6, x1 - 0.6, base, -1, o);
     vol(b, R, x0, x1, base, base + H, -D, 0, [st, st, null, st], { ...o, soffit: 6, roof: true, par: 2.4 });
-    if (R.p(0.6)) { const w = R.r(6, 11), x = R.r(x0 + 4, x1 - w - 4); vol(b, R, x, x + w, 0, base + H + R.r(6, 14), -D * 0.8, 1.6, ['ribs', 'blind', 'blind', 'blind'], { ...o, mat: M.BOARD }); }
+    if (R.p(0.6)) { const w = R.r(6, 11), x = R.r(x0 + 4, x1 - w - 4); vol(b, R, x, x + w, 0, base + H + R.r(6, 14), -D * 0.8, 1.6, ['ribs', 'blind', 'blind', 'blind'], { ...o, mat: M.BOARD }); b.clear(x - 0.4, x + w + 0.4, -5, 2); }
     return base + H;
   },
 
@@ -433,7 +433,7 @@ const A = {
   slab(b, R, W, D, o) {
     const nf = R.i(12, 22), H = nf * o.fh, tw = 7, g = 5, side = R.p(0.5) ? 1 : -1, x0 = side > 0 ? -W / 2 : -W / 2 + tw + g, x1 = side > 0 ? W / 2 - tw - g : W / 2, base = 5, d = Math.min(D, 14);
     colonnade(b, R, x0, x1, base, -1, o);
-    vol(b, R, x0 + 1, x1 - 1, 0, base, -d, -5, ['shop', 'blind', null, 'blind'], { ...o, par: 0, fh: base });
+    vol(b, R, x0 + 1, x1 - 1, 0, base, -d, -5, ['shop', 'blind', null, 'blind'], { ...o, par: 0, fh: base, porch: 5 });
     vol(b, R, x0, x1, base, base + H, -d, 0, ['loggia', 'cluster', 'punched', 'cluster'], { ...o, soffit: 6, roof: true, cw: 5.4 });
     const t0 = side > 0 ? W / 2 - tw : -W / 2, th = base + H + R.r(7, 12);
     vol(b, R, t0, t0 + tw, 0, th - 8, -9, -1, ['slots', 'blind', 'blind', 'blind'], { ...o, mat: M.BOARD, par: 0 });

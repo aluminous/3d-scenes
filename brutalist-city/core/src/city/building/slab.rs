@@ -25,7 +25,7 @@ pub fn build(b: &mut Builder, rng: &mut Rng, lot: Lot, style: &Style) {
 
     colonnade(b, rng, x, BASE, -1.);
     let ground = Volume::new([x[0] + 1., x[1] - 1.], [0., BASE], [back, -5.], [Shops, Blind, Hidden, Blind]);
-    Volume { parapet: 0., ..ground }.build(b, rng, &Style { story: BASE, ..*style });
+    Volume { parapet: 0., ..ground }.build(b, rng, &Style { story: BASE, porch: 5., ..*style });
     let body = Volume::new(x, [BASE, top], [back, 0.], [Loggia, Cluster, Punched, Cluster]);
     let body = Volume { soffit: Soffit::Front(6.), roof: true, ..body };
     body.build(b, rng, &Style { bay: Some(5.4), ..*style });

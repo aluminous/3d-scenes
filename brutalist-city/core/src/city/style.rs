@@ -65,6 +65,8 @@ pub struct Style {
     pub office: f64,
     /// Windows whose random number lies above this stay dark.
     pub awake: f64,
+    /// How far back the shops lie behind a row of columns, if there is one.
+    pub porch: f64,
 }
 
 impl Style {
@@ -85,7 +87,7 @@ impl Style {
         let accent = rng.chance(0.4).then(|| rng.pick(&ACCENTS));
         let glow = if district == District::Monolith { 0.03 } else { 0.004 };
         let office = if district == District::Ministry { 0.42 } else { 0.1 };
-        Self { mat, story, bay: None, accent, green, red, glow, office, awake }
+        Self { mat, story, bay: None, accent, green, red, glow, office, awake, porch: 0. }
     }
 
     /// Who is behind the next window: see `pane`.

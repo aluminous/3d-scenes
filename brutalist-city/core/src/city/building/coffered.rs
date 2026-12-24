@@ -16,7 +16,7 @@ pub fn build(b: &mut Builder, rng: &mut Rng, lot: Lot, style: &Style) {
 
     let front = if rng.chance(0.7) { Shops } else { Ribbon };
     let ground = Volume::new([x0 + 3., x1 - 3.], [0., base], [-lot.d + 2., -5.], [front, Blind, Hidden, Blind]);
-    Volume { parapet: 0., ..ground }.build(b, rng, &Style { story: base, ..*style });
+    Volume { parapet: 0., ..ground }.build(b, rng, &Style { story: base, porch: 5., ..*style });
     colonnade(b, rng, [x0 + 0.6, x1 - 0.6], base, -1.);
     let body = Volume::new([x0, x1], [base, top], [-lot.d, 0.], [facade, facade, Hidden, facade]);
     Volume { soffit: Soffit::Front(6.), roof: true, parapet: 2.4, ..body }.build(b, rng, style);
@@ -27,5 +27,6 @@ pub fn build(b: &mut Builder, rng: &mut Rng, lot: Lot, style: &Style) {
         let height = top + rng.range(6., 14.);
         let tower = Volume::new([x, x + w], [0., height], [-lot.d * 0.8, 1.6], [Ribs, Blind, Blind, Blind]);
         tower.build(b, rng, &Style { mat: M::Board, ..*style });
+        b.clear([x - 0.4, x + w + 0.4], [-5., 2.]);
     }
 }

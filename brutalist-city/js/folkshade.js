@@ -137,7 +137,7 @@ void main(){
      if(tie<.5&&!roll)co=mix(co,vec3(.75),ar(length(vec2(p.x,mod(y,.085)-.04))-.0052)*.6);co*=1.-.45*smoothstep(.016,.0,V-ax);ro=.8;}
    }
    float top=st==5||st==8?1.47:st==1?1.105:1.235;if((st==1||st==2||st==9||st==8||st==5)&&front>0.&&p.y<top&&tg!=2){float x=p.x-(st==5||st==8?.0:.013+(st==1?.055*smoothstep(.95,.78,p.y):.07)*(st==1?1.:.8));b+=.85*ln(x,.0010);H+=.0016*smoothstep(.002,-.002,x)*smoothstep(0.,.05,top-p.y);} // the overlap down the front
-   if(st==8){float z=ln(p.x,.0045);co=mix(co,vec3(.06),z*.75);H-=.004*z;b*=.4;ro=.38;}
+   if(st==8){float z=ln(p.x,.0045)*front;co=mix(co,vec3(.06),z*.75);H-=.004*z;b*=.4;ro=.38;}
    if(st==1){for(int i=0;i<2;i++){float r=length(p.xy-vec2(0.,1.085-.105*float(i)))-.0085;co=mix(co,co*.35+.02,ar(r)*front);H+=.0018*ar(r)*front;}}
    if(st==2||st==9)for(int i=0;i<3;i++){float r=length(vec2(ax-.058,p.y-(1.175-.125*float(i))))-.0125;co=mix(co,vec3(.055,.035,.022),ar(r)*front);H+=.0025*ar(r)*front;}
    if(st==5){float r=length(vec2(p.x,mod(p.y+.01,.085)-.04))-.0050;co=mix(co,vec3(.62),ar(r)*front*.7);b+=.4*(ln(p.x-.016,.0006)+ln(p.x+.016,.0006))*front;}

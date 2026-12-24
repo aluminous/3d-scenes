@@ -547,7 +547,8 @@ impl Renderer {
         });
         let drops = self.drops(&shot.climate.now);
         let (trees, fountains) = (plan.trees, plan.fountains);
-        let air = Air { drops, trees, fountains, instances: &self.instances, share: self.quality.rain };
+        let share = self.quality.rain * mild(&shot.climate.now);
+        let air = Air { drops, trees, fountains, instances: &self.instances, share };
         // the last drops have to be wiped away
         let was_clear = std::mem::replace(&mut self.clear_air, air.is_clear());
         self.screen.finish(&f, &mut encoder, (!air.is_clear() || !was_clear).then_some(air), to);
@@ -677,15 +678,15 @@ impl Renderer {
             }
         }
         // blossoms are over when it snows, and fountains frozen
-        let snows = shot.climate.now.snow > 0.02;
-        if snows {
+        let mild = mild(&shot.climate.now);
+        if mild == 0. {
             instances.truncate(first_tree);
         }
         let trees = first_tree as u32..instances.len() as u32;
-        for s in seen.iter().map(|(_, i)| &self.stretches[*i as usize]).filter(|_| !snows) {
+        for s in seen.iter().map(|(_, i)| &self.stretches[*i as usize]).filter(|_| mild > 0.) {
             for at in s.chunk.fountains.iter().map(|p| place(*p, s.z, eye)) {
                 if at.length() < petals::FOUNTAIN_SEEN && view.sees_ball(at + Vec3::Y, 2.) {
-                    instances.push(fountain(at, s.shown));
+                    instances.push(fountain(at, s.shown.min(mild)));
                 }
             }
         }
@@ -947,6 +948,11 @@ fn lamp(at: Vec3, radius: f32, color: [f32; 3], glow: f64, kind: f32) -> [f32; 8
     let [x, y, z] = at.as_vec3().to_array();
     let [r, g, b] = color.map(|v| (f64::from(v) * glow) as f32);
     [x, y, z, radius, r, g, b, kind]
+}
+
+/// 1 as long as it does not snow, and soon 0 when it does.
+fn mild(w: &Weather) -> f64 {
+    (1. - w.snow / 0.02).max(0.)
 }
 
 /// The part of a frame that follows from what is shown alone.

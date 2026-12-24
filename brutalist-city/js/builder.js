@@ -54,6 +54,12 @@ export class Builder {
     const X = this.ox + x * this.c + z * this.s, Y = this.oy + y, Z = this.oz - x * this.s + z * this.c, l = this.bake ? this.bake(X, Y + 0.9 * size, Z, 0, 1, 0, 1) : [-1, 0];
     this.props.push(kind, X, Y, Z, yaw + Math.atan2(this.s, this.c), size, seed, tall, l[0], l[1]);
   }
+  // take away the things and people on the ground between these bounds: something else stands there now
+  clear(x0, x1, z0, z1) {
+    const stays = (X, Y, Z) => { const u = X - this.ox, v = Z - this.oz, x = u * this.c - v * this.s, z = u * this.s + v * this.c; return Y - this.oy > 3 || x < x0 || x > x1 || z < z0 || z > z1; };
+    const sift = (list, n, i) => { let to = 0; for (let k = 0; k < list.length; k += n) if (stays(list[k + i], list[k + i + 1], list[k + i + 2])) for (let j = 0; j < n; j++) list[to++] = list[k + j]; list.length = to; };
+    sift(this.props, 10, 1); sift(this.folk, 12, 3);
+  }
   // somebody who stays here: which figure, what they do, what they have with them (see people.js)
   person(who, clip, items, x, y, z, yaw = 0, size = 1, seed = 0.5, look = 0) {
     const X = this.ox + x * this.c + z * this.s, Y = this.oy + y, Z = this.oz - x * this.s + z * this.c, l = this.bake ? this.bake(X, Y + 0.9 * size, Z, 0, 1, 0, 1) : [-1, 0];

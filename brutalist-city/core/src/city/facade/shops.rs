@@ -47,7 +47,7 @@ pub fn shops(b: &mut Builder, rng: &mut Rng, wall: &Wall, style: &Style) {
             b.light(at.x, at.y, at.z, bright(WARM, 26.), 8., 0);
         }
         if kind == pane::CAFE {
-            shop.tables(b, rng, wall, w);
+            shop.tables(b, rng, wall, w, style.porch);
         } else {
             shop.wares(b, rng, wall);
         }
@@ -91,11 +91,13 @@ impl Shop {
         b.quad([hem_l, hem_r, front_r, front_l], cloth(0.2).e([0.5, 0., 0., 0.5]));
     }
 
-    fn tables(&self, b: &mut Builder, rng: &mut Rng, wall: &Wall, w: f64) {
+    /// In two rows in front of the window, or of the columns if there are any.
+    fn tables(&self, b: &mut Builder, rng: &mut Rng, wall: &Wall, w: f64, porch: f64) {
         let n = (w / 2.3).floor() as i32;
+        let near = if porch > 0. { porch + 0.9 } else { 2.5 };
         for k in 0..n {
             let u = self.left + (f64::from(k) + 0.5) * (self.right - self.left) / f64::from(n);
-            let at = wall.at(u, PAVEMENT, 2.5 + f64::from(k % 2) * 0.5);
+            let at = wall.at(u, PAVEMENT, near + f64::from(k % 2) * 0.5);
             let shade = rng.chance(0.6);
             cafe_table(b, rng, at.into(), facing(wall), shade);
         }

@@ -62,7 +62,7 @@ fn ground_floor(
     let back = -lot.d;
     let front = if rng.chance(0.7) { Shops } else { Ribbon };
     let volume = Volume::new([x0, x1], [0., base], [back, PORCH], [front, Hidden, Hidden, Hidden]);
-    Volume { parapet: 0., ..volume }.build(b, rng, &Style { story: base, ..*style });
+    Volume { parapet: 0., ..volume }.build(b, rng, &Style { story: base, porch: -PORCH, ..*style });
 
     // its side, where the stair tower does not hide it, and the ceiling of the gap that leaves
     let (from, to, gap) = if tower_right {

@@ -494,6 +494,18 @@ impl Builder {
         self.folk.push(Person { who, items, clip, at, yaw, size: size as f32, seed: seed as f32, look: 0., light });
     }
 
+    /// Takes away the things and people on the ground between these bounds: something else stands there now.
+    pub fn clear(&mut self, [x0, x1]: [f64; 2], [z0, z1]: [f64; 2]) {
+        let Spot { at, c, s } = self.spot;
+        let stays = |p: [f32; 3]| {
+            let p = Vec3::from(p.map(f64::from)) - at;
+            let (x, z) = (p.x * c - p.z * s, p.x * s + p.z * c);
+            p.y > 3. || x < x0 || x > x1 || z < z0 || z > z1
+        };
+        self.props.retain(|p| stays(p.at));
+        self.folk.retain(|p| stays(p.at));
+    }
+
     /// A route for people or for cars between two points.
     pub fn way(&mut self, feet: bool, from: Vec3, to: Vec3, speed: f64, gap: f64, seed: f64) {
         let [from, to] = [from, to].map(|p| self.spot.place(p).into());

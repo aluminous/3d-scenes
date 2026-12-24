@@ -378,12 +378,14 @@ fn dress_belt(c: ptr<function, Cloth>, p: Spot, who: Person) {
     }
 }
 
-/// The zip of a quilted jacket.
+/// The zip of a quilted jacket, whose seams are soft.
 fn zip(c: ptr<function, Cloth>, p: Spot) {
-    let here = line(p.model.x, 0.0045, p.pixel);
-    (*c).color = mix((*c).color, vec3f(0.06), here * 0.75);
-    (*c).height -= 0.004 * here;
     (*c).seam *= 0.4;
+    if p.in_front {
+        let here = line(p.model.x, 0.0045, p.pixel);
+        (*c).color = mix((*c).color, vec3f(0.06), here * 0.75);
+        (*c).height -= 0.004 * here;
+    }
 }
 
 /// Three buttons at the end of the sleeve of a jacket or a coat.

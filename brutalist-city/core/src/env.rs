@@ -376,8 +376,7 @@ fn fog_tint(p: &Phase, w: &Weather) -> Vec3 {
 
 /// They are on at night, and by day when dark clouds or fog make them necessary.
 fn street_lamps(p: &Phase, w: &Weather) -> f64 {
-    let fog = if w.fog > 0.01 { 0.6 } else { 0. };
-    (1. - smooth(-2.5, 5., p.height) + w.dark * 0.5 * w.over + fog).min(1.)
+    (1. - smooth(-2.5, 5., p.height) + w.dark * 0.5 * w.over + 0.6 * smooth(0.007, 0.013, w.fog)).min(1.)
 }
 
 /// The share of windows with somebody at home: most in the evening, few at three in the morning.
