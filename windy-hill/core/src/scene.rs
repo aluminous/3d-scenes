@@ -6,6 +6,7 @@ use crate::crops::Crops;
 use crate::flight::{gulls, Flocks, GULLS};
 use crate::flowers::Flowers;
 use crate::gpu::*;
+use crate::ground::in_sight;
 use crate::land::{tarn, TARN};
 use crate::math::*;
 use crate::page::{Page, Press};
@@ -30,7 +31,8 @@ pub struct Effort {
     pub blades: f64,
     /// Samples to a pixel: 1 or 4.
     pub samples: u32,
-    /// Rocks that are large on the page are carved out of 80 000 triangles, not 20 000. That takes 40 MB.
+    /// For strong graphics cards: rocks that are large on the page are carved out of 80 000 triangles, not 20 000, which takes 40 MB,
+    /// and marks on slanted ground are sharper.
     pub fine: bool,
 }
 
@@ -199,6 +201,9 @@ enum Canvas {
 /// How one frame is seen.
 struct Shown {
     frustum: Frustum,
+    from: V3,
+    /// Angle of one pixel.
+    pixel: f64,
     /// The tarn is in sight.
     tarn: bool,
     palette: Palette,
@@ -227,7 +232,7 @@ impl Scene {
         let programs = Programs::new(&gpu, &layouts, effort.samples);
         let press = Press::new(&gpu, &layouts.frame, format, effort.samples);
         let frames = gpu.buffer("frames", BufferUsages::UNIFORM, FRAME_SLOT * 4);
-        let atlas = Atlas::new(&gpu, &layouts, &frames, &world);
+        let atlas = Atlas::new(&gpu, &layouts, &frames, &world, effort.fine);
         let flowers = Flowers::new(atlas.noise.clone(), atlas.mask.clone());
         let stage = Stage::new(&gpu, &layouts, &atlas.frame, &world, &flowers.lilies(), effort.fine);
         let panorama = Panorama::new(&gpu, &atlas.billows, &atlas.repeat, effort.panorama);
@@ -542,7 +547,7 @@ impl Scene {
             let frustum = Frustum::new(&whole);
             let sight = Sight { seen: |p, r| frustum.ball(p, r), from, pixel: pixel * 2., grain: 0., least: 0.3 };
             let list = List::new(&self.stage, &sight, &mut copies);
-            (f, Shown { frustum, tarn, palette }, list)
+            (f, Shown { frustum, from: below.at, pixel: pixel * 2., tarn, palette }, list)
         });
 
         // where the sun stands on the page, if it is low and in front of us
@@ -611,7 +616,7 @@ impl Scene {
         }
         {
             let mut pass = self.page.draw(gpu, &mut encoder);
-            let seen = Shown { frustum, tarn, palette };
+            let seen = Shown { frustum, from: eye.at, pixel, tarn, palette };
             let canvas = Canvas::Page { reflected: mirrored.is_some() };
             self.paint(&mut pass, canvas, &self.bound.world[shown], &seen, &list, &count);
         }
@@ -699,9 +704,8 @@ impl Scene {
 
         pass.set_pipeline(&set.hill);
         pass.set_index_buffer(stage.hill_index.slice(..), IndexFormat::Uint16);
-        let triangles = (stage.hill_index.size() / 2) as u32;
-        for b in stage.hill.iter().filter(|b| shown.frustum.block(b.bounds)) {
-            pass.draw_indexed(0..triangles, b.part, 0..1);
+        for p in stage.hill.in_sight(&shown.frustum, shown.from, shown.pixel) {
+            pass.draw_indexed(p.triangles, p.corner, p.block..p.block + 1);
         }
         pass.set_bind_group(2, &self.atlas.boxes, &[]);
         let groves = |pass: &mut RenderPass, only_near: bool| {
@@ -715,7 +719,7 @@ impl Scene {
         pass.set_pipeline(&set.plain);
         pass.set_vertex_buffer(0, stage.plain_corners.slice(..));
         pass.set_index_buffer(stage.plain_index.slice(..), IndexFormat::Uint32);
-        for b in stage.plain.iter().filter(|b| shown.frustum.block(b.bounds)) {
+        for b in in_sight(&stage.plain, &shown.frustum, shown.from) {
             pass.draw_indexed(b.part.clone(), 0, 0..1);
         }
         if on_page {

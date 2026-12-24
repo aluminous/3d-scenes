@@ -65,6 +65,8 @@ struct Frame {
 // the far trees: normals, then tone and height
 @group(0) @binding(12) var t_trees: texture_2d<f32>;
 @group(0) @binding(13) var t_tones: texture_2d<f32>;
+// normals of the detailed ground: x and z
+@group(0) @binding(14) var t_normal: texture_2d<f32>;
 
 // Pictures are kept with their bottom row first and matrices give a depth from -1 to 1. WebGPU wants the top row first and 0 to 1.
 fn clip(p: vec4f) -> vec4f {

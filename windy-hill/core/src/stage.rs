@@ -29,7 +29,7 @@ pub struct Stage {
     pub wood: Buffer,
     /// Triangles between all of these.
     pub index: Buffer,
-    pub hill: Vec<Block<i32>>,
+    pub hill: Hill,
     pub hill_index: Buffer,
     pub plain: Vec<Block<Range<u32>>>,
     pub plain_corners: Buffer,
@@ -127,6 +127,7 @@ impl Stage {
         });
         let groves = groves.collect();
 
+        let hill = Hill::new(&world.land);
         let (corners, triangles) = (BufferUsages::VERTEX, BufferUsages::INDEX);
         let (stones, carvings) = quarry.carve(gpu, layouts, frame);
         Self {
@@ -139,8 +140,8 @@ impl Stage {
             full: gpu.filled("foliage and things", corners, &full.data),
             wood: gpu.filled("trunks", corners, &wood.data),
             index: gpu.filled("triangles", triangles, &index),
-            hill: hill_blocks(&world.land),
-            hill_index: gpu.filled("hill", triangles, &hill_index()),
+            hill_index: gpu.filled("hill", triangles, &hill.index),
+            hill,
             plain: plain_blocks,
             plain_corners: gpu.filled("plain", corners, &plain.data),
             plain_index: gpu.filled("plain", triangles, &plain.index),

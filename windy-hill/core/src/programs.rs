@@ -31,6 +31,7 @@ impl Layouts {
         let frame = [
             (0, Slot(size_of::<Frame>() as u64)), (1, Sampler), (2, Sampler), (3, Sampler), (4, Sampler), (5, Sampler), (6, Texture),
             (7, Pixels), (8, Texture), (9, Texture), (10, Texture), (11, Texture3), (12, Texture), (13, Texture),
+            (14, Texture),
         ];
         let world = [(0, Compare), (1, Depth), (2, Depth), (3, Sampler), (4, Texture), (5, Texture)];
         let sow = [(0, Uniform), (1, Storage), (2, Storage), (3, Output), (4, Output)];

@@ -1,5 +1,6 @@
 //! The ground, cut in blocks so that what is behind us costs nothing.
 
+use crate::camera::Frustum;
 use crate::geometry::{finish, Mesh};
 use crate::land::*;
 use crate::math::*;
@@ -13,6 +14,19 @@ pub struct Block<T> {
 
 const NOTHING: [V3; 2] = [[1e9; 3], [-1e9; 3]];
 
+/// Metres from a box to a point.
+fn gap([lo, hi]: [V3; 2], p: V3) -> f64 {
+    len(std::array::from_fn(|i| (lo[i] - p[i]).max(p[i] - hi[i]).max(0.)))
+}
+
+/// Those blocks that can be seen, the nearest first: they hide much of the others.
+pub fn in_sight<'a, T>(blocks: &'a [Block<T>], frustum: &Frustum, from: V3) -> Vec<&'a Block<T>> {
+    let mut seen: Vec<_> =
+        blocks.iter().filter(|b| frustum.block(b.bounds)).map(|b| (gap(b.bounds, from), b)).collect();
+    seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+    seen.into_iter().map(|(_, b)| b).collect()
+}
+
 /// Makes a box hold one more point.
 pub fn widen(b: &mut [V3; 2], p: V3) {
     for i in 0..3 {
@@ -21,32 +35,121 @@ pub fn widen(b: &mut [V3; 2], p: V3) {
     }
 }
 
-/// Cells along the side of a block of the detailed ground.
+/// Cells along the side of a block of the detailed ground, and blocks along the side of all of it.
 const CELLS: usize = 32;
+const SIDE: usize = HN / CELLS;
+/// A block comes in this many levels, each with half as many cells along its side as the one before.
+const LEVELS: usize = 5;
+/// How far a level may stray from the finest one, in pixels of the page.
+const STRAY: f64 = 0.5;
 
-/// The triangles of one block, counted from its first corner. All blocks share them.
-pub fn hill_index() -> Vec<u16> {
-    let row = HN as u16 + 1;
-    let cell = |k: usize| {
-        let a = (k / CELLS) as u16 * row + (k % CELLS) as u16;
-        [a, a + row, a + 1, a + 1, a + row, a + row + 1]
-    };
-    (0..CELLS * CELLS).flat_map(cell).collect()
+/// The detailed ground: a grid of corners, whose heights the shader knows, and blocks of triangles between them.
+pub struct Hill {
+    tiles: Vec<Tile>,
+    /// Triangles, counted from the first corner of their block.
+    pub index: Vec<u16>,
 }
 
-/// The blocks of the detailed ground: the number of the first corner of each.
-pub fn hill_blocks(land: &Land) -> Vec<Block<i32>> {
-    let side = HN / CELLS;
-    let place = |k: usize| k as f64 / HN as f64 * 2. * HALF - HALF;
-    let block = |b: usize| {
-        let (i, j) = (b % side * CELLS, b / side * CELLS);
-        let mut bounds = NOTHING;
-        for (z, x) in (j..=j + CELLS).flat_map(|z| (i..=i + CELLS).map(move |x| (z, x))) {
-            widen(&mut bounds, [place(x), f64::from(land.heights[z * (HN + 1) + x]), place(z)]);
+struct Tile {
+    bounds: [V3; 2],
+    /// The number of its first corner.
+    corner: i32,
+    /// Its triangles on every level, and how many metres that level strays from the finest one.
+    levels: [(Range<u32>, f64); LEVELS],
+}
+
+/// Some triangles of the detailed ground, counted from a corner. The shader learns from `block` which one it is, and how coarse the
+/// blocks beside it are.
+pub struct Piece {
+    pub triangles: Range<u32>,
+    pub corner: i32,
+    pub block: u32,
+}
+
+impl Hill {
+    pub fn new(land: &Land) -> Self {
+        let mut index = Vec::new();
+        // most blocks have the same triangles
+        let whole: [Range<u32>; LEVELS] = std::array::from_fn(|l| triangles(1 << l, &mut index, |_, _| true));
+        let tile = |b: usize| {
+            let (i, j) = (b % SIDE * CELLS, b / SIDE * CELLS);
+            let height = |x: usize, z: usize| f64::from(land.heights[(j + z) * (HN + 1) + i + x]);
+            let place = |k: usize| k as f64 / HN as f64 * 2. * HALF - HALF;
+            let all = || (0..=CELLS).flat_map(|z| (0..=CELLS).map(move |x| (x, z)));
+            let dry: Vec<_> = all().map(|(x, z)| !flooded(place(i + x), height(x, z), place(j + z))).collect();
+            let is_dry = |(x, z): (usize, usize)| dry[z * (CELLS + 1) + x];
+            let mut bounds = NOTHING;
+            for (x, z) in all().filter(|&p| is_dry(p)) {
+                widen(&mut bounds, [place(i + x), height(x, z), place(j + z)]);
+            }
+            let levels = std::array::from_fn(|l| {
+                let part = if dry.iter().all(|d| *d) {
+                    whole[l].clone()
+                } else {
+                    let step = 1 << l;
+                    let corners =
+                        |x: usize, z: usize| (z..=z + step).flat_map(move |z| (x..=x + step).map(move |x| (x, z)));
+                    triangles(step, &mut index, |x, z| corners(x, z).any(is_dry))
+                };
+                let stray = |(x, z): (usize, usize)| (height(x, z) - coarse(height, 1 << l, x, z)).abs();
+                (part, all().filter(|&p| is_dry(p)).map(stray).fold(0., f64::max))
+            });
+            Tile { bounds, corner: (j * (HN + 1) + i) as i32, levels }
+        };
+        let tiles = (0..SIDE * SIDE).map(tile).collect();
+        Self { tiles, index }
+    }
+
+    /// What can be seen of it, the nearest first: it hides much of the rest. `pixel`: the angle of one.
+    pub fn in_sight(&self, frustum: &Frustum, from: V3, pixel: f64) -> Vec<Piece> {
+        let away: Vec<_> = self.tiles.iter().map(|t| gap(t.bounds, from)).collect();
+        let fits = |t: &Tile, away: f64| t.levels.iter().rposition(|(_, stray)| *stray <= STRAY * pixel * away);
+        let levels: Vec<_> = self.tiles.iter().zip(&away).map(|(t, a)| fits(t, *a).unwrap_or(0)).collect();
+        let mut seen: Vec<_> = (0..self.tiles.len()).filter(|&b| frustum.block(self.tiles[b].bounds)).collect();
+        seen.sort_by(|a, b| away[*a].total_cmp(&away[*b]));
+        let piece = |b: usize| {
+            let t = &self.tiles[b];
+            let (x, z) = (b % SIDE, b / SIDE);
+            // to the west, east, north and south
+            let beside = [(x > 0, 1), (x + 1 < SIDE, !0), (z > 0, SIDE), (z + 1 < SIDE, SIDE.wrapping_neg())];
+            let level = |(there, off): (bool, usize)| if there { levels[b.wrapping_sub(off)] as u32 } else { 0 };
+            let block = beside.into_iter().enumerate().fold(b as u32, |all, (i, n)| all | level(n) << (8 + 3 * i));
+            Piece { triangles: t.levels[levels[b]].0.clone(), corner: t.corner, block }
+        };
+        seen.into_iter().map(piece).filter(|p| !p.triangles.is_empty()).collect()
+    }
+}
+
+/// Ground that is never seen, because the sea or the tarn lies over it.
+fn flooded(x: f64, y: f64, z: f64) -> bool {
+    x > 250. && hypot(x, z) > 300. && y < SEA - 0.1 || tarn(x, z) < -0.5 && y < TARN.y - 0.1
+}
+
+/// Adds the triangles of a block whose cells are `step` wide to `index`, those of the wanted cells only.
+fn triangles(step: usize, index: &mut Vec<u16>, wanted: impl Fn(usize, usize) -> bool) -> Range<u32> {
+    let first = index.len() as u32;
+    let at = |x: usize, z: usize| (z * (HN + 1) + x) as u16;
+    for (x, z) in (0..CELLS).step_by(step).flat_map(|z| (0..CELLS).step_by(step).map(move |x| (x, z))) {
+        if wanted(x, z) {
+            let [a, b, c, d] = [at(x, z), at(x + step, z), at(x, z + step), at(x + step, z + step)];
+            index.extend([a, c, b, b, c, d]);
         }
-        Block { bounds, part: (j * (HN + 1) + i) as i32 }
-    };
-    (0..side * side).map(block).collect()
+    }
+    first..index.len() as u32
+}
+
+/// Height of a corner of the grid on triangles that are `step` wide.
+fn coarse(height: impl Fn(usize, usize) -> f64, step: usize, x: usize, z: usize) -> f64 {
+    let (i, j) = ((x / step).min(CELLS / step - 1) * step, (z / step).min(CELLS / step - 1) * step);
+    let (u, v) = ((x - i) as f64 / step as f64, (z - j) as f64 / step as f64);
+    let [b, c] = [height(i + step, j), height(i, j + step)];
+    if u + v < 1. {
+        let a = height(i, j);
+        a + u * (b - a) + v * (c - a)
+    } else {
+        let d = height(i + step, j + step);
+        d + (1. - u) * (c - d) + (1. - v) * (b - d)
+    }
 }
 
 /// The country beyond: rings that widen with distance, in blocks of bearing and range. The first rings run in under the hill on

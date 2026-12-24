@@ -36,7 +36,8 @@ const SMALLER: u32 = 6;
 struct Samplers([Sampler; 5]);
 
 impl Samplers {
-    fn new(gpu: &Gpu) -> Self {
+    /// `slant`: how many samples a texture gets at most where it is seen at a slant.
+    fn new(gpu: &Gpu, slant: u16) -> Self {
         let smooth = SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
@@ -52,7 +53,7 @@ impl Samplers {
         let make = |d: SamplerDescriptor| gpu.device.create_sampler(&d);
         Self([
             // noise, leaves, whatever else repeats, far trees, whatever ends at its edge
-            make(SamplerDescriptor { anisotropy_clamp: 8, ..repeat.clone() }),
+            make(SamplerDescriptor { anisotropy_clamp: slant, ..repeat.clone() }),
             make(SamplerDescriptor { lod_max_clamp: 6., ..repeat.clone() }),
             make(repeat),
             make(SamplerDescriptor { lod_max_clamp: SMALLER as f32 - 1., ..smooth.clone() }),
@@ -62,9 +63,10 @@ impl Samplers {
 }
 
 impl Atlas {
-    pub fn new(gpu: &Gpu, layouts: &Layouts, frames: &Buffer, world: &World) -> Self {
+    /// `fine`: see [`Effort`](crate::Effort).
+    pub fn new(gpu: &Gpu, layouts: &Layouts, frames: &Buffer, world: &World, fine: bool) -> Self {
         const BYTES: TextureFormat = TextureFormat::Rgba8Unorm;
-        let samplers = Samplers::new(gpu);
+        let samplers = Samplers::new(gpu, if fine { 4 } else { 2 });
         let square = |n: usize| [n as u32, n as u32, 1];
         let with_mips = |label, data: &[u8], size: usize, format: TextureFormat| {
             let levels = mips(data, size, data.len() / (size * size));
@@ -83,10 +85,13 @@ impl Atlas {
             with_mips("leaves", &leaves::leaves(), leaves::SIZE, TextureFormat::Rg8Unorm),
             marble(gpu),
         ];
+        let slopes = normals(&world.land);
+        let slopes: Vec<&[u8]> = slopes.iter().map(|l| bytemuck::cast_slice(l)).collect();
+        let normals = gpu.image("normals", square(HN + 1), TextureFormat::Rg16Float, &slopes);
         let bind = |trees: &[TextureView; 2]| {
             let mut all = vec![(0, slot(frames, size_of::<Frame>() as u64))];
             all.extend((1..).zip(samplers.0.iter().map(BindingResource::Sampler)));
-            all.extend((6..).zip(views.iter().chain(trees).map(BindingResource::TextureView)));
+            all.extend((6..).zip(views.iter().chain(trees).chain([&normals]).map(BindingResource::TextureView)));
             gpu.bind("frame", &layouts.frame, &all)
         };
         let blank = [0; 2].map(|_| gpu.image("blank", [1; 3], BYTES, &[&[0; 4]]));

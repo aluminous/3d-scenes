@@ -1,24 +1,29 @@
 struct V {
   @builtin(position) pos: vec4f,
   @location(0) W: vec3f,
-  @location(1) N: vec3f,
 }
 
-fn level(i: vec2i) -> f32 {
-  return textureLoad(t_height, clamp(i, vec2i(0), vec2i(i32(HN))), 0).x;
-}
-
-// the corners of the grid are numbered row by row
+// The corners of the grid are numbered row by row. `block`: which one it is, x and y, and the levels of those to its west, east, north
+// and south (`ground.rs`)
 @vertex
-fn vs(@builtin(vertex_index) corner: u32) -> V {
+fn vs(@builtin(vertex_index) corner: u32, @builtin(instance_index) block: u32) -> V {
   var out: V;
-  let i = vec2i(vec2u(corner % 513u, corner/513u));
+  var i = vec2u(corner % 513u, corner/513u);
+  // along a coarser neighbour only its own corners count: the others move onto them, so that no gap opens
+  let at = i - vec2u(block & 15u, block >> 4u & 15u)*32u;
+  let side = vec4u(block >> 8u, block >> 11u, block >> 14u, block >> 17u) & vec4u(7u);
+  let y = select(0u, side.x, at.x == 0u) + select(0u, side.y, at.x == 32u);
+  let x = select(0u, side.z, at.y == 0u) + select(0u, side.w, at.y == 32u);
+  i = i >> vec2u(x, y) << vec2u(x, y);
   let p = vec2f(i)/HN*2.0*HALF - HALF;
-  let s = 4.0*HALF/HN;
-  out.N = normalize(vec3f((level(i + vec2i(-1, 0)) - level(i + vec2i(1, 0)))/s, 1.0, (level(i + vec2i(0, -1)) - level(i + vec2i(0, 1)))/s));
-  out.W = vec3f(p.x, level(i), p.y);
+  out.W = vec3f(p.x, textureLoad(t_height, i, 0).x, p.y);
   out.pos = clip(F.vp*vec4f(out.W, 1.0));
   return out;
+}
+
+fn normal_at(p: vec2f) -> vec3f {
+  let n = textureSample(t_normal, s_clamp, ((p + HALF)/(2.0*HALF)*HN + 0.5)/(HN + 1.0)).xy;
+  return vec3f(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y);
 }
 
 struct Mat { al: vec3f, t: vec2f, ink: f32, shd: f32, v: f32 }
@@ -102,7 +107,7 @@ fn leafs(p: vec2f, an: f32, s: i32, px: f32, r: ptr<function, vec3f>, sh: ptr<fu
 fn fs(frag: V) -> GBuf {
   var out: GBuf;
   let p = frag.W.xz;
-  let n = normalize(frag.N);
+  let n = normal_at(p);
   let V_ = normalize(F.cam.xyz - frag.W);
   let d = distance(frag.W, F.cam.xyz);
   let px = d*F.right.w/clamp(dot(n, V_), 0.30, 1.0);

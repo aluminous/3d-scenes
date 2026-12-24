@@ -116,14 +116,51 @@ pub fn billows() -> (Vec<u16>, u32) {
     (out, N as u32)
 }
 
-/// A half float from a number between 0 and 2.
+/// A half float from a number between -2 and 2.
 fn half(v: f64) -> u16 {
-    let bits = (v as f32).to_bits();
+    let bits = (v.abs() as f32).to_bits();
     let exponent = (bits >> 23) as i32 - 112;
-    if exponent <= 0 {
-        return round(v * 16777216.) as u16;
+    let size = if exponent <= 0 {
+        round(v.abs() * 16777216.) as u16
+    } else {
+        ((exponent as u32) << 10 | (bits >> 13) & 0x3ff) as u16 + (bits >> 12 & 1) as u16
+    };
+    if v < 0. {
+        size | 0x8000
+    } else {
+        size
     }
-    ((exponent as u32) << 10 | (bits >> 13) & 0x3ff) as u16 + (bits >> 12 & 1) as u16
+}
+
+/// Which way the detailed ground faces at every corner of its grid, and on ever coarser ones: x and z of its normal, two half
+/// floats to a corner.
+pub fn normals(land: &Land) -> Vec<Vec<u16>> {
+    let at = |i: usize, j: usize| f64::from(land.heights[j.min(HN) * (HN + 1) + i.min(HN)]);
+    let step = 4. * HALF / HN as f64;
+    let normal = |(i, j): (usize, usize)| {
+        let n = norm([
+            (at(i.saturating_sub(1), j) - at(i + 1, j)) / step,
+            1.,
+            (at(i, j.saturating_sub(1)) - at(i, j + 1)) / step,
+        ]);
+        [n[0], n[2]]
+    };
+    let mut level: Vec<[f64; 2]> = (0..=HN).flat_map(|j| (0..=HN).map(move |i| (i, j))).map(normal).collect();
+    let mut side = HN + 1;
+    let mut out = Vec::new();
+    loop {
+        out.push(level.iter().flatten().map(|v| half(*v)).collect());
+        if side == 1 {
+            return out;
+        }
+        let half_side = side / 2;
+        let smaller = |(i, j): (usize, usize)| {
+            let four = [0, 1, side, side + 1].map(|k| level[2 * j * side + 2 * i + k]);
+            [0, 1].map(|c| four.iter().map(|n| n[c]).sum::<f64>() / 4.)
+        };
+        level = (0..half_side).flat_map(|j| (0..half_side).map(move |i| (i, j))).map(smaller).collect();
+        side = half_side;
+    }
 }
 
 /// What the ground is, over the whole detailed square: distance to the middle of the path (8 m), distance to the nearest rock or
