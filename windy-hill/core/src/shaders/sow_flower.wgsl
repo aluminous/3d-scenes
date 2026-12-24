@@ -22,7 +22,7 @@ fn grow(U: Tile, ii: i32) {
   let wht = sstep(0.57, 0.72, a.x*0.55 + b.z*0.45);
   var kind = select(select(select(-1, 1, r.z > 1.0 - wht*0.45), 0, r.z < red*0.75), -1, U.lod.y < 0.01 && ii >= 220);
   // the poppy field
-  let dr = sstep(9.5, 9.5*0.45, distance(p, vec2f(194.5, 168.8)));
+  let dr = sstep(9.5, 9.5*0.45, distance(p, POPPIES));
   if U.lod.y < 0.01 && kind < 0 && dr > 0.0 && fract(r.z*7.13) < dr*0.85 {
     kind = select(1, 0, fract(r.z*31.7) < 0.66);
   }

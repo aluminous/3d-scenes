@@ -16,7 +16,7 @@ const GUST: f64 = 18.;
 const TOUCH: f64 = 15.;
 /// How many a finger whirls up on every metre, if it is faster than this, in metres a second, and at most in a second.
 const STRUCK: f64 = 30.;
-const QUICK: f64 = 0.4;
+const QUICK: f64 = 0.6;
 const MOST: f64 = 150.;
 
 /// The same as `Drift` in `drift.wgsl`.
@@ -83,7 +83,7 @@ impl Petals {
 
     /// Lets time pass. `touched`: where a finger is in the grass. Returns whether there is something to work out.
     pub fn wake(&mut self, dt: f64, touched: Option<[f64; 2]>) -> bool {
-        (self.from, self.to, self.struck) = (self.to, touched, 0.);
+        (self.from, self.to, self.struck) = (self.to, touched.filter(|_| dt > 0.), 0.);
         if let (Some(a), Some(b)) = (self.from, self.to) {
             let way = hypot(b[0] - a[0], b[1] - a[1]);
             if way > QUICK * dt {

@@ -101,6 +101,7 @@ fn sea_near(p: vec2f, d: f32, sd: f32, ink: ptr<function, f32>) -> vec3f {
     let n = textureSample(t_noise, s_noise, p/27.0 + t*0.004).z;
     let n2 = textureSample(t_noise, s_noise, p/8.3 - t*0.01).x;
     let near = sstep(30.0, 1.0, sd + (n - 0.5)*26.0);
+    // where this is a whole number, a line comes in. `spray.rs` has the same for the foot of the rock
     let u = sd/8.5 + t*0.13 + n*1.5;
     let w = fract(u);
     let run = sstep(0.0, 0.05, w)*sstep(0.52, 0.10, w)*sstep(26.0, 9.0, sd);

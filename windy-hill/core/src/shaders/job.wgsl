@@ -17,7 +17,7 @@ struct Job {
   reach: f32,
   // how it is cut
   stone: u32,
-  // how many patches its strips have (`strip.wgsl`), and which patch of all is its first
+  // how often its strips are cut in four to make patches (`strip.wgsl`), and which patch of all is its first
   fold: u32,
   first_patch: u32,
 }

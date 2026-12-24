@@ -34,7 +34,7 @@ fn grow(U: Tile, ii: i32) {
   // longer against the rocks, and none in the lens
   h *= mix(1.35, 1.0, sstep(0.1, 0.9, mk.y))*sstep(0.12, 0.60, distance(p, F.cam.xz));
   // and among the poppies
-  let pf = sstep(9.5, 4.3, distance(p, vec2f(194.5, 168.8)));
+  let pf = sstep(9.5, 4.3, distance(p, POPPIES));
   if U.lod.x < 8.0 {
     h *= (1.0 + 0.45*pf)*mix(1.0, sstep(0.42, 0.95, distance(p, F.cam.xz)), pf);
   }

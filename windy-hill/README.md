@@ -24,7 +24,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - What there is: `land.rs` the lie of the land, `places.rs` what stands where, `views.rs` the nine places, `world.rs` all of it together, `fields.rs` and `country.rs` the open country, `flowers.rs`, `clouds.rs`, `palette.rs` the colors of the hours.
 - What it is made of: `rocks.rs` and `quarry.rs` (rocks are carved on the graphics card), `geometry.rs` trees and shrubs, `craft.rs` things made by hand, `leaves.rs`, `textures.rs` and `atlas.rs` the textures, `ground.rs`, `stage.rs` all meshes.
 - What moves: `visit.rs` and `flight.rs` the visitor and the gulls, `crops.rs` grass and flowers, `stir.rs` what a finger leaves behind in grass and water, `petals.rs`, `starlings.rs`, `spray.rs`, `lamps.rs` the light of fireflies, `mist.rs`, `panorama.rs` the clouds.
-- How it is drawn: `scene.rs` one frame from start to end, `programs.rs` what everything is drawn with, `page.rs` the last passes, `patches.rs` and `crowns.rs` leave out what cannot be seen, `props.rs` picks how finely, `gpu.rs` helpers over wgpu.
+- How it is drawn: `scene.rs` one frame from start to end, `programs.rs` what everything is drawn with, `page.rs` the last passes, `patches.rs` leaves out what cannot be seen, `crowns.rs` puts the nearest leaves first, `props.rs` picks how finely, `gpu.rs` helpers over wgpu.
 - `wallpaper.rs` the scene as a live wallpaper: the calls of `../wallpaper-app/INTERFACE.md`.
 - `shaders/` pieces in WGSL, joined in `shaders.rs`.
 
@@ -34,7 +34,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 
 ## Good to know
 
-- Some rules exist twice, in Rust and in WGSL, and must give the same answer, or things float, sink or change as you come closer: the noise, the fields and woods, the river, the edge of the tarn, the shore, where the ground is bare, and the choice of flowers.
+- Some rules exist twice, in Rust and in WGSL, and must give the same answer, or things float, sink or change as you come closer: the noise, the fields and woods, the river, the edge of the tarn, the shore, when a line of surf comes in, where the ground is bare, and the choice of flowers.
 - Pictures are kept with the bottom row first until the last pass, as WebGL does it, so that the shaders can be compared with the original's.
 - Browsers check WGSL more strictly than wgpu does. After a change to a shader, open the page once: all programs are made while loading, so one look finds every mistake.
 - Nothing here has run on a real graphics card yet, only on software drivers.

@@ -20,8 +20,9 @@ pub struct Atlas {
     pub repeat: Sampler,
     /// Flowers grow by these.
     pub noise: Lookup,
-    pub shore: Shore,
     pub mask: Lookup,
+    /// And here spray flies up.
+    pub shore: Shore,
 }
 
 /// Bytes from one frame to the next in the buffer of all frames.

@@ -29,7 +29,7 @@ fn lag(p: vec2f) -> f32 {
 
 // what flies off there: among the poppies mostly their petals
 fn kind_at(p: vec2f, r: vec2f) -> u32 {
-  let field = sstep(12.0, 5.0, distance(p, vec2f(194.5, 168.8)));
+  let field = sstep(12.0, 5.0, distance(p, POPPIES));
   let red = mix(0.36*sstep(0.40, 0.60, nz(p/31.0).z*0.6 + nz(p/12.0 + 0.21).x*0.4) + 0.12, 0.85, field);
   if r.x < red {
     return 0u;

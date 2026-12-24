@@ -9,10 +9,9 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V {
   var out: V;
   let m = mote_at(ii);
   let p = m.at;
-  let s = m.s;
   let nt = m.night;
   let q = array<vec2f, 6>(vec2f(-1, -1), vec2f(1, -1), vec2f(1, 1), vec2f(-1, -1), vec2f(1, 1), vec2f(-1, 1))[i32(vi)];
-  var sz = mix(0.009 + 0.012*s.z, 0.10, nt);
+  var sz = mix(0.009 + 0.012*m.chance, 0.10, nt);
   let d = distance(p, F.cam.xyz);
   let s0 = sz;
   sz = max(sz, d*F.right.w*1.5);

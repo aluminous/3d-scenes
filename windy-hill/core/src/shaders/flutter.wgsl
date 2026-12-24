@@ -57,8 +57,8 @@ fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V {
 fn fs(frag: V) -> GBuf {
   let kind = i32(frag.K.x + 0.5);
   let u = frag.U.x;
-  // from its foot to its rim
-  let v = frag.U.y*0.5 + 0.5;
+  // from its foot to its rim. The middle of a pixel at the edge may lie a little outside
+  let v = sat(frag.U.y*0.5 + 0.5);
   // how far inside its outline, in half widths, or else how much of the pixel it covers
   var inside: f32;
   var al = -1.0;

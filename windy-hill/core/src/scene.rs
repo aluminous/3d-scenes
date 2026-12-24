@@ -500,10 +500,11 @@ impl Scene {
         }
         let time = if self.air.moves { dt } else { 0. };
         let flying = self.starlings.step(&self.gpu, &mut encoder, time, self.air.hour, &self.roost);
-        let blown = self.petals.wake(time, touched[0]) && time > 0.;
+        // out of the water nothing flies up
+        let struck = touched[0].filter(|p| tarn(p[0], p[1]) > 0.);
+        let blown = self.petals.wake(time, struck) && time > 0.;
         if blown {
             let mut frame: Frame = bytemuck::Zeroable::zeroed();
-            frame.cam = four(self.visit.pose.at, 0.);
             self.breathe(&mut frame);
             let at = u64::from(BETWEEN) * FRAME_SLOT;
             self.gpu.queue.write_buffer(&self.frames, at, bytemuck::bytes_of(&frame));
@@ -539,13 +540,19 @@ impl Scene {
             return (y - self.world.land.height(x, z) < 1.1).then_some([x, z]);
         }
         let mut d = 0.5;
+        // how far the last step was from us, and from the ground
+        let mut last = (0., 1.);
         for _ in 0..70 {
             let p = add(eye.at, mul(ahead, d));
             let ground = if tarn(p[0], p[2]) < 0. { TARN.y - 0.02 } else { self.world.land.height(p[0], p[2]) + 0.25 };
             let gap = p[1] - ground;
             if gap < 0.03 {
-                return Some([p[0], p[2]]);
+                // between the last two steps, or the spot would jump while the eye sways
+                let d = last.0 + (d - last.0) * (last.1 - 0.03) / (last.1 - gap);
+                let [x, _, z] = add(eye.at, mul(ahead, d));
+                return Some([x, z]);
             }
+            last = (d, gap);
             d += (gap * 0.55).max(0.04);
             if d > 26. {
                 break;
@@ -889,6 +896,7 @@ impl Scene {
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&set.mote);
         let p = &shown.palette;
+        // `swarm.wgsl` has the same numbers, so that none comes or goes at once
         let motes = if p.night > 0.1 {
             520
         } else if p.dir[1] < 0.4 {

@@ -49,7 +49,7 @@ enum Kind {
 /// Water lilies come after these.
 pub const KINDS: usize = 3;
 
-/// The poppy field: x, z, radius. The shaders have the same.
+/// The poppy field: x, z, radius. The shaders have the same (`places.wgsl`).
 const DRIFT: V3 = [194.5, 168.8, 9.5];
 /// Flowers are sown in squares this wide, this many to a square, and more where the poppy field is.
 pub const SQUARE: f64 = 8.;

@@ -221,6 +221,11 @@ pub struct Shore {
 }
 
 impl Shore {
+    /// The middle of a pixel.
+    pub fn place(i: u32, j: u32) -> [f64; 2] {
+        [281. + f64::from(i) * 2., -469. + f64::from(j) * 2.]
+    }
+
     /// Metres from there to it, 64 at most.
     pub fn at(&self, x: f64, z: f64) -> f64 {
         let (i, j) = ((x - 280.) / 2., (z + 470.) / 2.);
@@ -234,11 +239,12 @@ impl Shore {
 pub fn shore(places: &Places) -> Shore {
     const W: usize = 256;
     const H: usize = 384;
-    let (x, z) = (|i: usize| 281. + i as f64 * 2., |j: usize| -469. + j as f64 * 2.);
+    let place = |i: usize, j: usize| Shore::place(i as u32, j as u32);
     let mut data = Vec::with_capacity(W * H);
     for j in 0..H {
         for i in 0..W {
-            data.push(clamp((past_cliff(x(i), z(j)) - 8.5) * 4., 0., 255.) as u8);
+            let [x, z] = place(i, j);
+            data.push(clamp((past_cliff(x, z) - 8.5) * 4., 0., 255.) as u8);
         }
     }
     for r in &places.rocks {
@@ -250,12 +256,12 @@ pub fn shore(places: &Places) -> Shore {
         let cell = |v: f64, n: usize| clamp((v / 2.).trunc(), 0., n as f64 - 1.) as usize;
         for j in cell(r.at[2] - reach + 470., H)..=cell(r.at[2] + reach + 470., H) {
             for i in cell(r.at[0] - reach - 280., W)..=cell(r.at[0] + reach - 280., W) {
-                let d = &mut data[j * W + i];
+                let (d, [x, z]) = (&mut data[j * W + i], place(i, j));
                 // the ball round it is farther than what was found already
-                if hypot(x(i) - r.at[0], z(j) - r.at[2]) - stone.reach > f64::from(*d) / 4. {
+                if hypot(x - r.at[0], z - r.at[2]) - stone.reach > f64::from(*d) / 4. {
                     continue;
                 }
-                *d = (clamp(r.gap(stone, [x(i), SEA, z(j)]).0 * 4., 0., 255.) as u8).min(*d);
+                *d = (clamp(r.gap(stone, [x, SEA, z]).0 * 4., 0., 255.) as u8).min(*d);
             }
         }
     }

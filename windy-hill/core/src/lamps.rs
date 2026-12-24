@@ -8,7 +8,7 @@ use wgpu::*;
 
 /// Cells of the square, and fireflies noted for each at most. `lamps.wgsl` has the same.
 const CELLS: u32 = 32 * 32;
-const MOST: u32 = 12;
+const MOST: u32 = 16;
 
 pub struct Lamps {
     program: ComputePipeline,
