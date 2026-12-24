@@ -30,7 +30,8 @@ fn cs_scatter(@builtin(global_invocation_id) id: vec3u) {
   let np = p.xz * 0.035 + vec2f(p.y * 0.05) - F.wind.xy * F.time.x * 0.010;
   let n = textureSampleLevel(noise_tex, samp_rep, np, 1.0).x * 0.65 + textureSampleLevel(noise_tex, samp_rep, np * 2.7 + 0.4, 1.0).x * 0.35;
   var dens = F.fog.x * (exp(-h * F.fog.y) * (0.35 + 1.5 * smoothstep(0.25, 0.80, n)) + 0.10);
-  dens *= 1.0 - 0.72 * smoothstep(0.0, 26.0, offshore(p.xz)); // a breeze keeps the water clear
+  // a breeze keeps the sea clear, and the open pond
+  dens *= mix(1.0, 0.28, smoothstep(0.0, 26.0, offshore(p.xz))) * mix(0.4, 1.0, smoothstep(-18.0, -13.0, p.z));
 
   let c = dot(dir, F.sun_dir.xyz);
   let ph = mix(hg(c, F.fog.w), hg(c, 0.12), 0.42);

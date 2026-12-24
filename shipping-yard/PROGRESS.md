@@ -39,6 +39,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 - Rain does not make each leaf reflect its surroundings. Wet leaves only shine more.
 - When the clock jumps by hours, the light in the shade starts anew instead of blending over from the old hour.
 - Beyond the yard, light in the shade comes from the open sky.
+- The great wall wears clearer paint and less rust than the rest of the yard, and the haze over its pond is thinner. The colours should carry that view.
 - Viewpoints on foot stand where a walker comes to rest, so nothing sinks or slides on arrival.
 - Boxes are entered and left only at the end with the doors, even where a slow frame would push a runner through a wall.
 - The code is formatted with `cargo fmt` and the settings of the folders next door. Two tables keep their long rows.

@@ -11,7 +11,7 @@ use crate::world::*;
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-const PAINTS: [[f32; 3]; 12] = [
+const PAINTS: [[f32; 3]; 14] = [
     [0.030, 0.165, 0.165], // teal
     [0.285, 0.040, 0.022], // red
     [0.360, 0.092, 0.026], // orange
@@ -23,7 +23,9 @@ const PAINTS: [[f32; 3]; 12] = [
     [0.500, 0.470, 0.390], // cream
     [0.034, 0.105, 0.170], // steel
     [0.100, 0.145, 0.045], // olive
-    [0.230, 0.240, 0.235], // grey
+    [0.620, 0.340, 0.024], // yellow
+    [0.050, 0.310, 0.350], // turquoise
+    [0.090, 0.255, 0.050], // leaf green
 ];
 const TEAL: usize = 0;
 const RED: usize = 1;
@@ -36,7 +38,9 @@ const MAROON: usize = 7;
 const CREAM: usize = 8;
 const STEEL: usize = 9;
 const OLIVE: usize = 10;
-const GREY: usize = 11;
+const YELLOW: usize = 11;
+const TURQUOISE: usize = 12;
+const LEAF: usize = 13;
 
 /// A placed container.
 #[derive(Clone, Copy)]
@@ -832,7 +836,7 @@ impl Builder {
     /// The great wall across the forecourt.
     fn wall(&mut self) {
         let rows = [2usize, 3, 4, 5, 5, 6, 5, 6, 5, 4, 5, 4];
-        let wheel = [MUSTARD, GREEN, AQUA, RED, STEEL, MAROON, MUSTARD, TEAL, ORANGE, OLIVE, NAVY, CREAM, GREY];
+        let wheel = [CREAM, GREEN, AQUA, ORANGE, TEAL, RED, CREAM, NAVY, MAROON, LEAF, STEEL, TURQUOISE, YELLOW];
         let mut prev: Vec<usize> = vec![99; 8];
         for (i, &n) in rows.iter().enumerate() {
             let x = -14.2 + i as f32 * 2.52;
@@ -854,7 +858,7 @@ impl Builder {
                 let doors = self.rng.chance(0.56);
                 let y = r as f32 * H;
                 let z = -29.4 - L20 * 0.5 - back;
-                let rust = self.rng.r(0.25, 0.75);
+                let rust = self.rng.r(0.15, 0.60);
                 let jx = self.rng.s(0.03);
                 let yaw = if doors { -90.0 } else { 90.0 } + self.rng.s(0.6);
                 let c = self.can(x + jx, y, z, yaw, false, p, rust, (0.0, 0.0));
@@ -1854,7 +1858,7 @@ pub fn views() -> Vec<Viewpoint> {
         v("Alley", [0.35, 1.62, 21.6], 8.4, -2.0, 4.0, 62.0),
         v("Courtyard", [-5.0, 1.5, 4.5], 9.5, -36.0, 8.0, 62.0),
         v("Garden", [0.4, 6.5, -3.4], 9.7, 1.0, -21.0, 58.0),
-        v("The wall", [-0.4, 1.9, -15.7], 16.4, -5.0, 14.0, 66.0),
+        v("The wall", [-0.75, 1.9, -15.7], 16.4, -5.0, 14.0, 66.0),
         v("Inside a box", [-15.75, 1.45, 4.62], 9.2, 92.0, 2.0, 64.0),
         v("Flower corner", [-2.2, 1.5, 3.2], 15.4, 82.0, 10.0, 60.0),
         v("Rooftop", [4.2, 14.2, -28.4], 17.0, 201.0, -20.0, 62.0),

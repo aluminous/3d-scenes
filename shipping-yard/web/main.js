@@ -55,7 +55,7 @@ let names = [];
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const linked = () => names.findIndex((n) => slug(n) === location.hash.slice(1));
 const cards = {
-  "the-wall": ["wall.jpg", "Rusting containers stacked six high over a lily pond, ivy falling down the columns"],
+  "the-wall": ["wall.jpg", "Red, yellow, blue and green containers stacked six high over a lily pond, ivy falling down the columns"],
   "courtyard": ["court.jpg", "A courtyard of potted plants under string lights at night"],
   "harbour": ["harbour.jpg", "Dusk at the shore: a palm and a rusting gantry crane, lit towers in the haze across the water"],
   "alley": ["alley.jpg", $("still").alt],
