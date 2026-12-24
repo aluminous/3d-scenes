@@ -1,0 +1,24 @@
+# The pictures that tools/pictures.mjs draws with the original and core/examples/pictures.rs with the port.
+# Scenes: rest, arrive, storm, lift, lean. Then the view: azimuth and height in radians, and zoom.
+#
+# name        cube  quality  width height  scene   azimuth height zoom
+sand-home     sand  high     1280  800     rest    0.7854  0.56   1
+sand-above    sand  high     1280  800     arrive  0.3     1.2    1.5
+sand-storm    sand  medium    900  900     storm   2.4     0.05   1
+sand-close    sand  high     1280  800     lift    0.9     0.35   2.5
+sand-phone    sand  low       390  844     lean    -0.6    0.7    1
+reef-home     reef  high     1280  800     rest    0.7854  0.56   1
+reef-above    reef  medium   1280  800     arrive  1.2     1.0    1.6
+reef-low      reef  medium    900  900     lift    0.6     0.02   1.4
+reef-storm    reef  high     1280  800     storm   -2.2    0.4    1.3
+reef-phone    reef  low       390  844     lean    0.7854  0.56   1
+deep-home     deep  high     1280  800     rest    0.7854  0.56   1
+deep-above    deep  medium   1280  800     arrive  1.2     1.0    1.6
+deep-low      deep  medium    900  900     lift    0.6     0.02   1.4
+deep-storm    deep  high     1280  800     storm   -2.2    0.4    1.3
+deep-phone    deep  low       390  844     lean    0.7854  0.56   1
+ice-home      ice   high     1280  800     rest    0.7854  0.56   1
+ice-above     ice   medium   1280  800     arrive  1.2     1.0    1.6
+ice-low       ice   medium    900  900     lift    0.6     0.02   1.4
+ice-storm     ice   high     1280  800     storm   -2.2    0.4    1.3
+ice-phone     ice   low       390  844     lean    0.7854  0.56   1

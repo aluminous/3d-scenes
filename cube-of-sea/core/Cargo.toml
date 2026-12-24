@@ -1,0 +1,24 @@
+[package]
+name = "cube-of-sea"
+version = "0.1.0"
+edition = "2024"
+description = "A cube of sea with a yacht in it: simulation and drawing, without any platform code"
+publish = false
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+glam = { version = "0.34", default-features = false, features = ["std", "f64"] }
+half = { version = "2", features = ["bytemuck"] }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
+
+[dev-dependencies]
+pollster = "1"
+png = "0.18"
+wgpu = { version = "31", default-features = false, features = ["vulkan"] }
+
+[profile.dev]
+opt-level = 2 # the ground and the shapes take minutes to build otherwise
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
