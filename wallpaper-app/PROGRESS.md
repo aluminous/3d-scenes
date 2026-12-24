@@ -1,6 +1,6 @@
 # Wallpaper app: progress
 
-Ready to build and try in an emulator: **yes** (first version, with the test scene and the archipelago). On the emulator the picker, the archipelago and its settings work; setting it as wallpaper is being tried.
+Ready to build and try in an emulator: **yes** (first version, with the test scene, the archipelago and the overgrown yard). On the emulator the picker, the archipelago and its settings work; setting it as wallpaper is being tried.
 
 ## Build and try it
 
@@ -30,7 +30,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Low detail draws the archipelago's clouds every other frame.
 - Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), a scene that causes a graphics error, the resources and Java against Android's own framework.
 
-- The archipelago is in, and draws on a computer through the same calls the app makes.
+- The archipelago and the overgrown yard (`shipping-yard`) are in, and draw on a computer through the same calls the app makes.
 
 ## Next
 - Run it in an emulator, fix what shows.

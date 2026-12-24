@@ -10,6 +10,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -47,8 +48,9 @@ final class Ui {
         b.setOnClickListener(go);
         return b;
     }
-    /** A label above a row of choices. */
+    /** A label above a row of choices, which scrolls sideways when there are many. */
     static View choice(Context c, String label, String[] names, int now, Pick pick) {
+        boolean many = names.length > 5;
         RadioGroup g = new RadioGroup(c);
         g.setOrientation(LinearLayout.HORIZONTAL);
         g.setContentDescription(label);
@@ -60,20 +62,27 @@ final class Ui {
             b.setTextSize(14);
             b.setSingleLine();
             b.setGravity(Gravity.CENTER);
-            b.setPadding(dp(c, 4), 0, dp(c, 4), 0);
+            int side = dp(c, many ? 14 : 4);
+            b.setPadding(side, 0, side, 0);
             b.setButtonDrawable(null);
             StateListDrawable s = new StateListDrawable();
             s.addState(new int[] { android.R.attr.state_checked }, round(c, Color.WHITE, 12));
             s.addState(new int[] {}, round(c, FAINT, 12));
             b.setBackground(s);
             b.setTextColor(new ColorStateList(new int[][] { { android.R.attr.state_checked }, {} }, new int[] { INK, Color.WHITE }));
-            RadioGroup.LayoutParams at = new RadioGroup.LayoutParams(0, dp(c, 44), 1);
+            RadioGroup.LayoutParams at = many ? new RadioGroup.LayoutParams(-2, dp(c, 44)) : new RadioGroup.LayoutParams(0, dp(c, 44), 1);
             if (i > 0) at.setMarginStart(dp(c, 6));
             g.addView(b, at);
             if (i == now) b.setChecked(true);
             b.setOnClickListener(v -> pick.at(index));
         }
-        return labeled(c, label, g);
+        if (!many) return labeled(c, label, g);
+        HorizontalScrollView scroll = new HorizontalScrollView(c);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.addView(g);
+        View chosen = g.getChildAt(Math.min(Math.max(now, 0), names.length - 1));
+        scroll.post(() -> scroll.scrollTo(chosen.getLeft() - dp(c, 40), 0)); // start with the chosen one in sight
+        return labeled(c, label, scroll);
     }
     static View slider(Context c, String label, float from, float to, float now, Slide slide) {
         SeekBar bar = new SeekBar(c);

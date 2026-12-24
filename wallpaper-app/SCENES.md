@@ -7,14 +7,14 @@ For every scene: a Rust core with the three calls of `INTERFACE.md`, `wallpaper/
 | Scene | Port | Seen | Beyond the basics |
 |---|---|---|---|
 | archipelago | **in the app** | code on main | Nothing. Settings: squalls, clouds, islands. `page` and `tilt` turn the view. |
-| cube-of-sea | not started | code on main | `down` drives the water; the page's phone tilt (`motion.js`) belongs in the core, without its browser half. Settings: which cube, and sea state. The yacht has to sail itself or lie still, as there is no steering pad. The water needs float textures it can draw to: use half floats where 32-bit ones cannot be blended or filtered. |
-| unfinished-city | not started | code on main | Something has to turn the sheets by itself, as there are no buttons. The title and notes are page furniture and stay out. `page` shifts the view. Settings: night (or follow `hour`), flip-book. Redraws can wait between flip-book steps, which saves power. |
+| cube-of-sea | sandy cube done, three to go | code on main | `down` drives the water; the page's phone tilt (`motion.js`) belongs in the core, without its browser half. Settings: which cube, and sea state. The yacht has to sail itself or lie still, as there is no steering pad. The water needs float textures it can draw to: use half floats where 32-bit ones cannot be blended or filtered. |
+| unfinished-city | engine and shaders done, the rest under way | code on main | Something has to turn the sheets by itself, as there are no buttons. The title and notes are page furniture and stay out. `page` shifts the view. Settings: night (or follow `hour`), flip-book. Redraws can wait between flip-book steps, which saves power. |
 | six-forests | not started | not pushed | About 23 MB of textures: the largest part of the app unless they shrink. Settings: which forest. |
 | brutalist-city | not started | not pushed | `page` shifts the view, if it suits. |
 | tabletop-city | not started | not pushed | `page` or `tilt` shifts the view, if it suits. |
-| windy-hill | not started | not pushed | Settings: wind, viewpoint. |
+| windy-hill | world and renderer done, speed and inputs to go | its progress note | Settings: wind, place. |
 | tropical-seaside | Rust and wgpu from the start, still being built | not pushed | A way to look without walking: a slow camera path, or fixed views as a setting. |
-| shipping-yard | Rust and wgpu from the start, still being built | not pushed | As for the seaside. Its core already takes a time step and an input struct. |
+| shipping-yard | **in the app** | code on main | Two wishes for its own folder: its clock (`App::t`) grows for as long as the scene is on show, so it should wrap within a day; and 1.4 million triangles a frame at medium quality is a lot for a phone, so low and medium could draw fewer. Settings: view, moving between views, rain, wind. `page` and `tilt` turn the head. |
 
 ## True for all of them
 
