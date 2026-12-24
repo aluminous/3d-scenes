@@ -142,9 +142,7 @@ fn cfbm(p: vec2f, lod: f32) -> f32 {
   return a * 0.56 + b * 0.27 + c.x * 0.12 + (1.0 - c.y) * 0.05;
 }
 fn cloud_density(p: vec2f, cover: f32, lod: f32) -> f32 {
-  let w = vec2f(cfbm(p + 11.0, 2.0), cfbm(p - 23.0, 2.0)) - 0.5;
-  let n = cfbm(p + w * 6.0, lod);
-  return smoothstep(mix(0.66, 0.24, cover), mix(0.86, 0.60, cover), n);
+  return smoothstep(mix(0.66, 0.24, cover), mix(0.86, 0.60, cover), cfbm(p, lod));
 }
 
 @fragment fn fs_pano(i: FsQuad) -> @location(0) vec4f {
@@ -170,7 +168,8 @@ fn cloud_density(p: vec2f, cover: f32, lod: f32) -> f32 {
     let sd = F.sun_dir.xyz;
     let t = 1.0 / (d.y + 0.055);
     let drift = F.wind.xy * F.time.x * 0.012;
-    let p = vec2f(d.x, d.z) * t * 7.5 + drift + vec2f(3.0, 8.0);
+    var p = vec2f(d.x, d.z) * t * 7.5 + drift + vec2f(3.0, 8.0);
+    p += (vec2f(cfbm(p + 11.0, 2.0), cfbm(p - 23.0, 2.0)) - 0.5) * 6.0; // pulled out of shape
     let cover = F.sky_sun.w;
     let den = cloud_density(p, cover, 0.0);
     if (den > 0.001) {
@@ -201,19 +200,16 @@ fn cloud_density(p: vec2f, cover: f32, lod: f32) -> f32 {
   return vec4f(max(c, vec3f(0.0)), alpha);
 }
 
-// Wrap-aware downsample that widens toward the lobe of each mip.
+// Half-size copy, blurred by a bell curve six texels wide. Each tap falls between
+// texels, so that nine of them weigh all 36 as they should.
 @fragment fn fs_mip(i: FsQuad) -> @location(0) vec4f {
-  let px = 1.0 / vec2f(textureDimensions(psrc, 0));
+  let px = 1.717 / vec2f(textureDimensions(psrc, 0));
   var c = vec4f(0.0);
-  var w = 0.0;
-  for (var y = -2; y <= 2; y++) {
-    for (var x = -2; x <= 2; x++) {
-      let o = vec2f(f32(x), f32(y));
-      let k = exp(-dot(o, o) * 0.32);
-      let s = textureSampleLevel(psrc, samp_sky, i.uv + o * px, 0.0);
-      c += vec4f(min(s.rgb, vec3f(60.0)), s.a) * k;
-      w += k;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let s = textureSampleLevel(psrc, samp_sky, i.uv + vec2f(f32(x), f32(y)) * px, 0.0);
+      c += vec4f(min(s.rgb, vec3f(60.0)), s.a) * pow(0.371, f32(x * x + y * y));
     }
   }
-  return c / w;
+  return c / 3.0345; // (1 + 2 * 0.371)^2
 }
