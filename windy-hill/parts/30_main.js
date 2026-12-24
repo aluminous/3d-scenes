@@ -100,7 +100,7 @@ function leafTex(){ // four clusters, each leaf inked, the whole cluster with a 
   const c=document.createElement('canvas');c.width=c.height=1024;const g=c.getContext('2d'),R=rng(5);
   for(let q=0;q<4;q++){
     const L=[];for(let i=0;i<54;i++){const a=R()*TAU,r=172*Math.pow(R(),.62),l=40+R()*26,w=(.40+R()*.16)*l;L.push({x:Math.cos(a)*r*(1+.12*Math.sin(a*3+q)),y:Math.sin(a)*r*.90,a:Math.atan2(Math.sin(a)*.7+.25,Math.cos(a))+(R()-.5)*1.3,l,w,t:R()});}
-    L.sort((a,b)=>b.y-a.y+(R()-.5)*90);
+    for(const o of L)o.z=o.y+(R()-.5)*64;L.sort((a,b)=>b.z-a.z);   // the lower ones first, more or less
     const path=(o,gr)=>{g.beginPath();g.moveTo(-o.l*.62-gr,0);g.bezierCurveTo(-o.l*.3,-o.w*1.05-gr,o.l*.42,-o.w*.95-gr,o.l+gr,0);g.bezierCurveTo(o.l*.42,o.w*.95+gr,-o.l*.3,o.w*1.05+gr,-o.l*.62-gr,0);};
     const each=f=>L.forEach(o=>{g.save();g.translate((q%2)*512+256+o.x,(q>>1)*512+256+o.y);f(o);g.restore();});
     each(o=>{g.translate(0,7);g.rotate(o.a);path(o,5);g.fillStyle='rgb(22,22,22)';g.fill();});

@@ -1,0 +1,112 @@
+//! All that stands about in copies: rocks, trunks, foliage. Every pass leaves out what it cannot see, and draws the rest as finely
+//! as it is large on the page.
+
+use crate::math::*;
+use std::ops::Range;
+
+/// One copy of a model: where it is, and four numbers of its own.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Copied {
+    pub pose: Mat4,
+    pub own: [f32; 4],
+}
+
+impl Copied {
+    pub fn place(&self) -> V3 {
+        [self.pose[12], self.pose[13], self.pose[14]].map(f64::from)
+    }
+}
+
+/// A piece of the shared buffers.
+#[derive(Clone)]
+pub struct Part {
+    pub index: Range<u32>,
+    pub base: i32,
+}
+
+/// A model and all its copies.
+pub struct Herd {
+    copies: Vec<Copied>,
+    /// The middle and the radius of a ball round each.
+    balls: Vec<(V3, f64)>,
+    /// From fine to coarse.
+    levels: Vec<Part>,
+    /// Radius on the page, in pixels, below which the next coarser one will do.
+    limits: [f64; 2],
+    /// Radius on the page below which it is not drawn at all.
+    least: f64,
+    /// Which carving a rock is from.
+    stone: u32,
+}
+
+/// Something to be drawn: a part, which copies, and which carving.
+pub struct Draw {
+    pub part: Part,
+    pub copies: Range<u32>,
+    pub stone: u32,
+}
+
+/// Who is looking.
+pub struct Sight<S> {
+    /// Can this ball be seen?
+    pub seen: S,
+    pub from: V3,
+    /// Angle of one pixel.
+    pub pixel: f64,
+    /// How many levels coarser than on the page.
+    pub coarser: usize,
+    /// Radius in metres below which nothing is drawn.
+    pub least: f64,
+}
+
+impl Herd {
+    /// `reach`: radius of a ball round the origin of the model that holds it all.
+    pub fn new(levels: Vec<Part>, reach: f64, copies: Vec<Copied>) -> Self {
+        let ball = |c: &Copied| {
+            let m = c.pose.map(f64::from);
+            let axis = |i: usize| len([m[i], m[i + 1], m[i + 2]]);
+            (c.place(), reach * axis(0).max(axis(4)).max(axis(8)))
+        };
+        Self { balls: copies.iter().map(ball).collect(), copies, levels, limits: [60., 15.], least: 1.1, stone: 0 }
+    }
+
+    pub fn limits(self, limits: [f64; 2], least: f64) -> Self {
+        Self { limits, least, ..self }
+    }
+
+    pub fn stone(self, stone: u32) -> Self {
+        Self { stone, ..self }
+    }
+
+    /// Puts the copies that can be seen behind those that are in `out` already.
+    pub fn pick(&self, sight: &Sight<impl Fn(V3, f64) -> bool>, out: &mut Vec<Copied>, draws: &mut Vec<Draw>) {
+        let last = self.levels.len() - 1;
+        let level = |&(at, r): &(V3, f64)| {
+            if r < sight.least || !(sight.seen)(at, r) {
+                return None;
+            }
+            let size = r / (len(sub(at, sight.from)) + 0.01) / sight.pixel;
+            let coarse = self.limits.iter().filter(|&&l| size <= l).count();
+            (size >= self.least).then_some((coarse + sight.coarser).min(last))
+        };
+        let mut put = |part: &Part, copies: &mut dyn Iterator<Item = Copied>| {
+            let first = out.len() as u32;
+            out.extend(copies);
+            let copies = first..out.len() as u32;
+            if !copies.is_empty() {
+                draws.push(Draw { part: part.clone(), copies, stone: self.stone });
+            }
+        };
+        if let ([copy], [ball]) = (&self.copies[..], &self.balls[..]) {
+            if let Some(l) = level(ball) {
+                put(&self.levels[l], &mut std::iter::once(*copy));
+            }
+            return;
+        }
+        let levels: Vec<_> = self.balls.iter().map(level).collect();
+        for (l, part) in self.levels.iter().enumerate() {
+            put(part, &mut self.copies.iter().zip(&levels).filter(|(_, k)| **k == Some(l)).map(|(c, _)| *c));
+        }
+    }
+}

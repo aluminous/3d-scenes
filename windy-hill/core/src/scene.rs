@@ -1,0 +1,664 @@
+//! The whole scene: what time does to it, and how one frame is drawn.
+
+use crate::atlas::{Atlas, FRAME_SLOT};
+use crate::camera::*;
+use crate::flight::{gulls, Flocks, GULLS};
+use crate::flowers::Flowers;
+use crate::gpu::*;
+use crate::ground::{Crops, Paved, Sown, Tile};
+use crate::land::{tarn, TARN};
+use crate::math::*;
+use crate::page::{Page, Press};
+use crate::palette::{palette, Palette};
+use crate::panorama::{self, Panorama};
+use crate::programs::*;
+use crate::props::*;
+use crate::stage::*;
+use crate::views::VIEWS;
+use crate::visit::Visit;
+use crate::world::World;
+use wgpu::*;
+
+/// How much work goes into a picture.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Effort {
+    /// Pixels in the panorama of clouds, all the way round.
+    pub panorama: u32,
+    /// Tiles of it painted in a frame.
+    pub tiles: u32,
+    /// Share of the blades of grass that are drawn.
+    pub blades: f64,
+    /// Samples to a pixel: 1 or 4.
+    pub samples: u32,
+}
+
+/// What goes on by itself.
+pub struct Air {
+    /// False: everything stands still.
+    pub moves: bool,
+    /// False: the camera does not sway.
+    pub sways: bool,
+    /// Seconds since the beginning.
+    pub time: f64,
+    /// Strength of the wind, 0 to 1, and how far it has travelled.
+    pub wind: f64,
+    pub travelled: f64,
+    /// How far the sky has turned.
+    pub turned: f64,
+    /// The hour, from 0 noon to 1 night, and where it is going.
+    pub hour: f64,
+    pub hour_to: f64,
+}
+
+/// Where grass or water was touched.
+#[derive(Default)]
+struct Touches {
+    marks: [[f32; 4]; 8],
+    last: usize,
+    /// Where the last one was put down.
+    at: Option<[f64; 2]>,
+}
+
+/// One of the two shadow maps: half its width in metres, how far ahead of us it lies, and the smallest rock it shows.
+struct Shadow {
+    half: f64,
+    ahead: f64,
+    least: f64,
+}
+
+const SHADOWS: [Shadow; 2] =
+    [Shadow { half: 34., ahead: 24., least: 0.10 }, Shadow { half: 210., ahead: 150., least: 0.42 }];
+/// Pixels along the side of a shadow map.
+const SHADOW_SIZE: u32 = 2048;
+
+/// Where the frames of the passes lie in their buffer.
+const PAGE: u32 = 0;
+const MIRROR: u32 = 1;
+const SHADE: [u32; 2] = [2, 3];
+
+/// The most tiles of grass, flowers and paving there can be round the camera.
+const MOST_TILES: usize = 2048;
+
+pub struct Scene {
+    pub gpu: Gpu,
+    pub world: World,
+    pub visit: Visit,
+    pub air: Air,
+    /// How the picture is shown: 0 finished, 1 without ink, 2 ink alone, 3 normals, 4 depth.
+    pub layer: u32,
+    /// Where a finger or a pointer is, from 0 to 1 from the upper left.
+    pub pointer: Option<[f64; 2]>,
+    pub effort: Effort,
+    layouts: Layouts,
+    programs: Programs,
+    press: Press,
+    atlas: Atlas,
+    stage: Stage,
+    panorama: Panorama,
+    page: Page,
+    flowers: Flowers,
+    flocks: Flocks,
+    paved: Paved,
+    crops: Crops,
+    touches: Touches,
+    /// The camera of the last frame.
+    eye: Option<Eye>,
+    frames: Buffer,
+    copies: Stream,
+    tiles: Buffer,
+    blooms: Stream,
+    birds: Stream,
+    gulls: Stream,
+    /// The shadow maps, and how the world lies in them.
+    shades: [TextureView; 2],
+    shaded: [Mat4; 2],
+    tick: u32,
+    bound: Bound,
+}
+
+/// What is bound besides the atlas and the stones.
+struct Bound {
+    /// By which panorama is shown first.
+    world: [BindGroup; 3],
+    tiles: BindGroup,
+    /// The picture in the tarn.
+    mirror: BindGroup,
+}
+
+/// A buffer that is written anew in every frame. It grows when it has to.
+struct Stream {
+    label: &'static str,
+    buffer: Buffer,
+}
+
+impl Stream {
+    fn new(gpu: &Gpu, label: &'static str, size: usize) -> Self {
+        Self { label, buffer: gpu.buffer(label, BufferUsages::VERTEX, size.max(4) as u64) }
+    }
+
+    fn write<T: bytemuck::NoUninit>(&mut self, gpu: &Gpu, data: &[T]) {
+        let bytes = bytemuck::cast_slice(data);
+        if bytes.len() as u64 > self.buffer.size() {
+            *self = Self::new(gpu, self.label, bytes.len() * 2);
+        }
+        gpu.queue.write_buffer(&self.buffer, 0, bytes);
+    }
+}
+
+/// What one pass draws of all that stands about.
+#[derive(Default)]
+struct List {
+    rocks: Vec<Draw>,
+    trunks: Vec<Draw>,
+    leaves: Vec<Draw>,
+    things: Vec<Draw>,
+}
+
+impl List {
+    /// `out` begins with one copy of each thing made by hand.
+    fn new<S: Fn(V3, f64) -> bool>(stage: &Stage, sight: &Sight<S>, out: &mut Vec<Copied>) -> Self {
+        let mut list = Self::default();
+        for (herds, draws) in
+            [(&stage.rocks, &mut list.rocks), (&stage.trunks, &mut list.trunks), (&stage.leaves, &mut list.leaves)]
+        {
+            for herd in herds {
+                herd.pick(sight, out, draws);
+            }
+        }
+        for (i, (thing, part)) in stage.things.iter().enumerate() {
+            if (sight.seen)(out[i].place(), thing.reach) {
+                list.things.push(Draw { part: part.clone(), copies: i as u32..i as u32 + 1, stone: 0 });
+            }
+        }
+        list
+    }
+}
+
+/// How one frame is seen.
+struct Shown {
+    frustum: Frustum,
+    /// The tarn is in sight.
+    tarn: bool,
+    palette: Palette,
+}
+
+impl Scene {
+    /// Makes everything but the clouds: call [`Scene::prepare`] until it returns 1. `view`: where to begin. `hour`: from 0 noon
+    /// to 1 night; without one, the hour of that place.
+    pub fn new(
+        gpu: Gpu,
+        format: TextureFormat,
+        effort: Effort,
+        size: [u32; 2],
+        view: usize,
+        hour: Option<f64>,
+    ) -> Self {
+        let world = World::new();
+        let layouts = Layouts::new(&gpu);
+        let programs = Programs::new(&gpu, &layouts, effort.samples);
+        let press = Press::new(&gpu, &layouts.frame, format, effort.samples);
+        let frames = gpu.buffer("frames", BufferUsages::UNIFORM, FRAME_SLOT * 4);
+        let atlas = Atlas::new(&gpu, &layouts, &frames, &world);
+        let flowers = Flowers::new(atlas.noise.clone(), atlas.mask.clone());
+        let stage = Stage::new(&gpu, &layouts, &atlas.frame, &world, &flowers.lilies());
+        let panorama = Panorama::new(&gpu, &atlas.billows, &atlas.repeat, effort.panorama);
+        let page = Page::new(&gpu, &press, size);
+        let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+        let shades = [0, 1].map(|_| {
+            gpu.texture("shadow", [SHADOW_SIZE, SHADOW_SIZE, 1], DEPTH, usage, 1, 1).create_view(&Default::default())
+        });
+        let tiles = gpu.buffer("tiles", BufferUsages::STORAGE, (MOST_TILES * size_of::<Tile>()) as u64);
+        let bound = Bound {
+            world: bind_world(&gpu, &layouts, &shades, &panorama),
+            tiles: gpu.bind("tiles", &layouts.tiles, &[(0, tiles.as_entire_binding())]),
+            mirror: gpu.bind("mirror", &layouts.mirror, &[(0, BindingResource::TextureView(&page.mirror))]),
+        };
+        let hour = hour.unwrap_or(VIEWS[view].tod);
+        Self {
+            visit: Visit::new(&world, view),
+            air: Air { moves: true, sways: true, time: 0., wind: 0.5, travelled: 0., turned: 0., hour, hour_to: hour },
+            layer: 0,
+            pointer: None,
+            effort,
+            flocks: Flocks::new(),
+            paved: Paved::new(&world.paths),
+            crops: Crops::default(),
+            touches: Touches::default(),
+            eye: None,
+            copies: Stream::new(&gpu, "copies", 1 << 16),
+            blooms: Stream::new(&gpu, "blooms", 1 << 16),
+            birds: Stream::new(&gpu, "birds", 1 << 12),
+            gulls: Stream::new(&gpu, "gulls", GULLS * 48),
+            shaded: [[0.; 16]; 2],
+            tick: 0,
+            gpu,
+            world,
+            layouts,
+            programs,
+            press,
+            atlas,
+            stage,
+            panorama,
+            page,
+            flowers,
+            frames,
+            tiles,
+            shades,
+            bound,
+        }
+    }
+
+    /// Puts the visitor at a place at once. The clouds have to be painted anew after this: call [`Scene::prepare`]. `hour`: see
+    /// [`Scene::new`].
+    pub fn begin(&mut self, view: usize, hour: Option<f64>) {
+        let hour = hour.unwrap_or(VIEWS[view].tod);
+        self.visit = Visit::new(&self.world, view);
+        (self.air.hour, self.air.hour_to) = (hour, hour);
+        self.panorama.restart();
+        // both shadow maps are out of date
+        self.tick = 0;
+    }
+
+    /// Paints a little of the first two panoramas of clouds, a moment apart, so that there is movement from the first frame.
+    /// `done`: how much it returned last time, from 0 to 1.
+    pub fn prepare(&mut self, done: f64) -> f64 {
+        const ALL: f64 = panorama::TOTAL as f64 * 2.;
+        let light = palette(self.air.hour).dir;
+        let mut encoder = self.gpu.encoder("clouds");
+        let rise = if done < 0.5 { 0. } else { 26. };
+        self.panorama.paint(&self.gpu, &mut encoder, panorama::MOST, light, self.air.turned, rise);
+        self.gpu.submit(encoder);
+        (done + f64::from(panorama::MOST) / ALL).min(1.)
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        self.page.size
+    }
+
+    pub fn resize(&mut self, size: [u32; 2]) {
+        if size != self.page.size {
+            self.page = Page::new(&self.gpu, &self.press, size);
+            let mirror = BindingResource::TextureView(&self.page.mirror);
+            self.bound.mirror = self.gpu.bind("mirror", &self.layouts.mirror, &[(0, mirror)]);
+        }
+    }
+
+    /// Lets time pass.
+    pub fn step(&mut self, dt: f64) {
+        let air = &mut self.air;
+        if air.moves {
+            air.time += dt;
+            air.travelled += dt * (1.5 + 15. * air.wind);
+            air.turned += dt * 0.00035 * (0.4 + air.wind * 1.2);
+        }
+        let rate = if self.visit.on_the_way() { 0.75 } else { 2.4 };
+        air.hour += (air.hour_to - air.hour) * (1. - (-dt * rate).exp());
+        if (air.hour - air.hour_to).abs() < 0.0005 {
+            air.hour = air.hour_to;
+        }
+        self.visit.step(&self.world, dt, air.moves);
+        self.stir(dt);
+    }
+
+    /// Parts the grass, or stirs the water, where the pointer is.
+    fn stir(&mut self, dt: f64) {
+        let t = &mut self.touches;
+        for mark in &mut t.marks {
+            mark[2] *= (-dt * 1.5).exp() as f32;
+        }
+        let (Some(pointer), Some(eye)) = (self.pointer, &self.eye) else { return };
+        let ahead = eye.through(pointer);
+        let mut d = 0.5;
+        for _ in 0..70 {
+            let p = add(eye.at, mul(ahead, d));
+            let ground = if tarn(p[0], p[2]) < 0. { TARN.y - 0.02 } else { self.world.land.height(p[0], p[2]) + 0.25 };
+            let gap = p[1] - ground;
+            if gap < 0.03 {
+                if t.at.is_none_or(|[x, z]| hypot(p[0] - x, p[2] - z) > 0.32) {
+                    t.last = (t.last + 1) % t.marks.len();
+                    t.at = Some([p[0], p[2]]);
+                }
+                t.marks[t.last] = [p[0] as f32, p[2] as f32, 1., 0.];
+                return;
+            }
+            d += (gap * 0.55).max(0.04);
+            if d > 26. {
+                return;
+            }
+        }
+    }
+
+    /// Draws one frame.
+    pub fn draw(&mut self, target: &TextureView) {
+        let palette = palette(self.air.hour);
+        let mut encoder = self.gpu.encoder("frame");
+        if self.air.moves || self.panorama.hurry > 0 {
+            let tiles = if self.panorama.hurry > 0 { (self.effort.tiles * 3).max(2) } else { self.effort.tiles };
+            let rise = 26. * (0.35 + self.air.wind);
+            self.panorama.paint(&self.gpu, &mut encoder, tiles, palette.dir, self.air.turned, rise);
+        }
+        self.show(encoder, palette, target);
+    }
+
+    /// Draws the world as it stands.
+    fn show(&mut self, mut encoder: CommandEncoder, palette: Palette, target: &TextureView) {
+        let air = &self.air;
+        let [w, h] = self.page.size;
+        let eye =
+            self.visit.eye(if air.sways && air.moves { Some(air.time) } else { None }, f64::from(w) / f64::from(h));
+        let (vp, ivp) = {
+            let m = mul4(&eye.projection(), &eye.view());
+            (m, inverse(&m))
+        };
+        let frustum = Frustum::new(&vp);
+        let pixel = eye.height / f64::from(h);
+        let from = self.visit.pose.at;
+        let (shown, first) = self.panorama.shown();
+
+        let mut frame: Frame = bytemuck::Zeroable::zeroed();
+        frame.look(&eye, vp, ivp, self.page.size);
+        frame.cam[3] = air.time as f32;
+        frame.up[3] = self.layer as f32;
+        frame.sun = four(palette.dir, palette.night);
+        frame.disc = four(palette.dir, palette.disc);
+        frame.wind = [0.86, -0.51, air.wind as f32, air.travelled as f32];
+        frame.misc = [NEAR, FAR, air.turned, first].map(|v| v as f32);
+        let p = &palette;
+        let [a, b, c, d, e] = p.cloud;
+        frame.colors = [p.sun, p.shade, p.fog, p.top, p.mid, p.hor, a, b, c, d, e, p.ink, p.air].map(|c| four(c, 1.));
+        frame.touch = self.touches.marks;
+
+        // everything that stands about, for every pass one after the other
+        let mut copies: Vec<Copied> = Vec::with_capacity(1024);
+        for (thing, _) in &self.stage.things {
+            copies.push(Copied { pose: thing.pose(air.time, air.wind), own: [0.; 4] });
+        }
+
+        // the shadow maps move in whole pixels, so that their edges hold still
+        let light = palette.dir;
+        let right = norm(cross([0., 1., 0.], light));
+        let up = cross(light, right);
+        let far_too = self.tick % 3 == 0;
+        self.tick = self.tick.wrapping_add(1);
+        let mut dark = Vec::new();
+        for (i, s) in SHADOWS.iter().enumerate().take(if far_too { 2 } else { 1 }) {
+            let mut q = add(eye.at, mul(norm([eye.ahead[0], 0., eye.ahead[2]]), s.ahead));
+            q[1] = self.world.land.height(q[0], q[2]);
+            let grid = 2. * s.half / f64::from(SHADOW_SIZE);
+            let (x, y) = (round(dot(q, right) / grid) * grid, round(dot(q, up) / grid) * grid);
+            let o = add(add(mul(right, x), mul(up, y)), mul(light, dot(q, light) + 400.));
+            self.shaded[i] = mul4(&ortho(s.half, 0., 800.), &view(o, right, up, mul(light, -1.)));
+            let seen = |p: V3, r: f64| (dot(p, right) - x).abs() < s.half + r && (dot(p, up) - y).abs() < s.half + r;
+            let sight = Sight { seen, from, pixel, coarser: 1, least: s.least };
+            dark.push(List::new(&self.stage, &sight, &mut copies));
+        }
+        frame.shadows = self.shaded;
+
+        // the tarn holds the world upside down: seen from as far below the water as we stand above it
+        let place = [TARN.x, TARN.y, TARN.z];
+        let tarn = eye.at[1] > TARN.y + 0.05 && frustum.ball(place, 42.);
+        let mirrored = (tarn && len(sub(eye.at, place)) < 230.).then(|| {
+            let (below, cut) = eye.mirrored(TARN.y);
+            let view = below.view();
+            let whole = mul4(&below.projection(), &view);
+            let mut f = frame;
+            f.look(&below, mul4(&cut, &view), inverse(&whole), self.page.mirror_size());
+            f.up[3] = 0.;
+            let frustum = Frustum::new(&whole);
+            let sight = Sight { seen: |p, r| frustum.ball(p, r), from, pixel: pixel * 2., coarser: 0, least: 0.3 };
+            let list = List::new(&self.stage, &sight, &mut copies);
+            (f, Shown { frustum, tarn, palette }, list)
+        });
+
+        // where the sun stands on the page, if it is low and in front of us
+        let ([x, y], ahead) = eye.on_page(light);
+        let off = ((x - 0.5).abs() - 0.5).max((y - 0.5).abs() - 0.5).max(0.);
+        let rays = if ahead > 0.1 { palette.disc * sstep(0.60, 0.28, light[1]) * sstep(0.35, 0., off) } else { 0. };
+        let rays = if rays > 0.01 { rays } else { 0. };
+        frame.shaft = [x, y, rays, 0.].map(|v| v as f32);
+        let lens = self.visit.lens;
+        let sharp = lens > 0.01;
+        frame.lens =
+            [self.visit.focus, 1.5, lens * f64::from(h) * 0.015, if sharp { 1. } else { 0. }].map(|v| v as f32);
+
+        let sight = Sight { seen: |p, r| frustum.ball(p, r), from, pixel, coarser: 0, least: 0. };
+        let list = List::new(&self.stage, &sight, &mut copies);
+        self.crops.sow(&self.world.land, &self.paved, &frustum, from, self.effort.blades);
+        let gathered = self.flowers.gather(&self.world.land, eye.at);
+        let gulls = gulls(&self.world.route, air.time, eye.at, self.visit.flight());
+        let birds = self.flocks.at(air.time);
+
+        let slots = {
+            let mut bytes = vec![0u8; FRAME_SLOT as usize * 4];
+            let mut put = |slot: u32, f: &Frame| {
+                let at = slot as usize * FRAME_SLOT as usize;
+                bytes[at..at + size_of::<Frame>()].copy_from_slice(bytemuck::bytes_of(f));
+            };
+            put(PAGE, &frame);
+            if let Some((f, ..)) = &mirrored {
+                put(MIRROR, f);
+            }
+            for (slot, m) in SHADE.iter().zip(&self.shaded) {
+                let mut f = frame;
+                f.vp = *m;
+                f.right = four(right, 0.);
+                f.up = four(up, 0.);
+                put(*slot, &f);
+            }
+            bytes
+        };
+        let gpu = &self.gpu;
+        gpu.queue.write_buffer(&self.frames, 0, &slots);
+        gpu.queue.write_buffer(&self.tiles, 0, bytemuck::cast_slice(&self.crops.tiles));
+        self.copies.write(gpu, &copies);
+        self.blooms.write(gpu, &gathered.concat());
+        self.birds.write(gpu, &birds);
+        self.gulls.write(gpu, &gulls);
+        let mut blooms = [0; 4];
+        for (i, l) in gathered.iter().enumerate() {
+            blooms[i + 1] = blooms[i] + l.len() as u32;
+        }
+
+        for (i, list) in dark.iter().enumerate() {
+            let depth = depths(&self.shades[i], StoreOp::Store);
+            let mut pass = gpu.draw(&mut encoder, "shadow", &[], Some(depth));
+            self.darken(&mut pass, SHADE[i], list);
+        }
+        let count = Counts { birds: birds.len() as u32, gulls: gulls.len() as u32, blooms };
+        if let Some((_, shown_, list)) = &mirrored {
+            let mut pass = self.page.draw_mirror(gpu, &mut encoder);
+            self.paint(&mut pass, MIRROR, &self.bound.world[shown], shown_, list, &count, None);
+        }
+        {
+            let mut pass = self.page.draw(gpu, &mut encoder);
+            let seen = Shown { frustum, tarn, palette };
+            self.paint(&mut pass, PAGE, &self.bound.world[shown], &seen, &list, &count, Some(mirrored.is_some()));
+        }
+        self.page.print(gpu, &self.press, &mut encoder, &self.atlas.frame, rays > 0., sharp, target);
+        gpu.submit(encoder);
+        self.eye = Some(eye);
+    }
+
+    fn darken(&self, pass: &mut RenderPass, frame: u32, list: &List) {
+        let (stage, shadows) = (&self.stage, &self.programs.shadows);
+        pass.set_bind_group(0, &self.atlas.frame, &[frame * FRAME_SLOT as u32]);
+        pass.set_index_buffer(stage.index.slice(..), IndexFormat::Uint32);
+        pass.set_vertex_buffer(1, self.copies.buffer.slice(..));
+        for (pipeline, corners, draws) in [
+            (&shadows.full, &stage.stones, &list.rocks),
+            (&shadows.wood, &stage.wood, &list.trunks),
+            (&shadows.leaf, &stage.full, &list.leaves),
+            (&shadows.full, &stage.full, &list.things),
+        ] {
+            pass.set_pipeline(pipeline);
+            pass.set_vertex_buffer(0, corners.slice(..));
+            for d in draws {
+                pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
+            }
+        }
+    }
+
+    /// Everything there is to see. `near`: also what only matters underfoot, and the tarn, with or without its picture; the
+    /// mirror leaves that out.
+    #[allow(clippy::too_many_arguments)]
+    fn paint(
+        &self,
+        pass: &mut RenderPass,
+        frame: u32,
+        world: &BindGroup,
+        shown: &Shown,
+        list: &List,
+        count: &Counts,
+        near: Option<bool>,
+    ) {
+        let stage = &self.stage;
+        let set = if near.is_some() { &self.programs.page } else { &self.programs.mirror };
+        pass.set_bind_group(0, &self.atlas.frame, &[frame * FRAME_SLOT as u32]);
+        pass.set_bind_group(1, world, &[]);
+        pass.set_index_buffer(stage.index.slice(..), IndexFormat::Uint32);
+        pass.set_vertex_buffer(1, self.copies.buffer.slice(..));
+        pass.set_pipeline(&set.rock);
+        pass.set_vertex_buffer(0, stage.stones.slice(..));
+        let mut cut = u32::MAX;
+        for d in &list.rocks {
+            if d.stone != cut {
+                cut = d.stone;
+                pass.set_bind_group(2, &stage.carvings, &[cut * CARVING_SLOT as u32]);
+            }
+            pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
+        }
+        for (pipeline, corners, draws) in [
+            (&set.bark, &stage.wood, &list.trunks),
+            (&set.craft, &stage.full, &list.things),
+            (&set.leaf, &stage.full, &list.leaves),
+        ] {
+            pass.set_pipeline(pipeline);
+            pass.set_vertex_buffer(0, corners.slice(..));
+            for d in draws {
+                pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
+            }
+        }
+
+        if near.is_some() {
+            pass.set_vertex_buffer(0, self.blooms.buffer.slice(..));
+            for (i, corners) in [936, 468, 360].into_iter().enumerate() {
+                pass.set_pipeline(&self.programs.near.bloom[i]);
+                pass.draw(0..corners, count.blooms[i]..count.blooms[i + 1]);
+            }
+        }
+        if shown.tarn {
+            pass.set_pipeline(&set.lily);
+            pass.set_vertex_buffer(0, stage.lilies.slice(..));
+            pass.draw(0..1368, 0..stage.lily_count);
+            let reeds = if near.is_some() { 3400. } else { 1500. } * (self.effort.blades * 1.25).min(1.);
+            pass.set_pipeline(&set.reed);
+            pass.draw(0..19, 0..round(reeds) as u32);
+        }
+        if near.is_some() {
+            let (p, c) = (&self.programs.near, &self.crops);
+            pass.set_bind_group(2, &self.bound.tiles, &[]);
+            let mut sow = |pipeline: &RenderPipeline, tiles: &[Sown]| {
+                pass.set_pipeline(pipeline);
+                for t in tiles {
+                    pass.draw(0..t.corners, t.instances.clone());
+                }
+            };
+            sow(&p.grass, &c.grass);
+            sow(&p.slab, &c.slab);
+            sow(&p.turf, &c.turf);
+            sow(&p.flower, &c.flower);
+            sow(&p.weed, &c.weed);
+        }
+
+        pass.set_pipeline(&set.hill);
+        pass.set_index_buffer(stage.hill_index.slice(..), IndexFormat::Uint16);
+        let triangles = (stage.hill_index.size() / 2) as u32;
+        for b in stage.hill.iter().filter(|b| shown.frustum.block(b.bounds)) {
+            pass.draw_indexed(0..triangles, b.part, 0..1);
+        }
+        pass.set_bind_group(2, &self.atlas.boxes, &[]);
+        let groves = |pass: &mut RenderPass, only_near: bool| {
+            pass.set_vertex_buffer(0, stage.plants.slice(..));
+            for b in stage.groves.iter().filter(|b| (b.part.1 || !only_near) && shown.frustum.block(b.bounds)) {
+                pass.draw(0..6, b.part.0.clone());
+            }
+        };
+        pass.set_pipeline(&set.far);
+        groves(pass, false);
+        pass.set_pipeline(&set.plain);
+        pass.set_vertex_buffer(0, stage.plain_corners.slice(..));
+        pass.set_index_buffer(stage.plain_index.slice(..), IndexFormat::Uint32);
+        for b in stage.plain.iter().filter(|b| shown.frustum.block(b.bounds)) {
+            pass.draw_indexed(b.part.clone(), 0, 0..1);
+        }
+        if near.is_some() {
+            pass.set_pipeline(&self.programs.near.far_shade);
+            groves(pass, true);
+        }
+
+        pass.set_pipeline(&set.bird);
+        pass.set_vertex_buffer(0, stage.bird.slice(..));
+        pass.set_vertex_buffer(1, self.birds.buffer.slice(..));
+        pass.set_index_buffer(stage.bird_index.slice(..), IndexFormat::Uint16);
+        pass.draw_indexed(0..BIRD_INDEX.len() as u32, 0, 0..count.birds);
+        if count.gulls > 0 {
+            pass.set_pipeline(&set.gull);
+            pass.set_vertex_buffer(0, self.gulls.buffer.slice(..));
+            pass.draw(0..2880, 0..count.gulls);
+        }
+        if let (true, Some(mirror)) = (shown.tarn, near) {
+            pass.set_pipeline(&self.programs.near.tarn[mirror as usize]);
+            pass.set_bind_group(2, &self.bound.mirror, &[]);
+            pass.draw(0..6, 0..1);
+        }
+        pass.set_pipeline(&set.sky);
+        pass.draw(0..3, 0..1);
+        pass.set_pipeline(&set.mote);
+        let p = &shown.palette;
+        let motes = if p.night > 0.1 {
+            520
+        } else if p.dir[1] < 0.4 {
+            260
+        } else {
+            70
+        };
+        pass.draw(0..6, 0..motes);
+    }
+}
+
+/// How many there are in the buffers of a frame.
+struct Counts {
+    birds: u32,
+    gulls: u32,
+    /// Where each kind of flower begins, and where the last one ends.
+    blooms: [u32; 4],
+}
+
+fn bind_world(gpu: &Gpu, layouts: &Layouts, shades: &[TextureView; 2], panorama: &Panorama) -> [BindGroup; 3] {
+    let shadow = gpu.device.create_sampler(&SamplerDescriptor {
+        mag_filter: FilterMode::Linear,
+        min_filter: FilterMode::Linear,
+        compare: Some(CompareFunction::LessEqual),
+        ..Default::default()
+    });
+    let round = gpu.device.create_sampler(&SamplerDescriptor {
+        address_mode_u: AddressMode::Repeat,
+        mag_filter: FilterMode::Linear,
+        min_filter: FilterMode::Linear,
+        ..Default::default()
+    });
+    [0, 1, 2].map(|i| {
+        gpu.bind(
+            "world",
+            &layouts.world,
+            &[
+                (0, BindingResource::Sampler(&shadow)),
+                (1, BindingResource::TextureView(&shades[0])),
+                (2, BindingResource::TextureView(&shades[1])),
+                (3, BindingResource::Sampler(&round)),
+                (4, BindingResource::TextureView(&panorama.views[i])),
+                (5, BindingResource::TextureView(&panorama.views[(i + 1) % 3])),
+            ],
+        )
+    })
+}

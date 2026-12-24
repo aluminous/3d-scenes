@@ -4,6 +4,8 @@ A live hillside in the style of a hand-inked anime background: tall clouds, wind
 
 WebGL 2, no libraries and no image files: everything is worked out by the page itself. The only thing it loads is a typeface, Klee One from Google Fonts, and it does without if that fails.
 
+A port to Rust and WebGPU is under way in `core/` and `native/`: see `PROGRESS.md`. What follows is about the original page.
+
 ## Build
 
 `bash parts/build.sh` joins the files in `parts/` into `index.html`, one page that opens as it is. That page is build output, so it is not kept here.

@@ -1,0 +1,45 @@
+//! The shaders, each joined from the pieces it needs.
+
+macro_rules! join {
+    ($($piece:literal)*) => {
+        concat!($(include_str!(concat!("shaders/", $piece, ".wgsl")), "\n"),*)
+    };
+}
+
+// the ground and what grows on it
+pub const HILL: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "dash" "pave" "coast" "hill");
+pub const PLAIN: &str = join!("frame" "common" "gbuf" "lattice" "dash" "land" "coast" "plain");
+pub const SLAB: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pave" "tiles" "slab");
+pub const GRASS: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pave" "tiles" "grass");
+pub const TURF: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pave" "tiles" "turf");
+pub const WEED: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pave" "tiles" "weed");
+pub const FLOWER: &str = join!("frame" "common" "shadow" "gbuf" "tiles" "flower");
+pub const BLOOM: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "bloom");
+pub const REED: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pond" "reed");
+pub const TARN: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pond" "tarn");
+// what stands on it
+pub const ROCK: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "stone" "rock");
+pub const BARK: &str = join!("frame" "common" "shadow" "gbuf" "bark");
+pub const LEAF: &str = join!("frame" "common" "shadow" "gbuf" "leaf");
+pub const CRAFT: &str = join!("frame" "common" "shadow" "gbuf" "craft");
+pub const SOLID_SHADOW: &str = join!("frame" "solid_shadow");
+pub const FAR: &str = join!("frame" "common" "gbuf" "far");
+pub const FAR_SHADE: &str = join!("frame" "common" "gbuf" "far_shade");
+// the air
+pub const BIRD: &str = join!("frame" "common" "gbuf" "bird");
+pub const GULL: &str = join!("frame" "common" "gbuf" "gull");
+pub const SKY: &str = join!("frame" "common" "gbuf" "sky");
+pub const MOTE: &str = join!("frame" "common" "gbuf" "mote");
+// the page
+pub const BRIGHT: &str = join!("frame" "common" "page" "bright");
+pub const BLUR: &str = join!("frame" "common" "page" "blur");
+pub const RAYS: &str = join!("frame" "common" "page" "rays");
+pub const INK: &str = join!("frame" "common" "page" "ink");
+pub const LENS: &str = join!("frame" "common" "page" "blurs" "lens");
+pub const FINISH: &str = join!("frame" "common" "page" "blurs" "finish");
+// worked out before the first frame, and the clouds, a little in every frame
+pub const CARVE: &str = join!("frame" "common" "lattice" "stone" "carve");
+pub const MARBLE: &str = join!("marble");
+pub const PORTRAIT_LEAF: &str = join!("frame" "gbuf" "portrait_leaf");
+pub const PORTRAIT_WOOD: &str = join!("frame" "gbuf" "portrait_wood");
+pub const CLOUD: &str = join!("cloud");

@@ -1,0 +1,9 @@
+[package]
+name = "windy-hill"
+version = "0.1.0"
+edition = "2021"
+description = "Windy hill: the world, the camera and the renderer. No browser code, no window, no clock of its own."
+
+[dependencies]
+wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
+bytemuck = { version = "1", features = ["derive"] }

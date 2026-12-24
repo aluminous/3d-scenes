@@ -1,0 +1,328 @@
+//! What things are drawn with: a program for every kind of thing, and what these programs read.
+
+use crate::camera::Frame;
+use crate::gpu::*;
+use crate::rocks::Carving;
+use crate::shaders as source;
+use wgpu::*;
+
+/// What is bound together: `frame` in every pass, `world` where the shadows and the clouds are known, the others with one kind
+/// of thing.
+pub struct Layouts {
+    pub frame: BindGroupLayout,
+    pub world: BindGroupLayout,
+    pub stone: BindGroupLayout,
+    pub tiles: BindGroupLayout,
+    pub boxes: BindGroupLayout,
+    pub mirror: BindGroupLayout,
+}
+
+impl Layouts {
+    pub fn new(gpu: &Gpu) -> Self {
+        use Kind::*;
+        let (vertex, fragment) = (ShaderStages::VERTEX, ShaderStages::FRAGMENT);
+        let every = ShaderStages::VERTEX_FRAGMENT | ShaderStages::COMPUTE;
+        #[rustfmt::skip]
+        let frame = [
+            (0, Slot(size_of::<Frame>() as u64)), (1, Sampler), (2, Sampler), (3, Sampler), (4, Sampler), (5, Sampler), (6, Texture),
+            (7, Pixels), (8, Texture), (9, Texture), (10, Texture), (11, Texture3), (12, Texture), (13, Texture),
+        ];
+        let world = [(0, Compare), (1, Depth), (2, Depth), (3, Sampler), (4, Texture), (5, Texture)];
+        Self {
+            frame: gpu.layout("frame", every, &frame),
+            world: gpu.layout("world", ShaderStages::VERTEX_FRAGMENT, &world),
+            stone: gpu.layout("stone", fragment, &[(0, Slot(size_of::<Carving>() as u64))]),
+            tiles: gpu.layout("tiles", vertex, &[(0, Storage)]),
+            boxes: gpu.layout("boxes", vertex, &[(0, Uniform)]),
+            mirror: gpu.layout("mirror", fragment, &[(0, Texture)]),
+        }
+    }
+}
+
+const fn buffer(stride: u64, step_mode: VertexStepMode, attributes: &[VertexAttribute]) -> VertexBufferLayout<'_> {
+    VertexBufferLayout { array_stride: stride, step_mode, attributes }
+}
+
+use VertexStepMode::{Instance, Vertex};
+/// Corners of rocks, foliage and things made by hand: place, normal, and four numbers more.
+const FULL: VertexBufferLayout =
+    buffer(40, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4]);
+/// Corners of trunks.
+const WOOD: VertexBufferLayout =
+    buffer(32, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2]);
+const PLAIN: VertexBufferLayout = buffer(28, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32]);
+const BIRD: VertexBufferLayout = buffer(12, Vertex, &vertex_attr_array![0 => Float32x3]);
+const TWIG: VertexBufferLayout = buffer(24, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3]);
+/// One copy of a model: its matrix and four numbers of its own.
+#[rustfmt::skip]
+const COPY: VertexBufferLayout = buffer(80, Instance,
+    &vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4]);
+/// One flower, far tree or bird.
+const PAIR: VertexBufferLayout = buffer(32, Instance, &vertex_attr_array![3 => Float32x4, 4 => Float32x4]);
+const GULL: VertexBufferLayout =
+    buffer(48, Instance, &vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4]);
+
+/// For everything that shows in the tarn as well.
+pub struct Set {
+    pub rock: RenderPipeline,
+    pub bark: RenderPipeline,
+    pub craft: RenderPipeline,
+    pub leaf: RenderPipeline,
+    pub lily: RenderPipeline,
+    pub reed: RenderPipeline,
+    pub hill: RenderPipeline,
+    pub far: RenderPipeline,
+    pub plain: RenderPipeline,
+    pub bird: RenderPipeline,
+    pub gull: RenderPipeline,
+    pub sky: RenderPipeline,
+    pub mote: RenderPipeline,
+}
+
+/// For what only matters underfoot, and for the tarn itself, without and with a picture of the world upside down.
+pub struct Near {
+    /// Poppies, daisies, buds.
+    pub bloom: [RenderPipeline; 3],
+    pub grass: RenderPipeline,
+    pub slab: RenderPipeline,
+    pub turf: RenderPipeline,
+    pub flower: RenderPipeline,
+    pub weed: RenderPipeline,
+    pub far_shade: RenderPipeline,
+    pub tarn: [RenderPipeline; 2],
+}
+
+/// For the shadow maps.
+pub struct Shadows {
+    /// Rocks and things made by hand, then trunks: their corners are laid out differently.
+    pub full: RenderPipeline,
+    pub wood: RenderPipeline,
+    pub leaf: RenderPipeline,
+}
+
+pub struct Programs {
+    pub page: Set,
+    pub near: Near,
+    pub mirror: Set,
+    pub shadows: Shadows,
+}
+
+/// Adds light over what is there, by its alpha.
+const OVER: BlendState = BlendState {
+    color: BlendComponent {
+        src_factor: BlendFactor::SrcAlpha,
+        dst_factor: BlendFactor::OneMinusSrcAlpha,
+        operation: BlendOperation::Add,
+    },
+    alpha: KEEP,
+};
+/// Darkens what is there.
+const TIMES: BlendState = BlendState {
+    color: BlendComponent {
+        src_factor: BlendFactor::Zero,
+        dst_factor: BlendFactor::Src,
+        operation: BlendOperation::Add,
+    },
+    alpha: KEEP,
+};
+const KEEP: BlendComponent =
+    BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+
+const PLAIN_COLOR: ColorTargetState = target(COLOR, None);
+const UNTOUCHED: ColorTargetState = ColorTargetState { format: COLOR, blend: None, write_mask: ColorWrites::empty() };
+
+impl Programs {
+    /// `samples`: how many for each pixel of the page.
+    pub fn new(gpu: &Gpu, l: &Layouts, samples: u32) -> Self {
+        let world = [&l.frame, &l.world];
+        let stone = [&l.frame, &l.world, &l.stone];
+        let tiles = [&l.frame, &l.world, &l.tiles];
+        let boxes = [&l.frame, &l.world, &l.boxes];
+        let mirror = [&l.frame, &l.world, &l.mirror];
+        let bloom = gpu.module("bloom", source::BLOOM);
+        let bird = gpu.module("bird", source::BIRD);
+        // a blank program that every other one is a change of
+        let blank = Look {
+            label: "",
+            module: &bird,
+            vertex: "vs",
+            fragment: Some("fs"),
+            layouts: &world,
+            buffers: &[],
+            constants: &[],
+            strip: false,
+            targets: &[PLAIN_COLOR, PLAIN_COLOR],
+            depth: Some(true),
+            samples,
+            soft: false,
+        };
+        let page = {
+            let modules = Modules::new(gpu);
+            let make = |on: Look, motes: &[ColorTargetState]| {
+                let soft = on.samples > 1;
+                let full = Look { buffers: &[FULL, COPY], ..on };
+                let m = &modules;
+                Set {
+                    rock: gpu.pipeline(&Look { label: "rock", module: &m.rock, layouts: &stone, ..full }),
+                    bark: gpu.pipeline(&Look { label: "bark", module: &m.bark, buffers: &[WOOD, COPY], ..on }),
+                    craft: gpu.pipeline(&Look { label: "craft", module: &m.craft, ..full }),
+                    leaf: gpu.pipeline(&Look { label: "leaf", module: &m.leaf, soft, ..full }),
+                    lily: gpu.pipeline(&Look {
+                        label: "lily",
+                        module: &bloom,
+                        constants: &[("KIND", 3.)],
+                        buffers: &[PAIR],
+                        soft,
+                        ..on
+                    }),
+                    reed: gpu.pipeline(&Look { label: "reed", module: &m.reed, strip: true, ..on }),
+                    hill: gpu.pipeline(&Look { label: "hill", module: &m.hill, ..on }),
+                    far: gpu.pipeline(&Look {
+                        label: "far",
+                        module: &m.far,
+                        layouts: &boxes,
+                        buffers: &[PAIR],
+                        soft,
+                        ..on
+                    }),
+                    plain: gpu.pipeline(&Look { label: "plain", module: &m.plain, buffers: &[PLAIN], ..on }),
+                    bird: gpu.pipeline(&Look { label: "bird", module: &bird, buffers: &[BIRD, PAIR], ..on }),
+                    gull: gpu.pipeline(&Look { label: "gull", module: &m.gull, buffers: &[GULL], soft, ..on }),
+                    sky: gpu.pipeline(&Look { label: "sky", module: &m.sky, ..on }),
+                    mote: gpu.pipeline(&Look {
+                        label: "mote",
+                        module: &m.mote,
+                        targets: motes,
+                        depth: Some(false),
+                        ..on
+                    }),
+                }
+            };
+            let over = target(COLOR, Some(OVER));
+            let page = make(blank, &[over.clone(), UNTOUCHED]);
+            let mirror = make(Look { targets: &[PLAIN_COLOR], samples: 1, ..blank }, &[over]);
+            (page, mirror, modules)
+        };
+        let (page, reflected, modules) = page;
+        let near = {
+            let soft = samples > 1;
+            let grown = |label, text, strip| {
+                gpu.pipeline(&Look { label, module: &gpu.module(label, text), layouts: &tiles, strip, ..blank })
+            };
+            let tarn = gpu.module("tarn", source::TARN);
+            let shade = gpu.module("far shade", source::FAR_SHADE);
+            Near {
+                bloom: [0., 1., 2.].map(|kind| {
+                    gpu.pipeline(&Look {
+                        label: "bloom",
+                        module: &bloom,
+                        constants: &[("KIND", kind)],
+                        buffers: &[PAIR],
+                        soft,
+                        ..blank
+                    })
+                }),
+                grass: grown("grass", source::GRASS, true),
+                slab: grown("slab", source::SLAB, false),
+                turf: grown("turf", source::TURF, true),
+                flower: grown("flower", source::FLOWER, false),
+                weed: grown("weed", source::WEED, false),
+                far_shade: gpu.pipeline(&Look {
+                    label: "far shade",
+                    module: &shade,
+                    layouts: &boxes,
+                    buffers: &[PAIR],
+                    targets: &[target(COLOR, Some(TIMES)), UNTOUCHED],
+                    depth: Some(false),
+                    ..blank
+                }),
+                tarn: [0., 1.].map(|m| {
+                    gpu.pipeline(&Look {
+                        label: "tarn",
+                        module: &tarn,
+                        layouts: &mirror,
+                        constants: &[("MIRROR", m)],
+                        ..blank
+                    })
+                }),
+            }
+        };
+        let shadows = {
+            let solid = gpu.module("shadow", source::SOLID_SHADOW);
+            let frame = [&l.frame];
+            let dark = Look {
+                label: "shadow",
+                module: &solid,
+                fragment: None,
+                layouts: &frame,
+                targets: &[],
+                samples: 1,
+                ..blank
+            };
+            let leaf = Look { module: &modules.leaf, vertex: "vs_shadow", fragment: Some("fs_shadow"), ..dark };
+            Shadows {
+                full: gpu.pipeline(&Look { buffers: &[FULL, COPY], ..dark }),
+                wood: gpu.pipeline(&Look { buffers: &[WOOD, COPY], ..dark }),
+                leaf: gpu.pipeline(&Look { buffers: &[FULL, COPY], ..leaf }),
+            }
+        };
+        Self { page, near, mirror: reflected, shadows }
+    }
+}
+
+/// The programs that are used on the page and in the mirror.
+struct Modules {
+    rock: ShaderModule,
+    bark: ShaderModule,
+    craft: ShaderModule,
+    leaf: ShaderModule,
+    reed: ShaderModule,
+    hill: ShaderModule,
+    far: ShaderModule,
+    plain: ShaderModule,
+    gull: ShaderModule,
+    sky: ShaderModule,
+    mote: ShaderModule,
+}
+
+impl Modules {
+    fn new(gpu: &Gpu) -> Self {
+        Self {
+            rock: gpu.module("rock", source::ROCK),
+            bark: gpu.module("bark", source::BARK),
+            craft: gpu.module("craft", source::CRAFT),
+            leaf: gpu.module("leaf", source::LEAF),
+            reed: gpu.module("reed", source::REED),
+            hill: gpu.module("hill", source::HILL),
+            far: gpu.module("far", source::FAR),
+            plain: gpu.module("plain", source::PLAIN),
+            gull: gpu.module("gull", source::GULL),
+            sky: gpu.module("sky", source::SKY),
+            mote: gpu.module("mote", source::MOTE),
+        }
+    }
+}
+
+/// For the pictures of the trees that stand far away: their wood, then their leaves.
+pub fn portraits(gpu: &Gpu, layouts: &[&BindGroupLayout]) -> [RenderPipeline; 2] {
+    let make = |label, text, buffers: &[VertexBufferLayout]| {
+        gpu.pipeline(&Look {
+            label,
+            module: &gpu.module(label, text),
+            vertex: "vs",
+            fragment: Some("fs"),
+            layouts,
+            buffers,
+            constants: &[],
+            strip: false,
+            targets: &[PLAIN_COLOR, PLAIN_COLOR],
+            depth: Some(true),
+            samples: 1,
+            soft: false,
+        })
+    };
+    [
+        make("portrait of wood", source::PORTRAIT_WOOD, &[TWIG]),
+        make("portrait of leaves", source::PORTRAIT_LEAF, &[FULL]),
+    ]
+}

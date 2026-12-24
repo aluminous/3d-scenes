@@ -1,2 +1,6 @@
 # made by parts/build.sh
 /index.html
+# made by cargo, web/build.sh and the tools
+target/
+out/
+/web/pkg/
