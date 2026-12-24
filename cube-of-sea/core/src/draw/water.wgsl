@@ -198,16 +198,17 @@ struct Thing {
 fn softly(grow: f32, t: f32) -> f32 { // a small wave spreads one pixel over many
     return clamp(log2(1.0 + grow * max(t, 0.0) / pixel), 0.0, 4.0);
 }
-fn on_screen(p: vec3f) -> vec2f {
-    let s = frame.view * vec4f(p, 1.0);
+fn on_pictures(p: vec3f) -> vec2f {
+    let s = frame.near * vec4f(p, 1.0);
     return vec2f(0.5, -0.5) * s.xy / s.w + 0.5;
 }
 fn thing_behind_cut(at: vec2i) -> Thing { // the cut faces are flat already
-    let d = textureLoad(seen_at, at, 0, 0).xy;
+    let on = at - vec2i(frame.begin);
+    let d = textureLoad(seen_at, on, 0, 0).xy;
     if d.y < 0.01 {
         return Thing(vec4f(0.0), 1e9);
     }
-    return Thing(textureLoad(seen, at, 0, 0), d.x / d.y);
+    return Thing(textureLoad(seen, on, 0, 0), d.x / d.y);
 }
 fn thing_ahead(ro: vec3f, rd: vec3f, end: f32) -> Thing {
     var r = refract(normalize(ro - frame.eye), vec3f(0.0, 1.0, 0.0), 1.0 / INDEX); // the way the ray would have taken through flat water
@@ -225,7 +226,7 @@ fn thing_ahead(ro: vec3f, rd: vec3f, end: f32) -> Thing {
                 depth = p.y / r.y;
                 x = p - r * depth;
             }
-            let uv = on_screen(x);
+            let uv = on_pictures(x);
             let lod = softly(spread, t);
             let d = textureSampleLevel(seen_at, clamped, uv, 1, lod).xy;
             if d.y < 0.05 {
@@ -257,7 +258,7 @@ fn thing_mirrored(ro: vec3f, rd: vec3f, grow: f32) -> vec4f {
             var p = ro + rd * t;
             p.y = -p.y;
             depth = p.y / normalize(p - frame.eye).y;
-            let uv = on_screen(p);
+            let uv = on_pictures(p);
             let lod = softly(grow, t);
             let d = textureSampleLevel(seen_at, clamped, uv, 2, lod).xy;
             if d.y < 0.05 {

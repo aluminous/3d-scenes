@@ -11,6 +11,7 @@ const INDEX = 1.333; // of light in water
 struct Frame {
     view: mat4x4f,      // block to clip space
     back: mat4x4f,      // and back
+    near: mat4x4f,      // block to clip space of the pictures of the things, which only show the part of the picture around it
     to_boat: mat4x4f,   // block space to the frame of the yacht
     from_boat: mat4x4f,
     to_shadow: mat4x4f, // block space to a place and depth on a shadow map: of the yacht,
@@ -85,6 +86,7 @@ struct Frame {
     wavelets_across: vec2f,
     flag: vec2f,        // phases of the waves in the flag
     sway: vec2f,        // and of whatever grows in the water
+    begin: vec2f,       // the first pixel of the water on the pictures of the things
     splashes: array<vec4f, 12>, // x, z, radius, strength
 }
 

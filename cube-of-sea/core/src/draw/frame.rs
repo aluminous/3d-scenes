@@ -21,6 +21,7 @@ type Matrix = [[f32; 4]; 4];
 pub struct Frame {
     view: Matrix,
     back: Matrix,
+    near: Matrix,
     to_boat: Matrix,
     from_boat: Matrix,
     to_shadow: Matrix,
@@ -94,16 +95,51 @@ pub struct Frame {
     wavelets_across: [f32; 2],
     flag: [f32; 2],
     sway: [f32; 2],
-    _gap2: [f32; 2],
+    begin: [f32; 2],
     splashes: [[f32; 4]; 12],
+}
+
+/// Sizes in pixels: of the picture, of the water and the ground in it, and which part of those the block is on.
+pub struct Sizes {
+    pub picture: [u32; 2],
+    pub water: [u32; 2],
+    pub part: Part,
+}
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub from: [u32; 2],
+    pub size: [u32; 2],
+}
+/// Parts begin and end in steps of this many pixels, so that the pixels of ever smaller copies cover the same places in all.
+pub const STEP: u32 = 16;
+
+impl Part {
+    /// The part that shows all of the block, with a step around it that stays empty. clip: from block to clip space.
+    pub fn around(cube: &Cube, clip: M4, [w, h]: [u32; 2]) -> Self {
+        let (low, high) = bounds(clip, HALF, [cube.base, 1.6]);
+        let steps = |clip: f64, room: f64, n: u32| ((0.5 + 0.5 * clip) * f64::from(n) / f64::from(STEP) + room).clamp(0.0, f64::from(n.div_ceil(STEP)));
+        let from = [steps(low.x, -1.0, w), steps(-high.y, -1.0, h)].map(|v| v as u32);
+        let to = [steps(high.x, 1.0, w), steps(-low.y, 1.0, h)].map(|v| v.ceil() as u32);
+        Part { from: from.map(|v| v * STEP), size: [0, 1].map(|k| to[k].saturating_sub(from[k]).max(1) * STEP) }
+    }
+    /// From clip space of the whole picture, of this size, to that of the part.
+    fn zoom(&self, whole: [u32; 2]) -> M4 {
+        let [x, y] = [0, 1].map(|k| {
+            let [whole, from, size] = [whole[k], self.from[k], self.size[k]].map(f64::from);
+            [whole / size, (whole - 2.0 * from) / size - 1.0]
+        });
+        M4::from_translation(v3(x[1], -y[1], 0.0)) * M4::from_scale(v3(x[0], y[0], 1.0))
+    }
 }
 
 /// How the light and the view lie, for the choice of what to draw.
 pub struct Lie {
     /// The eye in block space.
     pub eye: V3,
-    /// Block to clip space: of the picture, and of the shadow maps for things in the air and in the water.
+    /// Block to clip space: of the picture, of the part of it around the block, and of the shadow maps for things in the air
+    /// and in the water.
     pub view: M4,
+    pub near: M4,
     pub cast: M4,
     pub sunk: M4,
 }
@@ -139,26 +175,29 @@ fn on_map() -> M4 {
 fn look_along(towards: V3, eye: V3, at: V3) -> M4 {
     look_at(eye, at, if towards.y.abs() > 0.95 { V3::X } else { V3::Y })
 }
-/// A view of the whole block from one direction, for its shadows: from a height of low to high.
-fn around(towards: V3, low: f64, high: f64) -> M4 {
-    let look = look_along(towards, towards * 20.0, V3::ZERO);
-    let edge = HALF + 0.05;
-    let (mut a, mut b) = (V3::INFINITY, V3::NEG_INFINITY);
+/// Where the corners of the block end up, at the least and at the most.
+fn bounds(way: M4, edge: f64, heights: [f64; 2]) -> (V3, V3) {
+    let (mut low, mut high) = (V3::INFINITY, V3::NEG_INFINITY);
     for x in [-edge, edge] {
         for z in [-edge, edge] {
-            for y in [low, high] {
-                let p = look.transform_point3(v3(x, y, z));
-                (a, b) = (a.min(p), b.max(p));
+            for y in heights {
+                let p = way.project_point3(v3(x, y, z));
+                (low, high) = (low.min(p), high.max(p));
             }
         }
     }
+    (low, high)
+}
+/// A view of the whole block from one direction, for its shadows.
+fn around(towards: V3, heights: [f64; 2]) -> M4 {
+    let look = look_along(towards, towards * 20.0, V3::ZERO);
+    let (a, b) = bounds(look, HALF + 0.05, heights);
     orthographic(a.x, b.x, a.y, b.y, -b.z, -a.z) * look
 }
 
 impl Frame {
-    /// sizes: of the picture in pixels, and of the water and the ground in it. span: time since the last one. things: whether
-    /// there are any in the water, and above it.
-    pub fn new(cube: &Cube, world: &World, view: &View, sizes: [[u32; 2]; 2], span: f64, field: &Field, things: [bool; 2], q: &Fineness) -> (Frame, Lie) {
+    /// span: time since the last picture. things: whether there are any in the water, and above it.
+    pub fn new(cube: &Cube, world: &World, view: &View, sizes: Sizes, span: f64, field: &Field, things: [bool; 2], q: &Fineness) -> (Frame, Lie) {
         let look = &cube.look;
         let ahead = world.left; // the picture is for now, not for the last whole step
         let time = world.time + ahead;
@@ -172,7 +211,8 @@ impl Frame {
         let eye = to_block.transform_point3(view.eye);
         let clip = view.clip * to_world;
         let back = clip.inverse();
-        let [[width, height], [w, h]] = sizes.map(|s| s.map(f64::from));
+        let near = sizes.part.zoom(sizes.water) * clip;
+        let [[width, height], [w, h]] = [sizes.picture, sizes.water].map(|s| s.map(f64::from));
         let far = |x, y| back.project_point3(v3(x, y, 1.0));
         let reach = (clip * far(0.0, 0.0).extend(1.0)).w;
 
@@ -182,8 +222,8 @@ impl Frame {
 
         let boat = from_boat.transform_point3(v3(0.0, 0.35, 0.0));
         let shadow = orthographic(-1.9, 1.9, -1.9, 1.9, 1.0, 14.0) * look_along(sun, boat + sun * 6.0, boat);
-        let cast = around(sun, -0.5, cube.tall);
-        let sunk = around(-ray, cube.base, 0.5);
+        let cast = around(sun, [-0.5, cube.tall]);
+        let sunk = around(-ray, [cube.base, 0.5]);
 
         let speed = world.boat.speed().abs();
         let mut splashes = [[0.0; 4]; 12];
@@ -192,6 +232,7 @@ impl Frame {
         let frame = Frame {
             view: matrix(clip),
             back: matrix(back),
+            near: matrix(near),
             to_boat: matrix(from_boat.inverse()),
             from_boat: matrix(from_boat),
             to_shadow: matrix(on_map() * shadow),
@@ -265,9 +306,9 @@ impl Frame {
             wavelets_across: wrapped(time, [0.050, -0.035]),
             flag: turning(time, [9.0, 7.3]),
             sway: turning(time, [0.83, 0.71]),
-            _gap2: [0.0; 2],
+            begin: sizes.part.from.map(|v| v as f32),
             splashes,
         };
-        (frame, Lie { eye, view: clip, cast, sunk })
+        (frame, Lie { eye, view: clip, near, cast, sunk })
     }
 }

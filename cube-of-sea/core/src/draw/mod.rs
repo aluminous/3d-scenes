@@ -11,7 +11,7 @@ use bytemuck::{Pod, Zeroable, bytes_of, cast_slice};
 use half::f16;
 use wgpu::*;
 
-use self::frame::{Frame, Lie};
+use self::frame::{Frame, Lie, Part, STEP, Sizes};
 pub use self::gpu::Chip;
 use self::gpu::*;
 use self::things::{Things, Way};
@@ -168,8 +168,10 @@ struct Block {
     work: BindGroup,
     show: BindGroup,
 }
-/// Pictures of the things for the water to look up: their colour, and how far behind the surface they are.
+/// Pictures of the things for the water to look up: their colour, and how far behind the surface they are. They only show the
+/// part of the picture around the block.
 struct Seen {
+    size: [u32; 2],
     colour: Map,
     far: Map,
     /// Several samples to a pixel for both, and depths.
@@ -285,41 +287,52 @@ impl Pipelines {
 }
 
 impl Canvas {
-    /// nothing: stands in for pictures of the things, if there are none.
-    fn new(gpu: &Gpu, layouts: &Layouts, nothing: &TextureView, [size @ [w, h], worked]: [[u32; 2]; 2], samples: u32, things: bool) -> Self {
-        let part = |format, size| (samples > 1).then(|| gpu.part(format, size, samples));
-        let (colour_part, depth) = (part(COLOUR, size), gpu.part(DEPTH, size, samples));
+    /// nothing: stands in for pictures of the things until there are any.
+    fn new(gpu: &Gpu, layouts: &Layouts, nothing: &TextureView, [size @ [w, h], worked]: [[u32; 2]; 2], samples: u32) -> Self {
         let map = |size| gpu.map(COLOUR, size, 1, 1);
         let scene = map(size);
         let glow: Vec<_> = (1..=5).map(|i| map([w, h].map(|v| (v >> i).max(2)))).collect();
         let looks = [&scene].into_iter().chain(&glow).map(|m| gpu.look_at(&m.view)).collect();
-        let levels = 5.min(worked[0].max(worked[1]).ilog2() + 1);
-        let seen = things.then(|| Seen {
-            colour: gpu.map(COLOUR, worked, 3, levels),
-            far: gpu.map(FAR, worked, 3, levels),
-            parts: [if worked == size { colour_part.clone() } else { part(COLOUR, worked) }, part(FAR, worked)],
-            depth: if worked == size { depth.clone() } else { gpu.part(DEPTH, worked, samples) },
-        });
-        let [colour, far] = seen.as_ref().map_or([nothing; 2], |s| [&s.colour.view, &s.far.view]);
         let (sides, depths, look) = (gpu.map(NUMBER, worked, 1, 1), gpu.depths(worked), map(worked));
-        let block = Block {
-            work: gpu.bind(&layouts.block, &[&sides.view, &depths, colour, far].map(BindingResource::TextureView)),
-            show: gpu.look_at(&look.view),
-            sides, depths, look,
-        };
-        Canvas { size, worked, blank: true, colour: colour_part, depth, block, scene, glow, seen, looks }
+        let block = Block { work: Block::work(gpu, layouts, &sides, &depths, [nothing; 2]), show: gpu.look_at(&look.view), sides, depths, look };
+        let colour = (samples > 1).then(|| gpu.part(COLOUR, size, samples));
+        Canvas { size, worked, blank: true, colour, depth: gpu.part(DEPTH, size, samples), block, scene, glow, seen: None, looks }
+    }
+    /// Makes sure that pictures of the things can be so large. Returns the size that they have.
+    fn make_room(&mut self, gpu: &Gpu, layouts: &Layouts, wanted: [u32; 2], samples: u32) -> [u32; 2] {
+        let area = |[w, h]: [u32; 2]| w * h;
+        let mut size = wanted;
+        if let Some(seen) = &self.seen {
+            if seen.size[0] >= wanted[0] && seen.size[1] >= wanted[1] && area(seen.size) <= 2 * area(wanted.map(|v| v + STEP)) {
+                return seen.size;
+            }
+            // The view turns: somewhat larger, or it would take new ones again and again
+            size = [0, 1].map(|k| (wanted[k] + wanted[k] / 8).min(self.worked[k]).next_multiple_of(STEP));
+        }
+        let part = |format| (samples > 1).then(|| gpu.part(format, size, samples));
+        let map = |format| gpu.map(format, size, 3, STEP.ilog2() + 1);
+        let seen = Seen { size, colour: map(COLOUR), far: map(FAR), parts: [part(COLOUR), part(FAR)], depth: gpu.part(DEPTH, size, samples) };
+        self.block.work = Block::work(gpu, layouts, &self.block.sides, &self.block.depths, [&seen.colour.view, &seen.far.view]);
+        self.seen = Some(seen);
+        size
+    }
+}
+impl Block {
+    fn work(gpu: &Gpu, layouts: &Layouts, sides: &Map, depths: &TextureView, [colour, far]: [&TextureView; 2]) -> BindGroup {
+        gpu.bind(&layouts.block, &[&sides.view, depths, colour, far].map(BindingResource::TextureView))
     }
 }
 
+// A browser would keep all of this until it next collects its garbage
 impl Drop for Canvas {
-    /// A browser would keep all of this until it next collects its garbage.
     fn drop(&mut self) {
-        let seen = self.seen.iter();
-        let maps = self.glow.iter().chain([&self.scene, &self.block.sides, &self.block.look]).chain(seen.clone().flat_map(|s| [&s.colour, &s.far]));
-        let parts = self.colour.iter().chain([&self.depth, &self.block.depths]).chain(seen.flat_map(|s| s.parts.iter().flatten().chain([&s.depth])));
-        for view in maps.map(|m| &m.view).chain(parts) {
-            view.texture().destroy();
-        }
+        let maps = self.glow.iter().chain([&self.scene, &self.block.sides, &self.block.look]).map(|m| &m.view);
+        maps.chain(&self.colour).chain([&self.depth, &self.block.depths]).for_each(|v| v.texture().destroy());
+    }
+}
+impl Drop for Seen {
+    fn drop(&mut self) {
+        self.parts.iter().flatten().chain([&self.colour.view, &self.far.view, &self.depth]).for_each(|v| v.texture().destroy());
     }
 }
 
@@ -410,7 +423,7 @@ impl Renderer {
         let corners: Vec<_> = (0..yacht.position.len()).map(|i| Corner { place: yacht.position[i], normal: yacht.normal[i], paint: yacht.paint[i] }).collect();
         let distances: Vec<_> = field.data.iter().map(|d| f16::from_f32(*d)).collect();
         let maps = Maps::new(&gpu, Waves::new(&gpu, &layouts.place, &waves, &surface, &q), &q);
-        let canvas = Canvas::new(&gpu, &layouts, &maps.no_pictures(), [[2; 2]; 2], q.samples, false);
+        let canvas = Canvas::new(&gpu, &layouts, &maps.no_pictures(), [[2; 2]; 2], q.samples);
         let block = Mesh::new(&gpu, &block(q.shell));
         let ways = gpu.buffer(7 * STRIDE, BufferUsages::UNIFORM);
         let how = gpu.buffer(size_of::<Finish>() as u64, BufferUsages::UNIFORM);
@@ -465,7 +478,6 @@ impl Renderer {
         if place.things.is_some() && self.maps.others.is_none() {
             self.maps.others = Some([(); 2].map(|_| self.gpu.depths([self.q.shadow; 2])));
             self.groups = self.maps.groups(&self.gpu, &self.layouts);
-            self.make_room([self.canvas.size, self.canvas.worked]);
         }
     }
 
@@ -475,12 +487,9 @@ impl Renderer {
         let size = [width, height].map(|v| v.clamp(1, self.gpu.device.limits().max_texture_dimension_2d));
         let worked = size.map(|v| ((f64::from(v) * share).round() as u32).clamp(1, v));
         if [size, worked] != [self.canvas.size, self.canvas.worked] {
-            self.make_room([size, worked]);
+            self.canvas = Canvas::new(&self.gpu, &self.layouts, &self.maps.no_pictures(), [size, worked], self.q.samples);
+            self.finish = finishing(&self.gpu, &self.layouts, &self.canvas, &self.old, &self.how);
         }
-    }
-    fn make_room(&mut self, sizes: [[u32; 2]; 2]) {
-        self.canvas = Canvas::new(&self.gpu, &self.layouts, &self.maps.no_pictures(), sizes, self.q.samples, self.maps.others.is_some());
-        self.finish = finishing(&self.gpu, &self.layouts, &self.canvas, &self.old, &self.how);
     }
 
     /// Keeps the picture that was just drawn, to dissolve from it. Returns false if there is none at this size.
@@ -534,17 +543,22 @@ impl Renderer {
     }
 
     /// Tells the shaders about this moment.
-    fn describe(&self, place: &Place, world: &World, view: &View, span: f64, things: [bool; 2]) -> Lie {
-        let (frame, lie) = Frame::new(place.cube, world, view, [self.canvas.size, self.canvas.worked], span, &self.field, things, &self.q);
+    fn describe(&mut self, place: &Place, world: &World, view: &View, span: f64, things: [bool; 2]) -> Lie {
+        let (picture, water) = (self.canvas.size, self.canvas.worked);
+        let mut part = Part::around(place.cube, view.clip * world.matrix(world.left), water);
+        if things != [false; 2] {
+            part.size = self.canvas.make_room(&self.gpu, &self.layouts, part.size, self.q.samples);
+        }
+        let (frame, lie) = Frame::new(place.cube, world, view, Sizes { picture, water, part }, span, &self.field, things, &self.q);
         self.gpu.queue.write_buffer(&self.frame, 0, bytes_of(&frame));
-        let way = |n: V3| Way::through(lie.view, n, HALF, HALF as f32 + 0.001);
+        let way = |n: V3| Way::through(lie.near, n, HALF, HALF as f32 + 0.001);
         // In the order of the numbers above
         let ways = [
             Way::straight(lie.cast),
             Way::sunk(lie.sunk),
             Way::straight(lie.view),
-            Way::mirrored(lie.view),
-            Way::through(lie.view, V3::Y, 0.0, 99.0),
+            Way::mirrored(lie.near),
+            Way::through(lie.near, V3::Y, 0.0, 99.0),
             way(V3::X * lie.eye.x.signum()),
             way(V3::Z * lie.eye.z.signum()),
         ];
