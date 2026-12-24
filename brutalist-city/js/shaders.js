@@ -119,8 +119,8 @@ vec3 reflectCity(vec3 p,vec3 r,float ro,float j,float skyV){
   vec3 sky=pano(vec3(r.x,max(r.y,.02),r.z),ro*6.);vec3 fr=normalize(vec3(-r.x,.12,-r.z));vec3 w=irr(fr)*.2+uLightCol*max(0.,dot(fr,uLightDir))*.035;fb=mix(sky,w,r.y<-.02?1.:h);
   fb=mix(fb,mix(uCloudAmb*.62,skyLUT(normalize(vec3(r.x,.06,r.z)))*uFogTint,.5),1.-exp(-fint(p.y+uCam.y,max(r.y,.01),hd)*.8));}
  if(ok&&uReset<.5){vec4 c=uPrevVP*vec4(hit+uCamD,1);vec2 u=c.xy/c.w*.5+.5;vec2 f=smoothstep(vec2(0),vec2(.09),u)*smoothstep(vec2(0),vec2(.09),1.-u);
-  // the few rays that happen to meet a lamp in the ceiling of a hall would show as specks on the floor
-  if(c.w>0.){vec3 s=textureLod(uHist,u,0.).rgb;float top=ins?mix(40.,.8*uLampIn.r,smoothstep(.05,.2,ro)):40.;return mix(fb,s*min(1.,top/max(max(s.r,s.g),max(s.b,1e-4))),f.x*f.y);}}
+  // on a rough surface the few rays that happen to meet a lamp would show as specks
+  if(c.w>0.){vec3 s=textureLod(uHist,u,0.).rgb;float top=mix(40.,ins?.8*uLampIn.r:4.,smoothstep(.05,.2,ro));return mix(fb,s*min(1.,top/max(max(s.r,s.g),max(s.b,1e-4))),f.x*f.y);}}
  return fb;}
 void main(){ivec2 px=ivec2(gl_FragCoord.xy);float dz=texelFetch(uDepth,px,0).r;vec3 p=relAt(vT,dz);vec3 V=normalize(p);
  if(dz>=1.){vec3 c=skyLUT(V);vec4 k=textureLod(uClouds,vT,0.);

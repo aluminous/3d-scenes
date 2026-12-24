@@ -156,7 +156,8 @@ async function writeAll(shot) {
     bloom: R.bl[0].t, exposure: R.ex[odd].t,
   };
   // depth cannot be read as it is, so everything is copied into a picture of numbers first
-  const program = gl.createProgram(), sources = [
+  const program = gl.createProgram();
+  const sources = [
     '#version 300 es\nvoid main() { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.); }',
     `#version 300 es\nprecision highp float; uniform highp sampler2D t; uniform ivec3 o; out vec4 c;
      void main() { c = texelFetch(t, ivec2(gl_FragCoord.xy) * o.z + o.xy, 0); }`,
@@ -184,7 +185,8 @@ async function writeAll(shot) {
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, values);
     gl.deleteTexture(to);
     gl.deleteFramebuffer(frame);
-    await fetch('/' + encodeURIComponent(`${shot} ${name}`), { method: 'POST', body: new Blob([new Uint32Array([w, h]), values]) });
+    const body = new Blob([new Uint32Array([w, h]), values]);
+    await fetch('/' + encodeURIComponent(`${shot} ${name}`), { method: 'POST', body });
   };
   // shadow maps answer only whether something is in light, unless they are told otherwise
   const answers = (mode, filter) => {

@@ -298,8 +298,8 @@ fn reflected(p: vec3f, r: vec3f, m: Surface, turn: f32) -> vec3f {
         }
     }
     if share > 0.0 {
-        // the few rays that happen to meet a lamp in the ceiling would show as specks on the floor
-        let most = select(40.0, mix(40.0, 0.8 * frame.lamp_indoors.r, ease(0.05, 0.20, m.roughness)), m.indoors);
+        // on a rough surface the few rays that happen to meet a lamp would show as specks
+        let most = mix(40.0, select(4.0, 0.8 * frame.lamp_indoors.r, m.indoors), ease(0.05, 0.20, m.roughness));
         let seen = textureSampleLevel(history, clamped, uv, 0.0).rgb;
         return mix(beyond, seen * min(1.0, most / max(max(seen.r, seen.g), max(seen.b, 1e-4))), share);
     }
