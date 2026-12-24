@@ -2,7 +2,7 @@
 // ground; sunlit hits sample the far shadow cascade, so light really bounces.
 struct Box { c: vec4f, x: vec4f, y: vec4f, z: vec4f, col: vec4f };
 struct Blob { c: vec4f, col: vec4f }; // centre, radius; colour, density
-struct Info { counts: vec4u, stride: vec4u }; // boxes, blobs, probes, rays; stride, offset, history, -
+struct Info { counts: vec4u, stride: vec4u }; // boxes, blobs, probes, rays; stride, offset, history, start
 @group(1) @binding(0) var<storage, read_write> probes: array<vec4f>;
 @group(1) @binding(1) var<storage, read> boxes: array<Box>;
 @group(1) @binding(2) var<storage, read> blobs: array<Blob>;
@@ -85,6 +85,10 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3u) {
   let dim = vec3u(F.gi_dim.xyz);
   let c = vec3u(idx % dim.x, (idx / dim.x) % dim.y, idx / (dim.x * dim.y));
   let p = F.gi_min.xyz + (vec3f(c) + 0.5) * F.gi_min.w;
+  let o = idx * 4u;
+  let old = probes[o + 3u];
+  let start = f32(info.stride.w);
+  let turns = select(0.0, old.y, old.z == start); // since the light last jumped
   var valid = 1.0;
   if (p.y < 0.02) { valid = 0.0; }
   for (var i = 0u; i < info.counts.x; i++) {
@@ -109,7 +113,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3u) {
         let q = p + d * h.t + h.n * 0.12;
         let ndl = mix(sat(dot(h.n, F.sun_dir.xyz)), 0.5, h.soft * 0.6);
         let s = shadow_fast(q, 2);
-        L = h.col * (F.sun_col.rgb * (s * ndl / PI) + gi_diffuse(q + h.n * 0.3, h.n));
+        L = h.col * (F.sun_col.rgb * (s * ndl / PI) + gi_diffuse(q + h.n * 0.3, h.n) * min(turns, 1.0));
       }
       let w = 4.0 * PI / f32(n);
       let y = vec4f(0.282095, 0.488603 * d) * w;
@@ -118,13 +122,10 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3u) {
       b += y * L.b;
     }
   }
-  let o = idx * 4u;
-  let hist = f32(info.stride.z);
-  let old = probes[o + 3u];
-  let cnt = min(old.y + 1.0, hist);
+  let cnt = min(turns + 1.0, f32(info.stride.z));
   let a = 1.0 / cnt;
   probes[o] = mix(probes[o], r, a);
   probes[o + 1u] = mix(probes[o + 1u], g, a);
   probes[o + 2u] = mix(probes[o + 2u], b, a);
-  probes[o + 3u] = vec4f(valid, cnt, 0.0, 0.0);
+  probes[o + 3u] = vec4f(valid, cnt, start, 0.0);
 }

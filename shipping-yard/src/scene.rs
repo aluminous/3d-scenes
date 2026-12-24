@@ -1238,7 +1238,7 @@ impl Builder {
                 continue;
             }
             let (name, s) = *rng.pick(&[("broad", 1.5), ("loose", 1.9), ("bush", 1.8), ("tuft", 1.6), ("tuft", 1.9), ("pygmy", 1.2), ("areca", 1.0), ("taro", 1.5)]);
-            let y = self.heights.at(x.clamp(YARD[0], YARD[0] + YARD[2]), z.clamp(YARD[1], YARD[1] + YARD[3])).min(0.3);
+            let y = self.heights.at(x, z).min(0.3);
             self.at(name, vec3(x, y - 0.03, z), s * rng.r(0.8, 1.25));
         }
         // the far tree line
@@ -1276,6 +1276,24 @@ impl Builder {
         let far = self.w.bank.hard(vec![skyline(11)]);
         let o = self.w.place(far, &Affine3A::from_translation(vec3(0.0, -2.0, 0.0)), [0.0; 4], [0.0; 4]);
         self.w.objs[o].cast = false;
+        self.shore();
+    }
+
+    /// Undergrowth in drifts between that scrub, seen from the harbour's height.
+    fn shore(&mut self) {
+        let mut rng = Rng::new(10);
+        for i in 0..4000 {
+            let a = i as f32 * crate::grow::GOLDEN;
+            let r = 27.0 + 32.0 * (i as f32 / 4000.0).sqrt();
+            let (x, z) = (a.sin() * r + rng.s(0.8), -a.cos() * r + rng.s(0.8));
+            let lush = fbm2(x * 0.15, z * 0.15, 0, 3, 31) + 0.5;
+            if sea(x, z) > 0.08 || self.wall_dist(x, z) < 0.9 || x * -0.644 - z * 0.765 < 8.0 || !rng.chance(1.8 * lush - 0.35) {
+                continue;
+            }
+            let (name, s) = *rng.pick(&[("tuft", 1.7), ("tuft", 1.3), ("reeds", 1.0), ("fern", 1.5), ("fern", 1.2), ("weeds", 2.0), ("bush", 1.2), ("loose", 1.3), ("taro", 1.2)]);
+            let y = self.heights.at(x, z).min(0.3);
+            self.at(name, vec3(x, y - 0.03, z), s * rng.r(0.7, 1.3));
+        }
     }
 
     // ------------------------------------------------------------ ground

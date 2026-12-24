@@ -217,6 +217,8 @@ pub struct Renderer {
     /// since any of it changed.
     gi_key: (Vec3, Vec3, f32),
     gi_quiet: u32,
+    /// Frame of the last jump to another light. What a probe learned before it is dropped.
+    gi_from: u32,
     sorter: Sorter,
     ids: Vec<u32>,
     /// What to draw into each cascade, and into the picture.
@@ -401,6 +403,7 @@ impl Renderer {
             sky_age: 0,
             gi_key: (Vec3::ZERO, Vec3::ZERO, 0.0),
             gi_quiet: 0,
+            gi_from: 0,
             sorter: Sorter::default(),
             ids: vec![],
             lists: Default::default(),
@@ -677,7 +680,8 @@ impl Renderer {
         let q = self.quality;
         // After a change of light every probe hurries through a few turns, then
         // averages in peace, then rests. The slow drift of a real clock only
-        // wakes them. A door is a small change, too.
+        // wakes them. A door is a small change, too. A jump starts them
+        // anew, all at once.
         let (key, col, rain) = self.gi_key;
         let was = self.gi_quiet;
         self.gi_quiet += 1;
@@ -685,17 +689,20 @@ impl Renderer {
             let jump = key.dot(f.key) < 0.999 || (rain - f.rain).abs() > 0.1 || was < GI_DONE * q.stride;
             self.gi_key = (f.key, f.key_col, f.rain);
             self.gi_quiet = if jump { 0 } else { GI_QUICK * q.stride };
+            if jump && f.cut {
+                self.gi_from = self.n;
+            }
         } else if !world.moved.is_empty() {
             self.gi_quiet = self.gi_quiet.min(GI_QUICK * q.stride);
         }
-        let first = self.n < 6;
+        let first = self.n - self.gi_from < 6;
         let hist = if self.gi_quiet < GI_QUICK * q.stride { 5 } else { 28 };
         let rest = if self.gi_quiet > GI_DONE * q.stride { 4 } else { 1 };
-        let (stride, rays) = if first { (2, 48) } else { (q.stride * rest, q.rays) };
+        let (stride, rays) = if first { (1, 24) } else { (q.stride * rest, q.rays) };
         // step through the probes in a scattered order
         let offset = (self.n * 5) % stride;
         let total = GI_DIM.element_product();
-        let info = [world.gi_boxes.len() as u32, world.gi_blobs.len() as u32, total, rays, stride, offset, hist, 0];
+        let info = [world.gi_boxes.len() as u32, world.gi_blobs.len() as u32, total, rays, stride, offset, hist, self.gi_from];
         self.gpu.q.write_buffer(&self.s.probe_info, 0, bytemuck::cast_slice(&info));
 
         let a = (self.n % 2) as usize;

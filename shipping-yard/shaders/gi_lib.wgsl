@@ -2,7 +2,11 @@
 struct Around { r: vec4f, g: vec4f, b: vec4f };
 fn gi_coord(p: vec3f) -> vec3f {
   let h = 0.5 / F.gi_dim.xyz;
-  return clamp((p - F.gi_min.xyz) / (F.gi_min.w * F.gi_dim.xyz), h, 1.0 - h);
+  var c = (p - F.gi_min.xyz) / (F.gi_min.w * F.gi_dim.xyz);
+  // beyond the yard the sky opens up, as it does for the upper probes
+  let out = abs(c.xz - 0.5) - 0.5;
+  c.y += 3.0 * max(max(out.x, out.y), 0.0);
+  return clamp(c, h, 1.0 - h);
 }
 fn gi_around(p: vec3f) -> Around {
   let c = gi_coord(p);
