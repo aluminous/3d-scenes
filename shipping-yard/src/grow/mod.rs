@@ -133,6 +133,12 @@ pub fn tint(hue: f32, ao: f32, mat: u8, dry: f32) -> Tint {
     Tint { hue, ao, mat, dry }
 }
 
+/// Bark of a stem with radius `r`. In place of a hue the shader gets how many
+/// times four metres it measures around, to fit the cracks.
+fn bark(r: f32, ao: f32) -> Tint {
+    tint(TAU * r / 4.0, ao, m::BARK, 0.0)
+}
+
 /// Direction from azimuth and elevation (radians).
 pub fn dir_ae(az: f32, el: f32) -> Vec3 {
     vec3(az.cos() * el.cos(), el.sin(), az.sin() * el.cos())

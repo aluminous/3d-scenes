@@ -142,7 +142,7 @@ pub fn creeper(seed: u64, w: f32, h: f32, count: usize, leaf: f32, mat: u8, q: u
                 path.push(p);
             }
             let l = path.len() as f32 * 0.14;
-            g.stem(&path, |t| 0.0075 * (1.0 - 0.7 * t), 4, |_, _| wind(0.0, 0.0, 0.0, 0.0), |_| tint(0.3, 0.6, m::BARK, 0.0), l);
+            g.stem(&path, |t| 0.0075 * (1.0 - 0.7 * t), 4, |_, _| wind(0.0, 0.0, 0.0, 0.0), |_| bark(0.0075, 0.6), l);
         }
     }
     g
@@ -190,7 +190,7 @@ pub fn lianas(seed: u64, w: f32, drop: f32, count: usize, leafy: f32, q: usize) 
             .collect();
         let r = rng.r(0.004, 0.013);
         let hang = |c: Vec3| wind(give(-c.y, drop, 1.4), 0.0, ph, 0.0);
-        g.stem(&path, |t| r * (1.0 - 0.5 * t), q3(q, [5, 3, 3]), |_, c| hang(c), |_| tint(0.25 + 0.5 * ph, 0.7, m::BARK, 0.0), len);
+        g.stem(&path, |t| r * (1.0 - 0.5 * t), q3(q, [5, 3, 3]), |_, c| hang(c), |_| bark(r, 0.7), len);
         let n = (len / 0.07 * leafy) as usize;
         for (j, mut rng) in kept(n, q3(q, [1.0, 0.625, 0.3]), &mut rng) {
             let fi = ((j as f32 + rng.f()) / n as f32 * k as f32).min(k as f32 - 0.001);

@@ -12,6 +12,7 @@ struct Paddle {
     tear: f32,
     vee: f32,
     sag: f32,
+    /// Ripples along the edge; none where the strips are too wide for them.
     wave: f32,
     mat: u8,
     rib: f32,
@@ -117,12 +118,12 @@ pub fn banana(seed: u64, h: f32, q: usize) -> FMesh {
             len: rng.r(1.55, 2.15) * lerp(0.82, 1.0, smoothstep(0.0, 0.4, f)),
             width: rng.r(0.50, 0.62),
             droop: lerp(0.41, 1.61, f) + rng.s(0.11),
-            strips: q3(q, [24, 12, 6]),
-            rows: q3(q, [4, 3, 1]),
+            strips: q3(q, [24, 14, 8]),
+            rows: q3(q, [4, 3, 2]),
             tear: lerp(0.06, 0.42, f),
             vee: 0.34,
             sag: lerp(0.25, 1.05, f),
-            wave: 0.055,
+            wave: q3(q, [0.055, 0.03, 0.0]),
             mat: m::BANANA,
             rib: 0.017,
             rib_sides: q3(q, [4, 3, 0]),
@@ -154,12 +155,12 @@ pub fn heliconia(seed: u64, flowers: usize, q: usize) -> FMesh {
             len: rng.r(0.62, 0.98),
             width: rng.r(0.17, 0.235),
             droop: rng.r(0.46, 1.06),
-            strips: q3(q, [13, 6, 4]),
-            rows: q3(q, [3, 2, 1]),
+            strips: q3(q, [13, 8, 5]),
+            rows: q3(q, [3, 2, 2]),
             tear: 0.05,
             vee: 0.36,
             sag: rng.r(0.2, 0.7),
-            wave: 0.05,
+            wave: q3(q, [0.05, 0.03, 0.0]),
             mat: m::BANANA,
             rib: 0.008,
             rib_sides: q3(q, [4, 3, 0]),
@@ -412,7 +413,8 @@ pub fn shrub(seed: u64, p: &Shrub, q: usize) -> FMesh {
         let phase = rng.f();
         let ride = |t: f32, p: Vec3| wind(bend(p.y), 0.0, phase, 0.3 * t * t);
         if q < 2 {
-            g.stem(&path, |t| 0.012 * p.h.sqrt() * (1.0 - 0.75 * t), q3(q, [5, 3, 3]), ride, |t| tint(0.4, 0.3 + 0.4 * t, m::BARK, 0.0), sl);
+            let r = 0.012 * p.h.sqrt();
+            g.stem(&path, |t| r * (1.0 - 0.75 * t), q3(q, [5, 3, 3]), ride, |t| bark(r, 0.3 + 0.4 * t), sl);
         }
         for (s, mut rng) in kept(p.shoots + 1, 1.0, &mut rng) {
             // the last "shoot" is the stem tip itself
@@ -499,7 +501,7 @@ pub fn cordyline(seed: u64, canes: usize, mat: u8, q: usize) -> FMesh {
         let h = rng.r(0.18, 1.10);
         let nd = arch(vec3(az.cos(), 0.0, az.sin()) * 0.10, dir_ae(az, 1.45 - rng.r(0.0, 0.25)), Vec3::X, h, 4, 0.0, 1.0);
         let path: Vec<Vec3> = nd.iter().map(|n| n.p).collect();
-        g.stem(&path, |_| 0.012, q3(q, [6, 4, 3]), |_, p| wind(bend(p.y), 0.0, 0.0, 0.0), |t| tint(0.4, 0.4 + 0.4 * t, m::BARK, 0.0), h);
+        g.stem(&path, |_| 0.012, q3(q, [6, 4, 3]), |_, p| wind(bend(p.y), 0.0, 0.0, 0.0), |t| bark(0.012, 0.4 + 0.4 * t), h);
         let n = 22;
         for (k, mut rng) in kept(n, q3(q, [1.0, 0.68, 0.4]), &mut rng) {
             let f = k as f32 / (n - 1) as f32;

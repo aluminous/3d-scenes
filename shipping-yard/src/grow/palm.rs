@@ -314,7 +314,7 @@ pub fn tree_fern(seed: u64, trunk: f32, q: usize) -> FMesh {
         |t| 0.085 + 0.03 * (1.0 - t).powi(3) + 0.02 * t,
         q3(q, [10, 7, 5]),
         |_, p| wind(bend(p.y), 0.0, 0.0, 0.0),
-        |t| tint(0.1, 0.45 + 0.3 * t, m::BARK, 0.0),
+        |t| bark(0.10, 0.45 + 0.3 * t),
         trunk,
     );
     let top = nodes[7].p;

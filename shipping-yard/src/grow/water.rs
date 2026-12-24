@@ -156,7 +156,7 @@ pub fn butterfly(lift: f32) -> FMesh {
             g.leaf(vec3(0.0, 0.0, dz * 0.006), (out + Vec3::Z * dz).normalize(), up, &l, w, w, tint(h, 1.0, m::BUTTERFLY, 0.0), None);
         }
     }
-    g.stem(&[vec3(0.0, -0.002, -0.022), Vec3::ZERO, vec3(0.0, 0.001, 0.017)], |t| 0.0032 * (1.0 - (t * 2.0 - 1.2).abs() * 0.4), 5, |_, _| w, |_| tint(0.1, 0.6, m::BARK, 0.0), 0.04);
+    g.stem(&[vec3(0.0, -0.002, -0.022), Vec3::ZERO, vec3(0.0, 0.001, 0.017)], |t| 0.0032 * (1.0 - (t * 2.0 - 1.2).abs() * 0.4), 5, |_, _| w, |_| bark(0.003, 0.6), 0.04);
     g
 }
 

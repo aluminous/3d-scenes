@@ -74,6 +74,18 @@ fn venation(style: i32, uv: vec2f, dens: f32, fw: vec2f) -> Vein {
   return r;
 }
 
+// Cracks between tall plates of bark on a stem that measures `girth` metres around:
+// the slope of its surface, and how far into a crack.
+fn furrows(uv: vec2f, dux: vec2f, duy: vec2f, girth: f32) -> vec3f {
+  let k = vec2f(select(2.0, 5.0, girth > 1.5), 0.40); // whole times around, or a seam shows
+  let e = 1.5 / NOISE_SIZE;
+  let at = uv * k;
+  let c = textureSampleGrad(noise_tex, samp_rep, at, dux * k, duy * k).w;
+  let x = textureSampleGrad(noise_tex, samp_rep, at + vec2f(e, 0.0), dux * k, duy * k).w;
+  let y = textureSampleGrad(noise_tex, samp_rep, at + vec2f(0.0, e), dux * k, duy * k).w;
+  return vec3f(vec2f(c - x, (c - y) * k.y / k.x) / e * girth * 0.019, c);
+}
+
 @fragment fn fs_main(i: VOut) -> GOut {
   let dpx = dpdx(i.p);
   let dpy = dpdy(i.p);
@@ -97,6 +109,7 @@ fn venation(style: i32, uv: vec2f, dens: f32, fw: vec2f) -> Vein {
     alb = mix(alb, look.vein.rgb, m * look.opt.w);
   }
   alb = mix(alb, look.vein.rgb, v.line * look.vein.w * 0.8);
+  var relief = vec2f(0.0);
 
   var trans = look.opt.x * (1.0 - 0.45 * v.line);
   var rough = look.opt.y + (nt.z - 0.5) * 0.12;
@@ -116,6 +129,9 @@ fn venation(style: i32, uv: vec2f, dens: f32, fw: vec2f) -> Vein {
     let up = sat(i.n.y * 0.5 + 0.5);
     let moss = smoothstep(0.50, 0.72, big * 0.7 + bk.y * 0.35 + up * 0.18 - i.uv.y * 0.012);
     alb = mix(alb, vec3f(0.060, 0.098, 0.022), moss * 0.85);
+    let f = furrows(i.uv + i.seed.xy, dux, duy, i.tone.x * 4.0);
+    alb *= 1.12 - 0.62 * f.z;
+    relief = f.xy;
   } else if (i.mat == LOOK_PALM_TRUNK) { // leaf-scar rings
     let k = vec2f(2.0, 0.6);
     let bk = textureSampleGrad(noise_tex, samp_rep, i.uv * k + i.seed.x, dux * k, duy * k);
@@ -132,10 +148,8 @@ fn venation(style: i32, uv: vec2f, dens: f32, fw: vec2f) -> Vein {
 
   var n = face_viewer(normalize(i.n), i.p, dpx, dpy);
   // quilted surface between veins
-  if (style > 0) {
-    let s = sign(i.uv.x - 0.5);
-    n = bump(n, dpx, dpy, dux, duy, vec2f(s * 0.0035, 0.0) * v.relief * look.vein.w);
-  }
+  if (style > 0) { relief = vec2f(sign(i.uv.x - 0.5) * 0.0035, 0.0) * v.relief * look.vein.w; }
+  if (any(relief != vec2f(0.0))) { n = bump(n, dpx, dpy, dux, duy, relief); }
   let wet = F.env.x;
   rough = mix(rough, rough * 0.45, wet);
   alb *= 1.0 - 0.18 * wet;

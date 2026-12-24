@@ -93,18 +93,10 @@ fn pack(alb: vec3f, ao: f32, n: vec3f, rough: f32, cls: f32, x: f32, emis: f32, 
   o.vel = (pixel.xy * F.size.zw - F.jitter.xy * flip) - (prev.xy / prev.z * flip + 0.5);
   return o;
 }
-// Flip a possibly crown-softened normal so it faces the viewer, mirroring only
-// the part along the true surface normal.
+// Turn a normal round where the back of its surface faces the viewer.
 fn face_viewer(n: vec3f, p: vec3f, dpx: vec3f, dpy: vec3f) -> vec3f {
-  let v = F.cam.xyz - p;
-  var ng = cross(dpx, dpy);
-  let l = length(ng);
-  if (l < 1e-12) { return n; }
-  ng /= l;
-  if (dot(ng, v) < 0.0) { ng = -ng; }
-  let k = dot(n, ng);
-  if (k < 0.0) { return normalize(n - 2.0 * k * ng); }
-  return n;
+  let across = cross(dpx, dpy);
+  return select(n, -n, dot(n, across) * dot(F.cam.xyz - p, across) < 0.0);
 }
 // Perturb a normal by a height gradient given in uv space.
 fn bump(n: vec3f, dpx: vec3f, dpy: vec3f, dux: vec2f, duy: vec2f, g: vec2f) -> vec3f {

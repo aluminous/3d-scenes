@@ -134,11 +134,14 @@ pub fn tree(seed: u64, t: &Tree, sk: &Skeleton, q: usize) -> FMesh {
         let v0 = g.v.len();
         let len: f32 = b.path.windows(2).map(|w| (w[1] - w[0]).length()).sum();
         let lv = b.level as f32;
-        // rings crowd toward the ground, where the roots flare
+        // the trunk closes in a dome inside the crotch of its limbs
+        let dome = 1.3 * b.r1 / len;
+        // rings crowd at the dome, and toward the ground, where the roots flare
         let path = if b.level == 0 && q < 2 {
             let n = b.path.len() - 1;
-            [0.0f32, 0.025, 0.06, 0.10, 0.15, 0.21, 0.29, 0.39, 0.51, 0.64, 0.77, 0.89, 0.96, 1.0]
-                .iter()
+            [0.0f32, 0.025, 0.06, 0.10, 0.15, 0.21, 0.29, 0.39, 0.51, 0.64, 0.77]
+                .into_iter()
+                .chain([1.0, 0.7, 0.4, 0.18, 0.05, 0.0].map(|k| 1.0 - k * dome))
                 .map(|u| {
                     let f = u * n as f32;
                     let i = (f as usize).min(n - 1);
@@ -151,8 +154,7 @@ pub fn tree(seed: u64, t: &Tree, sk: &Skeleton, q: usize) -> FMesh {
         let girth = |u: f32| {
             let r = lerp(b.r0, b.r1, u);
             match b.level {
-                // the trunk closes inside the crotch of its limbs
-                0 => r * (1.0 + 0.16 * smoothstep(0.70, 0.94, u)) * (1.0 - 0.85 * smoothstep(0.955, 1.0, u)),
+                0 => r * (1.0 + 0.16 * smoothstep(0.70, 0.94, u)) * (1.0 - ((u - 1.0) / dome + 1.0).clamp(0.0, 0.999).powi(2)).sqrt(),
                 1 => r * (1.0 + 0.85 * (-u * len / (b.r0 * 2.6)).exp()),
                 _ => r * (1.0 + 0.45 * (-u * len / (b.r0 * 3.0)).exp()),
             }
@@ -162,11 +164,11 @@ pub fn tree(seed: u64, t: &Tree, sk: &Skeleton, q: usize) -> FMesh {
             girth,
             sides,
             |u, p| wind(bend(p), 0.0, ph, if b.level >= 3 { 0.12 * (lv - 2.0) * u } else { 0.0 }),
-            |u| tint(0.35 + 0.3 * u, lerp(0.75, 0.60, (lv / 4.0).min(1.0)), m::BARK, 0.0),
+            |_| bark(b.r0, lerp(0.75, 0.60, (lv / 4.0).min(1.0))),
             len,
         );
-        if b.level == 0 && t.buttress > 0.0 {
-            for v in &mut g.v[v0..] {
+        if b.level == 0 {
+            for v in g.v[v0..].iter_mut().take_while(|_| t.buttress > 0.0) {
                 let y = v.pos[1].max(0.0);
                 let a = v.pos[2].atan2(v.pos[0]);
                 let w = a * 5.0 + seed as f32 + 0.9 * (a * 2.0 + seed as f32).sin();
@@ -262,16 +264,15 @@ pub fn crown(seed: u64, c: &Crown, q: usize) -> FMesh {
     }
     let mut g = FMesh::default();
     let bend = |p: Vec3| (p.y.max(0.0) / c.height).powi(2) * 0.5 + (vec3(p.x, 0.0, p.z).length() / c.spread).powi(2) * 0.2;
-    let bark = |ao: f32| tint(0.45, ao, m::BARK, 0.0);
 
     // trunk and the limbs that carry the lobes
     let sides = q3(q, [9, 6, 4]);
     let fork = vec3(rng.s(0.3), c.base * 0.62, rng.s(0.3));
     let path = [Vec3::ZERO, fork * vec3(0.6, 0.45, 0.6), fork, vec3(fork.x, c.base + rise * 0.25, fork.z)];
-    g.stem(&path, |u| c.trunk_r * lerp(1.25, 0.55, u), sides, |u, _| wind(0.3 * u * u, 0.0, 0.0, 0.0), |_| bark(0.6), c.base * 1.3);
+    g.stem(&path, |u| c.trunk_r * lerp(1.25, 0.55, u), sides, |u, _| wind(0.3 * u * u, 0.0, 0.0, 0.0), |_| bark(c.trunk_r, 0.6), c.base * 1.3);
     for (p, r, ph) in lobes.iter().skip(c.lobes / 3).step_by(q + 1) {
         let mid = fork.lerp(*p, 0.5) - Vec3::Y * r * 0.25;
-        g.stem(&[fork, mid, *p], |u| c.trunk_r * lerp(0.42, 0.10, u), (sides / 2).max(3), |_, p| wind(bend(p), 0.0, *ph, 0.0), |_| bark(0.45), 4.0);
+        g.stem(&[fork, mid, *p], |u| c.trunk_r * lerp(0.42, 0.10, u), (sides / 2).max(3), |_, p| wind(bend(p), 0.0, *ph, 0.0), |_| bark(c.trunk_r * 0.42, 0.45), 4.0);
     }
     // how deep a point sits among the other lobes
     let buried = |p: Vec3, own: usize| lobes.iter().enumerate().filter(|(k, _)| *k != own).map(|(_, l)| 1.0 - smoothstep(0.72, 1.35, (p - l.0).length() / l.1)).fold(0.0f32, f32::max);
