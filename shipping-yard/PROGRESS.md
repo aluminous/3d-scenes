@@ -1,0 +1,68 @@
+# Progress
+
+State of 24 December 2026. The scene is finished, reviewed twice by fresh eyes, and optimized.
+
+## Needs a person
+
+- How fast it runs on a graphics card and on a phone. Here everything was drawn in software, which shows which of two versions is faster, but not how many frames a second anyone will see. The gear button shows them.
+- A look in Safari and Firefox. It has only run in Chromium.
+
+## Done
+
+- The yard, its page, sound, eight viewpoints, any hour, rain and wind, doors, walking and flying with mouse, keys or touch.
+- Two rounds of code review: about 110 findings, all clear-cut ones fixed. The rest is listed below with reasons.
+- Optimized. Software drawing, first pushed version against now:
+
+| | before | now |
+|---|---|---|
+| One picture of the alley, best quality, 1280 × 720 | 1229 ms | 628 ms |
+| The same for phones, 640 × 360 | 698 ms | 275 ms |
+| Triangles in that view, best quality and phones | 2.03 and 0.96 million | 0.98 and 0.55 million |
+| Triangles drawn into the shadow maps each frame | 2.44 and 1.93 million | 0.48 and 0.30 million |
+| Graphics memory, 1920 × 1080 and phone | 335 and 88 MB | 243 and 63 MB |
+| Program memory, 1920 × 1080 and phone | 157 and 53 MB | 94 and 36 MB |
+| Ready after, 1920 × 1080 and phone | 2.2 and 2.3 s | 2.1 and 1.4 s |
+
+## Next
+
+Nothing is open in this folder. Bringing the scene to other platforms happens in `../wallpaper-app`.
+
+## Choices made
+
+- Touch screens stop at about 60 frames a second to save the battery, others follow the screen.
+- Automatic quality starts from the card's name, times a few pictures out of sight, then moves resolution and foliage detail before it changes the tier. After a passing slowdown it climbs back once.
+- All detail levels of a plant share the same limbs, big leaves and fronds, so nothing drops out as the visitor walks away. That changed the shape of every plant a little, once.
+- Rain does not make each leaf reflect its surroundings. Wet leaves only shine more.
+- When the clock jumps by hours, the light in the shade starts anew instead of blending over from the old hour.
+- Beyond the yard, light in the shade comes from the open sky.
+- Viewpoints on foot stand where a walker comes to rest, so nothing sinks or slides on arrival.
+
+## Held off, with reasons
+
+- Colours in 32 instead of 64 bits while drawing. It saves about an eighth of the memory traffic, but dark skies may show bands, and not every browser can do it.
+- Vertices of 20 instead of 28 bytes. It saves about 18 MB on computers, but touches every plant and shader.
+- Sending plants to the graphics card one kind at a time. It lowers the memory needed while loading by 4 to 9 MB, for about 40 more lines.
+- Asking older Firefox and Chromium versions for a graphics device in a way that they understand. It means patching one of the browser's own functions, for few visitors.
+- Placement that is the same to the last bit everywhere. Sine and cosine differ in the last digit between platforms, so a few small plants may stand elsewhere on a phone than on a computer.
+
+## Looked at and left as it is
+
+- All detail levels switching a quarter earlier: 18 % fewer triangles, but visibly thinner crowns.
+- Fewer kinds of tree ferns and slim trees: 4 to 8 MB less, but less variety.
+- A smaller blur for the shade in corners: a little faster, but grainy.
+- A depth picture on the processor to find what is hidden: saves as many triangles as joining the boxes, but costs time in every frame.
+
+## What the wallpaper calls
+
+`../wallpaper-app/scenes/shipping-yard` uses this crate without default features. These have to keep working:
+
+- `scene::Builder::new(light).finish()`, `app::App::new(yard)`
+- `App`: `own_time`, `hour_to`, `tour`, `set_tour`, `raining`, `windy`, `place`, `go`, `settle`, `update(seconds)`, `yard.world.bank.drop_data()`
+- `render::gpu::Gpu { dev, q }`, `render::Quality::tier`, `render::Renderer`: `new`, `set_quality`, `resize`, `frame`, `gpu.target`
+- `FrameIn`: `yaw` and `pitch` may be changed before drawing
+
+`src/` holds no browser code outside `web.rs`.
+
+## Blocked
+
+Nothing.

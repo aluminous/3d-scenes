@@ -140,11 +140,13 @@ const stick = { x: 0, y: 0 };
 let lift = 0;
 let last = 0;
 let beat = 0;
+let resized = 0;
 
 function loop(t) {
   if (touchy && last && t - last < 10.5) return requestAnimationFrame(loop); // sixty a second are enough for a battery
   const ms = last ? Math.min(t - last, 200) : 16;
   last = t;
+  if (resized && t - resized > 120) { resized = 0; fit(); } // once the window rests; a new size empties the canvas, so draw right after
   const on = (...k) => k.some((c) => keys.has(c)) ? 1 : 0;
   const x = on("KeyD", "ArrowRight") - on("KeyA", "ArrowLeft") + stick.x;
   const y = on("KeyW", "ArrowUp") - on("KeyS", "ArrowDown") + stick.y;
@@ -179,8 +181,7 @@ function fit() {
   Object.assign(canvas, { width: w, height: h });
   stage.resize(w, h);
 }
-let resized;
-addEventListener("resize", () => { clearTimeout(resized); if (stage) resized = setTimeout(fit, 120); }); // once the window rests
+addEventListener("resize", () => { resized = performance.now(); });
 document.addEventListener("visibilitychange", () => { last = 0; if (document.hidden) { keys.clear(); if (sound?.on) sound.c.suspend(); } else if (sound?.on) sound.c.resume(); });
 
 // ---------------------------------------------------------------- hands

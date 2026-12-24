@@ -9,12 +9,16 @@ It is written in Rust on wgpu. In a browser it needs WebGPU; without it the page
   - `app.rs` what happens there: the visitor, the sun, weather, doors
   - `grow/` plants, built leaf by leaf; `flora.rs` lists the species
   - `hard.rs` containers, props, the crane and the skyline
-  - `render/` the renderer, with its shaders in `shaders/`
+  - `render/` the renderer, with its shaders in `shaders/`. `mod.rs` runs the frame, `pipes.rs` builds the pipelines, `targets.rs` holds what depends on the window's size, `cull.rs` picks what is drawn and at which detail
+  - `pace.rs` chooses resolution and quality from how long frames take
   - `web.rs` the scene on a canvas
   - `bin/shot.rs` the scene as a picture, without a window
 - `web/` the page around it: loading, input, controls and sound. Its four pictures are renders of the scene, so make them again when the scene changes.
 - `assets/fonts/` the letters painted on the containers, cut down to what is used, with their licences
 - `tools/` checks for the built page
+- `PROGRESS.md` what is done, open or left out, and why
+
+The live wallpaper in `../wallpaper-app/scenes/shipping-yard` runs this crate without its default features. `PROGRESS.md` lists the calls it relies on.
 
 ## Build
 
