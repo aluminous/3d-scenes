@@ -109,7 +109,9 @@ impl Wallpaper {
 
     /// Draws the next picture.
     pub fn frame(&mut self, into: &TextureView, input: &Input) {
-        if self.pace.watch(within(input.dt, 0.0, 0.1, 0.0)) {
+        // While another cube is being built that takes the time, and fewer pixels would not bring it any sooner
+        let dt = if self.scene.is_late() { 0.0 } else { within(input.dt, 0.0, 0.1, 0.0) };
+        if self.pace.watch(dt) {
             self.fit();
         }
         self.update(input);
@@ -186,8 +188,9 @@ impl Wallpaper {
     }
 }
 
-/// Finds out how fine the water can be for the pictures to come in time: a phone may be slow, or it gets hot. On battery saver
-/// the app itself wants fewer pictures. That looks the same from here, but to save some more is as welcome then.
+/// Finds out how fine the water can be for the pictures to come in time: a phone may be slow, or it gets hot. On battery saver,
+/// and when it is very hot, the app itself wants fewer pictures. That looks the same from here, but to save some more is as
+/// welcome then.
 #[derive(Clone, Copy)]
 struct Pace {
     /// One of the LEVELS.
@@ -195,7 +198,8 @@ struct Pace {
     /// Pictures since it last decided, and how many of them came late.
     all: u32,
     late: u32,
-    /// Seconds for which they have come in time, and for how many they have to before it tries more pixels again.
+    /// Seconds for which they have come in time, and for how many they have to before it tries more pixels again. Only those on
+    /// show count, and that may be few in a day.
     good: f64,
     patience: f64,
 }
@@ -208,9 +212,10 @@ impl Default for Pace {
 }
 
 impl Pace {
-    /// Takes the time since the last picture. Returns whether the level is another one from now on.
+    /// Takes the time since the last picture, or 0 if that tells nothing, as after it was hidden. Returns whether the level is
+    /// another one from now on.
     fn watch(&mut self, dt: f64) -> bool {
-        if dt == 0.0 { // it was hidden
+        if dt == 0.0 {
             (self.all, self.late) = (0, 0);
         } else {
             (self.all, self.late, self.good) = (self.all + 1, self.late + u32::from(dt > LATE), self.good + dt);
@@ -218,11 +223,13 @@ impl Pace {
         if self.all < 40 {
             return false;
         }
-        let slow = self.late > self.all / 4;
+        let (slow, always) = (self.late > self.all / 4, self.late == self.all);
         (self.all, self.late) = (0, 0);
         let level = if slow { (self.level + 1).min(LEVELS.len() - 1) } else { self.level.saturating_sub((self.good > self.patience) as usize) };
         if level > self.level {
-            self.patience = (2.0 * self.patience).min(600.0); // that was too much: wait longer before trying it again
+            self.patience = (2.0 * self.patience).min(240.0); // that was too much: wait longer before trying it again
+        } else if always {
+            self.patience = PATIENCE; // not even the fewest pixels help: the app wants fewer pictures, and that may end any time
         }
         if slow || level != self.level {
             self.good = 0.0;
@@ -312,18 +319,20 @@ mod tests {
         watch(&mut pace, 1.0, 1.0 / 30.0, slow);
         assert_eq!(pace.level, 2);
         let changes = watch(&mut pace, 60.0, 1.0 / 30.0, slow);
-        assert!(pace.level == 2 && changes <= 20, "level {} after {changes} changes", pace.level);
+        assert!(changes <= 40, "{changes} changes in an hour");
         // It has cooled down
-        watch(&mut pace, 25.0, 1.0 / 30.0, |_| 0.020);
+        watch(&mut pace, 9.0, 1.0 / 30.0, |_| 0.020);
         assert_eq!(pace.level, 0);
     }
 
     #[test]
     fn battery_saver_comes_and_goes() {
         let mut pace = Pace::default();
-        assert_eq!(watch(&mut pace, 5.0, 1.0 / 20.0, |_| 0.020), LEVELS.len() - 1);
-        watch(&mut pace, 5.0, 1.0 / 30.0, |_| 0.020);
-        assert_eq!(pace.level, 0);
+        for _ in 0..5 {
+            assert_eq!(watch(&mut pace, 1.0, 1.0 / 20.0, |_| 0.020), LEVELS.len() - 1);
+            watch(&mut pace, 1.0, 1.0 / 30.0, |_| 0.020);
+            assert_eq!(pace.level, 0);
+        }
     }
 
     #[test]

@@ -20,9 +20,10 @@ wallpaper from the same core. Everything on the list for this scene is done but 
 - Web page on the Rust core, tested with mouse, touch, keyboard, phone motion, change of cube, loss of the graphics device,
   reduced motion, and with the WebGL original where there is no WebGPU.
 - Wallpaper: runs through its own calls in all four cubes, also with odd sizes, sensors that give nonsense, changes of cube and
-  quality, and for minutes on end. The water runs to whichever side the phone is tipped, and shaking throws it up.
-- Both keep up with a slow or hot device: while pictures come late, the water is worked out for fewer pixels, step by step, and
-  for more again once there is time. On battery saver the wallpaper does the same.
+  quality, and for minutes on end. The water runs to whichever side the phone is tipped, and shaking throws it up. The yacht
+  and the animals take another course after every start.
+- Page and wallpaper keep up with a slow or hot device: while pictures come late, the water is worked out for fewer pixels,
+  step by step, and for more again once there is time. On battery saver the wallpaper does the same.
 - Bug check of the original by two reviewers. The fixes are in both versions.
 - Code review of the port by fresh reviewers: simulation, drawing and page, and later once more what had come since.
 

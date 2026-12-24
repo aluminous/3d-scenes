@@ -79,7 +79,6 @@ impl Kind {
 
     /// Adds a copy of a swimmer: four points along its spine from nose to tail, the direction of its back, its length,
     /// where the tail is in its stroke (radians) and how far that swings, how far the fins are raised, and a number of its own.
-    #[allow(clippy::too_many_arguments)]
     pub fn swimmer(&mut self, spine: [V3; 4], up: V3, size: f64, stroke: f64, swing: f64, fins: f64, own: f64) {
         let [a, b, c, d] = spine;
         self.copies.push([row(a, stroke % TAU), row(b, swing), row(c, fins), row(d, own), row(up, size)]);
