@@ -313,10 +313,10 @@ fn smooth<'a>(part: &'a Option<TextureView>, map: &'a TextureView) -> Option<Ren
 }
 
 impl Maps {
-    fn new(gpu: &Gpu, layouts: &Layouts, waves: &ShaderModule, q: &Fineness) -> Self {
+    fn new(gpu: &Gpu, waves: Waves, q: &Fineness) -> Self {
         let flow = gpu.sheet(FAR, COARSE as u32);
         Maps {
-            waves: Waves::new(gpu, &layouts.place, waves, q),
+            waves,
             foam: [(); 2].map(|_| gpu.map(COLOUR, [q.foam; 2], 1, 1)),
             look_at_flow: gpu.look_at(&flow),
             flow,
@@ -354,7 +354,8 @@ impl Renderer {
         let q = quality.fineness();
         let code = |label, text: &str| device.create_shader_module(ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(text.into()) });
         let patterns = code("patterns", include_str!("patterns.wgsl"));
-        let waves = code("waves", concat!(include_str!("common.wgsl"), include_str!("waves.wgsl")));
+        let waves = code("waves", include_str!("waves.wgsl"));
+        let surface = code("surface", concat!(include_str!("common.wgsl"), include_str!("surface.wgsl")));
         let scene = code("scene", concat!(
             include_str!("common.wgsl"), include_str!("maps.wgsl"), include_str!("foam.wgsl"), include_str!("caustic.wgsl"), include_str!("things.wgsl"), include_str!("shell.wgsl"),
             include_str!("water.wgsl"), include_str!("block.wgsl"), include_str!("yacht.wgsl"), include_str!("backdrop.wgsl"), include_str!("spray.wgsl"),
@@ -389,7 +390,7 @@ impl Renderer {
 
         let corners: Vec<_> = (0..yacht.position.len()).map(|i| Corner { place: yacht.position[i], normal: yacht.normal[i], paint: yacht.paint[i] }).collect();
         let distances: Vec<_> = field.data.iter().map(|d| f16::from_f32(*d)).collect();
-        let maps = Maps::new(&gpu, &layouts, &waves, &q);
+        let maps = Maps::new(&gpu, Waves::new(&gpu, &layouts.place, &waves, &surface, &q), &q);
         let canvas = Canvas::new(&gpu, &layouts, &maps.no_pictures(), [[2; 2]; 2], q.samples, false);
         let block = Mesh::new(&gpu, &block(q.shell));
         let ways = gpu.buffer(7 * STRIDE, BufferUsages::UNIFORM);

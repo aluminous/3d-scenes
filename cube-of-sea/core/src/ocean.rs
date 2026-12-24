@@ -29,6 +29,9 @@ pub const SEA_N: usize = 64; // wavevectors per axis in each band of the sea
 pub const SEA_A: f64 = 13.7; // tile of the long band, bigger than the block so that it never repeats
 pub const SEA_B: f64 = 2.93; // tile of the short band
 const SPLIT: f64 = 9.0; // wavenumber where the short band takes over
+const FINEST: f64 = 62.0; // and where that ends
+/// Waves per axis, to either side, that the bands really have.
+pub const REACH: [usize; 2] = [(SPLIT * SEA_A / TAU) as usize, (FINEST * SEA_B / TAU) as usize];
 
 const LOW: usize = 40; // modes per axis that a floating body can feel (shortest wave: half a unit)
 const SEA_LONG: usize = 10; // and the same for the sea, in steps of its tile (shortest wave: 1.4 units)
@@ -166,7 +169,7 @@ impl Ocean {
             dent: vec![0.0; LOW * LOW],
             felt: vec![Felt { height: [0.0; LOW], rise: [0.0; LOW], potential: [0.0; LOW] }; LOW],
             tables: Tables::new(),
-            bands: [Band::new(SEA_A, 0.0..SPLIT, 11, detail.long, depth, dt), Band::new(SEA_B, SPLIT..62.0, 29, detail.short, depth, dt)],
+            bands: [Band::new(SEA_A, 0.0..SPLIT, 11, detail.long, depth, dt), Band::new(SEA_B, SPLIT..FINEST, 29, detail.short, depth, dt)],
             tank: vec![[0.0; 2]; n],
         };
         for i in 0..n {

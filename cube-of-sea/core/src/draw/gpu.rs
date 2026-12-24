@@ -3,8 +3,6 @@
 use wgpu::util::{BufferInitDescriptor, DeviceExt, TextureDataOrder};
 use wgpu::*;
 
-const BOTH: ShaderStages = ShaderStages::VERTEX_FRAGMENT;
-
 pub const PICTURE: BindingType = image(TextureViewDimension::D2, TextureSampleType::Float { filterable: true });
 pub const NUMBERS: BindingType = image(TextureViewDimension::D2, TextureSampleType::Float { filterable: false });
 pub const LAYERS: BindingType = image(TextureViewDimension::D2Array, TextureSampleType::Float { filterable: true });
@@ -14,6 +12,11 @@ pub const COUNTS: BindingType = image(TextureViewDimension::D2, TextureSampleTyp
 pub const SMOOTHLY: BindingType = BindingType::Sampler(SamplerBindingType::Filtering);
 pub const COMPARING: BindingType = BindingType::Sampler(SamplerBindingType::Comparison);
 pub const UNIFORM: BindingType = uniform(false);
+/// For compute shaders: a list to read, and a picture to write to.
+pub const LIST: BindingType = BindingType::Buffer { ty: BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None };
+pub const fn written(format: TextureFormat) -> BindingType {
+    BindingType::StorageTexture { access: StorageTextureAccess::WriteOnly, format, view_dimension: TextureViewDimension::D2 }
+}
 /// One of many in the same buffer, STRIDE bytes apart.
 pub const UNIFORMS: BindingType = uniform(true);
 pub const STRIDE: u64 = 256;
@@ -68,7 +71,7 @@ pub struct Gpu {
 
 impl Gpu {
     pub fn new(device: Device, queue: Queue, finish: &ShaderModule) -> Self {
-        let picture = layout(&device, &[SMOOTHLY, PICTURE]);
+        let picture = layout(&device, ShaderStages::VERTEX_FRAGMENT, &[SMOOTHLY, PICTURE]);
         let place = pipeline_layout(&device, &[&picture]);
         let halve = [TextureFormat::R16Float, TextureFormat::Rg16Float, TextureFormat::Rgba16Float, TextureFormat::Rgba8Unorm]
             .map(|format| (format, pipeline(&device, Recipe { paint: Some("halve"), into: &[format], ..screen(&place, finish) })));
@@ -77,13 +80,20 @@ impl Gpu {
     }
 
     pub fn layout(&self, entries: &[BindingType]) -> BindGroupLayout {
-        layout(&self.device, entries)
+        layout(&self.device, ShaderStages::VERTEX_FRAGMENT, entries)
+    }
+    pub fn compute_layout(&self, entries: &[BindingType]) -> BindGroupLayout {
+        layout(&self.device, ShaderStages::COMPUTE, entries)
     }
     pub fn pipeline_layout(&self, groups: &[&BindGroupLayout]) -> PipelineLayout {
         pipeline_layout(&self.device, groups)
     }
     pub fn pipeline(&self, recipe: Recipe) -> RenderPipeline {
         pipeline(&self.device, recipe)
+    }
+    pub fn compute(&self, groups: &[&BindGroupLayout], code: &ShaderModule, name: &str, constants: &[(&str, f64)]) -> ComputePipeline {
+        let compilation_options = PipelineCompilationOptions { constants, ..Default::default() };
+        self.device.create_compute_pipeline(&ComputePipelineDescriptor { label: Some(name), layout: Some(&self.pipeline_layout(groups)), module: code, entry_point: Some(name), compilation_options, cache: None })
     }
     pub fn bind(&self, layout: &BindGroupLayout, resources: &[BindingResource]) -> BindGroup {
         let entries: Vec<_> = (0..).zip(resources).map(|(binding, r)| BindGroupEntry { binding, resource: r.clone() }).collect();
@@ -122,6 +132,11 @@ impl Gpu {
         let row = size.width * texture.format().block_copy_size(None).unwrap_or(0);
         let lines = TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
         self.queue.write_texture(texture.as_image_copy(), bytemuck::cast_slice(data), lines, size);
+    }
+
+    /// A picture that compute shaders write to.
+    pub fn board(&self, format: TextureFormat, [w, h]: [u32; 2]) -> TextureView {
+        self.texture(format, [w, h, 1], 1, 1, TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING).create_view(&Default::default())
     }
 
     fn texture(&self, format: TextureFormat, [width, height, layers]: [u32; 3], levels: u32, samples: u32, usage: TextureUsages) -> Texture {
@@ -168,8 +183,8 @@ pub fn one_of(buffer: &Buffer) -> BindingResource<'_> {
     BindingResource::Buffer(BufferBinding { buffer, offset: 0, size: BufferSize::new(STRIDE) })
 }
 
-fn layout(device: &Device, entries: &[BindingType]) -> BindGroupLayout {
-    let entries: Vec<_> = (0..).zip(entries).map(|(binding, ty)| BindGroupLayoutEntry { binding, visibility: BOTH, ty: *ty, count: None }).collect();
+fn layout(device: &Device, visibility: ShaderStages, entries: &[BindingType]) -> BindGroupLayout {
+    let entries: Vec<_> = (0..).zip(entries).map(|(binding, ty)| BindGroupLayoutEntry { binding, visibility, ty: *ty, count: None }).collect();
     device.create_bind_group_layout(&BindGroupLayoutDescriptor { label: None, entries: &entries })
 }
 fn pipeline_layout(device: &Device, groups: &[&BindGroupLayout]) -> PipelineLayout {
