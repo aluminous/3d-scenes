@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windy hill</title>
+<meta name="claude:search" content="A live 3D hillside in the style of a hand-inked anime background: towering cumulus, wind moving through tall grass, a stone path, weathered rocks, an old oak, sea cliffs, a field of poppies, a swing, standing stones at sunset and a mirror tarn with fireflies at dusk. Visitors travel between nine places, fly along with the gulls, look around, walk, and change the time of day and the wind. Real-time WebGL2 shader showcase, cel shaded.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light;--paper:#fffbea;--ink:#10243c;--sky:#0f569b;--poppy:#d8432b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--sky);color:var(--ink);font:600 16px/1.35 "Klee One","Segoe Print","Comic Sans MS",cursive}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas.drag{cursor:grabbing}
+h1{position:fixed;left:20px;top:14px;margin:0;font-size:clamp(26px,3.4vw,40px);line-height:1.05;color:var(--paper);pointer-events:none;text-shadow:0 1px 0 #0b3c70,0 1px 4px #0b3c70b0,0 2px 16px #0b3c70a0}
+button,select{font:inherit;color:var(--ink);background:var(--paper);border:1.5px solid var(--ink);border-radius:8px;min-height:44px;padding:6px 14px;cursor:pointer}
+button:hover,select:hover{background:#fff}
+button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+:focus-visible{outline:3px solid var(--poppy);outline-offset:2px}
+#bar{position:fixed;left:16px;right:16px;bottom:16px;display:flex;gap:16px;align-items:flex-end;justify-content:space-between;pointer-events:none}
+#bar>*{pointer-events:auto}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+#panel{display:grid;grid-template-columns:auto minmax(90px,170px);gap:4px 12px;align-items:center;background:var(--paper);border:1.5px solid var(--ink);border-radius:10px;padding:8px 14px}
+#panel[hidden]{display:none}
+#panel .row{grid-column:1/-1;padding-top:4px}
+#panel select{grid-column:2;width:100%;padding:4px 8px}
+input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:linear-gradient(var(--ink),var(--ink)) center/100% 2px no-repeat;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--poppy);border:1.5px solid var(--ink)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--poppy);border:1.5px solid var(--ink)}
+#right{flex:none;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+#hint{position:fixed;left:20px;top:calc(14px + clamp(34px,4.4vw,52px));margin:0;color:var(--paper);font-weight:600;text-shadow:0 1px 2px #0b3c70,0 0 5px #0b3c70c0,0 0 14px #0b3c70a0;pointer-events:none;transition:opacity 1.2s;max-width:min(90vw,44ch)}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:14px;background:linear-gradient(#0b4a8f,#1f74b8 60%,#8fcbe6);color:var(--paper);text-align:center;transition:opacity 1.4s;padding:24px}
+#load p{margin:0;font-size:20px}
+#load i{display:block;width:min(320px,76vw);height:12px;border:1.5px solid var(--paper);border-radius:8px;overflow:hidden;margin:auto}
+#load b{display:block;height:100%;width:0;background:var(--paper)}
+#load.done{opacity:0;pointer-events:none}
+body.bare h1,body.bare #bar,body.bare #hint{display:none}
+#views{max-width:760px}
+@media(max-width:700px){#bar{flex-direction:column;align-items:stretch;gap:10px}#right{align-items:stretch}.row{justify-content:flex-start}button{padding:6px 11px}
+#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:3px 16px}#views::-webkit-scrollbar{display:none}#views button{flex:none;scroll-snap-align:center}}
+@media(max-height:480px) and (min-width:701px){#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:3px 0}#views::-webkit-scrollbar{display:none}#views button{flex:none}}
+@media(prefers-reduced-motion:reduce){#hint,#load{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Live 3D view of a windy grass hill by the sea under tall clouds"></canvas>
+<h1>Windy hill</h1>
+<p id="hint">Drag to look, scroll to zoom, W A S D to walk, 1 to 9 for the places. The pointer stirs grass and water.</p>
+<div id="bar">
+  <div class="row" id="views" role="group" aria-label="Places"></div>
+  <div id="right">
+    <div id="panel">
+      <label for="tod">Time of day</label><input id="tod" type="range" min="0" max="1" step="0.005" value="0">
+      <label for="wind">Wind</label><input id="wind" type="range" min="0" max="1" step="0.01" value="0.5">
+      <label for="layer">Show</label>
+      <select id="layer">
+        <option value="0">Finished frame</option><option value="1">Without ink</option><option value="2">Ink lines only</option>
+        <option value="3">Surface normals</option><option value="4">Depth</option><option value="5">Cloud light field</option>
+      </select>
+    </div>
+    <div class="row">
+      <button id="play" aria-pressed="false">Pause</button>
+      <button id="sound" aria-pressed="false">Wind sound</button>
+      <button id="toggle" aria-expanded="true" aria-controls="panel">Controls</button>
+      <button id="hide" title="Press H or double-click to bring the controls back">Hide</button>
+    </div>
+  </div>
+</div>
+<div id="load" role="status"><p id="loadt">Raising the hill</p><i><b id="loadb"></b></i></div>
