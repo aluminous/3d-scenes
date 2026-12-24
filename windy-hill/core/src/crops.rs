@@ -70,8 +70,8 @@ const RINGS: [Ring; FIELDS] = [
     ring(Weed, 0, 4., [0., 17.], [1., 1.], 1, 190),
 ];
 
-/// Far grass can go on over the border of the detailed ground, this far from the middle. For that the shader has to know how high the
-/// land lies there: on a grid with so many cells along its side. `sow_grass.wgsl` has the same numbers.
+/// Grass can go on over the border of the detailed ground, this far from the middle. For that the shader has to know how high the land
+/// lies there: on a grid with so many cells along its side. `sow_grass.wgsl` has the same numbers.
 const WIDE: f64 = 624.;
 const CELLS: usize = 156;
 
@@ -95,11 +95,11 @@ pub fn fields() -> [f64; CROPS] {
 }
 
 impl Ring {
-    /// How far from the middle of the land it may grow, if at all. `wide`: far grass goes on over the open country. The last ring is
-    /// there for nothing else.
+    /// How far from the middle of the land it may grow, if at all. `wide`: grass goes on over the open country. The last ring is there
+    /// for nothing else.
     fn border(&self, wide: bool) -> Option<f64> {
         match (self.crop, self.level) {
-            (Grass, 3..) if wide => Some(WIDE),
+            (Grass, _) if wide => Some(WIDE),
             (Grass, 5) => None,
             _ => Some(HALF),
         }
@@ -265,7 +265,7 @@ impl Crops {
         }
     }
 
-    /// Picks what may be seen from here. With `extras`, far grass goes on up to where the fields begin.
+    /// Picks what may be seen from here. With `extras`, grass goes on up to where the fields begin.
     pub fn sow(
         &mut self,
         gpu: &Gpu,
