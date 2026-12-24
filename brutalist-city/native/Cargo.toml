@@ -1,0 +1,13 @@
+[package]
+name = "native"
+version = "0.1.0"
+edition = "2024"
+description = "Draws the city without a window: pictures to compare, numbers to compare, and timing."
+publish = false
+
+[dependencies]
+brutalist-city = { path = "../core" }
+bytemuck = "1"
+pollster = "0.4"
+png = "0.18"
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan"] }

@@ -1,0 +1,11 @@
+[package]
+name = "brutalist-city"
+version = "0.1.0"
+edition = "2024"
+description = "Endless brutalist city: what stands there, what moves there and how it is drawn. No browser, no window, no clock of its own."
+publish = false
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+glam = { version = "0.34", default-features = false, features = ["std", "f64"] }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
