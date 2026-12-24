@@ -34,6 +34,14 @@ const REWIND: f64 = 1800.0;
 
 /// How much further ahead the camera looks in a tall window, as a share of its distance.
 const AHEAD: f64 = 0.2;
+/// How many metres further right it looks there. Otherwise the edges would cut the towers of some places off.
+fn aside(place: PlaceId) -> f64 {
+    match place {
+        PlaceId::Harbour => -300.0,
+        PlaceId::Hills => 90.0,
+        _ => 0.0,
+    }
+}
 
 /// Settings that decide which city there is.
 type Choice = (PlaceId, f64);
@@ -174,9 +182,10 @@ impl Wallpaper {
         let mut view = views[number].clone();
         if number == 0 {
             // a tall picture shows much of the water before most places: look further ahead
-            let ahead = view.dist * AHEAD * self.tall;
-            view.target[0] -= view.az.sin() * ahead;
-            view.target[2] -= view.az.cos() * ahead;
+            let [ahead, right] = [view.dist * AHEAD, aside(self.choice.0)].map(|v| v * self.tall);
+            let (sin, cos) = view.az.sin_cos();
+            view.target[0] += right * cos - ahead * sin;
+            view.target[2] -= right * sin + ahead * cos;
         }
         view
     }

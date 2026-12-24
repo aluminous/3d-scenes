@@ -2,12 +2,12 @@
 
 The page in `src/` stays as the reference; the Rust version lives beside it. What is where, and how to build it, is in `README.md`.
 
-**Done except for the last checks**: the click-through of the final web page, and people who cross the canals' brick junctions without looking (being repaired). Nothing is blocked. What could not be checked here: no real graphics card and no phone, so the speed there is unknown.
+**Done; nothing is blocked.** What could not be checked here: there is no graphics card and no phone, so the speed there is unknown, and no Safari or Firefox.
 
 ## How close it is
 
 - **Picture**: 41 pictures of all places, looks and lights at 1280 x 800, both versions with the same software driver. On average the port differs by 0.19 of 255, at most by 0.47. The gaps that remain: tree shadows seen from high above have simpler outlines, flecks in falling water lie a little differently, and some trees in the middle distance are finer than in the original. The improvements below came in after this comparison.
-- **Speed**: for ten views the port needs 64 % of the processor time of the original. Before the optimization it needed 94 %. The improvements below cost nothing on top.
+- **Speed**: for ten views the port needs 64 % of the processor time of the original. Before the optimization it needed 94 %. The improvements below cost 1 % on top.
 - **Numbers**: the generators of both versions give the same city to the last digit, in all six places.
 
 | Processor time for one frame, in ms | Original | Port |
@@ -24,6 +24,15 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 | Canals at night | 2,668 | 1,844 |
 | **All ten** | **31,186** | **19,876** |
 
+- **Memory** of the wallpaper with the settings for phones, river city on a screen of 1080 x 2400: 308 MB on the graphics side, about 280 where the chip keeps the samples to itself, and 32 to 74 MB beside it; while a city is laid, up to 291 MB for a moment.
+
+## Checked
+
+- Traffic, for two simulated hours in each of the 30 cities that the wallpaper offers: nobody waits longer than about three minutes, and at the end vehicles drive 2 % slower than in the first minute.
+- A million frames with random settings, window sizes, hours, pauses and odd numbers, on a device that checks every call: no complaint, and memory does not grow.
+- The web page in Chromium with a graphics driver in software: every look, light, view, key and link, mouse and fingers, a narrow window, a new city, and what a browser without WebGPU gets.
+- Every view of the first city of each place in both looks, by eye.
+
 ## Done
 
 - The generator, the renderer, the web page (browsers without WebGPU get the original), the wallpaper calls with home screen position and tilt, thumbnail and settings.
@@ -35,19 +44,20 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 
 - **Traffic** got stuck for good in one of the cities (islands 3) after 10 to 20 minutes: two vehicles that turned left met inside a junction. Now traffic flows for hours in all cities that the wallpaper offers.
 - **Vehicles** hopped when changing lanes, at the start of turns and on the harbour's ring road, brake lights flashed for a moment, and lanes drove through each other where wide roads end.
-- **People** walked through walls, over water, on roads and inside parapets, blinked, and jumped at the ends of bridges.
+- **People** walked through walls, over water, on roads and inside parapets, blinked, and jumped at the ends of bridges. Along the canals they crossed streets without looking, and vehicles drove through them: 302 times in a quarter of an hour in the first canal city, now 10.
 - **Bridges**: pavements hung beside the deck, light strips lay across the roads along the bank, cables of the cable-stayed bridges ended far beyond the bridge.
 - **Trees** stood on roads, in houses and in the car park; cable cars drove through treetops and, in most hill cities, through roofs.
 - **Boats and ships** sailed over land and through piers, lighthouses and yachts.
 - **Ground**: a mountain road ran in a slot up to 55 m deep, sheets of card stood on roads in the paper look, the waterfront of the canals had holes, the river city's railway ran through the stadium with 33 of 80 numbers.
 - **Flicker**: at the foot of terraced houses, on flat roofs and on market stalls.
 - **Hanging in the air or sunk**: chimneys, lighthouses, lamps, bus shelters, balcony walls.
+- **Views**: the harbour's station and some town halls hid behind the houses in front of them.
 - **Renderer**: shadows of the old look after a change, blots, a blurred first frame, stuck keys, memory of old cities that was not given back.
 
 ## Held off, with the trade-off
 
-- **Canals: people on the brick lanes cross junctions without looking**, and turning vehicles drive through them, up to 14 times a minute at a busy one. The most visible fault left. About 60 lines in each version, and all people would walk elsewhere.
-- **Hills: a pavement lies 1 to 2 m above the expressway** at one spot, and vehicles run through people's legs. The footways would have to know the expressway.
+- **Canals: vehicles that turn left still touch a few people** at the corners of narrow bridges, 10 to 27 times in a quarter of an hour in the whole old town. They would have to turn in a wider bow.
+- **Hills: some people walk into the stone walls of the expressway's tunnels**, 7 to 46 m of path in half of the cities. It is dark there, and tunnels would need a rule of their own.
 - **River: some promenade trees stand beside their strip of grass.** A repair is tested, but it moves 1,557 trees and sends the "Street life" view to another café.
 - **Trees round churches stand along the map's axes**, so slanted churches have few. A repair changes the random draws and with them much of the canal city.
 - **Canals: front steps of houses reach into the pavement**, and people walk through them. The houses would have to change.

@@ -15,7 +15,8 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 a
 
     web/build.sh OUT                          the web page as static files; serve them over http
     sh build.sh                               the original as one file, index.html
-    cargo test -p tabletop-city               the renderer on a device that only checks what it is told
+    cargo test -p tabletop-city               the renderer on a device that only checks what it is told; with
+                                              `-- --include-ignored` also 100,000 frames of random changes
     cargo run --release -p native -- OUT a:place=hills,style=1,light=night b:view=street
                                               pictures without a window; the keys are in native/src/main.rs
     cargo run --release -p native --bin wallpaper -- OUT.png hour=20 page=0.2

@@ -266,8 +266,13 @@ pub fn clear_views(city: &mut City, cx: &Ctx) {
     step!("clearViews");
     let obstacles = Obstacles::new(cx, &city.tops, &city.trees);
     for (name, v) in &mut city.views {
-        // among the towers downtown much is in the way close to the target
-        let from = if name == "downtown" { v.dist * 0.5 } else { (v.dist * 0.3).min(90.0) };
+        let from = match &name[..] {
+            // among the towers downtown much is in the way close to the target
+            "downtown" => v.dist * 0.5,
+            // houses stand close to these
+            "station" | "dome" => 30.0,
+            _ => (v.dist * 0.3).min(90.0),
+        };
         if obstacles.hiding(v, v.az, v.el, from) < 3.0 {
             continue;
         }

@@ -98,8 +98,10 @@ fn aside(group: usize, off: f32, line: &Line) -> f64 {
     (line.half as f64 - more).max(0.0) * off as f64
 }
 /// The direction in which somebody goes on along a line that a gate leads to: away from the end of the line, or where
-/// it takes the smaller turn. `along` tells how well the course so far agrees with the direction of the line.
-fn onwards(there: &Line, gate: &Gate, along: f64, rng: &mut Rng) -> i8 {
+/// it takes the smaller turn, or away from a street right beside. `along` tells how well the course so far agrees with
+/// the direction of the line.
+fn onwards(there: &Line, gates: &[Gate], gate: &Gate, along: f64, rng: &mut Rng) -> i8 {
+    let street = gates.iter().find(|g| g.p > 1.0 && (g.s - gate.ts).abs() < 1.0);
     let forth = if !there.closed && gate.ts < 0.5 {
         true
     } else if !there.closed && gate.ts > there.len as f64 - 0.5 {
@@ -107,7 +109,7 @@ fn onwards(there: &Line, gate: &Gate, along: f64, rng: &mut Rng) -> i8 {
     } else if along.abs() > 0.35 {
         along > 0.0
     } else {
-        rng.chance(0.5)
+        street.map_or_else(|| rng.chance(0.5), |g| g.s < gate.ts)
     };
     if forth {
         1
@@ -274,7 +276,7 @@ impl Walker {
             let d = town.net.zebras[z].d;
             let straight = -gate.side * (d[0] * h[0] + d[1] * h[1]) * self.dir as f64;
             if straight > 0.5 {
-                0.52
+                gate.p.max(0.52)
             } else if straight > -0.4 {
                 0.27
             } else {
@@ -298,7 +300,7 @@ impl Walker {
             None => course(from, wide(middle.p)).unwrap_or(wide(start.h).map(|h| h * self.dir as f64)),
         };
         let [hx, hz] = wide(middle.h);
-        let dir = onwards(there, gate, hx * cx + hz * cz, town.rng);
+        let dir = onwards(there, &town.ways.w[gate.to].gates, gate, hx * cx + hz * cz, town.rng);
         let end = wide(there.spot(gate.ts, dir as f64 * aside(self.group, self.off, there), &mut 0).p);
         let (kerb, far) = match zebra {
             Some(q) => {
@@ -310,8 +312,7 @@ impl Walker {
                 let more = if on_road(here) { 0.0 } else { town.rng.next() * 1.5 };
                 let (before, beyond) = (back(here) + more, back(there));
                 let (x, z) = (q.x - cz * lat, q.z + cx * lat);
-                // bridges come down to the road
-                let height = |line: &Line, y: f64| if line.kind == WalkKind::Deck { q.y + 0.05 } else { y };
+                let height = |line: &Line, y: f64| if on_road(line) { q.y + 0.05 } else { y };
                 (
                     [x - cx * before, height(here, from[1]), z - cz * before],
                     [x + cx * beyond, height(there, end[1]), z + cz * beyond],

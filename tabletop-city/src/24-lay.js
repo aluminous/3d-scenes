@@ -282,7 +282,7 @@ function clearViews(city, C) {
     } return n;
   };
   for (const [k, v] of Object.entries(city.views)) {
-    const from = k === 'downtown' ? v.dist * 0.5 : Math.min(90, v.dist * 0.3); if (hidden(v, v.az, v.el, from) < 3) continue; let best = null; for (const e of [0, 0.14, 0.3, 0.5]) for (const t of [0, 0.3, 0.6, 0.9, 1.2, 1.6, 2, 2.5, Math.PI]) for (const q of [1, -1]) { const az = v.az + t * q, el = Math.min(1.3, v.el + e), n = hidden(v, az, el, from) + t * 1.4 + e * 9; if (!best || n < best.n - 1e-6) best = { n, az, el }; }
+    const from = k === 'downtown' ? v.dist * 0.5 : k === 'station' || k === 'dome' ? 30 : Math.min(90, v.dist * 0.3); if (hidden(v, v.az, v.el, from) < 3) continue; let best = null; for (const e of [0, 0.14, 0.3, 0.5]) for (const t of [0, 0.3, 0.6, 0.9, 1.2, 1.6, 2, 2.5, Math.PI]) for (const q of [1, -1]) { const az = v.az + t * q, el = Math.min(1.3, v.el + e), n = hidden(v, az, el, from) + t * 1.4 + e * 9; if (!best || n < best.n - 1e-6) best = { n, az, el }; }
     v.was = [v.az, v.el]; v.az = Math.atan2(Math.sin(best.az), Math.cos(best.az)); v.el = best.el;
   }
 }

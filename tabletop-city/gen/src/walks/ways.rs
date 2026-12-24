@@ -26,7 +26,7 @@ pub struct Gate {
     /// number of the zebra crossing
     pub z: Option<usize>,
     pub side: f64,
-    /// how likely people are to take it
+    /// how likely people are to take it; more than 1 if they would walk over a street otherwise
     pub p: f64,
     pub id: usize,
     /// number of the gate that leads back
@@ -70,12 +70,14 @@ pub struct Ways {
     roads: Roads,
 }
 
-/// The pieces of all listed streets.
+/// The pieces of all listed streets, or of the expressways.
 #[derive(Clone, Debug, Default)]
 struct Roads {
     /// from where to where, and half the width
     pieces: Vec<(P3, P3, f64)>,
     cells: Cells,
+    /// what lies less than this above or below them is in their way
+    room: f64,
 }
 
 /// A piece of a line on the plan with `by` metres around it.
@@ -94,15 +96,18 @@ fn mix3(a: P3, b: P3, t: f64) -> P3 {
 
 impl Roads {
     fn new(streets: &[Street]) -> Self {
-        let pieces: Vec<_> = streets.iter().flat_map(|s| s.p.windows(2).map(|p| (p[0], p[1], s.w))).collect();
+        Self::of(streets.iter().map(|s| (&s.p[..], s.w)), 2.6)
+    }
+    fn of<'a>(lines: impl Iterator<Item = (&'a [P3], f64)>, room: f64) -> Self {
+        let pieces: Vec<_> = lines.flat_map(|(line, w)| line.windows(2).map(move |p| (p[0], p[1], w))).collect();
         let bounds: Vec<_> = pieces.iter().map(|&(a, b, w)| around(a, b, w + 1.0)).collect();
-        Self { pieces, cells: Cells::new(SIDE, &bounds) }
+        Self { pieces, cells: Cells::new(SIDE, &bounds), room }
     }
     fn cover(&self, x: f64, y: f64, z: f64) -> bool {
         self.cells.at(x, z).any(|i| {
             let (a, b, w) = self.pieces[i];
             let (d, t) = beside(x, z, a, b);
-            d < w + 0.2 && (lerp(a[1], b[1], t) - y).abs() < 2.6
+            d < w + 0.2 && (lerp(a[1], b[1], t) - y).abs() < self.room
         })
     }
 }
@@ -232,19 +237,27 @@ struct Link {
 pub fn walk_net(city: &City, net: &mut RoadNet, roofs: &Roofs) -> Ways {
     step!("walkNet", Ways::default());
     let roads = Roads::new(&city.streets);
+    // lorries pass below people on a bridge over an expressway, and nobody walks through its deck
+    let express = Roads::of(city.highways.iter().map(|h| (&h.path.p[..], 12.5)), 4.5);
     let mut lines = Vec::new();
     for walk in city.walks.iter().chain(&bridge_sides(&city.streets)) {
         if walk.p.len() < 2 || radius(walk.p[0][0], walk.p[0][2]) > REACH + 250.0 {
             continue;
         }
         let strict = matches!(walk.kind, WalkKind::Quay | WalkKind::Park | WalkKind::Plaza | WalkKind::Link);
-        let blocked =
-            |[x, y, z]: P3| roofs.built(x, y, z) || (strict && (roads.cover(x, y, z) || roofs.wet_at(x, y, z)));
+        let blocked = |[x, y, z]: P3| {
+            roofs.built(x, y, z)
+                || express.cover(x, y, z)
+                || (strict && (roads.cover(x, y, z) || roofs.wet_at(x, y, z)))
+        };
         lines.extend(free_parts(walk, blocked).into_iter().map(WayLine::new));
     }
     let mut ways = Ways::with(lines, Vec::new(), roads);
     let mut links = ways.over_zebras(net);
-    links.extend(ways.at_ends(roofs));
+    let over_streets = ways.over_streets(net);
+    let at_ends = ways.at_ends(roofs, &over_streets);
+    links.extend(over_streets);
+    links.extend(at_ends);
     links.extend(ways.where_crossing());
     ways.open(&links);
     ways
@@ -262,12 +275,12 @@ impl Ways {
     }
     /// The closest line less than `max` metres away (9 at most) and at about this height; `skip` leaves one out.
     pub fn nearest(&self, p: P3, max: f64, skip: Option<usize>) -> Option<NearWay> {
-        let [x, y, z] = p;
+        self.nearest_of(p, max, |id| Some(id) != skip)
+    }
+    /// The same, but only of the lines that fit.
+    fn nearest_of(&self, [x, y, z]: P3, max: f64, fits: impl Fn(usize) -> bool) -> Option<NearWay> {
         let mut best: Option<NearWay> = None;
-        for (id, i) in self.cells.at(x, z).map(|k| self.pieces[k]) {
-            if Some(id) == skip {
-                continue;
-            }
+        for (id, i) in self.cells.at(x, z).map(|k| self.pieces[k]).filter(|&(id, _)| fits(id)) {
             let w = &self.w[id];
             let (a, b) = (w.p[i - 1], w.p[i]);
             let (d, t) = beside(x, z, a, b);
@@ -315,8 +328,28 @@ impl Ways {
         }
         links
     }
-    /// From the ends of open lines to the nearest line, where nothing stands between.
-    fn at_ends(&self, roofs: &Roofs) -> Vec<Link> {
+    /// Lanes that run across a street beside a zebra crossing, or end in the middle of the street: there everybody turns
+    /// aside to the crossing.
+    fn over_streets(&self, net: &RoadNet) -> Vec<Link> {
+        let lane = |id: usize| self.w[id].kind == WalkKind::Lane && !self.w[id].closed;
+        let mut links = Vec::new();
+        for (i, z) in net.zebras.iter().enumerate().filter(|(_, z)| z.open) {
+            // on the lane, which passes between crossing and junction, just before it meets the lines along the sides of
+            // a bridge
+            let end = |k: f64| {
+                let across = k * z.half * 0.7;
+                let p = [z.x - z.o[0] * 4.5 + z.d[0] * across, z.y, z.z - z.o[1] * 4.5 + z.d[1] * across];
+                self.nearest_of(p, 1.5, lane)
+            };
+            if let Some((a, b)) = end(-1.0).zip(end(1.0)) {
+                links.push(Link { ends: [(a.w, a.s), (b.w, b.s)], zebra: Some(i), side: -1.0, p: 9.0 });
+            }
+        }
+        links
+    }
+    /// From the ends of open lines to the nearest line, where nothing stands between. Ends in the middle of a street,
+    /// close to one of these ways over it, are left alone.
+    fn at_ends(&self, roofs: &Roofs, over_streets: &[Link]) -> Vec<Link> {
         let clear = |a: P3, b: P3| {
             let l = hyp(a, b);
             let mut d = 0.8;
@@ -329,10 +362,12 @@ impl Ways {
             }
             true
         };
+        let on_street =
+            |id: usize, s: f64| over_streets.iter().flat_map(|l| l.ends).any(|(w, t)| w == id && (t - s).abs() < 8.0);
         let mut links = Vec::new();
         for (id, w) in self.w.iter().enumerate().filter(|(_, w)| !w.closed) {
             for (p, s) in [(w.p[0], 0.0), (w.p[w.p.len() - 1], w.len)] {
-                let Some(b) = self.nearest(p, 9.0, Some(id)) else { continue };
+                let Some(b) = self.nearest(p, 9.0, Some(id)).filter(|_| !on_street(id, s)) else { continue };
                 let easy = matches!(w.kind, WalkKind::Lane | WalkKind::Deck) || self.w[b.w].kind == WalkKind::Lane;
                 if easy || clear(p, [b.x, b.y, b.z]) {
                     links.push(Link { ends: [(id, s), (b.w, b.s)], zebra: None, side: 1.0, p: 0.8 });
