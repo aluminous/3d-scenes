@@ -15,8 +15,8 @@ CASES.harbour_waterside = (city, C) => {
 };
 CASES.harbour_spans = (city, C, out) => {
   islandCase(C); const line = lifted([[-1300, 300, 13], [-600, 120, 30], [100, -60, 38], [1200, -400, 15]], 0, 14), level = lifted([[-900, -1100, 60], [900, -900, 60]], 0, 12);
-  const list = [suspend(city, C, line, 420, 1500), suspend(city, C, level, 200, 1100, 82, 7.4), stayed(city, C, line, 300, 1300), stayed(city, C, level, 150, 1000, 236)];
-  out.say('spans', list.map(s => [s.c, s.dir, Array.from({ length: 500 }, (_, i) => !!s.skip([0, 0, 0], i * 5))]));
+  const list = [suspend(city, C, line, 420, 1500), suspend(city, C, level, 200, 1100), stayed(city, C, line, 300, 1300), stayed(city, C, level, 150, 1000, 236)];
+  out.say('spans', list.map(s => [s.c, Array.from({ length: 500 }, (_, i) => !!s.skip([0, 0, 0], i * 5))]));
 };
 CASES.harbour_port = (city, C) => {
   const f = axes([772, 660], unit([772, 660], [676, -60])); containerPort(city, C, f, 726);

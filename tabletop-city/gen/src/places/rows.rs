@@ -62,9 +62,9 @@ const DUTCH: &[Rgb] = &[
 /// Height of a floor.
 const FLOOR: f64 = 3.3;
 
-/// Rows of narrow houses along the edges of a block; `concave` tells that its outline is. Returns their number.
-pub fn row_houses(city: &mut City, cx: &Ctx, p: &[P2], concave: bool, gf: Slope, o: Rows) -> usize {
-    step!("rowHouses", 0);
+/// Rows of narrow houses along the edges of a block; `concave` tells that its outline is.
+pub fn row_houses(city: &mut City, cx: &Ctx, p: &[P2], concave: bool, gf: Slope, o: Rows) {
+    step!("rowHouses");
     let inside = if concave { inside_any } else { inside_poly };
     let ([w0, w1], [d0, d1]) = (o.w, o.d);
     let mut done: Vec<Vec<P2>> = Vec::new();
@@ -98,7 +98,6 @@ pub fn row_houses(city: &mut City, cx: &Ctx, p: &[P2], concave: bool, gf: Slope,
             done.push(house.plan);
         }
     }
-    done.len()
 }
 
 /// A house of a row.

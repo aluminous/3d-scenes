@@ -4,7 +4,10 @@ use serde_json::json;
 
 use super::*;
 use crate::landmarks::{landmark, Plot};
+use crate::places::cableway::cableway;
 use crate::places::hills::*;
+use crate::places::rows::{row_houses, Rows};
+use crate::places::tunnels::tunnels;
 use crate::places::{bump, lifted};
 use crate::prelude::*;
 
@@ -67,7 +70,7 @@ fn hills(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
     }
 }
 
-fn tunnel_ends(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
+fn tunnel_ends(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
     cx.place = Rc::new(Mounds(Facts::default()));
     let road = [
         [-1200.0, 380.0, 12.0],
@@ -90,11 +93,11 @@ fn tunnel_ends(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
     ];
     cx.road = Some(Rc::new(lifted(&road, 12.0)));
     cx.track = Some(Rc::new(Path::smooth(&track.map(|p| up(p, 11.0)), true, 12.0)));
-    let mouths = [tunnels(city, cx, Way::Road, 27.0, 9.4), tunnels(city, cx, Way::Track, 11.6, 8.8)];
-    out.say("case/mouths", mouths);
+    tunnels(city, cx, Way::Road, 27.0, 9.4);
+    tunnels(city, cx, Way::Track, 11.6, 8.8);
 }
 
-fn rows(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
+fn rows(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
     let mut r = Rng::new(4.0);
     let usual = Rows::default();
     let looks = [
@@ -112,7 +115,6 @@ fn rows(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
             ..usual
         },
     ];
-    let mut n = Vec::new();
     for i in 0..30 {
         let c = [r.range(-900.0, 900.0), r.range(-900.0, 900.0)];
         let concave = i % 4 == 3;
@@ -125,9 +127,8 @@ fn rows(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
         let (gx, gz) = (r.range(-0.2, 0.2), r.range(-0.2, 0.2));
         let slope = |x: f64, z: f64| 20.0 + (x - c[0]) * gx + (z - c[1]) * gz;
         let gf: Slope = if i % 2 == 1 { &slope } else { &|_, _| 0.0 };
-        n.push(row_houses(city, cx, &p, concave, gf, looks[i % 5]));
+        row_houses(city, cx, &p, concave, gf, looks[i % 5]);
     }
-    out.say("case/count", n);
 }
 
 fn cable_car(city: &mut City, cx: &mut Ctx, out: &mut Dump) {

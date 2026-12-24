@@ -102,12 +102,13 @@ impl Builder {
     }
     /// Goes to the square that holds this spot.
     pub fn at(&mut self, x: f64, z: f64) -> &mut Self {
-        let k =
-            if self.size > 0.0 { [to_i32((x / self.size).floor()), to_i32((z / self.size).floor())] } else { [0, 0] };
-        self.cur = *self.at.entry(k).or_insert_with(|| {
-            self.chunks.push((k, Buf::default()));
-            self.chunks.len() - 1
-        });
+        let k = if self.size > 0.0 { [x, z].map(|v| to_i32((v / self.size).floor())) } else { [0, 0] };
+        if self.chunks.get(self.cur).is_none_or(|c| c.0 != k) {
+            self.cur = *self.at.entry(k).or_insert_with(|| {
+                self.chunks.push((k, Buf::default()));
+                self.chunks.len() - 1
+            });
+        }
         let yo = self.yo;
         self.buf().yo = yo;
         self
@@ -302,14 +303,14 @@ impl Builder {
     pub fn lathe_with(&mut self, c: P2, prof: &[P2], n: usize, m: &Mat, sx: f64, sz: f64, rot: f64) {
         let b = self.buf();
         let (i0, k) = (b.n(), prof.len());
+        let turn = |i: usize| rot + i as f64 / n as f64 * TAU;
+        let round: Vec<P2> = (0..=n).map(|i| [cos(turn(i)), sin(turn(i))]).collect();
         for j in 0..k {
             let (p0, p1) = (prof[j.saturating_sub(1)], prof[(j + 1).min(k - 1)]);
             let (nr, ny) = (p1[1] - p0[1], -(p1[0] - p0[0]));
             let l = or1(hypot(nr, ny));
             let (nr, ny) = (nr / l, ny / l);
-            for i in 0..=n {
-                let a = rot + i as f64 / n as f64 * TAU;
-                let (co, si) = (cos(a), sin(a));
+            for (i, &[co, si]) in round.iter().enumerate() {
                 let q = [nr * co / sx, ny, nr * si / sz];
                 let nl = or1(hypot3(q[0], q[1], q[2]));
                 b.v(
@@ -335,14 +336,15 @@ impl Builder {
     }
     pub fn sweep_part(&mut self, path: &Path, prof: &[P2], m: &Mat, from: usize, to: usize) {
         let b = self.buf();
+        let sides: Vec<P2> = (from..=to).map(|i| path.side(i)).collect();
         for k in 0..prof.len() {
             let (p, q) = (prof[k], prof[(k + 1) % prof.len()]);
             let (du, dv) = (q[0] - p[0], q[1] - p[1]);
             let l = hypot(du, dv);
             let (ns, ny) = (dv / l, -du / l);
             let i0 = b.n();
-            for i in from..=to {
-                let (c, s) = (path.p[i], path.side(i));
+            for (i, s) in (from..).zip(&sides) {
+                let c = path.p[i];
                 for (e, u) in [(p, 0.0), (q, l / 4.0)] {
                     b.v(
                         [c[0] + s[0] * e[0], c[1] + e[1], c[2] + s[1] * e[0]],

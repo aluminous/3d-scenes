@@ -45,8 +45,6 @@ struct Frame {
     drift: f32,
     // 1 when the camera stands in the street
     close: f32,
-    // how far away walls still show depth
-    relief_reach: f32,
     sea: f32,
     has_shore: u32,
     // 0 the finished picture, 1 colours, 2 relief, 3 reflectivity

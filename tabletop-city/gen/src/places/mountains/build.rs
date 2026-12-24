@@ -4,9 +4,12 @@ use super::relief::{SHELF, SPRING, SUMMIT};
 use super::*;
 use crate::landmarks::{expressway, railway, station, Bridge};
 use crate::lay::{join_bridge, Join};
-use crate::places::harbour::{marina, stayed};
-use crate::places::hills::{cableway, row_houses, tunnels, Rows};
+use crate::places::cableway::cableway;
 use crate::places::islands::beach_life;
+use crate::places::rows::{row_houses, Rows};
+use crate::places::spans::stayed;
+use crate::places::tunnels::tunnels;
+use crate::places::waterside::marina;
 
 /// Colours of the old town: walls and roofs.
 const ALPINE: &[Rgb] = &[
@@ -90,7 +93,7 @@ impl Mountains {
     pub fn motorway(&self, city: &mut City, cx: &Ctx) {
         let Some(road) = &cx.road else { return };
         let ends = [along(road, -545.0, -945.0), along(road, 420.0, -905.0)];
-        let span = stayed(city, cx, road, ends[0], ends[1], 236.0, 13.4);
+        let span = stayed(city, road, ends[0], ends[1], 236.0);
         expressway(city, cx, road, &span.skip);
         city.view("bridge", "Valley bridge", [span.c[0], 118.0, span.c[2]], 0.5, 0.2, 760.0);
     }

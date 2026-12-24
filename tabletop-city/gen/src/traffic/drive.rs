@@ -45,6 +45,7 @@ impl Traffic {
         for c in 0..self.vehicles.len() {
             self.drive(net, c);
         }
+        self.leave_crossings();
     }
     fn drive(&mut self, net: &RoadNet, c: usize) {
         let (me, driver) = (&self.vehicles[c], &self.drivers[c]);
@@ -66,12 +67,11 @@ impl Traffic {
         if self.vehicles[c].kind == BUS {
             self.call_at_stop(track.stop as f64, c, &here, &mut view);
         }
-        let (m, v) = self.follow(c, &here, &view);
+        let v = self.follow(c, &here, &view);
         self.queue(net, c, &here, &view, v);
         if (c + self.ticks).is_multiple_of(16) {
             self.overtake(net, c, &here, &view, limit);
         }
-        self.leave_crossings(c, m);
         self.go_on(net, c);
         self.vehicles[c].blink = self.blinker(net, c);
     }
@@ -190,9 +190,8 @@ impl Traffic {
         }
     }
 
-    /// Speeds up as long as the road is clear, less what is needed to keep a safe distance. Returns how far the vehicle
-    /// goes, and its new speed.
-    fn follow(&mut self, c: usize, here: &Here, view: &View) -> (f64, f64) {
+    /// Speeds up as long as the road is clear, less what is needed to keep a safe distance. Returns the new speed.
+    fn follow(&mut self, c: usize, here: &Here, view: &View) -> f64 {
         let (v, gap, driver) = (here.v, view.gap, &mut self.drivers[c]);
         let pull = driver.pull as f64;
         let mut a = if v > view.limit {
@@ -224,7 +223,7 @@ impl Traffic {
         me.v = e as f32;
         me.s = (here.x + m) as f32;
         me.brake = a < -0.7 || (e < 0.4 && gap < 6.0);
-        (m, e)
+        e
     }
 
     /// Counts how long the first vehicle on a track has been waiting.
@@ -280,9 +279,10 @@ impl Traffic {
         if !track.lane || !held_up || !settled {
             return;
         }
+        let s = me.s as f64;
         for (u, side) in [(track.left, 1.0), (track.right, -1.0)] {
             let Some(u) = u.get() else { continue };
-            let y = x * net.tracks[u].len as f64 / track.len as f64;
+            let y = net.beside(t, s, u);
             let (behind, ahead) = self.around(u, y);
             let before = ahead.get().map_or(1e9, |o| self.vehicles[o].rear() - y);
             let after = behind.get().map_or(1e9, |o| y - l - self.vehicles[o].s as f64);

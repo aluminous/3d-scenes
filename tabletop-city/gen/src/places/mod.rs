@@ -1,10 +1,16 @@
-//! The places other than the river city.
+//! The places other than the river city: a module for each, and what several of them build.
 
 pub mod canals;
 pub mod harbour;
 pub mod hills;
 pub mod islands;
 pub mod mountains;
+
+pub mod cableway;
+pub mod rows;
+pub mod spans;
+pub mod tunnels;
+pub mod waterside;
 
 use crate::prelude::*;
 

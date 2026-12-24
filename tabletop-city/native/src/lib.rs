@@ -1,6 +1,7 @@
 //! A graphics device without a window, and pictures from it.
 
-use tabletop_city::gpu::{Gpu, Timer};
+use tabletop_city::gpu::Gpu;
+use tabletop_city::timer::Timer;
 use wgpu::*;
 
 pub const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;

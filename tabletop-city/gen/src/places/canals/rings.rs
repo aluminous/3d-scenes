@@ -7,7 +7,7 @@ use crate::places::islands::LOT;
 use crate::prelude::*;
 
 /// Brick of the walls along the water.
-pub fn brick() -> Mat {
+pub fn quay_brick() -> Mat {
     mat(layer::STONE, [164.0, 120.0, 100.0]).seed(5.0).tone(238.0)
 }
 /// Brick paving behind them, and on the roads through the works.
@@ -33,12 +33,12 @@ fn harbour_wall(city: &mut City, x0: f64, x1: f64) {
     let n = round((x1 - x0).abs() / 12.0).max(1.0) as usize;
     let at = |i: usize| [lerp(x0, x1, i as f64 / n as f64), FRONT];
     for i in 0..n {
-        quay_wall(city, at(i), at(i + 1), [0.0, 1.0], 0.4, &brick());
+        quay_wall(city, at(i), at(i + 1), [0.0, 1.0], 0.4, &quay_brick());
     }
 }
 /// The end of a canal bank or of the ramparts at the harbour.
 fn end_wall(city: &mut City, x: f64, s: f64) {
-    quay_wall(city, [x, CENTRE[1]], [x, FRONT], [s, 0.0], 0.4, &brick());
+    quay_wall(city, [x, CENTRE[1]], [x, FRONT], [s, 0.0], 0.4, &quay_brick());
 }
 
 /// Two boats, or one that somebody lives in.
@@ -105,7 +105,7 @@ impl Town {
         self.square(city);
         self.bridges(city);
         for s in [-1.0, 1.0] {
-            let at = |i: usize| [CENTRE[0] + s * lerp(4.0, self.wall - 6.0, i as f64 / 39.0), 0.09, FRONT - 1.5];
+            let at = |i: usize| [CENTRE[0] + s * lerp(4.0, self.wall - 6.0, i as f64 / 39.0), 0.09, FRONT - 2.3];
             city.walk((0..40).map(at).collect(), 0.4, WalkKind::Lane, false);
         }
         self.main_streets(city, country);
@@ -130,7 +130,7 @@ impl Town {
             for q in cuts.windows(2) {
                 let h = (q[0] + q[1]) / 2.0;
                 let y = if mouths.iter().any(|[c, w]| (h - c).abs() < *w) { 0.05 } else { 0.4 };
-                quay_wall(city, on_arc(r, q[0]), on_arc(r, q[1]), [cos(m) * s, -sin(m) * s], y, &brick());
+                quay_wall(city, on_arc(r, q[0]), on_arc(r, q[1]), [cos(m) * s, -sin(m) * s], y, &quay_brick());
             }
             let inland = r - s * 13.0;
             let strip = orient(vec![on_arc(r, a), on_arc(r, b), on_arc(inland, b), on_arc(inland, a)]);
@@ -250,9 +250,10 @@ impl Town {
                     city.street(p, 4.4, Street { brick: true, deck: true, one, ..Street::default() });
                 }
                 if !end {
-                    let w = if main { WIDE } else { 4.4 } - 1.15;
+                    // inside the parapets
+                    let x = w / 2.0 - 1.25;
                     for s in [-1.0, 1.0] {
-                        city.walk(across(r - 3.7, r + CANAL + 3.7, a, w * s, 0.09), 0.25, WalkKind::Deck, false);
+                        city.walk(across(r - 3.7, r + CANAL + 3.7, a, x * s, 0.09), 0.25, WalkKind::Deck, false);
                     }
                 }
             }

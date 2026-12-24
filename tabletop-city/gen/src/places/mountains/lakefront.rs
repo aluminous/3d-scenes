@@ -14,9 +14,6 @@ mod paint {
     pub const COPPER: Mat = mat(layer::SEAM, pal::COPPER[1]).tone(248.0);
     pub const PANE: Mat = plain([54.0, 62.0, 72.0]).flag(flag::WARM).tone(130.0);
 }
-fn conservatory(tint: Rgb) -> Mat {
-    plain(tint).kind(kind::GLASSPANE).flag(flag::WARM).tone(220.0).seed(1.0)
-}
 
 /// A long front with a domed middle, corner towers and steep slate roofs. It faces the water.
 pub fn hotel(city: &mut City, cx: &Ctx, plot: &Plot) {
@@ -48,7 +45,7 @@ pub fn hotel(city: &mut City, cx: &Ctx, plot: &Plot) {
     let b = &mut city.b;
     great_dome(b, f.at(0.0, z + 2.5));
     let hall = f.rect(-half * 0.72, half * 0.72, z + 15.0, z + 24.0);
-    b.walls(&hall, 0.5, 5.2, &conservatory([120.0, 154.0, 166.0]));
+    b.walls(&hall, 0.5, 5.2, &window_glass([120.0, 154.0, 166.0], 220.0));
     b.prism(&grow(&hall, 0.8), 5.2, 5.9, &TRIM);
     let pond = f.at(0.0, z + 40.0);
     if inside_poly(plot.p, pond[0], pond[1]) {
@@ -120,7 +117,7 @@ pub fn saddle(city: &mut City, _: &Ctx, plot: &Plot) {
     const RINGS: usize = 7;
     let (c, o) = (plot.c, long_box(plot.p));
     let (f, long, deep) = (Axes::new(c, o.u), (o.w * 0.42).min(54.0), (o.d * 0.42).min(36.0));
-    let (glass, white) = (conservatory([112.0, 150.0, 168.0]), metal([240.0, 242.0, 243.0], 254.0));
+    let (glass, white) = (window_glass([112.0, 150.0, 168.0], 220.0), metal([240.0, 242.0, 243.0], 254.0));
     let timber = plain([184.0, 134.0, 86.0]).flag(flag::WARM).tone(240.0);
     let roof = mat(layer::SEAM, [214.0, 220.0, 222.0]).tone(253.0);
     // a spot of the roof: r from 0 in the middle to 1 at the rim, i of N steps round, d metres above it

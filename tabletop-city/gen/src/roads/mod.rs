@@ -183,59 +183,58 @@ pub enum Width {
 /// A line that vehicles run along: a lane, or a way through a junction. A way where vehicles may have to wait inside the
 /// junction is divided into two stages, each a track of its own.
 #[derive(Clone, Copy, Debug, Default)]
+#[repr(C, align(64))]
 pub struct Track {
-    /// its points in `RoadNet::points`, at equal distances
-    pub points: Span,
+    // What drivers ask for again and again comes first: it fits into 64 bytes, which are fetched from memory at once.
+    /// length and usual speed
     pub len: f32,
-    /// usual speed
     pub v: f32,
     /// it is a lane
     pub lane: bool,
+    /// vehicles have to ask before they enter this way
+    pub gate: bool,
+    /// number of the stage
+    pub stage: u8,
+    /// -1 left, 0 straight on, 1 right
+    pub turn: i8,
     /// the track that follows, where there is only one
     pub next: Id,
+    /// the lanes that a way connects, and its junction
+    pub from: Id,
+    pub to: Id,
+    pub junction: Id,
+    /// with which arms it has green: 0 for the main road, 1 for the side road; none without traffic lights
+    pub phase: Option<u8>,
+    /// ways with more go first
+    pub prio: f32,
+    /// others that come too close, in `RoadNet::conflicts`
+    pub conflicts: Span,
+    /// up to where it runs beside others from the same lane
+    pub fork: f32,
+    /// how far along a lane buses stop, 0 if they do not; set by `street::furnish`
+    pub stop: f32,
+    /// its points in `RoadNet::points`, at equal distances
+    pub points: Span,
 
-    // of lanes
-    /// the ways that leave it, in `RoadNet::outs`
+    /// cells of the zebra crossings on the way in and out, and where the first one lies behind
+    pub enter: Span,
+    pub exit: Span,
+    pub entered: f32,
+    /// the ways that leave a lane, in `RoadNet::outs`
     pub outs: Span,
-    /// neighbours in the same direction, and the distance to them
+    /// neighbours of a lane in the same direction, and the distance to them
     pub left: Id,
     pub right: Id,
     pub apart: f32,
     /// vehicles to the metre
     pub density: f32,
     pub width: Width,
-    /// it belongs to an expressway: it begins and ends far out in the haze, and vehicles go round and round
+    /// a lane of an expressway begins and ends far out in the haze, and vehicles go round and round on it
     pub expressway: bool,
     /// only lorries use it
     pub trucks: bool,
     /// it leads nowhere, so it stays empty
     pub dead: bool,
-    /// how far along it buses stop, 0 if they do not; set by `street::furnish`
-    pub stop: f32,
-
-    // of ways
-    pub junction: Id,
-    /// the lanes that it connects
-    pub from: Id,
-    pub to: Id,
-    /// -1 left, 0 straight on, 1 right
-    pub turn: i8,
-    /// number of the stage
-    pub stage: u8,
-    /// vehicles have to ask before they enter
-    pub gate: bool,
-    /// with which arms it has green: 0 for the main road, 1 for the side road
-    pub phase: Option<u8>,
-    /// those with more go first
-    pub prio: f32,
-    /// others that come too close, in `RoadNet::conflicts`
-    pub conflicts: Span,
-    /// up to where it runs beside others from the same lane
-    pub fork: f32,
-    /// cells of the zebra crossings on the way in and out, and where the first one lies behind
-    pub enter: Span,
-    pub exit: Span,
-    pub entered: f32,
 }
 /// A point of a track, and the direction there on the plan.
 #[derive(Clone, Copy, Debug)]

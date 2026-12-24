@@ -1,6 +1,6 @@
 //! How blocks and lots are filled with houses.
 
-use super::building;
+use super::{building, Detail};
 use crate::prelude::*;
 
 /// Fills a level block with houses: outline, centre, distance from the middle of the map.
@@ -8,21 +8,15 @@ pub fn fill_block(city: &mut City, cx: &Ctx, p: &[P2], c: P2, d: f64) {
     step!("fillBlock");
     let dens = cx.dens(c[0], c[1]);
     let front = cx.front(c[0], c[1]);
-    let lod = if d < 1750.0 {
-        0
-    } else if d < 2800.0 {
-        1
-    } else {
-        2
-    };
-    let inner = inset(p, if lod < 2 { 3.4 } else { 1.0 });
+    let detail = Detail::at(d);
+    let inner = inset(p, if detail == Detail::Rough { 1.0 } else { 3.4 });
     if inner.len() < 3 {
         return;
     }
     let rng = &mut city.rng;
-    let area = match lod {
-        2 => 3400.0,
-        1 => 1700.0,
+    let area = match detail {
+        Detail::Rough => 3400.0,
+        Detail::Plain => 1700.0,
         _ if dens > 0.55 => rng.range(1100.0, 2300.0),
         _ if dens > 0.28 => rng.range(620.0, 1300.0),
         _ => rng.range(420.0, 900.0),
@@ -33,11 +27,11 @@ pub fn fill_block(city: &mut City, cx: &Ctx, p: &[P2], c: P2, d: f64) {
         let c = centroid(lot);
         city.at(c);
         if d < 3400.0 && cx.blocked(lot, 2.0) {
-            if lod == 0 {
+            if detail == Detail::Full {
                 verge(city, cx, lot, c);
             }
         } else {
-            fill_lot(city, cx, lot, c, lod, front);
+            fill_lot(city, cx, lot, c, detail, front);
         }
     }
 }
@@ -55,7 +49,7 @@ fn verge(city: &mut City, cx: &Ctx, lot: &[P2], c: P2) {
     }
 }
 /// Fills one lot; `front` lowers houses near the shore.
-pub fn fill_lot(city: &mut City, cx: &Ctx, lot: &[P2], c: P2, lod: u8, front: f64) {
+pub fn fill_lot(city: &mut City, cx: &Ctx, lot: &[P2], c: P2, detail: Detail, front: f64) {
     step!("fillLot");
     let rng = &mut city.rng;
     let dens = clamp(cx.dens(c[0], c[1]) + rng.range(-0.08, 0.08), 0.0, 1.0);
@@ -65,10 +59,10 @@ pub fn fill_lot(city: &mut City, cx: &Ctx, lot: &[P2], c: P2, lod: u8, front: f6
     if rng.chance(0.045) && dens > 0.12 {
         h *= rng.range(1.35, 1.8);
     }
-    if lod == 0 && rng.chance(0.05) {
+    if detail == Detail::Full && rng.chance(0.05) {
         green(city, lot);
     } else {
-        building(city, lot, h.min(250.0), dens, lod);
+        building(city, lot, h.min(250.0), dens, detail);
     }
 }
 /// A lot that is left green.

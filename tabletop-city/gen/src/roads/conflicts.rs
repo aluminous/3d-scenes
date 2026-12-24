@@ -1,6 +1,5 @@
 //! Which ways through a junction come too close to each other, and where vehicles may wait inside it.
 
-use super::curves::SPACING;
 use super::junctions::along;
 use super::tracks::{Bead, Tracks};
 use super::turns::{Turn, Way};
@@ -251,18 +250,14 @@ fn mark(a: &[Bead], b: &[Bead], [lo, hi]: [P2; 2], on_a: &mut [bool], on_b: &mut
         if (0..2).any(|k| p[k] < lo[k] - GAP || p[k] > hi[k] + GAP) {
             continue;
         }
-        let mut i = 0;
-        while i < b.len() {
-            let (x, z) = (p[0] - b[i].p[0], p[1] - b[i].p[2]);
-            let far = x * x + z * z;
-            if far < GAP * GAP {
-                (*on, on_b[i], any) = (true, true, true);
-                i += 1;
-            } else {
-                // The distance changes by at most `SPACING` from one point to the next, so some need no look.
-                i += (((far.sqrt() - GAP) / SPACING) as usize).max(1);
-            }
+        // without a branch, as the processor can then compare several points at once
+        for (q, on_b) in b.iter().zip(&mut *on_b) {
+            let (x, z) = (p[0] - q.p[0], p[1] - q.p[2]);
+            let close = x * x + z * z < GAP * GAP;
+            *on |= close;
+            *on_b |= close;
         }
+        any |= *on;
     }
     any
 }

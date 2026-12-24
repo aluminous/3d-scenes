@@ -31,10 +31,10 @@ impl Shade {
         let grain = 2.0 * half / f64::from(pixels);
         let middle = Stand::looking(add([0.0; 3], sun, FAR / 2.0), [0.0; 3]);
         // move in whole pixels, so that edges of shadows do not crawl
-        let p = middle.from_world([x, 0.0, z]);
+        let p = middle.inside([x, 0.0, z]);
         let on_grid = |v: f64| (v / grain + 0.5).floor() * grain;
         let at = [on_grid(p[0]), on_grid(p[1])];
-        let p = middle.to_world([at[0], at[1], -FAR / 2.0]);
+        let p = middle.outside([at[0], at[1], -FAR / 2.0]);
         let clip = orthographic(half, NEAR, FAR).mul(&Stand { p: add(p, sun, FAR / 2.0), ..middle }.inward());
         // maps lie upside down like all pictures: undo it
         let to_map = Mat([[0.5, 0.0, 0.0, 0.0], [0.0, -0.5, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.5, 0.5, 0.0, 1.0]]);
@@ -96,7 +96,7 @@ impl Shades {
         let wanted = [Shade::new(sun, x, z, half, near), Shade::new(sun, 0.0, -900.0, 3300.0, far)];
         self.turn += 1;
         for (i, wanted) in wanted.into_iter().enumerate() {
-            let turn = !light_changes || (self.turn + i) % 2 == 0;
+            let turn = !light_changes || (self.turn + i).is_multiple_of(2);
             self.now[i] = turn && (self.due[i] || !self.shown[i].does_for(&wanted));
             if self.now[i] {
                 (self.shown[i], self.due[i]) = (wanted, false);

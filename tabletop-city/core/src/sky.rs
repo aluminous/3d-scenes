@@ -3,9 +3,10 @@
 use bytemuck::{Pod, Zeroable};
 use wgpu::*;
 
+use crate::bindings::Bindings;
 use crate::gpu::*;
 use crate::light::Light;
-use crate::math::normal;
+use crate::shrink::Shrink;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -89,7 +90,7 @@ impl Sky {
     /// Begins to trace the clouds for a light.
     pub fn begin(&mut self, gpu: &Gpu, light: &Light) {
         let weather = Weather {
-            sun: normal(light.sun).map(|v| v as f32),
+            sun: light.sun.map(|v| v as f32),
             cover: light.cover as f32,
             offset: light.offset.map(|v| v as f32),
             _pad: [0.0; 2],
@@ -126,5 +127,43 @@ impl Sky {
         pass.draw(0..3, 0..1);
         drop(pass);
         self.shrink.run(gpu, encoder, &self.steps);
+    }
+}
+
+/// The sky behind everything, and the small picture of it that surfaces mirror.
+pub struct Dome {
+    pub wide: RenderPipeline,
+    pub mirrored: RenderPipeline,
+}
+impl Dome {
+    pub fn new(gpu: &Gpu, bindings: &Bindings, samples: u32) -> Self {
+        let parts = [
+            include_str!("shaders/frame.wgsl"),
+            include_str!("shaders/sky.wgsl"),
+            include_str!("shaders/dome.wgsl"),
+        ];
+        let module = gpu.module("sky", &parts);
+        let wide = Look {
+            label: "sky",
+            module: &module,
+            vertex: "vs",
+            fragment: Some("fs"),
+            layouts: &[&bindings.frame_layout, &bindings.around_layout],
+            buffers: &[],
+            targets: &[COLOUR],
+            depth: Some(Hides::Never),
+            closed: false,
+            samples,
+        };
+        let mirrored = Look {
+            label: "mirrored sky",
+            vertex: "vs_mirrored",
+            fragment: Some("fs_mirrored"),
+            layouts: &[&bindings.frame_layout, &bindings.clouds_layout],
+            depth: None,
+            samples: 1,
+            ..wide
+        };
+        Self { wide: gpu.pipeline(&wide), mirrored: gpu.pipeline(&mirrored) }
     }
 }

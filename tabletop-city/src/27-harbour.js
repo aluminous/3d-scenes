@@ -48,7 +48,7 @@ function marina(city, C, centre, toShore, n, gap = 62, max = 250) {
   const { rng } = C, { B } = city, wood = NOTEX([186, 158, 118], 0, 0, 246), f = axes(centre, toShore); let boats = 0;
   for (let k = 0; k < n; k++) {
     const b = (k - (n - 1) / 2) * gap; let a = 0; while (a < 700 && C.D.at(...f(a, b)) < -1) a += 3; if (a >= 700) continue; const end = a - max; B.at(...f(a - max / 2, b)); let e = a; while (e > end && C.D.at(...f(e - 12, b)) < 2 && C.D.at(...f(e, b)) > -260) e -= 6;
-    B.prism(rectAt(f, e, a + 2, b - 1.7, b + 1.7), city.sea + 0.35, city.sea + 0.95, wood); const p = f(a + 1, b); B.box(p, f.u, 9, 3.6, city.sea + 0.9, 1.35, wood); B.box(f(e - 2, b), f.u, 5, 16, city.sea + 0.35, city.sea + 0.95, wood);
+    B.prism(rectAt(f, e - 1.2, a + 2, b - 1.7, b + 1.7), city.sea + 0.35, city.sea + 0.95, wood); const p = f(a + 1, b); B.box(p, f.u, 9, 3.6, city.sea + 0.9, 1.35, wood); B.box(f(e - 3.7, b), f.u, 5, 16, city.sea + 0.35, city.sea + 0.95, wood);
     for (let x = a - 34; x > e + 4; x -= 13.4) for (const s of [-1, 1]) { B.box(f(x, b + s * 7.4), f.u, 0.9, 11.6, city.sea + 0.45, city.sea + 0.85, wood); for (const d of [-3.4, 3.4]) if (rng.chance(0.82)) { const q = f(x + d, b + s * 8.4), sail = rng.chance(0.66); if (C.D.at(...q) > -9) continue; city.moored.push([sail ? 8 : 2, ...q, Math.atan2(f.v[1], f.v[0]) + (rng.chance(0.5) ? Math.PI : 0) + rng.range(-0.03, 0.03), sail ? rng.range(0.82, 1.06) : rng.range(0.62, 0.8)]); boats++; } }
   }
   { let a = 0; while (a < 700 && C.D.at(...f(a, 0)) < -1) a += 3; const c = f(a - max * 0.55, 0); view(city, 'marina', 'Marina', c[0], 0, c[1], Math.atan2(-toShore[0], -toShore[1]) + 0.5, 0.36, 300); } return boats;

@@ -119,6 +119,10 @@ pub const fn concrete() -> Mat {
 pub const fn white_steel() -> Mat {
     metal([214.0, 218.0, 220.0], 252.0)
 }
+/// A pane of glass with warm light behind it at night.
+pub const fn window_glass(tint: Rgb, tone: f64) -> Mat {
+    plain(tint).kind(kind::GLASSPANE).flag(flag::WARM).tone(tone).seed(1.0)
+}
 
 /// Shifts a colour at random by up to `a`, 14 as a rule.
 pub fn jitter(rng: &mut Rng, c: Rgb, a: f64) -> Rgb {

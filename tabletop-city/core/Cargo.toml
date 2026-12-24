@@ -9,3 +9,7 @@ tabletop-gen = { path = "../gen" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
 bytemuck = { version = "1", features = ["derive"] }
 indexmap = "2"
+
+[dev-dependencies]
+pollster = "0.4"
+wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "noop"] }

@@ -1,7 +1,7 @@
 //! Houses, lots and blocks.
 
 use super::*;
-use crate::buildings::{building, fill_block, fill_lot};
+use crate::buildings::{building, fill_block, fill_lot, Detail};
 use crate::prelude::*;
 
 pub const CASES: &[Case] = &[("buildings", buildings), ("blocks", blocks)];
@@ -23,6 +23,8 @@ fn lot(r: &mut Rng, i: usize, c: P2) -> Vec<P2> {
     }
 }
 
+const DETAILS: [Detail; 3] = [Detail::Full, Detail::Plain, Detail::Rough];
+
 /// Many lots of all kinds, at all heights and levels of detail.
 fn buildings(city: &mut City, _: &mut Ctx, _: &mut Dump) {
     let mut r = Rng::new(21.0);
@@ -31,9 +33,9 @@ fn buildings(city: &mut City, _: &mut Ctx, _: &mut Dump) {
         let p = lot(&mut r, i, c);
         let top = r.pick(&[21.0, 42.0, 95.0, 95.0, 250.0]);
         let (h, dens) = (r.range(8.0, top), r.range(0.0, 1.0) * r.range(0.0, 1.0));
-        let lod = r.pick(&[0, 0, 0, 0, 1, 2]);
+        let detail = r.pick(&[0, 0, 0, 0, 1, 2]);
         city.at(c);
-        building(city, &p, h, dens, lod);
+        building(city, &p, h, dens, DETAILS[detail]);
     }
 }
 /// Blocks near and far, and single lots.
@@ -46,6 +48,6 @@ fn blocks(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
         let d = r.pick(&[300.0, 900.0, 1500.0, 2000.0, 3000.0, 4000.0]);
         fill_block(city, cx, &p, c, d);
         let q = lot(&mut r, i, [c[0] + 200.0, c[1]]);
-        fill_lot(city, cx, &q, centroid(&q), (i % 3) as u8, r.range(0.3, 1.0));
+        fill_lot(city, cx, &q, centroid(&q), DETAILS[i % 3], r.range(0.3, 1.0));
     }
 }

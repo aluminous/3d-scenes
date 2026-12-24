@@ -2,7 +2,7 @@
 
 use super::bridges::canal_bridge;
 use super::landmarks::clock_faces;
-use super::rings::{brick, quay_wall};
+use super::rings::{quay_brick, quay_wall};
 use super::town::*;
 use crate::landmarks::station;
 use crate::prelude::*;
@@ -34,7 +34,7 @@ pub fn station_island(city: &mut City, cx: &Ctx, track: &Line, side: f64) -> f64
         let n = round(dist2(q, p) / 14.0) as usize;
         let at = |k: usize| mix2(p, q, k as f64 / n as f64);
         for k in 0..n {
-            quay_wall(city, at(k), at(k + 1), out, 0.4, &brick());
+            quay_wall(city, at(k), at(k + 1), out, 0.4, &quay_brick());
         }
     }
     for (x, w) in [(0.0, 18.0), (-side, 11.0), (side, 11.0)] {

@@ -82,7 +82,7 @@ fn parked(city: &mut City, f: &Axes, roof: f64) {
 }
 /// The stair tower at one corner, up to height t, with a white P on a blue board.
 fn stairs(b: &mut Builder, f: &Axes, t: f64, con: &Mat) {
-    const GLASS: Mat = plain([112.0, 150.0, 168.0]).kind(kind::GLASSPANE).flag(flag::WARM).tone(222.0).seed(1.0);
+    const GLASS: Mat = window_glass([112.0, 150.0, 168.0], 222.0);
     const LETTER: Mat = plain([246.0, 247.0, 248.0]).tone(254.0);
     b.cuboid(f.at(A0 + 5.0, -W - 2.2), f.u, 7.0, 5.0, -0.5, t, con);
     b.cuboid(f.at(A0 + 5.0, -W - 4.75), f.u, 4.6, 0.3, 1.0, t - 1.0, &GLASS);

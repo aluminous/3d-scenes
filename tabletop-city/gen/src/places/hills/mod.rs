@@ -2,24 +2,22 @@
 
 use std::cell::OnceCell;
 
+use super::cableway::cableway;
+use super::rows::{row_houses, Rows};
+use super::spans::stayed;
+use super::tunnels::tunnels;
+use super::waterside::finger_piers;
 use super::*;
 use crate::landmarks::{expressway, pick_stations, railway, station};
 use crate::lay::line_field;
-use crate::places::harbour::{finger_piers, stayed};
 
-mod cableway;
 mod cascade;
 mod castle;
 mod observatory;
-mod rows;
-mod tunnels;
 
-pub use cableway::cableway;
 pub use cascade::cascade;
 pub use castle::castle;
 pub use observatory::observatory;
-pub use rows::{row_houses, Rows};
-pub use tunnels::tunnels;
 
 /// A round hill: where its top is, how high it rises, how wide it is.
 #[derive(Clone, Copy, Debug)]
@@ -136,22 +134,39 @@ const TRACK: [P2; 13] = [
     [-620.0, -60.0],
 ];
 
+/// The rounds of ships on the strait: kind, speed, how far along the round they start, course.
+#[rustfmt::skip]
+const ROUNDS: [(u8, f64, f64, &[P2]); 4] = [
+    (boat::FERRY, 8.0, 0.0, &[
+        [-100.0, -1600.0], [-700.0, -1900.0], [-1100.0, -2600.0], [-600.0, -2900.0], [100.0, -2300.0], [200.0, -1700.0],
+    ]),
+    (boat::CONTAINER_SHIP, 6.0, 2700.0, &[
+        [-4200.0, -1200.0], [-2600.0, -1420.0], [-1640.0, -1430.0], [-900.0, -1700.0], [-100.0, -2100.0],
+        [800.0, -2400.0], [900.0, -2900.0], [0.0, -2700.0], [-900.0, -2100.0], [-1640.0, -1560.0], [-2600.0, -1640.0],
+        [-4200.0, -1700.0],
+    ]),
+    (boat::FERRY, 7.0, 500.0, &[
+        [300.0, -1580.0], [900.0, -1750.0], [1300.0, -2200.0], [700.0, -2500.0], [250.0, -1900.0],
+    ]),
+    (boat::TUG, 4.0, 0.0, &[[-300.0, -1670.0], [-60.0, -1800.0], [300.0, -1700.0], [60.0, -1590.0]]),
+];
+
 /// The open country before beaches and cliffs shape it.
 #[derive(Clone, Debug)]
 struct Relief {
     hills: [Hill; 16],
     /// makes the noise of every seed its own
-    ph: f64,
+    phase: f64,
 }
 impl Relief {
     fn at(&self, x: f64, z: f64) -> f64 {
-        let mut h = 4.0 + 5.0 * noise2(x / 300.0 + self.ph, z / 300.0);
+        let mut h = 4.0 + 5.0 * noise2(x / 300.0 + self.phase, z / 300.0);
         for k in &self.hills {
             h += bump(x, z, k.top, k.r, k.h);
         }
         let range = smooth(2300.0, 5200.0, (x + z) * 0.707);
         if range > 0.0 {
-            h += range * (90.0 + 420.0 * ridged(x / 2600.0 + self.ph, z / 2600.0, 5));
+            h += range * (90.0 + 420.0 * ridged(x / 2600.0 + self.phase, z / 2600.0, 5));
         }
         h
     }
@@ -159,7 +174,6 @@ impl Relief {
 
 pub struct Hills {
     facts: Facts,
-    ph: f64,
     relief: Relief,
     coast: Vec<P2>,
     peaks: Peaks,
@@ -172,7 +186,7 @@ pub struct Hills {
 }
 impl Hills {
     pub fn make(rng: &mut Rng, tuned: bool) -> Self {
-        let ph = rng.next() * 9.0;
+        let phase = rng.next() * 9.0;
         let mut coast = COAST.to_vec();
         for p in coast.iter_mut().filter(|p| hypot(p[0], p[1]) <= 3000.0) {
             *p = moved(rng, tuned, *p, 50.0);
@@ -207,10 +221,9 @@ impl Hills {
         };
         Self {
             facts,
-            ph,
-            relief: Relief { hills, ph },
+            relief: Relief { hills, phase },
             coast,
-            peaks: Peaks { list, seed: ph },
+            peaks: Peaks { list, seed: phase },
             si: spaced(rng, 5400.0, 80.0, 112.0),
             sj: spaced(rng, 4900.0, 76.0, 102.0),
             turn: 0.157 + shift(rng, tuned, 0.2),
@@ -228,26 +241,29 @@ impl Place for Hills {
         &self.facts
     }
     fn loops(&self) -> Vec<Loop> {
-        let town = |x, z, _| match () {
-            _ if x < -1480.0 && z > -420.0 => Coast::Beach,
-            _ if x < -1050.0 && z < -400.0 => Coast::Cliff,
-            _ if x > 1750.0 => Coast::Beach,
-            _ => Coast::Low,
+        let town = |x, z, _| {
+            if x > 1750.0 || (x < -1480.0 && z > -420.0) {
+                Coast::Beach
+            } else if x < -1050.0 && z < -400.0 {
+                Coast::Cliff
+            } else {
+                Coast::Low
+            }
         };
         vec![Loop::new(self.coast.clone(), town), Loop::new(HEADLAND.to_vec(), |_, _, _| Coast::Cliff)]
     }
     fn grids(&self) -> Vec<GridPlan> {
-        let (ph, relief) = (self.ph, self.relief.clone());
+        let (relief, phase) = (self.relief.clone(), self.relief.phase);
         vec![GridPlan {
             a0: -2700.0,
             b0: -2500.0,
             si: self.si.clone(),
             sj: self.sj.clone(),
-            map: Box::new(turned(self.turn, 14.0, 16.0, ph, ph * 2.0)),
+            map: Box::new(turned(self.turn, 14.0, 16.0, phase, phase * 2.0)),
             av_i: Box::new(|i| i % 6 == 2),
             av_j: Box::new(|j| j % 5 == 2),
             inside: Box::new(move |x, z| {
-                let edge = 1900.0 + 240.0 * noise2(x / 380.0 + ph, z / 380.0);
+                let edge = 1900.0 + 240.0 * noise2(x / 380.0 + phase, z / 380.0);
                 let cliffs = x < -1060.0 && z < -330.0;
                 hypot(x, (z + 150.0) * 1.04) < edge && !cliffs && relief.at(x, z) < 175.0
             }),
@@ -331,7 +347,7 @@ impl Place for Hills {
     fn build(&self, city: &mut City, cx: &Ctx) {
         step!("R.build");
         let (Some(road), Some(track)) = (&cx.road, &cx.track) else { return };
-        let bridge = stayed(city, cx, road, along(road, -1232.0, -580.0), along(road, -2004.0, -2185.0), 176.0, 13.4);
+        let bridge = stayed(city, road, along(road, -1232.0, -580.0), along(road, -2004.0, -2185.0), 176.0);
         expressway(city, cx, road, &*bridge.skip);
         railway(city, cx, track, &|_| false);
         tunnels(city, cx, Way::Road, 27.0, 9.4);
@@ -357,7 +373,7 @@ impl Place for Hills {
         if let Some(near) = near_shore(cx, 100.0, -1400.0) {
             let shore = &cx.shores[near.s];
             let at: Vec<i32> = PIERS.iter().filter_map(|x| north_shore(shore, *x)).collect();
-            finger_piers(city, cx, shore, &at, 110.0, 24.0);
+            finger_piers(city, shore, &at, 110.0, 24.0);
         }
         boats(city, cx);
     }
@@ -365,7 +381,7 @@ impl Place for Hills {
         if d < 26.0 {
             return 0.0;
         }
-        let n = noise2(x / 150.0 + self.ph, z / 150.0) * 0.62 + noise2(x / 47.0, z / 47.0) * 0.3;
+        let n = noise2(x / 150.0 + self.relief.phase, z / 150.0) * 0.62 + noise2(x / 47.0, z / 47.0) * 0.3;
         smooth(0.42, 0.62, n + (sl * 0.3).min(0.16)) * 0.85
     }
     fn pine(&self, _x: f64, _z: f64, _h: f64) -> f64 {
@@ -396,39 +412,9 @@ fn north_shore(shore: &Shore, x: f64) -> Option<i32> {
     near.map(|(i, _)| i as i32)
 }
 fn boats(city: &mut City, cx: &Ctx) {
-    let west = [
-        [-100.0, -1600.0],
-        [-700.0, -1900.0],
-        [-1100.0, -2600.0],
-        [-600.0, -2900.0],
-        [100.0, -2300.0],
-        [200.0, -1700.0],
-    ];
-    cruise(city, 0, &west, 8.0, 0.0, 1.0);
-    let strait = [
-        [-4200.0, -1200.0],
-        [-2600.0, -1420.0],
-        [-1640.0, -1430.0],
-        [-900.0, -1700.0],
-        [-100.0, -2100.0],
-        [800.0, -2400.0],
-        [900.0, -2900.0],
-        [0.0, -2700.0],
-        [-900.0, -2100.0],
-        [-1640.0, -1560.0],
-        [-2600.0, -1640.0],
-        [-4200.0, -1700.0],
-    ];
-    cruise(city, 3, &strait, 6.0, 2700.0, 1.0);
-    cruise(
-        city,
-        0,
-        &[[300.0, -1580.0], [900.0, -1750.0], [1300.0, -2200.0], [700.0, -2500.0], [250.0, -1900.0]],
-        7.0,
-        500.0,
-        1.0,
-    );
-    cruise(city, 7, &[[-300.0, -1670.0], [-60.0, -1800.0], [300.0, -1700.0], [60.0, -1590.0]], 4.0, 0.0, 1.0);
+    for (kind, v, s0, course) in ROUNDS {
+        cruise(city, kind, course, v, s0, 1.0);
+    }
     sailing(city, cx, 26, [-1500.0, -2600.0, 1500.0, -1500.0], &[]);
     sailing(city, cx, 6, [-2900.0, -900.0, -1900.0, 700.0], &[]);
 }

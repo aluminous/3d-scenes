@@ -105,12 +105,33 @@ impl<'a> House<'a> {
     }
 }
 
-/// Builds on a lot: height, density of the neighbourhood, level of detail (0 full, 1 further out, 2 far away).
-pub fn building(city: &mut City, lot: &[P2], h: f64, dens: f64, lod: u8) {
+/// How much of a house is built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    /// one of many kinds, with all its parts
+    Full,
+    /// further out: one or two volumes
+    Plain,
+    /// far away: a few blocks
+    Rough,
+}
+impl Detail {
+    /// By the distance from the middle of the map.
+    pub fn at(d: f64) -> Self {
+        match d {
+            ..1750.0 => Self::Full,
+            ..2800.0 => Self::Plain,
+            _ => Self::Rough,
+        }
+    }
+}
+
+/// Builds on a lot: wished height, density of the neighbourhood.
+pub fn building(city: &mut City, lot: &[P2], h: f64, dens: f64, detail: Detail) {
     step!("building");
     let o = House::new(&mut city.rng, lot, h, dens);
-    let roof = match lod {
-        0 => {
+    let roof = match detail {
+        Detail::Full => {
             let build = choose(&mut city.rng, &o);
             if lot.len() > 2 {
                 build(city, &o)
@@ -118,8 +139,8 @@ pub fn building(city: &mut City, lot: &[P2], h: f64, dens: f64, lod: u8) {
                 None
             }
         }
-        1 => simple(city, &o),
-        _ => blocks(city, &o),
+        Detail::Plain => plain_volumes(city, &o),
+        Detail::Rough => rough_blocks(city, &o),
     };
     if let Some(y) = roof {
         city.top(lot.to_vec(), y);
@@ -174,8 +195,8 @@ fn choose(rng: &mut Rng, o: &House) -> Kind {
     }
 }
 
-/// Further out: one or two plain volumes and a plant room.
-fn simple(city: &mut City, o: &House) -> Option<f64> {
+/// One or two volumes and a plant room.
+fn plain_volumes(city: &mut City, o: &House) -> Option<f64> {
     let (b, rng) = (&mut city.b, &mut city.rng);
     let m = if o.dens > 0.4 {
         let layers = &[layer::GLASS, layer::GLASSDARK, layer::RIBBON, layer::PIERS, layer::GRID];
@@ -199,8 +220,7 @@ fn simple(city: &mut City, o: &House) -> Option<f64> {
     plant_room(b, rng, &p, o.h, &m, &o.roof);
     Some(o.h)
 }
-/// Far away: a few plain blocks.
-fn blocks(city: &mut City, o: &House) -> Option<f64> {
+fn rough_blocks(city: &mut City, o: &House) -> Option<f64> {
     let (b, rng) = (&mut city.b, &mut city.rng);
     let layers = &[layer::GLASS, layer::RIBBON, layer::PIERS, layer::BRICK, layer::MASONRY, layer::PANEL];
     let m = o.look.mat(rng, layers, &[pal::STONE, pal::CONCRETE, pal::GLASS, pal::STUCCO]);

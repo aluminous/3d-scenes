@@ -1,4 +1,4 @@
-// The next smaller version of a picture, or of a stack of them. FORMAT is put in by `Gpu::shrink`.
+// The next smaller version of a picture, or of a stack of them. `Shrink::new` puts in FORMAT.
 
 @group(0) @binding(0) var from_level: texture_2d_array<f32>;
 @group(0) @binding(1) var to_level: texture_storage_2d_array<FORMAT, write>;

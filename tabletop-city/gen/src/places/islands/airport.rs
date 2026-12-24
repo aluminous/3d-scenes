@@ -32,7 +32,7 @@ const WHITE: Mat = plain([240.0, 240.0, 236.0]).tone(252.0);
 const YELLOW: Mat = plain([232.0, 186.0, 52.0]).tone(250.0);
 const LAMP: Mat = plain([255.0, 236.0, 190.0]).flag(flag::HEAD).tone(252.0);
 const BLUE_LAMP: Mat = plain([90.0, 150.0, 255.0]).flag(flag::COLOUR).tone(236.0);
-const GLASS: Mat = plain([112.0, 150.0, 168.0]).kind(kind::GLASSPANE).flag(flag::WARM).tone(222.0).seed(1.0);
+const GLASS: Mat = window_glass([112.0, 150.0, 168.0], 222.0);
 const FRAME: Mat = metal([238.0, 241.0, 243.0], 254.0);
 const STONE: Mat = mat(layer::STONE, pal::WHITE[0]).tone(250.0);
 

@@ -77,11 +77,10 @@ impl Traffic {
             let Some(k) = next else { return };
             self.rows[k].due -= 1;
             let way = &net.tracks[k];
-            for cells in [way.enter, way.exit].into_iter().filter(|z| !z.is_empty()) {
-                let held = &mut self.drivers[c].crossings;
-                if let Some(h) = held.iter_mut().rev().find(|h| h.cells == cells) {
-                    h.cells = Span::default();
-                    self.free(cells);
+            for cells in [way.enter, way.exit] {
+                if let Some(i) = self.kept.iter().rposition(|k| k.by as usize == c && k.cells == cells) {
+                    self.kept.remove(i);
+                    free(&mut self.cell_car, cells);
                 }
             }
             next = way.next.get();
@@ -203,25 +202,21 @@ impl Traffic {
     /// Keeps the cells of a crossing free for vehicle c until it has gone another `dist` metres.
     fn keep(&mut self, c: usize, cells: Span, dist: f64) {
         self.cell_car[cells.range()].iter_mut().for_each(|n| *n += 1);
-        let held = &mut self.drivers[c].crossings;
-        let i = held.iter().position(|h| h.cells.is_empty()).unwrap_or(held.len() - 1);
-        let old = std::mem::replace(&mut held[i], Kept { cells, dist: dist as f32 });
-        self.free(old.cells);
+        self.kept.push(Kept { by: c as u32, cells, dist: dist as f32 });
     }
-    /// One vehicle less needs these cells.
-    fn free(&mut self, cells: Span) {
-        self.cell_car[cells.range()].iter_mut().for_each(|n| *n -= 1);
-    }
-    /// Frees the crossings that vehicle c has left behind after another `m` metres.
-    pub(super) fn leave_crossings(&mut self, c: usize, m: f64) {
-        let Self { drivers, cell_car, .. } = self;
-        for h in drivers[c].crossings.iter_mut().filter(|h| !h.cells.is_empty()) {
-            let left = h.dist as f64 - m;
-            h.dist = left as f32;
-            if left <= 0.0 {
-                cell_car[h.cells.range()].iter_mut().for_each(|n| *n -= 1);
-                h.cells = Span::default();
+    /// Frees the crossings that have been left behind in this step.
+    pub(super) fn leave_crossings(&mut self) {
+        let Self { kept, trail, cell_car, .. } = self;
+        kept.retain_mut(|k| {
+            k.dist -= trail[k.by as usize].ds;
+            if k.dist <= 0.0 {
+                free(cell_car, k.cells);
             }
-        }
+            k.dist > 0.0
+        });
     }
+}
+/// One vehicle less needs these cells.
+fn free(cell_car: &mut [u8], cells: Span) {
+    cell_car[cells.range()].iter_mut().for_each(|n| *n -= 1);
 }

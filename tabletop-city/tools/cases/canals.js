@@ -22,6 +22,6 @@ CASES['canals-landmarks'] = (city, C) => {
   const r = makeRng(17); for (let i = 0; i < 30; i++) { const c0 = [r.range(-900, 900), r.range(-900, 900)], a = r.range(0, TAU), w = r.range(45, 190), d = r.range(40, 130), p = rectPoly(c0, [Math.cos(a), Math.sin(a)], w, d).map(q => [q[0] + r.range(-6, 6), q[1] + r.range(-6, 6)]), c = centroid(p); L_[i % 2 ? 'market' : 'church'](city, C, p, c, i % 3 ? undefined : { o: { tall: 1.2 } }); }
 };
 CASES['canals-lines'] = (city, C, out) => {
-  const road = lifted([[-900, -700, 11], [-300, -500, 27], [200, 0, 38], [400, 700, 22]], 11); out.say('spans', [[300, 760], [900, 1080]].map(([a, b]) => { const s = bowstring(city, C, road, a, b, 82); return [s.c, s.dir, Array.from({ length: 200 }, (_, i) => s.skip(null, i * 8))]; }));
+  const road = lifted([[-900, -700, 11], [-300, -500, 27], [200, 0, 38], [400, 700, 22]], 11); out.say('spans', [[300, 760], [900, 1080]].map(([a, b]) => { const s = bowstring(city, C, road, a, b, 82); return [s.c, Array.from({ length: 200 }, (_, i) => s.skip(null, i * 8))]; }));
   const track = city.rail = lifted([[-900, 500], [-420, 446], [420, 446], [760, 430]], 8); for (const [d, L] of [[700, 196], [1200, 150]]) { const p = track.at(d); terminus(city, C, d, axes([p[0], p[2]], [1, 0]), L); } delete city.rail;
 };

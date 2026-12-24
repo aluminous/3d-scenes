@@ -202,7 +202,7 @@ impl Crown {
                 b.beam(at(s[0]), at(s[1]), 0.6, &copper.tint(pal::COPPER[0]));
             }
         }
-        let lantern = plain([255.0, 226.0, 170.0]).kind(kind::GLASSPANE).flag(flag::WARM).tone(238.0).seed(1.0);
+        let lantern = window_glass([255.0, 226.0, 170.0], 238.0);
         b.lathe(c, &[[r * 0.34, 301.0], [r * 0.32, 309.0]], 8, &lantern);
         let spire = [[r * 0.46, 309.0], [r * 0.44, 310.4], [r * 0.2, 314.5], [0.7, 318.0], [0.5, 330.0], [0.12, 346.0]];
         b.lathe(c, &spire, 12, copper);
@@ -301,7 +301,7 @@ fn slanted_roof(b: &mut Buf, p: &[P2], roof: &Slant) {
 fn glazed_bridge(b: &mut Builder, from: P2, to: P2, less: f64, y: f64) {
     let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
     let q = rect_poly(middle, unit(from, to), dist2(from, to) - less, 5.6);
-    let glass = plain([120.0, 156.0, 176.0]).kind(kind::GLASSPANE).flag(flag::WARM).tone(226.0).seed(1.0);
+    let glass = window_glass([120.0, 156.0, 176.0], 226.0);
     b.under(&q, y, &WHITE);
     b.walls(&q, y, y + 0.9, &WHITE);
     b.walls(&q, y + 0.9, y + 5.0, &glass);

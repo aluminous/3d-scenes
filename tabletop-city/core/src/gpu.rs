@@ -1,8 +1,8 @@
 //! Small helpers over wgpu: buffers, textures, bindings, pipelines, passes.
 
-use std::sync::Mutex;
-
 use wgpu::*;
+
+use crate::timer::Timer;
 
 /// Colours on the way to the finished picture.
 pub const COLOUR: TextureFormat = TextureFormat::Rgba16Float;
@@ -279,10 +279,7 @@ impl Gpu {
         self.queue.submit([encoder.finish()]);
     }
     fn time(&self, pass: &'static str) -> Option<(&QuerySet, u32)> {
-        let timer = self.timer.as_ref()?;
-        let mut passes = timer.passes.lock().ok()?;
-        passes.push(pass);
-        (passes.len() <= Timer::MOST as usize).then(|| (&timer.set, passes.len() as u32 * 2 - 2))
+        self.timer.as_ref()?.next(pass)
     }
 }
 
@@ -303,81 +300,6 @@ pub fn plain(label: &str, size: [u32; 3], format: TextureFormat, usage: TextureU
 /// How many times a side can be halved.
 pub fn levels(side: u32) -> u32 {
     side.max(1).ilog2() + 1
-}
-
-/// Works out the smaller versions of pictures.
-pub struct Shrink {
-    layout: BindGroupLayout,
-    pipeline: ComputePipeline,
-}
-impl Shrink {
-    pub fn new(gpu: &Gpu, format: TextureFormat, name: &str) -> Self {
-        let source = include_str!("shaders/shrink.wgsl").replace("FORMAT", name);
-        let layout = gpu.layout("shrink", ShaderStages::COMPUTE, &[Kind::Layers, Kind::Canvas(format)]);
-        let pipeline = gpu.compute("shrink", &gpu.module("shrink", &[&source]), &[&layout]);
-        Self { layout, pipeline }
-    }
-    /// What `run` needs to know of a texture, or of a stack of them.
-    pub fn prepare(&self, gpu: &Gpu, texture: &Texture) -> Vec<(BindGroup, [u32; 3])> {
-        let level = |l| {
-            texture.create_view(&TextureViewDescriptor {
-                dimension: Some(TextureViewDimension::D2Array),
-                base_mip_level: l,
-                mip_level_count: Some(1),
-                ..Default::default()
-            })
-        };
-        let step = |l| {
-            let (from, to) = (level(l - 1), level(l));
-            let size = texture.size().mip_level_size(l, TextureDimension::D2);
-            let resources = [BindingResource::TextureView(&from), BindingResource::TextureView(&to)];
-            let groups = [size.width.div_ceil(8), size.height.div_ceil(8), texture.depth_or_array_layers()];
-            (gpu.bind("shrink", &self.layout, &resources), groups)
-        };
-        (1..texture.mip_level_count()).map(step).collect()
-    }
-    pub fn run(&self, gpu: &Gpu, encoder: &mut CommandEncoder, steps: &[(BindGroup, [u32; 3])]) {
-        let mut pass = gpu.work(encoder, "shrink");
-        pass.set_pipeline(&self.pipeline);
-        for (group, [x, y, z]) in steps {
-            pass.set_bind_group(0, group, &[]);
-            pass.dispatch_workgroups(*x, *y, *z);
-        }
-    }
-}
-
-/// Measures how long each pass takes on the graphics card. The device needs `Features::TIMESTAMP_QUERY`.
-pub struct Timer {
-    set: QuerySet,
-    ticks: Buffer,
-    /// For the processor to read.
-    pub read: Buffer,
-    pub passes: Mutex<Vec<&'static str>>,
-}
-impl Timer {
-    const MOST: u32 = 64;
-
-    pub fn new(device: &Device) -> Self {
-        let size = u64::from(Self::MOST) * 16;
-        let buffer = |usage| {
-            device.create_buffer(&BufferDescriptor { label: Some("ticks"), size, usage, mapped_at_creation: false })
-        };
-        Self {
-            set: device.create_query_set(&QuerySetDescriptor {
-                label: None,
-                ty: QueryType::Timestamp,
-                count: Self::MOST * 2,
-            }),
-            ticks: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
-            read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ),
-            passes: Mutex::default(),
-        }
-    }
-    /// Puts all times where the processor can read them: a beginning and an end for each pass.
-    fn collect(&self, encoder: &mut CommandEncoder) {
-        encoder.resolve_query_set(&self.set, 0..Self::MOST * 2, &self.ticks, 0);
-        encoder.copy_buffer_to_buffer(&self.ticks, 0, &self.read, 0, self.ticks.size());
-    }
 }
 
 /// A part of a uniform buffer.

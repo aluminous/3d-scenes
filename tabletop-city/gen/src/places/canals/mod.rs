@@ -13,7 +13,7 @@ pub mod works;
 
 use std::cell::{OnceCell, RefCell};
 
-use super::hills::{row_houses, Rows};
+use super::rows::{row_houses, Rows};
 use super::*;
 use crate::landmarks::{expressway, pick_stations, railway};
 use crate::lay::line_field;

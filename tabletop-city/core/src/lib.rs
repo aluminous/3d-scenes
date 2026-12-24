@@ -3,6 +3,7 @@
 //! The crate `tabletop-gen` lays out the city; this one lights it, moves the camera and paints it with WebGPU.
 //! There is no browser code here, no window, no thread and no clock: whoever shows the city passes the time in.
 
+mod bindings;
 pub mod camera;
 mod forest;
 mod frame;
@@ -11,11 +12,16 @@ mod lens;
 pub mod light;
 mod maps;
 mod math;
+mod mood;
+mod plan;
 pub mod scene;
 mod shade;
 mod shapes;
+mod shrink;
 mod sky;
 mod stage;
+pub mod timer;
+mod views;
 pub mod wallpaper;
 
 pub use tabletop_gen as gen;

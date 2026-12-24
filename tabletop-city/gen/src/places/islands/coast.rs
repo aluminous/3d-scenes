@@ -1,9 +1,9 @@
 //! Along the coast: the tower on its islet, a cruise ship, the lighthouse, the lagoon, beaches and boats.
 
-use super::super::harbour::{lighthouse, marina, Light};
 use super::super::*;
 use super::{beach_life, lagoon_huts, ROCK};
 use crate::landmarks::*;
+use crate::places::waterside::{lighthouse, marina, Light};
 
 /// Builds all of it; the shores of the islands with towns come first in the list of shores.
 pub fn coast(city: &mut City, cx: &Ctx, towns: usize) {

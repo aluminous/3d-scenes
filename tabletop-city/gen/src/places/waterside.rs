@@ -2,8 +2,8 @@
 
 use crate::prelude::*;
 
-/// Piers with a hall on each, at the points `at` of a shore; usually 118 m long and 26 m wide.
-pub fn finger_piers(city: &mut City, _cx: &Ctx, shore: &Shore, at: &[i32], len: f64, wide: f64) {
+/// Piers with a hall on each, at the points `at` of a shore.
+pub fn finger_piers(city: &mut City, shore: &Shore, at: &[i32], len: f64, wide: f64) {
     step!("fingerPiers");
     for &i in at {
         let n = shore.normal(i);
@@ -71,9 +71,10 @@ pub fn marina(city: &mut City, cx: &Ctx, c: P2, to_shore: P2, n: usize, gap: f64
 /// A floating jetty from `end` in the water to the shore at a, with yachts on both sides.
 fn jetty(city: &mut City, cx: &Ctx, f: &Axes, b: f64, end: f64, a: f64) {
     let (sea, wood) = (city.sea, plain([186.0, 158.0, 118.0]).tone(246.0));
-    city.b.prism(&f.rect(end, a + 2.0, b - 1.7, b + 1.7), sea + 0.35, sea + 0.95, &wood);
+    city.b.prism(&f.rect(end - 1.2, a + 2.0, b - 1.7, b + 1.7), sea + 0.35, sea + 0.95, &wood);
     city.b.cuboid(f.at(a + 1.0, b), f.u, 9.0, 3.6, sea + 0.9, 1.35, &wood);
-    city.b.cuboid(f.at(end - 2.0, b), f.u, 5.0, 16.0, sea + 0.35, sea + 0.95, &wood);
+    // its head, just clear of the last yachts
+    city.b.cuboid(f.at(end - 3.7, b), f.u, 5.0, 16.0, sea + 0.35, sea + 0.95, &wood);
     let mut x = a - 34.0;
     while x > end + 4.0 {
         for s in [-1.0, 1.0] {

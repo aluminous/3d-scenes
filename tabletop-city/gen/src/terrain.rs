@@ -99,19 +99,21 @@ fn flip_short(u: &mut [u8], v: u8, len: usize) {
 /// Heights of the ground: those of the streets where there are streets, the relief elsewhere, and a soft join.
 pub fn raster_ground(cx: &Ctx, streets: Field) -> Land {
     let mut ground = streets;
-    // where streets and quays decide how high the ground is, and how much higher than the relief it is there
+    // whether streets and quays decide how high the ground is
     let town = |k: usize| {
         let [x, z] = ground.spot(k);
         cx.built.a[k] != 0.0 || cx.paved(x, z) || cx.on_quay(x, z, 46.0)
     };
     let town: Vec<bool> = (0..N * N).map(town).collect();
-    let (mut off, mut drop) = (vec![None; N * N], vec![0; N * N]);
+    // how much higher than the relief it is there
+    let mut off = vec![None; N * N];
+    let mut drop = vec![0; N * N];
     for k in 0..N * N {
         let [x, z] = ground.spot(k);
         if !town[k] {
             ground.a[k] = cx.relief(x, z) as f32;
         } else if cx.d.at(x, z) > 0.0 {
-            // only asked for beside open country
+            // the difference only matters beside open country
             let inside = is_inner(k) && around(k).iter().all(|&q| town[q]);
             off[k] = Some(if inside { 0.0 } else { (ground.a[k] as f64 - cx.relief(x, z)) as f32 });
             drop[k] = u8::from(cx.built.a[k] != 2.0 || cx.paved(x, z));

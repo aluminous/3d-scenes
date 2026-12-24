@@ -10,7 +10,7 @@ mod terraces;
 
 use std::cell::RefCell;
 
-use super::hills::tunnels;
+use super::tunnels::tunnels;
 use super::*;
 use crate::landmarks::*;
 use crate::lay::line_field;

@@ -1,5 +1,7 @@
 //! The light of day, evening and night, for both looks.
 
+use tabletop_gen::world::World;
+
 use crate::math::*;
 
 /// Of each pair, the first is for the paper look, the second for the realistic one.
@@ -7,7 +9,7 @@ pub type Pair = [P3; 2];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Light {
-    /// direction toward the sun or the moon
+    /// direction toward the sun or the moon, 1 long
     pub sun: P3,
     /// how few clouds there are, and which part of the endless clouds hangs over the city
     pub cover: f64,
@@ -42,13 +44,15 @@ pub enum Hour {
     Night,
 }
 impl Hour {
-    pub const ALL: [Hour; 3] = [Hour::Day, Hour::Golden, Hour::Night];
-    pub fn light(self) -> &'static Light {
-        match self {
-            Hour::Day => &DAY,
-            Hour::Golden => &GOLDEN,
-            Hour::Night => &NIGHT,
-        }
+    /// The light of this hour in this place: some have a sun of their own.
+    pub fn light_of(self, world: &World) -> Light {
+        let suns = world.cx.facts.suns.unwrap_or([DAY.sun, GOLDEN.sun]);
+        let (light, sun) = match self {
+            Hour::Day => (DAY, suns[0]),
+            Hour::Golden => (GOLDEN, suns[1]),
+            Hour::Night => (NIGHT, NIGHT.sun),
+        };
+        Light { sun: normal(sun), ..light }
     }
 }
 
@@ -119,7 +123,7 @@ impl Light {
         let pair = |a: Pair, b: Pair| [mix3(a[0], b[0], k), mix3(a[1], b[1], k)];
         let two = |a: [f64; 2], b: [f64; 2]| [lerp(a[0], b[0], k), lerp(a[1], b[1], k)];
         Light {
-            sun: normal(mix3(normal(self.sun), normal(to.sun), k)),
+            sun: normal(mix3(self.sun, to.sun, k)),
             cover: to.cover,
             offset: to.offset,
             night: lerp(self.night, to.night, k),

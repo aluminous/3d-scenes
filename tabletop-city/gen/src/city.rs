@@ -356,13 +356,15 @@ impl City {
     }
     /// A tree on the flat.
     pub fn tree(&mut self, x: f64, z: f64, s: f64, kind: u8) {
-        let r = self.rng.next();
-        self.trees.push(Tree { x, z, s, kind, r, y: None, gone: false });
+        self.plant(x, z, s, kind, None);
     }
     /// A tree whose foot is at height y.
     pub fn tree_at(&mut self, x: f64, z: f64, s: f64, kind: u8, y: f64) {
-        self.tree(x, z, s, kind);
-        self.trees.last_mut().unwrap().y = Some(y);
+        self.plant(x, z, s, kind, Some(y));
+    }
+    fn plant(&mut self, x: f64, z: f64, s: f64, kind: u8, y: Option<f64>) {
+        let r = self.rng.next();
+        self.trees.push(Tree { x, z, s, kind, r, y, gone: false });
     }
     pub fn top(&mut self, p: Vec<P2>, y: f64) {
         self.tops.push(Top { p, y, base: None });

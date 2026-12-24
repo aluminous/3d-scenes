@@ -1,16 +1,19 @@
 //! Cuts a polygon of any shape into triangles by snipping off its ears.
-//! After https://github.com/mapbox/earcut (v2.2.4) as three.js carries it, for outlines without holes.
+//! After https://github.com/mapbox/earcut (v2.2.4), for outlines without holes.
 
 use crate::math::P2;
 
 const NONE: usize = usize::MAX;
 
+/// A corner of what is left of the outline.
 struct Node {
+    /// its number in the outline
     i: usize,
     x: f64,
     y: f64,
     prev: usize,
     next: usize,
+    /// its place on a curve that keeps neighbours together, and the corners before and after it there
     z: i32,
     prev_z: usize,
     next_z: usize,
@@ -147,7 +150,8 @@ impl Ears {
         let mut stop = ear;
         while self.n[ear].prev != self.n[ear].next {
             let (prev, next) = (self.n[ear].prev, self.n[ear].next);
-            if if self.inv != 0.0 { self.is_ear_indexed(ear) } else { self.is_ear(ear) } {
+            let clear = if self.inv != 0.0 { self.is_ear_indexed(ear) } else { self.is_ear(ear) };
+            if clear {
                 self.out.push([self.n[prev].i, self.n[ear].i, self.n[next].i]);
                 self.remove(ear);
                 ear = self.n[next].next; // leaves fewer slivers than the next one would

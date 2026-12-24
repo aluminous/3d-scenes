@@ -83,10 +83,12 @@ fn lowest(cx: &Ctx, road: &LineTest, stops: &[P3]) -> Option<Low> {
             let t = d / l;
             let (x, z) = (lerp(a[0], b[0], t), lerp(a[1], b[1], t));
             let by_station = (next == 1 && d < 30.0) || (next == last && l - d < 30.0);
-            let room = match () {
-                _ if road.hit(x, z, 5.0, 1e9) => 14.0,
-                _ if by_station => 9.0,
-                _ => 11.0,
+            let room = if road.hit(x, z, 5.0, 1e9) {
+                14.0
+            } else if by_station {
+                9.0
+            } else {
+                11.0
             };
             let spare = hang(ya, yb, t, l) - surface(cx, x, z) - room;
             if spare < 0.0 && low.as_ref().is_none_or(|w| spare < w.spare) {
@@ -103,10 +105,12 @@ fn make_room(cx: &Ctx, road: &LineTest, stops: &mut Vec<P3>) {
     for _ in 0..9 {
         let Some(Low { spare, next, d, l }) = lowest(cx, road, stops) else { return };
         let last = stops.len() - 1;
-        let end = match () {
-            _ if next == 1 && d < 48.0 => Some(0),
-            _ if next == last && l - d < 48.0 => Some(last),
-            _ => None,
+        let end = if next == 1 && d < 48.0 {
+            Some(0)
+        } else if next == last && l - d < 48.0 {
+            Some(last)
+        } else {
+            None
         };
         if let Some(s) = end.map(|e| &mut stops[e]).filter(|s| s[2] < 22.0) {
             s[2] = (s[2] - spare * 1.3 + 0.5).min(22.0);

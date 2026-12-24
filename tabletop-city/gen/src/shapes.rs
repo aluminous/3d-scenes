@@ -65,6 +65,7 @@ impl Builder {
     pub fn chunked_part(&mut self, path: &Path, prof: &[P2], m: &Mat, step: usize, from: usize, to: usize) {
         for i in (from..to).step_by(step) {
             let p = path.p[i];
+            // the haze hides what is further away
             if hypot(p[0], p[2]) > 6000.0 {
                 continue;
             }

@@ -74,10 +74,10 @@ impl Stand {
         let row = |k: usize| [x[k], y[k], z[k], 0.0];
         Mat([row(0), row(1), row(2), [-dot(x, self.p), -dot(y, self.p), -dot(z, self.p), 1.0]])
     }
-    pub fn to_world(&self, v: P3) -> P3 {
+    pub fn outside(&self, v: P3) -> P3 {
         add(add(add(self.p, self.x, v[0]), self.y, v[1]), self.z, v[2])
     }
-    pub fn from_world(&self, v: P3) -> P3 {
+    pub fn inside(&self, v: P3) -> P3 {
         let d = sub(v, self.p);
         [dot(d, self.x), dot(d, self.y), dot(d, self.z)]
     }

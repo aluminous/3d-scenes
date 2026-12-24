@@ -1,5 +1,8 @@
 // Streets, walls, roofs, and all that is plainly coloured.
 
+// How far away walls still show depth.
+const RELIEF_REACH = 520.;
+
 // Close by, the clouds in the asphalt give way to its grain.
 fn asphalt(c: vec3f, dx: vec2f, dy: vec2f) -> vec3f {
     if dist > 330. {
@@ -160,7 +163,7 @@ fn textured(p: Point, layer: i32, flag: i32, tint: vec3f, dx: vec2f, dy: vec2f, 
         up = cross(normal, across);
     }
     var uv = p.uv * .25;
-    let near = rise(frame.relief_reach, frame.relief_reach * .55, dist);
+    let near = rise(RELIEF_REACH, RELIEF_REACH * .55, dist);
     let deep = near > 0. && layer < 13;
     if deep {
         // walk along the line of sight through the relief

@@ -1,12 +1,13 @@
 //! Lays out a place, step by step: shores, lines, grids, ground, streets, bridges, blocks, landmarks and woods.
 
-use crate::blocks::{lay_blocks, lay_shores};
+use crate::blocks::lay_blocks;
 use crate::landmarks::{bridge, Bridge, BridgePlan};
 use crate::lines::lift_lines;
 use crate::prelude::*;
 use crate::streets::lay_streets;
 use crate::terrain::{mark_blocks, mark_quays, raster_ground};
 use crate::town::{settle_grids, shore_grid};
+use crate::waterfront::lay_shores;
 use crate::wild::{clear_air, clear_views, mend_ground, plant_wild};
 
 /// Waterfront road: distance of its centre from the quay, and half its width.
@@ -94,6 +95,7 @@ pub struct Join {
     pub any: bool,
     /// how high the deck rises
     pub rise: f64,
+    /// height of towers and arches for longer spans, 1 as a rule
     pub s: f64,
 }
 impl Default for Join {

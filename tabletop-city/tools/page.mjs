@@ -165,7 +165,8 @@ for (const id of views.filter((_, i) => i % 3 === 1)) {
   check(id, Math.hypot(now[0] - last[0], now[2] - last[2]) > 1 || !near(now[5], last[5], 1), show(now));
   last = now;
 }
-await page.click('[data-pop=popViews]').catch(() => {});
+// in a small window it has closed by itself
+if (await page.isVisible('#popViews')) await page.click('[data-pop=popViews]');
 
 /* mouse */
 const middle = [width / 2, height * 0.45];

@@ -44,6 +44,8 @@ pub struct Traffic {
     claims: Vec<Claim>,
     /// for each cell the number of its zebra crossing
     zebra_of: Vec<u32>,
+    /// the zebra crossings that are kept free for somebody
+    kept: Vec<Kept>,
     /// the part of the usual traffic that is out
     share: f64,
     rng: Rng,
@@ -112,12 +114,11 @@ struct Driver {
     /// the lane whose bus stop it has called at, and how long it has stood at the one here
     called: Id,
     dwell: f32,
-    /// zebra crossings that are kept free for it
-    crossings: [Kept; 4],
 }
-/// Cells of a zebra crossing, and how much further a vehicle has to go until it leaves them.
-#[derive(Clone, Copy, Debug, Default)]
+/// Cells of a zebra crossing that a vehicle needs, and how much further it has to go until it leaves them.
+#[derive(Clone, Copy, Debug)]
 struct Kept {
+    by: u32,
     cells: Span,
     dist: f32,
 }
@@ -248,6 +249,12 @@ impl Traffic {
     }
 }
 impl RoadNet {
+    /// The spot of lane u beside the one x metres along lane t.
+    fn beside(&self, t: usize, x: f64, u: usize) -> f64 {
+        let y = x * self.tracks[u].len as f64 / self.tracks[t].len as f64;
+        let (p, q) = (self.on_track(t, x), self.on_track(u, y));
+        y + (p[0] - q[0]) * q[3] + (p[2] - q[2]) * q[4]
+    }
     /// Point and direction x metres along a track: x, y, z, direction x and z.
     fn on_track(&self, t: usize, x: f64) -> [f64; 5] {
         let track = &self.tracks[t];

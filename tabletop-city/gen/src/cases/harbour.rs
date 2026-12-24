@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::places::harbour::*;
+use crate::places::spans::{stayed, suspend, Span};
+use crate::places::waterside::*;
 use crate::places::{lifted, sailing};
 use crate::prelude::*;
 
@@ -60,8 +62,8 @@ fn island(cx: &mut Ctx) {
 fn waterside(city: &mut City, cx: &mut Ctx, _: &mut Dump) {
     island(cx);
     let shore = cx.shores[0].clone();
-    finger_piers(city, cx, &shore, &[5, 30, 60, 90], 118.0, 26.0);
-    finger_piers(city, cx, &shore, &[20, 45], 110.0, 24.0);
+    finger_piers(city, &shore, &[5, 30, 60, 90], 118.0, 26.0);
+    finger_piers(city, &shore, &[20, 45], 110.0, 24.0);
     for (i, n, gap, max) in [(40, 5, 66.0, 235.0), (75, 4, 60.0, 170.0), (110, 3, 62.0, 250.0)] {
         marina(city, cx, shore.at(i, -150.0), shore.normal(i), n, gap, max);
     }
@@ -81,13 +83,13 @@ fn spans(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
     let line = Rc::new(lifted(&course, 14.0));
     let level = Rc::new(lifted(&[[-900.0, -1100.0, 60.0], [900.0, -900.0, 60.0]], 12.0));
     let list = [
-        suspend(city, cx, &line, 420.0, 1500.0, 104.0, 13.4),
-        suspend(city, cx, &level, 200.0, 1100.0, 82.0, 7.4),
-        stayed(city, cx, &line, 300.0, 1300.0, 176.0, 13.4),
-        stayed(city, cx, &level, 150.0, 1000.0, 236.0, 13.4),
+        suspend(city, cx, &line, 420.0, 1500.0),
+        suspend(city, cx, &level, 200.0, 1100.0),
+        stayed(city, &line, 300.0, 1300.0, 176.0),
+        stayed(city, &level, 150.0, 1000.0, 236.0),
     ];
     let skips = |s: &Span| (0..500).map(|i| (s.skip)([0.0; 3], i as f64 * 5.0)).collect::<Vec<_>>();
-    out.say("case/spans", list.iter().map(|s| (s.c, s.dir, skips(s))).collect::<Vec<_>>());
+    out.say("case/spans", list.iter().map(|s| (s.c, skips(s))).collect::<Vec<_>>());
 }
 /// Once with open country behind the yard, once with streets close to its back.
 fn port(city: &mut City, _: &mut Ctx, _: &mut Dump) {

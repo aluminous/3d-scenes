@@ -422,7 +422,7 @@ impl<'a> Streets<'a> {
         let turn = if hop.dir_j { hop.j + i32::from(!o.first) } else { hop.i + hop.j };
         let bank = match hop.j {
             0 if hop.dir_j && !o.first => 1.0,
-            j if hop.dir_j && j > 0 && j == self.g.nj && !o.last => -1.0,
+            j if hop.dir_j && j == self.g.nj && !o.last => -1.0,
             _ => 0.0,
         };
         (if turn % 2 != 0 { 1 } else { -1 }, bank * 1.2)

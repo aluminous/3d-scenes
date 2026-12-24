@@ -113,7 +113,7 @@ pub fn lookout(city: &mut City, cx: &Ctx, c: P2, angle: f64) {
     const WALK: f64 = 46.0;
     let white = metal([240.0, 242.0, 243.0], 254.0);
     let stone = mat(layer::STONE, pal::WHITE[0]).tone(252.0);
-    let glass = plain([104.0, 140.0, 158.0]).kind(kind::GLASSPANE).flag(flag::WARM).tone(216.0).seed(1.0);
+    let glass = window_glass([104.0, 140.0, 158.0], 216.0);
     let timber = plain([176.0, 128.0, 82.0]).tone(240.0);
     let highest = ngon(c, 16.0, 16.0, 8).iter().map(|p| cx.ground(p[0], p[1])).fold(f64::NEG_INFINITY, f64::max);
     let (y, u) = (highest + 1.2, [cos(angle), sin(angle)]);

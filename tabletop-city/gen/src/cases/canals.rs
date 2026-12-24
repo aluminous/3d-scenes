@@ -141,7 +141,7 @@ fn lines(city: &mut City, cx: &mut Ctx, out: &mut Dump) {
     for (s0, s1) in [(300.0, 760.0), (900.0, 1080.0)] {
         let span = bowstring(city, &road, s0, s1);
         let skip: Vec<bool> = (0..200).map(|i| (span.skip)([0.0; 3], i as f64 * 8.0)).collect();
-        spans.push((span.c, span.dir, skip));
+        spans.push((span.c, skip));
     }
     out.say("case/spans", spans);
     let track = Rc::new(lifted_at(&[[-900.0, 500.0], [-420.0, 446.0], [420.0, 446.0], [760.0, 430.0]], 8.0, 12.0));

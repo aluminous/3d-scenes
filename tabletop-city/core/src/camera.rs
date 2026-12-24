@@ -276,7 +276,7 @@ impl Camera {
     /// The spot in the city that is seen at a point of the picture, from 0 to 1 from the upper left.
     pub fn hit(&self, world: &World, at: [f64; 2]) -> Option<P3> {
         let Shot { stand, spread, .. } = self.shot;
-        let far = stand.to_world([(at[0] * 2.0 - 1.0) * spread[0], (1.0 - at[1] * 2.0) * spread[1], -1.0]);
+        let far = stand.outside([(at[0] * 2.0 - 1.0) * spread[0], (1.0 - at[1] * 2.0) * spread[1], -1.0]);
         let v = normal(sub(far, stand.p));
         let step = clamp(self.now.d / 80.0, 1.0, 5.0);
         let lowest = if world.cx.land.is_some() { world.city.sea } else { 0.0 };
@@ -374,7 +374,7 @@ impl Camera {
         }
 
         let stand = Stand::looking(p, t);
-        let sharp = stand.from_world(self.pick.unwrap_or(t));
+        let sharp = stand.inside(self.pick.unwrap_or(t));
         self.focus += ((-sharp[2]).max(20.0) - self.focus) * quick(6.0);
         let s = &mut self.shot;
         s.stand = stand;
@@ -393,7 +393,7 @@ impl Camera {
         let level = low.level.map_or(ground, |l| l + (ground - l) * quick(4.0));
         low.level = Some(level);
         let t = [x, lerp(y, level, close), z];
-        if self.frames % 9 == 0 || self.at_once {
+        if self.frames.is_multiple_of(9) || self.at_once {
             let how = Facing { top: 1.0, now: Some(az + low.turn_to), ..Facing::usual() };
             low.turn_to = roofs.facing(cx, t, az, el, d, how) - az;
         }

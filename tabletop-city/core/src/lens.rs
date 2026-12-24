@@ -29,107 +29,119 @@ pub struct Focus {
     pub _pad: [u32; 3],
 }
 
-/// The passes in the order in which they run.
+/// The pictures that the passes read and paint on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Step {
-    Distance,
+enum Pic {
+    /// what the city is drawn on
+    Colour,
+    Depth,
+    Distances,
     Occlusion,
-    Soften,
-    Resolve,
+    Soft,
+    Resolved,
     Half,
-    Blur,
+    Blurred,
     Smooth,
     Bloom,
-    Sideways,
-    Up,
-    Smaller,
-    SidewaysFar,
-    UpFar,
-    Finish,
+    Aside,
+    FarBloom,
+    FarAside,
+    /// the noise that makes waves
+    Noise,
+    /// the finished picture
+    Finished,
 }
-use Step::*;
+use Pic::*;
+
+impl Pic {
+    /// Those that a canvas brings along.
+    const OWN: [Pic; 13] = [
+        Colour, Depth, Distances, Occlusion, Soft, Resolved, Half, Blurred, Smooth, Bloom, Aside, FarBloom, FarAside,
+    ];
+    /// So many pixels of the whole picture go into the width of one of these.
+    fn part(self) -> u32 {
+        match self {
+            Occlusion | Soft | Half | Blurred | Smooth => 2,
+            Bloom | Aside => 4,
+            FarBloom | FarAside => 12,
+            _ => 1,
+        }
+    }
+    fn format(self) -> TextureFormat {
+        match self {
+            Depth => DEPTH,
+            Distances => TextureFormat::R32Float,
+            Occlusion | Soft => TextureFormat::Rg16Float,
+            _ => COLOUR,
+        }
+    }
+    /// How shaders read it.
+    fn kind(self, samples: u32) -> Kind {
+        match self {
+            Depth if samples > 1 => Kind::DepthSamples,
+            Depth => Kind::Depth,
+            Distances => Kind::Pixels,
+            Noise => Kind::Volume,
+            _ => Kind::Texture,
+        }
+    }
+}
+
+/// A pass over the whole picture.
+struct Step {
+    label: &'static str,
+    source: &'static str,
+    entry: &'static str,
+    /// after the settings and the sampler; the noise brings a sampler of its own
+    reads: &'static [Pic],
+    paints: Pic,
+}
+
+const HALF: &str = include_str!("shaders/lens/half.wgsl");
+const BLOOM: &str = include_str!("shaders/lens/bloom.wgsl");
+const RESOLVE: &str = concat!(include_str!("shaders/lens/resolve.wgsl"), include_str!("shaders/waves.wgsl"));
+
+/// In the order in which they run.
+#[rustfmt::skip]
 const STEPS: [Step; 14] = [
-    Distance, Occlusion, Soften, Resolve, Half, Blur, Smooth, Bloom, Sideways, Up, Smaller, SidewaysFar, UpFar, Finish,
+    Step { label: "distance", source: include_str!("shaders/lens/distance.wgsl"), entry: "fs", reads: &[Depth], paints: Distances },
+    Step { label: "occlusion", source: include_str!("shaders/lens/occlusion.wgsl"), entry: "fs", reads: &[Distances], paints: Occlusion },
+    Step { label: "soften", source: include_str!("shaders/lens/soften.wgsl"), entry: "fs", reads: &[Occlusion], paints: Soft },
+    Step { label: "resolve", source: RESOLVE, entry: "fs", reads: &[Colour, Distances, Soft, Noise], paints: Resolved },
+    Step { label: "half", source: HALF, entry: "fs", reads: &[Resolved], paints: Half },
+    Step { label: "blur", source: include_str!("shaders/lens/blur.wgsl"), entry: "fs", reads: &[Half], paints: Blurred },
+    Step { label: "smooth", source: include_str!("shaders/lens/smooth.wgsl"), entry: "fs", reads: &[Blurred], paints: Smooth },
+    Step { label: "bloom", source: BLOOM, entry: "fs", reads: &[Smooth], paints: Bloom },
+    Step { label: "bloom", source: BLOOM, entry: "fs_sideways", reads: &[Bloom], paints: Aside },
+    Step { label: "bloom", source: BLOOM, entry: "fs_up", reads: &[Aside], paints: Bloom },
+    Step { label: "bloom", source: HALF, entry: "fs", reads: &[Bloom], paints: FarBloom },
+    Step { label: "bloom", source: BLOOM, entry: "fs_sideways", reads: &[FarBloom], paints: FarAside },
+    Step { label: "bloom", source: BLOOM, entry: "fs_up", reads: &[FarAside], paints: FarBloom },
+    Step { label: "finish", source: include_str!("shaders/lens/finish.wgsl"), entry: "fs", reads: &[Resolved, Smooth, Bloom, FarBloom], paints: Finished },
 ];
 
-impl Step {
-    fn label(self) -> &'static str {
-        match self {
-            Distance => "distance",
-            Occlusion => "occlusion",
-            Soften => "soften",
-            Resolve => "resolve",
-            Half => "half",
-            Blur => "blur",
-            Smooth => "smooth",
-            Bloom | Sideways | Up | Smaller | SidewaysFar | UpFar => "bloom",
-            Finish => "finish",
-        }
-    }
-    fn entry(self) -> &'static str {
-        match self {
-            Sideways | SidewaysFar => "fs_sideways",
-            Up | UpFar => "fs_up",
-            _ => "fs",
-        }
-    }
-    fn source(self) -> &'static str {
-        match self {
-            Distance => include_str!("shaders/lens/distance.wgsl"),
-            Occlusion => include_str!("shaders/lens/occlusion.wgsl"),
-            Soften => include_str!("shaders/lens/soften.wgsl"),
-            Resolve => {
-                concat!(include_str!("shaders/lens/resolve.wgsl"), include_str!("shaders/waves.wgsl"))
-            }
-            Half | Smaller => include_str!("shaders/lens/half.wgsl"),
-            Blur => include_str!("shaders/lens/blur.wgsl"),
-            Smooth => include_str!("shaders/lens/smooth.wgsl"),
-            Bloom | Sideways | Up | SidewaysFar | UpFar => include_str!("shaders/lens/bloom.wgsl"),
-            Finish => include_str!("shaders/lens/finish.wgsl"),
-        }
-    }
-    /// What it reads after the settings and the sampler.
-    fn reads(self, samples: u32) -> &'static [Kind] {
-        match self {
-            Distance if samples > 1 => &[Kind::DepthSamples],
-            Distance => &[Kind::Depth],
-            Occlusion => &[Kind::Pixels],
-            Resolve => &[Kind::Texture, Kind::Pixels, Kind::Texture, Kind::Volume, Kind::Sampler],
-            Finish => &[Kind::Texture; 4],
-            _ => &[Kind::Texture],
-        }
-    }
-}
-
-/// The pictures in between. Their sizes are parts of that of the whole.
-struct Pictures {
-    distances: TextureView,
-    occlusion: [TextureView; 2],
-    resolved: TextureView,
-    half: TextureView,
-    blurred: [TextureView; 2],
-    bloom: [TextureView; 2],
-    far: [TextureView; 2],
-}
-
-/// What the city is drawn on.
+/// What the city is drawn on, and the pictures that the passes need for it.
 pub struct Canvas {
     pub size: [u32; 2],
     /// with several samples to the pixel, and what they come to
     pub samples: Option<TextureView>,
-    pub colour: TextureView,
-    pub depth: TextureView,
-    pictures: Pictures,
+    own: [TextureView; Pic::OWN.len()],
     groups: Vec<BindGroup>,
+}
+
+impl Canvas {
+    pub fn colour(&self) -> &TextureView {
+        &self.own[Colour as usize]
+    }
+    pub fn depth(&self) -> &TextureView {
+        &self.own[Depth as usize]
+    }
 }
 
 impl Drop for Canvas {
     /// A browser would keep the pictures until it cleans up, and make new ones for every step of a changing window.
     fn drop(&mut self) {
-        let p = &self.pictures;
-        let single = [&self.colour, &self.depth, &p.distances, &p.resolved, &p.half];
-        let pairs = [&p.occlusion, &p.blurred, &p.bloom, &p.far];
-        for view in self.samples.iter().chain(single).chain(pairs.into_iter().flatten()) {
+        for view in self.samples.iter().chain(&self.own) {
             view.texture().destroy();
         }
     }
@@ -147,35 +159,37 @@ impl Lens {
     /// `format` is that of the finished picture.
     pub fn new(gpu: &Gpu, format: TextureFormat, samples: u32) -> Self {
         let head = include_str!("shaders/lens/head.wgsl");
-        let pipeline = |step: Step| {
-            let kinds = [&[Kind::Uniform, Kind::Sampler][..], step.reads(samples)].concat();
-            let layout = gpu.layout(step.label(), ShaderStages::FRAGMENT, &kinds);
+        let pipeline = |step: &Step| {
+            let mut kinds = vec![Kind::Uniform, Kind::Sampler];
+            kinds.extend(step.reads.iter().map(|p| p.kind(samples)));
+            kinds.extend(step.reads.contains(&Noise).then_some(Kind::Sampler));
+            let layout = gpu.layout(step.label, ShaderStages::FRAGMENT, &kinds);
             let depth = if samples > 1 { "texture_depth_multisampled_2d" } else { "texture_depth_2d" };
-            let source = step.source().replace("DEPTH", depth);
-            let target = match step {
-                Distance => TextureFormat::R32Float,
-                Occlusion | Soften => TextureFormat::Rg16Float,
-                Finish => format,
-                _ => COLOUR,
-            };
+            let last = step.paints == Finished;
             let pipeline = gpu.pipeline(&Look {
-                label: step.label(),
-                module: &gpu.module(step.label(), &[head, &source]),
-                vertex: if step == Finish { "vs_upright" } else { "vs" },
-                fragment: Some(step.entry()),
+                label: step.label,
+                module: &gpu.module(step.label, &[head, &step.source.replace("DEPTH", depth)]),
+                vertex: if last { "vs_upright" } else { "vs" },
+                fragment: Some(step.entry),
                 layouts: &[&layout],
                 buffers: &[],
-                targets: &[target],
+                targets: &[if last { format } else { step.paints.format() }],
                 depth: None,
                 closed: false,
                 samples: 1,
             });
             (layout, pipeline)
         };
+        let mut pipelines: Vec<(BindGroupLayout, RenderPipeline)> = Vec::new();
+        for step in &STEPS {
+            // the wide bloom goes the same way as the narrow one
+            let same = STEPS[..pipelines.len()].iter().position(|s| (s.source, s.entry) == (step.source, step.entry));
+            pipelines.push(same.map_or_else(|| pipeline(step), |i| pipelines[i].clone()));
+        }
         Self {
             samples,
             settings: gpu.buffer("lens", BufferUsages::UNIFORM, size_of::<Focus>() as u64),
-            pipelines: STEPS.into_iter().map(pipeline).collect(),
+            pipelines,
             smooth: gpu.sampler("smooth", [false; 2], false, 1),
             tiled: gpu.sampler("tiled", [true; 2], false, 1),
         }
@@ -183,83 +197,42 @@ impl Lens {
 
     /// Prepares pictures of this size.
     pub fn canvas(&self, gpu: &Gpu, size: [u32; 2], noise: &TextureView) -> Canvas {
-        let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
-        let picture = |label, part: u32, format, samples, usage| {
-            let [w, h] = size.map(|s| s.div_ceil(part).max(1));
-            let descriptor = plain(label, [w, h, 1], format, usage);
-            let texture = gpu.device.create_texture(&TextureDescriptor { sample_count: samples, ..descriptor });
+        let picture = |label, pic: Pic, sample_count, usage| {
+            let [w, h] = size.map(|s| s.div_ceil(pic.part()).max(1));
+            let descriptor = plain(label, [w, h, 1], pic.format(), usage);
+            let texture = gpu.device.create_texture(&TextureDescriptor { sample_count, ..descriptor });
             texture.create_view(&Default::default())
         };
-        let one = |label, part, format| picture(label, part, format, 1, usage);
-        let two = |label, part, format| [one(label, part, format), one(label, part, format)];
-        let several = self.samples > 1;
         // the samples never leave the tiles of a phone's graphics chip: there they need no memory
         let mut passing = TextureUsages::RENDER_ATTACHMENT;
         passing.set(TextureUsages::TRANSIENT_ATTACHMENT, !cfg!(target_arch = "wasm32"));
-        let samples = several.then(|| picture("samples", 1, COLOUR, self.samples, passing));
-        let colour = one("colour", 1, COLOUR);
-        let depth = picture("depth", 1, DEPTH, self.samples, usage);
-        let pictures = Pictures {
-            distances: one("distances", 1, TextureFormat::R32Float),
-            occlusion: two("occlusion", 2, TextureFormat::Rg16Float),
-            resolved: one("resolved", 1, COLOUR),
-            half: one("half", 2, COLOUR),
-            blurred: two("blurred", 2, COLOUR),
-            bloom: two("bloom", 4, COLOUR),
-            far: two("far bloom", 12, COLOUR),
-        };
-        let p = &pictures;
-        let group = |(step, (layout, _)): (Step, &(BindGroupLayout, RenderPipeline))| {
-            let reads: &[&TextureView] = match step {
-                Distance => &[&depth],
-                Occlusion => &[&p.distances],
-                Soften => &[&p.occlusion[0]],
-                Resolve => &[&colour, &p.distances, &p.occlusion[1], noise],
-                Half => &[&p.resolved],
-                Blur => &[&p.half],
-                Smooth => &[&p.blurred[0]],
-                Bloom => &[&p.blurred[1]],
-                Sideways | Smaller => &[&p.bloom[0]],
-                Up => &[&p.bloom[1]],
-                SidewaysFar => &[&p.far[0]],
-                UpFar => &[&p.far[1]],
-                Finish => &[&p.resolved, &p.blurred[1], &p.bloom[0], &p.far[0]],
-            };
+        let samples = (self.samples > 1).then(|| picture("samples", Colour, self.samples, passing));
+        let kept = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+        let own = Pic::OWN.map(|p| picture("lens", p, if p == Depth { self.samples } else { 1 }, kept));
+        let group = |(step, (layout, _)): (&Step, &(BindGroupLayout, RenderPipeline))| {
             let mut resources = vec![self.settings.as_entire_binding(), BindingResource::Sampler(&self.smooth)];
-            resources.extend(reads.iter().map(|v| BindingResource::TextureView(v)));
-            if step == Resolve {
-                resources.push(BindingResource::Sampler(&self.tiled));
+            for &pic in step.reads {
+                resources.push(BindingResource::TextureView(own.get(pic as usize).unwrap_or(noise)));
+                if pic == Noise {
+                    resources.push(BindingResource::Sampler(&self.tiled));
+                }
             }
-            gpu.bind(step.label(), layout, &resources)
+            gpu.bind(step.label, layout, &resources)
         };
-        let groups = STEPS.into_iter().zip(&self.pipelines).map(group).collect();
-        Canvas { size, samples, colour, depth, pictures, groups }
+        let groups = STEPS.iter().zip(&self.pipelines).map(group).collect();
+        Canvas { size, samples, own, groups }
     }
 
     /// Runs all passes; the last one paints on `target`.
     pub fn run(&self, gpu: &Gpu, encoder: &mut CommandEncoder, canvas: &Canvas, focus: &Focus, target: &TextureView) {
         gpu.write(&self.settings, std::slice::from_ref(focus));
-        let p = &canvas.pictures;
-        for ((step, (_, pipeline)), group) in STEPS.into_iter().zip(&self.pipelines).zip(&canvas.groups) {
+        for ((step, (_, pipeline)), group) in STEPS.iter().zip(&self.pipelines).zip(&canvas.groups) {
             // single maps are shown as they are
-            if focus.map > 0 && step != Resolve && step != Finish {
+            if focus.map > 0 && !matches!(step.paints, Resolved | Finished) {
                 continue;
             }
-            let view = match step {
-                Distance => &p.distances,
-                Occlusion => &p.occlusion[0],
-                Soften => &p.occlusion[1],
-                Resolve => &p.resolved,
-                Half => &p.half,
-                Blur => &p.blurred[0],
-                Smooth => &p.blurred[1],
-                Bloom | Up => &p.bloom[0],
-                Sideways => &p.bloom[1],
-                Smaller | UpFar => &p.far[0],
-                SidewaysFar => &p.far[1],
-                Finish => target,
-            };
-            let mut pass = gpu.draw(encoder, step.label(), &[Some(paint(view, None))], None);
+            let view = canvas.own.get(step.paints as usize).unwrap_or(target);
+            let mut pass = gpu.draw(encoder, step.label, &[Some(paint(view, None))], None);
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);

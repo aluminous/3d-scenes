@@ -48,7 +48,9 @@ function linked() {
 
 /* ───────── size: fewer pixels where the graphics card is slow ───────── */
 
-const pace = { last: 0, frames: 0, slow: 0, fast: 0, scale: 1 };
+// `work`: how long the graphics card takes for a frame. A browser that saves power shows fewer frames than it could:
+// that alone does not make the card slow.
+const pace = { last: 0, frames: 0, slow: 0, fast: 0, scale: 1, work: 0, timed: false };
 
 function size() {
   const most = phone ? 1.1e6 : 2.6e6, w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
@@ -65,10 +67,10 @@ function resize() {
 function adapt(ms) {
   const p = pace;
   if (p.frames < 30 || ms > 400 || city.busy()) return;
-  if (ms > 24) {
+  if (ms > 24 && p.work > 20) {
     p.slow++;
     p.fast = 0;
-  } else if (ms < 12.5) {
+  } else if (p.work < 9) {
     p.fast++;
     p.slow = Math.max(0, p.slow - 1);
   } else p.slow = Math.max(0, p.slow - 0.5);
@@ -81,6 +83,16 @@ function adapt(ms) {
   }
 }
 
+function time() {
+  if (pace.timed) return;
+  pace.timed = true;
+  const start = performance.now();
+  city.settled().then(() => {
+    pace.work = performance.now() - start;
+    pace.timed = false;
+  });
+}
+
 function frame(now) {
   if (city.lost()) return fail('The graphics driver stopped responding. Reload the page to rebuild the city.');
   const ms = now - pace.last;
@@ -89,6 +101,7 @@ function frame(now) {
     try {
       resize();
       city.frame(Math.min(ms, 60) / 1000);
+      time();
     } catch (e) {
       console.error(e);
       return fail('The city has stopped. Reload the page to rebuild it.');

@@ -7,14 +7,13 @@ CASES.hills = (city, C, out) => {
   }
 };
 const MOUNDS = (x, z) => bump(x, z, 300, -200, 240, 90) + bump(x, z, -500, 300, 160, 45) + bump(x, z, -200, -700, 90, 16) + bump(x, z, 900, 500, 300, 120) + bump(x, z, 3600, 900, 300, 120) + 2 * Math.sin(x / 90);
-CASES.tunnels = (city, C, out) => {
+CASES.tunnels = (city, C) => {
   C.ground = MOUNDS; const road = lifted([[-1200, 380, 12], [-500, 310, 14], [0, -100, 20], [300, -220, 22], [700, 100, 20], [900, 480, 26], [1500, 900, 40], [4400, 950, 30]], 12), track = lifted([[320, -200], [500, -500], [0, -800], [-500, -500], [-600, 200], [-300, 400], [0, 100]], 11, 12, true); C.R = { road, track };
-  out.say('mouths', [tunnels(city, C, road, 27, 9.4), tunnels(city, C, track, 11.6, 8.8)]);
+  tunnels(city, C, road, 27, 9.4); tunnels(city, C, track, 11.6, 8.8);
 };
-CASES.rows = (city, C, out) => {
-  const r = makeRng(4), n = [], looks = [{}, { h: [8.5, 13.5], fine: false }, { style: 'dutch', w: [5.8, 8.2], d: [10.5, 13], h: [10.5, 17] }, { style: 'dutch', w: [7.5, 11], d: [9, 11], h: [6, 8.5], gap: 0.3 }, { h: [11, 18], w: [7, 10.4], d: [10.5, 13.5], pitch: true, pal: PAL.stucco, roofs: PAL.copper }];
-  for (let i = 0; i < 30; i++) { const c = [r.range(-900, 900), r.range(-900, 900)], round = i % 4 === 3, p = round ? blob(...c, 60, 45, 0.4, r, 0.4, 14) : ngon(...c, r.range(36, 70), r.range(30, 60), 3 + i % 4, r.range(0, 3)), gx = r.range(-0.2, 0.2), gz = r.range(-0.2, 0.2); if (round) p.convex = false; n.push(rowHouses(city, C, p, i % 2 ? (x, z) => 20 + (x - c[0]) * gx + (z - c[1]) * gz : () => 0, looks[i % 5])); }
-  out.say('count', n);
+CASES.rows = (city, C) => {
+  const r = makeRng(4), looks = [{}, { h: [8.5, 13.5], fine: false }, { style: 'dutch', w: [5.8, 8.2], d: [10.5, 13], h: [10.5, 17] }, { style: 'dutch', w: [7.5, 11], d: [9, 11], h: [6, 8.5], gap: 0.3 }, { h: [11, 18], w: [7, 10.4], d: [10.5, 13.5], pitch: true, pal: PAL.stucco, roofs: PAL.copper }];
+  for (let i = 0; i < 30; i++) { const c = [r.range(-900, 900), r.range(-900, 900)], round = i % 4 === 3, p = round ? blob(...c, 60, 45, 0.4, r, 0.4, 14) : ngon(...c, r.range(36, 70), r.range(30, 60), 3 + i % 4, r.range(0, 3)), gx = r.range(-0.2, 0.2), gz = r.range(-0.2, 0.2); if (round) p.convex = false; rowHouses(city, C, p, i % 2 ? (x, z) => 20 + (x - c[0]) * gx + (z - c[1]) * gz : () => 0, looks[i % 5]); }
 };
 CASES.cableway = (city, C, out) => {
   C.ground = MOUNDS; const Usual = Path, loops = []; Path = class extends Usual { constructor(...a) { super(...a); loops.push(this.p.slice(0, -1)); } }; for (const [z, h] of [[-240, 20], [-120, 4], [60, 2]]) street(city, [[-900, h, z], [0, h, z + 10], [900, h, z]], 8);

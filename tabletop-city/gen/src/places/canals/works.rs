@@ -72,6 +72,7 @@ const TOP: f64 = 5.2;
 /// Colour of the gravel on top of them.
 const GRAVEL: Rgb = [206.0, 190.0, 158.0];
 
+/// Brick of the ramparts.
 fn brick() -> Mat {
     mat(layer::STONE, [158.0, 98.0, 78.0]).seed(8.0).tone(236.0)
 }

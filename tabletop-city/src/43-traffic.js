@@ -84,10 +84,10 @@ function makeTraffic(city, net, share, seed) {
       } } else if (e > 1.5) { if (wait[c] > 7 && nx[c] >= 0 && jun[nx[c]] >= 0 && claim[due(nx[c])] === c) claim[due(nx[c])] = -1; wait[c] = 0; }
       // overtaking: into the next lane when there is clearly more room
       if ((c + ticks) % 16 === 0 && lane[t] && !ok[c] && latT[c] > 3 && x > L[c] + 3 && d > 26 && sp > 2.5 && o >= 0 && gap < 12 + sp * 1.7 && lv < pace[t] * fac[c] * 0.86) for (const u of [T.left[t], T.right[t]]) {
-        if (u < 0) continue; const y = x * len[u] / len[t]; let f = first[u], b = -1; while (f >= 0 && s[f] <= y) { b = f; f = ahead[f]; } const g1 = f < 0 ? 1e9 : s[f] - L[f] - y, g2 = b < 0 ? 1e9 : y - L[c] - s[b]; if (g1 < Math.max(gap + 7, 5 + sp * 0.8) || g2 < 5 + Math.max(0, v[b < 0 ? c : b] - sp) * 2.5 + v[b < 0 ? c : b] * 0.45) continue;
+        if (u < 0) continue; const y = beside(t, s[c], u); let f = first[u], b = -1; while (f >= 0 && s[f] <= y) { b = f; f = ahead[f]; } const g1 = f < 0 ? 1e9 : s[f] - L[f] - y, g2 = b < 0 ? 1e9 : y - L[c] - s[b]; if (g1 < Math.max(gap + 7, 5 + sp * 0.8) || g2 < 5 + Math.max(0, v[b < 0 ? c : b] - sp) * 2.5 + v[b < 0 ? c : b] * 0.45) continue;
         leave(c); ahead[c] = f; behind[c] = b; if (f >= 0) behind[f] = c; else last[u] = c; if (b >= 0) ahead[b] = c; else first[u] = c; count[u]++; tr[c] = u; s[c] = y; pr[c] = p2[c] = -1; lane0[c] = -1; lat[c] = (u === T.left[t] ? 1 : -1) * T.apart[t]; latT[c] = 0; choose(c); break;
       }
-      for (let i = c * 4, q = i + 4; i < q; i++) if (hc[i] >= 0 && (hd[i] -= m) <= 0) { cells(hc[i], -1); hc[i] = -1; }
+      for (let i = c * 4, q = i + 4; i < q; i++) if (hc[i] >= 0 && (hd[i] -= ds[c]) <= 0) { cells(hc[i], -1); hc[i] = -1; }
       while (s[c] >= len[tr[c]]) {
         const u = tr[c], k = nx[c]; if (k < 0 || (gate[k] && !ok[c])) { s[c] = len[u] - 0.01; v[c] = 0; break; } leave(c); if (lane[u]) { const w = out[u]; lead[c] = w >= 0 && w !== c && lane0[w] === u ? w : -1; } out[u] = c; s[c] -= len[u]; p2[c] = pr[c]; pr[c] = u; if (T.wrap[u]) { pr[c] = p2[c] = -1; since[c] = 1e4; }
         if (gate[k]) { ok[c]--; pend[k]--; } if (lane[u]) { if (!lane[k]) { lane0[c] = u; k1[c] = k; since[c] = s[c]; } } else if (lane[k] && gate[u]) res[k] = Math.max(0, res[k] - L[c] - 2); enter(c, k); if (lane[k]) { nx[c] = -1; choose(c); wait[c] = 0; } else nx[c] = next[k];
@@ -98,6 +98,8 @@ function makeTraffic(city, net, share, seed) {
 
   // ── where a vehicle is: two points along its path, a little behind the simulation so that the motion is even
   const pts = T.pts, p0 = T.p0, seg = T.m, look = (t, x, o, k) => { const u = clamp(x / len[t], 0, 1) * seg[t], i = Math.min(seg[t] - 1, Math.floor(u)), f = u - i, a = (p0[t] + i) * 6, b = a + 6; o[k] = pts[a] + (pts[b] - pts[a]) * f; o[k + 1] = pts[a + 1] + (pts[b + 1] - pts[a + 1]) * f; o[k + 2] = pts[a + 2] + (pts[b + 2] - pts[a + 2]) * f; o[k + 3] = pts[a + 3] + (pts[b + 3] - pts[a + 3]) * f; o[k + 4] = pts[a + 5] + (pts[b + 5] - pts[a + 5]) * f; };
+  // the spot of lane u beside the one x metres along lane t
+  const two = new Float64Array(10), beside = (t, x, u) => { const y = x * len[u] / len[t]; look(t, x, two, 0); look(u, y, two, 5); return y + (two[0] - two[5]) * two[8] + (two[2] - two[7]) * two[9]; };
   // point on the path of c that lies `back` behind its front bumper; f is the share of the current tick that has passed
   const at = (c, back, f, o, k) => { const a = v0[c], b = v[c], g = a + b > 1e-4 ? (a * f + (b - a) * f * f / 2) / ((a + b) / 2) : f; let t = tr[c], x = s[c] - ds[c] * (1 - g) - back; if (x < 0 && pr[c] >= 0) { t = pr[c]; x += len[t]; if (x < 0 && p2[c] >= 0) { t = p2[c]; x += len[t]; } } if (x >= 0) look(t, x, o, k); else { look(t, 0, o, k); o[k] += o[k + 3] * x; o[k + 2] += o[k + 4] * x; } if (lat[c]) { const w = lat[c] * (1 - smooth(0, 2.7, latT[c] - TICK * (1 - f) + (back < 2 ? 0.28 : 0))); o[k] -= o[k + 4] * w; o[k + 2] += o[k + 3] * w; } };
   let left = 0; signals(0); for (let i = 0; i < 150; i++) tick();

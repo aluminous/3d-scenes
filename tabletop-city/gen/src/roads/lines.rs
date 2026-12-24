@@ -4,6 +4,7 @@ use indexmap::IndexMap;
 
 use super::junctions::{strip, Strip};
 use super::*;
+use crate::cells::{Bounds, Cells};
 
 /// A piece of road between two meeting points.
 pub struct Piece {
@@ -83,18 +84,29 @@ impl Course<'_> {
     /// Its points from s0 to s1.
     fn part(&self, s0: f64, s1: f64) -> Vec<P3> {
         let e = &self.edge;
-        let inside = e.p.iter().zip(&e.c).filter(|(_, c)| **c > s0 + 0.05 && **c < s1 - 0.05).map(|(p, _)| *p);
-        std::iter::once(e.spot(s0)).chain(inside).chain([e.spot(s1)]).collect()
+        let from = e.c.partition_point(|c| *c <= s0 + 0.05);
+        let to = e.c.partition_point(|c| *c < s1 - 0.05).max(from);
+        [e.spot(s0)].into_iter().chain(e.p[from..to].iter().copied()).chain([e.spot(s1)]).collect()
     }
 }
 
-/// Side of the squares into which the plan is divided to find neighbours.
-const SQUARE: f64 = 40.0;
-/// For each square the segments near it: numbers of the line and of the point where the segment ends.
-type Squares = IndexMap<[i32; 2], Vec<(usize, usize)>>;
-
-fn square(v: f64) -> i32 {
-    (v / SQUARE).floor() as i32
+/// The straight parts of all lines, found by their place.
+struct Segments {
+    /// number of the line, and of the point where the segment ends
+    list: Vec<(usize, usize)>,
+    cells: Cells,
+}
+impl Segments {
+    fn of(lines: &[Course]) -> Self {
+        let (mut list, mut bounds) = (Vec::new(), Vec::new());
+        for (l, line) in lines.iter().enumerate() {
+            for (k, w) in line.edge.p.windows(2).enumerate() {
+                list.push((l, k + 1));
+                bounds.push(Bounds::of([[w[0][0], w[0][2]], [w[1][0], w[1][2]]]).grown(6.0));
+            }
+        }
+        Self { list, cells: Cells::new(40.0, &bounds) }
+    }
 }
 
 /// Joins all streets where they meet, and cuts them up there.
@@ -105,9 +117,9 @@ pub fn pieces(streets: &[Street]) -> (Vec<Piece>, Meets) {
         let (a, b) = (l.cut(0.0, &mut meets), l.cut(l.edge.len, &mut meets));
         l.ends = Some([a, b]);
     }
-    let near = squares(&lines);
-    join_ends(&mut lines, &near, &mut meets);
-    join_crossings(&mut lines, &near, &mut meets);
+    let segments = Segments::of(&lines);
+    join_ends(&mut lines, &segments, &mut meets);
+    join_crossings(&mut lines, &segments, &mut meets);
     for l in &mut lines {
         l.cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
         for w in l.cuts.windows(2) {
@@ -140,28 +152,13 @@ fn course(street: &Street) -> Option<Course<'_>> {
     (p.len() > 1).then(|| Course { street, edge: Edge::of(street, p), ends: None, cuts: Vec::new() })
 }
 
-fn squares(lines: &[Course]) -> Squares {
-    let mut near = Squares::new();
-    for (l, line) in lines.iter().enumerate() {
-        for (k, w) in line.edge.p.windows(2).enumerate() {
-            let (a, b) = (w[0], w[1]);
-            for u in square(a[0].min(b[0]) - 6.0)..=square(a[0].max(b[0]) + 6.0) {
-                for v in square(a[2].min(b[2]) - 6.0)..=square(a[2].max(b[2]) + 6.0) {
-                    near.entry([u, v]).or_default().push((l, k + 1));
-                }
-            }
-        }
-    }
-    near
-}
-
 /// Joins the ends of streets to the lines that they lead up to.
-fn join_ends(lines: &mut [Course], near: &Squares, meets: &mut Meets) {
+fn join_ends(lines: &mut [Course], segments: &Segments, meets: &mut Meets) {
     for l in 0..lines.len() {
         let Some([start, end]) = lines[l].ends else { continue };
         for (s, own) in [(0.0, start), (lines[l].edge.len, end)] {
             let p = lines[l].edge.spot(s);
-            for (o, q) in reached(lines, near, l, p) {
+            for (o, q) in reached(lines, segments, l, p) {
                 let len = lines[o].edge.len;
                 let other = match lines[o].ends {
                     Some([a, _]) if q < 4.0 => a,
@@ -174,12 +171,9 @@ fn join_ends(lines: &mut [Course], near: &Squares, meets: &mut Meets) {
     }
 }
 /// The other lines that run close by a spot, and how far along they do.
-fn reached(lines: &[Course], near: &Squares, own: usize, p: P3) -> Vec<(usize, f64)> {
+fn reached(lines: &[Course], segments: &Segments, own: usize, p: P3) -> Vec<(usize, f64)> {
     let mut best: Vec<(usize, f64, f64)> = Vec::new();
-    for &(o, k) in near.get(&[square(p[0]), square(p[2])]).into_iter().flatten() {
-        if o == own {
-            continue;
-        }
+    for (o, k) in segments.cells.at(p[0], p[2]).map(|i| segments.list[i]).filter(|(o, _)| *o != own) {
         let e = &lines[o].edge;
         let (a, b) = (e.p[k - 1], e.p[k]);
         let (ex, ez) = (b[0] - a[0], b[2] - a[2]);
@@ -199,12 +193,14 @@ fn reached(lines: &[Course], near: &Squares, own: usize, p: P3) -> Vec<(usize, f
 }
 
 /// Joins streets that cross each other at the same height.
-fn join_crossings(lines: &mut [Course], near: &Squares, meets: &mut Meets) {
+fn join_crossings(lines: &mut [Course], segments: &Segments, meets: &mut Meets) {
     let mut seen = std::collections::HashSet::new();
     let tenths = |v: f64| (round(v.abs() * 10.0) * sign(v)) as i64;
-    for list in near.values() {
-        for (i, &(l, k)) in list.iter().enumerate() {
-            for &(o, m) in &list[i + 1..] {
+    for list in segments.cells.lists() {
+        for (i, &a) in list.iter().enumerate() {
+            let (l, k) = segments.list[a as usize];
+            for &b in &list[i + 1..] {
+                let (o, m) = segments.list[b as usize];
                 if l == o {
                     continue;
                 }

@@ -3,17 +3,16 @@
 use crate::prelude::*;
 
 /// Tunnels wherever the ground rises above the expressway or the railway, for a line w metres wide and h high:
-/// a front at each end, and notes in `city.bores`. Returns the points of the line at which the fronts stand.
-pub fn tunnels(city: &mut City, cx: &Ctx, way: Way, w: f64, h: f64) -> Vec<usize> {
-    step!("tunnels", Vec::new());
+/// a front at each end, and notes in `city.bores`.
+pub fn tunnels(city: &mut City, cx: &Ctx, way: Way, w: f64, h: f64) {
+    step!("tunnels");
     let line = match way {
         Way::Road => &cx.road,
         Way::Track => &cx.track,
     };
-    let Some(path) = line else { return Vec::new() };
+    let Some(path) = line else { return };
     let cover = cover(cx, path, w);
     let last = cover.len() - 1;
-    let mut mouths = Vec::new();
     for (from, to) in buried(&cover) {
         let (a, b) = (from - 1, (to + 1).min(last));
         city.bores.push(Bore { way, i0: a, i1: b });
@@ -27,11 +26,9 @@ pub fn tunnels(city: &mut City, cx: &Ctx, way: Way, w: f64, h: f64) -> Vec<usize
             let p = path.p[m.at];
             if hypot(p[0], p[2]) <= 3300.0 {
                 m.build(city, path, w, h);
-                mouths.push(m.at);
             }
         }
     }
-    mouths
 }
 
 /// How far the ground rises above each point of a line, looked at across most of its width.

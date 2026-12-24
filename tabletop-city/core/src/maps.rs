@@ -4,6 +4,7 @@ use tabletop_gen::mat::layer;
 use wgpu::*;
 
 use crate::gpu::*;
+use crate::shrink::Shrink;
 
 /// Side of the block of noise.
 const NOISE: u32 = 64;

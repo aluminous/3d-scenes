@@ -32,6 +32,9 @@ const STAY: f64 = 24.0;
 /// goes back as soon as nobody looks.
 const REWIND: f64 = 1800.0;
 
+/// How much further ahead the camera looks in a tall window, as a share of its distance.
+const AHEAD: f64 = 0.2;
+
 /// Settings that decide which city there is.
 type Choice = (PlaceId, f64);
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -55,6 +58,8 @@ pub struct Wallpaper {
     /// page and tilt as they are followed, a little behind
     page: f64,
     tilt: [f64; 2],
+    /// 0 for a window that is as wide as high, 1 for one that is twice as high or more
+    tall: f64,
 }
 
 /// How much work goes into a picture, and how many of its pixels go to a dp.
@@ -119,6 +124,7 @@ impl Wallpaper {
             stayed: 0.0,
             page: 0.5,
             tilt: [0.0; 2],
+            tall: 1.0,
         };
         w.jump();
         w
@@ -131,6 +137,7 @@ impl Wallpaper {
         let most = f64::from(self.scene.gpu.device.limits().max_texture_dimension_2d);
         let [w, h] = [width, height].map(|n| f64::from(n.max(1)));
         let scale = (sharp / within(density, 0.5, 10.0)).min(most / w.max(h)).min(1.0);
+        self.tall = clamp(2.0 - 2.0 * w / h, 0.0, 1.0);
         let size = [w, h].map(|n| (n * scale).round().max(2.0) as u32);
         self.scene.resize(size);
         self.jump();
@@ -163,7 +170,15 @@ impl Wallpaper {
         // people on a crossing seen from close by are for the page: here they would be hidden behind the icons
         let views = self.scene.views.iter().filter(|(k, _)| !matches!(k.as_str(), "street" | "cross"));
         let views: Vec<_> = views.map(|(_, v)| v).collect();
-        views[self.view % views.len()].clone()
+        let number = self.view % views.len();
+        let mut view = views[number].clone();
+        if number == 0 {
+            // a tall picture shows much of the water before most places: look further ahead
+            let ahead = view.dist * AHEAD * self.tall;
+            view.target[0] -= view.az.sin() * ahead;
+            view.target[2] -= view.az.cos() * ahead;
+        }
+        view
     }
     fn jump(&mut self) {
         let view = self.due();

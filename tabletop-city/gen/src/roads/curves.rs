@@ -87,7 +87,7 @@ impl<'a> Surface<'a> {
 }
 
 /// Points on a way through a junction are at most this far apart.
-pub const SPACING: f64 = 1.4;
+const SPACING: f64 = 1.4;
 
 /// A line through a junction as evenly spaced points.
 pub struct Curve {
@@ -126,7 +126,7 @@ impl Curve {
             let k = 4.0 / 3.0 * tan(ang / 4.0) * r;
             let corner = step(e, t, to);
             let (p, q) = (step(corner, t, -cut), step(corner, u, cut));
-            if to - cut > 0.3 {
+            if to > cut {
                 plan.line(e, p, 6);
             }
             plan.bezier(p, step(p, t, k), step(q, u, -k), q, 14);
@@ -176,9 +176,11 @@ impl Curve {
             let l = or1(hyp(p, q));
             line[i].d = [(q[0] - p[0]) / l, (q[2] - p[2]) / l];
         }
-        let turned = |w: &[Bead]| acos(clamp(w[1].d[0] * w[0].d[0] + w[1].d[1] * w[0].d[1], -1.0, 1.0));
-        let bends = line.windows(2).map(turned).filter(|g| *g > 0.01);
-        self.tight = bends.fold(self.tight, |r, g| r.min(self.len / n as f64 / g));
+        let cosine = |w: &[Bead]| w[1].d[0] * w[0].d[0] + w[1].d[1] * w[0].d[1];
+        let sharpest = acos(line.windows(2).map(cosine).fold(1.0, f64::min).max(-1.0));
+        if sharpest > 0.01 {
+            self.tight = self.tight.min(self.len / n as f64 / sharpest);
+        }
     }
     /// The part from s0 to s1, as points about 1.5 metres apart.
     pub fn part(&self, s0: f64, s1: f64) -> Vec<Bead> {

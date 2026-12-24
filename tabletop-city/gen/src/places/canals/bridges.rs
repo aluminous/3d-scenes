@@ -1,6 +1,6 @@
 //! Bridges over the canals, and the one that carries the expressway over the harbour.
 
-use crate::places::harbour::{Span, Stretch};
+use crate::places::spans::{Span, Stretch};
 use crate::prelude::*;
 
 /// How much higher a hump-backed bridge is at a share of its length than at its ends.
@@ -148,7 +148,5 @@ pub fn bowstring(city: &mut City, path: &Line, s0: f64, s1: f64) -> Span {
         b.prism(&chamfer(&rect_poly(c, u, 17.0, 48.0), 0.3), sea - 5.0, sea + 1.6, &concrete());
     }
     road.deck(b, &[[-9.0, -4.6], [9.0, -4.6], [14.4, -1.8], [-14.4, -1.8]], &white);
-    let mid = (s0 + s1) / 2.0;
-    let d = path.dir(mid);
-    Span { skip: Box::new(move |_, s| s > s0 - 14.0 && s < s1 + 14.0), c: path.at(mid), dir: [d[0], d[2]] }
+    Span { skip: Box::new(move |_, s| s > s0 - 14.0 && s < s1 + 14.0), c: path.at((s0 + s1) / 2.0) }
 }

@@ -3,7 +3,6 @@
 use bytemuck::{Pod, Zeroable};
 
 use crate::light::*;
-use crate::math::*;
 
 pub type Two = [[f32; 4]; 2];
 
@@ -39,11 +38,10 @@ pub struct Frame {
     pub cloud_mix: f32,
     pub drift: f32,
     pub close: f32,
-    pub relief_reach: f32,
     pub sea: f32,
     pub has_shore: u32,
     pub map: u32,
-    pub _pad: [u32; 2],
+    pub _pad: [u32; 3],
     pub boats: [[f32; 4]; 8],
 }
 
@@ -58,7 +56,7 @@ impl Frame {
         self.horizon = two(l.horizon);
         self.cloud_sun = two(l.cloud_sun);
         self.cloud_sky = two(l.cloud_sky);
-        self.sun = normal(l.sun).map(|v| v as f32);
+        self.sun = l.sun.map(|v| v as f32);
         self.night = l.night as f32;
         self.lit = l.lit as f32;
         self.glow = l.glow as f32;

@@ -3,20 +3,18 @@
 
 mod hall;
 mod port;
-mod spans;
-mod waterside;
 
 use std::cell::OnceCell;
 
-use super::hills::tunnels;
+use super::spans::suspend;
+use super::tunnels::tunnels;
+use super::waterside::{breakwater, finger_piers, marina, Light};
 use super::*;
 use crate::landmarks::{expressway, pick_stations, railway, station, Bridge};
 use crate::lay::{join_bridge, line_field, Join};
 
 pub use hall::concert_hall;
 pub use port::{box_paint, container_port};
-pub use spans::*;
-pub use waterside::*;
 
 /// How far out the land reaches.
 const FAR: f64 = 14000.0;
@@ -159,7 +157,7 @@ impl Harbour {
                 [900.0, 340.0, -1350.0, 1.1],
             ],
             view: View {
-                label: "Overview".into(),
+                label: String::new(),
                 target: [70.0, 10.0, 130.0],
                 az: -0.1,
                 el: 0.36,
@@ -277,7 +275,7 @@ impl Place for Harbour {
 
 /// The expressway with its suspension bridge, the railway with its stations, and the tunnels of both.
 fn long_lines(city: &mut City, cx: &Ctx, road: &Line, track: &Line) {
-    let bridge = suspend(city, cx, road, along(road, -118.0, -262.0), along(road, 772.0, -290.0), 104.0, 13.4);
+    let bridge = suspend(city, cx, road, along(road, -118.0, -262.0), along(road, 772.0, -290.0));
     expressway(city, cx, road, &*bridge.skip);
     railway(city, cx, track, &|_| false);
     tunnels(city, cx, Way::Road, 27.0, 9.4);
@@ -312,7 +310,7 @@ fn waterfront(city: &mut City, cx: &Ctx) {
             spots.min_by(|&i, &j| (shore.p[i][1] - z).abs().total_cmp(&(shore.p[j][1] - z).abs())).map(|i| i as i32)
         };
         let at: Vec<i32> = [40.0, -40.0, -120.0, -390.0, -470.0, -550.0].into_iter().filter_map(west_bank).collect();
-        finger_piers(city, cx, &shore, &at, 118.0, 26.0);
+        finger_piers(city, &shore, &at, 118.0, 26.0);
     }
     if let Some((p, out)) = bank(-92.0, 330.0) {
         let q = [p[0] + out[0] * 23.0, p[1] + out[1] * 23.0];
