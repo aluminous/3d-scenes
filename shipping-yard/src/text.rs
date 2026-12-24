@@ -15,7 +15,7 @@ fn font(b: &[u8]) -> Font {
 }
 
 struct Canvas {
-    px: Vec<f32>,
+    px: Vec<u8>,
 }
 
 impl Canvas {
@@ -45,8 +45,7 @@ impl Canvas {
                     for i in 0..w {
                         let u = i as f32 / sx;
                         let (u0, fu) = (u.floor() as usize, u.fract());
-                        let g =
-                            |k: usize| if k < gm.width { bmp[j as usize * gm.width + k] as f32 / 255.0 } else { 0.0 };
+                        let g = |k: usize| if k < gm.width { bmp[j as usize * gm.width + k] as f32 } else { 0.0 };
                         let c = g(u0) * (1.0 - fu) + g(u0 + 1) * fu;
                         let tx = ox + i as f32;
                         let ty = oy + j as f32 + (tx - x) * slope;
@@ -56,7 +55,7 @@ impl Canvas {
                         let (tx, ty) = (tx as usize, ty as usize);
                         if tx >= clip.0 && ty >= clip.1 && tx < clip.2 && ty < clip.3 {
                             let p = &mut self.px[ty * LW + tx];
-                            *p = p.max(c);
+                            *p = (*p).max((c + 0.5) as u8);
                         }
                     }
                 }
@@ -73,7 +72,7 @@ impl Canvas {
     fn rect(&mut self, x0: usize, y0: usize, x1: usize, y1: usize) {
         for y in y0..y1.min(LH) {
             for x in x0..x1.min(LW) {
-                self.px[y * LW + x] = 1.0;
+                self.px[y * LW + x] = 255;
             }
         }
     }
@@ -97,7 +96,7 @@ pub fn liveries() -> Vec<Vec<u8>> {
         .iter()
         .enumerate()
         .map(|(k, (name, code, style, tag))| {
-            let mut c = Canvas { px: vec![0.0; LW * LH] };
+            let mut c = Canvas { px: vec![0; LW * LH] };
             if !name.is_empty() {
                 let f = if *style == 1 { &sten } else { &bar };
                 let cap = 150.0;
@@ -135,30 +134,13 @@ pub fn liveries() -> Vec<Vec<u8>> {
             let w = Canvas::width(&mark, tag, cap);
             let sx = (430.0 / w).clamp(0.45, 1.5);
             c.text(&mark, tag, 768.0 - w * sx * 0.5, 256.0 + 180.0, cap, sx, -0.055, (520, 262, 1018, 508));
-            // a light blur turns coverage into something the shader can re-sharpen
+            // a light blur turns coverage into something the shader can re-sharpen; nothing is painted on the rim
+            let sum = |a: u16, b: u16, c: u16| a + 2 * b + c;
+            let across: Vec<u16> = c.px.windows(3).map(|p| sum(p[0].into(), p[1].into(), p[2].into())).collect();
             let mut out = vec![0u8; LW * LH];
-            for y in 0..LH {
-                for x in 0..LW {
-                    let mut s = 0.0;
-                    let mut n = 0.0;
-                    for dy in -1i32..=1 {
-                        for dx in -1i32..=1 {
-                            let (xx, yy) = (x as i32 + dx, y as i32 + dy);
-                            if xx >= 0 && yy >= 0 && (xx as usize) < LW && (yy as usize) < LH {
-                                let w = if dx == 0 && dy == 0 {
-                                    4.0
-                                } else if dx == 0 || dy == 0 {
-                                    2.0
-                                } else {
-                                    1.0
-                                };
-                                s += c.px[yy as usize * LW + xx as usize] * w;
-                                n += w;
-                            }
-                        }
-                    }
-                    out[y * LW + x] = (s / n * 255.0 + 0.5) as u8;
-                }
+            let rows = across.iter().zip(&across[LW..]).zip(&across[2 * LW..]);
+            for (o, ((a, b), c)) in out[LW + 1..].iter_mut().zip(rows) {
+                *o = ((sum(*a, *b, *c) + 8) / 16) as u8;
             }
             out
         })

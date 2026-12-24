@@ -87,7 +87,7 @@ pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn hash2(x: i32, y: i32, s: u32) -> u32 {
+pub fn hash2(x: i32, y: i32, s: u32) -> u32 {
     let mut h =
         (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ s.wrapping_mul(0xcb1a_b31f);
     h ^= h >> 13;
@@ -98,33 +98,28 @@ pub fn hash01(x: i32, y: i32, s: u32) -> f32 {
     (hash2(x, y, s) >> 8) as f32 / 16_777_216.0
 }
 
-/// The 256 directions a lattice point of the noise can lean in.
-static LEAN: LazyLock<[(f32, f32); 256]> = LazyLock::new(|| {
-    std::array::from_fn(|k| {
-        let a = k as f32 * (std::f32::consts::TAU / 256.0);
-        (a.cos(), a.sin())
-    })
-});
+/// Which way a lattice point of the noise leans: one of 256 directions.
+pub fn lean(x: i32, y: i32, seed: u32) -> Vec2 {
+    static LEAN: LazyLock<[Vec2; 256]> =
+        LazyLock::new(|| std::array::from_fn(|k| Vec2::from_angle(k as f32 * (std::f32::consts::TAU / 256.0))));
+    LEAN[(hash2(x, y, seed) & 255) as usize]
+}
+
+/// Gradient noise at `p` in 0..1 of a lattice cell whose corners lean like this.
+pub fn in_cell(p: Vec2, [a, b, c, d]: [Vec2; 4]) -> f32 {
+    let t = p * p * p * (p * (p * 6.0 - 15.0) + 10.0);
+    let low = lerp(p.dot(a), (p - Vec2::X).dot(b), t.x);
+    let high = lerp((p - Vec2::Y).dot(c), (p - Vec2::ONE).dot(d), t.x);
+    lerp(low, high, t.y) * 1.5
+}
 
 /// Gradient noise in roughly [-1,1]; `period` wraps the lattice (0 = no wrap).
 pub fn perlin2(x: f32, y: f32, period: i32, seed: u32) -> f32 {
-    let xi = x.floor();
-    let yi = y.floor();
-    let (fx, fy) = (x - xi, y - yi);
-    let (xi, yi) = (xi as i32, yi as i32);
-    let w = |v: i32| if period > 0 { v.rem_euclid(period) } else { v };
-    let u = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0);
-    let v = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0);
-    let lean = &*LEAN;
-    let g = |ix: i32, iy: i32, dx: f32, dy: f32| {
-        let (c, s) = lean[(hash2(w(ix), w(iy), seed) & 255) as usize];
-        dx * c + dy * s
-    };
-    let a = g(xi, yi, fx, fy);
-    let b = g(xi + 1, yi, fx - 1.0, fy);
-    let c = g(xi, yi + 1, fx, fy - 1.0);
-    let d = g(xi + 1, yi + 1, fx - 1.0, fy - 1.0);
-    lerp(lerp(a, b, u), lerp(c, d, u), v) * 1.5
+    let p = vec2(x, y);
+    let c = p.floor().as_ivec2();
+    let wrap = |v: i32| if period > 0 { v.rem_euclid(period) } else { v };
+    let (x0, x1, y0, y1) = (wrap(c.x), wrap(c.x + 1), wrap(c.y), wrap(c.y + 1));
+    in_cell(p - p.floor(), [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| lean(x, y, seed)))
 }
 
 pub fn fbm2(x: f32, y: f32, period: i32, oct: u32, seed: u32) -> f32 {
@@ -136,30 +131,6 @@ pub fn fbm2(x: f32, y: f32, period: i32, oct: u32, seed: u32) -> f32 {
         f *= 2.0;
     }
     s / n
-}
-
-/// Worley distances (F1, F2) on a wrapped lattice.
-pub fn worley2(x: f32, y: f32, period: i32, seed: u32) -> (f32, f32) {
-    let xi = x.floor() as i32;
-    let yi = y.floor() as i32;
-    let (mut f1, mut f2) = (9.0f32, 9.0f32);
-    for j in -1..=1 {
-        for i in -1..=1 {
-            let (cx, cy) = (xi + i, yi + j);
-            let (wx, wy) = if period > 0 { (cx.rem_euclid(period), cy.rem_euclid(period)) } else { (cx, cy) };
-            let h = hash2(wx, wy, seed);
-            let px = cx as f32 + (h & 0xffff) as f32 / 65536.0;
-            let py = cy as f32 + (h >> 16) as f32 / 65536.0;
-            let d = ((px - x).powi(2) + (py - y).powi(2)).sqrt();
-            if d < f1 {
-                f2 = f1;
-                f1 = d;
-            } else if d < f2 {
-                f2 = d;
-            }
-        }
-    }
-    (f1, f2)
 }
 
 /// Any unit vector perpendicular to `v`.

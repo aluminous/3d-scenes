@@ -2,7 +2,7 @@
 //! instances, the ground, and simplified shapes for light and collision.
 use crate::mesh::{FMesh, FVert, HMesh, HVert, bounds, pack_n};
 use bytemuck::{Pod, Zeroable};
-use glam::{Affine3A, Quat, Vec3, Vec4, vec3};
+use glam::{Affine3A, Quat, Vec3, Vec4, vec2, vec3};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -212,6 +212,11 @@ impl Obb {
             t1 = t1.min(a.max(b));
         }
         (t0 <= t1).then_some(t0)
+    }
+    /// How far beside the box this place lies on the plan; negative within.
+    pub fn beside(&self, x: f32, z: f32) -> f32 {
+        let l = self.local(vec3(x, self.c.y, z)).abs() - self.h;
+        vec2(l.x.max(0.0), l.z.max(0.0)).length() + l.x.max(l.z).min(0.0)
     }
     /// Is a point inside, or no farther outside than `gap`?
     pub fn holds(&self, p: Vec3, gap: f32) -> bool {

@@ -309,27 +309,21 @@ impl Gpu {
                 if level + 1 == levels {
                     break;
                 }
-                let (nw, nh) = ((cw / 2).max(1), (chh / 2).max(1));
-                let mut next = vec![0u8; (nw * nh * ch) as usize];
-                for y in 0..nh {
-                    for x in 0..nw {
-                        for c in 0..ch {
-                            let at = |xx: u32, yy: u32| {
-                                let v = cur[((yy.min(chh - 1) * cw + xx.min(cw - 1)) * ch + c) as usize];
-                                if signed { v as i8 as i32 } else { v as i32 }
-                            };
-                            let s = at(x * 2, y * 2)
-                                + at(x * 2 + 1, y * 2)
-                                + at(x * 2, y * 2 + 1)
-                                + at(x * 2 + 1, y * 2 + 1);
-                            let r =
-                                if signed { (s as f32 / 4.0).round() as i32 as i8 as u8 } else { ((s + 2) / 4) as u8 };
-                            next[((y * nw + x) * ch + c) as usize] = r;
-                        }
+                // the mean of every two by two
+                let (n, row) = (ch as usize, (cw * ch) as usize);
+                let value = |v: u8| if signed { v as i8 as i32 } else { v as i32 };
+                let mut next = Vec::with_capacity(cur.len() / 4);
+                for (a, b) in cur.chunks_exact(2 * row).map(|two| two.split_at(row)) {
+                    for (a, b) in a.chunks_exact(2 * n).zip(b.chunks_exact(2 * n)) {
+                        next.extend(
+                            (0..n).map(|c| {
+                                ((value(a[c]) + value(a[c + n]) + value(b[c]) + value(b[c + n]) + 2) >> 2) as u8
+                            }),
+                        );
                     }
                 }
                 cur = next;
-                (cw, chh) = (nw, nh);
+                (cw, chh) = (cw / 2, chh / 2);
             }
         }
         t

@@ -20,9 +20,10 @@ State of 24 December 2026. The scene is finished, reviewed twice by fresh eyes, 
 | Triangles in that view, best quality and phones | 2.10 and 1.03 million | 1.01 and 0.55 million |
 | Triangles drawn into the shadow maps each frame | 2.44 and 1.93 million | 0.45 and 0.28 million |
 | Graphics memory, 1920 × 1080 and phone | 335 and 88 MB | 243 and 63 MB |
-| Program memory, 1920 × 1080 and phone | 157 and 53 MB | 94 and 36 MB |
-| Ready after, 1920 × 1080 and phone | 2.2 and 2.3 s | 2.1 and 1.4 s |
+| Program memory, 1920 × 1080 and phone | 157 and 53 MB | 92 and 36 MB |
+| Ready after, 1920 × 1080 and phone, on a second visit | 2.2 and 2.3 s | 1.5 and 1.2 s |
 
+- Per frame the page itself needs under 1 ms of the processor. The rest is up to the graphics card.
 - One redraw of the sky, due every 8 to 41 pictures, costs a third less than it did. A turned phone no longer needs 59 MB more for a moment.
 
 ## Next
@@ -43,6 +44,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 
 ## Held off, with reasons
 
+- Compiling the 26 shader programs side by side on a first visit. The browser can do that, but wgpu has no call for it, so it would take a detour around wgpu. The browser already compiles them while the yard is being built, so only the time left over after that can be won, and only a real phone can tell how much that is.
 - Colours in 32 instead of 64 bits while drawing. It saves about an eighth of the memory traffic, but dark skies may show bands, and not every browser can do it.
 - Vertices of 20 instead of 28 bytes. It saves about 18 MB on computers, but touches every plant and shader.
 - Sending plants to the graphics card one kind at a time. It lowers the memory needed while loading by 4 to 9 MB, for about 40 more lines.
@@ -51,6 +53,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 
 ## Looked at and left as it is
 
+- Vector instructions (SIMD) in the web program: no faster at the start or per frame, and a file 8 % larger.
 - All detail levels switching a quarter earlier: 18 % fewer triangles, but visibly thinner crowns.
 - Fewer kinds of tree ferns and slim trees: 4 to 8 MB less, but less variety.
 - Trees split into parts that can be left out one by one: 8 to 27 % fewer triangles at best quality, but more draw calls and a good deal more code.

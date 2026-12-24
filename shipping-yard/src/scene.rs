@@ -223,10 +223,17 @@ fn seg_dist(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 fn path_dist(x: f32, z: f32) -> f32 {
     PATH.windows(2).map(|s| seg_dist(vec2(x, z), s[0], s[1])).fold(1e9, f32::min)
 }
+/// Distance on the plan to the nearest of these boxes, negative within.
+fn nearest(boxes: &[Obb], x: f32, z: f32) -> f32 {
+    boxes.iter().map(|b| b.beside(x, z)).fold(1e9, f32::min)
+}
 /// Signed distance to the flooded forecourt's shoreline, negative in water.
 fn pool_dist(x: f32, z: f32) -> f32 {
     let d = vec2((x + 1.0).abs() - 12.6, (z + 23.9).abs() - 3.6);
     let r = vec2(d.x.max(0.0), d.y.max(0.0)).length() + d.x.max(d.y).min(0.0);
+    if r > 5.2 {
+        return r; // more than 3 m from even the raggedest shore
+    }
     r + fbm2(x * 0.35, z * 0.35, 0, 3, 21) * 1.5 - 0.6
 }
 /// Sea around the north-west, land elsewhere, for the country beyond the fence.
@@ -582,13 +589,7 @@ impl Builder {
     }
 
     fn wall_dist(&self, x: f32, z: f32) -> f32 {
-        self.rooms
-            .iter()
-            .map(|b| {
-                let l = b.local(vec3(x, b.c.y, z)).abs() - b.h;
-                vec2(l.x.max(0.0), l.z.max(0.0)).length() + l.x.max(l.z).min(0.0)
-            })
-            .fold(1e9, f32::min)
+        nearest(&self.rooms, x, z)
     }
     fn free(&self, x: f32, z: f32, r: f32) -> bool {
         self.taken.iter().all(|(p, q)| (*p - vec2(x, z)).length_squared() > (r + q) * (r + q))
@@ -1720,13 +1721,25 @@ impl Builder {
     }
 
     fn ground(&mut self) {
+        // for every 2 m square the walls that can be the nearest to some place in it
+        let (tx, tz) = (YARD[2] as usize / 2, YARD[3] as usize / 2);
+        let square = |k: usize| {
+            let (x, z) = (YARD[0] + 1.0 + (k % tx * 2) as f32, YARD[1] + 1.0 + (k / tx * 2) as f32);
+            let reach = nearest(&self.rooms, x, z) + 2.84; // twice as far as its corners
+            self.rooms.iter().filter(|b| b.beside(x, z) < reach).cloned().collect()
+        };
+        let walls: Vec<Vec<Obb>> = (0..tx * tz).map(square).collect();
+        let wall_dist = |x: f32, z: f32| {
+            let (i, j) = ((x - YARD[0]) as usize / 2, (z - YARD[1]) as usize / 2);
+            nearest(&walls[j.min(tz - 1) * tx + i.min(tx - 1)], x, z)
+        };
         let (nx, nz) = (171usize, 196usize);
         let mut hs = Heights { h: Vec::with_capacity(nx * nz), nx, nz };
         for j in 0..nz {
             for i in 0..nx {
                 let x = YARD[0] + YARD[2] * i as f32 / (nx - 1) as f32;
                 let z = YARD[1] + YARD[3] * j as f32 / (nz - 1) as f32;
-                let d = self.wall_dist(x, z);
+                let d = wall_dist(x, z);
                 hs.h.push(self.raw_height(x, z, d));
             }
         }
@@ -1790,7 +1803,7 @@ impl Builder {
             for i in 0..mw {
                 let x = YARD[0] + YARD[2] * (i as f32 + 0.5) / mw as f32;
                 let z = YARD[1] + YARD[3] * (j as f32 + 0.5) / mh as f32;
-                let d = self.wall_dist(x, z);
+                let d = wall_dist(x, z);
                 let pd = path_dist(x, z);
                 let near = (-d.max(0.0) / 0.9).exp();
                 let court = smoothstep(-13.0, -11.5, x)
