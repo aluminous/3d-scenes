@@ -33,6 +33,11 @@ pub struct Input {
 const PIXELS: [[f64; 2]; 3] = [[1.0e6, 0.45e6], [1.8e6, 0.9e6], [3.0e6, 1.7e6]];
 /// Steps of work on another cube between two pictures.
 const STEPS: usize = 4;
+/// How fine the water and the ground are worked out, for as long as the pictures come late: at first, and after ever more steps
+/// down.
+const LEVELS: [f64; 4] = [1.0, 0.86, 0.74, 0.63];
+/// Seconds between two pictures that are too many. The app asks for 30 pictures a second or more.
+const LATE: f64 = 0.038;
 
 pub struct Wallpaper {
     chip: Chip,
@@ -40,8 +45,11 @@ pub struct Wallpaper {
     scene: Scene,
     /// The cube whose sea is as rough as it was asked to be.
     known: Option<usize>,
-    /// Size of the picture in points.
+    /// Size of the picture in points and in pixels, and how fine the water is in it at best.
     size: [f64; 2],
+    pixels: [u32; 2],
+    share: f64,
+    pace: Pace,
     /// How far the view is turned from the usual one.
     turn: [f64; 2],
     finger: Option<Finger>,
@@ -71,7 +79,10 @@ impl Wallpaper {
     pub async fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
         let (quality, chip) = (grade(quality), Chip::new(device, queue, format));
         let scene = Scene::new(chip.clone(), quality, which(first.settings[0]), false).await;
-        Wallpaper { chip, quality, scene, known: None, size: [1.0; 2], turn: [0.0; 2], finger: None, pilot: Pilot::default() }
+        Wallpaper {
+            chip, quality, scene, known: None, size: [1.0; 2], pixels: [1; 2], share: 1.0, pace: Pace::default(),
+            turn: [0.0; 2], finger: None, pilot: Pilot::default(),
+        }
     }
 
     /// Size of the window in pixels, and pixels to a point. Returns the size to draw at, which may be smaller.
@@ -79,22 +90,28 @@ impl Wallpaper {
         if self.quality != grade(quality) {
             self.quality = grade(quality);
             self.scene = Job::new(Scene::new(self.chip.clone(), self.quality, self.scene.cube(), false)).finish();
-            (self.known, self.finger) = (None, None);
+            (self.known, self.finger, self.pace) = (None, None, Pace::default());
         }
         let [w, h] = [width, height].map(|v| f64::from(v.max(1)));
         self.size = [w, h].map(|v| v / f64::from(density).max(0.1));
         let fits = f64::from(self.chip.device.limits().max_texture_dimension_2d) / w.max(h);
         let [all, water] = PIXELS[self.quality as usize].map(|n| (n / (w * h)).sqrt().min(fits).min(1.0));
-        let pixels = [w, h].map(|v| (v * all).round().max(1.0) as u32);
+        (self.pixels, self.share) = ([w, h].map(|v| (v * all).round().max(1.0) as u32), water / all);
+        self.fit();
+        self.pixels.into()
+    }
+    fn fit(&mut self) {
         // On a screen that stands upright the block keeps clear of the clock above it and the icons below it
         let [w, h] = self.size;
         let (side, top, bottom) = if h > w { (0.03 * w, 0.20 * h, 0.12 * h) } else { (0.06 * w, 0.08 * h, 0.12 * h) };
-        self.scene.resize([w, h], Margins { left: side, right: side, top, bottom }, pixels, water / all);
-        pixels.into()
+        self.scene.resize([w, h], Margins { left: side, right: side, top, bottom }, self.pixels, self.share * LEVELS[self.pace.level]);
     }
 
     /// Draws the next picture.
     pub fn frame(&mut self, into: &TextureView, input: &Input) {
+        if self.pace.watch(within(input.dt, 0.0, 0.1, 0.0)) {
+            self.fit();
+        }
         self.update(input);
         self.scene.draw(into);
     }
@@ -117,7 +134,7 @@ impl Wallpaper {
             scene.set_sea(sea);
         }
         if self.known != Some(scene.cube()) {
-            (self.known, self.pilot) = (Some(scene.cube()), Pilot::default());
+            (self.known, self.pilot, self.pace.patience) = (Some(scene.cube()), Pilot::default(), PATIENCE);
             scene.world().set_sea(sea, true); // it has only just come: no need to see the sea get up
         }
         if down.iter().all(|v| v.is_finite()) {
@@ -166,6 +183,51 @@ impl Wallpaper {
     }
     pub fn world(&mut self) -> &mut World {
         self.scene.world()
+    }
+}
+
+/// Finds out how fine the water can be for the pictures to come in time: a phone may be slow, or it gets hot. On battery saver
+/// the app itself wants fewer pictures. That looks the same from here, but to save some more is as welcome then.
+#[derive(Clone, Copy)]
+struct Pace {
+    /// One of the LEVELS.
+    level: usize,
+    /// Pictures since it last decided, and how many of them came late.
+    all: u32,
+    late: u32,
+    /// Seconds for which they have come in time, and for how many they have to before it tries more pixels again.
+    good: f64,
+    patience: f64,
+}
+const PATIENCE: f64 = 10.0;
+
+impl Default for Pace {
+    fn default() -> Self {
+        Pace { level: 0, all: 0, late: 0, good: 0.0, patience: PATIENCE }
+    }
+}
+
+impl Pace {
+    /// Takes the time since the last picture. Returns whether the level is another one from now on.
+    fn watch(&mut self, dt: f64) -> bool {
+        if dt == 0.0 { // it was hidden
+            (self.all, self.late) = (0, 0);
+        } else {
+            (self.all, self.late, self.good) = (self.all + 1, self.late + u32::from(dt > LATE), self.good + dt);
+        }
+        if self.all < 40 {
+            return false;
+        }
+        let slow = self.late > self.all / 4;
+        (self.all, self.late) = (0, 0);
+        let level = if slow { (self.level + 1).min(LEVELS.len() - 1) } else { self.level.saturating_sub((self.good > self.patience) as usize) };
+        if level > self.level {
+            self.patience = (2.0 * self.patience).min(600.0); // that was too much: wait longer before trying it again
+        }
+        if slow || level != self.level {
+            self.good = 0.0;
+        }
+        std::mem::replace(&mut self.level, level) != level
     }
 }
 
@@ -218,4 +280,58 @@ fn is_open(world: &World, from: [f64; 2], to: [f64; 2]) -> bool {
         x.abs().max(z.abs()) < 4.6 && (world.ground)(x, z) < -1.0 && !world.life.as_ref().is_some_and(|life| life.bars(x, z))
     };
     (1..=9).all(|i| [-0.9, 0.0, 0.9].iter().all(|across| deep(i as f64 / 8.0, *across)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lets it watch for some minutes. need: seconds that a picture takes at a level. least: seconds that the app wants between
+    /// two of them. Returns how often the level changed.
+    fn watch(pace: &mut Pace, minutes: f64, least: f64, need: impl Fn(f64) -> f64) -> usize {
+        let (mut time, mut changes) = (0.0, 0);
+        while time < 60.0 * minutes {
+            let dt = need(LEVELS[pace.level]).max(least).min(0.1);
+            changes += usize::from(pace.watch(dt));
+            time += dt;
+        }
+        changes
+    }
+
+    #[test]
+    fn a_fast_phone_keeps_all_pixels() {
+        let mut pace = Pace::default();
+        assert_eq!(watch(&mut pace, 10.0, 1.0 / 30.0, |_| 0.030), 0);
+        assert_eq!(watch(&mut pace, 10.0, 1.0 / 60.0, |_| 0.025), 0);
+    }
+
+    #[test]
+    fn a_slow_phone_settles() {
+        let slow = |level: f64| 0.015 + 0.036 * level * level; // in time from the third level on
+        let mut pace = Pace::default();
+        watch(&mut pace, 1.0, 1.0 / 30.0, slow);
+        assert_eq!(pace.level, 2);
+        let changes = watch(&mut pace, 60.0, 1.0 / 30.0, slow);
+        assert!(pace.level == 2 && changes <= 20, "level {} after {changes} changes", pace.level);
+        // It has cooled down
+        watch(&mut pace, 25.0, 1.0 / 30.0, |_| 0.020);
+        assert_eq!(pace.level, 0);
+    }
+
+    #[test]
+    fn battery_saver_comes_and_goes() {
+        let mut pace = Pace::default();
+        assert_eq!(watch(&mut pace, 5.0, 1.0 / 20.0, |_| 0.020), LEVELS.len() - 1);
+        watch(&mut pace, 5.0, 1.0 / 30.0, |_| 0.020);
+        assert_eq!(pace.level, 0);
+    }
+
+    #[test]
+    fn hiccups_do_not_count() {
+        let mut pace = Pace::default();
+        for i in 0..100_000 {
+            let dt = if i % 200 == 0 { 0.0 } else if i % 8 == 1 { 0.1 } else { 1.0 / 30.0 };
+            assert!(!pace.watch(dt));
+        }
+    }
 }

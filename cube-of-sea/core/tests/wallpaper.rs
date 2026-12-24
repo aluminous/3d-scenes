@@ -166,6 +166,16 @@ fn can_be_made_again() {
     phone.check("after a change of quality");
 }
 
+/// Then it works the water out for fewer pixels, step by step: wallpaper.rs has the tests of that.
+#[test]
+fn copes_with_late_pictures() {
+    let mut phone = Phone::new(0, &cube(1));
+    for _ in 0..130 {
+        phone.draw(&Input { dt: 0.05, ..cube(1) });
+    }
+    phone.check("after late pictures");
+}
+
 #[test]
 fn the_water_follows_the_phone() {
     let mut phone = Phone::new(0, &USUAL);
