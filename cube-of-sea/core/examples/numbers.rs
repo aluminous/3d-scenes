@@ -141,6 +141,7 @@ fn main() {
     let parts: Vec<_> = args.collect();
     let wanted = |part: &str| parts.is_empty() || parts.iter().any(|p| p == part);
 
+    shuffle(1);
     let yacht = yacht::build();
     let field = yacht::field(&yacht);
     if wanted("yacht") {

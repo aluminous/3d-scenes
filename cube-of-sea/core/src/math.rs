@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::f64::consts::PI;
+use std::hash::{BuildHasher, RandomState};
 
 pub use glam::dcamera::rh::{proj::directx::{orthographic, perspective}, view::look_at_mat4 as look_at};
 pub use glam::{DMat3 as M3, DMat4 as M4, DQuat as Quat, DVec3 as V3, dvec3 as v3};
@@ -55,7 +56,7 @@ impl Rng {
     }
 }
 
-thread_local!(static DICE: Cell<Rng> = const { Cell::new(Rng(1)) });
+thread_local!(static DICE: Cell<Rng> = Cell::new(Rng(RandomState::new().hash_one(0) as u32)));
 
 /// A random number from 0 to 1, for everything that never looks the same twice.
 pub fn random() -> f64 {
@@ -66,7 +67,7 @@ pub fn random() -> f64 {
         x
     })
 }
-/// Chooses what `random` gives from now on. A shell may pass something that differs from visit to visit.
+/// Chooses what `random` gives from now on in this thread. Else that differs from start to start, but not in a browser.
 pub fn shuffle(seed: u32) {
     DICE.with(|d| d.set(Rng(seed)));
 }

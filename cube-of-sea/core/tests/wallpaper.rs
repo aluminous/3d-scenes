@@ -1,12 +1,14 @@
 //! Drives the wallpaper as an app would: cargo test --release
 //!
 //! Needs a Vulkan driver, a software one will do. What it draws only has to come without complaints here; the pictures
-//! themselves are compared by tools/compare-pictures.py. With -- --nocapture it also tells how long things take.
+//! themselves are compared by tools/compare-pictures.py. With -- --nocapture it also tells how long things take, and with
+//! SEED=<number> in the environment everything takes another course.
 
 use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::time::Instant;
 
+use cube_of_sea::math::shuffle;
 use cube_of_sea::wallpaper::{Input, Wallpaper};
 use wgpu::*;
 
@@ -22,6 +24,7 @@ struct Phone {
 
 impl Phone {
     fn new(quality: u32, first: &Input) -> Phone {
+        shuffle(std::env::var("SEED").map_or(1, |seed| seed.parse().unwrap()));
         let instance = Instance::new(InstanceDescriptor { backends: Backends::VULKAN, ..InstanceDescriptor::new_without_display_handle() });
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("a graphics driver");
         let about = DeviceDescriptor { required_limits: Limits::downlevel_defaults(), ..Default::default() };

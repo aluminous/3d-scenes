@@ -62,6 +62,7 @@ fn main() {
     let number = |name, usual: f64| std::env::var(name).map_or(usual, |n| n.parse().unwrap());
     let (frames, share, shoal) = (number("FRAMES", 0.0) as usize, number("SHARE", 1.0), number("SHOAL", 0.0) > 0.0);
     fs::create_dir_all(&out).unwrap();
+    shuffle(1); // for the creatures to be the same every time
     let (device, queue) = device();
     let chip = Chip::new(device.clone(), queue.clone(), TextureFormat::Rgba8Unorm);
     let yacht = yacht::build();
