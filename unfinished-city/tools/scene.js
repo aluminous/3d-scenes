@@ -16,8 +16,12 @@ const FIRST = () => {
   const frame = E.frame.bind(E); let painted = 0; E.frame = (...a) => { painted++; frame(...a); };
   window.scene = {
     names: sheets.map((s) => s.name),
-    /* `scale` is how large it is drawn, up to 1; `detail` runs from 1, everything, to 2, fewest small things */
-    fine(scale, detail) { Q.scale = Q.cap = scale; E.lod = detail; E.resize(fit.w * density * scale, fit.h * density * scale, density * scale * fit.unit); },
+    /* `scale` is how large it is drawn, up to 1; `detail` runs from 1, everything, to 2, fewest small things.
+       How slow the page has been until now no longer counts. */
+    fine(scale, detail) {
+      Object.assign(Q, { scale, cap: scale, slow: 0 }); Q.dt.length = 0;
+      E.lod = detail; E.resize(fit.w * density * scale, fit.h * density * scale, density * scale * fit.unit);
+    },
     /* a sheet as it stands when finished, so many seconds into its camera move */
     pose(sheet, seconds, { night = false, hold = true } = {}) {
       go(sheet);
@@ -80,7 +84,7 @@ const PORT = () => {
   board.draw = () => { painted++; draw(); for (const f of window.waiting.splice(0)) f(); };
   window.scene = {
     names,
-    fine(scale, detail) { pace.scale = pace.most = scale; pace.spare = detail; window.city.resize(); },
+    fine(scale, detail) { Object.assign(pace, { scale, most: scale, spare: detail, stuck: 0 }); pace.times.length = 0; window.city.resize(); },
     pose(sheet, seconds, { night = false, hold = true } = {}) {
       board.night = night; board.boils = false; board.show(sheet, seconds, 9); board.holds = hold; board.step(1 / 30, 0, 0, 0, false);
     },
