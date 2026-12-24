@@ -23,13 +23,29 @@ async function visit(site, { hash = "", phone = false, before, during } = {}) {
   await settled(page);
   await page.waitForTimeout(400);
   await page.evaluate(() => { yard().frame = function (ms) { this.tick(ms); return true; }; });
+  // [x, y, z, heading, tilt, 1 in flight, 1 off the ground, doors ajar]
+  const pose = () => page.evaluate(() => [...yard().pose()]);
   return {
-    page, errors,
-    // [x, y, z, heading, tilt, 1 in flight, 1 off the ground, doors ajar]
-    pose: () => page.evaluate(() => [...yard().pose()]),
+    page, errors, pose,
     hour: () => page.evaluate(() => yard().hour()),
     wait: (ms) => page.waitForTimeout(ms),
     landed: () => page.waitForFunction(() => yard().pose()[5] === 0, null, { timeout: 15000 }),
+    // true once this holds in the page, however slow the machine is just now
+    soon: (what) => page.waitForFunction(what, null, { timeout: 5000 }).then(() => true, () => false),
+    // where the visitor stands once they have not moved for eight frames
+    rest: async () => {
+      await page.evaluate(() => new Promise((go) => {
+        let was = "", still = 0, left = 600;
+        const look = () => {
+          const at = [...yard().pose()].map((v) => v.toFixed(3)).join();
+          still = at === was ? still + 1 : 0;
+          was = at;
+          if (still < 8 && left--) requestAnimationFrame(look); else go();
+        };
+        look();
+      }));
+      return pose();
+    },
     pressed: async (what) => (await page.getAttribute(what, "aria-pressed")) === "true",
   };
 }
@@ -37,7 +53,7 @@ const apart = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const metres = (x) => x.toFixed(2) + " m";
 
 async function desk(site, check) {
-  const { page, errors, pose, hour, wait, landed, pressed } = await visit(site);
+  const { page, errors, pose, hour, wait, landed, pressed, soon, rest } = await visit(site);
   const drag = async (dx, dy, steps) => {
     await page.mouse.move(500, 300); await page.mouse.down();
     await page.mouse.move(500 + dx, 300 + dy, { steps }); await wait(80); await page.mouse.up();
@@ -51,10 +67,10 @@ async function desk(site, check) {
   check("dragging down tilts it up", b[4] > a[4]);
 
   a = await pose();
-  await page.keyboard.down("w"); await wait(1200); await page.keyboard.up("w"); await wait(600);
-  b = await pose();
-  check("W walks", apart(a, b) > 1, metres(apart(a, b)));
-  check("no viewpoint is marked after leaving it", await page.locator("#spots [data-i][aria-pressed=true]").count() === 0);
+  await page.keyboard.down("w"); await wait(2400); await page.keyboard.up("w");
+  b = await rest();
+  check("W walks", apart(a, b) > 3, metres(apart(a, b)));
+  check("no viewpoint is marked after leaving it", await soon(() => !document.querySelector("#spots [data-i][aria-pressed=true]")));
   await page.keyboard.down("Space"); await wait(900); await page.keyboard.up("Space"); await wait(100);
   a = await pose();
   check("Space rises", a[1] > b[1] + 1 && a[6] === 1, metres(a[1] - b[1]));
@@ -127,9 +143,10 @@ async function desk(site, check) {
 }
 
 async function phone(site, check) {
-  const { page, errors, pose, wait } = await visit(site, { phone: true });
+  const { page, errors, pose, wait, rest } = await visit(site, { phone: true });
   const cdp = await page.context().newCDPSession(page);
-  const touch = (type, ...points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) });
+  let timestamp; // of the next touch in seconds, or now
+  const touch = (type, ...points) => cdp.send("Input.dispatchTouchEvent", { type, timestamp, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) });
   await page.screenshot({ path: shots + "/phone.png" });
   check("nothing is wider than the screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
@@ -147,10 +164,12 @@ async function phone(site, check) {
   await touch("touchEnd"); await wait(300);
   check("the stick goes away", !(await page.isVisible("#stick")));
 
-  const before = await pose();
+  const before = await rest();
   for (const [order, l, r] of [["left", 4, 5], ["right", 7, 6]]) {
     const at = (k) => [[80 - 8 * k, 520 + 8 * k, l], [120 + 8 * k, 480 - 8 * k, r]].sort((a, b) => a[2] - b[2]);
-    await touch("touchStart", at(0)[0]); await touch("touchStart", ...at(0));
+    timestamp = Date.now() / 1000; await touch("touchStart", at(0)[0]);
+    timestamp += 0.05; await touch("touchStart", ...at(0)); // at once, however slow the machine is
+    timestamp = undefined;
     for (let k = 1; k < 6; k++) await touch("touchMove", ...at(k));
     check(`two fingers at once are a pinch, also at the lower left with the ${order} one first`, !(await page.isVisible("#stick")));
     await touch("touchEnd"); await wait(300);
