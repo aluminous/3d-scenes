@@ -18,6 +18,7 @@ use crate::patches::{Patches, VIEWS as PASSES};
 use crate::petals::{self, Petals};
 use crate::programs::*;
 use crate::props::*;
+use crate::spray::{Spray, DROPS};
 use crate::stage::*;
 use crate::starlings::{Roost, Starlings};
 use crate::stir::Stir;
@@ -42,9 +43,8 @@ pub struct Effort {
     pub fine: bool,
     /// How many starlings gather at dusk.
     pub starlings: u32,
-    /// Whether there is mist in the evening, and whether fireflies light up what is round them.
-    pub mist: bool,
-    pub lamps: bool,
+    /// What the original did not have either: mist, the light of fireflies, spray at the cliff.
+    pub extras: bool,
 }
 
 /// What goes on by itself.
@@ -139,6 +139,8 @@ pub struct Scene {
     mist: Mist,
     lamps: Lamps,
     page: Page,
+    spray: Spray,
+    bursts: Stream,
     flowers: Flowers,
     flocks: Flocks,
     crops: Crops,
@@ -242,6 +244,7 @@ impl Scene {
         let stir = Stir::new(&gpu);
         let atlas = Atlas::new(&gpu, &layouts, &frames, &world, &stir.field, effort.fine);
         let flowers = Flowers::new(atlas.noise.clone(), atlas.mask.clone());
+        let spray = Spray::new(&atlas.shore, atlas.noise.clone());
         let stage = Stage::new(&gpu, &layouts, &atlas.frame, &world, &flowers.lilies(), effort.fine);
         let panorama = Panorama::new(&gpu, &atlas.billows, &atlas.repeat, effort.panorama);
         let mist = Mist::new(&gpu, &layouts);
@@ -287,6 +290,8 @@ impl Scene {
             blooms: Stream::new(&gpu, "blooms", 1 << 16),
             birds: Stream::new(&gpu, "birds", 1 << 12),
             gulls: Stream::new(&gpu, "gulls", GULLS * 48),
+            spray,
+            bursts: Stream::new(&gpu, "bursts", 1 << 12),
             shaded: [[0.; 16]; 2],
             tick: 0,
             gpu,
@@ -578,8 +583,8 @@ impl Scene {
         let p = &palette;
         let [a, b, c, d, e] = p.cloud;
         frame.colors = [p.sun, p.shade, p.fog, p.top, p.mid, p.hor, a, b, c, d, e, p.ink, p.air].map(|c| four(c, 1.));
-        let mist = if self.effort.mist { palette.mist * (1.25 - air.wind * 0.8) } else { 0. };
-        let lamps = if self.effort.lamps { sstep(0.08, 0.18, palette.night) } else { 0. };
+        let mist = if self.effort.extras { palette.mist * (1.25 - air.wind * 0.8) } else { 0. };
+        let lamps = if self.effort.extras { sstep(0.08, 0.18, palette.night) } else { 0. };
         frame.mist = [mist, lamps, 0., 0.].map(|v| v as f32);
 
         // everything that stands about, for every pass one after the other
@@ -652,6 +657,10 @@ impl Scene {
         let gathered = self.flowers.gather(&self.world.land, eye.at, &frustum);
         let gulls = gulls(&self.world.route, air.time, eye.at, self.visit.flight());
         let birds = self.flocks.at(air.time);
+        let mut bursts = Vec::new();
+        if self.effort.extras {
+            bursts = self.spray.at(air.time - air.since[0], air.wind, &frustum, from, pixel);
+        }
 
         let slots = {
             let mut bytes = vec![0u8; FRAME_SLOT as usize * PASSES];
@@ -680,6 +689,7 @@ impl Scene {
         self.blooms.write(gpu, &gathered.concat());
         self.birds.write(gpu, &birds);
         self.gulls.write(gpu, &gulls);
+        self.bursts.write(gpu, &bursts);
         let mut blooms = [0; 4];
         for (i, l) in gathered.iter().enumerate() {
             blooms[i + 1] = blooms[i] + l.len() as u32;
@@ -703,7 +713,7 @@ impl Scene {
         }
         let starlings = self.starlings.seen(gpu);
         let (birds, gulls) = (birds.len() as u32, gulls.len() as u32);
-        let count = Counts { birds, gulls, starlings, petals: self.petals.seen(), blooms };
+        let count = Counts { birds, gulls, bursts: bursts.len() as u32, starlings, petals: self.petals.seen(), blooms };
         if let Some((_, shown, list)) = &mirrored {
             let mut pass = self.page.draw_mirror(gpu, &mut encoder);
             self.paint(&mut pass, Canvas::Mirror, sky, shown, list, &count);
@@ -847,6 +857,11 @@ impl Scene {
             pass.set_vertex_buffer(0, self.gulls.buffer.slice(..));
             pass.draw(0..2880, 0..count.gulls);
         }
+        if on_page && count.bursts > 0 {
+            pass.set_pipeline(&self.programs.near.spray);
+            pass.set_vertex_buffer(0, self.bursts.buffer.slice(..));
+            pass.draw(0..6 * DROPS, 0..count.bursts);
+        }
         if let (1.., flock) = count.starlings {
             pass.set_pipeline(&set.starling);
             pass.set_bind_group(2, flock, &[]);
@@ -890,6 +905,7 @@ fn roost(world: &World, visit: &Visit) -> Roost {
 struct Counts<'a> {
     birds: u32,
     gulls: u32,
+    bursts: u32,
     starlings: (u32, &'a BindGroup),
     petals: Option<&'a BindGroup>,
     /// Where each kind of flower begins, and where the last one ends.

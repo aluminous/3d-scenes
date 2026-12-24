@@ -44,6 +44,7 @@ pub const BIRD: &str = join!("frame" "common" "gbuf" "bird");
 pub const GULL: &str = join!("frame" "common" "gbuf" "gull");
 pub const STARLING: &str = join!("frame" "common" "gbuf" "starling" "speck");
 pub const PETAL: &str = join!("frame" "common" "shadow" "gbuf" "petal" "flutter");
+pub const SPRAY: &str = join!("frame" "common" "shadow" "gbuf" "spray");
 pub const SKY: &str = join!("frame" "common" "gbuf" "sky");
 pub const MOTE: &str = join!("frame" "common" "swarm" "gbuf" "mote");
 // the page

@@ -5,7 +5,7 @@
 //! writes OUT_FOLDER/name.png for each. The keys, all of them optional:
 //!
 //!     place=0  hour=0.3  size=1280x720  time=20  wind=0.5  travelled=160  turned=0  look=0/0  zoom=1  layer=0
-//!     go=5  walk=1/0  point=0.5/0.8  to=0.7/0.8  lift=0  blow=1/0  step=0  clouds=3072  blades=0.8  samples=4  fine=1  birds=4096  mist=1  lamps=1  frames=0
+//!     go=5  walk=1/0  point=0.5/0.8  to=0.7/0.8  lift=0  blow=1/0  step=0  clouds=3072  blades=0.8  samples=4  fine=1  birds=4096  extras=1  frames=0
 //!
 //! `hour` runs from 0 noon over 1 night to 2, noon again; without it each place has its own. `step`: seconds that pass before the picture is taken.
 //! In that time the visitor sets out for place `go`, or walks ahead and to the right, a gust blows to the right and ahead, and the
@@ -63,8 +63,7 @@ fn main() {
         samples: first.number("samples", 4.) as u32,
         fine: first.number("fine", 1.) > 0.,
         starlings: first.number("birds", 4096.) as u32,
-        mist: true,
-        lamps: true,
+        extras: true,
     };
     let mut scene = Scene::new(gpu, FORMAT, effort, first.size(), first.place(), first.hour());
     wait(&scene.gpu.device);
@@ -88,8 +87,8 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     (air.time, air.wind) = (shot.number("time", 20.), shot.number("wind", 0.5));
     (air.travelled, air.turned) = (shot.number("travelled", 160.), shot.number("turned", 0.));
     scene.layer = shot.number("layer", 0.) as u32;
-    let [mist, lamps] = ["mist", "lamps"].map(|k| shot.number(k, 1.) > 0.);
-    let effort = Effort { blades: shot.number("blades", 0.8), tiles: 0., mist, lamps, ..scene.effort() };
+    let extras = shot.number("extras", 1.) > 0.;
+    let effort = Effort { blades: shot.number("blades", 0.8), tiles: 0., extras, ..scene.effort() };
     scene.set_effort(effort);
     scene.visit.turned = shot.pair("look", '/', [0.; 2]);
     scene.visit.turn_to = scene.visit.turned;

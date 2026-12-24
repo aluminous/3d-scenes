@@ -54,8 +54,8 @@ for s in "${shots[@]}"; do [ -e "$out/page/${s%%:*}.png" ] || new+=("$s"); done
 [ -n "$BIN" ] || cargo build --profile quick -q -p native
 BIN=${BIN:-${CARGO_TARGET_DIR:-target}/quick/native}
 # each on its own: the number of samples and the size of the clouds count only for the first picture of a run.
-# Without starlings and mist, which the page does not have
-for s in "${shots[@]}"; do VK_DRIVER_FILES=$icd "$BIN" $out/rust "$s,birds=0,mist=0"; done
+# Without what the page does not have
+for s in "${shots[@]}"; do VK_DRIVER_FILES=$icd "$BIN" $out/rust "$s,birds=0,extras=0"; done
 for s in "${shots[@]}"; do
   n=${s%%:*}
   echo "$n $(python3 tools/compare/diff.py $out/page/$n.png $out/rust/$n.png $out/$n.png)"

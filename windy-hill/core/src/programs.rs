@@ -103,7 +103,7 @@ pub struct Set {
     pub mote: RenderPipeline,
 }
 
-/// For what is only on the page: what matters underfoot, the first pass over the rocks, and the tarn itself, without and with a
+/// For what is only on the page: what matters underfoot, the first pass over the rocks, spray at the cliff, and the tarn itself, without and with a
 /// picture of the world upside down.
 pub struct Near {
     pub rock_lay: RenderPipeline,
@@ -112,6 +112,7 @@ pub struct Near {
     /// Everything that grows in tiles.
     pub grown: [RenderPipeline; CROPS],
     pub far_shade: RenderPipeline,
+    pub spray: RenderPipeline,
     pub tarn: [RenderPipeline; 2],
 }
 
@@ -249,6 +250,7 @@ impl Programs {
             };
             let tarn = gpu.module("tarn", source::TARN);
             let shade = gpu.module("far shade", source::FAR_SHADE);
+            let spray = gpu.module("spray", source::SPRAY);
             Near {
                 rock_lay: gpu.pipeline(&Look {
                     label: "lay rocks",
@@ -285,6 +287,7 @@ impl Programs {
                     depth: Some((DEPTH, false)),
                     ..blank
                 }),
+                spray: gpu.pipeline(&Look { label: "spray", module: &spray, buffers: &[PAIR], soft, ..blank }),
                 tarn: [0., 1.].map(|m| {
                     gpu.pipeline(&Look {
                         label: "tarn",

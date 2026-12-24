@@ -220,6 +220,17 @@ pub struct Shore {
     pub height: u32,
 }
 
+impl Shore {
+    /// Metres from there to it, 64 at most.
+    pub fn at(&self, x: f64, z: f64) -> f64 {
+        let (i, j) = ((x - 280.) / 2., (z + 470.) / 2.);
+        if i < 0. || j < 0. || i >= f64::from(self.width) || j >= f64::from(self.height) {
+            return 64.;
+        }
+        f64::from(self.data[j as usize * self.width as usize + i as usize]) / 4.
+    }
+}
+
 pub fn shore(places: &Places) -> Shore {
     const W: usize = 256;
     const H: usize = 384;

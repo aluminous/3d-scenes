@@ -29,6 +29,7 @@ mod quarry;
 mod rocks;
 mod scene;
 mod shaders;
+mod spray;
 mod stage;
 mod starlings;
 mod stir;

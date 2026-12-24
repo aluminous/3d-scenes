@@ -55,19 +55,7 @@ fn effort(quality: u32) -> (Effort, f64) {
         _ => (6144, 0.8, 6144, 2.0),
     };
     // on the page of a phone hardly a rock is large enough for the finest
-    (
-        Effort {
-            panorama,
-            tiles: 120.,
-            blades,
-            samples: 4,
-            fine: quality > 1,
-            starlings,
-            mist: quality > 0,
-            lamps: quality > 0,
-        },
-        sharp,
-    )
+    (Effort { panorama, tiles: 120., blades, samples: 4, fine: quality > 1, starlings, extras: quality > 0 }, sharp)
 }
 
 /// The light of an hour of the day: 0 noon, 1 night, nearly 2 just before noon.

@@ -20,6 +20,7 @@ pub struct Atlas {
     pub repeat: Sampler,
     /// Flowers grow by these.
     pub noise: Lookup,
+    pub shore: Shore,
     pub mask: Lookup,
 }
 
@@ -114,6 +115,7 @@ impl Atlas {
             billows: gpu.image("billows", [n; 3], TextureFormat::Rg16Float, &[bytemuck::cast_slice(&billows)]),
             repeat: repeat.clone(),
             noise,
+            shore,
             mask,
         }
     }
