@@ -25,7 +25,7 @@ impl Copied {
     }
 }
 
-/// A piece of the shared buffers.
+/// A piece of the shared buffers: triangles, and where their corners begin. Of a rock: patches of triangles (`patches.rs`).
 #[derive(Clone)]
 pub struct Part {
     pub index: Range<u32>,

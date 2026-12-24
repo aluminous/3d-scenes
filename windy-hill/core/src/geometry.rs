@@ -1,7 +1,6 @@
-//! Shapes made of triangles: spheres to carve rocks from, trees, shrubs, and the sixteen models of the far country.
+//! Shapes made of triangles: balls to carve rocks from, trees, shrubs, and the sixteen models of the far country.
 
 use crate::math::*;
-use std::collections::HashMap;
 
 /// Corners as plain numbers, a fixed count to each, and triangles between them.
 pub struct Mesh {
@@ -9,36 +8,29 @@ pub struct Mesh {
     pub index: Vec<u32>,
 }
 
-/// A sphere of even triangles: 20 cut into four, `sub` times over. Three numbers to a corner.
-pub fn sphere(sub: u32) -> Mesh {
+/// The corners of a ball of even triangles: an icosahedron cut into five strips from pole to pole, two squares long and one wide.
+/// Each square is two triangles, which are cut into four, `cuts` times over. So a strip becomes a grid of `2^cuts + 1` rows.
+pub fn ball(cuts: u32) -> Vec<V3> {
     let t = (1. + 5f64.sqrt()) / 2.;
     #[rustfmt::skip]
-    let mut v: Vec<V3> = [
+    let corners: [V3; 12] = [
         [-1., t, 0.], [1., t, 0.], [-1., -t, 0.], [1., -t, 0.], [0., -1., t], [0., 1., t],
         [0., -1., -t], [0., 1., -t], [t, 0., -1.], [t, 0., 1.], [-t, 0., -1.], [-t, 0., 1.],
-    ].map(norm).to_vec();
-    #[rustfmt::skip]
-    let mut index: Vec<u32> = vec![
-        0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
-        3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
-    ];
-    for _ in 0..sub {
-        let mut halves = HashMap::with_capacity(index.len() / 2);
-        let mut finer = Vec::with_capacity(index.len() * 4);
-        let mut half = |a: u32, b: u32| {
-            *halves.entry((a.min(b), a.max(b))).or_insert_with(|| {
-                v.push(norm(add(v[a as usize], v[b as usize])));
-                v.len() as u32 - 1
-            })
-        };
-        for f in index.chunks_exact(3) {
-            let (a, b, c) = (f[0], f[1], f[2]);
-            let (x, y, z) = (half(a, b), half(b, c), half(c, a));
-            finer.extend([a, x, z, b, y, x, c, z, y, x, y, z]);
+    ].map(norm);
+    // round one pole, and round the other
+    const RINGS: [[usize; 5]; 2] = [[11, 5, 1, 7, 10], [4, 9, 8, 6, 2]];
+    let strip = |k: usize| {
+        let [a, b] = RINGS.map(|ring| move |k: usize| ring[k % 5]);
+        let mut grid = [[0, a(k), b(k + 4)], [a(k + 1), b(k), 3]].map(|row| row.map(|i| corners[i]).to_vec()).to_vec();
+        for _ in 0..cuts {
+            // in the middle of a square is the middle of the edge that cuts it in two
+            let between = |y: usize, x: usize| norm(add(grid[y / 2][x.div_ceil(2)], grid[y.div_ceil(2)][x / 2]));
+            let (rows, wide) = (grid.len() * 2 - 1, grid[0].len() * 2 - 1);
+            grid = (0..rows).map(|y| (0..wide).map(|x| between(y, x)).collect()).collect();
         }
-        index = finer;
-    }
-    Mesh { data: v.iter().flatten().map(|&x| x as f32).collect(), index }
+        grid.into_iter().flatten()
+    };
+    (0..5).flat_map(strip).collect()
 }
 
 /// Puts a normal behind each position, weighted by the area of the triangles around it, then the `extra` numbers of each corner.

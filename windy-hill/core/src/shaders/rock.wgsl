@@ -1,14 +1,6 @@
 // Paints the rocks. On the page each pixel once, however many small triangles meet there: the first pass has noted what is in front
 // (`lay.wgsl`), and `seen.wgsl` picks the colour up. In the tarn, which is small, straight away
 
-// One of the rocks. The last row of its pose: which stone it is, nothing, nothing, what one unit of its corners measures
-struct Copy {
-  pose: mat4x4f,
-  // chance, palette, brightness, moss
-  own: vec4f,
-}
-@group(2) @binding(1) var<storage, read> copies: array<Copy>;
-
 // how far one pixel to the right and one up lead along the grain, in metres
 var<private> dX: vec3f;
 var<private> dY: vec3f;

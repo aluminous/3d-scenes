@@ -124,6 +124,8 @@ pub struct Frame {
     pub shaft: [f32; 4],
     pub lens: [f32; 4],
     pub mist: [f32; 4],
+    /// See [`Patches::view`](crate::patches::Patches::view).
+    pub rocks: [u32; 4],
 }
 
 impl Frame {

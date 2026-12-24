@@ -11,7 +11,11 @@ use wgpu::*;
 pub struct Layouts {
     pub frame: BindGroupLayout,
     pub world: BindGroupLayout,
+    /// Rocks: what they are drawn from, and what is picked of them.
     pub stone: BindGroupLayout,
+    pub pick: BindGroupLayout,
+    /// Takes the place of `world` where a program does not read it.
+    pub nothing: BindGroupLayout,
     /// What grows: worked out, counted, drawn.
     pub sow: BindGroupLayout,
     pub reckon: BindGroupLayout,
@@ -41,7 +45,9 @@ impl Layouts {
         Self {
             frame: gpu.layout("frame", every, &frame),
             world: gpu.layout("world", every, &world),
-            stone: gpu.layout("stone", fragment, &[(0, Storage), (1, Storage)]),
+            stone: gpu.layout("stone", vertex | fragment, &[(0, Storage), (1, Storage), (2, Storage), (3, Storage)]),
+            pick: gpu.layout("pick", compute, &[(0, Storage), (1, Storage), (2, Storage), (3, Output)]),
+            nothing: gpu.layout("nothing", ShaderStages::NONE, &[]),
             sow: gpu.layout("sow", compute, &sow),
             reckon: gpu.layout("reckon", compute, &reckon),
             harvest: gpu.layout("harvest", vertex, &[(0, Slot(FIELD)), (1, Storage)]),
@@ -61,8 +67,6 @@ use VertexStepMode::{Instance, Vertex};
 /// Corners of foliage and things made by hand: place, normal, and four numbers more.
 const FULL: VertexBufferLayout =
     buffer(40, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4]);
-/// Corners of rocks: place and how open the sky is there, normal and how far the stone was cut.
-const ROCK: VertexBufferLayout = buffer(16, Vertex, &vertex_attr_array![0 => Snorm16x4, 1 => Snorm16x4]);
 /// Corners of trunks.
 const WOOD: VertexBufferLayout =
     buffer(32, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2]);
@@ -111,7 +115,7 @@ pub struct Near {
 
 /// For the shadow maps.
 pub struct Shadows {
-    /// Rocks, things made by hand, trunks: their corners are laid out differently.
+    /// Rocks, things made by hand, trunks: their corners lie in memory differently.
     pub rock: RenderPipeline,
     pub full: RenderPipeline,
     pub wood: RenderPipeline,
@@ -126,6 +130,8 @@ pub struct Programs {
     /// These work out what grows, and what is to be drawn of it.
     pub sow: [ComputePipeline; CROPS],
     pub reckon: ComputePipeline,
+    /// This one works out which patches of rocks can be seen.
+    pub pick: ComputePipeline,
 }
 
 /// Adds light over what is there, by its alpha.
@@ -227,15 +233,10 @@ impl Programs {
         let rock = Look { label: "rock", module: &seen, layouts: &laid, ..blank };
         let page = make(blank, rock, &[over.clone(), UNTOUCHED]);
         let small = Look { targets: &[PLAIN_COLOR], samples: 1, ..blank };
-        let rock = Look {
-            label: "rock",
-            module: &modules.rock,
-            layouts: &stone,
-            buffers: &[ROCK, COPY],
-            closed: true,
-            ..small
-        };
+        let rock = Look { label: "rock", module: &modules.rock, layouts: &stone, closed: true, ..small };
         let mirror = make(small, rock, &[over]);
+        let shape = [&l.frame, &l.nothing, &l.stone];
+        let lay = gpu.module("lay rocks", source::ROCK_LAY);
         let near = {
             let soft = samples > 1;
             let grass = gpu.module("grass", source::GRASS);
@@ -247,9 +248,8 @@ impl Programs {
             Near {
                 rock_lay: gpu.pipeline(&Look {
                     label: "lay rocks",
-                    module: &gpu.module("lay rocks", source::ROCK_LAY),
-                    layouts: &[&l.frame],
-                    buffers: &[ROCK, COPY],
+                    module: &lay,
+                    layouts: &shape,
                     closed: true,
                     targets: &[target(NOTES, None)],
                     samples: 1,
@@ -318,7 +318,7 @@ impl Programs {
             };
             let leaf = Look { module: &modules.leaf, vertex: "vs_shadow", fragment: Some("fs_shadow"), ..dark };
             Shadows {
-                rock: gpu.pipeline(&Look { buffers: &[ROCK, COPY], closed: true, ..dark }),
+                rock: gpu.pipeline(&Look { module: &lay, vertex: "vs_shadow", layouts: &shape, closed: true, ..dark }),
                 full: gpu.pipeline(&Look { buffers: &[FULL, COPY], ..dark }),
                 wood: gpu.pipeline(&Look { buffers: &[WOOD, COPY], ..dark }),
                 leaf: gpu.pipeline(&Look { buffers: &[FULL, COPY], ..leaf }),
@@ -337,7 +337,8 @@ impl Programs {
             gpu.compute(label, text, &[&l.frame, &l.world, &l.sow], &[("FIELD", first[i])])
         });
         let reckon = gpu.compute("reckon", source::RECKON, &[&l.reckon], &[]);
-        Self { page, near, mirror, shadows, sow, reckon }
+        let pick = gpu.compute("pick", source::PICK, &[&l.frame, &l.pick], &[]);
+        Self { page, near, mirror, shadows, sow, reckon, pick }
     }
 }
 

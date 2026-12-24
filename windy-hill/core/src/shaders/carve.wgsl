@@ -1,32 +1,4 @@
-// Carves a rock out of a ball of points, once
-struct Job {
-  // the sides of the rocks that lean on this one, and a sphere round each of those
-  sides: array<vec4f, 130>,
-  rocks: array<vec4f, 6>,
-  // where the sides of each begin
-  edges: array<vec4i, 2>,
-  // where it stands; 1 if on the hill, -1 for a loose stone that lies about in many places
-  place: vec4f,
-  // angle between points
-  step: f32,
-  // how many points, where they begin in the ball and in the finished mesh
-  points: u32,
-  ball: u32,
-  first: u32,
-  // radius of a ball that holds it all
-  reach: f32,
-  // how it is cut
-  stone: u32,
-}
-@group(2) @binding(1) var<uniform> job: Job;
-@group(2) @binding(2) var<storage, read> ball: array<f32>;
-// place and how open the sky is; normal and how far the stone was cut back along it. See `rock.wgsl`
-@group(2) @binding(3) var<storage, read_write> points: array<vec4u>;
-
-fn edge_of(j: i32) -> i32 {
-  return job.edges[j >> 2u][j & 3];
-}
-
+// Carves a rock, once
 @compute @workgroup_size(64)
 fn cs(@builtin(global_invocation_id) id_: vec3u) {
   if id_.x >= job.points {

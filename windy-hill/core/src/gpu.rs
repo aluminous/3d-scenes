@@ -377,6 +377,29 @@ impl Gpu {
     }
 }
 
+/// A buffer that is written anew in every frame. It grows when it has to.
+pub struct Stream {
+    label: &'static str,
+    pub buffer: Buffer,
+}
+
+impl Stream {
+    pub fn new(gpu: &Gpu, label: &'static str, size: usize) -> Self {
+        Self { label, buffer: gpu.buffer(label, BufferUsages::VERTEX | BufferUsages::STORAGE, size.max(4) as u64) }
+    }
+
+    /// Returns whether it is another buffer now.
+    pub fn write<T: bytemuck::NoUninit>(&mut self, gpu: &Gpu, data: &[T]) -> bool {
+        let bytes = bytemuck::cast_slice(data);
+        let small = bytes.len() as u64 > self.buffer.size();
+        if small {
+            *self = Self::new(gpu, self.label, bytes.len() * 2);
+        }
+        gpu.queue.write_buffer(&self.buffer, 0, bytes);
+        small
+    }
+}
+
 /// One of many equally large parts of a uniform buffer.
 pub fn slot(buffer: &Buffer, size: u64) -> BindingResource<'_> {
     BindingResource::Buffer(BufferBinding { buffer, offset: 0, size: BufferSize::new(size) })

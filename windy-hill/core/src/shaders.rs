@@ -25,8 +25,9 @@ pub const BLOOM: &str = join!("frame" "common" "stirred" "shadow" "gbuf" "lattic
 pub const REED: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "bank" "reed");
 pub const TARN: &str = join!("frame" "common" "stirred" "shadow" "gbuf" "lattice" "bank" "pond" "tarn");
 // what stands on it
-pub const ROCK: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "stone" "boulder" "laid" "rock");
-pub const ROCK_LAY: &str = join!("frame" "boulder" "lay");
+pub const PICK: &str = join!("frame" "strip" "copy" "pick");
+pub const ROCK: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "stone" "strip" "copy" "boulder" "laid" "rock");
+pub const ROCK_LAY: &str = join!("frame" "strip" "copy" "boulder" "lay");
 pub const ROCK_SEEN: &str = join!("frame" "gbuf" "laid" "seen");
 pub const BARK: &str = join!("frame" "common" "shadow" "gbuf" "bark");
 pub const LEAF: &str = join!("frame" "common" "shadow" "gbuf" "leaf");
@@ -48,7 +49,8 @@ pub const INK: &str = join!("frame" "common" "page" "veil" "ink");
 pub const LENS: &str = join!("frame" "common" "page" "blurs" "lens");
 pub const FINISH: &str = join!("frame" "common" "page" "blurs" "finish");
 // worked out before the first frame, and the clouds, a little in every frame
-pub const CARVE: &str = join!("frame" "common" "lattice" "stone" "carve");
+pub const CARVE: &str = join!("frame" "common" "lattice" "stone" "job" "carve");
+pub const BOUND: &str = join!("frame" "common" "job" "strip" "bound");
 pub const MARBLE: &str = join!("marble");
 pub const PORTRAIT_LEAF: &str = join!("frame" "gbuf" "portrait_leaf");
 pub const PORTRAIT_WOOD: &str = join!("frame" "gbuf" "portrait_wood");
