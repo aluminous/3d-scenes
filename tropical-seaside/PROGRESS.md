@@ -21,7 +21,8 @@ build it.
 - Plants and props change their level of detail over half a second instead of from one frame to the next, and what is at
   the edge of its range fades in and out.
 - Leaves and petals within reach have smooth outlines, and the bushes are in flower from close by too.
-- No loose balls of cloud float beside the big clouds any more.
+- Clouds show more of their billows, and none of them float beside their cloud as loose balls.
+- Foam that runs over rocks breaks up instead of smearing into bands.
 - Shadow maps beyond the nearest one take turns and hold only what the view can meet. No shade goes missing while
   walking, or while turning by up to 180 degrees a second at 15 frames a second.
 
