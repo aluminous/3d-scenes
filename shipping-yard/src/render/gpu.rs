@@ -176,7 +176,8 @@ impl Gpu {
 
     pub fn upload<T: bytemuck::Pod>(&self, label: &str, data: &[T], usage: BufferUsages) -> Buffer {
         let bytes: &[u8] = bytemuck::cast_slice(data);
-        let b = self.buffer(label, bytes.len() as u64, usage);
+        // a shader's list holds one item at least
+        let b = self.buffer(label, bytes.len().max(size_of::<T>()) as u64, usage);
         if !bytes.is_empty() {
             self.q.write_buffer(&b, 0, bytes);
         }

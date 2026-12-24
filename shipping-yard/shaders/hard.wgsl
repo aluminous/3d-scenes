@@ -227,7 +227,7 @@ fn ink(layer: i32, uv: vec2f, dx: vec2f, dy: vec2f, k: vec2f) -> f32 {
       if (inside) { // a tide line of damp, and mould under the roof
         let a = nz(i.uv + so, dx, dy, 0.47);
         let tide = 0.30 + 0.20 * a.x;
-        s.alb *= mix(1.0, 0.62, (smoothstep(tide + 0.05, tide - 0.02, lp.y) + 0.35 * smoothstep(tide + 0.42, tide + 0.36, lp.y)) * wall);
+        s.alb *= mix(1.0, 0.62, (1.35 - smoothstep(tide - 0.02, tide + 0.05, lp.y) - 0.35 * smoothstep(tide + 0.36, tide + 0.42, lp.y)) * wall);
         let mould = smoothstep(0.56, 0.70, a.x * 0.6 + nz(i.uv + so, dx, dy, 3.1).x * 0.4 + 0.16 * smoothstep(1.7, 2.6, lp.y));
         s.alb = mix(s.alb, vec3f(0.050, 0.056, 0.042), mould * 0.62);
         s.rough = max(s.rough, 0.6);

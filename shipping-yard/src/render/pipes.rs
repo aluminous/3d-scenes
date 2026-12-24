@@ -1,6 +1,6 @@
 //! What the passes are made of: bind group layouts and pipelines.
 use super::gpu::{Gpu, K, assemble};
-use super::{DEPTH, FOG_FAR, FOG_NEAR, GFMT, HAZE, HDR, Quality, SHADOW};
+use super::{DEPTH, FOG_FAR, FOG_NEAR, GFMT, HAZE, HDR, Quality, SHADOW, sky};
 use crate::grow::m;
 use crate::hard::{hf, hm};
 use crate::mesh::{FVert, HVert, STEM_UV};
@@ -162,7 +162,7 @@ impl Pipes {
             })
         };
 
-        let sky = sh("sky", &["common", "sky"]);
+        let sky = gpu.shader("sky", assemble(&["common", "sky"], &(c.clone() + &sky::wgsl()), &[]));
         let gi = sh("probes", &["common", "gi"]);
         let gic = sh("probe copy", &["common", "gi_copy"]);
         let taa = sh("temporal", &["common", "taa"]);

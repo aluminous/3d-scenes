@@ -87,7 +87,7 @@ fn history(uv: vec2f) -> vec3f {
   let k = mix(1.5, 0.95, sat(speed * 0.25));
   let a = max(m1 - sd * k, min(lo, m1));
   let b = min(m1 + sd * k, max(hi, m1));
-  // clip toward the mean instead of clamping per channel
+  // clip toward the middle of the box instead of clamping per channel
   let ctr = (a + b) * 0.5;
   let ext = (b - a) * 0.5 + 1e-4;
   let v = h - ctr;

@@ -15,6 +15,39 @@ pub struct Lod {
     pub first: u32,
     pub count: u32,
     pub base: i32,
+    /// Its indices are among the long ones.
+    pub long: bool,
+}
+
+/// Indices of two or four bytes; few detail levels have vertices enough for the
+/// long ones.
+#[derive(Default)]
+pub struct Indices {
+    pub short: Vec<u16>,
+    pub long: Vec<u32>,
+}
+
+impl Indices {
+    /// Take in a mesh of `n` vertices that start at `base`.
+    fn add(&mut self, i: &[u32], n: usize, base: usize) -> Lod {
+        // the largest number means "start over" to some graphics cards
+        let long = n >= u16::MAX as usize;
+        let first = if long { self.long.len() } else { self.short.len() };
+        if long {
+            self.long.extend_from_slice(i);
+        } else {
+            self.short.extend(i.iter().map(|&i| i as u16));
+            if i.len() % 2 == 1 {
+                self.short.push(0); // uploads go by four bytes
+            }
+        }
+        Lod { first: first as u32, count: i.len() as u32, base: base as i32, long }
+    }
+    /// Those of one detail level.
+    pub fn of(&self, l: &Lod) -> Vec<u32> {
+        let r = l.first as usize..(l.first + l.count) as usize;
+        if l.long { self.long[r].to_vec() } else { self.short[r].iter().map(|&i| i as u32).collect() }
+    }
 }
 
 pub struct MeshDef {
@@ -44,9 +77,9 @@ const GRAIN: f32 = 0.004;
 #[derive(Default)]
 pub struct Bank {
     pub hv: Vec<HVert>,
-    pub hi: Vec<u32>,
+    pub hi: Indices,
     pub fv: Vec<FVert>,
-    pub fi: Vec<u32>,
+    pub fi: Indices,
     pub defs: Vec<MeshDef>,
 }
 
@@ -54,17 +87,16 @@ impl Bank {
     /// Free the vertex data once the graphics card has its copy.
     pub fn drop_data(&mut self) {
         self.hv = vec![];
-        self.hi = vec![];
+        self.hi = Indices::default();
         self.fv = vec![];
-        self.fi = vec![];
+        self.fi = Indices::default();
     }
     pub fn hard(&mut self, lods: Vec<HMesh>) -> u32 {
         let (c, r) = bounds(lods.iter().flat_map(|m| m.v.iter().map(|v| v.pos)));
         let mut out = vec![];
         for m in &lods {
-            out.push(Lod { first: self.hi.len() as u32, count: m.i.len() as u32, base: self.hv.len() as i32 });
+            out.push(self.hi.add(&m.i, m.v.len(), self.hv.len()));
             self.hv.extend_from_slice(&m.v);
-            self.hi.extend_from_slice(&m.i);
         }
         let tall = height(lods[0].v.iter().map(|v| v.pos[1]));
         self.defs.push(MeshDef { kind: Kind::Hard, lods: out, c, r, tall, steps: [0.50, 0.155, 0.0], fade: 0.0 });
@@ -76,9 +108,8 @@ impl Bank {
         let (c, r) = bounds(lods.iter().flat_map(|m| m.v.iter().map(|v| v.pos)));
         let mut out = vec![];
         for m in &lods {
-            out.push(Lod { first: self.fi.len() as u32, count: m.i.len() as u32, base: self.fv.len() as i32 });
+            out.push(self.fi.add(&m.i, m.v.len(), self.fv.len()));
             self.fv.extend_from_slice(&m.v);
-            self.fi.extend_from_slice(&m.i);
         }
         let tall = height(lods[0].v.iter().map(|v| v.pos[1]));
         // the last level may take over once a blade is a speck
@@ -218,7 +249,7 @@ impl GVert {
 pub struct Ground {
     pub v: Vec<GVert>,
     pub i: Vec<u32>,
-    /// rgba8: spare, moss, dirt, occlusion.
+    /// rgba8: how deep under water, moss, dirt, occlusion.
     pub map: Vec<u8>,
     pub map_size: (u32, u32),
 }

@@ -62,8 +62,8 @@ impl Species {
     }
 }
 
-/// Leaf vertices and indices of the whole list, full and light.
-const ROOM: [(usize, usize); 2] = [(2_260_000, 5_020_000), (570_000, 1_070_000)];
+/// Leaf vertices, short and long indices of the whole list, full and light.
+const ROOM: [[usize; 3]; 2] = [[2_260_000, 4_100_000, 920_000], [570_000, 1_070_000, 0]];
 
 #[derive(Default)]
 pub struct Flora {
@@ -74,9 +74,10 @@ impl Flora {
     /// Ask for the memory once: growing the arrays bit by bit would need up to
     /// twice as much, and web pages never give memory back.
     pub fn make_room(bank: &mut Bank, light: bool) {
-        let (v, i) = ROOM[light as usize];
+        let [v, short, long] = ROOM[light as usize];
         bank.fv.reserve_exact(v);
-        bank.fi.reserve_exact(i);
+        bank.fi.short.reserve_exact(short);
+        bank.fi.long.reserve_exact(long);
     }
     /// Build a species at four detail levels; `light` leaves out the finest, and
     /// of trees also the next.
@@ -275,9 +276,9 @@ mod tests {
         for light in [false, true] {
             let (mut bank, mut flora) = (Bank::default(), Flora::default());
             species().iter().for_each(|s| flora.add(&mut bank, s, light));
-            let (v, i) = ROOM[light as usize];
-            for (have, room) in [(bank.fv.len(), v), (bank.fi.len(), i)] {
-                assert!(have + 100 < room && room < have * 26 / 25, "{have} of {room}");
+            let have = [bank.fv.len(), bank.fi.short.len(), bank.fi.long.len()];
+            for (have, room) in have.into_iter().zip(ROOM[light as usize]) {
+                assert!(have <= room && room <= have * 26 / 25, "{have} of {room}");
             }
         }
     }
@@ -291,8 +292,7 @@ mod tests {
             let area = |k: usize| -> f32 {
                 let l = &d.lods[k];
                 let p = |i: u32| Vec3::from(bank.fv[(l.base + i as i32) as usize].pos);
-                let t = bank.fi[l.first as usize..(l.first + l.count) as usize].chunks(3);
-                t.map(|t| (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).length() * 0.5).sum()
+                bank.fi.of(l).chunks(3).map(|t| (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).length() * 0.5).sum()
             };
             let n: Vec<u32> = d.lods.iter().map(|l| l.count / 3).collect();
             assert!(n[0] > n[1] && n[1] > n[2] && n[2] > n[3] * 2, "{}: {n:?} triangles", s.name);

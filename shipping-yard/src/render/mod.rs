@@ -7,7 +7,7 @@ pub mod sky;
 mod targets;
 
 use crate::util::basis;
-use crate::world::{Inst, Kind, World, YARD};
+use crate::world::{Indices, Inst, Kind, World, YARD};
 use crate::{grow, noisetex, text};
 use bytemuck::{Pod, Zeroable};
 use cull::{Batch, Blind, Eye, Slab, Sorter, Sun, View};
@@ -154,8 +154,8 @@ struct Stock {
     pano_mips: Vec<TextureView>,
     insts: Buffer,
     ids: Buffer,
-    /// Vertices and indices by `Kind`, then those of the ground.
-    mesh: [(Buffer, Buffer); 2],
+    /// Vertices, short and long indices by `Kind`, then those of the ground.
+    mesh: [(Buffer, [Buffer; 2]); 2],
     ground: (Buffer, Buffer, u32),
 }
 
@@ -340,6 +340,7 @@ impl Renderer {
         let [p0, p1, p2] = &probe_tex;
         let b_copy = gpu.group("probe copy", &l.copy, &[(0, probes.as_entire_binding()), (1, tv(&p0.v)), (2, tv(&p1.v)), (3, tv(&p2.v))]);
 
+        let indices = |label, i: &Indices| [gpu.upload(label, &i.short, ib), gpu.upload(label, &i.long, ib)];
         let s = Stock {
             frame,
             views,
@@ -358,8 +359,8 @@ impl Renderer {
             // every object in every list at once
             ids: gpu.buffer("instance ids", world.objs.len() as u64 * 16, vb),
             mesh: [
-                (gpu.upload("hard vertices", &bank.hv, vb), gpu.upload("hard indices", &bank.hi, ib)),
-                (gpu.upload("leaf vertices", &bank.fv, vb), gpu.upload("leaf indices", &bank.fi, ib)),
+                (gpu.upload("hard vertices", &bank.hv, vb), indices("hard indices", &bank.hi)),
+                (gpu.upload("leaf vertices", &bank.fv, vb), indices("leaf indices", &bank.fi)),
             ],
             ground: (gpu.upload("ground vertices", &gm.v, vb), gpu.upload("ground indices", &gm.i, ib), gm.i.len() as u32),
         };
@@ -820,10 +821,14 @@ impl Renderer {
         let (v, i) = &self.s.mesh[kind as usize];
         pass.set_vertex_buffer(0, v.slice(..));
         pass.set_vertex_buffer(1, self.s.ids.slice(..));
-        pass.set_index_buffer(i.slice(..), IndexFormat::Uint32);
-        for b in list.iter().filter(|b| b.kind == kind) {
-            let l = &world.bank.defs[b.mesh as usize].lods[b.lod as usize];
-            pass.draw_indexed(l.first..l.first + l.count, l.base, b.first..b.first + b.count);
+        for (long, format) in [(false, IndexFormat::Uint16), (true, IndexFormat::Uint32)] {
+            pass.set_index_buffer(i[long as usize].slice(..), format);
+            for b in list.iter().filter(|b| b.kind == kind) {
+                let l = &world.bank.defs[b.mesh as usize].lods[b.lod as usize];
+                if l.long == long {
+                    pass.draw_indexed(l.first..l.first + l.count, l.base, b.first..b.first + b.count);
+                }
+            }
         }
     }
 }

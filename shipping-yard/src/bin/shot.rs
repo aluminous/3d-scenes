@@ -197,8 +197,8 @@ fn specimen_world(w: &mut World, names: &str, lod: f32) -> (glam::Vec3, glam::Ve
                 let vs = &w.bank.fv[l.base as usize..];
                 let mut hi = Vec3::splat(-1e9);
                 let mut lo = Vec3::splat(1e9);
-                for k in 0..l.count as usize {
-                    let p = Vec3::from(vs[w.bank.fi[l.first as usize + k] as usize].pos);
+                for k in w.bank.fi.of(&l) {
+                    let p = Vec3::from(vs[k as usize].pos);
                     hi = hi.max(p);
                     lo = lo.min(p);
                 }

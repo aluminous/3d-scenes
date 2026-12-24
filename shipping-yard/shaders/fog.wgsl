@@ -10,7 +10,6 @@
 //#include shadow_lib
 //#include gi_lib
 
-fn slice_z(k: f32) -> f32 { return FOG_NEAR * pow(FOG_FAR / FOG_NEAR, k); }
 fn hg(c: f32, g: f32) -> f32 { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
 
 @compute @workgroup_size(4, 4, 4)
@@ -53,7 +52,7 @@ fn cs_scatter(@builtin(global_invocation_id) id: vec3u) {
   let pc = F.cam.xyz + view_ray(uvc) * slice_z((f32(id.z) + 0.5) / fd.z);
   let q = F.prev_view_proj * vec4f(pc, 1.0);
   if (q.w > FOG_NEAR && F.gi_dim.w > 0.5) {
-    let pu = vec3f(to_uv(q), log(q.w / FOG_NEAR) / log(FOG_FAR / FOG_NEAR));
+    let pu = vec3f(to_uv(q), fog_slice(q.w));
     if (all(pu > vec3f(0.0)) && all(pu < vec3f(1.0))) {
       let old = textureSampleLevel(prev_t, samp, pu, 0.0);
       o = mix(o, old, 0.90);

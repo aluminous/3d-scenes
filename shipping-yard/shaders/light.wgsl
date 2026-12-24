@@ -50,8 +50,7 @@ fn ao_at(uv: vec2f, z: f32) -> f32 {
     for (var i = 0; i < 2; i++) {
       let t = textureLoad(ao_t, clamp(vec2i(b) + vec2i(i, j), vec2i(0), vec2i(hs) - 1), 0).xy;
       let bw = select(1.0 - f.x, f.x, i == 1) * select(1.0 - f.y, f.y, j == 1);
-      let zz = t.y * 200.0;
-      let w = (bw + 0.02) / (0.02 + abs(zz * zz * 0.005 - z) / z);
+      let w = (bw + 0.02) / (0.02 + abs(ao_far(t.y) - z) / z);
       s += t.x * w;
       ws += w;
     }
@@ -102,7 +101,7 @@ fn stars(d: vec3f) -> f32 {
   let h = hash21(c.xy + c.z * 37.0);
   if (h < 0.9955) { return 0.0; }
   let r = length(fract(q) - 0.5);
-  return smoothstep(0.45, 0.0, r) * (0.3 + 0.7 * hash21(c.yz)) * (0.8 + 0.2 * sin(F.time.x * 3.0 + h * 900.0));
+  return (1.0 - smoothstep(0.0, 0.45, r)) * (0.3 + 0.7 * hash21(c.yz)) * (0.8 + 0.2 * sin(F.time.x * 3.0 + h * 900.0));
 }
 
 fn sky(d: vec3f) -> vec3f {
@@ -135,7 +134,7 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
     col = mix(hz, col, t);
   }
   // a slice holds the haze up to its far side, half a slice beyond its centre
-  let w = log(max(z, FOG_NEAR) / FOG_NEAR) / log(FOG_FAR / FOG_NEAR) - 0.5 / f32(textureDimensions(fog_t).z);
+  let w = fog_slice(z) - 0.5 / f32(textureDimensions(fog_t).z);
   let f = textureSampleLevel(fog_t, samp, vec3f(uv, w), 0.0);
   return col * f.a + f.rgb;
 }
@@ -211,7 +210,10 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
   var so = sat(open * 1.15);
   so *= mix(sat(pow(ndv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao), 1.0, 0.25);
   refl = refl * so + e * 0.25 * rough;
-  if (rough < 0.40) {
+  let mirror = 1.0 - smoothstep(0.28, 0.40, rough);
+  if (leaf) {
+    refl *= 1.0 - 0.45 * mirror; // half of what a wet leaf mirrors is other leaves
+  } else if (mirror > 0.0) {
     var h = n;
     if (!water) { // sample the lobe, TAA averages it
       let u = hash22(i.pos.xy + F.time.z * 1.37);
@@ -223,7 +225,7 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
     }
     let r = reflect(-v, h);
     let s = trace_screen(p + n * 0.02, r, noise);
-    refl = mix(refl, s.rgb, s.a * (1.0 - smoothstep(0.28, 0.40, rough)));
+    refl = mix(refl, s.rgb, s.a * mirror);
   }
   // level ground under a film of rain mirrors more than its grain would allow
   let film = select(g2.z, 0.0, leaf || water) * smoothstep(0.75, 0.97, n.y) * (1.0 - smoothstep(0.20, 0.42, rough));

@@ -94,11 +94,24 @@ fn lamp_fall(d2: f32, reach: f32, soft: f32) -> f32 { return sq(1.0 - sq(d2 / sq
 
 // Reverse-z infinite projection: depth = near / view distance.
 fn lin_depth(d: f32) -> f32 { return F.cam.w / max(d, 1e-7); }
-fn view_ray(uv: vec2f) -> vec3f {
+// The ray through a pixel, one metre deep: as the camera has it (z ahead), and in the world.
+fn eye_ray(uv: vec2f) -> vec3f {
   let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) - F.jitter.xy;
-  return F.fwd.xyz + F.right.xyz * (ndc.x * F.right.w) + F.up.xyz * (ndc.y * F.up.w);
+  return vec3f(ndc.x * F.right.w, ndc.y * F.up.w, 1.0);
+}
+fn view_ray(uv: vec2f) -> vec3f {
+  let e = eye_ray(uv);
+  return F.fwd.xyz + F.right.xyz * e.x + F.up.xyz * e.y;
 }
 fn to_uv(clip: vec4f) -> vec2f { return clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5; }
+
+// Fog slices grow with the distance: how far along the volume, and back.
+fn fog_slice(z: f32) -> f32 { return log(max(z, FOG_NEAR) / FOG_NEAR) / log(FOG_FAR / FOG_NEAR); }
+fn slice_z(k: f32) -> f32 { return FOG_NEAR * pow(FOG_FAR / FOG_NEAR, k); }
+
+// The occlusion keeps its distance next to it, finer close by.
+fn ao_near(z: f32) -> f32 { return sqrt(min(z, 200.0) / 200.0); }
+fn ao_far(k: f32) -> f32 { return k * k * 200.0; }
 
 // Sky panorama mapping: more texels near the horizon.
 fn pano_uv(d: vec3f) -> vec2f {

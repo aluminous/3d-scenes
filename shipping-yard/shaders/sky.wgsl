@@ -1,10 +1,6 @@
 // Physically based atmosphere after Hillaire 2020, plus a cloud layer, baked
 // into a panorama used for the background, reflections and probe misses.
-const RG: f32 = 6360.0;
-const RT: f32 = 6460.0;
-
-const SOLAR: vec3f = vec3f(22.0, 21.2, 20.4);
-
+// The numbers of the air itself come from sky.rs, which needs them, too.
 @group(1) @binding(0) var tlut: texture_2d<f32>;
 @group(1) @binding(1) var mlut: texture_2d<f32>;
 @group(1) @binding(2) var svlut: texture_2d<f32>;
@@ -16,9 +12,9 @@ fn medium(h: f32) -> Med {
   let r = exp(-h / 8.0);
   let a = exp(-h / 1.2) * HAZE;
   let o = max(0.0, 1.0 - abs(h - 25.0) / 15.0);
-  m.ray = vec3f(5.802e-3, 13.558e-3, 33.1e-3) * r;
-  m.mie = 3.996e-3 * a;
-  m.ext = m.ray + vec3f(4.44e-3 * a) + vec3f(0.650e-3, 1.881e-3, 0.085e-3) * o;
+  m.ray = AIR * r;
+  m.mie = 0.9 * DUST * a;
+  m.ext = m.ray + DUST * a + OZONE * o;
   return m;
 }
 // Distance to a sphere of radius R from radius r with cosine mu, or -1.
@@ -163,7 +159,7 @@ fn cloud_density(p: vec2f, cover: f32, lod: f32) -> f32 {
     let az = dot(normalize(d.xz + vec2f(1e-5)), normalize(F.sky_sun.xz + vec2f(1e-5)));
     let near = sq(az * 0.5 + 0.5);
     let e = max(d.y, 0.0);
-    let k = smoothstep(0.05, -0.03, up) * exp(min(up + 0.03, 0.0) * 15.0);
+    let k = (1.0 - smoothstep(-0.03, 0.05, up)) * exp(min(up + 0.03, 0.0) * 15.0);
     c += k * (vec3f(1.00, 0.36, 0.08) * 0.42 * exp(-e * 9.0) * near * near
             + vec3f(0.85, 0.24, 0.30) * 0.17 * exp(-sq((e - 0.15) / 0.17)) * near
             + vec3f(0.44, 0.25, 0.44) * 0.075 * exp(-sq((e - 0.20) / 0.16)) * (1.0 - near)

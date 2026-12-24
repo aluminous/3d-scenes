@@ -80,7 +80,7 @@ fn sea(i: VOut, w: vec2f, dx: vec2f, dy: vec2f, dist: f32, depth: f32) -> GOut {
   var gm = textureSampleLevel(ground_map, samp, (w - YARD_MIN) / YARD_SIZE, 0.0);
 
   // beyond the fence grass has won, with a strip of sand along the water
-  let sand = (1.0 - inside) * smoothstep(0.34, 0.02, i.h);
+  let sand = (1.0 - inside) * (1.0 - smoothstep(0.02, 0.34, i.h));
   gm = mix(vec4f(gm.r, mix(0.80, 0.0, sand), mix(0.42, 1.0, sand), 1.0), gm, inside);
 
   let a = textureSampleGrad(noise_tex, samp_rep, w * 0.071, dx * 0.071, dy * 0.071);

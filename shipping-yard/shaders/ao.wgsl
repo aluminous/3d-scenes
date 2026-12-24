@@ -3,10 +3,7 @@
 @group(1) @binding(1) var g1_t: texture_2d<f32>;
 
 fn vpos(px: vec2i) -> vec3f { // view space, +z toward the scene
-  let uv = (vec2f(px) + 0.5) * F.size.zw;
-  let z = lin_depth(textureLoad(depth_t, px, 0));
-  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) - F.jitter.xy;
-  return vec3f(ndc.x * F.right.w, ndc.y * F.up.w, 1.0) * z;
+  return eye_ray((vec2f(px) + 0.5) * F.size.zw) * lin_depth(textureLoad(depth_t, px, 0));
 }
 
 @fragment fn fs_ao(i: FsQuad) -> @location(0) vec4f {
@@ -16,7 +13,7 @@ fn vpos(px: vec2i) -> vec3f { // view space, +z toward the scene
   if (d <= 0.0) { return vec4f(1.0, 1.0, 0.0, 0.0); }
   let p = vpos(px);
   let z = p.z;
-  let packz = sqrt(min(z, 200.0) / 200.0);
+  let packz = ao_near(z);
   if (z > 70.0) { return vec4f(1.0, packz, 0.0, 0.0); }
   let nw = oct_dec(textureLoad(g1_t, px, 0).xy);
   let n = vec3f(dot(nw, F.right.xyz), dot(nw, F.up.xyz), dot(nw, F.fwd.xyz));
