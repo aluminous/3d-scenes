@@ -727,10 +727,10 @@ pub fn bush(seed: u64, size: f32, shoots: usize, l: &Leaves, bloom: f32) -> Mesh
             m.tube(&stem, 3, vec2(1.0, 1.0), |_| Look { mat: mat::FERN, tint: 0.3, ..look }, |_, _, _| 1.0);
         }
         whorl_of(&mut m, &mut r, p, axis, d, l, &look);
-        if deep < 0.15 && r.chance(bloom) {
-            // half a dozen flowers tucked between the upper leaves
+        if deep < 0.30 && r.chance(bloom) {
+            // a head of flowers just above the leaves
             for _ in 0..3 + r.below(4) {
-                let q = p + (axis * 0.45 + r.dir() * 0.6) * l.len * 0.8;
+                let q = p + (axis * 0.85 + r.dir() * 0.42) * l.len;
                 let face = (axis + d * 0.5 + r.dir() * 0.6).normalize_or(Vec3::Y);
                 let s = face.any_orthonormal_vector();
                 let t = face.cross(s);

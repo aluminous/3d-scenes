@@ -507,14 +507,16 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
     let bushes: Vec<[usize; 2]> = [
         (close, 0.0),
         (Leaves { len: 0.105, wide: 0.25, shape: 0.1, count: 8, ..close }, 0.0),
-        (Leaves { len: 0.135, ..close }, 0.55),
-        (Leaves { len: 0.115, wide: 0.31, shape: 0.2, ..close }, 0.12),
+        (Leaves { len: 0.135, ..close }, 0.80),
+        (Leaves { len: 0.115, wide: 0.31, shape: 0.2, ..close }, 0.18),
         (Leaves { len: 0.090, wide: 0.17, shape: 0.0, count: 9, old: 0.06, ..close }, 0.0),
     ]
     .iter()
     .enumerate()
     .map(|(i, (l, bloom))| {
-        [if plenty.fine() { 5 } else { 2 }, 1].map(|rows| stage.mesh(&bush(400 + i as u64, 1.5, shoots, &Leaves { rows, ..*l }, *bloom)))
+        // with a single row a leaf loses a quarter of its area, so those are wider
+        [(if plenty.fine() { 5 } else { 2 }, 1.0), (1, 1.25)]
+            .map(|(rows, k)| stage.mesh(&bush(400 + i as u64, 1.5, shoots, &Leaves { rows, wide: l.wide * k, ..*l }, *bloom)))
     })
     .collect();
     let ferns = [0, 1].map(|i| [stage.mesh(&fern(420 + i, 0.95, 15, 4)), stage.mesh(&fern(420 + i, 0.95, 9, 1))]);
