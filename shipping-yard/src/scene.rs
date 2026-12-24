@@ -300,6 +300,7 @@ impl Builder {
             g.leaf(vec3(-0.035, 0.0, 0.0), Vec3::X, Vec3::Y, &l, w, w, crate::grow::tint(0.8, 1.0, crate::grow::m::DRY, 0.0), None);
             self.w.bank.leaf(vec![g], 1.0, 0.002)
         };
+        self.w.stacks = joined(&self.w.blinds);
         Yard {
             doors: self.doors,
             views: views(),
@@ -394,7 +395,9 @@ impl Builder {
             self.w.solids.push(body);
         }
         if open.0 + open.1 < 0.5 {
-            self.w.blinds.push(Obb { h: body.h - Vec3::splat(0.05), ..body });
+            // one on the ground hides what lies beneath it, too
+            let root = if y < 0.5 { 0.4 } else { 0.0 };
+            self.w.blinds.push(Obb { c: body.c - Vec3::Y * root, h: body.h + vec3(-0.05, root - 0.05, -0.05), ..body });
             self.w.gi_boxes.push(GiBox::new(&body, gi));
         }
         Can { m, len }
@@ -1448,6 +1451,21 @@ pub fn floor_at(solids: &[Obb], h: &Heights, p: Vec3, step: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joined_boxes_hide_no_open_space() {
+        let w = Builder::new(true).finish().world;
+        let long = vec3(L40, H, W).element_product();
+        let big = |l: &[Obb]| l.iter().filter(|b| b.h.element_product() * 8.0 > long * 1.5).count();
+        assert!(big(&w.stacks) > big(&w.blinds) + 10);
+        assert!(w.stacks.len() < w.blinds.len() * 2, "{}", w.stacks.len());
+        for b in &w.stacks {
+            for i in 0..11 * 11 * 11 {
+                let p = b.world((vec3((i % 11) as f32, (i / 11 % 11) as f32, (i / 121) as f32) / 5.0 - 1.0) * b.h);
+                assert!(w.blinds.iter().any(|s| s.holds(p, 0.09)), "{p} lies in no box");
+            }
+        }
+    }
 
     #[test]
     fn puddles_hold_water_and_the_map_agrees_with_the_mesh() {

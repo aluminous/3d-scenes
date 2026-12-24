@@ -213,6 +213,61 @@ impl Obb {
         }
         (t0 <= t1).then_some(t0)
     }
+    /// Is a point inside, or no farther outside than `gap`?
+    pub fn holds(&self, p: Vec3, gap: f32) -> bool {
+        self.local(p).abs().cmple(self.h + gap).all()
+    }
+    /// How far each axis of `b` runs along axis `k` of this box.
+    fn along(&self, b: &Obb, k: usize) -> Vec3 {
+        Vec3::from(b.ax.map(|a| a.dot(self.ax[k]).abs()))
+    }
+    /// Does `b` cover this box, but for a rim?
+    fn within(&self, b: &Obb) -> bool {
+        let d = b.local(self.c).abs();
+        (0..3).all(|k| d[k] + b.along(self, k).dot(self.h) < b.h[k] + 0.3)
+    }
+    /// The biggest box inside this one and a neighbour, if they face the same way
+    /// and leave no more than a slit between them along axis `k`.
+    fn join(&self, b: &Obb, k: usize) -> Option<Obb> {
+        let d = self.local(b.c);
+        let (mut lo, mut hi) = (-self.h, self.h);
+        for i in 0..3 {
+            let m = self.along(b, i);
+            let j = m.max_position();
+            // half of `b` along this axis, less what its tilt takes away
+            let e = 2.0 * m[j] * b.h[j] - m.dot(b.h);
+            if m[j] < 0.996 || (i == k && d[k].abs() > self.h[k] + e + 0.16) {
+                return None;
+            }
+            let (a, z) = (d[i] - e, d[i] + e);
+            (lo[i], hi[i]) = if i == k { (lo[i].min(a), hi[i].max(z)) } else { (lo[i].max(a), hi[i].min(z)) };
+        }
+        let h = (hi - lo) * 0.5;
+        (h.min_element() > 0.3).then(|| Obb { c: self.world(lo + h), h, ax: self.ax })
+    }
+}
+
+/// Boxes that stand together hide more as one. This adds the biggest box inside
+/// every such pair, and pairs of those, and drops what a bigger one covers.
+pub fn joined(boxes: &[Obb]) -> Vec<Obb> {
+    let size = |b: &Obb| b.h.element_product();
+    let mut all = boxes.to_vec();
+    let mut n = 1;
+    while n < all.len() {
+        for (a, b) in (0..n).flat_map(|i| [(i, n), (n, i)]) {
+            for k in 0..3 {
+                if let Some(m) = all[a].join(&all[b], k)
+                    && size(&m) > 1.2 * size(&all[a]).max(size(&all[b]))
+                    && !all.iter().any(|b| m.within(b))
+                {
+                    all.push(m);
+                }
+            }
+        }
+        n += 1;
+    }
+    let covered = |s: &Obb| all.iter().any(|b| size(b) > 1.05 * size(s) && s.within(b));
+    all.iter().filter(|b| !covered(b)).copied().collect()
 }
 
 /// Box as the light probes see it.
@@ -281,6 +336,8 @@ pub struct World {
     pub solids: Vec<Obb>,
     /// Boxes big and opaque enough to hide things behind them.
     pub blinds: Vec<Obb>,
+    /// The same, joined where they stand together.
+    pub stacks: Vec<Obb>,
     /// Instances below this index stand still, except those listed in `moved`.
     pub fixed: usize,
     pub moved: Vec<u32>,

@@ -601,7 +601,9 @@ impl Renderer {
     fn sort(&mut self, world: &World, eye: &Eye, due: [bool; 3]) {
         let defs = &world.bank.defs;
         let detail = self.quality.detail * 0.62 / eye.ty.max(0.2);
-        let blind = Blind::new(eye, &world.blinds);
+        // inside a box, a joined one might hide what the open door shows
+        let inside = world.blinds.iter().any(|b| b.holds(eye.pos, 0.0));
+        let blind = Blind::new(eye, if inside { &world.blinds } else { &world.stacks });
         self.ids.clear();
         for l in &mut self.lists {
             l.clear();

@@ -88,11 +88,8 @@ impl Blind {
         let mut pick: Vec<(f32, usize)> = solids
             .iter()
             .enumerate()
-            .filter(|(_, b)| {
-                let l = b.local(eye.pos).abs();
-                // a viewer inside or touching the box cannot use it
-                (l.cmpgt(b.h + Vec3::splat(0.12))).any() && eye.sees(b.c, b.h.length())
-            })
+            // a viewer inside or touching a box cannot use it
+            .filter(|(_, b)| !b.holds(eye.pos, 0.12) && eye.sees(b.c, b.h.length()))
             .map(|(k, b)| ((b.h.x * b.h.y).max(b.h.z * b.h.y).max(b.h.x * b.h.z) / (b.c - eye.pos).length_squared().max(1.0), k))
             .collect();
         pick.sort_by(|a, b| b.0.total_cmp(&a.0));
