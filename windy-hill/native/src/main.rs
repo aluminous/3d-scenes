@@ -10,12 +10,11 @@
 //! `hour` runs from 0 noon to 1 night; without it each place has its own. `step`: seconds that pass before the picture is taken.
 //! In that time the visitor sets out for place `go`, or walks ahead and to the right, and the pointer is at `point`, from the upper
 //! left. `frames`: how many to time after that. `clouds` and `samples` count only in the first picture.
+use native::*;
 use std::collections::HashMap;
 use std::time::Instant;
-use wgpu::*;
-use windy_hill::{Effort, Gpu, Scene, Steps, Timer};
-
-const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+use wgpu::MapMode;
+use windy_hill::{Effort, Gpu, Scene, Steps};
 
 /// What was asked for one picture.
 struct Shot<'a>(HashMap<&'a str, &'a str>);
@@ -92,18 +91,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     scene.visit.turn_to = scene.visit.turned;
     (scene.visit.zoom, scene.visit.zoom_to) = (shot.number("zoom", 1.), shot.number("zoom", 1.));
 
-    let [width, height] = shot.size();
-    let target = scene.gpu.device.create_texture(&TextureDescriptor {
-        label: None,
-        size: Extent3d { width, height, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: TextureDimension::D2,
-        format: FORMAT,
-        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    let target = canvas(&scene.gpu.device, shot.size());
     let view = target.create_view(&Default::default());
     let frame = |scene: &mut Scene| {
         let start = Instant::now();
@@ -152,20 +140,6 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     report
 }
 
-async fn open() -> (Gpu, String) {
-    let mut d = InstanceDescriptor::new_without_display_handle();
-    d.backends = Backends::PRIMARY;
-    let instance = Instance::new(d);
-    let adapter = instance.request_adapter(&Default::default()).await.expect("no graphics adapter");
-    let required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-    let required_features = adapter.features() & Features::TIMESTAMP_QUERY;
-    let wanted = DeviceDescriptor { required_limits, required_features, ..Default::default() };
-    let (device, queue) = adapter.request_device(&wanted).await.expect("no graphics device");
-    device.set_device_lost_callback(|why, message| eprintln!("the graphics device is gone ({why:?}): {message}"));
-    let timer = (!required_features.is_empty()).then(|| Timer::new(&device));
-    (Gpu { device, queue, timer }, adapter.get_info().name)
-}
-
 /// How long each pass of the last frame took, in milliseconds. Passes of the same name count as one.
 fn passes(gpu: &Gpu) -> Vec<(&'static str, f64)> {
     let Some(timer) = &gpu.timer else { return vec![] };
@@ -184,36 +158,4 @@ fn passes(gpu: &Gpu) -> Vec<(&'static str, f64)> {
     drop(bytes);
     timer.read.unmap();
     out
-}
-
-fn wait(device: &Device) {
-    device.poll(PollType::Wait { submission_index: None, timeout: None }).expect("the graphics device is gone");
-}
-
-fn save(path: &str, gpu: &Gpu, texture: &Texture) {
-    let (w, h) = (texture.width(), texture.height());
-    let row = (w * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
-    let buffer = gpu.device.create_buffer(&BufferDescriptor {
-        label: None,
-        size: u64::from(row * h),
-        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let layout = TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        TexelCopyBufferInfo { buffer: &buffer, layout },
-        texture.size(),
-    );
-    gpu.queue.submit([encoder.finish()]);
-    buffer.map_async(MapMode::Read, .., |r| r.expect("the picture cannot be read"));
-    wait(&gpu.device);
-    let bytes = buffer.get_mapped_range(..).expect("the picture cannot be read");
-    let pixels: Vec<u8> = bytes.chunks_exact(row as usize).flat_map(|r| &r[..w as usize * 4]).copied().collect();
-    let file = std::fs::File::create(path).expect("the picture cannot be written");
-    let mut png = png::Encoder::new(std::io::BufWriter::new(file), w, h);
-    png.set_color(png::ColorType::Rgba);
-    png.set_depth(png::BitDepth::Eight);
-    png.write_header().and_then(|mut w| w.write_image_data(&pixels)).expect("the picture cannot be written");
 }

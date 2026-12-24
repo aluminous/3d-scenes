@@ -107,7 +107,8 @@ impl Panorama {
             return;
         }
         if self.done == 0 {
-            self.risen += rise;
+            // from time to time from the ground up: the shader's numbers get coarse with height
+            self.risen = if self.risen > 5e5 { 0. } else { self.risen + rise };
             self.light = light;
         }
         // the panorama turns, so the light is turned back

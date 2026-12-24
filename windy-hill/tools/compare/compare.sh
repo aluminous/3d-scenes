@@ -19,7 +19,8 @@ new=()
 for s in "${shots[@]}"; do [ -e "$out/page/${s%%:*}.png" ] || new+=("$s"); done
 [ ${#new[@]} -eq 0 ] || node tools/compare/original.js $out/page "${new[@]}"
 cargo build --profile quick -q -p native
-VK_DRIVER_FILES=$icd target/quick/native $out/rust "${shots[@]}"
+# each on its own: the number of samples and the size of the clouds count only for the first picture of a run
+for s in "${shots[@]}"; do VK_DRIVER_FILES=$icd target/quick/native $out/rust "$s"; done
 for s in "${shots[@]}"; do
   n=${s%%:*}
   echo "$n $(python3 tools/compare/diff.py $out/page/$n.png $out/rust/$n.png $out/$n.png)"

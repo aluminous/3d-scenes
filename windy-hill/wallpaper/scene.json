@@ -1,0 +1,19 @@
+{
+  "id": "windy_hill",
+  "name": "Windy hill",
+  "about": "An inked hillside by the sea, with wind in the grass and tall clouds.",
+  "color": "#0f569b",
+  "uses": ["hour", "page", "tilt", "touch"],
+  "settings": [
+    {
+      "name": "Place",
+      "choices": [
+        "Stone path", "Sea slope", "Old oak", "Gull cliff", "Poppies", "The swing", "With the gulls", "Standing stones", "Mirror tarn",
+        "Another each time", "Round trip"
+      ],
+      "default": 0
+    },
+    { "name": "Wind", "from": 0, "to": 1, "default": 0.5 },
+    { "name": "Lines", "choices": ["Inked", "None"], "default": 0 }
+  ]
+}

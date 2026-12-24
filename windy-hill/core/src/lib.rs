@@ -27,9 +27,10 @@ mod stage;
 pub mod textures;
 pub mod views;
 mod visit;
+pub mod wallpaper;
 mod world;
 
 pub use gpu::{Gpu, Timer};
 pub use scene::{Air, Effort, Scene};
-pub use visit::{Steps, Visit};
+pub use visit::{Aside, Steps, Visit};
 pub use wgpu;

@@ -22,6 +22,13 @@ pub struct Steps {
     pub run: bool,
 }
 
+/// A small turn, to the right and up, and a small step the same way: the visitor leans to look round something.
+#[derive(Clone, Copy, Default)]
+pub struct Aside {
+    pub turn: [f64; 2],
+    pub step: [f64; 2],
+}
+
 /// A flight from one place to another.
 struct Way {
     from: Pose,
@@ -51,6 +58,7 @@ pub struct Visit {
     pub zoom: f64,
     pub zoom_to: f64,
     pub steps: Steps,
+    pub aside: Aside,
     /// Goes on to the next place by itself.
     pub tour: bool,
     way: Option<Way>,
@@ -106,6 +114,7 @@ impl Visit {
             zoom: 1.,
             zoom_to: 1.,
             steps: Steps::default(),
+            aside: Aside::default(),
             tour: false,
             way: None,
             aloft: v.fly,
@@ -117,6 +126,12 @@ impl Visit {
             lens: if v.focus.is_some() { 1. } else { 0. },
             focus: v.focus.unwrap_or(1.),
         }
+    }
+
+    /// Is at another place at once, or with the gulls.
+    pub fn jump(&mut self, world: &World, view: usize) {
+        let Self { steps, aside, tour, .. } = *self;
+        *self = Self { steps, aside, tour, ..Self::new(world, view) };
     }
 
     /// Between two places.
@@ -131,17 +146,18 @@ impl Visit {
 
     /// What the visitor sees on a page of this shape. `sway`: seconds, if the camera sways a little.
     pub fn eye(&self, sway: Option<f64>, aspect: f64) -> Eye {
-        let p = &self.pose;
+        let (p, aside) = (&self.pose, &self.aside);
         let sway = |k: f64, phase: f64, size: f64| sway.map_or(0., |t| (t * k + phase).sin() * size);
-        let (sy, cy) = (p.yaw + self.turned[0] + sway(0.13, 0., 0.010)).sin_cos();
-        let (sp, cp) = clamp(p.pitch + self.turned[1] + sway(0.17, 1., 0.006), -1.1, 1.0).sin_cos();
+        let (sy, cy) = (p.yaw + self.turned[0] + aside.turn[0] + sway(0.13, 0., 0.010)).sin_cos();
+        let (sp, cp) = clamp(p.pitch + self.turned[1] + aside.turn[1] + sway(0.17, 1., 0.006), -1.1, 1.0).sin_cos();
         let ahead = [sy * cp, sp, -cy * cp];
         let level = [cy, 0., sy];
         let (sl, cl) = (p.roll * self.turned[0].cos()).sin_cos();
         let right = sub(mul(level, cl), mul(cross(level, ahead), sl));
         // as wide as 1.3 on a wide page, but neither too low nor too high
         let height = clamp(2. * ((1.30f64 / 2.).tan() / aspect).atan(), 0.80, 1.22) / self.zoom;
-        let at = add(p.at, [sway(0.21, 0., 0.10), sway(0.33, 0., 0.05), 0.]);
+        let step = add(mul(level, aside.step[0]), [0., aside.step[1], 0.]);
+        let at = add(add(p.at, step), [sway(0.21, 0., 0.10), sway(0.33, 0., 0.05), 0.]);
         Eye { at, right, up: cross(right, ahead), ahead, height, aspect }
     }
 

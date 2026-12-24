@@ -45,6 +45,8 @@ pub struct Air {
     pub travelled: f64,
     /// How far the sky has turned.
     pub turned: f64,
+    /// Time and way of the wind from which the shaders count. Their numbers are too coarse to count for days.
+    since: [f64; 2],
     /// The hour, from 0 noon to 1 night, and where it is going.
     pub hour: f64,
     hour_to: f64,
@@ -233,6 +235,7 @@ impl Scene {
                 wind: 0.5,
                 travelled: 0.,
                 turned: 0.,
+                since: [0.; 2],
                 hour,
                 hour_to: hour,
                 picked: false,
@@ -272,11 +275,9 @@ impl Scene {
     pub fn begin(&mut self, view: usize, hour: Option<f64>) {
         let hour = hour.unwrap_or(VIEWS[view].tod);
         self.visit = Visit::new(&self.world, view);
-        (self.air.hour, self.air.hour_to, self.air.picked) = (hour, hour, false);
-        self.touches = Touches::default();
+        (self.air.hour_to, self.air.picked, self.air.turned) = (hour, false, 0.);
+        self.arrive();
         self.panorama.restart();
-        // both shadow maps are out of date
-        self.tick = 0;
     }
 
     /// Paints a little of the first two panoramas of clouds, a moment apart, so that there is movement from the first frame.
@@ -295,6 +296,21 @@ impl Scene {
     pub fn go(&mut self, view: usize) {
         self.visit.go(&self.world, view);
         self.keep_hour();
+    }
+
+    /// Is at another place at once.
+    pub fn jump(&mut self, view: usize) {
+        self.visit.jump(&self.world, view);
+        self.keep_hour();
+        self.arrive();
+    }
+
+    /// Whatever was on its way is there. For a moment that nobody sees.
+    pub fn arrive(&mut self) {
+        self.air.hour = self.air.hour_to;
+        self.touches = Touches::default();
+        // both shadow maps are out of date
+        self.tick = 0;
     }
 
     /// Picks an hour. From now on it no longer depends on the place.
@@ -331,9 +347,24 @@ impl Scene {
 
     /// Lets the hours pass until this one. The clouds are painted faster then, because their light changes.
     fn pass_to(&mut self, hour: f64) {
-        if hour != self.air.hour_to {
-            self.air.hour_to = hour;
+        if (hour - self.air.hour).abs() > 0.02 && hour != self.air.hour_to {
             self.panorama.hurry = 3;
+        }
+        self.air.hour_to = hour;
+    }
+
+    /// Changes how much work goes into a picture. Another size of the clouds paints them anew at once; the number of samples
+    /// stays as it was.
+    pub fn set_effort(&mut self, effort: Effort) {
+        let again = effort.panorama != self.effort.panorama;
+        self.effort = Effort { samples: self.effort.samples, ..effort };
+        if again {
+            self.panorama = Panorama::new(&self.gpu, &self.atlas.billows, &self.atlas.repeat, effort.panorama);
+            self.bound.world = bind_world(&self.gpu, &self.layouts, &self.shades, &self.panorama);
+            let mut done = 0.;
+            while done < 1. {
+                done = self.prepare(done);
+            }
         }
     }
 
@@ -362,6 +393,11 @@ impl Scene {
             air.time += dt;
             air.travelled += dt * (1.5 + 15. * air.wind);
             air.turned += dt * 0.00035 * (0.4 + air.wind * 1.2);
+        }
+        // grass and the shadows of clouds jump then, so best when nobody has seen the frame before
+        let count = air.time - air.since[0];
+        if count > 4. * 3600. || dt == 0. && count > 600. {
+            air.since = [air.time, air.travelled];
         }
         let rate = if self.visit.on_the_way() { 0.75 } else { 2.4 };
         air.hour += (air.hour_to - air.hour) * (1. - (-dt * rate).exp());
@@ -434,12 +470,12 @@ impl Scene {
 
         let mut frame: Frame = bytemuck::Zeroable::zeroed();
         frame.look(&eye, vp, ivp, self.page.size);
-        frame.cam[3] = air.time as f32;
+        frame.cam[3] = (air.time - air.since[0]) as f32;
         frame.up[3] = self.layer as f32;
         frame.sun = four(palette.dir, palette.night);
         frame.disc = four(palette.dir, palette.disc);
-        frame.wind = [WIND[0], WIND[1], air.wind, air.travelled].map(|v| v as f32);
-        frame.misc = [NEAR, FAR, air.turned, first].map(|v| v as f32);
+        frame.wind = [WIND[0], WIND[1], air.wind, air.travelled - air.since[1]].map(|v| v as f32);
+        frame.misc = [NEAR, FAR, air.turned % TAU, first].map(|v| v as f32);
         let p = &palette;
         let [a, b, c, d, e] = p.cloud;
         frame.colors = [p.sun, p.shade, p.fog, p.top, p.mid, p.hor, a, b, c, d, e, p.ink, p.air].map(|c| four(c, 1.));

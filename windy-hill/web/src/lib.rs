@@ -1,3 +1,4 @@
+#![cfg(target_arch = "wasm32")]
 //! Windy hill on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
 use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, Ordering};
