@@ -135,8 +135,9 @@ fn fs(frag: V) -> GBuf {
     var can = mix(vec3f(0.13, 0.25, 0.15), vec3f(0.25, 0.39, 0.18), sstep(0.46, 0.50, C.x*0.5 + D.z*0.5));
     can = mix(can, vec3f(0.38, 0.49, 0.21), sstep(0.56, 0.59, C.x*0.45 + D.x*0.55));
     c = mix(c, can, wd);
-    // far out it all runs together into long brush marks. They keep their size on the page and lie across the view
-    let pr = vec2f(atan2(p.x, -p.y)*2.6, pow(60.0/r, 0.55)*11.0);
+    // far out it all runs together into long brush marks. They keep their size on the page and lie across the view, on flat land by
+    // its distance and on the slopes of the last hills, all about as far away, by their height
+    let pr = vec2f(atan2(p.x, -p.y)*2.6, pow(60.0/r, 0.55)*11.0 + frag.W.y/r*12.0);
     let b1 = textureSample(t_noise, s_noise, pr).z;
     let b2 = textureSample(t_noise, s_noise, pr*vec2f(2.3, 2.6) + 0.3).x;
     let bv = b1*0.55 + b2*0.45;
