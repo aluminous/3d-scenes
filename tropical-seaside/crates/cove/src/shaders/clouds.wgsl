@@ -116,9 +116,11 @@ fn density(p: vec3f, w: vec3f, fine: bool) -> f32 {
   let n = textureSampleLevel(t_shape, s_rep, vec3f(q.x, p.y, q.y) / 2.9, 0.0);
   let big = clamp(w.z / 1.15, 0.28, 1.0);
   let l = lobes(n.gba);
-  var e = deep - (l.x * 0.36 * big + l.y * 0.25 * sqrt(big)) * smoothstep(-0.05, 0.25, y);
+  // the smaller ones meet in shallow creases: deep ones would cut them loose, to float beside the cloud as balls
+  let s = l.yz * (1.0 - 0.7 * l.yz);
+  var e = deep - (l.x * 0.36 * big + s.x * 0.29 * sqrt(big)) * smoothstep(-0.05, 0.25, y);
   if (!fine) { return smoothstep(0.0, 0.10, e); }
-  e -= l.z * 0.12;
+  e -= s.y * 0.14;
   if (e <= 0.0) { return 0.0; }
   let warp = (textureSampleLevel(t_detail, s_rep, vec3f(q.x, p.y, q.y) / 2.3, 0.0).rgb - 0.45) * 0.10;
   let d = textureSampleLevel(t_detail, s_rep, (vec3f(q.x, p.y - C.time * 0.0006, q.y) + warp) / 0.47, 0.0);
