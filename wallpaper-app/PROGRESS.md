@@ -1,6 +1,6 @@
 # Wallpaper app: progress
 
-Ready to build and try in an emulator: **yes** (first version, with the test scene, the archipelago, the overgrown yard and the cube of sea). On the emulator the picker, the archipelago and its settings work; setting it as wallpaper is being tried.
+Ready to build and try in an emulator: **yes** (first version, with the test scene, the archipelago, the overgrown yard and the cube of sea). On the emulator (the archipelago session's run) the picker, the archipelago, its settings and setting it as wallpaper work, and behind another app it uses next to no processor time. Lock screen, tilt, the settings gear and turning the screen are still being tried. The overgrown yard and the cube of sea have not been tried on Android.
 
 ## Build and try it
 
