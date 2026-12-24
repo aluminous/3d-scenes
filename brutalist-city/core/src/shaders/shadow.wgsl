@@ -5,6 +5,9 @@ struct Shade {
     at: vec3f,      // where in it, and how deep
 }
 
+/// The sun is no point: seen from here its disc reaches this far to every side, in radians.
+const SUN_RADIUS = 0.00465;
+
 fn shadow_map_of(p: vec3f, margin: f32) -> Shade {
     var at = vec3f(0.0);
     for (var i = 0; i < 4; i++) {
@@ -30,20 +33,45 @@ fn quick_light(p: vec3f) -> f32 {
     return shadow_tap(s.at.xy, s.map, s.at.z);
 }
 
-/// The same for a surface that faces n, with a soft edge: seven looks in a small spiral. `turn` differs from pixel to pixel.
+/// One of n places that fill a disc evenly.
+fn on_disc(i: i32, n: f32, turn: f32) -> vec2f {
+    let a = (f32(i) + turn) * 2.39996;
+    return vec2f(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / n);
+}
+
+/// The same for a surface that faces n, with a soft edge: the farther off something is that casts a shadow, the softer. `turn`
+/// differs from pixel to pixel.
 fn soft_light(p: vec3f, n: vec3f, turn: f32) -> f32 {
     let s = shadow_map_of(p, 0.016 + 0.04 * turn);
     if s.map > 3 {
         return 1.0;
     }
-    let at = (frame.shadow_views[s.map] * vec4f(p + n * frame.shadow_texel[s.map] * 1.6, 1.0)).xyz;
-    let texel = 1.0 / f32(textureDimensions(shadow_maps).x);
-    let radius = select(select(1.5, 2.0, s.map == 1), 2.8, s.map == 0) * texel;
-    var sum = 0.0;
-    for (var i = 0; i < 7; i++) {
-        let a = (f32(i) + turn) * 2.39996;
-        let r = sqrt((f32(i) + 0.5) / 7.0) * radius;
-        sum += shadow_tap(at.xy + vec2f(cos(a), sin(a)) * r, s.map, at.z);
+    let texel = frame.shadow_texel[s.map];
+    let across = texel * f32(textureDimensions(shadow_maps).x);     // meters
+    let deep = across + 860.0;                                      // see Placed::matrix in render/shadows.rs
+    let at = (frame.shadow_views[s.map] * vec4f(p + n * texel * 1.6, 1.0)).xyz;
+
+    // How far off is it? Something d meters away hides a part of the sun if it is less than d times the radius of the sun aside
+    let least = texel * select(select(1.5, 2.0, s.map == 1), 2.8, s.map == 0);
+    let most = max(least, 0.55);
+    var far = 0.0;
+    var count = 0.0;
+    for (var i = 0; i < 8; i++) {
+        let place = on_disc(i, 8.0, turn);
+        let aside = place * length(place) * most;
+        let d = (at.z - textureSampleLevel(shadow_maps, nearest, at.xy + aside / across, s.map, 0)) * deep;
+        let matters = f32(d > 0.0 && length(aside) <= d * SUN_RADIUS + least);
+        far += d * matters;
+        count += matters;
     }
-    return sum / 7.0;
+    if count == 8.0 {
+        return 0.0;
+    }
+
+    let radius = clamp(far / max(count, 1.0) * SUN_RADIUS, least, most) / across;
+    var sum = 0.0;
+    for (var i = 0; i < 8; i++) {
+        sum += shadow_tap(at.xy + on_disc(i, 8.0, turn) * radius, s.map, at.z);
+    }
+    return sum / 8.0;
 }
