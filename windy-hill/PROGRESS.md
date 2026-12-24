@@ -6,15 +6,22 @@ The page in `parts/` stays as the reference. The port is a Rust core on wgpu (`c
 
 **Next:** a look at it on a phone and on a graphics card, then the choices under "Held back".
 
+**Left undone** when work was suspended on 24 December, 22:15 UTC. The islands and the clean edges of the rocks came last, so with them in:
+
+- the check in motion, frame by frame, has not been repeated along the cliffs;
+- the long run was cut off after one hour of use, without an error until then;
+- five of the 33 pictures have not been compared again (three on foot, two from the air);
+- speed, loading and graphics memory have not been measured again. Carving the rocks takes about 0.3 seconds longer without a browser.
+
 ## Picture
 
 `tools/compare/compare.sh` takes the same moment with the page and with the port, on the same software driver (SwiftShader), without what only the port has. Mean difference of a color, of 255:
 
 | | right after the port | now |
 |---|---|---|
-| the nine places | 0.01 to 0.14 | 0.49 to 1.13, the two cliffs 3.01 and 3.20 |
-| 20 other pictures: hours, layers, upright, zoomed, storm, on foot | 0.00 to 0.12 | 0.02 to 1.69, the storm at the cliff 2.99 |
-| 4 pictures from the air | 0.00 to 0.12 | 2.97 to 6.45, and 30.5 on one flight that takes another way now |
+| the nine places | 0.01 to 0.14 | 0.56 to 1.15, the two cliffs 3.66 and 3.54 |
+| 20 other pictures: hours, layers, upright, zoomed, storm, on foot | 0.00 to 0.12 | 0.02 to 1.87, the storm at the cliff 3.19 |
+| 4 pictures from the air | 0.00 to 0.12 | 3.00 to 6.45, and 30.5 on one flight that takes another way now |
 
 What grew since then, and why:
 
@@ -80,10 +87,11 @@ WebGPU has no geometry shaders. Compute shaders with indirect draws do that work
 ## Checked
 
 - 117 sets of numbers of the world against the page's: the same but for rounding.
-- In motion, frame by frame, at all places and on the flights: nothing pops or flickers.
-- Three long runs with touches, flights, gusts, other sizes and settings: 7 hours of busy use, 35 hours of quiet use, and 2.6 busy hours with the last version. No error, and memory stays level.
-- The same moment gives the same picture in every run, to the last bit (11 pictures, three runs each), and in the browser the same as without one (four pictures; in one of them 48 of 518,400 pixels differ a little).
-- `wallpaper check`: odd sizes, hours and settings, within the limits that the app asks for. The app's own crate for this scene builds with this core and draws through the app's calls.
+- In motion, frame by frame, at all places and on the flights: nothing pops or flickers (before the last change to the rocks).
+- Three long runs with touches, flights, gusts, other sizes and settings: 7 hours of busy use, 35 hours of quiet use, and 2.6 busy hours with the version before the islands. No error, and memory stays level.
+- The same moment gives the same picture in every run, to the last bit (11 pictures, three runs each), and in the browser the same as without one (five pictures; in one of them 48 of 518,400 pixels differ a little).
+- `wallpaper check`: odd sizes, hours and settings, within the limits that the app asks for. The app's own crate for this scene builds with this core and draws through the app's calls, which fit this scene as they are.
+- The controls of the web page, a browser without WebGPU, and a graphics driver that stops.
 - `cargo clippy` without a warning, `cargo test`.
 
 ## Held back
