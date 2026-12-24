@@ -73,6 +73,15 @@ fn blossom_color(plant: i32, light: f32, tree: f32, twig: f32, seed: f32) -> vec
     }
 }
 
+/// How the light changes from one clump of leaves to the next, on the twigs and on whole boughs: two numbers around 0.
+fn clumps(p: Spot) -> vec2f {
+    let spot = p.uv + rand22(vec2f(f32(p.part), 7.0)) * 9.0;
+    let twigs = fading_noise(spot / 0.11, 0.11, p.pixel) * 0.65 + fading_noise(spot.yx / 0.05, 0.05, p.pixel) * 0.35;
+    let across = p.world.xz + p.world.y * vec2f(0.62, -0.71);
+    let boughs = fading_noise(across / 0.45, 0.45, p.distance * 2.0 / (frame.zoom * frame.size.y));
+    return twigs.xy - 0.5 + (boughs.xy - 0.5) * 0.7;
+}
+
 /// Leaves. `size.x` is the sheet they are cut out of. Below 0 a face is the dark inside of a bush. From 16 up a tree is so far
 /// away that it is made of large pictures of smaller leaves; then the plant whose colors it keeps is in there too.
 fn foliage(s: ptr<function, Surface>, p: Spot) {
@@ -89,7 +98,13 @@ fn foliage(s: ptr<function, Surface>, p: Spot) {
         discard;
         return;
     }
-    let light = leaf.r;
+    // From afar the leaves of a sheet melt into one color, but one still sees clumps of them, some in the light and some not
+    let far = ease(1.0, 4.0, log2(max(1.0, p.pixel * 512.0))) * select(1.0, 0.5, sheet == BLOSSOM);
+    var clump = vec2f(0.0);
+    if far > 0.0 {
+        clump = clumps(p) * far;
+    }
+    let light = saturate(leaf.r + clump.x * 1.5);
     let petal = leaf.g;
 
     // no two trees have the same green, nor two twigs of one, and here and there a plane tree has turned yellow
@@ -103,8 +118,8 @@ fn foliage(s: ptr<function, Surface>, p: Spot) {
     green.dark *= mix(vec3f(0.80, 0.90, 0.95), vec3f(1.18, 1.06, 0.85), tree);
     green.light *= mix(vec3f(0.80, 0.92, 1.05), vec3f(1.20, 1.05, 0.80), tree);
     var color = mix(green.dark, green.light, saturate(light * 0.75 + 0.30 * twig + 0.25 * (patches.x - 0.5)));
-    color *= 0.78 + 0.44 * patches.y;
-    color = mix(color, vec3f(0.075, 0.058, 0.038), 1.0 - ease(0.07, 0.17, light + petal)); // the darkest parts are wood
+    color *= (0.78 + 0.44 * patches.y) * (1.0 + 1.2 * clump.x);
+    color = mix(color, vec3f(0.075, 0.058, 0.038), 1.0 - ease(0.07, 0.17, leaf.r + petal)); // the darkest parts are wood
     if petal > 0.02 {
         color = mix(color, blossom_color(plant, light, tree, twig, p.seed), ease(0.30, 0.62, petal));
     }
@@ -114,7 +129,8 @@ fn foliage(s: ptr<function, Surface>, p: Spot) {
 
     // each half of a leaf leans its own way, and the light ones look up
     let sideways = normalize(cross(vec3f(0.02, 1.0, 0.03), (*s).normal));
-    (*s).normal = normalize((*s).normal + sideways * (leaf.b - 0.5) * 1.1 + vec3f(0.0, (light - 0.5) * 0.5, 0.0));
+    let lean = leaf.b - 0.5 + clump.y * 1.6;
+    (*s).normal = normalize((*s).normal + sideways * lean * 1.1 + vec3f(0.0, (light - 0.5) * 0.5, 0.0));
 }
 
 // ---- bark
