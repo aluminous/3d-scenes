@@ -47,6 +47,34 @@ scenes = [read(f) for f in folders]
 need(len({s["id"] for s, _, _ in scenes}) == len(scenes), "scenes", "two scenes with one id")
 print("scenes:", ", ".join(s["name"] for s, _, _ in scenes))
 
+sdk = Path(os.environ.get("ANDROID_HOME", "/none"))
+def newest(pattern):
+    found = sorted(sdk.glob(pattern), key=lambda p: [int(n) for n in re.findall(r"\d+", p.name)])
+    need(found, "ANDROID_HOME", f"no {pattern} in {sdk}")
+    return found[-1]
+check = "--check" in flags
+
+# ---- the Rust side: one library for the shell and one per scene, each built alone so that no scene's choices leak into another
+if not check:
+    target = {"arm64-v8a": "aarch64-linux-android", "x86_64": "x86_64-linux-android"}[abi]
+    ndk = next(newest("ndk/[0-9]*[0-9]").glob("toolchains/llvm/prebuilt/*/bin"))
+    clang = ndk / f"{target}{MIN}-clang"
+    T = target.upper().replace("-", "_")
+    # 16 KB pages for new phones; and a function missing from the system libraries stops the build here, not the app on the phone
+    env = {**os.environ, f"CARGO_TARGET_{T}_LINKER": str(clang), f"CC_{target.replace('-', '_')}": str(clang), f"AR_{target.replace('-', '_')}": str(ndk / "llvm-ar"),
+           f"CARGO_TARGET_{T}_RUSTFLAGS": "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,defs -C link-arg=-Wl,--build-id"}
+    profile = "quick" if "--quick" in flags else "release"
+    libs = []
+    built = Path(os.environ.get("CARGO_TARGET_DIR", "target")) # a relative one counts from where cargo runs
+    for crate in ["shell"] + [c for _, _, c in scenes]:
+        if subprocess.run(["cargo", "build", "--target", target, "--profile", profile, "-p", crate, "--lib"], cwd=APP, env=env).returncode:
+            need(crate != "shell", crate, "does not build")
+            print(f"\n*** {crate} does not build at the moment, so this app comes WITHOUT it ***\n", file=sys.stderr)
+            scenes = [x for x in scenes if x[2] != crate]
+            continue
+        libs.append(APP / built / f"{target}/{profile}/lib{crate.replace('-', '_')}.so")
+    need(scenes, "scenes", "none of them builds")
+
 # ---- what is made from them
 work = OUT / abi
 gen = work / "gen"
@@ -73,12 +101,6 @@ for s, thumb, _ in scenes:
 (gen / "AndroidManifest.xml").write_text((HERE / "AndroidManifest.xml").read_text().replace("        <!-- scenes -->\n", "".join(parts)))
 
 # ---- the Android side
-sdk = Path(os.environ.get("ANDROID_HOME", "/none"))
-def newest(pattern):
-    found = sorted(sdk.glob(pattern), key=lambda p: [int(n) for n in re.findall(r"\d+", p.name)])
-    need(found, "ANDROID_HOME", f"no {pattern} in {sdk}")
-    return found[-1]
-check = "--check" in flags
 tools = None if check else newest("build-tools/[0-9]*[0-9]")
 jar = Path(os.environ["ANDROID_JAR"]) if check else sdk / f"platforms/android-{TARGET}/android.jar"
 need(jar.exists(), "ANDROID_HOME", f"no {jar}")
@@ -92,21 +114,6 @@ classes = work / "classes"
 run("javac", "-Xlint:-options", "-source", "11", "-target", "11", "-classpath", jar, "-d", classes, *HERE.glob("java/app/scenes/*.java"), *gen.glob("java/app/scenes/*.java"))
 if check: print("checked"); sys.exit()
 run(tools / "d8", "--release", "--min-api", MIN, "--lib", jar, "--output", work, *classes.rglob("*.class"))
-
-# ---- the Rust side: one library for the shell and one per scene, each built alone so that no scene's choices leak into another
-target = {"arm64-v8a": "aarch64-linux-android", "x86_64": "x86_64-linux-android"}[abi]
-ndk = next(newest("ndk/[0-9]*[0-9]").glob("toolchains/llvm/prebuilt/*/bin"))
-clang = ndk / f"{target}{MIN}-clang"
-T = target.upper().replace("-", "_")
-# 16 KB pages for new phones; and a function missing from the system libraries stops the build here, not the app on the phone
-env = {**os.environ, f"CARGO_TARGET_{T}_LINKER": str(clang), f"CC_{target.replace('-', '_')}": str(clang), f"AR_{target.replace('-', '_')}": str(ndk / "llvm-ar"),
-       f"CARGO_TARGET_{T}_RUSTFLAGS": "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,defs -C link-arg=-Wl,--build-id"}
-profile = "quick" if "--quick" in flags else "release"
-libs = []
-built = Path(os.environ.get("CARGO_TARGET_DIR", "target")) # a relative one counts from where cargo runs
-for crate in ["shell"] + [c for _, _, c in scenes]:
-    run("cargo", "build", "--target", target, "--profile", profile, "-p", crate, "--lib", cwd=APP, env=env)
-    libs.append(APP / built / f"{target}/{profile}/lib{crate.replace('-', '_')}.so")
 
 # ---- all in one file; libraries go in uncompressed, so Android runs them in place
 with zipfile.ZipFile(bare, "a", zipfile.ZIP_DEFLATED) as z:

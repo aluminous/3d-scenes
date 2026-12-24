@@ -13,6 +13,8 @@ use wgpu::*;
 pub trait Core: Sized {
     /// Optional device features the core can use. It gets those that the phone has and must look at `device.features()`.
     const WANTED: Features = Features::empty();
+    /// The core cannot change quality in `resize`: it is made again instead.
+    const FIXED_QUALITY: bool = false;
     /// The limits the core needs, given what the phone has.
     fn limits(phone: Limits) -> Limits { Limits::downlevel_defaults().using_resolution(phone) }
     fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> impl std::future::Future<Output = Self>;
@@ -30,7 +32,9 @@ enum Target { Window(Surface<'static>, SurfaceConfiguration, *mut c_void), Hidde
 pub struct Stage<C: Core> {
     core: Option<C>,
     target: Option<Target>,
-    seen: [u32; 2],
+    /// What the core was made for or last told, and what the app wants.
+    quality: u32,
+    asked: u32,
     device: Device,
     queue: Queue,
     adapter: Adapter,
@@ -78,10 +82,11 @@ impl<C: Core> Stage<C> {
         // Left alone, wgpu ends the app at the first late error, such as no memory left. Making the scene again gives it another chance.
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
-        Some(Stage { core: None, target: None, seen: [0; 2], device, queue, adapter, instance, lost })
+        Some(Stage { core: None, target: None, quality: 0, asked: 0, device, queue, adapter, instance, lost })
     }
 
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
+        self.quality = quality;
         self.core = Some(pollster::block_on(C::new(self.device.clone(), self.queue.clone(), FORMAT, quality, first)));
         !self.lost.load(Ordering::Relaxed)
     }
@@ -136,9 +141,10 @@ impl<C: Core> Stage<C> {
     pub fn attach(&mut self, window: *mut c_void, width: u32, height: u32, density: f32, quality: u32) -> bool {
         self.target = None;
         let Some(core) = &mut self.core else { return false };
-        let (w, h) = core.resize(width, height, density, quality);
+        let (w, h) = core.resize(width, height, density, if C::FIXED_QUALITY { self.quality } else { quality });
         let (w, h) = (w.clamp(1, width.max(1)), h.clamp(1, height.max(1))); // smaller is fine: the display stretches it for free
-        self.seen = [width, height];
+        if !C::FIXED_QUALITY { self.quality = quality; }
+        self.asked = quality;
         self.target = self.target(window, w, h);
         self.target.is_some()
     }
@@ -150,6 +156,7 @@ impl<C: Core> Stage<C> {
 
     pub fn frame(&mut self, input: &Input) -> u32 {
         if self.lost.load(Ordering::Relaxed) { return LOST; }
+        if self.asked != self.quality { return RENEW; }
         let (Some(core), Some(target)) = (&mut self.core, &self.target) else { return SKIPPED };
         match target {
             Target::Hidden(t) => core.frame(&t.create_view(&Default::default()), input),

@@ -193,7 +193,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
         let o = on.as_mut().unwrap();
         if o.fps != look.fps { o.fps = look.fps; o.window.rate(look.fps); }
         let answer = unsafe { (api.frame)(p, &input) };
-        if answer == LOST { release(&scene, &mut on); scene = None; failures += 1; }
+        if answer == LOST || answer == RENEW { release(&scene, &mut on); scene = None; failures += (answer == LOST) as u32; }
         let step = Duration::from_secs_f32(1.0 / look.fps.clamp(1.0, 240.0));
         next = if answer == DRAWN { (next + step).max(Instant::now().checked_sub(step).unwrap_or(now)) } else { Instant::now() + Duration::from_millis(30) + if answer == LOST { pause(failures) } else { Duration::ZERO } };
         s = shared.lock();

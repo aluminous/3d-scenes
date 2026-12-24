@@ -1,6 +1,6 @@
 # Wallpaper app: progress
 
-Ready to build and try in an emulator: **yes** (first version, with the test scene, the archipelago and the overgrown yard). On the emulator the picker, the archipelago and its settings work; setting it as wallpaper is being tried.
+Ready to build and try in an emulator: **yes** (first version, with the test scene, the archipelago, the overgrown yard and the cube of sea). On the emulator the picker, the archipelago and its settings work; setting it as wallpaper is being tried.
 
 ## Build and try it
 
@@ -18,7 +18,7 @@ Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
 3. **Set as wallpaper** opens Android's preview. After setting it, home and lock screen show it, and the card in the picker has a tick.
 4. The settings gear in Android's preview opens the same scene page.
 5. With another app in front, the `scene` threads use no processor time.
-6. `adb emu sensor set acceleration 5:8:0` tips the water on the home screen.
+6. `adb emu sensor set acceleration 5:8:0` tips the water of the test scene and of the cube of sea on the home screen.
 7. Turning the screen, and leaving and coming back quickly while it loads, do no harm.
 
 Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with the first lines of any crash.
@@ -30,7 +30,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Low detail draws the archipelago's clouds every other frame.
 - Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), a scene that causes a graphics error, the resources and Java against Android's own framework.
 
-- The archipelago and the overgrown yard (`shipping-yard`) are in, and draw on a computer through the same calls the app makes.
+- The archipelago, the overgrown yard (`shipping-yard`) and the cube of sea are in, and draw on a computer through the same calls the app makes.
 
 ## Next
 - Run it in an emulator, fix what shows.
@@ -40,6 +40,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - This session's computer may not reach dl.google.com, so it has no NDK, SDK or emulator. Builds and emulator runs happen in the archipelago session.
 
 ## Choices made
+- A scene that does not compile at the moment is left out of the build with a warning, so one port in the middle of a change cannot stop the app.
 - One native library per scene, so each brings its own wgpu. The shell talks to them through a small C table (`adapter/abi.rs`). Cost: roughly 3 to 6 MB of wgpu per scene.
 - One wallpaper service per scene, so Android's picker lists each by name, and home and lock screen can differ.
 - 30 frames a second unless 60 is chosen; 20 on battery saver or when the phone is hot. Sensors run only while a scene that uses them is on show.

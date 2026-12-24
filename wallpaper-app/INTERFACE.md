@@ -14,7 +14,7 @@ fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u3
 fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 ```
 
-`quality` is 0 low, 1 medium, 2 high. `Input` is everything that can change between frames. Take what suits the scene and ignore the rest:
+`quality` is 0 low, 1 medium, 2 high. A core that cannot change it after `new` is simply made again; say so. `Input` is everything that can change between frames. Take what suits the scene and ignore the rest:
 
 | Field | Meaning | When there is none |
 |---|---|---|

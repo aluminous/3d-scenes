@@ -127,7 +127,8 @@ fn a_lost_device_and_short_memory_load_it_again() {
     ANSWER.store(LOST, SeqCst);
     wait(150);
     assert_eq!(LOADS.load(SeqCst), 2);
-    wait(50);
+    for i in 3..6 { ANSWER.store(RENEW, SeqCst); wait(150); assert_eq!(LOADS.load(SeqCst), i, "made again at once for a new quality"); }
+    LOADS.store(2, SeqCst);
     for _ in 0..3 { ANSWER.store(LOST, SeqCst); wait(150); }
     assert_eq!(LOADS.load(SeqCst), 2, "one that keeps failing gets a pause");
     drop(p);

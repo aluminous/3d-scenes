@@ -31,6 +31,8 @@ pub const DRAWN: u32 = 0;
 pub const SKIPPED: u32 = 1;
 /// The graphics device is gone: close the scene and open it again.
 pub const LOST: u32 = 2;
+/// Nothing is wrong, but the scene has to be made again for the quality now asked for.
+pub const RENEW: u32 = 3;
 
 /// All calls for one scene come from one thread, in the order open, load, then attach, frame and detach as often as needed, and close.
 #[repr(C)]
