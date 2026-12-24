@@ -48,8 +48,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         view.setOnTouchListener((v, e) -> { stage.touch(e, v.getWidth(), v.getHeight()); return false; });
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
         panel = panel();
-        int wide = Math.min(getResources().getDisplayMetrics().widthPixels, Ui.dp(this, 480));
-        root.addView(panel, new FrameLayout.LayoutParams(wide, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        root.addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         setContentView(root);
         stage = new Stage(this, scene);
         lastCrash();
@@ -88,13 +87,14 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         list.addView(Ui.choice(this, "Detail", new String[] { "Low", "Medium", "High" }, chosen.getInt("quality", 1), i -> chosen.edit().putInt("quality", i).apply()));
         list.addView(Ui.choice(this, "Frames a second", new String[] { "30", "60" }, chosen.getInt("fps", 30) == 60 ? 1 : 0, i -> chosen.edit().putInt("fps", i == 1 ? 60 : 30).apply()));
 
-        // the settings scroll once they would cover more than half the screen
-        int most = getResources().getDisplayMetrics().heightPixels * 45 / 100;
+        // measured each time, as the phone may turn: the settings scroll once they would cover half the screen, and stay narrow on a wide one
         ScrollView scroll = new ScrollView(this) {
-            @Override protected void onMeasure(int w, int h) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST)); }
+            @Override protected void onMeasure(int w, int h) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(getResources().getDisplayMetrics().heightPixels * 45 / 100, MeasureSpec.AT_MOST)); }
         };
         scroll.addView(list);
-        LinearLayout p = new LinearLayout(this);
+        LinearLayout p = new LinearLayout(this) {
+            @Override protected void onMeasure(int w, int h) { super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(w), Ui.dp(ScenePage.this, 480)), MeasureSpec.EXACTLY), h); }
+        };
         p.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable back = new GradientDrawable();
         back.setColor(0xE614181F);
