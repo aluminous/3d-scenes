@@ -18,14 +18,16 @@ is in [README.md](README.md).
 |---|---|---|---|
 | Difference in the picture, mean of 46 views | | | 0.4 of 255 |
 | Pixels off by more than 16 of 255 | | | 0.18 % |
-| Time per frame in Chromium, camera still | 1 | 1.05 | 0.64 |
-| The same, camera moving | 1 | 1.02 | 0.65 |
+| Time per frame in Chromium, camera still | 1 | 1.05 | 0.64 to 0.69 |
+| The same, camera moving | 1 | 1.02 | 0.65 to 0.69 |
 | Until the page stands | 3.8 s | | 1.3 s |
 | Memory that the page keeps | | 198 MB | 104 MB |
 | Graphics memory, as a wallpaper on 1080 x 2340 | | 138 MB | 110 MB |
 
-What remains of the difference lies along edges, a pixel here and there. No gap
-is known that shows. The processor needs a bit more than a millisecond per frame.
+A range comes from two runs: the machine is shared, so its speed varies a little.
+What remains of the difference in the picture lies along edges, a pixel here and
+there. No gap is known that shows. The processor needs a bit more than a
+millisecond per frame.
 
 ## Done
 
