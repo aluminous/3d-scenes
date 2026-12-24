@@ -2,30 +2,76 @@
 
 An endless avenue through a city of brutalist concrete, green and full of life: towers, pods and bridges, halls under skylights, gardens, canals, traffic and people. Fly along it or stroll on the pavement, at any hour and in seven kinds of weather.
 
-WebGL 2, no libraries and no image files: everything is worked out by the page itself. The only thing it loads is a typeface, Archivo from Google Fonts, and it does without if that fails.
+There are two versions, and neither loads any pictures or models: everything is worked out by the program itself.
 
-## Run
+- **Rust and WebGPU** (`core/`, `web/`, `native/`): the one to work on. The same core draws the web page and the live wallpaper.
+- **WebGL 2** (`index.html`, `js/`): the original, kept as the reference and as the page for browsers without WebGPU.
 
-Serve this folder over HTTP, for example with `python3 -m http.server`, and open it. There is no build. It is made of modules, so it does not start when opened straight from the disk. `package.json` only tells Node that the files in `js/` are modules.
+`PROGRESS.md` says where the port stands, what was measured and what was left out.
 
-## What is where
+## The Rust version
 
-- `index.html` the page: loading, controls and styles.
+```sh
+web/build.sh OUT              # the page as static files, to be served over HTTP
+cargo test                    # quick checks of the core
+cargo run --profile quick -p native -- shots tools/shots.txt out/new      # pictures without a window
+cargo run --profile quick -p native -- time tools/shots.txt passes        # how long each step of a frame takes
+```
+
+The page needs the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 and binaryen's `wasm-opt`. Without a graphics card, `VK_DRIVER_FILES` can name a software driver for Vulkan.
+
+- `core/` everything that is not about browsers or windows. It gets a `wgpu` device and draws into a picture.
+  - `path.rs`, `env.rs`, `climate.rs` the plan: what stands where, and sun, moon and weather for every hour.
+  - `city/`, `hall/`, `builder.rs` streets, buildings, gardens, canals and halls, in stretches of 64 m (`stretch.rs`).
+  - `props/`, `cars/`, `body/`, `kit.rs` models of trees, furniture, vehicles and people. `gait/` how people walk, stand and sit.
+  - `life/` the simulation of traffic, buses, cyclists and people on foot near the camera.
+  - `render/`, `shaders/` the drawing.
+  - `scene.rs` the camera and the clock, `wallpaper.rs` the three calls that `wallpaper-app/INTERFACE.md` asks for.
+- `web/` a thin layer between the core and the page: `main.js` controls and sound, `worker.js` builds stretches of the city out of the way.
+- `native/` a program without a window, for pictures, times and numbers.
+- `wallpaper/` what the wallpaper app shows in its list.
+- `tools/` comparing the two versions, see below.
+
+### How a frame is drawn
+
+Everything is drawn relative to the camera, so numbers stay small however far one goes. Rows of pictures start at the bottom, as in the original.
+
+1. Four shadow maps and a map of heights. The large ones are drawn less often and carried along (`shadows.rs`).
+2. Compute shaders find pieces of the city that others hide, and write the draw calls for the rest (`hidden.rs`).
+3. Color, surface and distance of what is solid go into four pictures, without light (`solid.rs`, `things.rs`).
+4. Compute shaders work out which lamps reach which part of the picture, and how much light sunny ground and walls throw back into the shade (`bounce.rs`).
+5. Light, reflections, fog, glass and rain, glow (`screen.rs`).
+6. Fewer pixels are drawn than are shown. Each frame samples other spots, and the frames before fill the rest (`steady.wgsl`).
+
+It stays within `Limits::downlevel_defaults()` and needs no optional features.
+
+## The original
+
+Serve this folder over HTTP, for example with `python3 -m http.server`, and open it. There is no build. It is made of modules, so it does not start when opened straight from the disk. The only thing it loads is a typeface, Archivo from Google Fonts, and it does without if that fails. `package.json` only tells Node that the files in `js/` are modules.
+
+- `index.html` the page: loading, controls and styles. The Rust version uses it, too.
 - `js/main.js` the loop, the camera in the air and on foot, the controls and the places.
-- The plan: `path.js` says what there is at every point of the avenue, how wide the pavement is, where people cross and where buses stop. `env.js` gives sun, moon and weather for every hour.
-- What is built: `city.js` streets, buildings, gardens and canals in stretches of 64 m, `hall.js` the halls, `builder.js` the modelling kit for both. `worker.js` builds them away from the main thread.
-- What stands about: `props.js` trees, plants and furniture, `cars.js` everything on wheels, `kit.js` tools for modelling small things.
-- People: `body.js` their shapes, `gait.js` how they walk, stand and sit, `people.js` who is about and what they carry.
-- `life.js` everything that moves: traffic, buses and their stops, cyclists, people on foot.
+- The plan: `path.js`, `env.js`. What is built: `city.js`, `hall.js`, `builder.js`, and `worker.js`, which builds away from the main thread.
+- What stands about: `props.js`, `cars.js`, `kit.js`. People: `body.js`, `gait.js`, `people.js`. What moves: `life.js`.
 - Drawing: `renderer.js` the frame, `shaders.js` sky, light, fog and finishing passes, `materials.js` every surface of the city, `propshade.js` and `folkshade.js` things and people, `bake.js` the textures, painted at the start.
-- `audio.js` the sound, made up as it plays.
+- `audio.js` the sound, made up as it plays. The Rust version uses it, too.
+
+## Comparing the two
+
+Everything that decides what the city looks like uses 64-bit floats and draws random numbers in the same order in both versions, so they can be compared number by number. A fix in one belongs in the other as well.
+
+- `tools/numbers.mjs` compares models, plan, weather, people and the simulation. How to use it is at its top.
+- `tools/shots.mjs` takes pictures of the original (or of the port's page) at the places in `tools/shots.txt`, `native shots` takes the same ones of the port, and `tools/compare.py` compares two folders of them.
+- `tools/lettering.mjs` makes `core/src/assets/lettering.bin`, the letters on shops and buses, from the fonts of a browser.
 
 ## Good to know
 
 - It is always the same city: what is built depends only on the distance along the avenue. Traffic and people near the camera are a small simulation, kept up only around the view.
-- Metres, y up, z forward along the avenue, x to the left. Everything is drawn relative to the camera, so numbers stay small however far one goes.
+- Meters, y up, z forward along the avenue, x to the left.
 - Noise on surfaces lives in world space and repeats after 3072 m. Every cell size has to divide that, or a seam shows.
-- Every kind of weather in `env.js` has to give every number.
-- For checks and for comparing pictures: with `globalThis.__test = { on: true }` set before the page loads, nothing moves by itself. `__city.st` holds place, hour and speed, and `__city.setWeather('rain', true)` changes the weather at once. `__city.stream(9)` asks for what is missing around the camera and returns 1 once all of it is there. `__city.tick(seconds)` moves on and draws one frame. `__test.free = { cam, fwd, up }` puts the camera anywhere.
+- Every kind of weather in `env.rs` and `env.js` has to give every number.
+- For checks: with `globalThis.__test = { on: true }` set before the page loads, nothing moves by itself.
+  - Original: `__city.st` holds place, hour and speed, and `__city.setWeather('rain', true)` changes the weather at once. `__city.stream(9)` asks for what is missing around the camera and returns 1 once all of it is there. `__city.tick(seconds)` moves on and draws one frame. `__test.free = { cam, fwd, up }` puts the camera anywhere.
+  - Port: `__city.city` is the scene. `pose(line)` puts it where a line of `tools/shots.txt` says, `frame(seconds)` draws, `settled()` waits until that is done.
 
-So far it has been checked only in Chromium on Linux with software drawing, not on a graphics card.
+So far both versions have been checked only on Linux with software drawing, in Chromium and without a browser, not on a graphics card.

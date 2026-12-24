@@ -370,6 +370,11 @@ async function start(saved) {
   }
   for (let i = 0; i < 160 && !here; i++) await wait(25);
   city.show_all();
+  // some drivers get their shaders ready only when they are first used, which takes seconds
+  for (let i = 0; i < 2; i++) {
+    city.frame(0);
+    await city.settled();
+  }
   controls();
   if (!test.on) requestAnimationFrame(loop);
   $('load').className = 'gone';
