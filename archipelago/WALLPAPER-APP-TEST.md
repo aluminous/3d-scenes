@@ -1,8 +1,10 @@
 # The shared wallpaper app in the emulator
 
-Results for `wallpaper-app/`, whose files stay untouched here. Emulator: Android 14, x86_64, no hardware speed-up, drawn by a software renderer. So it shows whether things work, not how fast they are.
+Results for `wallpaper-app/`, whose files stay untouched here. Emulators: Android 14 and Android 17 (the phone it is meant for runs 17), x86_64, no hardware speed-up, drawn by a software renderer. So they show whether things work, not how fast they are.
 
-Version tried: 8a5fd80 (six scenes), and before it 1dda70c, 9aff797, 3746424 and c659e38. All seven checks were done on 1dda70c; on 8a5fd80 the settings in landscape, the cube of sea, the overgrown yard and setting the cube as wallpaper.
+Versions tried on Android 14: 1dda70c with all seven checks; 8a5fd80 with the settings in landscape, the cube of sea, the overgrown yard and setting the cube as wallpaper; earlier 9aff797, 3746424 and c659e38.
+
+On Android 17: 702134a. The picker, the settings panel, the brutalist city's page, turning the screen, Android's preview, setting the archipelago as wallpaper, home screen and lock screen all work. Behind another app it takes no processor time: none in 20 s, against 21 s while it shows. Tilting, the gear and changing settings were only tried on 14. The app targets Android 16, which 17 accepts as it is.
 
 | | Check | Result |
 |---|---|---|
@@ -16,10 +18,11 @@ Version tried: 8a5fd80 (six scenes), and before it 1dda70c, 9aff797, 3746424 and
 
 Installing a new version over the old one also keeps the wallpaper: it came back by itself.
 
-All six scenes draw on their pages, the heavier ones after a minute or more of loading on this slow renderer. The test scene, the archipelago and the cube of sea were also set as wallpaper. Between the loading color and the first picture a page can be black for a while. That comes from the emulator: its log says it gives up waiting for the first, very slow picture and shows it unfinished.
+All seven scenes draw on their pages (the brutalist city only on 17, the others on 14), the heavier ones after a minute or more of loading on this slow renderer. The test scene, the archipelago and the cube of sea were also set as wallpaper. Between the loading color and the first picture a page can be black for a while. That comes from the emulator: its log says it gives up waiting for the first, very slow picture and shows it unfinished.
 
 ## Findings
 
+- **Settings panel on Android 17, small.** It covers 63% of the screen there and 53% on Android 14, although the code means to leave about half. `ScenePage` takes 45% of `getDisplayMetrics().heightPixels`, and from Android 15 on that number includes the system bars. Taking the bars off first would give the same panel everywhere.
 - Settings panel in landscape: it was squeezed and off centre beside a camera cutout. Fixed in 0c0060e and looked at again: right.
 - From reading the code: all five are fixed in 8c068cd (polling a lost device, late graphics errors, a lost surface, releasing a null window, and `CARGO_TARGET_DIR` in `build.py`).
 
