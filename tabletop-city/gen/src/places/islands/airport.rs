@@ -222,59 +222,70 @@ fn across(v: f64) -> f64 {
 fn ripple(a: f64, v: f64) -> f64 {
     13.5 + 7.5 * sin(PI * (0.12 + 0.8 * v)) + 2.8 * cos(a / 38.3 * PI) * (1.0 - v * 0.6)
 }
+/// The hall is built in this many bays.
+const BAYS: usize = 56;
+
 /// A long glass hall under a rippling roof.
 fn terminal(city: &mut City, f: &Axes) {
-    const BAYS: usize = 56;
+    for i in 0..BAYS {
+        bay(&mut city.b, f, i);
+    }
+    for s in [-1.0, 1.0] {
+        gable(&mut city.b, f, s);
+    }
+    city.top(f.rect(-HALL, HALL, AIRSIDE, LANDSIDE), 19.0);
+}
+/// One bay of the hall: its strip of the roof with both edges, glass towards the planes and the road, and a leaning
+/// post in front of every other one.
+fn bay(b: &mut Builder, f: &Axes, i: usize) {
     const ROOF: Mat = mat(layer::SEAM, [226.0, 232.0, 236.0]).tone(254.0);
-    let (b, n) = (&mut city.b, BAYS as f64);
     let (to_planes, to_road) = ([-f.v[0], 0.0, -f.v[1]], [f.v[0], 0.0, f.v[1]]);
+    let n = BAYS as f64;
     let roof = |i: usize, v: f64| {
         let a = -HALL - 7.0 + i as f64 / n * (2.0 * HALL + 14.0);
         f.up(a, across(v), ripple(a, v))
     };
-    for i in 0..BAYS {
-        let a = -HALL + i as f64 / n * 2.0 * HALL;
-        let a2 = a + 2.0 * HALL / n;
-        let c = f.at(a, AIRSIDE);
-        b.at(c[0], c[1]);
-        for j in 0..7 {
-            let (v, w) = (j as f64 / 7.0, (j + 1) as f64 / 7.0);
-            let q = [roof(i, v), roof(i + 1, v), roof(i + 1, w), roof(i, w)];
-            b.face_uv(&q, [0.0, 1.0, 0.0], &ROOF, [0.0, 0.0, 2.4, 2.2]);
-        }
-        for (v, out) in [(0.0, to_planes), (1.0, to_road)] {
-            let (p, q) = (roof(i, v), roof(i + 1, v));
-            let below = |p: P3| [p[0], p[1] - 1.1, p[2]];
-            b.face(&[p, q, below(q), below(p)], out, &FRAME);
-        }
-        let mut wall = |side: f64, y0: f64, y1: f64, out: P3, m: &Mat, floors: f64| {
-            let q = [f.up(a, side, y0), f.up(a2, side, y0), f.up(a2, side, y1), f.up(a, side, y1)];
-            b.face_uv(&q, out, m, [0.0, 0.0, 2.0, floors]);
-        };
-        let eave = |v: f64| ripple(a, v).min(ripple(a2, v));
-        wall(AIRSIDE, 5.4, eave(0.13), to_planes, &GLASS, 2.0);
-        wall(AIRSIDE, 0.4, 5.4, to_planes, &STONE, 1.0);
-        wall(LANDSIDE, 0.4, eave(0.9), to_road, &GLASS, 3.0);
-        if i % 2 == 0 {
-            let head = f.up(a, AIRSIDE - 1.0, ripple(a, 0.08) - 0.4);
-            b.beam(f.up(a, AIRSIDE - 6.5, 0.4), head, 0.7, &FRAME);
-        }
+    let a = -HALL + i as f64 / n * 2.0 * HALL;
+    let a2 = a + 2.0 * HALL / n;
+    let c = f.at(a, AIRSIDE);
+    b.at(c[0], c[1]);
+    for j in 0..7 {
+        let (v, w) = (j as f64 / 7.0, (j + 1) as f64 / 7.0);
+        let q = [roof(i, v), roof(i + 1, v), roof(i + 1, w), roof(i, w)];
+        b.face_uv(&q, [0.0, 1.0, 0.0], &ROOF, [0.0, 0.0, 2.4, 2.2]);
     }
-    for s in [-1.0, 1.0] {
-        let a = s * HALL;
-        for j in 0..7 {
-            let v = 0.13 + j as f64 * 0.11;
-            let w = v + 0.11;
-            let q = [
-                f.up(a, across(v), 0.4),
-                f.up(a, across(w), 0.4),
-                f.up(a, across(w), ripple(a, w) - 0.2),
-                f.up(a, across(v), ripple(a, v) - 0.2),
-            ];
-            b.face_uv(&q, [f.u[0] * s, 0.0, f.u[1] * s], &GLASS, [0.0, 0.0, 1.0, 3.0]);
-        }
+    for (v, out) in [(0.0, to_planes), (1.0, to_road)] {
+        let (p, q) = (roof(i, v), roof(i + 1, v));
+        let below = |p: P3| [p[0], p[1] - 1.1, p[2]];
+        b.face(&[p, q, below(q), below(p)], out, &FRAME);
     }
-    city.top(f.rect(-HALL, HALL, AIRSIDE, LANDSIDE), 19.0);
+    let mut wall = |side: f64, y0: f64, y1: f64, out: P3, m: &Mat, floors: f64| {
+        let q = [f.up(a, side, y0), f.up(a2, side, y0), f.up(a2, side, y1), f.up(a, side, y1)];
+        b.face_uv(&q, out, m, [0.0, 0.0, 2.0, floors]);
+    };
+    let eave = |v: f64| ripple(a, v).min(ripple(a2, v));
+    wall(AIRSIDE, 5.4, eave(0.13), to_planes, &GLASS, 2.0);
+    wall(AIRSIDE, 0.4, 5.4, to_planes, &STONE, 1.0);
+    wall(LANDSIDE, 0.4, eave(0.9), to_road, &GLASS, 3.0);
+    if i.is_multiple_of(2) {
+        let head = f.up(a, AIRSIDE - 1.0, ripple(a, 0.08) - 0.4);
+        b.beam(f.up(a, AIRSIDE - 6.5, 0.4), head, 0.7, &FRAME);
+    }
+}
+/// Glass at one end of the hall (s: -1 or 1), up to the roof.
+fn gable(b: &mut Builder, f: &Axes, s: f64) {
+    let a = s * HALL;
+    for j in 0..7 {
+        let v = 0.13 + j as f64 * 0.11;
+        let w = v + 0.11;
+        let q = [
+            f.up(a, across(v), 0.4),
+            f.up(a, across(w), 0.4),
+            f.up(a, across(w), ripple(a, w) - 0.2),
+            f.up(a, across(v), ripple(a, v) - 0.2),
+        ];
+        b.face_uv(&q, [f.u[0] * s, 0.0, f.u[1] * s], &GLASS, [0.0, 0.0, 1.0, 3.0]);
+    }
 }
 /// Nine stands with a passenger bridge each; two of them are free.
 fn stands(city: &mut City, f: &Axes) -> Vec<Parked> {

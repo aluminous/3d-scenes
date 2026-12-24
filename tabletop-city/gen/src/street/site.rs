@@ -24,7 +24,7 @@ pub struct Site<'a> {
     run_cells: Cells,
 }
 
-/// Finds trees by their place, also those that are gone.
+/// Finds trees by their place, also those that are taken out later.
 pub fn tree_cells(trees: &[Tree]) -> Cells {
     Cells::new(SIDE, &trees.iter().map(|t| Bounds::of([[t.x, t.z]]).grown(REACH)).collect::<Vec<_>>())
 }

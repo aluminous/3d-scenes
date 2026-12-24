@@ -220,44 +220,48 @@ pub fn pick_stations(cx: &Ctx, path: &Line, n: usize, clear: &dyn Fn(P3, f64) ->
     }
     chosen
 }
-/// Glazed barrel vault over the track, with its middle d metres along it; usually 170 m long in 22 bays.
+/// A station: a glazed vault over the track and two platforms, with its middle d metres along the line; usually 170 m
+/// long in 22 bays.
 pub fn station(city: &mut City, cx: &Ctx, path: &Line, d: f64, len: f64, n: usize) {
     step!("station");
-    let (glass, rib) = (plain([176.0, 206.0, 220.0]).kind(kind::GLASSPANE).tone(244.0).seed(1.0), RIB);
     let (stone, paving, road) = (conc(), city.mats.walk, city.on_streets());
     let bay = len / n as f64;
     for i in 0..n {
         let s = d - len / 2.0 + i as f64 * len / n as f64;
         let (p, t) = (path.at(s), path.dir(s));
-        let (a, c) = (vault(p, t), vault(path.at(s + bay), path.dir(s + bay)));
         let b = city.b.at(p[0], p[2]);
-        for k in 0..10 {
-            b.quad([a[k], c[k], c[k + 1], a[k + 1]], &glass);
-            if i % 2 == 0 {
-                b.beam(a[k], a[k + 1], 0.5, &rib);
-            }
-        }
-        b.beam(a[5], c[5], 0.6, &rib);
-        b.beam(a[2], c[2], 0.3, &rib);
-        b.beam(a[8], c[8], 0.3, &rib);
+        vault(b, &arc(p, t), &arc(path.at(s + bay), path.dir(s + bay)), i % 2 == 0);
         for side in [-1.0, 1.0] {
-            let q = [p[0] - t[2] * side * 8.4, p[2] + t[0] * side * 8.4];
-            b.cuboid_top(q, [t[0], t[2]], bay + 0.6, 6.0, p[1] - 1.0, p[1] + 1.1, &stone, &paving);
+            let platform = [p[0] - t[2] * side * 8.4, p[2] + t[0] * side * 8.4];
+            b.cuboid_top(platform, [t[0], t[2]], bay + 0.6, 6.0, p[1] - 1.0, p[1] + 1.1, &stone, &paving);
             // the posts stand on the ground, but not on a road
-            let o = [q[0] - t[2] * side * 2.8, q[1] + t[0] * side * 2.8];
-            let blocked = road.hit(o[0], o[1], 0.8, p[1] - 2.0);
-            let foot = if blocked { p[1] - 1.0 } else { cx.ground(q[0], q[1]) };
-            b.beam(up(o, foot), up(o, p[1] + 3.6), 0.8, &stone);
+            let post = [platform[0] - t[2] * side * 2.8, platform[1] + t[0] * side * 2.8];
+            let blocked = road.hit(post[0], post[1], 0.8, p[1] - 2.0);
+            let foot = if blocked { p[1] - 1.0 } else { cx.ground(platform[0], platform[1]) };
+            b.beam(up(post, foot), up(post, p[1] + 3.6), 0.8, &stone);
         }
     }
 }
-const RIB: Mat = metal([232.0, 236.0, 238.0], 252.0);
 /// The outline of a station's roof across the track.
-fn vault(p: P3, t: P3) -> [P3; 11] {
+fn arc(p: P3, t: P3) -> [P3; 11] {
     std::array::from_fn(|k| {
         let a = PI * k as f64 / 10.0;
         [p[0] - t[2] * cos(a) * 11.5, p[1] + 3.4 + sin(a) * 8.4, p[2] + t[0] * cos(a) * 11.5]
     })
+}
+/// One bay of the roof, with a rib across it if `ribbed`.
+fn vault(b: &mut Builder, from: &[P3; 11], to: &[P3; 11], ribbed: bool) {
+    let glass = plain([176.0, 206.0, 220.0]).kind(kind::GLASSPANE).tone(244.0).seed(1.0);
+    let steel = metal([232.0, 236.0, 238.0], 252.0);
+    for (p, q) in from.windows(2).zip(to.windows(2)) {
+        b.quad([p[0], q[0], q[1], p[1]], &glass);
+        if ribbed {
+            b.beam(p[0], p[1], 0.5, &steel);
+        }
+    }
+    for (k, t) in [(5, 0.6), (2, 0.3), (8, 0.3)] {
+        b.beam(from[k], to[k], t, &steel);
+    }
 }
 
 /// The bridges of the river city, its expressway, and its railway with the stations.

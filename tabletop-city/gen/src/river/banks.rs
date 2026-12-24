@@ -7,8 +7,6 @@ use crate::prelude::*;
 /// The streets on one side of the river. Column 0 runs along the water.
 #[derive(Clone, Debug)]
 pub struct Bank {
-    /// -1 west of the river, 1 east of it
-    pub s: f64,
     /// which columns are avenues
     avenues: Vec<bool>,
     rows: usize,
@@ -76,7 +74,7 @@ pub struct Reserved {
 #[derive(Clone, Debug)]
 pub struct Crossing {
     pub kind: Bridge,
-    pub row: usize,
+    row: usize,
     /// where the row lies
     pub z: f64,
     /// where it meets the roads along the west bank and along the east bank
@@ -134,6 +132,26 @@ const BRIDGES: [(f64, Bridge); 6] = [
     (-2900.0, Bridge::Girder),
 ];
 
+/// Distances of the columns from the water. Blocks are larger further out.
+fn columns(rng: &mut Rng) -> Vec<f64> {
+    let (mut d, mut columns) = (31.0, vec![31.0]);
+    while d < 4700.0 {
+        d += rng.range(78.0, 122.0) * if d > 1500.0 { 1.7 } else { 1.0 };
+        columns.push(d);
+    }
+    columns
+}
+/// Where the rows lie, from south to north.
+fn rows(rng: &mut Rng) -> Vec<f64> {
+    let (mut z, mut rows) = (1950.0, Vec::new());
+    while z > -5200.0 {
+        rows.push(z);
+        let far = !(-2300.0..=1500.0).contains(&z);
+        z -= rng.range(72.0, 112.0) * if far { 1.7 } else { 1.0 };
+    }
+    rows
+}
+
 impl RiverGrid {
     /// Only the river, without streets.
     pub fn of(river: River) -> Self {
@@ -152,30 +170,19 @@ impl RiverGrid {
     /// Draws the streets, and sets blocks aside for landmarks and parks.
     pub(super) fn draw(rng: &mut Rng, river: River, tuned: bool) -> Self {
         let mut g = Self::of(river);
-        // distances of the columns from the water; blocks are larger further out
-        let columns = [-1.0, 1.0].map(|s| {
-            let mut d = vec![31.0];
-            while d[d.len() - 1] < 4700.0 {
-                let last = d[d.len() - 1];
-                d.push(last + rng.range(78.0, 122.0) * if last > 1500.0 { 1.7 } else { 1.0 });
-            }
-            (s, d)
-        });
-        let mut z = 1950.0;
-        while z > -5200.0 {
-            g.avenues.push(g.rows.len() % 6 == 3);
-            g.rows.push(z);
-            z -= rng.range(72.0, 112.0) * if !(-2300.0..=1500.0).contains(&z) { 1.7 } else { 1.0 };
-        }
-        for (s, d) in columns {
-            let nodes: Vec<P2> =
-                d.iter().flat_map(|&d| g.rows.iter().map(move |&z| (d, z))).map(|(d, z)| g.meet(s, d, z)).collect();
-            let avenues = (0..d.len()).map(|j| j % 4 == 2).collect();
-            g.banks.push(Bank { s, avenues, rows: g.rows.len(), region: vec![0; nodes.len()], nodes });
-        }
+        let columns = [-1.0, 1.0].map(|s| (s, columns(rng)));
+        g.rows = rows(rng);
+        g.avenues = (0..g.rows.len()).map(|k| k % 6 == 3).collect();
+        g.banks = columns.iter().map(|(s, d)| g.bank(*s, d)).collect();
         g.set_aside(rng, tuned);
         g.build_bridges();
         g
+    }
+    /// The bank on side s, with columns d metres from the water.
+    fn bank(&self, s: f64, d: &[f64]) -> Bank {
+        let nodes: Vec<P2> = d.iter().flat_map(|&d| self.rows.iter().map(move |&z| self.meet(s, d, z))).collect();
+        let avenues = (0..d.len()).map(|j| j % 4 == 2).collect();
+        Bank { avenues, rows: self.rows.len(), region: vec![0; nodes.len()], nodes }
     }
     /// Where a column d metres from the water meets the row at z. Rows bend so that they leave the bank at right angles.
     fn meet(&self, s: f64, d: f64, z: f64) -> P2 {
@@ -194,6 +201,7 @@ impl RiverGrid {
         self.reserved.iter().find(|r| r.id == region)
     }
 
+    /// Whether a spot lies in the river, or within m metres of its banks.
     pub fn over_water(&self, x: f64, z: f64, m: f64) -> bool {
         let r = &self.river;
         let g = r.df(z, 0.0);

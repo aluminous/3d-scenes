@@ -346,9 +346,9 @@ pub fn road_net(city: &City) -> RoadNet {
         let ground = curves::Surface::new(site.node, &pieces);
         let layout = turns::Layout { net: &net, tracks: &tracks, ground, turn: site.turn };
         let ways = layout.ways(&net.junctions[j].arms);
-        let mut crossing = conflicts::Crossing::new(&net, j, &ways);
-        crossing.lay(&mut tracks);
-        crossing.list(&mut tracks);
+        let mut conflicts = conflicts::Conflicts::new(&net, j, &ways);
+        conflicts.lay(&mut tracks);
+        conflicts.list(&mut tracks);
         net.junctions[j].ways = ways.len();
     }
     tracks.close_dead_ends();

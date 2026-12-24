@@ -36,6 +36,7 @@ pub fn bridge_end(l: f64) -> f64 {
     (l * 0.24).min(14.5)
 }
 
+/// Builds a bridge with its road and railings.
 pub fn bridge(city: &mut City, cx: &Ctx, plan: &BridgePlan) {
     step!("bridge");
     let (u, mid) = (unit(plan.a, plan.b), plan.deck.at(plan.deck.len / 2.0));
@@ -82,7 +83,7 @@ impl Works<'_> {
             return;
         }
         // the first and last nine metres carry no lines, for there cars turn
-        let end = (round(9.0 / (deck.len / n as f64)).max(1.0) as usize).min(n / 2);
+        let end = (round(9.0 / (deck.len / n as f64)).max(1.0) as usize).min(n);
         road(kind::NONE, 0, end);
         road(if w > 8.5 { kind::AVENUE } else { kind::STREET }, end, n - end);
         road(kind::NONE, n - end, n);
@@ -125,56 +126,52 @@ impl Works<'_> {
 
     /// Two towers that carry cables, which end `anchor` metres from the banks.
     fn suspension(&mut self, anchor: f64) {
-        /// where the first tower stands
-        const T: f64 = 0.26;
         let BridgePlan { w, s, .. } = *self.plan;
         let l = self.plan.deck.len;
         let (h, thick) = (52.0 * s, s.sqrt());
-        for t in [T, 1.0 - T] {
+        for t in [Cable::TOWER, 1.0 - Cable::TOWER] {
             self.gate(t, h, thick);
         }
-        // height of the cables: from the anchors up to the towers, and down to the middle
-        let ends = (T * 0.4).min(anchor / l);
+        let ends = (Cable::TOWER * 0.4).min(anchor / l);
         let low = self.at(ends, 0.0, 0.0)[1] + 2.4;
         let dip = if s == 1.0 { 13.0 } else { self.at(0.5, 0.0, 0.0)[1] + 5.0 };
-        let height = |t: f64| {
-            let climb = |t: f64| lerp(low, h, pow(t.max(0.0) / (T - ends), 1.35));
-            if t < T {
-                climb(t - ends)
-            } else if t > 1.0 - T {
-                climb(1.0 - ends - t)
-            } else {
-                let x = (t - 0.5) / (0.5 - T);
-                dip + (h - dip) * (x * x)
-            }
-        };
-        let cable = metal([226.0, 230.0, 232.0], 252.0);
+        let cable = Cable { ends, low, h, dip, thick: 0.75 * thick };
         let n = if s == 1.0 { 72 } else { 2 * round(l / 9.0) as usize };
         for side in [-w - 1.6, w + 1.6] {
             for t in [ends, 1.0 - ends] {
-                let p = self.at(t, side, 0.0);
-                let block = |a: f64, b: f64| rect_poly([p[0], p[2]], self.u, a, b);
-                let (foot, top) = (block(4.6, 2.6), block(2.4, 2.0));
-                self.b.loft(&foot, &top, p[1] - 1.5, p[1] + 3.0, &self.stone);
-                self.b.cap(&top, p[1] + 3.0, &self.stone);
+                self.anchorage(t, side);
             }
-            let (mut last, half) = (None, 0.5 / n as f64);
-            for i in 0..=n {
-                let t = i as f64 / n as f64;
-                if t < ends - half || t > 1.0 - ends + half {
-                    continue;
-                }
-                let t = clamp(t, ends, 1.0 - ends);
-                let q = self.at(t, side, 0.0);
-                let p = [q[0], height(t), q[2]];
-                if let Some(last) = last {
-                    self.b.beam(last, p, 0.75 * thick, &cable);
-                }
-                if i % 2 == 0 && p[1] > q[1] + 4.0 {
-                    self.b.beam(q, p, 0.2, &cable);
-                }
-                last = Some(p);
+            self.hang(&cable, side, n);
+        }
+    }
+    /// The block that holds the end of a cable.
+    fn anchorage(&mut self, t: f64, side: f64) {
+        let p = self.at(t, side, 0.0);
+        let block = |l: f64, w: f64| rect_poly([p[0], p[2]], self.u, l, w);
+        let (foot, top) = (block(4.6, 2.6), block(2.4, 2.0));
+        self.b.loft(&foot, &top, p[1] - 1.5, p[1] + 3.0, &self.stone);
+        self.b.cap(&top, p[1] + 3.0, &self.stone);
+    }
+    /// A cable in n pieces, and the hangers between it and the deck.
+    fn hang(&mut self, cable: &Cable, side: f64, n: usize) {
+        let steel = metal([226.0, 230.0, 232.0], 252.0);
+        let (from, to, half) = (cable.ends, 1.0 - cable.ends, 0.5 / n as f64);
+        let mut last = None;
+        for i in 0..=n {
+            let t = i as f64 / n as f64;
+            if t < from - half || t > to + half {
+                continue;
             }
+            let t = clamp(t, from, to);
+            let q = self.at(t, side, 0.0);
+            let p = lift(q, cable.height(t));
+            if let Some(last) = last {
+                self.b.beam(last, p, cable.thick, &steel);
+            }
+            if i % 2 == 0 && p[1] > q[1] + 4.0 {
+                self.b.beam(q, p, 0.2, &steel);
+            }
+            last = Some(p);
         }
     }
     /// A tower of a suspension bridge: a pier with two legs, crossbars and braces between them.
@@ -264,6 +261,33 @@ impl Works<'_> {
             [0.22, 0.41, 0.59, 0.78].iter().for_each(|t| self.pier(*t, 4.0));
         } else {
             (1..=n).for_each(|i| self.pier(i as f64 / (n + 1) as f64, 4.0));
+        }
+    }
+}
+/// How the cables of a suspension bridge run. Places are shares of its length.
+struct Cable {
+    /// where they begin; they end as far from the other bank
+    ends: f64,
+    /// their height there, on the towers, and in the middle
+    low: f64,
+    h: f64,
+    dip: f64,
+    thick: f64,
+}
+impl Cable {
+    /// where the first tower stands
+    const TOWER: f64 = 0.26;
+
+    fn height(&self, t: f64) -> f64 {
+        let Self { ends, low, h, dip, .. } = *self;
+        let climb = |t: f64| lerp(low, h, pow(t.max(0.0) / (Self::TOWER - ends), 1.35));
+        if t < Self::TOWER {
+            climb(t - ends)
+        } else if t > 1.0 - Self::TOWER {
+            climb(1.0 - ends - t)
+        } else {
+            let x = (t - 0.5) / (0.5 - Self::TOWER);
+            dip + (h - dip) * (x * x)
         }
     }
 }

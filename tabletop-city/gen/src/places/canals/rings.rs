@@ -1,18 +1,16 @@
 //! Builds the old town between its houses: canal banks with trees, cars and boats, the square in front of the station,
 //! bridges, and the main streets.
 
-use super::bridges::canal_bridge;
+use super::bridges::{canal_bridge, hump};
 use super::town::*;
 use crate::places::islands::LOT;
 use crate::prelude::*;
 
-/// Colour of the walls along the water.
-pub const BRICKWALL: Rgb = [164.0, 120.0, 100.0];
-
-/// Brick for the walls along the water, and for the paving behind them.
+/// Brick of the walls along the water.
 pub fn brick() -> Mat {
-    mat(layer::STONE, BRICKWALL).seed(5.0).tone(238.0)
+    mat(layer::STONE, [164.0, 120.0, 100.0]).seed(5.0).tone(238.0)
 }
+/// Brick paving behind them, and on the roads through the works.
 pub fn paving() -> Mat {
     mat(layer::PAVERS, BRICKROAD).tone(226.0)
 }
@@ -81,11 +79,6 @@ fn houseboat(city: &mut City, c: P2, u: P2) {
         let bow = [c[0] + u[0] * len * 0.38, c[1] + u[1] * len * 0.38];
         b.cuboid(bow, u, 1.6, 2.6, sea + 0.9, sea + 1.7, &plain([84.0, 122.0, 58.0]).tone(232.0));
     }
-}
-
-/// How much higher a bridge is at a share of its length than at its ends.
-fn hump(t: f64) -> f64 {
-    2.2 * sin(PI * t)
 }
 
 impl Town {

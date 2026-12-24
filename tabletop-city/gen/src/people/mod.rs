@@ -124,7 +124,7 @@ impl People {
             if self.frame.wrapping_add(w).is_multiple_of(frames(seen, d)) && line.due > 0.0 {
                 let tick = Tick::new((line.due as f64).min(0.25));
                 line.due = 0.0;
-                self.step(w, &tick, net, ways, traffic);
+                self.each(w, net, ways, traffic, |walker, town| walker.step(town, &tick));
             }
             if seen {
                 for &a in &self.lines[w].people {
@@ -136,43 +136,44 @@ impl People {
             self.sets.add_folk(f, &self.looks, eye, self.reach);
         }
     }
-    /// Lets time pass for the people of one line. From the last to the first, for some may leave the line.
-    fn step(&mut self, line: usize, tick: &Tick, net: &RoadNet, ways: &Ways, traffic: &mut Traffic) {
-        for i in (0..self.lines[line].people.len()).rev() {
-            let a = self.lines[line].people[i];
-            let mut town = Town { lines: &self.lines, ways, net, traffic: &mut *traffic, rng: &mut self.rng };
-            if self.walkers[a].step(&mut town, tick) {
-                self.leave(a, line);
-                self.enter(a);
-            }
-        }
-    }
     /// Wakes the lines near the camera and lets the others rest. Nobody stays on the road there.
     fn wake(&mut self, net: &RoadNet, ways: &Ways, traffic: &mut Traffic) {
         self.active.clear();
         for w in 0..self.lines.len() {
             let line = &mut self.lines[w];
-            let near = self.reach + line.radius as f64 + if line.live { 40.0 } else { 0.0 };
             let was = line.live;
+            let near = self.reach + line.radius as f64 + if was { 40.0 } else { 0.0 };
             line.live = distance(wide(line.middle), self.woke) < near;
             if line.live {
                 self.active.push(w);
-                if !was {
-                    line.due = 0.0;
-                }
-            } else if was {
-                for i in (0..line.people.len()).rev() {
-                    let a = self.lines[w].people[i];
-                    let mut town = Town { lines: &self.lines, ways, net, traffic: &mut *traffic, rng: &mut self.rng };
-                    if self.walkers[a].finish(&mut town) {
-                        self.leave(a, w);
-                        self.enter(a);
-                    }
-                }
+            }
+            match (was, line.live) {
+                (false, true) => line.due = 0.0,
+                (true, false) => self.each(w, net, ways, traffic, Walker::finish),
+                _ => {}
             }
         }
     }
-    /// Takes somebody from the list of a line. The last one there takes the free place.
+    /// Lets everybody on a line do something that may bring them to another line. This goes from the last to the first,
+    /// because the last one takes the place of those who leave.
+    fn each(
+        &mut self,
+        line: usize,
+        net: &RoadNet,
+        ways: &Ways,
+        traffic: &mut Traffic,
+        act: impl Fn(&mut Walker, &mut Town) -> bool,
+    ) {
+        for i in (0..self.lines[line].people.len()).rev() {
+            let a = self.lines[line].people[i];
+            let mut town = Town { lines: &self.lines, ways, net, traffic: &mut *traffic, rng: &mut self.rng };
+            if act(&mut self.walkers[a], &mut town) {
+                self.leave(a, line);
+                self.enter(a);
+            }
+        }
+    }
+    /// Takes somebody from the list of a line.
     fn leave(&mut self, a: usize, line: usize) {
         let (slot, people) = (self.walkers[a].slot, &mut self.lines[line].people);
         people.swap_remove(slot);

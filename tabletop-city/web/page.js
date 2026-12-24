@@ -5,7 +5,6 @@ const $ = id => document.getElementById(id);
 const limit = (x, a, b) => Math.min(b, Math.max(a, x));
 const canvas = $('view');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const phone = matchMedia('(pointer: coarse)').matches;
 const small = Math.min(innerWidth, innerHeight) < 560;
 
 const FIRST = 7;
@@ -20,9 +19,10 @@ const PLACES = {
 const NAMES = Object.keys(PLACES);
 const LIGHTS = ['day', 'golden', 'night'];
 
-// For tests: a script that runs before this one can set TABLETOP = {still: true, place, seed, mode, light}.
+// For tests: a script that runs before this one can set TABLETOP = {still: true, place, seed, mode, light, phone}.
 // The page then does not move by itself.
 const wanted = globalThis.TABLETOP ?? {};
+const phone = wanted.phone ?? matchMedia('(pointer: coarse)').matches;
 const state = { mode: wanted.mode ?? 0, light: wanted.light ?? 'day', views: [], busy: false };
 let city;
 

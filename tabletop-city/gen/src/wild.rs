@@ -96,7 +96,7 @@ impl Cover {
             }
         }
         for s in city.streets.iter().filter(|s| s.deck) {
-            for (a, b) in s.p.iter().zip(&s.p[1..]).filter(|(a, b)| a[1].min(b[1]) <= 3.0) {
+            for (a, b) in s.p.windows(2).map(|w| (w[0], w[1])).filter(|(a, b)| a[1].min(b[1]) <= 3.0) {
                 let (l, w) = (or1(hypot(b[0] - a[0], b[2] - a[2])), s.w + 0.8);
                 let (x, z) = (-(b[2] - a[2]) / l * w, (b[0] - a[0]) / l * w);
                 let (a0, a1) = ([a[0] - x, a[2] - z], [a[0] + x, a[2] + z]);
@@ -209,7 +209,7 @@ impl<'a> Obstacles<'a> {
                 if self.solid(x, y, z) {
                     n += 1.0;
                 } else if s > v.dist * 0.5 {
-                    for _ in 0..self.leaves(x, y, z) {
+                    for _ in self.leaves(x, y, z) {
                         n += 0.6;
                     }
                 }
@@ -218,19 +218,16 @@ impl<'a> Obstacles<'a> {
         }
         n
     }
+    /// Whether a spot lies inside a building.
     fn solid(&self, x: f64, y: f64, z: f64) -> bool {
-        self.tops
-            .get(&Self::cell(x, z))
-            .is_some_and(|list| list.iter().any(|t| t.y > y && t.base.unwrap_or(-1e9) < y && inside_any(&t.p, x, z)))
+        let mut tops = self.tops.get(&Self::cell(x, z)).into_iter().flatten();
+        tops.any(|t| t.y > y && t.base.unwrap_or(-1e9) < y && inside_any(&t.p, x, z))
     }
-    /// Number of trees whose crowns reach this spot.
-    fn leaves(&self, x: f64, y: f64, z: f64) -> usize {
-        self.trees.get(&Self::cell(x, z)).map_or(0, |list| {
-            let reaches = |t: &Tree| {
-                let foot = || t.y.unwrap_or_else(|| self.cx.ground(t.x, t.z));
-                hypot(t.x - x, t.z - z) < 5.0 * t.s && y < foot() + 15.0 * t.s
-            };
-            list.iter().filter(|t| reaches(t)).count()
+    /// Trees whose crowns reach a spot.
+    fn leaves(&self, x: f64, y: f64, z: f64) -> impl Iterator<Item = &&'a Tree> {
+        self.trees.get(&Self::cell(x, z)).into_iter().flatten().filter(move |t| {
+            let foot = || t.y.unwrap_or_else(|| self.cx.ground(t.x, t.z));
+            hypot(t.x - x, t.z - z) < 5.0 * t.s && y < foot() + 15.0 * t.s
         })
     }
 }
@@ -245,11 +242,11 @@ pub fn clear_views(city: &mut City, cx: &Ctx) {
             continue;
         }
         let (mut best, mut least) = ([v.az, v.el], f64::INFINITY);
-        for up in [0.0, 0.14, 0.3, 0.5] {
+        for lift in [0.0, 0.14, 0.3, 0.5] {
             for turn in [0.0, 0.3, 0.6, 0.9, 1.2, 1.6, 2.0, 2.5, PI] {
                 for side in [1.0, -1.0] {
-                    let (az, el) = (v.az + turn * side, (v.el + up).min(1.3));
-                    let n = obstacles.hiding(v, az, el, from) + turn * 1.4 + up * 9.0;
+                    let (az, el) = (v.az + turn * side, (v.el + lift).min(1.3));
+                    let n = obstacles.hiding(v, az, el, from) + turn * 1.4 + lift * 9.0;
                     if n < least - 1e-6 {
                         least = n;
                         best = [az, el];

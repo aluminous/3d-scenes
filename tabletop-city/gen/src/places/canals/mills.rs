@@ -10,7 +10,7 @@ pub fn windmill(city: &mut City, c: P2, y: f64, face: f64, s: f64) {
     let white = plain([242.0, 240.0, 232.0]).tone(253.0);
     let eight = |r: f64| ngon_turned(c, r * s, r * s, 8, face + PI / 8.0);
     let at = |h: f64| y + h * s;
-    let round = |a: f64, r: f64, h: f64| [c[0] + cos(a) * r * s, at(h), c[1] + sin(a) * r * s];
+    let spot = |a: f64, r: f64, h: f64| [c[0] + cos(a) * r * s, at(h), c[1] + sin(a) * r * s];
     let ring = |l: &[P2]| l.iter().map(|[r, h]| [r * s, at(*h)]).collect::<Vec<_>>();
 
     let b = city.b.at(c[0], c[1]);
@@ -19,10 +19,10 @@ pub fn windmill(city: &mut City, c: P2, y: f64, face: f64, s: f64) {
     b.lathe(c, &ring(&[[4.8, 6.0], [8.2, 6.3], [8.2, 6.8], [4.8, 6.8]]), 16, &white);
     for i in 0..16 {
         let [a, next] = [i, i + 1].map(|i| i as f64 / 16.0 * TAU);
-        b.beam(round(a, 8.0, 6.8), round(a, 8.0, 8.0), 0.16, &white);
-        b.beam(round(a, 8.0, 8.0), round(next, 8.0, 8.0), 0.16, &white);
+        b.beam(spot(a, 8.0, 6.8), spot(a, 8.0, 8.0), 0.16, &white);
+        b.beam(spot(a, 8.0, 8.0), spot(next, 8.0, 8.0), 0.16, &white);
         if i % 2 == 1 {
-            b.beam(round(a, 8.0, 6.3), round(a, 5.0, 3.2), 0.22, &white);
+            b.beam(spot(a, 8.0, 6.3), spot(a, 5.0, 3.2), 0.22, &white);
         }
     }
     b.loft(&eight(4.7), &eight(2.8), at(6.8), at(17.4), &thatch);

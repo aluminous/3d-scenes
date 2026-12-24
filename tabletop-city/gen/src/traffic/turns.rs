@@ -4,7 +4,8 @@ use std::ops::RangeInclusive;
 
 use super::*;
 
-const RED: u8 = 0;
+// what a traffic light shows
+pub(super) const RED: u8 = 0;
 const YELLOW: u8 = 1;
 const GREEN: u8 = 2;
 
@@ -37,6 +38,7 @@ impl Traffic {
     pub(super) fn light(&self, net: &RoadNet, way: usize) -> Option<u8> {
         some(net.grp[way]).map(|g| self.sig[net.jun[way] as usize * 2 + g])
     }
+    /// Whether the light is green, if there is one.
     pub(super) fn is_open(&self, net: &RoadNet, way: usize) -> bool {
         self.light(net, way).is_none_or(|l| l == GREEN)
     }
@@ -116,11 +118,11 @@ impl Traffic {
     fn is_clear(&self, net: &RoadNet, c: usize, way: usize) -> bool {
         let (first, lights) = (net.stage[way] == 0, net.grp[way] >= 0);
         let claim = self.claims[claim_of(net, way)];
-        // The one whose turn it is finds its way free. With traffic lights this only holds against others bound for the
-        // same lane, and against everyone once it has missed a whole green.
+        // The way of a vehicle whose turn it is stays free for it. With traffic lights only those bound for the same lane
+        // hold back, and everyone once it has missed a whole green.
         let holds = |h: usize| !lights || self.wait[h] >= 44.0 || net.to[claim.way as usize] == net.to[way];
         let reserved = some(claim.by).filter(|&h| first && h != c && holds(h)).map(|_| claim.way);
-        // when it is the turn of this one, the others no longer have priority
+        // once it is the turn of this one, others no longer go first
         let insists = if first {
             claim.by == c as i32 && (!lights || self.wait[c] > 44.0)
         } else {

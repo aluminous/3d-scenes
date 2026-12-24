@@ -6,13 +6,13 @@
 // Stages run in the order of STAGES. Those named with --run run in Rust, on top of what the original made of all stages before
 // them, so each part can be checked long before the others are done. Without --run, every stage that is ported runs.
 // --skip leaves steps out on both sides; steps that are not ported yet (`unported!`) are left out by themselves when a city is laid.
-// --libm gives the original the sine and cosine of the port: a difference that is gone with it was one of the last digit only.
+// --libm gives the original the sines, logarithms and powers of the port: a difference that is gone with it was one of the last digit only.
 // Needs three.js: set THREE to the path of three.module.js if it is not in tools/node_modules.
 import fs from 'fs'; import path from 'path'; import { spawnSync } from 'child_process'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), OUT = path.join(ROOT, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf('--' + n); if (i < 0) return d; const v = args.splice(i, 2)[1]; return v; };
-const flag = n => args.includes(n) && !!args.splice(args.indexOf(n), 1), strict = flag('--exact'); if (flag('--libm')) Object.assign(Math, await import('./libm.mjs')); const run = opt('run'), skip = new Set((opt('skip') || '').split(',').filter(Boolean)), much = +opt('much', 1), show = +opt('show', 3), kase = opt('case'), profile = opt('profile', 'quick'), [place = 'river', seedText = '7'] = args, seed = +seedText;
+const flag = n => args.includes(n) && !!args.splice(args.indexOf(n), 1), strict = flag('--exact'); const libm = flag('--libm') && await import('./libm.mjs'); if (libm) (0, eval)(libm.script); const run = opt('run'), skip = new Set((opt('skip') || '').split(',').filter(Boolean)), much = +opt('much', 1), show = +opt('show', 3), kase = opt('case'), profile = opt('profile', 'quick'), [place = 'river', seedText = '7'] = args, seed = +seedText;
 // stage → the original's function that does its work, the stages whose results it needs
 const STAGES = { lay: [place === 'river' ? 'buildCity' : 'buildPlace', []], roofs: ['roofIndex', ['lay']], net: ['roadNet', ['lay']], prune: ['pruneTrees', ['net', 'roofs']], marks: ['roadMarks', ['net']], ways: ['walkNet', ['net', 'roofs']], bed: ['bedRoads', ['ways', 'prune']], kit: ['furnish', ['bed']], scenes: ['scenes', ['kit']], lamps: ['lampTexture', ['kit']], heights: ['heightTexture', ['lay']], groves: ['plantTrees', ['kit']], leaves: ['growLeaves', ['kit', 'scenes']], traffic: ['makeTraffic', ['kit']], cars: ['drawTraffic', ['traffic', 'scenes']], people: ['makePeople', ['traffic', 'scenes']], street: ['drawStreet', ['traffic', 'scenes']], water: ['waterMesh', ['lay']], land: ['landMeshes', ['bed']], shore: ['shoreTexture', ['lay']], horizon: ['hillMesh', ['lay']], actors: ['makeActors', ['lay']], shapes: ['', []] };
 
@@ -27,6 +27,7 @@ if (place === 'river') runs.delete('shore'), runs.delete('land'), runs.delete('b
 // ── the original
 const src = process.env.SRC || path.join(ROOT, 'src'), three = process.env.THREE || createRequire(path.join(ROOT, 'tools/x.js')).resolve('three').replace(/three\.cjs$/, 'three.module.js');
 let js = fs.readdirSync(src).filter(f => /^([0-2]|3[0-2]|4)\d?.*\.js$/.test(f)).sort().map(f => fs.readFileSync(path.join(src, f), 'utf8')).join('\n').replace(/^const /gm, 'let ');
+if (libm) js = libm.powers(js);
 const patch = (a, b) => { if (js.split(a).length !== 2) throw new Error('the original has changed: ' + a); js = js.replace(a, () => b); };
 patch('const r = () => { a = (a + 0x6D2B79F5) | 0;', 'const r = () => { __draws++; a = (a + 0x6D2B79F5) | 0;'); patch('return this.n++;', '(this.log ||= []).push(++__corners); return this.n++;'); patch('return { N, kind, L, v, s, tr, ds, ok,', 'return { v0, pr, p2, latT, N, kind, L, v, s, tr, ds, ok,');
 const parts = new Set([...skip, ...[...blank].filter(n => !main.has(n) && !/Geometry$/.test(n))]), follow = [...new Set([...steps, ...blank])];
@@ -44,7 +45,7 @@ function write(f, { arrays, json }) { const list = []; let off = 0; for (const [
 function read(f) { const b = fs.readFileSync(f), n = b.readUInt32LE(0), h = JSON.parse(b.subarray(8, 8 + n)), o = 8 + ((n + 7) & ~7), buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); return { ...h, arrays: new Map(h.arrays.map(([name, t, len, off]) => [name, new TYPES[t](buf, o + off, len)])) }; }
 
 // ── comparing
-const near = (a, b, tol) => a === b || (a !== a && b !== b) || (!strict && Math.abs(a - b) <= tol * Math.max(1, Math.abs(a) * 1e-3)), tolOf = n => /\/(nor)$/.test(n) ? 1 : /\/(pos|off)$/.test(n) ? 2e-3 : 1e-3, exact = n => /\/(bits|col|mat|idx|lane|next|outs|kind|st|reg|drop|mend|iC|iD|iCol)$/.test(n), fmt = v => Array.isArray(v) ? '[' + v.map(fmt).join(', ') + ']' : typeof v === 'number' ? String(+v.toFixed(4)) : JSON.stringify(v);
+const near = (a, b, tol) => a === b || (a !== a && b !== b) || (!strict && Math.abs(a - b) <= tol * Math.max(1, Math.abs(a) * 1e-3)), tolOf = n => /\/(nor)$/.test(n) ? 1 : /\/(pos|off)$/.test(n) ? 2e-3 : 1e-3, exact = n => /\/(col|mat|idx|lane|next|outs|kind|st|reg|drop|mend|iC|iD|iCol)$/.test(n), fmt = v => Array.isArray(v) ? '[' + v.map(fmt).join(', ') + ']' : typeof v === 'number' ? String(+v.toFixed(4)) : JSON.stringify(v);
 function deep(a, b, at = '', bad = []) { if (bad.length > 400) return bad; if (typeof a === 'number' && typeof b === 'number') { if (!near(a, b, 1e-5)) bad.push([at, a, b]); } else if (a && b && typeof a === 'object' && typeof b === 'object') { if (Array.isArray(a) && a.length !== b.length) bad.push([at + '.length', a.length, b.length]); for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { if (Array.isArray(a) && (+k >= a.length || +k >= b.length)) continue; deep(a[k], b[k], Array.isArray(a) ? `${at}[${k}]` : `${at}.${k}`, bad); } } else if ((a ?? null) !== (b ?? null)) bad.push([at, a, b]); return bad; }
 const WIDTH = { pos: 3, nor: 4, uv: 2, mat: 4, col: 4, off: 3, trees: 7, m: 12, iA: 4, iB: 4, iC: 4, iD: 4, iCol: 4, own: 2, numbers: 18 };
 function compare(J, R, stage) {

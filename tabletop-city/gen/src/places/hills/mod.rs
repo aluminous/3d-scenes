@@ -167,7 +167,7 @@ pub struct Hills {
     si: Vec<f64>,
     sj: Vec<f64>,
     turn: f64,
-    /// The cable car starts in the town and ends at the castle, if both found room.
+    /// where the cable car starts in the town and ends at the castle, if both found room
     cable: OnceCell<[P2; 2]>,
 }
 impl Hills {

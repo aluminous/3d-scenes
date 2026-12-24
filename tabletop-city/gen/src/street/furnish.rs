@@ -50,6 +50,7 @@ fn thin_trees(trees: &mut [Tree], cells: &Cells, ways: &Ways) {
         }
         let way = ways.nearest([t.x, t.y() + 0.2, t.z], 3.0, None);
         if way.is_some_and(|b| b.d < ways.w[b.w].w + 0.7) {
+            // without a size its crown no longer hides anything either
             trees[i] = Tree { gone: true, s: 0.0, ..t };
         }
     }

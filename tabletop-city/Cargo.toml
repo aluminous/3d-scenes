@@ -1,5 +1,5 @@
 [workspace]
-members = ["gen", "core", "native", "web"]
+members = ["gen", "core", "native", "web", "tools/maths"]
 resolver = "2"
 
 [profile.release]

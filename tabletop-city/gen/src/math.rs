@@ -3,12 +3,6 @@
 //! Everything is computed in `f64` and in the same order as the original page, so that both build the same city.
 //! Sines, powers and the like come from `libm`, which gives the same answer on every platform.
 
-// The tools round them exactly as the original does.
-#[cfg(feature = "tools")]
-use crate::same_maths as lib;
-#[cfg(not(feature = "tools"))]
-use libm as lib;
-
 pub type P2 = [f64; 2];
 pub type P3 = [f64; 3];
 
@@ -16,10 +10,10 @@ pub const PI: f64 = std::f64::consts::PI;
 pub const TAU: f64 = PI * 2.0;
 
 pub fn sin(x: f64) -> f64 {
-    lib::sin(x)
+    libm::sin(x)
 }
 pub fn cos(x: f64) -> f64 {
-    lib::cos(x)
+    libm::cos(x)
 }
 pub fn tan(x: f64) -> f64 {
     libm::tan(x)
@@ -34,10 +28,10 @@ pub fn exp(x: f64) -> f64 {
     libm::exp(x)
 }
 pub fn ln(x: f64) -> f64 {
-    lib::log(x)
+    libm::log(x)
 }
 pub fn pow(x: f64, y: f64) -> f64 {
-    lib::pow(x, y)
+    libm::pow(x, y)
 }
 
 pub fn clamp(x: f64, a: f64, b: f64) -> f64 {

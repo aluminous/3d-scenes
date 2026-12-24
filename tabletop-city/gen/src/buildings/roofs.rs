@@ -58,7 +58,7 @@ pub fn rooftop(city: &mut City, o: &House, p: &[P2], y: f64, tall: bool) {
     let core = o.look.mat(rng, &[layer::STONE], &[pal::CONCRETE]);
     let style = rng.next();
     if tall && r.w > 17.0 && r.d > 17.0 && style < 0.16 {
-        return helipad(city, r.c, y, &core);
+        return helipad(&mut city.b, r.c, y, &core);
     }
     let b = &mut city.b;
     let wide = clamp(r.w * rng.range(0.2, 0.38), 4.0, 14.0);
@@ -90,11 +90,10 @@ pub fn rooftop(city: &mut City, o: &House, p: &[P2], y: f64, tall: bool) {
 const GALVANISED: Mat = metal([178.0, 182.0, 184.0], 244.0);
 
 /// A round pad with its marking.
-fn helipad(city: &mut City, c: P2, y: f64, core: &Mat) {
-    city.b.prism(&ngon(c, 8.6, 8.6, 20), y, y + 2.0, core);
-    city.g.at(c[0], c[1]);
+fn helipad(b: &mut Builder, c: P2, y: f64, core: &Mat) {
+    b.prism(&ngon(c, 8.6, 8.6, 20), y, y + 2.0, core);
     let m = mat(layer::ASPHALT, tint::ASPHALT).kind(kind::HELIPAD).tone(236.0);
-    let b = city.b.buf();
+    let b = b.buf();
     let i0 = b.n();
     let pad = ngon(c, 8.0, 8.0, 20);
     for q in &pad {

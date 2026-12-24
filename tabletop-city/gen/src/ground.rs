@@ -54,11 +54,11 @@ fn verge(city: &mut City, cx: &Ctx, lot: &[P2], c: P2) {
         }
     }
 }
-/// Fills one lot; `front` lowers houses near the shore.
+/// Fills one lot; `front` lowers houses near the shore. `_family` is a number that all lots of a block have in common;
+/// nothing depends on it.
 #[allow(clippy::too_many_arguments)]
-pub fn fill_lot(city: &mut City, cx: &Ctx, lot: &[P2], c: P2, lod: u8, family: i32, front: f64) {
+pub fn fill_lot(city: &mut City, cx: &Ctx, lot: &[P2], c: P2, lod: u8, _family: i32, front: f64) {
     step!("fillLot");
-    let _ = family;
     let rng = &mut city.rng;
     let dens = clamp(cx.dens(c[0], c[1]) + rng.range(-0.08, 0.08), 0.0, 1.0);
     let some = 26.0 * pow(rng.next(), 1.4);

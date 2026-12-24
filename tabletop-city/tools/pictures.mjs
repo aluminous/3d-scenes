@@ -2,18 +2,23 @@
 //
 //   node tools/pictures.mjs OUT_FOLDER name:key=value,key=value ...
 //
-// The keys are those of the `native` program, and so is what happens before each picture: one frame when the city is
-// ready, then for each picture `steps` frames of `step` seconds from its camera. Needs `playwright` and, in
+// The keys are those of the `native` program, also `frames`, how many to time. So is what happens before each picture:
+// one frame when the city is ready, then `steps` frames of `step` seconds from the picture's camera. The page gets the
+// maths functions of the port: some houses turn the other way when a last digit differs. Needs `playwright` and, in
 // tools/node_modules, three.js 0.170.0. CHROMIUM_WEBGL_RENDERER picks the graphics driver where the browser knows it.
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { powers, script } from './libm.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(import.meta.url)('playwright');
 const three = readFileSync(join(here, 'node_modules/three/build/three.module.js'));
 const page = resolve(process.env.PAGE || join(here, '../index.html'));
+const html = readFileSync(page, 'utf8')
+  .replace(/(<script type="module">)(.*?)(<\/script>)/s, (_, a, js, b) => a + powers(js) + b)
+  .replace('<head>', () => `<head><script>${script}</script>`);
 
 const [out, ...list] = process.argv.slice(2);
 const shots = list.map(a => {
@@ -36,7 +41,7 @@ for (const group of groups.values()) {
   tab.on('pageerror', e => console.log('error', e.stack.slice(0, 900)));
   await tab.route('**/*', r => {
     const u = r.request().url();
-    if (u.startsWith('file:')) return r.continue();
+    if (u.startsWith('file:')) return r.fulfill({ body: html, contentType: 'text/html; charset=utf-8' });
     if (u.includes('three')) return r.fulfill({ body: three, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } });
     return r.abort();
   });
@@ -71,7 +76,17 @@ for (const group of groups.values()) {
       return canvas.toDataURL('image/png');
     }, s);
     writeFileSync(join(out, s.name + '.png'), Buffer.from(picture.split(',')[1], 'base64'));
-    console.log(`  ${s.name}: ${Date.now() - t} ms`);
+    const taken = Date.now() - t, times = +(s.frames || 0) && await tab.evaluate(s => {
+      const T = globalThis.tabletop, gl = document.getElementById('view').getContext('webgl2'), pixel = new Uint8Array(4);
+      return Array.from({ length: +s.frames }, () => {
+        const start = performance.now();
+        T.frame(performance.now(), +(s.step || 0.016));
+        const told = performance.now() - start;
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // waits until the frame is done
+        return [told, performance.now() - start];
+      }).sort((a, b) => a[1] - b[1])[s.frames >> 1];
+    }, s);
+    console.log(`  ${s.name}: ${taken} ms` + (times ? `, ${s.frames} frames: ${times[1].toFixed(1)} ms each, ${times[0].toFixed(1)} ms of it in the script` : ''));
   }
   await tab.close();
 }

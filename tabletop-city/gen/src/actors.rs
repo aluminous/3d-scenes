@@ -116,72 +116,62 @@ impl Actors {
 }
 /// Fills an empty set with its things as they are after t seconds.
 fn place(set: &mut Crowd<Placed>, course: Course, city: &City, cx: &Ctx, fleet: &[Boat], t: f64) {
-    // wheels in the wind that look along u, tilted up a little
-    let turning = |p, u: P2, tilt, s, angle| Placed::along(p, [u[0], tilt, u[1]], s, angle);
+    let put = |p| set.put(p);
     match course {
         Course::Still => {}
-        Course::TrainEnds => {
-            for k in 0..city.trains {
-                [0, CARS - 1].into_iter().filter_map(|i| car(city, cx, k, i, t)).for_each(|p| set.put(p));
-            }
-        }
-        Course::TrainMiddles => {
-            for k in 0..city.trains {
-                (1..CARS - 1).filter_map(|i| car(city, cx, k, i, t)).for_each(|p| set.put(p));
-            }
-        }
+        Course::TrainEnds => cars(city, cx, [0, CARS - 1].into_iter(), t).for_each(put),
+        Course::TrainMiddles => cars(city, cx, 1..CARS - 1, t).for_each(put),
         Course::Boats(kind) => {
-            for b in fleet.iter().filter(|b| b.kind == kind) {
-                set.put(Placed::along(b.p, b.d, b.scale, 0.0));
-            }
+            let ours = fleet.iter().filter(|b| b.kind == kind);
+            ours.map(|b| Placed::along(b.p, b.d, b.scale, 0.0)).for_each(put);
         }
         Course::Balloons(which) => {
             let all = if cx.facts.balloons.is_empty() { &BALLOONS[..] } else { &cx.facts.balloons };
-            for (i, b) in which.iter().filter_map(|i| Some((*i, all.get(*i)?))) {
-                set.put(drifting(b, i as f64, t));
-            }
+            which.iter().filter_map(|&i| Some(drifting(all.get(i)?, i as f64, t))).for_each(put);
         }
-        Course::Wheel => {
-            if let Some(w) = &city.wheel {
-                set.put(wheel_at(w, t));
-            }
-        }
+        Course::Wheel => city.wheel.iter().map(|w| wheel_at(w, t)).for_each(put),
         Course::Gondolas => {
-            if let Some(w) = &city.wheel {
-                (0..w.n).for_each(|i| set.put(gondola_at(w, i, t)));
-            }
+            city.wheel.iter().flat_map(|w| (0..w.n).map(move |i| gondola_at(w, i, t))).for_each(put);
         }
         Course::Rope(i) => {
-            if let Some(rope) = city.cables.get(i) {
-                for i in 0..rope.cabins {
-                    let s = i as f64 / rope.cabins as f64 * rope.path.len + t * rope.speed;
-                    let d = rope.path.dir(s);
-                    set.put(Placed::along(rope.path.at(s), [d[0], 0.0, d[2]], 1.0, 0.0));
-                }
-            }
+            let rope = city.cables.get(i).into_iter();
+            rope.flat_map(|r| (0..r.cabins).map(move |k| cabin_at(r, k, t))).for_each(put);
         }
-        Course::Planes(kind) => {
-            if let Some(port) = &city.airport {
-                port.planes(kind, t).for_each(|p| set.put(p));
-            }
-        }
+        Course::Planes(kind) => city.airport.iter().flat_map(|port| port.planes(kind, t)).for_each(put),
         Course::Sails => {
-            for (i, m) in city.mills.iter().enumerate() {
-                set.put(turning(m.p, m.u, 0.04, m.scale, t * m.v + i as f64));
-            }
+            let mills = city.mills.iter().enumerate();
+            mills.map(|(i, m)| in_wind(m.p, m.u, 0.04, m.scale, t * m.v + i as f64)).for_each(put);
         }
         Course::Blades => {
-            for (i, m) in city.turbines.iter().enumerate() {
-                set.put(turning(m.p, m.u, 0.03, 1.0, t * 0.9 + i as f64 * 1.7));
-            }
+            let turbines = city.turbines.iter().enumerate();
+            turbines.map(|(i, m)| in_wind(m.p, m.u, 0.03, 1.0, t * 0.9 + i as f64 * 1.7)).for_each(put);
         }
     }
+}
+/// Sails or blades that look along u, tilted up a little, and have turned by an angle.
+fn in_wind(p: P3, u: P2, tilt: f64, scale: f64, angle: f64) -> Placed {
+    Placed::along(p, [u[0], tilt, u[1]], scale, angle)
+}
+/// Cabin k of a ropeway; it hangs level however steep the rope is.
+fn cabin_at(rope: &Cable, k: usize, t: f64) -> Placed {
+    let s = k as f64 / rope.cabins as f64 * rope.path.len + t * rope.speed;
+    let d = rope.path.dir(s);
+    Placed::along(rope.path.at(s), [d[0], 0.0, d[2]], 1.0, 0.0)
 }
 
 /// Cars of a train, and its speed.
 const CARS: usize = 8;
 const SPEED: f64 = 19.0;
 
+/// The cars with these numbers of all trains.
+fn cars<'a>(
+    city: &'a City,
+    cx: &'a Ctx,
+    which: impl Iterator<Item = usize> + Clone + 'a,
+    t: f64,
+) -> impl Iterator<Item = Placed> + 'a {
+    (0..city.trains).flat_map(move |k| which.clone().filter_map(move |i| car(city, cx, k, i, t)))
+}
 /// Car i of train k. Every other train goes against the direction of the track.
 fn car(city: &City, cx: &Ctx, k: usize, i: usize, t: f64) -> Option<Placed> {
     let track = cx.track.as_ref()?;

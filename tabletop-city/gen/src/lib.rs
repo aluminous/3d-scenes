@@ -29,11 +29,11 @@ pub mod places;
 pub mod probe;
 pub mod river;
 pub mod roads;
-#[cfg(feature = "tools")]
-pub mod same_maths;
 pub mod ships;
 pub mod street;
 pub mod streets;
+pub mod terrain;
+pub mod town;
 pub mod traffic;
 pub mod vehicles;
 pub mod walks;

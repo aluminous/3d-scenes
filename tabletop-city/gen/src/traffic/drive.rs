@@ -1,6 +1,6 @@
 //! What one vehicle does in one step.
 
-use super::turns::claim_of;
+use super::turns::{claim_of, RED};
 use super::*;
 
 /// A vehicle at the beginning of a step.
@@ -113,10 +113,9 @@ impl Traffic {
     /// Asks for the way ahead, or gives it back if the light has changed in time.
     fn ask(&mut self, net: &RoadNet, c: usize, k: usize, here: &Here, asks: bool) {
         let Driver { granted, ahead, .. } = self.drivers[c];
-        if granted > 0 {
+        if granted > 0 && !self.is_open(net, k) {
             let can_stop = here.d > here.v * here.v / 6.0 + 0.6;
-            let light = self.light(net, k);
-            if !self.is_open(net, k) && (can_stop || (here.v < 2.0 && light == Some(0))) {
+            if can_stop || (here.v < 2.0 && self.light(net, k) == Some(RED)) {
                 self.revoke(net, c);
             }
         }
@@ -316,16 +315,14 @@ impl Traffic {
                 me.granted -= 1;
                 self.rows[k].due -= 1;
             }
-            match (net.lane[u] > 0, net.lane[k] > 0) {
-                (true, false) => (me.left, me.way, me.since) = (u as i32, k as i32, self.s[c]),
-                (false, true) if net.gate[u] > 0 => {
-                    let promised = &mut self.rows[k].promised;
-                    *promised = (*promised as f64 - self.l[c] as f64 - 2.0).max(0.0) as f32;
-                }
-                _ => {}
-            }
             if net.lane[u] > 0 {
                 me.lead = number(other);
+                if net.lane[k] == 0 {
+                    (me.left, me.way, me.since) = (u as i32, k as i32, self.s[c]);
+                }
+            } else if net.lane[k] > 0 && net.gate[u] > 0 {
+                let promised = &mut self.rows[k].promised;
+                *promised = (*promised as f64 - self.l[c] as f64 - 2.0).max(0.0) as f32;
             }
             self.enter(c, k, None, some(self.rows[k].first));
             if net.lane[k] > 0 {

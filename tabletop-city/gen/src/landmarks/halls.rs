@@ -113,8 +113,9 @@ fn stadium_roof(b: &mut Builder, oval: &Oval) {
     oval.wall(b, (1.01, 33.6), (1.01, 34.8), &WHITE);
     for i in 0..Oval::N {
         b.quad_uv(side_of(&p, 34.8, &q, 30.0, i), &sheet, [0.0, 0.0, 2.0, 6.0]);
-        let [c, d, a, b2] = side_of(&p, 33.6, &q, 29.4, i);
-        b.quad([d, c, b2, a], &WHITE);
+        // seen from below
+        let side = side_of(&p, 33.6, &q, 29.4, i);
+        b.quad([1, 0, 3, 2].map(|k| side[k]), &WHITE);
         if i % 4 == 0 {
             b.beam(up(p[i], 42.0), up(q[i], 31.0), 0.5, &WHITE);
             b.beam(up(p[i], 33.0), up(p[i], 42.5), 0.8, &WHITE);

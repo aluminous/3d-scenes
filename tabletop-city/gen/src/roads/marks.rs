@@ -39,17 +39,13 @@ impl Brush<'_> {
     /// Without stripes it is all white.
     fn flat(&mut self, corners: &[P2], dy: f64, m: &Mat, striped: bool) {
         let (net, a) = (self.net, self.a);
-        let (buf, p) = (
-            self.g.buf(),
-            corners
-                .iter()
-                .map(|&[d, s]| {
-                    let (q, o) = net.at(a.edge, a.end, d);
-                    let y = if a.end == 1 { net.level(a.edge, self.e.len - d, -s) } else { net.level(a.edge, d, s) };
-                    [q[0] - o[1] * s, y + dy, q[2] + o[0] * s]
-                })
-                .collect::<Vec<P3>>(),
-        );
+        let spot = |&[d, s]: &P2| {
+            let (q, o) = net.at(a.edge, a.end, d);
+            let y = if a.end == 1 { net.level(a.edge, self.e.len - d, -s) } else { net.level(a.edge, d, s) };
+            [q[0] - o[1] * s, y + dy, q[2] + o[0] * s]
+        };
+        let p: Vec<P3> = corners.iter().map(spot).collect();
+        let buf = self.g.buf();
         let first = buf.n();
         for (p, &[d, s]) in p.iter().zip(corners) {
             buf.v(*p, [0.0, 1.0, 0.0], if striped { [s, d] } else { [0.0; 2] }, m);

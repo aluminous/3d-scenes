@@ -6,9 +6,8 @@ use crate::prelude::*;
 /// Builds and lists the streets on both banks, and lists the roads on the bridges.
 pub fn lay_streets(city: &mut City, grid: &RiverGrid) {
     for bank in &grid.banks {
-        for column in [true, false] {
-            let (lines, crossings) = (bank.columns(), grid.rows.len());
-            let (lines, crossings) = if column { (lines, crossings) } else { (crossings, lines) };
+        let (columns, rows) = (bank.columns(), grid.rows.len());
+        for (column, lines, crossings) in [(true, columns, rows), (false, rows, columns)] {
             for line in 0..lines {
                 for i in 0..crossings - 1 {
                     if let Some(s) = Side::new(grid, bank, column, line, i) {

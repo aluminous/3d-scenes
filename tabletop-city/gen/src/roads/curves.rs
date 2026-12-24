@@ -17,14 +17,43 @@ struct Road<'a> {
     piece: &'a Piece,
     end: usize,
 }
+/// The spot on the centre line of a road that is closest to some point.
+struct Nearest {
+    /// distance to it on the plan
+    far: f64,
+    /// how far along the road it is, and how far to the right of it the point lies
+    s: f64,
+    lat: f64,
+    /// the road begins only behind the point
+    behind: bool,
+}
 impl Road<'_> {
-    fn strip(&self) -> &Strip {
-        &self.piece.strips[self.end]
+    fn nearest(&self, x: f64, z: f64) -> Nearest {
+        let strip: &Strip = &self.piece.strips[self.end];
+        let mut near = Nearest { far: 1e18, s: 0.0, lat: 0.0, behind: false };
+        for (i, &[q, [ex, ez]]) in strip.iter().enumerate() {
+            let l = or1((ex * ex + ez * ez).sqrt());
+            let (dx, dz) = (x - q[0], z - q[1]);
+            let s = (dx * ex + dz * ez) / l;
+            let t = clamp(s, 0.0, l);
+            let (u, v) = (dx - ex / l * t, dz - ez / l * t);
+            let far = u * u + v * v;
+            if far < near.far {
+                let lat = (dz * ex - dx * ez) / l;
+                near = Nearest { far, s: i as f64 * STRETCH + t, lat, behind: i == 0 && s < -0.5 };
+            }
+        }
+        near.far = near.far.sqrt();
+        if self.end == 1 {
+            near.s = self.piece.edge.len - near.s;
+            near.lat = -near.lat;
+        }
+        near
     }
-    /// Height of the road `s` metres along it and `lat` metres to its right.
-    fn level(&self, s: f64, lat: f64) -> f64 {
+    /// Height of the road there.
+    fn level(&self, near: &Nearest) -> f64 {
         let Piece { edge, arms: [a, b], .. } = self.piece;
-        edge.level(a, b, s, lat)
+        edge.level(a, b, near.s, near.lat)
     }
 }
 impl<'a> Surface<'a> {
@@ -41,48 +70,26 @@ impl<'a> Surface<'a> {
         if let Some(y) = self.flat {
             return y;
         }
-        let (mut y, mut far, mut closest) = (-1e9f64, 1e9, None);
+        let (mut top, mut closest, mut least): (Option<f64>, _, _) = (None, None, 1e9);
         for r in &self.roads {
-            // the closest point of the road: how far along, how far beside it, and whether the road begins only behind it
-            let (mut m, mut d, mut lat, mut beyond) = (1e18, 0.0, 0.0, false);
-            for (i, &[q, [ex, ez]]) in r.strip().iter().enumerate() {
-                let l = or1((ex * ex + ez * ez).sqrt());
-                let (dx, dz) = (x - q[0], z - q[1]);
-                let s = (dx * ex + dz * ez) / l;
-                let t = clamp(s, 0.0, l);
-                let (u, v) = (dx - ex / l * t, dz - ez / l * t);
-                let c = u * u + v * v;
-                if c < m {
-                    m = c;
-                    d = i as f64 * STRETCH + t;
-                    lat = (dz * ex - dx * ez) / l;
-                    beyond = i == 0 && s < -0.5;
-                }
+            let (near, w) = (r.nearest(x, z), r.piece.edge.w);
+            if near.far < w + 0.3 && !near.behind {
+                let y = r.level(&near);
+                top = Some(top.map_or(y, |t| t.max(y)));
             }
-            let Edge { len, w, .. } = r.piece.edge;
-            if r.end == 1 {
-                d = len - d;
-                lat = -lat;
-            }
-            let m = m.sqrt();
-            if m < w + 0.3 && !beyond {
-                y = y.max(r.level(d, lat));
-            }
-            if m - w < far {
-                far = m - w;
-                closest = Some((r, d, lat));
+            if near.far - w < least {
+                least = near.far - w;
+                closest = Some((r, near));
             }
         }
-        match closest {
-            _ if y > -1e9 => y,
-            Some((r, d, lat)) => r.level(d, lat),
-            None => self.y,
-        }
+        top.or_else(|| closest.map(|(r, near)| r.level(&near))).unwrap_or(self.y)
     }
 }
 
+/// Points on a way through a junction are at most this far apart.
+pub const SPACING: f64 = 1.4;
+
 /// A line through a junction as evenly spaced points.
-#[derive(Default)]
 pub struct Curve {
     pub line: Vec<Bead>,
     pub len: f64,
@@ -99,7 +106,7 @@ pub struct Loop {
 impl Curve {
     /// Straight on, round one corner, or a gentle shift. `room` is the distance to the kerbs on the right and on the left.
     pub fn between(a: &Bead, b: &Bead, right: bool, room: P2, ground: &Surface) -> Self {
-        let mut plan = Plan::default();
+        let mut plan = Plan::new();
         let (e, f, t, u) = ([a.p[0], a.p[2]], [b.p[0], b.p[2]], a.d, b.d);
         let (dx, dz) = (b.p[0] - a.p[0], b.p[2] - a.p[2]);
         let x = t[0] * u[1] - t[1] * u[0];
@@ -136,7 +143,7 @@ impl Curve {
     }
     /// Round a loop at the end of a road.
     pub fn round(a: &Bead, b: &Bead, turn: Loop, ground: &Surface) -> Self {
-        let mut plan = Plan::default();
+        let mut plan = Plan::new();
         let (e, f, t, u) = ([a.p[0], a.p[2]], [b.p[0], b.p[2]], a.d, b.d);
         let (m, v) = ([(e[0] + f[0]) / 2.0, (e[1] + f[1]) / 2.0], [-t[1], t[0]]);
         let q = (e[0] - m[0]) * v[0] + (e[1] - m[1]) * v[1];
@@ -153,6 +160,18 @@ impl Curve {
         plan.0.push(f);
         plan.spaced(a, b, ground)
     }
+    /// The part from s0 to s1, as points about 1.5 metres apart.
+    pub fn part(&self, s0: f64, s1: f64) -> Vec<Bead> {
+        let (n, m) = (self.line.len() - 1, ((s1 - s0) / 1.5).ceil().max(1.0));
+        let bead = |i: usize| {
+            let f = lerp(s0, s1, i as f64 / m) / self.len * n as f64;
+            let k = (f as usize).min(n - 1);
+            let b = Bead::mix(&self.line[k], &self.line[k + 1], f - k as f64);
+            let l = or1((b.d[0] * b.d[0] + b.d[1] * b.d[1]).sqrt());
+            Bead { d: [b.d[0] / l, b.d[1] / l], ..b }
+        };
+        (0..=m as usize).map(bead).collect()
+    }
 }
 /// The spot k metres from p in direction d.
 fn step(p: P2, d: P2, k: f64) -> P2 {
@@ -160,9 +179,11 @@ fn step(p: P2, d: P2, k: f64) -> P2 {
 }
 
 /// A line on the plan while it is drawn; each part leaves out its last point.
-#[derive(Default)]
 struct Plan(Vec<P2>);
 impl Plan {
+    fn new() -> Self {
+        Self(Vec::with_capacity(64))
+    }
     fn line(&mut self, p: P2, q: P2, n: usize) {
         self.0.extend((0..n).map(|i| mix2(p, q, i as f64 / n as f64)));
     }
@@ -176,16 +197,14 @@ impl Plan {
     }
     /// Points at equal distances, laid on the ground; the ends stay as they are given.
     fn spaced(self, a: &Bead, b: &Bead, ground: &Surface) -> Curve {
-        let p = self.0;
+        let (p, mut len) = (self.0, 0.0);
         let mut c = Vec::with_capacity(p.len());
-        let mut len = 0.0;
-        for (i, q) in p.iter().enumerate() {
-            if i > 0 {
-                len += dist2(*q, p[i - 1]);
-            }
+        c.push(0.0);
+        for w in p.windows(2) {
+            len += dist2(w[1], w[0]);
             c.push(len);
         }
-        let n = (len / 1.4).ceil().max(2.0) as usize;
+        let n = (len / SPACING).ceil().max(2.0) as usize;
         let mut line = Vec::with_capacity(n + 1);
         let mut j = 0;
         for i in 0..=n {
@@ -205,36 +224,15 @@ impl Plan {
         for i in 1..n {
             line[i].p[1] = y[i] / 2.0 + (y[i - 1] + y[i + 1]) / 4.0;
         }
-        let mut tight = 99.0f64;
-        line[0].d = a.d;
-        for i in 1..=n {
-            line[i].d = if i == n {
-                b.d
-            } else {
-                let (p, q) = (line[i - 1].p, line[i + 1].p);
-                let l = or1(hyp(p, q));
-                [(q[0] - p[0]) / l, (q[2] - p[2]) / l]
-            };
-            let (d, was) = (line[i].d, line[i - 1].d);
-            let g = acos(clamp(d[0] * was[0] + d[1] * was[1], -1.0, 1.0));
-            if g > 0.01 {
-                tight = tight.min(len / n as f64 / g);
-            }
+        (line[0].d, line[n].d) = (a.d, b.d);
+        for i in 1..n {
+            let (p, q) = (line[i - 1].p, line[i + 1].p);
+            let l = or1(hyp(p, q));
+            line[i].d = [(q[0] - p[0]) / l, (q[2] - p[2]) / l];
         }
+        let turned = |w: &[Bead]| acos(clamp(w[1].d[0] * w[0].d[0] + w[1].d[1] * w[0].d[1], -1.0, 1.0));
+        let bends = line.windows(2).map(turned).filter(|g| *g > 0.01);
+        let tight = bends.fold(99.0, |r: f64, g| r.min(len / n as f64 / g));
         Curve { line, len, tight }
-    }
-}
-impl Curve {
-    /// The part from s0 to s1, as points about 1.5 metres apart.
-    pub fn part(&self, s0: f64, s1: f64) -> Vec<Bead> {
-        let (n, m) = (self.line.len() - 1, ((s1 - s0) / 1.5).ceil().max(1.0));
-        let bead = |i: usize| {
-            let f = lerp(s0, s1, i as f64 / m) / self.len * n as f64;
-            let k = (f as usize).min(n - 1);
-            let b = Bead::mix(&self.line[k], &self.line[k + 1], f - k as f64);
-            let l = or1((b.d[0] * b.d[0] + b.d[1] * b.d[1]).sqrt());
-            Bead { d: [b.d[0] / l, b.d[1] / l], ..b }
-        };
-        (0..=m as usize).map(bead).collect()
     }
 }

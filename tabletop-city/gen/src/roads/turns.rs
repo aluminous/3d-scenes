@@ -54,7 +54,7 @@ impl Layout<'_> {
             }
             let exits = self.exits(a, arms);
             if !exits.is_empty() {
-                list.extend(choices(n, &exits).into_iter().map(|(l, b, k, turn)| self.way([a, b], [l, k], turn)));
+                list.extend(choices(n, &exits).iter().map(|c| self.way([a, c.arm], [c.l, c.k], c.turn)));
             } else if back > 0 {
                 list.extend((0..n).map(|l| self.way([a, a], [l, l.min(back - 1)], Turn::Back)));
             }
@@ -99,9 +99,19 @@ impl Layout<'_> {
     }
 }
 
-/// Shares out n lanes among the exits: number of the lane, arm, number of the lane there, turn.
-fn choices(n: usize, exits: &[Exit]) -> Vec<(usize, usize, usize, Turn)> {
+/// Which exit a lane leads to.
+struct Choice {
+    /// number of the lane
+    l: usize,
+    /// arm to leave by, and number of the lane there
+    arm: usize,
+    k: usize,
+    turn: Turn,
+}
+/// Shares out n lanes among the exits.
+fn choices(n: usize, exits: &[Exit]) -> Vec<Choice> {
     let mut list = Vec::new();
+    let mut add = |l, exit: &Exit, k, turn| list.push(Choice { l, arm: exit.arm, k, turn });
     let mut ahead: Option<usize> = None;
     for (i, e) in exits.iter().enumerate() {
         if e.ang.abs() < 0.95 && ahead.is_none_or(|s| e.ang.abs() < exits[s].ang.abs()) {
@@ -119,27 +129,26 @@ fn choices(n: usize, exits: &[Exit]) -> Vec<(usize, usize, usize, Turn)> {
                 let turns_off = (l == 0 && lefts) || (l == n - 1 && rights);
                 if n < s.n + 2 || !turns_off {
                     let k = if n > 1 { round((l * (s.n - 1)) as f64 / (n - 1) as f64) as usize } else { 0 };
-                    list.push((l, s.arm, k, Turn::Ahead));
+                    add(l, s, k, Turn::Ahead);
                 }
             } else {
                 let fits = |k: &usize| n == 1 || if l == 0 { *k == 0 } else { *k >= l };
-                list.extend((0..s.n).filter(fits).map(|k| (l, s.arm, k, Turn::Ahead)));
+                (0..s.n).filter(fits).for_each(|k| add(l, s, k, Turn::Ahead));
             }
         }
     }
+    // with nothing ahead, lanes in the middle turn as well
     let all_turn = ahead.is_none() && n > 1;
-    for o in side(true) {
-        list.push((n - 1, o.arm, o.n - 1, Turn::Right));
+    for e in side(true) {
+        add(n - 1, e, e.n - 1, Turn::Right);
         if all_turn {
-            let least = usize::from(lefts);
-            list.extend((least..n - 1).rev().map(|l| (l, o.arm, (o.n + l).saturating_sub(n), Turn::Right)));
+            (usize::from(lefts)..n - 1).rev().for_each(|l| add(l, e, (e.n + l).saturating_sub(n), Turn::Right));
         }
     }
-    for o in side(false) {
-        list.push((0, o.arm, 0, Turn::Left));
+    for e in side(false) {
+        add(0, e, 0, Turn::Left);
         if all_turn {
-            let most = if rights { n - 1 } else { n };
-            list.extend((1..most).map(|l| (l, o.arm, l.min(o.n - 1), Turn::Left)));
+            (1..n - usize::from(rights)).for_each(|l| add(l, e, l.min(e.n - 1), Turn::Left));
         }
     }
     list

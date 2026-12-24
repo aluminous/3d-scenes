@@ -57,18 +57,18 @@ fn hut(city: &mut City, g: &Axes, y: f64) {
     city.top(r, y + 5.0);
 }
 
+const LINEN: Mat = plain([246.0, 246.0, 242.0]).tone(254.0);
+/// Colours of parasols.
+const HUES: [Mat; 4] = [
+    plain([28.0, 116.0, 200.0]).flag(flag::BLUE).tone(240.0),
+    plain([232.0, 88.0, 60.0]).tone(250.0),
+    plain([246.0, 196.0, 62.0]).tone(250.0),
+    LINEN,
+];
+
 /// Parasols and sunbeds along a beach, where `ok`, about `gap` metres apart (11 as a rule).
 pub fn beach_life(city: &mut City, cx: &Ctx, shore: &Shore, ok: &dyn Fn(f64, f64) -> bool, gap: f64) {
     step!("beachLife");
-    const LINEN: Mat = plain([246.0, 246.0, 242.0]).tone(254.0);
-    const HUES: [Mat; 4] = [
-        plain([28.0, 116.0, 200.0]).flag(flag::BLUE).tone(240.0),
-        plain([232.0, 88.0, 60.0]).tone(250.0),
-        plain([246.0, 196.0, 62.0]).tone(250.0),
-        LINEN,
-    ];
-    /// distance between the points of a shore
-    const SPAN: f64 = 16.0;
     // parasols come in groups of one colour, some with a gap before the next one
     let (mut left, mut hue) = (0, HUES[0]);
     let mut next = 0;
@@ -88,24 +88,32 @@ pub fn beach_life(city: &mut City, cx: &Ctx, shore: &Shore, ok: &dyn Fn(f64, f64
                 continue;
             }
         }
-        for (d, shift) in [(11.0, 0.0), (19.0, 0.5)] {
-            for k in 0..(SPAN / gap).ceil() as usize {
-                let a = shore.at(i, d + city.rng.range(-1.0, 1.0));
-                let [x, z] = mix2(a, shore.at(i + 1, d), (k as f64 + shift) * gap / SPAN);
-                let taken = cx.on_quay(x, z, 50.0) || cx.hway.dist(x, z) < 20.0 || cx.rail.dist(x, z) < 12.0;
-                if taken || city.rng.chance(0.12) {
-                    continue;
-                }
-                let (y, n) = (cx.ground(x, z), shore.normal(i));
-                let shade = if city.rng.chance(0.8) { &hue } else { &LINEN };
-                let b = city.b.at(x, z);
-                b.beam([x, y - 0.3, z], [x, y + 2.3, z], 0.14, &LINEN);
-                b.lathe([x, z], &[[1.85, y + 1.95], [0.95, y + 2.5], [0.05, y + 2.75]], 9, shade);
-                for s in [-1.0, 1.0] {
-                    let bed = [x - n[1] * s * 1.1, z + n[0] * s * 1.1];
-                    b.cuboid(bed, n, 2.0, 0.7, y - 0.2, y + 0.45, &LINEN);
-                }
+        rows(city, cx, shore, i, gap, &hue);
+    }
+}
+/// Two rows of parasols between point i of a shore and the next one.
+fn rows(city: &mut City, cx: &Ctx, shore: &Shore, i: i32, gap: f64, hue: &Mat) {
+    /// distance between the points of a shore
+    const SPAN: f64 = 16.0;
+    for (d, shift) in [(11.0, 0.0), (19.0, 0.5)] {
+        for k in 0..(SPAN / gap).ceil() as usize {
+            let a = shore.at(i, d + city.rng.range(-1.0, 1.0));
+            let [x, z] = mix2(a, shore.at(i + 1, d), (k as f64 + shift) * gap / SPAN);
+            let taken = cx.on_quay(x, z, 50.0) || cx.hway.dist(x, z) < 20.0 || cx.rail.dist(x, z) < 12.0;
+            if taken || city.rng.chance(0.12) {
+                continue;
             }
+            let shade = if city.rng.chance(0.8) { hue } else { &LINEN };
+            parasol(city.b.at(x, z), up([x, z], cx.ground(x, z)), shore.normal(i), shade);
         }
+    }
+}
+/// A parasol between two sunbeds that lie along n.
+fn parasol(b: &mut Builder, [x, y, z]: P3, n: P2, shade: &Mat) {
+    b.beam([x, y - 0.3, z], [x, y + 2.3, z], 0.14, &LINEN);
+    b.lathe([x, z], &[[1.85, y + 1.95], [0.95, y + 2.5], [0.05, y + 2.75]], 9, shade);
+    for s in [-1.0, 1.0] {
+        let bed = [x - n[1] * s * 1.1, z + n[0] * s * 1.1];
+        b.cuboid(bed, n, 2.0, 0.7, y - 0.2, y + 0.45, &LINEN);
     }
 }

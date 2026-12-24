@@ -192,21 +192,20 @@ impl Crown {
             b.beam(at(1.95, 262.0), at(1.95, 269.0), 1.3, &Self::STONE);
             b.beam(at(1.95, 268.6), at(1.02, 276.5), 0.9, &Self::STONE);
         }
-        let round = |profile: &[P2]| -> Vec<P2> { profile.iter().map(|q| [r * q[0], q[1]]).collect() };
-        let bell = [[1.04, 278.2], [1.06, 281.0], [0.99, 286.0], [0.82, 292.0], [0.58, 297.5], [0.4, 300.5]];
-        b.lathe(c, &round(&[&bell[..], &[[0.34, 301.4]]].concat()), 24, copper);
+        let bell =
+            [[1.04, 278.2], [1.06, 281.0], [0.99, 286.0], [0.82, 292.0], [0.58, 297.5], [0.4, 300.5], [0.34, 301.4]];
+        b.lathe(c, &bell.map(|[k, y]| [r * k, y]), 24, copper);
         let ribs = [[1.06, 278.4], [1.09, 281.0], [1.02, 286.0], [0.85, 292.0], [0.61, 297.5], [0.4, 301.0]];
         for a in angles {
+            let at = |[k, y]: P2| [c[0] + cos(a) * k * r, y, c[1] + sin(a) * k * r];
             for s in ribs.windows(2) {
-                let [from, to] = [s[0], s[1]].map(|[k, y]| on_circle(c, a, r * k, y));
-                b.beam(from, to, 0.6, &copper.tint(pal::COPPER[0]));
+                b.beam(at(s[0]), at(s[1]), 0.6, &copper.tint(pal::COPPER[0]));
             }
         }
         let lantern = plain([255.0, 226.0, 170.0]).kind(kind::GLASSPANE).flag(flag::WARM).tone(238.0).seed(1.0);
-        b.lathe(c, &round(&[[0.34, 301.0], [0.32, 309.0]]), 8, &lantern);
-        let spire = [[0.7, 318.0], [0.5, 330.0], [0.12, 346.0]];
-        let cap = round(&[[0.46, 309.0], [0.44, 310.4], [0.2, 314.5]]);
-        b.lathe(c, &[&cap[..], &spire].concat(), 12, copper);
+        b.lathe(c, &[[r * 0.34, 301.0], [r * 0.32, 309.0]], 8, &lantern);
+        let spire = [[r * 0.46, 309.0], [r * 0.44, 310.4], [r * 0.2, 314.5], [0.7, 318.0], [0.5, 330.0], [0.12, 346.0]];
+        b.lathe(c, &spire, 12, copper);
     }
 }
 
@@ -237,13 +236,8 @@ pub fn trio(city: &mut City, _cx: &Ctx, plot: &Plot) {
     for (i, (c, height, slope, tint)) in towers.into_iter().enumerate() {
         let glass = mat(layer::GLASS, tint).seed((20 + i) as f64).tone(249.0).round(1.0);
         let p = ngon_turned(c, radius * 1.12, radius * 0.92, 24, turn + slope);
-        slanted_tower(
-            &mut city.b,
-            &p,
-            &Slant { c, height, u: [cos(slope), sin(slope)] },
-            height - radius * 1.3,
-            &glass,
-        );
+        let roof = Slant { c, height, u: [cos(slope), sin(slope)] };
+        slanted_tower(&mut city.b, &p, &roof, radius * 1.3, &glass);
         city.top(p, height - 6.0);
     }
     let spots = towers.map(|t| t.0);
@@ -268,14 +262,15 @@ impl Slant {
         self.height + ((q[0] - self.c[0]) * self.u[0] + (q[1] - self.c[1]) * self.u[1]) * Self::RISE
     }
 }
-/// A glass tower with a slanted roof. Its full floors end at y.
-fn slanted_tower(b: &mut Builder, p: &[P2], roof: &Slant, y: f64, glass: &Mat) {
+/// A glass tower with a slanted roof. Its walls are level up to `cut` metres below the middle of the roof.
+fn slanted_tower(b: &mut Builder, p: &[P2], roof: &Slant, cut: f64, glass: &Mat) {
     let fin = metal([232.0, 236.0, 238.0], 253.0);
     let n = p.len();
     let sides = || (0..n).map(|i| (p[i], p[(i + 1) % n]));
     let top = |q: P2, more: f64| up(q, roof.at(q) + more);
+    let y = roof.height - cut;
     b.walls(p, 15.0, y, glass);
-    let floors = (roof.height - y) / FLOOR[layer::GLASS as usize];
+    let floors = cut / FLOOR[layer::GLASS as usize];
     for (q, w) in sides() {
         let l = or1(dist2(q, w));
         let out = [(w[1] - q[1]) / l, 0.0, -(w[0] - q[0]) / l];
@@ -392,7 +387,8 @@ fn floating_rings(b: &mut Builder, c: P2, radius: f64) {
     let needle = [[radius * 0.16, 214.0], [radius * 0.13, 262.0], [radius * 0.05, 292.0], [0.5, 316.0], [0.06, 330.0]];
     b.lathe(c, &needle, 14, &metal([222.0, 228.0, 231.0], 252.0));
     for i in 0..9 {
-        let at = |h: f64, k: f64| on_circle(c, i as f64 / 9.0 * TAU, radius * k, h);
+        let a = i as f64 / 9.0 * TAU;
+        let at = |h: f64, k: f64| [c[0] + cos(a) * radius * k, h, c[1] + sin(a) * radius * k];
         let mut last = at(214.0, 0.62);
         for [h, k] in RINGS {
             let p = at(h + 1.0, k - 0.06);

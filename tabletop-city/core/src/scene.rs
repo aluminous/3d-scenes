@@ -426,6 +426,7 @@ impl Scene {
         self.light = light_of(&self.world, hour);
         self.settled = self.light;
         (self.tracing, self.fade) = (None, None);
+        self.far_due = 2;
         self.sky.begin(&self.gpu, &self.light);
     }
     fn trace(&mut self, from: Light) {

@@ -39,6 +39,10 @@ impl Field {
         let j = clamp(round((z - self.z0) / self.cell), 0.0, self.nz as f64 - 1.0) as usize;
         self.a[j * self.nx + i] as f64
     }
+    /// Where number k of the raster lies.
+    pub fn spot(&self, k: usize) -> P2 {
+        [self.x0 + (k % self.nx) as f64 * self.cell, self.z0 + (k / self.nx) as f64 * self.cell]
+    }
     /// Direction in which the numbers rise.
     pub fn grad(&self, x: f64, z: f64) -> P2 {
         let e = self.cell * 0.8;

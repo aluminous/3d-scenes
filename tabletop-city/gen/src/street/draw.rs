@@ -28,7 +28,7 @@ pub struct PropSet {
     pub near: Crowd<Thing>,
     pub far: Option<Crowd<Thing>>,
     squares: Vec<Square>,
-    /// up to where the fine shape is drawn, and up to where any
+    /// see `reach`
     reach: P2,
     /// the signals in both lists
     shown: [Vec<Signal>; 2],

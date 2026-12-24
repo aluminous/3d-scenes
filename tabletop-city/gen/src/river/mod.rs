@@ -135,7 +135,7 @@ impl Skyline {
     }
 }
 
-/// The river city as a `Place`: only its facts, density and heights are asked for.
+/// The river city as a `Place`. Only this much is asked for, for its streets are not laid like those of other places.
 struct RiverPlace {
     facts: Facts,
     skyline: Skyline,

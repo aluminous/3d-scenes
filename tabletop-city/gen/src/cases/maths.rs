@@ -1,4 +1,4 @@
-//! Whether sines, powers and the like have the same last digit on both sides.
+//! Sines, logarithms, powers and the like. With `--libm --exact` they have the same last digit on both sides.
 
 use super::*;
 use crate::prelude::*;
@@ -29,5 +29,5 @@ fn maths(_: &mut City, _: &mut Ctx, out: &mut Dump) {
             o.extend([ln(a), pow(a, 1.3), pow(a, -2.4), pow(a, 3.0)]);
         }
     }
-    out.put("case/maths/bits", bytemuck::cast_slice::<f64, i32>(&o));
+    out.put("case/maths", &o);
 }

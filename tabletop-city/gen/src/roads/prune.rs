@@ -18,7 +18,7 @@ pub fn prune_trees(city: &mut City, cx: &Ctx, net: &RoadNet, roofs: &Roofs) {
         let (x, z, y) = (t.x, t.z, t.y());
         let on_circle = |c: &[f64; 4]| hypot(c[0] - x, c[2] - z) < c[3] + 1.2 && (c[1] - y).abs() < 5.0;
         let in_lake = |p: &Pool| p.y.is_some_and(|q| (q - y).abs() < 3.0) && inside_any(&p.p, x, z);
-        // between the ground below a deck and the traffic on it
+        // it stands below a deck and is too tall for that
         let through = |(shelf, w, deep): &(Shelf, f64, f64)| {
             shelf.at(x, z).is_some_and(|(d, top, _)| d < *w && y < top && y + 9.2 * t.s > top - deep)
         };

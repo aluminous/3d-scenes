@@ -3,6 +3,10 @@
 use crate::places::harbour::{Span, Stretch};
 use crate::prelude::*;
 
+/// How much higher a hump-backed bridge is at a share of its length than at its ends.
+pub fn hump(t: f64) -> f64 {
+    2.2 * sin(PI * t)
+}
 /// The cross-section of a bar along a bridge: from side to side, from y0 to y1.
 fn bar(a: f64, b: f64, y0: f64, y1: f64) -> [P2; 4] {
     let (lo, hi) = (a.min(b), a.max(b));
@@ -30,7 +34,7 @@ fn stone() -> Mat {
 fn humpback(b: &mut Builder, f: &Axes, len: f64, w: f64, sea: f64) {
     let cope = mat(layer::STONE, pal::STONE[2]).tone(253.0);
     let dark = plain([54.0, 48.0, 44.0]).tone(176.0);
-    let deck = |x: f64| 0.07 + 2.2 * sin(PI * clamp(x / len, 0.0, 1.0));
+    let deck = |x: f64| 0.07 + hump(clamp(x / len, 0.0, 1.0));
     // from -1 to 1 below each arch; beyond 0.86 stand the piers
     let below = |x: f64| ((x / (len / 3.0)) % 1.0) * 2.0 - 1.0;
     let foot = sea - 2.0;
