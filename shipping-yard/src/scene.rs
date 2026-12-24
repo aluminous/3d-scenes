@@ -111,7 +111,7 @@ impl Door {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Viewpoint {
     pub name: &'static str,
     pub pos: Vec3,
@@ -120,6 +120,8 @@ pub struct Viewpoint {
     pub yaw: f32,
     pub pitch: f32,
     pub fov: f32,
+    /// How much further to the right to look on an upright screen.
+    pub turn: f32,
 }
 
 /// Regular grid of ground heights for feet and planting.
@@ -1844,9 +1846,10 @@ pub fn views() -> Vec<Viewpoint> {
         yaw: yaw.to_radians(),
         pitch: pitch.to_radians(),
         fov: fov.to_radians(),
+        turn: 0.0,
     };
     vec![
-        v("Alley", [0.35, 1.62, 21.6], 8.4, -2.0, 4.0, 62.0),
+        Viewpoint { turn: 14f32.to_radians(), ..v("Alley", [0.35, 1.62, 21.6], 8.4, -2.0, 4.0, 62.0) },
         v("Courtyard", [-5.0, 1.5, 4.5], 9.5, -36.0, 8.0, 62.0),
         v("Garden", [0.4, 6.5, -3.4], 9.7, 1.0, -21.0, 58.0),
         v("The wall", [-0.75, 1.9, -15.7], 16.4, -5.0, 14.0, 66.0),

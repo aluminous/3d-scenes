@@ -60,7 +60,10 @@ const cards = {
   "harbour": ["harbour.jpg", "Dusk at the shore: a palm and a rusting gantry crane, lit towers in the haze across the water"],
   "alley": ["alley.jpg", $("still").alt],
 };
-const show = ([src, alt]) => Object.assign($("still"), { src, alt });
+const show = ([src, alt]) => {
+  $("still").previousElementSibling?.remove(); // only the first picture has an upright version
+  Object.assign($("still"), { src, alt });
+};
 if (/^#(the-wall|harbour)$/.test(location.hash)) show(cards[location.hash.slice(1)]);
 
 // Without WebGPU the visitor still gets to see the place.

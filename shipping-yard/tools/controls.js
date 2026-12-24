@@ -153,6 +153,8 @@ async function phone(site, check) {
   check("nothing is wider than the screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   const start = await pose();
+  check("an upright screen has a first view and a loading picture of its own", Math.abs(start[3] - 0.21) < 0.02
+    && await page.evaluate(() => document.getElementById("still").currentSrc.endsWith("alley-tall.jpg")));
   await touch("touchStart", [80, 520, 1]);
   for (const y of [490, 460]) await touch("touchMove", [80, y, 1]);
   await wait(1300);

@@ -92,6 +92,8 @@ pub struct App {
     pub tour: bool,
     pub view: usize,
     pub zoom: f32,
+    /// Width by height of the picture.
+    pub aspect: f32,
     pub exposure: f32,
     /// Sky light in the shade, times physical.
     pub lift: f32,
@@ -215,6 +217,7 @@ impl App {
             tour: false,
             view: 0,
             zoom: 1.0,
+            aspect: 16.0 / 9.0,
             exposure: 0.0,
             lift: 1.0,
             rain: 0.0,
@@ -286,8 +289,18 @@ impl App {
     pub fn in_air(&self) -> bool {
         self.air
     }
-    pub fn place(&mut self, i: usize) {
+    /// A viewpoint, as it suits the shape of the screen.
+    fn spot(&self, i: usize) -> Viewpoint {
         let v = self.yard.views[i % self.yard.views.len()];
+        if self.aspect < 1.0 { Viewpoint { yaw: v.yaw + v.turn, ..v } } else { v }
+    }
+    /// Upright angle of view. On an upright screen it is wider, or the picture would be a slit.
+    fn lens(&self) -> f32 {
+        let k = self.aspect.recip().clamp(1.0, 2.2).powf(0.35);
+        2.0 * ((self.fov * self.zoom * 0.5).tan() * k).atan()
+    }
+    pub fn place(&mut self, i: usize) {
+        let v = self.spot(i);
         self.view = i;
         if self.own_time {
             self.hour_to = v.hour;
@@ -308,12 +321,12 @@ impl App {
         self.cut = true;
     }
     pub fn pose(&mut self, pos: Vec3, yaw: f32, pitch: f32, fov: f32) {
-        self.put_at(&Viewpoint { name: "", pos, hour: 0.0, yaw, pitch, fov });
+        self.put_at(&Viewpoint { pos, yaw, pitch, fov, ..Default::default() });
         self.air = true;
     }
     /// Take up a remembered spot.
     pub fn stand(&mut self, pos: Vec3, yaw: f32, pitch: f32) {
-        self.put_at(&Viewpoint { name: "", pos, hour: 0.0, yaw, pitch, fov: 62f32.to_radians() });
+        self.put_at(&Viewpoint { pos, yaw, pitch, fov: 62f32.to_radians(), ..Default::default() });
     }
     pub fn camera(&self) -> (Vec3, f32, f32) {
         (self.pos, self.yaw, self.pitch)
@@ -330,7 +343,7 @@ impl App {
             self.fade_to = Some(i);
             return;
         }
-        let v = self.yard.views[i];
+        let v = self.spot(i);
         if self.own_time {
             self.hour_to = v.hour;
         }
@@ -400,15 +413,15 @@ impl App {
     }
 
     /// Ray through a point of the picture, x and y in -1..1 with +y up.
-    fn ray(&self, ndc: Vec2, aspect: f32) -> Vec3 {
-        let ty = (self.fov * self.zoom * 0.5).tan();
+    fn ray(&self, ndc: Vec2) -> Vec3 {
+        let ty = (self.lens() * 0.5).tan();
         let (f, r, u) = basis(self.yaw + self.sway(), self.pitch);
-        (f + r * (ndc.x * ty * aspect) + u * (ndc.y * ty)).normalize()
+        (f + r * (ndc.x * ty * self.aspect) + u * (ndc.y * ty)).normalize()
     }
 
     /// Touch whatever is under a point of the picture.
-    pub fn tap(&mut self, ndc: Vec2, aspect: f32, twice: bool) -> Tap {
-        let d = self.ray(ndc, aspect);
+    pub fn tap(&mut self, ndc: Vec2, twice: bool) -> Tap {
+        let d = self.ray(ndc);
         let o = self.pos;
         let mut best = 60.0f32;
         for s in &self.yard.world.solids {
@@ -927,7 +940,7 @@ impl App {
             pos,
             yaw,
             pitch,
-            fov: self.fov * self.zoom,
+            fov: self.lens(),
             t: self.t as f32,
             dt: dt.max(1e-4),
             sun,
@@ -1087,6 +1100,21 @@ mod tests {
     }
 
     #[test]
+    fn taps_land_where_the_picture_shows_things_on_any_screen() {
+        let mut a = app();
+        for aspect in [0.46, 1.0, 2.1] {
+            a.aspect = aspect;
+            let f = a.update(1.0 / 60.0);
+            let (d, (ahead, right, up)) = (a.ray(vec2(0.6, -0.4)), basis(f.yaw, f.pitch));
+            let ty = (f.fov * 0.5).tan();
+            let at = vec2(d.dot(right) / (ty * aspect), d.dot(up) / ty) / d.dot(ahead);
+            assert!((at - vec2(0.6, -0.4)).length() < 0.03, "{aspect}: {at}");
+            let wide = 2.0 * (ty * aspect).atan().to_degrees();
+            assert!(wide > 38.0, "a slit of {wide} degrees at {aspect}");
+        }
+    }
+
+    #[test]
     fn a_tap_opens_a_door_and_the_box_can_be_entered() {
         let mut a = app();
         // white box: doors face west at x = 2.92, z = 2.45
@@ -1096,7 +1124,7 @@ mod tests {
         let before = shut(&a);
         let mut hit = Tap::Nothing;
         for k in 0..8 {
-            hit = a.tap(vec2(0.0, 0.1 * k as f32 - 0.2), 1.6, false);
+            hit = a.tap(vec2(0.0, 0.1 * k as f32 - 0.2), false);
             if hit == Tap::Door {
                 break;
             }
@@ -1284,15 +1312,13 @@ mod tests {
         a.pose(vec3(0.6, 1.7, 1.9), 90f32.to_radians(), 0.0, 1.0);
         let ajar = |a: &App| a.yard.doors.iter().filter(|d| d.target > 0.5).count();
         let before = ajar(&a);
-        let at = (0..8)
-            .map(|k| vec2(0.0, 0.1 * k as f32 - 0.2))
-            .find(|p| a.tap(*p, 1.6, false) == Tap::Door)
-            .expect("a door");
-        a.tap(at, 1.6, true);
+        let at =
+            (0..8).map(|k| vec2(0.0, 0.1 * k as f32 - 0.2)).find(|p| a.tap(*p, false) == Tap::Door).expect("a door");
+        a.tap(at, true);
         assert_eq!(ajar(&a), before + 1);
         a.go(3);
         for k in 0..10 {
-            a.tap(vec2(0.0, -0.1 * k as f32), 1.6, true);
+            a.tap(vec2(0.0, -0.1 * k as f32), true);
         }
         assert!(a.walk_to.is_none());
     }

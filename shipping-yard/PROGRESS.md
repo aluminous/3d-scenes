@@ -40,6 +40,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 - Rain does not make each leaf reflect its surroundings. Wet leaves only shine more.
 - When the clock jumps by hours, the light in the shade starts anew instead of blending over from the old hour.
 - Beyond the yard, light in the shade comes from the open sky.
+- Upright screens see at a wider angle: 76° instead of 62° from top to bottom on a phone. Their first view turns to the lettered wall and has a loading picture of its own. The wallpaper keeps the narrow angle unless it sets `App::aspect`, the width of the picture by its height.
 - The great wall wears clearer paint and less rust than the rest of the yard, and the haze over its pond is thinner. The colours should carry that view.
 - Viewpoints on foot stand where a walker comes to rest, so nothing sinks or slides on arrival.
 - Boxes are entered and left only at the end with the doors, even where a slow frame would push a runner through a wall.

@@ -121,10 +121,9 @@ impl Stage {
             }
         }
         let mut app = App::new(b.finish());
-        if start > 0 && (start as usize) < app.yard.views.len() {
-            app.place(start as usize);
-            app.settle();
-        }
+        app.aspect = size.0 as f32 / size.1 as f32;
+        app.place(if (start as usize) < app.yard.views.len() { start as usize } else { 0 });
+        app.settle();
         say(0.76, "Mixing paint and rust").await;
         let mut r = Renderer::with(shaders, gpu, &app.yard.world, size, pace.scale());
         app.yard.world.drop_data();
@@ -195,6 +194,7 @@ impl Stage {
             return;
         }
         (self.conf.width, self.conf.height) = (w, h);
+        self.app.aspect = w as f32 / h as f32;
         self.surface.configure(&self.r.gpu.dev, &self.conf);
         self.fit();
         self.pace.rest(30);
@@ -270,7 +270,7 @@ impl Stage {
     /// Returns 1 for a door, 2 for leaves, 3 for the ground, 0 for nothing.
     pub fn tap(&mut self, x: f32, y: f32, twice: bool) -> u32 {
         use crate::app::Tap::*;
-        match self.app.tap(vec2(x, y), self.conf.width as f32 / self.conf.height as f32, twice) {
+        match self.app.tap(vec2(x, y), twice) {
             Door => 1,
             Leaves => 2,
             Ground => 3,

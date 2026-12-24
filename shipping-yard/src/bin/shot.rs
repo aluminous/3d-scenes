@@ -57,6 +57,7 @@ fn main() {
         app.hour_to = h.parse().unwrap();
         app.own_time = false;
     }
+    app.aspect = w as f32 / h as f32;
     app.raining = get("rain", 0.0) > 0.5;
     app.windy = get("wind", 0.55);
     app.exposure = get("ev", 0.0);
@@ -102,7 +103,7 @@ fn main() {
             );
         }
         if let Some((x, y)) = args.get("tap").and_then(|s| s.split_once(',')) {
-            println!("{:?}", app.tap(glam::vec2(x.parse().unwrap(), y.parse().unwrap()), w as f32 / h as f32, false));
+            println!("{:?}", app.tap(glam::vec2(x.parse().unwrap(), y.parse().unwrap()), false));
         }
         let t0 = std::time::Instant::now();
         // probes settle during the first view and stay valid for the rest
