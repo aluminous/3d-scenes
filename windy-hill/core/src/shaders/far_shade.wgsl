@@ -37,7 +37,7 @@ fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
 @fragment
 fn fs(frag: V) -> GBuf {
   var out: GBuf;
-  let r = length(frag.U*vec2f(1.0, 1.0)) + (textureSample(t_noise, s_noise, frag.U*0.7).x - 0.5)*0.35;
+  let r = length(frag.U) + (textureSample(t_noise, s_noise, frag.U*0.7).x - 0.5)*0.35;
   let a = sstep(0.92, 0.80, r);
   if a < 0.02 {
     discard;

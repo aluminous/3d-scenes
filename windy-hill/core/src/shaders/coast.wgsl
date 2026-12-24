@@ -62,7 +62,7 @@ fn page_noise(p: vec2f, S: vec2f, px: f32, dx: vec2f, dy: vec2f) -> vec4f {
 }
 
 // water near enough to have waves. sd: metres to the shore or a rock
-fn sea_near(p: vec2f, d: f32, dep: f32, sd: f32, cs: f32, ink: ptr<function, f32>) -> vec3f {
+fn sea_near(p: vec2f, d: f32, sd: f32, ink: ptr<function, f32>) -> vec3f {
   // x along the crests, y the way they travel
   let t = F.cam.w;
   let px = d*F.right.w;

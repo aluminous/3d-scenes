@@ -16,7 +16,6 @@ struct A {
 // 0 poppy, 1 daisy or cornflower, 2 bud or seed head, 3 water lily
 override KIND: i32;
 const PI = 3.14159;
-var<private> q0: vec3f;
 var<private> op: f32;
 var<private> sd: f32;
 var<private> tint: f32;
@@ -69,7 +68,7 @@ fn urn(a: f32, v: f32, pod: f32) -> vec3f {
   var r: f32;
   var y: f32;
   if pod < 0.5 {
-    r = 0.34*pow(sin(PI*clamp(v, 0.0, 1.0)), 0.72);
+    r = 0.34*pow(max(sin(PI*clamp(v, 0.0, 1.0)), 0.0), 0.72);
     y = mix(-0.05, 1.05, v);
   } else {
     r = select(select(0.36, 0.20, v < 0.86), 0.10 + 0.27*sin(PI*pow(v/0.78, 1.25)*0.86), v < 0.78);
@@ -180,7 +179,6 @@ fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
       var u: f32;
       var v: f32;
       var wh = 0.0;
-      var m: f32;
       if KIND == 0 {
         let p = q/30;
         let i = q % 30;

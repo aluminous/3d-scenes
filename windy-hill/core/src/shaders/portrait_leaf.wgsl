@@ -34,11 +34,11 @@ fn vs(vert: A) -> V {
 fn fs(frag: V) -> GBuf {
   var out: GBuf;
   let t = textureSample(t_leaf, s_leaf, frag.U);
-  if t.w < 0.5 {
+  if t.y < 0.5 {
     discard;
   }
   let n = normalize(normalize(frag.N) + vec3f(frag.Q.x*0.35, frag.Q.y*0.45, 0.12));
   out.c = vec4f(n*0.5 + 0.5, 1.0);
-  out.n = vec4f(t.x/max(t.w, 0.01), 0.0, clamp((frag.P.y - box.y)/box.w, 0.0, 1.0), 1.0);
+  out.n = vec4f(t.x/max(t.y, 0.01), 0.0, clamp((frag.P.y - box.y)/box.w, 0.0, 1.0), 1.0);
   return out;
 }

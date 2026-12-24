@@ -61,11 +61,11 @@ fn vs(vert: A) -> V {
 fn fs(frag: V) -> GBuf {
   var out: GBuf;
   let t = textureSample(t_leaf, s_leaf, frag.U);
-  let al = sstep(0.30, 0.62, t.w);
+  let al = sstep(0.30, 0.62, t.y);
   if al < 0.08 {
     discard;
   }
-  let k = t.x/max(t.w, 0.01);
+  let k = t.x/max(t.y, 0.01);
   let n = normalize(frag.N);
   let sh = mix(0.42, 1.0, shadow_at(frag.W + n*0.35 + F.sun.xyz*0.5))*mix(0.3, 1.0, cloud_shade(frag.W.xz));
   // crown first, then the cluster: lit on its shoulder, dark underneath, so clusters read as overlapping scallops
@@ -105,7 +105,7 @@ fn vs_shadow(vert: A) -> Shade {
 
 @fragment
 fn fs_shadow(frag: Shade) {
-  if textureSample(t_leaf, s_leaf, frag.U).w < 0.5 {
+  if textureSample(t_leaf, s_leaf, frag.U).y < 0.5 {
     discard;
   }
 }

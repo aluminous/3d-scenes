@@ -50,7 +50,7 @@ fn fs(frag: V) -> @location(0) vec4f {
   } else if md == 3 {
     c = select(n0.xyz, vec3f(0.5, 0.5, 1.0), sky);
   } else if md == 4 {
-    c = vec3f(1.0 - pow(sat(log2(1.0 + lin(z0))/15.0), 1.0))*vec3f(1.0, 0.97, 0.9);
+    c = vec3f(1.0 - sat(log2(1.0 + lin(z0))/15.0))*vec3f(1.0, 0.97, 0.9);
   } else {
     if md != 1 {
       c = mix(c, F.c_ink.xyz*0.55 + c*0.06, k*0.92);

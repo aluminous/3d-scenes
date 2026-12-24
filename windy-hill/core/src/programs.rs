@@ -150,7 +150,7 @@ impl Programs {
         let stone = [&l.frame, &l.world, &l.stone];
         let harvest = [&l.frame, &l.world, &l.harvest];
         let boxes = [&l.frame, &l.world, &l.boxes];
-        let mirror = [&l.frame, &l.world, &l.mirror];
+        let water = [&l.frame, &l.world, &l.mirror];
         let bloom = gpu.module("bloom", source::BLOOM);
         let bird = gpu.module("bird", source::BIRD);
         // a blank program that every other one is a change of
@@ -169,61 +169,57 @@ impl Programs {
             samples,
             soft: false,
         };
-        let page = {
-            let modules = Modules::new(gpu);
-            let make = |on: Look, motes: &[ColorTargetState]| {
-                let soft = on.samples > 1;
-                let full = Look { buffers: &[FULL, COPY], ..on };
-                let m = &modules;
-                Set {
-                    rock: gpu.pipeline(&Look {
-                        label: "rock",
-                        module: &m.rock,
-                        layouts: &stone,
-                        buffers: &[ROCK, COPY],
-                        closed: true,
-                        ..on
-                    }),
-                    bark: gpu.pipeline(&Look { label: "bark", module: &m.bark, buffers: &[WOOD, COPY], ..on }),
-                    craft: gpu.pipeline(&Look { label: "craft", module: &m.craft, ..full }),
-                    leaf: gpu.pipeline(&Look { label: "leaf", module: &m.leaf, soft, ..full }),
-                    lily: gpu.pipeline(&Look {
-                        label: "lily",
-                        module: &bloom,
-                        constants: &[("KIND", 3.)],
-                        buffers: &[PAIR],
-                        soft,
-                        ..on
-                    }),
-                    reed: gpu.pipeline(&Look { label: "reed", module: &m.reed, strip: true, ..on }),
-                    hill: gpu.pipeline(&Look { label: "hill", module: &m.hill, ..on }),
-                    far: gpu.pipeline(&Look {
-                        label: "far",
-                        module: &m.far,
-                        layouts: &boxes,
-                        buffers: &[PAIR],
-                        soft,
-                        ..on
-                    }),
-                    plain: gpu.pipeline(&Look { label: "plain", module: &m.plain, buffers: &[PLAIN], ..on }),
-                    bird: gpu.pipeline(&Look { label: "bird", module: &bird, buffers: &[BIRD, PAIR], ..on }),
-                    gull: gpu.pipeline(&Look { label: "gull", module: &m.gull, buffers: &[GULL], soft, ..on }),
-                    sky: gpu.pipeline(&Look { label: "sky", module: &m.sky, ..on }),
-                    mote: gpu.pipeline(&Look {
-                        label: "mote",
-                        module: &m.mote,
-                        targets: motes,
-                        depth: Some((DEPTH, false)),
-                        ..on
-                    }),
-                }
-            };
-            let over = target(COLOR, Some(OVER));
-            let page = make(blank, &[over.clone(), UNTOUCHED]);
-            let mirror = make(Look { targets: &[PLAIN_COLOR], samples: 1, ..blank }, &[over]);
-            (page, mirror, modules)
+        let modules = Modules::new(gpu);
+        let make = |on: Look, motes: &[ColorTargetState]| {
+            let soft = on.samples > 1;
+            let full = Look { buffers: &[FULL, COPY], ..on };
+            let m = &modules;
+            Set {
+                rock: gpu.pipeline(&Look {
+                    label: "rock",
+                    module: &m.rock,
+                    layouts: &stone,
+                    buffers: &[ROCK, COPY],
+                    closed: true,
+                    ..on
+                }),
+                bark: gpu.pipeline(&Look { label: "bark", module: &m.bark, buffers: &[WOOD, COPY], ..on }),
+                craft: gpu.pipeline(&Look { label: "craft", module: &m.craft, ..full }),
+                leaf: gpu.pipeline(&Look { label: "leaf", module: &m.leaf, soft, ..full }),
+                lily: gpu.pipeline(&Look {
+                    label: "lily",
+                    module: &bloom,
+                    constants: &[("KIND", 3.)],
+                    buffers: &[PAIR],
+                    soft,
+                    ..on
+                }),
+                reed: gpu.pipeline(&Look { label: "reed", module: &m.reed, strip: true, ..on }),
+                hill: gpu.pipeline(&Look { label: "hill", module: &m.hill, ..on }),
+                far: gpu.pipeline(&Look {
+                    label: "far",
+                    module: &m.far,
+                    layouts: &boxes,
+                    buffers: &[PAIR],
+                    soft,
+                    ..on
+                }),
+                plain: gpu.pipeline(&Look { label: "plain", module: &m.plain, buffers: &[PLAIN], ..on }),
+                bird: gpu.pipeline(&Look { label: "bird", module: &bird, buffers: &[BIRD, PAIR], ..on }),
+                gull: gpu.pipeline(&Look { label: "gull", module: &m.gull, buffers: &[GULL], soft, ..on }),
+                sky: gpu.pipeline(&Look { label: "sky", module: &m.sky, ..on }),
+                mote: gpu.pipeline(&Look {
+                    label: "mote",
+                    module: &m.mote,
+                    targets: motes,
+                    depth: Some((DEPTH, false)),
+                    ..on
+                }),
+            }
         };
-        let (page, reflected, modules) = page;
+        let over = target(COLOR, Some(OVER));
+        let page = make(blank, &[over.clone(), UNTOUCHED]);
+        let mirror = make(Look { targets: &[PLAIN_COLOR], samples: 1, ..blank }, &[over]);
         let near = {
             let soft = samples > 1;
             let grass = gpu.module("grass", source::GRASS);
@@ -263,7 +259,7 @@ impl Programs {
                     gpu.pipeline(&Look {
                         label: "tarn",
                         module: &tarn,
-                        layouts: &mirror,
+                        layouts: &water,
                         constants: &[("MIRROR", m)],
                         ..blank
                     })
@@ -304,7 +300,7 @@ impl Programs {
             gpu.compute(label, text, &[&l.frame, &l.world, &l.sow], &[("FIELD", first[i])])
         });
         let reckon = gpu.compute("reckon", source::RECKON, &[&l.reckon], &[]);
-        Self { page, near, mirror: reflected, shadows, sow, reckon }
+        Self { page, near, mirror, shadows, sow, reckon }
     }
 }
 

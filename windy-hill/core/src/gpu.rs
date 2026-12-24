@@ -108,9 +108,10 @@ impl Gpu {
     }
 
     pub fn filled<T: bytemuck::NoUninit>(&self, label: &str, usage: BufferUsages, data: &[T]) -> Buffer {
-        let bytes = bytemuck::cast_slice(data);
-        let buffer = self.buffer(label, usage, bytes.len().next_multiple_of(4).max(4) as u64);
-        self.queue.write_buffer(&buffer, 0, bytes);
+        let mut bytes: Vec<u8> = bytemuck::cast_slice(data).to_vec();
+        bytes.resize(bytes.len().next_multiple_of(4).max(4), 0);
+        let buffer = self.buffer(label, usage, bytes.len() as u64);
+        self.queue.write_buffer(&buffer, 0, &bytes);
         buffer
     }
 

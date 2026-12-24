@@ -243,7 +243,7 @@ impl Land {
     fn cell(&self, x: f64, z: f64) -> ([f64; 4], f64, f64) {
         let to = |v: f64| (v + HALF) / (2. * HALF) * HN as f64;
         let (gx, gz) = (to(x), to(z));
-        let (i, j) = (gx as usize, gz as usize);
+        let (i, j) = ((gx as usize).min(HN - 1), (gz as usize).min(HN - 1));
         let k = j * (HN + 1) + i;
         ([k, k + 1, k + HN + 1, k + HN + 2].map(|k| f64::from(self.heights[k])), gx - i as f64, gz - j as f64)
     }

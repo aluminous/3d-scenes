@@ -57,7 +57,7 @@ fn main() {
     let (gpu, card) = pollster::block_on(open());
     let effort = Effort {
         panorama: first.number("clouds", 3072.) as u32,
-        tiles: 0,
+        tiles: 0.,
         blades: 1.,
         samples: first.number("samples", 4.) as u32,
         fine: first.number("fine", 1.) > 0.,
@@ -75,9 +75,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let start = Instant::now();
     scene.begin(shot.place(), shot.hour());
     scene.resize(shot.size());
-    let mut done = 0.;
-    while done < 1. {
-        done = scene.prepare(done);
+    while scene.prepare() < 1. {
         wait(&scene.gpu.device);
     }
     let painted = start.elapsed().as_secs_f64();
@@ -86,8 +84,8 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     (air.time, air.wind) = (shot.number("time", 20.), shot.number("wind", 0.5));
     (air.travelled, air.turned) = (shot.number("travelled", 160.), shot.number("turned", 0.));
     scene.layer = shot.number("layer", 0.) as u32;
-    scene.effort.blades = shot.number("blades", 0.8);
-    scene.effort.tiles = 0;
+    let effort = Effort { blades: shot.number("blades", 0.8), tiles: 0., ..scene.effort() };
+    scene.set_effort(effort);
     scene.visit.turned = shot.pair("look", '/', [0.; 2]);
     scene.visit.turn_to = scene.visit.turned;
     (scene.visit.zoom, scene.visit.zoom_to) = (shot.number("zoom", 1.), shot.number("zoom", 1.));
@@ -115,7 +113,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let mut report = format!("clouds {painted:.1} s, first frame {first:.0} ms");
     let count = shot.number("frames", 0.) as usize;
     if count > 0 {
-        scene.effort.tiles = 2;
+        scene.set_effort(Effort { tiles: 120., ..effort });
         passes(&scene.gpu);
         let mut parts: Vec<(&str, f64)> = Vec::new();
         let mut times: Vec<_> = (0..count)

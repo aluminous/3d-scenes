@@ -17,7 +17,7 @@ fn vs(@builtin(vertex_index) vi: u32) -> V {
   return out;
 }
 
-fn pads(w: vec2f, p: vec2f, S: f32, seed: i32, px: f32, nr: f32, c: ptr<function, vec3f>, on: ptr<function, f32>, ink: ptr<function, f32>) {
+fn pads(w: vec2f, p: vec2f, S: f32, seed: i32, nr: f32, c: ptr<function, vec3f>, on: ptr<function, f32>, ink: ptr<function, f32>) {
   let i = vec2i(floor(p/S));
   let q = pad_in(i, S, seed);
   if q.z <= 0.0 {
@@ -75,12 +75,15 @@ fn fs(frag: V) -> GBuf {
     s += rv/max(rl, 0.05)*rg*0.030;
   }
   for (var i = 0; i < 8; i++) {
+    let k = F.touch[i].z;
+    if k < 0.02 {
+      continue;
+    }
     let v = p - F.touch[i].xy;
     let l = length(v);
-    let w = (1.0 - F.touch[i].z)*1.6 - l;
-    s += v/max(l, 0.05)*sin(w*15.0)*F.touch[i].z*sstep(1.7, 0.3, l)*0.05*step(0.02, F.touch[i].z);
+    s += v/max(l, 0.05)*sin(((1.0 - k)*1.6 - l)*15.0)*k*sstep(1.7, 0.3, l)*0.05;
   }
-  let F_ = mix(0.13, 1.0, pow(1.0 - V_.y, 3.6));
+  let F_ = mix(0.13, 1.0, pow(max(1.0 - V_.y, 0.0), 3.6));
   let al = dot(s, normalize(p - F.cam.xz));
   let ac = dot(s, F.right.xz);
   let q = vec2f(uv.x + ac*0.35*sstep(0.0, 0.03, min(uv.x, 1.0 - uv.x)), 1.0 - uv.y + al*1.9);
@@ -120,14 +123,11 @@ fn fs(frag: V) -> GBuf {
   c += max(rg, 0.0)*0.10*F.c_sun.xyz;
   let ft = max(fwidth(T), 0.004);
   c = mix(c, r*1.08 + 0.05, cov(abs(T + 0.10 + 0.12*(n2 - 0.5)), 0.02, ft)*0.6);
-  var g = vec3f(0.0);
-  let o2 = 0.0;
-  var pc = c;
   // lilies are lit things lying on the mirror
-  let L0 = vec3f(1.0);
+  var pc = c;
   var pi = 0.0;
-  pads(p, p, 1.35, 71, px, nr, &pc, &on, &pi);
-  pads(p, p + 0.4, 0.74, 72, px, nr, &pc, &on, &pi);
+  pads(p, p, 1.35, 71, nr, &pc, &on, &pi);
+  pads(p, p + 0.4, 0.74, 72, nr, &pc, &on, &pi);
   if on > 0.0 {
     c = mix(c, mix(light(pc, lit), r, 0.16*F_), on);
   } else {

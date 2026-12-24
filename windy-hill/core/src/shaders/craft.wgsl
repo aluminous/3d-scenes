@@ -38,7 +38,6 @@ fn fs(frag: V) -> GBuf {
   }
   let k = i32(frag.T.w + 0.5);
   let sd = frag.T.z;
-  let px = distance(frag.W, F.cam.xyz)*F.right.w;
   let a = textureSample(t_noise, s_noise, vec2f(frag.T.x*0.33, frag.T.y*3.7) + sd*3.71);
   let b = textureSample(t_noise, s_noise, vec2f(frag.T.x*0.9, frag.T.y*9.0) + sd*1.37);
   var c0: vec3f;

@@ -103,14 +103,20 @@ struct Read {
     finish: BindGroup,
 }
 
+fn halved(size: [u32; 2]) -> [u32; 2] {
+    size.map(|n| (n / 2).max(1))
+}
+
 impl Page {
+    /// Sizes that cannot be are brought in range.
     pub fn new(gpu: &Gpu, press: &Press, size: [u32; 2]) -> Self {
+        let size = size.map(|n| n.clamp(1, gpu.device.limits().max_texture_dimension_2d));
         const DRAWN: TextureUsages = TextureUsages::RENDER_ATTACHMENT;
         // needed only while it is drawn on: a phone may keep it on the graphics chip. Browsers may not know this yet
         const PASSING: TextureUsages =
             if cfg!(target_arch = "wasm32") { DRAWN } else { DRAWN.union(TextureUsages::TRANSIENT_ATTACHMENT) };
         const READ: TextureUsages = DRAWN.union(TextureUsages::TEXTURE_BINDING);
-        let half = size.map(|n| (n / 2).max(1));
+        let half = halved(size);
         let quarter = size.map(|n| (n / 4).max(8));
         let make = |label, [w, h]: [u32; 2], format, usage, samples| {
             gpu.texture(label, [w, h, 1], format, usage, 1, samples).create_view(&Default::default())
@@ -156,7 +162,7 @@ impl Page {
     }
 
     pub fn mirror_size(&self) -> [u32; 2] {
-        self.size.map(|n| (n / 2).max(1))
+        halved(self.size)
     }
 
     /// Begins to draw the world.

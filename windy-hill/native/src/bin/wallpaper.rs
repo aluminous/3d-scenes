@@ -3,7 +3,8 @@
 //!     wallpaper check                                 odd sizes, hours and settings; stops at the first graphics error
 //!     wallpaper OUT.png [key=value ...]               a picture
 //!
-//! The keys: size=1080x1920, density=2.6, quality=2, hour=12, place=0, wind=0.5, page=0.5, tilt=0/0, seconds=0.
+//! The keys: size=1080x1920, density=2.6, quality=2, hour=12, place=0, wind=0.5, page=0.5, tilt=0/0, seconds=0, rate=10.
+//! `seconds`: how long to go on before the picture is taken, with `rate` frames a second.
 use native::*;
 use std::collections::HashMap;
 use wgpu::Texture;
@@ -62,12 +63,11 @@ fn picture(out: &str, keys: &[String]) {
     let quality = number("quality", 2.) as u32;
     let mut phone = Phone::new(quality, &input);
     phone.resize(pair("size", 'x', [1080., 1920.]).map(|n| n as u32), number("density", 2.6), quality);
-    // only the last frame is looked at, so the others can be small steps in time without a picture
-    let frames = (number("seconds", 0.) * 10.) as usize;
-    for _ in 0..frames {
-        phone.frame(&Input { dt: 0.1, ..input });
+    phone.frame(&input);
+    let rate = number("rate", 10.);
+    for _ in 0..(number("seconds", 0.) * rate).round() as usize {
+        phone.frame(&Input { dt: 1. / rate, ..input });
     }
-    phone.frame(&Input { dt: if frames == 0 { 0. } else { 0.1 }, ..input });
     save(out, &phone.gpu, &phone.screen);
 }
 
@@ -99,7 +99,7 @@ fn check() {
         for dt in [0., 9., f32::NAN] {
             let wind = place as f32 * 0.3 - 0.5;
             let settings = [place as f32, wind, wind];
-            let touch = Some([f32::NAN, 0.5]).filter(|_| dt == 0.);
+            let touch = (dt == 0.).then_some([f32::NAN, 0.5]);
             phone.frame(&Input { dt, settings: &settings, page: wind, tilt: [wind, -9.], touch, ..USUAL });
         }
     }

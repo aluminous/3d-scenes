@@ -141,7 +141,7 @@ impl Leaf {
     }
 }
 
-/// Four bytes to a pixel, colours multiplied by their cover, the bottom row first.
+/// Two bytes to a pixel, its grey, multiplied by its cover, and the cover, the bottom row first.
 pub fn leaves() -> Vec<u8> {
     let mut rng = Rng::new(5);
     let mut canvas = Canvas { pixels: vec![[0.; 2]; SIZE * SIZE], cover: vec![0.; SIZE * SIZE + 2] };
@@ -179,12 +179,5 @@ pub fn leaves() -> Vec<u8> {
             canvas.stroke(&rib, 2., ink(20), 0.55);
         }
     }
-    let mut out = Vec::with_capacity(SIZE * SIZE * 4);
-    for row in canvas.pixels.chunks_exact(SIZE).rev() {
-        for &[grey, cover] in row {
-            let (g, a) = ((grey * 255. + 0.5) as u8, (cover * 255. + 0.5) as u8);
-            out.extend([g, g, g, a]);
-        }
-    }
-    out
+    canvas.pixels.chunks_exact(SIZE).rev().flatten().flatten().map(|v| (v * 255. + 0.5) as u8).collect()
 }

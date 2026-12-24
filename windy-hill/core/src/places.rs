@@ -409,11 +409,10 @@ impl Builder<'_> {
     /// The rocks of the first three views.
     fn drawn(&mut self) {
         let mut rng = Rng::new(11);
-        for view in 0..3 {
+        for (view, l) in STREWN.iter().enumerate() {
             for c in CRAGS.iter().filter(|c| c.view == view) {
                 self.crag(c);
             }
-            let l = &STREWN[view];
             for &[px, dy, wide] in l.at {
                 let g = self.hit(view, px, dy);
                 let whole = g.metres(wide) * 0.42;
@@ -884,7 +883,8 @@ impl Builder<'_> {
             let (x, z) = (RING.x + a.sin() * k, RING.z - a.cos() * k);
             let s = 0.12 + rng.next() * rng.next() * 0.34;
             let paths = self.paths;
-            let on_a_track = |(j, p): (usize, &V3)| (paths.in_loop + j) % 4 == 0 && hypot(p[0] - x, p[1] - z) < 1.3 + s;
+            let on_a_track =
+                |(j, p): (usize, &V3)| (paths.in_loop + j).is_multiple_of(4) && hypot(p[0] - x, p[1] - z) < 1.3 + s;
             if paths.tracks().iter().enumerate().any(on_a_track) {
                 continue;
             }

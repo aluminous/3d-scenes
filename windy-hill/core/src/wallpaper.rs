@@ -46,13 +46,13 @@ pub struct Wallpaper {
 
 /// How much work goes into a picture, and how many of its pixels go to a dp.
 fn effort(quality: u32) -> (Effort, f64) {
-    let (panorama, tiles, blades, sharp) = match quality {
-        0 => (3072, 1, 0.3, 1.0),
-        1 => (4096, 1, 0.45, 1.5),
-        _ => (6144, 2, 0.8, 2.0),
+    let (panorama, blades, sharp) = match quality {
+        0 => (3072, 0.3, 1.0),
+        1 => (4096, 0.45, 1.5),
+        _ => (6144, 0.8, 2.0),
     };
     // on the page of a phone hardly a rock is large enough for the finest
-    (Effort { panorama, tiles, blades, samples: 4, fine: quality > 1 }, sharp)
+    (Effort { panorama, tiles: 120., blades, samples: 4, fine: quality > 1 }, sharp)
 }
 
 /// The light of an hour of the day, from 0 noon to 1 night. Dawn has the light of dusk.
@@ -95,10 +95,7 @@ impl Wallpaper {
         let gpu = Gpu { device, queue, timer: None };
         // the size does not matter yet
         let mut scene = Scene::new(gpu, format, effort(quality).0, [16, 16], view, Some(hour));
-        let mut done = 0.;
-        while done < 1. {
-            done = scene.prepare(done);
-        }
+        while scene.prepare() < 1. {}
         scene.visit.tour = place == TOUR;
         Self { scene, quality, place, upright: true, page: 0.5, tilt: [0.; 2], turn: UPRIGHT[view] }
     }

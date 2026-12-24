@@ -94,7 +94,8 @@ fn fs(frag: V) -> GBuf {
   let bl = A.b != B.b;
   // the upright step between two flakes: a face of its own that belongs to the higher one
   // (thinner than a line, it is left to the pen)
-  let wall = step(e, sqrt(max(1.0 - pow(dot(gb, g0), 2.0), 0.06))*0.021*stone.flake.y)*step(1.6, abs(gap)/p1)*step(0.1, k1);
+  let tilt = dot(gb, g0);
+  let wall = step(e, sqrt(max(1.0 - tilt*tilt, 0.06))*0.021*stone.flake.y)*step(1.6, abs(gap)/p1)*step(0.1, k1);
   if wall > 0.0 {
     N = normalize(gw - n0*dot(gw, n0))*select(1.0, -1.0, gap > 0.0);
     if gap > 0.0 {

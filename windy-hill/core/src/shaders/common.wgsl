@@ -112,7 +112,6 @@ fn grass_col(a: f32, b: f32, c: f32) -> vec3f {
   return k;
 }
 
-// seen from afar a meadow is flat tongues of colour lying across the slope. k: how far
 // along and across the slope
 fn lay(p: vec2f, h: f32) -> vec2f {
   var u = vec2f(dot(p, vec2f(0.966, 0.259)), dot(p, vec2f(-0.259, 0.966)) + h*3.5);
@@ -120,6 +119,7 @@ fn lay(p: vec2f, h: f32) -> vec2f {
   return u;
 }
 
+// seen from afar a meadow is flat tongues of colour lying across the slope. k: how far
 fn strokes(c: vec3f, p: vec2f, h: f32, k: f32) -> vec3f {
   let u = lay(p, h);
   let a = nz(u/vec2f(560.0, 170.0)).z*0.6 + nz(u/vec2f(190.0, 56.0) + 0.3).x*0.4;

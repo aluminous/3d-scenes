@@ -50,7 +50,7 @@ async function shoot(browser, shot) {
       return [performance.now() - t, picture];
     };
     const [first, picture] = await once(), times = [];
-    hill.effort(2, o.blades);
+    hill.effort(120, o.blades);
     for (let i = 0; i < o.frames; i++) {
       const t = performance.now();
       hill.step(1/60);

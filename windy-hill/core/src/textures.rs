@@ -214,17 +214,17 @@ pub fn shore(places: &Places) -> Shore {
     Shore { data, width: W as u32, height: H as u32 }
 }
 
-/// All smaller versions of a texture with four bytes to a pixel, the full one first.
-pub fn mips(data: &[u8], size: usize) -> Vec<Vec<u8>> {
+/// All smaller versions of a texture, the full one first. `bytes`: how many to a pixel.
+pub fn mips(data: &[u8], size: usize, bytes: usize) -> Vec<Vec<u8>> {
     let mut out = vec![data.to_vec()];
     let mut n = size;
     while n > 1 {
         let (from, half) = (&out[out.len() - 1], n / 2);
-        let mut to = Vec::with_capacity(half * half * 4);
+        let mut to = Vec::with_capacity(half * half * bytes);
         for y in 0..half {
             for x in 0..half {
-                for c in 0..4 {
-                    let at = |i: usize, j: usize| u32::from(from[((y * 2 + j) * n + x * 2 + i) * 4 + c]);
+                for c in 0..bytes {
+                    let at = |i: usize, j: usize| u32::from(from[((y * 2 + j) * n + x * 2 + i) * bytes + c]);
                     to.push(((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8);
                 }
             }

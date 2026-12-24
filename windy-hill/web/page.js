@@ -16,10 +16,11 @@ const effort = {
   dpr: wanted.dpr ?? (small ? 1.5 : 1.6),
   scale: 1,
   blades: wanted.blades ?? (small ? .45 : .8),
-  tiles: 2,
+  tiles: 120,
 };
 
 let hill;
+const cover = $('load');
 
 function say(text, done) {
   $('loadt').textContent = text;
@@ -30,10 +31,9 @@ function say(text, done) {
 const breath = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
 
 function fail(text) {
-  $('load').classList.remove('done');
-  $('load').querySelector('i').hidden = true;
-  say(text, 0);
-  if (!$('load').isConnected) document.body.append($('load'));
+  document.body.append(cover);
+  cover.className = 'failed';
+  $('loadt').textContent = text;
 }
 
 function size() {
@@ -70,7 +70,7 @@ function frame(now) {
   hold(raw, dt);
 }
 
-/** Holds the frame rate: first paints fewer clouds, then draws fewer pixels, then fewer blades of grass. */
+/** Holds the frame rate: paints fewer clouds, then draws fewer blades of grass, then fewer pixels, then still fewer blades. */
 function hold(raw, dt) {
   const p = pace, e = effort;
   p.mean += (Math.min(raw, 400) - p.mean)*.06;
@@ -79,7 +79,7 @@ function hold(raw, dt) {
   if (p.mean > 24) {
     if (++p.slow > 45) {
       [p.slow, p.fast] = [0, -600];
-      if (e.tiles > 1) e.tiles = 1;
+      if (e.tiles > 60) e.tiles = 60;
       else if (e.blades > .55) e.blades *= .75;
       else if (e.scale > .55) e.scale *= .85;
       else if (e.blades > .25) e.blades *= .7;
@@ -276,22 +276,22 @@ async function start() {
   hill.sways = !calm;
   hill.effort(effort.tiles, effort.blades);
   for (let done = 0; done < 1;) {
-    done = hill.prepare(done);
+    done = hill.prepare();
     await hill.settled();
     say('Painting the clouds', .2 + .8*done);
   }
   wire();
   show();
   if (wanted.manual) {
-    $('load').remove();
+    cover.remove();
     window.__hill = hill;
     return;
   }
   pace.last = performance.now();
   requestAnimationFrame(t => {
     frame(t);
-    $('load').classList.add('done');
-    setTimeout(() => $('load').remove(), 1600);
+    cover.className = 'done';
+    setTimeout(() => cover.className === 'done' && cover.remove(), 1600);
   });
 }
 

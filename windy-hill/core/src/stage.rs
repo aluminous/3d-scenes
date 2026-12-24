@@ -10,7 +10,7 @@ use crate::land::HALF;
 use crate::math::*;
 use crate::programs::Layouts;
 use crate::props::*;
-use crate::rocks::{pose, Carving, Kind as Rock, Stone, LOOSE};
+use crate::rocks::{pose, Carving, Kind as Rock, Stone, LOOSE, SIDES};
 use crate::shaders;
 use crate::world::World;
 use std::ops::Range;
@@ -167,9 +167,9 @@ pub const BIRD_INDEX: [u16; 42] = [
     13, 15, 14,
 ];
 
-/// Sides of the rocks that lean on one, and how many such rocks.
-const SIDES: usize = 130;
-const NEAR: usize = 6;
+/// Rocks that lean on one, and how many of their sides there is room for. `carve.wgsl` has the same.
+const LEANING: usize = 6;
+const LEANING_SIDES: usize = 5 * SIDES;
 /// How often the triangles of a ball are cut in four before a rock is carved out of it.
 const FINEST: usize = 6;
 const COARSEST: usize = 2;
@@ -186,8 +186,8 @@ const CORNER: u64 = 16;
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Job {
-    sides: [[f32; 4]; SIDES],
-    rocks: [[f32; 4]; NEAR],
+    sides: [[f32; 4]; LEANING_SIDES],
+    rocks: [[f32; 4]; LEANING],
     edges: [i32; 8],
     place: [f32; 4],
     step: f32,
@@ -258,10 +258,10 @@ impl Quarry {
             let gap = |b: &crate::rocks::Rock| hypot(b.at[0] - r.at[0], b.at[2] - r.at[2]) - b.radius;
             near.sort_by(|a, b| gap(a.0).total_cmp(&gap(b.0)));
             let mut n = 0;
-            for j in 0..NEAR {
+            for j in 0..LEANING {
                 if let Some((b, s)) = near.get(j) {
                     let o = sub(b.at, r.at);
-                    if n + s.sides.len() <= SIDES {
+                    if n + s.sides.len() <= LEANING_SIDES {
                         let shift = |l: &[f64; 4]| [l[0], l[1], l[2], l[3] + dot(o, [l[0], l[1], l[2]])];
                         let mut sides: Vec<_> = s.sides.iter().map(shift).collect();
                         sides.sort_by(|a, b| a[3].total_cmp(&b[3]));

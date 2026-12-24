@@ -75,15 +75,15 @@ impl Hill {
         config.alpha_mode = CompositeAlphaMode::Opaque;
         surface.configure(&device, &config);
 
-        let effort = Effort { panorama: clouds, tiles: 2, blades: 0.8, samples, fine: clouds > 4096 };
+        let effort = Effort { panorama: clouds, tiles: 120., blades: 0.8, samples, fine: clouds > 4096 };
         let gpu = Gpu { device, queue, timer: None };
         let scene = Scene::new(gpu, config.format, effort, size, place.min(VIEWS.len() - 1), hour);
         Ok(Hill { scene, surface, config, lost })
     }
 
-    /// Paints a little of the first clouds. `done`: what it returned last time, from 0 to 1.
-    pub fn prepare(&mut self, done: f64) -> f64 {
-        self.scene.prepare(done)
+    /// Paints a little of the first clouds. Returns how much of them is there, from 0 to 1.
+    pub fn prepare(&mut self) -> f64 {
+        self.scene.prepare()
     }
 
     /// Resolves when the graphics card has done all it was given.
@@ -118,9 +118,9 @@ impl Hill {
         }
     }
 
-    /// `tiles`: how many pieces of cloud to paint in a frame. `blades`: the share of the grass to draw.
-    pub fn effort(&mut self, tiles: u32, blades: f64) {
-        (self.scene.effort.tiles, self.scene.effort.blades) = (tiles, blades);
+    /// `tiles`: how many pieces of cloud to paint in a second. `blades`: the share of the grass to draw.
+    pub fn effort(&mut self, tiles: f64, blades: f64) {
+        self.scene.set_effort(Effort { tiles, blades, ..self.scene.effort() });
     }
 
     pub fn places() -> Vec<String> {

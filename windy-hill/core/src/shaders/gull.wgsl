@@ -171,7 +171,6 @@ fn fs(frag: V) -> GBuf {
     // whichever side we see, light falls on it
     let s = frag.P.x;
     let k = frag.P.y;
-    let sm = frag.K.w;
     if dot(n, V_) < 0.0 {
       n = -n;
     }

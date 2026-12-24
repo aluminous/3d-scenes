@@ -87,6 +87,16 @@ fn ease(t: f64) -> f64 {
     }
 }
 
+/// When it is `k` of the way: [`ease`] the other way round.
+fn when(k: f64) -> f64 {
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..30 {
+        let t = (lo + hi) / 2.;
+        *if ease(t) < k { &mut lo } else { &mut hi } = t;
+    }
+    lo
+}
+
 /// How far to go toward a goal in `dt` seconds.
 fn toward(rate: f64, dt: f64) -> f64 {
     1. - (-dt * rate).exp()
@@ -129,7 +139,7 @@ impl Visit {
     }
 
     /// Is at another place at once, or with the gulls.
-    pub fn jump(&mut self, world: &World, view: usize) {
+    pub(crate) fn jump(&mut self, world: &World, view: usize) {
         let Self { steps, aside, tour, .. } = *self;
         *self = Self { steps, aside, tour, ..Self::new(world, view) };
     }
@@ -166,7 +176,7 @@ impl Visit {
     }
 
     /// Sets out for another place.
-    pub fn go(&mut self, world: &World, view: usize) {
+    pub(crate) fn go(&mut self, world: &World, view: usize) {
         let view = view.min(VIEWS.len() - 1);
         let v = &VIEWS[view];
         let flying = self.aloft && self.way.is_none();
@@ -192,14 +202,25 @@ impl Visit {
         let distance = hypot(dx, dz);
         let lift = clamp(distance * 0.06, 0., 24.);
         let along = near_turn(dx.atan2(-dz), from.yaw);
+        // an end that lies with the gulls flies on with them in the meantime
+        let seconds = seconds(distance);
+        let aloft = |t: f64| {
+            let q = toward(1.6, t);
+            world.route.pose(self.along + PACE * (t + (self.pace - 1.) * q / 1.6), self.side * (1. - q)).at
+        };
+        let way = |k: f64| {
+            let gulls = if flying || v.fly { aloft(seconds * when(k)) } else { [0.; 3] };
+            lerp3(if flying { gulls } else { from.at }, if v.fly { gulls } else { to.at }, k)
+        };
+        let hop = Hop::new(&world.land, &world.places, way, lift);
         self.way = Some(Way {
             from,
             to,
             t: 0.,
-            seconds: seconds(distance),
+            seconds,
             distance,
             lift,
-            hop: Hop::new(&world.land, &world.places, from.at, to.at, lift),
+            hop,
             joins: v.fly,
             leaves,
             start: from.yaw,
@@ -369,6 +390,43 @@ impl Way {
             yaw,
             pitch: mix(pitch, to.pitch, last),
             roll: mix(from.roll, to.roll, e),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Flies from wherever the visitor is to a place. Returns how close they came to the ground.
+    fn fly(world: &World, visit: &mut Visit, view: usize) -> f64 {
+        visit.go(world, view);
+        let mut least = f64::MAX;
+        while visit.on_the_way() {
+            visit.step(world, 0.1, true);
+            let [x, y, z] = visit.pose.at;
+            least = least.min(y - world.land.height(x, z));
+        }
+        least
+    }
+
+    #[test]
+    fn flights_stay_above_the_ground() {
+        let world = World::new();
+        let gulls = VIEWS.iter().position(|v| v.fly).unwrap();
+        for from in 0..VIEWS.len() {
+            for to in (0..VIEWS.len()).filter(|to| *to != from) {
+                // the gulls may be anywhere
+                for moment in 0..if from == gulls { 30 } else { 1 } {
+                    let mut visit = Visit::new(&world, from);
+                    visit.steps.ahead = [0., 1., -1.][moment % 3];
+                    if from == gulls {
+                        (0..moment * 64).for_each(|_| visit.step(&world, 0.1, true));
+                    }
+                    let least = fly(&world, &mut visit, to);
+                    assert!(least > 0.4, "from {from} to {to}, moment {moment}: {least:.2} m");
+                }
+            }
         }
     }
 }

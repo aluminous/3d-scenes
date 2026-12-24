@@ -10,7 +10,7 @@ use crate::land::{tarn, TARN};
 use crate::math::*;
 use crate::page::{Page, Press};
 use crate::palette::{palette, Palette};
-use crate::panorama::{self, Panorama};
+use crate::panorama::{Panorama, RISE};
 use crate::programs::*;
 use crate::props::*;
 use crate::stage::*;
@@ -24,8 +24,8 @@ use wgpu::*;
 pub struct Effort {
     /// Pixels in the panorama of clouds, all the way round.
     pub panorama: u32,
-    /// Tiles of it painted in a frame. 0: the clouds stay as they are.
-    pub tiles: u32,
+    /// Tiles of it painted in a second; it has 192. With fewer the clouds move less smoothly, with 0 they stay as they are.
+    pub tiles: f64,
     /// Share of the blades of grass that are drawn.
     pub blades: f64,
     /// Samples to a pixel: 1 or 4.
@@ -45,8 +45,9 @@ pub struct Air {
     /// Strength of the wind, 0 to 1, and how far it has travelled.
     pub wind: f64,
     pub travelled: f64,
-    /// How far the sky has turned.
+    /// How far the sky has turned, and how many metres the clouds have risen.
     pub turned: f64,
+    risen: f64,
     /// Time and way of the wind from which the shaders count. Their numbers are too coarse to count for days.
     since: [f64; 2],
     /// The hour, from 0 noon to 1 night, and where it is going.
@@ -90,11 +91,11 @@ pub struct Scene {
     pub world: World,
     pub visit: Visit,
     pub air: Air,
-    /// How the picture is shown: 0 finished, 1 without ink, 2 ink alone, 3 normals, 4 depth.
+    /// How the picture is shown: 0 finished, 1 without ink, 2 ink alone, 3 normals, 4 depth, 5 the light on the clouds.
     pub layer: u32,
     /// Where a finger or a pointer is, from 0 to 1 from the upper left.
     pub pointer: Option<[f64; 2]>,
-    pub effort: Effort,
+    effort: Effort,
     layouts: Layouts,
     programs: Programs,
     press: Press,
@@ -186,6 +187,15 @@ impl List {
     }
 }
 
+/// Where the world is painted.
+#[derive(Clone, Copy)]
+enum Canvas {
+    /// In the tarn: without what only matters underfoot, and without the tarn itself.
+    Mirror,
+    /// On the page. `reflected`: the tarn has its picture.
+    Page { reflected: bool },
+}
+
 /// How one frame is seen.
 struct Shown {
     frustum: Frustum,
@@ -232,6 +242,7 @@ impl Scene {
             stone: bind_stone(&gpu, &layouts, &stage, &copies),
             mirror: gpu.bind("mirror", &layouts.mirror, &[(0, BindingResource::TextureView(&page.mirror))]),
         };
+        let view = view.min(VIEWS.len() - 1);
         let hour = hour.unwrap_or(VIEWS[view].tod);
         Self {
             visit: Visit::new(&world, view),
@@ -242,6 +253,7 @@ impl Scene {
                 wind: 0.5,
                 travelled: 0.,
                 turned: 0.,
+                risen: 2. * RISE,
                 since: [0.; 2],
                 hour,
                 hour_to: hour,
@@ -278,23 +290,28 @@ impl Scene {
     /// Puts the visitor at a place at once. The clouds have to be painted anew after this: call [`Scene::prepare`]. `hour`: see
     /// [`Scene::new`].
     pub fn begin(&mut self, view: usize, hour: Option<f64>) {
+        let view = view.min(VIEWS.len() - 1);
         let hour = hour.unwrap_or(VIEWS[view].tod);
         self.visit = Visit::new(&self.world, view);
-        (self.air.hour_to, self.air.picked, self.air.turned) = (hour, false, 0.);
+        let air = &mut self.air;
+        (air.hour_to, air.picked, air.turned, air.risen) = (hour, false, 0., 2. * RISE);
         self.arrive();
         self.panorama.restart();
     }
 
-    /// Paints a little of the first two panoramas of clouds, a moment apart, so that there is movement from the first frame.
-    /// `done`: how much it returned last time, from 0 to 1.
-    pub fn prepare(&mut self, done: f64) -> f64 {
-        const ALL: f64 = panorama::TOTAL as f64 * 2.;
-        let light = palette(self.air.hour).dir;
-        let mut encoder = self.gpu.encoder("clouds");
-        let rise = if done < 0.5 { 0. } else { 26. };
-        self.panorama.paint(&self.gpu, &mut encoder, panorama::MOST, light, self.air.turned, rise);
-        self.gpu.submit(encoder);
-        (done + f64::from(panorama::MOST) / ALL).min(1.)
+    /// Paints a little of the first clouds. Returns how much of them is there, from 0 to 1.
+    pub fn prepare(&mut self) -> f64 {
+        if self.panorama.begun() < 1. {
+            let mut encoder = self.gpu.encoder("clouds");
+            self.paint_clouds(&mut encoder);
+            self.gpu.submit(encoder);
+        }
+        self.panorama.begun()
+    }
+
+    fn paint_clouds(&mut self, encoder: &mut CommandEncoder) {
+        let air = &self.air;
+        self.panorama.paint(&self.gpu, encoder, palette(air.hour).dir, air.risen, air.turned);
     }
 
     /// Sets out for another place.
@@ -310,9 +327,10 @@ impl Scene {
         self.arrive();
     }
 
-    /// Whatever was on its way is there. For a moment that nobody sees.
+    /// The hour is at once what it was going to be, and touches are forgotten. For a moment that nobody sees.
     pub fn arrive(&mut self) {
         self.air.hour = self.air.hour_to;
+        self.panorama.catch_up();
         self.touches = Touches::default();
         // both shadow maps are out of date
         self.tick = 0;
@@ -353,9 +371,13 @@ impl Scene {
     /// Lets the hours pass until this one. The clouds are painted faster then, because their light changes.
     fn pass_to(&mut self, hour: f64) {
         if (hour - self.air.hour).abs() > 0.02 && hour != self.air.hour_to {
-            self.panorama.hurry = 3;
+            self.panorama.follow();
         }
         self.air.hour_to = hour;
+    }
+
+    pub fn effort(&self) -> Effort {
+        self.effort
     }
 
     /// Changes how much work goes into a picture. Another size of the clouds paints them anew at once; the samples and the rocks
@@ -366,10 +388,7 @@ impl Scene {
         if again {
             self.panorama = Panorama::new(&self.gpu, &self.atlas.billows, &self.atlas.repeat, effort.panorama);
             self.bound.world = bind_world(&self.gpu, &self.layouts, &self.shades, &self.panorama);
-            let mut done = 0.;
-            while done < 1. {
-                done = self.prepare(done);
-            }
+            while self.prepare() < 1. {}
         }
     }
 
@@ -398,7 +417,10 @@ impl Scene {
             air.time += dt;
             air.travelled += dt * (1.5 + 15. * air.wind);
             air.turned += dt * 0.00035 * (0.4 + air.wind * 1.2);
+            // from time to time from the ground up: the shader's numbers get coarse with height
+            air.risen = if air.risen > 5e5 { 2. * RISE } else { air.risen + dt * 16.25 * (0.35 + air.wind) };
         }
+        self.panorama.step(dt * self.effort.tiles, !air.moves);
         // grass and the shadows of clouds jump then, so best when nobody has seen the frame before
         let count = air.time - air.since[0];
         if count > 4. * 3600. || dt == 0. && count > 600. {
@@ -448,22 +470,17 @@ impl Scene {
 
     /// Draws one frame.
     pub fn draw(&mut self, target: &TextureView) {
-        let palette = palette(self.air.hour);
         let mut encoder = self.gpu.encoder("frame");
-        if self.effort.tiles > 0 && (self.air.moves || self.panorama.hurry > 0) {
-            let tiles = if self.panorama.hurry > 0 { self.effort.tiles * 3 } else { self.effort.tiles };
-            let rise = 26. * (0.35 + self.air.wind);
-            self.panorama.paint(&self.gpu, &mut encoder, tiles, palette.dir, self.air.turned, rise);
-        }
-        self.show(encoder, palette, target);
+        self.paint_clouds(&mut encoder);
+        self.show(encoder, target);
     }
 
     /// Draws the world as it stands.
-    fn show(&mut self, mut encoder: CommandEncoder, palette: Palette, target: &TextureView) {
+    fn show(&mut self, mut encoder: CommandEncoder, target: &TextureView) {
         let air = &self.air;
-        let [w, h] = self.page.size;
-        let eye =
-            self.visit.eye(if air.sways && air.moves { Some(air.time) } else { None }, f64::from(w) / f64::from(h));
+        let palette = palette(air.hour);
+        let [_, h] = self.page.size;
+        let eye = self.eye();
         let (vp, ivp) = {
             let m = mul4(&eye.projection(), &eye.view());
             (m, inverse(&m))
@@ -496,7 +513,7 @@ impl Scene {
         let light = palette.dir;
         let right = norm(cross([0., 1., 0.], light));
         let up = cross(light, right);
-        let far_too = self.tick % 3 == 0;
+        let far_too = self.tick.is_multiple_of(3);
         self.tick = self.tick.wrapping_add(1);
         let mut dark = Vec::new();
         for (i, s) in SHADOWS.iter().enumerate().take(if far_too { 2 } else { 1 }) {
@@ -590,12 +607,13 @@ impl Scene {
         let count = Counts { birds: birds.len() as u32, gulls: gulls.len() as u32, blooms };
         if let Some((_, shown_, list)) = &mirrored {
             let mut pass = self.page.draw_mirror(gpu, &mut encoder);
-            self.paint(&mut pass, MIRROR, &self.bound.world[shown], shown_, list, &count, None);
+            self.paint(&mut pass, Canvas::Mirror, &self.bound.world[shown], shown_, list, &count);
         }
         {
             let mut pass = self.page.draw(gpu, &mut encoder);
             let seen = Shown { frustum, tarn, palette };
-            self.paint(&mut pass, PAGE, &self.bound.world[shown], &seen, &list, &count, Some(mirrored.is_some()));
+            let canvas = Canvas::Page { reflected: mirrored.is_some() };
+            self.paint(&mut pass, canvas, &self.bound.world[shown], &seen, &list, &count);
         }
         self.page.print(gpu, &self.press, &mut encoder, &self.atlas.frame, rays > 0., sharp, target);
         gpu.submit(encoder);
@@ -620,26 +638,26 @@ impl Scene {
         }
     }
 
-    /// Everything there is to see. `near`: also what only matters underfoot, and the tarn, with or without its picture; the
-    /// mirror leaves that out.
-    #[allow(clippy::too_many_arguments)]
+    /// Everything there is to see.
     fn paint(
         &self,
         pass: &mut RenderPass,
-        frame: u32,
+        canvas: Canvas,
         world: &BindGroup,
         shown: &Shown,
         list: &List,
         count: &Counts,
-        near: Option<bool>,
     ) {
         let stage = &self.stage;
-        let set = if near.is_some() { &self.programs.page } else { &self.programs.mirror };
+        let (set, frame, on_page) = match canvas {
+            Canvas::Mirror => (&self.programs.mirror, MIRROR, false),
+            Canvas::Page { .. } => (&self.programs.page, PAGE, true),
+        };
         pass.set_bind_group(0, &self.atlas.frame, &[frame * FRAME_SLOT as u32]);
         pass.set_bind_group(1, world, &[]);
 
         // from what is quickly painted to what takes long, so that the latter is only painted where it shows
-        if near.is_some() {
+        if on_page {
             self.crops.draw(pass, &self.programs);
             pass.set_vertex_buffer(0, self.blooms.buffer.slice(..));
             for (i, corners) in [936, 468, 360].into_iter().enumerate() {
@@ -651,7 +669,7 @@ impl Scene {
             pass.set_pipeline(&set.lily);
             pass.set_vertex_buffer(0, stage.lilies.slice(..));
             pass.draw(0..1368, 0..stage.lily_count);
-            let reeds = if near.is_some() { 3400. } else { 1500. } * (self.effort.blades * 1.25).min(1.);
+            let reeds = if on_page { 3400. } else { 1500. } * (self.effort.blades * 1.25).min(1.);
             pass.set_pipeline(&set.reed);
             pass.draw(0..19, 0..round(reeds) as u32);
         }
@@ -700,7 +718,7 @@ impl Scene {
         for b in stage.plain.iter().filter(|b| shown.frustum.block(b.bounds)) {
             pass.draw_indexed(b.part.clone(), 0, 0..1);
         }
-        if near.is_some() {
+        if on_page {
             pass.set_pipeline(&self.programs.near.far_shade);
             groves(pass, true);
         }
@@ -715,8 +733,8 @@ impl Scene {
             pass.set_vertex_buffer(0, self.gulls.buffer.slice(..));
             pass.draw(0..2880, 0..count.gulls);
         }
-        if let (true, Some(mirror)) = (shown.tarn, near) {
-            pass.set_pipeline(&self.programs.near.tarn[mirror as usize]);
+        if let (true, Canvas::Page { reflected }) = (shown.tarn, canvas) {
+            pass.set_pipeline(&self.programs.near.tarn[usize::from(reflected)]);
             pass.set_bind_group(2, &self.bound.mirror, &[]);
             pass.draw(0..6, 0..1);
         }

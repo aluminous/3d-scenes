@@ -45,8 +45,12 @@ fn grow(U: Tile, ii: i32) {
   let ca = (N1.z + s.y*0.45)*9.0;
   var lean = w.xy + F.wind.xy*fl + vec2f(cos(ca), sin(ca))*(0.22 + 0.25*s.z) - n.xz*-0.35;
   for (var i = 0; i < 8; i++) {
+    let k = F.touch[i].z;
+    if k < 0.02 {
+      continue;
+    }
     let v = p - F.touch[i].xy;
-    let q = F.touch[i].z*exp(-dot(v, v)*1.6);
+    let q = k*exp(-dot(v, v)*1.6);
     lean += v/(length(v) + 0.05)*q*1.5;
     h *= 1.0 - 0.35*q;
   }

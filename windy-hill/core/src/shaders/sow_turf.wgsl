@@ -1,6 +1,6 @@
 fn grow(U: Tile, ii: i32) {
   let r = rnd3(vec3i(ii + 91, U.tile.x + 4096, U.tile.y*8 + 32768 + U.tile.z));
-  // blades come in tufts: every sixth instance number shares a root
+  // blades come in tufts: every seven share a root
   let tr = rnd3(vec3i(ii/7 + 40961, U.tile.x + 4096, U.tile.y*8 + 32768 + U.tile.z));
   let c = (vec2f(U.tile.xy) + tr.xy)*U.lod.x;
   let p = c + (r.xy - 0.5)*0.13;
@@ -36,8 +36,12 @@ fn grow(U: Tile, ii: i32) {
   let out_ = (p - c)*7.0;
   var lean = wi.xy*0.5 + out_*0.9 + F.wind.xy*sin(F.cam.w*(3.0 + s.y*2.0) + s.z*6.28)*0.06*(1.0 + wi.z);
   for (var i = 0; i < 8; i++) {
+    let k = F.touch[i].z;
+    if k < 0.02 {
+      continue;
+    }
     let v = p - F.touch[i].xy;
-    let q = F.touch[i].z*exp(-dot(v, v)*1.6);
+    let q = k*exp(-dot(v, v)*1.6);
     lean += v/(length(v) + 0.05)*q;
     h *= 1.0 - 0.3*q;
   }

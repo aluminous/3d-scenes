@@ -1,7 +1,7 @@
 // The programs are ours: derivatives in branches are wanted
 diagnostic(off, derivative_uniformity);
 
-// One pass: where it looks from, the light, the colours of the hour. Every pass has its own (`frame.rs`).
+// One pass: where it looks from, the light, the colours of the hour. Every pass has its own (`camera.rs`).
 struct Frame {
   // world to clip space, and back. In a shadow pass: the light's
   vp: mat4x4f,
@@ -59,6 +59,7 @@ struct Frame {
 @group(0) @binding(7) var t_height: texture_2d<f32>;
 @group(0) @binding(8) var t_mask: texture_2d<f32>;
 @group(0) @binding(9) var t_shore: texture_2d<f32>;
+// grey, multiplied by the cover, and the cover
 @group(0) @binding(10) var t_leaf: texture_2d<f32>;
 @group(0) @binding(11) var t_stone: texture_3d<f32>;
 // the far trees: normals, then tone and height

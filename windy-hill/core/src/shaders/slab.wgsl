@@ -66,8 +66,6 @@ fn fs(frag: V) -> GBuf {
   let n = normalize(frag.N);
   let r = frag.R.xyz;
   let ty = frag.R.w;
-  let d = distance(frag.W, F.cam.xyz);
-  let px = d*F.right.w;
   let p = frag.W.xz;
   var c = stone_col(ty, r);
   // marks run along the stone, each stone turned its own way

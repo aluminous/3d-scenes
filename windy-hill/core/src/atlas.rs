@@ -66,9 +66,9 @@ impl Atlas {
         const BYTES: TextureFormat = TextureFormat::Rgba8Unorm;
         let samplers = Samplers::new(gpu);
         let square = |n: usize| [n as u32, n as u32, 1];
-        let with_mips = |label, data: &[u8], size: usize| {
-            let levels = mips(data, size);
-            gpu.image(label, square(size), BYTES, &levels.iter().map(|l| &l[..]).collect::<Vec<_>>())
+        let with_mips = |label, data: &[u8], size: usize, format: TextureFormat| {
+            let levels = mips(data, size, data.len() / (size * size));
+            gpu.image(label, square(size), format, &levels.iter().map(|l| &l[..]).collect::<Vec<_>>())
         };
         let noise = noise_tile();
         let mask = mask(&world.land, &world.paths, &world.places);
@@ -76,11 +76,11 @@ impl Atlas {
         let (billows, n) = billows();
         let heights = bytemuck::cast_slice(&world.land.heights);
         let views = [
-            with_mips("noise", &noise.data, noise.size),
+            with_mips("noise", &noise.data, noise.size, BYTES),
             gpu.image("heights", square(HN + 1), TextureFormat::R32Float, &[heights]),
             gpu.image("mask", square(mask.size), BYTES, &[&mask.data]),
             gpu.image("shore", [shore.width, shore.height, 1], TextureFormat::R8Unorm, &[&shore.data]),
-            with_mips("leaves", &leaves::leaves(), leaves::SIZE),
+            with_mips("leaves", &leaves::leaves(), leaves::SIZE, TextureFormat::Rg8Unorm),
             marble(gpu),
         ];
         let bind = |trees: &[TextureView; 2]| {

@@ -28,7 +28,6 @@ fn fs(frag: V) -> GBuf {
   let V_ = normalize(F.cam.xyz - frag.W);
   let p = frag.W.xz;
   let d = distance(frag.W, F.cam.xyz);
-  let px = d*F.right.w;
   let cs = mix(cloud_shade(p), cloud_far(p), sstep(420.0, 640.0, length(p)));
   var ink = 0.0;
   var c: vec3f;
@@ -45,7 +44,7 @@ fn fs(frag: V) -> GBuf {
     let th = (F.cam.y - frag.W.y)/d;
     let az = atan2(v.x, -v.y);
     let t = F.cam.w;
-    let y = pow(th, 0.62);
+    let y = pow(max(th, 0.0), 0.62);
     let s = vec2f(az*1.6, y*15.0);
     let a = textureSample(t_noise, s_noise, s + vec2f(t*0.0025, -t*0.0040)).z;
     let b = textureSample(t_noise, s_noise, s*vec2f(2.7, 2.2) + vec2f(-t*0.004, -t*0.007)).x;
@@ -66,7 +65,7 @@ fn fs(frag: V) -> GBuf {
     if nr > 0.0 {
       var ik: f32;
       let sd = min(shore_at(p), 64.0);
-      let cn = sea_near(p, d, -D_, sd, cs, &ik);
+      let cn = sea_near(p, d, sd, &ik);
       c = mix(c, mix(cn, F.c_ink.xyz*0.5 + cn*0.3, ik), nr);
     }
     c = light(c, mix(0.76, 1.0, cs));

@@ -120,42 +120,38 @@ pub struct Hop([f64; Self::N + 1]);
 impl Hop {
     const N: usize = 96;
 
-    pub fn new(land: &Land, places: &Places, a: V3, b: V3, lift: f64) -> Self {
+    /// `way`: the way without that height, from 0 to 1, but for the arc, which is `lift` metres high in the middle.
+    pub fn new(land: &Land, places: &Places, way: impl Fn(f64) -> V3, lift: f64) -> Self {
+        let stations: [V3; Self::N + 1] = std::array::from_fn(|i| way(i as f64 / Self::N as f64));
         let above = |p: V3| (p[1] - land.height(p[0], p[2])).min(3.);
-        let (ha, hb) = (above(a), above(b));
-        let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
-        let d2 = if dx == 0. && dz == 0. { 1. } else { dx * dx + dz * dz };
-        let step = d2.sqrt() / Self::N as f64;
+        let (ha, hb) = (above(stations[0]), above(stations[Self::N]));
+        let step = stations.windows(2).map(|w| hypot(w[1][0] - w[0][0], w[1][2] - w[0][2])).fold(0., f64::max);
         // what stands near the way: x, z, radius, height of its top
         let mut near = Vec::new();
-        let mut put = |x: f64, z: f64, r: f64, top: f64| {
-            let t = clamp(((x - a[0]) * dx + (z - a[2]) * dz) / d2, 0., 1.);
-            if hypot(a[0] + dx * t - x, a[2] + dz * t - z) < r {
-                near.push([x, z, r, top]);
+        let mut put = |x: f64, z: f64, r: f64, top: &dyn Fn() -> f64| {
+            let r = r + 1.2 + step;
+            if stations.iter().any(|p| hypot(p[0] - x, p[2] - z) < r) {
+                near.push([x, z, r, top()]);
             }
         };
         for r in places.rocks.iter().filter(|r| r.height > 1.) {
             let [x, y, z] = r.at;
-            if hypot(x - a[0] - dx / 2., z - a[2] - dz / 2.) >= step * Self::N as f64 / 2. + 12. {
-                continue;
-            }
             match r.hero() {
-                Some(stone) => {
+                Some(stone) => put(x, z, stone.reach * 0.8, &|| {
                     let mut top = y + stone.reach;
                     while top > y && r.gap(stone, [x, top, z]).0 > 0. {
                         top -= 0.15;
                     }
-                    put(x, z, stone.reach * 0.8 + 1.2 + step, top + 0.3);
-                }
-                None => put(x, z, r.radius + 1.2 + step, land.height(x, z) + r.height),
+                    top + 0.3
+                }),
+                None => put(x, z, r.radius, &|| land.height(x, z) + r.height),
             }
         }
         for t in &places.trees {
-            put(t.x, t.z, 5.5 * t.size + 1. + step, land.height(t.x, t.z) + 9.5 * t.size);
+            put(t.x, t.z, 5.5 * t.size - 0.2, &|| land.height(t.x, t.z) + 9.5 * t.size);
         }
         let more = std::array::from_fn(|i| {
-            let k = i as f64 / Self::N as f64;
-            let (x, z) = (a[0] + dx * k, a[2] + dz * k);
+            let (k, [x, y, z]) = (i as f64 / Self::N as f64, stations[i]);
             let s = (PI * k).sin();
             let mut h = land.height(x, z) + mix(ha, hb, k) + (s * 4.).min(1.) * (1. + step * 3.).min(6.);
             if k > 0.02 && k < 0.98 {
@@ -163,7 +159,7 @@ impl Hop {
                     h = h.max(o[3] + 1.3);
                 }
             }
-            (h - mix(a[1], b[1], k) - s * lift).max(0.)
+            (h - y - s * lift).max(0.)
         });
         // the highest within reach, then its mean, twice; the windows close toward the ends
         let window = |v: [f64; Self::N + 1], f: fn(&[f64]) -> f64| -> [f64; Self::N + 1] {

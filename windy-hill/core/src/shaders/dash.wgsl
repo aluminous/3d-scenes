@@ -9,7 +9,8 @@ fn dash(u: vec2f, S: vec2f, seed: i32, dens: f32, fw: vec2f) -> f32 {
   // as wide as the pen, whatever the distance
   let l = S.x*(0.10 + 0.36*r.z*r.z);
   let t = min(max(fw.y*(0.35 + 0.45*s.z), S.y*0.022), S.y*0.14);
-  return step(r.x, dens)*cov(d.x, l, fw.x)*cov(d.y, t*sqrt(max(0.0, 1.0 - pow(d.x/l, 2.0))), fw.y);
+  let k = d.x/l;
+  return step(r.x, dens)*cov(d.x, l, fw.x)*cov(d.y, t*sqrt(max(0.0, 1.0 - k*k)), fw.y);
 }
 
 fn dashes(p: vec2f, h: f32) -> f32 {

@@ -249,7 +249,7 @@ impl Crops {
         sown.chunks.clear();
         for (ring, (lot, corners)) in RINGS.iter().zip(&self.lots) {
             let (first, chunk) = (sown.grown, sown.chunks.len() as u32);
-            // only blades of grass can be fewer: then they are wider
+            // only blades can be fewer: then those of grass are wider
             let share = if matches!(ring.crop, Grass | Turf) { blades } else { 1. };
             let width = ring.width / share.min(1.).sqrt();
             each_tile(land, frustum, eye, ring, &mut |i, j| {
@@ -273,10 +273,12 @@ impl Crops {
                 });
             });
             sown.work[ring.crop as usize] += sown.chunks.len() as u32 - chunk;
-            sown.grown = sown.grown.next_multiple_of(*lot);
+            // room for whole instances
+            let most = (sown.grown - first).next_multiple_of(*lot);
+            sown.grown = first + most;
             sown.fields.push(Field {
                 first,
-                most: sown.grown - first,
+                most,
                 lot: *lot,
                 corners: corners.len() as u32,
                 corner: corners.start,
