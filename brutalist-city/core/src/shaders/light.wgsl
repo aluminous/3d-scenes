@@ -8,7 +8,7 @@ struct Spot {
     world: vec3f,       // comes round every 3072 m, and every size of a cell of noise below divides that
     flat_at: vec2f,     // on the ground
     turned_at: vec2f,   // the same, turned, so that two noises never line up
-    pixel: f32,         // meters that a pixel covers there
+    pixel: f32,         // meters that a pixel of the finished picture covers there
     turn: f32,          // two values that differ from pixel to pixel. They drift at different rates: in step, their difference
     turn2: f32,         // would stay on the screen as a hatch
     open: f32,          // 1 under the open sky, 0 below a roof
@@ -405,7 +405,7 @@ fn paint_light(in: Full) -> @location(0) vec4f {
     s.turned_at = vec2f(0.6 * s.flat_at.x + 0.8 * s.flat_at.y, -0.8 * s.flat_at.x + 0.6 * s.flat_at.y);
     s.turn = spread(in.pixel.xy, 0.7548777);
     s.turn2 = spread(in.pixel.yx + vec2f(37.0, 17.0), 0.5698403);
-    s.pixel = s.away * 1.1 / frame.zoom / frame.size.y * 2.0;
+    s.pixel = s.away * 1.1 / frame.zoom / frame.size.y * 2.0 * frame.fine;
     if m.kind == GROUND || m.kind == WATER {
         s.pixel /= pow(max(0.05, -s.v.y), 0.7); // a pixel covers more ground the flatter it is seen
     }

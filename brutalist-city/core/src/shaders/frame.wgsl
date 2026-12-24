@@ -12,7 +12,7 @@ struct Frame {
     time: f32,                  // seconds; starts again after 28800, which is 8 hours
     camera_step: vec3f,         // how far it has moved since the frame before
     dt: f32,                    // seconds since the frame before
-    size: vec2f,                // pixels across and up
+    size: vec2f,                // pixels drawn across and up; the finished picture may have more
     near: f32,
     far: f32,
     jitter: vec2f,              // the shift in `view`, in pixels
@@ -73,9 +73,9 @@ struct Frame {
     shadow_tint: vec3f,
     zoom: f32,                  // height of the picture in units of half its distance: 1 / tan(half the angle of view)
     light_tint: vec3f,
-    unused: f32,
+    fine: f32,                  // pixels drawn to each one of the finished picture, along an edge: 1 or less
     birds: vec3f,               // middle of their flock, relative to the camera
-    unused2: f32,
+    lamps: f32,                 // how many are lit
     rain_shift: vec2f,          // how far the wind has carried the drops, in meters
     unused3: vec2f,
 }

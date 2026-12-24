@@ -32,6 +32,9 @@ pub enum Holds {
     /// A uniform of that many bytes; one of many in a buffer, picked when it is bound, if `Slot`.
     Uniform(u64),
     Slot(u64),
+    /// A list, to be read or to be filled.
+    List,
+    Fill,
     Texture,
     Layers,
     /// Read texel by texel only.
@@ -51,12 +54,19 @@ impl Holds {
             has_dynamic_offset,
             min_binding_size: NonZeroU64::new(size),
         };
+        let list = |read_only| BindingType::Buffer {
+            ty: BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
         let texture =
             |sample_type, view_dimension| BindingType::Texture { sample_type, view_dimension, multisampled: false };
         let color = TextureSampleType::Float { filterable: true };
         match self {
             Holds::Uniform(size) => uniform(false, size),
             Holds::Slot(size) => uniform(true, size),
+            Holds::List => list(true),
+            Holds::Fill => list(false),
             Holds::Texture => texture(color, D2),
             Holds::Layers => texture(color, D2Array),
             Holds::Depth => texture(TextureSampleType::Depth, D2),
@@ -228,6 +238,27 @@ impl Gpu {
         })
     }
 
+    /// A program that works out something without drawing.
+    pub fn worker(
+        &self,
+        label: &str,
+        module: &ShaderModule,
+        entry: &str,
+        layouts: &[&BindGroupLayout],
+    ) -> ComputePipeline {
+        let bind_group_layouts: Vec<_> = layouts.iter().map(|l| Some(*l)).collect();
+        let layout =
+            PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &bind_group_layouts, immediate_size: 0 };
+        self.device.create_compute_pipeline(&ComputePipelineDescriptor {
+            label: Some(label),
+            layout: Some(&self.device.create_pipeline_layout(&layout)),
+            module,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+    }
+
     pub fn encoder(&self, label: &str) -> CommandEncoder {
         self.device.create_command_encoder(&CommandEncoderDescriptor { label: Some(label) })
     }
@@ -252,6 +283,16 @@ impl Gpu {
             timestamp_writes,
             ..Default::default()
         })
+    }
+
+    /// Begins a pass that works something out.
+    pub fn work<'e>(&self, encoder: &'e mut CommandEncoder, label: &'static str) -> ComputePass<'e> {
+        let timestamp_writes = self.time(label).map(|(query_set, i)| ComputePassTimestampWrites {
+            query_set,
+            beginning_of_pass_write_index: Some(i),
+            end_of_pass_write_index: Some(i + 1),
+        });
+        encoder.begin_compute_pass(&ComputePassDescriptor { label: Some(label), timestamp_writes })
     }
 
     /// Hands the work over to the graphics card.

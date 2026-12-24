@@ -1,4 +1,12 @@
-// Blends each frame with those before it, so that edges get smooth and noise goes away.
+// Blends each frame with those before it, so that edges get smooth and noise goes away. The finished picture may have more
+// pixels than are drawn: these lie a little elsewhere in every frame, and fill it up over time. How much is known of each pixel
+// is kept along with its color.
+
+/// How much is remembered at most, counted in pixels that were drawn right there.
+const MEMORY = 21.0;
+/// How far the curve between the pixels of the frame before swings out. 0.5 would be the smoothest one through all of them; a
+/// little more makes up for what gets lost from frame to frame.
+const SWING = 0.65;
 
 /// Colors are compared with bright ones pressed together, as one brightness and two hues.
 fn press(color: vec3f) -> vec3f {
@@ -17,78 +25,95 @@ fn past(x: f32, y: f32) -> vec4f {
 
 /// The picture of the frame before between its pixels: a cubic curve out of five looks, which keeps it sharp.
 fn past_color(uv: vec2f) -> vec3f {
-    let s = uv * frame.size;
+    let size = vec2f(textureDimensions(history));
+    let s = uv * size;
     let c = floor(s - 0.5) + 0.5;
     let f = s - c;
-    let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-    let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-    let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-    let w3 = f * f * (-0.5 + 0.5 * f);
+    let w0 = SWING * f * (f * (2.0 - f) - 1.0);
+    let w1 = 1.0 + f * f * (SWING - 3.0 + (2.0 - SWING) * f);
+    let w2 = f * (SWING + f * (3.0 - 2.0 * SWING + (SWING - 2.0) * f));
+    let w3 = SWING * f * f * (f - 1.0);
     let w = w1 + w2;
-    let a = (c - 1.0) / frame.size;
-    let b = (c + w2 / w) / frame.size;
-    let d = (c + 2.0) / frame.size;
+    let a = (c - 1.0) / size;
+    let b = (c + w2 / w) / size;
+    let d = (c + 2.0) / size;
     let sum = past(b.x, a.y) * w.x * w0.y + past(a.x, b.y) * w0.x * w.y + past(b.x, b.y) * w.x * w.y
         + past(d.x, b.y) * w3.x * w.y + past(b.x, d.y) * w.x * w3.y;
     return max(sum.rgb / sum.a, vec3f(0.0));
 }
 
+/// The nine pixels around one.
+fn neighbor(i: i32) -> vec2i {
+    return vec2i(i % 3, i / 3) - 1;
+}
+
 @fragment
 fn paint_steady(in: Full) -> @location(0) vec4f {
-    let here = vec2i(in.pixel.xy);
+    let at = in.uv * frame.size;
+    let here = vec2i(at);
+    let inside = at - vec2f(here) - 0.5;
     let last = vec2i(frame.size) - 1;
-    var mean = vec3f(0.0);
-    var squares = vec3f(0.0);
-    var now = vec3f(0.0);
-    var weight = 0.0;
-    var nearest_depth = 1.0;
+
+    // whatever is in front takes its edges along
+    var depth = 1.0;
     var toward = vec2i(0);
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let q = clamp(here + vec2i(x, y), vec2i(0), last);
-            let c = press(min(textureLoad(picture, q, 0).rgb, vec3f(400.0)));
-            mean += c;
-            squares += c * c;
-            let e = vec2f(f32(x), f32(y)) - frame.jitter;
-            let w = exp(-dot(e, e) * 2.2);
-            now += c * w;
-            weight += w;
-            let depth = textureLoad(depth_map, q, 0);
-            if depth < nearest_depth {
-                nearest_depth = depth;
-                toward = vec2i(x, y);
-            }
+    for (var i = 0; i < 9; i++) {
+        let there = textureLoad(depth_map, clamp(here + neighbor(i), vec2i(0), last), 0);
+        if there < depth {
+            depth = there;
+            toward = neighbor(i);
         }
     }
-    now /= weight;
-    mean /= 9.0;
-    let deviation = sqrt(max(squares / 9.0 - mean * mean, vec3f(0.0)));
 
-    // where the nearest thing among the neighbors was a frame ago
+    // where that was a frame ago
     let uv = (vec2f(here + toward) + 0.5) / frame.size;
     var p: vec3f;
-    if nearest_depth >= 1.0 {
+    if depth >= 1.0 {
         p = normalize(position_at(uv, 1.0)) * 1e5;
     } else {
-        p = position_at(uv, nearest_depth) + frame.camera_step;
+        p = position_at(uv, depth) + frame.camera_step;
     }
     let c = frame.last_view * vec4f(p, 1.0);
-    var before = c.xy / c.w * 0.5 + 0.5 - vec2f(toward) / frame.size;
+    var before = c.xy / c.w * 0.5 + 0.5 - (uv + frame.jitter / frame.size) + in.uv;
     var seen = c.w >= 0.0;
     let motion = textureLoad(paint_motion, clamp(here + toward, vec2i(0), last), 0).rg;
     if dot(motion, motion) > 0.0 {
         before = in.uv - motion;
         seen = true;
     }
-    if frame.restart > 0.5 || !seen || any(before < vec2f(0.0)) || any(before > vec2f(1.0)) {
-        return vec4f(unpress(now), 1.0);
+    seen = seen && frame.restart < 0.5 && all(before >= vec2f(0.0)) && all(before <= vec2f(1.0));
+    var known = 0.0;
+    if seen {
+        known = textureSampleLevel(history, clamped, before, 0.0).a;
+    }
+
+    // each pixel drawn counts for what is close to it. As long as little is known, those farther away help out
+    var mean = vec3f(0.0);
+    var squares = vec3f(0.0);
+    var near = vec4f(0.0);
+    var around = vec4f(0.0);
+    for (var i = 0; i < 9; i++) {
+        let color = press(min(textureLoad(picture, clamp(here + neighbor(i), vec2i(0), last), 0).rgb, vec3f(400.0)));
+        mean += color;
+        squares += color * color;
+        let e = vec2f(neighbor(i)) + frame.jitter - inside;
+        let square = dot(e, e) * 2.2;
+        near += vec4f(color, 1.0) * exp(-square / (frame.fine * frame.fine));
+        around += vec4f(color, 1.0) * exp(-square);
+    }
+    let sum = near + around * 0.2 / (1.0 + known * 4.0);
+    let now = sum.rgb / sum.a;
+    if !seen {
+        return vec4f(unpress(now), near.a);
     }
 
     // a color that is far from all neighbors belongs to something that is not there any more: pull it back to them
-    let half_size = deviation * 1.35 + 1e-4;
+    mean /= 9.0;
+    let half_size = sqrt(max(squares / 9.0 - mean * mean, vec3f(0.0))) * 1.35 + 1e-4;
     let off = press(past_color(before)) - mean;
     let over = abs(off / half_size);
     let past_now = mean + off / max(1.0, max(over.x, max(over.y, over.z)));
-    let speed = length((before - in.uv) * frame.size);
-    return vec4f(unpress(mix(past_now, now, mix(0.065, 0.13, saturate(speed / 30.0)))), 1.0);
+    let speed = length((before - in.uv) * vec2f(textureDimensions(history)));
+    known = min(known, MEMORY * mix(1.0, 0.5, saturate(speed / 30.0)));
+    return vec4f(unpress(mix(past_now, now, near.a / (known + near.a))), known + near.a);
 }

@@ -97,7 +97,7 @@ impl City {
         let watches = kinds.map(|kind| device.push_error_scope(kind));
         let gpu = Gpu { device, queue, timer: None, readable: false };
         let quality = if phone { Quality::LOW } else { Quality::HIGH };
-        let mut scene = Scene::new(Renderer::new(gpu, config.format, quality, size, size));
+        let mut scene = Scene::new(Renderer::new(gpu, config.format, quality, size));
         let answers: Vec<_> = watches.into_iter().rev().map(|w| w.pop()).collect(); // the last one first
         for answer in answers {
             if let Some(e) = answer.await {
@@ -112,15 +112,14 @@ impl City {
         Ok(City { scene, surface, config, lost })
     }
 
-    /// To be called when the canvas has another size, or when fewer or more pixels should be drawn: `drawn` of them to each of
+    /// To be called when the canvas has another size, or when fewer or more pixels should be drawn: `share` of them for each of
     /// the canvas, along an edge.
-    pub fn resize(&mut self, width: u32, height: u32, drawn: f64) {
+    pub fn resize(&mut self, width: u32, height: u32, share: f64) {
         if (self.config.width, self.config.height) != (width, height) {
             (self.config.width, self.config.height) = (width, height);
             self.surface.configure(&self.scene.renderer.gpu.device, &self.config);
         }
-        let size = [width, height];
-        self.scene.renderer.resize(size, size.map(|v| (f64::from(v) * drawn).round() as u32));
+        self.scene.renderer.resize([width, height], share);
     }
 
     /// Moves everything on by so many seconds and draws it.

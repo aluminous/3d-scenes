@@ -18,7 +18,7 @@ fn read(list: &str) -> Vec<Pose> {
 fn renderer() -> Renderer {
     let clock = Instant::now();
     let (gpu, name) = pollster::block_on(device::open());
-    let mut r = Renderer::new(gpu, TextureFormat::Rgba8Unorm, Quality::HIGH, [64, 64], [64, 64]);
+    let mut r = Renderer::new(gpu, TextureFormat::Rgba8Unorm, Quality::HIGH, [64, 64]);
     r.add_folk(&body::crowd());
     device::wait(&r.gpu.device);
     println!("{name}, ready after {:.1} s", clock.elapsed().as_secs_f64());
@@ -56,15 +56,27 @@ fn paper(gpu: &Gpu, [width, height]: [u32; 2]) -> Texture {
     })
 }
 
-/// native shots LIST DIR [all]: with `all`, every picture on the way to the finished one is written, too, as numbers.
+/// Pixels to draw for each one of the finished picture, along an edge, if the arguments have a number for that.
+fn share(args: &[String]) -> f64 {
+    args.iter().find_map(|a| a.parse().ok()).unwrap_or(1.)
+}
+
+/// Takes the scene there. `share`: see above.
+fn go(scene: &mut Scene, pose: &Pose, share: f64) {
+    pose.take(scene);
+    scene.renderer.resize(pose.size, share);
+    fill(scene);
+}
+
+/// native shots LIST DIR [all] [SHARE]: with `all`, every picture on the way to the finished one is written, too, as numbers.
 pub fn take(args: &[String]) {
-    let (list, dir, all) = (&args[0], &args[1], args.get(2).is_some_and(|a| a == "all"));
+    let (list, dir) = (&args[0], &args[1]);
+    let (all, share) = (args.iter().any(|a| a == "all"), share(&args[2..]));
     std::fs::create_dir_all(dir).expect("a folder that can be made");
     let mut scene = Scene::new(renderer());
     for pose in read(list) {
         let clock = Instant::now();
-        pose.take(&mut scene);
-        fill(&mut scene);
+        go(&mut scene, &pose, share);
         let paper = paper(&scene.renderer.gpu, pose.size);
         let view = paper.create_view(&Default::default());
         for _ in 0..pose.ticks {
@@ -83,18 +95,31 @@ pub fn take(args: &[String]) {
     }
 }
 
-/// native time LIST [passes]: milliseconds that a frame takes from beginning to end; with `passes`, those of each pass, too.
+/// Milliseconds of work that this program has made for the processor, which draws the picture if there is no graphics card. Other
+/// programs that run at the same time change this less than the time on the clock. Works on Linux only.
+fn work() -> f64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let numbers = stat.rsplit(')').next().unwrap_or_default().split_whitespace();
+    // hundredths of a second for the program itself and for the system
+    numbers.skip(11).take(2).filter_map(|n| n.parse::<f64>().ok()).sum::<f64>() * 10.
+}
+
+/// native time LIST [passes] [SHARE]: milliseconds that a frame takes from beginning to end, and of work for the processor; with
+/// `passes`, those of each pass, too.
 pub fn time(args: &[String]) {
     const FRAMES: usize = 6;
-    let with_passes = args.get(1).is_some_and(|a| a == "passes");
+    let (with_passes, share) = (args.iter().any(|a| a == "passes"), share(&args[1..]));
     let mut scene = Scene::new(renderer());
     for pose in read(&args[0]) {
-        pose.take(&mut scene);
-        fill(&mut scene);
+        go(&mut scene, &pose, share);
         let view = paper(&scene.renderer.gpu, pose.size).create_view(&Default::default());
         let mut whole = Vec::new();
         let mut parts: Vec<(&str, f64)> = Vec::new();
+        let mut before = 0.;
         for i in 0..FRAMES + 2 {
+            if i == 2 {
+                before = work();
+            }
             let clock = Instant::now();
             scene.frame(&view, 1. / 30.);
             device::wait(&scene.renderer.gpu.device);
@@ -113,7 +138,9 @@ pub fn time(args: &[String]) {
             }
         }
         whole.sort_by(f64::total_cmp);
-        println!("{:10} {:6.0} ms, {:.0} to {:.0}", pose.name, whole[FRAMES / 2], whole[0], whole[FRAMES - 1]);
+        let work = (work() - before) / FRAMES as f64;
+        let [middle, least, most] = [FRAMES / 2, 0, FRAMES - 1].map(|i| whole[i]);
+        println!("{:10} {middle:6.0} ms, {least:.0} to {most:.0}, work {work:.0}", pose.name);
         if with_passes {
             parts.sort_by(|a, b| b.1.total_cmp(&a.1));
             println!("{}", parts.iter().map(|(n, ms)| format!("  {n} {ms:.1}")).collect::<Vec<_>>().join(","));

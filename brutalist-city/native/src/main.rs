@@ -1,8 +1,10 @@
 //! The city without a window.
 //!
-//!     native numbers OUT.bin SET ...      see tools/numbers.mjs
-//!     native shots LIST DIR [all]         pictures of certain places, see tools/shots.txt
-//!     native time LIST [passes]           how long a frame takes at these places
+//!     native numbers OUT.bin SET ...          see tools/numbers.mjs
+//!     native shots LIST DIR [all] [SHARE]     pictures of certain places, see tools/shots.txt
+//!     native time LIST [passes] [SHARE]       how long a frame takes at these places
+//!
+//! SHARE is how many pixels are drawn for each one of the finished picture, along an edge: 1 or less.
 
 mod device;
 mod numbers;

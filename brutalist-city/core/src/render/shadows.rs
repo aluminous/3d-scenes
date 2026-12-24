@@ -92,10 +92,12 @@ impl Placed {
     }
 
     /// Whether the shadow of a box can fall into the map.
-    pub fn reaches_box(&self, min: Vec3, max: Vec3) -> bool {
-        let middle = (min + max) / 2.;
-        let away = (middle.dot(self.right) - self.middle[0]).hypot(middle.dot(self.up) - self.middle[1]);
-        away < self.reach * 1.42 + (max - min).length() / 2.
+    pub fn reaches_box(&self, [min, max]: [Vec3; 2]) -> bool {
+        let (middle, half) = ((min + max) / 2., (max - min) / 2.);
+        [self.right, self.up].iter().zip(self.middle).all(|(along, center)| {
+            let wide = half.dot(along.abs());
+            (middle.dot(*along) - center).abs() < self.reach + wide
+        })
     }
 
     /// Whether that of a ball can. `p` is relative to the camera.

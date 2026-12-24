@@ -89,9 +89,12 @@ pub struct Stock {
 pub enum Detail {
     /// As its distance asks for. Close to the change both levels are drawn, and share the pixels between them.
     Smooth,
-    /// The same without the change, and never more detailed than this level: for shadows.
-    AtMost(usize),
+    /// For its shadow, which shows less of it. Never more detailed than this level.
+    Shadow(usize),
 }
+
+/// A shadow is as detailed as the thing itself so many times farther away.
+const SHADOW_AWAY: f64 = 2.;
 
 impl Stock {
     /// `quads`: the triangles of things made of quads.
@@ -132,7 +135,8 @@ impl Stock {
             instance[SHOWN] = shown as f32;
             self.levels[levels.start + level].list.push(instance);
         };
-        if let Detail::AtMost(best) = detail {
+        if let Detail::Shadow(best) = detail {
+            let level = reach.iter().position(|&r| away * SHADOW_AWAY <= r).unwrap_or(levels.len());
             add(level.max(best).min(levels.len() - 1), 1.);
             return;
         }

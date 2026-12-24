@@ -97,9 +97,9 @@ twin! {
         pub shadow_tint: V3,
         pub zoom: f32,
         pub light_tint: V3,
-        pub unused: f32,
+        pub fine: f32,
         pub birds: V3,
-        pub unused2: f32,
+        pub lamps: f32,
         pub rain_shift: [f32; 2],
         pub unused3: [f32; 2],
     }

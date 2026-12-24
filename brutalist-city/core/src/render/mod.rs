@@ -14,7 +14,7 @@ pub use gpu::{Gpu, Timer};
 pub use view::Camera;
 
 use crate::body::Net;
-use crate::builder::{Chunk, Light};
+use crate::builder::{Chunk, Light, Vertex};
 use crate::climate::Climate;
 use crate::env::{Env, Weather};
 use crate::gait;
@@ -27,9 +27,10 @@ use crate::props;
 use crate::stretch::Key;
 use frame::{Frame, mat};
 use gpu::{Holds, depths, slot};
-use screen::{Context, Layouts, Screen};
-use shadows::{HeightMap, ShadowMap};
+use screen::{Context, Layouts, MOST_LAMPS, Screen, Sizes};
+use shadows::{HeightMap, Placed, ShadowMap};
 use solid::Solids;
+use std::ops::Range;
 use things::{Batch, Detail, Entry, Instance, Stock};
 use view::{FAR, NEAR, View, from_texture, to_card};
 use wgpu::*;
@@ -38,8 +39,6 @@ use wgpu::*;
 const VIEWS: usize = 6;
 const FROM_ABOVE: usize = 5;
 const VIEW_SLOT: u64 = 256;
-/// Lamps that can be drawn, those of cars among them.
-const MOST_LAMPS: usize = 400;
 /// Stretches of city that can be there at a time.
 const MOST_STRETCHES: usize = 64;
 const BIRDS: u32 = 46;
@@ -49,6 +48,8 @@ const LAP: f64 = 28_800.;
 /// How much work the picture may take.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quality {
+    /// How many pixels the finished picture has at most. Up to four for each one that is drawn: earlier frames fill them.
+    pub pixels: f64,
     /// Texels across a shadow map.
     pub shadow: u32,
     /// How many steps a ray takes through the clouds.
@@ -69,6 +70,7 @@ pub struct Quality {
 
 impl Quality {
     pub const HIGH: Self = Self {
+        pixels: 5e6,
         shadow: 2048,
         clouds: 11,
         lamps: 220,
@@ -81,6 +83,7 @@ impl Quality {
     };
     /// For phones.
     pub const LOW: Self = Self {
+        pixels: 2.4e6,
         shadow: 1024,
         clouds: 7,
         lamps: 90,
@@ -93,6 +96,9 @@ impl Quality {
     };
 }
 
+/// Faces of a stretch that are drawn or left out together.
+const PIECE: usize = 64;
+
 /// A stretch of the city that has arrived.
 struct Stretch {
     key: Key,
@@ -102,9 +108,14 @@ struct Stretch {
     z: f64,
     vertices: Buffer,
     count: u32,
+    /// The box around each piece of it.
+    pieces: Vec<[[f32; 3]; 2]>,
     /// How far it has appeared, 0 to 1.
     shown: f64,
 }
+
+/// Some of the faces of a stretch: its place in the list, and which corners.
+type Part = (u32, Range<u32>);
 
 impl Stretch {
     fn is_far(&self) -> bool {
@@ -115,6 +126,31 @@ impl Stretch {
     fn bounds(&self, eye: Vec3) -> [Vec3; 2] {
         [self.chunk.min, self.chunk.max].map(|p| place(p, self.z, eye))
     }
+
+    /// The corners of its solid faces that can cast a shadow into a map.
+    fn casters(&self, map: &Placed) -> Vec<Range<u32>> {
+        let mut parts: Vec<Range<u32>> = Vec::new();
+        for (piece, corners) in self.pieces.iter().zip((0..self.chunk.solid).step_by(PIECE * 4)) {
+            if !map.reaches_box(piece.map(|p| place(p, self.z, Vec3::ZERO))) {
+                continue;
+            }
+            let end = (corners + PIECE as u32 * 4).min(self.chunk.solid);
+            match parts.last_mut() {
+                // a small gap costs less than another call
+                Some(last) if corners - last.end <= PIECE as u32 * 8 => last.end = end,
+                _ => parts.push(corners..end),
+            }
+        }
+        parts
+    }
+}
+
+/// The box around some corners.
+fn box_around(corners: &[Vertex]) -> [[f32; 3]; 2] {
+    let first = corners[0].pos;
+    corners.iter().fold([first; 2], |[min, max], v| {
+        [std::array::from_fn(|i| min[i].min(v.pos[i])), std::array::from_fn(|i| max[i].max(v.pos[i]))]
+    })
 }
 
 /// A point of a stretch that begins at `z`, seen from the camera.
@@ -150,7 +186,6 @@ pub struct Renderer {
     quads: Buffer,
     stretch_data: Buffer,
     instances: Buffer,
-    lamps: Buffer,
     stretches: Vec<Stretch>,
     things: Stock,
     /// People arrive a little later than the rest.
@@ -172,8 +207,7 @@ pub struct Renderer {
 struct DepthPlan {
     /// Which view it is drawn with: see `VIEWS`.
     view: usize,
-    /// Places in the list of stretches.
-    stretches: Vec<u32>,
+    stretches: Vec<Part>,
     things: Vec<Batch>,
     folk: Vec<Batch>,
 }
@@ -188,8 +222,8 @@ struct Plan {
 }
 
 impl Renderer {
-    /// `size`: of the finished picture, `drawn`: of the pictures on the way to it, both in pixels.
-    pub fn new(gpu: Gpu, format: TextureFormat, quality: Quality, size: [u32; 2], drawn: [u32; 2]) -> Self {
+    /// `size`: of what one sees, in pixels.
+    pub fn new(gpu: Gpu, format: TextureFormat, quality: Quality, size: [u32; 2]) -> Self {
         let poses = gait::bake();
         let (noise, surfaces) = bake::bake(&gpu, &poses);
 
@@ -197,7 +231,7 @@ impl Renderer {
         let mut kinds = vec![(0, Holds::Uniform(frame_size)), (4, Holds::Nearest)];
         kinds.extend([1, 2, 3].map(|i| (i, Holds::Sampler)));
         kinds.extend([5, 6, 7].map(|i| (i, Holds::Texture)));
-        let base_layout = gpu.layout("frame", ShaderStages::VERTEX_FRAGMENT, &kinds);
+        let base_layout = gpu.layout("frame", ShaderStages::VERTEX_FRAGMENT | ShaderStages::COMPUTE, &kinds);
         let sampler = |label, u, v, filter| {
             let mipmap =
                 if filter == FilterMode::Linear { MipmapFilterMode::Linear } else { MipmapFilterMode::Nearest };
@@ -237,7 +271,7 @@ impl Renderer {
         let layouts = Layouts { base: &base_layout, view: &view_layout };
         Self {
             solids: Solids::new(&gpu, &[&base_layout, &surfaces.layout, &view_layout]),
-            screen: Screen::new(&gpu, &layouts, format, quality.shadow, even(drawn)),
+            screen: Screen::new(&gpu, &layouts, format, quality.shadow, sizes(&gpu, size, 1., quality.pixels)),
             things: things_stock(&gpu, &quads),
             surfaces: surfaces.group,
             frame,
@@ -247,7 +281,6 @@ impl Renderer {
             quads,
             stretch_data: gpu.buffer("stretches", BufferUsages::VERTEX, MOST_STRETCHES as u64 * 20),
             instances: gpu.buffer("instances", BufferUsages::VERTEX, 4096 * 80),
-            lamps: gpu.buffer("lamps", BufferUsages::VERTEX, MOST_LAMPS as u64 * 32),
             stretches: Vec::new(),
             folk: None,
             shadows: Default::default(),
@@ -262,14 +295,19 @@ impl Renderer {
         }
     }
 
-    /// `size`: of the finished picture, `drawn`: of the pictures on the way to it, both in pixels.
-    pub fn resize(&mut self, size: [u32; 2], drawn: [u32; 2]) {
+    /// `size`: of what one sees, in pixels. `share`: how many are drawn for each of these, along an edge.
+    pub fn resize(&mut self, size: [u32; 2], share: f64) {
         self.aspect = ratio(size);
-        let drawn = even(drawn);
-        if drawn != self.screen.size() {
-            self.screen.resize(&self.gpu, drawn);
+        let sizes = sizes(&self.gpu, size, share, self.quality.pixels);
+        if sizes != self.screen.sizes() {
+            self.screen.resize(&self.gpu, sizes);
             self.restart = true;
         }
+    }
+
+    /// Pixels of the finished picture. It fills whatever it is drawn to.
+    pub fn size(&self) -> [u32; 2] {
+        self.screen.sizes().kept
     }
 
     /// Width of the picture, compared with its height.
@@ -318,8 +356,9 @@ impl Renderer {
     pub fn add(&mut self, key: Key, mut chunk: Chunk) {
         let vertices = self.gpu.filled("stretch", BufferUsages::VERTEX, &chunk.verts);
         let count = chunk.verts.len() as u32;
+        let pieces = chunk.verts.chunks(PIECE * 4).map(box_around).collect();
         chunk.verts = Vec::new();
-        self.stretches.push(Stretch { key, chunk, z: key.begins(), vertices, count, shown: 0. });
+        self.stretches.push(Stretch { key, chunk, z: key.begins(), vertices, count, pieces, shown: 0. });
         self.heights = None;
     }
 
@@ -351,10 +390,13 @@ impl Renderer {
     pub fn render(&mut self, to: &TextureView, shot: &Shot) {
         let number = self.count;
         self.count += 1;
-        let size = self.screen.size().map(f64::from);
+        let sizes = self.screen.sizes();
+        let size = sizes.drawn.map(f64::from);
+        let fine = size[0] / f64::from(sizes.kept[0]);
         let camera = &shot.camera;
         let eye = camera.at;
-        let turn = number % 16 + 1;
+        // the more pixels there are to fill, the more places it takes
+        let turn = number % ((16. / (fine * fine)).round() as u64) + 1;
         let jitter = [halton(turn, 2) - 0.5, halton(turn, 3) - 0.5];
         let view = View::new(camera, self.aspect, [jitter[0] * 2. / size[0], jitter[1] * 2. / size[1]]);
         let (last_view, last_eye) = self.before.as_ref().map_or((view.steady, eye), |(v, e)| (v.steady, *e));
@@ -397,6 +439,8 @@ impl Renderer {
             restart: f32::from(u8::from(self.restart)),
             map: [heights.middle[0] - eye.x, heights.middle[1] - eye.z, HeightMap::SIZE, eye.y].map(|v| v as f32),
             zoom: view.zoom as f32,
+            fine: fine as f32,
+            lamps: lamps.len() as f32,
             cloud_steps: self.quality.clouds as f32,
             ..frame_of(shot, self.restart)
         };
@@ -404,7 +448,7 @@ impl Renderer {
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
         queue.write_buffer(&self.views, 0, bytemuck::cast_slice(&views));
         queue.write_buffer(&self.stretch_data, 0, bytemuck::cast_slice(&stretches));
-        queue.write_buffer(&self.lamps, 0, bytemuck::cast_slice(&lamps));
+        queue.write_buffer(self.screen.lamps(), 0, bytemuck::cast_slice(&lamps));
         let bytes: &[u8] = bytemuck::cast_slice(&instances);
         if bytes.len() as u64 > self.instances.size() {
             self.instances = self.gpu.buffer("instances", BufferUsages::VERTEX, bytes.len() as u64 * 3 / 2 / 4 * 4);
@@ -422,22 +466,15 @@ impl Renderer {
             self.screen.sky(&f, &mut encoder);
         }
         self.screen.light(&f, &mut encoder);
-        self.screen.compose(
-            &f,
-            &mut encoder,
-            |pass| {
-                pass.set_bind_group(2, &self.view_group, &[0]);
-                pass.set_vertex_buffer(1, self.instances.slice(..));
-                self.things.draw_clear(pass, &plan.things);
-                self.things.draw_clear(pass, &plan.movers);
-            },
-            |pass| {
-                if !lamps.is_empty() {
-                    pass.set_vertex_buffer(0, self.lamps.slice(..));
-                    pass.draw(0..36, 0..lamps.len() as u32);
-                }
-            },
-        );
+        if !lamps.is_empty() {
+            self.screen.find_lamps(&f, &mut encoder);
+        }
+        self.screen.compose(&f, &mut encoder, |pass| {
+            pass.set_bind_group(2, &self.view_group, &[0]);
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+            self.things.draw_clear(pass, &plan.things);
+            self.things.draw_clear(pass, &plan.movers);
+        });
         let drops = self.drops(&shot.climate.now);
         // the last drops have to be wiped away
         let rain = (drops > 0 || self.rained).then_some(drops);
@@ -463,7 +500,8 @@ impl Renderer {
         }
         if self.restart || self.heights.is_none_or(|h| (eye.z - h.drawn_at).abs() > 12.) {
             self.heights = Some(HeightMap::new(eye, ahead));
-            let near = (0..).zip(&self.stretches).filter(|(_, s)| !s.is_far()).map(|(i, _)| i).collect();
+            // roofs of glass count only here: they keep the rain out
+            let near = (0..).zip(&self.stretches).filter(|(_, s)| !s.is_far()).map(|(i, s)| (i, 0..s.count)).collect();
             plans.push(DepthPlan { view: FROM_ABOVE, stretches: near, things: Vec::new(), folk: Vec::new() });
         }
         plans
@@ -476,17 +514,16 @@ impl Renderer {
         let mut lists = Lists { things: &mut self.things, folk: self.folk.as_mut() };
         let mut stretches = Vec::new();
         for (k, s) in (0..).zip(&self.stretches).filter(|(_, s)| !s.is_far()) {
-            let [min, max] = [s.chunk.min, s.chunk.max].map(|p| place(p, s.z, Vec3::ZERO));
-            if !map.reaches_box(min, max) {
+            if !map.reaches_box(s.bounds(Vec3::ZERO)) {
                 continue;
             }
-            stretches.push(k);
+            stretches.extend(s.casters(&map).into_iter().map(|part| (k, part)));
             for p in &s.chunk.props {
                 let kind = p.kind as usize;
                 let at = place(p.at, s.z, eye);
                 let model = &lists.things.models[kind];
                 if model.shade > i && map.reaches_ball(eye, at, model.radius * f64::from(p.size)) {
-                    lists.things.put(kind, at.length() * far, Detail::AtMost(i.min(2)), 1., &thing(p, at));
+                    lists.things.put(kind, at.length() * far, Detail::Shadow(i.min(2)), 1., &thing(p, at));
                 }
             }
             if i < 2 {
@@ -497,7 +534,7 @@ impl Renderer {
                             p.who as usize,
                             p.items,
                             at.length() * far,
-                            Detail::AtMost(i + 1),
+                            Detail::Shadow(i + 1),
                             1.,
                             &someone(p, at),
                         );
@@ -511,12 +548,12 @@ impl Renderer {
                 Some(kind) => {
                     let model = &lists.things.models[kind];
                     if model.shade > i && map.reaches_ball(eye, at, model.radius) {
-                        lists.things.put(kind, at.length() * far, Detail::AtMost(i.min(1)), 1., m.instance());
+                        lists.things.put(kind, at.length() * far, Detail::Shadow(i.min(1)), 1., m.instance());
                     }
                 }
                 None => {
                     if i < 2 && map.reaches_ball(eye, at, 2.) {
-                        lists.figure(m.who(), m.items(), at.length() * far, Detail::AtMost(i + 1), 1., m.instance());
+                        lists.figure(m.who(), m.items(), at.length() * far, Detail::Shadow(i + 1), 1., m.instance());
                     }
                 }
             }
@@ -626,8 +663,7 @@ impl Renderer {
         self.bind(pass, plan.view);
         let shadows = &self.solids.shadows;
         pass.set_pipeline(if from_above { &self.solids.heights } else { &shadows.city });
-        // roofs of glass count only for the map of heights: they keep the rain out
-        self.draw_stretches(pass, plan.stretches.iter().copied(), from_above);
+        self.draw_stretches(pass, plan.stretches.iter().cloned());
         pass.set_vertex_buffer(1, self.instances.slice(..));
         if !plan.things.is_empty() {
             pass.set_pipeline(&shadows.things);
@@ -645,11 +681,11 @@ impl Renderer {
         if self.quality.depth_first {
             pass.set_pipeline(&self.solids.city_first);
             // those that are still appearing have holes
-            let whole = plan.stretches.iter().copied().filter(|&i| self.stretches[i as usize].shown >= 1.);
-            self.draw_stretches(pass, whole, false);
+            let whole = plan.stretches.iter().filter(|&&i| self.stretches[i as usize].shown >= 1.);
+            self.draw_stretches(pass, whole.map(|&i| self.solid_faces(i)));
         }
         pass.set_pipeline(&self.solids.city);
-        self.draw_stretches(pass, plan.stretches.iter().copied(), false);
+        self.draw_stretches(pass, plan.stretches.iter().map(|&i| self.solid_faces(i)));
 
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_pipeline(&self.solids.things);
@@ -673,16 +709,20 @@ impl Renderer {
         pass.set_bind_group(2, &self.view_group, &[view as u32 * VIEW_SLOT as u32]);
     }
 
-    fn draw_stretches(&self, pass: &mut RenderPass, which: impl Iterator<Item = u32>, with_roofs: bool) {
+    /// All of a stretch but its leaves and roof glass.
+    fn solid_faces(&self, i: u32) -> Part {
+        (i, 0..self.stretches[i as usize].chunk.solid)
+    }
+
+    fn draw_stretches(&self, pass: &mut RenderPass, parts: impl Iterator<Item = Part>) {
         pass.set_index_buffer(self.quads.slice(..), IndexFormat::Uint32);
         pass.set_vertex_buffer(1, self.stretch_data.slice(..));
-        for i in which {
-            let s = &self.stretches[i as usize];
-            let corners = if with_roofs { s.count } else { s.chunk.solid };
-            if corners > 0 {
-                pass.set_vertex_buffer(0, s.vertices.slice(..));
-                pass.draw_indexed(0..corners / 4 * 6, 0, i..i + 1);
+        let mut bound = None;
+        for (i, corners) in parts.filter(|(_, corners)| !corners.is_empty()) {
+            if bound.replace(i) != Some(i) {
+                pass.set_vertex_buffer(0, self.stretches[i as usize].vertices.slice(..));
             }
+            pass.draw_indexed(corners.start / 4 * 6..corners.end / 4 * 6, 0, i..i + 1);
         }
     }
 }
@@ -837,9 +877,17 @@ fn ratio(size: [u32; 2]) -> f64 {
     f64::from(size[0].max(1)) / f64::from(size[1].max(1))
 }
 
-/// Pictures have even sizes, as some are half as large.
-fn even(size: [u32; 2]) -> [u32; 2] {
-    size.map(|v| (v & !1).max(16))
+/// How large the pictures of a frame are. `size` and `share`: see `Renderer::resize`. `most`: pixels that the finished picture may
+/// have.
+fn sizes(gpu: &Gpu, size: [u32; 2], share: f64, most: f64) -> Sizes {
+    let widest = f64::from(gpu.device.limits().max_texture_dimension_2d);
+    let [w, h] = size.map(|v| f64::from(v.max(1)));
+    let largest = (most / (w * h)).sqrt().min(widest / w.max(h)).min(1.);
+    let share = share.min(largest);
+    // an even number of rows and columns, as some pictures are half as large
+    let of = |share: f64| [w, h].map(|v| ((v * share) as u32 & !1).max(16));
+    // with more than four pixels to fill for each one that is drawn, it would take too long
+    Sizes { drawn: of(share), kept: of(largest.min(share * 2.)) }
 }
 
 /// Numbers from 0 to 1 that fill the space between evenly.

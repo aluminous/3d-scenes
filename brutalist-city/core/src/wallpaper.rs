@@ -54,10 +54,10 @@ pub struct Wallpaper {
     tilt: [f64; 2],
 }
 
-/// How much work goes into a picture, and the most pixels that it has.
+/// How much work goes into a picture, and how many pixels of it are drawn at most. Earlier frames fill the rest.
 fn effort(quality: u32) -> (Quality, f64) {
     match quality {
-        0 => (Quality::LOW, 0.35e6),
+        0 => (Quality { pixels: 1.4e6, ..Quality::LOW }, 0.35e6),
         1 => (Quality { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..Quality::LOW }, 0.65e6),
         _ => (Quality { depth_first: false, ..Quality::HIGH }, 1.2e6),
     }
@@ -73,7 +73,7 @@ impl Wallpaper {
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
         let gpu = Gpu { device, queue, timer: None, readable: false };
         // the size does not matter yet
-        let mut renderer = Renderer::new(gpu, format, effort(quality).0, [16, 16], [16, 16]);
+        let mut renderer = Renderer::new(gpu, format, effort(quality).0, [16, 16]);
         renderer.add_folk(&body::crowd());
         let mut scene = Scene::new(renderer);
         scene.hour_runs = false;
@@ -93,13 +93,9 @@ impl Wallpaper {
             self.quality = quality;
             self.scene.set_quality(effort);
         }
-        let widest = f64::from(self.scene.renderer.gpu.device.limits().max_texture_dimension_2d);
-        let [w, h] = [width, height].map(|n| f64::from(n.max(1)));
-        let scale = (most / (w * h)).sqrt().min(widest / w.max(h)).min(1.);
-        // a number of rows and columns that can be halved
-        let size = [w, h].map(|n| ((n * scale / 2.).round() * 2.).max(16.) as u32);
-        self.scene.renderer.resize(size, size);
-        size.into()
+        let share = (most / (f64::from(width) * f64::from(height)).max(1.)).sqrt().min(1.);
+        self.scene.renderer.resize([width, height], share);
+        self.scene.renderer.size().into()
     }
 
     /// Draws one frame.

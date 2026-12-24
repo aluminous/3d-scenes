@@ -8,6 +8,12 @@ use super::shadows::HeightMap;
 use super::solid::{CORNER, INSTANCE};
 use wgpu::*;
 
+/// Lamps that can be lit at a time, those of cars among them.
+pub const MOST_LAMPS: usize = 400;
+/// Pixels across a tile of the picture, which has a bit for each lamp: see shaders/lamp.wgsl.
+const TILE: u32 = 32;
+const TILE_BYTES: u64 = MOST_LAMPS.div_ceil(32) as u64 * 4;
+
 /// Whatever a pass may read. Each has the same number in all shaders, see shaders/screen.wgsl.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -32,6 +38,9 @@ enum Slot {
     Exposure,
     Rain,
     Measured,
+    Lamps,
+    LampsOfTiles,
+    FoundLamps,
 }
 use Slot::*;
 
@@ -41,6 +50,8 @@ impl Slot {
             Depth | Heights => Holds::Depth,
             Shadows => Holds::DepthLayers,
             InLight => Holds::Compare,
+            Lamps | LampsOfTiles => Holds::List,
+            FoundLamps => Holds::Fill,
             _ => Holds::Texture,
         }
     }
@@ -52,6 +63,16 @@ struct Pass {
     pipeline: RenderPipeline,
     layout: BindGroupLayout,
     slots: &'static [Slot],
+}
+
+/// Finds the lamps that matter to each tile of the picture.
+struct Finder {
+    pipeline: ComputePipeline,
+    layout: BindGroupLayout,
+}
+
+impl Finder {
+    const SLOTS: &[Slot] = &[Depth, Lamps, FoundLamps];
 }
 
 /// A pass that is ready to run: what it reads and where it writes, in even and in odd frames.
@@ -86,11 +107,21 @@ struct Fixed {
     panorama_sizes: Vec<ShrinkStep>,
     irradiance: TextureView,
     exposure: [TextureView; 2],
+    lamps: Buffer,
 }
 
-/// Pictures as large as the one on the screen, or half as large.
+/// How large the pictures of a frame are, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sizes {
+    /// Everything up to the light and the fog.
+    pub drawn: [u32; 2],
+    /// What is put together out of several frames, and all that comes after it. Never smaller.
+    pub kept: [u32; 2],
+}
+
+/// Pictures whose size depends on that of the screen: as many pixels as are drawn or half as many, except for the last ones.
 struct Sized {
-    size: [u32; 2],
+    sizes: Sizes,
     color: TextureView,
     shape: TextureView,
     glow: TextureView,
@@ -108,6 +139,9 @@ struct Sized {
     history: [TextureView; 2],
     rain: TextureView,
     bloom: Vec<TextureView>,
+    /// Which lamps matter to which tile of the picture, and how many tiles there are.
+    lamps_of_tiles: Buffer,
+    tiles: [u32; 2],
 }
 
 /// All that is needed for the passes over the whole picture.
@@ -125,10 +159,11 @@ struct Chain {
     irradiance: Step,
     /// Up to the light on everything and the fog.
     light: Vec<Step>,
-    /// Fog, clear glass and lamps, which share a pass.
+    /// Which lamps matter where.
+    lamps: BindGroup,
+    /// Fog and clear glass, which share a pass.
     fog: [BindGroup; 2],
     panes: [BindGroup; 2],
-    lamps: [BindGroup; 2],
     steady: Step,
     rain: [BindGroup; 2],
     /// Glow and exposure.
@@ -145,9 +180,9 @@ struct Passes {
     clouds: Pass,
     light: Pass,
     fog: Pass,
+    lamps: Finder,
     lay_fog: Pass,
     pane: Pass,
-    lamp: Pass,
     steady: Pass,
     rain: Pass,
     shrink_first: Pass,
@@ -166,10 +201,11 @@ pub struct Layouts<'a> {
 
 impl Passes {
     fn new(gpu: &Gpu, layouts: &Layouts, format: TextureFormat) -> Self {
-        let layout = |label, slots: &[Slot]| {
+        let layout_for = |stage, label, slots: &[Slot]| {
             let kinds: Vec<_> = slots.iter().map(|s| (*s as u32, s.kind())).collect();
-            gpu.layout(label, ShaderStages::FRAGMENT, &kinds)
+            gpu.layout(label, stage, &kinds)
         };
+        let layout = |label, slots: &[Slot]| layout_for(ShaderStages::FRAGMENT, label, slots);
         let full = |label, module: &ShaderModule, entry, to: ColorTargetState, slots: &'static [Slot]| {
             let layout = layout(label, slots);
             let look = Look::new(label, module, "full", Some(entry));
@@ -182,35 +218,26 @@ impl Passes {
 
         let around = gpu.module("around", wgsl!("common" "frame" "full" "screen" "around" "sky" "panorama"));
         let occlusion = gpu.module("occlusion", wgsl!("common" "frame" "full" "screen" "occlusion"));
-        let fog =
-            gpu.module("fog", wgsl!("common" "frame" "full" "screen" "sky" "shadow" "height" "fog_density" "fog"));
+        let fog = gpu.module(
+            "fog",
+            wgsl!("common" "frame" "full" "screen" "sky" "shadow" "height" "fog_density" "lamp" "lamp_light" "fog"),
+        );
         let bloom = gpu.module("bloom", wgsl!("common" "frame" "full" "screen" "bloom"));
 
-        // fog, clear glass and lamps go into the same picture in one pass, so all three have to know about its depth
+        // fog and clear glass go into the same picture in one pass, so both have to know about its depth
         let on_top = |look: Look| gpu.pipeline(&Look { depth: Some(false), ..look });
         let lay_fog = {
-            let slots: &[Slot] = &[Depth, Picture, Fog];
+            let slots: &[Slot] = &[Depth, Color, Shape, Picture, Fog, Lamps, LampsOfTiles];
             let layout = layout("lay fog", slots);
             let look = Look::new("lay fog", &fog, "full", Some("lay_fog"));
             let look = Look { layouts: &[layouts.base, &layout], targets: std::slice::from_ref(&light), ..look };
             let pipeline = on_top(Look { depth_compare: CompareFunction::Always, ..look });
             Pass { label: "lay fog", pipeline, layout, slots }
         };
-        let lamp = {
-            let slots: &[Slot] = &[Depth, Color, Shape];
-            let layout = layout("lamps", slots);
-            let module = gpu.module("lamps", wgsl!("common" "frame" "full" "screen" "fog_density" "lamp"));
-            let attributes = &vertex_attr_array![0 => Float32x4, 1 => Float32x4];
-            let boxes = VertexBufferLayout { array_stride: 32, step_mode: VertexStepMode::Instance, attributes };
-            let pipeline = on_top(Look {
-                layouts: &[layouts.base, &layout],
-                buffers: &[boxes],
-                targets: &[target(LIGHT, Some(ADD))],
-                depth_compare: CompareFunction::Always,
-                cull: Some(Face::Front), // the far side of a box is there also when the camera is inside
-                ..Look::new("lamps", &module, "lamp_box", Some("paint_lamp"))
-            });
-            Pass { label: "lamps", pipeline, layout, slots }
+        let lamps = {
+            let layout = layout_for(ShaderStages::COMPUTE, "lamps", Finder::SLOTS);
+            let module = gpu.module("lamps", wgsl!("common" "frame" "screen" "lamp" "lamp_tiles"));
+            Finder { pipeline: gpu.worker("lamps", &module, "find_lamps", &[layouts.base, &layout]), layout }
         };
         let pane = {
             let slots: &[Slot] = &[SkyTable, Panorama, Irradiance, Shadows, InLight, Heights];
@@ -262,9 +289,9 @@ impl Passes {
                 ],
             ),
             fog: full("fog", &fog, "paint_fog", light.clone(), &[Depth, SkyTable, Shadows, InLight, Heights]),
+            lamps,
             lay_fog,
             pane,
-            lamp,
             steady: one(
                 "steady",
                 wgsl!("common" "frame" "full" "screen" "steady"),
@@ -312,25 +339,34 @@ impl Fixed {
             panorama: view(panorama),
             irradiance: light("irradiance", 32, 16),
             exposure: std::array::from_fn(|_| light("exposure", 1, 1)),
+            lamps: gpu.buffer("lamps", BufferUsages::STORAGE, MOST_LAMPS as u64 * 32),
         }
     }
 }
 
 impl Sized {
-    fn new(gpu: &Gpu, [w, h]: [u32; 2]) -> Self {
+    fn new(gpu: &Gpu, sizes: Sizes) -> Self {
+        let ([w, h], kept) = (sizes.drawn, sizes.kept);
         let canvas = |label, [w, h]: [u32; 2], format| {
             gpu.canvas(label, [w.max(1), h.max(1), 1], format, 1).create_view(&Default::default())
         };
         let whole = |label| canvas(label, [w, h], LIGHT);
         let half = |label| canvas(label, [w / 2, h / 2], LIGHT);
         let mut bloom = Vec::new();
-        let mut size = [w / 2, h / 2];
+        let mut size = kept.map(|v| v / 2);
         while bloom.is_empty() || (bloom.len() < 6 && size[1] > 6) {
             bloom.push(canvas("bloom", size, LIGHT));
             size = size.map(|v| v / 2);
         }
+        let tiles = [w, h].map(|v| v.div_ceil(TILE));
         Self {
-            size: [w, h],
+            sizes,
+            tiles,
+            lamps_of_tiles: gpu.buffer(
+                "lamps of tiles",
+                BufferUsages::STORAGE,
+                u64::from(tiles[0] * tiles[1]) * TILE_BYTES,
+            ),
             color: canvas("color", [w, h], BYTES),
             shape: whole("shape"),
             glow: whole("glow"),
@@ -342,7 +378,7 @@ impl Sized {
             fog: half("fog"),
             lit: whole("lit"),
             composed: whole("composed"),
-            history: [whole("history"), whole("history")],
+            history: std::array::from_fn(|_| canvas("history", kept, LIGHT)),
             rain: whole("rain"),
             bloom,
         }
@@ -358,45 +394,48 @@ impl Sized {
         for view in once.into_iter().chain(more).chain(&self.history).chain(&self.bloom) {
             view.texture().destroy();
         }
+        self.lamps_of_tiles.destroy();
     }
 }
 
 impl Chain {
-    fn new(gpu: &Gpu, p: &Passes, f: &Fixed, size: [u32; 2]) -> Self {
-        let sized = Sized::new(gpu, size);
+    fn new(gpu: &Gpu, p: &Passes, f: &Fixed, sizes: Sizes) -> Self {
+        let sized = Sized::new(gpu, sizes);
         let s = &sized;
         // `odd` frames read what even ones have written, and the other way round
-        let bind = |pass: &Pass, picture: [&TextureView; 2]| -> [BindGroup; 2] {
-            [0, 1].map(|odd| {
-                let view = |slot| match slot {
-                    Depth => &s.depth,
-                    Color => &s.color,
-                    Shape => &s.shape,
-                    Glow => &s.glow,
-                    Motion => &s.motion,
-                    Occlusion => &s.occlusion,
-                    Clouds => &s.clouds,
-                    SkyTable => &f.sky_table,
-                    Panorama => &f.panorama,
-                    Irradiance => &f.irradiance,
-                    Shadows | InLight => &f.shadows,
-                    Heights => &f.heights,
-                    Picture => picture[odd],
-                    History => &s.history[odd],
-                    Fog => &s.fog,
-                    Bloom => &s.bloom[0],
-                    Exposure => &f.exposure[odd],
-                    Rain => &s.rain,
-                    Measured => &f.exposure[1 - odd],
-                };
-                let resource = |slot| match slot {
-                    InLight => BindingResource::Sampler(&f.in_light),
-                    _ => BindingResource::TextureView(view(slot)),
-                };
-                let resources: Vec<_> = pass.slots.iter().map(|&slot| (slot as u32, resource(slot))).collect();
-                gpu.bind(pass.label, &pass.layout, &resources)
-            })
-        };
+        let bind_slots =
+            |label, layout: &BindGroupLayout, slots: &[Slot], picture: [&TextureView; 2]| -> [BindGroup; 2] {
+                [0, 1].map(|odd| {
+                    let view = BindingResource::TextureView;
+                    let resource = |slot| match slot {
+                        Depth => view(&s.depth),
+                        Color => view(&s.color),
+                        Shape => view(&s.shape),
+                        Glow => view(&s.glow),
+                        Motion => view(&s.motion),
+                        Occlusion => view(&s.occlusion),
+                        Clouds => view(&s.clouds),
+                        SkyTable => view(&f.sky_table),
+                        Panorama => view(&f.panorama),
+                        Irradiance => view(&f.irradiance),
+                        Shadows => view(&f.shadows),
+                        InLight => BindingResource::Sampler(&f.in_light),
+                        Heights => view(&f.heights),
+                        Picture => view(picture[odd]),
+                        History => view(&s.history[odd]),
+                        Fog => view(&s.fog),
+                        Bloom => view(&s.bloom[0]),
+                        Exposure => view(&f.exposure[odd]),
+                        Rain => view(&s.rain),
+                        Measured => view(&f.exposure[1 - odd]),
+                        Lamps => f.lamps.as_entire_binding(),
+                        LampsOfTiles | FoundLamps => s.lamps_of_tiles.as_entire_binding(),
+                    };
+                    let resources: Vec<_> = slots.iter().map(|&slot| (slot as u32, resource(slot))).collect();
+                    gpu.bind(label, layout, &resources)
+                })
+            };
+        let bind = |pass: &Pass, picture: [&TextureView; 2]| bind_slots(pass.label, &pass.layout, pass.slots, picture);
         let step = |pass: &Pass, picture: [&TextureView; 2], to: [&TextureView; 2]| Step {
             label: pass.label,
             pipeline: pass.pipeline.clone(),
@@ -426,9 +465,9 @@ impl Chain {
                 simple(&p.light, &s.lit),
                 simple(&p.fog, &s.fog),
             ],
+            lamps: bind_slots("lamps", &p.lamps.layout, Finder::SLOTS, none)[0].clone(),
             fog: bind(&p.lay_fog, [&s.lit; 2]),
             panes: bind(&p.pane, none),
-            lamps: bind(&p.lamp, none),
             steady: step(&p.steady, [&s.composed; 2], done),
             rain: bind(&p.rain, none),
             glow,
@@ -448,27 +487,27 @@ pub struct Context<'a> {
 }
 
 impl Screen {
-    pub fn new(gpu: &Gpu, layouts: &Layouts, format: TextureFormat, shadow_texels: u32, size: [u32; 2]) -> Self {
+    pub fn new(gpu: &Gpu, layouts: &Layouts, format: TextureFormat, shadow_texels: u32, sizes: Sizes) -> Self {
         let passes = Passes::new(gpu, layouts, format);
         let fixed = Fixed::new(gpu, &passes.shrink, shadow_texels);
-        let chain = Chain::new(gpu, &passes, &fixed, size);
+        let chain = Chain::new(gpu, &passes, &fixed, sizes);
         Self { passes, fixed, chain }
     }
 
     /// Pictures of another size from now on.
-    pub fn resize(&mut self, gpu: &Gpu, size: [u32; 2]) {
+    pub fn resize(&mut self, gpu: &Gpu, sizes: Sizes) {
         self.chain.sized.destroy();
-        self.chain = Chain::new(gpu, &self.passes, &self.fixed, size);
+        self.chain = Chain::new(gpu, &self.passes, &self.fixed, sizes);
     }
 
     /// Shadow maps of another size from now on.
     pub fn resize_shadows(&mut self, gpu: &Gpu, texels: u32) {
         self.fixed = Fixed::new(gpu, &self.passes.shrink, texels);
-        self.resize(gpu, self.size());
+        self.resize(gpu, self.sizes());
     }
 
-    pub fn size(&self) -> [u32; 2] {
-        self.chain.sized.size
+    pub fn sizes(&self) -> Sizes {
+        self.chain.sized.sizes
     }
 
     /// All pictures, for tests. `odd`: whether the next frame is an odd one.
@@ -530,14 +569,23 @@ impl Screen {
         }
     }
 
-    /// Lays the fog over the city, then clear glass and lamps, which `panes` and `lamps` draw.
-    pub fn compose(
-        &self,
-        f: &Context,
-        encoder: &mut CommandEncoder,
-        panes: impl FnOnce(&mut RenderPass),
-        lamps: impl FnOnce(&mut RenderPass),
-    ) {
+    /// Where the lamps have to be written, `Lamp` in shaders/lamp.wgsl.
+    pub fn lamps(&self) -> &Buffer {
+        &self.fixed.lamps
+    }
+
+    /// Finds out which lamps matter where. Not needed if there are none.
+    pub fn find_lamps(&self, f: &Context, encoder: &mut CommandEncoder) {
+        let mut pass = f.gpu.work(encoder, "lamps");
+        pass.set_pipeline(&self.passes.lamps.pipeline);
+        pass.set_bind_group(0, f.base, &[]);
+        pass.set_bind_group(1, &self.chain.lamps, &[]);
+        let [across, up] = self.chain.sized.tiles;
+        pass.dispatch_workgroups(across, up, 1);
+    }
+
+    /// Lays the fog over the city and adds the lamps, then clear glass, which `panes` draws.
+    pub fn compose(&self, f: &Context, encoder: &mut CommandEncoder, panes: impl FnOnce(&mut RenderPass)) {
         let s = &self.chain.sized;
         let pass = &mut f.gpu.draw(encoder, "compose", &[paint(&s.composed, false)], depths_as_they_are(&s.depth));
         pass.set_bind_group(0, f.base, &[]);
@@ -547,9 +595,6 @@ impl Screen {
         pass.set_pipeline(&self.passes.pane.pipeline);
         pass.set_bind_group(1, &self.chain.panes[f.odd], &[]);
         panes(pass);
-        pass.set_pipeline(&self.passes.lamp.pipeline);
-        pass.set_bind_group(1, &self.chain.lamps[f.odd], &[]);
-        lamps(pass);
     }
 
     /// From there to the finished picture: earlier frames, rain, glow, exposure, print. `rain`: how many drops or flakes, or none

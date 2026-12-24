@@ -50,7 +50,7 @@ impl Pose {
 
     /// Takes the scene there. What is still missing of the city has to be added before the first frame.
     pub fn take(&self, scene: &mut Scene) {
-        scene.renderer.resize(self.size, self.size);
+        scene.renderer.resize(self.size, 1.);
         scene.begin_again();
         scene.z = self.z;
         scene.hour = self.hour;
