@@ -20,6 +20,8 @@ pub trait Core: Sized {
     fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> impl std::future::Future<Output = Self>;
     fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32);
     fn frame(&mut self, target: &TextureView, input: &Input);
+    /// For how many seconds each picture may stay on screen before the next is drawn. Longer saves power.
+    fn lasts(_: &Input) -> f32 { 0.0 }
 }
 
 // Every Android phone offers this one, and it needs no conversion of colors that are already display values.
@@ -35,6 +37,8 @@ pub struct Stage<C: Core> {
     /// What the core was made for or last told, and what the app wants.
     quality: u32,
     asked: u32,
+    /// Seconds since the picture on screen was drawn. None: there is none yet.
+    shown: Option<f32>,
     device: Device,
     queue: Queue,
     adapter: Adapter,
@@ -82,7 +86,7 @@ impl<C: Core> Stage<C> {
         // Left alone, wgpu ends the app at the first late error, such as no memory left. Making the scene again gives it another chance.
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
-        Some(Stage { core: None, target: None, quality: 0, asked: 0, device, queue, adapter, instance, lost })
+        Some(Stage { core: None, target: None, quality: 0, asked: 0, shown: None, device, queue, adapter, instance, lost })
     }
 
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
@@ -145,6 +149,7 @@ impl<C: Core> Stage<C> {
         let (w, h) = (w.clamp(1, width.max(1)), h.clamp(1, height.max(1))); // smaller is fine: the display stretches it for free
         if !C::FIXED_QUALITY { self.quality = quality; }
         self.asked = quality;
+        self.shown = None;
         self.target = self.target(window, w, h);
         self.target.is_some()
     }
@@ -158,6 +163,13 @@ impl<C: Core> Stage<C> {
         if self.lost.load(Ordering::Relaxed) { return LOST; }
         if self.asked != self.quality { return RENEW; }
         let (Some(core), Some(target)) = (&mut self.core, &self.target) else { return SKIPPED };
+        // dt is 0 on the first frame after being hidden, which is always drawn
+        let since = self.shown.take().filter(|_| input.dt > 0.0).map(|s| s + input.dt);
+        if since.is_some_and(|s| s < C::lasts(input)) {
+            self.shown = since;
+            return SKIPPED;
+        }
+        let input = &Input { dt: since.unwrap_or(input.dt), ..*input };
         match target {
             Target::Hidden(t) => core.frame(&t.create_view(&Default::default()), input),
             Target::Window(s, config, window) => match s.get_current_texture() {
@@ -174,6 +186,7 @@ impl<C: Core> Stage<C> {
         }
         if self.lost.load(Ordering::Relaxed) { return LOST; }
         let _ = self.device.poll(PollType::Poll);
+        self.shown = Some(0.0);
         DRAWN
     }
 

@@ -8,9 +8,9 @@ For every scene: a Rust core with the three calls of `INTERFACE.md`, `wallpaper/
 |---|---|---|---|
 | archipelago | **in the app** | code on main | Nothing. Settings: squalls, clouds, islands. `page` and `tilt` turn the view. |
 | cube-of-sea | **in the app** | code on main | Its session still compares three of the cubes with the original and measures speed. Settings: cube, waves, stirring with a finger. `down` drives the water, `touch` stirs it, lifts the yacht, pokes animals and turns the view. |
-| unfinished-city | engine and shaders done, the rest under way | code on main | Something has to turn the sheets by itself, as there are no buttons. The title and notes are page furniture and stay out. `page` shifts the view. Settings: night (or follow `hour`), flip-book. Redraws can wait between flip-book steps, which saves power. |
+| unfinished-city | **in the app** | code on main | The sheets turn by themselves, or one stays. `page` turns the head. `hour` can turn the page black at night. The flip-book draws about 11 pictures a second, which saves power (`lasts` in its adapter). The title and notes are page furniture and stay out. A wish for its own folder: with one sheet kept, its clock (`Stage::world`) only grows, so it should wrap. |
 | six-forests | not started | not pushed | About 23 MB of textures: the largest part of the app unless they shrink. Settings: which forest. |
-| brutalist-city | not started | not pushed | `page` shifts the view, if it suits. |
+| brutalist-city | port begun | its progress note | `page` shifts the view, if it suits. |
 | tabletop-city | not started | not pushed | `page` or `tilt` shifts the view, if it suits. |
 | windy-hill | world and renderer done, speed and inputs to go | its progress note | Settings: wind, place. |
 | tropical-seaside | Rust and wgpu from the start, still being built | not pushed | A way to look without walking: a slow camera path, or fixed views as a setting. |
