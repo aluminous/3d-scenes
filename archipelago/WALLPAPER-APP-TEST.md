@@ -2,7 +2,7 @@
 
 Results for `wallpaper-app/`, whose files stay untouched here. Emulator: Android 14, x86_64, no hardware speed-up, drawn by a software renderer. So it shows whether things work, not how fast they are.
 
-Version tried: 1dda70c (six scenes), and before it 9aff797, 3746424 and c659e38.
+Version tried: 8a5fd80 (six scenes), and before it 1dda70c, 9aff797, 3746424 and c659e38. All seven checks were done on 1dda70c; on 8a5fd80 the settings in landscape, the cube of sea, the overgrown yard and setting the cube as wallpaper.
 
 | | Check | Result |
 |---|---|---|
@@ -16,11 +16,11 @@ Version tried: 1dda70c (six scenes), and before it 9aff797, 3746424 and c659e38.
 
 Installing a new version over the old one also keeps the wallpaper: it came back by itself.
 
-The scene pages of the unfinished city and the windy hill draw too, after about a minute of loading on this slow renderer. Between the loading color and the first picture the page is black for a while. That comes from the emulator: its log says it gives up waiting for the first, very slow picture and shows it unfinished.
+All six scenes draw on their pages, the heavier ones after a minute or more of loading on this slow renderer. The test scene, the archipelago and the cube of sea were also set as wallpaper. Between the loading color and the first picture a page can be black for a while. That comes from the emulator: its log says it gives up waiting for the first, very slow picture and shows it unfinished.
 
 ## Findings
 
-- **Settings panel in landscape, small.** The panel is at most 480 dp wide and centred, so it is already clear of the camera cutout, but `Ui.inset` still adds the cutout's width inside it. With the emulator's wide cutout the settings end up squeezed and off centre (content from 336 to 592 in a panel from 180 to 660). Insets on the panel's parent instead of on the panel would fix it.
+- Settings panel in landscape: it was squeezed and off centre beside a camera cutout. Fixed in 0c0060e and looked at again: right.
 - From reading the code: all five are fixed in 8c068cd (polling a lost device, late graphics errors, a lost surface, releasing a null window, and `CARGO_TARGET_DIR` in `build.py`).
 
 ## The emulator stops with an error now and then
@@ -29,8 +29,8 @@ Four times the emulator itself ended with `FATAL | Failed to unbox VkDeviceMemor
 
 It looks like a fault in the emulator's graphics driver, set off by `MemoryHints::MemoryUsage`, which makes wgpu take many small blocks of graphics memory:
 
-- All four were with that setting. With `MemoryHints::Performance` (changed only in a scratch copy) the same steps and all the checks above got through without one.
+- All four were with that setting. With `MemoryHints::Performance` (first tried in a scratch copy) the same steps and all the checks above got through without one.
 - The app showed no error, no crash and no lost device before it.
 - The same open, draw and close, two copies side by side, gives no complaint from the Vulkan validation layers on a computer.
 
-`MemoryUsage` takes less memory, so it is right to keep for phones. Worth watching for on a real phone when a wallpaper is set.
+Since 0c0060e the app asks for large blocks on a software renderer. With that version, as it is, the same steps went through without a stop. Phones keep the small blocks, which take less memory: worth watching for on a real phone when a wallpaper is set.
