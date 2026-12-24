@@ -263,8 +263,8 @@ pub fn tent(t: &Terrain, at: Vec2, facing: f32) -> Tent {
         pole(w, (q - lean * 0.10 - Vec3::Y * 0.16).extend(0.014), (q + lean * 0.05 + Vec3::Y * 0.13).extend(0.012), mat::DRIFT, 0.004, 3)
     };
     for (a, b, sag) in [
-        (front + out * 0.30, place(vec3(0.75, 0.05, 4.1)), 0.05),
-        (front + out * 0.30, place(vec3(-1.15, 0.05, 3.9)), 0.05),
+        (front + out * 0.30, place(vec3(0.20, 0.05, 3.6)), 0.05), // well clear of the fire
+        (front + out * 0.30, place(vec3(-1.35, 0.05, 3.7)), 0.05),
         (back - out * 0.25, place(vec3(0.3, 0.05, -3.7)), 0.05),
         (p[id(NU - 1, NV - 1)], place(vec3(3.55, 0.05, 3.0)), 0.02),
         (p[id(NU - 1, 2 * NV / 3)], place(vec3(3.0, 0.05, 0.85)), 0.02),

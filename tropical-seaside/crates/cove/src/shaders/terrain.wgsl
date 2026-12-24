@@ -94,10 +94,12 @@ fn mark(p: vec2f) -> vec3f {
   let l1 = textureSample(t_mat, s_aniso, p.zx / 1.7 + 0.2, D_LITTER);
   var litter = mix(vec3f(0.165, 0.105, 0.058), vec3f(0.33, 0.20, 0.095), l0.a);
   litter = mix(litter, vec3f(0.40, 0.29, 0.15), smoothstep(0.72, 0.95, l0.a) * 0.8);
-  litter = mix(litter, vec3f(0.11, 0.17, 0.045), smoothstep(0.52, 0.72, noise.r * 0.6 + noise2.r * 0.5) * 0.75);
+  // where the floor thins out towards the sand fewer leaves lie there, each of them whole
+  let thick = smoothstep(0.28, 0.66, cov.r + (noise2.b - 0.5) * 0.35);
+  let earth = smoothstep(0.50, 0.90, thick);
+  let soil = max(smoothstep(0.0, 0.06, l0.a - mix(1.04, 0.18, thick)), earth);
+  litter = mix(litter, vec3f(0.11, 0.17, 0.045), smoothstep(0.52, 0.72, noise.r * 0.6 + noise2.r * 0.5) * 0.75 * earth);
   litter *= 0.55 + 0.75 * l0.b;
-  let edge = cov.r + (l0.b - 0.5) * 0.5 + (noise2.b - 0.5) * 0.35;
-  let soil = smoothstep(0.34, 0.60, edge);
   // the high-water mark: weed, twigs and scraps in a broken line, with an older, fainter one above
   let wander = (noise.r - 0.5) * 0.30 + (noise2.b - 0.5) * 0.10;
   let line = max(smoothstep(0.085, 0.0, abs(p.y - 0.66 - wander)), 0.7 * smoothstep(0.07, 0.0, abs(p.y - 0.98 - wander * 0.8)));
