@@ -42,7 +42,7 @@ fn billboard(p: vec3f, size: f32, vi: u32) -> vec4f {
   let cov = min(sq(size / px), 1.0); // keep energy when clamped to a pixel
   let edge = smoothstep(0.35, 1.0, z) * (1.0 - smoothstep(6.5, 9.5, z));
   let tw = 0.55 + 0.45 * sin(t * (1.5 + 3.0 * h.x) + k);
-  o.col = (F.sun_col.rgb * s * ph + gi_mean(p) * 0.25) * edge * tw * mix(cov, sqrt(cov), 0.5) * 0.85 * (1.0 - F.env.y);
+  o.col = (F.sun_col.rgb * s * ph + gi_mean(gi_place(p, box_of(p))) * 0.25) * edge * tw * mix(cov, sqrt(cov), 0.5) * 0.85 * (1.0 - F.env.y);
   if (p.y < 0.05) { o.col = vec3f(0.0); }
   return o;
 }
@@ -93,7 +93,7 @@ struct Ro { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1)
   o.z = o.clip.w;
   o.uv = c;
   o.a = step(hash11(k * 3.77 + 1.0), F.env.y) * smoothstep(0.5, 1.5, z0) * mix(0.10, 0.30, min(0.0013 / w, 1.0)) * (0.6 + 0.8 * h.z);
-  if (dry(p)) { o.a = 0.0; }
+  if (box_of(p) >= 0) { o.a = 0.0; }
   if (o.a <= 0.0) { o.clip = vec4f(2.0, 2.0, 0.0, 1.0); }
   return o;
 }
@@ -117,7 +117,7 @@ struct Ro { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1)
   o.z = o.clip.w - 0.05;
   o.uv = c;
   o.a = step(hash11(k * 2.3), F.env.y) * (1.0 - a) * 0.42 * smoothstep(0.8, 1.6, o.z) * (1.0 - smoothstep(7.0, 11.0, o.z));
-  if (dry(p) || F.cam.y > 8.0) { o.a = 0.0; }
+  if (box_of(p) >= 0 || F.cam.y > 8.0) { o.a = 0.0; }
   if (o.a <= 0.0) { o.clip = vec4f(2.0, 2.0, 0.0, 1.0); }
   return o;
 }

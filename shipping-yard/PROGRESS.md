@@ -11,7 +11,7 @@ State of 24 December 2026. The scene is finished, reviewed three times by fresh 
 
 - The yard, its page, sound, eight viewpoints, any hour, rain and wind, doors, walking and flying with mouse, keys or touch.
 - Three rounds of code review: about 130 findings, all clear-cut ones fixed. The rest is listed below with reasons.
-- Light enters a container through its doors only, also once a visitor opens one. It used to come through the thin walls and the roof.
+- Light enters a container through its doors only, also once a visitor opens one, on the ground or up on a stack. It used to come through the thin walls and the roof. This goes for the four open ones nearest to the visitor and fades in between 16 and 10 m.
 - Optimized. Software drawing, first pushed version against now:
 
 | | before | now |

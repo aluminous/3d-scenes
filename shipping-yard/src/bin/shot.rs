@@ -149,7 +149,7 @@ fn specimens(
         key: sun,
         key_col: overgrown_yard::render::sky::sun_light(sun, overgrown_yard::render::HAZE),
         disc: 0.0,
-        roof: Default::default(),
+        open: Default::default(),
         penumbra: 0.02,
         cover: 0.45,
         wind: glam::vec4(0.8, 0.6, 0.5, 0.0),

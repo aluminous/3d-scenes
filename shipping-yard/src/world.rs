@@ -222,6 +222,18 @@ impl Obb {
     pub fn holds(&self, p: Vec3, gap: f32) -> bool {
         self.local(p).abs().cmple(self.h + gap).all()
     }
+    /// Floor, roof and walls of a container: all but its doors, which are where the first axis points.
+    pub fn sheets(&self) -> [Obb; 5] {
+        let (h, t) = (self.h, 0.05);
+        [
+            (vec3(0.0, 0.075 - h.y, 0.0), vec3(h.x, 0.075, h.z)),
+            (vec3(0.0, h.y - t, 0.0), vec3(h.x, t, h.z)),
+            (vec3(0.0, 0.0, h.z - t), vec3(h.x, h.y, t)),
+            (vec3(0.0, 0.0, t - h.z), vec3(h.x, h.y, t)),
+            (vec3(t - h.x, 0.0, 0.0), vec3(t, h.y, h.z)),
+        ]
+        .map(|(c, h)| Obb { c: self.world(c), h, ax: self.ax })
+    }
     /// How far each axis of `b` runs along axis `k` of this box.
     fn along(&self, b: &Obb, k: usize) -> Vec3 {
         Vec3::from(b.ax.map(|a| a.dot(self.ax[k]).abs()))
@@ -291,20 +303,19 @@ impl GiBox {
         let ax = |k: usize| b.ax[k].extend(b.h[k]).to_array();
         Self { c: b.c.extend(0.0).to_array(), x: ax(0), y: ax(1), z: ax(2), col: col.extend(1.0).to_array() }
     }
-    /// A wall of an open container, in the colour of its lining.
-    pub fn wall(b: &Obb) -> Self {
-        Self::new(b, vec3(0.26, 0.24, 0.20))
+    /// The sheets of an open container, in the colour of its lining.
+    pub fn lining(body: &Obb) -> [Self; 5] {
+        body.sheets().map(|b| Self::new(&b, vec3(0.26, 0.24, 0.20)))
     }
 }
 
-/// A container on the ground with its doors shut. The light probes take it for a
-/// solid block until someone opens it.
+/// A container that nobody has opened yet. The light probes take it for a solid block.
 pub struct Shut {
     /// Its place among the doors, two to a container.
     pub pair: usize,
     /// The block among `gi_boxes`.
     pub block: usize,
-    pub walls: [Obb; 5],
+    pub body: Obb,
 }
 
 /// Soft foliage volume for the light probes: centre and radius, colour and density.
@@ -349,6 +360,8 @@ pub struct World {
     pub ground: Ground,
     pub gi_boxes: Vec<GiBox>,
     pub shut: Vec<Shut>,
+    /// The other containers. Light and rain know their insides.
+    pub open: Vec<Obb>,
     pub gi_blobs: Vec<Blob>,
     /// xyz and reach of each festoon lamp.
     pub lamps: Vec<Vec4>,
@@ -387,10 +400,11 @@ impl World {
     /// Let the light probes into a container, once.
     pub fn unseal(&mut self, pair: usize) {
         if let Some(k) = self.shut.iter().position(|s| s.pair == pair) {
-            let s = self.shut.swap_remove(k);
-            let [first, rest @ ..] = s.walls.each_ref().map(GiBox::wall);
-            self.gi_boxes[s.block] = first;
+            let Shut { block, body, .. } = self.shut.swap_remove(k);
+            let [first, rest @ ..] = GiBox::lining(&body);
+            self.gi_boxes[block] = first;
             self.gi_boxes.extend(rest);
+            self.open.push(body);
         }
     }
 }

@@ -423,29 +423,19 @@ impl Builder {
         };
         // ground-level boxes can be walked into once their doors are open
         if y < 0.5 {
-            let t = 0.05;
-            let walls = [
-                (vec3(0.0, 0.075, 0.0), vec3(len * 0.5, 0.075, W * 0.5)),
-                (vec3(0.0, H - 0.05, 0.0), vec3(len * 0.5, 0.05, W * 0.5)),
-                (vec3(0.0, H * 0.5, W * 0.5 - t), vec3(len * 0.5, H * 0.5, t)),
-                (vec3(0.0, H * 0.5, -W * 0.5 + t), vec3(len * 0.5, H * 0.5, t)),
-                (vec3(-len * 0.5 + t, H * 0.5, 0.0), vec3(t, H * 0.5, W * 0.5)),
-            ]
-            .map(|(c, h)| Obb { c: m.transform_point3(c), h, ax: body.ax });
-            self.w.solids.extend(walls);
-            if open.0 + open.1 > 0.5 {
-                self.w.gi_boxes.extend(walls.each_ref().map(GiBox::wall));
-            } else {
-                self.w.shut.push(Shut { pair: self.doors.len() / 2 - 1, block: self.w.gi_boxes.len(), walls });
-            }
+            self.w.solids.extend(body.sheets());
             self.rooms.push(body);
         } else {
             self.w.solids.push(body);
         }
-        if open.0 + open.1 < 0.5 {
+        if open.0 + open.1 > 0.5 {
+            self.w.gi_boxes.extend(GiBox::lining(&body));
+            self.w.open.push(body);
+        } else {
             // one on the ground hides what lies beneath it, too
             let root = if y < 0.5 { 0.4 } else { 0.0 };
             self.w.blinds.push(Obb { c: body.c - Vec3::Y * root, h: body.h + vec3(-0.05, root - 0.05, -0.05), ..body });
+            self.w.shut.push(Shut { pair: self.doors.len() / 2 - 1, block: self.w.gi_boxes.len(), body });
             self.w.gi_boxes.push(GiBox::new(&body, gi));
         }
         Can { m, len }

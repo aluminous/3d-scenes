@@ -101,8 +101,9 @@ pub struct FrameIn {
     pub exposure: f32,
     pub player: Vec4,
     pub touches: [Vec4; 4],
-    /// Nearest walk-in container: centre x z, long axis x z | half length, half width, top, present.
-    pub roof: [Vec4; 2],
+    /// Open containers near by, two entries each: centre x z, axis toward the doors x z |
+    /// half length, half width, top, how much of its own light it gets.
+    pub open: [Vec4; 8],
     /// bloom, vignette, grain, sharpen, saturation, contrast, warmth, fade
     pub grade: [f32; 8],
     /// Drop temporal history (after a jump).
@@ -136,7 +137,7 @@ struct Frame {
     gi_dim: Vec4,
     player: Vec4,
     touches: [Vec4; 4],
-    roof: [Vec4; 2],
+    open: [Vec4; 8],
 }
 
 /// Buffers and textures that last as long as the renderer.
@@ -638,7 +639,7 @@ impl Renderer {
             gi_dim: GI_DIM.as_vec3().extend(self.fog_ok as u32 as f32),
             player: f.player,
             touches: f.touches,
-            roof: f.roof,
+            open: f.open,
         };
         (self.prev_vp, self.prev_t) = (vp_nj, f.t);
         let q = &self.gpu.q;

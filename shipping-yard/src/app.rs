@@ -913,21 +913,15 @@ impl App {
             pos.x += self.yaw.cos() * side;
             pos.z += self.yaw.sin() * side;
         }
-        // rain stays out of the box the visitor is in or looking into
-        let near = |b: &&Obb| {
-            let l = (b.local(pos).abs() - b.h).max(Vec3::ZERO);
-            l.length()
-        };
-        let roof = self
-            .yard
-            .rooms
-            .iter()
-            .map(|b| (near(&b), b))
-            .filter(|(d, _)| *d < 6.0)
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map_or([Vec4::ZERO; 2], |(_, b)| {
-                [vec4(b.c.x, b.c.z, b.ax[0].x, b.ax[0].z), vec4(b.h.x, b.h.z, b.c.y + b.h.y, 1.0)]
-            });
+        // open containers near by: rain stays out, and light comes in through their doors only
+        let far = |b: &Obb| (b.local(pos).abs() - b.h).max(Vec3::ZERO).length();
+        let mut near: Vec<_> = self.yard.world.open.iter().map(|b| (far(b), b)).filter(|n| n.0 < 16.0).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut open = [Vec4::ZERO; 8];
+        for ((d, b), o) in near.iter().zip(open.chunks_exact_mut(2)) {
+            o[0] = vec4(b.c.x, b.c.z, b.ax[0].x, b.ax[0].z);
+            o[1] = vec4(b.h.x, b.h.z, b.c.y + b.h.y, 1.0 - smoothstep(10.0, 16.0, *d));
+        }
         let cut = std::mem::take(&mut self.cut);
         FrameIn {
             pos,
@@ -977,7 +971,7 @@ impl App {
                 - 0.10 * wetsky * (1.0 - 2.2 * night),
             player: (pos - Vec3::Y * EYE).extend(0.62),
             touches: self.touches,
-            roof,
+            open,
             grade: [
                 0.05 + 0.025 * low + 0.03 * night,
                 0.34,
@@ -1114,13 +1108,7 @@ mod tests {
         run(&mut a, 5.0);
         assert!(a.pos.x > 4.5, "walked in: {}", a.pos);
         assert!(a.exit(a.pos).is_some());
-        let far = a.pos + vec3(2.0, -0.5, 0.0);
-        let solid = |b: &GiBox| Obb {
-            c: Vec4::from(b.c).truncate(),
-            h: vec3(b.x[3], b.y[3], b.z[3]),
-            ax: [b.x, b.y, b.z].map(|v| Vec4::from(v).truncate()),
-        };
-        assert!(!a.yard.world.gi_boxes.iter().any(|b| solid(b).holds(far, 0.0)), "light gets in");
+        assert!(a.yard.world.open.iter().any(|b| b.holds(a.pos, 0.0)), "light gets in");
         assert!(a.pos.x < 8.98, "the back wall holds: {}", a.pos);
     }
 

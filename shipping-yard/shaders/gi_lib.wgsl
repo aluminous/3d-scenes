@@ -1,11 +1,13 @@
 // Irradiance volume lookup. Expects gi0, gi1 and gi2 as texture_3d.
 
-// Where to look up the light at p: in a container on its middle line and below the
-// roof, as the probes behind its thin walls stand in the open.
-fn gi_place(p: vec3f, boxed: bool) -> vec3f {
-  if (!boxed) { return p; }
-  let layer = floor((F.roof[1].z - F.gi_min.y) / F.gi_min.w - 0.5) + 0.5;
-  return off_walls(p, 0.0, 0.6, F.gi_min.y + layer * F.gi_min.w);
+// Where to look up the light at p. In open container k that is on its middle line, among the
+// probes between floor and roof: those behind its thin walls stand in the open.
+fn gi_place(p: vec3f, k: i32) -> vec3f {
+  if (k < 0) { return p; }
+  let roof = (F.open[2 * k + 1].z - F.gi_min.y) / F.gi_min.w - 0.5;
+  let layers = vec2f(ceil(roof - BOX_H / F.gi_min.w), floor(roof));
+  let y = F.gi_min.y + (layers + 0.5) * F.gi_min.w;
+  return off_walls(p, k, 0.6, 0.0, y.x, y.y);
 }
 struct Around { r: vec4f, g: vec4f, b: vec4f };
 fn gi_coord(p: vec3f) -> vec3f {

@@ -33,7 +33,7 @@ struct Frame {
   gi_dim: vec4f,     // volume dimensions, last frame's fog valid
   player: vec4f,     // feet position, push radius
   touches: array<vec4f, 4>, // position, age in seconds (negative = idle)
-  roof: array<vec4f, 2>, // nearest walk-in box: centre xz, axis xz | half sizes, top, present
+  open: array<vec4f, 8>, // open containers near by, two entries each: centre xz, axis xz | half sizes, top, how much of its own light
 };
 // String lights: how many and a ball around them all | colour, that ball's radius | position, reach.
 struct Lamps { info: vec4f, col: vec4f, pos: array<vec4f, 32> };
@@ -45,21 +45,30 @@ struct Lamps { info: vec4f, col: vec4f, pos: array<vec4f, 32> };
 @group(0) @binding(5) var grad_tex: texture_2d<f32>;  // d(fbm), d(grain)
 @group(0) @binding(6) var samp_sky: sampler;      // linear, round the horizon but not over the zenith
 
-// A place as seen from the middle of the nearest walk-in container: toward its doors, across.
-fn in_box(p: vec3f) -> vec2f {
-  let d = p.xz - F.roof[0].xy;
-  return vec2f(dot(d, F.roof[0].zw), dot(d, vec2f(-F.roof[0].w, F.roof[0].z)));
+const BOX_H = 2.591; // height of a container
+// A place as seen from the middle of open container k: toward its doors, across.
+fn in_box(p: vec3f, k: i32) -> vec2f {
+  let a = F.open[2 * k];
+  let d = p.xz - a.xy;
+  return vec2f(dot(d, a.zw), dot(d, vec2f(-a.w, a.z)));
 }
-// Under its roof?
-fn dry(p: vec3f) -> bool {
-  return F.roof[1].w > 0.5 && all(abs(in_box(p)) < F.roof[1].xy) && p.y < F.roof[1].z;
+// The open container that p lies in, or -1.
+fn box_of(p: vec3f) -> i32 {
+  for (var k = 0; k < 4; k++) {
+    let h = F.open[2 * k + 1];
+    if (h.w <= 0.0) { break; }
+    if (p.y < h.z && p.y > h.z - BOX_H && all(abs(in_box(p, k)) < h.xy)) { return k; }
+  }
+  return -1;
 }
-// Away from its walls: at most `side` off the middle line, `back` from the rear, below `top`.
-fn off_walls(p: vec3f, side: f32, back: f32, top: f32) -> vec3f {
-  let b = in_box(p);
-  let q = vec2f(max(b.x, back - F.roof[1].x), clamp(b.y, -side, side));
-  let xz = F.roof[0].xy + F.roof[0].zw * q.x + vec2f(-F.roof[0].w, F.roof[0].z) * q.y;
-  return vec3f(xz.x, min(p.y, top), xz.y);
+// From p away from the walls of container k: this far from the rear, no more than `side`
+// off the middle line, between two heights. Not all the way for one that is far off.
+fn off_walls(p: vec3f, k: i32, rear: f32, side: f32, low: f32, high: f32) -> vec3f {
+  let a = F.open[2 * k];
+  let h = F.open[2 * k + 1];
+  let b = in_box(p, k);
+  let xz = a.xy + a.zw * max(b.x, rear - h.x) + vec2f(-a.w, a.z) * clamp(b.y, -side, side);
+  return mix(p, vec3f(xz.x, clamp(p.y, low, high), xz.y), h.w);
 }
 
 fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
