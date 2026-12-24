@@ -1,7 +1,7 @@
 # Above the archipelago: progress
 
 ## Needs a person
-- **Speed on a real phone.** Everything here was checked on software renderers. They show whether the picture is right, but not how fast a phone draws it. The speed test page holds the new engine beside the old page, and the engine with half-precision shaders beside that. It takes a bit over a minute.
+- **Speed on a real phone.** Everything here was checked on software renderers. (Earlier versions of the engine were timed on the phone: about level with the page.) They show whether the picture is right, but not how fast a phone draws it. The speed test page holds the new engine beside the old page, and the engine with half-precision shaders beside that. It takes a bit over a minute.
 - **Which Android app to keep.** `android/` was a first test. The shared app in `wallpaper-app/` now does the same and more (see "Choices made").
 
 ## Done
@@ -14,11 +14,11 @@
   - one weather lookup less per step through a cloud
   - lamps drawn with four corners instead of six
   - the brush filter keeps its samples in a few variables instead of arrays
-- An experiment for the phone to judge: the heaviest shaders (clouds, ground, blending, brush filter) also in half precision, which WebGPU and Vulkan offer and WebGL does not. A small tool makes them from the normal ones (`tools/halve`). The picture is the same to the eye: 0.25 to 0.4 of 255 apart on average, mostly along cloud edges. They are left out of every build but the speed test's, which has a bar for them. If a phone shows no gain, delete the tool, the `*.half.wgsl` files and the `half` feature.
+- An experiment for the phone to judge: the heaviest shaders (clouds, ground, blending, brush filter) also in half precision, which WebGPU and Vulkan offer and WebGL does not. A small tool makes them from the normal ones (`tools/halve`). The picture is the same to the eye in seven views from morning to night, squalls and high detail included: 0.15 to 0.45 of 255 apart on average, mostly along cloud edges. They are left out of every build but the speed test's, which has a bar for them. If a phone shows no gain, delete the tool, the `*.half.wgsl` files and the `half` feature.
 - `Scene::thrift`, off by default: draws the clouds, the dearest part, every other frame. A little softer while things move.
 
 ## Next
-- The shared app's checklist passes in an Android 14 emulator (`WALLPAPER-APP-TEST.md`). Repeat it on Android 17, which is what the phone runs, and whenever that app changes.
+- The shared app passes its checklist in emulators with Android 14 and 17 (`WALLPAPER-APP-TEST.md`). Look again when that app changes.
 - When the phone has run the speed test: turn half precision on everywhere, or take it out.
 
 ## Choices made
