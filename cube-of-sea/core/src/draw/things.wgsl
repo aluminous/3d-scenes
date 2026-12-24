@@ -37,14 +37,15 @@ struct Copy {
     @location(7) d: vec4f,
     @location(8) e: vec4f,
 }
+/// The middle of a pixel may lie beside a small triangle, where its numbers would run away: so take the part it covers.
 struct Part {
     @builtin(position) at: vec4f,
-    @location(0) p: vec3f,
-    @location(1) n: vec3f,
-    @location(2) q: vec3f,     // in the frame of the model
-    @location(3) paint: vec4f,
-    @location(4) on: vec3f,    // where the light from it passes through the plane
-    @location(5) far: f32,     // and how far behind the plane it is
+    @location(0) @interpolate(perspective, centroid) p: vec3f,
+    @location(1) @interpolate(perspective, centroid) n: vec3f,
+    @location(2) @interpolate(perspective, centroid) q: vec3f,     // in the frame of the model
+    @location(3) @interpolate(perspective, centroid) paint: vec4f,
+    @location(4) @interpolate(perspective, centroid) on: vec3f,    // where the light from it passes through the plane
+    @location(5) @interpolate(perspective, centroid) far: f32,     // and how far behind the plane it is
     @location(6) @interpolate(flat, either) own: vec4f, // whatever makes this copy different
 }
 const FAR = 26.0;

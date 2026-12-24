@@ -402,8 +402,9 @@ fn facing(p: vec3f, side: u32, up: vec3f, bevel: f32) -> vec3f {
     let bend = noise(film + vec2f(0.03, 0.0), 2.0).b - noise(film, 2.0).b;
     return normalize(out + along * bend * 0.12 + up * high * high + along * sign(a) * end * end * 0.9);
 }
+/// 0 to 1 from where the rounding begins to the edge, and on beyond it.
 fn near_edge(p: vec3f, bevel: f32) -> vec2f {
-    return saturate((bevel - (HALF - abs(p.xz))) / bevel);
+    return max((bevel - (HALF - abs(p.xz))) / bevel, vec2f(0.0));
 }
 
 @fragment
@@ -481,8 +482,9 @@ fn water(in: Screen) -> @location(0) vec4f {
         let e = near_edge(p, bevel);
         facet = normalize(n + frame.ripple * (1.0 - max(e.x, e.y)) * vec3f(g.x, 0.0, g.y));
     }
-    // Where the surface turns within a pixel, the sun's reflection spreads instead of sparkling
-    let gloss = sqrt(0.005 + min(0.5 * turn, 0.3));
+    // Where the surface turns within a pixel, the sun's reflection spreads instead of sparkling. Even more so where it turns
+    // a lot, as at the edges of the block, or the thin line of light along them would be a row of dots
+    let gloss = sqrt(0.005 + min((0.5 + 4.0 * turn) * turn, 0.7));
     col += frame.sunlight * PI * glint(facet, v, gloss) * fresnel(max(dot(hv, v), 0.0), 1.0 / INDEX) * sun;
 
     if top {
