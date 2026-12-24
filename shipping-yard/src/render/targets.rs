@@ -30,8 +30,22 @@ pub struct Maps {
 }
 impl Maps {
     pub fn new(gpu: &Gpu, n: u32) -> Self {
-        let t = gpu.tex("sun shadow", [n, n, 3], 1, TextureDimension::D2, SHADOW, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING);
-        let view = |dimension, base_array_layer, n| t.create_view(&TextureViewDescriptor { dimension: Some(dimension), base_array_layer, array_layer_count: Some(n), ..Default::default() });
+        let t = gpu.tex(
+            "sun shadow",
+            [n, n, 3],
+            1,
+            TextureDimension::D2,
+            SHADOW,
+            TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+        );
+        let view = |dimension, base_array_layer, n| {
+            t.create_view(&TextureViewDescriptor {
+                dimension: Some(dimension),
+                base_array_layer,
+                array_layer_count: Some(n),
+                ..Default::default()
+            })
+        };
         let layers = (0..3).map(|i| view(TextureViewDimension::D2, i, 1)).collect();
         let v = view(TextureViewDimension::D2Array, 0, 3);
         Self { all: Own(Tex { t, v }), layers }
@@ -60,7 +74,12 @@ impl Full {
         let hist = ["history a", "history b"].map(|label| Own(gpu.target(label, w, h, HDR)));
         let size = |i: usize| ((w >> (i + 1)).max(1), (h >> (i + 1)).max(1));
         // at least one, however small the canvas
-        let bloom = (0..BLOOM).map(size).enumerate().take_while(|(i, s)| *i == 0 || (s.0 > 3 && s.1 > 3)).map(|(_, (w, h))| Own(gpu.target("bloom", w, h, HDR))).collect();
+        let bloom = (0..BLOOM)
+            .map(size)
+            .enumerate()
+            .take_while(|(i, s)| *i == 0 || (s.0 > 3 && s.1 > 3))
+            .map(|(_, (w, h))| Own(gpu.target("bloom", w, h, HDR)))
+            .collect();
         Self { hist, bloom }
     }
 }
@@ -142,7 +161,8 @@ impl Groups {
                     ],
                 )
             }),
-            integrate: [0, 1].map(|a: usize| gpu.group("integrate", &l.integrate, &[(0, tv(&fog.scatter[a])), (1, tv(&fog.sum))])),
+            integrate: [0, 1]
+                .map(|a: usize| gpu.group("integrate", &l.integrate, &[(0, tv(&fog.scatter[a])), (1, tv(&fog.sum))])),
             ao: gpu.group("ao", &l.ao, &[(0, tv(&inner.depth)), (1, tv(&inner.g[1]))]),
             blur: gpu.group("ao blur", &l.blur, &[(2, tv(&inner.ao))]),
             light: [0, 1].map(|a: usize| {
@@ -166,12 +186,37 @@ impl Groups {
                     ],
                 )
             }),
-            fx: gpu.group("fx", &l.fx, &[(0, tv(&maps.all)), (1, tv(p0)), (2, tv(p1)), (3, tv(p2)), (4, tv(&inner.depth))]),
-            taa: [0, 1].map(|a: usize| gpu.group("taa", &l.taa, &[(0, tv(&inner.lit)), (1, tv(&inner.g[3])), (2, tv(&inner.depth)), (3, tv(&full.hist[1 - a]))])),
+            fx: gpu.group(
+                "fx",
+                &l.fx,
+                &[(0, tv(&maps.all)), (1, tv(p0)), (2, tv(p1)), (3, tv(p2)), (4, tv(&inner.depth))],
+            ),
+            taa: [0, 1].map(|a: usize| {
+                gpu.group(
+                    "taa",
+                    &l.taa,
+                    &[(0, tv(&inner.lit)), (1, tv(&inner.g[3])), (2, tv(&inner.depth)), (3, tv(&full.hist[1 - a]))],
+                )
+            }),
             first: [0, 1].map(|a: usize| one(&full.hist[a])),
             bloom: full.bloom.iter().map(|t| one(t)).collect(),
-            expose: gpu.group("expose", &l.expose, &[(0, tv(&full.bloom[3.min(full.bloom.len() - 1)])), (1, s.eye.as_entire_binding())]),
-            last: [0, 1].map(|a: usize| gpu.group("last", &l.last, &[(0, tv(&full.hist[a])), (2, tv(&full.bloom[0])), (3, s.eye.as_entire_binding()), (4, s.grade.as_entire_binding())])),
+            expose: gpu.group(
+                "expose",
+                &l.expose,
+                &[(0, tv(&full.bloom[3.min(full.bloom.len() - 1)])), (1, s.eye.as_entire_binding())],
+            ),
+            last: [0, 1].map(|a: usize| {
+                gpu.group(
+                    "last",
+                    &l.last,
+                    &[
+                        (0, tv(&full.hist[a])),
+                        (2, tv(&full.bloom[0])),
+                        (3, s.eye.as_entire_binding()),
+                        (4, s.grade.as_entire_binding()),
+                    ],
+                )
+            }),
         }
     }
 }

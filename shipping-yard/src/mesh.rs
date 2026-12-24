@@ -348,10 +348,7 @@ impl FMesh {
         self.v.push(FVert {
             pos: p.into(),
             nrm: pack_n(n, 0.0),
-            uv: [
-                (uv[0].clamp(0.0, 1.0) * 65535.0) as u16,
-                (uv[1].clamp(0.0, 1.0) * 65535.0) as u16,
-            ],
+            uv: [(uv[0].clamp(0.0, 1.0) * 65535.0) as u16, (uv[1].clamp(0.0, 1.0) * 65535.0) as u16],
             wind: [u8n(w.bend), u8n(w.flutter), ((w.phase - w.phase.floor()) * 255.0) as u8, u8n(w.bob)],
             tint: [u8n(t.hue), u8n(t.ao), t.mat, u8n(t.dry)],
         });
@@ -477,7 +474,19 @@ fn soften(n: Vec3, soft: Option<(Vec3, f32)>) -> Vec3 {
 
 impl FMesh {
     /// Cheapest leaf: a rhombus folded along its midrib (2 triangles).
-    pub fn leaf2(&mut self, base: Vec3, dir: Vec3, up: Vec3, len: f32, width: f32, fold: f32, w0: Wind, w1: Wind, t: Tint, soft: Option<(Vec3, f32)>) {
+    pub fn leaf2(
+        &mut self,
+        base: Vec3,
+        dir: Vec3,
+        up: Vec3,
+        len: f32,
+        width: f32,
+        fold: f32,
+        w0: Wind,
+        w1: Wind,
+        t: Tint,
+        soft: Option<(Vec3, f32)>,
+    ) {
         let d = dir.normalize_or(Vec3::X);
         let side = d.cross(up).normalize_or(perp(d));
         let nrm = side.cross(d);
@@ -594,7 +603,13 @@ fn rows(v: &[FVert]) -> impl Iterator<Item = [usize; 2]> {
         if a >= v.len() {
             return None;
         }
-        let b = if v[a].uv[0] != 0 { a } else if v[a + 1].uv[0] == u16::MAX { a + 1 } else { a + 2 };
+        let b = if v[a].uv[0] != 0 {
+            a
+        } else if v[a + 1].uv[0] == u16::MAX {
+            a + 1
+        } else {
+            a + 2
+        };
         k = b + 1;
         Some([a, b])
     })

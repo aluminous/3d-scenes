@@ -8,15 +8,23 @@ use std::collections::HashMap;
 use wgpu::*;
 
 fn main() {
-    let args: HashMap<String, String> = std::env::args().skip(1).filter_map(|a| a.split_once('=').map(|(k, v)| (k.into(), v.into()))).collect();
+    let args: HashMap<String, String> =
+        std::env::args().skip(1).filter_map(|a| a.split_once('=').map(|(k, v)| (k.into(), v.into()))).collect();
     let get = |k: &str, d: f32| args.get(k).and_then(|v| v.parse().ok()).unwrap_or(d);
-    let (w, h): (u32, u32) = args.get("size").and_then(|s| s.split_once('x')).map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())).unwrap_or((640u32, 360u32));
+    let (w, h): (u32, u32) = args
+        .get("size")
+        .and_then(|s| s.split_once('x'))
+        .map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap()))
+        .unwrap_or((640u32, 360u32));
     let frames = get("frames", 16.0) as u32;
     let out = args.get("out").cloned().unwrap_or("shot.png".into());
 
     let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions::default())).expect("adapter");
-    let (dev, q) = pollster::block_on(adapter.request_device(&DeviceDescriptor { required_limits: Limits::default(), ..Default::default() })).expect("device");
+    let (dev, q) = pollster::block_on(
+        adapter.request_device(&DeviceDescriptor { required_limits: Limits::default(), ..Default::default() }),
+    )
+    .expect("device");
     dev.on_uncaptured_error(std::sync::Arc::new(|e| {
         let s = format!("{e}");
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -65,9 +73,16 @@ fn main() {
     println!("renderer {:?}", t0.elapsed());
     let target = r.gpu.target("shot", w, h, fmt);
     // either named views, or free poses: "x,y,z,yaw,pitch,fov,hour;..."
-    let poses: Vec<Vec<f32>> = args.get("poses").map(|s| s.split(';').map(|p| p.split(',').map(|v| v.parse().unwrap()).collect()).collect()).unwrap_or_default();
+    let poses: Vec<Vec<f32>> = args
+        .get("poses")
+        .map(|s| s.split(';').map(|p| p.split(',').map(|v| v.parse().unwrap()).collect()).collect())
+        .unwrap_or_default();
     let list = args.get("views").or(args.get("view")).cloned().unwrap_or("0".into());
-    let list: Vec<String> = if poses.is_empty() { list.split(',').map(String::from).collect() } else { (0..poses.len()).map(|k| k.to_string()).collect() };
+    let list: Vec<String> = if poses.is_empty() {
+        list.split(',').map(String::from).collect()
+    } else {
+        (0..poses.len()).map(|k| k.to_string()).collect()
+    };
     for (n, v) in list.iter().enumerate() {
         if let Some(p) = poses.get(n) {
             app.hour_to = p[6];
@@ -79,7 +94,12 @@ fn main() {
         app.settle();
         if args.contains_key("x") {
             let a = |k: &str, d: f32| get(k, d).to_radians();
-            app.pose(glam::vec3(get("x", 0.0), get("y", 1.7), get("z", 0.0)), a("yaw", 0.0), a("pitch", 0.0), a("fov", 62.0));
+            app.pose(
+                glam::vec3(get("x", 0.0), get("y", 1.7), get("z", 0.0)),
+                a("yaw", 0.0),
+                a("pitch", 0.0),
+                a("fov", 62.0),
+            );
         }
         if let Some((x, y)) = args.get("tap").and_then(|s| s.split_once(',')) {
             println!("{:?}", app.tap(glam::vec2(x.parse().unwrap(), y.parse().unwrap()), w as f32 / h as f32, false));
@@ -99,7 +119,15 @@ fn main() {
 }
 
 /// Line up plants on plain ground to judge them one by one.
-fn specimens(gpu: Gpu, names: &str, get: &dyn Fn(&str, f32) -> f32, q: Quality, size: (u32, u32), frames: u32, out: &str) {
+fn specimens(
+    gpu: Gpu,
+    names: &str,
+    get: &dyn Fn(&str, f32) -> f32,
+    q: Quality,
+    size: (u32, u32),
+    frames: u32,
+    out: &str,
+) {
     let mut world = World::default();
     let (c, half) = specimen_world(&mut world, names, get("lod", -1.0));
     let fmt = TextureFormat::Rgba8Unorm;
@@ -149,11 +177,19 @@ fn specimens(gpu: Gpu, names: &str, get: &dyn Fn(&str, f32) -> f32, q: Quality, 
 
 fn save(dev: &Device, q: &Queue, t: &Texture, w: u32, h: u32, path: &str) {
     let bpr = (w * 4).next_multiple_of(256);
-    let b = dev.create_buffer(&BufferDescriptor { label: None, size: (bpr * h) as u64, usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ, mapped_at_creation: false });
+    let b = dev.create_buffer(&BufferDescriptor {
+        label: None,
+        size: (bpr * h) as u64,
+        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
     let mut e = dev.create_command_encoder(&Default::default());
     e.copy_texture_to_buffer(
         TexelCopyTextureInfo { texture: t, mip_level: 0, origin: Origin3d::ZERO, aspect: TextureAspect::All },
-        TexelCopyBufferInfo { buffer: &b, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: None } },
+        TexelCopyBufferInfo {
+            buffer: &b,
+            layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: None },
+        },
         Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
     q.submit([e.finish()]);
@@ -183,7 +219,14 @@ fn specimen_world(w: &mut World, names: &str, lod: f32) -> (glam::Vec3, glam::Ve
         let t = std::time::Instant::now();
         fl.add(&mut w.bank, s, false);
         let d = w.bank.defs.last().unwrap();
-        println!("{:10} tris {:?} r {:.2} c {:.2} {:?}", s.name, d.lods.iter().map(|l| l.count / 3).collect::<Vec<_>>(), d.r, d.c.y, t.elapsed());
+        println!(
+            "{:10} tris {:?} r {:.2} c {:.2} {:?}",
+            s.name,
+            d.lods.iter().map(|l| l.count / 3).collect::<Vec<_>>(),
+            d.r,
+            d.c.y,
+            t.elapsed()
+        );
     }
     let mut x = 0.0f32;
     let mut top = 0.0f32;
@@ -214,10 +257,16 @@ fn specimen_world(w: &mut World, names: &str, lod: f32) -> (glam::Vec3, glam::Ve
     for (id, q, p, _) in objs {
         // pin the detail level by giving each its own mesh entry
         let d = &w.bank.defs[id as usize];
-        let one = MeshDef { kind: d.kind, lods: vec![d.lods[q]], c: d.c, r: d.r, tall: d.tall, steps: [0.0; 3], fade: 0.0 };
+        let one =
+            MeshDef { kind: d.kind, lods: vec![d.lods[q]], c: d.c, r: d.r, tall: d.tall, steps: [0.0; 3], fade: 0.0 };
         w.bank.defs.push(one);
         let mesh = w.bank.defs.len() as u32 - 1;
-        w.place(mesh, &Affine3A::from_translation(p + vec3(-x * 0.5, lift, 0.0)), [p.x * 0.37 + 0.2, 0.15, 1.0, 1.0], [0.0; 4]);
+        w.place(
+            mesh,
+            &Affine3A::from_translation(p + vec3(-x * 0.5, lift, 0.0)),
+            [p.x * 0.37 + 0.2, 0.15, 1.0, 1.0],
+            [0.0; 4],
+        );
     }
     flat_ground(w, 0.02);
     (vec3(0.0, (top + lift + low.min(0.0)) * 0.5, 0.0), vec2(x * 0.5, (top + lift) * 0.5 + 0.05))
@@ -228,7 +277,10 @@ fn flat_ground(w: &mut World, y: f32) {
     let n = 20;
     for j in 0..=n {
         for i in 0..=n {
-            w.ground.v.push(GVert::new(vec3(-34.0 + 68.0 * i as f32 / n as f32, y, -44.0 + 78.0 * j as f32 / n as f32), Vec3::Y));
+            w.ground.v.push(GVert::new(
+                vec3(-34.0 + 68.0 * i as f32 / n as f32, y, -44.0 + 78.0 * j as f32 / n as f32),
+                Vec3::Y,
+            ));
         }
     }
     for j in 0..n {

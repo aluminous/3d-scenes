@@ -6,7 +6,22 @@ macro_rules! shaders {
     ($($n:literal),*) => { &[$(($n, include_str!(concat!("../../shaders/", $n, ".wgsl")))),*] };
 }
 static SRC: &[(&str, &str)] = shaders![
-    "common", "geom", "foliage", "hard", "ground", "shadow_lib", "gi_lib", "light", "ao", "sky", "gi", "gi_copy", "fog", "taa", "post", "fx"
+    "common",
+    "geom",
+    "foliage",
+    "hard",
+    "ground",
+    "shadow_lib",
+    "gi_lib",
+    "light",
+    "ao",
+    "sky",
+    "gi",
+    "gi_copy",
+    "fog",
+    "taa",
+    "post",
+    "fx"
 ];
 
 /// Native builds read shaders from disk so they can be edited without a rebuild.
@@ -79,7 +94,11 @@ impl Gpu {
             view_dimension,
             multisampled: false,
         };
-        let depth = |view_dimension| BindingType::Texture { sample_type: TextureSampleType::Depth, view_dimension, multisampled: false };
+        let depth = |view_dimension| BindingType::Texture {
+            sample_type: TextureSampleType::Depth,
+            view_dimension,
+            multisampled: false,
+        };
         let buf = |ty, has_dynamic_offset| BindingType::Buffer { ty, has_dynamic_offset, min_binding_size: None };
         let entries: Vec<_> = ks
             .iter()
@@ -111,7 +130,8 @@ impl Gpu {
     }
 
     pub fn group(&self, label: &str, layout: &BindGroupLayout, es: &[(u32, BindingResource)]) -> BindGroup {
-        let entries: Vec<_> = es.iter().map(|(binding, r)| BindGroupEntry { binding: *binding, resource: r.clone() }).collect();
+        let entries: Vec<_> =
+            es.iter().map(|(binding, r)| BindGroupEntry { binding: *binding, resource: r.clone() }).collect();
         self.dev.create_bind_group(&BindGroupDescriptor { label: Some(label), layout, entries: &entries })
     }
 
@@ -122,7 +142,10 @@ impl Gpu {
         }
         #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
         let lines: Vec<String> = src.lines().map(String::from).collect();
-        let m = self.dev.create_shader_module(ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(src.into()) });
+        let m = self.dev.create_shader_module(ShaderModuleDescriptor {
+            label: Some(label),
+            source: ShaderSource::Wgsl(src.into()),
+        });
         #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
         for e in pollster::block_on(m.get_compilation_info()).messages {
             let n = e.location.map_or(0, |l| l.line_number as usize);
@@ -136,15 +159,32 @@ impl Gpu {
 
     pub fn pipe_layout(&self, ls: &[&BindGroupLayout]) -> PipelineLayout {
         let l: Vec<_> = ls.iter().map(|l| Some(*l)).collect();
-        self.dev.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &l, immediate_size: 0 })
+        self.dev.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &l,
+            immediate_size: 0,
+        })
     }
 
     /// Full-screen triangle pass.
-    pub fn full(&self, label: &str, m: &ShaderModule, entry: &str, ls: &[&BindGroupLayout], format: TextureFormat, blend: Option<BlendState>) -> RenderPipeline {
+    pub fn full(
+        &self,
+        label: &str,
+        m: &ShaderModule,
+        entry: &str,
+        ls: &[&BindGroupLayout],
+        format: TextureFormat,
+        blend: Option<BlendState>,
+    ) -> RenderPipeline {
         self.dev.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&self.pipe_layout(ls)),
-            vertex: VertexState { module: m, entry_point: Some("vs_full"), compilation_options: Default::default(), buffers: &[] },
+            vertex: VertexState {
+                module: m,
+                entry_point: Some("vs_full"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
             primitive: PrimitiveState::default(),
             depth_stencil: None,
             multisample: MultisampleState::default(),
@@ -171,7 +211,12 @@ impl Gpu {
     }
 
     pub fn buffer(&self, label: &str, size: u64, usage: BufferUsages) -> Buffer {
-        self.dev.create_buffer(&BufferDescriptor { label: Some(label), size: size.max(16).next_multiple_of(4), usage: usage | BufferUsages::COPY_DST, mapped_at_creation: false })
+        self.dev.create_buffer(&BufferDescriptor {
+            label: Some(label),
+            size: size.max(16).next_multiple_of(4),
+            usage: usage | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
     }
 
     pub fn upload<T: bytemuck::Pod>(&self, label: &str, data: &[T], usage: BufferUsages) -> Buffer {
@@ -184,7 +229,15 @@ impl Gpu {
         b
     }
 
-    pub fn tex(&self, label: &str, size: [u32; 3], mips: u32, dim: TextureDimension, format: TextureFormat, usage: TextureUsages) -> Texture {
+    pub fn tex(
+        &self,
+        label: &str,
+        size: [u32; 3],
+        mips: u32,
+        dim: TextureDimension,
+        format: TextureFormat,
+        usage: TextureUsages,
+    ) -> Texture {
         self.dev.create_texture(&TextureDescriptor {
             label: Some(label),
             size: Extent3d { width: size[0].max(1), height: size[1].max(1), depth_or_array_layers: size[2].max(1) },
@@ -200,13 +253,27 @@ impl Gpu {
 
     /// Screen-sized render target that later passes can sample.
     pub fn target(&self, label: &str, w: u32, h: u32, format: TextureFormat) -> Tex {
-        let t = self.tex(label, [w, h, 1], 1, TextureDimension::D2, format, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC);
+        let t = self.tex(
+            label,
+            [w, h, 1],
+            1,
+            TextureDimension::D2,
+            format,
+            TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
+        );
         let v = t.create_view(&Default::default());
         Tex { t, v }
     }
 
     pub fn volume(&self, label: &str, size: [u32; 3]) -> Tex {
-        let t = self.tex(label, size, 1, TextureDimension::D3, TextureFormat::Rgba16Float, TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING);
+        let t = self.tex(
+            label,
+            size,
+            1,
+            TextureDimension::D3,
+            TextureFormat::Rgba16Float,
+            TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
+        );
         let v = t.create_view(&Default::default());
         Tex { t, v }
     }
@@ -216,13 +283,25 @@ impl Gpu {
         let ch = (layers[0].len() as u32 / (w * h)).max(1);
         let signed = format == TextureFormat::Rgba8Snorm;
         let levels = if mips { 32 - w.min(h).leading_zeros() } else { 1 };
-        let t = self.tex(label, [w, h, layers.len() as u32], levels, TextureDimension::D2, format, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST);
+        let t = self.tex(
+            label,
+            [w, h, layers.len() as u32],
+            levels,
+            TextureDimension::D2,
+            format,
+            TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        );
         for (z, src) in layers.iter().enumerate() {
             let (mut cw, mut chh) = (w, h);
             let mut cur = src.to_vec();
             for level in 0..levels {
                 self.q.write_texture(
-                    TexelCopyTextureInfo { texture: &t, mip_level: level, origin: Origin3d { x: 0, y: 0, z: z as u32 }, aspect: TextureAspect::All },
+                    TexelCopyTextureInfo {
+                        texture: &t,
+                        mip_level: level,
+                        origin: Origin3d { x: 0, y: 0, z: z as u32 },
+                        aspect: TextureAspect::All,
+                    },
                     &cur,
                     TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(cw * ch), rows_per_image: Some(chh) },
                     Extent3d { width: cw, height: chh, depth_or_array_layers: 1 },
@@ -239,8 +318,12 @@ impl Gpu {
                                 let v = cur[((yy.min(chh - 1) * cw + xx.min(cw - 1)) * ch + c) as usize];
                                 if signed { v as i8 as i32 } else { v as i32 }
                             };
-                            let s = at(x * 2, y * 2) + at(x * 2 + 1, y * 2) + at(x * 2, y * 2 + 1) + at(x * 2 + 1, y * 2 + 1);
-                            let r = if signed { (s as f32 / 4.0).round() as i32 as i8 as u8 } else { ((s + 2) / 4) as u8 };
+                            let s = at(x * 2, y * 2)
+                                + at(x * 2 + 1, y * 2)
+                                + at(x * 2, y * 2 + 1)
+                                + at(x * 2 + 1, y * 2 + 1);
+                            let r =
+                                if signed { (s as f32 / 4.0).round() as i32 as i8 as u8 } else { ((s + 2) / 4) as u8 };
                             next[((y * nw + x) * ch + c) as usize] = r;
                         }
                     }

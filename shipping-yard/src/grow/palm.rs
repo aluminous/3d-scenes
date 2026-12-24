@@ -351,8 +351,18 @@ pub fn tree_fern(seed: u64, trunk: f32, q: usize) -> FMesh {
                 let len = 0.40 * prof * vary;
                 if q == 2 {
                     // a pinna is a single tapered blade from here on
-                    let leaf = Leaf { len, width: 0.155, fold: 0.1, droop: 0.36, twist: 0.0, rows: 2, shape: Shape::Lance };
-                    g.leaf(nd.p, d, nd.n, &leaf, w, Wind { flutter: 0.4, ..w }, tint(hue, 0.55 + 0.45 * u, m::FERN, old), None);
+                    let leaf =
+                        Leaf { len, width: 0.155, fold: 0.1, droop: 0.36, twist: 0.0, rows: 2, shape: Shape::Lance };
+                    g.leaf(
+                        nd.p,
+                        d,
+                        nd.n,
+                        &leaf,
+                        w,
+                        Wind { flutter: 0.4, ..w },
+                        tint(hue, 0.55 + 0.45 * u, m::FERN, old),
+                        None,
+                    );
                     continue;
                 }
                 let fr = Frond {
@@ -377,7 +387,15 @@ pub fn tree_fern(seed: u64, trunk: f32, q: usize) -> FMesh {
                     shape: Shape::Oval,
                     ..Default::default()
                 };
-                let c = FrondCtx { bend0: w.bend, bend1: w.bend, phase: w.phase, hue, ao0: 0.55 + 0.45 * u, ao1: 1.0, dry: old };
+                let c = FrondCtx {
+                    bend0: w.bend,
+                    bend1: w.bend,
+                    phase: w.phase,
+                    hue,
+                    ao0: 0.55 + 0.45 * u,
+                    ao1: 1.0,
+                    dry: old,
+                };
                 let v0 = g.v.len();
                 g.frond(nd.p, d, nd.n, &fr, &c, &mut rng);
                 // the pinna rides the main rachis and adds a little of its own

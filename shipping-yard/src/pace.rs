@@ -46,7 +46,18 @@ impl Pace {
     /// `guess` is the tier this card should manage, `pick` the visitor's choice if there is one.
     pub fn new(guess: usize, pick: Option<usize>) -> Self {
         let tier = pick.unwrap_or(guess);
-        Self { tier, auto: pick.is_none(), best: guess, found: guess, step: [3, 4, 5][tier], frame_ms: 16.0, settle: 60, calm: 0, wait: SOON, raised: 9999 }
+        Self {
+            tier,
+            auto: pick.is_none(),
+            best: guess,
+            found: guess,
+            step: [3, 4, 5][tier],
+            frame_ms: 16.0,
+            settle: 60,
+            calm: 0,
+            wait: SOON,
+            raised: 9999,
+        }
     }
     /// The visitor chose a tier, or left it to the card again.
     pub fn choose(&mut self, guess: usize, pick: Option<usize>) {
@@ -117,7 +128,12 @@ impl Pace {
             self.calm += 1;
             if self.step < TOP && self.calm >= self.wait {
                 self.step += 1;
-            } else if self.step == TOP && self.auto && was < self.best && self.calm >= LONG && card.is_some_and(|c| c < 5.0) {
+            } else if self.step == TOP
+                && self.auto
+                && was < self.best
+                && self.calm >= LONG
+                && card.is_some_and(|c| c < 5.0)
+            {
                 (self.tier, self.step) = (was + 1, LEAST[was + 1] + 1);
             } else {
                 return Change::None;
@@ -136,7 +152,21 @@ impl Pace {
 pub fn guess(card: &str, small: bool) -> usize {
     let card = card.to_lowercase();
     let has = |s: &[&str]| s.iter().any(|k| card.contains(k));
-    if small || has(&["swiftshader", "llvmpipe", "adreno", "mali", "powervr", "xclipse", "qualcomm", "arm", "img-tec", "imagination", "samsung"]) {
+    if small
+        || has(&[
+            "swiftshader",
+            "llvmpipe",
+            "adreno",
+            "mali",
+            "powervr",
+            "xclipse",
+            "qualcomm",
+            "arm",
+            "img-tec",
+            "imagination",
+            "samsung",
+        ])
+    {
         0
     } else if has(&["intel", "gen-", "xe", "gcn", "kepler", "maxwell"]) {
         1

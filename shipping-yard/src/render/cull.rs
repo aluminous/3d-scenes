@@ -59,7 +59,9 @@ pub struct Slab {
 impl Slab {
     fn sees(&self, c: Vec3, r: f32) -> bool {
         let v = c - self.c;
-        v.dot(self.right).abs() < self.half + r && v.dot(self.up).abs() < self.half + r && v.dot(self.away) - r < self.front
+        v.dot(self.right).abs() < self.half + r
+            && v.dot(self.up).abs() < self.half + r
+            && v.dot(self.away) - r < self.front
     }
 }
 
@@ -92,7 +94,9 @@ impl Blind {
             .enumerate()
             // a viewer inside or touching a box cannot use it
             .filter(|(_, b)| !b.holds(eye.pos, 0.12) && eye.sees(b.c, b.h.length()))
-            .map(|(k, b)| ((b.h.x * b.h.y).max(b.h.z * b.h.y).max(b.h.x * b.h.z) / (b.c - eye.pos).length_squared().max(1.0), k))
+            .map(|(k, b)| {
+                ((b.h.x * b.h.y).max(b.h.z * b.h.y).max(b.h.x * b.h.z) / (b.c - eye.pos).length_squared().max(1.0), k)
+            })
             .collect();
         pick.sort_by(|a, b| b.0.total_cmp(&a.0));
         pick.truncate(14);
@@ -149,7 +153,15 @@ pub struct Sorter {
 impl Sorter {
     /// Bucket visible objects by mesh and detail level and append their instance
     /// ids; the viewer's own come nearest first. `detail` scales with quality and zoom.
-    pub fn gather(&mut self, world: &World, eye: &Eye, view: View, detail: f32, ids: &mut Vec<u32>, out: &mut Vec<Batch>) {
+    pub fn gather(
+        &mut self,
+        world: &World,
+        eye: &Eye,
+        view: View,
+        detail: f32,
+        ids: &mut Vec<u32>,
+        out: &mut Vec<Batch>,
+    ) {
         let defs = &world.bank.defs;
         self.buckets.resize_with(defs.len() * LEVELS, Vec::new);
         for b in &mut self.buckets {
@@ -197,7 +209,13 @@ impl Sorter {
             if matches!(view, View::Eye(_)) {
                 b.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
             }
-            out.push(Batch { kind: defs[k / LEVELS].kind, mesh: (k / LEVELS) as u32, lod: (k % LEVELS) as u8, first: ids.len() as u32, count: b.len() as u32 });
+            out.push(Batch {
+                kind: defs[k / LEVELS].kind,
+                mesh: (k / LEVELS) as u32,
+                lod: (k % LEVELS) as u8,
+                first: ids.len() as u32,
+                count: b.len() as u32,
+            });
             ids.extend(b.iter().map(|x| x.1));
         }
     }

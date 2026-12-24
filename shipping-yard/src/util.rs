@@ -88,10 +88,8 @@ pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
 }
 
 fn hash2(x: i32, y: i32, s: u32) -> u32 {
-    let mut h = (x as u32)
-        .wrapping_mul(0x8da6_b343)
-        ^ (y as u32).wrapping_mul(0xd816_3841)
-        ^ s.wrapping_mul(0xcb1a_b31f);
+    let mut h =
+        (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ s.wrapping_mul(0xcb1a_b31f);
     h ^= h >> 13;
     h = h.wrapping_mul(0x5bd1_e995);
     h ^ (h >> 15)
@@ -148,11 +146,7 @@ pub fn worley2(x: f32, y: f32, period: i32, seed: u32) -> (f32, f32) {
     for j in -1..=1 {
         for i in -1..=1 {
             let (cx, cy) = (xi + i, yi + j);
-            let (wx, wy) = if period > 0 {
-                (cx.rem_euclid(period), cy.rem_euclid(period))
-            } else {
-                (cx, cy)
-            };
+            let (wx, wy) = if period > 0 { (cx.rem_euclid(period), cy.rem_euclid(period)) } else { (cx, cy) };
             let h = hash2(wx, wy, seed);
             let px = cx as f32 + (h & 0xffff) as f32 / 65536.0;
             let py = cy as f32 + (h >> 16) as f32 / 65536.0;

@@ -35,15 +35,30 @@ impl Layouts {
     pub fn new(gpu: &Gpu) -> Self {
         let vf = V | FR;
         Self {
-            frame: gpu.layout("frame", vf | CO, &[(0, K::Uni), (1, K::Samp), (2, K::Samp), (3, K::Cmp), (4, K::Tex2), (5, K::Tex2), (6, K::Samp)]),
+            frame: gpu.layout(
+                "frame",
+                vf | CO,
+                &[(0, K::Uni), (1, K::Samp), (2, K::Samp), (3, K::Cmp), (4, K::Tex2), (5, K::Tex2), (6, K::Samp)],
+            ),
             geo: gpu.layout("geometry", vf, &[(0, K::Read), (1, K::Uni), (2, K::TexArr), (3, K::Tex2)]),
             view: gpu.layout("view", V, &[(0, K::UniDyn)]),
             light: gpu.layout(
                 "light",
                 FR,
                 &[
-                    (0, K::Tex2), (1, K::Tex2), (2, K::Tex2), (3, K::Depth), (4, K::DepthArr), (5, K::Tex3), (6, K::Tex3), (7, K::Tex3),
-                    (8, K::Tex2), (9, K::Tex2), (10, K::Tex3), (11, K::Tex2), (12, K::Uni),
+                    (0, K::Tex2),
+                    (1, K::Tex2),
+                    (2, K::Tex2),
+                    (3, K::Depth),
+                    (4, K::DepthArr),
+                    (5, K::Tex3),
+                    (6, K::Tex3),
+                    (7, K::Tex3),
+                    (8, K::Tex2),
+                    (9, K::Tex2),
+                    (10, K::Tex3),
+                    (11, K::Tex2),
+                    (12, K::Uni),
                 ],
             ),
             ao: gpu.layout("ao", FR, &[(0, K::Depth), (1, K::Tex2)]),
@@ -51,10 +66,32 @@ impl Layouts {
             trace: gpu.layout(
                 "trace",
                 CO,
-                &[(0, K::Write), (1, K::Read), (2, K::Read), (3, K::Uni), (4, K::DepthArr), (5, K::Tex2), (6, K::Tex3), (7, K::Tex3), (8, K::Tex3)],
+                &[
+                    (0, K::Write),
+                    (1, K::Read),
+                    (2, K::Read),
+                    (3, K::Uni),
+                    (4, K::DepthArr),
+                    (5, K::Tex2),
+                    (6, K::Tex3),
+                    (7, K::Tex3),
+                    (8, K::Tex3),
+                ],
             ),
             copy: gpu.layout("probe copy", CO, &[(0, K::Read), (1, K::Store3), (2, K::Store3), (3, K::Store3)]),
-            scatter: gpu.layout("scatter", CO, &[(0, K::DepthArr), (1, K::Tex3), (2, K::Tex3), (3, K::Tex3), (4, K::Tex3), (5, K::Store3), (6, K::Uni)]),
+            scatter: gpu.layout(
+                "scatter",
+                CO,
+                &[
+                    (0, K::DepthArr),
+                    (1, K::Tex3),
+                    (2, K::Tex3),
+                    (3, K::Tex3),
+                    (4, K::Tex3),
+                    (5, K::Store3),
+                    (6, K::Uni),
+                ],
+            ),
             integrate: gpu.layout("integrate", CO, &[(0, K::Tex3), (1, K::Store3)]),
             sky: [
                 gpu.layout("sky 0", FR, &[(0, K::Tex2)]),
@@ -102,7 +139,11 @@ impl Pipes {
         let geo = |n: &'static str| sh(n, &["common", "geom", n]);
         let (hard, leaf, ground) = (geo("hard"), geo("foliage"), geo("ground"));
 
-        let at = |k: &[(u32, u64, VertexFormat)]| k.iter().map(|&(shader_location, offset, format)| VertexAttribute { shader_location, offset, format }).collect::<Vec<_>>();
+        let at = |k: &[(u32, u64, VertexFormat)]| {
+            k.iter()
+                .map(|&(shader_location, offset, format)| VertexAttribute { shader_location, offset, format })
+                .collect::<Vec<_>>()
+        };
         use VertexFormat::*;
         let ha = at(&[(0, 0, Float32x3), (1, 12, Snorm8x4), (2, 16, Float32x2), (3, 24, Uint8x4)]);
         let fa = at(&[(0, 0, Float32x3), (1, 12, Snorm8x4), (2, 16, Unorm16x2), (3, 20, Unorm8x4), (4, 24, Uint8x4)]);
@@ -122,7 +163,12 @@ impl Pipes {
             gpu.dev.create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&lay),
-                vertex: VertexState { module: m, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: b },
+                vertex: VertexState {
+                    module: m,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: b,
+                },
                 primitive: PrimitiveState { cull_mode: None, ..Default::default() },
                 depth_stencil: Some(DepthStencilState {
                     format: DEPTH,
@@ -136,7 +182,8 @@ impl Pipes {
                     module: m,
                     entry_point: Some("fs_main"),
                     compilation_options: Default::default(),
-                    targets: &GFMT.map(|format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL })),
+                    targets: &GFMT
+                        .map(|format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL })),
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -146,7 +193,12 @@ impl Pipes {
             gpu.dev.create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&lay_sh),
-                vertex: VertexState { module: m, entry_point: Some("vs_shadow"), compilation_options: Default::default(), buffers: b },
+                vertex: VertexState {
+                    module: m,
+                    entry_point: Some("vs_shadow"),
+                    compilation_options: Default::default(),
+                    buffers: b,
+                },
                 primitive: PrimitiveState { cull_mode: None, ..Default::default() },
                 depth_stencil: Some(DepthStencilState {
                     format: SHADOW,
@@ -169,11 +221,23 @@ impl Pipes {
         let post = sh("post", &["common", "post"]);
         let fx = sh("particles", &["common", "fx"]);
         let add = BlendState {
-            color: BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
-            alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
+            color: BlendComponent {
+                src_factor: BlendFactor::One,
+                dst_factor: BlendFactor::One,
+                operation: BlendOperation::Add,
+            },
+            alpha: BlendComponent {
+                src_factor: BlendFactor::Zero,
+                dst_factor: BlendFactor::One,
+                operation: BlendOperation::Add,
+            },
         };
         let lerp = {
-            let c = BlendComponent { src_factor: BlendFactor::Constant, dst_factor: BlendFactor::OneMinusConstant, operation: BlendOperation::Add };
+            let c = BlendComponent {
+                src_factor: BlendFactor::Constant,
+                dst_factor: BlendFactor::OneMinusConstant,
+                operation: BlendOperation::Add,
+            };
             BlendState { color: c, alpha: c }
         };
         // drawn inside a full-screen pass, so they compare depth by hand
@@ -183,7 +247,12 @@ impl Pipes {
             gpu.dev.create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&lay_fx),
-                vertex: VertexState { module: &fx, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+                vertex: VertexState {
+                    module: &fx,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
                 primitive: Default::default(),
                 depth_stencil: None,
                 multisample: Default::default(),
@@ -259,7 +328,14 @@ fn consts(q: Option<&Quality>) -> String {
         "const WATER_Y: f32 = {WATER_Y:?};\nconst YARD_MIN: vec2f = vec2f({:?}, {:?});\nconst YARD_SIZE: vec2f = vec2f({:?}, {:?});\n\
          const FOG_NEAR: f32 = {FOG_NEAR:?};\nconst FOG_FAR: f32 = {FOG_FAR:?};\nconst HAZE: f32 = {HAZE:?};\nconst GROUND_ALB: vec3f = vec3f(0.17, 0.125, 0.085);\n\
          const STEM_UV: f32 = {STEM_UV:?};\nconst NOISE_SIZE: f32 = {:?};\n{}{}{}",
-        YARD[0], YARD[1], YARD[2], YARD[3], noisetex::N as f32, hm::WGSL, hf::WGSL, m::WGSL
+        YARD[0],
+        YARD[1],
+        YARD[2],
+        YARD[3],
+        noisetex::N as f32,
+        hm::WGSL,
+        hf::WGSL,
+        m::WGSL
     );
     let (t, r, a) = q.map_or((6, 12, 1), |q| (q.taps, q.ssr, q.ao));
     s += &format!("const SHADOW_TAPS: i32 = {t};\nconst SSR_STEPS: i32 = {r};\nconst AO_SLICES: i32 = {a};\n");

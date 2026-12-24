@@ -85,7 +85,15 @@ pub struct Door {
 
 impl Door {
     fn new(base: Affine3A, sign: f32, open: f32) -> Self {
-        let mut d = Door { obj: 0, base, sign, open, target: open, speed: 0.0, slab: Obb::new(Vec3::ZERO, vec3(DOOR_W * 0.5 - 0.01, DOOR_H * 0.5, 0.03), 0.0) };
+        let mut d = Door {
+            obj: 0,
+            base,
+            sign,
+            open,
+            target: open,
+            speed: 0.0,
+            slab: Obb::new(Vec3::ZERO, vec3(DOOR_W * 0.5 - 0.01, DOOR_H * 0.5, 0.03), 0.0),
+        };
         d.swing(open);
         d
     }
@@ -229,7 +237,6 @@ fn sea(x: f32, z: f32) -> f32 {
     k * smoothstep(58.0, 74.0, r)
 }
 
-
 impl Builder {
     pub fn new(light: bool) -> Self {
         let mut todo = species();
@@ -295,9 +302,26 @@ impl Builder {
         let poses = |n: &str| self.fl.all(n).to_vec();
         let leaf_mesh = {
             let mut g = crate::mesh::FMesh::default();
-            let l = crate::mesh::Leaf { len: 0.075, width: 0.034, fold: 0.25, droop: 0.25, twist: 0.3, rows: 3, shape: crate::mesh::Shape::Oval };
+            let l = crate::mesh::Leaf {
+                len: 0.075,
+                width: 0.034,
+                fold: 0.25,
+                droop: 0.25,
+                twist: 0.3,
+                rows: 3,
+                shape: crate::mesh::Shape::Oval,
+            };
             let w = crate::grow::wind(0.0, 0.0, 0.0, 0.0);
-            g.leaf(vec3(-0.035, 0.0, 0.0), Vec3::X, Vec3::Y, &l, w, w, crate::grow::tint(0.8, 1.0, crate::grow::m::DRY, 0.0), None);
+            g.leaf(
+                vec3(-0.035, 0.0, 0.0),
+                Vec3::X,
+                Vec3::Y,
+                &l,
+                w,
+                w,
+                crate::grow::tint(0.8, 1.0, crate::grow::m::DRY, 0.0),
+                None,
+            );
             self.w.bank.leaf(vec![g], 1.0, 0.002)
         };
         self.w.stacks = joined(&self.w.blinds);
@@ -320,7 +344,14 @@ impl Builder {
         k.c40 = b.hard(vec![container_body(L40, 0), container_body(L40, 1)]);
         k.dr = b.hard(vec![door_leaf(true, 0), door_leaf(true, 1)]);
         k.dl = b.hard(vec![door_leaf(false, 0), door_leaf(false, 1)]);
-        for (r, h, m) in [(0.24, 0.40, hm::TERRACOTTA), (0.17, 0.27, hm::TERRACOTTA), (0.31, 0.46, hm::TERRACOTTA), (0.21, 0.34, hm::PLASTIC), (0.29, 0.38, hm::PLASTIC), (0.12, 0.19, hm::TERRACOTTA)] {
+        for (r, h, m) in [
+            (0.24, 0.40, hm::TERRACOTTA),
+            (0.17, 0.27, hm::TERRACOTTA),
+            (0.31, 0.46, hm::TERRACOTTA),
+            (0.21, 0.34, hm::PLASTIC),
+            (0.29, 0.38, hm::PLASTIC),
+            (0.12, 0.19, hm::TERRACOTTA),
+        ] {
             let id = b.hard(vec![pot(r, h, m)]);
             k.pots.push((id, r, h));
         }
@@ -363,12 +394,18 @@ impl Builder {
         let a = [seed, col.x, col.y, col.z];
         self.w.place(if long { self.k.c40 } else { self.k.c20 }, &m, a, [rust, livery, moss, len]);
         for (mesh, side, o) in [(self.k.dr, -1.0f32, open.0), (self.k.dl, 1.0, open.1)] {
-            let base = m * Affine3A::from_translation(vec3(len * 0.5 - 0.045, DOOR_Y, side * 1.131)) * Affine3A::from_rotation_y(FRAC_PI_2);
+            let base = m
+                * Affine3A::from_translation(vec3(len * 0.5 - 0.045, DOOR_Y, side * 1.131))
+                * Affine3A::from_rotation_y(FRAC_PI_2);
             let mut d = Door::new(base, -side, o);
             d.obj = self.w.place(mesh, &d.swing(o), a, [rust, livery, moss, 0.0]);
             self.doors.push(d);
         }
-        let body = Obb { c: vec3(x, y + H * 0.5, z), h: vec3(len * 0.5, H * 0.5, W * 0.5), ax: [Quat::from_rotation_y(yaw) * Vec3::X, Vec3::Y, Quat::from_rotation_y(yaw) * Vec3::Z] };
+        let body = Obb {
+            c: vec3(x, y + H * 0.5, z),
+            h: vec3(len * 0.5, H * 0.5, W * 0.5),
+            ax: [Quat::from_rotation_y(yaw) * Vec3::X, Vec3::Y, Quat::from_rotation_y(yaw) * Vec3::Z],
+        };
         let gi = {
             let rusty = vec3(0.20, 0.085, 0.040);
             col.lerp(rusty, 0.25 + 0.35 * rust) * 0.85
@@ -405,7 +442,8 @@ impl Builder {
     fn stack(&mut self, x: f32, z: f32, yaw: f32, long: bool, paints: &[usize]) -> Can {
         let mut last = None;
         for (k, p) in paints.iter().enumerate() {
-            let (dx, dz, dy) = if k == 0 { (0.0, 0.0, 0.0) } else { (self.rng.s(0.14), self.rng.s(0.20), self.rng.s(1.6)) };
+            let (dx, dz, dy) =
+                if k == 0 { (0.0, 0.0, 0.0) } else { (self.rng.s(0.14), self.rng.s(0.20), self.rng.s(1.6)) };
             let rust = self.rng.r(0.30, 0.78);
             last = Some(self.can(x + dx, k as f32 * H, z + dz, yaw + dy, long, *p, rust, (0.0, 0.0)));
         }
@@ -496,7 +534,18 @@ impl Builder {
         for i in 0..k {
             let u = self.rng.s(0.93);
             let v = (((i as f32 + 0.5) * 0.618).fract() * 2.0 - 1.0) * 0.86;
-            let (name, s) = *self.rng.pick(&[("turf", 1.1), ("carpet", 1.15), ("carpet", 0.95), ("fern", 1.0), ("turf", 0.9), ("weeds", 1.1), ("tuft", 0.9), ("litter", 0.9), ("fern", 1.3), ("bush", 0.75)]);
+            let (name, s) = *self.rng.pick(&[
+                ("turf", 1.1),
+                ("carpet", 1.15),
+                ("carpet", 0.95),
+                ("fern", 1.0),
+                ("turf", 0.9),
+                ("weeds", 1.1),
+                ("tuft", 0.9),
+                ("litter", 0.9),
+                ("fern", 1.3),
+                ("bush", 0.75),
+            ]);
             let s = s * self.rng.r(0.8, 1.2);
             let p = c.top(u, v);
             self.at(name, p - Vec3::Y * 0.01, s);
@@ -516,7 +565,13 @@ impl Builder {
     fn potted_at(&mut self, k: usize, p: Vec3, s: f32, name: &str, ps: f32) -> f32 {
         let (id, r, h) = self.k.pots[k];
         let yaw = self.rng.f() * TAU;
-        let c = *self.rng.pick(&[[0.05, 0.13, 0.09], [0.035, 0.045, 0.065], [0.12, 0.12, 0.11], [0.10, 0.045, 0.03], [0.03, 0.07, 0.10]]);
+        let c = *self.rng.pick(&[
+            [0.05, 0.13, 0.09],
+            [0.035, 0.045, 0.065],
+            [0.12, 0.12, 0.11],
+            [0.10, 0.045, 0.03],
+            [0.03, 0.07, 0.10],
+        ]);
         self.prop(id, p, yaw, s, Vec3::from(c), 0.2, 0.35);
         self.taken.push((vec2(p.x, p.z), r * s + 0.05));
         if !name.is_empty() {
@@ -543,7 +598,8 @@ impl Builder {
     fn tree(&mut self, name: &str, k: usize, x: f32, z: f32, s: f32, yaw: f32, hang: usize) {
         let id = self.fl.nth(name, k);
         let y = self.heights.at(x, z);
-        let m = Affine3A::from_scale_rotation_translation(Vec3::splat(s), Quat::from_rotation_y(yaw), vec3(x, y - 0.05, z));
+        let m =
+            Affine3A::from_scale_rotation_translation(Vec3::splat(s), Quat::from_rotation_y(yaw), vec3(x, y - 0.05, z));
         self.put_id(name, id, m);
         self.taken.push((vec2(x, z), 0.9 * s));
         let (_, seed, t) = tree_kinds().into_iter().filter(|q| q.0 == name).nth(k).unwrap();
@@ -648,9 +704,30 @@ impl Builder {
 
     /// Plants on and over the containers seen up close.
     fn dress(&mut self, c: &[Can]) {
-        let [a1, a2, b1, b2, b4, b5, c1, c1b, d1, d2, d3, d4, d5, d6, e1, e2, e3, g1, g2, g3, g3b, g4, g5, g6] = *c else { unreachable!() };
+        let [a1, a2, b1, b2, b4, b5, c1, c1b, d1, d2, d3, d4, d5, d6, e1, e2, e3, g1, g2, g3, g3b, g4, g5, g6] = *c
+        else {
+            unreachable!()
+        };
         use Side::*;
-        for (c, n) in [(&a2, 9), (&b2, 9), (&b5, 10), (&c1b, 8), (&d5, 8), (&d6, 8), (&d4, 7), (&e1, 9), (&e2, 11), (&e3, 12), (&g1, 14), (&g2, 14), (&g3b, 13), (&g4, 14), (&g5, 14), (&g6, 12), (&d3, 5)] {
+        for (c, n) in [
+            (&a2, 9),
+            (&b2, 9),
+            (&b5, 10),
+            (&c1b, 8),
+            (&d5, 8),
+            (&d6, 8),
+            (&d4, 7),
+            (&e1, 9),
+            (&e2, 11),
+            (&e3, 12),
+            (&g1, 14),
+            (&g2, 14),
+            (&g3b, 13),
+            (&g4, 14),
+            (&g5, 14),
+            (&g6, 12),
+            (&d3, 5),
+        ] {
             self.wild(c, n);
         }
         // alley west: fronds and ivy spilling over the red box
@@ -767,7 +844,11 @@ impl Builder {
                 }
                 col.push(p);
                 // some boxes sit back and leave a ledge for shrubs
-                let back = if r > 0 && self.rng.chance(0.30) { below.max(0.0) + self.rng.r(1.0, 1.5) } else { below * 0.6 + self.rng.s(0.18) };
+                let back = if r > 0 && self.rng.chance(0.30) {
+                    below.max(0.0) + self.rng.r(1.0, 1.5)
+                } else {
+                    below * 0.6 + self.rng.s(0.18)
+                };
                 let back = back.min(2.6);
                 let doors = self.rng.chance(0.56);
                 let y = r as f32 * H;
@@ -794,8 +875,21 @@ impl Builder {
                 if r + 1 == n {
                     let last = c;
                     let far = -front_sign(front);
-                    let big = [("bush", 1.4), ("loose", 1.3), ("sapling", 1.5), ("bush", 1.2), ("pygmy", 1.4), ("broad", 1.0)][self.rng.n(6)];
-                    self.bed(&last, front_sign(front) * 0.66, 0.0, 1.1, &[big, ("bush", 1.0), ("fern", 1.3), ("tuft", 1.1), ("carpet", 1.3)]);
+                    let big = [
+                        ("bush", 1.4),
+                        ("loose", 1.3),
+                        ("sapling", 1.5),
+                        ("bush", 1.2),
+                        ("pygmy", 1.4),
+                        ("broad", 1.0),
+                    ][self.rng.n(6)];
+                    self.bed(
+                        &last,
+                        front_sign(front) * 0.66,
+                        0.0,
+                        1.1,
+                        &[big, ("bush", 1.0), ("fern", 1.3), ("tuft", 1.1), ("carpet", 1.3)],
+                    );
                     self.bed(&last, far * 0.1, 0.0, 1.1, &[("loose", 1.4), ("fern", 1.3)]);
                     if self.rng.chance(0.92) {
                         let nme = *self.rng.pick(&["ivy_s", "ivy_m", "pothos", "ivy_l"]);
@@ -812,30 +906,81 @@ impl Builder {
         // one box closes most of the view behind the wall
         self.w.blinds.push(Obb::new(vec3(2.15, H * 1.9, -34.2), vec3(12.45, H * 1.85, 1.2), 0.0));
         // trees that took root up there
-        for (name, k, x, y, z, s) in [("slim", 0, -1.4, 6.0, -33.6, 0.82), ("slim", 1, 8.9, 5.0, -33.4, 0.80), ("slim", 1, 6.2, 5.0, -34.4, 0.62), ("sapling", 0, -9.0, 4.0, -32.4, 1.5), ("sapling", 1, 11.3, 5.0, -32.0, 1.7)] {
+        for (name, k, x, y, z, s) in [
+            ("slim", 0, -1.4, 6.0, -33.6, 0.82),
+            ("slim", 1, 8.9, 5.0, -33.4, 0.80),
+            ("slim", 1, 6.2, 5.0, -34.4, 0.62),
+            ("sapling", 0, -9.0, 4.0, -32.4, 1.5),
+            ("sapling", 1, 11.3, 5.0, -32.0, 1.7),
+        ] {
             let id = self.fl.nth(name, k);
             let yaw = self.rng.f() * TAU;
             // trunk sinks between the boxes, so only the crown stands clear
             let sink = if name == "slim" { 3.2 * s } else { 0.1 };
-            self.put_id(name, id, Affine3A::from_scale_rotation_translation(Vec3::splat(s), Quat::from_rotation_y(yaw), vec3(x, y * H - sink, z)));
+            self.put_id(
+                name,
+                id,
+                Affine3A::from_scale_rotation_translation(
+                    Vec3::splat(s),
+                    Quat::from_rotation_y(yaw),
+                    vec3(x, y * H - sink, z),
+                ),
+            );
         }
         // climbers from the ground up
-        for (x, n, s) in [(-12.6, "creeper_l", 1.0), (-3.1, "creeper", 1.0), (3.2, "creeper_l", 0.85), (9.4, "creeper_l", 0.95), (12.6, "creeper", 1.1)] {
-            self.put(n, Affine3A::from_scale_rotation_translation(Vec3::splat(s), Quat::IDENTITY, vec3(x, 0.0, -29.34)));
+        for (x, n, s) in [
+            (-12.6, "creeper_l", 1.0),
+            (-3.1, "creeper", 1.0),
+            (3.2, "creeper_l", 0.85),
+            (9.4, "creeper_l", 0.95),
+            (12.6, "creeper", 1.1),
+        ] {
+            self.put(
+                n,
+                Affine3A::from_scale_rotation_translation(Vec3::splat(s), Quat::IDENTITY, vec3(x, 0.0, -29.34)),
+            );
         }
         // long green falls
-        for (x, r, n) in [(-11.7, 3, "ivy_l"), (-6.6, 4, "ivy_l"), (3.4, 4, "ivy_l"), (8.4, 4, "ivy_m"), (13.4, 4, "ivy_l"), (-1.6, 3, "ivy_m")] {
+        for (x, r, n) in [
+            (-11.7, 3, "ivy_l"),
+            (-6.6, 4, "ivy_l"),
+            (3.4, 4, "ivy_l"),
+            (8.4, 4, "ivy_m"),
+            (13.4, 4, "ivy_l"),
+            (-1.6, 3, "ivy_m"),
+        ] {
             self.put(n, Affine3A::from_translation(vec3(x, r as f32 * H, -29.36)));
         }
         // shore and water plants
         for (n, x, z, s) in [
-            ("lotus", -5.6, -23.4, 1.25), ("lotus", -4.2, -24.3, 1.1), ("lotus", 4.3, -25.6, 1.3), ("lotus", 5.7, -24.8, 1.1), ("lotus", -9.6, -25.6, 1.2),
-            ("pads", -2.6, -22.6, 1.1), ("pads", -1.4, -24.6, 1.25), ("pads", 1.6, -23.2, 1.2), ("pads", 3.4, -22.4, 1.0), ("pads", -7.4, -22.4, 1.2), ("pads", 7.6, -23.4, 1.2), ("pads", 0.8, -26.4, 1.1), ("pads", -11.0, -23.0, 1.1), ("pads", 6.4, -21.9, 0.9),
+            ("lotus", -5.6, -23.4, 1.25),
+            ("lotus", -4.2, -24.3, 1.1),
+            ("lotus", 4.3, -25.6, 1.3),
+            ("lotus", 5.7, -24.8, 1.1),
+            ("lotus", -9.6, -25.6, 1.2),
+            ("pads", -2.6, -22.6, 1.1),
+            ("pads", -1.4, -24.6, 1.25),
+            ("pads", 1.6, -23.2, 1.2),
+            ("pads", 3.4, -22.4, 1.0),
+            ("pads", -7.4, -22.4, 1.2),
+            ("pads", 7.6, -23.4, 1.2),
+            ("pads", 0.8, -26.4, 1.1),
+            ("pads", -11.0, -23.0, 1.1),
+            ("pads", 6.4, -21.9, 0.9),
         ] {
             let yaw = self.rng.f() * TAU;
             self.turned(n, vec3(x, WATER_Y, z), s, yaw);
         }
-        for (x, z) in [(-8.6, -21.2), (-10.4, -21.9), (8.6, -21.6), (10.3, -22.6), (2.7, -28.3), (-3.6, -28.4), (-12.4, -26.8), (10.8, -26.4)] {
+        for (x, z) in [
+            (-8.6, -21.2),
+            (-10.4, -21.9),
+            (8.6, -21.6),
+            (10.3, -22.6),
+            (2.7, -28.3),
+            (-3.6, -28.4),
+            (-12.4, -26.8),
+            (10.8, -26.4),
+        ] {
             let s = self.rng.r(0.95, 1.35);
             self.grow("papyrus", x, z, s);
         }
@@ -871,22 +1016,59 @@ impl Builder {
 
         // tall palms
         for (x, z, k, s, lean) in [
-            (2.7, 8.3, 1, 1.0, 60.0f32), (-2.95, 17.0, 0, 0.95, 150.0), (-3.6, -13.0, 1, 0.92, 200.0), (3.1, -16.0, 2, 0.9, 40.0), (9.9, -18.6, 2, 1.0, 60.0), (-17.4, -20.6, 0, 1.05, 120.0),
-            (-18.9, 13.6, 2, 0.95, 20.0), (14.8, -2.2, 2, 0.95, 170.0), (2.6, 25.2, 0, 1.0, 80.0), (-12.8, -20.3, 1, 1.05, 60.0), (-12.3, -6.6, 1, 0.9, 30.0),
+            (2.7, 8.3, 1, 1.0, 60.0f32),
+            (-2.95, 17.0, 0, 0.95, 150.0),
+            (-3.6, -13.0, 1, 0.92, 200.0),
+            (3.1, -16.0, 2, 0.9, 40.0),
+            (9.9, -18.6, 2, 1.0, 60.0),
+            (-17.4, -20.6, 0, 1.05, 120.0),
+            (-18.9, 13.6, 2, 0.95, 20.0),
+            (14.8, -2.2, 2, 0.95, 170.0),
+            (2.6, 25.2, 0, 1.0, 80.0),
+            (-12.8, -20.3, 1, 1.05, 60.0),
+            (-12.3, -6.6, 1, 0.9, 30.0),
         ] {
             let id = self.fl.nth("coconut", k);
             let y = self.heights.at(x, z);
-            self.put_id("coconut", id, Affine3A::from_scale_rotation_translation(Vec3::splat(s), Quat::from_rotation_y(lean.to_radians()), vec3(x, y - 0.05, z)));
+            self.put_id(
+                "coconut",
+                id,
+                Affine3A::from_scale_rotation_translation(
+                    Vec3::splat(s),
+                    Quat::from_rotation_y(lean.to_radians()),
+                    vec3(x, y - 0.05, z),
+                ),
+            );
             self.taken.push((vec2(x, z), 0.3));
             self.w.solids.push(Obb::new(vec3(x, y + 1.0, z), vec3(0.13, 1.0, 0.13), 0.0));
         }
 
         // alley, near to far: dark fronds in front, sunlit ones behind
         for (n, x, z, s) in [
-            ("areca", -2.45, 17.4, 1.15), ("areca", -2.35, 12.9, 1.0), ("banana", -2.5, 15.2, 0.85), ("monstera", -2.05, 18.7, 1.2), ("fern", -1.75, 16.2, 1.1), ("taro", -2.2, 14.1, 0.95),
-            ("areca", 2.30, 14.3, 1.05), ("pygmy", 1.95, 11.6, 1.6), ("monstera", 2.20, 17.6, 1.25), ("heliconia", 2.45, 16.2, 1.1), ("taro", 2.35, 18.9, 1.1), ("areca", 2.55, 9.4, 1.0),
-            ("cordyline", 1.95, 13.0, 1.0), ("fern", 1.65, 15.3, 1.2), ("jasmine", 1.75, 10.4, 1.0), ("bush", 2.0, 8.2, 0.9), ("banana", 3.6, 6.0, 1.0), ("heliconia", 2.5, 5.6, 1.1),
-            ("treefern", -2.6, 10.8, 0.95), ("fern", -2.2, 11.8, 1.2), ("fern", -1.9, 13.6, 1.0), ("areca", 3.1, 20.8, 1.1), ("broad", -3.0, 21.2, 1.0), ("fern", 1.9, 20.2, 1.2),
+            ("areca", -2.45, 17.4, 1.15),
+            ("areca", -2.35, 12.9, 1.0),
+            ("banana", -2.5, 15.2, 0.85),
+            ("monstera", -2.05, 18.7, 1.2),
+            ("fern", -1.75, 16.2, 1.1),
+            ("taro", -2.2, 14.1, 0.95),
+            ("areca", 2.30, 14.3, 1.05),
+            ("pygmy", 1.95, 11.6, 1.6),
+            ("monstera", 2.20, 17.6, 1.25),
+            ("heliconia", 2.45, 16.2, 1.1),
+            ("taro", 2.35, 18.9, 1.1),
+            ("areca", 2.55, 9.4, 1.0),
+            ("cordyline", 1.95, 13.0, 1.0),
+            ("fern", 1.65, 15.3, 1.2),
+            ("jasmine", 1.75, 10.4, 1.0),
+            ("bush", 2.0, 8.2, 0.9),
+            ("banana", 3.6, 6.0, 1.0),
+            ("heliconia", 2.5, 5.6, 1.1),
+            ("treefern", -2.6, 10.8, 0.95),
+            ("fern", -2.2, 11.8, 1.2),
+            ("fern", -1.9, 13.6, 1.0),
+            ("areca", 3.1, 20.8, 1.1),
+            ("broad", -3.0, 21.2, 1.0),
+            ("fern", 1.9, 20.2, 1.2),
         ] {
             self.grow(n, x, z, s);
         }
@@ -907,18 +1089,49 @@ impl Builder {
 
         // low garden along the red dirt
         for (n, x, z, s) in [
-            ("areca", 1.95, -6.5, 0.9), ("banana", 6.3, -5.2, 1.0), ("monstera", 1.9, -8.8, 1.2), ("taro", -2.7, -12.7, 1.3), ("taro", -3.1, -11.7, 1.0), ("fern", -2.3, -13.6, 1.4), ("fern", 1.7, -10.2, 1.4),
-            ("treefern", 2.0, -12.9, 1.0), ("croton", -2.9, -14.6, 1.1), ("heliconia", 5.7, -13.2, 1.1), ("broad", 2.6, -14.4, 1.0), ("cordyline", 1.5, -14.9, 1.1), ("hibiscus", -2.4, -16.9, 1.0),
-            ("fanpalm", -8.0, -13.0, 1.0), ("fanclump", -7.7, -18.7, 1.1), ("banana", -8.3, -10.8, 1.0), ("areca", 9.7, -11.2, 1.1), ("fern", 1.9, -16.4, 1.4), ("taro", 2.0, -18.1, 1.2), ("fern", -2.0, -8.0, 1.2),
-            ("nest", -1.9, -9.4, 1.1), ("monstera", -2.2, -18.4, 1.2), ("bush", 0.9, -17.7, 0.8), ("loose", 5.2, -6.0, 1.0), ("jasmine", 1.6, -7.7, 0.9), ("banana", 8.6, -20.0, 1.0), ("treefern", -9.2, -19.4, 1.0),
+            ("areca", 1.95, -6.5, 0.9),
+            ("banana", 6.3, -5.2, 1.0),
+            ("monstera", 1.9, -8.8, 1.2),
+            ("taro", -2.7, -12.7, 1.3),
+            ("taro", -3.1, -11.7, 1.0),
+            ("fern", -2.3, -13.6, 1.4),
+            ("fern", 1.7, -10.2, 1.4),
+            ("treefern", 2.0, -12.9, 1.0),
+            ("croton", -2.9, -14.6, 1.1),
+            ("heliconia", 5.7, -13.2, 1.1),
+            ("broad", 2.6, -14.4, 1.0),
+            ("cordyline", 1.5, -14.9, 1.1),
+            ("hibiscus", -2.4, -16.9, 1.0),
+            ("fanpalm", -8.0, -13.0, 1.0),
+            ("fanclump", -7.7, -18.7, 1.1),
+            ("banana", -8.3, -10.8, 1.0),
+            ("areca", 9.7, -11.2, 1.1),
+            ("fern", 1.9, -16.4, 1.4),
+            ("taro", 2.0, -18.1, 1.2),
+            ("fern", -2.0, -8.0, 1.2),
+            ("nest", -1.9, -9.4, 1.1),
+            ("monstera", -2.2, -18.4, 1.2),
+            ("bush", 0.9, -17.7, 0.8),
+            ("loose", 5.2, -6.0, 1.0),
+            ("jasmine", 1.6, -7.7, 0.9),
+            ("banana", 8.6, -20.0, 1.0),
+            ("treefern", -9.2, -19.4, 1.0),
         ] {
             self.grow(n, x, z, s);
         }
-        for (x, y, z) in [(1.9, 1.3, -6.5), (-8.2, 1.6, -11.6), (2.1, 1.1, -13.4), (-8.4, 1.2, -18.8), (6.0, 1.6, -5.4)] {
+        for (x, y, z) in [(1.9, 1.3, -6.5), (-8.2, 1.6, -11.6), (2.1, 1.1, -13.4), (-8.4, 1.2, -18.8), (6.0, 1.6, -5.4)]
+        {
             self.blob(vec3(x, y, z), 1.2, 0.6);
         }
         // working clutter: pots, tyres, crates, drums
-        for (k, x, z, s, n, ps) in [(0, -0.9, -8.6, 1.0, "fern", 0.7), (2, 1.15, -11.4, 1.0, "", 0.0), (1, 0.75, -12.0, 1.0, "bromeliad", 1.0), (4, 1.3, -13.7, 1.1, "croton", 0.7), (0, -1.9, -15.4, 1.0, "geranium", 1.0), (2, -1.6, -12.0, 0.9, "spider", 1.0)] {
+        for (k, x, z, s, n, ps) in [
+            (0, -0.9, -8.6, 1.0, "fern", 0.7),
+            (2, 1.15, -11.4, 1.0, "", 0.0),
+            (1, 0.75, -12.0, 1.0, "bromeliad", 1.0),
+            (4, 1.3, -13.7, 1.1, "croton", 0.7),
+            (0, -1.9, -15.4, 1.0, "geranium", 1.0),
+            (2, -1.6, -12.0, 0.9, "spider", 1.0),
+        ] {
             self.potted(k, x, z, s, n, ps);
         }
         for i in 0..5 {
@@ -958,7 +1171,15 @@ impl Builder {
         for k in 0..2 {
             let id = self.fl.nth("climber", 0);
             let yaw = k as f32 * 2.6;
-            self.put_id("climber", id, Affine3A::from_scale_rotation_translation(vec3(s, 1.0 + 0.2 * k as f32, s), Quat::from_rotation_y(yaw), vec3(x, y + 0.1 + 0.9 * k as f32, z)));
+            self.put_id(
+                "climber",
+                id,
+                Affine3A::from_scale_rotation_translation(
+                    vec3(s, 1.0 + 0.2 * k as f32, s),
+                    Quat::from_rotation_y(yaw),
+                    vec3(x, y + 0.1 + 0.9 * k as f32, z),
+                ),
+            );
         }
     }
 
@@ -966,24 +1187,62 @@ impl Builder {
     fn courtyard(&mut self) {
         // along the south wall and the corner by the alley
         let pots: [(usize, f32, f32, f32, &str, f32); 28] = [
-            (2, -5.0, 8.7, 1.0, "areca", 0.62), (0, -5.8, 8.95, 1.0, "geranium", 1.15), (3, -4.35, 9.1, 1.0, "spider", 1.0), (1, -5.35, 8.25, 1.0, "geranium", 0.9), (4, -6.6, 8.9, 1.0, "loose", 0.62),
-            (0, -7.4, 8.95, 1.0, "croton", 0.75), (5, -6.95, 8.45, 1.0, "bromeliad", 0.7), (2, -8.4, 8.8, 1.05, "broad", 0.62), (3, -9.3, 8.95, 1.0, "fern", 0.8), (0, -10.3, 8.8, 1.0, "taro", 0.8), (1, -9.8, 8.3, 1.0, "geranium", 1.0),
+            (2, -5.0, 8.7, 1.0, "areca", 0.62),
+            (0, -5.8, 8.95, 1.0, "geranium", 1.15),
+            (3, -4.35, 9.1, 1.0, "spider", 1.0),
+            (1, -5.35, 8.25, 1.0, "geranium", 0.9),
+            (4, -6.6, 8.9, 1.0, "loose", 0.62),
+            (0, -7.4, 8.95, 1.0, "croton", 0.75),
+            (5, -6.95, 8.45, 1.0, "bromeliad", 0.7),
+            (2, -8.4, 8.8, 1.05, "broad", 0.62),
+            (3, -9.3, 8.95, 1.0, "fern", 0.8),
+            (0, -10.3, 8.8, 1.0, "taro", 0.8),
+            (1, -9.8, 8.3, 1.0, "geranium", 1.0),
             // under the askew box
-            (4, -6.8, -3.9, 1.1, "loose", 0.62), (0, -6.2, -3.5, 1.0, "geranium", 1.2), (3, -3.5, -5.6, 1.0, "spider", 1.1), (1, -6.75, -3.2, 1.0, "geranium", 1.0), (5, -5.8, -3.2, 1.1, "bromeliad", 0.8), (2, -3.4, -6.4, 1.0, "pygmy", 0.8),
+            (4, -6.8, -3.9, 1.1, "loose", 0.62),
+            (0, -6.2, -3.5, 1.0, "geranium", 1.2),
+            (3, -3.5, -5.6, 1.0, "spider", 1.1),
+            (1, -6.75, -3.2, 1.0, "geranium", 1.0),
+            (5, -5.8, -3.2, 1.1, "bromeliad", 0.8),
+            (2, -3.4, -6.4, 1.0, "pygmy", 0.8),
             // by the white doors
-            (2, 2.35, 0.95, 1.0, "croton", 0.75), (0, 1.80, 1.15, 1.0, "geranium", 1.3), (1, 1.95, 0.55, 1.0, "geranium", 1.1), (3, 2.35, 3.95, 1.0, "cordyline", 0.7), (5, 1.95, 3.75, 1.0, "bromeliad", 0.7), (0, 1.55, 4.25, 1.0, "geranium", 1.3), (4, 2.2, -0.2, 1.0, "taro", 0.75),
+            (2, 2.35, 0.95, 1.0, "croton", 0.75),
+            (0, 1.80, 1.15, 1.0, "geranium", 1.3),
+            (1, 1.95, 0.55, 1.0, "geranium", 1.1),
+            (3, 2.35, 3.95, 1.0, "cordyline", 0.7),
+            (5, 1.95, 3.75, 1.0, "bromeliad", 0.7),
+            (0, 1.55, 4.25, 1.0, "geranium", 1.3),
+            (4, 2.2, -0.2, 1.0, "taro", 0.75),
             // beside the open box
-            (0, -11.9, 6.35, 1.0, "fern", 0.85), (3, -11.85, 2.75, 1.0, "monstera", 0.6), (2, -11.8, 0.6, 1.0, "cordyline", 0.75), (1, -11.5, 6.9, 1.0, "geranium", 1.0),
+            (0, -11.9, 6.35, 1.0, "fern", 0.85),
+            (3, -11.85, 2.75, 1.0, "monstera", 0.6),
+            (2, -11.8, 0.6, 1.0, "cordyline", 0.75),
+            (1, -11.5, 6.9, 1.0, "geranium", 1.0),
         ];
         for (k, x, z, s, n, ps) in pots {
             self.potted(k, x, z, s, n, ps);
         }
         // foreground groups either side of the way in
         for (k, x, z, s, n, ps) in [
-            (2, -4.75, 5.35, 1.0, "broad", 0.55), (1, -5.35, 5.65, 1.0, "geranium", 1.25), (0, -5.25, 4.75, 1.0, "spider", 1.05), (5, -4.85, 4.75, 1.1, "geranium", 0.95), (3, -5.75, 5.05, 1.0, "fern", 0.9), (5, -4.35, 4.95, 1.0, "bromeliad", 0.65),
-            (4, -1.55, 2.45, 1.0, "areca", 0.55), (0, -2.05, 2.05, 1.0, "geranium", 1.2), (1, -1.35, 1.85, 1.0, "croton", 0.6), (5, -2.15, 2.60, 1.0, "geranium", 0.9),
-            (0, -10.6, 2.6, 1.0, "cordyline", 0.85), (2, -10.9, 3.4, 1.0, "taro", 0.85), (1, -10.2, 3.1, 1.0, "geranium", 1.1), (3, -10.3, 1.0, 1.0, "loose", 0.5), (5, -9.9, 1.7, 1.0, "bromeliad", 0.7),
-            (2, -2.6, -2.2, 1.0, "fanclump", 0.6), (0, -2.2, -1.6, 1.0, "geranium", 1.2), (1, -4.5, -4.5, 1.0, "fern", 0.8), (0, -5.2, -4.2, 1.0, "geranium", 1.1),
+            (2, -4.75, 5.35, 1.0, "broad", 0.55),
+            (1, -5.35, 5.65, 1.0, "geranium", 1.25),
+            (0, -5.25, 4.75, 1.0, "spider", 1.05),
+            (5, -4.85, 4.75, 1.1, "geranium", 0.95),
+            (3, -5.75, 5.05, 1.0, "fern", 0.9),
+            (5, -4.35, 4.95, 1.0, "bromeliad", 0.65),
+            (4, -1.55, 2.45, 1.0, "areca", 0.55),
+            (0, -2.05, 2.05, 1.0, "geranium", 1.2),
+            (1, -1.35, 1.85, 1.0, "croton", 0.6),
+            (5, -2.15, 2.60, 1.0, "geranium", 0.9),
+            (0, -10.6, 2.6, 1.0, "cordyline", 0.85),
+            (2, -10.9, 3.4, 1.0, "taro", 0.85),
+            (1, -10.2, 3.1, 1.0, "geranium", 1.1),
+            (3, -10.3, 1.0, 1.0, "loose", 0.5),
+            (5, -9.9, 1.7, 1.0, "bromeliad", 0.7),
+            (2, -2.6, -2.2, 1.0, "fanclump", 0.6),
+            (0, -2.2, -1.6, 1.0, "geranium", 1.2),
+            (1, -4.5, -4.5, 1.0, "fern", 0.8),
+            (0, -5.2, -4.2, 1.0, "geranium", 1.1),
         ] {
             self.potted(k, x, z, s, n, ps);
         }
@@ -992,12 +1251,31 @@ impl Builder {
         for (k, dx, dz, s) in [(1, 0.0, 0.0, 1.7), (0, 1.0, 0.7, 1.3), (1, -0.9, -0.6, 1.3)] {
             let y = self.heights.at(ix + dx, iz + dz) - 0.03;
             let yaw = self.rng.f() * 6.0;
-            let m = Affine3A::from_scale_rotation_translation(vec3(s, s * 0.9, s), Quat::from_rotation_y(yaw), vec3(ix + dx, y, iz + dz));
+            let m = Affine3A::from_scale_rotation_translation(
+                vec3(s, s * 0.9, s),
+                Quat::from_rotation_y(yaw),
+                vec3(ix + dx, y, iz + dz),
+            );
             self.w.place(self.k.mounds[k], &m, [0.3 + dx * 0.1, 0.1, 0.1, 0.1], [0.5, 0.0, 0.8, 0.0]);
         }
         for (n, dx, dz, s) in [
-            ("banana", -0.5, -0.5, 1.05), ("monstera", 0.7, 0.2, 1.25), ("taro", 0.3, 1.0, 1.15), ("fern", 1.35, 0.9, 1.35), ("fern", -0.4, 1.35, 1.3), ("fanclump", -1.2, 0.5, 1.0), ("cordyline", 1.5, 0.1, 1.05), ("nest", 0.95, 1.35, 1.0),
-            ("heliconia", -1.3, -0.7, 1.0), ("bush", 1.9, 0.6, 0.85), ("geranium", 1.7, 1.25, 1.4), ("geranium", 0.55, 1.75, 1.3), ("carpet", 1.1, 1.8, 1.1), ("carpet", 2.1, 1.2, 1.1), ("carpet", -0.9, 1.7, 1.2), ("tuft", 2.25, 0.2, 0.9), ("fern", 0.9, -0.9, 1.3),
+            ("banana", -0.5, -0.5, 1.05),
+            ("monstera", 0.7, 0.2, 1.25),
+            ("taro", 0.3, 1.0, 1.15),
+            ("fern", 1.35, 0.9, 1.35),
+            ("fern", -0.4, 1.35, 1.3),
+            ("fanclump", -1.2, 0.5, 1.0),
+            ("cordyline", 1.5, 0.1, 1.05),
+            ("nest", 0.95, 1.35, 1.0),
+            ("heliconia", -1.3, -0.7, 1.0),
+            ("bush", 1.9, 0.6, 0.85),
+            ("geranium", 1.7, 1.25, 1.4),
+            ("geranium", 0.55, 1.75, 1.3),
+            ("carpet", 1.1, 1.8, 1.1),
+            ("carpet", 2.1, 1.2, 1.1),
+            ("carpet", -0.9, 1.7, 1.2),
+            ("tuft", 2.25, 0.2, 0.9),
+            ("fern", 0.9, -0.9, 1.3),
         ] {
             let y = 0.22 * (1.0 - vec2(dx, dz).length() / 2.3).max(0.0);
             let p = vec3(ix + dx, self.heights.at(ix + dx, iz + dz) + y, iz + dz);
@@ -1007,9 +1285,24 @@ impl Builder {
         self.blob(vec3(ix, 1.2, iz), 1.7, 0.6);
         // planted corners
         for (n, x, z, s) in [
-            ("banana", -11.6, 9.0, 0.95), ("fanpalm", -8.4, -3.9, 0.85), ("areca", -12.0, -3.0, 1.0), ("monstera", -10.3, -4.0, 1.1), ("fern", -9.4, -3.9, 1.2), ("fern", -11.6, -3.9, 1.3), ("taro", -11.2, -1.7, 1.1), ("cordyline", -7.9, -4.2, 0.9),
-            ("monstera", -12.1, -4.4, 1.2), ("nest", -7.4, -4.1, 1.0), ("heliconia", -3.2, -4.8, 0.9), ("broad", -11.9, 7.9, 0.9), ("fern", -5.0, -5.6, 1.0), ("treefern", 3.3, -1.3, 1.0), ("banana", 4.6, -0.9, 1.05), ("monstera", 2.6, -2.3, 1.1),
-            ("jasmine", -3.0, 8.6, 0.8), ("fern", -2.6, 9.4, 1.0),
+            ("banana", -11.6, 9.0, 0.95),
+            ("fanpalm", -8.4, -3.9, 0.85),
+            ("areca", -12.0, -3.0, 1.0),
+            ("monstera", -10.3, -4.0, 1.1),
+            ("fern", -9.4, -3.9, 1.2),
+            ("fern", -11.6, -3.9, 1.3),
+            ("taro", -11.2, -1.7, 1.1),
+            ("cordyline", -7.9, -4.2, 0.9),
+            ("monstera", -12.1, -4.4, 1.2),
+            ("nest", -7.4, -4.1, 1.0),
+            ("heliconia", -3.2, -4.8, 0.9),
+            ("broad", -11.9, 7.9, 0.9),
+            ("fern", -5.0, -5.6, 1.0),
+            ("treefern", 3.3, -1.3, 1.0),
+            ("banana", 4.6, -0.9, 1.05),
+            ("monstera", 2.6, -2.3, 1.1),
+            ("jasmine", -3.0, 8.6, 0.8),
+            ("fern", -2.6, 9.4, 1.0),
         ] {
             self.grow(n, x, z, s);
         }
@@ -1054,9 +1347,19 @@ impl Builder {
         self.w.place(self.k.ladder, &m, [sd, 0.2, 0.1, 0.05], [0.7, 0.0, 0.3, 0.0]);
         // inside the open box: a private jungle reaching for the door
         for (n, x, z, s, yaw) in [
-            ("monstera", -13.75, 5.42, 1.0, 0.4), ("fern", -13.35, 5.15, 0.95, 1.0), ("taro", -14.7, 5.45, 0.8, 2.0), ("tuft", -13.1, 4.75, 0.7, 0.0),
-            ("fern", -13.6, 3.80, 1.15, 2.4), ("areca", -13.75, 3.62, 0.50, 3.6), ("nest", -13.2, 3.95, 0.8, 5.0), ("cordyline", -15.1, 3.72, 0.8, 1.2),
-            ("weeds", -14.0, 4.5, 0.8, 0.3), ("turf", -13.4, 4.4, 0.8, 4.0), ("carpet", -14.6, 4.1, 0.7, 1.0), ("fern", -17.9, 5.1, 1.2, 0.0), ("monstera", -18.3, 4.0, 1.1, 2.0),
+            ("monstera", -13.75, 5.42, 1.0, 0.4),
+            ("fern", -13.35, 5.15, 0.95, 1.0),
+            ("taro", -14.7, 5.45, 0.8, 2.0),
+            ("tuft", -13.1, 4.75, 0.7, 0.0),
+            ("fern", -13.6, 3.80, 1.15, 2.4),
+            ("areca", -13.75, 3.62, 0.50, 3.6),
+            ("nest", -13.2, 3.95, 0.8, 5.0),
+            ("cordyline", -15.1, 3.72, 0.8, 1.2),
+            ("weeds", -14.0, 4.5, 0.8, 0.3),
+            ("turf", -13.4, 4.4, 0.8, 4.0),
+            ("carpet", -14.6, 4.1, 0.7, 1.0),
+            ("fern", -17.9, 5.1, 1.2, 0.0),
+            ("monstera", -18.3, 4.0, 1.1, 2.0),
         ] {
             self.turned(n, vec3(x, 0.15, z), s, yaw);
         }
@@ -1065,7 +1368,14 @@ impl Builder {
         }
         // green lace across the top of the opening
         for (z, n, s) in [(3.95, "pothos", 0.62), (5.05, "ivy_n", 0.62)] {
-            self.put(n, Affine3A::from_scale_rotation_translation(Vec3::splat(s), Quat::from_rotation_y(FRAC_PI_2), vec3(-12.98, 2.50, z)));
+            self.put(
+                n,
+                Affine3A::from_scale_rotation_translation(
+                    Vec3::splat(s),
+                    Quat::from_rotation_y(FRAC_PI_2),
+                    vec3(-12.98, 2.50, z),
+                ),
+            );
         }
 
         // string lights: posts and lines criss-cross the court
@@ -1159,22 +1469,57 @@ impl Builder {
                 if d > 0.8 && !rng.chance(0.20 + 0.25 * lush) {
                     continue;
                 }
-                &[("turf", 0.34, 0.9, 0.08), ("litter", 0.30, 1.0, 0.0), ("weeds", 0.16, 0.8, 0.15), ("carpet", 0.14, 0.7, 0.2), ("fern", 0.06, 0.7, 0.3)]
+                &[
+                    ("turf", 0.34, 0.9, 0.08),
+                    ("litter", 0.30, 1.0, 0.0),
+                    ("weeds", 0.16, 0.8, 0.15),
+                    ("carpet", 0.14, 0.7, 0.2),
+                    ("fern", 0.06, 0.7, 0.3),
+                ]
             } else if d < 0.75 {
                 &[
-                    ("fern", 0.21, 1.1, 0.26), ("tuft", 0.13, 1.0, 0.18), ("weeds", 0.12, 1.1, 0.12), ("carpet", 0.14, 1.0, 0.1), ("monstera", 0.05, 1.0, 0.45), ("taro", 0.05, 1.0, 0.45),
-                    ("bush", 0.06, 0.9, 0.4), ("loose", 0.05, 0.9, 0.4), ("heliconia", 0.03, 0.9, 0.4), ("cordyline", 0.03, 0.9, 0.35), ("croton", 0.03, 0.9, 0.35), ("litter", 0.07, 1.0, 0.0), ("nest", 0.03, 1.0, 0.3),
+                    ("fern", 0.21, 1.1, 0.26),
+                    ("tuft", 0.13, 1.0, 0.18),
+                    ("weeds", 0.12, 1.1, 0.12),
+                    ("carpet", 0.14, 1.0, 0.1),
+                    ("monstera", 0.05, 1.0, 0.45),
+                    ("taro", 0.05, 1.0, 0.45),
+                    ("bush", 0.06, 0.9, 0.4),
+                    ("loose", 0.05, 0.9, 0.4),
+                    ("heliconia", 0.03, 0.9, 0.4),
+                    ("cordyline", 0.03, 0.9, 0.35),
+                    ("croton", 0.03, 0.9, 0.35),
+                    ("litter", 0.07, 1.0, 0.0),
+                    ("nest", 0.03, 1.0, 0.3),
                 ]
             } else if d < 2.4 {
                 &[
-                    ("turf", 0.24, 1.2, 0.08), ("carpet", 0.23, 1.1, 0.12), ("weeds", 0.13, 1.1, 0.14), ("tuft", 0.13, 1.0, 0.2), ("litter", 0.10, 1.1, 0.0), ("fern", 0.10, 1.1, 0.3),
-                    ("bush", 0.02, 0.8, 0.45), ("jasmine", 0.02, 0.8, 0.45), ("areca", 0.012, 0.9, 0.8), ("loose", 0.018, 0.9, 0.5),
+                    ("turf", 0.24, 1.2, 0.08),
+                    ("carpet", 0.23, 1.1, 0.12),
+                    ("weeds", 0.13, 1.1, 0.14),
+                    ("tuft", 0.13, 1.0, 0.2),
+                    ("litter", 0.10, 1.1, 0.0),
+                    ("fern", 0.10, 1.1, 0.3),
+                    ("bush", 0.02, 0.8, 0.45),
+                    ("jasmine", 0.02, 0.8, 0.45),
+                    ("areca", 0.012, 0.9, 0.8),
+                    ("loose", 0.018, 0.9, 0.5),
                 ]
             } else {
                 if !rng.chance(0.35 + 0.65 * lush) {
                     continue;
                 }
-                &[("turf", 0.30, 1.3, 0.1), ("tuft", 0.17, 1.1, 0.2), ("carpet", 0.20, 1.2, 0.12), ("fern", 0.12, 1.2, 0.3), ("weeds", 0.10, 1.2, 0.14), ("bush", 0.04, 1.1, 0.5), ("areca", 0.02, 1.0, 0.9), ("loose", 0.03, 1.1, 0.5), ("litter", 0.05, 1.2, 0.0)]
+                &[
+                    ("turf", 0.30, 1.3, 0.1),
+                    ("tuft", 0.17, 1.1, 0.2),
+                    ("carpet", 0.20, 1.2, 0.12),
+                    ("fern", 0.12, 1.2, 0.3),
+                    ("weeds", 0.10, 1.2, 0.14),
+                    ("bush", 0.04, 1.1, 0.5),
+                    ("areca", 0.02, 1.0, 0.9),
+                    ("loose", 0.03, 1.1, 0.5),
+                    ("litter", 0.05, 1.2, 0.0),
+                ]
             };
             if !near && !rng.chance(0.45) {
                 continue;
@@ -1203,7 +1548,12 @@ impl Builder {
         let y = self.heights.at(x, z);
         // lean a little with the slope
         let e = 0.25;
-        let up = vec3(self.heights.at(x - e, z) - self.heights.at(x + e, z), 2.0 * e, self.heights.at(x, z - e) - self.heights.at(x, z + e)).normalize();
+        let up = vec3(
+            self.heights.at(x - e, z) - self.heights.at(x + e, z),
+            2.0 * e,
+            self.heights.at(x, z - e) - self.heights.at(x, z + e),
+        )
+        .normalize();
         let yaw = self.rng.f() * TAU;
         let q = Quat::from_rotation_arc(Vec3::Y, up.lerp(Vec3::Y, 0.4).normalize()) * Quat::from_rotation_y(yaw);
         let lift = if n == "litter" { 0.004 } else { -0.012 };
@@ -1214,11 +1564,25 @@ impl Builder {
     fn surroundings(&mut self) {
         let mut rng = Rng::new(9);
         // a belt of real trees close by
-        for (x, z, k) in [(-20.0, 4.6, 0), (-19.6, -8.6, 1), (19.6, 8.6, 0), (20.8, -3.8, 1), (-17.2, 25.4, 1), (0.8, 33.4, 0), (17.6, 27.4, 1), (-28.4, 18.0, 0), (22.0, -18.4, 0)] {
+        for (x, z, k) in [
+            (-20.0, 4.6, 0),
+            (-19.6, -8.6, 1),
+            (19.6, 8.6, 0),
+            (20.8, -3.8, 1),
+            (-17.2, 25.4, 1),
+            (0.8, 33.4, 0),
+            (17.6, 27.4, 1),
+            (-28.4, 18.0, 0),
+            (22.0, -18.4, 0),
+        ] {
             let id = self.fl.nth(if k == 0 { "rain" } else { "fig" }, 0);
             let (s, yaw) = (rng.r(0.95, 1.25), rng.f() * TAU);
             let y = self.heights.at(x, z);
-            self.put_id("rain", id, Affine3A::from_scale_rotation_translation(Vec3::splat(s), Quat::from_rotation_y(yaw), vec3(x, y, z)));
+            self.put_id(
+                "rain",
+                id,
+                Affine3A::from_scale_rotation_translation(Vec3::splat(s), Quat::from_rotation_y(yaw), vec3(x, y, z)),
+            );
             self.blob(vec3(x, 7.5, z), 4.6, 0.25);
         }
         for _ in 0..16 {
@@ -1239,7 +1603,16 @@ impl Builder {
             if sea(x, z) > 0.12 || self.wall_dist(x, z) < 1.2 || x * -0.644 - z * 0.765 < 4.0 {
                 continue;
             }
-            let (name, s) = *rng.pick(&[("broad", 1.5), ("loose", 1.9), ("bush", 1.8), ("tuft", 1.6), ("tuft", 1.9), ("pygmy", 1.2), ("areca", 1.0), ("taro", 1.5)]);
+            let (name, s) = *rng.pick(&[
+                ("broad", 1.5),
+                ("loose", 1.9),
+                ("bush", 1.8),
+                ("tuft", 1.6),
+                ("tuft", 1.9),
+                ("pygmy", 1.2),
+                ("areca", 1.0),
+                ("taro", 1.5),
+            ]);
             let y = self.heights.at(x, z).min(0.3);
             self.at(name, vec3(x, y - 0.03, z), s * rng.r(0.8, 1.25));
         }
@@ -1256,15 +1629,25 @@ impl Builder {
                 continue;
             }
             n += 1;
-            if n % 6 == 0 && r < 105.0 { // palms stand clear of the canopy
+            if n % 6 == 0 && r < 105.0 {
+                // palms stand clear of the canopy
                 let id = self.fl.nth("coconut", 2);
-                let m = Affine3A::from_scale_rotation_translation(Vec3::splat(rng.r(1.35, 1.85)), Quat::from_rotation_y(rng.f() * TAU), vec3(x, 0.2, z));
+                let m = Affine3A::from_scale_rotation_translation(
+                    Vec3::splat(rng.r(1.35, 1.85)),
+                    Quat::from_rotation_y(rng.f() * TAU),
+                    vec3(x, 0.2, z),
+                );
                 self.put_id("coconut", id, m);
                 continue;
             }
-            if r < 54.0 { // close enough to tell the branches
+            if r < 54.0 {
+                // close enough to tell the branches
                 let id = self.fl.pick(if rng.chance(0.65) { "rain" } else { "fig" }, &mut rng);
-                let m = Affine3A::from_scale_rotation_translation(Vec3::splat(rng.r(0.95, 1.35)), Quat::from_rotation_y(rng.f() * TAU), vec3(x, 0.1, z));
+                let m = Affine3A::from_scale_rotation_translation(
+                    Vec3::splat(rng.r(0.95, 1.35)),
+                    Quat::from_rotation_y(rng.f() * TAU),
+                    vec3(x, 0.1, z),
+                );
                 self.put_id("rain", id, m);
                 continue;
             }
@@ -1289,10 +1672,24 @@ impl Builder {
             let r = 27.0 + 32.0 * (i as f32 / 4000.0).sqrt();
             let (x, z) = (a.sin() * r + rng.s(0.8), -a.cos() * r + rng.s(0.8));
             let lush = fbm2(x * 0.15, z * 0.15, 0, 3, 31) + 0.5;
-            if sea(x, z) > 0.08 || self.wall_dist(x, z) < 0.9 || x * -0.644 - z * 0.765 < 8.0 || !rng.chance(1.8 * lush - 0.35) {
+            if sea(x, z) > 0.08
+                || self.wall_dist(x, z) < 0.9
+                || x * -0.644 - z * 0.765 < 8.0
+                || !rng.chance(1.8 * lush - 0.35)
+            {
                 continue;
             }
-            let (name, s) = *rng.pick(&[("tuft", 1.7), ("tuft", 1.3), ("reeds", 1.0), ("fern", 1.5), ("fern", 1.2), ("weeds", 2.0), ("bush", 1.2), ("loose", 1.3), ("taro", 1.2)]);
+            let (name, s) = *rng.pick(&[
+                ("tuft", 1.7),
+                ("tuft", 1.3),
+                ("reeds", 1.0),
+                ("fern", 1.5),
+                ("fern", 1.2),
+                ("weeds", 2.0),
+                ("bush", 1.2),
+                ("loose", 1.3),
+                ("taro", 1.2),
+            ]);
             let y = self.heights.at(x, z).min(0.3);
             self.at(name, vec3(x, y - 0.03, z), s * rng.r(0.7, 1.3));
         }
@@ -1370,7 +1767,11 @@ impl Builder {
                 let l = (u * u + v * v).sqrt();
                 let (u, v) = (lerp(u, u / l * 1.2, round), lerp(v, v / l * 1.2, round));
                 let (x, z) = (cx + u * YARD[2] * 0.5 * r, cz + v * YARD[3] * 0.5 * r);
-                let h = if k == 0 { hs.at(x, z) } else { lerp(0.35 + 0.2 * fbm2(x * 0.05, z * 0.05, 0, 2, 3), -1.4, sea(x, z)) };
+                let h = if k == 0 {
+                    hs.at(x, z)
+                } else {
+                    lerp(0.35 + 0.2 * fbm2(x * 0.05, z * 0.05, 0, 2, 3), -1.4, sea(x, z))
+                };
                 g.v.push(GVert::new(vec3(x, h, z), Vec3::Y));
             }
         }
@@ -1392,14 +1793,21 @@ impl Builder {
                 let d = self.wall_dist(x, z);
                 let pd = path_dist(x, z);
                 let near = (-d.max(0.0) / 0.9).exp();
-                let court = smoothstep(-13.0, -11.5, x) * (1.0 - smoothstep(-1.4, 0.4, x)) * smoothstep(-6.4, -4.8, z) * (1.0 - smoothstep(8.0, 9.4, z));
+                let court = smoothstep(-13.0, -11.5, x)
+                    * (1.0 - smoothstep(-1.4, 0.4, x))
+                    * smoothstep(-6.4, -4.8, z)
+                    * (1.0 - smoothstep(8.0, 9.4, z));
                 let alley = smoothstep(4.5, 7.0, z) * (1.0 - smoothstep(3.2, 4.6, x.abs()));
-                let garden = (1.0 - smoothstep(-6.5, -4.6, z)) * smoothstep(-20.5, -18.5, z) * (1.0 - smoothstep(11.0, 14.0, x.abs()));
+                let garden = (1.0 - smoothstep(-6.5, -4.6, z))
+                    * smoothstep(-20.5, -18.5, z)
+                    * (1.0 - smoothstep(11.0, 14.0, x.abs()));
                 let r = (x * x + (z + 5.0) * (z + 5.0)).sqrt();
                 let wild = smoothstep(11.0, 19.0, r);
                 let p = pool_dist(x, z);
                 let shore = (1.0 - smoothstep(0.0, 1.8, p.abs())) * 0.45;
-                let moss = 0.10 + 0.40 * near + 0.42 * alley * smoothstep(0.35, 1.2, pd) + 0.18 * alley + 0.42 * wild + shore - 0.10 * court;
+                let moss =
+                    0.10 + 0.40 * near + 0.42 * alley * smoothstep(0.35, 1.2, pd) + 0.18 * alley + 0.42 * wild + shore
+                        - 0.10 * court;
                 let dirt = 0.12 + 0.20 * near + 0.62 * garden + 0.24 * alley + 0.12 * wild - 0.10 * court;
                 let ao = 0.42 + 0.58 * smoothstep(-0.02, 0.75, d);
                 let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u8;
@@ -1421,7 +1829,14 @@ fn front_sign(s: Side) -> f32 {
 }
 
 pub fn views() -> Vec<Viewpoint> {
-    let v = |name, pos: [f32; 3], hour: f32, yaw: f32, pitch: f32, fov: f32| Viewpoint { name, pos: pos.into(), hour, yaw: yaw.to_radians(), pitch: pitch.to_radians(), fov: fov.to_radians() };
+    let v = |name, pos: [f32; 3], hour: f32, yaw: f32, pitch: f32, fov: f32| Viewpoint {
+        name,
+        pos: pos.into(),
+        hour,
+        yaw: yaw.to_radians(),
+        pitch: pitch.to_radians(),
+        fov: fov.to_radians(),
+    };
     vec![
         v("Alley", [0.35, 1.62, 21.6], 8.4, -2.0, 4.0, 62.0),
         v("Courtyard", [-5.0, 1.5, 4.5], 9.5, -36.0, 8.0, 62.0),

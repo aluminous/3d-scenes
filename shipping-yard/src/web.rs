@@ -57,21 +57,38 @@ impl Stage {
     /// `card`, which may be `small`, in a phone. `start` is the viewpoint to
     /// open on, or -1 for the first. `progress(fraction, label)` is called
     /// between slices of work and its promise awaited, so that the page can paint.
-    pub async fn create(canvas: HtmlCanvasElement, tier: u32, card: String, small: bool, start: i32, progress: js_sys::Function) -> Result<Stage, JsValue> {
+    pub async fn create(
+        canvas: HtmlCanvasElement,
+        tier: u32,
+        card: String,
+        small: bool,
+        start: i32,
+        progress: js_sys::Function,
+    ) -> Result<Stage, JsValue> {
         let say = async |f: f32, s: &str| {
             if let Ok(p) = progress.call2(&JsValue::NULL, &f.into(), &s.into()) {
                 let _ = JsFuture::from(js_sys::Promise::resolve(&p)).await;
             }
         };
         say(0.0, "Waking the graphics card").await;
-        let instance = Instance::new(InstanceDescriptor { backends: Backends::BROWSER_WEBGPU, ..InstanceDescriptor::new_without_display_handle() });
+        let instance = Instance::new(InstanceDescriptor {
+            backends: Backends::BROWSER_WEBGPU,
+            ..InstanceDescriptor::new_without_display_handle()
+        });
         let size = (canvas.width().max(16), canvas.height().max(16));
         let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
         let adapter = instance
-            .request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, compatible_surface: Some(&surface), ..Default::default() })
+            .request_adapter(&RequestAdapterOptions {
+                power_preference: PowerPreference::HighPerformance,
+                compatible_surface: Some(&surface),
+                ..Default::default()
+            })
             .await
             .map_err(fail)?;
-        let (dev, q) = adapter.request_device(&DeviceDescriptor { required_limits: Limits::default(), ..Default::default() }).await.map_err(fail)?;
+        let (dev, q) = adapter
+            .request_device(&DeviceDescriptor { required_limits: Limits::default(), ..Default::default() })
+            .await
+            .map_err(fail)?;
         let lost = Rc::new(Cell::new(false));
         let flag = Free(lost.clone());
         dev.set_device_lost_callback(move |why, msg| {
@@ -148,7 +165,19 @@ impl Stage {
         }
         warm.t.destroy();
         app.settle();
-        let mut stage = Stage { app, r, surface, conf, pace, card, small, gpu_ms: Rc::default(), waiting: Rc::default(), late, lost };
+        let mut stage = Stage {
+            app,
+            r,
+            surface,
+            conf,
+            pace,
+            card,
+            small,
+            gpu_ms: Rc::default(),
+            waiting: Rc::default(),
+            late,
+            lost,
+        };
         stage.fit();
         say(1.0, "").await;
         Ok(stage)

@@ -32,7 +32,10 @@ pub fn curtain(seed: u64, p: &Curtain, q: usize) -> FMesh {
         // clumped lengths give the ragged hem real curtains have
         let nz = 0.5 + 0.5 * fbm2(x0 * 0.9 + seed as f32 * 3.7, 1.3, 0, 3, seed as u32) * 1.5;
         let edge = smoothstep(hw, hw * 0.55, x0.abs());
-        let len = p.drop * (p.min + (1.0 - p.min) * (nz.clamp(0.0, 1.0)).powf(1.25)) * lerp(0.45, 1.0, edge) * rng.r(0.72, 1.12);
+        let len = p.drop
+            * (p.min + (1.0 - p.min) * (nz.clamp(0.0, 1.0)).powf(1.25))
+            * lerp(0.45, 1.0, edge)
+            * rng.r(0.72, 1.12);
         let roof = rng.r(0.05, 0.55);
         let phase = rng.f();
         let start = vec3(x0, 0.02 + rng.f() * 0.05, -roof);
@@ -50,7 +53,11 @@ pub fn curtain(seed: u64, p: &Curtain, q: usize) -> FMesh {
             } else {
                 let d = along - roof;
                 let bulge = p.belly * (1.0 - (-d * 5.0).exp()) * (1.0 - 0.35 * d / p.drop);
-                vec3(x0 + drift * d + 0.035 * (d * 5.0 + phase * 20.0).sin(), 0.03 - d, zoff + bulge + 0.02 * (d * 7.0 + phase * 9.0).cos())
+                vec3(
+                    x0 + drift * d + 0.035 * (d * 5.0 + phase * 20.0).sin(),
+                    0.03 - d,
+                    zoff + bulge + 0.02 * (d * 7.0 + phase * 9.0).cos(),
+                )
             }
         };
         let path: Vec<Vec3> = (0..=steps).map(place).collect();
@@ -73,7 +80,11 @@ pub fn curtain(seed: u64, p: &Curtain, q: usize) -> FMesh {
                 (vec3(s * rng.r(0.4, 1.0), rng.r(0.0, 0.5), rng.r(-0.5, 0.7)), vec3(rng.s(0.4), 1.0, rng.s(0.4)), 1.0)
             } else {
                 let lift = rng.r(0.15, 0.65);
-                (vec3(s * rng.r(0.25, 0.95), -rng.r(0.35, 1.0), lift), vec3(rng.s(0.45), rng.r(0.35, 0.9), 1.0), smoothstep(0.0, 0.14, c.z))
+                (
+                    vec3(s * rng.r(0.25, 0.95), -rng.r(0.35, 1.0), lift),
+                    vec3(rng.s(0.45), rng.r(0.35, 0.9), 1.0),
+                    smoothstep(0.0, 0.14, c.z),
+                )
             };
             let w = hang(c);
             let petiole = d.normalize() * (0.012 + 0.02 * rng.f());
@@ -90,7 +101,15 @@ pub fn curtain(seed: u64, p: &Curtain, q: usize) -> FMesh {
                 continue;
             }
             let shape = if p.flower.is_some() { Shape::Oval } else { Shape::Heart };
-            let l = Leaf { len: sz, width: sz * rng.r(0.72, 0.92), fold: rng.r(0.10, 0.38), droop: rng.r(0.05, 0.44), twist: rng.s(0.3), rows: q3(q, [3, 2, 2]), shape };
+            let l = Leaf {
+                len: sz,
+                width: sz * rng.r(0.72, 0.92),
+                fold: rng.r(0.10, 0.38),
+                droop: rng.r(0.05, 0.44),
+                twist: rng.s(0.3),
+                rows: q3(q, [3, 2, 2]),
+                shape,
+            };
             let ao = lerp(0.42, 1.0, depth * rng.r(0.6, 1.0));
             let hue = (rng.r(p.hue.0, p.hue.1) + tip.powi(3) * 0.35).clamp(0.0, 1.0);
             let end = Wind { flutter: 0.95, phase: phase + 0.3 * rng.f(), bob: 0.1, ..w };
@@ -128,9 +147,26 @@ pub fn creeper(seed: u64, w: f32, h: f32, count: usize, leaf: f32, mat: u8, q: u
         let a = rng.s(1.1);
         let d = vec3(a.sin(), -a.cos() * rng.r(0.5, 1.0), rng.r(0.05, 0.40));
         let up = vec3(rng.s(0.3), rng.r(0.15, 0.6), 1.0);
-        let l = Leaf { len: sz, width: sz * rng.r(0.78, 0.98), fold: rng.r(0.05, 0.3), droop: rng.r(0.0, 0.29), twist: rng.s(0.2), rows: q3(q, [3, 2, 2]), shape: Shape::Heart };
+        let l = Leaf {
+            len: sz,
+            width: sz * rng.r(0.78, 0.98),
+            fold: rng.r(0.05, 0.3),
+            droop: rng.r(0.0, 0.29),
+            twist: rng.s(0.2),
+            rows: q3(q, [3, 2, 2]),
+            shape: Shape::Heart,
+        };
         let tone = tint(rng.r(0.05, 0.85), lerp(0.45, 1.0, depth), mat, rng.f().powi(8));
-        g.leaf(vec3(x, y, 0.012 + 0.055 * depth), d, up, &l, wind(0.0, 0.0, 0.0, 0.0), wind(0.02, 0.75, rng.f(), 0.0), tone, None);
+        g.leaf(
+            vec3(x, y, 0.012 + 0.055 * depth),
+            d,
+            up,
+            &l,
+            wind(0.0, 0.0, 0.0, 0.0),
+            wind(0.02, 0.75, rng.f(), 0.0),
+            tone,
+            None,
+        );
     }
     if q == 0 {
         for _ in 0..(w * 6.0) as usize {
@@ -158,15 +194,40 @@ pub fn trunk_climber(seed: u64, r: f32, h: f32, count: usize, leaf: f32, mat: u8
         let out = vec3(a.cos(), 0.0, a.sin());
         let t = y / h;
         let sz = leaf * rng.r(0.6, 1.2) * lerp(1.15, 0.6, t) * q3(q, [1.0, 1.25, 1.6]);
-        let d = (out * rng.r(0.45, 0.9) - Vec3::Y * rng.r(0.1, 0.9) + vec3(-out.z, 0.0, out.x) * rng.s(0.7)).normalize();
+        let d =
+            (out * rng.r(0.45, 0.9) - Vec3::Y * rng.r(0.1, 0.9) + vec3(-out.z, 0.0, out.x) * rng.s(0.7)).normalize();
         let base = out * (r + 0.02) + Vec3::Y * y;
         let ph = rng.f();
         let hub = base + (out + Vec3::Y * 0.4) * rng.r(0.05, 0.16);
         if q < 2 {
-            g.stem(&[base, hub], |_| 0.005, 3, |t, _| wind(0.02 * t, 0.0, ph, 0.1 * t), |_| tint(0.6, 0.5, m::STEM, 0.0), 0.1);
+            g.stem(
+                &[base, hub],
+                |_| 0.005,
+                3,
+                |t, _| wind(0.02 * t, 0.0, ph, 0.1 * t),
+                |_| tint(0.6, 0.5, m::STEM, 0.0),
+                0.1,
+            );
         }
-        let l = Leaf { len: sz, width: sz * 0.74, fold: 0.24, droop: rng.r(0.29, 0.79), twist: rng.s(0.2), rows: q3(q, [6, 4, 2]), shape: Shape::Heart };
-        g.leaf(hub, d, (out * 0.9 + Vec3::Y * 0.8).normalize(), &l, wind(0.02, 0.0, ph, 0.1), wind(0.05, 0.55, ph, 0.3), tint(rng.r(0.1, 0.9), rng.r(0.65, 1.0), mat, rng.f().powi(8)), None);
+        let l = Leaf {
+            len: sz,
+            width: sz * 0.74,
+            fold: 0.24,
+            droop: rng.r(0.29, 0.79),
+            twist: rng.s(0.2),
+            rows: q3(q, [6, 4, 2]),
+            shape: Shape::Heart,
+        };
+        g.leaf(
+            hub,
+            d,
+            (out * 0.9 + Vec3::Y * 0.8).normalize(),
+            &l,
+            wind(0.02, 0.0, ph, 0.1),
+            wind(0.05, 0.55, ph, 0.3),
+            tint(rng.r(0.1, 0.9), rng.r(0.65, 1.0), mat, rng.f().powi(8)),
+            None,
+        );
     }
     g
 }
@@ -199,7 +260,16 @@ pub fn lianas(seed: u64, w: f32, drop: f32, count: usize, leafy: f32, q: usize) 
             let sz = rng.r(0.05, 0.10) * q3(q, [1.0, 1.3, 1.9]);
             let l = Leaf { len: sz, width: sz * 0.6, fold: 0.2, droop: 0.19, twist: 0.0, rows: 2, shape: Shape::Oval };
             let w = hang(c);
-            g.leaf(c, vec3(a.cos(), -0.5, a.sin()), vec3(a.cos(), 1.0, a.sin()), &l, w, Wind { flutter: 0.9, ..w }, tint(rng.r(0.2, 0.9), 0.9, m::IVY, 0.0), None);
+            g.leaf(
+                c,
+                vec3(a.cos(), -0.5, a.sin()),
+                vec3(a.cos(), 1.0, a.sin()),
+                &l,
+                w,
+                Wind { flutter: 0.9, ..w },
+                tint(rng.r(0.2, 0.9), 0.9, m::IVY, 0.0),
+                None,
+            );
         }
     }
     g

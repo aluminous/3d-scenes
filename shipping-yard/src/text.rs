@@ -21,7 +21,17 @@ struct Canvas {
 impl Canvas {
     /// Draw `s` so its cap height spans `cap` pixels with baseline at `y`.
     /// `sx` stretches horizontally; returns the advance in pixels.
-    fn text(&mut self, f: &Font, s: &str, x: f32, y: f32, cap: f32, sx: f32, slope: f32, clip: (usize, usize, usize, usize)) -> f32 {
+    fn text(
+        &mut self,
+        f: &Font,
+        s: &str,
+        x: f32,
+        y: f32,
+        cap: f32,
+        sx: f32,
+        slope: f32,
+        clip: (usize, usize, usize, usize),
+    ) -> f32 {
         let m = f.metrics('H', 100.0);
         let px = cap * 100.0 / m.height.max(1) as f32;
         let mut pen = x;
@@ -35,7 +45,8 @@ impl Canvas {
                     for i in 0..w {
                         let u = i as f32 / sx;
                         let (u0, fu) = (u.floor() as usize, u.fract());
-                        let g = |k: usize| if k < gm.width { bmp[j as usize * gm.width + k] as f32 / 255.0 } else { 0.0 };
+                        let g =
+                            |k: usize| if k < gm.width { bmp[j as usize * gm.width + k] as f32 / 255.0 } else { 0.0 };
                         let c = g(u0) * (1.0 - fu) + g(u0 + 1) * fu;
                         let tx = ox + i as f32;
                         let ty = oy + j as f32 + (tx - x) * slope;
@@ -105,7 +116,15 @@ pub fn liveries() -> Vec<Vec<u8>> {
             let clip = (0, 256, 512, 512);
             c.text(&bar, code, 34.0, 256.0 + 40.0, 26.0, 2.0, 0.0, clip);
             c.text(&bar, "22G1", 340.0, 256.0 + 76.0, 26.0, 2.0, 0.0, clip);
-            let rows = [("MAX. GROSS", "30,480 KG"), ("", "67,200 LB"), ("TARE", "2,230 KG"), ("", "4,920 LB"), ("NET", "28,250 KG"), ("", "62,280 LB"), ("CU. CAP.", "33.2 CU.M")];
+            let rows = [
+                ("MAX. GROSS", "30,480 KG"),
+                ("", "67,200 LB"),
+                ("TARE", "2,230 KG"),
+                ("", "4,920 LB"),
+                ("NET", "28,250 KG"),
+                ("", "62,280 LB"),
+                ("CU. CAP.", "33.2 CU.M"),
+            ];
             for (i, (a, b)) in rows.iter().enumerate() {
                 let y = 256.0 + 122.0 + i as f32 * 19.5;
                 c.text(&bar, a, 40.0, y, 11.5, 2.0, 0.0, clip);
@@ -126,7 +145,13 @@ pub fn liveries() -> Vec<Vec<u8>> {
                         for dx in -1i32..=1 {
                             let (xx, yy) = (x as i32 + dx, y as i32 + dy);
                             if xx >= 0 && yy >= 0 && (xx as usize) < LW && (yy as usize) < LH {
-                                let w = if dx == 0 && dy == 0 { 4.0 } else if dx == 0 || dy == 0 { 2.0 } else { 1.0 };
+                                let w = if dx == 0 && dy == 0 {
+                                    4.0
+                                } else if dx == 0 || dy == 0 {
+                                    2.0
+                                } else {
+                                    1.0
+                                };
                                 s += c.px[yy as usize * LW + xx as usize] * w;
                                 n += w;
                             }

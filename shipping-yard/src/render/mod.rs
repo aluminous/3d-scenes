@@ -11,10 +11,10 @@ use crate::world::{Indices, Inst, Kind, World, YARD};
 use crate::{grow, noisetex, text};
 use bytemuck::{Pod, Zeroable};
 use cull::{Batch, Blind, Eye, Patch, Slab, Sorter, Sun, View, patches};
-use std::ops::Range;
 use glam::{Mat4, Vec3, Vec4, uvec3, vec3, vec4};
 use gpu::{Gpu, Tex};
 use pipes::{Layouts, Pipes, Tiered};
+use std::ops::Range;
 use targets::{Fog, Full, Groups, Inner, Maps};
 use wgpu::*;
 
@@ -22,7 +22,8 @@ const HDR: TextureFormat = TextureFormat::Rgba16Float;
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 /// A millimetre or three over the depth of a sun map, well inside its bias.
 const SHADOW: TextureFormat = TextureFormat::Depth16Unorm;
-const GFMT: [TextureFormat; 4] = [TextureFormat::Rgba8Unorm, TextureFormat::Rgb10a2Unorm, TextureFormat::Rgba8Unorm, TextureFormat::Rg16Float];
+const GFMT: [TextureFormat; 4] =
+    [TextureFormat::Rgba8Unorm, TextureFormat::Rgb10a2Unorm, TextureFormat::Rgba8Unorm, TextureFormat::Rg16Float];
 const NEAR: f32 = 0.06;
 const FOG_NEAR: f32 = 0.35;
 const FOG_FAR: f32 = 78.0;
@@ -58,6 +59,7 @@ pub struct Quality {
 }
 
 impl Quality {
+    #[rustfmt::skip] // rows to compare
     pub fn tier(n: usize) -> Self {
         match n {
             0 => Self { shadow: 1024, taps: 5, pcss: false, ssr: 9, ao: 1, fog: [96, 54, 40], detail: 0.42, motes: 260, rain: 900, rays: 24, stride: 24, rings: 2 },
@@ -279,8 +281,11 @@ impl Renderer {
         // noise and samplers
         let (noise, grad) = noisetex::bake();
         let n = noisetex::N as u32;
-        let noise = gpu.image("noise", n, n, &[&noise], TextureFormat::Rgba8Unorm, true).create_view(&Default::default());
-        let grad = gpu.image("noise gradient", n, n, &[bytemuck::cast_slice(&grad)], TextureFormat::Rgba8Snorm, true).create_view(&Default::default());
+        let noise =
+            gpu.image("noise", n, n, &[&noise], TextureFormat::Rgba8Unorm, true).create_view(&Default::default());
+        let grad = gpu
+            .image("noise gradient", n, n, &[bytemuck::cast_slice(&grad)], TextureFormat::Rgba8Snorm, true)
+            .create_view(&Default::default());
         let samp = |label, u, v, cmp: bool| {
             gpu.dev.create_sampler(&SamplerDescriptor {
                 label: Some(label),
@@ -317,11 +322,24 @@ impl Renderer {
         let liv = text::liveries();
         let liv: Vec<&[u8]> = liv.iter().map(|v| &v[..]).collect();
         let livery = gpu.image("livery", text::LW as u32, text::LH as u32, &liv, TextureFormat::R8Unorm, true);
-        let livery = livery.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
-        let gmap = gpu.image("ground map", gm.map_size.0, gm.map_size.1, &[&gm.map], TextureFormat::Rgba8Unorm, false).create_view(&Default::default());
-        let b_geo = gpu.group("geometry", &l.geo, &[(0, insts.as_entire_binding()), (1, looks.as_entire_binding()), (2, tv(&livery)), (3, tv(&gmap))]);
+        let livery = livery.create_view(&TextureViewDescriptor {
+            dimension: Some(TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let gmap = gpu
+            .image("ground map", gm.map_size.0, gm.map_size.1, &[&gm.map], TextureFormat::Rgba8Unorm, false)
+            .create_view(&Default::default());
+        let b_geo = gpu.group(
+            "geometry",
+            &l.geo,
+            &[(0, insts.as_entire_binding()), (1, looks.as_entire_binding()), (2, tv(&livery)), (3, tv(&gmap))],
+        );
         let views = gpu.buffer("views", 256 * 3, uni);
-        let b_view = gpu.group("view", &l.view, &[(0, BindingResource::Buffer(BufferBinding { buffer: &views, offset: 0, size: BufferSize::new(64) }))]);
+        let b_view = gpu.group(
+            "view",
+            &l.view,
+            &[(0, BindingResource::Buffer(BufferBinding { buffer: &views, offset: 0, size: BufferSize::new(64) }))],
+        );
 
         // sky
         let lut = [
@@ -329,21 +347,42 @@ impl Renderer {
             gpu.target("multiple scattering", 32, 32, HDR),
             gpu.target("sky view", 256, 144, HDR),
         ];
-        let pano = gpu.tex("panorama", [PANO.0, PANO.1, 1], PANO_MIPS, TextureDimension::D2, HDR, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING);
-        let pano_mips: Vec<_> =
-            (0..PANO_MIPS).map(|m| pano.create_view(&TextureViewDescriptor { base_mip_level: m, mip_level_count: Some(1), ..Default::default() })).collect();
+        let pano = gpu.tex(
+            "panorama",
+            [PANO.0, PANO.1, 1],
+            PANO_MIPS,
+            TextureDimension::D2,
+            HDR,
+            TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+        );
+        let pano_mips: Vec<_> = (0..PANO_MIPS)
+            .map(|m| {
+                pano.create_view(&TextureViewDescriptor {
+                    base_mip_level: m,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
         let b_sky = [
             gpu.group("sky 0", &l.sky[0], &[(0, tv(&lut[0].v))]),
             gpu.group("sky 1", &l.sky[1], &[(0, tv(&lut[0].v)), (1, tv(&lut[1].v))]),
             gpu.group("sky 2", &l.sky[2], &[(2, tv(&lut[2].v))]),
         ];
-        let b_mips = pano_mips[..PANO_MIPS as usize - 1].iter().map(|v| gpu.group("sky mip", &l.sky[3], &[(3, tv(v))])).collect();
+        let b_mips = pano_mips[..PANO_MIPS as usize - 1]
+            .iter()
+            .map(|v| gpu.group("sky mip", &l.sky[3], &[(3, tv(v))]))
+            .collect();
 
         // light probes
         let probes = gpu.buffer("probes", GI_DIM.element_product() as u64 * 64, sto);
         let probe_tex = ["probes r", "probes g", "probes b"].map(|label| gpu.volume(label, GI_DIM.to_array()));
         let [p0, p1, p2] = &probe_tex;
-        let b_copy = gpu.group("probe copy", &l.copy, &[(0, probes.as_entire_binding()), (1, tv(&p0.v)), (2, tv(&p1.v)), (3, tv(&p2.v))]);
+        let b_copy = gpu.group(
+            "probe copy",
+            &l.copy,
+            &[(0, probes.as_entire_binding()), (1, tv(&p0.v)), (2, tv(&p1.v)), (3, tv(&p2.v))],
+        );
 
         let (soil, pieces) = patches(gm);
         let indices = |label, i: &Indices| [gpu.upload(label, &i.short, ib), gpu.upload(label, &i.long, ib)];
@@ -371,7 +410,12 @@ impl Renderer {
             ground: (gpu.upload("ground vertices", &gm.v, vb), gpu.upload("ground indices", &soil, ib), pieces),
         };
         let size = render_size(out, scale);
-        let (maps, fog, full, inner) = (Maps::new(&gpu, quality.shadow), Fog::new(&gpu, quality.fog), Full::new(&gpu, out), Inner::new(&gpu, size));
+        let (maps, fog, full, inner) = (
+            Maps::new(&gpu, quality.shadow),
+            Fog::new(&gpu, quality.fog),
+            Full::new(&gpu, out),
+            Inner::new(&gpu, size),
+        );
         Self {
             b: Groups::new(&gpu, &l, &s, &maps, &fog, &full, &inner),
             quality,
@@ -506,7 +550,8 @@ impl Renderer {
         }
         let cut = self.since_cut == 0;
         let turned = |d: &Drawn| d.key.dot(key) < 0.999_98; // a third of a degree
-        let left = |d: &Drawn, m: f32| cut || turned(d) || (d.pos - eye.pos).length() > m || d.fwd.dot(eye.fwd) < 0.9976; // 4 degrees
+        let left =
+            |d: &Drawn, m: f32| cut || turned(d) || (d.pos - eye.pos).length() > m || d.fwd.dot(eye.fwd) < 0.9976; // 4 degrees
         let [a, b, c] = &self.drawn;
         let near = left(a, 0.10) || a.age >= 2;
         let mid = left(b, 0.25) || b.age >= if near { 6 } else { 4 };
@@ -524,7 +569,11 @@ impl Renderer {
                 2 => (vec3(YARD[0] + YARD[2] * 0.5, 3.0, YARD[1] + YARD[3] * 0.5), 54.0),
                 _ => {
                     let far = [7.5f32, 24.0][i];
-                    if k2 >= 1.0 { (eye.pos + eye.fwd * far, far * k2.sqrt()) } else { (eye.pos + eye.fwd * (far * 0.5 * (1.0 + k2)), far * 0.5 * (1.0 + k2)) }
+                    if k2 >= 1.0 {
+                        (eye.pos + eye.fwd * far, far * k2.sqrt())
+                    } else {
+                        (eye.pos + eye.fwd * (far * 0.5 * (1.0 + k2)), far * 0.5 * (1.0 + k2))
+                    }
                 }
             };
             let texel = 2.0 * r / self.quality.shadow as f32;
@@ -534,7 +583,13 @@ impl Renderer {
             let front = r + 4.0;
             let range = back + front;
             let row = |v: Vec3, s: f32, o: f32| (v * s).extend(o - v.dot(c) * s);
-            self.cmats[i] = Mat4::from_cols(row(right, 1.0 / r, 0.0), row(up, 1.0 / r, 0.0), row(-key, 1.0 / range, back / range), Vec4::W).transpose();
+            self.cmats[i] = Mat4::from_cols(
+                row(right, 1.0 / r, 0.0),
+                row(up, 1.0 / r, 0.0),
+                row(-key, 1.0 / range, back / range),
+                Vec4::W,
+            )
+            .transpose();
             self.cinfo[i] = vec4(texel, range, 2.0 * r, 0.0);
             self.slabs[i] = Slab { c, right, up, away: -key, half: r, front };
         }
@@ -595,7 +650,8 @@ impl Renderer {
         let n = near().count() as f32;
         let mid = near().map(|p| p.truncate()).sum::<Vec3>() / n.max(1.0);
         let reach = near().map(|p| (p.truncate() - mid).length() + p.w).fold(0.0, f32::max);
-        let lamps: Vec<Vec4> = [vec4(n, mid.x, mid.y, mid.z), f.lamp_col.extend(reach)].into_iter().chain(near().copied()).collect();
+        let lamps: Vec<Vec4> =
+            [vec4(n, mid.x, mid.y, mid.z), f.lamp_col.extend(reach)].into_iter().chain(near().copied()).collect();
         q.write_buffer(&self.s.lamps, 0, bytemuck::cast_slice(&lamps));
 
         // things that move
@@ -640,7 +696,8 @@ impl Renderer {
                 _ => self.soil.push(p.i.clone()),
             }
         }
-        let tris = |l: &[Batch]| l.iter().map(|b| defs[b.mesh as usize].lods[b.lod as usize].count / 3 * b.count).sum::<u32>();
+        let tris =
+            |l: &[Batch]| l.iter().map(|b| defs[b.mesh as usize].lods[b.lod as usize].count / 3 * b.count).sum::<u32>();
         let [maps @ .., seen] = &self.lists;
         self.stats = Stats {
             tris: tris(seen) + self.soil.iter().map(|r| r.len() as u32 / 3).sum::<u32>(),
@@ -703,7 +760,10 @@ impl Renderer {
         let (key, col, rain) = self.gi_key;
         let was = self.gi_quiet;
         self.gi_quiet += 1;
-        if key.dot(f.key) < 0.999_98 || (col - f.key_col).abs().max_element() > 0.03 * col.max_element().max(0.1) || (rain - f.rain).abs() > 0.02 {
+        if key.dot(f.key) < 0.999_98
+            || (col - f.key_col).abs().max_element() > 0.03 * col.max_element().max(0.1)
+            || (rain - f.rain).abs() > 0.02
+        {
             let jump = key.dot(f.key) < 0.999 || (rain - f.rain).abs() > 0.1 || was < GI_DONE * q.stride;
             self.gi_key = (f.key, f.key_col, f.rain);
             self.gi_quiet = if jump { 0 } else { GI_QUICK * q.stride };
@@ -720,11 +780,13 @@ impl Renderer {
         // step through the probes in a scattered order
         let offset = (self.n * 5) % stride;
         let total = GI_DIM.element_product();
-        let info = [world.gi_boxes.len() as u32, world.gi_blobs.len() as u32, total, rays, stride, offset, hist, self.gi_from];
+        let info =
+            [world.gi_boxes.len() as u32, world.gi_blobs.len() as u32, total, rays, stride, offset, hist, self.gi_from];
         self.gpu.q.write_buffer(&self.s.probe_info, 0, bytemuck::cast_slice(&info));
 
         let a = (self.n % 2) as usize;
-        let mut pass = enc.begin_compute_pass(&ComputePassDescriptor { label: Some("probes and fog"), timestamp_writes: None });
+        let mut pass =
+            enc.begin_compute_pass(&ComputePassDescriptor { label: Some("probes and fog"), timestamp_writes: None });
         pass.set_bind_group(0, &self.b_frame, &[]);
         let mut run = |pipe: &ComputePipeline, group: &BindGroup, n: [u32; 3]| {
             pass.set_pipeline(pipe);
@@ -739,16 +801,19 @@ impl Renderer {
 
     fn draw_yard(&self, enc: &mut CommandEncoder, world: &World) {
         let ops = Operations { load: LoadOp::Clear(Color::TRANSPARENT), store: StoreOp::Store };
-        let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
-            label: Some("geometry"),
-            color_attachments: &self.inner.g.each_ref().map(|t| Some(RenderPassColorAttachment { view: &t.v, depth_slice: None, resolve_target: None, ops })),
-            depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                view: &self.inner.depth.v,
-                depth_ops: Some(Operations { load: LoadOp::Clear(0.0), store: StoreOp::Store }),
-                stencil_ops: None,
-            }),
-            ..Default::default()
-        });
+        let mut pass =
+            enc.begin_render_pass(&RenderPassDescriptor {
+                label: Some("geometry"),
+                color_attachments: &self.inner.g.each_ref().map(|t| {
+                    Some(RenderPassColorAttachment { view: &t.v, depth_slice: None, resolve_target: None, ops })
+                }),
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &self.inner.depth.v,
+                    depth_ops: Some(Operations { load: LoadOp::Clear(0.0), store: StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
         pass.set_bind_group(0, &self.b_frame, &[]);
         pass.set_bind_group(1, &self.b_geo, &[]);
         pass.set_pipeline(&self.p.hard);
@@ -768,7 +833,8 @@ impl Renderer {
     fn draw_light(&self, enc: &mut CommandEncoder, f: &FrameIn) {
         self.quad(enc, "ao", &self.inner.ao.v, &self.tp.ao, Some(&self.b.ao));
         self.quad(enc, "ao blur", &self.inner.ao_soft.v, &self.tp.blur, Some(&self.b.blur));
-        let mut pass = self.quad(enc, "light", &self.inner.lit.v, &self.tp.light, Some(&self.b.light[(self.n % 2) as usize]));
+        let mut pass =
+            self.quad(enc, "light", &self.inner.lit.v, &self.tp.light, Some(&self.b.light[(self.n % 2) as usize]));
         if f.rain < 0.95 {
             pass.set_bind_group(1, &self.b.fx, &[]);
             pass.set_pipeline(&self.p.mote);
@@ -790,7 +856,8 @@ impl Renderer {
             self.quad(enc, "bloom down", &small.v, &self.p.down, Some(large));
         }
         {
-            let mut pass = enc.begin_compute_pass(&ComputePassDescriptor { label: Some("exposure"), timestamp_writes: None });
+            let mut pass =
+                enc.begin_compute_pass(&ComputePassDescriptor { label: Some("exposure"), timestamp_writes: None });
             pass.set_pipeline(&self.p.expose);
             pass.set_bind_group(0, &self.b_frame, &[]);
             pass.set_bind_group(1, &self.b.expose, &[]);
@@ -824,7 +891,14 @@ impl Renderer {
     }
 
     /// Fill a picture with one full-screen draw; the pass stays open for more.
-    fn quad<'e>(&self, enc: &'e mut CommandEncoder, label: &str, view: &TextureView, pipe: &RenderPipeline, group: Option<&BindGroup>) -> RenderPass<'e> {
+    fn quad<'e>(
+        &self,
+        enc: &'e mut CommandEncoder,
+        label: &str,
+        view: &TextureView,
+        pipe: &RenderPipeline,
+        group: Option<&BindGroup>,
+    ) -> RenderPass<'e> {
         let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
             label: Some(label),
             color_attachments: &[Some(RenderPassColorAttachment {

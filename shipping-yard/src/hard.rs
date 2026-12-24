@@ -30,7 +30,19 @@ const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 
 /// Trapezoid-corrugated sheet. Ridges run along `v`; the profile advances
 /// along `u`. The outer plane is at `o`, recesses go `depth` along `-n`.
-fn corrugated(g: &mut HMesh, o: Vec3, u: Vec3, v: Vec3, n: Vec3, wu: f32, hv: f32, period: f32, depth: f32, rows: usize, mat: [u8; 4]) {
+fn corrugated(
+    g: &mut HMesh,
+    o: Vec3,
+    u: Vec3,
+    v: Vec3,
+    n: Vec3,
+    wu: f32,
+    hv: f32,
+    period: f32,
+    depth: f32,
+    rows: usize,
+    mat: [u8; 4],
+) {
     let count = (wu / period).round().max(1.0);
     let per = wu / count;
     // fraction of the period where each facet ends: outer, slope, inner, slope
@@ -88,7 +100,11 @@ pub fn container_body(len: f32, lod: usize) -> HMesh {
         for sy in [0.0f32, 1.0] {
             for sz in [-1.0f32, 1.0] {
                 let h = vec3(0.089, 0.059, 0.081);
-                let c = vec3(sx * (hx - h.x + 0.004), if sy > 0.5 { H - h.y + 0.004 } else { h.y }, sz * (hz - h.z + 0.004));
+                let c = vec3(
+                    sx * (hx - h.x + 0.004),
+                    if sy > 0.5 { H - h.y + 0.004 } else { h.y },
+                    sz * (hz - h.z + 0.004),
+                );
                 g.boxed(c, h, AXES, [hm::FRAME, 0, 120, 0]);
                 if lod == 0 {
                     let e = 0.0015;
@@ -111,23 +127,69 @@ pub fn container_body(len: f32, lod: usize) -> HMesh {
             for px in [-1.03f32, 1.03] {
                 let z = sz * (hz - 0.0005);
                 let (a, b) = (vec3(px - 0.18, 0.030, z), vec3(px + 0.18, 0.145, z));
-                let q = if sz > 0.0 { [a, vec3(b.x, a.y, z), b, vec3(a.x, b.y, z)] } else { [vec3(b.x, a.y, z), a, vec3(a.x, b.y, z), b] };
+                let q = if sz > 0.0 {
+                    [a, vec3(b.x, a.y, z), b, vec3(a.x, b.y, z)]
+                } else {
+                    [vec3(b.x, a.y, z), a, vec3(a.x, b.y, z), b]
+                };
                 g.quad(q, [[0.0; 2]; 4], [0.0; 4], [hm::HOLE, 0, 0, 0]);
             }
         }
         // side wall
         let o = vec3(-ix * sz, 0.17, sz * (hz - 0.008));
-        corrugated(&mut g, o, Vec3::X * sz, Vec3::Y, Vec3::Z * sz, ix * 2.0, H - 0.17 - 0.068, 0.278, 0.036, rows, [hm::PANEL, hf::SIDE, 0, 0]);
+        corrugated(
+            &mut g,
+            o,
+            Vec3::X * sz,
+            Vec3::Y,
+            Vec3::Z * sz,
+            ix * 2.0,
+            H - 0.17 - 0.068,
+            0.278,
+            0.036,
+            rows,
+            [hm::PANEL, hf::SIDE, 0, 0],
+        );
     }
     // blind end
     g.boxed_faces(vec3(-hx + 0.03, H - 0.055, 0.0), vec3(0.028, 0.055, hz - 0.16), AXES, fr, 0b001110);
     g.boxed_faces(vec3(-hx + 0.03, 0.090, 0.0), vec3(0.028, 0.080, hz - 0.16), AXES, fr, 0b001110);
-    corrugated(&mut g, vec3(-hx + 0.008, 0.17, -hz + 0.09), Vec3::Z, Vec3::Y, -Vec3::X, W - 0.18, H - 0.17 - 0.11, 0.25, 0.045, rows, [hm::PANEL, hf::END, 0, 0]);
+    corrugated(
+        &mut g,
+        vec3(-hx + 0.008, 0.17, -hz + 0.09),
+        Vec3::Z,
+        Vec3::Y,
+        -Vec3::X,
+        W - 0.18,
+        H - 0.17 - 0.11,
+        0.25,
+        0.045,
+        rows,
+        [hm::PANEL, hf::END, 0, 0],
+    );
     // door header and sill
-    g.boxed_faces(vec3(hx - 0.045, H - 0.075, 0.0), vec3(0.043, 0.073, hz - 0.155), AXES, [hm::FRAME, hf::HAZARD, 0, 0], 0b001111);
+    g.boxed_faces(
+        vec3(hx - 0.045, H - 0.075, 0.0),
+        vec3(0.043, 0.073, hz - 0.155),
+        AXES,
+        [hm::FRAME, hf::HAZARD, 0, 0],
+        0b001111,
+    );
     g.boxed_faces(vec3(hx - 0.045, 0.075, 0.0), vec3(0.043, 0.075, hz - 0.155), AXES, fr, 0b001111);
     // roof, ribs across the width
-    corrugated(&mut g, vec3(-hx + 0.10, H - 0.006, hz - 0.062), Vec3::X, -Vec3::Z, Vec3::Y, len - 0.20, W - 0.124, 0.209, 0.020, [4, 1][lod.min(1)], [hm::PANEL, hf::ROOF, 0, 0]);
+    corrugated(
+        &mut g,
+        vec3(-hx + 0.10, H - 0.006, hz - 0.062),
+        Vec3::X,
+        -Vec3::Z,
+        Vec3::Y,
+        len - 0.20,
+        W - 0.124,
+        0.209,
+        0.020,
+        [4, 1][lod.min(1)],
+        [hm::PANEL, hf::ROOF, 0, 0],
+    );
     // floor
     g.boxed_faces(vec3(0.0, 0.135, 0.0), vec3(hx - 0.05, 0.014, hz - 0.05), AXES, [hm::WOOD, 0, 0, 0], 0b001100);
     if lod == 0 {
@@ -187,9 +249,20 @@ pub fn door_leaf(right: bool, lod: usize) -> HMesh {
     row(&mut g, y0, 0.0, h, 0.0);
     // side borders and the leaf thickness
     for (x0, x1) in [(0.0, edge), (w - edge, w)] {
-        g.quad([vec3(x0, 0.0, 0.0), vec3(x1, 0.0, 0.0), vec3(x1, h, 0.0), vec3(x0, h, 0.0)], [[x0, 0.0], [x1, 0.0], [x1, h], [x0, h]], [1.0; 4], mat);
+        g.quad(
+            [vec3(x0, 0.0, 0.0), vec3(x1, 0.0, 0.0), vec3(x1, h, 0.0), vec3(x0, h, 0.0)],
+            [[x0, 0.0], [x1, 0.0], [x1, h], [x0, h]],
+            [1.0; 4],
+            mat,
+        );
     }
-    g.boxed_faces(vec3(w * 0.5, h * 0.5, -0.0285), vec3(w * 0.5, h * 0.5, 0.0285), AXES, [hm::PANEL, hf::NONE, 0, 0], 0b101111);
+    g.boxed_faces(
+        vec3(w * 0.5, h * 0.5, -0.0285),
+        vec3(w * 0.5, h * 0.5, 0.0285),
+        AXES,
+        [hm::PANEL, hf::NONE, 0, 0],
+        0b101111,
+    );
     let rub = [hm::RUBBER, 0, 0, 0];
     let e = 0.0025;
     g.boxed_faces(vec3(w - 0.004, h * 0.5, e), vec3(0.009, h * 0.5, 0.004), AXES, rub, 0b010011);
@@ -257,7 +330,16 @@ pub fn pot(r: f32, h: f32, mat: u8) -> HMesh {
     let b = r * 0.70;
     let rim = h * 0.17;
     g.lathe(
-        &[(0.0, 0.0), (b, 0.0), (r * 0.93, h - rim), (r * 1.02, h - rim), (r * 1.03, h - 0.008), (r, h), (r * 0.90, h), (r * 0.88, h - 0.045)],
+        &[
+            (0.0, 0.0),
+            (b, 0.0),
+            (r * 0.93, h - rim),
+            (r * 1.02, h - rim),
+            (r * 1.03, h - 0.008),
+            (r, h),
+            (r * 0.90, h),
+            (r * 0.88, h - 0.045),
+        ],
         22,
         mt,
     );
@@ -293,7 +375,12 @@ pub fn pallet() -> HMesh {
     for i in 0..7 {
         let x = -0.55 + i as f32 * (1.10 / 6.0);
         let p = rng.r(0.0, 1.0);
-        g.boxed(vec3(x + rng.s(0.006), 0.133 + rng.s(0.002), 0.0), vec3(0.047, 0.011, 0.50), AXES, [hm::WOOD, 0, (p * 255.0) as u8, 0]);
+        g.boxed(
+            vec3(x + rng.s(0.006), 0.133 + rng.s(0.002), 0.0),
+            vec3(0.047, 0.011, 0.50),
+            AXES,
+            [hm::WOOD, 0, (p * 255.0) as u8, 0],
+        );
     }
     for z in [-0.45f32, 0.0, 0.45] {
         g.boxed(vec3(0.0, 0.066, z), vec3(0.60, 0.045, 0.045), AXES, wd);
@@ -321,7 +408,12 @@ pub fn crate_box(sx: f32, sy: f32, sz: f32) -> HMesh {
     for a in [-1.0f32, 1.0] {
         for b in [-1.0f32, 1.0] {
             let m = tone(&mut rng);
-            g.boxed(vec3(a * (sx * 0.5 - 0.04), sy * 0.5, b * (sz * 0.5 - 0.04)), vec3(0.024, sy * 0.5, 0.024), AXES, m);
+            g.boxed(
+                vec3(a * (sx * 0.5 - 0.04), sy * 0.5, b * (sz * 0.5 - 0.04)),
+                vec3(0.024, sy * 0.5, 0.024),
+                AXES,
+                m,
+            );
         }
     }
     g.boxed_faces(vec3(0.0, 0.015, 0.0), vec3(sx * 0.48, 0.012, sz * 0.48), AXES, [hm::WOOD, 0, 60, 0], 0b001100);
@@ -346,8 +438,28 @@ pub fn tyre() -> HMesh {
 pub fn watering_can() -> HMesh {
     let mut g = HMesh::default();
     let mt = [hm::GALV, 0, 0, 0];
-    g.lathe(&[(0.0, 0.0), (0.112, 0.0), (0.116, 0.010), (0.110, 0.016), (0.104, 0.170), (0.110, 0.176), (0.100, 0.185), (0.048, 0.215), (0.050, 0.222)], 22, mt);
-    g.tube(&[vec3(0.095, 0.045, 0.0), vec3(0.19, 0.115, 0.0), vec3(0.275, 0.235, 0.0)], |t| 0.020 - 0.007 * t, 10, mt, false);
+    g.lathe(
+        &[
+            (0.0, 0.0),
+            (0.112, 0.0),
+            (0.116, 0.010),
+            (0.110, 0.016),
+            (0.104, 0.170),
+            (0.110, 0.176),
+            (0.100, 0.185),
+            (0.048, 0.215),
+            (0.050, 0.222),
+        ],
+        22,
+        mt,
+    );
+    g.tube(
+        &[vec3(0.095, 0.045, 0.0), vec3(0.19, 0.115, 0.0), vec3(0.275, 0.235, 0.0)],
+        |t| 0.020 - 0.007 * t,
+        10,
+        mt,
+        false,
+    );
     let d = vec3(0.7, 0.72, 0.0).normalize();
     g.tube(&[vec3(0.270, 0.230, 0.0), vec3(0.270, 0.230, 0.0) + d * 0.045], |t| 0.014 + 0.032 * t, 14, mt, true);
     let hp: Vec<Vec3> = (0..=10)
@@ -394,7 +506,12 @@ pub fn bench() -> HMesh {
     }
     for i in 0..4 {
         let y = 0.58 + i as f32 * 0.105;
-        g.boxed(vec3(0.0, y, -0.235 - 0.05 * i as f32), vec3(0.78, 0.042, 0.012), AXES, [hm::WOOD, 0, (rng.f() * 255.0) as u8, 0]);
+        g.boxed(
+            vec3(0.0, y, -0.235 - 0.05 * i as f32),
+            vec3(0.78, 0.042, 0.012),
+            AXES,
+            [hm::WOOD, 0, (rng.f() * 255.0) as u8, 0],
+        );
     }
     for s in [-1.0f32, 1.0] {
         let wd = [hm::WOOD, 0, 30, 0];
@@ -408,7 +525,21 @@ pub fn bench() -> HMesh {
 /// Iron mooring bollard.
 pub fn bollard() -> HMesh {
     let mut g = HMesh::default();
-    g.lathe(&[(0.34, 0.0), (0.34, 0.05), (0.19, 0.10), (0.165, 0.36), (0.20, 0.44), (0.285, 0.50), (0.30, 0.56), (0.25, 0.63), (0.0, 0.66)], 26, [hm::RUST, 0, 20, 0]);
+    g.lathe(
+        &[
+            (0.34, 0.0),
+            (0.34, 0.05),
+            (0.19, 0.10),
+            (0.165, 0.36),
+            (0.20, 0.44),
+            (0.285, 0.50),
+            (0.30, 0.56),
+            (0.25, 0.63),
+            (0.0, 0.66),
+        ],
+        26,
+        [hm::RUST, 0, 20, 0],
+    );
     let coil: Vec<Vec3> = (0..=70)
         .map(|i| {
             let t = i as f32 / 70.0;
@@ -428,7 +559,9 @@ pub fn mound(seed: u64, r: f32, h: f32) -> HMesh {
     let f = |a: f32, q: f32| -> Vec3 {
         let e = 1.0 + 0.28 * perlin2(a.cos() * 1.6 + 9.0, a.sin() * 1.6 + seed as f32, 0, 5);
         let rr = r * q * e;
-        let y = h * (1.0 - q * q).max(0.0).powf(0.8) * (1.0 + 0.4 * perlin2(rr * a.cos() * 2.4, rr * a.sin() * 2.4 + seed as f32, 0, 9));
+        let y = h
+            * (1.0 - q * q).max(0.0).powf(0.8)
+            * (1.0 + 0.4 * perlin2(rr * a.cos() * 2.4, rr * a.sin() * 2.4 + seed as f32, 0, 9));
         vec3(rr * a.cos(), y - 0.01, rr * a.sin())
     };
     let b = g.v.len() as u32;
@@ -514,11 +647,23 @@ pub fn gantry(span: f32, height: f32) -> HMesh {
             g.beam(vec3(sx * hx, 0.9, sz * hz), vec3(sx * (hx - 0.4), height, sz * (hz - 1.1)), 0.52, 0.62, mt);
             g.boxed(vec3(sx * hx, 0.55, sz * hz), vec3(0.42, 0.38, 1.25), AXES, mt);
             for k in [-0.8f32, 0.8] {
-                g.tube(&[vec3(sx * hx - 0.16, 0.30, sz * hz + k), vec3(sx * hx + 0.16, 0.30, sz * hz + k)], |_| 0.30, 14, [hm::RUST, 0, 0, 0], true);
+                g.tube(
+                    &[vec3(sx * hx - 0.16, 0.30, sz * hz + k), vec3(sx * hx + 0.16, 0.30, sz * hz + k)],
+                    |_| 0.30,
+                    14,
+                    [hm::RUST, 0, 0, 0],
+                    true,
+                );
             }
         }
         g.beam(vec3(sx * hx, 1.25, -hz), vec3(sx * hx, 1.25, hz), 0.42, 0.55, mt);
-        g.beam(vec3(sx * (hx - 0.2), height * 0.62, -hz + 0.7), vec3(sx * (hx - 0.2), height * 0.62, hz - 0.7), 0.30, 0.38, mt);
+        g.beam(
+            vec3(sx * (hx - 0.2), height * 0.62, -hz + 0.7),
+            vec3(sx * (hx - 0.2), height * 0.62, hz - 0.7),
+            0.30,
+            0.38,
+            mt,
+        );
         g.beam(vec3(sx * hx, 1.4, -hz), vec3(sx * (hx - 0.2), height * 0.62, hz - 0.7), 0.16, 0.16, mt);
     }
     for sz in [-1.0f32, 1.0] {
@@ -543,7 +688,13 @@ pub fn gantry(span: f32, height: f32) -> HMesh {
     let sy = height * 0.60;
     for a in [-1.0f32, 1.0] {
         for b in [-1.0f32, 1.0] {
-            g.tube(&[vec3(tx + a * 0.8, height + 1.2, b * 0.9), vec3(tx + a * 0.9, sy, b * 0.8)], |_| 0.018, 4, [hm::CABLE, 0, 0, 0], false);
+            g.tube(
+                &[vec3(tx + a * 0.8, height + 1.2, b * 0.9), vec3(tx + a * 0.9, sy, b * 0.8)],
+                |_| 0.018,
+                4,
+                [hm::CABLE, 0, 0, 0],
+                false,
+            );
         }
     }
     g.boxed(vec3(tx, sy, 0.0), vec3(1.2, 0.20, 1.05), AXES, [hm::RUST, hf::YELLOW, 0, 0]);
@@ -589,7 +740,13 @@ pub fn skyline(seed: u64) -> HMesh {
             for b in [-1.0f32, 1.0] {
                 g.beam(c + f * a * 9.0 + s * b * 8.0, c + f * a * 8.0 + s * b * 6.5 + Vec3::Y * 38.0, 1.3, 1.3, mt);
             }
-            g.beam(c + f * a * 9.0 - s * 8.0 + Vec3::Y * 13.0, c + f * a * 9.0 + s * 8.0 + Vec3::Y * 13.0, 1.2, 1.2, mt);
+            g.beam(
+                c + f * a * 9.0 - s * 8.0 + Vec3::Y * 13.0,
+                c + f * a * 9.0 + s * 8.0 + Vec3::Y * 13.0,
+                1.2,
+                1.2,
+                mt,
+            );
         }
         let base = c + Vec3::Y * 39.0;
         g.beam(base - f * 18.0, base + f * 11.0, 2.6, 2.2, mt);
@@ -621,7 +778,8 @@ pub fn sheet(seed: u64, len: f32, wid: f32) -> HMesh {
         let warp = perlin2(x * 1.3 + s, z * 1.1, 0, 3) * 1.6;
         let amp = 0.030 + 0.022 * perlin2(x * 0.9 + s, z * 0.8 + 4.0, 0, 7);
         let ends = smoothstep(0.0, 0.18, (len * 0.5 - x.abs()).min(wid * 0.5 - z.abs()) + 0.05);
-        (amp * (1.0 + (x * TAU / 0.29 + warp).sin()) + 0.05 * perlin2(x * 0.7 + s, z * 0.9, 0, 11).max(0.0)) * (0.35 + 0.65 * ends)
+        (amp * (1.0 + (x * TAU / 0.29 + warp).sin()) + 0.05 * perlin2(x * 0.7 + s, z * 0.9, 0, 11).max(0.0))
+            * (0.35 + 0.65 * ends)
     };
     for i in 0..=nx {
         for j in 0..=nz {

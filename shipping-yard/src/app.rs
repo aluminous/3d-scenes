@@ -150,22 +150,56 @@ impl App {
             let k = (i / 5) as f32;
             let obj = w.place(yard.bird_poses[0], &Affine3A::IDENTITY, [rng.f(), 0.0, 0.0, 1.0], [0.0; 4]);
             w.objs[obj].cast = false;
-            birds.push(Bird { obj, phase: rng.r(0.0, 0.5) + k * 2.6, r: rng.r(17.0, 27.0) + k * 9.0, y: rng.r(17.0, 24.0) + k * 7.0, speed: rng.r(6.4, 7.6), c: vec2(-3.0 + k * 7.0, -17.0 + k * 8.0), pos: Vec3::ZERO });
+            birds.push(Bird {
+                obj,
+                phase: rng.r(0.0, 0.5) + k * 2.6,
+                r: rng.r(17.0, 27.0) + k * 9.0,
+                y: rng.r(17.0, 24.0) + k * 7.0,
+                speed: rng.r(6.4, 7.6),
+                c: vec2(-3.0 + k * 7.0, -17.0 + k * 8.0),
+                pos: Vec3::ZERO,
+            });
         }
         let mut moths = vec![];
         for h in [
-            vec3(1.7, 1.5, 1.0), vec3(1.3, 2.4, 0.2), vec3(-5.4, 0.9, 7.9), vec3(-7.6, 1.0, 1.2), vec3(0.4, 1.1, -8.6), vec3(-1.6, 0.9, -11.8),
-            vec3(1.2, 1.4, 14.6), vec3(-1.2, 1.2, 12.2), vec3(-4.6, 0.8, -23.6), vec3(4.6, 0.8, -25.0), vec3(-6.4, 1.1, -5.0), vec3(2.4, 1.0, -14.2),
+            vec3(1.7, 1.5, 1.0),
+            vec3(1.3, 2.4, 0.2),
+            vec3(-5.4, 0.9, 7.9),
+            vec3(-7.6, 1.0, 1.2),
+            vec3(0.4, 1.1, -8.6),
+            vec3(-1.6, 0.9, -11.8),
+            vec3(1.2, 1.4, 14.6),
+            vec3(-1.2, 1.2, 12.2),
+            vec3(-4.6, 0.8, -23.6),
+            vec3(4.6, 0.8, -25.0),
+            vec3(-6.4, 1.1, -5.0),
+            vec3(2.4, 1.0, -14.2),
         ] {
-            let obj = w.place(yard.butterfly_poses[0], &Affine3A::IDENTITY, [rng.f(), 0.0, 0.0, 1.0], [rng.s(0.5), 0.0, 0.0, 0.0]);
+            let obj = w.place(
+                yard.butterfly_poses[0],
+                &Affine3A::IDENTITY,
+                [rng.f(), 0.0, 0.0, 1.0],
+                [rng.s(0.5), 0.0, 0.0, 0.0],
+            );
             w.objs[obj].cast = false;
             moths.push(Moth { obj, home: h, seed: rng.f() * 100.0, pos: h });
         }
         let mut leaves = vec![];
         for _ in 0..22 {
             let size = rng.r(0.8, 1.5);
-            let obj = w.place(yard.leaf_mesh, &Affine3A::from_scale(Vec3::splat(size)), [rng.f(), 0.0, 0.0, 1.0], [rng.s(0.3), 0.0, 0.0, 0.0]);
-            leaves.push(Falling { obj, pos: vec3(0.0, -50.0, 0.0), size, seed: rng.f() * 100.0, rest: rng.r(0.0, 6.0) });
+            let obj = w.place(
+                yard.leaf_mesh,
+                &Affine3A::from_scale(Vec3::splat(size)),
+                [rng.f(), 0.0, 0.0, 1.0],
+                [rng.s(0.3), 0.0, 0.0, 0.0],
+            );
+            leaves.push(Falling {
+                obj,
+                pos: vec3(0.0, -50.0, 0.0),
+                size,
+                seed: rng.f() * 100.0,
+                rest: rng.r(0.0, 6.0),
+            });
         }
         let v = yard.views[0];
         let mut app = Self {
@@ -333,7 +367,8 @@ impl App {
             spline(&path, 14)
         };
         // the gentlest climb that clears the boxes close by, or the one that cuts them least
-        let curve = [0.22, 0.1, 0.0].map(way).into_iter().min_by(|a, b| self.cut_by(a).total_cmp(&self.cut_by(b))).unwrap();
+        let curve =
+            [0.22, 0.1, 0.0].map(way).into_iter().min_by(|a, b| self.cut_by(a).total_cmp(&self.cut_by(b))).unwrap();
         let mut dist = vec![0.0f32];
         for w in curve.windows(2) {
             dist.push(dist.last().unwrap() + (w[1] - w[0]).length());
@@ -351,7 +386,9 @@ impl App {
 
     /// How deep a path goes into closed boxes.
     fn cut_by(&self, path: &[Vec3]) -> f32 {
-        let deep = |p: &Vec3| self.yard.world.blinds.iter().map(|b| (b.h - b.local(*p).abs()).min_element()).fold(0.0, f32::max);
+        let deep = |p: &Vec3| {
+            self.yard.world.blinds.iter().map(|b| (b.h - b.local(*p).abs()).min_element()).fold(0.0, f32::max)
+        };
         path.iter().map(deep).fold(0.0, f32::max)
     }
 
@@ -672,7 +709,9 @@ impl App {
             o.show = day > 0.3 && self.rain < 0.6;
             let head = v.normalize_or(Vec3::Z);
             let yaw = head.x.atan2(head.z);
-            let q = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-head.y.clamp(-0.5, 0.5)) * Quat::from_rotation_z(-0.34);
+            let q = Quat::from_rotation_y(yaw)
+                * Quat::from_rotation_x(-head.y.clamp(-0.5, 0.5))
+                * Quat::from_rotation_z(-0.34);
             w.move_to(b.obj, &Affine3A::from_rotation_translation(q, p));
             let i = w.objs[b.obj].inst as usize;
             w.insts[i].c = if v.length() < 2.0 { v.extend(0.0).to_array() } else { [0.0; 4] };
@@ -682,13 +721,20 @@ impl App {
             let s = m.seed;
             let u = t * 0.42 + s;
             let p = m.home
-                + vec3((u * 1.7).sin() * 0.9 + (u * 4.3 + 1.0).sin() * 0.28, (u * 2.9).sin() * 0.30 + (t * 9.0 + s).sin() * 0.035, (u * 1.3 + 2.0).sin() * 0.9 + (u * 5.1).cos() * 0.24);
+                + vec3(
+                    (u * 1.7).sin() * 0.9 + (u * 4.3 + 1.0).sin() * 0.28,
+                    (u * 2.9).sin() * 0.30 + (t * 9.0 + s).sin() * 0.035,
+                    (u * 1.3 + 2.0).sin() * 0.9 + (u * 5.1).cos() * 0.24,
+                );
             let v = p - m.pos;
             let pose = ((t * 9.5 + s * 3.0).fract() * 8.0) as usize % 8;
             w.objs[m.obj].mesh = self.yard.butterfly_poses[pose];
             w.objs[m.obj].show = day > 0.4 && self.rain < 0.35;
             let yaw = if v.length() > 1e-5 { v.x.atan2(v.z) } else { 0.0 };
-            w.move_to(m.obj, &Affine3A::from_scale_rotation_translation(Vec3::splat(1.25), Quat::from_rotation_y(yaw), p));
+            w.move_to(
+                m.obj,
+                &Affine3A::from_scale_rotation_translation(Vec3::splat(1.25), Quat::from_rotation_y(yaw), p),
+            );
             let i = w.objs[m.obj].inst as usize;
             w.insts[i].c = if v.length() < 0.5 { v.extend(0.0).to_array() } else { [0.0; 4] };
             m.pos = p;
@@ -711,10 +757,13 @@ impl App {
             }
             let old = l.pos;
             let k = t * 2.1 + l.seed;
-            l.pos += (vec3(k.sin() * 0.55, -0.62 - 0.22 * (k * 2.0).cos(), (k * 0.8 + 1.0).cos() * 0.45) + wind * 0.7) * dt;
+            l.pos +=
+                (vec3(k.sin() * 0.55, -0.62 - 0.22 * (k * 2.0).cos(), (k * 0.8 + 1.0).cos() * 0.45) + wind * 0.7) * dt;
             l.pos.y = l.pos.y.max(floor);
             let still = smoothstep(floor, floor + 0.25, l.pos.y);
-            let q = Quat::from_rotation_y(k * 0.6) * Quat::from_rotation_z(k.sin() * 0.9 * still) * Quat::from_rotation_x((k * 1.3).cos() * 0.7 * still);
+            let q = Quat::from_rotation_y(k * 0.6)
+                * Quat::from_rotation_z(k.sin() * 0.9 * still)
+                * Quat::from_rotation_x((k * 1.3).cos() * 0.7 * still);
             w.move_to(l.obj, &Affine3A::from_scale_rotation_translation(Vec3::splat(l.size), q, l.pos));
             w.insts[i].c = (l.pos - old).extend(0.0).to_array();
         }
@@ -763,7 +812,8 @@ impl App {
         }
         let d = (self.hour_to - self.hour + 12.0).rem_euclid(24.0) - 12.0;
         self.hour = (self.hour + d * (1.0 - (-dt * 4.5).exp())).rem_euclid(24.0);
-        let ease = |a: f32, b: f32, up: f32, down: f32| a + (b - a) * (1.0 - (-dt * if b > a { up } else { down }).exp());
+        let ease =
+            |a: f32, b: f32, up: f32, down: f32| a + (b - a) * (1.0 - (-dt * if b > a { up } else { down }).exp());
         self.rain = ease(self.rain, self.raining as u32 as f32, 0.55, 0.40);
         self.wet = ease(self.wet, if self.rain > 0.3 { 1.0 } else { 0.0 }, 0.35, 0.022);
         self.wind = ease(self.wind, self.windy + 0.35 * self.rain, 1.0, 1.0);
@@ -814,15 +864,30 @@ impl App {
         let wetsky = self.rain;
         let up = sun.y;
         let night = 1.0 - smoothstep(-0.22, -0.03, up);
-        let sun_col = sun_light(sun, HAZE) * lerp(1.0, 0.035, smoothstep(0.0, 0.8, wetsky)) * smoothstep(-0.01, 0.05, up);
-        let moon_col = vec3(0.62, 0.78, 1.10) * 0.24 * smoothstep(-0.13, -0.21, up) * smoothstep(0.02, 0.25, moon.y) * lerp(1.0, 0.12, wetsky);
+        let sun_col =
+            sun_light(sun, HAZE) * lerp(1.0, 0.035, smoothstep(0.0, 0.8, wetsky)) * smoothstep(-0.01, 0.05, up);
+        let moon_col = vec3(0.62, 0.78, 1.10)
+            * 0.24
+            * smoothstep(-0.13, -0.21, up)
+            * smoothstep(0.02, 0.25, moon.y)
+            * lerp(1.0, 0.12, wetsky);
         // between sunset and moonlight the western sky itself is the key light
         let glow = vec3(sun.x, 0.0, sun.z).normalize_or(Vec3::X) * 0.95 + Vec3::Y * 0.31;
         let dusk = smoothstep(0.02, -0.04, up) * smoothstep(-0.20, -0.09, up);
-        let glow_col = vec3(1.0, 0.44, 0.34) * 0.30 * smoothstep(-0.012, -0.04, up) * smoothstep(-0.13, -0.07, up) * lerp(1.0, 0.1, wetsky);
+        let glow_col = vec3(1.0, 0.44, 0.34)
+            * 0.30
+            * smoothstep(-0.012, -0.04, up)
+            * smoothstep(-0.13, -0.07, up)
+            * lerp(1.0, 0.1, wetsky);
         let by_moon = up < -0.13;
         let by_glow = !by_moon && up < -0.012;
-        let (key, key_col) = if by_moon { (moon, moon_col) } else if by_glow { (glow, glow_col) } else { (sun, sun_col) };
+        let (key, key_col) = if by_moon {
+            (moon, moon_col)
+        } else if by_glow {
+            (glow, glow_col)
+        } else {
+            (sun, sun_col)
+        };
         let key = if key.y < 0.03 { vec3(key.x, 0.03, key.z).normalize() } else { key };
         let low = (1.0 - smoothstep(0.06, 0.62, up)) * (1.0 - night);
         let dawn = low * (1.0 - smoothstep(8.8, 11.0, self.hour));
@@ -847,9 +912,16 @@ impl App {
             let l = (b.local(pos).abs() - b.h).max(Vec3::ZERO);
             l.length()
         };
-        let roof = self.yard.rooms.iter().map(|b| (near(&b), b)).filter(|(d, _)| *d < 6.0).min_by(|a, b| a.0.total_cmp(&b.0)).map_or([Vec4::ZERO; 2], |(_, b)| {
-            [vec4(b.c.x, b.c.z, b.ax[0].x, b.ax[0].z), vec4(b.h.x, b.h.z, b.c.y + b.h.y, 1.0)]
-        });
+        let roof = self
+            .yard
+            .rooms
+            .iter()
+            .map(|b| (near(&b), b))
+            .filter(|(d, _)| *d < 6.0)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or([Vec4::ZERO; 2], |(_, b)| {
+                [vec4(b.c.x, b.c.z, b.ax[0].x, b.ax[0].z), vec4(b.h.x, b.h.z, b.c.y + b.h.y, 1.0)]
+            });
         let cut = std::mem::take(&mut self.cut);
         FrameIn {
             pos,
@@ -861,12 +933,28 @@ impl App {
             sun,
             key,
             key_col,
-            disc: if by_moon { 1.0 } else if by_glow { 0.5 } else { 0.0 },
-            penumbra: if by_moon { 0.014 } else if by_glow { 0.11 } else { 0.017 + 0.05 * wetsky },
+            disc: if by_moon {
+                1.0
+            } else if by_glow {
+                0.5
+            } else {
+                0.0
+            },
+            penumbra: if by_moon {
+                0.014
+            } else if by_glow {
+                0.11
+            } else {
+                0.017 + 0.05 * wetsky
+            },
             cover: lerp(0.46, 1.0, wetsky),
             wind: vec4(0.80, 0.60, self.gusting(), self.blown),
             fog: vec4(
-                0.0080 + 0.0150 * dawn + 0.0070 * low * (1.0 - dusk) + 0.004 * night * (1.0 - dusk) + 0.008 * wetsky * (1.0 - 1.25 * night),
+                0.0080
+                    + 0.0150 * dawn
+                    + 0.0070 * low * (1.0 - dusk)
+                    + 0.004 * night * (1.0 - dusk)
+                    + 0.008 * wetsky * (1.0 - 1.25 * night),
                 lerp(0.20, 0.11, dawn),
                 0.0,
                 lerp(0.74, 0.62, night),
@@ -877,11 +965,23 @@ impl App {
             lamps,
             lamp_col: vec3(3.4, 1.95, 0.78),
             ambient: self.lift * lerp(1.24, 1.0, night),
-            exposure: self.exposure + 0.10 * low * (1.0 - dusk) - 0.35 * night - 0.42 * dusk - 0.10 * wetsky * (1.0 - 2.2 * night),
+            exposure: self.exposure + 0.10 * low * (1.0 - dusk)
+                - 0.35 * night
+                - 0.42 * dusk
+                - 0.10 * wetsky * (1.0 - 2.2 * night),
             player: (pos - Vec3::Y * EYE).extend(0.62),
             touches: self.touches,
             roof,
-            grade: [0.05 + 0.025 * low + 0.03 * night, 0.34, 0.020, 0.55, 1.18 - 0.08 * wetsky - 0.10 * night + 0.10 * dusk, 1.17, 1.0 - 0.7 * wetsky - 0.4 * night, self.fade],
+            grade: [
+                0.05 + 0.025 * low + 0.03 * night,
+                0.34,
+                0.020,
+                0.55,
+                1.18 - 0.08 * wetsky - 0.10 * night + 0.10 * dusk,
+                1.17,
+                1.0 - 0.7 * wetsky - 0.4 * night,
+                self.fade,
+            ],
             cut,
         }
     }
@@ -1081,7 +1181,11 @@ mod tests {
             let f = a.flight.take().unwrap();
             a.cut_by(&f.path) > 0.25
         };
-        let bad = footholds(&a, 600, [-20.0, 19.0], [-32.0, 25.0]).into_iter().enumerate().filter(|f| deep(&mut a, *f)).count();
+        let bad = footholds(&a, 600, [-20.0, 19.0], [-32.0, 25.0])
+            .into_iter()
+            .enumerate()
+            .filter(|f| deep(&mut a, *f))
+            .count();
         assert!(bad <= 3, "{bad} of 600 flights go through a box");
     }
 
@@ -1166,7 +1270,10 @@ mod tests {
         a.pose(vec3(0.6, 1.7, 1.9), 90f32.to_radians(), 0.0, 1.0);
         let ajar = |a: &App| a.yard.doors.iter().filter(|d| d.target > 0.5).count();
         let before = ajar(&a);
-        let at = (0..8).map(|k| vec2(0.0, 0.1 * k as f32 - 0.2)).find(|p| a.tap(*p, 1.6, false) == Tap::Door).expect("a door");
+        let at = (0..8)
+            .map(|k| vec2(0.0, 0.1 * k as f32 - 0.2))
+            .find(|p| a.tap(*p, 1.6, false) == Tap::Door)
+            .expect("a door");
         a.tap(at, 1.6, true);
         assert_eq!(ajar(&a), before + 1);
         a.go(3);
