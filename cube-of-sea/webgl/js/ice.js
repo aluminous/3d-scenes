@@ -132,7 +132,7 @@ class Ice {
     const ice = { rig: SOLID, skin: 3, gloss: [0.7, 0.22, 0.35] };
     this.kinds = [
       new Kind(models.berg, { ...ice, most: 1 }),
-      ...models.floes.map((m) => new Kind(m, { ...ice, most: 4 })),
+      ...models.floes.map((m) => new Kind(m, { ...ice, most: FLOES.length })),
       new Kind(models.chunk, { ...ice, most: MOST }),
       new Kind(models.penguin, { rig: SOLID, most: 18, gloss: [0.4, 0.34, 0], joints: JOINTS }),
     ];
@@ -191,7 +191,7 @@ class Ice {
     // Lumps melt away once there are many of them
     this.lumps = this.lumps.filter((f) => {
       f.age += dt;
-      if (this.lumps.length > 9 && f.age > 40) f.r -= 0.004 * dt;
+      if (this.lumps.length > 9 && f.age > 40) f.shrink(0.004 * dt);
       return f.r > 0.03;
     });
     const m = Math.ceil(dt * 60 - 1e-6);
@@ -276,14 +276,15 @@ class Ice {
     const bent = intoWater(ray);
     let best = null, near = 1e9;
     for (const b of this.all) {
-      const { ro, rd } = b.wet && bent ? bent : ray, t = v3.dot(v3.sub(b.pos, ro), rd);
-      if (t > 0 && t < near && v3.len(v3.sub(v3.mad(ro, rd, t), b.pos)) < b.size * 0.5) [best, near] = [{ bird: b }, t];
+      const { ro, rd } = b.wet && bent ? bent : ray, t = v3.dot(v3.sub(b.pos, ro), rd), far = v3.len(v3.sub(b.pos, ray.ro));
+      if (t > 0 && far < near && v3.len(v3.sub(v3.mad(ro, rd, t), b.pos)) < b.size * 0.5) [best, near] = [{ bird: b }, far];
     }
     if (best) return best;
     // Straight on until it runs into the berg or the cliff
     const { ro, rd } = ray, c = this.berg.pos;
-    if (rd[1] > -0.02) return null;
-    for (let t = max(0, (1.7 - ro[1]) / rd[1]), i = 0; i < 90; i++, t += 0.07) {
+    let t = rd[1] < 0 ? max(0, (1.7 - ro[1]) / rd[1]) : 0;
+    for (const k of [0, 2]) if (rd[k]) t = max(t, (-4.9 * Math.sign(rd[k]) - ro[k]) / rd[k]); // where it enters the block
+    for (let i = 0; i < 200; i++, t += 0.07) {
       const p = v3.mad(ro, rd, t);
       if (p[1] < 0.06) return null;
       if (max(abs(p[0]), abs(p[2])) > 4.9) continue;

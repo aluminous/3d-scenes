@@ -2,6 +2,7 @@
 //
 // Draws the pictures listed in pictures.txt with the WebGL original, in a headless browser that renders in software.
 // core/examples/pictures.rs draws the same ones with the port, and compare-pictures.py compares them.
+// With FRAMES=5 in the environment it draws each of them five more times, and tells the median of the times that takes.
 // Needs Playwright with Chromium.
 
 import fs from 'node:fs';
@@ -13,7 +14,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const [root, out, ...names] = process.argv.slice(2);
 const list = fs.readFileSync(new URL('pictures.txt', import.meta.url), 'utf8').split('\n').filter((l) => l && l[0] !== '#').map((l) => {
   const [name, cube, quality, ...rest] = l.split(/\s+/), [w, h, , az, el, zoom] = rest.map(Number);
-  return { name, cube, quality, w, h, scene: rest[2], az, el, zoom };
+  return { name, cube, quality, w, h, scene: rest[2], az, el, zoom, frames: Number(process.env.FRAMES ?? 0) };
 }).filter((p) => !names.length || names.some((n) => p.name.startsWith(n)));
 fs.mkdirSync(out, { recursive: true });
 
@@ -77,7 +78,14 @@ const draw = async (p) => {
   }
   play({ rest: 60, arrive: 110, storm: 100, lift: 22, lean: 60 }[p.scene]);
   draw(0);
-  return canvas.toDataURL();
+  const picture = canvas.toDataURL(), times = [];
+  for (let i = 0; i < p.frames; i++) {
+    const start = performance.now();
+    draw(0);
+    app.gl.readPixels(0, 0, 1, 1, app.gl.RGBA, app.gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits until it is done
+    times.push(performance.now() - start);
+  }
+  return { picture, time: times.sort((a, b) => a - b)[p.frames >> 1] };
 };
 
 for (const group of Object.values(Object.groupBy(list, (p) => `${p.cube} ${p.quality}`))) {
@@ -88,9 +96,9 @@ for (const group of Object.values(Object.groupBy(list, (p) => `${p.cube} ${p.qua
   await page.addInitScript(before, cube);
   await page.goto(`http://localhost:${server.address().port}/?quality=${quality}&cube=${cube}`);
   for (const p of group) {
-    const start = Date.now(), data = await page.evaluate(draw, p);
-    fs.writeFileSync(path.join(out, `${p.name}.png`), Buffer.from(data.split(',')[1], 'base64'));
-    console.log(p.name, ((Date.now() - start) / 1000).toFixed(1), 's');
+    const start = Date.now(), { picture, time } = await page.evaluate(draw, p);
+    fs.writeFileSync(path.join(out, `${p.name}.png`), Buffer.from(picture.split(',')[1], 'base64'));
+    console.log(p.name, p.frames ? `${time.toFixed(0)} ms a frame` : `${((Date.now() - start) / 1000).toFixed(1)} s`);
   }
   await page.close();
 }

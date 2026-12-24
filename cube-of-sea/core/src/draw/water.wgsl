@@ -332,12 +332,15 @@ fn trace(from_: vec3f, towards: vec3f, face: u32, at: vec2i) -> vec3f {
                 hit = SURFACE;
             }
         }
-        var thing = Thing(vec4f(0.0), 1e9);
+        var met = vec4f(0.0); // the thing in the way: its colour and cover, and how far off it is
+        var off = 1e9;
         let ask = b == 0 && (frame.things & 1) != 0;
         if ask && face != 0 {
-            thing = thing_behind_cut(at);
-            if thing.colour.a > 0.98 {
-                end = min(end, thing.t + 0.05);
+            let thing = thing_behind_cut(at);
+            met = thing.colour;
+            off = thing.t;
+            if met.a > 0.98 {
+                end = min(end, off + 0.05);
             }
         }
         var t = hit_land(ro, rd, end);
@@ -346,15 +349,17 @@ fn trace(from_: vec3f, towards: vec3f, face: u32, at: vec2i) -> vec3f {
             hit = LAND;
         }
         if ask && face == 0 {
-            thing = thing_ahead(ro, rd, end);
+            let thing = thing_ahead(ro, rd, end);
+            met = thing.colour;
+            off = thing.t;
         }
         let boat = meet_boat(ro, rd, end, pixel + spread * total, spread);
         t = boat.t;
-        if thing.colour.a > 0.0 && thing.t < min(t, end + 0.3) {
-            let near = min(thing.t, end);
-            sum += haze(ro, rd, near, &through) + through * thing.colour.rgb;
-            through *= 1.0 - thing.colour.a;
-            if thing.colour.a > 0.98 {
+        if met.a > 0.0 && off < min(t, end + 0.3) {
+            let near = min(off, end);
+            sum += haze(ro, rd, near, &through) + through * met.rgb;
+            through *= 1.0 - met.a;
+            if met.a > 0.98 {
                 return sum;
             }
             ro += rd * near;

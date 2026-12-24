@@ -101,15 +101,17 @@ fn spline(short: bool, p: vec2f) -> Spline {
     let dx = slopes(p.x - b.x);
     let wz = weights(p.y - b.y);
     let dz = slopes(p.y - b.y);
-    var s = Spline();
+    var v = vec4f(0.0);
+    var along_x = vec4f(0.0);
+    var along_z = vec4f(0.0);
     for (var r = 0; r < 4; r++) {
         let k = mat4x4f(texel(short, i + vec2i(0, r)), texel(short, i + vec2i(1, r)), texel(short, i + vec2i(2, r)), texel(short, i + vec2i(3, r)));
         let row = k * wx;
-        s.v += row * wz[r];
-        s.dx += k * dx * wz[r];
-        s.dz += row * dz[r];
+        v += row * wz[r];
+        along_x += k * dx * wz[r];
+        along_z += row * dz[r];
     }
-    return s;
+    return Spline(v, along_x, along_z);
 }
 fn shift_at(short: bool, p: vec2f) -> vec2f {
     let b = floor(p);

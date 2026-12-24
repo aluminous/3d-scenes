@@ -6,8 +6,8 @@ use crate::math::{M4, V3, ease, look_at, mix, perspective, v3};
 use crate::ocean::HALF;
 use crate::reach::Ray;
 
-/// Direction and height that it looks from, radians.
-const HOME: [f64; 2] = [FRAC_PI_4, 0.56];
+/// Direction and height that it looks from at first, radians.
+pub const HOME: [f64; 2] = [FRAC_PI_4, 0.56];
 /// From just above the waterline to nearly overhead.
 const HEIGHTS: [f64; 2] = [-0.02, 1.45];
 const REACH: f64 = 36.0;

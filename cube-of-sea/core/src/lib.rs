@@ -30,6 +30,7 @@ pub mod swim;
 pub mod terrain;
 pub mod things;
 pub mod turtle;
+pub mod wallpaper;
 pub mod whales;
 pub mod work;
 pub mod world;

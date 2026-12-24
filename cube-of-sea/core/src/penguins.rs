@@ -256,6 +256,9 @@ impl Penguin {
     }
 
     pub fn live(&mut self, world: &mut World, dt: f64, flock: &Flock) {
+        if !matches!(self.doing, Doing::Stand) {
+            self.look = None;
+        }
         self.wait -= dt;
         self.wings += dt * self.body().map_or(5.0, |b| 7.0 + 4.0 * clamp01(b.speed - 1.0));
         self.fear = self.fear.map(|t| t - dt);
@@ -310,7 +313,7 @@ impl Penguin {
                 return;
             }
             if self.goal.is_some() && (to.length() < 0.07 || self.wait < -9.0) {
-                (self.doing, self.look, self.wait) = (Doing::Stand, None, 2.0 + 8.0 * random());
+                (self.doing, self.wait) = (Doing::Stand, 2.0 + 8.0 * random());
             }
             let way = to.z.atan2(to.x);
             self.yaw = turn_to(self.yaw, way, most * dt);

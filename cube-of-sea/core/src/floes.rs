@@ -403,7 +403,7 @@ pub fn collide(boat: &mut Boat, floes: &mut [Floe], berg: &mut Berg) {
         }
     }
     // The glass comes last, so that a crowd cannot push anything through it
-    for f in floes.iter_mut().filter(|f| !f.aloft) {
+    for f in floes.iter_mut() {
         for k in [0, 2] {
             let (over, s) = (f.pos[k].abs() + f.r * 0.93 + 0.03 - HALF, f.pos[k].signum());
             if over > 0.0 {

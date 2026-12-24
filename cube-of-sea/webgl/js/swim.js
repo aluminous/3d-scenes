@@ -23,7 +23,7 @@ export class Swimmer {
   put(pos, dir) {
     this.pos = [...pos];
     this.dir = v3.norm(dir);
-    this.lead = 0;
+    this.lead = this.gap;
     for (let i = 0; i < KEEP; i++) for (let k = 0; k < 3; k++) this.trail[i * 3 + k] = pos[k] - this.dir[k] * this.gap * (i + 1);
   }
   /** Takes over from a body that moved otherwise: its spine becomes the path that it follows. */

@@ -51,8 +51,8 @@ void pose(out vec3 p, out vec3 n) {
     p = aPos;
     n = aNormal;
     if (aRig.x > 0.0) { // soft: goes to and fro with the water
-      vec2 swell = p.y > 0.3 ? vec2(0.0) : textureLod(uShift, p.xz / SIDE + 0.5, 3.0).xy * exp(0.45 * p.y); // or only with the wind
-      vec2 lean = -swell * 1.6 + 0.10 * vec2(sin(uTime * 0.83 + p.x * 1.3 + aRig.y * 6.0), cos(uTime * 0.71 + p.z * 1.5 + aRig.y * 9.0));
+      vec2 swell = p.y > 0.3 ? vec2(0.0) : textureLod(uShift, p.xz / SIDE + 0.5, 0.0).xy * exp(0.45 * p.y); // or only with the wind
+      vec2 lean = swell + 0.10 * vec2(sin(uTime * 0.82938 + p.x * 1.3 + aRig.y * 6.0), cos(uTime * 0.71 + p.z * 1.5 + aRig.y * 9.0));
       lean *= uSway * aRig.x;
       p.xz += lean;
       p.y -= dot(lean, lean) * 0.9;
@@ -341,7 +341,7 @@ void main() {
   vec3 light = uSunColor * sun * (max(nl, 0.0) + gloss.z * (0.30 + 0.45 * max(-nl, 0.0))) + skyLight(n) * open;
   light += uBounce * 2.0 * open * (0.5 - 0.5 * n.y) * (0.35 + 0.5 * min(dance, 4.0)) * exp(-2.0 * max(over, 0.0));
   vec3 col = c * light * 0.80;
-  float nv = max(dot(n, v), 0.0), fr = 0.03 + (0.97 - 0.7 * min(2.0 * gloss.y, 1.0)) * pow(1.0 - nv, 5.0);
+  float nv = clamp(dot(n, v), 0.0, 1.0), fr = 0.03 + (0.97 - 0.7 * min(2.0 * gloss.y, 1.0)) * pow(1.0 - nv, 5.0);
   col += skyMirror(reflect(-v, n)) * fr * gloss.x * open;
   col += uSunColor * sun * glint(n, v, uSun, max(gloss.y, 0.08)) * gloss.x * 0.10;
   oColour = vec4(min(col, vec3(12.0)), 1.0);

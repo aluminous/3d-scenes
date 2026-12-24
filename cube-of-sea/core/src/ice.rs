@@ -195,6 +195,10 @@ impl Life for Ice {
         }
     }
 
+    fn bars(&self, x: f64, z: f64) -> bool {
+        self.catch(x, z).is_some() || flat(v3(x, 0.0, z) - self.berg.pos).length() < 1.5
+    }
+
     // ------------------------------------------------ for people
 
     fn catch(&self, x: f64, z: f64) -> Option<Held> {
@@ -210,7 +214,7 @@ impl Life for Ice {
         let bent = ray.into_water().unwrap_or(*ray);
         let birds = self.birds.iter().enumerate().filter_map(|(i, b)| {
             let (t, miss) = if b.body().is_some() { &bent } else { ray }.past(b.pos);
-            (t > 0.0 && miss < b.size * 0.5).then_some((i, t))
+            (t > 0.0 && miss < b.size * 0.5).then(|| (i, b.pos.distance(ray.from)))
         });
         if let Some((i, _)) = birds.min_by(|a, b| a.1.total_cmp(&b.1)) {
             return Some(Found::Animal(i));

@@ -119,7 +119,11 @@ impl Scene {
 
     // ---------------------------------------------------------------- cubes
 
-    /// The number of the cube on show.
+    /// The cube on show, with all that moves in it.
+    pub fn world(&mut self) -> &mut World {
+        &mut self.on.world
+    }
+    /// Its number.
     pub fn cube(&self) -> usize {
         self.on.number
     }

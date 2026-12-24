@@ -83,7 +83,7 @@ function fan(seed, few) {
       points.push(p);
     }
     m.tube(points, (t) => wide * mix(1, 0.72, t), {
-      sides: 3, cap: level === levels, paint: (t) => paint((level + t) / (levels + 1), 0.95), rig: (t, q) => [0.42 * q[1] ** 1.5, seed * 0.37, PATTERN.smooth, 1],
+      sides: 3, cap: level === levels, paint: (t) => paint((level + t) / (levels + 1), 0.95), rig: (t, q) => [0.42 * max(q[1], 0) ** 1.5, seed * 0.37, PATTERN.smooth, 1],
     });
     if (level === levels) return;
     const n = level < 2 ? 3 : 2;

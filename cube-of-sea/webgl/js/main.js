@@ -58,7 +58,7 @@ async function start() {
   app.yacht ??= buildYacht();
   app.field ??= bakeField(app.yacht);
   progress(0.3);
-  await renderer.load((v) => progress(0.3 + 0.7 * v));
+  if (!(await renderer.load((v) => progress(0.3 + 0.7 * v)))) return;
   renderer.setBoat(app.yacht, app.field);
   for (const p of Object.values(app.places)) equip(p);
 
@@ -214,7 +214,6 @@ function setUp({ world }) {
   const motion = (app.motion = new Motion((state) => {
     phone.hidden = state === 'hidden' || state === 'missing';
     phone.disabled = state === 'asking';
-    phone.setAttribute('aria-pressed', state === 'on');
     phone.textContent = { again: 'Start phone motion', asking: 'One moment', on: 'Stop phone motion' }[state] || 'Tilt with your phone';
     note.textContent = { refused: 'Motion was not allowed. The Tilt pad does the same.', missing: 'This device or app does not share its motion. The Tilt pad does the same.', on: 'Tip the phone and the water follows.' }[state] || '';
     if (note.textContent) document.body.classList.add('known'); // one message at a time
@@ -225,8 +224,10 @@ function setUp({ world }) {
     if (motion.state === 'on') {
       motion.stop();
       for (const p of Object.values(app.places)) p.world.setPull(0, 0);
-    } else motion.start();
-    onUse('phone');
+    } else {
+      motion.start();
+      onUse('phone');
+    }
   });
   motion.prepare();
 
@@ -330,7 +331,7 @@ function moment() {
   const look = app.look || place.look;
   const drift = 0.09 * sea;
   return {
-    ahead, time: world.time + ahead, look, sun: v3.norm(look.sunDir), ...camera.matrices(), ground: world.floor, blockToWorld: world.matrix(ahead),
+    ahead, time: (world.time + ahead) % 1000, look, sun: v3.norm(look.sunDir), ...camera.matrices(), ground: world.floor, blockToWorld: world.matrix(ahead),
     toBoat: m4.invert(fromBoat), fromBoat, boatOn: true,
     // The rougher the sea, the sharper its crests and the more of them break
     chop: mix(0.72, 1, sea), fine: mix(0.42, 1, sea), breakAt: mix(0.5, 0.68, sea), ripple: 2 * smooth(0, 0.3, sea),
@@ -373,7 +374,7 @@ function tick(now) {
   }
   if (motion.state === 'on') {
     world.setPull(...camera.flat(...motion.pull));
-    if (motion.jolt > 0.15) world.shake(motion.jolt);
+    if (motion.jolt > 0.15 && !app.paused) world.shake(motion.jolt);
     motion.jolt = 0;
   }
   // Paused, the same moment is drawn again if the view changes, or moved on once if the scene did
@@ -403,6 +404,7 @@ function showPads() {
 
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
+  if (app.renderer) app.renderer.gone = true;
   cancelAnimationFrame(app.raf);
   document.body.classList.remove('ready');
   fail('The graphics driver has let go of the scene. It should be back in a moment. If not, reload the page.');
@@ -410,6 +412,7 @@ canvas.addEventListener('webglcontextlost', (e) => {
 canvas.addEventListener('webglcontextrestored', () => {
   $('message').hidden = true;
   app.drawn = false;
+  app.fade = 0;
   start().catch(broken);
 });
 

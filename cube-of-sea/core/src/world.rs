@@ -33,6 +33,10 @@ pub trait Life {
     /// What a ray in block space meets, if that is anything to poke.
     fn find(&self, world: &World, ray: &Ray) -> Option<Found>;
     fn poke(&mut self, world: &mut World, found: Found);
+    /// Whether something there would stop the yacht.
+    fn bars(&self, _x: f64, _z: f64) -> bool {
+        false
+    }
     /// Something afloat at a point of the water that a finger can take hold of.
     fn catch(&self, _x: f64, _z: f64) -> Option<Held> {
         None

@@ -8,7 +8,7 @@ import { Swimmer, keepIn } from './swim.js';
 const { PI, abs, cos, hypot, max, min, random, sin } = Math;
 
 /** Front flippers, hind flippers and head: the point each turns about, and the axis. */
-export const JOINTS = [[[0.200, -0.010, 0.215], [1, 0, 0.25]], [[0.200, -0.010, -0.215], [1, 0, -0.25]], [[-0.30, -0.02, 0], [0, 1, 0]], [[0.300, 0.0, 0], [0, 0, 1]]];
+export const JOINTS = [[[0.200, -0.010, 0.215], v3.norm([1, 0, 0.25])], [[0.200, -0.010, -0.215], v3.norm([1, 0, -0.25])], [[-0.30, -0.02, 0], [0, 1, 0]], [[0.300, 0.0, 0], [0, 0, 1]]];
 
 // Middles of the horny plates of the shell, on one side
 const PLATES = [[0.255, 0], [0.135, 0], [0.005, 0], [-0.125, 0], [-0.240, 0], [0.185, 0.135], [0.060, 0.158], [-0.075, 0.150], [-0.200, 0.115], [0.300, 0.10], [0.255, 0.215], [0.15, 0.262], [0.03, 0.282], [-0.09, 0.268], [-0.205, 0.222], [-0.300, 0.140], [-0.345, 0.045]];

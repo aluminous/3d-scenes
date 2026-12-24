@@ -54,6 +54,7 @@ export class Renderer {
     const { gl, q } = this;
     const all = Object.values(this.programs);
     for (;;) {
+      if (this.gone) return false;
       const done = all.filter((p) => p.done).length;
       onProgress(done / all.length);
       if (done === all.length) break;
@@ -93,6 +94,7 @@ export class Renderer {
     this.plain = new Texture(gl, 1, 1, { format: 'RGBA8', data: new Uint8Array(4) });
     this.none = { map: new ShadowMap(gl, 1), seen: new Texture(gl, 1, 1, { layers: 1 }) };
     this.frameNo = 0;
+    return true;
   }
 
   setBoat(mesh, field) {
@@ -388,6 +390,7 @@ export class Renderer {
       from = t.tex[0];
     });
     gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
     for (let i = this.bloom.length - 1; i > 0; i--) {
       this.bloom[i - 1].bind();
       this.#screen(P.up, { uTex: this.bloom[i].tex[0] });

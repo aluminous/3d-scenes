@@ -1,38 +1,56 @@
 # Progress
 
-A cube of sea with a yacht in it. The WebGL original is being ported to Rust and WebGPU (wgpu), for the web and for an
-Android live wallpaper from the same core. The original stays here as the reference.
+A cube of sea with a yacht in it, ported from WebGL to Rust and WebGPU (wgpu), for the web and for an Android live
+wallpaper from the same core.
 
-- `index.html`, `style.css`, `js/`: the WebGL original. Serve the folder over HTTP to run it.
-- `core/`: the port. Simulation and drawing, without any platform code.
-- `web/`: the web page around the core. `build.sh` makes `web/dist`.
-- `tools/`: checks of the port against the original: numbers (`numbers.mjs`, `compare.py`) and pictures (`pictures.mjs`,
-  `compare-pictures.py`). `core/examples/` has the other half of each.
+- `webgl/`: the WebGL original, which stays as the reference. Serve the folder over HTTP to run it.
+- `core/`: the port. Simulation and drawing, without any platform code. `core/src/wallpaper.rs` is its face for a wallpaper.
+- `web/`: the web page around the core. `build.sh` makes `web/dist`, with the original in it for browsers without WebGPU.
+- `wallpaper/`: what the app in `../wallpaper-app` needs to know about the scene.
+- `tools/`: checks of the port against the original: numbers (`numbers.mjs`, `compare.py`), pictures and speed
+  (`pictures.mjs`, `compare-pictures.py`). `core/examples/` has the other half of each.
 
 ## Done
 
 - Simulation of water, yacht, spray and block, and all creatures and plants of the four cubes: same numbers as the
   original. In the deep and the ice the two part after some hundred frames, when rounding tips one decision of an animal or a
   floe the other way.
-- All shaders and passes. In the sandy cube the pictures match: on average 0.6 steps of 256 apart, most of which is dither
-  noise. What is left is on edges, whose samples lie mirrored in WebGPU.
+- All shaders and passes. The pictures match in all four cubes (table below). What is left is on edges, whose samples lie
+  mirrored in WebGPU.
 - Web page on the Rust core, tested with mouse, touch, keyboard, phone motion, change of cube, loss of the graphics device,
   reduced motion, and with the WebGL original where there is no WebGPU.
-- Bug check of the original by two reviewers. The fixes are in the port, and go into the original here next.
+- Bug check of the original by two reviewers. The fixes are in both versions.
+- Speed measured in software against the original (table below).
 
-## Under way
+### Pictures and speed, port against original
 
-- Comparison of the pictures of the other three cubes.
+20 pictures: 5 views of each cube, among them rough sea, low quality and a phone. Difference in steps of 256, dither noise
+included. Time to draw one frame in software, both on the same SwiftShader (the environment's fast build), 4 cores, median
+of 5. High is 1280x800, low is 390x844.
+
+| cube | mean difference | pixels more than 40 off | high: port, original | low: port, original |
+|---|---|---|---|---|
+| sand | 0.54 to 0.66 | 0.00 to 0.14% | 1840, 2405 ms | 258, 420 ms |
+| reef | 0.85 to 1.19 | 0.12 to 0.73% | 4359, 4086 ms | 586, 969 ms |
+| deep | 0.53 to 0.67 | 0.03 to 0.18% | 4069, 3597 ms | 490, 879 ms |
+| ice | 0.60 to 0.75 | 0.04 to 0.26% | 3048, 3669 ms | 443, 943 ms |
+
+At low quality the port takes one sample to a pixel where the original takes two, as WebGPU knows only one or four.
+Chromium draws WebGL and WebGPU with two different software drivers here, so times of the two pages in a browser do not
+compare.
 
 ## Next
 
-1. Speed against the original, measured in software.
-2. Wallpaper files (see `../wallpaper-app/INTERFACE.md`), with water that moves with the phone.
-3. Code review, then optimisation with what WebGPU offers.
+1. Wallpaper: try odd sizes, changes of quality and cube, and a long run; `wallpaper/thumb.webp`.
+2. Code review by someone fresh.
+3. Optimisation with what WebGPU offers. Most of the time goes into the water's shader, which runs several times for a pixel
+   wherever the edges of the fine wave mesh cross it.
 
 ## Choices
 
 - No engine or framework beyond wgpu and glam. The core works in f64 and hands f32 to the graphics chip.
-- Shaders are written for WebGPU only. Where a browser lacks it, the web page will offer the WebGL original.
+- Shaders are written for WebGPU only. Where a browser lacks it, the web page shows the WebGL original.
+- No local variables of a struct type in the shaders: wgpu gives every struct a memory layout, and strict Vulkan drivers
+  turn down such variables.
 - The glow of the original is weaker than meant whenever drops are in the air (it forgets to switch its blending back).
   The port shows it as meant.

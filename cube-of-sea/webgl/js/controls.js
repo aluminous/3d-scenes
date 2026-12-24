@@ -31,6 +31,7 @@ export class Pad {
       set(0, 0);
     };
     el.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
       this.held = true;
       el.classList.add('held');
       el.setPointerCapture(e.pointerId);
@@ -57,7 +58,6 @@ export class Pad {
     });
     el.addEventListener('keyup', (e) => {
       if (!this.keys.delete(e.key)) return;
-      e.stopPropagation();
       sum();
     });
     el.addEventListener('blur', () => {
@@ -95,6 +95,7 @@ export class Controls {
       p.found = null;
     }
     this.lift = null;
+    this.world.setLean(0, 0); // the pads keep hold only of the cube on show
     this.world.wanted = null;
     this.world = this.picker.world = world;
   }
@@ -146,6 +147,7 @@ export class Controls {
         if (hit) {
           p.kind = hit.kind;
           if (hit.kind === 'yacht') {
+            p.found = null; // not what lies behind it
             this.world.grabBoat(hit.point);
             this.lift = { id: e.pointerId, y: hit.point[1], age: 0 };
           } else {
@@ -218,20 +220,25 @@ export class Controls {
     const view = { KeyQ: 'q', KeyE: 'e' };
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const typing = /^(input|button|select|textarea)$/i.test(e.target.tagName);
-      if (typing && (e.key.startsWith('Arrow') || e.key === ' ')) return;
+      const on = e.target.tagName; // what has the keyboard for itself
+      if (/^(input|select|textarea)$/i.test(on) && (e.key.startsWith('Arrow') || e.key === ' ')) return;
+      if (/^button$/i.test(on) && e.key === ' ') return;
       const k = drive[e.code] || view[e.code];
       if (k) {
         this.keys.add(k);
         if (drive[e.code]) this.onUse('steer');
-      } else if (e.key === ' ') this.onPause();
-      else if (e.key === '+' || e.key === '=') this.camera.scale(1.15);
+      } else if (e.key === ' ') {
+        if (!e.repeat) this.onPause();
+      } else if (e.key === '+' || e.key === '=') this.camera.scale(1.15);
       else if (e.key === '-') this.camera.scale(1 / 1.15);
       else if (/^Digit[1-4]$/.test(e.code)) this.onCube(e.code[5] - 1);
       else return;
       e.preventDefault();
     });
-    addEventListener('keyup', (e) => this.keys.delete(drive[e.code] || view[e.code]));
+    addEventListener('keyup', (e) => {
+      if (e.key === 'Meta') this.keys.clear(); // a Mac does not tell which keys go up while Command is down
+      this.keys.delete(drive[e.code] || view[e.code]);
+    });
     addEventListener('blur', () => this.keys.clear());
   }
 

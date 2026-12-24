@@ -67,7 +67,7 @@ export class Camera {
     if (this.held) {
       // Remember how fast it is going, for when it is let go
       const k = ease(dt, 0.05), was = this.was || [this.az, this.el];
-      this.spin = [this.az - was[0], this.el - was[1]].map((d, i) => mix(this.spin[i], clamp(d / dt, -4, 4), k));
+      this.spin = [this.az - was[0], this.el - was[1]].map((d, i) => mix(this.spin[i], clamp(d / Math.max(dt, 1e-3), -4, 4), k));
     } else {
       this.az += this.spin[0] * dt;
       this.el += this.spin[1] * dt;
@@ -80,6 +80,7 @@ export class Camera {
     const lo = -0.02, hi = 1.45;
     const el = clamp(this.el, lo, hi);
     if (el !== this.el) this.el = mix(this.el, el, ease(dt, this.held ? 0.03 : 0.09));
+    this.el = clamp(this.el, lo - 0.02, Math.PI / 2 - 0.01);
     const z = mix(this.zoom, this.zoomWant, ease(dt, 0.09));
     this.moving = this.held || !!this.sweep || !!this.spin[0] || !!this.spin[1] || Math.abs(z - this.zoom) > 1e-4 || Math.abs(el - this.el) > 1e-4;
     this.zoom = z;

@@ -51,6 +51,7 @@ class Whale {
     this.blows = 0;
     this.urge = 26 + 14 * random(); // until it feels like leaping
     this.fins = 0;
+    this.swing = 0.75; // how far its tail goes
     this.way = 1; // round the block, clockwise or not
     this.pace = 0.7;
     this.was = STATIONS.map(() => -1);
@@ -123,7 +124,7 @@ class Whale {
       }
       case 'arch': { // over the top, with a rounded back
         const last = this.blows >= 2;
-        if (this.age < 0.4 && pos[1] > 0) this.#blow(world, this.age);
+        if (this.age < 0.4 && pos[1] > 0) this.#blow(world, this.age, dt);
         lift = last ? 0.15 * smooth(1.0, 2.6, this.age) : 0;
         body.swim(dt, this.#round(last ? -3.4 : -1.35, last ? 0.9 : 0.8), calm(last ? 1.25 : 0.95, 1.0), last ? 1.6 : 1.9);
         if (!last && pos[1] < -0.55) this.become('rise');
@@ -146,14 +147,16 @@ class Whale {
         this.#fly(world, dt);
         break;
     }
+    if (this.mode !== 'fly') for (const k of [0, 2]) pos[k] -= Math.sign(pos[k]) * max(abs(pos[k]) - 4.3, 0) * 3 * dt; // it cannot always turn in time
     body.lift = mix(body.lift, lift, ease(dt, 0.5));
     this.fins = mix(this.fins, fins, ease(dt, 0.35));
+    this.swing = mix(this.swing, this.mode === 'fly' ? 0.3 : clamp(0.5 + 0.35 * this.pace, 0.5, 1.5), ease(dt, 0.35));
     this.#stir(world);
   }
 
   /** Lets go of the path and flies like a thrown stick. */
   #launch() {
-    const { body, leap } = this, f = body.dir;
+    const { body, leap } = this, f = body.dir, bent = body.spine();
     this.at = body.at(0.42);
     this.f = f;
     this.u = body.back();
@@ -162,6 +165,8 @@ class Whale {
     this.roll = 1.35 * (random() < 0.5 ? -1 : 1);
     this.sunk = 0;
     this.become('fly');
+    this.bent = null;
+    this.bent = this.spine(0).map((p, i) => v3.sub(bent[i], p)); // what is left of its bend while it straightens
   }
   #fly(world, dt) {
     const { at, v } = this, level = world.heightAt(at[0], at[2]);
@@ -202,14 +207,15 @@ class Whale {
     if (this.mode !== 'fly') return this.body.spine(ahead);
     const { size } = this.body, bend = 0.055 * size * (1 - min(this.sunk, 1));
     const c = v3.mad(this.at, this.v, ahead);
-    return [0, 1 / 3, 2 / 3, 1].map((s) => v3.mad(v3.mad(c, this.f, (0.42 - s) * size), this.u, bend * (2 * s - 0.84) ** 2));
+    const spine = [0, 1 / 3, 2 / 3, 1].map((s) => v3.mad(v3.mad(c, this.f, (0.42 - s) * size), this.u, bend * (2 * s - 0.84) ** 2));
+    return this.bent ? spine.map((p, i) => v3.mad(p, this.bent[i], 1 - smooth(0, 0.6, this.age + ahead))) : spine;
   }
 
   /** Breath from the blowhole: for a moment a bushy cloud hangs over the water. */
-  #blow(world, now) {
+  #blow(world, now, dt) {
     const { body } = this, p = body.at(0.13), d = body.dir, force = 1 - now / 0.4;
-    for (let i = 0; i < 4; i++) {
-      const a = random() * 2 * PI, v = (0.8 + 3.0 * random()) * (0.45 + 0.55 * force), o = (0.12 + 0.17 * v) * random(), wet = i > 1;
+    for (let i = Math.floor(240 * dt + random()); i > 0; i--) {
+      const a = random() * 2 * PI, v = (0.8 + 3.0 * random()) * (0.45 + 0.55 * force), o = (0.12 + 0.17 * v) * random(), wet = random() < 0.5;
       world.spray.add(p[0], p[1] + 0.2, p[2], d[0] * 0.8 + cos(a) * o, v * (wet ? 1.15 : 1), d[2] * 0.8 + sin(a) * o,
         wet ? 0.005 + 0.007 * random() : 0.05 + 0.10 * random(), wet ? 2 : 0.9 + 0.9 * random(), wet ? 0 : 1);
     }
@@ -359,12 +365,14 @@ class Deep {
     this.whale = new Whale();
     const n = this.few ? 4 : 5;
     this.pod = { all: Array.from({ length: n }, (_, i) => new Dolphin(i, n)), goal: [2, -1.4, 2], haste: 0, play: 1 };
+    this.bones = [];
+    this.called = false;
   }
 
   feel(world, dt) {
     // The yacht is no match for a whale's back
     const { boat } = world;
-    for (const q of this.bones ?? []) {
+    for (const q of this.bones) {
       if (q[1] < -0.9) continue;
       const gap = offYacht(world, q) - 0.42;
       if (gap > 0) continue;
@@ -374,7 +382,7 @@ class Deep {
   }
   press(ocean) {
     if (this.whale.mode === 'fly') return;
-    for (const q of this.bones ?? []) {
+    for (const q of this.bones) {
       const s = smooth(-1.1, -0.25, q[1]) * smooth(0.5, 0.1, q[1]) * this.whale.pace;
       if (s > 0.01) ocean.push(q[0], q[2], 0.42, -GRAVITY * 0.07 * s * 2 * PI * 0.42 * 0.42);
     }
@@ -416,7 +424,7 @@ class Deep {
     const [big, small] = this.kinds, { whale, pod } = this, b = whale.body;
     big.count = 1;
     const flying = whale.mode === 'fly';
-    big.swimmer(0, whale.spine(ahead), flying ? whale.u : b.back(), b.size, b.stroke, b.size * b.swing * (flying ? 0.3 : clamp(0.5 + 0.35 * whale.pace, 0.5, 1.5)), whale.fins);
+    big.swimmer(0, whale.spine(ahead), flying ? whale.u : b.back(), b.size, b.stroke, b.size * b.swing * whale.swing, whale.fins);
     small.count = pod.all.length;
     pod.all.forEach(({ body, mode, v }, i) => {
       const gone = mode === 'air' ? [0, 1 / 3, 2 / 3, 1].map((s) => v3.mad(body.at(s), body.dir, body.speed * ahead)) : body.spine(ahead);

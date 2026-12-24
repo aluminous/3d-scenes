@@ -50,6 +50,7 @@ const FAR = 26.0;
 struct Pose {
     p: vec3f,
     n: vec3f,
+    own: vec4f, // what the painting needs to know about this copy
 }
 
 fn turned(q: vec3f, k: vec3f, a: f32) -> vec3f {
@@ -69,7 +70,7 @@ fn still(in: Copy) -> Pose {
         let lean = (swing + swell) * in.rig.x;
         p += vec3f(lean.x, -dot(lean, lean) * 0.9, lean.y);
     }
-    return Pose(p, in.normal);
+    return Pose(p, in.normal, in.rig);
 }
 fn solid(in: Copy) -> Pose {
     var q = in.place;
@@ -80,7 +81,7 @@ fn solid(in: Copy) -> Pose {
         q = kind.pivots[j].xyz + turned(q - kind.pivots[j].xyz, kind.axes[j].xyz, a);
         m = turned(m, kind.axes[j].xyz, a);
     }
-    return Pose(in.a.xyz * q.x + in.b.xyz * q.y + in.c.xyz * q.z + vec3f(in.a.w, in.b.w, in.c.w), normalize(in.a.xyz * m.x + in.b.xyz * m.y + in.c.xyz * m.z));
+    return Pose(in.a.xyz * q.x + in.b.xyz * q.y + in.c.xyz * q.z + vec3f(in.a.w, in.b.w, in.c.w), normalize(in.a.xyz * m.x + in.b.xyz * m.y + in.c.xyz * m.z), in.e);
 }
 /// A smooth curve through four points, at 0, 1/3, 2/3 and 1 of the way from nose to tail.
 fn spine(in: Copy, s: f32) -> vec3f {
@@ -111,39 +112,30 @@ fn swimmer(in: Copy) -> Pose {
     let t = normalize(spine(in, a) + along * beat(in, a) - spine(in, b) - along * beat(in, b));
     side = normalize(side - t * dot(side, t));
     let up = cross(side, t);
-    return Pose(spine(in, s) + along * beat(in, s) + (t * (q.x - 0.5 + s) + up * q.y + side * q.z) * in.e.w, normalize(t * m.x + up * m.y + side * m.z));
+    let own = vec4f(in.d.w, in.a.w, in.b.w, in.e.w);
+    return Pose(spine(in, s) + along * beat(in, s) + (t * (q.x - 0.5 + s) + up * q.y + side * q.z) * in.e.w, normalize(t * m.x + up * m.y + side * m.z), own);
+}
+fn posed(in: Copy) -> Pose {
+    switch kind.rig {
+        case 0: { return still(in); }
+        case 1: { return solid(in); }
+        default: { return swimmer(in); }
+    }
 }
 
 @vertex
 fn thing_mesh(in: Copy) -> Part {
-    var pose: Pose;
-    var own: vec4f;
-    switch kind.rig {
-        case 0: {
-            pose = still(in);
-            own = in.rig;
-        }
-        case 1: {
-            pose = solid(in);
-            own = in.e;
-        }
-        default: {
-            pose = swimmer(in);
-            own = vec4f(in.d.w, in.a.w, in.b.w, in.e.w);
-        }
-    }
+    let pose = posed(in);
     let p = pose.p;
-    var out = Part(vec4f(0.0), p, pose.n, in.place, vec4f(in.paint.rgb * in.paint.rgb, in.paint.a), p, 0.0, own);
-    if way.via == 0 {
-        out.at = way.view * vec4f(p, 1.0);
-        return out;
-    }
+    var at = way.view * vec4f(p, 1.0);
+    var on = p;
+    var far = 0.0;
     if way.via == 2 {
         let m = vec3f(p.x, -p.y, p.z);
-        out.on = frame.eye + (m - frame.eye) * (frame.eye.y / (frame.eye.y - m.y));
-        out.far = distance(m, out.on) * select(-1.0, 1.0, m.y < 0.0);
-        out.at = way.view * vec4f(m, 1.0);
-    } else {
+        on = frame.eye + (m - frame.eye) * (frame.eye.y / (frame.eye.y - m.y));
+        far = distance(m, on) * select(-1.0, 1.0, m.y < 0.0);
+        at = way.view * vec4f(m, 1.0);
+    } else if way.via == 1 {
         // Where on the plane does the light from here pass on its way to the eye?
         let hc = dot(way.plane.xyz, frame.eye) - way.plane.w;
         let hp = way.plane.w - dot(way.plane.xyz, p);
@@ -162,12 +154,14 @@ fn thing_mesh(in: Copy) -> Part {
                 x = clamp(x - (x / a - INDEX * u / b) / (hc * hc / (a * a * a) + INDEX * hp * hp / (b * b * b)), 0.0, d);
             }
         }
-        out.on = foot + to * (x / d);
-        out.far = distance(p, out.on) * select(1.0, -1.0, hp < 0.0);
-        out.at = way.view * vec4f(out.on, 1.0);
+        on = foot + to * (x / d);
+        far = distance(p, on) * select(1.0, -1.0, hp < 0.0);
+        at = way.view * vec4f(on, 1.0);
     }
-    out.at.z = (out.far + 1.5) / FAR * out.at.w; // nearest first, counted from the surface
-    return out;
+    if way.via != 0 {
+        at.z = (far + 1.5) / FAR * at.w; // nearest first, counted from the surface
+    }
+    return Part(at, p, pose.n, in.place, vec4f(in.paint.rgb * in.paint.rgb, in.paint.a), on, far, pose.own);
 }
 
 fn over_water(p: vec3f) -> f32 {

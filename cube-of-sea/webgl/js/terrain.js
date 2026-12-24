@@ -65,10 +65,11 @@ export function* bakeGround(n, { ground, relief, tint }) {
   }
   if (relief) {
     const R = new Float32Array(w * w);
-    for (let j = 1; j < w - 1; j++) {
-      for (let i = 1; i < w - 1; i++) {
-        const o = j * w + i;
-        const slope = Math.hypot(H[o + 1] - H[o - 1], H[o + w] - H[o - w]) / (2 * cell);
+    for (let j = 0; j < w; j++) {
+      const a = Math.max(j - 1, 0), b = Math.min(j + 1, w - 1);
+      for (let i = 0; i < w; i++) {
+        const o = j * w + i, c = Math.max(i - 1, 0), d = Math.min(i + 1, w - 1); // one-sided along the rim
+        const slope = Math.hypot((H[j * w + d] - H[j * w + c]) / (d - c), (H[b * w + i] - H[a * w + i]) / (b - a)) / cell;
         R[o] = relief(-HALF + (i - 0.5) * cell, -HALF + (j - 0.5) * cell, H[o], slope);
       }
       if (j % 8 === 0) yield;

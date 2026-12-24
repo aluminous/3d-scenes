@@ -25,7 +25,8 @@ export class Picker {
       const x = n & 1, y = (n >> 1) & 1, z = n >> 2;
       d += data[((k + z) * dim[1] + j + y) * dim[0] + i + x] * (x ? a : 1 - a) * (y ? b : 1 - b) * (z ? c : 1 - c);
     }
-    return Math.sqrt(away) + d;
+    const out = Math.sqrt(away);
+    return Math.max(out, d - out); // never more than the real distance
   }
 
   /** Distance along the ray to the yacht, or Infinity. A finger may miss it by `slack`. */

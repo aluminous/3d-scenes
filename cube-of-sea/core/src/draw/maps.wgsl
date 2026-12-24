@@ -42,12 +42,12 @@ struct Meeting {
 }
 /// The boat as met by a thin cone of light (block space) that starts w wide and widens by 'grow' per unit.
 fn meet_boat(ro: vec3f, rd: vec3f, far: f32, w: f32, grow: f32) -> Meeting {
-    var m = Meeting(1e9, 0.0, vec3f(0.0));
+    var met = vec4f(vec3f(0.0), 1e9); // where, and how far along
     let o = (frame.to_boat * vec4f(ro, 1.0)).xyz;
     let d = (frame.to_boat * vec4f(rd, 0.0)).xyz;
     let span = field_span(o, d);
     if span.x >= span.y {
-        return m;
+        return Meeting(met.w, 0.0, met.xyz);
     }
     let end = min(span.y, far);
     var t = span.x;
@@ -63,16 +63,14 @@ fn meet_boat(ro: vec3f, rd: vec3f, far: f32, w: f32, grow: f32) -> Meeting {
         let k = max(s - touch, 0.0) / wide;
         if k < best {
             best = k;
-            m.t = t;
-            m.q = p;
+            met = vec4f(p, t);
         }
         if s < touch {
             break;
         }
         t += max(s, 0.012);
     }
-    m.cover = 1.0 - ramp(0.0, 1.0, best);
-    return m;
+    return Meeting(met.w, 1.0 - ramp(0.0, 1.0, best), met.xyz);
 }
 /// How much of the sun the boat lets through towards a point, with a soft edge.
 fn boat_shade(p: vec3f) -> f32 {

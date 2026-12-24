@@ -138,9 +138,9 @@ export class World {
     this.#settle();
   }
   #settle() {
-    if (!this.life?.press) return;
     this.ocean.begin();
-    this.life.press(this.ocean);
+    this.boat.press(this.ocean);
+    this.life?.press?.(this.ocean);
     this.ocean.settle();
   }
 
@@ -149,6 +149,8 @@ export class World {
     const [x, z, yaw, vx, vz] = this.from;
     this.boat.reset(x, z, yaw);
     this.boat.v = [vx, 0, vz];
+    this.ocean.calm();
+    this.#settle();
     this.route = { until: this.time + 6 };
   }
 
@@ -318,7 +320,7 @@ export class World {
     }
     // Water running off a hull that has just been lifted out
     this.wet = boat.afloat > 0.05 ? 1 : (this.wet ?? 0) * Math.exp(-dt / 0.7);
-    if (boat.afloat < 0.05 && random() < this.wet * dt * 150) {
+    if (boat.afloat < 0.05) for (let i = some(this.wet * dt * 150); i > 0; i--) {
       const x = -1.3 + 2.4 * random();
       const at = boat.toBlock([x, -0.12, (random() - 0.5) * 0.4]);
       spray.add(at[0], at[1], at[2], boat.v[0], boat.v[1] * 0.5, boat.v[2], 0.007 + 0.008 * random(), 3);

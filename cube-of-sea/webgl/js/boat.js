@@ -61,7 +61,12 @@ export class Boat {
     this.shoal = 0; // 1 once it is well into the shallows
     this.grab = null;
     this.idle = 0;
-    for (const p of this.patches) p.rest = GRAVITY * p.area * Math.max(0, -p.q[1]);
+    for (const p of this.patches) {
+      const r = m3.mul(this.R, p.r);
+      p.x = x + r[0];
+      p.z = z + r[2];
+      p.force = p.rest = GRAVITY * p.area * Math.max(0, -p.q[1]);
+    }
   }
 
   /** The attitude after turning on for dt seconds. */
@@ -200,14 +205,17 @@ export class Boat {
     // The glass keeps it in, and shallow water sends it back out before it can climb the beach
     const draft = 0.5 + 0.4 * this.weather.sea;
     this.shoal = 0;
+    const e = 0.25, home = v3.norm([this.home[0] - pos[0], 0, this.home[1] - pos[2]]);
+    /** Down the slope at a point, and h times as hard towards home. */
+    const down = (x, z, h) => v3.norm([ground(x - e, z) - ground(x + e, z) + home[0] * h, 0, ground(x, z - e) - ground(x, z + e) + home[2] * h]);
     for (const b of this.bumpers) {
       const r = m3.mul(R, b);
       const x = clamp(pos[0] + r[0], -HALF, HALF), z = clamp(pos[2] + r[2], -HALF, HALF);
       const short = (afloat || aground) && !this.grab ? draft + ground(x, z) : 0;
       if (short > 0) {
         this.shoal = Math.max(this.shoal, Math.min(1, short / 0.3));
-        const e = 0.25;
-        const n = v3.norm([ground(x - e, z) - ground(x + e, z), 0, ground(x, z - e) - ground(x, z + e)]); // down the slope
+        // High and dry it all goes one way, or it would never get off a flat shelf
+        const n = afloat < 0.5 ? down(clamp(pos[0], -HALF, HALF), clamp(pos[2], -HALF, HALF), 0.12) : v3.mad(down(x, z, 0), home, 0.5);
         const out = (v[0] + w[1] * r[2]) * n[0] + (v[2] - w[1] * r[0]) * n[2]; // it slides out at an easy pace
         push([r[0], 0, r[2]], ...v3.mul(n, (Math.min(short, 0.6) * 40 * clamp(1 - out / 0.9) + Math.max(0, -out) * 5) * mass));
       }

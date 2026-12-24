@@ -1,0 +1,191 @@
+//! The scene as a live wallpaper: settings instead of controls, water that feels how the phone moves, and a yacht that
+//! finds its own way. What the app expects of it is in ../../../wallpaper-app/INTERFACE.md.
+
+use wgpu::{Device, Queue, TextureFormat, TextureView};
+
+use crate::camera::{HOME, Margins};
+use crate::cubes::CUBES;
+use crate::math::{ease, mix, random};
+use crate::scene::Tool;
+use crate::work::Job;
+use crate::world::{Heading, World};
+use crate::{Quality, Scene};
+
+/// Everything that can change between two pictures.
+#[derive(Clone, Copy, Debug)]
+pub struct Input {
+    /// Seconds since the last one. Exactly 0 on the first one after it was hidden.
+    pub dt: f32,
+    /// In the order of wallpaper/scene.json: which cube, how rough the sea is, whether the yacht stays at anchor, and how near
+    /// it all is.
+    pub settings: [f32; 4],
+    /// Which home screen it is behind, from 0 for the first one to 1 for the last.
+    pub page: f32,
+    /// How far the phone is turned, from -1 to 1: right edge down, top edge back.
+    pub tilt: [f32; 2],
+    /// Where gravity pulls and how hard, shaking included, in units of gravity: to the right, up, and out of the screen.
+    pub down: [f32; 3],
+    /// Where a finger is, from 0 to 1 from the top left.
+    pub touch: Option<[f32; 2]>,
+}
+
+/// Most pixels to a picture, and steps of work on another cube between two of them.
+const PIXELS: [f64; 3] = [0.9e6, 1.7e6, 2.8e6];
+const STEPS: usize = 4;
+
+pub struct Wallpaper {
+    chip: (Device, Queue, TextureFormat),
+    quality: Quality,
+    scene: Scene,
+    /// Size of the picture in points.
+    size: [f64; 2],
+    /// How far the view is turned from the usual one.
+    turn: [f64; 2],
+    finger: Option<Finger>,
+    pilot: Pilot,
+}
+
+/// Where a finger came down, where it is now, and since when.
+struct Finger {
+    from: [f64; 2],
+    at: [f64; 2],
+    age: f64,
+}
+
+fn grade(quality: u32) -> Quality {
+    [Quality::Low, Quality::Medium, Quality::High][quality.min(2) as usize]
+}
+
+impl Wallpaper {
+    /// format: of the pictures to draw into. What they get is ready for the screen. quality: 0 to 2.
+    pub async fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
+        let (quality, chip) = (grade(quality), (device.clone(), queue.clone(), format));
+        let scene = Scene::new(device, queue, format, quality, first.settings[0] as usize, false).await;
+        Wallpaper { chip, quality, scene, size: [1.0; 2], turn: [0.0; 2], finger: None, pilot: Pilot::default() }
+    }
+
+    /// Size of the window in pixels, and pixels to a point. Returns the size to draw at, which may be smaller.
+    pub fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) {
+        if self.quality != grade(quality) {
+            self.quality = grade(quality);
+            let (device, queue, format) = self.chip.clone();
+            self.scene = Job::new(Scene::new(device, queue, format, self.quality, self.scene.cube(), false)).finish();
+        }
+        let [w, h] = [width, height].map(|v| f64::from(v.max(1)));
+        self.size = [w, h].map(|v| v / f64::from(density).max(0.1));
+        let share = (PIXELS[self.quality as usize] / (w * h)).sqrt().min(1.0);
+        let pixels = [w, h].map(|v| (v * share).round().max(1.0) as u32);
+        // On a screen that stands upright the block keeps clear of the clock above it and the icons below it
+        let [w, h] = self.size;
+        let (side, top, bottom) = if h > w { (0.03 * w, 0.20 * h, 0.12 * h) } else { (0.06 * w, 0.08 * h, 0.12 * h) };
+        self.scene.resize([w, h], Margins { left: side, right: side, top, bottom }, pixels);
+        pixels.into()
+    }
+
+    /// Draws the next picture.
+    pub fn frame(&mut self, into: &TextureView, input: &Input) {
+        let Input { dt, settings: [cube, sea, anchored, near], page, tilt, down, touch } = *input;
+        let (dt, cube) = (f64::from(dt), (cube as usize).min(CUBES.len() - 1));
+        let scene = &mut self.scene;
+        if dt == 0.0 {
+            scene.rest(); // whoever holds the phone may have turned it meanwhile
+        }
+        scene.choose(cube);
+        let mut steps = 0;
+        scene.work(false, || {
+            steps += 1;
+            steps > STEPS
+        });
+        if scene.sea() != f64::from(sea) {
+            scene.set_sea(f64::from(sea));
+        }
+        scene.feel(down.map(f64::from), dt);
+
+        let touch = touch.map(|at| [0, 1].map(|k| f64::from(at[k]) * self.size[k]));
+        match (touch, &mut self.finger) {
+            (Some(at), None) => {
+                scene.press(0, at, Tool::Finger);
+                self.finger = Some(Finger { from: at, at, age: 0.0 });
+            }
+            (Some(at), Some(finger)) => {
+                (finger.at, finger.age) = (at, finger.age + dt);
+                scene.drag(0, at);
+            }
+            (None, Some(Finger { from, at, age })) => {
+                scene.release(0, *age < 0.5 && (at[0] - from[0]).hypot(at[1] - from[1]) < 10.0);
+                self.finger = None;
+            }
+            (None, None) => {}
+        }
+
+        // The view follows the home screens and, a little, the phone, as if the block stood behind its screen
+        let want = [0.8 * (page - 0.5) - 0.10 * tilt[0], -0.08 * tilt[1]].map(f64::from);
+        let k = if dt == 0.0 { 1.0 } else { ease(dt, 0.1) };
+        self.turn = [0, 1].map(|i| mix(self.turn[i], want[i], k));
+        scene.camera.look([HOME[0] + self.turn[0], HOME[1] + self.turn[1]], f64::from(near));
+
+        if anchored < 0.5 {
+            self.pilot.steer(scene.world(), dt);
+        } else {
+            let home = CUBES[scene.cube()].home;
+            let world = scene.world();
+            (world.heading, world.boat.home) = (None, home);
+        }
+        scene.update(dt);
+        if scene.cube() == cube {
+            scene.forget(); // the others only take up room
+        }
+        scene.draw(into);
+    }
+}
+
+/// Takes the yacht somewhere else now and then.
+struct Pilot {
+    to: Option<[f64; 2]>,
+    /// Time left to get there, or to lie at anchor.
+    left: f64,
+}
+
+impl Default for Pilot {
+    fn default() -> Self {
+        Pilot { to: None, left: 12.0 } // it has only just come in
+    }
+}
+
+impl Pilot {
+    fn steer(&mut self, world: &mut World, dt: f64) {
+        self.left -= dt;
+        let at = [world.boat.pos.x, world.boat.pos.z];
+        let way = |to: [f64; 2]| {
+            let d = [to[0] - at[0], to[1] - at[1]];
+            (d, d[0].hypot(d[1]))
+        };
+        if world.boat.grab.is_some() {
+            (self.to, self.left) = (None, 6.0);
+        }
+        if self.to.is_some_and(|to| self.left < 0.0 || way(to).1 < 1.2) {
+            (self.to, self.left) = (None, 6.0 + 14.0 * random());
+        }
+        if self.to.is_none() && self.left < 0.0 {
+            let to = [0; 2].map(|_| 7.4 * (random() - 0.5));
+            if way(to).1 > 2.8 && is_open(world, at, to) {
+                (self.to, self.left, world.boat.home) = (Some(to), 14.0, to);
+            }
+        }
+        world.heading = self.to.map(|to| {
+            let (d, far) = way(to);
+            Heading { dir: d.map(|v| v / far.max(1e-9)), power: 0.45 }
+        });
+    }
+}
+
+/// Whether the yacht can go straight there.
+fn is_open(world: &World, from: [f64; 2], to: [f64; 2]) -> bool {
+    let d = [to[0] - from[0], to[1] - from[1]];
+    let far = d[0].hypot(d[1]);
+    let deep = |along: f64, across: f64| {
+        let [x, z] = [from[0] + d[0] * along - d[1] / far * across, from[1] + d[1] * along + d[0] / far * across];
+        x.abs().max(z.abs()) < 4.6 && (world.ground)(x, z) < -1.0 && !world.life.as_ref().is_some_and(|life| life.bars(x, z))
+    };
+    (1..=9).all(|i| [-0.9, 0.0, 0.9].iter().all(|across| deep(i as f64 / 8.0, *across)))
+}

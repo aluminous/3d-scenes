@@ -112,6 +112,7 @@ export class Penguin {
   }
 
   live(world, dt, flock) {
+    if (this.mode !== 'stand') this.look = undefined;
     this.wait -= dt;
     this.wings += dt * (this.wet ? 7 + 4 * clamp(this.body.speed - 1) : 5);
     if (this.fear !== undefined && (this.fear -= dt) < 0) {
@@ -162,7 +163,6 @@ export class Penguin {
         to = [g[0] - from[0], 0, g[2] - from[2]];
         if (hypot(to[0], to[2]) < 0.07 || this.wait < -9) {
           this.mode = 'stand';
-          this.look = undefined;
           this.wait = 2 + 8 * random();
         }
       } else {
@@ -274,7 +274,7 @@ export class Penguin {
       world.spray.crown(pos[0], h, pos[2], 0.10 + 0.05 * min(speed, 3), 0.06, v[0] * 0.2, v[2] * 0.2);
       world.splash(pos[0], pos[2], 0.17, 0.45);
       this.body = new Swimmer({ size, pos: v3.mad(pos, this.fwd, size * 0.5), dir: v3.norm([this.fwd[0], clamp(this.fwd[1], -0.8, -0.4), this.fwd[2]]), radius: 0.26 });
-      this.body.speed = min(speed, 2.6);
+      this.pace = this.body.speed = min(speed, 2.6);
       this.mode = 'swim';
       this.stay = 9 + 16 * random();
       this.target = null;

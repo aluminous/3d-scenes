@@ -1,6 +1,7 @@
 //! cargo run --release --example pictures -- <output folder> [name ...]
 //!
 //! Draws the pictures listed in tools/pictures.txt without a window, as tools/pictures.mjs does with the original.
+//! With FRAMES=5 in the environment it draws each of them five more times, and tells the median of the times that takes.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -55,6 +56,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let out = args.next().expect("where to?");
     let names: Vec<_> = args.collect();
+    let frames: usize = std::env::var("FRAMES").map_or(0, |n| n.parse().unwrap());
     fs::create_dir_all(&out).unwrap();
     let (device, queue) = device();
     let yacht = yacht::build();
@@ -126,8 +128,21 @@ fn main() {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        renderer.draw(place, world, &camera.now(), None, 0.0, &picture.create_view(&Default::default()));
+        let into = picture.create_view(&Default::default());
+        renderer.draw(place, world, &camera.now(), None, 0.0, &into);
         save(&device, &queue, &picture, &format!("{out}/{name}.png"));
-        println!("{name} {:.1} s", start.elapsed().as_secs_f64());
+        if frames == 0 {
+            println!("{name} {:.1} s", start.elapsed().as_secs_f64());
+            continue;
+        }
+        let mut times = vec![];
+        for _ in 0..frames {
+            let start = Instant::now();
+            renderer.draw(place, world, &camera.now(), None, 0.0, &into);
+            device.poll(PollType::wait_indefinitely()).unwrap();
+            times.push(start.elapsed().as_millis());
+        }
+        times.sort();
+        println!("{name} {} ms a frame", times[frames / 2]);
     }
 }

@@ -250,7 +250,7 @@ export class Ocean {
   #band(size, lo, hi, seed, grid) {
     const N = SEA_N;
     const rand = rng(seed);
-    const b = { size, lo, hi, H: new Float32Array(N * N * 2), base: new Float32Array(N * N * 2), amp: new Float32Array(N * N), rot: new Float32Array(N * N * 2), k: new Float32Array(N * N * 3), w: new Float32Array(N * N), pre: new Float32Array(N), out: new Float32Array(N * N * 4), phase: new Float32Array(N * N * 2) };
+    const b = { size, lo, hi, H: new Float32Array(N * N * 2), base: new Float32Array(N * N * 2), amp: new Float32Array(N * N), rot: new Float64Array(N * N * 2), k: new Float32Array(N * N * 3), w: new Float32Array(N * N), pre: new Float32Array(N), out: new Float32Array(N * N * 4), phase: new Float64Array(N * N * 2) };
     for (let i = 0; i < N; i++) b.pre[i] = 3 / (2 + Math.cos(((i - N / 2) * 2 * PI * grid) / size));
     for (let j = 0; j < N; j++)
       for (let i = 0; i < N; i++) {

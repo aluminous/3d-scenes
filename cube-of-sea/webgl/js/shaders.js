@@ -280,13 +280,13 @@ uniform sampler3D uBoatField;
 uniform mat4 uToBoat;            // block space to the boat's own space
 uniform vec3 uFieldMin, uFieldSize;
 uniform float uBoatOn;
-float boatDistance(vec3 q) {     // q in boat space, exact inside the field, a lower bound outside
+float boatDistance(vec3 q) {     // q in boat space, exact inside the field, a little too much outside
   vec3 a = max(max(uFieldMin - q, q - uFieldMin - uFieldSize), 0.0);
   return length(a) + textureLod(uBoatField, clamp((q - uFieldMin) / uFieldSize, 0.0, 1.0), 0.0).r;
 }
 vec3 boatNormal(vec3 q, float w) { // averaged over a width w
   vec2 e = vec2(w, -w);
-  return normalize(e.xyy * boatDistance(q + e.xyy) + e.yyx * boatDistance(q + e.yyx) + e.yxy * boatDistance(q + e.yxy) + e.xxx * boatDistance(q + e.xxx));
+  return normalize(e.xyy * boatDistance(q + e.xyy) + e.yyx * boatDistance(q + e.yyx) + e.yxy * boatDistance(q + e.yxy) + e.xxx * boatDistance(q + e.xxx) + 1e-6);
 }
 bool boxSpan(vec3 ro, vec3 rd, vec3 lo, vec3 hi, out float t0, out float t1) {
   vec3 i = 1.0 / rd, a = (lo - ro) * i, b = (hi - ro) * i;
@@ -639,7 +639,7 @@ vec3 haze(vec3 ro, vec3 rd, float len, inout vec3 through) {
   float dt = len / float(uHaze);
   vec3 fade = exp(-k * dt), t = through * exp(-k * dt * 0.5);
   float c = dot(rd, uRay);
-  float phase = 0.24 + 0.36 * pow(0.5 - 0.5 * c, 3.0) + 0.12 * c * c;
+  float phase = 0.24 + 0.36 * pow(max(0.5 - 0.5 * c, 0.0), 3.0) + 0.12 * c * c;
   for (int i = 0; i < uHaze; i++) {
     vec3 p = ro + rd * (float(i) + 0.5) * dt;
     float d = max(-p.y, 0.0);
@@ -752,7 +752,7 @@ vec2 wavelets(vec2 uv, float lod) { // slope of a fine grain
 // The things in the water are drawn beforehand, as they look through a flat surface. This finds what a ray that was bent
 // by a wave meets instead: it walks along the ray, and asks at every step what flat water shows of that place.
 // Gives colour and cover, and the distance along the ray.
-float softly(float grow, float t) { return clamp(log2(1.0 + grow * t / pixel), 0.0, 4.0); } // a small wave spreads one pixel over many
+float softly(float grow, float t) { return clamp(log2(1.0 + grow * max(t, 0.0) / pixel), 0.0, 4.0); } // a small wave spreads one pixel over many
 vec4 thingAhead(vec3 ro, vec3 rd, float end, out float at) {
   at = 1e9;
   if (vFace != 0) { // the cut faces are flat already
@@ -1113,7 +1113,7 @@ void main() {
       float spark = smoothstep(0.80, 0.95, textureLod(uNoise, p.xz * 1.9 + v.xz * 0.35, 0.0).a) * smoothstep(3.0, 1.0, lod);
       vec3 light = uSunColor * max(0.86 * dot(n, uSun) + 0.14, 0.0) * sun + skyLight(n) * open + vec3(0.02, 0.10, 0.15) * bare; // some light comes through it
       vec3 col = c * 0.72 * light + uSunColor * sun * spark * 0.35 * (1.0 - bare);
-      col += bare * (0.35 * skyMirror(reflect(-v, n)) * (0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) + uSunColor * glint(n, v, uSun, 0.22) * sun * 0.05);
+      col += bare * (0.35 * skyMirror(reflect(-v, n)) * (0.04 + 0.96 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0)) + uSunColor * glint(n, v, uSun, 0.22) * sun * 0.05);
       o = vec4(col, 1.0);
       return;
     }
@@ -1146,7 +1146,7 @@ void main() {
   }
   vec3 col = c * 0.68 * (uSunColor * max(dot(n, uSun), 0.0) * sun + skyLight(n) * open);
   col += 0.5 * film * (uSunColor * glint(n, v, uSun, 0.2) * sun + 0.04 * sky(reflect(-v, n)));
-  if (gloss > 0.0) col += gloss * (0.04 + 0.5 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * skyMirror(reflect(-v, n));
+  if (gloss > 0.0) col += gloss * (0.04 + 0.5 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0)) * skyMirror(reflect(-v, n));
   o = vec4(col, 1.0);
 }`;
 
@@ -1173,8 +1173,8 @@ void main() {
   vPaint = int(aPaint + 0.5);
   if (vPaint == 8) { // the flag
     float u = clamp((-1.603 - q.x) / 0.2, 0.0, 1.0);
-    q.z += u * 0.035 * sin(u * 7.0 - uTime * 9.0);
-    q.y += u * 0.014 * sin(u * 5.0 - uTime * 7.3);
+    q.z += u * 0.035 * sin(u * 7.0 - uTime * 8.99752);
+    q.y += u * 0.014 * sin(u * 5.0 - uTime * 7.30106);
   }
   vQ = q;
   vL = aNormal;
@@ -1268,7 +1268,7 @@ void main() {
   // Reflections
   vec3 r = reflect(-v, n), rw = uToWorld * r;
   vec3 seen = rw.y > 0.0 ? skyMirror(r) : mix(uPool[0], uPool[1], exp(rw.y * 6.0));
-  float nv = max(dot(n, v), 0.0), fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+  float nv = clamp(dot(n, v), 0.0, 1.0), fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
   col += seen * open * (coat * fr * (1.0 - rough * 0.6) + metal * c * 0.95);
   float gl = glint(n, v, uSun, max(rough, 0.09));
   col += uSunColor * sun * gl * (mix(0.04, 0.10, coat) + metal * 0.7) * 2.2;
@@ -1345,12 +1345,12 @@ uniform vec3 uCam, uSun, uUp;
 uniform vec3 uBackLight, uBackMid, uBackDark, uShadowTint;
 uniform float uAspect, uBase, uFloorAt; // uFloorAt: height of the floor of the room
 float boxShadow(vec3 ro, vec3 rd, vec3 r, float k) {
-  vec3 m = 1.0 / rd, n = m * ro, a = abs(m) * r, t1 = -n - a, t2 = -n + a;
-  float tN = max(max(t1.x, t1.y), t1.z), tF = min(min(t2.x, t2.y), t2.z);
-  if (tF < 0.0) return 1.0;
-  // distance by which the ray misses, relative to how far it went
-  float miss = max(tN - tF, 0.0) * k + (tN < tF ? -min(tF - tN, 3.0) * k : 0.0);
-  return smoothstep(-1.0, 1.0, miss);
+  // The part of the ray between underside and top, seen from above: how far does it pass from the square?
+  float t0 = max((-r.y - ro.y) / rd.y, 0.0), t1 = (r.y - ro.y) / rd.y;
+  vec2 a = ro.xz + rd.xz * t0, b = ro.xz + rd.xz * t1, m = 0.5 * (a + b), d = normalize(rd.xz + 1e-5);
+  vec2 s = abs(m) - 0.5 * abs(b - a) - r.xz;
+  float miss = max(max(s.x, s.y), abs(m.x * d.y - m.y * d.x) - dot(r.xz, abs(d.yx)));
+  return smoothstep(-1.0, 1.0, miss * k * 1.8);
 }
 void main() {
   vec4 f = uUnproject * vec4(vUV * 2.0 - 1.0, 1.0, 1.0);

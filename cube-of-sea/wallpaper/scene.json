@@ -1,0 +1,13 @@
+{
+  "id": "cube_of_sea",
+  "name": "Cube of sea",
+  "about": "A block of real waves with a yacht in it. Tip the phone and the water follows.",
+  "color": "#8fbcc4",
+  "uses": ["tilt", "down", "page", "touch"],
+  "settings": [
+    { "name": "Cube", "choices": ["Sandbank", "Reef", "Deep sea", "Ice"], "default": 0 },
+    { "name": "Sea", "from": 0, "to": 1, "default": 0.35 },
+    { "name": "Yacht", "choices": ["Cruising", "At anchor"], "default": 0 },
+    { "name": "Zoom", "from": 1, "to": 2, "default": 1 }
+  ]
+}

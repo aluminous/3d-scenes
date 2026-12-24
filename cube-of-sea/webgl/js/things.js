@@ -43,7 +43,7 @@ export class Kind {
   swimmer(i, points, up, size, stroke, swing, fins = 0, own = 0) {
     const { data } = this, o = i * STRIDE;
     for (let k = 0; k < 4; k++) for (let j = 0; j < 3; j++) data[o + k * 4 + j] = points[k][j];
-    data[o + 3] = stroke; data[o + 7] = swing; data[o + 11] = fins; data[o + 15] = own;
+    data[o + 3] = stroke % (2 * Math.PI); data[o + 7] = swing; data[o + 11] = fins; data[o + 15] = own;
     data[o + 16] = up[0]; data[o + 17] = up[1]; data[o + 18] = up[2]; data[o + 19] = size;
   }
 

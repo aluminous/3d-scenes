@@ -57,7 +57,7 @@ export function* chunk(seed, cell = 0.12) {
   const rand = rng(seed), planes = [];
   for (let i = 0; i < 13; i++) planes.push(plane([rand() - 0.5, (rand() - 0.5) * 1.3, rand() - 0.5], 0.62 + 0.3 * rand()));
   const m = new Shape();
-  yield* m.field((x, y, z) => within(planes, x, y, z, 0.10), [-1.2, -1.2, -1.2], [1.2, 1.2, 1.2], cell, {
+  yield* m.field((x, y, z) => max(within(planes, x, y, z, 0.10), hypot(x, y, z) - 1.12), [-1.2, -1.2, -1.2], [1.2, 1.2, 1.2], cell, {
     room: 0.3, paint: (x, y, z, nx, ny) => blend(SNOW, BLUE, 0.35 + 0.4 * smooth(0.4, -0.4, ny)),
   });
   return m.pack();
@@ -132,6 +132,11 @@ export class Floe {
     this.R = m3.fromQuat(this.q);
     this.force = this.rest = GRAVITY * this.mass;
     this.under = 0;
+  }
+  /** It melts, and floats all the same. */
+  shrink(by) {
+    const k = 1 - by / this.r;
+    for (const [what, power] of [['r', 1], ['tall', 1], ['area', 2], ['mass', 3], ['heave', 3], ['tip', 5], ['turn', 5]]) this[what] *= k ** power;
   }
   /** A point on its top, given in radii from its middle. */
   top(u, v) {
@@ -240,8 +245,9 @@ export function water({ flow }, x, z) {
 function part(a, b, n, over, ma, mb) {
   const m = ma + mb, away = (b.v[0] - a.v[0]) * n[0] + (b.v[2] - a.v[2]) * n[1];
   for (const [o, s, share] of [[a, -1, mb / m], [b, 1, ma / m]]) {
-    o.pos[0] += n[0] * over * s * share * 0.4;
-    o.pos[2] += n[1] * over * s * share * 0.4;
+    const slide = min(over * 0.4, 0.02) * s * share; // what has come down on top slides off and is not shot out
+    o.pos[0] += n[0] * slide;
+    o.pos[2] += n[1] * slide;
     if (away < 0) {
       o.v[0] -= n[0] * away * s * share * 1.25;
       o.v[2] -= n[1] * away * s * share * 1.25;
@@ -280,16 +286,16 @@ export function collide(world, floes, shelf, rock) {
       if (over > 0) {
         const n = [p.n[0], p.n[1]], hit = part(boat, a, n, over, boat.mass, a.mass);
         // Off the middle, the knock turns the yacht as well
-        boat.w[1] += clamp((p.a * (n[0] * boat.R[2] - n[1] * boat.R[0]) * hit) * 0.5, -0.4, 0.4);
+        boat.w[1] += clamp((p.a * (n[1] * boat.R[0] - n[0] * boat.R[2]) * hit) * 0.5, -0.4, 0.4);
         a.w[0] += n[1] * hit * 0.35;
         a.w[2] -= n[0] * hit * 0.35;
       }
     }
   }
   // The glass comes last, so that a crowd cannot push anything through it
-  for (const { pos, v, r, aloft } of floes) for (const k of [0, 2]) {
+  for (const { pos, v, r } of floes) for (const k of [0, 2]) {
     const over = abs(pos[k]) + r * 0.93 + 0.03 - HALF, s = Math.sign(pos[k]);
-    if (over <= 0 || aloft) continue;
+    if (over <= 0) continue;
     pos[k] -= s * max(over * 0.5, over - 0.06);
     if (v[k] * s > 0) v[k] *= -0.25;
   }
@@ -297,7 +303,7 @@ export function collide(world, floes, shelf, rock) {
   const p = nearHull(boat, rock.pos), over = rock.r + 0.36 - p.d;
   if (over > 0 && boat.pos[1] < 1.2) {
     const hit = part(boat, rock, p.n, over, boat.mass, 1e3);
-    boat.w[1] += clamp(p.a * (p.n[0] * boat.R[2] - p.n[1] * boat.R[0]) * hit * 0.8, -0.6, 0.6);
+    boat.w[1] += clamp(p.a * (p.n[1] * boat.R[0] - p.n[0] * boat.R[2]) * hit * 0.8, -0.6, 0.6);
   }
 }
 /** The keel line of the yacht seen from above: distance to a point, the direction there, and how far forward the nearest spot is. */
