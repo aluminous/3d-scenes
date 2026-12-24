@@ -1,7 +1,7 @@
 //! What the shell and a scene library say to each other. Plain C types, so every scene can bring its own wgpu.
 //! Both sides include this file; raise ABI when it changes.
 #![allow(dead_code)]
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void};
 
 pub const ABI: u32 = 1;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
@@ -36,8 +36,8 @@ pub const LOST: u32 = 2;
 #[repr(C)]
 pub struct Api {
     pub abi: u32,
-    /// Opens the graphics device. Null if there is none.
-    pub open: unsafe extern "C" fn() -> *mut c_void,
+    /// Opens the graphics device. Null if there is none. If the scene ever panics, the reason goes to the file named here.
+    pub open: unsafe extern "C" fn(crash: *const c_char) -> *mut c_void,
     /// Fills the window with one color (red, green, blue, 0 to 1), so there is something to see while the scene loads.
     pub cover: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, color: *const f32),
     /// Makes the scene. May take seconds, and holds no window while it does.

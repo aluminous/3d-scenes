@@ -1,11 +1,46 @@
 # Wallpaper app: progress
 
-**Done:** `INTERFACE.md`, the adapter, and a test scene that draws through it on a computer (`tools/pictures.py`).
+Ready to build and try in an emulator: **yes** (first version, test scene only). It has not run on Android yet.
 
-**Next:** the drawing thread (`shell/`), the Android app (`android/`), then scenes as their ports finish, archipelago first.
+## Build and try it
 
-**Blocked:** this session's computer may not reach dl.google.com, so it has no Android NDK, SDK or emulator. The app must be built and tried where they are.
+```sh
+export ANDROID_HOME=/root/android/sdk         # NDK, build-tools and platform 36
+cd wallpaper-app
+android/build.py x86_64 --quick --test        # makes out/scenes-x86_64-quick.apk
+adb install -r out/scenes-x86_64-quick.apk
+adb shell am start -n app.scenes/.Main
+```
 
-**Choices made**
-- One native library per scene, so each brings its own wgpu. The shell talks to them through a small C table (`adapter/abi.rs`).
-- One wallpaper service per scene, so Android's own picker lists each by name, and home and lock screen can differ.
+Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
+1. The picker shows a card for the test scene. Tapping it opens the scene, playing, with its settings below.
+2. Time of day, detail, water color and speed change the picture. A tap hides the settings.
+3. **Set as wallpaper** opens Android's preview. After setting it, home and lock screen show it, and the card in the picker has a tick.
+4. The settings gear in Android's preview opens the same scene page.
+5. With another app in front, the `scene` threads use no processor time.
+6. `adb emu sensor set acceleration 5:8:0` tips the water on the home screen.
+7. Turning the screen, and leaving and coming back quickly while it loads, do no harm.
+
+Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with the first lines of any crash.
+
+## Done
+- `INTERFACE.md`: three calls, one struct of inputs.
+- The adapter, the drawing thread with its tests, the picker, the scene page, one wallpaper service per scene, and the build.
+- Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), the resources and Java against Android's own framework.
+
+## Next
+- Run it in an emulator, fix what shows.
+- Add scenes as their ports finish, archipelago first.
+
+## Blocked
+- This session's computer may not reach dl.google.com, so it has no NDK, SDK or emulator. Builds and emulator runs happen in the archipelago session.
+
+## Choices made
+- One native library per scene, so each brings its own wgpu. The shell talks to them through a small C table (`adapter/abi.rs`). Cost: roughly 3 to 6 MB of wgpu per scene.
+- One wallpaper service per scene, so Android's picker lists each by name, and home and lock screen can differ.
+- 30 frames a second unless 60 is chosen; 20 on battery saver or when the phone is hot. Sensors run only while a scene that uses them is on show.
+- Android 11 or later, Vulkan 1.1 or later.
+
+## Held off, with reasons
+- Guessing the home screen page from swipes, for launchers that do not send it: it would drift out of step with the real page.
+- Sharing one wgpu among scenes: smaller, but ties every port to one version.

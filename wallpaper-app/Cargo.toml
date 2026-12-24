@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["scenes/*"]
+members = ["shell", "scenes/*"]
 exclude = ["scenes/test/core"]
 
 [profile.release]
@@ -8,4 +8,12 @@ opt-level = 3
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+strip = true
+
+# For trying things in an emulator: quick to build, not for judging speed.
+[profile.quick]
+inherits = "release"
+opt-level = 1
+lto = false
+codegen-units = 16
 strip = true

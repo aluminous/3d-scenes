@@ -22,7 +22,7 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 | `hour: f32` | time of day, 0 to 24. Can jump | |
 | `settings: [f32]` | the scene's own settings, in the order its `scene.json` lists them | defaults |
 | `page: f32` | home screen position, 0 first to 1 last | 0.5 |
-| `tilt: [f32; 2]` | how far the phone is turned from how it is usually held, smoothed, -1 to 1: right, up | 0, 0 |
+| `tilt: [f32; 2]` | how far the phone is turned from how it is usually held, smoothed, -1 to 1: right edge down, top edge back | 0, 0 |
 | `down: [f32; 3]` | where gravity pulls, shaking included, in g, on screen axes: right, up, out of the screen | 0, -1, 0 |
 | `touch: Option<[f32; 2]>` | first finger, 0 to 1 from the top left | None |
 

@@ -1,0 +1,127 @@
+package app.scenes;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.os.PowerManager;
+import android.view.Display;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import java.util.Calendar;
+
+/** One running copy of a scene: gives it a window and keeps it in step with the settings, the clock, the battery and the sensors. Everything here runs on the main thread. */
+final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener, SensorEventListener, PowerManager.OnThermalStatusChangedListener {
+    private static final float SPARING = 20; // frames a second on battery saver, or when the phone is hot
+
+    final Scene scene;
+    private final Context context;
+    private final Display display;
+    private final SharedPreferences chosen;
+    private final PowerManager power;
+    private final SensorManager sensors;
+    private final BroadcastReceiver saver = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { look(); } };
+    private long player;
+    private boolean visible, sensing, hot;
+
+    /** The context must belong to the display it is shown on. */
+    Stage(Context c, Scene s) {
+        context = c;
+        scene = s;
+        display = c.getDisplay();
+        chosen = s.chosen(c);
+        power = c.getSystemService(PowerManager.class);
+        sensors = c.getSystemService(SensorManager.class);
+        player = Native.open(s.library(), s.color, s.crashFile(c).getPath());
+        look();
+        clock();
+        chosen.registerOnSharedPreferenceChangeListener(this);
+    }
+
+    void window(SurfaceHolder h, int width, int height) { if (player != 0) Native.window(player, h.getSurface(), width, height, context.getResources().getDisplayMetrics().density); }
+    void noWindow() { if (player != 0) Native.window(player, null, 0, 0, 1); }
+
+    void show(boolean on) {
+        if (player == 0 || on == visible) return;
+        visible = on;
+        if (on) {
+            context.registerReceiver(saver, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+            power.addThermalStatusListener(this); // answers at once with how things stand
+            look();
+            clock();
+        } else {
+            context.unregisterReceiver(saver);
+            power.removeThermalStatusListener(this);
+        }
+        sense();
+        Native.show(player, on);
+    }
+    void page(float page) { if (player != 0) Native.page(player, page); }
+    void touch(MotionEvent e, int width, int height) {
+        if (player == 0 || !scene.touch || width < 1 || height < 1) return;
+        int a = e.getActionMasked();
+        Native.touch(player, e.getX() / width, e.getY() / height, a != MotionEvent.ACTION_UP && a != MotionEvent.ACTION_CANCEL);
+    }
+    void trim() { if (player != 0) Native.trim(player); }
+    long frames() { return player == 0 ? 0 : Native.frames(player); }
+    String problem() { return player == 0 ? null : Native.problem(player); }
+    void close() {
+        if (player == 0) return;
+        show(false);
+        chosen.unregisterOnSharedPreferenceChangeListener(this);
+        Native.close(player);
+        player = 0;
+    }
+
+    private void look() {
+        float fps = chosen.getInt("fps", 30);
+        if (hot || power.isPowerSaveMode()) fps = Math.min(fps, SPARING);
+        Native.look(player, chosen.getInt("quality", 1), fps, scene.values(chosen));
+    }
+    private void clock() {
+        int day = chosen.getInt("day", Scene.REAL_TIME);
+        Calendar c = Calendar.getInstance();
+        if (day == Scene.FIXED) Native.clock(player, chosen.getFloat("hour", 12), 0);
+        else if (day == Scene.FAST) Native.clock(player, c.getTimeInMillis() % (Scene.FAST_DAY * 1000L) * 24f / (Scene.FAST_DAY * 1000f), 24f / Scene.FAST_DAY);
+        else Native.clock(player, c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f + c.get(Calendar.SECOND) / 3600f, 1 / 3600f);
+    }
+    /** Listens to the motion sensor only while the scene is on show and uses it. */
+    private void sense() {
+        boolean want = visible && scene.moves() && chosen.getBoolean("motion", true);
+        if (want == sensing) return;
+        if (want) {
+            Sensor s = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            want = s != null && sensors.registerListener(this, s, scene.down ? SensorManager.SENSOR_DELAY_GAME : SensorManager.SENSOR_DELAY_UI);
+        } else sensors.unregisterListener(this);
+        sensing = want;
+    }
+
+    @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if (player == 0) return;
+        look();
+        if (key == null || key.equals("day") || key.equals("hour")) clock();
+        sense();
+    }
+    @Override public void onThermalStatusChanged(int status) {
+        hot = status >= PowerManager.THERMAL_STATUS_SEVERE;
+        if (player != 0) look();
+    }
+    /** The sensor's axes belong to the phone. Turn them to the screen's. */
+    @Override public void onSensorChanged(SensorEvent e) {
+        if (player == 0) return;
+        float g = SensorManager.GRAVITY_EARTH, x = e.values[0] / g, y = e.values[1] / g, z = e.values[2] / g;
+        switch (display.getRotation()) {
+            case Surface.ROTATION_90: Native.sense(player, -y, x, z); break;
+            case Surface.ROTATION_180: Native.sense(player, -x, -y, z); break;
+            case Surface.ROTATION_270: Native.sense(player, y, -x, z); break;
+            default: Native.sense(player, x, y, z);
+        }
+    }
+    @Override public void onAccuracyChanged(Sensor s, int accuracy) {}
+}

@@ -5,8 +5,8 @@ pub mod abi;
 pub use abi::Input;
 
 use abi::*;
-use std::ffi::c_void;
-use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
+use std::ffi::{c_char, c_void, CStr};
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Once};
 use wgpu::*;
 
 /// The three calls of INTERFACE.md.
@@ -20,11 +20,13 @@ pub trait Core: Sized {
     fn frame(&mut self, target: &TextureView, input: &Input);
 }
 
-// Android always offers this one, and it needs no conversion of colors that are already display values.
+// Every Android phone offers this one, and it needs no conversion of colors that are already display values.
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
+#[allow(dead_code)] // a phone uses one, a computer the other
 enum Target { Window(Surface<'static>, SurfaceConfiguration), Hidden(Texture) }
 
+#[allow(dead_code)]
 pub struct Stage<C: Core> {
     core: Option<C>,
     target: Option<Target>,
@@ -168,7 +170,14 @@ impl<C: Core> Stage<C> {
 pub mod c {
     use super::*;
     unsafe fn stage<'a, C: Core>(p: *mut c_void) -> &'a mut Stage<C> { &mut *(p as *mut Stage<C>) }
-    pub unsafe extern "C" fn open<C: Core>() -> *mut c_void { Stage::<C>::open().map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)) as _) }
+    pub unsafe extern "C" fn open<C: Core>(crash: *const c_char) -> *mut c_void {
+        static HOOK: Once = Once::new();
+        if !crash.is_null() {
+            let file = CStr::from_ptr(crash).to_string_lossy().into_owned();
+            HOOK.call_once(|| std::panic::set_hook(Box::new(move |p| { log(&p.to_string()); let _ = std::fs::write(&file, p.to_string()); })));
+        }
+        Stage::<C>::open().map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)) as _)
+    }
     pub unsafe extern "C" fn cover<C: Core>(p: *mut c_void, window: *mut c_void, w: u32, h: u32, color: *const f32) { stage::<C>(p).cover(window, w, h, *(color as *const [f32; 3])) }
     pub unsafe extern "C" fn load<C: Core>(p: *mut c_void, quality: u32, first: *const Input) -> bool { stage::<C>(p).load(quality, &*first) }
     pub unsafe extern "C" fn attach<C: Core>(p: *mut c_void, window: *mut c_void, w: u32, h: u32, density: f32, quality: u32) -> bool { stage::<C>(p).attach(window, w, h, density, quality) }

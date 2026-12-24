@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Builds the app, without Gradle. usage: build.py [arm64-v8a|x86_64] [--quick] [--test] [--check]
+
+Needs ANDROID_HOME with an NDK, build-tools and a platform, a JDK, and Rust with the target for the phone.
+--quick  leaves out the slow optimizing, for trying things in an emulator
+--test   puts the test scene in too (it is always in when there is no other)
+--check  does all that needs no Android tools beyond aapt2: checks every scene's files, makes the sources and compiles the Java.
+         Set AAPT2, ANDROID_JAR for the classes and ANDROID_RES for the system's resources."""
+import json, os, re, shutil, subprocess, sys, zipfile
+from pathlib import Path
+
+APP = Path(__file__).resolve().parent.parent
+HERE, OUT = APP / "android", APP / "out"
+MIN, TARGET = 30, 36
+flags = {a for a in sys.argv[1:] if a.startswith("--")}
+abi = next((a for a in sys.argv[1:] if not a.startswith("--")), "arm64-v8a")
+if flags - {"--quick", "--test", "--check"} or abi not in ("arm64-v8a", "x86_64"): sys.exit(__doc__)
+
+def run(*cmd, **kw):
+    r = subprocess.run([str(c) for c in cmd], **kw)
+    if r.returncode: sys.exit(f"failed: {' '.join(map(str, cmd))[:300]}")
+    return r
+def need(ok, where, text):
+    if not ok: sys.exit(f"{where}: {text}")
+
+# ---- the scenes: every folder in scenes/ is one, with its files next to it or in the scene's own folder at the top of the repository
+def read(folder):
+    files = next((d for d in (folder / "wallpaper", APP.parent / folder.name / "wallpaper") if (d / "scene.json").exists()), None)
+    need(files, folder.name, "no wallpaper/scene.json")
+    s, f = json.loads((files / "scene.json").read_text()), files / "scene.json"
+    need(set(s) == {"id", "name", "about", "color", "uses", "settings"}, f, "needs exactly id, name, about, color, uses and settings")
+    need(re.fullmatch(r"[a-z][a-z0-9_]*", s["id"]), f, "id: small letters, digits and _")
+    need(re.fullmatch(r"#[0-9a-fA-F]{6}", s["color"]), f, "color: #rrggbb")
+    need(set(s["uses"]) <= {"hour", "tilt", "down", "page", "touch"}, f, "uses: unknown input")
+    need(len(s["settings"]) <= 16, f, "at most 16 settings")
+    need(len({t["name"] for t in s["settings"]}) == len(s["settings"]), f, "two settings with one name")
+    for t in s["settings"]:
+        if "choices" in t: need(set(t) == {"name", "choices", "default"} and t["default"] in range(len(t["choices"])), f, f"setting {t['name']}: default must be one of the choices, counted from 0")
+        else: need(set(t) == {"name", "from", "to", "default"} and t["from"] <= t["default"] <= t["to"] and t["from"] < t["to"], f, f"setting {t['name']}: needs from <= default <= to")
+    need((files / "thumb.webp").exists(), f, "no thumb.webp next to it")
+    crate = re.search(r'^name = "(.+)"', (folder / "Cargo.toml").read_text(), re.M)[1]
+    need(crate.replace("-", "_") == "scene_" + s["id"], folder / "Cargo.toml", f"the crate must be called scene-{s['id'].replace('_', '-')}")
+    return s, files / "thumb.webp", crate
+folders = sorted(p.parent for p in (APP / "scenes").glob("*/Cargo.toml"))
+if "--test" not in flags and len(folders) > 1: folders = [f for f in folders if f.name != "test"]
+scenes = [read(f) for f in folders]
+need(len({s["id"] for s, _, _ in scenes}) == len(scenes), "scenes", "two scenes with one id")
+print("scenes:", ", ".join(s["name"] for s, _, _ in scenes))
+
+# ---- what is made from them
+work = OUT / abi
+gen = work / "gen"
+shutil.rmtree(work, ignore_errors=True)
+for d in ("java/app/scenes", "res/xml", "res/values", "res/drawable-nodpi", "assets/thumb"): (gen / d).mkdir(parents=True)
+xml = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
+quoted = lambda s: xml(s).replace("\\", "\\\\").replace("'", "\\'")
+(gen / "assets/scenes.json").write_text(json.dumps([s for s, _, _ in scenes], ensure_ascii=False))
+parts, words = [], []
+for s, thumb, _ in scenes:
+    i = s["id"]
+    shutil.copy(thumb, gen / f"assets/thumb/{i}.webp")
+    shutil.copy(thumb, gen / f"res/drawable-nodpi/thumb_{i}.webp")
+    (gen / f"java/app/scenes/Wallpaper_{i}.java").write_text(f"package app.scenes;\n\npublic class Wallpaper_{i} extends SceneWallpaper {{}}\n")
+    (gen / f"res/xml/wallpaper_{i}.xml").write_text(f'<wallpaper xmlns:android="http://schemas.android.com/apk/res/android" android:thumbnail="@drawable/thumb_{i}" android:description="@string/about_{i}" android:settingsActivity="app.scenes.Settings_{i}"/>\n')
+    words.append(f'    <string name="name_{i}">{quoted(s["name"])}</string>\n    <string name="about_{i}">{quoted(s["about"])}</string>\n')
+    parts.append(f'''        <activity-alias android:name=".Settings_{i}" android:targetActivity=".ScenePage" android:exported="true" android:label="@string/name_{i}"/>
+        <service android:name=".Wallpaper_{i}" android:exported="true" android:label="@string/name_{i}" android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>
+            <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper_{i}"/>
+        </service>
+''')
+(gen / "res/values/scenes.xml").write_text("<resources>\n" + "".join(words) + "</resources>\n")
+(gen / "AndroidManifest.xml").write_text((HERE / "AndroidManifest.xml").read_text().replace("        <!-- scenes -->\n", "".join(parts)))
+
+# ---- the Android side
+sdk = Path(os.environ.get("ANDROID_HOME", "/none"))
+def newest(pattern):
+    found = sorted(sdk.glob(pattern), key=lambda p: [int(n) for n in re.findall(r"\d+", p.name)])
+    need(found, "ANDROID_HOME", f"no {pattern} in {sdk}")
+    return found[-1]
+check = "--check" in flags
+tools = None if check else newest("build-tools/[0-9]*[0-9]")
+jar = Path(os.environ["ANDROID_JAR"]) if check else sdk / f"platforms/android-{TARGET}/android.jar"
+need(jar.exists(), "ANDROID_HOME", f"no {jar}")
+aapt2 = os.environ["AAPT2"] if check else tools / "aapt2"
+run(aapt2, "compile", "--dir", HERE / "res", "-o", work / "res1.zip")
+run(aapt2, "compile", "--dir", gen / "res", "-o", work / "res2.zip")
+bare = work / "bare.apk"
+run(aapt2, "link", "-I", os.environ["ANDROID_RES"] if check else jar, "--manifest", gen / "AndroidManifest.xml", "-A", gen / "assets", "--min-sdk-version", MIN, "--target-sdk-version", TARGET,
+    "--version-code", "1", "--version-name", "0.1", "-o", bare, work / "res1.zip", work / "res2.zip")
+classes = work / "classes"
+run("javac", "-Xlint:-options", "-source", "11", "-target", "11", "-classpath", jar, "-d", classes, *HERE.glob("java/app/scenes/*.java"), *gen.glob("java/app/scenes/*.java"))
+if check: print("checked"); sys.exit()
+run(tools / "d8", "--release", "--min-api", MIN, "--lib", jar, "--output", work, *classes.rglob("*.class"))
+
+# ---- the Rust side: one library for the shell and one per scene, each built alone so that no scene's choices leak into another
+target = {"arm64-v8a": "aarch64-linux-android", "x86_64": "x86_64-linux-android"}[abi]
+ndk = next(newest("ndk/[0-9]*[0-9]").glob("toolchains/llvm/prebuilt/*/bin"))
+clang = ndk / f"{target}{MIN}-clang"
+T = target.upper().replace("-", "_")
+# 16 KB pages for new phones; and a function missing from the system libraries stops the build here, not the app on the phone
+env = {**os.environ, f"CARGO_TARGET_{T}_LINKER": str(clang), f"CC_{target.replace('-', '_')}": str(clang), f"AR_{target.replace('-', '_')}": str(ndk / "llvm-ar"),
+       f"CARGO_TARGET_{T}_RUSTFLAGS": "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,defs -C link-arg=-Wl,--build-id"}
+profile = "quick" if "--quick" in flags else "release"
+libs = []
+for crate in ["shell"] + [c for _, _, c in scenes]:
+    run("cargo", "build", "--target", target, "--profile", profile, "-p", crate, "--lib", cwd=APP, env=env)
+    libs.append(APP / f"target/{target}/{profile}/lib{crate.replace('-', '_')}.so")
+
+# ---- all in one file; libraries go in uncompressed, so Android runs them in place
+with zipfile.ZipFile(bare, "a", zipfile.ZIP_DEFLATED) as z:
+    z.write(work / "classes.dex", "classes.dex")
+    for l in libs: z.write(l, f"lib/{abi}/{l.name}", zipfile.ZIP_STORED)
+run(tools / "zipalign", "-f", "-P", "16", "4", bare, work / "aligned.apk")
+key = HERE / "test.keystore"
+if not key.exists():
+    run("keytool", "-genkeypair", "-keystore", key, "-storepass", "android", "-keypass", "android", "-alias", "test", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-dname", "CN=Test")
+apk = OUT / f"scenes-{abi}{'-quick' if profile == 'quick' else ''}.apk"
+run(tools / "apksigner", "sign", "--ks", key, "--ks-pass", "pass:android", "--out", apk, work / "aligned.apk")
+for f in libs + [apk]: print(f"{f.stat().st_size / 1e6:6.1f} MB  {f.name}")
+print(apk)
