@@ -153,7 +153,9 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
     let front = sat(ln * 0.75 + 0.25);
     let back = sat(-ln * 0.65 + 0.45);
     let halo = 0.35 + 1.9 * pow(sat(dot(-v, l)), 5.0);
-    let glow = pow(alb, vec3f(0.74)) * vec3f(0.98, 1.14, 0.42);
+    // what green leaves let through is yellower than they are; petals and feathers, as blue as they are green, keep their colour
+    let pale = smoothstep(0.55, 0.90, alb.b / max(alb.g, 1e-3));
+    let glow = pow(alb, vec3f(0.74)) * mix(vec3f(0.98, 1.14, 0.42), vec3f(1.0), pale);
     c = e * (alb * front / PI + glow * (through * back * halo * 0.36));
     let am2 = ambient(-n) * sky_t * open;
     // deep in the crown the light has already passed through other leaves

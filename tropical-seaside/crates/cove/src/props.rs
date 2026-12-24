@@ -639,6 +639,7 @@ pub fn shell(seed: u64) -> Mesh {
 pub fn gull() -> Mesh {
     let mut m = Mesh::default();
     let body = Look { mat: mat::FEATHER, tint: 0.5, ..Default::default() };
+    let wing = Look { through: 0.6, ..body }; // against the sky they glow
     m.blob(5, &body, |d| {
         let taper = 1.0 - 0.45 * smooth(-0.2, -1.0, d.z);
         vec3(d.x * 0.065 * taper, d.y * 0.060 * taper, d.z * 0.23)
@@ -656,10 +657,10 @@ pub fn gull() -> Mesh {
                 (vec4(side * (0.03 + 0.62 * t), 0.015, sweep, chord), Vec3::Z)
             })
             .collect();
-        m.ribbon(&pts, 0.06, |t| Look { sway: t, ..body });
+        m.ribbon(&pts, 0.06, |t| Look { sway: t, ..wing });
     }
     let tail: Vec<(Vec4, Vec3)> = (0..=2).map(|i| (vec4(0.0, 0.0, -0.20 - 0.07 * i as f32, 0.03 + 0.03 * i as f32), Vec3::X)).collect();
-    m.ribbon(&tail, 0.0, |_| body);
+    m.ribbon(&tail, 0.0, |_| wing);
     m
 }
 
