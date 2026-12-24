@@ -6,7 +6,7 @@ For every scene: a Rust core with the three calls of `INTERFACE.md`, `wallpaper/
 
 | Scene | Port | Seen | Beyond the basics |
 |---|---|---|---|
-| archipelago | working core on wgpu 31 with its own test app, not pushed | its Android code, in passing | Push it. Its core already has the right calls. Settings: squalls, cloud cover, island seed. `page` turns the view. Its own frame limiter, window and settings code stay behind. |
+| archipelago | **in the app** | code on main | Nothing. Settings: squalls, clouds, islands. `page` and `tilt` turn the view. |
 | cube-of-sea | not started | code on main | `down` drives the water; the page's phone tilt (`motion.js`) belongs in the core, without its browser half. Settings: which cube, and sea state. The yacht has to sail itself or lie still, as there is no steering pad. The water needs float textures it can draw to: use half floats where 32-bit ones cannot be blended or filtered. |
 | unfinished-city | not started | code on main | Something has to turn the sheets by itself, as there are no buttons. The title and notes are page furniture and stay out. `page` shifts the view. Settings: night (or follow `hour`), flip-book. Redraws can wait between flip-book steps, which saves power. |
 | six-forests | not started | not pushed | About 23 MB of textures: the largest part of the app unless they shrink. Settings: which forest. |

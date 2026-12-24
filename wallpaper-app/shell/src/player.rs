@@ -116,7 +116,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
     let mut scene: Option<Scene> = None;
     let mut on: Option<Attached> = None;
     let mut failures = 0;
-    let (mut last, mut next) = (Instant::now(), Instant::now());
+    let (mut last, mut next) = (None::<Instant>, Instant::now()); // last: when the frame before was drawn, none if out of sight since
     let release = |scene: &Option<Scene>, on: &mut Option<Attached>| {
         if let Some(old) = on.take() {
             if let Some(s) = scene { unsafe { (api.detach)(s.p) } }
@@ -133,7 +133,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
         if s.rest && scene.is_some() { s.rest = false; drop(s); release(&scene, &mut on); scene = None; s = shared.lock(); continue; }
         let Some(window) = s.window.clone().filter(|w| s.visible && w.width > 0 && w.height > 0) else {
             s = shared.wake.wait(s).unwrap_or_else(|e| e.into_inner());
-            (last, next) = (Instant::now(), Instant::now());
+            (last, next) = (None, Instant::now());
             continue;
         };
         let (id, look) = (s.id, s.look);
@@ -168,7 +168,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
                 s.problem = Some("The graphics device did not start.".into());
                 next = Instant::now() + Duration::from_secs(1 << failures.min(6));
             }
-            last = Instant::now();
+            last = None;
             continue;
         }
         let p = scene.as_ref().unwrap().p;
@@ -183,8 +183,8 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
         }
 
         // one frame
-        let dt = (now - last).as_secs_f32().min(0.1);
-        last = now;
+        let dt = last.map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
+        last = Some(now);
         let (tilt, down) = s.motion.next(dt);
         let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings };
         drop(s);

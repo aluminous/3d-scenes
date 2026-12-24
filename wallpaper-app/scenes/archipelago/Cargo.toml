@@ -1,0 +1,13 @@
+[package]
+name = "scene-archipelago"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+archipelago = { path = "../../../archipelago/core" }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan"] }
+pollster = "0.4"
+raw-window-handle = "0.6"

@@ -10,6 +10,7 @@ static LOADS: AtomicU32 = AtomicU32::new(0);
 static LOAD_MS: AtomicU64 = AtomicU64::new(0);
 static ATTACHED: AtomicU32 = AtomicU32::new(0); // the width of the window in use
 static ANSWER: AtomicU32 = AtomicU32::new(DRAWN);
+static STILL: AtomicU32 = AtomicU32::new(0); // frames with no time passed
 static SEEN: Mutex<Option<Input>> = Mutex::new(None);
 static BROKEN: Mutex<Option<&str>> = Mutex::new(None);
 
@@ -27,6 +28,7 @@ unsafe extern "C" fn detach(_: *mut c_void) { rule(ATTACHED.swap(0, SeqCst) != 0
 unsafe extern "C" fn frame(_: *mut c_void, i: *const Input) -> u32 {
     rule(ATTACHED.load(SeqCst) != 0, "drew without a window");
     *SEEN.lock().unwrap() = Some(*i);
+    if (*i).dt == 0.0 { STILL.fetch_add(1, SeqCst); }
     ANSWER.swap(DRAWN, SeqCst)
 }
 unsafe extern "C" fn picture(_: *mut c_void, _: *const Input, _: u32, _: u32, _: *mut u8) -> bool { false }
@@ -36,6 +38,7 @@ static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, detach, frame, 
 fn begin(load_ms: u64) -> (MutexGuard<'static, ()>, Player) {
     let g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     LOADS.store(0, SeqCst);
+    STILL.store(0, SeqCst);
     LOAD_MS.store(load_ms, SeqCst);
     *BROKEN.lock().unwrap() = None;
     (g, Player::start([0.0; 3], CString::default(), || Ok(&PRETEND)))
@@ -70,6 +73,7 @@ fn draws_only_while_shown_and_at_the_asked_pace() {
     p.show(true);
     wait(50);
     assert!(SEEN.lock().unwrap().unwrap().dt < 0.05, "time spent hidden is not counted");
+    assert_eq!(STILL.load(SeqCst), 2, "the first frame each time it is shown");
     end(p);
 }
 #[test]

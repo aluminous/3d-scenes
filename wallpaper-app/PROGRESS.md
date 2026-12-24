@@ -1,6 +1,6 @@
 # Wallpaper app: progress
 
-Ready to build and try in an emulator: **yes** (first version, test scene only). It has not run on Android yet.
+Ready to build and try in an emulator: **yes** (first version, with the test scene and the archipelago). It has not run on Android yet.
 
 ## Build and try it
 
@@ -13,7 +13,7 @@ adb shell am start -n app.scenes/.Main
 ```
 
 Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
-1. The picker shows a card for the test scene. Tapping it opens the scene, playing, with its settings below.
+1. The picker shows a card for each scene. Tapping one opens the scene, playing, with its settings below.
 2. Time of day, detail, water color and speed change the picture. A tap hides the settings.
 3. **Set as wallpaper** opens Android's preview. After setting it, home and lock screen show it, and the card in the picker has a tick.
 4. The settings gear in Android's preview opens the same scene page.
@@ -28,9 +28,11 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The adapter, the drawing thread with its tests, the picker, the scene page, one wallpaper service per scene, and the build.
 - Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), the resources and Java against Android's own framework.
 
+- The archipelago is in, and draws on a computer through the same calls the app makes.
+
 ## Next
 - Run it in an emulator, fix what shows.
-- Add scenes as their ports finish, archipelago first.
+- Add the other scenes as their ports finish.
 
 ## Blocked
 - This session's computer may not reach dl.google.com, so it has no NDK, SDK or emulator. Builds and emulator runs happen in the archipelago session.

@@ -18,7 +18,7 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 
 | Field | Meaning | When there is none |
 |---|---|---|
-| `dt: f32` | seconds since the last frame, 0 to 0.1; never the time spent hidden | |
+| `dt: f32` | seconds since the last frame, 0 to 0.1; never the time spent hidden. Exactly 0 on the first frame after being hidden: a good moment to jump or start over | |
 | `hour: f32` | time of day, 0 to 24. Can jump | |
 | `settings: [f32]` | the scene's own settings, in the order its `scene.json` lists them | defaults |
 | `page: f32` | home screen position, 0 first to 1 last | 0.5 |
@@ -36,7 +36,7 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 - use the `Device` it is given, and draw to `format`: `Rgba8Unorm`, holding display-ready (already sRGB encoded) values.
 - work within `Limits::downlevel_defaults()` (compute is fine) or say which limits it raises, and treat every `Features` flag as optional.
 - never panic on odd sizes, a jump in `hour`, or a changed setting. It can be dropped at any time and made again, for example when Android takes the graphics device back.
-- keep running for days: wrap or restart its clock before `f32` time gets coarse.
+- keep running for days: wrap or restart its clock before `f32` time gets coarse (when `dt` is 0, nobody sees it).
 - carry its assets inside the crate (`include_bytes!`), as small as looks right: everything adds to one app.
 
 Please use wgpu 31 if nothing speaks against it. Another version works, but needs its own copy of the adapter.
