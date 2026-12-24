@@ -104,7 +104,7 @@ impl Atlas {
         let [trees, tones] = photograph(gpu, layouts, &frame, &models);
         let place = |(i, m): (usize, &Sprite)| {
             let (x, y) = (i as u32 % ACROSS, i as u32 / ACROSS);
-            [m.width as f32, x as f32 / ACROSS as f32, y as f32 / 2., 0.]
+            [m.reach[0], x as f32 / ACROSS as f32, y as f32 / 2., m.reach[1] + 0.05]
         };
         let boxes: Vec<_> = models.iter().enumerate().map(place).collect();
         let boxes = gpu.filled("boxes", BufferUsages::UNIFORM, &boxes);
@@ -153,7 +153,7 @@ fn photograph(gpu: &Gpu, layouts: &Layouts, frame: &BindGroup, models: &[Sprite]
         .iter()
         .map(|m| {
             let mut slot = [0.; 64];
-            slot[..4].copy_from_slice(&[0., -0.05, (m.width / 2.) as f32, (m.height + 0.05) as f32]);
+            slot[..4].copy_from_slice(&[0., -0.05, m.reach[0], m.reach[1] + 0.05]);
             slot
         })
         .collect();

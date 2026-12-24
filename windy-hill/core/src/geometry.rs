@@ -310,9 +310,8 @@ pub fn shrub(rng: &mut Rng, kind: usize) -> Mesh {
 
 /// One of the twelve pictures that stand for the trees of the far country.
 pub struct Sprite {
-    /// Width in heights of the tree, and the height that has to fit.
-    pub width: f64,
-    pub height: f64,
+    /// How far it reaches to either side and up, in heights of the tree.
+    pub reach: [f32; 2],
     pub wood: Option<Mesh>,
     pub leaf: Mesh,
 }
@@ -355,31 +354,33 @@ fn far_shrub(clumps: &mut Vec<Clump>, [x, z]: [f64; 2], h: f64, w: f64, seed: i6
 pub fn sprites() -> Vec<Sprite> {
     let mut out: Vec<Sprite> = Vec::new();
     let mut rng = Rng::new(404);
-    let mut add = |width: f64, per: f64, size: f64, build: &mut dyn FnMut(&mut Limbs, &mut Vec<Clump>, &mut Rng)| {
+    let mut add = |per: f64, size: f64, build: &mut dyn FnMut(&mut Limbs, &mut Vec<Clump>, &mut Rng)| {
         let (mut l, mut c) = (Limbs::default(), Vec::new());
         build(&mut l, &mut c, &mut rng);
         let leaf = sprays(&c, out.len() as i64 + 90, per, size);
-        out.push(Sprite { width, height: 1.06, wood: l.plain_mesh(), leaf });
+        // ten numbers to a corner: first its place, at the ninth the size of its spray
+        let reach = [0, 1].map(|i| leaf.data.chunks(10).map(|c| c[i].abs() + c[8]).fold(0., f32::max));
+        out.push(Sprite { reach, wood: l.plain_mesh(), leaf });
     };
-    add(1.25, 620., 0.088, &mut |l, c, _| far_tree(l, c, [0., 0.], 1., 1.10, 1));
-    add(0.95, 760., 0.080, &mut |l, c, _| far_tree(l, c, [0., 0.], 1., 0.76, 2));
-    add(1.35, 700., 0.082, &mut |l, c, _| {
+    add(620., 0.088, &mut |l, c, _| far_tree(l, c, [0., 0.], 1., 1.10, 1));
+    add(760., 0.080, &mut |l, c, _| far_tree(l, c, [0., 0.], 1., 0.76, 2));
+    add(700., 0.082, &mut |l, c, _| {
         far_tree(l, c, [-0.24, 0.], 0.92, 0.74, 3);
         far_tree(l, c, [0.27, 0.05], 1., 0.72, 4);
     });
-    add(1.20, 560., 0.092, &mut |l, c, _| far_tree(l, c, [0.02, 0.], 1., 1.02, 9));
-    add(1.55, 340., 0.125, &mut |_, c, _| far_shrub(c, [0., 0.], 1., 1.35, 5));
-    add(1.9, 330., 0.125, &mut |_, c, _| {
+    add(560., 0.092, &mut |l, c, _| far_tree(l, c, [0.02, 0.], 1., 1.02, 9));
+    add(340., 0.125, &mut |_, c, _| far_shrub(c, [0., 0.], 1., 1.35, 5));
+    add(330., 0.125, &mut |_, c, _| {
         far_shrub(c, [-0.35, 0.], 0.85, 1.05, 6);
         far_shrub(c, [0.42, 0.1], 1., 0.95, 7);
     });
-    add(3.2, 300., 0.13, &mut |_, c, r| {
+    add(300., 0.13, &mut |_, c, r| {
         for i in 0..6 {
             let z = r.next() * 0.2;
             far_shrub(c, [-1.3 + f64::from(i) * 0.52, z], 0.62 + r.next() * 0.36, 0.85, 20 + i64::from(i));
         }
     });
-    add(3.2, 320., 0.12, &mut |l, c, r| {
+    add(320., 0.12, &mut |l, c, r| {
         for i in 0..5 {
             let z = r.next() * 0.2;
             far_shrub(c, [-1.25 + f64::from(i) * 0.62, z], 0.42 + r.next() * 0.32, 0.9, 30 + i64::from(i));
@@ -387,7 +388,7 @@ pub fn sprites() -> Vec<Sprite> {
         far_tree(l, c, [0.35, 0.1], 1., 0.72, 41);
     });
     for k in 0..4 {
-        add(2.5, 460., 0.10, &mut |l, c, r| {
+        add(460., 0.10, &mut |l, c, r| {
             let n = 5 + k % 2;
             for i in 0..n {
                 let x = (f64::from(i) / f64::from(n - 1) - 0.5) * 1.75 + r.next() * 0.12;

@@ -2,14 +2,13 @@ struct V {
   @builtin(position) pos: vec4f,
   @location(0) U: vec2f,
   @location(1) W: vec3f,
-  @location(2) H: f32,
-  @location(3) @interpolate(flat) R: vec3f,
-  @location(4) @interpolate(flat) T: vec3f,
-  @location(5) @interpolate(flat) K: vec4f,
-  @location(6) @interpolate(flat) Cs: f32,
+  @location(2) @interpolate(flat) R: vec3f,
+  @location(3) @interpolate(flat) T: vec3f,
+  @location(4) @interpolate(flat) K: vec4f,
+  @location(5) @interpolate(flat) Cs: f32,
 }
 
-// width over height of each picture, and its place in the atlas
+// half the width of each picture, its place in the atlas, its height: in heights of the tree
 @group(2) @binding(0) var<uniform> boxes: array<vec4f, 12>;
 // the pictures: normals, then tone and height
 @group(2) @binding(1) var t_trees: texture_2d<f32>;
@@ -31,12 +30,13 @@ fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
   let mi = select(1.0, -1.0, sp > 15);
   let bx = boxes[sp & 15];
   let w = wind_at(vert.i0.xz*0.4).z;
-  var P = vert.i0.xyz + r*q.x*bx.x*0.5*vert.i0.w + vec3f(0, 1, 0)*(q.y*1.04 - 0.04)*vert.i0.w + to*vert.i0.w*0.35;
-  let t1 = P.xz + F.wind.xy*w*q.y*vert.i0.w*0.025;
+  // from a little below the ground to the top of the tree. All are drawn a little lower than they were built
+  let y = q.y*bx.w*0.937 - 0.04;
+  var P = vert.i0.xyz + (r*q.x*bx.x + vec3f(0, 1, 0)*y + to*0.35)*vert.i0.w;
+  let t1 = P.xz + F.wind.xy*w*y*vert.i0.w*0.025;
   P.x = t1.x;
   P.z = t1.y;
   out.U = bx.yz + vec2f(q.x*mi*0.5 + 0.5, q.y)*vec2f(1.0/6.0, 0.5);
-  out.H = q.y;
   out.W = P;
   out.R = r*mi;
   out.T = to;

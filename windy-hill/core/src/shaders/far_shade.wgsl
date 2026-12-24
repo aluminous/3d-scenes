@@ -4,7 +4,7 @@ struct V {
   @location(1) F: f32,
 }
 
-// width over height of each picture, and its place in the atlas
+// half the width of each picture, its place in the atlas, its height: in heights of the tree
 @group(2) @binding(0) var<uniform> boxes: array<vec4f, 12>;
 
 struct A {
@@ -16,7 +16,7 @@ struct A {
 fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
   var out: V;
   let q = array<vec2f, 6>(vec2f(-1, -1), vec2f(1, -1), vec2f(1, 1), vec2f(-1, -1), vec2f(1, 1), vec2f(-1, 1))[i32(vi)];
-  let wd = boxes[i32(vert.i1.x + 0.5) & 15].x*vert.i0.w*0.5;
+  let wd = boxes[i32(vert.i1.x + 0.5) & 15].x*vert.i0.w;
   let L = min(2.6, length(F.sun.xz)/max(F.sun.y, 0.12))*vert.i0.w;
   let s = -normalize(F.sun.xz);
   let t = vec2f(-s.y, s.x);
