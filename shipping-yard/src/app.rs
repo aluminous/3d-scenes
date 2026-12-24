@@ -294,7 +294,7 @@ impl App {
     /// A viewpoint, as it suits the shape of the screen.
     fn spot(&self, i: usize) -> Viewpoint {
         let v = self.yard.views[i % self.yard.views.len()];
-        if self.aspect < 1.0 { Viewpoint { yaw: v.yaw + v.turn, ..v } } else { v }
+        if self.aspect <= 1.0 { Viewpoint { yaw: v.yaw + v.turn, ..v } } else { v }
     }
     /// Upright angle of view. On an upright screen it is wider, or the picture would be a slit.
     fn lens(&self) -> f32 {
@@ -932,10 +932,12 @@ impl App {
         let far = |b: &Obb| (b.local(pos).abs() - b.h).max(Vec3::ZERO).length();
         let mut near: Vec<_> = self.yard.world.open.iter().map(|b| (far(b), b)).filter(|n| n.0 < 16.0).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // there is room for four: where a fifth would take a place, the fourth has faded out
+        let end = near.get(4).map_or(16.0, |n| n.0);
         let mut open = [Vec4::ZERO; 8];
         for ((d, b), o) in near.iter().zip(open.chunks_exact_mut(2)) {
             o[0] = vec4(b.c.x, b.c.z, b.ax[0].x, b.ax[0].z);
-            o[1] = vec4(b.h.x, b.h.z, b.c.y + b.h.y, 1.0 - smoothstep(10.0, 16.0, *d));
+            o[1] = vec4(b.h.x, b.h.z, b.c.y + b.h.y, 1.0 - smoothstep(end * 0.625, end, *d));
         }
         let cut = std::mem::take(&mut self.cut);
         FrameIn {
@@ -1174,6 +1176,29 @@ mod tests {
             let v = a.yard.views[i];
             assert!((a.pos - v.pos).length() < 0.4, "{}: {} vs {}", v.name, a.pos, v.pos);
             assert!(worst < 0.25, "flight to {} cuts {worst} m into a box", v.name);
+        }
+    }
+
+    #[test]
+    fn light_in_open_containers_never_jumps() {
+        let mut a = app();
+        for k in 0..a.yard.doors.len() / 2 {
+            a.yard.world.unseal(k);
+        }
+        let mut was: Vec<f32> = vec![];
+        for k in 0..400 {
+            let (s, c) = (k as f32 / 400.0 * TAU).sin_cos();
+            a.stand(vec3(4.0 * c - 6.0, EYE, 4.0 * s + 4.0), 0.0, 0.0);
+            let f = a.update(1.0 / 60.0);
+            let share = |b: &Obb| {
+                let its = |o: &&[Vec4]| vec3(o[0].x - b.c.x, o[1].z - b.c.y - b.h.y, o[0].y - b.c.z).length() < 1e-3;
+                f.open.chunks(2).find(its).map_or(0.0, |o| o[1].w)
+            };
+            let now: Vec<f32> = a.yard.world.open.iter().map(share).collect();
+            for (x, y) in was.iter().zip(&now) {
+                assert!((x - y).abs() < 0.3, "from {x} to {y} at {}", a.pos);
+            }
+            was = now;
         }
     }
 

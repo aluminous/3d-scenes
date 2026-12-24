@@ -121,7 +121,9 @@ async function boot() {
   }
   stage.set_calm(calm.matches);
   calm.addEventListener("change", () => stage.set_calm(calm.matches));
-  fit(); // the window may have changed meanwhile
+  const upright = () => canvas.width <= canvas.height, before = upright();
+  fit(); // the window may have changed meanwhile, and with its shape the first view
+  if (upright() !== before) stage.place(stage.view());
   controls();
   if (was?.rain) $("rain").click();
   if (was?.clock) $("clock").click();

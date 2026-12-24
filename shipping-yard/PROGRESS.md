@@ -1,6 +1,6 @@
 # Progress
 
-State of 24 December 2026. The scene is finished, reviewed three times by fresh eyes, and optimized.
+State of 25 December 2026. The scene is finished, reviewed four times by fresh eyes, and optimized. Work on it is suspended.
 
 ## Needs a person
 
@@ -10,8 +10,8 @@ State of 24 December 2026. The scene is finished, reviewed three times by fresh 
 ## Done
 
 - The yard, its page, sound, eight viewpoints, any hour, rain and wind, doors, walking and flying with mouse, keys or touch.
-- Three rounds of code review: about 130 findings, all clear-cut ones fixed. The rest is listed below with reasons.
-- Light enters a container through its doors only, also once a visitor opens one, on the ground or up on a stack. It used to come through the thin walls and the roof. This goes for the four open ones nearest to the visitor and fades in between 16 and 10 m.
+- Four rounds of code review: about 135 findings, all clear-cut ones fixed. The rest is listed below with reasons.
+- Light enters a container through its doors only, also once a visitor opens one, on the ground or up on a stack. It used to come through the thin walls and the roof. This goes for the four open ones nearest to the visitor and fades in between 16 and 10 m, or closer by when a fifth one is near.
 - Optimized. Software drawing, first pushed version against now:
 
 | | before | now |
@@ -54,6 +54,8 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 - Sending plants to the graphics card one kind at a time. It lowers the memory needed while loading by 4 to 9 MB, for about 40 more lines.
 - Asking older Firefox and Chromium versions for a graphics device in a way that they understand. It means patching one of the browser's own functions, for few visitors.
 - Walking on when a flight was broken off right inside the wall of a box. The keys then stay dead until the visitor rises or picks a viewpoint. That takes a touch at the wrong hundredth of a second (2 of 65,000 moments tried), and the easy way out would let runners through walls again.
+- Light in a container that was opened and shut again. It stays as if the doors were open. That matters only to visitors who shut themselves in, and needs the solid block for the light probes to come back.
+- The last bit of light through the side walls of an open container, up to 17 % on its middle line. The probes stand 1.33 m apart and a container is 2.4 m wide, so it takes a finer grid to be rid of it.
 - Placement that is the same to the last bit everywhere. Sine and cosine differ in the last digit between platforms, so a few small plants may stand elsewhere on a phone than on a computer.
 
 ## Looked at and left as it is
@@ -70,7 +72,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 
 ## What the wallpaper calls
 
-`../wallpaper-app/scenes/shipping-yard` uses this crate without default features. These have to keep working:
+`../wallpaper-app/scenes/shipping-yard` uses this crate without default features and maps it to the three calls of `../wallpaper-app/INTERFACE.md`. These have to keep working:
 
 - `scene::Builder::new(light).finish()`, `app::App::new(yard)`
 - `App`: `own_time`, `hour_to`, `tour`, `set_tour`, `raining`, `windy`, `place`, `go`, `settle`, `update(seconds)`, `yard.world.bank.drop_data()` (`yard.world.drop_data()` frees the ground as well, 2 MB more)

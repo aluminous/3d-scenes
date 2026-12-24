@@ -175,7 +175,8 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
 
   // --- key light
   let q = p + n * 0.35 + v * 0.12;
-  let inside = box_of(select(q, p + v * 0.35, leaf)); // vines on the outside of a wall stay outside
+  // vines on the outside of a wall stay outside, and so does the wall next door
+  let inside = box_of(p + select((n + v) * 0.12, v * 0.35, leaf));
   var sun = vec3f(0.0);
   if (leaf || ndl > 0.0) {
     var at = p;

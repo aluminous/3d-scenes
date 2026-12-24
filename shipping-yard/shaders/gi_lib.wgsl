@@ -7,7 +7,8 @@ fn gi_place(p: vec3f, k: i32) -> vec3f {
   let roof = (F.open[2 * k + 1].z - F.gi_min.y) / F.gi_min.w - 0.5;
   let layers = vec2f(ceil(roof - BOX_H / F.gi_min.w), floor(roof));
   let y = F.gi_min.y + (layers + 0.5) * F.gi_min.w;
-  return off_walls(p, k, 0.6, 0.0, y.x, y.y);
+  // a whole step off the rear wall, or probes behind it still count
+  return off_walls(p, k, F.gi_min.w + 0.15, 0.0, y.x, y.y);
 }
 struct Around { r: vec4f, g: vec4f, b: vec4f };
 fn gi_coord(p: vec3f) -> vec3f {
