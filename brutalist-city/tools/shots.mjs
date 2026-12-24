@@ -152,7 +152,7 @@ async function writeAll(shot) {
   const pictures = {
     color: R.g.cols[0], shape: R.g.cols[1], glow: R.g.cols[2], motion: R.g.cols[3], depth: R.g.dep, heights: R.top.dep,
     shadows: R.shadow.dep, 'sky table': R.sky.t, panorama: R.pano.t, irradiance: R.irr.t, 'raw occlusion': R.ao1.t,
-    occlusion: R.ao2.t, clouds: R.cl.t, lit: R.c1.t, fog: R.fg.t, composed: R.c2.t, steady: R.hist[1 - odd].t, rain: R.pr.t,
+    occlusion: R.ao2.t, clouds: R.cl.t, fog: R.fg.t, composed: R.c2.t, steady: R.hist[1 - odd].t, rain: R.pr.t,
     bloom: R.bl[0].t, exposure: R.ex[odd].t,
   };
   // depth cannot be read as it is, so everything is copied into a picture of numbers first

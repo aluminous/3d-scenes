@@ -138,6 +138,20 @@ pub const ADD: BlendState = {
     BlendState { color: add, alpha: add }
 };
 
+/// Adds to what is there, of which only the share alpha is left.
+pub const OVER: BlendState = BlendState {
+    color: BlendComponent {
+        src_factor: BlendFactor::One,
+        dst_factor: BlendFactor::SrcAlpha,
+        operation: BlendOperation::Add,
+    },
+    alpha: BlendComponent {
+        src_factor: BlendFactor::Zero,
+        dst_factor: BlendFactor::One,
+        operation: BlendOperation::Add,
+    },
+};
+
 impl Gpu {
     pub fn buffer(&self, label: &str, usage: BufferUsages, size: u64) -> Buffer {
         let usage = usage | BufferUsages::COPY_DST;

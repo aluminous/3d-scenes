@@ -51,7 +51,8 @@ fn paint_fog(in: Full) -> @location(0) vec4f {
     return vec4f(light, through);
 }
 
-/// Lays the fog over the picture, and adds the lamps. Of the four nearest pixels of fog those count that are about as far away.
+/// Lays the fog over the picture, of which the share alpha is left, and adds the lamps. Of the four nearest pixels of fog those
+/// count that are about as far away.
 @fragment
 fn lay_fog(in: Full) -> @location(0) vec4f {
     let here = vec2i(in.pixel.xy);
@@ -72,10 +73,9 @@ fn lay_fog(in: Full) -> @location(0) vec4f {
         sum += textureLoad(fog_layer, at, 0) * share;
         weight += share;
     }
-    let fog = sum / weight;
-    var c = textureLoad(picture, here, 0).rgb * fog.a + fog.rgb;
+    var c = sum / weight;
     if frame.lamps > 0.0 {
-        c += lamps_at(here, depth);
+        c += vec4f(lamps_at(here, depth), 0.0);
     }
-    return vec4f(c, 1.0);
+    return c;
 }

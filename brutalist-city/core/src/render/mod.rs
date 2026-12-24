@@ -535,7 +535,7 @@ impl Renderer {
             self.screen.sky(&f, &mut encoder);
         }
         self.screen.throw_back(&f, &mut encoder);
-        self.screen.light(&f, &mut encoder);
+        self.screen.prepare(&f, &mut encoder);
         if !lamps.is_empty() {
             self.screen.find_lamps(&f, &mut encoder);
         }

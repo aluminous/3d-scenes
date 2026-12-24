@@ -3,8 +3,8 @@
 use super::bake::{Shrink, ShrinkStep};
 use super::bounce::{Bounce, Bouncer};
 use super::gpu::{
-    ADD, BYTES, DEPTH, Gpu, Holds, LIGHT, Look, PAIR, all_mips, depths, depths_as_they_are, depths_so_far, paint, part,
-    target, wgsl,
+    ADD, BYTES, DEPTH, Gpu, Holds, LIGHT, Look, OVER, PAIR, all_mips, depths, depths_as_they_are, depths_so_far, paint,
+    part, target, wgsl,
 };
 use super::petals::{FOUNTAIN_CORNERS, FROM_A_TREE};
 use super::shadows::HeightMap;
@@ -139,8 +139,7 @@ struct Sized {
     occlusion: TextureView,
     clouds: TextureView,
     fog: TextureView,
-    /// The city with its light, before and after the fog.
-    lit: TextureView,
+    /// The city with its light and the fog.
     composed: TextureView,
     /// Finished pictures of this frame and the one before.
     history: [TextureView; 2],
@@ -164,11 +163,12 @@ struct Chain {
     sky: Step,
     panorama: Step,
     irradiance: Step,
-    /// Up to the light on everything and the fog.
-    light: Vec<Step>,
+    /// What has to be known before the light falls on everything.
+    prepare: Vec<Step>,
     /// Which lamps matter where.
     lamps: BindGroup,
-    /// Fog and clear glass, which share a pass.
+    /// Light, fog and clear glass, which share a pass.
+    light: [BindGroup; 2],
     fog: [BindGroup; 2],
     panes: [BindGroup; 2],
     steady: Step,
@@ -236,16 +236,26 @@ impl Passes {
         );
         let bloom = gpu.module("bloom", wgsl!("common" "frame" "full" "screen" "bloom"));
 
-        // fog and clear glass go into the same picture in one pass, so both have to know about its depth
+        // light, fog and clear glass go into the same picture in one pass, so all have to know about its depth
         let on_top = |look: Look| gpu.pipeline(&Look { depth: Some(false), ..look });
-        let lay_fog = {
-            let slots: &[Slot] = &[Depth, Color, Shape, Picture, Fog, Lamps, LampsOfTiles];
-            let layout = layout("lay fog", slots);
-            let look = Look::new("lay fog", &fog, "full", Some("lay_fog"));
-            let look = Look { layouts: &[layouts.base, &layout], targets: std::slice::from_ref(&light), ..look };
+        let layer = |label, module: &ShaderModule, entry, blend, slots: &'static [Slot]| {
+            let layout = layout(label, slots);
+            let look = Look::new(label, module, "full", Some(entry));
+            let look = Look { layouts: &[layouts.base, &layout], targets: &[target(LIGHT, blend)], ..look };
             let pipeline = on_top(Look { depth_compare: CompareFunction::Always, ..look });
-            Pass { label: "lay fog", pipeline, layout, slots }
+            Pass { label, pipeline, layout, slots }
         };
+        let lit = {
+            let source = wgsl!(
+                "common" "frame" "full" "noise" "screen" "around" "sky" "shadow" "height" "fog_density" "bounce_grid" "light"
+            );
+            let slots = &[
+                Depth, Color, Shape, Glow, Occlusion, Clouds, SkyTable, Panorama, Irradiance, Shadows, InLight,
+                Heights, History, Bounced,
+            ];
+            layer("light", &gpu.module("light", source), "paint_light", None, slots)
+        };
+        let lay_fog = layer("lay fog", &fog, "lay_fog", Some(OVER), &[Depth, Color, Shape, Fog, Lamps, LampsOfTiles]);
         let lamps = {
             let layout = layout_for(ShaderStages::COMPUTE, "lamps", Finder::SLOTS);
             let module = gpu.module("lamps", wgsl!("common" "frame" "screen" "lamp" "lamp_tiles"));
@@ -308,18 +318,7 @@ impl Passes {
                 "paint_clouds",
                 &[Depth],
             ),
-            light: one(
-                "light",
-                wgsl!(
-                    "common" "frame" "full" "noise" "screen" "around" "sky" "shadow" "height" "fog_density" "bounce_grid"
-                    "light"
-                ),
-                "paint_light",
-                &[
-                    Depth, Color, Shape, Glow, Occlusion, Clouds, SkyTable, Panorama, Irradiance, Shadows, InLight,
-                    Heights, History, Bounced,
-                ],
-            ),
+            light: lit,
             fog: full("fog", &fog, "paint_fog", light.clone(), &[Depth, SkyTable, Shadows, InLight, Heights]),
             lamps,
             bounce: Bouncer::new(gpu, layouts.base),
@@ -416,7 +415,6 @@ impl Sized {
             occlusion: canvas("occlusion", [w / 2, h / 2], PAIR),
             clouds: half("clouds"),
             fog: half("fog"),
-            lit: whole("lit"),
             composed: whole("composed"),
             history: std::array::from_fn(|_| canvas("history", kept, LIGHT)),
             rain: whole("rain"),
@@ -430,7 +428,7 @@ impl Sized {
     fn destroy(&self) {
         let once =
             [&self.color, &self.shape, &self.glow, &self.motion, &self.depth, &self.raw_occlusion, &self.occlusion];
-        let more = [&self.clouds, &self.fog, &self.lit, &self.composed, &self.rain];
+        let more = [&self.clouds, &self.fog, &self.composed, &self.rain];
         for view in once.into_iter().chain(more).chain(&self.history).chain(&self.bloom) {
             view.texture().destroy();
         }
@@ -484,7 +482,7 @@ impl Chain {
             to: to.map(Clone::clone),
             adds: false,
         };
-        let none = [&s.lit; 2]; // for passes that read no picture of another pass but those in slots of their own
+        let none = [&s.composed; 2]; // for passes that read no picture of another pass but those in slots of their own
         let simple = |pass: &Pass, to: &TextureView| step(pass, none, [to; 2]);
         let done = [&s.history[1], &s.history[0]];
 
@@ -499,15 +497,15 @@ impl Chain {
             sky: simple(&p.sky, &f.sky_table),
             panorama: simple(&p.panorama, &f.panorama_largest),
             irradiance: simple(&p.irradiance, &f.irradiance),
-            light: vec![
+            prepare: vec![
                 simple(&p.occlusion, &s.raw_occlusion),
                 step(&p.smooth, [&s.raw_occlusion; 2], [&s.occlusion; 2]),
                 simple(&p.clouds, &s.clouds),
-                simple(&p.light, &s.lit),
                 simple(&p.fog, &s.fog),
             ],
             lamps: bind_slots("lamps", &p.lamps.layout, Finder::SLOTS, none)[0].clone(),
-            fog: bind(&p.lay_fog, [&s.lit; 2]),
+            light: bind(&p.light, none),
+            fog: bind(&p.lay_fog, none),
             panes: bind(&p.pane, none),
             steady: step(&p.steady, [&s.composed; 2], done),
             rain: bind(&p.rain, none),
@@ -587,7 +585,6 @@ impl Screen {
             ("raw occlusion", &s.raw_occlusion),
             ("occlusion", &s.occlusion),
             ("clouds", &s.clouds),
-            ("lit", &s.lit),
             ("fog", &s.fog),
             ("composed", &s.composed),
             ("steady", &s.history[odd]),
@@ -641,9 +638,9 @@ impl Screen {
         self.fixed.bounce.run(f.gpu, &self.passes.bounce, f.base, encoder);
     }
 
-    /// Light on everything that has been drawn, and the fog between.
-    pub fn light(&self, f: &Context, encoder: &mut CommandEncoder) {
-        for step in &self.chain.light {
+    /// Dark corners, clouds and fog, all at half size.
+    pub fn prepare(&self, f: &Context, encoder: &mut CommandEncoder) {
+        for step in &self.chain.prepare {
             step.run(f, encoder);
         }
     }
@@ -663,16 +660,20 @@ impl Screen {
         pass.dispatch_workgroups(across, up, 1);
     }
 
-    /// Lays the fog over the city and adds the lamps, then clear glass, which `panes` draws.
+    /// Light on everything that has been drawn, over it the fog and the lamps, then clear glass, which `panes` draws. As one
+    /// pass, a phone can do this without moving the picture out of its fastest memory.
     pub fn compose(&self, f: &Context, encoder: &mut CommandEncoder, panes: impl FnOnce(&mut RenderPass)) {
-        let s = &self.chain.sized;
-        let pass = &mut f.gpu.draw(encoder, "compose", &[paint(&s.composed, false)], depths_as_they_are(&s.depth));
+        let (p, c) = (&self.passes, &self.chain);
+        let to = &[paint(&c.sized.composed, false)];
+        let pass = &mut f.gpu.draw(encoder, "compose", to, depths_as_they_are(&c.sized.depth));
         pass.set_bind_group(0, f.base, &[]);
-        pass.set_pipeline(&self.passes.lay_fog.pipeline);
-        pass.set_bind_group(1, &self.chain.fog[f.odd], &[]);
-        pass.draw(0..3, 0..1);
-        pass.set_pipeline(&self.passes.pane.pipeline);
-        pass.set_bind_group(1, &self.chain.panes[f.odd], &[]);
+        for (layer, group) in [(&p.light, &c.light), (&p.lay_fog, &c.fog)] {
+            pass.set_pipeline(&layer.pipeline);
+            pass.set_bind_group(1, &group[f.odd], &[]);
+            pass.draw(0..3, 0..1);
+        }
+        pass.set_pipeline(&p.pane.pipeline);
+        pass.set_bind_group(1, &c.panes[f.odd], &[]);
         panes(pass);
     }
 
