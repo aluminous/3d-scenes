@@ -1,0 +1,21 @@
+//! Drawing: one module for each part of the picture, all sharing `kit::Gpu`.
+pub mod clock;
+pub mod common;
+pub mod effects;
+pub mod ground;
+pub mod kit;
+pub mod mountains;
+pub mod pictures;
+pub mod pieces;
+pub mod plants;
+pub mod post;
+pub mod renderer;
+pub mod rim;
+pub mod scatter;
+pub mod shader;
+pub mod shapes;
+pub mod sky;
+pub mod squeeze;
+pub mod targets;
+pub mod textures;
+pub mod twigs;

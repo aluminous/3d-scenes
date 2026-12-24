@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Six forests</title>
+<meta name="claude:search" content="A real-time 3D forest laid out by code in the browser with three.js, using photo-scanned bark, leaves, rocks and soil. Forty-six forms of tree, saplings to veterans of some 26 species, grow in mixed stands. Take a filmed tour, walk or fly through redwoods, autumn maples, pine and birch, snowy spruce, a cypress swamp and cherry blossom. Change the time of day, weather, lens and world seed: rain, storms, snow, blizzards, fog, starry nights with the Milky Way over a lake. Painted trail-sign controls over a full-screen landscape. Also: procedural world, terrain generator, nature walking simulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=National+Park:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+</head><body>
+<canvas id="view" aria-label="A 3D forest. Drag to look around."></canvas>
+<div id="load"><div><canvas id="lmap" width="310" height="310" aria-hidden="true"></canvas><h1>Six forests</h1><p id="stage" role="status">Fetching the renderer</p><i><b id="bar"></b></i></div></div>
+<header><strong>Six forests</strong><span id="where"></span><span id="optics"></span></header>
+<p id="hint" hidden></p>
+<div id="reticle" hidden></div>
+<div id="stick" hidden><i></i></div>
+<section id="map" class="panel" aria-label="Map" hidden>
+  <canvas id="mapc" width="310" height="310" aria-label="Map of the world. Click to go there."></canvas>
+  <div id="biomes" class="chips"></div>
+  <form id="seedf"><label for="seed">Seed</label><input id="seed" type="text" autocomplete="off" maxlength="24"><button id="grow">Grow</button><button id="dice" type="button">Random</button></form>
+  <small id="count"></small>
+</section>
+<section id="lens" class="panel" aria-label="Lens and picture" hidden>
+  <label for="focal">Focal length <output id="focalv"></output></label><input id="focal" type="range" min="0" max="100" step="1">
+  <label for="fstop">Aperture <output id="fstopv"></output></label><input id="fstop" type="range" min="0" max="100" step="1">
+  <label for="ev">Exposure <output id="evv"></output></label><input id="ev" type="range" min="-2" max="2" step=".1" value="0">
+  <label for="rate">Speed of time <output id="ratev"></output></label><input id="rate" type="range" min="-3" max="6" step=".5" value="1">
+  <p>Focus <output id="focusv"></output><button id="af">Autofocus</button></p>
+  <p>Detail</p><div id="tier" class="chips"></div><small id="fps"></small>
+</section>
+<footer>
+  <div class="time"><button id="play" aria-label="Pause time"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pl" d="M8 5l11 7-11 7z"/><path class="pa" d="M7 5h4v14H7zM14 5h4v14h-4z"/></svg></button><label for="time" id="clock">06:54</label><input id="time" type="range" min="0" max="23.99" step=".01" aria-label="Time of day"></div>
+  <div class="row"><div id="mode" class="seg" role="group" aria-label="Camera"></div><div id="weather" class="seg wide" role="group" aria-label="Weather"></div>
+  <div class="seg"><button id="bmap" aria-pressed="false">Map</button><button id="blens" aria-pressed="false">Lens</button><button id="bsound" aria-pressed="false">Sound</button><button id="bhide">Hide</button></div></div>
+</footer>
+<button id="show" hidden>Show controls</button>
+<script type="module" src="js/main.js"></script>
+</body></html>

@@ -1,0 +1,11 @@
+[package]
+name = "grow"
+description = "Grows the land and every plant on it from a seed. No graphics, no platform code."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+libm.workspace = true

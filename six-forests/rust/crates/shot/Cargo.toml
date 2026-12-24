@@ -1,0 +1,20 @@
+[package]
+name = "shot"
+description = "Draws single frames without a window, for tests: a scene description in, a PNG and timings out."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+forest.workspace = true
+grow.workspace = true
+wgpu = { workspace = true, features = ["vulkan"] }
+glam.workspace = true
+bytemuck.workspace = true
+pollster = "0.4"
+png = "0.18"
+half = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zune-jpeg = "0.5"

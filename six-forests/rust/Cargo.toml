@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["crates/grow", "crates/forest", "crates/shot", "crates/web"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+grow = { path = "crates/grow" }
+forest = { path = "crates/forest" }
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"] }
+glam = { version = "0.34", features = ["bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+libm = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "abort"
+
+[profile.dev]
+opt-level = 2
+debug = 1
