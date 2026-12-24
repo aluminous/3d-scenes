@@ -136,7 +136,7 @@ fn slabs(p: Place) -> Surface {
     s.color = mix(s.color, select(vec3f(0.10), vec3f(0.45, 0.45, 0.43), slab.a.w >= 0.5), gum);
     if frame.snow > 0.01 {
         // open pores tell the snow where it has been trodden away
-        s.pores = mix(s.pores, 0.30, frame.snow * trodden(at) * saturate(0.2 + 1.2 * f.dirt.cloud));
+        s.pores = mix(s.pores, 0.47, frame.snow * trodden(at) * saturate(0.2 + 1.2 * f.dirt.cloud));
     }
     s.roughness = 0.80 - 0.10 * sand.b + 0.05 * sett;
     s.kind = GROUND;

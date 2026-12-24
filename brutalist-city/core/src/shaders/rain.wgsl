@@ -52,5 +52,5 @@ fn paint_drop(in: Drop) -> @location(0) vec4f {
     if frame.snowing > 0.5 {
         a = ease(1.0, 0.2, length(in.at)) * 0.9;
     }
-    return vec4f(frame.rain_color * a * in.shown, a * in.shown * 0.8);
+    return vec4f(frame.rain_color * a * in.shown, a * in.shown * 0.4);
 }

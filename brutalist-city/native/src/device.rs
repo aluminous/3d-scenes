@@ -67,7 +67,7 @@ pub fn read(gpu: &Gpu, texture: &Texture, layer: u32) -> Pixels {
     wait(&gpu.device);
     let bytes = buffer.get_mapped_range(..).expect("a texture that can be read");
     let numbers: fn(&[u8]) -> Vec<f32> = match texture.format() {
-        TextureFormat::Rgba8Unorm | TextureFormat::R8Unorm => |b| b.iter().map(|&v| f32::from(v) / 255.).collect(),
+        TextureFormat::Rgba8Unorm | TextureFormat::Rg8Unorm => |b| b.iter().map(|&v| f32::from(v) / 255.).collect(),
         TextureFormat::Depth32Float => |b| b.as_chunks().0.iter().map(|&v| f32::from_le_bytes(v)).collect(),
         TextureFormat::Rgba16Float | TextureFormat::Rg16Float => {
             |b| b.as_chunks().0.iter().map(|&v| from_half(u16::from_le_bytes(v))).collect()

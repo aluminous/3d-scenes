@@ -34,7 +34,7 @@ fn sharp(uv: vec2f) -> vec3f {
 fn print(in: Full) -> @location(0) vec4f {
     let uv = vec2f(in.uv.x, 1.0 - in.uv.y);
     let rain = textureSampleLevel(rain_layer, clamped, uv, 0.0);
-    var c = sharp(uv) * (1.0 - rain.a * 0.5) + rain.rgb;
+    var c = sharp(uv) * (1.0 - rain.a) + rain.rgb;
     c = mix(c, textureSampleLevel(bloom, clamped, uv, 0.0).rgb, frame.bloom);
     c *= textureLoad(measured, vec2i(0), 0).g;
     let off = uv - 0.5;

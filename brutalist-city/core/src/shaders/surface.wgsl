@@ -30,6 +30,7 @@ struct MovingPaint {
 @group(1) @binding(11) var planks: texture_2d_array<f32>; // sixteen boards of .14 by 3 m: slope, brightness, pores
 @group(1) @binding(12) var leaves: texture_2d_array<f32>; // nine sheets of foliage: light and dark, what it is, lean, cut-out
 @group(1) @binding(13) var poses: texture_2d<f32>;      // every bone in every part of every movement, see gait.rs
+@group(1) @binding(14) var fallen: texture_2d<f32>;     // from above: how many petals and leaves lie where, see fallen_map.wgsl
 
 /// The view that a pass draws: the camera, a shadow map, or the city from above.
 @group(2) @binding(0) var<uniform> view: mat4x4f;

@@ -6,6 +6,7 @@
 //   window.wgsl    frames, glass, curtains, lamplight    rooms.wgsl     furniture and what it is made of
 //   hall.wgsl      floors of the great halls             fittings.wgsl  metal, wood, panels, signs, lamps
 //   graphic.wgsl   posters and inks                      place.wgsl     what all of them share
+//   fallen.wgsl    petals and leaves on the ground
 
 // Materials, `M` in builder.rs. The numbers that are missing belong to things and people.
 const M_CAST = 0u;          // concrete from smooth molds
@@ -165,14 +166,21 @@ fn place_at(corner: Corner) -> Place {
 
 /// The ground outdoors.
 fn ground(material: u32, p: Place) -> Surface {
+    var s: Surface;
+    var fallen_there = 1.0;
     switch material {
-        case M_ASPHALT: { return asphalt(p); }
-        case M_WATER: { return water(); }
-        case M_SOIL: { return soil(p); }
-        case M_PEBBLE: { return gravel(p); }
-        case M_LAWN: { return lawn(p); }
-        default: { return paving(p); }
+        case M_ASPHALT: {
+            s = asphalt(p);
+            fallen_there = 0.4; // wheels blow the rest away
+        }
+        case M_WATER: { s = water(); }
+        case M_SOIL: { s = soil(p); }
+        case M_PEBBLE: { s = gravel(p); }
+        case M_LAWN: { s = lawn(p); }
+        default: { s = paving(p); }
     }
+    fallen_on(&s, p, fallen_there);
+    return s;
 }
 
 /// Everything but concrete, glass and the ground outdoors.

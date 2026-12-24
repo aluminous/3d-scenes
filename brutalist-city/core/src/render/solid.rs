@@ -81,7 +81,7 @@ impl Solids {
             "city",
             wgsl!(
                 "common" "frame" "noise" "surface" "graphic" "place" "concrete" "stains" "paving" "road" "ground" "hall"
-                "fittings" "skyline" "window" "rooms" "city"
+                "fallen" "fittings" "skyline" "window" "rooms" "city"
             ),
         );
         let city_depth = gpu.module("city depth", wgsl!("common" "frame" "noise" "surface" "city_depth"));

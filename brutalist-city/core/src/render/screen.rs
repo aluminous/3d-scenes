@@ -6,8 +6,10 @@ use super::gpu::{
     ADD, BYTES, DEPTH, Gpu, Holds, LIGHT, Look, PAIR, all_mips, depths, depths_as_they_are, depths_so_far, paint, part,
     target, wgsl,
 };
+use super::petals::FROM_A_TREE;
 use super::shadows::HeightMap;
 use super::solid::{CORNER, INSTANCE};
+use std::ops::Range;
 use wgpu::*;
 
 /// Lamps that can be lit at a time, those of cars among them.
@@ -171,6 +173,7 @@ struct Chain {
     panes: [BindGroup; 2],
     steady: Step,
     rain: [BindGroup; 2],
+    petals: [BindGroup; 2],
     /// Glow and exposure.
     glow: Vec<Step>,
     print: [BindGroup; 2],
@@ -191,6 +194,7 @@ struct Passes {
     pane: Pass,
     steady: Pass,
     rain: Pass,
+    petals: Pass,
     shrink_first: Pass,
     shrink_more: Pass,
     grow: Pass,
@@ -272,6 +276,19 @@ impl Passes {
             });
             Pass { label: "rain", pipeline, layout, slots }
         };
+        let petals = {
+            let slots: &[Slot] = &[Depth, Irradiance, Shadows, InLight];
+            let layout = layout_for(ShaderStages::VERTEX_FRAGMENT, "petals", slots);
+            let source = wgsl!("common" "frame" "screen" "around" "shadow" "petals" "petals_air");
+            let module = gpu.module("petals", source);
+            let pipeline = gpu.pipeline(&Look {
+                layouts: &[layouts.base, &layout],
+                buffers: &[INSTANCE],
+                targets: &[target(LIGHT, Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
+                ..Look::new("petals", &module, "falling_petal", Some("paint_petal"))
+            });
+            Pass { label: "petals", pipeline, layout, slots }
+        };
 
         Self {
             sky: one("sky", wgsl!("common" "frame" "full" "sky_table"), "paint_sky_table", &[]),
@@ -309,6 +326,7 @@ impl Passes {
                 &[Depth, Motion, Picture, History],
             ),
             rain,
+            petals,
             shrink_first: full("bloom", &bloom, "shrink_first", light.clone(), &[Picture]),
             shrink_more: full("bloom", &bloom, "shrink_more", light.clone(), &[Picture]),
             grow: full("bloom up", &bloom, "grow", target(LIGHT, Some(ADD)), &[Picture]),
@@ -486,10 +504,27 @@ impl Chain {
             panes: bind(&p.pane, none),
             steady: step(&p.steady, [&s.composed; 2], done),
             rain: bind(&p.rain, none),
+            petals: bind(&p.petals, none),
             glow,
             print: bind(&p.print, done),
             sized,
         }
+    }
+}
+
+/// What is in the air close to the camera.
+pub struct Air<'a> {
+    /// Drops or flakes.
+    pub drops: u32,
+    /// Trees that petals or leaves fall from, among all instances. `share`: how many of these to draw, of 1.
+    pub trees: Range<u32>,
+    pub instances: &'a Buffer,
+    pub share: f64,
+}
+
+impl Air<'_> {
+    pub fn is_clear(&self) -> bool {
+        self.drops == 0 && self.trees.is_empty()
     }
 }
 
@@ -632,18 +667,24 @@ impl Screen {
         panes(pass);
     }
 
-    /// From there to the finished picture: earlier frames, rain, glow, exposure, print. `rain`: how many drops or flakes, or none
-    /// if the picture of them is still empty.
-    pub fn finish(&self, f: &Context, encoder: &mut CommandEncoder, rain: Option<u32>, to: &TextureView) {
+    /// From there to the finished picture: earlier frames, rain, glow, exposure, print. `air`: none if there is nothing in it, and
+    /// was nothing in the frame before.
+    pub fn finish(&self, f: &Context, encoder: &mut CommandEncoder, air: Option<Air>, to: &TextureView) {
         let c = &self.chain;
         c.steady.run(f, encoder);
-        if let Some(drops) = rain {
+        if let Some(air) = air {
             let mut pass = f.gpu.draw(encoder, "rain", &[paint(&c.sized.rain, false)], None);
-            if drops > 0 {
+            pass.set_bind_group(0, f.base, &[]);
+            if !air.trees.is_empty() {
+                pass.set_pipeline(&self.passes.petals.pipeline);
+                pass.set_bind_group(1, &c.petals[f.odd], &[]);
+                pass.set_vertex_buffer(0, air.instances.slice(..));
+                pass.draw(0..(f64::from(FROM_A_TREE) * air.share) as u32 * 6, air.trees);
+            }
+            if air.drops > 0 {
                 pass.set_pipeline(&self.passes.rain.pipeline);
-                pass.set_bind_group(0, f.base, &[]);
                 pass.set_bind_group(1, &c.rain[f.odd], &[]);
-                pass.draw(0..drops * 6, 0..1);
+                pass.draw(0..air.drops * 6, 0..1);
             }
         }
         for step in &c.glow {

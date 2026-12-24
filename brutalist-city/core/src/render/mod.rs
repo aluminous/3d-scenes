@@ -6,6 +6,7 @@ mod bounce;
 mod frame;
 mod gpu;
 mod hidden;
+mod petals;
 mod screen;
 mod shadows;
 mod solid;
@@ -31,7 +32,8 @@ use crate::stretch::Key;
 use frame::{Frame, mat};
 use gpu::{Holds, depths, slot};
 use hidden::{Bounds, Hidden, MOST_STRETCHES, PIECE, Seen};
-use screen::{Context, Layouts, MOST_LAMPS, Screen, Sizes};
+use petals::Fallen;
+use screen::{Air, Context, Layouts, MOST_LAMPS, Screen, Sizes};
 use shadows::{HeightMap, Placed, ShadowMap};
 use solid::{PAINTERS, Solids};
 use std::ops::Range;
@@ -193,12 +195,13 @@ pub struct Renderer {
     folk: Option<Stock>,
     shadows: [ShadowMap; 4],
     heights: Option<HeightMap>,
+    fallen: Fallen,
     /// Frames drawn so far.
     count: u64,
     /// Nothing from earlier frames can be used.
     restart: bool,
-    /// There were drops or flakes in the frame before.
-    rained: bool,
+    /// Nothing was in the air in the frame before.
+    clear_air: bool,
     /// The view and the place of the camera in the frame before.
     before: Option<(View, Vec3)>,
     aspect: f64,
@@ -211,6 +214,8 @@ struct DepthPlan {
     stretches: Vec<Part>,
     things: Vec<Batch>,
     folk: Vec<Batch>,
+    /// Trees with something below them, for the map of heights only.
+    trees: Range<u32>,
 }
 
 /// What goes into the picture.
@@ -220,13 +225,16 @@ struct Plan {
     things: Vec<Batch>,
     movers: Vec<Batch>,
     folk: Vec<Batch>,
+    /// Trees close by that something falls from.
+    trees: Range<u32>,
 }
 
 impl Renderer {
     /// `size`: of what one sees, in pixels.
     pub fn new(gpu: Gpu, format: TextureFormat, quality: Quality, size: [u32; 2]) -> Self {
         let poses = gait::bake();
-        let (noise, surfaces) = bake::bake(&gpu, &poses);
+        let fallen = petals::map(&gpu);
+        let (noise, surfaces) = bake::bake(&gpu, &poses, &fallen);
 
         let frame_size = size_of::<Frame>() as u64;
         let mut kinds = vec![(0, Holds::Uniform(frame_size)), (4, Holds::Nearest)];
@@ -273,6 +281,7 @@ impl Renderer {
         Self {
             solids: Solids::new(&gpu, &[&base_layout, &surfaces.layout, &view_layout]),
             hidden: Hidden::new(&gpu, &base_layout),
+            fallen: Fallen::new(&gpu, &base_layout, fallen),
             screen: Screen::new(&gpu, &layouts, format, quality.shadow, sizes(&gpu, size, 1., quality.pixels)),
             things: things_stock(&gpu, &quads),
             surfaces: surfaces.group,
@@ -289,7 +298,7 @@ impl Renderer {
             heights: None,
             count: 0,
             restart: true,
-            rained: false,
+            clear_air: true,
             before: None,
             aspect: ratio(size),
             gpu,
@@ -342,7 +351,9 @@ impl Renderer {
 
     /// Every picture on the way to the finished one, for tests.
     pub fn pictures(&self) -> Vec<(&'static str, &TextureView)> {
-        self.screen.pictures((self.count & 1) as usize)
+        let mut all = self.screen.pictures((self.count & 1) as usize);
+        all.push(("fallen", self.fallen.map()));
+        all
     }
 
     /// The meshes of people and of what they carry.
@@ -483,6 +494,9 @@ impl Renderer {
         let f = Context { gpu: &self.gpu, base: &self.base, odd: (number & 1) as usize };
         for map in &maps {
             self.draw_map(&mut encoder, map);
+            if map.view == FROM_ABOVE {
+                self.fallen.draw(&self.gpu, &self.base, &mut encoder, &self.instances, map.trees.clone());
+            }
         }
         self.hidden.list_known(&f, &mut encoder);
         self.draw_first(&mut encoder, &plan);
@@ -503,12 +517,12 @@ impl Renderer {
             self.things.draw_clear(pass, &plan.movers);
         });
         let drops = self.drops(&shot.climate.now);
+        let air = Air { drops, trees: plan.trees, instances: &self.instances, share: self.quality.rain };
         // the last drops have to be wiped away
-        let rain = (drops > 0 || self.rained).then_some(drops);
-        self.screen.finish(&f, &mut encoder, rain, to);
+        let was_clear = std::mem::replace(&mut self.clear_air, air.is_clear());
+        self.screen.finish(&f, &mut encoder, (!air.is_clear() || !was_clear).then_some(air), to);
         self.gpu.submit(encoder);
 
-        self.rained = drops > 0;
         self.before = Some((view, eye));
         self.restart = false;
     }
@@ -529,7 +543,14 @@ impl Renderer {
             self.heights = Some(HeightMap::new(eye, ahead));
             // roofs of glass count only here: they keep the rain out
             let near = (0..).zip(&self.stretches).filter(|(_, s)| !s.is_far()).map(|(i, s)| (i, 0..s.count)).collect();
-            plans.push(DepthPlan { view: FROM_ABOVE, stretches: near, things: Vec::new(), folk: Vec::new() });
+            let from = instances.len() as u32;
+            for s in self.stretches.iter().filter(|s| !s.is_far()) {
+                // what stands on a roof loses its petals up there
+                let trees = s.chunk.props.iter().filter(|p| p.at[1] < 2.);
+                instances.extend(trees.filter_map(|p| shedding(p, place(p.at, s.z, eye), 1.)));
+            }
+            let trees = from..instances.len() as u32;
+            plans.push(DepthPlan { view: FROM_ABOVE, stretches: near, things: Vec::new(), folk: Vec::new(), trees });
         }
         plans
     }
@@ -586,7 +607,7 @@ impl Renderer {
             }
         }
         let [things, folk] = lists.take(instances);
-        DepthPlan { view: 1 + i, stretches, things, folk }
+        DepthPlan { view: 1 + i, stretches, things, folk, trees: 0..0 }
     }
 
     /// Finds out what can be seen.
@@ -603,12 +624,17 @@ impl Renderer {
         seen.sort_by(|a, b| a.0.total_cmp(&b.0));
 
         let mut lists = Lists { things: &mut self.things, folk: self.folk.as_mut() };
+        let first_tree = instances.len();
         for s in seen.iter().map(|(_, i)| &self.stretches[*i as usize]).filter(|s| !s.is_far()) {
             for p in &s.chunk.props {
                 let kind = p.kind as usize;
                 let at = place(p.at, s.z, eye);
-                if view.sees_ball(at + Vec3::Y, lists.things.models[kind].radius * f64::from(p.size) + 1.) {
-                    lists.things.put(kind, at.length() * far, Detail::Smooth, s.shown, &thing(p, at));
+                if !view.sees_ball(at + Vec3::Y, lists.things.models[kind].radius * f64::from(p.size) + 1.) {
+                    continue;
+                }
+                lists.things.put(kind, at.length() * far, Detail::Smooth, s.shown, &thing(p, at));
+                if at.length() < petals::SEEN && instances.len() - first_tree < petals::MOST_TREES {
+                    instances.extend(shedding(p, at, s.shown));
                 }
             }
             for p in &s.chunk.folk {
@@ -618,6 +644,11 @@ impl Renderer {
                 }
             }
         }
+        // blossoms are over when it snows
+        if shot.climate.now.snow > 0.02 {
+            instances.truncate(first_tree);
+        }
+        let trees = first_tree as u32..instances.len() as u32;
         let things = lists.things.take(instances);
         for m in shot.movers {
             let at = m.at();
@@ -632,7 +663,7 @@ impl Renderer {
             }
         }
         let [movers, folk] = lists.take(instances);
-        Plan { stretches: seen.into_iter().map(|(_, i)| i).collect(), things, movers, folk }
+        Plan { stretches: seen.into_iter().map(|(_, i)| i).collect(), things, movers, folk, trees }
     }
 
     /// Lamps that are near enough, those of cars last.
@@ -811,6 +842,14 @@ fn thing(p: &crate::builder::Prop, at: Vec3) -> Instance {
     i[..10].copy_from_slice(&[x, y, z, p.yaw, p.size, p.seed, p.tall, 0., p.light[0], p.light[1]]);
     i[19] = 32.;
     i
+}
+
+/// A tree that something falls from, for shaders/petals.wgsl.
+fn shedding(p: &crate::builder::Prop, at: Vec3, shown: f64) -> Option<Instance> {
+    let sort = petals::sheds(Kind::ALL[p.kind as usize]).filter(|_| p.light[0] < 0.)?;
+    let mut i = thing(p, at);
+    (i[7], i[10]) = (sort, shown as f32);
+    Some(i)
 }
 
 /// The numbers for somebody who stays there.

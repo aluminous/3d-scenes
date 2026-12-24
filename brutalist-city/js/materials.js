@@ -177,7 +177,7 @@ vec3 paving(vec2 q){
  // spills, tyre and foot traffic, gum
  float p=(M0.z-.5)*1.1+(M.z-.5)*1.0+(M2.z-.5)*.8+gr*1.0+(g.b-.05)*.5;al*=1.-.24*smoothstep(-.05,.95,p);al*=1.+.14*smoothstep(.1,.6,(M.y-.5)*1.4+gr*.6);
  al=mix(al,mix(vec3(.10,.10,.10),vec3(.45,.45,.43),step(.5,h.w)),smoothstep(.4,.9,g.b)*step(.80,M2.y)*.25*fk(.05,px));
- if(uSnow>.01)C=mix(C,.30,uSnow*trod(q)*sat(.2+1.2*g.r));
+ if(uSnow>.01)C=mix(C,.47,uSnow*trod(q)*sat(.2+1.2*g.r));
  Ro=.80-.10*t.b+.05*st;return al;}
 
 // granite kerbs, .914 m to a stone. q.y runs along them, q.x climbs the face from the gutter
