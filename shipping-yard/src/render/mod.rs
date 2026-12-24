@@ -7,7 +7,7 @@ pub mod sky;
 mod targets;
 
 use crate::util::basis;
-use crate::world::{Indices, Inst, Kind, World, YARD};
+use crate::world::{GiBox, Indices, Inst, Kind, World, YARD};
 use crate::{grow, noisetex, text};
 use bytemuck::{Pod, Zeroable};
 use cull::{Batch, Blind, Eye, Patch, Slab, Sorter, Sun, View, patches};
@@ -148,7 +148,8 @@ struct Stock {
     eye: Buffer,
     probe_info: Buffer,
     probes: Buffer,
-    boxes: Buffer,
+    /// Boxes for the light probes, and how many of them are there already.
+    boxes: (Buffer, usize),
     blobs: Buffer,
     probe_tex: [Tex; 3],
     /// Transmittance, multiple scattering, sky view.
@@ -386,6 +387,8 @@ impl Renderer {
 
         let (soil, pieces) = patches(gm);
         let indices = |label, i: &Indices| [gpu.upload(label, &i.short, ib), gpu.upload(label, &i.long, ib)];
+        // one box becomes five walls when the visitor opens it
+        let room = world.gi_boxes.len() + 4 * world.shut.len();
         let s = Stock {
             frame,
             views,
@@ -394,7 +397,7 @@ impl Renderer {
             eye: gpu.buffer("eye", 16, sto),
             probe_info: gpu.buffer("probe info", 32, uni),
             probes,
-            boxes: gpu.upload("probe boxes", &world.gi_boxes, sto),
+            boxes: (gpu.buffer("probe boxes", (size_of::<GiBox>() * room.max(1)) as u64, sto), 0),
             blobs: gpu.upload("probe blobs", &world.gi_blobs, sto),
             probe_tex,
             lut,
@@ -783,6 +786,10 @@ impl Renderer {
         let info =
             [world.gi_boxes.len() as u32, world.gi_blobs.len() as u32, total, rays, stride, offset, hist, self.gi_from];
         self.gpu.q.write_buffer(&self.s.probe_info, 0, bytemuck::cast_slice(&info));
+        if self.s.boxes.1 != world.gi_boxes.len() {
+            self.s.boxes.1 = world.gi_boxes.len();
+            self.gpu.q.write_buffer(&self.s.boxes.0, 0, bytemuck::cast_slice(&world.gi_boxes));
+        }
 
         let a = (self.n % 2) as usize;
         let mut pass =

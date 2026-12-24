@@ -37,7 +37,7 @@ fn cs_scatter(@builtin(global_invocation_id) id: vec3u) {
   let ph = mix(hg(c, F.fog.w), hg(c, 0.12), 0.42);
   let s = shadow_fast(p, 0);
   var L = F.sun_col.rgb * (s * ph);
-  L += gi_mean(p) * F.misc.x * 0.58;
+  L += gi_mean(gi_place(p, dry(p))) * F.misc.x * 0.58;
   if (F.env.w > 0.001 && distance(p, lamps.info.yzw) < lamps.col.w) {
     for (var k = 0; k < i32(lamps.info.x); k++) {
       let lp = lamps.pos[k];

@@ -136,7 +136,7 @@ impl Groups {
                 &l.trace,
                 &[
                     (0, s.probes.as_entire_binding()),
-                    (1, s.boxes.as_entire_binding()),
+                    (1, s.boxes.0.as_entire_binding()),
                     (2, s.blobs.as_entire_binding()),
                     (3, s.probe_info.as_entire_binding()),
                     (4, tv(&maps.all)),

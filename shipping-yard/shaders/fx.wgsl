@@ -71,14 +71,6 @@ fn billboard(p: vec3f, size: f32, vi: u32) -> vec4f {
 // streaks away.
 struct Ro { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) a: f32, @location(2) z: f32 };
 
-// Under the roof of the nearest walk-in container?
-fn dry(p: vec3f) -> bool {
-  let d = p.xz - F.roof[0].xy;
-  let x = dot(d, F.roof[0].zw);
-  let y = dot(d, vec2f(-F.roof[0].w, F.roof[0].z));
-  return F.roof[1].w > 0.5 && abs(x) < F.roof[1].x && abs(y) < F.roof[1].y && p.y < F.roof[1].z;
-}
-
 @vertex fn vs_rain(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Ro {
   var o: Ro;
   var q = QUAD;

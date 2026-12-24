@@ -127,7 +127,7 @@ impl Stage {
         }
         say(0.76, "Mixing paint and rust").await;
         let mut r = Renderer::with(shaders, gpu, &app.yard.world, size, pace.scale());
-        app.yard.world.bank.drop_data();
+        app.yard.world.drop_data();
 
         // first pictures off screen, so pipelines compile behind the curtain;
         // the last few are timed to pick settings this card can hold

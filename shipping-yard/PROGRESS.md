@@ -1,6 +1,6 @@
 # Progress
 
-State of 24 December 2026. The scene is finished, reviewed twice by fresh eyes, and optimized.
+State of 24 December 2026. The scene is finished, reviewed three times by fresh eyes, and optimized.
 
 ## Needs a person
 
@@ -10,7 +10,8 @@ State of 24 December 2026. The scene is finished, reviewed twice by fresh eyes, 
 ## Done
 
 - The yard, its page, sound, eight viewpoints, any hour, rain and wind, doors, walking and flying with mouse, keys or touch.
-- Two rounds of code review: about 120 findings, all clear-cut ones fixed. The rest is listed below with reasons.
+- Three rounds of code review: about 130 findings, all clear-cut ones fixed. The rest is listed below with reasons.
+- Light enters a container through its doors only, also once a visitor opens one. It used to come through the thin walls and the roof.
 - Optimized. Software drawing, first pushed version against now:
 
 | | before | now |
@@ -51,6 +52,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 - Vertices of 20 instead of 28 bytes. It saves about 18 MB on computers, but touches every plant and shader.
 - Sending plants to the graphics card one kind at a time. It lowers the memory needed while loading by 4 to 9 MB, for about 40 more lines.
 - Asking older Firefox and Chromium versions for a graphics device in a way that they understand. It means patching one of the browser's own functions, for few visitors.
+- Walking on when a flight was broken off right inside the wall of a box. The keys then stay dead until the visitor rises or picks a viewpoint. That takes a touch at the wrong hundredth of a second (2 of 65,000 moments tried), and the easy way out would let runners through walls again.
 - Placement that is the same to the last bit everywhere. Sine and cosine differ in the last digit between platforms, so a few small plants may stand elsewhere on a phone than on a computer.
 
 ## Looked at and left as it is
@@ -70,7 +72,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 `../wallpaper-app/scenes/shipping-yard` uses this crate without default features. These have to keep working:
 
 - `scene::Builder::new(light).finish()`, `app::App::new(yard)`
-- `App`: `own_time`, `hour_to`, `tour`, `set_tour`, `raining`, `windy`, `place`, `go`, `settle`, `update(seconds)`, `yard.world.bank.drop_data()`
+- `App`: `own_time`, `hour_to`, `tour`, `set_tour`, `raining`, `windy`, `place`, `go`, `settle`, `update(seconds)`, `yard.world.bank.drop_data()` (`yard.world.drop_data()` frees the ground as well, 2 MB more)
 - `render::gpu::Gpu { dev, q }`, `render::Quality::tier`, `render::Renderer`: `new`, `set_quality`, `resize`, `frame`, `gpu.target`
 - `FrameIn`: `yaw` and `pitch` may be changed before drawing
 

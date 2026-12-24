@@ -45,6 +45,23 @@ struct Lamps { info: vec4f, col: vec4f, pos: array<vec4f, 32> };
 @group(0) @binding(5) var grad_tex: texture_2d<f32>;  // d(fbm), d(grain)
 @group(0) @binding(6) var samp_sky: sampler;      // linear, round the horizon but not over the zenith
 
+// A place as seen from the middle of the nearest walk-in container: toward its doors, across.
+fn in_box(p: vec3f) -> vec2f {
+  let d = p.xz - F.roof[0].xy;
+  return vec2f(dot(d, F.roof[0].zw), dot(d, vec2f(-F.roof[0].w, F.roof[0].z)));
+}
+// Under its roof?
+fn dry(p: vec3f) -> bool {
+  return F.roof[1].w > 0.5 && all(abs(in_box(p)) < F.roof[1].xy) && p.y < F.roof[1].z;
+}
+// Away from its walls: at most `side` off the middle line, `back` from the rear, below `top`.
+fn off_walls(p: vec3f, side: f32, back: f32, top: f32) -> vec3f {
+  let b = in_box(p);
+  let q = vec2f(max(b.x, back - F.roof[1].x), clamp(b.y, -side, side));
+  let xz = F.roof[0].xy + F.roof[0].zw * q.x + vec2f(-F.roof[0].w, F.roof[0].z) * q.y;
+  return vec3f(xz.x, min(p.y, top), xz.y);
+}
+
 fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.0), vec3f(1.0)); }
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }

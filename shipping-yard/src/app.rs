@@ -680,7 +680,7 @@ impl App {
         let t = self.t as f32;
         let w = &mut self.yard.world;
         w.moved.clear();
-        for d in &mut self.yard.doors {
+        for (k, d) in self.yard.doors.iter_mut().enumerate() {
             let (e, was) = (d.target - d.open, d.open);
             let inst = w.objs[d.obj].inst;
             let turn = &mut w.insts[inst as usize].c[3];
@@ -694,6 +694,9 @@ impl App {
             d.speed += (e * 9.0 - d.speed * 5.2) * dt;
             let f = d.swing((d.open + d.speed * dt).max(0.0));
             *turn = d.sign * (was - d.open);
+            if d.open > 0.2 {
+                w.unseal(k / 2);
+            }
             w.move_to(d.obj, &f);
             w.moved.push(inst);
         }
@@ -1111,6 +1114,13 @@ mod tests {
         run(&mut a, 5.0);
         assert!(a.pos.x > 4.5, "walked in: {}", a.pos);
         assert!(a.exit(a.pos).is_some());
+        let far = a.pos + vec3(2.0, -0.5, 0.0);
+        let solid = |b: &GiBox| Obb {
+            c: Vec4::from(b.c).truncate(),
+            h: vec3(b.x[3], b.y[3], b.z[3]),
+            ax: [b.x, b.y, b.z].map(|v| Vec4::from(v).truncate()),
+        };
+        assert!(!a.yard.world.gi_boxes.iter().any(|b| solid(b).holds(far, 0.0)), "light gets in");
         assert!(a.pos.x < 8.98, "the back wall holds: {}", a.pos);
     }
 

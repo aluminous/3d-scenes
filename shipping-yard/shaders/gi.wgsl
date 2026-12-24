@@ -87,8 +87,6 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3u) {
   let p = F.gi_min.xyz + (vec3f(c) + 0.5) * F.gi_min.w;
   let o = idx * 4u;
   let old = probes[o + 3u];
-  let start = f32(info.stride.w);
-  let turns = select(0.0, old.y, old.z == start); // since the light last jumped
   var valid = 1.0;
   if (p.y < 0.02) { valid = 0.0; }
   for (var i = 0u; i < info.counts.x; i++) {
@@ -97,6 +95,8 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3u) {
     let l = abs(vec3f(dot(q, b.x.xyz), dot(q, b.y.xyz), dot(q, b.z.xyz)));
     if (all(l < vec3f(b.x.w, b.y.w, b.z.w) + 0.04)) { valid = 0.0; break; }
   }
+  let start = f32(info.stride.w);
+  let turns = select(0.0, old.y, old.z == start && old.x == valid); // since the light last jumped, or a door let it in
   var r = vec4f(0.0);
   var g = vec4f(0.0);
   var b = vec4f(0.0);

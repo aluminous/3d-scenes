@@ -174,8 +174,15 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
   let diff = alb * (1.0 - metal);
 
   // --- key light
+  let q = p + n * 0.35 + v * 0.12;
+  let boxed = dry(select(q, p + v * 0.35, leaf)); // vines on the outside of a wall stay outside
   var sun = vec3f(0.0);
-  if (leaf || ndl > 0.0) { sun = F.sun_col.rgb * sun_shadow(p, select(n, n * sign(ndl + 1e-4), leaf), noise); }
+  if (leaf || ndl > 0.0) {
+    var at = p;
+    // in a container the next fold of the sheet is too close for the shadow maps
+    if (boxed) { at = off_walls(p, F.roof[1].y - 0.25, 0.25, F.roof[1].z - 0.25); }
+    sun = F.sun_col.rgb * sun_shadow(at, select(n, n * sign(ndl + 1e-4), leaf), noise);
+  }
   var c = vec3f(0.0);
   if (leaf) {
     // light through the blade: yellower, strongest looking into the sun
@@ -192,8 +199,7 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
   c += sun * ggx(n, v, l, max(rough, 0.09 + 0.5 * F.env.y), f0) * select(1.0, 0.75 * sat(g0.a * 1.35 - 0.2), leaf);
 
   // --- bounce and sky light from the probe volume
-  let q = p + n * 0.35 + v * 0.12;
-  let around = gi_around(q);
+  let around = gi_around(gi_place(q, boxed));
   let e = gi_facing(around, n) * F.misc.x;
   // colour-preserving multi-bounce AO
   let ma = max(vec3f(ao), ((ao * (2.0404 * diff - 0.3324) + (-4.7951 * diff + 0.6417)) * ao + (2.7552 * diff + 0.6903)) * ao);
@@ -207,7 +213,7 @@ fn fog_apply(c: vec3f, uv: vec2f, z: f32, ray: vec3f) -> vec3f {
   let r0 = reflect(-v, n);
   var refl = textureSampleLevel(pano, samp_sky, pano_uv(r0), rough * 6.0).rgb;
   // darken the sky mirror where the probes see little sky
-  let open = lum(gi_diffuse(q + r0 * 0.8, r0)) / max(lum(textureSampleLevel(pano, samp_sky, pano_uv(r0), 5.0).rgb), 1e-4);
+  let open = lum(gi_diffuse(gi_place(q + r0 * 0.8, boxed), r0)) / max(lum(textureSampleLevel(pano, samp_sky, pano_uv(r0), 5.0).rgb), 1e-4);
   var so = sat(open * 1.15);
   so *= mix(sat(pow(ndv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao), 1.0, 0.25);
   refl = refl * so + e * 0.25 * rough;
