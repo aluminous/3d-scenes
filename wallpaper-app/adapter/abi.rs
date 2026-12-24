@@ -1,0 +1,53 @@
+//! What the shell and a scene library say to each other. Plain C types, so every scene can bring its own wgpu.
+//! Both sides include this file; raise ABI when it changes.
+#![allow(dead_code)]
+use std::ffi::c_void;
+
+pub const ABI: u32 = 1;
+/// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
+pub const ENTRY: &[u8] = b"scene_api\0";
+pub const MAX_SETTINGS: usize = 16;
+
+/// Everything that can change from frame to frame. INTERFACE.md explains each field.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Input {
+    pub dt: f32,
+    pub hour: f32,
+    pub page: f32,
+    pub tilt: [f32; 2],
+    pub down: [f32; 3],
+    /// x, y, and 1 while a finger is down.
+    pub touch: [f32; 3],
+    pub settings: [f32; MAX_SETTINGS],
+}
+impl Default for Input {
+    fn default() -> Self { Input { dt: 0.0, hour: 12.0, page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: [0.0; 3], settings: [0.0; MAX_SETTINGS] } }
+}
+
+/// The answer to `frame`.
+pub const DRAWN: u32 = 0;
+/// Nothing drawn this time; ask again shortly.
+pub const SKIPPED: u32 = 1;
+/// The graphics device is gone: close the scene and open it again.
+pub const LOST: u32 = 2;
+
+/// All calls for one scene come from one thread, in the order open, load, then attach, frame and detach as often as needed, and close.
+#[repr(C)]
+pub struct Api {
+    pub abi: u32,
+    /// Opens the graphics device. Null if there is none.
+    pub open: unsafe extern "C" fn() -> *mut c_void,
+    /// Fills the window with one color (red, green, blue, 0 to 1), so there is something to see while the scene loads.
+    pub cover: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, color: *const f32),
+    /// Makes the scene. May take seconds, and holds no window while it does.
+    pub load: unsafe extern "C" fn(*mut c_void, quality: u32, first: *const Input) -> bool,
+    /// Starts drawing to an ANativeWindow, which must outlive the matching detach. Off Android the window is ignored and the scene draws out of sight.
+    pub attach: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, density: f32, quality: u32) -> bool,
+    pub detach: unsafe extern "C" fn(*mut c_void),
+    pub frame: unsafe extern "C" fn(*mut c_void, *const Input) -> u32,
+    /// Draws one more frame out of sight and copies it to `rgba`, width * height * 4 bytes.
+    pub picture: unsafe extern "C" fn(*mut c_void, *const Input, width: u32, height: u32, rgba: *mut u8) -> bool,
+    pub close: unsafe extern "C" fn(*mut c_void),
+}
+unsafe impl Sync for Api {}
