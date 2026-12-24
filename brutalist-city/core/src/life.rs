@@ -123,15 +123,17 @@ impl Life {
     pub fn step(&mut self, eye: Vec3, dt: f64, weather: &Weather, env: &Env) {
         const LONGEST: f64 = 0.05;
         self.day = Day::new(env, weather);
-        let has_jumped = (eye.z - self.eye.z).abs() > 60.;
+        let mut meters = eye.z - self.eye.z;
         self.eye = eye;
-        if has_jumped || !self.has_begun {
+        if meters.abs() > 60. || !self.has_begun {
             self.restart();
+            meters = 0.;
         }
         let whole = dt.min(0.3);
         let steps = (whole / LONGEST).ceil();
-        for _ in 0..steps as usize {
-            self.move_on(whole / steps);
+        for left in (0..steps as i32).rev() {
+            // the camera comes along bit by bit
+            self.move_on(eye.z - meters * f64::from(left) / steps, whole / steps);
         }
     }
 
@@ -186,16 +188,17 @@ impl Life {
         });
         self.fill(z);
         for _ in 0..90 {
-            self.move_on(0.1);
+            self.move_on(z, 0.1);
         }
         if let (Some(id), Some(before)) = (self.viewer, viewer) {
             (self.crowd[id].pace, self.crowd[id].speed) = (before.pace, before.pace);
         }
     }
 
-    fn move_on(&mut self, dt: f64) {
+    /// `z`: where the camera is by then.
+    fn move_on(&mut self, z: f64, dt: f64) {
         self.now += dt;
-        self.arrive(self.eye.z, dt);
+        self.arrive(z);
         self.walk(dt);
         for road in 0..self.roads.len() {
             self.drive(road, dt);
@@ -210,6 +213,7 @@ impl Life {
 
 #[cfg(test)]
 mod tests {
+    use super::crowd::{Doing, Walker};
     use super::*;
     use crate::env::environment;
 
@@ -238,6 +242,57 @@ mod tests {
         life.leave();
         assert!(life.me().is_none());
         wait(&mut life, 640., 1);
+    }
+
+    #[test]
+    fn nobody_waits_for_ever() {
+        // a crossing with a bus stop just behind it, so that buses, cyclists and people all depend on each other
+        let mut life = Life::new(0.5);
+        let places = |life: &Life| life.roads.iter().flatten().map(|car| (car.seed, car.along)).collect::<Vec<_>>();
+        let mut before = Vec::new();
+        for _ in 0..8 {
+            wait(&mut life, 440., 60);
+            let now = places(&life);
+            assert!(now.iter().all(|car| !before.contains(car)), "somebody has not moved for a minute");
+            before = now;
+        }
+    }
+
+    #[test]
+    fn nobody_is_run_over() {
+        // a bus on its way to a stop has to wait on the stripes here, until a bicycle is past
+        let env = environment(17.6, &Weather::CLEAR);
+        let is_inside = |w: &Walker, car: &Car| {
+            let across = (w.off + car.way * car.off).abs() - car.model.width / 2.;
+            let along = (w.z - car.way * car.along).abs() - car.model.length / 2.;
+            across.max(along) < -0.1
+        };
+        let mut life = Life::new(1.);
+        for k in 0..1200 {
+            life.step(v3(0., 12., 7352.), 0.05, &Weather::CLEAR, &env);
+            for w in life.crowd.iter().filter(|w| matches!(w.doing, Doing::Crossing { .. })) {
+                let is_run_over = life.roads.iter().flatten().any(|car| is_inside(w, car));
+                assert!(!is_run_over, "somebody at {:.1}, after {:.1} s", w.z, f64::from(k) * 0.05);
+            }
+        }
+    }
+
+    #[test]
+    fn traffic_does_not_dry_up() {
+        // about as fast as the cars themselves, so that few come into the window at either end
+        let env = environment(15., &Weather::CLEAR);
+        for speed in [8., 12.] {
+            let mut life = Life::new(0.5);
+            let mut seen = 0;
+            for k in 0..12_000 {
+                let eye = v3(0., 12., f64::from(k) * 0.05 * speed);
+                life.step(eye, 0.05, &Weather::CLEAR, &env);
+                if k >= 9_000 {
+                    seen += life.road(1.).iter().filter(|car| !car.is_bike()).count();
+                }
+            }
+            assert!(seen > 6 * 3_000, "{} cars on average at {speed} m/s", seen as f64 / 3_000.);
+        }
     }
 
     #[test]

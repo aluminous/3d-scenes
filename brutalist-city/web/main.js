@@ -101,7 +101,8 @@ function size() {
   const dense = Math.min(devicePixelRatio || 1, 2);
   const width = Math.max(1, Math.round(innerWidth * dense));
   const height = Math.max(1, Math.round(innerHeight * dense));
-  const most = Math.min(1, Math.sqrt((phone ? 1.1e6 : 2.3e6) / (width * height))) * share;
+  // earlier frames fill the rest, so that it looks as sharp as if each one had been drawn
+  const most = Math.min(1, Math.sqrt((phone ? 0.8e6 : 1.6e6) / (width * height))) * share;
   const now = [width, height, most].join();
   if (now === drawn) return;
   drawn = now;

@@ -87,6 +87,7 @@ fn foliage(s: ptr<function, Surface>, p: Spot) {
     let leaf = textureSampleGrad(leaves, cut_out, mirrored(p.uv, sheet, p.part), sheet, p.uv_dx, p.uv_dy);
     if leaf.a < leaf_begins(sheet, p.pixel) {
         discard;
+        return;
     }
     let light = leaf.r;
     let petal = leaf.g;

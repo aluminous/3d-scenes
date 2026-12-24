@@ -6,7 +6,7 @@ use crate::city;
 use crate::path::{L, chunk};
 
 /// Which stretch it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     /// A part of the street with all its details.
     Near(i32),

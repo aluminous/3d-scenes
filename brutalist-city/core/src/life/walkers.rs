@@ -79,19 +79,22 @@ impl Life {
         }
     }
 
-    /// More people are out by day and in good weather. Close to a viewer on foot nobody appears or vanishes.
+    /// More people are out by day and in good weather. Close to a viewer on foot nobody appears or vanishes, except by
+    /// bus.
     fn fade(&self, w: &mut Walker, dt: f64) {
         let is_close = |viewer: Id| {
             let z = self.crowd[viewer].z;
             w.z > z - 9. && w.z < z + 60.
         };
+        let gets_off = matches!(w.doing, Doing::Alighting { .. });
         let is_out = if w.is_gone() {
             false
-        } else if self.viewer.is_some_and(is_close) {
+        } else if self.viewer.is_some_and(is_close) && !gets_off {
             w.shown > 0.5
         } else {
             // whoever waits for a bus does not mind the weather that much
-            w.rank < self.day.crowd * if matches!(w.doing, Doing::Queuing { .. }) { 1.2 } else { 1. }
+            let takes_bus = matches!(w.doing, Doing::Queuing { .. } | Doing::Boarding { .. });
+            w.rank < self.day.crowd * if takes_bus { 1.2 } else { 1. }
         };
         let goal = if is_out { 1. } else { 0. };
         w.shown += (goal - w.shown).clamp(-2.2 * dt, 2.2 * dt);

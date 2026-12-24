@@ -221,9 +221,13 @@ pub fn walk_band(z: f64, side: f64) -> Band {
         return w;
     }
     let mut k: f64 = 1.;
-    for q in [-1, 1] {
+    for (q, left) in [(-1, t), (1, L - t)] {
+        // too far away to matter
+        if left > 14. {
+            continue;
+        }
         let next = place(i + q);
-        if spare(i + q, side) == 0. || next != p {
+        if next != p || spare(i + q, side) == 0. {
             let from = if p != Place::Canal && next == Place::Canal {
                 8.5
             } else if p == Place::Canal && next == Place::Hall {
@@ -231,7 +235,7 @@ pub fn walk_band(z: f64, side: f64) -> Band {
             } else {
                 0.8
             };
-            k = k.min(ease(((if q < 0 { t } else { L - t }) - from) / 5.));
+            k = k.min(ease((left - from) / 5.));
         }
     }
     let most = if p == Place::Canal { 15.6 } else { 99. };
@@ -255,9 +259,13 @@ pub fn level(i: i32) -> bool {
     open(i) && open(i - 1) && open(i + 1)
 }
 
-/// Where people cross: band `n` of stripes, one every 128 m, if the street is level there.
+/// Where band 0 of the stripes for people to cross is, and how far it is from one band to the next.
+pub const STRIPES: f64 = 95.8;
+pub const STRIPES_APART: f64 = 2. * L;
+
+/// Where people cross: band `n` of stripes, if the street is level there.
 pub fn cross_at(n: i32) -> Option<f64> {
-    level(2 * n + 1).then(|| 128. * f64::from(n) + 95.8)
+    level(2 * n + 1).then(|| STRIPES_APART * f64::from(n) + STRIPES)
 }
 
 /// A footbridge over the canal: its steps come down on the quay, and the way along the water leads round them.
@@ -396,7 +404,7 @@ pub fn beside(z: f64, off: f64) -> Vec2 {
 }
 
 /// Patterns on the ground come round again after this many meters.
-pub const WRAP: f64 = 3072.;
+const WRAP: f64 = 3072.;
 
 pub fn wrap(z: f64) -> f64 {
     modulo(z, WRAP)

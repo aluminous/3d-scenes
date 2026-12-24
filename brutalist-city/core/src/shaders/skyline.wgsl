@@ -53,10 +53,14 @@ fn skyline(p: Place) -> Surface {
     let id = floor(p.uv / plan.cell);
     let at = fract(p.uv / plan.cell);
     let soft = p.footprint / plan.cell;
-    var glazed = between(plan.low.x, plan.high.x, soft.x, at.x) * between(plan.low.y, plan.high.y, soft.y, at.y);
-    // here and there a block of the wall has none, and neither has the foot
+    let glazed = between(plan.low.x, plan.high.x, soft.x, at.x) * between(plan.low.y, plan.high.y, soft.y, at.y);
+    if glazed <= 0.0 || p.uv.y < 6.0 {
+        return s;
+    }
     let cluster = random(floor(id / vec2f(5.0, 4.0)) * vec2f(3.0, 7.0) + p.seed * 5.0);
-    glazed *= step(0.26, cluster.x) * step(6.0, p.uv.y);
+    if cluster.x < 0.26 {
+        return s; // here and there a block of the wall has no windows, and neither has the foot
+    }
 
     let h = random(id + p.seed * vec2f(3.0, 7.0));
     let on = step(h.x, frame.lit * 0.75) * step(0.12, frame.lit + 0.1);

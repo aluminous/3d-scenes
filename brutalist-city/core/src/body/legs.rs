@@ -71,7 +71,7 @@ impl Lower {
     }
 
     /// Folds of trousers: where they break over the shoe, behind the knee, across the lap, and the crease down the
-    /// front. `q`: a point on the left.
+    /// front.
     fn folds(&self, p: Vec3, kind: Legs) -> f64 {
         let y = p.y;
         // measured from the middle of the leg

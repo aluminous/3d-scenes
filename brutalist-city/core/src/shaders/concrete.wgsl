@@ -121,7 +121,7 @@ fn concrete(kind: u32, p: Place) -> Surface {
     }
     joints(&s, p, panel, f);
     var trail = 0.0;
-    if face.wall && kind < M_RIB && p.pixel < 0.09 && panel.size.x > 1.7 && panel.size.y > 1.7 {
+    if face.wall && kind < M_RIB && p.pixel < 0.072 && panel.size.x > 1.7 && panel.size.y > 1.7 {
         trail = tie_holes(&s, p, panel, f);
     }
     var soot = 0.0;
@@ -209,13 +209,15 @@ fn boards(s: ptr<function, Surface>, p: Place, face: Face, panel: Panel) {
     let scale = turned / vec2f(width, 3.0) * 0.75;
     let wood = textureSampleGrad(planks, along_plank, on_plank, i32(plank.x * 15.99), dx * scale, dy * scale);
 
-    // the ledge to the board beside it
-    let to_left = from_left < from_right;
-    let beside = random(place + select(vec2f(3.0, 1.0), vec2f(-3.0, -1.0), to_left) + vec2f(k * 3.0, k)).y;
-    let ledge = max(pixel.x, 0.007);
-    let height = select(beside - row.y, row.y - beside, to_left) * 0.0075;
     var slope = (wood.xy - 0.5) * 1.2 * turned * relief;
-    slope.x += height / ledge * (1.0 - ease(ledge * 0.4, ledge, from_edge)) * relief;
+    let ledge = max(pixel.x, 0.007);
+    if from_edge < ledge {
+        // up or down to the board beside it
+        let to_left = from_left < from_right;
+        let beside = random(place + select(vec2f(3.0, 1.0), vec2f(-3.0, -1.0), to_left) + vec2f(k * 3.0, k)).y;
+        let height = select(beside - row.y, row.y - beside, to_left) * 0.0075;
+        slope.x += height / ledge * (1.0 - ease(ledge * 0.4, ledge, from_edge)) * relief;
+    }
     (*s).slope += select(slope.yx, slope, upright);
 
     // between some of them the slurry ran out and left a dark line
@@ -275,7 +277,7 @@ fn bare_stones(s: ptr<function, Surface>, p: Place, face: Face, panel: Panel, f:
         bare = ease(0.0, 0.07, f.small.z * 0.75 + cloud * 0.85 - 0.42 - panel.at.y * 0.24);
     }
     let edge = min(panel.edge.x, panel.edge.y);
-    let bite = max(0.0, noise(p.at / 0.16 + face.shift).x * 0.65 + f.small.y * 0.5 - 0.80) * 0.30;
+    let bite = bite_at(p, face, f, edge);
     let depth = bite - (edge - panel.joint) + cloud * 0.02;
     let bitten = step(0.002, bite);
     let broken = ease(-0.002, 0.004 + p.pixel * 0.6, depth) * bitten * step(panel.joint * 0.4, edge);
@@ -294,6 +296,15 @@ fn bare_stones(s: ptr<function, Surface>, p: Place, face: Face, panel: Panel, f:
     return bare;
 }
 
+/// How many meters of the edge are broken off next to this point; 0 where that would not reach it anyway.
+fn bite_at(p: Place, face: Face, f: Fields, edge: f32) -> f32 {
+    let brittle = f.small.y * 0.5 - 0.80;
+    if (brittle + 0.65) * 0.30 < edge - 0.04 - p.pixel {
+        return 0.0;
+    }
+    return max(0.0, noise(p.at / 0.16 + face.shift).x * 0.65 + brittle) * 0.30;
+}
+
 /// Dark joints between the panels, whose edges are a little rounded.
 fn joints(s: ptr<function, Surface>, p: Place, panel: Panel, f: Fields) {
     let ragged = panel.edge + (f.dirt.cloud - 0.5) * 0.012;
@@ -310,8 +321,12 @@ fn tie_holes(s: ptr<function, Surface>, p: Place, panel: Panel, f: Fields) -> f3
     let spacing = vec2f(1.2, 1.1);
     let q = panel.at - panel.size * 0.5 + spacing * 0.5;
     let i = floor(q / spacing);
+    let from_middle = q - (i + 0.5) * spacing;
+    if max(abs(from_middle.x), from_middle.y) > 0.1 + p.pixel {
+        return 0.0;
+    }
     let r = random(panel.key + i * vec2f(7.0, 3.0) + vec2f(17.0, 5.0));
-    let o = q - (i + 0.5) * spacing - (r.xy - 0.5) * 0.03;
+    let o = from_middle - (r.xy - 0.5) * 0.03;
     let away = length(o);
     let radius = 0.026 + 0.006 * r.z;
     let shown = detail(0.09, p.pixel);

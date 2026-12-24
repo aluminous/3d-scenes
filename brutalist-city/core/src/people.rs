@@ -84,7 +84,7 @@ pub fn dress(r: f64, q: f64, wet: bool, cold: bool) -> (usize, Clip, u8) {
 }
 
 /// Ways to stand about, for [`stander`].
-pub const STAND: [(Clip, u8); 6] = [(Stand, 0), (Wait, 0), (Talk, 0), (Listen, 0), (Sip, CUP), (Read, PHONE)];
+const STAND: [(Clip, u8); 6] = [(Stand, 0), (Wait, 0), (Talk, 0), (Listen, 0), (Sip, CUP), (Read, PHONE)];
 
 /// Sits somebody down here, at a table or not.
 pub fn sitter(b: &mut Builder, rng: &mut Rng, at: [f64; 3], yaw: f64, table: bool) {

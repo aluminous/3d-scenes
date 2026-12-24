@@ -129,14 +129,17 @@ fn crack_at(at: vec2f, cell: vec2f, salt: f32, slant: f32, odds: f32) -> Crack {
     let o = from_middle - (a.xy - 0.5) * cell * vec2f(0.35, 0.2);
     let turn = (a.z - 0.5) * slant;
     let along = o.x * sin(turn) + o.y * cos(turn);
+    let reach = cell.y * (0.18 + 0.24 * b.x);
+    if abs(along) >= reach {
+        return NO_CRACK;
+    }
     var beside = o.x * cos(turn) - o.y * sin(turn);
     beside += (noise(vec2f(along / 0.93 + a.x * 97.0, b.y * 97.0)).x - 0.5) * 0.75;
     beside += (noise(vec2f(along / 0.23 + a.y * 97.0, b.z * 97.0)).y - 0.5) * 0.22;
     beside += (noise(vec2f(along / 0.06, b.w * 97.0)).z - 0.5) * 0.045;
 
-    let reach = cell.y * (0.18 + 0.24 * b.x);
     var away = abs(beside);
-    var open = saturate(1.0 - square(along / reach));
+    var open = 1.0 - square(along / reach);
     let past_fork = along - (b.y - 0.35) * reach;
     if b.z > 0.45 && past_fork > 0.0 {
         let wander = (noise(vec2f(along / 0.17, b.x * 97.0)).w - 0.5) * 0.16 * min(1.0, past_fork * 3.0);

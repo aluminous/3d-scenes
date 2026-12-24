@@ -371,6 +371,9 @@ fn curtains(s: ptr<function, Surface>, behind: Behind, ray: Ray, up: f32, light:
     let from_side = select(min(x, room.size.x - x), x, room.c > 0.75);
     let thick = select(0.93, 0.62, room.a > 0.55);
     let much = (1.0 - ease(reach - 0.03 - pixel, reach + 0.03 + pixel, from_side)) * thick;
+    if much <= 0.0 {
+        return;
+    }
 
     let folds = 0.5 + 0.5 * sin(x * 31.0 + sin(x * 7.0 + room.seed * 9.0) * 2.0 + up * 0.3);
     let creases = noise(vec2f(x / 0.09 + room.seed * 500.0, up / 4.0)).x;

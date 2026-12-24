@@ -204,7 +204,9 @@ impl Life {
                 intent.speed = intent.speed.min(speed.max(0.32));
             }
         }
-        to.x += aside * length * 0.3;
+        // never so far that they turn back, or two pairs could face each other for ever where the one wants to step up
+        // to the curb and the other stands
+        to.x += (aside * 0.3).clamp(-0.9, 0.9) * length;
     }
 
     /// The middle of somebody and half the room they need. Two who walk together count as one wide person.

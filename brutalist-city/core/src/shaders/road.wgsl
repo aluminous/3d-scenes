@@ -186,6 +186,9 @@ fn joint_of_stretches(p: Place, road: Road, f: Fields) -> f32 {
     return (1.0 - ease(0.034, 0.042 + p.pixel, away)) * min(1.0, 0.08 / p.pixel) * ease(3.80, 3.50, road.x);
 }
 
+/// Nothing of a crack in the road shows further than this from the straight line that it wanders about.
+const CRACK_REACH = 0.65;
+
 /// A crack in a road is gentler than one in a wall. At most one to a cell, and it runs along y.
 fn road_crack_at(at: vec2f, cell: vec2f, salt: f32, odds: f32) -> Crack {
     let i = floor(at / cell);
@@ -195,12 +198,15 @@ fn road_crack_at(at: vec2f, cell: vec2f, salt: f32, odds: f32) -> Crack {
     }
     let b = random(i + salt + vec2f(57.0, 23.0));
     let o = at - (i + 0.5 + (a.xy - 0.5) * vec2f(0.45, 0.2)) * cell;
+    let reach = cell.y * (0.16 + 0.24 * b.x);
     var beside = o.x + o.y * (a.z - 0.5) * 0.24;
+    if abs(o.y) >= reach || abs(beside) > CRACK_REACH {
+        return NO_CRACK;
+    }
     beside += (noise(vec2f(o.y / 2.7 + a.x * 97.0, b.y * 97.0)).x - 0.5) * 0.62;
     beside += (noise(vec2f(o.y / 0.62 + a.y * 97.0, b.z * 97.0)).y - 0.5) * 0.13;
     beside += (noise(vec2f(o.y / 0.11, b.w * 97.0)).z - 0.5) * 0.022;
-    let reach = cell.y * (0.16 + 0.24 * b.x);
-    return Crack(abs(beside), saturate(1.0 - square(o.y / reach)));
+    return Crack(abs(beside), 1.0 - square(o.y / reach));
 }
 
 /// Cracks along the lanes and across them. Returns the bitumen in them; the others stay open and dark.
@@ -296,21 +302,26 @@ fn lay_margin(s: ptr<function, Surface>, p: Place, road: Road, f: Fields) -> Mar
         (*s).color = mix((*s).color, color, bay);
     }
 
-    // pale stone, 0.914 m long like the curb: a flush course beside the track, and the channel
+    let pale = max(much * (1.0 - bay), channel);
+    if pale > 0.0 {
+        (*s).color = mix((*s).color, pale_stone(p, road, f), pale);
+        (*s).roughness = mix((*s).roughness, 0.72, pale);
+    }
+    if channel > 0.0 {
+        (*s).color *= mix(1.0, 0.62, channel * ease(CHANNEL, 8.0, road.x));
+    }
+    (*s).slope = mix((*s).slope, vec2f(road.side * 0.16 * (road.x - 7.80) / 0.12, 0.0), channel);
+    return Margin(much, channel, yellow);
+}
+
+/// As long as the curb, 0.914 m: a flush course beside the track, and the channel.
+fn pale_stone(p: Place, road: Road, f: Fields) -> vec3f {
     let long = 0.9142857;
     let pick = random(vec2f(floor(road.at.y / long), select(58.0 + road.left, 55.0, road.x < 6.0)));
     let along = fract(road.at.y / long);
     var color = mix(vec3f(0.300, 0.295, 0.285), vec3f(0.375, 0.350, 0.320), pick.x);
     color *= (0.66 + 0.62 * f.dirt.cloud) * (0.8 + 0.4 * f.small.x);
-    color *= 1.0 - 0.6 * line(min(along, 1.0 - along) * long, 0.004, p.pixel);
-    let pale = max(much * (1.0 - bay), channel);
-    (*s).color = mix((*s).color, color, pale);
-    if channel > 0.0 {
-        (*s).color *= mix(1.0, 0.62, channel * ease(CHANNEL, 8.0, road.x));
-    }
-    (*s).slope = mix((*s).slope, vec2f(road.side * 0.16 * (road.x - 7.80) / 0.12, 0.0), channel);
-    (*s).roughness = mix((*s).roughness, 0.72, pale);
-    return Margin(much, channel, yellow);
+    return color * (1.0 - 0.6 * line(min(along, 1.0 - along) * long, 0.004, p.pixel));
 }
 
 /// Parking bays are laid in setts, with a paler course between one car and the next, and oil where the engines stand.
@@ -329,9 +340,9 @@ fn setts(s: ptr<function, Surface>, p: Place, road: Road, f: Fields) -> vec3f {
 
     var color = mix(vec3f(0.142, 0.140, 0.138), vec3f(0.225, 0.205, 0.185), mix(0.45, h.x, shown));
     color *= (1.0 + (h.y - 0.5) * 0.36 * shown) * (0.86 + 0.28 * rough.x);
-    // cars stand 6 m apart, which is 40 setts
+    // cars stand 6 m apart, which is 40 setts. The half is for cards that divide 80 by 40 and get a little less than 2
     let to_course = (fract(road.at.y / 6.0 + 0.5) - 0.5) * 6.0;
-    let course = mix(band(to_course, 0.075, p.pixel), step(wrap(i.y, 40.0), 0.5), shown);
+    let course = mix(band(to_course, 0.075, p.pixel), step(wrap(i.y + 0.5, 40.0), 1.0), shown);
     color = mix(color, vec3f(0.460, 0.445, 0.405) * (0.84 + 0.32 * h.y), course * 0.92);
     color *= (0.80 + 0.40 * f.middle.x) * (0.70 + 0.60 * f.dirt.cloud);
     let joint = (1.0 - ease(0.0035, 0.0075 + p.pixel * 0.8, to_edge)) * min(1.0, 0.020 / p.pixel);
@@ -447,8 +458,11 @@ fn bicycle_sign(p: Place, road: Road) -> f32 {
 
 /// White and yellow paint. It chips and wears, most of all under the wheels, and lets the stones through.
 fn paint(s: ptr<function, Surface>, p: Place, road: Road, stones: Stones, bitumen: f32, yellow: f32, f: Fields) {
-    let wheels = road.traffic.wheels;
     let white = white_marks(p, road);
+    if max(white, yellow) <= 0.0 {
+        return;
+    }
+    let wheels = road.traffic.wheels;
     let dirt = f.dirt.cloud + (f.small.z - 0.5) * 0.24 + (f.dirt.crazing - 0.8) * 0.2;
     let chipped = dirt - 0.10 * wheels * (0.5 + road.drift.z);
     let through = ease(0.44, 0.66, 1.0 - stones.light) * (0.35 + 0.65 * ease(0.55, 0.35, f.dirt.cloud));
@@ -476,6 +490,9 @@ fn manhole(s: ptr<function, Surface>, p: Place, road: Road, f: Fields) {
         return;
     }
     let o = shifted - i * cell - vec2f(5.0 + 6.0 * h.y, 3.0 + 18.0 * h.z);
+    if max(abs(o.x), abs(o.y)) > 0.65 + p.pixel {
+        return;
+    }
     let has_corners = h.w > 0.55;
     var away: f32;
     var relief: f32;

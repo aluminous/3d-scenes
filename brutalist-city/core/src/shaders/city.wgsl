@@ -66,14 +66,13 @@ struct Built {
 struct Corner {
     @invariant @builtin(position) clip: vec4f,
     @location(0) ray: vec3f,            // from the camera
-    @location(1) world: vec3f,
-    @location(2) normal: vec4f,
-    @location(3) uv: vec2f,
-    @location(4) water: vec2f,          // see `run` and `hang` in place.wgsl
-    @location(5) light: vec2f,          // indoors, square roots of what comes from the sky and from lamps
-    @location(6) @interpolate(flat, either) size: vec2f,
-    @location(7) @interpolate(flat, either) seed_tone_fade: vec3f,
-    @location(8) @interpolate(flat, either) kinds: vec3u,   // material, flags, kind of window
+    @location(1) normal: vec4f,
+    @location(2) uv: vec2f,
+    @location(3) water: vec2f,          // see `run` and `hang` in place.wgsl
+    @location(4) light: vec2f,          // indoors, square roots of what comes from the sky and from lamps
+    @location(5) @interpolate(flat, either) size: vec2f,
+    @location(6) @interpolate(flat, either) about: vec4f,   // seed, tone, how much has appeared, where the camera is along the city
+    @location(7) @interpolate(flat, either) kinds: vec3u,   // material, flags, kind of window
 }
 
 /// The kind of window: on glass its own, on a reveal that of the window beside it.
@@ -95,7 +94,6 @@ fn city_vertex(built: Built) -> Corner {
     // the same as in city_depth.wgsl, to the last bit
     corner.clip = view * vec4f(built.position + built.offset_fade.xyz, 1.0);
     corner.ray = built.position + built.offset_fade.xyz;
-    corner.world = built.position + vec3f(0.0, 0.0, built.chunk_z);
     corner.normal = built.normal;
     corner.uv = built.uv_size.xy;
     corner.size = built.uv_size.zw;
@@ -105,14 +103,23 @@ fn city_vertex(built: Built) -> Corner {
         corner.water = vec2f(run * 0.2, select(hang * 0.125, 40.0, hang > 254.5));
     }
     corner.light = vec2f(built.more.zw) / 255.0;
-    corner.seed_tone_fade = vec3f(f32(built.what.y), f32(built.what.w) / 255.0, built.offset_fade.w);
+    // seen from the stretch, so that z does not come round between two corners
+    let camera_z = built.chunk_z - built.offset_fade.z;
+    corner.about = vec4f(f32(built.what.y), f32(built.what.w) / 255.0, built.offset_fade.w, camera_z);
     corner.kinds = vec3u(material, flags, pane_at(built));
     return corner;
 }
 
-fn place_at(corner: Corner, world_dx: vec3f, world_dy: vec3f, uv_dx: vec2f, uv_dy: vec2f) -> Place {
+/// Has to be called where every pixel passes, as it looks at the next ones.
+fn place_at(corner: Corner) -> Place {
+    // to the next pixel of the finished picture. Those of the ray stay exact however far down the avenue it is
+    let ray_dx = dpdx(corner.ray) * frame.fine;
+    let ray_dy = dpdy(corner.ray) * frame.fine;
+    let uv_dx = dpdx(corner.uv) * frame.fine;
+    let uv_dy = dpdy(corner.uv) * frame.fine;
+
     var p: Place;
-    p.world = corner.world;
+    p.world = corner.ray + vec3f(frame.camera.xy, corner.about.w);
     p.ray = corner.ray;
     p.normal = normalize(corner.normal.xyz);
     if abs(p.normal.y) < 0.94 {
@@ -126,8 +133,8 @@ fn place_at(corner: Corner, world_dx: vec3f, world_dy: vec3f, uv_dx: vec2f, uv_d
     p.uv_dx = uv_dx;
     p.uv_dy = uv_dy;
     p.size = corner.size;
-    p.seed = corner.seed_tone_fade.x;
-    p.tone = corner.seed_tone_fade.y;
+    p.seed = corner.about.x;
+    p.tone = corner.about.y;
     p.flags = corner.kinds.y;
     p.pane = corner.kinds.z;
     p.open = corner.normal.w;
@@ -136,37 +143,46 @@ fn place_at(corner: Corner, world_dx: vec3f, world_dy: vec3f, uv_dx: vec2f, uv_d
 
     if abs(p.normal.y) >= 0.7 {
         p.at = p.world.xz;
-        p.at_dx = world_dx.xz;
-        p.at_dy = world_dy.xz;
+        p.at_dx = ray_dx.xz;
+        p.at_dy = ray_dy.xz;
     } else if has(p, FLAG_ROUND) {
         p.at = vec2f(p.uv.x + p.seed * 3.1, p.world.y);
-        p.at_dx = vec2f(uv_dx.x, world_dx.y);
-        p.at_dy = vec2f(uv_dy.x, world_dy.y);
+        p.at_dx = vec2f(uv_dx.x, ray_dx.y);
+        p.at_dy = vec2f(uv_dy.x, ray_dy.y);
     } else {
         // walls that stand one behind the other are shifted, so that they never show the same stains
         p.at = vec2f(dot(p.world, p.right) + dot(p.world, p.normal) * 3.7, p.world.y);
-        p.at_dx = vec2f(dot(world_dx, p.right), world_dx.y);
-        p.at_dy = vec2f(dot(world_dy, p.right), world_dy.y);
+        p.at_dx = vec2f(dot(ray_dx, p.right), ray_dx.y);
+        p.at_dy = vec2f(dot(ray_dy, p.right), ray_dy.y);
     }
     p.footprint = vec2f(length(vec2f(p.at_dx.x, p.at_dy.x)), length(vec2f(p.at_dx.y, p.at_dy.y))) + 1e-4;
     p.pixel = max(p.footprint.x, p.footprint.y);
     return p;
 }
 
-fn material_at(material: u32, p: Place) -> Surface {
+// Several shaders paint the city, each for a few materials: some cards take their time for all that a shader could do, whatever
+// it does for a pixel, and every card has to keep room for it.
+
+/// The ground outdoors.
+fn ground(material: u32, p: Place) -> Surface {
     switch material {
-        case M_CAST, M_BOARD, M_BOARDH, M_RIB, M_SOFFIT: { return concrete(material, p); }
-        case M_GLASS: { return window(p); }
-        case M_METAL: { return metal(p); }
         case M_ASPHALT: { return asphalt(p); }
         case M_WATER: { return water(); }
-        case M_LAMP: { return lamp_glass(p); }
         case M_SOIL: { return soil(p); }
         case M_PEBBLE: { return gravel(p); }
+        case M_LAWN: { return lawn(p); }
+        default: { return paving(p); }
+    }
+}
+
+/// Everything but concrete, glass and the ground outdoors.
+fn fitting(material: u32, p: Place) -> Surface {
+    switch material {
+        case M_METAL: { return metal(p); }
+        case M_LAMP: { return lamp_glass(p); }
         case M_GLOW: { return glowing_slats(p); }
         case M_FAR: { return skyline(p); }
         case M_SIGN: { return stenciled_number(p); }
-        case M_PAVE: { return paving(p); }
         case M_BEACON: { return beacon(p); }
         case M_WOOD: { return wooden_boards(p); }
         case M_COLOR: { return lining(p); }
@@ -174,29 +190,14 @@ fn material_at(material: u32, p: Place) -> Surface {
         case M_FLOOR: { return hall_floor(p); }
         case M_POSTER: { return framed_poster(p); }
         case M_WORDS: { return lettering(p); }
-        case M_LAWN: { return lawn(p); }
         case M_DOWNLIGHT: { return downlight(p); }
         default: { return plain_surface(vec3f(0.4)); }
     }
 }
 
-@fragment
-fn city_paint(corner: Corner) -> Paint {
-    // these must be taken where every pixel passes
-    let world_dx = dpdx(corner.world);
-    let world_dy = dpdy(corner.world);
-    let uv_dx = dpdx(corner.uv);
-    let uv_dy = dpdy(corner.uv);
-    let fade = corner.seed_tone_fade.z;
-    if fade < 1.0 && dither(corner.clip.xy, wrap(frame.number, 8.0)) >= fade {
-        discard;
-        return Paint();
-    }
-
-    let material = corner.kinds.x;
-    let p = place_at(corner, world_dx, world_dy, uv_dx, uv_dy);
-    var s = material_at(material, p);
-
+/// Adds the light indoors and that of windows nearby, and writes it all down.
+fn painted(corner: Corner, material: u32, p: Place, surface: Surface) -> Paint {
+    var s = surface;
     if has(p, FLAG_SPILL) && material < M_GLASS {
         // the light of the window next to it, if somebody is in
         let seed = p.seed / 256.0;
@@ -215,4 +216,49 @@ fn city_paint(corner: Corner) -> Paint {
         vec4f(fold(normal), s.roughness, s.kind),
         vec4f(s.glow, saturate(s.pores)),
     );
+}
+
+@fragment
+fn paint_concrete(corner: Corner) -> Paint {
+    let p = place_at(corner);
+    return painted(corner, corner.kinds.x, p, concrete(corner.kinds.x, p));
+}
+
+@fragment
+fn paint_window(corner: Corner) -> Paint {
+    let p = place_at(corner);
+    return painted(corner, M_GLASS, p, window(p));
+}
+
+@fragment
+fn paint_ground(corner: Corner) -> Paint {
+    let p = place_at(corner);
+    return painted(corner, corner.kinds.x, p, ground(corner.kinds.x, p));
+}
+
+@fragment
+fn paint_fitting(corner: Corner) -> Paint {
+    let p = place_at(corner);
+    return painted(corner, corner.kinds.x, p, fitting(corner.kinds.x, p));
+}
+
+/// Any material, on a stretch that is still appearing. The others leave out no pixel, so that a card can skip those that are
+/// hidden.
+@fragment
+fn city_paint(corner: Corner) -> Paint {
+    let material = corner.kinds.x;
+    let p = place_at(corner);
+    let fade = corner.about.z;
+    if fade < 1.0 && dither(corner.clip.xy, wrap(frame.number, 8.0)) >= fade {
+        discard;
+        return Paint();
+    }
+    var s: Surface;
+    switch material {
+        case M_CAST, M_BOARD, M_BOARDH, M_RIB, M_SOFFIT: { s = concrete(material, p); }
+        case M_GLASS: { s = window(p); }
+        case M_ASPHALT, M_WATER, M_SOIL, M_PEBBLE, M_PAVE, M_LAWN: { s = ground(material, p); }
+        default: { s = fitting(material, p); }
+    }
+    return painted(corner, material, p, s);
 }

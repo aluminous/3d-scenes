@@ -44,31 +44,35 @@ export class Life {
     this.wet = W.rain > .18; this.cold = W.snow > .1 || W.fog > .02 && W.over > .5; this.dark = E.night; this.lamps = E.lamp;
     this.crowd = (this.wet ? .55 : 1) * (1 - .55 * E.night) * (W.storm > .5 ? .6 : 1); this.gap = (30 + 46 * E.night - 9 * rush) / (this.wet ? .95 : 1); this.slip = this.wet || W.snow > .3 ? .86 : 1;
     // somewhere else altogether: start afresh, and let it run for a while unseen so that nobody is caught on a grid
-    if (this.at === null || abs(z0 - this.at) > 60) { this.R = rng(floor(z0 / 8) * 31 + 7); this.cars[1].length = this.cars[-1].length = this.folk.length = 0; this.stops.clear(); this.debt = {}; this.zebra.clear(); this.at = z0; const m = this.me, v = m && m.v0; if (m) { m.v0 = m.v = m.off = 0; m.o = this.line(m); this.folk.push(m); } this.fill(z0); for (let i = 0; i < 90; i++) this.step(.1, z0); if (m) m.v0 = m.v = v; }
-    const go = z0 - this.at; this.at = z0; for (let left = min(dt, .3), n = ceil(left / .05); n > 0; n--) this.step(left / ceil(left / .05), z0, go); if (eye) this.cam = eye(); this.show(dt, E); this.routes(t, dt, E, meshes);
+    if (this.at === null || abs(z0 - this.at) > 60) { this.R = rng(floor(z0 / 8) * 31 + 7); this.cars[1].length = this.cars[-1].length = this.folk.length = 0; this.stops.clear(); this.debt = {}; this.edge = null; this.zebra.clear(); this.at = z0; const m = this.me, v = m && m.v0; if (m) { m.v0 = m.v = m.off = 0; m.o = this.line(m); this.folk.push(m); } this.fill(z0); for (let i = 0; i < 90; i++) this.step(.1, z0); if (m) m.v0 = m.v = v; }
+    const all = min(dt, .3), n = ceil(all / .05), go = z0 - this.at; this.at = z0; for (let i = n - 1; i >= 0; i--) this.step(all / n, z0 - go * i / n); if (eye) this.cam = eye(); this.show(dt, E); this.routes(t, dt, E, meshes);
   }
 
   // ---------------------------------------------------------------- one step of the simulation
-  step(dt, z0) { this.now += dt; this.edges(z0, dt); this.feet(dt); for (const s of [1, -1]) this.wheels(dt, s); }
+  step(dt, z0) { this.now += dt; this.edges(z0); this.feet(dt); for (const s of [1, -1]) this.wheels(dt, s); }
   reach() { const f = this.few; return { car: [-220, 640 * f], bike: [-110, 230 * f], foot: [-56, 158 * (f < 1 ? .75 : 1)] }; }
   fill(z0) { const w = this.reach().foot, R = this.R, n = (w[1] - w[0]) * .17; for (const s of [1, -1]) for (let i = 0; i < n; i++) this.walker(s, R.p(.5) ? 1 : -1, z0 + R.r(...w), 1); this.edges(z0); }
   // new arrivals at both ends of the window, so that wherever the camera is there are as many as there should be
-  edges(z0, dt = 0) {
-    const w = this.reach(), R = this.R;
+  edges(z0) {
+    const w = this.reach(), R = this.R, first = this.edge == null, go = first ? 0 : z0 - this.edge, sec = first ? 0 : this.now - this.then; this.edge = z0; this.then = this.now;
     for (const s of [1, -1]) for (const k of ['car', 'bike']) {
       const Q = this.cars[s], b = k === 'bike', a = s > 0 ? z0 + w[k][0] : -z0 - w[k][1], c = s > 0 ? z0 + w[k][1] : -z0 - w[k][0], G = () => (b ? R.p(.2) ? R.r(4, 8) : 10 - 62 * Math.log(1 - R() * .97) : R.p(.36) ? R.r(12, 19) : 13 - this.gap * .92 * Math.log(1 - R() * .97));
-      // whoever leaves by one end is remembered for a while, so that the next one follows at the right distance and nobody appears in the middle
-      const key = k + s, D = this.debt[key] ||= { a: G(), b: G(), lo: null, hi: null }; let lo = 1e9, hi = -1e9; for (const g of [D.lo, D.hi]) if (g) g.p += g.v * dt;
-      for (let i = Q.length; i--;) { const v = Q[i], H = v.f.L / 2; if (!v.bike === b) continue; if (v.p < a - 14) { Q.splice(i, 1); D.lo = { p: v.p - H, v: v.v }; continue; } if (v.p > c + 14) { Q.splice(i, 1); D.hi = { p: v.p + H, v: v.v }; continue; } lo = min(lo, v.p - H); hi = max(hi, v.p + H); }
-      if (lo > hi && !D.lo && !D.hi) lo = hi = a + R() * 20 - 12; else { const l = lo, h = hi; lo = min(l, D.lo ? D.lo.p : l < 1e9 ? l : D.hi.p); hi = max(h, D.hi ? D.hi.p : h > -1e9 ? h : D.lo.p); }
-      for (let j = 0; hi + D.b < c && j < 200; j++) { const v = this.car(s, b, hi + D.b); hi = v.p + v.f.L / 2; D.b = G(); D.hi = null; } for (let j = 0; lo - D.a > a && j < 200; j++) { const v = this.car(s, b, lo - D.a, 1); lo = v.p - v.f.L / 2; D.a = G(); D.lo = null; }
+      for (let i = Q.length; i--;) if (!Q[i].bike !== b && (Q[i].p < a - 14 || Q[i].p > c + 14)) Q.splice(i, 1);
+      const key = k + s; let D = this.debt[key]; if (!D) { // a way that is still empty
+        D = this.debt[key] = { lo: c, a: G(), b: G() }; const from = a + R() * 20 - 12; let hi = from; while (hi + D.b < c) { const v = this.car(s, b, hi + D.b), H = v.f.L / 2; D.lo = min(D.lo, v.p - H); D.b = G(); hi = v.p + H; }
+        D.b -= c - hi; if (from - D.a > a) { const v = this.car(s, b, from - D.a, 1); D.lo = v.p - v.f.L / 2; D.a = G(); } continue;
+      }
+      // lo is where the last one ends. If the window has left it behind, it comes back in thought, faster than anybody, so that the next one follows at the right distance and nobody appears in the middle
+      D.lo += 15 * sec; let hi = -1e9; for (const v of Q) if (!v.bike !== b) { D.lo = min(D.lo, v.p - v.f.L / 2); hi = max(hi, v.p + v.f.L / 2); } D.lo = max(D.lo, a - 20); hi = max(hi, D.lo);
+      // whoever flies faster than the traffic, with all its stops, finds new ones ahead. These are slower, or they would soon be gone again
+      const gain = s * go - (b ? 5.2 : 9.2) * this.slip * sec; if (gain > 0) { D.b = max(0, D.b - gain); if (D.b === 0 && hi + 12 < c) { const v = this.car(s, b, c); v.v0 = min(v.v0, (s * go / sec - .5) / this.slip); D.b = v.f.L + G(); } }
+      while (D.lo - D.a > a) { const v = this.car(s, b, D.lo - D.a, 1); D.lo = v.p - v.f.L / 2; D.a = G(); }
     }
     // people: a steady field of them walks past either end of the window
     const F = this.folk, [a, c] = w.foot; for (let i = F.length; i--;) { const f = F[i].lead || F[i], q = f.z - z0; if (q < a - 6 || q > c + 6 || f.gone && f.shown <= .02) F.splice(i, 1); }
-    if (this.edge != null && abs(z0 - this.edge) < 30) for (const s of [1, -1]) for (const d of [1, -1]) for (const e of [0, 1]) { const rel = (e ? 1 : -1) * (z0 - this.edge - d * 1.3 * (this.now - this.then)), key = 'f' + s + d + e, D = this.debt[key] ||= { q: 0, n: R() }; D.q += max(0, rel) * .085; for (let k = 0; D.q > D.n && k < 40; k++) { D.q -= D.n; D.n = -Math.log(1 - R() * .97); this.walker(s, d, z0 + (e ? c : a) + R.r(-.5, .5), 0); } }
-    this.edge = z0; this.then = this.now;
-    // some of those at the bus stops are waiting for the bus
-    for (let i = floor((z0 + a) / L); i <= (z0 + c) / L; i++) for (const S of [1, -1]) { const z = busStop(i, S), key = i * 2 + (S > 0 ? 1 : 0); if (z === null || z < z0 + a || z > z0 + c) { this.stops.delete(key); continue; } if (this.stops.has(key)) continue; this.stops.set(key, z); const n = R.i(1, 4); for (let k = 0; k < n; k++) { const f = this.walker(S, 1, z, 2), q = this.slot(key, k); f.shown = 1; f.slot = k; f.o = q[0]; f.z = q[1]; f.mix = 1; f.v = 0; this.queue(f, key); f.yaw = f.face; f.th *= .8; } }
+    if (sec > 0) for (const s of [1, -1]) for (const d of [1, -1]) for (const e of [0, 1]) { const over = v => max(0, (e ? 1 : -1) * (go - d * v * sec)), key = 'f' + s + d + e, D = this.debt[key] ||= { q: 0, n: R() }; D.q += (over(1) + over(1.3) + over(1.6)) / 3 * .085; for (let k = 0; D.q > D.n && k < 40; k++) { D.q -= D.n; D.n = -Math.log(1 - R() * .97); this.walker(s, d, z0 + (e ? c : a) + R.r(-.5, .5), 0); } }
+    // some of those at the bus stops are waiting for the bus. A stop is kept until it is 6 m outside, like people: if the camera sways, it would otherwise be found again and again, each time with new ones
+    for (let i = floor((z0 + a - 6) / L); i <= (z0 + c + 6) / L; i++) for (const S of [1, -1]) { const z = busStop(i, S), key = i * 2 + (S > 0 ? 1 : 0); if (z === null || z < z0 + a - 6 || z > z0 + c + 6) { this.stops.delete(key); continue; } if (this.stops.has(key) || z < z0 + a || z > z0 + c) continue; this.stops.set(key, z); const n = R.i(1, 4); for (let k = 0; k < n; k++) { const f = this.walker(S, 1, z, 2), q = this.slot(key, k); f.shown = 1; f.slot = k; f.o = q[0]; f.z = q[1]; f.mix = 1; f.v = 0; this.queue(f, key); f.yaw = f.face; f.th *= .8; } }
   }
 
   // the k-th place at a bus stop: a line along the kerb, back from where the front door will be
@@ -121,8 +125,8 @@ export class Life {
   bus(v, s, dt) {
     const front = v.p, H = v.f.L / 2; if (v.state === 'run') {
       if (v.next == null) { for (let i = floor(s * v.p / L), k = 0; k < 3; k++, i += s) { const z = busStop(i, -s); if (z === null) continue; const p = s * z - 1.4; if (p - front > 34 && p - front < 120 && p !== v.done) { if (this.cars[s].some(u => u !== v && u.f.bus && u.next === p && (u.state !== 'run' || u.p > v.p))) { v.done = p; continue; } v.next = p; break; } } if (v.next == null) return 1e9; }
-      const e = v.next - front; v.sig = e < 50 ? 4 : 0; if (e < 36) { // over the cycle track only when nobody is on it
-        if (this.cars[s].some(u => u.bike && u.p > v.p - H - 2.4 - u.v * 1.7 && u.p < v.p + H + 3 + max(0, v.v - u.v) * 2)) return max(0, e - 26); v.state = 'in'; v.from = v.o; v.eo = max(e, 12); } return e < 70 ? e : 1e9;
+      const e = v.next - front; v.sig = e < 50 ? 4 : 0; if (e < 36) { // over the cycle track only when nobody is on it. One that stands next to its tail does not count: it may be waiting for people at a crossing, and they for this bus to leave the stripes
+        if (this.cars[s].some(u => u.bike && u.p > v.p - H - (u.v < .1 ? -2 : 2.4 + u.v * 1.7) && u.p < v.p + H + 3 + max(0, v.v - u.v) * 2)) return max(0, e - 26); v.state = 'in'; v.from = v.o; v.eo = max(e, 12); } return e < 70 ? e : 1e9;
     }
     if (v.state === 'in') { const e = v.next - front; v.oT = lerp(v.from, BAY, ease(v.eo, min(5.5, v.eo * .3), e)); v.sig = 4; if (v.v < .12 && e < .8) { v.state = 'stand'; v.sig = 0; v.off = this.R.i(0, 3); v.top = v.w = 5.4 + 1.25 * v.off + 2.5 * v.seed; v.due = v.top - 1.8; } return e; }
     if (v.state === 'stand') {
@@ -166,11 +170,11 @@ export class Life {
         if (s < best) { best = s; f.aim = c; f.wish = k; } } }
   }
   // may one step out? Only if everything on wheels is far off, has stopped, or is nearly there
-  clear(n) { const zc = crossAt(n); for (const s of [1, -1]) for (const v of this.cars[s]) { if (v.state !== 'run' && v.f.bus && v.v < .1) continue; const d = s * zc - HALF - (v.p + v.f.L / 2); if (d > 60 || d < -2 * HALF - v.f.L - .5) continue; if (d < 0 ? true : v.v > .9 && d / v.v < (v.held === n ? 1.6 : 5.2)) return false; } return true; }
+  clear(n) { const zc = crossAt(n); for (const s of [1, -1]) for (const v of this.cars[s]) { const d = s * zc - HALF - (v.p + v.f.L / 2); if (d > 60 || d < -2 * HALF - v.f.L - .5) continue; if (d < 0 ? true : v.v > .9 && d / v.v < (v.held === n ? 1.6 : 5.2)) return false; } return true; }
   feet(dt) {
     const F = this.folk, R = this.R, me = this.me; F.sort((a, b) => a.z - b.z);
     for (let i = 0; i < F.length; i++) {
-      const f = F[i]; if (f.lead) continue; const by = me && f.z > me.z - 9 && f.z < me.z + 60; f.shown += clamp((f.gone ? 0 : by ? f.shown > .5 ? 1 : 0 : f.th < this.crowd * (f.st === 'queue' ? 1.2 : 1) ? 1 : 0) - f.shown, -2.2 * dt, 2.2 * dt); f.w += dt; if ((f.st === 'walk' && f.mix < .1 || f.open < 1) && !f.me) this.umbrella(f, dt); let to = null, v = f.v0, face = null, look = 0, narrow = false, free = false; f.mid = this.mid(f); f.rel = (f.o - f.mid) * (f.g ? 1 : f.side); if (f.st !== 'walk') f.aim = undefined;
+      const f = F[i]; if (f.lead) continue; const by = me && f.z > me.z - 9 && f.z < me.z + 60 && !(f.st === 'go' && f.then === 'walk'); f.shown += clamp((f.gone ? 0 : by ? f.shown > .5 ? 1 : 0 : f.th < this.crowd * (f.st === 'queue' || f.bus ? 1.2 : 1) ? 1 : 0) - f.shown, -2.2 * dt, 2.2 * dt); f.w += dt; if ((f.st === 'walk' && f.mix < .1 || f.open < 1) && !f.me) this.umbrella(f, dt); let to = null, v = f.v0, face = null, look = 0, narrow = false, free = false; f.mid = this.mid(f); f.rel = (f.o - f.mid) * (f.g ? 1 : f.side); if (f.st !== 'walk') f.aim = undefined;
       if (f.st === 'walk') {
         if (f.g && place(floor((f.z + f.d * 9) / L)) !== 'garden') { f.d = -f.d; f.side = -f.side; }
         // the way they will be going in a couple of steps. However they dodge, they stay on the footway, both of them if they are two
@@ -196,7 +200,7 @@ export class Life {
           if (abs(ahead) < .6 && miss < need - .1) off += way * (need - .1 - miss) * 1.1; if (ahead < .05 || ahead > 6 || miss > need) continue;
           if (f.v - gv < .04 && f.v0 - gv < .1) continue; if (ahead > 4.2 && gv > -.3) continue; off += way * (need + .04 - miss) * (1 - ahead / 6.4) * 1.5; if (ahead < 1.0 && miss < need - .32) v = min(v, max(.32, gv));
         }
-        to[0] += off * l * .3;
+        to[0] += clamp(off * .3, -.9, .9) * l; // never so far that they turn back, or two pairs could face each other for ever where the one wants to step up to the kerb and the other stands
       }
       if (f.mate) f.file = clamp((f.file || 0) + ((f.st === 'walk' ? f.wish : 0) || narrow ? dt * 1.1 : -dt * .45), 0, 1);
       f.off += (clamp(off, -1.3, 1.3) - f.off) * min(1, dt * 2.4); f.v += clamp(v - f.v, -2.6 * dt, 1.5 * dt);

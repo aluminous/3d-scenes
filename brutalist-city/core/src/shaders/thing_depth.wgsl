@@ -10,7 +10,7 @@ struct ThingDepth {
 fn thing_depth_vertex(c: Corner) -> ThingDepth {
     let place = view * vec4f(place_thing(c).position, 1.0);
     if c.what.x != M_LEAF || c.uv_size.z < 0.0 {
-        return ThingDepth(place, c.uv_size.xy, -1);
+        return ThingDepth(place, vec2f(0.0), -1);
     }
     let sheet = i32(wrap(c.uv_size.z, 16.0) + 0.5);
     return ThingDepth(place, mirrored(c.uv_size.xy, sheet, c.what.y), sheet);
@@ -18,6 +18,7 @@ fn thing_depth_vertex(c: Corner) -> ThingDepth {
 
 @fragment
 fn thing_depth_paint(in: ThingDepth) {
+    // solid faces have to read, too, as every pixel must pass here. All of theirs read the same texel, which costs next to nothing
     let covered = textureSample(leaves, cut_out, in.uv, max(in.sheet, 0)).a;
     if in.sheet >= 0 && covered < 0.45 {
         discard;

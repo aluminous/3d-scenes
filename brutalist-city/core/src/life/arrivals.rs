@@ -22,6 +22,10 @@ impl Reach {
     }
 }
 
+/// People and bus stops are kept until they are this far outside: if the camera sways, a stop at the end of the window
+/// would otherwise be found again and again, each time with new people.
+pub(super) const MARGIN: f64 = 6.;
+
 /// What has to be kept in mind to go on with the arrivals.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Arrivals {
@@ -35,25 +39,13 @@ pub(super) struct Arrivals {
 /// The vehicles that follow each other on one way.
 #[derive(Clone, Copy, Debug)]
 struct Row {
-    rear: End,
-    front: End,
-}
-
-/// One end of such a row.
-#[derive(Clone, Copy, Debug)]
-struct End {
-    /// The distance to the next one that comes.
-    gap: f64,
-    /// Whoever has just left the window here goes on in thought, so that the next one follows at the right distance and
-    /// nobody appears in the middle.
-    ghost: Option<Ghost>,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Ghost {
-    /// Its end on the side of the window.
-    along: f64,
-    speed: f64,
+    /// Where the last one ends. If the window has left it behind, it comes back in thought, so that the next one follows
+    /// at the right distance and nobody appears in the middle.
+    rear: f64,
+    /// The distance that the next one keeps that comes from behind.
+    behind: f64,
+    /// How many more meters the camera has to gain on the traffic until it finds the next one ahead.
+    ahead: f64,
 }
 
 /// Where people come from: the side of the street, the way they go, and the end of the window.
@@ -91,111 +83,116 @@ impl Life {
                 self.passer_by(side, way, at, 1.);
             }
         }
-        self.arrive(z, 0.);
+        self.arrive(z);
     }
 
     /// One step of all who come and go. `z`: where the camera is.
-    pub(super) fn arrive(&mut self, z: f64, dt: f64) {
+    pub(super) fn arrive(&mut self, z: f64) {
+        let (last_z, then) = self.arrivals.last.replace((z, self.now)).unwrap_or((z, self.now));
+        let (meters, seconds) = (z - last_z, self.now - then);
         for road in 0..BOTH.len() {
             for is_bike in [false, true] {
-                self.vehicles_arrive(road, is_bike, z, dt);
+                self.vehicles_arrive(road, is_bike, z, meters, seconds);
             }
         }
         let [from, to] = self.reach.people.map(|v| z + v);
         let viewer = self.viewer;
-        let leaves = |w: &Walker| w.z < from - 6. || w.z > to + 6. || w.is_gone() && w.shown <= 0.02;
+        let leaves = |w: &Walker| w.z < from - MARGIN || w.z > to + MARGIN || w.is_gone() && w.shown <= 0.02;
         self.crowd.remove(|id, w| viewer != Some(id) && leaves(w));
-        self.people_arrive(z);
+        if seconds > 0. {
+            self.people_arrive(z, meters, seconds);
+        }
         self.tend_stops(from, to);
         self.forget_turns(z);
     }
 
-    fn vehicles_arrive(&mut self, road: usize, is_bike: bool, z: f64, dt: f64) {
+    /// Vehicles come and go at both ends of the window, which has moved by so many `meters` in so many `seconds`.
+    fn vehicles_arrive(&mut self, road: usize, is_bike: bool, z: f64, meters: f64, seconds: f64) {
+        let way = BOTH[road];
         let [back, ahead] = if is_bike { self.reach.bikes } else { self.reach.cars };
-        let [from, to] = if BOTH[road] > 0. { [z + back, z + ahead] } else { [-z - ahead, -z - back] };
-        let mut row = match self.arrivals.rows[road][usize::from(is_bike)] {
-            Some(row) => row,
-            None => Row { rear: self.new_end(is_bike), front: self.new_end(is_bike) },
+        let [from, to] = if way > 0. { [z + back, z + ahead] } else { [-z - ahead, -z - back] };
+        let stays = |car: &Car| car.along >= from - 14. && car.along <= to + 14.;
+        self.roads[road].retain(|car| car.is_bike() != is_bike || stays(car));
+        let Some(mut row) = self.arrivals.rows[road][usize::from(is_bike)] else {
+            return self.line_up(road, is_bike, [from, to]);
         };
-        for ghost in [&mut row.rear.ghost, &mut row.front.ghost].into_iter().flatten() {
-            ghost.along += ghost.speed * dt;
+        let cars = || self.roads[road].iter().filter(|car| car.is_bike() == is_bike);
+        // 15 m/s: faster than anybody
+        row.rear = cars().map(Car::rear).fold(row.rear + 15. * seconds, f64::min).max(from - 20.);
+        let front = cars().map(Car::front).fold(row.rear, f64::max);
+
+        // the speed of the traffic as a whole, with all its stops
+        let usual = if is_bike { 5.2 } else { 9.2 } * self.day.grip;
+        let gained = way * meters - usual * seconds;
+        if gained > 0. {
+            row.ahead = (row.ahead - gained).max(0.);
+            if row.ahead == 0. && front + 12. < to {
+                let mut car = self.new_vehicle(road, is_bike, to, 0.5);
+                // slower than the camera, or it would soon be gone again
+                car.cruise = car.cruise.min((way * meters / seconds - 0.5) / self.day.grip);
+                self.roads[road].push(car);
+                row.ahead = car.model.length + self.new_gap(is_bike);
+            }
         }
-        self.vehicles_leave(road, is_bike, [from, to], &mut row);
-        let [mut rear, mut front] = self.span(road, is_bike, &row).unwrap_or_else(|| {
-            let start = from + self.rng.unit() * 20. - 12.;
-            [start; 2]
-        });
-        while front + row.front.gap < to {
-            front = self.add_vehicle(road, is_bike, front + row.front.gap, 0.5).front();
-            row.front = self.new_end(is_bike);
-        }
-        while rear - row.rear.gap > from {
-            rear = self.add_vehicle(road, is_bike, rear - row.rear.gap, -0.5).rear();
-            row.rear = self.new_end(is_bike);
+        while row.rear - row.behind > from {
+            let car = self.new_vehicle(road, is_bike, row.rear - row.behind, -0.5);
+            self.roads[road].push(car);
+            row.rear = car.rear();
+            row.behind = self.new_gap(is_bike);
         }
         self.arrivals.rows[road][usize::from(is_bike)] = Some(row);
     }
 
-    fn vehicles_leave(&mut self, road: usize, is_bike: bool, [from, to]: [f64; 2], row: &mut Row) {
-        let cars = &mut self.roads[road];
-        for i in (0..cars.len()).rev() {
-            let car = &cars[i];
-            let (end, along) = if car.along < from - 14. {
-                (&mut row.rear, car.rear())
-            } else if car.along > to + 14. {
-                (&mut row.front, car.front())
-            } else {
-                continue;
-            };
-            if car.is_bike() == is_bike {
-                end.ghost = Some(Ghost { along, speed: car.speed });
-                cars.remove(i);
-            }
+    /// Vehicles for a way that is still empty.
+    fn line_up(&mut self, road: usize, is_bike: bool, [from, to]: [f64; 2]) {
+        let mut row = Row { rear: to, behind: self.new_gap(is_bike), ahead: self.new_gap(is_bike) };
+        let start = from + self.rng.unit() * 20. - 12.;
+        let mut front = start;
+        while front + row.ahead < to {
+            let car = self.new_vehicle(road, is_bike, front + row.ahead, 0.5);
+            self.roads[road].push(car);
+            row.rear = row.rear.min(car.rear());
+            front = car.front();
+            row.ahead = self.new_gap(is_bike);
         }
-    }
-
-    /// Where a row begins and ends, together with those who have just left it. None if nobody is there at all.
-    fn span(&self, road: usize, is_bike: bool, row: &Row) -> Option<[f64; 2]> {
-        let cars = || self.roads[road].iter().filter(|car| car.is_bike() == is_bike);
-        let [rear, front] = [row.rear, row.front].map(|end| end.ghost.map(|ghost| ghost.along));
-        Some([
-            cars().map(Car::rear).chain(rear).reduce(f64::min).or(front)?,
-            cars().map(Car::front).chain(front).reduce(f64::max).or(rear)?,
-        ])
+        row.ahead -= to - front;
+        if start - row.behind > from {
+            let car = self.new_vehicle(road, is_bike, start - row.behind, -0.5);
+            self.roads[road].push(car);
+            row.rear = car.rear();
+            row.behind = self.new_gap(is_bike);
+        }
+        self.arrivals.rows[road][usize::from(is_bike)] = Some(row);
     }
 
     /// A new one next to `end`. `middle`: 0.5 if that is its rear, -0.5 if it is its front.
-    fn add_vehicle(&mut self, road: usize, is_bike: bool, end: f64, middle: f64) -> Car {
+    fn new_vehicle(&mut self, road: usize, is_bike: bool, end: f64, middle: f64) -> Car {
         let model = if is_bike { &BIKE } else { any_vehicle(self.rng.unit(), &FLEET) };
-        let car = Car::new(&mut self.rng, BOTH[road], model, end + model.length * middle);
-        self.roads[road].push(car);
-        car
+        Car::new(&mut self.rng, BOTH[road], model, end + model.length * middle)
     }
 
     /// Some follow each other closely, others are far apart.
-    fn new_end(&mut self, is_bike: bool) -> End {
+    fn new_gap(&mut self, is_bike: bool) -> f64 {
         let rng = &mut self.rng;
-        let gap = match is_bike {
+        match is_bike {
             true if rng.chance(0.2) => rng.range(4., 8.),
             true => 10. + 62. * rarely_much(rng),
             false if rng.chance(0.36) => rng.range(12., 19.),
             false => 13. + self.day.gap * 0.92 * rarely_much(rng),
-        };
-        End { gap, ghost: None }
+        }
     }
 
-    /// A steady field of people walks past either end of the window.
-    fn people_arrive(&mut self, z: f64) {
-        let last = self.arrivals.last.replace((z, self.now));
-        let Some((last_z, then)) = last.filter(|(last_z, _)| (z - last_z).abs() < 30.) else { return };
+    /// A steady field of people walks past either end of the window, which has moved by so many `meters` in so many
+    /// `seconds`.
+    fn people_arrive(&mut self, z: f64, meters: f64, seconds: f64) {
         for (i, [side, way, end]) in GATES.into_iter().enumerate() {
             let mut due = match self.arrivals.due[i] {
                 Some(due) => due,
                 None => Due { so_far: 0., enough: self.rng.unit() },
             };
-            // how far the end of the window has moved over the field that comes towards it
-            let covered = end * (z - last_z - way * 1.3 * (self.now - then));
-            due.so_far += covered.max(0.) * 0.085;
+            // how far the end of the window has moved over those who come towards it. Some are slow and some are fast
+            let covered = |pace: f64| (end * (meters - way * pace * seconds)).max(0.);
+            due.so_far += (covered(1.) + covered(1.3) + covered(1.6)) / 3. * 0.085;
             while due.so_far > due.enough {
                 due = Due { so_far: due.so_far - due.enough, enough: rarely_much(&mut self.rng) };
                 let edge = self.reach.people[usize::from(end > 0.)];

@@ -198,12 +198,12 @@ float dash(float y,float p,float l){return smoothstep(-px,px,l*.5-abs(fract(y/p)
 float band(float d,float w){return (1.-smoothstep(w-px*.5,w+px*.5,abs(d)))*min(1.,w*2./px);}
 float letter(vec2 q,float id,vec2 x,vec2 y){if(any(lessThan(q,vec2(.02)))||any(greaterThan(q,vec2(.98))))return 0.;return textureGrad(uGlyph,vec2((id+q.x)/37.,1.-q.y),x*vec2(1./37.,-1.),y*vec2(1./37.,-1.)).r;}
 // a crack in a road, gentler than those in a wall: at most one to a cell, along y. Metres from it, and how far it has opened
-vec2 split(vec2 p,vec2 cell,float s,float odds){vec2 i=floor(p/cell);vec4 h=wn(i+s),k=wn(i+s+vec2(57.,23.));if(h.w>odds)return vec2(9.,0.);vec2 o=p-(i+.5+(h.xy-.5)*vec2(.45,.2))*cell;float R=cell.y*(.16+.24*k.x),t=o.y/R;
- o.x+=(vn(vec2(o.y/2.7+h.x*97.,k.y*97.)).x-.5)*.62+(vn(vec2(o.y/.62+h.y*97.,k.z*97.)).y-.5)*.13+(vn(vec2(o.y/.11,k.w*97.)).z-.5)*.022+o.y*(h.z-.5)*.24;return vec2(abs(o.x),sat(1.-t*t));}
+vec2 split(vec2 p,vec2 cell,float s,float odds){vec2 i=floor(p/cell);vec4 h=wn(i+s),k=wn(i+s+vec2(57.,23.));if(h.w>odds)return vec2(9.,0.);vec2 o=p-(i+.5+(h.xy-.5)*vec2(.45,.2))*cell;float R=cell.y*(.16+.24*k.x),t=o.y/R;if(abs(t)>=1.)return vec2(9.,0.);
+ o.x+=(vn(vec2(o.y/2.7+h.x*97.,k.y*97.)).x-.5)*.62+(vn(vec2(o.y/.62+h.y*97.,k.z*97.)).y-.5)*.13+(vn(vec2(o.y/.11,k.w*97.)).z-.5)*.022+o.y*(h.z-.5)*.24;return vec2(abs(o.x),1.-t*t);}
 // parking bays are laid in setts, with a paler course between one car and the next and oil where the engines stand
 vec3 setts(vec2 q,float x,vec4 g,vec4 M){
  vec2 c=vec2(.10,.15),r=vec2(x-5.50,q.y);r.y+=mod(floor(r.x/c.x),2.)*.075;vec2 i=floor(r/c);r-=i*c;float sd=q.x<0.?90.:0.;vec4 h=wn(i+vec2(sd,11.)),n=vf(q/.045,.045,px);vec2 e=min(r,c-r);float md=min(e.x,e.y),ks=fk(.11,px),j=(1.-smoothstep(.0035,.0075+px*.8,md))*min(1.,.020/px);
- vec3 al=mix(vec3(.142,.140,.138),vec3(.225,.205,.185),mix(.45,h.x,ks))*(1.+(h.y-.5)*.36*ks)*(.86+.28*n.x);float by=(fract(q.y/6.+.5)-.5)*6.,pale=mix(band(by,.075),step(mod(i.y,40.),.5),ks);al=mix(al,vec3(.460,.445,.405)*(.84+.32*h.y),pale*.92);
+ vec3 al=mix(vec3(.142,.140,.138),vec3(.225,.205,.185),mix(.45,h.x,ks))*(1.+(h.y-.5)*.36*ks)*(.86+.28*n.x);float by=(fract(q.y/6.+.5)-.5)*6.,pale=mix(band(by,.075),step(mod(i.y+.5,40.),1.),ks);al=mix(al,vec3(.460,.445,.405)*(.84+.32*h.y),pale*.92);
  al*=(.80+.40*M.x)*(.70+.60*g.r);al=mix(al,mix(vec3(.050,.046,.038),vec3(.052,.066,.026),smoothstep(.45,.7,M.w)),j*.85);
  vec4 hb=wn(vec2(floor(q.y/6.),sd+3.));vec2 o=vec2(x-6.76,(fract(q.y/6.)-.5)*6.)-(hb.xy-.5)*vec2(.5,2.6);float oil=exp(-dot(o,o)/(.05+.20*hb.z))*step(.30,hb.w)*smoothstep(.15,.70,g.r+(n.y-.5)*.3)+.35*exp(-pow2((abs(x-6.76)-.66)/.12))*(.4+M.y);al*=1.-.55*min(oil,1.);
  G+=(n.xy-.5)*.10+(h.zw-.5)*.10*ks-(e.x<e.y?vec2(r.x<c.x*.5?-1.:1.,0.):vec2(0.,r.y<c.y*.5?-1.:1.))*(1.-smoothstep(.003,.015+px,md))*.55*ks;C*=1.-.45*j;Ro=.68+.12*h.z-.18*min(oil,1.);return al;}
@@ -430,7 +430,7 @@ void main(){
  F=vec2(length(vec2(Wx.x,Wy.x)),length(vec2(Wx.y,Wy.y)))+1e-4;px=max(F.x,F.y);
  vec3 al=vec3(.4),em=vec3(0),Nn=N;float ft=0.;bool plain=true;
  if(m<=4){al=concrete(m,uv,UX,UY,sz);}
- else if(m==15){al=concrete(1,uv*sz,UX*sz,UY*sz,vec2(-40.));float a=mod(S,89.)+10.;float d=uv.x<.5?floor(a/10.):mod(a,10.);vec2 q=vec2(fract(uv.x*2.)*.1+d*.1,1.-uv.y);float k=textureGrad(uDigits,q,UX*vec2(.2,-1.),UY*vec2(.2,-1.)).r;
+ else if(m==15){al=concrete(1,uv*sz,UX*sz,UY*sz,vec2(-40.));float a=mod(S,89.)+10.,t=floor(a/10.+.05);float d=uv.x<.5?t:a-t*10.;vec2 q=vec2(fract(uv.x*2.)*.1+d*.1,1.-uv.y);float k=textureGrad(uDigits,q,UX*vec2(.2,-1.),UY*vec2(.2,-1.)).r;
   vec4 g=textureGrad(uGrunge,W/3.+.4,Wx/3.,Wy/3.);k*=smoothstep(.30,.46,g.r+.25*(g.g-.5))*(1.-.8*smoothstep(.3,.7,g.b));float c=mod(S,4.);al=mix(al,(c<2.?vec3(.55,.07,.03):c<3.?vec3(.72,.72,.68):vec3(.05))*(.65+.6*g.r),k*.88);}
  else if(m==5){plain=false;ft=window_(uv,sz,al,em,Nn)?0.:1.;}
  else if(m==6){vec4 n=vn(W/.35+S),g=textureGrad(uGrunge,W/1.2,Wx/1.2,Wy/1.2);float r=smoothstep(.52,.72,n.x*.6+g.r*.5)*fk(.3,px);al=mix(vec3(.030,.031,.034),vec3(.115,.055,.028)*(.6+.8*g.r),r*.7);Ro=mix(.42,.85,r);}

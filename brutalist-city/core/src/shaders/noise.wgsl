@@ -8,19 +8,24 @@ fn noise(p: vec2f) -> vec4f {
     return textureSampleLevel(white_noise, repeating, (cell + t + 0.5) / 512.0, 0.0);
 }
 
-/// Four random values that belong to a cell.
+/// Four random values that belong to a cell, whose numbers have to be whole.
 fn random(cell: vec2f) -> vec4f {
-    return textureSampleLevel(white_noise, repeating, (cell + 0.5) / 512.0, 0.0);
+    return textureLoad(white_noise, vec2i(cell) & vec2i(511), 0);
 }
 
-/// How much of a detail of this size to show when a pixel covers `pixel` meters: it fades before it can shimmer.
+/// How much of a detail of this size to show when a pixel covers `pixel` meters: it fades before it can shimmer, and is gone once
+/// a pixel is 0.8 times as large.
 fn detail(size: f32, pixel: f32) -> f32 {
     return saturate(1.6 - 2.0 * pixel / size);
 }
 
 /// `noise`, fading to its average as a pixel grows towards the size of a cell.
 fn fading_noise(p: vec2f, size: f32, pixel: f32) -> vec4f {
-    return mix(vec4f(0.5), noise(p), detail(size, pixel));
+    let shown = detail(size, pixel);
+    if shown <= 0.0 {
+        return vec4f(0.5);
+    }
+    return mix(vec4f(0.5), noise(p), shown);
 }
 
 /// Soft noise that comes round after n cells along y.

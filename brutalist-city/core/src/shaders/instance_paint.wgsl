@@ -41,12 +41,13 @@ fn light_indoors(s: ptr<function, Surface>, sky: f32, lamps: f32) {
     }
 }
 
-/// Writes it all down. `now` and `before`: where the same point is on the screen, and where it was a frame ago.
-fn paint(s: Surface, open: f32, now: vec3f, before: vec3f) -> MovingPaint {
+/// Writes it all down. `before`: where on the screen this point was a frame ago, still to be divided by z.
+fn paint(s: Surface, open: f32, pixel: vec2f, before: vec3f) -> MovingPaint {
+    let now = (pixel + frame.jitter) / frame.size;
     return MovingPaint(
         vec4f(sqrt(saturate(s.color)), saturate(open)),
         vec4f(fold(s.normal), s.roughness, s.kind),
         vec4f(s.glow, saturate(s.pores)),
-        (now.xy / now.z - before.xy / before.z) * 0.5,
+        now - (before.xy / before.z * 0.5 + 0.5),
     );
 }

@@ -62,13 +62,6 @@ pub(super) struct Stay {
     leaving: i32,
 }
 
-impl Car {
-    /// Whether this is a bus that stands at its stop.
-    pub fn is_at_stop(&self) -> bool {
-        self.service.stage != Stage::Running && self.speed < 0.1
-    }
-}
-
 impl Life {
     /// One step of a bus on its line. `i`: its place among those that go the same way. Returns the way left to where
     /// it has to stop.
@@ -176,7 +169,9 @@ impl Car {
         self.service.signal = if left < 50. { lights::RIGHT } else { 0 };
         if left < 36. {
             let is_beside = |u: &Car| {
-                let behind = 2.4 + u.speed * 1.7;
+                // One that stands next to its tail does not count. It may be waiting for people at a crossing, and they
+                // for this bus to leave the stripes.
+                let behind = if u.speed < 0.1 { -2. } else { 2.4 + u.speed * 1.7 };
                 let ahead = 3. + (self.speed - u.speed).max(0.) * 2.;
                 u.is_bike() && u.along > self.rear() - behind && u.along < self.front() + ahead
             };

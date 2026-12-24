@@ -114,7 +114,8 @@ fn stenciled_number(p: Place) -> Surface {
     var s = concrete(M_BOARD, wall);
 
     let number = wrap(p.seed, 89.0) + 10.0;
-    let figure = select(wrap(number, 10.0), floor(number / 10.0), p.uv.x < 0.5);
+    let tens = floor(number / 10.0 + 0.05); // a card may divide 20 by 10 and get a little less than 2
+    let figure = select(number - tens * 10.0, tens, p.uv.x < 0.5);
     let place = vec2f(fract(p.uv.x * 2.0) * 0.1 + figure * 0.1, 1.0 - p.uv.y);
     let scale = vec2f(0.2, -1.0);
     let sprayed = textureSampleGrad(digits, cut_out, place, p.uv_dx * scale, p.uv_dy * scale).r;

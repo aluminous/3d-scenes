@@ -32,12 +32,11 @@ struct Thing {
     @location(1) model: vec3f,          // where it lies on the model
     @location(2) normal: vec4f,         // and how open to the sky the place is
     @location(3) uv: vec2f,
-    @location(4) now: vec3f,            // on the screen in this frame, still to be divided by z
-    @location(5) before: vec3f,         // and in the one before
-    @location(6) @interpolate(flat, either) what: vec2u,    // material and part
-    @location(7) @interpolate(flat, either) size: vec2f,
-    @location(8) @interpolate(flat, either) light: vec3f,   // light indoors from sky (-1 outdoors) and lamps, share shown
-    @location(9) @interpolate(flat, either) about: vec3f,   // seed, distance from the camera, lights
+    @location(4) before: vec3f,         // where on the screen it was a frame ago, still to be divided by z
+    @location(5) @interpolate(flat, either) what: vec2u,    // material and part
+    @location(6) @interpolate(flat, either) size: vec2f,
+    @location(7) @interpolate(flat, either) light: vec3f,   // light indoors from sky (-1 outdoors) and lamps, share shown
+    @location(8) @interpolate(flat, either) about: vec3f,   // seed, distance from the camera, lights
 }
 
 /// Where a pixel lies on a thing, and what is known about that thing.
@@ -72,7 +71,6 @@ fn thing_vertex(c: Corner) -> Thing {
     out.model = c.position;
     out.normal = vec4f(at.normal, c.normal.w);
     out.uv = c.uv_size.xy;
-    out.now = (frame.steady_view * vec4f(p, 1.0)).xyw;
     out.before = (frame.last_view * vec4f(p_before, 1.0)).xyw;
     out.what = c.what.xy;
     out.size = c.uv_size.zw;
@@ -101,9 +99,10 @@ fn spot_at(in: Thing, uv_dx: vec2f, uv_dy: vec2f) -> Spot {
 
 @fragment
 fn thing_paint(in: Thing) -> MovingPaint {
-    let p = spot_at(in, dpdx(in.uv), dpdy(in.uv));
+    let p = spot_at(in, dpdx(in.uv) * frame.fine, dpdy(in.uv) * frame.fine);
     if dissolved(in.pixel.xy, in.light.z) {
         discard;
+        return MovingPaint();
     }
     let open = in.normal.w;
     var s = Surface(vec3f(0.4), vec3f(0.0), normalize(in.normal.xyz), 0.8, PLAIN, open);
@@ -138,5 +137,5 @@ fn thing_paint(in: Thing) -> MovingPaint {
         default: {}
     }
     light_indoors(&s, in.light.x, in.light.y);
-    return paint(s, open, in.now, in.before);
+    return paint(s, open, in.pixel.xy, in.before);
 }

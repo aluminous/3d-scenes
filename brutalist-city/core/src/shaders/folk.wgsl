@@ -20,11 +20,10 @@ struct Folk {
     @location(1) model: vec3f,          // where it lies on the figure at rest
     @location(2) normal: vec4f,         // and how open to the sky the place is
     @location(3) uv: vec3f,             // and meters past the seam of the sleeve
-    @location(4) now: vec3f,            // on the screen in this frame, still to be divided by z
-    @location(5) before: vec3f,         // and in the one before
-    @location(6) @interpolate(flat, either) what: vec3u,    // part, style, tag
-    @location(7) @interpolate(flat, either) light: vec3f,   // light indoors from sky (-1 outdoors) and lamps, share shown
-    @location(8) @interpolate(flat, either) about: vec4f,   // seed, size, own clock, how far the head is turned
+    @location(4) before: vec3f,         // where on the screen it was a frame ago, still to be divided by z
+    @location(5) @interpolate(flat, either) what: vec3u,    // part, style, tag
+    @location(6) @interpolate(flat, either) light: vec3f,   // light indoors from sky (-1 outdoors) and lamps, share shown
+    @location(7) @interpolate(flat, either) about: vec4f,   // seed, size, own clock, how far the head is turned
 }
 
 /// Random values from 0 to 1 that make somebody who they are. Most decide on more than what they are named after.
@@ -98,7 +97,6 @@ fn folk_vertex(c: Corner) -> Folk {
     out.model = c.position;
     out.normal = vec4f(at.normal, c.normal.w);
     out.uv = vec3f(c.uv_size.xy, f32(c.what.z) / 2550.0 - 0.05);
-    out.now = (frame.steady_view * vec4f(at.position, 1.0)).xyw;
     out.before = (frame.last_view * vec4f(old + frame.camera_step - c.moved.xyz, 1.0)).xyw;
     out.what = vec3u(c.what.y, c.what.w, u32(c.uv_size.z + 0.5));
     out.light = c.light.xyz;
@@ -148,7 +146,7 @@ fn tilted(n: vec3f, right: vec3f, up: vec3f, rise: vec2f) -> vec3f {
 fn folk_paint(in: Folk) -> MovingPaint {
     let right = dpdx(in.ray);
     let up = dpdy(in.ray);
-    let p = spot_at(in, right, up);
+    let p = spot_at(in, right * frame.fine, up * frame.fine);
     let who = person_with(p.seed);
     var s = Surface(vec3f(0.4), vec3f(0.0), normalize(in.normal.xyz), 0.85, PLAIN, 1.0);
     var height = 0.0; // of folds, seams and threads, in meters
@@ -172,5 +170,5 @@ fn folk_paint(in: Folk) -> MovingPaint {
     let open = mix(in.normal.w, max(in.normal.w, 0.70), ease(0.17, 0.05, armpit));
     s.pores *= mix(0.6, 1.0, open);
     light_indoors(&s, in.light.x, in.light.y);
-    return paint(s, open, in.now, in.before);
+    return paint(s, open, in.pixel.xy, in.before);
 }

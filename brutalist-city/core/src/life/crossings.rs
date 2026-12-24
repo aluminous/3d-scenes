@@ -4,11 +4,8 @@ use super::Life;
 use super::crowd::{Doing, Walker};
 use super::traffic::{Car, Leader};
 use crate::math::round;
-use crate::path::cross_at;
+use crate::path::{STRIPES, STRIPES_APART, cross_at};
 
-/// Where crossing number 0 is, and how far it is from one to the next: see [`cross_at`].
-const FIRST: f64 = 95.8;
-const APART: f64 = 128.;
 /// Half the width of the stripes, and how far before them cars stop.
 const HALF: f64 = 1.8;
 const SHORT: f64 = 1.3;
@@ -74,7 +71,7 @@ impl Life {
     fn road_is_clear(&self, n: i32, z: f64) -> bool {
         self.roads.iter().flatten().all(|car| {
             let left = car.way * z - HALF - car.front();
-            if car.is_at_stop() || left > 60. || left < -2. * HALF - car.model.length - 0.5 {
+            if left > 60. || left < -2. * HALF - car.model.length - 0.5 {
                 return true;
             }
             // whoever brakes for somebody already may be closer
@@ -114,14 +111,14 @@ impl Car {
     /// The first crossing whose stop line is still ahead, or has just been passed by a little.
     fn next_crossing(&self) -> i32 {
         let z = self.way * (self.front() + HALF + SHORT - 1.2);
-        let n = (z - FIRST) / APART;
+        let n = (z - STRIPES) / STRIPES_APART;
         (if self.way > 0. { n.ceil() } else { n.floor() }) as i32
     }
 }
 
 /// The number of the crossing closest to `z`.
 pub(super) fn nearest_crossing(z: f64) -> i32 {
-    round((z - FIRST) / APART) as i32
+    round((z - STRIPES) / STRIPES_APART) as i32
 }
 
 /// Whether somebody at crossing `n` makes a car wait that drives `off` meters from the middle of the street.

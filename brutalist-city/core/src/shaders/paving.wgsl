@@ -175,11 +175,11 @@ fn slab_joints(s: ptr<function, Surface>, p: Place, slab: Slab, f: Fields) {
     (*s).pores *= 1.0 - 0.5 * joint;
 
     // moss creeps out of the joint in crumbs, thick in some places and missing in others
-    if p.pixel < 0.06 && green > 0.02 {
+    let creeps = green * 0.75 - away / 0.032 + (f.small.w - 0.5) * 2.2 + cloud * 1.4;
+    if p.pixel < 0.048 && green > 0.02 && creeps > -0.75 {
         let n = fading_noise(p.uv / 0.03, 0.03, p.pixel);
         let crumbs = n.x * 0.55 + fading_noise(p.uv.yx / 0.012, 0.012, p.pixel).y * 0.45;
-        let creeps = green * 0.75 - away / 0.032 + (crumbs - 0.5) * 1.5 + (f.small.w - 0.5) * 2.2 + cloud * 1.4;
-        let much = ease(0.0, 0.30, creeps) * detail(0.06, p.pixel);
+        let much = ease(0.0, 0.30, creeps + (crumbs - 0.5) * 1.5) * detail(0.06, p.pixel);
         let color = mix(vec3f(0.030, 0.033, 0.018), vec3f(0.088, 0.092, 0.040), crumbs) * (0.7 + 0.6 * f.dirt.cloud);
         (*s).color = mix((*s).color, color, much * 0.9);
         (*s).slope += (n.zw - 0.5) * 0.7 * much;

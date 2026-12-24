@@ -1,10 +1,11 @@
 //! Bus stops: who waits there, and where.
 
+use super::arrivals::MARGIN;
 use super::crowd::{Doing, Id, Walker};
 use super::{BOTH, Life};
 use crate::clips::Clip;
 use crate::math::*;
-use crate::path::{L, bus_stop, chunk};
+use crate::path::{bus_stop, chunk};
 
 /// A place where buses stop: one side of a chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,10 +38,11 @@ impl Stop {
 }
 
 impl Life {
-    /// Forgets the stops that are out of the window from `from` to `to`, and lets some people wait at every new one.
+    /// Forgets the stops that are well outside the window from `from` to `to`, and lets some people wait at every new
+    /// one.
     pub(super) fn tend_stops(&mut self, from: f64, to: f64) {
-        self.stops.retain(|s| s.z >= from && s.z <= to);
-        for i in chunk(from)..=(to / L).floor() as i32 {
+        self.stops.retain(|s| s.z >= from - MARGIN && s.z <= to + MARGIN);
+        for i in chunk(from)..=chunk(to) {
             for side in BOTH {
                 let id = StopId::new(i, side);
                 if self.stops.iter().any(|s| s.id == id) {
