@@ -118,8 +118,9 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
     let mut failures = 0;
     let (mut last, mut next) = (Instant::now(), Instant::now());
     let release = |scene: &Option<Scene>, on: &mut Option<Attached>| {
-        if on.take().is_some() {
+        if let Some(old) = on.take() {
             if let Some(s) = scene { unsafe { (api.detach)(s.p) } }
+            drop(old); // the window goes only after the scene has let go of it
             shared.lock().held = 0;
             shared.wake.notify_all();
         }
