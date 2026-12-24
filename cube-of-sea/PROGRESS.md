@@ -25,7 +25,7 @@ wallpaper from the same core. Everything on the list for this scene is done but 
 - Page and wallpaper keep up with a slow or hot device: while pictures come late, the water is worked out for fewer pixels,
   step by step, and for more again once there is time. On battery saver the wallpaper does the same.
 - Bug check of the original by two reviewers. The fixes are in both versions.
-- Code review of the port by fresh reviewers: simulation, drawing and page, and later once more what had come since.
+- Code review of the port by fresh reviewers: simulation, drawing and page, and later twice more what had come since.
 
 ### What WebGPU gives it
 
@@ -67,7 +67,9 @@ two or three rounds, each the median of 5. High is 1280x800, low is 390x844.
 ## Next
 
 1. A real phone: motion, speed and power can't be judged here. The page with `#speed` shows both versions side by side.
-2. Ideas: light that follows the time of day, HDR displays.
+2. The app in the Android emulator once more: it last ran there with commit e5e17b3. What came since was tried through the
+   app's own calls, but only on a computer.
+3. Ideas: light that follows the time of day, HDR displays.
 
 ## Choices
 
@@ -87,4 +89,6 @@ two or three rounds, each the median of 5. High is 1280x800, low is 390x844.
   gain that shows here.
 - The things in the water are drawn with `discard`, which may keep some phone chips from skipping hidden ones early. Only a
   real phone can tell whether that matters.
+- If a phone is late for another reason than the water, the wallpaper keeps its softest water for nothing. The web page notices
+  that. The wallpaper should learn it only if a real phone shows the need.
 - Now and then the whale knocks the yacht over for a second or two, in both versions.
