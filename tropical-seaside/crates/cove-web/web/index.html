@@ -5,7 +5,6 @@
 <title>Castaway cove</title>
 <meta name="claude:search" content="An explorable 3D tropical beach drawn live in the browser: a canvas tent under gnarled trees, palms, driftwood, a moored dinghy and turquoise surf under cumulus clouds. Walk around, ripple the water, draw in the sand, light the camp fire, and change the time of day, wind, swell and clouds. A real-time graphics demo or relaxing island scene, made with Rust and WebGPU.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600&display=swap">
 <style>
 :root{color-scheme:dark;--ink:#f8ecd3;--dim:#c5cfc1;--sand:#f2dcae;--night:#12302f;--rope:#e4553b;--line:rgb(248 236 211/.17);
 --l:max(12px,env(safe-area-inset-left,0px));--r:max(12px,env(safe-area-inset-right,0px));--t:max(12px,env(safe-area-inset-top,0px));--b:max(12px,env(safe-area-inset-bottom,0px))}
@@ -102,7 +101,7 @@ progress::-moz-progress-bar{background:var(--rope)}
 
 <div id="ui">
   <p id="hint" class="panel note gone" role="status"></p>
-  <p id="slow" class="panel note" hidden><span id="slow-say">Drawing is slow on this device.</span><button type="button" id="lighter">Use lower quality</button></p>
+  <p id="slow" class="panel note" hidden><span id="slow-say"></span><button type="button" id="lighter">Use lower quality</button></p>
   <div class="aside">
     <section id="weather" class="panel" aria-label="Weather and settings" hidden>
       <label for="wind">Wind</label><input type="range" id="wind" min="0" max="14" step="0.5"><output id="wind-o" for="wind"></output>

@@ -15,15 +15,30 @@ build it.
 - The web page around it: controls for mouse, touch and keyboard, resolution that adapts to the device, messages where
   WebGPU is missing.
 
+- Code review by four reviewers who had not seen the code: water, renderer, generated geometry, sky and web shell. What
+  was clear-cut is fixed; the rest is under "Held off".
+
 ## In progress
 
-- Code review by four reviewers who had not seen the code: water, renderer, generated geometry, sky and web shell.
+- Measuring each pass and the start-up again after the review, then the same picture for less where that is cheap.
 
 ## Next
 
-- Fix what the review finds and is clear-cut; list the rest here with its trade-offs.
-- Measure each pass and each stage of the start-up, then make the dearest ones cheaper for the same picture.
-- After that: the calls that `../wallpaper-app` makes, and a way to look around without walking.
+- The calls that `../wallpaper-app` makes, and a way to look around without walking.
+
+## Held off
+
+Worth knowing, but each has a price or needs a real device to judge.
+
+| What | Gain | Why not yet |
+|---|---|---|
+| Draw light and depth straight into the copy that the water looks through | One full-screen copy less a frame | Touches most of the renderer; only a phone can tell whether it pays |
+| Work out the sway of plants once per plant instead of once per corner | Cheaper shadows and plants | Much new code; vertex work is slow in software and may be nothing on a card |
+| Draw the second shadow map every other frame | Fewer triangles | Shadows of moving leaves would lag |
+| Leave out every other leaf in the shadow maps | Fewer triangles | Thinner shade: the look of the place depends on it |
+| Keep marks in the sand in 16 bits | 7 MB | Needs packing by hand in two shaders |
+| Count time in whole periods instead of seconds since the start | Smooth motion after about ten hours | Matters for a wallpaper, not for a page: do it with the port |
+| Compile the engine while it downloads | A shorter start | The loading bar could no longer tell how far the download is |
 
 ## Blocked
 

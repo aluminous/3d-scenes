@@ -3,6 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Quat, Vec2, Vec3, Vec4, vec2, vec3};
 use std::collections::BTreeMap;
+use std::f32::consts::TAU;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -37,31 +38,40 @@ impl Default for Look {
     }
 }
 
+/// Kinds of surface. The shaders know them by the same names: `ROCK` is `M_ROCK` there.
 pub mod mat {
-    pub const ROCK: u8 = 0;
-    pub const BARK: u8 = 1;
-    pub const DRIFT: u8 = 2;
-    pub const CANVAS: u8 = 3;
-    pub const ROPE: u8 = 4;
-    pub const PALM: u8 = 5;
-    pub const PLAIN: u8 = 6;
-    pub const EMBER: u8 = 7;
-    pub const HUSK: u8 = 8;
-    pub const SHELL: u8 = 9;
-    pub const PAINT: u8 = 10;
-    pub const GLOW: u8 = 11;
-    pub const FAR: u8 = 12;
-    // modelled blades
-    pub const GRASS: u8 = 200;
-    pub const FROND: u8 = 201;
-    pub const BROAD: u8 = 202;
-    pub const FERN: u8 = 203;
-    pub const PETAL: u8 = 204;
-    pub const GLORY: u8 = 205;
-    pub const DRY: u8 = 206;
-    pub const FEATHER: u8 = 207;
-    pub const LEAF: u8 = 208;
-    pub const SHED: u8 = 209;
+    macro_rules! kinds {
+        ($($name:ident = $value:literal,)*) => {
+            $(pub const $name: u8 = $value;)*
+            pub const WGSL: &str = concat!($("const M_", stringify!($name), " = ", stringify!($value), ";\n"),*);
+        };
+    }
+    kinds! {
+        ROCK = 0,
+        BARK = 1,
+        DRIFT = 2,
+        CANVAS = 3,
+        ROPE = 4,
+        PALM = 5,
+        PLAIN = 6,
+        EMBER = 7,
+        HUSK = 8,
+        SHELL = 9,
+        PAINT = 10,
+        GLOW = 11,
+        FAR = 12,
+        // modelled blades
+        GRASS = 200,
+        FROND = 201,
+        BROAD = 202,
+        FERN = 203,
+        PETAL = 204,
+        GLORY = 205,
+        DRY = 206,
+        FEATHER = 207,
+        LEAF = 208,
+        SHED = 209,
+    }
 }
 
 #[derive(Default, Clone)]
@@ -95,12 +105,12 @@ impl Mesh {
         self.idx.extend([a, b, c, a, c, d]);
     }
 
-    pub fn append(&mut self, o: &Mesh, at: Vec3, rot: Quat, scale: f32) {
+    pub fn append(&mut self, o: &Mesh, at: Vec3, rot: Quat) {
         let base = self.verts.len() as u32;
         for v in &o.verts {
             let n = rot * vec3(v.nrm[0] as f32, v.nrm[1] as f32, v.nrm[2] as f32);
             let mut w = *v;
-            w.pos = (at + rot * (Vec3::from(v.pos) * scale)).into();
+            w.pos = (at + rot * Vec3::from(v.pos)).into();
             w.nrm = [n.x.round() as i8, n.y.round() as i8, n.z.round() as i8, v.nrm[3]];
             self.verts.push(w);
         }
@@ -148,6 +158,17 @@ impl Mesh {
         tris.filter(|[a, b, c]| a != b && b != c && c != a).flatten().collect()
     }
 
+    /// Hold it still at its foot, so that it does not slide about on what it grows from. `len` is how far off it is free.
+    pub fn rooted(mut self, len: f32) -> Self {
+        for v in &mut self.verts {
+            let free = (Vec3::from(v.pos).length() / len).min(1.0);
+            for x in [&mut v.a[2], &mut v.b[0]] {
+                *x = (*x as f32 * free) as u8;
+            }
+        }
+        self
+    }
+
     /// Recompute smooth normals from the faces, keeping occlusion.
     pub fn smooth_normals(&mut self) {
         let mut n = vec![Vec3::ZERO; self.verts.len()];
@@ -193,7 +214,7 @@ impl Mesh {
             }
             let l = look(i);
             for s in 0..=sides {
-                let a = s as f32 / sides as f32 * std::f32::consts::TAU;
+                let a = s as f32 / sides as f32 * TAU;
                 let d = side * a.cos() + other * a.sin();
                 let r = pts[i].w * shape(a, i, at(i) + d * pts[i].w);
                 self.push(at(i) + d * r, d, vec2(s as f32 / sides as f32 * uv_scale.x, run * uv_scale.y), &l);
@@ -270,7 +291,7 @@ impl Mesh {
             Mat3::from_cols(Vec3::X, -Vec3::Z, Vec3::Y),
             Mat3::from_cols(Vec3::X, Vec3::Z, -Vec3::Y),
         ];
-        for m in faces {
+        for (k, m) in faces.into_iter().enumerate() {
             let base = b.verts.len() as u32;
             for j in 0..=n {
                 for i in 0..=n {
@@ -278,7 +299,9 @@ impl Mesh {
                     // spread the grid evenly over the sphere
                     let t = (q * std::f32::consts::FRAC_PI_4).to_array().map(f32::tan);
                     let d = (m * vec3(t[0], t[1], 1.0)).normalize();
-                    b.push(f(d), d, vec2(d.x.atan2(d.z) / std::f32::consts::TAU + 0.5, d.y * 0.5 + 0.5), l);
+                    // the texture starts over at the far edge of the second face rather than in the middle of it
+                    let round = if k == 1 { (-d.x).atan2(-d.z) / TAU + 1.0 } else { d.x.atan2(d.z) / TAU + 0.5 };
+                    b.push(f(d), d, vec2(round, d.y * 0.5 + 0.5), l);
                 }
             }
             for j in 0..n {
@@ -299,7 +322,7 @@ impl Mesh {
             let n = map[&key(v.pos)].normalize_or(Vec3::Y) * 127.0;
             v.nrm = [n.x as i8, n.y as i8, n.z as i8, v.nrm[3]];
         }
-        self.append(&b, Vec3::ZERO, Quat::IDENTITY, 1.0);
+        self.append(&b, Vec3::ZERO, Quat::IDENTITY);
     }
 
     pub fn boxy(&mut self, half: Vec3, l: &Look) {

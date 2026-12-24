@@ -10,6 +10,8 @@
 
 struct Out { @location(0) col: vec4f, @location(1) seen: f32 };
 
+const FIRST = -0.875; // tag of a pixel with one frame to go by: seven more until it counts as settled
+
 fn to_y(c: vec3f) -> vec3f { return vec3f(dot(c, vec3f(0.25, 0.5, 0.25)), dot(c, vec3f(0.5, 0.0, -0.5)), dot(c, vec3f(-0.25, 0.5, -0.25))); }
 fn from_y(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
 fn squash(c: vec3f) -> vec3f { return c / (1.0 + lum(c)); }
@@ -54,13 +56,12 @@ fn history(uv: vec2f) -> vec4f { // Catmull-Rom in five bilinear taps
   var cur = sum / wsum;
   var vel = textureLoad(t_vel, clamp(at, vec2i(0), hi), 0).rg;
   if (near <= 0.0) {
-    let d = F.fwd.xyz + F.right.xyz * ((i.uv.x * 2.0 - 1.0) * F.right.w) + F.up.xyz * ((1.0 - i.uv.y * 2.0) * F.up.w);
-    let q = F.vp_prev * vec4f(d, 0.0);
+    let q = F.vp_prev * vec4f(ray_to(uv_ndc(i.uv)), 0.0);
     vel = i.uv - ndc_uv(q.xy / q.w);
   }
   let prev = i.uv - vel;
   let here = min(lin_z(front), 6e4);
-  if (any(prev < vec2f(0.0)) || any(prev >= vec2f(1.0)) || F.misc.x < 1.0) { return Out(vec4f(unsquash(from_y(cur)), 0.0), here); }
+  if (any(prev < vec2f(0.0)) || any(prev >= vec2f(1.0)) || F.misc.x < 1.0) { return Out(vec4f(unsquash(from_y(cur)), FIRST), here); }
   // When a leaf or a stem close to the eye has swayed out of the way, its colour in the history has to go with
   // it. Farther off, things finer than a pixel come and go in every frame, and that must not count.
   var seen = 1e5;
@@ -78,12 +79,12 @@ fn history(uv: vec2f) -> vec4f { // Catmull-Rom in five bilinear taps
   let speed = length(vel * F.out_res.xy);
   // Leaves and grass finer than a pixel look different in every frame. Where a pixel keeps swinging
   // about a mean, give the history room, so that it settles on that mean and does not flicker.
-  let flier = abs(textureLoad(g_extra, clamp(at, vec2i(0), hi), 0).b * 255.0 - 1.0) < 0.5;
+  let flier = abs(textureLoad(g_extra, clamp(at, vec2i(0), hi), 0).b - FLIER) < 0.5 * FLIER;
   let spark = mark < -0.005;
   var calm = sat(2.0 - speed * 378.0 / F.out_res.y);
   if (F.fire.w > 0.0) { // flames have a shape of their own in every frame
     let o = F.fire.xyz + vec3f(0.0, 0.8, 0.0) - F.cam.xyz;
-    let d = normalize(F.fwd.xyz + F.right.xyz * ((i.uv.x * 2.0 - 1.0) * F.right.w) + F.up.xyz * ((1.0 - i.uv.y * 2.0) * F.up.w));
+    let d = normalize(ray_to(uv_ndc(i.uv)));
     calm *= smoothstep(0.6, 1.1, length(o - d * dot(o, d)));
   }
   let room = max(past.a, 0.0) * 2.0 * calm;
@@ -101,7 +102,7 @@ fn history(uv: vec2f) -> vec4f { // Catmull-Rom in five bilinear taps
     let known = select(1.0 + past.a, 0.0, gone);
     blend = max(blend, 1.0 / (1.0 + 8.0 * known));
     cur = mix(mean, cur, sat(known * 1.6)); // soft at first rather than grainy
-    tag = min(known - 0.875, 0.0);
+    tag = min(known + FIRST, 0.0);
   }
   return Out(vec4f(unsquash(max(from_y(mix(h, cur, blend)), vec3f(0.0))), tag), seen);
 }

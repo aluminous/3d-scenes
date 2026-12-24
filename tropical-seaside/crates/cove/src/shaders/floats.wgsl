@@ -8,6 +8,11 @@ const G = 9.81;
 
 fn quat_mul(a: vec4f, b: vec4f) -> vec4f { return vec4f(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
 
+// Where the water is felt: near the four corners, or in the middle of something round.
+fn corner(i: i32, half: vec4f) -> vec3f {
+  return vec3f(f32(i & 1) * 2.0 - 1.0, 0.0, f32(i >> 1u) * 2.0 - 1.0) * half.xyz * vec3f(0.62, 0.0, 0.66) * (1.0 - half.w);
+}
+
 @compute @workgroup_size(1)
 fn cs(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= arrayLength(&bodies)) { return; }
@@ -23,9 +28,9 @@ fn cs(@builtin(global_invocation_id) id: vec3u) {
   var level = b.level;
   var rise: vec4f;
   for (var i = 0; i < n; i++) {
-    let c = select(vec3f(f32(i & 1) * 2.0 - 1.0, 0.0, f32(i >> 1u) * 2.0 - 1.0) * e * vec3f(0.62, 0.0, 0.66), vec3f(0.0), ball);
+    let c = corner(i, b.half);
     let p = b.pos.xyz + quat_rot(b.rot, c);
-    let l = textureSampleLevel(t_surf, s_clamp, (p.xz - F.sim.xy) * F.sim.w, 0.0).x;
+    let l = textureSampleLevel(t_surf, s_clamp, sim_uv(p.xz), 0.0).x;
     rise[i] = clamp((l - level[i]) / max(dt, 1e-3), -3.0, 3.0);
     level[i] = l;
   }
@@ -34,12 +39,12 @@ fn cs(@builtin(global_invocation_id) id: vec3u) {
   for (var s = 0; s < 4; s++) {
     var acc = vec3f(0.0, -G, 0.0); var turn = vec3f(0.0); var wetness = 0.0; var touching = 0.0;
     for (var i = 0; i < n; i++) {
-      let c = select(vec3f(f32(i & 1) * 2.0 - 1.0, 0.0, f32(i >> 1u) * 2.0 - 1.0) * e * vec3f(0.62, 0.0, 0.66), vec3f(0.0), ball);
+      let c = corner(i, b.half);
       let r = quat_rot(b.rot, c); let p = b.pos.xyz + r;
-      let uv = (p.xz - F.sim.xy) * F.sim.w;
+      let uv = sim_uv(p.xz);
       let w = textureSampleLevel(t_surf, s_clamp, uv, 0.0);
       let g = textureSampleLevel(t_slope, s_clamp, uv, 0.0).xy;
-      let land = textureSampleLevel(t_land, s_clamp, (p.xz - F.land.xy) * F.land.w, 0.0);
+      let land = textureSampleLevel(t_land, s_clamp, land_uv(p.xz), 0.0);
       let v = b.vel.xyz + cross(b.spin.xyz, r);
       let bottom = p.y - e.y;
       let sunk = sat((w.x - bottom) / (2.0 * e.y)) * smoothstep(0.004, 0.03, w.y);
@@ -87,7 +92,7 @@ fn cs(@builtin(global_invocation_id) id: vec3u) {
     b.rot = normalize(b.rot + quat_mul(vec4f(b.spin.xyz, 0.0), b.rot) * (0.5 * h));
   }
   // lost at sea: start again from home
-  let uv = (b.pos.xz - F.sim.xy) * F.sim.w;
+  let uv = sim_uv(b.pos.xz);
   let lost = any(uv < vec2f(0.03)) || any(uv > vec2f(0.97)) || abs(b.pos.y) > 9.0 || !(dot(b.pos.xyz, b.pos.xyz) < 1e6);
   if (lost) {
     b.pos = vec4f(b.home.xyz + vec3f(0.0, 0.3, 0.0), b.pos.w); b.was = b.pos;

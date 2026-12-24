@@ -10,9 +10,10 @@
 @group(2) @binding(7) var t_depth: texture_depth_2d;
 @group(2) @binding(8) var<storage, read> bodies: array<Body>;
 
-const DRIFT_T = 1.3; // seconds a generation of foam texture lives
-fn tile(c: i32) -> f32 { return array<f32, 3>(9.0, 41.0, 211.0)[c]; }
-fn sim_uv(p: vec2f) -> vec2f { return (p - F.sim.xy) * F.sim.w; }
+// How much the first generation of foam texture shows just now; the second has the rest.
+fn turn() -> f32 { return 1.0 - abs(generations(F.cam.w).x * 2.0 - 1.0); }
+// What a blend of two unlike patterns with these weights has to be scaled by to stay as rough as either.
+fn evened(k: f32) -> f32 { return inverseSqrt(k * k + (1.0 - k) * (1.0 - k)); }
 fn inside(p: vec2f) -> f32 {
   let q = abs(sim_uv(p) - 0.5) * 2.0;
   return smoothstep(0.995, 0.955, max(q.x, q.y));
@@ -47,7 +48,7 @@ fn heave(p: vec2f, dr: vec4f, wa: f32) -> f32 {
 
 struct WOut {
   @builtin(position) clip: vec4f,
-  @location(0) wpos: vec3f, @location(1) q: vec2f, @location(2) @interpolate(flat) none: f32, @location(3) crest: vec2f,
+  @location(0) wpos: vec3f, @location(1) q: vec2f, @location(2) crest: vec2f, // height, still depth
 };
 
 @vertex fn vs(@location(0) g: vec3f) -> WOut { // angle -0.5..0.5, radius, spacing
@@ -55,12 +56,13 @@ struct WOut {
   let f = normalize(F.fwd.xz + vec2f(0.0, 1e-5));
   let cp = length(F.fwd.xz); let sp = abs(F.fwd.y);
   let den = cp - F.up.w * sp;
-  let half = select(PI, min(atan2(F.right.w, den) + 0.09, PI), den > 0.12);
+  // and a little more, since breaking crests lean over by up to a metre
+  let half = select(PI, min(atan2(F.right.w, den) + 0.09 + 0.9 / max(g.y, 0.3), PI), den > 0.12);
   let a = g.x * 2.0 * half;
   let d = vec2f(f.x * cos(a) - f.y * sin(a), f.x * sin(a) + f.y * cos(a));
   let q = F.cam.xz + d * g.y;
   let ins = inside(q);
-  var depth = F.sea.z; var h = 0.0; var throw_ = vec2f(0.0);
+  var depth = F.sea.x; var h = 0.0; var throw_ = vec2f(0.0);
   if (ins < 1.0) { h = swell_at(q, F.cam.w).h * smoothstep(5000.0, 1500.0, g.y); }
   if (ins > 0.0) {
     let s = cubic(t_surf, sim_uv(q));
@@ -69,23 +71,25 @@ struct WOut {
   }
   let w = weights(q, depth, ins);
   if (ins > 0.0) {
-    let foam = textureSampleLevel(t_foam, s_clamp, sim_uv(q), 0.0);
-    let dr = textureSampleLevel(t_drift, s_clamp, sim_uv(q), 0.0);
-    h += heave(q, dr, 1.0 - abs(fract(F.cam.w / DRIFT_T) * 2.0 - 1.0)) * foam.w * ins * min(depth, 0.9) * 0.46;
+    let churn = textureSampleLevel(t_foam, s_clamp, sim_uv(q), 0.0).w;
+    if (churn > 0.0) {
+      let dr = textureSampleLevel(t_drift, s_clamp, sim_uv(q), 0.0);
+      h += heave(q, dr, turn()) * churn * ins * min(depth, 0.9) * 0.46;
+    }
   }
   var o = vec3f(0.0);
   for (var c = 0; c < 3; c++) {
     let lod = log2(max(g.z * f32(textureDimensions(t_disp).x) / tile(c), 1.0));
     if (lod < 8.0) { o += textureSampleLevel(t_disp, s_rep, q / tile(c), c, lod).xyz * w[c]; }
   }
-  var p = vec3f(q.x, h, q.y) + o * vec3f(1.0, 1.0, 1.0);
+  var p = vec3f(q.x, h, q.y) + o;
   // a breaking crest runs ahead of its base
   let over = throw_ * 0.85 * smoothstep(0.05, 0.7, h);
   p.x += over.x; p.z += over.y;
   p.y -= g.y * g.y / (2.0 * 6360000.0);
   var out: WOut;
   out.clip = F.vp * vec4f(p, 1.0);
-  out.wpos = p; out.q = q; out.none = 0.0; out.crest = vec2f(h + o.y, depth);
+  out.wpos = p; out.q = q; out.crest = vec2f(h + o.y, depth);
   return out;
 }
 
@@ -172,12 +176,13 @@ fn aboard(p: vec3f) -> bool {
 
   // --- shape ---
   var slope = vec2f(0.0); var foam = vec4f(0.0); var drift = vec4f(0.0); var flow = vec2f(0.0);
+  let wa = turn(); let even = evened(wa);
   if (ins > 0.0) {
     slope = cubic(t_slope, suv).xy * ins;
     drift = cubic(t_drift, suv);
     // fronts are ragged, finer than the solver's cells
-    let rag = textureSampleLevel(t_noise, s_rep, (q - drift.xy) / 3.7, 0.0).rb + textureSampleLevel(t_noise, s_rep, (q - drift.zw) / 3.7 + 0.4, 0.0).rb - 1.0;
-    foam = cubic(t_foam, suv + rag * 0.9 * F.sim.w) * ins;
+    let ra = textureSampleLevel(t_noise, s_rep, (q - drift.xy) / 3.7, 0.0).rb; let rb = textureSampleLevel(t_noise, s_rep, (q - drift.zw) / 3.7 + 0.4, 0.0).rb;
+    foam = cubic(t_foam, suv + (mix(rb, ra, wa) - 0.5) * (even * 1.27 * F.sim.w)) * ins;
     flow = textureSampleLevel(t_surf, s_clamp, suv, 0.0).zw;
   }
   if (ins < 1.0) { slope += swell_at(q, F.cam.w).slope * (1.0 - ins) * smoothstep(5000.0, 1500.0, dist); }
@@ -191,8 +196,11 @@ fn aboard(p: vec3f) -> bool {
     pinch += s.w * w[c];
   }
   // fine ripples ride on the swash
-  let rip = textureSampleGrad(t_wave, s_aniso, (q - drift.xy) / 3.1, 0, dx / 3.1, dy / 3.1).xy;
-  slope += rip * 0.30 * smoothstep(0.004, 0.05, depth) * smoothstep(1.0, 0.2, depth) * smoothstep(40.0, 10.0, dist);
+  if (depth < 1.0 && dist < 40.0) {
+    let ra = textureSampleGrad(t_wave, s_aniso, (q - drift.xy) / 3.1, 0, dx / 3.1, dy / 3.1).xy;
+    let rb = textureSampleGrad(t_wave, s_aniso, (q - drift.zw) / 3.1 + 0.5, 0, dx / 3.1, dy / 3.1).xy;
+    slope += mix(rb, ra, wa) * (even * 0.30 * smoothstep(0.004, 0.05, depth) * smoothstep(1.0, 0.2, depth) * smoothstep(40.0, 10.0, dist));
+  }
   var n = normalize(vec3f(-slope.x, 1.0, -slope.y));
   let raise = max(0.03 - dot(n, v), 0.0);
   n = normalize(n + v * raise);
@@ -246,7 +254,7 @@ fn aboard(p: vec3f) -> bool {
   below = mix(below, pale, cloudy * 0.75);
   // sun coming through the thin top of a wave
   let toward = pow(sat(dot(-v, normalize(vec3f(l.x, 0.12, l.z)))), 2.5);
-  let face = sat(dot(slope, normalize(v.xz)) * -1.0 + 0.10);
+  let face = sat(dot(slope, normalize(v.xz + vec2f(1e-5))) * -1.0 + 0.10);
   let lift = smoothstep(0.10, 0.75, i.crest.x) + 0.6 * smoothstep(0.2, 0.9, pinch);
   below += vec3f(0.045, 0.40, 0.33) * sun * (lift * (0.10 + toward * 1.2) * (0.25 + face) * 0.16);
 
@@ -265,8 +273,6 @@ fn aboard(p: vec3f) -> bool {
   var c = mix(below, sky, fr * edge) + min(spark, vec3f(60.0)) * edge;
 
   // --- foam ---
-  let ph = fract(vec2f(F.cam.w, F.cam.w + 0.5 * DRIFT_T) / DRIFT_T);
-  let wa = 1.0 - abs(ph.x * 2.0 - 1.0);
   let cap = smoothstep(0.62, 1.05, pinch) * smoothstep(3.0, 7.5, F.wind.z) * 0.8; // whitecaps
   let amount = vec2f(max(foam.x, cap), foam.y);
   var ride = 0.0;
@@ -279,7 +285,7 @@ fn aboard(p: vec3f) -> bool {
     let far = smoothstep(8.0, 60.0, dist);
     // two generations of the pattern take turns; blend the nets, not the finished foam, so it stays crisp
     let fa = froth(qf - drift.xy, ls, dx, dy); let fb = froth(qf - drift.zw + 7.3, ls, dx, dy);
-    let even = inverseSqrt(wa * wa + (1.0 - wa) * (1.0 - wa)); let mid = vec3f(0.5, 0.0, 0.0);
+    let mid = vec3f(0.5, 0.0, 0.0);
     let f = mid + mix(fb - mid, fa - mid, wa) * even;
     // walls thin out and part as the foam ages, and close up where it is fresh
     let have = sat(a * (1.0 + f.y * (1.0 - a) * 1.6)); let t0 = 1.03 - 1.06 * pow(have, 0.85);
@@ -298,16 +304,16 @@ fn aboard(p: vec3f) -> bool {
     let lit = white * (sun * nl / PI + ambient(fnn) * (0.95 + fm.y * 0.55)) + white * fire_at(i.wpos, fnn);
     // at night plankton lights the breakers
     let stir = sq(sat(foam.w)); let knot = sat(fm.x * fm.x * 0.8 + fm.y * 1.3);
-    let blue = mix(vec3f(0.012, 0.16, 0.40), vec3f(0.06, 0.50, 0.62), knot) * (F.misc.w * stir * (0.12 + knot) * 0.017);
+    let blue = mix(vec3f(0.012, 0.16, 0.40), vec3f(0.06, 0.50, 0.62), knot) * (F.key_col.w * stir * (0.12 + knot) * 0.017);
     c = mix(c, lit + blue, cover * 0.94);
     ride = smoothstep(0.1, 0.5, cover) * ins;
     c += blue * milk * 0.6;
   }
   if (dry) { discard; }
   // foam moves with the water, so the temporal filter has to look for it upstream
-  let world = F.vp_cur * vec4f(i.wpos, 1.0); let old = F.vp_prev * vec4f(i.wpos - vec3f(flow.x, 0.0, flow.y) * (F.misc.y * ride), 1.0);
+  let old = F.vp_prev * vec4f(i.wpos - vec3f(flow.x, 0.0, flow.y) * (F.misc.y * ride), 1.0);
   c = aerial(c, uv, dist);
   // the last millimetres melt into the sand
   c = mix(textureLoad(t_scene, px, 0).rgb, c, smoothstep(0.0, 0.006, here) * smoothstep(0.0, 0.004, depth));
-  return Out(vec4f(c, 1.0), velocity_of(world, old));
+  return Out(vec4f(c, 1.0), velocity_of(i.clip.xy, old.xyw));
 }

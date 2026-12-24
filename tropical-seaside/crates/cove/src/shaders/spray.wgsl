@@ -1,9 +1,7 @@
 // Droplets and mist thrown up by breaking water. Dead particles look for a churning cell to start from.
-struct Drop { pos: vec3f, life: f32, vel: vec3f, size: f32 };
 @group(1) @binding(0) var<storage, read_write> drops: array<Drop>;
 @group(1) @binding(1) var t_surf: texture_2d<f32>;
-@group(1) @binding(2) var t_foam: texture_2d<f32>;
-@group(1) @binding(3) var t_slope: texture_2d<f32>;
+@group(1) @binding(2) var t_slope: texture_2d<f32>;
 
 @compute @workgroup_size(64)
 fn cs(@builtin(global_invocation_id) id: vec3u) {
@@ -19,7 +17,7 @@ fn cs(@builtin(global_invocation_id) id: vec3u) {
     d.pos += d.vel * dt;
     d.life -= dt * select(0.75, 0.62, mist);
     if (mist) { d.size += dt * 0.55; }
-    let s = textureSampleLevel(t_surf, s_clamp, (d.pos.xz - F.sim.xy) * F.sim.w, 0.0);
+    let s = textureSampleLevel(t_surf, s_clamp, sim_uv(d.pos.xz), 0.0);
     if (d.pos.y < s.x - 0.05 && d.vel.y < 0.0) { d.life = 0.0; }
     drops[i] = d;
     return;
@@ -28,15 +26,14 @@ fn cs(@builtin(global_invocation_id) id: vec3u) {
   // look mostly where the visitor can see
   let near = F.cam.xz + F.fwd.xz * 30.0 + (r.xy - 0.5) * 95.0;
   let p = select(F.sim.xy + r.xy * F.sim.z, near, r3.z < 0.7);
-  let uv = (p - F.sim.xy) * F.sim.w;
+  let uv = sim_uv(p);
   if (any(uv < vec2f(0.02)) || any(uv > vec2f(0.98))) { return; }
-  let foam = textureSampleLevel(t_foam, s_clamp, uv, 0.0);
   let g = textureSampleLevel(t_slope, s_clamp, uv, 0.0);
   let s = textureSampleLevel(t_surf, s_clamp, uv, 0.0);
   let throw_ = length(g.zw);
   let speed = length(s.zw);
   let power = throw_ * smoothstep(0.6, 2.6, speed) * smoothstep(0.10, 0.45, s.y);
-  if (power * 0.55 < r.z) { return; }
+  if (power * dt * 66.0 < r.z) { return; }
   let dir = s.zw / max(speed, 0.1);
   // steep rock turns the rush of water upwards
   let up = mix(1.0, 2.5, smoothstep(0.35, 1.0, length(g.xy))) * (0.5 + speed * 0.55);

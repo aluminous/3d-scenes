@@ -16,7 +16,7 @@ pub struct Sea {
     drops: Buffer,
     n_drops: u32,
     p_move: ComputePipeline,
-    b_move: [BindGroup; 2],
+    b_move: BindGroup,
     p_spray: RenderPipeline,
     l_spray: BindGroupLayout,
     /// Rebuilt with the screen targets.
@@ -26,7 +26,7 @@ pub struct Sea {
 
 pub struct SeaQuality {
     pub sectors: u32,
-    /// Finest spacing across the surf zone in metres.
+    /// Widest spacing across the surf zone in metres.
     pub spacing: f32,
     pub drops: u32,
 }
@@ -34,7 +34,7 @@ pub struct SeaQuality {
 impl Sea {
     pub fn new(g: &Gfx, s: &Shared, light: &Light, w: &Water, q: &SeaQuality) -> Self {
         // rings: fine around the visitor, even through the surf, then growing to the horizon
-        let mut rings = vec![];
+        let mut rings = vec![(0.0f32, 0.15f32)];
         let mut r = 0.15f32;
         while r < 42000.0 {
             let step = if r < 78.0 { (0.035 + r * 0.022).min(q.spacing) } else { (r * 0.055).max(q.spacing) };
@@ -49,10 +49,13 @@ impl Sea {
             }
         }
         let mut idx: Vec<u32> = vec![];
-        for j in 0..rings.len() as u32 - 1 {
-            for i in 0..n {
-                let a = j * (n + 1) + i;
-                idx.extend([a, a + 1, a + n + 2, a, a + n + 2, a + n + 1]);
+        // in narrow strips from here to the horizon, so that a ring's vertices are at hand when the next one needs them
+        for s in (0..n).step_by(6) {
+            for j in 0..rings.len() as u32 - 1 {
+                for i in s..(s + 6).min(n) {
+                    let a = j * (n + 1) + i;
+                    idx.extend([a, a + 1, a + n + 2, a, a + n + 2, a + n + 1]);
+                }
             }
         }
         let layout = g.layout(VF, &[B::Tex, B::Tex, B::Tex, B::Tex, B::TexArr, B::TexArr, B::Tex, B::Depth, B::Buf]);
@@ -71,17 +74,16 @@ impl Sea {
 
         // spray
         let drops = g.buffer("spray", q.drops as u64 * 32, BufferUsages::STORAGE);
-        let l_move = g.layout(CS, &[B::Rw, B::Tex, B::Tex, B::Tex]);
-        let mv = g.shader("spray", &[parts[0], wgsl!("spray")]);
+        let l_move = g.layout(CS, &[B::Rw, B::Tex, B::Tex]);
+        let mv = g.shader("spray", &[parts[0], wgsl!("drop"), wgsl!("spray")]);
         let p_move = g.compute("spray", &[&s.layout, &l_move], &mv, "cs");
-        let b_move =
-            [0, 1].map(|k| g.bind("spray", &l_move, &[R::B(&drops), R::V(&w.surf.v), R::V(&w.foam[k].v), R::V(&w.slope.v)]));
+        let b_move = g.bind("spray", &l_move, &[R::B(&drops), R::V(&w.surf.v), R::V(&w.slope.v)]);
         let l_spray = g.layout(VF, &[B::Buf, B::Depth]);
-        let sm = g.shader("spray draw", &[parts[0], parts[1], parts[2], wgsl!("spray_draw")]);
+        let sm = g.shader("spray draw", &[parts[0], parts[1], parts[2], wgsl!("drop"), wgsl!("spray_draw")]);
         let p_spray = g.raster(Raster {
             label: "spray",
             layouts: &[&s.layout, &light.layout, &l_spray],
-            targets: &[blended(HDR, BlendState::PREMULTIPLIED_ALPHA_BLENDING)],
+            targets: &[blended(HDR, BlendState::PREMULTIPLIED_ALPHA_BLENDING), untouched(TextureFormat::Rg16Float)],
             depth: Some((DEPTH, false, CompareFunction::Greater)),
             topology: PrimitiveTopology::TriangleStrip,
             ..Raster::new(&sm)
@@ -124,29 +126,22 @@ impl Sea {
         self.b_spray = Some(g.bind("spray", &self.l_spray, &[R::B(&self.drops), R::V(&t.under_depth.v)]));
     }
 
-    pub fn simulate(&self, enc: &mut CommandEncoder, s: &Shared, w: &Water) {
+    pub fn simulate(&self, enc: &mut CommandEncoder, s: &Shared) {
         let mut p = compute_pass(enc, "spray");
         p.set_pipeline(&self.p_move);
         p.set_bind_group(0, &s.bind, &[]);
-        p.set_bind_group(1, &self.b_move[w.now], &[]);
+        p.set_bind_group(1, &self.b_move, &[]);
         p.dispatch_workgroups(self.n_drops.div_ceil(64), 1, 1);
     }
 
-    pub fn draw(&self, enc: &mut CommandEncoder, s: &Shared, w: &Water, t: &Targets, light: &BindGroup) {
-        {
-            let mut p = color_pass(enc, "water", &[(&t.lit.v, None), (&t.gbuf[3].v, None)], Some((&t.depth.v, None)));
-            p.set_pipeline(&self.p_water);
-            p.set_bind_group(0, &s.bind, &[]);
-            p.set_bind_group(1, light, &[]);
-            p.set_bind_group(2, &self.b_water.as_ref().unwrap()[w.now], &[]);
-            p.set_vertex_buffer(0, self.verts.slice(..));
-            p.set_index_buffer(self.idx.slice(..), IndexFormat::Uint32);
-            p.draw_indexed(0..self.count, 0, 0..1);
-        }
-        let mut p = color_pass(enc, "spray", &[(&t.lit.v, None)], Some((&t.depth.v, None)));
+    /// Draw into the picture and its velocities, groups 0 and 1 being set.
+    pub fn draw(&self, p: &mut RenderPass, w: &Water) {
+        p.set_pipeline(&self.p_water);
+        p.set_bind_group(2, &self.b_water.as_ref().unwrap()[w.now], &[]);
+        p.set_vertex_buffer(0, self.verts.slice(..));
+        p.set_index_buffer(self.idx.slice(..), IndexFormat::Uint32);
+        p.draw_indexed(0..self.count, 0, 0..1);
         p.set_pipeline(&self.p_spray);
-        p.set_bind_group(0, &s.bind, &[]);
-        p.set_bind_group(1, light, &[]);
         p.set_bind_group(2, self.b_spray.as_ref().unwrap(), &[]);
         p.draw(0..4, 0..self.n_drops);
     }

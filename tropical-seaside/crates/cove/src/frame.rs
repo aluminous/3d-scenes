@@ -29,6 +29,7 @@ pub struct Frame {
     pub land: Vec4,
     pub sky: Vec4,
     pub sea: Vec4,
+    pub gust: Vec4,
     pub fire: Vec4,
     pub lamp: Vec4,
     pub swell: [Vec4; SWELLS * 2],
@@ -42,17 +43,19 @@ pub struct Frame {
 /// behind looks like fine grain and not like a pattern. Points are put into the largest gap, one by one.
 pub fn scatter() -> [[UVec4; 32]; 2] {
     const N: usize = 32;
-    let near = |a: usize, b: usize| {
-        let d = |a: usize, b: usize| {
-            let d = a.abs_diff(b);
-            d.min(N - d) as f32
-        };
-        (-(d(a % N, b % N).powi(2) + d(a / N, b / N).powi(2)) / (2.0 * 1.5 * 1.5)).exp()
-    };
+    // how much a point crowds one so many steps away, going round the edges
+    let near: [[f32; N]; N] = std::array::from_fn(|y| {
+        let d = |v: usize| (v.min(N - v) as f32).powi(2);
+        std::array::from_fn(|x| (-(d(x) + d(y)) / (2.0 * 1.5 * 1.5)).exp())
+    });
     let mut heat = [0.0f32; N * N];
     let mut order: Vec<usize> = Vec::with_capacity(N * N);
     let mut taken = [false; N * N];
-    let add = |heat: &mut [f32], at: usize, sign: f32| heat.iter_mut().enumerate().for_each(|(i, h)| *h += sign * near(i, at));
+    let add = |heat: &mut [f32], at: usize, sign: f32| {
+        for (i, h) in heat.iter_mut().enumerate() {
+            *h += sign * near[(i / N).abs_diff(at / N)][(i % N).abs_diff(at % N)];
+        }
+    };
     let pick = |heat: &[f32], taken: &[bool], want: bool| {
         let best = |a: &usize, b: &usize| heat[*a].total_cmp(&heat[*b]);
         let free = (0..N * N).filter(|i| taken[*i] == want);

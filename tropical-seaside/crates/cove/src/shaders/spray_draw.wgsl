@@ -1,7 +1,6 @@
-struct Drop { pos: vec3f, life: f32, vel: vec3f, size: f32 };
 @group(2) @binding(0) var<storage, read> drops: array<Drop>;
 @group(2) @binding(1) var t_depth: texture_depth_2d;
-struct SOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) k: vec4f, @location(2) wpos: vec3f };
+struct SOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) k: vec2f, @location(2) wpos: vec3f }; // k: strength, 1 for mist
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) i: u32) -> SOut {
   let d = drops[i];
   var o: SOut;
@@ -24,7 +23,7 @@ struct SOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
   let p = d.pos + (a * c.x + b * (c.y * len)) * size;
   o.clip = F.vp * vec4f(p, 1.0); o.uv = c; o.wpos = p;
   let fade = select(smoothstep(0.0, 0.3, d.life) * 0.9 * max(thin, 0.12), smoothstep(0.0, 0.5, d.life) * smoothstep(1.0, 0.85, d.life) * 0.16, mist);
-  o.k = vec4f(fade * clear, select(0.0, 1.0, mist), d.size, dist);
+  o.k = vec2f(fade * clear, select(0.0, 1.0, mist));
   return o;
 }
 @fragment fn fs(i: SOut) -> @location(0) vec4f {
@@ -43,6 +42,6 @@ struct SOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
   let fwd = 0.55 + 1.3 * pow(sat(c), 6.0);
   let sun = F.key_col.rgb * shadow_hard(i.wpos);
   let l = sun * fwd * 0.30 + ambient(vec3f(0.0, 1.0, 0.0)) * 0.9;
-  let blue = vec3f(0.03, 0.34, 0.58) * F.misc.w * 0.012;
+  let blue = vec3f(0.03, 0.34, 0.58) * F.key_col.w * 0.012;
   return vec4f((l * vec3f(0.92, 0.96, 1.0) + blue) * a, a);
 }

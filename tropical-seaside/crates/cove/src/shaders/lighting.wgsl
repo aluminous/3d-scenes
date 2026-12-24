@@ -10,9 +10,9 @@
 
 fn sky_view(d0: vec3f) -> vec3f {
   let d = normalize(vec3f(d0.x, max(d0.y, 0.0), d0.z));
-  let a = textureSampleLevel(t_pano_a, s_rep, pano_edge(pano_uv(pano_dir_at(d, F.sky.z))), 0.0);
-  let b = textureSampleLevel(t_pano_b, s_rep, pano_edge(pano_uv(pano_dir_at(d, F.sky.w))), 0.0);
-  let p = mix(a, b, F.sky.y);
+  let a = textureSampleLevel(t_pano_a, s_rep, pano_edge(pano_uv(pano_dir_at(d, F.sky.y))), 0.0);
+  let b = textureSampleLevel(t_pano_b, s_rep, pano_edge(pano_uv(pano_dir_at(d, F.sky.z))), 0.0);
+  let p = mix(a, b, F.sky.x);
   var c = textureSampleLevel(t_sky, s_rep, sky_uv(d), 0.0).rgb;
   // sun and moon disks with darkened limbs
   let s = dot(d0, F.key.xyz);
@@ -102,7 +102,7 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
   let rough = max(gn.z, 0.06);
   let cls = u32(gn.w * 3.0 + 0.5);
   let ao_ss = textureSampleLevel(t_ao, s_clamp, i.uv, 0.0).r;
-  let ao = min(ga.a, 1.0) * ao_ss;
+  let ao = ga.a * ao_ss;
   let open = ge.a;
   let l = F.key.xyz;
   let rnd = grain(i.pos.xy);
@@ -111,14 +111,14 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
   // light under water: absorbed on the way down, gathered into caustics
   var sun = F.key_col.rgb; var sky_t = vec3f(1.0);
   var lit = p; var blur = 0.0; // where shade falls from, and how smeared it is
-  let suv = (p.xz - F.sim.xy) * F.sim.w;
+  let suv = sim_uv(p.xz);
   let inside = max(abs(suv.x - 0.5), abs(suv.y - 0.5)) < 0.49;
   let level = select(0.0, textureSampleLevel(t_surf, s_clamp, suv, 0.0).x, inside);
   let deep = level - p.y;
   if (deep > 0.0) {
     let mu = sqrt(1.0 - (1.0 - l.y * l.y) / 1.77);
     let off = l.xz / max(l.y, 0.2) * 0.72 * deep;
-    let cuv = (p.xz + off) / 9.0;
+    let cuv = (p.xz + off) / tile(0);
     let lod = clamp(abs(deep - 1.1) * 0.9, 0.0, 3.5);
     let split = 0.0011 * min(deep, 2.0);
     let c = vec3f(textureSampleLevel(t_caustic, s_rep, cuv - split, lod).r, textureSampleLevel(t_caustic, s_rep, cuv, lod).r,
@@ -131,12 +131,13 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
     blur = 0.34 * min(deep, 2.0);
   }
 
-  var sh = vec2f(0.0, 1.0); let foot = z * F.up.w * 2.0 * F.res.w;
+  // places turned away from the light have nothing to share
+  var sh = vec2f(0.0); let foot = z * F.up.w * 2.0 * F.res.w;
   let through = ge.r;
   if (depth > 0.0 && (nl > 0.0 || through > 0.0)) {
-    let sn = select(n, normalize(n + l * 0.8), cls == 1u);
-    sh = sun_shadow(lit, sn, rnd, select(10.0, 8.0, cls == 1u), blur);
-    sh.y = select(smoothstep(1.0, 3.0, sh.y / foot), 0.0, cls == 1u);
+    let sn = select(n, normalize(n + l * 0.8), cls == CLS_LEAF);
+    sh = sun_shadow(lit, sn, rnd, select(10.0, 8.0, cls == CLS_LEAF), blur);
+    sh.y = select(smoothstep(1.0, 3.0, sh.y / foot), 0.0, cls == CLS_LEAF);
   }
   let shade = share(sh, p, foot, px);
   if (depth <= 0.0) { return vec4f(sky_view(-v), 0.0); }
@@ -144,7 +145,7 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
 
   var c = vec3f(0.0);
   let amb = ambient(n) * sky_t * open;
-  if (cls == 1u) {
+  if (cls == CLS_LEAF) {
     // leaves: wrapped front light plus light glowing through from behind
     // crown normals point outwards whichever side is seen, so from inside the light arrives through the leaf
     let seen = smoothstep(-0.30, 0.30, dot(n, v));
@@ -165,11 +166,11 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
     c += env_at(r, max(rough, 0.5)) * fresnel(max(abs(dot(n, v)), 0.35), 0.03) * 0.36 * sheen * ao * ao * open * smoothstep(-0.2, 0.5, r.y);
   } else {
     var d = sat(nl);
-    if (cls == 2u) { // sand scatters light back towards its source and stays bright at grazing angles
+    if (cls == CLS_SAND) { // sand scatters light back towards its source and stays bright at grazing angles
       let vl = sat(dot(v, l)); d = sat(nl) * (0.86 + 0.22 * vl) + 0.05 * sat(nl) * (1.0 - sat(dot(n, v)));
     }
     c = alb * (e * d / PI);
-    if (cls == 3u) { c += e * pow(alb, vec3f(0.85)) * (through * sat(-nl) / PI) * 0.85; }
+    if (cls == CLS_CLOTH) { c += e * pow(alb, vec3f(0.85)) * (through * sat(-nl) / PI) * 0.85; }
     // bright ground beyond the shade throws light back under trees and into hollows
     c += alb * amb * mix(vec3f(ao), vec3f(1.0), alb * (1.0 - ao) * 0.6);
     let wet = ge.g;
@@ -177,8 +178,8 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
     c += e * ggx(n, v, l, rough, f0);
     let r = reflect(-v, n);
     let fr = mirror(sat(dot(n, v)), rough, f0);
-    c += env_at(r, rough) * fr * min(ao, 1.0) * open * smoothstep(-0.25, 0.15, r.y) * sky_t;
-    if (cls == 2u && deep <= 0.0) {
+    c += env_at(r, rough) * fr * ao * open * smoothstep(-0.25, 0.15, r.y) * sky_t;
+    if (cls == CLS_SAND && deep <= 0.0) {
       let h = normalize(v + l);
       let fade = smoothstep(16.0, 3.0, dist) * (1.0 - wet);
       if (fade > 0.0) { c += e * (glints(p.xz, normalize(h + (n - vec3f(0.0, 1.0, 0.0)) * -0.6), foot) * fade * 0.55); }
@@ -186,9 +187,9 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
   }
   if (F.fire.w + F.lamp.w > 0.0) {
     c += alb * fire_at(p, n) * mix(ao, 1.0, 0.4);
-    if (through > 0.0) { c += pow(alb, vec3f(0.8)) * fire_at(p, -n) * (through * select(0.5, 1.0, cls == 3u)); }
+    if (through > 0.0) { c += pow(alb, vec3f(0.8)) * fire_at(p, -n) * (through * select(0.5, 1.0, cls == CLS_CLOTH)); }
   }
-  c += mix(vec3f(1.0, 0.24, 0.03), vec3f(1.0, 0.62, 0.24), sat(alb.r * 1.5)) * select(max(ge.b - 0.006, 0.0) * 7.0, 0.0, cls == 1u);
+  c += mix(vec3f(1.0, 0.24, 0.03), vec3f(1.0, 0.62, 0.24), sat(alb.r * 1.5)) * select(max(ge.b - 1.5 * FLIER, 0.0) * 7.0, 0.0, cls == CLS_LEAF);
   // light scattered into the view by the water in front is added when the surface is drawn
   return vec4f(aerial(c, i.uv, dist), 1.0);
 }

@@ -3,6 +3,7 @@
 use crate::gfx::*;
 use crate::shared::Shared;
 use crate::sky::Sky;
+use crate::water::Water;
 use crate::wgsl::wgsl;
 use crate::world::GBUF;
 use wgpu::*;
@@ -96,6 +97,18 @@ pub struct Post {
     ev: Buffer,
 }
 
+impl Targets {
+    /// Give back the memory at once rather than when the browser gets round to it. Keeps what `Post::targets` can use
+    /// again: the picture so far, when only the render size changes.
+    fn free(&self, out: (u32, u32)) {
+        let sized = self.gbuf.iter().chain(&self.ao).chain([&self.depth, &self.lit, &self.under, &self.under_depth, &self.shafts]);
+        sized.for_each(|t| t.t.destroy());
+        if self.out != out {
+            self.hist.iter().chain(&self.seen).chain(&self.bloom).for_each(|t| t.t.destroy());
+        }
+    }
+}
+
 impl Post {
     pub fn new(g: &Gfx, s: &Shared, light: &Light, out_format: TextureFormat, shaft_steps: u32) -> Self {
         let l0 = &s.layout;
@@ -141,7 +154,7 @@ impl Post {
         let l_expose = g.layout(CS, &[B::Tex, B::Rw]);
         let m = g.shader("expose", &[&common, wgsl!("expose")]);
         let p_expose = g.compute("exposure", &[l0, &l_expose], &m, "cs");
-        let ev = g.buffer("exposure", 16, BufferUsages::STORAGE | BufferUsages::COPY_SRC);
+        let ev = g.buffer("exposure", 16, BufferUsages::STORAGE);
 
         let l_final = g.layout(FS, &[B::Tex, B::Tex, B::Buf]);
         let m = g.shader("final", &[&common, "const SHARPEN = 0.55;", wgsl!("final")]);
@@ -168,7 +181,9 @@ impl Post {
         }
     }
 
-    pub fn targets(&self, g: &Gfx, out: (u32, u32), scale: f32, surf: &TextureView, caustic: &TextureView) -> Targets {
+    /// Make what a picture of size `out` needs. `old` is what was used so far, and of no use afterwards.
+    pub fn targets(&self, g: &Gfx, out: (u32, u32), scale: f32, water: &Water, old: Option<&Targets>) -> Targets {
+        old.iter().for_each(|t| t.free(out));
         let part = |n: u32, k: f32| ((n as f32 * k).round() as u32).max(8);
         let size = (part(out.0, scale), part(out.1, scale));
         let half = (size.0.div_ceil(2), size.1.div_ceil(2));
@@ -181,9 +196,14 @@ impl Post {
         let under_depth = g.tex("depth under water", size.0, size.1, DEPTH, TEX | TextureUsages::COPY_DST);
         let ao = [0, 1].map(|_| g.tex("occlusion", half.0, half.1, TextureFormat::R8Unorm, RT));
         let shafts = g.tex("shafts", half.0, half.1, HDR, RT);
-        let hist = [0, 1].map(|_| g.tex("history", out.0, out.1, HDR, RT));
-        let seen = [0, 1].map(|_| g.tex("seen", out.0, out.1, TextureFormat::R16Float, RT));
-        let bloom: Vec<_> = (1..=BLOOM as u32).map(|i| g.tex("bloom", (out.0 >> i).max(1), (out.1 >> i).max(1), HDR, RT)).collect();
+        let (hist, seen, bloom) = match old {
+            Some(t) if t.out == out => (t.hist.clone(), t.seen.clone(), t.bloom.clone()),
+            _ => (
+                [0, 1].map(|_| g.tex("history", out.0, out.1, HDR, RT)),
+                [0, 1].map(|_| g.tex("seen", out.0, out.1, TextureFormat::R16Float, RT)),
+                (1..=BLOOM as u32).map(|i| g.tex("bloom", (out.0 >> i).max(1), (out.1 >> i).max(1), HDR, RT)).collect::<Vec<_>>(),
+            ),
+        };
 
         let b_ao = g.bind("ao", &self.l_ao, &[R::V(&depth.v), R::V(&gbuf[1].v), R::V(&ao[1].v)]);
         let b_blur = g.bind("ao blur", &self.l_ao, &[R::V(&depth.v), R::V(&gbuf[1].v), R::V(&ao[0].v)]);
@@ -196,8 +216,8 @@ impl Post {
                 R::V(&gbuf[2].v),
                 R::V(&depth.v),
                 R::V(&ao[1].v),
-                R::V(surf),
-                R::V(caustic),
+                R::V(&water.surf.v),
+                R::V(&water.caustic.v),
             ],
         );
         // the march does not read the half-size picture it is drawing

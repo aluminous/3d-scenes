@@ -11,14 +11,18 @@ const keep = {
   set(k, v) { try { localStorage.setItem('cove-' + k, v); } catch { /* private window */ } },
 };
 
-// By quality: low, medium, high
-const PIXELS = [1.5e6, 2.4e6, 3.9e6]; // most pixels on screen
-const SHARE = [0.75, 0.85, 1];        // of those drawn before scaling up, to begin with
-const LEAST = 0.5;
+const PIXELS = [1.5e6, 2.4e6, 3.9e6]; // most pixels on screen, by quality: low, medium, high
+const LEAST = 0.5; // smallest share of them to draw before scaling up
 
-const state = { hour: 9.4, wind: 5, swell: 0.7, cloud: 0.38, touch: false, place: null };
+// lit: whether the visitor has lit the fire or put it out; without either it burns from dusk to dawn
+const state = { hour: 9.4, wind: 5, swell: 0.7, cloud: 0.38, touch: false, place: null, lit: null };
 let lib = null, cove = null, tier = 1, scale = 1, running = false, slugs = [];
 const sound = new Sound();
+
+// The font may arrive late or never; nothing waits for it.
+document.head.append(Object.assign(document.createElement('link'), {
+  rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600&display=swap',
+}));
 
 /* ---------- loading ---------- */
 
@@ -62,6 +66,7 @@ function choose(info) {
 }
 
 function size() {
+  size.density = devicePixelRatio;
   const box = stage.getBoundingClientRect(), w = Math.max(1, box.width), h = Math.max(1, box.height);
   let d = Math.min(devicePixelRatio || 1, 2);
   d *= Math.min(1, Math.sqrt(PIXELS[tier] / (w * h * d * d)));
@@ -71,7 +76,7 @@ function size() {
 async function raise(want) {
   $('head').textContent = 'Castaway cove'; $('bar').hidden = false; $('again').hidden = true; $('slow').hidden = true;
   $('veil').classList.remove('gone'); $('ui').inert = true;
-  tier = want; scale = SHARE[tier]; $('tier').value = tier;
+  tier = want; $('tier').value = tier;
   const canvas = document.createElement('canvas');
   stage.replaceChildren(canvas);
   [canvas.width, canvas.height] = size();
@@ -80,7 +85,8 @@ async function raise(want) {
   if (state.place) c.stand(state.place);
   else { const v = slugs.indexOf(location.hash.slice(1)); if (v > 0) c.go(v); mark(Math.max(0, v)); }
   c.calm(still.matches);
-  cove = c;
+  c.lit = state.lit;
+  cove = c; scale = c.scale;
   apply(true);
   Object.assign(pace, { gpu: 0, gap: 16, n: 0, wait: performance.now() + 2500, ok: 0, bad: 0 });
   last = performance.now(); told = false; queue.clear();
@@ -99,26 +105,30 @@ function unveil(now) {
 
 async function restart(want) {
   const old = cove; cove = null;
-  if (old) { state.place = [...old.place()]; old.end(); }
+  if (old) { state.place = [...old.place()]; state.lit = old.lit; old.end(); }
   try { await raise(want); } catch (e) { broken(e); }
 }
 
-function broken(e) {
+function broken(e, head = 'The scene could not start') {
   console.error(e); cove = null;
-  stop('The scene could not start', String(e?.message ?? e).split('\n')[0].slice(0, 240), true);
+  stop(head, String(e?.message ?? e).split('\n')[0].slice(0, 240), true);
 }
 
 async function begin(before) {
   for (const k of ['hour', 'wind', 'swell', 'cloud']) if (Number.isFinite(before?.[k])) state[k] = before[k];
   if (Array.isArray(before?.place)) state.place = before.place;
+  if (typeof before?.lit === 'boolean') state.lit = before.lit;
   if (before?.touch) hold(true);
   show();
-  const advice = 'A current version of Chrome, Edge or Safari draws it on most computers and phones.';
-  if (!navigator.gpu) return stop('This browser cannot draw the scene', `It needs WebGPU, which this browser does not offer. ${advice}`, false);
+  if (!navigator.gpu) return stop('This browser cannot draw the scene', isSecureContext
+    ? 'It needs WebGPU, which this browser does not offer. A current version of Chrome, Edge or Safari draws it on most computers and phones.'
+    : 'It needs WebGPU, which browsers offer only to pages opened over https or from this computer itself.', false);
   try {
+    const engine = fetchEngine();
+    engine.catch(() => {}); // told below, once it is waited for
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) return stop('No graphics card available', `WebGPU is here, but it found no graphics card to use. Hardware acceleration may be switched off in the browser's settings.`, true);
-    lib ??= await fetchEngine();
+    lib = await engine;
     const names = lib.views();
     slugs = names.map(n => n.toLowerCase().replace(/'/g, '').replace(/[^a-z]+/g, '-'));
     $('views').replaceChildren(...names.map((n, i) => {
@@ -134,7 +144,7 @@ $('again').onclick = () => location.reload();
 
 /* ---------- the frame loop ---------- */
 
-let last = 0, told = false, slower = 0;
+let last = 0, told = false;
 const pace = { gpu: 0, gap: 16, done: 0, n: 0, wait: 0, ok: 0, bad: 0 }, queue = new Set();
 let resized = false;
 const edges = new ResizeObserver(() => { clearTimeout(edges.t); edges.t = setTimeout(() => { resized = true; }, 140); });
@@ -148,7 +158,7 @@ function turn(now) {
   if (queue.size > 1 && now - last < 4000) return;
   const gap = now - last, dt = Math.min(0.1, gap / 1000); last = now;
   try {
-    if (resized) { resized = false; cove.resize(...size(), scale); pace.wait = now + 1500; }
+    if (resized || size.density !== devicePixelRatio) { resized = false; cove.resize(...size(), scale); pace.wait = now + 1500; }
     if (running) { state.hour = (state.hour + dt * 0.09) % 24; apply(false); }
     move(dt);
     const asked = performance.now(), mine = cove;
@@ -163,12 +173,15 @@ function turn(now) {
       pace.done = t; pace.gpu += (ms - pace.gpu) * (pace.gpu ? 0.06 : 1);
     });
     pace.gap += (Math.min(gap, 250) - pace.gap) * 0.06;
-    if (++pace.n % 12 === 0) { watch(); sound.update(cove.place(), state, cove.burning); }
+    if (++pace.n % 12 === 0) { watch(); if (!cove) return; sound.update(cove.place(), state, cove.burning); }
     if (pace.n % 40 === 0) judge(now);
   } catch (e) {
-    broken(e);
+    broken(e, 'The scene has stopped');
   }
 }
+
+// Say something is wrong, and offer a lower quality where there is one.
+function warn(text) { $('slow-say').textContent = text; $('lighter').hidden = tier === 0; $('slow').hidden = false; }
 
 // Draw fewer pixels when the graphics card falls behind, more when it has time to spare.
 function judge(now) {
@@ -177,7 +190,7 @@ function judge(now) {
   if (pace.gap > 20.5 && pace.gpu > 14) {
     const s = step(scale * Math.max(0.75, Math.sqrt(12.5 / pace.gpu)));
     if (s < scale) { pace.ok = now + 45000; rescale(s, now); }
-    else if (pace.gap > 45 && tier > 0 && ++pace.bad === 4) $('slow').hidden = false;
+    else if (pace.gap > 45 && tier > 0 && ++pace.bad === 4) warn('Drawing is slow on this device.');
   } else {
     pace.bad = 0;
     const top = tier ? 1 : 0.85;
@@ -193,16 +206,15 @@ function rescale(s, now) { scale = s; cove.resize(...size(), scale); pace.gpu = 
 function watch() {
   const text = cove.burning ? 'Put out the fire' : 'Light the fire';
   if ($('fire').textContent !== text) $('fire').textContent = text;
-  const t = told ? null : cove.trouble();
-  if (!t) return;
+  const t = cove.trouble();
+  if (!t || told && !t.startsWith('lost:')) return;
   told = true;
   if (t.startsWith('lost:')) {
     cove = null;
     stop('The graphics card let go', 'The browser or the driver stopped drawing this page. Starting again usually helps; a lower quality asks less of it.', true);
     keep.set('tier', Math.max(0, tier - 1));
   } else {
-    $('slow-say').textContent = `The graphics driver reported a problem: ${t.split('\n')[0].slice(0, 140)}`;
-    $('lighter').hidden = tier === 0; $('slow').hidden = false;
+    warn(`The graphics driver reported a problem: ${t.split('\n')[0].slice(0, 140)}`);
   }
 }
 
@@ -211,6 +223,7 @@ function watch() {
 const held = new Map(), keys = new Set(), thumb = { x: 0, y: 0, id: null };
 let dropped = false;
 
+const drawing = () => [...held.values()].some(h => h.hand);
 function at(e) { const b = stage.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; }
 // dragging across the short side of the screen turns by a bit more than what is in view along it
 function drag(dx, dy) { const k = 1.25 * (cove.place()[5] || 1) / Math.min(stage.clientWidth, stage.clientHeight); cove.look(-dx * k, dy * k); }
@@ -219,10 +232,10 @@ stage.addEventListener('pointerdown', e => {
   if (!cove) return;
   stage.focus({ preventScroll: true });
   try { stage.setPointerCapture(e.pointerId); } catch { /* already gone */ }
-  const first = ![...held.values()].some(h => h.hand);
+  const first = !drawing();
   const hand = state.touch !== (e.button === 2) && first;
   held.set(e.pointerId, { x: e.clientX, y: e.clientY, far: 0, t: e.timeStamp, hand });
-  if (hand) cove.point(...at(e), true); else if (e.pointerType !== 'mouse') cove.point(-1, -1, false);
+  if (hand) cove.point(...at(e), true); else if (first && e.pointerType !== 'mouse') cove.point(-1, -1, false);
   stage.classList.toggle('drag', !hand);
 });
 stage.addEventListener('pointermove', e => {
@@ -239,7 +252,7 @@ stage.addEventListener('pointermove', e => {
       if (was > 20 && is > 20) cove.zoom(Math.log(is / was));
       drag(dx / 2, dy / 2);
     } else if (h.far > 3) drag(dx, dy);
-    if (h.far > 3) cove.point(-1, -1, false);
+    if (h.far > 3 && !drawing()) cove.point(-1, -1, false);
   }
   h.x = e.clientX; h.y = e.clientY; h.far += Math.hypot(dx, dy);
 });
@@ -257,7 +270,7 @@ function release(e) {
 }
 stage.addEventListener('pointerup', release);
 stage.addEventListener('pointercancel', release);
-stage.addEventListener('pointerleave', e => { if (cove && !held.has(e.pointerId)) cove.point(-1, -1, false); });
+stage.addEventListener('pointerleave', e => { if (cove && e.pointerType === 'mouse' && !held.has(e.pointerId)) cove.point(-1, -1, false); });
 stage.addEventListener('contextmenu', e => e.preventDefault());
 stage.addEventListener('wheel', e => { e.preventDefault(); cove?.zoom(clamp(-e.deltaY * (e.deltaMode ? 0.03 : 0.0011), -0.2, 0.2)); }, { passive: false });
 
@@ -290,7 +303,7 @@ const DOES = {
 const WALK = /^(Key[WASD]|Arrow\w+|Shift\w+|Page\w+)$/;
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('weather').hidden) { more(false); $('more').focus(); return; }
-  if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input,select')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('select') || e.target.matches?.('input') && /^(Arrow|Page|Home|End)/.test(e.code)) return;
   if (WALK.test(e.code)) { keys.add(e.code); if (!e.code.startsWith('Shift')) e.preventDefault(); return; }
   if (e.repeat) return;
   const n = /^Digit([1-6])$/.exec(e.code);
@@ -304,16 +317,15 @@ document.addEventListener('visibilitychange', () => { sound.hush(document.hidden
 
 function clock(h) { const m = Math.floor(h * 60 + 0.01) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; }
 function show() {
-  $('hour').value = state.hour; $('hour-o').value = clock(state.hour);
-  $('hour').setAttribute('aria-valuetext', clock(state.hour));
-  const text = { wind: `${state.wind} m/s`, swell: `${state.swell.toFixed(2)} m`, cloud: `${Math.round(state.cloud * 100)}%` };
-  for (const k in text) { $(k).value = state[k]; $(k + '-o').value = text[k]; $(k).setAttribute('aria-valuetext', text[k]); }
+  const text = { hour: clock(state.hour), wind: `${state.wind} m/s`, swell: `${state.swell.toFixed(2)} m`, cloud: `${Math.round(state.cloud * 100)}%` };
+  for (const k in text) if ($(k + '-o').value !== text[k]) { $(k).value = state[k]; $(k + '-o').value = text[k]; $(k).setAttribute('aria-valuetext', text[k]); }
 }
 // `jump`: the change is too big for the sky to follow bit by bit
 function apply(jump) {
   show();
   cove?.set(state.hour, state.wind, state.swell, state.cloud);
-  if (jump) cove?.settle();
+  // the whole sky is painted at once then: no measure of how fast frames are
+  if (jump) { cove?.settle(); pace.wait = performance.now() + 1500; }
 }
 $('hour').oninput = e => {
   const d = Math.abs(e.target.value - state.hour);
@@ -328,7 +340,7 @@ $('run').onclick = () => {
   $('run').setAttribute('aria-pressed', running);
   $('run').querySelector('path').setAttribute('d', running ? 'M7 5.5h3.4v13H7zM13.6 5.5H17v13h-3.4z' : 'M8 5.5v13l10.5-6.5z');
 };
-$('fire').onclick = () => { cove?.kindle(!cove.burning); if (cove) watch(); };
+$('fire').onclick = () => { if (cove) { cove.lit = !cove.burning; watch(); } };
 $('tier').onchange = e => { keep.set('tier', e.target.value); restart(+e.target.value); };
 $('lighter').onclick = () => { keep.set('tier', Math.max(0, tier - 1)); restart(Math.max(0, tier - 1)); };
 
@@ -376,5 +388,5 @@ $('sound').onclick = async () => {
 /* ---------- start, keeping what was set when the page is republished ---------- */
 
 const hot = globalThis.claude?.hot;
-hot?.snapshot?.(() => ({ hour: state.hour, wind: state.wind, swell: state.swell, cloud: state.cloud, touch: state.touch, tier, place: cove ? [...cove.place()] : state.place }));
+hot?.snapshot?.(() => ({ hour: state.hour, wind: state.wind, swell: state.swell, cloud: state.cloud, touch: state.touch, tier, place: cove ? [...cove.place()] : state.place, lit: cove ? cove.lit : state.lit }));
 if (hot?.ready) hot.ready(begin); else begin(hot?.data ?? {});

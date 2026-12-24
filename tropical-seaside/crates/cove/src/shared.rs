@@ -14,7 +14,7 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(g: &Gfx, mips: &MipGen, enc: &mut CommandEncoder) -> Self {
+    pub fn new(g: &Gfx, mips: &MipGen) -> Self {
         let layout = g.layout(
             ShaderStages::VERTEX_FRAGMENT | ShaderStages::COMPUTE,
             &[B::Uni, B::Samp, B::Samp, B::Samp, B::SampCmp, B::Tex],
@@ -62,12 +62,13 @@ impl Shared {
         let p = g.compute("noise", &[&l], &m, "cs_2d");
         let b = g.bind("noise", &l, &[R::V(&noise.mip_arr(0))]);
         let steps = mips.prepare(g, &noise);
-        let mut pass = compute_pass(enc, "noise");
-        pass.set_pipeline(&p);
-        pass.set_bind_group(0, &b, &[]);
-        pass.dispatch_workgroups(64, 64, 1);
-        mips.run(&mut pass, f8, &steps);
-        drop(pass);
+        g.once(|enc| {
+            let mut pass = compute_pass(enc, "noise");
+            pass.set_pipeline(&p);
+            pass.set_bind_group(0, &b, &[]);
+            pass.dispatch_workgroups(64, 64, 1);
+            mips.run(&mut pass, f8, &steps);
+        });
 
         let bind = g.bind(
             "shared",

@@ -45,14 +45,13 @@ pub struct Cove {
     device: Device,
     surface: Surface<'static>,
     config: SurfaceConfiguration,
-    scale: f32,
     input: Input,
     trouble: Rc<RefCell<Option<String>>>,
 }
 
 #[wasm_bindgen]
 impl Cove {
-    /// `tier`: 0 low, 1 medium, 2 high, 9 for tests. `progress` is called with a share done and a label.
+    /// `tier`: 0 low, 1 medium, 2 high. `progress` is called with a share done and a label.
     pub async fn start(canvas: HtmlCanvasElement, tier: u32, progress: Function) -> Result<Cove, JsValue> {
         console_error_panic_hook::set_once();
         let (w, h) = (canvas.width().max(1), canvas.height().max(1));
@@ -99,7 +98,6 @@ impl Cove {
         let quality = match tier {
             0 => Quality::low(),
             1 => Quality::medium(),
-            9 => Quality::test(),
             _ => Quality::high(),
         };
         let q2 = queue.clone();
@@ -112,7 +110,7 @@ impl Cove {
         })
         .await;
         settle(&q2).await;
-        Ok(Cove { engine, device, surface, config, scale: quality.scale, input: Input::default(), trouble })
+        Ok(Cove { engine, device, surface, config, input: Input::default(), trouble })
     }
 
     pub fn resize(&mut self, w: u32, h: u32, scale: f32) {
@@ -121,14 +119,13 @@ impl Cove {
             (self.config.width, self.config.height) = (w, h);
             self.surface.configure(&self.device, &self.config);
         }
-        self.scale = scale;
         self.engine.resize((w, h), scale);
     }
 
     /// Render size as a share of the canvas size.
     #[wasm_bindgen(getter)]
     pub fn scale(&self) -> f32 {
-        self.scale
+        self.engine.scale()
     }
 
     pub fn set(&mut self, hour: f32, wind: f32, swell: f32, cloud: f32) {
@@ -145,9 +142,15 @@ impl Cove {
         self.engine.settle();
     }
 
-    /// Light the camp fire or put it out. Left alone it burns from dusk to dawn.
-    pub fn kindle(&mut self, on: bool) {
-        self.engine.kindle(on);
+    /// Whether the visitor has lit the camp fire or put it out. Left alone it burns from dusk to dawn.
+    #[wasm_bindgen(getter)]
+    pub fn lit(&self) -> Option<bool> {
+        self.engine.lit
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_lit(&mut self, on: Option<bool>) {
+        self.engine.lit = on;
     }
 
     #[wasm_bindgen(getter)]

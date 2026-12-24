@@ -75,11 +75,46 @@ fn sphere(center: Vec3, radius: f32, i: &Inst) -> (Vec3, f32) {
     (i.pos.truncate() + i.rot * (center * i.pos.w), radius * i.pos.w * 1.08)
 }
 
+/// A long list that is kept in pieces until it is on the GPU. A single one would be copied each time it outgrows its
+/// place, and a page never gives back the memory that takes.
+struct Pool<T>(Vec<Vec<T>>);
+
+impl<T> Default for Pool<T> {
+    fn default() -> Self {
+        Self(vec![])
+    }
+}
+
+impl<T: bytemuck::Pod> Pool<T> {
+    fn len(&self) -> u32 {
+        self.0.iter().map(|p| p.len() as u32).sum()
+    }
+
+    /// Returns where the piece is in the whole list.
+    fn add(&mut self, piece: &[T]) -> Range<u32> {
+        let first = self.len();
+        self.0.push(piece.to_vec());
+        first..first + piece.len() as u32
+    }
+
+    /// Move the list to the GPU.
+    fn hand_over(&mut self, g: &Gfx, label: &str, usage: BufferUsages) -> Buffer {
+        let size = size_of::<T>() as u64;
+        let b = g.buffer(label, self.len() as u64 * size, usage | BufferUsages::COPY_DST);
+        let mut at = 0;
+        for piece in std::mem::take(&mut self.0) {
+            g.queue.write_buffer(&b, at, bytemuck::cast_slice(&piece));
+            at += piece.len() as u64 * size;
+        }
+        b
+    }
+}
+
 /// Collects meshes and copies of them while the scene is being built, then tells what to draw.
 #[derive(Default)]
 pub struct Stage {
-    verts: Vec<Vertex>,
-    idx: Vec<u32>,
+    verts: Pool<Vertex>,
+    idx: Pool<u32>,
     models: Vec<Model>,
     insts: Vec<Inst>,
     batches: Vec<Batch>,
@@ -96,21 +131,16 @@ impl Stage {
     }
 
     fn add(&mut self, m: &Mesh, parts: &[Vec<u32>]) -> usize {
-        let mut store = |idx: &[u32]| {
-            let first = self.idx.len() as u32;
-            self.idx.extend_from_slice(idx);
-            first..self.idx.len() as u32
-        };
         let parts = parts.iter().map(|all| {
             let (center, radius) = m.bounds(all);
-            let idx = store(all);
+            let idx = self.idx.add(all);
             let flat = m.with_flat_leaves(all);
-            Part { flat: if flat.len() < all.len() { store(&flat) } else { idx.clone() }, idx, center, radius }
+            Part { flat: if flat.len() < all.len() { self.idx.add(&flat) } else { idx.clone() }, idx, center, radius }
         });
         let parts = parts.collect();
         let (center, radius) = m.bounds(&m.idx);
-        self.models.push(Model { parts, base: self.verts.len() as i32, center, radius, give: m.give() });
-        self.verts.extend_from_slice(&m.verts);
+        let base = self.verts.add(&m.verts).start as i32;
+        self.models.push(Model { parts, base, center, radius, give: m.give() });
         self.models.len() - 1
     }
 
@@ -261,7 +291,7 @@ pub const GBUF: [TextureFormat; 4] =
     [TextureFormat::Rgba8Unorm, TextureFormat::Rgb10a2Unorm, TextureFormat::Rgba8Unorm, TextureFormat::Rg16Float];
 
 impl World {
-    pub fn new(g: &Gfx, s: &Shared, enc: &mut CommandEncoder, terrain: &Terrain, mut stage: Stage, inp: WorldInputs, q: &WorldQuality) -> Self {
+    pub fn new(g: &Gfx, s: &Shared, terrain: &Terrain, mut stage: Stage, inp: WorldInputs, q: &WorldQuality) -> Self {
         let raw = g.tex("terrain height", LAND_N as u32, LAND_N as u32, TextureFormat::R32Float, TEX | TextureUsages::COPY_DST);
         g.upload(&raw.t, &terrain.height, LAND_N as u32 * 4);
         let cover = g.tex("ground cover", COVER_N as u32, COVER_N as u32, TextureFormat::Rgba8Unorm, TEX | TextureUsages::COPY_DST);
@@ -272,17 +302,20 @@ impl World {
             let m = g.shader("land", &[wgsl!("land")]);
             let p = g.compute("land", &[&l], &m, "main");
             let b = g.bind("land", &l, &[R::V(&raw.v), R::V(&land.v)]);
-            let mut pass = compute_pass(enc, "land");
-            pass.set_pipeline(&p);
-            pass.set_bind_group(0, &b, &[]);
-            pass.dispatch_workgroups(LAND_N as u32 / 8, LAND_N as u32 / 8, 1);
+            g.once(|enc| {
+                let mut pass = compute_pass(enc, "land");
+                pass.set_pipeline(&p);
+                pass.set_bind_group(0, &b, &[]);
+                pass.dispatch_workgroups(LAND_N as u32 / 8, LAND_N as u32 / 8, 1);
+            });
+            raw.t.destroy();
         }
 
         let st = BufferUsages::STORAGE;
         let insts = g.buffer_init("instances", &stage.insts, st);
         let visible = g.buffer("visible instances", stage.most_listed() as u64 * 4, st | BufferUsages::COPY_DST);
-        let verts = g.buffer_init("vertices", &std::mem::take(&mut stage.verts), BufferUsages::VERTEX);
-        let idx = g.buffer_init("indices", &std::mem::take(&mut stage.idx), BufferUsages::INDEX);
+        let verts = stage.verts.hand_over(g, "vertices", BufferUsages::VERTEX);
+        let idx = stage.idx.hand_over(g, "indices", BufferUsages::INDEX);
 
         let layout = g.layout(
             VF,
@@ -377,8 +410,9 @@ impl World {
         let light_bind = g.bind("light", &ll, &[R::Win(&light_buf, 64)]);
 
         // pipelines
-        let mesh_mod = g.shader("mesh", &[wgsl!("common"), wgsl!("body"), wgsl!("world"), wgsl!("mesh")]);
-        let tile_mod = g.shader("terrain", &[wgsl!("common"), wgsl!("body"), wgsl!("world"), &crate::water::marks_consts(), wgsl!("terrain")]);
+        let shared = [wgsl!("detail"), wgsl!("common"), wgsl!("body"), wgsl!("world")];
+        let mesh_mod = g.shader("mesh", &[&shared[..], &[mat::WGSL, wgsl!("mesh")]].concat());
+        let tile_mod = g.shader("terrain", &[&shared[..], &[&crate::water::marks_consts(), wgsl!("terrain")]].concat());
         let targets = GBUF.map(target);
         let attrs = vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Unorm8x4];
         let vb = [Some(VertexBufferLayout { array_stride: 32, step_mode: VertexStepMode::Vertex, attributes: &attrs })];
@@ -493,7 +527,7 @@ impl World {
                     Vec4::W,
                 )
                 .transpose();
-                self.cascades[i] = (m, vec4(b, texel, range, 1.0 / n));
+                self.cascades[i] = (m, vec4(texel, range, 1.0 / n, 0.0));
             }
             f.csm[i] = self.cascades[i].0;
             f.csm_info[i] = self.cascades[i].1;

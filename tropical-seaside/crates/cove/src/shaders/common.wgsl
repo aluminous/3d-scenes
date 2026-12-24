@@ -16,22 +16,23 @@ struct Frame {
   fwd: vec4f,         // w: near plane
   res: vec4f,         // render size, 1 / size
   out_res: vec4f,     // output size, 1 / size
-  jitter: vec4f,      // this frame's and last frame's jitter in ndc
-  sun: vec4f,         // towards the sun, w: height factor 0 night .. 1 day
+  jitter: vec4f,      // xy: this frame's jitter in ndc
+  sun: vec4f,         // towards the sun
   key: vec4f,         // towards the shadow-casting light (sun or moon), w: 1 sun, 0 moon
   key_col: vec4f,     // its irradiance at the ground, w: night factor
   top_col: vec4f,     // its irradiance above the atmosphere
-  wind: vec4f,        // direction xz, speed m/s, gustiness
-  misc: vec4f,        // frame index, dt, exposure compensation, bioluminescence
+  wind: vec4f,        // direction xz, speed m/s
+  misc: vec4f,        // frame index, dt
   sim: vec4f,         // water grid: origin xz, size, 1 / size
   land: vec4f,        // terrain grid: origin xz, size, 1 / size
-  sky: vec4f,         // cloud cover, blend between panoramas, capture time of each
-  sea: vec4f,         // sea state: chop scale, swell height, still depth offshore, tide
+  sky: vec4f,         // x: blend between panoramas, yz: the moment each one shows
+  sea: vec4f,         // x: still depth offshore
+  gust: vec4f,        // how far the gusts have travelled: now, and a frame ago
   fire: vec4f,        // camp fire position, intensity
   lamp: vec4f,        // lantern position, intensity
   swell: array<vec4f, 12>, // per component: (kx, kz, omega, amplitude), (phase, dirx, dirz, 0)
   csm: array<mat4x4f, 4>,
-  csm_info: array<vec4f, 4>, // far distance, texel size in metres, depth range in metres, 1 / map size
+  csm_info: array<vec4f, 4>, // texel size in metres, depth range in metres, 1 / map size
   scatter: array<vec4u, 64>, // blue noise, 32 by 32 texels of 8 bits
 };
 
@@ -53,7 +54,25 @@ fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.0), vec3f(1.0)); }
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn sq(x: f32) -> f32 { return x * x; }
-fn remap(x: f32, a: f32, b: f32, c: f32, d: f32) -> f32 { return c + (x - a) / (b - a) * (d - c); }
+
+// Places on the ground as texture coordinates of the two grids.
+fn land_uv(p: vec2f) -> vec2f { return (p - F.land.xy) * F.land.w; }
+fn sim_uv(p: vec2f) -> vec2f { return (p - F.sim.xy) * F.sim.w; }
+
+// Metres across each of the three patches that wind waves repeat in.
+fn tile(c: i32) -> f32 { return array<f32, 3>(9.0, 41.0, 211.0)[c]; }
+
+// Foam texture rides on the water in two generations that take turns, each renewed while the other shows.
+// How far along its life each one is, 0..1, at a time.
+fn generations(t: f32) -> vec2f { return fract(vec2f(t / 1.3, t / 1.3 + 0.5)); }
+
+// How a surface takes the light; kept in the G-buffer.
+const CLS_SOLID = 0u;
+const CLS_LEAF = 1u;
+const CLS_SAND = 2u;
+const CLS_CLOTH = 3u;
+// In place of a glow: a small thing on the move, which the temporal filter must not smear over what it uncovers.
+const FLIER = 1.0 / 255.0;
 
 fn pcg3(p: vec3u) -> vec3u {
   var v = p * 1664525u + 1013904223u;
@@ -88,16 +107,17 @@ fn oct_dec(e: vec2f) -> vec3f {
 fn uv_ndc(uv: vec2f) -> vec2f { return vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0); }
 fn ndc_uv(n: vec2f) -> vec2f { return vec2f(n.x * 0.5 + 0.5, 0.5 - n.y * 0.5); }
 
-// View ray through a pixel, with length 1 along the view axis.
-fn view_ray(uv: vec2f) -> vec3f {
-  let n = uv_ndc(uv) - F.jitter.xy;
-  return F.fwd.xyz + F.right.xyz * (n.x * F.right.w) + F.up.xyz * (n.y * F.up.w);
-}
+// View ray through a point of the picture, with length 1 along the view axis.
+fn ray_to(ndc: vec2f) -> vec3f { return F.fwd.xyz + F.right.xyz * (ndc.x * F.right.w) + F.up.xyz * (ndc.y * F.up.w); }
+// The same for a pixel of this frame, which is drawn a little off its place.
+fn view_ray(uv: vec2f) -> vec3f { return ray_to(uv_ndc(uv) - F.jitter.xy); }
 fn lin_z(depth: f32) -> f32 { return F.fwd.w / max(depth, 1e-7); }
 fn world_at(uv: vec2f, depth: f32) -> vec3f { return F.cam.xyz + view_ray(uv) * lin_z(depth); }
 
-fn velocity_of(cur: vec4f, prev: vec4f) -> vec2f {
-  return (cur.xy / cur.w - prev.xy / prev.w) * vec2f(0.5, -0.5);
+// How far something moved across the picture since the last frame. `at` is its pixel now; `prev` is x, y and w of its
+// clip position then.
+fn velocity_of(at: vec2f, prev: vec3f) -> vec2f {
+  return (uv_ndc(at * F.res.zw) - F.jitter.xy - prev.xy / prev.z) * vec2f(0.5, -0.5);
 }
 
 // Tangent frame around a normal.
@@ -110,9 +130,9 @@ fn basis(n: vec3f) -> mat3x3f {
 
 fn quat_rot(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
-// Gust strength at a place and time: broad fronts that travel with the wind.
-fn gust(p: vec2f, t: f32) -> f32 {
-  let q = p - F.wind.xy * (t * (2.5 + F.wind.z * 0.7));
+// Gust strength at a place, `gone` being how far the gusts have travelled: broad fronts that ride with the wind.
+fn gust(p: vec2f, gone: vec2f) -> f32 {
+  let q = p - gone;
   let a = textureSampleLevel(t_noise, s_rep, q * 0.011, 1.0).r;
   let b = textureSampleLevel(t_noise, s_rep, q * 0.043 + 0.37, 1.0).r;
   return sat((a * 0.7 + b * 0.45 - 0.32) * 1.9);

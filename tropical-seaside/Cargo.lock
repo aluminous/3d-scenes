@@ -161,9 +161,7 @@ dependencies = [
 name = "cove-shot"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "cove",
- "glam",
  "png",
  "pollster",
  "wgpu",
@@ -175,7 +173,6 @@ version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "cove",
- "glam",
  "js-sys",
  "wasm-bindgen",
  "wasm-bindgen-futures",

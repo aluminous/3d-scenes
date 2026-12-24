@@ -71,38 +71,32 @@ fn cs_ms(@builtin(global_invocation_id) id: vec3u) {
   textureStore(out, id.xy, vec4f(l2 / (1.0 - fm), 1.0));
 }
 
-struct Scatter { l: vec3f, t: vec3f };
-
-// March from near sea level and gather light from sun and moon.
-fn scatter(d: vec3f, len: f32, h0: f32, steps: f32, quad: bool) -> Scatter {
-  let r0 = RG + h0;
-  let sun = F.sun.xyz;
+// A ray from near sea level, and what sun and moon send along it.
+struct Ray { d: vec3f, r0: f32, sun: vec2f, moon: vec2f, mdir: vec3f, moonlight: vec3f };
+fn ray_up(d: vec3f, h0: f32) -> Ray {
   let moon = vec3f(-F.sun.x, max(0.35, -F.sun.y), -F.sun.z); // stand-in: the moon rides opposite the sun
   let mdir = select(normalize(moon), F.key.xyz, F.key.w < 0.5);
-  let cs = dot(d, sun); let cm = dot(d, mdir);
-  let ps = vec2f(rayleigh(cs), mie(cs, MIE_G)); let pm = vec2f(rayleigh(cm), mie(cm, MIE_G));
-  let e_moon = vec3f(0.35, 0.5, 0.8) * 0.055 * F.key_col.w;
-  var tr = vec3f(1.0); var l = vec3f(0.0); var t = 0.0;
-  for (var i = 0.0; i < steps; i += 1.0) {
-    let a = (i + 1.0) / steps;
-    let t1 = len * select(a, a * a, quad);
-    let dt = t1 - t;
-    let tm = t + dt * 0.5;
-    let pr = sqrt(r0 * r0 + tm * tm + 2.0 * r0 * d.y * tm);
-    let m = medium(pr - RG);
-    let up = (vec3f(0.0, r0, 0.0) + d * tm) / pr;
-    let ms = dot(up, sun); let mm = dot(up, mdir);
-    let ts = trans(pr, ms) * clears_ground(pr, ms);
-    let tn = trans(pr, mm) * clears_ground(pr, mm);
-    let sc = m.ray + m.mie;
-    let src = 10.0 * (ts * (m.ray * ps.x + m.mie * ps.y) + multi(pr, ms) * sc)
-            + e_moon * (tn * (m.ray * pm.x + m.mie * pm.y) + multi(pr, mm) * sc);
-    let st = exp(-m.ext * dt);
-    l += tr * src * (1.0 - st) / m.ext;
-    tr *= st;
-    t = t1;
-  }
-  return Scatter(l, tr);
+  let cs = dot(d, F.sun.xyz); let cm = dot(d, mdir);
+  return Ray(d, RG + h0, vec2f(rayleigh(cs), mie(cs, MIE_G)), vec2f(rayleigh(cm), mie(cm, MIE_G)), mdir, vec3f(0.35, 0.5, 0.8) * 0.055 * F.key_col.w);
+}
+
+// Light gathered so far, and how much of what lies behind gets through.
+struct Scatter { l: vec3f, t: vec3f };
+
+// Carry on along a ray from t0 to t1.
+fn walk(s: Scatter, q: Ray, t0: f32, t1: f32) -> Scatter {
+  let dt = t1 - t0; let tm = t0 + dt * 0.5;
+  let pr = sqrt(q.r0 * q.r0 + tm * tm + 2.0 * q.r0 * q.d.y * tm);
+  let m = medium(pr - RG);
+  let up = (vec3f(0.0, q.r0, 0.0) + q.d * tm) / pr;
+  let ms = dot(up, F.sun.xyz); let mm = dot(up, q.mdir);
+  let ts = trans(pr, ms) * clears_ground(pr, ms);
+  let tn = trans(pr, mm) * clears_ground(pr, mm);
+  let sc = m.ray + m.mie;
+  let src = 10.0 * (ts * (m.ray * q.sun.x + m.mie * q.sun.y) + multi(pr, ms) * sc)
+          + q.moonlight * (tn * (m.ray * q.moon.x + m.mie * q.moon.y) + multi(pr, mm) * sc);
+  let st = exp(-m.ext * dt);
+  return Scatter(s.l + s.t * src * (1.0 - st) / m.ext, s.t * st);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -111,21 +105,24 @@ fn cs_sky(@builtin(global_invocation_id) id: vec3u) {
   let az = (f32(id.x) + 0.5) / n.x * TAU;
   let v = f32(id.y) / (n.y - 1.0);
   let e = v * v * PI * 0.5;
-  let d = vec3f(sin(az) * cos(e), sin(e), -cos(az) * cos(e));
-  let s = scatter(d, exit_top(RG + 0.05, d.y), 0.05, 40.0, true);
+  let q = ray_up(vec3f(sin(az) * cos(e), sin(e), -cos(az) * cos(e)), 0.05);
+  let len = exit_top(q.r0, q.d.y); let steps = 40.0;
+  var s = Scatter(vec3f(0.0), vec3f(1.0));
+  for (var i = 0.0; i < steps; i += 1.0) { s = walk(s, q, len * sq(i / steps), len * sq((i + 1.0) / steps)); }
   textureStore(out, id.xy, vec4f(s.l, 1.0));
 }
 
+// Haze in front of the camera, a column of the volume at a time. Slice k holds what lies nearer than
+// ((k + 1) / 32)^2 of AIR_FAR.
 @compute @workgroup_size(8, 8, 1)
 fn cs_air(@builtin(global_invocation_id) id: vec3u) {
   let n = vec3f(textureDimensions(out_vol));
-  let uv = (vec2f(id.xy) + 0.5) / n.xy;
-  let ray = F.fwd.xyz + F.right.xyz * ((uv.x * 2.0 - 1.0) * F.right.w) + F.up.xyz * ((1.0 - uv.y * 2.0) * F.up.w);
-  let d0 = normalize(ray);
+  let d = normalize(ray_to(uv_ndc((vec2f(id.xy) + 0.5) / n.xy)));
   // keep rays that dip below the horizon in the lowest air instead of inside the planet
-  let d = normalize(vec3f(d0.x, max(d0.y, -0.002), d0.z));
-  let w = (f32(id.z) + 1.0) / n.z;
-  let dist = w * w * AIR_FAR * length(ray);
-  let s = scatter(d, dist, 0.01, 4.0 + f32(id.z) * 0.4, false);
-  textureStore(out_vol, id, vec4f(s.l, lum(s.t)));
+  let q = ray_up(normalize(vec3f(d.x, max(d.y, -0.002), d.z)), 0.01);
+  var s = Scatter(vec3f(0.0), vec3f(1.0));
+  for (var k = 0.0; k < n.z; k += 1.0) {
+    s = walk(s, q, AIR_FAR * sq(k / n.z), AIR_FAR * sq((k + 1.0) / n.z));
+    textureStore(out_vol, vec3u(id.xy, u32(k)), vec4f(s.l, lum(s.t)));
+  }
 }

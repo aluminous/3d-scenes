@@ -50,7 +50,7 @@ impl Glow {
         let pipe = g.raster(Raster {
             label: "glow",
             layouts: &[&s.layout, &light.layout, &layout],
-            targets: &[blended(HDR, marked)],
+            targets: &[blended(HDR, marked), untouched(TextureFormat::Rg16Float)],
             depth: Some((DEPTH, false, CompareFunction::Greater)),
             topology: PrimitiveTopology::TriangleStrip,
             ..Raster::new(&m)
@@ -62,11 +62,9 @@ impl Glow {
         self.bind = Some(g.bind("glow", &self.layout, &[R::B(&self.motes), R::V(&t.under_depth.v)]));
     }
 
-    pub fn draw(&self, enc: &mut CommandEncoder, s: &Shared, t: &Targets, light: &BindGroup) {
-        let mut p = color_pass(enc, "glow", &[(&t.lit.v, None)], Some((&t.depth.v, None)));
+    /// Draw into the picture, groups 0 and 1 being set.
+    pub fn draw(&self, p: &mut RenderPass) {
         p.set_pipeline(&self.pipe);
-        p.set_bind_group(0, &s.bind, &[]);
-        p.set_bind_group(1, light, &[]);
         p.set_bind_group(2, self.bind.as_ref().unwrap(), &[]);
         p.draw(0..4, 0..self.count);
     }

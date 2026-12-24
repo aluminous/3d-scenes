@@ -1,14 +1,14 @@
 // Ground tiles with skirts. Heights come from the land texture.
 
 struct TIn { @location(0) uv: vec3f, @location(1) tile: vec4f }; // grid position and skirt flag; tile origin, size
-struct TOut { @builtin(position) clip: vec4f, @location(0) wpos: vec3f, @location(1) cur: vec4f, @location(2) prev: vec4f };
+struct TOut { @builtin(position) clip: vec4f, @location(0) wpos: vec3f, @location(1) prev: vec3f };
 
 fn land_h(p: vec2f) -> f32 { return textureSampleLevel(t_land, s_clamp, land_uv(p), 0.0).r; }
 
 @vertex fn vs(v: TIn) -> TOut {
   let xz = v.tile.xy + v.uv.xy * v.tile.z;
   let p = vec3f(xz.x, land_h(xz) - v.uv.z * 0.6, xz.y);
-  return TOut(F.vp * vec4f(p, 1.0), p, F.vp_cur * vec4f(p, 1.0), F.vp_prev * vec4f(p, 1.0));
+  return TOut(F.vp * vec4f(p, 1.0), p, (F.vp_prev * vec4f(p, 1.0)).xyw);
 }
 
 @group(2) @binding(0) var<uniform> light_vp: mat4x4f;
@@ -58,22 +58,21 @@ fn mark(p: vec2f) -> vec3f {
   wet = max(wet, smoothstep(0.32, 0.05, p.y + ragged * 0.25));
 
   // --- sand ---
-  let g0 = textureSample(t_mat, s_aniso, p.xz / 1.35, 0);
-  let g1 = textureSample(t_mat, s_aniso, p.xz.yx / 0.47 + 0.3, 0);
+  let g0 = textureSample(t_mat, s_aniso, p.xz / 1.35, D_SAND);
+  let g1 = textureSample(t_mat, s_aniso, p.xz.yx / 0.47 + 0.3, D_SAND);
   let turn = mat2x2f(0.94, 0.34, -0.34, 0.94);
   let rp = turn * p.xz;
-  let g2 = textureSample(t_mat, s_aniso, rp / 1.75, 1);
+  let g2 = textureSample(t_mat, s_aniso, rp / 1.75, D_RIPPLES);
   let dry = 1.0 - smoothstep(0.02, 0.5, wet);
   let rippled = smoothstep(0.46, 0.62, noise.r + 0.15 * noise2.r) * smoothstep(0.86, 0.97, n.y) * max(dry, smoothstep(0.15, 0.5, below));
   let calm = 1.0 - smoothstep(0.3, 1.0, wet) * step(below, 0.02);
-  var m = (g0.xy * 2.0 - 1.0) * (0.30 + 0.45 * calm) + (g1.xy * 2.0 - 1.0) * 0.35 * calm;
-  let rm = (g2.xy * 2.0 - 1.0) * rippled * 0.85;
-  m += vec2f(rm.x * 0.94 + rm.y * 0.34, -rm.x * 0.34 + rm.y * 0.94);
+  var m = (g0.xy * 2.0 - 1.0) * (0.30 + 0.45 * calm) + (g1.yx * 2.0 - 1.0) * 0.35 * calm;
+  m += ((g2.xy * 2.0 - 1.0) * turn) * rippled * 0.85; // turned back
   // walked over, dug about and smoothed by the wind on the dry upper beach
-  let tr0 = textureSample(t_mat, s_aniso, p.xz / 2.7, 8);
-  let tr1 = textureSample(t_mat, s_aniso, (turn * p.xz) / 4.3 + 0.37, 8);
+  let tr0 = textureSample(t_mat, s_aniso, p.xz / 2.7, D_TROD);
+  let tr1 = textureSample(t_mat, s_aniso, rp / 4.3 + 0.37, D_TROD);
   let trod = dry * smoothstep(0.55, 1.05, p.y) * (1.0 - rippled * 0.7) * smoothstep(0.30, 0.62, noise2.r * 0.35 + noise.g * 0.55 + 0.30 * smoothstep(9.0, 3.0, abs(p.x)));
-  m += ((tr0.xy * 2.0 - 1.0) * 0.95 + (tr1.xy * 2.0 - 1.0) * 0.65) * trod;
+  m += ((tr0.xy * 2.0 - 1.0) * 0.95 + ((tr1.xy * 2.0 - 1.0) * turn) * 0.65) * trod;
   let hollow = (tr0.b + tr1.b - 0.90) * trod;
   var mk = vec3f(0.0);
   if (dist < 26.0) { mk = mark(p.xz) * smoothstep(26.0, 14.0, dist); }
@@ -91,8 +90,8 @@ fn mark(p: vec2f) -> vec3f {
   var sand_ao = (1.0 - sat(-mk.x * 22.0) * 0.42) * (1.0 + clamp(hollow, -0.6, 0.0) * 0.55);
 
   // --- forest floor ---
-  let l0 = textureSample(t_mat, s_aniso, p.xz / 1.05, 4);
-  let l1 = textureSample(t_mat, s_aniso, p.zx / 1.7 + 0.2, 4);
+  let l0 = textureSample(t_mat, s_aniso, p.xz / 1.05, D_LITTER);
+  let l1 = textureSample(t_mat, s_aniso, p.zx / 1.7 + 0.2, D_LITTER);
   var litter = mix(vec3f(0.165, 0.105, 0.058), vec3f(0.33, 0.20, 0.095), l0.a);
   litter = mix(litter, vec3f(0.40, 0.29, 0.15), smoothstep(0.72, 0.95, l0.a) * 0.8);
   litter = mix(litter, vec3f(0.11, 0.17, 0.045), smoothstep(0.52, 0.72, noise.r * 0.6 + noise2.r * 0.5) * 0.75);
@@ -104,19 +103,19 @@ fn mark(p: vec2f) -> vec3f {
   let line = max(smoothstep(0.085, 0.0, abs(p.y - 0.66 - wander)), 0.7 * smoothstep(0.07, 0.0, abs(p.y - 0.98 - wander * 0.8)));
   let heap = textureSample(t_noise, s_rep, p.xz * 0.37 + 0.15);
   // dry scraps of leaf and weed, each lying clear of the sand: the thicker the line, the more of them show
-  let bits = textureSample(t_mat, s_aniso, (turn * p.xz) / 0.62 + 0.13, 4);
+  let bits = textureSample(t_mat, s_aniso, rp / 0.62 + 0.13, D_LITTER);
   let strewn = sat(line * 0.62 + (heap.b - 0.5) * 0.9 + (noise2.r - 0.5) * 0.7) * smoothstep(0.0, 0.30, line);
   let weed = smoothstep(0.0, 0.05, bits.a - mix(1.03, 0.46, strewn));
   let faded = 0.5 + 0.5 * sin(bits.a * 47.0);
   sand = mix(sand, mix(vec3f(0.115, 0.078, 0.044), vec3f(0.47, 0.345, 0.19), faded) * (0.55 + 0.6 * bits.b), weed * 0.95);
   var col = mix(sand, litter, soil);
-  m = mix(m, (l0.xy * 2.0 - 1.0) * 1.0 + (l1.xy * 2.0 - 1.0) * 0.4, soil);
-  m = mix(m, (bits.xy * 2.0 - 1.0) * 1.3, weed * (1.0 - soil));
+  m = mix(m, (l0.xy * 2.0 - 1.0) + (l1.yx * 2.0 - 1.0) * 0.4, soil);
+  m = mix(m, ((bits.xy * 2.0 - 1.0) * turn) * 1.3, weed * (1.0 - soil));
 
   // --- seabed ---
   let reef = smoothstep(0.35, 0.6, cov.a + (noise2.g - 0.5) * 0.5);
   if (reef > 0.0) {
-    let c = textureSampleGrad(t_mat, s_aniso, p.xz / 2.6, 7, dx.xz / 2.6, dy.xz / 2.6);
+    let c = textureSampleGrad(t_mat, s_aniso, p.xz / 2.6, D_REEF, dx.xz / 2.6, dy.xz / 2.6);
     let coral = mix(vec3f(0.10, 0.085, 0.05), vec3f(0.21, 0.15, 0.10), c.a) * (0.5 + c.b);
     col = mix(col, coral, reef);
     m = mix(m, c.xy * 2.0 - 1.0, reef);
@@ -130,10 +129,10 @@ fn mark(p: vec2f) -> vec3f {
   var ao = mix(sand_ao, 0.72 + 0.28 * l0.b, soil);
   var rough = mix(0.93, 0.85, soil);
   if (rk > 0.0) {
-    let r = tri(2, p, dx, dy, n, 0.31);
-    let r2 = tri(2, p, dx, dy, n, 0.083);
+    let r = tri(D_ROCK, p, dx, dy, n, 0.31);
+    let r2 = tri(D_ROCK, p, dx, dy, n, 0.083);
     var rn = n + r[0].xyz * 1.0 + r2[0].xyz * 0.9;
-    if (dist < 18.0) { rn += tri(2, p, dx, dy, n, 1.27)[0].xyz * 0.55 * smoothstep(18.0, 8.0, dist); }
+    if (dist < 18.0) { rn += tri(D_ROCK, p, dx, dy, n, 1.27)[0].xyz * 0.55 * smoothstep(18.0, 8.0, dist); }
     rn = normalize(rn);
     var rc = mix(vec3f(0.105, 0.094, 0.084), vec3f(0.415, 0.365, 0.305), sat(r[1].a * 0.62 + r2[1].a * 0.62 - 0.14));
     rc = mix(rc, vec3f(0.36, 0.255, 0.155), smoothstep(0.48, 0.70, noise.g * 0.6 + noise2.b * 0.4) * 0.42);
@@ -168,5 +167,5 @@ fn mark(p: vec2f) -> vec3f {
 
   let open = 1.0 - 0.72 * cov.b;
   let cls = select(CLS_SAND, CLS_SOLID, max(soil, max(rk, reef)) > 0.5);
-  return gpack(col, ao, n, rough, cls, 0.0, wet, 0.0, open, velocity_of(i.cur, i.prev));
+  return gpack(col, ao, n, rough, cls, 0.0, wet, 0.0, open, velocity_of(i.clip.xy, i.prev));
 }

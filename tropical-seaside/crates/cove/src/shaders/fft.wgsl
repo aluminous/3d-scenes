@@ -2,12 +2,10 @@
 // inverse FFT. Each complex pair packs two real fields.
 //   a.xy: horizontal displacement x + i z,  a.zw: height + i squeeze
 
-const CASCADES = 3u;
 @group(1) @binding(0) var<storage, read_write> h0: array<vec4f>;    // amplitude, angular frequency, used
 @group(1) @binding(1) var<storage, read_write> data: array<vec4f>;
-@group(1) @binding(2) var<uniform> P: vec4f;                        // cascade, axis, wind speed, -
+@group(1) @binding(2) var<uniform> P: vec4u;                        // patch, axis, first line to transform
 
-fn tile(c: u32) -> f32 { return array<f32, 3>(9.0, 41.0, 211.0)[c]; }
 fn band(c: u32) -> vec2f { // wave numbers each patch is responsible for
   return array<vec2f, 3>(vec2f(1.9, 400.0), vec2f(0.32, 1.9), vec2f(0.075, 0.32))[c];
 }
@@ -21,12 +19,12 @@ fn gauss(p: vec3u) -> vec2f {
 
 @compute @workgroup_size(8, 8, 3)
 fn cs_init(@builtin(global_invocation_id) id: vec3u) {
-  let c = id.z; let l = tile(c);
+  let c = id.z; let l = tile(i32(c));
   let k = wave(id.xy) * TAU / l; let km = length(k);
   let b = band(c);
   var o = vec4f(0.0);
   if (km >= b.x && km < b.y) {
-    let g = 9.81; let u = max(P.z, 0.6);
+    let g = 9.81; let u = max(F.wind.z, 0.6);
     // capillary ripples travel faster than gravity alone allows
     let w = sqrt(g * km * (1.0 + km * km / 134000.0));
     // young wind sea over a short fetch
@@ -52,10 +50,11 @@ fn cs_init(@builtin(global_invocation_id) id: vec3u) {
 
 @compute @workgroup_size(8, 8, 3)
 fn cs_time(@builtin(global_invocation_id) id: vec3u) {
-  let c = id.z; let l = tile(c);
+  let c = id.z; let l = tile(i32(c));
   let i = (c * N + id.y) * N + id.x;
   let m = (c * N + ((N - id.y) % N)) * N + ((N - id.x) % N);
   let a = h0[i]; let b = h0[m];
+  if (a.w == 0.0) { data[i] = vec4f(0.0); return; } // not a wave this patch has
   let k = wave(id.xy) * TAU / l; let km = max(length(k), 1e-4);
   let t = F.cam.w;
   let cs = vec2f(cos(a.z * t), sin(a.z * t)); let cm = vec2f(cos(b.z * t), sin(b.z * t));
@@ -77,8 +76,8 @@ fn cmul2(a: vec4f, w: vec2f) -> vec4f {
 // One line of the patch per workgroup, radix 2, in place.
 @compute @workgroup_size(HALF)
 fn cs_fft(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) li: u32) {
-  let base = u32(P.x) * N * N; let row = P.y < 0.5;
-  let y = g.x;
+  let base = P.x * N * N; let row = P.y == 0u;
+  let y = (g.x + P.z) % N;
   for (var k = 0u; k < 2u; k++) {
     let i = li * 2u + k;
     let r = reverseBits(i) >> (32u - LOG);

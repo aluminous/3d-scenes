@@ -7,7 +7,5 @@ description = "Renders frames of the scene to PNG without a window."
 [dependencies]
 cove = { path = "../cove" }
 wgpu = { workspace = true, features = ["vulkan", "metal", "dx12", "wgsl", "std"] }
-glam.workspace = true
-bytemuck.workspace = true
 pollster = "0.4"
 png = "0.17"

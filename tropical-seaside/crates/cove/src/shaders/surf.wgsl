@@ -86,7 +86,9 @@ fn cs_foam(@builtin(global_invocation_id) id: vec3u) {
   var o = mix(stay, vec4f(fresh, aged, 1.0, churn), wet);
   // a mirror film drains in seconds, damp sand dries over a minute
   let fade = mix(0.012, 0.085, smoothstep(0.55, 0.75, here.z));
-  o.z = max(wet, max(here.z - dt * fade, 0.0));
+  // One frame dries it by less than the texture can tell apart, so go down a whole step now and then.
+  let rnd = hash3(vec3u(id.xy, bitcast<u32>(F.cam.w))).x;
+  o.z = max(wet, max(floor((here.z - dt * fade) * 2048.0 + rnd) / 2048.0, 0.0));
   textureStore(out_foam, p, o);
 
   // which way and how hard a crest throws itself forward
@@ -94,8 +96,7 @@ fn cs_foam(@builtin(global_invocation_id) id: vec3u) {
 
   // How far the water here has travelled, in two overlapping generations, so foam texture can ride the
   // flow and be renewed without a visible jump.
-  let ph = fract(vec2f(F.cam.w, F.cam.w + 0.65) / 1.3);
-  let was = fract(vec2f(F.cam.w - dt, F.cam.w - dt + 0.65) / 1.3);
+  let ph = generations(F.cam.w); let was = generations(F.cam.w - dt);
   var d = textureSampleLevel(t_drift, s_clamp, from_uv, 0.0) + vec4f(v, v) * dt;
   d = vec4f(select(d.xy, vec2f(0.0), ph.x < was.x), select(d.zw, vec2f(0.0), ph.y < was.y));
   textureStore(out_drift, p, d);

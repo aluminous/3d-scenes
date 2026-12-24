@@ -19,12 +19,16 @@ pub struct WaterQuality {
 
 const SLOTS: u64 = 16;
 /// The window of sand that takes marks: cells across and along, and cells to a metre.
-const MARKS: (u32, u32, u32) = (3072, 1536, 48);
+const MARKS: (u32, u32, u32) = (3072, 1280, 48);
+/// Marks fade a slice at a time, one a frame.
+const SLICES: u32 = 32;
+/// The larger patches of wind waves hold long waves only: this many lines on either side of the first are not zero.
+const LINES: u32 = 13;
 
 /// The same window for the shaders that press into it and draw it.
 pub fn marks_consts() -> String {
     let (w, h, per_m) = MARKS;
-    format!("const MARK_W = {w}u; const MARK_H = {h}u; const MARK_PER_M = {per_m}.0; const MARK_MIN = vec2f(-32.0, -8.0);")
+    format!("const MARK_W = {w}u; const MARK_H = {h}u; const MARK_PER_M = {per_m}.0; const MARK_MIN = vec2f(-32.0, -2.6);")
 }
 const TILES: u32 = 3;
 
@@ -52,20 +56,20 @@ pub struct Brush {
 pub struct Press {
     pub pos: Vec2,
     pub dir: Vec2,
-    pub size: Vec2,
+    /// 0 for a bare foot.
+    pub radius: f32,
     pub depth: f32,
-    pub foot: bool,
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, Default)]
 struct PressData {
     pos: [f32; 2],
     dir: [f32; 2],
-    size: [f32; 2],
     depth: f32,
-    kind: f32,
-    row: [u32; 4],
+    radius: f32,
+    row: u32,
+    pad: u32,
 }
 
 pub struct Water {
@@ -78,8 +82,8 @@ pub struct Water {
     pub wave: Tex,
     pub caustic: Tex,
     pub marks: Buffer,
+    bins: Buffer,
     steps: Buffer,
-    fft_params: Buffer,
     presses: Buffer,
     p_start: ComputePipeline,
     p_momentum: ComputePipeline,
@@ -90,7 +94,6 @@ pub struct Water {
     p_time: ComputePipeline,
     p_fft: ComputePipeline,
     p_out: ComputePipeline,
-    p_clear: ComputePipeline,
     p_splat: ComputePipeline,
     p_resolve: ComputePipeline,
     p_press: ComputePipeline,
@@ -110,8 +113,10 @@ pub struct Water {
     /// Which foam texture was written last.
     pub now: usize,
     clock: f64,
-    owed: f32,
     started: bool,
+    /// Whether there have been marks in the sand yet.
+    marked: bool,
+    /// Wind that the waves were last raised for.
     wind: f32,
     slot: u64,
     pub brush: Brush,
@@ -120,14 +125,14 @@ pub struct Water {
 }
 
 impl Water {
-    /// Time covered by one solver step.
-    fn dt(&self) -> f32 {
+    /// The longest time one step of the solver may cover.
+    fn stride(&self) -> f32 {
         if self.q.sim > 400 { 1.0 / 120.0 } else { 1.0 / 60.0 }
     }
 
     /// The longest frame the solver can keep up with.
     pub fn longest(&self) -> f32 {
-        self.dt() * 4.0
+        self.stride() * 4.0
     }
 
     pub fn new(g: &Gfx, s: &Shared, mips: &MipGen, terrain: &Terrain, q: WaterQuality) -> Self {
@@ -195,6 +200,10 @@ impl Water {
         let h0 = g.buffer("wave spectrum", bytes, BufferUsages::STORAGE);
         let data = g.buffer("wave lines", bytes, BufferUsages::STORAGE);
         let fft_params = g.buffer("wave patches", 256 * 6, BufferUsages::UNIFORM | BufferUsages::COPY_DST);
+        for i in 0..6 {
+            let (_, first) = lines(i, k);
+            g.queue.write_buffer(&fft_params, i as u64 * 256, bytemuck::cast_slice(&[i / 2, i % 2, first, 0]));
+        }
         let consts = format!("const N = {k}u; const HALF = {}u; const LOG = {}u;", k / 2, k.ilog2());
         let m = g.shader("fft", &[wgsl!("common"), &consts, wgsl!("fft")]);
         let lw = g.layout(CS, &[B::Rw, B::Rw, B::UniDyn]);
@@ -212,17 +221,16 @@ impl Water {
         let caustic = g.tex_full(
             "caustics",
             Extent3d { width: c, height: c, depth_or_array_layers: 1 },
-            c.ilog2() + 1,
+            5,
             HDR,
             STORE,
             TextureDimension::D2,
         );
-        let bins = g.buffer("photon bins", (c * c * 4) as u64, BufferUsages::STORAGE);
+        let bins = g.buffer("photon bins", (c * c * 4) as u64, BufferUsages::STORAGE | BufferUsages::COPY_DST);
         let consts = format!("const M = {c}u;");
         let m = g.shader("caustics", &[wgsl!("common"), &consts, wgsl!("caustics")]);
         let lc = g.layout(CS, &[B::TexArr, B::Rw]);
         let lr = g.layout(CS, &[B::Buf, B::OutArr(HDR)]);
-        let p_clear = g.compute("clear photons", &[l0, &lc], &m, "cs_clear");
         let p_splat = g.compute("photons", &[l0, &lc], &m, "cs_splat");
         let p_resolve = g.compute("caustics", &[l0, &lr], &m, "cs_resolve");
         let b_splat = g.bind("photons", &lc, &[R::V(&wave.array()), R::B(&bins)]);
@@ -233,14 +241,10 @@ impl Water {
         let marks = g.buffer("footprints", MARKS.0 as u64 * MARKS.1 as u64 * 4, BufferUsages::STORAGE);
         let presses = g.buffer("presses", 256 * SLOTS, BufferUsages::UNIFORM | BufferUsages::COPY_DST);
         let m = g.shader("sand", &[wgsl!("common"), &marks_consts(), wgsl!("sand")]);
-        let lp = g.layout(CS, &[B::UniDyn, B::Rw, B::Tex, B::Tex]);
+        let lp = g.layout(CS, &[B::UniDyn, B::Rw, B::Tex]);
         let p_press = g.compute("press", &[l0, &lp], &m, "cs_press");
         let p_fade = g.compute("fade marks", &[l0, &lp], &m, "cs_fade");
-        let b_sand = g.bind(
-            "sand",
-            &lp,
-            &[R::Win(&presses, std::mem::size_of::<PressData>() as u64), R::B(&marks), R::V(&surf.v), R::V(&foam[0].v)],
-        );
+        let b_sand = g.bind("sand", &lp, &[R::Win(&presses, std::mem::size_of::<PressData>() as u64), R::B(&marks), R::V(&surf.v)]);
         Self {
             q,
             surf,
@@ -251,8 +255,8 @@ impl Water {
             wave,
             caustic,
             marks,
+            bins,
             steps,
-            fft_params,
             presses,
             p_start,
             p_momentum,
@@ -263,7 +267,6 @@ impl Water {
             p_time,
             p_fft,
             p_out,
-            p_clear,
             p_splat,
             p_resolve,
             p_press,
@@ -282,8 +285,8 @@ impl Water {
             m_caustic,
             now: 0,
             clock: 0.0,
-            owed: 0.0,
             started: false,
+            marked: false,
             wind: -1.0,
             slot: 0,
             brush: Brush::default(),
@@ -311,8 +314,7 @@ impl Water {
         }
     }
 
-    fn write_step(&mut self, g: &Gfx) -> u32 {
-        let dt = self.dt();
+    fn write_step(&mut self, g: &Gfx, dt: f32) -> u32 {
         self.clock += dt as f64;
         let b = self.brush;
         let s = Step {
@@ -328,18 +330,19 @@ impl Water {
         at as u32
     }
 
-    fn solve(&mut self, g: &Gfx, s: &Shared, enc: &mut CommandEncoder, count: u32) {
+    /// Take `count` steps of `dt` seconds.
+    fn solve(&mut self, g: &Gfx, s: &Shared, enc: &mut CommandEncoder, count: u32, dt: f32) {
         let n = self.q.sim.div_ceil(8);
-        let mut at: Vec<u32> = (0..count).map(|_| self.write_step(g)).collect();
+        let at: Vec<u32> = (0..count).map(|_| self.write_step(g, dt)).collect();
         let mut pass = compute_pass(enc, "solver");
         pass.set_bind_group(0, &s.bind, &[]);
-        if !self.started && !at.is_empty() {
+        if !self.started {
             self.started = true;
             pass.set_pipeline(&self.p_start);
             pass.set_bind_group(1, &self.b_ba, &[at[0]]);
             pass.dispatch_workgroups(n, n, 1);
         }
-        for a in at.drain(..) {
+        for a in at {
             pass.set_pipeline(&self.p_momentum);
             pass.set_bind_group(1, &self.b_ab, &[a]);
             pass.dispatch_workgroups(n, n, 1);
@@ -365,14 +368,15 @@ impl Water {
     /// Run the solver alone for a while. Returns after submitting the work.
     pub fn warm(&mut self, g: &Gfx, s: &Shared, f: &mut Frame, seconds: f32) {
         let per = 4;
-        let rounds = (seconds / (self.dt() * per as f32)).ceil() as u32;
+        let dt = self.stride();
+        let rounds = (seconds / (dt * per as f32)).ceil() as u32;
         let keep = f.misc.y;
-        f.misc.y = self.dt() * per as f32;
+        f.misc.y = dt * per as f32;
         for _ in 0..rounds {
             f.cam.w = self.clock as f32;
             g.queue.write_buffer(&s.frame, 0, bytemuck::bytes_of(f));
             let mut enc = g.device.create_command_encoder(&Default::default());
-            self.solve(g, s, &mut enc, per);
+            self.solve(g, s, &mut enc, per, dt);
             self.surface(s, &mut enc);
             g.queue.submit([enc.finish()]);
         }
@@ -386,37 +390,27 @@ impl Water {
 
     pub fn update(&mut self, g: &Gfx, s: &Shared, mips: &MipGen, enc: &mut CommandEncoder, wind: f32, dt: f32) {
         self.frame += 1;
-        // solver, never more than a few steps behind
-        self.owed = (self.owed + dt).min(self.dt() * 5.0);
-        let count = (self.owed / self.dt() + 0.01).floor().min(4.0);
-        self.owed -= count * self.dt();
-        self.solve(g, s, enc, count as u32);
+        let count = (dt / (self.stride() * 1.05)).ceil().clamp(1.0, 4.0);
+        self.solve(g, s, enc, count as u32, dt / count);
         self.surface(s, enc);
+        enc.clear_buffer(&self.bins, 0, None);
 
         // wind waves
-        if self.wind < 0.0 {
-            for i in 0..6u32 {
-                let p = [(i / 2) as f32, (i % 2) as f32, 0.0, 0.0];
-                g.queue.write_buffer(&self.fft_params, i as u64 * 256, bytemuck::cast_slice(&p));
-            }
-        }
         let k = self.q.fft;
         let mut pass = compute_pass(enc, "waves");
         pass.set_bind_group(0, &s.bind, &[]);
-        if (self.wind - wind).abs() > 0.01 {
+        pass.set_bind_group(1, &self.b_fft, &[0]);
+        if self.wind != wind {
             self.wind = wind;
-            g.queue.write_buffer(&self.fft_params, 8, bytemuck::bytes_of(&wind));
             pass.set_pipeline(&self.p_init);
-            pass.set_bind_group(1, &self.b_fft, &[0]);
             pass.dispatch_workgroups(k / 8, k / 8, 1);
         }
         pass.set_pipeline(&self.p_time);
-        pass.set_bind_group(1, &self.b_fft, &[0]);
         pass.dispatch_workgroups(k / 8, k / 8, 1);
         pass.set_pipeline(&self.p_fft);
         for i in 0..6 {
             pass.set_bind_group(1, &self.b_fft, &[i * 256]);
-            pass.dispatch_workgroups(k, 1, 1);
+            pass.dispatch_workgroups(lines(i, k).0, 1, 1);
         }
         pass.set_pipeline(&self.p_out);
         pass.set_bind_group(1, &self.b_out, &[]);
@@ -427,10 +421,8 @@ impl Water {
         // caustics
         let c = self.q.caustic / 8;
         pass.set_bind_group(0, &s.bind, &[]);
-        pass.set_pipeline(&self.p_clear);
-        pass.set_bind_group(1, &self.b_splat, &[]);
-        pass.dispatch_workgroups(c, c, 1);
         pass.set_pipeline(&self.p_splat);
+        pass.set_bind_group(1, &self.b_splat, &[]);
         pass.dispatch_workgroups(c * 2, c * 2, 1);
         pass.set_pipeline(&self.p_resolve);
         pass.set_bind_group(1, &self.b_resolve, &[]);
@@ -438,31 +430,33 @@ impl Water {
         mips.run(&mut pass, HDR, &self.m_caustic);
 
         // marks in the sand
+        self.marked |= !self.pending.is_empty();
+        if !self.marked {
+            return;
+        }
         pass.set_bind_group(0, &s.bind, &[]);
-        let fade = PressData { pos: [0.0; 2], dir: [0.0; 2], size: [0.0; 2], depth: 0.0, kind: 0.0, row: [self.frame % 32 * (MARKS.1 / 32), 0, 0, 0] };
+        let fade = PressData { row: self.frame % SLICES * (MARKS.1 / SLICES), ..Default::default() };
         g.queue.write_buffer(&self.presses, 0, bytemuck::bytes_of(&fade));
         pass.set_pipeline(&self.p_fade);
         pass.set_bind_group(1, &self.b_sand, &[0]);
-        pass.dispatch_workgroups(MARKS.0 / 8, MARKS.1 / 32 / 8, 1);
-        if !self.pending.is_empty() {
-            pass.set_pipeline(&self.p_press);
-            let n = self.pending.len().min(SLOTS as usize - 1);
-            for (i, p) in self.pending.drain(..n).enumerate() {
-                let d = PressData {
-                    pos: p.pos.into(),
-                    dir: p.dir.normalize_or(Vec2::Y).into(),
-                    size: p.size.into(),
-                    depth: p.depth,
-                    kind: if p.foot { 0.0 } else { 1.0 },
-                    row: [0; 4],
-                };
-                let at = (i as u64 + 1) * 256;
-                g.queue.write_buffer(&self.presses, at, bytemuck::bytes_of(&d));
-                pass.set_bind_group(1, &self.b_sand, &[at as u32]);
-                pass.dispatch_workgroups(4, 4, 1);
-            }
+        pass.dispatch_workgroups(MARKS.0 / 8, MARKS.1 / SLICES / 8, 1);
+        pass.set_pipeline(&self.p_press);
+        let n = self.pending.len().min(SLOTS as usize - 1);
+        for (i, p) in self.pending.drain(..n).enumerate() {
+            let dir = p.dir.normalize_or(Vec2::Y);
+            let d = PressData { pos: p.pos.into(), dir: dir.into(), depth: p.depth, radius: p.radius, ..Default::default() };
+            let at = (i as u64 + 1) * 256;
+            g.queue.write_buffer(&self.presses, at, bytemuck::bytes_of(&d));
+            pass.set_bind_group(1, &self.b_sand, &[at as u32]);
+            pass.dispatch_workgroups(4, 4, 1);
         }
     }
+}
+
+/// How many lines of `n` the i-th transform has to do, and the first of them. The rows of the larger patches come
+/// before their columns, while most of them are still zero.
+fn lines(i: u32, n: u32) -> (u32, u32) {
+    if i == 2 || i == 4 { (2 * LINES + 1, n - LINES) } else { (n, 0) }
 }
 
 /// Bed height for the solver, rocks included, and how strongly the open sea drives each cell.

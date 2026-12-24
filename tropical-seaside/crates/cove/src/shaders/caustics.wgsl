@@ -6,11 +6,7 @@
 @group(1) @binding(0) var<storage, read> counts: array<u32>;
 @group(1) @binding(1) var out: texture_storage_2d_array<rgba16float, write>;
 
-const TILE = 9.0;
 const DEPTH = 1.1;
-
-@compute @workgroup_size(8, 8, 1)
-fn cs_clear(@builtin(global_invocation_id) id: vec3u) { atomicStore(&bins[id.y * M + id.x], 0u); }
 
 fn down(l: vec3f, s: vec2f) -> vec2f {
   let r = refract(-l, normalize(vec3f(-s.x, 1.0, -s.y)), 1.0 / 1.33);
@@ -23,7 +19,7 @@ fn cs_splat(@builtin(global_invocation_id) id: vec3u) {
   let uv = (vec2f(id.xy) + 0.5) / n;
   let s = textureSampleLevel(t_slope, s_rep, uv, 0, 0.0).xy * 1.35;
   let l = normalize(vec3f(F.key.x, max(F.key.y, 0.25), F.key.z));
-  let q = fract(uv + (down(l, s) - down(l, vec2f(0.0))) * DEPTH / TILE) * f32(M) - 0.5;
+  let q = fract(uv + (down(l, s) - down(l, vec2f(0.0))) * DEPTH / tile(0)) * f32(M) - 0.5;
   let i = vec2i(floor(q)); let f = fract(q);
   for (var k = 0; k < 4; k++) {
     let o = vec2i(k & 1, k >> 1);

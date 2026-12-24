@@ -25,9 +25,12 @@ fn sky_uv(d: vec3f) -> vec2f {
 }
 const CLOUD_SHADOW_KM = 14.0;
 
+// How far the clouds travel in a number of seconds.
+fn cloud_drift(t: f32) -> vec2f { return F.wind.xy * 0.0075 * t; }
+
 // Direction in which a cloud now seen along d stood when a panorama was painted at t0.
 fn pano_dir_at(d: vec3f, t0: f32) -> vec3f {
   let s = 1.7 / max(d.y, 0.02);
-  let m = F.wind.xy * 0.0075 * (F.cam.w - t0);
+  let m = cloud_drift(F.cam.w - t0);
   return normalize(vec3f(d.x * s - m.x, d.y * s, d.z * s - m.y));
 }

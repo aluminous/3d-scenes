@@ -21,9 +21,6 @@ struct CloudPass {
 const BASE = 0.95;
 const TOP = 3.7;
 const SIGMA = 40.0;        // extinction per km inside a dense cloud
-const DRIFT = 0.0075;      // km/s
-
-fn drift(t: f32) -> vec2f { return F.wind.xy * DRIFT * t; }
 
 // The field of heaps, repeating. x: height of the smooth hull above the base, y: cosine of its slope,
 // z: size of the heap it belongs to
@@ -93,7 +90,7 @@ fn cs_slope(@builtin(global_invocation_id) id: vec3u) {
 }
 
 fn weather(p: vec2f) -> vec3f {
-  var w = textureSampleLevel(t_map, s_rep, (p - drift(C.time)) / MAP_KM, 0.0).xyz;
+  var w = textureSampleLevel(t_map, s_rep, (p - cloud_drift(C.time)) / MAP_KM, 0.0).xyz;
   // keep the cove itself in the sun unless the sky is mostly covered
   let hit = F.key.xz / max(F.key.y, 0.12) * 1.8;
   let el = max(F.key.y, 0.25);
@@ -115,7 +112,7 @@ fn density(p: vec3f, w: vec3f, fine: bool) -> f32 {
   let y = p.y - BASE;
   let deep = (w.x - y) * w.y;
   if (y < 0.0 || deep <= 0.0) { return 0.0; }
-  let q = p.xz - drift(C.time);
+  let q = p.xz - cloud_drift(C.time);
   let n = textureSampleLevel(t_shape, s_rep, vec3f(q.x, p.y, q.y) / 2.9, 0.0);
   let big = clamp(w.z / 1.15, 0.28, 1.0);
   let l = lobes(n.gba);
@@ -225,7 +222,7 @@ fn cs_pano(@builtin(global_invocation_id) id: vec3u) {
   }
   // thin high cloud, drawn out along the upper wind
   let tc = min(8.5 / max(d.y, 0.03), 120.0);
-  let q = (d.xz * tc - drift(C.time) * 2.0) * mat2x2f(0.83, -0.55, 0.55, 0.83);
+  let q = (d.xz * tc - cloud_drift(C.time) * 2.0) * mat2x2f(0.83, -0.55, 0.55, 0.83);
   let warp = textureSampleLevel(t_noise, s_rep, q / 90.0, 3.0).rb - 0.5;
   let f0 = textureSampleLevel(t_noise, s_rep, q / 85.0 + 0.4, 1.0).r;
   let f1 = textureSampleLevel(t_noise, s_rep, q * vec2f(1.0, 0.30) / 46.0 + warp * 0.34, 0.0).r;

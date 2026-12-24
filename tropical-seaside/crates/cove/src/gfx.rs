@@ -79,6 +79,11 @@ pub fn blended(format: TextureFormat, blend: BlendState) -> Option<ColorTargetSt
     Some(ColorTargetState { format, blend: Some(blend), write_mask: ColorWrites::ALL })
 }
 
+/// A target of the pass that this pipeline leaves alone.
+pub fn untouched(format: TextureFormat) -> Option<ColorTargetState> {
+    Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::empty() })
+}
+
 impl Gfx {
     pub fn new(device: Device, queue: Queue) -> Self {
         Self { device, queue, layouts: RefCell::default() }
@@ -123,6 +128,13 @@ impl Gfx {
         self.device.create_bind_group(&BindGroupDescriptor { label: Some(label), layout, entries: &entries })
     }
 
+    /// Record some work and hand it to the graphics card right away.
+    pub fn once(&self, work: impl FnOnce(&mut CommandEncoder)) {
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        work(&mut enc);
+        self.queue.submit([enc.finish()]);
+    }
+
     /// Concatenate WGSL pieces into one module.
     pub fn shader(&self, label: &str, parts: &[&str]) -> ShaderModule {
         #[cfg(not(target_arch = "wasm32"))]
@@ -145,23 +157,12 @@ impl Gfx {
     }
 
     pub fn compute(&self, label: &str, layouts: &[&BindGroupLayout], module: &ShaderModule, entry: &str) -> ComputePipeline {
-        self.compute_with(label, layouts, module, entry, &[])
-    }
-
-    pub fn compute_with(
-        &self,
-        label: &str,
-        layouts: &[&BindGroupLayout],
-        module: &ShaderModule,
-        entry: &str,
-        constants: &[(&str, f64)],
-    ) -> ComputePipeline {
         self.device.create_compute_pipeline(&ComputePipelineDescriptor {
             label: Some(label),
             layout: Some(&self.pipeline_layout(layouts)),
             module,
             entry_point: Some(entry),
-            compilation_options: PipelineCompilationOptions { constants, ..Default::default() },
+            compilation_options: Default::default(),
             cache: None,
         })
     }
@@ -277,6 +278,7 @@ impl<'a> Raster<'a> {
 }
 
 /// A texture with its default view.
+#[derive(Clone)]
 pub struct Tex {
     pub t: Texture,
     pub v: TextureView,

@@ -62,7 +62,7 @@ pub fn inland(p: Vec2) -> f32 {
     body + wob + cusps * near + bay
 }
 
-/// Height with weights for rock and for how far the point is from a sandy profile.
+/// Height, and how much of the ground is rock and how much the worn path. Noise is only made where it counts.
 fn sample(p: Vec2) -> (f32, f32, f32) {
     let s = inland(p);
     let n1 = fbm2(p * 0.07, 3, 21);
@@ -84,8 +84,8 @@ fn sample(p: Vec2) -> (f32, f32, f32) {
         smin(face, berm, 0.5) + 0.06 * n1 * smooth(4.0, 12.0, s)
     };
     // dunes and the wooded hill behind
-    let dune = smooth(19.0, 30.0, s) * (0.7 + 1.3 * fbm2(p * 0.055, 3, 41).max(-0.4));
-    let hill = 20.0 * smooth(30.0, 76.0, s) * (0.8 + 0.6 * fbm2(p * 0.024, 3, 51));
+    let dune = if s > 19.0 { smooth(19.0, 30.0, s) * (0.7 + 1.3 * fbm2(p * 0.055, 3, 41).max(-0.4)) } else { 0.0 };
+    let hill = if s > 30.0 { 20.0 * smooth(30.0, 76.0, s) * (0.8 + 0.6 * fbm2(p * 0.024, 3, 51)) } else { 0.0 };
     // a worn path from the trees down to the sand
     let path = (-((p.x - 0.6 - 2.2 * (p.y * 0.12).sin()) / 2.6).powi(2)).exp() * smooth(12.0, 20.0, s) * smooth(60.0, 34.0, s);
     h += (dune + hill) * (1.0 - 0.55 * path);
@@ -93,6 +93,10 @@ fn sample(p: Vec2) -> (f32, f32, f32) {
     // rocky arms
     let mut rock = 0.0;
     for (k, pts) in [(0u32, &EAST[..]), (1, &WEST[..])] {
+        // the bends below move a point by less than 12 m, which brings it closer by less than 16
+        if arm(p, pts).0 < -32.0 {
+            continue;
+        }
         let q = p + vec2(fbm2(p * 0.045, 3, 61 + k), fbm2(p * 0.045, 3, 71 + k)) * 9.0;
         let (d, crest) = arm(q, pts);
         if d > -16.0 {
@@ -117,24 +121,35 @@ fn sample(p: Vec2) -> (f32, f32, f32) {
     (h, rock, path)
 }
 
+/// One row of the ground: heights, and cover without the shade. A function of its own because browsers run a loop as slow
+/// code for as long as it lasts, and put the fast code to work when a function is called anew.
+#[inline(never)]
+fn row(z: f32, cell: f32, height: &mut [f32], cover: &mut [[u8; 4]]) {
+    for (i, (h, c)) in height.iter_mut().zip(cover).enumerate() {
+        let p = vec2(LAND_MIN.x + (i as f32 + 0.5) * cell, z);
+        let (rock, path);
+        (*h, rock, path) = sample(p);
+        let s = inland(p);
+        let ragged = if (12.0..32.0).contains(&s) { 5.0 * fbm2(p * 0.16, 3, 101) } else { 0.0 };
+        let soil = smooth(17.0, 27.0, s + ragged) * (1.0 - 0.9 * path) * (1.0 - 0.6 * rock);
+        let reef = if (-72.0..-9.0).contains(&s) {
+            smooth(0.10, 0.34, fbm2(p * 0.062, 4, 111)) * smooth(-9.0, -20.0, s) * smooth(-72.0, -50.0, s)
+        } else {
+            0.0
+        };
+        *c = [soil, rock, 0.0, reef].map(|v| (v * 255.0) as u8);
+    }
+}
+
 impl Terrain {
-    pub fn new() -> Self {
+    pub fn build() -> Self {
         // evaluate every other texel, then interpolate: the shape has no finer features
         let n = COVER_N;
         let mut cover = vec![[0u8; 4]; n * n];
         let mut coarse = vec![0f32; n * n];
         let cell = LAND_SIZE / n as f32;
-        for j in 0..n {
-            for i in 0..n {
-                let p = LAND_MIN + vec2(i as f32 + 0.5, j as f32 + 0.5) * cell;
-                let (h, rock, path) = sample(p);
-                coarse[j * n + i] = h;
-                let s = inland(p);
-                let ragged = 5.0 * fbm2(p * 0.16, 3, 101);
-                let soil = smooth(17.0, 27.0, s + ragged) * (1.0 - 0.9 * path) * (1.0 - 0.6 * rock);
-                let reef = smooth(0.10, 0.34, fbm2(p * 0.062, 4, 111)) * smooth(-9.0, -20.0, s) * smooth(-72.0, -50.0, s);
-                cover[j * n + i] = [soil, rock, 0.0, reef].map(|v| (v * 255.0) as u8);
-            }
+        for (j, (h, c)) in coarse.chunks_mut(n).zip(cover.chunks_mut(n)).enumerate() {
+            row(LAND_MIN.y + (j as f32 + 0.5) * cell, cell, h, c);
         }
         // cubic interpolation, one axis at a time; samples sit a quarter cell either side of each source
         let w = |t: f32| {
@@ -142,7 +157,7 @@ impl Terrain {
             [-0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1.0, -1.5 * t3 + 2.0 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2]
         };
         let (wa, wb) = (w(0.75), w(0.25));
-        let pick = |i: usize| if i % 2 == 0 { (i as i32 / 2 - 2, wa) } else { (i as i32 / 2 - 1, wb) };
+        let pick = |i: usize| if i.is_multiple_of(2) { (i as i32 / 2 - 2, wa) } else { (i as i32 / 2 - 1, wb) };
         let hi = n as i32 - 1;
         let mut wide = vec![0f32; n * LAND_N];
         for j in 0..n {
@@ -221,7 +236,7 @@ mod tests {
 
     #[test]
     fn cove_has_a_beach_and_open_edge() {
-        let t = Terrain::new();
+        let t = Terrain::build();
         // dry camp, wet offshore edge close to the depth the swell is tuned for
         assert!(t.at(vec2(-1.0, 12.0)) > 0.7);
         for x in [-60.0, -20.0, 0.0, 20.0, 60.0] {

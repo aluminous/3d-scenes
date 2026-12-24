@@ -3,7 +3,7 @@ use cove::glam::vec2;
 use cove::terrain::*;
 fn main() {
     let t0 = std::time::Instant::now();
-    let t = Terrain::new();
+    let t = Terrain::build();
     eprintln!("terrain in {:.0} ms", t0.elapsed().as_secs_f32() * 1e3);
     let n = 768;
     let mut out = format!("P6\n{n} {n}\n255\n").into_bytes();

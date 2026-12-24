@@ -4,10 +4,10 @@ use std::borrow::Cow;
 
 pub fn pick(name: &str, built_in: &'static str) -> Cow<'static, str> {
     #[cfg(not(target_arch = "wasm32"))]
-    if let Ok(dir) = std::env::var("COVE_SHADERS") {
-        if let Ok(s) = std::fs::read_to_string(format!("{dir}/{name}.wgsl")) {
-            return s.into();
-        }
+    if let Ok(dir) = std::env::var("COVE_SHADERS")
+        && let Ok(s) = std::fs::read_to_string(format!("{dir}/{name}.wgsl"))
+    {
+        return s.into();
     }
     let _ = name;
     built_in.into()

@@ -18,6 +18,13 @@ pub struct Plenty {
     pub cover: f32,
 }
 
+impl Plenty {
+    /// Whether leaves right in front of the visitor get more triangles.
+    fn fine(&self) -> bool {
+        self.leaves > 0.8
+    }
+}
+
 const WHITE: Vec3 = Vec3::ONE;
 
 /// What other parts of the engine need to know about the camp.
@@ -153,7 +160,7 @@ fn boulders(terrain: &mut Terrain, stage: &mut Stage) {
         let q = vec2(x, z);
         let h = terrain.at(q);
         let c = terrain.cover_at(q);
-        if c[1] < 0.25 || c[1] > 0.93 || h < -2.5 || h > 4.0 {
+        if !(0.25..=0.93).contains(&c[1]) || !(-2.5..=4.0).contains(&h) {
             continue;
         }
         let s = 0.26 + 1.9 * r.f().powi(3);
@@ -248,31 +255,30 @@ fn framing_trees(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
         let tree = Tree::grow(&g);
         let mut wood = Mesh::default();
         tree.wood(&mut wood, 1.0, 0.0085, limp, 0.55);
+        // every leaf by itself while the visitor is anywhere near
+        let mut leaves = Mesh::default();
+        let leaf = Leaves { count: 7, len: 0.195, wide: 0.22, shape: 0.8, fine: plenty.fine(), old: 0.018 };
+        tree.leafage(&mut leaves, 50 + k as u64, &Leafage { thick: 0.020, whorls: 7.0, along: 3.2, limp, leaf });
+        tree.vines(&mut leaves, 60 + k as u64, if k == 0 { 9 } else { 15 }, (0.6, 2.3), limp, leaf.fine);
+        // from afar: thicker twigs only, fewer and larger cards
+        let (mut wood2, mut leaves2) = (Mesh::default(), Mesh::default());
+        tree.wood(&mut wood2, 0.45, 0.035, limp, 0.4);
         let fol = Foliage {
             thick: 0.020,
             at_tip: 3.1,
             along: 0.55,
-            keep: 1.0,
-            size: 0.64,
-            rosette: 0.8,
-            faces: &[layer::ROSETTE],
-            sprays: &[layer::SPRAY],
+            keep: 0.42,
+            size: 1.30,
+            rosette: 0.7,
+            face: layer::CLUMP,
+            spray: layer::FINE,
             rise: 0.05,
             droop: 0.22,
-            rows: 2,
             limp,
             through: 0.95,
-            mass: 0.0,
+            mass: 0.7,
         };
-        // every leaf by itself while the visitor is anywhere near
-        let mut leaves = Mesh::default();
-        let own = Leafage { thick: 0.020, whorls: 7.0, along: 3.2, count: 7, len: 0.195, wide: 0.22, shape: 0.8, fine: plenty.leaves > 0.8, limp, old: 0.018 };
-        tree.leafage(&mut leaves, 50 + k as u64, &own);
-        tree.vines(&mut leaves, 60 + k as u64, if k == 0 { 9 } else { 15 }, (0.6, 2.3), limp, own.fine);
-        // from afar: thicker twigs only, fewer and larger cards
-        let (mut wood2, mut leaves2) = (Mesh::default(), Mesh::default());
-        tree.wood(&mut wood2, 0.45, 0.035, limp, 0.4);
-        tree.leaves(&mut leaves2, 50 + k as u64, &Foliage { keep: 0.42, size: 1.30, rows: 1, rosette: 0.7, faces: &[layer::CLUMP], sprays: &[layer::FINE], mass: 0.7, ..fol });
+        tree.leaves(&mut leaves2, 50 + k as u64, &fol);
         let one = [Inst::new(Vec3::ZERO, 1.0, Quat::IDENTITY, WHITE, 0.2 + 0.35 * k as f32)];
         let wood = [(Solid, stage.mesh(&wood), 36.0), (Solid, stage.mesh(&wood2), 1e9)];
         stage.place(&wood, 4, &one);
@@ -333,43 +339,41 @@ fn species(stage: &mut Stage, seed: u64, plenty: Plenty) -> Species {
     let (mut w0, mut w1) = (Mesh::default(), Mesh::default());
     t.wood(&mut w0, 0.6, 0.018, limp, 0.45);
     t.wood(&mut w1, 0.3, 0.07, limp, 0.2);
-    // each kind of tree has its own leaves
-    let sets: [(&[u8], &[u8], f32, Vec3, u8); 6] = [
-        (&[layer::ROSETTE], &[layer::SPRAY], 0.6, vec3(1.05, 1.05, 0.95), layer::CLUMP),
-        (&[layer::SPRAY], &[layer::SPRAY, layer::FINE], 0.0, vec3(0.62, 0.82, 0.90), layer::CLUMP_FINE),
-        (&[layer::FINE], &[layer::FINE, layer::FINE, layer::SPRAY], 0.0, vec3(1.32, 1.12, 0.66), layer::CLUMP_FINE),
-        (&[layer::ROSETTE], &[layer::SPRAY, layer::SPRAY, layer::FINE], 0.3, vec3(0.95, 0.86, 0.78), layer::CLUMP),
-        (&[layer::FINE], &[layer::FINE, layer::SPRAY], 0.0, vec3(0.80, 0.96, 0.80), layer::CLUMP_FINE),
-        (&[layer::ROSETTE], &[layer::SPRAY], 0.5, vec3(1.22, 1.20, 1.05), layer::CLUMP),
-    ];
-    let (faces, sprays, rosette, tint, far) = sets[seed as usize % sets.len()];
-    let fol = Foliage {
+    // every other kind has small leaves along the twigs instead of broad ones in whorls
+    let (broad, tint) = [
+        (true, vec3(1.05, 1.05, 0.95)),
+        (false, vec3(0.62, 0.82, 0.90)),
+        (false, vec3(1.32, 1.12, 0.66)),
+        (true, vec3(0.95, 0.86, 0.78)),
+        (false, vec3(0.80, 0.96, 0.80)),
+        (true, vec3(1.22, 1.20, 1.05)),
+    ][seed as usize % 6];
+    let far = if broad { layer::CLUMP } else { layer::CLUMP_FINE };
+    let (whorls, along, leaf) = if broad {
+        (5.2, 1.6, Leaves { count: 6, len: 0.235, wide: 0.23, shape: 0.8, fine: false, old: 0.012 })
+    } else {
+        (6.5, 4.0, Leaves { count: 6, len: 0.185, wide: 0.24, shape: 0.1, fine: false, old: 0.010 })
+    };
+    let lush = 0.55 + 0.45 * plenty.leaves;
+    let mid = Foliage {
         thick: 0.030,
         at_tip: 2.4 * plenty.leaves.max(0.6),
         along: 0.35,
-        keep: 1.0,
-        size: 0.92,
-        rosette,
-        faces,
-        sprays,
+        keep: 0.80,
+        size: 1.12,
+        rosette: 0.75,
+        face: far,
+        spray: layer::FINE,
         rise: 0.10,
         droop: 0.18,
-        rows: 1,
         limp,
         through: 0.85,
-        mass: 0.0,
+        mass: 0.7,
     };
     let mut l = [Mesh::default(), Mesh::default(), Mesh::default()];
-    // broad leaves in whorls, or small ones along the twigs
-    let own = if rosette > 0.0 {
-        Leafage { thick: 0.030, whorls: 5.2, along: 1.6, count: 6, len: 0.235, wide: 0.23, shape: 0.8, fine: false, limp, old: 0.012 }
-    } else {
-        Leafage { thick: 0.030, whorls: 6.5, along: 4.0, count: 6, len: 0.185, wide: 0.24, shape: 0.1, fine: false, limp, old: 0.010 }
-    };
-    let lush = 0.55 + 0.45 * plenty.leaves;
-    t.leafage(&mut l[0], seed, &Leafage { whorls: own.whorls * lush, along: own.along * lush, ..own });
-    t.leaves(&mut l[1], seed, &Foliage { keep: 0.80, size: 1.12, rosette: 0.75, faces: &[far], sprays: &[layer::FINE], mass: 0.7, ..fol });
-    t.leaves(&mut l[2], seed, &Foliage { size: 1.34, at_tip: 1.75, along: 0.0, rosette: 0.85, faces: &[far], sprays: &[far], mass: 1.0, ..fol });
+    t.leafage(&mut l[0], seed, &Leafage { thick: mid.thick, whorls: whorls * lush, along: along * lush, limp, leaf });
+    t.leaves(&mut l[1], seed, &mid);
+    t.leaves(&mut l[2], seed, &Foliage { at_tip: 1.75, along: 0.0, keep: 1.0, size: 1.34, rosette: 0.85, spray: far, mass: 1.0, ..mid });
     Species { wood: [stage.mesh(&w0), stage.mesh(&w1)], leaf: [0, 1, 2].map(|i| stage.mesh(&l[i])), tint }
 }
 
@@ -494,18 +498,22 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
         })
         .collect();
     // the same bushes with every leaf modelled, for when the visitor stands beside them
-    let close = Leafage { thick: 0.0, whorls: 0.0, along: 0.0, count: 7, len: 0.125, wide: 0.22, shape: 0.85, fine: false, limp: 0.0, old: 0.012 };
+    let close = Leaves { count: 7, len: 0.125, wide: 0.22, shape: 0.85, fine: false, old: 0.012 };
     let shoots = (330.0 * (0.4 + 0.6 * plenty.leaves)) as usize;
     let bushes: Vec<[usize; 2]> = [
         (close, 0.0),
-        (Leafage { len: 0.105, wide: 0.25, shape: 0.1, count: 8, ..close }, 0.0),
-        (Leafage { len: 0.135, ..close }, 0.55),
-        (Leafage { len: 0.115, wide: 0.31, shape: 0.2, ..close }, 0.12),
-        (Leafage { len: 0.090, wide: 0.17, shape: 0.0, count: 9, old: 0.06, ..close }, 0.0),
+        (Leaves { len: 0.105, wide: 0.25, shape: 0.1, count: 8, ..close }, 0.0),
+        (Leaves { len: 0.135, ..close }, 0.55),
+        (Leaves { len: 0.115, wide: 0.31, shape: 0.2, ..close }, 0.12),
+        (Leaves { len: 0.090, wide: 0.17, shape: 0.0, count: 9, old: 0.06, ..close }, 0.0),
     ]
     .iter()
     .enumerate()
-    .map(|(i, (l, bloom))| [true, false].map(|fine| stage.mesh(&bush(400 + i as u64, 1.5, shoots, &Leafage { fine, ..*l }, *bloom))))
+    .map(|(i, (l, bloom))| {
+        let mut of = |fine| stage.mesh(&bush(400 + i as u64, 1.5, shoots, &Leaves { fine, ..*l }, *bloom));
+        let plain = of(false);
+        [if plenty.fine() { of(true) } else { plain }, plain]
+    })
     .collect();
     let ferns = [0, 1].map(|i| [stage.mesh(&fern(420 + i, 0.95, 15, 4)), stage.mesh(&fern(420 + i, 0.95, 9, 1))]);
     let taros = [0, 1, 2].map(|i| stage.mesh(&taro(430 + i, 0.85, 9 + i as usize * 2)));
@@ -517,7 +525,7 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
             stage.mesh(&tuft(450 + i, 0.72, 5, 2, 0.026)),
         ]
     });
-    let creepers = [0, 1, 2].map(|i| stage.mesh(&creeper(460 + i, 3.6)));
+    let creepers = [0, 1, 2].map(|i| [6, 2].map(|rows| stage.mesh(&creeper(460 + i, 3.6, rows))));
     let mut s_shrub: Vec<Vec<Inst>> = vec![vec![]; shrubs.len()];
     let mut s_fern: Vec<Vec<Inst>> = vec![vec![]; 2];
     let mut s_taro: Vec<Vec<Inst>> = vec![vec![]; 3];
@@ -556,15 +564,15 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
     // epiphytes on the framing trunks
     let g = terrain.at(vec2(5.6, 12.8));
     for (p, s) in [
-        (vec3(5.28, g + 2.15, 12.88), 0.75),
-        (vec3(6.30, g + 2.6, 12.42), 0.62),
-        (vec3(4.95, g + 3.55, 12.62), 0.60),
+        (vec3(5.20, g + 2.10, 12.77), 0.75),
+        (vec3(6.29, g + 2.55, 12.27), 0.62),
+        (vec3(5.06, g + 3.54, 12.46), 0.60),
         (vec3(6.0, g + 1.55, 13.30), 0.55),
     ] {
         s_nest[r.below(2)].push(Inst::new(p, s, spin(&mut r), WHITE, r.f()));
     }
     let g = terrain.at(vec2(-5.7, 14.0));
-    for (p, s) in [(vec3(-5.65, g + 2.2, 14.10), 0.7), (vec3(-6.55, g + 2.85, 14.25), 0.6), (vec3(-4.75, g + 3.95, 13.65), 0.55)] {
+    for (p, s) in [(vec3(-5.76, g + 2.18, 14.00), 0.7), (vec3(-6.60, g + 2.79, 14.23), 0.6), (vec3(-4.74, g + 3.93, 13.60), 0.55)] {
         s_nest[r.below(2)].push(Inst::new(p, s, spin(&mut r), WHITE, r.f()));
     }
 
@@ -681,7 +689,7 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
         stage.place(&[(Blade, m[0], 7.0), (Blade, m[1], 19.0), (Blade, m[2], 62.0)], 2, s);
     }
     for (m, s) in creepers.iter().zip(&s_creep) {
-        stage.place(&[(Blade, *m, 30.0)], 2, s);
+        stage.place(&[(Blade, m[0], 9.0), (Blade, m[1], 30.0)], 2, s);
     }
     for (m, s) in falls.iter().zip(&s_fall) {
         stage.place(&[(Blade, *m, 20.0)], 2, s);
@@ -751,12 +759,12 @@ fn camp(terrain: &mut Terrain, stage: &mut Stage) -> (Vec3, Vec3) {
     let c = terrain.on_ground(p.x, p.y) + Vec3::Y * 0.19;
     stage.single(Solid, &props::crate_box(half), 2, Inst::new(c, 1.0, Quat::from_rotation_y(0.9), vec3(0.95, 0.86, 0.74), 0.7));
     terrain.posts.push(vec3(c.x, c.z, 0.34));
-    let can = props::canister();
+    let can = stage.mesh(&props::canister());
     let q = terrain.on_ground(-2.25, 15.75) + Vec3::Y * 0.075;
     let lie = Quat::from_rotation_y(0.7) * Quat::from_rotation_z(1.45);
-    stage.single(Solid, &can, 2, Inst::new(q, 1.0, lie, vec3(0.80, 0.79, 0.74), 0.2));
-    let q = c + vec3(0.62, -0.06, 0.12);
-    stage.single(Solid, &can, 2, Inst::new(q, 0.95, Quat::from_rotation_y(2.2), vec3(0.78, 0.60, 0.22), 0.6));
+    let lost = Inst::new(q, 1.0, lie, vec3(0.80, 0.79, 0.74), 0.2);
+    let used = Inst::new(c + vec3(0.62, -0.06, 0.12), 0.95, Quat::from_rotation_y(2.2), vec3(0.78, 0.60, 0.22), 0.6);
+    stage.place(&[(Solid, can, 1e9)], 2, &[lost, used]);
 
     // a swing on the old bough, and a length of rope somebody climbed by
     let g = terrain.at(vec2(-5.7, 14.0));
@@ -826,14 +834,11 @@ fn washed_up(terrain: &mut Terrain, stage: &mut Stage) {
         .map(|i| props::heartwood(&mut Rng::new(seeded(i)), seeded(i), logs[i].0, logs[i].1, 18))
         .collect();
     let mut sets: Vec<Vec<Inst>> = vec![vec![]; kinds.len()];
-    let lay = |sets: &mut Vec<Vec<Inst>>, t: &mut Terrain, r: &mut Rng, k: usize, p: Vec2, a: f32, up: f32, s: f32| {
+    let lay = |sets: &mut Vec<Vec<Inst>>, t: &Terrain, r: &mut Rng, k: usize, p: Vec2, a: f32, up: f32, s: f32| {
         let n = t.normal(p);
         let rot = Quat::from_rotation_arc(Vec3::Y, n) * Quat::from_rotation_y(a) * Quat::from_rotation_z(r.s() * if up > 0.03 { 0.22 } else { 0.04 });
         let grey = r.range(0.72, 1.12);
         sets[k].push(Inst::new(t.on_ground(p.x, p.y) + Vec3::Y * up, s, rot, vec3(1.0, r.range(0.90, 0.98), r.range(0.78, 0.94)) * grey, r.f()));
-        if k == 0 || k == 5 {
-            t.posts.push(vec3(p.x, p.y, 0.30 * s));
-        }
     };
     // heaps where storms have thrown everything together
     for (x, z, size, n) in [(9.6, 6.6, 2.5, 26), (-8.4, 8.0, 1.9, 17), (-17.5, 6.8, 2.2, 15), (23.0, 6.0, 2.8, 20), (4.2, 8.4, 1.0, 6)] {
@@ -841,12 +846,16 @@ fn washed_up(terrain: &mut Terrain, stage: &mut Stage) {
         for i in 0..n {
             let o = r.disk() * vec2(size, size * 0.62);
             let k = if i < 2 { [0, 5][i] } else { 1 + r.below(6) };
-            let up = 0.02 + 0.34 * r.f() * (1.0 - o.length() / size).max(0.0) * if i < 2 { 0.0 } else { 1.0 };
+            let up = (0.02 + 0.34 * r.f() * (1.0 - o.length() / size).max(0.0) * if i < 2 { 0.0 } else { 1.0 }).min(0.05);
             let s = r.range(0.8, 1.2);
             let a = r.f() * TAU;
-            lay(&mut sets, terrain, &mut r, k, vec2(x, z) + o, a, up.min(0.05), s);
+            let p = vec2(x, z) + o;
+            lay(&mut sets, terrain, &mut r, k, p, a, up, s);
             if !rest(sets[k].last_mut().unwrap(), &hearts[k], &mut pile) {
                 sets[k].pop();
+            } else if k == 0 || k == 5 {
+                // the thick ones are in a visitor's way
+                terrain.posts.push(vec3(p.x, p.y, 0.30 * s));
             }
         }
     }
@@ -878,7 +887,7 @@ fn washed_up(terrain: &mut Terrain, stage: &mut Stage) {
         let p = vec2(r.range(-24.0, 26.0), r.range(1.0, 12.0));
         let h = terrain.at(p);
         let line = (-((h - 0.66) / 0.09).powi(2)).exp() + 0.5 * (-((h - 0.95) / 0.10).powi(2)).exp() + 0.05;
-        if h < 0.3 || h > 1.25 || !r.chance(line * 0.8) {
+        if !(0.3..=1.25).contains(&h) || !r.chance(line * 0.8) {
             continue;
         }
         let tint = [vec3(0.86, 0.72, 0.60), vec3(0.90, 0.60, 0.50), vec3(0.62, 0.50, 0.46), vec3(0.92, 0.86, 0.78)][r.below(4)];

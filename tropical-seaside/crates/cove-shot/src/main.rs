@@ -1,10 +1,12 @@
 //! Renders the scene to PNG files without a window.
 //!
-//! cove-shot [--size WxH] [--quality NAME] [--time] SHOT...
-//! where SHOT is `out.png:key=value,key=value,...`; keys: hour, wind, swell, cloud, warm, frames, dt,
-//! pos=x/y/z, at=x/y/z, fov (upright, in degrees), view. To act like a visitor while the frames run: tap=x/y clicks once,
-//! drag=x/y/x/y... draws through these points of the picture (0..1 from the top left), walk=right/forward walks.
+//! cove-shot [--size WxH] [--quality low|medium|high|test] [--time] [--atlas DIR] SHOT...
+//! where SHOT is `out.png:key=value,key=value,...`; keys: hour, wind, swell, cloud, warm, frames, dt.
+//! view=N looks from one of the views; pos=x/y/z, at=x/y/z and fov (upright, in degrees) change it from there on.
+//! To act like a visitor while the frames run: tap=x/y clicks once, drag=x/y/x/y... draws through these points of the
+//! picture (0..1 from the top left), walk=right/forward walks.
 //! --time tells how long each step of the start took, and each pass of a frame on average over all but the first.
+//! --atlas writes the painted leaf textures there.
 
 use cove::glam::{Vec2, Vec3, vec2, vec3};
 use cove::{Camera, Engine, Input, Quality, clock};
@@ -38,7 +40,8 @@ fn main() {
                 "high" => quality = Quality::high(),
                 "medium" => quality = Quality::medium(),
                 "low" => quality = Quality::low(),
-                _ => quality = Quality::test(),
+                "test" => quality = Quality::test(),
+                other => panic!("unknown quality {other}"),
             },
             "--atlas" => atlas = args.next(),
             "--time" => time = true,
@@ -97,9 +100,10 @@ fn main() {
     }
 
     let mut last = (e.settings.hour, e.settings.cloud);
+    let mut eye = cove::VIEWS[0];
     for shot in shots {
         let (path, opts) = shot.split_once(':').unwrap_or((&shot, ""));
-        let (mut frames, mut dt, mut pos, mut at, mut fov) = (1, 1.0 / 60.0, None, None, 55.0);
+        let (mut frames, mut dt, was) = (1, 1.0 / 60.0, eye);
         let (mut tap, mut drag, mut walk) = (None, vec![], Vec2::ZERO);
         for kv in opts.split(',').filter(|s| !s.is_empty()) {
             let (k, v) = kv.split_once('=').expect("key=value");
@@ -111,21 +115,19 @@ fn main() {
                 "warm" => e.warm(v.parse().unwrap()),
                 "frames" => frames = v.parse().unwrap(),
                 "dt" => dt = v.parse().unwrap(),
-                "fov" => fov = v.parse().unwrap(),
-                "view" => {
-                    let v = cove::VIEWS[v.parse::<usize>().unwrap()];
-                    (pos, at, fov) = (Some(v.pos), Some(v.at), v.fov);
-                }
-                "pos" => pos = Some(vec(v)),
-                "at" => at = Some(vec(v)),
+                "view" => eye = cove::VIEWS[v.parse::<usize>().unwrap()],
+                "fov" => eye.fov = v.parse().unwrap(),
+                "pos" => eye.pos = vec(v),
+                "at" => eye.at = vec(v),
                 "tap" => tap = Some(points(v)[0]),
                 "drag" => drag = points(v),
                 "walk" => walk = points(v)[0],
                 _ => panic!("unknown key {k}"),
             }
         }
-        if let (Some(p), Some(a)) = (pos, at) {
-            e.camera = Camera::looking(p, a, fov);
+        if (eye.pos, eye.at, eye.fov) != (was.pos, was.at, was.fov) {
+            let c = Camera::looking(eye.pos, eye.at, eye.fov);
+            e.stand([c.pos.x, c.pos.y, c.pos.z, c.yaw, c.pitch, c.fov]);
         }
         if (e.settings.hour, e.settings.cloud) != last {
             last = (e.settings.hour, e.settings.cloud);
@@ -133,9 +135,6 @@ fn main() {
         }
         let t = Instant::now();
         let acts = tap.is_some() || !drag.is_empty() || walk != Vec2::ZERO;
-        if acts {
-            e.stand(e.place());
-        }
         let mut spans: Vec<(String, f32)> = vec![];
         let mut encoding = 0.0;
         for i in 0..frames {

@@ -294,7 +294,7 @@ fn clump(p: &mut Painter, tufts: usize, leaf: f32, wide: f32, shape: f32) {
 const BINS: u32 = 16;
 
 /// The painted atlas: colour with coverage, normals with translucency and gloss.
-pub fn build(g: &Gfx, mips: &MipGen, enc: &mut CommandEncoder, n: u32) -> [Tex; 2] {
+pub fn build(g: &Gfx, mips: &MipGen, n: u32) -> [Tex; 2] {
     let f8 = TextureFormat::Rgba8Unorm;
     // each tile is cut into cells that list the leaves touching them
     let mut all: Vec<Leaf> = vec![];
@@ -332,24 +332,19 @@ pub fn build(g: &Gfx, mips: &MipGen, enc: &mut CommandEncoder, n: u32) -> [Tex; 
     let consts = format!("const BINS = {BINS}u; const CLUMPS = {}u;", layer::CLUMP);
     let m = g.shader("leaves", &[&consts, wgsl!("leaves")]);
     let p = g.compute("leaves", &[&l], &m, "main");
-    let b = g.bind(
-        "leaves",
-        &l,
-        &[
-            R::B(&g.buffer_init("leaf list", &all, BufferUsages::STORAGE)),
-            R::B(&g.buffer_init("leaf cells", &bins, BufferUsages::STORAGE)),
-            R::V(&tex[0].mip_arr(0)),
-            R::V(&tex[1].mip_arr(0)),
-        ],
-    );
+    let lists = [g.buffer_init("leaf list", &all, BufferUsages::STORAGE), g.buffer_init("leaf cells", &bins, BufferUsages::STORAGE)];
+    let to = [tex[0].mip_arr(0), tex[1].mip_arr(0)];
+    let b = g.bind("leaves", &l, &[R::B(&lists[0]), R::B(&lists[1]), R::V(&to[0]), R::V(&to[1])]);
     let steps = [mips.prepare(g, &tex[0]), mips.prepare(g, &tex[1])];
-    let mut pass = compute_pass(enc, "leaves");
-    pass.set_pipeline(&p);
-    pass.set_bind_group(0, &b, &[]);
-    pass.dispatch_workgroups(n / 8, n / 8, layer::COUNT);
-    for s in &steps {
-        mips.run(&mut pass, f8, s);
-    }
-    drop(pass);
+    g.once(|enc| {
+        let mut pass = compute_pass(enc, "leaves");
+        pass.set_pipeline(&p);
+        pass.set_bind_group(0, &b, &[]);
+        pass.dispatch_workgroups(n / 8, n / 8, layer::COUNT);
+        for s in &steps {
+            mips.run(&mut pass, f8, s);
+        }
+    });
+    lists.iter().for_each(Buffer::destroy);
     tex
 }

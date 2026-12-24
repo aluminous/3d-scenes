@@ -1,7 +1,7 @@
 // Bloom, exposure, filmic curve, grade, sharpening and a trace of grain.
 @group(1) @binding(0) var t_img: texture_2d<f32>;
 @group(1) @binding(1) var t_bloom: texture_2d<f32>;
-@group(1) @binding(2) var<storage, read> ev: array<f32, 4>;
+@group(1) @binding(2) var<storage, read> exposure: f32;
 
 // Photographic response: a soft toe and bright whites that keep their glow. A little crosstalk between
 // the channels lets very bright colours burn out towards white without shifting the blues to purple.
@@ -24,7 +24,7 @@ fn load(p: vec2i) -> vec3f { return textureLoad(t_img, clamp(p, vec2i(0), vec2i(
   let amt = sqrt(sat(min(lo, 1.0) / max(hi, 1e-4))) * SHARPEN;
   var c = max(c0 + (4.0 * c0 - n - s - w - e) * amt * 0.25, c0 * 0.5);
   c = mix(c, textureSampleLevel(t_bloom, s_clamp, i.uv, 0.0).rgb, 0.045);
-  c *= ev[0] * F.misc.z;
+  c *= exposure;
   let q = i.uv - 0.5;
   c *= 1.0 - dot(q, q) * 0.42;
   var o = film(c);

@@ -126,7 +126,7 @@ fn cs_start(@builtin(global_invocation_id) id: vec3u) {
   let q = F.sim.xy + (vec2f(p) + 0.5) * dx;
   let depth = max(-bed(p), 0.0);
   let sw = swell_at(q, S.t);
-  let grow = pow(F.sea.z / max(depth, 0.4), 0.25);
+  let grow = pow(F.sea.x / max(depth, 0.4), 0.25);
   let e = clamp(sw.h * grow, -0.35 * depth, 0.35 * depth);
   textureStore(out, p, vec4f(max(depth + e, 0.0), sw.vel / max(abs(sw.h), 1e-3) * abs(e) * sqrt(G / max(depth, 0.3)), 0.0));
 }

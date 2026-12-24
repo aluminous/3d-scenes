@@ -34,14 +34,15 @@ impl Rng {
     pub fn chance(&mut self, p: f32) -> bool {
         self.f() < p
     }
+    /// A whole number, `x` on average.
+    pub fn about(&mut self, x: f32) -> usize {
+        x.floor() as usize + self.chance(x.fract()) as usize
+    }
     pub fn dir(&mut self) -> Vec3 {
         let z = self.s();
         let a = self.f() * std::f32::consts::TAU;
         let r = (1.0 - z * z).max(0.0).sqrt();
         vec3(r * a.cos(), z, r * a.sin())
-    }
-    pub fn in_ball(&mut self) -> Vec3 {
-        self.dir() * self.f().cbrt()
     }
     pub fn disk(&mut self) -> Vec2 {
         let a = self.f() * std::f32::consts::TAU;
@@ -83,8 +84,9 @@ pub fn noise2(p: Vec2, seed: u32) -> f32 {
         }
     };
     let (u, v) = (fade(f.x), fade(f.y));
-    let a = g(0, 0) + (g(1, 0) - g(0, 0)) * u;
-    let b = g(0, 1) + (g(1, 1) - g(0, 1)) * u;
+    let (a, b) = (g(0, 0), g(0, 1));
+    let a = a + (g(1, 0) - a) * u;
+    let b = b + (g(1, 1) - b) * u;
     (a + (b - a) * v) * 1.5
 }
 

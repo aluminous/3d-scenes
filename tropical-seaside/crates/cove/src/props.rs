@@ -8,9 +8,9 @@ use glam::{Quat, Vec2, Vec3, Vec4, vec2, vec3, vec4};
 use std::f32::consts::{PI, TAU};
 
 /// Give a sheet a back, a little behind its front.
-fn double(m: &mut Mesh, from: usize, idx_from: usize, thick: f32, ao: f32) {
-    let base = m.verts.len() as u32 - from as u32;
-    for i in from..m.verts.len() {
+fn double(m: &mut Mesh, thick: f32, ao: f32) {
+    let base = m.verts.len() as u32;
+    for i in 0..m.verts.len() {
         let mut v = m.verts[i];
         for k in 0..3 {
             v.pos[k] -= v.nrm[k] as f32 / 127.0 * thick;
@@ -19,22 +19,22 @@ fn double(m: &mut Mesh, from: usize, idx_from: usize, thick: f32, ao: f32) {
         v.nrm[3] = (v.nrm[3] as f32 * ao) as i8;
         m.verts.push(v);
     }
-    let old: Vec<u32> = m.idx[idx_from..].to_vec();
-    for t in old.chunks(3) {
+    for t in m.idx.clone().chunks(3) {
         m.idx.extend([t[0] + base, t[2] + base, t[1] + base]);
     }
 }
 
-/// A straight-ish stick or pole with knots.
-pub fn pole(m: &mut Mesh, a: Vec3, b: Vec3, r0: f32, r1: f32, kind: u8, crook: f32, seed: u32) {
+/// A straight-ish stick or pole with knots. Its ends carry their radius.
+fn pole(m: &mut Mesh, a: Vec4, b: Vec4, kind: u8, crook: f32, seed: u32) {
     let n = 9;
-    let side = (b - a).any_orthonormal_vector();
-    let other = (b - a).normalize().cross(side);
+    let dir = (b - a).truncate().normalize();
+    let side = dir.any_orthonormal_vector();
+    let other = dir.cross(side);
     let pts: Vec<Vec4> = (0..=n)
         .map(|i| {
             let t = i as f32 / n as f32;
             let w = vec2(noise2(vec2(t * 2.6, 0.3), seed), noise2(vec2(t * 2.6, 7.3), seed)) * crook * (t * (1.0 - t) * 4.0).sqrt();
-            (a.lerp(b, t) + side * w.x + other * w.y).extend(mix(r0, r1, t))
+            a.lerp(b, t) + (side * w.x + other * w.y).extend(0.0)
         })
         .collect();
     stick(m, &pts, kind, 9, seed);
@@ -72,6 +72,23 @@ pub struct Tent {
     pub wood: Mesh,
     pub ropes: Mesh,
     pub inside: Mesh,
+}
+
+/// A spring in the cloth: the two points it joins, its length and its strength.
+type Link = (usize, usize, f32, f32);
+
+/// Pull every spring towards its length. A function of its own for the same reason as `terrain::row`.
+#[inline(never)]
+fn relax(p: &mut [Vec3], links: &[Link]) {
+    for &(a, b, rest, k) in links {
+        let d = p[b] - p[a];
+        let len = d.length().max(1e-5);
+        // cloth resists stretching, hardly resists being pushed together
+        let k = if len > rest { k } else { k * 0.25 };
+        let c = d * ((len - rest) / len * 0.5 * k);
+        p[a] += c;
+        p[b] -= c;
+    }
 }
 
 /// A canvas sheet thrown over a ridge pole and pegged down, settled by a small cloth simulation.
@@ -118,7 +135,7 @@ pub fn tent(t: &Terrain, at: Vec2, facing: f32) -> Tent {
         pins.push((id(mid, v), p[id(mid, v)]));
     }
     // springs a little longer than the gap they span leave the slack that makes folds
-    let mut links: Vec<(usize, usize, f32, f32)> = vec![];
+    let mut links: Vec<Link> = vec![];
     for v in 0..NV {
         for u in 0..NU {
             let a = id(u, v);
@@ -147,21 +164,13 @@ pub fn tent(t: &Terrain, at: Vec2, facing: f32) -> Tent {
     let mut old: Vec<Vec3> = p.iter().map(|q| *q + r.dir() * 0.006).collect();
     let (ridge_a, ridge_b) = (back, front);
     for _ in 0..170 {
-        for i in 0..p.len() {
-            let v = (p[i] - old[i]) * 0.965;
-            old[i] = p[i];
-            p[i] += v - Vec3::Y * 0.0011;
+        for (p, old) in p.iter_mut().zip(&mut old) {
+            let v = (*p - *old) * 0.965;
+            *old = *p;
+            *p += v - Vec3::Y * 0.0011;
         }
         for _ in 0..7 {
-            for &(a, b, rest, k) in &links {
-                let d = p[b] - p[a];
-                let len = d.length().max(1e-5);
-                // cloth resists stretching, hardly resists being pushed together
-                let k = if len > rest { k } else { k * 0.25 };
-                let c = d * ((len - rest) / len * 0.5 * k);
-                p[a] += c;
-                p[b] -= c;
-            }
+            relax(&mut p, &links);
             for &(i, q) in &pins {
                 p[i] = q;
             }
@@ -188,8 +197,8 @@ pub fn tent(t: &Terrain, at: Vec2, facing: f32) -> Tent {
         for u in 0..NU {
             let q = p[id(u, v)];
             let loose = pins.iter().map(|(_, c)| c.distance(q)).fold(9.0, f32::min);
-            let on_ridge = smooth(0.0, 0.5, (u as f32 - mid as f32).abs() / mid as f32);
-            let free = smooth(0.05, 0.9, loose) * on_ridge;
+            let off_ridge = smooth(0.0, 0.5, (u as f32 - mid as f32).abs() / mid as f32);
+            let free = smooth(0.05, 0.9, loose) * off_ridge;
             let l = Look { mat: mat::CANVAS, tint: 0.5, sway: 0.10 * free, flutter: 0.42 * free, phase: 0.3, through: 0.5, ..Default::default() };
             cloth.push(q, Vec3::Y, vec2(u as f32 * 0.047, v as f32 * 0.050), &l);
         }
@@ -208,19 +217,21 @@ pub fn tent(t: &Terrain, at: Vec2, facing: f32) -> Tent {
         }
         cloth.smooth_normals();
     }
-    double(&mut cloth, 0, 0, 0.006, 0.55);
+    double(&mut cloth, 0.006, 0.55);
 
     let mut wood = Mesh::default();
     let out = (front - back).normalize();
-    pole(&mut wood, back - out * 0.35, front + out * 0.42, 0.034, 0.026, mat::DRIFT, 0.03, 5);
+    pole(&mut wood, (back - out * 0.35).extend(0.034), (front + out * 0.42).extend(0.026), mat::DRIFT, 0.03, 5);
     for (top, z, s) in [(front, 1.62, 1.0), (back, -1.62, 0.9)] {
-        pole(&mut wood, place(vec3(-0.72 * s, -0.2, z)), top + rot * vec3(0.10, 0.20, 0.0), 0.030, 0.022, mat::DRIFT, 0.04, 9 + s as u32);
-        pole(&mut wood, place(vec3(0.70 * s, -0.2, z)), top + rot * vec3(-0.12, 0.22, 0.02), 0.030, 0.021, mat::DRIFT, 0.05, 19 + s as u32);
+        pole(&mut wood, place(vec3(-0.72 * s, -0.2, z)).extend(0.030), (top + rot * vec3(0.10, 0.20, 0.0)).extend(0.022), mat::DRIFT, 0.04, 9 + s as u32);
+        pole(&mut wood, place(vec3(0.70 * s, -0.2, z)).extend(0.030), (top + rot * vec3(-0.12, 0.22, 0.02)).extend(0.021), mat::DRIFT, 0.05, 19 + s as u32);
     }
     // guy ropes and their pegs
     let mut ropes = Mesh::default();
     let line = Look { mat: mat::ROPE, sway: 0.12, phase: 0.4, ..Default::default() };
-    let peg = |w: &mut Mesh, q: Vec3, lean: Vec3| pole(w, q - lean * 0.10 - Vec3::Y * 0.16, q + lean * 0.05 + Vec3::Y * 0.13, 0.014, 0.012, mat::DRIFT, 0.004, 3);
+    let peg = |w: &mut Mesh, q: Vec3, lean: Vec3| {
+        pole(w, (q - lean * 0.10 - Vec3::Y * 0.16).extend(0.014), (q + lean * 0.05 + Vec3::Y * 0.13).extend(0.012), mat::DRIFT, 0.004, 3)
+    };
     for (a, b, sag) in [
         (front + out * 0.30, place(vec3(0.75, 0.05, 4.1)), 0.05),
         (front + out * 0.30, place(vec3(-1.15, 0.05, 3.9)), 0.05),
@@ -274,7 +285,7 @@ pub fn tent(t: &Terrain, at: Vec2, facing: f32) -> Tent {
             let dent = 1.0 - 0.12 * (-((y.abs() - 0.45) * 9.0).powi(2)).exp();
             vec3(y * len * 0.5, q.x * r0 * dent, q.y * r0 * dent)
         });
-        inside.append(&b, place(vec3(x, r0 + 0.03, z)), rot * Quat::from_rotation_y(0.35), 1.0);
+        inside.append(&b, place(vec3(x, r0 + 0.03, z)), rot * Quat::from_rotation_y(0.35));
     }
     Tent { cloth, wood, ropes, inside }
 }
@@ -292,13 +303,15 @@ pub fn heartwood(r: &mut Rng, seed: u64, len: f32, r0: f32, n: usize) -> Vec<Vec
         .collect()
 }
 
-/// Grey, wave-worn trunk or branch lying on the sand: a bent main stem with the stumps of limbs.
+/// Grey, wave-worn trunk or branch lying on the sand: a bent main stem with the stumps of limbs. A plainer one, with
+/// `detail` 0, has them in the same places.
 pub fn driftwood(seed: u64, len: f32, r0: f32, roots: bool, detail: usize) -> Mesh {
     let mut r = Rng::new(seed);
     let mut m = Mesh::default();
-    let n = 8 + detail * 2;
+    let n = 8 + detail.max(5) * 2;
     let main = heartwood(&mut r, seed, len, r0, n);
-    stick(&mut m, &main, mat::DRIFT, 7 + detail, seed as u32);
+    let stem: Vec<Vec4> = main.iter().copied().step_by(if detail < 5 { 2 } else { 1 }).collect();
+    stick(&mut m, &stem, mat::DRIFT, 7 + detail, seed as u32);
     let limbs = if roots { 8 } else { 2 + r.below(4) };
     for i in 0..limbs {
         let t = if roots { r.range(0.0, 0.10) } else { r.range(0.25, 0.95) };
@@ -429,7 +442,7 @@ pub fn dinghy() -> (Mesh, Mesh, Mesh) {
         for v in &mut b.verts {
             v.uv = [v.pos[0] * 1.5, v.pos[2] * 2.0];
         }
-        wood.append(&b, vec3(0.0, w.y, z(t)), Quat::IDENTITY, 1.0);
+        wood.append(&b, vec3(0.0, w.y, z(t)), Quat::IDENTITY);
     }
     for i in 0..9 {
         let t = 0.08 + i as f32 * 0.098;
@@ -448,14 +461,14 @@ pub fn dinghy() -> (Mesh, Mesh, Mesh) {
         for v in &mut b.verts {
             v.uv = [v.pos[0] * 3.0, v.pos[2] * 0.8];
         }
-        wood.append(&b, vec3(x, -0.045, -0.12), Quat::IDENTITY, 1.0);
+        wood.append(&b, vec3(x, -0.045, -0.12), Quat::IDENTITY);
     }
     for (a, b) in [(vec3(-0.34, 0.37, -1.25), vec3(-0.12, 0.40, 1.15)), (vec3(0.20, 0.37, -1.30), vec3(0.30, 0.41, 1.05))] {
         let d = (b - a).normalize();
-        pole(&mut wood, a, b, 0.017, 0.020, mat::DRIFT, 0.002, 4);
+        pole(&mut wood, a.extend(0.017), b.extend(0.020), mat::DRIFT, 0.002, 4);
         let mut blade = Mesh::default();
         blade.blob(6, &plank, |q| vec3(q.x * 0.075, q.y * 0.010, q.z * 0.30));
-        wood.append(&blade, a - d * 0.22, Quat::from_rotation_arc(Vec3::Z, d), 1.0);
+        wood.append(&blade, a - d * 0.22, Quat::from_rotation_arc(Vec3::Z, d));
     }
     // the mooring line drops from the bow into the water
     let mut line = Mesh::default();
@@ -479,7 +492,7 @@ pub fn crate_box(half: Vec3) -> Mesh {
             let long = if h.x > h.y.max(h.z) { (p.x, p.y + p.z) } else if h.z > h.y { (p.z, p.x + p.y) } else { (p.y, p.x + p.z) };
             v.uv = [long.1 * 2.0 + o.x, long.0 * 1.3 + o.y];
         }
-        m.append(&b, c, Quat::from_rotation_y(r.s() * 0.012) * Quat::from_rotation_z(r.s() * 0.01), 1.0);
+        m.append(&b, c, Quat::from_rotation_y(r.s() * 0.012) * Quat::from_rotation_z(r.s() * 0.01));
     };
     let n = 4;
     for i in 0..n {
@@ -504,11 +517,10 @@ pub fn crate_box(half: Vec3) -> Mesh {
 pub fn canister() -> Mesh {
     let mut m = Mesh::default();
     let l = Look { mat: mat::PLAIN, tint: 0.35, ..Default::default() };
-    let sq = |v: f32, e: f32| v.abs().powf(e) * v.signum();
     m.blob(12, &l, |d| {
         let p = d / (d.x.abs().powf(5.0) + d.y.abs().powf(5.0) + d.z.abs().powf(5.0)).powf(0.2);
         let taper = 1.0 - 0.10 * smooth(0.4, 1.0, p.y);
-        vec3(p.x * 0.085 * taper, sq(p.y, 1.0) * 0.15, p.z * 0.12 * taper) * (1.0 + 0.02 * noise3(p * 2.0, 3))
+        vec3(p.x * 0.085 * taper, p.y * 0.15, p.z * 0.12 * taper) * (1.0 + 0.02 * noise3(p * 2.0, 3))
     });
     let arc: Vec<Vec4> = (0..=8)
         .map(|i| {
@@ -556,7 +568,7 @@ pub fn embers() -> Mesh {
         let from = d * r.range(0.30, 0.42) + Vec3::Y * 0.02;
         let to = d * -0.05 + Vec3::Y * r.range(0.15, 0.30);
         let start = m.verts.len();
-        pole(&mut m, from, to, r.range(0.030, 0.045), 0.020, mat::EMBER, 0.02, i);
+        pole(&mut m, from.extend(r.range(0.030, 0.045)), to.extend(0.020), mat::EMBER, 0.02, i);
         for v in &mut m.verts[start..] {
             // hottest at the heart
             let q = vec3(v.pos[0], v.pos[1] - 0.10, v.pos[2]).length();
@@ -640,7 +652,7 @@ pub fn island(seed: u32, half: Vec2, height: f32) -> Mesh {
     m
 }
 
-/// A plank on two ropes, hung from `top` (both rope ends), seat centre at the origin of sway.
+/// A plank at height `seat` on two ropes that hang from `a` and `b`.
 pub fn swing(a: Vec3, b: Vec3, seat: f32) -> (Mesh, Mesh) {
     let mut ropes = Mesh::default();
     let mut wood = Mesh::default();
@@ -661,6 +673,6 @@ pub fn swing(a: Vec3, b: Vec3, seat: f32) -> (Mesh, Mesh) {
         v.uv = [v.pos[2] * 2.0, v.pos[0] * 1.2];
     }
     let c = (a + b) * 0.5;
-    wood.append(&s, vec3(c.x, seat, c.z), Quat::from_rotation_y((-d.z).atan2(d.x)), 1.0);
+    wood.append(&s, vec3(c.x, seat, c.z), Quat::from_rotation_y((-d.z).atan2(d.x)));
     (ropes, wood)
 }

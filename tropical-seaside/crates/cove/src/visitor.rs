@@ -42,8 +42,10 @@ pub const VIEWS: [View; 6] = [
 ];
 
 const EYE: f32 = 1.64;
-/// Deepest bed a visitor wades to.
-const WADE: f32 = -0.62;
+/// Deepest bed a visitor wades to: less deep in a heavy swell, or crests would pass over the eye.
+fn wade(swell: f32) -> f32 {
+    mix(-0.62, -0.25, smooth(0.7, 1.6, swell))
+}
 
 /// Direction through a point of the picture.
 fn ray(cam: &Camera, aspect: f32, at: Vec2) -> Vec3 {
@@ -131,7 +133,8 @@ impl Visitor {
         *cam = at;
     }
 
-    pub fn step(&mut self, input: &Input, dt: f32, cam: &mut Camera, aspect: f32, land: &Terrain, water: &mut Water) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn step(&mut self, input: &Input, dt: f32, cam: &mut Camera, aspect: f32, land: &Terrain, water: &mut Water, swell: f32) {
         let moving = input.walk.length_squared() > 1e-4;
         cam.yaw -= self.sway.x;
         cam.pitch -= self.sway.y;
@@ -162,7 +165,7 @@ impl Visitor {
             cam.pitch += (self.aim.y - cam.pitch) * k;
             self.fov = (self.fov * (-input.zoom).exp()).clamp(0.24, 1.22);
             cam.fov += (self.fov - cam.fov) * k;
-            self.walk(input, dt, cam, land, water);
+            self.walk(input, dt, cam, land, water, wade(swell));
         }
         // the faint drift of someone standing still
         self.idle += dt;
@@ -176,13 +179,13 @@ impl Visitor {
         self.hand(input, dt, cam, aspect, land, water);
     }
 
-    fn walk(&mut self, input: &Input, dt: f32, cam: &mut Camera, land: &Terrain, water: &mut Water) {
+    fn walk(&mut self, input: &Input, dt: f32, cam: &mut Camera, land: &Terrain, water: &mut Water, wade: f32) {
         let stick = input.walk.clamp_length_max(1.0);
         let (s, c) = cam.yaw.sin_cos();
         let (fwd, right) = (vec2(s, -c), vec2(c, s));
         let mut p = vec2(cam.pos.x, cam.pos.z);
         let ground = land.at(p);
-        let deep = smooth(-0.05, WADE, ground);
+        let deep = smooth(-0.05, wade, ground);
         let pace = if input.run { 5.2 } else { 2.3 } * mix(1.0, 0.45, deep);
         let want = (fwd * stick.y + right * stick.x) * pace;
         self.vel += (want - self.vel) * (1.0 - (-dt * 9.0).exp());
@@ -200,7 +203,7 @@ impl Visitor {
         let up = -vec2(n.x, n.z).normalize_or_zero();
         let next = land.at(p + step.normalize_or_zero() * 0.4);
         let climb = step.dot(up);
-        if (n.y < 0.72 && climb > 0.0) || (next < WADE && next < ground) {
+        if (n.y < 0.72 && climb > 0.0) || (next < wade && next < ground) {
             step -= up * climb;
         }
         p += step;
@@ -211,11 +214,13 @@ impl Visitor {
                 p = vec2(q.x, q.y) + d.normalize_or(Vec2::Y) * r;
             }
         }
-        p = p.clamp(vec2(-52.0, -20.0), vec2(56.0, 58.0));
+        // a visitor who comes down from a view out at sea is led back in, not put there
+        let inside = p.clamp(vec2(-52.0, -20.0), vec2(56.0, 58.0));
+        p = inside + (p - inside) * (-dt * 3.0).exp();
         let went = p.distance(was);
         let ground = land.at(p);
         // settle onto the feet, softly when coming down from a high view
-        let rest = ground.max(WADE - 0.05) + EYE;
+        let rest = ground.max(wade - 0.05) + EYE;
         let k = 1.0 - (-dt * if (self.height - rest).abs() > 1.0 { 3.0 } else { 9.0 }).exp();
         self.height += (rest - self.height) * k;
         self.walked += went;
@@ -237,7 +242,7 @@ impl Visitor {
             if ground > -0.15 {
                 let side = vec2(-dir.y, dir.x) * if self.left { -0.10 } else { 0.10 };
                 let depth = mix(0.026, 0.046, smooth(0.35, 0.9, ground));
-                water.pending.push(Press { pos: p + side, dir, size: Vec2::splat(0.1), depth, foot: true });
+                water.pending.push(Press { pos: p + side, dir, radius: 0.0, depth });
             }
         }
     }
@@ -284,7 +289,7 @@ impl Visitor {
             self.splash_at = vec2(p.x, p.z);
         }
         if let (Some((p, false)), true) = (hit, input.tap) {
-            water.pending.push(Press { pos: vec2(p.x, p.z), dir: Vec2::Y, size: Vec2::splat(0.068), depth: 0.044, foot: false });
+            water.pending.push(Press { pos: vec2(p.x, p.z), dir: Vec2::Y, radius: 0.068, depth: 0.044 });
         }
         let walking = water.brush.amount > 0.0;
         if self.splash > 0.0 {
@@ -300,13 +305,14 @@ impl Visitor {
             // draw a furrow, evenly however fast the pointer moves
             let (a, b) = (vec2(q.x, q.z), vec2(p.x, p.z));
             let n = ((a.distance(b) / 0.035).ceil() as usize).clamp(1, 14);
-            if p.distance(cam.pos) < 24.0 && a.distance(b) > 0.012 {
+            if a.distance(b) < 0.012 {
+                return; // keep the anchor until the pointer has moved
+            }
+            if p.distance(cam.pos) < 24.0 {
                 for i in 1..=n {
                     let c = a.lerp(b, i as f32 / n as f32);
-                    water.pending.push(Press { pos: c, dir: b - a, size: Vec2::splat(0.060), depth: 0.044, foot: false });
+                    water.pending.push(Press { pos: c, dir: b - a, radius: 0.060, depth: 0.044 });
                 }
-            } else {
-                return; // keep the anchor until the pointer has moved
             }
         }
         self.touched = hit;

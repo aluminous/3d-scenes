@@ -64,22 +64,22 @@ fn sun_shadow(p: vec3f, n: vec3f, rnd: f32, taps: f32, blur: f32) -> vec2f {
   if (c0.i < 0) { return vec2f(1.0, 1e3); }
   let info = F.csm_info[c0.i];
   let slope = sqrt(1.0 - sq(sat(dot(n, l))));
-  let h = F.csm[c0.i] * vec4f(p + n * info.y * (0.8 + 1.6 * slope), 1.0);
-  let uv = ndc_uv(h.xy); let z = h.z + info.y * 0.6 / info.z;
+  let h = F.csm[c0.i] * vec4f(p + n * info.x * (0.8 + 1.6 * slope), 1.0);
+  let uv = ndc_uv(h.xy); let z = h.z + info.x * 0.6 / info.y;
   let rot = rnd * TAU;
-  let width = info.y / info.w;                 // metres across the map
-  let search = min((0.30 + blur) / width, 14.0 * info.w);
+  let width = info.x / info.z;                 // metres across the map
+  let search = min((0.30 + blur) / width, 14.0 * info.z);
   // the first look goes straight up, so that nothing small right above is missed
-  let over = textureLoad(t_csm, vec2i(uv / info.w), c0.i, 0);
+  let over = textureLoad(t_csm, vec2i(uv / info.z), c0.i, 0);
   var hits = select(0.0, 2.0, over > z); var gap = hits * (over - z);
   for (var i = 0.0; i < 7.0; i += 1.0) {
     let o = uv + vogel(i, 7.0, rot) * search;
-    let d = textureLoad(t_csm, vec2i(o / info.w), c0.i, 0);
+    let d = textureLoad(t_csm, vec2i(o / info.z), c0.i, 0);
     if (d > z) { gap += d - z; hits += 1.0; }
   }
   if (hits < 0.5) { return vec2f(1.0, 1e3); }
-  let soft = gap / hits * info.z * 0.013;      // a slightly generous sun
-  let r = clamp((soft + blur) / width, 1.1 * info.w, search);
+  let soft = gap / hits * info.y * 0.013;      // a slightly generous sun
+  let r = clamp((soft + blur) / width, 1.1 * info.z, search);
   var s = 0.0;
   for (var i = 0.0; i < taps; i += 1.0) {
     s += textureSampleCompareLevel(t_csm, s_cmp, uv + vogel(i, taps, rot + 1.7) * r, c0.i, z);

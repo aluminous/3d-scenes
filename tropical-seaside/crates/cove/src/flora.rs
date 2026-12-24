@@ -18,6 +18,13 @@ struct Node {
     kids: Vec<u32>,
 }
 
+impl Node {
+    /// The thickest branch that goes on from here.
+    fn leader(&self, all: &[Node]) -> Option<u32> {
+        self.kids.iter().copied().max_by(|a, b| all[*a as usize].r.total_cmp(&all[*b as usize].r))
+    }
+}
+
 /// What a tree should become: trunks to start from and the space its crown fills.
 pub struct Grow<'a> {
     pub seed: u64,
@@ -53,10 +60,9 @@ impl Tree {
                 .enumerate()
                 .map(|(i, n): (usize, &Node)| (i, n.p.distance(curve[0].truncate())))
                 .min_by(|a, b| a.1.total_cmp(&b.1))
+                && d < 0.6
             {
-                if d < 0.6 {
-                    last = i as i32;
-                }
+                last = i as i32;
             }
             let mut from = curve[0].truncate();
             for (i, q) in curve.iter().enumerate() {
@@ -98,13 +104,11 @@ impl Tree {
             if pts.is_empty() {
                 break;
             }
-            let mut pull = std::collections::BTreeMap::<usize, (Vec3, u32)>::new();
+            let mut pull = std::collections::BTreeMap::<usize, Vec3>::new();
             for a in &pts {
-                let e = pull.entry(a.1).or_default();
-                e.0 += (a.0 - nodes[a.1].p).normalize_or_zero();
-                e.1 += 1;
+                *pull.entry(a.1).or_default() += (a.0 - nodes[a.1].p).normalize_or_zero();
             }
-            for (i, (d, _)) in pull {
+            for (i, d) in pull {
                 let was = if nodes[i].parent >= 0 {
                     (nodes[i].p - nodes[nodes[i].parent as usize].p).normalize_or_zero()
                 } else {
@@ -138,9 +142,8 @@ impl Tree {
         for _ in 0..2 {
             let old: Vec<Vec3> = nodes.iter().map(|n| n.p).collect();
             for i in guided.len()..nodes.len() {
-                let n = &nodes[i];
-                if let Some(k) = n.kids.iter().max_by(|a, b| nodes[**a as usize].r.total_cmp(&nodes[**b as usize].r)) {
-                    let mid = (old[n.parent as usize] + old[*k as usize]) * 0.5;
+                if let Some(k) = nodes[i].leader(&nodes) {
+                    let mid = (old[nodes[i].parent as usize] + old[k as usize]) * 0.5;
                     nodes[i].p = old[i].lerp(mid, 0.4);
                 }
             }
@@ -188,10 +191,7 @@ impl Tree {
                     break;
                 }
                 path.push(n.p.extend(n.r));
-                let Some(&k) = n.kids.iter().max_by(|a, b| self.nodes[**a as usize].r.total_cmp(&self.nodes[**b as usize].r))
-                else {
-                    break;
-                };
+                let Some(k) = n.leader(&self.nodes) else { break };
                 starts.extend(n.kids.iter().filter(|x| **x != k && self.nodes[**x as usize].r >= least));
                 i = k;
             }
@@ -244,7 +244,7 @@ impl Tree {
         for (p, d, rad, tip) in self.twigs(l.thick) {
             let (out, open) = self.crown(p);
             let n = if tip { l.at_tip } else { l.along };
-            for k in 0..(n.floor() as usize + r.chance(n.fract()) as usize) {
+            for k in 0..r.about(n) {
                 if !r.chance(l.keep) {
                     continue;
                 }
@@ -254,17 +254,16 @@ impl Tree {
                 look.tint = mix(r.f(), 0.5, l.mass * 0.6);
                 look.through = l.through;
                 let size = l.size * r.range(0.78, 1.18);
-                let which = r.f();
-                if tip && k == 0 && l.rosette > 0.0 && r.chance(l.rosette) {
+                if tip && k == 0 && r.chance(l.rosette) {
                     let face = (d * 0.5 + out * 0.8 + Vec3::Y * 0.25 + r.dir() * 0.35).normalize_or(Vec3::Y);
-                    look.mat = l.faces[(which * l.faces.len() as f32) as usize % l.faces.len()];
+                    look.mat = l.face;
                     whorl(m, p + d * 0.05, face, size, r.f() * TAU, out, l.mass, &look);
                 } else {
                     let side = r.dir();
                     let dir = (d * 0.55 + out * 0.65 + side * 0.75 + Vec3::Y * l.rise).normalize_or(Vec3::Y);
-                    look.mat = l.sprays[(which * l.sprays.len() as f32) as usize % l.sprays.len()];
+                    look.mat = l.spray;
                     let across = dir.cross(out + r.dir() * 0.6).normalize_or(Vec3::X);
-                    card(m, &Card { base: p, dir, across, w: size, h: size, rows: l.rows, droop: l.droop, soft: out, mass: l.mass }, &look);
+                    card(m, &Card { base: p, dir, across, w: size, h: size, rows: 1, droop: l.droop, soft: out, mass: l.mass }, &look);
                 }
             }
         }
@@ -278,23 +277,23 @@ impl Tree {
             let look = Look { mat: mat::LEAF, through: 0.95, ao: open, ..self.motion(p, rad, l.limp) };
             let look = Look { sway: look.sway.max(0.30), flutter: 0.75, ..look };
             if tip {
-                for k in 0..(l.whorls.floor() as usize + r.chance(l.whorls.fract()) as usize) {
+                for k in 0..r.about(l.whorls) {
                     // the first whorl ends the twig, the others sit on short shoots around it
                     let (c, axis) = if k == 0 {
                         (p + d * 0.03, d * 0.55 + out * 0.45 + Vec3::Y * 0.40 + r.dir() * 0.25)
                     } else {
                         let s = (r.dir() + out * 0.35 + Vec3::Y * 0.10).normalize_or(out);
-                        (p - d * r.range(0.0, 0.30) + s * (l.len * r.range(0.8, 2.3)), s * 0.7 + out * 0.35 + Vec3::Y * 0.45)
+                        (p - d * r.range(0.0, 0.30) + s * (l.leaf.len * r.range(0.8, 2.3)), s * 0.7 + out * 0.35 + Vec3::Y * 0.45)
                     };
-                    whorl_of(m, &mut r, c, axis.normalize_or(Vec3::Y), out, l, &look);
+                    whorl_of(m, &mut r, c, axis.normalize_or(Vec3::Y), out, &l.leaf, &look);
                 }
             } else {
-                for _ in 0..(l.along.floor() as usize + r.chance(l.along.fract()) as usize) {
+                for _ in 0..r.about(l.along) {
                     let dir = (d * 0.35 + r.dir() + out * 0.4).normalize_or(out);
                     let up = (Vec3::Y * 0.8 + out * 0.5 + r.dir() * 0.4).normalize_or(Vec3::Y);
-                    let len = l.len * r.range(0.65, 1.05);
-                    let tint = l.tint(&mut r, 0.3);
-                    leaflet(m, p, dir, up, out, len, len * l.wide, l.shape, r.range(0.1, 0.5), l.fine, &Look { tint, ao: look.ao * 0.85, ..look });
+                    let len = l.leaf.len * r.range(0.65, 1.05);
+                    let look = Look { tint: l.leaf.tint(&mut r, 0.3), ao: look.ao * 0.85, ..look };
+                    leaflet(m, p, dir, up, out, len, len * l.leaf.wide, l.leaf.shape, r.range(0.1, 0.5), l.leaf.fine, &look);
                 }
             }
         }
@@ -336,13 +335,20 @@ impl Tree {
     }
 }
 
-/// The separate leaves of a tree near the visitor.
+/// How a tree near the visitor carries its separate leaves.
 #[derive(Clone, Copy)]
 pub struct Leafage {
     pub thick: f32,
     /// Whorls at each twig end, and single leaves at each node before it.
     pub whorls: f32,
     pub along: f32,
+    pub limp: f32,
+    pub leaf: Leaves,
+}
+
+/// The separate leaves of a tree or bush.
+#[derive(Clone, Copy)]
+pub struct Leaves {
     /// Leaves in a whorl.
     pub count: usize,
     pub len: f32,
@@ -352,12 +358,11 @@ pub struct Leafage {
     pub shape: f32,
     /// More rows of triangles.
     pub fine: bool,
-    pub limp: f32,
     /// Share of leaves turning yellow and red.
     pub old: f32,
 }
 
-impl Leafage {
+impl Leaves {
     /// Shade of a leaf by its age in the whorl, 0 oldest; from 0.9 up it is turning.
     fn tint(&self, r: &mut Rng, t: f32) -> f32 {
         if r.chance(self.old * (1.4 - t)) { r.range(0.91, 1.0) } else { (0.10 + 0.62 * t * t + 0.16 * r.f()).min(0.88) }
@@ -366,7 +371,7 @@ impl Leafage {
 
 /// Leaves around the end of a shoot.
 #[allow(clippy::too_many_arguments)]
-fn whorl_of(m: &mut Mesh, r: &mut Rng, c: Vec3, axis: Vec3, out: Vec3, l: &Leafage, look: &Look) {
+fn whorl_of(m: &mut Mesh, r: &mut Rng, c: Vec3, axis: Vec3, out: Vec3, l: &Leaves, look: &Look) {
     let s = axis.any_orthonormal_vector();
     let q = axis.cross(s);
     let spin = r.f() * TAU;
@@ -420,7 +425,8 @@ fn leaflet(m: &mut Mesh, at: Vec3, dir: Vec3, up: Vec3, soft: Vec3, len: f32, ha
     m.tri(was[0], was[1], tip);
 }
 
-pub struct Foliage<'a> {
+/// How a tree further off is clothed in pictures of leaves.
+pub struct Foliage {
     pub thick: f32,
     /// Cards at each twig end and at each node before it.
     pub at_tip: f32,
@@ -429,11 +435,11 @@ pub struct Foliage<'a> {
     pub size: f32,
     /// Share of tips that end in a whorl.
     pub rosette: f32,
-    pub faces: &'a [u8],
-    pub sprays: &'a [u8],
+    /// Layers of the leaf textures: for the whorls and for the rest.
+    pub face: u8,
+    pub spray: u8,
     pub rise: f32,
     pub droop: f32,
-    pub rows: usize,
     pub limp: f32,
     pub through: f32,
     /// How much a card is lit as part of the crown rather than by its own facing.
@@ -466,7 +472,7 @@ fn card(m: &mut Mesh, c: &Card, look: &Look) {
         let p = c.base + dir * (c.h * t) - Vec3::Y * (c.droop * c.h * t * t);
         let l = Look { flutter: look.flutter.max(0.35) * (0.25 + 0.75 * t), ..*look };
         for x in [-0.5f32, 0.5] {
-            // cup the card a little so it catches light unevenly
+            // tilt the card a little so it catches light unevenly
             let q = p + across * (x * c.w) - face * (0.10 * c.w * (1.0 - t * 0.5));
             let own = 1.0 - 0.65 * c.mass;
             let n = (c.soft * 0.80 + face * (0.38 * own) + across * (x * 0.55 * own) + Vec3::Y * 0.12).normalize_or(Vec3::Y);
@@ -499,7 +505,8 @@ fn whorl(m: &mut Mesh, c: Vec3, face: Vec3, size: f32, spin: f32, soft: Vec3, ma
     }
 }
 
-/// Coconut palm leaning along +x. The crown sits at the returned point.
+/// Coconut palm leaning along +x. The crown sits at the returned point. The one for a distance, not `full`, has the same
+/// fronds with fewer and wider leaflets.
 pub fn palm(seed: u64, height: f32, lean: f32, full: bool) -> (Mesh, Mesh, Vec3) {
     let mut r = Rng::new(seed);
     let (mut wood, mut fronds) = (Mesh::default(), Mesh::default());
@@ -523,7 +530,7 @@ pub fn palm(seed: u64, height: f32, lean: f32, full: bool) -> (Mesh, Mesh, Vec3)
         |_, _, _| 1.0,
     );
     let top = pts[n].truncate();
-    let count = if full { 25 } else { 17 };
+    let count = 25;
     for i in 0..count {
         let t = i as f32 / count as f32;
         let az = i as f32 * 2.39996 + r.s() * 0.2;
@@ -538,11 +545,11 @@ pub fn palm(seed: u64, height: f32, lean: f32, full: bool) -> (Mesh, Mesh, Vec3)
         for i in 0..9 {
             let a = i as f32 * 2.2 + 0.4;
             let c = top + vec3(a.cos() * 0.24, -0.22 - 0.10 * (i % 3) as f32, a.sin() * 0.24);
-            let green = i < 6;
+            let size = if i < 6 { 1.0 } else { 0.9 };
             let l = Look { mat: mat::HUSK, tint: 0.5, lean: bend(1.0), phase: 0.5, ..Default::default() };
             let mut b = Mesh::default();
-            b.blob(4, &l, |d| d * vec3(0.105, 0.135, 0.105) * if green { 1.0 } else { 0.9 });
-            wood.append(&b, c, Quat::IDENTITY, 1.0);
+            b.blob(4, &l, |d| d * vec3(0.105, 0.135, 0.105) * size);
+            wood.append(&b, c, Quat::IDENTITY);
         }
     }
     (wood, fronds, top)
@@ -552,7 +559,7 @@ pub fn palm(seed: u64, height: f32, lean: f32, full: bool) -> (Mesh, Mesh, Vec3)
 fn frond(m: &mut Mesh, r: &mut Rng, top: Vec3, az: f32, el: f32, len: f32, age: f32, dry: bool, full: bool, lean: f32) {
     let out = vec3(az.cos(), 0.0, az.sin());
     let across = vec3(-az.sin(), 0.0, az.cos());
-    let segs = if full { 12 } else { 6 };
+    let segs = 12;
     let phase = r.f();
     let droop = mix(0.65, 1.15, age) + r.s() * 0.1;
     let twist = r.s() * 0.35;
@@ -577,9 +584,10 @@ fn frond(m: &mut Mesh, r: &mut Rng, top: Vec3, az: f32, el: f32, len: f32, age: 
         ..Default::default()
     };
     let kind = if dry { mat::DRY } else { mat::FROND };
-    let rib: Vec<_> = spine.iter().enumerate().map(|(i, (p, _))| (p.extend(mix(0.040, 0.008, i as f32 / segs as f32)), across)).collect();
+    let rib = spine.iter().enumerate().map(|(i, (p, _))| (p.extend(mix(0.040, 0.008, i as f32 / segs as f32)), across));
+    let rib: Vec<_> = rib.step_by(if full { 1 } else { 2 }).collect();
     m.ribbon(&rib, 0.5, |t| look(t, kind, 0.75));
-    let pairs = if full { 62 } else { 17 };
+    let pairs = 62;
     for i in 0..pairs {
         let t = 0.13 + 0.87 * (i as f32 + 0.5) / pairs as f32;
         let f = t * segs as f32;
@@ -604,6 +612,9 @@ fn frond(m: &mut Mesh, r: &mut Rng, top: Vec3, az: f32, el: f32, len: f32, age: 
             let w = if full { 0.021 } else { 0.060 } * (len / 4.4);
             let n = if full { 3 } else { 2 };
             let tint = (0.35 + 0.4 * r.f() + if dry { 0.2 } else { 0.0 }).min(if dry { 1.0 } else { 0.78 });
+            if !full && i % 4 != 1 {
+                continue;
+            }
             let pts: Vec<_> = (0..=n)
                 .map(|j| {
                     let s = j as f32 / n as f32;
@@ -617,16 +628,19 @@ fn frond(m: &mut Mesh, r: &mut Rng, top: Vec3, az: f32, el: f32, len: f32, age: 
     }
 }
 
+/// The round masses a bush is made of. `shrub` and `bush` start from the same ones, since they take turns.
+fn mounds(r: &mut Rng, size: f32) -> [(Vec3, f32); 4] {
+    [0, 1, 2, 3].map(|i| {
+        let d = r.disk() * size * if i == 0 { 0.0 } else { 0.42 };
+        (vec3(d.x, size * r.range(0.16, 0.30), d.y), size * r.range(0.30, 0.44))
+    })
+}
+
 /// A rounded bush of cards about `size` across.
 pub fn shrub(seed: u64, size: f32, layers: &[u8], cards: usize, card_size: f32) -> Mesh {
     let mut r = Rng::new(seed);
     let mut m = Mesh::default();
-    let blobs: Vec<(Vec3, f32)> = (0..4)
-        .map(|i| {
-            let d = r.disk() * size * if i == 0 { 0.0 } else { 0.42 };
-            (vec3(d.x, size * r.range(0.16, 0.30), d.y), size * r.range(0.30, 0.44))
-        })
-        .collect();
+    let blobs = mounds(&mut r, size);
     for i in 0..cards {
         let (c, rad) = blobs[i % blobs.len()];
         let mut d = r.dir();
@@ -662,15 +676,10 @@ pub fn shrub(seed: u64, size: f32, layers: &[u8], cards: usize, card_size: f32) 
 }
 
 /// The same kind of bush close up: shoots ending in whorls of separate leaves, with small white flowers if `bloom`.
-pub fn bush(seed: u64, size: f32, shoots: usize, l: &Leafage, bloom: f32) -> Mesh {
+pub fn bush(seed: u64, size: f32, shoots: usize, l: &Leaves, bloom: f32) -> Mesh {
     let mut r = Rng::new(seed);
     let mut m = Mesh::default();
-    let blobs: Vec<(Vec3, f32)> = (0..4)
-        .map(|i| {
-            let d = r.disk() * size * if i == 0 { 0.0 } else { 0.42 };
-            (vec3(d.x, size * r.range(0.16, 0.30), d.y), size * r.range(0.30, 0.44))
-        })
-        .collect();
+    let blobs = mounds(&mut r, size);
     for i in 0..shoots {
         let (c, rad) = blobs[i % blobs.len()];
         let mut d = r.dir();
@@ -752,7 +761,7 @@ pub fn fern(seed: u64, len: f32, fronds: usize, rows: usize) -> Mesh {
         let soft = (Vec3::Y + out * 0.35).normalize();
         card(&mut m, &Card { base: Vec3::Y * 0.02, dir, across, w: l * 0.62, h: l, rows, droop: r.range(0.55, 0.85), soft, mass: 0.0 }, &look);
     }
-    m
+    m.rooted(len)
 }
 
 /// A tuft of dune grass.
@@ -884,11 +893,12 @@ pub fn nest(seed: u64, len: f32, leaves: usize) -> Mesh {
         };
         blade(&mut m, out * 0.03, dir, up, l, l * 0.085, 6, r.range(0.9, 1.6), 0.18, 0.0, &look);
     }
-    m
+    m.rooted(len)
 }
 
-/// Beach morning glory: runners creeping over the sand, round leaves standing on stalks, a few flowers.
-pub fn creeper(seed: u64, len: f32) -> Mesh {
+/// Beach morning glory: runners creeping over the sand, round leaves standing on stalks, a few flowers. `rows` of
+/// triangles make a leaf.
+pub fn creeper(seed: u64, len: f32, rows: usize) -> Mesh {
     let mut r = Rng::new(seed);
     let mut m = Mesh::default();
     let calm = Look { ground: true, sway: 0.05, ..Default::default() };
@@ -922,7 +932,7 @@ pub fn creeper(seed: u64, len: f32) -> Mesh {
                 m.tube(&[foot.extend(0.0021), knee.extend(0.0017), tip.extend(0.0013)], 3, vec2(1.0, 1.0), |_| Look { mat: mat::FERN, tint: 0.55, ..calm }, |_, _, _| 1.0);
                 let look = Look { mat: mat::BROAD, tint: r.range(0.2, 1.0), flutter: 0.12, through: 0.5, phase: r.f(), ..calm };
                 let up = (Vec3::Y - out * r.range(0.0, 0.5) + r.dir() * 0.35).normalize();
-                blade(&mut m, tip, out + Vec3::Y * r.range(0.0, 0.3), up, l, l * 0.50, 6, 0.35, 0.30, 0.8, &look);
+                blade(&mut m, tip, out + Vec3::Y * r.range(0.0, 0.3), up, l, l * 0.50, rows, 0.35, 0.30, 0.8, &look);
             }
             if r.chance(0.05) {
                 let c = q.truncate() + Vec3::Y * r.range(0.07, 0.11);
