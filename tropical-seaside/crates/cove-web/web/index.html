@@ -78,14 +78,14 @@ progress::-webkit-progress-value{background:var(--rope)}
 progress::-moz-progress-bar{background:var(--rope)}
 #veil button{margin-top:16px;background:var(--sand);color:var(--night)}
 
-@media(max-width:640px){
+@media(max-width:559px),(max-width:640px) and (min-height:481px){
 #dock{grid-template-columns:minmax(0,1fr)}.tools{justify-content:space-between}.time{padding-right:9px}
 #views{margin:0 -7px;padding:0 7px 6px}h1{font-size:21px}}
 @media(max-height:480px){
 #ui{gap:6px}#weather input{height:36px}
 #ui>.note{position:absolute;top:0;max-width:min(600px,calc(100% - var(--l) - var(--r)))}#ui:has(#weather:not([hidden]))>#hint{display:none}}
-@media(max-height:480px) and (min-width:600px){
-#weather{width:min(620px,100%);grid-template-columns:auto 1fr 3.7em auto;padding:8px 16px}
+@media(max-height:480px) and (min-width:560px){
+#weather{width:min(620px,100%);grid-template-columns:auto 1fr 3.7em auto;padding:5px 16px}
 .row{grid-area:1/4/4/5;display:grid;grid-template-columns:auto auto;align-content:center;border:0;border-left:1px solid var(--line);padding:0 0 0 16px;margin:0}
 .row button{grid-column:1/-1;margin:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
