@@ -1,0 +1,187 @@
+//! Things and people that stand about or move in numbers: how detailed each is drawn, and lists of them for the graphics card.
+
+use super::gpu::Gpu;
+use crate::body::Net;
+use crate::builder::Vertex;
+use crate::kinds::Kind;
+use crate::{people, props};
+use std::ops::Range;
+use wgpu::*;
+
+/// Twenty numbers, four to a line in the shaders: place and yaw; size, seed, height, turn of the wheels or part of a stride;
+/// light from sky and lamps, share shown, pitch; what has moved since the last frame; four more by kind.
+pub type Instance = [f32; 20];
+/// Where in it the share shown is.
+const SHOWN: usize = 10;
+
+/// A mesh as it comes from the modelers. Without `triangles` it is made of quads.
+pub struct Mesh<'a> {
+    pub vertices: &'a [Vertex],
+    pub triangles: Option<&'a [u32]>,
+    /// The first vertex of its clear glass, which comes last.
+    pub clear: usize,
+}
+
+/// A kind of thing, as it goes into a [`Stock`].
+pub struct Entry<'a> {
+    /// The most detailed first.
+    pub meshes: Vec<Mesh<'a>>,
+    /// How far away each of them is good enough.
+    pub reach: &'a [f64],
+    pub radius: f64,
+    /// How many of the shadow maps it is drawn into, from the finest on.
+    pub shade: usize,
+}
+
+impl<'a> Entry<'a> {
+    pub fn thing(kind: Kind, levels: &'a [props::Model]) -> Self {
+        let mesh = |m: &'a props::Model| Mesh { vertices: &m.mesh.verts, triangles: None, clear: m.clear as usize };
+        let props::Info { reach, shade } = props::info(kind);
+        Self { meshes: levels.iter().map(mesh).collect(), reach, radius: levels[0].radius, shade: shade.into() }
+    }
+
+    /// Somebody, or what they have with them. `who`: the figures come first, then the things.
+    pub fn person(who: usize, levels: &'a [Net]) -> Self {
+        let mesh = |n: &'a Net| {
+            // people and things share a layout, in which the last numbers mean different things
+            Mesh { vertices: bytemuck::cast_slice(&n.verts), triangles: Some(&n.index), clear: n.verts.len() }
+        };
+        let thing = who.checked_sub(people::FIGURES);
+        let reach: &[f64] = thing.map_or(&people::REACH, |i| &people::ITEM_REACH[i]);
+        Self { meshes: levels.iter().map(mesh).collect(), reach, radius: 1.35, shade: 2 }
+    }
+}
+
+/// One of the meshes for a thing.
+struct Level {
+    first: i32,
+    solid: Range<u32>,
+    clear: Range<u32>,
+    /// Those that are waiting to be drawn.
+    list: Vec<Instance>,
+}
+
+/// See [`Entry`].
+pub struct Model {
+    levels: Range<usize>,
+    reach: Vec<f64>,
+    pub radius: f64,
+    pub shade: usize,
+}
+
+/// Several of the same mesh.
+#[derive(Clone, Debug)]
+pub struct Batch {
+    level: usize,
+    instances: Range<u32>,
+}
+
+/// All meshes of a sort, in one buffer.
+pub struct Stock {
+    pub models: Vec<Model>,
+    levels: Vec<Level>,
+    vertices: Buffer,
+    indices: Buffer,
+}
+
+/// How detailed something is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Detail {
+    /// As its distance asks for. Close to the change both levels are drawn, and share the pixels between them.
+    Smooth,
+    /// The same without the change, and never more detailed than this level: for shadows.
+    AtMost(usize),
+}
+
+impl Stock {
+    /// `quads`: the triangles of things made of quads.
+    pub fn new(gpu: &Gpu, label: &str, entries: &[Entry], quads: &Buffer) -> Self {
+        let (mut all, mut levels, mut vertices, mut triangles) =
+            (Vec::new(), Vec::new(), Vec::<Vertex>::new(), Vec::new());
+        for entry in entries {
+            let from = levels.len();
+            for mesh in &entry.meshes {
+                let (solid, clear) = if let Some(t) = mesh.triangles {
+                    let start = triangles.len() as u32;
+                    // the last corner of a triangle says what is the same all over it, and the graphics card looks at the first
+                    triangles.extend(t.chunks_exact(3).flat_map(|t| [t[2], t[0], t[1]]));
+                    let end = triangles.len() as u32;
+                    (start..end, end..end)
+                } else {
+                    let (solid, end) = (mesh.clear as u32 / 4 * 6, mesh.vertices.len() as u32 / 4 * 6);
+                    (0..solid, solid..end)
+                };
+                levels.push(Level { first: vertices.len() as i32, solid, clear, list: Vec::new() });
+                vertices.extend(mesh.vertices);
+            }
+            let Entry { reach, radius, shade, .. } = *entry;
+            all.push(Model { levels: from..levels.len(), reach: reach.to_vec(), radius, shade });
+        }
+        let vertices = gpu.filled(label, BufferUsages::VERTEX, &vertices);
+        let indices =
+            if triangles.is_empty() { quads.clone() } else { gpu.filled(label, BufferUsages::INDEX, &triangles) };
+        Self { models: all, levels, vertices, indices }
+    }
+
+    /// Puts something on the list of the right level. `away`: how far it is; `shown`: how many of its pixels, of 1.
+    pub fn put(&mut self, model: usize, away: f64, detail: Detail, shown: f64, instance: &Instance) {
+        let Model { levels, reach, .. } = &self.models[model];
+        let Some(level) = reach.iter().position(|&r| away <= r).filter(|&l| l < levels.len()) else { return };
+        let mut add = |level: usize, shown: f64| {
+            let mut instance = *instance;
+            instance[SHOWN] = shown as f32;
+            self.levels[levels.start + level].list.push(instance);
+        };
+        if let Detail::AtMost(best) = detail {
+            add(level.max(best).min(levels.len() - 1), 1.);
+            return;
+        }
+        let over = (away / reach[level] - 0.9) * 10.;
+        let mut here = shown;
+        if over > 0. {
+            here = here.min(1. - over);
+            if level + 1 < levels.len() && shown >= 1. {
+                add(level + 1, -here.max(0.001)); // the other half of the pixels
+            }
+        }
+        if here > 0.004 {
+            add(level, here);
+        }
+    }
+
+    /// Empties the lists into `all`.
+    pub fn take(&mut self, all: &mut Vec<Instance>) -> Vec<Batch> {
+        let mut batches = Vec::new();
+        for (level, l) in self.levels.iter_mut().enumerate().filter(|(_, l)| !l.list.is_empty()) {
+            let start = all.len() as u32;
+            all.append(&mut l.list);
+            batches.push(Batch { level, instances: start..all.len() as u32 });
+        }
+        batches
+    }
+
+    /// Draws them. Their instances have to be bound already.
+    pub fn draw(&self, pass: &mut RenderPass, batches: &[Batch]) {
+        self.draw_part(pass, batches, |l| &l.solid);
+    }
+
+    /// Draws their clear glass only.
+    pub fn draw_clear(&self, pass: &mut RenderPass, batches: &[Batch]) {
+        self.draw_part(pass, batches, |l| &l.clear);
+    }
+
+    fn draw_part(&self, pass: &mut RenderPass, batches: &[Batch], part: impl Fn(&Level) -> &Range<u32>) {
+        if batches.is_empty() {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
+        for b in batches {
+            let level = &self.levels[b.level];
+            let indices = part(level);
+            if !indices.is_empty() {
+                pass.draw_indexed(indices.clone(), level.first, b.instances.clone());
+            }
+        }
+    }
+}

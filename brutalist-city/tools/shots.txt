@@ -1,0 +1,21 @@
+# Places and hours at which the port is compared with the original: tools/shots.mjs and native/src/shots.rs.
+# camera: fly, walk+ and walk- (one side of the street or the other), or a tripod: meters beside the flight, height (0: that of
+# the flight), radians away from the avenue, radians upward. A tick is a thirtieth of a second.
+#
+# name    along  hour   weather   camera            ticks  size
+hall      262    11.5   Clear     fly               8      960x540
+street    38     10.6   Clear     walk-             8      960x540
+blossom   2905   10.5   Clear     fly               8      960x540
+canal     4290   13     Clear     fly               8      960x540
+pale      735    10.4   Overcast  fly               8      960x540
+blue      1775   18.55  Clear     fly               8      960x540
+ember     1845   18.62  Haze      fly               8      960x540
+storm     2690   15.6   Storm     fly               8      960x540
+pods      96     10.4   Overcast  -8,24,-1.35,0.05  8      960x540
+road      3700   9.5    Clear     4,3,0.12,0.06     8      960x540
+far       1462   10.4   Overcast  0,0,0,0           8      960x540
+wet       3560   14     Rain      9,3,0.25,-0.18    8      960x540
+night     640    23     Clear     walk+             8      960x540
+snow      1000   9      Snow      fly               8      960x540
+mist      5200   7.2    Mist      walk+             8      960x540
+upright   640    12     Clear     fly               8      540x960

@@ -85,6 +85,9 @@ const FAC = {
         b.glass(F, i * w, e * w, v + sp, v + h, -dep, R(), k < 0 ? 1 : k);
       }
     }
+    // from below one sees the undersides of the parapets, and of whatever closes the recess at the top
+    const under = (v, d) => { const P = (u, d) => [F.ax + F.tx * u + F.nx * d, F.y0 + v, F.az + F.tz * u + F.nz * d]; b.q([...P(0, -dep), ...P(F.len, -dep), ...P(F.len, d), ...P(0, d)], 0, 0, F.len, d + dep, F.len, d + dep, M.CAST, 0.2, 0, 0, 0, 0, 0.6, 0.6, 0.9, 0.9); };
+    for (let j = 1; j < nf; j++) under(j * h, -dep + 0.3); if (o.par !== 0) under(F.h, 0);
     for (let i = 0; i <= nb; i++) { const u = Math.min(F.len - fw / 2, Math.max(fw / 2, i * w)); pier(b, F, u - fw / 2, u + fw / 2, 0, F.h, -dep, out, M.BOARD, R(), true); }
   },
 
@@ -338,12 +341,16 @@ const A = {
     const base = R.r(5.5, 8), H = R.i(6, 14) * o.fh, att = R.r(4, 9), x0 = -W / 2, x1 = W / 2, tw = R.r(6, 10), side = R.p(0.5) ? 1 : -1, body = R.pick(['fins', 'fins', 'ribbon', 'coffer']);
     const a = side > 0 ? x0 : x0 + tw, c = side > 0 ? x1 - tw : x1;
     vol(b, R, a + 0.5, c - 0.5, 0, base, -D, -4, [R.p(0.7) ? 'shop' : 'ribbon', null, null, null], { ...o, par: 0, fh: base });
+    { // its side, where the stair tower does not hide it, and the ceiling of the gap that leaves
+      const l = side > 0, x = l ? a + 0.5 : c - 0.5, F = b.frame(x, l ? -D : -4, x, l ? -4 : -D, 0, base); F.fl = FL.SHELTER; b.blind(F, 0, F.len, 0, base, 0, o.mat, 0.5);
+      b.box(l ? a : x, base, -D, l ? x : c, base + 0.1, -4, M.SOFFIT, 0.5, { mask: 32, pw: 0.5, ph: 3.2 });
+    }
     colonnade(b, R, a, c, base, -0.9, o);
     vol(b, R, a, c, base, base + H, -D, 0, [body, body, null, body], { ...o, par: 0, soffit: 4 });
     vol(b, R, a - 0.8, c + 0.8, base + H, base + H + att, -D, R.r(0.8, 3), [R.pick(['slots', 'blind', 'ribs']), 'blind', null, 'blind'], { ...o, soffit: 6, roof: true });
-    const t0 = side > 0 ? c : x0, hh = base + H + att + R.r(4, 16);
-    vol(b, R, t0, t0 + tw, 0, hh, -D * 0.6, R.r(0.5, 2.5), [R.pick(['ribs', 'blind', 'slots']), 'ribs', 'blind', 'blind'], { ...o, mat: M.BOARD });
-    sign(b, R, t0 + tw / 2, hh - 6, 2.6 + 0.6, tw * 0.7);
+    const t0 = side > 0 ? c : x0, hh = base + H + att + R.r(4, 16), tz = R.r(0.5, 2.5), tf = R.pick(['ribs', 'blind', 'slots']);
+    vol(b, R, t0, t0 + tw, 0, hh, -D * 0.6, tz, [tf, 'ribs', 'blind', 'blind'], { ...o, mat: M.BOARD });
+    sign(b, R, t0 + tw / 2, hh - 6, tf === 'ribs' ? tz + 0.6 : tz, tw * 0.7);
     return hh;
   },
 
@@ -382,6 +389,8 @@ const A = {
           } else FAC[st](b, G, R, { ...o, mat: M.BOARD, cw: k });
           v = v1;
         }
+        // the parapet, and what the bands have left over below it
+        const T = b.frame(x + gap / 2, z1, x + w - gap / 2, z1, v, h + 1.4); b.r(T, 0, T.len, 0, T.h, 0, M.BOARD, 0.4, { pw: 4.8, ph: 1.4 });
       }
       x += w;
     }
@@ -545,6 +554,7 @@ function bed(b, R, x0, z0, x1, z1, y, h, mix, dense = 1) {
   b.box(x0, y, z0, x1, Y, z1, M.CAST, S, { mask: 15, pw: 9, ph: 9 });
   for (const [a, c, e, f] of [[x0, z1 - t, x1, z1], [x0, z0, x1, z0 + t], [x0, z0 + t, x0 + t, z1 - t], [x1 - t, z0 + t, x1, z1 - t]]) b.box(a, Y, c, e, Y, f, M.CAST, S, { mask: 16 });
   b.box(x0 + t, Y - 0.06, z0 + t, x1 - t, Y - 0.06, z1 - t, M.SOIL, S, { mask: 16 });
+  const I = [[x0 + t, z0 + t], [x1 - t, z0 + t], [x1 - t, z1 - t], [x0 + t, z1 - t]]; b.loft(I, Y - 0.06, I, Y, M.CAST, S);
   const n = Math.max(2, Math.round((w - 0.5) * (d - 0.4) * 1.15 * dense)), long = w > d;
   for (let k = 0; k < n; k++) { const u = (k + R.r(0.2, 0.8)) / n, x = long ? x0 + 0.45 + u * (w - 0.9) : R.r(x0 + 0.45, x1 - 0.45), z = long ? R.r(z0 + 0.4, Math.max(z0 + 0.41, z1 - 0.4)) : z0 + 0.45 + u * (d - 0.9); plant(b, R, mix[Math.floor(u * 0.999 * mix.length + R.r(-0.45, 0.45) + mix.length) % mix.length], x, Y - 0.08, z, R.r(0.75, 1.15)); }
 }
@@ -591,9 +601,11 @@ function ground(b, R, i, id) {
     if (ramp) for (let k = 0; k < 16; k++) {
       const za = z0 + k * 4, zb = za + 4, ya = roadY(za), yb = roadY(zb); if (ya > -0.02 && yb > -0.02) { for (const s of [1, -1]) { const p = at(s * 8, za), q = at(s * 8, zb), [m, n] = s > 0 ? [p, q] : [q, p]; b.q([m[0], 0, m[1], n[0], 0, n[1], n[0], 0.16, n[1], m[0], 0.16, m[1]], 0, 0, 4, 0.16, 4, 0.16, M.CAST, 0.5, 0.5); } continue; }
       for (const s of [1, -1]) {
-        const deep = Math.min(ya, yb) < -0.45, top = deep ? 1.12 : 0.17, p = at(s * 8, za), q = at(s * 8, zb), [m, n, ym, yn] = s > 0 ? [p, q, ya, yb] : [q, p, yb, ya], u = off + (s > 0 ? za : -zb) - z0;
+        const deep = Math.min(ya, yb) < -0.45, top = deep ? 1.12 : 0.17, p = at(s * 8, za), q = at(s * 8, zb), [m, n, ym, yn] = s > 0 ? [p, q, ya, yb] : [q, p, yb, ya], u = s > 0 ? off + za - z0 : z0 - off - zb;
         b.fl = FL.SILL; b.q([m[0], ym, m[1], n[0], yn, n[1], n[0], top, n[1], m[0], top, m[1]], u, ym, u + 4, top, -4, -3.3, M.BOARD, hash(i, 63 + s), Math.exp((ym - top) / 7), Math.exp((yn - top) / 7), 1, 1); b.fl = 0;
-        if (deep) { const P = at(s * 8.4, za), Q = at(s * 8.4, zb), [A1, B1, C1, D1] = s > 0 ? [q, Q, P, p] : [Q, q, p, P]; b.q([A1[0], top, A1[1], B1[0], top, B1[1], C1[0], top, C1[1], D1[0], top, D1[1]], 0, 0, 0.4, 4, 0.4, 4, M.CAST, 0.4, 1); const [m2, n2] = s > 0 ? [Q, P] : [P, Q]; b.q([m2[0], 0.16, m2[1], n2[0], 0.16, n2[1], n2[0], top, n2[1], m2[0], top, m2[1]], 0, 0, 4, 1, 4, 1, M.BOARDH, 0.3, 0.7, 0.7, 1, 1); }
+        if (deep) { const P = at(s * 8.4, za), Q = at(s * 8.4, zb), [A1, B1, C1, D1] = s > 0 ? [q, Q, P, p] : [Q, q, p, P]; b.q([A1[0], top, A1[1], B1[0], top, B1[1], C1[0], top, C1[1], D1[0], top, D1[1]], 0, 0, 0.4, 4, 0.4, 4, M.CAST, 0.4, 1); const [m2, n2] = s > 0 ? [Q, P] : [P, Q]; b.q([m2[0], 0.16, m2[1], n2[0], 0.16, n2[1], n2[0], top, n2[1], m2[0], top, m2[1]], 0, 0, 4, 1, 4, 1, M.BOARDH, 0.3, 0.7, 0.7, 1, 1);
+          // where it begins, one sees its end
+          for (const [z, far] of [[za, za - 4], [zb, zb + 4]]) if (Math.min(roadY(z), roadY(far)) > -0.45) { const [a, c] = (s > 0) === (far > z) ? [8, 8.4] : [8.4, 8], A2 = at(s * a, z), B2 = at(s * c, z); b.q([A2[0], 0, A2[1], B2[0], 0, B2[1], B2[0], top, B2[1], A2[0], top, A2[1]], 0, 0, 0.4, top, 0.4, top, M.CAST, 0.4, 0.8, 0.8, 1, 1); } }
       }
     }
     for (const e of [0, 1]) if (!open(i + (e ? 1 : -1))) { // over the mouth of the tunnel, a beam with something growing on it
@@ -653,12 +665,12 @@ function crossingEnds(b, R, i, at, off, paved) {
 
 // the road on its way beneath a hall, a garden or a canal: forty metres of it, lit from the ceiling
 function tunnels(b, i, at, roof) {
-  const z0 = i * L; for (const e of [0, 1]) if (open(i + (e ? 1 : -1))) {
+  const z0 = i * L, off = ((z0 % 3072) + 3072) % 3072 - z0; for (const e of [0, 1]) if (open(i + (e ? 1 : -1))) {
     b.bake = (x, y, z) => { const d = e ? L - z : z; return [0.5 * Math.exp(-d / 6), 0.42]; };
     for (let k = 0; k < 11; k++) {
       const a = z0 + (e ? L - (k + 1) * 4 : k * 4), c = a + 4, Q = (o, z) => at(o, z), y = -DIP, l = [Q(-8, a), Q(8, a), Q(8, c), Q(-8, c)];
-      b.q([l[3][0], y, l[3][1], l[2][0], y, l[2][1], l[1][0], y, l[1][1], l[0][0], y, l[0][1]], -8, c - z0, 8, a - z0, -2.4, -2.4, M.ASPHALT, 0.2); b.q([l[0][0], roof, l[0][1], l[1][0], roof, l[1][1], l[2][0], roof, l[2][1], l[3][0], roof, l[3][1]], -8, a, 8, c, -4, -4, M.SOFFIT, 0.3);
-      b.q([l[1][0], y, l[1][1], l[2][0], y, l[2][1], l[2][0], roof, l[2][1], l[1][0], roof, l[1][1]], a, y, c, roof, -4, -2.6, M.BOARDH, 0.4); b.q([l[3][0], y, l[3][1], l[0][0], y, l[0][1], l[0][0], roof, l[0][1], l[3][0], roof, l[3][1]], a, y, c, roof, -4, -2.6, M.BOARDH, 0.7);
+      b.q([l[3][0], y, l[3][1], l[2][0], y, l[2][1], l[1][0], y, l[1][1], l[0][0], y, l[0][1]], -8, c - z0, 8, a - z0, -2.4, -2.4, M.ASPHALT, 0.2); b.q([l[0][0], roof, l[0][1], l[1][0], roof, l[1][1], l[2][0], roof, l[2][1], l[3][0], roof, l[3][1]], -8, off + a, 8, off + c, -4, -4, M.SOFFIT, 0.3);
+      b.q([l[1][0], y, l[1][1], l[2][0], y, l[2][1], l[2][0], roof, l[2][1], l[1][0], roof, l[1][1]], off + a, y, off + c, roof, -4, -2.6, M.BOARDH, 0.4); b.q([l[3][0], y, l[3][1], l[0][0], y, l[0][1], l[0][0], roof, l[0][1], l[3][0], roof, l[3][1]], off + a, y, off + c, roof, -4, -2.6, M.BOARDH, 0.7);
       for (const s of [-1, 1]) { const p = Q(s * 3.2, a + 0.8), q = Q(s * 3.2 + 0.4, a + 0.8), r = Q(s * 3.2 + 0.4, a + 3.2), t = Q(s * 3.2, a + 3.2), Y = roof - 0.03; b.q([p[0], Y, p[1], q[0], Y, q[1], r[0], Y, r[1], t[0], Y, t[1]], 0, 0, 1, 1, 0.4, 2.4, M.DOWNLIGHT, 0.5); }
     }
     b.bake = null;
@@ -667,32 +679,35 @@ function tunnels(b, i, at, roof) {
 
 // lawns, a path that takes its time, ponds and beds
 function garden(b, R, i, at, z0, off, paved) {
-  const NX = 14, NZ = 20, W = 9.2, P = (o, z) => { const p = at(o, z); return [p[0], lawnY(o, z), p[1]]; }, nrm = (o, z) => { const e = 0.3, x = (lawnY(o - e, z) - lawnY(o + e, z)) / (2 * e), k = (lawnY(o, z - e) - lawnY(o, z + e)) / (2 * e), l = 127 / Math.hypot(1, x, k); return [x * l, l, k * l]; };
+  // features stand on the side of the path that has more room
+  const used = [], room = (o, z, r) => Math.abs(o - gardenPath(z)) > r + 1.9 && Math.abs(o) + r < 9 && used.every(u => Math.hypot(u[0] - o, u[1] - z) > u[2] + r);
+  const spot = (r, tries = 14) => { for (let k = 0; k < tries; k++) { const z = z0 + R.r(r + 1.5, L - r - 1.5), g = gardenPath(z), o = g > 0 ? R.r(-8.8 + r, g - r - 2) : R.r(g + r + 2, 8.8 - r); if (room(o, z, r)) { used.push([o, z, r]); return [o, z]; } } return null; };
+  const put = (o, z, f, yaw = 0, y = 0) => { const p = at(o, z); b.push(p[0], y, p[1], Math.atan(pathDX(z)) + yaw); f(); b.pop(); }, k = i % 3;
+  // the first is one to sit on. It stands as high as the lowest ground around it, and the lawn makes way for it
+  const r0 = k === 0 ? 3.3 : 2.4, s0 = spot(r0), low = s0 ? Math.min(...b.circle(s0[0], s0[1], r0, 16).map(p => lawnY(p[0], p[1]))) : 0;
+  const lawn = (o, z) => (s0 ? Math.min(lawnY(o, z), low + 0.4 * Math.max(0, Math.hypot(o - s0[0], z - s0[1]) - r0)) : lawnY(o, z));
+  const NX = 14, NZ = 20, W = 9.2, P = (o, z) => { const p = at(o, z); return [p[0], lawn(o, z), p[1]]; }, nrm = (o, z) => { const e = 0.3, x = (lawn(o - e, z) - lawn(o + e, z)) / (2 * e), k = (lawn(o, z - e) - lawn(o, z + e)) / (2 * e), l = 127 / Math.hypot(1, x, k); return [x * l, l, k * l]; };
   for (let j = 0; j < NZ; j++) for (let k = 0; k < NX; k++) {
     const a = -W + k / NX * 2 * W, c = a + 2 * W / NX, za = z0 + j / NZ * L, zb = za + L / NZ, n = b.n, V = [[a, zb], [c, zb], [c, za], [a, za]]; b.q(V.flatMap(v => P(...v)), a, off + zb - z0, c, off + za - z0, -2.4, -2.4, M.LAWN, 0.3, 1);
     for (let q = 0; q < 4; q++) { const m = nrm(...V[q]), o = (n + q) * WORDS * 4 + 12; b.i8[o] = m[0]; b.i8[o + 1] = m[1]; b.i8[o + 2] = m[2]; }
   }
   for (let j = 0; j < 24; j++) { const za = z0 + j / 24 * L, zb = za + L / 24, g = gardenPath(za), h = gardenPath(zb), y = 0.1; for (const [a, c, m] of [[-1.55, 1.55, M.PAVE], [-1.7, -1.55, M.CAST], [1.55, 1.7, M.CAST]]) { const A1 = at(h + a, zb), B1 = at(h + c, zb), C1 = at(g + c, za), D1 = at(g + a, za), q = m === M.CAST ? 0.04 : 0; b.q([A1[0], y + q, A1[1], B1[0], y + q, B1[1], C1[0], y + q, C1[1], D1[0], y + q, D1[1]], h + a, off + zb - z0, h + c, off + za - z0, -2.4, -2.4, m, m === M.PAVE ? 3.5 / 256 : 0.5, 1); } }
-  // features stand on the side of the path that has more room
-  const used = [], room = (o, z, r) => Math.abs(o - gardenPath(z)) > r + 1.9 && Math.abs(o) + r < 9 && used.every(u => Math.hypot(u[0] - o, u[1] - z) > u[2] + r);
-  const spot = (r, tries = 14) => { for (let k = 0; k < tries; k++) { const z = z0 + R.r(r + 1.5, L - r - 1.5), g = gardenPath(z), o = g > 0 ? R.r(-8.8 + r, g - r - 2) : R.r(g + r + 2, 8.8 - r); if (room(o, z, r)) { used.push([o, z, r]); return [o, z]; } } return null; };
-  const put = (o, z, f, yaw = 0) => { const p = at(o, z); b.push(p[0], 0, p[1], Math.atan(pathDX(z)) + yaw); f(); b.pop(); }, k = i % 3;
-  const s0 = spot(k === 0 ? 3.3 : 2.4); if (s0) put(s0[0], s0[1], () => {
+  if (s0) put(s0[0], s0[1], () => {
     if (k === 0) { // a round pool with a rim to sit on
       const r = 3, A1 = b.circle(0, 0, r, 28), I = b.circle(0, 0, r - 0.42, 28), S = R(); b.loft(A1, 0, A1, 0.46, M.BOARDH, S, { sm: 1, pw: 3, ph: 0.46 }); b.loft(A1, 0.46, I, 0.47, M.CAST, S, { e0: 1, e1: 1 }); b.loft(I.slice().reverse(), 0.2, I.slice().reverse(), 0.47, M.CAST, S); b.cap(I, 0.33, true, M.WATER, S);
       const C = b.circle(0, 0, 0.42, 12), T = b.circle(0, 0, 0.62, 12); b.loft(C, 0.2, C, 1.5, M.BOARD, S, { sm: 1, pw: 1.3 }); b.loft(C, 1.5, T, 1.7, M.CAST, S, { sm: 1 }); b.loft(T, 1.7, T, 1.82, M.CAST, S, { sm: 1 }); b.cap(T, 1.82, true, M.WATER, S);
-      for (let q = 0; q < 7; q++) { const a = R() * 6.28; plant(b, R, 'grass', Math.sin(a) * 2.1, 0.3, Math.cos(a) * 2.1, R.r(0.7, 1)); } for (let q = 0; q < 3; q++) { const a = R() * 6.28; sitter(b, R, Math.sin(a) * 2.85, 0.02, Math.cos(a) * 2.85, a); }
+      for (let q = 0; q < 7; q++) { const a = R() * 6.28; plant(b, R, 'grass', Math.sin(a) * 2.1, 0.3, Math.cos(a) * 2.1, R.r(0.7, 1)); } const taken = []; for (let q = 0; q < 3; q++) { let a = R() * 6.28; while (taken.some(c => Math.cos(a - c) > 0.97)) a += 0.3; taken.push(a); sitter(b, R, Math.sin(a) * 2.85, 0.02, Math.cos(a) * 2.85, a); }
     } else if (k === 1) { // blocks to climb on
       for (let q = 0; q < 6; q++) { const a = q / 6 * 6.28, r = 1.35, h = 0.45 + 0.42 * q; b.push(Math.cos(a) * r, 0, Math.sin(a) * r, a); b.box(-0.55, 0, -0.55, 0.55, h, 0.55, q % 2 ? M.CAST : M.BOARD, R(), { mask: 31 }); b.pop(); } sitter(b, R, Math.cos(0) * 1.35 + 0.3, 0, 0, 1.57);
     } else { ring(b, R, 0, 2.3, 0, 2.2, 1.35, 1.1); b.box(-1.1, 0, -0.9, 1.1, 0.42, 0.9, M.CAST, R(), { mask: 31 }); }
-  });
+  }, 0, low - 0.03);
   for (let q = 0; q < 3; q++) { const s = spot(1.9); if (s) put(s[0], s[1], () => bed(b, R, -1.7, -1.7, 1.7, 1.7, 0, 0.42, R.pick([['flowers', 'flowers', 'bush'], ['flowers', 'grass', 'flowers'], ['bush', 'flowers', 'fern']]), 1.25)); }
   // benches beside the path, some of them taken
   for (let q = 0; q < 4; q++) { const z = z0 + (q + R.r(0.25, 0.75)) * L / 4, s = R.p(0.5) ? 1 : -1, o = gardenPath(z) + s * 2.35; if (Math.abs(o) < 8.6) put(o, z, () => { b.prop(KIND.bench, 0, 0.06, 0, -s * Math.PI / 2, 1, R()); for (const x of [-0.6, 0.45]) if (R.p(0.5)) sitter(b, R, 0, 0.06, x, -s * Math.PI / 2); }); }
   // trees, kept clear of the path and of the way the camera takes
-  const sp = [['cherry', 'birch', 'plane'], ['plane', 'cherry', 'cherry'], ['birch', 'pine', 'cherry']][Math.floor(i / 2) % 3];
-  for (let q = 0; q < 26; q++) { const z = z0 + R() * L, o = R.r(-8.4, 8.4), kind = R.pick(sp), size = kind === 'cherry' ? R.r(0.8, 1.15) : R.r(0.55, 0.85), r = size * { cherry: 3.2, birch: 2.8, plane: 5.4, pine: 4 }[kind], hh = size * { cherry: 6.4, birch: 11, plane: 13.4, pine: 14.6 }[kind], c = camAt(z); if (!room(o, z, 0.4) || kind === 'cherry' && Math.abs(o) + 2.4 * size > 9.6 || Math.abs(o - c.off) < r + 1.7 && c.y < hh + 2 || used.some(u => u[3] && Math.hypot(u[0] - o, u[1] - z) < (u[3] + r) * 0.62)) continue; used.push([o, z, 0.4, r]); const p = at(o, z); plant(b, R, kind, p[0], lawnY(o, z) - 0.05, p[1], size); }
-  for (let q = 0; q < 34; q++) { const z = z0 + R() * L, o = R.r(-8.6, 8.6), n = R.pick(['grass', 'grass', 'bush', 'fern', 'flowers']); if (!room(o, z, 0.3)) continue; for (let v = 0, m = R.i(1, 4); v < m; v++) { const oo = o + R.r(-0.7, 0.7), zz = Math.min(z0 + L, Math.max(z0, z + R.r(-0.7, 0.7))), p = at(oo, zz); if (Math.abs(oo - gardenPath(zz)) > 2) plant(b, R, n, p[0], lawnY(oo, zz) - 0.05, p[1], R.r(0.7, 1.2)); } }
+  const sp = [['cherry', 'birch', 'plane'], ['plane', 'cherry', 'cherry'], ['birch', 'pine', 'cherry']][((i >> 1) % 3 + 3) % 3];
+  for (let q = 0; q < 26; q++) { const z = z0 + R() * L, o = R.r(-8.4, 8.4), kind = R.pick(sp), size = kind === 'cherry' ? R.r(0.8, 1.15) : R.r(0.55, 0.85), r = size * { cherry: 3.2, birch: 2.8, plane: 5.4, pine: 4 }[kind], hh = size * { cherry: 6.4, birch: 11, plane: 13.4, pine: 14.6 }[kind], c = camAt(z); if (!room(o, z, 0.4) || kind === 'cherry' && Math.abs(o) + 2.4 * size > 9.6 || Math.abs(o - c.off) < r + 1.7 && c.y < hh + 2 || used.some(u => u[3] && Math.hypot(u[0] - o, u[1] - z) < (u[3] + r) * 0.62)) continue; used.push([o, z, 0.4, r]); const p = at(o, z); plant(b, R, kind, p[0], lawn(o, z) - 0.05, p[1], size); }
+  for (let q = 0; q < 34; q++) { const z = z0 + R() * L, o = R.r(-8.6, 8.6), n = R.pick(['grass', 'grass', 'bush', 'fern', 'flowers']); if (!room(o, z, 0.3)) continue; for (let v = 0, m = R.i(1, 4); v < m; v++) { const oo = o + R.r(-0.7, 0.7), zz = Math.min(z0 + L, Math.max(z0, z + R.r(-0.7, 0.7))), p = at(oo, zz); if (Math.abs(oo - gardenPath(zz)) > 2) plant(b, R, n, p[0], lawn(oo, zz) - 0.05, p[1], R.r(0.7, 1.2)); } }
 }
 
 // ------------------------------------------------------------------ what stands on the pavement
@@ -770,7 +785,7 @@ function shelter(b, R) {
 
 function footbridge(b, R) {
   const w = 1.5, e = 10.9, Y = 1.75, S = R();
-  b.box(-e, Y - 0.5, -w, e, Y, w, M.BOARDH, S, { mask: 53, bot: M.SOFFIT, top: M.PAVE, pw: 4, ph: 0.5 }); for (const s of [-1, 1]) { b.box(-e, Y, s * w - 0.12, e, Y + 1, s * w + 0.12, M.BOARD, S, { mask: 21, pw: 4.36, ph: 1 }); for (let k = 0; k < 7; k++) if (R.p(0.6)) b.prop(KIND.trail0, -9 + k * 3, Y + 1, s * (w + 0.1), s > 0 ? 0 : Math.PI, R.r(0.9, 1.3), R()); }
+  b.box(-e, Y - 0.5, -w, e, Y, w, M.BOARDH, S, { bot: M.SOFFIT, top: M.PAVE, pw: 4, ph: 0.5 }); for (const s of [-1, 1]) { b.box(-e, Y, s * w - 0.12, e, Y + 1, s * w + 0.12, M.BOARD, S, { mask: 31, pw: 4.36, ph: 1 }); for (let k = 0; k < 7; k++) if (R.p(0.6)) b.prop(KIND.trail0, -9 + k * 3, Y + 1, s * (w + 0.1), s > 0 ? 0 : Math.PI, R.r(0.9, 1.3), R()); }
   for (const s of [-1, 1]) for (let k = 0; k < 9; k++) { const x0 = e + k * 0.32, h = Y - (k + 1) * (Y / 10); b.box(s > 0 ? x0 : -x0 - 0.32, 0, -w - 0.12, s > 0 ? x0 + 0.32 : -x0, h, w + 0.12, M.CAST, S, { mask: 31 }); }
   b.way(1, [-e + 0.4, Y, 0.45], [e - 0.4, Y, 0.45], 1.2, 5, R()); b.way(1, [e - 0.4, Y, -0.45], [-e + 0.4, Y, -0.45], 1.1, 6, R()); if (R.p(0.7)) for (const x of [-2.5, 1.2]) leaner(b, R, x, Y, w - 0.62, 0);
 }
@@ -790,13 +805,13 @@ const X = {
   road(b, R, i, cam, o) {
     const c = cam(0), up = c.y < 19, y = up ? c.y + 9 : c.y - 11, w = 66, d = 9;
     b.box(-w, y, -d, w, y + 1.1, d, M.BOARDH, R(), { mask: 5, pw: 6, ph: 1.1 }); b.q([-w, y + 0.5, -d, -w, y + 0.5, d, w, y + 0.5, d, w, y + 0.5, -d], -d, 0, d, w * 2, 1, 1, M.ASPHALT, 0.2, 1); for (const s of [1, -1]) b.way(0, [-s * w, y + 0.5, s * 2.1], [s * w, y + 0.5, s * 2.1], 12, 21, R());
-    b.box(-w, y - 0.02, -d, w, y, d, M.SOFFIT, R(), { mask: 32, pw: 6, ph: 3 });
+    b.box(-w, y, -d, w, y + 0.02, d, M.SOFFIT, R(), { mask: 32, pw: 6, ph: 3 });
     for (const s of [-1, 1]) { b.box(-w, y + 0.5, s * d - 0.18, w, y + 1.55, s * d + 0.18, M.CAST, R(), { mask: 21, pw: 6, ph: 1.1 }); b.box(-w, y - 1.8, s * 4 - 0.6, w, y, s * 4 + 0.6, M.BOARDH, R(), { mask: 37, pw: 6, ph: 1.8, bot: M.SOFFIT }); }
     for (const x of [-HW - 7, -HW + 1.5, HW - 1.5, HW + 7]) {
       const p = (a, e) => [[x - a, e], [x + a, e], [x + a, -e], [x - a, -e]], hh = y - 1.8;
       b.loft(p(0.9, 2.2), 0, p(0.9, 2.2), hh * 0.7, M.BOARD, R(), { pw: 4.4, ph: 3 }); b.loft(p(0.9, 2.2), hh * 0.7, p(1.1, 6.4), hh, M.BOARD, R(), {});
     }
-    for (const x of [-40, -14, 14, 40]) { b.push(x, y + 0.5, d - 0.3, Math.PI / 2); lamp(b, R, 0, 0, 0, 1, 'warm'); b.pop(); }
+    for (const x of [-40, -14, 14, 40]) { b.push(x, y + 0.5, d - 0.3, Math.PI / 2); lamp(b, R, 0, 0, 0, -1, 'warm'); b.pop(); }
   },
   portal(b, R, i, cam, o) {
     const a = cam(-16), c = cam(16), hi = Math.max(a.y, c.y), y = hi + R.r(9, 14), H = R.r(22, 42), d = 15, w = HW - 3;
@@ -826,7 +841,7 @@ const X = {
       const f = (P, z, m) => { if (Math.abs((P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[1][1] - P[0][1]) * (P[2][0] - P[0][0])) + Math.abs((P[2][0] - P[0][0]) * (P[3][1] - P[0][1]) - (P[2][1] - P[0][1]) * (P[3][0] - P[0][0])) < 0.01) return; b.q(P.flatMap(p => [p[0], p[1], z]), 0, 0, 1, 1, -5.2, -3.9, M.BOARD, S, e(P[0][1]), e(P[1][1]), e(P[2][1]), e(P[3][1])); uv(P); };
       f([pa, ea, eb, pb], t); f([ea, pa, pb, eb], -t);
       const u = a * r, u1 = (q < a ? q + Math.PI * 2 : q) * r;
-      if (pa[1] > 0 || pb[1] > 0) { const na = [-Math.cos(a), -Math.sin(a)]; b.q([pa[0], pa[1], -t, pa[0], pa[1], t, pb[0], pb[1], t, pb[0], pb[1], -t], u, 0, u1, t * 2, -3.2, -t * 2, M.SOFFIT, S, 0.2, 0.2); }
+      if (Math.max(pa[1], pb[1]) > 1e-6) { b.q([pa[0], pa[1], -t, pa[0], pa[1], t, pb[0], pb[1], t, pb[0], pb[1], -t], u, 0, u1, t * 2, -3.2, -t * 2, M.SOFFIT, S, 0.2, 0.2); }
     }
     b.box(-W, 0, -t, W, H, t, M.BOARD, S, { mask: 26, pw: 5, ph: 3.9 });
     // smaller openings read as recessed discs

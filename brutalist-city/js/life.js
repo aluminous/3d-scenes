@@ -74,7 +74,7 @@ export class Life {
   // the k-th place at a bus stop: a line along the kerb, back from where the front door will be
   slot(key, k) { const z = this.stops.get(key), S = key & 1 ? 1 : -1; return [S * (9.05 + .13 * sin(k * 2.4 + key)), z - S * (1.5 - .92 * k)]; }
   spare(among) { let k = 0; while (this.folk.some(g => !g.lead && g.slot === k && among(g))) k++; return k; }
-  queue(f, key) { const S = key & 1 ? 1 : -1, R = this.R; f.st = 'queue'; f.stop = key; f.face = R.p(.55) ? S * (-PI / 2 + R.r(-.2, .95)) : (S > 0 ? PI : 0) + R.r(-.35, .35); f.idle = R.pick([CLIP.wait, CLIP.stand, CLIP.stand, CLIP.listen]); }
+  queue(f, key) { const S = key & 1 ? 1 : -1, R = this.R; f.st = 'queue'; f.stop = key; f.face = R.p(.55) ? -S * PI / 2 + R.r(-.2, .95) : (S > 0 ? PI : 0) + R.r(-.35, .35); f.idle = R.pick([CLIP.wait, CLIP.stand, CLIP.stand, CLIP.listen]); }
 
   // ---------------------------------------------------------------- vehicles. p: metres along the way they are going, o: metres right of the middle of the road
   car(s, bike, p, behind) {
@@ -139,8 +139,8 @@ export class Life {
 
   // ---------------------------------------------------------------- people on foot. o: metres from the middle of the street, z: along it, d: which way
   walker(side, d, z, there) {
-    const R = this.R, [who, clip, items] = dress(R(), R(), this.wet, this.cold), size = R.r(.945, 1.045) * ([1, 3, 5, 7, 9, 11].includes(who) ? .955 : 1.0), g = place(floor(z / L)) === 'garden' && place(floor((z + d * 70) / L)) === 'garden' && R.p(.45);
-    const f = { who, clip, items, size, seed: R(), th: R(), side, d, z, u: R(), g, v0: PACE[clip] * sqrt(size) * R.r(.90, 1.10), ph: R(), mix: 0, look: 0, st: 'walk', shown: there, yaw: null, idle: CLIP.stand, w: 0, vo: 0, off: 0 };
+    const R = this.R, r = R(), q = R(), [who, clip, items] = dress(r, q, this.wet, this.cold), size = R.r(.945, 1.045) * ([1, 3, 5, 7, 9, 11].includes(who) ? .955 : 1.0), g = place(floor(z / L)) === 'garden' && place(floor((z + d * 70) / L)) === 'garden' && R.p(.45);
+    const f = { who, clip, items, q, size, seed: R(), th: R(), side, d, z, u: R(), g, v0: PACE[clip] * sqrt(size) * R.r(.90, 1.10), ph: R(), mix: 0, look: 0, st: 'walk', shown: there, yaw: null, idle: CLIP.stand, w: 0, vo: 0, off: 0, turn: 0, open: 1 };
     f.v = f.v0; f.o = this.line(f); this.folk.push(f);
     // two who belong together, or somebody with a child
     if (there !== 2 && !this.wet && R() < .26) { const c = R() < .2, [w2, c2, i2] = dress(R(), R(), this.wet, this.cold), m = { ...f, who: c ? R.pick(this.cold ? [2, 7, 5] : [2, 3, 4, 5, 4, 11]) : w2, clip: c ? CLIP.easy : c2 === CLIP.phone || c2 === CLIP.brisk ? CLIP.walk : c2, items: c || c2 === CLIP.phone || c2 === CLIP.brisk ? 0 : i2, size: c ? R.r(.62, .80) : R.r(.93, 1.04), seed: R(), ph: R(), lead: f, by: (R.p(.5) ? 1 : -1) * R.r(.56, .66) }; if (f.clip === CLIP.phone || f.clip === CLIP.brisk) { f.clip = CLIP.walk; f.items = 0; } if (f.who === 6 && !c) m.clip = CLIP.old; f.mate = m; f.v0 = min(f.v0, 1.22) * (c ? .86 : 1); if (f.clip === CLIP.old || m.clip === CLIP.old) f.v0 = min(f.v0, .84); m.o += m.by; this.folk.push(m); }
@@ -161,7 +161,7 @@ export class Life {
     }
     const by = (a, b, w) => { const q = abs(a - b), n = w > 1 ? .95 : .74; return q > n ? 0 : ((n - q) * 1.6 + max(0, n - .26 - q) * 7) * w; }; let best = 1e9; const was = f.aim, left = (f.g ? 1 : f.side) * f.d; // whoever comes the other way is passed on the left if there is a choice
     for (let k = 0; k < (m ? 2 : 1); k++) { const x = e * (1 - .8 * k), a = lo - min(0, x), b = max(a, hi - max(0, x));
-      for (let q = 0; q <= 10; q++) { const c = a + (b - a) * q / 10; let s = .30 * abs(c - want) + .40 * abs(c - f.rel) + .34 * abs(c - was) + k * (f.wish ? .15 : .45);
+      for (let q = 0; q <= 10; q++) { const c = a + (b - a) * q / 10; let s = .30 * abs(c - want) + .40 * abs(c - f.rel) + .34 * abs(c - was) + k * .45;
         for (let n = 0; n < N.length && s < best; n += 5) { if (N[n] < .75 && abs(N[n + 1] - f.rel) > .3 && (N[n + 1] - f.rel) * (N[n + 1] - c) < 0) s += 3; if ((c - N[n + 2]) * left < 0) s += N[n + 4]; s += by(N[n + 2], c, N[n + 3]); if (m) s += by(N[n + 2], c + x, N[n + 3]); }
         if (s < best) { best = s; f.aim = c; f.wish = k; } } }
   }
@@ -170,7 +170,7 @@ export class Life {
   feet(dt) {
     const F = this.folk, R = this.R, me = this.me; F.sort((a, b) => a.z - b.z);
     for (let i = 0; i < F.length; i++) {
-      const f = F[i]; if (f.lead) continue; const by = me && f.z > me.z - 9 && f.z < me.z + 60; f.shown = clamp(f.shown + ((f.gone ? 0 : by ? f.shown > .5 ? 1 : 0 : f.th < this.crowd * (f.st === 'queue' ? 1.2 : 1) ? 1 : 0) - f.shown > 0 ? dt : -dt) * 2.2, 0, 1); f.w += dt; if (f.st === 'walk' && f.mix < .1 && !f.me) this.umbrella(f, dt); let to = null, v = f.v0, face = null, look = 0, narrow = false, free = false; f.mid = this.mid(f); f.rel = (f.o - f.mid) * (f.g ? 1 : f.side); if (f.st !== 'walk') f.aim = undefined;
+      const f = F[i]; if (f.lead) continue; const by = me && f.z > me.z - 9 && f.z < me.z + 60; f.shown += clamp((f.gone ? 0 : by ? f.shown > .5 ? 1 : 0 : f.th < this.crowd * (f.st === 'queue' ? 1.2 : 1) ? 1 : 0) - f.shown, -2.2 * dt, 2.2 * dt); f.w += dt; if ((f.st === 'walk' && f.mix < .1 || f.open < 1) && !f.me) this.umbrella(f, dt); let to = null, v = f.v0, face = null, look = 0, narrow = false, free = false; f.mid = this.mid(f); f.rel = (f.o - f.mid) * (f.g ? 1 : f.side); if (f.st !== 'walk') f.aim = undefined;
       if (f.st === 'walk') {
         if (f.g && place(floor((f.z + f.d * 9) / L)) !== 'garden') { f.d = -f.d; f.side = -f.side; }
         // the way they will be going in a couple of steps. However they dodge, they stay on the footway, both of them if they are two
@@ -182,7 +182,7 @@ export class Life {
         const n = floor((f.z - 96 + 64) / 128), zc = f.st !== 'walk' || f.me || f.asked === n ? null : crossAt(n), e = zc === null ? 9 : (zc - f.z) * f.d; if (zc !== null && e > .5 && e < 7 && f.shown > .5) { f.asked = n; if (R() < .12) { f.zeb = n; f.st = 'go'; const k = f.slot = this.spare(g => g !== f && g.zeb === n && g.side === f.side && (g.st === 'go' || g.st === 'wait')); f.route = [[f.side * (KERB + .75 * floor(k / 4)), zc + [-.35, .85, -1.45, 1.75][k % 4] * (f.mate ? 1.1 : 1) + R.r(-.12, .12)]]; f.then = 'wait'; } }
       }
       if (f.st === 'go' || f.st === 'cross') { const q = f.route[0]; to = [q[0] - f.o, q[1] - f.z]; const l = hypot(...to); if (f.st === 'cross') { v *= 1.1; f.to = q[0]; } if (f.route.length < 2 && f.then !== 'walk' && f.then !== 'gone') v = min(v, .35 + l * 1.3); if (l < (f.route.length > 1 || f.then === 'walk' ? .5 : .16)) { f.route.shift(); if (!f.route.length) { if (f.st === 'cross') { f.side = -f.side; f.d = R.p(.5) ? 1 : -1; f.st = 'walk'; f.zeb = null; } else { f.st = f.then; f.w = 0; if (f.then === 'gone') f.gone = 1; if (f.then === 'wait') f.need = R.r(.7, 2.0); if (f.then === 'queue') this.queue(f, f.stop); } } } }
-      if (f.st === 'wait') { v = 0; face = -f.side * PI / 2; f.idle = CLIP.stand; look = f.w < .9 ? .95 * f.side : f.w < 1.9 ? -.95 * f.side : .8 * sin(f.w * 1.1) * f.side; const c = this.turnOf(f.zeb); if (f.w > f.need && (c.open !== null ? this.now - c.open < 3.6 : this.now - c.shut > 13) && this.clear(f.zeb)) { c.open ??= this.now; f.st = 'cross'; f.route = [[-f.side * KERB, crossAt(f.zeb) + clamp(f.z - crossAt(f.zeb) + R.r(-.4, .4), -1.35, 1.35)]]; f.to = -f.side * KERB; } }
+      if (f.st === 'wait') { v = 0; face = -f.side * PI / 2; f.idle = CLIP.stand; look = f.w < .9 ? .95 : f.w < 1.9 ? -.95 : .8 * sin(f.w * 1.1); const c = this.turnOf(f.zeb); if (f.w > f.need && (c.open !== null ? this.now - c.open < 3.6 : this.now - c.shut > 13) && this.clear(f.zeb)) { c.open ??= this.now; f.st = 'cross'; f.route = [[-f.side * KERB, crossAt(f.zeb) + clamp(f.z - crossAt(f.zeb) + R.r(-.4, .4), -1.35, 1.35)]]; f.to = -f.side * KERB; } }
       if (f.st === 'queue') { v = 0; face = f.face; look = .5 * f.side * sin(this.now * .23 + f.seed * 30); }
       if (f.st === 'gone') v = 0;
       // some of those who come towards the viewer look up for a moment
@@ -209,10 +209,10 @@ export class Life {
   }
   // when the rain begins, umbrellas go up one after another, and when it stops they are put away again. Nobody does it right in front of the viewer
   umbrella(f, dt) {
-    const up = f.clip === CLIP.brolly, want = this.wet && f.seed * 61 % 1 < .82; if (up === want) { f.turn = 0; if (f.open < 1) f.open = min(1, f.open + dt * 2); return; }
-    f.turn += dt; if (!(f.turn >= 0)) f.turn = 0; const D = hypot(f.z - this.cam[2], this.cam[1] - 1.5), away = f.shown < .05; if (!away && (f.turn < 1.5 + 13 * (f.seed * 17 % 1) || D < (f.turn > 25 ? 10 : 24))) return;
+    const up = f.clip === CLIP.brolly, want = this.wet && f.q < .82; if (up === want) { f.turn = 0; if (f.open < 1) f.open = min(1, f.open + dt * 2); return; }
+    f.turn += dt; const D = hypot(f.z - this.cam[2], this.cam[1] - 1.5), away = f.shown < .05; if (!away && !(f.open < 1) && (f.turn < 1.5 + 13 * (f.seed * 17 % 1) || D < (f.turn > 25 ? 10 : 24))) return;
     if (!up) { f.had = [f.clip, f.items, f.v0]; f.clip = CLIP.brolly; f.items = ITEM.brolly; f.v0 = min(f.v0, PACE[CLIP.brolly] * 1.08); f.open = 0; return; }
-    f.open = away ? 0 : (f.open ?? 1) - dt * 1.8; if (f.open > 0) return; f.open = 1; if (f.had) [f.clip, f.items, f.v0] = f.had; else { [f.clip, f.items] = ways(f.who, f.seed * 7 % 1); f.v0 = PACE[f.clip] * sqrt(f.size) * (.9 + .2 * (f.seed * 23 % 1)); }
+    f.open = away ? 0 : f.open - dt * 1.8; if (f.open > 0) return; f.open = 1; if (f.had) [f.clip, f.items, f.v0] = f.had; else { [f.clip, f.items] = ways(f.who, f.seed * 7 % 1); f.v0 = PACE[f.clip] * sqrt(f.size) * (.9 + .2 * (f.seed * 23 % 1)); }
   }
   // feet follow the ground covered: as somebody slows down, the stride shortens with them
   stride(f, dt, yaw, look) {
@@ -225,7 +225,7 @@ export class Life {
     const z0 = this.z0, far = 46;
     for (const s of [1, -1]) for (const v of this.cars[s]) {
       const z = s * v.p, d = depth(z); if (d > 44) { v.X = null; continue; } const f = v.f, dx = pathDX(z), n = 1 / hypot(1, dx), o = -s * v.o, x = pathX(z) + o * n, zz = z - o * dx * n, y = roadY(z), sl = s * (roadY(z + 2) - roadY(z - 2)) / 4, yaw = atan(dx) + (s < 0 ? PI : 0) + v.head, c = cos(yaw), sn = sin(yaw), J = v.X != null && hypot(x - v.X, zz - v.Z) < 3, mx = J ? x - v.X : 0, my = J ? y - v.Y : 0, mz = J ? zz - v.Z : 0, mr = J ? v.roll - v.R : 0; v.X = x; v.Y = y; v.Z = zz; v.R = v.roll;
-      const sky = d > 1 ? .02 : -1, lamp = d > 1 ? .5 : 0, D = hypot(x - this.cam[0], y - this.cam[1], zz - this.cam[2]), pitch = -atan(sl), on = (v.brake ? 1 : 0) + v.sig + (f.bus && (E.lamp > .15 || d > 1) ? 8 : 0) + (v.wide || 0) * .98;
+      const sky = d > 1 ? .02 : -1, lamp = d > 1 ? .5 : 0, D = hypot(x - this.cam[0], y - this.cam[1], zz - this.cam[2]), pitch = atan(sl), on = (v.brake ? 1 : 0) + v.sig + (f.bus && (E.lamp > .15 || d > 1) ? 8 : 0) + (v.wide || 0) * .98;
       this.put(f.kind, 0, x, y, zz, yaw, 1, v.seed, 1, v.roll, sky, lamp, 1, pitch, mx, my, mz, mr, v.steer, v.dive, v.lean, on);
       // whoever sits inside, as long as one can see them
       const put = (who, a, b, mix, X, Y, Z, turnd, look, ph, mp, seed, size = 1) => { const q = X * v.lean, Yy = Y - Z * (v.dive + sl * -1) - q; this.put(-1 - who, 0, x + X * c + Z * sn, y + Yy, zz - X * sn + Z * c, yaw + turnd, size, seed, 1, ph, sky, lamp, 1, 0, mx, my, mz, mp, a, b, mix, look); };
@@ -241,7 +241,7 @@ export class Life {
       if (f.me) continue;
       const z = f.z, dx = pathDX(z), n = 1 / hypot(1, dx), x = pathX(z) + f.o * n, zz = z - f.o * dx * n, i = floor(z / L), pl = place(i), B = walkBand(z), u = abs(f.o), y = f.g && pl === 'garden' ? .1 : pl === 'street' && u < 8.2 ? .17 * sat((u - 5.45) / .75) : B[2], yaw = atan(dx) + f.yaw, J = f.X != null && hypot(x - f.X, zz - f.Z) < 1.5, mx = J ? x - f.X : 0, mz = J ? zz - f.Z : 0, my = J ? y - f.Y : 0; let mp = J ? f.ph - f.P : 0; if (mp < -.5) mp += 1; f.X = x; f.Y = y; f.Z = zz; f.P = f.ph;
       if (f.shown < .02) continue; let I = null; if (pl === 'hall') { if (abs(z - hz) > 1.5) { hall = this.indoors(z); hz = z; } I = hall; }
-      this.put(-1 - f.who, f.items + (f.open < 1 ? .99 * (1 - max(0, f.open)) : 0), x, y, zz, yaw, f.size, f.seed, .985 + .05 * (f.seed * 313 % 1), f.ph, I ? I[0] : -1, I ? I[1] : 0, this.me ? f.shown * sat((hypot(x - this.cam[0], zz - this.cam[2]) - .36) * 4) : f.shown, 0, mx, my, mz, mp, f.clip, f.idle, f.mix, f.look);
+      this.put(-1 - f.who, f.items + (f.open < 1 ? .99 * (1 - max(0, f.open)) : 0), x, y, zz, yaw, f.size, f.seed, .985 + .05 * (f.seed * 313 % 1), f.ph, I ? I[0] : -1, I ? I[1] : 0, this.me ? f.shown * sat((hypot(x - this.cam[0], zz - this.cam[2]) - .36) * 4) : f.shown, 0, mx, my, mz, mp, f.clip, f.clip === CLIP.brolly ? CLIP.read : f.idle, f.mix, f.look); // of the ways to stand only one keeps the hand up, and the umbrella over the head
     }
   }
 
@@ -266,7 +266,7 @@ export class Life {
         }
       }
     }
-    for (const s of [1, -1]) { const S = 150, v = 1.7, m = s * v * t; for (let k = floor((z0 - 60 - m) / S); k <= ceil((z0 + 330 - m) / S); k++) { const z = k * S + m + 40 * hash(k, 43); if (place(floor(z / L)) !== 'canal') continue; const end = min(place(floor((z + 16) / L)) === 'canal' ? 9 : 0, place(floor((z - 16) / L)) === 'canal' ? 9 : 0), dx = pathDX(z), n = 1 / hypot(1, dx); if (!end || hash(k, 47 + s) > .7) continue; this.put(KIND.boat, 0, pathX(z) - s * 3.4 * n, -1.62 + .03 * sin(t * .8 + k), z + s * 3.4 * dx * n, atan(dx) + (s < 0 ? PI : 0), 1, hash(k, 53 + s), 1, 0, -1, 0, 1, .004 * sin(t * .7 + k), dx * s * v * dt, 0, s * v * dt, 0); } }
+    for (const s of [1, -1]) { const S = 150, v = 1.7, m = s * v * t; for (let k = floor((z0 - 60 - m) / S); k <= ceil((z0 + 330 - m) / S); k++) { const z = k * S + m + 40 * hash(k, 43); const i = floor(z / L), q = z - i * L; if (place(i) !== 'canal') continue; const end = min(place(i - 1) === 'canal' ? 99 : q, place(i + 1) === 'canal' ? 99 : L - q) - 16, dx = pathDX(z), n = 1 / hypot(1, dx); if (end < 0 || hash(k, 47 + s) > .7) continue; this.put(KIND.boat, 0, pathX(z) - s * 3.4 * n, -1.62 + .03 * sin(t * .8 + k), z + s * 3.4 * dx * n, atan(dx) + (s < 0 ? PI : 0), 1, hash(k, 53 + s), 1, 0, -1, 0, sat(end / 5), .004 * sin(t * .7 + k), dx * s * v * dt, 0, s * v * dt, 0); } }
   }
   // light in a hall, brighter towards the open ends
   indoors(z) { let i = floor(z / L), a = i, b = i; while (place(a - 1) === 'hall') a--; while (place(b + 1) === 'hall') b++; const e = exp(-min(z - a * L, (b + 1) * L - z) / 9); return [.34 + .42 * e, .55]; }

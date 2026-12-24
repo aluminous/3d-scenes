@@ -107,7 +107,7 @@ void main(){
     al*=1.-(f?.86:.62)*ln(y-to,f?.0011:.0007)*step(abs(u),1.06)*fr;al*=1.-.24*ln(y-.0092+.0030*u*u,.0008)*step(abs(u),.95)*fr;}
    if(tg>1){float k=smoothstep(-1.1,.5,hairline(p,vI.w,f?1.:0.)+(nz(vec2(atan(p.x,p.z)*60.,p.y*90.)).x-.5)*1.3);al=mix(al,hair*(tg==3?6.:1.)*(.6+.7*nn),k*.88);}
   }else if(st==5)al*=mix(vec3(1.02,.84,.80),vec3(.62,.40,.36),ar(length(vec2(p.z+.012,(p.y-1.637)*.62))-.0065)*.6);
-  else if(st==1&&ax<.3&&p.y<.95){if(hl<.40){al=hl<.24?vec3(.020,.020,.023):vec3(.16,.09,.065);ro=.6;}else al*=1.-.10*exp(-pow((p.y-.50)/.045,2.));}
+  else if(st==1&&ax<.3&&p.y<.95){if(hl<.40){al=hl<.24?vec3(.020,.020,.023):vec3(.16,.09,.065);ro=.6;}else al*=1.-.10*exp(-pow2((p.y-.50)/.045));}
   else if(st==1)al*=mix(vec3(1.),vec3(1.05,.86,.82),.5*n.y);
  }else if(pt==1){ // ---------------------------------------------------------------- hair
   al=st==2?mix(vec3(.26),vec3(.52),hh)*vec3(1.,.985,.95):hair;float a=atan(p.x,-p.z-.01);
@@ -150,14 +150,14 @@ void main(){
   }else if(st==1||st==2||st==9){for(int i=0;i<3;i++){float r=length(vec2(p.z+.055,s-.505+.017*float(i)))-.0055;co=mix(co,co*.35+.02,ar(r)*step(p.z,-.02));}}
   // cloth is pulled from the armpits towards the waist, gathers there, bunches in the crook of an arm and falls straight below a belt
   {float so=st==1?.62:st==2||st==8||st==9?.55:st==3||st==7?.85:1.,y=p.y,wa=st==6||st==9||st==2?1.05:.94,sk=st==6||st==2||st==9?smoothstep(wa,wa-.30,y):0.,k6=fine(.06),k3=fine(.034);
-   if(arm)H+=so*(.0034*nz(vec2(q.x*8.,s*27.+q.x*11.)).x*(.22+exp(-pow((s-.29)/.07,2.))+.55*exp(-pow((s-cuff+.05)/.05,2.)))*k3+.0030*nz(vec2(q.x*13.,s*5.)).y*k6);
-   else{float d=nz(vec2((ax+(y-1.2)*.62)*19.,(y-ax*.62)*4.5+step(0.,p.x)*9.)).x*smoothstep(0.,.055,ax),t=nz(vec2((p.x-p.z)*9.,y*24.)).y*exp(-pow((y-wa-.015)/.06,2.));
+   if(arm)H+=so*(.0034*nz(vec2(q.x*8.,s*27.+q.x*11.)).x*(.22+exp(-pow2((s-.29)/.07))+.55*exp(-pow2((s-cuff+.05)/.05)))*k3+.0030*nz(vec2(q.x*13.,s*5.)).y*k6);
+   else{float d=nz(vec2((ax+(y-1.2)*.62)*19.,(y-ax*.62)*4.5+step(0.,p.x)*9.)).x*smoothstep(0.,.055,ax),t=nz(vec2((p.x-p.z)*9.,y*24.)).y*exp(-pow2((y-wa-.015)/.06));
     H+=so*(1.-sk)*(.0062*d*k6+.0030*t*k3+.0020*m.x);if(sk>0.)H+=sk*(st==6?.0068:.0036)*(.5+.5*sin(atan(p.x,p.z)*(st==6?13.:7.)+4.5*nz(vec2(p.x*7.+p.z*3.,y*2.6)).x))*k6;}}
   if(st==8){co*=.94+.12*n.y;}
   al=co*(.955+.09*n.x)*(1.-.62*sat(b));H-=.0012*sat(b);ro=st==8?.42:st==1?.80:.90;
  }else if(pt==3){ // ---------------------------------------------------------------- trousers and skirts
   float b=0.;vec3 co=LEG[int(hl*6.99)];vec2 g=vec2(ax-mix(.104,.094,sat((p.y-.07)/.83)),p.y);
-  if(st==2){vec3 d=hl<.40?vec3(.026,.042,.092):hl<.72?vec3(.075,.130,.235):hl<.88?vec3(.018,.019,.022):vec3(.23,.32,.44);float worn=.55*exp(-pow((p.y-.62)/.16,2.))*exp(-g.x*g.x/.0011)*front+.35*exp(-pow((p.y-.50)/.05,2.))*front;
+  if(st==2){vec3 d=hl<.40?vec3(.026,.042,.092):hl<.72?vec3(.075,.130,.235):hl<.88?vec3(.018,.019,.022):vec3(.23,.32,.44);float worn=.55*exp(-pow2((p.y-.62)/.16))*exp(-g.x*g.x/.0011)*front+.35*exp(-pow2((p.y-.50)/.05))*front;
    vec2 t=vec2(p.x+p.z,p.y);float tw=fract((t.x*.8+t.y)/.0021);co=d*(1.+1.1*worn*step(hl,.72))*(.74+.52*nz(vec2(p.x-p.z,p.y*.25)*260.).x*fine(.004)+.26*(1.-fine(.004)))*(.92+.16*tw*fine(.0021));
    float seam=ln(p.z+.004,.0009)*step(.02,abs(g.x));b+=.6*seam;co=mix(co,vec3(.40,.235,.075),.7*(ln(p.z+.012,.0005)*step(0.,g.x)+ln(p.y-.066,.0006)*step(p.y,.09)+(front<1.?ln(max(max(abs(ax-.082)-.055,.822-p.y),p.y-.945-.1*abs(ax-.08)),.0007):0.)));
    if(front<1.){b+=.7*ln(max(max(abs(ax-.082)-.057,.820-p.y),p.y-.947-.1*abs(ax-.08)),.0008);}H+=.0012*m.y;ro=.92;}
@@ -166,7 +166,7 @@ void main(){
   else{co=tg==1?(hk<.5?suit:weave(suit*1.3,vec3(.45,.33,.15),q,7)):weave(pick(hl),vec3(.60),q,hk<.4?7:0);H+=.0022*sin(atan(p.x,p.z)*26.)*smoothstep(.95,.7,p.y)*fine(.02);b+=.7*ln(p.y-.548,.0008);}
   b+=.5*ln(p.x,.0011)*step(.80,p.y)*front;
   // legs crease behind the knee and where they break over the shoe, and hang in long folds between
-  H+=.0030*nz(vec2(g.x*10.,p.y*30.+g.x*8.)).x*(exp(-pow((p.y-.49)/.055,2.))+.8*exp(-pow((p.y-.115)/.045,2.))+.5*exp(-pow((p.y-.80)/.05,2.)))*(st==0||tg==1&&st==3?0.:1.)*fine(.034)+.0032*nz(vec2((p.x-p.z)*17.,p.y*2.6)).y*fine(.06)-.0010*sat(b);
+  H+=.0030*nz(vec2(g.x*10.,p.y*30.+g.x*8.)).x*(exp(-pow2((p.y-.49)/.055))+.8*exp(-pow2((p.y-.115)/.045))+.5*exp(-pow2((p.y-.80)/.05)))*(st==0||tg==1&&st==3?0.:1.)*fine(.034)+.0032*nz(vec2((p.x-p.z)*17.,p.y*2.6)).y*fine(.06)-.0010*sat(b);
   al=co*(.955+.09*n.x)*(1.-.60*sat(b));
  }else if(pt==4){ // ---------------------------------------------------------------- shoes
   float y=p.y;vec3 le=hl<.45?vec3(.022,.017,.015):hl<.80?vec3(.115,.050,.022):vec3(.055,.028,.018);ro=.30;float x=ax-.107-.006*sat(p.z/.15);

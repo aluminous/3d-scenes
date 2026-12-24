@@ -6,7 +6,7 @@ import { M, WORDS, trade } from './builder.js';
 import { KIND, any } from './props.js';
 import { sitter, leaner } from './people.js';
 
-const { min, max, abs, exp, sqrt, floor, round, atan, PI, hypot } = Math, sat = v => min(1, max(0, v));
+const { min, max, abs, sign, exp, sqrt, floor, round, atan, PI, hypot } = Math, sat = v => min(1, max(0, v));
 export const FLOOR = .17, EDGE = [6.8, 7.4, 8.0], LEVEL = [4.4, 8.6, 12.8], WALL = 12.6, SLAB = .55, DROP = .4, PAR = 1.1, TOP = 17, GLASS = 18.4, SKYX = 8.4, LONG = 2 * L;
 const ROW = WALL - 1.2, ceil_ = l => (l > 2 ? TOP : LEVEL[l] - SLAB); // l counts storeys from the floor up
 
@@ -14,7 +14,7 @@ const ROW = WALL - 1.2, ceil_ = l => (l > 2 ? TOP : LEVEL[l] - SLAB); // l count
 // as a flat radiosity problem: sky through the roof lights in one channel, lamps in the other
 let solved = null;
 function solve() {
-  const B = [], box = (x0, y0, x1, y1, a) => { B.push({ x0, y0, x1, y1, a }); if (x0 > 0) B.push({ x0: -x1, y0, x1: -x0, y1, a }); };
+  const cm = v => round(v * 100) / 100, B = [], box = (...v) => { const [x0, y0, x1, y1] = v.slice(0, 4).map(cm), a = v[4]; B.push({ x0, y0, x1, y1, a }); if (x0 > 0) B.push({ x0: -x1, y0, x1: -x0, y1, a }); };
   box(-16, -2, 16, FLOOR, .30); box(WALL, -2, 16, 21, .24); box(SKYX, TOP, 16, 21, .42);
   LEVEL.forEach((y, l) => { box(EDGE[l] + .1, y - SLAB, WALL + 1, y, .34); box(EDGE[l], y - SLAB - DROP, EDGE[l] + .3, y + PAR, .5); });
   const inside = (x, y) => B.some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1);
@@ -32,10 +32,12 @@ function solve() {
   function rays(x, y, nx, ny) { const h = []; for (let i = 0; i < 40; i++) { const s = (i + .5) / 20 - 1, c = sqrt(1 - s * s); h.push(cast(x, y, nx * c - ny * s, ny * c + nx * s)); } return h; }
   const sum = h => { let a = 0, b = 0; for (const k of h) { if (k === -1) a += SKY; else if (k >= 0) { const p = table.get(k); if (p) { a += p.sky; b += p.lamp; } } } return [a / h.length, b / h.length]; };
   for (let it = 0; it < 7; it++) { const n = P.map(p => sum(p.h)); P.forEach((p, i) => { p.sky = p.a * n[i][0]; p.lamp = p.a * (n[i][1] + p.d); }); }
-  // light falling on a small face at o, y. all: include the lamps themselves, for things without a scallop of their own
+  // light falling on a small face at o, y. all: include the lamps themselves, for things without a scallop of their own.
+  // Worked out for the nearest centimetre: neither who asks first nor the last digit of a sine may decide whether a corner is inside a wall
   const memo = new Map();
-  return solved = (o, y, no, ny, nz, all) => {
-    const key = `${round(o * 20)},${round(y * 20)},${round(no * 3)},${round(ny * 3)},${round(nz * 3)},${all ? 1 : 0}`; let r = memo.get(key); if (r) return r;
+  return solved = (o, y, no, ny, all) => {
+    o = cm(o); y = cm(y); no = round(no * 20) / 20; ny = round(ny * 20) / 20; if (abs(o) === WALL) o -= sign(o) * .01; // the sky does not shine through the back wall
+    const key = `${o},${y},${no},${ny},${all ? 1 : 0}`; let r = memo.get(key); if (r) return r;
     const f = hypot(no, ny); let x = o, Y = y, ok = false;
     for (const t of [.04, .18, .4, .8]) { x = o + no * t; Y = y + ny * t; if (!inside(x, Y)) { ok = true; break; } } if (!ok) for (const [a, c] of [[-.3, .3], [-.3, -.3], [-.8, .5], [-1.4, 0], [0, .9]]) { x = o + (o > 0 ? a : -a); Y = y + c; if (!inside(x, Y)) break; }
     let a = [0, 0]; if (f > .3) { a = sum(rays(x, Y, no / f, ny / f)); if (all) a[1] += direct(x, Y, no / f, ny / f); }
@@ -51,7 +53,7 @@ export function hallChunk(b, R, i, half, at, { vol, FAC, opts, ground0 }) {
   const LAND = [[38.2, 44.4, 1], [108.4, 114, 1]], HIGH = [[19, 22.6], [78, 82]];
   // chunk coordinates in, light out: daylight also comes in at the open ends, and bridges keep some of it off
   const bake = (x, y, z, nx, ny, nz, all) => {
-    const s = pathDX(z0 + z), n = 1 / hypot(1, s), o = (x - pathX(z0 + z)) * n, no = nx * n - nz * s * n, na = nx * s * n + nz * n, q = Z(z), l = lum(o, y, no, ny, na, all), e0 = exp(-max(0, q) / 7.5), e1 = exp(-max(0, LONG - q) / 7.5), low = y < 12.4 ? 1 : .35;
+    const s = pathDX(z0 + z), n = 1 / hypot(1, s), o = (x - pathX(z0 + z)) * n, no = nx * n - nz * s * n, na = nx * s * n + nz * n, q = Z(z), l = lum(o, y, no, ny, all), e0 = exp(-max(0, q) / 7.5), e1 = exp(-max(0, LONG - q) / 7.5), low = y < 12.4 ? 1 : .35;
     let sky = l[0] * (1 - .55 * exp(-max(0, min(q, LONG - q)) / 5)); if (abs(o) < 9) for (const [a, c, k] of [...LAND.map(v => [v[0], v[1], LEVEL[0]]), ...HIGH.map(v => [v[0], v[1], LEVEL[2]])]) if (y < k - .3) sky *= 1 - .62 * exp(-(k - y) / 10) * sat(1 - max(a - q, q - c, 0) / 2.4);
     sky += low * (e0 * (.22 + .5 * max(0, -na)) + e1 * (.22 + .5 * max(0, na))); return [min(1, sky), min(1, l[1] * 1.0)];
   };
@@ -66,7 +68,7 @@ export function hallChunk(b, R, i, half, at, { vol, FAC, opts, ground0 }) {
     else b.q([B[0], y1, B[1], C[0], y1, C[1], Dd[0], y0, Dd[1], A[0], y0, A[1]], off + za, y1, off + zb, y0, -(o.pw || 4), -(o.ph || 4), mat, seed, 0, 0, 0, 0, o.b ?? 1, o.b ?? 1, o.a ?? 1, o.a ?? 1);
     b.row = null;
   };
-  const Es = (s, o0, y0, o1, y1, ...a) => (s > 0 ? E(o0, y0, o1, y1, ...a) : E(-o1, y1, -o0, y0, ...a));
+  const Es = (s, o0, y0, o1, y1, za, zb, mat, seed, o = {}) => (s > 0 ? E(o0, y0, o1, y1, za, zb, mat, seed, o) : E(-o1, y1, -o0, y0, za, zb, mat, seed, { ...o, a: o.b, b: o.a })); // the mirror image
   const put = (o, z, f, yaw = 0) => { const p = G(o, z); b.push(p[0], 0, p[1], atan(pathDX(z0 + z)) + yaw); f(); b.pop(); };
   // the back wall of a gallery between za and zb, as a frame to hang doors and pictures on
   const back = (s, za, zb, y0, y1) => { const A = G(s * WALL, s > 0 ? za : zb), B = G(s * WALL, s > 0 ? zb : za); return b.frame(A[0], A[1], B[0], B[1], y0, y1, y1 + 9); };
@@ -119,7 +121,7 @@ export function hallChunk(b, R, i, half, at, { vol, FAC, opts, ground0 }) {
     const e = EDGE[y === LEVEL[0] ? 0 : 2], za = a + start - z0, zb = c + start - z0; if (zb <= 0 || za >= L) return; const m = (za + zb) / 2, d = (c - a) / 2;
     put(0, m, () => {
       b.box(-e, y - SLAB, -d, e, y, d, M.CAST, .4, { mask: 32, bot: M.SOFFIT, pw: 4, ph: 3 }); for (let j = 0; j < 6; j++) { const x0 = -e + j * e / 3, x1 = x0 + e / 3; b.q([x0, y, d, x1, y, d, x1, y, -d, x0, y, -d], x0 + 60, 0, x1 + 60, 2 * d, -4, -4, M.CARPET, .5); }
-      for (const f of [-1, 1]) { const gap = stair && f < 0 ? stair : 0, z1 = f * d, zz = f * (d - .3), run = (x0, x1) => { const p = f > 0 ? [x0, x1] : [x1, x0], lo = y - SLAB - DROP, hi = y + PAR; b.q([p[0], lo, z1, p[1], lo, z1, p[1], hi, z1, p[0], hi, z1], p[0] + 60, lo, p[1] + 60, hi, -4.533, -(PAR + SLAB + DROP), M.BOARD, .37); b.q([p[1], y, zz, p[0], y, zz, p[0], hi, zz, p[1], hi, zz], p[1] + 60, 0, p[0] + 60, PAR, -4.5, -PAR, M.BOARDH, .6); b.box(x0, hi - .01, min(z1, zz), x1, hi, max(z1, zz), M.CAST, .4, { mask: 16 }); b.stick(x0, hi + .13, (z1 + zz) / 2, x1, hi + .13, (z1 + zz) / 2, .028, .028, M.METAL, 5); }; if (gap) { run(-e, -gap); run(gap, e); b.box(-gap, y - SLAB - DROP, -d, gap, y, -d + .01, M.CAST, .5, { mask: 4 }); } else run(-e, e); }
+      for (const f of [-1, 1]) { const gap = stair && f < 0 ? stair : 0, z1 = f * d, zz = f * (d - .3), run = (x0, x1) => { const p = f > 0 ? [x0, x1] : [x1, x0], lo = y - SLAB - DROP, hi = y + PAR; b.q([p[0], lo, z1, p[1], lo, z1, p[1], hi, z1, p[0], hi, z1], p[0] + 60, lo, p[1] + 60, hi, -4.533, -(PAR + SLAB + DROP), M.BOARD, .37); b.q([p[1], y, zz, p[0], y, zz, p[0], hi, zz, p[1], hi, zz], p[1] + 60, 0, p[0] + 60, PAR, -4.5, -PAR, M.BOARDH, .6); b.box(x0, hi - .01, min(z1, zz), x1, hi, max(z1, zz), M.CAST, .4, { mask: 16 }); b.box(x0, lo, min(z1, zz), x1, y - SLAB, max(z1, zz), M.CAST, .3, { mask: f > 0 ? 36 : 33 }); b.stick(x0, hi + .13, (z1 + zz) / 2, x1, hi + .13, (z1 + zz) / 2, .028, .028, M.METAL, 5); }; if (gap) { run(-e, -gap); run(gap, e); b.box(-gap, y - SLAB - DROP, -d, gap, y, -d + .01, M.CAST, .5, { mask: 4 }); } else run(-e, e); }
       for (const x of [-e * .55, 0, e * .55]) b.q([x - .17, y - SLAB - .02, -.17, x + .17, y - SLAB - .02, -.17, x + .17, y - SLAB - .02, .17, x - .17, y - SLAB - .02, .17], 0, 0, 1, 1, .34, .34, M.DOWNLIGHT, .5);
       if (stair) for (const s of [1, -1]) planter(s * (e - 1.9), d - .95, y, 1.5, .55, 5);
     });
@@ -127,6 +129,7 @@ export function hallChunk(b, R, i, half, at, { vol, FAC, opts, ground0 }) {
   // a planting bed of poured concrete, full to the brim
   const planter = (x, z, y, w, d, n, big) => {
     b.box(x - w, y, z - d, x + w, y + .5, z + d, M.CAST, R(), { mask: 15, pw: 9, ph: 9 }); b.box(x - w, y + .5, z - d, x + w, y + .51, z - d + .12, M.CAST, .5, { mask: 16 }); b.box(x - w, y + .5, z + d - .12, x + w, y + .51, z + d, M.CAST, .5, { mask: 16 }); b.box(x - w, y + .5, z - d + .12, x - w + .12, y + .51, z + d - .12, M.CAST, .5, { mask: 16 }); b.box(x + w - .12, y + .5, z - d + .12, x + w, y + .51, z + d - .12, M.CAST, .5, { mask: 16 }); b.box(x - w + .12, y + .36, z - d + .12, x + w - .12, y + .42, z + d - .12, M.SOIL, .5, { mask: 16 });
+    const l = x - w + .12, r = x + w - .12, e = z - d + .12, f = z + d - .12, I = [[l, e], [r, e], [r, f], [l, f]]; b.loft(I, y + .42, I, y + .5, M.CAST, .5);
     for (let j = 0; j < n; j++) b.prop(R.p(.5) ? any('bush', R()) : KIND.fern0, x + R.r(-w + .4, w - .4), y + .42, z + R.r(-d + .3, d - .3), R() * 6.3, R.r(.7, 1.15), R()); if (big) b.prop(big, x, y + .42, z, R() * 6.3, R.r(.9, 1.1), R());
   };
   const stair = (a, c, w) => { // from the floor at a to the landing at c
@@ -134,7 +137,8 @@ export function hallChunk(b, R, i, half, at, { vol, FAC, opts, ground0 }) {
       const len = c - a, t = len / n, h = (LEVEL[0] - FLOOR) / n;
       for (let j = 0; j < n; j++) { const y = FLOOR + j * h, z = j * t; b.q([w, y, z, -w, y, z, -w, y + h, z, w, y + h, z], 0, 0, 2 * w, h, 2 * w, h, M.CAST, .2, 0, 0, 0, 0, .55, .55, .8, .8); b.q([-w, y + h, z + t, w, y + h, z + t, w, y + h, z - .03, -w, y + h, z - .03], 0, 0, 2 * w, t, 2 * w, t, M.CAST, .7 + .01 * (j % 5), 0, 0, 0, 0, .7, .7, 1, 1); }
       for (const s of [1, -1]) { const o = s * w, p = s * (w + .32), Y = z => FLOOR + z / len * (LEVEL[0] - FLOOR), f = (x, flip) => { const v = [x, FLOOR, 0, x, FLOOR, len, x, Y(len) + .95, len, x, Y(0) + .95, 0], q = flip ? [...v.slice(3, 6), ...v.slice(0, 3), ...v.slice(9), ...v.slice(6, 9)] : v; b.q(q, flip ? len : 0, 0, flip ? 0 : len, 3, -2.4, -2.4, M.CAST, .35); }; f(p, s > 0); f(o, s < 0); const l = min(o, p), r = max(o, p);
-        b.q([l, Y(0) + .95, 0, r, Y(0) + .95, 0, r, Y(len) + .95, len, l, Y(len) + .95, len].map((v, q) => v), 0, 0, .32, len, .32, len, M.CAST, .5); b.q([r, Y(0) + .95, 0, l, Y(0) + .95, 0, l, Y(len) + .95, len, r, Y(len) + .95, len], 0, 0, .32, len, .32, len, M.CAST, .5); b.q([r, FLOOR, 0, l, FLOOR, 0, l, Y(0) + .95, 0, r, Y(0) + .95, 0], 0, 0, .32, .95, .32, .95, M.CAST, .5); }
+        b.q([r, Y(0) + .95, 0, l, Y(0) + .95, 0, l, Y(len) + .95, len, r, Y(len) + .95, len], 0, 0, .32, len, .32, len, M.CAST, .5); b.q([r, FLOOR, 0, l, FLOOR, 0, l, Y(0) + .95, 0, r, Y(0) + .95, 0], 0, 0, .32, .95, .32, .95, M.CAST, .5); }
+      { const o = w + .32, y = LEVEL[0] - SLAB; b.q([-o, FLOOR, len, o, FLOOR, len, o, y, len, -o, y, len], 0, 0, 2 * o, y - FLOOR, -2.4, -2.4, M.CAST, .35, 0, 0, 0, 0, .6, .6, .8, .8); } // its back, as one sees it from under the landing
     });
   };
   LAND.forEach(([a, c], j) => { const w = j ? 3.1 : 2.2; deck(a, c, LEVEL[0], w); stair(a - 11.2, a, w); }); HIGH.forEach(([a, c]) => deck(a, c, LEVEL[2], 0));
@@ -154,7 +158,7 @@ export function hallChunk(b, R, i, half, at, { vol, FAC, opts, ground0 }) {
   }
   set(KIND.slabtable, 1.1, 7.2, .0, 1); sit(0, 56, .5); sit(0, 72, -.4); sit(0, 88, 2.8); set(KIND.board, -5.6, 3.2, 0); set(KIND.board, 5.1, 95, .3);
   // people upstairs, on the stairs and the landings
-  for (const s of [1, -1]) for (let l = 0; l < 3; l++) for (const [za, zb] of [[1, 32], [32, 63]]) { const f = R.p(.5), o = s * (EDGE[l] + 2 + R.r(0, 1.2)), A = G(o, f ? za : zb), B = G(o, f ? zb : za), C = G(o, za + 9), lt = bake(C[0], LEVEL[l] + 1, za + 9, 0, 1, 0, 1); b.ways.push([1, A[0], LEVEL[l], A[1], B[0], LEVEL[l], B[1], R.r(.9, 1.3), 10, R(), lt[0], lt[1]]); }
+  for (const s of [1, -1]) for (let l = 0; l < 3; l++) for (const [za, zb] of [[1, 32], [32, 63]]) { const f = R.p(.5), o = s * (EDGE[l] + 2 + R.r(0, 1.2)), A = G(o, f ? za : zb), B = G(o, f ? zb : za), C = G(o, za + 9), lt = bake(C[0], LEVEL[l] + 1, C[1], 0, 1, 0, 1); b.ways.push([1, A[0], LEVEL[l], A[1], B[0], LEVEL[l], B[1], R.r(.9, 1.3), 10, R(), lt[0], lt[1]]); }
   for (const [a, c] of LAND) { const za = a - 11.2 + start - z0; if (za >= 0 && za < L) for (const [x, f] of [[1.2, 1], [-1.2, 0]]) { const A = G(x, za), B = G(x, min(L - .1, za + 11.2)), p = [A[0], FLOOR, A[1]], q = [B[0], LEVEL[0], B[1]]; b.ways.push([1, ...(f ? p : q), ...(f ? q : p), .62, 4.2, R(), .35, .3]); } }
 
   // ---- the ends: a wall over the doorway on the inside, the front of the building on the outside
@@ -164,7 +168,7 @@ export function hallChunk(b, R, i, half, at, { vol, FAC, opts, ground0 }) {
     b.box(x0, lo, -.15, x1, hi, .15, M.BOARD, .37 + l * .1, { pw: 4.5, ph: PAR + SLAB + DROP }); b.stick(x0, hi + .13, 0, x1, hi + .13, 0, .028, .028, M.METAL, 5);
     for (let j = 0; j < 3; j++) if (R.p(.7)) b.prop(any('trail', 0), s * (e + 1 + j * 1.8), hi, dir * .1, dir < 0 ? PI : 0, R.r(1, 1.35), R());
   });
-  put(0, end - dir * 5, () => { const w = WALL, y0 = 12.35, y1 = GLASS + .5; for (let j = 0; j < 4; j++) { const x0 = -w + j * w / 2, x1 = x0 + w / 2; b.q([x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0], x0 + 60, y0, x1 + 60, y1, -4.2, -3.2, M.BOARD, .3); } b.q([-w, y0, 0, -w, y0, 5, w, y0, 5, w, y0, 0], 0, 0, 5, 2 * w, -5, -4.2, M.SOFFIT, .3); }, half === 1 ? 0 : PI);
+  put(0, end - dir * 5, () => { const w = WALL, y0 = 12.35, y1 = GLASS + .5; for (let j = 0; j < 4; j++) { const x0 = -w + j * w / 2, x1 = x0 + w / 2; b.q([x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0], x0 + 60, y0, x1 + 60, y1, -4.2, -3.2, M.BOARD, .3); } const Y = y0 + .02; b.q([-w, Y, -1, w, Y, -1, w, Y, 0, -w, Y, 0], 0, 0, 2 * w, 1, -4.2, -5, M.SOFFIT, .3); }, half === 1 ? 0 : PI); // and the gap up to the soffit outside, which is wider where the avenue runs aslant
   b.bake = null; b.tone = R.i(20, 235);
   put(0, end, () => {
     const o = opts(R), a = WALL + .4; for (const [x0, x1] of [[-60, -34], [-34, -17], [-17, 0], [0, 17], [17, 34], [34, 60]]) b.box(x0, -.6, -.75, x1, FLOOR + (abs(x0 + x1) > 60 ? .02 : .004), .06, M.CAST, .3, { mask: 31, pw: 3.4, ph: 2 }); // the threshold

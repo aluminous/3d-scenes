@@ -3,8 +3,13 @@
 use brutalist_city::builder::Chunk;
 use std::io::Write;
 
+mod city;
+mod env;
+mod folk;
 mod kit;
+mod life;
 mod plan;
+mod things;
 
 /// Collects lists of numbers, each with a name.
 pub struct Out {
@@ -60,7 +65,12 @@ pub fn write(args: &[String]) {
         out.set = name.into();
         match name {
             "plan" => plan::numbers(&mut out, args),
+            "city" => city::numbers(&mut out, args),
+            "env" => env::numbers(&mut out),
+            "folk" => folk::numbers(&mut out),
             "kit" => kit::numbers(&mut out),
+            "life" => life::numbers(&mut out, args),
+            "things" => things::numbers(&mut out),
             _ => panic!("there is no set {name}"),
         }
     }

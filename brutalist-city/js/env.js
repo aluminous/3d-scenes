@@ -43,7 +43,7 @@ export function environment(time, w) {
   // what the street throws back up
   const ill = Math.max(0, L[1]), ground = [0, 1, 2].map(i => .16 * ((lc[i] * ill * .4) / Math.PI + mix(zen[i], over[i], w.over) * .55) + glow[i] * .25);
   const evening = S(16, 18.4, time) + (1 - S(5, 7.6, time)), late = (1 - S(.5, 2, time)) + S(5, 6.5, time) + S(5, 6, time);
-  const lit = Math.min(.8, .13 + .12 * w.over + (time < 12 ? (1 - S(6, 8, time)) * mix(.06, .30, Math.min(1, late)) : S(16, 18.6, time) * .48));
+  const lit = Math.min(.8, .13 + .12 * w.over + (time < 12 ? (1 - S(6, 8, time)) * mix(.06, .30, Math.min(1, late)) : S(16, 18.6, time) * mix(.48, .30, S(23, 24, time)))); // by midnight as many are up as just after it
   const shop = Math.max(.22, S(6.4, 7.6, time) * (1 - S(21.6, 23, time)) * .94);
   const lamp = Math.min(1, 1 - S(-2.5, 5, el) + w.dark * .5 * w.over + (w.fog > .01 ? .6 : 0));
   const winI = mix(mix(mix(2, .72, gold * S(8, 0, el)), .40, dusk), .17, night) * mix(1, .6, w.over * (1 - night));

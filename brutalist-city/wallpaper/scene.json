@@ -1,0 +1,16 @@
+{
+  "id": "brutalist_city",
+  "name": "Brutalist city",
+  "about": "An endless avenue of concrete towers, halls and gardens, full of people.",
+  "color": "#8f979d",
+  "uses": ["hour", "page", "tilt"],
+  "settings": [
+    { "name": "Way", "choices": ["Fly", "Walk"], "default": 0 },
+    { "name": "Speed", "from": 0, "to": 1, "default": 0.4 },
+    {
+      "name": "Weather",
+      "choices": ["By itself", "Clear", "Haze", "Overcast", "Rain", "Storm", "Mist", "Snow"],
+      "default": 0
+    }
+  ]
+}

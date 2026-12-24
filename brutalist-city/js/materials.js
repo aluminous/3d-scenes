@@ -145,7 +145,7 @@ const GROUND = `
 // patches of a metre or so: three sizes on grids turned different ways, so none of them shows
 vec4 damp(vec2 q,float s){return (vf(q.yx/2.+s,2.,px)-.5)*.62+(vf(mat2(.6,-.8,.8,.6)*q/1.2+s,1.2,px)-.5)*.50+(vf(mat2(.8,-.6,.6,.8)*q/.6+s,.6,px)-.5)*.34+.5;}
 // people keep to a line that wanders along each side of the street
-float trod(vec2 q){float s=q.x<0.?5.:9.;return exp(-pow((abs(q.x)-10.-7.*vl(vec2(s,q.y/24.),128.).x-(vn(vec2(q.y/3.,s)).x-.5)*.7)/.55,2.))*smoothstep(.25,.4,vl(vec2(s+10.,q.y/24.),128.).x);}
+float trod(vec2 q){float s=q.x<0.?5.:9.;return exp(-pow2((abs(q.x)-10.-7.*vl(vec2(s,q.y/24.),128.).x-(vn(vec2(q.y/3.,s)).x-.5)*.7)/.55))*smoothstep(.25,.4,vl(vec2(s+10.,q.y/24.),128.).x);}
 // slabs and setts. q.x metres from the centre line, q.y metres along the avenue
 vec3 kerbstone(vec2);vec3 blister(vec2);
 vec3 paving(vec2 q){
@@ -205,7 +205,7 @@ vec3 setts(vec2 q,float x,vec4 g,vec4 M){
  vec2 c=vec2(.10,.15),r=vec2(x-5.50,q.y);r.y+=mod(floor(r.x/c.x),2.)*.075;vec2 i=floor(r/c);r-=i*c;float sd=q.x<0.?90.:0.;vec4 h=wn(i+vec2(sd,11.)),n=vf(q/.045,.045,px);vec2 e=min(r,c-r);float md=min(e.x,e.y),ks=fk(.11,px),j=(1.-smoothstep(.0035,.0075+px*.8,md))*min(1.,.020/px);
  vec3 al=mix(vec3(.142,.140,.138),vec3(.225,.205,.185),mix(.45,h.x,ks))*(1.+(h.y-.5)*.36*ks)*(.86+.28*n.x);float by=(fract(q.y/6.+.5)-.5)*6.,pale=mix(band(by,.075),step(mod(i.y,40.),.5),ks);al=mix(al,vec3(.460,.445,.405)*(.84+.32*h.y),pale*.92);
  al*=(.80+.40*M.x)*(.70+.60*g.r);al=mix(al,mix(vec3(.050,.046,.038),vec3(.052,.066,.026),smoothstep(.45,.7,M.w)),j*.85);
- vec4 hb=wn(vec2(floor(q.y/6.),sd+3.));vec2 o=vec2(x-6.76,(fract(q.y/6.)-.5)*6.)-(hb.xy-.5)*vec2(.5,2.6);float oil=exp(-dot(o,o)/(.05+.20*hb.z))*step(.30,hb.w)*smoothstep(.15,.70,g.r+(n.y-.5)*.3)+.35*exp(-pow((abs(x-6.76)-.66)/.12,2.))*(.4+M.y);al*=1.-.55*min(oil,1.);
+ vec4 hb=wn(vec2(floor(q.y/6.),sd+3.));vec2 o=vec2(x-6.76,(fract(q.y/6.)-.5)*6.)-(hb.xy-.5)*vec2(.5,2.6);float oil=exp(-dot(o,o)/(.05+.20*hb.z))*step(.30,hb.w)*smoothstep(.15,.70,g.r+(n.y-.5)*.3)+.35*exp(-pow2((abs(x-6.76)-.66)/.12))*(.4+M.y);al*=1.-.55*min(oil,1.);
  G+=(n.xy-.5)*.10+(h.zw-.5)*.10*ks-(e.x<e.y?vec2(r.x<c.x*.5?-1.:1.,0.):vec2(0.,r.y<c.y*.5?-1.:1.))*(1.-smoothstep(.003,.015+px,md))*.55*ks;C*=1.-.45*j;Ro=.68+.12*h.z-.18*min(oil,1.);return al;}
 
 // Two lanes, a cycle track each side, bays at the kerb. S 128 is an ordinary street, others carry fewer marks. It was laid in lengths, at different
@@ -218,7 +218,7 @@ vec3 asphalt(vec2 q){
  float yi=floor(q.y/96.),cut=(yi+.2+.6*wn(vec2(mod(yi,32.),211.)).x)*96.,n=mod((q.y>cut?yi:yi-1.)+32.,32.);vec4 hs=wn(vec2(n*3.,217.));bool half_=hs.w>.45;if(half_)hs=wn(vec2(n*3.+1.+sd,223.));float age=hs.x,chip=smoothstep(.45,.55,hs.y);
  vec3 al=mix(vec3(.054,.055,.060),vec3(.126,.123,.117),age)*(.80+.40*M.x)*(.88+.24*M2.x)*(.90+.20*M0.x)*(.86+.28*g.r);
  // two wheel paths, worn down to the stone, and the line of drips between them. Rubber where people brake
- float wb=(M3.x-.5)*.30,wh=exp(-pow((lane-.74+wb)/.27,2.))*on,oil=exp(-pow((lane+(M3.y-.5)*.25)/.30,2.))*on,rub=smoothstep(30.,7.,ap)*step(2.2,ap)*wh*(.4+1.1*g.g);al*=1.+wh*(.16+.16*M3.z+.24*(g.g-.5))-oil*(.10+.42*smoothstep(.35,.80,g.r*.6+M2.z*.4)*(.35+M3.w));al*=1.-.40*rub;
+ float wb=(M3.x-.5)*.30,wh=exp(-pow2((lane-.74+wb)/.27))*on,oil=exp(-pow2((lane+(M3.y-.5)*.25)/.30))*on,rub=smoothstep(30.,7.,ap)*step(2.2,ap)*wh*(.4+1.1*g.g);al*=1.+wh*(.16+.16*M3.z+.24*(g.g-.5))-oil*(.10+.42*smoothstep(.35,.80,g.r*.6+M2.z*.4)*(.35+M3.w));al*=1.-.40*rub;
  float k=fk(.055,px),stone=.5;
  if(k>.01){vec4 t=two(uTar,1.2,s);float big=smoothstep(.72,.95,t.a),sm=1.-smoothstep(.12,.42,t.a);stone=t.b;al*=mix(1.,.40+1.36*t.b,k*(.80+.20*age));al=mix(al,mix(vec3(.205,.200,.196),vec3(.330,.285,.240),fract(t.b*9.7))*(.45+1.05*t.b),big*chip*k*(.30+.45*age));G+=(t.xy-.5)*1.15*k*(1.-.45*wh);C*=1.-.30*k*sm;}
  else al=mix(al,vec3(.20,.19,.175),.05*chip);
@@ -232,7 +232,7 @@ vec3 asphalt(vec2 q){
  float pi_=floor(q.y/24.),py=q.y-pi_*24.;vec4 hp=wn(vec2(pi_*2.+sd,231.)),hq=wn(vec2(pi_*2.+sd,239.));float ne=0.;
  if(hp.x<.44){bool tr=hq.x<.5;vec2 a=tr?vec2(hq.y<.5?-1.:1.9,2.+hp.y*18.):vec2(.35+hq.y*1.3,2.+hp.y*14.),b=tr?vec2(5.34,a.y+.55+.45*hp.z):a+vec2(1.+hq.z*1.1,1.4+hp.z*3.6),e=min(vec2(x,py)-a,b-vec2(x,py));float d=min(e.x,e.y)+(M2.y-.5)*.02;ne=smoothstep(-px*.6,px*.6,d);al*=mix(1.,mix(.58,1.26,hp.w),ne);tar=max(tar,band(d,.016)*.9);Ro=mix(Ro,.9,ne);}
  // the cycle track, red chippings
- float cyc=smoothstep(3.64,3.67,x)*(1.-smoothstep(5.31,5.34,x))*smoothstep(-px,px,az-2.2);{vec3 r=mix(vec3(.190,.082,.060),vec3(.255,.124,.092),M0.y)*(.80+.32*M.x)*(.66+.64*g.r)*mix(1.,.50+1.12*stone,k);r*=1.-.30*exp(-pow((x-4.48+(M3.x-.5)*.4)/.22,2.))*(.4+M3.z)*.8;al=mix(al,r,cyc*(.96-.62*ne));}
+ float cyc=smoothstep(3.64,3.67,x)*(1.-smoothstep(5.31,5.34,x))*smoothstep(-px,px,az-2.2);{vec3 r=mix(vec3(.190,.082,.060),vec3(.255,.124,.092),M0.y)*(.80+.32*M.x)*(.66+.64*g.r)*mix(1.,.50+1.12*stone,k);r*=1.-.30*exp(-pow2((x-4.48+(M3.x-.5)*.4)/.22))*(.4+M3.z)*.8;al=mix(al,r,cyc*(.96-.62*ne));}
  al=mix(al,vec3(.019,.019,.020),tar*.90);G*=1.-.75*tar;Ro=mix(.88-.14*wh-.06*(1.-age),mix(.46,.86,smoothstep(.006,.030,px)),tar);C=mix(C,mix(1.,.55,smoothstep(.006,.030,px)),tar*.7);
  // at the side: a flush course of pale stone, the bays or the bus stop, a channel for the rain
  float white=0.,yel=0.,gut=0.;
@@ -347,7 +347,7 @@ vec3 kindCol(float k,float h){return k<.5?mix(vec3(1.,.265,.045),vec3(1.,.42,.12
 float lit(float seed,float id,float kind){bool red=kind>.5&&kind<1.5,off=kind>1.5&&kind<2.5;if(kind>3.5)return uShop;float s=h21(vec2(id*7.13+seed*311.+3.)),h=h21(vec2(id*3.1+seed*97.+9.));if(red)s=fract(s*1.7);return step(h11(s*57.3+h),uLit*(red?1.25:off?1.1:1.)+(red?.5:0.))*step(kind,2.5);}
 // returns true when the pixel is frame rather than glass
 bool window_(vec2 uv,vec2 sz,out vec3 al,out vec3 em,out vec3 Nn){
- Nn=N;float seed=S/256.,kind=floor(vE.x*((fl&64)!=0?50.:5.)/42.+.001);bool red=kind>.5&&kind<1.5,off=kind>1.5&&kind<2.5,shop=kind>3.5;
+ Nn=N;float seed=S/256.,kind=floor(vE.x*5./42.+.001);bool red=kind>.5&&kind<1.5,off=kind>1.5&&kind<2.5,shop=kind>3.5;
  float n=max(1.,floor(sz.x/(shop?2.3:1.45)+.5)),pw=sz.x/n;if(!shop&&n>1.5&&n<2.5&&h11(seed*23.)<.45){pw=sz.x*(h11(seed*29.)<.5?.36:.64);n=2.;}
  float mu=n<1.5?9.:n<2.5?abs(uv.x-pw):abs(uv.x-floor(uv.x/pw+.5)*pw);if(n>2.5&&(uv.x<pw*.5||uv.x>sz.x-pw*.5))mu=9.;float pane=n<2.5?step(pw,uv.x):floor(uv.x/pw);
  float trY=shop?sz.y*.80:red||h11(seed*13.7)<.5?sz.y*.72:99.;bool tall=sz.y>4.5;if(tall)trY=99.;
@@ -359,7 +359,7 @@ bool window_(vec2 uv,vec2 sz,out vec3 al,out vec3 em,out vec3 Nn){
  // the room is bigger than its window: sill at .85, ceiling just over the head
  float ex=sz.x<5.?.7:0.,sill=tall||sz.y>2.7?.12:.85,hd=.22;r.sz=vec3(rw+ex*2.,tall?3.15:sz.y+sill+hd,3.6+r.h2*1.8);r.o=vec3(uv.x-id.x*rw+ex,uv.y-id.y*3.2+sill,0.);r.d=d;
  r.type=shop?(kind>4.5?5:4):red?(r.h1<.75?3:0):off?2:r.s<.5?0:r.s<.76?1:3;if(red)r.s=fract(r.s*1.7);if(shop){r.sz.z=4.2+r.h2*1.4;r.o.y=uv.y+.12;r.sz.y=sz.y+.45;}
- vec3 i=1./(d+vec3(1e-5)),fa=(vec3(d.x>0.?r.sz.x:0.,d.y>0.?r.sz.y:0.,r.sz.z)-r.o)*i;float t=min(fa.x,min(fa.y,fa.z));vec3 rn=t==fa.x?vec3(-sign(d.x),0,0):t==fa.y?vec3(0,-sign(d.y),0):vec3(0,0,-1);int hid=0;
+ vec3 i=1./(d+vec3(1e-5)),fa=(vec3(i.x>0.?r.sz.x:0.,i.y>0.?r.sz.y:0.,r.sz.z)-r.o)*i;float t=min(fa.x,min(fa.y,fa.z));vec3 rn=t==fa.x?vec3(-sign(d.x),0,0):t==fa.y?vec3(0,-sign(d.y),0):vec3(0,0,-1);int hid=0;
  bool fine=px<.11;if(fine)furnish(r,r.o,d,t,rn,hid);
  vec3 q=r.o+d*t;float fx;vec3 rc=roomTex(r,q,rn,hid,px,fx);
  // pendant lamp, its cord, and its light
@@ -455,7 +455,7 @@ void main(){
  else if(m==16){al=paving(uv);ft=4.;}
  else if(m==35){al=lawn(uv);ft=3.;}
  else if(m==17){float bk=smoothstep(.55,.9,sin(uTime*2.2+S*.16));em=vec3(1.,.03,.015)*(1.+44.*bk)*uLamp;al=vec3(.2,.01,.01);}
- else if(m==26){vec4 g=vn(vec2(W.x/.9+floor(W.y/.14)*7.+S,W.y/.012));al=vec3(.265,.140,.062)*(.68+.62*g.x);al*=1.-.6*line(abs(fract(W.y/.14)-.5)*.14,.004,F.y);Ro=.5;}
+ else if(m==26){vec4 g=vn(vec2(W.x/.9+floor(W.y/.14)*7.+S,W.y/.012));al=vec3(.265,.140,.062)*(.68+.62*g.x);al*=1.-.6*line((.5-abs(fract(W.y/.14)-.5))*.14,.004,F.y);Ro=.5;}
  else if(m>=30)al=fittings(m,uv,sz,em,ft);
  if((fl&128)!=0&&m<5){float kd=floor(vJ.x*255./42.+.001),on=lit(S/256.,0.,kd);em+=al*kindCol(kd,h11(h21(vec2(S/256.*311.+3.))*91.))*on*vJ.y*uWinI*.62;}
  if((fl&64)!=0&&m!=5){float dn=scallop();em+=al*uLampIn*(vJ.y*vJ.y*1.55+dn);ft=5.+min(.97,vJ.x*vJ.x);}

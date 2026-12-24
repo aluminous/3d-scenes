@@ -1,0 +1,841 @@
+//! Draws the city: shadow maps and a map of heights, then everything solid into four pictures, then the light on it, fog, clear
+//! glass, lamps, rain, and what a camera makes of it all. The shaders of each part are in `shaders/`.
+
+mod bake;
+mod frame;
+mod gpu;
+mod screen;
+mod shadows;
+mod solid;
+mod things;
+mod view;
+
+pub use gpu::{Gpu, Timer};
+pub use view::Camera;
+
+use crate::body::Net;
+use crate::builder::{Chunk, Light};
+use crate::climate::Climate;
+use crate::env::{Env, Weather};
+use crate::gait;
+use crate::kinds::Kind;
+use crate::life::{Beam, Mover};
+use crate::math::{Vec3, modulo, v3};
+use crate::path::wrap;
+use crate::people::{self, item};
+use crate::props;
+use crate::stretch::Key;
+use frame::{Frame, mat};
+use gpu::{Holds, depths, slot};
+use screen::{Layouts, Screen};
+use shadows::{HeightMap, ShadowMap};
+use solid::Solids;
+use things::{Batch, Detail, Entry, Instance, Stock};
+use view::{FAR, NEAR, View, from_texture, to_card};
+use wgpu::*;
+
+/// Matrices for the camera, the four shadow maps and the map of heights, one after the other.
+const VIEWS: usize = 6;
+const VIEW_SLOT: u64 = 256;
+/// Lamps that can be drawn, those of cars among them.
+const MOST_LAMPS: usize = 400;
+/// Stretches of city that can be there at a time.
+const MOST_STRETCHES: usize = 64;
+const BIRDS: u32 = 46;
+/// The shaders' clock starts again after so many seconds, as they don't have many digits.
+const LAP: f64 = 28_800.;
+
+/// How much work the picture may take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Quality {
+    /// Texels across a shadow map.
+    pub shadow: u32,
+    /// How many steps a ray takes through the clouds.
+    pub clouds: u32,
+    pub lamps: usize,
+    /// How far away lamps are lit, in meters.
+    pub lamp_range: f64,
+    /// Share of the drops, and of the people and cars.
+    pub rain: f64,
+    pub crowd: f64,
+    /// How many stretches of city there are ahead of the camera.
+    pub ahead: i32,
+    /// Shadow maps are drawn again after that many times as many frames.
+    pub lazy: u32,
+    /// Finds out first which wall is in front. Not worth it on cards that sort this out themselves.
+    pub depth_first: bool,
+}
+
+impl Quality {
+    pub const HIGH: Self = Self {
+        shadow: 2048,
+        clouds: 11,
+        lamps: 220,
+        lamp_range: 420.,
+        rain: 1.,
+        crowd: 1.,
+        ahead: 15,
+        lazy: 1,
+        depth_first: true,
+    };
+    /// For phones.
+    pub const LOW: Self = Self {
+        shadow: 1024,
+        clouds: 7,
+        lamps: 90,
+        lamp_range: 260.,
+        rain: 0.5,
+        crowd: 0.6,
+        ahead: 11,
+        lazy: 2,
+        depth_first: false,
+    };
+}
+
+/// A stretch of the city that has arrived.
+struct Stretch {
+    key: Key,
+    /// Everything in it. Its vertices are on the graphics card and not here any more.
+    chunk: Chunk,
+    /// Where along the avenue it begins.
+    z: f64,
+    vertices: Buffer,
+    count: u32,
+    /// How far it has appeared, 0 to 1.
+    shown: f64,
+}
+
+impl Stretch {
+    fn is_far(&self) -> bool {
+        self.key.is_far()
+    }
+
+    /// The box around it, seen from the camera.
+    fn bounds(&self, eye: Vec3) -> [Vec3; 2] {
+        [self.chunk.min, self.chunk.max].map(|p| place(p, self.z, eye))
+    }
+}
+
+/// A point of a stretch that begins at `z`, seen from the camera.
+fn place(p: [f32; 3], z: f64, eye: Vec3) -> Vec3 {
+    v3(f64::from(p[0]) - eye.x, f64::from(p[1]) - eye.y, f64::from(p[2]) + z - eye.z)
+}
+
+/// What a picture shows, apart from the stretches of the city.
+pub struct Shot<'a> {
+    pub camera: Camera,
+    /// Seconds since the scene began, and since the picture before.
+    pub time: f64,
+    pub dt: f64,
+    pub climate: &'a Climate,
+    pub env: &'a Env,
+    pub movers: &'a [Mover],
+    pub beams: &'a [Beam],
+    /// The middle of a flock.
+    pub birds: Vec3,
+}
+
+pub struct Renderer {
+    pub gpu: Gpu,
+    pub quality: Quality,
+    frame: Buffer,
+    base: BindGroup,
+    views: Buffer,
+    view_group: BindGroup,
+    surfaces: BindGroup,
+    solids: Solids,
+    screen: Screen,
+    /// Corners of quads, for all meshes that are made of these.
+    quads: Buffer,
+    stretch_data: Buffer,
+    instances: Buffer,
+    lamps: Buffer,
+    stretches: Vec<Stretch>,
+    things: Stock,
+    /// People arrive a little later than the rest.
+    folk: Option<Stock>,
+    shadows: [ShadowMap; 4],
+    heights: Option<HeightMap>,
+    /// Frames drawn so far.
+    count: u64,
+    /// Nothing from earlier frames can be used.
+    restart: bool,
+    /// The view and the place of the camera in the frame before.
+    before: Option<(View, Vec3)>,
+    aspect: f64,
+}
+
+/// What goes into one of the maps of depth.
+struct DepthPlan {
+    /// Which view it is drawn with: see `VIEWS`.
+    view: usize,
+    /// Places in the list of stretches.
+    stretches: Vec<u32>,
+    things: Vec<Batch>,
+    folk: Vec<Batch>,
+}
+
+/// What goes into the picture.
+struct Plan {
+    /// Places in the list of stretches, the nearest first.
+    stretches: Vec<u32>,
+    things: Vec<Batch>,
+    movers: Vec<Batch>,
+    folk: Vec<Batch>,
+}
+
+impl Renderer {
+    /// `size`: of the finished picture, `drawn`: of the pictures on the way to it, both in pixels.
+    pub fn new(gpu: Gpu, format: TextureFormat, quality: Quality, size: [u32; 2], drawn: [u32; 2]) -> Self {
+        let poses = gait::bake();
+        let (noise, surfaces) = bake::bake(&gpu, &poses);
+
+        let frame_size = size_of::<Frame>() as u64;
+        let mut kinds = vec![(0, Holds::Uniform(frame_size)), (4, Holds::Nearest)];
+        kinds.extend([1, 2, 3].map(|i| (i, Holds::Sampler)));
+        kinds.extend([5, 6, 7].map(|i| (i, Holds::Texture)));
+        let base_layout = gpu.layout("frame", ShaderStages::VERTEX_FRAGMENT, &kinds);
+        let sampler = |label, u, v, filter| {
+            let mipmap =
+                if filter == FilterMode::Linear { MipmapFilterMode::Linear } else { MipmapFilterMode::Nearest };
+            gpu.device.create_sampler(&SamplerDescriptor {
+                label: Some(label),
+                address_mode_u: u,
+                address_mode_v: v,
+                mag_filter: filter,
+                min_filter: filter,
+                mipmap_filter: mipmap,
+                ..Default::default()
+            })
+        };
+        let (repeat, stop, blend) = (AddressMode::Repeat, AddressMode::ClampToEdge, FilterMode::Linear);
+        let frame = gpu.buffer("frame", BufferUsages::UNIFORM, frame_size);
+        let base = gpu.bind(
+            "frame",
+            &base_layout,
+            &[
+                (0, frame.as_entire_binding()),
+                (1, BindingResource::Sampler(&sampler("repeating", repeat, repeat, blend))),
+                (2, BindingResource::Sampler(&sampler("clamped", stop, stop, blend))),
+                (3, BindingResource::Sampler(&sampler("around", repeat, stop, blend))),
+                (4, BindingResource::Sampler(&sampler("nearest", stop, stop, FilterMode::Nearest))),
+                (5, BindingResource::TextureView(&noise.white)),
+                (6, BindingResource::TextureView(&noise.blue)),
+                (7, BindingResource::TextureView(&noise.clouds)),
+            ],
+        );
+
+        let view_layout = gpu.layout("view", ShaderStages::VERTEX, &[(0, Holds::Slot(64))]);
+        let views = gpu.buffer("views", BufferUsages::UNIFORM, VIEWS as u64 * VIEW_SLOT);
+        let view_group = gpu.bind("view", &view_layout, &[(0, slot(&views, 64))]);
+
+        let quads: Vec<u32> = (0..120_000).flat_map(|q| [2, 0, 1, 3, 0, 2].map(|i| q * 4 + i)).collect();
+        let quads = gpu.filled("quads", BufferUsages::INDEX, &quads);
+        let layouts = Layouts { base: &base_layout, view: &view_layout };
+        Self {
+            solids: Solids::new(&gpu, &[&base_layout, &surfaces.layout, &view_layout]),
+            screen: Screen::new(&gpu, &layouts, format, quality.shadow, even(drawn)),
+            things: things_stock(&gpu, &quads),
+            surfaces: surfaces.group,
+            frame,
+            base,
+            views,
+            view_group,
+            quads,
+            stretch_data: gpu.buffer("stretches", BufferUsages::VERTEX, MOST_STRETCHES as u64 * 20),
+            instances: gpu.buffer("instances", BufferUsages::VERTEX, 4096 * 80),
+            lamps: gpu.buffer("lamps", BufferUsages::VERTEX, MOST_LAMPS as u64 * 32),
+            stretches: Vec::new(),
+            folk: None,
+            shadows: Default::default(),
+            heights: None,
+            count: 0,
+            restart: true,
+            before: None,
+            aspect: ratio(size),
+            gpu,
+            quality,
+        }
+    }
+
+    /// `size`: of the finished picture, `drawn`: of the pictures on the way to it, both in pixels.
+    pub fn resize(&mut self, size: [u32; 2], drawn: [u32; 2]) {
+        self.aspect = ratio(size);
+        let drawn = even(drawn);
+        if drawn != self.screen.size() {
+            self.screen.resize(&self.gpu, drawn);
+            self.restart = true;
+        }
+    }
+
+    /// Width of the picture, compared with its height.
+    pub fn aspect(&self) -> f64 {
+        self.aspect
+    }
+
+    /// Uses nothing of earlier frames in the next one, as after a cut in a film.
+    pub fn cut(&mut self) {
+        self.restart = true;
+    }
+
+    /// Puts more or less work into the next pictures.
+    pub fn set_quality(&mut self, quality: Quality) {
+        if quality.shadow != self.quality.shadow {
+            self.screen.resize_shadows(&self.gpu, quality.shadow);
+            self.restart = true;
+        }
+        self.quality = quality;
+    }
+
+    /// Forgets all earlier frames.
+    pub fn begin_again(&mut self) {
+        self.count = 0;
+        self.restart = true;
+        self.before = None;
+        self.shadows = Default::default();
+        self.heights = None;
+    }
+
+    /// Every picture on the way to the finished one, for tests.
+    pub fn pictures(&self) -> Vec<(&'static str, &TextureView)> {
+        self.screen.pictures((self.count & 1) as usize)
+    }
+
+    /// The meshes of people and of what they carry.
+    pub fn add_folk(&mut self, nets: &[Vec<Net>]) {
+        let entries: Vec<_> = nets.iter().enumerate().map(|(who, levels)| Entry::person(who, levels)).collect();
+        self.folk = Some(Stock::new(&self.gpu, "folk", &entries, &self.quads));
+    }
+
+    pub fn has(&self, key: Key) -> bool {
+        self.stretches.iter().any(|s| s.key == key)
+    }
+
+    pub fn add(&mut self, key: Key, mut chunk: Chunk) {
+        let vertices = self.gpu.filled("stretch", BufferUsages::VERTEX, &chunk.verts);
+        let count = chunk.verts.len() as u32;
+        chunk.verts = Vec::new();
+        self.stretches.push(Stretch { key, chunk, z: key.begins(), vertices, count, shown: 0. });
+        self.heights = None;
+    }
+
+    /// Lets go of all stretches that are not worth keeping.
+    pub fn keep(&mut self, worth: impl Fn(Key) -> bool) {
+        self.stretches.retain(|s| worth(s.key));
+    }
+
+    /// Shows whatever is there at once, without letting it appear bit by bit.
+    pub fn show_all(&mut self) {
+        for s in &mut self.stretches {
+            s.shown = 1.;
+        }
+    }
+
+    /// Stretches of the street, each with the place where it begins.
+    pub fn near_stretches(&self) -> impl Iterator<Item = (f64, &Chunk)> {
+        self.stretches.iter().filter(|s| !s.is_far()).map(|s| (s.z, &s.chunk))
+    }
+
+    /// Draws a picture.
+    pub fn render(&mut self, to: &TextureView, shot: &Shot) {
+        let number = self.count;
+        self.count += 1;
+        let size = self.screen.size().map(f64::from);
+        let camera = &shot.camera;
+        let eye = camera.at;
+        let turn = number % 16 + 1;
+        let jitter = [halton(turn, 2) - 0.5, halton(turn, 3) - 0.5];
+        let view = View::new(camera, self.aspect, [jitter[0] * 2. / size[0], jitter[1] * 2. / size[1]]);
+        let (last_view, last_eye) = self.before.as_ref().map_or((view.steady, eye), |(v, e)| (v.steady, *e));
+        let step = eye - last_eye;
+        self.restart |= step.length() > 40.;
+
+        for s in &mut self.stretches {
+            s.shown = (s.shown + shot.dt * if s.is_far() { 2. } else { 0.9 }).min(1.);
+        }
+        let mut instances = Vec::new();
+        let maps = self.plan_maps(shot, &mut instances);
+        let plan = self.plan(shot, &view, &mut instances);
+        let lamps = self.light_lamps(shot, &view);
+        let heights = self.heights.get_or_insert_with(|| HeightMap::new(eye, camera.ahead));
+
+        // what the shaders need to know
+        let mut views = vec![[[[0_f32; 4]; 4]; 4]; VIEWS];
+        views[0][0] = mat(to_card(view.shifted));
+        for (i, map) in self.shadows.iter().enumerate() {
+            views[1 + i][0] = map.placed.map_or(Default::default(), |p| mat(to_card(p.matrix(eye))));
+        }
+        views[5][0] = mat(to_card(heights.matrix(eye)));
+        let stretches: Vec<[f32; 5]> = self
+            .stretches
+            .iter()
+            .take(MOST_STRETCHES)
+            .map(|s| [-eye.x, -eye.y, s.z - eye.z, s.shown, wrap(s.z)].map(|v| v as f32))
+            .collect();
+        let frame = Frame {
+            view: views[0][0],
+            steady_view: mat(view.steady),
+            last_view: mat(last_view),
+            unview: mat(from_texture(view.shifted)),
+            shadow_views: self.shadows.map(|s| s.placed.map_or(Default::default(), |p| mat(p.texture_matrix(eye)))),
+            shadow_texel: self.shadows.map(|s| s.placed.map_or(1., |p| p.texel as f32)),
+            camera_step: step.as_vec3().into(),
+            size: size.map(|v| v as f32),
+            jitter: jitter.map(|v| v as f32),
+            number: (number % 65_536) as f32,
+            restart: f32::from(u8::from(self.restart)),
+            map: [heights.middle[0] - eye.x, heights.middle[1] - eye.z, HeightMap::SIZE, eye.y].map(|v| v as f32),
+            zoom: view.zoom as f32,
+            cloud_steps: self.quality.clouds as f32,
+            ..frame_of(shot, self.restart)
+        };
+        let queue = &self.gpu.queue;
+        queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
+        queue.write_buffer(&self.views, 0, bytemuck::cast_slice(&views));
+        queue.write_buffer(&self.stretch_data, 0, bytemuck::cast_slice(&stretches));
+        queue.write_buffer(&self.lamps, 0, bytemuck::cast_slice(&lamps));
+        let bytes: &[u8] = bytemuck::cast_slice(&instances);
+        if bytes.len() as u64 > self.instances.size() {
+            self.instances = self.gpu.buffer("instances", BufferUsages::VERTEX, bytes.len() as u64 * 3 / 2 / 4 * 4);
+        }
+        queue.write_buffer(&self.instances, 0, bytes);
+
+        // and the work itself
+        let mut encoder = self.gpu.encoder("city");
+        for map in &maps {
+            self.draw_map(&mut encoder, map);
+        }
+        self.draw_solids(&mut encoder, shot, &plan);
+        let f = screen::Frame { gpu: &self.gpu, base: &self.base, odd: (number & 1) as usize };
+        self.screen.sky(
+            &f,
+            &mut encoder,
+            number.is_multiple_of(3) || self.restart || shot.climate.lightning.flash > 0.02,
+        );
+        self.screen.light(&f, &mut encoder);
+        self.screen.compose(
+            &f,
+            &mut encoder,
+            |pass| {
+                pass.set_bind_group(2, &self.view_group, &[0]);
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+                self.things.draw_clear(pass, &plan.things);
+                self.things.draw_clear(pass, &plan.movers);
+            },
+            |pass| {
+                if !lamps.is_empty() {
+                    pass.set_vertex_buffer(0, self.lamps.slice(..));
+                    pass.draw(0..36, 0..lamps.len() as u32);
+                }
+            },
+        );
+        self.screen.finish(&f, &mut encoder, self.drops(&shot.climate.now), to);
+        self.gpu.submit(encoder);
+
+        self.before = Some((view, eye));
+        self.restart = false;
+    }
+
+    /// Finds out which maps of depth have to be drawn again, and what goes into them.
+    fn plan_maps(&mut self, shot: &Shot, instances: &mut Vec<Instance>) -> Vec<DepthPlan> {
+        let mut plans = Vec::new();
+        let (eye, ahead) = (shot.camera.at, shot.camera.ahead);
+        if shot.env.light_color.max_element() > 1e-4 {
+            for i in 0..4 {
+                let (texels, lazy) = (self.quality.shadow, self.quality.lazy);
+                if self.shadows[i].follow(i, eye, ahead, shot.env.light, texels, lazy, self.restart) {
+                    plans.push(self.plan_shadow(i, shot, instances));
+                }
+            }
+        }
+        if self.restart || self.heights.is_none_or(|h| (eye.z - h.drawn_at).abs() > 12.) {
+            self.heights = Some(HeightMap::new(eye, ahead));
+            let near = (0..).zip(&self.stretches).filter(|(_, s)| !s.is_far()).map(|(i, _)| i).collect();
+            plans.push(DepthPlan { view: 5, stretches: near, things: Vec::new(), folk: Vec::new() });
+        }
+        plans
+    }
+
+    fn plan_shadow(&mut self, i: usize, shot: &Shot, instances: &mut Vec<Instance>) -> DepthPlan {
+        let eye = shot.camera.at;
+        let map = self.shadows[i].placed.expect("it has just been placed");
+        let far = shot.stretch_of_distance();
+        let mut lists = Lists { things: &mut self.things, folk: self.folk.as_mut() };
+        let mut stretches = Vec::new();
+        for (k, s) in (0..).zip(&self.stretches).filter(|(_, s)| !s.is_far()) {
+            let [min, max] = [s.chunk.min, s.chunk.max].map(|p| place(p, s.z, Vec3::ZERO));
+            if !map.reaches_box(min, max) {
+                continue;
+            }
+            stretches.push(k);
+            for p in &s.chunk.props {
+                let kind = p.kind as usize;
+                let at = place(p.at, s.z, eye);
+                let model = &lists.things.models[kind];
+                if model.shade > i && map.reaches_ball(eye, at, model.radius * f64::from(p.size)) {
+                    lists.things.put(kind, at.length() * far, Detail::AtMost(i.min(2)), 1., &thing(p, at));
+                }
+            }
+            if i < 2 {
+                for p in &s.chunk.folk {
+                    let at = place(p.at, s.z, eye);
+                    if map.reaches_ball(eye, at, 2.) {
+                        lists.figure(
+                            p.who as usize,
+                            p.items,
+                            at.length() * far,
+                            Detail::AtMost(i + 1),
+                            1.,
+                            &someone(p, at),
+                        );
+                    }
+                }
+            }
+        }
+        for m in shot.movers {
+            let at = m.at();
+            match m.kind() {
+                Some(kind) => {
+                    let model = &lists.things.models[kind];
+                    if model.shade > i && map.reaches_ball(eye, at, model.radius) {
+                        lists.things.put(kind, at.length() * far, Detail::AtMost(i.min(1)), 1., m.instance());
+                    }
+                }
+                None => {
+                    if i < 2 && map.reaches_ball(eye, at, 2.) {
+                        lists.figure(m.who(), m.items(), at.length() * far, Detail::AtMost(i + 1), 1., m.instance());
+                    }
+                }
+            }
+        }
+        let [things, folk] = lists.take(instances);
+        DepthPlan { view: 1 + i, stretches, things, folk }
+    }
+
+    /// Finds out what can be seen.
+    fn plan(&mut self, shot: &Shot, view: &View, instances: &mut Vec<Instance>) -> Plan {
+        let eye = shot.camera.at;
+        let far = shot.stretch_of_distance();
+        let mut seen: Vec<(f64, u32)> = Vec::new();
+        for (i, s) in (0..).zip(&self.stretches) {
+            let [min, max] = s.bounds(eye);
+            if view.sees_box(min, max) {
+                seen.push((min.z.max(-max.z).max(0.) + if s.is_far() { 1e4 } else { 0. }, i));
+            }
+        }
+        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+        let mut lists = Lists { things: &mut self.things, folk: self.folk.as_mut() };
+        for s in seen.iter().map(|(_, i)| &self.stretches[*i as usize]).filter(|s| !s.is_far()) {
+            for p in &s.chunk.props {
+                let kind = p.kind as usize;
+                let at = place(p.at, s.z, eye);
+                if view.sees_ball(at + Vec3::Y, lists.things.models[kind].radius * f64::from(p.size) + 1.) {
+                    lists.things.put(kind, at.length() * far, Detail::Smooth, s.shown, &thing(p, at));
+                }
+            }
+            for p in &s.chunk.folk {
+                let at = place(p.at, s.z, eye);
+                if view.sees_ball(at + Vec3::Y, 1.6) {
+                    lists.figure(p.who as usize, p.items, at.length() * far, Detail::Smooth, s.shown, &someone(p, at));
+                }
+            }
+        }
+        let things = lists.things.take(instances);
+        for m in shot.movers {
+            let at = m.at();
+            let radius = m.kind().map_or(1.6, |kind| lists.things.models[kind].radius + 1.);
+            if !view.sees_ball(at + Vec3::Y, radius) {
+                continue;
+            }
+            let away = at.length() * far;
+            match m.kind() {
+                Some(kind) => lists.things.put(kind, away, Detail::Smooth, m.shown(), m.instance()),
+                None => lists.figure(m.who(), m.items(), away, Detail::Smooth, m.shown(), m.instance()),
+            }
+        }
+        let [movers, folk] = lists.take(instances);
+        Plan { stretches: seen.into_iter().map(|(_, i)| i).collect(), things, movers, folk }
+    }
+
+    /// Lamps that are near enough, those of cars last.
+    fn light_lamps(&self, shot: &Shot, view: &View) -> Vec<[f32; 8]> {
+        let (eye, env) = (shot.camera.at, shot.env);
+        let range = self.quality.lamp_range;
+        let mut lamps = Vec::new();
+        for s in self.stretches.iter().filter(|s| !s.is_far()) {
+            let [min, max] = s.bounds(eye);
+            if min.z > range || max.z < -30. {
+                continue;
+            }
+            for l in &s.chunk.lights {
+                let at = place(l.at, s.z, eye);
+                let away = at.length();
+                if away > range || lamps.len() >= self.quality.lamps {
+                    continue;
+                }
+                let glow = brightness(l, shot) * ((range - away) / 60.).min(1.) * s.shown;
+                if glow >= 0.01 && view.sees_ball(at, f64::from(l.radius)) {
+                    lamps.push(lamp(at, l.radius, l.color, glow * 0.19, l.kind));
+                }
+            }
+        }
+        if env.lamp > 0.2 {
+            for b in shot.beams.iter().filter(|b| b.at().length_squared() < 1.4e4) {
+                if lamps.len() < MOST_LAMPS && view.sees_ball(b.at(), f64::from(b.radius)) {
+                    lamps.push(lamp(b.at(), b.radius, b.color, env.lamp * 0.19, b.kind));
+                }
+            }
+        }
+        lamps
+    }
+
+    /// How many drops or flakes are in the air.
+    fn drops(&self, w: &Weather) -> u32 {
+        let most = if w.snow > 0.02 {
+            9000. * w.snow
+        } else if w.rain > 0.02 {
+            8000. * w.rain
+        } else {
+            0.
+        };
+        (most * self.quality.rain).round() as u32
+    }
+
+    fn draw_map(&self, encoder: &mut CommandEncoder, plan: &DepthPlan) {
+        let from_above = plan.view == 5;
+        let (label, to) = if from_above {
+            ("map of heights", self.screen.height_map())
+        } else {
+            (["shadow 1", "shadow 2", "shadow 3", "shadow 4"][plan.view - 1], self.screen.shadow_map(plan.view - 1))
+        };
+        let pass = &mut self.gpu.draw(encoder, label, &[], depths(to));
+        self.bind(pass, plan.view);
+        let shadows = &self.solids.shadows;
+        pass.set_pipeline(if from_above { &self.solids.heights } else { &shadows.city });
+        // roofs of glass count only for the map of heights: they keep the rain out
+        self.draw_stretches(pass, plan.stretches.iter().copied(), from_above);
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        if !plan.things.is_empty() {
+            pass.set_pipeline(&shadows.things);
+            self.things.draw(pass, &plan.things);
+        }
+        if let Some(folk) = self.folk.as_ref().filter(|_| !plan.folk.is_empty()) {
+            pass.set_pipeline(&shadows.folk);
+            folk.draw(pass, &plan.folk);
+        }
+    }
+
+    fn draw_solids(&self, encoder: &mut CommandEncoder, shot: &Shot, plan: &Plan) {
+        let pass = &mut self.screen.solids(&self.gpu, encoder);
+        self.bind(pass, 0);
+        if self.quality.depth_first {
+            pass.set_pipeline(&self.solids.city_first);
+            // those that are still appearing have holes
+            let whole = plan.stretches.iter().copied().filter(|&i| self.stretches[i as usize].shown >= 1.);
+            self.draw_stretches(pass, whole, false);
+        }
+        pass.set_pipeline(&self.solids.city);
+        self.draw_stretches(pass, plan.stretches.iter().copied(), false);
+
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        pass.set_pipeline(&self.solids.things);
+        self.things.draw(pass, &plan.things);
+        pass.set_pipeline(&self.solids.movers);
+        self.things.draw(pass, &plan.movers);
+        if let Some(folk) = &self.folk {
+            pass.set_pipeline(&self.solids.folk);
+            folk.draw(pass, &plan.folk);
+        }
+        if shot.climate.now.rain < 0.3 && shot.env.night < 0.5 {
+            pass.set_pipeline(&self.solids.birds);
+            pass.draw(0..BIRDS * 6, 0..1);
+        }
+    }
+
+    /// The groups that all solid things need.
+    fn bind(&self, pass: &mut RenderPass, view: usize) {
+        pass.set_bind_group(0, &self.base, &[]);
+        pass.set_bind_group(1, &self.surfaces, &[]);
+        pass.set_bind_group(2, &self.view_group, &[view as u32 * VIEW_SLOT as u32]);
+    }
+
+    fn draw_stretches(&self, pass: &mut RenderPass, which: impl Iterator<Item = u32>, with_roofs: bool) {
+        pass.set_index_buffer(self.quads.slice(..), IndexFormat::Uint32);
+        pass.set_vertex_buffer(1, self.stretch_data.slice(..));
+        for i in which {
+            let s = &self.stretches[i as usize];
+            let corners = if with_roofs { s.count } else { s.chunk.solid };
+            if corners > 0 {
+                pass.set_vertex_buffer(0, s.vertices.slice(..));
+                pass.draw_indexed(0..corners / 4 * 6, 0, i..i + 1);
+            }
+        }
+    }
+}
+
+impl Shot<'_> {
+    /// With a wider lens everything looks farther away, and needs less detail.
+    fn stretch_of_distance(&self) -> f64 {
+        self.camera.angle / 0.98
+    }
+}
+
+/// Things and people that are sorted into lists together.
+struct Lists<'a> {
+    things: &'a mut Stock,
+    folk: Option<&'a mut Stock>,
+}
+
+impl Lists<'_> {
+    /// Somebody and what they have with them. `items` is a set of bits, and its fraction says how far the umbrella is put away.
+    fn figure(&mut self, who: usize, items: f32, away: f64, detail: Detail, shown: f64, it: &Instance) {
+        let Some(folk) = &mut self.folk else { return };
+        folk.put(who, away, detail, shown, it);
+        for i in (0..item::COUNT).filter(|i| items as u8 >> i & 1 == 1) {
+            let left = if 1 << i == item::BROLLY { shown * (1. - f64::from(items.fract())) } else { shown };
+            folk.put(people::FIGURES + i, away, detail, left, it);
+        }
+    }
+
+    fn take(&mut self, all: &mut Vec<Instance>) -> [Vec<Batch>; 2] {
+        [self.things.take(all), self.folk.as_mut().map_or(Vec::new(), |f| f.take(all))]
+    }
+}
+
+/// The numbers for something that stands somewhere.
+fn thing(p: &crate::builder::Prop, at: Vec3) -> Instance {
+    let [x, y, z] = at.as_vec3().to_array();
+    let mut i = [0.; 20];
+    i[..10].copy_from_slice(&[x, y, z, p.yaw, p.size, p.seed, p.tall, 0., p.light[0], p.light[1]]);
+    i[19] = 32.;
+    i
+}
+
+/// The numbers for somebody who stays there.
+fn someone(p: &crate::builder::Person, at: Vec3) -> Instance {
+    let [x, y, z] = at.as_vec3().to_array();
+    let build = 0.96 + 0.07 * (f64::from(p.seed) * 313.).fract();
+    let mut i = [0.; 20];
+    i[..10].copy_from_slice(&[x, y, z, p.yaw, p.size, p.seed, build as f32, 0., p.light[0], p.light[1]]);
+    i[17..].copy_from_slice(&[p.clip, 1., p.look]);
+    i
+}
+
+fn things_stock(gpu: &Gpu, quads: &Buffer) -> Stock {
+    let all = props::build();
+    let entries: Vec<_> = Kind::ALL.iter().zip(&all).map(|(kind, levels)| Entry::thing(*kind, levels)).collect();
+    Stock::new(gpu, "things", &entries, quads)
+}
+
+/// How bright a lamp of the street is just now.
+fn brightness(l: &Light, shot: &Shot) -> f64 {
+    let env = shot.env;
+    match l.kind as i32 {
+        1 => env.glow * 0.55 * (0.3 + 0.7 * env.lamp),
+        2 => env.lamp * (shot.time * 2.2 + f64::from(l.at[0])).sin().max(0.),
+        _ => env.lamp,
+    }
+}
+
+fn lamp(at: Vec3, radius: f32, color: [f32; 3], glow: f64, kind: f32) -> [f32; 8] {
+    let [x, y, z] = at.as_vec3().to_array();
+    let [r, g, b] = color.map(|v| (f64::from(v) * glow) as f32);
+    [x, y, z, radius, r, g, b, kind]
+}
+
+/// The part of a frame that follows from what is shown alone.
+fn frame_of(shot: &Shot, restart: bool) -> Frame {
+    let (climate, e) = (shot.climate, shot.env);
+    let (w, lightning) = (&climate.now, &climate.lightning);
+    let one = |v: f64| v as f32;
+    let three = |v: Vec3| v.as_vec3().to_array();
+    let snowing = w.snow > 0.02;
+    let eye = shot.camera.at;
+    let drops = e.over * if snowing { 1.7 } else { 1.5 }
+        + e.cloud_shade * 0.4
+        + v3(1., 0.7, 0.45) * 0.03 * e.lamp
+        + Vec3::splat(lightning.flash * 1.5);
+    Frame {
+        camera: three(v3(eye.x, eye.y, wrap(eye.z))),
+        time: one(modulo(shot.time, LAP)),
+        dt: one(shot.dt),
+        near: one(NEAR),
+        far: one(FAR),
+        cloud_drift: climate.clouds.map(one),
+        wind: one(0.4 + w.wind),
+        fog: [w.fog, w.fog_height, w.haze, e.scatter].map(one),
+        fog_tint: three(e.fog_tint),
+        flash: one(lightning.flash),
+        flash_dir: three(lightning.from),
+        night: one(e.night),
+        sun: three(e.sun),
+        disc: one(e.disc),
+        sun_color: three(e.sun_color),
+        stars: one(e.stars),
+        moon: three(e.moon),
+        cool: one(e.cool * 0.85),
+        light: three(e.light),
+        cloud_shadow: one((w.cover * 1.5).min(1.) * (1. - w.over) * 0.75),
+        light_color: three(e.light_color),
+        cover: one(e.cover),
+        cloud_light: three(if e.sun.y < -0.05 { e.moon } else { e.sun }),
+        cloud_dark: one(w.dark),
+        cloud_sun: three(e.cloud_sun),
+        wet: one(w.wet),
+        cloud_shade: three(e.cloud_shade),
+        rain: one(w.rain),
+        ground: three(e.ground),
+        snow: one(climate.snow),
+        ambient: three(e.ambient),
+        lamp: one(e.lamp),
+        lamp_indoors: three(e.lamp_indoors),
+        lit: one(e.lit),
+        window_glow: one(e.window_glow),
+        glow: one(e.glow),
+        shop: one(e.shop),
+        adapt: if restart { 1. } else { one((shot.dt * 1.6).min(1.)) },
+        night_color: three(e.night_color),
+        mie: one(w.mie),
+        sun_tint: three(e.sun_tint),
+        sun_power: one(e.sun_power),
+        overcast: three(e.over),
+        over: one(w.over),
+        wash: one(e.wash),
+        evening: one(e.cool),
+        pale: one(e.pale),
+        snowing: f32::from(u8::from(snowing)),
+        velocity: three(shot.camera.velocity),
+        bias: one(e.bias),
+        rain_color: three(drops),
+        bloom: one(e.bloom * 0.36),
+        rain_wind: climate.rain_wind().map(one),
+        rain_shift: climate.rain.map(one),
+        saturation: one(e.saturation),
+        contrast: one(e.contrast),
+        shadow_tint: three(e.shadow_tint),
+        light_tint: three(e.light_tint),
+        birds: three(shot.birds - eye),
+        ..bytemuck::Zeroable::zeroed()
+    }
+}
+
+fn ratio(size: [u32; 2]) -> f64 {
+    f64::from(size[0].max(1)) / f64::from(size[1].max(1))
+}
+
+/// Pictures have even sizes, as some are half as large.
+fn even(size: [u32; 2]) -> [u32; 2] {
+    size.map(|v| (v & !1).max(16))
+}
+
+/// Numbers from 0 to 1 that fill the space between evenly.
+fn halton(mut i: u64, base: u64) -> f64 {
+    let (mut part, mut sum) = (1., 0.);
+    while i > 0 {
+        part /= base as f64;
+        sum += part * (i % base) as f64;
+        i /= base;
+    }
+    sum
+}

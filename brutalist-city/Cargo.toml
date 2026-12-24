@@ -1,5 +1,6 @@
 [workspace]
-members = ["core", "native"]
+members = ["core", "native", "web"]
+default-members = ["core", "native"]
 resolver = "3"
 
 [profile.release]

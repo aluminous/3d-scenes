@@ -27,12 +27,12 @@ export class Kit extends Builder {
     }
     this.n += 4;
   }
-  // a sheet of points G[row][column], shaded smooth, facing away from o.from or towards o.face. mat may choose cell by cell, o.N the normals
+  // a sheet of points G[row][column], shaded smooth, facing away from o.from or towards o.face, with o.each every point by itself. mat may choose cell by cell, o.N the normals
   sheet(G, mat, part = 0, o = {}) {
     const R = G.length, C = G[0].length, w = o.wrap, out = p => (o.face ? o.face : sub(p, o.from || [0, p[1], 0]));
     const N = G.map((row, i) => row.map((p, j) => { const a = row[w ? (j + C - 1) % C : max(0, j - 1)], b = row[w ? (j + 1) % C : min(C - 1, j + 1)], c = G[max(0, i - 1)][j], d = G[min(R - 1, i + 1)][j], n = cross(sub(b, a), sub(d, c)); return hypot(...n) < 1e-7 ? null : unit(n); }));
     let s = 0; if (!o.axis) G.forEach((r, i) => r.forEach((p, j) => { if (N[i][j]) s += dot(N[i][j], out(p)); })); s = s < 0 ? -1 : 1;
-    const uv = o.uv || (p => [p[2], p[1]]), nn = o.N || ((i, j) => { const n = N[i][j % C]; return n ? n.map(v => v * s) : unit(out(G[i][j % C])); });
+    const uv = o.uv || (p => [p[2], p[1]]), nn = o.N || ((i, j) => { const n = N[i][j % C], f = out(G[i][j % C]), t = o.each ? (dot(n || f, f) < 0 ? -1 : 1) : s; return n ? n.map(v => v * t) : unit(f); });
     for (let i = 0; i < R - 1; i++) for (let j = 0; j < (w ? C : C - 1); j++) {
       const m = typeof mat === 'function' ? mat(i, j) : mat; if (m == null) continue;
       const q = s > 0 ? [[i, j], [i, j + 1], [i + 1, j + 1], [i + 1, j]] : [[i, j + 1], [i, j], [i + 1, j], [i + 1, j + 1]];

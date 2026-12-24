@@ -9,3 +9,6 @@ publish = false
 bytemuck = { version = "1", features = ["derive"] }
 glam = { version = "0.34", default-features = false, features = ["std", "f64"] }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
+
+[dev-dependencies]
+naga = { version = "31", features = ["wgsl-in"] }

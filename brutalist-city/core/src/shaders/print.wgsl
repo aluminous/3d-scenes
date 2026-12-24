@@ -1,0 +1,43 @@
+// The finished picture as the screen wants it: sharpened a little, exposed, colored and pressed into 0 to 1.
+
+/// Fits any brightness into 0 to 1 the way film does.
+fn film(c: vec3f) -> vec3f {
+    let a = mat3x3f(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c;
+    let b = (a * (a + 0.0245786) - 0.000090537) / (a * (0.983729 * a + 0.4329510) + 0.238081);
+    return mat3x3f(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * b;
+}
+
+fn sharp(uv: vec2f) -> vec3f {
+    let e = 1.0 / vec2f(textureDimensions(picture));
+    let c = textureSampleLevel(picture, clamped, uv, 0.0).rgb;
+    let n = textureSampleLevel(picture, clamped, uv + vec2f(0.0, e.y), 0.0).rgb;
+    let s = textureSampleLevel(picture, clamped, uv - vec2f(0.0, e.y), 0.0).rgb;
+    let w = textureSampleLevel(picture, clamped, uv - vec2f(e.x, 0.0), 0.0).rgb;
+    let o = textureSampleLevel(picture, clamped, uv + vec2f(e.x, 0.0), 0.0).rgb;
+    let least = min(c, min(min(n, s), min(w, o)));
+    let most = max(c, max(max(n, s), max(w, o)));
+    return clamp(c + (c * 4.0 - n - s - w - o) * 0.17, least * 0.9, most * 1.06);
+}
+
+/// The only pass that writes the top row first, as screens want it.
+@fragment
+fn print(in: Full) -> @location(0) vec4f {
+    let uv = vec2f(in.uv.x, 1.0 - in.uv.y);
+    let rain = textureSampleLevel(rain_layer, clamped, uv, 0.0);
+    var c = sharp(uv) * (1.0 - rain.a * 0.5) + rain.rgb;
+    c = mix(c, textureSampleLevel(bloom, clamped, uv, 0.0).rgb, frame.bloom);
+    c *= 0.19 / pow(max(textureLoad(measured, vec2i(0), 0).r, 0.0012), 0.80) * frame.bias;
+    let off = uv - 0.5;
+    c *= 1.0 - 0.62 * dot(off, off) * 1.15;
+
+    c = mix(c * frame.shadow_tint, c * frame.light_tint, ease(0.03, 0.75, luminance(c)));
+    c = mix(vec3f(luminance(c)), c, frame.saturation);
+    c = pow(saturate(film(c * 1.28)), vec3f(1.0 / 2.2));
+    c = mix(c, c * c * (3.0 - 2.0 * c), frame.contrast);
+
+    // a little grain hides the steps between shades
+    let at = vec2f(in.pixel.x, uv.y / in.uv.y * in.pixel.y);
+    let time = wrap(frame.time, 100.0);
+    let grain = rand2(at + fract(time) * 771.0) + rand2(at * 1.3 + fract(time * 1.7) * 331.0) - 1.0;
+    return vec4f(c + grain * 0.021 * (1.0 - 0.6 * luminance(c)), 1.0);
+}

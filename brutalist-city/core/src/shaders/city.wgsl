@@ -1,0 +1,218 @@
+// Every wall, floor, road, window and room of the city. Here are the numbers that the builder writes into the corners of its
+// faces, and here the material is picked. Where to look for one:
+//   concrete.wgsl  boards, ridges, joints, holes         stains.wgsl    soot, rust, lime, cracks, moss, lichen
+//   skyline.wgsl   towers far away                       paving.wgsl    slabs, setts, curbs
+//   road.wgsl      lanes, marks, repairs, covers         ground.wgsl    lawn, earth, gravel, bark, water
+//   window.wgsl    frames, glass, curtains, lamplight    rooms.wgsl     furniture and what it is made of
+//   hall.wgsl      floors of the great halls             fittings.wgsl  metal, wood, panels, signs, lamps
+//   graphic.wgsl   posters and inks                      place.wgsl     what all of them share
+
+// Materials, `M` in builder.rs. The numbers that are missing belong to things and people.
+const M_CAST = 0u;          // concrete from smooth molds
+const M_BOARD = 1u;         // from upright boards
+const M_BOARDH = 2u;        // from level ones
+const M_RIB = 3u;           // with ridges
+const M_SOFFIT = 4u;        // seen from below
+const M_GLASS = 5u;
+const M_METAL = 6u;
+const M_ASPHALT = 7u;
+const M_WATER = 8u;
+const M_LAMP = 9u;
+const M_SOIL = 10u;
+const M_PEBBLE = 11u;
+const M_GLOW = 13u;
+const M_FAR = 14u;
+const M_SIGN = 15u;
+const M_PAVE = 16u;
+const M_BEACON = 17u;
+const M_WOOD = 26u;
+const M_COLOR = 30u;
+const M_CARPET = 31u;
+const M_FLOOR = 32u;
+const M_POSTER = 33u;
+const M_WORDS = 34u;
+const M_LAWN = 35u;
+const M_DOWNLIGHT = 36u;
+
+// Flags of a face, `flag` in builder.rs.
+const FLAG_SOLID_SIDES = 1u;    // no joints at the sides
+const FLAG_SOLID_LEVELS = 2u;   // and none above and below
+const FLAG_SILL = 4u;           // below a sill
+const FLAG_SHELTER = 8u;        // below an overhang
+const FLAG_STAGGER = 16u;       // panels laid like bricks
+const FLAG_ROUND = 32u;         // runs around a curve
+const FLAG_INSIDE = 64u;        // indoors
+const FLAG_SPILL = 128u;        // a reveal that catches the light of its own window
+
+// Kinds of windows by who is behind them, `pane` in builder.rs.
+const PANE_FLAT = 0u;
+const PANE_RED = 1u;            // flats with burnt red ceilings
+const PANE_OFFICE = 2u;
+const PANE_DARK = 3u;           // nobody is ever in
+const PANE_SHOP = 4u;
+const PANE_CAFE = 5u;
+
+/// A corner of a face, `Vertex` in builder.rs, and the stretch of the city that it belongs to.
+struct Built {
+    @location(0) position: vec3f,
+    @location(1) normal: vec4f,         // and how open to the sky
+    @location(2) uv_size: vec4f,        // place on the face, then the size of the face
+    @location(3) what: vec4u,           // material, seed, run, tone
+    @location(4) more: vec4u,           // hang, flags, light from the sky, light from lamps
+    @location(5) offset_fade: vec4f,    // from the camera to the stretch, then how much of it has appeared
+    @location(6) chunk_z: f32,          // where the stretch begins along the city
+}
+
+struct Corner {
+    @invariant @builtin(position) clip: vec4f,
+    @location(0) ray: vec3f,            // from the camera
+    @location(1) world: vec3f,
+    @location(2) normal: vec4f,
+    @location(3) uv: vec2f,
+    @location(4) water: vec2f,          // see `run` and `hang` in place.wgsl
+    @location(5) light: vec2f,          // indoors, square roots of what comes from the sky and from lamps
+    @location(6) @interpolate(flat, either) size: vec2f,
+    @location(7) @interpolate(flat, either) seed_tone_fade: vec3f,
+    @location(8) @interpolate(flat, either) kinds: vec3u,   // material, flags, kind of window
+}
+
+/// The kind of window: on glass its own, on a reveal that of the window beside it.
+fn pane_at(built: Built) -> u32 {
+    if built.what.x != M_GLASS {
+        return built.more.z / 42u;
+    }
+    return min(built.what.z / 42u, PANE_CAFE);
+}
+
+@vertex
+fn city_vertex(built: Built) -> Corner {
+    let material = built.what.x;
+    let flags = built.more.y;
+    let run = f32(built.what.z);
+    let hang = f32(built.more.x);
+
+    var corner: Corner;
+    // the same as in city_depth.wgsl, to the last bit
+    corner.clip = view * vec4f(built.position + built.offset_fade.xyz, 1.0);
+    corner.ray = built.position + built.offset_fade.xyz;
+    corner.world = built.position + vec3f(0.0, 0.0, built.chunk_z);
+    corner.normal = built.normal;
+    corner.uv = built.uv_size.xy;
+    corner.size = built.uv_size.zw;
+    if (flags & FLAG_INSIDE) != 0u && material != M_GLASS {
+        corner.water = vec2f(run, hang) * 0.02;
+    } else {
+        corner.water = vec2f(run * 0.2, select(hang * 0.125, 40.0, hang > 254.5));
+    }
+    corner.light = vec2f(built.more.zw) / 255.0;
+    corner.seed_tone_fade = vec3f(f32(built.what.y), f32(built.what.w) / 255.0, built.offset_fade.w);
+    corner.kinds = vec3u(material, flags, pane_at(built));
+    return corner;
+}
+
+fn place_at(corner: Corner, world_dx: vec3f, world_dy: vec3f, uv_dx: vec2f, uv_dy: vec2f) -> Place {
+    var p: Place;
+    p.world = corner.world;
+    p.ray = corner.ray;
+    p.normal = normalize(corner.normal.xyz);
+    if abs(p.normal.y) < 0.94 {
+        p.right = normalize(cross(vec3f(0.0, 1.0, 0.0), p.normal));
+        p.up = cross(p.normal, p.right);
+    } else {
+        p.right = vec3f(1.0, 0.0, 0.0);
+        p.up = vec3f(0.0, 0.0, 1.0);
+    }
+    p.uv = corner.uv;
+    p.uv_dx = uv_dx;
+    p.uv_dy = uv_dy;
+    p.size = corner.size;
+    p.seed = corner.seed_tone_fade.x;
+    p.tone = corner.seed_tone_fade.y;
+    p.flags = corner.kinds.y;
+    p.pane = corner.kinds.z;
+    p.open = corner.normal.w;
+    p.run = corner.water.x;
+    p.hang = corner.water.y;
+
+    if abs(p.normal.y) >= 0.7 {
+        p.at = p.world.xz;
+        p.at_dx = world_dx.xz;
+        p.at_dy = world_dy.xz;
+    } else if has(p, FLAG_ROUND) {
+        p.at = vec2f(p.uv.x + p.seed * 3.1, p.world.y);
+        p.at_dx = vec2f(uv_dx.x, world_dx.y);
+        p.at_dy = vec2f(uv_dy.x, world_dy.y);
+    } else {
+        // walls that stand one behind the other are shifted, so that they never show the same stains
+        p.at = vec2f(dot(p.world, p.right) + dot(p.world, p.normal) * 3.7, p.world.y);
+        p.at_dx = vec2f(dot(world_dx, p.right), world_dx.y);
+        p.at_dy = vec2f(dot(world_dy, p.right), world_dy.y);
+    }
+    p.footprint = vec2f(length(vec2f(p.at_dx.x, p.at_dy.x)), length(vec2f(p.at_dx.y, p.at_dy.y))) + 1e-4;
+    p.pixel = max(p.footprint.x, p.footprint.y);
+    return p;
+}
+
+fn material_at(material: u32, p: Place) -> Surface {
+    switch material {
+        case M_CAST, M_BOARD, M_BOARDH, M_RIB, M_SOFFIT: { return concrete(material, p); }
+        case M_GLASS: { return window(p); }
+        case M_METAL: { return metal(p); }
+        case M_ASPHALT: { return asphalt(p); }
+        case M_WATER: { return water(); }
+        case M_LAMP: { return lamp_glass(p); }
+        case M_SOIL: { return soil(p); }
+        case M_PEBBLE: { return gravel(p); }
+        case M_GLOW: { return glowing_slats(p); }
+        case M_FAR: { return skyline(p); }
+        case M_SIGN: { return stenciled_number(p); }
+        case M_PAVE: { return paving(p); }
+        case M_BEACON: { return beacon(p); }
+        case M_WOOD: { return wooden_boards(p); }
+        case M_COLOR: { return lining(p); }
+        case M_CARPET: { return carpet(p); }
+        case M_FLOOR: { return hall_floor(p); }
+        case M_POSTER: { return framed_poster(p); }
+        case M_WORDS: { return lettering(p); }
+        case M_LAWN: { return lawn(p); }
+        case M_DOWNLIGHT: { return downlight(p); }
+        default: { return plain_surface(vec3f(0.4)); }
+    }
+}
+
+@fragment
+fn city_paint(corner: Corner) -> Paint {
+    // these must be taken where every pixel passes
+    let world_dx = dpdx(corner.world);
+    let world_dy = dpdy(corner.world);
+    let uv_dx = dpdx(corner.uv);
+    let uv_dy = dpdy(corner.uv);
+    let fade = corner.seed_tone_fade.z;
+    if fade < 1.0 && dither(corner.clip.xy, wrap(frame.number, 8.0)) >= fade {
+        discard;
+        return Paint();
+    }
+
+    let material = corner.kinds.x;
+    let p = place_at(corner, world_dx, world_dy, uv_dx, uv_dy);
+    var s = material_at(material, p);
+
+    if has(p, FLAG_SPILL) && material < M_GLASS {
+        // the light of the window next to it, if somebody is in
+        let seed = p.seed / 256.0;
+        let tint = lamp_color(p.pane, rand1(room_seed(seed, 0.0) * 91.0));
+        s.glow += s.color * tint * lamp_on(seed, 0.0, p.pane) * corner.light.y * frame.window_glow * 0.62;
+    }
+    if has(p, FLAG_INSIDE) && material != M_GLASS {
+        let lamps = corner.light.y * corner.light.y * 1.55 + downlights(p);
+        s.glow += s.color * frame.lamp_indoors * lamps;
+        s.kind = INDOORS + min(0.97, corner.light.x * corner.light.x);
+    }
+
+    let normal = normalize(p.normal - p.right * s.slope.x - p.up * s.slope.y);
+    return Paint(
+        vec4f(sqrt(saturate(s.color)), saturate(s.pores * p.open)),
+        vec4f(fold(normal), s.roughness, s.kind),
+        vec4f(s.glow, saturate(s.pores)),
+    );
+}

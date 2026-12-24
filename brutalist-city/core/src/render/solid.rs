@@ -1,0 +1,146 @@
+//! How solid things are drawn: the city itself, things and people, each into the four pictures that are lit later, and into maps
+//! of depth.
+
+use super::gpu::{BYTES, Gpu, LIGHT, Look, target, wgsl};
+use crate::builder::Vertex;
+use crate::clips::Clip;
+use crate::gait;
+use crate::math::Vec3;
+use wgpu::*;
+
+/// What a mesh is made of, see `builder::Vertex`.
+pub const CORNER: VertexBufferLayout = VertexBufferLayout {
+    array_stride: size_of::<Vertex>() as u64,
+    step_mode: VertexStepMode::Vertex,
+    attributes: &vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x4, 3 => Uint8x4, 4 => Uint8x4],
+};
+
+/// Which stretch of the city it belongs to: its offset from the camera, how far it has appeared, where along the avenue it begins.
+pub const STRETCH: VertexBufferLayout = VertexBufferLayout {
+    array_stride: 20,
+    step_mode: VertexStepMode::Instance,
+    attributes: &vertex_attr_array![5 => Float32x4, 6 => Float32],
+};
+
+/// Which of many it is, see `things::Instance`.
+pub const INSTANCE: VertexBufferLayout = VertexBufferLayout {
+    array_stride: 80,
+    step_mode: VertexStepMode::Instance,
+    attributes: &vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4],
+};
+
+pub struct Solids {
+    pub city: RenderPipeline,
+    /// Depth only, in the same pass: then the heavy shader of the city runs about once per pixel.
+    pub city_first: RenderPipeline,
+    pub things: RenderPipeline,
+    /// The same for things that move: they also write down how far.
+    pub movers: RenderPipeline,
+    pub folk: RenderPipeline,
+    pub birds: RenderPipeline,
+    pub shadows: DepthOnly,
+    /// The city from above.
+    pub heights: RenderPipeline,
+}
+
+pub struct DepthOnly {
+    pub city: RenderPipeline,
+    pub things: RenderPipeline,
+    pub folk: RenderPipeline,
+}
+
+impl Solids {
+    /// `layouts`: the groups for the frame, for the surfaces and for the view.
+    pub fn new(gpu: &Gpu, layouts: &[&BindGroupLayout; 3]) -> Self {
+        let city = gpu.module(
+            "city",
+            wgsl!(
+                "common" "frame" "noise" "surface" "graphic" "place" "concrete" "stains" "paving" "road" "ground" "hall"
+                "fittings" "skyline" "window" "rooms" "city"
+            ),
+        );
+        let city_depth = gpu.module("city depth", wgsl!("common" "frame" "noise" "surface" "city_depth" "nothing"));
+        let thing = gpu.module(
+            "things",
+            wgsl!(
+                "common" "frame" "noise" "surface" "graphic" "instance" "instance_paint" "thing_place" "leaves" "coachwork"
+                "vehicle" "cabin" "furniture" "thing" "thing_depth"
+            ),
+        );
+        let folk = wgsl!(
+            "common" "frame" "noise" "surface" "instance" "instance_paint" "folk_pose" "cloth" "tops" "legwear" "skin"
+            "belongings" "folk" "folk_depth"
+        );
+        let folk = gpu.module("folk", &[&skeleton(), folk].concat());
+        let bird = gpu.module("birds", wgsl!("common" "frame" "noise" "surface" "bird"));
+
+        let pictures =
+            [target(BYTES, None), target(LIGHT, None), target(LIGHT, None), target(TextureFormat::Rg16Float, None)];
+        let still = pictures.clone().map(|t| ColorTargetState {
+            write_mask: if t.format == TextureFormat::Rg16Float { ColorWrites::empty() } else { ColorWrites::ALL },
+            ..t
+        });
+        let none = pictures.clone().map(|t| ColorTargetState { write_mask: ColorWrites::empty(), ..t });
+
+        let draw = |look: Look| gpu.pipeline(&Look { layouts, depth: Some(true), ..look });
+        // the light's way is longer for the back of what casts a shadow, but nothing here is solid all through: draw both sides,
+        // and move them away a little
+        let bias = DepthBiasState { constant: 4, slope_scale: 1.6, clamp: 0. };
+        let (stretch, instance) = (&[CORNER, STRETCH], &[CORNER, INSTANCE]);
+        let depth = |label, module, vertex, fragment, buffers| {
+            draw(Look { buffers, bias, ..Look::new(label, module, vertex, fragment) })
+        };
+        Self {
+            city: draw(Look {
+                buffers: stretch,
+                targets: &still,
+                cull: Some(Face::Back),
+                ..Look::new("city", &city, "city_vertex", Some("city_paint"))
+            }),
+            city_first: draw(Look {
+                buffers: stretch,
+                targets: &none,
+                cull: Some(Face::Back),
+                ..Look::new("city first", &city_depth, "city_depth", Some("paint_nothing"))
+            }),
+            things: draw(Look {
+                buffers: instance,
+                targets: &still,
+                ..Look::new("things", &thing, "thing_vertex", Some("thing_paint"))
+            }),
+            movers: draw(Look {
+                buffers: instance,
+                targets: &pictures,
+                ..Look::new("movers", &thing, "thing_vertex", Some("thing_paint"))
+            }),
+            folk: draw(Look {
+                buffers: instance,
+                targets: &pictures,
+                ..Look::new("folk", &folk, "folk_vertex", Some("folk_paint"))
+            }),
+            birds: draw(Look { targets: &still, ..Look::new("birds", &bird, "bird_wing", Some("paint_bird")) }),
+            shadows: DepthOnly {
+                city: depth("shadow of the city", &city_depth, "city_depth", None, stretch),
+                things: depth("shadow of things", &thing, "thing_depth_vertex", Some("thing_depth_paint"), instance),
+                folk: depth("shadow of folk", &folk, "folk_depth_vertex", None, instance),
+            },
+            heights: draw(Look { buffers: stretch, ..Look::new("heights", &city_depth, "city_depth", None) }),
+        }
+    }
+}
+
+/// What shaders/folk_pose.wgsl has to know about the skeleton: its joints at rest and which way the arms point then.
+fn skeleton() -> String {
+    let point = |p: &Vec3| {
+        let [x, y, z] = p.as_vec3().to_array();
+        format!("vec3f({x:?}, {y:?}, {z:?})")
+    };
+    let (bones, phases, clips) = (gait::BONES, gait::PHASES, Clip::ALL.len());
+    let [arm_x, arm_y, _] = gait::ARM.as_vec3().to_array();
+    let rest: Vec<_> = gait::REST.iter().map(point).collect();
+    format!(
+        "const BONES = {bones}u;\nconst PHASES = {phases}.0;\nconst CLIPS = {clips}.0;\nconst ARM_X = {arm_x:?};\n\
+         const ARM_Y = {arm_y:?};\nconst REST = array<vec3f, {bones}>({});\n",
+        rest.join(", ")
+    )
+}

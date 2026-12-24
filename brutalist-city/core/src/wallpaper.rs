@@ -1,0 +1,192 @@
+//! The scene as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
+
+use crate::body;
+use crate::env::Weather;
+use crate::render::{Gpu, Quality, Renderer};
+use crate::scene::{Aside, Scene};
+use wgpu::*;
+
+/// What can change from one frame to the next.
+#[derive(Clone, Copy, Debug)]
+pub struct Input<'a> {
+    /// Seconds since the last frame. 0 on the first one after the wallpaper was out of sight: then it may jump.
+    pub dt: f32,
+    /// From 0 to 24.
+    pub hour: f32,
+    /// In the order of `wallpaper/scene.json`: how to get around, how fast, which weather.
+    pub settings: &'a [f32],
+    /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
+    pub page: f32,
+    /// How far the phone is turned from how it is held, -1 to 1: its right edge down, its top edge back.
+    pub tilt: [f32; 2],
+}
+
+/// The settings, understood.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Wish {
+    on_foot: bool,
+    /// 0 stands still, 1 is as fast as it gets.
+    haste: f64,
+    /// A place in `Weather::ALL`, or none if it is to change by itself.
+    weather: Option<usize>,
+}
+
+impl Wish {
+    fn read(settings: &[f32]) -> Self {
+        let number = |i: usize, default: f64| {
+            settings.get(i).map(|v| f64::from(*v)).filter(|v| v.is_finite()).unwrap_or(default)
+        };
+        Self {
+            on_foot: number(0, 0.) >= 0.5,
+            haste: number(1, 0.4).clamp(0., 1.),
+            weather: (number(2, 0.) as usize).checked_sub(1).filter(|w| *w < Weather::ALL.len()),
+        }
+    }
+}
+
+pub struct Wallpaper {
+    scene: Scene,
+    quality: u32,
+    /// What was asked for in the frame before.
+    wish: Wish,
+    /// Page and tilt as they are followed, a little behind.
+    page: f64,
+    tilt: [f64; 2],
+}
+
+/// How much work goes into a picture, and the most pixels that it has.
+fn effort(quality: u32) -> (Quality, f64) {
+    match quality {
+        0 => (Quality::LOW, 0.35e6),
+        1 => (Quality { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..Quality::LOW }, 0.65e6),
+        _ => (Quality { depth_first: false, ..Quality::HIGH }, 1.2e6),
+    }
+}
+
+/// A number between two others, whatever comes.
+fn within(v: f32, lo: f64, hi: f64) -> f64 {
+    if v.is_finite() { f64::from(v).clamp(lo, hi) } else { (lo + hi) / 2. }
+}
+
+impl Wallpaper {
+    /// Builds the city around the first view.
+    pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
+        let gpu = Gpu { device, queue, timer: None, readable: false };
+        // the size does not matter yet
+        let mut renderer = Renderer::new(gpu, format, effort(quality).0, [16, 16], [16, 16]);
+        renderer.add_folk(&body::crowd());
+        let mut scene = Scene::new(renderer);
+        scene.hour_runs = false;
+        let wish = Wish::read(first.settings);
+        let mut it = Self { scene, quality, wish, page: 0.5, tilt: [0.; 2] };
+        it.obey(wish, true);
+        it.scene.speed = it.scene.wanted_speed;
+        while it.build() {}
+        it.scene.renderer.show_all();
+        it
+    }
+
+    /// `width` and `height`: of the window, in pixels. Returns the size to draw at.
+    pub fn resize(&mut self, width: u32, height: u32, _density: f32, quality: u32) -> (u32, u32) {
+        let (effort, most) = effort(quality);
+        if quality != self.quality {
+            self.quality = quality;
+            self.scene.renderer.set_quality(effort);
+        }
+        let widest = f64::from(self.scene.renderer.gpu.device.limits().max_texture_dimension_2d);
+        let [w, h] = [width, height].map(|n| f64::from(n.max(1)));
+        let scale = (most / (w * h)).sqrt().min(widest / w.max(h)).min(1.);
+        // a number of rows and columns that can be halved
+        let size = [w, h].map(|n| ((n * scale / 2.).round() * 2.).max(16.) as u32);
+        self.scene.renderer.resize(size, size);
+        size.into()
+    }
+
+    /// Draws one frame.
+    pub fn frame(&mut self, target: &TextureView, input: &Input) {
+        let dt = within(input.dt, 0., 0.1);
+        let back = dt == 0.;
+        self.scene.hour = within(input.hour, 0., 24.) % 24.;
+        let wish = Wish::read(input.settings);
+        if wish != self.wish {
+            self.obey(wish, back);
+        }
+        if back {
+            self.scene.renderer.cut();
+        }
+        self.follow(input, dt);
+        // one stretch at a time, so that no frame has much to do besides
+        self.build();
+        self.scene.frame(target, dt);
+    }
+
+    /// Does what the settings say. `at_once`: nobody is looking.
+    fn obey(&mut self, wish: Wish, at_once: bool) {
+        let scene = &mut self.scene;
+        scene.wanted_speed = wish.haste * 20.;
+        scene.pace = wish.haste * 2.4;
+        if wish.on_foot != scene.on_foot() {
+            if wish.on_foot { scene.land(None) } else { scene.take_off() }
+        }
+        match wish.weather {
+            Some(kind) if at_once => scene.climate.jump(kind),
+            Some(kind) => scene.climate.kind = kind,
+            None if self.wish.weather.is_some() => scene.climate.let_go(),
+            None => {}
+        }
+        scene.climate.changes = wish.weather.is_none();
+        self.wish = wish;
+    }
+
+    /// Builds the stretch of the city that is needed most. Returns whether there was one.
+    fn build(&mut self) -> bool {
+        let next = self.scene.missing().next();
+        if let Some(key) = next {
+            self.scene.add(key, key.build());
+        }
+        next.is_some()
+    }
+
+    /// Follows the home screens and the hand. From one home screen to the next the view turns and moves aside, so that what is
+    /// near shifts before what is far. A tilted phone is a window that one looks through at an angle.
+    fn follow(&mut self, input: &Input, dt: f64) {
+        let share = if dt == 0. { 1. } else { 1. - (-dt * 9.).exp() };
+        self.page += (within(input.page, 0., 1.) - self.page) * share;
+        for (is, to) in self.tilt.iter_mut().zip(input.tilt) {
+            *is += (within(to, -1., 1.) - *is) * share;
+        }
+        let ([right, back], left) = (self.tilt, 1. - 2. * self.page);
+        // on foot there is less room
+        let room = if self.scene.on_foot() { 0.3 } else { 1. };
+        self.scene.aside = Aside {
+            turn: [left * 0.26 - right * 0.07, back * 0.04],
+            step: [(left * 1.2 + right * 0.5) * room, back * -0.2 * room],
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_are_listed_in_order() {
+        let json = include_str!("../../wallpaper/scene.json");
+        let mut at = 0;
+        let names = ["Fly", "Walk", "Speed", "By itself"].into_iter().chain(Weather::ALL.iter().map(|w| w.0));
+        for name in names {
+            at +=
+                json[at..].find(&format!("\"{name}\"")).unwrap_or_else(|| panic!("{name} is missing or out of order"));
+        }
+    }
+
+    #[test]
+    fn odd_settings_do_no_harm() {
+        let usual = Wish { on_foot: false, haste: 0.4, weather: None };
+        assert_eq!(Wish::read(&[]), usual);
+        assert_eq!(Wish::read(&[f32::NAN; 3]), usual);
+        assert_eq!(Wish::read(&[1., 7., 99.]), Wish { on_foot: true, haste: 1., weather: None });
+        assert_eq!(Wish::read(&[0., 0.4, 4.]).weather, Some(3));
+        assert_eq!(within(f32::NAN, 0., 24.), 12.);
+    }
+}
