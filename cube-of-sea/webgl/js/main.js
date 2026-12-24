@@ -386,7 +386,7 @@ function tick(now) {
     app.dirty = false;
   }
   showPads();
-  if (!app.paused && ms < 1000) keepPace(ms);
+  if (!app.paused && app.hurry === app.place.id && ms < 1000) keepPace(ms); // fewer pixels do not build a cube any faster
 }
 
 const dial = $('heading');

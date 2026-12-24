@@ -87,6 +87,7 @@ impl Scene {
     /// Gets everything ready that the cube of this number needs. That takes a moment, with pauses to do other things.
     /// format: of the pictures to draw into, see `Renderer::new`.
     pub async fn new(device: Device, queue: Queue, format: TextureFormat, quality: Quality, number: usize, calm: bool) -> Self {
+        let number = number.min(CUBES.len() - 1);
         let yacht = yacht::build();
         pause().await;
         let field = yacht::field(&yacht);

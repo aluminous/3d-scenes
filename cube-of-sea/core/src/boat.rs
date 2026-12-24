@@ -4,7 +4,7 @@
 //! under it, and answers with buoyancy and drag. The same forces are handed back to the water as
 //! pressure, so the boat makes its own waves: a ring when it drops in, a wake when it moves.
 
-use crate::math::{M3, M4, Quat, V3, clamp01, mix, smooth, unturn, v3};
+use crate::math::{M3, M4, Quat, V3, clamp01, flat, mix, smooth, unturn, v3};
 use crate::ocean::{GRAVITY, HALF, Ocean};
 use crate::yacht::{LENGTH, STERN, beam, chine_y, chine_z, keel_y, sheer};
 
@@ -80,11 +80,6 @@ pub struct Boat {
     shoal: f64, // 1 once it is well into the shallows
     pub grab: Option<Grab>,
     idle: f64,
-}
-
-/// v without its height.
-fn flat(v: V3) -> V3 {
-    v3(v.x, 0.0, v.z)
 }
 
 impl Boat {
@@ -180,6 +175,12 @@ impl Boat {
     }
     pub fn speed(&self) -> f64 {
         self.v.dot(self.forward())
+    }
+    /// The way over the water to a point from the nearest spot of the keel, and how far forward that is.
+    pub fn off_keel(&self, p: V3) -> (V3, f64) {
+        let (way, forward) = (flat(p - self.pos), flat(self.forward()).normalize_or_zero());
+        let along = way.dot(forward).clamp(-1.4, 1.3);
+        (way - forward * along, along)
     }
     /// How far the propellers are under water, 0 to 1.
     pub fn bite(&self) -> f64 {

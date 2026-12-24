@@ -80,7 +80,7 @@ impl Wallpaper {
             self.quality = grade(quality);
             let (device, queue, format) = self.chip.clone();
             self.scene = Job::new(Scene::new(device, queue, format, self.quality, self.scene.cube(), false)).finish();
-            (self.known, self.finger, self.pilot) = (None, None, Pilot::default());
+            (self.known, self.finger) = (None, None);
         }
         let [w, h] = [width, height].map(|v| f64::from(v.max(1)));
         self.size = [w, h].map(|v| v / f64::from(density).max(0.1));
@@ -118,7 +118,7 @@ impl Wallpaper {
             scene.set_sea(sea);
         }
         if self.known != Some(scene.cube()) {
-            self.known = Some(scene.cube());
+            (self.known, self.pilot) = (Some(scene.cube()), Pilot::default());
             scene.world().set_sea(sea, true); // it has only just come: no need to see the sea get up
         }
         if down.iter().all(|v| v.is_finite()) {

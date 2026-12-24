@@ -26,6 +26,10 @@ pub fn ease(dt: f64, tau: f64) -> f64 {
 pub fn unturn(r: &M3, v: V3) -> V3 {
     v3(r.x_axis.dot(v), r.y_axis.dot(v), r.z_axis.dot(v))
 }
+/// v without its height.
+pub fn flat(v: V3) -> V3 {
+    v3(v.x, 0.0, v.z)
+}
 pub fn mix3(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
     std::array::from_fn(|k| mix(a[k], b[k], t))
 }

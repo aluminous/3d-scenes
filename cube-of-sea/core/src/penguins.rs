@@ -5,9 +5,8 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::floes::flat;
 use crate::ice::{Deck, Foothold, Ice, RAFTS, off_shelf, seaward};
-use crate::math::{M3, V3, clamp01, ease, mix, mix3, random, smooth, v3};
+use crate::math::{M3, V3, clamp01, ease, flat, mix, mix3, random, smooth, v3};
 use crate::ocean::{GRAVITY, HALF};
 use crate::shape::{Model, Shape, blade, egg, limb, melt, torso};
 use crate::swim::{Bounds, Swimmer, keep_in};

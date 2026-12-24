@@ -18,8 +18,6 @@ pub struct Swimmer {
     pub pos: V3,
     pub dir: V3,
     pub speed: f64,
-    /// How hard it works its tail.
-    pub effort: f64,
     pub stroke: f64,
     pub bank: f64,
     /// How far the tail is raised above the path, in lengths.
@@ -39,7 +37,6 @@ impl Swimmer {
             pos,
             dir,
             speed: 0.0,
-            effort: 0.4,
             stroke: random() * 6.0,
             bank: 0.0,
             lift: 0.0,

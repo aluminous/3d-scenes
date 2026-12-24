@@ -77,6 +77,7 @@ pub struct Ocean {
     spline: Vec<f32>, // undoes the blur of the spline that the graphics chip interpolates with
 
     dent: Vec<f32>, // hydrostatic dent under floating bodies for the lowest modes, see float()
+    width: (f64, [f32; LOW]), // the last sigma that float() was asked for, and what `width` makes of it
     felt: Vec<Felt>,
     tables: Tables,
     pub bands: [Band; 2],
@@ -127,13 +128,17 @@ fn dot<const N: usize>(a: &[f32; N], b: &[f32; N]) -> f32 {
     sum.iter().sum()
 }
 
-/// Strength of the modes 0, 1, 2, ... of one axis for a round bump of width sigma at v.
-fn bump<const N: usize>(v: f64, sigma: f64) -> [f32; N] {
-    let (c, _) = harmonics::<N>(PI * (v + HALF) / SIDE);
+/// Strength of the modes 0, 1, 2, ... of one axis for a round bump of width sigma in a corner.
+fn width<const N: usize>(sigma: f64) -> [f32; N] {
     std::array::from_fn(|m| {
         let k = m as f64 * PI / SIDE;
-        ((if m > 0 { 2.0 } else { 1.0 }) * (-0.5 * sigma * sigma * k * k).exp()) as f32 * c[m]
+        ((if m > 0 { 2.0 } else { 1.0 }) * (-0.5 * sigma * sigma * k * k).exp()) as f32
     })
+}
+/// The same for one at v.
+fn bump<const N: usize>(v: f64, width: &[f32; N]) -> [f32; N] {
+    let (c, _) = harmonics::<N>(PI * (v + HALF) / SIDE);
+    std::array::from_fn(|m| width[m] * c[m])
 }
 const MOST: usize = 128; // modes per axis in the finest setting
 
@@ -167,6 +172,7 @@ impl Ocean {
             pull: each(&pull),
             spline: each(&|m| 3.0 / (2.0 + (k(m) * detail.long).cos())),
             dent: vec![0.0; LOW * LOW],
+            width: (0.0, width(0.0)),
             felt: vec![Felt { height: [0.0; LOW], rise: [0.0; LOW], potential: [0.0; LOW] }; LOW],
             tables: Tables::new(),
             bands: [Band::new(SEA_A, 0.0..SPLIT, 11, detail.long, depth, dt), Band::new(SEA_B, SPLIT..FINEST, 29, detail.short, depth, dt)],
@@ -198,7 +204,8 @@ impl Ocean {
     /// Adds a round bump of the given volume to a field of modes. Its mirror images in the walls are included.
     fn bump(field: &mut [f32], modes: usize, x: f64, z: f64, sigma: f64, volume: f64) {
         let lim = modes.min((3.4 * SIDE / (PI * sigma)).ceil() as usize);
-        let (across, along) = (bump::<MOST>(x, sigma), bump::<MOST>(z, sigma));
+        let width = width::<MOST>(sigma);
+        let (across, along) = (bump(x, &width), bump(z, &width));
         let scale = (volume / (SIDE * SIDE)) as f32;
         for j in 0..lim {
             let end = lim.min(((lim * lim - j * j) as f64).sqrt().ceil() as usize);
@@ -220,7 +227,10 @@ impl Ocean {
     /// does not have. `resting` is the slowly varying part of the force; its dent is added back
     /// to the surface, so that only the waves the body makes remain.
     pub fn float(&mut self, x: f64, z: f64, sigma: f64, force: f64, resting: f64) {
-        let (across, along) = (bump::<LOW>(x, sigma), bump::<LOW>(z, sigma));
+        if self.width.0 != sigma {
+            self.width = (sigma, width(sigma));
+        }
+        let (across, along) = (bump(x, &self.width.1), bump(z, &self.width.1));
         let (force, resting) = (force as f32, resting as f32);
         for j in 0..LOW {
             let w = along[j] / (SIDE * SIDE) as f32;
@@ -277,6 +287,12 @@ impl Ocean {
             potential[i] = (b * cos[i] - a * sin[i]) * damp[i];
         }
         self.steps += 1;
+        if self.steps.is_multiple_of(256) {
+            // Left alone, ripples fade to numbers so tiny that many processors take a hundred times as long over them
+            for v in self.height.iter_mut().chain(&mut self.potential).filter(|v| v.abs() < 1e-20) {
+                *v = 0.0;
+            }
+        }
         for b in &mut self.bands {
             b.step(self.steps, self.dt);
         }
@@ -408,16 +424,19 @@ impl Ocean {
             sx[m] *= k[m];
             sz[m] *= k[m];
         }
-        let (mut h, mut hx, mut hz, mut w, mut ux, mut uz) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-        for (j, f) in self.felt.iter().enumerate() {
-            let a = dot(&f.height, &cx);
-            h += a * cz[j];
-            hx -= dot(&f.height, &sx) * cz[j];
-            hz -= a * sz[j];
-            w += dot(&f.rise, &cx) * cz[j];
-            ux -= dot(&f.potential, &sx) * cz[j];
-            uz -= dot(&f.potential, &cx) * sz[j];
+        // Along z first, a whole row at a time, which suits wide registers; then along x
+        let [mut height, mut height_z, mut rise, mut potential, mut potential_z] = [[0f32; LOW]; 5];
+        for (f, (c, s)) in self.felt.iter().zip(cz.iter().zip(&sz)) {
+            for m in 0..LOW {
+                height[m] += f.height[m] * c;
+                height_z[m] += f.height[m] * s;
+                rise[m] += f.rise[m] * c;
+                potential[m] += f.potential[m] * c;
+                potential_z[m] += f.potential[m] * s;
+            }
         }
+        let (mut h, mut hx, mut hz) = (dot(&height, &cx), -dot(&height, &sx), -dot(&height_z, &cx));
+        let (mut w, mut ux, mut uz) = (dot(&rise, &cx), -dot(&potential, &sx), -dot(&potential_z, &cx));
         // Sea waves longer than about 1.3 units
         const R: isize = SEA_LONG as isize;
         let b = &self.bands[0];
@@ -454,60 +473,64 @@ impl Ocean {
     pub fn coarse(&self, out: &mut [[f32; 4]]) {
         const N: usize = COARSE;
         let Tables { cos, sin, sea_cos, sea_sin } = &self.tables;
-        // First along x, then along z
-        let mut rows = [[[0f32; 4]; N]; BIG];
-        for (j, row) in rows.iter_mut().enumerate() {
-            for (i, cell) in row.iter_mut().enumerate() {
-                for m in 0..BIG {
-                    let o = j * self.modes + m;
-                    let (c, s, b) = (cos[i][m], sin[i][m], self.potential[o]);
-                    cell[0] += b * self.to_potential[o] * c;
-                    cell[1] += b * self.to_potential[o] * s;
-                    cell[2] += b * self.omega[o] * c;
-                    cell[3] += (self.height[o] + self.dent[j * LOW + m]) * c;
+        // First along x, then along z. The innermost loop runs over the cells of a row, which suits wide registers.
+        let mut rows = [[[0f32; N]; 4]; BIG];
+        for (j, [p, px, w, h]) in rows.iter_mut().enumerate() {
+            for m in 0..BIG {
+                let o = j * self.modes + m;
+                let (b, c, s) = (self.potential[o], &cos[m], &sin[m]);
+                let (flow, rise, height) = (b * self.to_potential[o], b * self.omega[o], self.height[o] + self.dent[j * LOW + m]);
+                for i in 0..N {
+                    p[i] += flow * c[i];
+                    px[i] += flow * s[i];
+                    w[i] += rise * c[i];
+                    h[i] += height * c[i];
                 }
             }
         }
         const L: usize = SEA_LONG * 2 + 1;
         let b = &self.bands[0];
-        let mut sea = [[[0f32; 2]; N]; L];
-        for (j, row) in sea.iter_mut().enumerate() {
-            for (i, [re, im]) in row.iter_mut().enumerate() {
-                for m in 0..L {
-                    let o = Band::at(m as isize - SEA_LONG as isize, j as isize - SEA_LONG as isize);
-                    let [x, y] = b.phase[o].map(|p| p * b.amp[o]);
-                    let (c, s) = (sea_cos[i][m], sea_sin[i][m]);
-                    *re += x * c - y * s;
-                    *im += x * s + y * c;
+        let mut sea = [[[0f32; N]; 2]; L];
+        for (j, [re, im]) in sea.iter_mut().enumerate() {
+            for m in 0..L {
+                let o = Band::at(m as isize - SEA_LONG as isize, j as isize - SEA_LONG as isize);
+                let ([x, y], c, s) = (b.phase[o].map(|p| p * b.amp[o]), &sea_cos[m], &sea_sin[m]);
+                for i in 0..N {
+                    re[i] += x * c[i] - y * s[i];
+                    im[i] += x * s[i] + y * c[i];
                 }
             }
         }
-        for j in 0..N {
-            for i in 0..N {
-                let mut sum = [0f32; 4];
-                for (r, row) in rows.iter().enumerate() {
-                    let [p, px, w, h] = row[i];
-                    let (c, s) = (cos[j][r], sin[j][r]);
-                    sum[0] -= px * c;
-                    sum[1] -= p * s;
-                    sum[2] += w * c;
-                    sum[3] += h * c;
+        for (j, out) in out.chunks_exact_mut(N).enumerate() {
+            let [mut x, mut z, mut up, mut height] = [[0f32; N]; 4];
+            for (r, [p, px, w, h]) in rows.iter().enumerate() {
+                let (c, s) = (cos[r][j], sin[r][j]);
+                for i in 0..N {
+                    x[i] -= px[i] * c;
+                    z[i] -= p[i] * s;
+                    up[i] += w[i] * c;
+                    height[i] += h[i] * c;
                 }
-                for (r, row) in sea.iter().enumerate() {
-                    sum[3] += row[i][0] * sea_cos[j][r] - row[i][1] * sea_sin[j][r];
+            }
+            for (r, [re, im]) in sea.iter().enumerate() {
+                let (c, s) = (sea_cos[r][j], sea_sin[r][j]);
+                for i in 0..N {
+                    height[i] += re[i] * c - im[i] * s;
                 }
-                out[j * N + i] = sum;
+            }
+            for (i, out) in out.iter_mut().enumerate() {
+                *out = [x[i], z[i], up[i], height[i]];
             }
         }
     }
 }
 
-/// Waves at the cells of the coarse grid; the sines of the tank carry a factor k.
+/// Each wave at the cells of the coarse grid; the sines of the tank carry a factor k.
 struct Tables {
-    cos: [[f32; BIG]; COARSE],
-    sin: [[f32; BIG]; COARSE],
-    sea_cos: [[f32; SEA_LONG * 2 + 1]; COARSE],
-    sea_sin: [[f32; SEA_LONG * 2 + 1]; COARSE],
+    cos: [[f32; COARSE]; BIG],
+    sin: [[f32; COARSE]; BIG],
+    sea_cos: [[f32; COARSE]; SEA_LONG * 2 + 1],
+    sea_sin: [[f32; COARSE]; SEA_LONG * 2 + 1],
 }
 
 impl Tables {
@@ -517,10 +540,10 @@ impl Tables {
         let sea = |i: usize, m: usize| (m as f64 - SEA_LONG as f64) * TAU / SEA_A * (at(i) - HALF);
         use std::array::from_fn;
         Tables {
-            cos: from_fn(|i| from_fn(|m| (k(m) * at(i)).cos() as f32)),
-            sin: from_fn(|i| from_fn(|m| ((k(m) * at(i)).sin() * k(m)) as f32)),
-            sea_cos: from_fn(|i| from_fn(|m| sea(i, m).cos() as f32)),
-            sea_sin: from_fn(|i| from_fn(|m| sea(i, m).sin() as f32)),
+            cos: from_fn(|m| from_fn(|i| (k(m) * at(i)).cos() as f32)),
+            sin: from_fn(|m| from_fn(|i| ((k(m) * at(i)).sin() * k(m)) as f32)),
+            sea_cos: from_fn(|m| from_fn(|i| sea(i, m).cos() as f32)),
+            sea_sin: from_fn(|m| from_fn(|i| sea(i, m).sin() as f32)),
         }
     }
 }

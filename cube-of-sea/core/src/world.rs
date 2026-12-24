@@ -83,14 +83,18 @@ pub struct Heading {
 pub struct Flow(pub Vec<[f32; 4]>);
 
 impl Flow {
-    /// Height of the water at a point.
-    pub fn height(&self, x: f64, z: f64) -> f64 {
+    /// The water at a point: its speed along x and z, how fast it rises, and its height.
+    pub fn at(&self, x: f64, z: f64) -> [f64; 4] {
         let at = |v: f64| ((v + HALF) / (2.0 * HALF) * COARSE as f64 - 0.5).clamp(0.0, COARSE as f64 - 1.001);
         let (u, v) = (at(x), at(z));
         let (i, j) = (u as usize, v as usize);
         let (a, b) = (u - i as f64, v - j as f64);
-        let h = |i: usize, j: usize| self.0[j * COARSE + i][3] as f64;
-        mix(mix(h(i, j), h(i + 1, j), a), mix(h(i, j + 1), h(i + 1, j + 1), a), b)
+        let [near, far] = [j, j + 1].map(|j| [i, i + 1].map(|i| self.0[j * COARSE + i].map(f64::from)));
+        std::array::from_fn(|k| mix(mix(near[0][k], near[1][k], a), mix(far[0][k], far[1][k], a), b))
+    }
+    /// Height of the water at a point.
+    pub fn height(&self, x: f64, z: f64) -> f64 {
+        self.at(x, z)[3]
     }
 }
 
@@ -303,9 +307,7 @@ impl World {
 
     /// Distance over the water from a point to the hull of the yacht.
     pub fn off_yacht(&self, p: V3) -> f64 {
-        let flat = |v: V3| v3(v.x, 0.0, v.z);
-        let (d, f) = (flat(p - self.boat.pos), flat(self.boat.forward()).normalize_or_zero());
-        (d - f * d.dot(f).clamp(-1.4, 1.3)).length() - 0.42
+        self.boat.off_keel(p).0.length() - 0.42
     }
 
     /// Block space to world space, `ahead` seconds after the last step.

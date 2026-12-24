@@ -8,16 +8,11 @@ use std::sync::LazyLock;
 
 use crate::boat::Boat;
 use crate::ice::{off_shelf, seaward};
-use crate::math::{M3, Quat, Rng, V3, clamp01, mix, mix3, smooth, unturn, v3};
-use crate::ocean::{COARSE, GRAVITY, HALF, Ocean};
+use crate::math::{M3, Quat, Rng, V3, clamp01, flat, mix3, smooth, unturn, v3};
+use crate::ocean::{GRAVITY, HALF, Ocean};
 use crate::shape::{Model, Shape, carve, melt};
 use crate::terrain::noise;
 use crate::world::{Flow, World};
-
-/// v without its height.
-pub fn flat(v: V3) -> V3 {
-    v3(v.x, 0.0, v.z)
-}
 
 // ---------------------------------------------------------------- shapes
 
@@ -214,7 +209,7 @@ impl Floe {
         for &[a, b] in spots {
             let arm = axes * v3(a * r, 0.0, b * r);
             let at = pos + arm;
-            let [flow_x, flow_z, rise, height] = water(&world.flow, at.x, at.z);
+            let [flow_x, flow_z, rise, height] = world.flow.at(at.x, at.z);
             let deep = (height - (at.y - tall / 2.0)).clamp(0.0, tall);
             let under = clamp01(deep / (0.25 * tall));
             let sink = (v + w.cross(arm)).y - rise;
@@ -232,7 +227,8 @@ impl Floe {
         // current brings it home
         let slope = axes * slope / (3.0 * RING * RING * r);
         let past = current - flat(v);
-        let drag = wet * (0.30 * area + 2.0 * r * WEIGHT * tall * (0.4 + 1.1 * past.length()));
+        // Never more than what brings it to rest within the step, or a crumb that the yacht hits gets faster and faster
+        let drag = (wet * (0.30 * area + 2.0 * r * WEIGHT * tall * (0.4 + 1.1 * past.length()))).min(1.25 * mass / dt);
         let home = v3(self.home[0] - pos.x, 0.0, self.home[1] - pos.z);
         let far = home.length();
         let along = (world.gravity * mass - slope * (GRAVITY * mass * wet) + past * drag) / (1.25 * mass) + home * (0.035 * far.min(1.5) / far.max(0.01) * wet);
@@ -280,16 +276,6 @@ impl Floe {
     fn body(&mut self) -> Body<'_> {
         Body { pos: &mut self.pos, v: &mut self.v, mass: self.mass }
     }
-}
-
-/// The water at a point, off the coarse map: its speed along x and z, how fast it rises, and its height.
-fn water(flow: &Flow, x: f64, z: f64) -> [f64; 4] {
-    let at = |v: f64| ((v + HALF) / (2.0 * HALF) * COARSE as f64 - 0.5).clamp(0.0, COARSE as f64 - 1.001);
-    let (u, v) = (at(x), at(z));
-    let (i, j) = (u as usize, v as usize);
-    let (a, b) = (u - i as f64, v - j as f64);
-    let [near, far] = [j, j + 1].map(|j| [i, i + 1].map(|i| flow.0[j * COARSE + i].map(f64::from)));
-    std::array::from_fn(|k| mix(mix(near[0][k], near[1][k], a), mix(far[0][k], far[1][k], a), b))
 }
 
 /// The iceberg: so heavy that it only sways a little with the swell.
@@ -353,10 +339,7 @@ fn part(a: Body, b: Body, n: V3, over: f64) -> f64 {
 /// The yacht and something round that is nearer than `room` to its keel push each other away. A knock off the middle
 /// turns the yacht as well: by `turn`, and at most by `most`. Returns which way and how hard the other one is hit.
 fn bump(boat: &mut Boat, other: Body, room: f64, turn: f64, most: f64) -> V3 {
-    let forward = flat(boat.forward()).normalize_or_zero();
-    let way = flat(*other.pos - boat.pos);
-    let along = way.dot(forward).clamp(-1.4, 1.3); // the nearest spot of the keel
-    let way = way - forward * along;
+    let (way, along) = boat.off_keel(*other.pos);
     let over = room - way.length();
     if over <= 0.0 {
         return V3::ZERO;

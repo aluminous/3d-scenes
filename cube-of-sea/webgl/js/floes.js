@@ -182,8 +182,9 @@ export class Floe {
     // From the floe's own axes to those of the block
     const slopeX = k ? sx * k * R[0] + sz * k * R[6] : 0, slopeZ = k ? sx * k * R[2] + sz * k * R[8] : 0;
     const draft = this.mass / this.area, rx = ux / n - v[0], rz = uz / n - v[2], rush = hypot(rx, rz);
-    const drag = wet * (0.30 * this.area + 2 * r * draft * (0.4 + 1.1 * rush));
     const m = this.mass * 1.25;
+    // Never more than what brings it to rest within the step, or a crumb that the yacht hits gets faster and faster
+    const drag = min(wet * (0.30 * this.area + 2 * r * draft * (0.4 + 1.1 * rush)), m / dt);
     v[0] += ((this.mass * G[0] - GRAVITY * this.area * draft * wet * slopeX + drag * rx) / m) * dt;
     v[2] += ((this.mass * G[2] - GRAVITY * this.area * draft * wet * slopeZ + drag * rz) / m) * dt;
     v[1] += ((this.mass * G[1] + up) / (wet > 0 ? this.heave : this.mass)) * dt;

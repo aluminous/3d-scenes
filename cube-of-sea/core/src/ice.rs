@@ -5,8 +5,8 @@ use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use crate::Quality;
-use crate::floes::{Berg, Floe, LUMP, TALL, berg, berg_at, chunk, collide, flat, floe};
-use crate::math::{V3, mix, mix3, random, smooth, v3};
+use crate::floes::{Berg, Floe, LUMP, TALL, berg, berg_at, chunk, collide, floe};
+use crate::math::{V3, flat, mix, mix3, random, smooth, v3};
 use crate::ocean::{GRAVITY, HALF, Ocean};
 use crate::penguins::{Flock, JOINTS, Penguin, penguin};
 use crate::reach::Ray;
