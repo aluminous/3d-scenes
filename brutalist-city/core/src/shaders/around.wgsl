@@ -22,3 +22,9 @@ fn sky_light(n: vec3f) -> vec3f {
     let c = textureSampleLevel(irradiance, around, around_uv(n), 0.0).rgb;
     return mix(c, luminance(c) * vec3f(0.92, 1.01, 1.15), frame.cool);
 }
+
+/// A guess at the facade that a reflected ray meets outside of the picture: concrete that faces it.
+fn facade_color(r: vec3f) -> vec3f {
+    let facing = normalize(vec3f(-r.x, 0.12, -r.z));
+    return sky_light(facing) * 0.2 + frame.light_color * max(0.0, dot(facing, frame.light)) * 0.035;
+}

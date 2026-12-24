@@ -36,7 +36,8 @@ const server = createServer(async (request, answer) => {
   }
   const file = path === '/' ? 'index.html' : path.slice(1);
   try {
-    answer.writeHead(200, { 'content-type': types[extname(file)] || 'text/plain' }).end(await readFile(root + file));
+    const bytes = await readFile(root + file);
+    answer.writeHead(200, { 'content-type': types[extname(file)] || 'text/plain' }).end(bytes);
   } catch {
     answer.writeHead(404).end();
   }

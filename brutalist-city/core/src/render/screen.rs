@@ -2,7 +2,7 @@
 
 use super::bake::{Shrink, ShrinkStep};
 use super::gpu::{
-    ADD, BYTES, DEPTH, Gpu, Holds, LIGHT, Look, all_mips, depths, depths_as_they_are, paint, part, target, wgsl,
+    ADD, BYTES, DEPTH, Gpu, Holds, LIGHT, Look, PAIR, all_mips, depths, depths_as_they_are, paint, part, target, wgsl,
 };
 use super::shadows::HeightMap;
 use super::solid::{CORNER, INSTANCE};
@@ -52,8 +52,6 @@ struct Pass {
     pipeline: RenderPipeline,
     layout: BindGroupLayout,
     slots: &'static [Slot],
-    /// Adds to what is there.
-    adds: bool,
 }
 
 /// A pass that is ready to run: what it reads and where it writes, in even and in odd frames.
@@ -62,11 +60,12 @@ struct Step {
     pipeline: RenderPipeline,
     groups: [BindGroup; 2],
     to: [TextureView; 2],
+    /// Adds to what is there.
     adds: bool,
 }
 
 impl Step {
-    fn run(&self, f: &Frame, encoder: &mut CommandEncoder) {
+    fn run(&self, f: &Context, encoder: &mut CommandEncoder) {
         let mut pass = f.gpu.draw(encoder, self.label, &[paint(&self.to[f.odd], self.adds)], None);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, f.base, &[]);
@@ -176,7 +175,7 @@ impl Passes {
             let look = Look::new(label, module, "full", Some(entry));
             let pipeline =
                 gpu.pipeline(&Look { layouts: &[layouts.base, &layout], targets: std::slice::from_ref(&to), ..look });
-            Pass { label, pipeline, layout, slots, adds: to.blend.is_some() }
+            Pass { label, pipeline, layout, slots }
         };
         let light = target(LIGHT, None);
         let one = |label, source, entry, slots| full(label, &gpu.module(label, source), entry, light.clone(), slots);
@@ -195,7 +194,7 @@ impl Passes {
             let look = Look::new("lay fog", &fog, "full", Some("lay_fog"));
             let look = Look { layouts: &[layouts.base, &layout], targets: std::slice::from_ref(&light), ..look };
             let pipeline = on_top(Look { depth_compare: CompareFunction::Always, ..look });
-            Pass { label: "lay fog", pipeline, layout, slots, adds: false }
+            Pass { label: "lay fog", pipeline, layout, slots }
         };
         let lamp = {
             let slots: &[Slot] = &[Depth, Color, Shape];
@@ -211,7 +210,7 @@ impl Passes {
                 cull: Some(Face::Front), // the far side of a box is there also when the camera is inside
                 ..Look::new("lamps", &module, "lamp_box", Some("paint_lamp"))
             });
-            Pass { label: "lamps", pipeline, layout, slots, adds: true }
+            Pass { label: "lamps", pipeline, layout, slots }
         };
         let pane = {
             let slots: &[Slot] = &[SkyTable, Panorama, Irradiance, Shadows, InLight, Heights];
@@ -227,7 +226,7 @@ impl Passes {
                 targets: &[target(LIGHT, Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
                 ..Look::new("clear glass", &module, "pane_vertex", Some("paint_pane"))
             });
-            Pass { label: "clear glass", pipeline, layout, slots, adds: true }
+            Pass { label: "clear glass", pipeline, layout, slots }
         };
         let rain = {
             let slots: &[Slot] = &[Depth, Heights];
@@ -238,15 +237,15 @@ impl Passes {
                 targets: &[target(LIGHT, Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
                 ..Look::new("rain", &module, "rain_drop", Some("paint_drop"))
             });
-            Pass { label: "rain", pipeline, layout, slots, adds: false }
+            Pass { label: "rain", pipeline, layout, slots }
         };
 
         Self {
             sky: one("sky", wgsl!("common" "frame" "full" "sky_table"), "paint_sky_table", &[]),
             panorama: full("panorama", &around, "paint_panorama", light.clone(), &[SkyTable]),
             irradiance: full("irradiance", &around, "paint_irradiance", light.clone(), &[Panorama]),
-            occlusion: full("occlusion", &occlusion, "paint_occlusion", light.clone(), &[Depth, Shape]),
-            smooth: full("smooth occlusion", &occlusion, "smooth_occlusion", light.clone(), &[Picture]),
+            occlusion: full("occlusion", &occlusion, "paint_occlusion", target(PAIR, None), &[Depth, Shape]),
+            smooth: full("smooth occlusion", &occlusion, "smooth_occlusion", target(PAIR, None), &[Picture]),
             clouds: one(
                 "clouds",
                 wgsl!("common" "frame" "full" "screen" "sky" "cloud_layer"),
@@ -335,10 +334,10 @@ impl Sized {
             color: canvas("color", [w, h], BYTES),
             shape: whole("shape"),
             glow: whole("glow"),
-            motion: canvas("motion", [w, h], TextureFormat::Rg16Float),
+            motion: canvas("motion", [w, h], PAIR),
             depth: canvas("depth", [w, h], DEPTH),
-            raw_occlusion: half("raw occlusion"),
-            occlusion: half("occlusion"),
+            raw_occlusion: canvas("raw occlusion", [w / 2, h / 2], PAIR),
+            occlusion: canvas("occlusion", [w / 2, h / 2], PAIR),
             clouds: half("clouds"),
             fog: half("fog"),
             lit: whole("lit"),
@@ -346,6 +345,18 @@ impl Sized {
             history: [whole("history"), whole("history")],
             rain: whole("rain"),
             bloom,
+        }
+    }
+}
+
+impl Sized {
+    /// Gives the memory back at once. A browser does not take back what is only let go of.
+    fn destroy(&self) {
+        let once =
+            [&self.color, &self.shape, &self.glow, &self.motion, &self.depth, &self.raw_occlusion, &self.occlusion];
+        let more = [&self.clouds, &self.fog, &self.lit, &self.composed, &self.rain];
+        for view in once.into_iter().chain(more).chain(&self.history).chain(&self.bloom) {
+            view.texture().destroy();
         }
     }
 }
@@ -391,7 +402,7 @@ impl Chain {
             pipeline: pass.pipeline.clone(),
             groups: bind(pass, picture),
             to: to.map(Clone::clone),
-            adds: pass.adds,
+            adds: false,
         };
         let none = [&s.lit; 2]; // for passes that read no picture of another pass but those in slots of their own
         let simple = |pass: &Pass, to: &TextureView| step(pass, none, [to; 2]);
@@ -401,7 +412,8 @@ impl Chain {
         glow.extend(s.bloom.windows(2).map(|b| step(&p.shrink_more, [&b[0]; 2], [&b[1]; 2])));
         let small = &s.bloom[2.min(s.bloom.len() - 1)];
         glow.push(step(&p.measure, [small; 2], [&f.exposure[1], &f.exposure[0]]));
-        glow.extend(s.bloom.windows(2).rev().map(|b| step(&p.grow, [&b[1]; 2], [&b[0]; 2])));
+        let grow = |b: &[TextureView]| Step { adds: true, ..step(&p.grow, [&b[1]; 2], [&b[0]; 2]) };
+        glow.extend(s.bloom.windows(2).rev().map(grow));
 
         Self {
             sky: simple(&p.sky, &f.sky_table),
@@ -426,8 +438,8 @@ impl Chain {
     }
 }
 
-/// What the passes read that comes from outside, for one frame.
-pub struct Frame<'a> {
+/// What all passes of one frame need.
+pub struct Context<'a> {
     pub gpu: &'a Gpu,
     /// The first group, which holds the frame.
     pub base: &'a BindGroup,
@@ -445,6 +457,7 @@ impl Screen {
 
     /// Pictures of another size from now on.
     pub fn resize(&mut self, gpu: &Gpu, size: [u32; 2]) {
+        self.chain.sized.destroy();
         self.chain = Chain::new(gpu, &self.passes, &self.fixed, size);
     }
 
@@ -500,20 +513,18 @@ impl Screen {
         gpu.draw(encoder, "solids", &colors, depths(&s.depth))
     }
 
-    /// The colors of the sky and, if `everything`, the panorama with the light it gives.
-    pub fn sky(&self, f: &Frame, encoder: &mut CommandEncoder, everything: bool) {
+    /// The colors of the sky, the panorama, and the light it gives.
+    pub fn sky(&self, f: &Context, encoder: &mut CommandEncoder) {
         self.chain.sky.run(f, encoder);
-        if everything {
-            self.chain.panorama.run(f, encoder);
-            for step in &self.fixed.panorama_sizes {
-                step.run(&self.passes.shrink, encoder);
-            }
-            self.chain.irradiance.run(f, encoder);
+        self.chain.panorama.run(f, encoder);
+        for step in &self.fixed.panorama_sizes {
+            step.run(&self.passes.shrink, encoder);
         }
+        self.chain.irradiance.run(f, encoder);
     }
 
     /// Light on everything that has been drawn, and the fog between.
-    pub fn light(&self, f: &Frame, encoder: &mut CommandEncoder) {
+    pub fn light(&self, f: &Context, encoder: &mut CommandEncoder) {
         for step in &self.chain.light {
             step.run(f, encoder);
         }
@@ -522,7 +533,7 @@ impl Screen {
     /// Lays the fog over the city, then clear glass and lamps, which `panes` and `lamps` draw.
     pub fn compose(
         &self,
-        f: &Frame,
+        f: &Context,
         encoder: &mut CommandEncoder,
         panes: impl FnOnce(&mut RenderPass),
         lamps: impl FnOnce(&mut RenderPass),
@@ -541,11 +552,12 @@ impl Screen {
         lamps(pass);
     }
 
-    /// From there to the finished picture: earlier frames, rain, glow, exposure, print. `drops`: how many drops or flakes.
-    pub fn finish(&self, f: &Frame, encoder: &mut CommandEncoder, drops: u32, to: &TextureView) {
+    /// From there to the finished picture: earlier frames, rain, glow, exposure, print. `rain`: how many drops or flakes, or none
+    /// if the picture of them is still empty.
+    pub fn finish(&self, f: &Context, encoder: &mut CommandEncoder, rain: Option<u32>, to: &TextureView) {
         let c = &self.chain;
         c.steady.run(f, encoder);
-        {
+        if let Some(drops) = rain {
             let mut pass = f.gpu.draw(encoder, "rain", &[paint(&c.sized.rain, false)], None);
             if drops > 0 {
                 pass.set_pipeline(&self.passes.rain.pipeline);

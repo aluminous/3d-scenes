@@ -258,9 +258,7 @@ fn seen_beyond(p: vec3f, r: vec3f, roughness: f32, turn: f32) -> vec3f {
         s *= 1.25;
     }
     let sky = panorama_color(vec3f(r.x, max(r.y, 0.02), r.z), roughness * 6.0);
-    let facing = normalize(vec3f(-r.x, 0.12, -r.z));
-    let facade = sky_light(facing) * 0.2 + frame.light_color * max(0.0, dot(facing, frame.light)) * 0.035;
-    let c = mix(sky, facade, select(wall, 1.0, r.y < -0.02));
+    let c = mix(sky, facade_color(r), select(wall, 1.0, r.y < -0.02));
     let fog = mix(frame.cloud_shade * 0.62, sky_color(normalize(vec3f(r.x, 0.06, r.z))) * frame.fog_tint, 0.5);
     return mix(c, fog, 1.0 - exp(-fog_depth(p.y + frame.camera.y, max(r.y, 0.01), hit) * 0.8));
 }

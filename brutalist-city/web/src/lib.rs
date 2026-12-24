@@ -57,7 +57,8 @@ pub struct City {
 
 #[wasm_bindgen]
 impl City {
-    /// Opens the canvas and paints all textures. `phone`: takes less work. `calm`: nothing moves by itself.
+    /// Opens the canvas and paints all textures. `phone`: takes less work. `calm`: nothing moves by itself. Fails if the browser
+    /// cannot do what is needed.
     pub async fn open(canvas: web_sys::HtmlCanvasElement, phone: bool, calm: bool) -> Result<City, JsValue> {
         let size = [canvas.width(), canvas.height()];
         let mut d = InstanceDescriptor::new_without_display_handle();
@@ -91,9 +92,18 @@ impl City {
         config.alpha_mode = CompositeAlphaMode::Opaque;
         surface.configure(&device, &config);
 
+        // a browser that refuses a shader or runs out of memory goes on without a word unless it is asked
+        let kinds = [ErrorFilter::Validation, ErrorFilter::Internal, ErrorFilter::OutOfMemory];
+        let watches = kinds.map(|kind| device.push_error_scope(kind));
         let gpu = Gpu { device, queue, timer: None, readable: false };
         let quality = if phone { Quality::LOW } else { Quality::HIGH };
         let mut scene = Scene::new(Renderer::new(gpu, config.format, quality, size, size));
+        let answers: Vec<_> = watches.into_iter().rev().map(|w| w.pop()).collect(); // the last one first
+        for answer in answers {
+            if let Some(e) = answer.await {
+                return Err(fail(e));
+            }
+        }
         if calm {
             scene.calm = true;
             scene.hour_runs = false;

@@ -114,6 +114,7 @@ const LASTS: f64 = 0.28;
 impl Lightning {
     /// Soft edged, and well apart.
     fn update(&mut self, dt: f64, storm: bool) {
+        self.thunder = None;
         self.flash *= (-dt * 5.5).exp();
         if storm {
             self.next -= dt;

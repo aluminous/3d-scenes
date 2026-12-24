@@ -50,7 +50,8 @@ impl ShadowMap {
         let turned = self.placed.is_none_or(|p| p.light.dot(light) < 0.99999);
         let due = self.age >= EVERY[i] * lazy || restart || self.placed.is_none() || (turned && self.age > 1);
         if due {
-            self.age = 0;
+            // the small map takes the even frames when each is drawn less often, so the others take the odd ones
+            self.age = if restart && i > 0 { lazy - 1 } else { 0 };
             self.placed = Some(Placed::new(i, eye, ahead, light, texels));
         }
         due

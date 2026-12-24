@@ -91,7 +91,7 @@ impl Wallpaper {
         let (effort, most) = effort(quality);
         if quality != self.quality {
             self.quality = quality;
-            self.scene.renderer.set_quality(effort);
+            self.scene.set_quality(effort);
         }
         let widest = f64::from(self.scene.renderer.gpu.device.limits().max_texture_dimension_2d);
         let [w, h] = [width, height].map(|n| f64::from(n.max(1)));

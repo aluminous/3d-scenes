@@ -73,7 +73,9 @@ fn paint_sky_table(in: Full) -> @location(0) vec4f {
     let turn = (in.uv.x - 0.5) * TAU;
     let d = vec3f(sin(turn) * cos(height), sin(height), cos(turn) * cos(height));
     var c = scattered(d, frame.sun) * frame.sun_power * frame.sun_tint;
-    c += scattered(d, frame.moon) * 0.05 * frame.night;
+    if frame.night > 0.0 {
+        c += scattered(d, frame.moon) * 0.05 * frame.night;
+    }
     c += frame.night_color * (0.35 + 0.65 * exp(-height * 3.2));
     c = mix(c, luminance(c) * vec3f(0.90, 1.02, 1.08), frame.wash) * (1.0 + 1.6 * frame.wash);
 

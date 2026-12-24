@@ -25,7 +25,7 @@ def steps(old, new, name):
     for n in names:
         a, b = numbers(old / n), numbers(new / n)
         # channels that a picture does not have are filled up differently
-        used = [c for c in range(4) if a[..., c].any() and b[..., c].any()] or [0]
+        used = [c for c in range(4) if np.ptp(a[..., c]) or np.ptp(b[..., c])] or [0]
         off = np.abs(a - b)[..., used]
         size = np.abs(a[..., used]).mean(axis=(0, 1))
         share = (off.max(axis=2) > 0.02 * np.maximum(1, np.abs(a[..., used]).max(axis=2))).mean() * 100

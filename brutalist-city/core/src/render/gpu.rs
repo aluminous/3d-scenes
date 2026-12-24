@@ -7,6 +7,8 @@ use wgpu::*;
 /// Light on its way to the screen can be a thousand times as bright as white paper.
 pub const LIGHT: TextureFormat = TextureFormat::Rgba16Float;
 pub const BYTES: TextureFormat = TextureFormat::Rgba8Unorm;
+/// Two numbers are enough.
+pub const PAIR: TextureFormat = TextureFormat::Rg16Float;
 pub const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 
 /// Joins shader files, as WGSL has no way to include one in another.

@@ -23,20 +23,25 @@ const name = (far, i) => (far ? 'far ' : 'near ') + i;
 function hire(module) {
   const people = Promise.withResolvers?.() ?? later();
   met = people.promise;
+  let there = false;
+  const meet = bytes => {
+    if (!there) people.resolve(bytes());
+    there = true;
+  };
   try {
     for (let k = 0; k < 2; k++) {
       const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
       worker.jobs = 0;
       worker.onmessage = ({ data }) => {
         worker.jobs--;
-        if (data.folk) people.resolve(data.bytes);
+        if (data.folk) meet(() => data.bytes);
         else arrived.push(data);
       };
       // without workers, everything is built here
       worker.onerror = () => {
         workers = [];
         asked.clear();
-        people.resolve(folk());
+        meet(folk);
       };
       worker.postMessage({ module });
       workers.push(worker);
@@ -44,7 +49,7 @@ function hire(module) {
     send({ folk: true });
   } catch {
     workers = [];
-    people.resolve(folk());
+    meet(folk);
   }
 }
 
@@ -84,9 +89,10 @@ function stream(most) {
 // ---------------------------------------------------------------- the picture
 
 let share = 1; // pixels drawn to each one of the screen, along an edge
-let ceiling = 1;
 let usual = 16; // milliseconds between frames
-let since = 0;
+let since = 0; // milliseconds since that share was last changed
+let patience = 15_000; // how long it has to run smoothly before more pixels are tried
+let tried = false; // whether the last change was such a try
 let before = 0;
 let frames = 0;
 let drawn = '';
@@ -103,20 +109,22 @@ function size() {
   city.resize(width, height, most);
 }
 
-// draws fewer pixels when it gets too slow, and more again when there is time
+// Draws fewer pixels when it gets too slow. When there is time again it tries more, and after a try that failed it waits longer.
 function adapt(ms) {
   if (ms >= 250) return;
   usual += (ms - usual) * 0.06;
   since += ms;
   if (since < 1800) return;
   if (usual > 25 && share > 0.5) {
-    ceiling = share;
     share = Math.max(0.5, share * 0.85);
+    if (tried) patience *= 2;
+    tried = false;
     since = 0;
     usual = 18;
-  } else if (usual < 17.6 && share < ceiling * 0.84) {
-    share = Math.min(1, share * 1.12);
-    since = -4000;
+  } else if (usual < 17.6 && share < 1 && since > patience) {
+    share = Math.min(1, share / 0.85);
+    tried = true;
+    since = 0;
   }
 }
 

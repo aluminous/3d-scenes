@@ -27,7 +27,7 @@ use crate::props;
 use crate::stretch::Key;
 use frame::{Frame, mat};
 use gpu::{Holds, depths, slot};
-use screen::{Layouts, Screen};
+use screen::{Context, Layouts, Screen};
 use shadows::{HeightMap, ShadowMap};
 use solid::Solids;
 use things::{Batch, Detail, Entry, Instance, Stock};
@@ -36,6 +36,7 @@ use wgpu::*;
 
 /// Matrices for the camera, the four shadow maps and the map of heights, one after the other.
 const VIEWS: usize = 6;
+const FROM_ABOVE: usize = 5;
 const VIEW_SLOT: u64 = 256;
 /// Lamps that can be drawn, those of cars among them.
 const MOST_LAMPS: usize = 400;
@@ -160,6 +161,8 @@ pub struct Renderer {
     count: u64,
     /// Nothing from earlier frames can be used.
     restart: bool,
+    /// There were drops or flakes in the frame before.
+    rained: bool,
     /// The view and the place of the camera in the frame before.
     before: Option<(View, Vec3)>,
     aspect: f64,
@@ -251,6 +254,7 @@ impl Renderer {
             heights: None,
             count: 0,
             restart: true,
+            rained: false,
             before: None,
             aspect: ratio(size),
             gpu,
@@ -321,7 +325,14 @@ impl Renderer {
 
     /// Lets go of all stretches that are not worth keeping.
     pub fn keep(&mut self, worth: impl Fn(Key) -> bool) {
-        self.stretches.retain(|s| worth(s.key));
+        self.stretches.retain(|s| {
+            let stays = worth(s.key);
+            if !stays {
+                // a browser does not take back what is only let go of
+                s.vertices.destroy();
+            }
+            stays
+        });
     }
 
     /// Shows whatever is there at once, without letting it appear bit by bit.
@@ -365,7 +376,7 @@ impl Renderer {
         for (i, map) in self.shadows.iter().enumerate() {
             views[1 + i][0] = map.placed.map_or(Default::default(), |p| mat(to_card(p.matrix(eye))));
         }
-        views[5][0] = mat(to_card(heights.matrix(eye)));
+        views[FROM_ABOVE][0] = mat(to_card(heights.matrix(eye)));
         let stretches: Vec<[f32; 5]> = self
             .stretches
             .iter()
@@ -406,12 +417,10 @@ impl Renderer {
             self.draw_map(&mut encoder, map);
         }
         self.draw_solids(&mut encoder, shot, &plan);
-        let f = screen::Frame { gpu: &self.gpu, base: &self.base, odd: (number & 1) as usize };
-        self.screen.sky(
-            &f,
-            &mut encoder,
-            number.is_multiple_of(3) || self.restart || shot.climate.lightning.flash > 0.02,
-        );
+        let f = Context { gpu: &self.gpu, base: &self.base, odd: (number & 1) as usize };
+        if number.is_multiple_of(3) || self.restart || shot.climate.lightning.flash > 0.02 {
+            self.screen.sky(&f, &mut encoder);
+        }
         self.screen.light(&f, &mut encoder);
         self.screen.compose(
             &f,
@@ -429,9 +438,13 @@ impl Renderer {
                 }
             },
         );
-        self.screen.finish(&f, &mut encoder, self.drops(&shot.climate.now), to);
+        let drops = self.drops(&shot.climate.now);
+        // the last drops have to be wiped away
+        let rain = (drops > 0 || self.rained).then_some(drops);
+        self.screen.finish(&f, &mut encoder, rain, to);
         self.gpu.submit(encoder);
 
+        self.rained = drops > 0;
         self.before = Some((view, eye));
         self.restart = false;
     }
@@ -451,7 +464,7 @@ impl Renderer {
         if self.restart || self.heights.is_none_or(|h| (eye.z - h.drawn_at).abs() > 12.) {
             self.heights = Some(HeightMap::new(eye, ahead));
             let near = (0..).zip(&self.stretches).filter(|(_, s)| !s.is_far()).map(|(i, _)| i).collect();
-            plans.push(DepthPlan { view: 5, stretches: near, things: Vec::new(), folk: Vec::new() });
+            plans.push(DepthPlan { view: FROM_ABOVE, stretches: near, things: Vec::new(), folk: Vec::new() });
         }
         plans
     }
@@ -459,7 +472,7 @@ impl Renderer {
     fn plan_shadow(&mut self, i: usize, shot: &Shot, instances: &mut Vec<Instance>) -> DepthPlan {
         let eye = shot.camera.at;
         let map = self.shadows[i].placed.expect("it has just been placed");
-        let far = shot.stretch_of_distance();
+        let far = shot.lens();
         let mut lists = Lists { things: &mut self.things, folk: self.folk.as_mut() };
         let mut stretches = Vec::new();
         for (k, s) in (0..).zip(&self.stretches).filter(|(_, s)| !s.is_far()) {
@@ -515,7 +528,7 @@ impl Renderer {
     /// Finds out what can be seen.
     fn plan(&mut self, shot: &Shot, view: &View, instances: &mut Vec<Instance>) -> Plan {
         let eye = shot.camera.at;
-        let far = shot.stretch_of_distance();
+        let far = shot.lens();
         let mut seen: Vec<(f64, u32)> = Vec::new();
         for (i, s) in (0..).zip(&self.stretches) {
             let [min, max] = s.bounds(eye);
@@ -603,7 +616,7 @@ impl Renderer {
     }
 
     fn draw_map(&self, encoder: &mut CommandEncoder, plan: &DepthPlan) {
-        let from_above = plan.view == 5;
+        let from_above = plan.view == FROM_ABOVE;
         let (label, to) = if from_above {
             ("map of heights", self.screen.height_map())
         } else {
@@ -675,8 +688,8 @@ impl Renderer {
 }
 
 impl Shot<'_> {
-    /// With a wider lens everything looks farther away, and needs less detail.
-    fn stretch_of_distance(&self) -> f64 {
+    /// How much farther away everything looks through the lens. Then it needs less detail.
+    fn lens(&self) -> f64 {
         self.camera.angle / 0.98
     }
 }

@@ -2,7 +2,7 @@
 
 @fragment
 fn paint_pane(in: PaneCorner) -> @location(0) vec4f {
-    let shown = in.light.z;
+    let shown = in.shown;
     if shown < 1.0 {
         let d = dither(in.pixel.xy, wrap(frame.number, 8.0));
         if (shown > 0.0 && d >= shown) || (shown <= 0.0 && d < -shown) {
@@ -20,7 +20,7 @@ fn paint_pane(in: PaneCorner) -> @location(0) vec4f {
     let share = 2.0 * one_side / (1.0 + one_side); // glass reflects on both sides
 
     var c = frame.lamp_indoors * 0.05;
-    if in.light.x < 0.0 {
+    if in.outdoors > 0.0 {
         let r = reflect(v, n);
         var s = 2.0 * pow(1.35, turn);
         var wall = 0.0;
@@ -29,9 +29,8 @@ fn paint_pane(in: PaneCorner) -> @location(0) vec4f {
             wall = max(wall, saturate((city_height(q.xz) - q.y - frame.map.w) / (0.13 * s) + 0.5));
             s *= 1.38;
         }
-        let facing = normalize(vec3f(-r.x, 0.12, -r.z));
-        let facade = sky_light(facing) * 0.2 + frame.light_color * max(0.0, dot(facing, frame.light)) * 0.035;
-        c = mix(panorama_color(vec3f(r.x, max(r.y, 0.02), r.z), 0.0), facade, select(wall, 1.0, r.y < -0.02));
+        let sky = panorama_color(vec3f(r.x, max(r.y, 0.02), r.z), 0.0);
+        c = mix(sky, facade_color(r), select(wall, 1.0, r.y < -0.02));
     }
     c *= share;
     let sunny = saturate(dot(n, frame.light));

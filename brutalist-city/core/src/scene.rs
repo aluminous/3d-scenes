@@ -7,7 +7,7 @@ use crate::env::environment;
 use crate::life::{Life, Me};
 use crate::math::{TAU, Vec3, lerp, v3};
 use crate::path::{self, cam_at};
-use crate::render::{Camera, Renderer, Shot};
+use crate::render::{Camera, Quality, Renderer, Shot};
 use crate::stretch::{Key, wanted, worth_keeping};
 use wgpu::TextureView;
 
@@ -182,6 +182,18 @@ impl Scene {
         self.last = None;
     }
 
+    /// Puts more or less work into the next pictures. With another share of people, the street fills anew.
+    pub fn set_quality(&mut self, quality: Quality) {
+        if quality.crowd != self.renderer.quality.crowd {
+            let side = self.life.me().map(|me| me.side);
+            self.life = Life::new(quality.crowd);
+            if self.on_foot {
+                self.land(side);
+            }
+        }
+        self.renderer.set_quality(quality);
+    }
+
     /// Goes to another place, where it stays the same hour and the same weather.
     pub fn visit(&mut self, stop: &Stop) {
         self.z = stop.z;
@@ -235,7 +247,10 @@ impl Scene {
             (Some(camera), _) => camera,
             (None, false) => self.fly(dt),
             // everybody moves first, then it follows
-            (None, true) => self.aim(self.last.unwrap_or(v3(0., 2., self.z)), 0., 0., 0., 0.),
+            (None, true) => {
+                let at = self.last.unwrap_or(v3(0., 2., self.z));
+                Camera { at, ahead: Vec3::Z, up: Vec3::Y, velocity: Vec3::ZERO, angle }
+            }
         };
         camera.angle = angle;
         let weather = &self.climate.now;

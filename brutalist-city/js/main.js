@@ -12,7 +12,7 @@ const Q = { shadow: coarse ? 1024 : 2048, clouds: coarse ? 7 : 11, lamps: coarse
 
 const st = { d: 96, speed: still ? 0 : 12, target: still ? 0 : 12, time: 15.8, flow: !still, auto: true, kind: 'clear', w: { ...WEATHER.clear }, snowed: 0, yaw: 0, pitch: 0, idle: 9, flash: 0, flashDir: [0, .4, 1], next: 6, clock: 0, wclock: 0, night: 0, hold: 0, cut: 0, playing: !still, walk: false, pace: still ? 0 : 1.35, rest: 0, turn: 0 };
 const life = new Life({ few: coarse ? .6 : 1 });
-let R, snd = null, sndOn = false, scale = 1, ceil = 1;
+let R, snd = null, sndOn = false, scale = 1, patience = 15e3, tried = false;
 
 // ---------------------------------------------------------------- the city arrives in chunks
 const have = new Set(), want = new Map(), done = []; let worker = null, wid = 0, local = null;
@@ -98,8 +98,9 @@ function tick(dt) {
 }
 function loop(now) {
   requestAnimationFrame(loop); const raw = prev ? now - prev : 16; prev = now; if (document.hidden) return;
+  // fewer pixels when it gets too slow. After a while without trouble it tries more again, and waits longer after a try that failed
   if (raw < 250) { ema += (raw - ema) * .06; calm += raw; if (calm > 1800) {
-    if (ema > 25 && scale > .5) { ceil = scale; scale = Math.max(.5, scale * .85); calm = 0; ema = 18; } else if (ema < 17.6 && scale < ceil * .84) { scale = Math.min(1, scale * 1.12); calm = -4000; } } }
+    if (ema > 25 && scale > .5) { scale = Math.max(.5, scale * .85); if (tried) patience *= 2; tried = false; calm = 0; ema = 18; } else if (ema < 17.6 && scale < 1 && calm > patience) { scale = Math.min(1, scale / .85); tried = true; calm = 0; } } }
   size(); tick(Math.min(.05, raw / 1000)); if (R.frame % 12 === 0) hud();
 }
 
