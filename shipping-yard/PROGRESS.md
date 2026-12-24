@@ -29,7 +29,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 
 ## Choices made
 
-- Touch screens stop at about 60 frames a second to save the battery, others follow the screen.
+- Phones and tablets with 120 Hz screens draw every second frame, to save the battery. All others follow the screen.
 - Automatic quality starts from the card's name, times a few pictures out of sight, then moves resolution and foliage detail before it changes the tier. After a passing slowdown it climbs back once.
 - All detail levels of a plant share the same limbs, big leaves and fronds, so nothing drops out as the visitor walks away. That changed the shape of every plant a little, once.
 - Rain does not make each leaf reflect its surroundings. Wet leaves only shine more.
@@ -49,6 +49,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 
 - All detail levels switching a quarter earlier: 18 % fewer triangles, but visibly thinner crowns.
 - Fewer kinds of tree ferns and slim trees: 4 to 8 MB less, but less variety.
+- Trees split into parts that can be left out one by one: 8 to 27 % fewer triangles at best quality, but more draw calls and a good deal more code.
 - A smaller blur for the shade in corners: a little faster, but grainy.
 - A depth picture on the processor to find what is hidden: saves as many triangles as joining the boxes, but costs time in every frame.
 

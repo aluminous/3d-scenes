@@ -12,6 +12,8 @@ const BODY: f32 = 0.30;
 const STEP: f32 = 0.46;
 /// From the eyes to the top of the head.
 const HEAD: f32 = 0.18;
+/// As far as anyone may walk.
+const EDGE: [Vec3; 2] = [vec3(-21.5, -99.0, -35.0), vec3(20.5, 99.0, 26.5)];
 
 /// What the hands are doing this frame.
 #[derive(Clone, Copy, Default, Debug)]
@@ -355,10 +357,7 @@ impl App {
 
     /// If a point is under a container roof, a spot just outside its doors.
     fn exit(&self, p: Vec3) -> Option<Vec3> {
-        let b = self.yard.rooms.iter().find(|b| {
-            let l = b.local(p).abs();
-            l.x < b.h.x && l.y < b.h.y && l.z < b.h.z
-        })?;
+        let b = self.yard.rooms.iter().find(|b| b.holds(p, 0.0))?;
         Some(b.world(vec3(b.h.x + 1.7, 0.0, 0.0)) + Vec3::Y * (p.y - b.c.y + 0.25))
     }
 
@@ -484,7 +483,10 @@ impl App {
     /// Push a standing body out of walls.
     fn collide(&self, mut p: Vec3) -> Vec3 {
         let feet = p.y - EYE;
+        // no further out than the edge, or than where a flight was broken off
+        let (lo, hi) = (EDGE[0].min(self.pos), EDGE[1].max(self.pos));
         for _ in 0..3 {
+            p = p.clamp(lo, hi);
             let mut hit = false;
             for b in self.yard.world.solids.iter().chain(self.yard.doors.iter().map(|d| &d.slab)) {
                 let (lo, hi) = (b.c.y - b.h.y, b.c.y + b.h.y);
@@ -514,9 +516,14 @@ impl App {
                 break;
             }
         }
-        p.x = p.x.clamp(-21.5, 20.5);
-        p.z = p.z.clamp(-35.0, 26.5);
         p
+    }
+    /// Whether a step leads into or out of a box anywhere but at the end with its doors.
+    fn squeezed(&self, p: Vec3, q: Vec3) -> bool {
+        self.yard.rooms.iter().any(|b| {
+            let (was, is) = (b.holds(p, 0.0), b.holds(q, 0.0));
+            was != is && b.local(if is { p } else { q }).x < b.h.x
+        })
     }
 
     fn steer(&mut self, dt: f32) {
@@ -563,11 +570,16 @@ impl App {
             self.air = true;
         }
         // in short paces, so that a slow frame does not carry anyone through a wall
-        let way = vec3(self.vel.x, 0.0, self.vel.z) * dt;
-        let paces = (way.length() / 0.25).ceil().max(1.0);
         let mut p = self.pos;
+        let home = p.clamp(EDGE[0], EDGE[1]) - p;
+        let way = vec3(self.vel.x, 0.0, self.vel.z) * dt + home * (1.0 - (-dt * 4.0).exp());
+        let paces = (way.length() / 0.25).ceil().max(1.0);
         for _ in 0..paces as usize {
-            p = self.collide(p + way / paces);
+            let q = self.collide(p + way / paces);
+            if self.squeezed(p, q) {
+                break;
+            }
+            p = q;
         }
         let floor = self.ground(p) + EYE;
         let bend = 1.0 - (-dt * 14.0).exp(); // knees
@@ -1048,11 +1060,11 @@ mod tests {
         assert!(!a.air && (a.pos - from).length() < 0.05, "{from} to {}", a.pos);
     }
 
-    /// Places where a walker may stand.
-    fn footholds(a: &App, n: usize) -> Vec<Vec3> {
+    /// Places where a walker may stand, within these bounds.
+    fn footholds(a: &App, n: usize, x: [f32; 2], z: [f32; 2]) -> Vec<Vec3> {
         let mut rng = Rng::new(3);
         let spot = |rng: &mut Rng| {
-            let mut p = vec3(rng.r(-20.0, 19.0), EYE, rng.r(-32.0, 25.0));
+            let mut p = vec3(rng.r(x[0], x[1]), EYE, rng.r(z[0], z[1]));
             p.y = a.ground(p) + EYE;
             p
         };
@@ -1069,14 +1081,14 @@ mod tests {
             let f = a.flight.take().unwrap();
             a.cut_by(&f.path) > 0.25
         };
-        let bad = footholds(&a, 600).into_iter().enumerate().filter(|f| deep(&mut a, *f)).count();
+        let bad = footholds(&a, 600, [-20.0, 19.0], [-32.0, 25.0]).into_iter().enumerate().filter(|f| deep(&mut a, *f)).count();
         assert!(bad <= 3, "{bad} of 600 flights go through a box");
     }
 
     #[test]
     fn rising_past_an_edge_is_smooth() {
         let mut a = app();
-        let mut spots = footholds(&a, 150);
+        let mut spots = footholds(&a, 150, [-20.0, 19.0], [-32.0, 25.0]);
         spots.push(vec3(-13.25, 1.77, 3.99)); // the doorway of the open box
         for from in spots {
             a.stand(from, 0.0, 0.0);
@@ -1088,6 +1100,37 @@ mod tests {
                 assert!(side < 0.1, "a jolt of {side} m at {was}");
             }
         }
+    }
+
+    #[test]
+    fn nobody_is_squeezed_through_a_wall() {
+        let mut a = app();
+        let edges = [([-21.5, -20.9], [-34.0, 26.0]), ([19.9, 20.5], [-34.0, 26.0]), ([-21.0, 20.0], [25.9, 26.5])];
+        let spots: Vec<_> = edges.into_iter().flat_map(|(x, z)| footholds(&a, 60, x, z)).collect();
+        for from in spots {
+            for way in 0..8 {
+                a.stand(from, way as f32 * TAU / 8.0, 0.0);
+                a.input.run = true;
+                for k in 0..40 {
+                    a.input.mv = if k < 25 { Vec2::Y } else { Vec2::X };
+                    a.update(0.1); // the slowest frames there are
+                    assert!(a.cut_by(&[a.pos]) < 0.05, "from {from}, heading {way}: in a box at {}", a.pos);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_flight_broken_off_beyond_the_edge_ends_gently() {
+        let mut a = app();
+        a.stand(vec3(-22.6, 3.0, -9.0), 0.0, 0.0);
+        for _ in 0..240 {
+            let was = a.pos;
+            a.update(1.0 / 60.0);
+            let side = (a.pos - was).with_y(0.0).length();
+            assert!(side < 0.1, "a jolt of {side} m at {was}");
+        }
+        assert!(a.pos.x > -21.55, "{}", a.pos);
     }
 
     #[test]
