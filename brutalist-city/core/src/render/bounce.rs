@@ -62,6 +62,8 @@ pub struct Bounce {
     turns: Turns,
     /// Where the light came from in the frame before.
     light: Vec3,
+    /// Whether the camera is somewhere else all of a sudden.
+    elsewhere: bool,
 }
 
 /// Whose turn it is.
@@ -93,7 +95,17 @@ impl Bounce {
                 (33, before.as_entire_binding()),
             ],
         );
-        Self { view, points, before, group, lists, counts: Vec::new(), turns: Turns::NONE, light: Vec3::ZERO }
+        Self {
+            view,
+            points,
+            before,
+            group,
+            lists,
+            counts: Vec::new(),
+            turns: Turns::NONE,
+            light: Vec3::ZERO,
+            elsewhere: true,
+        }
     }
 
     /// Gets ready for a frame, and tells from where to where the grid reaches along the avenue, relative to the camera. `light`:
@@ -102,6 +114,7 @@ impl Bounce {
         let long = f64::from(POINTS[0]) * APART;
         let first = ((eye.z + ahead.z * long * 0.25 - long * 0.5) / APART).floor() as i64;
         self.counts.clear();
+        self.elsewhere = restart;
         if let Some(light) = light {
             // the sun does not leap, but somebody may set the clock
             if restart || light.dot(self.light) < 0.999 {
@@ -121,6 +134,9 @@ impl Bounce {
 
     /// Fills the points that are due.
     pub fn run(&self, gpu: &Gpu, program: &Bouncer, base: &BindGroup, encoder: &mut CommandEncoder) {
+        if self.elsewhere {
+            encoder.clear_buffer(&self.points, 0, None);
+        }
         for (round, &count) in self.counts.iter().enumerate() {
             encoder.copy_buffer_to_buffer(&self.points, 0, &self.before, 0, None);
             let mut pass = gpu.work(encoder, "bounce");
