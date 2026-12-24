@@ -178,6 +178,8 @@ pub struct Chunk {
     pub props: Vec<Prop>,
     pub folk: Vec<Person>,
     pub ways: Vec<Way>,
+    /// Where bowls of water stand that run over, on the ground. See `pool` in city/ground/garden.rs.
+    pub fountains: Vec<[f32; 3]>,
 }
 
 /// Light at a point indoors, from the sky and from lamps. Given are the point, the way the surface faces there, and whether
@@ -397,6 +399,7 @@ pub struct Builder {
     pub props: Vec<Prop>,
     pub folk: Vec<Person>,
     pub ways: Vec<Way>,
+    pub fountains: Vec<[f32; 3]>,
     /// The tone of the building at work, 0 to 255.
     pub tone: i32,
     pub flags: u8,
@@ -427,6 +430,7 @@ impl Builder {
             props: Vec::new(),
             folk: Vec::new(),
             ways: Vec::new(),
+            fountains: Vec::new(),
             tone: 128,
             flags: 0,
             hang: None,
@@ -453,6 +457,11 @@ impl Builder {
     pub fn light(&mut self, x: f64, y: f64, z: f64, color: [f64; 3], radius: f64, kind: i32) {
         let at = self.spot.place(v3(x, y, z)).as_vec3().into();
         self.lights.push(Light { at, color: color.map(|c| c as f32), radius: radius as f32, kind: kind as f32 });
+    }
+
+    /// Lets water run over the rim of a bowl that stands here.
+    pub fn fountain(&mut self) {
+        self.fountains.push(self.spot.place(Vec3::ZERO).as_vec3().into());
     }
 
     /// Where something ends up that stands here, which way it faces, and the light that falls on it.
@@ -791,7 +800,7 @@ impl Builder {
                 max[a] = max[a].max(v.pos[a]);
             }
         }
-        let Self { lights, props, folk, ways, .. } = self;
-        Chunk { verts, solid, min, max, lights, props, folk, ways }
+        let Self { lights, props, folk, ways, fountains, .. } = self;
+        Chunk { verts, solid, min, max, lights, props, folk, ways, fountains }
     }
 }

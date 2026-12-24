@@ -230,8 +230,9 @@ struct Plan {
     things: Vec<Batch>,
     movers: Vec<Batch>,
     folk: Vec<Batch>,
-    /// Trees close by that something falls from.
+    /// Trees close by that something falls from, and fountains.
     trees: Range<u32>,
+    fountains: Range<u32>,
 }
 
 impl Renderer {
@@ -543,7 +544,8 @@ impl Renderer {
             self.things.draw_clear(pass, &plan.movers);
         });
         let drops = self.drops(&shot.climate.now);
-        let air = Air { drops, trees: plan.trees, instances: &self.instances, share: self.quality.rain };
+        let (trees, fountains) = (plan.trees, plan.fountains);
+        let air = Air { drops, trees, fountains, instances: &self.instances, share: self.quality.rain };
         // the last drops have to be wiped away
         let was_clear = std::mem::replace(&mut self.clear_air, air.is_clear());
         self.screen.finish(&f, &mut encoder, (!air.is_clear() || !was_clear).then_some(air), to);
@@ -670,11 +672,20 @@ impl Renderer {
                 }
             }
         }
-        // blossoms are over when it snows
-        if shot.climate.now.snow > 0.02 {
+        // blossoms are over when it snows, and fountains frozen
+        let snows = shot.climate.now.snow > 0.02;
+        if snows {
             instances.truncate(first_tree);
         }
         let trees = first_tree as u32..instances.len() as u32;
+        for s in seen.iter().map(|(_, i)| &self.stretches[*i as usize]).filter(|_| !snows) {
+            for at in s.chunk.fountains.iter().map(|p| place(*p, s.z, eye)) {
+                if at.length() < petals::FOUNTAIN_SEEN && view.sees_ball(at + Vec3::Y, 2.) {
+                    instances.push(fountain(at, s.shown));
+                }
+            }
+        }
+        let fountains = trees.end..instances.len() as u32;
         let things = lists.things.take(instances);
         for m in shot.movers {
             let at = m.at();
@@ -689,7 +700,7 @@ impl Renderer {
             }
         }
         let [movers, folk] = lists.take(instances);
-        Plan { stretches: seen.into_iter().map(|(_, i)| i).collect(), things, movers, folk, trees }
+        Plan { stretches: seen.into_iter().map(|(_, i)| i).collect(), things, movers, folk, trees, fountains }
     }
 
     /// Lamps that are near enough, those of cars last.
@@ -892,6 +903,14 @@ fn shedding(p: &crate::builder::Prop, at: Vec3, shown: f64) -> Option<Instance> 
     let mut i = thing(p, at);
     (i[7], i[10]) = (sort, shown as f32);
     Some(i)
+}
+
+/// Where one stands, for shaders/fountain.wgsl.
+fn fountain(at: Vec3, shown: f64) -> Instance {
+    let [x, y, z] = at.as_vec3().to_array();
+    let mut i = [0.; 20];
+    i[..8].copy_from_slice(&[x, y, z, 0., 1., 0.5, 1., shown as f32]);
+    i
 }
 
 /// The numbers for somebody who stays there.

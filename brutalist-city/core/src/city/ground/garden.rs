@@ -258,7 +258,8 @@ impl Garden<'_> {
     }
 }
 
-/// A round pool with a rim to sit on and a bowl of water in the middle.
+/// A round pool with a rim to sit on and a bowl of water in the middle that runs over. The shaders know its measures: see
+/// fountain.wgsl and water() in ground.wgsl.
 fn pool(b: &mut Builder, rng: &mut Rng) {
     const RIM: f64 = 0.46;
     let round = Loft { round: true, ..LOFT };
@@ -276,6 +277,7 @@ fn pool(b: &mut Builder, rng: &mut Rng) {
     b.loft((&stem, 1.5), (&bowl, 1.7), M::Cast, seed, round);
     b.loft((&bowl, 1.7), (&bowl, 1.82), M::Cast, seed, round);
     b.cap(&bowl, 1.82, true, M::Water, seed, 1., 1.);
+    b.fountain();
 
     for _ in 0..7 {
         let (s, c) = (rng.unit() * TURN).sin_cos();

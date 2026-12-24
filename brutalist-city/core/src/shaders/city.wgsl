@@ -173,7 +173,7 @@ fn ground(material: u32, p: Place) -> Surface {
             s = asphalt(p);
             fallen_there = 0.4; // wheels blow the rest away
         }
-        case M_WATER: { s = water(); }
+        case M_WATER: { s = water(p); }
         case M_SOIL: { s = soil(p); }
         case M_PEBBLE: { s = gravel(p); }
         case M_LAWN: { s = lawn(p); }

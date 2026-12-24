@@ -1,5 +1,7 @@
 //! What falls from the trees: petals of the cherries, and now and then a yellow leaf of a plane tree. Some are in the air, and
-//! many lie on the ground below.
+//! many lie on the ground below. Also the water of fountains, which is in the air as well.
+//!
+//! Shaders: petals.wgsl, petals_air.wgsl, fallen_map.wgsl, fallen.wgsl; fountain.wgsl.
 
 use super::gpu::{ADD, Gpu, Look, paint, target, wgsl};
 use super::solid::INSTANCE;
@@ -12,6 +14,10 @@ pub const SEEN: f64 = 50.;
 /// Trees that they fall from at a time, and how many from each.
 pub const MOST_TREES: usize = 24;
 pub const FROM_A_TREE: u32 = 160;
+
+/// How far away one sees the water of a fountain, and how many corners it has: see fountain.wgsl.
+pub const FOUNTAIN_SEEN: f64 = 90.;
+pub const FOUNTAIN_CORNERS: u32 = 4680;
 
 /// A map of the city from above needs a red and a green value: petals and leaves.
 const FORMAT: TextureFormat = TextureFormat::Rg8Unorm;

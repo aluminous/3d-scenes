@@ -144,9 +144,13 @@ fn bark(p: Place) -> Surface {
     return s;
 }
 
-/// Only its color: waves and reflections come with the light.
-fn water() -> Surface {
+/// Only its color: waves and reflections come with the light. In a pool it is stirred up where the water from the bowl falls in,
+/// and in the bowl by the jet. There, `uv` counts meters from a point far off the middle, see cap() in builder.rs.
+fn water(p: Place) -> Surface {
     var s = plain_surface(vec3f(0.030, 0.062, 0.054));
+    let out = length(p.uv - 50.0);
+    let bowl = p.world.y > 1.3;
+    s.pores = 1.0 - 0.5 * select(ease(1.9, 0.8, out) * step(out, 3.0), 0.8, bowl) * (1.0 - frame.snow);
     s.roughness = 0.03;
     s.kind = WATER;
     return s;

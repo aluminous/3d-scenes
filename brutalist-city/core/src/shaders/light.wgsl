@@ -161,12 +161,23 @@ fn water(m: ptr<function, Surface>, s: Spot) {
     if frame.rain > 0.0 {
         slope += ripples(s.flat_at * 0.8, t) * frame.rain * 0.12 * detail(0.28, s.pixel);
     }
+    let stirred = saturate(2.0 - 2.0 * (*m).pores); // see water() in ground.wgsl
+    if stirred > 0.01 {
+        let rings = ripples(s.flat_at * 1.7, t * 2.3) + ripples(s.turned_at * 2.6 + 5.0, t * 2.9);
+        slope += rings * stirred * 0.09 * detail(0.3, s.pixel);
+    }
     (*m).normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
 
     let weed = ease(0.56, 0.74, noise(s.flat_at / 6.0 + t * vec2f(0.004, 0.012)).w * 0.6
         + noise(s.turned_at / 1.2 + t * 0.02).z * 0.25 + fading_noise(s.turned_at / 0.24, 0.24, s.pixel).y * 0.15);
     (*m).color = mix((*m).color, vec3f(0.034, 0.070, 0.040), weed * 0.6);
     (*m).roughness = mix((*m).roughness, 0.2, weed);
+    if stirred > 0.6 {
+        // froth, right below the rim of the bowl
+        let bubbles = fading_noise(s.flat_at / 0.08 + t * vec2f(1.1, 0.7), 0.08, s.pixel).x * 0.6
+            + fading_noise(s.turned_at / 0.05 - t * vec2f(0.9, 1.3), 0.05, s.pixel).y * 0.4;
+        (*m).color = mix((*m).color, vec3f(0.42, 0.46, 0.46), ease(0.45, 0.75, bubbles) * ease(0.6, 1.0, stirred) * 0.8);
+    }
 }
 
 /// Snow lies on what faces up, and sticks to walls on the side the wind comes from.

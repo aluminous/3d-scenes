@@ -14,6 +14,7 @@ impl Chunk {
         put(&mut to, &self.props);
         put(&mut to, &self.folk);
         put(&mut to, &self.ways);
+        put(&mut to, &self.fountains);
         to
     }
 
@@ -30,6 +31,7 @@ impl Chunk {
             props: get(from),
             folk: get(from),
             ways: get(from),
+            fountains: get(from),
         }
     }
 }
@@ -78,6 +80,7 @@ mod tests {
             max: [7.; 3],
             lights: vec![Light { radius: 3., ..Default::default() }],
             ways: vec![Way { gap: 0.1, ..Default::default() }],
+            fountains: vec![[4., 5., 6.]],
             ..Default::default()
         };
         let here = Chunk::unpack(&there.pack());
@@ -85,6 +88,7 @@ mod tests {
         assert_eq!(here.verts, there.verts);
         assert_eq!(here.lights, there.lights);
         assert_eq!(here.ways, there.ways);
+        assert_eq!(here.fountains, there.fountains);
         assert!(here.props.is_empty() && here.folk.is_empty());
 
         let crowd = vec![vec![Net { verts: vec![bytemuck::cast(vertex); 3], index: vec![0, 1, 2] }], vec![]];
