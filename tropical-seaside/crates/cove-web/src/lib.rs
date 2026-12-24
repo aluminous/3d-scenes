@@ -214,11 +214,6 @@ impl Cove {
         self.trouble.borrow().clone()
     }
 
-    /// Triangles in view, before the ground.
-    pub fn triangles(&self) -> u32 {
-        self.engine.drawn()
-    }
-
     /// Camera: x, y, z, yaw, pitch, field of view.
     pub fn place(&self) -> Vec<f32> {
         self.engine.place().to_vec()

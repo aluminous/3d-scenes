@@ -1,10 +1,11 @@
 //! Atmosphere tables, cloud panorama, reflections and ambient light.
 
+use crate::frame::Frame;
 use crate::gfx::*;
 use crate::shared::Shared;
 use crate::wgsl::wgsl;
 use bytemuck::{Pod, Zeroable};
-use glam::{Vec3, vec3};
+use glam::{Vec3, Vec4, vec3};
 use wgpu::*;
 
 /// Texels along each side of the map of cloud heaps.
@@ -44,6 +45,8 @@ pub struct Sky {
     /// Tiles painted per frame while hurrying.
     rush: u32,
     last_key: (Vec3, f32),
+    /// Lights and camera that the sky table and the volume of haze were last made for.
+    made_for: [Option<[Vec4; 5]>; 2],
     fresh: bool,
     quality: f32,
     passes: Vec<Buffer>,
@@ -190,6 +193,7 @@ impl Sky {
             hurry: 0,
             rush: 4,
             last_key: (Vec3::ZERO, -1.0),
+            made_for: [None; 2],
             fresh: true,
             quality: q.steps,
             passes,
@@ -250,21 +254,30 @@ impl Sky {
         self.hurry = 0;
     }
 
-    pub fn update(&mut self, g: &Gfx, s: &Shared, mips: &MipGen, enc: &mut CommandEncoder, time: f32, cover: f32) {
+    pub fn update(&mut self, g: &Gfx, s: &Shared, mips: &MipGen, enc: &mut CommandEncoder, f: &Frame, cover: f32) {
         self.frame += 1;
+        let time = f.cam.w;
         let (w, h) = (self.pano[0].t.width(), self.pano[0].t.height());
         let (tw, th) = (w / TILES, h / TILES);
         let all = TILES * TILES;
         let mut pass = compute_pass(enc, "sky");
         pass.set_bind_group(0, &s.bind, &[]);
 
-        pass.set_pipeline(&self.p_sky);
-        pass.set_bind_group(1, &self.b_sky, &[]);
-        pass.dispatch_workgroups(32, 16, 1);
-        pass.set_pipeline(&self.p_air);
-        pass.set_bind_group(1, &self.dummy, &[]);
-        pass.set_bind_group(2, &self.b_air, &[]);
-        pass.dispatch_workgroups(4, 4, 32);
+        // both stay as they are until the lights move, the haze also until the camera turns
+        let lights = [f.sun, f.key, Vec4::splat(f.key_col.w)];
+        let sky = [lights[0], lights[1], lights[2], Vec4::ZERO, Vec4::ZERO];
+        if self.made_for[0].replace(sky) != Some(sky) {
+            pass.set_pipeline(&self.p_sky);
+            pass.set_bind_group(1, &self.b_sky, &[]);
+            pass.dispatch_workgroups(32, 16, 1);
+        }
+        let air = [lights[0], lights[1], lights[2], f.right, f.up];
+        if self.made_for[1].replace(air) != Some(air) {
+            pass.set_pipeline(&self.p_air);
+            pass.set_bind_group(1, &self.dummy, &[]);
+            pass.set_bind_group(2, &self.b_air, &[]);
+            pass.dispatch_workgroups(4, 4, 32);
+        }
 
         if self.field_cover != cover {
             self.field_cover = cover;

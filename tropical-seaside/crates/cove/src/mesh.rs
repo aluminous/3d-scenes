@@ -2,6 +2,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Quat, Vec2, Vec3, Vec4, vec2, vec3};
+use std::collections::BTreeMap;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -106,15 +107,45 @@ impl Mesh {
         self.idx.extend(o.idx.iter().map(|i| i + base));
     }
 
-    /// Bounding sphere around the box centre.
-    pub fn bounds(&self) -> (Vec3, f32) {
-        let (mut lo, mut hi) = (Vec3::splat(1e9), Vec3::splat(-1e9));
-        for v in &self.verts {
-            lo = lo.min(v.pos.into());
-            hi = hi.max(v.pos.into());
-        }
+    /// How far the wind can move any part of it, in metres for each m/s. Follows `sway` in `world.wgsl`.
+    pub fn give(&self) -> f32 {
+        let most = |v: &Vertex| {
+            let [_, _, sway, flutter] = v.a.map(|x| x as f32 / 255.0);
+            let lean = v.b[0] as f32 / 100.0;
+            0.125 * (1.1 * lean * lean + 0.47 * sway + 0.08 * flutter)
+        };
+        self.verts.iter().map(most).fold(0.0, f32::max)
+    }
+
+    /// Sphere round these triangles, centred in their box.
+    pub fn bounds(&self, idx: &[u32]) -> (Vec3, f32) {
+        let points = || idx.iter().map(|i| Vec3::from(self.verts[*i as usize].pos));
+        let (lo, hi) = points().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
         let c = (lo + hi) * 0.5;
-        (c, self.verts.iter().map(|v| c.distance(v.pos.into())).fold(0.0, f32::max))
+        (c, points().map(|p| c.distance(p)).fold(0.0, f32::max))
+    }
+
+    /// The triangles sorted by which cube of a grid they are in.
+    pub fn in_cubes(&self, size: f32) -> Vec<Vec<u32>> {
+        let at = |i: u32| Vec3::from(self.verts[i as usize].pos);
+        let mut cubes: BTreeMap<[i32; 3], Vec<u32>> = BTreeMap::new();
+        for t in self.idx.chunks_exact(3) {
+            let c = (at(t[0]) + at(t[1]) + at(t[2])) / (3.0 * size);
+            cubes.entry(c.floor().as_ivec3().to_array()).or_default().extend(t);
+        }
+        cubes.into_values().collect()
+    }
+
+    /// The same triangles, but with single leaves flat instead of folded along the rib. The outline stays, at half the
+    /// triangles. `leaflet` puts each vertex on a rib right after the one beside it on the edge, which takes its place.
+    pub fn with_flat_leaves(&self, idx: &[u32]) -> Vec<u32> {
+        let flat = |i: u32| {
+            let v = &self.verts[i as usize];
+            let on_rib = v.a[0] == mat::LEAF && v.uv[0] == 0.5 && v.uv[1] > 0.0 && v.uv[1] < 1.0;
+            if on_rib { i - 1 } else { i }
+        };
+        let tris = idx.chunks_exact(3).map(|t| [flat(t[0]), flat(t[1]), flat(t[2])]);
+        tris.filter(|[a, b, c]| a != b && b != c && c != a).flatten().collect()
     }
 
     /// Recompute smooth normals from the faces, keeping occlusion.

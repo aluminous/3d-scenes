@@ -1,12 +1,13 @@
 //! Renders the scene to PNG files without a window.
 //!
-//! cove-shot [--size WxH] [--quality NAME] SHOT...
+//! cove-shot [--size WxH] [--quality NAME] [--time] SHOT...
 //! where SHOT is `out.png:key=value,key=value,...`; keys: hour, wind, swell, cloud, warm, frames, dt,
 //! pos=x/y/z, at=x/y/z, fov (upright, in degrees), view. To act like a visitor while the frames run: tap=x/y clicks once,
 //! drag=x/y/x/y... draws through these points of the picture (0..1 from the top left), walk=right/forward walks.
+//! --time tells how long each step of the start took, and each pass of a frame on average over all but the first.
 
 use cove::glam::{Vec2, Vec3, vec2, vec3};
-use cove::{Camera, Engine, Input, Quality};
+use cove::{Camera, Engine, Input, Quality, clock};
 use std::time::Instant;
 
 fn vec(s: &str) -> Vec3 {
@@ -24,6 +25,7 @@ fn main() {
     let mut quality = Quality::test();
     let mut shots = vec![];
     let mut atlas = None;
+    let mut time = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -39,6 +41,7 @@ fn main() {
                 _ => quality = Quality::test(),
             },
             "--atlas" => atlas = args.next(),
+            "--time" => time = true,
             _ => shots.push(a),
         }
     }
@@ -49,15 +52,22 @@ fn main() {
     println!("adapter: {}", adapter.get_info().name);
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: None,
-        required_features: wgpu::Features::empty(),
+        required_features: if time { wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() },
         required_limits: wgpu::Limits::default(),
         ..Default::default()
     }))
     .expect("device");
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let t = Instant::now();
-    let mut e = Engine::new(device.clone(), queue.clone(), format, size, quality);
+    let mut e = pollster::block_on(Engine::build(device.clone(), queue.clone(), format, size, quality, async |_, what| {
+        if time {
+            println!("{:8.2} s  {what}", t.elapsed().as_secs_f32());
+        }
+    }));
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    if time {
+        clock::start(&device);
+    }
     println!("engine ready in {:.2} s: {}", t.elapsed().as_secs_f32(), e.built);
 
     let tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -126,6 +136,8 @@ fn main() {
         if acts {
             e.stand(e.place());
         }
+        let mut spans: Vec<(String, f32)> = vec![];
+        let mut encoding = 0.0;
         for i in 0..frames {
             if acts {
                 let mut input = Input { walk, pointer: tap, tap: tap.is_some() && i == 0, ..Default::default() };
@@ -137,8 +149,28 @@ fn main() {
                 }
                 e.act(&input, dt);
             }
+            let before = Instant::now();
             e.render(&view, dt);
+            let cpu = before.elapsed().as_secs_f32() * 1e3;
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let read = clock::read(&device, &queue);
+            if i > 0 {
+                encoding += cpu;
+                for (name, ms) in read {
+                    match spans.iter_mut().find(|s| s.0 == name) {
+                        Some(s) => s.1 += ms,
+                        None => spans.push((name, ms)),
+                    }
+                }
+            }
+        }
+        if time && frames > 1 {
+            let (n, all) = ((frames - 1) as f32, spans.iter().map(|s| s.1).sum::<f32>());
+            spans.sort_by(|a, b| b.1.total_cmp(&a.1));
+            for (name, ms) in &spans {
+                println!("{:9.2} ms {:5.1} %  {name}", ms / n, 100.0 * ms / all);
+            }
+            println!("{:9.2} ms on the graphics card, {:.2} ms to prepare", all / n, encoding / n);
         }
         let mut enc = device.create_command_encoder(&Default::default());
         enc.copy_texture_to_buffer(
@@ -168,7 +200,8 @@ fn main() {
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
         enc.write_header().unwrap().write_image_data(&rgb).unwrap();
-        println!("{path}: {frames} frames in {:.2} s, {:.2} M triangles in view", t.elapsed().as_secs_f32(), e.drawn() as f32 / 1e6);
+        let [seen, cast] = e.drawn().map(|n| n as f32 / 1e6);
+        println!("{path}: {frames} frames in {:.2} s, {seen:.2} M triangles in view, {cast:.2} M casting shadows", t.elapsed().as_secs_f32());
     }
 }
 

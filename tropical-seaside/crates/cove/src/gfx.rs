@@ -365,6 +365,7 @@ pub fn color_pass<'e>(
             })
         })
         .collect();
+    let span = clock::span(label);
     enc.begin_render_pass(&RenderPassDescriptor {
         label: Some(label),
         color_attachments: &list,
@@ -373,14 +374,24 @@ pub fn color_pass<'e>(
             depth_ops: Some(Operations { load: clear.map_or(LoadOp::Load, LoadOp::Clear), store: StoreOp::Store }),
             stencil_ops: None,
         }),
-        timestamp_writes: None,
+        timestamp_writes: span.as_ref().map(|(query_set, i)| RenderPassTimestampWrites {
+            query_set,
+            beginning_of_pass_write_index: Some(*i),
+            end_of_pass_write_index: Some(i + 1),
+        }),
         occlusion_query_set: None,
         multiview_mask: None,
     })
 }
 
 pub fn compute_pass<'e>(enc: &'e mut CommandEncoder, label: &str) -> ComputePass<'e> {
-    enc.begin_compute_pass(&ComputePassDescriptor { label: Some(label), timestamp_writes: None })
+    let span = clock::span(label);
+    let timestamp_writes = span.as_ref().map(|(query_set, i)| ComputePassTimestampWrites {
+        query_set,
+        beginning_of_pass_write_index: Some(*i),
+        end_of_pass_write_index: Some(i + 1),
+    });
+    enc.begin_compute_pass(&ComputePassDescriptor { label: Some(label), timestamp_writes })
 }
 
 /// Builds mip chains for array textures with a box filter.
@@ -424,5 +435,60 @@ impl MipGen {
             pass.set_bind_group(0, bg, &[]);
             pass.dispatch_workgroups(n[0], n[1], n[2]);
         }
+    }
+}
+
+/// Times each pass on the graphics card, for `cove-shot --time`. Off unless a shell calls [`clock::start`].
+pub mod clock {
+    use super::*;
+
+    const MOST: u32 = 256;
+
+    struct Clock {
+        set: QuerySet,
+        names: Vec<String>,
+    }
+
+    thread_local!(static CLOCK: RefCell<Option<Clock>> = const { RefCell::new(None) });
+
+    /// The device needs `Features::TIMESTAMP_QUERY`.
+    pub fn start(device: &Device) {
+        let set = device.create_query_set(&QuerySetDescriptor { label: Some("clock"), ty: QueryType::Timestamp, count: MOST });
+        CLOCK.set(Some(Clock { set, names: vec![] }));
+    }
+
+    pub(super) fn span(label: &str) -> Option<(QuerySet, u32)> {
+        CLOCK.with_borrow_mut(|c| {
+            let c = c.as_mut()?;
+            let i = c.names.len() as u32 * 2;
+            (i + 1 < MOST).then(|| {
+                c.names.push(label.into());
+                (c.set.clone(), i)
+            })
+        })
+    }
+
+    /// Passes submitted since the last call, in order, each with its milliseconds.
+    pub fn read(device: &Device, queue: &Queue) -> Vec<(String, f32)> {
+        let Some((set, names)) = CLOCK.with_borrow_mut(|c| c.as_mut().map(|c| (c.set.clone(), std::mem::take(&mut c.names)))) else {
+            return vec![];
+        };
+        if names.is_empty() {
+            return vec![];
+        }
+        let n = names.len() as u32 * 2;
+        let make = |usage| {
+            device.create_buffer(&BufferDescriptor { label: Some("clock"), size: n as u64 * 8, usage, mapped_at_creation: false })
+        };
+        let (out, back) = (make(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC), make(BufferUsages::MAP_READ | BufferUsages::COPY_DST));
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.resolve_query_set(&set, 0..n, &out, 0);
+        enc.copy_buffer_to_buffer(&out, 0, &back, 0, n as u64 * 8);
+        queue.submit([enc.finish()]);
+        back.map_async(MapMode::Read, .., |r| r.unwrap());
+        device.poll(PollType::wait_indefinitely()).unwrap();
+        let ticks: Vec<u64> = bytemuck::cast_slice(&back.get_mapped_range(..).unwrap()).to_vec();
+        let ms = queue.get_timestamp_period() * 1e-6;
+        names.into_iter().zip(ticks.chunks(2)).map(|(n, t)| (n, t[1].saturating_sub(t[0]) as f32 * ms)).collect()
     }
 }

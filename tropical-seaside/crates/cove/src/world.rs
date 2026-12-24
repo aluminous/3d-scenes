@@ -8,6 +8,7 @@ use crate::shared::Shared;
 use crate::terrain::*;
 use crate::wgsl::wgsl;
 use glam::{Mat4, Vec3, Vec4, vec2, vec3, vec4};
+use std::ops::Range;
 use wgpu::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
@@ -17,95 +18,182 @@ pub enum Kind {
     Leaf,
 }
 
-#[derive(Clone, Copy)]
+/// Some of the triangles of a mesh, shown or left out together.
 struct Part {
-    first: u32,
-    count: u32,
-    base: i32,
+    idx: Range<u32>,
+    /// The same with flat leaves, for shadows and from some way off.
+    flat: Range<u32>,
     center: Vec3,
     radius: f32,
 }
 
+struct Model {
+    parts: Vec<Part>,
+    base: i32,
+    center: Vec3,
+    radius: f32,
+    /// How far the wind can move it, in metres for each m/s.
+    give: f32,
+}
+
+/// How a thing is drawn up to some distance: with which mesh, and as what.
+pub type Level = (Kind, usize, f32);
+
+/// Copies of one thing.
 struct Batch {
-    kind: Kind,
-    /// Mesh and the distance up to which it is used.
-    lods: Vec<(usize, f32)>,
+    levels: Vec<Level>,
     /// Casts shadows in cascades below this index.
     shadow: usize,
-    first: u32,
+    first: usize,
+    /// Around each copy, the same for every level of detail so that they take turns at one distance.
     spheres: Vec<(Vec3, f32)>,
+    give: f32,
 }
 
 struct Draw {
     kind: Kind,
-    part: usize,
-    first: u32,
-    count: u32,
+    idx: Range<u32>,
+    base: i32,
+    /// Where the copies to draw are listed.
+    listed: Range<u32>,
 }
 
-/// Stands in for a mesh where a batch draws nothing, because another one takes over there.
-pub const NOTHING: usize = usize::MAX;
+/// A view that needs to know what to draw: the picture itself or a shadow cascade.
+struct Sight<'a> {
+    eye: Vec3,
+    /// Scales the distances at which things lose detail.
+    reach: f32,
+    wind: f32,
+    cascade: Option<usize>,
+    /// Nothing gets more detail than it has at this distance.
+    coarse: f32,
+    seen: &'a dyn Fn(Vec3, f32) -> bool,
+}
 
-/// Collects meshes and instances while the scene is being built.
+/// The bounding sphere of a placed copy, with a little room to spare.
+fn sphere(center: Vec3, radius: f32, i: &Inst) -> (Vec3, f32) {
+    (i.pos.truncate() + i.rot * (center * i.pos.w), radius * i.pos.w * 1.08)
+}
+
+/// Collects meshes and copies of them while the scene is being built, then tells what to draw.
 #[derive(Default)]
 pub struct Stage {
     verts: Vec<Vertex>,
     idx: Vec<u32>,
-    parts: Vec<Part>,
+    models: Vec<Model>,
     insts: Vec<Inst>,
     batches: Vec<Batch>,
 }
 
 impl Stage {
     pub fn mesh(&mut self, m: &Mesh) -> usize {
-        let (center, radius) = m.bounds();
-        self.parts.push(Part {
-            first: self.idx.len() as u32,
-            count: m.idx.len() as u32,
-            base: self.verts.len() as i32,
-            center,
-            radius,
-        });
-        self.verts.extend_from_slice(&m.verts);
-        self.idx.extend_from_slice(&m.idx);
-        self.parts.len() - 1
+        self.add(m, std::slice::from_ref(&m.idx))
     }
 
-    pub fn place(&mut self, kind: Kind, lods: &[(usize, f32)], shadow: usize, insts: &[Inst]) {
+    /// For something large: cubes of this size are left out one by one when they are out of sight.
+    pub fn mesh_in_cubes(&mut self, m: &Mesh, size: f32) -> usize {
+        self.add(m, &m.in_cubes(size))
+    }
+
+    fn add(&mut self, m: &Mesh, parts: &[Vec<u32>]) -> usize {
+        let mut store = |idx: &[u32]| {
+            let first = self.idx.len() as u32;
+            self.idx.extend_from_slice(idx);
+            first..self.idx.len() as u32
+        };
+        let parts = parts.iter().map(|all| {
+            let (center, radius) = m.bounds(all);
+            let idx = store(all);
+            let flat = m.with_flat_leaves(all);
+            Part { flat: if flat.len() < all.len() { store(&flat) } else { idx.clone() }, idx, center, radius }
+        });
+        let parts = parts.collect();
+        let (center, radius) = m.bounds(&m.idx);
+        self.models.push(Model { parts, base: self.verts.len() as i32, center, radius, give: m.give() });
+        self.verts.extend_from_slice(&m.verts);
+        self.models.len() - 1
+    }
+
+    pub fn place(&mut self, levels: &[Level], shadow: usize, insts: &[Inst]) {
         if insts.is_empty() {
             return;
         }
-        let part = self.parts[lods.iter().find(|l| l.0 != NOTHING).expect("a mesh to place").0];
-        let spheres = insts
-            .iter()
-            .map(|i| (i.pos.truncate() + i.rot * (part.center * i.pos.w), part.radius * i.pos.w * 1.08))
-            .collect();
-        self.batches.push(Batch { kind, lods: lods.to_vec(), shadow, first: self.insts.len() as u32, spheres });
+        let models = || levels.iter().map(|l| &self.models[l.1]);
+        let (lo, hi) = models().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), m| (lo.min(m.center - m.radius), hi.max(m.center + m.radius)));
+        let center = (lo + hi) * 0.5;
+        let radius = models().map(|m| m.center.distance(center) + m.radius).fold(0.0, f32::max);
+        let size = insts.iter().map(|i| i.pos.w).fold(1.0, f32::max);
+        let give = models().map(|m| m.give).fold(0.0, f32::max) * size * size;
+        let spheres = insts.iter().map(|i| sphere(center, radius, i)).collect();
+        self.batches.push(Batch { levels: levels.to_vec(), shadow, first: self.insts.len(), spheres, give });
         self.insts.extend_from_slice(insts);
     }
 
-    /// Place instances that wander up to `roam` metres from where they start.
-    pub fn roaming(&mut self, kind: Kind, lods: &[(usize, f32)], shadow: usize, roam: f32, at: Vec3, insts: &[Inst]) {
-        if insts.is_empty() {
-            return;
-        }
-        self.place(kind, lods, shadow, insts);
-        for s in &mut self.batches.last_mut().unwrap().spheres {
-            *s = (at, roam);
-        }
+    /// Place things that wander up to `roam` metres from `at`.
+    pub fn roaming(&mut self, levels: &[Level], shadow: usize, roam: f32, at: Vec3, insts: &[Inst]) {
+        let n = self.batches.len();
+        self.place(levels, shadow, insts);
+        self.batches[n..].iter_mut().for_each(|b| b.spheres.fill((at, roam)));
     }
 
     /// Add a mesh used once.
     pub fn single(&mut self, kind: Kind, m: &Mesh, shadow: usize, i: Inst) {
         let id = self.mesh(m);
-        self.place(kind, &[(id, 1e9)], shadow, &[i]);
+        self.place(&[(kind, id, 1e9)], shadow, &[i]);
     }
 
     pub fn stats(&self) -> String {
-        let tris: usize = self.batches.iter().filter(|b| b.lods[0].0 != NOTHING).map(|b| self.parts[b.lods[0].0].count as usize / 3 * b.spheres.len()).sum();
-        format!("{} verts, {} meshes, {} instances, {:.2} M triangles placed", self.verts.len(), self.parts.len(), self.insts.len(), tris as f32 / 1e6)
+        let (v, i) = (self.verts.len(), self.idx.len() / 3);
+        format!("{v} vertices, {i} triangles, {} meshes, {} copies placed", self.models.len(), self.insts.len())
+    }
+
+    /// The most that all views together can list.
+    fn most_listed(&self) -> usize {
+        let parts = |b: &Batch| b.levels.iter().map(|l| self.models[l.1].parts.len()).max().unwrap();
+        self.batches.iter().map(|b| (b.shadow + 1) * b.spheres.len() * parts(b)).sum()
+    }
+
+    /// Find what is in sight, each thing at the level of detail for its distance, and add the copies to `list`.
+    fn look(&self, v: &Sight, list: &mut Vec<u32>) -> Vec<Draw> {
+        // from here on the fold of a leaf is smaller than a pixel
+        const FLAT_FROM: f32 = 9.0;
+        let mut draws = vec![];
+        for b in self.batches.iter().filter(|b| v.cascade.is_none_or(|c| c < b.shadow)) {
+            let last = b.levels.last().unwrap();
+            let slack = b.give * v.wind;
+            let mut found: Vec<(Draw, Vec<u32>)> = vec![];
+            for (i, &(c, r)) in (b.first..).zip(&b.spheres) {
+                let d = (c.distance(v.eye) - r * 0.6).max(0.0);
+                if d >= last.2 * v.reach || !(v.seen)(c, r + slack) {
+                    continue;
+                }
+                let d = d.max(v.coarse * v.reach);
+                let &(kind, model, _) = b.levels.iter().find(|l| d < l.2 * v.reach).unwrap_or(last);
+                let m = &self.models[model];
+                for p in &m.parts {
+                    let (c, r) = if m.parts.len() > 1 { sphere(p.center, p.radius, &self.insts[i]) } else { (c, r) };
+                    if m.parts.len() > 1 && !(v.seen)(c, r + slack) {
+                        continue;
+                    }
+                    let idx = if v.cascade.is_some() || c.distance(v.eye) - r > FLAT_FROM * v.reach { &p.flat } else { &p.idx };
+                    match found.iter_mut().find(|(d, _)| d.idx == *idx) {
+                        Some((_, who)) => who.push(i as u32),
+                        None => found.push((Draw { kind, idx: idx.clone(), base: m.base, listed: 0..0 }, vec![i as u32])),
+                    }
+                }
+            }
+            for (draw, who) in found {
+                let first = list.len() as u32;
+                list.extend(who);
+                draws.push(Draw { listed: first..list.len() as u32, ..draw });
+            }
+        }
+        draws
     }
 }
+
+/// Every how many frames each shadow cascade is drawn anew; the last two never in the same one.
+const EVERY: [u32; CASCADES] = [1, 1, 2, 6];
 
 /// Textures and buffers the world shaders read.
 pub struct WorldInputs<'a> {
@@ -134,10 +222,8 @@ pub struct World {
     verts: Buffer,
     idx: Buffer,
     visible: Buffer,
-    visible_cap: usize,
-    parts: Vec<Part>,
-    batches: Vec<Batch>,
-    lists: Vec<u32>,
+    stage: Stage,
+    list: Vec<u32>,
     main: Vec<Draw>,
     cast: [Vec<Draw>; CASCADES],
     // ground tiles
@@ -166,7 +252,8 @@ pub struct World {
     s_solid: RenderPipeline,
     s_leaf: RenderPipeline,
     s_tile: RenderPipeline,
-    pub drawn: u32,
+    /// Triangles in the picture and in the shadow maps of the last frame, not counting the ground.
+    pub drawn: [u32; 2],
 }
 
 /// G-buffer formats in shader order.
@@ -174,7 +261,7 @@ pub const GBUF: [TextureFormat; 4] =
     [TextureFormat::Rgba8Unorm, TextureFormat::Rgb10a2Unorm, TextureFormat::Rgba8Unorm, TextureFormat::Rg16Float];
 
 impl World {
-    pub fn new(g: &Gfx, s: &Shared, enc: &mut CommandEncoder, terrain: &Terrain, stage: Stage, inp: WorldInputs, q: &WorldQuality) -> Self {
+    pub fn new(g: &Gfx, s: &Shared, enc: &mut CommandEncoder, terrain: &Terrain, mut stage: Stage, inp: WorldInputs, q: &WorldQuality) -> Self {
         let raw = g.tex("terrain height", LAND_N as u32, LAND_N as u32, TextureFormat::R32Float, TEX | TextureUsages::COPY_DST);
         g.upload(&raw.t, &terrain.height, LAND_N as u32 * 4);
         let cover = g.tex("ground cover", COVER_N as u32, COVER_N as u32, TextureFormat::Rgba8Unorm, TEX | TextureUsages::COPY_DST);
@@ -193,10 +280,9 @@ impl World {
 
         let st = BufferUsages::STORAGE;
         let insts = g.buffer_init("instances", &stage.insts, st);
-        let visible_cap = (stage.insts.len() * 3).max(1024);
-        let visible = g.buffer("visible instances", visible_cap as u64 * 4, st | BufferUsages::COPY_DST);
-        let verts = g.buffer_init("vertices", &stage.verts, BufferUsages::VERTEX);
-        let idx = g.buffer_init("indices", &stage.idx, BufferUsages::INDEX);
+        let visible = g.buffer("visible instances", stage.most_listed() as u64 * 4, st | BufferUsages::COPY_DST);
+        let verts = g.buffer_init("vertices", &std::mem::take(&mut stage.verts), BufferUsages::VERTEX);
+        let idx = g.buffer_init("indices", &std::mem::take(&mut stage.idx), BufferUsages::INDEX);
 
         let layout = g.layout(
             VF,
@@ -342,10 +428,8 @@ impl World {
             verts,
             idx,
             visible,
-            visible_cap,
-            parts: stage.parts,
-            batches: stage.batches,
-            lists: vec![],
+            stage,
+            list: vec![],
             main: vec![],
             cast: Default::default(),
             tile_verts,
@@ -372,16 +456,16 @@ impl World {
             s_solid,
             s_leaf,
             s_tile,
-            drawn: 0,
+            drawn: [0; 2],
         }
     }
 
     /// Fit the shadow cascades to the view. Far ones are refreshed less often.
     pub fn fit_shadows(&mut self, f: &mut Frame, cam: &Camera, aspect: f32, frame: u32) {
         const SPLIT: [f32; 5] = [0.0, 8.0, 25.0, 75.0, 230.0];
-        const EVERY: [u32; 4] = [1, 1, 2, 5];
         let l = f.key.truncate();
-        let moved = self.last_key.distance(l) > 1e-4;
+        // while the day runs, a map may be a little late: it is looked up with the matrix it was drawn with
+        let moved = self.last_key.distance(l) > 0.02;
         self.last_key = l;
         let t = cam.tans(aspect);
         let n = self.shadow_map.t.width() as f32;
@@ -418,18 +502,25 @@ impl World {
 
     /// Choose what every view draws this frame.
     pub fn cull(&mut self, g: &Gfx, f: &Frame, cam: &Camera) {
-        self.lists.clear();
-        self.main.clear();
+        // Far cascades are too coarse to show single leaves, so they get what is drawn at about these distances.
+        const COARSE: [f32; CASCADES] = [0.0, 8.0, 37.0, 76.0];
+        self.list.clear();
         let planes = frustum(&f.vp_cur);
-        let seen = |c: Vec3, r: f32| planes.iter().all(|p| p.truncate().dot(c) + p.w > -r);
-        let eye = cam.pos;
+        let in_view = |c: Vec3, r: f32| planes.iter().all(|p| p.truncate().dot(c) + p.w > -r);
+        // The shadow of a sphere, followed down to the sea bed. The spare room is for soft edges and light bent by water.
+        let l = f.key.truncate();
+        let shade_in_view = |c: Vec3, r: f32| {
+            let end = c - l * ((c.y + r + OFFSHORE + 1.0).max(0.0) / l.y.max(0.05));
+            planes.iter().all(|p| p.truncate().dot(c).max(p.truncate().dot(end)) + p.w > -(r + 1.5))
+        };
         let mut tiles: Vec<[f32; 4]> = vec![];
         let tile_at = |k: usize| {
             let o = LAND_MIN + vec2((k % TILES) as f32, (k / TILES) as f32) * TILE;
             [o.x, o.y, TILE, 0.0]
         };
-        collect(&self.batches, &self.parts, &mut self.lists, &mut self.main, eye, self.reach, usize::MAX, &seen);
-        self.tile_draws = tile_lists(&self.tile_bounds, eye, 0, &seen, &mut tiles, &tile_at);
+        let sight = Sight { eye: cam.pos, reach: self.reach, wind: f.wind.z, cascade: None, coarse: 0.0, seen: &in_view };
+        self.main = self.stage.look(&sight, &mut self.list);
+        self.tile_draws = tile_lists(&self.tile_bounds, cam.pos, 0, &in_view, &mut tiles, &tile_at);
         for i in 0..CASCADES {
             self.cast[i].clear();
             self.tile_cast[i].clear();
@@ -438,20 +529,29 @@ impl World {
             }
             let m = self.cascades[i].0;
             let grow = m.row(0).truncate().length();
+            // what only shades places that the finer map covers is not looked up in this one
+            let finer = self.cascades[i.max(1) - 1].0;
+            let shrink = finer.row(0).truncate().length();
+            let covered = |c: Vec3, r: f32| {
+                let q = finer * c.extend(1.0);
+                i > 0 && q.x.abs().max(q.y.abs()) < 0.97 - (r + 1.5) * shrink
+            };
+            // cascades that are kept for several frames must hold what the next ones may see, too
+            let kept = EVERY[i] > 1;
             let seen = |c: Vec3, r: f32| {
                 let q = m * c.extend(1.0);
-                q.x.abs() < 1.0 + r * grow && q.y.abs() < 1.0 + r * grow
+                q.x.abs().max(q.y.abs()) < 1.0 + r * grow && (kept || shade_in_view(c, r) && !covered(c, r))
             };
-            collect(&self.batches, &self.parts, &mut self.lists, &mut self.cast[i], eye, self.reach, i, &seen);
-            if i >= 1 {
-                self.tile_cast[i] = tile_lists(&self.tile_bounds, eye, 1, &seen, &mut tiles, &tile_at);
-            }
+            let sight = Sight { cascade: Some(i), coarse: COARSE[i], seen: &seen, ..sight };
+            self.cast[i] = self.stage.look(&sight, &mut self.list);
+            // next to the eye the ground has to shade itself with just the shape that is drawn
+            self.tile_cast[i] = tile_lists(&self.tile_bounds, cam.pos, (i > 0) as usize, &seen, &mut tiles, &tile_at);
             g.queue.write_buffer(&self.light_buf, 256 * i as u64, bytemuck::bytes_of(&m));
         }
-        self.lists.truncate(self.visible_cap);
-        g.queue.write_buffer(&self.visible, 0, bytemuck::cast_slice(&self.lists));
+        g.queue.write_buffer(&self.visible, 0, bytemuck::cast_slice(&self.list));
         g.queue.write_buffer(&self.tile_insts, 0, bytemuck::cast_slice(&tiles));
-        self.drawn = self.main.iter().map(|d| self.parts[d.part].count / 3 * d.count).sum();
+        let count = |l: &[Draw]| l.iter().map(|d| d.idx.len() as u32 / 3 * d.listed.len() as u32).sum::<u32>();
+        self.drawn = [count(&self.main), self.cast.iter().map(|l| count(l)).sum()];
     }
 
     pub fn draw_shadows(&self, enc: &mut CommandEncoder, s: &Shared, foam: usize) {
@@ -459,7 +559,7 @@ impl World {
             if !self.due[i] {
                 continue;
             }
-            let mut p = color_pass(enc, "shadow cascade", &[], Some((&self.shadow_layers[i], Some(0.0))));
+            let mut p = color_pass(enc, ["shadows 0", "shadows 1", "shadows 2", "shadows 3"][i], &[], Some((&self.shadow_layers[i], Some(0.0))));
             p.set_bind_group(0, &s.bind, &[]);
             p.set_bind_group(1, &self.binds[foam], &[]);
             p.set_bind_group(2, &self.light_bind, &[256 * i as u32]);
@@ -483,15 +583,11 @@ impl World {
         for (kind, pipe) in [Kind::Solid, Kind::Blade, Kind::Leaf].into_iter().zip(pipes) {
             let mut set = false;
             for d in draws.iter().filter(|d| d.kind == kind) {
-                if d.first + d.count > self.visible_cap as u32 {
-                    continue;
-                }
                 if !set {
                     p.set_pipeline(pipe);
                     set = true;
                 }
-                let m = self.parts[d.part];
-                p.draw_indexed(m.first..m.first + m.count, m.base, d.first..d.first + d.count);
+                p.draw_indexed(d.idx.clone(), d.base, d.listed.clone());
             }
         }
     }
@@ -503,46 +599,6 @@ impl World {
         for &(lod, first, count) in draws {
             let (i, n, b) = self.tile_parts[lod];
             p.draw_indexed(i..i + n, b, first..first + count);
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn collect(
-    batches: &[Batch],
-    parts: &[Part],
-    lists: &mut Vec<u32>,
-    draws: &mut Vec<Draw>,
-    eye: Vec3,
-    reach: f32,
-    cascade: usize,
-    seen: &dyn Fn(Vec3, f32) -> bool,
-) {
-    let shadow = cascade != usize::MAX;
-    for b in batches {
-        if shadow && cascade >= b.shadow {
-            continue;
-        }
-        let mut near = 0.0;
-        for (lod, &(part, far)) in b.lods.iter().enumerate() {
-            let first = lists.len() as u32;
-            let far = if far > 1e8 { far } else { far * reach };
-            if part == NOTHING {
-                near = far;
-                continue;
-            }
-            for (k, &(c, r)) in b.spheres.iter().enumerate() {
-                let d = (c.distance(eye) - r * 0.6).max(0.0);
-                if d >= near && d < far && seen(c, r) {
-                    lists.push(b.first + k as u32);
-                }
-            }
-            let count = lists.len() as u32 - first;
-            if count > 0 {
-                draws.push(Draw { kind: b.kind, part, first, count });
-            }
-            near = far;
-            let _ = (lod, parts);
         }
     }
 }

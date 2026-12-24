@@ -7,7 +7,7 @@ use crate::mesh::*;
 use crate::noise::*;
 use crate::props;
 use crate::terrain::*;
-use crate::world::{Kind, NOTHING, Stage};
+use crate::world::{Kind::*, Stage};
 use glam::{Quat, Vec2, Vec3, Vec4, vec2, vec3, vec4};
 use std::f32::consts::TAU;
 
@@ -160,7 +160,7 @@ fn boulders(terrain: &mut Terrain, stage: &mut Stage) {
         put(terrain, &mut r, x, z, s, 0.3);
     }
     for (k, s) in kinds.iter().zip(&sets) {
-        stage.place(Kind::Solid, &[(k.0, 24.0), (k.1, 1e9)], 4, s);
+        stage.place(&[(Solid, k.0, 24.0), (Solid, k.1, 1e9)], 4, s);
     }
 }
 
@@ -274,11 +274,10 @@ fn framing_trees(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
         tree.wood(&mut wood2, 0.45, 0.035, limp, 0.4);
         tree.leaves(&mut leaves2, 50 + k as u64, &Foliage { keep: 0.42, size: 1.30, rows: 1, rosette: 0.7, faces: &[layer::CLUMP], sprays: &[layer::FINE], mass: 0.7, ..fol });
         let one = [Inst::new(Vec3::ZERO, 1.0, Quat::IDENTITY, WHITE, 0.2 + 0.35 * k as f32)];
-        let a = [(stage.mesh(&wood), 36.0), (stage.mesh(&wood2), 1e9)];
-        stage.place(Kind::Solid, &a, 4, &one);
-        let (near, far) = (stage.mesh(&leaves), stage.mesh(&leaves2));
-        stage.place(Kind::Blade, &[(near, 36.0)], 4, &one);
-        stage.place(Kind::Leaf, &[(NOTHING, 36.0), (far, 1e9)], 4, &one);
+        let wood = [(Solid, stage.mesh(&wood), 36.0), (Solid, stage.mesh(&wood2), 1e9)];
+        stage.place(&wood, 4, &one);
+        let leaves = [(Blade, stage.mesh_in_cubes(&leaves, 4.0), 36.0), (Leaf, stage.mesh(&leaves2), 1e9)];
+        stage.place(&leaves, 4, &one);
         for t in &g.trunks {
             terrain.posts.push(vec3(t[0].x, t[0].z, t[0].w * 1.15));
         }
@@ -430,9 +429,8 @@ fn forest(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
         plant(terrain, &mut r, p, s, face);
     }
     for (k, s) in kinds.iter().zip(&sets) {
-        stage.place(Kind::Solid, &[(k.wood[0], 26.0), (k.wood[1], 130.0)], 4, s);
-        stage.place(Kind::Blade, &[(k.leaf[0], 24.0)], 4, s);
-        stage.place(Kind::Leaf, &[(NOTHING, 24.0), (k.leaf[1], 52.0), (k.leaf[2], 1e9)], 4, s);
+        stage.place(&[(Solid, k.wood[0], 26.0), (Solid, k.wood[1], 130.0)], 4, s);
+        stage.place(&[(Blade, k.leaf[0], 24.0), (Leaf, k.leaf[1], 52.0), (Leaf, k.leaf[2], 1e9)], 4, s);
     }
 }
 
@@ -472,8 +470,8 @@ fn palms(terrain: &mut Terrain, stage: &mut Stage) {
         terrain.shade(vec2(x + top.x, z + top.z), 3.4, 0.35);
     }
     for (k, s) in kinds.iter().zip(&sets) {
-        stage.place(Kind::Solid, &[(k.0[0], 30.0), (k.0[1], 1e9)], 4, s);
-        stage.place(Kind::Blade, &[(k.1[0], 30.0), (k.1[1], 1e9)], 4, s);
+        stage.place(&[(Solid, k.0[0], 30.0), (Solid, k.0[1], 1e9)], 4, s);
+        stage.place(&[(Blade, k.1[0], 30.0), (Blade, k.1[1], 1e9)], 4, s);
     }
 }
 
@@ -668,26 +666,25 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
     }
 
     for ((m, near), s) in shrubs.iter().zip(&bushes).zip(&s_shrub) {
-        stage.place(Kind::Blade, &[(near[0], 4.0), (near[1], 12.0)], 3, s);
-        stage.place(Kind::Leaf, &[(NOTHING, 12.0), (m[0], 20.0), (m[1], 95.0)], 3, s);
+        stage.place(&[(Blade, near[0], 4.0), (Blade, near[1], 12.0), (Leaf, m[0], 20.0), (Leaf, m[1], 95.0)], 3, s);
     }
     for (m, s) in ferns.iter().zip(&s_fern) {
-        stage.place(Kind::Leaf, &[(m[0], 12.0), (m[1], 42.0)], 2, s);
+        stage.place(&[(Leaf, m[0], 12.0), (Leaf, m[1], 42.0)], 2, s);
     }
     for (m, s) in taros.iter().zip(&s_taro) {
-        stage.place(Kind::Blade, &[(*m, 34.0)], 3, s);
+        stage.place(&[(Blade, *m, 34.0)], 3, s);
     }
     for (m, s) in nests.iter().zip(&s_nest) {
-        stage.place(Kind::Blade, &[(*m, 40.0)], 3, s);
+        stage.place(&[(Blade, *m, 40.0)], 3, s);
     }
     for (m, s) in tufts.iter().zip(&s_tuft) {
-        stage.place(Kind::Blade, &[(m[0], 7.0), (m[1], 19.0), (m[2], 62.0)], 2, s);
+        stage.place(&[(Blade, m[0], 7.0), (Blade, m[1], 19.0), (Blade, m[2], 62.0)], 2, s);
     }
     for (m, s) in creepers.iter().zip(&s_creep) {
-        stage.place(Kind::Blade, &[(*m, 30.0)], 2, s);
+        stage.place(&[(Blade, *m, 30.0)], 2, s);
     }
     for (m, s) in falls.iter().zip(&s_fall) {
-        stage.place(Kind::Blade, &[(*m, 20.0)], 2, s);
+        stage.place(&[(Blade, *m, 20.0)], 2, s);
     }
 }
 
@@ -703,10 +700,10 @@ fn camp(terrain: &mut Terrain, stage: &mut Stage) -> (Vec3, Vec3) {
         TENT + vec2(q.x, q.z)
     };
     let tent = props::tent(terrain, TENT, turn);
-    stage.single(Kind::Solid, &tent.cloth, 3, one(vec3(0.42, 0.445, 0.345)));
-    stage.single(Kind::Solid, &tent.wood, 3, one(vec3(0.70, 0.60, 0.50)));
-    stage.single(Kind::Solid, &tent.ropes, 2, one(vec3(0.66, 0.085, 0.055)));
-    stage.single(Kind::Solid, &tent.inside, 2, one(vec3(0.52, 0.36, 0.24)));
+    stage.single(Solid, &tent.cloth, 3, one(vec3(0.42, 0.445, 0.345)));
+    stage.single(Solid, &tent.wood, 3, one(vec3(0.70, 0.60, 0.50)));
+    stage.single(Solid, &tent.ropes, 2, one(vec3(0.66, 0.085, 0.055)));
+    stage.single(Solid, &tent.inside, 2, one(vec3(0.52, 0.36, 0.24)));
     for z in [-1.0, 0.0, 1.0] {
         let p = local(0.0, z);
         terrain.posts.push(vec3(p.x, p.y, 1.15));
@@ -717,15 +714,15 @@ fn camp(terrain: &mut Terrain, stage: &mut Stage) -> (Vec3, Vec3) {
     let p = local(0.03, 0.95);
     let lamp = vec3(p.x, terrain.at(TENT) + 1.36, p.y);
     let i = Inst::new(lamp, 1.0, rot, vec3(0.10, 0.11, 0.12), 0.3);
-    stage.single(Kind::Solid, &frame, 1, i);
-    stage.single(Kind::Solid, &glass, 0, i);
+    stage.single(Solid, &frame, 1, i);
+    stage.single(Solid, &glass, 0, i);
     let mut line = Mesh::default();
     props::rope(&mut line, lamp + Vec3::Y * 0.29, lamp + Vec3::Y * 0.62, 0.0, 0.004, Look { mat: mat::ROPE, ..Default::default() });
-    stage.single(Kind::Solid, &line, 0, one(vec3(0.5, 0.44, 0.34)));
+    stage.single(Solid, &line, 0, one(vec3(0.5, 0.44, 0.34)));
 
     // the fire in its ring of stones
     let fire = terrain.on_ground(FIRE.x, FIRE.y);
-    stage.single(Kind::Solid, &props::embers(), 2, Inst::new(fire, 1.0, Quat::IDENTITY, WHITE, 0.1));
+    stage.single(Solid, &props::embers(), 2, Inst::new(fire, 1.0, Quat::IDENTITY, WHITE, 0.1));
     let stones = [0, 1, 2].map(|i| stage.mesh(&boulder(20 + i, 7)));
     let mut sets = [vec![], vec![], vec![]];
     for i in 0..12 {
@@ -735,7 +732,7 @@ fn camp(terrain: &mut Terrain, stage: &mut Stage) -> (Vec3, Vec3) {
         sets[i % 3].push(Inst::new(terrain.on_ground(p.x, p.y) + Vec3::Y * 0.02, s, spin(&mut r), WHITE * r.range(0.5, 0.85), r.f()));
     }
     for (m, s) in stones.iter().zip(&sets) {
-        stage.place(Kind::Solid, &[(*m, 60.0)], 2, s);
+        stage.place(&[(Solid, *m, 60.0)], 2, s);
     }
     terrain.posts.push(vec3(FIRE.x, FIRE.y, 0.5));
 
@@ -743,7 +740,7 @@ fn camp(terrain: &mut Terrain, stage: &mut Stage) -> (Vec3, Vec3) {
     for (seed, x, z, len, rad, a) in [(31u64, 1.75, 12.1, 2.1, 0.17, 1.15f32), (32, -0.75, 13.15, 1.5, 0.15, 0.12)] {
         let m = props::driftwood(seed, len, rad, false, 6);
         let q = terrain.on_ground(x, z);
-        stage.single(Kind::Solid, &m, 3, Inst::new(q + Vec3::Y * 0.02, 1.0, Quat::from_rotation_y(a), vec3(0.92, 0.88, 0.82), r.f()));
+        stage.single(Solid, &m, 3, Inst::new(q + Vec3::Y * 0.02, 1.0, Quat::from_rotation_y(a), vec3(0.92, 0.88, 0.82), r.f()));
         let d = Quat::from_rotation_y(a) * Vec3::X * len * 0.3;
         for k in [-1.0, 0.0, 1.0] {
             terrain.posts.push(vec3(x + d.x * k, z + d.z * k, 0.2));
@@ -752,14 +749,14 @@ fn camp(terrain: &mut Terrain, stage: &mut Stage) -> (Vec3, Vec3) {
     let half = vec3(0.30, 0.20, 0.21);
     let p = local(-1.05, 2.35);
     let c = terrain.on_ground(p.x, p.y) + Vec3::Y * 0.19;
-    stage.single(Kind::Solid, &props::crate_box(half), 2, Inst::new(c, 1.0, Quat::from_rotation_y(0.9), vec3(0.95, 0.86, 0.74), 0.7));
+    stage.single(Solid, &props::crate_box(half), 2, Inst::new(c, 1.0, Quat::from_rotation_y(0.9), vec3(0.95, 0.86, 0.74), 0.7));
     terrain.posts.push(vec3(c.x, c.z, 0.34));
     let can = props::canister();
     let q = terrain.on_ground(-2.25, 15.75) + Vec3::Y * 0.075;
     let lie = Quat::from_rotation_y(0.7) * Quat::from_rotation_z(1.45);
-    stage.single(Kind::Solid, &can, 2, Inst::new(q, 1.0, lie, vec3(0.80, 0.79, 0.74), 0.2));
+    stage.single(Solid, &can, 2, Inst::new(q, 1.0, lie, vec3(0.80, 0.79, 0.74), 0.2));
     let q = c + vec3(0.62, -0.06, 0.12);
-    stage.single(Kind::Solid, &can, 2, Inst::new(q, 0.95, Quat::from_rotation_y(2.2), vec3(0.78, 0.60, 0.22), 0.6));
+    stage.single(Solid, &can, 2, Inst::new(q, 0.95, Quat::from_rotation_y(2.2), vec3(0.78, 0.60, 0.22), 0.6));
 
     // a swing on the old bough, and a length of rope somebody climbed by
     let g = terrain.at(vec2(-5.7, 14.0));
@@ -767,8 +764,8 @@ fn camp(terrain: &mut Terrain, stage: &mut Stage) -> (Vec3, Vec3) {
     let seat = terrain.at(vec2(-3.3, 13.2)) + 0.58;
     let (ropes, wood) = props::swing(a, b, seat);
     let hemp = vec3(0.62, 0.52, 0.38);
-    stage.single(Kind::Solid, &ropes, 3, one(hemp));
-    stage.single(Kind::Solid, &wood, 3, one(vec3(0.95, 0.85, 0.72)));
+    stage.single(Solid, &ropes, 3, one(hemp));
+    stage.single(Solid, &wood, 3, one(vec3(0.95, 0.85, 0.72)));
     (fire, lamp)
 }
 
@@ -871,7 +868,7 @@ fn washed_up(terrain: &mut Terrain, stage: &mut Stage) {
         lay(&mut sets, terrain, &mut r, k, vec2(x, z), a, 0.0, s);
     }
     for (k, s) in kinds.iter().zip(&sets) {
-        stage.place(Kind::Solid, &[(k[0], 15.0), (k[1], 70.0)], 3, s);
+        stage.place(&[(Solid, k[0], 15.0), (Solid, k[1], 70.0)], 3, s);
     }
 
     // shells gather on the wrack lines
@@ -889,7 +886,7 @@ fn washed_up(terrain: &mut Terrain, stage: &mut Stage) {
         sets[r.below(4)].push(Inst::new(terrain.on_ground(p.x, p.y) + Vec3::Y * 0.004, r.range(0.013, 0.034), lie, tint, r.f()));
     }
     for (m, s) in shells.iter().zip(&sets) {
-        stage.place(Kind::Solid, &[(*m, 15.0)], 1, s);
+        stage.place(&[(Solid, *m, 15.0)], 1, s);
     }
 }
 
@@ -908,7 +905,7 @@ fn afloat(terrain: &Terrain, stage: &mut Stage) -> Vec<Body> {
     let near = vec3(anchor.x, 0.0, anchor.y + 3.0);
     for (m, tint, shadow) in [(&paint, WHITE, 4), (&wood, vec3(0.95, 0.80, 0.62), 3), (&line, vec3(0.62, 0.52, 0.38), 1)] {
         let id = stage.mesh(m);
-        stage.roaming(Kind::Solid, &[(id, 1e9)], shadow, 9.0, near, &[i(tint)]);
+        stage.roaming(&[(Solid, id, 1e9)], shadow, 9.0, near, &[i(tint)]);
     }
     let mut nut = Mesh::default();
     nut.blob(9, &Look { mat: mat::HUSK, ..Default::default() }, |d| {
@@ -923,12 +920,12 @@ fn afloat(terrain: &Terrain, stage: &mut Stage) -> Vec<Body> {
         let rad = r.range(0.105, 0.130);
         bodies.push(Body::ball(vec3(x, 0.05, z), rad, 0.70));
         let tint = vec3(1.0, r.range(0.85, 1.1), r.range(0.7, 1.0)) * r.range(0.9, 1.5);
-        stage.roaming(Kind::Solid, &[(nut, 48.0)], 3, 24.0, vec3(x, 0.0, z), &[Inst::new(Vec3::ZERO, rad, Quat::IDENTITY, tint, r.f()).moving(AFLOAT, bodies.len() - 1)]);
+        stage.roaming(&[(Solid, nut, 48.0)], 3, 24.0, vec3(x, 0.0, z), &[Inst::new(Vec3::ZERO, rad, Quat::IDENTITY, tint, r.f()).moving(AFLOAT, bodies.len() - 1)]);
     }
     bodies.push(Body::boxed(vec3(-9.5, 0.05, -7.0), 0.5, vec3(0.14, 0.12, 1.0), 0.62));
     let id = stage.mesh(&props::driftwood(540, 2.0, 0.13, false, 5));
     let i = Inst::new(vec3(0.0, -0.09, 0.0), 1.0, Quat::from_rotation_y(std::f32::consts::FRAC_PI_2), vec3(0.62, 0.56, 0.48), 0.8);
-    stage.roaming(Kind::Solid, &[(id, 80.0)], 3, 24.0, bodies.last().unwrap().place(), &[i.moving(AFLOAT, bodies.len() - 1)]);
+    stage.roaming(&[(Solid, id, 80.0)], 3, 24.0, bodies.last().unwrap().place(), &[i.moving(AFLOAT, bodies.len() - 1)]);
     bodies
 }
 
@@ -944,7 +941,7 @@ fn horizon(stage: &mut Stage) {
             let speed = r.range(6.5, 9.0) * if i % 3 == 0 { -1.0 } else { 1.0 };
             let path = Quat::from_xyzw(radius, speed, r.f() * TAU, 0.0);
             let bird = Inst::new(at, r.range(0.95, 1.15), path, WHITE, r.f()).moving(FLYING, 0);
-            stage.roaming(Kind::Blade, &[(gull, 160.0)], 0, radius * 1.3 + 3.0, at, &[bird]);
+            stage.roaming(&[(Blade, gull, 160.0)], 0, radius * 1.3 + 3.0, at, &[bird]);
         }
     }
     let leaves = [0.105, 0.085].map(|len| stage.mesh(&fallen(480 + (len * 1e3) as u64, len)));
@@ -956,7 +953,7 @@ fn horizon(stage: &mut Stage) {
             })
             .collect();
         // no shadows: specks that small, moving that fast, only smear
-        stage.roaming(Kind::Blade, &[(*m, 60.0)], 0, 14.0, vec3(0.0, 4.0, 13.0), &list);
+        stage.roaming(&[(Blade, *m, 60.0)], 0, 14.0, vec3(0.0, 4.0, 13.0), &list);
     }
     for (seed, at, half, high, turn) in [
         (3u32, vec3(-1650.0, 0.0, -4300.0), vec2(1050.0, 330.0), 330.0, 0.16f32),
@@ -964,6 +961,6 @@ fn horizon(stage: &mut Stage) {
         (5, vec3(-420.0, 0.0, -2500.0), vec2(95.0, 46.0), 52.0, 0.3),
     ] {
         let m = props::island(seed, half, high);
-        stage.single(Kind::Solid, &m, 0, Inst::new(at, 1.0, Quat::from_rotation_y(turn), WHITE, 0.5));
+        stage.single(Solid, &m, 0, Inst::new(at, 1.0, Quat::from_rotation_y(turn), WHITE, 0.5));
     }
 }

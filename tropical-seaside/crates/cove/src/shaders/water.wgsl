@@ -257,7 +257,7 @@ fn aboard(p: vec3f) -> bool {
   r.y = abs(r.y) + 0.01; r = normalize(r);
   let rough = pow(2.0 * spread, 0.25);
   var sky = env_at(normalize(r + vec3f(0.0, sig * 0.9, 0.0)), min(rough * 0.8, 0.8));
-  if (dist < 160.0) {
+  if (dist < 160.0 && rough < 0.55) {
     let m = mirror(i.wpos + n * 0.02, r, rnd);
     sky = mix(sky, m.c, m.k * smoothstep(160.0, 90.0, dist) * smoothstep(0.55, 0.25, rough));
   }

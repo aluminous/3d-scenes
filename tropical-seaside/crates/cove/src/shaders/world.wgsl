@@ -60,16 +60,20 @@ fn sway(p: vec3f, root: vec3f, a: vec4f, b: vec4f, seed: f32, t: f32) -> vec3f {
   return d;
 }
 
-// Tilt a surface normal by a tangent-space normal map, using derivatives for the frame.
-fn bump(n: vec3f, wpos: vec3f, uv: vec2f, m: vec2f) -> vec3f {
+// Directions in space along which a texture's u and v grow, from derivatives: what turns a slope in the texture into
+// a tilt of the normal.
+fn uv_frame(n: vec3f, wpos: vec3f, uv: vec2f) -> mat2x3f {
   let dp1 = dpdx(wpos); let dp2 = dpdy(wpos);
   let du1 = dpdx(uv); let du2 = dpdy(uv);
   let p2 = cross(dp2, n); let p1 = cross(n, dp1);
   let t = p2 * du1.x + p1 * du2.x;
   let b = p2 * du1.y + p1 * du2.y;
   let inv = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-  return normalize(n + t * (m.x * inv) + b * (m.y * inv));
+  return mat2x3f(t * inv, b * inv);
 }
+
+// Tilt a surface normal by the slopes of a relief.
+fn bump(n: vec3f, wpos: vec3f, uv: vec2f, m: vec2f) -> vec3f { return normalize(n + uv_frame(n, wpos, uv) * m); }
 
 // Triplanar detail with explicit gradients, so it can sit inside a branch.
 // Returns the normal offset and the blended texel.

@@ -107,6 +107,8 @@ struct SOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
   if (textureSample(t_leaf, s_clamp, i.uv, i.layer).a < 0.42) { discard; }
 }
 
+const WOODY = 0x586u; // solid materials with bark or grain, one bit each: 1, 2, 7, 8 and 10
+
 struct Mat { col: vec3f, n: vec3f, rough: f32, ao: f32, wet: f32, through: f32, cls: u32, glow: f32 };
 
 @fragment fn fs_solid(i: VOut) -> GOut {
@@ -121,20 +123,18 @@ struct Mat { col: vec3f, n: vec3f, rough: f32, ao: f32, wet: f32, through: f32, 
   let splash = foam.z * smoothstep(0.75, 0.0, p.y - max(surf.x, 0.0)) * in_sim(p.xz);
   var wet = max(splash, smoothstep(0.45, 0.05, tl));
   let id = i32(i.mat.x);
-  // sample outside the branches: derivatives must be uniform
-  let dx = dpdx(p); let dy = dpdy(p);
-  let rk = tri(2, p, dx, dy, n0, 0.42);
-  let rk2 = tri(2, p, dx, dy, n0, 0.13);
-  let bark = textureSample(t_mat, s_aniso, i.uv, 3);
-  let ring = textureSample(t_mat, s_aniso, i.uv, 6);
-  let weave = textureSample(t_mat, s_aniso, i.uv * 4.0, 5);
-  let stain = textureSample(t_mat, s_aniso, i.uv * 0.45, 5).a;
-  let nb = bump(n0, p, i.uv, bark.xy * 2.0 - 1.0);
-  let nr = bump(n0, p, i.uv, ring.xy * 2.0 - 1.0);
-  let nw = bump(n0, p, i.uv, (weave.xy * 2.0 - 1.0) * 0.6);
+  // derivatives must be taken outside the branches; then each material samples only what it needs
+  let dx = dpdx(p); let dy = dpdy(p); let du = dpdx(i.uv); let dv = dpdy(i.uv);
+  let tilt = uv_frame(n0, p, i.uv);
+  var bark = vec4f(0.0); var nb = n0;
+  if (((WOODY >> u32(id)) & 1u) == 1u) {
+    bark = textureSampleGrad(t_mat, s_aniso, i.uv, 3, du, dv);
+    nb = normalize(n0 + tilt * (bark.xy * 2.0 - 1.0));
+  }
   var o = Mat(vec3f(0.5), n0, 0.85, i.nrm.w, wet, 0.0, CLS_SOLID, 0.0);
   switch (id) {
     case 0: { // boulders: worn granite
+      let rk = tri(2, p, dx, dy, n0, 0.42); let rk2 = tri(2, p, dx, dy, n0, 0.13);
       let up = n0.y; let away = distance(p, F.cam.xyz);
       var rn = n0 + rk[0].xyz * 0.85 + rk2[0].xyz * 0.7; var fine = 0.5;
       if (away < 16.0) { // grain and pits up close
@@ -172,7 +172,9 @@ struct Mat { col: vec3f, n: vec3f, rough: f32, ao: f32, wet: f32, through: f32, 
       o.ao *= sat(0.45 + 0.8 * bark.b);
     }
     case 3: { // canvas
-      o.n = nw; o.cls = CLS_CLOTH; o.through = 0.45; o.rough = 0.90;
+      let weave = textureSampleGrad(t_mat, s_aniso, i.uv * 4.0, 5, du * 4.0, dv * 4.0);
+      let stain = textureSampleGrad(t_mat, s_aniso, i.uv * 0.45, 5, du * 0.45, dv * 0.45).a;
+      o.n = normalize(n0 + tilt * ((weave.xy * 2.0 - 1.0) * 0.6)); o.cls = CLS_CLOTH; o.through = 0.45; o.rough = 0.90;
       o.col = i.tint * (0.72 + 0.42 * stain) * (0.92 + 0.16 * weave.a);
     }
     case 4: { // rope
@@ -180,7 +182,8 @@ struct Mat { col: vec3f, n: vec3f, rough: f32, ao: f32, wet: f32, through: f32, 
       o.col = i.tint * (0.72 + 0.28 * tw); o.n = normalize(n0 + vec3f(0.0, 0.25 * tw, 0.0)); o.rough = 0.9;
     }
     case 5: { // palm trunk
-      o.n = nr;
+      let ring = textureSampleGrad(t_mat, s_aniso, i.uv, 6, du, dv);
+      o.n = normalize(n0 + tilt * (ring.xy * 2.0 - 1.0));
       o.col = mix(vec3f(0.12, 0.095, 0.072), vec3f(0.40, 0.345, 0.275), ring.a) * i.tint; o.ao *= sat(0.4 + 0.9 * ring.b);
     }
     case 6: { // plain painted or moulded things, coloured per vertex row

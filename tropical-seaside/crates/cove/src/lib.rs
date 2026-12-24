@@ -27,6 +27,7 @@ mod world;
 
 pub use camera::Camera;
 pub use engine::{Engine, Quality, Settings};
+pub use gfx::clock;
 pub use scene::Plenty;
 pub use visitor::{Input, VIEWS, View};
 pub use water::{Brush, Press, WaterQuality};

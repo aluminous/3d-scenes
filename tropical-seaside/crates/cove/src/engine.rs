@@ -441,7 +441,7 @@ impl Engine {
         self.g.queue.write_buffer(&self.s.frame, 0, bytemuck::bytes_of(&self.frame));
         self.world.cull(&self.g, &self.frame, &self.camera);
         let mut enc = self.g.device.create_command_encoder(&Default::default());
-        self.sky.update(&self.g, &self.s, &self.mips, &mut enc, self.time as f32, self.settings.cloud);
+        self.sky.update(&self.g, &self.s, &self.mips, &mut enc, &self.frame, self.settings.cloud);
         self.water.update(&self.g, &self.s, &self.mips, &mut enc, self.settings.wind, dt);
         self.sea.simulate(&mut enc, &self.s, &self.water);
         self.floats.step(&mut enc, &self.s);
@@ -478,8 +478,8 @@ impl Engine {
         [&self.leaf[0].t, &self.leaf[1].t]
     }
 
-    /// Triangles drawn in the last main view, before the ground.
-    pub fn drawn(&self) -> u32 {
+    /// Triangles in the picture and in the shadow maps of the last frame, not counting the ground.
+    pub fn drawn(&self) -> [u32; 2] {
         self.world.drawn
     }
 }
