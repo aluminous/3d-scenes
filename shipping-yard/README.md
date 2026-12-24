@@ -13,7 +13,7 @@ It is written in Rust on wgpu. In a browser it needs WebGPU; without it the page
   - `pace.rs` chooses resolution and quality from how long frames take
   - `web.rs` the scene on a canvas
   - `bin/shot.rs` the scene as a picture, without a window
-- `web/` the page around it: loading, input, controls and sound. Its four pictures are renders of the scene, so make them again when the scene changes.
+- `web/` the page around it: loading, input, controls and sound. Its five pictures are renders of the scene, one of them for upright screens, so make them again when the scene changes.
 - `assets/fonts/` the letters painted on the containers, cut down to what is used, with their licences
 - `tools/` checks for the built page
 - `PROGRESS.md` what is done, open or left out, and why

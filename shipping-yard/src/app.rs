@@ -261,15 +261,17 @@ impl App {
 
     // ---------------------------------------------------------------- hands
 
-    /// Turn the head by an angle in radians.
+    /// Turn the head by an angle in radians, by less when zoomed in, so that the
+    /// picture keeps pace with the hand.
     pub fn look(&mut self, yaw: f32, pitch: f32) {
         self.wake();
-        self.yaw = wrap(self.yaw + yaw);
-        self.pitch = (self.pitch + pitch).clamp(-1.35, 1.35);
+        self.yaw = wrap(self.yaw + yaw * self.zoom);
+        self.pitch = (self.pitch + pitch * self.zoom).clamp(-1.35, 1.35);
     }
     /// Let go after a drag, at this many radians a second; the view glides to rest.
     pub fn release(&mut self, yaw_rate: f32, pitch_rate: f32) {
-        self.look_v = if self.calm { Vec2::ZERO } else { vec2(yaw_rate, pitch_rate).clamp_length_max(2.5) };
+        let v = (vec2(yaw_rate, pitch_rate) * self.zoom).clamp_length_max(2.5);
+        self.look_v = if self.calm { Vec2::ZERO } else { v };
     }
     pub fn zoom_by(&mut self, k: f32) {
         self.wake();
@@ -1112,6 +1114,20 @@ mod tests {
             let wide = 2.0 * (ty * aspect).atan().to_degrees();
             assert!(wide > 38.0, "a slit of {wide} degrees at {aspect}");
         }
+    }
+
+    #[test]
+    fn a_drag_moves_the_picture_as_far_when_zoomed_in() {
+        let mut a = app();
+        let shift = |a: &mut App| {
+            let from = a.yaw;
+            a.look(0.02, 0.0);
+            wrap(a.yaw - from) / (a.lens() * 0.5).tan()
+        };
+        let plain = shift(&mut a);
+        a.zoom_by(0.45);
+        let near = shift(&mut a);
+        assert!((near / plain - 1.0).abs() < 0.12, "{}", near / plain);
     }
 
     #[test]
