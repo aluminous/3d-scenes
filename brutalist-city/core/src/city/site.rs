@@ -2,7 +2,7 @@
 
 use crate::builder::{Builder, Face, M};
 use crate::math::{Vec2, Vec3, v2, v3};
-use crate::path::{L, beside, path_dx, wrap};
+use crate::path::{District, L, beside, path_dx, wrap};
 
 /// The stretch of avenue that a chunk covers. Everywhere in here `o` is meters to the side of the center line and `z`
 /// meters along the whole avenue, while the points that come out are counted from the start of the chunk.
@@ -68,6 +68,16 @@ impl Site {
     pub fn paving(&self, o: [f64; 2], z: [f64; 2], mat: M, seed: f64) -> Face {
         let [near, far] = z.map(|z| self.pattern(z));
         Face::new([o[0], far, o[1], near], PATTERN, mat, seed).e([1., 0., 0., 1.])
+    }
+}
+
+/// How high the foot of a building lies: as far below the pavement as `PAVEMENT` in facade/shops.rs says, so that what stands
+/// in front of a shop stands on the ground.
+pub fn foot(district: District) -> f64 {
+    match district {
+        District::Water => 0.07,
+        District::Garden => 0.03,
+        District::Housing | District::Ministry | District::Monolith => 0.1,
     }
 }
 

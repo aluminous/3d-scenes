@@ -178,7 +178,7 @@ fn canal_ends(b: &mut Builder, site: &Site) {
         }
         let w = if hall(next) != 0 { 11.72 } else { 12. };
         site.stand(b, [0., 0., z], 0.);
-        b.block([-w, -2.2, -1.2], [w, 0.7, 1.2], M::Board, 0.4, paneled(ALL, 4., 2.));
+        b.block([-w, -2.2, -1.2], [w, 0.72, 1.2], M::Board, 0.4, paneled(ALL, 4., 2.));
         b.pop();
     }
 }

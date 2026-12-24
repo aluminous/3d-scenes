@@ -48,7 +48,7 @@ function solve() {
 
 // ------------------------------------------------------------------ one half of the hall, 64 m
 // kit: the tools of city.js that the outside of the building needs
-export function hallChunk(b, R, i, half, at, { vol, FAC, opts, ground0 }) {
+export function hallChunk(b, R, i, half, at, { vol, opts, foot }) {
   const z0 = i * L, start = half === 1 ? z0 : z0 - L, Z = z => z0 + z - start, lum = solved || solve(), N = 16, dz = L / N, off = ((z0 % 3072) + 3072) % 3072;
   const LAND = [[38.2, 44.4, 1], [108.4, 114, 1]], HIGH = [[19, 22.6], [78, 82]];
   // chunk coordinates in, light out: daylight also comes in at the open ends, and bridges keep some of it off
@@ -164,8 +164,8 @@ export function hallChunk(b, R, i, half, at, { vol, FAC, opts, ground0 }) {
   // ---- the ends: a wall over the doorway on the inside, the front of the building on the outside
   const end = half === 1 ? 0 : L, dir = half === 1 ? -1 : 1, yaw = half === 1 ? PI : 0;
   for (const s of [1, -1]) for (let l = 0; l < 2; l++) put(0, end - dir * .16, () => { // galleries close with a parapet across
-    const y = LEVEL[l], e = EDGE[l], lo = y - SLAB - DROP, hi = y + PAR, x0 = s > 0 ? e : -WALL, x1 = s > 0 ? WALL : -e;
-    b.box(x0, lo, -.15, x1, hi, .15, M.BOARD, .37 + l * .1, { pw: 4.5, ph: PAR + SLAB + DROP }); b.stick(x0, hi + .13, 0, x1, hi + .13, 0, .028, .028, M.METAL, 5);
+    const y = LEVEL[l], e = EDGE[l] - .02, lo = y - SLAB - DROP - .02, hi = y + PAR + .02, x0 = s > 0 ? e : -WALL, x1 = s > 0 ? WALL : -e; // a little larger than those of the galleries
+    b.box(x0, lo, -.15, x1, hi, .15, M.BOARD, .37 + l * .1, { pw: 4.5, ph: hi - lo }); b.stick(x0, hi + .13, 0, x1, hi + .13, 0, .028, .028, M.METAL, 5);
     for (let j = 0; j < 3; j++) if (R.p(.7)) b.prop(any('trail', 0), s * (e + 1 + j * 1.8), hi, dir * .1, dir < 0 ? PI : 0, R.r(1, 1.35), R());
   });
   put(0, end - dir * 5, () => { const w = WALL, y0 = 12.35, y1 = GLASS + .5; for (let j = 0; j < 4; j++) { const x0 = -w + j * w / 2, x1 = x0 + w / 2; b.q([x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0], x0 + 60, y0, x1 + 60, y1, -4.2, -3.2, M.BOARD, .3); } const Y = y0 + .02; b.q([-w, Y, -1, w, Y, -1, w, Y, 0, -w, Y, 0], 0, 0, 2 * w, 1, -4.2, -5, M.SOFFIT, .3); }, half === 1 ? 0 : PI); // and the gap up to the soffit outside, which is wider where the avenue runs aslant
@@ -174,8 +174,8 @@ export function hallChunk(b, R, i, half, at, { vol, FAC, opts, ground0 }) {
     const o = opts(R), a = WALL + .4; for (const [x0, x1] of [[-60, -34], [-34, -17], [-17, 0], [0, 17], [17, 34], [34, 60]]) b.box(x0, -.6, -.75, x1, FLOOR + (abs(x0 + x1) > 60 ? .02 : .004), .06, M.CAST, .3, { mask: 31, pw: 3.4, ph: 2 }); // the threshold
     vol(b, R, -a, a, 12.35, 27, -5.2, 1.4, [R.pick(['coffer', 'fins']), 'blind', null, 'blind'], { ...o, soffit: 6, roof: true, mat: M.BOARD });
     for (const s of [1, -1]) { // piers of the doorway, then the wings with shops at their feet
-      b.box(s > 0 ? WALL : -a - .8, 0, -5, s > 0 ? a + .8 : -WALL, 12.4, 2.2, M.BOARD, R(), { mask: 31, pw: 2.4, ph: 4.2 }); const x0 = s > 0 ? a + .8 : -a - 26, x1 = x0 + 25.2, H = R.r(18, 34);
-      vol(b, R, x0, x1, 0, 4.6, -18, -.6, ['shop', s > 0 ? 'shop' : null, null, s < 0 ? 'shop' : null], { ...o, par: 0, fh: 4.6 }); vol(b, R, x0, x1, 4.6, H, -18, .6, [R.pick(['loggia', 'coffer', 'punched']), 'punched', 'blind', 'punched'], { ...o, soffit: 1.4, roof: true });
+      const q = R(); /* it reaches a little way in, where the wall of the hall stands in front of it */ for (const [z, mask] of [[-5, s > 0 ? 23 : 29], [0, s > 0 ? 8 : 2]]) b.box(s > 0 ? WALL : -a - .8, 0, z, s > 0 ? a + .8 : -WALL, 12.4, 2.2, M.BOARD, q, { mask, pw: 2.4, ph: 4.2 }); const x0 = s > 0 ? a + .8 : -a - 26, x1 = x0 + 25.2, H = R.r(18, 34);
+      vol(b, R, x0, x1, foot, 4.6, -18, -.6, ['shop', s > 0 ? 'shop' : null, null, s < 0 ? 'shop' : null], { ...o, par: 0, fh: 4.6 }); vol(b, R, x0, x1, 4.6, H, -18, .6, [R.pick(['loggia', 'coffer', 'punched']), 'punched', 'blind', 'punched'], { ...o, soffit: 1.4, roof: true });
     }
     const W = (x, y, w, z) => b.q([x - w, y, z, x + w, y, z, x + w, y + w / 4, z, x - w, y + w / 4, z], 0, 0, 1, 1, 2 * w, w / 4, M.WORDS, (R.pick([6, 7, 12, 5, 21]) + 32) / 256); W(0, 12.42, 6.4, 1.62);
   }, yaw);

@@ -71,7 +71,9 @@ fn small_window(b: &mut Builder, rng: &mut Rng, wall: &Wall, style: &Style, [u0,
     const JAMB: f64 = 0.28;
     b.rect(wall, [u0, u0 + JAMB, v0, v1], 0., style.mat, rng.unit(), SKIN);
     b.rect(wall, [u1 - JAMB, u1, v0, v1], 0., style.mat, rng.unit(), SKIN);
-    b.window(wall, [u0 + JAMB, u1 - JAMB, v0, v1], 0.7, rng.unit(), style.window(rng), HOLE);
+    // a little smaller at the back: two that meet at a corner cut each other off
+    let hole = Hole { sill: 0.01, brow: 0.01, ..HOLE };
+    b.window(wall, [u0 + JAMB, u1 - JAMB, v0, v1], 0.7, rng.unit(), style.window(rng), hole);
 }
 
 pub fn ribbon(b: &mut Builder, rng: &mut Rng, wall: &Wall, style: &Style) {
@@ -90,14 +92,15 @@ pub fn ribbon(b: &mut Builder, rng: &mut Rng, wall: &Wall, style: &Style) {
         b.rect(wall, [0., wall.len, v, v0], 0., style.mat, seed, below);
         b.rect(wall, [0., end, v0, v + h], 0., style.mat, seed + 0.2, SKIN);
         b.rect(wall, [wall.len - end, wall.len, v0, v + h], 0., style.mat, seed + 0.4, SKIN);
-        let hole = Hole { seed, mat: style.mat, head: Some(M::Soffit), ..HOLE };
+        // the head falls a little towards the glass: the underside of what juts out above is level with its edge
+        let hole = Hole { seed, mat: style.mat, head: Some(M::Soffit), brow: 0.02, ..HOLE };
         let ([u0, _, v0, v1], d) = b.hole(wall, [end, wall.len - end, v0, v + h], depth, hole);
         for i in 0..panes {
             let u = u0 + f64::from(i) * w;
             let kind = style.window_or_red(rng);
             b.glass(wall, [u, u + w, v0, v1], d, rng.unit(), kind);
             if i > 0 {
-                pier(b, wall, [u - 0.22, u + 0.22, v0, v1], [d, mullion], style.mat, seed, false);
+                pier(b, wall, [u - 0.22, u + 0.22, v0, v + h], [d, mullion], style.mat, seed, false);
             }
         }
     }

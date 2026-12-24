@@ -47,7 +47,7 @@ const FAC = {
           b.r(F, i * w, e * w, v, v + sill, 0, o.mat, R(), { fl: FL.SILL | FL.SOLID_SIDES }); b.r(F, i * w, e * w, v + sill + wh, v + h, 0, o.mat, R(), { fl: FL.SOLID_SIDES });
           for (let q = i; q < e; q++) {
             b.r(F, q * w, q * w + 0.28, v + sill, v + sill + wh, 0, o.mat, R()); b.r(F, (q + 1) * w - 0.28, (q + 1) * w, v + sill, v + sill + wh, 0, o.mat, R());
-            b.window(F, q * w + 0.28, (q + 1) * w - 0.28, v + sill, v + sill + wh, 0.7, R(), o.kind(R));
+            b.window(F, q * w + 0.28, (q + 1) * w - 0.28, v + sill, v + sill + wh, 0.7, R(), o.kind(R), { sb: 0.01, st: 0.01 }); // a little smaller at the back: two that meet at a corner cut each other off
           }
         }
         i = e;
@@ -62,11 +62,11 @@ const FAC = {
       const v = j * h, a = v + h - band, s = R();
       b.r(F, 0, F.len, v, a, 0, o.mat, s, { pw: w, ph: h - band, fl: FL.SILL });
       b.r(F, 0, end, a, v + h, 0, o.mat, s + 0.2); b.r(F, F.len - end, F.len, a, v + h, 0, o.mat, s + 0.4);
-      const [u0, u1, v0, v1, d] = b.hole(F, end, F.len - end, a, v + h, dep, { seed: s, mat: o.mat, head: M.SOFFIT });
+      const [u0, u1, v0, v1, d] = b.hole(F, end, F.len - end, a, v + h, dep, { seed: s, mat: o.mat, head: M.SOFFIT, st: 0.02 }); // the head falls a little towards the glass: the soffit of what juts out above is level with its edge
       for (let i = 0; i < nb; i++) {
         const g0 = u0 + i * w, k = o.kind(R);
         b.glass(F, g0, g0 + w, v0, v1, d, R(), k < 0 ? 1 : k);
-        if (i) pier(b, F, g0 - 0.22, g0 + 0.22, v0, v1, d, proud || -0.12, o.mat, s);
+        if (i) pier(b, F, g0 - 0.22, g0 + 0.22, v0, v + h, d, proud || -0.12, o.mat, s);
       }
     }
   },
@@ -85,8 +85,9 @@ const FAC = {
         b.glass(F, i * w, e * w, v + sp, v + h, -dep, R(), k < 0 ? 1 : k);
       }
     }
-    // from below one sees the undersides of the parapets, and of whatever closes the recess at the top
-    const under = (v, d) => { const P = (u, d) => [F.ax + F.tx * u + F.nx * d, F.y0 + v, F.az + F.tz * u + F.nz * d]; b.q([...P(0, -dep), ...P(F.len, -dep), ...P(F.len, d), ...P(0, d)], 0, 0, F.len, d + dep, F.len, d + dep, M.CAST, 0.2, 0, 0, 0, 0, 0.6, 0.6, 0.9, 0.9); };
+    // from below one sees the undersides of the parapets, and of whatever closes the recess at the top. They fall a little towards the glass: two that meet
+    // at a corner cut each other off
+    const under = (v, d) => { const P = (u, v, d) => [F.ax + F.tx * u + F.nx * d, F.y0 + v, F.az + F.tz * u + F.nz * d]; b.q([...P(0, v - 0.01, -dep), ...P(F.len, v - 0.01, -dep), ...P(F.len, v, d), ...P(0, v, d)], 0, 0, F.len, d + dep, F.len, d + dep, M.CAST, 0.2, 0, 0, 0, 0, 0.6, 0.6, 0.9, 0.9); };
     for (let j = 1; j < nf; j++) under(j * h, -dep + 0.3); if (o.par !== 0) under(F.h, 0);
     for (let i = 0; i <= nb; i++) { const u = Math.min(F.len - fw / 2, Math.max(fw / 2, i * w)); pier(b, F, u - fw / 2, u + fw / 2, 0, F.h, -dep, out, M.BOARD, R(), true); }
   },
@@ -174,17 +175,18 @@ const FAC = {
   },
 };
 
-// upright standing proud of a wall, from depth d0 to d1
+// upright standing proud of a wall, from depth d0 to d1. If it reaches into the wall, its sides and ends lie s inside the edges of its front:
+// a side wall, a roof or a ceiling may be level with those
 function pier(b, F, u0, u1, v0, v1, d0, d1, mat, seed, caps) {
-  const P = (u, v, d) => [F.ax + F.tx * u + F.nx * d, F.y0 + v, F.az + F.tz * u + F.nz * d], w = u1 - u0, h = v1 - v0, t = d1 - d0;
+  const P = (u, v, d) => [F.ax + F.tx * u + F.nx * d, F.y0 + v, F.az + F.tz * u + F.nz * d], w = u1 - u0, h = v1 - v0, t = d1 - d0, s = caps && d0 < 0 ? 0.02 : 0;
   const own = caps && h < 4, e0 = own ? Math.exp(-h / 7) : b.ex(F, v0), e1 = own ? 1 : b.ex(F, v1);
   b.on(F, own ? FL.SILL : 0);
   b.q([...P(u0, v0, d1), ...P(u1, v0, d1), ...P(u1, v1, d1), ...P(u0, v1, d1)], 0, 0, w, h, w, h, mat, seed, e0, e0, e1, e1);
-  b.q([...P(u0, v0, d0), ...P(u0, v0, d1), ...P(u0, v1, d1), ...P(u0, v1, d0)], 0, 0, t, h, t, h, mat, seed + 0.2, e0, e0, e1, e1, 0.5, 1, 1, 0.5);
-  b.q([...P(u1, v0, d1), ...P(u1, v0, d0), ...P(u1, v1, d0), ...P(u1, v1, d1)], 0, 0, t, h, t, h, mat, seed + 0.4, e0, e0, e1, e1, 1, 0.5, 0.5, 1);
+  b.q([...P(u0 + s, v0, d0), ...P(u0 + s, v0, d1), ...P(u0 + s, v1, d1), ...P(u0 + s, v1, d0)], 0, 0, t, h, t, h, mat, seed + 0.2, e0, e0, e1, e1, 0.5, 1, 1, 0.5);
+  b.q([...P(u1 - s, v0, d1), ...P(u1 - s, v0, d0), ...P(u1 - s, v1, d0), ...P(u1 - s, v1, d1)], 0, 0, t, h, t, h, mat, seed + 0.4, e0, e0, e1, e1, 1, 0.5, 0.5, 1);
   if (caps) {
-    b.q([...P(u0, v1, d1), ...P(u1, v1, d1), ...P(u1, v1, d0), ...P(u0, v1, d0)], 0, 0, w, t, w, t, mat, seed, 1);
-    b.q([...P(u0, v0, d0), ...P(u1, v0, d0), ...P(u1, v0, d1), ...P(u0, v0, d1)], 0, 0, w, t, w, t, mat, seed, 0, 0, 0, 0, 0.6, 0.6, 0.9, 0.9);
+    b.q([...P(u0, v1 - s, d1), ...P(u1, v1 - s, d1), ...P(u1, v1 - s, d0), ...P(u0, v1 - s, d0)], 0, 0, w, t, w, t, mat, seed, 1);
+    b.q([...P(u0, v0 + s, d0), ...P(u1, v0 + s, d0), ...P(u1, v0 + s, d1), ...P(u0, v0 + s, d1)], 0, 0, w, t, w, t, mat, seed, 0, 0, 0, 0, 0.6, 0.6, 0.9, 0.9);
   }
   b.off();
 }
@@ -206,7 +208,7 @@ function vol(b, R, x0, x1, y0, y1, z0, z1, st, o) {
     b.q([a, y1, d, c, y1, d, c, Y, d, a, Y, d], 0, 0, c - a, p, c - a, p, M.CAST, S, 0.7, 0.9); b.q([c, y1, e, a, y1, e, a, Y, e, c, Y, e], 0, 0, c - a, p, c - a, p, M.CAST, S, 0.7, 0.9);
     b.q([a, y1, e, a, y1, d, a, Y, d, a, Y, e], 0, 0, e - d, p, e - d, p, M.CAST, S, 0.7, 0.9); b.q([c, y1, d, c, y1, e, c, Y, e, c, Y, d], 0, 0, e - d, p, e - d, p, M.CAST, S, 0.7, 0.9);
     b.box(a, y1 - 0.1, d, c, y1, e, M.PEBBLE, S, { mask: 16, pw: 6, ph: 6 });
-  } else b.box(x0, y1 - 0.1, z0, x1, y1, z1, M.CAST, R(), { mask: 16, pw: 5, ph: 5 });
+  } else b.box(x0, y1 - 0.16, z0, x1, y1 - 0.06, z1, M.CAST, R(), { mask: 16, pw: 5, ph: 5 }); // a little lower than the floors of what stands on it
   if (o.soffit) soffit(b, R, x0, x1, y0, o.soffit === true ? z0 : z1 - o.soffit, z1);
   if (o.roof) roof(b, R, x0 + 1, x1 - 1, y1, z0 + 1, z1 - 1);
 }
@@ -225,7 +227,7 @@ function roof(b, R, x0, x1, y, z0, z1) {
     const g = Math.min(6, w * 0.3); b.box(x0, y, z0, x0 + g, y + 3, z0 + Math.min(5, d), M.BOARD, R(), { mask: 31 }); const a = x0 + g + 1, lawn = z1 - 1.2;
     b.box(a, y, z0 + 0.6, x1 - 0.6, y + 0.35, lawn, M.CAST, R(), { mask: 31, top: M.LAWN, pw: 4, ph: 4 });
     for (let k = 0, n = Math.min(5, Math.round(w * d / 60)); k < n; k++) plant(b, R, R.pick(['birch', 'cherry', 'cherry']), R.r(a + 1, x1 - 1.6), y + 0.3, R.r(z0 + 1.6, lawn - 1), R.r(0.5, 0.75));
-    for (let k = 0, n = Math.min(12, Math.round((x1 - a) / 1.6)); k < n; k++) plant(b, R, R.pick(['bush', 'bush', 'grass', 'flowers']), a + 0.8 + k * 1.6, y + 0.3, lawn - 0.5, R.r(0.8, 1.2));
+    for (let k = 0, n = Math.min(12, Math.round((x1 - a) / 1.6)); k < n; k++) plant(b, R, R.pick(['bush', 'bush', 'grass', 'flowers']), Math.min(a + 0.8 + k * 1.6, x1 - 1), y + 0.3, lawn - 0.5, R.r(0.8, 1.2));
     if (R.p(0.6)) for (let k = 0; k < 2; k++) table(b, R, [R.r(x0 + 1.5, x0 + g), y, z1 - 2 - k * 2.4], 0, k); return;
   }
   const n = R.i(1, 3);
@@ -279,7 +281,8 @@ function pod(b, R, F, uc, v, w, h, out, kind) {
 }
 
 function recess(b, F, R, u0, u1, v0, v1, o) {
-  const [a, c, d, e, g] = b.hole(F, u0, u1, v0, v1, 3, { mat: M.CAST, head: M.SOFFIT, dark: 0.3, seed: R() }), h = v1 - v0;
+  // where two of them meet at a corner, the floor and the ceiling of the one in front lie over those of the one at the side
+  const s = F.nz > 0.5 ? 0 : 0.04, [a, c, d, e, g] = b.hole(F, u0, u1, v0 - s, v1 + s, 3, { mat: M.CAST, head: M.SOFFIT, dark: 0.3, seed: R() }), h = v1 - v0;
   b.r({ ...F, top: F.y0 + v1, fl: FL.SHELTER }, a, c, d, d + h * 0.42, g, M.BOARD, R(), { a0: 0.45, a1: 0.4 });
   b.glass(F, a, c, d + h * 0.42, e, g, R(), R.p(o.red) ? 1 : 0);
   pier(b, F, u0, u1, v0, v0 + h * 0.36, -0.4, R.r(0.05, 0.9), M.BOARD, R(), true);
@@ -409,19 +412,20 @@ const A = {
       const y = base + j * h, z1 = inv ? -(nf - 1 - j) * step : -(j + 1) * step, next = inv ? z1 : -(j + 2) * step, zb = Math.min(-D, z1 - 8);
       const F = b.frame(x0, z1, x1, z1, y, y + h, y + h + 1); if (inv) F.fl = FL.SHELTER;
       FAC[inv ? 'ribbon' : 'loggia'](b, F, R, { ...o, fh: h, cw: w, green: 0.16 });
-      b.r(b.frame(x1, z1, x1, zb, y, y + h), 0, z1 - zb, 0, h, 0, M.BOARD, R(), { pw: 4, ph: h }); b.r(b.frame(x0, zb, x0, z1, y, y + h), 0, z1 - zb, 0, h, 0, M.BOARD, R(), { pw: 4, ph: h });
-      if (inv) { b.box(x0, y, z1 - step, x1, y + 0.1, z1, M.SOFFIT, R(), { mask: 32, pw: w, ph: step }); if (j === 0) soffit(b, R, x0, x1, y, zb, z1); }
+      const foot = inv || j ? 0 : 1; // the parapet round the base covers the first metre
+      b.r(b.frame(x1, z1, x1, zb, y, y + h), 0, z1 - zb, foot, h, 0, M.BOARD, R(), { pw: 4, ph: h }); b.r(b.frame(x0, zb, x0, z1, y, y + h), 0, z1 - zb, foot, h, 0, M.BOARD, R(), { pw: 4, ph: h });
+      if (inv) { const s = R(); if (j) b.box(x0, y, z1 - step, x1, y + 0.1, z1, M.SOFFIT, s, { mask: 32, pw: w, ph: step }); else soffit(b, R, x0, x1, y, zb, z1); }
       else {
         // terrace with planter
         b.box(x0, y + h - 0.2, next - 0.2, x1, y + h, z1, M.PAVE, R(), { mask: 16, pw: 3, ph: 3 });
-        b.box(x0, y + h - 0.2, z1 - 0.9, x1, y + h + 0.9, z1 + 0.25, M.BOARDH, R(), { pw: w, ph: 1.1 });
+        b.box(x0 + 0.04, y + h - 0.2, z1 - 0.9, x1 - 0.04, y + h + 0.9, z1 + 0.25, M.BOARDH, R(), { pw: w, ph: 1.1 });
         for (let i = 0; i < nb; i++) if (R.p(0.72)) { const x = x0 + (i + 0.5) * w; for (let k = 0; k < 3; k++) plant(b, R, R.pick(['bush', 'bush', 'fern', 'flowers', 'grass']), x + (k - 1) * w * 0.3, y + h + 0.72, z1 - 0.35, R.r(0.75, 1.15)); for (let k = 0; k < 2; k++) if (R.p(0.7)) b.prop(KIND.trail0, x + (k - 0.5) * w * 0.45, y + h + 0.9, z1 + 0.2, 0, R.r(0.9, 1.4), R()); }
       }
     }
     const y = base + nf * h, zt = inv ? 0 : -(nf + 1) * step;
     vol(b, R, x0, x1, y, y + 0.5, Math.min(-D, zt - 8), zt, ['blind', 'blind', 'blind', 'blind'], { ...o, roof: true });
     // cross walls that carry the section to the ground
-    if (!inv) for (let i = 0; i <= nb; i += 3) { const x = Math.min(x1 - 0.3, Math.max(x0 + 0.3, x0 + i * w)); rake(b, R, x, 0.3, base, y, 0.4, -nf * step + 0.4, 1, 1.4); }
+    if (!inv) for (let i = 0; i <= nb; i += 3) { const x = Math.min(x1 - 0.3, Math.max(x0 + 0.3, x0 + i * w)); rake(b, R, x, 0.28, base, y - 0.02, 0.4, -nf * step + 0.4, 1, 1.4); }
     return y;
   },
 
@@ -445,7 +449,7 @@ const A = {
     const n = W > 44 ? 3 : 2; let top = 0;
     vol(b, R, -W / 2, W / 2, 0, 6, -D, -1, ['shop', 'blind', null, 'blind'], { ...o, par: 1.1, fh: 6 });
     for (let i = 0; i < n; i++) {
-      const r = Math.min(W / n / 2 - 1.2, R.r(6.5, 9)), x = -W / 2 + (i + 0.5) * W / n, z = -r - R.r(2, 6), nf = R.i(9, 19), fh = 3.3, y0 = 6, H = nf * fh, N = 24;
+      const r = Math.min(W / n / 2 - 1.2, R.r(6.5, 9)), x = -W / 2 + (i + 0.5) * W / n, z = -r - R.r(2, 6), nf = R.i(9, 19), fh = 3.3, y0 = 6 + (i % 2) * 0.02, H = nf * fh, N = 24; // the balconies of neighbours overlap, so they are not quite level
       const C = b.circle(x, z, r, N), petals = R.p(0.6), S = R();
       top = Math.max(top, y0 + H);
       for (let j = 0; j < nf; j++) {
@@ -613,7 +617,7 @@ function ground(b, R, i, id) {
       b.box(-8.7, wet ? -2.4 : -1.5, -0.5, 8.7, 0.95, 0.05, M.BOARD, 0.35, { mask: 63, pw: 4.35, ph: 2.45, bot: M.SOFFIT }); bed(b, R, -8.2, -1.9, 8.2, -0.5, 0.16, 0.6, ['bush', 'flowers', 'grass', 'bush', 'fern'], 1.2); for (let k = 0; k < 6; k++) if (R.p(0.75)) b.prop(KIND.trail0, -6.8 + k * 2.7, 0.95, 0.02, 0, R.r(1, 1.5), R()); b.pop();
     }
   } else tunnels(b, i, at, canal ? -2.4 : -1.5);
-  if (canal) for (const [z, nb] of [[z0 + fore[0], i - 1], [z0 + L - fore[1], i + 1]]) if (DISTRICTS[district(nb)].id !== 'water' || hall(nb)) { const c = at(0, z); b.push(c[0], 0, c[1], Math.atan(pathDX(z))); const w = hall(nb) ? 11.72 : 12; b.box(-w, -2.2, -1.2, w, 0.7, 1.2, M.BOARD, 0.4, { pw: 4, ph: 2 }); b.pop(); }
+  if (canal) for (const [z, nb] of [[z0 + fore[0], i - 1], [z0 + L - fore[1], i + 1]]) if (DISTRICTS[district(nb)].id !== 'water' || hall(nb)) { const c = at(0, z); b.push(c[0], 0, c[1], Math.atan(pathDX(z))); const w = hall(nb) ? 11.72 : 12; b.box(-w, -2.2, -1.2, w, 0.72, 1.2, M.BOARD, 0.4, { pw: 4, ph: 2 }); b.pop(); }
   if (green) garden(b, R, i, at, z0, off, paved);
   if (green) for (const [z, nb, e] of [[z0, i - 1, 1], [z0 + L, i + 1, -1]]) if (place(nb) !== 'garden') { const c = at(0, z); b.push(c[0], 0, c[1], Math.atan(pathDX(z))); for (const s of [1, -1]) b.box(s > 0 ? 9.19 : -9.43, -0.2, e > 0 ? -0.02 : -0.22, s > 0 ? 9.43 : -9.19, 0.243, e > 0 ? 0.22 : 0.02, M.CAST, 0.5); b.pop(); } // ends of the kerb
   if (green) for (const [z, nb, a, c] of [[z0, i - 1, 0.08, 0.4], [z0 + L, i + 1, -0.4, -0.08]]) if (hall(nb)) { const p = at(0, z), g = gardenPath(z); b.push(p[0], 0, p[1], Math.atan(pathDX(z))); for (const [x0, x1] of [[-9.2, g - 2.1], [g + 2.1, 9.2]]) b.box(x0, -0.2, a, x1, 0.43, c, M.CAST, 0.4, { pw: 2.6, ph: 0.63 }); b.pop(); } // a low wall ends the lawn in front of a hall
@@ -691,7 +695,7 @@ function garden(b, R, i, at, z0, off, paved) {
     const a = -W + k / NX * 2 * W, c = a + 2 * W / NX, za = z0 + j / NZ * L, zb = za + L / NZ, n = b.n, V = [[a, zb], [c, zb], [c, za], [a, za]]; b.q(V.flatMap(v => P(...v)), a, off + zb - z0, c, off + za - z0, -2.4, -2.4, M.LAWN, 0.3, 1);
     for (let q = 0; q < 4; q++) { const m = nrm(...V[q]), o = (n + q) * WORDS * 4 + 12; b.i8[o] = m[0]; b.i8[o + 1] = m[1]; b.i8[o + 2] = m[2]; }
   }
-  for (let j = 0; j < 24; j++) { const za = z0 + j / 24 * L, zb = za + L / 24, g = gardenPath(za), h = gardenPath(zb), y = 0.1; for (const [a, c, m] of [[-1.55, 1.55, M.PAVE], [-1.7, -1.55, M.CAST], [1.55, 1.7, M.CAST]]) { const A1 = at(h + a, zb), B1 = at(h + c, zb), C1 = at(g + c, za), D1 = at(g + a, za), q = m === M.CAST ? 0.04 : 0; b.q([A1[0], y + q, A1[1], B1[0], y + q, B1[1], C1[0], y + q, C1[1], D1[0], y + q, D1[1]], h + a, off + zb - z0, h + c, off + za - z0, -2.4, -2.4, m, m === M.PAVE ? 3.5 / 256 : 0.5, 1); } }
+  for (let j = 0; j < 24; j++) { const za = z0 + j / 24 * L, zb = za + L / 24, g = gardenPath(za), h = gardenPath(zb), y = 0.09; for (const [a, c, m] of [[-1.55, 1.55, M.PAVE], [-1.7, -1.55, M.CAST], [1.55, 1.7, M.CAST]]) { const A1 = at(h + a, zb), B1 = at(h + c, zb), C1 = at(g + c, za), D1 = at(g + a, za), q = m === M.CAST ? 0.04 : 0; b.q([A1[0], y + q, A1[1], B1[0], y + q, B1[1], C1[0], y + q, C1[1], D1[0], y + q, D1[1]], h + a, off + zb - z0, h + c, off + za - z0, -2.4, -2.4, m, m === M.PAVE ? 3.5 / 256 : 0.5, 1); } }
   if (s0) put(s0[0], s0[1], () => {
     if (k === 0) { // a round pool with a rim to sit on
       const r = 3, A1 = b.circle(0, 0, r, 28), I = b.circle(0, 0, r - 0.42, 28), S = R(); b.loft(A1, 0, A1, 0.46, M.BOARDH, S, { sm: 1, pw: 3, ph: 0.46 }); b.loft(A1, 0.46, I, 0.47, M.CAST, S, { e0: 1, e1: 1 }); b.loft(I.slice().reverse(), 0.2, I.slice().reverse(), 0.47, M.CAST, S); b.cap(I, 0.33, true, M.WATER, S);
@@ -763,12 +767,12 @@ function street(b, R, i, id, at, cr) {
     const N = 8, w = 1.7, c = 16.4, Y = 5.2, s = hw, first = walkway(i - 1) !== s, last = walkway(i + 1) !== s;
     for (let k = 0; k < N; k++) {
       const za = z0 + k / N * L, zb = z0 + (k + 1) / N * L, P = at(s * c, (za + zb) / 2), l = Math.hypot(...[0, 1].map(j => at(s * c, zb)[j] - at(s * c, za)[j])) + 0.12;
-      b.push(P[0], 0, P[1], Math.atan(pathDX((za + zb) / 2)));
-      b.box(-w, Y, -l / 2, w, Y + 0.45, l / 2, M.BOARDH, 0.3, { mask: 58, bot: M.SOFFIT, top: M.PAVE });
-      for (const e of [-1, 1]) { b.box(e > 0 ? w - 0.25 : -w, Y + 0.45, -l / 2, e > 0 ? w : -w + 0.25, Y + 1.45, l / 2, M.BOARD, R(), { mask: 58 }); if (e === -s) for (let q = 0; q < 3; q++) if (R.p(0.55)) b.prop(KIND.trail0, e * (w - 0.02), Y + 1.45, (q - 1) * 2.5, e * Math.PI / 2, R.r(0.9, 1.4), R()); }
+      b.push(P[0], 0, P[1], Math.atan(pathDX((za + zb) / 2))); const t = k % 2 * 0.015; // the pieces overlap. Every other one is a little thinner, so that only one of them shows there
+      b.box(-w + t, Y + t, -l / 2, w - t, Y + 0.45 - t, l / 2, M.BOARDH, 0.3, { mask: 58, bot: M.SOFFIT, top: M.PAVE });
+      for (const e of [-1, 1]) { b.box(e > 0 ? w - 0.25 + t : -w + t, Y + 0.45 - t, -l / 2, e > 0 ? w - t : -w + 0.25 - t, Y + 1.45 - t, l / 2, M.BOARD, R(), { mask: 58 }); if (e === -s) for (let q = 0; q < 3; q++) if (R.p(0.55)) b.prop(KIND.trail0, e * (w - 0.02), Y + 1.45, (q - 1) * 2.5, e * Math.PI / 2, R.r(0.9, 1.4), R()); }
       if (k % 2 === 0) { b.box(-0.35, 0, -0.9, 0.35, Y - 0.7, 0.9, M.BOARD, R(), { mask: 15 }); b.box(-w + 0.1, Y - 0.7, -0.6, w - 0.1, Y, 0.6, M.CAST, R(), { mask: 47 }); }
       else { b.box(-0.5, Y - 0.1, -0.12, 0.5, Y - 0.02, 0.12, M.LAMP, 0.2); if (k % 4 === 1) b.light(0, Y - 0.6, 0, scale(WARM, 34), 13); if (R.p(0.4)) leaner(b, R, -s * (w - 0.62), Y + 0.45, R.r(-2, 2), -s * Math.PI / 2); }
-      if ((first && k === 0) || (last && k === N - 1)) { const e = k ? 1 : -1; b.box(-w, 0, e * l / 2 - 0.4, w, Y + 1.45, e * l / 2 + 0.4, M.BOARD, R()); }
+      if ((first && k === 0) || (last && k === N - 1)) { const e = k ? 1 : -1; b.box(-w - 0.02, 0, e * l / 2 - 0.4, w + 0.02, Y + 1.47, e * l / 2 + 0.4, M.BOARD, R()); }
       b.pop();
     }
     for (const f of [1, 0]) { const a = at(s * (c + (f ? 0.5 : -0.5)), z0), e = at(s * (c + (f ? 0.5 : -0.5)), z0 + L), A1 = [a[0], Y + 0.45, a[1]], B1 = [e[0], Y + 0.45, e[1]], M1 = at(s * (c + (f ? 0.5 : -0.5)), z0 + L / 2), C1 = [M1[0], Y + 0.45, M1[1]]; for (const [p, q] of f ? [[A1, C1], [C1, B1]] : [[B1, C1], [C1, A1]]) b.way(1, p, q, 1.25 + 0.15 * f, 11, R()); }
@@ -824,7 +828,7 @@ const X = {
     b.box(-w - 20, y, -d, w + 20, y + 0.1, d, M.SOFFIT, R(), { mask: 32, pw: 4, ph: 4 });
     // coffered underside with lit pans
     for (let x = -w - 20; x <= w + 20.1; x += 5) b.box(x - 0.25, y - 1.3, -d, x + 0.25, y, d, M.SOFFIT, R(), { mask: 47, t: 0.1, b: 0 });
-    for (let z = -d; z <= d + 0.1; z += 5) b.box(-w - 20, y - 1.3, z - 0.25, w + 20, y, z + 0.25, M.SOFFIT, R(), { mask: 47, t: 0.1, b: 0 });
+    for (let z = -d; z <= d + 0.1; z += 5) b.box(-w - 20, y - 1.28, z - 0.25, w + 20, y, z + 0.25, M.SOFFIT, R(), { mask: 47, t: 0.1, b: 0 }); // not quite as deep as those they cross
     for (let k = -1; k <= 1; k++) for (let q = -1; q <= 1; q += 2) { b.box(k * 10 + 1.5, y - 0.3, q * 7.5 - 0.8, k * 10 + 3.5, y - 0.1, q * 7.5 + 0.8, M.LAMP, R.p(0.5) ? 0.2 : 0.5); if (k) b.light(k * 10 + 2.5, y - 2, q * 7.5, scale(o.red > 0.3 ? RED : WARM, 110), 26); }
   },
   oculus(b, R, i, cam, o) {
@@ -881,20 +885,22 @@ function options(R, id) {
   return { mat: R.pick([M.BOARD, M.BOARD, M.CAST, M.BOARDH]), fh: R.r(3.1, 3.7), red: rr, lights: true, green: { housing: 0.24, ministry: 0.1, monolith: 0.12, water: 0.26, garden: 0.36 }[id], acc: R.p(0.4) ? PAINT[R.pick([0, 0, 1, 2, 5, 6])] : 0, kind: R => { const r = R(); return r < glow ? -1 : r < glow + rr * 0.5 ? 1 : r < glow + rr * 0.5 + office ? 2 : r > bright ? 3 : 0; } };
 }
 
+// how high the buildings stand: 8 cm below the pavement, so that what they put out in front, 8 cm up, stands on it
+const foot = id => ({ water: 0.07, garden: 0.03 }[id] ?? 0.1);
 const pickAt = (i, s, id) => { const m = MIX[id]; return m[Math.floor(hash(i * 2 + (s > 0 ? 1 : 0), 41) * m.length)]; };
 
 export function buildChunk(b, i) {
   b.reset();
   const id = DISTRICTS[district(i)].id, R = rng(i * 7919 + 13), z0 = i * L, zc = z0 + L / 2, cr = crossing(i);
   const inside = hall(i), at = ground(b, R, i, inside ? 'hall' : id);
-  if (inside) { b.tone = 128; hallChunk(b, R, i, inside, at, { vol, opts: R => options(R, id) }); } else street(b, R, i, id, at, cr);
+  if (inside) { b.tone = 128; hallChunk(b, R, i, inside, at, { vol, opts: R => options(R, id), foot: foot(id) }); } else street(b, R, i, id, at, cr);
   const h = Math.atan(pathDX(zc)), n = [Math.cos(h), -Math.sin(h)], P = [pathX(zc), zc - z0];
   for (const s of [-1, 1]) {
     const Rs = rng(i * 104729 + (s > 0 ? 7 : 3)), o = options(Rs, id), yaw = Math.atan2(-s * n[0], -s * n[1]);
     let kind = pickAt(i, s, id); if (kind === pickAt(i - 1, s, id) && Rs.p(0.6)) kind = MIX[id][(MIX[id].indexOf(kind) + 3) % MIX[id].length];
     const W = Rs.r(42, 57), D = Rs.r(17, 26), back = (cr === 'portal' ? 17 : cr === 'oculus' ? 19.5 : 0) + (id === 'garden' ? Rs.r(0, 5) : id === 'monolith' ? Rs.r(1, 5) : Rs.r(id === 'water' ? 1.4 : 0, 6)) + (kind === 'pods' ? 2.5 : 0), off = HW + back;
     b.tone = Rs.i(20, 235);
-    b.push(P[0] + n[0] * s * off, id === 'water' ? 0.15 : 0.1, P[1] + n[1] * s * off, yaw);
+    b.push(P[0] + n[0] * s * off, foot(id), P[1] + n[1] * s * off, yaw);
     b.push(Rs.r(-2, 2), 0, 0, 0);
     if (!inside) { A[kind](b, Rs, W, D, { ...o, wide: back > 6 }); if (kind === 'cantilever' || kind === 'monolith' || kind === 'ziggurat') for (let k = 0; k < 3; k++) if (Rs.p(0.7)) { const x = (k - 1) * W / 3; bed(b, Rs, x - W * 0.13, 0.7, x + W * 0.13, 2.2, 0.06, 0.5, Rs.pick([['bush', 'fern', 'bush', 'grass'], ['flowers', 'bush', 'flowers', 'grass'], ['grass', 'grass', 'flowers']]), 1); if (kind !== 'ziggurat') plant(b, Rs, 'cherry', x, 0.5, 1.45, Rs.r(0.55, 0.75)); } }
     b.pop();

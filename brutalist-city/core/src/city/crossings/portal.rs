@@ -34,14 +34,14 @@ pub fn build(b: &mut Builder, rng: &mut Rng, middle: Middle, style: &Style) {
 fn underside(b: &mut Builder, rng: &mut Rng, y: f64) {
     b.block([-REACH, y, -HALF], [REACH, y + 0.1, HALF], M::Soffit, rng.unit(), paneled(BOTTOM, 4., 4.));
     let beam = Block { t: 0.1, b: Some(0.), ..only(HANGING) };
-    let low = y - 1.3;
     for k in 0..15 {
         let x = -REACH + f64::from(k) * 5.;
-        b.block([x - 0.25, low, -HALF], [x + 0.25, y, HALF], M::Soffit, rng.unit(), beam);
+        b.block([x - 0.25, y - 1.3, -HALF], [x + 0.25, y, HALF], M::Soffit, rng.unit(), beam);
     }
+    // not quite as deep as those they cross
     for k in 0..7 {
         let z = -HALF + f64::from(k) * 5.;
-        b.block([-REACH, low, z - 0.25], [REACH, y, z + 0.25], M::Soffit, rng.unit(), beam);
+        b.block([-REACH, y - 1.28, z - 0.25], [REACH, y, z + 0.25], M::Soffit, rng.unit(), beam);
     }
     for x in [-7.5, 2.5, 12.5] {
         for z in [-7.5, 7.5] {

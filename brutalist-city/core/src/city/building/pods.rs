@@ -89,7 +89,10 @@ fn recess(b: &mut Builder, rng: &mut Rng, wall: &Wall, field: [f64; 4], style: &
     let [left, right, floor, ceiling] = field;
     let h = ceiling - floor;
     let hole = Hole { head: Some(M::Soffit), dark: 0.3, seed: rng.unit(), ..HOLE };
-    let ([u0, u1, v0, v1], d) = b.hole(wall, field, 3., hole);
+    // where two of them meet at a corner, the floor and the ceiling of the one in front lie over those of the one at the
+    // side
+    let beyond = if wall.out.y > 0.5 { 0. } else { 0.04 };
+    let ([u0, u1, v0, v1], d) = b.hole(wall, [left, right, floor - beyond, ceiling + beyond], 3., hole);
     let split = v0 + h * 0.42;
     let sheltered = Wall { top: wall.y0 + ceiling, flags: flag::SHELTER, ..*wall };
     b.rect(&sheltered, [u0, u1, v0, split], d, M::Board, rng.unit(), Skin { a: [0.45, 0.4], ..SKIN });

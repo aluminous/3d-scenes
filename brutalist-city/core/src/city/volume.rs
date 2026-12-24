@@ -44,7 +44,8 @@ impl Volume {
         if self.parapet > 0. {
             self.build_parapet(b, rng.unit());
         } else {
-            b.block([x0, y1 - 0.1, z0], [x1, y1, z1], M::Cast, rng.unit(), paneled(TOP, 5., 5.));
+            // a little lower than the floors of what stands on it
+            b.block([x0, y1 - 0.16, z0], [x1, y1 - 0.06, z1], M::Cast, rng.unit(), paneled(TOP, 5., 5.));
         }
         match self.soffit {
             Soffit::None => {}
@@ -156,7 +157,8 @@ fn roof_garden(b: &mut Builder, rng: &mut Rng, [x0, x1]: [f64; 2], y: f64, [z0, 
     for k in 0..shrubs {
         let kind = rng.pick(&HEDGE);
         let size = rng.range(0.8, 1.2);
-        plant(b, rng, kind, [left + 0.8 + f64::from(k) * 1.6, y + 0.3, front - 0.5], size);
+        let x = (left + 0.8 + f64::from(k) * 1.6).min(x1 - 1.);
+        plant(b, rng, kind, [x, y + 0.3, front - 0.5], size);
     }
     if rng.chance(0.6) {
         for (z, shade) in [(z1 - 2., false), (z1 - 4.4, true)] {

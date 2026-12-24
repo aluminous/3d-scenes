@@ -138,7 +138,8 @@ impl Garden<'_> {
     /// Slabs between two low edges.
     fn path(&self, b: &mut Builder) {
         const PIECES: i32 = 24;
-        const Y: f64 = 0.1;
+        // a little lower than the pavement, which it runs into where it swings out far
+        const Y: f64 = 0.09;
         for j in 0..PIECES {
             let z = [j, j + 1].map(|j| self.site.z0 + f64::from(j) / f64::from(PIECES) * L);
             let middle = z.map(garden_path);

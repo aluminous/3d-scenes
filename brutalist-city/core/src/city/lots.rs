@@ -3,7 +3,7 @@
 use super::building::{Building, Lot};
 use super::facade::Facade::{self, Blind, Fins, Hidden, Ribbon, Ribs, Slots};
 use super::planting::{bed, plant};
-use super::site::heading;
+use super::site::{foot, heading};
 use super::skyline::Tower;
 use super::style::Style;
 use super::volume::{Soffit, Volume};
@@ -43,9 +43,8 @@ impl Row {
         b.tone = rng.int(20, 235);
 
         let front = self.middle + self.out * (HW + back);
-        let y = if district == District::Water { 0.15 } else { 0.1 };
         let yaw = (-self.out.x).atan2(-self.out.y);
-        b.push(front.x, y, front.y, yaw);
+        b.push(front.x, foot(district), front.y, yaw);
         b.push(rng.range(-2., 2.), 0., 0., 0.);
         // a hall fills the front lots itself
         if hall(self.i) == 0 {

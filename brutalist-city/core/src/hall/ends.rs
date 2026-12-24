@@ -1,9 +1,10 @@
 //! The two ends of a hall, from the inside and from the outside, and what stands beside it.
 
-use super::{DROP, EDGE, FLOOR, GLASS, Hall, LENGTH, LEVEL, PARAPET, RIM, SLAB, WALL, handrail};
+use super::{DROP, EDGE, FLOOR, GLASS, Hall, LENGTH, LEVEL, PARAPET, SLAB, WALL, handrail};
 use crate::builder::{Builder, Face, M};
 use crate::city::facade::Facade::{self, Blind, Coffer, Fins, Hidden, Loggia, Punched, Ribs, Shops};
-use crate::city::shapes::{ALL, STANDING, on_side, paneled};
+use crate::city::shapes::{ALL, LEFT, RIGHT, STANDING, on_side, paneled};
+use crate::city::site::foot;
 use crate::city::style::Style;
 use crate::city::volume::{Soffit, Volume};
 use crate::kinds::Kind;
@@ -13,6 +14,9 @@ use std::f64::consts::FRAC_PI_2;
 
 /// The head of the doorway.
 const HEAD: f64 = 12.35;
+/// How far from the middle the part over the doorway ends, and the piers beside it.
+const OUTER: f64 = WALL + 0.4;
+const PIER: f64 = OUTER + 0.8;
 
 /// Which end of the hall this half has.
 struct End {
@@ -52,13 +56,15 @@ pub fn end_wall(b: &mut Builder, rng: &mut Rng, hall: &Hall) {
     b.pop();
 }
 
-/// The galleries close with a parapet across, and plants hang over it.
+/// The galleries close with a parapet across, and plants hang over it. It is a little larger than those along the hall,
+/// which run into it.
 fn end_of_gallery(b: &mut Builder, rng: &mut Rng, side: f64, story: usize, out: f64) {
-    let (edge, y) = (EDGE[story], LEVEL[story]);
-    let (hem, top) = (y - SLAB - DROP, y + PARAPET);
+    const MORE: f64 = 0.02;
+    let (edge, y) = (EDGE[story] - MORE, LEVEL[story]);
+    let (hem, top) = (y - SLAB - DROP - MORE, y + PARAPET + MORE);
     let [x0, x1] = on_side(side, [edge, WALL]);
     let seed = 0.37 + story as f64 * 0.1;
-    b.block([x0, hem, -0.15], [x1, top, 0.15], M::Board, seed, paneled(ALL, 4.5, RIM));
+    b.block([x0, hem, -0.15], [x1, top, 0.15], M::Board, seed, paneled(ALL, 4.5, top - hem));
     handrail(b, v3(x0, top, 0.), v3(x1, top, 0.));
     for j in 0..3 {
         if rng.chance(0.7) {
@@ -86,19 +92,18 @@ fn over_door(b: &mut Builder) {
 
 /// The front of the building: the part over the doorway, its two piers, a wing on each side, the name.
 pub fn front(b: &mut Builder, rng: &mut Rng, hall: &Hall) {
-    const OUTER: f64 = WALL + 0.4;
     b.tone = rng.int(20, 235);
     let end = End::of(hall);
     hall.stand(b, [0., 0., end.z], end.turn());
-    let style = Style::new(rng, district(hall.site.i));
+    let district = district(hall.site.i);
+    let style = Style::new(rng, district);
     threshold(b);
     let facade = rng.pick(&[Coffer, Fins]);
     let over = Volume::new([-OUTER, OUTER], [HEAD, 27.], [-5.2, 1.4], [facade, Blind, Hidden, Blind]);
     Volume { soffit: Soffit::Front(6.), roof: true, ..over }.build(b, rng, &Style { mat: M::Board, ..style });
     for side in [1., -1.] {
-        let [x0, x1] = on_side(side, [WALL, OUTER + 0.8]);
-        b.block([x0, 0., -5.], [x1, 12.4, 2.2], M::Board, rng.unit(), paneled(STANDING, 2.4, 4.2));
-        wing(b, rng, side, &style);
+        pier(b, rng, side);
+        wing(b, rng, side, &style, foot(district));
     }
     name(b, rng);
     b.pop();
@@ -112,14 +117,23 @@ fn threshold(b: &mut Builder) {
     }
 }
 
+/// Beside the doorway. It reaches a little way into the building, where the wall of the hall stands in front of it.
+fn pier(b: &mut Builder, rng: &mut Rng, side: f64) {
+    let [x0, x1] = on_side(side, [WALL, PIER]);
+    let inner = if side > 0. { LEFT } else { RIGHT };
+    let seed = rng.unit();
+    for (z, faces) in [(-5., STANDING & !inner), (0., inner)] {
+        b.block([x0, 0., z], [x1, 12.4, 2.2], M::Board, seed, paneled(faces, 2.4, 4.2));
+    }
+}
+
 /// Shops, and a few stories over them.
-fn wing(b: &mut Builder, rng: &mut Rng, side: f64, style: &Style) {
+fn wing(b: &mut Builder, rng: &mut Rng, side: f64, style: &Style, foot: f64) {
     const SHOPS: f64 = 4.6;
-    let near = WALL + 0.4 + 0.8;
-    let x = if side > 0. { [near, near + 25.2] } else { [-near - 25.2, -near] };
+    let x = if side > 0. { [PIER, PIER + 25.2] } else { [-PIER - 25.2, -PIER] };
     let h = rng.range(18., 34.);
     let round_corner = |on: f64| if side == on { Shops } else { Hidden };
-    let shops = Volume::new(x, [0., SHOPS], [-18., -0.6], [Shops, round_corner(1.), Hidden, round_corner(-1.)]);
+    let shops = Volume::new(x, [foot, SHOPS], [-18., -0.6], [Shops, round_corner(1.), Hidden, round_corner(-1.)]);
     Volume { parapet: 0., ..shops }.build(b, rng, &Style { story: SHOPS, ..*style });
     let facade: Facade = rng.pick(&[Loggia, Coffer, Punched]);
     let rest = Volume::new(x, [SHOPS, h], [-18., 0.6], [facade, Punched, Blind, Punched]);

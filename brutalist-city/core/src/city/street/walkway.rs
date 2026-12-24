@@ -52,11 +52,13 @@ impl Street<'_> {
 /// One piece of it. x points to the left of the avenue.
 fn piece(b: &mut Builder, rng: &mut Rng, side: f64, k: i32, length: f64) {
     let half = length / 2.;
+    // the pieces overlap. Every other one is a little thinner, so that only one of them shows there
+    let less = f64::from(k % 2) * 0.015;
     let deck = Block { top: Some(M::Pave), bottom: Some(M::Soffit), ..only(ALONG) };
-    b.block([-HALF, UNDERSIDE, -half], [HALF, FLOOR, half], M::BoardH, 0.3, deck);
+    b.block([less - HALF, UNDERSIDE + less, -half], [HALF - less, FLOOR - less, half], M::BoardH, 0.3, deck);
     for edge in [-1., 1.] {
-        let [x0, x1] = on_side(edge, [HALF - 0.25, HALF]);
-        b.block([x0, FLOOR, -half], [x1, PARAPET, half], M::Board, rng.unit(), only(ALONG));
+        let [x0, x1] = on_side(edge, [HALF - 0.25 + less, HALF - less]);
+        b.block([x0, FLOOR - less, -half], [x1, PARAPET - less, half], M::Board, rng.unit(), only(ALONG));
         // something hangs over the edge towards the avenue
         if edge != side {
             for z in [-2.5, 0., 2.5] {
@@ -84,9 +86,10 @@ fn piece(b: &mut Builder, rng: &mut Rng, side: f64, k: i32, length: f64) {
     }
 }
 
-/// A wall from the ground up closes the walkway where it begins or ends.
+/// A wall from the ground up closes the walkway where it begins or ends. It stands out a little on all sides.
 fn end_wall(b: &mut Builder, rng: &mut Rng, z: f64) {
-    b.block([-HALF, 0., z - 0.4], [HALF, PARAPET, z + 0.4], M::Board, rng.unit(), BLOCK);
+    let half = HALF + 0.02;
+    b.block([-half, 0., z - 0.4], [half, PARAPET + 0.02, z + 0.4], M::Board, rng.unit(), BLOCK);
 }
 
 fn walkers(b: &mut Builder, rng: &mut Rng, site: &Site, side: f64) {

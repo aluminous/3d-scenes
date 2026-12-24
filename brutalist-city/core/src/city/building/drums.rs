@@ -24,8 +24,10 @@ pub fn build(b: &mut Builder, rng: &mut Rng, lot: Lot, style: &Style) {
         let z = -r - rng.range(2., 6.);
         let floors = rng.int(9, 19);
         let petals = rng.chance(0.6);
-        let drum = Drum { which: i, x: x[0] + (f64::from(i) + 0.5) * w, z, r, floors, petals, seed: rng.unit() };
-        drum.build(b, rng, style);
+        // the balconies of neighbors overlap, so they are not quite level
+        let base = BASE + f64::from(i % 2) * 0.02;
+        let x = x[0] + (f64::from(i) + 0.5) * w;
+        Drum { which: i, x, z, base, r, floors, petals, seed: rng.unit() }.build(b, rng, style);
     }
 }
 
@@ -33,6 +35,8 @@ struct Drum {
     which: i32,
     x: f64,
     z: f64,
+    /// Where the lowest floor begins.
+    base: f64,
     r: f64,
     floors: i32,
     /// Whether the balconies are shaped like petals.
@@ -47,7 +51,7 @@ impl Drum {
         let shrink = |v: f64, middle: f64| middle + (v - middle) * 0.965;
         let inner: Vec<Corner> = edge.iter().map(|c| corner(shrink(c.at.x, self.x), shrink(c.at.y, self.z))).collect();
         for j in 0..self.floors {
-            let y = BASE + f64::from(j) * FLOOR;
+            let y = self.base + f64::from(j) * FLOOR;
             self.windows(b, rng, &wall, y, j, style);
             self.balcony(b, &edge, &inner, y, self.seed + f64::from(j) * 0.13);
         }
@@ -108,7 +112,7 @@ impl Drum {
     /// A blind ring closes the tower, and a smaller drum with the machines stands on it.
     fn top(&self, b: &mut Builder) {
         let (x, z, seed) = (self.x, self.z, self.seed);
-        let foot = BASE + f64::from(self.floors) * FLOOR;
+        let foot = self.base + f64::from(self.floors) * FLOOR;
         let roof = foot + 2.2;
         let round = Loft { round: true, ..LOFT };
         let crown = circle(x, z, self.r + 0.6, FACES);

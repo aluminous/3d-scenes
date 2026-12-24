@@ -13,6 +13,8 @@ use crate::kinds::{Kind, Plant};
 use crate::math::{Rng, round, v2};
 
 const FLOOR: f64 = 3.5;
+/// The height of the parapet round the ground floor of those that recede.
+const PARAPET: f64 = 1.;
 
 /// What both kinds have in common.
 struct Steps {
@@ -57,10 +59,12 @@ impl Steps {
             let y = self.base + f64::from(j) * FLOOR;
             let front = -f64::from(self.floors - 1 - j) * self.step;
             self.floor(b, rng, lot, y, front, style);
-            let under = paneled(BOTTOM, self.w, self.step);
-            b.block([x0, y, front - self.step], [x1, y + 0.1, front], M::Soffit, rng.unit(), under);
+            let seed = rng.unit();
             if j == 0 {
                 soffit(b, rng, self.x, y, [back(lot, front), front]);
+            } else {
+                let under = paneled(BOTTOM, self.w, self.step);
+                b.block([x0, y, front - self.step], [x1, y + 0.1, front], M::Soffit, seed, under);
             }
         }
         self.roof(b, rng, lot, 0., style);
@@ -68,7 +72,7 @@ impl Steps {
 
     fn receding(&self, b: &mut Builder, rng: &mut Rng, lot: Lot, style: &Style) {
         let ground = Volume::new(self.x, [0., self.base], [-lot.d, 0.], [Shops, Blind, Hidden, Blind]);
-        Volume { parapet: 1., ..ground }.build(b, rng, &Style { story: 1.5, ..*style });
+        Volume { parapet: PARAPET, ..ground }.build(b, rng, &Style { story: 1.5, ..*style });
         for j in 0..self.floors {
             let y = self.base + f64::from(j) * FLOOR;
             let front = -f64::from(j + 1) * self.step;
@@ -79,7 +83,7 @@ impl Steps {
         self.roof(b, rng, lot, -depth - self.step, style);
         // cross walls carry the slope down to the ground
         for x in self.every(3, 0.3) {
-            let fin = Fin { x, half: 0.3, y: [self.base, self.top()], z: [0.4, 0.4 - depth], depth: 1.4 };
+            let fin = Fin { x, half: 0.28, y: [self.base, self.top() - 0.02], z: [0.4, 0.4 - depth], depth: 1.4 };
             leaning_fin(b, rng, fin);
         }
     }
@@ -99,11 +103,13 @@ impl Steps {
         let ([x0, x1], back) = (self.x, back(lot, front));
         let top = y + FLOOR;
         let (facade, flags) = if self.leans { (Ribbon, flag::SHELTER) } else { (Loggia, 0) };
+        // the parapet round the ground floor covers the first meter
+        let foot = if self.leans || y > self.base { 0. } else { PARAPET };
         let wall = Wall { flags, ..Wall::new(v2(x0, front), v2(x1, front), y, top, top + 1.) };
         facade.fill(b, rng, &wall, &Style { story: FLOOR, bay: Some(self.w), green: 0.16, ..*style });
         for (from, to) in [(v2(x1, front), v2(x1, back)), (v2(x0, back), v2(x0, front))] {
             let side = Wall::new(from, to, y, top, top);
-            b.rect(&side, [0., side.len, 0., FLOOR], 0., M::Board, rng.unit(), panels(4., FLOOR));
+            b.rect(&side, [0., side.len, foot, FLOOR], 0., M::Board, rng.unit(), panels(4., FLOOR));
         }
     }
 
@@ -114,7 +120,7 @@ impl Steps {
         let next = front - self.step;
         b.block([x0, y - 0.2, next - 0.2], [x1, y, front], M::Pave, rng.unit(), paneled(TOP, 3., 3.));
         let planter = Block { panel: Some([w, 1.1]), ..BLOCK };
-        b.block([x0, y - 0.2, front - 0.9], [x1, y + 0.9, front + 0.25], M::BoardH, rng.unit(), planter);
+        b.block([x0 + 0.04, y - 0.2, front - 0.9], [x1 - 0.04, y + 0.9, front + 0.25], M::BoardH, rng.unit(), planter);
         for i in 0..self.bays {
             if !rng.chance(0.72) {
                 continue;

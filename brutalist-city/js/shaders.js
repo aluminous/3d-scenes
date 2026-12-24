@@ -239,9 +239,9 @@ vec3 dec(vec3 y){vec3 c=vec3(y.x+y.y-y.z,y.x+y.z,y.x-y.y-y.z);return c/max(1e-4,
 vec3 hist(vec2 u){vec2 r=uRes,s=u*r,c=floor(s-.5)+.5,f=s-c;vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w12=w1+w2,o=w2/w12;vec2 a=(c-1.)/r,b=(c+o)/r,d=(c+2.)/r;
  vec4 x=vec4(textureLod(uHist,vec2(b.x,a.y),0.).rgb,1.)*w12.x*w0.y+vec4(textureLod(uHist,vec2(a.x,b.y),0.).rgb,1.)*w0.x*w12.y+vec4(textureLod(uHist,b,0.).rgb,1.)*w12.x*w12.y+vec4(textureLod(uHist,vec2(d.x,b.y),0.).rgb,1.)*w3.x*w12.y+vec4(textureLod(uHist,vec2(b.x,d.y),0.).rgb,1.)*w12.x*w3.y;return max(x.rgb/x.a,vec3(0));}
 void main(){ivec2 c=ivec2(gl_FragCoord.xy),mx=ivec2(uRes)-1;vec3 m=vec3(0),m2=vec3(0),cur=vec3(0);float cw=0.,md=1.;ivec2 mo=ivec2(0);
- for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ivec2 q=clamp(c+ivec2(x,y),ivec2(0),mx);vec3 s=enc(min(texelFetch(uC,q,0).rgb,vec3(400.)));m+=s;m2+=s*s;vec2 e=vec2(x,y)-uJit;float w=exp(-dot(e,e)*2.2);cur+=s*w;cw+=w;float d=texelFetch(uDepth,q,0).r;if(d<md){md=d;mo=ivec2(x,y);}}
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ivec2 q=clamp(c+ivec2(x,y),ivec2(0),mx);vec3 s=enc(min(texelFetch(uC,q,0).rgb,vec3(400.)));m+=s;m2+=s*s;vec2 e=vec2(x,y)+uJit;float w=exp(-dot(e,e)*2.2);cur+=s*w;cw+=w;float d=texelFetch(uDepth,q,0).r;if(d<md){md=d;mo=ivec2(x,y);}}
  cur/=cw;m/=9.;m2=sqrt(max(m2/9.-m*m,0.));
- vec2 t=(vec2(c+mo)+.5)/uRes;vec4 pc=uPrevVP*vec4(md>=1.?normalize(relAt(t,1.))*1e5:relAt(t,md)+uCamD,1);vec2 pu=pc.xy/pc.w*.5+.5-vec2(mo)/uRes,mv=texelFetch(uVel,clamp(c+mo,ivec2(0),mx),0).rg;if(dot(mv,mv)>0.){pu=vT-mv;pc.w=1.;}
+ vec2 t=(vec2(c+mo)+.5)/uRes;vec4 pc=uPrevVP*vec4(md>=1.?normalize(relAt(t,1.))*1e5:relAt(t,md)+uCamD,1);vec2 pu=pc.xy/pc.w*.5+.5-(vec2(mo)+uJit)/uRes,mv=texelFetch(uVel,clamp(c+mo,ivec2(0),mx),0).rg;if(dot(mv,mv)>0.){pu=vT-mv;pc.w=1.;}
  if(uReset>.5||any(lessThan(pu,vec2(0)))||any(greaterThan(pu,vec2(1)))||pc.w<0.){o=vec4(dec(cur),1);return;}
  vec3 h=enc(hist(pu));vec3 lo=m-m2*1.35,hi=m+m2*1.35;vec3 ce=(lo+hi)*.5,ex=(hi-lo)*.5+1e-4,v=h-ce;float k=max(max(abs(v.x/ex.x),abs(v.y/ex.y)),abs(v.z/ex.z));if(k>1.)h=ce+v/k;
  float vel=length((pu-vT)*uRes);float a=mix(.065,.13,sat(vel/30.));o=vec4(dec(mix(h,cur,a)),1);}`;

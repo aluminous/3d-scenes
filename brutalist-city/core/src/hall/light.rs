@@ -8,15 +8,18 @@ use crate::math::{Vec2, Vec3, round, sat, v2};
 use crate::path::{path_dx, path_x};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::LazyLock;
+
+/// The same for all halls.
+static SECTION: LazyLock<Section> = LazyLock::new(Section::solve);
 
 pub fn bake(hall: Hall) -> Bake {
-    let light = Indoors { hall, section: Section::solve(), known: RefCell::default() };
+    let light = Indoors { hall, known: RefCell::default() };
     Box::new(move |at, facing, thing| light.at(at, facing, thing))
 }
 
 struct Indoors {
     hall: Hall,
-    section: Section,
     /// What has been worked out so far.
     known: RefCell<HashMap<Spot, Light>>,
 }
@@ -42,9 +45,9 @@ impl Spot {
         Self { at: [o, y], facing: grid(facing, 20.), thing }
     }
 
-    fn light(self, section: &Section) -> Light {
+    fn light(self) -> Light {
         let vector = |[x, y]: [i16; 2], steps: f64| v2(f64::from(x) / steps, f64::from(y) / steps);
-        section.at(vector(self.at, 100.), vector(self.facing, 20.), self.thing)
+        SECTION.at(vector(self.at, 100.), vector(self.facing, 20.), self.thing)
     }
 }
 
@@ -65,7 +68,7 @@ impl Indoors {
 
     fn in_section(&self, at: Vec2, facing: Vec2, thing: bool) -> Light {
         let spot = Spot::new(at, facing, thing);
-        *self.known.borrow_mut().entry(spot).or_insert_with(|| spot.light(&self.section))
+        *self.known.borrow_mut().entry(spot).or_insert_with(|| spot.light())
     }
 }
 

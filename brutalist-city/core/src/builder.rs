@@ -77,7 +77,8 @@ pub mod pane {
 }
 
 /// The sign over a shop suits its shelves, which the shader fills by the seed of the glass: books and paper, bottles, pots,
-/// cloth; the last row is for cafes. The numbers are places in the list of words in signs.rs. `kind` is the kind of glass.
+/// cloth; the last row is for cafes. The numbers count the shop names that tools/lettering.mjs draws. `kind` is the kind of
+/// glass.
 pub fn trade(kind: i32, seed: f64, r: i32) -> u8 {
     const TRADES: [&[u8]; 5] =
         [&[1, 3, 14, 22, 29, 30], &[8, 11, 17, 26], &[4, 7, 13, 16, 19, 24], &[9, 20, 25], &[0, 2, 15, 18, 27]];

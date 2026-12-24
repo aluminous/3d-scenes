@@ -114,6 +114,9 @@ const UNDER: [f64; 4] = [0.6, 0.6, 0.9, 0.9];
 
 /// A bar that stands out from a wall, from `back` to `front` meters in front of it. `ends` says whether one gets to see
 /// its upper and lower end.
+///
+/// If it reaches into the wall and has ends, those and its sides lie a little inside the edges of its front: a side wall, a
+/// roof or a ceiling may be level with those edges.
 pub fn pier(
     b: &mut Builder,
     wall: &Wall,
@@ -128,20 +131,22 @@ pub fn pier(
     let low = ends && h < 4.;
     let [e0, e1] = if low { [(-h / 7.).exp(), 1.] } else { [wall.exposure(v0), wall.exposure(v1)] };
     let side = |seed| Face::sized(depth, h, mat, seed).e([e0, e0, e1, e1]);
+    let inset = if ends && back < 0. { 0.02 } else { 0. };
+    let (left, right) = (u0 + inset, u1 - inset);
     b.on(wall, if low { flag::SILL } else { 0 });
     b.quad(upright(wall, [u0, u1, v0, v1], front), Face::sized(w, h, mat, seed).e([e0, e0, e1, e1]));
     b.quad(
-        [wall.at(u0, v0, back), wall.at(u0, v0, front), wall.at(u0, v1, front), wall.at(u0, v1, back)],
+        [wall.at(left, v0, back), wall.at(left, v0, front), wall.at(left, v1, front), wall.at(left, v1, back)],
         side(seed + 0.2).a([0.5, 1., 1., 0.5]),
     );
     b.quad(
-        [wall.at(u1, v0, front), wall.at(u1, v0, back), wall.at(u1, v1, back), wall.at(u1, v1, front)],
+        [wall.at(right, v0, front), wall.at(right, v0, back), wall.at(right, v1, back), wall.at(right, v1, front)],
         side(seed + 0.4).a([1., 0.5, 0.5, 1.]),
     );
     if ends {
         let end = Face::sized(w, depth, mat, seed);
-        b.quad(topside(wall, [u0, u1], v1, [back, front]), end.e([1., 0., 0., 1.]));
-        b.quad(underside(wall, [u0, u1], v0, [back, front]), end.a(UNDER));
+        b.quad(topside(wall, [u0, u1], v1 - inset, [back, front]), end.e([1., 0., 0., 1.]));
+        b.quad(underside(wall, [u0, u1], v0 + inset, [back, front]), end.a(UNDER));
     }
     b.off();
 }

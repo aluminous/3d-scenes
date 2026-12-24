@@ -1,6 +1,6 @@
 //! Facades with depth: fins, sun-breakers, balconies, ribs.
 
-use super::{Grid, Style, UNDER, facing, panels, parts, pier, topside, underside};
+use super::{Grid, Style, UNDER, facing, panels, parts, pier, topside};
 use crate::builder::{Builder, Face, HOLE, Hole, M, SKIN, Skin, Wall, flag};
 use crate::city::planting::ledge;
 use crate::math::{Rng, v2};
@@ -16,24 +16,30 @@ pub fn fins(b: &mut Builder, rng: &mut Rng, wall: &Wall, style: &Style) {
     let front = if rng.chance(0.5) { 0.5 } else { 0. };
     // the parapets stand a little in front of the glass
     let shelf = [-depth, -depth + 0.3];
-    let full = [0., wall.len];
     for j in 0..floors {
         let v = f64::from(j) * h;
         let glass = [v + parapet, v + h];
         let skin = Skin { a: [0.55, 0.6], flags: Some(flag::SILL), ..panels(w * f64::from(SPAN), parapet) };
         b.rect(wall, [0., wall.len, v, glass[0]], shelf[1], M::BoardH, rng.unit(), skin);
         let sill = Face::sized(wall.len, 0.3, M::Cast, 0.2).e([0.6, 0., 0., 0.6]);
-        b.quad(topside(wall, full, glass[0], shelf), sill);
+        b.quad(topside(wall, [0., wall.len], glass[0], shelf), sill);
         for i in (0..bays).step_by(SPAN as usize) {
             let (u0, u1) = (f64::from(i) * w, f64::from(bays.min(i + SPAN)) * w);
             let kind = style.window_or_red(rng);
             b.glass(wall, [u0, u1, glass[0], glass[1]], -depth, rng.unit(), kind);
         }
     }
-    // from below one sees the undersides of the parapets, and of whatever closes the recess at the top
+    // from below one sees the undersides of the parapets, and of whatever closes the recess at the top. They fall a little
+    // towards the glass: two that meet at a corner cut each other off
     let mut below = |v: f64, front: f64| {
-        let face = Face::sized(wall.len, front + depth, M::Cast, 0.2).a(UNDER);
-        b.quad(underside(wall, full, v, [-depth, front]), face);
+        let low = v - 0.01;
+        let strip = [
+            wall.at(0., low, -depth),
+            wall.at(wall.len, low, -depth),
+            wall.at(wall.len, v, front),
+            wall.at(0., v, front),
+        ];
+        b.quad(strip, Face::sized(wall.len, front + depth, M::Cast, 0.2).a(UNDER));
     };
     for j in 1..floors {
         below(f64::from(j) * h, shelf[1]);
