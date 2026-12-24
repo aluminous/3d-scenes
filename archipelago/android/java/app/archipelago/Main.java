@@ -47,11 +47,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         root = new FrameLayout(this);
         setContentView(root);
         panel = panel();
-        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels, dp(480)), -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        root.addView(panel, at);
+        root.addView(panel, place());
         root.setOnApplyWindowInsetsListener((v, in) -> {
             android.graphics.Insets s = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            panel.setPadding(dp(20), dp(18), dp(20), dp(14) + s.bottom);
+            ((ScrollView) panel).getChildAt(0).setPadding(dp(20), dp(18), dp(20), dp(14) + s.bottom);
             return in;
         });
         String crash = read(Stage.crashFile(this));
@@ -60,6 +59,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
             message("The scene stopped last time", crash, null);
         }
     }
+    /** The panel lies along the bottom, no wider than reads well. */
+    private FrameLayout.LayoutParams place() { return new FrameLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels, dp(480)), -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL); }
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); panel.setLayoutParams(place()); }
     private void start() {
         stage = new Stage(this);
         view = new SurfaceView(this);
@@ -114,7 +116,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, dp(52));
         wide.topMargin = dp(12);
         p.addView(button("Set as wallpaper", true, v -> use()), wide);
-        return p;
+        ScrollView all = new ScrollView(this);
+        all.addView(p);
+        return all;
     }
     private LinearLayout row(LinearLayout p, String label) {
         LinearLayout row = new LinearLayout(this);

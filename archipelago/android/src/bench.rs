@@ -14,13 +14,11 @@ pub async fn run(file: &str, n: usize) -> Result<String, String> {
     let (adapter, gpu, lost) = open(&instance).await?;
     let info = adapter.get_info();
     let mut scene = Scene::new(gpu, State { hour: 15.8, ..Default::default() }, 1, TextureFormat::Rgba8Unorm, 5).await;
-    let mut target = None;
-    let mut fit = |scene: &mut Scene, level: usize| {
+    let fit = |scene: &mut Scene, level: usize| {
         scene.set_level(level);
         let [w, h] = scene.resize(411.0, 838.0, 2.625);
-        target = Some(scene.gpu.device.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
-            format: TextureFormat::Rgba8Unorm, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None }));
-        target.clone().unwrap()
+        scene.gpu.device.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None })
     };
     let mut tex = fit(&mut scene, 1);
     scene.gpu.wait().await;

@@ -26,7 +26,7 @@ unsafe fn player<'a>(p: jlong) -> &'a Player { &*(p as *const Player) }
 #[no_mangle]
 unsafe extern "system" fn Java_app_archipelago_Native_close(_: JNIEnv, _: JClass, p: jlong) { drop(Box::from_raw(p as *mut Player)); }
 
-/// Hands over the window, or takes it away when `surface` is null. Returns once the old one is no longer in use.
+/// Hands over the window, or takes it away when `surface` is null: then it returns once the window is no longer in use.
 #[no_mangle]
 unsafe extern "system" fn Java_app_archipelago_Native_surface(env: JNIEnv, _: JClass, p: jlong, surface: JObject, w: jint, h: jint, density: jfloat) {
     let window = (!surface.is_null()).then(|| Window::new(env.get_raw() as _, surface.as_raw() as _, w as f64, h as f64, density as f64)).flatten();
@@ -38,8 +38,8 @@ unsafe extern "system" fn Java_app_archipelago_Native_show(_: JNIEnv, _: JClass,
 
 /// `day`: seconds a whole day takes, or 0 to follow the clock.
 #[no_mangle]
-unsafe extern "system" fn Java_app_archipelago_Native_look(_: JNIEnv, _: JClass, p: jlong, detail: jint, fps: jint, squalls: jint, cover: jfloat, day: jint, seed: jint) {
-    player(p).look(Look { detail: detail.clamp(0, 3) as usize, fps: fps.max(1) as f64, squalls: squalls.clamp(0, 2) as usize, cover: cover as f64, day: day as f64, seed: seed.max(1) as u32 });
+unsafe extern "system" fn Java_app_archipelago_Native_look(_: JNIEnv, _: JClass, p: jlong, detail: jint, fps: jint, squalls: jint, cover: jfloat, day: jint, seed: jint, hour: jfloat) {
+    player(p).look(Look { detail: detail.clamp(0, 3) as usize, fps: fps.max(1) as f64, squalls: squalls.clamp(0, 2) as usize, cover: cover as f64, day: day as f64, seed: seed.max(1) as u32 }, hour as f64);
 }
 
 #[no_mangle]

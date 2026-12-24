@@ -10,7 +10,7 @@ final class Native {
     static native void close(long player);
     static native void surface(long player, Surface surface, int width, int height, float density);
     static native void show(long player, int visible, float hour);
-    static native void look(long player, int detail, int fps, int squalls, float cover, int day, int seed);
+    static native void look(long player, int detail, int fps, int squalls, float cover, int day, int seed, float hour);
     static native void turn(long player, float yaw);
     static native String bench(String pictureFile, int framesAtOnce);
 }

@@ -3,11 +3,13 @@
 # Needs ANDROID_HOME (platform 36, build-tools 36, one NDK), a JDK and the matching Rust target.
 set -e
 cd "$(dirname "$0")"; . ./env.sh
-ABI=${1:-arm64-v8a}; PROFILE=${2:-release}; [ $ABI = x86_64 ] && T=x86_64-linux-android || T=aarch64-linux-android
+ABI=${1:-arm64-v8a}; PROFILE=${2:-release}
+case $ABI in arm64-v8a) T=aarch64-linux-android;; x86_64) T=x86_64-linux-android;; *) echo "no such kind of phone: $ABI"; exit 1;; esac
+export CARGO_TARGET_DIR=$(realpath -m "${CARGO_TARGET_DIR:-../target}")
 BT="$ANDROID_HOME/build-tools/36.0.0"; JAR="$ANDROID_HOME/platforms/android-36/android.jar"; O=out/$ABI
 rm -rf "$O"; mkdir -p "$O"/{res,classes,dex,apk/lib/$ABI}
 (cd .. && cargo build -q --profile $PROFILE -p archipelago-android --target $T)
-cp "${CARGO_TARGET_DIR:-../target}/$T/$PROFILE/libarchipelago_android.so" "$O/apk/lib/$ABI/"
+cp "$CARGO_TARGET_DIR/$T/$PROFILE/libarchipelago_android.so" "$O/apk/lib/$ABI/"
 "$BT/aapt2" compile --dir res -o "$O/res.zip"
 "$BT/aapt2" link -o "$O/base.apk" -I "$JAR" --manifest AndroidManifest.xml --java "$O/gen" --min-sdk-version 30 --target-sdk-version 36 --version-code "$(cat version)" --version-name "0.$(cat version)" "$O/res.zip"
 javac -nowarn -encoding UTF-8 --release 17 -cp "$JAR" -d "$O/classes" $(find java "$O/gen" -name '*.java')
