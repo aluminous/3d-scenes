@@ -121,7 +121,7 @@ fn marble(gpu: &Gpu) -> TextureView {
     let mut encoder = gpu.encoder("marble");
     {
         let mut pass = gpu.work(&mut encoder, "marble");
-        pass.set_pipeline(&gpu.compute("marble", shaders::MARBLE, &[&layout]));
+        pass.set_pipeline(&gpu.compute("marble", shaders::MARBLE, &[&layout], &[]));
         pass.set_bind_group(0, &bound, &[]);
         pass.dispatch_workgroups(N / 4, N / 4, N / 4);
     }

@@ -8,6 +8,8 @@ use bytemuck::{Pod, Zeroable};
 /// The most flat sides a rock can have, and the blocks it has cracked into. The shaders have the same.
 pub const SIDES: usize = 26;
 const BLOCKS: usize = 7;
+/// How far flakes stand out at most, in mean radii (`rise` in `stone.wgsl`).
+const PROUD: f64 = 0.1;
 /// How many loose stones there are, each lying about in many poses.
 pub const LOOSE: usize = 8;
 
@@ -81,9 +83,10 @@ impl Stone {
     pub fn new(sides: &[[f64; 4]], grain: &Grain, seed: i64) -> Self {
         let mut rng = Rng::new(seed * 977 + 5);
         let sides: Vec<_> = sides.iter().take(SIDES).map(|p| side([p[0], p[1], p[2]], p[3])).collect();
-        let radii: Vec<f64> = directions(60).map(|d| surface(&sides, d)).collect();
-        let mean = radii.iter().sum::<f64>() / 60.;
-        let reach = radii.iter().fold(0f64, |a, &r| a.max(r)) * 1.12;
+        let mean = directions(60).map(|d| surface(&sides, d)).sum::<f64>() / 60.;
+        let most = directions(500).map(|d| surface(&sides, d)).fold(0., f64::max);
+        // a corner may lie between those directions
+        let reach = most * 1.12 + PROUD * mean;
         let l = norm(grain.along);
         let t = norm(sub(grain.across, mul(l, dot(l, grain.across))));
         let w = cross(l, t);
@@ -192,8 +195,8 @@ pub struct Rock {
 }
 
 pub enum Kind {
-    /// One of a kind. `detail`: how finely it is carved. `far`: made to be seen from afar.
-    Hero { stone: Box<Stone>, detail: u32, far: bool },
+    /// One of a kind. `detail`: how finely it is carved.
+    Hero { stone: Box<Stone>, detail: u32 },
     /// One of the loose stones.
     Loose { model: usize, size: V3, yaw: f64, dip: f64, roll: f64 },
 }
@@ -221,7 +224,7 @@ impl Rock {
     }
 
     /// Of a rock that is one of a kind.
-    pub fn new(land: &Land, at: V3, stone: Stone, tone: f64, moss: f64, detail: Option<u32>, far: bool) -> Self {
+    pub fn new(land: &Land, at: V3, stone: Stone, tone: f64, moss: f64, detail: Option<u32>) -> Self {
         let radius = stone.mean;
         let detail = detail.unwrap_or(if radius > 0.9 {
             6
@@ -231,6 +234,23 @@ impl Rock {
             4
         });
         let height = at[1] + radius - land.height(at[0], at[2]);
-        Self { at, radius, height, tone, moss, kind: Kind::Hero { stone: Box::new(stone), detail, far } }
+        Self { at, radius, height, tone, moss, kind: Kind::Hero { stone: Box::new(stone), detail } }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stones_stay_within_their_reach() {
+        let world = crate::world::World::new();
+        let heroes = world.places.rocks.iter().filter_map(|r| r.hero());
+        let loose: Vec<_> = (0..LOOSE).map(Stone::loose).collect();
+        for stone in heroes.chain(&loose) {
+            let most = directions(20000).map(|d| surface(&stone.sides, d)).fold(0., f64::max);
+            // the relief lets it stand out a little farther
+            assert!(most + PROUD * stone.mean <= stone.reach);
+        }
     }
 }

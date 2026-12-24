@@ -6,6 +6,8 @@ use wgpu::*;
 /// Every picture on the way to the page holds colours as they will be shown.
 pub const COLOR: TextureFormat = TextureFormat::Rgba8Unorm;
 pub const DEPTH: TextureFormat = TextureFormat::Depth24Plus;
+/// In a shadow map: steps of 12 mm.
+pub const SHADE: TextureFormat = TextureFormat::Depth16Unorm;
 /// Uniforms that share a buffer begin at multiples of this.
 pub const SLOT: u64 = 256;
 
@@ -85,9 +87,11 @@ pub struct Look<'a> {
     pub buffers: &'a [VertexBufferLayout<'a>],
     pub constants: &'a [(&'a str, f64)],
     pub strip: bool,
+    /// Closed on all sides: what faces away from us need not be drawn.
+    pub closed: bool,
     pub targets: &'a [ColorTargetState],
-    /// `true`: it also hides what is behind it.
-    pub depth: Option<bool>,
+    /// How depth is kept. `true`: it also hides what is behind it.
+    pub depth: Option<(TextureFormat, bool)>,
     pub samples: u32,
     /// Edges are softened by the alpha of the first target.
     pub soft: bool,
@@ -196,10 +200,13 @@ impl Gpu {
             },
             primitive: PrimitiveState {
                 topology: if look.strip { PrimitiveTopology::TriangleStrip } else { PrimitiveTopology::TriangleList },
+                // our pictures lie upside down (`clip` in `frame.wgsl`), and so the corners go round the other way
+                front_face: FrontFace::Cw,
+                cull_mode: look.closed.then_some(Face::Back),
                 ..Default::default()
             },
-            depth_stencil: look.depth.map(|write| DepthStencilState {
-                format: DEPTH,
+            depth_stencil: look.depth.map(|(format, write)| DepthStencilState {
+                format,
                 depth_write_enabled: Some(write),
                 depth_compare: Some(CompareFunction::LessEqual),
                 stencil: Default::default(),
@@ -217,13 +224,19 @@ impl Gpu {
         })
     }
 
-    pub fn compute(&self, label: &str, source: &str, layouts: &[&BindGroupLayout]) -> ComputePipeline {
+    pub fn compute(
+        &self,
+        label: &str,
+        source: &str,
+        layouts: &[&BindGroupLayout],
+        constants: &[(&str, f64)],
+    ) -> ComputePipeline {
         self.device.create_compute_pipeline(&ComputePipelineDescriptor {
             label: Some(label),
             layout: Some(&self.pipeline_layout(label, layouts)),
             module: &self.module(label, source),
             entry_point: Some("cs"),
-            compilation_options: Default::default(),
+            compilation_options: PipelineCompilationOptions { constants, ..Default::default() },
             cache: None,
         })
     }
@@ -241,7 +254,7 @@ impl Gpu {
             ([(0, Kind::Texture), (1, Kind::Canvas)], include_str!("shaders/shrink.wgsl"), 8)
         };
         let layout = self.layout("shrink", ShaderStages::COMPUTE, &kinds);
-        let pipeline = self.compute("shrink", source, &[&layout]);
+        let pipeline = self.compute("shrink", source, &[&layout], &[]);
         let level = |l| {
             texture.create_view(&TextureViewDescriptor {
                 base_mip_level: l,

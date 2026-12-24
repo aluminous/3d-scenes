@@ -5,11 +5,11 @@
 //! writes OUT_FOLDER/name.png for each. The keys, all of them optional:
 //!
 //!     place=0  hour=0.3  size=1280x720  time=20  wind=0.5  travelled=160  turned=0  look=0/0  zoom=1  layer=0
-//!     go=5  walk=1/0  point=0.5/0.8  step=0  clouds=3072  blades=0.8  samples=4  frames=0
+//!     go=5  walk=1/0  point=0.5/0.8  step=0  clouds=3072  blades=0.8  samples=4  fine=1  frames=0
 //!
 //! `hour` runs from 0 noon to 1 night; without it each place has its own. `step`: seconds that pass before the picture is taken.
 //! In that time the visitor sets out for place `go`, or walks ahead and to the right, and the pointer is at `point`, from the upper
-//! left. `frames`: how many to time after that. `clouds` and `samples` count only in the first picture.
+//! left. `frames`: how many to time after that. `clouds`, `samples` and `fine` count only in the first picture.
 use native::*;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -60,6 +60,7 @@ fn main() {
         tiles: 0,
         blades: 1.,
         samples: first.number("samples", 4.) as u32,
+        fine: first.number("fine", 1.) > 0.,
     };
     let mut scene = Scene::new(gpu, FORMAT, effort, first.size(), first.place(), first.hour());
     wait(&scene.gpu.device);

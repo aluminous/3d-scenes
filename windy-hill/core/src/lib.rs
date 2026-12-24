@@ -5,6 +5,7 @@ mod camera;
 pub mod clouds;
 pub mod country;
 pub mod craft;
+mod crops;
 pub mod fields;
 pub mod flight;
 pub mod flowers;

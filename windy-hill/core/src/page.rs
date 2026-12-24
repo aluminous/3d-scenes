@@ -52,6 +52,7 @@ impl Press {
                 buffers: &[],
                 constants,
                 strip: false,
+                closed: false,
                 targets: &[target(if out { format } else { COLOR }, None)],
                 depth: None,
                 samples: 1,
@@ -105,6 +106,9 @@ struct Read {
 impl Page {
     pub fn new(gpu: &Gpu, press: &Press, size: [u32; 2]) -> Self {
         const DRAWN: TextureUsages = TextureUsages::RENDER_ATTACHMENT;
+        // needed only while it is drawn on: a phone may keep it on the graphics chip. Browsers may not know this yet
+        const PASSING: TextureUsages =
+            if cfg!(target_arch = "wasm32") { DRAWN } else { DRAWN.union(TextureUsages::TRANSIENT_ATTACHMENT) };
         const READ: TextureUsages = DRAWN.union(TextureUsages::TEXTURE_BINDING);
         let half = size.map(|n| (n / 2).max(1));
         let quarter = size.map(|n| (n / 4).max(8));
@@ -114,7 +118,7 @@ impl Page {
         let picture = |label, size| make(label, size, COLOR, READ, 1);
         let (colors, normals) = (picture("colors", size), picture("normals", size));
         let depths = make("depths", size, DEPTH, READ, press.samples);
-        let raw = || ["raw colors", "raw normals"].map(|l| make(l, size, COLOR, DRAWN, press.samples));
+        let raw = || ["raw colors", "raw normals"].map(|l| make(l, size, COLOR, PASSING, press.samples));
         let glow = [picture("glow", quarter), picture("glow", quarter)];
         let rays = [picture("rays", quarter), picture("rays", quarter)];
         let (inked, soft) = (picture("inked", size), picture("soft", half));
@@ -139,7 +143,7 @@ impl Page {
             size,
             raw: (press.samples > 1).then(raw),
             mirror: picture("mirror", half),
-            mirror_depths: make("depths in the mirror", half, DEPTH, DRAWN, 1),
+            mirror_depths: make("depths in the mirror", half, DEPTH, PASSING, 1),
             colors,
             normals,
             depths,

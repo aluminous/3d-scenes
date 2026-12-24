@@ -9,11 +9,16 @@ macro_rules! join {
 // the ground and what grows on it
 pub const HILL: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "dash" "pave" "coast" "hill");
 pub const PLAIN: &str = join!("frame" "common" "gbuf" "lattice" "dash" "land" "coast" "plain");
-pub const SLAB: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pave" "tiles" "slab");
-pub const GRASS: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pave" "tiles" "grass");
-pub const TURF: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pave" "tiles" "turf");
-pub const WEED: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pave" "tiles" "weed");
-pub const FLOWER: &str = join!("frame" "common" "shadow" "gbuf" "tiles" "flower");
+pub const SOW_GRASS: &str = join!("frame" "common" "shadow" "lattice" "pave" "grown" "sow" "blades" "sow_grass");
+pub const SOW_SLAB: &str = join!("frame" "common" "shadow" "lattice" "pave" "grown" "sow" "sow_slab");
+pub const SOW_TURF: &str = join!("frame" "common" "shadow" "lattice" "pave" "grown" "sow" "blades" "sow_turf");
+pub const SOW_FLOWER: &str = join!("frame" "common" "shadow" "grown" "sow" "sow_flower");
+pub const SOW_WEED: &str = join!("frame" "common" "shadow" "lattice" "pave" "grown" "sow" "sow_weed");
+pub const RECKON: &str = join!("grown" "reckon");
+pub const GRASS: &str = join!("frame" "gbuf" "grown" "harvest" "grass");
+pub const SLAB: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pave" "grown" "harvest" "slab");
+pub const FLOWER: &str = join!("frame" "common" "gbuf" "grown" "harvest" "flower");
+pub const WEED: &str = join!("frame" "common" "gbuf" "grown" "harvest" "weed");
 pub const BLOOM: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "bloom");
 pub const REED: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pond" "reed");
 pub const TARN: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pond" "tarn");

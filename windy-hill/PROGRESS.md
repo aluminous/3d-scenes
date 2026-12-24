@@ -12,10 +12,18 @@ The page in `parts/` stays as the reference. The port is a Rust core on wgpu (`c
 - Web page (`web/`), 254 KB of compressed WebAssembly.
 - The three wallpaper calls (`core/src/wallpaper.rs`) with home screen position, tilt and touch as optional extras, `wallpaper/scene.json` and `thumb.webp`. `wallpaper check` in `native/` runs odd sizes, hours and settings.
 
+## Since the port: what WebGPU offers
+
+- Grass, flowers, weeds and paving are worked out once per frame by compute shaders and drawn indirectly. The original worked out every blade anew for each of its corners, seen or not.
+- Rocks take 16 bytes a corner instead of 40, come in evenly spaced levels of detail and are drawn nearest first, without their backs. The sky and other cheap things come first or last, so that a costly pixel is painted once.
+- Shadow maps with 16 instead of 32 bits. What is only needed while drawing never leaves the graphics chip where the driver allows that.
+- Stone path, 960 × 540, one frame with lavapipe: page 5.0 s, port 2.7 s, now 0.95 s. With Chromium's SwiftShader, before the rocks: page 11.7 s, port 12.5 s, 6.1 s.
+- Against the page (SwiftShader, nine places, 960 × 540): with the grass alone mean difference 0.07 to 0.20 of 255. The coarser rocks raise it to 0.1 to 2.6: small triangles lie elsewhere, side by side the pictures look the same.
+
 ## Next
 
 1. Findings of the code review.
-2. What WebGPU offers: grass, flowers and paving worked out once by compute shaders and drawn indirectly; smaller rocks in memory.
+2. Speed in the browser against the original on the same driver.
 
 ## Choices made
 

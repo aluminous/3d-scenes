@@ -2,10 +2,10 @@
 
 use crate::atlas::{Atlas, FRAME_SLOT};
 use crate::camera::*;
+use crate::crops::Crops;
 use crate::flight::{gulls, Flocks, GULLS};
 use crate::flowers::Flowers;
 use crate::gpu::*;
-use crate::ground::{Crops, Paved, Sown, Tile};
 use crate::land::{tarn, TARN};
 use crate::math::*;
 use crate::page::{Page, Press};
@@ -30,6 +30,8 @@ pub struct Effort {
     pub blades: f64,
     /// Samples to a pixel: 1 or 4.
     pub samples: u32,
+    /// Rocks that are large on the page are carved out of 80 000 triangles, not 20 000. That takes 40 MB.
+    pub fine: bool,
 }
 
 /// What goes on by itself.
@@ -78,13 +80,10 @@ const SHADOW_SIZE: u32 = 2048;
 /// Where the frames of the passes lie in their buffer.
 const PAGE: u32 = 0;
 const MIRROR: u32 = 1;
-const SHADE: [u32; 2] = [2, 3];
+const DARK: [u32; 2] = [2, 3];
 
 /// Which way it blows.
 const WIND: [f64; 2] = [0.86, -0.51];
-
-/// The most tiles of grass, flowers and paving there can be round the camera.
-const MOST_TILES: usize = 2048;
 
 pub struct Scene {
     pub gpu: Gpu,
@@ -105,12 +104,10 @@ pub struct Scene {
     page: Page,
     flowers: Flowers,
     flocks: Flocks,
-    paved: Paved,
     crops: Crops,
     touches: Touches,
     frames: Buffer,
     copies: Stream,
-    tiles: Buffer,
     blooms: Stream,
     birds: Stream,
     gulls: Stream,
@@ -121,11 +118,12 @@ pub struct Scene {
     bound: Bound,
 }
 
-/// What is bound besides the atlas and the stones.
+/// What is bound besides the atlas.
 struct Bound {
     /// By which panorama is shown first.
     world: [BindGroup; 3],
-    tiles: BindGroup,
+    /// How the rocks are cut, and all copies of everything.
+    stone: BindGroup,
     /// The picture in the tarn.
     mirror: BindGroup,
 }
@@ -138,15 +136,18 @@ struct Stream {
 
 impl Stream {
     fn new(gpu: &Gpu, label: &'static str, size: usize) -> Self {
-        Self { label, buffer: gpu.buffer(label, BufferUsages::VERTEX, size.max(4) as u64) }
+        Self { label, buffer: gpu.buffer(label, BufferUsages::VERTEX | BufferUsages::STORAGE, size.max(4) as u64) }
     }
 
-    fn write<T: bytemuck::NoUninit>(&mut self, gpu: &Gpu, data: &[T]) {
+    /// Returns whether it is another buffer now.
+    fn write<T: bytemuck::NoUninit>(&mut self, gpu: &Gpu, data: &[T]) -> bool {
         let bytes = bytemuck::cast_slice(data);
-        if bytes.len() as u64 > self.buffer.size() {
+        let small = bytes.len() as u64 > self.buffer.size();
+        if small {
             *self = Self::new(gpu, self.label, bytes.len() * 2);
         }
         gpu.queue.write_buffer(&self.buffer, 0, bytes);
+        small
     }
 }
 
@@ -175,6 +176,12 @@ impl List {
                 list.things.push(Draw { part: part.clone(), copies: i as u32..i as u32 + 1, stone: 0 });
             }
         }
+        // the nearest hide the others
+        let away = |d: &Draw| {
+            let copies = &out[d.copies.start as usize..d.copies.end as usize];
+            copies.iter().map(|c| len(sub(c.place(), sight.from))).fold(f64::MAX, f64::min)
+        };
+        list.rocks.sort_by_cached_key(|d| (away(d) * 100.) as u32);
         list
     }
 }
@@ -212,17 +219,17 @@ impl Scene {
         let frames = gpu.buffer("frames", BufferUsages::UNIFORM, FRAME_SLOT * 4);
         let atlas = Atlas::new(&gpu, &layouts, &frames, &world);
         let flowers = Flowers::new(atlas.noise.clone(), atlas.mask.clone());
-        let stage = Stage::new(&gpu, &layouts, &atlas.frame, &world, &flowers.lilies());
+        let stage = Stage::new(&gpu, &layouts, &atlas.frame, &world, &flowers.lilies(), effort.fine);
         let panorama = Panorama::new(&gpu, &atlas.billows, &atlas.repeat, effort.panorama);
         let page = Page::new(&gpu, &press, size);
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let shades = [0, 1].map(|_| {
-            gpu.texture("shadow", [SHADOW_SIZE, SHADOW_SIZE, 1], DEPTH, usage, 1, 1).create_view(&Default::default())
+            gpu.texture("shadow", [SHADOW_SIZE, SHADOW_SIZE, 1], SHADE, usage, 1, 1).create_view(&Default::default())
         });
-        let tiles = gpu.buffer("tiles", BufferUsages::STORAGE, (MOST_TILES * size_of::<Tile>()) as u64);
+        let copies = Stream::new(&gpu, "copies", 1 << 16);
         let bound = Bound {
             world: bind_world(&gpu, &layouts, &shades, &panorama),
-            tiles: gpu.bind("tiles", &layouts.tiles, &[(0, tiles.as_entire_binding())]),
+            stone: bind_stone(&gpu, &layouts, &stage, &copies),
             mirror: gpu.bind("mirror", &layouts.mirror, &[(0, BindingResource::TextureView(&page.mirror))]),
         };
         let hour = hour.unwrap_or(VIEWS[view].tod);
@@ -244,10 +251,9 @@ impl Scene {
             pointer: None,
             effort,
             flocks: Flocks::new(),
-            paved: Paved::new(&world.paths),
-            crops: Crops::default(),
+            crops: Crops::new(&gpu, &layouts, &world.paths),
             touches: Touches::default(),
-            copies: Stream::new(&gpu, "copies", 1 << 16),
+            copies,
             blooms: Stream::new(&gpu, "blooms", 1 << 16),
             birds: Stream::new(&gpu, "birds", 1 << 12),
             gulls: Stream::new(&gpu, "gulls", GULLS * 48),
@@ -264,7 +270,6 @@ impl Scene {
             page,
             flowers,
             frames,
-            tiles,
             shades,
             bound,
         }
@@ -353,11 +358,11 @@ impl Scene {
         self.air.hour_to = hour;
     }
 
-    /// Changes how much work goes into a picture. Another size of the clouds paints them anew at once; the number of samples
-    /// stays as it was.
+    /// Changes how much work goes into a picture. Another size of the clouds paints them anew at once; the samples and the rocks
+    /// stay as they were.
     pub fn set_effort(&mut self, effort: Effort) {
         let again = effort.panorama != self.effort.panorama;
-        self.effort = Effort { samples: self.effort.samples, ..effort };
+        self.effort = Effort { samples: self.effort.samples, fine: self.effort.fine, ..effort };
         if again {
             self.panorama = Panorama::new(&self.gpu, &self.atlas.billows, &self.atlas.repeat, effort.panorama);
             self.bound.world = bind_world(&self.gpu, &self.layouts, &self.shades, &self.panorama);
@@ -502,7 +507,7 @@ impl Scene {
             let o = add(add(mul(right, x), mul(up, y)), mul(light, dot(q, light) + 400.));
             self.shaded[i] = mul4(&ortho(s.half, 0., 800.), &view(o, right, up, mul(light, -1.)));
             let seen = |p: V3, r: f64| (dot(p, right) - x).abs() < s.half + r && (dot(p, up) - y).abs() < s.half + r;
-            let sight = Sight { seen, from, pixel, coarser: 1, least: s.least };
+            let sight = Sight { seen, from, pixel, grain: grid, least: s.least };
             dark.push(List::new(&self.stage, &sight, &mut copies));
         }
         frame.shadows = self.shaded;
@@ -518,7 +523,7 @@ impl Scene {
             f.look(&below, mul4(&cut, &view), inverse(&whole), self.page.mirror_size());
             f.up[3] = 0.;
             let frustum = Frustum::new(&whole);
-            let sight = Sight { seen: |p, r| frustum.ball(p, r), from, pixel: pixel * 2., coarser: 0, least: 0.3 };
+            let sight = Sight { seen: |p, r| frustum.ball(p, r), from, pixel: pixel * 2., grain: 0., least: 0.3 };
             let list = List::new(&self.stage, &sight, &mut copies);
             (f, Shown { frustum, tarn, palette }, list)
         });
@@ -534,9 +539,9 @@ impl Scene {
         frame.lens =
             [self.visit.focus, 1.5, lens * f64::from(h) * 0.015, if sharp { 1. } else { 0. }].map(|v| v as f32);
 
-        let sight = Sight { seen: |p, r| frustum.ball(p, r), from, pixel, coarser: 0, least: 0. };
+        let sight = Sight { seen: |p, r| frustum.ball(p, r), from, pixel, grain: 0., least: 0. };
         let list = List::new(&self.stage, &sight, &mut copies);
-        self.crops.sow(&self.world.land, &self.paved, &frustum, from, self.effort.blades);
+        self.crops.sow(&self.gpu, &self.layouts, &self.world.land, &frustum, from, self.effort.blades);
         let gathered = self.flowers.gather(&self.world.land, eye.at);
         let gulls = gulls(&self.world.route, air.time, eye.at, self.visit.flight());
         let birds = self.flocks.at(air.time);
@@ -551,7 +556,7 @@ impl Scene {
             if let Some((f, ..)) = &mirrored {
                 put(MIRROR, f);
             }
-            for (slot, m) in SHADE.iter().zip(&self.shaded) {
+            for (slot, m) in DARK.iter().zip(&self.shaded) {
                 let mut f = frame;
                 f.vp = *m;
                 f.right = four(right, 0.);
@@ -562,8 +567,9 @@ impl Scene {
         };
         let gpu = &self.gpu;
         gpu.queue.write_buffer(&self.frames, 0, &slots);
-        gpu.queue.write_buffer(&self.tiles, 0, bytemuck::cast_slice(&self.crops.tiles));
-        self.copies.write(gpu, &copies);
+        if self.copies.write(gpu, &copies) {
+            self.bound.stone = bind_stone(gpu, &self.layouts, &self.stage, &self.copies);
+        }
         self.blooms.write(gpu, &gathered.concat());
         self.birds.write(gpu, &birds);
         self.gulls.write(gpu, &gulls);
@@ -575,8 +581,12 @@ impl Scene {
         for (i, list) in dark.iter().enumerate() {
             let depth = depths(&self.shades[i], StoreOp::Store);
             let mut pass = gpu.draw(&mut encoder, "shadow", &[], Some(depth));
-            self.darken(&mut pass, SHADE[i], list);
+            self.darken(&mut pass, DARK[i], list);
         }
+        self.crops.grow(gpu, &mut encoder, &self.programs, |pass| {
+            pass.set_bind_group(0, &self.atlas.frame, &[PAGE * FRAME_SLOT as u32]);
+            pass.set_bind_group(1, &self.bound.world[shown], &[]);
+        });
         let count = Counts { birds: birds.len() as u32, gulls: gulls.len() as u32, blooms };
         if let Some((_, shown_, list)) = &mirrored {
             let mut pass = self.page.draw_mirror(gpu, &mut encoder);
@@ -597,7 +607,7 @@ impl Scene {
         pass.set_index_buffer(stage.index.slice(..), IndexFormat::Uint32);
         pass.set_vertex_buffer(1, self.copies.buffer.slice(..));
         for (pipeline, corners, draws) in [
-            (&shadows.full, &stage.stones, &list.rocks),
+            (&shadows.rock, &stage.stones, &list.rocks),
             (&shadows.wood, &stage.wood, &list.trunks),
             (&shadows.leaf, &stage.full, &list.leaves),
             (&shadows.full, &stage.full, &list.things),
@@ -627,31 +637,10 @@ impl Scene {
         let set = if near.is_some() { &self.programs.page } else { &self.programs.mirror };
         pass.set_bind_group(0, &self.atlas.frame, &[frame * FRAME_SLOT as u32]);
         pass.set_bind_group(1, world, &[]);
-        pass.set_index_buffer(stage.index.slice(..), IndexFormat::Uint32);
-        pass.set_vertex_buffer(1, self.copies.buffer.slice(..));
-        pass.set_pipeline(&set.rock);
-        pass.set_vertex_buffer(0, stage.stones.slice(..));
-        let mut cut = u32::MAX;
-        for d in &list.rocks {
-            if d.stone != cut {
-                cut = d.stone;
-                pass.set_bind_group(2, &stage.carvings, &[cut * CARVING_SLOT as u32]);
-            }
-            pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
-        }
-        for (pipeline, corners, draws) in [
-            (&set.bark, &stage.wood, &list.trunks),
-            (&set.craft, &stage.full, &list.things),
-            (&set.leaf, &stage.full, &list.leaves),
-        ] {
-            pass.set_pipeline(pipeline);
-            pass.set_vertex_buffer(0, corners.slice(..));
-            for d in draws {
-                pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
-            }
-        }
 
+        // from what is quickly painted to what takes long, so that the latter is only painted where it shows
         if near.is_some() {
+            self.crops.draw(pass, &self.programs);
             pass.set_vertex_buffer(0, self.blooms.buffer.slice(..));
             for (i, corners) in [936, 468, 360].into_iter().enumerate() {
                 pass.set_pipeline(&self.programs.near.bloom[i]);
@@ -666,20 +655,28 @@ impl Scene {
             pass.set_pipeline(&set.reed);
             pass.draw(0..19, 0..round(reeds) as u32);
         }
-        if near.is_some() {
-            let (p, c) = (&self.programs.near, &self.crops);
-            pass.set_bind_group(2, &self.bound.tiles, &[]);
-            let mut sow = |pipeline: &RenderPipeline, tiles: &[Sown]| {
-                pass.set_pipeline(pipeline);
-                for t in tiles {
-                    pass.draw(0..t.corners, t.instances.clone());
-                }
-            };
-            sow(&p.grass, &c.grass);
-            sow(&p.slab, &c.slab);
-            sow(&p.turf, &c.turf);
-            sow(&p.flower, &c.flower);
-            sow(&p.weed, &c.weed);
+        pass.set_index_buffer(stage.index.slice(..), IndexFormat::Uint32);
+        pass.set_vertex_buffer(1, self.copies.buffer.slice(..));
+        for (pipeline, corners, draws) in [
+            (&set.leaf, &stage.full, &list.leaves),
+            (&set.bark, &stage.wood, &list.trunks),
+            (&set.craft, &stage.full, &list.things),
+        ] {
+            pass.set_pipeline(pipeline);
+            pass.set_vertex_buffer(0, corners.slice(..));
+            for d in draws {
+                pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
+            }
+        }
+        pass.set_pipeline(&set.rock);
+        pass.set_vertex_buffer(0, stage.stones.slice(..));
+        let mut cut = u32::MAX;
+        for d in &list.rocks {
+            if d.stone != cut {
+                cut = d.stone;
+                pass.set_bind_group(2, &self.bound.stone, &[cut * CARVING_SLOT as u32]);
+            }
+            pass.draw_indexed(d.part.index.clone(), d.part.base, d.copies.clone());
         }
 
         pass.set_pipeline(&set.hill);
@@ -744,6 +741,11 @@ struct Counts {
     gulls: u32,
     /// Where each kind of flower begins, and where the last one ends.
     blooms: [u32; 4],
+}
+
+fn bind_stone(gpu: &Gpu, layouts: &Layouts, stage: &Stage, copies: &Stream) -> BindGroup {
+    let resources = [(0, slot(&stage.carvings, STONE)), (1, copies.buffer.as_entire_binding())];
+    gpu.bind("stone", &layouts.stone, &resources)
 }
 
 fn bind_world(gpu: &Gpu, layouts: &Layouts, shades: &[TextureView; 2], panorama: &Panorama) -> [BindGroup; 3] {

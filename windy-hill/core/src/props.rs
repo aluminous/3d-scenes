@@ -4,7 +4,8 @@
 use crate::math::*;
 use std::ops::Range;
 
-/// One copy of a model: where it is, and four numbers of its own.
+/// One copy of a model: where it is, and four numbers of its own. The last number of the pose is what one unit of the model's
+/// corners measures.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Copied {
@@ -13,6 +14,12 @@ pub struct Copied {
 }
 
 impl Copied {
+    /// For a model whose corners are kept from -1 to 1.
+    pub fn times(mut self, unit: f64) -> Self {
+        self.pose[15] = unit as f32;
+        self
+    }
+
     pub fn place(&self) -> V3 {
         [self.pose[12], self.pose[13], self.pose[14]].map(f64::from)
     }
@@ -30,10 +37,10 @@ pub struct Herd {
     copies: Vec<Copied>,
     /// The middle and the radius of a ball round each.
     balls: Vec<(V3, f64)>,
-    /// From fine to coarse.
+    /// From fine to coarse, each with half as many points along an edge as the one before.
     levels: Vec<Part>,
-    /// Radius on the page, in pixels, below which the next coarser one will do.
-    limits: [f64; 2],
+    /// Radius in pixels above which it takes the finest one. Down to half of that the next will do, and so on.
+    fine: f64,
     /// Radius on the page below which it is not drawn at all.
     least: f64,
     /// Which carving a rock is from.
@@ -52,10 +59,10 @@ pub struct Sight<S> {
     /// Can this ball be seen?
     pub seen: S,
     pub from: V3,
-    /// Angle of one pixel.
+    /// Angle of one pixel of the page.
     pub pixel: f64,
-    /// How many levels coarser than on the page.
-    pub coarser: usize,
+    /// Width in metres of one pixel of the shadow map that is drawn. 0 for the page.
+    pub grain: f64,
     /// Radius in metres below which nothing is drawn.
     pub least: f64,
 }
@@ -68,11 +75,15 @@ impl Herd {
             let axis = |i: usize| len([m[i], m[i + 1], m[i + 2]]);
             (c.place(), reach * axis(0).max(axis(4)).max(axis(8)))
         };
-        Self { balls: copies.iter().map(ball).collect(), copies, levels, limits: [60., 15.], least: 1.1, stone: 0 }
+        Self { balls: copies.iter().map(ball).collect(), copies, levels, fine: 0., least: 1.1, stone: 0 }
     }
 
-    pub fn limits(self, limits: [f64; 2], least: f64) -> Self {
-        Self { limits, least, ..self }
+    pub fn fine(self, fine: f64) -> Self {
+        Self { fine, ..self }
+    }
+
+    pub fn least(self, least: f64) -> Self {
+        Self { least, ..self }
     }
 
     pub fn stone(self, stone: u32) -> Self {
@@ -87,8 +98,13 @@ impl Herd {
                 return None;
             }
             let size = r / (len(sub(at, sight.from)) + 0.01) / sight.pixel;
-            let coarse = self.limits.iter().filter(|&&l| size <= l).count();
-            (size >= self.least).then_some((coarse + sight.coarser).min(last))
+            if size < self.least {
+                return None;
+            }
+            // a shadow is only an outline
+            let size = if sight.grain > 0. { size.min(r / sight.grain) / 4. } else { size };
+            let coarse = if size > self.fine { 0 } else { 1 + (self.fine / size).log2() as usize };
+            Some(coarse.min(last))
         };
         let mut put = |part: &Part, copies: &mut dyn Iterator<Item = Copied>| {
             let first = out.len() as u32;

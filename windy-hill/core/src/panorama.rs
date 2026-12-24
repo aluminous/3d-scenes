@@ -75,7 +75,7 @@ impl Panorama {
                 ],
             )
         });
-        let pipeline = gpu.compute("clouds", shaders::CLOUD, &[&layout]);
+        let pipeline = gpu.compute("clouds", shaders::CLOUD, &[&layout], &[]);
         Self {
             size,
             views,

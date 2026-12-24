@@ -1,6 +1,7 @@
 //! What things are drawn with: a program for every kind of thing, and what these programs read.
 
 use crate::camera::Frame;
+use crate::crops::{self, CROPS, FIELD};
 use crate::gpu::*;
 use crate::rocks::Carving;
 use crate::shaders as source;
@@ -12,7 +13,10 @@ pub struct Layouts {
     pub frame: BindGroupLayout,
     pub world: BindGroupLayout,
     pub stone: BindGroupLayout,
-    pub tiles: BindGroupLayout,
+    /// What grows: worked out, counted, drawn.
+    pub sow: BindGroupLayout,
+    pub reckon: BindGroupLayout,
+    pub harvest: BindGroupLayout,
     pub boxes: BindGroupLayout,
     pub mirror: BindGroupLayout,
 }
@@ -21,18 +25,23 @@ impl Layouts {
     pub fn new(gpu: &Gpu) -> Self {
         use Kind::*;
         let (vertex, fragment) = (ShaderStages::VERTEX, ShaderStages::FRAGMENT);
-        let every = ShaderStages::VERTEX_FRAGMENT | ShaderStages::COMPUTE;
+        let compute = ShaderStages::COMPUTE;
+        let every = vertex | fragment | compute;
         #[rustfmt::skip]
         let frame = [
             (0, Slot(size_of::<Frame>() as u64)), (1, Sampler), (2, Sampler), (3, Sampler), (4, Sampler), (5, Sampler), (6, Texture),
             (7, Pixels), (8, Texture), (9, Texture), (10, Texture), (11, Texture3), (12, Texture), (13, Texture),
         ];
         let world = [(0, Compare), (1, Depth), (2, Depth), (3, Sampler), (4, Texture), (5, Texture)];
+        let sow = [(0, Uniform), (1, Storage), (2, Storage), (3, Output), (4, Output)];
+        let reckon = [(0, Uniform), (1, Storage), (2, Output), (3, Output)];
         Self {
             frame: gpu.layout("frame", every, &frame),
-            world: gpu.layout("world", ShaderStages::VERTEX_FRAGMENT, &world),
-            stone: gpu.layout("stone", fragment, &[(0, Slot(size_of::<Carving>() as u64))]),
-            tiles: gpu.layout("tiles", vertex, &[(0, Storage)]),
+            world: gpu.layout("world", every, &world),
+            stone: gpu.layout("stone", fragment, &[(0, Slot(size_of::<Carving>() as u64)), (1, Storage)]),
+            sow: gpu.layout("sow", compute, &sow),
+            reckon: gpu.layout("reckon", compute, &reckon),
+            harvest: gpu.layout("harvest", vertex, &[(0, Slot(FIELD)), (1, Storage)]),
             boxes: gpu.layout("boxes", vertex, &[(0, Uniform)]),
             mirror: gpu.layout("mirror", fragment, &[(0, Texture)]),
         }
@@ -44,9 +53,11 @@ const fn buffer(stride: u64, step_mode: VertexStepMode, attributes: &[VertexAttr
 }
 
 use VertexStepMode::{Instance, Vertex};
-/// Corners of rocks, foliage and things made by hand: place, normal, and four numbers more.
+/// Corners of foliage and things made by hand: place, normal, and four numbers more.
 const FULL: VertexBufferLayout =
     buffer(40, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4]);
+/// Corners of rocks: place and how open the sky is there, normal and how far the stone was cut.
+const ROCK: VertexBufferLayout = buffer(16, Vertex, &vertex_attr_array![0 => Snorm16x4, 1 => Snorm16x4]);
 /// Corners of trunks.
 const WOOD: VertexBufferLayout =
     buffer(32, Vertex, &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2]);
@@ -83,18 +94,16 @@ pub struct Set {
 pub struct Near {
     /// Poppies, daisies, buds.
     pub bloom: [RenderPipeline; 3],
-    pub grass: RenderPipeline,
-    pub slab: RenderPipeline,
-    pub turf: RenderPipeline,
-    pub flower: RenderPipeline,
-    pub weed: RenderPipeline,
+    /// Everything that grows in tiles.
+    pub grown: [RenderPipeline; CROPS],
     pub far_shade: RenderPipeline,
     pub tarn: [RenderPipeline; 2],
 }
 
 /// For the shadow maps.
 pub struct Shadows {
-    /// Rocks and things made by hand, then trunks: their corners are laid out differently.
+    /// Rocks, things made by hand, trunks: their corners are laid out differently.
+    pub rock: RenderPipeline,
     pub full: RenderPipeline,
     pub wood: RenderPipeline,
     pub leaf: RenderPipeline,
@@ -105,6 +114,9 @@ pub struct Programs {
     pub near: Near,
     pub mirror: Set,
     pub shadows: Shadows,
+    /// These work out what grows, and what is to be drawn of it.
+    pub sow: [ComputePipeline; CROPS],
+    pub reckon: ComputePipeline,
 }
 
 /// Adds light over what is there, by its alpha.
@@ -136,7 +148,7 @@ impl Programs {
     pub fn new(gpu: &Gpu, l: &Layouts, samples: u32) -> Self {
         let world = [&l.frame, &l.world];
         let stone = [&l.frame, &l.world, &l.stone];
-        let tiles = [&l.frame, &l.world, &l.tiles];
+        let harvest = [&l.frame, &l.world, &l.harvest];
         let boxes = [&l.frame, &l.world, &l.boxes];
         let mirror = [&l.frame, &l.world, &l.mirror];
         let bloom = gpu.module("bloom", source::BLOOM);
@@ -151,8 +163,9 @@ impl Programs {
             buffers: &[],
             constants: &[],
             strip: false,
+            closed: false,
             targets: &[PLAIN_COLOR, PLAIN_COLOR],
-            depth: Some(true),
+            depth: Some((DEPTH, true)),
             samples,
             soft: false,
         };
@@ -163,7 +176,14 @@ impl Programs {
                 let full = Look { buffers: &[FULL, COPY], ..on };
                 let m = &modules;
                 Set {
-                    rock: gpu.pipeline(&Look { label: "rock", module: &m.rock, layouts: &stone, ..full }),
+                    rock: gpu.pipeline(&Look {
+                        label: "rock",
+                        module: &m.rock,
+                        layouts: &stone,
+                        buffers: &[ROCK, COPY],
+                        closed: true,
+                        ..on
+                    }),
                     bark: gpu.pipeline(&Look { label: "bark", module: &m.bark, buffers: &[WOOD, COPY], ..on }),
                     craft: gpu.pipeline(&Look { label: "craft", module: &m.craft, ..full }),
                     leaf: gpu.pipeline(&Look { label: "leaf", module: &m.leaf, soft, ..full }),
@@ -193,7 +213,7 @@ impl Programs {
                         label: "mote",
                         module: &m.mote,
                         targets: motes,
-                        depth: Some(false),
+                        depth: Some((DEPTH, false)),
                         ..on
                     }),
                 }
@@ -206,8 +226,9 @@ impl Programs {
         let (page, reflected, modules) = page;
         let near = {
             let soft = samples > 1;
-            let grown = |label, text, strip| {
-                gpu.pipeline(&Look { label, module: &gpu.module(label, text), layouts: &tiles, strip, ..blank })
+            let grass = gpu.module("grass", source::GRASS);
+            let grown = |label, module: &ShaderModule, constants: &[(&str, f64)]| {
+                gpu.pipeline(&Look { label, module, layouts: &harvest, constants, ..blank })
             };
             let tarn = gpu.module("tarn", source::TARN);
             let shade = gpu.module("far shade", source::FAR_SHADE);
@@ -222,18 +243,20 @@ impl Programs {
                         ..blank
                     })
                 }),
-                grass: grown("grass", source::GRASS, true),
-                slab: grown("slab", source::SLAB, false),
-                turf: grown("turf", source::TURF, true),
-                flower: grown("flower", source::FLOWER, false),
-                weed: grown("weed", source::WEED, false),
+                grown: [
+                    grown("grass", &grass, &[]),
+                    grown("slab", &gpu.module("slab", source::SLAB), &[]),
+                    grown("turf", &grass, &[("TURF", 1.)]),
+                    grown("flower", &gpu.module("flower", source::FLOWER), &[]),
+                    grown("weed", &gpu.module("weed", source::WEED), &[]),
+                ],
                 far_shade: gpu.pipeline(&Look {
                     label: "far shade",
                     module: &shade,
                     layouts: &boxes,
                     buffers: &[PAIR],
                     targets: &[target(COLOR, Some(TIMES)), UNTOUCHED],
-                    depth: Some(false),
+                    depth: Some((DEPTH, false)),
                     ..blank
                 }),
                 tarn: [0., 1.].map(|m| {
@@ -256,17 +279,32 @@ impl Programs {
                 fragment: None,
                 layouts: &frame,
                 targets: &[],
+                depth: Some((SHADE, true)),
                 samples: 1,
                 ..blank
             };
             let leaf = Look { module: &modules.leaf, vertex: "vs_shadow", fragment: Some("fs_shadow"), ..dark };
             Shadows {
+                rock: gpu.pipeline(&Look { buffers: &[ROCK, COPY], closed: true, ..dark }),
                 full: gpu.pipeline(&Look { buffers: &[FULL, COPY], ..dark }),
                 wood: gpu.pipeline(&Look { buffers: &[WOOD, COPY], ..dark }),
                 leaf: gpu.pipeline(&Look { buffers: &[FULL, COPY], ..leaf }),
             }
         };
-        Self { page, near, mirror: reflected, shadows }
+        let crops = [
+            ("sow grass", source::SOW_GRASS),
+            ("sow slabs", source::SOW_SLAB),
+            ("sow turf", source::SOW_TURF),
+            ("sow flowers", source::SOW_FLOWER),
+            ("sow weeds", source::SOW_WEED),
+        ];
+        let first = crops::fields();
+        let sow = std::array::from_fn(|i| {
+            let (label, text) = crops[i];
+            gpu.compute(label, text, &[&l.frame, &l.world, &l.sow], &[("FIELD", first[i])])
+        });
+        let reckon = gpu.compute("reckon", source::RECKON, &[&l.reckon], &[]);
+        Self { page, near, mirror: reflected, shadows, sow, reckon }
     }
 }
 
@@ -315,8 +353,9 @@ pub fn portraits(gpu: &Gpu, layouts: &[&BindGroupLayout]) -> [RenderPipeline; 2]
             buffers,
             constants: &[],
             strip: false,
+            closed: false,
             targets: &[PLAIN_COLOR, PLAIN_COLOR],
-            depth: Some(true),
+            depth: Some((DEPTH, true)),
             samples: 1,
             soft: false,
         })

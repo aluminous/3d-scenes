@@ -21,8 +21,8 @@ pub struct Stage {
     pub trunks: Vec<Herd>,
     pub leaves: Vec<Herd>,
     pub things: Vec<(Thing, Part)>,
-    /// How each rock is cut.
-    pub carvings: BindGroup,
+    /// How each rock is cut ([`Carving`]).
+    pub carvings: Buffer,
     /// Corners of rocks, of foliage and things made by hand, and of trunks.
     pub stones: Buffer,
     pub full: Buffer,
@@ -43,8 +43,9 @@ pub struct Stage {
     pub lily_count: u32,
 }
 
-/// Bytes from one carving to the next.
-pub const CARVING_SLOT: u64 = (size_of::<Carving>() as u64).next_multiple_of(SLOT);
+/// Bytes in a carving, and from one to the next.
+pub const STONE: u64 = size_of::<Carving>() as u64;
+pub const CARVING_SLOT: u64 = STONE.next_multiple_of(SLOT);
 
 /// Collects meshes that share a buffer.
 #[derive(Default)]
@@ -69,10 +70,11 @@ fn reach(m: &Mesh, stride: usize) -> f64 {
 }
 
 impl Stage {
-    pub fn new(gpu: &Gpu, layouts: &Layouts, frame: &BindGroup, world: &World, lilies: &[Flower]) -> Self {
+    /// `fine`: see [`Effort`](crate::Effort).
+    pub fn new(gpu: &Gpu, layouts: &Layouts, frame: &BindGroup, world: &World, lilies: &[Flower], fine: bool) -> Self {
         let mut index = Vec::new();
         let (mut full, mut wood) = (Heap::default(), Heap::default());
-        let mut quarry = Quarry::new(&mut index);
+        let mut quarry = Quarry::new(&mut index, if fine { FINEST } else { FINEST - 1 });
         let rocks = quarry.rocks(world);
 
         let (mut trunks, mut leaves, mut hang) = (Vec::new(), Vec::new(), None);
@@ -101,7 +103,7 @@ impl Stage {
             let copies: Vec<_> = copies.collect();
             if !copies.is_empty() {
                 let herd = Herd::new(vec![full.add(mesh, 10, &mut index)], reach(mesh, 10), copies);
-                leaves.push(herd.limits([60., 15.], 1.5));
+                leaves.push(herd.least(1.5));
             }
         }
         let things = things(&world.land, hang).into_iter().map(|t| {
@@ -165,12 +167,20 @@ pub const BIRD_INDEX: [u16; 42] = [
     13, 15, 14,
 ];
 
-/// Sides of the rocks that lean on one, how many such rocks, and how finely rocks are carved at most.
+/// Sides of the rocks that lean on one, and how many such rocks.
 const SIDES: usize = 130;
 const NEAR: usize = 6;
+/// How often the triangles of a ball are cut in four before a rock is carved out of it.
 const FINEST: usize = 6;
-/// Numbers to a corner of a carved rock.
-const CORNER: u64 = 10;
+const COARSEST: usize = 2;
+
+/// Radius in pixels above which it takes a rock cut so finely: then its triangles cover seven pixels each. Smaller ones cost a graphics
+/// card much and show little.
+fn fine(cuts: usize) -> f64 {
+    300. / (1 << (FINEST - cuts)) as f64
+}
+/// Bytes to a corner of a carved rock.
+const CORNER: u64 = 16;
 
 /// What to carve. The same as `Job` in `carve.wgsl`.
 #[repr(C)]
@@ -184,6 +194,8 @@ struct Job {
     points: u32,
     ball: u32,
     first: u32,
+    reach: f32,
+    rest: [u32; 3],
 }
 
 /// Collects the rocks to be carved.
@@ -196,12 +208,14 @@ struct Quarry {
     jobs: Vec<(Job, u32)>,
     /// Corners so far.
     corners: u32,
+    /// How often triangles are cut at most.
+    finest: usize,
 }
 
 impl Quarry {
-    fn new(index: &mut Vec<u32>) -> Self {
+    fn new(index: &mut Vec<u32>, finest: usize) -> Self {
         let mut points = Vec::new();
-        let balls = (0..=FINEST as u32).map(|cuts| {
+        let balls = (0..=finest as u32).map(|cuts| {
             let ball = sphere(cuts);
             let (p, i) = ((points.len() / 3) as u32, index.len() as u32);
             points.extend(&ball.data);
@@ -209,7 +223,7 @@ impl Quarry {
             (p..(points.len() / 3) as u32, i..index.len() as u32)
         });
         let balls = balls.collect();
-        Self { points, balls, carvings: vec![], jobs: vec![], corners: 0 }
+        Self { points, balls, carvings: vec![], jobs: vec![], corners: 0, finest }
     }
 
     /// `cuts`: how fine. The rest of `job` says what stands round the rock.
@@ -223,13 +237,18 @@ impl Quarry {
         Part { index, base: first as i32 }
     }
 
+    /// The same rock ever more coarsely.
+    fn levels(&mut self, finest: usize, job: Job) -> Vec<Part> {
+        (COARSEST..=finest).rev().map(|cuts| self.order(cuts, job)).collect()
+    }
+
     fn rocks(&mut self, world: &World) -> Vec<Herd> {
         let mut rng = Rng::new(9);
         let mut herds = Vec::new();
         let rocks = &world.places.rocks;
         let heroes: Vec<_> = rocks.iter().filter_map(|r| r.hero().map(|s| (r, s))).collect();
         for &(r, stone) in &heroes {
-            let Rock::Hero { detail, far, .. } = r.kind else { continue };
+            let Rock::Hero { detail, .. } = r.kind else { continue };
             let mut job: Job = bytemuck::Zeroable::zeroed();
             let mut near: Vec<_> = heroes
                 .iter()
@@ -258,37 +277,36 @@ impl Quarry {
             let [x, y, z] = r.at;
             let on_hill = x.abs().max(z.abs()) < HALF - 8.;
             job.place = [x, y, z, if on_hill { 1. } else { 0. }].map(|v| v as f32);
+            job.reach = stone.reach as f32;
             self.carvings.push(stone.carving);
-            let detail = detail as usize;
-            let levels = [detail, if far { (detail - 1).max(3) } else { 3 }].map(|cuts| self.order(cuts, job));
+            let detail = (detail as usize).min(self.finest);
+            let levels = self.levels(detail, job);
             let own = [rng.next(), r.tone, 1., r.moss].map(|v| v as f32);
-            let copy = Copied { pose: pose(r.at, [1.; 3], 0., 0., 0.), own };
-            let limit = if far { 150. } else { 46. };
-            let herd = Herd::new(levels.to_vec(), stone.reach, vec![copy]).limits([limit, 0.], 1.1);
+            let copy = Copied { pose: pose(r.at, [1.; 3], 0., 0., 0.), own }.times(stone.reach);
+            let herd = Herd::new(levels, stone.reach, vec![copy]).fine(fine(detail));
             herds.push(herd.stone(self.carvings.len() as u32 - 1));
         }
+        let models: [Stone; LOOSE] = std::array::from_fn(Stone::loose);
         let mut copies: [Vec<Copied>; LOOSE] = Default::default();
         for r in rocks {
             if let Rock::Loose { model, size, yaw, dip, roll } = r.kind {
                 let own = [rng.next(), r.tone, 0.95 + rng.next() * 0.1, r.moss].map(|v| v as f32);
-                copies[model].push(Copied { pose: pose(r.at, size, yaw, dip, roll), own });
+                copies[model].push(Copied { pose: pose(r.at, size, yaw, dip, roll), own }.times(models[model].reach));
             }
         }
-        for (model, copies) in copies.into_iter().enumerate().filter(|(_, c)| !c.is_empty()) {
-            let stone = Stone::loose(model);
-            let job = Job { place: [0., 0., 0., -1.], ..bytemuck::Zeroable::zeroed() };
+        for (stone, copies) in models.iter().zip(copies).filter(|(_, c)| !c.is_empty()) {
+            let job = Job { place: [0., 0., 0., -1.], reach: stone.reach as f32, ..bytemuck::Zeroable::zeroed() };
             self.carvings.push(stone.carving);
-            let levels = [5, 4, 2].map(|cuts| self.order(cuts, job)).to_vec();
-            herds.push(Herd::new(levels, stone.reach, copies).stone(self.carvings.len() as u32 - 1));
+            let levels = self.levels(5, job);
+            herds.push(Herd::new(levels, stone.reach, copies).fine(fine(5)).stone(self.carvings.len() as u32 - 1));
         }
         herds
     }
 
     /// Carves everything that was ordered. Returns the corners, and how each rock is cut.
-    fn carve(self, gpu: &Gpu, layouts: &Layouts, frame: &BindGroup) -> (Buffer, BindGroup) {
+    fn carve(self, gpu: &Gpu, layouts: &Layouts, frame: &BindGroup) -> (Buffer, Buffer) {
         const JOB: u64 = size_of::<Job>() as u64;
         const JOB_SLOT: u64 = JOB.next_multiple_of(SLOT);
-        const STONE: u64 = size_of::<Carving>() as u64;
         let spread = |slot: u64, parts: &mut dyn Iterator<Item = &[u8]>| {
             let mut bytes = Vec::new();
             for p in parts {
@@ -303,7 +321,7 @@ impl Quarry {
         let jobs = gpu.filled("jobs", BufferUsages::UNIFORM, &jobs);
         let balls = gpu.filled("balls", BufferUsages::STORAGE, &self.points);
         let usage = BufferUsages::VERTEX | BufferUsages::STORAGE;
-        let stones = gpu.buffer("rocks", usage, u64::from(self.corners) * CORNER * 4);
+        let stones = gpu.buffer("rocks", usage, u64::from(self.corners) * CORNER);
 
         let compute = ShaderStages::COMPUTE;
         let nothing = gpu.layout("nothing", ShaderStages::NONE, &[]);
@@ -322,7 +340,7 @@ impl Quarry {
         let mut encoder = gpu.encoder("carve");
         {
             let mut pass = gpu.work(&mut encoder, "carve");
-            pass.set_pipeline(&gpu.compute("carve", shaders::CARVE, &[&layouts.frame, &nothing, &layout]));
+            pass.set_pipeline(&gpu.compute("carve", shaders::CARVE, &[&layouts.frame, &nothing, &layout], &[]));
             pass.set_bind_group(0, frame, &[0]);
             pass.set_bind_group(1, &gpu.bind("nothing", &nothing, &[]), &[]);
             for (i, (job, carving)) in (0..).zip(&self.jobs) {
@@ -331,6 +349,6 @@ impl Quarry {
             }
         }
         gpu.submit(encoder);
-        (stones, gpu.bind("stone", &layouts.stone, &[(0, slot(&carvings, STONE))]))
+        (stones, carvings)
     }
 }

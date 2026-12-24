@@ -75,7 +75,7 @@ impl Hill {
         config.alpha_mode = CompositeAlphaMode::Opaque;
         surface.configure(&device, &config);
 
-        let effort = Effort { panorama: clouds, tiles: 2, blades: 0.8, samples };
+        let effort = Effort { panorama: clouds, tiles: 2, blades: 0.8, samples, fine: clouds > 4096 };
         let gpu = Gpu { device, queue, timer: None };
         let scene = Scene::new(gpu, config.format, effort, size, place.min(VIEWS.len() - 1), hour);
         Ok(Hill { scene, surface, config, lost })

@@ -38,7 +38,8 @@ fn body(d: vec3f, g: ptr<function, vec3f>) -> f32 {
       (*g) += stone.planes[k].xyz*(q/c);
     }
   }
-  (*g) = normalize((*g));
+  // on its own its length can be too small a number to be squared
+  (*g) = normalize((*g)/s);
   return stone.relief.x*pow(s, -1.0/32.0);
 }
 

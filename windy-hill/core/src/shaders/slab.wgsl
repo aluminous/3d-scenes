@@ -6,44 +6,18 @@ struct V {
   @location(3) @interpolate(flat) R: vec4f,
 }
 
+// Where the corners lie on a stone: five rings of sixteen, from the middle of its top to under the ground
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) instance: u32) -> V {
-  var out: V;
-  let U = tile_of(instance);
-  let ii = number_in(instance);
-  out.pos = clip(vec4f(2.0, 2.0, 2.0, 1.0));
-  out.W = vec3f(0.0);
-  out.N = vec3f(0.0, 1.0, 0.0);
-  out.E = vec3f(0.0);
-  out.R = vec4f(0.0);
-  let id = U.tile.xy*vec2i(5, 10) + vec2i(ii % 5, ii/5);
-  var h: f32;
-  var r: vec3f;
-  if laid(id, SA, 3, &h, &r) < 0.5 {
-    return out;
-  }
-  let c = 0.5 + (h3(vec3i(id, 0), 3).xy - 0.5)*0.85;
-  let C = (vec2f(id) + c)*SA;
-  let d = distance(C, F.cam.xz);
-  if d > NEAR3D {
-    return out;
-  }
-  let ty = mask4(C).z;
-  let v = i32(vi);
-  var ring: i32;
-  var sg: i32;
-  if v < 48 {
-    let k = v % 3;
-    ring = min(k, 1);
-    sg = v/3 + select(k, 0, k == 2);
-  } else {
-    let q = (v - 48)/6;
-    let k = (v - 48) % 6;
-    let o = array<vec2i, 6>(vec2i(0, 0), vec2i(0, 1), vec2i(1, 1), vec2i(0, 0), vec2i(1, 1), vec2i(1, 0))[k];
-    ring = 1 + q/16 + o.y;
-    sg = q % 16 + o.x;
-  }
-  let a = f32(sg % 16)*0.392699;
+  let G = grown[field.first + instance];
+  let id = vec2i(G.a.xy);
+  let C = bitcast<vec2f>(G.a.zw);
+  let H = bitcast<f32>(G.b.x);
+  let ty = bitcast<f32>(G.b.y);
+  let r = h3(vec3i(id, 1), 3);
+  let c = C/SA - vec2f(id);
+  let ring = i32(vi >> 4u);
+  let a = f32(vi & 15u)*0.392699;
   let jo = gap_of(r, ty);
   var acc = 0.0;
   let dir = vec2f(cos(a), sin(a));
@@ -60,7 +34,6 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) instance: u32) ->
     }
   }
   let R = pow(acc, -1.0/14.0)*(0.86 + 0.17*nz(C*0.37 + dir*0.06).x + 0.10*nz(C*0.71 + dir*0.17).z);
-  let H = mix(0.030, 0.125, ty)*h*sstep(NEAR3D, NEAR3D*0.78, d);
   let rad = select(select(select(select(R + 0.012, R, ring == 3), max(R - 0.028, R*0.86), ring == 2), R*0.66, ring == 1), 0.0, ring == 0);
   let y = select(select(select(-0.4, 0.62, ring == 3), 0.93, ring == 2), 1.0, ring < 2);
   let tl = (h3(vec3i(id, 2), 3).xy - 0.5)*0.20*ty;
@@ -78,6 +51,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) instance: u32) ->
   } else {
     pick = 0.0;
   }
+  var out: V;
   out.W = vec3f(p.x, hg.x + (y + pick)*H + select(0.0, dot(tl, p - C)*step(0.01, H), ring < 4), p.y);
   out.N = select(select(select(select(normalize(o3 + up*0.05), normalize(up*0.40 + o3), ring == 3), normalize(up + o3*0.22), ring == 2), up, ring == 1), up, ring == 0);
   out.E = vec3f(q, f32(ring));

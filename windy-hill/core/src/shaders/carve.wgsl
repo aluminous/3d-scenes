@@ -13,11 +13,13 @@ struct Job {
   points: u32,
   ball: u32,
   first: u32,
+  // radius of a ball that holds it all
+  reach: f32,
 }
 @group(2) @binding(1) var<uniform> job: Job;
 @group(2) @binding(2) var<storage, read> ball: array<f32>;
-// place, normal, place in the uncut stone, how open the sky is
-@group(2) @binding(3) var<storage, read_write> points: array<f32>;
+// place and how open the sky is; normal and how far the stone was cut back along it. See `rock.wgsl`
+@group(2) @binding(3) var<storage, read_write> points: array<vec4u>;
 
 fn edge_of(j: i32) -> i32 {
   return job.edges[j >> 2u][j & 3];
@@ -54,7 +56,8 @@ fn cs(@builtin(global_invocation_id) id_: vec3u) {
     e = 0.0;
   }
   let gr = select(sstep(stone.relief.w*1.1, 0.0, e), 0.0, A.b == B.b);
-  let P = O + g*(rise(A, O, g) - stone.relief.w*gr);
+  let cut = rise(A, O, g) - stone.relief.w*gr;
+  let P = O + g*cut;
   // open sky above each point, with the hill and the neighbouring rocks in the way
   var oc = 0.0;
   let Lm = 1.5*stone.relief.x;
@@ -110,11 +113,7 @@ fn cs(@builtin(global_invocation_id) id_: vec3u) {
   }
   // 2: a loose stone, shaded by its height above the ground instead
   let open = select((1.0 - oc/12.0)*(1.0 - 0.75*gr), 2.0, job.place.w < 0.0);
-  let to = (job.first + id_.x)*10u;
-  for (var k = 0u; k < 3u; k++) {
-    points[to + k] = P[k];
-    points[to + 3u + k] = g[k];
-    points[to + 6u + k] = O[k];
-  }
-  points[to + 9u] = open;
+  let place = vec4f(P/job.reach, open*0.5);
+  let face = vec4f(g, cut/job.reach);
+  points[job.first + id_.x] = vec4u(pack2x16snorm(place.xy), pack2x16snorm(place.zw), pack2x16snorm(face.xy), pack2x16snorm(face.zw));
 }

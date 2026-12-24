@@ -403,7 +403,7 @@ impl Builder<'_> {
         };
         let at = [hit.x - near[0] * c.back + right[0] * cx, cy, hit.z - near[2] * c.back + right[2] * cx];
         let stone = Stone::new(&sides, &grain, self.out.rocks.len() as i64 + 3);
-        self.out.rocks.push(Rock::new(self.land, at, stone, c.pal, c.moss, None, false));
+        self.out.rocks.push(Rock::new(self.land, at, stone, c.pal, c.moss, None));
     }
 
     /// The rocks of the first three views.
@@ -616,7 +616,7 @@ impl Builder<'_> {
             let near = hypot(b.at[0] - v[0], b.at[2] - v[1]) - stone.mean * 0.6;
             clamp(round((stone.mean * 264. / near.max(6.)).log2()), 4., 6.)
         });
-        self.out.rocks.push(Rock::new(self.land, b.at, stone, b.tone, b.moss, Some(detail as u32), b.from.is_some()));
+        self.out.rocks.push(Rock::new(self.land, b.at, stone, b.tone, b.moss, Some(detail as u32)));
     }
 
     /// Buttresses shoulder to shoulder along the edge, blocks fallen at their feet. Beds of slate, some thin, some massive,

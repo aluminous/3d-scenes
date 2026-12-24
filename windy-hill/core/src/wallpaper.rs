@@ -51,7 +51,8 @@ fn effort(quality: u32) -> (Effort, f64) {
         1 => (4096, 1, 0.45, 1.5),
         _ => (6144, 2, 0.8, 2.0),
     };
-    (Effort { panorama, tiles, blades, samples: 4 }, sharp)
+    // on the page of a phone hardly a rock is large enough for the finest
+    (Effort { panorama, tiles, blades, samples: 4, fine: quality > 1 }, sharp)
 }
 
 /// The light of an hour of the day, from 0 noon to 1 night. Dawn has the light of dusk.

@@ -2,45 +2,45 @@ struct V {
   @builtin(position) pos: vec4f,
   @location(0) W: vec3f,
   @location(1) N: vec3f,
+  // place in the uncut stone, how open the sky is
   @location(2) O: vec4f,
-  @location(3) @interpolate(flat) R0: vec3f,
-  @location(4) @interpolate(flat) R1: vec3f,
-  @location(5) @interpolate(flat) R2: vec3f,
-  @location(6) @interpolate(flat) K: vec4f,
-  @location(7) @interpolate(flat) S: vec3f,
-  @location(8) @interpolate(flat) C: vec3f,
+  @location(3) @interpolate(flat) copy: u32,
 }
 
+// One of the rocks. The last number of its pose is what one unit of its corners measures
+struct Copy {
+  pose: mat4x4f,
+  // chance, palette, brightness, moss
+  own: vec4f,
+}
+@group(2) @binding(1) var<storage, read> copies: array<Copy>;
+
 struct A {
-  @location(0) P: vec3f,
-  @location(1) N: vec3f,
-  @location(2) O: vec4f,
+  // place, half of how open the sky is
+  @location(0) P: vec4f,
+  // normal, how far the stone stands out along it from where it was before it was cut
+  @location(1) N: vec4f,
   @location(3) i0: vec4f,
   @location(4) i1: vec4f,
   @location(5) i2: vec4f,
   @location(6) i3: vec4f,
-  @location(7) iK: vec4f,
 }
 
 @vertex
-fn vs(vert: A) -> V {
+fn vs(vert: A, @builtin(instance_index) copy: u32) -> V {
+  let unit = vert.i3.w;
+  let w = vert.i0.xyz*vert.P.x*unit + vert.i1.xyz*vert.P.y*unit + vert.i2.xyz*vert.P.z*unit + vert.i3.xyz;
+  let n = vert.N.xyz;
   var out: V;
-  let M = mat4x4f(vert.i0, vert.i1, vert.i2, vert.i3);
-  let w = M*vec4f(vert.P, 1.0);
-  out.W = w.xyz;
-  out.C = vert.i3.xyz;
-  out.S = vec3f(length(vert.i0.xyz), length(vert.i1.xyz), length(vert.i2.xyz));
-  out.R0 = vert.i0.xyz/out.S.x;
-  out.R1 = vert.i1.xyz/out.S.y;
-  out.R2 = vert.i2.xyz/out.S.z;
-  out.N = normalize(mat3x3f(out.R0, out.R1, out.R2)*(vert.N/out.S));
-  out.O = vert.O;
-  out.K = vert.iK;
-  out.pos = clip(F.vp*w);
+  out.W = w;
+  // the inverse of the sizes, as normals need it
+  out.N = normalize(vert.i0.xyz*n.x/dot(vert.i0.xyz, vert.i0.xyz) + vert.i1.xyz*n.y/dot(vert.i1.xyz, vert.i1.xyz) + vert.i2.xyz*n.z/dot(vert.i2.xyz, vert.i2.xyz));
+  out.O = vec4f((vert.P.xyz - n*vert.N.w)*unit, vert.P.w*2.0);
+  out.copy = copy;
+  out.pos = clip(F.vp*vec4f(w, 1.0));
   return out;
 }
 
-// vK: random, palette, brightness, moss
 // a face that cuts the block of noise at a slant never shows the same mark twice
 const SLANT = mat3x3f(0.8035, 0.5050, -0.3152, -0.0376, 0.5715, 0.8197, 0.5941, -0.6468, 0.4783);
 
@@ -53,10 +53,14 @@ fn ramp4(a: vec3f, b: vec3f, c: vec3f, d: vec3f, v: f32, t: vec3f) -> vec3f {
 @fragment
 fn fs(frag: V) -> GBuf {
   var out: GBuf;
-  let R = mat3x3f(frag.R0, frag.R1, frag.R2);
+  let pose = copies[frag.copy].pose;
+  let own = copies[frag.copy].own;
+  // its sizes, and how it is turned
+  let S = vec3f(length(pose[0].xyz), length(pose[1].xyz), length(pose[2].xyz));
+  let R = mat3x3f(pose[0].xyz/S.x, pose[1].xyz/S.y, pose[2].xyz/S.z);
   let d = distance(frag.W, F.cam.xyz);
   let p1 = d*F.right.w;
-  let sc = (frag.S.x + frag.S.y + frag.S.z)/3.0;
+  let sc = (S.x + S.y + S.z)/3.0;
   let s = i32(stone.flake.w);
   let O = frag.O.xyz;
   var g: vec3f;
@@ -73,16 +77,16 @@ fn fs(frag: V) -> GBuf {
   let Lo = stone.grain*O*sc;
   let dX = dpdx(Lo);
   let dY = dpdy(Lo);
-  let L = stone.grain*((frag.W - frag.C)*R/frag.S)*sc;
+  let L = stone.grain*((frag.W - pose[3].xyz)*R/S)*sc;
   let n0 = normalize(frag.N);
-  let NA = normalize(R*(A.N/frag.S));
-  let NB = normalize(R*(B.N/frag.S));
+  let NA = normalize(R*(A.N/S));
+  let NB = normalize(R*(B.N/S));
   var N = normalize(mix(n0, NA, k1));
   // the joint, measured along the face, its corners rounded as a pen would
   let gb = g*stone.grain;
   let gw = normalize(R*gb);
   let Q = O + gb*e;
-  let g0 = normalize(n0*R*frag.S);
+  let g0 = normalize(n0*R*S);
   let gn = dot(gw, N);
   let rt = sqrt(max(1.0 - gn*gn, 0.07));
   // > 0: the neighbour stands higher
@@ -106,7 +110,7 @@ fn fs(frag: V) -> GBuf {
   N = normalize(mix(N, normalize(mix(n0, NB, k1)), hb));
   A.r = mix(A.r, B.r, hb);
   // stone noise that runs with the grain
-  let sd = vec3f(stone.flake.w*0.37, stone.flake.w*0.19, stone.flake.w*0.53) + frag.K.x*7.0;
+  let sd = vec3f(stone.flake.w*0.37, stone.flake.w*0.19, stone.flake.w*0.53) + own.x*7.0;
   let big = sstep(0.7, 1.0, T)*vec3f(1.0);
   let Lk = L/clamp(T/0.22, 0.45, mix(1.6, 5.5, big.x));
   let f0 = textureSample(t_stone, s_repeat, L*vec3f(0.045, 0.10, 0.07) + sd.zyx);
@@ -165,7 +169,7 @@ fn fs(frag: V) -> GBuf {
   }
   // in the light: four flat tones, one to a flake, now and then a second brushed across it
   let q1 = 1.0 - wall;
-  let pal = frag.K.y;
+  let pal = own.y;
   let v = dot(m, F.sun.xyz) + (b1.x - 0.5)*0.22*q1 + (A.r.z - 0.5)*0.18*q1 + (r2.z - 0.5)*0.10*k2 - 0.12*wall;
   let a1 = mix(vec3f(0.36, 0.305, 0.25), vec3f(0.36, 0.335, 0.34), pal);
   let a2_ = mix(vec3f(0.50, 0.45, 0.36), vec3f(0.575, 0.55, 0.50), pal);
@@ -208,8 +212,8 @@ fn fs(frag: V) -> GBuf {
   let cw = fwidth(f2.x)*1.1 + 0.002;
   let crk = cov(abs(f2.x - 0.49), 0.005, cw)*sstep(0.56, 0.62, f1.w)*sstep(0.11, 0.03, cw);
   // moss in the seams and on what faces up; lichen in small coins
-  let mo = m.y*0.44 + f1.w*0.46 + f2.y*0.28 + (f3.y - 0.5)*0.22 + sstep(T*0.5, 0.0, e)*0.14 + (1.0 - ao)*0.16 - 0.22*(1.0 - frag.K.w);
-  var ms = sstep(0.98, 1.0, mo)*step(0.02, frag.K.w)*(1.0 - wall*0.8);
+  let mo = m.y*0.44 + f1.w*0.46 + f2.y*0.28 + (f3.y - 0.5)*0.22 + sstep(T*0.5, 0.0, e)*0.14 + (1.0 - ao)*0.16 - 0.22*(1.0 - own.w);
+  var ms = sstep(0.98, 1.0, mo)*step(0.02, own.w)*(1.0 - wall*0.8);
   var mc = mix(vec3f(0.33, 0.40, 0.15), vec3f(0.47, 0.53, 0.20), sstep(0.47, 0.50, f3.x));
   mc = mix(mc, vec3f(0.60, 0.63, 0.26), sstep(0.62, 0.65, f3.z)*step(0.3, v));
   let lc = L/0.31 + sd;
@@ -251,7 +255,7 @@ fn fs(frag: V) -> GBuf {
   let Ng = 0.62*F.sun.w;
   al = mix(al, dot(al, vec3f(0.3, 0.59, 0.11))*vec3f(0.82, 1.0, 1.12), Ng);
   sh = mix(sh, dot(sh, vec3f(0.3, 0.59, 0.11))*vec3f(0.82, 1.0, 1.12), Ng);
-  var col = mix(sh*F.c_shade.xyz, al*F.c_sun.xyz, lit)*mix(0.70, 1.0, ft)*frag.K.z;
+  var col = mix(sh*F.c_shade.xyz, al*F.c_sun.xyz, lit)*mix(0.70, 1.0, ft)*own.z;
   col = mix(col, F.c_ink.xyz*0.40 + col*0.10, line*0.94);
   out = put(fog_it(col, frag.W), n0, 1.0);
   return out;
