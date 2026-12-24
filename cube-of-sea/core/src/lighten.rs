@@ -122,10 +122,8 @@ fn pass(corners: &[Corner], pasts: &mut [Past], faces: &mut Vec<[u32; 3]>, most:
         // Only in the middle of a surface: an edge or a seam would come apart
         let closed = around.clone().all(|[a, _]| around.clone().filter(|[b, _]| *b == a).count() == 1 && around.clone().filter(|[_, c]| *c == a).count() == 1);
         let off = |to: u32| pasts[i as usize].off(&corners[to as usize]);
-        if let (true, Some((off, to))) = (closed, around.map(|[a, _]| (off(a), a)).min_by(|a, b| a.0.total_cmp(&b.0))) {
-            if off < most {
-                moves.push((off, i, to));
-            }
+        if closed && let Some((off, to)) = around.map(|[a, _]| (off(a), a)).min_by(|a, b| a.0.total_cmp(&b.0)) && off < most {
+            moves.push((off, i, to));
         }
     }
     moves.sort_by(|a, b| a.0.total_cmp(&b.0));

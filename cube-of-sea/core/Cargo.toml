@@ -16,6 +16,11 @@ pollster = "1"
 png = "0.18"
 wgpu = { version = "31", default-features = false, features = ["vulkan"] }
 
+[lints.clippy] # matters of taste
+should_implement_trait = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
 [profile.dev]
 opt-level = 2 # the ground and the shapes take minutes to build otherwise
 

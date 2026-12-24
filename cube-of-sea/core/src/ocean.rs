@@ -5,8 +5,10 @@
 //!  1. The tank. Everything that happens inside the block (sloshing when it tilts, the wake,
 //!     a finger, a splash) is a sum of standing-wave modes cos(kx x) cos(kz z), which are the
 //!     exact solutions for water between four walls. Each mode is one oscillator:
-//!        height'    =  K * potential
-//!        potential' = -G * height - pressure
+//!     ```text
+//!     height'    =  K * potential
+//!     potential' = -G * height - pressure
+//!     ```
 //!     with K = k tanh(k depth) and G = gravity + surface tension * k^2. Written in the right
 //!     units that is a plain rotation, so a step is exact for any dt, waves of different length
 //!     travel at their true speeds, and reflections off the walls come for free.
@@ -146,7 +148,7 @@ impl Ocean {
     /// dt: the fixed step. depth: mean depth, which sets how fast long waves travel.
     pub fn new(depth: f64, dt: f64, detail: Detail) -> Self {
         let modes = detail.modes;
-        assert!(modes <= MOST && modes % 8 == 0 && modes >= LOW);
+        assert!((LOW..=MOST).contains(&modes) && modes.is_multiple_of(8));
         let n = modes * modes;
         let k = |m: usize| m as f64 * PI / SIDE;
         let each = |f: &dyn Fn(usize) -> f64| (0..modes).map(|m| f(m) as f32).collect::<Vec<_>>();
@@ -232,8 +234,8 @@ impl Ocean {
         }
         let (across, along) = (bump(x, &self.width.1), bump(z, &self.width.1));
         let (force, resting) = (force as f32, resting as f32);
-        for j in 0..LOW {
-            let w = along[j] / (SIDE * SIDE) as f32;
+        for (j, along) in along.iter().enumerate() {
+            let w = along / (SIDE * SIDE) as f32;
             let row = j * self.modes..j * self.modes + LOW;
             let (pressure, inv_g, dent) = (&mut self.pressure[row.clone()], &self.inv_g[row], &mut self.dent[j * LOW..][..LOW]);
             for m in 0..LOW {
@@ -611,7 +613,7 @@ impl Band {
             (*re, *im) = (*re * c - *im * s, *im * c + *re * s);
         }
         // Rounding would make some waves grow and others fade over the hours
-        if steps % 8192 == 0 {
+        if steps.is_multiple_of(8192) {
             for ((p, [re, im]), w) in self.phase.iter_mut().zip(&self.start).zip(&self.omega) {
                 let (s, c) = (-(*w as f64) * dt * steps as f64).sin_cos();
                 let (re, im) = (*re as f64, *im as f64);

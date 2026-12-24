@@ -306,8 +306,8 @@ impl Canvas {
             if seen.size[0] >= wanted[0] && seen.size[1] >= wanted[1] && area(seen.size) <= 2 * area(wanted.map(|v| v + STEP)) {
                 return seen.size;
             }
-            // The view turns: somewhat larger, or it would take new ones again and again
-            size = [0, 1].map(|k| (wanted[k] + wanted[k] / 8).min(self.worked[k]).next_multiple_of(STEP));
+            // The view turns or comes closer: larger than that, or it would take new ones again and again
+            size = [0, 1].map(|k| (wanted[k] + wanted[k] / 4).min(self.worked[k]).next_multiple_of(STEP));
         }
         let part = |format| (samples > 1).then(|| gpu.part(format, size, samples));
         let map = |format| gpu.map(format, size, 3, STEP.ilog2() + 1);
