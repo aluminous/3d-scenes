@@ -144,7 +144,9 @@ pub struct Model {
     /// Square root of the colour, and openness.
     pub paint: Vec<[u8; 4]>,
     pub rig: Vec<[f32; 4]>,
+    /// Triangles of closed shapes, whose insides nobody sees, and of thin ones, which have two sides.
     pub index: Vec<u32>,
+    pub thin: Vec<u32>,
 }
 
 /// A mesh that is being built.
@@ -155,6 +157,7 @@ pub struct Shape {
     colours: Vec<[f64; 4]>,
     rigs: Vec<Rig>,
     index: Vec<u32>,
+    thin: Vec<u32>,
 }
 
 impl Shape {
@@ -167,12 +170,12 @@ impl Shape {
         self.rigs.push(rig);
         self.points.len() as u32 - 1
     }
-    /// Adds triangles between corners that are there already.
+    /// Adds something thin between corners that are there already.
     pub fn faces(&mut self, corners: &[u32]) {
-        self.index.extend(corners);
+        self.thin.extend(corners);
     }
     fn quad(&mut self, a: u32, b: u32, c: u32, d: u32) {
-        self.faces(&[a, b, c, a, c, d]);
+        self.index.extend([a, b, c, a, c, d]);
     }
 
     /// Wraps a field in a mesh with one corner in every cell that the surface passes through ("surface nets").
@@ -297,7 +300,8 @@ impl Shape {
         }
     }
 
-    /// A sheet (u, v) -> point, seen from both sides. paint and rig get (u, v, point).
+    /// A skin (u, v) -> point round something closed. It is seen from where the direction of u, crossed with that of v, points.
+    /// paint and rig get (u, v, point).
     pub fn sheet<C: Into<Dye>>(&mut self, f: impl Fn(f64, f64) -> V3, nu: u32, nv: u32, paint: impl Fn(f64, f64, V3) -> C, rig: impl Fn(f64, f64, V3) -> Rig) {
         const E: f64 = 1e-3;
         let base = self.points.len() as u32;
@@ -319,9 +323,16 @@ impl Shape {
         }
     }
 
+    /// The same for something thin, which is seen from both sides.
+    pub fn leaf<C: Into<Dye>>(&mut self, f: impl Fn(f64, f64) -> V3, nu: u32, nv: u32, paint: impl Fn(f64, f64, V3) -> C, rig: impl Fn(f64, f64, V3) -> Rig) {
+        let first = self.index.len();
+        self.sheet(f, nu, nv, paint, rig);
+        self.thin.extend(self.index.drain(first..));
+    }
+
     /// Packs everything up for the graphics chip, with every triangle wound the way its normals point.
     pub fn pack(mut self) -> Model {
-        for t in self.index.chunks_exact_mut(3) {
+        for t in self.index.chunks_exact_mut(3).chain(self.thin.chunks_exact_mut(3)) {
             let [a, b, c] = [t[0], t[1], t[2]].map(|i| i as usize);
             let (p, n) = (&self.points, &self.normals);
             if (p[b] - p[a]).cross(p[c] - p[a]).dot(n[a] + n[b] + n[c]) < 0.0 {
@@ -335,6 +346,7 @@ impl Shape {
             paint: self.colours.iter().map(|&[r, g, b, open]| [paint(r), paint(g), paint(b), (255.0 * clamp01(open)) as u8]).collect(),
             rig: self.rigs.iter().map(|r| r.map(|v| v as f32)).collect(),
             index: self.index,
+            thin: self.thin,
         }
     }
 }

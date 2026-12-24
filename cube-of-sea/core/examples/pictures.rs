@@ -2,6 +2,7 @@
 //!
 //! Draws the pictures listed in tools/pictures.txt without a window, as tools/pictures.mjs does with the original.
 //! With FRAMES=5 in the environment it draws each of them five more times, and tells the median of the times that takes.
+//! With SHARE=0.7 it works out the water for fewer pixels, see `Renderer::resize`.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -56,7 +57,8 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let out = args.next().expect("where to?");
     let names: Vec<_> = args.collect();
-    let frames: usize = std::env::var("FRAMES").map_or(0, |n| n.parse().unwrap());
+    let number = |name, usual: f64| std::env::var(name).map_or(usual, |n| n.parse().unwrap());
+    let (frames, share) = (number("FRAMES", 0.0) as usize, number("SHARE", 1.0));
     fs::create_dir_all(&out).unwrap();
     let (device, queue) = device();
     let yacht = yacht::build();
@@ -88,7 +90,7 @@ fn main() {
         *world = World::new(cube, world.life.take(), q.fineness().waves());
         world.reset();
         renderer.enter(place);
-        renderer.resize(w as u32, h as u32);
+        renderer.resize(w as u32, h as u32, share);
         let mut camera = Camera::default();
         camera.show(cube.base, cube.peak);
         camera.layout(w, h, Margins { left: 28.0, right: 28.0, top: 40.0, bottom: 26.0 });

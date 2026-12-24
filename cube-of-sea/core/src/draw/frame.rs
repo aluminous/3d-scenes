@@ -85,6 +85,7 @@ pub struct Frame {
     shadow_tint: [f32; 3],
     _gap: f32,
 
+    share: [f32; 2],
     bed: [f32; 2],
     drift: [f32; 2],
     gust: [f32; 2],
@@ -93,6 +94,7 @@ pub struct Frame {
     wavelets_across: [f32; 2],
     flag: [f32; 2],
     sway: [f32; 2],
+    _gap2: [f32; 2],
     splashes: [[f32; 4]; 12],
 }
 
@@ -154,8 +156,9 @@ fn around(towards: V3, low: f64, high: f64) -> M4 {
 }
 
 impl Frame {
-    /// size: of the picture in pixels. span: time since the last one. things: whether there are any in the water, and above it.
-    pub fn new(cube: &Cube, world: &World, view: &View, size: [u32; 2], span: f64, field: &Field, things: [bool; 2], q: &Fineness) -> (Frame, Lie) {
+    /// sizes: of the picture in pixels, and of the water and the ground in it. span: time since the last one. things: whether
+    /// there are any in the water, and above it.
+    pub fn new(cube: &Cube, world: &World, view: &View, sizes: [[u32; 2]; 2], span: f64, field: &Field, things: [bool; 2], q: &Fineness) -> (Frame, Lie) {
         let look = &cube.look;
         let ahead = world.left; // the picture is for now, not for the last whole step
         let time = world.time + ahead;
@@ -169,7 +172,7 @@ impl Frame {
         let eye = to_block.transform_point3(view.eye);
         let clip = view.clip * to_world;
         let back = clip.inverse();
-        let [w, h] = size.map(f64::from);
+        let [[width, height], [w, h]] = sizes.map(|s| s.map(f64::from));
         let far = |x, y| back.project_point3(v3(x, y, 1.0));
         let reach = (clip * far(0.0, 0.0).extend(1.0)).w;
 
@@ -199,7 +202,7 @@ impl Frame {
             apart: [(far(1.0, 0.0) - far(-1.0, 0.0)) / (w * reach), (far(0.0, -1.0) - far(0.0, 1.0)) / (h * reach)].map(axis),
 
             eye: vector(eye),
-            aspect: (w / h) as f32,
+            aspect: (width / height) as f32,
             sun: vector(sun),
             dt: span as f32,
             sun_world: vector(sun_world),
@@ -254,6 +257,7 @@ impl Frame {
             shadow_tint: look.shadow,
             _gap: 0.0,
 
+            share: [w / width, h / height].map(|v| v as f32),
             bed: look.bed,
             drift: [wind.cos(), wind.sin()].map(|k| (0.09 * sea * k) as f32),
             gust: wrapped(time, [0.011, -0.016]),
@@ -262,6 +266,7 @@ impl Frame {
             wavelets_across: wrapped(time, [0.050, -0.035]),
             flag: turning(time, [9.0, 7.3]),
             sway: turning(time, [0.83, 0.71]),
+            _gap2: [0.0; 2],
             splashes,
         };
         (frame, Lie { eye, view: clip, cast, sunk })

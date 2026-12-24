@@ -205,8 +205,9 @@ fn table(seed: u32, few: bool) -> Model {
         let v = 1.004 * v;
         top(u, v) - V3::Y * (0.034 + 0.30 * (1.0 - v).powi(4) + 0.03 * (1.0 - v))
     };
-    m.sheet(top, nu, 6, |_, v, _| [smooth(0.70, 1.0, v), 0.86 + 0.14 * v, 0.0], |_, _, _| stiff(Knobs, 2.2));
-    m.sheet(under, nu, 4, |_, v, _| [smooth(0.85, 1.0, v), 0.6, 0.0, 0.30 + 0.4 * v], |_, _, _| stiff(Ribs, 1.0));
+    // Leaves, because their rims do not quite meet
+    m.leaf(top, nu, 6, |_, v, _| [smooth(0.70, 1.0, v), 0.86 + 0.14 * v, 0.0], |_, _, _| stiff(Knobs, 2.2));
+    m.leaf(under, nu, 4, |_, v, _| [smooth(0.85, 1.0, v), 0.6, 0.0, 0.30 + 0.4 * v], |_, _, _| stiff(Ribs, 1.0));
     let foot = [v3(0.0, -0.15, 0.0), v3(0.02, 0.1, 0.0), v3(0.0, 0.26, 0.01), v3(0.0, 0.40, 0.0)];
     m.tube(&foot, |t| 0.15 + 0.12 * (1.0 - t).powi(2) + 0.10 * t.powi(4), 7, false, |_, _| [0.0, 0.5, 0.0, 0.35], |_, _| stiff(Knobs, 1.0));
     m.pack()
@@ -225,7 +226,7 @@ pub fn lettuce(seed: u32, few: bool) -> Model {
             let up = (0.86 - 0.42 * behind) * v.powf(1.35) * (1.0 + 0.10 * (u * 9.0 + q).sin()) + 0.055 * v * v * (u * 23.0 + q).sin();
             v3(out * c, up - 0.05, out * s)
         };
-        m.sheet(plate, nu, nv, |_, v, _| [smooth(0.55, 1.0, v), 0.62 + 0.38 * v, 0.0, 0.35 + 0.65 * v], |_, _, _| stiff(Ribs, 1.2));
+        m.leaf(plate, nu, nv, |_, v, _| [smooth(0.55, 1.0, v), 0.62 + 0.38 * v, 0.0, 0.35 + 0.65 * v], |_, _, _| stiff(Ribs, 1.2));
     }
     m.pack()
 }
@@ -261,7 +262,7 @@ fn pipes(seed: u32, few: bool) -> Model {
         let ((s, c), out) = ((i as f64 * 2.2 + r.next()).sin_cos(), 0.30 + 0.14 * r.next());
         let (tall, wide, lean) = (1.15 * (0.62 + 0.5 * r.next()), 0.20 * (0.8 + 0.4 * r.next()), 0.30 * r.next());
         let wall = |u: f64, v: f64| {
-            let (k, b) = ((v * N).min(N - 1.0) as usize, u * TAU);
+            let (k, b) = ((v * N).min(N - 1.0) as usize, (1.0 - u) * TAU);
             let [y, far, _] = mix3(WALL[k], WALL[k + 1], v * N - k as f64);
             let far = wide * far * (1.0 + 0.05 * (2.0 * b + i as f64).sin());
             v3(c, 0.0, s) * (out + lean * y * y * tall) + v3(far * b.cos(), y * tall - 0.06, far * b.sin())
@@ -400,8 +401,16 @@ pub struct Plant<'a> {
 
 /// Makes one big mesh of a garden.
 pub async fn grow(garden: &[Plant<'_>]) -> Model {
-    let (n, faces) = garden.iter().fold((0, 0), |(n, faces), p| (n + p.model.position.len(), faces + p.model.index.len()));
-    let mut all = Model { position: Vec::with_capacity(n), normal: Vec::with_capacity(n), paint: Vec::with_capacity(n), rig: Vec::with_capacity(n), index: Vec::with_capacity(faces) };
+    let sum = |of: fn(&Model) -> usize| garden.iter().map(|p| of(p.model)).sum();
+    let (n, index, thin) = (sum(|m| m.position.len()), sum(|m| m.index.len()), sum(|m| m.thin.len()));
+    let mut all = Model {
+        position: Vec::with_capacity(n),
+        normal: Vec::with_capacity(n),
+        paint: Vec::with_capacity(n),
+        rig: Vec::with_capacity(n),
+        index: Vec::with_capacity(index),
+        thin: Vec::with_capacity(thin),
+    };
     let (wide, single) = (|v: &[f32; 3]| V3::from(v.map(f64::from)), |v: V3| v.as_vec3().to_array());
     let mut busy = 0;
     for &Plant { model: m, at, up, yaw, size, hue: [body, tips], light } in garden {
@@ -417,6 +426,7 @@ pub async fn grow(garden: &[Plant<'_>]) -> Model {
         }));
         all.rig.extend(m.rig.iter().map(|&[sway, phase, pattern, fine]| [(sway as f64 * size) as f32, (phase as f64 + at.x) as f32, pattern, fine]));
         all.index.extend(m.index.iter().map(|i| first + i));
+        all.thin.extend(m.thin.iter().map(|i| first + i));
         busy += m.position.len();
         if busy > 4000 {
             busy = 0;

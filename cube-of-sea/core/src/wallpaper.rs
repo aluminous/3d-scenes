@@ -29,8 +29,9 @@ pub struct Input {
     pub touch: Option<[f32; 2]>,
 }
 
-/// Most pixels to a picture, and steps of work on another cube between two of them.
-const PIXELS: [f64; 3] = [0.9e6, 1.7e6, 2.8e6];
+/// At most, for each quality: in the picture, and in the water and the ground, which take the most work.
+const PIXELS: [[f64; 2]; 3] = [[1.0e6, 0.45e6], [1.8e6, 0.9e6], [3.0e6, 1.7e6]];
+/// Steps of work on another cube between two pictures.
 const STEPS: usize = 4;
 
 pub struct Wallpaper {
@@ -73,17 +74,22 @@ impl Wallpaper {
         }
         let [w, h] = [width, height].map(|v| f64::from(v.max(1)));
         self.size = [w, h].map(|v| v / f64::from(density).max(0.1));
-        let share = (PIXELS[self.quality as usize] / (w * h)).sqrt().min(1.0);
-        let pixels = [w, h].map(|v| (v * share).round().max(1.0) as u32);
+        let [all, water] = PIXELS[self.quality as usize].map(|n| (n / (w * h)).sqrt().min(1.0));
+        let pixels = [w, h].map(|v| (v * all).round().max(1.0) as u32);
         // On a screen that stands upright the block keeps clear of the clock above it and the icons below it
         let [w, h] = self.size;
         let (side, top, bottom) = if h > w { (0.03 * w, 0.20 * h, 0.12 * h) } else { (0.06 * w, 0.08 * h, 0.12 * h) };
-        self.scene.resize([w, h], Margins { left: side, right: side, top, bottom }, pixels);
+        self.scene.resize([w, h], Margins { left: side, right: side, top, bottom }, pixels, water / all);
         pixels.into()
     }
 
     /// Draws the next picture.
     pub fn frame(&mut self, into: &TextureView, input: &Input) {
+        self.update(input);
+        self.scene.draw(into);
+    }
+    /// All of that but the drawing.
+    pub fn update(&mut self, input: &Input) {
         let Input { dt, settings: [cube, sea, anchored, near], page, tilt, down, touch } = *input;
         let (dt, cube) = (f64::from(dt), (cube as usize).min(CUBES.len() - 1));
         let scene = &mut self.scene;
@@ -135,7 +141,6 @@ impl Wallpaper {
         if scene.cube() == cube {
             scene.forget(); // the others only take up room
         }
-        scene.draw(into);
     }
 }
 

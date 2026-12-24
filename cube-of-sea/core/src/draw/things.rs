@@ -40,9 +40,9 @@ struct Kind {
     _gap: [u32; 25], // up to STRIDE
 }
 
-/// Where the model of a kind is in the buffers.
+/// Where the model of a kind is in the buffers: its closed shapes, and its thin ones.
 struct Part {
-    index: Range<u32>,
+    index: [Range<u32>; 2],
     base: i32,
 }
 
@@ -66,8 +66,12 @@ impl Things {
         let (mut corners, mut index, mut parts, mut about) = (vec![], vec![], vec![], vec![]);
         for k in kinds {
             let m = &k.model;
-            parts.push(Part { index: index.len() as u32..(index.len() + m.index.len()) as u32, base: corners.len() as i32 });
-            index.extend_from_slice(&m.index);
+            let mut add = |list: &[u32]| {
+                let first = index.len() as u32;
+                index.extend_from_slice(list);
+                first..index.len() as u32
+            };
+            parts.push(Part { index: [add(&m.index), add(&m.thin)], base: corners.len() as i32 });
             corners.extend((0..m.position.len()).map(|i| Corner { place: m.position[i], normal: m.normal[i], paint: m.paint[i], rig: m.rig[i] }));
 
             let mut kind = Kind { gloss: k.gloss, skin: k.skin as u32, ..Zeroable::zeroed() };
@@ -109,16 +113,20 @@ impl Things {
         gpu.queue.write_buffer(&copies.buffer, 0, bytemuck::cast_slice(&copies.all));
     }
 
-    /// Draws the kinds that are wanted.
-    pub fn draw(&self, pass: &mut RenderPass, kinds: &[things::Kind], wanted: fn(&things::Kind) -> bool) {
+    /// Draws the kinds that are wanted, with one pipeline for closed shapes and another one for thin ones.
+    pub fn draw(&self, pass: &mut RenderPass, pipelines: [&RenderPipeline; 2], kinds: &[things::Kind], wanted: fn(&things::Kind) -> bool) {
         let copies = self.copies.borrow();
         pass.set_vertex_buffer(0, self.corners.slice(..));
         pass.set_vertex_buffer(1, copies.buffer.slice(..));
         pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
-        for (i, ((k, part), of)) in (0..).zip(kinds.iter().zip(&self.parts).zip(&copies.of)) {
-            if wanted(k) && !of.is_empty() {
-                pass.set_bind_group(3, &self.kinds, &[i * STRIDE as u32]);
-                pass.draw_indexed(part.index.clone(), part.base, of.clone());
+        for (shapes, pipeline) in pipelines.into_iter().enumerate() {
+            pass.set_pipeline(pipeline);
+            for (i, ((k, part), of)) in (0..).zip(kinds.iter().zip(&self.parts).zip(&copies.of)) {
+                let index = part.index[shapes].clone();
+                if wanted(k) && !of.is_empty() && !index.is_empty() {
+                    pass.set_bind_group(3, &self.kinds, &[i * STRIDE as u32]);
+                    pass.draw_indexed(index, part.base, of.clone());
+                }
             }
         }
     }

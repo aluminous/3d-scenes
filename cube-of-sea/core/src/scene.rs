@@ -238,10 +238,11 @@ impl Scene {
 
     // ---------------------------------------------------------------- pictures
 
-    /// Changes the size of the picture, in points and in pixels, and how much of its edges to keep free.
-    pub fn resize(&mut self, [w, h]: [f64; 2], margins: Margins, [width, height]: [u32; 2]) {
+    /// Changes the size of the picture, in points and in pixels, and how much of its edges to keep free. share: how fine the
+    /// water is worked out in it, see `Renderer::resize`.
+    pub fn resize(&mut self, [w, h]: [f64; 2], margins: Margins, [width, height]: [u32; 2], share: f64) {
         self.camera.layout(w, h, margins);
-        self.renderer.resize(width, height);
+        self.renderer.resize(width, height, share);
         self.stale = true;
     }
 

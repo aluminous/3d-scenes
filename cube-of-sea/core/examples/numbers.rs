@@ -34,7 +34,7 @@ impl Out {
         self.write(&format!("{name}-normal"), &m.normal);
         self.bytes(&format!("{name}-paint"), &m.paint);
         self.write(&format!("{name}-rig"), &m.rig);
-        self.index(&format!("{name}-index"), &m.index);
+        self.index(&format!("{name}-index"), &[&m.index[..], &m.thin].concat());
     }
 }
 

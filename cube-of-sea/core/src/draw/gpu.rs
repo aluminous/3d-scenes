@@ -41,6 +41,8 @@ pub struct Recipe<'a> {
     pub depth: Option<bool>,
     pub samples: u32,
     pub strip: bool,
+    /// The sides of triangles that are left out.
+    pub hidden: Option<Face>,
     pub buffers: &'a [Option<VertexBufferLayout<'a>>],
     pub constants: &'a [(&'a str, f64)],
 }
@@ -177,7 +179,7 @@ fn pipeline_layout(device: &Device, groups: &[&BindGroupLayout]) -> PipelineLayo
 
 /// To cover a whole picture. What is painted, and into what, still has to be filled in.
 pub fn screen<'a>(layout: &'a PipelineLayout, code: &'a ShaderModule) -> Recipe<'a> {
-    Recipe { layout, code, mesh: "screen", paint: None, into: &[], blend: None, depth: None, samples: 1, strip: false, buffers: &[], constants: &[] }
+    Recipe { layout, code, mesh: "screen", paint: None, into: &[], blend: None, depth: None, samples: 1, strip: false, hidden: None, buffers: &[], constants: &[] }
 }
 
 fn pipeline(device: &Device, r: Recipe) -> RenderPipeline {
@@ -187,7 +189,7 @@ fn pipeline(device: &Device, r: Recipe) -> RenderPipeline {
         label: Some(r.paint.unwrap_or(r.mesh)),
         layout: Some(r.layout),
         vertex: VertexState { module: r.code, entry_point: Some(r.mesh), compilation_options: compilation_options.clone(), buffers: r.buffers },
-        primitive: PrimitiveState { topology: if r.strip { PrimitiveTopology::TriangleStrip } else { PrimitiveTopology::TriangleList }, ..Default::default() },
+        primitive: PrimitiveState { topology: if r.strip { PrimitiveTopology::TriangleStrip } else { PrimitiveTopology::TriangleList }, cull_mode: r.hidden, ..Default::default() },
         depth_stencil: r.depth.map(|write| DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(CompareFunction::LessEqual), stencil: Default::default(), bias: Default::default() }),
         multisample: MultisampleState { count: r.samples, ..Default::default() },
         fragment: r.paint.map(|paint| FragmentState { module: r.code, entry_point: Some(paint), compilation_options, targets: &targets }),

@@ -76,6 +76,7 @@ struct Frame {
     froth: f32,         // drifts through the foam along the shore
     shadow_tint: vec3f,
 
+    share: vec2f,       // pixels of the water and the ground, which may be worked out more coarsely, to one of the picture
     bed: vec2f,         // the beam through the cut face fades out between these heights
     drift: vec2f,       // of the foam with the wind
     // What drifts with time comes ready made, wrapped round: seconds alone would grow too coarse within hours

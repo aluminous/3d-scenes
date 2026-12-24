@@ -32,7 +32,8 @@ async function pickQuality() {
 }
 
 const QUALITIES = ['low', 'medium', 'high'];
-const PIXELS = { high: 2.8e6, medium: 1.7e6, low: 0.9e6 }; // at most
+/** At most: in the picture, and in the water and the ground, which take the most work. */
+const PIXELS = { high: [4.2e6, 2.8e6], medium: [2.8e6, 1.3e6], low: [1.7e6, 0.7e6] };
 
 /** Remembers the chosen cube: agreeing to share motion reloads the page. */
 const memory = {
@@ -246,16 +247,18 @@ function layout() {
   app.fit = true;
 }
 
-/** Sizes the picture: sharp where the device can keep up, softer where it cannot. */
+/** Sizes the picture. Where the device cannot keep up the water gets softer first, and the rest only after that. */
 function fit() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
   app.fit = false;
+  app.ratio = devicePixelRatio;
   const wide = w / h > 1.12, sideways = h <= 480 && w / h >= 1.5; // as in style.css
   const head = $('head').getBoundingClientRect(), dock = $('dock').getBoundingClientRect();
   const free = sideways ? [136, 136, 32, 14] : wide ? [28, 28, 40, 26] : [12, 12, Math.min(head.bottom + 4, h * 0.24), Math.min(h - dock.top + 6, h * 0.34)];
-  const sharp = Math.max(app.scale * Math.min(devicePixelRatio || 1, 2, Math.sqrt(PIXELS[app.quality] / (w * h))), 0.3);
-  app.sea.resize(w, h, ...free, ...[w, h].map((v) => Math.max(2, Math.round(v * sharp))));
+  const [all, water] = PIXELS[app.quality].map((n) => Math.min(devicePixelRatio || 1, 3, Math.sqrt(n / (w * h))));
+  const sharp = Math.max(all * Math.min(1, 1.6 * app.scale), 0.3), share = Math.min(1, Math.max(water * app.scale, 0.3) / sharp);
+  app.sea.resize(w, h, ...free, ...[w, h].map((v) => Math.max(2, Math.round(v * sharp))), share);
 }
 
 /** Watches the time between frames and moves the resolution up or down a notch. */
@@ -297,7 +300,7 @@ function tick(now) {
   const { sea } = app;
   const ms = app.last ? now - app.last : 16;
   app.last = now;
-  if (app.fit) fit();
+  if (app.fit || app.ratio !== devicePixelRatio) fit(); // the window may have moved to another screen
   sea.keys(on('up') - 0.7 * on('down'), on('right') - on('left'), on('e') - on('q'));
   if (sea.is_lost()) return lost();
   if (sea.update(Math.min(ms / 1000, 0.1))) sea.draw();

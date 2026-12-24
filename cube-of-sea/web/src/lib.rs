@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cube_of_sea::camera::Margins;
+use cube_of_sea::math::shuffle;
 use cube_of_sea::scene::{Grip, Keys, Tool};
 use cube_of_sea::work::Job;
 use cube_of_sea::{Quality, Scene};
@@ -60,6 +61,7 @@ impl Sea {
         device.set_device_lost_callback(move |reason, _| tell.store(reason != DeviceLostReason::Destroyed, Ordering::Relaxed));
         let config = surface.get_default_config(&adapter, 2, 2).ok_or_else(|| JsError::new("this canvas cannot show what the graphics device draws"))?;
 
+        shuffle((js_sys::Math::random() * f64::from(u32::MAX)) as u32);
         let quality = [Quality::Low, Quality::Medium, Quality::High][quality.min(2) as usize];
         let mut job = Job::new(Scene::new(device.clone(), queue.clone(), config.format, quality, cube, calm));
         let mut done = 0;
@@ -76,14 +78,15 @@ impl Sea {
         Ok(Sea { scene, surface, config, device, queue, lost })
     }
 
-    /// The size of the canvas, how much of its edges the controls cover, and how many pixels to draw.
+    /// The size of the canvas, how much of its edges the controls cover, how many pixels to draw, and the share of them, along
+    /// either axis, that the water is worked out for.
     #[allow(clippy::too_many_arguments)]
-    pub fn resize(&mut self, w: f64, h: f64, left: f64, right: f64, top: f64, bottom: f64, width: u32, height: u32) {
+    pub fn resize(&mut self, w: f64, h: f64, left: f64, right: f64, top: f64, bottom: f64, width: u32, height: u32, share: f64) {
         if [width, height] != [self.config.width, self.config.height] {
             (self.config.width, self.config.height) = (width, height);
             self.surface.configure(&self.device, &self.config);
         }
-        self.scene.resize([w, h], Margins { left, right, top, bottom }, [width, height]);
+        self.scene.resize([w, h], Margins { left, right, top, bottom }, [width, height], share);
     }
 
     /// Moves on by dt seconds. Returns whether there is something new to draw.

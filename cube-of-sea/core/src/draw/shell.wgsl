@@ -101,22 +101,42 @@ fn steps(s: Spot, n: vec3f, v: vec3f) -> mat2x3f {
     return mat2x3f(frame.apart[0] - k * dot(frame.apart[0], n), frame.apart[1] - k * dot(frame.apart[1], n)) * s.far;
 }
 
+/// The colour that was worked out for a place on the map of them, if it is one of this side.
+fn worked_out(at: vec2i, side: u32) -> vec4f {
+    let c = textureLoad(worked, at, 0);
+    return select(vec4f(0.0), vec4f(c.rgb, 1.0), c.a == f32(side));
+}
+fn sharply(f: f32) -> vec4f { // the weights of the four texels around a place, after Catmull and Rom
+    let f2 = f * f;
+    let f3 = f2 * f;
+    return vec4f(-f + 2.0 * f2 - f3, 2.0 - 5.0 * f2 + 3.0 * f3, f + 4.0 * f2 - 3.0 * f3, f3 - f2) * 0.5;
+}
 @fragment
 fn shown(in: Side) -> @location(0) vec4f {
-    let at = vec2i(in.at.xy);
-    let side = f32(in.side);
-    let c = textureLoad(worked, at, 0);
-    if c.a == side {
-        return vec4f(c.rgb, 1.0);
+    let at = in.at.xy * frame.share - 0.5;
+    let first = floor(at);
+    let f = at - first;
+    let i = vec2i(first);
+    if all(f == vec2f(0.0)) {
+        let c = worked_out(i, in.side);
+        if c.a > 0.0 {
+            return c;
+        }
     }
-    // Something else is in the middle of this pixel, but not of its neighbours
+    let wx = sharply(f.x);
+    let wy = sharply(f.y);
     var sum = vec4f(0.0);
-    for (var i = 0; i < 9; i++) {
-        let c = textureLoad(worked, at + vec2i(i % 3, i / 3) - 1, 0);
-        sum += select(vec4f(0.0), vec4f(c.rgb, 1.0), c.a == side);
+    var near = vec4f(0.0);
+    for (var k = 0; k < 16; k++) {
+        let c = worked_out(i + vec2i(k & 3, k >> 2) - 1, in.side);
+        sum += c * wx[k & 3] * wy[k >> 2];
+        near += c;
     }
-    if sum.a == 0.0 {
+    if sum.a > 0.5 {
+        return vec4f(max(sum.rgb, vec3f(0.0)) / sum.a, 1.0);
+    }
+    if near.a == 0.0 { // not even close by
         discard;
     }
-    return sum / sum.a;
+    return near / near.a;
 }
