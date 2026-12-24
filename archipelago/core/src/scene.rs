@@ -12,7 +12,8 @@ const WP: f64 = 38.0; // weather period, km
 const N3: u32 = 128;
 const SHN: u32 = 768;
 const R8: TextureFormat = TextureFormat::R8Unorm;
-const LAMPS: TextureFormat = TextureFormat::R16Float;
+const R16: TextureFormat = TextureFormat::R16Float;
+const RG8: TextureFormat = TextureFormat::Rg8Unorm;
 const THIN: [[f64; 2]; 2] = [[1.9, 11.0], [2.3, 4.4]]; // how each planting layer thins with distance
 
 struct Quality { px: f64, cs: f64, steps: u32, brush: f64 }
@@ -23,9 +24,9 @@ const Q: [Quality; 4] = [
 
 /// What the viewer controls.
 #[derive(Clone, Copy)]
-pub struct State { pub hour: f64, pub cover: f64, pub squalls: usize, pub seed: u32, pub play: bool, pub yaw: f64, pub pitch: f64, pub alt: f64, pub t: f64, pub cx: f64, pub cz: f64 }
+pub struct State { pub hour: f64, pub cover: f64, pub squalls: usize, pub seed: u32, pub yaw: f64, pub pitch: f64, pub alt: f64, pub t: f64, pub cx: f64, pub cz: f64 }
 impl Default for State {
-    fn default() -> Self { State { hour: 15.8, cover: 0.5, squalls: 0, seed: 7, play: true, yaw: 0.0, pitch: -0.62, alt: 5.1, t: 40.0, cx: 0.0, cz: 0.0 } }
+    fn default() -> Self { State { hour: 15.8, cover: 0.5, squalls: 0, seed: 7, yaw: 0.0, pitch: -0.62, alt: 5.1, t: 40.0, cx: 0.0, cz: 0.0 } }
 }
 
 /// One rain cloud: it towers up, rains itself out and fades.
@@ -52,11 +53,12 @@ fn halton(mut i: u32, b: u32) -> f64 {
     while i > 0 { f /= b as f64; r += f * (i % b) as f64; i /= b; }
     r - 0.5
 }
-fn cloud_pipe(gpu: &Gpu, level: usize) -> Pipe { gpu.pipe(&format!("cloud{}", Q[level].steps), &[HF, HF], Opt::default()) }
+fn cloud_pipe(gpu: &Gpu, level: usize) -> Pipe { gpu.pipe(&format!("cloud{}", Q[level].steps), &[HF, R16], Opt::default()) }
 
 impl Scene {
     /// Bakes the noise, builds the world and compiles everything. `format` is the screen's (not an sRGB one).
     pub async fn new(mut gpu: Gpu, s: State, level: usize, format: TextureFormat, dice: u32) -> Self {
+        let level = level.min(Q.len() - 1);
         let g0 = Globals::zeroed();
         let none: Slots = Default::default();
         let clouds = gpu.tex(N3, N3, N3, B8, Wrap::TileMips);
@@ -73,8 +75,8 @@ impl Scene {
             gpu.submit(e);
         }
         gpu.mips(&clouds);
-        let mut bake = |name, n, format| {
-            let t = gpu.tex(n, n, 1, format, Wrap::TileMips);
+        let mut bake = |name, n, format, wrap| {
+            let t = gpu.tex(n, n, 1, format, wrap);
             let (p, v, mut e) = (gpu.pipe(name, &[format], Opt::default()), gpu.level(&t, 0), gpu.encoder());
             gpu.full(&mut e, &p, &[&v], &g0, &none);
             gpu.submit(e);
@@ -83,15 +85,15 @@ impl Scene {
         };
         let mut slots: Slots = Default::default();
         slots[t3] = Some(clouds);
-        slots[tN] = Some(bake("bake2", 512, B8));
-        slots[tW0] = Some(bake("bakeW", 1024, HF));
+        slots[tN] = Some(bake("bake2", 512, B8, Wrap::TileMips));
+        slots[tW0] = Some(bake("bakeW", 1024, HF, Wrap::Tile));
         slots[tW] = Some(gpu.tex(1024, 1024, 1, HF, Wrap::Tile));
         slots[tT] = Some(gpu.tex(2048, 2048, 1, HF, Wrap::TileMips));
         slots[tX] = Some(gpu.tex(64, 64, 1, HF, Wrap::TileNear));
-        slots[tL] = Some(gpu.tex(2048, 2048, 1, LAMPS, Wrap::TileMips));
+        slots[tL] = Some(gpu.tex(2048, 2048, 1, R16, Wrap::TileMips));
         let add = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
         let land = [gpu.pipe("bakeT", &[HF], Opt::default()), gpu.pipe("enc", &[B8], Opt::default()), gpu.pipe("carve", &[HF], Opt::default()), gpu.pipe("max", &[HF], Opt::default()),
-            gpu.pipe("plant", &[B8], Opt::default()), gpu.pipe("splat", &[LAMPS], Opt { blend: Some(BlendState { color: add, alpha: add }), per_instance: true, depth: None })];
+            gpu.pipe("plant", &[B8], Opt::default()), gpu.pipe("splat", &[R16], Opt { blend: Some(BlendState { color: add, alpha: add }), per_instance: true, depth: None })];
 
         let face = StencilFaceState { compare: CompareFunction::Equal, fail_op: StencilOperation::Keep, depth_fail_op: StencilOperation::Keep, pass_op: StencilOperation::IncrementClamp };
         let depth = |write, compare, once: bool| Some(DepthStencilState { format: DS, depth_write_enabled: Some(write), depth_compare: Some(compare), bias: Default::default(),
@@ -103,7 +105,7 @@ impl Scene {
         let plain = |n: &str, t: &[TextureFormat]| gpu.pipe(n, t, Opt::default());
         let pipes = Pipes {
             shadow: plain("shadow", &[HF]), wx: plain("wx", &[HF]), cloud: cloud_pipe(&gpu, level),
-            ground: gpu.pipe("ground", &[HF, B8], Opt { depth: depth(true, CompareFunction::Always, false), ..Default::default() }),
+            ground: gpu.pipe("ground", &[HF, RG8], Opt { depth: depth(true, CompareFunction::Always, false), ..Default::default() }),
             treeshade: gpu.pipe("treeshade", &[HF], Opt { blend: darken, depth: depth(false, CompareFunction::LessEqual, true), per_instance: true }),
             tree: gpu.pipe("tree", &[HF], Opt { depth: depth(true, CompareFunction::LessEqual, false), per_instance: true, blend: None }),
             resolve: plain("resolve", &[HF]), resolveg: plain("resolveg", &[HF]), grade: plain("grade", &[B8]), paint: plain("paint", &[format]),
@@ -114,7 +116,7 @@ impl Scene {
         let mut me = Scene {
             skip: 0,
             shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), trees: empty(), lights: empty(), s, level, pipes, slots, sized: None, groups: HashMap::new(),
-            n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: dice.max(1) as u64, look: [s.yaw, s.pitch, s.alt], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
+            n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
             cells: Default::default(), bolt: 6.0, met: Meteor { a: [0.0, 0.0, 1.0, 0.0], b: [0.0, 0.0, 1.0, 0.0], t: 7.0, ..Default::default() },
             flocks: std::array::from_fn(|i| { let i = i as f64; [(i * 2.63) % 5.0 - 2.5, -1.5 - (i * 1.71) % 4.5, -1.0 - (i * 0.37) % 1.1, i * 1.3 + 0.4] }), gpu,
         };
@@ -181,9 +183,10 @@ impl Scene {
         self.reset = true;
     }
 
+    /// 0 low to 3 ultra. Call `resize` afterwards: the level decides the drawing sizes too.
     pub fn set_level(&mut self, level: usize) {
+        let level = level.min(Q.len() - 1);
         if level != self.level { self.level = level; self.pipes.cloud = cloud_pipe(&self.gpu, level); }
-        if let Some(..) = self.sized { let v = self.view; self.resize(v[0], v[1], v[2]); }
     }
     pub fn reset(&mut self) { self.reset = true; }
     /// Goes back to the starting island. Positions and time lose precision over days of flying, so a wallpaper does this now and then while out of sight.
@@ -205,14 +208,16 @@ impl Scene {
         let (w, h) = (px(cw, k), px(ch, k));
         let (lw, lh) = ((w as f64 * q.cs).ceil() as u32, (h as f64 * q.cs).ceil() as u32);
         self.view = [cw, ch, dpr];
-        self.sized = None;
+        if self.sized.as_ref().is_some_and(|z| (z.w, z.he, z.lw, z.lh, z.can) == (w, h, lw, lh, can)) { return can; }
+        self.sized = None; // lets go of the old set, everywhere, before making the new one
+        self.groups.clear();
+        for i in [tC, tD, tE, tG, tH, tSh] { self.slots[i] = None; }
         let gpu = &self.gpu;
         let t = |w, h, f, wrap| gpu.tex(w, h, 1, f, wrap);
         self.sized = Some(Sized {
-            g: t(w, h, HF, Wrap::Clamp), sh: t(w, h, B8, Wrap::ClampNear), c: t(lw, lh, HF, Wrap::ClampNear), d: t(lw, lh, HF, Wrap::Clamp), h: [0; 2].map(|_| t(w, h, HF, Wrap::Clamp)), e: [0; 2].map(|_| t(w, h, HF, Wrap::Clamp)),
+            g: t(w, h, HF, Wrap::Clamp), sh: t(w, h, RG8, Wrap::ClampNear), c: t(lw, lh, HF, Wrap::ClampNear), d: t(lw, lh, R16, Wrap::Clamp), h: [0; 2].map(|_| t(w, h, HF, Wrap::Clamp)), e: [0; 2].map(|_| t(w, h, HF, Wrap::Clamp)),
             l: t(w, h, B8, Wrap::Clamp), ds: t(w, h, DS, Wrap::Clamp).view, w, he: h, lw, lh, can,
         });
-        self.groups.clear();
         self.reset = true;
         can
     }
@@ -246,7 +251,7 @@ impl Scene {
     /// the picture on any screen. Fills in g and returns the brightest lightning flash.
     fn squalls(&mut self, dt: f64, yaw: f64, cam: [f64; 3], wx: f64, wz: f64, tx: f64, g: &mut Globals) -> f64 {
         let (mut any, mut fl) = (0.0f64, 0.0f64);
-        let want = [0, 3, 5][self.s.squalls];
+        let want = [0, 3, 5][self.s.squalls.min(2)];
         let fresh = self.cells.iter().all(|c| c.life == 0.0);
         let (fx, fz) = (yaw.sin(), -yaw.cos());
         let near = (1.2 * cam[1] / (-self.s.pitch).max(0.2).tan()).max(4.8).min(13.0);
@@ -322,9 +327,12 @@ impl Scene {
     /// Moves time on by dt seconds and draws the result.
     pub fn render(&mut self, target: &TextureView, dt: f64) {
         let z = self.sized.take().expect("call resize before render");
-        let (t, dt_move) = (self.s.t, if self.s.play { dt } else { 0.0 });
+        let t = self.s.t;
         let look_h = |t: f64| 0.35 * (t * 0.011).sin(); // slow, wandering heading
-        if self.s.play { let s = &mut self.s; s.t += dt; s.cz -= dt * 0.085 * look_h(s.t).cos(); s.cx += dt * 0.085 * look_h(s.t).sin(); }
+        let s = &mut self.s;
+        s.t += dt;
+        s.cz -= dt * 0.085 * look_h(s.t).cos();
+        s.cx += dt * 0.085 * look_h(s.t).sin();
         let (s, ease) = (self.s, 1.0 - (-dt * 6.0).exp());
         for (a, b) in self.look.iter_mut().zip([s.yaw, s.pitch, s.alt]) { *a += (b - *a) * ease; }
         let (yaw, pit, roll) = (self.look[0] + look_h(s.t), self.look[1] + 0.015 * (t * 0.09).sin(), 0.018 * (t * 0.061).sin());
@@ -341,9 +349,9 @@ impl Scene {
         let l = light(s.hour);
         let (wx, wz, hn) = (t * 0.021, t * 0.009, (s.hour + 12.0) % 24.0);
         let late = ss(9.5, 13.2, hn) * (1.0 - ss(16.0, 17.4, hn));
-        self.meteor(dt_move, yaw, l.dark);
+        self.meteor(dt, yaw, l.dark);
         let mut v = Globals::zeroed();
-        let flash = self.squalls(dt_move, yaw, cam, wx, wz, tan[0], &mut v);
+        let flash = self.squalls(dt, yaw, cam, wx, wz, tan[0], &mut v);
         let (w, h) = (z.w, z.he);
         let res = |w: u32, h: u32| [w as f32, h as f32];
         v = Globals {
@@ -423,8 +431,8 @@ impl Scene {
         let wrap = |v: f64, c: f64, r: f64| c + ((v - c + r) % (2.0 * r) + 2.0 * r) % (2.0 * r) - r;
         for (i, b) in self.flocks.iter_mut().enumerate() { // birds: six loose flocks gliding between the camera and the clouds
             let an = b[3] + (t * 0.05 + i as f64).sin() * 0.6;
-            b[0] += an.sin() * dt_move * 0.05;
-            b[1] += an.cos() * dt_move * 0.05;
+            b[0] += an.sin() * dt * 0.05;
+            b[1] += an.cos() * dt * 0.05;
             top.uK[i] = f([wrap(b[0], cam[0] + yaw.sin() * 2.6, 3.0), cam[1] + b[2], wrap(b[1], cam[2] - yaw.cos() * 2.6, 3.0), 0.015]);
             top.uKd[i] = f([an.sin(), an.cos(), 0.0, 0.0]);
         }

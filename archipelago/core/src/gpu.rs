@@ -13,13 +13,13 @@ pub enum Wrap { Tile, TileMips, TileNear, Clamp, ClampNear }
 pub struct Tex { pub tex: Texture, pub view: TextureView, pub samp: Sampler }
 pub type Slots = [Option<Tex>; TEXTURES];
 
-pub struct Prog { vs: ShaderModule, fs: ShaderModule, group: Option<BindGroupLayout>, layout: PipelineLayout }
+pub struct Prog { group: Option<BindGroupLayout>, layout: PipelineLayout }
 pub struct Pipe { pub prog: usize, pub pipe: RenderPipeline }
 
 const G_SIZE: u64 = 1024; // Globals, rounded up to the alignment every backend accepts
 const D_SIZE: u64 = 256;
 const G_SLOTS: u64 = 24;
-const D_SLOTS: u64 = 640;
+const D_SLOTS: u64 = 128; // the most squares of trees there are
 
 pub struct Gpu {
     pub device: Device, pub queue: Queue, progs: Vec<Prog>,
@@ -54,8 +54,6 @@ impl Gpu {
             BindGroupEntry { binding: 0, resource: part(&ubuf, 0, size_of::<Globals>()) },
             BindGroupEntry { binding: 1, resource: part(&ubuf, G_SIZE * G_SLOTS, size_of::<PerDraw>()) },
             BindGroupEntry { binding: 2, resource: part(&islands, 0, size_of::<Islands>()) } ] });
-        // Safety: these are our own shaders. Their loops all end and their array indices stay in range, so the translator's guards are not needed.
-        let module = |label: &str, src: &'static str| unsafe { device.create_shader_module_trusted(ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(src.into()) }, ShaderRuntimeChecks::unchecked()) };
         let progs = PROGRAMS.iter().map(|p| {
             let entries: Vec<_> = p.tex.iter().flat_map(|&(slot, stages)| {
                 let vis = [ShaderStages::NONE, ShaderStages::VERTEX, ShaderStages::FRAGMENT, ShaderStages::VERTEX_FRAGMENT][stages as usize];
@@ -65,7 +63,7 @@ impl Gpu {
             }).collect();
             let group = (!entries.is_empty()).then(|| device.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some(p.name), entries: &entries }));
             let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor { label: Some(p.name), bind_group_layouts: &[Some(&ulayout), group.as_ref()][..1 + group.is_some() as usize], immediate_size: 0 });
-            Prog { vs: module(p.name, p.vs), fs: module(p.name, p.fs), group, layout }
+            Prog { group, layout }
         }).collect();
         let vs = "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(vec2f(f32(i & 1u), f32(i >> 1u)) * 4. - 1., 0., 1.); }\n";
         let own = |label: &str, body: &str| device.create_shader_module(ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(format!("{vs}{body}").into()) });
@@ -94,13 +92,17 @@ impl Gpu {
 
     pub fn pipe(&self, name: &str, targets: &[TextureFormat], o: Opt) -> Pipe {
         let prog = PROGRAMS.iter().position(|p| p.name == name).expect(name);
-        let p = &self.progs[prog];
+        let p = &PROGRAMS[prog];
+        // Safety: these are our own shaders. Their loops all end and their array indices stay in range, so the translator's guards are not needed,
+        // except that lights just outside the view look up a pixel beside the picture.
+        let checks = ShaderRuntimeChecks { bounds_checks: name == "light", ..ShaderRuntimeChecks::unchecked() };
+        let module = |src: &'static str| unsafe { self.device.create_shader_module_trusted(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(src.into()) }, checks) };
         let attr = [VertexAttribute { format: VertexFormat::Float32x4, offset: 0, shader_location: 0 }];
         let buffers = [Some(VertexBufferLayout { array_stride: 16, step_mode: VertexStepMode::Instance, attributes: &attr })];
         let targets: Vec<_> = targets.iter().map(|&format| Some(ColorTargetState { format, blend: o.blend, write_mask: ColorWrites::ALL })).collect();
         let pipe = self.device.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some(name), layout: Some(&p.layout), vertex: VertexState { module: &p.vs, entry_point: Some("main"), compilation_options: Default::default(), buffers: if o.per_instance { &buffers } else { &[] } },
-            fragment: Some(FragmentState { module: &p.fs, entry_point: Some("main"), compilation_options: Default::default(), targets: &targets }),
+            label: Some(name), layout: Some(&self.progs[prog].layout), vertex: VertexState { module: &module(p.vs), entry_point: Some("main"), compilation_options: Default::default(), buffers: if o.per_instance { &buffers } else { &[] } },
+            fragment: Some(FragmentState { module: &module(p.fs), entry_point: Some("main"), compilation_options: Default::default(), targets: &targets }),
             primitive: Default::default(), depth_stencil: o.depth, multisample: Default::default(), multiview_mask: None, cache: None,
         });
         Pipe { prog, pipe }
@@ -140,7 +142,7 @@ impl Gpu {
             label: None, color_attachments: &at, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
             depth_stencil_attachment: depth.map(|(view, clear)| RenderPassDepthStencilAttachment { view,
                 depth_ops: Some(Operations { load: if clear { LoadOp::Clear(1.0) } else { LoadOp::Load }, store: if clear { StoreOp::Store } else { StoreOp::Discard } }),
-                stencil_ops: Some(Operations { load: if clear { LoadOp::Clear(0) } else { LoadOp::Load }, store: if clear { StoreOp::Store } else { StoreOp::Discard } }) }),
+                stencil_ops: Some(Operations { load: LoadOp::Clear(0), store: if clear { StoreOp::Store } else { StoreOp::Discard } }) }),
         })
     }
     pub fn encoder(&self) -> CommandEncoder { self.device.create_command_encoder(&Default::default()) }
