@@ -30,6 +30,10 @@ const COLOUR: TextureFormat = TextureFormat::Rgba16Float;
 const FAR: TextureFormat = TextureFormat::Rg16Float;
 const LIGHT: TextureFormat = TextureFormat::R16Float;
 const PAINT: TextureFormat = TextureFormat::Rgba8Unorm;
+const NUMBER: TextureFormat = TextureFormat::R8Uint;
+
+/// The water and the ground, wherever there is something for each of them.
+const SHELLS: [&str; 2] = ["water_mesh", "block_mesh"];
 
 const SUM: BlendComponent = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
 const ADDED: Option<BlendState> = Some(BlendState { color: SUM, alpha: SUM });
@@ -81,8 +85,10 @@ struct Pipelines {
     thing_in_mirror: RenderPipeline,
     yacht: RenderPipeline,
     thing_in_air: RenderPipeline,
-    water: RenderPipeline,
-    block: RenderPipeline,
+    /// For the water and for the ground: to find out what is where, to work out what it looks like, and to show that.
+    side: [RenderPipeline; 2],
+    work: [RenderPipeline; 2],
+    show: [RenderPipeline; 2],
     backdrop: RenderPipeline,
     spray: RenderPipeline,
     glow_first: RenderPipeline,
@@ -96,6 +102,7 @@ struct Pipelines {
 struct Layouts {
     place: BindGroupLayout,
     maps: BindGroupLayout,
+    block: BindGroupLayout,
     way: BindGroupLayout,
     kind: BindGroupLayout,
     finish: BindGroupLayout,
@@ -113,6 +120,7 @@ struct Maps {
     waves: Waves,
     foam: [Map; 2],
     flow: TextureView,
+    look_at_flow: BindGroup,
     caustics: Map,
     shadow: TextureView,
     /// Shadows of what stands out of the water, and of what is in it. They are made with the first cube that has any.
@@ -122,12 +130,12 @@ struct Maps {
     no_shadow: TextureView,
 }
 
-/// The maps as each kind of pass may see them: without those that it draws into.
+/// The maps as the passes may see them, which cannot look at what they draw into: before there is light under water, before
+/// there are shadows either, and with everything. There is one for each of the foam maps.
 struct Groups {
-    foam: [BindGroup; 2],
-    caustic: BindGroup,
-    see: BindGroup,
-    scene: [BindGroup; 2],
+    early: [BindGroup; 2],
+    unlit: BindGroup,
+    all: [BindGroup; 2],
 }
 
 /// All that depends on the size of the picture.
@@ -138,11 +146,21 @@ struct Canvas {
     /// Several samples to a pixel, unless one will do.
     colour: Option<TextureView>,
     depth: TextureView,
+    block: Block,
     scene: Map,
     glow: Vec<Map>,
     /// To look at the scene and at each of the glows.
     looks: Vec<BindGroup>,
     seen: Option<Seen>,
+}
+/// Which side of the block is in the middle of each pixel and how far away, and then what it looks like.
+struct Block {
+    sides: Map,
+    depths: TextureView,
+    look: Map,
+    /// To look at the first two and at the things in the water, and at the last one.
+    work: BindGroup,
+    show: BindGroup,
 }
 /// Pictures of the things for the water to look up: their colour, and how far behind the surface they are.
 struct Seen {
@@ -191,7 +209,7 @@ fn cells(n: u32) -> Vec<u32> {
     let cell = |a: u32| [a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2];
     (0..n).flat_map(|j| (0..n).flat_map(move |i| cell(j * (n + 1) + i))).collect()
 }
-/// The top of the block and its four cut faces, see corner() in water.wgsl. Its underside comes last.
+/// The top of the block and its four cut faces, see corner() in shell.wgsl. Its underside comes last.
 fn block(n: u32) -> Vec<u32> {
     let strip = |face: u32| (n + 1) * (n + 1 + 2 * face);
     let step = |a: u32| [a, a + 1, a + 2, a + 2, a + 1, a + 3];
@@ -214,8 +232,10 @@ impl Mesh {
 
 impl Pipelines {
     fn new(gpu: &Gpu, layouts: &Layouts, code: &ShaderModule, finish: &ShaderModule, format: TextureFormat, samples: u32) -> Self {
-        let Layouts { place, maps, way, kind, .. } = layouts;
+        let Layouts { place, maps, block, way, kind, .. } = layouts;
         let own = gpu.pipeline_layout(&[place, maps]);
+        let work = gpu.pipeline_layout(&[place, maps, block]);
+        let look = gpu.pipeline_layout(&[place, maps, &gpu.picture]);
         let things = gpu.pipeline_layout(&[place, maps, way, kind]);
         let single = gpu.pipeline_layout(&[&gpu.picture]);
         let last = gpu.pipeline_layout(&[&gpu.picture, &layouts.finish]);
@@ -229,7 +249,7 @@ impl Pipelines {
         let glow = Recipe { into: &[COLOUR], ..screen(&single, finish) };
         let done = Recipe { paint: Some("finish"), ..screen(&last, finish) };
         Pipelines {
-            foam: gpu.pipeline(Recipe { paint: Some("foam"), into: &[COLOUR], ..flat }),
+            foam: gpu.pipeline(Recipe { layout: &look, paint: Some("foam"), into: &[COLOUR], ..flat }),
             yacht_shadow: gpu.pipeline(Recipe { mesh: "yacht_shadow", buffers: &hull, ..shadow }),
             thing_shadow: gpu.pipeline(Recipe { layout: &things, mesh: "thing_mesh", paint: Some("thing_shadow"), buffers: &things::BUFFERS, ..shadow }),
             caustic: gpu.pipeline(Recipe { mesh: "caustic_mesh", paint: Some("caustic_light"), into: &[LIGHT], blend: ADDED, ..flat }),
@@ -237,8 +257,9 @@ impl Pipelines {
             thing_in_mirror: gpu.pipeline(Recipe { paint: Some("thing_in_mirror"), into: &[COLOUR, FAR], ..thing }),
             yacht: gpu.pipeline(Recipe { mesh: "yacht_mesh", paint: Some("yacht"), buffers: &hull, ..scene }),
             thing_in_air: gpu.pipeline(Recipe { paint: Some("thing_in_air"), ..thing }),
-            water: gpu.pipeline(Recipe { mesh: "water_mesh", paint: Some("water"), ..scene }),
-            block: gpu.pipeline(Recipe { mesh: "block_mesh", paint: Some("block"), ..scene }),
+            side: SHELLS.map(|mesh| gpu.pipeline(Recipe { mesh, paint: Some("side"), into: &[NUMBER], ..shadow })),
+            work: ["water", "block"].map(|name| gpu.pipeline(Recipe { layout: &work, paint: Some(name), into: &[COLOUR], ..flat })),
+            show: SHELLS.map(|mesh| gpu.pipeline(Recipe { layout: &look, mesh, paint: Some("shown"), ..scene })),
             backdrop: gpu.pipeline(Recipe { paint: Some("backdrop"), ..scene }),
             spray: gpu.pipeline(Recipe { mesh: "spray_mesh", paint: Some("spray"), blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), depth: Some(false), strip: true, buffers: &drops, ..scene }),
             glow_first: gpu.pipeline(Recipe { paint: Some("glow_first"), ..glow }),
@@ -251,7 +272,8 @@ impl Pipelines {
 }
 
 impl Canvas {
-    fn new(gpu: &Gpu, size @ [w, h]: [u32; 2], samples: u32, things: bool) -> Self {
+    /// nothing: stands in for pictures of the things, if there are none.
+    fn new(gpu: &Gpu, layouts: &Layouts, nothing: &TextureView, size @ [w, h]: [u32; 2], samples: u32, things: bool) -> Self {
         let part = |format| (samples > 1).then(|| gpu.part(format, size, samples));
         let map = |size| gpu.map(COLOUR, size, 1, 1);
         let scene = map(size);
@@ -259,7 +281,14 @@ impl Canvas {
         let looks = [&scene].into_iter().chain(&glow).map(|m| gpu.look_at(&m.view)).collect();
         let levels = 5.min(w.max(h).ilog2() + 1);
         let seen = things.then(|| Seen { colour: gpu.map(COLOUR, size, 3, levels), far: gpu.map(FAR, size, 3, levels), far_part: part(FAR) });
-        Canvas { size, blank: true, colour: part(COLOUR), depth: gpu.part(DEPTH, size, samples), scene, glow, seen, looks }
+        let [colour, far] = seen.as_ref().map_or([nothing; 2], |s| [&s.colour.view, &s.far.view]);
+        let (sides, depths, look) = (gpu.map(NUMBER, size, 1, 1), gpu.depths(size), map(size));
+        let block = Block {
+            work: gpu.bind(&layouts.block, &[&sides.view, &depths, colour, far].map(BindingResource::TextureView)),
+            show: gpu.look_at(&look.view),
+            sides, depths, look,
+        };
+        Canvas { size, blank: true, colour: part(COLOUR), depth: gpu.part(DEPTH, size, samples), block, scene, glow, seen, looks }
     }
 }
 
@@ -273,32 +302,33 @@ fn smooth<'a>(part: &'a Option<TextureView>, map: &'a TextureView) -> Option<Ren
 
 impl Maps {
     fn new(gpu: &Gpu, layouts: &Layouts, waves: &ShaderModule, q: &Fineness) -> Self {
+        let flow = gpu.sheet(FAR, COARSE as u32);
         Maps {
             waves: Waves::new(gpu, &layouts.place, waves, q),
             foam: [(); 2].map(|_| gpu.map(COLOUR, [q.foam; 2], 1, 1)),
-            flow: gpu.sheet(FAR, COARSE as u32),
+            look_at_flow: gpu.look_at(&flow),
+            flow,
             caustics: gpu.map(LIGHT, [q.caustic; 2], 1, q.caustic.ilog2() + 1),
-            shadow: gpu.depths(q.shadow),
+            shadow: gpu.depths([q.shadow; 2]),
             others: None,
             no_picture: gpu.map(COLOUR, [1; 2], 1, 1),
-            no_shadow: gpu.depths(1),
+            no_shadow: gpu.depths([1; 2]),
         }
     }
 
-    fn groups(&self, gpu: &Gpu, layouts: &Layouts, seen: Option<&Seen>) -> Groups {
-        let nothing = self.no_picture.view.texture().create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
+    fn groups(&self, gpu: &Gpu, layouts: &Layouts) -> Groups {
         let [cast, sunk] = self.others.as_ref().map_or([&self.no_shadow; 2], |o| o.each_ref());
-        let group = |foam: usize, caustics: &Map, [a, b, c]: [&TextureView; 3], seen: Option<&Seen>| {
-            let [colour, far] = seen.map_or([&nothing; 2], |s| [&s.colour.view, &s.far.view]);
-            let all = [&self.waves.surf.view, &self.waves.shift.view, &self.foam[foam].view, &self.flow, &caustics.view, a, b, c, colour, far];
-            gpu.bind(&layouts.maps, &all.map(BindingResource::TextureView))
+        let group = |foam: usize, caustics: &Map, [a, b, c]: [&TextureView; 3]| {
+            gpu.bind(&layouts.maps, &[&self.waves.surf.view, &self.waves.shift.view, &self.foam[foam].view, &caustics.view, a, b, c].map(BindingResource::TextureView))
         };
         Groups {
-            foam: [0, 1].map(|i| group(i, &self.no_picture, [&self.no_shadow; 3], None)),
-            caustic: group(0, &self.no_picture, [&self.shadow, cast, sunk], None),
-            see: group(0, &self.caustics, [&self.shadow, cast, sunk], None),
-            scene: [0, 1].map(|i| group(i, &self.caustics, [&self.shadow, cast, sunk], seen)),
+            early: [0, 1].map(|i| group(i, &self.no_picture, [&self.no_shadow; 3])),
+            unlit: group(0, &self.no_picture, [&self.shadow, cast, sunk]),
+            all: [0, 1].map(|i| group(i, &self.caustics, [&self.shadow, cast, sunk])),
         }
+    }
+    fn no_pictures(&self) -> TextureView {
+        self.no_picture.view.texture().create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() })
     }
 }
 
@@ -314,14 +344,15 @@ impl Renderer {
         let patterns = code("patterns", include_str!("patterns.wgsl"));
         let waves = code("waves", concat!(include_str!("common.wgsl"), include_str!("waves.wgsl")));
         let scene = code("scene", concat!(
-            include_str!("common.wgsl"), include_str!("maps.wgsl"), include_str!("foam.wgsl"), include_str!("caustic.wgsl"), include_str!("things.wgsl"),
+            include_str!("common.wgsl"), include_str!("maps.wgsl"), include_str!("foam.wgsl"), include_str!("caustic.wgsl"), include_str!("things.wgsl"), include_str!("shell.wgsl"),
             include_str!("water.wgsl"), include_str!("block.wgsl"), include_str!("yacht.wgsl"), include_str!("backdrop.wgsl"), include_str!("spray.wgsl"),
         ));
         let finish = code("finish", include_str!("finish.wgsl"));
         let gpu = Gpu::new(device, queue, &finish);
         let layouts = Layouts {
             place: gpu.layout(&[UNIFORM, SMOOTHLY, SMOOTHLY, SMOOTHLY, COMPARING, PICTURE, PICTURE, SOLID, PICTURE, PICTURE]),
-            maps: gpu.layout(&[PICTURE, PICTURE, PICTURE, PICTURE, PICTURE, DEPTHS, DEPTHS, DEPTHS, LAYERS, LAYERS]),
+            maps: gpu.layout(&[PICTURE, PICTURE, PICTURE, PICTURE, DEPTHS, DEPTHS, DEPTHS]),
+            block: gpu.layout(&[COUNTS, DEPTHS, LAYERS, LAYERS]),
             way: gpu.layout(&[UNIFORMS]),
             kind: gpu.layout(&[UNIFORMS]),
             finish: gpu.layout(&[PICTURE, PICTURE, UNIFORM]),
@@ -347,7 +378,7 @@ impl Renderer {
         let corners: Vec<_> = (0..yacht.position.len()).map(|i| Corner { place: yacht.position[i], normal: yacht.normal[i], paint: yacht.paint[i] }).collect();
         let distances: Vec<_> = field.data.iter().map(|d| f16::from_f32(*d)).collect();
         let maps = Maps::new(&gpu, &layouts, &waves, &q);
-        let canvas = Canvas::new(&gpu, [2; 2], q.samples, false);
+        let canvas = Canvas::new(&gpu, &layouts, &maps.no_pictures(), [2; 2], q.samples, false);
         let block = Mesh::new(&gpu, &block(q.shell));
         let ways = gpu.buffer(7 * STRIDE, BufferUsages::UNIFORM);
         let how = gpu.buffer(size_of::<Finish>() as u64, BufferUsages::UNIFORM);
@@ -356,7 +387,7 @@ impl Renderer {
             frame: gpu.buffer(size_of::<Frame>() as u64, BufferUsages::UNIFORM),
             boat_field: gpu.solid(LIGHT, field.dim.map(|n| n as u32), cast_slice(&distances)),
             latest: 0,
-            groups: maps.groups(&gpu, &layouts, None),
+            groups: maps.groups(&gpu, &layouts),
             yacht: gpu.filled(&corners, BufferUsages::VERTEX),
             hull: Mesh::new(&gpu, &yacht.index),
             water: Mesh { count: block.count - 6, ..block.clone() },
@@ -400,7 +431,8 @@ impl Renderer {
         }
         self.gpu.queue.submit([to.finish()]);
         if place.things.is_some() && self.maps.others.is_none() {
-            self.maps.others = Some([(); 2].map(|_| self.gpu.depths(self.q.shadow)));
+            self.maps.others = Some([(); 2].map(|_| self.gpu.depths([self.q.shadow; 2])));
+            self.groups = self.maps.groups(&self.gpu, &self.layouts);
             self.make_room(self.canvas.size);
         }
     }
@@ -413,8 +445,7 @@ impl Renderer {
         }
     }
     fn make_room(&mut self, size: [u32; 2]) {
-        self.canvas = Canvas::new(&self.gpu, size, self.q.samples, self.maps.others.is_some());
-        self.groups = self.maps.groups(&self.gpu, &self.layouts, self.canvas.seen.as_ref());
+        self.canvas = Canvas::new(&self.gpu, &self.layouts, &self.maps.no_pictures(), size, self.q.samples, self.maps.others.is_some());
         self.finish = finishing(&self.gpu, &self.layouts, &self.canvas, &self.old, &self.how);
     }
 
@@ -450,6 +481,7 @@ impl Renderer {
         self.shadows(&mut to, place, world.kinds(), [wet, dry]);
         self.light(&mut to, place);
         self.look_through(&mut to, place, world.kinds(), [wet, dry], &lie);
+        self.work_out(&mut to, place);
         self.scene(&mut to, place, world, dry);
         self.glow(&mut to);
         self.canvas.blank = false;
@@ -469,8 +501,7 @@ impl Renderer {
 
     /// Tells the shaders about this moment.
     fn describe(&self, place: &Place, world: &World, view: &View, span: f64, things: [bool; 2]) -> Lie {
-        let [w, h] = self.canvas.size;
-        let (frame, lie) = Frame::new(place.cube, world, view, w as f32 / h as f32, span, &self.field, things, &self.q);
+        let (frame, lie) = Frame::new(place.cube, world, view, self.canvas.size, span, &self.field, things, &self.q);
         self.gpu.queue.write_buffer(&self.frame, 0, bytes_of(&frame));
         let way = |n: V3| Way::through(lie.view, n, HALF, HALF as f32 + 0.001);
         // In the order of the numbers above
@@ -495,14 +526,14 @@ impl Renderer {
             let flow: Vec<_> = world.flow.0.iter().map(|f| [f[0], f[1]].map(f16::from_f32)).collect();
             self.gpu.upload(&self.maps.flow, &flow);
             let next = 1 - self.latest;
-            paint(to, &[&self.maps.foam[next].into[0]], &self.pipelines.foam, &[&place.group, &self.groups.foam[self.latest]]);
+            paint(to, &[&self.maps.foam[next].into[0]], &self.pipelines.foam, &[&place.group, &self.groups.early[self.latest], &self.maps.look_at_flow]);
             self.latest = next;
             world.splashes.clear();
         }
     }
 
     fn shadows(&self, to: &mut CommandEncoder, place: &Place, kinds: &[Kind], [wet, dry]: [bool; 2]) {
-        let maps = &self.groups.foam[self.latest];
+        let maps = &self.groups.early[self.latest];
         let mut p = pass(to, &[], Some((&self.maps.shadow, StoreOp::Store)));
         p.set_bind_group(0, &place.group, &[]);
         p.set_bind_group(1, maps, &[]);
@@ -527,7 +558,7 @@ impl Renderer {
     fn light(&self, to: &mut CommandEncoder, place: &Place) {
         let mut p = pass(to, &[onto(&self.maps.caustics.into[0], BLANK)], None);
         p.set_bind_group(0, &place.group, &[]);
-        p.set_bind_group(1, &self.groups.caustic, &[]);
+        p.set_bind_group(1, &self.groups.unlit, &[]);
         self.grid.draw(&mut p, &self.pipelines.caustic);
         drop(p);
         self.gpu.halve(to, &self.maps.caustics, 0);
@@ -548,7 +579,7 @@ impl Renderer {
             let into = [smooth(&self.canvas.colour, &seen.colour.into[layer]), smooth(&seen.far_part, &seen.far.into[layer])];
             let mut p = pass(to, &into, Some((&self.canvas.depth, StoreOp::Discard)));
             p.set_bind_group(0, &place.group, &[]);
-            p.set_bind_group(1, &self.groups.see, &[]);
+            p.set_bind_group(1, &self.groups.all[self.latest], &[]);
             self.draw_things(&mut p, pipeline, things, kinds, ways, wanted);
             drop(p);
             if layer != SIDES { // the cut faces are flat: there it is looked up as it is
@@ -567,21 +598,38 @@ impl Renderer {
         }
     }
 
+    /// What the water and the ground look like, once for every pixel.
+    fn work_out(&self, to: &mut CommandEncoder, place: &Place) {
+        let (block, maps) = (&self.canvas.block, &self.groups.all[self.latest]);
+        let mut p = pass(to, &[onto(&block.sides.into[0], BLANK)], Some((&block.depths, StoreOp::Store)));
+        p.set_bind_group(0, &place.group, &[]);
+        p.set_bind_group(1, maps, &[]);
+        for (mesh, pipeline) in [&self.water, &self.block].into_iter().zip(&self.pipelines.side) {
+            mesh.draw(&mut p, pipeline);
+        }
+        drop(p);
+        let mut p = pass(to, &[onto(&block.look.into[0], BLANK)], None);
+        for pipeline in &self.pipelines.work {
+            cover(&mut p, pipeline, &[&place.group, maps, &block.work]);
+        }
+    }
+
     fn scene(&mut self, to: &mut CommandEncoder, place: &Place, world: &World, dry: bool) {
         world.spray.pack(&mut self.packed);
         self.gpu.queue.write_buffer(&self.drops, 0, cast_slice(&self.packed));
         let draw = &self.pipelines;
         let mut p = pass(to, &[smooth(&self.canvas.colour, &self.canvas.scene.into[0])], Some((&self.canvas.depth, StoreOp::Discard)));
         p.set_bind_group(0, &place.group, &[]);
-        p.set_bind_group(1, &self.groups.scene[self.latest], &[]);
+        p.set_bind_group(1, &self.groups.all[self.latest], &[]);
         p.set_vertex_buffer(0, self.yacht.slice(..));
         self.hull.draw(&mut p, &draw.yacht);
         if let (Some(things), true) = (&place.things, dry) {
             self.draw_things(&mut p, &draw.thing_in_air, things, world.kinds(), &[STRAIGHT], |k| k.over);
         }
-        // Water before the ground: it hides most of it, which then need not be worked out
-        self.water.draw(&mut p, &draw.water);
-        self.block.draw(&mut p, &draw.block);
+        p.set_bind_group(2, &self.canvas.block.show, &[]);
+        for (mesh, pipeline) in [&self.water, &self.block].into_iter().zip(&draw.show) {
+            mesh.draw(&mut p, pipeline);
+        }
         p.set_pipeline(&draw.backdrop);
         p.draw(0..3, 0..1);
         if !self.packed.is_empty() {

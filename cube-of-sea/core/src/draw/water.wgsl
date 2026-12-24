@@ -1,60 +1,7 @@
 // The water itself. One shader for the surface and the cut faces.
 
-struct Side {
-    @builtin(position) at: vec4f,
-    @location(0) p: vec3f,
-    @location(1) @interpolate(flat, either) face: u32, // 0 the top, 1..4 the cut faces +x -x +z -z, 5 the underside
-}
-
-struct Corner {
-    uv: vec2f, // on the top or the underside, or along a cut face and up
-    face: u32,
-}
-/// The mesh of the block: its top as a grid, then the four cut faces as strips, and its underside.
-fn corner(i: u32) -> Corner {
-    let row = frame.shell + 1;
-    let n = f32(frame.shell);
-    if i < row * row {
-        return Corner(vec2f(f32(i % row), f32(i / row)) / n, 0);
-    }
-    let k = i - row * row;
-    if k >= 8 * row {
-        return Corner(vec2f(f32(k & 1), f32((k >> 1) & 1)), 5);
-    }
-    return Corner(vec2f(f32(k % (2 * row) / 2) / n, f32(k & 1)), 1 + k / (2 * row));
-}
-/// Where a corner of a cut face is, seen from above.
-fn on_face(c: Corner) -> vec2f {
-    let along = c.uv.x * 2.0 - 1.0;
-    let side = select(-1.0, 1.0, (c.face & 1) == 1);
-    return select(vec2f(along, side), vec2f(side, along), c.face < 3) * HALF;
-}
-fn facing_away(face: u32) -> bool {
-    if face == 5 {
-        return frame.eye.y > frame.base;
-    }
-    let toward = select(frame.eye.z, frame.eye.x, face < 3);
-    return face > 0 && toward * select(-1.0, 1.0, (face & 1) == 1) < HALF;
-}
-/// Places a corner, or leaves out the whole face.
-fn place(p: vec3f, face: u32) -> Side {
-    return Side(select(frame.view * vec4f(p, 1.0), vec4f(2.0, 2.0, 2.0, 1.0), facing_away(face)), p, face);
-}
-
-@vertex
-fn water_mesh(@builtin(vertex_index) i: u32) -> Side {
-    let c = corner(i);
-    if c.face == 0 {
-        let x = (c.uv - 0.5) * SIDE;
-        return place(vec3f(x.x, level(x), x.y), 0);
-    }
-    let x = on_face(c);
-    let low = land(x);
-    return place(vec3f(x.x, mix(low, max(level(x), low), c.uv.y), x.y), c.face);
-}
-
-fn surface_normal(x: vec2f) -> vec3f {
-    let s = textureSampleLevel(surf, clamped, on_map(x), 0.0);
+fn surface_normal(x: vec2f, lod: f32) -> vec3f {
+    let s = textureSampleLevel(surf, clamped, on_map(x), lod);
     return normalize(vec3f(-s.y, 1.0, -s.z));
 }
 fn fresnel(c: f32, eta: f32) -> f32 { // eta: index on this side / index on the far side
@@ -104,7 +51,7 @@ fn seabed(p: vec3f, dist: f32) -> vec3f {
     let size = (pixel + spread * dist) * 1.4;
     let lod = log2(size * 1024.0); // detail that a pixel can still show, for a map of 1024 to the unit
     let g = textureSampleLevel(terrain, clamped, on_map(p.xz), map_lod(size, terrain));
-    var n = vec3f(g.y, sqrt(max(1.0 - g.y * g.y - g.z * g.z, 0.02)), g.z);
+    var n = ground_normal(g);
     let side = select(p.xy, p.zy, abs(n.x) > abs(n.z));
     let s = sand_lod(select(side, p.xz, abs(n.y) > 0.55), lod - 0.4);
     n = normalize(n + vec3f(s.y, 0.0, s.z) * 1.2);
@@ -219,6 +166,9 @@ fn wavelets(uv: vec2f, lod: f32) -> vec2f { // slope of a fine grain
 // The things in the water are drawn beforehand, as they look through a flat surface. This finds what a ray that was bent
 // by a wave meets instead: it walks along the ray, and asks at every step what flat water shows of that place.
 
+@group(2) @binding(2) var seen: texture_2d_array<f32>;    // things as seen 0 through the cut faces, 1 through flat water, 2 mirrored by it
+@group(2) @binding(3) var seen_at: texture_2d_array<f32>; // how far behind the surface they are, and how much of the pixel they fill
+
 struct Thing {
     colour: vec4f, // and cover
     t: f32,        // distance along the ray
@@ -315,7 +265,7 @@ const LAND = 4;
 const BOAT = 5;
 
 /// Follows a ray through the water: seabed, hull, things, mirror images in the faces, and out again.
-fn trace(from_: vec3f, towards: vec3f, face: u32, at: vec2i) -> vec3f {
+fn trace(from_: vec3f, towards: vec3f, top: bool, at: vec2i) -> vec3f {
     var ro = from_;
     var rd = towards;
     var through = vec3f(1.0);
@@ -335,7 +285,7 @@ fn trace(from_: vec3f, towards: vec3f, face: u32, at: vec2i) -> vec3f {
         var met = vec4f(0.0); // the thing in the way: its colour and cover, and how far off it is
         var off = 1e9;
         let ask = b == 0 && (frame.things & 1) != 0;
-        if ask && face != 0 {
+        if ask && !top {
             let thing = thing_behind_cut(at);
             met = thing.colour;
             off = thing.t;
@@ -348,7 +298,7 @@ fn trace(from_: vec3f, towards: vec3f, face: u32, at: vec2i) -> vec3f {
             end = t;
             hit = LAND;
         }
-        if ask && face == 0 {
+        if ask && top {
             let thing = thing_ahead(ro, rd, end);
             met = thing.colour;
             off = thing.t;
@@ -389,7 +339,7 @@ fn trace(from_: vec3f, towards: vec3f, face: u32, at: vec2i) -> vec3f {
         } else if hit == FACE_Z {
             n = vec3f(0.0, 0.0, -sign(rd.z));
         } else {
-            n = -surface_normal(p.xz);
+            n = -surface_normal(p.xz, 0.0);
         }
         let f = fresnel(max(dot(n, -rd), 0.0), INDEX);
         if f < 0.999 {
@@ -414,45 +364,49 @@ fn trace(from_: vec3f, towards: vec3f, face: u32, at: vec2i) -> vec3f {
     return sum + through * ambient(ro) * frame.scatter / (frame.absorb + frame.scatter) * 1.5;
 }
 
+/// Which way the water faces. The edges of the block are slightly rounded, bevel wide.
+fn facing(p: vec3f, side: u32, up: vec3f, bevel: f32) -> vec3f {
+    if side == 1 {
+        let e = near_edge(p, bevel);
+        return normalize(up + vec3f(e.x * e.x * sign(p.x), 0.0, e.y * e.y * sign(p.z)) * 1.6);
+    }
+    let out = outward(side);
+    let along = abs(out.zyx);
+    let a = dot(p, along);
+    let high = max(bevel - (level(p.xz) - p.y), 0.0) / bevel;
+    let end = max(bevel - (HALF - abs(a)), 0.0) / bevel;
+    // Still water would give a dead flat face; a film running down it does not
+    let film = vec2f(a * 0.09, p.y * 0.045 + frame.side_drift);
+    let bend = noise(film + vec2f(0.03, 0.0), 2.0).b - noise(film, 2.0).b;
+    return normalize(out + along * bend * 0.12 + up * high * high + along * sign(a) * end * end * 0.9);
+}
+fn near_edge(p: vec3f, bevel: f32) -> vec2f {
+    return saturate((bevel - (HALF - abs(p.xz))) / bevel);
+}
+
 @fragment
-fn water(in: Side) -> @location(0) vec4f {
-    let p = in.p;
+fn water(in: Screen) -> @location(0) vec4f {
+    let here = spot(in);
+    if here.side == 0 || here.side > GROUND {
+        discard;
+    }
+    let p = here.p;
     let v = normalize(frame.eye - p);
-    let px = dpdx(p);
-    let py = dpdy(p);
-    let foot = max(length(px), length(py)); // size of a pixel on the water
-    let top = in.face == 0;
+    let top = here.side == 1;
+    var plane = outward(here.side);
+    if top {
+        plane = surface_normal(p.xz, map_lod(SIDE / f32(frame.shell), surf));
+    }
+    let next = steps(here, plane, v);
+    let foot = max(length(next[0]), length(next[1])); // size of a pixel on the water
     let uv = on_map(p.xz);
     // Slopes are averaged over the pixel, or far ripples would turn into glitter
-    let s = textureSampleLevel(surf, clamped, uv, max(0.25 * log2(max(dot(px, px) * dot(py, py), 1e-12)) + map_lod(1.0, surf), 0.0));
-    let up = normalize(vec3f(-s.y, 1.0, -s.z));
-    let bevel = max(0.055, foot * 3.0); // the block's edges are slightly rounded
-    var n: vec3f;
-    var rim = 0.0;
-    if top {
-        if land(p.xz) > p.y + 0.04 { // under the coast
-            discard;
-        }
-        if boat_distance((frame.to_boat * vec4f(p, 1.0)).xyz) < -0.03 {
-            discard;
-        }
-        let e = saturate((bevel - (HALF - abs(p.xz))) / bevel);
-        n = normalize(up + vec3f(e.x * e.x * sign(p.x), 0.0, e.y * e.y * sign(p.z)) * 1.6);
-        rim = max(e.x, e.y);
-    } else {
-        let s = select(-1.0, 1.0, (in.face & 1) == 1);
-        let side = select(vec3f(0.0, 0.0, s), vec3f(s, 0.0, 0.0), in.face < 3);
-        let along = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), in.face < 3);
-        let a = dot(p, along);
-        let high = max(bevel - (level(p.xz) - p.y), 0.0) / bevel;
-        let end = max(bevel - (HALF - abs(a)), 0.0) / bevel;
-        // Still water would give a dead flat face; a film running down it does not
-        let film = vec2f(a * 0.09, p.y * 0.045 + frame.side_drift);
-        let bend = noise(film + vec2f(0.03, 0.0), 2.0).b - noise(film, 2.0).b;
-        n = normalize(side + along * bend * 0.12 + up * high * high + along * sign(a) * end * end * 0.9);
-    }
-    let nx = dpdx(n);
-    let ny = dpdy(n);
+    let lod = max(0.25 * log2(max(dot(next[0], next[0]) * dot(next[1], next[1]), 1e-12)) + map_lod(1.0, surf), 0.0);
+    let up = surface_normal(p.xz, lod);
+    let bevel = max(0.055, foot * 3.0);
+    var n = facing(p, here.side, up, bevel);
+    let nx = facing(p + next[0], here.side, surface_normal(p.xz + next[0].xz, lod), bevel) - n;
+    let ny = facing(p + next[1], here.side, surface_normal(p.xz + next[1].xz, lod), bevel) - n;
     let turn = dot(nx, nx) + dot(ny, ny);
     var c = dot(n, v);
     if c < 0.03 {
@@ -467,7 +421,7 @@ fn water(in: Side) -> @location(0) vec4f {
     pixel = foot;
     blur = select(0.0, 0.6, top);
     spread = min(sqrt(turn) * (1.0 - c / sqrt(INDEX * INDEX - 1.0 + c * c)), 0.25);
-    var refracted = trace(p - n * 0.003, refract(-v, n, 1.0 / INDEX), in.face, vec2i(in.at.xy));
+    var refracted = trace(p - n * 0.003, refract(-v, n, 1.0 / INDEX), top, vec2i(in.at.xy));
 
     let foam = textureSampleLevel(foam_map, clamped, uv, 0.0);
     var sun = 1.0;
@@ -502,7 +456,8 @@ fn water(in: Side) -> @location(0) vec4f {
         // Wavelets too small for the surface map. They only show where they break up the sun's reflection
         let lod = max(log2(foot * 0.62 * 1024.0), 0.0) + 0.5;
         let g = wavelets(x * 0.62 + frame.wavelets, lod) + wavelets(x.yx * 0.62 + frame.wavelets_across, lod).yx;
-        facet = normalize(n + frame.ripple * (1.0 - rim) * vec3f(g.x, 0.0, g.y));
+        let e = near_edge(p, bevel);
+        facet = normalize(n + frame.ripple * (1.0 - max(e.x, e.y)) * vec3f(g.x, 0.0, g.y));
     }
     // Where the surface turns within a pixel, the sun's reflection spreads instead of sparkling
     let gloss = sqrt(0.005 + min(0.5 * turn, 0.3));
@@ -525,5 +480,5 @@ fn water(in: Side) -> @location(0) vec4f {
         let band = ramp(0.02 + 0.05 * foam.r, 0.0, level(p.xz) - p.y) * ramp(0.1, 0.6, foam.r);
         col = mix(col, vec3f(0.9) * (frame.sunlight * 0.4 + frame.sky_side), band * 0.8);
     }
-    return vec4f(min(col, vec3f(7.0)), 1.0);
+    return vec4f(min(col, vec3f(7.0)), f32(here.side));
 }

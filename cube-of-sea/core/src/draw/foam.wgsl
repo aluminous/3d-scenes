@@ -1,5 +1,7 @@
 // Foam that lingers. It is worked out from the map of the picture before.
 
+@group(2) @binding(1) var flow: texture_2d<f32>; // coarse currents
+
 @fragment
 fn foam(in: Screen) -> @location(0) vec4f {
     let x = (in.uv - 0.5) * SIDE;

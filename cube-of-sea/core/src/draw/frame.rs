@@ -27,6 +27,7 @@ pub struct Frame {
     to_cast: Matrix,
     to_sunk: Matrix,
     to_world: [[f32; 4]; 3],
+    apart: [[f32; 4]; 2],
 
     eye: [f32; 3],
     aspect: f32,
@@ -153,8 +154,8 @@ fn around(towards: V3, low: f64, high: f64) -> M4 {
 }
 
 impl Frame {
-    /// span: time since the last picture. things: whether there are any in the water, and above it.
-    pub fn new(cube: &Cube, world: &World, view: &View, aspect: f32, span: f64, field: &Field, things: [bool; 2], q: &Fineness) -> (Frame, Lie) {
+    /// size: of the picture in pixels. span: time since the last one. things: whether there are any in the water, and above it.
+    pub fn new(cube: &Cube, world: &World, view: &View, size: [u32; 2], span: f64, field: &Field, things: [bool; 2], q: &Fineness) -> (Frame, Lie) {
         let look = &cube.look;
         let ahead = world.left; // the picture is for now, not for the last whole step
         let time = world.time + ahead;
@@ -167,6 +168,10 @@ impl Frame {
         let sun = to_block.transform_vector3(sun_world).normalize();
         let eye = to_block.transform_point3(view.eye);
         let clip = view.clip * to_world;
+        let back = clip.inverse();
+        let [w, h] = size.map(f64::from);
+        let far = |x, y| back.project_point3(v3(x, y, 1.0));
+        let reach = (clip * far(0.0, 0.0).extend(1.0)).w;
 
         let (ray, power) = bend(sun, V3::Y);
         let (ray_x, power_x) = bend(sun, if sun.x < 0.0 { V3::NEG_X } else { V3::X });
@@ -184,16 +189,17 @@ impl Frame {
         let axis = |v: V3| vector(v).into_iter().chain([0.0]).collect::<Vec<_>>().try_into().unwrap();
         let frame = Frame {
             view: matrix(clip),
-            back: matrix(clip.inverse()),
+            back: matrix(back),
             to_boat: matrix(from_boat.inverse()),
             from_boat: matrix(from_boat),
             to_shadow: matrix(on_map() * shadow),
             to_cast: matrix(on_map() * cast),
             to_sunk: matrix(on_map() * sunk),
             to_world: [to_world.x_axis, to_world.y_axis, to_world.z_axis].map(|a| axis(a.truncate())),
+            apart: [(far(1.0, 0.0) - far(-1.0, 0.0)) / (w * reach), (far(0.0, -1.0) - far(0.0, 1.0)) / (h * reach)].map(axis),
 
             eye: vector(eye),
-            aspect,
+            aspect: (w / h) as f32,
             sun: vector(sun),
             dt: span as f32,
             sun_world: vector(sun_world),

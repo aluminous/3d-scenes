@@ -1,19 +1,4 @@
-// What the water lies on: sand, rock, ice. Its mesh is laid out like that of the water, and has an underside as well.
-
-@vertex
-fn block_mesh(@builtin(vertex_index) i: u32) -> Side {
-    let c = corner(i);
-    if c.face == 0 {
-        let x = (c.uv - 0.5) * SIDE;
-        return place(vec3f(x.x, land(x), x.y), 0);
-    }
-    if c.face == 5 {
-        let x = (c.uv - 0.5) * SIDE;
-        return place(vec3f(x.x, frame.base, x.y), 5);
-    }
-    let x = on_face(c);
-    return place(vec3f(x.x, mix(frame.base, land(x), c.uv.y), x.y), c.face);
-}
+// What the water lies on: sand, rock, ice.
 
 // Bits of the noise at some scale. lod: of a map of 1024 to the unit
 fn scaled(at: vec2f, scale: f32, lod: f32) -> vec4f {
@@ -50,15 +35,10 @@ struct Face {
     along: mat2x3f,
     out: vec3f,
 }
-fn cut_face(face: u32) -> Face {
-    if face == 5 {
-        return Face(mat2x3f(1.0, 0.0, 0.0, 0.0, 0.0, 1.0), vec3f(0.0, -1.0, 0.0));
-    }
-    let side = select(-1.0, 1.0, (face & 1) == 1);
-    if face < 3 {
-        return Face(mat2x3f(0.0, 0.0, 1.0, 0.0, 1.0, 0.0), vec3f(side, 0.0, 0.0));
-    }
-    return Face(mat2x3f(1.0, 0.0, 0.0, 0.0, 1.0, 0.0), vec3f(0.0, 0.0, side));
+fn cut_face(side: u32) -> Face {
+    let out = outward(side);
+    let up = select(vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), side == 6);
+    return Face(mat2x3f(abs(cross(out, up)), up), out);
 }
 
 struct Cut {
@@ -66,9 +46,9 @@ struct Cut {
     tilt: vec2f, // of the surface
     gloss: f32,
 }
-/// Rock and ice where the block is cut. at: place on the cut. below: how far under the ground. lod: for a map of 1024 to the
-/// unit. crust and bank: colours of what lies on top, and of loose sand.
-fn cut_through(at: vec2f, below: f32, y: f32, lod: f32, crust: vec4f, bank: vec3f) -> Cut {
+/// Rock and ice where the block is cut. at: place on the cut, and next: how far apart pixels are there. below: how far under
+/// the ground. lod: for a map of 1024 to the unit. crust and bank: colours of what lies on top, and of loose sand.
+fn cut_through(at: vec2f, next: mat2x2f, below: f32, y: f32, lod: f32, crust: vec4f, bank: vec3f) -> Cut {
     let e = vec2f(max(0.012, 1.5 * exp2(lod) / 1024.0), 0.0);
     if frame.stuff == 1 {
         // Old reef: a sponge of coral skeletons, packed tighter further down, with sand in its pockets
@@ -77,9 +57,11 @@ fn cut_through(at: vec2f, below: f32, y: f32, lod: f32, crust: vec4f, bank: vec3
         let h = pores(w, lod);
         let pit = ramp(mix(0.50, 0.66, tight), mix(0.62, 0.86, tight), h);
         // Old coral heads, with a ring for every year
-        let shell = cell(w * vec2f(1.0, 1.25) + 0.3, 0.085, lod - 1.0);
+        let head = w * vec2f(1.0, 1.25) + 0.3;
+        let shell = cell(head, 0.085, lod - 1.0);
+        let wide = abs(cell(head + next[0] * vec2f(1.0, 1.25), 0.085, lod - 1.0) - shell) + abs(cell(head + next[1] * vec2f(1.0, 1.25), 0.085, lod - 1.0) - shell);
         let old = ramp(0.02, 0.12, cloud(at * 0.045 + 0.13, lod - 3.0));
-        let ring = sin(shell * 88.0) * ramp(2.4, 0.8, fwidth(shell) * 88.0) * ramp(0.02, 0.10, shell) * old;
+        let ring = sin(shell * 88.0) * ramp(2.4, 0.8, wide * 88.0) * ramp(0.02, 0.10, shell) * old;
         let tilt = vec2f(pores(w + e.xy, lod) - h, pores(w + e.yx, lod) - h) / e.x * mix(0.024, 0.016, old);
         let band = cloud(vec2f(at.x * 0.012, y * 0.17), lod - 2.5) + 0.6 * cloud(vec2f(at.x * 0.03, y * 0.6), lod - 0.7);
         var c = mix(vec3f(0.66, 0.58, 0.45), vec3f(0.86, 0.79, 0.65), saturate(0.55 + 1.5 * band + 0.9 * grain(at, 0.8, lod)));
@@ -131,15 +113,24 @@ fn snow(p: vec3f, v: vec3f, normal: vec3f, tint: vec3f, open: f32, sun: f32, pix
 }
 
 @fragment
-fn block(in: Side) -> @location(0) vec4f {
-    let p = in.p;
+fn block(in: Screen) -> @location(0) vec4f {
+    let here = spot(in);
+    if here.side <= GROUND {
+        discard;
+    }
+    let side = here.side - GROUND;
+    let p = here.p;
     let v = normalize(frame.eye - p);
-    let px = dpdx(p);
-    let py = dpdy(p);
-    let pixel = max(length(px), length(py));
-    let lod = log2(max(pixel * 1024.0, 1.0));
     let uv = on_map(p.xz);
-    let top = in.face == 0;
+    let top = side == 1;
+    let face = cut_face(side);
+    var plane = face.out;
+    if top {
+        plane = ground_normal(textureSampleLevel(terrain, clamped, uv, map_lod(SIDE / f32(frame.shell), terrain)));
+    }
+    let next = steps(here, plane, v);
+    let pixel = max(length(next[0]), length(next[1]));
+    let lod = log2(max(pixel * 1024.0, 1.0));
     let dye = textureSampleLevel(ground_tint, clamped, uv, select(2.0, 0.0, top));
     let tint = vec4f(dye.rgb * dye.rgb, dye.a);
     var n: vec3f;
@@ -150,7 +141,7 @@ fn block(in: Side) -> @location(0) vec4f {
     var sun = 1.0;
     if top {
         let g = textureSampleLevel(terrain, clamped, uv, 0.0);
-        n = vec3f(g.y, sqrt(max(1.0 - g.y * g.y - g.z * g.z, 0.02)), g.z);
+        n = ground_normal(g);
         open = g.w;
         // Wet and shiny where a wave has just been, and always damp a little above the waterline
         film = textureSampleLevel(foam_map, clamped, uv, 0.0).b;
@@ -162,22 +153,24 @@ fn block(in: Side) -> @location(0) vec4f {
         }
         sun = ramp(0.0, 1.0, sun) * sun_at(p, n, pixel);
         if frame.stuff == 3 {
-            return vec4f(snow(p, v, n, tint.rgb, open, sun, pixel, lod), 1.0);
+            return vec4f(snow(p, v, n, tint.rgb, open, sun, pixel, lod), f32(here.side));
         }
-        var s = sand_grad(p.xz, px.xz, py.xz);
+        let px = next[0].xz;
+        let py = next[1].xz;
+        var s = sand_grad(p.xz, px, py);
         // The wind ripples dry sand; waves wash it smooth
         let e = max(0.004, 0.7 * pixel);
         let dry = ramp(0.10, 0.24, p.y) * (1.0 - wet);
-        let w = vec2f(sand_grad(p.xz + vec2f(e, 0.0), px.xz, py.xz).w, sand_grad(p.xz + vec2f(0.0, e), px.xz, py.xz).w) - s.w;
+        let w = vec2f(sand_grad(p.xz + vec2f(e, 0.0), px, py).w, sand_grad(p.xz + vec2f(0.0, e), px, py).w) - s.w;
         n = normalize(n - vec3f(w.x, 0.0, w.y) / e * 0.016 * dry + vec3f(s.y, 0.0, s.z) * mix(0.9, 0.25, wet));
         s.x += 0.10 * dry * (s.w - 0.5);
         c = mix(sand_colour(s.x, wet), tint.rgb * (0.6 + 0.8 * s.x), tint.a);
     } else {
         // Cut through: packed in layers, some of them coarser or darker
-        let face = cut_face(in.face);
         let at = p * face.along;
+        let apart = mat2x2f(next[0] * face.along, next[1] * face.along);
         open = 0.82 + 0.18 * ramp(frame.base, frame.base + 1.6, p.y);
-        var s = sand_grad(at, px * face.along, py * face.along);
+        var s = sand_grad(at, apart[0], apart[1]);
         let high = textureSampleLevel(terrain, clamped, uv, 4.0).x; // the layers follow the surface, less so further down
         let y = mix(p.y, frame.base + 3.0 * (p.y - frame.base) / (high - frame.base), 0.6) + 0.2 * noise(vec2f(at.x * 0.05, 0.3), 2.0).b;
         let layers = noise(vec2f(at.x * 0.005, y * 0.15), lod - 2.5).b + 0.7 * noise(vec2f(0.5 + at.x * 0.01, y * 0.55), lod - 0.9).b - 0.85;
@@ -185,7 +178,7 @@ fn block(in: Side) -> @location(0) vec4f {
         var tilt = s.yz * 0.5;
         c = sand_colour(s.x, 0.0);
         if frame.stuff > 0 {
-            let cut = cut_through(at, land(p.xz) - p.y, p.y, lod, tint, c);
+            let cut = cut_through(at, apart, land(p.xz) - p.y, p.y, lod, tint, c);
             c = cut.colour;
             gloss = cut.gloss;
             tilt = tilt * select(0.0, 0.4, frame.stuff == 1) - cut.tilt;
@@ -197,5 +190,5 @@ fn block(in: Side) -> @location(0) vec4f {
     if gloss > 0.0 {
         col += gloss * (0.04 + 0.5 * pow(1.0 - saturate(dot(n, v)), 5.0)) * sky_mirror(reflect(-v, n));
     }
-    return vec4f(col, 1.0);
+    return vec4f(col, f32(here.side));
 }

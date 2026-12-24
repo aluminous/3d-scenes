@@ -18,6 +18,7 @@ struct Frame {
     to_cast: mat4x4f,   // of whatever else stands out of the water,
     to_sunk: mat4x4f,   // and of what is in it
     to_world: mat3x3f,  // block to world, directions only
+    apart: mat2x3f,     // from one pixel to the next on the right, and below it, at a distance of 1 straight ahead
 
     eye: vec3f,
     aspect: f32,
@@ -113,6 +114,9 @@ fn map_lod(size_in_block: f32, map: texture_2d<f32>) -> f32 {
 }
 fn land(x: vec2f) -> f32 {
     return textureSampleLevel(terrain, clamped, on_map(x), 0.0).x;
+}
+fn ground_normal(g: vec4f) -> vec3f { // g: from the map of the ground
+    return vec3f(g.y, sqrt(max(1.0 - g.y * g.y - g.z * g.z, 0.02)), g.z);
 }
 fn noise(at: vec2f, lod: f32) -> vec4f {
     return textureSampleLevel(noise_map, tiled, at, lod);

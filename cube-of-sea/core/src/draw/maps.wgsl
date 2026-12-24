@@ -3,13 +3,10 @@
 @group(1) @binding(0) var surf: texture_2d<f32>;     // height, slope x, slope z, squeeze (1 flat, 0 folding over)
 @group(1) @binding(1) var shift: texture_2d<f32>;    // sideways shift of the water that ended up here
 @group(1) @binding(2) var foam_map: texture_2d<f32>; // foam on the surface, air stirred into the water, wet ground
-@group(1) @binding(3) var flow: texture_2d<f32>;     // coarse currents
-@group(1) @binding(4) var caustics: texture_2d<f32>; // sunlight under water, see caustic.wgsl
-@group(1) @binding(5) var shadow_map: texture_depth_2d; // of the yacht
-@group(1) @binding(6) var cast_map: texture_depth_2d;   // of whatever else stands out of the water
-@group(1) @binding(7) var sunk_map: texture_depth_2d;   // of the things in the water, along frame.ray
-@group(1) @binding(8) var seen: texture_2d_array<f32>;  // things as seen 0 through the cut faces, 1 through flat water, 2 mirrored by it
-@group(1) @binding(9) var seen_at: texture_2d_array<f32>; // how far behind the surface they are, and how much of the pixel they fill
+@group(1) @binding(3) var caustics: texture_2d<f32>; // sunlight under water, see caustic.wgsl
+@group(1) @binding(4) var shadow_map: texture_depth_2d; // of the yacht
+@group(1) @binding(5) var cast_map: texture_depth_2d;   // of whatever else stands out of the water
+@group(1) @binding(6) var sunk_map: texture_depth_2d;   // of the things in the water, along frame.ray
 
 fn level(x: vec2f) -> f32 {
     return textureSampleLevel(surf, clamped, on_map(x), 0.0).x;

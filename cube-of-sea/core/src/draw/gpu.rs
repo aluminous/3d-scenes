@@ -10,6 +10,7 @@ pub const NUMBERS: BindingType = image(TextureViewDimension::D2, TextureSampleTy
 pub const LAYERS: BindingType = image(TextureViewDimension::D2Array, TextureSampleType::Float { filterable: true });
 pub const SOLID: BindingType = image(TextureViewDimension::D3, TextureSampleType::Float { filterable: true });
 pub const DEPTHS: BindingType = image(TextureViewDimension::D2, TextureSampleType::Depth);
+pub const COUNTS: BindingType = image(TextureViewDimension::D2, TextureSampleType::Uint);
 pub const SMOOTHLY: BindingType = BindingType::Sampler(SamplerBindingType::Filtering);
 pub const COMPARING: BindingType = BindingType::Sampler(SamplerBindingType::Comparison);
 pub const UNIFORM: BindingType = uniform(false);
@@ -134,12 +135,14 @@ impl Gpu {
             texture_binding_view_dimension: None,
         })
     }
-    /// To draw into only. With samples > 1 the edges in it come out smooth.
+    /// To draw into only, within a single pass. With samples > 1 the edges in it come out smooth.
     pub fn part(&self, format: TextureFormat, [w, h]: [u32; 2], samples: u32) -> TextureView {
-        self.texture(format, [w, h, 1], 1, samples, TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default())
+        // Phones keep it on the chip, where it takes up no memory
+        let usage = if self.device.adapter_info().transient_saves_memory == Some(true) { TextureUsages::TRANSIENT_ATTACHMENT } else { TextureUsages::empty() };
+        self.texture(format, [w, h, 1], 1, samples, usage | TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default())
     }
-    pub fn depths(&self, side: u32) -> TextureView {
-        self.texture(DEPTH, [side, side, 1], 1, 1, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
+    pub fn depths(&self, [w, h]: [u32; 2]) -> TextureView {
+        self.texture(DEPTH, [w, h, 1], 1, 1, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
     }
     pub fn map(&self, format: TextureFormat, [w, h]: [u32; 2], layers: u32, levels: u32) -> Map {
         let texture = self.texture(format, [w, h, layers], levels, 1, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST);
