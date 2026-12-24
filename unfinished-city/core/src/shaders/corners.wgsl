@@ -19,13 +19,16 @@ fn glow(t: vec2f, cell: vec2i) -> f32 {
 @fragment
 fn corners(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let t = at.xy / ceil(frame.size / 2.0);
+  if bare(t * frame.size, 6.0 * frame.px) {
+    return vec4f(1.0, 1.0, 0.0, 1.0);
+  }
   let cell = vec2i(at.xy) & vec2i(3);
   var light = 0.0;
   if frame.night > 0.5 {
     light = glow(t, cell);
   }
   let d = textureLoad(depth, pixel(t), 0);
-  if d >= 1.0 || bare(t * frame.size, 6.0 * frame.px) {
+  if d >= 1.0 {
     return vec4f(1.0, 1.0, light, 1.0);
   }
   let w = metres(d);

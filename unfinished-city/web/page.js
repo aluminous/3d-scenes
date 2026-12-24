@@ -254,6 +254,7 @@ const script = (src) => new Promise((done, fail) => { document.head.append(Objec
 /* a browser may take the graphics card away, from a tab in the background for one: then the same sheet is drawn again */
 let fell = -Infinity;
 async function lost() {
+  while (!board) await breath(); /* it was gone before the board was there */
   const { sheet, night } = board, often = performance.now() - fell < 60000;
   board.free(); board = null; fell = performance.now();
   try {

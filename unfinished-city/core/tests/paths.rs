@@ -12,8 +12,9 @@ fn there_is_room_to_lean() {
     let walls = Walls::new(&Table::new(&site.b.plots, &site.b.r));
     let tour = Tour::new(site);
     for (i, sheet) in SHEETS.iter().enumerate() {
-        // all that fly join one long flight: the last sheet is followed once through the whole canyon
-        let end = if i == SHEETS.len() - 1 { 330.0 } else { sheet.stay + 40.0 };
+        // a sheet can be asked to stay. The first goes on until it rests before a tower; all that fly join one long flight, and the last
+        // is followed once through the whole canyon
+        let end = if i == 0 || i == SHEETS.len() - 1 { 330.0 } else { sheet.stay + 40.0 };
         let (mut t, mut before, mut tightest) = (0.0, None, (f64::INFINITY, 0.0));
         while t < end {
             let c = tour.pose(i, t);
