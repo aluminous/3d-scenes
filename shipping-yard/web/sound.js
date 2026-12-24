@@ -36,7 +36,6 @@ export class Ambience {
     this.rain = this.bed("highpass", 900, 0.3, 0.0);
     this.drum = this.bed("bandpass", 260, 0.8, 0.0);
     this.bugs = [this.cicada(4650, 47, -0.5), this.cicada(5230, 61, 0.55), this.cicada(3980, 38, 0.1)];
-    this.air = [0.5, 0, 0, 0];
     this.next = 0;
     this.on = false;
   }
@@ -67,7 +66,7 @@ export class Ambience {
   /** wind, rain, night, shelter in 0..1; call a few times a second. */
   update(air) {
     if (!this.on) return;
-    const [wind, rain, night, roof] = (this.air = air), t = this.c.currentTime;
+    const [wind, rain, night, roof] = air, t = this.c.currentTime;
     const gust = 0.6 + 0.4 * Math.sin(t * 0.55) * Math.sin(t * 0.21 + 1);
     this.wind.g.setTargetAtTime(wind * 0.34 * gust * (1 - 0.5 * roof), t, 0.7);
     this.wind.f.setTargetAtTime(260 + 420 * wind * gust, t, 0.9);

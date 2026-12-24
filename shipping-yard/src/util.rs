@@ -1,5 +1,6 @@
 //! Small deterministic RNG and noise used by every generator.
 use glam::{Vec2, Vec3, vec2, vec3};
+use std::sync::LazyLock;
 
 /// Numbers that Rust writes into vertices and the shaders switch on: a module
 /// of constants, and `WGSL` with the same list under a prefix.
@@ -99,10 +100,13 @@ pub fn hash01(x: i32, y: i32, s: u32) -> f32 {
     (hash2(x, y, s) >> 8) as f32 / 16_777_216.0
 }
 
-fn grad2(h: u32, x: f32, y: f32) -> f32 {
-    let a = (h & 255) as f32 * (std::f32::consts::TAU / 256.0);
-    x * a.cos() + y * a.sin()
-}
+/// The 256 directions a lattice point of the noise can lean in.
+static LEAN: LazyLock<[(f32, f32); 256]> = LazyLock::new(|| {
+    std::array::from_fn(|k| {
+        let a = k as f32 * (std::f32::consts::TAU / 256.0);
+        (a.cos(), a.sin())
+    })
+});
 
 /// Gradient noise in roughly [-1,1]; `period` wraps the lattice (0 = no wrap).
 pub fn perlin2(x: f32, y: f32, period: i32, seed: u32) -> f32 {
@@ -113,7 +117,11 @@ pub fn perlin2(x: f32, y: f32, period: i32, seed: u32) -> f32 {
     let w = |v: i32| if period > 0 { v.rem_euclid(period) } else { v };
     let u = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0);
     let v = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0);
-    let g = |ix: i32, iy: i32, dx: f32, dy: f32| grad2(hash2(w(ix), w(iy), seed), dx, dy);
+    let lean = &*LEAN;
+    let g = |ix: i32, iy: i32, dx: f32, dy: f32| {
+        let (c, s) = lean[(hash2(w(ix), w(iy), seed) & 255) as usize];
+        dx * c + dy * s
+    };
     let a = g(xi, yi, fx, fy);
     let b = g(xi + 1, yi, fx - 1.0, fy);
     let c = g(xi, yi + 1, fx, fy - 1.0);

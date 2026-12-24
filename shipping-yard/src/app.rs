@@ -10,6 +10,8 @@ use std::f32::consts::{PI, TAU};
 const EYE: f32 = 1.62;
 const BODY: f32 = 0.30;
 const STEP: f32 = 0.46;
+/// From the eyes to the top of the head.
+const HEAD: f32 = 0.18;
 
 /// What the hands are doing this frame.
 #[derive(Clone, Copy, Default, Debug)]
@@ -57,7 +59,9 @@ struct Moth {
 struct Falling {
     obj: usize,
     pos: Vec3,
+    size: f32,
     seed: f32,
+    /// Seconds left on the ground.
     rest: f32,
 }
 
@@ -104,13 +108,14 @@ pub struct App {
     walk: f32,
     flight: Option<Flight>,
     walk_to: Option<(Vec3, f32)>,
-    idle: f32,
     hold: f32,
     fade: f32,
     fade_to: Option<usize>,
     /// Seconds of life so far; starts over now and then to stay exact.
     t: f64,
     cut: bool,
+    /// Feet or wings were in use in the last frame.
+    busy: bool,
     touches: [Vec4; 4],
     next: usize,
     birds: Vec<Bird>,
@@ -156,12 +161,12 @@ impl App {
         }
         let mut leaves = vec![];
         for _ in 0..22 {
-            let s = rng.r(0.8, 1.5);
-            let obj = w.place(yard.leaf_mesh, &Affine3A::from_scale(Vec3::splat(s)), [rng.f(), 0.0, 0.0, 1.0], [rng.s(0.3), 0.0, 0.0, 0.0]);
-            leaves.push(Falling { obj, pos: vec3(0.0, -50.0, 0.0), seed: rng.f() * 100.0, rest: rng.r(0.0, 6.0) });
+            let size = rng.r(0.8, 1.5);
+            let obj = w.place(yard.leaf_mesh, &Affine3A::from_scale(Vec3::splat(size)), [rng.f(), 0.0, 0.0, 1.0], [rng.s(0.3), 0.0, 0.0, 0.0]);
+            leaves.push(Falling { obj, pos: vec3(0.0, -50.0, 0.0), size, seed: rng.f() * 100.0, rest: rng.r(0.0, 6.0) });
         }
         let v = yard.views[0];
-        Self {
+        let mut app = Self {
             yard,
             input: Input::default(),
             hour: v.hour,
@@ -190,19 +195,29 @@ impl App {
             walk: 0.0,
             flight: None,
             walk_to: None,
-            idle: 0.0,
             hold: 0.0,
             fade: 1.0,
             fade_to: None,
             t: 0.0,
             cut: true,
+            busy: false,
             touches: [vec4(0.0, 0.0, 0.0, -1.0); 4],
             next: 0,
             birds,
             moths,
             leaves,
             rng,
+        };
+        // viewpoints on foot are where a walker comes to rest, or arriving ends in a jolt
+        for i in 0..app.yard.views.len() {
+            let p = app.yard.views[i].pos;
+            if !app.aloft(p) {
+                let p = app.collide(p);
+                app.yard.views[i].pos = p.with_y(app.ground(p) + EYE);
+            }
         }
+        app.pos = app.yard.views[0].pos;
+        app
     }
 
     // ---------------------------------------------------------------- hands
@@ -212,9 +227,8 @@ impl App {
         self.wake();
         self.yaw = wrap(self.yaw + yaw);
         self.pitch = (self.pitch + pitch).clamp(-1.35, 1.35);
-        self.look_v = vec2(yaw, pitch);
     }
-    /// Let go after a drag; the view glides to rest.
+    /// Let go after a drag, at this many radians a second; the view glides to rest.
     pub fn release(&mut self, yaw_rate: f32, pitch_rate: f32) {
         self.look_v = if self.calm { Vec2::ZERO } else { vec2(yaw_rate, pitch_rate).clamp_length_max(2.5) };
     }
@@ -224,8 +238,7 @@ impl App {
     }
     /// Any deliberate input takes the camera back from the tour.
     pub fn wake(&mut self) {
-        self.idle = 0.0;
-        self.tour = false;
+        self.set_tour(false);
         self.look_v = Vec2::ZERO;
         if self.flight.take().is_some() {
             self.air = true;
@@ -255,7 +268,7 @@ impl App {
         self.look_v = Vec2::ZERO;
         self.flight = None;
         self.walk_to = None;
-        self.air = v.pos.y - self.ground(v.pos) > EYE + 0.35;
+        self.air = self.aloft(v.pos);
         self.cut = true;
     }
     pub fn pose(&mut self, pos: Vec3, yaw: f32, pitch: f32, fov: f32) {
@@ -349,7 +362,6 @@ impl App {
 
     /// Touch whatever is under a point of the picture.
     pub fn tap(&mut self, ndc: Vec2, aspect: f32, twice: bool) -> Tap {
-        self.idle = 0.0;
         let d = self.ray(ndc, aspect);
         let o = self.pos;
         let mut best = 60.0f32;
@@ -377,13 +389,10 @@ impl App {
         // doors
         let mut door = None;
         for (k, q) in self.yard.doors.iter().enumerate() {
-            if (q.centre - o).length() > 16.0 {
+            if (q.slab.c - o).length() > 16.0 {
                 continue;
             }
-            let f = q.frame();
-            let ax = [Vec3::from(f.matrix3.x_axis), Vec3::Y, Vec3::from(f.matrix3.z_axis)];
-            let b = Obb { c: q.centre, h: vec3(0.56, 1.13, 0.06), ax };
-            if let Some(t) = b.ray(o, d)
+            if let Some(t) = q.slab.ray(o, d)
                 && t < best + 0.12
             {
                 best = t;
@@ -413,6 +422,9 @@ impl App {
         if let Some(k) = door
             && leaf.is_none_or(|(t, _)| t > best - 1.2)
         {
+            if twice {
+                return Tap::Nothing; // the first of the two has set it moving
+            }
             let q = &mut self.yard.doors[k];
             q.target = if q.target > 0.5 { 0.0 } else { 2.05 + 0.5 * hash01(k as i32, 7, 3) };
             hit(self, o + d * best);
@@ -427,9 +439,9 @@ impl App {
         if let Some(t) = ground {
             let p = o + d * t;
             hit(self, p);
-            if twice {
+            if twice && self.flight.is_none() {
+                self.set_tour(false);
                 self.walk_to = Some((p, 0.0));
-                self.tour = false;
             }
             return Tap::Ground;
         }
@@ -444,20 +456,28 @@ impl App {
     fn ground(&self, eye: Vec3) -> f32 {
         floor_at(&self.yard.world.solids, &self.yard.heights, eye - Vec3::Y * EYE, STEP)
     }
+    /// Too high above the floor to be standing on it.
+    fn aloft(&self, eye: Vec3) -> bool {
+        eye.y - self.ground(eye) > EYE + 0.35
+    }
+    /// How high the eyes can rise from here: to the roof overhead, or as far as is fun.
+    /// Someone under a mere edge slides out from under it instead.
+    fn ceiling(&self, eye: Vec3) -> f32 {
+        let over = |b: &&Obb| {
+            let l = b.local(eye).abs();
+            l.x < b.h.x - 0.35 && l.z < b.h.z - 0.35 && b.c.y - b.h.y > eye.y
+        };
+        self.yard.world.solids.iter().filter(over).map(|b| b.c.y - b.h.y - HEAD - 0.02).fold(18.5, f32::min)
+    }
 
     /// Push a standing body out of walls.
     fn collide(&self, mut p: Vec3) -> Vec3 {
         let feet = p.y - EYE;
         for _ in 0..3 {
             let mut hit = false;
-            let at = p;
-            let shut = self.yard.doors.iter().filter(move |d| (d.centre - at).length_squared() < 9.0).map(|d| {
-                let f = d.frame();
-                Obb { c: d.centre, h: vec3(0.55, 1.13, 0.03), ax: [Vec3::from(f.matrix3.x_axis), Vec3::Y, Vec3::from(f.matrix3.z_axis)] }
-            });
-            for b in self.yard.world.solids.iter().copied().chain(shut) {
+            for b in self.yard.world.solids.iter().chain(self.yard.doors.iter().map(|d| &d.slab)) {
                 let (lo, hi) = (b.c.y - b.h.y, b.c.y + b.h.y);
-                if hi <= feet + STEP || lo >= p.y + 0.18 {
+                if hi <= feet + STEP || lo >= p.y + HEAD {
                     continue;
                 }
                 let l = b.local(p);
@@ -499,12 +519,8 @@ impl App {
         let mut mv = self.input.mv;
         let mut speed = if self.input.run { 5.2 } else { 2.3 };
         if mv.length_squared() > 0.001 || self.input.rise != 0.0 {
-            self.idle = 0.0;
-            self.tour = false;
+            self.set_tour(false);
             self.walk_to = None;
-            if self.flight.take().is_some() {
-                self.air = true;
-            }
         }
         if mv.length() > 1.0 {
             mv = mv.normalize();
@@ -533,15 +549,20 @@ impl App {
         if self.input.rise > 0.0 && !self.air {
             self.air = true;
         }
-        let mut p = self.pos + vec3(self.vel.x, 0.0, self.vel.z) * dt;
-        p = self.collide(p);
+        // in short paces, so that a slow frame does not carry anyone through a wall
+        let way = vec3(self.vel.x, 0.0, self.vel.z) * dt;
+        let paces = (way.length() / 0.25).ceil().max(1.0);
+        let mut p = self.pos;
+        for _ in 0..paces as usize {
+            p = self.collide(p + way / paces);
+        }
         let floor = self.ground(p) + EYE;
+        let bend = 1.0 - (-dt * 14.0).exp(); // knees
         if self.air {
             self.vel.y += (self.input.rise * 3.2 - self.vel.y) * k;
-            p.y += self.vel.y * dt;
-            p.y = p.y.min(18.5);
+            p.y = (p.y + self.vel.y * dt).min(self.ceiling(p));
             if p.y <= floor + 0.02 {
-                p.y = p.y.max(floor);
+                p.y += (floor - p.y).max(0.0) * bend;
                 if self.input.rise <= 0.0 {
                     self.air = false;
                     self.vel.y = 0.0;
@@ -554,7 +575,7 @@ impl App {
             p.y = if drop < 0.5 { floor + drop * (-dt * 12.0).exp() } else { (p.y + self.vel.y * dt).max(floor) };
         } else {
             self.vel.y = 0.0;
-            p.y += (floor - p.y) * (1.0 - (-dt * 14.0).exp());
+            p.y += (floor - p.y) * bend;
         }
         let moved = vec2(p.x - self.pos.x, p.z - self.pos.z).length();
         if !self.air {
@@ -583,7 +604,8 @@ impl App {
         if f.t >= 1.0 {
             let to = f.to.pos;
             self.flight = None;
-            self.air = to.y - self.ground(to) > EYE + 0.35;
+            self.hold = 0.0;
+            self.air = self.aloft(to);
         }
     }
 
@@ -605,12 +627,10 @@ impl App {
                 continue;
             }
             d.speed += (e * 9.0 - d.speed * 5.2) * dt;
-            d.open = (d.open + d.speed * dt).max(0.0);
+            let f = d.swing((d.open + d.speed * dt).max(0.0));
             *turn = d.sign * (was - d.open);
-            let f = d.frame();
             w.move_to(d.obj, &f);
             w.moved.push(inst);
-            d.centre = f.transform_point3(vec3(-d.sign * 0.564, 1.131, 0.0));
         }
         // gulls and egrets circling over the yard
         let day = 1.0 - smoothstep(-0.05, 0.12, -on_sky(self.hour, 23.4).y);
@@ -651,29 +671,26 @@ impl App {
         // leaves let go somewhere above and tumble down
         let wind = vec3(0.8, 0.0, 0.6) * self.wind;
         for l in &mut self.leaves {
-            let floor = self.yard.heights.at(l.pos.x, l.pos.z).max(WATER_Y) + 0.012;
-            let old = l.pos;
-            let landed = l.pos.y <= floor + 0.001;
-            if landed {
+            let i = w.objs[l.obj].inst as usize;
+            let floor = floor_at(&w.solids, &self.yard.heights, l.pos, 0.0).max(WATER_Y) + 0.012;
+            if l.pos.y <= floor + 0.001 {
+                w.insts[i].c = [0.0; 4];
                 l.rest -= dt;
                 if l.rest < 0.0 {
                     let a = self.rng.f() * TAU;
                     let r = self.rng.r(1.5, 8.0);
                     l.pos = vec3(self.pos.x + a.sin() * r, self.rng.r(4.5, 8.5), self.pos.z - a.cos() * r);
                     l.rest = self.rng.r(3.0, 14.0);
-                    let i = w.objs[l.obj].inst as usize;
-                    w.insts[i].c = [0.0; 4];
-                    w.move_to(l.obj, &Affine3A::from_translation(l.pos));
                 }
                 continue;
             }
+            let old = l.pos;
             let k = t * 2.1 + l.seed;
             l.pos += (vec3(k.sin() * 0.55, -0.62 - 0.22 * (k * 2.0).cos(), (k * 0.8 + 1.0).cos() * 0.45) + wind * 0.7) * dt;
             l.pos.y = l.pos.y.max(floor);
             let still = smoothstep(floor, floor + 0.25, l.pos.y);
-            let q = Quat::from_rotation_y(l.seed + k * 0.6 * still) * Quat::from_rotation_z(k.sin() * 0.9 * still) * Quat::from_rotation_x((k * 1.3).cos() * 0.7 * still);
-            w.move_to(l.obj, &Affine3A::from_scale_rotation_translation(Vec3::splat(1.1), q, l.pos));
-            let i = w.objs[l.obj].inst as usize;
+            let q = Quat::from_rotation_y(k * 0.6) * Quat::from_rotation_z(k.sin() * 0.9 * still) * Quat::from_rotation_x((k * 1.3).cos() * 0.7 * still);
+            w.move_to(l.obj, &Affine3A::from_scale_rotation_translation(Vec3::splat(l.size), q, l.pos));
             w.insts[i].c = (l.pos - old).extend(0.0).to_array();
         }
     }
@@ -691,9 +708,17 @@ impl App {
     }
 
     pub fn set_tour(&mut self, on: bool) {
+        let was = self.sway();
         self.tour = on;
         self.hold = if on { 7.0 } else { 0.0 };
-        self.idle = 0.0;
+        self.yaw = wrap(self.yaw + was - self.sway()); // no jerk either way
+    }
+    /// Slow drift of the gaze while the tour rests at a viewpoint.
+    fn sway(&self) -> f32 {
+        if !self.tour || self.calm || self.flight.is_some() {
+            return 0.0;
+        }
+        0.055 * (self.hold * 0.35).sin() * smoothstep(0.0, 2.5, self.hold) * smoothstep(9.0, 7.5, self.hold)
     }
     /// Wind, rain, night, and how sheltered the visitor stands.
     pub fn air_state(&self) -> [f32; 4] {
@@ -708,7 +733,6 @@ impl App {
         if self.t > 14400.0 {
             (self.t, self.blown) = (self.t - 14400.0, 0.0);
         }
-        self.idle += dt;
         if self.clock {
             self.hour_to = (self.hour_to + dt * 0.05).rem_euclid(24.0);
         }
@@ -730,15 +754,19 @@ impl App {
         } else {
             self.fade = (self.fade - dt * 0.9).max(0.0);
         }
+        // a key pressed during a flight ends it; one still held from before does not
+        let busy = self.input.mv.length_squared() > 0.001 || self.input.rise != 0.0;
+        if busy && !self.busy && self.flight.is_some() {
+            self.wake();
+        }
+        self.busy = busy;
         if self.flight.is_some() {
             self.fly(dt);
         } else {
             if self.tour {
                 self.hold += dt;
                 if self.hold > 9.0 {
-                    let n = (self.view + 1) % self.yard.views.len();
-                    self.go(n);
-                    self.tour = true;
+                    self.go(self.view + 1);
                 }
             }
             self.steer(dt);
@@ -782,10 +810,7 @@ impl App {
             let k = if self.flight.is_some() { 0.3 } else { 1.0 };
             yaw += (0.0040 * (t * 0.23).sin() + 0.0016 * (t * 0.61).sin()) * k;
             pitch += (0.0026 * (t * 0.31 + 1.0).sin() + 0.0010 * (t * 0.73).sin()) * k;
-            if self.tour && self.flight.is_none() {
-                let drift = smoothstep(0.0, 2.5, self.hold) * smoothstep(9.0, 7.5, self.hold);
-                yaw += 0.055 * (self.hold * 0.35).sin() * drift;
-            }
+            yaw += self.sway();
             let stride = smoothstep(0.2, 1.6, vec2(self.vel.x, self.vel.z).length()) * !self.air as u32 as f32;
             pos.y += 0.020 * (self.walk * TAU / 1.45).sin() * stride;
             let side = 0.012 * (self.walk * PI / 1.45).sin() * stride;
@@ -982,6 +1007,103 @@ mod tests {
             let v = a.yard.views[i];
             assert!((a.pos - v.pos).length() < 0.4, "{}: {} vs {}", v.name, a.pos, v.pos);
             assert!(worst < 0.25, "flight to {} cuts {worst} m into a box", v.name);
+        }
+    }
+
+    #[test]
+    fn slow_frames_do_not_carry_anyone_through_a_wall() {
+        let mut a = app();
+        a.pose(vec3(0.2, 1.7, 15.0), 90f32.to_radians(), 0.0, 1.0);
+        a.input = Input { mv: vec2(0.0, 1.0), run: true, ..Default::default() };
+        for _ in 0..60 {
+            a.update(0.1);
+        }
+        assert!(a.pos.x > 1.5 && a.pos.x < 3.03 - 0.25, "{}", a.pos);
+    }
+
+    #[test]
+    fn rising_inside_a_box_stops_at_its_roof() {
+        let mut a = app();
+        a.place(4);
+        let from = a.pos;
+        a.input.rise = 1.0;
+        run(&mut a, 3.0);
+        assert!(a.exit(a.pos).is_some(), "still inside: {}", a.pos);
+        assert!(a.pos.y > from.y + 0.3 && (a.pos - from).with_y(0.0).length() < 0.05, "{from} to {}", a.pos);
+        a.input.rise = -1.0;
+        run(&mut a, 3.0);
+        assert!(!a.air && (a.pos - from).length() < 0.05, "{from} to {}", a.pos);
+    }
+
+    #[test]
+    fn arriving_ends_without_a_jolt() {
+        let mut a = app();
+        for i in 0..a.yard.views.len() {
+            a.place(i);
+            run(&mut a, 1.0);
+            let v = a.yard.views[i];
+            assert!((a.pos - v.pos).length() < 0.005, "{}: {} vs {}", v.name, a.pos, v.pos);
+        }
+    }
+
+    #[test]
+    fn only_a_fresh_key_ends_a_flight() {
+        let mut a = app();
+        a.place(0);
+        a.input.mv = vec2(0.0, 1.0);
+        run(&mut a, 0.5);
+        a.go(3);
+        run(&mut a, 0.5);
+        assert!(a.moving(), "a key held from before is no wish to stop");
+        a.input.mv = Vec2::ZERO;
+        run(&mut a, 0.1);
+        a.input.mv = vec2(0.0, 1.0);
+        run(&mut a, 0.1);
+        assert!(!a.moving());
+    }
+
+    #[test]
+    fn two_clicks_leave_a_door_open_and_a_flight_alone() {
+        let mut a = app();
+        a.pose(vec3(0.6, 1.7, 1.9), 90f32.to_radians(), 0.0, 1.0);
+        let ajar = |a: &App| a.yard.doors.iter().filter(|d| d.target > 0.5).count();
+        let before = ajar(&a);
+        let at = (0..8).map(|k| vec2(0.0, 0.1 * k as f32 - 0.2)).find(|p| a.tap(*p, 1.6, false) == Tap::Door).expect("a door");
+        a.tap(at, 1.6, true);
+        assert_eq!(ajar(&a), before + 1);
+        a.go(3);
+        for k in 0..10 {
+            a.tap(vec2(0.0, -0.1 * k as f32), 1.6, true);
+        }
+        assert!(a.walk_to.is_none());
+    }
+
+    #[test]
+    fn the_tour_starts_and_stops_without_a_jerk() {
+        let mut a = app();
+        a.place(1);
+        let mut last = a.update(1.0 / 60.0).yaw;
+        for on in [true, false, true] {
+            a.set_tour(on);
+            for _ in 0..30 {
+                let yaw = a.update(1.0 / 60.0).yaw;
+                assert!(wrap(yaw - last).abs() < 0.002, "{last} to {yaw}");
+                last = yaw;
+            }
+        }
+    }
+
+    #[test]
+    fn leaves_come_to_rest() {
+        let mut a = app();
+        a.place(1);
+        run(&mut a, 40.0);
+        let w = &a.yard.world;
+        let still = a.leaves.iter().filter(|l| w.insts[w.objs[l.obj].inst as usize].c == [0.0; 4]).count();
+        assert!(still > 3 && still < a.leaves.len(), "{still} at rest");
+        for l in &a.leaves {
+            let inside = w.solids.iter().any(|b| (b.local(l.pos).abs() - b.h).max_element() < -0.05);
+            assert!(!inside, "a leaf inside something solid at {}", l.pos);
         }
     }
 

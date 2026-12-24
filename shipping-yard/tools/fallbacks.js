@@ -26,7 +26,7 @@ const { start, settled, tally, shots } = require("./page.js");
     const first = await page.getAttribute("#still", "src");
     await page.waitForTimeout(900);
     check("pictures take turns", await page.getAttribute("#still", "src") !== first);
-    check("and load", await page.evaluate(() => { const i = document.getElementById("still"); return i.complete && i.naturalWidth > 0; }));
+    check("and load", await page.waitForFunction(() => { const i = document.getElementById("still"); return i.complete && i.naturalWidth > 0; }, null, { timeout: 3000 }).then(() => true, () => false));
     check("the text fits a phone", await page.evaluate(() =>
       document.documentElement.scrollWidth <= innerWidth && document.querySelector(".card").getBoundingClientRect().top > 0));
     check("no script errors", page.errors.length === 0, page.errors.join(" | "));

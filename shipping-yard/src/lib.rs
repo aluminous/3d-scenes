@@ -8,6 +8,7 @@ pub mod grow;
 pub mod hard;
 pub mod mesh;
 pub mod noisetex;
+pub mod pace;
 pub mod render;
 pub mod scene;
 pub mod text;

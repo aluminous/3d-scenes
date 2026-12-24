@@ -43,7 +43,6 @@ const GREY: usize = 11;
 pub struct Can {
     pub m: Affine3A,
     pub len: f32,
-    pub yaw: f32,
 }
 
 /// Which edge of a container's roof.
@@ -80,12 +79,23 @@ pub struct Door {
     pub open: f32,
     pub target: f32,
     pub speed: f32,
-    pub centre: Vec3,
+    /// The leaf as a box, where it is now.
+    pub slab: Obb,
 }
 
 impl Door {
-    pub fn frame(&self) -> Affine3A {
-        self.base * Affine3A::from_rotation_y(self.sign * self.open)
+    fn new(base: Affine3A, sign: f32, open: f32) -> Self {
+        let mut d = Door { obj: 0, base, sign, open, target: open, speed: 0.0, slab: Obb::new(Vec3::ZERO, vec3(DOOR_W * 0.5 - 0.01, DOOR_H * 0.5, 0.03), 0.0) };
+        d.swing(open);
+        d
+    }
+    /// Open to this angle. Returns the new frame of the leaf.
+    pub fn swing(&mut self, open: f32) -> Affine3A {
+        self.open = open;
+        let f = self.base * Affine3A::from_rotation_y(self.sign * open);
+        self.slab.c = f.transform_point3(vec3(-self.sign * DOOR_W * 0.5, DOOR_H * 0.5, 0.0));
+        self.slab.ax = [f.matrix3.x_axis.into(), Vec3::Y, f.matrix3.z_axis.into()];
+        f
     }
 }
 
@@ -131,7 +141,7 @@ pub struct Yard {
     pub bird_poses: Vec<u32>,
     pub butterfly_poses: Vec<u32>,
     pub leaf_mesh: u32,
-    /// Insides of the ground-level containers.
+    /// The ground-level containers, which can be walked into.
     pub rooms: Vec<Obb>,
 }
 
@@ -165,8 +175,7 @@ pub struct Builder {
     rng: Rng,
     k: Kit,
     doors: Vec<Door>,
-    /// Ground-level footprints.
-    foot: Vec<Obb>,
+    /// Ground-level containers.
     rooms: Vec<Obb>,
     /// Positions already taken by larger plants and props.
     taken: Vec<(Vec2, f32)>,
@@ -235,7 +244,6 @@ impl Builder {
             rng: Rng::new(20260),
             k: Kit::default(),
             doors: vec![],
-            foot: vec![],
             rooms: vec![],
             taken: vec![],
             heights: Heights::default(),
@@ -354,10 +362,8 @@ impl Builder {
         self.w.place(if long { self.k.c40 } else { self.k.c20 }, &m, a, [rust, livery, moss, len]);
         for (mesh, side, o) in [(self.k.dr, -1.0f32, open.0), (self.k.dl, 1.0, open.1)] {
             let base = m * Affine3A::from_translation(vec3(len * 0.5 - 0.045, DOOR_Y, side * 1.131)) * Affine3A::from_rotation_y(FRAC_PI_2);
-            let mut d = Door { obj: 0, base, sign: -side, open: o, target: o, speed: 0.0, centre: Vec3::ZERO };
-            let f = d.frame();
-            d.obj = self.w.place(mesh, &f, a, [rust, livery, moss, 0.0]);
-            d.centre = f.transform_point3(vec3(side * DOOR_W * 0.5, DOOR_H * 0.5, 0.0));
+            let mut d = Door::new(base, -side, o);
+            d.obj = self.w.place(mesh, &d.swing(o), a, [rust, livery, moss, 0.0]);
             self.doors.push(d);
         }
         let body = Obb { c: vec3(x, y + H * 0.5, z), h: vec3(len * 0.5, H * 0.5, W * 0.5), ax: [Quat::from_rotation_y(yaw) * Vec3::X, Vec3::Y, Quat::from_rotation_y(yaw) * Vec3::Z] };
@@ -389,10 +395,7 @@ impl Builder {
             self.w.blinds.push(Obb { h: body.h - Vec3::splat(0.05), ..body });
             self.w.gi_boxes.push(GiBox::new(&body, gi));
         }
-        if y < 0.5 {
-            self.foot.push(body);
-        }
-        Can { m, len, yaw }
+        Can { m, len }
     }
 
     fn stack(&mut self, x: f32, z: f32, yaw: f32, long: bool, paints: &[usize]) -> Can {
@@ -520,7 +523,7 @@ impl Builder {
     }
 
     fn wall_dist(&self, x: f32, z: f32) -> f32 {
-        self.foot
+        self.rooms
             .iter()
             .map(|b| {
                 let l = b.local(vec3(x, b.c.y, z)).abs() - b.h;
@@ -686,7 +689,7 @@ impl Builder {
         self.hang(&d1, Door, 0.0, "pothos", 0.9);
         self.bed(&d4, 0.35, -0.5, 0.8, &[("fern", 1.3), ("tuft", 1.0)]);
         self.hang(&d4, Left, 0.4, "ivy_s", 0.9);
-        let _ = (d2, d3);
+        let _ = d2;
         // courtyard north: ivy over the corner of the askew box
         self.bed(&e3, 0.40, 0.25, 0.9, &[("fern", 1.4), ("bush", 0.9), ("tuft", 0.9)]);
         self.bed(&e3, -0.55, 0.0, 1.2, &[("sapling", 1.1), ("loose", 1.0), ("fern", 1.3)]);
@@ -1042,7 +1045,7 @@ impl Builder {
         }
         let p = g(self, -2.9, 7.6);
         self.potted_at(1, p + vec3(0.0, 0.55, 0.0), 1.0, "geranium", 1.0);
-        let m = Affine3A::from_translation(g(self, -10.9, -3.95) + Vec3::Y * 0.0) * Affine3A::from_rotation_x(-0.20) * Affine3A::from_translation(vec3(0.0, 0.0, 0.0));
+        let m = Affine3A::from_translation(g(self, -10.9, -3.95)) * Affine3A::from_rotation_x(-0.20);
         let sd = self.rng.f();
         self.w.place(self.k.ladder, &m, [sd, 0.2, 0.1, 0.05], [0.7, 0.0, 0.3, 0.0]);
         // inside the open box: a private jungle reaching for the door
@@ -1283,6 +1286,9 @@ impl Builder {
         h += 0.085 * (-(d.max(0.0)) / 0.45).exp() * bank.clamp(0.0, 1.2);
         for [px, pz, r, dep] in PUDDLES {
             let q = vec2(x - px, z - pz).length() / r;
+            if q > 2.1 {
+                continue; // too far for even the raggedest edge
+            }
             let q = q + fbm2(x * 0.9 + px, z * 0.9, 0, 3, 8) * 0.95 * smoothstep(0.0, 0.8, q);
             h -= dep * (1.0 - smoothstep(0.15, 1.05, q));
         }

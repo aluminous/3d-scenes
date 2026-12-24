@@ -4,7 +4,7 @@
 // Time moves on but nothing is drawn: in software a frame takes seconds.
 const { start, settled, tally, shots } = require("./page.js");
 
-async function visit(site, { hash = "", phone = false, before } = {}) {
+async function visit(site, { hash = "", phone = false, before, during } = {}) {
   const context = await site.browser.newContext(phone
     ? { viewport: { width: 390, height: 780 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true }
     : { viewport: { width: 1100, height: 640 }, deviceScaleFactor: 1 });
@@ -19,6 +19,7 @@ async function visit(site, { hash = "", phone = false, before } = {}) {
   });
   if (before) await page.addInitScript(before);
   await page.goto(site.url + hash);
+  await during?.(page);
   await settled(page);
   await page.waitForTimeout(400);
   await page.evaluate(() => { yard().frame = function (ms) { this.tick(ms); return true; }; });
@@ -68,21 +69,27 @@ async function desk(site, check) {
   check("a number key flies too", (await pose())[5] === 1);
   await landed();
 
-  await page.evaluate(() => {
-    const slider = document.getElementById("hour");
-    slider.value = 18.5;
-    slider.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await wait(2200);
+  const bar = await page.locator("#hour").boundingBox();
+  await page.mouse.move(bar.x + bar.width * 0.4, bar.y + bar.height / 2); await page.mouse.down();
+  await page.mouse.move(bar.x + bar.width * 0.768, bar.y + bar.height / 2, { steps: 4 }); await page.mouse.up();
+  const knob = () => page.evaluate(() => Number(document.getElementById("hour").value));
+  const at0 = await knob(); await wait(400);
+  check("the slider stays where it was put", await knob() === at0, `${at0} and ${await knob()}`);
+  await wait(1200);
   const set = await hour();
-  check("the slider moves the sun", Math.abs(set - 18.5) < 0.1, set.toFixed(2));
-  check("the clock agrees", /6:30/.test(await page.locator("#now").innerText()));
+  check("and moves the sun", Math.abs(set - 18.5) < 0.2, set.toFixed(2));
+  check("the clock agrees", /6:[34]\d/.test(await page.locator("#now").innerText()));
+  a = await pose();
+  await page.keyboard.down("ArrowUp"); await wait(700); await page.keyboard.up("ArrowUp");
+  check("the arrows then walk again", apart(a, await pose()) > 0.5 && Math.abs(await hour() - set) < 0.01);
   await page.click("#clock"); await wait(1500);
   check("time passes when asked to", await hour() > set + 0.02);
   await page.click("#clock");
 
   await page.click("#rain"); await wait(2500);
   check("rain comes on", await page.evaluate(() => yard().air()[1]) > 0.5);
+  await page.keyboard.press("Space"); await wait(100);
+  check("Space does not press the button again", await pressed("#rain"));
   await page.click("#rain");
   await page.click("#sound"); await wait(700);
   check("sound comes on", await pressed("#sound"));
@@ -92,6 +99,8 @@ async function desk(site, check) {
   await page.screenshot({ path: shots + "/desk-settings.png" });
   await page.keyboard.press("Escape");
   check("Escape closes them", !(await page.isVisible("#panel")));
+  await page.focus("#gear"); await page.keyboard.press("Enter"); await page.focus("#wind"); await page.keyboard.press("Escape");
+  check("and takes the focus back to their button", await page.evaluate(() => document.activeElement.id) === "gear");
 
   const at = () => page.evaluate(() => yard().view());
   await page.click("#tour"); await wait(200);
@@ -135,6 +144,13 @@ async function phone(site, check) {
   await touch("touchEnd"); await wait(300);
   check("the stick goes away", !(await page.isVisible("#stick")));
 
+  const before = await pose();
+  await touch("touchStart", [80, 520, 4], [120, 480, 5]);
+  for (let k = 1; k < 6; k++) await touch("touchMove", [80 - 8 * k, 520 + 8 * k, 4], [120 + 8 * k, 480 - 8 * k, 5]);
+  check("two fingers at once are a pinch, also at the lower left", !(await page.isVisible("#stick")));
+  await touch("touchEnd"); await wait(300);
+  check("and walk nowhere", apart(before, await pose()) < 0.05);
+
   const low = await pose(), up = await page.locator("#up").boundingBox();
   await touch("touchStart", [up.x + 20, up.y + 20, 3]); await wait(900); await touch("touchEnd");
   check("the rise button rises", (await pose())[1] > low[1] + 0.8);
@@ -156,8 +172,12 @@ async function phone(site, check) {
 }
 
 async function link(site, check) {
-  const { page, errors, pose, hour, wait, landed, pressed } = await visit(site, { hash: "#harbour" });
+  const { page, errors, pose, hour, wait, landed, pressed } = await visit(site, { hash: "#harbour", during: (page) => page.setViewportSize({ width: 900, height: 700 }) });
   const a = await pose();
+  check("a window resized while loading is filled", await page.evaluate(() => {
+    const c = document.getElementById("view");
+    return Math.abs(c.width / c.height - innerWidth / innerHeight) < 0.01 && Math.abs(c.width - innerWidth) < 2;
+  }));
   check("#harbour opens there", apart(a, [-19, 0, 2]) < 0.4 && a[1] > 14, a.slice(0, 3).map((x) => x.toFixed(1)).join(" "));
   check("at its own hour", Math.abs(await hour() - 18.1) < 0.1);
   check("with its button marked", await pressed('#spots [data-i="7"]'));
