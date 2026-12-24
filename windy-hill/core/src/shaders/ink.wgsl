@@ -1,4 +1,25 @@
 override SAMPLES: i32;
+@group(1) @binding(8) var<storage, read> lamps: array<array<vec4f, LAMPS_MOST>>;
+
+// how much light fireflies throw on something at W that faces n
+fn lamps_at(W: vec3f, n: vec3f) -> f32 {
+  let c = vec2i(floor((W.xz - F.cam.xz)/LAMP_CELL)) + LAMPS_ACROSS/2;
+  if any(c < vec2i(0)) || any(c >= vec2i(LAMPS_ACROSS)) {
+    return 0.0;
+  }
+  var e = 0.0;
+  for (var k = 0; k < LAMPS_MOST; k++) {
+    let l = lamps[c.y*LAMPS_ACROSS + c.x][k];
+    if l.w == 0.0 {
+      break;
+    }
+    let v = l.xyz - W;
+    let d = dot(v, v);
+    let near = sat(1.0 - d/(LAMP_REACH*LAMP_REACH));
+    e += l.w*near*near/(d + 0.18)*(0.35 + 0.65*max(dot(n, v), 0.0)/sqrt(d + 0.0001));
+  }
+  return e;
+}
 
 // the mist in front of a pixel. At an edge its samples lie at different distances
 fn mist_at(u: vec2f) -> vec4f {
@@ -74,6 +95,15 @@ fn fs(frag: V) -> @location(0) vec4f {
   } else {
     if md != 1 {
       c = mix(c, F.c_ink.xyz*0.55 + c*0.06, k*0.92);
+    }
+    if F.mist.y > 0.0 && !sky {
+      let p = frag.U*2.0 - 1.0;
+      let t = tan(F.right.w*F.res.y*0.5);
+      let ray = cross(F.up.xyz, F.right.xyz) + F.right.xyz*p.x*t*F.res.x*F.res.w + F.up.xyz*p.y*t;
+      let W = F.cam.xyz + ray*lin(depth_at(frag.U));
+      let e = 1.0 - exp(-lamps_at(W, n0.xyz*2.0 - 1.0)*F.mist.y*0.5);
+      // on the colour that it has, as far as that shows in the light of the hour
+      c += min(c/mix(F.c_shade.xyz, F.c_sun.xyz, 0.3), vec3f(1.0))*vec3f(0.95, 1.0, 0.45)*e;
     }
     if F.mist.x > 0.0 {
       let m = mist_at(frag.U);

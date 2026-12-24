@@ -7,6 +7,7 @@ use crate::flight::{gulls, Flocks, GULLS};
 use crate::flowers::{Flowers, KINDS};
 use crate::gpu::*;
 use crate::ground::in_sight;
+use crate::lamps::Lamps;
 use crate::land::{tarn, TARN};
 use crate::math::*;
 use crate::mist::Mist;
@@ -41,8 +42,9 @@ pub struct Effort {
     pub fine: bool,
     /// How many starlings gather at dusk.
     pub starlings: u32,
-    /// Whether there is mist in the evening.
+    /// Whether there is mist in the evening, and whether fireflies light up what is round them.
     pub mist: bool,
+    pub lamps: bool,
 }
 
 /// What goes on by itself.
@@ -135,6 +137,7 @@ pub struct Scene {
     patches: Patches,
     panorama: Panorama,
     mist: Mist,
+    lamps: Lamps,
     page: Page,
     flowers: Flowers,
     flocks: Flocks,
@@ -242,7 +245,8 @@ impl Scene {
         let stage = Stage::new(&gpu, &layouts, &atlas.frame, &world, &flowers.lilies(), effort.fine);
         let panorama = Panorama::new(&gpu, &atlas.billows, &atlas.repeat, effort.panorama);
         let mist = Mist::new(&gpu, &layouts);
-        let page = Page::new(&gpu, &layouts, &press, &mist, size);
+        let lamps = Lamps::new(&gpu, &layouts);
+        let page = Page::new(&gpu, &layouts, &press, &mist, &lamps.near, size);
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let shades = [0, 1].map(|_| {
             gpu.texture("shadow", [SHADOW_SIZE, SHADOW_SIZE, 1], SHADE, usage, 1, 1).create_view(&Default::default())
@@ -295,6 +299,7 @@ impl Scene {
             patches,
             panorama,
             mist,
+            lamps,
             page,
             flowers,
             frames,
@@ -438,7 +443,7 @@ impl Scene {
 
     pub fn resize(&mut self, size: [u32; 2]) {
         if size != self.page.size {
-            self.page = Page::new(&self.gpu, &self.layouts, &self.press, &self.mist, size);
+            self.page = Page::new(&self.gpu, &self.layouts, &self.press, &self.mist, &self.lamps.near, size);
         }
     }
 
@@ -574,7 +579,8 @@ impl Scene {
         let [a, b, c, d, e] = p.cloud;
         frame.colors = [p.sun, p.shade, p.fog, p.top, p.mid, p.hor, a, b, c, d, e, p.ink, p.air].map(|c| four(c, 1.));
         let mist = if self.effort.mist { palette.mist * (1.25 - air.wind * 0.8) } else { 0. };
-        frame.mist[0] = mist as f32;
+        let lamps = if self.effort.lamps { sstep(0.08, 0.18, palette.night) } else { 0. };
+        frame.mist = [mist, lamps, 0., 0.].map(|v| v as f32);
 
         // everything that stands about, for every pass one after the other
         let mut copies: Vec<Copied> = Vec::with_capacity(1024);
@@ -689,6 +695,9 @@ impl Scene {
             pass.set_bind_group(0, &self.atlas.frame, &[PAGE * FRAME_SLOT as u32]);
             pass.set_bind_group(1, sky, &[]);
         });
+        if lamps > 0. {
+            self.lamps.gather(gpu, &mut encoder, &self.atlas.frame);
+        }
         if mist > 0. {
             self.mist.settle(gpu, &mut encoder, &self.atlas.frame, sky, &self.page.veil);
         }

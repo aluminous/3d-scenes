@@ -34,6 +34,7 @@ const GLOW: u32 = 4;
 const RAYS: u32 = 5;
 const SOFT: u32 = 6;
 const VEIL: u32 = 7;
+const LAMPS: u32 = 8;
 
 impl Press {
     /// `format`: of the page itself. `samples`: how many each pixel of the world has.
@@ -43,6 +44,7 @@ impl Press {
             let kind = |b| match b {
                 DEPTHS => depth,
                 VEIL => Kind::Texture3,
+                LAMPS => Kind::Storage,
                 _ => Kind::Texture,
             };
             let kinds: Vec<_> = reads.iter().map(|&b| (b, kind(b))).collect();
@@ -79,7 +81,7 @@ impl Press {
             ink: stamp(
                 "ink",
                 shaders::INK,
-                &[COLORS, NORMALS, DEPTHS, GLOW, RAYS, VEIL],
+                &[COLORS, NORMALS, DEPTHS, GLOW, RAYS, VEIL, LAMPS],
                 &[("SAMPLES", samples.into())],
                 false,
             ),
@@ -128,7 +130,7 @@ fn halved(size: [u32; 2]) -> [u32; 2] {
 
 impl Page {
     /// Sizes that cannot be are brought in range.
-    pub fn new(gpu: &Gpu, layouts: &Layouts, press: &Press, mist: &Mist, size: [u32; 2]) -> Self {
+    pub fn new(gpu: &Gpu, layouts: &Layouts, press: &Press, mist: &Mist, lamps: &Buffer, size: [u32; 2]) -> Self {
         let size = size.map(|n| n.clamp(1, gpu.device.limits().max_texture_dimension_2d));
         const DRAWN: TextureUsages = TextureUsages::RENDER_ATTACHMENT;
         // needed only while it is drawn on: a phone may keep it on the graphics chip. Browsers may not know this yet
@@ -157,23 +159,16 @@ impl Page {
             let resources: Vec<_> = views.iter().map(|&(b, v)| (b, view(v))).collect();
             gpu.bind("page", &stamp.layout, &resources)
         };
+        let ink = [&colors, &normals, &depths, &glow[0], &rays[0], &veil.view].map(view);
+        let ink = [COLORS, NORMALS, DEPTHS, GLOW, RAYS, VEIL].into_iter().zip(ink);
+        let ink: Vec<_> = ink.chain([(LAMPS, lamps.as_entire_binding())]).collect();
         let ray = |i: usize, before| bind(&press.rays[i], &[(COLORS, &colors), (DEPTHS, &depths), (BEFORE, before)]);
         let read = Read {
             bright: bind(&press.bright, &[(COLORS, &colors)]),
             blur: glow.each_ref().map(|from| bind(&press.blur[0], &[(BEFORE, from)])),
             // the first of them does not look at what was before
             rays: [ray(0, &rays[0]), ray(1, &rays[1])],
-            ink: bind(
-                &press.ink,
-                &[
-                    (COLORS, &colors),
-                    (NORMALS, &normals),
-                    (DEPTHS, &depths),
-                    (GLOW, &glow[0]),
-                    (RAYS, &rays[0]),
-                    (VEIL, &veil.view),
-                ],
-            ),
+            ink: gpu.bind("page", &press.ink.layout, &ink),
             lens: bind(&press.lens, &[(DEPTHS, &depths), (BEFORE, &inked)]),
             finish: bind(&press.finish, &[(DEPTHS, &depths), (BEFORE, &inked), (SOFT, &soft)]),
         };

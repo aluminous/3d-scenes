@@ -45,12 +45,12 @@ pub const GULL: &str = join!("frame" "common" "gbuf" "gull");
 pub const STARLING: &str = join!("frame" "common" "gbuf" "starling" "speck");
 pub const PETAL: &str = join!("frame" "common" "shadow" "gbuf" "petal" "flutter");
 pub const SKY: &str = join!("frame" "common" "gbuf" "sky");
-pub const MOTE: &str = join!("frame" "common" "gbuf" "mote");
+pub const MOTE: &str = join!("frame" "common" "swarm" "gbuf" "mote");
 // the page
 pub const BRIGHT: &str = join!("frame" "common" "page" "bright");
 pub const BLUR: &str = join!("frame" "common" "page" "blur");
 pub const RAYS: &str = join!("frame" "common" "page" "rays");
-pub const INK: &str = join!("frame" "common" "page" "veil" "ink");
+pub const INK: &str = join!("frame" "common" "page" "veil" "lamps" "ink");
 pub const LENS: &str = join!("frame" "common" "page" "blurs" "lens");
 pub const FINISH: &str = join!("frame" "common" "page" "blurs" "finish");
 // worked out before the first frame, and the clouds, a little in every frame
@@ -60,8 +60,9 @@ pub const MARBLE: &str = join!("marble");
 pub const PORTRAIT_LEAF: &str = join!("frame" "gbuf" "portrait_leaf");
 pub const PORTRAIT_WOOD: &str = join!("frame" "gbuf" "portrait_wood");
 pub const CLOUD: &str = join!("cloud");
-// what a touch does to grass and water, what flies in the wind, and mist
+// what a touch does to grass and water, what flies in the wind, the light of fireflies, and mist
 pub const STIR: &str = join!("bank" "stir");
 pub const FLOCK: &str = join!("starling" "flock");
 pub const DRIFT: &str = join!("frame" "common" "bank" "petal" "drift");
+pub const GATHER: &str = join!("frame" "common" "swarm" "lamps" "gather");
 pub const MIST: &str = join!("frame" "common" "shadow" "veil" "mist");

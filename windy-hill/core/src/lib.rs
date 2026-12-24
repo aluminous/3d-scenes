@@ -12,6 +12,7 @@ mod flowers;
 mod geometry;
 mod gpu;
 mod ground;
+mod lamps;
 mod land;
 mod leaves;
 mod math;
