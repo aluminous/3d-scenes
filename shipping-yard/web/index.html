@@ -7,6 +7,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1a211a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="modulepreload" href="yard.js">
+<link rel="modulepreload" href="sound.js">
+<script>
+  // Ask for the program at once, behind the picture and the scripts. Without WebGPU nobody needs it.
+  if (navigator.gpu) document.head.append(Object.assign(document.createElement("link"), {
+    rel: "preload", as: "fetch", crossOrigin: "anonymous", fetchPriority: "low", href: "yard_bg.wasm",
+  }));
+</script>
 <link rel="stylesheet" href="yard.css">
 </head>
 <body class="loading">
@@ -14,7 +23,7 @@
 <div id="stick" hidden><i></i></div>
 
 <section id="cover">
-  <img id="still" src="alley.jpg" alt="A green path between stacks of rusting containers, palms on both sides and morning sun ahead">
+  <img id="still" src="alley.jpg" fetchpriority="high" alt="A green path between stacks of rusting containers, palms on both sides and morning sun ahead">
   <div class="card">
     <h1>Overgrown yard</h1>
     <p id="say" role="status">Opening the gate</p>

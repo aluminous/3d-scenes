@@ -36,6 +36,9 @@ async function start() {
 const settled = (page, options = {}) => page.waitForFunction(
   () => !document.body.classList.contains("loading") || !document.getElementById("more").hidden, null, { timeout: 60000, ...options });
 
+// How often the page has fetched the program. It asks early, and once must be enough.
+const fetched = (page) => page.evaluate(() => performance.getEntriesByType("resource").filter((e) => e.name.endsWith(".wasm")).length);
+
 // One line per check; the run ends with 1 when any of them fails.
 function tally(label) {
   let bad = 0;
@@ -48,4 +51,4 @@ function tally(label) {
   };
 }
 
-module.exports = { start, settled, tally, shots };
+module.exports = { start, settled, fetched, tally, shots };

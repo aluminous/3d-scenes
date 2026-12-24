@@ -2,7 +2,7 @@
 //
 // Uses the page as a visitor would, with mouse, keyboard and touch, and checks that the scene follows.
 // Time moves on but nothing is drawn: in software a frame takes seconds.
-const { start, settled, tally, shots } = require("./page.js");
+const { start, settled, fetched, tally, shots } = require("./page.js");
 
 async function visit(site, { hash = "", phone = false, before, during } = {}) {
   const context = await site.browser.newContext(phone
@@ -59,6 +59,7 @@ async function desk(site, check) {
     await page.mouse.move(500 + dx, 300 + dy, { steps }); await wait(80); await page.mouse.up();
   };
   await page.screenshot({ path: shots + "/desk.png" });
+  check("the program comes once", await fetched(page) === 1);
 
   let a = await pose();
   await drag(120, 30, 6); await wait(700);

@@ -24,6 +24,7 @@ State of 24 December 2026. The scene is finished, reviewed twice by fresh eyes, 
 | Ready after, 1920 × 1080 and phone, on a second visit | 2.2 and 2.3 s | 1.5 and 1.2 s |
 
 - Per frame the page itself needs under 1 ms of the processor. The rest is up to the graphics card.
+- The page asks for its program at once instead of after two rounds of scripts. On a slow line (150 ms there and back, 9 Mbit/s) the scene is ready 0.2 s sooner.
 - One redraw of the sky, due every 8 to 41 pictures, costs a third less than it did. A turned phone no longer needs 59 MB more for a moment.
 
 ## Next

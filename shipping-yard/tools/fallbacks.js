@@ -1,7 +1,7 @@
 // node tools/fallbacks.js
 //
 // What a visitor sees when the scene cannot run: no WebGPU, no graphics card, or a card that goes away.
-const { start, settled, tally, shots } = require("./page.js");
+const { start, settled, fetched, tally, shots } = require("./page.js");
 
 (async () => {
   const site = await start();
@@ -23,6 +23,7 @@ const { start, settled, tally, shots } = require("./page.js");
     await settled(page);
     check("without WebGPU it says so", /cannot draw/.test(await page.textContent("#say")));
     check("and what helps", /WebGPU/.test(await page.textContent("#more")));
+    check("the program stays where it is", await fetched(page) === 0);
     const first = await page.getAttribute("#still", "src");
     check("pictures take turns", await page.waitForFunction((was) => document.getElementById("still").getAttribute("src") !== was, first, { timeout: 5000 }).then(() => true, () => false));
     check("and load", await page.waitForFunction(() => { const i = document.getElementById("still"); return i.complete && i.naturalWidth > 0; }, null, { timeout: 3000 }).then(() => true, () => false));
