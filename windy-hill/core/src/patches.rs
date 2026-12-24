@@ -20,7 +20,7 @@ fn size(patches: u32) -> u64 {
     VIEWS as u64 * DRAW + u64::from(patches) * PICKED
 }
 
-/// Up to 64 patches of one copy of a rock. The same as `Chunk` in `pick.wgsl`.
+/// Up to 64 patches of one copy of a rock. The same as `Chunk` in `pick.wgsl`, which fills in `picked`.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Chunk {
@@ -31,6 +31,7 @@ struct Chunk {
     patch: u32,
     /// Which patch of the mesh comes first here.
     from: u32,
+    picked: [u32; 4],
 }
 
 pub struct Patches {
@@ -116,7 +117,7 @@ impl Patches {
             let fold = (patches / 5).ilog2() / 2;
             let (corner, patch) = (d.part.base as u32, d.part.index.start);
             for copy in d.copies.clone() {
-                let chunk = |from| Chunk { copy: copy | fold << 16, corner, patch, from };
+                let chunk = |from| Chunk { copy: copy | fold << 16, corner, patch, from, picked: [0; 4] };
                 self.chunks.extend((0..patches).step_by(64).map(chunk));
                 self.most += patches;
             }
@@ -124,10 +125,10 @@ impl Patches {
         self.views[view as usize] = (from..self.chunks.len() as u32, first);
     }
 
-    /// What the frame of a view has to know: which view it is, and where its parts of the lists begin.
+    /// What the frame of a view has to know: which view it is, where its parts of the lists begin, and how many chunks it has.
     pub fn view(&self, view: u32) -> [u32; 4] {
         let (chunks, first) = &self.views[view as usize];
-        [view, chunks.start, *first, 0]
+        [view, chunks.start, *first, chunks.len() as u32]
     }
 
     /// Hands the lists over, when all views have been listed. `moved`: the copies lie in another buffer now.
@@ -149,11 +150,14 @@ impl Patches {
             return;
         }
         let mut pass = gpu.work(encoder, "pick");
-        pass.set_pipeline(&programs.pick);
         pass.set_bind_group(1, &self.pick, &[]);
-        for (view, (chunks, _)) in (0..).zip(&self.views).filter(|(_, (chunks, _))| !chunks.is_empty()) {
-            pass.set_bind_group(0, frame, &[view * FRAME_SLOT as u32]);
-            pass.dispatch_workgroups(chunks.len() as u32, 1, 1);
+        let [look, add, put] = &programs.pick;
+        for (step, chunk_by_chunk) in [(look, true), (add, false), (put, true)] {
+            pass.set_pipeline(step);
+            for (view, (chunks, _)) in (0..).zip(&self.views).filter(|(_, (chunks, _))| !chunks.is_empty()) {
+                pass.set_bind_group(0, frame, &[view * FRAME_SLOT as u32]);
+                pass.dispatch_workgroups(if chunk_by_chunk { chunks.len() as u32 } else { 1 }, 1, 1);
+            }
         }
     }
 

@@ -47,7 +47,7 @@ struct Frame {
   lens: vec4f,
   // how much mist there is, how much light fireflies give
   mist: vec4f,
-  // which view this is, and where its parts of two lists begin (`pick.wgsl`)
+  // which view this is, where its parts of two lists begin, and how long the first of them is (`pick.wgsl`)
   rocks: vec4u,
 }
 @group(0) @binding(0) var<uniform> F: Frame;

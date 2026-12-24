@@ -244,13 +244,29 @@ impl Gpu {
         layouts: &[&BindGroupLayout],
         constants: &[(&str, f64)],
     ) -> ComputePipeline {
-        self.device.create_compute_pipeline(&ComputePipelineDescriptor {
-            label: Some(label),
-            layout: Some(&self.pipeline_layout(label, layouts)),
-            module: &self.module(label, source),
-            entry_point: Some("cs"),
-            compilation_options: PipelineCompilationOptions { constants, ..Default::default() },
-            cache: None,
+        let [only] = self.steps(label, source, layouts, constants, ["cs"]);
+        only
+    }
+
+    /// Several programs from one text, which begin at these functions.
+    pub fn steps<const N: usize>(
+        &self,
+        label: &str,
+        source: &str,
+        layouts: &[&BindGroupLayout],
+        constants: &[(&str, f64)],
+        entries: [&str; N],
+    ) -> [ComputePipeline; N] {
+        let (layout, module) = (self.pipeline_layout(label, layouts), self.module(label, source));
+        entries.map(|entry| {
+            self.device.create_compute_pipeline(&ComputePipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: PipelineCompilationOptions { constants, ..Default::default() },
+                cache: None,
+            })
         })
     }
 

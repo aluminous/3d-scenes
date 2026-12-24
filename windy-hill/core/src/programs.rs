@@ -47,7 +47,7 @@ impl Layouts {
             frame: gpu.layout("frame", every, &frame),
             world: gpu.layout("world", every, &world),
             stone: gpu.layout("stone", vertex | fragment, &[(0, Storage), (1, Storage), (2, Storage), (3, Storage)]),
-            pick: gpu.layout("pick", compute, &[(0, Storage), (1, Storage), (2, Storage), (3, Output)]),
+            pick: gpu.layout("pick", compute, &[(0, Output), (1, Storage), (2, Storage), (3, Output)]),
             nothing: gpu.layout("nothing", ShaderStages::NONE, &[]),
             sow: gpu.layout("sow", compute, &sow),
             reckon: gpu.layout("reckon", compute, &reckon),
@@ -134,7 +134,8 @@ pub struct Programs {
     pub sow: [ComputePipeline; CROPS],
     pub reckon: ComputePipeline,
     /// This one works out which patches of rocks can be seen.
-    pub pick: ComputePipeline,
+    /// See `pick.wgsl`.
+    pub pick: [ComputePipeline; 3],
 }
 
 /// Adds light over what is there, by its alpha.
@@ -333,7 +334,7 @@ impl Programs {
             gpu.compute(label, text, &[&l.frame, &l.world, &l.sow], &[("FIELD", first[i])])
         });
         let reckon = gpu.compute("reckon", source::RECKON, &[&l.reckon], &[]);
-        let pick = gpu.compute("pick", source::PICK, &[&l.frame, &l.pick], &[]);
+        let pick = gpu.steps("pick", source::PICK, &[&l.frame, &l.pick], &[], ["look", "add", "put"]);
         Self { page, near, mirror, shadows, sow, reckon, pick }
     }
 }
