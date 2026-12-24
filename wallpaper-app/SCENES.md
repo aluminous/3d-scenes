@@ -12,7 +12,7 @@ For every scene: a Rust core with the three calls of `INTERFACE.md`, `wallpaper/
 | six-forests | not started | not pushed | About 23 MB of textures: the largest part of the app unless they shrink. Settings: which forest. |
 | brutalist-city | port begun | its progress note | `page` shifts the view, if it suits. |
 | tabletop-city | not started | not pushed | `page` or `tilt` shifts the view, if it suits. |
-| windy-hill | world and renderer done, speed and inputs to go | its progress note | Settings: wind, place. |
+| windy-hill | **in the app** | code on main | It brings the three calls itself (`core/src/wallpaper.rs`), with `hour`, `page`, `tilt` and `touch`. Settings: place, wind, ink lines. |
 | tropical-seaside | Rust and wgpu from the start, still being built | not pushed | A way to look without walking: a slow camera path, or fixed views as a setting. |
 | shipping-yard | **in the app** | code on main | Two wishes for its own folder: its clock (`App::t`) grows for as long as the scene is on show, so it should wrap within a day; and 1.4 million triangles a frame at medium quality is a lot for a phone, so low and medium could draw fewer. Settings: view, moving between views, rain, wind. `page` and `tilt` turn the head. |
 

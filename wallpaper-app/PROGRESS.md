@@ -1,6 +1,6 @@
 # Wallpaper app: progress
 
-Ready to build and try in an emulator: **yes** (first version, with the test scene, the archipelago, the overgrown yard, the cube of sea and the unfinished city). On the emulator (the archipelago session's run) the picker, the archipelago, its settings and setting it as wallpaper work, and behind another app it uses next to no processor time. Lock screen, tilt, the settings gear and turning the screen are still being tried. The other scenes have not been tried on Android.
+Ready to build and try in an emulator: **yes** (first version, with the test scene, the archipelago, the overgrown yard, the cube of sea, the unfinished city and the windy hill). On the emulator (the archipelago session's run) the picker, the archipelago, its settings and setting it as wallpaper work, and behind another app it uses next to no processor time. Lock screen, tilt, the settings gear and turning the screen are still being tried. The other scenes have not been tried on Android.
 
 ## Build and try it
 
@@ -30,7 +30,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Low detail draws the archipelago's clouds every other frame.
 - Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), a scene that causes a graphics error, the resources and Java against Android's own framework.
 
-- The archipelago, the overgrown yard (`shipping-yard`), the cube of sea and the unfinished city are in, and draw on a computer through the same calls the app makes.
+- The archipelago, the overgrown yard (`shipping-yard`), the cube of sea, the unfinished city and the windy hill are in, and draw on a computer through the same calls the app makes.
 
 ## Next
 - Run it in an emulator, fix what shows.
