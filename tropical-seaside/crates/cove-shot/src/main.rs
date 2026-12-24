@@ -4,7 +4,7 @@
 //! where SHOT is `out.png:key=value,key=value,...`; keys: hour, wind, swell, cloud, warm, frames, dt.
 //! view=N looks from one of the views; pos=x/y/z, at=x/y/z and fov (upright, in degrees) change it from there on.
 //! To act like a visitor while the frames run: tap=x/y clicks once, drag=x/y/x/y... draws through these points of the
-//! picture (0..1 from the top left), walk=right/forward walks.
+//! picture (0..1 from the top left), walk=right/forward walks, turn=right/up turns by so many degrees a second.
 //! --time tells how long each step of the start took, and each pass of a frame on average over all but the first.
 //! --atlas writes the painted leaf textures there.
 
@@ -104,7 +104,7 @@ fn main() {
     for shot in shots {
         let (path, opts) = shot.split_once(':').unwrap_or((&shot, ""));
         let (mut frames, mut dt, was) = (1, 1.0 / 60.0, eye);
-        let (mut tap, mut drag, mut walk) = (None, vec![], Vec2::ZERO);
+        let (mut tap, mut drag, mut walk, mut turn) = (None, vec![], Vec2::ZERO, Vec2::ZERO);
         for kv in opts.split(',').filter(|s| !s.is_empty()) {
             let (k, v) = kv.split_once('=').expect("key=value");
             match k {
@@ -122,6 +122,7 @@ fn main() {
                 "tap" => tap = Some(points(v)[0]),
                 "drag" => drag = points(v),
                 "walk" => walk = points(v)[0],
+                "turn" => turn = points(v)[0] * (std::f32::consts::PI / 180.0),
                 _ => panic!("unknown key {k}"),
             }
         }
@@ -134,12 +135,13 @@ fn main() {
             e.settle();
         }
         let t = Instant::now();
-        let acts = tap.is_some() || !drag.is_empty() || walk != Vec2::ZERO;
+        let acts = tap.is_some() || !drag.is_empty() || walk != Vec2::ZERO || turn != Vec2::ZERO;
         let mut spans: Vec<(String, f32)> = vec![];
         let mut encoding = 0.0;
+        let mut drawn = [0.0; 2];
         for i in 0..frames {
             if acts {
-                let mut input = Input { walk, pointer: tap, tap: tap.is_some() && i == 0, ..Default::default() };
+                let mut input = Input { walk, look: turn * dt, pointer: tap, tap: tap.is_some() && i == 0, ..Default::default() };
                 if drag.len() > 1 {
                     let t = i as f32 / frames.max(2) as f32 * (drag.len() - 1) as f32;
                     let k = (t as usize).min(drag.len() - 2);
@@ -153,6 +155,9 @@ fn main() {
             let cpu = before.elapsed().as_secs_f32() * 1e3;
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             let read = clock::read(&device, &queue);
+            for (sum, n) in drawn.iter_mut().zip(e.drawn()) {
+                *sum += n as f32 / 1e6 / frames as f32;
+            }
             if i > 0 {
                 encoding += cpu;
                 for (name, ms) in read {
@@ -199,7 +204,7 @@ fn main() {
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
         enc.write_header().unwrap().write_image_data(&rgb).unwrap();
-        let [seen, cast] = e.drawn().map(|n| n as f32 / 1e6);
+        let [seen, cast] = drawn;
         println!(
             "{path}: {frames} frames in {:.2} s, {seen:.2} M triangles in view, {cast:.2} M casting shadows",
             t.elapsed().as_secs_f32()

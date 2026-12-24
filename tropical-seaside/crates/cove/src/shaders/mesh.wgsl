@@ -246,7 +246,7 @@ fn left_out(i: VOut) -> bool {
   return g < part - 1.0;
 }
 
-// Skipping pixels keeps a card from sorting out hidden ones early, so only what is changing goes through the second one.
+// Skipping pixels keeps the graphics card from sorting out hidden ones early: `_part` is only for what is changing.
 @fragment fn fs_solid(i: VOut) -> GOut { return solid(i); }
 @fragment fn fs_solid_part(i: VOut) -> GOut {
   let g = solid(i);

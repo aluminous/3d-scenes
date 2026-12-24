@@ -52,7 +52,7 @@ struct Batch {
 
 struct Draw {
     kind: Kind,
-    /// Only some of its pixels are drawn, because another level of detail takes turns with it.
+    /// Only some of its pixels are drawn, because it is coming or going.
     part: bool,
     idx: Range<u32>,
     base: i32,
@@ -103,8 +103,8 @@ struct Sight<'a> {
 enum Of<'a> {
     /// What each copy shows, the time, and whether the visitor has only just got here.
     Picture { shown: &'a mut [Shown], now: f32, new: bool },
-    /// Nothing gets more detail than it has at the distance `coarse`.
-    Shadows { cascade: usize, coarse: f32 },
+    /// Things show the same as in the picture, but no more detail than they have at the distance `coarse`.
+    Shadows { cascade: usize, coarse: f32, shown: &'a [Shown] },
 }
 
 /// The bounding sphere of a placed copy, with a little room to spare.
@@ -227,24 +227,27 @@ impl Stage {
         const FLAT_FROM: f32 = 9.0;
         let mut draws = vec![];
         for b in &self.batches {
-            if matches!(v.of, Of::Shadows { cascade, .. } if cascade >= b.shadow) {
-                continue;
-            }
             let level = |d: f32| b.levels.iter().position(|l| d < l.2).unwrap_or(GONE);
+            let least = match v.of {
+                Of::Picture { .. } => 0,
+                Of::Shadows { cascade, .. } if cascade >= b.shadow => continue,
+                Of::Shadows { coarse, .. } => level(coarse).min(b.levels.len() - 1),
+            };
             let slack = b.give * v.wind;
             let mut found: Vec<(Draw, Vec<u32>)> = vec![];
             for (i, &(c, r)) in (b.first..).zip(&b.spheres) {
-                let d = (c.distance(v.eye) - r * 0.6).max(0.0) / v.reach;
-                let want = level(d);
                 let levels = match &mut v.of {
-                    Of::Shadows { coarse, .. } => {
-                        if want == GONE || !(v.seen)(c, r + slack) {
+                    Of::Shadows { shown, .. } => {
+                        let level = shown[i].level;
+                        if level == GONE || !(v.seen)(c, r + slack) {
                             continue;
                         }
-                        [(level(d.max(*coarse)).min(b.levels.len() - 1), 0), (GONE, 0)]
+                        [(level.max(least), 0), (GONE, 0)]
                     }
                     Of::Picture { shown, now, new } => {
                         let s = &mut shown[i];
+                        let d = (c.distance(v.eye) - r * 0.6).max(0.0) / v.reach;
+                        let want = level(d);
                         if (want, s.level, s.was) == (GONE, GONE, GONE) {
                             continue;
                         }
@@ -290,8 +293,9 @@ impl Stage {
     }
 }
 
-/// Every how many frames each shadow cascade is drawn anew; the last two never in the same one.
-const EVERY: [u32; CASCADES] = [1, 1, 2, 6];
+/// All shadow cascades but the nearest are drawn in every second frame: the second one in turn with the last two.
+/// For the frame in between they also hold what the view may come to see if it moves by so many metres.
+const ROOM: [f32; CASCADES] = [0.0, 2.0, 5.0, 12.0];
 
 /// Textures and buffers the world shaders read.
 pub struct WorldInputs<'a> {
@@ -566,7 +570,7 @@ impl World {
         }
     }
 
-    /// Fit the shadow cascades to the view. Far ones are refreshed less often.
+    /// Fit the shadow cascades to the view, those that are drawn anew.
     pub fn fit_shadows(&mut self, f: &mut Frame, cam: &Camera, aspect: f32, frame: u32) {
         const SPLIT: [f32; 5] = [0.0, 8.0, 25.0, 75.0, 230.0];
         let l = f.key.truncate();
@@ -578,14 +582,14 @@ impl World {
         let right = Vec3::Y.cross(l).normalize_or(Vec3::X);
         let up = l.cross(right);
         for i in 0..CASCADES {
-            self.due[i] = frame < 2 || moved || frame % EVERY[i] == i as u32 % EVERY[i];
+            self.due[i] = frame < 2 || moved || i == 0 || (frame % 2 == 1) == (i == 1);
             if self.due[i] {
                 let (a, b) = (SPLIT[i], SPLIT[i + 1]);
                 // smallest sphere round the slice of the view frustum
                 let k = t.length_squared();
                 let mid = ((a + b) * 0.5 * (1.0 + k)).min(b);
                 let r = ((b - mid).powi(2) + b * b * k).sqrt().max(((mid - a).powi(2) + a * a * k).sqrt());
-                let r = (r * 8.0).ceil() / 8.0;
+                let r = ((r + ROOM[i]) * 8.0).ceil() / 8.0;
                 let c = cam.pos + cam.fwd() * mid;
                 let texel = 2.0 * r / n;
                 let snap = |x: f32| (x / texel).floor() * texel;
@@ -643,13 +647,13 @@ impl World {
                 let q = finer * c.extend(1.0);
                 i > 0 && q.x.abs().max(q.y.abs()) < 0.97 - (r + 1.5) * shrink
             };
-            // cascades that are kept for several frames must hold what the next ones may see, too
-            let kept = EVERY[i] > 1;
             let seen = |c: Vec3, r: f32| {
                 let q = m * c.extend(1.0);
-                q.x.abs().max(q.y.abs()) < 1.0 + r * grow && (kept || shade_in_view(c, r) && !covered(c, r))
+                let wide = r + ROOM[i];
+                q.x.abs().max(q.y.abs()) < 1.0 + r * grow && shade_in_view(c, wide) && !covered(c, wide)
             };
-            let mut shadows = Sight { eye, reach, wind, seen: &seen, of: Of::Shadows { cascade: i, coarse: COARSE[i] } };
+            let of = Of::Shadows { cascade: i, coarse: COARSE[i], shown: &self.shown };
+            let mut shadows = Sight { eye, reach, wind, seen: &seen, of };
             self.cast[i] = self.stage.look(&mut shadows, &mut self.list);
             // next to the eye the ground has to shade itself with just the shape that is drawn
             self.tile_cast[i] = tile_lists(&self.tile_bounds, cam.pos, (i > 0) as usize, &seen, &mut tiles, &tile_at);
