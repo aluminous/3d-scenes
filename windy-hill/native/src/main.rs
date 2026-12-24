@@ -5,11 +5,12 @@
 //! writes OUT_FOLDER/name.png for each. The keys, all of them optional:
 //!
 //!     place=0  hour=0.3  size=1280x720  time=20  wind=0.5  travelled=160  turned=0  look=0/0  zoom=1  layer=0
-//!     go=5  walk=1/0  point=0.5/0.8  step=0  clouds=3072  blades=0.8  samples=4  fine=1  frames=0
+//!     go=5  walk=1/0  point=0.5/0.8  to=0.7/0.8  lift=0  blow=1/0  step=0  clouds=3072  blades=0.8  samples=4  fine=1  frames=0
 //!
 //! `hour` runs from 0 noon to 1 night; without it each place has its own. `step`: seconds that pass before the picture is taken.
-//! In that time the visitor sets out for place `go`, or walks ahead and to the right, and the pointer is at `point`, from the upper
-//! left. `frames`: how many to time after that. `clouds`, `samples` and `fine` count only in the first picture.
+//! In that time the visitor sets out for place `go`, or walks ahead and to the right, a gust blows to the right and ahead, and the
+//! pointer goes from `point` to `to`, measured from the upper left, and is gone for the last `lift` seconds. `frames`: how many to
+//! time after that. `clouds`, `samples` and `fine` count only in the first picture.
 use native::*;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -104,8 +105,16 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     }
     let [ahead, right] = shot.pair("walk", '/', [0.; 2]);
     scene.visit.steps = Steps { ahead, right, run: false };
-    scene.pointer = shot.0.contains_key("point").then(|| shot.pair("point", '/', [0.; 2]));
-    for _ in 0..(shot.number("step", 0.) * 60.).round() as usize {
+    if shot.0.contains_key("blow") {
+        scene.blow(shot.pair("blow", '/', [0.; 2]), 1.);
+    }
+    let point = shot.pair("point", '/', [0.; 2]);
+    let to = shot.pair("to", '/', point);
+    let [steps, lift] = ["step", "lift"].map(|k| (shot.number(k, 0.) * 60.).round() as usize);
+    for i in 0..steps {
+        let k = i as f64 / steps.saturating_sub(lift).max(1) as f64;
+        let touches = shot.0.contains_key("point") && k < 1.;
+        scene.pointer = touches.then(|| [0, 1].map(|j| point[j] + (to[j] - point[j]) * k));
         scene.step(1. / 60.);
     }
     let first = frame(scene)[1];

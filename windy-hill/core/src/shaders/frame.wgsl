@@ -40,8 +40,10 @@ struct Frame {
   c_c4: vec4f,
   c_ink: vec4f,
   c_air: vec4f,
-  // where grass or water was touched (x, z), how lately
-  touch: array<vec4f, 8>,
+  // whether grass or water is stirred, and the middle of the square where it may be (x, z)
+  stir: vec4f,
+  // a gust that was sent off: direction (two), strength, how far its front is past us
+  gust: vec4f,
   // where the sun stands on the page, strength of its shafts
   shaft: vec4f,
   // the lens: where it is sharp (m), how fast that is lost, the largest blur (pixels), how far it is open
@@ -62,11 +64,10 @@ struct Frame {
 // grey, multiplied by the cover, and the cover
 @group(0) @binding(10) var t_leaf: texture_2d<f32>;
 @group(0) @binding(11) var t_stone: texture_3d<f32>;
-// the far trees: normals, then tone and height
-@group(0) @binding(12) var t_trees: texture_2d<f32>;
-@group(0) @binding(13) var t_tones: texture_2d<f32>;
 // normals of the detailed ground: x and z
-@group(0) @binding(14) var t_normal: texture_2d<f32>;
+@group(0) @binding(12) var t_normal: texture_2d<f32>;
+// grass and water round us, where something has moved through (`stir.wgsl`)
+@group(0) @binding(13) var t_stirred: texture_2d<f32>;
 
 // Pictures are kept with their bottom row first and matrices give a depth from -1 to 1. WebGPU wants the top row first and 0 to 1.
 fn clip(p: vec4f) -> vec4f {

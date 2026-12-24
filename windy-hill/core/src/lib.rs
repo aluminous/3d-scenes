@@ -25,6 +25,7 @@ mod rocks;
 mod scene;
 mod shaders;
 mod stage;
+mod stir;
 mod textures;
 pub mod views;
 mod visit;

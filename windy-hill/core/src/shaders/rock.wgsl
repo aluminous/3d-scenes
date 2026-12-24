@@ -29,8 +29,9 @@ fn ramp4(a: vec3f, b: vec3f, c: vec3f, d: vec3f, v: f32, t: vec3f) -> vec3f {
   return mix(mix(mix(a, b, k.x), c, k.y), d, k.z);
 }
 
-// The colour of a rock at W, where it faces n0. `back`: how far it was cut back there. `sky`: how open that is, or 2 if the stone does not know
-fn colour(W: vec3f, n0: vec3f, back: f32, sky: f32, copy: u32) -> vec3f {
+// The colour of a rock at W, where it faces n0. wx, wy: from there to what the next pixels show. `back`: how far it was cut back
+// there. `sky`: how open that is, or 2 if the stone does not know
+fn colour(W: vec3f, wx: vec3f, wy: vec3f, n0: vec3f, back: f32, sky: f32, copy: u32) -> vec3f {
   let pose = copies[copy].pose;
   let own = copies[copy].own;
   which = u32(pose[0].w);
@@ -45,13 +46,8 @@ fn colour(W: vec3f, n0: vec3f, back: f32, sky: f32, copy: u32) -> vec3f {
   let P = (W - pose[3].xyz)*R/S;
   // where this was in the uncut stone
   let O = P - g0*back*pose[3].w;
-  // a pixel covers more of a face that is seen at a slant
-  let ray = (W - F.cam.xyz)/d;
-  let slant = dot(n0, ray);
-  let along = ray/select(max(slant, 0.04), min(slant, -0.04), slant < 0.0);
-  let p0 = p1*dot(ray, cross(F.up.xyz, F.right.xyz));
-  dX = stones[which].grain*((F.right.xyz - along*dot(n0, F.right.xyz))*p0*R/S)*sc;
-  dY = stones[which].grain*((F.up.xyz - along*dot(n0, F.up.xyz))*p0*R/S)*sc;
+  dX = stones[which].grain*(wx*R/S)*sc;
+  dY = stones[which].grain*(wy*R/S)*sc;
   var g: vec3f;
   var id: vec3i;
   var nb: vec3i;
@@ -255,7 +251,7 @@ fn colour(W: vec3f, n0: vec3f, back: f32, sky: f32, copy: u32) -> vec3f {
 @fragment
 fn fs(frag: V) -> GBuf {
   let n = normalize(frag.N);
-  return put(colour(frag.W, n, frag.own.x, frag.own.y*2.0, frag.copy), n, 1.0);
+  return put(colour(frag.W, dpdx(frag.W), dpdy(frag.W), n, frag.own.x, frag.own.y*2.0, frag.copy), n, 1.0);
 }
 
 struct Pixel {
@@ -272,15 +268,31 @@ fn vs_page(@builtin(vertex_index) i: u32) -> Pixel {
   return Pixel(clip(vec4f(p, 0.0, 1.0)), ahead + F.right.xyz*p.x*t*F.res.x*F.res.w + F.up.xyz*p.y*t);
 }
 
+// How far the next pixel leads along a face with the normal n: `seen`, unless something else begins there. `side`: the same on a wall
+// that faces us
+fn next(seen: vec3f, side: vec3f, ray: vec3f, n: vec3f) -> vec3f {
+  let slant = dot(n, ray);
+  let meant = side - ray*dot(n, side)/select(max(slant, 0.04), min(slant, -0.04), slant < 0.0);
+  return select(seen, meant, dot(seen, seen) > max(dot(meant, meant), 64.0*dot(side, side)));
+}
+
 // every pixel of the page that the first pass has found a rock at
 @fragment
 fn fs_page(frag: Pixel) -> @location(0) vec4f {
   let at = vec2i(frag.pos.xy);
   let z = textureLoad(t_far, at, 0);
+  let far = lin(z);
+  let W = frag.ray*far;
+  let wx = dpdx(W);
+  let wy = dpdy(W);
   if z == 1.0 {
     discard;
   }
   let l = textureLoad(t_laid, at, 0).xy;
+  let n = facing(l.x);
+  let ray = normalize(frag.ray);
+  let p = far*F.right.w;
   let back = f32(l.y & 65535u)/65535.0*2.0 - 1.0;
-  return vec4f(colour(F.cam.xyz + frag.ray*lin(z), facing(l.x), back, f32(l.x >> 24u)/127.5, l.y >> 16u), 1.0);
+  let c = colour(F.cam.xyz + W, next(wx, F.right.xyz*p, ray, n), next(wy, F.up.xyz*p, ray, n), n, back, f32(l.x >> 24u)/127.5, l.y >> 16u);
+  return vec4f(c, 1.0);
 }

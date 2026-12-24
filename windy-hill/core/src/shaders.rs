@@ -9,19 +9,21 @@ macro_rules! join {
 // the ground and what grows on it
 pub const HILL: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "dash" "pave" "coast" "hill");
 pub const PLAIN: &str = join!("frame" "common" "gbuf" "lattice" "dash" "land" "coast" "plain");
-pub const SOW_GRASS: &str = join!("frame" "common" "shadow" "lattice" "pave" "grown" "sow" "blades" "sow_grass");
+pub const SOW_GRASS: &str =
+    join!("frame" "common" "stirred" "shadow" "lattice" "pave" "grown" "sow" "blades" "sow_grass");
 pub const SOW_SLAB: &str = join!("frame" "common" "shadow" "lattice" "pave" "grown" "sow" "sow_slab");
-pub const SOW_TURF: &str = join!("frame" "common" "shadow" "lattice" "pave" "grown" "sow" "blades" "sow_turf");
-pub const SOW_FLOWER: &str = join!("frame" "common" "shadow" "grown" "sow" "sow_flower");
-pub const SOW_WEED: &str = join!("frame" "common" "shadow" "lattice" "pave" "grown" "sow" "sow_weed");
+pub const SOW_TURF: &str =
+    join!("frame" "common" "stirred" "shadow" "lattice" "pave" "grown" "sow" "blades" "sow_turf");
+pub const SOW_FLOWER: &str = join!("frame" "common" "stirred" "shadow" "grown" "sow" "sow_flower");
+pub const SOW_WEED: &str = join!("frame" "common" "stirred" "shadow" "lattice" "pave" "grown" "sow" "sow_weed");
 pub const RECKON: &str = join!("grown" "reckon");
 pub const GRASS: &str = join!("frame" "gbuf" "grown" "harvest" "grass");
 pub const SLAB: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pave" "grown" "harvest" "slab");
 pub const FLOWER: &str = join!("frame" "common" "gbuf" "grown" "harvest" "flower");
 pub const WEED: &str = join!("frame" "common" "gbuf" "grown" "harvest" "weed");
-pub const BLOOM: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "bloom");
-pub const REED: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pond" "reed");
-pub const TARN: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "pond" "tarn");
+pub const BLOOM: &str = join!("frame" "common" "stirred" "shadow" "gbuf" "lattice" "bloom");
+pub const REED: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "bank" "reed");
+pub const TARN: &str = join!("frame" "common" "stirred" "shadow" "gbuf" "lattice" "bank" "pond" "tarn");
 // what stands on it
 pub const ROCK: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "stone" "boulder" "laid" "rock");
 pub const ROCK_LAY: &str = join!("frame" "boulder" "lay");
@@ -50,3 +52,5 @@ pub const MARBLE: &str = join!("marble");
 pub const PORTRAIT_LEAF: &str = join!("frame" "gbuf" "portrait_leaf");
 pub const PORTRAIT_WOOD: &str = join!("frame" "gbuf" "portrait_wood");
 pub const CLOUD: &str = join!("cloud");
+// what a touch does to grass and water
+pub const STIR: &str = join!("bank" "stir");

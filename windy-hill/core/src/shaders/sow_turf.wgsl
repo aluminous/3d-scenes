@@ -35,16 +35,9 @@ fn grow(U: Tile, ii: i32) {
   let wi = wind_at(p);
   let out_ = (p - c)*7.0;
   var lean = wi.xy*0.5 + out_*0.9 + F.wind.xy*sin(F.cam.w*(3.0 + s.y*2.0) + s.z*6.28)*0.06*(1.0 + wi.z);
-  for (var i = 0; i < 8; i++) {
-    let k = F.touch[i].z;
-    if k < 0.02 {
-      continue;
-    }
-    let v = p - F.touch[i].xy;
-    let q = k*exp(-dot(v, v)*1.6);
-    lean += v/(length(v) + 0.05)*q;
-    h *= 1.0 - 0.3*q;
-  }
+  let o = stirred(p).xy;
+  lean += o*0.67;
+  h *= 1.0 - 0.2*min(length(o), 1.5);
   let V_ = normalize(root - F.cam.xyz);
   let sd = normalize(cross(V_, vec3f(0, 1, 0)) + vec3f(cos(s.z*6.28), 0.0, sin(s.z*6.28))*0.6);
   let wd = max(0.0042*(0.7 + 0.7*s.y), d*F.right.w*0.55);

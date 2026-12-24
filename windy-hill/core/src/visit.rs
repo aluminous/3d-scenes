@@ -149,6 +149,11 @@ impl Visit {
         self.way.is_some()
     }
 
+    /// Where the visitor's feet are, if they are walking about.
+    pub fn feet(&self) -> Option<[f64; 2]> {
+        self.on_foot.then_some([self.pose.at[0], self.pose.at[2]])
+    }
+
     /// If the visitor flies along the route: how far they are and how fast.
     pub fn flight(&self) -> Option<(f64, f64)> {
         self.aloft.then_some((self.along, self.pace))

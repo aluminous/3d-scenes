@@ -8,6 +8,8 @@ pub const COLOR: TextureFormat = TextureFormat::Rgba8Unorm;
 pub const DEPTH: TextureFormat = TextureFormat::Depth24Plus;
 /// What the first pass over the rocks notes (`lay.wgsl`).
 pub const NOTES: TextureFormat = TextureFormat::Rg32Uint;
+/// What is left where something has moved through grass or water (`stir.wgsl`).
+pub const FIELD: TextureFormat = TextureFormat::Rgba16Float;
 /// In a shadow map: steps of 12 mm.
 pub const SHADE: TextureFormat = TextureFormat::Depth16Unorm;
 /// Uniforms that share a buffer begin at multiples of this.
@@ -41,6 +43,8 @@ pub enum Kind {
     /// A texture that a compute shader writes.
     Canvas,
     Canvas3,
+    /// The same, with numbers of 16 bits.
+    Field,
 }
 
 impl Kind {
@@ -56,9 +60,9 @@ impl Kind {
             view_dimension,
             multisampled,
         };
-        let canvas = |view_dimension| BindingType::StorageTexture {
+        let canvas = |format, view_dimension| BindingType::StorageTexture {
             access: StorageTextureAccess::WriteOnly,
-            format: COLOR,
+            format,
             view_dimension,
         };
         match self {
@@ -74,8 +78,9 @@ impl Kind {
             Kind::DepthSamples => texture(TextureSampleType::Depth, D2, true),
             Kind::Sampler => BindingType::Sampler(SamplerBindingType::Filtering),
             Kind::Compare => BindingType::Sampler(SamplerBindingType::Comparison),
-            Kind::Canvas => canvas(D2),
-            Kind::Canvas3 => canvas(D3),
+            Kind::Canvas => canvas(COLOR, D2),
+            Kind::Canvas3 => canvas(COLOR, D3),
+            Kind::Field => canvas(FIELD, D2),
         }
     }
 }

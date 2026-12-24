@@ -161,17 +161,18 @@ function wire() {
     b.onclick = () => go(i);
     $('views').append(b);
   });
-  if (touchy) $('hint').textContent = 'Drag to look, pinch to zoom. Touch the grass to part it, or the water to stir it.';
+  if (touchy) $('hint').textContent = 'Drag to look, pinch to zoom. Touch the grass to part it, or the water to stir it. Flick for a gust.';
   const hint = () => { $('hint').style.opacity = 0; };
   setTimeout(hint, 14000);
 
+  /** Where each finger is, in heights of the canvas, how fast it goes, and when it last moved. */
   const fingers = new Map();
   let pinch = 0;
-  const at = e => [e.clientX, e.clientY];
+  const at = e => [e.clientX/canvas.clientHeight, e.clientY/canvas.clientHeight];
   const point = e => hill.point(e.clientX/canvas.clientWidth, e.clientY/canvas.clientHeight);
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId);
-    fingers.set(e.pointerId, at(e));
+    fingers.set(e.pointerId, {at: at(e), pace: [0, 0], time: e.timeStamp});
     canvas.classList.add('drag');
     hill.tour = false;
     hint();
@@ -179,20 +180,28 @@ function wire() {
     if (e.pointerType !== 'mouse') document.body.classList.remove('bare');
   });
   canvas.addEventListener('pointermove', e => {
-    const before = fingers.get(e.pointerId), now = at(e);
+    const finger = fingers.get(e.pointerId);
     point(e);
-    if (!before) return;
-    fingers.set(e.pointerId, now);
+    if (!finger) return;
+    const now = at(e), way = now.map((x, i) => x - finger.at[i]), dt = Math.max(e.timeStamp - finger.time, 1)/1000;
+    const k = 1 - Math.exp(-dt*30);
+    finger.pace = finger.pace.map((v, i) => v + (way[i]/dt - v)*k);
+    [finger.at, finger.time] = [now, e.timeStamp];
     if (fingers.size === 2) {
-      const [a, b] = fingers.values(), d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const [a, b] = [...fingers.values()].map(f => f.at), d = Math.hypot(a[0] - b[0], a[1] - b[1]);
       if (pinch) hill.zoom(d/pinch);
       pinch = d;
       return;
     }
-    const h = canvas.clientHeight;
-    hill.drag((now[0] - before[0])/h, (now[1] - before[1])/h);
+    hill.drag(...way);
   });
   const up = e => {
+    // a flick sends a gust the same way
+    const finger = fingers.get(e.pointerId);
+    if (finger && fingers.size === 1 && e.type === 'pointerup' && e.timeStamp - finger.time < 60) {
+      const [right, down] = finger.pace, pace = Math.hypot(right, down);
+      if (pace > 1) hill.blow(right, -down, limit(pace*.35, .4, 1));
+    }
     fingers.delete(e.pointerId);
     pinch = 0;
     if (!fingers.size) canvas.classList.remove('drag');

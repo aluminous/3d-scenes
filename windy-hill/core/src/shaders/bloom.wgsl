@@ -111,7 +111,7 @@ fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
   tint = vert.i1.y;
   let s = h3(vec3i(i32(sd*4096.0), 7, KIND), 5);
   let hg = h_grad(vert.i0.xy);
-  let w = wind_at(vert.i0.xy);
+  let w = wind_at(vert.i0.xy).xy + stirred(vert.i0.xy).xy;
   let water = vert.i1.w > -999.0;
   let d = eye_to(vert.i0.xy, hg.x);
   let win = select(1.0 - sstep(6.2, 7.2, d), 1.0, water);
@@ -124,10 +124,10 @@ fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
   let root = vec3f(vert.i0.x, select(hg.x - 0.02, vert.i1.w, water), vert.i0.y);
   var C = vec3f(vert.i0.x, root.y + h, vert.i0.y);
   if !water {
-    let t1 = C.xz + (w.xy*0.55 + sin(F.cam.w*2.6 + s.z*6.28)*0.05)*h;
+    let t1 = C.xz + (w*0.55 + sin(F.cam.w*2.6 + s.z*6.28)*0.05)*h;
     C.x = t1.x;
     C.z = t1.y;
-    C.y -= dot(w.xy, w.xy)*0.16*h;
+    C.y -= dot(w, w)*0.16*h;
   } else {
     let t2 = C.xz + 0.02*vec2f(sin(F.cam.w*0.5 + s.x*9.0), cos(F.cam.w*0.4 + s.y*9.0));
     C.x = t2.x;

@@ -74,14 +74,15 @@ fn fs(frag: V) -> GBuf {
     rg = sin(w*17.0)*sstep(0.0, 0.12, w)*sstep(1.1, 0.2, w)*exp(-ra*0.55)*sstep(2.9, 2.0, rl);
     s += rv/max(rl, 0.05)*rg*0.030;
   }
-  for (var i = 0; i < 8; i++) {
-    let k = F.touch[i].z;
-    if k < 0.02 {
-      continue;
-    }
-    let v = p - F.touch[i].xy;
-    let l = length(v);
-    s += v/max(l, 0.05)*sin(((1.0 - k)*1.6 - l)*15.0)*k*sstep(1.7, 0.3, l)*0.05;
+  // and what a finger has stirred. The side that falls away from us mirrors the light over the horizon. Along the bank the texture
+  // holds grass
+  var glint = 0.0;
+  if T < -0.2 {
+    let g = stirred(p).zw;
+    let steep = length(g);
+    s -= g*0.8/(1.0 + 6.0*steep);
+    let up = 0.4*steep - dot(g, normalize(p - F.cam.xz));
+    glint = sstep(-1.0, 1.0, (up - 0.085 - 0.12*(n2 - 0.5))/(0.008 + px*3.0))*sstep(0.01, 0.05, steep);
   }
   let F_ = mix(0.13, 1.0, pow(max(1.0 - V_.y, 0.0), 3.6));
   let al = dot(s, normalize(p - F.cam.xz));
@@ -121,6 +122,7 @@ fn fs(frag: V) -> GBuf {
   let ln = textureSampleLevel(t_noise, s_noise, p/vec2f(5.3, 2.9) + vec2f(-t*0.018, t*0.011), 3.4).x;
   c = mix(c, r*1.10 + 0.06, cov(abs(ln - 0.60), 0.006, fwidth(ln)*1.2 + 0.002)*gu*0.42*sstep(0.02, 0.012, px*0.4)*sstep(0.22, 0.10, V_.y));
   c += max(rg, 0.0)*0.10*F.c_sun.xyz;
+  c = mix(c, F.c_hor.xyz, glint*0.42);
   let ft = max(fwidth(T), 0.004);
   c = mix(c, r*1.08 + 0.05, cov(abs(T + 0.10 + 0.12*(n2 - 0.5)), 0.02, ft)*0.6);
   // lilies are lit things lying on the mirror

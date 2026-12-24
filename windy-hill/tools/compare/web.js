@@ -40,8 +40,14 @@ async function shoot(browser, shot) {
     hill.pose(o.look[0], o.look[1], o.zoom);
     if (o.go !== undefined) hill.go(o.go);
     hill.walk(...o.walk, false);
-    if (o.point) hill.point(...o.point);
-    for (let i = 0; i < Math.round(o.step*60); i++) hill.step(1/60);
+    if (o.blow) hill.blow(...o.blow, 1);
+    const [steps, lift] = [o.step, o.lift].map(s => Math.round(s*60));
+    for (let i = 0; i < steps; i++) {
+      const k = i/Math.max(steps - lift, 1);
+      if (o.point && k < 1) hill.point(...o.point.map((x, j) => x + ((o.to ?? o.point)[j] - x)*k));
+      else hill.unpoint();
+      hill.step(1/60);
+    }
     const once = async () => {
       const t = performance.now();
       hill.draw();
@@ -63,6 +69,7 @@ async function shoot(browser, shot) {
   }, {
     time: n('time', 20), travelled: n('travelled', 160), turned: n('turned', 0), wind: n('wind', .5), layer: n('layer', 0),
     blades: n('blades', .8), look: pair('look', [0, 0]), zoom: n('zoom', 1), go: n('go'), walk: pair('walk', [0, 0]), point: pair('point'),
+    to: pair('to'), lift: n('lift', 0), blow: pair('blow'),
     step: n('step', 0), frames: n('frames', 0),
   });
   fs.writeFileSync(`${out}/${name}.png`, Buffer.from(r.picture.split(',')[1], 'base64'));

@@ -16,7 +16,7 @@ pub struct Layouts {
     pub sow: BindGroupLayout,
     pub reckon: BindGroupLayout,
     pub harvest: BindGroupLayout,
-    pub boxes: BindGroupLayout,
+    pub trees: BindGroupLayout,
     /// A picture that was painted before: the rocks, or the world as the tarn shows it.
     pub picture: BindGroupLayout,
     /// What the first pass over the rocks has noted.
@@ -33,7 +33,6 @@ impl Layouts {
         let frame = [
             (0, Slot(size_of::<Frame>() as u64)), (1, Sampler), (2, Sampler), (3, Sampler), (4, Sampler), (5, Sampler), (6, Texture),
             (7, Pixels), (8, Texture), (9, Texture), (10, Texture), (11, Texture3), (12, Texture), (13, Texture),
-            (14, Texture),
         ];
         let world = [(0, Compare), (1, Depth), (2, Depth), (3, Sampler), (4, Texture), (5, Texture)];
         let sow = [(0, Uniform), (1, Storage), (2, Storage), (3, Output), (4, Output)];
@@ -45,7 +44,7 @@ impl Layouts {
             sow: gpu.layout("sow", compute, &sow),
             reckon: gpu.layout("reckon", compute, &reckon),
             harvest: gpu.layout("harvest", vertex, &[(0, Slot(FIELD)), (1, Storage)]),
-            boxes: gpu.layout("boxes", vertex, &[(0, Uniform)]),
+            trees: gpu.layout("trees", vertex | fragment, &[(0, Uniform), (1, Texture), (2, Texture)]),
             picture: gpu.layout("picture", fragment, &[(0, Texture)]),
             laid: gpu.layout("laid", fragment, &[(0, Notes), (1, Depth)]),
         }
@@ -156,7 +155,7 @@ impl Programs {
         let world = [&l.frame, &l.world];
         let stone = [&l.frame, &l.world, &l.stone];
         let harvest = [&l.frame, &l.world, &l.harvest];
-        let boxes = [&l.frame, &l.world, &l.boxes];
+        let trees = [&l.frame, &l.world, &l.trees];
         let water = [&l.frame, &l.world, &l.picture];
         let bloom = gpu.module("bloom", source::BLOOM);
         let bird = gpu.module("bird", source::BIRD);
@@ -199,7 +198,7 @@ impl Programs {
                 far: gpu.pipeline(&Look {
                     label: "far",
                     module: &m.far,
-                    layouts: &boxes,
+                    layouts: &trees,
                     buffers: &[PAIR],
                     soft,
                     ..on
@@ -282,7 +281,7 @@ impl Programs {
                 far_shade: gpu.pipeline(&Look {
                     label: "far shade",
                     module: &shade,
-                    layouts: &boxes,
+                    layouts: &trees,
                     buffers: &[PAIR],
                     targets: &[target(COLOR, Some(TIMES)), UNTOUCHED],
                     depth: Some((DEPTH, false)),

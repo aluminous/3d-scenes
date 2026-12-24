@@ -14,8 +14,8 @@ use wgpu::*;
 pub struct Atlas {
     /// All that every pass reads. Each has its own `Frame`: the offset picks it.
     pub frame: BindGroup,
-    /// How wide the pictures of the far trees are, and where they lie.
-    pub boxes: BindGroup,
+    /// The pictures of the far trees, how wide they are and where they lie.
+    pub trees: BindGroup,
     pub billows: TextureView,
     pub repeat: Sampler,
     /// Flowers grow by these.
@@ -63,8 +63,15 @@ impl Samplers {
 }
 
 impl Atlas {
-    /// `fine`: see [`Effort`](crate::Effort).
-    pub fn new(gpu: &Gpu, layouts: &Layouts, frames: &Buffer, world: &World, fine: bool) -> Self {
+    /// `stirred`: see [`Stir`](crate::stir::Stir). `fine`: see [`Effort`](crate::Effort).
+    pub fn new(
+        gpu: &Gpu,
+        layouts: &Layouts,
+        frames: &Buffer,
+        world: &World,
+        stirred: &TextureView,
+        fine: bool,
+    ) -> Self {
         const BYTES: TextureFormat = TextureFormat::Rgba8Unorm;
         let samplers = Samplers::new(gpu, if fine { 4 } else { 2 });
         let square = |n: usize| [n as u32, n as u32, 1];
@@ -88,25 +95,23 @@ impl Atlas {
         let slopes = normals(&world.land);
         let slopes: Vec<&[u8]> = slopes.iter().map(|l| bytemuck::cast_slice(l)).collect();
         let normals = gpu.image("normals", square(HN + 1), TextureFormat::Rg16Float, &slopes);
-        let bind = |trees: &[TextureView; 2]| {
-            let mut all = vec![(0, slot(frames, size_of::<Frame>() as u64))];
-            all.extend((1..).zip(samplers.0.iter().map(BindingResource::Sampler)));
-            all.extend((6..).zip(views.iter().chain(trees).chain([&normals]).map(BindingResource::TextureView)));
-            gpu.bind("frame", &layouts.frame, &all)
-        };
-        let blank = [0; 2].map(|_| gpu.image("blank", [1; 3], BYTES, &[&[0; 4]]));
+        let mut all = vec![(0, slot(frames, size_of::<Frame>() as u64))];
+        all.extend((1..).zip(samplers.0.iter().map(BindingResource::Sampler)));
+        all.extend((6..).zip(views.iter().chain([&normals, stirred]).map(BindingResource::TextureView)));
+        let frame = gpu.bind("frame", &layouts.frame, &all);
         let models = sprites();
-        let trees = photograph(gpu, layouts, &bind(&blank), &models);
+        let [trees, tones] = photograph(gpu, layouts, &frame, &models);
         let place = |(i, m): (usize, &Sprite)| {
             let (x, y) = (i as u32 % ACROSS, i as u32 / ACROSS);
             [m.width as f32, x as f32 / ACROSS as f32, y as f32 / 2., 0.]
         };
         let boxes: Vec<_> = models.iter().enumerate().map(place).collect();
         let boxes = gpu.filled("boxes", BufferUsages::UNIFORM, &boxes);
+        let [trees, tones] = [&trees, &tones].map(BindingResource::TextureView);
         let [_, _, repeat, ..] = &samplers.0;
         Self {
-            frame: bind(&trees),
-            boxes: gpu.bind("boxes", &layouts.boxes, &[(0, boxes.as_entire_binding())]),
+            frame,
+            trees: gpu.bind("trees", &layouts.trees, &[(0, boxes.as_entire_binding()), (1, trees), (2, tones)]),
             billows: gpu.image("billows", [n; 3], TextureFormat::Rg16Float, &[bytemuck::cast_slice(&billows)]),
             repeat: repeat.clone(),
             noise,

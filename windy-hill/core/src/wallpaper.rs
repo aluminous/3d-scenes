@@ -38,6 +38,9 @@ pub struct Wallpaper {
     place: usize,
     /// Taller than wide.
     upright: bool,
+    /// The page of the last frame, and seconds until the next gust may go off.
+    was: f64,
+    calm: f64,
     /// Page, tilt and [`UPRIGHT`] as they are followed, a little behind.
     page: f64,
     tilt: [f64; 2],
@@ -97,7 +100,8 @@ impl Wallpaper {
         let mut scene = Scene::new(gpu, format, effort(quality).0, [16, 16], view, Some(hour));
         while scene.prepare() < 1. {}
         scene.visit.tour = place == TOUR;
-        Self { scene, quality, place, upright: true, page: 0.5, tilt: [0.; 2], turn: UPRIGHT[view] }
+        let turn = UPRIGHT[view];
+        Self { scene, quality, place, upright: true, was: 0.5, calm: 0., page: 0.5, tilt: [0.; 2], turn }
     }
 
     /// `width` and `height`: of the window, in pixels. `density`: how many of them go to a dp. Returns the size to draw at.
@@ -144,9 +148,22 @@ impl Wallpaper {
         if back {
             scene.arrive();
         }
+        self.blow(input, dt);
         self.follow(input, dt);
         self.scene.step(dt);
         self.scene.draw(target);
+    }
+
+    /// A swipe from one home screen to the next sends a gust over the hill, the way the finger goes.
+    fn blow(&mut self, input: &Input, dt: f64) {
+        let page = within(input.page, 0., 1.);
+        let pace = if dt == 0. { 0. } else { (page - self.was) / dt };
+        self.was = page;
+        self.calm -= dt;
+        if pace.abs() > 0.3 && self.calm < 0. {
+            self.scene.blow([-pace.signum(), 0.35], clamp(pace.abs() * 0.7, 0.4, 1.));
+            self.calm = 1.5;
+        }
     }
 
     /// Follows the home screens and the hand: the view turns a little, and the visitor steps aside, so that what is near moves

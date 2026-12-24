@@ -184,6 +184,11 @@ impl Hill {
         self.scene.gust()
     }
 
+    /// Sends a gust over the hill, to the right and ahead as the visitor looks, with a strength from 0 to 1.
+    pub fn blow(&mut self, right: f64, ahead: f64, strength: f64) {
+        self.scene.blow([right, ahead], strength);
+    }
+
     /// Which way the visitor walks: ahead and to the right, from -1 to 1.
     pub fn walk(&mut self, ahead: f64, right: f64, run: bool) {
         self.scene.visit.steps = Steps { ahead, right, run };

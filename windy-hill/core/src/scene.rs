@@ -15,6 +15,7 @@ use crate::panorama::{Panorama, RISE};
 use crate::programs::*;
 use crate::props::*;
 use crate::stage::*;
+use crate::stir::Stir;
 use crate::views::VIEWS;
 use crate::visit::Visit;
 use crate::world::World;
@@ -50,6 +51,7 @@ pub struct Air {
     /// How far the sky has turned, and how many metres the clouds have risen.
     pub turned: f64,
     risen: f64,
+    gust: Gust,
     /// Time and way of the wind from which the shaders count. Their numbers are too coarse to count for days.
     since: [f64; 2],
     /// The hour, from 0 noon to 1 night, and where it is going.
@@ -59,13 +61,21 @@ pub struct Air {
     picked: bool,
 }
 
-/// Where grass or water was touched.
+/// A gust that was sent off: a front that runs over the hill, on top of the wind.
 #[derive(Default)]
-struct Touches {
-    marks: [[f32; 4]; 8],
-    last: usize,
-    /// Where the last one was put down.
-    at: Option<[f64; 2]>,
+struct Gust {
+    /// Where it goes, one metre long.
+    way: [f64; 2],
+    strength: f64,
+    /// How many metres its front is past the visitor.
+    front: f64,
+}
+
+impl Gust {
+    /// Metres before the visitor where it begins, and past the visitor where nothing is left of it.
+    const REACH: [f64; 2] = [26., 130.];
+    /// Metres a second.
+    const PACE: f64 = 16.;
 }
 
 /// One of the two shadow maps: half its width in metres, how far ahead of us it lies, and the smallest rock it shows.
@@ -108,7 +118,7 @@ pub struct Scene {
     flowers: Flowers,
     flocks: Flocks,
     crops: Crops,
-    touches: Touches,
+    stir: Stir,
     frames: Buffer,
     copies: Stream,
     blooms: Stream,
@@ -230,7 +240,8 @@ impl Scene {
         let programs = Programs::new(&gpu, &layouts, effort.samples);
         let press = Press::new(&gpu, &layouts.frame, format, effort.samples);
         let frames = gpu.buffer("frames", BufferUsages::UNIFORM, FRAME_SLOT * 4);
-        let atlas = Atlas::new(&gpu, &layouts, &frames, &world, effort.fine);
+        let stir = Stir::new(&gpu);
+        let atlas = Atlas::new(&gpu, &layouts, &frames, &world, &stir.field, effort.fine);
         let flowers = Flowers::new(atlas.noise.clone(), atlas.mask.clone());
         let stage = Stage::new(&gpu, &layouts, &atlas.frame, &world, &flowers.lilies(), effort.fine);
         let panorama = Panorama::new(&gpu, &atlas.billows, &atlas.repeat, effort.panorama);
@@ -256,6 +267,7 @@ impl Scene {
                 travelled: 0.,
                 turned: 0.,
                 risen: 2. * RISE,
+                gust: Gust::default(),
                 since: [0.; 2],
                 hour,
                 hour_to: hour,
@@ -266,7 +278,7 @@ impl Scene {
             effort,
             flocks: Flocks::new(),
             crops: Crops::new(&gpu, &layouts, &world.paths),
-            touches: Touches::default(),
+            stir,
             copies,
             blooms: Stream::new(&gpu, "blooms", 1 << 16),
             birds: Stream::new(&gpu, "birds", 1 << 12),
@@ -329,11 +341,12 @@ impl Scene {
         self.arrive();
     }
 
-    /// The hour is at once what it was going to be, and touches are forgotten. For a moment that nobody sees.
+    /// The hour is at once what it was going to be, and grass and water are at rest. For a moment that nobody sees.
     pub fn arrive(&mut self) {
         self.air.hour = self.air.hour_to;
         self.panorama.catch_up();
-        self.touches = Touches::default();
+        self.stir.rest();
+        self.air.gust = Gust::default();
         // both shadow maps are out of date
         self.tick = 0;
     }
@@ -354,12 +367,22 @@ impl Scene {
 
     /// How strong the wind is where the visitor is, 0 to 1. It comes in gusts.
     pub fn gust(&self) -> f64 {
-        let ([x, _, z], Air { wind, travelled, .. }) = (self.visit.pose.at, &self.air);
+        let ([x, _, z], Air { wind, travelled, gust, .. }) = (self.visit.pose.at, &self.air);
+        if !self.air.moves {
+            return 0.;
+        }
         let air = fbm((x - travelled * WIND[0]) / 34., (z - travelled * WIND[1]) / 34., 3, 3);
-        if self.air.moves {
-            wind * sstep(0.4, 0.7, air)
-        } else {
-            0.
+        let sent = gust.strength * clamp(gust.front * 0.2, 0., 1.) * (-gust.front.max(0.) * 0.11).exp();
+        (wind * sstep(0.4, 0.7, air) + sent).min(1.)
+    }
+
+    /// Sends a gust over the hill, `right` and `ahead` as the visitor looks, with a strength from 0 to 1.
+    pub fn blow(&mut self, [right, ahead]: [f64; 2], strength: f64) {
+        let eye = self.eye();
+        let way = [0, 2].map(|i| eye.right[i] * right + eye.ahead[i] * ahead);
+        let l = hypot(way[0], way[1]);
+        if l > 0. {
+            self.air.gust = Gust { way: way.map(|v| v / l), strength, front: -Gust::REACH[0] };
         }
     }
 
@@ -419,6 +442,10 @@ impl Scene {
             air.turned += dt * 0.00035 * (0.4 + air.wind * 1.2);
             // from time to time from the ground up: the shader's numbers get coarse with height
             air.risen = if air.risen > 5e5 { 2. * RISE } else { air.risen + dt * 16.25 * (0.35 + air.wind) };
+            air.gust.front += dt * Gust::PACE;
+            if air.gust.front > Gust::REACH[1] {
+                air.gust = Gust::default();
+            }
         }
         self.panorama.step(dt * self.effort.tiles, !air.moves);
         // grass and the shadows of clouds jump then, so best when nobody has seen the frame before
@@ -436,36 +463,33 @@ impl Scene {
         if self.visit.view != view {
             self.keep_hour();
         }
-        self.stir(dt);
+        let [x, _, z] = self.visit.pose.at;
+        self.stir.step(&self.gpu, dt, [x, z], [self.touched(), self.visit.feet()]);
     }
 
-    /// Parts the grass, or stirs the water, where the pointer is.
-    fn stir(&mut self, dt: f64) {
+    /// Where the pointer touches grass or water, if that is near.
+    fn touched(&self) -> Option<[f64; 2]> {
         let eye = self.eye();
-        let t = &mut self.touches;
-        for mark in &mut t.marks {
-            mark[2] *= (-dt * 1.5).exp() as f32;
+        let ahead = eye.through(self.pointer?);
+        // among the poppies it is those that are in focus
+        if self.visit.lens > 0.5 {
+            let [x, y, z] = add(eye.at, mul(ahead, self.visit.focus));
+            return (y - self.world.land.height(x, z) < 1.1).then_some([x, z]);
         }
-        let Some(pointer) = self.pointer else { return };
-        let ahead = eye.through(pointer);
         let mut d = 0.5;
         for _ in 0..70 {
             let p = add(eye.at, mul(ahead, d));
             let ground = if tarn(p[0], p[2]) < 0. { TARN.y - 0.02 } else { self.world.land.height(p[0], p[2]) + 0.25 };
             let gap = p[1] - ground;
             if gap < 0.03 {
-                if t.at.is_none_or(|[x, z]| hypot(p[0] - x, p[2] - z) > 0.32) {
-                    t.last = (t.last + 1) % t.marks.len();
-                    t.at = Some([p[0], p[2]]);
-                }
-                t.marks[t.last] = [p[0] as f32, p[2] as f32, 1., 0.];
-                return;
+                return Some([p[0], p[2]]);
             }
             d += (gap * 0.55).max(0.04);
             if d > 26. {
-                return;
+                break;
             }
         }
+        None
     }
 
     /// Draws one frame.
@@ -501,7 +525,9 @@ impl Scene {
         let p = &palette;
         let [a, b, c, d, e] = p.cloud;
         frame.colors = [p.sun, p.shade, p.fog, p.top, p.mid, p.hor, a, b, c, d, e, p.ink, p.air].map(|c| four(c, 1.));
-        frame.touch = self.touches.marks;
+        frame.stir = self.stir.place();
+        let Gust { way: [x, z], strength, front } = air.gust;
+        frame.gust = [x, z, strength, front].map(|v| v as f32);
 
         // everything that stands about, for every pass one after the other
         let mut copies: Vec<Copied> = Vec::with_capacity(1024);
@@ -732,7 +758,7 @@ impl Scene {
         for p in stage.hill.in_sight(&shown.frustum, shown.from, shown.pixel) {
             pass.draw_indexed(p.triangles, p.corner, p.block..p.block + 1);
         }
-        pass.set_bind_group(2, &self.atlas.boxes, &[]);
+        pass.set_bind_group(2, &self.atlas.trees, &[]);
         let groves = |pass: &mut RenderPass, only_near: bool| {
             pass.set_vertex_buffer(0, stage.plants.slice(..));
             for b in stage.groves.iter().filter(|b| (b.part.1 || !only_near) && shown.frustum.block(b.bounds)) {

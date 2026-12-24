@@ -34,11 +34,11 @@ fn grow(U: Tile, ii: i32) {
     return;
   }
   let s = rnd3(vec3i(ii + 555, U.tile.x + 9, U.tile.y + U.tile.z*64 + 777));
-  let w = wind_at(p);
+  let w = wind_at(p).xy + stirred(p).xy;
   let h = (0.34 + 0.30*s.x)*(0.7 + 0.6*nz(p/3.3).x)*win*(1.0 + 0.35*dr);
   let fl = sin(F.cam.w*2.6 + s.z*6.28)*0.05;
-  let t1 = p + (w.xy*0.55 + fl)*h;
-  let c = vec3f(t1.x, hg.x + h - dot(w.xy, w.xy)*0.16*h, t1.y);
+  let t1 = p + (w*0.55 + fl)*h;
+  let c = vec3f(t1.x, hg.x + h - dot(w, w)*0.16*h, t1.y);
   let sz = max(U.lod.w*(0.7 + 0.6*s.y), d*F.right.w*1.1)*win;
   let poppy = mix(vec3f(0.90, 0.24, 0.12), vec3f(0.97, 0.55, 0.14), step(0.68, s.y));
   let daisy = mix(vec3f(0.98, 0.97, 0.92), vec3f(0.98, 0.86, 0.30), step(0.80, s.y));

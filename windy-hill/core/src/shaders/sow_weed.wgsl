@@ -31,6 +31,6 @@ fn grow(U: Tile, ii: i32) {
   let sz = (0.75 + 0.6*s.y)*sstep(U.lod.z, U.lod.z*0.75, d);
   let lit = shadow_at(root + vec3f(0.0, 0.08, 0.0))*mix(0.25, 1.0, cloud_shade_v(p));
   let number = u32(ii) | (u32(U.tile.x + 2048) << 8u) | (u32(U.tile.y + 2048) << 20u);
-  let push_ = pack2x16float(wind_at(p).xy);
+  let push_ = pack2x16float(wind_at(p).xy + stirred(p).xy);
   keep(U, Grown(vec4u(bitcast<vec3u>(root), number), vec4u(bitcast<u32>(sz), push_, kind, bitcast<u32>(lit))));
 }

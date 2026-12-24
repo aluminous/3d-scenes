@@ -119,7 +119,8 @@ pub struct Frame {
     pub misc: [f32; 4],
     /// Sun, shade, fog; the sky from top to horizon; the clouds from light to dark; ink, air.
     pub colors: [[f32; 4]; 13],
-    pub touch: [[f32; 4]; 8],
+    pub stir: [f32; 4],
+    pub gust: [f32; 4],
     pub shaft: [f32; 4],
     pub lens: [f32; 4],
 }
