@@ -7,13 +7,23 @@ fn film(c: vec3f) -> vec3f {
     return mat3x3f(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * b;
 }
 
+/// What the picture shows `x` and `y` pixels away from there.
+fn look(at: vec2f, x: i32, y: i32) -> vec3f {
+    let size = textureDimensions(picture);
+    // mostly it has as many pixels as the screen, and there is nothing between them to work out
+    if all(abs(fract(at) - 0.5) < vec2f(0.01)) {
+        return textureLoad(picture, clamp(vec2i(at) + vec2i(x, y), vec2i(0), vec2i(size) - 1), 0).rgb;
+    }
+    return textureSampleLevel(picture, clamped, (at + vec2f(vec2i(x, y))) / vec2f(size), 0.0).rgb;
+}
+
 fn sharp(uv: vec2f) -> vec3f {
-    let e = 1.0 / vec2f(textureDimensions(picture));
-    let c = textureSampleLevel(picture, clamped, uv, 0.0).rgb;
-    let n = textureSampleLevel(picture, clamped, uv + vec2f(0.0, e.y), 0.0).rgb;
-    let s = textureSampleLevel(picture, clamped, uv - vec2f(0.0, e.y), 0.0).rgb;
-    let w = textureSampleLevel(picture, clamped, uv - vec2f(e.x, 0.0), 0.0).rgb;
-    let o = textureSampleLevel(picture, clamped, uv + vec2f(e.x, 0.0), 0.0).rgb;
+    let at = uv * vec2f(textureDimensions(picture));
+    let c = look(at, 0, 0);
+    let n = look(at, 0, 1);
+    let s = look(at, 0, -1);
+    let w = look(at, -1, 0);
+    let o = look(at, 1, 0);
     let least = min(c, min(min(n, s), min(w, o)));
     let most = max(c, max(max(n, s), max(w, o)));
     return clamp(c + (c * 4.0 - n - s - w - o) * 0.17, least * 0.9, most * 1.06);
@@ -26,7 +36,7 @@ fn print(in: Full) -> @location(0) vec4f {
     let rain = textureSampleLevel(rain_layer, clamped, uv, 0.0);
     var c = sharp(uv) * (1.0 - rain.a * 0.5) + rain.rgb;
     c = mix(c, textureSampleLevel(bloom, clamped, uv, 0.0).rgb, frame.bloom);
-    c *= 0.19 / pow(max(textureLoad(measured, vec2i(0), 0).r, 0.0012), 0.80) * frame.bias;
+    c *= textureLoad(measured, vec2i(0), 0).g;
     let off = uv - 0.5;
     c *= 1.0 - 0.62 * dot(off, off) * 1.15;
 

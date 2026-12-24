@@ -40,7 +40,7 @@ fn grow(in: Full) -> @location(0) vec4f {
     return vec4f(sum / 16.0 * 0.9, 1.0);
 }
 
-/// One number for the whole picture, the middle counting most. It follows what one sees slowly, as eyes do.
+/// How bright the picture is, the middle counting most. It follows what one sees slowly, as eyes do. Then how much light to let in.
 @fragment
 fn measure(in: Full) -> @location(0) vec4f {
     var sum = 0.0;
@@ -58,5 +58,6 @@ fn measure(in: Full) -> @location(0) vec4f {
     if !(before > 0.0) || before > 1e4 {
         before = now;
     }
-    return vec4f(mix(before, now, frame.adapt), 0.0, 0.0, 1.0);
+    let bright = mix(before, now, frame.adapt);
+    return vec4f(bright, 0.19 / pow(max(bright, 0.0012), 0.80) * frame.bias, 0.0, 1.0);
 }

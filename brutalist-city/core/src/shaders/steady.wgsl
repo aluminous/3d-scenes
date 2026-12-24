@@ -23,8 +23,9 @@ fn past(x: f32, y: f32) -> vec4f {
     return vec4f(textureSampleLevel(history, clamped, vec2f(x, y), 0.0).rgb, 1.0);
 }
 
-/// The picture of the frame before between its pixels: a cubic curve out of five looks, which keeps it sharp.
-fn past_color(uv: vec2f) -> vec3f {
+/// The picture of the frame before between its pixels: a cubic curve out of five looks, which keeps it sharp. Then how much is
+/// known of it.
+fn past_color(uv: vec2f) -> vec4f {
     let size = vec2f(textureDimensions(history));
     let s = uv * size;
     let c = floor(s - 0.5) + 0.5;
@@ -37,14 +38,21 @@ fn past_color(uv: vec2f) -> vec3f {
     let a = (c - 1.0) / size;
     let b = (c + w2 / w) / size;
     let d = (c + 2.0) / size;
-    let sum = past(b.x, a.y) * w.x * w0.y + past(a.x, b.y) * w0.x * w.y + past(b.x, b.y) * w.x * w.y
+    let middle = textureSampleLevel(history, clamped, b, 0.0);
+    let sum = past(b.x, a.y) * w.x * w0.y + past(a.x, b.y) * w0.x * w.y + vec4f(middle.rgb, 1.0) * w.x * w.y
         + past(d.x, b.y) * w3.x * w.y + past(b.x, d.y) * w.x * w3.y;
-    return max(sum.rgb / sum.a, vec3f(0.0));
+    return vec4f(max(sum.rgb / sum.a, vec3f(0.0)), middle.a);
 }
 
 /// The nine pixels around one.
 fn neighbor(i: i32) -> vec2i {
     return vec2i(i % 3, i / 3) - 1;
+}
+
+/// How much three pixels in a row count, the middle one of which is `d` away.
+fn three(d: f32, narrow: f32) -> vec3f {
+    let e = d + vec3f(-1.0, 0.0, 1.0);
+    return exp(-e * e * narrow);
 }
 
 @fragment
@@ -82,9 +90,9 @@ fn paint_steady(in: Full) -> @location(0) vec4f {
         seen = true;
     }
     seen = seen && frame.restart < 0.5 && all(before >= vec2f(0.0)) && all(before <= vec2f(1.0));
-    var known = 0.0;
+    var past = vec4f(0.0);
     if seen {
-        known = textureSampleLevel(history, clamped, before, 0.0).a;
+        past = past_color(before);
     }
 
     // each pixel drawn counts for what is close to it. As long as little is known, those farther away help out
@@ -92,16 +100,23 @@ fn paint_steady(in: Full) -> @location(0) vec4f {
     var squares = vec3f(0.0);
     var near = vec4f(0.0);
     var around = vec4f(0.0);
-    for (var i = 0; i < 9; i++) {
-        let color = press(min(textureLoad(picture, clamp(here + neighbor(i), vec2i(0), last), 0).rgb, vec3f(400.0)));
-        mean += color;
-        squares += color * color;
-        let e = vec2f(neighbor(i)) + frame.jitter - inside;
-        let square = dot(e, e) * 2.2;
-        near += vec4f(color, 1.0) * exp(-square / (frame.fine * frame.fine));
-        around += vec4f(color, 1.0) * exp(-square);
+    let d = frame.jitter - inside;
+    let narrow = 2.2 / (frame.fine * frame.fine);
+    let near_x = three(d.x, narrow);
+    let near_y = three(d.y, narrow);
+    let around_x = three(d.x, 2.2);
+    let around_y = three(d.y, 2.2);
+    for (var y = 0; y < 3; y++) {
+        for (var x = 0; x < 3; x++) {
+            let there = clamp(here + vec2i(x, y) - 1, vec2i(0), last);
+            let color = press(min(textureLoad(picture, there, 0).rgb, vec3f(400.0)));
+            mean += color;
+            squares += color * color;
+            near += vec4f(color, 1.0) * near_x[x] * near_y[y];
+            around += vec4f(color, 1.0) * around_x[x] * around_y[y];
+        }
     }
-    let sum = near + around * 0.2 / (1.0 + known * 4.0);
+    let sum = near + around * 0.2 / (1.0 + past.a * 4.0);
     let now = sum.rgb / sum.a;
     if !seen {
         return vec4f(unpress(now), near.a);
@@ -110,10 +125,10 @@ fn paint_steady(in: Full) -> @location(0) vec4f {
     // a color that is far from all neighbors belongs to something that is not there any more: pull it back to them
     mean /= 9.0;
     let half_size = sqrt(max(squares / 9.0 - mean * mean, vec3f(0.0))) * 1.35 + 1e-4;
-    let off = press(past_color(before)) - mean;
+    let off = press(past.rgb) - mean;
     let over = abs(off / half_size);
     let past_now = mean + off / max(1.0, max(over.x, max(over.y, over.z)));
     let speed = length((before - in.uv) * vec2f(textureDimensions(history)));
-    known = min(known, MEMORY * mix(1.0, 0.5, saturate(speed / 30.0)));
+    let known = min(past.a, MEMORY * mix(1.0, 0.5, saturate(speed / 30.0)));
     return vec4f(unpress(mix(past_now, now, near.a / (known + near.a))), known + near.a);
 }

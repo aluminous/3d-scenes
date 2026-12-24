@@ -1,9 +1,9 @@
 //! Pictures of certain places and hours, the same ones that tools/shots.mjs takes of the original.
 
-use crate::device::{self, Pixels};
+use crate::device::{self, Pixels, paper};
 use brutalist_city::body;
 use brutalist_city::pose::Pose;
-use brutalist_city::render::{Gpu, Quality, Renderer};
+use brutalist_city::render::{Quality, Renderer};
 use brutalist_city::scene::Scene;
 use brutalist_city::stretch::Key;
 use std::time::Instant;
@@ -39,21 +39,6 @@ fn fill(scene: &mut Scene) {
         scene.add(key, chunk);
     }
     scene.renderer.show_all();
-}
-
-/// Something to draw on, as large as the shot.
-fn paper(gpu: &Gpu, [width, height]: [u32; 2]) -> Texture {
-    gpu.device.create_texture(&TextureDescriptor {
-        label: Some("paper"),
-        size: Extent3d { width, height, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: TextureDimension::D2,
-        format: TextureFormat::Rgba8Unorm,
-        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    })
 }
 
 /// Pixels to draw for each one of the finished picture, along an edge, if the arguments have a number for that.

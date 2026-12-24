@@ -16,6 +16,7 @@ web/build.sh OUT              # the page as static files, to be served over HTTP
 cargo test                    # quick checks of the core
 cargo run --profile quick -p native -- shots tools/shots.txt out/new      # pictures without a window
 cargo run --profile quick -p native -- time tools/shots.txt passes        # how long each step of a frame takes
+cargo run --profile quick -p native -- wallpaper out/wallpaper            # the live wallpaper: pictures, time and memory
 ```
 
 The page needs the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 and binaryen's `wasm-opt`. Without a graphics card, `VK_DRIVER_FILES` can name a software driver for Vulkan.

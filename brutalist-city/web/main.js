@@ -137,6 +137,7 @@ function loop(now) {
   }
   requestAnimationFrame(loop);
   const ms = before ? now - before : 16;
+  if (ms < 9.5) return; // a screen that shows more than 100 pictures a second gets every second or third: it saves power
   before = now;
   if (document.hidden) return;
   adapt(ms);

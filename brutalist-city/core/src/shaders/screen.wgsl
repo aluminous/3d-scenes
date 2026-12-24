@@ -20,7 +20,7 @@
 @group(1) @binding(16) var bloom: texture_2d<f32>;
 @group(1) @binding(17) var exposure: texture_2d<f32>;       // one pixel: how bright the picture of the frame before was on the whole
 @group(1) @binding(18) var rain_layer: texture_2d<f32>;
-@group(1) @binding(19) var measured: texture_2d<f32>;       // the same as `exposure` for this frame
+@group(1) @binding(19) var measured: texture_2d<f32>;       // the same for this frame, then how much light to let in
 @group(1) @binding(23) var bounced: texture_3d<f32>;        // light that the street throws back, see bounce_grid.wgsl
 
 /// Where along its range a pixel takes its samples. Neighbors always differ, with no order that the eye could follow.

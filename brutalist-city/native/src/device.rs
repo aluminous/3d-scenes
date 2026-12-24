@@ -22,6 +22,21 @@ pub fn wait(device: &Device) {
     device.poll(PollType::Wait { submission_index: None, timeout: None }).expect("the graphics device is gone");
 }
 
+/// Something to draw on, that can be read afterwards.
+pub fn paper(gpu: &Gpu, [width, height]: [u32; 2]) -> Texture {
+    gpu.device.create_texture(&TextureDescriptor {
+        label: Some("paper"),
+        size: Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::Rgba8Unorm,
+        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
 /// Numbers from one layer of a texture, four to a texel, the first row first.
 pub struct Pixels {
     pub size: [u32; 2],

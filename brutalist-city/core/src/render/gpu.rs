@@ -37,10 +37,10 @@ pub enum Holds {
     Fill,
     Texture,
     Layers,
-    /// Read texel by texel only.
     /// A texture that has a depth as well, to be read or to be filled.
     Space,
     FillSpace,
+    /// Read texel by texel only.
     Depth,
     DepthLayers,
     Sampler,
