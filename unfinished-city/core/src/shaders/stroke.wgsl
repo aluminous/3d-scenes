@@ -84,6 +84,12 @@ fn track(a: vec3f, b: vec3f, marks: vec4u) -> Track {
   if len < 0.35 * frame.px {
     return NO_TRACK;
   }
+  // only what crosses the border may run on past it
+  let low = frame.margin.xy * frame.px;
+  let high = frame.size - frame.margin.zw * frame.px;
+  if frame.margin.x > 0.0 && (any(max(start, end) < low) || any(min(start, end) > high)) {
+    return NO_TRACK;
+  }
 
   // edges run past their ends by chance
   let weight = f32(marks.x) / 255.0;

@@ -77,5 +77,5 @@ whether a camera comes too close to something, and where.
 Otherwise the picture is the same. Over 46 views, by day and by night, both drawn
 in software, a fifth of a percent of all pixels are off by more than 16 levels
 of 255, all of them along edges. In Chromium, again in software and on a page of
-780 x 1440 pixels, a frame takes 0.63 times as long as in the first version, and
+780 x 1440 pixels, a frame takes 0.64 times as long as in the first version, and
 the page stands after 1.3 seconds, not 3.8.

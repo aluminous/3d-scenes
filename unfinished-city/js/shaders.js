@@ -266,7 +266,7 @@ void main(){vec4 c=texture(uGreen,vT);if(c.g<.5)discard;
 
   /* ---------------- drawn lines ---------------- */
   const LINE_VS = COMMON + /* glsl */`
-uniform mat4 uVP;uniform vec2 uRes;uniform float uPx,uPixA,uWob,uLod;uniform sampler2D uShut;
+uniform mat4 uVP;uniform vec2 uRes;uniform vec4 uFrame;uniform float uPx,uPixA,uWob,uLod;uniform sampler2D uShut;
 #ifdef INST
 layout(location=0) in vec3 aA;layout(location=1) in vec3 aB;layout(location=2) in vec4 aM;layout(location=3) in float aC;
 layout(location=4) in vec4 iP;layout(location=5) in vec4 iR;
@@ -291,6 +291,8 @@ void main(){
   if(size<5.*uLod*uPixA*min(ca.w,cb.w))return;
   vec2 sa=(ca.xy/ca.w*.5+.5)*uRes,sb=(cb.xy/cb.w*.5+.5)*uRes,d=sb-sa;float L=length(d);
   if(L<.35*uPx)return;
+  /* only what crosses the border may run on past it */
+  if(uFrame.x>0.&&(any(lessThan(max(sa,sb),uFrame.xy*uPx))||any(greaterThan(min(sa,sb),uRes-uFrame.zw*uPx))))return;
   d/=L;vec2 nr=vec2(-d.y,d.x);int fl=int(aM.w*255.+.5);
   bool corner=(fl&1)!=0;float over=corner?min(uPx*(2.+10.*fract(aM.y*7.31)*aM.x),L*.12):((fl&16)!=0?.6*uPx:0.);
   float over2=corner?min(uPx*(2.+12.*fract(aM.y*3.77)*aM.x),L*.12):over;
