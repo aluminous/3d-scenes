@@ -35,7 +35,8 @@ pub struct Hill {
 #[wasm_bindgen]
 impl Hill {
     /// Opens the canvas and makes the world; then call `prepare` until it returns 1. `clouds`: pixels round the painted sky.
-    /// `samples`: 1 or 4 to a pixel. `hour`: from 0 noon to 1 night; without one, the hour of that place.
+    /// `samples`: 1 or 4 to a pixel. `hour`: 0 noon, 1 night, 2 noon again; without one, the hour of
+    /// that place.
     pub async fn open(
         canvas: web_sys::HtmlCanvasElement,
         clouds: u32,

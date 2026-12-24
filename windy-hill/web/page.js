@@ -272,8 +272,8 @@ function wire() {
 /* ───────── start ───────── */
 
 async function start() {
-  if (!navigator.gpu) {
-    fail('This page needs WebGPU, which this browser does not offer.');
+  if (!await navigator.gpu?.requestAdapter()) {
+    fail('This page needs WebGPU, which this browser or its graphics driver does not offer.');
     return;
   }
   say('Raising the hill', .04);
@@ -296,6 +296,8 @@ async function start() {
     window.__hill = hill;
     return;
   }
+  // until somebody does something, it goes on to the next place from time to time
+  hill.tour = !calm;
   pace.last = performance.now();
   requestAnimationFrame(t => {
     frame(t);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Windy hill</title>
-<meta name="claude:search" content="A live 3D hillside in the style of a hand-inked anime background: towering cumulus, wind moving through tall grass, a stone path, weathered rocks, an old oak, sea cliffs, a field of poppies, a swing, standing stones at sunset and a mirror tarn with fireflies at dusk. Visitors travel between nine places, fly along with the gulls, look around, walk, and change the time of day and the wind. Real-time WebGPU, cel shaded, written in Rust.">
+<meta name="claude:search" content="A live 3D hillside in the style of a hand-inked anime background: towering cumulus, wind moving through tall grass, a stone path, weathered rocks, an old oak, sea cliffs, a field of poppies, a swing, standing stones at sunset and a mirror tarn with mist, fireflies and starlings at dusk. Visitors travel between nine places, fly along with the gulls, look around, walk, stir grass and water, and change the wind and the time of day, from noon through night to dawn. Real-time WebGPU, cel shaded, written in Rust.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&display=swap">
 <style>
@@ -52,7 +52,7 @@ body.bare h1,body.bare #bar,body.bare #hint{display:none}
   <div class="row" id="views" role="group" aria-label="Places"></div>
   <div id="right">
     <div id="panel">
-      <label for="tod">Time of day</label><input id="tod" type="range" min="0" max="1" step="0.005" value="0">
+      <label for="tod">Time of day</label><input id="tod" type="range" min="0" max="1.995" step="0.005" value="0">
       <label for="wind">Wind</label><input id="wind" type="range" min="0" max="1" step="0.01" value="0.5">
       <label for="layer">Show</label>
       <select id="layer">

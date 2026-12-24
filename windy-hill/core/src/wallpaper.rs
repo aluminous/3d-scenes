@@ -58,14 +58,15 @@ fn effort(quality: u32) -> (Effort, f64) {
     (Effort { panorama, tiles: 120., blades, samples: 4, fine: quality > 1, starlings, mist: quality > 0 }, sharp)
 }
 
-/// The light of an hour of the day, from 0 noon to 1 night. Dawn has the light of dusk.
+/// The light of an hour of the day: 0 noon, 1 night, nearly 2 just before noon.
 fn light(hour: f64) -> f64 {
-    const TABLE: [[f64; 2]; 11] = [
+    const TABLE: [[f64; 2]; 12] = [
         [0., 1.],
         [4.5, 1.],
-        [6., 0.8],
-        [7., 0.62],
-        [9., 0.3],
+        [5.8, 1.22],
+        [6.8, 1.42],
+        [9., 1.68],
+        [12., 2.],
         [12., 0.],
         [15., 0.2],
         [17.5, 0.5],
@@ -188,6 +189,7 @@ impl Wallpaper {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::palette::hours_between;
 
     #[test]
     fn places_are_listed_in_order() {
@@ -204,7 +206,7 @@ mod tests {
         assert_eq!([0., 12., 24., 36.].map(light), [1., 0., 1., 0.]);
         for quarter in 0..=96 {
             let (now, soon) = (light(f64::from(quarter) / 4.), light(f64::from(quarter + 1) / 4.));
-            assert!((0. ..=1.).contains(&now) && (now - soon).abs() < 0.1, "{quarter}");
+            assert!((0. ..2.).contains(&now) && (0. ..0.1).contains(&hours_between(now, soon)), "{quarter}");
         }
     }
 }

@@ -11,7 +11,7 @@ use crate::land::{tarn, TARN};
 use crate::math::*;
 use crate::mist::Mist;
 use crate::page::{Page, Press};
-use crate::palette::{palette, Palette};
+use crate::palette::{hours_between, palette, Palette};
 use crate::panorama::{Panorama, RISE};
 use crate::programs::*;
 use crate::props::*;
@@ -60,7 +60,7 @@ pub struct Air {
     gust: Gust,
     /// Time and way of the wind from which the shaders count. Their numbers are too coarse to count for days.
     since: [f64; 2],
-    /// The hour, from 0 noon to 1 night, and where it is going.
+    /// The hour, from 0 noon over 1 night to 2, and where it is going.
     pub hour: f64,
     hour_to: f64,
     /// Each place has its hour, until the visitor picks one.
@@ -234,8 +234,8 @@ impl Air {
 }
 
 impl Scene {
-    /// Makes everything but the clouds: call [`Scene::prepare`] until it returns 1. `view`: where to begin. `hour`: from 0 noon
-    /// to 1 night; without one, the hour of that place.
+    /// Makes everything but the clouds: call [`Scene::prepare`] until it returns 1. `view`: where to begin. `hour`: 0 noon,
+    /// 1 night, 2 noon again; without one, the hour of that place.
     pub fn new(
         gpu: Gpu,
         format: TextureFormat,
@@ -369,7 +369,7 @@ impl Scene {
     /// Picks an hour. From now on it no longer depends on the place.
     pub fn pick_hour(&mut self, hour: f64) {
         self.air.picked = true;
-        self.pass_to(clamp(hour, 0., 1.));
+        self.pass_to(hour.rem_euclid(2.));
     }
 
     /// Turns the head as the view is dragged, by parts of the page's height.
@@ -410,7 +410,7 @@ impl Scene {
 
     /// Lets the hours pass until this one. The clouds are painted faster then, because their light changes.
     fn pass_to(&mut self, hour: f64) {
-        if (hour - self.air.hour).abs() > 0.02 && hour != self.air.hour_to {
+        if hours_between(self.air.hour, hour).abs() > 0.02 && hour != self.air.hour_to {
             self.panorama.follow();
         }
         self.air.hour_to = hour;
@@ -470,10 +470,8 @@ impl Scene {
             air.since = [air.time, air.travelled];
         }
         let rate = if self.visit.on_the_way() { 0.75 } else { 2.4 };
-        air.hour += (air.hour_to - air.hour) * (1. - (-dt * rate).exp());
-        if (air.hour - air.hour_to).abs() < 0.0005 {
-            air.hour = air.hour_to;
-        }
+        let left = hours_between(air.hour, air.hour_to) * (-dt * rate).exp();
+        air.hour = if left.abs() < 0.0005 { air.hour_to } else { (air.hour_to - left).rem_euclid(2.) };
         let view = self.visit.view;
         self.visit.step(&self.world, dt, air.moves);
         if self.visit.view != view {
@@ -746,8 +744,11 @@ impl Scene {
             pass.set_vertex_buffer(0, self.blooms.buffer.slice(..));
             pass.set_index_buffer(stage.bloom_index.slice(..), IndexFormat::Uint16);
             for (i, pipeline) in self.programs.near.bloom.iter().enumerate() {
-                pass.set_pipeline(pipeline);
-                pass.draw_indexed(stage.blooms[i].clone(), 0, count.blooms[i]..count.blooms[i + 1]);
+                let flowers = count.blooms[i]..count.blooms[i + 1];
+                if !flowers.is_empty() {
+                    pass.set_pipeline(pipeline);
+                    pass.draw_indexed(stage.blooms[i].clone(), 0, flowers);
+                }
             }
         }
         if shown.tarn {
