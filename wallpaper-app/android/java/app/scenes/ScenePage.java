@@ -15,6 +15,7 @@ import android.view.Gravity;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.WindowMetrics;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -90,7 +91,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
 
         // measured each time, as the phone may turn: the settings scroll once they would cover half the screen, and stay narrow on a wide one
         ScrollView scroll = new ScrollView(this) {
-            @Override protected void onMeasure(int w, int h) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(getResources().getDisplayMetrics().heightPixels * 45 / 100, MeasureSpec.AT_MOST)); }
+            @Override protected void onMeasure(int w, int h) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(free() * 45 / 100, MeasureSpec.AT_MOST)); }
         };
         scroll.addView(list);
         LinearLayout p = new LinearLayout(this) {
@@ -118,6 +119,13 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         at.topMargin = Ui.dp(this, 14);
         p.addView(Ui.button(this, "Set as wallpaper", v -> use()), at);
         return p;
+    }
+
+    /** The height between the system bars. The display's own number counts the bars from Android 15 on, and did not before. */
+    private int free() {
+        WindowMetrics m = getWindowManager().getCurrentWindowMetrics();
+        Insets s = Ui.bars(m.getWindowInsets());
+        return m.getBounds().height() - s.top - s.bottom;
     }
 
     /** Android shows its own preview, and asks whether it is for the home screen, the lock screen or both. */

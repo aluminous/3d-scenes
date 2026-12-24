@@ -342,6 +342,8 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -783,6 +785,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "scene-tabletop-city"
+version = "0.1.0"
+dependencies = [
+ "pollster",
+ "raw-window-handle",
+ "tabletop-city",
+ "wgpu",
+]
+
+[[package]]
 name = "scene-test"
 version = "0.1.0"
 dependencies = [
@@ -909,6 +921,26 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tabletop-city"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "indexmap",
+ "tabletop-gen",
+ "wgpu",
+]
+
+[[package]]
+name = "tabletop-gen"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "indexmap",
+ "libm",
+ "serde",
 ]
 
 [[package]]

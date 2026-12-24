@@ -1,6 +1,6 @@
 # Wallpaper app: progress
 
-Ready to build and try: **yes**, with the archipelago, the overgrown yard, the cube of sea, the unfinished city, the windy hill, the brutalist city and a test scene. In an Android 14 emulator all seven checks below pass (the archipelago session's run, `archipelago/WALLPAPER-APP-TEST.md`), and every scene but the brutalist city, which came later, has drawn on its page there. The archipelago, the cube of sea and the test scene were also set as wallpaper. No real phone yet, so nothing is known about speed.
+Ready to build and try: **yes**, with seven scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city) and a test scene. In an Android 14 emulator all seven checks below pass, and the main ones on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Every scene but the tabletop city, which came later, has drawn there. No real phone yet, so nothing is known about speed.
 
 ## Build and try it
 
@@ -28,15 +28,16 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The adapter, the drawing thread with its tests, the picker, the scene page, one wallpaper service per scene, and the build.
 - Fixed after the archipelago session read the code: a lost graphics device or a late graphics error now makes the scene again instead of ending the app, and one that keeps failing is tried ever more rarely; a lost surface is replaced; a null window is no longer released; `CARGO_TARGET_DIR` works.
 - The settings panel moves aside for a camera cutout instead of getting narrower (found in the emulator, and right when looked at again).
+- The settings panel measures the height between the system bars, so it should cover the same share of the screen on every Android (63% on 17 before, 53% on 14; not yet looked at again).
 - The emulator itself stopped four times while one copy of a scene opened beside another. It looks like a fault of its graphics driver with many small blocks of memory, so on a software renderer the app now asks for large ones, and it has not stopped since. Phones keep the small ones, which take less memory: worth watching on the first real phone.
 - Low detail draws the archipelago's clouds every other frame.
 - Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), a scene that causes a graphics error, the resources and Java against Android's own framework.
 
-- The archipelago, the overgrown yard (`shipping-yard`), the cube of sea, the unfinished city, the windy hill and the brutalist city are in, and draw on a computer through the same calls the app makes.
+- The archipelago, the overgrown yard (`shipping-yard`), the cube of sea, the unfinished city, the windy hill, the brutalist city and the tabletop city are in, and draw on a computer through the same calls the app makes.
 
 ## Next
 - Try it on a real phone: speed, warmth, memory, and setting a wallpaper several times in a row.
-- Open the brutalist city in the emulator.
+- Open the tabletop city in the emulator, and look at the settings panel on Android 17.
 - Add the other scenes as their ports finish.
 
 ## Blocked
