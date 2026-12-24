@@ -76,7 +76,7 @@ millisecond per frame.
 - In a quick move sideways, something just inside the edge of the page can be
   missing for a frame, if the wall that hid it ended right beyond the edge. In 870
   such frames at most 13 of 288,000 pixels differed. To follow it up would mean 1
-  to 9 % more to draw. The same goes for the second of two frames in a fast turn.
+  to 9 % more to draw. The same may happen in a fast turn; that was not measured.
 - On the page, after some twelve days of flying without a stop, time moves on in
   steps of 0.06 seconds.
 - 98 columns stand wholly below the ground, and one stroke of a landmark has no
