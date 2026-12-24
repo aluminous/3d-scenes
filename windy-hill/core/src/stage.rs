@@ -177,10 +177,10 @@ const LEANING_SIDES: usize = 5 * SIDES;
 const FINEST: usize = 6;
 const COARSEST: usize = 2;
 
-/// Radius in pixels above which it takes a rock cut so finely: then its triangles cover seven pixels each. Smaller ones cost a graphics
-/// card much and show little.
+/// Radius in pixels above which it takes a rock cut so finely: then its triangles cover about two pixels each. With larger ones its
+/// faces and its outline would differ from the original's.
 fn fine(cuts: usize) -> f64 {
-    300. / (1 << (FINEST - cuts)) as f64
+    150. / (1 << (FINEST - cuts)) as f64
 }
 /// Bytes to a corner of a carved rock.
 const CORNER: u64 = 16;

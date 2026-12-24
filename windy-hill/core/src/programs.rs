@@ -21,6 +21,7 @@ pub struct Layouts {
     pub picture: BindGroupLayout,
     /// What the first pass over the rocks has noted.
     pub laid: BindGroupLayout,
+    pub starlings: BindGroupLayout,
 }
 
 impl Layouts {
@@ -47,6 +48,7 @@ impl Layouts {
             trees: gpu.layout("trees", vertex | fragment, &[(0, Uniform), (1, Texture), (2, Texture)]),
             picture: gpu.layout("picture", fragment, &[(0, Texture)]),
             laid: gpu.layout("laid", fragment, &[(0, Notes), (1, Depth)]),
+            starlings: gpu.layout("starlings", vertex, &[(0, Uniform), (1, Storage)]),
         }
     }
 }
@@ -89,6 +91,7 @@ pub struct Set {
     pub plain: RenderPipeline,
     pub bird: RenderPipeline,
     pub gull: RenderPipeline,
+    pub starling: RenderPipeline,
     pub sky: RenderPipeline,
     pub mote: RenderPipeline,
 }
@@ -156,6 +159,7 @@ impl Programs {
         let stone = [&l.frame, &l.world, &l.stone];
         let harvest = [&l.frame, &l.world, &l.harvest];
         let trees = [&l.frame, &l.world, &l.trees];
+        let starlings = [&l.frame, &l.world, &l.starlings];
         let water = [&l.frame, &l.world, &l.picture];
         let bloom = gpu.module("bloom", source::BLOOM);
         let bird = gpu.module("bird", source::BIRD);
@@ -206,6 +210,7 @@ impl Programs {
                 plain: gpu.pipeline(&Look { label: "plain", module: &m.plain, buffers: &[PLAIN], ..on }),
                 bird: gpu.pipeline(&Look { label: "bird", module: &bird, buffers: &[BIRD, PAIR], ..on }),
                 gull: gpu.pipeline(&Look { label: "gull", module: &m.gull, buffers: &[GULL], soft, ..on }),
+                starling: gpu.pipeline(&Look { label: "starling", module: &m.starling, layouts: &starlings, ..on }),
                 sky: gpu.pipeline(&Look { label: "sky", module: &m.sky, ..on }),
                 mote: gpu.pipeline(&Look {
                     label: "mote",
@@ -347,6 +352,7 @@ struct Modules {
     far: ShaderModule,
     plain: ShaderModule,
     gull: ShaderModule,
+    starling: ShaderModule,
     sky: ShaderModule,
     mote: ShaderModule,
 }
@@ -363,6 +369,7 @@ impl Modules {
             far: gpu.module("far", source::FAR),
             plain: gpu.module("plain", source::PLAIN),
             gull: gpu.module("gull", source::GULL),
+            starling: gpu.module("starling", source::STARLING),
             sky: gpu.module("sky", source::SKY),
             mote: gpu.module("mote", source::MOTE),
         }

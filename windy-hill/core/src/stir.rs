@@ -85,7 +85,15 @@ impl Stir {
     }
 
     /// Lets time pass, for a visitor at x and z. `at`: where a finger and the visitor are, if they are in the grass or in the water.
-    pub fn step(&mut self, gpu: &Gpu, dt: f64, [x, z]: [f64; 2], at: [Option<[f64; 2]>; 2]) {
+    /// Returns whether there is work for the graphics card.
+    pub fn step(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut CommandEncoder,
+        dt: f64,
+        [x, z]: [f64; 2],
+        at: [Option<[f64; 2]>; 2],
+    ) -> bool {
         for (way, at) in self.ways.iter_mut().zip(at) {
             if let Some(at) = at {
                 if way.firm < 0.05 {
@@ -103,15 +111,17 @@ impl Stir {
             self.due += dt;
             // on a fast display not in every frame
             if self.due > 0.9 * STEP {
-                self.work(gpu, [x, z].map(|v| (v / CELL).floor() as i32));
+                self.work(gpu, encoder, [x, z].map(|v| (v / CELL).floor() as i32));
+                return true;
             }
         } else if self.middle != NOWHERE {
             self.rest();
         }
+        false
     }
 
     /// Works out what has become of it since the last time.
-    fn work(&mut self, gpu: &Gpu, middle: [i32; 2]) {
+    fn work(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder, middle: [i32; 2]) {
         let time = self.due.min(LONGEST);
         // an even number, so that the last step always writes the first texture
         let count = (time / (2. * STEP) - 0.01).ceil() as u32 * 2;
@@ -130,15 +140,12 @@ impl Stir {
         for (i, step) in [first, Step { before: middle, ..first }].iter().enumerate() {
             gpu.queue.write_buffer(&self.steps, i as u64 * SLOT, bytemuck::bytes_of(step));
         }
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(&self.program);
         for i in 0..count {
             pass.set_bind_group(0, &self.bound[i as usize % 2], &[i.min(1) * SLOT as u32]);
             pass.dispatch_workgroups(N / 8, N / 8, 1);
         }
-        drop(pass);
-        gpu.queue.submit([encoder.finish()]);
         (self.middle, self.due) = (middle, 0.);
         for way in &mut self.ways {
             way.from = way.to;

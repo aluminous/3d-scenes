@@ -27,6 +27,8 @@ pub struct Steps {
 pub struct Aside {
     pub turn: [f64; 2],
     pub step: [f64; 2],
+    /// Of the turn to the right, what belongs to the place and not to the moment.
+    pub framed: f64,
 }
 
 /// A flight from one place to another.

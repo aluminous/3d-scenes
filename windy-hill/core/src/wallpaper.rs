@@ -49,13 +49,13 @@ pub struct Wallpaper {
 
 /// How much work goes into a picture, and how many of its pixels go to a dp.
 fn effort(quality: u32) -> (Effort, f64) {
-    let (panorama, blades, sharp) = match quality {
-        0 => (3072, 0.3, 1.0),
-        1 => (4096, 0.45, 1.5),
-        _ => (6144, 0.8, 2.0),
+    let (panorama, blades, starlings, sharp) = match quality {
+        0 => (3072, 0.3, 2048, 1.0),
+        1 => (4096, 0.45, 4096, 1.5),
+        _ => (6144, 0.8, 6144, 2.0),
     };
     // on the page of a phone hardly a rock is large enough for the finest
-    (Effort { panorama, tiles: 120., blades, samples: 4, fine: quality > 1 }, sharp)
+    (Effort { panorama, tiles: 120., blades, samples: 4, fine: quality > 1, starlings }, sharp)
 }
 
 /// The light of an hour of the day, from 0 noon to 1 night. Dawn has the light of dusk.
@@ -180,6 +180,7 @@ impl Wallpaper {
         self.scene.visit.aside = Aside {
             turn: [self.turn + page * 0.17 + right * 0.04, back * -0.03],
             step: [page * 0.7 + right * 0.22, back * 0.12],
+            framed: turn,
         };
     }
 }

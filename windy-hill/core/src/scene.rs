@@ -15,6 +15,7 @@ use crate::panorama::{Panorama, RISE};
 use crate::programs::*;
 use crate::props::*;
 use crate::stage::*;
+use crate::starlings::{Roost, Starlings};
 use crate::stir::Stir;
 use crate::views::VIEWS;
 use crate::visit::Visit;
@@ -35,6 +36,8 @@ pub struct Effort {
     /// For strong graphics cards: rocks that are large on the page are carved out of 80 000 triangles, not 20 000, which takes 40 MB,
     /// and marks on slanted ground are sharper.
     pub fine: bool,
+    /// How many starlings gather at dusk.
+    pub starlings: u32,
 }
 
 /// What goes on by itself.
@@ -119,6 +122,8 @@ pub struct Scene {
     flocks: Flocks,
     crops: Crops,
     stir: Stir,
+    starlings: Starlings,
+    roost: Roost,
     frames: Buffer,
     copies: Stream,
     blooms: Stream,
@@ -257,8 +262,10 @@ impl Scene {
         };
         let view = view.min(VIEWS.len() - 1);
         let hour = hour.unwrap_or(VIEWS[view].tod);
+        let visit = Visit::new(&world, view);
         Self {
-            visit: Visit::new(&world, view),
+            roost: roost(&world, &visit),
+            visit,
             air: Air {
                 moves: true,
                 sways: true,
@@ -279,6 +286,7 @@ impl Scene {
             flocks: Flocks::new(),
             crops: Crops::new(&gpu, &layouts, &world.paths),
             stir,
+            starlings: Starlings::new(&gpu, &layouts.starlings, effort.starlings),
             copies,
             blooms: Stream::new(&gpu, "blooms", 1 << 16),
             birds: Stream::new(&gpu, "birds", 1 << 12),
@@ -346,6 +354,7 @@ impl Scene {
         self.air.hour = self.air.hour_to;
         self.panorama.catch_up();
         self.stir.rest();
+        self.starlings.leave();
         self.air.gust = Gust::default();
         // both shadow maps are out of date
         self.tick = 0;
@@ -405,11 +414,12 @@ impl Scene {
         self.effort
     }
 
-    /// Changes how much work goes into a picture. Another size of the clouds paints them anew at once; the samples and the rocks
-    /// stay as they were.
+    /// Changes how much work goes into a picture. Another size of the clouds paints them anew at once; the samples, the rocks
+    /// and the starlings stay as they were.
     pub fn set_effort(&mut self, effort: Effort) {
         let again = effort.panorama != self.effort.panorama;
-        self.effort = Effort { samples: self.effort.samples, fine: self.effort.fine, ..effort };
+        let Effort { samples, fine, starlings, .. } = self.effort;
+        self.effort = Effort { samples, fine, starlings, ..effort };
         if again {
             self.panorama = Panorama::new(&self.gpu, &self.atlas.billows, &self.atlas.repeat, effort.panorama);
             self.bound.world = bind_world(&self.gpu, &self.layouts, &self.shades, &self.panorama);
@@ -463,8 +473,18 @@ impl Scene {
         if self.visit.view != view {
             self.keep_hour();
         }
+        let touched = [self.touched(), self.visit.feet()];
         let [x, _, z] = self.visit.pose.at;
-        self.stir.step(&self.gpu, dt, [x, z], [self.touched(), self.visit.feet()]);
+        let mut encoder = self.gpu.encoder("step");
+        let stirred = self.stir.step(&self.gpu, &mut encoder, dt, [x, z], touched);
+        // they stay where they are until the visitor has arrived somewhere else
+        if !self.visit.on_the_way() {
+            self.roost = roost(&self.world, &self.visit);
+        }
+        let time = if self.air.moves { dt } else { 0. };
+        if self.starlings.step(&self.gpu, &mut encoder, time, self.air.hour, &self.roost) || stirred {
+            self.gpu.queue.submit([encoder.finish()]);
+        }
     }
 
     /// Where the pointer touches grass or water, if that is near.
@@ -630,7 +650,8 @@ impl Scene {
             pass.set_bind_group(0, &self.atlas.frame, &[PAGE * FRAME_SLOT as u32]);
             pass.set_bind_group(1, &self.bound.world[shown], &[]);
         });
-        let count = Counts { birds: birds.len() as u32, gulls: gulls.len() as u32, blooms };
+        let starlings = self.starlings.seen(gpu);
+        let count = Counts { birds: birds.len() as u32, gulls: gulls.len() as u32, starlings, blooms };
         if let Some((_, shown_, list)) = &mirrored {
             let mut pass = self.page.draw_mirror(gpu, &mut encoder);
             self.paint(&mut pass, Canvas::Mirror, &self.bound.world[shown], shown_, list, &count);
@@ -788,6 +809,11 @@ impl Scene {
             pass.set_vertex_buffer(0, self.gulls.buffer.slice(..));
             pass.draw(0..2880, 0..count.gulls);
         }
+        if let (1.., flock) = count.starlings {
+            pass.set_pipeline(&set.starling);
+            pass.set_bind_group(2, flock, &[]);
+            pass.draw(0..18, 0..count.starlings.0);
+        }
         if let (true, Canvas::Page { reflected }) = (shown.tarn, canvas) {
             pass.set_pipeline(&self.programs.near.tarn[usize::from(reflected)]);
             pass.set_bind_group(2, &self.page.mirrored, &[]);
@@ -808,10 +834,20 @@ impl Scene {
     }
 }
 
+/// Where starlings gather, so that they are seen from the place where the visitor is.
+fn roost(world: &World, visit: &Visit) -> Roost {
+    let v = &VIEWS[visit.view];
+    let (s, c) = (v.yaw + visit.aside.framed).sin_cos();
+    let (x, z) = (v.x + s * 170., v.z - c * 170.);
+    let ground = (world.land.height(v.x, v.z) + v.eye).max(world.land.height(x, z));
+    Roost { at: [x, ground + 20. + 100. * v.pitch.max(0.), z], right: [c, s] }
+}
+
 /// How many there are in the buffers of a frame.
-struct Counts {
+struct Counts<'a> {
     birds: u32,
     gulls: u32,
+    starlings: (u32, &'a BindGroup),
     /// Where each kind of flower begins, and where the last one ends.
     blooms: [u32; 4],
 }
