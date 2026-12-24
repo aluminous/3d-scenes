@@ -25,7 +25,7 @@ button[disabled]{opacity:.6}
 .row i{display:block;height:22px;border-radius:0 11px 11px 0;background:var(--sea);margin-top:5px}.row:first-child i{background:var(--sun)}
 .row small{color:var(--soft);font-size:14px}
 h2{font-size:24px;line-height:1.15;margin:34px 0 14px}
-#pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 20px}#pics figure{margin:0}#pics canvas{width:100%;display:block;border-radius:6px}figcaption{font-size:14px;color:var(--soft);margin-top:4px}
+#pics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 20px}#pics figure{margin:0}#pics canvas{width:100%;display:block;border-radius:6px}figcaption{font-size:14px;color:var(--soft);margin-top:4px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monospace;background:var(--deep);padding:14px 16px;border-radius:10px;margin:0 0 16px;user-select:all}
 </style>
 </head>
@@ -33,7 +33,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monos
 <header role="img" aria-label="Green islands in a turquoise sea, seen from above the clouds"></header>
 <main>
 <h1>Which engine draws this faster?</h1>
-<p id="intro">The same scene is drawn by today's page and by the new engine. It takes about a minute. Keep this page in front, then copy the result into the chat.</p>
+<p id="intro">The same scene is drawn by today's page and by the new engine. It takes a bit over a minute. Keep this page in front, then copy the result into the chat.</p>
 <button id="go">Run the test</button>
 <section id="out" hidden>
 <h2>Time per frame, lower is better</h2><div id="bars"></div>
@@ -46,7 +46,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monos
 <!--SHADERS-->
 <script type="module">
 const $=i=>document.getElementById(i), esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`), now=()=>performance.now(), rest=(ms=0)=>new Promise(r=>setTimeout(r,ms));
-const SEED=5, LEVEL=1, HOUR=15.8, NAMES={page:"Today's page (WebGL)",gl:'New engine, WebGL',gpu:'New engine, WebGPU'};
+const SEED=5, LEVEL=1, HOUR=15.8, NAMES={page:"Today's page (WebGL)",gl:'New engine, WebGL',gpu:'New engine, WebGPU',half:'WebGPU, half precision'};
 const quick=location.hash.startsWith('#quick'), HIDE=location.hash.endsWith('-hidden'), SECONDS=quick?1:3.5, STEP=quick?.5:1.2;
 const median=a=>{ a=[...a].sort((x,y)=>x-y); return a.length?a[a.length>>1]:NaN; };
 const canvas=()=>{ const c=document.createElement('canvas'); $('stage').prepend(c); return c; };
@@ -65,15 +65,15 @@ async function openPage(size){
     async picture(n,dt){ for(let i=0;i<n;i++) s.render(dt); const w=cv.width,h=cv.height,p=new Uint8Array(w*h*4),o=new Uint8ClampedArray(w*h*4); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,p); for(let y=0;y<h;y++) o.set(p.subarray(y*w*4,(y+1)*w*4),(h-1-y)*w*4); return new ImageData(o,w,h); }};
 }
 let lib;
-async function openEngine(size,gpu,hidden=HIDE){
+async function openEngine(size,kind,hidden=HIDE){ const gpu=kind!=='gl';
   if(gpu&&!navigator.gpu) throw Error('this browser has no WebGPU');
   lib??=(async()=>{ const m=await import('./engine/web.js'); await m.default(); return m.Engine; })(); const Engine=await lib, cv=canvas();
-  const e=await Engine.create(cv,gpu,HOUR,LEVEL,SEED), z=e.resize(size.w,size.h,size.dpr); cv.width=z>>>16; cv.height=z&65535; e.configure(); const gl=gpu?null:cv.getContext('webgl2');
+  const e=await Engine.create(cv,gpu,HOUR,LEVEL,SEED,kind==='half'), z=e.resize(size.w,size.h,size.dpr); cv.width=z>>>16; cv.height=z&65535; e.configure(); const gl=gpu?null:cv.getContext('webgl2');
   return {cv,info:e.adapter(),skip:v=>e.skip(v),frame:dt=>hidden?e.render_hidden(dt):e.render(dt),done:async()=>{ if(gpu) await e.done(); else finish(gl); if(e.lost()||gl?.isContextLost()) throw Error('the browser took the graphics device away'); },close(){ e.close(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); cv.remove(); },
     async picture(n,dt){ for(let i=0;i<n;i++) e.render_hidden(dt); const p=await e.pixels(); return new ImageData(new Uint8ClampedArray(p.buffer,p.byteOffset,p.length),cv.width,cv.height); }};
 }
 async function measure(kind,size,look,hidden){
-  const t0=now(), e=await limit(kind==='page'?openPage(size):openEngine(size,kind==='gpu',hidden),90000,'Loading'); await e.done(); const load=now()-t0, r={kind,load,hidden,info:e.info,size:`${e.cv.width}x${e.cv.height}`};
+  const t0=now(), e=await limit(kind==='page'?openPage(size):openEngine(size,kind,hidden),90000,'Loading'); await e.done(); const load=now()-t0, r={kind,load,hidden,info:e.info,size:`${e.cv.width}x${e.cv.height}`};
   try{
     if(look) r.pic=await limit(e.picture(4,.05),60000,'Drawing');
     for(let i=0;i<4;i++) e.frame(1/60); await limit(e.done(),quick?60000:15000,'Drawing');
@@ -92,16 +92,16 @@ function compare(a,b){ let same=0,sum=0,far=0; const p=a.data,q=b.data,n=p.lengt
 const thumb=(pic,name)=>{ const c=document.createElement('canvas'), f=document.createElement('figure'), t=document.createElement('figcaption'); c.width=pic.width; c.height=pic.height; c.getContext('2d').putImageData(pic,0,0); t.textContent=name; f.append(c,t); $('pics').append(f); };
 
 $('go').onclick=async()=>{
-  $('go').disabled=true; $('stage').hidden=false; $('out').hidden=true; $('pics').textContent=''; const size={w:innerWidth,h:innerHeight,dpr:devicePixelRatio||1}, runs=[], notes=[], plan=['page','gl','gpu','gpu','gl','page'];
+  $('go').disabled=true; $('stage').hidden=false; $('out').hidden=true; $('pics').textContent=''; const size={w:innerWidth,h:innerHeight,dpr:devicePixelRatio||1}, runs=[], notes=[], plan=['page','gl','gpu','half','half','gpu','gl','page'];
   for(const [i,k] of plan.entries()){ $('now').textContent=`${i+1} of ${plan.length}: ${NAMES[k]}`; await rest(60);
-    const go=async hide=>{ try{ runs.push(await measure(k,size,i<3,hide)); return true; }catch(e){ notes.push(`${NAMES[k]}${hide?', off screen':''}: ${e?.message||e}`); document.querySelectorAll('#stage canvas').forEach(c=>c.remove()); } };
-    if(!await go()&&k==='gpu'&&navigator.gpu) await go(true); } // if WebGPU cannot draw to the page, time it off screen
-  $('stage').hidden=true; const kinds=['page','gl','gpu'].map(k=>({k,all:runs.filter(r=>r.kind===k)})).filter(g=>g.all.length).map(({k,all})=>({kind:k,ms:all.reduce((a,r)=>a+r.ms,0)/all.length,load:all[0].load,steps:all.find(r=>r.steps)?.steps,pic:all.find(r=>r.pic)?.pic}));
+    const go=async hide=>{ try{ runs.push(await measure(k,size,i<4,hide)); return true; }catch(e){ notes.push(`${NAMES[k]}${hide?', off screen':''}: ${e?.message||e}`); document.querySelectorAll('#stage canvas').forEach(c=>c.remove()); } };
+    if(!await go()&&(k==='gpu'||k==='half')&&navigator.gpu&&!/half precision here/.test(notes.at(-1))) await go(true); } // if WebGPU cannot draw to the page, time it off screen
+  $('stage').hidden=true; const kinds=['page','gl','gpu','half'].map(k=>({k,all:runs.filter(r=>r.kind===k)})).filter(g=>g.all.length).map(({k,all})=>({kind:k,ms:all.reduce((a,r)=>a+r.ms,0)/all.length,load:all[0].load,steps:all.find(r=>r.steps)?.steps,pic:all.find(r=>r.pic)?.pic}));
   const page=kinds.find(r=>r.kind==='page'), top=Math.max(...kinds.map(r=>r.ms)), off=r=>r!==page&&page?.pic&&r.pic?compare(page.pic,r.pic):null;
   $('bars').innerHTML=kinds.map(r=>{ const d=off(r); return `<div class="row"><div><span>${NAMES[r.kind]}</span><span>${r.ms.toFixed(1)} ms</span></div><i style="width:${(r.ms/top*100).toFixed(1)}%"></i><small>${d&&d.mean>3?'Its picture is wrong, so this time does not count. ':r===page||!page?'':`${Math.abs((r.ms/page.ms-1)*100).toFixed(0)}% ${r.ms<page.ms?'faster':'slower'}. `}Ready in ${(r.load/1000).toFixed(1)} s</small></div>`; }).join('')+notes.map(n=>`<p>${esc(n)}</p>`).join('');
   for(const r of runs) if(r.pic) thumb(r.pic,NAMES[r.kind]);
   const sum=r=>r.steps?`\n  clouds ${r.steps.clouds.toFixed(1)}, trees ${r.steps.trees.toFixed(1)}, ground ${r.steps.ground.toFixed(1)}, rest ${r.steps.rest.toFixed(1)} ms`:'';
-  $('text').textContent=['Archipelago speed test 3',`${size.w}x${size.h} @${size.dpr}, drawn at ${runs[0]?.size}`,...kinds.map(r=>`${NAMES[r.kind]}: ${r.ms.toFixed(2)} ms${sum(r)}${off(r)?'\n  picture: '+off(r).text:''}`),'Runs in order:',...runs.map(r=>`${r.kind}${r.hidden?' off screen':''} ${r.ms.toFixed(2)} ms (best ${r.low.toFixed(2)}), cpu ${r.cpu.toFixed(2)}, load ${(r.load/1000).toFixed(1)} s, ${r.frames} frames`),...new Set(runs.map(r=>r.info.trim()).filter(Boolean)),...notes,navigator.userAgent].join('\n');
+  $('text').textContent=['Archipelago speed test 4',`${size.w}x${size.h} @${size.dpr}, drawn at ${runs[0]?.size}`,...kinds.map(r=>`${NAMES[r.kind]}: ${r.ms.toFixed(2)} ms${sum(r)}${off(r)?'\n  picture: '+off(r).text:''}`),'Runs in order:',...runs.map(r=>`${r.kind}${r.hidden?' off screen':''} ${r.ms.toFixed(2)} ms (best ${r.low.toFixed(2)}), cpu ${r.cpu.toFixed(2)}, load ${(r.load/1000).toFixed(1)} s, ${r.frames} frames`),...new Set(runs.map(r=>r.info.trim()).filter(Boolean)),...notes,navigator.userAgent].join('\n');
   $('out').hidden=false; $('go').disabled=false; $('go').textContent='Run it again'; $('intro').textContent='Done. Copy the result below into the chat.'; $('out').scrollIntoView({block:'start'});
 };
 $('copy').onclick=async()=>{ try{ await navigator.clipboard.writeText($('text').textContent); $('copy').textContent='Copied'; }catch{ getSelection().selectAllChildren($('text')); $('copy').textContent='Selected, now copy it'; } };

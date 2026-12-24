@@ -22,6 +22,8 @@ const G_SLOTS: u64 = 24;
 const D_SLOTS: u64 = 128; // the most squares of trees there are
 
 pub struct Gpu {
+    #[cfg(feature = "half")]
+    half: bool, // the device has half-precision numbers
     pub device: Device, pub queue: Queue, progs: Vec<Prog>,
     samplers: [Sampler; 5], ubuf: Buffer, pub islands: Buffer, pub ugroup: BindGroup, staged: Vec<u8>, gn: u64, dn: u64,
     mip2: ShaderModule, mip3: ShaderModule,
@@ -73,7 +75,7 @@ impl Gpu {
         let mip3 = own("mips 3D", "@group(0) @binding(0) var t: texture_3d<f32>; @group(0) @binding(1) var<uniform> z: vec4u;
 @fragment fn fs(@builtin(position) q: vec4f) -> @location(0) vec4f { let p = vec3i(vec2i(q.xy) * 2, i32(z.x) * 2); var s = vec4f(0.);
   for (var i = 0; i < 8; i++) { s += textureLoad(t, p + vec3i(i & 1, (i >> 1u) & 1, i >> 2u), 0); } return s * .125; }");
-        Gpu { progs, samplers, ubuf, islands, ugroup, staged: vec![0; (G_SIZE * G_SLOTS + D_SIZE * D_SLOTS) as usize], gn: 0, dn: 0, mip2, mip3, device, queue }
+        Gpu { #[cfg(feature = "half")] half: device.features().contains(Features::SHADER_F16), progs, samplers, ubuf, islands, ugroup, staged: vec![0; (G_SIZE * G_SLOTS + D_SIZE * D_SLOTS) as usize], gn: 0, dn: 0, mip2, mip3, device, queue }
     }
 
     pub fn tex(&self, w: u32, h: u32, d: u32, format: TextureFormat, wrap: Wrap) -> Tex {
@@ -93,6 +95,9 @@ impl Gpu {
     pub fn pipe(&self, name: &str, targets: &[TextureFormat], o: Opt) -> Pipe {
         let prog = PROGRAMS.iter().position(|p| p.name == name).expect(name);
         let p = &PROGRAMS[prog];
+        let fs = p.fs;
+        #[cfg(feature = "half")]
+        let fs = p.half.filter(|_| self.half).unwrap_or(fs);
         // Safety: these are our own shaders. Their loops all end and their array indices stay in range, so the translator's guards are not needed,
         // except that lights just outside the view look up a pixel beside the picture.
         let checks = ShaderRuntimeChecks { bounds_checks: name == "light", ..ShaderRuntimeChecks::unchecked() };
@@ -102,7 +107,7 @@ impl Gpu {
         let targets: Vec<_> = targets.iter().map(|&format| Some(ColorTargetState { format, blend: o.blend, write_mask: ColorWrites::ALL })).collect();
         let pipe = self.device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(name), layout: Some(&self.progs[prog].layout), vertex: VertexState { module: &module(p.vs), entry_point: Some("main"), compilation_options: Default::default(), buffers: if o.per_instance { &buffers } else { &[] } },
-            fragment: Some(FragmentState { module: &module(p.fs), entry_point: Some("main"), compilation_options: Default::default(), targets: &targets }),
+            fragment: Some(FragmentState { module: &module(fs), entry_point: Some("main"), compilation_options: Default::default(), targets: &targets }),
             primitive: PrimitiveState { topology: if o.strip { PrimitiveTopology::TriangleStrip } else { PrimitiveTopology::TriangleList }, ..Default::default() }, depth_stencil: o.depth, multisample: Default::default(), multiview_mask: None, cache: None,
         });
         Pipe { prog, pipe }
