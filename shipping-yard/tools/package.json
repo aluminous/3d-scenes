@@ -1,0 +1,13 @@
+{
+  "name": "overgrown-yard-tools",
+  "private": true,
+  "description": "Checks for the overgrown yard page: its controls, its fallbacks and its drawing",
+  "scripts": {
+    "controls": "node controls.js",
+    "fallbacks": "node fallbacks.js",
+    "frames": "node frames.js"
+  },
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}

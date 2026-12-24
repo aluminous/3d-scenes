@@ -1,0 +1,5 @@
+# made by cargo, build.sh and the checks
+target/
+dist/
+tools/node_modules/
+tools/shots/

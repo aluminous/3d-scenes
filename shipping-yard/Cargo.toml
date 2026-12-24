@@ -1,0 +1,49 @@
+[package]
+name = "overgrown-yard"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "overgrown_yard"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "shot"
+path = "src/bin/shot.rs"
+required-features = ["native"]
+
+[features]
+default = ["native"]
+native = ["dep:pollster", "dep:png", "wgpu/vulkan", "wgpu/metal"]
+
+[dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"] }
+glam = { version = "0.34", features = ["bytemuck"] }
+bytemuck = { version = "1.25", features = ["derive"] }
+fontdue = "0.9"
+pollster = { version = "1.0", optional = true }
+png = { version = "0.18", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "webgpu", "wgsl"] }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "Performance", "Window", "console"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+# quick optimised build for native test renders
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+opt-level = 2
+
+[profile.fast.package."*"]
+opt-level = 3

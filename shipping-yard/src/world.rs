@@ -1,0 +1,243 @@
+//! What the renderer draws: a bank of meshes with detail levels, placed
+//! instances, the ground, and simplified shapes for light and collision.
+use crate::mesh::{FMesh, FVert, HMesh, HVert, bounds, pack_n};
+use bytemuck::{Pod, Zeroable};
+use glam::{Affine3A, Quat, Vec3, Vec4, vec3};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Hard,
+    Leaf,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Lod {
+    pub first: u32,
+    pub count: u32,
+    pub base: i32,
+}
+
+pub struct MeshDef {
+    pub kind: Kind,
+    pub lods: Vec<Lod>,
+    pub c: Vec3,
+    pub r: f32,
+    /// Height of the mesh; low things are left out of the distant shadow maps.
+    pub tall: f32,
+    /// Scales the distance at which lower detail kicks in.
+    pub keep: f32,
+    /// Apparent size (radius over distance) below which it is not drawn.
+    pub fade: f32,
+}
+
+#[derive(Default)]
+pub struct Bank {
+    pub hv: Vec<HVert>,
+    pub hi: Vec<u32>,
+    pub fv: Vec<FVert>,
+    pub fi: Vec<u32>,
+    pub defs: Vec<MeshDef>,
+}
+
+impl Bank {
+    /// Free the vertex data once the graphics card has its copy.
+    pub fn drop_data(&mut self) {
+        self.hv = vec![];
+        self.hi = vec![];
+        self.fv = vec![];
+        self.fi = vec![];
+    }
+    pub fn hard(&mut self, lods: Vec<HMesh>) -> u32 {
+        let (c, r) = bounds(lods[0].v.iter().map(|v| v.pos));
+        let mut out = vec![];
+        for m in &lods {
+            out.push(Lod { first: self.hi.len() as u32, count: m.i.len() as u32, base: self.hv.len() as i32 });
+            self.hv.extend_from_slice(&m.v);
+            self.hi.extend_from_slice(&m.i);
+        }
+        let tall = height(lods[0].v.iter().map(|v| v.pos[1]));
+        self.defs.push(MeshDef { kind: Kind::Hard, lods: out, c, r, tall, keep: 1.0, fade: 0.0 });
+        self.defs.len() as u32 - 1
+    }
+    pub fn leaf(&mut self, lods: Vec<FMesh>, keep: f32, fade: f32) -> u32 {
+        let (c, r) = bounds(lods[0].v.iter().map(|v| v.pos));
+        let mut out = vec![];
+        for m in &lods {
+            out.push(Lod { first: self.fi.len() as u32, count: m.i.len() as u32, base: self.fv.len() as i32 });
+            self.fv.extend_from_slice(&m.v);
+            self.fi.extend_from_slice(&m.i);
+        }
+        let tall = height(lods[0].v.iter().map(|v| v.pos[1]));
+        self.defs.push(MeshDef { kind: Kind::Leaf, lods: out, c, r, tall, keep, fade });
+        self.defs.len() as u32 - 1
+    }
+}
+
+fn height(y: impl Iterator<Item = f32>) -> f32 {
+    let (lo, hi) = y.fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+    (hi - lo).max(0.0)
+}
+
+/// GPU instance; see `Inst` in geom.wgsl for the meaning of a, b and c.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct Inst {
+    pub m: [[f32; 4]; 3],
+    pub a: [f32; 4],
+    pub b: [f32; 4],
+    pub c: [f32; 4],
+}
+
+impl Inst {
+    pub fn new(m: &Affine3A, a: [f32; 4], b: [f32; 4]) -> Self {
+        let mut s = Self { m: [[0.0; 4]; 3], a, b, c: [0.0; 4] };
+        s.set(m);
+        s
+    }
+    pub fn set(&mut self, m: &Affine3A) {
+        let (x, y, z, t) = (m.x_axis, m.y_axis, m.z_axis, m.translation);
+        for k in 0..3 {
+            self.m[k] = [x[k], y[k], z[k], t[k]];
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Obj {
+    pub mesh: u32,
+    pub inst: u32,
+    pub c: Vec3,
+    pub r: f32,
+    pub cast: bool,
+    pub show: bool,
+}
+
+/// Oriented box: centre, half extents, axes. Used for light, sight and feet.
+#[derive(Clone, Copy, Debug)]
+pub struct Obb {
+    pub c: Vec3,
+    pub h: Vec3,
+    pub ax: [Vec3; 3],
+}
+
+impl Obb {
+    pub fn new(c: Vec3, h: Vec3, yaw: f32) -> Self {
+        let q = Quat::from_rotation_y(yaw);
+        Self { c, h, ax: [q * Vec3::X, Vec3::Y, q * Vec3::Z] }
+    }
+    pub fn local(&self, p: Vec3) -> Vec3 {
+        let d = p - self.c;
+        vec3(d.dot(self.ax[0]), d.dot(self.ax[1]), d.dot(self.ax[2]))
+    }
+    pub fn world(&self, l: Vec3) -> Vec3 {
+        self.c + self.ax[0] * l.x + self.ax[1] * l.y + self.ax[2] * l.z
+    }
+    /// Distance along a ray to the first hit, if any.
+    pub fn ray(&self, o: Vec3, d: Vec3) -> Option<f32> {
+        let ro = self.local(o);
+        let rd = vec3(d.dot(self.ax[0]), d.dot(self.ax[1]), d.dot(self.ax[2]));
+        let (mut t0, mut t1) = (0.0f32, f32::MAX);
+        for k in 0..3 {
+            if rd[k].abs() < 1e-7 {
+                if ro[k].abs() > self.h[k] {
+                    return None;
+                }
+                continue;
+            }
+            let (a, b) = ((-self.h[k] - ro[k]) / rd[k], (self.h[k] - ro[k]) / rd[k]);
+            t0 = t0.max(a.min(b));
+            t1 = t1.min(a.max(b));
+        }
+        (t0 <= t1).then_some(t0)
+    }
+}
+
+/// Box as the light probes see it.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub struct GiBox {
+    pub c: [f32; 4],
+    pub x: [f32; 4],
+    pub y: [f32; 4],
+    pub z: [f32; 4],
+    pub col: [f32; 4],
+}
+
+impl GiBox {
+    pub fn new(b: &Obb, col: Vec3) -> Self {
+        let ax = |k: usize| b.ax[k].extend(b.h[k]).to_array();
+        Self { c: b.c.extend(0.0).to_array(), x: ax(0), y: ax(1), z: ax(2), col: col.extend(1.0).to_array() }
+    }
+}
+
+/// Soft foliage volume for the light probes: centre and radius, colour and density.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub struct Blob {
+    pub c: [f32; 4],
+    pub col: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub struct GVert {
+    pub pos: [f32; 3],
+    pub nrm: [i8; 4],
+}
+
+impl GVert {
+    pub fn new(p: Vec3, n: Vec3) -> Self {
+        Self { pos: p.into(), nrm: pack_n(n, 0.0) }
+    }
+}
+
+#[derive(Default)]
+pub struct Ground {
+    pub v: Vec<GVert>,
+    pub i: Vec<u32>,
+    /// rgba8: spare, moss, dirt, occlusion.
+    pub map: Vec<u8>,
+    pub map_size: (u32, u32),
+}
+
+/// Extent of the walkable yard: min x, min z, size x, size z.
+pub const YARD: [f32; 4] = [-34.0, -44.0, 68.0, 78.0];
+pub const WATER_Y: f32 = -0.035;
+
+#[derive(Default)]
+pub struct World {
+    pub bank: Bank,
+    pub insts: Vec<Inst>,
+    pub objs: Vec<Obj>,
+    pub ground: Ground,
+    pub gi_boxes: Vec<GiBox>,
+    pub gi_blobs: Vec<Blob>,
+    /// xyz and reach of each festoon lamp.
+    pub lamps: Vec<Vec4>,
+    /// Solid boxes for walking.
+    pub solids: Vec<Obb>,
+    /// Boxes big and opaque enough to hide things behind them.
+    pub blinds: Vec<Obb>,
+    /// Instances below this index stand still, except those listed in `moved`.
+    pub fixed: usize,
+    pub moved: Vec<u32>,
+}
+
+impl World {
+    pub fn place(&mut self, mesh: u32, m: &Affine3A, a: [f32; 4], b: [f32; 4]) -> usize {
+        let d = &self.bank.defs[mesh as usize];
+        let c = m.transform_point3(d.c);
+        let s = [m.x_axis, m.y_axis, m.z_axis].iter().map(|v| v.length()).fold(0.0, f32::max);
+        let inst = self.insts.len() as u32;
+        self.insts.push(Inst::new(m, a, b));
+        self.objs.push(Obj { mesh, inst, c, r: d.r * s, cast: true, show: true });
+        self.objs.len() - 1
+    }
+    /// Move an object; returns nothing but keeps bounds in step.
+    pub fn move_to(&mut self, obj: usize, m: &Affine3A) {
+        let o = self.objs[obj];
+        let d = &self.bank.defs[o.mesh as usize];
+        self.objs[obj].c = m.transform_point3(d.c);
+        self.insts[o.inst as usize].set(m);
+    }
+}

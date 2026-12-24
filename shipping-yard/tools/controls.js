@@ -1,0 +1,197 @@
+// node tools/controls.js [desk] [phone] [link] [kept]
+//
+// Uses the page as a visitor would, with mouse, keyboard and touch, and checks that the scene follows.
+// Time moves on but nothing is drawn: in software a frame takes seconds.
+const { start, settled, tally, shots } = require("./page.js");
+
+async function visit(site, { hash = "", phone = false, before } = {}) {
+  const context = await site.browser.newContext(phone
+    ? { viewport: { width: 390, height: 780 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true }
+    : { viewport: { width: 1100, height: 640 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text().slice(0, 400)); });
+  page.on("pageerror", (e) => errors.push(e.message.slice(0, 400)));
+  await page.addInitScript(() => {
+    try { localStorage.setItem("yard.detail", "0"); } catch { /* not kept, then */ }
+    GPUQueue.prototype.submit = function () {}; // checked by the browser, never drawn
+    GPUQueue.prototype.onSubmittedWorkDone = () => Promise.resolve();
+  });
+  if (before) await page.addInitScript(before);
+  await page.goto(site.url + hash);
+  await settled(page);
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { yard().frame = function (ms) { this.tick(ms); return true; }; });
+  return {
+    page, errors,
+    // [x, y, z, heading, tilt, 1 in flight, 1 off the ground, doors ajar]
+    pose: () => page.evaluate(() => [...yard().pose()]),
+    hour: () => page.evaluate(() => yard().hour()),
+    wait: (ms) => page.waitForTimeout(ms),
+    landed: () => page.waitForFunction(() => yard().pose()[5] === 0, null, { timeout: 15000 }),
+    pressed: async (what) => (await page.getAttribute(what, "aria-pressed")) === "true",
+  };
+}
+const apart = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+const metres = (x) => x.toFixed(2) + " m";
+
+async function desk(site, check) {
+  const { page, errors, pose, hour, wait, landed, pressed } = await visit(site);
+  const drag = async (dx, dy, steps) => {
+    await page.mouse.move(500, 300); await page.mouse.down();
+    await page.mouse.move(500 + dx, 300 + dy, { steps }); await wait(80); await page.mouse.up();
+  };
+  await page.screenshot({ path: shots + "/desk.png" });
+
+  let a = await pose();
+  await drag(120, 30, 6); await wait(700);
+  let b = await pose();
+  check("dragging right turns the view left", b[3] < a[3] - 0.1);
+  check("dragging down tilts it up", b[4] > a[4]);
+
+  a = await pose();
+  await page.keyboard.down("w"); await wait(1200); await page.keyboard.up("w"); await wait(600);
+  b = await pose();
+  check("W walks", apart(a, b) > 1, metres(apart(a, b)));
+  check("no viewpoint is marked after leaving it", await page.locator("#spots [data-i][aria-pressed=true]").count() === 0);
+  await page.keyboard.down("Space"); await wait(900); await page.keyboard.up("Space"); await wait(100);
+  a = await pose();
+  check("Space rises", a[1] > b[1] + 1 && a[6] === 1, metres(a[1] - b[1]));
+
+  await page.click('#spots [data-i="1"]'); await wait(300);
+  check("a viewpoint button starts a flight", (await pose())[5] === 1);
+  check("and is marked", await pressed('#spots [data-i="1"]'));
+  await landed();
+  check("it ends in the courtyard", apart(await pose(), [-5, 0, 4.5]) < 0.3);
+  check("the address follows", await page.evaluate(() => location.hash) === "#courtyard");
+  await page.keyboard.press("8"); await wait(200);
+  check("a number key flies too", (await pose())[5] === 1);
+  await landed();
+
+  await page.evaluate(() => {
+    const slider = document.getElementById("hour");
+    slider.value = 18.5;
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await wait(2200);
+  const set = await hour();
+  check("the slider moves the sun", Math.abs(set - 18.5) < 0.1, set.toFixed(2));
+  check("the clock agrees", /6:30/.test(await page.locator("#now").innerText()));
+  await page.click("#clock"); await wait(1500);
+  check("time passes when asked to", await hour() > set + 0.02);
+  await page.click("#clock");
+
+  await page.click("#rain"); await wait(2500);
+  check("rain comes on", await page.evaluate(() => yard().air()[1]) > 0.5);
+  await page.click("#rain");
+  await page.click("#sound"); await wait(700);
+  check("sound comes on", await pressed("#sound"));
+
+  await page.click("#gear"); await wait(500);
+  check("settings open", await page.isVisible("#panel"));
+  await page.screenshot({ path: shots + "/desk-settings.png" });
+  await page.keyboard.press("Escape");
+  check("Escape closes them", !(await page.isVisible("#panel")));
+
+  const at = () => page.evaluate(() => yard().view());
+  await page.click("#tour"); await wait(200);
+  const first = await at(); await wait(3200);
+  check("the tour moves on", await pressed("#tour") && await at() !== first);
+  await drag(40, 0, 3); await wait(500);
+  check("touching the picture ends it", !(await pressed("#tour")));
+
+  await page.keyboard.press("h"); await wait(500);
+  check("H hides the controls", !(await page.isVisible("#dock")));
+  await page.click("#show"); await wait(500);
+  check("and they come back", await page.isVisible("#dock"));
+
+  await page.evaluate(() => yard().place(5)); await wait(300); // before the white box
+  a = await pose(); b = a;
+  for (let y = 430; y > 250 && b[7] === a[7]; y -= 30) { await page.mouse.click(560, y); await wait(120); b = await pose(); }
+  check("a click opens a door", b[7] === a[7] + 1, `${a[7]} to ${b[7]} ajar`);
+  await page.mouse.wheel(0, 300); await wait(100);
+  check("the wheel does not scroll the page", await page.evaluate(() => scrollY) === 0);
+  check("no errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+}
+
+async function phone(site, check) {
+  const { page, errors, pose, wait } = await visit(site, { phone: true });
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) });
+  await page.screenshot({ path: shots + "/phone.png" });
+  check("nothing is wider than the screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  const start = await pose();
+  await touch("touchStart", [80, 520, 1]);
+  for (const y of [490, 460]) await touch("touchMove", [80, y, 1]);
+  await wait(1300);
+  check("the left thumb brings up the stick", await page.isVisible("#stick"));
+  const walked = await pose();
+  check("and walks", apart(start, walked) > 1, metres(apart(start, walked)));
+  await touch("touchStart", [80, 460, 1], [300, 400, 2]);
+  for (let x = 286; x > 220; x -= 14) await touch("touchMove", [80, 460, 1], [x, 400, 2]);
+  await wait(200);
+  check("the right thumb looks meanwhile", Math.abs((await pose())[3] - walked[3]) > 0.1);
+  await touch("touchEnd"); await wait(300);
+  check("the stick goes away", !(await page.isVisible("#stick")));
+
+  const low = await pose(), up = await page.locator("#up").boundingBox();
+  await touch("touchStart", [up.x + 20, up.y + 20, 3]); await wait(900); await touch("touchEnd");
+  check("the rise button rises", (await pose())[1] > low[1] + 0.8);
+  await page.tap('#spots [data-i="1"]'); await wait(300);
+  check("a tap flies to a viewpoint", (await pose())[5] === 1);
+
+  await page.tap("#gear"); await wait(500);
+  await page.screenshot({ path: shots + "/phone-settings.png" });
+  check("settings fit the screen", await page.evaluate(() => {
+    const r = document.getElementById("panel").getBoundingClientRect();
+    return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+  }));
+  const small = await page.evaluate(() => [...document.querySelectorAll("button, input")].filter((e) => e.offsetParent).filter((e) => {
+    const r = e.getBoundingClientRect();
+    return Math.round(r.width) < 42 || Math.round(r.height) < 42;
+  }).map((e) => e.id || e.textContent));
+  check("everything is big enough for a thumb", small.length === 0, small.join(", "));
+  check("no errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+}
+
+async function link(site, check) {
+  const { page, errors, pose, hour, wait, landed, pressed } = await visit(site, { hash: "#harbour" });
+  const a = await pose();
+  check("#harbour opens there", apart(a, [-19, 0, 2]) < 0.4 && a[1] > 14, a.slice(0, 3).map((x) => x.toFixed(1)).join(" "));
+  check("at its own hour", Math.abs(await hour() - 18.1) < 0.1);
+  check("with its button marked", await pressed('#spots [data-i="7"]'));
+  await page.evaluate(() => { location.hash = "#courtyard"; }); await wait(400);
+  check("another link flies on", (await pose())[5] === 1);
+  await landed();
+  check("and lands in the courtyard", apart(await pose(), [-5, 0, 4.5]) < 0.4);
+  check("no errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+}
+
+// When the page is updated while open, claude.ai hands its state from the old version to the new one.
+async function kept(site, check) {
+  const { page, errors, pose, hour, pressed } = await visit(site, { before: () => {
+    const data = { pose: [-6.0, 1.62, 3.0, 1.1, -0.1], hour: 20.5, rain: true };
+    window.claude = { hot: { data, snapshot(f) { window.state = f; } } };
+  } });
+  const a = await pose();
+  check("the visitor stays put", apart(a, [-6, 0, 3]) < 0.3 && Math.abs(a[3] - 1.1) < 0.02);
+  check("the hour stays", Math.abs(await hour() - 20.5) < 0.1);
+  check("the rain stays", await pressed("#rain"));
+  const s = await page.evaluate(() => state());
+  check("the state is plain data", s.pose.length === 5 && typeof s.hour === "number" && s.rain === true);
+  check("no errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+}
+
+const all = { desk, phone, link, kept };
+const names = process.argv.slice(2);
+(async () => {
+  const site = await start();
+  try {
+    await Promise.all((names.length ? names : Object.keys(all)).map(async (name) => {
+      const { check, end } = tally(name);
+      await all[name](site, check);
+      end();
+    }));
+  } finally { await site.stop(); }
+})().catch((e) => { console.error(e); process.exit(1); });

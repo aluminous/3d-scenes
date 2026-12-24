@@ -1,0 +1,121 @@
+// Shared by every pass. Bind group 0 is the same everywhere.
+const PI: f32 = 3.14159265359;
+const TAU: f32 = 6.28318530718;
+
+// material classes in the geometry buffer
+const M_SOLID: f32 = 0.0;
+const M_LEAF: f32 = 1.0;
+const M_WATER: f32 = 2.0;
+const M_METAL: f32 = 3.0;
+
+struct Frame {
+  view_proj: mat4x4f,       // jittered
+  view_proj_nj: mat4x4f,    // no jitter
+  prev_view_proj: mat4x4f,  // previous frame, no jitter
+  cascades: array<mat4x4f, 3>,
+  cascade_info: array<vec4f, 3>, // texel size (m), depth range (m), width (m), -
+  cam: vec4f,        // position, near plane
+  right: vec4f,      // camera basis, w = tan(half fov x)
+  up: vec4f,         // w = tan(half fov y)
+  fwd: vec4f,
+  prev_cam: vec4f,
+  sun_dir: vec4f,    // toward the key light, w = 1 moon, 0 sun, 0.5 afterglow
+  sun_col: vec4f,    // key light illuminance, w = penumbra slope
+  sky_sun: vec4f,    // true sun direction, w = cloud cover
+  wind: vec4f,       // dir x, dir z, strength, -
+  size: vec4f,       // render resolution, inverse
+  out_size: vec4f,
+  jitter: vec4f,     // current and previous jitter in ndc
+  time: vec4f,       // t, dt, frame index, previous t
+  fog: vec4f,        // density, height falloff, base height, anisotropy
+  env: vec4f,        // wetness, rain, night, lamps
+  misc: vec4f,       // ambient scale, exposure bias, history valid, debug view
+  gi_min: vec4f,     // volume origin, cell size
+  gi_dim: vec4f,     // volume dimensions, -
+  player: vec4f,     // feet position, push radius
+  touches: array<vec4f, 4>, // position, age in seconds (negative = idle)
+  roof: array<vec4f, 2>, // nearest walk-in box: centre xz, axis xz | half sizes, top, present
+};
+@group(0) @binding(0) var<uniform> F: Frame;
+@group(0) @binding(1) var samp: sampler;          // linear clamp
+@group(0) @binding(2) var samp_rep: sampler;      // linear repeat, mips
+@group(0) @binding(3) var samp_cmp: sampler_comparison;
+@group(0) @binding(4) var noise_tex: texture_2d<f32>; // fbm, cells, grain, cracks
+@group(0) @binding(5) var grad_tex: texture_2d<f32>;  // d(fbm), d(grain)
+
+fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
+fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.0), vec3f(1.0)); }
+fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+fn sq(x: f32) -> f32 { return x * x; }
+
+fn hash11(p: f32) -> f32 {
+  var q = fract(p * 0.1031);
+  q *= q + 33.33;
+  q *= q + q;
+  return fract(q);
+}
+fn hash21(p: vec2f) -> f32 {
+  var q = fract(vec3f(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+fn hash22(p: vec2f) -> vec2f {
+  var q = fract(vec3f(p.xyx) * vec3f(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy);
+}
+// interleaved gradient noise, rotated every frame for temporal filtering
+fn ign(p: vec2f) -> f32 {
+  let q = p + 5.588238 * (F.time.z % 64.0);
+  return fract(52.9829189 * fract(dot(q, vec2f(0.06711056, 0.00583715))));
+}
+
+fn oct_enc(n: vec3f) -> vec2f {
+  let v = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+  let w = (1.0 - abs(v.yx)) * select(vec2f(-1.0), vec2f(1.0), v >= vec2f(0.0));
+  return select(v, w, n.z < 0.0) * 0.5 + 0.5;
+}
+fn oct_dec(e: vec2f) -> vec3f {
+  let f = e * 2.0 - 1.0;
+  var n = vec3f(f, 1.0 - abs(f.x) - abs(f.y));
+  let t = sat(-n.z);
+  n.x += select(t, -t, n.x >= 0.0);
+  n.y += select(t, -t, n.y >= 0.0);
+  return normalize(n);
+}
+
+// Metres out over the water, negative on land (see `sea` in scene.rs).
+fn offshore(p: vec2f) -> f32 { return dot(p, vec2f(-0.644, -0.765)) - 34.0; }
+
+// Reverse-z infinite projection: depth = near / view distance.
+fn lin_depth(d: f32) -> f32 { return F.cam.w / max(d, 1e-7); }
+fn view_ray(uv: vec2f) -> vec3f {
+  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) - F.jitter.xy;
+  return F.fwd.xyz + F.right.xyz * (ndc.x * F.right.w) + F.up.xyz * (ndc.y * F.up.w);
+}
+fn world_at(uv: vec2f, d: f32) -> vec3f { return F.cam.xyz + view_ray(uv) * lin_depth(d); }
+fn to_uv(clip: vec4f) -> vec2f { return clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5; }
+
+// Sky panorama mapping: more texels near the horizon.
+fn pano_uv(d: vec3f) -> vec2f {
+  let u = atan2(d.x, -d.z) / TAU + 0.5;
+  let el = asin(clamp(d.y, -1.0, 1.0)) / (PI * 0.5);
+  let v = select(0.8 + 0.2 * sqrt(max(-el, 0.0)), 0.8 * (1.0 - sqrt(max(el, 0.0))), el >= 0.0);
+  return vec2f(u, v);
+}
+fn pano_dir(uv: vec2f) -> vec3f {
+  let a = (uv.x - 0.5) * TAU;
+  var el = 0.0;
+  if (uv.y < 0.8) { el = sq(1.0 - uv.y / 0.8); } else { el = -sq((uv.y - 0.8) / 0.2); }
+  let e = el * PI * 0.5;
+  return vec3f(sin(a) * cos(e), sin(e), -cos(a) * cos(e));
+}
+
+struct FsQuad { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
+@vertex fn vs_full(@builtin(vertex_index) i: u32) -> FsQuad {
+  var o: FsQuad;
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  o.uv = p;
+  o.pos = vec4f(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+  return o;
+}
