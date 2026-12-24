@@ -363,6 +363,12 @@ pub fn depths(view: &TextureView) -> Option<RenderPassDepthStencilAttachment<'_>
     Some(RenderPassDepthStencilAttachment { view, depth_ops, stencil_ops: None })
 }
 
+/// Depth that goes on from what is there.
+pub fn depths_so_far(view: &TextureView) -> Option<RenderPassDepthStencilAttachment<'_>> {
+    let depth_ops = Some(Operations { load: LoadOp::Load, store: StoreOp::Store });
+    Some(RenderPassDepthStencilAttachment { view, depth_ops, stencil_ops: None })
+}
+
 /// Depth that is only compared with. Shaders may read it at the same time.
 pub fn depths_as_they_are(view: &TextureView) -> Option<RenderPassDepthStencilAttachment<'_>> {
     Some(RenderPassDepthStencilAttachment { view, depth_ops: None, stencil_ops: None })

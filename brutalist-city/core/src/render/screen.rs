@@ -2,7 +2,8 @@
 
 use super::bake::{Shrink, ShrinkStep};
 use super::gpu::{
-    ADD, BYTES, DEPTH, Gpu, Holds, LIGHT, Look, PAIR, all_mips, depths, depths_as_they_are, paint, part, target, wgsl,
+    ADD, BYTES, DEPTH, Gpu, Holds, LIGHT, Look, PAIR, all_mips, depths, depths_as_they_are, depths_so_far, paint, part,
+    target, wgsl,
 };
 use super::shadows::HeightMap;
 use super::solid::{CORNER, INSTANCE};
@@ -545,11 +546,21 @@ impl Screen {
         &self.fixed.heights
     }
 
-    /// The pass that solid things are drawn in: color, shape, glow, motion, depth.
+    /// How far away everything solid is.
+    pub fn depth(&self) -> &TextureView {
+        &self.chain.sized.depth
+    }
+
+    /// The pass before the one for solid things, for the depth of some of them.
+    pub fn first<'e>(&self, gpu: &Gpu, encoder: &'e mut CommandEncoder) -> RenderPass<'e> {
+        gpu.draw(encoder, "depth first", &[], depths(self.depth()))
+    }
+
+    /// The pass that solid things are drawn in: color, shape, glow, motion, and depth where it is not there yet.
     pub fn solids<'e>(&self, gpu: &Gpu, encoder: &'e mut CommandEncoder) -> RenderPass<'e> {
         let s = &self.chain.sized;
         let colors = [&s.color, &s.shape, &s.glow, &s.motion].map(|view| paint(view, false));
-        gpu.draw(encoder, "solids", &colors, depths(&s.depth))
+        gpu.draw(encoder, "solids", &colors, depths_so_far(&s.depth))
     }
 
     /// The colors of the sky, the panorama, and the light it gives.

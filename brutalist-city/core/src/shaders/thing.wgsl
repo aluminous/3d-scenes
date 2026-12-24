@@ -97,6 +97,25 @@ fn spot_at(in: Thing, uv_dx: vec2f, uv_dy: vec2f) -> Spot {
     return p;
 }
 
+/// What a point shows before its material is known.
+fn bare(in: Thing) -> Surface {
+    return Surface(vec3f(0.4), vec3f(0.0), normalize(in.normal.xyz), 0.8, PLAIN, in.normal.w);
+}
+
+@fragment
+fn leaf_paint(in: Thing) -> MovingPaint {
+    let p = spot_at(in, dpdx(in.uv) * frame.fine, dpdy(in.uv) * frame.fine);
+    if dissolved(in.pixel.xy, in.light.z) {
+        discard;
+        return MovingPaint();
+    }
+    var s = bare(in);
+    foliage(&s, p);
+    light_indoors(&s, in.light.x, in.light.y);
+    return paint(s, in.normal.w, in.pixel.xy, in.before);
+}
+
+/// Anything but leaves.
 @fragment
 fn thing_paint(in: Thing) -> MovingPaint {
     let p = spot_at(in, dpdx(in.uv) * frame.fine, dpdy(in.uv) * frame.fine);
@@ -104,10 +123,8 @@ fn thing_paint(in: Thing) -> MovingPaint {
         discard;
         return MovingPaint();
     }
-    let open = in.normal.w;
-    var s = Surface(vec3f(0.4), vec3f(0.0), normalize(in.normal.xyz), 0.8, PLAIN, open);
+    var s = bare(in);
     switch in.what.x {
-        case M_LEAF: { foliage(&s, p); }
         case M_BARK: { bark(&s, p); }
         case M_PAINT: { coachwork(&s, p); }
         case M_CHROME: { bright_metal(&s, p); }
@@ -137,5 +154,5 @@ fn thing_paint(in: Thing) -> MovingPaint {
         default: {}
     }
     light_indoors(&s, in.light.x, in.light.y);
-    return paint(s, open, in.pixel.xy, in.before);
+    return paint(s, in.normal.w, in.pixel.xy, in.before);
 }

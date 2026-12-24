@@ -2,7 +2,7 @@
 
 use super::gpu::Gpu;
 use crate::body::Net;
-use crate::builder::Vertex;
+use crate::builder::{M, Vertex};
 use crate::kinds::Kind;
 use crate::{people, props};
 use std::ops::Range;
@@ -55,7 +55,9 @@ impl<'a> Entry<'a> {
 /// One of the meshes for a thing.
 struct Level {
     first: i32,
+    /// Everything but its clear glass. Leaves come last, and `leaves` are only these.
     solid: Range<u32>,
+    leaves: Range<u32>,
     clear: Range<u32>,
     /// Those that are waiting to be drawn.
     list: Vec<Instance>,
@@ -104,18 +106,23 @@ impl Stock {
         for entry in entries {
             let from = levels.len();
             for mesh in &entry.meshes {
-                let (solid, clear) = if let Some(t) = mesh.triangles {
+                let from_here = vertices.len();
+                vertices.extend(mesh.vertices);
+                let (solid, leaves, clear) = if let Some(t) = mesh.triangles {
                     let start = triangles.len() as u32;
                     // the last corner of a triangle says what is the same all over it, and the graphics card looks at the first
                     triangles.extend(t.chunks_exact(3).flat_map(|t| [t[2], t[0], t[1]]));
                     let end = triangles.len() as u32;
-                    (start..end, end..end)
+                    (start..end, end..end, end..end)
                 } else {
+                    let (faces, _) = vertices[from_here..][..mesh.clear].as_chunks_mut::<4>();
+                    let is_leaf = |f: &[Vertex; 4]| f[0].mat == M::Leaf as u8;
+                    faces.sort_by_key(is_leaf);
+                    let leaves = faces.partition_point(|f| !is_leaf(f)) as u32 * 6;
                     let (solid, end) = (mesh.clear as u32 / 4 * 6, mesh.vertices.len() as u32 / 4 * 6);
-                    (0..solid, solid..end)
+                    (0..solid, leaves..solid, solid..end)
                 };
-                levels.push(Level { first: vertices.len() as i32, solid, clear, list: Vec::new() });
-                vertices.extend(mesh.vertices);
+                levels.push(Level { first: from_here as i32, solid, leaves, clear, list: Vec::new() });
             }
             let Entry { reach, radius, shade, .. } = *entry;
             all.push(Model { levels: from..levels.len(), reach: reach.to_vec(), radius, shade });
@@ -166,15 +173,25 @@ impl Stock {
 
     /// Draws them. Their instances have to be bound already.
     pub fn draw(&self, pass: &mut RenderPass, batches: &[Batch]) {
-        self.draw_part(pass, batches, |l| &l.solid);
+        self.draw_part(pass, batches, |l| l.solid.clone());
+    }
+
+    /// Draws them without their leaves, which need another shader.
+    pub fn draw_hard(&self, pass: &mut RenderPass, batches: &[Batch]) {
+        self.draw_part(pass, batches, |l| l.solid.start..l.leaves.start);
+    }
+
+    /// Draws their leaves only.
+    pub fn draw_leaves(&self, pass: &mut RenderPass, batches: &[Batch]) {
+        self.draw_part(pass, batches, |l| l.leaves.clone());
     }
 
     /// Draws their clear glass only.
     pub fn draw_clear(&self, pass: &mut RenderPass, batches: &[Batch]) {
-        self.draw_part(pass, batches, |l| &l.clear);
+        self.draw_part(pass, batches, |l| l.clear.clone());
     }
 
-    fn draw_part(&self, pass: &mut RenderPass, batches: &[Batch], part: impl Fn(&Level) -> &Range<u32>) {
+    fn draw_part(&self, pass: &mut RenderPass, batches: &[Batch], part: impl Fn(&Level) -> Range<u32>) {
         if batches.is_empty() {
             return;
         }
@@ -184,7 +201,7 @@ impl Stock {
             let level = &self.levels[b.level];
             let indices = part(level);
             if !indices.is_empty() {
-                pass.draw_indexed(indices.clone(), level.first, b.instances.clone());
+                pass.draw_indexed(indices, level.first, b.instances.clone());
             }
         }
     }

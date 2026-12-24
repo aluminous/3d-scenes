@@ -4,6 +4,7 @@
 mod bake;
 mod frame;
 mod gpu;
+mod hidden;
 mod screen;
 mod shadows;
 mod solid;
@@ -11,6 +12,7 @@ mod things;
 mod view;
 
 pub use gpu::{Gpu, Timer};
+pub use solid::painter;
 pub use view::Camera;
 
 use crate::body::Net;
@@ -27,9 +29,10 @@ use crate::props;
 use crate::stretch::Key;
 use frame::{Frame, mat};
 use gpu::{Holds, depths, slot};
+use hidden::{Bounds, Hidden, MOST_STRETCHES, PIECE, Seen};
 use screen::{Context, Layouts, MOST_LAMPS, Screen, Sizes};
 use shadows::{HeightMap, Placed, ShadowMap};
-use solid::Solids;
+use solid::{PAINTERS, Solids};
 use std::ops::Range;
 use things::{Batch, Detail, Entry, Instance, Stock};
 use view::{FAR, NEAR, View, from_texture, to_card};
@@ -39,8 +42,8 @@ use wgpu::*;
 const VIEWS: usize = 6;
 const FROM_ABOVE: usize = 5;
 const VIEW_SLOT: u64 = 256;
-/// Stretches of city that can be there at a time.
-const MOST_STRETCHES: usize = 64;
+/// Bytes that belong to a stretch: see `solid::STRETCH`.
+const STRETCH_DATA: u64 = 20;
 const BIRDS: u32 = 46;
 /// The shaders' clock starts again after so many seconds, as they don't have many digits.
 const LAP: f64 = 28_800.;
@@ -64,8 +67,6 @@ pub struct Quality {
     pub ahead: i32,
     /// Shadow maps are drawn again after that many times as many frames.
     pub lazy: u32,
-    /// Finds out first which wall is in front. Not worth it on cards that sort this out themselves.
-    pub depth_first: bool,
 }
 
 impl Quality {
@@ -79,7 +80,6 @@ impl Quality {
         crowd: 1.,
         ahead: 15,
         lazy: 1,
-        depth_first: true,
     };
     /// For phones.
     pub const LOW: Self = Self {
@@ -92,24 +92,24 @@ impl Quality {
         crowd: 0.6,
         ahead: 11,
         lazy: 2,
-        depth_first: false,
     };
 }
-
-/// Faces of a stretch that are drawn or left out together.
-const PIECE: usize = 64;
 
 /// A stretch of the city that has arrived.
 struct Stretch {
     key: Key,
+    /// Its place among all stretches. It keeps that as long as it is there.
+    place: usize,
     /// Everything in it. Its vertices are on the graphics card and not here any more.
     chunk: Chunk,
     /// Where along the avenue it begins.
     z: f64,
     vertices: Buffer,
     count: u32,
-    /// The box around each piece of it.
-    pieces: Vec<[[f32; 3]; 2]>,
+    /// The corners of its solid faces, by the shader that paints them.
+    painted: [Range<u32>; PAINTERS],
+    /// The pieces of these, each with the box around it.
+    pieces: Vec<(Range<u32>, Bounds)>,
     /// How far it has appeared, 0 to 1.
     shown: f64,
 }
@@ -130,15 +130,14 @@ impl Stretch {
     /// The corners of its solid faces that can cast a shadow into a map.
     fn casters(&self, map: &Placed) -> Vec<Range<u32>> {
         let mut parts: Vec<Range<u32>> = Vec::new();
-        for (piece, corners) in self.pieces.iter().zip((0..self.chunk.solid).step_by(PIECE * 4)) {
-            if !map.reaches_box(piece.map(|p| place(p, self.z, Vec3::ZERO))) {
+        for (corners, bounds) in &self.pieces {
+            if !map.reaches_box(bounds.map(|p| place(p, self.z, Vec3::ZERO))) {
                 continue;
             }
-            let end = (corners + PIECE as u32 * 4).min(self.chunk.solid);
             match parts.last_mut() {
                 // a small gap costs less than another call
-                Some(last) if corners - last.end <= PIECE as u32 * 8 => last.end = end,
-                _ => parts.push(corners..end),
+                Some(last) if corners.start - last.end <= 512 => last.end = corners.end,
+                _ => parts.push(corners.clone()),
             }
         }
         parts
@@ -146,7 +145,7 @@ impl Stretch {
 }
 
 /// The box around some corners.
-fn box_around(corners: &[Vertex]) -> [[f32; 3]; 2] {
+fn box_around(corners: &[Vertex]) -> Bounds {
     let first = corners[0].pos;
     corners.iter().fold([first; 2], |[min, max], v| {
         [std::array::from_fn(|i| min[i].min(v.pos[i])), std::array::from_fn(|i| max[i].max(v.pos[i]))]
@@ -181,6 +180,7 @@ pub struct Renderer {
     view_group: BindGroup,
     surfaces: BindGroup,
     solids: Solids,
+    hidden: Hidden,
     screen: Screen,
     /// Corners of quads, for all meshes that are made of these.
     quads: Buffer,
@@ -271,6 +271,7 @@ impl Renderer {
         let layouts = Layouts { base: &base_layout, view: &view_layout };
         Self {
             solids: Solids::new(&gpu, &[&base_layout, &surfaces.layout, &view_layout]),
+            hidden: Hidden::new(&gpu, &base_layout),
             screen: Screen::new(&gpu, &layouts, format, quality.shadow, sizes(&gpu, size, 1., quality.pixels)),
             things: things_stock(&gpu, &quads),
             surfaces: surfaces.group,
@@ -279,7 +280,7 @@ impl Renderer {
             views,
             view_group,
             quads,
-            stretch_data: gpu.buffer("stretches", BufferUsages::VERTEX, MOST_STRETCHES as u64 * 20),
+            stretch_data: gpu.buffer("stretches", BufferUsages::VERTEX, MOST_STRETCHES as u64 * STRETCH_DATA),
             instances: gpu.buffer("instances", BufferUsages::VERTEX, 4096 * 80),
             stretches: Vec::new(),
             folk: None,
@@ -354,11 +355,23 @@ impl Renderer {
     }
 
     pub fn add(&mut self, key: Key, mut chunk: Chunk) {
+        let (faces, _) = chunk.verts[..chunk.solid as usize].as_chunks::<4>();
+        debug_assert!(faces.is_sorted_by_key(|f| painter(f[0].mat)), "only what comes from Key::build is in order");
+        let begins = |who| faces.partition_point(|f| painter(f[0].mat) < who) as u32 * 4;
+        let painted: [Range<u32>; PAINTERS] = std::array::from_fn(|who| begins(who)..begins(who + 1));
+        let pieces: Vec<_> = painted
+            .iter()
+            .flat_map(|all| all.clone().step_by(PIECE * 4).map(|from| from..all.end.min(from + PIECE as u32 * 4)))
+            .map(|corners| (corners.clone(), box_around(&chunk.verts[corners.start as usize..corners.end as usize])))
+            .collect();
         let vertices = self.gpu.filled("stretch", BufferUsages::VERTEX, &chunk.verts);
         let count = chunk.verts.len() as u32;
-        let pieces = chunk.verts.chunks(PIECE * 4).map(box_around).collect();
         chunk.verts = Vec::new();
-        self.stretches.push(Stretch { key, chunk, z: key.begins(), vertices, count, pieces, shown: 0. });
+        let free = |place: &usize| self.stretches.iter().all(|s| s.place != *place);
+        let place = (0..MOST_STRETCHES).find(free).expect("no more stretches than there is room for");
+        self.hidden.learn(&self.gpu, place, pieces.iter().map(|(_, bounds)| bounds));
+        let z = key.begins();
+        self.stretches.push(Stretch { key, place, chunk, z, vertices, count, painted, pieces, shown: 0. });
         self.heights = None;
     }
 
@@ -419,12 +432,18 @@ impl Renderer {
             views[1 + i][0] = map.placed.map_or(Default::default(), |p| mat(to_card(p.matrix(eye))));
         }
         views[FROM_ABOVE][0] = mat(to_card(heights.matrix(eye)));
+        let offset = |s: &Stretch| place([0.; 3], s.z, eye).as_vec3().to_array();
         let stretches: Vec<[f32; 5]> = self
             .stretches
             .iter()
-            .take(MOST_STRETCHES)
-            .map(|s| [-eye.x, -eye.y, s.z - eye.z, s.shown, wrap(s.z)].map(|v| v as f32))
+            .map(|s| {
+                let [x, y, z] = offset(s);
+                [x, y, z, s.shown as f32, wrap(s.z) as f32]
+            })
             .collect();
+        let candidates = plan.stretches.iter().map(|&i| &self.stretches[i as usize]);
+        let candidates = candidates.map(|s| Seen { place: s.place, offset: offset(s), painted: &s.painted });
+        self.hidden.prepare(&self.gpu, candidates, self.screen.depth());
         let frame = Frame {
             view: views[0][0],
             steady_view: mat(view.steady),
@@ -457,11 +476,14 @@ impl Renderer {
 
         // and the work itself
         let mut encoder = self.gpu.encoder("city");
+        let f = Context { gpu: &self.gpu, base: &self.base, odd: (number & 1) as usize };
         for map in &maps {
             self.draw_map(&mut encoder, map);
         }
+        self.hidden.list_known(&f, &mut encoder);
+        self.draw_first(&mut encoder, &plan);
+        self.hidden.list_seen(&f, &mut encoder);
         self.draw_solids(&mut encoder, shot, &plan);
-        let f = Context { gpu: &self.gpu, base: &self.base, odd: (number & 1) as usize };
         if number.is_multiple_of(3) || self.restart || shot.climate.lightning.flash > 0.02 {
             self.screen.sky(&f, &mut encoder);
         }
@@ -667,7 +689,9 @@ impl Renderer {
         pass.set_vertex_buffer(1, self.instances.slice(..));
         if !plan.things.is_empty() {
             pass.set_pipeline(&shadows.things);
-            self.things.draw(pass, &plan.things);
+            self.things.draw_hard(pass, &plan.things);
+            pass.set_pipeline(&shadows.leaves);
+            self.things.draw_leaves(pass, &plan.things);
         }
         if let Some(folk) = self.folk.as_ref().filter(|_| !plan.folk.is_empty()) {
             pass.set_pipeline(&shadows.folk);
@@ -675,21 +699,29 @@ impl Renderer {
         }
     }
 
+    /// The depth of what was seen before. Stretches that are still appearing have holes, so they cannot hide anything.
+    fn draw_first(&self, encoder: &mut CommandEncoder, plan: &Plan) {
+        let pass = &mut self.screen.first(&self.gpu, encoder);
+        self.bind(pass, 0);
+        pass.set_pipeline(&self.solids.city_first);
+        self.draw_listed(pass, plan, true, 0..PAINTERS);
+    }
+
     fn draw_solids(&self, encoder: &mut CommandEncoder, shot: &Shot, plan: &Plan) {
         let pass = &mut self.screen.solids(&self.gpu, encoder);
         self.bind(pass, 0);
-        if self.quality.depth_first {
-            pass.set_pipeline(&self.solids.city_first);
-            // those that are still appearing have holes
-            let whole = plan.stretches.iter().filter(|&&i| self.stretches[i as usize].shown >= 1.);
-            self.draw_stretches(pass, whole.map(|&i| self.solid_faces(i)));
+        for (who, pipeline) in self.solids.city.iter().enumerate() {
+            pass.set_pipeline(pipeline);
+            self.draw_listed(pass, plan, true, who..who + 1);
         }
-        pass.set_pipeline(&self.solids.city);
-        self.draw_stretches(pass, plan.stretches.iter().map(|&i| self.solid_faces(i)));
+        pass.set_pipeline(&self.solids.appearing);
+        self.draw_listed(pass, plan, false, 0..PAINTERS);
 
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_pipeline(&self.solids.things);
-        self.things.draw(pass, &plan.things);
+        self.things.draw_hard(pass, &plan.things);
+        pass.set_pipeline(&self.solids.leaves);
+        self.things.draw_leaves(pass, &plan.things);
         pass.set_pipeline(&self.solids.movers);
         self.things.draw(pass, &plan.movers);
         if let Some(folk) = &self.folk {
@@ -709,9 +741,20 @@ impl Renderer {
         pass.set_bind_group(2, &self.view_group, &[view as u32 * VIEW_SLOT as u32]);
     }
 
-    /// All of a stretch but its leaves and roof glass.
-    fn solid_faces(&self, i: u32) -> Part {
-        (i, 0..self.stretches[i as usize].chunk.solid)
+    /// Draws what is on the lists of what can be seen: stretches that are all there, or those that are still appearing.
+    fn draw_listed(&self, pass: &mut RenderPass, plan: &Plan, whole: bool, painters: Range<usize>) {
+        self.hidden.begin(pass);
+        for (number, &i) in plan.stretches.iter().enumerate() {
+            let stretch = &self.stretches[i as usize];
+            if (stretch.shown >= 1.) != whole {
+                continue;
+            }
+            pass.set_vertex_buffer(0, stretch.vertices.slice(..));
+            pass.set_vertex_buffer(1, self.stretch_data.slice(u64::from(i) * STRETCH_DATA..));
+            for who in painters.clone().filter(|who| !stretch.painted[*who].is_empty()) {
+                self.hidden.draw(pass, number, who);
+            }
+        }
     }
 
     fn draw_stretches(&self, pass: &mut RenderPass, parts: impl Iterator<Item = Part>) {

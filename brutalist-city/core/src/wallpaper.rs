@@ -59,7 +59,7 @@ fn effort(quality: u32) -> (Quality, f64) {
     match quality {
         0 => (Quality { pixels: 1.4e6, ..Quality::LOW }, 0.35e6),
         1 => (Quality { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..Quality::LOW }, 0.65e6),
-        _ => (Quality { depth_first: false, ..Quality::HIGH }, 1.2e6),
+        _ => (Quality::HIGH, 1.2e6),
     }
 }
 

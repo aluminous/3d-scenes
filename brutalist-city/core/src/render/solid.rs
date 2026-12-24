@@ -2,7 +2,7 @@
 //! of depth.
 
 use super::gpu::{BYTES, Gpu, LIGHT, Look, target, wgsl};
-use crate::builder::Vertex;
+use crate::builder::{M, Vertex};
 use crate::clips::Clip;
 use crate::gait;
 use crate::math::Vec3;
@@ -29,11 +29,35 @@ pub const INSTANCE: VertexBufferLayout = VertexBufferLayout {
     attributes: &vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4],
 };
 
+/// How many shaders share the city among them, each for some of its materials.
+pub const PAINTERS: usize = 4;
+
+/// Which of them paints a material. The faces of a stretch are in this order, see `Key::build`.
+pub fn painter(material: u8) -> usize {
+    const CONCRETE: [M; 5] = [M::Cast, M::Board, M::BoardH, M::Rib, M::Soffit];
+    const GROUND: [M; 6] = [M::Asphalt, M::Water, M::Soil, M::Pebble, M::Pave, M::Lawn];
+    let is_one_of = |some: &[M]| some.iter().any(|&m| m as u8 == material);
+    if is_one_of(&CONCRETE) {
+        0
+    } else if material == M::Glass as u8 {
+        1
+    } else if is_one_of(&GROUND) {
+        2
+    } else {
+        3
+    }
+}
+
 pub struct Solids {
-    pub city: RenderPipeline,
-    /// Depth only, in the same pass: then the heavy shader of the city runs about once per pixel.
+    /// One for each painter, for stretches that are all there.
+    pub city: [RenderPipeline; PAINTERS],
+    /// Stretches that are still appearing, whatever they are made of.
+    pub appearing: RenderPipeline,
+    /// Its depth only, so that the heavy shader of the city runs about once per pixel later.
     pub city_first: RenderPipeline,
+    /// Everything but their leaves.
     pub things: RenderPipeline,
+    pub leaves: RenderPipeline,
     /// The same for things that move: they also write down how far.
     pub movers: RenderPipeline,
     pub folk: RenderPipeline,
@@ -46,6 +70,7 @@ pub struct Solids {
 pub struct DepthOnly {
     pub city: RenderPipeline,
     pub things: RenderPipeline,
+    pub leaves: RenderPipeline,
     pub folk: RenderPipeline,
 }
 
@@ -59,7 +84,7 @@ impl Solids {
                 "fittings" "skyline" "window" "rooms" "city"
             ),
         );
-        let city_depth = gpu.module("city depth", wgsl!("common" "frame" "noise" "surface" "city_depth" "nothing"));
+        let city_depth = gpu.module("city depth", wgsl!("common" "frame" "noise" "surface" "city_depth"));
         let thing = gpu.module(
             "things",
             wgsl!(
@@ -80,7 +105,6 @@ impl Solids {
             write_mask: if t.format == TextureFormat::Rg16Float { ColorWrites::empty() } else { ColorWrites::ALL },
             ..t
         });
-        let none = pictures.clone().map(|t| ColorTargetState { write_mask: ColorWrites::empty(), ..t });
 
         let draw = |look: Look| gpu.pipeline(&Look { layouts, depth: Some(true), ..look });
         // the light's way is longer for the back of what casts a shadow, but nothing here is solid all through: draw both sides,
@@ -90,23 +114,27 @@ impl Solids {
         let depth = |label, module, vertex, fragment, buffers| {
             draw(Look { buffers, bias, ..Look::new(label, module, vertex, fragment) })
         };
+        let paint_city = |entry| {
+            let look = Look::new(entry, &city, "city_vertex", Some(entry));
+            draw(Look { buffers: stretch, targets: &still, cull: Some(Face::Back), ..look })
+        };
         Self {
-            city: draw(Look {
-                buffers: stretch,
-                targets: &still,
-                cull: Some(Face::Back),
-                ..Look::new("city", &city, "city_vertex", Some("city_paint"))
-            }),
+            city: ["paint_concrete", "paint_window", "paint_ground", "paint_fitting"].map(paint_city),
+            appearing: paint_city("city_paint"),
             city_first: draw(Look {
                 buffers: stretch,
-                targets: &none,
                 cull: Some(Face::Back),
-                ..Look::new("city first", &city_depth, "city_depth", Some("paint_nothing"))
+                ..Look::new("city first", &city_depth, "city_depth", None)
             }),
             things: draw(Look {
                 buffers: instance,
                 targets: &still,
                 ..Look::new("things", &thing, "thing_vertex", Some("thing_paint"))
+            }),
+            leaves: draw(Look {
+                buffers: instance,
+                targets: &still,
+                ..Look::new("leaves", &thing, "thing_vertex", Some("leaf_paint"))
             }),
             movers: draw(Look {
                 buffers: instance,
@@ -121,7 +149,8 @@ impl Solids {
             birds: draw(Look { targets: &still, ..Look::new("birds", &bird, "bird_wing", Some("paint_bird")) }),
             shadows: DepthOnly {
                 city: depth("shadow of the city", &city_depth, "city_depth", None, stretch),
-                things: depth("shadow of things", &thing, "thing_depth_vertex", Some("thing_depth_paint"), instance),
+                things: depth("shadow of things", &thing, "thing_depth_vertex", None, instance),
+                leaves: depth("shadow of leaves", &thing, "thing_depth_vertex", Some("thing_depth_paint"), instance),
                 folk: depth("shadow of folk", &folk, "folk_depth_vertex", None, instance),
             },
             heights: draw(Look { buffers: stretch, ..Look::new("heights", &city_depth, "city_depth", None) }),

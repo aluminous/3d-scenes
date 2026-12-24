@@ -4,6 +4,7 @@
 use crate::builder::Chunk;
 use crate::city;
 use crate::path::{L, chunk};
+use crate::render::painter;
 
 /// Which stretch it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,10 +30,13 @@ impl Key {
 
     /// This takes a while, so better do it out of the way.
     pub fn build(self) -> Chunk {
-        match self {
+        let mut chunk = match self {
             Key::Near(i) => city::build_chunk(i),
             Key::Far(i) => city::build_far(i),
-        }
+        };
+        let (faces, _) = chunk.verts[..chunk.solid as usize].as_chunks_mut::<4>();
+        faces.sort_by_key(|f| painter(f[0].mat));
+        chunk
     }
 }
 
