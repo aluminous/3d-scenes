@@ -47,6 +47,8 @@ WebGL and another for WebGPU. For that let both draw pictures with `FRAMES=5`, a
 The grounds, the shapes, and how everything moves in a few scripted scenes. Needs no browser. `QUALITY=low` or `high` in the
 environment of the first two chooses another quality than medium.
 
+The shapes are those of the original here, before they are made lighter for drawing. Their triangles are compared in any order.
+
 ## pictures.mjs, compare-pictures.py: does the port look the same?
 
     node tools/pictures.mjs webgl /tmp/original
@@ -54,6 +56,7 @@ environment of the first two chooses another quality than medium.
     python3 tools/compare-pictures.py /tmp/original /tmp/port /tmp/differences
 
 The 20 pictures listed in `pictures.txt`, or those whose names begin with what stands after the folder. With `FRAMES=5` in the
-environment the first two also tell how long a frame takes.
+environment the first two also tell how long a frame takes. The port leaves out the shoal of small fish in the deep, which the
+original does not have, unless `SHOAL=1` is set.
 
 `browser.mjs` holds what the scripts that open a page share.

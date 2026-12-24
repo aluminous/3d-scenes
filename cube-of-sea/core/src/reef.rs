@@ -354,20 +354,16 @@ async fn plan(ground: &Baked, few: bool) -> Vec<Stand> {
 }
 
 /// The meshes of all the corals and of the palms, and where the corals stand.
-async fn planted(ground: &Baked, quality: Quality, error: f64) -> (Model, Model, Vec<Stand>) {
+async fn planted(ground: &Baked, quality: Quality, exact: bool) -> (Model, Model, Vec<Stand>) {
     let mut list = plan(ground, quality == Quality::Low).await;
     // The nearest first, seen from the usual side: they save the work of drawing what they hide
     list.sort_by(|a, b| (b.x + b.z).total_cmp(&(a.x + a.z)));
-    let detail = |s: &Stand| (s.coral, s.detail(quality, error == 0.0));
+    let detail = |s: &Stand| (s.coral, s.detail(quality, exact));
     let mut models = HashMap::new();
     for s in &list {
         if let Entry::Vacant(e) = models.entry(detail(s)) {
             let (coral, (fine, tiny)) = *e.key();
-            let mut list = vec![];
-            for m in corals::models(coral, fine, tiny).await {
-                list.push(m.lighten(error / habit(coral).to).await);
-            }
-            e.insert(list);
+            e.insert(corals::models(coral, fine, tiny).await);
         }
     }
     let (mut garden, mut r) = (vec![], Rng(5));
@@ -548,7 +544,7 @@ impl Life for Reef {
 pub fn fill(ground: Rc<Baked>, quality: Quality, error: f64) -> Job<Box<dyn Life>> {
     Job::new(async move {
         let few = quality == Quality::Low;
-        let (garden, palms, corals) = planted(&ground, quality, error).await;
+        let (garden, palms, corals) = planted(&ground, quality, error == 0.0).await;
         let still = |model, gloss| Kind::new(model, Rig::Still, Skin::Coral, gloss);
         let [slim, disc, stout] = [fish::SLIM, fish::DISC, fish::STOUT].map(|body| Kind::new(fish::build(&body, if few { Fine::Plain } else { Fine::Rich }), Rig::Spine { lag: 3.4, sideways: true }, Skin::Fish, [0.8, 0.26, 0.10]));
         pause().await;

@@ -34,7 +34,7 @@ fn place(spot: vec3f, ago: f32) -> vec3f {
     let p = path(t);
     let way = normalize(path(t - 0.2) - p);
     let side = normalize(vec3f(-way.z, 0.0, way.x));
-    let a = 6.2832 * spot.z + 0.5 * t + now.phases.x;
+    let a = 6.2832 * spot.z + 0.5 * LONG * spot.x + now.phases.x - now.rates.x * ago; // the shoal also turns around its path
     let r = WIDE * sqrt(4.0 * spot.x * (1.0 - spot.x) * spot.y);
     return p + r * (cos(a) * side + 0.6 * sin(a) * cross(side, way));
 }
@@ -50,13 +50,14 @@ fn swim(@builtin(global_invocation_id) id: vec3u) {
     let i = f32(id.x);
     let dice = random(id.x); // for whatever tells them apart
     let spot = fract(i * vec3f(0.8191725, 0.6710436, 0.5497005) + 0.09 * dice); // spread evenly, but in no order that shows
-    let goal = place(spot, 0.0) + 0.11 * sin(vec3f(5.0, 3.0, 4.0) * now.phases.xyz + 6.2832 * dice);
-    let flow = 10.0 * (place(spot, -0.1) - place(spot, 0.0));
+    let here = place(spot, 0.0);
+    let flow = 10.0 * (place(spot, -0.1) - here);
+    let goal = here + 0.11 * sin(vec3f(5.0, 3.0, 4.0) * now.phases.xyz + 6.2832 * dice);
     let size = now.size * (0.8 + 0.4 * dice.x);
     let link = size / 3.0;
 
     let old = shoal[id.x];
-    if !(old.back.w > 0.0 && all(abs(old.nose.xyz) < vec3f(12.0))) { // a new one
+    if !(dot(old.back.xyz, old.back.xyz) > 0.5 && all(abs(old.nose.xyz) < vec3f(12.0))) { // a new one
         let way = normalize(flow);
         shoal[id.x] = Fish(vec4f(goal, 6.2832 * dice.y), vec4f(goal - way * link, 0.0), vec4f(goal - 2.0 * way * link, length(flow)), vec4f(goal - 3.0 * way * link, 8.0), vec4f(0.0, 1.0, 0.0, size));
         return;
@@ -75,20 +76,19 @@ fn swim(@builtin(global_invocation_id) id: vec3u) {
         fear = max(fear, near);
     }
     want += 6.0 * (clamp(p, vec3f(-4.75, now.floor, -4.75), vec3f(4.75, -0.6, 4.75)) - p);
-    let v = normalize(p - old.neck.xyz + vec3f(1e-6, 0.0, 0.0)) * old.hip.w;
+    let v = normalize(p - old.neck.xyz) * old.hip.w;
     let next = mix(v, want, 1.0 - exp(-now.span * (2.5 + 9.0 * fear)));
-    let speed = max(length(next), 0.01);
-    let way = next / speed;
+    let speed = length(next);
 
     // The rest of the body follows its nose, like a rope
     let nose = p + next * now.span;
-    let neck = nose + link * normalize(old.neck.xyz - nose);
+    let body = normalize(nose - old.neck.xyz);
+    let neck = nose - link * body;
     let hip = neck + link * normalize(old.hip.xyz - neck);
     let tail = hip + link * normalize(old.tail.xyz - hip);
     // It leans into its turns
-    let turn = (next - v) / max(now.span, 0.004);
-    let lean = vec3f(0.0, 1.0, 0.0) + 0.12 * turn;
-    let back = mix(old.back.xyz - way * dot(old.back.xyz, way), lean - way * dot(lean, way), 1.0 - exp(-6.0 * now.span));
+    let lean = vec3f(0.0, 1.0, 0.0) + 0.12 * (next - v) / max(now.span, 0.004);
+    let back = mix(old.back.xyz - body * dot(old.back.xyz, body), lean - body * dot(lean, body), 1.0 - exp(-6.0 * now.span));
     let stroke = old.nose.w + now.span * (9.0 + 25.0 * speed);
 
     shoal[id.x].nose = vec4f(nose, stroke - 6.2832 * floor(stroke / 6.2832));

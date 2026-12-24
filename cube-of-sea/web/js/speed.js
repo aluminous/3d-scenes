@@ -133,8 +133,8 @@ try {
       copy.textContent = 'Copied';
     } catch { copy.textContent = 'Copying is not allowed here'; }
   });
-  panel.dataset.done = '';
 } catch (e) {
   console.error(e);
   say(`This went wrong: ${e.message ?? e}`);
 }
+panel.dataset.done = '';

@@ -171,7 +171,7 @@ impl Things {
     }
 }
 
-/// A direction as a point of a square: an octahedron, folded flat. See unfolded() in things.wgsl.
+/// A direction as a point of a square: an octahedron, folded flat. See normal_of() in things.wgsl.
 fn folded(n: Vec3) -> [i16; 2] {
     let n = n / n.abs().element_sum();
     let n = if n.z < 0.0 { vec3(1.0 - n.y.abs(), 1.0 - n.x.abs(), 0.0) * n.signum() } else { n };

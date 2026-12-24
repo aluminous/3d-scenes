@@ -5,6 +5,8 @@
 //! that every corner remembers all the triangles that ever met there: their planes ("quadric error metrics", Garland and
 //! Heckbert), and how normal, paint and rig ran across them, as Hoppe added.
 
+use std::array::from_fn;
+
 use crate::math::V3;
 use crate::shape::Model;
 use crate::work::pause;
@@ -136,7 +138,7 @@ fn pass(corners: &[Corner], pasts: &mut [Past], faces: &mut Vec<[u32; 3]>, most:
         if busy[i as usize] || busy[to as usize] || around.clone().any(|[a, _]| busy[a as usize]) {
             continue;
         }
-        let shared = around.clone().filter(|[a, _]| fans.around(to, faces).any(|[b, _]| b == *a)).count();
+        let shared = around.clone().filter(|[a, _]| fans.around(to, faces).any(|[b, c]| b == *a || c == *a)).count();
         let turns = |[a, b]: [u32; 2]| {
             let [from, to, a, b] = [i, to, a, b].map(|k| corners[k as usize].place);
             let [before, after] = [from, to].map(|p| (a - p).cross(b - p));
@@ -167,12 +169,15 @@ impl Model {
             return m;
         }
         let corner = |i: usize| {
-            let [normal, paint, rig] = [m.normal[i].map(f64::from).to_vec(), m.paint[i].map(|v| f64::from(v) / 255.0).to_vec(), m.rig[i].map(f64::from).to_vec()];
-            let own: [f64; OWN] = [normal, paint, rig].concat().try_into().unwrap();
-            Corner { place: V3::from(m.position[i].map(f64::from)) / error, own: std::array::from_fn(|k| own[k] / SLIGHT[k]) }
+            let own = |k: usize| match k {
+                0..3 => f64::from(m.normal[i][k]),
+                3..7 => f64::from(m.paint[i][k - 3]) / 255.0,
+                _ => f64::from(m.rig[i][k - 7]),
+            };
+            Corner { place: V3::from(m.position[i].map(f64::from)) / error, own: from_fn(|k| own(k) / SLIGHT[k]) }
         };
         let corners: Vec<_> = (0..m.position.len()).map(corner).collect();
-        for list in [&mut m.index, &mut m.thin] {
+        for list in [&mut m.index, &mut m.thin].into_iter().filter(|list| !list.is_empty()) {
             let mut faces: Vec<[u32; 3]> = list.chunks_exact(3).map(|f| [f[0], f[1], f[2]]).collect();
             let mut pasts = vec![Past::NONE; corners.len()];
             for f in &faces {
@@ -180,6 +185,7 @@ impl Model {
                 past.triangle(f.map(|i| &corners[i as usize]));
                 f.iter().for_each(|i| pasts[*i as usize].add(&past));
             }
+            pause().await;
             for most in [0.05, 0.25, 1.0] {
                 while pass(&corners, &mut pasts, &mut faces, most) > faces.len() / 200 {
                     pause().await;

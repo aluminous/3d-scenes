@@ -74,6 +74,7 @@ struct Finish {
 #[derive(Clone)]
 struct Mesh {
     index: Buffer,
+    format: IndexFormat,
     count: u32,
 }
 
@@ -229,11 +230,13 @@ fn block(n: u32) -> Vec<u32> {
 
 impl Mesh {
     fn new(gpu: &Gpu, index: &[u32]) -> Self {
-        Mesh { index: gpu.filled(index, BufferUsages::INDEX), count: index.len() as u32 }
+        let count = index.len() as u32;
+        let (index, format) = gpu.indices(index);
+        Mesh { index, format, count }
     }
     fn draw(&self, pass: &mut RenderPass, pipeline: &RenderPipeline) {
         pass.set_pipeline(pipeline);
-        pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
+        pass.set_index_buffer(self.index.slice(..), self.format);
         pass.draw_indexed(0..self.count, 0, 0..1);
     }
 }
@@ -548,7 +551,7 @@ impl Renderer {
         lie
     }
 
-    /// Works out the surface as it is now, and moves the foam on.
+    /// Works out the surface as it is now, and moves the foam and the shoal on.
     fn stir(&mut self, to: &mut CommandEncoder, place: &Place, world: &mut World, span: f64) {
         let ahead = world.left;
         self.maps.waves.draw(&self.gpu, to, &place.group, &mut world.ocean, ahead);

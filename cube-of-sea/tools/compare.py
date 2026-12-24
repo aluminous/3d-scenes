@@ -18,7 +18,7 @@ for path in sorted(glob.glob(ours + '/*.f32')):
         continue
     b = np.fromfile(other, np.float32).reshape(-1, width).astype(float)
     if name.split('.')[0].endswith('-index'): # triangles: neither their order counts nor which corner comes first
-        a, b = (np.unique(np.sort(m, axis=1), axis=0) for m in (a, b))
+        a, b = (np.unique(np.take_along_axis(m, (m.argmin(axis=1)[:, None] + range(3)) % 3, axis=1), axis=0) for m in (a, b))
     n = min(len(a), len(b))
     size = '' if len(a) == len(b) else f'  SIZES {len(a)} {len(b)}'
     d = np.abs(a[:n] - b[:n])

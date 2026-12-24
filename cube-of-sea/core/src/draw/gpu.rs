@@ -70,7 +70,7 @@ pub struct Gpu {
     pub smoothly: Sampler,
     /// For shaders that work on a single picture.
     pub picture: BindGroupLayout,
-    halve: [(TextureFormat, RenderPipeline); 4],
+    halve: [(TextureFormat, RenderPipeline); 3],
     halve_two: RenderPipeline,
 }
 
@@ -78,9 +78,10 @@ impl Gpu {
     pub fn new(device: Device, queue: Queue, finish: &ShaderModule) -> Self {
         let picture = layout(&device, ShaderStages::VERTEX_FRAGMENT, &[SMOOTHLY, PICTURE]);
         let place = pipeline_layout(&device, &[&picture]);
-        let halve = [TextureFormat::R16Float, TextureFormat::Rg16Float, TextureFormat::Rgba16Float, TextureFormat::Rgba8Unorm]
+        let halve = [TextureFormat::R16Float, TextureFormat::Rgba16Float, TextureFormat::Rgba8Unorm]
             .map(|format| (format, pipeline(&device, Recipe { paint: Some("halve"), into: &[format], ..screen(&place, finish) })));
-        let halve_two = pipeline(&device, Recipe { paint: Some("halve_two"), into: &[TextureFormat::Rgba16Float, TextureFormat::Rg16Float], ..screen(&pipeline_layout(&device, &[&picture; 2]), finish) });
+        let two = [TextureFormat::Rgba16Float, TextureFormat::Rg16Float];
+        let halve_two = pipeline(&device, Recipe { paint: Some("halve_two"), into: &two, ..screen(&pipeline_layout(&device, &[&picture; 2]), finish) });
         let smoothly = device.create_sampler(&SamplerDescriptor { mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, mipmap_filter: MipmapFilterMode::Linear, ..Default::default() });
         Gpu { device, queue, smoothly, picture, halve, halve_two }
     }
@@ -119,12 +120,11 @@ impl Gpu {
 
     /// For triangles, in half the room if the corners are few enough.
     pub fn indices(&self, list: &[u32]) -> (Buffer, IndexFormat) {
-        if list.iter().any(|i| *i > 0xffff) {
-            return (self.filled(list, BufferUsages::INDEX), IndexFormat::Uint32);
+        let short: Result<Vec<_>, _> = list.iter().map(|i| u16::try_from(*i)).collect();
+        match short {
+            Ok(short) => (self.filled(&short, BufferUsages::INDEX), IndexFormat::Uint16),
+            Err(_) => (self.filled(list, BufferUsages::INDEX), IndexFormat::Uint32),
         }
-        let mut short: Vec<_> = list.iter().map(|i| *i as u16).collect();
-        short.resize(list.len().next_multiple_of(2), 0); // buffers come in whole words
-        (self.filled(&short, BufferUsages::INDEX), IndexFormat::Uint16)
     }
 
     /// A picture that comes from the processor. Its smaller copies still have to be made.
