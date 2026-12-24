@@ -234,14 +234,15 @@ impl<T> Drop for Moving<T> {
 impl Stage {
     /// Takes the large shapes out of the world: from here on only the graphics card needs them.
     pub fn new(gpu: &Gpu, world: &mut World) -> Self {
-        let mut shapes = Shapes::new();
         let [houses, ground] = [&mut world.city.b, &mut world.city.g].map(|b| std::mem::take(&mut b.chunks));
+        let (soft, cards) = world.land.take().map(|l| (l.soft, l.cards.chunks)).unwrap_or_default();
+        let squares = [&houses, &ground, &cards].into_iter().flatten().map(|(_, b)| b);
+        let mut shapes = Shapes::with_room(squares.chain([&soft]));
         let houses = houses.into_iter().filter_map(|(_, b)| shapes.block(&b, Order::OutsideIn)).collect();
         // what lies further up in the pile comes later in the list, also from square to square
         let ground = ground.into_iter().rev().filter_map(|(_, b)| shapes.block(&b, Order::TopDown)).collect();
         let water = shapes.block(&std::mem::take(&mut world.water), Order::Given);
         let horizon = world.horizon.take().and_then(|b| shapes.block(&b, Order::Given));
-        let (soft, cards) = world.land.take().map(|l| (l.soft, l.cards.chunks)).unwrap_or_default();
         let soft = shapes.block(&soft, Order::TopDown);
         let cards = cards.into_iter().filter_map(|(_, b)| shapes.block(&b, Order::OutsideIn)).collect();
 

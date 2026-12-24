@@ -1,5 +1,6 @@
 //! Shapes on their way to the graphics card: a few big buffers hold the corners of all of them.
 
+use std::cmp::Reverse;
 use std::f64::consts::TAU;
 use std::ops::Range;
 
@@ -153,12 +154,14 @@ impl Drop for Buffers {
     }
 }
 impl Shapes {
-    pub fn new() -> Self {
+    /// With room for these, so that the long lists need not be copied while they grow.
+    pub fn with_room<'a>(expected: impl Iterator<Item = &'a Buf> + Clone) -> Self {
+        let corners = expected.clone().map(|b| b.v.len()).sum();
         Self {
-            solid: Corners { places: vec![], rest: vec![] },
+            solid: Corners { places: Vec::with_capacity(corners), rest: Vec::with_capacity(corners) },
             trees: Corners { places: vec![], rest: vec![] },
             leaves: vec![],
-            indices: vec![],
+            indices: Vec::with_capacity(expected.map(|b| b.idx.len()).sum()),
         }
     }
     pub fn filled(&self, gpu: &Gpu) -> Buffers {
@@ -208,7 +211,7 @@ impl Shapes {
                 facets.iter_mut().for_each(|f| f.way = 0);
                 facets.reverse();
             }
-            Order::OutsideIn => outside_in(&mut facets),
+            Order::OutsideIn => facets = outside_in(&facets),
         }
         // corners in the order in which they are needed lie close together when they are read
         let mut numbers = vec![u32::MAX; b.v.len()];
@@ -223,21 +226,19 @@ impl Shapes {
         }
         let base = self.corners(used.iter().map(|i| &b.v[*i as usize]));
         let shape = self.list(facets.iter().flat_map(|f| f.corners), base);
-        let starts =
-            std::array::from_fn(|way| shape.indices.start + 3 * facets.partition_point(|f| f.way < way) as u32);
-        Some(Block { ball, base: shape.base, starts })
+        let start = |way| shape.indices.start + 3 * facets.partition_point(|f| f.way < way as u32) as u32;
+        Some(Block { ball, base: shape.base, starts: std::array::from_fn(start) })
     }
 }
 
 /// A triangle that is to be sorted.
+#[derive(Clone, Copy)]
 struct Facet {
     corners: [u32; 3],
     /// The way it faces: 0 if it is no wall, else a number from 1 to `WAYS`, going round.
-    way: usize,
+    way: u32,
     /// how far out its plane lies that way, seen from the middle
     out: f64,
-    /// a number for its plane
-    plane: u32,
 }
 impl Facet {
     fn new(b: &Buf, middle: P3, t: &[u32]) -> Self {
@@ -245,25 +246,29 @@ impl Facet {
         let [p, q, r] = corners.map(|i| b.v[i as usize].pos.map(f64::from));
         let n = normal(cross(sub(q, p), sub(r, p)));
         let wall = n[1].abs() <= LEAN && length(n) > 0.5;
-        let way = (n[2].atan2(n[0]) / TAU * WAYS as f64).floor().rem_euclid(WAYS as f64);
-        Self { corners, way: if wall { way as usize + 1 } else { 0 }, out: dot(n, sub(p, middle)), plane: 0 }
+        let way = || (n[2].atan2(n[0]) / TAU * WAYS as f64).floor() as i32;
+        let way = if wall { way().rem_euclid(WAYS as i32) as u32 + 1 } else { 0 };
+        Self { corners, way, out: dot(n, sub(p, middle)) }
     }
 }
-fn outside_in(facets: &mut [Facet]) {
-    let mut order: Vec<usize> = (0..facets.len()).collect();
-    let by = |a: &Facet, b: &Facet| a.way.cmp(&b.way).then(b.out.total_cmp(&a.out));
-    order.sort_by(|a, b| by(&facets[*a], &facets[*b]));
-    // planes that are the same but for rounding get the same number
-    let mut plane = 0;
-    for pair in order.windows(2) {
-        let (last, next) = (&facets[pair[0]], &facets[pair[1]]);
-        if last.way != next.way || last.out - next.out > 0.002 {
-            plane += 1;
-        }
-        facets[pair[1]].plane = plane;
+/// See `Order::OutsideIn`.
+fn outside_in(facets: &[Facet]) -> Vec<Facet> {
+    // The way, how far in, and the place in the list make one number: numbers are sorted much faster than triangles.
+    let key = |(i, f): (usize, &Facet)| {
+        // read as whole numbers, floats of one sign are in order of their size
+        let bits = f.out.to_bits();
+        let depth = if f.out.is_sign_negative() { bits } else { !bits ^ (1 << 63) };
+        u128::from(f.way) << 96 | u128::from(depth) << 32 | i as u128
+    };
+    let of = |key: &u128| facets[*key as u32 as usize];
+    let mut order: Vec<u128> = facets.iter().enumerate().map(key).collect();
+    order.sort_unstable();
+    // planes that are the same but for rounding count as one
+    let same_plane = |a: &u128, b: &u128| of(a).way == of(b).way && of(a).out - of(b).out <= 0.002;
+    for plane in order.chunk_by_mut(same_plane) {
+        plane.sort_unstable_by_key(|key| Reverse(*key as u32));
     }
-    facets.reverse();
-    facets.sort_by_key(|f| f.plane);
+    order.iter().map(of).collect()
 }
 
 #[cfg(test)]
@@ -288,7 +293,7 @@ mod tests {
                 b.idx.extend([n, n + 1, n + 2, n, n + 2, n + 3]);
             }
         }
-        let mut shapes = Shapes::new();
+        let mut shapes = Shapes::with_room([&b].into_iter());
         let block = shapes.block(&b, Order::OutsideIn).unwrap();
         let parts = |eye| {
             let mut all = vec![];
@@ -309,5 +314,14 @@ mod tests {
         let far = parts([9000.0, 10.0, 0.0]);
         let count: u32 = far.iter().map(|r| r.end - r.start).sum();
         assert!(count < b.idx.len() as u32 * 2 / 3, "{count} of {} are drawn from far away", b.idx.len());
+    }
+
+    /// Further out comes first. In the same plane the last one does.
+    #[test]
+    fn walls_are_sorted_from_the_outside_in() {
+        let wall = |(i, (way, out)): (u32, (u32, f64))| Facet { corners: [i; 3], way, out };
+        let walls = [(2, 1.0), (1, -3.0), (1, 5.0), (0, 0.0), (1, 5.001), (0, -0.0), (1, -2.0), (1, 5.004), (2, 7.0)];
+        let sorted = outside_in(&(0..).zip(walls).map(wall).collect::<Vec<_>>());
+        assert_eq!(sorted.iter().map(|f| f.corners[0]).collect::<Vec<_>>(), [5, 3, 7, 4, 2, 6, 1, 8, 0]);
     }
 }

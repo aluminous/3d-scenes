@@ -6,9 +6,9 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 
 ## How close it is
 
-- **Picture**: 41 pictures of all places, looks and lights at 1280 x 800, both versions with the same software driver. On average the port differs by 0.19 of 255, at most by 0.47. The gaps that remain: tree shadows seen from high above have simpler outlines, flecks in falling water lie a little differently, and some trees in the middle distance are finer than in the original. The improvements below came in after this comparison.
+- **Picture**: 41 pictures of all places, looks and lights at 1280 x 800, both versions with the same software driver. On average the port differs by 0.19 of 255, at most by 0.47. The gaps that remain: tree shadows seen from high above have simpler outlines, flecks in falling water lie a little differently, and some trees in the middle distance are finer than in the original. With the improvements below it differs by 0.07 to 0.53 by day and in the golden hour, and by 0.2 to 1.8 at night, when lights were added.
 - **Speed**: for ten views the port needs 64 % of the processor time of the original. Before the optimization it needed 94 %. The improvements below cost 1 % on top.
-- **Numbers**: the generators of both versions give the same city to the last digit, in all six places.
+- **Numbers**: the generators of both versions give the same cities, in all six places. What differs is the last digit of single numbers: one corner of two aeroplanes in the islands, one moving thing in the harbour.
 
 | Processor time for one frame, in ms | Original | Port |
 |---|---|---|
@@ -63,6 +63,7 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 - **Trees round churches stand along the map's axes**, so slanted churches have few. A repair changes the random draws and with them much of the canal city.
 - **Canals: front steps of houses reach into the pavement**, and people walk through them. The houses would have to change.
 - **The camera can enter the domes of city hall and stadium.** Their true heights would darken the walls around them; a second list for the camera alone is about 15 lines in each version.
+- **The wallpaper's picture stands still while another city is laid**, here for 0.6 to 1.5 seconds. Laying it on a second thread would hide that, but the generator shares its parts in a way that only works on one thread (`Rc`), so all of it would have to change.
 - **Both looks of the ground are always kept in memory.** Keeping one would save 15 to 70 MB on a phone, but a change of look would have to lay the ground again.
 - **Small things**: sharp right turns far out in the river city, a few bits of card at road edges, split towers whose canopies overlap by 1 m, wheels in the edge of a promenade, short steep slopes where streets branch off the shore road.
 
