@@ -23,6 +23,9 @@ build it.
 - Leaves and petals within reach have smooth outlines, and the bushes are in flower from close by too.
 - Clouds show more of their billows, and none of them float beside their cloud as loose balls.
 - Foam that runs over rocks breaks up instead of smearing into bands.
+- Seen from arm's length: whole leaves lie on the sand where faint outlines of them were, gulls and white petals stay
+  white with the light behind them, and no guy line of the tent ends in the fire.
+- The clock keeps its distance from the buttons at every window size.
 - Shadow maps beyond the nearest one take turns and hold only what the view can meet. No shade goes missing while
   walking, or while turning by up to 180 degrees a second at 15 frames a second.
 
@@ -47,6 +50,7 @@ Worth knowing, but each has a price or needs a real device to judge.
 | Draw the nearest things first | 6 % fewer pixels drawn only to be covered | Tried and counted: too little for the code it takes |
 | Keep marks in the sand in 16 bits | 7 MB | Needs packing by hand in two shaders |
 | Count time and frames in whole periods instead of since the start | Smooth motion after about ten hours, and soft noise after three days | Matters for a wallpaper, not for a page: do it with the port |
+| Rounder tops on the tallest clouds | A few of them rise to a point | Tried eleven ways: rounder in one place, a new spike in another |
 | Compile the engine while it downloads | A shorter start | The loading bar could no longer tell how far the download is |
 
 ## Blocked
