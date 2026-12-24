@@ -14,17 +14,20 @@ build it.
 - The scene: surf, foliage, sand, clouds, camp, fire, night, floating things, marks in the sand, six views, free walking.
 - The web page around it: controls for mouse, touch and keyboard, resolution that adapts to the device, messages where
   WebGPU is missing.
-- Code review by four reviewers who had not seen the code: water, renderer, generated geometry, sky and web shell. What
-  was clear-cut is fixed; the rest is under "Held off".
-
+- Code review by four reviewers who had not seen the code: water, renderer, generated geometry, sky and web shell. A
+  fifth one went over the changes that came out of it. What was clear-cut is fixed; the rest is under "Held off".
+- Faster: 12 to 43 % less time per frame than before the review in twelve views (high quality, software rendering), and
+  a third less on the processor. The page holds 36 to 54 MB in memory instead of 89 to 115.
 - Plants and props change their level of detail over half a second instead of from one frame to the next, and what is at
   the edge of its range fades in and out.
-- Leaves and petals within reach have smooth outlines.
-- Fewer triangles in the shadow maps, and a quarter of the memory for the pictures of leaves on the highest quality.
+- Leaves and petals within reach have smooth outlines, and the bushes are in flower from close by too.
+- No loose balls of cloud float beside the big clouds any more.
+- Shadow maps beyond the nearest one take turns and hold only what the view can meet. No shade goes missing while
+  walking, or while turning by up to 180 degrees a second at 15 frames a second.
 
 ## In progress
 
-- Memory, first frames and flicker in the browser once more.
+- Nothing.
 
 ## Next
 
@@ -38,12 +41,11 @@ Worth knowing, but each has a price or needs a real device to judge.
 |---|---|---|
 | Draw light and depth straight into the copy that the water looks through | One full-screen copy less a frame | Touches most of the renderer; only a phone can tell whether it pays |
 | Work out the sway of plants once per plant instead of once per corner | Cheaper shadows and plants | Much new code; vertex work is slow in software and may be nothing on a card |
-| Draw the second shadow map every other frame | Fewer triangles | Shadows of moving leaves would lag |
 | Leave out every other leaf in the shadow maps | Fewer triangles | Thinner shade: the look of the place depends on it |
 | Let palms and trees close by cast the shade of their simpler versions | A quarter fewer triangles in the shadow maps | Tried: palms paint broad stripes on themselves, and trees shade the sand more than their crowns explain |
 | Draw the nearest things first | 6 % fewer pixels drawn only to be covered | Tried and counted: too little for the code it takes |
 | Keep marks in the sand in 16 bits | 7 MB | Needs packing by hand in two shaders |
-| Count time in whole periods instead of seconds since the start | Smooth motion after about ten hours | Matters for a wallpaper, not for a page: do it with the port |
+| Count time and frames in whole periods instead of since the start | Smooth motion after about ten hours, and soft noise after three days | Matters for a wallpaper, not for a page: do it with the port |
 | Compile the engine while it downloads | A shorter start | The loading bar could no longer tell how far the download is |
 
 ## Blocked
