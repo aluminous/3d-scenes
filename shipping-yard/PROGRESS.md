@@ -10,18 +10,20 @@ State of 24 December 2026. The scene is finished, reviewed twice by fresh eyes, 
 ## Done
 
 - The yard, its page, sound, eight viewpoints, any hour, rain and wind, doors, walking and flying with mouse, keys or touch.
-- Two rounds of code review: about 110 findings, all clear-cut ones fixed. The rest is listed below with reasons.
+- Two rounds of code review: about 120 findings, all clear-cut ones fixed. The rest is listed below with reasons.
 - Optimized. Software drawing, first pushed version against now:
 
 | | before | now |
 |---|---|---|
-| One picture of the alley, best quality, 1280 × 720 | 1229 ms | 628 ms |
-| The same for phones, 640 × 360 | 698 ms | 275 ms |
-| Triangles in that view, best quality and phones | 2.03 and 0.96 million | 0.98 and 0.55 million |
-| Triangles drawn into the shadow maps each frame | 2.44 and 1.93 million | 0.48 and 0.30 million |
+| One picture of the alley, best quality, 1280 × 720 | 1459 ms | 736 ms |
+| The same for phones, 640 × 360 | 756 ms | 302 ms |
+| Triangles in that view, best quality and phones | 2.10 and 1.03 million | 1.01 and 0.55 million |
+| Triangles drawn into the shadow maps each frame | 2.44 and 1.93 million | 0.45 and 0.28 million |
 | Graphics memory, 1920 × 1080 and phone | 335 and 88 MB | 243 and 63 MB |
 | Program memory, 1920 × 1080 and phone | 157 and 53 MB | 94 and 36 MB |
 | Ready after, 1920 × 1080 and phone | 2.2 and 2.3 s | 2.1 and 1.4 s |
+
+- One redraw of the sky, due every 8 to 41 pictures, costs a third less than it did. A turned phone no longer needs 59 MB more for a moment.
 
 ## Next
 
@@ -36,6 +38,8 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 - When the clock jumps by hours, the light in the shade starts anew instead of blending over from the old hour.
 - Beyond the yard, light in the shade comes from the open sky.
 - Viewpoints on foot stand where a walker comes to rest, so nothing sinks or slides on arrival.
+- Boxes are entered and left only at the end with the doors, even where a slow frame would push a runner through a wall.
+- The code is formatted with `cargo fmt` and the settings of the folders next door. Two tables keep their long rows.
 
 ## Held off, with reasons
 
@@ -52,6 +56,9 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 - Trees split into parts that can be left out one by one: 8 to 27 % fewer triangles at best quality, but more draw calls and a good deal more code.
 - A smaller blur for the shade in corners: a little faster, but grainy.
 - A depth picture on the processor to find what is hidden: saves as many triangles as joining the boxes, but costs time in every frame.
+- Light that might tremble while the clock runs: it does by 0.15 to 0.3 %, too little to see.
+- Shadows that might be missing for a moment at the edge of the picture in a fast turn: none are.
+- The ground is drawn in patches, only those in view. That leaves out up to 37 % of the triangles on an upright phone, but makes no difference in software. Only a phone can tell what it brings.
 
 ## What the wallpaper calls
 

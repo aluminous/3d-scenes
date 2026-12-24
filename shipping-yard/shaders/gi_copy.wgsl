@@ -26,6 +26,7 @@ fn cs_copy(@builtin(global_invocation_id) id: vec3u) {
         let u = vec3u(q);
         let k = (u.x + dim.x * (u.y + dim.y * u.z)) * 4u;
         let f = probes[k + 3u].x / f32(x * x + y * y + z * z + 1);
+        if (f == 0.0) { continue; }
         r += probes[k] * f; g += probes[k + 1u] * f; b += probes[k + 2u] * f;
         w += f;
       } } }
