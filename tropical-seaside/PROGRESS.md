@@ -14,13 +14,17 @@ build it.
 - The scene: surf, foliage, sand, clouds, camp, fire, night, floating things, marks in the sand, six views, free walking.
 - The web page around it: controls for mouse, touch and keyboard, resolution that adapts to the device, messages where
   WebGPU is missing.
-
 - Code review by four reviewers who had not seen the code: water, renderer, generated geometry, sky and web shell. What
   was clear-cut is fixed; the rest is under "Held off".
 
+- Plants and props change their level of detail over half a second instead of from one frame to the next, and what is at
+  the edge of its range fades in and out.
+- Leaves and petals within reach have smooth outlines.
+- Fewer triangles in the shadow maps, and a quarter of the memory for the pictures of leaves on the highest quality.
+
 ## In progress
 
-- Measuring each pass and the start-up again after the review, then the same picture for less where that is cheap.
+- Memory, first frames and flicker in the browser once more.
 
 ## Next
 
@@ -36,6 +40,8 @@ Worth knowing, but each has a price or needs a real device to judge.
 | Work out the sway of plants once per plant instead of once per corner | Cheaper shadows and plants | Much new code; vertex work is slow in software and may be nothing on a card |
 | Draw the second shadow map every other frame | Fewer triangles | Shadows of moving leaves would lag |
 | Leave out every other leaf in the shadow maps | Fewer triangles | Thinner shade: the look of the place depends on it |
+| Let palms and trees close by cast the shade of their simpler versions | A quarter fewer triangles in the shadow maps | Tried: palms paint broad stripes on themselves, and trees shade the sand more than their crowns explain |
+| Draw the nearest things first | 6 % fewer pixels drawn only to be covered | Tried and counted: too little for the code it takes |
 | Keep marks in the sand in 16 bits | 7 MB | Needs packing by hand in two shaders |
 | Count time in whole periods instead of seconds since the start | Smooth motion after about ten hours | Matters for a wallpaper, not for a page: do it with the port |
 | Compile the engine while it downloads | A shorter start | The loading bar could no longer tell how far the download is |

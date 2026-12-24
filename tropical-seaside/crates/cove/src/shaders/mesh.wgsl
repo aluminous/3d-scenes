@@ -9,7 +9,7 @@ struct VIn {
 struct VOut {
   @builtin(position) clip: vec4f,
   @location(0) wpos: vec3f, @location(1) nrm: vec4f, @location(2) uv: vec2f,
-  @location(3) @interpolate(flat) mat: vec4f, // material, tint, through, seed
+  @location(3) @interpolate(flat) mat: vec4f, // material with the part to draw after the point, tint, through, seed
   @location(4) tint: vec3f, @location(5) prev: vec3f, @location(6) open: f32,
 };
 
@@ -58,7 +58,7 @@ fn tumble(v: VIn, it: Inst, t: f32) -> Placed {
 }
 
 fn place(v: VIn) -> Placed {
-  let it = insts[visible[v.ii]];
+  let it = insts[visible[v.ii] & 0xffffffu];
   let code = i32(it.tint.w); let how = code & 15;
   if (how == 1) { // carried by the water
     let b = bodies[code >> 4u];
@@ -87,7 +87,8 @@ fn place(v: VIn) -> Placed {
   o.uv = v.uv;
   let how = i32(q.inst.tint.w) & 15;
   // two is added to the seed of things that fly or float
-  o.mat = vec4f(round(v.a.x * 255.0), v.a.y, v.b.z, fract(q.inst.tint.w) + select(0.0, 2.0, how > 0));
+  let part = f32(visible[v.ii] >> 24u) / 256.0;
+  o.mat = vec4f(round(v.a.x * 255.0) + part, v.a.y, v.b.z, fract(q.inst.tint.w) + select(0.0, 2.0, how > 0));
   o.tint = q.inst.tint.rgb;
   o.prev = (F.vp_prev * vec4f(q.prev, 1.0)).xyw;
   let c = textureSampleLevel(t_cover, s_clamp, land_uv(q.p.xz), 0.0).b;
@@ -112,7 +113,7 @@ const WOODY = (1u << M_BARK) | (1u << M_DRIFT) | (1u << M_EMBER) | (1u << M_HUSK
 
 struct Mat { col: vec3f, n: vec3f, rough: f32, ao: f32, wet: f32, through: f32, cls: u32, glow: f32 };
 
-@fragment fn fs_solid(i: VOut) -> GOut {
+fn solid(i: VOut) -> GOut {
   let p = i.wpos;
   let n0 = normalize(i.nrm.xyz);
   let noise = textureSample(t_noise, s_rep, p.xz * 0.21 + p.y * 0.13);
@@ -237,6 +238,22 @@ struct Mat { col: vec3f, n: vec3f, rough: f32, ao: f32, wet: f32, through: f32, 
   return g;
 }
 
+// Two levels of detail that take turns share out the pixels between them, by the same grain: up to a half after the
+// point is how much has come, above that how much has gone.
+fn left_out(i: VOut) -> bool {
+  let part = fract(i.mat.x) * 2.0; let g = grain(i.clip.xy);
+  if (part < 1.0) { return part > 0.0 && g >= part; }
+  return g < part - 1.0;
+}
+
+// Skipping pixels keeps a card from sorting out hidden ones early, so only what is changing goes through the second one.
+@fragment fn fs_solid(i: VOut) -> GOut { return solid(i); }
+@fragment fn fs_solid_part(i: VOut) -> GOut {
+  let g = solid(i);
+  if (left_out(i)) { discard; }
+  return g;
+}
+
 fn leaf_tone(c: vec3f, i: VOut) -> vec3f {
   // each plant leans warm or cool, each spray a little lighter or darker
   let warm = mix(vec3f(0.84, 0.97, 1.02), vec3f(1.20, 1.04, 0.74), fract(i.mat.w * 7.13 + i.mat.y * 0.35));
@@ -256,7 +273,7 @@ fn leaf_tone(c: vec3f, i: VOut) -> vec3f {
   let n = normalize(normalize(i.nrm.xyz) + card * ((nm.xy * 2.0 - 1.0) * mix(0.8, 1.7, afar)));
   // keep coverage from thinning out in the distance, and let edges there dissolve rather than look cut out
   let mip = log2(max(duv, 1.0)); let soft = smoothstep(0.5, 3.0, mip);
-  if (t.a * (1.0 + mip * 0.16) < mix(0.36, 0.16, soft) + mix(0.26, 0.66, soft) * grain(i.clip.xy)) { discard; }
+  if (t.a * (1.0 + mip * 0.16) < mix(0.36, 0.16, soft) + mix(0.26, 0.66, soft) * grain(i.clip.xy) || left_out(i)) { discard; }
   let c = leaf_tone(t.rgb * t.rgb, i) * (1.0 + 0.32 * afar);
   // averaged leaves shine less than single ones
   let rough = mix(mix(0.62, 0.36, nm.a), 0.78, afar);
@@ -270,7 +287,7 @@ fn quilt(x: f32, turns: f32, rake: f32) -> vec2f {
   return vec2f(rake * sign(x) * s - 2.2 * m * exp(-m * m), -s) * smoothstep(1.0, 0.8, abs(x));
 }
 
-@fragment fn fs_blade(i: VOut, @builtin(front_facing) front: bool) -> GOut {
+fn blade(i: VOut, front: bool) -> GOut {
   let kind = i32(i.mat.x);
   let x = i.uv.x * 2.0 - 1.0; let y = i.uv.y;
   var c = vec3f(0.1, 0.2, 0.04); var rough = 0.5;
@@ -307,7 +324,7 @@ fn quilt(x: f32, turns: f32, rake: f32) -> vec2f {
       c *= 1.0 + 0.3 * smoothstep(0.2, 0.0, abs(x));
     }
     case M_PETAL: {
-      c = mix(vec3f(0.86, 0.80, 0.80), vec3f(0.95, 0.93, 0.90), y); rough = 0.6;
+      c = mix(vec3f(0.80, 0.56, 0.10), vec3f(0.94, 0.92, 0.89), smoothstep(0.10, 0.34, y)); rough = 0.6;
     }
     case M_GLORY: { // flowers of the beach morning glory
       c = mix(vec3f(0.40, 0.05, 0.22), vec3f(0.72, 0.22, 0.52), y); rough = 0.6;
@@ -350,5 +367,12 @@ fn quilt(x: f32, turns: f32, rake: f32) -> vec2f {
   n = bump(n, i.wpos, i.uv, rel * near * select(-1.0, 1.0, front));
   let g = gpack(c, i.nrm.w, n, rough, CLS_LEAF, i.mat.z, 0.0, 0.0, i.open, velocity_of(i.clip.xy, i.prev));
   if (i.mat.w >= 2.0) { return mark_flier(g); }
+  return g;
+}
+
+@fragment fn fs_blade(i: VOut, @builtin(front_facing) front: bool) -> GOut { return blade(i, front); }
+@fragment fn fs_blade_part(i: VOut, @builtin(front_facing) front: bool) -> GOut {
+  let g = blade(i, front);
+  if (left_out(i)) { discard; }
   return g;
 }

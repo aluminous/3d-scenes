@@ -50,7 +50,6 @@ pub struct Quality {
     pub cloud_volume: u32,
     pub shadow: u32,
     pub detail: u32,
-    pub leaf: u32,
     pub reach: f32,
     pub shafts: u32,
     pub water: WaterQuality,
@@ -71,7 +70,6 @@ impl Quality {
             cloud_volume: 64,
             shadow: 1024,
             detail: 512,
-            leaf: 512,
             reach: 0.62,
             shafts: 8,
             water: WaterQuality { sim: 256, fft: 128, caustic: 128 },
@@ -89,7 +87,6 @@ impl Quality {
             cloud_volume: 128,
             shadow: 1536,
             detail: 1024,
-            leaf: 512,
             reach: 0.85,
             shafts: 12,
             water: WaterQuality { sim: 384, fft: 256, caustic: 256 },
@@ -107,7 +104,6 @@ impl Quality {
             cloud_volume: 128,
             shadow: 2048,
             detail: 1024,
-            leaf: 1024,
             reach: 1.0,
             shafts: 16,
             water: WaterQuality { sim: 512, fft: 256, caustic: 256 },
@@ -125,7 +121,6 @@ impl Quality {
             cloud_volume: 64,
             shadow: 2048,
             detail: 512,
-            leaf: 512,
             reach: 1.0,
             shafts: 12,
             water: WaterQuality { sim: 512, fft: 128, caustic: 256 },
@@ -233,7 +228,7 @@ impl Engine {
 
         let water = Water::new(&g, &s, &mips, &terrain, q.water);
         tick(0.50, "Painting the leaves").await;
-        let leaf = leaves::build(&g, &mips, q.leaf);
+        let leaf = leaves::build(&g, &mips);
         let world = World::new(
             &g,
             &s,
@@ -439,7 +434,7 @@ impl Engine {
         let dt = dt.min(self.water.longest());
         self.time += dt as f64;
         self.fill_frame(dt);
-        self.world.cull(&self.g, &self.frame, &self.camera);
+        self.world.cull(&self.g, &self.frame, &self.camera, self.count);
         let mut enc = self.g.device.create_command_encoder(&Default::default());
         self.sky.update(&self.g, &self.s, &self.mips, &mut enc, &self.frame, self.settings.cloud);
         self.frame.sky = self.sky.blend();

@@ -290,14 +290,14 @@ impl Tree {
                     let up = (Vec3::Y * 0.8 + out * 0.5 + r.dir() * 0.4).normalize_or(Vec3::Y);
                     let len = l.leaf.len * r.range(0.65, 1.05);
                     let look = Look { tint: l.leaf.tint(&mut r, 0.3), ao: look.ao * 0.85, ..look };
-                    leaflet(m, p, dir, up, out, len, len * l.leaf.wide, l.leaf.shape, r.range(0.1, 0.5), l.leaf.fine, &look);
+                    leaflet(m, p, dir, up, out, len, len * l.leaf.wide, l.leaf.shape, r.range(0.1, 0.5), l.leaf.rows, &look);
                 }
             }
         }
     }
 
     /// Vines hanging below the crown: a thin stem with leaves on alternating sides.
-    pub fn vines(&self, m: &mut Mesh, seed: u64, count: usize, len: (f32, f32), limp: f32, fine: bool) {
+    pub fn vines(&self, m: &mut Mesh, seed: u64, count: usize, len: (f32, f32), limp: f32, rows: usize) {
         let mut r = Rng::new(seed);
         let twigs: Vec<_> = self.nodes.iter().filter(|n| n.r > 0.014 && n.r < 0.10 && n.p.y > self.height * 0.45).collect();
         for _ in 0..count.min(twigs.len()) {
@@ -324,7 +324,7 @@ impl Tree {
                 let tint = 0.25 + 0.55 * r.f() * (0.5 + 0.5 * t);
                 let dir = (ray * 0.75 - Vec3::Y * r.range(0.25, 0.9)).normalize();
                 let up = ray * 0.6 + Vec3::Y * 0.8 + r.dir() * 0.2;
-                leaflet(m, p + ray * 0.02, dir, up, out, len, len * 0.40, -0.35, 0.25, fine, &Look { tint, ..at(t) });
+                leaflet(m, p + ray * 0.02, dir, up, out, len, len * 0.40, -0.35, 0.25, rows, &Look { tint, ..at(t) });
             }
             let k = stem.len();
             m.tube(&stem, 3, vec2(1.0, 1.0), |i| Look { mat: mat::FERN, tint: 0.4, ..at(i as f32 / k as f32) }, |_, _, _| 1.0);
@@ -353,8 +353,8 @@ pub struct Leaves {
     pub wide: f32,
     /// Widest in the middle at 0, towards the tip at 1, near the stalk below 0.
     pub shape: f32,
-    /// More rows of triangles.
-    pub fine: bool,
+    /// Rows of triangles in a leaf: 1 makes a lozenge, 5 a smooth outline.
+    pub rows: usize,
     /// Share of leaves turning yellow and red.
     pub old: f32,
 }
@@ -393,7 +393,7 @@ fn whorl_of(m: &mut Mesh, r: &mut Rng, c: Vec3, axis: Vec3, out: Vec3, l: &Leave
             len * l.wide * r.range(0.9, 1.1),
             l.shape,
             mix(0.42, 0.08, t) * r.range(0.5, 1.3),
-            l.fine,
+            l.rows,
             &Look { tint, ..*look },
         );
     }
@@ -402,26 +402,28 @@ fn whorl_of(m: &mut Mesh, r: &mut Rng, c: Vec3, axis: Vec3, out: Vec3, l: &Leave
 /// One leaf of a tree: folded along its rib and arching over, its upper side towards `up`.
 /// `soft` is where the crown faces here; shading leans on it a little.
 #[allow(clippy::too_many_arguments)]
-fn leaflet(m: &mut Mesh, at: Vec3, dir: Vec3, up: Vec3, soft: Vec3, len: f32, half: f32, shape: f32, sag: f32, fine: bool, look: &Look) {
+fn leaflet(m: &mut Mesh, at: Vec3, dir: Vec3, up: Vec3, soft: Vec3, len: f32, half: f32, shape: f32, sag: f32, rows: usize, look: &Look) {
     let across = dir.cross(up).normalize_or(Vec3::X);
     let up = across.cross(dir);
-    let near =
-        [(0.30, if shape < 0.0 { 1.0 } else { mix(0.86, 0.58, shape) }), (0.70, if shape < 0.0 { 0.62 } else { mix(0.86, 1.0, shape) })];
-    let plain = [(if shape < 0.0 { 0.36 } else { mix(0.50, 0.64, shape) }, 1.0)];
-    let rows: &[(f32, f32)] = if fine { &near } else { &plain };
+    // half the width along the leaf, 1 where it is widest
+    let top = 0.46 + 0.22 * shape;
+    let wide = |t: f32| (t / top).powf(1.5 * top) * ((1.0 - t) / (1.0 - top)).powf(1.5 - 1.5 * top);
+    // the middle row lies there, and others crowd towards both ends
+    let row = |k: usize| (0.5 - 0.5 * (PI * k as f32 / (rows + 1) as f32).cos()).powf(-top.log2());
     let fall = (up * 0.35 + Vec3::Y * 0.65) * (sag * len);
     let spot = |t: f32| at + dir * (len * t) - fall * (t * t);
     let nrm = |t: f32| (up + dir * (1.6 * sag * (t - 0.25)) + soft * 0.30).normalize_or(up);
     let shade = |t: f32| Look { flutter: look.flutter * (0.25 + 0.75 * t), ao: look.ao * mix(0.70, 1.0, t.min(0.6) / 0.6), ..*look };
     let foot = m.push(at, nrm(0.0), vec2(0.5, 0.0), &shade(0.0));
     let mut was = [foot; 3];
-    for (k, &(t, w)) in rows.iter().enumerate() {
-        let (p, n, l) = (spot(t), nrm(t), shade(t));
+    for k in 1..=rows {
+        let t = row(k);
+        let (p, n, l, w) = (spot(t), nrm(t), shade(t), wide(t));
         let (side, rise) = (across * (half * w), n * (half * w * 0.34));
         let a = m.push(p - side + rise, (n + across * 0.45).normalize(), vec2(0.5 - 0.5 * w, t), &l);
         let b = m.push(p, n, vec2(0.5, t), &l);
         let c = m.push(p + side + rise, (n - across * 0.45).normalize(), vec2(0.5 + 0.5 * w, t), &l);
-        if k == 0 {
+        if k == 1 {
             m.tri(foot, c, b);
             m.tri(foot, b, a);
         } else {
@@ -734,16 +736,23 @@ pub fn bush(seed: u64, size: f32, shoots: usize, l: &Leaves, bloom: f32) -> Mesh
                 let t = face.cross(s);
                 let a0 = r.f() * TAU;
                 let half = l.len * r.range(0.16, 0.22);
-                let mid = m.push(q, face, vec2(0.5, 0.0), &Look { mat: mat::PETAL, ..look });
+                let look = Look { mat: mat::PETAL, ao: 1.0, ..look };
+                let mid = m.push(q, face, vec2(0.5, 0.0), &look);
+                // points round a petal: across, and from the middle outwards
+                let rim: &[_] = match l.rows {
+                    0..3 => &[(-0.40, 0.75), (0.0, 1.0), (0.40, 0.75)],
+                    _ => &[(-0.27, 0.40), (-0.43, 0.72), (-0.23, 0.98), (0.23, 0.98), (0.43, 0.72), (0.27, 0.40)],
+                };
                 for j in 0..5 {
-                    let at = |x: f32, k: f32| {
+                    let first = m.verts.len() as u32;
+                    for (i, (x, k)) in (first..).zip(rim) {
                         let a = a0 + (j as f32 + x) / 5.0 * TAU;
-                        q + (s * a.cos() + t * a.sin()) * (half * k) + face * (half * 0.25 * k)
-                    };
-                    let l = Look { mat: mat::PETAL, ao: 1.0, ..look };
-                    let e = [at(-0.40, 0.75), at(0.0, 1.0), at(0.40, 0.75)].map(|p| m.push(p, face, vec2(0.5, 1.0), &l));
-                    m.tri(mid, e[0], e[1]);
-                    m.tri(mid, e[1], e[2]);
+                        let p = q + (s * a.cos() + t * a.sin()) * (half * k) + face * (half * 0.25 * k);
+                        m.push(p, face, vec2(0.5, *k), &look);
+                        if i > first {
+                            m.tri(mid, i - 1, i);
+                        }
+                    }
                 }
             }
         }

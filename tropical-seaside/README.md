@@ -23,6 +23,8 @@ Then open <http://localhost:8080> in a browser with WebGPU. Pictures without a b
 cargo run --profile shot -p cove-shot -- --size 1600x1000 --quality high "beach.png:view=0,hour=17.6,warm=4,frames=24"
 ```
 
+With `--time` it also lists how long each pass and each step of the start took. Run it with nothing else going on.
+
 ## What is where
 
 | Path | What it holds |
@@ -36,12 +38,16 @@ In `crates/cove/src`, each Rust file has shaders of a similar name in `shaders/`
 | Files | Subject |
 |---|---|
 | `water.rs`, `swe.wgsl`, `surf.wgsl`, `sea.rs`, `fft.wgsl`, `caustics.wgsl`, `water.wgsl` | Shallow-water simulation of the surf, wind waves by FFT, foam, caustics, and how the water looks |
-| `floats.rs`, `floats.wgsl`, `spray*.wgsl` | Boat, coconuts and log floating on the simulated water; spray |
+| `floats.rs`, `floats.wgsl`, `spray*.wgsl`, `drop.wgsl` | Boat, coconuts and log floating on the simulated water; spray |
 | `sky.rs`, `atmosphere*.wgsl`, `clouds.wgsl` | Scattering in the air, clouds, and the light they give |
-| `flora.rs`, `leaves.rs`, `scene.rs` | Trees grown by space colonisation, palms, shrubs, ferns, grass; where everything stands |
-| `terrain.rs`, `terrain.wgsl`, `sand.wgsl`, `materials.rs` | Beach, rocks, ripples, footprints, wet sand |
+| `flora.rs`, `leaves.rs` | Trees grown by space colonisation, palms, shrubs, ferns, grass; pictures of leaves for plants further off |
+| `props.rs`, `mesh.rs` | Tent, driftwood, dinghy and what lies around the camp; the tools that build shapes |
+| `scene.rs` | Where everything stands |
+| `world.rs`, `world.wgsl`, `mesh.wgsl` | Choosing what to draw and in how much detail, shadow maps, surfaces of all solid things |
+| `terrain.rs`, `terrain.wgsl`, `sand.wgsl`, `materials.rs`, `detail.wgsl` | Beach, rocks, ripples, footprints, wet sand; textures for sand, rock, bark and cloth |
 | `lighting.wgsl`, `light.wgsl`, `ssao.wgsl`, `shafts.wgsl` | Sun with soft shadows, sky light, light through leaves, shafts of light |
 | `post.rs`, `taa.wgsl`, `bloom.wgsl`, `expose.wgsl`, `final.wgsl` | Building one sharp picture from several frames, glow, exposure, film curve |
+| `engine.rs`, `visitor.rs`, `camera.rs` | One frame from start to end, the quality settings; walking, looking and touching |
 
 Two environment variables help while working on shaders: `COVE_SHADERS=crates/cove/src/shaders` reads them from disk
 instead of from the binary, and `COVE_DUMP=some/folder` writes out each one as it is handed to the graphics card.

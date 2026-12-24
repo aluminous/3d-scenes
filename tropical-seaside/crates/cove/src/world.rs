@@ -52,10 +52,42 @@ struct Batch {
 
 struct Draw {
     kind: Kind,
+    /// Only some of its pixels are drawn, because another level of detail takes turns with it.
+    part: bool,
     idx: Range<u32>,
     base: i32,
     /// Where the copies to draw are listed.
     listed: Range<u32>,
+}
+
+/// Which level of detail a copy shows in the picture, which one it had before, and since when.
+#[derive(Clone, Copy)]
+struct Shown {
+    level: usize,
+    was: usize,
+    since: f32,
+}
+
+/// The level of what is too far away to be drawn.
+const GONE: usize = usize::MAX;
+
+impl Shown {
+    /// Seconds in which one level takes over from another, pixel by pixel.
+    const CHANGE: f32 = 0.5;
+
+    fn steady(level: usize) -> Self {
+        Self { level, was: level, since: f32::MIN }
+    }
+
+    /// The levels to draw now. The numbers tell the shader which pixels are left for each, 0 being all of them.
+    fn levels(&self, now: f32) -> [(usize, u32); 2] {
+        let t = (now - self.since) / Self::CHANGE;
+        if t >= 1.0 {
+            return [(self.level, 0), (GONE, 0)];
+        }
+        let t = (t * 128.0) as u32;
+        [(self.level, t.max(1)), (self.was, 128 + t)]
+    }
 }
 
 /// A view that needs to know what to draw: the picture itself or a shadow cascade.
@@ -64,10 +96,15 @@ struct Sight<'a> {
     /// Scales the distances at which things lose detail.
     reach: f32,
     wind: f32,
-    cascade: Option<usize>,
-    /// Nothing gets more detail than it has at this distance.
-    coarse: f32,
     seen: &'a dyn Fn(Vec3, f32) -> bool,
+    of: Of<'a>,
+}
+
+enum Of<'a> {
+    /// What each copy shows, the time, and whether the visitor has only just got here.
+    Picture { shown: &'a mut [Shown], now: f32, new: bool },
+    /// Nothing gets more detail than it has at the distance `coarse`.
+    Shadows { cascade: usize, coarse: f32 },
 }
 
 /// The bounding sphere of a placed copy, with a little room to spare.
@@ -180,35 +217,66 @@ impl Stage {
     /// The most that all views together can list.
     fn most_listed(&self) -> usize {
         let parts = |b: &Batch| b.levels.iter().map(|l| self.models[l.1].parts.len()).max().unwrap();
-        self.batches.iter().map(|b| (b.shadow + 1) * b.spheres.len() * parts(b)).sum()
+        // two levels at once in the picture
+        self.batches.iter().map(|b| (b.shadow + 2) * b.spheres.len() * parts(b)).sum()
     }
 
     /// Find what is in sight, each thing at the level of detail for its distance, and add the copies to `list`.
-    fn look(&self, v: &Sight, list: &mut Vec<u32>) -> Vec<Draw> {
+    fn look(&self, v: &mut Sight, list: &mut Vec<u32>) -> Vec<Draw> {
         // from here on the fold of a leaf is smaller than a pixel
         const FLAT_FROM: f32 = 9.0;
         let mut draws = vec![];
-        for b in self.batches.iter().filter(|b| v.cascade.is_none_or(|c| c < b.shadow)) {
-            let last = b.levels.last().unwrap();
+        for b in &self.batches {
+            if matches!(v.of, Of::Shadows { cascade, .. } if cascade >= b.shadow) {
+                continue;
+            }
+            let level = |d: f32| b.levels.iter().position(|l| d < l.2).unwrap_or(GONE);
             let slack = b.give * v.wind;
             let mut found: Vec<(Draw, Vec<u32>)> = vec![];
             for (i, &(c, r)) in (b.first..).zip(&b.spheres) {
-                let d = (c.distance(v.eye) - r * 0.6).max(0.0);
-                if d >= last.2 * v.reach || !(v.seen)(c, r + slack) {
-                    continue;
-                }
-                let d = d.max(v.coarse * v.reach);
-                let &(kind, model, _) = b.levels.iter().find(|l| d < l.2 * v.reach).unwrap_or(last);
-                let m = &self.models[model];
-                for p in &m.parts {
-                    let (c, r) = if m.parts.len() > 1 { sphere(p.center, p.radius, &self.insts[i]) } else { (c, r) };
-                    if m.parts.len() > 1 && !(v.seen)(c, r + slack) {
-                        continue;
+                let d = (c.distance(v.eye) - r * 0.6).max(0.0) / v.reach;
+                let want = level(d);
+                let levels = match &mut v.of {
+                    Of::Shadows { coarse, .. } => {
+                        if want == GONE || !(v.seen)(c, r + slack) {
+                            continue;
+                        }
+                        [(level(d.max(*coarse)).min(b.levels.len() - 1), 0), (GONE, 0)]
                     }
-                    let idx = if v.cascade.is_some() || c.distance(v.eye) - r > FLAT_FROM * v.reach { &p.flat } else { &p.idx };
-                    match found.iter_mut().find(|(d, _)| d.idx == *idx) {
-                        Some((_, who)) => who.push(i as u32),
-                        None => found.push((Draw { kind, idx: idx.clone(), base: m.base, listed: 0..0 }, vec![i as u32])),
+                    Of::Picture { shown, now, new } => {
+                        let s = &mut shown[i];
+                        if (want, s.level, s.was) == (GONE, GONE, GONE) {
+                            continue;
+                        }
+                        let seen = (v.seen)(c, r + slack);
+                        if *new || !seen {
+                            *s = Shown::steady(want);
+                        }
+                        if !seen {
+                            continue;
+                        }
+                        // a step back does not undo a change at once
+                        let want = if want > s.level { level(d * 0.97) } else { want };
+                        if want != s.level && *now - s.since >= Shown::CHANGE {
+                            *s = Shown { level: want, was: s.level, since: *now };
+                        }
+                        s.levels(*now)
+                    }
+                };
+                for (level, pixels) in levels.into_iter().filter(|l| l.0 != GONE) {
+                    let (kind, model, _) = b.levels[level];
+                    let m = &self.models[model];
+                    for p in &m.parts {
+                        let (c, r) = if m.parts.len() > 1 { sphere(p.center, p.radius, &self.insts[i]) } else { (c, r) };
+                        if m.parts.len() > 1 && !(v.seen)(c, r + slack) {
+                            continue;
+                        }
+                        let near = matches!(v.of, Of::Picture { .. }) && c.distance(v.eye) - r < FLAT_FROM * v.reach;
+                        let (idx, part, who) = (if near { &p.idx } else { &p.flat }, pixels > 0, i as u32 | pixels << 24);
+                        match found.iter_mut().find(|(d, _)| (d.part, &d.idx) == (part, idx)) {
+                            Some((_, list)) => list.push(who),
+                            None => found.push((Draw { kind, part, idx: idx.clone(), base: m.base, listed: 0..0 }, vec![who])),
+                        }
                     }
                 }
             }
@@ -253,6 +321,7 @@ pub struct World {
     idx: Buffer,
     visible: Buffer,
     stage: Stage,
+    shown: Vec<Shown>,
     list: Vec<u32>,
     main: Vec<Draw>,
     cast: [Vec<Draw>; CASCADES],
@@ -276,8 +345,10 @@ pub struct World {
     reach: f32,
     pub land: Tex,
     p_solid: RenderPipeline,
+    p_solid_part: RenderPipeline,
     p_leaf: RenderPipeline,
     p_blade: RenderPipeline,
+    p_blade_part: RenderPipeline,
     p_tile: RenderPipeline,
     s_solid: RenderPipeline,
     s_leaf: RenderPipeline,
@@ -446,8 +517,10 @@ impl World {
             })
         };
         let p_solid = main("solids", &mesh_mod, "fs_solid", &vb[..], Some(Face::Back));
+        let p_solid_part = main("parts of solids", &mesh_mod, "fs_solid_part", &vb[..], Some(Face::Back));
         let p_leaf = main("leaves", &mesh_mod, "fs_leaf", &vb[..], None);
         let p_blade = main("blades", &mesh_mod, "fs_blade", &vb[..], None);
+        let p_blade_part = main("parts of blades", &mesh_mod, "fs_blade_part", &vb[..], None);
         let p_tile = main("ground", &tile_mod, "fs", &tiles_vb[..], Some(Face::Back));
         let s_solid = cast("solid shadows", &mesh_mod, None, &vb[..], None);
         let s_leaf = cast("leaf shadows", &mesh_mod, Some("fs_shadow_leaf"), &vb[..], None);
@@ -458,6 +531,7 @@ impl World {
             verts,
             idx,
             visible,
+            shown: vec![Shown::steady(GONE); stage.insts.len()],
             stage,
             list: vec![],
             main: vec![],
@@ -480,8 +554,10 @@ impl World {
             reach: q.reach,
             land,
             p_solid,
+            p_solid_part,
             p_leaf,
             p_blade,
+            p_blade_part,
             p_tile,
             s_solid,
             s_leaf,
@@ -531,9 +607,9 @@ impl World {
     }
 
     /// Choose what every view draws this frame.
-    pub fn cull(&mut self, g: &Gfx, f: &Frame, cam: &Camera) {
+    pub fn cull(&mut self, g: &Gfx, f: &Frame, cam: &Camera, frame: u32) {
         // Far cascades are too coarse to show single leaves, so they get what is drawn at about these distances.
-        const COARSE: [f32; CASCADES] = [0.0, 8.0, 37.0, 76.0];
+        const COARSE: [f32; CASCADES] = [0.0, 12.0, 37.0, 76.0];
         self.list.clear();
         let planes = frustum(&f.vp_cur);
         let in_view = |c: Vec3, r: f32| planes.iter().all(|p| p.truncate().dot(c) + p.w > -r);
@@ -548,8 +624,9 @@ impl World {
             let o = LAND_MIN + vec2((k % TILES) as f32, (k / TILES) as f32) * TILE;
             [o.x, o.y, TILE, 0.0]
         };
-        let sight = Sight { eye: cam.pos, reach: self.reach, wind: f.wind.z, cascade: None, coarse: 0.0, seen: &in_view };
-        self.main = self.stage.look(&sight, &mut self.list);
+        let (eye, reach, wind, now) = (cam.pos, self.reach, f.wind.z, f.cam.w);
+        let mut picture = Sight { eye, reach, wind, seen: &in_view, of: Of::Picture { shown: &mut self.shown, now, new: frame < 2 } };
+        self.main = self.stage.look(&mut picture, &mut self.list);
         self.tile_draws = tile_lists(&self.tile_bounds, cam.pos, 0, &in_view, &mut tiles, &tile_at);
         for i in 0..CASCADES {
             self.cast[i].clear();
@@ -572,8 +649,8 @@ impl World {
                 let q = m * c.extend(1.0);
                 q.x.abs().max(q.y.abs()) < 1.0 + r * grow && (kept || shade_in_view(c, r) && !covered(c, r))
             };
-            let sight = Sight { cascade: Some(i), coarse: COARSE[i], seen: &seen, ..sight };
-            self.cast[i] = self.stage.look(&sight, &mut self.list);
+            let mut shadows = Sight { eye, reach, wind, seen: &seen, of: Of::Shadows { cascade: i, coarse: COARSE[i] } };
+            self.cast[i] = self.stage.look(&mut shadows, &mut self.list);
             // next to the eye the ground has to shade itself with just the shape that is drawn
             self.tile_cast[i] = tile_lists(&self.tile_bounds, cam.pos, (i > 0) as usize, &seen, &mut tiles, &tile_at);
             g.queue.write_buffer(&self.light_buf, 256 * i as u64, bytemuck::bytes_of(&m));
@@ -594,7 +671,7 @@ impl World {
             p.set_bind_group(0, &s.bind, &[]);
             p.set_bind_group(1, &self.binds[foam], &[]);
             p.set_bind_group(2, &self.light_bind, &[256 * i as u32]);
-            self.draw(&mut p, &self.cast[i], [&self.s_solid, &self.s_solid, &self.s_leaf]);
+            self.draw(&mut p, &self.cast[i], [[&self.s_solid; 2], [&self.s_solid; 2], [&self.s_leaf; 2]]);
             p.set_pipeline(&self.s_tile);
             self.tiles(&mut p, &self.tile_cast[i]);
         }
@@ -603,22 +680,25 @@ impl World {
     pub fn draw_main(&self, p: &mut RenderPass, s: &Shared, foam: usize) {
         p.set_bind_group(0, &s.bind, &[]);
         p.set_bind_group(1, &self.binds[foam], &[]);
-        self.draw(p, &self.main, [&self.p_solid, &self.p_blade, &self.p_leaf]);
+        self.draw(p, &self.main, [[&self.p_solid, &self.p_solid_part], [&self.p_blade, &self.p_blade_part], [&self.p_leaf; 2]]);
         p.set_pipeline(&self.p_tile);
         self.tiles(p, &self.tile_draws);
     }
 
-    fn draw(&self, p: &mut RenderPass, draws: &[Draw], pipes: [&RenderPipeline; 3]) {
+    /// `pipes` are for solids, blades and leaves: whole ones, and those of which only a part is drawn.
+    fn draw(&self, p: &mut RenderPass, draws: &[Draw], pipes: [[&RenderPipeline; 2]; 3]) {
         p.set_vertex_buffer(0, self.verts.slice(..));
         p.set_index_buffer(self.idx.slice(..), IndexFormat::Uint32);
-        for (kind, pipe) in [Kind::Solid, Kind::Blade, Kind::Leaf].into_iter().zip(pipes) {
-            let mut set = false;
-            for d in draws.iter().filter(|d| d.kind == kind) {
-                if !set {
-                    p.set_pipeline(pipe);
-                    set = true;
+        for (kind, pipes) in [Kind::Solid, Kind::Blade, Kind::Leaf].into_iter().zip(pipes) {
+            for (part, pipe) in [false, true].into_iter().zip(pipes) {
+                let mut set = false;
+                for d in draws.iter().filter(|d| (d.kind, d.part) == (kind, part)) {
+                    if !set {
+                        p.set_pipeline(pipe);
+                        set = true;
+                    }
+                    p.draw_indexed(d.idx.clone(), d.base, d.listed.clone());
                 }
-                p.draw_indexed(d.idx.clone(), d.base, d.listed.clone());
             }
         }
     }

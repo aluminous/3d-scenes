@@ -3,7 +3,7 @@
 struct Inst { pos: vec4f, rot: vec4f, tint: vec4f }; // position + scale, quaternion, colour + seed
 
 @group(1) @binding(0) var<storage, read> insts: array<Inst>;
-@group(1) @binding(1) var<storage, read> visible: array<u32>;
+@group(1) @binding(1) var<storage, read> visible: array<u32>; // which copy, and from bit 24 on, which part of its pixels
 @group(1) @binding(2) var t_mat: texture_2d_array<f32>;     // normal xy, height, tint
 @group(1) @binding(3) var t_leaf: texture_2d_array<f32>;    // colour (gamma 2), coverage
 @group(1) @binding(4) var t_leaf_n: texture_2d_array<f32>;  // normal xy, translucency, gloss

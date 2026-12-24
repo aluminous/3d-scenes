@@ -19,7 +19,7 @@ pub struct Plenty {
 }
 
 impl Plenty {
-    /// Whether leaves right in front of the visitor get more triangles.
+    /// Whether there is room for more triangles right in front of the visitor.
     fn fine(&self) -> bool {
         self.leaves > 0.8
     }
@@ -257,9 +257,9 @@ fn framing_trees(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
         tree.wood(&mut wood, 1.0, 0.0085, limp, 0.55);
         // every leaf by itself while the visitor is anywhere near
         let mut leaves = Mesh::default();
-        let leaf = Leaves { count: 7, len: 0.195, wide: 0.22, shape: 0.8, fine: plenty.fine(), old: 0.018 };
+        let leaf = Leaves { count: 7, len: 0.195, wide: 0.22, shape: 0.8, rows: if plenty.fine() { 2 } else { 1 }, old: 0.018 };
         tree.leafage(&mut leaves, 50 + k as u64, &Leafage { thick: 0.020, whorls: 7.0, along: 3.2, limp, leaf });
-        tree.vines(&mut leaves, 60 + k as u64, if k == 0 { 9 } else { 15 }, (0.6, 2.3), limp, leaf.fine);
+        tree.vines(&mut leaves, 60 + k as u64, if k == 0 { 9 } else { 15 }, (0.6, 2.3), limp, leaf.rows);
         // from afar: thicker twigs only, fewer and larger cards
         let (mut wood2, mut leaves2) = (Mesh::default(), Mesh::default());
         tree.wood(&mut wood2, 0.45, 0.035, limp, 0.4);
@@ -356,9 +356,9 @@ fn species(stage: &mut Stage, seed: u64, plenty: Plenty) -> Species {
     ][seed as usize % 6];
     let far = if broad { layer::CLUMP } else { layer::CLUMP_FINE };
     let (whorls, along, leaf) = if broad {
-        (5.2, 1.6, Leaves { count: 6, len: 0.235, wide: 0.23, shape: 0.8, fine: false, old: 0.012 })
+        (5.2, 1.6, Leaves { count: 6, len: 0.235, wide: 0.23, shape: 0.8, rows: 1, old: 0.012 })
     } else {
-        (6.5, 4.0, Leaves { count: 6, len: 0.185, wide: 0.24, shape: 0.1, fine: false, old: 0.010 })
+        (6.5, 4.0, Leaves { count: 6, len: 0.185, wide: 0.24, shape: 0.1, rows: 1, old: 0.010 })
     };
     let lush = 0.55 + 0.45 * plenty.leaves;
     let mid = Foliage {
@@ -502,7 +502,7 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
         .map(|(i, l)| [stage.mesh(&shrub(400 + i as u64, 1.5, l, 120, 0.50)), stage.mesh(&shrub(400 + i as u64, 1.5, l, 34, 0.95))])
         .collect();
     // the same bushes with every leaf modelled, for when the visitor stands beside them
-    let close = Leaves { count: 7, len: 0.125, wide: 0.22, shape: 0.85, fine: false, old: 0.012 };
+    let close = Leaves { count: 7, len: 0.125, wide: 0.22, shape: 0.85, rows: 1, old: 0.012 };
     let shoots = (330.0 * (0.4 + 0.6 * plenty.leaves)) as usize;
     let bushes: Vec<[usize; 2]> = [
         (close, 0.0),
@@ -514,9 +514,7 @@ fn undergrowth(terrain: &mut Terrain, stage: &mut Stage, plenty: Plenty) {
     .iter()
     .enumerate()
     .map(|(i, (l, bloom))| {
-        let mut of = |fine| stage.mesh(&bush(400 + i as u64, 1.5, shoots, &Leaves { fine, ..*l }, *bloom));
-        let plain = of(false);
-        [if plenty.fine() { of(true) } else { plain }, plain]
+        [if plenty.fine() { 5 } else { 2 }, 1].map(|rows| stage.mesh(&bush(400 + i as u64, 1.5, shoots, &Leaves { rows, ..*l }, *bloom)))
     })
     .collect();
     let ferns = [0, 1].map(|i| [stage.mesh(&fern(420 + i, 0.95, 15, 4)), stage.mesh(&fern(420 + i, 0.95, 9, 1))]);

@@ -291,10 +291,12 @@ fn clump(p: &mut Painter, tufts: usize, leaf: f32, wide: f32, shape: f32) {
     }
 }
 
+/// Texels along each side of a layer: about as many as a fern covers in the picture at arm's length.
+const SIZE: u32 = 512;
 const BINS: u32 = 16;
 
 /// The painted atlas: colour with coverage, normals with translucency and gloss.
-pub fn build(g: &Gfx, mips: &MipGen, n: u32) -> [Tex; 2] {
+pub fn build(g: &Gfx, mips: &MipGen) -> [Tex; 2] {
     let f8 = TextureFormat::Rgba8Unorm;
     // each tile is cut into cells that list the leaves touching them
     let mut all: Vec<Leaf> = vec![];
@@ -323,9 +325,9 @@ pub fn build(g: &Gfx, mips: &MipGen, n: u32) -> [Tex; 2] {
         at += c.len() as u32;
     }
     bins.extend(cells.iter().flatten());
-    let size = Extent3d { width: n, height: n, depth_or_array_layers: layer::COUNT };
+    let size = Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: layer::COUNT };
     // stop before neighbouring leaves blur into one another completely
-    let levels = n.ilog2() - 1;
+    let levels = SIZE.ilog2() - 1;
     let tex =
         ["leaf colour", "leaf normal"].map(|l| g.tex_full(l, size, levels, f8, STORE | TextureUsages::COPY_SRC, TextureDimension::D2));
     let l = g.layout(CS, &[B::Buf, B::Buf, B::OutArr(f8), B::OutArr(f8)]);
@@ -340,7 +342,7 @@ pub fn build(g: &Gfx, mips: &MipGen, n: u32) -> [Tex; 2] {
         let mut pass = compute_pass(enc, "leaves");
         pass.set_pipeline(&p);
         pass.set_bind_group(0, &b, &[]);
-        pass.dispatch_workgroups(n / 8, n / 8, layer::COUNT);
+        pass.dispatch_workgroups(SIZE / 8, SIZE / 8, layer::COUNT);
         for s in &steps {
             mips.run(&mut pass, f8, s);
         }
