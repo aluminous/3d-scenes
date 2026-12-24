@@ -1,7 +1,8 @@
 //! Procedural tropical plants. Every leaf is real geometry: no alpha cards.
 //!
-//! Each generator takes a detail level `q` (0 = close-up, 1 = mid, 2 = far).
-//! Lower detail uses fewer, wider leaves so the silhouette keeps its mass.
+//! Each generator takes a detail level `q` (0 = close-up, 1 = mid, 2 = low).
+//! Lower detail uses fewer, wider leaves so the silhouette keeps its mass. The
+//! level for far away is made from the last of these, see `FMesh::far`.
 pub mod broad;
 pub mod palm;
 pub mod tree;

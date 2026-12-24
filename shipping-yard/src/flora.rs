@@ -10,6 +10,8 @@ pub struct Species {
     pub name: &'static str,
     keep: f32,
     fade: f32,
+    /// Animals look the same at every detail level.
+    animal: bool,
     make: Box<dyn Fn(usize) -> FMesh>,
 }
 
@@ -58,13 +60,16 @@ pub struct Flora {
 }
 
 impl Flora {
-    /// Build a species at three detail levels; `light` leaves out the finest.
+    /// Build a species at four detail levels; `light` leaves out the finest.
     pub fn add(&mut self, bank: &mut Bank, s: &Species, light: bool) {
-        let id = if light {
-            bank.leaf(vec![(s.make)(1), (s.make)(2)], s.keep * 0.62, s.fade)
+        let lods = if s.animal {
+            vec![(s.make)(0)]
         } else {
-            bank.leaf((0..3).map(|q| (s.make)(q)).collect(), s.keep, s.fade)
+            let (mid, low) = ((s.make)(1).flat(), (s.make)(2).flat());
+            let far = low.far();
+            if light { vec![mid, low, far] } else { vec![(s.make)(0), mid, low, far] }
         };
+        let id = bank.leaf(lods, s.keep, s.fade);
         self.ids.entry(s.name).or_default().push(id);
     }
     pub fn pick(&self, name: &str, rng: &mut Rng) -> u32 {
@@ -100,7 +105,7 @@ pub fn tree_kinds() -> Vec<(&'static str, u64, Tree)> {
 pub fn species() -> Vec<Species> {
     let mut v: Vec<Species> = vec![];
     fn sp(v: &mut Vec<Species>, name: &'static str, keep: f32, fade: f32, make: impl Fn(usize) -> FMesh + 'static) {
-        v.push(Species { name, keep, fade, make: Box::new(make) });
+        v.push(Species { name, keep, fade, animal: false, make: Box::new(make) });
     }
     let leaf = |len: f32, width: f32, droop: f32, rows: usize, shape: Shape| Leaf { len, width, fold: 0.24, droop, twist: 0.0, rows, shape };
 
@@ -229,8 +234,33 @@ pub fn species() -> Vec<Species> {
     // visitors: a wing beat as a run of poses
     for k in 0..8 {
         let a = (k as f32 / 8.0 * std::f32::consts::TAU).sin();
-        sp(&mut v, "butterfly", 1.0, 0.004, move |_| butterfly(0.55 + 0.75 * a));
-        sp(&mut v, "bird", 1.0, 0.0008, move |_| bird(a));
+        v.push(Species { name: "butterfly", keep: 1.0, fade: 0.004, animal: true, make: Box::new(move |_| butterfly(0.55 + 0.75 * a)) });
+        v.push(Species { name: "bird", keep: 1.0, fade: 0.0008, animal: true, make: Box::new(move |_| bird(a)) });
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+
+    #[test]
+    fn the_far_level_is_cheap_and_shows_as_much_leaf() {
+        let (mut bank, mut flora) = (Bank::default(), Flora::default());
+        for s in species().iter().filter(|s| ["fern", "bush", "ivy_s", "reeds", "carpet"].contains(&s.name)) {
+            flora.add(&mut bank, s, false);
+            let d = bank.defs.last().unwrap();
+            let area = |k: usize| -> f32 {
+                let l = &d.lods[k];
+                let p = |i: u32| Vec3::from(bank.fv[(l.base + i as i32) as usize].pos);
+                let t = bank.fi[l.first as usize..(l.first + l.count) as usize].chunks(3);
+                t.map(|t| (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).length() * 0.5).sum()
+            };
+            let n: Vec<u32> = d.lods.iter().map(|l| l.count / 3).collect();
+            assert!(n[0] > n[1] && n[1] > n[2] && n[2] > n[3] * 2, "{}: {n:?} triangles", s.name);
+            let k = area(3) / area(2);
+            assert!((0.85..1.15).contains(&k), "{}: {k} times the leaf area", s.name);
+        }
+    }
 }

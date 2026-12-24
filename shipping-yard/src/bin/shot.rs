@@ -189,7 +189,7 @@ fn specimen_world(w: &mut World, names: &str, lod: f32) -> (glam::Vec3, glam::Ve
     let mut objs = vec![];
     for n in &want {
         for &id in fl.all(n) {
-            let lods = if lod == 9.0 { vec![0usize, 1, 2] } else { vec![lod.max(0.0) as usize] };
+            let lods = if lod == 9.0 { vec![0usize, 1, 2, 3] } else { vec![lod.max(0.0) as usize] };
             for q in lods {
                 let l = w.bank.defs[id as usize].lods[q];
                 let vs = &w.bank.fv[l.base as usize..];
@@ -212,7 +212,7 @@ fn specimen_world(w: &mut World, names: &str, lod: f32) -> (glam::Vec3, glam::Ve
     for (id, q, p, _) in objs {
         // pin the detail level by giving each its own mesh entry
         let d = &w.bank.defs[id as usize];
-        let one = MeshDef { kind: d.kind, lods: vec![d.lods[q]], c: d.c, r: d.r, tall: d.tall, keep: 1.0, fade: 0.0 };
+        let one = MeshDef { kind: d.kind, lods: vec![d.lods[q]], c: d.c, r: d.r, tall: d.tall, steps: [0.0; 3], fade: 0.0 };
         w.bank.defs.push(one);
         let mesh = w.bank.defs.len() as u32 - 1;
         w.place(mesh, &Affine3A::from_translation(p + vec3(-x * 0.5, lift, 0.0)), [p.x * 0.37 + 0.2, 0.15, 1.0, 1.0], [0.0; 4]);

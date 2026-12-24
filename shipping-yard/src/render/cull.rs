@@ -29,6 +29,18 @@ impl Eye {
             && v.dot(self.right).abs() < z * self.tx + r * (1.0 + self.tx * self.tx).sqrt()
             && v.dot(self.up).abs() < z * self.ty + r * (1.0 + self.ty * self.ty).sqrt()
     }
+    /// Could a ball moving from `c` along `path` come into view? May say yes too
+    /// often, never no wrongly: it must stay outside one and the same plane.
+    fn meets(&self, c: Vec3, r: f32, path: Vec3) -> bool {
+        let at = |p: Vec3| {
+            let v = p - self.pos;
+            let (x, y, z) = (v.dot(self.right), v.dot(self.up), v.dot(self.fwd));
+            [-z, x - z * self.tx, -x - z * self.tx, y - z * self.ty, -y - z * self.ty]
+        };
+        let (kx, ky) = ((1.0 + self.tx * self.tx).sqrt(), (1.0 + self.ty * self.ty).sqrt());
+        let (a, b) = (at(c), at(c + path));
+        [1.0, kx, kx, ky, ky].iter().enumerate().all(|(i, k)| a[i].min(b[i]) < r * k)
+    }
 }
 
 /// Sun-aligned box of one shadow cascade.
@@ -49,11 +61,20 @@ impl Slab {
     }
 }
 
+/// What one shadow map needs to know to choose its casters.
+pub struct Sun<'a> {
+    pub slab: &'a Slab,
+    /// Detail multiplier; 0 = always the coarsest level.
+    pub detail: f32,
+    /// The smallest radius and height worth a shadow.
+    pub least: (f32, f32),
+    /// Leave out what cannot throw its shadow into view.
+    pub in_view: bool,
+}
+
 pub enum View<'a> {
-    Eye(&'a Eye, &'a Blind),
-    /// Cascade box, viewer position, detail multiplier (0 = always coarsest),
-    /// and the smallest radius and height worth a shadow.
-    Sun(&'a Slab, Vec3, f32, (f32, f32)),
+    Eye(&'a Blind),
+    Sun(Sun<'a>),
 }
 
 /// Volumes hidden behind the nearest big boxes.
@@ -119,16 +140,18 @@ fn hull(eye: Vec3, b: &Obb) -> Vec<(Vec3, f32)> {
     out
 }
 
+const LEVELS: usize = 4;
+
 #[derive(Default)]
 pub struct Sorter {
     buckets: Vec<Vec<(f32, u32)>>,
 }
 
 impl Sorter {
-    /// Bucket visible objects by mesh and detail level, nearest first, and
-    /// append their instance ids. `detail` scales with quality and zoom.
-    pub fn gather(&mut self, objs: &[Obj], defs: &[MeshDef], view: View, detail: f32, ids: &mut Vec<u32>, out: &mut Vec<Batch>) {
-        self.buckets.resize_with(defs.len() * 3, Vec::new);
+    /// Bucket visible objects by mesh and detail level and append their instance
+    /// ids; the viewer's own come nearest first. `detail` scales with quality and zoom.
+    pub fn gather(&mut self, objs: &[Obj], defs: &[MeshDef], eye: &Eye, view: View, detail: f32, ids: &mut Vec<u32>, out: &mut Vec<Batch>) {
+        self.buckets.resize_with(defs.len() * LEVELS, Vec::new);
         for b in &mut self.buckets {
             b.clear();
         }
@@ -136,38 +159,43 @@ impl Sorter {
             if !o.show || o.mesh == u32::MAX {
                 continue;
             }
-            let (eye, k) = match &view {
-                View::Eye(e, blind) => {
-                    if !e.sees(o.c, o.r) || blind.hides(o.c, o.r) {
+            let d = &defs[o.mesh as usize];
+            let k = match &view {
+                View::Eye(blind) => {
+                    if !eye.sees(o.c, o.r) || blind.hides(o.c, o.r) {
                         continue;
                     }
-                    (e.pos, 1.0)
+                    1.0
                 }
-                View::Sun(s, eye, k, (least, low)) => {
-                    let d = &defs[o.mesh as usize];
-                    if !o.cast || o.r < *least || d.tall * o.r < low * d.r || !s.sees(o.c, o.r) {
+                View::Sun(s) => {
+                    if !o.cast || o.r < s.least.0 || d.tall * o.r < s.least.1 * d.r || !s.slab.sees(o.c, o.r) {
                         continue;
                     }
-                    (*eye, *k)
+                    // follow the shadow down to the ground
+                    let path = s.slab.away * ((o.c.y + o.r + 0.5) / (-s.slab.away.y).max(0.02));
+                    if s.in_view && !eye.meets(o.c, o.r + 0.3, path) {
+                        continue;
+                    }
+                    s.detail
                 }
             };
-            let d = &defs[o.mesh as usize];
-            let dist = ((o.c - eye).length() - o.r * 0.6).max(0.05);
+            let dist = ((o.c - eye.pos).length() - o.r * 0.6).max(0.05);
             let jit = 0.88 + 0.24 * ((o.inst.wrapping_mul(2654435761) >> 16) as f32 / 65535.0);
             let app = o.r / dist * detail;
             if app < d.fade * jit {
                 continue;
             }
-            let s = app * d.keep * k * jit;
-            let lod = if s > 0.50 { 0 } else if s > 0.155 { 1 } else { 2 };
-            self.buckets[o.mesh as usize * 3 + lod.min(d.lods.len() - 1)].push((dist, o.inst));
+            let lod = d.steps.iter().filter(|s| app * k * jit <= **s).count();
+            self.buckets[o.mesh as usize * LEVELS + lod.min(d.lods.len() - 1)].push((dist, o.inst));
         }
         for (k, b) in self.buckets.iter_mut().enumerate() {
             if b.is_empty() {
                 continue;
             }
-            b.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-            out.push(Batch { kind: defs[k / 3].kind, mesh: (k / 3) as u32, lod: (k % 3) as u8, first: ids.len() as u32, count: b.len() as u32 });
+            if matches!(view, View::Eye(_)) {
+                b.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            }
+            out.push(Batch { kind: defs[k / LEVELS].kind, mesh: (k / LEVELS) as u32, lod: (k % LEVELS) as u8, first: ids.len() as u32, count: b.len() as u32 });
             ids.extend(b.iter().map(|x| x.1));
         }
     }

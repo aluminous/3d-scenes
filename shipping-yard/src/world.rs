@@ -24,11 +24,14 @@ pub struct MeshDef {
     pub r: f32,
     /// Height of the mesh; low things are left out of the distant shadow maps.
     pub tall: f32,
-    /// Scales the distance at which lower detail kicks in.
-    pub keep: f32,
+    /// Apparent sizes (radius over distance) at which the next detail level takes over.
+    pub steps: [f32; 3],
     /// Apparent size (radius over distance) below which it is not drawn.
     pub fade: f32,
 }
+
+/// Apparent size of a blade (its size over distance) that no longer needs its shape.
+const GRAIN: f32 = 0.004;
 
 #[derive(Default)]
 pub struct Bank {
@@ -56,9 +59,11 @@ impl Bank {
             self.hi.extend_from_slice(&m.i);
         }
         let tall = height(lods[0].v.iter().map(|v| v.pos[1]));
-        self.defs.push(MeshDef { kind: Kind::Hard, lods: out, c, r, tall, keep: 1.0, fade: 0.0 });
+        self.defs.push(MeshDef { kind: Kind::Hard, lods: out, c, r, tall, steps: [0.50, 0.155, 0.0], fade: 0.0 });
         self.defs.len() as u32 - 1
     }
+    /// All four detail levels of a plant, or three from the second finest on; other
+    /// things have one. `keep` scales how large it must look to keep its detail.
     pub fn leaf(&mut self, lods: Vec<FMesh>, keep: f32, fade: f32) -> u32 {
         let (c, r) = bounds(lods[0].v.iter().map(|v| v.pos));
         let mut out = vec![];
@@ -68,7 +73,14 @@ impl Bank {
             self.fi.extend_from_slice(&m.i);
         }
         let tall = height(lods[0].v.iter().map(|v| v.pos[1]));
-        self.defs.push(MeshDef { kind: Kind::Leaf, lods: out, c, r, tall, keep, fade });
+        // the last level may take over once a blade is a speck
+        let far = lods.iter().rev().nth(1).and_then(FMesh::grain).map_or(0.0, |g| GRAIN * r / g);
+        let steps = match lods.len() {
+            4 => [0.50 / keep, 0.155 / keep, far],
+            3 => [0.81 / keep, far * 0.62, 0.0],
+            _ => [0.0; 3],
+        };
+        self.defs.push(MeshDef { kind: Kind::Leaf, lods: out, c, r, tall, steps, fade });
         self.defs.len() as u32 - 1
     }
 }

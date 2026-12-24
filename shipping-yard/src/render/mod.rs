@@ -8,7 +8,7 @@ use crate::mesh::{FVert, HVert};
 use crate::world::{GVert, Inst, Kind, WATER_Y, World, YARD};
 use crate::{grow, noisetex, text};
 use bytemuck::{Pod, Zeroable};
-use cull::{Batch, Blind, Eye, Slab, Sorter, View};
+use cull::{Batch, Blind, Eye, Slab, Sorter, Sun, View};
 use glam::{Mat4, Vec3, Vec4, uvec3, vec3, vec4};
 use gpu::{Gpu, K, Tex, assemble};
 use wgpu::*;
@@ -669,12 +669,18 @@ impl Renderer {
         let mut ids = Vec::with_capacity(world.objs.len() * 2);
         let mut lists: [Vec<Batch>; 4] = Default::default();
         let defs = &world.bank.defs;
-        self.sorter.gather(&world.objs, defs, View::Eye(&eye, &blind), detail, &mut ids, &mut lists[3]);
+        self.sorter.gather(&world.objs, defs, &eye, View::Eye(&blind), detail, &mut ids, &mut lists[3]);
+        // room for the view to turn until the second map is drawn again
+        let wide = Eye { tx: eye.tx + 0.12, ty: eye.ty + 0.12, ..eye };
         for i in 0..3 {
             if draw_cascade[i] {
-                let k = [0.62, 0.34, 0.0][i];
-                let least = [(0.05, 0.0), (0.16, 0.16), (0.62, 0.85)][i];
-                self.sorter.gather(&world.objs, defs, View::Sun(&self.slabs[i], f.pos, k, least), detail, &mut ids, &mut lists[i]);
+                let sun = Sun {
+                    slab: &self.slabs[i],
+                    detail: [0.62, 0.34, 0.0][i],
+                    least: [(0.05, 0.0), (0.16, 0.16), (0.62, 0.85)][i],
+                    in_view: i < 2, // the light probes look all around the far one
+                };
+                self.sorter.gather(&world.objs, defs, &wide, View::Sun(sun), detail, &mut ids, &mut lists[i]);
             }
         }
         let need = ids.len() as u64 * 4;

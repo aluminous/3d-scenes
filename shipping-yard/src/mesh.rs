@@ -45,6 +45,15 @@ pub struct HMesh {
 pub struct FMesh {
     pub v: Vec<FVert>,
     pub i: Vec<u32>,
+    /// The leaf blades among all this, in the order they were made.
+    blades: Vec<Blade>,
+}
+
+/// First vertex and index of one blade, and those that follow it.
+#[derive(Clone, Copy)]
+struct Blade {
+    v: [usize; 2],
+    i: [usize; 2],
 }
 
 /// Bounding sphere of a set of points.
@@ -311,6 +320,7 @@ impl FMesh {
         tint: Tint,
         soft: Option<(Vec3, f32)>,
     ) {
+        let start = (self.v.len(), self.i.len());
         let mut d = dir.normalize_or(Vec3::X);
         let mut side = d.cross(up).normalize_or(perp(d));
         let rows = l.rows.max(1);
@@ -379,6 +389,12 @@ impl FMesh {
                 }
             }
         }
+        self.blade(start);
+    }
+
+    /// Note that everything since `start` is one blade.
+    fn blade(&mut self, start: (usize, usize)) {
+        self.blades.push(Blade { v: [start.0, self.v.len()], i: [start.1, self.i.len()] });
     }
 
     /// Tapered stem or trunk along a polyline with per-point wind.
@@ -459,10 +475,133 @@ impl FMesh {
             None => n,
         };
         let wm = Wind { flutter: (w0.flutter + w1.flutter) * 0.5, ..w1 };
+        let start = (self.v.len(), self.i.len());
         let b = self.push(base, sn(nrm), [0.5, 0.0], w0, t);
         self.push(mid - off + lift, sn(nrm * cf + side * sf), [0.0, 0.42], wm, t);
-        self.push(base + d * len - nrm * (len * 0.12), sn(nrm), [0.5, 1.0], w1, t);
         self.push(mid + off + lift, sn(nrm * cf - side * sf), [1.0, 0.42], wm, t);
-        self.i.extend([b + 1, b, b + 2, b, b + 3, b + 2]);
+        self.push(base + d * len - nrm * (len * 0.12), sn(nrm), [0.5, 1.0], w1, t);
+        self.i.extend([b + 1, b, b + 3, b, b + 2, b + 3]);
+        self.blade(start);
     }
+}
+
+/// Cheaper copies of a finished plant, for looking at it from farther away.
+impl FMesh {
+    /// Every blade without its midrib: the same outline and the same shading from
+    /// edge to edge with half the triangles.
+    pub fn flat(&self) -> FMesh {
+        self.remake(|g, _, v| {
+            let mut last: Option<[u32; 2]> = None;
+            for r in rows(v) {
+                let l = g.copy(&v[r[0]]);
+                let row = [l, if r[1] == r[0] { l } else { g.copy(&v[r[1]]) }];
+                if let Some(p) = last {
+                    if p[0] != p[1] {
+                        g.i.extend([p[0], p[1], row[1]]);
+                    }
+                    if row[0] != row[1] {
+                        g.i.extend([p[0], row[1], row[0]]);
+                    }
+                }
+                last = Some(row);
+            }
+        })
+    }
+
+    /// Every blade as one triangle, every other blade gone, and the rest grown until
+    /// the plant shows as much leaf as before.
+    pub fn far(&self) -> FMesh {
+        self.remake(|g, n, v| {
+            // leaflets come in left and right pairs: thin out both sides alike
+            if n % 4 == 1 || n % 4 == 2 {
+                return;
+            }
+            let (mut first, mut last, mut wide) = (None, [0, 0], ([0, 0], -1.0));
+            for r in rows(v) {
+                first = first.or(Some(r));
+                last = r;
+                let w = across(v, r).1;
+                if w > wide.1 {
+                    wide = (r, w);
+                }
+            }
+            let (Some(first), (wide, _)) = (first, wide) else { return };
+            let long = 1.2;
+            let (base, tip) = (across(v, first).0, across(v, last).0);
+            let axis = tip - base;
+            let foot = base - axis * ((long - 1.0) * 0.5);
+            let side = (Vec3::from(v[wide[1]].pos) - Vec3::from(v[wide[0]].pos)).normalize_or_zero();
+            // a triangle has half the area of its box, and each covers what two blades did
+            let half = side * (2.0 * area(v) / (axis.length() * long).max(1e-5));
+            let a = g.copy(&FVert { pos: (foot - half).into(), nrm: v[wide[0]].nrm, uv: [0, 0], ..v[first[0]] });
+            let b = g.copy(&FVert { pos: (foot + half).into(), nrm: v[wide[1]].nrm, uv: [u16::MAX, 0], ..v[first[1]] });
+            let c = g.copy(&FVert { pos: (foot + axis * long).into(), ..v[last[0]] });
+            g.i.extend([a, b, c]);
+        })
+    }
+
+    /// Edge of a square as large as the typical blade.
+    pub fn grain(&self) -> Option<f32> {
+        let mut a: Vec<f32> = self.blades.iter().map(|b| area(&self.v[b.v[0]..b.v[1]])).collect();
+        a.sort_unstable_by(f32::total_cmp);
+        a.get(a.len() / 2).map(|a| a.sqrt())
+    }
+
+    fn copy(&mut self, v: &FVert) -> u32 {
+        self.v.push(*v);
+        self.v.len() as u32 - 1
+    }
+
+    /// Copy the mesh, but let `f` build each blade anew from its number and vertices.
+    fn remake(&self, mut f: impl FnMut(&mut FMesh, usize, &[FVert])) -> FMesh {
+        let mut g = FMesh::default();
+        let mut done = Blade { v: [0, 0], i: [0, 0] };
+        let end = Blade { v: [self.v.len(); 2], i: [self.i.len(); 2] };
+        for (n, b) in self.blades.iter().chain([&end]).enumerate() {
+            // stems and other solid parts since the blade before
+            let move_by = g.v.len() as i64 - done.v[1] as i64;
+            g.v.extend_from_slice(&self.v[done.v[1]..b.v[0]]);
+            g.i.extend(self.i[done.i[1]..b.i[0]].iter().map(|i| (*i as i64 + move_by) as u32));
+            if n < self.blades.len() {
+                let start = (g.v.len(), g.i.len());
+                f(&mut g, n, &self.v[b.v[0]..b.v[1]]);
+                g.blade(start);
+            }
+            done = *b;
+        }
+        g
+    }
+}
+
+/// The left and right edge of each row of a blade, from base to tip. A row that
+/// is a single point gives it twice; a midrib in between is passed over.
+fn rows(v: &[FVert]) -> impl Iterator<Item = [usize; 2]> {
+    let mut k = 0;
+    std::iter::from_fn(move || {
+        let a = k;
+        if a >= v.len() {
+            return None;
+        }
+        let b = if v[a].uv[0] != 0 { a } else if v[a + 1].uv[0] == u16::MAX { a + 1 } else { a + 2 };
+        k = b + 1;
+        Some([a, b])
+    })
+}
+
+/// Middle and width of a row.
+fn across(v: &[FVert], r: [usize; 2]) -> (Vec3, f32) {
+    let (a, b) = (Vec3::from(v[r[0]].pos), Vec3::from(v[r[1]].pos));
+    ((a + b) * 0.5, a.distance(b))
+}
+
+fn area(v: &[FVert]) -> f32 {
+    let mut sum = 0.0;
+    let mut last: Option<(Vec3, f32)> = None;
+    for (m, w) in rows(v).map(|r| across(v, r)) {
+        if let Some((m0, w0)) = last {
+            sum += (w0 + w) * 0.5 * m0.distance(m);
+        }
+        last = Some((m, w));
+    }
+    sum
 }
