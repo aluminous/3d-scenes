@@ -1,7 +1,8 @@
 // Textures that are painted once, when the scene starts. They hold only what is finer than half a meter. Everything larger comes
 // from noise in world space, so that no texture is ever seen twice in the same way.
 //
-// Most are painted as a relief first: height in meters, brightness, pores or another mask. to_slope() turns that into what is kept.
+// Most are painted as a relief first: height in meters, brightness, pores or another mask. to_slope() turns that into what is
+// kept.
 
 /// One of sixteen planks of .14 by 3 m, as it prints into concrete.
 @fragment
@@ -11,7 +12,12 @@ fn plank(in: Sheet) -> @location(0) vec4f {
     let x = in.uv.x;
     let y = in.uv.y;
     let row = vec2i(64);
-    let h = vec4f(cell_value(vec2i(j, 0), row, 1), cell_value(vec2i(j, 1), row, 1), cell_value(vec2i(j, 2), row, 1), cell_value(vec2i(j, 3), row, 1));
+    let h = vec4f(
+        cell_value(vec2i(j, 0), row, 1),
+        cell_value(vec2i(j, 1), row, 1),
+        cell_value(vec2i(j, 2), row, 1),
+        cell_value(vec2i(j, 3), row, 1),
+    );
     let bend = hills(vec2f(0.37, y * 2.0), vec2i(64, 2), seed);
     let wave = hills(vec2f(x * 1.6, y * 6.0), vec2i(64, 6), seed + 1);
     let fine = hills(vec2f(x * 3.0, y * 17.0), vec2i(64, 17), seed + 2);
@@ -22,8 +28,8 @@ fn plank(in: Sheet) -> @location(0) vec4f {
         ring = x * mix(1.0, 1.7, h.y) + bend * 0.12 + wave * 0.10;
     } else {
         let middle = 0.5 + (h.x - 0.5) * 1.1 + bend * 0.25;
-        ring = (x - middle) * (x - middle) * mix(1.6, 4.6, h.y) + hills(vec2f(0.61, y * 3.0), vec2i(64, 3), seed + 3) * mix(0.5, 2.0, h.z)
-            + wave * 0.34;
+        ring = (x - middle) * (x - middle) * mix(1.6, 4.6, h.y) + wave * 0.34;
+        ring += hills(vec2f(0.61, y * 3.0), vec2i(64, 3), seed + 3) * mix(0.5, 2.0, h.z);
     }
     var knot = 0.0;
     var knot_rings = 0.0;
@@ -198,7 +204,8 @@ fn grass(in: Sheet) -> @location(0) vec4f {
                     let z = 0.006 * f32(2 - l) + 0.052 * q * sin(t * 2.3) + 0.003 * (1.0 - e / w) + 0.01 * dry;
                     if z > height {
                         height = z;
-                        shade = (0.30 + 0.70 * sqrt(t)) * (0.55 + 0.75 * cell_value(c, period, s + 34 + k)) * (1.0 - 0.35 * step(side, middle));
+                        shade = (0.30 + 0.70 * sqrt(t)) * (0.55 + 0.75 * cell_value(c, period, s + 34 + k));
+                        shade *= 1.0 - 0.35 * step(side, middle);
                         dead = step(0.60 + dry_patch * 0.9, dry * 0.55 + 0.5 * cell_value(c, period, s + 44 + k));
                     }
                 }

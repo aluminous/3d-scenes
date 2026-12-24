@@ -320,7 +320,9 @@ function controls() {
 // the page keep for that, the one in webgl/ too.
 const hot = globalThis.claude?.hot;
 const kinds = ['clear', 'haze', 'overcast', 'rain', 'storm', 'fog', 'snow'];
-const save = () => ({ d: city.along, time: city.hour, kind: kinds[city.weather], auto: city.weather_changes, flow: city.hour_runs });
+const save = () => (
+  { d: city.along, time: city.hour, kind: kinds[city.weather], auto: city.weather_changes, flow: city.hour_runs }
+);
 
 function resume({ d, time, kind, auto, flow }) {
   city.along = d;

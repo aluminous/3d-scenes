@@ -1,5 +1,5 @@
-// Nine sheets of foliage that crowns, bushes, grass and flowers are cut out of. Red is light and dark, green what it is (0 a leaf,
-// 1 a petal), blue which way the surface leans, alpha the cut-out.
+// Nine sheets of foliage that crowns, bushes, grass and flowers are cut out of. Red is light and dark, green what it is (0 a
+// leaf, 1 a petal), blue which way the surface leans, alpha the cut-out.
 
 /// What covers the pixel so far, and how far up it lies.
 var<private> best: vec4f;
@@ -37,7 +37,8 @@ fn lay_leaf(p: vec2f, leaf: Leaf) {
         return;
     }
     let k = saturate(u);
-    let edge = leaf.width * sin(PI * pow(k, 0.62)) * (1.0 - 0.35 * k) * (1.0 + 0.16 * cos(u * leaf.teeth) * step(0.5, leaf.teeth));
+    let teeth = 1.0 + 0.16 * cos(u * leaf.teeth) * step(0.5, leaf.teeth);
+    let edge = leaf.width * sin(PI * pow(k, 0.62)) * (1.0 - 0.35 * k) * teeth;
     let r = abs(v) / leaf.width;
     let veins = 1.0 - 0.30 * ease(0.06, 0.0, r) - 0.10 * ease(0.35, 0.0, abs(fract(u * 6.0 - r * 1.4) - 0.5));
     let bright = saturate((0.42 + 0.62 * leaf.tone) * veins * (0.80 + 0.30 * u));
@@ -166,7 +167,8 @@ fn plumes(p: vec2f) {
         }
         let x = 0.5 + (part_random(i, 51) - 0.5) * 0.16 + (part_random(i, 52) - 0.5) * 0.86 * t * t;
         let what = select(0.0, 0.8, part_random(i, 56) > 0.8);
-        lay(0.0085 * (1.0 - t * t) - abs(p.x - x), part_random(i, 54), vec3f(0.35 + 0.55 * t * part_random(i, 55) + 0.1, what, 0.5));
+        let light = 0.45 + 0.55 * t * part_random(i, 55);
+        lay(0.0085 * (1.0 - t * t) - abs(p.x - x), part_random(i, 54), vec3f(light, what, 0.5));
     }
     for (var i = 0; i < 6; i++) {
         let t = p.y / mix(0.80, 0.99, part_random(i, 62));

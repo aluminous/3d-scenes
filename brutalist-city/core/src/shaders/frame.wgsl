@@ -3,7 +3,7 @@
 
 struct Frame {
     view: mat4x4f,              // to clip space, shifted by a part of a pixel that changes from frame to frame
-    steady_view: mat4x4f,       // to the screen without that shift: x and y run from -1 to 1 with the rows and columns of a picture
+    steady_view: mat4x4f,       // to the screen without that shift: x and y run from -1 to 1, the lowest row first
     last_view: mat4x4f,         // `steady_view` of the frame before
     unview: mat4x4f,            // from a place on the screen, 0 to 1, and a depth back to a position
     shadow_views: array<mat4x4f, 4>, // to a place in the shadow maps, 0 to 1, and a depth; the nearest and finest map first
@@ -78,6 +78,7 @@ struct Frame {
     lamps: f32,                 // how many are lit
     rain_shift: vec2f,          // how far the wind has carried the drops, in meters
     bounced: vec2f,             // from where to where light is known that the street throws back, along the avenue
+    lawns: vec4f,               // the map of lawns: x and z of its middle, meters across; then the share of the grass to draw
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

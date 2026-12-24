@@ -667,8 +667,8 @@ impl Screen {
         panes(pass);
     }
 
-    /// From there to the finished picture: earlier frames, rain, glow, exposure, print. `air`: none if there is nothing in it, and
-    /// was nothing in the frame before.
+    /// From there to the finished picture: earlier frames, rain, glow, exposure, print. `air`: none if there is nothing in it,
+    /// and was nothing in the frame before.
     pub fn finish(&self, f: &Context, encoder: &mut CommandEncoder, air: Option<Air>, to: &TextureView) {
         let c = &self.chain;
         c.steady.run(f, encoder);

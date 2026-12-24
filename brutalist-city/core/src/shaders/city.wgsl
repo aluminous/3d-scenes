@@ -72,7 +72,7 @@ struct Corner {
     @location(3) water: vec2f,          // see `run` and `hang` in place.wgsl
     @location(4) light: vec2f,          // indoors, square roots of what comes from the sky and from lamps
     @location(5) @interpolate(flat, either) size: vec2f,
-    @location(6) @interpolate(flat, either) about: vec4f,   // seed, tone, how much has appeared, where the camera is along the city
+    @location(6) @interpolate(flat, either) about: vec4f,   // seed, tone, how much has appeared, place of the camera in the city
     @location(7) @interpolate(flat, either) kinds: vec3u,   // material, flags, kind of window
 }
 

@@ -1,6 +1,6 @@
-//! Light that the sunny parts of the street throw back into the shade. A grid of points in the air over the avenue knows how much of
-//! it there is. The grid comes along with the camera, and in every frame a few of its points take another look, each time in other
-//! directions.
+//! Light that the sunny parts of the street throw back into the shade. A grid of points in the air over the avenue knows how much
+//! of it there is. The grid comes along with the camera, and in every frame a few of its points take another look, each time in
+//! other directions.
 //!
 //! Shaders: bounce.wgsl and bounce_grid.wgsl.
 
@@ -91,8 +91,8 @@ impl Bounce {
         Self { view, group, lists, counts: Vec::new(), turns: Turns::NONE, light: Vec3::ZERO }
     }
 
-    /// Gets ready for a frame, and tells from where to where the grid reaches along the avenue, relative to the camera. `light`: where
-    /// it comes from, if there is any.
+    /// Gets ready for a frame, and tells from where to where the grid reaches along the avenue, relative to the camera. `light`:
+    /// where it comes from, if there is any.
     pub fn prepare(&mut self, gpu: &Gpu, eye: Vec3, ahead: Vec3, light: Option<Vec3>, restart: bool) -> [f32; 2] {
         let long = f64::from(POINTS[0]) * APART;
         let first = ((eye.z + ahead.z * long * 0.25 - long * 0.5) / APART).floor() as i64;
@@ -132,8 +132,8 @@ impl Bounce {
 impl Turns {
     const NONE: Self = Self { layers: [None; SLICES], next: 0 };
 
-    /// The slices that take a look now: those whose turn it is and those that have just come into the grid, or all of them. `first`:
-    /// the first one that the grid holds.
+    /// The slices that take a look now: those whose turn it is and those that have just come into the grid, or all of them.
+    /// `first`: the first one that the grid holds.
     fn take(&mut self, first: i64, eye: f64, all: bool) -> Vec<Slice> {
         let mut slices = Vec::new();
         for number in first..first + SLICES as i64 {

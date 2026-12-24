@@ -5,6 +5,7 @@ mod bake;
 mod bounce;
 mod frame;
 mod gpu;
+mod grass;
 mod hidden;
 mod petals;
 mod screen;
@@ -18,7 +19,7 @@ pub use solid::painter;
 pub use view::Camera;
 
 use crate::body::Net;
-use crate::builder::{Chunk, Light, Vertex};
+use crate::builder::{Chunk, Light, M, Vertex};
 use crate::climate::Climate;
 use crate::env::{Env, Weather};
 use crate::gait;
@@ -31,6 +32,7 @@ use crate::props;
 use crate::stretch::Key;
 use frame::{Frame, mat};
 use gpu::{Holds, depths, slot};
+use grass::Grass;
 use hidden::{Bounds, Hidden, MOST_STRETCHES, PIECE, Seen};
 use petals::Fallen;
 use screen::{Air, Context, Layouts, MOST_LAMPS, Screen, Sizes};
@@ -41,9 +43,10 @@ use things::{Batch, Detail, Entry, Instance, Stock};
 use view::{FAR, NEAR, View, from_texture, to_card};
 use wgpu::*;
 
-/// Matrices for the camera, the four shadow maps and the map of heights, one after the other.
-const VIEWS: usize = 6;
+/// Matrices for the camera, the four shadow maps, the map of heights and that of lawns, one after the other.
+const VIEWS: usize = 7;
 const FROM_ABOVE: usize = 5;
+const OVER_LAWNS: usize = 6;
 const VIEW_SLOT: u64 = 256;
 /// Bytes that belong to a stretch: see `solid::STRETCH`.
 const STRETCH_DATA: u64 = 20;
@@ -113,6 +116,8 @@ struct Stretch {
     painted: [Range<u32>; PAINTERS],
     /// The pieces of these, each with the box around it.
     pieces: Vec<(Range<u32>, Bounds)>,
+    /// The box around its lawn, if it has one at street level.
+    lawn: Option<Bounds>,
     /// How far it has appeared, 0 to 1.
     shown: f64,
 }
@@ -148,10 +153,9 @@ impl Stretch {
 }
 
 /// The box around some corners.
-fn box_around(corners: &[Vertex]) -> Bounds {
-    let first = corners[0].pos;
-    corners.iter().fold([first; 2], |[min, max], v| {
-        [std::array::from_fn(|i| min[i].min(v.pos[i])), std::array::from_fn(|i| max[i].max(v.pos[i]))]
+fn box_around<'a>(corners: impl IntoIterator<Item = &'a Vertex>) -> Option<Bounds> {
+    corners.into_iter().map(|v| [v.pos; 2]).reduce(|[min, max], [low, high]| {
+        [std::array::from_fn(|i| min[i].min(low[i])), std::array::from_fn(|i| max[i].max(high[i]))]
     })
 }
 
@@ -196,6 +200,7 @@ pub struct Renderer {
     shadows: [ShadowMap; 4],
     heights: Option<HeightMap>,
     fallen: Fallen,
+    grass: Grass,
     /// Frames drawn so far.
     count: u64,
     /// Nothing from earlier frames can be used.
@@ -278,8 +283,10 @@ impl Renderer {
         let quads: Vec<u32> = (0..120_000).flat_map(|q| [2, 0, 1, 3, 0, 2].map(|i| q * 4 + i)).collect();
         let quads = gpu.filled("quads", BufferUsages::INDEX, &quads);
         let layouts = Layouts { base: &base_layout, view: &view_layout };
+        let solid = [&base_layout, &surfaces.layout, &view_layout];
         Self {
-            solids: Solids::new(&gpu, &[&base_layout, &surfaces.layout, &view_layout]),
+            solids: Solids::new(&gpu, &solid),
+            grass: Grass::new(&gpu, &solid),
             hidden: Hidden::new(&gpu, &base_layout),
             fallen: Fallen::new(&gpu, &base_layout, fallen),
             screen: Screen::new(&gpu, &layouts, format, quality.shadow, sizes(&gpu, size, 1., quality.pixels)),
@@ -347,6 +354,7 @@ impl Renderer {
         self.before = None;
         self.shadows = Default::default();
         self.heights = None;
+        self.grass.forget();
     }
 
     /// Every picture on the way to the finished one, for tests.
@@ -374,8 +382,12 @@ impl Renderer {
         let pieces: Vec<_> = painted
             .iter()
             .flat_map(|all| all.clone().step_by(PIECE * 4).map(|from| from..all.end.min(from + PIECE as u32 * 4)))
-            .map(|corners| (corners.clone(), box_around(&chunk.verts[corners.start as usize..corners.end as usize])))
+            .filter_map(|corners| {
+                let bounds = box_around(&chunk.verts[corners.start as usize..corners.end as usize])?;
+                Some((corners, bounds))
+            })
             .collect();
+        let lawn = box_around(chunk.verts.iter().filter(|v| v.mat == M::Lawn as u8 && v.pos[1] < grass::GROUND));
         let vertices = self.gpu.filled("stretch", BufferUsages::VERTEX, &chunk.verts);
         let count = chunk.verts.len() as u32;
         chunk.verts = Vec::new();
@@ -383,8 +395,11 @@ impl Renderer {
         let place = (0..MOST_STRETCHES).find(free).expect("no more stretches than there is room for");
         self.hidden.learn(&self.gpu, place, pieces.iter().map(|(_, bounds)| bounds));
         let z = key.begins();
-        self.stretches.push(Stretch { key, place, chunk, z, vertices, count, painted, pieces, shown: 0. });
+        self.stretches.push(Stretch { key, place, chunk, z, vertices, count, painted, pieces, lawn, shown: 0. });
         self.heights = None;
+        if lawn.is_some() {
+            self.grass.forget();
+        }
     }
 
     /// Lets go of all stretches that are not worth keeping.
@@ -435,6 +450,8 @@ impl Renderer {
         let maps = self.plan_maps(shot, &mut instances);
         let plan = self.plan(shot, &view, &mut instances);
         let lamps = self.light_lamps(shot, &view);
+        let lawns: Vec<_> = self.lawns(eye).map(|(_, bounds)| bounds).collect();
+        let new_lawns = self.grass.prepare(&self.gpu, eye, &view, &lawns);
         let heights = self.heights.get_or_insert_with(|| HeightMap::new(eye, camera.ahead));
 
         // what the shaders need to know
@@ -444,6 +461,7 @@ impl Renderer {
             views[1 + i][0] = map.placed.map_or(Default::default(), |p| mat(to_card(p.matrix(eye))));
         }
         views[FROM_ABOVE][0] = mat(to_card(heights.matrix(eye)));
+        views[OVER_LAWNS][0] = mat(to_card(self.grass.matrix(eye)));
         let offset = |s: &Stretch| place([0.; 3], s.z, eye).as_vec3().to_array();
         let stretches: Vec<[f32; 5]> = self
             .stretches
@@ -475,6 +493,10 @@ impl Renderer {
             fine: fine as f32,
             lamps: lamps.len() as f32,
             bounced,
+            lawns: {
+                let [x, z, size] = self.grass.place(eye);
+                [x, z, size, self.quality.rain].map(|v| v as f32)
+            },
             cloud_steps: self.quality.clouds as f32,
             ..frame_of(shot, self.restart)
         };
@@ -498,6 +520,10 @@ impl Renderer {
                 self.fallen.draw(&self.gpu, &self.base, &mut encoder, &self.instances, map.trees.clone());
             }
         }
+        if new_lawns {
+            self.draw_lawns(&mut encoder, eye);
+        }
+        self.grass.list(&f, &mut encoder);
         self.hidden.list_known(&f, &mut encoder);
         self.draw_first(&mut encoder, &plan);
         self.hidden.list_seen(&f, &mut encoder);
@@ -735,6 +761,20 @@ impl Renderer {
         }
     }
 
+    /// The lawns at street level, each with the place of its stretch and the box around it.
+    fn lawns(&self, eye: Vec3) -> impl Iterator<Item = (u32, [Vec3; 2])> {
+        (0..).zip(&self.stretches).filter_map(move |(i, s)| Some((i, s.lawn?.map(|p| place(p, s.z, eye)))))
+    }
+
+    /// The map of the lawns, with all that lies on them.
+    fn draw_lawns(&self, encoder: &mut CommandEncoder, eye: Vec3) {
+        let pass = &mut self.grass.map(&self.gpu, encoder);
+        self.bind(pass, OVER_LAWNS);
+        pass.set_pipeline(&self.solids.lawns);
+        let solid = |i: u32| (i, 0..self.stretches[i as usize].chunk.solid);
+        self.draw_stretches(pass, self.lawns(eye).map(|(i, _)| solid(i)));
+    }
+
     /// The depth of what was seen before. Stretches that are still appearing have holes, so they cannot hide anything.
     fn draw_first(&self, encoder: &mut CommandEncoder, plan: &Plan) {
         let pass = &mut self.screen.first(&self.gpu, encoder);
@@ -746,6 +786,8 @@ impl Renderer {
     fn draw_solids(&self, encoder: &mut CommandEncoder, shot: &Shot, plan: &Plan) {
         let pass = &mut self.screen.solids(&self.gpu, encoder);
         self.bind(pass, 0);
+        // before the ground, which is not painted where grass hides it
+        self.grass.draw(pass);
         for (who, pipeline) in self.solids.city.iter().enumerate() {
             pass.set_pipeline(pipeline);
             self.draw_listed(pass, plan, true, who..who + 1);
@@ -964,8 +1006,8 @@ fn ratio(size: [u32; 2]) -> f64 {
     f64::from(size[0].max(1)) / f64::from(size[1].max(1))
 }
 
-/// How large the pictures of a frame are. `size` and `share`: see `Renderer::resize`. `most`: pixels that the finished picture may
-/// have.
+/// How large the pictures of a frame are. `size` and `share`: see `Renderer::resize`. `most`: pixels that the finished picture
+/// may have.
 fn sizes(gpu: &Gpu, size: [u32; 2], share: f64, most: f64) -> Sizes {
     let widest = f64::from(gpu.device.limits().max_texture_dimension_2d);
     let [w, h] = size.map(|v| f64::from(v.max(1)));

@@ -2,7 +2,7 @@
 //! along in between.
 
 use super::view::to_texture;
-use crate::math::{Vec3, round, v3};
+use crate::math::{Vec3, round};
 use glam::{DMat4 as Mat4, dvec4 as v4};
 
 /// How far each map reaches from its middle, in meters.
@@ -133,13 +133,18 @@ impl HeightMap {
 
     /// From a point relative to the camera to a place in the map, -1 to 1, and a depth of -1 to 1.
     pub fn matrix(&self, eye: Vec3) -> Mat4 {
-        let (k, d) = (2. / Self::SIZE, 2. / Self::DEEP);
-        let off = v3(eye.x - self.middle[0], 0., eye.z - self.middle[1]);
-        Mat4::from_cols(
-            v4(k, 0., 0., 0.),
-            v4(0., 0., -d, 0.),
-            v4(0., k, 0., 0.),
-            v4(off.x * k, off.z * k, (Self::TOP - eye.y) * d - 1., 1.),
-        )
+        from_above(eye, self.middle, Self::SIZE, Self::TOP, Self::DEEP)
     }
+}
+
+/// Looks straight down on a square of the city, from the height `top` and as deep as `deep`: from a point relative to the camera
+/// to a place of -1 to 1, and a depth of -1 to 1.
+pub fn from_above(eye: Vec3, middle: [f64; 2], size: f64, top: f64, deep: f64) -> Mat4 {
+    let (k, d) = (2. / size, 2. / deep);
+    Mat4::from_cols(
+        v4(k, 0., 0., 0.),
+        v4(0., 0., -d, 0.),
+        v4(0., k, 0., 0.),
+        v4((eye.x - middle[0]) * k, (eye.z - middle[1]) * k, (top - eye.y) * d - 1., 1.),
+    )
 }

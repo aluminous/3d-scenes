@@ -21,8 +21,14 @@ pub struct Vehicle {
     pub company: bool,
 }
 
-#[rustfmt::skip]
-const fn row(kind: Kind, share: f64, [length, width, wheelbase]: [f64; 3], [speed, acc, dip]: [f64; 3], seat: [f64; 3], company: bool) -> Vehicle {
+const fn row(
+    kind: Kind,
+    share: f64,
+    [length, width, wheelbase]: [f64; 3],
+    [speed, acc, dip]: [f64; 3],
+    seat: [f64; 3],
+    company: bool,
+) -> Vehicle {
     Vehicle { kind, share, length, width, wheelbase, speed, acc, dip, seat, company }
 }
 

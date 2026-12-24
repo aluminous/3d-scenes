@@ -5,8 +5,8 @@ use brutalist_city::wallpaper::{Input, Wallpaper};
 use std::time::Instant;
 use wgpu::*;
 
-/// native wallpaper DIR [WIDTHxHEIGHT]: for low, medium and high quality a picture, how long a frame takes, and what needs how much
-/// of the graphics card's memory.
+/// native wallpaper DIR [WIDTHxHEIGHT]: for low, medium and high quality a picture, how long a frame takes, and what needs how
+/// much of the graphics card's memory.
 pub fn try_out(args: &[String]) {
     let dir = &args[0];
     std::fs::create_dir_all(dir).expect("a folder that can be made");

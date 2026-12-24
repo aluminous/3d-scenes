@@ -8,7 +8,8 @@ fn sky_color(d: vec3f) -> vec3f {
     return textureSampleLevel(sky_table, around, vec2f(u, mix(0.5 / 96.0, 1.0 - 0.5 / 96.0, v)), 0.0).rgb;
 }
 
-/// How much light goes on in a direction after it has met a droplet. c: cosine of the turn, g: how much it prefers to go straight on.
+/// How much light goes on in a direction after it has met a droplet. c: cosine of the turn, g: how much it prefers to go straight
+/// on.
 fn forward_scatter(c: f32, g: f32) -> f32 {
     let k = 1.0 + g * g - 2.0 * g * c;
     return (1.0 - g * g) / (4.0 * PI * k * sqrt(k));
@@ -47,7 +48,8 @@ fn thin_places(at: vec2f) -> f32 {
     return ease(0.34, 0.70, n - 0.03);
 }
 
-/// Light of the clouds in a direction, and how much of what is behind them comes through. `start`: where in the first step to begin.
+/// Light of the clouds in a direction, and how much of what is behind them comes through. `start`: where in the first step to
+/// begin.
 fn clouds(d: vec3f, steps: i32, start: f32) -> vec4f {
     if d.y < 0.015 || frame.cover < 0.01 {
         return vec4f(0.0, 0.0, 0.0, 1.0);

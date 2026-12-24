@@ -110,7 +110,8 @@ fn ripples(p: vec2f, time: f32) -> vec2f {
 fn wet_ground(m: ptr<function, Surface>, s: Spot) {
     var n = noise(s.flat_at / 6.0).x * 0.50 + noise(s.flat_at.yx / 3.0 + 19.0).y * 0.30;
     n += fading_noise(s.turned_at / 0.6, 0.6, s.pixel).z * 0.13 + fading_noise(s.flat_at / 0.1875, 0.1875, s.pixel).x * 0.07;
-    let puddle = ease(0.555 - 0.115 * frame.wet, 0.585 - 0.085 * frame.wet, n + (1.0 - (*m).pores) * 0.10) * ease(0.3, 0.8, s.wet);
+    let low = n + (1.0 - (*m).pores) * 0.10;
+    let puddle = ease(0.555 - 0.115 * frame.wet, 0.585 - 0.085 * frame.wet, low) * ease(0.3, 0.8, s.wet);
     let damp = s.wet * ease(0.62, 0.30, abs(n - 0.5) * (1.4 - frame.rain));
     (*m).color *= mix(1.0, 0.46, max(s.wet * 0.8, damp)) * mix(1.0, 0.5, puddle);
     (*m).roughness = mix(mix((*m).roughness, 0.26 + 0.30 * n, s.wet), 0.025, puddle);

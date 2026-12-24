@@ -2,6 +2,7 @@
 //! of depth.
 
 use super::gpu::{BYTES, Gpu, LIGHT, Look, target, wgsl};
+use super::grass;
 use crate::builder::{M, Vertex};
 use crate::clips::Clip;
 use crate::gait;
@@ -15,7 +16,8 @@ pub const CORNER: VertexBufferLayout = VertexBufferLayout {
     attributes: &vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x4, 3 => Uint8x4, 4 => Uint8x4],
 };
 
-/// Which stretch of the city it belongs to: its offset from the camera, how far it has appeared, where along the avenue it begins.
+/// Which stretch of the city it belongs to: its offset from the camera, how far it has appeared, where along the avenue it
+/// begins.
 pub const STRETCH: VertexBufferLayout = VertexBufferLayout {
     array_stride: 20,
     step_mode: VertexStepMode::Instance,
@@ -65,6 +67,8 @@ pub struct Solids {
     pub shadows: DepthOnly,
     /// The city from above.
     pub heights: RenderPipeline,
+    /// The lawns from above, see grass.rs.
+    pub lawns: RenderPipeline,
 }
 
 pub struct DepthOnly {
@@ -81,7 +85,7 @@ impl Solids {
             "city",
             wgsl!(
                 "common" "frame" "noise" "surface" "graphic" "place" "concrete" "stains" "paving" "road" "ground" "hall"
-                "fallen" "fittings" "skyline" "window" "rooms" "city"
+                "fallen" "fittings" "skyline" "window" "rooms" "city" "lawn_map"
             ),
         );
         let city_depth = gpu.module("city depth", wgsl!("common" "frame" "noise" "surface" "city_depth"));
@@ -99,13 +103,7 @@ impl Solids {
         let folk = gpu.module("folk", &[&skeleton(), folk].concat());
         let bird = gpu.module("birds", wgsl!("common" "frame" "noise" "surface" "bird"));
 
-        let pictures =
-            [target(BYTES, None), target(LIGHT, None), target(LIGHT, None), target(TextureFormat::Rg16Float, None)];
-        let still = pictures.clone().map(|t| ColorTargetState {
-            write_mask: if t.format == TextureFormat::Rg16Float { ColorWrites::empty() } else { ColorWrites::ALL },
-            ..t
-        });
-
+        let (still, pictures) = (still(), pictures());
         let draw = |look: Look| gpu.pipeline(&Look { layouts, depth: Some(true), ..look });
         // the light's way is longer for the back of what casts a shadow, but nothing here is solid all through: draw both sides,
         // and move them away a little
@@ -154,8 +152,25 @@ impl Solids {
                 folk: depth("shadow of folk", &folk, "folk_depth_vertex", None, instance),
             },
             heights: draw(Look { buffers: stretch, ..Look::new("heights", &city_depth, "city_depth", None) }),
+            lawns: draw(Look {
+                buffers: stretch,
+                targets: &grass::map_targets(),
+                ..Look::new("lawns", &city, "city_vertex", Some("map_lawn"))
+            }),
         }
     }
+}
+
+/// The pictures that everything solid is drawn into.
+fn pictures() -> [ColorTargetState; 4] {
+    [target(BYTES, None), target(LIGHT, None), target(LIGHT, None), target(TextureFormat::Rg16Float, None)]
+}
+
+/// The same for what does not move: nothing goes into the last one.
+pub fn still() -> [ColorTargetState; 4] {
+    let mut all = pictures();
+    all[3].write_mask = ColorWrites::empty();
+    all
 }
 
 /// What shaders/folk_pose.wgsl has to know about the skeleton: its joints at rest and which way the arms point then.

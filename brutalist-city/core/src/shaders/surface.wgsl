@@ -20,7 +20,7 @@ struct MovingPaint {
 @group(1) @binding(1) var along_plank: sampler; // comes round along the plank only
 @group(1) @binding(2) var cut_out: sampler;     // stops at the edge: leaves and lettering
 @group(1) @binding(3) var cast_face: texture_2d<f32>;   // 3 m of smooth concrete. Slope in red and green, brightness, pores
-@group(1) @binding(4) var grunge: texture_2d<f32>;      // 3 m of dirt: ragged cloud, broken vertical dashes, spots, distance to a crack
+@group(1) @binding(4) var grunge: texture_2d<f32>;      // 3 m of dirt: ragged cloud, broken upright dashes, spots, way to a crack
 @group(1) @binding(5) var stone: texture_2d<f32>;       // 1.5 m of stones: slope, brightness, stone or gap
 @group(1) @binding(6) var turf: texture_2d<f32>;        // 1.5 m of rough grass: slope, brightness, dead blades
 @group(1) @binding(7) var tar: texture_2d<f32>;         // 1.2 m of road: slope, brightness, size of the stone

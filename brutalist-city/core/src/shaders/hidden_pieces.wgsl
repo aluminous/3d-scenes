@@ -1,5 +1,6 @@
-// Lists the pieces of the city that can be seen. There is a call to draw them for each shader that paints a part of a stretch, with
-// a list of their corners. Pieces stay in order: where two faces lie in the same place, it is always the same one that shows.
+// Lists the pieces of the city that can be seen. There is a call to draw them for each shader that paints a part of a stretch,
+// with a list of their corners. Pieces stay in order: where two faces lie in the same place, it is always the same one that
+// shows.
 
 /// A box around some of the faces of a stretch, and whether they were seen in the frame before.
 struct Piece {

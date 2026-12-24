@@ -18,7 +18,7 @@
 @group(1) @binding(14) var history: texture_2d<f32>;        // the finished picture of the frame before
 @group(1) @binding(15) var fog_layer: texture_2d<f32>;      // half size: light of the fog, and what it lets through
 @group(1) @binding(16) var bloom: texture_2d<f32>;
-@group(1) @binding(17) var exposure: texture_2d<f32>;       // one pixel: how bright the picture of the frame before was on the whole
+@group(1) @binding(17) var exposure: texture_2d<f32>;       // one pixel: how bright the frame before was on the whole
 @group(1) @binding(18) var rain_layer: texture_2d<f32>;     // whatever falls close by, and how much it covers
 @group(1) @binding(19) var measured: texture_2d<f32>;       // the same for this frame, then how much light to let in
 @group(1) @binding(23) var bounced: texture_3d<f32>;        // light that the street throws back, see bounce_grid.wgsl
