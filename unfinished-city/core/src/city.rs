@@ -192,7 +192,7 @@ impl Site {
         site.steam();
         site.part(13);
         site.close_roads();
-        site.part(12);
+        site.part(12); // for what the table leaves to chance
         site
     }
     /// Begins a part of the work with chances of its own, so that changing one part leaves the others alone.
@@ -334,6 +334,7 @@ impl Site {
     /* ---------------- walls and towers ---------------- */
 
     /// A face built up from n upright strips of slabs at different depths, each slab k times the usual height.
+    #[allow(clippy::too_many_arguments)]
     fn strips(&mut self, f: &Frame, w: f64, [y0, y1]: P2, z: f64, n: usize, k: f64, cast: bool) {
         const DEPTHS: [f64; 4] = [2.5, 5.0, 8.0, 12.0];
         let mut cut = vec![0.0];
@@ -697,7 +698,7 @@ impl Site {
         }
     }
     /// A tower standing further back: big shapes, few marks.
-    fn back_tower(&mut self, x: f64, z: f64, w: f64, d: f64, h: f64, yaw: f64, y0: f64) {
+    fn back_tower(&mut self, x: f64, z: f64, yaw: f64, w: f64, d: f64, [y0, h]: P2) {
         self.b.at(x, z);
         let (f, k, a, b) = (&Frame::new([x, 0.0, z], yaw), self.r.next(), w / 2.0, d / 2.0);
         let skin = |r: &Rng| r.pick(&[Shards, Shards, Panels, Ribs, Floors, Windows]);
@@ -808,7 +809,7 @@ impl Site {
                 let (w, d) = (r.range(80.0, 130.0), r.range(80.0, 130.0));
                 let h = if h < 480.0 { r.range(620.0, 1300.0) } else { r.range(300.0, 900.0) };
                 let yaw = f.yaw + r.range(-0.1, 0.1);
-                self.back_tower(g.o[0], g.o[2], w, d, h, yaw, 40.0);
+                self.back_tower(g.o[0], g.o[2], yaw, w, d, [40.0, h]);
             }
         }
     }
@@ -834,7 +835,7 @@ impl Site {
                 let h = 220.0 + 1150.0 * dense.powf(1.6) * r.range(0.5, 1.25) + if r.chance(0.05) { 700.0 } else { 0.0 };
                 let yaw = round(r.next() * 3.0) * PI / 2.0 + (pnoise(x / 1024.0, z / 1024.0, 4, 9) - 0.5) * 0.8;
                 let (w, d) = (r.range(62.0, 128.0), r.range(62.0, 128.0));
-                self.back_tower(x, z, w, d, h, yaw, 60.0);
+                self.back_tower(x, z, yaw, w, d, [60.0, h]);
                 if self.r.chance(0.8) {
                     for _ in 0..3 {
                         let r = &self.r;
@@ -1049,7 +1050,7 @@ impl Site {
                     let (w, y) = (1.5 + 2.6 * (2.0 * v - 1.0).abs().powf(2.4), y - g + v * (g - 3.6));
                     pts.extend(
                         [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0]]
-                            .map(|m| [c[0] + -q[2] * m[0] * w + q[0] * m[1] * 1.4, y, c[2] + q[0] * m[0] * w + q[2] * m[1] * 1.4]),
+                            .map(|m| [c[0] - q[2] * m[0] * w + q[0] * m[1] * 1.4, y, c[2] + q[0] * m[0] * w + q[2] * m[1] * 1.4]),
                     );
                 }
                 let look = Look { closed_k: true, tone: 126.0, swap: true, line_k: Some(&|_| ink(0.6, 14.0)), ..USUAL };
@@ -1355,7 +1356,7 @@ impl Site {
             self.b.open(&Look { skin: Water, seed: Some(9), tone: 116.0, cast: false, ..USUAL }, 200.0);
             for i in (c..c + ROWS).step_by(2) {
                 let (z0, z1) = (i as f64 * st, P.min((i + 2) as f64 * st));
-                let mut to = |x: f64, z: f64| self.b.vx([gx(z) + x, 0.0, z], z, gx(z) + x - gx(z), [0.0, 1.0, 0.0]);
+                let mut to = |x: f64, z: f64| self.b.vx([gx(z) + x, 0.0, z], z, x, [0.0, 1.0, 0.0]);
                 let first = to(-130.0, z0);
                 to(-130.0, z1);
                 to(130.0, z1);
@@ -1436,12 +1437,12 @@ impl Site {
     /* ---------------- rail ---------------- */
 
     fn railways(&mut self) {
-        self.railway(|z| -0.56 * gw(z), |z| gx(z) + -0.56 * gw(z), |_| 212.0, 7.4, 3.6);
-        self.railway(|z| 0.5 * gw(z), |z| gx(z) + 0.5 * gw(z), |_| 150.0, 7.4, 3.6);
-        self.railway(|z| 0.24 * gw(z), |z| gx(z) + 0.24 * gw(z), high_line, 5.4, 0.0);
+        self.railway(-1.0, |z| gx(z) - 0.56 * gw(z), |_| 212.0, 7.4, 3.6);
+        self.railway(1.0, |z| gx(z) + 0.5 * gw(z), |_| 150.0, 7.4, 3.6);
+        self.railway(1.0, |z| gx(z) + 0.24 * gw(z), high_line, 5.4, 0.0);
     }
-    /// A viaduct the whole length of the city: how far off the middle it runs, where that is, how high, and half its width.
-    fn railway(&mut self, off: fn(f64) -> f64, x: fn(f64) -> f64, y: fn(f64) -> f64, hw: f64, gauge: f64) {
+    /// A viaduct the whole length of the city: on which side of the middle it runs, where, how high, and half its width.
+    fn railway(&mut self, side: f64, x: fn(f64) -> f64, y: fn(f64) -> f64, hw: f64, gauge: f64) {
         const N: usize = 256;
         let st = P / N as f64;
         let on = |i: f64| [x(i * st), y(i * st), i * st];
@@ -1461,9 +1462,9 @@ impl Site {
             let p = path[c * 8 + 4];
             self.b.at(p[0], p[2]);
             let mut pts = vec![];
-            for j in c * 8..=c * 8 + 8 {
+            for (j, o) in path.iter().enumerate().skip(c * 8).take(9) {
                 let q = norm(sub(on(j as f64 + 1.0), on(j as f64 - 1.0)));
-                pts.extend(sec.iter().map(|s| [path[j][0] + q[2] * s[0], path[j][1] + s[1], path[j][2] + -q[0] * s[0]]));
+                pts.extend(sec.iter().map(|s| [o[0] + q[2] * s[0], o[1] + s[1], o[2] - q[0] * s[0]]));
             }
             let u0 = (c * 8) as f64 * st;
             let v0 = if gauge > 0.0 { -1.333 } else { 0.755 }; // where the rails lie across it
@@ -1477,7 +1478,7 @@ impl Site {
                 let foot = |x: f64| [[-x, -5.0], [x, -5.0], [x, 5.0], [-x, 5.0]];
                 self.b.prism(&f, &foot(3.4), top - 9.0, top, Look { top: Some(&foot(hw)), lw: 0.65, cap: None, ..USUAL });
             } else {
-                let e = wall(p[2], off(p[2]).signum(), 14.0);
+                let e = wall(p[2], side, 14.0);
                 for u in [-6.0, 6.0] {
                     let (from, to) = ([p[0], top - 1.0, p[2] + u], [e.o[0], top - 34.0, e.o[2] + u]);
                     self.b.beam(from, to, 3.0, 4.0, Look { lw: 0.65, tone: 124.0, ..USUAL });

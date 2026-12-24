@@ -25,7 +25,7 @@ fn corners(@builtin(position) at: vec4f) -> @location(0) vec4f {
     light = glow(t, cell);
   }
   let d = textureLoad(depth, pixel(t), 0);
-  if d >= 1.0 {
+  if d >= 1.0 || bare(t * frame.size, 6.0 * frame.px) {
     return vec4f(1.0, 1.0, light, 1.0);
   }
   let w = metres(d);

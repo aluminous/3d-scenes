@@ -33,10 +33,8 @@ impl Board {
             ..Default::default()
         };
         let adapter = instance.request_adapter(&wants).await?;
-        let wants = DeviceDescriptor {
-            required_limits: Limits::downlevel_defaults().using_resolution(adapter.limits()),
-            ..Default::default()
-        };
+        let wants =
+            DeviceDescriptor { required_limits: Limits::downlevel_defaults().using_resolution(adapter.limits()), ..Default::default() };
         let (device, queue) = adapter.request_device(&wants).await?;
         let lost = OneThread(lost);
         device.set_device_lost_callback(move |_, why| lost.call(&why));

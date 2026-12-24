@@ -14,7 +14,8 @@ struct Person {
   @location(3) @interpolate(flat) who: vec4f,
 }
 fn person(vertex: u32, g: u32, shade: bool) -> Person {
-  let nobody = Person(NOWHERE, vec2f(0.0), 0.0, 0.0, vec4f(0.0));
+  // the distance tells `shade` and `figure` to leave out what would be torn towards a corner behind the eye
+  let nobody = Person(NOWHERE, vec2f(0.0), -1e9, 0.0, vec4f(0.0));
   let i = first_row(g) + (vertex >> 2u) * 2u;
   let b = table[i + 1u];
   if b.w == 0u {
@@ -95,7 +96,7 @@ fn figure(v: Person) -> @location(0) vec4f {
   let px = v.who.z;
   let rim = max(0.06, 1.0 - 40.0 / px);
   let halo = ramp(rim - 0.05, rim + 0.07, c.b) * ramp(0.02, 0.12, v.up);
-  if max(halo, c.g) < 0.05 {
+  if max(halo, c.g) < 0.05 || v.w < 0.0 {
     discard;
     return vec4f(0.0); // or it goes on for nothing
   }

@@ -34,10 +34,8 @@ impl Site {
         let sweep = |sec: &[P2], [a0, a1]: P2, m: usize| -> Vec<V3> {
             (0..=m).flat_map(|i| sec.iter().map(move |s| on(lerp(a0, a1, i as f64 / m as f64), s[0], s[1]))).collect()
         };
-        let inner = [[ri - 0.0, 11.0], [ri + 7.0, 17.0], [ro - 7.0, 17.0], [ro, 11.0]];
-        let mut sec = vec![[ri, -11.0]];
-        sec.extend(inner);
-        sec.extend([[ro, -11.0], [ro - 7.0, -17.0], [ri + 7.0, -17.0], [ri, -11.0]]);
+        let (a, b) = (ri + 7.0, ro - 7.0);
+        let sec = [[ri, -11.0], [ri, 11.0], [a, 17.0], [b, 17.0], [ro, 11.0], [ro, -11.0], [b, -17.0], [a, -17.0], [ri, -11.0]];
         let lines = |k: usize| if k < 8 { ink(if k < 2 { 0.95 } else { 0.8 }, 200.0) } else { None };
         let types = &[Under, Plain, Panels, Hull, Hull, Hull, Panels, Plain];
         let look = Look { closed_i: true, size: 260.0, types, tone: 124.0, line_k: Some(&lines), ..USUAL };
@@ -207,7 +205,7 @@ impl Site {
                     let t = q as f64 / m as f64;
                     let (x, arc) = (lerp(pier, 1.0 - pier, t), (PI * t).sin().powf(0.62) * (h - 17.0));
                     let on = |a: f64, y: f64| deck.at(s0 + x * w, s * hw * a, y);
-                    front.extend([on(0.82, -4.8), on(0.82, -h + 0.1 + (h - 16.0 - (h - 17.0)) + arc)]);
+                    front.extend([on(0.82, -4.8), on(0.82, -h + 1.1 + arc)]);
                     soffit.extend([on(0.82, -h + 1.1 + arc), on(0.5, -h + 1.1 + arc)]);
                 }
                 let edge = |k: usize| if k > 0 { ink(0.8, 40.0) } else { None };
@@ -672,7 +670,7 @@ impl Site {
         let far = 420.0;
         let go = |s: f64, a: f64, y: f64| {
             let q = mad(p1, dir, s);
-            [q[0] + dir[2] * a, q[1] + y - (s / 420.0_f64).powi(2) * 26.0, q[2] - dir[0] * a]
+            [q[0] + dir[2] * a, q[1] + y - (s / far).powi(2) * 26.0, q[2] - dir[0] * a]
         };
         for [a, y, w] in [[-hw, 1.1, 0.72], [hw, 1.1, 0.72], [-hw * 0.55, -2.6, 0.5], [hw * 0.55, -2.6, 0.5], [0.0, 0.0, 0.4]] {
             for i in 0..14 {

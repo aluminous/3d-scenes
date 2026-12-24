@@ -373,7 +373,7 @@ impl Builder {
         });
         for i in 0..4 {
             let j = (i + 1) % 4;
-            let n = [mul(q, -1.0), mul(s, 1.0), mul(q, 1.0), mul(s, -1.0)][i];
+            let n = [mul(q, -1.0), s, q, mul(s, -1.0)][i];
             let v = if i % 2 > 0 { h } else { w };
             let k = self.vx(p[i], 0.0, 0.0, n);
             self.vx(p[i + 4], long, 0.0, n);

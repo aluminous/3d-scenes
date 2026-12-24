@@ -9,6 +9,10 @@ fn march(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let t = at.xy / frame.haze_size;
   let d = textureLoad(depth, vec2i(t * frame.size), 0);
   let w = select(metres(d), 9000.0, d >= 1.0);
+  let z = log2(w) / 16.0 * 255.0;
+  if bare(t * frame.size, 8.0 * frame.px) {
+    return vec4f(0.0, 0.0, floor(z) / 255.0, fract(z));
+  }
   let r = ray(t);
   let long = length(r);
   let jitter = h2(vec2i(at.xy) & vec2i(7), 3);
@@ -57,6 +61,5 @@ fn march(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let thick = exp(-off * 1.5) * ramp(-b.w, b.w, end - s) * ramp(-b.w * 0.5, b.w, s);
     left *= 1.0 - saturate(strength * thick * (0.35 + 1.25 * n));
   }
-  let z = log2(w) / 16.0 * 255.0;
   return vec4f(1.0 - left, select(0.0, lit / max(whole, 1e-9), whole > 0.0), floor(z) / 255.0, fract(z));
 }

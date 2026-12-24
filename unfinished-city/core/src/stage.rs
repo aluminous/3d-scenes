@@ -138,14 +138,15 @@ impl Stage {
         let mut site = Site::new(7);
         let table = Table::new(&site.b.plots, &site.b.r);
         let traffic = site.traffic();
+        let tour = Tour::new(site); // that was the last use of the plots, which are large
         let mut stage = Stage {
             engine: Engine::new(device, queue, format, table),
-            tour: Tour::new(site),
+            tour,
             traffic,
             moment: Moment::default(),
             fit: Fit { size: [2, 2], px: 1.0, margin: [0.0; 4], spare: 1.0 },
             sheet,
-            next: sheet,
+            next: sheet % SHEETS.len(),
             phase: if calm { Phase::On } else { Phase::In },
             clock: 0.0,
             t: 0.0,
@@ -176,6 +177,7 @@ impl Stage {
         self.fit = fit;
         self.engine.spare = fit.spare;
         self.engine.resize(fit.size, fit.px);
+        self.drew = None; // nothing has been drawn at this size, even if everything else is the same
     }
     pub fn fit(&self) -> Fit {
         self.fit

@@ -11,13 +11,15 @@ use wgpu::*;
 macro_rules! wgsl {
     ($($part:literal)+) => { concat!($(include_str!(concat!("shaders/", $part, ".wgsl"))),+) };
 }
-const SURFACE: &str = wgsl!("common" "normals" "skins" "facade" "table" "places" "surface");
+const FACES: &str = wgsl!("common" "table" "faces");
+const SURFACE: &str = wgsl!("common" "normals" "skins" "facade" "table" "places" "rays" "whole" "surface");
 const GREEN: &str = wgsl!("common" "normals" "skins" "table" "card" "green");
 const TILES: &str = wgsl!("common" "whole" "tiles");
 const AROUND: &str = wgsl!("whole" "around");
 const CORNERS: &str = wgsl!("common" "normals" "rays" "whole" "corners");
 const HAZE: &str = wgsl!("common" "rays" "whole" "haze");
-const LINES: &str = wgsl!("common" "table" "card" "places" "lines");
+const PIECES: &str = wgsl!("common" "table" "stroke" "pieces");
+const LINES: &str = wgsl!("common" "table" "card" "places" "stroke" "lines");
 const PEOPLE: &str = wgsl!("common" "table" "card" "people");
 const PAGE: &str = wgsl!("common" "normals" "skins" "rays" "whole" "page");
 
@@ -57,6 +59,7 @@ struct Frame {
     up: [f32; 3],
     night: f32,
     margin: [f32; 4],
+    room: [f32; 4],
     size: [f32; 2],
     haze_size: [f32; 2],
     vanish: [f32; 2],
@@ -68,10 +71,16 @@ struct Frame {
     puff_strength: [f32; PUFFS],
 }
 
+/// More stretches of strokes than any page shows.
+const MOST_PIECES: usize = 1 << 17;
+/// More groups of one kind than any view shows.
+const MOST: usize = 1 << 16;
+
 /// One kind of thing that the city is made of, and what is drawn of it now.
 struct Layer {
     kind: Kind,
-    buffer: Stream,
+    /// Its groups, one number each.
+    groups: Buffer,
     count: usize,
     /// How many of its groups are close by.
     close: usize,
@@ -81,10 +90,11 @@ struct Layer {
 }
 impl Layer {
     fn new(gpu: &Gpu, grove: Grove) -> Self {
-        Layer { kind: Kind::new(grove), buffer: Stream::new(gpu, BufferUsages::VERTEX), count: 0, close: 0, at: 0, blind: true }
+        let usage = BufferUsages::VERTEX | BufferUsages::STORAGE | BufferUsages::COPY_DST;
+        Layer { kind: Kind::new(grove), groups: gpu.buffer(usage, MOST as u64 * 4), count: 0, close: 0, at: 0, blind: true }
     }
     fn draw(&self, pass: &mut RenderPass, count: usize) {
-        pass.set_vertex_buffer(0, self.buffer.0.slice(..));
+        pass.set_vertex_buffer(0, self.groups.slice(..));
         pass.draw_indexed(0..MANY as u32 * 6, 0, 0..count as u32);
     }
 }
@@ -113,6 +123,8 @@ const HERE: Place = Place { p: [0.0; 3], scale: 1.0, turn: [1.0, 0.0, 0.0, 1.0] 
 
 /// The pictures between passes, for one size of page.
 struct Targets {
+    /// Which face shows at every pixel.
+    faces: TextureView,
     strokes: TextureView,
     forms: TextureView,
     depth: TextureView,
@@ -125,9 +137,11 @@ struct Targets {
     around: TextureView,
     squares_size: [u32; 2],
     haze_size: [u32; 2],
+    see_surface: BindGroup,
     see_tiles: BindGroup,
     see_around: BindGroup,
     see_haze: BindGroup,
+    see_pieces: BindGroup,
     see_lines: BindGroup,
     see_people: BindGroup,
     /// One for each of the two far shadow maps.
@@ -135,14 +149,18 @@ struct Targets {
 }
 /// What the passes find in their last group of bindings.
 struct Layouts {
+    surface: BindGroupLayout,
     tiles: BindGroupLayout,
     around: BindGroupLayout,
     haze: BindGroupLayout,
+    pieces: BindGroupLayout,
     lines: BindGroupLayout,
     people: BindGroupLayout,
     page: BindGroupLayout,
 }
 struct Materials {
+    pencil: TextureView,
+    signs: TextureView,
     paper: TextureView,
     noise: TextureView,
     crowd: TextureView,
@@ -151,6 +169,7 @@ struct Materials {
     nearer: Sampler,
 }
 struct Pipelines {
+    faces: RenderPipeline,
     city: RenderPipeline,
     vehicle: RenderPipeline,
     green: RenderPipeline,
@@ -158,6 +177,7 @@ struct Pipelines {
     around: RenderPipeline,
     corners: RenderPipeline,
     haze: RenderPipeline,
+    pieces: ComputePipeline,
     city_lines: RenderPipeline,
     vehicle_lines: RenderPipeline,
     shade: RenderPipeline,
@@ -185,13 +205,16 @@ pub struct Engine {
     strokes: Layer,
     people: Layer,
     green: Layer,
+    /// The stretches of strokes that may show, found afresh by the graphics card for every frame. The tally says how many there are, and
+    /// has them drawn in lots of 64.
+    pieces: Buffer,
+    tally: Buffer,
     fleet: Fleet,
     /// Four corners after four, as two triangles each.
     quads: Buffer,
     city: BindGroup,
     frame: Buffer,
     see_frame: BindGroup,
-    see_surface: BindGroup,
     see_green: BindGroup,
     materials: Materials,
     layouts: Layouts,
@@ -217,13 +240,14 @@ impl Engine {
         let rgba = TextureFormat::Rgba8Unorm;
         let see_all = gpu.layout(&[Slot::Uniform]);
         let rows = gpu.layout(&[Slot::Rows]);
-        let surface = gpu.layout(&[Slot::Picture, Slot::Picture, Slot::Sampler, Slot::Sampler]);
         let green = gpu.layout(&[Slot::Picture, Slot::Sampler]);
         let layouts = Layouts {
+            surface: gpu.layout(&[Slot::Picture, Slot::Picture, Slot::Sampler, Slot::Sampler, Slot::Numbers, Slot::Rows]),
             tiles: gpu.layout(&[Slot::Depth, Slot::Picture]),
             around: gpu.layout(&[Slot::Numbers]),
             haze: gpu.layout(&[Slot::Depth, Slot::Picture, Slot::Volume, Slot::Sampler]),
-            lines: gpu.layout(&[Slot::Depth, Slot::Picture, Slot::Numbers, Slot::Numbers]),
+            pieces: gpu.layout(&[Slot::Numbers, Slot::Numbers, Slot::Rows, Slot::Fills, Slot::Fills]),
+            lines: gpu.layout(&[Slot::Depth, Slot::Picture, Slot::Rows, Slot::Rows]),
             people: gpu.layout(&[Slot::Picture, Slot::Sampler, Slot::Depth, Slot::Picture]),
             page: gpu.layout(&[
                 Slot::Picture,
@@ -258,7 +282,7 @@ impl Engine {
             step_mode: VertexStepMode::Instance,
             attributes: &vertex_attr_array![4 => Float32x3, 5 => Float32, 6 => Float32x4],
         };
-        let surfaces = |name, code: &ShaderModule, vertex, fragment, buffers: &[VertexBufferLayout], last| {
+        let surfaces = |name, code: &ShaderModule, vertex, fragment, buffers: &[VertexBufferLayout], last, depth: DepthStencilState| {
             gpu.pipeline(Recipe {
                 name,
                 code,
@@ -267,7 +291,7 @@ impl Engine {
                 groups: [Some(&see_all), Some(&rows), Some(last)],
                 buffers,
                 targets: &[plain(rgba), plain(rgba)],
-                depth: Some(ahead_of_others()),
+                depth: Some(depth),
             })
         };
         let ink = |name, code: &ShaderModule, vertex, fragment, buffers: &[VertexBufferLayout], last, depth: &DepthStencilState| {
@@ -298,14 +322,25 @@ impl Engine {
         let people_code = gpu.shader("people", PEOPLE);
         let vehicle = [corner, place.clone()];
         let pipelines = Pipelines {
-            city: surfaces("city", &surface_code, "city", "standing", &[GROUPS], &surface),
-            vehicle: surfaces("vehicles", &surface_code, "vehicle", "moving", &vehicle, &surface),
-            green: surfaces("green", &gpu.shader("green", GREEN), "grow", "leaf", &[GROUPS], &green),
+            faces: gpu.pipeline(Recipe {
+                name: "faces",
+                code: &gpu.shader("faces", FACES),
+                vertex: "city",
+                fragment: Some("mark"),
+                groups: [Some(&see_all), Some(&rows), None],
+                buffers: &[GROUPS],
+                targets: &[plain(TextureFormat::R32Uint)],
+                depth: Some(ahead_of_others()),
+            }),
+            city: surfaces("city", &surface_code, "whole", "standing", &[], &layouts.surface, anywhere.clone()),
+            vehicle: surfaces("vehicles", &surface_code, "vehicle", "moving", &vehicle, &layouts.surface, ahead_of_others()),
+            green: surfaces("green", &gpu.shader("green", GREEN), "grow", "leaf", &[GROUPS], &green, ahead_of_others()),
             tiles: whole("tiles", TILES, "squares", &layouts.tiles, TextureFormat::Rg16Uint),
-            around: whole("around", AROUND, "around", &layouts.around, TextureFormat::Rg16Uint),
+            around: whole("around", AROUND, "around", &layouts.around, TextureFormat::R16Uint),
             corners: whole("corners", CORNERS, "corners", &layouts.tiles, rgba),
             haze: whole("haze", HAZE, "march", &layouts.haze, rgba),
-            city_lines: ink("lines", &lines_code, "city", "pencil", &[GROUPS], &layouts.lines, &anywhere),
+            pieces: gpu.compute("pieces", PIECES, "sort_out", [&see_all, &rows, &layouts.pieces]),
+            city_lines: ink("lines", &lines_code, "city", "pencil", &[], &layouts.lines, &anywhere),
             vehicle_lines: ink("moving lines", &lines_code, "vehicle", "pencil", &[place], &layouts.lines, &anywhere),
             shade: ink("shade", &people_code, "crowd_shade", "shade", &[GROUPS], &layouts.people, &anywhere),
             people: ink("people", &people_code, "crowd_itself", "figure", &[GROUPS], &layouts.people, &ahead_of_others()),
@@ -313,6 +348,8 @@ impl Engine {
         };
 
         let materials = Materials {
+            pencil: gpu.picture(materials::strokes(), rgba, false),
+            signs: gpu.picture(materials::signs(), TextureFormat::R8Unorm, true),
             paper: gpu.picture(materials::paper(), rgba, false),
             noise: gpu.volume(materials::HAZE, &materials::haze()),
             crowd: gpu.picture(materials::crowd(), rgba, true),
@@ -320,37 +357,38 @@ impl Engine {
             soft: gpu.sampler(AddressMode::ClampToEdge, true, None),
             nearer: gpu.sampler(AddressMode::ClampToEdge, false, Some(CompareFunction::LessEqual)),
         };
-        let pencil = gpu.picture(materials::strokes(), rgba, false);
-        let signs = gpu.picture(materials::signs(), TextureFormat::R8Unorm, true);
         let leaves = gpu.picture(materials::leaves(), rgba, true);
-        let (tiled, soft) = (BindingResource::Sampler(&materials.tiled), BindingResource::Sampler(&materials.soft));
-        let picture = BindingResource::TextureView;
-        let see_surface = gpu.bind(&surface, vec![picture(&pencil), picture(&signs), tiled, soft.clone()]);
-        let see_green = gpu.bind(&green, vec![picture(&leaves), soft]);
+        let see_green = gpu.bind(&green, vec![BindingResource::TextureView(&leaves), BindingResource::Sampler(&materials.soft)]);
 
         let sunlight = Sunlight::new(&gpu, &rows);
         let fleet = Fleet::new(&gpu, &rows);
         let most = fleet.models.iter().map(|m| m.strokes[1] as usize).fold(WINGS.max(MANY), usize::max) as u16;
-        let quads: Vec<u16> = (0..most).flat_map(|i| [0, 1, 2, 0, 2, 3].map(|k| i * 4 + k)).collect();
+        // each half of a face begins with a corner of its own, which tells the two apart
+        let quads: Vec<u16> = (0..most).flat_map(|i| [0, 1, 2, 2, 3, 0].map(|k| i * 4 + k)).collect();
         let city = gpu.filled(BufferUsages::STORAGE, bytemuck::cast_slice(&table.rows));
         let city = gpu.bind(&rows, vec![city.as_entire_binding()]);
         let frame = gpu.buffer(BufferUsages::UNIFORM | BufferUsages::COPY_DST, size_of::<Frame>() as u64);
         let see_frame = gpu.bind(&see_all, vec![frame.as_entire_binding()]);
         let size = [64, 64];
+        let (faces, strokes) = (Layer::new(&gpu, table.faces), Layer::new(&gpu, table.strokes));
+        let pieces = gpu.buffer(BufferUsages::STORAGE, MOST_PIECES as u64 * 16);
+        let tally = gpu.buffer(BufferUsages::STORAGE | BufferUsages::INDIRECT | BufferUsages::COPY_DST, 24);
+        let lists = [&faces.groups, &strokes.groups, &pieces, &tally];
         Engine {
-            faces: Layer::new(&gpu, table.faces),
-            strokes: Layer::new(&gpu, table.strokes),
             people: Layer::new(&gpu, table.people),
             green: Layer::new(&gpu, table.green),
             quads: gpu.filled(BufferUsages::INDEX, bytemuck::cast_slice(&quads)),
-            targets: Targets::new(&gpu, &layouts, &materials, &sunlight, size, 1.0),
+            targets: Targets::new(&gpu, &layouts, &materials, &sunlight, lists, size, 1.0),
+            faces,
+            strokes,
+            pieces,
+            tally,
             gpu,
             sunlight,
             fleet,
             city,
             frame,
             see_frame,
-            see_surface,
             see_green,
             materials,
             layouts,
@@ -371,7 +409,8 @@ impl Engine {
         let size = size.map(|x| x.max(2));
         if (size, px) != (self.size, self.px) {
             (self.size, self.px) = (size, px);
-            self.targets = Targets::new(&self.gpu, &self.layouts, &self.materials, &self.sunlight, size, px);
+            let lists = [&self.faces.groups, &self.strokes.groups, &self.pieces, &self.tally];
+            self.targets = Targets::new(&self.gpu, &self.layouts, &self.materials, &self.sunlight, lists, size, px);
         }
     }
     pub fn size(&self) -> [u32; 2] {
@@ -398,7 +437,9 @@ impl Engine {
         let go = last.as_ref().map_or([0.0; 3], |(l, _)| sub(view.eye, l.eye));
         let tile = |v: &View| [0, 2].map(|x| (v.eye[x] / P).floor());
         let slow = last.is_some_and(|(l, spare)| {
-            l.size == view.size && spare == self.spare && tile(&l) == tile(&view) && hypot(go) < 0.5 && view.turned(&l) < 10.0
+            // within what the lists have to spare at the edges
+            let near = view.turned(&l) < 10.0_f64.min(view.size[0].min(view.size[1]) * 0.02);
+            l.size == view.size && spare == self.spare && tile(&l) == tile(&view) && hypot(go) < 0.5 && near
         });
         let veil = self.veil.as_mut().and_then(|v| (v.follow(&view, go) && !self.sees_all).then_some(&*v));
         let planes = [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)].map(|(axis, sign)| plane(&view.m, axis, sign, 1.04));
@@ -410,8 +451,9 @@ impl Engine {
             }
             let least = least * view.fine;
             let list = l.kind.gather(&Search { eye: view.eye, along: view.along(), planes: &planes, least, veil, order, casts: false });
-            l.buffer.write(gpu, &list.groups);
-            (l.count, l.close, l.at, l.blind) = (list.groups.len(), list.within(0.25 / view.fine), beat, veil.is_none());
+            let groups = &list.groups[..list.groups.len().min(MOST)];
+            gpu.queue.write_buffer(&l.groups, 0, bytemuck::cast_slice(groups));
+            (l.count, l.close, l.at, l.blind) = (groups.len(), list.within(0.25 / view.fine), beat, veil.is_none());
         };
         look(&mut self.faces, 0, 1.3 * self.spare, Order::Far);
         look(&mut self.strokes, 1, 4.99 * self.spare, Order::Fixed);
@@ -426,6 +468,7 @@ impl Engine {
         let asks = self.asked.is_none() && (!slow || self.beat & 1 == 1 || self.veil.is_none());
         let asked = asks.then(|| self.ask(&mut encoder, view));
         self.whole(&mut encoder, &self.pipelines.around, &t.see_around, &t.around);
+        self.sort_out(&mut encoder);
         self.whole(&mut encoder, &self.pipelines.corners, &t.see_tiles, &t.corners);
         self.whole(&mut encoder, &self.pipelines.haze, &t.see_haze, &t.haze);
         self.ink(&mut encoder, now.wings.len().min(WINGS));
@@ -444,6 +487,10 @@ impl Engine {
     fn tell(&self, view: &View, page: &Page, now: &Moment) {
         let three = |v: V3| v.map(|x| x as f32);
         let size = view.size;
+        // nothing runs further past the border than this many reference pixels
+        const PAST: f64 = 16.0;
+        let [left, bottom, right, top] = page.margin.map(|x| ((x - PAST) * self.px).max(0.0));
+        let room = [left, bottom, size[0] - right, size[1] - top];
         let vanish = view.vanish(page.heading).map_or([-1e4, 0.0], |v| [v[0] * size[0] / self.px, v[1] * size[1] / self.px]);
         let (mut puffs, mut puff_strength) = ([[0.0; 4]; PUFFS], [0.0; PUFFS]);
         for (i, (puff, strength)) in now.puffs.iter().take(PUFFS).enumerate() {
@@ -463,6 +510,7 @@ impl Engine {
             up: three(mul(view.up, view.half)),
             night: page.night as u8 as f32,
             margin: page.margin.map(|x| x as f32),
+            room: room.map(|x| x as f32),
             size: size.map(|x| x as f32),
             haze_size: self.targets.haze_size.map(|x| x as f32),
             vanish: vanish.map(|x| x as f32),
@@ -481,17 +529,29 @@ impl Engine {
         let bare = Color { r: 0.5, g: 0.5, b: 0.0, a: 0.5 };
         let sky = Color { a: 0.0, ..bare }; // no skin, and nothing that glows
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-            label: Some("surfaces"),
-            color_attachments: &[Some(color(&t.strokes, bare)), Some(color(&t.forms, sky))],
+            label: Some("faces"),
+            color_attachments: &[Some(color(&t.faces, Color::TRANSPARENT))],
             depth_stencil_attachment: Some(depth(&t.depth, true, StoreOp::Store)),
             ..Default::default()
         });
         pass.set_bind_group(0, &self.see_frame, &[]);
         pass.set_bind_group(1, &self.city, &[]);
-        pass.set_bind_group(2, &self.see_surface, &[]);
         pass.set_index_buffer(self.quads.slice(..), IndexFormat::Uint16);
-        pass.set_pipeline(&self.pipelines.city);
+        pass.set_pipeline(&self.pipelines.faces);
         self.faces.draw(&mut pass, self.faces.count);
+        drop(pass);
+
+        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+            label: Some("surfaces"),
+            color_attachments: &[Some(color(&t.strokes, bare)), Some(color(&t.forms, sky))],
+            depth_stencil_attachment: Some(depth(&t.depth, false, StoreOp::Store)),
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &self.see_frame, &[]);
+        pass.set_bind_group(1, &self.city, &[]);
+        pass.set_bind_group(2, &t.see_surface, &[]);
+        pass.set_pipeline(&self.pipelines.city);
+        pass.draw(0..3, 0..1);
 
         pass.set_pipeline(&self.pipelines.vehicle);
         pass.set_index_buffer(self.fleet.index.slice(..), IndexFormat::Uint32);
@@ -505,6 +565,18 @@ impl Engine {
         pass.set_bind_group(2, &self.see_green, &[]);
         pass.set_index_buffer(self.quads.slice(..), IndexFormat::Uint16);
         self.green.draw(&mut pass, self.green.count);
+    }
+
+    /// Finds the stretches of strokes that may show.
+    fn sort_out(&self, encoder: &mut CommandEncoder) {
+        let none: [u32; 6] = [MANY as u32 * 6, 0, 0, 0, 0, 0];
+        self.gpu.queue.write_buffer(&self.tally, 0, bytemuck::bytes_of(&none));
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&self.pipelines.pieces);
+        pass.set_bind_group(0, &self.see_frame, &[]);
+        pass.set_bind_group(1, &self.city, &[]);
+        pass.set_bind_group(2, &self.targets.see_pieces, &[]);
+        pass.dispatch_workgroups(self.strokes.count as u32, 1, 1);
     }
 
     /// Strokes, and the crowd over them.
@@ -521,7 +593,7 @@ impl Engine {
         pass.set_bind_group(1, &self.city, &[]);
         pass.set_bind_group(2, &t.see_lines, &[]);
         pass.set_pipeline(&self.pipelines.city_lines);
-        self.strokes.draw(&mut pass, self.strokes.count);
+        pass.draw_indexed_indirect(&self.tally, 0);
 
         pass.set_pipeline(&self.pipelines.vehicle_lines);
         pass.set_bind_group(1, &self.fleet.group, &[]);
@@ -565,42 +637,50 @@ impl Engine {
     }
     /// Takes in what an earlier frame found out about distances, if the answer has come.
     fn hear(&mut self) {
-        let _ = self.gpu.device.poll(PollType::Poll);
         let Some(asked) = self.asked.take_if(|a| a.state.load(Ordering::Acquire) != WAITING) else { return };
         if let (READY, Ok(data)) = (asked.state.load(Ordering::Acquire), asked.buffer.get_mapped_range(..)) {
             let rows = data.chunks_exact(asked.row).flat_map(|r| r[..asked.columns * 4].chunks_exact(4));
             let squares = rows.map(|c| [u16::from_le_bytes([c[0], c[1]]), u16::from_le_bytes([c[2], c[3]])]);
             self.veil = Some(Veil::new(asked.view, asked.columns, squares));
         }
+        asked.buffer.destroy();
     }
 }
 
 impl Targets {
-    fn new(gpu: &Gpu, layouts: &Layouts, m: &Materials, sunlight: &Sunlight, size: [u32; 2], px: f64) -> Self {
+    #[allow(clippy::too_many_arguments)]
+    fn new(gpu: &Gpu, layouts: &Layouts, m: &Materials, sunlight: &Sunlight, lists: [&Buffer; 4], size: [u32; 2], px: f64) -> Self {
         let rgba = |size: [u32; 2]| gpu.target(size, TextureFormat::Rgba8Unorm, TextureUsages::empty());
         let deep = || gpu.target(size, DEPTH, TextureUsages::empty());
         let squares_size = size.map(|x| x.div_ceil(SQUARE));
-        let numbers = || gpu.target(squares_size, TextureFormat::Rg16Uint, TextureUsages::COPY_SRC);
         let haze_size = size.map(|x| (x as f64 / (4.0 * (px * 0.75).max(1.0))).ceil() as u32);
+        let faces = gpu.target(size, TextureFormat::R32Uint, TextureUsages::empty());
         let (strokes, forms, depth, crowd, lines) = (rgba(size), rgba(size), deep(), deep(), rgba(size));
-        let (corners, haze, squares, around) = (rgba(size.map(|x| x.div_ceil(2))), rgba(haze_size), numbers(), numbers());
+        let (corners, haze) = (rgba(size.map(|x| x.div_ceil(2))), rgba(haze_size));
+        let squares = gpu.target(squares_size, TextureFormat::Rg16Uint, TextureUsages::COPY_SRC);
+        let around = gpu.target(squares_size, TextureFormat::R16Uint, TextureUsages::empty());
 
         let picture = BindingResource::TextureView;
+        let [face_groups, stroke_groups, pieces, tally] = lists.map(Buffer::as_entire_binding);
         let (tiled, soft) = (BindingResource::Sampler(&m.tiled), BindingResource::Sampler(&m.soft));
         let page = |far: &TextureView| {
             let pictures = [&strokes, &forms, &depth, &corners, &haze, &lines, &m.paper, &sunlight.bands, &m.noise, &sunlight.maps[0], far];
             let samplers = [tiled.clone(), soft.clone(), BindingResource::Sampler(&m.nearer)];
             gpu.bind(&layouts.page, pictures.map(BindingResource::TextureView).into_iter().chain(samplers).collect())
         };
+        let surface = [&m.pencil, &m.signs].map(BindingResource::TextureView).into_iter().chain([tiled.clone(), soft.clone()]);
         Targets {
+            see_surface: gpu.bind(&layouts.surface, surface.chain([picture(&faces), face_groups]).collect()),
             see_tiles: gpu.bind(&layouts.tiles, vec![picture(&depth), picture(&forms)]),
             see_around: gpu.bind(&layouts.around, vec![picture(&squares)]),
             see_haze: gpu.bind(&layouts.haze, vec![picture(&depth), picture(&sunlight.bands), picture(&m.noise), tiled.clone()]),
-            see_lines: gpu.bind(&layouts.lines, vec![picture(&depth), picture(&haze), picture(&squares), picture(&around)]),
+            see_pieces: gpu.bind(&layouts.pieces, vec![picture(&squares), picture(&around), stroke_groups, pieces.clone(), tally.clone()]),
+            see_lines: gpu.bind(&layouts.lines, vec![picture(&depth), picture(&haze), pieces, tally]),
             see_people: gpu.bind(&layouts.people, vec![picture(&m.crowd), soft.clone(), picture(&depth), picture(&haze)]),
             see_page: [page(&sunlight.maps[1]), page(&sunlight.maps[2])],
             squares_size,
             haze_size,
+            faces,
             strokes,
             forms,
             depth,
@@ -610,6 +690,15 @@ impl Targets {
             crowd,
             squares,
             around,
+        }
+    }
+}
+/// A browser only frees what was dropped when it next tidies up, and while a window is being resized that is far too late.
+impl Drop for Targets {
+    fn drop(&mut self) {
+        let Targets { faces, strokes, forms, depth, corners, haze, lines, crowd, squares, around, .. } = self;
+        for view in [faces, strokes, forms, depth, corners, haze, lines, crowd, squares, around] {
+            view.texture().destroy();
         }
     }
 }

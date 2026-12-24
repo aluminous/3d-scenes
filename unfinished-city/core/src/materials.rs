@@ -2,8 +2,8 @@
 //! namely the crowd, the leaves and the stencilled numbers.
 use crate::math::*;
 use tiny_skia::{
-    BlendMode, Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, Point, Rect,
-    Shader, SpreadMode, Stroke, Transform,
+    BlendMode, Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, Point, Shader,
+    SpreadMode, Stroke, Transform,
 };
 
 /// A picture with four numbers from 0 to 255 to a point.
@@ -49,8 +49,8 @@ fn equalise(a: &mut [f32]) {
 }
 
 /// A box blur that wraps at the edges; run a few times it is close to gaussian.
-fn blur(mut a: Vec<f32>, n: usize, r: usize, passes: usize) -> Vec<f32> {
-    let w = 1.0 / (2 * r + 1) as f64;
+fn blur(mut a: Vec<f32>, r: usize, passes: usize) -> Vec<f32> {
+    let (n, w) = (SIDE, 1.0 / (2 * r + 1) as f64);
     // along one row or column, from one field to the other
     let run = |from: &[f32], to: &mut [f32], start: usize, step: usize| {
         let at = |i: usize| from[start + i % n * step] as f64;
@@ -86,7 +86,7 @@ fn weave(fields: [&[f32]; 4]) -> Picture {
 pub fn paper() -> Picture {
     let r = &Rng::new(11);
     let fine = white(r);
-    let layers = [(0.62, blur(white(r), SIDE, 1, 1)), (0.2, blur(white(r), SIDE, 1, 2)), (0.16, blur(white(r), SIDE, 5, 2))];
+    let layers = [(0.62, blur(white(r), 1, 1)), (0.2, blur(white(r), 1, 2)), (0.16, blur(white(r), 5, 2))];
     let mut tooth: Vec<f64> = fine.iter().map(|x| 2.9 * (*x as f64 - 0.5)).collect();
     for (weight, a) in layers {
         let mean = a.iter().map(|x| *x as f64).sum::<f64>() / a.len() as f64;
@@ -98,7 +98,7 @@ pub fn paper() -> Picture {
     let mut tooth: Vec<f32> = tooth.into_iter().map(|x| x as f32).collect();
     equalise(&mut tooth);
     let slow = |radius| {
-        let mut a = blur(white(r), SIDE, radius, 3);
+        let mut a = blur(white(r), radius, 3);
         equalise(&mut a);
         a
     };
@@ -159,12 +159,12 @@ pub fn haze() -> Vec<u8> {
     for (cells, amp) in [(3, 1.0), (6, 0.55), (12, 0.3), (24, 0.14)] {
         let lattice: Vec<f64> = (0..cells * cells * cells).map(|_| r.next() as f32 as f64).collect();
         let at = |x: usize, y: usize, z: usize| lattice[(z % cells * cells + y % cells) * cells + x % cells];
-        let along = |i: usize| {
+        let along: [(usize, f64); HAZE] = std::array::from_fn(|i| {
             let p = i as f64 / HAZE as f64 * cells as f64;
             (p as usize, p.fract() * p.fract() * (3.0 - 2.0 * p.fract()))
-        };
+        });
         for (q, sum) in sum.iter_mut().enumerate() {
-            let ((i, u), (j, v), (k, w)) = (along(q % HAZE), along(q / HAZE % HAZE), along(q / HAZE / HAZE));
+            let ((i, u), (j, v), (k, w)) = (along[q % HAZE], along[q / HAZE % HAZE], along[q / HAZE / HAZE]);
             let c = |a| lerp(lerp(at(i, j, a), at(i + 1, j, a), u), lerp(at(i, j + 1, a), at(i + 1, j + 1, a), u), v);
             *sum = (*sum as f64 + amp * lerp(c(k), c(k + 1), w)) as f32;
         }
@@ -195,10 +195,10 @@ impl Pad {
         let pen = Stroke { width: width as f32, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
         self.0.stroke_path(p, paint, &pen, Transform::identity(), inside);
     }
-    /// Fills a rectangle, as far as it lies inside.
-    fn wash(&mut self, [x, y, w, h]: [f64; 4], paint: &Paint, inside: Option<&Mask>) {
-        if let Some(r) = Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {
-            self.0.fill_rect(r, paint, Transform::identity(), inside);
+    /// Fills a shape of which there is a mask already.
+    fn wash(&mut self, p: &Path, paint: &Paint, inside: &Mask) {
+        if let Some(all) = p.bounds().outset(1.0, 1.0) {
+            self.0.fill_rect(all, paint, Transform::identity(), Some(inside));
         }
     }
     fn inside(&self, p: &Path) -> Mask {
@@ -433,8 +433,7 @@ impl Figure<'_> {
             mask.fill(path, &solid);
             mask.stroke(path, lw, &solid, None);
             let inside = ink.inside(path);
-            let [left, top] = self.at(-0.3, 1.05);
-            ink.wash([left, top, h * 0.6, h * 1.1], &Pad::paint(round(dark * 200.0) / 255.0, 1.0), Some(&inside));
+            ink.wash(path, &Pad::paint(round(dark * 200.0) / 255.0, 1.0), &inside);
             // cloth hangs, so the strokes do too: light catches the left of every form, the right is worked over again and again
             let w = x[1] - x[0];
             for _ in 0..round((24.0 + h * 0.2) * (w * (y[1] - y[0]) / 0.16).sqrt()) as usize {
@@ -498,15 +497,15 @@ pub fn leaves() -> Picture {
         }
         let path = path.close().done();
         mask.fill(&path, &Pad::paint(1.0, 1.0));
-        let (inside, all) = (ink.inside(&path), [x - size * 2.0, y - size * 2.0, size * 4.0, size * 4.0]);
-        ink.wash(all, &Pad::paint(0.0, 1.0), Some(&inside));
+        let inside = ink.inside(&path);
+        ink.wash(&path, &Pad::paint(0.0, 1.0), &inside);
         let stop = |at, alpha| GradientStop::new(at, Color::from_rgba(1.0, 1.0, 1.0, alpha).expect("numbers from 0 to 1"));
         let point = |x: f64, y: f64| Point::from_xy(x as f32, y as f32);
         let (from, to) = (point(x - size * 0.7, y - size), point(x + size * 0.6, y + size));
         let stops = vec![stop(0.0, 0.06), stop(0.45, 0.3), stop(1.0, 0.86)];
         let mut shade = Pad::paint(1.0, 1.0);
         shade.shader = LinearGradient::new(from, to, stops, SpreadMode::Pad, Transform::identity()).expect("two points apart");
-        ink.wash(all, &shade, Some(&inside));
+        ink.wash(&path, &shade, &inside);
         for _ in 0..26 {
             let (u, v) = (x + (r.next() - 0.35) * size * 1.9, y + (r.next() - 0.25) * size * 1.9);
             let (q, paint, width) = (size * r.range(0.1, 0.26), Pad::paint(1.0, 0.25 + 0.6 * r.next()), r.range(0.8, 2.0));

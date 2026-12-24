@@ -253,6 +253,6 @@ run(async () => {
   };
   const queue = [...chosen]; /* three at a time */
   await Promise.all([1, 2, 3].map(async () => { while (queue.length) await one(queue.shift()); }));
-  console.log(`\n${faults ? `${faults} faults` : 'all fine'} in ${chosen.length} of ${RUNS.length} runs`);
+  console.log(`\n${chosen.length} runs: ${faults ? `${faults} faults` : 'all fine'}`);
   return !faults;
 });

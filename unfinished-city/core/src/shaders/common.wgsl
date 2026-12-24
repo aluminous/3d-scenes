@@ -29,6 +29,8 @@ struct Frame {
   night: f32,
   /// The margins of the sheet in reference pixels: left, bottom, right, top.
   margin: vec4f,
+  /// Where anything is drawn at all, in pixels: the border and what runs past it, or the whole page.
+  room: vec4f,
   /// Sizes of the page and of the haze, in pixels.
   size: vec2f,
   haze_size: vec2f,
@@ -113,6 +115,10 @@ fn turn_of(w: f32) -> f32 {
 /// From the matrices' own space, where up is up and depth runs from -1 to 1, to a picture that is kept bottom row first.
 fn to_picture(p: vec4f) -> vec4f {
   return vec4f(p.x, -p.y, (p.z + p.w) * 0.5, p.w);
+}
+/// Is there nothing to draw at this pixel, nor within so many pixels of it?
+fn bare(at: vec2f, reach: f32) -> bool {
+  return any(at < frame.room.xy - reach) || any(at > frame.room.zw + reach);
 }
 /// Nowhere on the page.
 const NOWHERE = vec4f(2.0, 2.0, 2.0, 1.0);

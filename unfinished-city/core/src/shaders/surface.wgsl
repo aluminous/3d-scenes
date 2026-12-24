@@ -3,7 +3,10 @@
 @group(2) @binding(1) var signs: texture_2d<f32>;
 @group(2) @binding(2) var tiled: sampler;
 @group(2) @binding(3) var soft: sampler;
+@group(2) @binding(4) var faces: texture_2d<u32>;
+@group(2) @binding(5) var<storage, read> groups: array<u32>;
 
+/// A place on a surface.
 struct Point {
   @builtin(position) at: vec4f,
   /// Metres across and up the surface, its normal, and where it is, seen from the eye.
@@ -12,14 +15,6 @@ struct Point {
   @location(2) p: vec3f,
   /// Skin, tone, a number of its own, variation.
   @location(3) @interpolate(flat) marks: vec4u,
-}
-@vertex
-fn city(@builtin(vertex_index) vertex: u32, @location(0) g: u32) -> Point {
-  let i = first_row(g) + vertex * 2u;
-  let a = table[i];
-  let b = table[i + 1u];
-  let p = bitcast<vec3f>(a.xyz) + tile_of(g, frame.eye);
-  return Point(to_picture(frame.view * vec4f(p, 1.0)), bitcast<vec2f>(b.xy), unpack4x8snorm(a.w).xyz, p, bytes(b.z));
 }
 @vertex
 fn vehicle(@location(0) a: vec3f, @location(1) uv: vec2f, @location(2) n: vec4f, @location(3) marks: vec4u, place: Place) -> Point {
@@ -65,9 +60,8 @@ struct Forms {
   @location(1) form: vec4f,
 }
 const GLOWS = 128;
-fn drawn(v: Point, flags: i32) -> Forms {
-  let dx = dpdx(v.uv);
-  let dy = dpdy(v.uv);
+/// dx and dy: how uv changes from pixel to pixel.
+fn drawn(v: Point, dx: vec2f, dy: vec2f, flags: i32) -> Forms {
   // the second layer of strokes lies across the first
   let uv2 = vec2f(v.uv.x * 0.8 + v.uv.y * 0.6, v.uv.y * 0.8 - v.uv.x * 0.6);
   let dx2 = vec2f(dx.x * 0.8 + dx.y * 0.6, dx.y * 0.8 - dx.x * 0.6);
@@ -99,13 +93,52 @@ fn drawn(v: Point, flags: i32) -> Forms {
     vec4f(fold(n), f32(marks.z) / 255.0, f32(what) / 255.0),
   );
 }
+/// The city: every pixel once, however much stands behind it. What its face says there follows from where the ray through the pixel meets
+/// the face, and so does how fast that changes across the page.
 @fragment
-fn standing(v: Point) -> Forms {
-  return drawn(v, 0);
+fn standing(@builtin(position) at: vec4f) -> Forms {
+  let id = textureLoad(faces, vec2i(at.xy), 0).x;
+  // at night light spreads 30 pixels
+  if id == 0u || bare(at.xy, (8.0 + 28.0 * frame.night) * frame.px) {
+    return Forms(vec4f(0.5, 0.5, 0.0, 0.5), vec4f(0.5, 0.5, 0.0, 0.0));
+  }
+  let g = groups[(id - 1u) >> 7u];
+  let half = (id - 1u) & 127u;
+  let face = first_row(g) + (half >> 1u) * 8u;
+  let first = (half & 1u) * 2u;
+  let i = face + vec3u(first, first + 1u, (first + 2u) & 3u) * 2u;
+  let a = table[i.x];
+  let b = table[i.y];
+  let c = table[i.z];
+  let marks = table[face + 1u].z;
+  // two sides of this half, its normal, and for each side what tells how far along it something is
+  let p0 = bitcast<vec3f>(a.xyz) + tile_of(g, frame.eye);
+  let e1 = bitcast<vec3f>(b.xyz) - bitcast<vec3f>(a.xyz);
+  let e2 = bitcast<vec3f>(c.xyz) - bitcast<vec3f>(a.xyz);
+  let m = cross(e1, e2);
+  let s1 = cross(e2, m) / dot(m, m);
+  let s2 = cross(m, e1) / dot(m, m);
+  let r = ray(at.xy / frame.size);
+  let slant = 1.0 / dot(r, m);
+  let w = dot(p0, m) * slant;
+  let p = r * w;
+  let k = vec2f(dot(p - p0, s1), dot(p - p0, s2));
+  // and how far it is to the same face under the next pixel, across and up
+  let px = (frame.across - r * (dot(frame.across, m) * slant)) * (w * 2.0 / frame.size.x);
+  let py = (frame.up - r * (dot(frame.up, m) * slant)) * (w * 2.0 / frame.size.y);
+
+  let uv = bitcast<vec2f>(table[i.x + 1u].xy);
+  let u1 = bitcast<vec2f>(table[i.y + 1u].xy) - uv;
+  let u2 = bitcast<vec2f>(table[i.z + 1u].xy) - uv;
+  let dx = u1 * dot(px, s1) + u2 * dot(px, s2);
+  let dy = u1 * dot(py, s1) + u2 * dot(py, s2);
+  let n = unpack4x8snorm(a.w).xyz;
+  let v = Point(at, uv + u1 * k.x + u2 * k.y, n + (unpack4x8snorm(b.w).xyz - n) * k.x + (unpack4x8snorm(c.w).xyz - n) * k.y, p, bytes(marks));
+  return drawn(v, dx, dy, 0);
 }
 /// This one moves, so nothing should count on it to hide what is behind.
 const MOVES = 32;
 @fragment
 fn moving(v: Point) -> Forms {
-  return drawn(v, MOVES);
+  return drawn(v, dpdx(v.uv), dpdy(v.uv), MOVES);
 }

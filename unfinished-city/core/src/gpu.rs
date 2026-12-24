@@ -7,6 +7,8 @@ use wgpu::*;
 pub enum Slot {
     Uniform,
     Rows,
+    /// Rows that a compute pass writes.
+    Fills,
     Picture,
     Volume,
     Numbers,
@@ -41,11 +43,12 @@ impl Gpu {
         let float = TextureSampleType::Float { filterable: true };
         let entry = |(i, slot): (usize, &Slot)| BindGroupLayoutEntry {
             binding: i as u32,
-            visibility: ShaderStages::VERTEX_FRAGMENT,
+            visibility: ShaderStages::COMPUTE | if let Slot::Fills = slot { ShaderStages::NONE } else { ShaderStages::VERTEX_FRAGMENT },
             count: None,
             ty: match slot {
                 Slot::Uniform => buffer(BufferBindingType::Uniform),
                 Slot::Rows => buffer(BufferBindingType::Storage { read_only: true }),
+                Slot::Fills => buffer(BufferBindingType::Storage { read_only: false }),
                 Slot::Picture => texture(float, TextureViewDimension::D2),
                 Slot::Volume => texture(float, TextureViewDimension::D3),
                 Slot::Numbers => texture(TextureSampleType::Uint, TextureViewDimension::D2),
@@ -81,6 +84,17 @@ impl Gpu {
                 targets: &targets,
             }),
             multiview_mask: None,
+            cache: None,
+        })
+    }
+    pub fn compute(&self, name: &str, code: &str, entry: &str, groups: [&BindGroupLayout; 3]) -> ComputePipeline {
+        let layout = PipelineLayoutDescriptor { label: Some(name), bind_group_layouts: &groups.map(Some), immediate_size: 0 };
+        self.device.create_compute_pipeline(&ComputePipelineDescriptor {
+            label: Some(name),
+            layout: Some(&self.device.create_pipeline_layout(&layout)),
+            module: &self.shader(name, code),
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
             cache: None,
         })
     }
@@ -123,8 +137,11 @@ impl Gpu {
                 p = p.halved();
             }
             let size = size(&p);
-            let texels = if format == TextureFormat::R8Unorm { p.data.iter().step_by(4).copied().collect() } else { p.data.clone() };
-            self.write(&texture, level, size, &texels);
+            if format == TextureFormat::R8Unorm {
+                self.write(&texture, level, size, &p.data.iter().step_by(4).copied().collect::<Vec<_>>());
+            } else {
+                self.write(&texture, level, size, &p.data);
+            }
         }
         texture.create_view(&Default::default())
     }

@@ -161,6 +161,20 @@ fn underdrawing(rf: vec2f) -> f32 {
   return ink * k;
 }
 
+/// The paper itself: white with darker corners, or black.
+fn blank(v: vec2f, tooth: f32, high: f32) -> vec3f {
+  if frame.night > 0.5 {
+    return vec3f(0.082, 0.088, 0.105) * (1.0 + 0.25 * (tooth - 0.5) + 0.18 * (high - 0.5));
+  }
+  let white = vec3f(0.925, 0.921, 0.91) * (1.0 - 0.02 * (tooth - 0.5) - 0.024 * (high - 0.5));
+  return white * (1.0 - 0.10 * ramp(0.35, 0.78, length((v - 0.5) * vec2f(1.0, 0.92))));
+}
+
+/// What a light line leaves on the paper.
+fn ruled(line: f32, high: f32) -> f32 {
+  return saturate(line * 1.3 - 0.55 * (high - 0.1));
+}
+
 @fragment
 fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let px = vec2f(at.x, frame.size.y - at.y);
@@ -168,6 +182,14 @@ fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let rf = px / frame.px; // the place on the sheet in reference pixels
   let sharp = saturate(frame.px - 1.0);
   let tooth = textureSampleLevel(paper, tiled, rf * select(1.0, pow(frame.px, 0.8), frame.px > 1.0) / 512.0, 0.0); // finer screens get a finer one
+  let high = saturate((tooth.r - 0.5) * (1.0 + 0.5 * sharp) + 0.5);
+  let empty = blank(v, tooth.g, high);
+  let night = frame.night > 0.5;
+  let pencil = select(vec3f(0.088, 0.088, 0.096), vec3f(0.93, 0.92, 0.88), night);
+  if bare(px, 0.0) {
+    // only the deepest dents of the paper have caught something
+    return vec4f(mix(empty, pencil, ruled(0.0, high) * select(0.7, 0.6, night)), 1.0);
+  }
   let slow = textureSampleLevel(paper, tiled, rf / 900.0 + frame.leaf * vec2f(0.37, 0.61) * 0.02, 0.0);
   let fast = textureSampleLevel(paper, tiled, rf / 170.0 + frame.leaf * vec2f(0.13, 0.71), 0.0);
   // everything is looked up a little beside where it should be, as the hand wobbles
@@ -185,7 +207,6 @@ fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let p = r * w;
   let n = unfold(g1.xy);
   let mist = haze_at(t, w);
-  let high = saturate((tooth.r - 0.5) * (1.0 + 0.5 * sharp) + 0.5);
   let y = frame.eye.y + p.y;
   let left = air(w, y);
   var dark = 0.0;
@@ -288,19 +309,16 @@ fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
   ink *= 1.0 - li.b * 0.9;
   let hard = max(detail * 0.92, edge * 0.95) * (1.0 - li.b);
   let on = sheet(rf);
-  let rule = saturate(max(on.rule, underdrawing(rf) * 0.62 * on.lines) * 1.3 - 0.55 * (high - 0.1));
+  let rule = ruled(max(on.rule, underdrawing(rf) * 0.62 * on.lines), high);
   let line1 = saturate(li.r * 1.25 - 0.34 * (1.0 - li.r) * (high - 0.25)) * mix(on.lines, on.tone, step(0.02, li.b));
   let line2 = saturate(hard * 1.2 - 0.42 * (1.0 - hard) * (high - 0.2)) * step(0.01, hard) * on.tone;
 
-  if frame.night < 0.5 {
+  if !night {
     let all = 1.0 - (1.0 - saturate(ink) * 0.86 * on.tone) * (1.0 - line2 * 0.8) * (1.0 - line1 * 0.92) * (1.0 - rule * 0.7);
-    var colour = vec3f(0.925, 0.921, 0.91) * (1.0 - 0.02 * (tooth.g - 0.5) - 0.024 * (high - 0.5));
-    colour *= 1.0 - 0.10 * ramp(0.35, 0.78, length((v - 0.5) * vec2f(1.0, 0.92)));
-    return vec4f(mix(colour, vec3f(0.088, 0.088, 0.096), all), 1.0);
+    return vec4f(mix(empty, pencil, all), 1.0);
   }
   // white pencil on black paper: what was left bare is drawn now
   let glows = (what & 128) != 0 && !sky;
-  let colour = vec3f(0.082, 0.088, 0.105) * (1.0 + 0.25 * (tooth.g - 0.5) + 0.18 * (high - 0.5));
   var light = saturate((1.0 - dark / max(done, 0.2)) * 0.62 - 0.12) * done * select(1.0, 0.0, sky) * pow(left, 1.2) * (1.0 - 0.4 * mist.x);
   light += mist.x * 0.3 * done + textureSampleLevel(corners, soft, t, 0.0).b * 0.55 * done * pow(left, 0.7);
   if !sky && skin == FALL {
@@ -316,5 +334,5 @@ fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
   if glows {
     l = max(l, on.tone * done * pow(left, 0.42) * (1.0 - mist.x * 0.6) * (0.78 + 0.3 * (1.0 - high)));
   }
-  return vec4f(mix(colour, vec3f(0.93, 0.92, 0.88), saturate(l)), 1.0);
+  return vec4f(mix(empty, pencil, saturate(l)), 1.0);
 }

@@ -2,16 +2,9 @@
 // hand, and the pencil's path within it is worked out for each pixel.
 @group(2) @binding(0) var depth: texture_depth_2d;
 @group(2) @binding(1) var haze: texture_2d<f32>;
-@group(2) @binding(2) var squares: texture_2d<u32>;
-@group(2) @binding(3) var around: texture_2d<u32>;
-
-// kinds of line, as in builder.rs
-const CORNER = 1u;
-const GUIDE = 4u;
-const CABLE = 8u;
-const POLY = 16u;
-/// Distances in `squares` and `around` are log2 of metres times this.
-const CODE = 4095.9375;
+/// The stretches of strokes that may show, and how many there are.
+@group(2) @binding(2) var<storage, read> pieces: array<vec4u>;
+@group(2) @binding(3) var<storage, read> tally: array<u32, 6>;
 
 struct Strip {
   @builtin(position) at: vec4f,
@@ -28,164 +21,57 @@ struct Strip {
   /// Weight, chance, feature size, kind.
   @location(7) @interpolate(flat) marks: vec4u,
 }
-struct Stroke {
-  a: vec3f,
-  b: vec3f,
-  marks: vec4u,
-}
-fn stroke(i: u32) -> Stroke {
-  let p = table[i];
-  let q = table[i + 1u];
-  return Stroke(bitcast<vec3f>(p.xyz), bitcast<vec3f>(vec3u(p.w, q.xy)), bytes(q.z));
-}
+const NO_STRIP = Strip(NOWHERE, 0.0, vec2f(0.0), 0.0, 0.0, 0.0, vec2f(0.0), 0.0, vec4u(0u));
+
 @vertex
-fn city(@builtin(vertex_index) vertex: u32, @location(0) g: u32) -> Strip {
-  let s = stroke(first_row(g) + (vertex >> 2u) * 2u);
-  let at = tile_of(g, frame.eye);
-  return strip(s.a + at, s.b + at, s.marks, card(vertex));
+fn city(@builtin(vertex_index) vertex: u32, @builtin(instance_index) lot: u32) -> Strip {
+  let i = lot * 64u + (vertex >> 2u);
+  if i >= tally[5] {
+    return NO_STRIP;
+  }
+  let piece = pieces[i];
+  let s = stroke(first_row(piece.x));
+  let tile = tile_of(piece.x, frame.eye);
+  return strip(s.a + tile, s.b + tile, s.marks, bitcast<vec2f>(piece.yz), card(vertex));
 }
 @vertex
 fn vehicle(@builtin(vertex_index) vertex: u32, place: Place) -> Strip {
   let s = stroke((vertex >> 2u) * 2u);
   let a = turned(s.a * place.scale, place.turn) + place.p;
   let b = turned(s.b * place.scale, place.turn) + place.p;
-  return strip(a, b, s.marks, card(vertex));
+  let shown = on_page(track(a, b, s.marks));
+  if shown.x >= shown.y {
+    return NO_STRIP;
+  }
+  return strip(a, b, s.marks, shown, card(vertex));
 }
-
-fn thickness(marks: vec4u, near: f32) -> f32 {
-  let weight = f32(marks.x) / 255.0;
-  return frame.px * select(mix(0.8, 2.15, near) * mix(0.75, 1.15, weight), 0.95, (marks.w & CABLE) != 0u);
-}
-/// How far the hand wobbles.
-fn swing(marks: vec4u) -> f32 {
-  return frame.px * select(1.0, 0.35, (marks.w & CABLE) != 0u);
-}
-/// Heavy lines close by are gone over twice.
-fn twice(marks: vec4u, near: f32) -> bool {
-  return (marks.w & CABLE) == 0u && marks.x > 158u && near > 0.12;
-}
-fn close_by(w: f32) -> f32 {
-  return saturate(90.0 / w);
-}
-/// What is this much nearer than the surface behind it still counts as lying on it.
-fn play(w: f32) -> f32 {
-  return w * 0.004 + 0.12 + w * frame.fine * 1.5;
-}
-
-fn strip(a: vec3f, b: vec3f, marks: vec4u, corner: vec2f) -> Strip {
-  let size = exp2((f32(marks.z) - 32.0) / 16.0);
-  let none = Strip(NOWHERE, 0.0, vec2f(0.0), 0.0, 0.0, 0.0, vec2f(0.0), size, marks);
-  var ca = frame.view * vec4f(a, 1.0);
-  var cb = frame.view * vec4f(b, 1.0);
-  let near = NEAR * 1.02;
-  let long = length(b - a);
-  var s0 = 0.0;
-  var s1 = long;
-  if ca.w < near && cb.w < near {
-    return none;
+/// One corner of the strip for a stroke from a to b, of which this much is shown.
+fn strip(a: vec3f, b: vec3f, marks: vec4u, shown: vec2f, corner: vec2f) -> Strip {
+  let t = track(a, b, marks);
+  if t.len == 0.0 {
+    return NO_STRIP;
   }
-  if ca.w < near {
-    let t = (near - ca.w) / (cb.w - ca.w);
-    ca = mix(ca, cb, t);
-    s0 = long * t;
-  } else if cb.w < near {
-    let t = (near - cb.w) / (ca.w - cb.w);
-    cb = mix(cb, ca, t);
-    s1 = long * (1.0 - t);
-  }
-  let closest = min(ca.w, cb.w);
-  if size < 5.0 * frame.spare * frame.fine * closest {
-    return none;
-  }
-  let sa = (ca.xy / ca.w * 0.5 + 0.5) * frame.size;
-  let sb = (cb.xy / cb.w * 0.5 + 0.5) * frame.size;
-  let len = length(sb - sa);
-  if len < 0.35 * frame.px {
-    return none;
-  }
-  let d = (sb - sa) / len;
-  let across = vec2f(-d.y, d.x);
-
-  // true edges run past both their ends, by chance
-  let weight = f32(marks.x) / 255.0;
-  let luck = f32(marks.y) / 255.0;
-  var over = vec2f(select(0.0, 0.6 * frame.px, (marks.w & POLY) != 0u));
-  if (marks.w & CORNER) != 0u {
-    over = min(frame.px * (2.0 + vec2f(10.0, 12.0) * fract(luck * vec2f(7.31, 3.77)) * weight), vec2f(len * 0.12));
-  }
-  let near_by = close_by(closest);
-  let amp = swing(marks);
-  let wide = 1.28 * thickness(marks, near_by);
-  let half = max(1.425 * amp + wide * 0.5, select(0.0, 1.8 * amp + wide * 0.3, twice(marks, near_by))) + 0.57;
-
-  // draw no more of it than shows: first the stretch that is on the page, then, looking at the coarse map every few steps, what may
-  // not be behind something
-  let ia = 1.0 / ca.w;
-  let ib = 1.0 / cb.w;
-  let k = (ib - ia) / len;
-  let t0 = -over.x;
-  let t1 = len + over.y;
-  let v = select(d, vec2f(1e-6), abs(d) < vec2f(1e-6));
-  let lo = (-half - 2.0 - sa) / v;
-  let hi = (frame.size + half + 2.0 - sa) / v;
-  var u0 = max(t0, max(min(lo.x, hi.x), min(lo.y, hi.y)));
-  var u1 = min(t1, min(max(lo.x, hi.x), max(lo.y, hi.y)));
-  let m = u1 - u0;
-  if m <= 0.0 {
-    return none;
-  }
-  let coarse = m > 216.0;
-  let n = i32(ceil(m / select(27.0, 154.0, coarse)));
-  if n <= 16 {
-    let st = m / f32(n);
-    var i0 = -1;
-    var i1 = -1;
-    for (var i = 0; i < n; i++) {
-      let t = u0 + f32(i) * st;
-      let w = 1.0 / max(max(ia + k * t, ia + k * (t + st)), 1e-6);
-      let q = vec2i(clamp(sa + d * (t + st * 0.5), vec2f(0.0), frame.size - 1.0)) >> vec2u(4u);
-      let z = textureLoad(around, q, 0);
-      if log2(max(w - play(w), 1.0)) <= f32(select(z.x, z.y, coarse)) / CODE + 0.0005 {
-        if i0 < 0 {
-          i0 = i;
-        }
-        i1 = i;
-      }
-    }
-    if i0 < 0 {
-      return none;
-    }
-    if i1 < n - 1 {
-      u1 = u0 + f32(i1 + 1) * st;
-    }
-    u0 += f32(i0) * st;
-  }
-
-  let t = select(u0, u1, corner.y > 0.5);
-  let u = (t - t0) / (t1 - t0);
-  let side = (corner.x * 2.0 - 1.0) * half;
-  let ks = (s1 * ib - s0 * ia) / len;
-  let y0 = mix(a.y, b.y, s0 / max(long, 1e-3));
-  let y1 = mix(a.y, b.y, s1 / max(long, 1e-3));
+  let along = select(shown.x, shown.y, corner.y > 0.5);
+  let side = (corner.x * 2.0 - 1.0) * t.half;
+  let across = vec2f(-t.way.y, t.way.x);
+  // all of these, over the distance, change evenly along the page, past both ends too
+  let u = along / t.len;
+  let y = mix(vec2f(a.y), vec2f(b.y), t.s / max(length(b - a), 1e-3));
   return Strip(
-    to_picture(vec4f((sa + d * t + across * side) / frame.size * 2.0 - 1.0, 0.0, 1.0)),
-    mix(max(ia - k * over.x, 1e-6), max(ib + k * over.y, 1e-6), u),
-    mix(vec2f(s0 * ia - ks * over.x, y0 * ia), vec2f(s1 * ib + ks * over.y, y1 * ib), u),
+    to_picture(vec4f((t.start + t.way * along + across * side) / frame.size * 2.0 - 1.0, 0.0, 1.0)),
+    max(mix(t.near.x, t.near.y, u), 1e-6),
+    vec2f(mix(t.s.x * t.near.x, t.s.y * t.near.y, u), mix(y.x * t.near.x, y.y * t.near.y, u)),
     side,
-    t,
-    len,
+    along,
+    t.len,
     across,
-    size,
+    feature(marks),
     marks,
   );
 }
 
 fn behind(p: vec2f) -> f32 {
   return metres(textureLoad(depth, vec2i(clamp(p, vec2f(0.0), frame.size - 1.0)), 0));
-}
-/// The farthest thing anywhere in this square.
-fn farthest(p: vec2f) -> u32 {
-  return textureLoad(squares, vec2i(clamp(p, vec2f(0.0), frame.size - 1.0)) >> vec2u(4u), 0).x;
 }
 @fragment
 fn pencil(v: Strip) -> @location(0) vec4f {
@@ -198,14 +84,6 @@ fn pencil(v: Strip) -> @location(0) vec4f {
   if shows <= 0.0 {
     return vec4f(0.0);
   }
-  // most hidden strokes can be told from the coarse map alone; the test is made on the true edge, not on the wobbled one
-  let c = v.at.xy - v.across * v.x;
-  let bias = play(w);
-  let beside = v.across * 1.3;
-  if log2(max(w - bias, 1.0)) > f32(max(farthest(c + beside), farthest(c - beside))) / CODE {
-    return vec4f(0.0);
-  }
-
   // the hand: slow drift, a faster tremor, and in the flip-book a little boil
   let lg = log2(mpp * 80.0);
   let i = floor(lg);
@@ -247,7 +125,10 @@ fn pencil(v: Strip) -> @location(0) vec4f {
     return vec4f(0.0);
   }
 
-  // hidden-line removal
+  // hidden-line removal; the test is made on the true edge, not on the wobbled one
+  let c = v.at.xy - v.across * v.x;
+  let bias = play(w);
+  let beside = v.across * 1.3;
   let most = max(behind(c), max(behind(c + beside), behind(c - beside)));
   if w > most + bias {
     return vec4f(0.0);

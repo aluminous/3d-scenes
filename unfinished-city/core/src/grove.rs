@@ -56,8 +56,6 @@ const FLAT: u8 = 32;
 
 impl Table {
     pub fn new(plots: &[Plot], r: &Rng) -> Self {
-        let mut rows = vec![];
-
         // a face has four corners; a triangle says its last one twice
         let (mut quads, mut things) = (vec![], vec![]);
         for k in plots {
@@ -77,20 +75,24 @@ impl Table {
                 }
             }
         }
-        let faces = Grove::plant(&things, &mut rows, 8, |i| {
+        // room for everything from the start: growing would take twice the memory, and a web page never gives any back
+        let others: usize = plots.iter().map(|k| k.strokes.len() + k.people.len() + k.green.len()).sum();
+        let mut rows = Vec::with_capacity((quads.len() * 8 + others * 2) / 32 * 33);
+        let faces = Grove::plant::<8>(&things, &mut rows, |i| {
             let texels = |c: &Corner| {
                 let w: [u32; 7] = cast(*c);
                 [[w[0], w[1], w[2], w[5]], [w[3], w[4], w[6], 0]]
             };
-            quads[i].iter().flat_map(|c| texels(c)).collect()
+            cast(quads[i].map(texels))
         });
+        drop((quads, things));
 
         let strokes: Vec<&Stroke> = plots.iter().flat_map(|k| &k.strokes).collect();
         let thing = |s: &&Stroke| {
             let size = ((s.m[2] as f64 - 32.0) / 16.0).exp2() as f32;
             Thing::around(&[s.a, s.b], size, octave(size as f64))
         };
-        let strokes = Grove::plant(&strokes.iter().map(thing).collect::<Vec<_>>(), &mut rows, 2, |i| strokes[i].rows().to_vec());
+        let strokes = Grove::plant(&strokes.iter().map(thing).collect::<Vec<_>>(), &mut rows, |i| strokes[i].rows());
 
         // chances are drawn before sorting, so that everybody keeps their own
         let (mut folk, mut green) = (vec![], vec![]);
@@ -113,18 +115,18 @@ impl Table {
         };
         let things: Vec<Thing> = folk.iter().map(walker).collect();
         // the last number of a row says that somebody is really there
-        let people = Grove::plant(&things, &mut rows, 2, |i| {
+        let people = Grove::plant(&things, &mut rows, |i| {
             let (Person { p, kind, dir, speed, room }, luck) = folk[i];
             let place = [p[0], p[1], p[2], *dir].map(|x| (x as f32).to_bits());
             let [reach, climb] = [room.reach, room.climb].map(|x| (x as f32).to_bits());
-            vec![place, [u32::from_le_bytes([*kind, (speed * 100.0) as u8, luck[0], luck[1]]), reach, climb, 1]]
+            [place, [u32::from_le_bytes([*kind, (speed * 100.0) as u8, luck[0], luck[1]]), reach, climb, 1]]
         });
         let things: Vec<Thing> =
             green.iter().map(|(b, _)| about(b.p, b.size * 0.56, b.size * 0.05, b.size, b.size, octave(b.size))).collect();
-        let green = Grove::plant(&things, &mut rows, 2, |i| {
+        let green = Grove::plant(&things, &mut rows, |i| {
             let (Bush { p, size, kind }, luck) = green[i];
             let place = [p[0], p[1], p[2], *size].map(|x| (x as f32).to_bits());
-            vec![place, [u32::from_le_bytes([*kind, luck[0], luck[1], 0]), 0, 0, 1]]
+            [place, [u32::from_le_bytes([*kind, luck[0], luck[1], 0]), 0, 0, 1]]
         });
         Table { rows, faces, strokes, people, green }
     }
@@ -140,7 +142,7 @@ impl Thing {
 
 impl Grove {
     /// Sorts things into groups, grows the tree and writes what `rows` gives for each of them into the table.
-    fn plant(things: &[Thing], table: &mut Vec<Row>, each: usize, rows: impl Fn(usize) -> Vec<Row>) -> Self {
+    fn plant<const EACH: usize>(things: &[Thing], table: &mut Vec<Row>, rows: impl Fn(usize) -> [Row; EACH]) -> Self {
         let mid = |t: &Thing| std::array::from_fn(|x| ((t.lo[x] as f64 + t.hi[x] as f64) / 2.0) as f32);
         let mut order: Vec<u32> = (0..things.len() as u32).collect();
         order.sort_by_key(|i| things[*i as usize].rank);
@@ -154,14 +156,11 @@ impl Grove {
         }
         for group in &tree.groups {
             for k in 0..MANY {
-                match group.get(k) {
-                    Some(i) => table.extend(rows(*i as usize)),
-                    None => table.extend(std::iter::repeat_n([0; 4], each)),
-                }
+                table.extend(group.get(k).map_or([[0; 4]; EACH], |i| rows(*i as usize)));
             }
         }
         let casts = casts.unwrap_or(tree.nodes.len());
-        Grove { groups: tree.groups.len(), nodes: tree.nodes, first, each: each * MANY, casts }
+        Grove { groups: tree.groups.len(), nodes: tree.nodes, first, each: EACH * MANY, casts }
     }
 }
 
@@ -192,11 +191,13 @@ impl Planter<'_> {
             self.groups.push(a.to_vec());
         } else {
             // halve it where it is longest, in whole groups
-            let span = |x: usize| {
-                let on = a.iter().map(|i| self.mid[*i as usize][x] as f64);
-                on.clone().fold(f64::NEG_INFINITY, f64::max) - on.fold(f64::INFINITY, f64::min)
-            };
-            let [dx, dy, dz] = [span(0), span(1), span(2)];
+            let mut span = [[f32::INFINITY, f32::NEG_INFINITY]; 3];
+            for i in a.iter() {
+                for (s, x) in span.iter_mut().zip(self.mid[*i as usize]) {
+                    *s = [s[0].min(x), s[1].max(x)];
+                }
+            }
+            let [dx, dy, dz] = span.map(|[from, to]| to as f64 - from as f64);
             let axis = if dx >= dy && dx >= dz { 0 } else { 2 - (dy >= dz) as usize };
             let half = round(a.len() as f64 / MANY as f64 / 2.0) as usize * MANY;
             divide(a, half, |i| self.mid[i as usize][axis]);

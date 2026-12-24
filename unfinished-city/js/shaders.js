@@ -364,7 +364,8 @@ void main(){
 uniform mat4 uVP;uniform vec3 uSun;uniform vec2 uRes;uniform float uPixA,uTime,uShade;
 out vec2 vT;out float vWs;out float vUp;flat out float vW;flat out float vY;flat out float vH;flat out float vSd;flat out vec2 vFoot;
 void main(){
-  gl_Position=vec4(2.,2.,2.,1.);int i=int(iG.z+.5)+(gl_VertexID>>2)*2,n=gl_VertexID&3;n^=n>>1;uvec4 b=row(i+1);if(b.w==0u)return;
+  gl_Position=vec4(2.,2.,2.,1.);vWs=-1e9; /* the distance tells to leave out what would be torn towards a corner behind the eye */
+  int i=int(iG.z+.5)+(gl_VertexID>>2)*2,n=gl_VertexID&3;n^=n>>1;uvec4 b=row(i+1);if(b.w==0u)return;
   vec4 aP=uintBitsToFloat(row(i)),aD=four(b.x)/255.;vec3 r=aP.xyz+here();float sp=aD.y*2.55,sd=aD.z,d=length(r);
   float h=mix(1.62,1.95,aD.w)*1.12,px=h/(d*uPixA);if(px<(uShade>0.?9.:2.2))return;
   float k=floor(aD.x*255.+.5);bool hero=k>7.5;float walk=0.;
@@ -386,7 +387,7 @@ void main(){vec4 c=texture(uCast,vT);
     vec2 q=gl_FragCoord.xy/uPx;float st=n2(vec2((q.x*.3+q.y)/1.7,(q.x-q.y*.3)/44.),4); /* a few quick slanting strokes */
     float a=(.2+.4*smoothstep(.25,.8,st))*smoothstep(9.,22.,vH)*pow(airT(vW,uAir.z+vY),.8)*smoothstep(0.,.05,uDraw-.4-turnOf(vW)*.35-vSd*.3)*(1.-.4*vUp);
     o=vec4(a,0.,0.,a);return;}
-  float rim=max(.06,1.-40./vH),hal=smoothstep(rim-.05,rim+.07,c.b)*smoothstep(.02,.12,vUp);if(max(hal,c.g)<.05)discard;
+  float rim=max(.06,1.-40./vH),hal=smoothstep(rim-.05,rim+.07,c.b)*smoothstep(.02,.12,vUp);if(max(hal,c.g)<.05||vWs<0.)discard;
   float d=lin(texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r);if(vW>d*1.006+.6)discard;
   vec4 ms=textureLod(uMist,gl_FragCoord.xy/uRes,0.);float sc=min(vW/max(d,1.),1.);
   float small=1.-smoothstep(5.,24.,vH);

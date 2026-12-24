@@ -234,9 +234,8 @@ function step(seconds) {
   follow();
 }
 function loop(now) {
-  if (!board) return;
   requestAnimationFrame(loop);
-  if (document.hidden) { last = now; return; }
+  if (!board || document.hidden) { last = now; return; } /* there is no board while the graphics card is away */
   if (board.boils) { const k = Math.floor(now / 83.4); if (k === leaf) return; leaf = k; } /* a flip-book has twelve leaves a second */
   if (touch && now - last < 10.5) return; /* sixty a second is plenty in the hand, and keeps it cool */
   const ms = now - last; last = now;
@@ -259,8 +258,7 @@ async function lost() {
   try {
     if (often) throw new Error('the graphics card was lost twice within a minute');
     await open(sheet); board.night = night;
-  } catch (e) { console.error(e); return tell('The graphics card let go of the page. Reload to draw it again.'); }
-  requestAnimationFrame(loop);
+  } catch (e) { console.error(e); tell('The graphics card let go of the page. Reload to draw it again.'); }
 }
 async function open(first) {
   const opened = await Board.open(page, first, calm, lost);

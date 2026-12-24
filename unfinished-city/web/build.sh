@@ -4,7 +4,8 @@
 # result is smaller and a little faster.
 set -e
 cd "$(dirname "$0")"
-cargo build --release --target wasm32-unknown-unknown
+# every browser with WebGPU has simd128, and with it the textures are drawn in less time
+RUSTFLAGS="$RUSTFLAGS -C target-feature=+simd128" cargo build --release --target wasm32-unknown-unknown
 target=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
 rm -rf dist && mkdir -p dist
 wasm-bindgen --target web --no-typescript --out-name city --out-dir dist "$target/wasm32-unknown-unknown/release/unfinished_city_web.wasm"
