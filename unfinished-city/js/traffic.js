@@ -50,7 +50,7 @@
 
   UC.traffic = (E, city) => {
     const { P, tracks, gx, gw, wayY } = city, r = rng(99), NEAR = 3000;
-    const M = { nose: E.model(coach(true), 90), mid: E.model(coach(false), 260), skiff: E.model(skiff(), 90), freight: E.model(freighter(), 20), ship: E.model(airship(), 12) };
+    const M = { nose: E.model(coach(true), 90), mid: E.model(coach(false), 260), skiff: E.model(skiff(), 90), freight: E.model(freighter(), 40), ship: E.model(airship(), 12) };
 
     /* arc length along each line, so coaches stay coupled on the bends */
     const lines = tracks.map((t) => { const s = [0]; for (let i = 1; i < t.path.length; i++) s.push(s[i - 1] + V.dist(t.path[i], t.path[i - 1])); return { t, s, len: s[s.length - 1] }; });

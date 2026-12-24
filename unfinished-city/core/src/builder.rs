@@ -141,6 +141,13 @@ pub struct Stroke {
     /// Weight, chance, feature size, kind.
     pub m: [u8; 4],
 }
+impl Stroke {
+    /// As it stands in a table.
+    pub fn rows(&self) -> [[u32; 4]; 2] {
+        let w: [u32; 7] = bytemuck::cast(*self);
+        [[w[0], w[1], w[2], w[3]], [w[4], w[5], w[6], 0]]
+    }
+}
 #[derive(Clone, Copy)]
 pub struct Person {
     pub p: V3,

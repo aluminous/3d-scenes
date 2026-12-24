@@ -90,10 +90,7 @@ impl Table {
             let size = ((s.m[2] as f64 - 32.0) / 16.0).exp2() as f32;
             Thing::around(&[s.a, s.b], size, octave(size as f64))
         };
-        let strokes = Grove::plant(&strokes.iter().map(thing).collect::<Vec<_>>(), &mut rows, 2, |i| {
-            let w: [u32; 7] = cast(*strokes[i]);
-            vec![[w[0], w[1], w[2], w[3]], [w[4], w[5], w[6], 0]]
-        });
+        let strokes = Grove::plant(&strokes.iter().map(thing).collect::<Vec<_>>(), &mut rows, 2, |i| strokes[i].rows().to_vec());
 
         // chances are drawn before sorting, so that everybody keeps their own
         let (mut folk, mut green) = (vec![], vec![]);
