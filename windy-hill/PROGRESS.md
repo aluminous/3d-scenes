@@ -20,7 +20,13 @@ What grew since then, and why:
 
 - Rocks come in more levels of detail, so small triangles and the thin ink lines on them lie elsewhere. Side by side the pictures look the same.
 - Fireflies and dust fly elsewhere, because they no longer jump at nightfall.
-- Three things are painted better than on the page: the brush marks on the last hills lie across the slope instead of standing upright like curtains, the stems of far poppies are no longer dotted, and far hedges and shrubs are no longer cut off at the edge of their picture.
+- Some things are painted better than on the page:
+  - The islands off the headland have cliffs, turf, thickets and a lighthouse. On the page they are dark smudges.
+  - The cliff south of the hill shows its rock. On the page it is green nearly all over.
+  - Slabs of rock end in clean edges. On the page some end in a row of saw teeth when seen from close by, because the corners of the mesh miss the bent joints. On the coarser mesh for phones a few teeth are left.
+  - The stern of the rowing boat follows its hull. On the page it is a flat brown board.
+  - The brush marks on the last hills lie across the slope instead of standing upright like curtains.
+  - The stems of far poppies are no longer dotted, and far hedges and shrubs are no longer cut off at the edge of their picture.
 - Flights between places take another way: the page flew through the hill, the port flies over it.
 
 ## Speed
@@ -39,7 +45,7 @@ One frame at 960 × 540 in the browser, both on the same software driver:
 | Standing stones | 11.8 s | 2.9 s | 4.0 |
 | Mirror tarn | 8.8 s | 3.0 s | 2.9 |
 
-Loading takes longer: 14 to 15 seconds there, against 9 for the page. All programs are made and all rocks are carved before the first picture.
+Loading takes longer: 14 to 15 seconds there, against 9 for the page. All programs are made and all rocks are carved before the first picture. The page has nothing to download but itself; the port has a program of 1.4 MB, 0.35 MB when the server packs it, which it asks for at once.
 
 Software drivers make heavy pixels and small triangles look dearer than a graphics card does. So these figures say how much less work the port does, not how fast it will be.
 
@@ -59,7 +65,7 @@ WebGPU has no geometry shaders. Compute shaders with indirect draws do that work
 ## What the page does not have
 
 - Real grass on the open meadow, out to where the fields begin. The page only painted it. It costs less than 3 % of a frame.
-- By itself: mist over water and low ground from dusk to morning, starlings that gather at dusk, spray where waves meet the cliff, light that fireflies throw on grass and water, a light of its own for dawn, and a round trip that goes from place to place.
+- By itself: mist over water and low ground from dusk to morning, starlings that gather at dusk, a lighthouse whose lamp goes round by night, spray where waves meet the cliff, light that fireflies throw on grass and water, a light of its own for dawn, and a round trip that goes from place to place.
 - By hand: grass and water part under a finger, a flick sends a gust, and gusts whirl up petals.
 - The panel says how many frames a second the page draws and how long each one takes.
 - As a wallpaper: the view follows the home screen and the tilt of the phone, and a swipe sends a gust. Without those inputs it looks right too.
@@ -69,14 +75,14 @@ WebGPU has no geometry shaders. Compute shaders with indirect draws do that work
 - In page and port: leaves were sorted with a random comparison, so their order depended on the browser.
 - Only in the port: flights went through the hill, dust jumped at nightfall and at the edge of its swarm, brown slivers lay in the sea off the cliffs. Pieces of rock were drawn in an order that could change from frame to frame, which can flicker on a graphics card where two of them lie in one plane; now the order is fixed.
 - In what is new: spray flew by an uneven clock, a resting mouse whirled up petals, dust came and went at once at two hours, and the light of fireflies ended at straight edges.
-- Three reviews by a fresh reader each. What was clear-cut is repaired, the rest is listed below.
+- Four reviews by a fresh reader each, the last one of the islands. What was clear-cut is repaired, the rest is listed below.
 
 ## Checked
 
 - 117 sets of numbers of the world against the page's: the same but for rounding.
 - In motion, frame by frame, at all places and on the flights: nothing pops or flickers.
 - Three long runs with touches, flights, gusts, other sizes and settings: 7 hours of busy use, 35 hours of quiet use, and 2.6 busy hours with the last version. No error, and memory stays level.
-- The same moment gives the same picture in every run, to the last bit (11 pictures, three runs each), and in the browser the same as without one (two pictures).
+- The same moment gives the same picture in every run, to the last bit (11 pictures, three runs each), and in the browser the same as without one (four pictures; in one of them 48 of 518,400 pixels differ a little).
 - `wallpaper check`: odd sizes, hours and settings, within the limits that the app asks for. The app's own crate for this scene builds with this core and draws through the app's calls.
 - `cargo clippy` without a warning, `cargo test`.
 
@@ -92,6 +98,7 @@ Each of these is worth deciding with a phone in hand.
 6. **Low quality never shows mist but still makes its program** and a grid of 3.5 MB. Against: it would have to be made when the quality changes.
 7. **Loading on several threads** took 2.2 instead of 2.8 seconds here (programs, textures and the world at the same time, about 30 lines). Against: the app asks for scenes without threads of their own. These would end before `new` returns, so an exception could be worth it if loading feels slow on a phone.
 8. Two taps within 0.17 seconds at different places draw a stroke between them. Rare.
+9. **The first picture could come sooner** if what it does not need were made after it: the tarn's mirror (15 programs), and the clouds behind the visitor. Against: the first second could stutter.
 
 ## Choices made
 

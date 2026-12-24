@@ -293,7 +293,7 @@ impl Programs {
                     depth: Some((DEPTH, false)),
                     ..blank
                 }),
-                isle: gpu.pipeline(&Look { label: "isle", module: &isle, buffers: &[WOOD], ..blank }),
+                isle: gpu.pipeline(&Look { label: "isle", module: &isle, buffers: &[WOOD], closed: true, ..blank }),
                 lamp: gpu.pipeline(&Look {
                     label: "lamp",
                     module: &lamp,

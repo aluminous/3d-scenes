@@ -1,6 +1,6 @@
 //! The islands off the headland: turf on their cliffs, stacks beside them, and a lighthouse.
 
-use crate::country::PLANT;
+use crate::country::{COPSE, HEDGE, PLANT};
 use crate::geometry::{finish, Mesh};
 use crate::land::SEA;
 use crate::math::*;
@@ -21,10 +21,10 @@ struct Isle {
     z: f64,
     /// Half its size from west to east, and from north to south.
     size: [f64; 2],
-    /// Metres above the sea: its highest point, and about where its cliffs end.
+    /// Metres above the sea: the crown of its turf, and about where its cliffs end. Round a small stack they may stand higher.
     top: f64,
     edge: f64,
-    /// Where the highest point is, as shares of its half sizes.
+    /// Where the crown is, as shares of its half sizes.
     peak: [f64; 2],
 }
 
@@ -32,7 +32,8 @@ const fn isle([x, z]: [f64; 2], size: [f64; 2], top: f64, edge: f64, peak: [f64;
     Isle { x, z, size, top, edge, peak }
 }
 
-/// The first one bears the lighthouse. `land.rs` has the shoals round the three large ones.
+/// The first one bears the lighthouse: `LAMP` in `places.wgsl` is 30 metres above its crown. `land.rs` has the shoals round the three
+/// large ones.
 const ISLES: [Isle; 9] = [
     isle([640., -2500.], [120., 72.], 26., 14., [0., 0.]),
     isle([1030., -2060.], [255., 135.], 52., 25., [-0.34, -0.1]),
@@ -47,7 +48,7 @@ const ISLES: [Isle; 9] = [
 
 /// The stretch of sea where they are.
 pub fn there(x: f64, z: f64) -> bool {
-    x > 200. && z < -1700.
+    x > 200. && z < -1700. && z > -3000.
 }
 
 impl Isle {
@@ -157,7 +158,7 @@ impl Maker {
             let middle = (w[0].0 + w[1].0) / 2.;
             self.turned(at, w[0].1, &[w[0].0, middle, w[1].0].map(|y| [r(y), y]));
         }
-        // the gallery, the lamp behind its glass, and the roof
+        // the gallery, the lamp behind its glass (see `ISLES`), and the roof
         self.turned(at, Stuff::Slate, &[[0., 28.2], [3.9, 28.2], [3.9, 27.2], [2.7, 26.6]]);
         self.turned(at, Stuff::Glass, &[[2., 31.8], [2., 28.2]]);
         self.turned(at, Stuff::Red, &[[0., 34.6], [0.35, 33.9], [1.7, 32.8], [2.5, 31.6], [0., 31.6]]);
@@ -219,10 +220,11 @@ pub fn plants() -> Vec<f32> {
                 continue;
             }
             let tall = rng.next() < 0.35;
-            let (height, picture) =
-                if tall { (9. + rng.next() * 5., 8 + rng.below(4)) } else { (4. + rng.next() * 4., 6 + rng.below(2)) };
+            let (height, first, pictures) =
+                if tall { (9. + rng.next() * 5., COPSE, 4) } else { (4. + rng.next() * 4., HEDGE, 2) };
+            let picture = first + f64::from(rng.below(pictures));
             let chance = f64::from(rng.below(8)) + rng.next() * 0.98;
-            out.extend([x, y - 0.4, z, height, f64::from(picture), chance, 0., 0.].map(|v| v as f32));
+            out.extend([x, y - 0.4, z, height, picture, chance, 0., 0.].map(|v| v as f32));
         }
     }
     out

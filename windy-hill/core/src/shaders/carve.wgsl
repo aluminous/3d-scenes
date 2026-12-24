@@ -1,3 +1,22 @@
+// how far O is from the joint between two flakes, and which way that is. As in `plates3`
+fn joint(O: vec3f, id: vec3i, nb: vec3i, q: ptr<function, vec3f>) -> f32 {
+  let s = i32(stones[which].flake.w);
+  let u = grain(O);
+  let a = vec3f(id) + 0.5 + (h3(id, s) - 0.5)*0.85 - u;
+  let b = vec3f(nb) + 0.5 + (h3(nb, s) - 0.5)*0.85 - u;
+  let w = (b - a)/stones[which].flake.xyz;
+  (*q) = normalize(w);
+  return dot(0.5*(a + b), b - a)/length(w);
+}
+
+// the way there along a face that looks towards g
+fn along(q: vec3f, e: f32, g: vec3f) -> vec3f {
+  var t = q*stones[which].grain;
+  t -= g*dot(t, g);
+  let s = max(length(t), 0.25);
+  return t*e/(s*s);
+}
+
 // Carves a rock, once
 @compute @workgroup_size(64)
 fn cs(@builtin(global_invocation_id) id_: vec3u) {
@@ -18,16 +37,27 @@ fn cs(@builtin(global_invocation_id) id_: vec3u) {
   let A = flake(id);
   let B = flake(nb);
   // on both sides of a joint the nearest points are drawn onto it: every flake ends in a clean edge with an upright step below
-  var tb = q*stones[which].grain;
-  tb -= g*dot(tb, g);
-  let ts = max(length(tb), 0.25);
-  let es = e/ts;
-  tb /= ts;
-  if es*length(tb - d*dot(tb, d)) < job.step*r*mix(1.12, 1.6, sstep(2.5, 6.0, stones[which].flake.y/(job.step*r))) {
-    O += tb*(es - 0.015*stones[which].flake.y);
-    d = normalize(O);
-    r = body(d, &g);
-    O = d*r;
+  let way = along(q, e, g);
+  if length(way - d*dot(way, d)) < job.step*r*mix(1.12, 1.6, sstep(2.5, 6.0, stones[which].flake.y/(job.step*r))) {
+    // joints are bent, so that takes a few steps. A point that ended up beyond its joint would leave a tooth in the edge
+    let start = O;
+    var first = O;
+    for (var i = 0; i < 5; i++) {
+      O += along(q, e - 0.015*stones[which].flake.y, g);
+      d = normalize(O);
+      r = body(d, &g);
+      O = d*r;
+      e = joint(O, id, nb, &q);
+      if i == 0 {
+        first = O;
+      }
+    }
+    // a joint that runs along just under the face leads too far away: there the first step has to do
+    if distance(O, start) > 1.7*job.step*r || abs(e) > 0.05*stones[which].flake.y {
+      O = first;
+      d = normalize(O);
+      r = body(d, &g);
+    }
     e = 0.0;
   }
   let gr = select(sstep(stones[which].relief.w*1.1, 0.0, e), 0.0, A.b == B.b);

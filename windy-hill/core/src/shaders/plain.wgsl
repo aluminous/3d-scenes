@@ -171,7 +171,7 @@ fn fs(frag: V) -> GBuf {
     let hc = frag.W.y/3.6 + B.x*2.6 + C.z*0.35;
     let hw = fwidth(hc);
     ink = max(ink, sstep(min(0.07, hw*1.3) + hw*0.9, min(0.01, hw*0.3), abs(fract(hc) - 0.5))*sstep(0.55, 0.60, textureSample(t_noise, s_noise, p/vec2f(150.0, 95.0) + 0.6).z)*sstep(0.45, 0.16, hw)*(1.0 - wd)*(1.0 - far)*(1.0 - mead)*0.26*sstep(0.45, 0.95, grazing(frag.W)));
-    // sand along the shore
+    // the cliffs of the coast
     let st = sstep(0.80, 0.70, n.y)*step(250.0, p.x);
     if st > 0.0 {
       var ik: f32;
@@ -181,6 +181,7 @@ fn fs(frag: V) -> GBuf {
       c = mix(c, rk, st);
       ink = mix(ink, ik, st);
     }
+    // sand along the shore
     c = mix(c, sand_col(p, frag.D), sstep(3.4, 2.4, frag.D)*(1.0 - st));
     let ga = wind_at(p*0.22).z;
     c *= 1.0 + 0.13*ga*(1.0 - wd)*(1.0 - far);

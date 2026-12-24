@@ -25,8 +25,8 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V {
   var bright = 0.0;
   if ii == 0u {
     let r = max(7.0, d*F.right.w*4.0)*(1.0 + 2.6*at_us);
-    // in front of its glass
-    p += eye/d*6.0 + (F.right.xyz*q.x + F.up.xyz*(q.y*2.0 - 1.0))*r;
+    // well in front of the gallery: that far out the depth of a pixel is only known to some metres
+    p += eye/d*20.0 + (F.right.xyz*q.x + F.up.xyz*(q.y*2.0 - 1.0))*r;
     bright = 0.65 + 0.35*at_us;
   } else if ii < 3u {
     let beam = select(way, -way, ii == 2u);

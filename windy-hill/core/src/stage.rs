@@ -32,7 +32,6 @@ pub struct Stage {
     pub hill: Hill,
     pub hill_index: Buffer,
     pub isles: Block<Part>,
-    pub isle_corners: Buffer,
     pub plain: Vec<Block<Range<u32>>>,
     pub plain_corners: Buffer,
     pub plain_index: Buffer,
@@ -119,11 +118,11 @@ impl Stage {
         });
         let things = things.collect();
 
-        let (mesh, mut isle_corners, mut bounds) = (isles(), Heap::default(), NOTHING);
+        let (mesh, mut bounds) = (isles(), NOTHING);
         for p in mesh.data.chunks_exact(8) {
             widen(&mut bounds, [p[0], p[1], p[2]].map(f64::from));
         }
-        let isles = Block { bounds, part: isle_corners.add(&mesh, 8, &mut index) };
+        let isles = Block { bounds, part: wood.add(&mesh, 8, &mut index) };
 
         let (plain, plain_blocks) = plain(&world.land);
         let mut plants: Vec<f32> = Vec::new();
@@ -150,12 +149,11 @@ impl Stage {
             shrubs,
             things,
             full: gpu.filled("foliage and things", corners, &full.data),
-            wood: gpu.filled("trunks", corners, &wood.data),
+            wood: gpu.filled("trunks and islands", corners, &wood.data),
             index: gpu.filled("triangles", triangles, &index),
             hill_index: gpu.filled("hill", triangles, &hill.index),
             hill,
             isles,
-            isle_corners: gpu.filled("islands", corners, &isle_corners.data),
             plain: plain_blocks,
             plain_corners: gpu.filled("plain", corners, &plain.data),
             plain_index: gpu.filled("plain", triangles, &plain.index),

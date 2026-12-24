@@ -26,8 +26,8 @@ struct Sower {
 /// Rows of the pictures: single trees, shrubs, runs of hedge, copses.
 const TREE: f64 = 0.;
 const SHRUB: f64 = 4.;
-const HEDGE: f64 = 6.;
-const COPSE: f64 = 8.;
+pub const HEDGE: f64 = 6.;
+pub const COPSE: f64 = 8.;
 
 impl Sower {
     /// A picture out of `n` that begin with `first`.
