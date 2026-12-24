@@ -42,7 +42,7 @@ Everything is drawn relative to the camera, so numbers stay small however far on
 3. Color, surface and distance of what is solid go into four pictures, without light (`solid.rs`, `things.rs`).
 4. Compute shaders work out which lamps reach which part of the picture, and how much light sunny ground and walls throw back into the shade (`bounce.rs`).
 5. Dark corners, clouds and fog, at half size. Then light and reflections, the fog, the lamps and clear glass, all in one pass (`screen.rs`).
-6. Fewer pixels are drawn than are shown. Each frame samples other spots, and the frames before fill the rest (`steady.wgsl`).
+6. Fewer pixels are drawn than are shown. Each frame samples other spots, and the frames before fill the rest (`steady.wgsl`). When frames come late, the page and the wallpaper draw fewer still, step by step, and more again when there is time.
 7. Rain, snow, falling petals and the water of fountains go into a picture of their own. The last pass puts everything together with the glow and the exposure (`print.wgsl`).
 
 It stays within `Limits::downlevel_defaults()` and needs no optional features. The core has no thread, clock or timer of its own: whoever uses it says how much time has passed, and builds the city one stretch at a time.

@@ -47,6 +47,9 @@ impl Wish {
 pub struct Wallpaper {
     scene: Scene,
     quality: u32,
+    /// Pixels of the window.
+    window: [u32; 2],
+    pace: Pace,
     /// What was asked for in the frame before.
     wish: Wish,
     /// Page and tilt as they are followed, a little behind.
@@ -78,7 +81,7 @@ impl Wallpaper {
         let mut scene = Scene::new(renderer);
         scene.hour_runs = false;
         let wish = Wish::read(first.settings);
-        let mut it = Self { scene, quality, wish, page: 0.5, tilt: [0.; 2] };
+        let mut it = Self { scene, quality, window: [16, 16], pace: Pace::default(), wish, page: 0.5, tilt: [0.; 2] };
         it.obey(wish, true);
         it.scene.speed = it.scene.wanted_speed;
         while it.build() {}
@@ -88,14 +91,24 @@ impl Wallpaper {
 
     /// `width` and `height`: of the window, in pixels. Returns the size to draw at.
     pub fn resize(&mut self, width: u32, height: u32, _density: f32, quality: u32) -> (u32, u32) {
-        let (effort, most) = effort(quality);
         if quality != self.quality {
             self.quality = quality;
-            self.scene.set_quality(effort);
+            self.scene.set_quality(effort(quality).0);
+            self.pace = Pace::default();
         }
-        let share = (most / (f64::from(width) * f64::from(height)).max(1.)).sqrt().min(1.);
-        self.scene.renderer.resize([width, height], share);
-        self.scene.renderer.size().into()
+        self.window = [width, height];
+        self.fit();
+        self.scene.renderer.size_for(self.window, self.share()).into()
+    }
+
+    /// How many pixels are drawn for each one of the window, along an edge, if there is time.
+    fn share(&self) -> f64 {
+        let [w, h] = self.window.map(f64::from);
+        (effort(self.quality).1 / (w * h).max(1.)).sqrt().min(1.)
+    }
+
+    fn fit(&mut self) {
+        self.scene.renderer.resize(self.window, self.share() * self.pace.share());
     }
 
     /// Draws one frame.
@@ -109,6 +122,9 @@ impl Wallpaper {
         }
         if back {
             self.scene.renderer.cut();
+        }
+        if self.pace.feel(dt) {
+            self.fit();
         }
         self.follow(input, dt);
         // one stretch at a time, so that no frame has much to do besides
@@ -161,9 +177,111 @@ impl Wallpaper {
     }
 }
 
+/// Seconds between two frames that are too many, and few enough to try more. The app asks for 30 frames a second or for 60, and
+/// for 20 when it has to save power.
+const SLOW: f64 = 0.038;
+const FINE: f64 = 0.035;
+/// Fewer pixels, along an edge, with each step down, and how many steps there are.
+const STEP: f64 = 0.85;
+const STEPS: i32 = 3;
+
+/// Finds out how many pixels the phone can draw in time. A slow or hot one gets fewer, and more again once it has time to spare.
+#[derive(Clone, Debug)]
+struct Pace {
+    steps_down: i32,
+    /// Seconds between two frames as of late.
+    usual: f64,
+    /// Seconds for which this has been watched.
+    watched: f64,
+    /// Seconds since the last step, and how long to wait before one up.
+    since: f64,
+    patience: f64,
+    /// Whether the last step was one up.
+    tried: bool,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self { steps_down: 0, usual: FINE, watched: 0., since: 0., patience: 15., tried: false }
+    }
+}
+
+impl Pace {
+    fn share(&self) -> f64 {
+        STEP.powi(self.steps_down)
+    }
+
+    /// Takes in the seconds since the last frame, 0 if nobody was looking. Returns whether the share is another one from now on.
+    fn feel(&mut self, dt: f64) -> bool {
+        if dt == 0. {
+            (self.usual, self.watched) = (FINE, 0.);
+            return false;
+        }
+        self.usual += (dt - self.usual) * 0.06;
+        self.watched += dt;
+        self.since += dt;
+        if self.watched < 2. {
+            return false;
+        }
+        if self.usual > SLOW && self.steps_down < STEPS {
+            self.steps_down += 1;
+            // it has just been tried in vain
+            if self.tried {
+                self.patience = (self.patience * 2.).min(900.);
+            }
+            self.tried = false;
+        } else if self.usual < FINE && self.steps_down > 0 && self.since > self.patience {
+            self.steps_down -= 1;
+            self.tried = true;
+        } else {
+            return false;
+        }
+        (self.usual, self.watched, self.since) = (FINE, 0., 0.);
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Shows the wallpaper for some seconds on a phone that needs so many for a frame with all pixels. Returns how often the
+    /// number of pixels has changed.
+    fn show(pace: &mut Pace, seconds: f64, whole: f64) -> usize {
+        let (mut t, mut changes) = (0., 0);
+        while t < seconds {
+            // a quarter of the work does not depend on how many pixels there are
+            let dt = (whole * (0.25 + 0.75 * pace.share().powi(2))).max(1. / 30.);
+            changes += usize::from(pace.feel(dt));
+            t += dt;
+        }
+        changes
+    }
+
+    #[test]
+    fn a_slow_phone_gets_fewer_pixels() {
+        let mut pace = Pace::default();
+        assert_eq!(show(&mut pace, 600., 0.030), 0, "one that is fast enough keeps them all");
+        assert_eq!((show(&mut pace, 8., 0.050), pace.steps_down), (2, 2));
+        let tries = show(&mut pace, 1800., 0.050);
+        assert!(tries <= 16 && pace.steps_down <= 2, "{tries} changes in half an hour");
+        assert_eq!(
+            (show(&mut pace, 1800., 0.020), pace.steps_down),
+            (2, 0),
+            "one that has cooled down gets them all again"
+        );
+        assert_eq!((show(&mut pace, 60., 0.5), pace.steps_down), (3, STEPS));
+    }
+
+    #[test]
+    fn what_happens_out_of_sight_does_not_count() {
+        let mut pace = Pace::default();
+        for _ in 0..100 {
+            assert!(!pace.feel(0.));
+            show(&mut pace, 1.5, 0.2);
+        }
+        assert_eq!(pace.steps_down, 0);
+    }
 
     #[test]
     fn settings_are_listed_in_order() {

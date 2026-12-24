@@ -190,14 +190,14 @@ fn run(
     pass.draw(0..3, layer..layer + 1);
 }
 
-/// Makes the smaller versions of a texture, each from the one before.
+/// Makes the smaller versions of a texture, each from the one before, or one of any size.
 pub struct Shrink {
     pipeline: RenderPipeline,
     layout: BindGroupLayout,
     sampler: Sampler,
 }
 
-/// One size, made from the next larger one.
+/// One size, made from another one.
 pub struct ShrinkStep(BindGroup, TextureView);
 
 impl Shrink {
@@ -215,12 +215,13 @@ impl Shrink {
     }
 
     pub fn steps(&self, gpu: &Gpu, texture: &Texture, layer: u32) -> Vec<ShrinkStep> {
-        let step = |level| {
-            let larger = part(texture, layer, level - 1);
-            let resources = [(0, BindingResource::TextureView(&larger)), (1, BindingResource::Sampler(&self.sampler))];
-            ShrinkStep(gpu.bind("shrink", &self.layout, &resources), part(texture, layer, level))
-        };
+        let step = |level| self.step(gpu, &part(texture, layer, level - 1), part(texture, layer, level));
         (1..texture.mip_level_count()).map(step).collect()
+    }
+
+    pub fn step(&self, gpu: &Gpu, from: &TextureView, to: TextureView) -> ShrinkStep {
+        let resources = [(0, BindingResource::TextureView(from)), (1, BindingResource::Sampler(&self.sampler))];
+        ShrinkStep(gpu.bind("shrink", &self.layout, &resources), to)
     }
 }
 

@@ -424,12 +424,12 @@ impl Sized {
 }
 
 impl Sized {
-    /// Gives the memory back at once. A browser does not take back what is only let go of.
+    /// Gives the memory of all but the finished pictures back at once. A browser does not take back what is only let go of.
     fn destroy(&self) {
         let once =
             [&self.color, &self.shape, &self.glow, &self.motion, &self.depth, &self.raw_occlusion, &self.occlusion];
         let more = [&self.clouds, &self.fog, &self.composed, &self.rain];
-        for view in once.into_iter().chain(more).chain(&self.history).chain(&self.bloom) {
+        for view in once.into_iter().chain(more).chain(&self.bloom) {
             view.texture().destroy();
         }
         self.lamps_of_tiles.destroy();
@@ -552,16 +552,27 @@ impl Screen {
         Self { passes, fixed, chain }
     }
 
-    /// Pictures of another size from now on.
-    pub fn resize(&mut self, gpu: &Gpu, sizes: Sizes) {
+    /// Pictures of another size from now on. `go_on`: with what is on the finished ones.
+    pub fn resize(&mut self, gpu: &Gpu, sizes: Sizes, go_on: bool) {
         self.chain.sized.destroy();
+        let old = self.chain.sized.history.clone();
         self.chain = Chain::new(gpu, &self.passes, &self.fixed, sizes);
+        if go_on {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            for (from, to) in old.iter().zip(&self.chain.sized.history) {
+                self.passes.shrink.step(gpu, from, to.clone()).run(&self.passes.shrink, &mut encoder);
+            }
+            gpu.queue.submit([encoder.finish()]);
+        }
+        for view in old {
+            view.texture().destroy();
+        }
     }
 
     /// Shadow maps of another size from now on.
     pub fn resize_shadows(&mut self, gpu: &Gpu, texels: u32) {
         self.fixed = Fixed::new(gpu, &self.passes, texels);
-        self.resize(gpu, self.sizes());
+        self.resize(gpu, self.sizes(), false);
     }
 
     pub fn sizes(&self) -> Sizes {

@@ -316,17 +316,19 @@ impl Renderer {
 
     /// `size`: of what one sees, in pixels. `share`: how many are drawn for each of these, along an edge.
     pub fn resize(&mut self, size: [u32; 2], share: f64) {
-        self.aspect = ratio(size);
         let sizes = sizes(&self.gpu, size, share, self.quality.pixels);
         if sizes != self.screen.sizes() {
-            self.screen.resize(&self.gpu, sizes);
-            self.restart = true;
+            // earlier frames are still good if there are only fewer or more pixels
+            let same_view = ratio(size) == self.aspect;
+            self.screen.resize(&self.gpu, sizes, same_view);
+            self.restart |= !same_view;
         }
+        self.aspect = ratio(size);
     }
 
-    /// Pixels of the finished picture. It fills whatever it is drawn to.
-    pub fn size(&self) -> [u32; 2] {
-        self.screen.sizes().kept
+    /// Pixels that the finished picture has with this size and share. It fills whatever it is drawn to.
+    pub fn size_for(&self, size: [u32; 2], share: f64) -> [u32; 2] {
+        sizes(&self.gpu, size, share, self.quality.pixels).kept
     }
 
     /// Width of the picture, compared with its height.

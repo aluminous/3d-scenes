@@ -11,7 +11,7 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 | Speed compared with the original | matched, then faster: see "Speed" |
 | Review of the Rust code by fresh eyes | done: renderer and shells, city and halls, people and traffic, shaders, and once more everything that came after |
 | What WebGPU does better | done: see "Beyond the original" |
-| Wallpaper: home screen position, tilt, quality, `scene.json` | done, and in the wallpaper app |
+| Wallpaper: home screen position, tilt, quality, fewer pixels on a slow or hot phone, `scene.json` | done, and in the wallpaper app |
 
 ## Beyond the original
 
@@ -47,6 +47,7 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 | medium | 1038 x 2308 | 0.65 million | 270 ms | 234 MB |
 | high | 1080 x 2400 | 1.2 million | 407 ms | 297 MB |
 
+- When frames come late, it draws 28 % fewer pixels, up to three times over, and tries more again after a while. That takes a third off the time of a frame and cannot be seen happening, as earlier frames go on being used.
 - It is ready after 3 seconds, nearly all of it for compiling shaders and baking textures. The app could save wgpu's pipeline cache and hand it back at the next start. That needs a line more in the interface.
 - The processor needs about 1 ms for a frame, and up to 3 ms more when a stretch of the city is built, where the original takes up to 22.
 - 9,000 frames at a stretch, through all hours and weathers and with changes of size and quality, ran without a failure and without growing: the scene itself keeps 13.5 MB.
