@@ -296,12 +296,12 @@ function wire() {
 /* ───────── start ───────── */
 
 async function start() {
-  if (!await navigator.gpu?.requestAdapter()) {
+  const [card] = await Promise.all([navigator.gpu?.requestAdapter(), init()]);
+  if (!card) {
     fail('This page needs WebGPU, which this browser or its graphics driver does not offer.');
     return;
   }
   say('Raising the hill', .04);
-  await init();
   await breath();
   [canvas.width, canvas.height] = size();
   const clouds = wanted.clouds ?? (small ? 4096 : 6144);
