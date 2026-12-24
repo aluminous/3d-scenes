@@ -1,0 +1,10 @@
+[package]
+name = "unfinished-city-core"
+version = "0.1.0"
+edition = "2021"
+description = "The unfinished city: builds it, moves through it and draws it in pencil. No window, no clock, no browser."
+
+[dependencies]
+bytemuck = { version = "1.25", features = ["derive"] }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
