@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tabletop city</title>
+<meta name="claude:search" content="A procedurally generated 3D city seen from the air through a tilt-shift lens, so it looks like a miniature model. Choose a river city, a harbour, hills, islands, ringed canals or a mountain valley, then zoom in to street level: pedestrians, crossings, traffic signals, buses, cafés. Switch between a white and blue paper model and a realistic look with texture, relief and reflectivity maps, change the light from day to golden hour to night, fly to landmarks, tap to focus, or generate a new city. A WebGL showcase, like a toy city builder diorama.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light;--card:#fdfefe;--ink:#10324a;--soft:#50697b;--line:#d5e0e7;--blue:#0a6fc2;--wash:#e6f1f9}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#8fc3e6;color:var(--ink);font:500 16px/1.35 Jost,Futura,"Century Gothic",sans-serif}
+[hidden]{display:none!important}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}
+canvas:active{cursor:grabbing}
+canvas:focus-visible{outline:3px solid #fff;outline-offset:-5px}
+header::before{content:"";position:fixed;left:0;top:0;width:min(760px,100vw);height:210px;background:radial-gradient(ellipse at 0 0,rgb(6 52 96/.62),transparent 68%);z-index:-1}
+header{position:fixed;left:24px;top:20px;pointer-events:none;color:#fff;text-shadow:0 1px 14px rgb(0 40 80/.55),0 0 2px rgb(0 40 80/.35)}
+h1{margin:0;font-weight:500;font-size:34px;line-height:1.05;letter-spacing:-.01em}
+#facts{margin:5px 0 0;font-size:15px;font-weight:500}
+button{font:inherit;color:inherit;border:0;background:none;min-height:44px;padding:0 15px;border-radius:7px;cursor:pointer;white-space:nowrap}
+button:hover{background:var(--wash)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button[aria-pressed=true]{background:var(--blue);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+#dock{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:6px;align-items:center;padding:6px;background:var(--card);border-radius:12px;box-shadow:0 1px 0 #fff inset,0 2px 3px rgb(8 40 70/.16),0 16px 40px rgb(8 40 70/.28)}
+.set{display:flex;gap:2px}
+.set+.set{border-left:1px solid var(--line);padding-left:6px}
+.pop{position:fixed;left:50%;bottom:calc(var(--dock,56px) + 32px);transform:translateX(-50%);width:min(560px,calc(100vw - 20px));max-height:calc(100dvh - var(--dock,56px) - 48px);overflow:auto;padding:12px;background:var(--card);border-radius:12px;box-shadow:0 2px 3px rgb(8 40 70/.16),0 16px 40px rgb(8 40 70/.28)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:4px}
+.grid button{text-align:left}
+.four{grid-template-columns:repeat(4,1fr)}.four button{text-align:center}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tiles button{padding:6px 6px 7px;border-radius:9px}
+.tiles span{display:block;aspect-ratio:240/142;margin-bottom:5px;border-radius:5px;background:#a9d3ec url(%THUMBS%) 0 0/600% 200%}
+[data-look="1"] .tiles span{background-position-y:100%}
+.pop p{margin:4px 6px 0;color:var(--soft);font-weight:400}
+.pop label{display:flex;align-items:center;gap:14px;min-height:44px;padding:0 6px}
+.pop input[type=range]{flex:1;accent-color:var(--blue);height:32px}
+.pop input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue)}
+output{width:28px;text-align:right;font-variant-numeric:tabular-nums}
+#show{position:fixed;right:16px;bottom:16px;display:none;background:var(--card);box-shadow:0 6px 20px rgb(8 40 70/.3);opacity:.85}
+.bare #dock,.bare header{display:none}.bare #show{display:block}
+#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:14px 22px;background:var(--card);border-radius:10px;box-shadow:0 16px 40px rgb(8 40 70/.35)}
+#ping{position:fixed;width:54px;height:54px;margin:-27px;border:2px solid #fff;border-radius:50%;opacity:0;pointer-events:none;box-shadow:0 0 0 1px rgb(0 50 90/.35)}
+#ping.go{animation:ping .7s ease-out}
+@keyframes ping{0%{opacity:1;transform:scale(1.5)}60%{opacity:1;transform:scale(.8)}100%{opacity:0;transform:scale(.8)}}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;text-align:center;background:linear-gradient(#2f8fd0,#a9d3ec 62%,#f4f8fa 62.2%);transition:opacity .9s,visibility .9s}
+#load svg{width:min(420px,76vw);height:auto;display:block}
+#load b{font-weight:500;font-size:34px;line-height:1.05}
+#stage{margin:0;min-height:1.4em;max-width:44ch}
+#bar{width:min(300px,70vw);height:6px;border-radius:3px;background:#cfdfe9;overflow:hidden}
+#fill{height:100%;width:2%;background:var(--blue);transition:width .25s}
+.ready #load{opacity:0;visibility:hidden}
+body:not(.ready) #dock,body:not(.ready) header{visibility:hidden}
+@media(max-width:980px){#dock{flex-wrap:wrap;justify-content:center;width:min(560px,calc(100vw - 20px));bottom:10px}.pop{bottom:calc(var(--dock,120px) + 18px)}button{padding:0 12px}}
+@media(max-width:980px){.set:last-child{border:0;padding:0}}
+@media(max-width:480px){.four{grid-template-columns:1fr 1fr}header{left:16px;top:14px}h1{font-size:32px}#dock{gap:4px}.set{flex:1 1 100%;justify-content:center}.set+.set{border:0;padding:0}.set button{flex:1 1 auto;padding:0 5px}#facts{max-width:30ch}}
+@media(max-width:360px){.set button{font-size:15px;padding:0 3px}}
+@media(max-height:480px){.tiles{grid-template-columns:repeat(6,1fr)}#popPlaces{width:min(720px,calc(100vw - 20px))}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-look="0">
+<canvas id="view" tabindex="0" aria-label="Aerial view of a miniature city. Drag to orbit, scroll to zoom, arrow keys to move."></canvas>
+<header><h1>Tabletop city</h1><p id="facts"></p></header>
+<div id="ping"></div>
+
+<section class="pop" id="popPlaces" aria-label="Places" hidden><div class="tiles" id="places"></div></section>
+<section class="pop" id="popViews" aria-label="Views" hidden><div class="grid" id="views"></div></section>
+<section class="pop" id="popLens" aria-label="Lens" hidden>
+  <label for="blur">Tilt-shift blur <input id="blur" type="range" min="0" max="34" step="1" value="13"><output id="blurOut" for="blur">13</output></label>
+  <label for="drift"><input id="drift" type="checkbox"> Drift slowly when left alone</label>
+  <p>Tap anything to focus on it. Drag to orbit, scroll or pinch to zoom, right-drag or two fingers to move, double-tap to fly in. Zoom right down to the streets to watch people, crossings and signals. Keys: 1 to 6 pick a place, M swaps the look, L the light, H hides the controls.</p>
+</section>
+<section class="pop" id="popMaps" aria-label="Material maps" hidden>
+  <div class="grid four"><button type="button" id="map0" data-map="0" aria-pressed="true">Finished</button><button type="button" id="map1" data-map="1" aria-pressed="false">Colour</button><button type="button" id="map2" data-map="2" aria-pressed="false">Relief</button><button type="button" id="map3" data-map="3" aria-pressed="false">Reflectivity</button></div>
+  <p>See the baked maps that every facade, roof and street is built from. In the reflectivity map, white is mirror-like and navy is matte.</p>
+</section>
+
+<nav id="dock" aria-label="Controls">
+  <div class="set" role="group" aria-label="Look"><button type="button" id="mode0" data-mode="0" aria-pressed="true">Paper</button><button type="button" id="mode1" data-mode="1" aria-pressed="false">Realistic</button></div>
+  <div class="set" role="group" aria-label="Light"><button type="button" id="lightDay" data-light="day" aria-pressed="true">Day</button><button type="button" id="lightGolden" data-light="golden" aria-pressed="false">Golden hour</button><button type="button" id="lightNight" data-light="night" aria-pressed="false">Night</button></div>
+  <div class="set"><button type="button" id="btnPlaces" data-pop="popPlaces" aria-pressed="false">Places</button><button type="button" id="btnViews" data-pop="popViews" aria-pressed="false">Views</button><button type="button" id="btnLens" data-pop="popLens" aria-pressed="false">Lens</button><button type="button" id="btnMaps" data-pop="popMaps" aria-pressed="false">Maps</button><button type="button" id="new">New city</button><button type="button" id="hide">Hide</button></div>
+</nav>
+<button type="button" id="show">Show controls</button>
+<div id="toast" role="status" hidden>Cutting out a new city</div>
+
+<div id="load">
+  <svg viewBox="0 0 420 190" aria-hidden="true"><g fill="#fff"><path d="M20 190V96h44v94zM70 190V60h38v130zM114 190v-82h50v82zM256 190V78h46v112zM308 190v-68h38v68zM352 190V92h48v98z"/><path d="M272 78V54h14v24zM278 54V26h2v28z"/></g><g fill="#c4dbe9"><path d="M64 96l8 5v89h-8zM108 60l8 6v124h-8zM164 108l8 5v77h-8zM302 78l8 6v106h-8zM346 122l8 5v63h-8zM400 92l8 6v92h-8z"/></g><path fill="#0a7fd0" d="M172 190c30-26-6-44 26-66 14-10 22-12 26-20h10c0 12-10 18-14 28-10 22 34 34 36 58z"/><g fill="#a5c5d8"><path d="M28 106h28v5H28zM28 118h28v5H28zM28 130h28v5H28zM28 142h28v5H28zM78 72h22v5H78zM78 84h22v5H78zM78 96h22v5H78zM78 108h22v5H78zM78 120h22v5H78zM122 120h34v5h-34zM122 132h34v5h-34zM122 144h34v5h-34zM264 90h30v5h-30zM264 102h30v5h-30zM264 114h30v5h-30zM264 126h30v5h-30zM316 134h22v5h-22zM316 146h22v5h-22zM360 104h32v5h-32zM360 116h32v5h-32zM360 128h32v5h-32z"/></g></svg>
+  <b>Tabletop city</b><p id="stage" role="status">Loading the 3D library</p><div id="bar" role="progressbar" aria-label="Building the city" aria-valuemin="0" aria-valuemax="100" aria-valuenow="2"><div id="fill"></div></div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+{ const d = document.getElementById('dock'), dockSize = new ResizeObserver(() => document.documentElement.style.setProperty('--dock', d.offsetHeight + 'px')); dockSize.observe(d); }
+const DEFAULT_SEED = 7;
+/*CODE*/
+</script>
+<noscript>This page needs JavaScript and WebGL 2.</noscript>
+</body>
+</html>
