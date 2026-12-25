@@ -1,9 +1,9 @@
 # Wallpaper app: progress
 
-Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city, six forests) and a test scene. In an Android 14 emulator every scene draws and all seven checks below pass (the six forests came later, and what was tried with them is under "Done"); the main ones pass on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Changes the scenes got after e5e17b3 have only been checked on a computer.
+Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city, six forests) and a test scene. In an Android 14 emulator every scene draws and the checks below pass (the six forests came later, and what was tried with them is under "Done"); the main ones pass on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Changes the scenes got after e5e17b3 have only been checked on a computer.
 
 ## Needs a person
-- **A real phone.** Nothing is known yet about speed, warmth, battery and memory. Each scene has a Detail setting for a first answer. Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
+- **A real phone.** Nothing is known yet about speed, warmth, battery and memory. The benchmark in a scene's settings gives the speed, and copies its result as text. Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
 
 ## Build and try it
 
@@ -16,13 +16,14 @@ adb shell am start -n app.scenes/.Main
 ```
 
 Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
-1. The picker shows a card for each scene. Tapping one opens the scene, playing, with its settings below.
-2. Time of day, detail, water color and speed change the picture. A tap hides the settings.
+1. The picker shows a card for each scene. Tapping one opens the scene, playing, with its settings in a drawer.
+2. Time of day, detail, water color and speed change the picture. The drawer closes with a pull down or a tap on its handle, and leaves a small icon that opens it by tap or pull. A tap on the scene does nothing to it.
 3. **Set as wallpaper** opens Android's preview. After setting it, home and lock screen show it, and the card in the picker has a tick.
 4. The settings gear in Android's preview opens the same scene page.
 5. With another app in front, the `scene` threads use no processor time.
 6. `adb emu sensor set acceleration 5:8:0` tips the water of the test scene and of the cube of sea on the home screen.
-7. Turning the screen, and leaving and coming back quickly while it loads, do no harm.
+7. **Show the speed** puts the numbers over every scene, and **Benchmark** compares detail levels, times of day, one setting's choices or every scene.
+8. Turning the screen, and leaving and coming back quickly while it loads, do no harm.
 
 Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with the first lines of any crash.
 
@@ -34,8 +35,9 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The settings panel measures the height between the system bars, so it covers the same share of the screen on Android 14 and 17 (looked at on both).
 - The emulator itself stopped four times while one copy of a scene opened beside another. It looks like a fault of its graphics driver with many small blocks of memory, so on a software renderer the app now asks for large ones, and it has not stopped since. Phones keep the small ones, which take less memory: worth watching on the first real phone.
 - Low detail draws the archipelago's clouds every other frame.
-- Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), a scene that causes a graphics error, the resources and Java against Android's own framework.
+- Checked without Android: the drawing thread against a pretend scene and the test scene (14 tests), a scene that causes a graphics error, the resources and Java against Android's own framework.
 
+- Speed on screen and a benchmark for every scene (README, "Measure speed"), and the settings in a drawer.
 - The archipelago, the overgrown yard (`shipping-yard`), the cube of sea, the unfinished city, the windy hill, the brutalist city and the tabletop city are in, and draw on a computer through the same calls the app makes.
 - The six forests are in. Drawn on a computer through the same calls, and seen on its page in an Android 14 emulator. The other checks above were not made with them, and setting them as wallpaper was not tried. The whole app for phones has 43.7 MB with them, 9.6 of which are theirs.
 
