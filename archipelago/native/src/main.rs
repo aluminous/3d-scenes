@@ -1,7 +1,6 @@
 //! Draws the scene without a window, for comparing pictures and timing.
 //! native w h level hour squalls pitch dice "frames x dt,..." out.png [timed frames]
-//! Environment: DPR=2.625 sets the screen density, THRIFT=1 draws the clouds every other frame, TURN=0.1 looks to the side, that far a second,
-//! HALF=1 uses the half-precision shaders (build with --features half).
+//! Environment: DPR=2.625 sets the screen density, THRIFT=1 draws the clouds every other frame, TURN=0.1 looks to the side, that far a second.
 use archipelago::{wgpu, Gpu, Scene, State};
 use std::time::Instant;
 use wgpu::*;
@@ -18,7 +17,7 @@ async fn run() {
     let instance = Instance::new(d);
     let adapter = instance.request_adapter(&RequestAdapterOptions::default()).await.expect("no graphics adapter");
     let info = adapter.get_info();
-    let (device, queue) = adapter.request_device(&DeviceDescriptor { required_features: if env("HALF", 0.) > 0. { Features::SHADER_F16 } else { Features::empty() }, required_limits: Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()), ..Default::default() }).await.unwrap();
+    let (device, queue) = adapter.request_device(&DeviceDescriptor { required_limits: Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()), ..Default::default() }).await.unwrap();
     let t = Instant::now();
     let s = State { hour: n(4), ..Default::default() };
     let mut scene = Scene::new(Gpu::new(device, queue), s, n(3) as usize, TextureFormat::Rgba8Unorm, n(7) as u32).await;

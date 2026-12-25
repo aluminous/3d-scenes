@@ -21,17 +21,15 @@ fn fail(e: impl std::fmt::Display) -> JsValue { JsValue::from_str(&e.to_string()
 
 #[wasm_bindgen]
 impl Engine {
-    /// Opens the canvas and builds the world. `webgpu`: use WebGPU, else WebGL 2. `half`: with half-precision shaders, where this was built with them.
-    pub async fn create(canvas: web_sys::HtmlCanvasElement, webgpu: bool, hour: f64, level: usize, dice: u32, half: bool) -> Result<Engine, JsValue> {
+    /// Opens the canvas and builds the world. `webgpu`: use WebGPU, else WebGL 2.
+    pub async fn create(canvas: web_sys::HtmlCanvasElement, webgpu: bool, hour: f64, level: usize, dice: u32) -> Result<Engine, JsValue> {
         let mut d = InstanceDescriptor::new_without_display_handle();
         d.backends = if webgpu { Backends::BROWSER_WEBGPU } else { Backends::GL };
         let instance = Instance::new(d);
         let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
         let adapter = instance.request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, compatible_surface: Some(&surface), ..Default::default() }).await.map_err(fail)?;
         let limits = Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
-        let features = if half { Features::SHADER_F16 } else { Features::empty() };
-        if !adapter.features().contains(features) { return Err(fail("no half precision here")); }
-        let (device, queue) = adapter.request_device(&DeviceDescriptor { required_features: features, required_limits: limits, ..Default::default() }).await.map_err(fail)?;
+        let (device, queue) = adapter.request_device(&DeviceDescriptor { required_limits: limits, ..Default::default() }).await.map_err(fail)?;
         let lost = Arc::new(AtomicBool::new(false));
         let l = lost.clone();
         device.set_device_lost_callback(move |why, m| { l.store(true, Ordering::Relaxed); error(&format!("graphics device lost: {why:?} {m}")) });

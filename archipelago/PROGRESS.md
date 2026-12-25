@@ -1,7 +1,7 @@
 # Above the archipelago: progress
 
 ## Needs a person
-- **Speed on a real phone.** Everything here was checked on software renderers. (Earlier versions of the engine were timed on the phone: about level with the page.) They show whether the picture is right, but not how fast a phone draws it. The speed test page holds the new engine beside the old page, and the engine with half-precision shaders beside that. It takes a bit over a minute.
+- **Speed of the wallpaper on a phone.** The web versions are timed (below). The wallpaper draws through Vulkan without a browser between, and that is not timed yet: `android/` has a button for it.
 - **Which Android app to keep.** `android/` was a first test. The shared app in `wallpaper-app/` now does the same and more (see "Choices made").
 
 ## Done
@@ -14,12 +14,21 @@
   - one weather lookup less per step through a cloud
   - lamps drawn with four corners instead of six
   - the brush filter keeps its samples in a few variables instead of arrays
-- An experiment for the phone to judge: the heaviest shaders (clouds, ground, blending, brush filter) also in half precision, which WebGPU and Vulkan offer and WebGL does not. A small tool makes them from the normal ones (`tools/halve`). The picture is the same to the eye in seven views from morning to night, squalls and high detail included: 0.15 to 0.45 of 255 apart on average, mostly along cloud edges. They are left out of every build but the speed test's, which has a bar for them. If a phone shows no gain, delete the tool, the `*.half.wgsl` files and the `half` feature.
 - `Scene::thrift`, off by default: draws the clouds, the dearest part, every other frame. A little softer while things move.
+
+## Speed on the phone (Adreno 830, medium, 735x1498)
+| Speed test | Page before the speed work | Engine, WebGL | Engine, WebGPU | WebGPU, half precision |
+|---|---|---|---|---|
+| 2, even speed throughout, engine before the speed work | 23.2 ms | 22.8 ms | 25.0 ms | |
+| 4, first runs | 23.3 ms | 21.6 ms | | |
+| 4, after the phone slowed down | 36.0 ms | 31.3 ms | 32.4 ms | 33.6 ms |
+
+- In test 4 the phone slowed to about two thirds during the second run, before WebGPU had its turn. So its averages, and the costs of its steps, compare a fast phone with a slow one. Within the slow part WebGPU was 4% behind WebGL; in test 2 it was 10% behind.
+- The engine sends the same shaders and passes either way, so what differs is below it: the browser's WebGPU layer and the driver behind it. In test 2 nearly all of the gap was in "rest", not in clouds, trees or ground.
+- Test 5 lets the versions take turns within a fraction of a second, and tells drawing apart from waiting. Not run on a phone yet.
 
 ## Next
 - The shared app passes its checklist in emulators with Android 14 and 17 (`WALLPAPER-APP-TEST.md`). Look again when that app changes.
-- When the phone has run the speed test: turn half precision on everywhere, or take it out.
 
 ## Choices made
 - The page stays the only source of the shaders, so speed work on them changes the page here too. The live page is still the version before that; they look the same.
@@ -27,6 +36,7 @@
 - The Android apps stay targeted at Android 16 and run on 11 and up. A higher target changes nothing in what can be drawn: that comes from the graphics driver. Android 17 brings nothing new for wallpapers.
 
 ## Tried and dropped
+- Half precision for the heaviest shaders (clouds, ground, blending, brush filter). On the phone it was 4% slower than full precision in runs right beside each other, and a little further from the page's picture (0.69 against 0.41 of 255 on average). Most likely the texture reads take the time, not the sums. It is in the history up to 54986c0.
 - Preparing the shader programs side by side on several threads: no faster (14.6 s against 15.2 s on a software renderer), and it would have put threads into the engine.
 - Drawing ground and trees in one pass, which would save a phone some memory traffic: the trees read the shade the ground pass has just written.
 
