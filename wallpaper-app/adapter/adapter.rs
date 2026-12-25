@@ -7,6 +7,7 @@ pub use abi::Input;
 use abi::*;
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc, OnceLock};
+use std::time::Instant;
 use wgpu::*;
 
 /// The three calls of INTERFACE.md.
@@ -30,6 +31,57 @@ const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 #[allow(dead_code)] // a phone uses one, a computer the other
 enum Target { Window(Surface<'static>, SurfaceConfiguration, *mut c_void), Hidden(Texture) }
 
+/// Reads the graphics chip's clock before and after a frame. The answers come some frames later, so a few are under way at once.
+struct Timer { slots: Vec<Slot>, next: usize, period: f32, last: f32 }
+struct Slot { marks: QuerySet, copy: Buffer, read: Buffer, asked: bool, there: Arc<AtomicBool> }
+impl Timer {
+    const NEEDS: Features = Features::TIMESTAMP_QUERY.union(Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+    fn new(device: &Device, queue: &Queue) -> Self {
+        let buffer = |usage| device.create_buffer(&BufferDescriptor { label: None, size: 16, usage, mapped_at_creation: false });
+        let slots = (0..6).map(|_| Slot {
+            marks: device.create_query_set(&QuerySetDescriptor { label: None, ty: QueryType::Timestamp, count: 2 }),
+            copy: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC), read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ), asked: false, there: Default::default(),
+        }).collect();
+        Timer { slots, next: 0, period: queue.get_timestamp_period(), last: 0.0 }
+    }
+    /// Takes in the answers that have come. False if there is no room to measure the next frame.
+    fn begin(&mut self, device: &Device, queue: &Queue, target: &TextureView) -> bool {
+        for s in &mut self.slots {
+            if !s.asked || !s.there.swap(false, Ordering::Acquire) { continue; }
+            if let Ok(b) = s.read.slice(..).get_mapped_range() {
+                let t = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+                let ms = t(8).saturating_sub(t(0)) as f32 * self.period * 1e-6;
+                if ms > 0.0 && ms < 1e4 { self.last = ms; }
+            }
+            s.read.unmap();
+            s.asked = false;
+        }
+        let s = &self.slots[self.next];
+        if s.asked { return false; }
+        let mut e = device.create_command_encoder(&Default::default());
+        // the first to touch the picture waits for the display to let go of it, and that must not count
+        e.begin_render_pass(&RenderPassDescriptor { color_attachments: &[Some(clear(target, Color::BLACK))], ..Default::default() });
+        e.write_timestamp(&s.marks, 0);
+        queue.submit([e.finish()]);
+        true
+    }
+    fn end(&mut self, device: &Device, queue: &Queue) {
+        let s = &mut self.slots[self.next];
+        let mut e = device.create_command_encoder(&Default::default());
+        e.write_timestamp(&s.marks, 1);
+        e.resolve_query_set(&s.marks, 0..2, &s.copy, 0);
+        e.copy_buffer_to_buffer(&s.copy, 0, &s.read, 0, 16);
+        queue.submit([e.finish()]);
+        let there = s.there.clone();
+        s.read.slice(..).map_async(MapMode::Read, move |r| there.store(r.is_ok(), Ordering::Release));
+        s.asked = true;
+        self.next = (self.next + 1) % self.slots.len();
+    }
+}
+fn clear(view: &TextureView, color: Color) -> RenderPassColorAttachment<'_> {
+    RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(color), store: StoreOp::Store } }
+}
+
 #[allow(dead_code)]
 pub struct Stage<C: Core> {
     core: Option<C>,
@@ -39,6 +91,10 @@ pub struct Stage<C: Core> {
     asked: u32,
     /// Seconds since the picture on screen was drawn. None: there is none yet.
     shown: Option<f32>,
+    /// Whether frames are measured, with what if the chip can tell the time, and the last result.
+    watched: bool,
+    timer: Option<Timer>,
+    cpu: f32,
     device: Device,
     queue: Queue,
     adapter: Adapter,
@@ -74,7 +130,7 @@ impl<C: Core> Stage<C> {
             // small blocks take less memory, but an emulator's driver has been seen to fall over them when two scenes open and close side by side
             let software = adapter.get_info().device_type == DeviceType::Cpu;
             let (device, queue) = adapter.request_device(&DeviceDescriptor {
-                required_features: C::WANTED & adapter.features(),
+                required_features: (C::WANTED | Timer::NEEDS) & adapter.features(),
                 required_limits: C::limits(adapter.limits()),
                 memory_hints: if software { MemoryHints::Performance } else { MemoryHints::MemoryUsage },
                 ..Default::default()
@@ -88,7 +144,7 @@ impl<C: Core> Stage<C> {
         // Left alone, wgpu ends the app at the first late error, such as no memory left. Making the scene again gives it another chance.
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
-        Some(Stage { core: None, target: None, quality: 0, asked: 0, shown: None, device, queue, adapter, instance, lost })
+        Some(Stage { core: None, target: None, quality: 0, asked: 0, shown: None, watched: false, timer: None, cpu: 0.0, device, queue, adapter, instance, lost })
     }
 
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
@@ -107,6 +163,7 @@ impl<C: Core> Stage<C> {
     #[cfg(target_os = "android")]
     fn target(&self, window: *mut c_void, width: u32, height: u32) -> Option<Target> {
         use raw_window_handle::*;
+        if window.is_null() { return Some(Target::Hidden(self.texture(width, height))); }
         let raw = AndroidNdkWindowHandle::new(std::ptr::NonNull::new(window)?);
         // Safety: the shell keeps the window until after detach, which drops the surface.
         let surface = unsafe { self.instance.create_surface_unsafe(SurfaceTargetUnsafe::RawHandle {
@@ -133,7 +190,7 @@ impl<C: Core> Stage<C> {
         let mut e = self.device.create_command_encoder(&Default::default());
         let [r, g, b] = color.map(f64::from);
         e.begin_render_pass(&RenderPassDescriptor {
-            color_attachments: &[Some(RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color { r, g, b, a: 1.0 }), store: StoreOp::Store } })],
+            color_attachments: &[Some(clear(&view, Color { r, g, b, a: 1.0 }))],
             ..Default::default()
         });
         self.queue.submit([e.finish()]);
@@ -165,17 +222,26 @@ impl<C: Core> Stage<C> {
         if self.lost.load(Ordering::Relaxed) { return LOST; }
         if self.asked != self.quality { return RENEW; }
         let (Some(core), Some(target)) = (&mut self.core, &self.target) else { return SKIPPED };
-        // dt is 0 on the first frame after being hidden, which is always drawn
+        // dt is 0 on the first frame after being hidden, which is always drawn; so is every one out of sight, where speed is measured
         let since = self.shown.take().filter(|_| input.dt > 0.0).map(|s| s + input.dt);
-        if since.is_some_and(|s| s < C::lasts(input)) {
+        if since.is_some_and(|s| s < C::lasts(input)) && matches!(target, Target::Window(..)) {
             self.shown = since;
             return SKIPPED;
         }
         let input = &Input { dt: since.unwrap_or(input.dt), ..*input };
+        let (timer, watched, cpu, device, queue) = (&mut self.timer, self.watched, &mut self.cpu, &self.device, &self.queue);
+        let mut draw = |view: &TextureView| {
+            if !watched { return core.frame(view, input); }
+            let timed = timer.as_mut().and_then(|t| t.begin(device, queue, view).then_some(t));
+            let start = Instant::now();
+            core.frame(view, input);
+            *cpu = start.elapsed().as_secs_f32() * 1e3;
+            if let Some(t) = timed { t.end(device, queue); }
+        };
         match target {
-            Target::Hidden(t) => core.frame(&t.create_view(&Default::default()), input),
+            Target::Hidden(t) => draw(&t.create_view(&Default::default())),
             Target::Window(s, config, window) => match s.get_current_texture() {
-                CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => { core.frame(&t.texture.create_view(&Default::default()), input); self.queue.present(t); }
+                CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => { draw(&t.texture.create_view(&Default::default())); self.queue.present(t); }
                 CurrentSurfaceTexture::Outdated => { s.configure(&self.device, config); return SKIPPED; }
                 CurrentSurfaceTexture::Lost => {
                     let (window, width, height) = (*window, config.width, config.height);
@@ -190,6 +256,23 @@ impl<C: Core> Stage<C> {
         let _ = self.device.poll(PollType::Poll);
         self.shown = Some(0.0);
         DRAWN
+    }
+
+    pub fn watch(&mut self, on: bool) {
+        self.watched = on;
+        self.cpu = 0.0;
+        let can = on && self.device.features().contains(Timer::NEEDS);
+        self.timer = can.then(|| Timer::new(&self.device, &self.queue));
+    }
+
+    pub fn cost(&mut self) -> Cost {
+        let (width, height) = match &self.target { Some(Target::Window(_, c, _)) => (c.width, c.height), Some(Target::Hidden(t)) => (t.width(), t.height()), None => (0, 0) };
+        Cost { cpu: self.cpu, gpu: self.timer.as_mut().map_or(0.0, |t| std::mem::take(&mut t.last)), width, height }
+    }
+
+    pub fn chip(&self) -> String {
+        let i = self.adapter.get_info();
+        [i.name, i.driver_info].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ")
     }
 
     pub fn picture(&mut self, input: &Input, width: u32, height: u32) -> Option<Vec<u8>> {
@@ -225,6 +308,16 @@ pub mod c {
     pub unsafe extern "C" fn picture<C: Core>(p: *mut c_void, input: *const Input, w: u32, h: u32, rgba: *mut u8) -> bool {
         match stage::<C>(p).picture(&*input, w, h) { Some(v) => { std::ptr::copy_nonoverlapping(v.as_ptr(), rgba, v.len()); true } None => false }
     }
+    pub unsafe extern "C" fn watch<C: Core>(p: *mut c_void, on: bool) { stage::<C>(p).watch(on) }
+    pub unsafe extern "C" fn cost<C: Core>(p: *mut c_void, cost: *mut Cost) { *cost = stage::<C>(p).cost() }
+    pub unsafe extern "C" fn wait<C: Core>(p: *mut c_void) { stage::<C>(p).finish() }
+    pub unsafe extern "C" fn chip<C: Core>(p: *mut c_void, text: *mut c_char, size: usize) {
+        if size == 0 { return; }
+        let s = stage::<C>(p).chip();
+        let n = s.len().min(size - 1);
+        std::ptr::copy_nonoverlapping(s.as_ptr(), text as *mut u8, n);
+        *text.add(n) = 0;
+    }
     pub unsafe extern "C" fn close<C: Core>(p: *mut c_void) { drop(Box::from_raw(p as *mut Stage<C>)) }
 }
 
@@ -237,6 +330,7 @@ macro_rules! export_scene {
             static API: Api = Api {
                 abi: ABI, open: c::open::<$core>, cover: c::cover::<$core>, load: c::load::<$core>, attach: c::attach::<$core>,
                 detach: c::detach::<$core>, frame: c::frame::<$core>, picture: c::picture::<$core>, close: c::close::<$core>,
+                watch: c::watch::<$core>, cost: c::cost::<$core>, wait: c::wait::<$core>, chip: c::chip::<$core>,
             };
             &API
         }

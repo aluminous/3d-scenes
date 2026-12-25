@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 use std::ffi::{c_char, c_void};
 
-pub const ABI: u32 = 1;
+pub const ABI: u32 = 2;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
 pub const ENTRY: &[u8] = b"scene_api\0";
 pub const MAX_SETTINGS: usize = 16;
@@ -34,6 +34,19 @@ pub const LOST: u32 = 2;
 /// Nothing is wrong, but the scene has to be made again for the quality now asked for.
 pub const RENEW: u32 = 3;
 
+/// What a frame costs, while `watch` is on. Times are in milliseconds, 0 when not known.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cost {
+    /// The processor's time for the last frame, without waiting for the display.
+    pub cpu: f32,
+    /// The graphics chip's time for a frame shortly before, each told once. A chip with time to spare slows down, so this says more about the load than about the best it can do.
+    pub gpu: f32,
+    /// The size drawn at.
+    pub width: u32,
+    pub height: u32,
+}
+
 /// All calls for one scene come from one thread, in the order open, load, then attach, frame and detach as often as needed, and close.
 #[repr(C)]
 pub struct Api {
@@ -44,12 +57,19 @@ pub struct Api {
     pub cover: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, color: *const f32),
     /// Makes the scene. May take seconds, and holds no window while it does.
     pub load: unsafe extern "C" fn(*mut c_void, quality: u32, first: *const Input) -> bool,
-    /// Starts drawing to an ANativeWindow, which must outlive the matching detach. Off Android the window is ignored and the scene draws out of sight.
+    /// Starts drawing to an ANativeWindow, which must outlive the matching detach. With a null window, and anywhere but on Android, the scene draws out of sight.
     pub attach: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, density: f32, quality: u32) -> bool,
     pub detach: unsafe extern "C" fn(*mut c_void),
     pub frame: unsafe extern "C" fn(*mut c_void, *const Input) -> u32,
     /// Draws one more frame out of sight and copies it to `rgba`, width * height * 4 bytes.
     pub picture: unsafe extern "C" fn(*mut c_void, *const Input, width: u32, height: u32, rgba: *mut u8) -> bool,
     pub close: unsafe extern "C" fn(*mut c_void),
+    /// Starts or stops measuring frames.
+    pub watch: unsafe extern "C" fn(*mut c_void, on: bool),
+    pub cost: unsafe extern "C" fn(*mut c_void, *mut Cost),
+    /// Returns once everything asked of the graphics chip is done.
+    pub wait: unsafe extern "C" fn(*mut c_void),
+    /// The names of the graphics chip and its driver, as text ending in 0 of at most `size` bytes.
+    pub chip: unsafe extern "C" fn(*mut c_void, text: *mut c_char, size: usize),
 }
 unsafe impl Sync for Api {}

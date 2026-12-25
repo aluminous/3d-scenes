@@ -1,5 +1,7 @@
 package app.scenes;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -38,14 +40,17 @@ final class Ui {
         t.setTextColor(color);
         return t;
     }
-    static Button button(Context c, String s, View.OnClickListener go) {
+    static Button button(Context c, String s, View.OnClickListener go) { return button(c, s, ACCENT, INK, go); }
+    /** For what matters less. */
+    static Button quiet(Context c, String s, View.OnClickListener go) { return button(c, s, FAINT, Color.WHITE, go); }
+    private static Button button(Context c, String s, int fill, int ink, View.OnClickListener go) {
         Button b = new Button(c);
         b.setText(s);
         b.setAllCaps(false);
         b.setTextSize(16);
         b.setStateListAnimator(null);
-        b.setTextColor(INK);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33000000), round(c, ACCENT, 26), null));
+        b.setTextColor(ink);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33000000), round(c, fill, 26), null));
         b.setOnClickListener(go);
         return b;
     }
@@ -108,6 +113,7 @@ final class Ui {
         l.addView(v, new LinearLayout.LayoutParams(-1, -2));
         return l;
     }
+    static void copy(Context c, String title, String text) { c.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(title, text)); }
     /** Keeps a view's content clear of the system bars and the camera cutout. */
     static void inset(View v, int gap) {
         v.setOnApplyWindowInsetsListener((w, in) -> {

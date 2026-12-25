@@ -3,35 +3,33 @@ package app.scenes;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.WallpaperManager;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Insets;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowMetrics;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Locale;
 
-/** One scene, playing, with its settings over the lower part. Android's wallpaper screen opens it too, through an alias per scene named Settings_id. */
+/** One scene, playing, with its settings in a drawer. Android's wallpaper screen opens it too, through an alias per scene named Settings_id. */
 public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private static final String ALIAS = "Settings_";
     private Scene scene;
-    private SharedPreferences chosen;
+    private SharedPreferences chosen, general; // for this scene, and for the app
     private Stage stage;
     private SurfaceView view;
-    private View panel, hour;
+    private View hour;
+    private TextView speed;
+    private boolean measuring;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -39,36 +37,47 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         if (from.contains(ALIAS)) id = from.substring(from.indexOf(ALIAS) + ALIAS.length());
         scene = Scene.find(this, id);
         chosen = scene.chosen(this);
+        general = getSharedPreferences("app", MODE_PRIVATE);
         getWindow().setDecorFitsSystemWindows(false);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(scene.color);
         view = new SurfaceView(this);
-        view.setContentDescription(scene.name + ". Tap to hide or show the settings.");
+        view.setContentDescription(scene.name);
         view.getHolder().addCallback(this);
-        view.setOnClickListener(v -> panel.setVisibility(panel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-        view.setOnTouchListener((v, e) -> { stage.touch(e, v.getWidth(), v.getHeight()); return false; });
+        view.setOnTouchListener((v, e) -> { stage.touch(e, v.getWidth(), v.getHeight()); return true; });
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
-        panel = panel();
-        root.addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        speed = Ui.text(this, "", 13, Color.WHITE);
+        speed.setFontFeatureSettings("tnum");
+        speed.setBackground(Ui.round(this, 0x80000000, 10));
+        int in = Ui.dp(this, 10);
+        speed.setPadding(in, in * 7 / 10, in, in * 7 / 10);
+        FrameLayout corner = new FrameLayout(this);
+        corner.addView(speed, new FrameLayout.LayoutParams(-2, -2));
+        Ui.inset(corner, in);
+        root.addView(corner, new FrameLayout.LayoutParams(-2, -2));
+        root.addView(drawer(), new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         stage = new Stage(this, scene);
         lastCrash();
     }
-    @Override protected void onStart() { super.onStart(); stage.show(true); view.postDelayed(check, 4000); }
-    @Override protected void onStop() { view.removeCallbacks(check); stage.show(false); super.onStop(); }
+    @Override protected void onStart() { super.onStart(); measuring = false; stage.show(true); watch(true); view.postDelayed(check, 4000); }
+    @Override protected void onStop() {
+        view.removeCallbacks(check);
+        watch(false);
+        stage.show(false);
+        if (measuring) stage.trim(); // the benchmark gets the memory
+        super.onStop();
+    }
     @Override protected void onDestroy() { stage.close(); super.onDestroy(); }
     @Override public void surfaceCreated(SurfaceHolder h) {}
     @Override public void surfaceChanged(SurfaceHolder h, int format, int width, int height) { stage.window(h, width, height); }
     @Override public void surfaceDestroyed(SurfaceHolder h) { stage.noWindow(); }
 
-    private View panel() {
+    private View drawer() {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.addView(Ui.text(this, scene.name, 22, Color.WHITE));
-        TextView about = Ui.text(this, scene.about, 14, Ui.SOFT);
-        about.setPadding(0, Ui.dp(this, 2), 0, 0);
-        list.addView(about);
+        list.addView(Ui.text(this, scene.about, 14, Ui.SOFT));
         for (Scene.Setting s : scene.settings) {
             float now = chosen.getFloat(Scene.key(s), s.first);
             list.addView(s.choices != null
@@ -89,37 +98,29 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         list.addView(Ui.choice(this, "Detail", new String[] { "Low", "Medium", "High" }, chosen.getInt("quality", 1), i -> chosen.edit().putInt("quality", i).apply()));
         list.addView(Ui.choice(this, "Frames a second", new String[] { "30", "60" }, chosen.getInt("fps", 30) == 60 ? 1 : 0, i -> chosen.edit().putInt("fps", i == 1 ? 60 : 30).apply()));
 
-        // measured each time, as the phone may turn: the settings scroll once they would cover half the screen, and stay narrow on a wide one
-        ScrollView scroll = new ScrollView(this) {
-            @Override protected void onMeasure(int w, int h) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(free() * 45 / 100, MeasureSpec.AT_MOST)); }
-        };
-        scroll.addView(list);
-        LinearLayout p = new LinearLayout(this) {
-            @Override protected void onMeasure(int w, int h) { super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(w), Ui.dp(ScenePage.this, 480)), MeasureSpec.EXACTLY), h); }
-        };
-        p.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable back = new GradientDrawable();
-        back.setColor(0xE614181F);
-        float r = Ui.dp(this, 24);
-        back.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
-        p.setBackground(back);
-        p.setClickable(true);
-        int side = Ui.dp(this, 20);
-        p.setPadding(side, side, side, 0);
-        p.setOnApplyWindowInsetsListener((v, in) -> { // clear of the bars and the camera cutout: beside them, and with the panel's color below
-            Insets s = Ui.bars(in);
-            FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) v.getLayoutParams();
-            at.setMargins(s.left, 0, s.right, 0);
-            v.setLayoutParams(at);
-            v.setPadding(side, side, side, Ui.dp(this, 14) + s.bottom);
-            return in;
-        });
-        p.addView(scroll);
-        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, Ui.dp(this, 52));
-        at.topMargin = Ui.dp(this, 14);
-        p.addView(Ui.button(this, "Set as wallpaper", v -> use()), at);
-        return p;
+        list.addView(Ui.choice(this, "Show the speed, for every scene", new String[] { "Off", "On" }, general.getBoolean("speed", false) ? 1 : 0, i -> { general.edit().putBoolean("speed", i == 1).apply(); watch(true); }));
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, Ui.dp(this, 48));
+        at.topMargin = Ui.dp(this, 16);
+        list.addView(Ui.quiet(this, "Benchmark", v -> { measuring = true; startActivity(new Intent(this, BenchPage.class).putExtra("scene", scene.id)); }), at);
+        return new Drawer(this, Ui.text(this, scene.name, 22, Color.WHITE), list, Ui.button(this, "Set as wallpaper", v -> use()), this::free);
     }
+
+    /** Measures while the page is on show and the overlay is wanted. */
+    private void watch(boolean shown) {
+        boolean on = shown && general.getBoolean("speed", false);
+        speed.setVisibility(on ? View.VISIBLE : View.GONE);
+        speed.setText("Measuring");
+        speed.removeCallbacks(tell);
+        stage.watch(on);
+        if (on) speed.postDelayed(tell, 1000);
+    }
+    private final Runnable tell = new Runnable() {
+        @Override public void run() {
+            float[] s = stage.speed();
+            if (s != null && s[4] > 0) speed.setText(String.format(Locale.ROOT, "%.0f frames a second\nlongest gap %.0f ms\ngraphics %s\nprocessor %.1f ms\n%.0f x %.0f", s[0], s[1], s[3] > 0 ? String.format(Locale.ROOT, "%.1f ms", s[3]) : "not known", s[2], s[4], s[5]));
+            speed.postDelayed(this, 1000);
+        }
+    };
 
     /** The height between the system bars. The display's own number counts the bars from Android 15 on, and did not before. */
     private int free() {
@@ -156,6 +157,6 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private void message(String title, String text) {
         if (isFinishing()) return;
         new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null)
-            .setNeutralButton("Copy", (d, w) -> getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(title, text))).show();
+            .setNeutralButton("Copy", (d, w) -> Ui.copy(this, title, text)).show();
     }
 }

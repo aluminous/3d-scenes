@@ -2,6 +2,7 @@
 //! It loads one scene library by name and knows nothing about graphics.
 #[path = "../../adapter/abi.rs"]
 pub mod abi;
+pub mod bench;
 pub mod motion;
 pub mod player;
 pub mod window;

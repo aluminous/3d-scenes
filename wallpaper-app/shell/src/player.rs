@@ -18,6 +18,34 @@ impl Clock {
     fn now(&self) -> f32 { ((self.hour as f64 + self.at.elapsed().as_secs_f64() * self.rate as f64).rem_euclid(24.0) as f32).min(23.999998) }
 }
 
+/// How the frames went since this was last asked. Times in milliseconds, 0 when not known.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Speed {
+    pub fps: f32,
+    /// The longest time from one frame to the next.
+    pub longest: f32,
+    pub cpu: f32,
+    pub gpu: f32,
+    pub width: u32,
+    pub height: u32,
+}
+/// What `Speed` is worked out from.
+struct Tally { since: Instant, frames: u32, longest: f32, cpu: f32, gpu: f32, timed: u32, width: u32, height: u32 }
+impl Tally {
+    fn new() -> Self { Tally { since: Instant::now(), frames: 0, longest: 0.0, cpu: 0.0, gpu: 0.0, timed: 0, width: 0, height: 0 } }
+    fn add(&mut self, c: &Cost, gap: f32) {
+        self.frames += 1;
+        self.longest = self.longest.max(gap);
+        self.cpu += c.cpu;
+        if c.gpu > 0.0 { self.gpu += c.gpu; self.timed += 1; }
+        (self.width, self.height) = (c.width, c.height);
+    }
+    fn speed(&self) -> Speed {
+        let n = self.frames.max(1) as f32;
+        Speed { fps: self.frames as f32 / self.since.elapsed().as_secs_f32().max(1e-3), longest: self.longest, cpu: self.cpu / n, gpu: self.gpu / self.timed.max(1) as f32, width: self.width, height: self.height }
+    }
+}
+
 struct State {
     window: Option<Arc<Window>>,
     id: u64,   // a new number for each window
@@ -32,6 +60,8 @@ struct State {
     page: f32,
     touch: [f32; 3],
     frames: u64,
+    watch: bool, // measure the frames
+    tally: Tally,
     problem: Option<String>,
 }
 struct Shared { state: Mutex<State>, wake: Condvar }
@@ -39,31 +69,34 @@ impl Shared { fn lock(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap
 
 pub struct Player { shared: Arc<Shared> }
 
+/// The calls of a scene library, by its file name.
+pub fn library(name: &str) -> Result<&'static Api, String> {
+    // Safety: only the app's own scene libraries are named here, and each exports ENTRY as declared. It is never unloaded.
+    let api = unsafe {
+        let library: &'static libloading::Library = Box::leak(Box::new(libloading::Library::new(name).map_err(|e| e.to_string())?));
+        let entry: libloading::Symbol<unsafe extern "C" fn() -> *const Api> = library.get(ENTRY).map_err(|e| e.to_string())?;
+        &*entry()
+    };
+    if api.abi == ABI { Ok(api) } else { Err(format!("The scene speaks version {} of the interface, the app version {ABI}.", api.abi)) }
+}
+
 impl Player {
     /// Plays the scene in the library file `library`. `color` fills the window until it is ready. If it panics, `crash` will hold the reason.
     pub fn new(library: String, color: [f32; 3], crash: CString) -> Self {
-        Self::start(color, crash, move || {
-            // Safety: only the app's own scene libraries are named here, and each exports ENTRY as declared. It is never unloaded.
-            unsafe {
-                let library: &'static libloading::Library = Box::leak(Box::new(libloading::Library::new(&library).map_err(|e| e.to_string())?));
-                let entry: libloading::Symbol<unsafe extern "C" fn() -> *const Api> = library.get(ENTRY).map_err(|e| e.to_string())?;
-                Ok(&*entry())
-            }
-        })
+        Self::start(color, crash, move || self::library(&library))
     }
     pub fn start(color: [f32; 3], crash: CString, api: impl FnOnce() -> Result<&'static Api, String> + Send + 'static) -> Self {
         let now = Instant::now();
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 window: None, id: 0, held: 0, visible: false, quit: false, rest: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
-                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], frames: 0, problem: None,
+                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], frames: 0, watch: false, tally: Tally::new(), problem: None,
             }),
             wake: Condvar::new(),
         });
         let s = shared.clone();
         let run = move || match api() {
-            Ok(api) if api.abi == ABI => draw(&s, api, color, &crash),
-            Ok(api) => s.lock().problem = Some(format!("The scene speaks version {} of the interface, the app version {ABI}.", api.abi)),
+            Ok(api) => draw(&s, api, color, &crash),
             Err(e) => s.lock().problem = Some(e),
         };
         if let Err(e) = std::thread::Builder::new().name("scene".into()).spawn(run) { shared.lock().problem = Some(e.to_string()); }
@@ -80,7 +113,7 @@ impl Player {
         let current = s.id;
         while s.held != 0 && s.held != current { s = self.shared.wake.wait(s).unwrap_or_else(|e| e.into_inner()); }
     }
-    pub fn show(&self, visible: bool) { self.change(|s| { if visible && !s.visible { s.motion.rest(); s.rest = false; } s.visible = visible; if !visible { s.touch[2] = 0.0; } }) }
+    pub fn show(&self, visible: bool) { self.change(|s| { if visible && !s.visible { s.motion.rest(); s.rest = false; s.tally = Tally::new(); } s.visible = visible; if !visible { s.touch[2] = 0.0; } }) }
     pub fn look(&self, look: Look) { self.change(|s| s.look = look) }
     pub fn clock(&self, hour: f32, rate: f32) { self.change(|s| s.clock = Clock { hour, rate, at: Instant::now() }) }
     pub fn page(&self, page: f32) { self.shared.lock().page = page.clamp(0.0, 1.0); }
@@ -95,6 +128,9 @@ impl Player {
     /// Memory is short: lets go of the scene if it is out of sight. It loads again when next shown.
     pub fn trim(&self) { self.change(|s| s.rest = !s.visible) }
     pub fn frames(&self) -> u64 { self.shared.lock().frames }
+    /// Starts or stops measuring the frames.
+    pub fn watch(&self, on: bool) { self.change(|s| { s.watch = on; s.tally = Tally::new(); }) }
+    pub fn speed(&self) -> Speed { std::mem::replace(&mut self.shared.lock().tally, Tally::new()).speed() }
     pub fn problem(&self) -> Option<String> { self.shared.lock().problem.clone() }
 }
 impl Drop for Player {
@@ -106,7 +142,7 @@ impl Drop for Player {
 }
 
 /// The scene library's side of one running copy, closed when dropped.
-struct Scene { api: &'static Api, p: *mut c_void, ready: bool }
+pub(crate) struct Scene { pub api: &'static Api, pub p: *mut c_void, pub ready: bool }
 impl Drop for Scene { fn drop(&mut self) { unsafe { (self.api.close)(self.p) } } }
 
 struct Attached { id: u64, window: Arc<Window>, quality: u32, fps: f32 }
@@ -117,7 +153,8 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
     let mut on: Option<Attached> = None;
     let (mut failures, mut drawn) = (0u32, 0u32); // drawn: frames since the scene was made
     let pause = |failures: u32| Duration::from_secs(if failures < 2 { 0 } else { 1 << failures.min(6) });
-    let (mut last, mut next) = (None::<Instant>, Instant::now()); // last: when the frame before was drawn, none if out of sight since
+    let (mut last, mut next) = (None::<Instant>, Instant::now()); // last: when the frame before was asked for, none if out of sight since
+    let (mut watched, mut seen) = (false, None::<Instant>); // whether the scene measures its frames, and when it last drew one, none if out of sight since
     let release = |scene: &Option<Scene>, on: &mut Option<Attached>| {
         if let Some(old) = on.take() {
             if let Some(s) = scene { unsafe { (api.detach)(s.p) } }
@@ -134,7 +171,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
         if s.rest && scene.is_some() { s.rest = false; drop(s); release(&scene, &mut on); scene = None; s = shared.lock(); continue; }
         let Some(window) = s.window.clone().filter(|w| s.visible && w.width > 0 && w.height > 0) else {
             s = shared.wake.wait(s).unwrap_or_else(|e| e.into_inner());
-            (last, next) = (None, Instant::now());
+            (last, next, seen) = (None, Instant::now(), None);
             continue;
         };
         let (id, look) = (s.id, s.look);
@@ -163,7 +200,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
                 if x.ready { scene = Some(x); }
             }
             s = shared.lock();
-            drawn = 0;
+            (drawn, watched, seen) = (0, false, None);
             if scene.is_some() { next = Instant::now(); }
             else {
                 failures += 1;
@@ -189,16 +226,22 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
         last = Some(now);
         let (tilt, down) = s.motion.next(dt);
         let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings };
+        let watch = s.watch;
         drop(s);
         let o = on.as_mut().unwrap();
         if o.fps != look.fps { o.fps = look.fps; o.window.rate(look.fps); }
+        if watch != watched { watched = watch; unsafe { (api.watch)(p, watch) } }
         let answer = unsafe { (api.frame)(p, &input) };
+        let mut cost = Cost::default();
+        if watch && answer == DRAWN { unsafe { (api.cost)(p, &mut cost) } }
         if answer == LOST || answer == RENEW { release(&scene, &mut on); scene = None; failures += (answer == LOST) as u32; }
         let step = Duration::from_secs_f32(1.0 / look.fps.clamp(1.0, 240.0));
         next = if answer == DRAWN { (next + step).max(Instant::now().checked_sub(step).unwrap_or(now)) } else { Instant::now() + Duration::from_millis(30) + if answer == LOST { pause(failures) } else { Duration::ZERO } };
         s = shared.lock();
         if answer == DRAWN {
             s.frames += 1;
+            let gap = seen.replace(now).map_or(0.0, |t| (now - t).as_secs_f32() * 1e3);
+            if watch { s.tally.add(&cost, gap); }
             drawn = drawn.saturating_add(1);
             if drawn == 1 { s.problem = None; }
             if drawn == 300 { failures = 0; } // it lasts; one that keeps failing is tried ever more rarely

@@ -22,7 +22,7 @@ for k, v in o.items():
     if k in ("dt", "hour", "page"): setattr(i, k, v[0])
     else: getattr(i, k)[:len(v)] = v
 so = C.CDLL(lib); so.scene_api.restype = C.POINTER(Api); api = so.scene_api().contents
-assert api.abi == 1, api.abi
+assert api.abi == 2, api.abi
 s = api.open(None); assert s, "no graphics device"
 assert api.load(s, quality, i) and api.attach(s, None, w, h, w / 411, quality)
 assert all(api.frame(s, i) == 0 for _ in range(frames))

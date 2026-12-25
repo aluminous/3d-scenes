@@ -74,6 +74,9 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
     }
     void trim() { if (player != 0) Native.trim(player); }
     long frames() { return player == 0 ? 0 : Native.frames(player); }
+    void watch(boolean on) { if (player != 0) Native.watch(player, on); }
+    /** See Native.speed. */
+    float[] speed() { return player == 0 ? null : Native.speed(player); }
     String problem() { return player == 0 ? null : Native.problem(player); }
     void close() {
         if (player == 0) return;
@@ -90,10 +93,15 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
     }
     private void clock() {
         int day = chosen.getInt("day", Scene.REAL_TIME);
+        Native.clock(player, hour(chosen), day == Scene.FIXED ? 0 : day == Scene.FAST ? 24f / Scene.FAST_DAY : 1 / 3600f);
+    }
+    /** The time of day in a scene at this moment. */
+    static float hour(SharedPreferences chosen) {
+        int day = chosen.getInt("day", Scene.REAL_TIME);
+        if (day == Scene.FIXED) return chosen.getFloat("hour", 12);
         Calendar c = Calendar.getInstance();
-        if (day == Scene.FIXED) Native.clock(player, chosen.getFloat("hour", 12), 0);
-        else if (day == Scene.FAST) Native.clock(player, c.getTimeInMillis() % (Scene.FAST_DAY * 1000L) * 24f / (Scene.FAST_DAY * 1000f), 24f / Scene.FAST_DAY);
-        else Native.clock(player, c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f + c.get(Calendar.SECOND) / 3600f, 1 / 3600f);
+        if (day == Scene.FAST) return c.getTimeInMillis() % (Scene.FAST_DAY * 1000L) * 24f / (Scene.FAST_DAY * 1000f);
+        return c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f + c.get(Calendar.SECOND) / 3600f;
     }
     /** Listens to the motion sensor only while the scene is on show and uses it. */
     private void sense() {

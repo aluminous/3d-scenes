@@ -20,4 +20,15 @@ final class Native {
     static native void trim(long player);
     static native long frames(long player);
     static native String problem(long player);
+    /** Starts or stops measuring frames for `speed`. */
+    static native void watch(long player, boolean on);
+    /** Since the last call: frames a second, the longest time between two, then per frame the processor's and the graphics chip's time (all in milliseconds, 0 if not known), and the size drawn at. */
+    static native float[] speed(long player);
+
+    /** One scene drawn out of sight, to measure it. All calls for one must come from the same thread, not the main one. They throw IllegalStateException with the reason if they cannot. */
+    static native long benchOpen(String library, String crashFile, int width, int height, float density);
+    /** Milliseconds a frame, the processor's part, the width and height drawn at, and the seconds it took to load if it had to. */
+    static native float[] benchMeasure(long bench, int quality, float hour, float[] settings, float seconds);
+    static native String benchChip(long bench);
+    static native void benchClose(long bench);
 }
