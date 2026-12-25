@@ -54,9 +54,13 @@ final class Ui {
         b.setOnClickListener(go);
         return b;
     }
-    /** A label above a row of choices, which scrolls sideways when there are many. */
+    /** A label above a row of choices, which scrolls sideways when they would not fit side by side. */
     static View choice(Context c, String label, String[] names, int now, Pick pick) {
-        boolean many = names.length > 5;
+        TextView ruler = text(c, "", 14, 0);
+        float widest = 0;
+        for (String s : names) widest = Math.max(widest, ruler.getPaint().measureText(s));
+        int room = Math.min(c.getResources().getDisplayMetrics().widthPixels, dp(c, 480)) - dp(c, 40);
+        boolean many = names.length > 5 || (widest + dp(c, 15)) * names.length > room;
         RadioGroup g = new RadioGroup(c);
         g.setOrientation(LinearLayout.HORIZONTAL);
         g.setContentDescription(label);

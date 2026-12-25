@@ -25,9 +25,9 @@ final class Drawer extends FrameLayout {
     private final View knob;
     private float open = 1; // 0 to 1
     private ValueAnimator moving;
-    private VelocityTracker speed;
+    private final VelocityTracker speed = VelocityTracker.obtain();
     private float startX, startY, from;
-    private boolean pulling;
+    private boolean pulling, moved, to = true; // to: where it was last sent, true for open
 
     /** `list` scrolls between `title` and `last`, which stay in sight. `free` gives the height that the screen has between its bars. */
     Drawer(Context c, View title, View list, View last, java.util.function.IntSupplier free) {
@@ -46,6 +46,7 @@ final class Drawer extends FrameLayout {
         top.setOrientation(LinearLayout.VERTICAL);
         top.addView(handle, new LinearLayout.LayoutParams(-1, Ui.dp(c, 32)));
         top.addView(title);
+        top.setPadding(0, 0, 0, Ui.dp(c, 6));
         // measured each time, as the phone may turn: the settings scroll once they would cover half the screen, and stay narrow on a wide one
         scroll = new ScrollView(c) {
             @Override protected void onMeasure(int w, int h) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(Math.max(free.getAsInt() * 48 / 100 - top.getMeasuredHeight(), Ui.dp(c, 72)), MeasureSpec.AT_MOST)); }
@@ -123,10 +124,11 @@ final class Drawer extends FrameLayout {
         knob.setVisibility(open < 1 ? VISIBLE : GONE);
     }
     private void slide(boolean up) {
-        float to = up ? 1 : 0;
+        to = up;
+        float end = up ? 1 : 0;
         if (moving != null) moving.cancel();
-        moving = ValueAnimator.ofFloat(open, to);
-        moving.setDuration(100 + Math.round(160 * Math.abs(to - open)));
+        moving = ValueAnimator.ofFloat(open, end);
+        moving.setDuration(100 + Math.round(160 * Math.abs(end - open)));
         moving.setInterpolator(new DecelerateInterpolator());
         moving.addUpdateListener(a -> place((float) a.getAnimatedValue()));
         moving.start();
@@ -135,40 +137,45 @@ final class Drawer extends FrameLayout {
     private static boolean in(View v, float x, float y) {
         return v.getVisibility() == VISIBLE && x >= v.getLeft() && x < v.getRight() && y >= v.getTop() + v.getTranslationY() && y < v.getBottom() + v.getTranslationY();
     }
-    /** The controls get every touch first. One that turns into a pull is taken over here. */
+    /** `y`: where the finger was when the sheet began to follow it. */
+    private boolean pull(float y) {
+        if (moving != null) moving.cancel();
+        pulling = true;
+        startY = y;
+        from = open;
+        return true;
+    }
+    /** The controls get every touch first. One that turns into a pull is taken over here, and so is one that comes while the sheet moves: a second tap must not hit what has just slid under the finger. */
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         float x = e.getX(), y = e.getY();
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             startX = x;
             startY = y;
-            pulling = false;
-            return false;
+            pulling = moved = false;
+            speed.clear();
+            speed.addMovement(e);
+            return moving != null && moving.isRunning() && (in(sheet, x, y) || in(knob, x, y)) && pull(y);
         }
         if (e.getActionMasked() != MotionEvent.ACTION_MOVE || pulling) return pulling;
+        speed.addMovement(e);
         float dy = y - startY, slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
         if (Math.abs(dy) <= slop || Math.abs(dy) <= Math.abs(x - startX)) return false;
         boolean list = in(sheet, startX, startY) && startY >= sheet.getTop() + sheet.getTranslationY() + scroll.getTop();
         if (list && (dy < 0 || scroll.canScrollVertically(-1))) return false;
-        if (moving != null) moving.cancel();
-        pulling = true;
-        startY = y;
-        from = open;
-        speed = VelocityTracker.obtain();
-        return true;
+        moved = true;
+        return pull(startY + Math.copySign(slop, dy));
     }
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (!pulling) return false;
-        // against the screen, as this view itself does not move
-        speed.addMovement(e);
+        if (e.getActionMasked() != MotionEvent.ACTION_DOWN) speed.addMovement(e);
         int a = e.getActionMasked();
-        if (a == MotionEvent.ACTION_MOVE) place(from - (e.getY() - startY) / Math.max(sheet.getHeight(), 1));
-        else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+        moved |= Math.abs(e.getY() - startY) > ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        if (moved && a != MotionEvent.ACTION_CANCEL) place(from - (e.getY() - startY) / Math.max(sheet.getHeight(), 1));
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
             speed.computeCurrentVelocity(1000);
             float v = speed.getYVelocity(), fast = Ui.dp(getContext(), 400);
-            speed.recycle();
-            speed = null;
             pulling = false;
-            slide(Math.abs(v) > fast && a == MotionEvent.ACTION_UP ? v < 0 : open > 0.5f);
+            slide(!moved ? to : Math.abs(v) > fast && a == MotionEvent.ACTION_UP ? v < 0 : open > 0.5f);
         }
         return true;
     }
