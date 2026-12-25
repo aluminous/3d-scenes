@@ -302,6 +302,12 @@ impl State {
         self.flash *= (-dt * if self.flash > 0.4 { 9.0 } else { 5.0 }).exp();
     }
 
+    /// Has the chosen weather, and all it does to the ground, at once.
+    pub fn settle(&mut self) {
+        self.air = self.weather.air();
+        self.soak(300.0);
+    }
+
     /// Rain wets the ground and fills the puddles, snow settles, and all of it goes again, sooner under an open sky.
     fn soak(&mut self, dt: f64) {
         let Air { cover, rain, snow, .. } = self.air;
@@ -379,6 +385,18 @@ mod tests {
             assert_eq!(Weather::from_id(weather.id()), Some(weather));
         }
         assert_eq!(Weather::from_id("frogs"), None);
+    }
+
+    #[test]
+    fn weather_can_be_had_at_once() {
+        let after = |weather| {
+            let mut state = State { weather, ..State::new(Tier::Low) };
+            state.settle();
+            (state.air == weather.air(), state.wet, state.pool, state.snow)
+        };
+        assert_eq!(after(Weather::Clear), (true, 0.0, 0.0, 0.0));
+        assert_eq!(after(Weather::Rain), (true, 1.0, 1.0, 0.0));
+        assert_eq!(after(Weather::Snow).3, 1.0);
     }
 
     #[test]

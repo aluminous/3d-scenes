@@ -1,0 +1,17 @@
+[package]
+name = "six-forests"
+description = "The forest as a live wallpaper: the calls of wallpaper-app/INTERFACE.md, with all assets inside."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "six_forests"
+
+[dependencies]
+forest.workspace = true
+grow.workspace = true
+wgpu.workspace = true
+image-webp = "0.2"
+miniz_oxide = { version = "0.9", features = ["with-alloc"] }

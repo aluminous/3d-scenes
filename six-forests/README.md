@@ -37,13 +37,14 @@ For scripts, `?test` loads the forest without starting the animation, and `windo
 
 ## The port in `rust/`
 
-The scene is a library that knows nothing about browsers, so that other programs can show it too, an Android live wallpaper first. The page is a thin shell around it. [rust/PROGRESS.md](rust/PROGRESS.md) tells what is done, what comes next and what was decided on the way.
+The scene is a library that knows nothing about browsers, so that other programs can show it too. The page is a thin shell around it, and so is the live wallpaper in [wallpaper-app](../wallpaper-app). [rust/PROGRESS.md](rust/PROGRESS.md) tells what is done, what comes next and what was decided on the way.
 
 | Crate | What it does |
 | --- | --- |
 | `grow` | Grows the land and every plant on it from the seed |
 | `forest` | Time, weather, camera, and all drawing (`src/gpu/` and `src/shaders/`) |
 | `web` | The page: canvas, controls and sound |
+| `wallpaper` | The live wallpaper's calls and settings, with small copies of all assets inside |
 | `shot` | Draws single frames without a window, for tests |
 
 To build the page into `rust/dist/` and serve it:

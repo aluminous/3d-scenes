@@ -1,6 +1,6 @@
 # Wallpaper app: progress
 
-Ready to build and try: **yes**, with seven scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city) and a test scene. In an Android 14 emulator every scene draws and all seven checks below pass; the main ones pass on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Changes the scenes got after e5e17b3 have only been checked on a computer.
+Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city, six forests) and a test scene. In an Android 14 emulator every scene draws and all seven checks below pass (the six forests came later, and what was tried with them is under "Done"); the main ones pass on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Changes the scenes got after e5e17b3 have only been checked on a computer.
 
 ## Needs a person
 - **A real phone.** Nothing is known yet about speed, warmth, battery and memory. Each scene has a Detail setting for a first answer. Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
@@ -37,9 +37,10 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Checked without Android: the drawing thread against a pretend scene and the test scene (12 tests), a scene that causes a graphics error, the resources and Java against Android's own framework.
 
 - The archipelago, the overgrown yard (`shipping-yard`), the cube of sea, the unfinished city, the windy hill, the brutalist city and the tabletop city are in, and draw on a computer through the same calls the app makes.
+- The six forests are in. Drawn on a computer through the same calls, and seen on its page in an Android 14 emulator. The other checks above were not made with them, and setting them as wallpaper was not tried. The whole app for phones has 43.7 MB with them, 9.6 of which are theirs.
 
 ## Next
-- Add the six forests and the tropical seaside. The seaside's scene is finished and its wallpaper calls are next in its own folder; the six forests are not in the repository yet.
+- Add the tropical seaside. Its scene is finished and its wallpaper calls are next in its own folder.
 
 ## Blocked
 - This session's computer may not reach dl.google.com, so it has no NDK, SDK or emulator. Builds and emulator runs happen in the archipelago session.

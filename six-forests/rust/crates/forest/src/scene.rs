@@ -61,6 +61,8 @@ pub struct Options {
     /// floats (`Rgba16Float`) they go on above one, up to four times as bright as white: that is for a surface with
     /// `wgpu::SurfaceColorSpace::ExtendedSrgb`, on a screen that can do it.
     pub format: wgpu::TextureFormat,
+    /// Whether textures may be compressed, if the device was asked for `Squeezer::FEATURES`.
+    pub squeeze: bool,
 }
 
 /// How the loading goes.
@@ -92,7 +94,7 @@ pub struct Loader {
 impl Loader {
     pub fn new(gpu: Gpu, options: Options) -> Self {
         Loader {
-            packer: Packer::new(&gpu),
+            packer: Packer::new(&gpu, options.squeeze),
             gpu,
             grower: Grower::new(options.seed),
             options,

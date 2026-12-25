@@ -1,0 +1,21 @@
+{
+  "id": "six_forests",
+  "name": "Six forests",
+  "about": "Redwoods, maples, pines, spruces, cypresses and cherry trees, grown from a seed, in any weather.",
+  "color": "#5d6f58",
+  "uses": ["hour", "page", "tilt"],
+  "settings": [
+    {
+      "name": "Forest",
+      "choices": ["All, in turn", "Redwood", "Autumn maple", "Pine and birch", "Snowy spruce", "Cypress swamp", "Cherry blossom"],
+      "default": 0
+    },
+    { "name": "View", "choices": ["Another each time", "The same", "Film"], "default": 0 },
+    {
+      "name": "Weather",
+      "choices": ["Changing", "Clear", "Cloudy", "Windy", "Mist", "Shower", "Rain", "Storm", "Snow", "Blizzard"],
+      "default": 0
+    },
+    { "name": "Land", "choices": ["First", "Second", "Third", "Fourth", "Fifth"], "default": 0 }
+  ]
+}

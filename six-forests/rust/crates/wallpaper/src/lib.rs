@@ -1,0 +1,200 @@
+//! The forest as a live wallpaper: the calls that `wallpaper-app/INTERFACE.md` asks for. All assets are inside.
+mod assets;
+
+use forest::{
+    gpu::{kit::Gpu, squeeze::Squeezer},
+    scene::{Loader, Options, Scene, Stage},
+    state::{Tier, Weather},
+};
+use grow::world::{BIOMES, Grower, Progress, World};
+use std::sync::Arc;
+
+/// Device features that are used if the device has them.
+pub const WANTED: wgpu::Features = Squeezer::FEATURES;
+
+/// Pictures come at 20 a second on battery saver, and that is no slow machine.
+const WANTED_MS: f64 = 50.0;
+
+/// Everything that can change from frame to frame, as in `INTERFACE.md`.
+#[derive(Clone, Copy, Debug)]
+pub struct Input<'a> {
+    pub dt: f32,
+    pub hour: f32,
+    /// In the order of `wallpaper/scene.json`.
+    pub settings: &'a [f32],
+    pub page: f32,
+    pub tilt: [f32; 2],
+}
+
+/// How the camera behaves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum View {
+    /// Another place each time the wallpaper comes into sight.
+    Another,
+    Same,
+    /// A tour, one moving shot after another.
+    Film,
+}
+
+/// What `Input::settings` stands for. Anything out of range counts as the first choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Settings {
+    /// One of the six, or none for all in turn.
+    forest: Option<usize>,
+    view: View,
+    /// None: it changes by itself.
+    weather: Option<Weather>,
+    seed: u32,
+}
+
+impl Settings {
+    /// The worlds to choose from. The first is the one of the web page.
+    const SEEDS: [u32; 5] = [42, 7, 1234, 2024, 99];
+
+    fn read(settings: &[f32]) -> Self {
+        let choice = |i: usize| settings.get(i).map_or(0, |&v| v as usize);
+        Settings {
+            forest: choice(0).checked_sub(1).filter(|&i| i < BIOMES.len()),
+            view: [View::Another, View::Same, View::Film].get(choice(1)).copied().unwrap_or(View::Another),
+            weather: choice(2).checked_sub(1).and_then(|i| Weather::ALL.get(i).copied()),
+            seed: Self::SEEDS.get(choice(3)).copied().unwrap_or(Self::SEEDS[0]),
+        }
+    }
+}
+
+pub struct Wallpaper {
+    scene: Scene,
+    set: Settings,
+}
+
+impl Wallpaper {
+    /// Loads everything, which takes a second or a few. `quality` is 0, 1 or 2, and stays: maps and textures are made
+    /// for it.
+    pub fn new(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        quality: u32,
+        first: &Input,
+    ) -> Self {
+        let set = Settings::read(first.settings);
+        let tier = Tier::ALL[(quality as usize).min(2)];
+        // There is no chance here, but the time of day differs from one start to the next
+        let chance = first.hour.to_bits();
+        // Compressed textures are for graphics chips. The Android emulator only pretends to know them, and falls over
+        let squeeze = device.adapter_info().device_type != wgpu::DeviceType::Cpu;
+        let options = Options { seed: set.seed, chance, tier, quality: tier.quality(), format, squeeze };
+        let mut loader = Loader::new(Gpu::new(device, queue), options);
+        for (atlas, files) in assets::ATLASES {
+            let sources = assets::sources(loader.gpu(), files);
+            loader.atlas(atlas, &sources);
+        }
+        loader.models(&assets::models()).expect("models.json is sound");
+        while loader.step() != Stage::Ready {}
+
+        let mut scene = loader.finish();
+        let engine = &mut scene.engine;
+        engine.pace.wanted_ms = WANTED_MS;
+        engine.s.play = false;
+        engine.rig.tour.biome = chance as usize % BIOMES.len();
+        let mut wallpaper = Wallpaper { scene, set };
+        wallpaper.set_view();
+        wallpaper.set_weather();
+        wallpaper.scene.engine.s.settle();
+        wallpaper
+    }
+
+    /// Takes the size of the window and how many pixels it has for a point; returns the size to draw at.
+    pub fn resize(&mut self, width: u32, height: u32, density: f32) -> (u32, u32) {
+        let density = if density.is_finite() { f64::from(density).clamp(0.5, 8.0) } else { 1.0 };
+        self.scene.engine.dpr = density;
+        self.scene.engine.resolution(f64::from(width) / density, f64::from(height) / density)
+    }
+
+    pub fn frame(&mut self, target: &wgpu::TextureView, input: &Input) {
+        let appears = input.dt == 0.0;
+        self.follow(Settings::read(input.settings));
+        let engine = &mut self.scene.engine;
+        engine.s.hour = f64::from(input.hour).rem_euclid(24.0);
+        engine.page = f64::from(input.page);
+        engine.tilt = input.tilt.map(f64::from);
+        if appears {
+            // Hours may have gone by out of sight
+            engine.snap();
+            if self.set.view == View::Another {
+                engine.rig.next_view();
+            }
+            if self.set.weather.is_some() {
+                engine.s.settle();
+            }
+        } else {
+            // Fewer pixels if it cannot keep up, but not less detail: that is a setting of the app
+            engine.pace.tick(f64::from(input.dt), true);
+        }
+        self.scene.frame(f64::from(input.dt), target);
+    }
+
+    fn follow(&mut self, set: Settings) {
+        let was = std::mem::replace(&mut self.set, set);
+        if set.seed != was.seed {
+            self.scene.set_world(grow(set.seed));
+        }
+        if (set.forest, set.view == View::Film) != (was.forest, was.view == View::Film) {
+            self.set_view();
+        }
+        if set.weather != was.weather {
+            self.set_weather();
+        }
+    }
+
+    fn set_view(&mut self) {
+        let rig = &mut self.scene.engine.rig;
+        rig.still = self.set.view != View::Film;
+        rig.home = self.set.forest;
+        rig.tour.biome = self.set.forest.unwrap_or(rig.tour.biome);
+        rig.next_view();
+    }
+
+    fn set_weather(&mut self) {
+        let state = &mut self.scene.engine.s;
+        state.auto = self.set.weather.is_none();
+        state.weather = self.set.weather.unwrap_or(state.weather);
+    }
+}
+
+fn grow(seed: u32) -> Arc<World> {
+    let mut grower = Grower::new(seed);
+    loop {
+        if let Progress::Done(world) = grower.step() {
+            return Arc::new(*world);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The settings are plain numbers, so their order in the file must be the order they are read in.
+    #[test]
+    fn choices_are_those_of_the_file() {
+        let file = include_str!("../../../../wallpaper/scene.json");
+        let at = |text: &str| file.find(&format!("\"{text}\"")).unwrap_or_else(|| panic!("no {text} in scene.json"));
+        let names = ["All, in turn"].into_iter().chain(BIOMES.iter().map(|b| b.name));
+        let views = ["Another each time", "The same", "Film"];
+        let weathers = ["Changing"].into_iter().chain(Weather::ALL.iter().map(|w| w.name()));
+        let lands = ["First", "Second", "Third", "Fourth", "Fifth"];
+        let places: Vec<_> = names.chain(views).chain(weathers).chain(lands).map(at).collect();
+        assert!(places.is_sorted(), "{places:?}");
+        assert_eq!(Settings::SEEDS.len(), lands.len());
+    }
+
+    #[test]
+    fn odd_settings_do_no_harm() {
+        let usual = Settings { forest: None, view: View::Another, weather: None, seed: 42 };
+        assert_eq!(Settings::read(&[]), usual);
+        assert_eq!(Settings::read(&[-1.0, f32::NAN, 1e9, 77.0]), usual);
+        let set = Settings { forest: Some(5), view: View::Film, weather: Some(Weather::Blizzard), seed: 99 };
+        assert_eq!(Settings::read(&[6.0, 2.0, 9.0, 4.0]), set);
+    }
+}

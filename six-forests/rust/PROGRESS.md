@@ -12,7 +12,7 @@ Goal: one Rust core that draws the forest on any wgpu device, first in the brows
 - Optimised with what WebGPU adds: compute shaders choose the distant trees, grass and litter, and the GPU draws what they found; shapes are drawn first, and light is worked out only for what shows of them; trees are drawn in pieces, each with its own level of detail; the far shadow map is spread over several frames.
 - Sharper pictures from fewer pixels: the scene may have fewer pixels than the picture, which fills up over several frames as each looks at slightly other places (`taa.wgsl`). A machine that cannot keep up draws a smaller scene, and the picture keeps its size. Similarity to a picture drawn four times as fine, for the scene at 100, 70 and 50 % of the width: 0.948, 0.935 and 0.900 standing still, 0.909, 0.888 and 0.861 walking. Scaling a small picture up gave 0.69 to 0.75.
 - Three code reviews by fresh pairs of eyes: of the drawing, of everything else, and of what was added later. All clear-cut findings are fixed; the others are listed under "Held off".
-- The core compiles for Android.
+- `six-forests` (`crates/wallpaper`): the forest as a live wallpaper, with all assets inside. It is in the shared app, see below.
 - Browser page: draws in Chromium with WebGPU, on wide and on phone screens. All of its controls were tried with the real engine.
 - More detail than the original, listed below under "Choices made".
 - On screens that can show light brighter than white, the page offers a switch for it (`develop.wgsl` with `HDR`). Such a screen was not at hand, so the range was only checked by its numbers.
@@ -20,14 +20,20 @@ Goal: one Rust core that draws the forest on any wgpu device, first in the brows
 
 ## Next
 - Try it on real graphics cards and phones, and on an HDR screen: speed, heat, and how it looks.
-- Shell for the Android live wallpaper, then macOS.
+- macOS.
 
 ## The wallpaper app
-Compared with `wallpaper-app/INTERFACE.md` by reading; no adapter is written yet, so nothing of this is tested.
-- Fits: wgpu 31; a core without browser code, threads or clocks of its own; it uses the device it is given; motion comes from `dt`, and the shaders' clock starts over every few hours; `page` and `tilt` are inputs. `new` maps to `Engine::new` and `Renderer::new`, `resize` to `Engine::resolution` and `set_tier`, `frame` to `Engine::update` and `Renderer::draw`.
-- Still missing: the adapter, `wallpaper/scene.json` and `wallpaper/thumb.webp`.
-- To solve: the 28 MB of assets are loaded by the shell and not carried inside the crate, and are large for a shared app (see the half-size textures under "Held off").
-- To check: whether everything stays within `Limits::downlevel_defaults()`. So far it only ran with the default limits.
+In `wallpaper-app/`, through `crates/wallpaper` here and a small adapter there.
+- Settings: which forest, the view (another each time the wallpaper comes into sight, always the same, or the filmed tour), the weather, and which of five lands. `hour`, `page` and `tilt` are followed.
+- It keeps to the app's limits (`Limits::downlevel_defaults()` with the phone's largest picture size) and raises none.
+- A change of quality makes it again, as shadow maps and textures are made for one quality. When a phone cannot keep up it draws fewer pixels, but it does not lower the detail by itself.
+- Its pictures have 512 texels a cell at every quality, as phones have on the page. `tools/wallpaper-assets.py` makes them from `assets/`: 5.2 MB with the models instead of 28. In two views at medium detail the picture differs from one with the large files by 0.2 and 0.3 out of 255 on average.
+- Its library in the app has 9.6 MB. Unpacking pictures, growing the land and the trees take under three seconds of one processor core here; the graphics chip adds its part.
+- Textures are compressed on the graphics chip, but not where a software renderer stands in for one: the Android emulator only imitates that format, and stopped when the scene opened.
+- Drawn through the app's calls on a computer: all six forests, day and night, rain and snow, the three qualities, another land, other settings while it runs, hiding and coming back, and odd window sizes. In an Android 14 emulator its card, its page and the scene itself show. Loading took twelve minutes there: that emulator works out decimal numbers in software.
+- Not tried: setting it as wallpaper in Android, and any real phone.
+- Another land grows between two frames: about a second on this computer.
+- To draw it with a build of SwiftShader that checks shaders strictly, naga 31 needs a patch: it writes array strides for private variables, and that check refuses them.
 
 ## Choices made
 - The original stays in the folder above as the reference, and as the page for browsers without WebGPU. The port has no WebGL fallback.
@@ -53,8 +59,7 @@ Not clear-cut: each costs something, or may never matter.
 - Fewer corners for near broad leaves on the low tier: would save about 11 MB on phones, but then a phone could not switch to a better tier without growing all trees again.
 - Leaf cards made in the vertex shader instead of stored: about 23 MB less, for more pipelines and more work per vertex.
 - `shader-f16` on phones: often faster there, but could not be measured, and nearly every shader would need care.
-- A second set of textures at half size for phones: they download 28 MB and use a quarter of it. More files to look after.
+- The small textures of the wallpaper on the page for phones too: they download 28 MB and use a quarter of it. The page would need its own decoder for them.
 - Growing the trees on several threads: half the time (0.3 s to 0.15 s), but only outside the browser.
 - Raising the tier by itself on a fast phone: it would have to measure how soon the GPU is done, which costs power.
-- When a second shell comes, the steps of loading, the rule for freezing rain and the names of the camera modes should move from `web` into `forest`.
 - On phones held sideways the stick covers the button for the lens.

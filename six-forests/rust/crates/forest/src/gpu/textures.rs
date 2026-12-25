@@ -30,6 +30,26 @@ pub struct Sources {
     pub mask: wgpu::Texture,
 }
 
+/// A source picture from its texels: red, green, blue and alpha, a byte each.
+pub fn picture(gpu: &Gpu, width: u32, height: u32, rgba: &[u8]) -> wgpu::Texture {
+    let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("atlas picture"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let layout =
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) };
+    gpu.queue.write_texture(texture.as_image_copy(), rgba, layout, size);
+    texture
+}
+
 /// The two arrays made from them: colour + height, and slope x, slope y, roughness, occlusion.
 pub struct Arrays {
     pub color: wgpu::Texture,
@@ -46,12 +66,19 @@ pub struct Packer {
 }
 
 impl Packer {
-    pub fn new(gpu: &Gpu) -> Self {
+    /// `squeeze` says whether textures may be compressed, see `Squeezer`.
+    pub fn new(gpu: &Gpu, squeeze: bool) -> Self {
         let cells = gpu.layout("atlas cell", &[Slot::Sampler, Slot::Tex, Slot::Tex, Slot::Tex, Slot::UniformAt]);
         let shader = gpu.shader("pack", &[]);
         let pipeline = |label, entry| gpu.tool(label, &shader, entry, &cells, FORMAT);
         let (color, normal) = (pipeline("pack colour", "fs_color"), pipeline("pack normal", "fs_normal"));
-        Packer { color, normal, cells, halver: Halver::new(gpu), squeezer: Squeezer::new(gpu) }
+        Packer {
+            color,
+            normal,
+            cells,
+            halver: Halver::new(gpu),
+            squeezer: squeeze.then(|| Squeezer::new(gpu)).flatten(),
+        }
     }
 
     /// `size` is the side of a layer in texels. The slopes keep the size of their source if that is smaller. They are

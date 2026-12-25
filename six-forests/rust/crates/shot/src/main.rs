@@ -68,7 +68,7 @@ fn reference_quality() -> Quality {
 fn load(folder: &Path, gpu: Gpu, quality: Quality, format: TextureFormat) -> Scene {
     let start = Instant::now();
     let log = |what: &str| eprintln!("{:6.2} s  {what}", start.elapsed().as_secs_f64());
-    let options = Options { seed: 42, chance: 42, tier: Tier::High, quality, format };
+    let options = Options { seed: 42, chance: 42, tier: Tier::High, quality, format, squeeze: true };
     let mut loader = Loader::new(gpu, options);
     for atlas in [LEAF, BARK, GROUND] {
         let sources = assets::atlas(loader.gpu(), folder, atlas);

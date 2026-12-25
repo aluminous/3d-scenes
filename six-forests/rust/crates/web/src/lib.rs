@@ -77,7 +77,7 @@ impl Forest {
         gpu.device.set_device_lost_callback(move |_, _| tell.store(true, Relaxed));
         let tier = if phone || software { Tier::Low } else { Tier::High };
         let chance = (js_sys::Math::random() * f64::from(u32::MAX)) as u32;
-        let options = Options { seed, chance, tier, quality: tier.quality(), format: canvas.format() };
+        let options = Options { seed, chance, tier, quality: tier.quality(), format: canvas.format(), squeeze: true };
         let phase = Some(Phase::Loading(Box::new(Loader::new(gpu, options))));
         Ok(Forest { canvas, phase, seed, thunder: None, tier, calm, pending: Default::default(), lost })
     }

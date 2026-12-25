@@ -405,6 +405,10 @@ pub struct Rig {
     /// Changed with `take`.
     pub mode: Mode,
     pub tour: Tour,
+    /// Stay in this country on tour, and do not go on to the next one.
+    pub home: Option<usize>,
+    /// Hold every shot of the tour where it begins, until `next_view`.
+    pub still: bool,
     /// The lens in use when moving by hand, and the distance it holds if someone has chosen one.
     pub lens: Lens,
     pub manual_focus: Option<f64>,
@@ -443,6 +447,8 @@ impl Rig {
             cut: false,
             mode: Mode::Tour,
             tour: Tour::default(),
+            home: None,
+            still: false,
             lens: Lens { focal: 28.0, f: 4.0 },
             manual_focus: None,
             stick: DVec2::ZERO,
@@ -478,11 +484,11 @@ impl Rig {
         self.pitch = d.y.atan2(d.x.hypot(d.z));
     }
 
-    /// Moves on by `dt` seconds. `sun` is the direction of the key light; `still` keeps the tour's camera in place.
-    pub fn update(&mut self, dt: f64, sun: DVec3, still: bool) {
+    /// Moves on by `dt` seconds. `sun` is the direction of the key light; `calm` keeps the tour's camera in place.
+    pub fn update(&mut self, dt: f64, sun: DVec3, calm: bool) {
         self.cut = std::mem::take(&mut self.moved);
         if self.mode == Mode::Tour {
-            self.follow_shot(dt, sun, still);
+            self.follow_shot(dt, sun, calm || self.still);
         } else {
             self.follow_hand(dt);
         }
@@ -546,7 +552,7 @@ impl Rig {
         self.tour.step += 1;
         if self.tour.step >= 3 {
             self.tour.step = 0;
-            self.tour.biome = NEXT_BIOME[self.tour.biome];
+            self.tour.biome = self.home.unwrap_or(NEXT_BIOME[self.tour.biome]);
         }
     }
 
@@ -724,6 +730,11 @@ impl Rig {
         self.vel = DVec3::ZERO;
         self.moved = true;
         nearest
+    }
+
+    /// Brings the next shot of the tour at once.
+    pub fn next_view(&mut self) {
+        self.shot = None;
     }
 
     /// Visits a country, facing towards the light.
