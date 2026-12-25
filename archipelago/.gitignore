@@ -1,5 +1,3 @@
 target/
 out/
 __pycache__/
-# signing key: made by android/build.sh when missing, never committed
-android/test.keystore

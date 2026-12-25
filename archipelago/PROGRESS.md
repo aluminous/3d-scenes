@@ -1,13 +1,12 @@
 # Above the archipelago: progress
 
 ## Needs a person
-- **Speed of the wallpaper on a phone.** The web versions are timed (below). The wallpaper draws through Vulkan without a browser between, and that is not timed yet: `android/` has a button for it.
-- **Which Android app to keep.** `android/` was a first test. The shared app in `wallpaper-app/` now does the same and more (see "Choices made").
+- **Speed of the wallpaper on a phone.** The web versions are timed (below). The wallpaper draws through Vulkan without a browser between, and that is not timed yet: the shared app's benchmark does it.
 
 ## Done
-- The scene, its engine, the web version, the speed test and a first Android wallpaper app are in this folder. Build output and the signing key are not.
+- The scene, its engine, the web version and the speed test are in this folder. Build output is not. The first Android app was taken out once the shared one did everything it did; it is in the history up to f6d32de.
 - The engine fits the shared wallpaper app: the adapter in `wallpaper-app/scenes/archipelago` drives it as it is.
-- Code review of the engine and of the Android app, each by a reviewer who had not seen the code before. No difference in the picture and no lasting leak found. The clear-cut findings are fixed.
+- Code review of the engine and of the first Android app, each by a reviewer who had not seen the code before. No difference in the picture and no lasting leak found. The clear-cut findings are fixed.
 - Less work per frame for the same picture:
   - one pass instead of three for sharpening clouds and ground and putting them together
   - a quarter of the shadow map's memory traffic per frame
@@ -22,18 +21,18 @@
 | 2, even speed throughout, engine before the speed work | 23.2 ms | 22.8 ms | 25.0 ms | |
 | 4, first runs | 23.3 ms | 21.6 ms | | |
 | 4, after the phone slowed down | 36.0 ms | 31.3 ms | 32.4 ms | 33.6 ms |
+| 5, taking turns, even speed | 22.5 ms | 19.0 ms | 21.0 ms | |
 
 - In test 4 the phone slowed to about two thirds during the second run, before WebGPU had its turn. So its averages, and the costs of its steps, compare a fast phone with a slow one. Within the slow part WebGPU was 4% behind WebGL; in test 2 it was 10% behind.
 - The engine sends the same shaders and passes either way, so what differs is below it: the browser's WebGPU layer and the driver behind it. In test 2 nearly all of the gap was in "rest", not in clouds, trees or ground.
-- Test 5 lets the versions take turns within a fraction of a second, and tells drawing apart from waiting. Not run on a phone yet.
+- Test 5 lets the versions take turns within a fraction of a second, and tells drawing apart from waiting. It is the one to go by: the engine beats the page by 15% on WebGL and by 7% on WebGPU. WebGPU is 10% behind WebGL, nearly all of it in "rest" again.
 
 ## Next
 - The shared app passes its checklist in emulators with Android 14 and 17 (`WALLPAPER-APP-TEST.md`). Look again when that app changes.
 
 ## Choices made
 - The page stays the only source of the shaders, so speed work on them changes the page here too. The live page is still the version before that; they look the same.
-- `android/` got its review fixes but no new features, because the shared app already has them: it does not wait for a scene to load when it closes, shows a color meanwhile, and slows down on battery saver or heat.
-- The Android apps stay targeted at Android 16 and run on 11 and up. A higher target changes nothing in what can be drawn: that comes from the graphics driver. Android 17 brings nothing new for wallpapers.
+- The Android app stays targeted at Android 16 and run on 11 and up. A higher target changes nothing in what can be drawn: that comes from the graphics driver. Android 17 brings nothing new for wallpapers.
 
 ## Tried and dropped
 - Half precision for the heaviest shaders (clouds, ground, blending, brush filter). On the phone it was 4% slower than full precision in runs right beside each other, and a little further from the page's picture (0.69 against 0.41 of 255 on average). Most likely the texture reads take the time, not the sums. It is in the history up to 54986c0.
