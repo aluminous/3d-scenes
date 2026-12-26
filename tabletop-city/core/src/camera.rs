@@ -100,6 +100,8 @@ pub struct Shot {
     /// from the world to the picture
     pub clip: Mat,
     pub spread: [f64; 2],
+    /// how far beside itself every pixel looks, see `Mat::beside`
+    pub shift: [f64; 2],
     pub fov: f64,
     pub near: f64,
     /// distance of what is sharp, and its height in the picture from 0 to 1
@@ -114,6 +116,10 @@ pub struct Shot {
     pub az: f64,
 }
 impl Shot {
+    /// The same view, a little beside.
+    pub fn beside(self, shift: [f64; 2]) -> Self {
+        Self { clip: self.clip.beside(shift), shift, ..self }
+    }
     pub fn eye(&self) -> Eye {
         let [right, left, lower, upper, ..] = Sides::of(&self.clip).0;
         Eye {

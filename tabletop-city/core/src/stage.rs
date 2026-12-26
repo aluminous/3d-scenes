@@ -12,6 +12,7 @@ use crate::code::*;
 use crate::forest::Forest;
 use crate::gpu::*;
 use crate::math::*;
+use crate::moves::{Listed, Steps};
 use crate::rays::{self, moves, sort, stands, Net, Rays, Traced};
 use crate::shapes::*;
 
@@ -20,6 +21,8 @@ use crate::shapes::*;
 struct Crew {
     shape: Shape,
     list: Range<u32>,
+    /// and in that of the frame before
+    was: Range<u32>,
     /// they do stay where they are
     stay: bool,
     /// How rays meet them. People have several, see `rays::POSES`.
@@ -56,6 +59,7 @@ const LEAF: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float
 const PLACED: [VertexAttribute; 4] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x2];
 const TREE: [VertexAttribute; 1] = vertex_attr_array![5 => Uint32];
 const THING: [VertexAttribute; 3] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4];
+const STEP: [VertexAttribute; 1] = vertex_attr_array![9 => Float32x3];
 const FIGURE: [VertexAttribute; 4] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4, 8 => Unorm8x4];
 
 /// The corners of everything, and what surfaces need to know of them.
@@ -206,6 +210,45 @@ impl Looks {
     }
 }
 
+/// The pipelines for `Stage::draw_steps`: for where things and actors were, and for where all are.
+pub struct Paces {
+    placed_before: RenderPipeline,
+    thing_before: RenderPipeline,
+    placed: RenderPipeline,
+    thing: RenderPipeline,
+    figure: RenderPipeline,
+}
+impl Paces {
+    pub fn new(gpu: &Gpu, frame: &BindGroupLayout) -> Self {
+        let module = |gone| {
+            const SHAPES: &str = include_str!("shaders/shapes.wgsl");
+            gpu.module("moves", &[FRAME, SHAPES, gone, include_str!("shaders/moves.wgsl")])
+        };
+        let (gone, here) = (module("const GONE = true;\n"), module("const GONE = false;\n"));
+        let make = |module, vertex, all| {
+            gpu.pipeline(&Look {
+                label: "moves",
+                module,
+                vertex,
+                fragment: Some("fs"),
+                layouts: &[frame],
+                buffers: &[corners::<[f32; 3]>(&PLACE), corners::<Finish>(&FINISH), all, copies::<[f32; 3]>(&STEP)],
+                targets: &[COLOUR],
+                depth: Some(Hides::Again),
+                closed: true,
+                samples: 1,
+            })
+        };
+        Self {
+            placed_before: make(&gone, "vs_placed", copies::<Placed>(&PLACED)),
+            thing_before: make(&gone, "vs_thing", copies::<Thing>(&THING)),
+            placed: make(&here, "vs_placed", copies::<Placed>(&PLACED)),
+            thing: make(&here, "vs_thing", copies::<Thing>(&THING)),
+            figure: make(&here, "vs_figure", copies::<Figure>(&FIGURE)),
+        }
+    }
+}
+
 /// Which things a pass draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Part {
@@ -258,23 +301,36 @@ pub struct Stage {
     people: Vec<Crew>,
     /// the same city for rays
     pub rays: Option<Rays>,
+    /// how far all that moves has come, for GSR 2
+    steps: Option<[Steps; 3]>,
 }
 
 /// A buffer that is filled anew whenever something has moved.
 struct Moving<T> {
     buffer: Buffer,
     list: Vec<T>,
+    /// that of the frame before
+    was: Vec<T>,
 }
-impl<T: bytemuck::NoUninit> Moving<T> {
+impl<T: Listed> Moving<T> {
     fn new(gpu: &Gpu, label: &str, most: usize) -> Self {
         let size = (most.max(1) * size_of::<T>()) as u64;
-        Self { buffer: gpu.buffer(label, BufferUsages::VERTEX, size), list: Vec::with_capacity(most) }
+        Self { buffer: gpu.buffer(label, BufferUsages::VERTEX, size), list: Vec::with_capacity(most), was: Vec::new() }
+    }
+    fn restart(&mut self) {
+        std::mem::swap(&mut self.list, &mut self.was);
+        self.list.clear();
     }
     fn put(&mut self, crew: &mut Crew, list: &[T]) {
         let start = self.list.len();
         let room = self.buffer.size() as usize / size_of::<T>() - start;
         self.list.extend_from_slice(&list[..list.len().min(room)]);
-        crew.list = start as u32..self.list.len() as u32;
+        crew.was = std::mem::replace(&mut crew.list, start as u32..self.list.len() as u32);
+    }
+    /// What it holds of a crew, now and in the frame before.
+    fn pair(&self, crew: &Crew) -> [&[T]; 2] {
+        let all = |list: &Range<u32>| list.start as usize..list.end as usize;
+        [&self.list[all(&crew.list)], &self.was[all(&crew.was)]]
     }
 }
 
@@ -286,8 +342,8 @@ impl<T> Drop for Moving<T> {
 
 impl Stage {
     /// Takes the large shapes out of the world: from here on only the graphics card needs them. `traced`: whether rays are to
-    /// meet them, too.
-    pub fn new(gpu: &Gpu, world: &mut World, traced: bool) -> Self {
+    /// meet them, too. `steps`: whether it matters how far things move.
+    pub fn new(gpu: &Gpu, world: &mut World, traced: bool, steps: bool) -> Self {
         let [houses, ground] = [&mut world.city.b, &mut world.city.g].map(|b| std::mem::take(&mut b.chunks));
         let (soft, cards) = world.land.take().map(|l| (l.soft, l.cards.chunks)).unwrap_or_default();
         let squares = [&houses, &ground, &cards].into_iter().flatten().map(|(_, b)| b);
@@ -357,6 +413,7 @@ impl Stage {
         });
         Self {
             rays,
+            steps: steps.then(|| [placed, things, figures].map(|most| Steps::new(gpu, most))),
             corners,
             houses,
             ground,
@@ -380,7 +437,7 @@ impl Stage {
 
     /// Takes over where everything is at the moment.
     pub fn update(&mut self, gpu: &Gpu, world: &World) {
-        self.placed.list.clear();
+        self.placed.restart();
         for (crew, set) in self.actors.iter_mut().zip(&world.actors.sets) {
             self.placed.put(crew, &set.list);
         }
@@ -388,7 +445,7 @@ impl Stage {
             self.placed.put(crew, set.as_ref().map_or(&[], |s| &s.list));
         }
         self.placed.put(&mut self.lamps, &self.lights);
-        self.things.list.clear();
+        self.things.restart();
         for (crew, set) in self.cars.iter_mut().zip(&world.cars.sets) {
             self.things.put(crew, set.as_ref().map_or(&[], |s| &s.list));
         }
@@ -396,7 +453,7 @@ impl Stage {
         for (crew, set) in self.furniture.iter_mut().zip(furniture) {
             self.things.put(crew, set.map_or(&[], |s| &s.list));
         }
-        self.figures.list.clear();
+        self.figures.restart();
         let folk = &world.people.sets;
         for (crew, set) in self.people.iter_mut().zip([&folk.fine, &folk.plain, &folk.dog]) {
             self.figures.put(crew, &set.list);
@@ -404,6 +461,12 @@ impl Stage {
         gpu.write(&self.placed.buffer, &self.placed.list);
         gpu.write(&self.things.buffer, &self.things.list);
         gpu.write(&self.figures.buffer, &self.figures.list);
+        if let Some([placed, things, figures]) = &mut self.steps {
+            // in all three lists the first are those that move, and nobody asks for the others
+            placed.tell(gpu, self.actors.iter().map(|c| self.placed.pair(c)));
+            things.tell(gpu, self.cars.iter().map(|c| self.things.pair(c)));
+            figures.tell(gpu, self.people.iter().map(|c| self.figures.pair(c)));
+        }
         self.show_to_rays();
     }
     /// Puts all that moves into the scene that rays meet.
@@ -479,6 +542,22 @@ impl Stage {
                 self.beams(pass, &rest.beam);
             }
         }
+    }
+    /// Paints how far everything has come that moves by itself, where it shows, and what it has just uncovered.
+    pub fn draw_steps(&self, pass: &mut RenderPass, looks: &Paces) {
+        let Some([placed, things, figures]) = &self.steps else { return };
+        pass.set_index_buffer(self.corners.indices.slice(..), IndexFormat::Uint32);
+        self.corners(pass, &self.corners.solid);
+        // where they are now counts more
+        for (placed_look, thing_look) in [(&looks.placed_before, &looks.thing_before), (&looks.placed, &looks.thing)] {
+            pass.set_vertex_buffer(3, placed.buffer.slice(..));
+            self.crews(pass, placed_look, &self.placed.buffer, &mut self.actors.iter().filter(|c| !c.stay));
+            pass.set_vertex_buffer(3, things.buffer.slice(..));
+            self.crews(pass, thing_look, &self.things.buffer, &mut self.cars.iter());
+        }
+        // people take steps too small to uncover much
+        pass.set_vertex_buffer(3, figures.buffer.slice(..));
+        self.crews(pass, &looks.figure, &self.figures.buffer, &mut self.people.iter());
     }
     /// The light that moving vehicles throw on the road.
     fn beams(&self, pass: &mut RenderPass, look: &RenderPipeline) {

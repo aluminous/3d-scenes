@@ -4,7 +4,7 @@
 // The place on the surface through `here` that is seen in this part of the picture.
 fn on_surface(at: vec2f, here: vec3f, n: vec3f, z: f32) -> vec3f {
     let uv = at / vec2f(textureDimensions(depth_map));
-    let way = (round.to_world * vec4f((uv * 2. - 1.) * round.spread, -1., 0.)).xyz;
+    let way = (round.to_world * vec4f((uv * 2. - 1. + round.shift) * round.spread, -1., 0.)).xyz;
     let off = dot(here - frame.eye, n) / min(dot(way, n), -1e-3) - z;
     let most = z * frame.grain * 8.;
     return frame.eye + way * (z + clamp(off, -most, most));

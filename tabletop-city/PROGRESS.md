@@ -66,6 +66,22 @@ On an Apple M5 with 10 graphics cores, macOS 27.3, with wgpu 31.0.1 and its expe
 - **Tests**: wgpu's device that does nothing builds no scenes for rays either, and then complains that they are missing. The tests let that one complaint pass.
 - **Not tried**: other graphics cards. wgpu has ray queries for Vulkan and Direct3D 12, too.
 
+## GSR 2, a trial
+
+On the same M5, with the wallpaper's sizes for a screen of 1080 x 2400 with 440 dots per inch. `README.md` says how it is made.
+
+| Quality | Without GSR 2 | With it: drawn | shown | A frame without | with | With rays, without | with |
+|---|---|---|---|---|---|---|---|
+| Low | 393 x 873 | 236 x 524 | 471 x 1047 | 2.1 ms | 2.1 ms | 4.3 ms | 3.4 ms |
+| Medium | 589 x 1309 | 353 x 785 | 707 x 1571 | 3.0 ms | 2.6 ms | 6.4 ms | 4.7 ms |
+| High | 785 x 1745 | 471 x 1047 | 942 x 2094 | 4.0 ms | 3.6 ms | 9.1 ms | 6.3 ms |
+
+- **Picture**, at medium quality while the camera moves, compared with one for which twice as many pixels as the screen has were drawn along each edge, with four samples each. Five views differ from it by 1.7 to 5.6 of 255 without GSR 2, by 2.3 to 6.2 with it. They keep 77 to 94 % of its sharpness without, 67 to 87 % with it. So it comes out a little softer; in return edges have no stairs, where the paper look has them otherwise.
+- **What it takes**: patterns as fine as the shown pixels ask for, a sharp look-up of the picture before, and the motion of everything that moves by itself. As Qualcomm has it, poles of street lamps vanished while the camera moved.
+- **What is left**: the thinnest poles come and go a little, and wheels and legs are soft.
+- **Tried without gain**: never forgetting where the distance jumps, or only while things move fast; counting new pixels by how near they are while the camera is slow; patterns as fine as the drawn pixels ask for.
+- **Not tried**: phones, for which it is made. The blur costs the M5 as much as painting the city does, and GSR 2 makes that no cheaper; where painting costs more, it saves more.
+
 ## Faults that both versions had, now repaired
 
 - **Traffic** got stuck for good in one of the cities (islands 3) after 10 to 20 minutes: two vehicles that turned left met inside a junction. Now traffic flows for hours in all cities that the wallpaper offers.

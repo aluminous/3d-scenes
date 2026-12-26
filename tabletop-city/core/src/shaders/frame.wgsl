@@ -51,6 +51,8 @@ struct Frame {
     map: u32,
     // how wide a pixel is one metre away
     grain: f32,
+    // how many pixels are drawn for each one that is shown, along an edge: patterns are as fine as if all were drawn
+    fine: f32,
     // bow waves: place, direction times speed
     boats: array<vec4f, 8>,
 }

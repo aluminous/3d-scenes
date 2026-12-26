@@ -48,10 +48,10 @@ fn canvas(device: &Device, (width, height): (u32, u32)) -> TextureView {
 }
 
 /// Draws with everything that can change while the wallpaper runs.
-fn run(quality: u32, features: Features) {
+fn run(quality: u32, features: Features, gsr2: bool) {
     let (device, queue) = device(features);
     let river = [0.0, 0.0, 0.0, 0.0, 0.4];
-    let first = Input { dt: 0.0, hour: 12.0, settings: &river, page: 0.5, tilt: [0.0; 2] };
+    let first = Input { dt: 0.0, hour: 12.0, settings: &river, page: 0.5, tilt: [0.0; 2], gsr2 };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, quality, &first);
     let mut draw = |size: Option<(u32, u32)>, frames: usize, hour: f32, settings: &[f32]| {
         let size = size.unwrap_or((1080, 2400));
@@ -60,7 +60,7 @@ fn run(quality: u32, features: Features) {
             // the first frame after each change comes after the wallpaper was out of sight
             let dt = if i == 0 { 0.0 } else { 1.0 / 30.0 };
             let page = i as f32 / frames as f32;
-            wallpaper.frame(&target, &Input { dt, hour, settings, page, tilt: [page, -page] });
+            wallpaper.frame(&target, &Input { dt, hour, settings, page, tilt: [page, -page], gsr2 });
             device.poll(PollType::Poll).expect("the device is gone");
         }
     };
@@ -77,24 +77,32 @@ fn run(quality: u32, features: Features) {
 
 #[test]
 fn a_phone_with_few_features_draws_without_complaints() {
-    run(0, Features::empty());
+    run(0, Features::empty(), false);
 }
 #[test]
 fn a_better_one_does_too() {
-    run(2, Features::SHADER_EARLY_DEPTH_TEST);
+    run(2, Features::SHADER_EARLY_DEPTH_TEST, false);
+}
+#[test]
+fn both_do_so_with_gsr2() {
+    std::thread::scope(|s| {
+        s.spawn(|| run(0, Features::empty(), true));
+        s.spawn(|| run(2, Features::SHADER_EARLY_DEPTH_TEST, true));
+    });
 }
 
 /// Draws a city with these rays while everything changes on which they depend.
-fn trace(features: Features, traced: Traced) {
+fn trace(features: Features, traced: Traced, gsr2: bool) {
     let (device, queue) = device(features);
     // a device that does nothing builds no scenes for rays either, and wgpu notices: the only complaint that is all right
     let complain = |e: Error| assert!(e.to_string().contains("is used before it is built"), "{e}");
     device.on_uncaptured_error(std::sync::Arc::new(complain));
     let gpu = Gpu { device: device.clone(), queue, timer: None };
-    let quality = Quality { maps: 64, shade: [512; 2], sky: [512, 128], traced, ..Quality::LARGE };
+    let quality = Quality { maps: 64, shade: [512; 2], sky: [512, 128], traced, gsr2, ..Quality::LARGE };
     let mut scene = Scene::new(gpu, FORMAT, World::build(PlaceId::River, 7.0, quality.much), quality);
     let draw = |scene: &mut Scene, [width, height]: [u32; 2], frames| {
-        scene.resize([width, height]);
+        // a share that divides nothing evenly; without GSR 2 it does not matter
+        scene.resize_from(0.6, [width, height]);
         let target = canvas(&device, (width, height));
         for _ in 0..frames {
             scene.frame(&target, 1.0 / 30.0);
@@ -113,11 +121,15 @@ fn trace(features: Features, traced: Traced) {
 }
 #[test]
 fn rays_are_traced_without_complaints() {
-    trace(Features::EXPERIMENTAL_RAY_QUERY, Traced::ALL);
+    trace(Features::EXPERIMENTAL_RAY_QUERY, Traced::ALL, false);
+}
+#[test]
+fn gsr2_gets_along_with_them() {
+    trace(Features::EXPERIMENTAL_RAY_QUERY, Traced::ALL, true);
 }
 #[test]
 fn some_of_them_are_enough() {
-    let only = |sky, sun, mirrors| trace(Features::EXPERIMENTAL_RAY_QUERY, Traced { sky, sun, mirrors });
+    let only = |sky, sun, mirrors| trace(Features::EXPERIMENTAL_RAY_QUERY, Traced { sky, sun, mirrors }, false);
     std::thread::scope(|s| {
         s.spawn(|| only(true, false, false));
         s.spawn(|| only(false, true, false));
@@ -126,19 +138,20 @@ fn some_of_them_are_enough() {
 }
 #[test]
 fn nobody_minds_when_they_cannot_be_traced() {
-    trace(Features::empty(), Traced::ALL);
+    trace(Features::empty(), Traced::ALL, false);
 }
 
-/// Everything changes at random moments, for as many frames as FRAMES says.
+/// Everything changes at random moments, for as many frames as FRAMES says; with GSR 2 if there is a variable GSR2.
 #[test]
 #[ignore = "takes a while"]
 fn whatever_happens_does_no_harm() {
     let frames = std::env::var("FRAMES").map_or(100_000, |n| n.parse().expect("a number"));
+    let gsr2 = std::env::var("GSR2").is_ok();
     let rng = &mut Rng::new(1.0);
     let (device, queue) = device(Features::empty());
     let mut settings = [0.0, 0.0, 0.0, 0.0, 0.4];
     let (mut hour, mut page, mut tilt) = (12.0, 0.5, [0.0; 2]);
-    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt };
+    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt, gsr2 };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, 1, &first);
     let mut target = canvas(&device, wallpaper.resize(1080, 2400, 2.75, 1));
     for _ in 0..frames {
@@ -163,7 +176,7 @@ fn whatever_happens_does_no_harm() {
         }
         page = (page + rng.range(-0.1, 0.1) as f32).clamp(0.0, 1.0);
         tilt = tilt.map(|t: f32| (t + rng.range(-0.1, 0.1) as f32).clamp(-1.0, 1.0));
-        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt });
+        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt, gsr2 });
         device.poll(PollType::Poll).expect("the device is gone");
     }
 }

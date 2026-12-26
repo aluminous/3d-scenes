@@ -7,7 +7,7 @@ use tabletop_gen::world::{Amount, World};
 use wgpu::*;
 
 use crate::bindings::{Around, Bindings, EYES};
-use crate::camera::{Camera, Pose, FAR};
+use crate::camera::{Camera, Pose, Shot, FAR};
 use crate::finder::Finder;
 use crate::forest::Detail;
 use crate::frame::Frame;
@@ -20,9 +20,10 @@ use crate::mood::Mood;
 pub use crate::mood::Style;
 use crate::plan::Plan;
 use crate::rays::Traced;
+use crate::series::Series;
 use crate::shade::Shades;
 use crate::sky::{Dome, Sky};
-use crate::stage::{Looks, Part, Stage, View};
+use crate::stage::{Looks, Paces, Part, Stage, View};
 use crate::views::views;
 
 /// How much detail there is.
@@ -43,6 +44,8 @@ pub struct Quality {
     pub blur_step: f64,
     /// what is found out with rays, if the graphics card can trace them
     pub traced: Traced,
+    /// whether Qualcomm's GSR 2 fills in what is not drawn, see `Scene::resize_from`. There is one sample to the pixel then
+    pub gsr2: bool,
 }
 impl Quality {
     pub const LARGE: Quality = Quality {
@@ -55,6 +58,7 @@ impl Quality {
         much: Amount { trees: 1.0, cars: 1.0, people: 1.0, card: 1.0 },
         blur_step: 1.0,
         traced: Traced::ALL,
+        gsr2: false,
     };
     /// For phones.
     pub const SMALL: Quality = Quality {
@@ -105,10 +109,13 @@ pub struct Scene {
     stage: Stage,
     picture: Looks,
     shadows: Looks,
+    /// only for GSR 2
+    paces: Option<Paces>,
     /// where rays are traced
     finder: Option<Finder>,
     lens: Lens,
     canvas: Option<Canvas>,
+    series: Series,
     /// the mirrored sky must be drawn anew
     sky_due: bool,
 }
@@ -120,14 +127,15 @@ impl Scene {
         let most = gpu.device.limits().max_texture_dimension_2d;
         let [shade, sky] = [quality.shade, quality.sky].map(|size| size.map(|s| s.min(most)));
         let traced = if gpu.traces() { quality.traced } else { Traced::NONE };
-        let quality = Quality { shade, sky, traced, ..quality };
+        let samples = if quality.gsr2 { 1 } else { quality.samples };
+        let quality = Quality { shade, sky, traced, samples, ..quality };
         let maps = Maps::paint(&gpu, quality.maps);
         let sky = Sky::new(&gpu, &maps.noise, quality.sky, quality.strips);
-        let lens = Lens::new(&gpu, format, quality.samples);
+        let lens = Lens::new(&gpu, format, samples, quality.gsr2);
 
         let shades = Shades::new(&gpu, quality.shade);
         let plan = Plan::new(&gpu, &world);
-        let stage = Stage::new(&gpu, &mut world, traced.any());
+        let stage = Stage::new(&gpu, &mut world, traced.any(), quality.gsr2);
         let around = Around { maps: &maps, sky: &sky, shades: &shades, plan: &plan };
         let bindings = Bindings::new(&gpu, &stage, around, quality.slant);
         let light = Hour::Day.light_of(&world);
@@ -137,6 +145,7 @@ impl Scene {
         let mut scene = Self {
             picture: Looks::picture(&gpu, &layouts, quality.samples, traced),
             shadows: Looks::shadows(&gpu, &bindings.frame_layout),
+            paces: quality.gsr2.then(|| Paces::new(&gpu, &bindings.frame_layout)),
             dome: Dome::new(&gpu, &bindings, quality.samples),
             quality,
             views: IndexMap::new(),
@@ -156,6 +165,7 @@ impl Scene {
             finder,
             lens,
             canvas: None,
+            series: Series::default(),
             sky_due: true,
             gpu,
         };
@@ -188,6 +198,7 @@ impl Scene {
     fn outdate(&mut self) {
         self.shades.outdate();
         self.finder.iter_mut().for_each(Finder::forget);
+        self.series.forget();
     }
     /// Comes into view from a little further away.
     pub fn enter(&mut self) {
@@ -202,7 +213,8 @@ impl Scene {
     pub fn show(&mut self, world: World) {
         let moved = world.city.place != self.world.city.place;
         self.world = world;
-        self.stage = Stage::new(&self.gpu, &mut self.world, self.quality.traced.any());
+        let Quality { traced, gsr2, .. } = self.quality;
+        self.stage = Stage::new(&self.gpu, &mut self.world, traced.any(), gsr2);
         self.bindings.settle(&self.gpu, &self.stage);
         self.plan = Plan::new(&self.gpu, &self.world);
         self.look_round();
@@ -233,13 +245,21 @@ impl Scene {
 
     /// Prepares for pictures of this size.
     pub fn resize(&mut self, size: [u32; 2]) {
-        let size = size.map(|s| s.max(2));
-        if self.canvas.as_ref().is_none_or(|c| c.size != size) {
+        self.resize_from(1.0, size);
+    }
+    /// The same, but fewer pixels are drawn: so many for each one of the finished picture, along an edge. Only GSR 2 can fill
+    /// in the others, so without it all of them are.
+    pub fn resize_from(&mut self, share: f64, size: [u32; 2]) {
+        let shown = size.map(|s| s.max(2));
+        let share = if self.quality.gsr2 { clamp(share, 0.25, 1.0) } else { 1.0 };
+        let drawn = shown.map(|s| ((f64::from(s) * share).round() as u32).max(2));
+        if self.canvas.as_ref().is_none_or(|c| (c.drawn, c.shown) != (drawn, shown)) {
             // the old one goes first: both at once may be too much for a phone
             self.canvas = None;
-            self.canvas = Some(self.lens.canvas(&self.gpu, size, &self.maps.noise));
-            self.finder.iter_mut().for_each(|f| f.resize(&self.gpu, size));
-            self.camera.set_aspect(f64::from(size[0]) / f64::from(size[1]));
+            self.canvas = Some(self.lens.canvas(&self.gpu, drawn, shown, &self.maps.noise));
+            self.finder.iter_mut().for_each(|f| f.resize(&self.gpu, drawn));
+            self.camera.set_aspect(f64::from(shown[0]) / f64::from(shown[1]));
+            self.series.forget();
         }
     }
 
@@ -309,6 +329,10 @@ impl Scene {
         }
         let mut encoder = self.gpu.encoder("frame");
         self.time += dt;
+        if dt == 0.0 {
+            // nobody has looked for a while
+            self.series.forget();
+        }
         let light = &self.mood.light;
         self.camera.step(&self.world, &self.views, dt, self.time, light.sun, 1.0 - light.night);
         self.change(dt, &mut encoder);
@@ -360,7 +384,8 @@ impl Scene {
     fn paint(&mut self, target: &TextureView, encoder: &mut CommandEncoder, dt: f64) {
         let Some(canvas) = &self.canvas else { return };
         let (gpu, camera) = (&self.gpu, &self.camera);
-        let shot = camera.shot;
+        let turn = self.series.next(&camera.shot, canvas.drawn, canvas.shown);
+        let shot = if self.quality.gsr2 { camera.shot.beside(turn.shift) } else { camera.shot };
         let (look, light) = (self.mood.look, &self.mood.light);
 
         // the maps of shadows: one follows the camera, one covers the whole city
@@ -389,11 +414,11 @@ impl Scene {
         f.sky_look = look as f32;
         f.close = (shot.close * (1.0 - 0.6 * light.night)) as f32;
         f.map = self.map;
-        // the size of a pixel, seen from the eye
-        let pixel = 2.0 * shot.spread[1] / f64::from(canvas.size[1]);
-        f.grain = pixel as f32;
+        // the size of a pixel, seen from the eye, of those that are drawn and those that are shown
+        let [drawn, pixel] = [canvas.drawn, canvas.shown].map(|size| 2.0 * shot.spread[1] / f64::from(size[1]));
+        (f.grain, f.fine) = (drawn as f32, (pixel / drawn) as f32);
         f.boats = self.world.actors.boats;
-        self.bindings.tell(gpu, f, &[shot.clip, near.clip, far.clip, ways(&shot.stand, shot.spread)]);
+        self.bindings.tell(gpu, f, &[shot.clip, near.clip, far.clip, ways(&shot)]);
 
         if self.sky_due {
             self.sky.mirror(gpu, encoder, &self.dome.mirrored, [&self.bindings.eyes[DOME], &self.bindings.clouds]);
@@ -431,14 +456,22 @@ impl Scene {
         pass.set_bind_group(0, &eyes[DOME], &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
+        if let (Some(paces), Some(moves)) = (&self.paces, canvas.moves()) {
+            let depths = Some(same_depths(canvas.depth()));
+            let mut pass = gpu.draw(encoder, "moves", &[Some(paint(moves, None))], depths);
+            pass.set_bind_group(0, &eyes[PICTURE], &[]);
+            self.stage.draw_steps(&mut pass, paces);
+        }
 
         // the lens
-        let blur = self.blur * f64::from(canvas.size[1]) / 1080.0;
+        let blur = self.blur * f64::from(canvas.shown[1]) / 1080.0;
         let mixed = |v: [f64; 2]| lerp(v[0], v[1], look) as f32;
         let single = |v: f64| v as f32;
         let focus = Focus {
             to_world: shot.stand.outward().single(),
+            before: turn.before.single(),
             spread: shot.spread.map(single),
+            shift: shot.shift.map(single),
             near: single(shot.near),
             far: single(FAR),
             sky: single(shot.near * FAR / (FAR - 0.99999 * (FAR - shot.near))),
@@ -456,14 +489,18 @@ impl Scene {
             map: self.map,
             sparkle: single(lerp(0.5, SPARKLE, light.night)),
             shaded: u32::from(self.quality.traced.sky),
-            _pad: 0,
+            calm: turn.calm,
+            fresh: u32::from(turn.fresh),
+            _pad: [0; 3],
         };
-        self.lens.run(gpu, encoder, canvas, &focus, target);
+        self.lens.run(gpu, encoder, canvas, &focus, turn.odd, target);
     }
 }
 
 /// From corners of the picture to directions.
-fn ways(stand: &Stand, spread: [f64; 2]) -> Mat {
+fn ways(shot: &Shot) -> Mat {
+    let Shot { stand: Stand { x, y, z, .. }, spread: [wide, high], shift: [right, up], .. } = *shot;
     let col = |v: P3, k: f64, w: f64| [v[0] * k, v[1] * k, v[2] * k, w];
-    Mat([col(stand.x, spread[0], 0.0), col(stand.y, -spread[1], 0.0), [0.0; 4], col(stand.z, -1.0, 1.0)])
+    let middle = add(add(z.map(|v| -v), x, wide * right), y, high * up);
+    Mat([col(x, wide, 0.0), col(y, -high, 0.0), [0.0; 4], col(middle, 1.0, 1.0)])
 }

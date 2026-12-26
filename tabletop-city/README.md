@@ -21,6 +21,8 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 a
                                               pictures without a window; the keys are in native/src/main.rs
     cargo run --release -p native -- OUT a:rays=all,style=1,steps=30
                                               the same with rays, see below; the light has settled after 30 steps
+    cargo run --release -p native -- OUT a:gsr2=0.5,small=1,steps=30
+                                              with GSR 2, see below, and half as many pixels along each edge
     cargo run --release -p native --bin wallpaper -- OUT.png hour=20 page=0.2
                                               the wallpaper as the app shows it
 
@@ -29,7 +31,7 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 a
 ## What is where
 
 - `gen/` makes the places, their streets, traffic and people: only numbers, no graphics. Its `lib.rs` has a map of the modules.
-- `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` lets a compute shader pick the trees, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. `rays.rs` and `finder.rs` are for graphics cards that can trace rays. The shaders are in `core/src/shaders/`.
+- `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` lets a compute shader pick the trees, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. `rays.rs` and `finder.rs` are for graphics cards that can trace rays, `series.rs` and `moves.rs` for GSR 2. The shaders are in `core/src/shaders/`.
 - `core/src/wallpaper.rs` is what the Android app calls; `wallpaper/` has its settings and its thumbnail. The app is in `wallpaper-app/`, next to this folder.
 - `web/` is the shell for browsers: `src/lib.rs` hands the core to `page.js`, which has the controls. The page's HTML and styles are those of the original.
 - `native/` has the tools that take pictures and measure time.
@@ -58,6 +60,17 @@ The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limi
 - `rays.rs` keeps the city a second time, as nets round its triangles: one scene for what stands still, made once, and one for what moves, made for every picture. People bend, so there are nets for ten poses, and everybody gets the one that fits best.
 - `finder.rs` sends out all rays in passes of their own, before the city is painted. The shaders that paint it only look up what has been found. They must not trace rays themselves: on an M5 that made them several times slower, even where no ray was ever sent out.
 - There are two files of shaders for each of the three, with the same functions in both: one ends in `_guess`, the other in `_traced`. `shaders/rays/met.wgsl` repeats what the materials say, without their fine patterns, so a change of a material belongs there as well.
+
+## GSR 2
+
+Qualcomm's Snapdragon Game Super Resolution 2, which is made for the graphics chips of phones, puts a picture together out of this one and those before it: only a part of its pixels is drawn, each time at other spots (`Quality::gsr2`, `Scene::resize_from`). The wallpaper draws half as many along each edge as it shows, and shows a fifth more than without. It needs no feature of the device, and is most worth it together with rays, for then each pixel costs more. `PROGRESS.md` has the numbers.
+
+- `series.rs` says where in its pixels each picture is drawn, and how the camera has moved since the one before.
+- `moves.rs` finds out how far vehicles, trains, boats and people have come. The generator lists them anew each time, so each has to be found again in the list before.
+- The lens puts the pictures together before it blurs them: `shaders/lens/ways.wgsl` and `gsr2.wgsl`, written after Qualcomm's version of two fragment shaders. `gsr2.wgsl` says at the top what is different here.
+- Whatever changes with the size of a pixel, such as patterns that fade out, goes by the pixels that are shown: `frame.fine` in the shaders.
+
+It has a license of its own, `core/src/shaders/lens/gsr2-license.txt`, which has to come along with every program that contains it.
 
 ## Good to know
 

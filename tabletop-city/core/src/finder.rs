@@ -28,11 +28,11 @@ struct Round {
     to_world: [[f32; 4]; 4],
     before: [[f32; 4]; 4],
     spread: [f32; 2],
+    shift: [f32; 2],
     near: f32,
     far: f32,
     memory: f32,
     number: f32,
-    _pad: [u32; 2],
 }
 
 pub struct Finder {
@@ -195,11 +195,11 @@ impl Finder {
             to_world: shot.stand.outward().single(),
             before: self.before.unwrap_or(shot.clip).single(),
             spread: shot.spread.map(|v| v as f32),
+            shift: shot.shift.map(|v| v as f32),
             near: shot.near as f32,
             far: FAR as f32,
             memory: if self.before.is_some() { MEMORY[usize::from(changes)] } else { 0.0 },
             number: self.number as f32,
-            _pad: [0; 2],
         };
         gpu.write(&self.settings, &[settings]);
         self.before = Some(shot.clip);

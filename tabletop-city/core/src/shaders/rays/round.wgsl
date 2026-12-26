@@ -4,8 +4,9 @@ struct Round {
     // from the camera's space to the city, and from there into the picture before this one
     to_world: mat4x4f,
     before: mat4x4f,
-    // half the width and height of the view, one metre away
+    // half the width and height of the view, one metre away, and how far beside itself a pixel looks, 1 being all of that
     spread: vec2f,
+    shift: vec2f,
     near: f32,
     far: f32,
     // how many pictures are remembered at most, and the number of this one
@@ -28,7 +29,7 @@ fn distance_at(at: vec2i) -> f32 {
 // The place in the city that is seen in this pixel, so far away.
 fn place_at(at: vec2i, z: f32) -> vec3f {
     let uv = (vec2f(at) + .5) / vec2f(textureDimensions(depth_map));
-    return (round.to_world * vec4f((uv * 2. - 1.) * round.spread * z, -z, 1.)).xyz;
+    return (round.to_world * vec4f((uv * 2. - 1. + round.shift) * round.spread * z, -z, 1.)).xyz;
 }
 
 // Marks for the pixels from which rays go out: towards a mirror image, towards the sun, or both.

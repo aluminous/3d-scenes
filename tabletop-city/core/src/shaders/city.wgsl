@@ -331,10 +331,10 @@ fn fs(p: Point) -> @location(0) vec4f {
     let layer = i32(p.mat.x + .5);
     let kind = i32(p.mat.z + .5);
     let flag = i32(p.mat.w + .5);
-    let dx = dpdx(p.spot.xz);
-    let dy = dpdy(p.spot.xz);
-    let gx = dpdx(p.uv * .25);
-    let gy = dpdy(p.uv * .25);
+    let dx = dpdx(p.spot.xz) * frame.fine;
+    let dy = dpdy(p.spot.xz) * frame.fine;
+    let gx = dpdx(p.uv * .25) * frame.fine;
+    let gy = dpdy(p.uv * .25) * frame.fine;
     let tint = p.col.rgb * p.col.rgb;
     if kind > 0 && kind < 10 {
         ground(layer, kind, p.uv, p.mat.y, tint, dx, dy);

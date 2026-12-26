@@ -27,8 +27,8 @@ fn fs_water(p: Point) -> @location(0) vec4f {
 
 fn shape_of(p: Point) -> vec4f {
     let n = normalize(p.normal);
-    let gx = dpdx(p.uv * .25);
-    let gy = dpdy(p.uv * .25);
+    let gx = dpdx(p.uv * .25) * frame.fine;
+    let gy = dpdy(p.uv * .25) * frame.fine;
     let shape = vec4f(fold(n), select(ANYTHING, ALIVE, p.mat.y < 0.), 0.);
     let layer = i32(p.mat.x + .5);
     let kind = i32(p.mat.z + .5);

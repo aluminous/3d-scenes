@@ -28,7 +28,7 @@ fn fs(p: Point) -> @location(0) vec4f {
     let dist = length(eye);
     eye /= dist;
     let near = rise(2600., 300., dist);
-    let size = fwidth(at.xz);
+    let size = fwidth(at.xz) * frame.fine;
     var n = waves(at.xz, frame.time, 1.35, max(size.x, size.y));
     var foam = 0.;
     for (var i = 0; i < 8; i++) {

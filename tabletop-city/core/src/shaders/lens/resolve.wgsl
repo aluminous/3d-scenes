@@ -11,7 +11,7 @@ fn noise(p: vec3f) -> vec4f {
 }
 // Where in the picture a place in the camera's space appears.
 fn shown(p: vec3f) -> vec2f {
-    return p.xy / (-p.z * lens.spread) * .5 + .5;
+    return (p.xy / (-p.z * lens.spread) - lens.shift) * .5 + .5;
 }
 fn metres(uv: vec2f) -> f32 {
     return distance_in(distances, uv);

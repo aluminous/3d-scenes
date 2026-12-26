@@ -30,6 +30,8 @@ pub enum Kind {
     Depth,
     DepthSamples,
     Sampler,
+    /// takes single pixels, also where a texture cannot be smoothed
+    Nearest,
     Compare,
     /// a buffer that shaders read
     List,
@@ -67,6 +69,7 @@ impl Kind {
             Kind::Depth => texture(TextureSampleType::Depth, D2, false),
             Kind::DepthSamples => texture(TextureSampleType::Depth, D2, true),
             Kind::Sampler => BindingType::Sampler(SamplerBindingType::Filtering),
+            Kind::Nearest => BindingType::Sampler(SamplerBindingType::NonFiltering),
             Kind::Compare => BindingType::Sampler(SamplerBindingType::Comparison),
             Kind::Canvas(format) => canvas(format, D2Array),
             Kind::CanvasVolume(format) => canvas(format, D3),
@@ -105,6 +108,8 @@ pub enum Hides {
     Shadow,
     /// It is light: it is added to what is there, and hides nothing.
     Light,
+    /// It is there already, and something else is to be painted where it shows.
+    Again,
 }
 
 impl Gpu {
@@ -197,7 +202,6 @@ impl Gpu {
     }
 
     pub fn pipeline(&self, look: &Look) -> RenderPipeline {
-        let shadow = look.depth == Some(Hides::Shadow);
         let light = look.depth == Some(Hides::Light);
         let add = BlendComponent {
             src_factor: BlendFactor::One,
@@ -227,17 +231,18 @@ impl Gpu {
             },
             depth_stencil: look.depth.map(|hides| DepthStencilState {
                 format: DEPTH,
-                depth_write_enabled: Some(!matches!(hides, Hides::Never | Hides::Light)),
+                depth_write_enabled: Some(!matches!(hides, Hides::Never | Hides::Light | Hides::Again)),
                 depth_compare: Some(if hides == Hides::First {
                     CompareFunction::Less
                 } else {
                     CompareFunction::LessEqual
                 }),
                 stencil: Default::default(),
-                bias: if shadow {
-                    DepthBiasState { constant: 3, slope_scale: 1.5, clamp: 0.0 }
-                } else {
-                    Default::default()
+                bias: match hides {
+                    Hides::Shadow => DepthBiasState { constant: 3, slope_scale: 1.5, clamp: 0.0 },
+                    // another shader may round a little differently
+                    Hides::Again => DepthBiasState { constant: -8, slope_scale: -1.0, clamp: 0.0 },
+                    _ => Default::default(),
                 },
             }),
             multisample: MultisampleState { count: look.samples, ..Default::default() },
@@ -347,6 +352,10 @@ pub fn paint_more(view: &TextureView) -> RenderPassColorAttachment<'_> {
 pub fn depths(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
     let depth_ops = Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store });
     RenderPassDepthStencilAttachment { view, depth_ops, stencil_ops: None }
+}
+/// Depth that stays as it is.
+pub fn same_depths(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
+    RenderPassDepthStencilAttachment { view, depth_ops: None, stencil_ops: None }
 }
 /// Depth that goes on from what is there.
 pub fn more_depths(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {

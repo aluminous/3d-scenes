@@ -6,13 +6,15 @@
 //!
 //!     place=river  seed=7  size=1280x800  style=0  light=day  view=overview  blur=13  map=0
 //!     at=40/10/-200/-0.27/0.225/1240  step=0.016  steps=1  frames=0
-//!     small=0  samples=4  maps=512  slant=8  shade=4096  sky=6144x1280  rays=sky/sun/mirrors
+//!     small=0  samples=4  maps=512  slant=8  shade=4096  sky=6144x1280  rays=sky/sun/mirrors  gsr2=0.5  turn=0
 //!
 //! `light` is day, golden, night, or a time such as 18.5. `at` puts the camera anywhere: the spot it looks at, azimuth,
-//! elevation, distance. `steps` frames of `step` seconds pass before the picture is taken; the camera follows at once.
+//! elevation, distance. `steps` frames of `step` seconds pass before the picture is taken; the camera follows at once. `turn`:
+//! how far it goes round with each of them, to end up at its place, in radians.
 //! `frames`: how many to time after that. `small` takes the settings for phones. `rays`: what is found out with rays, if the
-//! graphics card can trace them; `rays=all` stands for all of it. The last line, `place` and `seed` count only in the first
-//! picture.
+//! graphics card can trace them; `rays=all` stands for all of it. `gsr2`: so many pixels are drawn for each one that is shown,
+//! along an edge, and Qualcomm's GSR 2 fills in the rest. The last line but for `turn`, and `place` and `seed` count only in the
+//! first picture; the share of `gsr2` counts in each of them.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -101,6 +103,7 @@ fn main() {
         shade: quality.shade.map(|s| first.number("shade", s.into()) as u32),
         sky: first.size("sky").unwrap_or(quality.sky),
         traced,
+        gsr2: first.0.contains_key("gsr2"),
         ..quality
     };
     let start = Instant::now();
@@ -129,7 +132,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     }
     let clouds = start.elapsed().as_secs_f64();
     let size = shot.size("size").unwrap_or([1280, 800]);
-    scene.resize(size);
+    scene.resize_from(shot.number("gsr2", 1.0), size);
     let target = canvas(&scene.gpu.device, size);
     let view = target.create_view(&Default::default());
     if scene.time() == 0.0 {
@@ -137,7 +140,9 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         scene.frame(&view, 0.016);
     }
     scene.set_style(shot.style(), true);
-    scene.camera.stand_at(shot.pose(scene));
+    let steps = (shot.number("steps", 1.0) as usize).max(1);
+    let (end, turn) = (shot.pose(scene), shot.number("turn", 0.0));
+    scene.camera.stand_at(end);
     scene.blur = shot.number("blur", 13.0);
     scene.map = shot.number("map", 0.0) as u32;
 
@@ -150,7 +155,9 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         [told * 1e3, start.elapsed().as_secs_f64() * 1e3, self::work() - work]
     };
     let mut first = 0.0;
-    for _ in 0..(shot.number("steps", 1.0) as usize).max(1) {
+    for i in 1..=steps {
+        let az = end.az - turn * (steps - i) as f64;
+        (scene.camera.now.az, scene.camera.goal.az) = (az, az);
         first = frame(scene)[1];
     }
     save(path, &scene.gpu, &target);
