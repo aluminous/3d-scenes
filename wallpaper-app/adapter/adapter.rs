@@ -110,7 +110,9 @@ static CRASH: OnceLock<String> = OnceLock::new();
 /// Notes what went wrong, for the log and for the app to show next time.
 fn trouble(s: &str) {
     note(s);
-    if let Some(file) = CRASH.get() { let _ = std::fs::write(file, s); }
+    let mut all = driver::why(); // what came before it is most often the cause
+    if !all.contains(s) { all = format!("{all}\n{s}"); }
+    if let Some(file) = CRASH.get() { let _ = std::fs::write(file, all); }
 }
 
 impl<C: Core> Stage<C> {
