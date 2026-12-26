@@ -65,9 +65,8 @@ mod tests {
             heights: (0..N * N)
                 .map(|i| if ((i % N) as f32 * cell + corner - 1900.).abs() < 6. { 30. } else { 0. })
                 .collect(),
-            sand: vec![1.; N * N],
         };
-        Land { levels: vec![level(4., 0.), level(1., 1500.), level(0.25, 1800.)], wind: [1., 0.] }
+        Land { levels: vec![level(4., 0.), level(1., 1500.), level(0.25, 1800.)], rocks: vec![], wind: [1., 0.] }
     }
 
     /// Far from what casts it, a shadow ends little by little: there one sees more and more of the lamp (`lit` in

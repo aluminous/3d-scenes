@@ -1,0 +1,53 @@
+// What rocks (`outcrops.rs`) do to the light of sand, and of other rock.
+struct Outcrops {
+  right: vec4f, up: vec4f, to: vec4f, // how the lamp sees them: three ways that stand square; in w: how many there are
+  boxes: array<vec4f, 3>, // the middle of each; 1 / half of what its picture shows
+  wide: array<vec4f, 3>,  // the corner of the picture of its sky; 1 / its side
+}
+@group(2) @binding(0) var<uniform> o: Outcrops;
+@group(2) @binding(1) var dark_t: texture_depth_2d_array;
+@group(2) @binding(2) var darker: sampler_comparison;
+@group(2) @binding(3) var free_t: texture_2d_array<f32>;
+
+const DARK = 2048.; // the side of the lamp's pictures
+// How much of the lamp rock number `k` leaves here. `p`: against the middle of everything; `px`: what a pixel covers
+fn behind_rock(p: vec3f, k: i32, px: f32) -> f32 {
+  let b = o.boxes[k];
+  let to = (p - b.xyz)*b.w;
+  let q = vec3f(dot(to, o.right.xyz), dot(to, o.up.xyz), dot(to, o.to.xyz));
+  if max(abs(q.x), abs(q.y)) > 0.998 || q.z < -1. { return 1.; }
+  let at = vec2f(0.5 + 0.5*q.x, 0.5 - 0.5*q.y);
+  let deep = min(0.5 + 0.5*q.z, 1.);
+  // how far away is what hides the lamp? The farther, the softer its edge
+  var sum = 0.;
+  var all_ = 0.;
+  let look = 0.012*8.*b.w*0.5 + 2./DARK;
+  for (var i = 0; i < 6; i++) {
+    let a = f32(i)*2.39996;
+    let r = sqrt((f32(i) + 0.5)/6.)*look;
+    let i_ = vec2i(clamp((at + r*vec2f(cos(a), sin(a)))*DARK, vec2f(0.), vec2f(DARK - 1.)));
+    let d = textureLoad(dark_t, i_, k, 0);
+    if d < deep - 0.0005 { sum += d; all_ += 1.; }
+  }
+  if all_ == 0. { return 1.; }
+  let far = max(0.5 + 0.5*q.z - sum/all_, 0.); // of twice the half size
+  let soft = max(max(0.0065*far, 0.35*px*b.w), 1.1/DARK);
+  var lit_ = 0.;
+  for (var i = 0; i < 10; i++) {
+    let a = f32(i)*2.39996 + 0.7;
+    let r = sqrt((f32(i) + 0.5)/10.)*soft;
+    lit_ += textureSampleCompareLevel(dark_t, darker, at + r*vec2f(cos(a), sin(a)), k, deep);
+  }
+  return lit_/10.;
+}
+// The share of the lamp that all of them leave, and that of the sky
+fn beside(p: vec3f, px: f32) -> vec2f {
+  var left = vec2f(1.);
+  for (var k = 0; k < i32(o.to.w); k++) {
+    let w = o.wide[k];
+    let at = (p.xy - w.xy)*w.z;
+    if all(at > vec2f(0.)) && all(at < vec2f(1.)) { left.y *= textureSampleLevel(free_t, smooth_, at, k, 0.).r; }
+    if left.x > 0. { left.x *= behind_rock(p, k, px); }
+  }
+  return left;
+}

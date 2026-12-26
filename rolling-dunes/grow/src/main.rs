@@ -1,4 +1,5 @@
 //! Grows the land of the scene. `cargo run --release -p grow -- erg|pan OUT` works in OUT and picks up what is already there.
+mod bare;
 mod dust;
 mod picture;
 mod ripples;
@@ -7,8 +8,9 @@ mod sim;
 mod slips;
 
 use rayon::prelude::*;
-use rocks::{noise, rock, Outcrop};
+use rocks::rock;
 use rolling_dunes::pack::{pack, Grid, MOST};
+use rolling_dunes::rocks::{noise, Outcrop, ERG, PAN};
 use sim::{cascade, settle, slide, Around, Land, Sim, Wind};
 use std::time::Instant;
 
@@ -122,36 +124,6 @@ fn kept(path: &str, n: usize, cell: f32, round: bool) -> Option<Land> {
 const ERG_WIND: f32 = 35.;
 const PAN_WIND: f32 = 80.;
 
-fn pan_rocks() -> Vec<Outcrop> {
-    let o = |x, y, along, long, wide, top| Outcrop { at: [x, y], along, half: [long, wide], top };
-    vec![
-        o(420., 1500., 15., 95., 34., 27.),
-        o(560., 1610., 40., 34., 18., 14.),
-        o(1650., 520., 70., 120., 40., 33.),
-        o(1480., 1700., 120., 70., 26., 21.),
-        o(300., 480., 95., 60., 24., 18.),
-    ]
-}
-
-/// The rocks of the great sand sea, in meters from its corner. They stand in the hollows.
-fn erg_rocks() -> Vec<Outcrop> {
-    let o = |x, y, along, long, wide, top| Outcrop { at: [x, y], along, half: [long, wide], top };
-    vec![
-        o(1496., 3672., 65., 200., 68., 58.),
-        o(1720., 3850., 40., 70., 36., 38.),
-        o(4512., 920., 100., 170., 62., 60.),
-        o(4380., 1180., 130., 60., 34., 36.),
-        o(6192., 4944., 20., 190., 80., 72.),
-        o(6440., 5090., 60., 75., 40., 44.),
-        o(4944., 2312., 155., 110., 50., 47.),
-        o(5184., 7288., 130., 150., 55., 55.),
-        o(3096., 7328., 75., 120., 58., 44.),
-        o(304., 1256., 10., 95., 45., 42.),
-        o(7968., 8040., 45., 80., 40., 40.),
-        o(3152., 944., 170., 65., 30., 34.),
-    ]
-}
-
 /// A part of the land on a finer grid, and what the wind does to it there: above all, sharper crests. `more`: gives it
 /// something to begin with, so that small dunes grow, too.
 fn window(from: Around, at: [f32; 2], cell: f32, rocks: &[Outcrop], wind: f32, more: bool, path: &str) -> Land {
@@ -181,16 +153,17 @@ fn store(path: &str, land: &Land, corner: [f32; 2], step: f32) {
     for v in [land.cell, corner[0], corner[1]] {
         bytes.extend(v.to_le_bytes());
     }
-    let grid = Grid::new(n, &land.ground(), step);
-    assert!(grid.values.iter().all(|v| *v < MOST), "too high for steps this small");
-    pack(&grid, &mut bytes);
     let half: Vec<f32> = (0..n * n / 4)
         .map(|i| {
             let i = i / (n / 2) * 2 * n + i % (n / 2) * 2;
             [i, i + 1, i + n, i + n + 1].iter().map(|k| (land.sand[*k] / (land.cell * 0.4)).min(1.)).sum::<f32>() / 4.
         })
         .collect();
-    pack(&Grid::new(n / 2, &half, 1. / 32.), &mut bytes);
+    let mut ground = land.ground();
+    bare::cover(&mut ground, &half, n, land.round);
+    let grid = Grid::new(n, &ground, step);
+    assert!(grid.values.iter().all(|v| *v < MOST), "too high for steps this small");
+    pack(&grid, &mut bytes);
     println!("{path}: {} KB", bytes.len() / 1024);
     std::fs::write(path, bytes).expect("cannot write");
 }
@@ -214,6 +187,23 @@ fn main() {
         "light" => {
             let all: Vec<u8> = dust::dust().iter().flat_map(|v| v.to_le_bytes()).collect();
             std::fs::write(format!("{data}/dust.bin"), all).expect("cannot write");
+        }
+        "once" => {
+            for (name, round) in [("erg", true), ("erg-near", false), ("erg-near-fine", false), ("erg-feet", false), ("erg-star", false), ("erg-star-fine", false), ("pan", true), ("pan-near", false)] {
+                let path = format!("{data}/{name}.bin");
+                let all = std::fs::read(&path).expect("no such land");
+                let mut rest = &all[12..];
+                let (h, thin) = (rolling_dunes::pack::unpack(&mut rest), rolling_dunes::pack::unpack(&mut rest));
+                let (mut ground, thin) = (h.numbers(), thin.numbers());
+                let before = ground.clone();
+                bare::cover(&mut ground, &thin, 1024, round);
+                let most = before.iter().zip(&ground).map(|(a, b)| a - b).fold(0f32, f32::max);
+                let grid = Grid::new(1024, &ground, h.step);
+                let mut bytes = all[..12].to_vec();
+                pack(&grid, &mut bytes);
+                println!("{name}: {} KB, before {} KB; rock stood {most:.1} m out", bytes.len() / 1024, all.len() / 1024);
+                std::fs::write(&path, bytes).expect("cannot write");
+            }
         }
         "ripples" => {
             let grid = Grid::new(ripples::N, &ripples::ripples(), 1. / 100.);
@@ -249,7 +239,7 @@ fn main() {
             let erg = kept(&path, 1024, 8., true).unwrap_or_else(|| {
                 let mut land = finer(&giants, 1024, 8., [0., 0.], true);
                 // the giants grew on hard ground, which kept them apart. From here on there is sand everywhere
-                set(&mut land, [0., 0.], &erg_rocks(), DEEP);
+                set(&mut land, [0., 0.], &ERG, DEEP);
                 stir(&mut land, 14., 4.);
                 blow("erg", &mut land, None, 900, 6, |i| Wind {
                     to: sway(i, ERG_WIND, 30.),
@@ -267,7 +257,7 @@ fn main() {
             // and where people look closely the same goes on, finer and finer
             let part = |name: String, from: Around, at: [f32; 2], cell: f32| {
                 let path = format!("{out}/{name}.f32");
-                let mut land = window(from, at, cell, &erg_rocks(), ERG_WIND, cell > 1., &path);
+                let mut land = window(from, at, cell, &ERG, ERG_WIND, cell > 1., &path);
                 slips::lay(&mut land, true);
                 store(&format!("{data}/{name}.bin"), &land, at, 0.0015 + cell * 0.002);
                 land
@@ -297,7 +287,7 @@ fn main() {
             let ridges = kept(&path, 512, 4., true).unwrap_or_else(|| {
                 let sand = numbers(512, 4., DEEP, 14., 0.032, 21);
                 let mut land = Land { n: 512, cell: 4., sand, rock: vec![-DEEP; 512 * 512], round: true };
-                set(&mut land, [0., 0.], &pan_rocks(), DEEP);
+                set(&mut land, [0., 0.], &PAN, DEEP);
                 blow("ridges", &mut land, None, 300, 6, |i| Wind {
                     to: sway(i, PAN_WIND, 22.),
                     strength: 1.25,
@@ -311,7 +301,7 @@ fn main() {
             let path = format!("{out}/pan.f32");
             let pan = kept(&path, 1024, 2., true).unwrap_or_else(|| {
                 let mut land = finer(&ridges, 1024, 2., [0., 0.], true);
-                set(&mut land, [0., 0.], &pan_rocks(), DEEP);
+                set(&mut land, [0., 0.], &PAN, DEEP);
                 stir(&mut land, 20., 0.8);
                 blow("pan", &mut land, None, 160, 6, |i| Wind {
                     to: sway(i, PAN_WIND, 18.),
@@ -325,7 +315,7 @@ fn main() {
             });
             store(&format!("{data}/pan.bin"), &pan, [0., 0.], 0.005);
             let from = Around { land: &pan, corner: PAN_NEAR, around: None };
-            let near = window(from, PAN_NEAR, 0.5, &pan_rocks(), PAN_WIND, false, &format!("{out}/pan-near.f32"));
+            let near = window(from, PAN_NEAR, 0.5, &PAN, PAN_WIND, false, &format!("{out}/pan-near.f32"));
             store(&format!("{data}/pan-near.bin"), &near, PAN_NEAR, 0.002);
         }
         _ => panic!("erg or pan"),

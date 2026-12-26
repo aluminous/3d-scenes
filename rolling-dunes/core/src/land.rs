@@ -2,6 +2,7 @@
 //! other (`grow`), so they agree along their edges. Meters everywhere; z is up.
 
 use crate::pack::unpack;
+use crate::rocks::Raster;
 
 /// At most so many squares.
 pub const LEVELS: usize = 4;
@@ -13,14 +14,14 @@ pub struct Level {
     /// Where its first point lies.
     pub corner: [f32; 2],
     pub heights: Vec<f32>,
-    /// How deep the sand is, 0 to 1. 0 is bare ground or rock.
-    pub sand: Vec<f32>,
 }
 
 /// One landscape, or that part of it which one place sees.
 pub struct Land {
     /// The widest first. It goes round: what leaves it on one side comes in on the other.
     pub levels: Vec<Level>,
+    /// How high rocks that are near stand above it.
+    pub rocks: Vec<Raster>,
     /// The way the wind blows.
     pub wind: [f32; 2],
 }
@@ -46,7 +47,8 @@ impl Sweep {
     }
 }
 
-/// Reads one level as `grow` wrote it: its cell and corner, the heights, and the depth of the sand on a grid of half the size.
+/// Reads one level as `grow` wrote it: its cell and corner, and the heights. All of it is sand; rock stands by itself
+/// (`rocks.rs`).
 pub fn read(mut bytes: &[u8]) -> Level {
     let mut word = || {
         let (a, rest) = bytes.split_at(4);
@@ -55,23 +57,11 @@ pub fn read(mut bytes: &[u8]) -> Level {
     };
     let (cell, corner) = (word(), [word(), word()]);
     let heights = unpack(&mut bytes);
-    let thin = unpack(&mut bytes);
-    assert_eq!((heights.n, thin.n), (N, N / 2), "land of another size");
-    let half = thin.numbers();
-    let m = N / 2;
-    let sand: Vec<f32> = (0..N * N)
-        .map(|i| {
-            let (x, y) = (i % N, i / N);
-            let (x0, y0) = (x / 2, y / 2);
-            let (x1, y1) = ((x0 + x % 2).min(m - 1), (y0 + y % 2).min(m - 1));
-            (half[y0 * m + x0] + half[y0 * m + x1] + half[y1 * m + x0] + half[y1 * m + x1]) / 4.
-        })
-        .collect();
+    assert_eq!(heights.n, N, "land of another size");
     let mut heights = heights.numbers();
     // A sharp crest that runs askew over a wide grid becomes a row of steps, which show against the sky.
     // It has to be a little wider than the grid.
     if cell >= 2. {
-        let sharp = heights.clone();
         for step in [1, N, 1, N] {
             let next = |i: usize, by: usize| {
                 if step == 1 {
@@ -83,12 +73,8 @@ pub fn read(mut bytes: &[u8]) -> Level {
             heights =
                 (0..N * N).map(|i| 0.25 * (heights[next(i, 1)] + heights[next(i, N - 1)]) + 0.5 * heights[i]).collect();
         }
-        // rocks stay rough
-        for ((h, sharp), sand) in heights.iter_mut().zip(sharp).zip(&sand) {
-            *h = sharp + (*h - sharp) * (sand * 2.).min(1.);
-        }
     }
-    Level { cell, corner, heights, sand }
+    Level { cell, corner, heights }
 }
 
 impl Level {
@@ -180,6 +166,11 @@ impl Land {
             sum += left * self.levels[0].smooth(x, y);
         }
         sum
+    }
+
+    /// The height of what one stands on: rock, too.
+    pub fn floor(&self, x: f32, y: f32) -> f32 {
+        self.height(x, y) + self.rocks.iter().map(|r| r.smooth([x, y])).fold(0., f32::max)
     }
 
     /// Goes over the land away from the sun, or with the wind, and finds what stands in the way of a line that sinks by
@@ -356,7 +347,7 @@ mod tests {
     fn wall() -> Land {
         // a wall 10 m high across x = 200, 10 m thick
         let heights = (0..N * N).map(|i| if (200..210).contains(&(i % N)) { 10. } else { 0. }).collect();
-        Land { levels: vec![Level { cell: 1., corner: [0.; 2], heights, sand: vec![1.; N * N] }], wind: [1., 0.] }
+        Land { levels: vec![Level { cell: 1., corner: [0.; 2], heights }], rocks: vec![], wind: [1., 0.] }
     }
 
     #[test]
@@ -398,14 +389,9 @@ mod grown {
                 continue;
             }
             for level in &load(*land).levels {
-                // away from rocks, whose own slopes show through thin sand
-                let deep = |i: usize| {
-                    (0..25)
-                        .all(|k| level.sand[(i + (k % 5 * 2) + (k / 5 * 2) * N + N * N - 4 * N - 4) % (N * N)] > 0.95)
-                };
                 let slopes = level.slopes();
                 let mut steep: Vec<f32> = (0..N * N)
-                    .filter(|i| [i % N, i / N].iter().all(|k| (3..N - 3).contains(k)) && deep(*i))
+                    .filter(|i| [i % N, i / N].iter().all(|k| (3..N - 3).contains(k)))
                     .map(|i| slopes[i][0].hypot(slopes[i][1]).atan().to_degrees())
                     .collect();
                 let over = steep.iter().filter(|s| **s > 35.5).count() as f32 / steep.len() as f32;

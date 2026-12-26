@@ -118,7 +118,7 @@ impl Camera {
     }
 
     fn ground(&self, land: &Land, at: [f32; 2]) -> f32 {
-        land.height(self.middle[0] + at[0], self.middle[1] + at[1])
+        land.floor(self.middle[0] + at[0], self.middle[1] + at[1])
     }
 
     /// What one would see from where the fingers want us to be.

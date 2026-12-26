@@ -1,4 +1,4 @@
-// The ground: sand from the shape of a dune down to the single grain, and rock.
+// The ground: sand from the shape of a dune down to the single grain.
 @group(1) @binding(0) var streams_t: texture_2d<f32>;
 struct Out {
   @builtin(position) at: vec4f,
@@ -318,7 +318,6 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let mid = noise(p/37.).rg;
   let small = textureSampleGrad(noise_t, round_, p/5.3, dx/5.3, dy/5.3);
   let steep = length(s.slope);
-  let stone = 1. - smoothstep(0.25, 0.6, s.sand + 0.35*(mid.r - 0.5) + 0.5*(small.r - 0.5));
 
   // ripples
   var slope = s.slope;
@@ -347,7 +346,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   color *= 1. + new_.color;
   // tongues of sand that came down other slip faces
   let down = s.slope/max(steep, 0.001);
-  let face = smoothstep(0.50, 0.60, steep)*s.sand*(1. - new_.inside);
+  let face = smoothstep(0.50, 0.60, steep)*(1. - new_.inside);
   if face > 0. {
     let across = vec2f(dot(p, vec2f(-down.y, down.x)), dot(p, down));
     let t = noise(vec2f(across.x/7., across.y/90.)).rg - 0.5 + 0.35*(noise(vec2f(across.x/1.9, across.y/31.)).gr - 0.5);
@@ -355,29 +354,14 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
     color *= 1. + face*0.10*t.y;
   }
 
-  if stone > 0. {
-    let bed = at.z*0.42 + 1.6*noise(p/90.).r + 0.5*small.r;
-    let band = textureSampleLevel(noise_t, round_, vec2f(bed*0.11, 0.3), log2(max(wide*0.42*0.11*256., 1.))).r;
-    let rock_c = mix(vec3f(0.055, 0.042, 0.038), vec3f(0.17, 0.115, 0.085), sat(band*1.5 - 0.3))*(0.7 + 0.6*small.g);
-    color = mix(color, rock_c, stone);
-    // lumps of two sizes; the texture says how much of them a pixel still shows
-    let q = p/29. + 0.3;
-    let large = textureSampleGrad(noise_t, round_, q, dx/29., dy/29.).g;
-    let o = vec2f(0.012, 0.);
-    let lumps = vec2f(small.r - textureSampleGrad(noise_t, round_, p/5.3 + o, dx/5.3, dy/5.3).r,
-      small.r - textureSampleGrad(noise_t, round_, p/5.3 + o.yx, dx/5.3, dy/5.3).r)*9.;
-    let cliffs = vec2f(large - textureSampleGrad(noise_t, round_, q + o, dx/29., dy/29.).g,
-      large - textureSampleGrad(noise_t, round_, q + o.yx, dx/29., dy/29.).g)*11.;
-    slope += stone*(1.65*lumps + 2.*cliffs);
-    rough = mix(rough, 0.12, stone);
-  }
-
   let mark = marks(p);
   slope += mark.xy;
   color *= 1. + mark.z;
   // the light
   let n = normalize(vec3f(-slope, 1.));
-  let sun = lit(s.shade, 0., s.cell)*new_.sun;
+  let by_rock = beside(at, px);
+  let open = s.open*by_rock.y;
+  let sun = lit(s.shade, 0., s.cell)*new_.sun*by_rock.x;
   var ripple_shade = 1.;
   let near_ = (1. - smoothstep(0.10, 0.25, wide/f.ripples.x))*min(size, 1.); // no shadow takes more than all
   if near_ > 0.02 && sun > 0. && lamp.z > 0. {
@@ -417,7 +401,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let nh = max(dot(n, hv), 0.);
   let q = nh*nh*(a2 - 1.) + 1.;
   let fres = 0.04 + 0.96*pow(1. - sat(dot(hv, lamp)), 5.);
-  let mean = l.sun.rgb*shadow*fres*a2/(PI*q*q)*0.25*sat(m*3.)*(1. - stone*0.5);
+  let mean = l.sun.rgb*shadow*fres*a2/(PI*q*q)*0.25*sat(m*3.);
   let less = limit(mean, soft);
   var some = 1.;
   let many = GLITTER*a2*a2/(q*q);
@@ -433,7 +417,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
     if most > 0. { some += most*glitter(p, dx, dy, hu.xy, many, less*most); }
     if few > 0. { some += few*glitter(p, dx, dy, hu.xy, many*0.01, less*few); }
     some += 1. - most - few;
-    some = min(mix(1., some, 1. - stone), 200.);
+    some = min(some, 200.);
   }
   let shine = mean*some;
   c += shine;
@@ -444,11 +428,12 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let dome = max(l.sky[0].rgb + 0.667*(l.sky[1].rgb*n.x + l.sky[2].rgb*n.y + l.sky[3].rgb*n.z), vec3f(0.));
   let sheet = f.sand.rgb/PI*(l.sun.rgb*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
   // what we see of the sand around is lit where it faces the lamp
-  let bounce = sheet*((1. - s.open)*0.9 + 0.35*(1. - n.z));
-  c += color*(dome*s.open + bounce);
+  // but rock gives little back
+  let bounce = sheet*((1. - s.open)*0.9*by_rock.y + 0.25*(1. - by_rock.y) + 0.35*(1. - n.z));
+  c += color*(dome*open + bounce);
   if whole < 1. {
     let g = pile(v.way.xy, d, n, px, 1.);
-    let own = 1.2*grain_light(g, d, n, color, shadow, s.open, 1. - tiny, soft) + shine*tiny;
+    let own = 1.2*grain_light(g, d, n, color, shadow, open, 1. - tiny, soft) + shine*tiny;
     c = mix(own, c, whole);
   }
 

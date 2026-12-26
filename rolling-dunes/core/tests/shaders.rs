@@ -11,9 +11,10 @@ fn shaders_are_valid() {
         let before: &[&str] = match &*name {
             "air.wgsl" | "grain.wgsl" | "slice.wgsl" | "slides.wgsl" | "streamers.wgsl" => &[],
             "plume.wgsl" => &["slice.wgsl"],
-            // is in the next two
-            "running.wgsl" => continue,
-            "ground.wgsl" => &["grain.wgsl", "common.wgsl", "running.wgsl"],
+            // are in the next ones
+            "running.wgsl" | "beside.wgsl" => continue,
+            "ground.wgsl" => &["grain.wgsl", "common.wgsl", "running.wgsl", "beside.wgsl"],
+            "rock.wgsl" => &["grain.wgsl", "common.wgsl", "beside.wgsl"],
             "smoke.wgsl" => &["grain.wgsl", "common.wgsl", "slice.wgsl", "running.wgsl"],
             "common.wgsl" | "tile.wgsl" => &["grain.wgsl"],
             "hops.wgsl" => &["grain.wgsl", "common.wgsl", "final.wgsl"],

@@ -82,7 +82,7 @@ impl Lens {
     pub fn strike(&self, land: &Land, middle: [f32; 2], ray: V3, up: f32, reach: f32) -> Option<(V3, f32)> {
         let over = |far: f32| {
             let q = [0, 1, 2].map(|i| self.eye[i] + ray[i] * far);
-            q[2] - land.height(middle[0] + q[0], middle[1] + q[1])
+            q[2] - land.floor(middle[0] + q[0], middle[1] + q[1])
         };
         let (mut far, mut before) = (up * 0.5, 0.);
         while far < reach {

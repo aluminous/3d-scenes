@@ -6,6 +6,7 @@ use crate::ground::{self, Ground, View};
 use crate::land::{self, Land, Sweep, LEVELS, N};
 use crate::lens::{fit, mix, Lens, Stand, V3};
 use crate::marks::{self, Marks};
+use crate::outcrops::{self, Outcrops};
 use crate::places::{Place, Which, PLACES};
 use crate::plume::Plume;
 use crate::shadows::Shadows;
@@ -146,10 +147,11 @@ pub struct Scene {
     samplers: [Sampler; 2],
     /// The ripples, noise, single grains, and the face of the moon.
     patterns: [TextureView; 4],
-    /// The ground and the sky, with several samples a pixel and with one. Each is made when it is needed.
-    modules: [ShaderModule; 3],
-    land: [Option<[RenderPipeline; 2]>; 2],
+    /// The ground, the sky and rock, with several samples a pixel and with one. Each is made when it is needed.
+    modules: [ShaderModule; 4],
+    land: [Option<[RenderPipeline; 3]>; 2],
     up: Option<Upscale>,
+    outcrops: Outcrops,
     /// The triangles of a square of ground, how many corners they have, and where the squares lie.
     corners: Buffer,
     corner_count: u32,
@@ -296,7 +298,7 @@ pub(crate) fn load(which: Which) -> Land {
         Which::Pan => (&[include_bytes!("../data/pan.bin"), include_bytes!("../data/pan-near.bin")], 80.),
     };
     let to = f32::to_radians(to);
-    Land { levels: files.iter().map(|f| land::read(f)).collect(), wind: [to.cos(), to.sin()] }
+    Land { levels: files.iter().map(|f| land::read(f)).collect(), rocks: vec![], wind: [to.cos(), to.sin()] }
 }
 
 impl Scene {
@@ -329,8 +331,16 @@ impl Scene {
             })
         });
         let module = |name: &str, text: &str| gpu.module(name, &format!("{COMMON}{text}"));
-        let [ground, behind, upscale, smoke, blur, glare, last] = [
-            ("ground", concat!(include_str!("shaders/running.wgsl"), include_str!("shaders/ground.wgsl"))),
+        let [ground, rock, behind, upscale, smoke, blur, glare, last] = [
+            (
+                "ground",
+                concat!(
+                    include_str!("shaders/running.wgsl"),
+                    include_str!("shaders/beside.wgsl"),
+                    include_str!("shaders/ground.wgsl")
+                ),
+            ),
+            ("rock", concat!(include_str!("shaders/beside.wgsl"), include_str!("shaders/rock.wgsl"))),
             ("sky", include_str!("shaders/sky.wgsl")),
             ("upscale", include_str!("shaders/upscale.wgsl")),
             (
@@ -400,11 +410,13 @@ impl Scene {
         let corners = gpu.filled("corners", BufferUsages::INDEX, &corners);
         let squares = gpu.buffer("squares", BufferUsages::VERTEX, SQUARES * 16);
         let place = place.min(PLACES.len() - 1);
-        let here = Self::go(&gpu, &layout, &sky, &frame, &samplers, &patterns, place, PLACES[place], None);
+        let mut here = Self::go(&gpu, &layout, &sky, &frame, &samplers, &patterns, place, PLACES[place], None);
+        let mut outcrops = Outcrops::new(&gpu, &rock);
+        outcrops.enter(&gpu, PLACES[place].land, PLACES[place].at, &mut here.land);
         let mut land = [None, None];
         let mut up = None;
-        let modules = [ground, behind, upscale];
-        Self::prepare(&gpu, [&layout, &one], &modules, effort, &mut land, &mut up);
+        let modules = [ground, behind, upscale, rock];
+        Self::prepare(&gpu, [&layout, &one, &outcrops.layout], &modules, effort, &mut land, &mut up);
         let screen = Self::screen(&gpu, [&one, &two, &four], effort, up.as_ref(), size);
         let plume = Plume::new(&gpu, &two, &samplers);
         let streamers = Streamers::new(&gpu, &one, &patterns[1], &samplers[1]);
@@ -422,6 +434,7 @@ impl Scene {
             modules,
             land,
             up,
+            outcrops,
             corners,
             corner_count,
             squares,
@@ -447,10 +460,10 @@ impl Scene {
     /// Makes the pipelines that this effort needs and that are not there yet.
     fn prepare(
         gpu: &Gpu,
-        [layout, one]: [&BindGroupLayout; 2],
-        [ground, behind, upscale]: &[ShaderModule; 3],
+        [layout, one, beside]: [&BindGroupLayout; 3],
+        [ground, behind, upscale, rock]: &[ShaderModule; 4],
         effort: Effort,
-        land: &mut [Option<[RenderPipeline; 2]>; 2],
+        land: &mut [Option<[RenderPipeline; 3]>; 2],
         up: &mut Option<Upscale>,
     ) {
         let small = effort.upscale > 1.;
@@ -463,7 +476,7 @@ impl Scene {
                 module: ground,
                 vertex: "vs",
                 fragment: "fs",
-                layouts: &[layout, one],
+                layouts: &[layout, one, beside],
                 buffers: &[VertexBufferLayout {
                     array_stride: 16,
                     step_mode: VertexStepMode::Instance,
@@ -478,7 +491,8 @@ impl Scene {
             };
             let depth = Some((CompareFunction::GreaterEqual, false));
             let sky = Look { label: "sky", module: behind, layouts: &[layout], buffers: &[], depth, ..ground };
-            [gpu.pipeline(&ground), gpu.pipeline(&sky)]
+            let rock = Look { label: "rock", module: rock, buffers: &outcrops::LAYOUT, ..ground };
+            [gpu.pipeline(&ground), gpu.pipeline(&sky), gpu.pipeline(&rock)]
         });
     }
 
@@ -558,6 +572,16 @@ impl Scene {
         }
     }
 
+    /// How many pixels wide the land is drawn.
+    fn drawn_wide(&self) -> f32 {
+        self.screen.small.as_ref().map_or(self.screen.size[0], |s| s.size[0]) as f32
+    }
+
+    /// How many triangles of rock were drawn last.
+    pub fn rocks(&self) -> usize {
+        self.outcrops.triangles()
+    }
+
     pub fn size(&self) -> [u32; 2] {
         self.screen.size
     }
@@ -586,7 +610,7 @@ impl Scene {
         let upscale = if by.is_finite() { by.clamp(1., 3.) } else { 1. };
         if upscale != self.effort.upscale {
             self.effort.upscale = upscale;
-            let layouts = [&self.layout, &self.one];
+            let layouts = [&self.layout, &self.one, &self.outcrops.layout];
             Self::prepare(&self.gpu, layouts, &self.modules, self.effort, &mut self.land, &mut self.up);
             self.renew(self.screen.size);
         }
@@ -631,7 +655,7 @@ impl Scene {
     }
 
     fn enter(&mut self, place: usize, as_it_is: Place) {
-        let land = std::mem::replace(&mut self.here.land, Land { levels: vec![], wind: [1., 0.] });
+        let land = std::mem::replace(&mut self.here.land, Land { levels: vec![], rocks: vec![], wind: [1., 0.] });
         let old = (self.here.as_it_is.land, land);
         self.here = Self::go(
             &self.gpu,
@@ -644,6 +668,7 @@ impl Scene {
             as_it_is,
             Some(old),
         );
+        self.outcrops.enter(&self.gpu, as_it_is.land, as_it_is.at, &mut self.here.land);
         self.focus = None;
         self.forget();
     }
@@ -669,7 +694,7 @@ impl Scene {
         let (n, all) = (N as u32, LEVELS as u32);
         let heights = gpu.texture("heights", [n, n, all], TextureFormat::R32Float, usage, 1, 1);
         let slopes = gpu.texture("slopes", [n, n, all], TextureFormat::Rg16Float, usage, 9, 1);
-        let marks = gpu.texture("marks", [n / 2, n / 2, all], TextureFormat::Rg8Unorm, usage, 1, 1);
+        let marks = gpu.texture("marks", [n / 2, n / 2, all], TextureFormat::R8Unorm, usage, 1, 1);
         let shade = gpu.texture("shade", [n, n, all], TextureFormat::Rg16Float, usage, 1, 1);
         let still_t = gpu.texture("still air", [n / 2, n / 2, all], TextureFormat::Rg16Float, usage, 1, 1);
         let mut still: Vec<Sweep> = vec![];
@@ -682,12 +707,12 @@ impl Scene {
             let open = level.open();
             let m = N / 2;
             let marks_: Vec<u8> = (0..m * m)
-                .flat_map(|i| {
+                .map(|i| {
                     let (x, y) = (i % m, i / m);
                     let q = N / 4;
                     let o = |a: usize, b: usize| open[((y + b) / 2).min(q - 1) * q + ((x + a) / 2).min(q - 1)];
                     let open = (o(0, 0) + o(1, 0) + o(0, 1) + o(1, 1)) / 4.;
-                    [level.sand[y * 2 * N + x * 2], open].map(|v| (v.clamp(0., 1.) * 255.).round() as u8)
+                    (open.clamp(0., 1.) * 255.).round() as u8
                 })
                 .collect();
             gpu.fill(&marks, k as u32, &[&marks_]);
@@ -753,7 +778,7 @@ impl Scene {
 
     /// The eye of somebody who has gone aside from the viewpoint, where it is `first` high: as high, but not in the sand.
     fn eye(land: &Land, p: &Place, aside: [f32; 2], first: f32) -> V3 {
-        let ground = land.height(p.at[0] + aside[0], p.at[1] + aside[1]);
+        let ground = land.floor(p.at[0] + aside[0], p.at[1] + aside[1]);
         [aside[0], aside[1], first.max(ground + p.up * 0.7)]
     }
 
@@ -885,6 +910,9 @@ impl Scene {
         self.chosen.truncate(SQUARES);
         self.gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&self.chosen));
 
+        let (planes, pixel) = (lens.planes(), 2. * tx / self.drawn_wide());
+        self.outcrops.choose(&self.gpu, &mut self.here.land, eye, &planes, pixel, lamp);
+
         let here = &self.here;
         let land = &here.land;
         let mut levels = [[0.; 4]; LEVELS];
@@ -947,13 +975,18 @@ impl Scene {
         if let Some(slides) = &here.slides {
             slides.draw(gpu, &mut encoder, lamp);
         }
+        self.outcrops.shade(gpu, &mut encoder);
         let up = self.up.as_ref().zip(screen.small.as_ref());
         let side = &screen.sides[up.map_or(0, |(up, _)| up.side())];
-        if let Some([ground, behind]) = &self.land[usize::from(up.is_some())] {
+        if let Some([ground, behind, rock]) = &self.land[usize::from(up.is_some())] {
             let to = up.map_or(&side.light, |(_, small)| &small.light);
             let mut pass = gpu.draw(&mut encoder, "land", to, screen.many.as_ref(), Some(&screen.depth));
             pass.set_bind_group(0, &here.group, &[]);
             pass.set_bind_group(1, self.streamers.group(), &[]);
+            pass.set_bind_group(2, self.outcrops.group(), &[]);
+            // rocks first: they hide much of the ground
+            pass.set_pipeline(rock);
+            self.outcrops.draw(&mut pass);
             pass.set_pipeline(ground);
             pass.set_vertex_buffer(0, self.squares.slice(..));
             pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);

@@ -92,7 +92,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
             let v: Vec<f32> = v.split('/').map(|v| v.parse().expect("a number")).collect();
             let [x, y, up, to, pitch] = v[..] else { panic!("go=X/Y/UP/TO/PITCH") };
             let at = scene.at();
-            (Stand { at: [x, y], up, to, pitch }, scene.land().height(at[0] + x, at[1] + y) + up)
+            (Stand { at: [x, y], up, to, pitch }, scene.land().floor(at[0] + x, at[1] + y) + up)
         }),
         touch: shot.pair("touch", '/'),
     };

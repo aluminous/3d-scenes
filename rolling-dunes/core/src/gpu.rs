@@ -24,6 +24,9 @@ pub enum Kind {
     /// Layers of numbers that are read one by one, never blended.
     Exact,
     Sampler,
+    /// Layers of depths, and what compares them with another depth.
+    Depths,
+    Compare,
     /// Layers that a compute shader writes.
     Canvas,
 }
@@ -48,6 +51,12 @@ impl Kind {
                 multisampled: false,
             },
             Kind::Sampler => BindingType::Sampler(SamplerBindingType::Filtering),
+            Kind::Depths => BindingType::Texture {
+                sample_type: TextureSampleType::Depth,
+                view_dimension: D2Array,
+                multisampled: false,
+            },
+            Kind::Compare => BindingType::Sampler(SamplerBindingType::Comparison),
             Kind::Canvas => BindingType::StorageTexture {
                 access: StorageTextureAccess::WriteOnly,
                 format: LIGHT,
@@ -147,7 +156,7 @@ impl Gpu {
         self.device.create_bind_group(&BindGroupDescriptor { label: Some(label), layout, entries: &entries })
     }
 
-    fn pipeline_layout(&self, label: &str, layouts: &[&BindGroupLayout]) -> PipelineLayout {
+    pub fn pipeline_layout(&self, label: &str, layouts: &[&BindGroupLayout]) -> PipelineLayout {
         let bind_group_layouts: Vec<_> = layouts.iter().map(|l| Some(*l)).collect();
         let descriptor =
             PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &bind_group_layouts, immediate_size: 0 };

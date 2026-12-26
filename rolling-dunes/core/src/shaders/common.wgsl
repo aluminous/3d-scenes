@@ -134,7 +134,6 @@ fn flying(d: vec3f, sun: f32) -> vec3f {
 
 struct Spot {
   slope: vec2f,
-  sand: f32,   // how deep it lies, 0 to 1
   open: f32,   // how much of the sky is to be seen
   shade: vec2f, // how far above us all of the light passes; how far off is what keeps it away
   still: vec2f, // how far above us the wind passes, and less than 0 where it comes to the ground; how near the next edge is, 1 there
@@ -144,9 +143,7 @@ fn add(s: ptr<function, Spot>, p: vec2f, dx: vec2f, dy: vec2f, k: i32, w: f32) {
   let level = f.levels[k];
   let at = (p - level.xy)*level.z;
   (*s).slope += w*textureSampleGrad(slope_t, round_, at + 0.5/1024., k, dx*level.z, dy*level.z).xy;
-  let m = textureSampleLevel(mark_t, round_, at + 0.25/1024., k, 0.).xy;
-  (*s).sand += w*m.x;
-  (*s).open += w*m.y;
+  (*s).open += w*textureSampleLevel(mark_t, round_, at + 0.25/1024., k, 0.).x;
   let turned = ((u32(f.middle.z) >> u32(k)) & 1u) == 1u;
   (*s).shade += w*textureSampleLevel(shade_t, round_, select(at, at.yx, turned) + 0.5/1024., k, 0.).xy;
   (*s).still += w*textureSampleLevel(still_t, round_, at + 0.5/512., k, 0.).xy;
@@ -159,7 +156,7 @@ fn within(p: vec2f, k: i32) -> f32 { // 1 inside a square of the land, 0 at its 
   return select(0., smoothstep(0., 1., (edge - 0.01)/0.05), level.z > 0.);
 }
 fn spot(p: vec2f, dx: vec2f, dy: vec2f) -> Spot {
-  var s = Spot(vec2f(0.), 0., 0., vec2f(0.), vec2f(0.), 0.);
+  var s = Spot(vec2f(0.), 0., vec2f(0.), vec2f(0.), 0.);
   var left = 1.;
   for (var k = 3; k >= 1; k--) {
     let w = within(p, k)*left;
@@ -234,11 +231,11 @@ fn ripples(p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
   if w.second > 0. { r += w.second*textureSampleGrad(ripple_t, round_, w.at + PART*(w.first + 1.), gx, gy); }
   return vec4f(r.xy, r.w, max(r.z - r.x*r.x, 0.));
 }
-// How high they stand here: not on slip faces, not where the air is still, not on rock
+// How high they stand here: not on slip faces, not where the air is still
 fn ripple_size(s: Spot, p: vec2f) -> f32 {
   let steep = length(s.slope);
   let much = 0.55 + 0.9*noise(p/23. + 0.7).g;
-  return f.ripples.y*much*(1. - smoothstep(0.42, 0.56, steep))*smoothstep(0.5, 0.95, s.sand)*(1. - 0.8*smoothstep(0.02, 0.6, s.still.x));
+  return f.ripples.y*much*(1. - smoothstep(0.42, 0.56, steep))*(1. - 0.8*smoothstep(0.02, 0.6, s.still.x));
 }
 
 // ───── the picture ─────
