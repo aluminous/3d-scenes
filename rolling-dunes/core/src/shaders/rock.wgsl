@@ -36,9 +36,9 @@ fn piece(who: vec3f, to: vec3f, far: f32, k: u32) -> vec4f {
   return vec4f(0.5*lean + 2.*bowl*to, 0.35 + 0.65*r.x - dot(lean, to)*0.5 - bowl*far);
 }
 // Where rock breaks, one piece after the other comes off. Each leaves a face of its own: nearly flat, turned a little, not
-// as deep as the next one. `all_`: looks for the nearest among 27 cells, or among 8, which now and then misses it; `px`: what
-// a pixel covers
-fn chip(p: vec3f, k: u32, all_: bool, px: f32) -> Chip {
+// as deep as the next one. The nearest is looked for among 8 cells, which now and then misses it: one more broken edge.
+// `px`: what a pixel covers
+fn chip(p: vec3f, k: u32, px: f32) -> Chip {
   let i = floor(p);
   let t = p - i;
   let side = select(vec3f(-1.), vec3f(1.), t > vec3f(0.5));
@@ -48,10 +48,8 @@ fn chip(p: vec3f, k: u32, all_: bool, px: f32) -> Chip {
   var to2 = vec3f(1.);
   var who = vec3f(0.);
   var who2 = vec3f(0.);
-  let many = select(8u, 27u, all_);
-  for (var n = 0u; n < many; n++) {
-    let c = select(vec3f(f32(n & 1u), f32((n >> 1u) & 1u), f32(n >> 2u))*side,
-      vec3f(f32(n % 3u), f32((n/3u) % 3u), f32(n/9u)) - 1., all_);
+  for (var n = 0u; n < 8u; n++) {
+    let c = vec3f(f32(n & 1u), f32((n >> 1u) & 1u), f32(n >> 2u))*side;
     let d = c + 0.08 + 0.84*dice(vec3i(i + c), k) - t;
     let far = dot(d, d);
     let nearer = far < a;
@@ -85,8 +83,8 @@ const DEEP = 0.25;  // of the size of a chip
 fn gone(p: vec3f, up: vec3f, size: f32, own: u32, px: f32) -> f32 {
   let s = LARGE*min(size, 5.);
   if DEEP*s < px { return 0.; }
-  var sum = chip(laid(p, up, s) + shift(own, 1u), 1u, true, 0.).deep - 0.35;
-  if 0.36*DEEP*s > px { sum += 0.36*(chip(laid(p, up, s*0.36) + shift(own, 2u), 2u, true, 0.).deep - 0.35); }
+  var sum = chip(laid(p, up, s) + shift(own, 1u), 1u, 0.).deep - 0.35;
+  if 0.36*DEEP*s > px { sum += 0.36*(chip(laid(p, up, s*0.36) + shift(own, 2u), 2u, 0.).deep - 0.35); }
   return DEEP*s*sum;
 }
 
@@ -98,6 +96,13 @@ fn gone(p: vec3f, up: vec3f, size: f32, own: u32, px: f32) -> f32 {
   let up = normalize(up_.xyz);
   let size = up_.w*10.;
   let p0 = a*w.x + b*w.y + c*w.z;
+  // faces that look away are left out before anything is worked out for them. All three points have to agree on that, and it
+  // is said with some room to spare, as chips turn a face a little
+  let to_eye = f.eye.xyz - a;
+  let long = max(distance(a, b), distance(a, c));
+  if dot(to_eye, face.xyz) < -0.35*length(to_eye) - 0.5*long*0.35 {
+    return Out(vec4f(0., 0., -1., 1.), vec3f(0.), vec4f(0.), vec4f(0.), 0u, vec3f(0.));
+  }
   let p = p0 - 1.75*soft.xyz*gone(p0, up, size, own, 0.7*f.eye.w*length(p0 - f.eye.xyz));
   let way = p - f.eye.xyz;
   let high = p.z - height(p.xy);
@@ -149,7 +154,7 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
   for (var k = 1u; k <= 6u; k++) {
     let shown = 1. - smoothstep(0.07, 0.32, px/s);
     if shown <= 0. || s < 0.004 { break; }
-    let c = chip(laid(select(p, bent, k > 2u), up, s) + shift(v.own, k), k, k < 3u, px/s);
+    let c = chip(laid(select(p, bent, k > 2u), up, s) + shift(v.own, k), k, px/s);
     g += shown*much*unlaid(c.slope, up, s)*s;
     hollow += shown*(c.deep - 0.45)*0.5;
     // where one ends and the next begins there is a step, and dirt in its corner
@@ -192,7 +197,7 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
   color *= 1. - 0.45*crack;
   // sand lies wherever it finds hold
   let level = n.z + 0.35*(grain - 0.5);
-  let lies = smoothstep(0.80, 0.97, level)*smoothstep(0.35, -0.10, v.light.y*0. + v.light.x - 0.75 - 0.6*hollow)*0.85;
+  let lies = smoothstep(0.80, 0.97, level)*(1. - smoothstep(-0.10, 0.35, v.light.x - 0.75 - 0.6*hollow))*0.85;
   let drift = 1. - smoothstep(0.02, 0.22, v.light.z - 0.22*(tone + hollow + 0.4) - 0.10*n.z);
   let sandy = max(lies, drift);
   color = mix(color, f.sand.rgb*(0.92 + 0.16*grain), sandy);

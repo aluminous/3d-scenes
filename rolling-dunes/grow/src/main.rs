@@ -189,7 +189,16 @@ fn main() {
             std::fs::write(format!("{data}/dust.bin"), all).expect("cannot write");
         }
         "once" => {
-            for (name, round) in [("erg", true), ("erg-near", false), ("erg-near-fine", false), ("erg-feet", false), ("erg-star", false), ("erg-star-fine", false), ("pan", true), ("pan-near", false)] {
+            for (name, round) in [
+                ("erg", true),
+                ("erg-near", false),
+                ("erg-near-fine", false),
+                ("erg-feet", false),
+                ("erg-star", false),
+                ("erg-star-fine", false),
+                ("pan", true),
+                ("pan-near", false),
+            ] {
                 let path = format!("{data}/{name}.bin");
                 let all = std::fs::read(&path).expect("no such land");
                 let mut rest = &all[12..];
@@ -201,7 +210,11 @@ fn main() {
                 let grid = Grid::new(1024, &ground, h.step);
                 let mut bytes = all[..12].to_vec();
                 pack(&grid, &mut bytes);
-                println!("{name}: {} KB, before {} KB; rock stood {most:.1} m out", bytes.len() / 1024, all.len() / 1024);
+                println!(
+                    "{name}: {} KB, before {} KB; rock stood {most:.1} m out",
+                    bytes.len() / 1024,
+                    all.len() / 1024
+                );
                 std::fs::write(&path, bytes).expect("cannot write");
             }
         }

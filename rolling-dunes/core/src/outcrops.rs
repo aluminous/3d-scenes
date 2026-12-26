@@ -22,7 +22,7 @@ const FREE: usize = 128;
 /// Triangles can be cut into so many along each side.
 const CUTS: [usize; 7] = [1, 2, 3, 4, 6, 8, 12];
 /// A side of a triangle takes about so many pixels.
-const PIXELS: f32 = 18.;
+const PIXELS: f32 = 26.;
 
 struct Form {
     kind: usize,
@@ -56,6 +56,7 @@ struct Beside {
 struct Draw {
     rock: usize,
     cuts: usize,
+    far: f32,
     triangles: Range<u32>,
 }
 
@@ -145,7 +146,8 @@ impl Outcrops {
             cuts.push((first..order.len() as u32, base));
         }
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
-        let dark = gpu.texture("shade of rocks", [POINTS, POINTS, DARK as u32], TextureFormat::Depth16Unorm, usage, 1, 1);
+        let dark =
+            gpu.texture("shade of rocks", [POINTS, POINTS, DARK as u32], TextureFormat::Depth16Unorm, usage, 1, 1);
         let usage = TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING;
         let n = FREE as u32;
         let free = gpu.texture("sky beside rocks", [n, n, DARK as u32], TextureFormat::R8Unorm, usage, 1, 1);
@@ -159,7 +161,12 @@ impl Outcrops {
         let group = gpu.bind(
             "beside rocks",
             &layout,
-            &[beside.as_entire_binding(), seen(&layers(&dark)), BindingResource::Sampler(&compare), seen(&layers(&free))],
+            &[
+                beside.as_entire_binding(),
+                seen(&layers(&dark)),
+                BindingResource::Sampler(&compare),
+                seen(&layers(&free)),
+            ],
         );
         let one = |base_array_layer| {
             dark.create_view(&TextureViewDescriptor {
@@ -304,28 +311,34 @@ impl Outcrops {
             if !planes.iter().all(seen) {
                 continue;
             }
+            let start = self.draws.len();
             for p in &form.parts {
                 let to = [0, 1, 2].map(|k| p.middle[k] - eye[k]);
                 // chips can stand out a little
-                if !planes.iter().all(|n| dot(*n, to) > -p.radius * 1.1) {
+                let more = 0.1 * p.largest;
+                let seen = |n: &V3| (0..3).map(|k| n[k] * to[k] + n[k].abs() * (p.half[k] + more)).sum::<f32>() > 0.;
+                if !planes.iter().all(seen) {
                     continue;
                 }
-                let far = (dot(to, to).sqrt() - p.radius).max(p.largest * 0.5).max(0.1);
+                let out = [0, 1, 2].map(|k| (to[k].abs() - p.half[k]).max(0.));
+                let far = dot(out, out).sqrt().max(0.3);
                 // stones smaller than a pixel only flicker
-                let wants = p.largest * 1.1 / (far * pixel);
-                if wants < 0.6 {
+                if p.largest * 1.1 < 0.6 * far * pixel {
                     continue;
                 }
-                let wants = wants / PIXELS;
+                let wants = p.side / (far * pixel * PIXELS);
                 let cuts = CUTS.iter().position(|n| *n as f32 >= wants).unwrap_or(CUTS.len() - 1);
                 match self.draws.last_mut() {
                     // a few that nobody sees cost less than another call
                     Some(d) if d.rock == *i && d.cuts == cuts && p.first < d.triangles.end + 60 => {
                         d.triangles.end = p.first + p.count;
+                        d.far = d.far.min(far);
                     }
-                    _ => self.draws.push(Draw { rock: *i, cuts, triangles: p.first..p.first + p.count }),
+                    _ => self.draws.push(Draw { rock: *i, cuts, far, triangles: p.first..p.first + p.count }),
                 }
             }
+            // what stands in front hides the rest, if it comes first
+            self.draws[start..].sort_by(|a, b| a.far.total_cmp(&b.far));
         }
 
         // ───── whose shadows ─────
@@ -443,7 +456,11 @@ mod tests {
                 }
                 let each = t.elapsed().as_secs_f32() * 1000. / list.len() as f32;
                 let n = list.len();
-                println!("{finest:4.1} m: {:6} triangles, at most {most:6}; {:5} blocks; {each:.0} ms", all / n, parts / n);
+                println!(
+                    "{finest:4.1} m: {:6} triangles, at most {most:6}; {:5} blocks; {each:.0} ms",
+                    all / n,
+                    parts / n
+                );
             }
         }
     }

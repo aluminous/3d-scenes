@@ -132,15 +132,23 @@ fn bytes(v: V3, w: f32) -> [i8; 4] {
     [v[0], v[1], v[2], w].map(|c| (c.clamp(-1., 1.) * 127.).round() as i8)
 }
 
-/// One block, or later some neighbors of about the same size: their triangles, a ball round them, and the radius of the
-/// largest of them.
+/// The longest side of a triangle.
+fn side(t: &[Corner]) -> f32 {
+    let far = |a: &Corner, b: &Corner| (0..3).map(|k| (a.at[k] - b.at[k]).powi(2)).sum::<f32>().sqrt();
+    far(&t[0], &t[1]).max(far(&t[1], &t[2])).max(far(&t[2], &t[0]))
+}
+
+/// One block, or later some neighbors of about the same size: their triangles, and the box round them.
 #[derive(Clone, Copy, Debug)]
 pub struct Part {
     pub first: u32,
     pub count: u32,
     pub middle: V3,
-    pub radius: f32,
+    pub half: V3,
+    /// How far the largest of them reaches from its middle.
     pub largest: f32,
+    /// The longest side of a triangle.
+    pub side: f32,
 }
 
 /// Rock in one of its forms: whole blocks, or only the largest for an eye far away.
@@ -191,9 +199,7 @@ impl Raster {
     }
     /// The cells that a box covers: first and last column, first and last row.
     fn cells(&self, from: [f32; 2], to: [f32; 2]) -> [usize; 4] {
-        let k = |v: f32, k: usize| {
-            (((v - self.from[k]) / self.cell).floor().max(0.) as usize).min(self.n[k] - 1)
-        };
+        let k = |v: f32, k: usize| (((v - self.from[k]) / self.cell).floor().max(0.) as usize).min(self.n[k] - 1);
         [k(from[0], 0), k(to[0], 0), k(from[1], 1), k(to[1], 1)]
     }
     /// Is there any such number in a box?
@@ -325,9 +331,10 @@ impl Hull {
             let off = d - dot(middle, *n);
             let from = [0, 1, 2].map(|k| middle[k] + n[k] * off);
             face.clear();
-            face.extend([[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]].map(|[a, b]: [f32; 2]| {
-                [0, 1, 2].map(|k| from[k] + (side[k] * a + other[k] * b) * size * 4.)
-            }));
+            face.extend(
+                [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]]
+                    .map(|[a, b]: [f32; 2]| [0, 1, 2].map(|k| from[k] + (side[k] * a + other[k] * b) * size * 4.)),
+            );
             for (j, (m, e)) in self.planes.iter().enumerate() {
                 if i == j {
                     continue;
@@ -396,7 +403,16 @@ struct Heap {
 
 impl Heap {
     /// Adds a block. `faces`: with the way each looks, how old it is, and whether it is to be seen at all.
-    fn add(&mut self, hull: &Hull, faces: &[(usize, Vec<V3>)], age: &[f32], loose: &[f32], lie: &dyn Fn(V3) -> V3, up: V3, own: u32) {
+    fn add(
+        &mut self,
+        hull: &Hull,
+        faces: &[(usize, Vec<V3>)],
+        age: &[f32],
+        loose: &[f32],
+        lie: &dyn Fn(V3) -> V3,
+        up: V3,
+        own: u32,
+    ) {
         let first = self.corners.len() as u32 / 3;
         let mut ends = [[f32::MAX; 3], [f32::MIN; 3]];
         for (_, face) in faces {
@@ -458,14 +474,15 @@ impl Heap {
         }
         let count = self.corners.len() as u32 / 3 - first;
         if count > 0 {
-            self.parts.push(Part { first, count, middle, radius, largest: radius });
+            let half = [0, 1, 2].map(|k| (ends[1][k] - ends[0][k]) / 2.);
+            self.parts.push(Part { first, count, middle, half, largest: radius, side: 0. });
         }
     }
 
     /// Those of about the same size that are close to each other come one after the other, and count as one.
     fn sorted(&self) -> (Vec<Corner>, Vec<Part>) {
         let key = |p: &Part| {
-            let class = p.radius.max(0.05).log2().floor() as i32;
+            let class = p.largest.max(0.05).log2().floor() as i32;
             let tile = 14. * (class as f32).exp2();
             let [i, j] = [0, 1].map(|k| (p.middle[k] / tile).floor() as i32);
             (class, j, if j % 2 == 0 { i } else { -i })
@@ -474,23 +491,24 @@ impl Heap {
         order.sort_by_cached_key(|p| key(p));
         let (mut corners, mut parts) = (Vec::with_capacity(self.corners.len()), vec![]);
         for some in order.chunk_by(|a, b| key(a) == key(b)).flat_map(|c| c.chunks(24)) {
-            let first = corners.len() as u32 / 3;
-            for p in some {
-                corners.extend(&self.corners[p.first as usize * 3..(p.first + p.count) as usize * 3]);
-            }
+            // the largest triangles come first, as only they need many cuts
+            let mut all: Vec<&[Corner]> = (some.iter())
+                .flat_map(|p| self.corners[p.first as usize * 3..(p.first + p.count) as usize * 3].chunks(3))
+                .collect();
+            all.sort_by(|a, b| side(b).total_cmp(&side(a)));
             let end = |sign: f32| {
-                [0, 1, 2].map(|k| some.iter().map(|p| p.middle[k] * sign + p.radius).fold(f32::MIN, f32::max) * sign)
+                [0, 1, 2].map(|k| some.iter().map(|p| p.middle[k] * sign + p.half[k]).fold(f32::MIN, f32::max) * sign)
             };
             let (from, to) = (end(-1.), end(1.));
             let middle = [0, 1, 2].map(|k| (from[k] + to[k]) / 2.);
-            let far = |p: &&Part| p.radius + (0..3).map(|k| (p.middle[k] - middle[k]).powi(2)).sum::<f32>().sqrt();
-            parts.push(Part {
-                first,
-                count: corners.len() as u32 / 3 - first,
-                middle,
-                radius: some.iter().map(far).fold(0., f32::max),
-                largest: some.iter().map(|p| p.radius).fold(0., f32::max),
-            });
+            let largest = some.iter().map(|p| p.largest).fold(0., f32::max);
+            let half = [0, 1, 2].map(|k| (to[k] - from[k]) / 2.);
+            let class = |t: &[Corner]| (side(&all[0]) / side(t).max(1e-3)).log2().floor().min(2.) as i32;
+            for some in all.chunk_by(|a, b| class(a) == class(b)) {
+                let first = corners.len() as u32 / 3;
+                corners.extend(some.iter().copied().flatten());
+                parts.push(Part { first, count: some.len() as u32, middle, half, largest, side: side(some[0]) });
+            }
         }
         (corners, parts)
     }
@@ -544,7 +562,15 @@ fn cut(p: &Poly, joints: &[[f32; 2]; 2], dice: &mut Dice) -> [Poly; 2] {
 /// Breaks the rock. `seed`: another one makes another rock on the same spot. `at`: where it is, if not where the list says,
 /// as the land goes round. `finest`: no block is smaller, in meters; 0 for all there are.
 /// `middle`: where the middle of everything lies on the land.
-pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32, middle: [f32; 2], land: &Land) -> Body {
+pub fn body(
+    all: &[Outcrop],
+    number: usize,
+    seed: u32,
+    at: [f32; 2],
+    finest: f32,
+    middle: [f32; 2],
+    land: &Land,
+) -> Body {
     let o = &all[number];
     let mut dice = Dice(stir(number as i32, seed as i32, 7) | 1);
     for _ in 0..4 {
@@ -600,10 +626,13 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
         let [u, v] = o.place(number, q[0], q[1]);
         let out = u.hypot(v);
         // some have lost their upper half, most of all along the edge
-        let part = if dice.roll() < 0.12 + 0.35 * out * out { dice.between(0.45, 0.85) } else { dice.between(0.88, 1.04) };
+        let part =
+            if dice.roll() < 0.12 + 0.35 * out * out { dice.between(0.45, 0.85) } else { dice.between(0.88, 1.04) };
         // and along some joints water once cut a gap
         let gaps: Vec<f32> =
-            p.0.iter().map(|_| if dice.roll() < 0.24 { dice.between(0.8, 3.2) * (b / 34.).min(1.6) } else { 0. }).collect();
+            p.0.iter()
+                .map(|_| if dice.roll() < 0.24 { dice.between(0.8, 3.2) * (b / 34.).min(1.6) } else { 0. })
+                .collect();
         let gully = dice.between(0.25, 0.8);
         let [from, to] = p.ends();
         let [i0, i1, j0, j1] = high.cells(from, to);
@@ -683,7 +712,8 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
         let hidden = bed.to + 1.6 * thick.max(finest);
         let mut there: Vec<bool> = inner.v.iter().map(|h| *h > hidden).collect();
         let own_size = (t * 0.4 + thick * 0.9 * bed.massive).max(finest);
-        let crumbled = |m: [f32; 2]| ((noise(m[0] / (b * 0.45), m[1] / (b * 0.45), k + 5 + bed.pack) - 0.5) * 2.2).exp();
+        let crumbled =
+            |m: [f32; 2]| ((noise(m[0] / (b * 0.45), m[1] / (b * 0.45), k + 5 + bed.pack) - 0.5) * 2.2).exp();
         // the same joints as in the other layers of its pack, but in some of them a joint ends early
         let mut open: Vec<(Poly, u32)> =
             done.iter().enumerate().map(|(k, p)| (p.clone(), stir(k as i32, bed.pack as i32, seed + 77))).collect();
@@ -702,7 +732,9 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
             let small = (own_size * (1.7 * own.odd() + 0.5 * dice.odd()).exp() * crumbled(p.middle())).max(least);
             if wide[0].max(wide[1]) > small * 1.35 {
                 let two = cut(&p, &joints, &mut own);
-                open.extend(two.into_iter().zip([1, 2]).filter(|p| p.0 .0.len() > 2).map(|(p, k)| (p, stir(id as i32, k, 3))));
+                open.extend(
+                    two.into_iter().zip([1, 2]).filter(|p| p.0 .0.len() > 2).map(|(p, k)| (p, stir(id as i32, k, 3))),
+                );
                 continue;
             }
             let m = p.middle();
@@ -768,9 +800,8 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
         }
         let wide = joints.map(|w| b.poly.long(w)).map(|l| l[1] - l[0]);
         let size = wide[0].max(wide[1]).max(t);
-        let full = |n: usize, p: [f32; 2]| {
-            taken.get(n).is_some_and(|there: &Vec<bool>| high.on(p).is_some_and(|i| there[i]))
-        };
+        let full =
+            |n: usize, p: [f32; 2]| taken.get(n).is_some_and(|there: &Vec<bool>| high.on(p).is_some_and(|i| there[i]));
         let mut planes: Vec<(V3, f32)> = vec![];
         // how old each face is, less than 0: nobody can see it
         let mut age: Vec<f32> = vec![];
@@ -818,7 +849,13 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
         // the joints to neighbors are seen only through cracks. From far away nobody sees them
         let ends: Vec<V3> = b.poly.0.iter().flat_map(|p| [[p[0], p[1], bed.from], [p[0], p[1], bed.to]]).collect();
         // edges and corners break off first: weather gets at them from two or three sides
-        let cuts = if finest > 5. { 1 } else if finest > 0. { 2 } else { 5 + (dice.roll() * 7.) as usize };
+        let cuts = if finest > 5. {
+            1
+        } else if finest > 0. {
+            2
+        } else {
+            5 + (dice.roll() * 7.) as usize
+        };
         for k in 0..cuts {
             let mut sum = [0f32; 3];
             for _ in 0..2 + k % 2 {
@@ -839,7 +876,8 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
         let faces = hull.faces(mid, size);
         // one that nothing holds has settled, and leans
         let held = loose.iter().take(count).filter(|v| **v == 0.).count();
-        let much = if roof { 0.015 } else { [0.34, 0.20, 0.07][held.min(2)] } * if size > 3. * thick { 0.4 } else { 1. };
+        let much =
+            if roof { 0.015 } else { [0.34, 0.20, 0.07][held.min(2)] } * if size > 3. * thick { 0.4 } else { 1. };
         let lean = [dice.odd() * much, dice.odd() * much, dice.odd() * much * 1.3];
         let sunk = size * 0.35 * lean[0].hypot(lean[1]);
         let set = |p: V3| {
@@ -893,14 +931,7 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
 
 /// Blocks that fell broke when they came down: a few large ones close by, ever more small ones, some of them far out.
 #[allow(clippy::too_many_arguments)]
-fn stones(
-    heap: &mut Heap,
-    fallen: &[f32],
-    finest: f32,
-    thick: f32,
-    dice: &mut Dice,
-    ground: impl Fn(f32, f32) -> f32,
-) {
+fn stones(heap: &mut Heap, fallen: &[f32], finest: f32, thick: f32, dice: &mut Dice, ground: impl Fn(f32, f32) -> f32) {
     // how far each point is from the rock, in cells, and where the nearest of it is
     let t = &heap.tops;
     let [w, h] = t.n;
@@ -950,7 +981,8 @@ fn stones(
         }
         // from some point at the foot outward: the larger, the farther it can roll, but most stay close
         let e = edge[((dice.roll() * edge.len() as f32) as usize).min(edge.len() - 1)];
-        let far = -(1. - dice.roll() * 0.999).ln() * (2.2 + 2.5 * size.min(2.)) * if dice.roll() < 0.12 { 3.5 } else { 1. };
+        let far =
+            -(1. - dice.roll() * 0.999).ln() * (2.2 + 2.5 * size.min(2.)) * if dice.roll() < 0.12 { 3.5 } else { 1. };
         let turn = dice.roll() * std::f32::consts::TAU;
         let mut p = tops.point(e);
         p = [p[0] + (dice.roll() - 0.5) * cell, p[1] + (dice.roll() - 0.5) * cell];
@@ -993,8 +1025,7 @@ fn stone(heap: &mut Heap, at: V3, size: f32, on_rock: bool, dice: &mut Dice) {
         let n = unit([0, 1, 2].map(|i| n[i] + dice.odd() * if k < 4 { 0.42 } else { 0.16 }));
         planes.push((n, half[k / 2] * dice.between(0.8, 1.)));
     }
-    let ends: Vec<V3> =
-        (0..8).map(|k| [0, 1, 2].map(|i| if k >> i & 1 == 0 { -half[i] } else { half[i] })).collect();
+    let ends: Vec<V3> = (0..8).map(|k| [0, 1, 2].map(|i| if k >> i & 1 == 0 { -half[i] } else { half[i] })).collect();
     for _ in 0..if size > 0.5 { 5 } else { 2 } {
         let n = unit([0, 1, 2].map(|i| (dice.roll() * 2. - 1.) / half[i].sqrt()));
         planes.push((n, Hull::reach(&ends, n) * dice.between(0.62, 0.92)));
