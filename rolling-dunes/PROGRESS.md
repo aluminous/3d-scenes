@@ -1,32 +1,53 @@
 # Rolling dunes: where it stands
 
-Everything in `PLAN.md` is built: the land, the light, sand at every distance, blown sand, all eight places, night, the wallpaper calls and the web page, where one can fly about with a finger or two. **The page has run on one Android phone,** in the browser: there "Grains", the slowest place, holds 60 frames a second at 822 × 1676. That is 58 % of the pixels its screen has there. The wallpaper runs in an Android 14 emulator, but has never been on a phone. Everything under "Checked" comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chromium), so it says nothing about speed, warmth or battery.
+Everything in `PLAN.md` is built: the land, the light, sand at every distance, blowing dust, sliding sand, all eight places, night, the wallpaper and the web page. On the page, and on the scene's page in the app, one can fly about with a finger or two.
 
-**Next:** does that phone also manage all the pixels it has? The page tries by itself now, and writes under "Controls" how far it got. And how fast is the wallpaper there? The app has a benchmark.
+The last round came from trying it on a phone: dunes of many sizes, air and slides that are simulated, gusts, a moon that looks like one, fingers in the app, and GSR 2 as an option.
+
+## On a phone
+
+One phone has run it: Adreno 830, Android 17. **That was before the last round**, so without the simulated dust and slides, on smaller land. On a software driver those two take about an eighth of a frame at "Slip face".
+
+- The app's benchmark, in milliseconds a frame, as fast as it can. 33 are enough for 30 frames a second, 17 for 60:
+
+  | | Low, 411 × 960 | Medium, 617 × 1440 | High, 905 × 2112 | Processor | Ready in |
+  |---|---|---|---|---|---|
+  | Slip face | 4.0 | 7.6 | 11.0 | 0.7 to 1.4 | 1.3 s |
+  | Grains | 10.4 | 16.8 | 26.5 | 0.7 to 1.4 | 0.8 s |
+
+  The second turn took 12 % and 8 % longer than the first, as phones do when they get warm.
+- The page in the browser: "Grains", the slowest place, holds 60 frames a second at 822 × 1676. That is 58 % of the pixels its screen has there.
+
+**Next, on that phone:** the benchmark again at "Slip face", and once with "Upscaling" as what it compares. Battery and warmth over a day are not known either.
 
 ## Checked
 
+All of this comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chromium and in the emulator), so it says nothing about speed, warmth or battery.
+
 | What | Result |
 |---|---|
-| Sand neither made nor lost while the dunes grow | 1.0000 of it kept in both sand seas. The finer squares have open edges and keep 0.9993 to 1.0016 |
-| No sand steeper than it can lie (`cargo test`) | At most 0.2 % of any square lies steeper than 35.5°, away from rocks |
-| Never black | No black pixel at 8 places and 16 hours each, in 480 small pictures through a day with jumps of the clock (`check days`), and in full wind at 540 × 1200, also 6 cm above the sand. Mean brightness never under 53 of 255 |
-| The page in Chromium | All shaders load. One finger, two fingers, pinch, mouse, wheel and keys do what they should, and the clock goes to midnight. If the graphics device is taken away, the page asks for another one and goes on. If something breaks, it says so and offers to start again |
+| Sand neither made nor lost while the dunes grow | 1.0000 of it kept in both sand seas. The finer squares have open edges and keep 0.9993 to 1.0011 |
+| No sand steeper than it can lie (`cargo test`) | At most 0.5 % of any square lies steeper than 35.5°, away from rocks |
+| Sand that slides (`check slides`) | In 12 seconds of full wind 1.4 m³ come to a stretch of 1100 m², no heap gets higher than half a meter and no hole deeper than 20 cm, and nothing runs faster than 1 m/s. The dust off the edge fills the sky on both sides of whoever stands behind it |
+| Never black | No black pixel at 8 places through a day with jumps of the clock (`check days`). Mean brightness never under 43 of 255 |
+| The page in Chromium | All eight places load and draw, three of them also with GSR 2, and the browser has nothing to say about them. One finger, two fingers, pinch, mouse, wheel and keys do what they should, and the clock goes to midnight. If the graphics device is taken away, the page asks for another one and goes on. If something breaks, it says so and offers to start again |
+| GSR 2 against a picture drawn in full, 824 × 1700 | At rest, after 15 frames, 1 to 2.4 of 255 off (root mean square), and 6 at "Grains", where hardly two pictures are alike. While the view moves 0.7 to 3.3; then edges show small steps at twice the size. The first picture is right at once (`check odd`) |
 | How sharp the page draws | With pretended screens and speeds it finds the right size: all the pixels of the screen for a quick phone after 10 seconds, fewer for a slow one, and it takes them back at a place that is too heavy |
-| The wallpaper calls (`check odd`) | 16 odd inputs and 6 odd sizes one after another, no complaint from the driver |
-| The library for the wallpaper app, built for a computer | Draws through `wallpaper-app/tools/pictures.py`, at dusk and at midnight. A frame takes 0.3 ms of processor time, and about 3 in the first 20 frames at a place |
-| The wallpaper in an Android 14 emulator, as an app with this scene alone (a copy of `wallpaper-app/android/build.py` with one folder and a name of its own, `app.scenes.dunes`) | Works, in one go and without a crash: the picker, the scene's page and its settings, Android's preview and its gear, home and lock screen, sleeping and waking, tilting, turning the screen, leaving twice while it loads, the speed display, and the first turn of the benchmark. Seen: "The great dune", "Sun over the erg" and "Grains". Behind another app and with the screen off it takes no processor time |
-| The same app built for phones (`arm64-v8a`), 7 MB | Signed, aligned for pages of 16 KB, and it needs only Android's own libraries. Not run yet |
-| Flicker, by turning the view by a quarter of a pixel at a time | From afar next to none: at most 0.011 % of the pixels blink, at five places. At "Grains" 0.35 %, at 6 and 12 cm above the sand 0.05 to 0.1 %. With round grains and flashes at random it was 2.9 % and 4 to 10 %. At 60 cm, where there were no glints before, 0.36 % |
+| The wallpaper calls (`check odd`) | 29 inputs, most of them odd, at 6 odd sizes, with and without GSR 2: no complaint from the driver. Fingers move the view even if they come and go between two frames, and two taps bring it back |
+| The library for the wallpaper app, built for a computer | Draws through `wallpaper-app/tools/pictures.py`. A frame takes 0.9 ms of processor time, 1.5 at "Slip face" and 1.8 at "Grains", and about 3 in the first 20 frames at a place |
+| The wallpaper in an Android 14 emulator, as an app with this scene alone (a copy of `wallpaper-app/android/build.py` with one folder and a name of its own, `app.scenes.dunes`) | Works without a crash: the picker, the scene's page, one finger that turns the view, two that pull it along and spread, two taps that bring it back, GSR 2 switched on while it plays, the whole benchmark with "Upscaling", Android's preview and the home screen. Seen: "Slip face". Before the last round also Android's gear, the lock screen, sleeping and waking, tilting, turning the screen, and leaving twice while it loads; behind another app and with the screen off it took no processor time |
+| Flicker, by turning the view by a quarter of a pixel at a time | At "The great dune", "Crescent ridges", "Along the crest", "Ripple field" and "Slip face" at most 0.02 % of the pixels blink. At "Grains" 0.3 % |
 | The ground while one moves over it | No visible jump when a square is exchanged for a finer one, on three paths compared step by step |
-| New shadows when the sun moves, in Chromium | 7 to 17 ms of processor time a frame while the day passes, 15 to 30 while the hour is dragged. Before, it took 18 to 27 and 45 to 87 |
+| New shadows when the sun moves, in Chromium, before the last round | 7 to 17 ms of processor time a frame while the day passes, 15 to 30 while the hour is dragged |
 
-On llvmpipe, 540 × 1200, "The great dune" takes about 0.32 s a frame and "Grains" 0.9 s, most of it for the ground. At 824 × 1700 "Grains" takes 1.4 s, where it took 1.7 with round grains, and the ripple field 0.7 instead of 1.0.
+On llvmpipe, 540 × 1200, "The great dune" takes about 0.4 s a frame and "Grains" 1.1 s, most of it for the ground. At 1080 × 2340 GSR 2 brings "Slip face" from 0.89 to 0.37 s, with the land drawn at two thirds of the width and height.
 
 ## Known flaws
 
-- The edge of a shadow that falls on a far slope has small steps.
-- Grains that lie on the ground never move by themselves. Only what flies does.
+- Grains that lie on the ground never move by themselves. Only what flies does, and what slides.
+- Sand slides at "Slip face" only. Other slip faces show traces of old slides, which are drawn and stay as they are.
+- How thick and how fast slides are is set by eye. The papers on them that would have numbers could not be read.
+- With GSR 2 edges show small steps while the view moves fast.
 - The sky has not been compared in numbers with `study/sky.py`, only by eye with the photos.
 - In the emulator the screen is black between the loading color and the first picture. There the first picture takes seconds, and it seems to be shown before it is drawn. A phone should wait for it: worth watching.
 
@@ -34,10 +55,18 @@ On llvmpipe, 540 × 1200, "The great dune" takes about 0.32 s a frame and "Grain
 
 - **Furrows.** A finger drew them once, and they did not look like furrows in sand, so they are switched off. `marks.rs` and the shader still have them: `touch=` in `native` shows one.
 - **Rocks to stand beside**, and the view from the rocks (photo 10). Rocks are good for far and halfway so far.
-- Sand that slides is drawn, not simulated.
 
 ## Learned
 
+- **Noise that is pushed along never looks like dust in the wind.** All of it goes at one pace, and it lies in even bands. Air that turns and swallows itself does not have to be large or exact for that: a row of 96 eddies in a slice, and eight slices for all crests, are enough.
+- **A pattern in small squares that shows after some seconds is the method, not the sand.** Sliding sand got a hatching along the grid until the slope was taken over three squares by three. And numbers of 16 bits lose a change that is small for each step: the slow smoothing of old slides now comes in one step of 120.
+- **The edge of a long shadow has two halves.** The sweep over the land forgot the far crest where the middle of the sun comes out, so the lighter half was missing, and the shadow ended in steps as wide as the grid. It follows the lowest edge of the sun now, where the first light is lost.
+- **A test for the near or far side of a body only shows its fault from inside.** The dust behind a crest was drawn by the wrong side of the wedge it is in: from outside nobody could tell, but whoever stood in one saw the dust end in the middle of the sky.
+- **A photo of the moon is not what one sees.** Exposed for the night, the dust round it becomes a large bright disc, and that looks like a sun.
+- **Fingers are quicker than frames.** Whoever looks only at which ones are down now misses a drag that began and ended since. A slow emulator showed it at once.
+- **What takes many pictures to get right must also be right in the first.** GSR 2 keeps what it knew where its weights cancel out, and in the first picture that is nothing: stripes for a second or two.
+- Dunes of one size come from one wind and one start. Old giants and young dunes on top of them take two generations, each with cells and steps of its own size.
+- Sand that slides along eight ways gives slip faces with flat facets and a zigzag at their foot. To lay each face anew under a smooth edge is easier than to teach the simulation more ways.
 - **Glints blink for three reasons**, and each needs its own cure. Where a picture of grains is made smooth between two of them, their faces are mixed, and some mixture always throws the sun at us: a row of dots along every edge. Seen flat, a face is thinner than a pixel, and is hit or missed. And a very bright dot gets a hard edge, however softly it fades: limit how bright it is first, then let it fade.
 - Grains that a photo would show out of focus need no faces, only their glints. That looks better, and is faster.
 - Glare has to be made from the picture that is already out of focus. Made from the sharp one, every soft disc has a bright dot in its middle.

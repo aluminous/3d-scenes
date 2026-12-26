@@ -42,6 +42,10 @@ Learned on the way, to carry into the port:
 - 2000 steps at 256² took about a minute on one processor core. That is why it runs when building, not when loading.
 - A finished landscape of 1024² compresses to 350 to 500 KB, one of 512² to 130 to 200 KB.
 
+*As built:* one wind and one start give dunes of one size. A sea of sand has old ones and young ones, so the great one grows in two generations, by the same rules. First giants, on a coarse grid, under winds that come from three sides in turn, and with more sand in some places than in others. Then, for a far shorter time, the wind that blows today: smaller dunes form on the backs of the giants and in the hollows between them, and run along. If 20 m³ of sand a year pass over each meter across the wind, the first takes about 3500 years and the second about 200. The highest crest now lies 280 m above the deepest hollow. Within 200 m the land rises by some 40 m in most places, by about 10 m where it is quietest, and by 100 m and more where it is wildest. How large dunes get is a matter of age and sand here. Whether the height of the lower air also sets a limit, as Andreotti and others found in 2009, is disputed (Gunn and others 2022).
+
+*As built:* the simulation lets sand slide along eight ways only. That gives slip faces flat facets, with a zigzag at their foot and teeth along their edge. Afterwards each edge is made a smooth line, and the sand below it is laid as it lies when it is poured over such an edge: equally steep everywhere, so that a face fans out where its crest bends.
+
 ### Sky: dust alone is beige, not peach
 
 The size and absorption of dust come from sun photometers in Saudi Arabia (Dubovik 2002, Solar Village, 1998 to 2000). Mie scattering from those sizes gives back the measured share of light scattered instead of absorbed: 0.915 at 450 nm and 0.951 at 630 nm, where the measured values are 0.92 at 440 and 0.96 at 670.
@@ -113,9 +117,11 @@ One wind: a direction that sways, and gusts that cross the land. Stress over the
 - It has to stand in the dune's shadow until it rises above the shadow line. The glowing edge against a dark slope in the photos is exactly that, and the test left it out.
 - Drawn as a thin layer at half or quarter resolution, marched only between the ground and the top of the plume.
 
-*As built:* not marched. Every piece of a crest sends out one ribbon along the path of the grains, at half resolution, with noise that flies along it. It costs little and stands in the dune's shadow as it should.
+*As built:* the air behind a crest is simulated. Where the wind lets go of the edge, a thin sheet of turning air forms and rolls up into eddies, which catch and swallow each other and so grow with their way. A row of small eddies, 96 at most, each carried along by all the others, stands for that sheet, in eight upright slices that know nothing of each other. The graphics card works out how fast the air is everywhere in them, and lets it carry sand, which sinks soon, and dust, which hardly does. The slices stand side by side along every crest in view, at different sizes, and a look goes through them in steps, at half resolution. So the dust curls, thins out and is torn apart, and no two clouds go at the same pace. Before that there were ribbons with noise flying along them: all at one pace, and in even bands.
 
-*As built:* avalanches are not simulated. They are drawn as tongues that run down the slope, spread and fade. Ripples creep along as a whole instead of being simulated.
+*As built:* the wind comes in gusts. Three patterns of them, which come round again after 640, 256 and 96 m, cross the land, each at a speed of its own, so none keeps its shape. Sand flies only where a gust lifts the wind over a threshold, and above that soon much more of it. That fits what was measured: when the wind on the whole is near the threshold, sand moves in bursts (Stout and Zobeck 1997). The streamers on the ground, the dust off the crests and the hopping grains all follow the same gusts.
+
+*As built:* avalanches are simulated at "Slip face", on a stretch 40 m along the edge and 28 m down, in squares of 6 cm. There is the sand at rest and a layer that runs over it, an idea of Bouchaud and others (1994). The wind lets sand fall right behind the edge, now here and now there, 9 to 20 cm of it in a few seconds. When it lies too steep, a layer some centimeters thick breaks loose, takes sand along where the slope is steep, piles up at its front and along its sides, and comes to rest farther down. What leaves one square comes to the next, so no sand appears or vanishes while it slides; only the wind brings some, and slowly smooths old traces. How thick and how fast real ones are stood in no source that could be read, so those numbers are set by eye; the fastest run at 1 m/s. On all other slip faces the traces of old slides are only drawn. Ripples creep along as a whole instead of being simulated.
 
 ## 5. Places
 
@@ -140,7 +146,9 @@ Later, if wanted: **From the rocks** (photo 10). Dark sandstone, a blue sky and 
 
 **On the wallpaper:** `page` and `tilt` move the view a little, so near sand slides against far dunes. A finger draws a furrow that the wind fills again, and sets off an avalanche on a slip face. Settings: place, wind, dust, look (photo or true color).
 
-*As built:* the furrow does not look convincing and is switched off for now. On the web page fingers move the viewer instead: they turn the view, fly over the sand and come down to it.
+*As built:* the furrow does not look convincing and is switched off for now. On the web page, and on the scene's own page in the app, fingers move the viewer instead: they turn the view, fly over the sand and come down to it. There is a fifth setting, upscaling (section 6).
+
+*As built:* the moon first looked like a second sun. A photo exposed for the night blows up the bright dust round the moon into a disc many times its size. No eye sees that, so the brightest dust is held back there, and the moon has a face with its dark seas.
 
 ## 6. How a frame is drawn
 
@@ -155,7 +163,11 @@ Within `Limits::downlevel_defaults()`, no optional features.
 | Blown sand | Every frame, at half or quarter resolution | |
 | Film look | Every frame | Exposure, white balance, curve, glow round the sun, grain against banding |
 
-**Land:** the sand sea is 4 km at 4 m a cell and goes round, with squares of 1 km at 1 m and 256 m at 0.25 m where one stands. The pan, now a sand sea of ridges, is 2 km at 2 m with 512 m at 0.5 m. Each finer square is grown on from the wider one, which also tells it how the wind comes in.
+*As built:* no compute. The air behind the crests and the sand that slides are worked out by passes that draw into pictures, because phone drivers have more trouble with compute. The air goes on by a step in every frame in which a smoking crest is in view, the sand by 60 steps a second, and only at "Slip face".
+
+*As built:* the land can be drawn smaller than the picture, and made large again by Snapdragon GSR 2. That method shifts every small picture by another part of a pixel, and gathers what many of them show. It fits this scene, because the ground stands still and nearly all the time goes into it. With it the land is drawn at 0.8 of its usual width and height, and the picture is up to twice as wide and high as that. The sky's dust, flying grains and the film look come after it, so they are never made up from old pictures. It is a setting and off at first: phones that can draw every pixel should.
+
+**Land:** the sand sea is 8 km at 8 m a cell and goes round, with squares of 2 km at 2 m, 512 m at 0.5 m and 256 m at 0.25 m where one stands, and two such squares before the star dune. The pan, now a sand sea of ridges, is 2 km at 2 m with 512 m at 0.5 m. Each finer square is grown on from the wider one, which also tells it how the wind comes in.
 
 **Traps already known:**
 
@@ -163,7 +175,7 @@ Within `Limits::downlevel_defaults()`, no optional features.
 - Crests are the first thing one sees, and a 1 m grid makes them jagged. The mesh has to follow the brink line, which the simulation knows.
 - Smooth dusty skies show bands in 8 bits, so the last pass needs noise.
 
-**Goal on a phone:** 8 ms a frame at medium detail. That is a goal, not an estimate. For scale: the archipelago takes 19 to 21 ms on an Adreno 830, with clouds that this scene does not have.
+**Goal on a phone:** 8 ms a frame at medium detail. That is a goal, not an estimate. For scale: the archipelago takes 19 to 21 ms on an Adreno 830, with clouds that this scene does not have. *As built:* on such a phone "Slip face" took 7.6 ms and "Grains" 16.8 ms, measured before the simulated dust and slides came in (`PROGRESS.md`).
 
 **To reuse:** `tropical-seaside` has a Fourier transform and an atmosphere in WGSL, `windy-hill` and `cube-of-sea` have the wallpaper calls and the picture tools.
 
@@ -209,5 +221,11 @@ Photos are numbered in the order they were sent, the drawing of dune types being
 - Pelletier and others 2015, [Avalanches on slip faces](https://openaccess.city.ac.uk/id/eprint/12538/) (from a summary)
 - Baas and Sherman 2005, [Formation and behavior of aeolian streamers](https://earthref.org/ERR/88093) (from a summary)
 - Deliot and Belcour 2023, [Glints by counting](https://arxiv.org/abs/2306.05051)
+- Andreotti and others 2009, [Giant dunes and the height of the lower air](https://www.nature.com/articles/nature07787.pdf), and Gunn and others 2022, [What sets aeolian dune height?](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9065025/), who find no sign of such a limit
+- Stout and Zobeck 1997, [Intermittent saltation](https://www.ars.usda.gov/ARSUserFiles/30960515/Stout_pubs/Stout_1997_SED_Intermittent.pdf): sand that moves in bursts
+- Schatz and Herrmann, [Flow separation behind dunes](https://arxiv.org/abs/cond-mat/0510212)
+- Bouchaud, Cates, Prakash and Edwards 1994, [A model for the dynamics of sandpile surfaces](https://jp1.journaldephysique.org/10.1051/jp1:1994195) (abstract only)
+- Cornwall and others 2018, [four kinds of grain flow on a slip face](https://pure.ulster.ac.uk/en/publications/morphometric-analysis-of-slipface-processes-of-an-aeolian-dune-im-2/), and Sherman and others 2022, [grain flows on barchans](https://experts.arizona.edu/en/publications/barchan-slipface-grainflows-characteristics-and-kinematics/) (abstracts only)
+- Qualcomm, [Snapdragon GSR 2](https://github.com/SnapdragonStudios/snapdragon-gsr), BSD 3-clause license
 - White and Schulz 1977, [How hopping grains fly and spin](https://www.cambridge.org/core/product/identifier/S0022112077002183/type/journal_article) (abstract only)
 - Hillaire 2020, [Sky and atmosphere](https://diglib.eg.org/handle/10.1111/cgf14050) (abstract only)
