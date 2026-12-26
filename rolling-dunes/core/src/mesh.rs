@@ -27,7 +27,14 @@ pub const PER_PATCH: usize = (SIDE + 1) * (SIDE + 1) + 4 * (SIDE + 1);
 
 /// `fine`: how large a patch may be, against how far away it is. `seen`: whether anything may ever be seen of a patch in this
 /// direction (as an angle from x toward y) that is as wide as this.
-pub fn build(land: &Land, anchor: [f32; 2], eye: [f32; 3], fine: f32, smallest: f32, seen: impl Fn(f32, f32) -> bool) -> Mesh {
+pub fn build(
+    land: &Land,
+    anchor: [f32; 2],
+    eye: [f32; 3],
+    fine: f32,
+    smallest: f32,
+    seen: impl Fn(f32, f32) -> bool,
+) -> Mesh {
     let mut open = vec![([-8192.0f32, -8192.0f32], 16384.0f32)];
     let mut squares = vec![];
     while let Some((at, size)) = open.pop() {

@@ -2,11 +2,13 @@
 pub mod air;
 mod gpu;
 pub mod land;
+mod marks;
 mod mesh;
 pub mod pack;
 pub mod places;
 mod scene;
 mod sky;
+pub mod wallpaper;
 
 pub use gpu::{Gpu, Timer};
 pub use scene::{Effort, Now, Scene};

@@ -46,12 +46,12 @@ struct Out { @builtin(position) at: vec4f, @location(0) ndc: vec2f }
       let mag = pow(h.z, 9.)*9. + 0.35*h.z*h.z;
       let tint = mix(vec3f(1., 0.82, 0.62), vec3f(0.72, 0.85, 1.), h.w);
       let twinkle = 1. + 0.25*sin(f.wind.w*(3. + 5.*h.w) + h.x*40.)*(1. - up);
-      c += tint*mag*twinkle*exp(-dot(o, o)/(r*r)*1.6)*f.look.w*left*l.sun.w*0.9;
+      c += tint*mag*twinkle*exp(-dot(o, o)/(r*r)*1.6)*f.look.w*left*l.sun.w*4.;
     }
     // the milky way, faintly
     let band = dot(d, normalize(vec3f(0.55, -0.5, 0.66)));
     let cloud = noise(vec2f(atan2(d.y, d.x)*0.35, band*0.9)).r*0.6 + noise(d.xy*0.45 + d.z*0.2).g*0.5;
-    c += vec3f(0.85, 0.9, 1.)*exp(-band*band*24.)*smoothstep(0.35, 0.95, cloud)*f.look.w*left*l.sun.w*0.09;
+    c += vec3f(0.85, 0.9, 1.)*exp(-band*band*24.)*smoothstep(0.35, 0.95, cloud)*f.look.w*left*l.sun.w*0.4;
   }
   return vec4f(max(c, vec3f(0.)), 0.);
 }

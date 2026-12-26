@@ -1,0 +1,20 @@
+{
+  "id": "rolling_dunes",
+  "name": "Rolling dunes",
+  "about": "A sea of sand, from the great dune to the single grain, under a sky colored by dust.",
+  "color": "#c98a5c",
+  "uses": ["hour", "page", "tilt", "touch"],
+  "settings": [
+    {
+      "name": "Place",
+      "choices": [
+        "The great dune", "Sun over the erg", "Smoking crests", "Barchans", "Along the crest", "Ripple field", "Slip face", "Grains",
+        "Another each time"
+      ],
+      "default": 0
+    },
+    { "name": "Wind", "from": 0, "to": 1, "default": 0.5 },
+    { "name": "Dust", "from": 0, "to": 1, "default": 0.25 },
+    { "name": "Look", "choices": ["Photo", "True color"], "default": 0 }
+  ]
+}

@@ -7,7 +7,7 @@
 //!     place=0  hour=17  size=540x1200  wind=0.5  dust=0.25  photo=1  aside=0  lean=0/0  time=1  touch=0.5/0.8
 //!     fine=0.35  frames=0
 //!
-//! and at=X/Y  to  up  pitch  view  noon to stand elsewhere (`places.rs`).
+//! and at=X/Y  to  up  pitch  view  noon  focus=0.2/0.02 to stand elsewhere (`places.rs`).
 //!
 //! `time`: seconds that pass before the picture is taken. `frames`: how many to time after that. `fine` counts only in the
 //! first picture.
@@ -57,7 +57,7 @@ fn main() {
 fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let start = Instant::now();
     let i = shot.number("place", 0.) as usize;
-    if ["at", "to", "up", "pitch", "view", "noon"].iter().any(|k| shot.0.contains_key(k)) {
+    if ["at", "to", "up", "pitch", "view", "noon", "focus"].iter().any(|k| shot.0.contains_key(k)) {
         let mut p = PLACES[i];
         p.at = shot.pair("at", '/').unwrap_or(p.at);
         p.to = shot.number("to", p.to);
@@ -65,6 +65,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         p.pitch = shot.number("pitch", p.pitch);
         p.view = shot.number("view", p.view);
         p.noon = shot.number("noon", p.noon);
+        p.focus = shot.pair("focus", '/').unwrap_or(p.focus);
         scene.try_out(i, p);
     } else {
         scene.visit(i);
@@ -84,8 +85,12 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let canvas = canvas(&scene.gpu.device, scene.size());
     let view = canvas.create_view(&Default::default());
     let mut left = shot.number("time", 0.1);
+    let (all_, from) = (left, now.touch);
     while left > 0. {
-        now.dt = left.min(0.1);
+        // the finger goes to the right and is lifted halfway
+        now.touch = from.filter(|_| left > all_ / 2.).map(|t| [t[0] + 0.5 * (1. - left / all_), t[1]]);
+        // in few steps: without a graphics card each takes most of a second
+        now.dt = left.min((all_ / 10.).max(0.1));
         left -= now.dt;
         scene.frame(&view, &now);
         wait(&scene.gpu.device);

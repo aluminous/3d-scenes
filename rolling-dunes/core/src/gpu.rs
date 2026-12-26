@@ -28,7 +28,7 @@ pub enum Kind {
 
 impl Kind {
     fn ty(self) -> BindingType {
-        use TextureViewDimension::{D2, D2Array};
+        use TextureViewDimension::{D2Array, D2};
         let buffer = |ty| BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None };
         let texture = |view_dimension| BindingType::Texture {
             sample_type: TextureSampleType::Float { filterable: true },
@@ -335,7 +335,9 @@ pub fn halves(v: &[f32]) -> Vec<u8> {
 mod tests {
     #[test]
     fn halves_are_right() {
-        for (v, h) in [(0., 0), (1., 0x3c00), (-2., 0xc000), (0.5, 0x3800), (65504., 0x7bff), (6.0e-5, 0x03ef), (0.1, 0x2e66)] {
+        for (v, h) in
+            [(0., 0), (1., 0x3c00), (-2., 0xc000), (0.5, 0x3800), (65504., 0x7bff), (6.0e-5, 0x03ef), (0.1, 0x2e66)]
+        {
             assert_eq!(super::half(v), h, "{v}");
         }
     }

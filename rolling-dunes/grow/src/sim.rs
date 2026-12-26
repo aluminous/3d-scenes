@@ -234,10 +234,7 @@ impl Sim {
         if land.round {
             land.sand = new;
         } else {
-            land.sand
-                .par_iter_mut()
-                .enumerate()
-                .for_each(|(i, s)| *s += (new[i] - *s) * inside(i % n, i / n, n, 0.12));
+            land.sand.par_iter_mut().enumerate().for_each(|(i, s)| *s += (new[i] - *s) * inside(i % n, i / n, n, 0.12));
         }
         land.sand.par_iter_mut().for_each(|s| *s = s.max(0.));
         Blow { flux: turn(&flux, n, back) }

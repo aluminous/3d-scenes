@@ -10,7 +10,8 @@ pub struct Outcrop {
 }
 
 fn hash(x: i32, y: i32, k: u32) -> f32 {
-    let mut n = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ k.wrapping_mul(0xcb1a_b31f);
+    let mut n =
+        (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ k.wrapping_mul(0xcb1a_b31f);
     n = (n ^ (n >> 13)).wrapping_mul(0x5bd1_e995);
     n = (n ^ (n >> 15)).wrapping_mul(0x5bd1_e995);
     ((n ^ (n >> 13)) & 0xffff) as f32 / 65535.

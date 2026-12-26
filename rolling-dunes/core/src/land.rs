@@ -221,10 +221,7 @@ mod tests {
     fn wall() -> Land {
         // a wall 10 m high across x = 200, 10 m thick
         let heights = (0..N * N).map(|i| if (200..210).contains(&(i % N)) { 10. } else { 0. }).collect();
-        Land {
-            levels: vec![Level { cell: 1., corner: [0.; 2], heights, sand: vec![1.; N * N] }],
-            wind: [1., 0.],
-        }
+        Land { levels: vec![Level { cell: 1., corner: [0.; 2], heights, sand: vec![1.; N * N] }], wind: [1., 0.] }
     }
 
     #[test]

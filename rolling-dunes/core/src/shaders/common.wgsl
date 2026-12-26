@@ -14,7 +14,10 @@ struct Frame {
   white: vec4f,     // white balance; the height of the floor of the land
   size: vec4f,      // of the picture, in pixels; how thick the lifted sand is; how sharp: distance in focus, 0 for all
   sand: vec4f,      // its color; how blurred what is out of focus gets
-  touch: vec4f,     // where a finger is on the ground; seconds since it left; how strong it is
+  touch: vec4f,     // how many of the marks count; how far they reach; how much sand blows off the crests; 1 at dusk and dawn
+  middle: vec4f,    // of the marks
+  // Where a finger went through the sand, or sand slides: where; seconds since; how wide, less than 0 if it slides
+  marks: array<vec4f, 48>,
 }
 struct Light {
   sun: vec4f,       // on a sheet that faces it. In w: how bright what we see is
@@ -90,8 +93,8 @@ fn left_after(p: vec3f, far: f32) -> vec3f {
 fn air_color(d: vec3f) -> vec3f {
   let c = sky(normalize(vec3f(d.xy, max(d.z, 0.015))));
   // close to the sun the short way through the air does not shine as the whole sky does
-  let b = max(bright(c), 1e-9);
-  return c*min(1., (3.*l.sun.w + 0.10*b)/b);
+  let b = bright(c)/max(l.sun.w, 1e-9);
+  return c*(1. + 0.02*b)/(1. + 0.20*b);
 }
 
 // ───── the land ─────

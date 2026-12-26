@@ -46,13 +46,15 @@ fn blur(near_: f32) -> f32 { // how wide a point gets, in pixels
   c = mix(c, glare, 0.055 + 0.03*f.look.z);
   // brightness as the eye or the camera settles on it
   c *= f.white.rgb*f.look.x/l.sun.w;
+  // after sunset the photos are pinker than the light was
+  c *= mix(vec3f(1.), vec3f(1.22, 0.90, 1.02), f.touch.w*f.look.z);
   let grey = bright(c);
   let photo = f.look.z;
   c = max(mix(vec3f(grey), c, f.look.y), vec3f(0.));
   // by night eyes see little color, and most of that is blue
   let night = f.look.w;
   let dim = bright(c);
-  c = mix(c, vec3f(0.62, 0.86, 1.42)*dim, 0.80*night*(1. - smoothstep(0.25, 1.2, dim)));
+  c = mix(c, vec3f(0.50, 0.84, 1.36)*dim, 0.88*night*(1. - smoothstep(0.3, 1.5, dim)));
   // the edges of a lens get less light
   let e = (v.uv - 0.5)*vec2f(min(f.size.x/f.size.y, 1.), min(f.size.y/f.size.x, 1.));
   c *= 1. - photo*0.55*dot(e, e);
@@ -62,7 +64,7 @@ fn blur(near_: f32) -> f32 { // how wide a point gets, in pixels
   let plain = film(c);
   c = mix(plain, graded, photo);
   let y = bright(c);
-  c += photo*(mix(vec3f(0.010, -0.002, 0.016), vec3f(0.012, 0.002, -0.004), smoothstep(0.05, 0.6, y)))*smoothstep(0., 0.1, y);
+  c += photo*(1. - night)*(mix(vec3f(0.010, -0.002, 0.016), vec3f(0.012, 0.002, -0.004), smoothstep(0.05, 0.6, y)))*smoothstep(0., 0.1, y);
   c = pow(max(c, vec3f(0.)), vec3f(1./2.2));
   // noise against bands, and a trace of grain
   let r = hash(vec2i(v.at.xy), u32(f.wind.w*30.) & 1023u) + hash(vec2i(v.at.xy), (u32(f.wind.w*30.) & 1023u) + 5000u) - 1.;

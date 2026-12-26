@@ -6,8 +6,8 @@ mod rocks;
 mod sim;
 
 use rayon::prelude::*;
-use rolling_dunes::pack::{pack, Grid};
 use rocks::{noise, rock, Outcrop};
+use rolling_dunes::pack::{pack, Grid};
 use sim::{slide, Land, Sim, Wind};
 use std::time::Instant;
 
@@ -128,15 +128,7 @@ fn erg_rocks() -> Vec<Outcrop> {
 }
 
 /// A part of the land on a finer grid, and what the wind does to it there: above all, sharper crests.
-fn window(
-    from: &Land,
-    corner: [f32; 2],
-    at: [f32; 2],
-    cell: f32,
-    rocks: &[Outcrop],
-    wind: f32,
-    path: &str,
-) -> Land {
+fn window(from: &Land, corner: [f32; 2], at: [f32; 2], cell: f32, rocks: &[Outcrop], wind: f32, path: &str) -> Land {
     kept(path, 1024, cell, false).unwrap_or_else(|| {
         let mut land = finer(from, 1024, cell, [at[0] - corner[0], at[1] - corner[1]], false);
         set(&mut land, at, rocks, 0.);

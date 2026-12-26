@@ -19,7 +19,11 @@ pub struct Dust {
 
 pub fn dust() -> Dust {
     let all: Vec<f32> = DUST.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
-    Dust { dims: std::array::from_fn(|i| all[i]), scatters: std::array::from_fn(|i| all[12 + i]), into: all[24..].to_vec() }
+    Dust {
+        dims: std::array::from_fn(|i| all[i]),
+        scatters: std::array::from_fn(|i| all[12 + i]),
+        into: all[24..].to_vec(),
+    }
 }
 
 /// How strongly clean air scatters each wavelength at the ground, by the meter.
@@ -55,7 +59,8 @@ fn seen() -> [[f32; 12]; 3] {
     };
     let xyz = WAVES.map(|w| {
         [
-            1.056 * bell(w, 599.8, 37.9, 31.0) + 0.362 * bell(w, 442.0, 16.0, 26.7) - 0.065 * bell(w, 501.1, 20.4, 26.2),
+            1.056 * bell(w, 599.8, 37.9, 31.0) + 0.362 * bell(w, 442.0, 16.0, 26.7)
+                - 0.065 * bell(w, 501.1, 20.4, 26.2),
             0.821 * bell(w, 568.8, 46.9, 40.5) + 0.286 * bell(w, 530.9, 16.3, 31.1),
             1.217 * bell(w, 437.0, 11.8, 36.0) + 0.681 * bell(w, 459.0, 26.0, 13.8),
         ]

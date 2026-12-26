@@ -50,6 +50,60 @@ fn grains(p: vec2f, size: f32) -> Grain {
   return g;
 }
 
+// Furrows and slides: what they add to the slope, and to the color
+fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
+  let count = i32(f.touch.x);
+  if count == 0 || distance(p, f.middle.xy) > f.touch.y { return vec3f(0.); }
+  var out = vec3f(0.);
+  var most = 0.;
+  for (var i = 0; i < count; i++) {
+    let m = f.marks[i];
+    let w = abs(m.w);
+    var to = p - m.xy;
+    if m.w > 0. {
+      // a line from the point before, if the finger came from there
+      if i > 0 {
+        let b = f.marks[i - 1];
+        let line = m.xy - b.xy;
+        let long = dot(line, line);
+        if b.w > 0. && b.z - m.z < 0.4 && long < w*w*400. && long > 0. {
+          to = p - b.xy - line*sat(dot(p - b.xy, line)/long);
+        }
+      }
+      // the wind fills it again
+      let left = exp(-m.z*(0.02 + 0.20*f.wind.z));
+      let far = length(to);
+      let q = far/w;
+      let near_ = left/(1. + q*q);
+      if near_ > most && q < 3. {
+        most = near_;
+        // down in the middle, up along the rims
+        let g = exp(-q*q);
+        let rise = 1.5*q*g - 2.2*(q - 1.45)*exp(-4.*(q - 1.45)*(q - 1.45));
+        out = vec3f(to/max(far, 1e-5)*rise*left*0.8, -0.10*g*left);
+      }
+    } else {
+      // it runs down, spreads, and comes to rest
+      let down = -normalize(ground + vec2f(1e-5, 0.));
+      let side = vec2f(-down.y, down.x);
+      let long = w*14.*(1. - exp(-m.z*0.35));
+      let u = dot(to, down);
+      let wave = 0.35*w*sin(u/w*1.1 + m.x*3.) + 0.2*w*sin(u/w*2.9 + m.y);
+      let half_ = w*(0.55 + 0.55*sat(u/(w*14.)) - 0.8*pow(sat(u/max(long, 0.01)), 8.));
+      let v = (dot(to, side) - wave)/max(half_, 0.01);
+      if u < -0.5*w || u > long || abs(v) > 1.6 { continue; }
+      let on = smoothstep(-0.5*w, 0.6*w, u)*smoothstep(long, long - 0.5*w, u)*(1. - smoothstep(24., 40., m.z));
+      let runs = exp(-m.z*0.25);
+      let rough = noise(vec2f(v*w*0.8, (u - 0.9*w*3.*(1. - runs)*2.)*0.35)/max(w, 0.05)*0.5).rg - 0.5;
+      // hollow where it came from, heaped up where it ends
+      let hollow = mix(-0.30, 0.30, sat(u/max(long, 0.01)*1.6));
+      let edge = -v*exp(-2.5*v*v)*hollow*3.;
+      out += on*vec3f(-side*edge + (down*rough.x + side*rough.y)*(0.25 + 0.7*runs)*exp(-v*v*1.5), (0.10*rough.x - 0.04)*exp(-v*v*2.));
+    }
+  }
+  return out;
+}
+
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let p = v.p.xy;
   let way = v.p - f.eye.xyz;
@@ -92,12 +146,12 @@ fn grains(p: vec2f, size: f32) -> Grain {
   let s1 = textureSampleGrad(noise_t, round_, p*13.1, dx*13.1, dy*13.1).b;
   let s2 = textureSampleGrad(noise_t, round_, p.yx*2.17, dx.yx*2.17, dy.yx*2.17).a;
   let far_off = 1. - smoothstep(0.02, 0.08, wide);
-  let whole = smoothstep(0.00012, 0.00040, wide); // 0: every grain can be told from the next
+  let whole = smoothstep(0.00013, 0.00036, wide); // 0: every grain can be told from the next
   color *= 1. + (0.55*(s1 - 0.5)*whole + 0.16*(s2 - 0.5))*far_off;
   var gap = 0.;
   var clear = 0.;
   if whole < 1. {
-    let g = grains(p, 0.00034);
+    let g = grains(p, 0.00042);
     let w = 1. - whole;
     slope += g.n*w;
     color *= mix(vec3f(1.), g.c, w);
@@ -118,7 +172,7 @@ fn grains(p: vec2f, size: f32) -> Grain {
 
   // stone and flats
   if bare > 0. {
-    let flat_c = mix(vec3f(0.27, 0.185, 0.125), vec3f(0.37, 0.275, 0.20), sat(mid.r*0.7 + small.g*0.5));
+    let flat_c = mix(vec3f(0.155, 0.112, 0.084), vec3f(0.25, 0.185, 0.14), sat(mid.r*0.7 + small.g*0.5));
     let pebbles = textureSampleGrad(noise_t, round_, p*0.9, dx*0.9, dy*0.9);
     let bed = v.p.z*0.42 + 1.6*noise(p/90.).r + 0.5*small.r;
     let band = textureSampleLevel(noise_t, round_, vec2f(bed*0.11, 0.3), log2(max(wide*0.42*0.11*256., 1.))).r;
@@ -137,7 +191,9 @@ fn grains(p: vec2f, size: f32) -> Grain {
     rough = mix(rough, 0.12, bare);
   }
 
-  // a finger draws a furrow
+  let mark = marks(p, s.slope, wide);
+  slope += mark.xy;
+  color *= 1. + mark.z;
   // the light
   let n = normalize(vec3f(-slope, 1.));
   let sun = lit(s.shade, 0., s.cell, 0.012);

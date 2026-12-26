@@ -1,6 +1,6 @@
 //! A graphics device without a window, and pictures from it.
-use wgpu::*;
 use rolling_dunes::{Gpu, Timer};
+use wgpu::*;
 
 pub const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 

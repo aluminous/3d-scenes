@@ -18,7 +18,7 @@ const PARTS = 7;
   let s = t*t*long;
   let w = vec3f(f.wind.xy, 0.);
   // off the crest nearly level, then slowly down and apart
-  let rise = 0.10 + 0.05*s - 0.0022*s*s;
+  let rise = 0.02 + 0.055*s - 0.0022*s*s;
   let p = vec3f(start.xy + f.wind.xy*s, start.z + rise);
   let to = p - f.eye.xyz;
   var over_ = cross(w, to);
@@ -61,7 +61,7 @@ const PARTS = 7;
   // a ribbon that comes toward us is long to look through
   let axis = abs(dot(d, vec3f(f.wind.xy, 0.)));
   let through = min(1./sqrt(max(1. - axis*axis, 0.02)), 4.);
-  let thick = v.own.x*much*max(across, 0.)*along_fade*through*(0.25 + 0.4/(v.half_ + 0.3))*windy*0.75;
+  let thick = v.own.x*much*max(across, 0.)*along_fade*through*(0.25 + 0.4/(v.half_ + 0.3))*windy*0.36*f.touch.z;
   let alpha = (1. - exp(-thick))*gap;
   if alpha < 0.002 { discard; }
   let s = spot(v.p.xy, vec2f(0.), vec2f(0.));
@@ -70,10 +70,10 @@ const PARTS = 7;
   // grains send light onward, dust among them even more so
   let g = 0.72;
   let ahead = (1. - g*g)/pow(1. + g*g - 2.*g*c_, 1.5)/(4.*PI);
-  let tint = f.sand.rgb*vec3f(1.5, 1.75, 2.0);
+  let tint = f.sand.rgb*vec3f(1.6, 2.1, 2.7);
   let sky_ = l.sky[0].rgb + 0.35*l.sky[3].rgb;
   let bounce = f.sand.rgb/PI*l.sun.rgb*max(f.lamp.z, 0.08)*0.4;
-  let light = l.sun.rgb*sun*(0.10 + 0.55*ahead) + l.glow.rgb*0.12 + sky_*0.9 + bounce;
+  let light = l.sun.rgb*sun*(0.20 + 0.85*ahead) + l.glow.rgb*0.12 + sky_*0.9 + bounce;
   let left = left_after(v.p, far);
   let color = tint*light*left + air_color(d)*(1. - left);
   return vec4f(color, 1.)*alpha;

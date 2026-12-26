@@ -37,6 +37,9 @@ pub struct Place {
     pub page: [f32; 2],
     /// How much sand blows off the crests, against what the wind does elsewhere.
     pub smoke: f32,
+    /// Whether single grains can be seen to hop, and how often sand slides down by itself, in seconds.
+    pub hops: bool,
+    pub slides: f32,
 }
 
 const ANY: Place = Place {
@@ -54,15 +57,91 @@ const ANY: Place = Place {
     focus: [0.; 2],
     page: [2., 5.],
     smoke: 1.,
+    hops: false,
+    slides: 0.,
 };
 
 pub static PLACES: [Place; 8] = [
-    Place { name: "The great dune", land: Which::Star, at: [1180., 536.], up: 4., to: 200., pitch: -1., view: 46., noon: 310., ..ANY },
-    Place { name: "Sun over the erg", land: Which::Top, at: [1768., 1684.], up: 4., to: 25., pitch: -3., view: 50., noon: 110., ..ANY },
-    Place { name: "Smoking crests", land: Which::Top, at: [1768., 1684.], up: 4., to: 110., pitch: -3., view: 44., noon: 200., ..ANY },
-    Place { name: "Barchans", land: Which::Pan, at: [900., 700.], up: 45., to: 100., pitch: -8., view: 50., noon: 190., ..ANY },
-    Place { name: "Along the crest", at: [2235.75, 1242.4], up: 1.7, to: 114., pitch: -6., view: 60., noon: 174., ..ANY },
-    Place { name: "Ripple field", at: [2170., 1240.], up: 0.55, to: 120., pitch: -10., view: 56., noon: 30., ripples: [0.13, 1.8], smallest: 0.012, ..ANY },
-    Place { name: "Slip face", at: [2300., 1330.], up: 1.6, to: 190., pitch: 8., view: 60., noon: 300., ..ANY },
-    Place { name: "Grains", at: [2170., 1240.], up: 0.07, to: 120., pitch: -14., view: 40., noon: 30., smallest: 0.002, focus: [0.22, 0.02], page: [0.01, 2.], ..ANY },
+    Place {
+        name: "The great dune",
+        land: Which::Star,
+        at: [1180., 536.],
+        up: 4.,
+        to: 200.,
+        pitch: -1.,
+        view: 46.,
+        noon: 310.,
+        ..ANY
+    },
+    Place {
+        name: "Sun over the erg",
+        land: Which::Top,
+        at: [1768., 1684.],
+        up: 4.,
+        to: 25.,
+        pitch: -3.,
+        view: 50.,
+        noon: 110.,
+        ..ANY
+    },
+    Place {
+        name: "Smoking crests",
+        at: [2205., 1262.],
+        up: 2.,
+        to: 60.,
+        pitch: 0.,
+        view: 46.,
+        noon: 150.,
+        smoke: 1.4,
+        ..ANY
+    },
+    Place {
+        name: "Barchans",
+        land: Which::Pan,
+        at: [1000., 1250.],
+        up: 80.,
+        to: 160.,
+        pitch: -15.,
+        view: 46.,
+        noon: 220.,
+        page: [6., 5.],
+        ..ANY
+    },
+    Place {
+        name: "Along the crest",
+        at: [2235.75, 1242.4],
+        up: 1.7,
+        to: 114.,
+        pitch: -6.,
+        view: 60.,
+        noon: 174.,
+        ..ANY
+    },
+    Place {
+        name: "Ripple field",
+        at: [2150., 1300.],
+        up: 0.55,
+        to: 20.,
+        pitch: -9.,
+        view: 56.,
+        noon: 190.,
+        ripples: [0.13, 1.8],
+        page: [0.1, 3.],
+        hops: true,
+        ..ANY
+    },
+    Place {
+        name: "Slip face",
+        at: [2250., 1248.],
+        up: 1.6,
+        to: 294.,
+        pitch: 5.,
+        view: 58.,
+        noon: 354.,
+        page: [0.5, 4.],
+        slides: 7.,
+        ..ANY
+    },
+    Place {
+        name: "Grains", at: [2230., 1240.], up: 0.05, to: 60., pitch: -18., view: 40., noon: 120., smallest: 0.002, focus: [0.13, 0.012], page: [0.01, 2.], hops: true, ..ANY },
 ];

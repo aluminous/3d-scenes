@@ -25,7 +25,11 @@ pub fn direction(turn: f32, high: f32) -> [f32; 3] {
 fn high(hour: f32) -> f32 {
     let s = ((hour - 6.) / 12. * std::f32::consts::PI).sin();
     // it stays low for longer than it does in life: noon is flat and pale
-    if s > 0. { 56f32.to_radians() * s.powf(1.55) + 0.012 * (s * 20.).min(1.) } else { -35f32.to_radians() * (-s).powf(1.15) }
+    if s > 0. {
+        56f32.to_radians() * s.powf(1.55) + 0.012 * (s * 20.).min(1.)
+    } else {
+        -35f32.to_radians() * (-s).powf(1.15)
+    }
 }
 
 /// `noon`: where the sun is at noon, as an angle from x toward y.
@@ -123,8 +127,7 @@ impl Sky {
         });
 
         use Kind::{Canvas, Layers, Output, Sampler, Texture, Uniform};
-        let reads =
-            gpu.layout("air", ShaderStages::COMPUTE, &[Uniform, Sampler, Layers, Layers, Layers, Texture]);
+        let reads = gpu.layout("air", ShaderStages::COMPUTE, &[Uniform, Sampler, Layers, Layers, Layers, Texture]);
         let writes = gpu.layout("air out", ShaderStages::COMPUTE, &[Canvas, Output]);
         let bound = std::array::from_fn(|k| {
             let input = |i: usize| seen(if i < k { &made[i] } else { &none[0] });
@@ -142,8 +145,12 @@ impl Sky {
             );
             [read, gpu.bind("air out", &writes, &[seen(made.get(k).unwrap_or(&none[1])), light.as_entire_binding()])]
         });
-        let steps =
-            gpu.steps("air", include_str!("shaders/air.wgsl"), &[&reads, &writes], ["cs_through", "cs_often", "cs_sky", "cs_light"]);
+        let steps = gpu.steps(
+            "air",
+            include_str!("shaders/air.wgsl"),
+            &[&reads, &writes],
+            ["cs_through", "cs_often", "cs_sky", "cs_light"],
+        );
         let [.., picture] = made;
         Self { what, air, steps, bound, picture, into, light, last: None }
     }
@@ -193,8 +200,7 @@ impl Sky {
         let (clean, m) = (air::clean(), air::to_color());
         // over a way on which it matters
         const FAR: f32 = 3000.;
-        let left: [f32; 12] =
-            std::array::from_fn(|i| (-(clean[i] + self.what.dims[i] * dust / DUST) * FAR).exp());
+        let left: [f32; 12] = std::array::from_fn(|i| (-(clean[i] + self.what.dims[i] * dust / DUST) * FAR).exp());
         air::sums(&m, &left).map(|v| -v.max(1e-6).ln() / FAR)
     }
 }
