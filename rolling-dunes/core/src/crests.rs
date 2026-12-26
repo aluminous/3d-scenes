@@ -10,7 +10,8 @@ pub struct Crest {
     at: [f32; 4],
     /// How far above the ground its height is on the way of the wind.
     over: [f32; 4],
-    /// How thick, how far, and a number of its own: far away only pieces with a low one are drawn (`smoke.wgsl`).
+    /// How thick, how far, a number of its own, because far away only pieces with a low one are drawn (`smoke.wgsl`),
+    /// and how steeply the crest climbs to the left of the wind.
     own: [f32; 4],
 }
 
@@ -65,14 +66,28 @@ impl Crests {
                 {
                     continue;
                 }
-                // to where the wind leaves the ground: on the points of the grid they would stand in steps
-                let on = |s: f32| land.height(at[0] + w[0] * s, at[1] + w[1] * s);
-                let s = (-2..=6)
-                    .map(|k| k as f32 * 0.25 * level.cell)
-                    .max_by(|a, b| (on(*a) + STILL * a).total_cmp(&(on(*b) + STILL * b)))
-                    .unwrap_or(0.);
+                // to where the wind leaves the ground: on the points of the grid they would stand in steps. `c`: so far to
+                // the left of it
+                let leaves = |c: f32, first: i32, last: i32, step: f32| {
+                    let on = |s: f32| {
+                        let s = s * level.cell;
+                        let c = c * level.cell;
+                        (s, land.height(at[0] + w[0] * s - w[1] * c, at[1] + w[1] * s + w[0] * c))
+                    };
+                    let mut best = (0., f32::MIN);
+                    for k in first..=last {
+                        let (s, h) = on(k as f32 * step);
+                        if h + STILL * s > best.1 + STILL * best.0 {
+                            best = (s, h);
+                        }
+                    }
+                    best
+                };
+                let (s, high) = leaves(0., -2, 6, 0.25);
+                // what it blows off lies along the crest. Level, one behind the other, they would look like stairs
+                let [right, left] = [-1.5, 1.5].map(|c| leaves(c, -5, 7, 0.5).1);
+                let climb = ((left - right) / (3. * level.cell)).clamp(-0.7, 0.7);
                 let at = [at[0] + w[0] * s, at[1] + w[1] * s];
-                let high = land.height(at[0], at[1]);
                 // how long the slope is behind it: small steps do not smoke
                 let below = |s: f32| high - land.height(at[0] + w[0] * s, at[1] + w[1] * s);
                 let drop = below(12.).max(below(30.) * 0.8);
@@ -87,7 +102,7 @@ impl Crests {
                 lists[y * across / N * across + x * across / N].push(Crest {
                     at: [at[0] - middle[0], at[1] - middle[1], high, level.cell],
                     over: [0., 1., 2., 3.].map(|t| below(long * t / 3.)),
-                    own: [strong, long, lot, 0.],
+                    own: [strong, long, lot, climb],
                 });
             }
             for mut list in lists.into_iter().filter(|l| !l.is_empty()) {

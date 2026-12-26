@@ -45,7 +45,8 @@ fn spiral(i: i32, all_: i32) -> vec2f {
   if wide < 0.6 { return vec4f(own.rgb, 0.); }
   // each tap stands for all that lies between it and the next: a smaller picture, where they are far apart
   let level = log2(max(wide*0.5*1.7725/sqrt(f32(TAPS))*0.9, 1.));
-  var sum = vec4f(own.rgb, 1.)*0.5;
+  // in a wide disc the point itself is one of many, or a bright one would show in the middle of its own
+  var sum = vec4f(own.rgb, 1.)*mix(0.5, 0.01, smoothstep(2., 6., wide));
   var over = 0.;
   for (var i = 0; i < TAPS; i++) {
     let o = spiral(i, TAPS)*wide;

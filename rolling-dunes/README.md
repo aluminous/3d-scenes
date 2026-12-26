@@ -16,6 +16,8 @@ Why it is built this way, and what the physics rest on: `PLAN.md`. What has been
 
 Keys 1 to 8, or the buttons, go to a place. The button of the place you are at brings you back to where you stood at first. H hides the controls.
 
+The page draws as sharply as the device can: it begins with fewer pixels than the screen has, tries more while no frame comes late, and takes them back when it gets slow. "Controls" shows how many it draws, and how fast.
+
 The wallpaper moves only with the home screens and the tilt of the phone. The furrows that a finger once drew are switched off everywhere, because they did not look like furrows yet; `marks.rs` still has them, and `touch=` in `native` shows one.
 
 ## Build

@@ -106,6 +106,8 @@ struct Screen {
     smoke_group: BindGroup,
     blur_groups: [BindGroup; 4],
     down_groups: Vec<BindGroup>,
+    /// Instead of the first of them, where some of the picture is out of focus.
+    down_blurred: BindGroup,
     back_groups: Vec<BindGroup>,
     last_group: BindGroup,
 }
@@ -433,6 +435,8 @@ impl Scene {
         let half = |from| gpu.bind("blur", one, &[seen(from)]);
         let blur_groups = [pair(&light, &smoke), half(&halves_[0]), half(&halves_[1]), half(&all)];
         let discs = make(2, LIGHT, 1);
+        // a bright point that is out of focus has its glare round all of its disc
+        let down_blurred = pair(&discs, &smoke);
         let last_group = gpu.bind("last", four, &[seen(&light), seen(&smoke), seen(&back[0]), seen(&discs)]);
         Screen {
             size,
@@ -447,6 +451,7 @@ impl Scene {
             smoke_group,
             blur_groups,
             down_groups,
+            down_blurred,
             back_groups,
             last_group,
         }
@@ -794,7 +799,8 @@ impl Scene {
                 pass.draw(0..3, 0..1);
             }
         }
-        let steps = (screen.down.iter().zip(&screen.down_groups).map(|s| (s, 0)))
+        let first = if blur > 0. { &screen.down_blurred } else { &screen.down_groups[0] };
+        let steps = (screen.down.iter().zip([first].into_iter().chain(&screen.down_groups[1..])).map(|s| (s, 0)))
             .chain(screen.back.iter().zip(&screen.back_groups).rev().map(|s| (s, 1)));
         for ((to, group), way) in steps {
             let mut pass = gpu.draw(&mut encoder, "glare", to, None, None);

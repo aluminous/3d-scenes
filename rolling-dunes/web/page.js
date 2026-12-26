@@ -11,8 +11,19 @@ const limit = (x, a, b) => Math.min(b, Math.max(a, x));
 // For tests: a script that runs before this one can set window.__OPT = {manual: true, place, hour, dpr, fine}.
 // The page then stands still and hands over the scene as window.__dunes.
 const wanted = window.__OPT ?? {};
-/** How sharp the picture is. */
-const effort = {dpr: wanted.dpr ?? (small ? 2 : 1.6), scale: 1};
+/** Steps of sharpness. It begins with 1, which most can draw. */
+const STEPS = [.45, .53, .62, .72, .85, 1, 1.18, 1.4, 1.65, 2], FIRST = 5;
+/**
+ * How sharp the picture is: pixels of ours to one of the page, `dpr` of them at the first step. While there is time for it
+ * (`hold`), it goes up to `most`, or to what the screen has.
+ */
+const effort = {
+  dpr: wanted.dpr ?? (small ? 2 : 1.6), most: wanted.dpr ?? (small ? 3 : 2), step: FIRST,
+  // frames since we tried a sharper picture, 0 if we do not, and how many of them came late
+  tried: 0, late: 0,
+  // so many good frames until we try again, and whether the last try was too much
+  wait: 180, enough: false,
+};
 
 let dunes;
 const cover = $('load');
@@ -28,9 +39,22 @@ function fail(text, again = false) {
   $('again').hidden = !again;
 }
 
+/** The canvas in pixels of the screen, if the browser tells. One more or less, and a sharp picture is blurred again. */
+let exact;
+try {
+  new ResizeObserver(([e]) => {
+    const [box] = e.devicePixelContentBoxSize;
+    exact = [box.inlineSize, box.blockSize];
+  }).observe(canvas, {box: 'device-pixel-content-box'});
+} catch { /* then it is nearly right */ }
+
+/** How many pixels to one of the page the screen can show. */
+const sharpest = () => Math.min(devicePixelRatio || 1, effort.most);
+
 function resize() {
-  const d = Math.min(devicePixelRatio || 1, effort.dpr)*effort.scale;
-  const [w, h] = [canvas.clientWidth, canvas.clientHeight].map(n => Math.max(64, Math.round(n*d)));
+  const own = devicePixelRatio || 1, d = Math.min(Math.min(own, effort.dpr)*STEPS[effort.step], sharpest());
+  let [w, h] = [canvas.clientWidth, canvas.clientHeight].map(n => Math.max(64, Math.round(n*d)));
+  if (d === own && exact && Math.hypot(exact[0] - w, exact[1] - h) < 3) [w, h] = exact;
   if (w === canvas.width && h === canvas.height) return;
   [canvas.width, canvas.height] = [w, h];
   dunes?.resize(w, h);
@@ -73,7 +97,7 @@ function frame(now) {
     requestAnimationFrame(frame);
     return;
   }
-  const dt = Math.min(raw/1000, .1);
+  const dt = limit(raw/1000, 0, .1);
   try {
     resize();
     walk(dt);
@@ -89,8 +113,11 @@ function frame(now) {
   // a browser that saves power shows 30 frames a second, however quick we are
   if (pace.mean > 24) dunes.settled().then(() => { pace.busy += (performance.now() - begun - pace.busy)*.06; });
   hold(raw, dt);
-  tell(now, begun);
+  tell(now);
 }
+
+// out of sight no frames are asked for: that gap says nothing about how quick we are
+document.addEventListener('visibilitychange', () => { [pace.last, told.time] = [performance.now(), 0]; });
 
 /** How often the graphics device was lost soon after it had come, and when it last came. */
 const losses = {soon: 0, came: 0};
@@ -119,36 +146,47 @@ async function reopen() {
 const told = {frames: 0, time: 0};
 
 /** Writes the speed into the panel once a second: whoever tries the page on another device can read it off. */
-function tell(now, begun) {
+function tell(now) {
   if (!told.time) [told.frames, told.time] = [0, now];
   else told.frames++;
   if (now - told.time < 1000) return;
   const rate = 1000*told.frames/(now - told.time);
   [told.frames, told.time] = [0, now];
-  dunes.settled().then(() => {
-    const work = Math.round(performance.now() - begun), wrong = dunes.wrong();
-    $('speed').textContent = wrong ? `The graphics driver complains: ${wrong.slice(0, 300)}` : `${rate.toFixed(rate < 10 ? 1 : 0)} frames a second, ${work} ms each, ${canvas.width}\u00a0×\u00a0${canvas.height}`;
-  });
+  const wrong = dunes.wrong();
+  $('speed').textContent = wrong ? `The graphics driver complains: ${wrong.slice(0, 300)}`
+    : `${rate.toFixed(rate < 10 ? 1 : 0)} frames a second, ${canvas.width}\u00a0×\u00a0${canvas.height}${effort.enough ? ', sharper was too slow' : ''}`;
 }
 
-/** Holds the frame rate: draws fewer pixels if it is too slow, and more again later. */
+/** Holds the frame rate: draws fewer pixels if it is too slow, and tries more of them while it is quick. */
 function hold(raw, dt) {
   const p = pace, e = effort;
   p.mean += (Math.min(raw, 400) - p.mean)*.06;
   p.time += dt;
   if (p.time < 2) return;
-  if (p.mean > 24 && p.busy > 17) {
+  if (e.tried) {
+    // a new size makes the first few frames slow by itself
+    if (++e.tried > 15 && raw > 20) e.late++;
+    if (e.late > 10) {
+      // too much. Not again for a while, and longer each time
+      Object.assign(e, {step: e.step - 1, tried: 0, enough: true, wait: Math.max(1200, e.wait*3)});
+      [p.slow, p.fast, p.mean] = [0, 0, 16];
+    } else if (e.tried > 200) Object.assign(e, {tried: 0, wait: 180});
+    return;
+  }
+  // more pixels than usual are only for those who do not miss a frame
+  if (e.step > FIRST ? p.mean > 19 : p.mean > 24 && p.busy > 17) {
     if (++p.slow > 45) {
-      [p.slow, p.fast] = [0, -600];
-      if (e.scale > .45) e.scale *= .85;
+      [p.slow, p.fast] = [0, 0];
+      Object.assign(e, {step: Math.max(0, e.step - 1), enough: true, wait: Math.max(1200, e.wait)});
     }
   } else p.slow = Math.max(0, p.slow - 2);
   if (p.mean < 17.5) {
-    if (++p.fast > 900 && e.scale < 1) {
-      p.fast = -2400;
-      e.scale = Math.min(1, e.scale/.85);
+    const more = Math.min(devicePixelRatio || 1, e.dpr)*STEPS[e.step] < sharpest();
+    if (++p.fast > e.wait && more && e.step < STEPS.length - 1) {
+      p.fast = 0;
+      Object.assign(e, {step: e.step + 1, tried: 1, late: 0, enough: false});
     }
-  } else p.fast = Math.min(p.fast, 0);
+  } else p.fast = Math.max(0, p.fast - 5);
 }
 
 /* ───────── what the visitor does ───────── */
@@ -208,6 +246,7 @@ function go(to) {
     want.hour = is.hour = Dunes.hours()[to];
     $('hour').value = want.hour;
   }
+  if (to !== place) Object.assign(effort, {wait: Math.min(effort.wait, 600), enough: false});
   place = to;
   dunes.go(to, !calm);
   mark();

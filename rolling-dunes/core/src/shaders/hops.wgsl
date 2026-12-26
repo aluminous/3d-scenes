@@ -195,9 +195,10 @@ const SQUARES = 5;
   if sharp > 0. && off < radius + soft + 1.5 {
     var sum = vec4f(0.);
     var more = vec3f(0.);
-    // the edges of all those looks would show as stripes, so each pixel has its own
-    let looks = select(8, 32, soft > 1.);
-    let turned = select(0.5, 2.*PI*fract(52.98*fract(dot(floor(v.at.xy), vec2f(0.0671, 0.00584)))), soft > 1.);
+    // so many that they lie about a pixel apart: the edge of a grain would show as stripes, once for each look. Where that
+    // would be too many, each pixel has its own
+    let looks = clamp(i32(2.4*(soft + 0.6)*(soft + 0.6)), 8, 64);
+    let turned = select(0.5, 2.*PI*fract(52.98*fract(dot(floor(v.at.xy), vec2f(0.0671, 0.00584)))), looks == 64);
     for (var i = 0; i < looks; i++) {
       let c = look(v.own, v.spin, d, (v.q + spiral(i, looks, turned)*(soft + 0.6))/radius, v.way.w);
       sum += vec4f(c.body, 1.)*c.there;
