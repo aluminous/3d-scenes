@@ -819,14 +819,15 @@ impl Scene {
         };
         let Lens { eye, right, above, ahead, half: [tx, ty] } = lens;
         // a small picture of the land, a little shifted each time
-        let slow = (0..3).all(|i| (lamp[i] - self.lamp[i]).abs() < 2e-4);
+        let went = (0..3).map(|i| (lamp[i] - self.lamp[i]).abs()).fold(0., f32::max);
         self.lamp = lamp;
         let shift = match (&mut self.up, &self.screen.small) {
             (Some(up), Some(small)) => {
-                if now.dt == 0. {
+                // after a jump of the clock no light is as it was
+                if now.dt == 0. || went > 0.05 {
                     up.forget();
                 }
-                up.begin(&self.gpu, &lens, up_, small.size, self.screen.size, slow)
+                up.begin(&self.gpu, &lens, up_, small.size, self.screen.size, went < 2e-4)
             }
             _ => [0.; 2],
         };

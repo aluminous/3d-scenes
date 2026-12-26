@@ -167,7 +167,7 @@ fn quick_fingers(device: &Device, queue: &Queue, plain: Input) {
     }
 }
 
-/// GSR 2 puts many pictures together, but the first has to do alone.
+/// GSR 2 puts many pictures together, but the first has to do alone, and so has the first after a jump of the clock.
 fn upscaled() {
     let (gpu, _) = pollster::block_on(native::open());
     let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
@@ -190,6 +190,18 @@ fn upscaled() {
         println!("GSR 2 x {by}: the first picture is at most {far:.1} of 255 off");
         assert!(far < 4., "{small:?} instead of {whole:?}");
     }
+    let mut at = |hour: f32| {
+        scene.frame(&t.create_view(&Default::default()), &Now { hour, dt: 1. / 60., wind: 0., ..STILL });
+        native::read(&scene.gpu, &t, 4)
+    };
+    let day = at(16.);
+    for _ in 0..20 {
+        at(22.);
+    }
+    let again = at(16.);
+    let far = day.iter().zip(&again).map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>() / day.len() as f32;
+    println!("GSR 2: a picture of the day is {far:.1} of 255 off if there was night before it");
+    assert!(far < 2.);
 }
 
 fn main() {
