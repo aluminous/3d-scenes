@@ -3,7 +3,11 @@
 ## Needs a person
 - **The wallpaper on a warm phone.** The app now draws less when frames come late (below). Whether the steps can be seen, and how well they keep up, only shows on a phone in use.
 
+- **The new web page on a phone** (`web/`). Does it look and feel like the first one, and how long does it take to start? The web site shows it now. To go back, put `"archipelago": "cp index.html \"$OUT\""` in `.github/pages/scenes.json`. Once nobody misses the first page, `index.html`, `bench/` and `tools/compare` can go.
+
 ## Done
+- The new web page has everything the first one has: time, clouds, squalls, length of a day, detail (steps down by itself), looking around by finger, mouse and keys, height, other islands, full screen, hours by name in the address, no lightning and a pause at the start for those who want little motion. Stepped alike in the same browser, the two pages differ by 0.002 of 255 on average. New: it builds the scene again where it was when the browser takes the graphics device away, and tries WebGPU when WebGL does not work.
+- The engine's file is 1.2 MB compressed. Built for size (`opt-level = "s"`) it would be 1.0 MB: not worth slower sums. Brotli instead of gzip is up to the server.
 - The scene, its engine, the web version and the speed test are in this folder. Build output is not. The first Android app was taken out once the shared one did everything it did; it is in the history up to f6d32de.
 - The engine fits the shared wallpaper app: the adapter in `wallpaper-app/scenes/archipelago` drives it as it is.
 - Code review of the engine and of the first Android app, each by a reviewer who had not seen the code before. No difference in the picture and no lasting leak found. The clear-cut findings are fixed.
@@ -32,7 +36,7 @@
 - The shared app passes its checklist in emulators with Android 14 and 17 (`WALLPAPER-APP-TEST.md`). Look again when that app changes.
 
 ## Choices made
-- The page stays the only source of the shaders, so speed work on them changes the page here too. The live page is still the version before that; they look the same.
+- `core/glsl` is the source of the shaders since the new page. The first page keeps its own copy, which stays as it was that day. Its private copy on claude.ai is a version older, before the work on speed; they look the same.
 - The Android app stays targeted at Android 16 and run on 11 and up. A higher target changes nothing in what can be drawn: that comes from the graphics driver. Android 17 brings nothing new for wallpapers.
 
 ## Tried and dropped

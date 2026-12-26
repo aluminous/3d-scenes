@@ -1,0 +1,11 @@
+{
+  "archipelago": "web/build.sh \"$OUT\"",
+  "brutalist-city": "web/build.sh \"$OUT\"",
+  "cube-of-sea": "web/build.sh && cp -r web/dist/. \"$OUT\"",
+  "shipping-yard": "./build.sh && cp -r dist/. \"$OUT\"",
+  "six-forests": "rust/build-web.sh && cp -r rust/dist/. \"$OUT\"",
+  "tabletop-city": "web/build.sh \"$OUT\"",
+  "tropical-seaside": "./build-web.sh && cp -r dist/. \"$OUT\"",
+  "unfinished-city": "web/build.sh && cp -r web/dist/. \"$OUT\"",
+  "windy-hill": "web/build.sh \"$OUT\""
+}

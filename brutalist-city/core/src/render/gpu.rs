@@ -284,18 +284,6 @@ impl Gpu {
         entry: &str,
         layouts: &[&BindGroupLayout],
     ) -> ComputePipeline {
-        self.worker_with(label, module, entry, layouts, &[])
-    }
-
-    /// The same with values for the constants that the shader leaves open.
-    pub fn worker_with(
-        &self,
-        label: &str,
-        module: &ShaderModule,
-        entry: &str,
-        layouts: &[&BindGroupLayout],
-        constants: &[(&str, f64)],
-    ) -> ComputePipeline {
         let bind_group_layouts: Vec<_> = layouts.iter().map(|l| Some(*l)).collect();
         let layout =
             PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &bind_group_layouts, immediate_size: 0 };
@@ -304,7 +292,7 @@ impl Gpu {
             layout: Some(&self.device.create_pipeline_layout(&layout)),
             module,
             entry_point: Some(entry),
-            compilation_options: PipelineCompilationOptions { constants, ..Default::default() },
+            compilation_options: Default::default(),
             cache: None,
         })
     }

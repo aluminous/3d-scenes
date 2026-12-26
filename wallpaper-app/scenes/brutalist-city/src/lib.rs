@@ -17,7 +17,7 @@ impl Core for City {
     fn frame(&mut self, target: &TextureView, i: &Input) {
         self.scene.frame(target, &input(i));
         if let Some(why) = self.scene.trouble().filter(|_| !self.told) {
-            log::error!("The graphics driver does not draw from lists the usual way. The city is complete all the same. What was tried: {why}.");
+            log::error!("The graphics driver does something odd with the lists of what can be seen. The city is complete all the same. {why}.");
             self.told = true;
         }
     }

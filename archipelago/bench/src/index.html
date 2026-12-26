@@ -68,7 +68,7 @@ let lib;
 async function openEngine(size,kind,hidden=HIDE){ const gpu=kind!=='gl';
   if(gpu&&!navigator.gpu) throw Error('this browser has no WebGPU');
   lib??=(async()=>{ const m=await import('./engine/web.js'); await m.default(); return m.Engine; })(); const Engine=await lib, cv=canvas();
-  const e=await Engine.create(cv,gpu,HOUR,LEVEL,SEED), z=e.resize(size.w,size.h,size.dpr); cv.width=z>>>16; cv.height=z&65535; e.configure(); const gl=gpu?null:cv.getContext('webgl2');
+  const e=await Engine.create(cv,gpu,LEVEL,SEED,7,[HOUR,.5,0,0,-.62,5.1,40,0,0]), z=e.resize(size.w,size.h,size.dpr); cv.width=z>>>16; cv.height=z&65535; e.configure(); const gl=gpu?null:cv.getContext('webgl2');
   return {cv,info:e.adapter(),skip:v=>e.skip(v),frame:dt=>hidden?e.render_hidden(dt):e.render(dt),done:async()=>{ if(gpu) await e.done(); else finish(gl); if(e.lost()||cv.lost||gl?.isContextLost()) throw Error('the browser took the graphics device away'); },close(){ e.close(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); cv.remove(); },
     async picture(n,dt){ for(let i=0;i<n;i++) e.render_hidden(dt); const p=await e.pixels(); return new ImageData(new Uint8ClampedArray(p.buffer,p.byteOffset,p.length),cv.width,cv.height); }};
 }

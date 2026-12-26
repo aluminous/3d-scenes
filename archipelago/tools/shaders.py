@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""Generates core/shaders/*.wgsl and core/src/programs.rs from the shaders in the web page.
+"""Generates core/shaders/*.wgsl and core/src/programs.rs from core/glsl, the source of the shaders.
 
-The page stays the single source of the shaders. Each program is respelled as Vulkan-style GLSL and translated
-by naga (wgpu's own translator).  usage: shaders.py page.html path/to/naga
+They are written for WebGL 2. Each program is respelled as Vulkan-style GLSL and translated by naga (wgpu's own translator).
+usage: shaders.py path/to/naga
 """
 import re, subprocess, os, sys, tempfile
-page, NAGA = sys.argv[1:3]
+NAGA = sys.argv[1]
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'core')
-s = open(page).read(); src = dict(re.findall(r'<script type="x-shader" id="([^"]+)">(.*?)</script>', s, re.S))
+ORDER = 'full.vert noise bake3 bake2 bakeW wx bakeT common terrain max enc carve plant tree.vert tree.frag shadow ground cloud resolve paint splat.vert splat.frag light.vert light.frag beam.vert beam.frag bolt.vert bolt.frag bird.vert bird.frag'  # decides the order of the uniforms
+src = {n: open(os.path.join(ROOT, 'glsl', n + '.glsl')).read() for n in ORDER.split()}
 HEAD = '#version 450 core\n' + ''.join(f'#define {k} {v}.\n' for k, v in dict(TP=56, WP=38, N3=128, SHN=768, PN=1280).items())
 TEX = ['tT', 'tN', 'tW', 'tW0', 'tS', 'tX', 'tL', 'tR', 'tC', 'tD', 'tE', 'tG', 'tH', 'tSh', 't3']
-C = 's-com'; NC = 'uniform vec2 uCan;\n'
+C = 'common'; NC = 'uniform vec2 uCan;\n'
 P = [  # name, fragment parts, vertex, defines, drawn straight to the screen?
- ('bake3', ['s-noise', 's-bake3'], 's-vs', '', 0), ('bake2', ['s-noise', 's-bake2'], 's-vs', '', 0), ('bakeW', ['s-noise', 's-bakeW'], 's-vs', '', 0),
- ('bakeT', ['s-noise', 's-bakeT'], 's-vs', '', 0), ('max', [C, 's-max'], 's-vs', '', 0), ('enc', [C, 's-enc'], 's-vs', '', 0), ('carve', [C, 's-carve'], 's-vs', '', 0),
- ('plant', [C, 's-noise', 's-terr', 's-plant'], 's-vs', '', 0), ('splat', ['s-splatf'], 's-splatv', '', 0), ('shadow', [C, 's-shadow'], 's-vs', '', 0), ('wx', [C, 's-wx'], 's-vs', '', 0),
- *[(f'cloud{n}', [C, 's-cloud'], 's-vs', f'#define STEPS {n}\n', 0) for n in (52, 64, 80, 110)],
- ('ground', [C, 's-terr', 's-ground'], 's-vs', '', 0), ('tree', [C, 's-terr', 's-treef'], 's-treev', '#define SHP false\n', 0), ('treeshade', [C, 's-terr', 's-treef'], 's-treev', '#define SHP true\n', 0),
- ('resolve', [C, 's-resolve'], 's-vs', '', 0),
- ('paint', [C, 's-paint'], 's-vs', NC, 1), ('light', [C, 's-lightf'], 's-lightv', '', 1), ('beam', [C, 's-beamf'], 's-beamv', '', 1), ('bolt', [C, 's-boltf'], 's-boltv', '', 1), ('bird', [C, 's-birdf'], 's-birdv', NC, 1)]
+ ('bake3', ['noise', 'bake3'], 'full.vert', '', 0), ('bake2', ['noise', 'bake2'], 'full.vert', '', 0), ('bakeW', ['noise', 'bakeW'], 'full.vert', '', 0),
+ ('bakeT', ['noise', 'bakeT'], 'full.vert', '', 0), ('max', [C, 'max'], 'full.vert', '', 0), ('enc', [C, 'enc'], 'full.vert', '', 0), ('carve', [C, 'carve'], 'full.vert', '', 0),
+ ('plant', [C, 'noise', 'terrain', 'plant'], 'full.vert', '', 0), ('splat', ['splat.frag'], 'splat.vert', '', 0), ('shadow', [C, 'shadow'], 'full.vert', '', 0), ('wx', [C, 'wx'], 'full.vert', '', 0),
+ *[(f'cloud{n}', [C, 'cloud'], 'full.vert', f'#define STEPS {n}\n', 0) for n in (52, 64, 80, 110)],
+ ('ground', [C, 'terrain', 'ground'], 'full.vert', '', 0), ('tree', [C, 'terrain', 'tree.frag'], 'tree.vert', '#define SHP false\n', 0), ('treeshade', [C, 'terrain', 'tree.frag'], 'tree.vert', '#define SHP true\n', 0),
+ ('resolve', [C, 'resolve'], 'full.vert', '', 0),
+ ('paint', [C, 'paint'], 'full.vert', NC, 1), ('light', [C, 'light.frag'], 'light.vert', '', 1), ('beam', [C, 'beam.frag'], 'beam.vert', '', 1), ('bolt', [C, 'bolt.frag'], 'bolt.vert', '', 1), ('bird', [C, 'bird.frag'], 'bird.vert', NC, 1)]
 
 # ---- uniform blocks (std140), shared by every program
 PER_DRAW = ['uOff', 'uRng', 'uCnt', 'uSeg']; ISLANDS = ['uI', 'uJ']; U = {}
@@ -86,8 +87,8 @@ def conv(name, t, stage, loc, screen, points):
 out = os.path.join(ROOT, 'shaders'); [os.remove(os.path.join(out, f)) for f in os.listdir(out)]; rows = ''
 tmp = tempfile.mkdtemp()
 for name, fs, v, df, screen in P:
-    loc = {}; used = {}; points = v in ('s-splatv', 's-lightv')
-    vs = ('' if v == 's-vs' else src[C] + '\n' + (src['s-terr'] if re.search(r's-(tree|light|beam)v', v) else '')) + src[v]
+    loc = {}; used = {}; points = v in ('splat.vert', 'light.vert')
+    vs = ('' if v == 'full.vert' else src[C] + '\n' + (src['terrain'] if v in ('tree.vert', 'light.vert', 'beam.vert') else '')) + src[v]
     for k, (stage, body) in enumerate((('vert', vs), ('frag', '\n'.join(src[x] for x in fs)))):
         defs = '' if df == NC else df; h, t = conv(name, body, stage, loc, screen, points)
         f = f'{tmp}/{name}.{stage}'; w = f'{out}/{name}.{stage}.wgsl'; open(f, 'w').write(h + defs + t)
@@ -97,7 +98,7 @@ for name, fs, v, df, screen in P:
         for g, b in {(int(a), int(c)) for a, c in re.findall(r'@group\((\d+)\) @binding\((\d+)\)', wg)}:
             if g == 1: used[b // 2] = used.get(b // 2, 0) | 1 << k
     rows += f'    Program {{ name: "{name}", vs: include_str!("../shaders/{name}.vert.wgsl"), fs: include_str!("../shaders/{name}.frag.wgsl"), tex: &{sorted(used.items())} }},\n'
-rs = '// Generated by tools/shaders.py from the web page. Do not edit.\n#![allow(non_snake_case, non_upper_case_globals)]\n\n'
+rs = '// Generated by tools/shaders.py from core/glsl. Do not edit.\n#![allow(non_snake_case, non_upper_case_globals)]\n\n'
 for n, _, r, e in BL: rs += f'#[repr(C)]\n#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]\npub struct {n} {{\n{r}}} // {e} bytes\nconst _: () = assert!(core::mem::size_of::<{n}>() == {e});\n\n'
 rs += '/// Texture slots, in binding order.\n' + ''.join(f'pub const {n}: usize = {i};\n' for i, n in enumerate(TEX)) + f'pub const TEXTURES: usize = {len(TEX)};\n\n'
 rs += '/// tex: the slots it reads, and from which stages (1 vertex, 2 fragment, 3 both).\npub struct Program {\n    pub name: &\'static str,\n    pub vs: &\'static str,\n    pub fs: &\'static str,\n    pub tex: &\'static [(usize, u8)],\n}\n\npub const PROGRAMS: &[Program] = &[\n' + rows + '];\n'

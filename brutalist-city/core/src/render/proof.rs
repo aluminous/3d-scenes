@@ -7,10 +7,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use wgpu::*;
 
-/// What the card needs for a call, as numbers of 4 bytes.
-const CALL: usize = 5;
-/// Bytes that say whether anything was drawn.
-const DRAWN: u64 = 8;
+/// What is counted: pixels of the depth that comes first, drawn from the lists; the same drawn directly, to compare; and pixels
+/// of the picture drawn from the lists.
+pub const COUNTS: usize = 3;
 /// The corners of a face, as two triangles.
 const QUAD: [u32; 6] = [2, 0, 1, 3, 0, 2];
 
@@ -20,37 +19,44 @@ pub type Verdict = Result<String, String>;
 /// A copy of what was worked out for one frame.
 pub struct Proof {
     copy: Buffer,
+    /// Where the counts are put on their way into the copy.
+    counts: Buffer,
     parts: Vec<Part>,
     corners: usize,
-    ranges: bool,
     /// 0 until the copy has been asked for, then 1, 2 when it is there, and 3 if it does not come.
     state: Arc<AtomicU32>,
 }
 
 impl Proof {
-    /// Copies the lists. `corners`: how many places there are for corners.
-    /// `watch`: whether anything was drawn. `ranges`: there is no list of corners, only calls.
-    pub fn new(
-        gpu: &Gpu,
-        encoder: &mut CommandEncoder,
-        parts: &[Part],
-        corners: u32,
-        from: [&Buffer; 3],
-        watch: &QuerySet,
-        ranges: bool,
-    ) -> Self {
-        let drawn = gpu.buffer("drawn", BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC, DRAWN);
-        encoder.resolve_query_set(watch, 0..1, &drawn, 0);
-        let sizes = [DRAWN, (parts.len() * CALL) as u64 * 4, u64::from(corners) * 4, from[2].size()];
-        let from = [&drawn, from[0], from[1], from[2]];
-        let usage = BufferUsages::COPY_DST | BufferUsages::MAP_READ;
-        let copy = gpu.buffer("proof", usage, sizes.iter().sum());
-        let mut at = 0;
-        for (buffer, size) in from.iter().zip(sizes) {
-            encoder.copy_buffer_to_buffer(buffer, 0, &copy, at, size);
-            at += size;
+    /// `corners`: how many places there are for corners. `tiles`: bytes of the distances.
+    pub fn new(gpu: &Gpu, parts: &[Part], corners: u32, tiles: u64) -> Self {
+        let counts = (COUNTS * 8) as u64;
+        Self {
+            copy: gpu.buffer("proof", BufferUsages::MAP_READ, counts + u64::from(corners) * 8 + tiles),
+            counts: gpu.buffer("counts", BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC, counts),
+            parts: parts.to_vec(),
+            corners: corners as usize,
+            state: Arc::default(),
         }
-        Self { copy, parts: parts.to_vec(), corners: corners as usize, ranges, state: Arc::default() }
+    }
+
+    /// After the lists of what was seen in the frame before.
+    pub fn note_known(&self, encoder: &mut CommandEncoder, corners: &Buffer) {
+        encoder.copy_buffer_to_buffer(corners, 0, &self.copy, self.counts.size(), self.corners as u64 * 4);
+    }
+
+    /// After the lists of all that is seen.
+    pub fn note_seen(&self, encoder: &mut CommandEncoder, corners: &Buffer, tiles: &Buffer) {
+        let size = self.corners as u64 * 4;
+        let at = self.counts.size() + size;
+        encoder.copy_buffer_to_buffer(corners, 0, &self.copy, at, size);
+        encoder.copy_buffer_to_buffer(tiles, 0, &self.copy, at + size, tiles.size());
+    }
+
+    /// After everything has been drawn.
+    pub fn note_counts(&self, encoder: &mut CommandEncoder, counts: &QuerySet) {
+        encoder.resolve_query_set(counts, 0..COUNTS as u32, &self.counts, 0);
+        encoder.copy_buffer_to_buffer(&self.counts, 0, &self.copy, 0, self.counts.size());
     }
 
     /// To be called once a frame, after the one that was copied. The verdict, as soon as there is one.
@@ -66,68 +72,65 @@ impl Proof {
             2 => {
                 let bytes = self.copy.get_mapped_range(..).ok()?;
                 let numbers: Vec<u32> = bytemuck::pod_collect_to_vec(&bytes);
-                let (drawn, rest) = numbers.split_at(DRAWN as usize / 4);
-                let (calls, rest) = rest.split_at(self.parts.len() * CALL);
-                let (corners, tiles) = rest.split_at(self.corners);
-                Some(judge(&self.parts, drawn != [0, 0], calls, (!self.ranges).then_some(corners), tiles))
+                let (counts, rest) = numbers.split_at(COUNTS * 2);
+                let counts = std::array::from_fn(|i| counts[i * 2] | counts[i * 2 + 1]);
+                let (known, rest) = rest.split_at(self.corners);
+                let (seen, tiles) = rest.split_at(self.corners);
+                Some(judge(&self.parts, counts, [known, seen], tiles))
             }
             _ => Some(Ok("nobody could look".into())),
         }
     }
 }
 
-/// Whether the lists make sense and something was drawn from them. `corners`: none if the calls are for ranges of all faces.
-fn judge(parts: &[Part], drawn: bool, calls: &[u32], corners: Option<&[u32]>, tiles: &[u32]) -> Verdict {
-    let mut listed = 0;
+/// Whether the lists make sense and something was drawn from them.
+fn judge(parts: &[Part], [first, direct, drawn]: [u32; COUNTS], lists: [&[u32]; 2], tiles: &[u32]) -> Verdict {
     let mut wrong = None;
-    for (part, call) in parts.iter().zip(calls.as_chunks::<CALL>().0) {
-        let good = match corners {
-            Some(corners) => is_list(part, call, corners),
-            None => is_range(part, call),
-        };
-        if good {
-            listed += call[0] / 6;
-        } else {
-            wrong = wrong.or(Some(format!("call {call:?} of {part:?}")));
+    let [known, listed] = lists.map(|corners| {
+        let mut all = 0;
+        for part in parts {
+            match faces_on_list(part, corners) {
+                Some(faces) => all += faces,
+                None => wrong = wrong.or(Some(*part)),
+            }
         }
-    }
+        all
+    });
     let depths = tiles.iter().map(|t| f32::from_bits(*t));
     let near = depths.clone().filter(|d| d.is_nan() || *d <= 0.).count();
     let far = depths.filter(|d| *d >= 1.).count();
-    let state = format!("{listed} faces in {} parts, {near} near and {far} far of {} tiles", parts.len(), tiles.len());
+    let state = format!(
+        "known {known}, listed {listed} in {} parts, drawn {first} {direct} {drawn}, tiles {near} near {far} far of {}",
+        parts.len(),
+        tiles.len()
+    );
     match wrong {
-        Some(wrong) => Err(format!("wrong lists; {state}; {wrong}")),
+        Some(part) => Err(format!("wrong lists; {state}; {part:?}")),
         None if listed == 0 && !parts.is_empty() => Err(format!("nothing listed; {state}")),
-        None if !drawn => Err(format!("nothing drawn; {state}")),
-        None if near > tiles.len() / 2 => Err(format!("no distances; {state}")),
-        // all is there, but nothing is found to be hidden
-        None if listed > 1000 && far == tiles.len() => Ok(format!("no distances; {state}")),
+        None if drawn == 0 => Err(format!("nothing drawn; {state}")),
+        // near ones would hide what is seen
+        None if near > tiles.len() / 2 => Err(format!("wrong distances; {state}")),
+        // all is there, but less is found to be hidden
+        None if known == 0 || first == 0 || direct == 0 || far == tiles.len() => Ok(format!("hides little; {state}")),
         None => Ok(String::new()),
     }
 }
 
-/// Whether a call draws from a list with faces of its part, each at most once, in order, and with the right corners.
-fn is_list(part: &Part, call: &[u32; CALL], corners: &[u32]) -> bool {
-    let [count, rest @ ..] = *call;
-    let list = corners.get(part.first_corner as usize..).and_then(|c| c.get(..count as usize));
-    let fits = rest == [1, part.first_corner, 0, 0] && count % 6 == 0 && count <= part.faces * 6;
+/// How many faces a list has, if they are faces of its part, each at most once, in order, and with the right corners, and the rest
+/// of the list has no size.
+fn faces_on_list(part: &Part, corners: &[u32]) -> Option<usize> {
+    let list = corners.get(part.first_corner as usize..)?.get(..part.faces as usize * 6)?.as_chunks::<6>().0;
+    let nothing = [part.first_face * 4; 6];
+    let count = list.iter().position(|face| *face == nothing).unwrap_or(list.len());
+    let (faces, rest) = list.split_at(count);
     let mut next = part.first_face;
-    list.filter(|_| fits).is_some_and(|list| {
-        list.as_chunks::<6>().0.iter().all(|face| {
-            let number = face[1] / 4;
-            let good = number >= next && number < part.first_face + part.faces;
-            next = number + 1;
-            good && *face == QUAD.map(|q| number * 4 + q)
-        })
-    })
-}
-
-/// Whether a call draws only faces of its part.
-fn is_range(part: &Part, call: &[u32; CALL]) -> bool {
-    let [count, instances, first, vertex, instance] = *call;
-    let end = first.checked_add(count);
-    let inside = first >= part.first_face * 6 && end.is_some_and(|end| end <= (part.first_face + part.faces) * 6);
-    inside && [instances, vertex, instance] == [1, 0, 0] && count % 6 == 0 && first % 6 == 0
+    let good = faces.iter().all(|face| {
+        let number = face[1] / 4;
+        let good = number >= next && number < part.first_face + part.faces;
+        next = number + 1;
+        good && *face == QUAD.map(|q| number * 4 + q)
+    });
+    (good && rest.iter().all(|face| *face == nothing)).then_some(count)
 }
 
 #[cfg(test)]
@@ -138,20 +141,26 @@ mod tests {
     fn tells_good_lists_from_bad_ones() {
         let part = |first_corner, first_face| Part { first_corner, first_face, faces: 3, pieces: 1, ..Part::default() };
         let parts = [part(0, 0), part(18, 3)];
-        let calls = [12, 1, 0, 0, 0, 0, 1, 18, 0, 0];
         let mut corners = [0; 36];
         corners[..12].copy_from_slice(&[2, 0, 1, 3, 0, 2, 10, 8, 9, 11, 8, 10]);
+        corners[18..].fill(12);
+        let none = std::array::from_fn::<_, 36, _>(|i| if i < 18 { 0 } else { 12 });
         let tiles = [0.5_f32, 1.].map(f32::to_bits);
-        let says = |calls: &[u32], corners: &[u32], tiles: &[u32]| judge(&parts, true, calls, Some(corners), tiles);
-        assert_eq!(says(&calls, &corners, &tiles), Ok(String::new()));
-        assert!(judge(&parts, false, &calls, Some(&corners), &tiles).unwrap_err().starts_with("nothing drawn"));
-        assert!(says(&[0; 10], &corners, &tiles).is_err(), "no calls at all");
-        assert!(says(&[0, 1, 0, 0, 0, 0, 1, 18, 0, 0], &corners, &tiles).unwrap_err().starts_with("nothing listed"));
-        assert!(says(&calls, &[0; 36], &tiles).is_err(), "no corners");
-        assert!(says(&calls, &corners, &[0, 0]).unwrap_err().starts_with("no distances"));
-        let range = |calls: &[u32]| judge(&parts, true, calls, None, &tiles);
-        assert_eq!(range(&[6, 1, 12, 0, 0, 18, 1, 18, 0, 0]), Ok(String::new()));
-        assert!(range(&[6, 1, 18, 0, 0, 18, 1, 18, 0, 0]).is_err(), "a face of the next part");
-        assert!(says(&[600, 1, 0, 0, 0, 0, 1, 18, 0, 0], &corners, &tiles).is_err(), "more than there is");
+        let says = |counts, known: &[u32], seen: &[u32]| judge(&parts, counts, [known, seen], &tiles);
+        assert_eq!(says([1; 3], &corners, &corners), Ok(String::new()));
+        assert!(says([1, 1, 0], &corners, &corners).unwrap_err().starts_with("nothing drawn"));
+        assert!(says([0, 1, 1], &corners, &corners).unwrap().starts_with("hides little"));
+        assert!(says([1; 3], &none, &corners).unwrap().contains("known 0, listed 2"));
+        assert!(says([1; 3], &corners, &none).unwrap_err().starts_with("nothing listed"));
+        assert!(judge(&parts, [1; 3], [&corners; 2], &[0, 0]).unwrap_err().starts_with("wrong distances"));
+        let spoiled = |at: usize, corner| {
+            let mut spoiled = corners;
+            spoiled[at] = corner;
+            says([1; 3], &corners, &spoiled).unwrap_err().starts_with("wrong lists")
+        };
+        assert!(spoiled(0, 3), "a wrong corner");
+        assert!(spoiled(14, 1), "something behind the end");
+        assert!(spoiled(20, 0), "a corner of another part");
+        assert!(says([1; 3], &corners, &corners[..30]).is_err(), "a list that ends too early");
     }
 }

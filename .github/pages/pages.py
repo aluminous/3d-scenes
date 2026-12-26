@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Builds the scenes' web pages and puts them together as one site. Used by .github/workflows/pages.yml.
+
+pages.py plan SITE [NAMES]     which scenes to build, as lines for $GITHUB_OUTPUT. NAMES: "all", or some scenes, to build them regardless
+pages.py build SCENE OUT       builds one scene into OUT/SCENE
+pages.py assemble BUILT SITE   replaces the scenes in SITE that BUILT holds, drops those that are gone, writes the list of scenes
+
+scenes.json has one shell command per scene. It runs in the scene's folder and puts the page into $OUT.
+SITE is what is published now. Each scene there has a file .source, with a hash of what it was built from: a scene has changed when
+its hash is another one. So a scene whose build failed is still due the next time, whatever that push changes.
+"""
+import hashlib, html, json, os, re, shutil, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCENES = json.loads((ROOT / '.github/pages/scenes.json').read_text())
+NOT_PAGES = {'wallpaper-app'}
+
+
+def source(scene):
+    """A hash of the scene's committed files, without its notes, and of the command that builds it."""
+    files = subprocess.check_output(['git', 'ls-tree', '-r', '-z', 'HEAD', '--', scene + '/'], cwd=ROOT, text=True).split('\0')
+    files = [f for f in files if f and not f.endswith('.md')]
+    if not files:
+        sys.exit(f'{scene} is in scenes.json, but has no files')
+    return hashlib.sha256('\n'.join([SCENES[scene], *files]).encode()).hexdigest()
+
+
+def published(site):
+    """The scenes in the site, with the hash of what each was built from."""
+    return {f.parent.name: f.read_text().strip() for f in Path(site).glob('*/.source')}
+
+
+def plan(site, names=''):
+    names = names.split()
+    if unknown := set(names) - {'all', *SCENES}:
+        sys.exit(f'No such scenes: {", ".join(sorted(unknown))}')
+    now = published(site)
+    build = [s for s in SCENES if 'all' in names or s in names or (not names and now.get(s) != source(s))]
+    print('scenes=' + json.dumps(build))
+    print('publish=' + json.dumps(bool(build or set(now) - set(SCENES))))
+    folders = {d.name for d in ROOT.iterdir() if d.is_dir() and not d.name.startswith('.')}
+    tracked = set(subprocess.check_output(['git', 'ls-tree', '-d', '--name-only', 'HEAD'], cwd=ROOT, text=True).split())
+    for new in sorted(folders & tracked - set(SCENES) - NOT_PAGES):
+        print(f'::warning::{new} is not in .github/pages/scenes.json, so it is not published', file=sys.stderr)
+
+
+def build(scene, out):
+    out = Path(out).resolve() / scene
+    out.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['bash', '-euc', SCENES[scene]], cwd=ROOT / scene, env={**os.environ, 'OUT': str(out)}, check=True)
+    if not (out / 'index.html').is_file():
+        sys.exit(f'{scene}: the build made no index.html')
+
+
+def assemble(built, site):
+    built, site = Path(built), Path(site)
+    for old in set(published(site)) - set(SCENES):
+        shutil.rmtree(site / old)
+    for scene in SCENES:
+        if (built / scene / 'index.html').is_file():
+            shutil.rmtree(site / scene, ignore_errors=True)
+            shutil.copytree(built / scene, site / scene)
+            (site / scene / '.source').write_text(source(scene) + '\n')
+    links = []
+    for scene in sorted(published(site)):
+        title = re.search(r'<title>(.*?)</title>', (site / scene / 'index.html').read_text(), re.S)
+        name = html.unescape(title[1]).strip() if title else scene
+        links.append(f'<li><a href="{scene}/">{html.escape(name)}</a></li>')
+    (site / 'index.html').write_text(f'''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D scenes</title>
+<style>
+:root {{ color-scheme: light dark; }}
+body {{ max-width: 36rem; margin: 15vh auto; padding: 0 1.5rem; font: 1.125rem/1.5 system-ui, sans-serif; }}
+ul {{ padding: 0; list-style: none; }}
+a {{ display: block; padding: .5rem 0; color: inherit; }}
+</style>
+</head>
+<body>
+<h1>3D scenes</h1>
+<ul>
+{chr(10).join(links)}
+</ul>
+</body>
+</html>
+''')
+
+
+if __name__ == '__main__':
+    commands = {'plan': plan, 'build': build, 'assemble': assemble}
+    if len(sys.argv) < 3 or sys.argv[1] not in commands:
+        sys.exit(__doc__)
+    commands[sys.argv[1]](*sys.argv[2:])
