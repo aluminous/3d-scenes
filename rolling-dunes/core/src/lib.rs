@@ -7,6 +7,7 @@ mod mesh;
 pub mod pack;
 pub mod places;
 mod scene;
+mod shadows;
 mod sky;
 pub mod wallpaper;
 

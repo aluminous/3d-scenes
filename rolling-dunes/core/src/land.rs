@@ -33,6 +33,13 @@ pub struct Sweep {
     pub far: Vec<f32>,
 }
 
+impl Sweep {
+    /// Both numbers of every point, one after the other.
+    pub fn both(&self) -> Vec<f32> {
+        self.over.iter().zip(&self.far).flat_map(|(o, f)| [*o, *f]).collect()
+    }
+}
+
 /// Reads one level as `grow` wrote it: its cell and corner, the heights, and the depth of the sand on a grid of half the size.
 pub fn read(mut bytes: &[u8]) -> Level {
     let mut word = || {

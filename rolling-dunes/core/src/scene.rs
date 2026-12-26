@@ -5,6 +5,7 @@ use crate::land::{self, Land, Sweep, N};
 use crate::marks::{self, Marks};
 use crate::mesh::{self, Patch, PER_PATCH};
 use crate::places::{Place, Which, PLACES};
+use crate::shadows::Shadows;
 use crate::sky::{self, Lamps, Sky};
 use crate::{air, pack};
 use wgpu::*;
@@ -108,10 +109,7 @@ struct Here {
     crest_count: u32,
     group: BindGroup,
     shade: Texture,
-    /// What the shadows were made for, and which square of the land comes next.
-    lamp: Option<V3>,
-    next: usize,
-    wider: Option<Sweep>,
+    shadows: Shadows,
     marks: Marks,
 }
 
@@ -637,40 +635,9 @@ impl Scene {
             crests: gpu.filled("crests", BufferUsages::VERTEX, &crests),
             group,
             shade,
-            lamp: None,
-            next: 0,
-            wider: None,
+            shadows: Shadows::default(),
             marks: Marks::default(),
             land,
-        }
-    }
-
-    /// Finds the shadows, one square of the land after the other.
-    fn shadows(&mut self, lamp: V3) {
-        let here = &mut self.here;
-        let off = here.lamp.map_or(9., |l| (0..3).map(|i| (l[i] - lamp[i]).abs()).fold(0., f32::max));
-        let all = off > 0.05;
-        if here.next == 0 {
-            if off < 0.0015 {
-                return;
-            }
-            here.lamp = Some(lamp);
-        } else if all {
-            here.lamp = Some(lamp);
-            here.next = 0;
-        }
-        let Some(l) = here.lamp else { return };
-        loop {
-            let k = here.next;
-            let steep = l[2].max(0.004) / l[0].hypot(l[1]).max(1e-4);
-            let s = here.land.sweep(k, [-l[0], -l[1]], steep, here.wider.as_ref());
-            let both: Vec<u8> = (0..N * N).flat_map(|i| halves(&[s.over[i], s.far[i]])).collect();
-            self.gpu.fill(&here.shade, k as u32, &[&both]);
-            here.next = (k + 1) % here.land.levels.len();
-            here.wider = (here.next > 0).then_some(s);
-            if here.next == 0 || !all {
-                break;
-            }
         }
     }
 
@@ -688,7 +655,8 @@ impl Scene {
         self.sky.update(&self.gpu, lamps, dust, dust - clear);
         let moonlit = lamps.moonlight > 0.5 || lamps.sun[2] < -0.02;
         let lamp = if moonlit { lamps.moon } else { lamps.sun };
-        self.shadows(lamp);
+        let (gpu, here) = (&self.gpu, &mut self.here);
+        here.shadows.step(&here.land, lamp, |k, s| gpu.fill(&here.shade, k as u32, &[&halves(&s.both())]));
 
         // where we look
         let [w, h] = self.screen.size.map(|n| n as f32);
