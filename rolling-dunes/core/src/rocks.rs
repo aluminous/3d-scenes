@@ -296,8 +296,10 @@ struct Bed {
     from: f32,
     to: f32,
     soft: bool,
-    /// Joints go through several layers, and end where the rock is another. Those with the same number share them.
+    /// Joints go through several layers, and end where the rock is another. Those with the same number share them. And how
+    /// far apart they are, against what is usual.
     pack: u32,
+    massive: f32,
 }
 
 struct Block {
@@ -607,7 +609,7 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
     }
 
     // what is as thin as a needle does not stand for long
-    let r = ((thick * 1.1 / cell).round() as usize).max(1);
+    let r = (((thick * 1.1 + 0.04 * b) / cell).round() as usize).max(1);
     let kept = high.lowest(r).highest(r);
     high.v = high.v.iter().zip(&kept.v).map(|(a, b)| a.min(b + thick * 0.8)).collect();
 
@@ -615,15 +617,20 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
     let mut beds: Vec<Bed> = vec![];
     let deepest = (sand.1 - 4.) / lie.tilt[1] - half_v * lie.tilt[0];
     let mut w = deepest;
+    // some of them are massive and make cliffs, others are thin and crumble
+    let mut massive = 1f32;
     while w < cap * 1.06 + thick {
         let soft = beds.last().is_some_and(|b: &Bed| !b.soft) && dice.roll() < 0.42;
-        let t = thick * (1.7 * dice.odd()).exp() * if soft { 0.30 } else { 1. };
         let last = beds.last().map_or(0, |b| b.pack);
-        let pack = if soft || beds.last().is_some_and(|b| b.soft) || dice.roll() < 0.22 { last + 1 } else { last };
+        let pack = if soft || beds.last().is_some_and(|b| b.soft) || dice.roll() < 0.20 { last + 1 } else { last };
+        if pack != last {
+            massive = (2.6 * dice.odd()).exp().clamp(0.35, 3.2);
+        }
+        let t = thick * (1.2 * dice.odd()).exp() * if soft { 0.30 } else { massive.powf(0.7) };
         match beds.last_mut() {
             // far away several count as one
             Some(b) if b.to - b.from < finest * 0.55 => b.to = w + t,
-            _ => beds.push(Bed { from: w, to: w + t, soft: soft && finest < 2.5, pack }),
+            _ => beds.push(Bed { from: w, to: w + t, soft: soft && finest < 2.5, pack, massive }),
         }
         w += t;
     }
@@ -639,7 +646,8 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
         let kept_until = if bed.soft { &worn } else { &high };
         // where there is any rock in this layer
         let mut there = vec![false; high.v.len()];
-        let own_size = (t * 0.6 + thick * 0.8).max(finest);
+        let own_size = (t * 0.4 + thick * 0.9 * bed.massive).max(finest);
+        let crumbled = |m: [f32; 2]| ((noise(m[0] / (b * 0.45), m[1] / (b * 0.45), k + 5 + bed.pack) - 0.5) * 2.2).exp();
         // the same joints as in the other layers of its pack, but in some of them a joint ends early
         let mut open: Vec<(Poly, u32)> =
             done.iter().enumerate().map(|(k, p)| (p.clone(), stir(k as i32, bed.pack as i32, seed + 77))).collect();
@@ -666,7 +674,7 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
                 continue;
             }
             let wide = joints.map(|w| p.long(w)).map(|l| l[1] - l[0]);
-            let small = own_size * (1.5 * own.odd() + 0.6 * dice.odd()).exp();
+            let small = (own_size * (1.7 * own.odd() + 0.5 * dice.odd()).exp() * crumbled(p.middle())).max(finest);
             if wide[0].max(wide[1]) > small * 1.35 {
                 let two = cut(&p, &joints, &mut own);
                 open.extend(two.into_iter().zip([1, 2]).filter(|p| p.0 .0.len() > 2).map(|(p, k)| (p, stir(id as i32, k, 3))));
