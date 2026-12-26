@@ -1,6 +1,6 @@
 # Rolling dunes: where it stands
 
-Everything in `PLAN.md` is built: the land, the light, sand at every distance, blown sand, all eight places, night, the wallpaper calls and the web page, where one can fly about with a finger or two. **The page has run on one Android phone,** in the browser: there "Grains", the slowest place, holds 60 frames a second at 822 × 1676. That is 58 % of the pixels its screen has there. The wallpaper has never been on a phone. Everything under "Checked" comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chromium), so it says nothing about speed, warmth or battery.
+Everything in `PLAN.md` is built: the land, the light, sand at every distance, blown sand, all eight places, night, the wallpaper calls and the web page, where one can fly about with a finger or two. **The page has run on one Android phone,** in the browser: there "Grains", the slowest place, holds 60 frames a second at 822 × 1676. That is 58 % of the pixels its screen has there. The wallpaper runs in an Android 14 emulator, but has never been on a phone. Everything under "Checked" comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chromium), so it says nothing about speed, warmth or battery.
 
 **Next:** does that phone also manage all the pixels it has? The page tries by itself now, and writes under "Controls" how far it got. And how fast is the wallpaper there? The app has a benchmark.
 
@@ -14,7 +14,9 @@ Everything in `PLAN.md` is built: the land, the light, sand at every distance, b
 | The page in Chromium | All shaders load. One finger, two fingers, pinch, mouse, wheel and keys do what they should, and the clock goes to midnight. If the graphics device is taken away, the page asks for another one and goes on. If something breaks, it says so and offers to start again |
 | How sharp the page draws | With pretended screens and speeds it finds the right size: all the pixels of the screen for a quick phone after 10 seconds, fewer for a slow one, and it takes them back at a place that is too heavy |
 | The wallpaper calls (`check odd`) | 16 odd inputs and 6 odd sizes one after another, no complaint from the driver |
-| The library for the wallpaper app, built for a computer | Draws through `wallpaper-app/tools/pictures.py`, at dusk and at midnight. Not yet built for Android |
+| The library for the wallpaper app, built for a computer | Draws through `wallpaper-app/tools/pictures.py`, at dusk and at midnight. A frame takes 0.3 ms of processor time, and about 3 in the first 20 frames at a place |
+| The wallpaper in an Android 14 emulator, as an app with this scene alone (a copy of `wallpaper-app/android/build.py` with one folder and a name of its own, `app.scenes.dunes`) | Works, in one go and without a crash: the picker, the scene's page and its settings, Android's preview and its gear, home and lock screen, sleeping and waking, tilting, turning the screen, leaving twice while it loads, the speed display, and the first turn of the benchmark. Seen: "The great dune", "Sun over the erg" and "Grains". Behind another app and with the screen off it takes no processor time |
+| The same app built for phones (`arm64-v8a`), 7 MB | Signed, aligned for pages of 16 KB, and it needs only Android's own libraries. Not run yet |
 | Flicker, by turning the view by a quarter of a pixel at a time | From afar next to none: at most 0.011 % of the pixels blink, at five places. At "Grains" 0.35 %, at 6 and 12 cm above the sand 0.05 to 0.1 %. With round grains and flashes at random it was 2.9 % and 4 to 10 %. At 60 cm, where there were no glints before, 0.36 % |
 | The ground while one moves over it | No visible jump when a square is exchanged for a finer one, on three paths compared step by step |
 | New shadows when the sun moves, in Chromium | 7 to 17 ms of processor time a frame while the day passes, 15 to 30 while the hour is dragged. Before, it took 18 to 27 and 45 to 87 |
@@ -26,6 +28,7 @@ On llvmpipe, 540 × 1200, "The great dune" takes about 0.32 s a frame and "Grain
 - The edge of a shadow that falls on a far slope has small steps.
 - Grains that lie on the ground never move by themselves. Only what flies does.
 - The sky has not been compared in numbers with `study/sky.py`, only by eye with the photos.
+- In the emulator the screen is black between the loading color and the first picture. There the first picture takes seconds, and it seems to be shown before it is drawn. A phone should wait for it: worth watching.
 
 ## Not done
 
