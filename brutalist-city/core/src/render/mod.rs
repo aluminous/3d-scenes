@@ -536,7 +536,7 @@ impl Renderer {
             self.draw_lawns(&mut encoder, eye);
         }
         self.grass.list(&f, &mut encoder);
-        // the way to draw from the lists is tried out in a frame in which nothing is still appearing
+        // the lists are tried out in a frame in which nothing is still appearing
         let look = self.hidden.is_new() && plan.stretches.iter().all(|&i| self.stretches[i as usize].shown >= 1.);
         if look {
             self.hidden.look(&self.gpu);
@@ -545,13 +545,11 @@ impl Renderer {
         if look {
             self.hidden.note_known(&mut encoder);
         }
-        self.hidden.hand_over(&self.gpu, &mut encoder);
         self.draw_first(&mut encoder, &plan, look);
         self.hidden.list_seen(&f, &mut encoder);
         if look {
             self.hidden.note_seen(&mut encoder);
         }
-        self.hidden.hand_over(&self.gpu, &mut encoder);
         self.draw_solids(&mut encoder, shot, &plan, look);
         if look {
             self.hidden.note_counts(&mut encoder);
@@ -882,7 +880,7 @@ impl Renderer {
     /// `listed`: from the lists, otherwise directly.
     fn draw_listed(&self, pass: &mut RenderPass, plan: &Plan, whole: bool, listed: bool, painters: Range<usize>) {
         if listed {
-            self.hidden.begin(pass, &self.quads);
+            self.hidden.begin(pass);
         } else {
             pass.set_index_buffer(self.quads.slice(..), IndexFormat::Uint32);
         }

@@ -37,10 +37,10 @@ fn find_lamps(
     let d = position_at(vec2f(low.x, high.y), 1.0);
     let sides = mat4x3f(side(a, b, c + d), side(b, c, d + a), side(c, d, a + b), side(d, a, b + c));
     for (var i = me; i < u32(frame.lamps); i += 64u) {
-        let lamp = lamps[i];
-        let reach = lamp.reach * select(1.0, 1.25, lamp.kind > HEADLIGHTS);
-        let away = (frame.steady_view * vec4f(lamp.place, 1.0)).w;
-        if away > -reach && away < end + reach && all(lamp.place * sides > vec4f(-reach)) {
+        let lamp = lamps[i * 2u];
+        let reach = lamp.w * select(1.0, 1.25, lamps[i * 2u + 1u].w > HEADLIGHTS);
+        let away = (frame.steady_view * vec4f(lamp.xyz, 1.0)).w;
+        if away > -reach && away < end + reach && all(lamp.xyz * sides > vec4f(-reach)) {
             atomicOr(&found[i / 32u], 1u << (i % 32u));
         }
     }
