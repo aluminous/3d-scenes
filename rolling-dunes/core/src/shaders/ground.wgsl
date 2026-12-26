@@ -207,61 +207,91 @@ fn glitter(p: vec2f, dx: vec2f, dy: vec2f, half_: vec2f, share: f32, less: f32) 
   return sum;
 }
 
-// Furrows and slides: what they add to the slope, and to the color
-fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
+// Furrows of a finger: what they add to the slope, and to the color
+fn marks(p: vec2f) -> vec3f {
   let count = i32(f.touch.x);
   if count == 0 || distance(p, f.middle.xy) > f.touch.y { return vec3f(0.); }
   var out = vec3f(0.);
   var most = 0.;
   for (var i = 0; i < count; i++) {
     let m = f.marks[i];
-    let w = abs(m.w);
+    let w = m.w;
     var to = p - m.xy;
     var age = m.z;
-    if m.w > 0. {
-      // a line from the point before, if the finger came from there
-      if i > 0 {
-        let b = f.marks[i - 1];
-        let line = m.xy - b.xy;
-        let long = dot(line, line);
-        if b.w > 0. && b.z - m.z < 0.4 && long < w*w*400. && long > 0. {
-          let t = sat(dot(p - b.xy, line)/long);
-          to = p - b.xy - line*t;
-          age = mix(b.z, m.z, t);
-        }
+    // a line from the point before, if the finger came from there
+    if i > 0 {
+      let b = f.marks[i - 1];
+      let line = m.xy - b.xy;
+      let long = dot(line, line);
+      if b.z - m.z < 0.4 && long < w*w*400. && long > 0. {
+        let t = sat(dot(p - b.xy, line)/long);
+        to = p - b.xy - line*t;
+        age = mix(b.z, m.z, t);
       }
-      // the wind fills it again
-      let left = exp(-age*(0.02 + 0.20*f.wind.z));
-      let far = length(to);
-      let q = far/w;
-      let near_ = left/(1. + q*q);
-      if near_ > most && q < 3. {
-        most = near_;
-        // down in the middle, up along the rims
-        let g = exp(-q*q);
-        let rise = 1.5*q*g - 2.2*(q - 1.45)*exp(-4.*(q - 1.45)*(q - 1.45));
-        out = vec3f(to/max(far, 1e-5)*rise*left*0.8, -0.10*g*left);
-      }
-    } else {
-      // it runs down, spreads, and comes to rest
-      let down = -normalize(ground + vec2f(1e-5, 0.));
-      let side = vec2f(-down.y, down.x);
-      let long = w*14.*(1. - exp(-m.z*0.35));
-      let u = dot(to, down);
-      let wave = 0.30*w*sin(u/w*0.7 + m.x*3.) + 0.10*w*sin(u/w*2.3 + m.y);
-      let half_ = w*(0.35 + 0.95*sat(u/(w*14.)))*sqrt(max(1. - pow(sat(u/max(long, 0.01)), 10.), 0.));
-      let v = (dot(to, side) - wave)/max(half_, 0.01);
-      if u < -0.5*w || u > long || abs(v) > 1.6 { continue; }
-      let on = smoothstep(-0.5*w, 0.6*w, u)*(1. - smoothstep(long - 0.5*w, long, u))*(1. - smoothstep(24., 40., m.z));
-      let runs = exp(-m.z*0.25);
-      let rough = noise(vec2f(v*w*0.8, (u - 0.9*w*3.*(1. - runs)*2.)*0.35)/max(w, 0.05)*0.5).rg - 0.5;
-      // hollow where it came from, heaped up where it ends
-      let hollow = mix(-0.30, 0.30, sat(u/max(long, 0.01)*1.6));
-      let edge = -v*exp(-2.5*v*v)*hollow*3.;
-      out += on*1.1*vec3f(-side*edge + (down*rough.x + side*rough.y)*(0.25 + 0.7*runs)*exp(-v*v*1.5), (0.10*rough.x - 0.04)*exp(-v*v*2.));
+    }
+    // the wind fills it again
+    let left = exp(-age*(0.02 + 0.20*f.wind.z));
+    let far = length(to);
+    let q = far/w;
+    let near_ = left/(1. + q*q);
+    if near_ > most && q < 3. {
+      most = near_;
+      // down in the middle, up along the rims
+      let g = exp(-q*q);
+      let rise = 1.5*q*g - 2.2*(q - 1.45)*exp(-4.*(q - 1.45)*(q - 1.45));
+      out = vec3f(to/max(far, 1e-5)*rise*left*0.8, -0.10*g*left);
     }
   }
   return out;
+}
+
+// Sand that has slid, and what slides right now (`slides.wgsl`)
+const STREAK = vec2f(0.61, 6.7); // the side of the picture of the streaks in it, across and along, in meters
+struct Slid {
+  slope: vec2f, // what it adds to that of the dune
+  sun: f32,     // how much of the lamp the sand around leaves
+  runs: f32,    // how fast it is, in meters a second
+  color: f32,   // how much lighter it is
+  inside: f32,  // 1 where we know all that, 0 elsewhere
+}
+fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
+  var o = Slid(vec2f(0.), 1., 0., 0., 0.);
+  if f.slid.x == 0. { return o; }
+  let down = f.slide.zw;
+  let turn = mat2x2f(down.y, down.x, -down.x, down.y);
+  let q = turn*(p - f.slide.xy); // along the edge, and down
+  let at = q*f.slid.xy;
+  o.inside = smoothstep(0., 1., min(min(at.x, 1. - at.x)*16., min(at.y, 1. - at.y)*10.));
+  if o.inside == 0. { return o; }
+  let m = textureSampleLevel(slide_t, smooth_, at, 0.);
+  // it is made of streaks that run along with it. Two pictures of them take turns, or they would be drawn out more and more
+  o.runs = max(m.z - 1., 0.);
+  let new_ = min(m.z, 1.);
+  let gx = turn*dx/STREAK;
+  let gy = turn*dy/STREAK;
+  var streaks = vec2f(0.);
+  if new_ > 0.02 {
+    let still = textureSampleGrad(noise_t, round_, q/STREAK, gx, gy).rg;
+    var moves = vec2f(0.);
+    let much = smoothstep(0.01, 0.10, o.runs);
+    if much > 0. {
+      for (var i = 0; i < 2; i++) {
+        let t = f.slid.z/1.2 + 0.5*f32(i);
+        let n = floor(t);
+        let gone = t - n;
+        let own = three(vec2i(i32(n) & 63, i), 71u).xy;
+        let w = 1. - abs(2.*gone - 1.);
+        moves += w*textureSampleGrad(noise_t, round_, (q - vec2f(0., o.runs*1.2*(gone - 0.5)))/STREAK + own, gx, gy).rg;
+      }
+    }
+    streaks = mix(still, moves, much) - 0.5;
+  }
+  let fine = 1. - smoothstep(0.15, 0.6, wide);
+  let slope = m.xy*fine + vec2f(0.22*streaks.x, 0.)*new_;
+  o.slope = o.inside*(slope*turn);
+  o.sun = mix(1., m.w, o.inside);
+  o.color = o.inside*new_*(0.03 + 0.25*streaks.y);
+  return o;
 }
 
 @fragment fn fs(v: Out) -> @location(0) vec4f {
@@ -310,9 +340,13 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   if whole > 0. && far_off > 0. { s1 = textureSampleGrad(noise_t, round_, p*13.1, dx*13.1, dy*13.1).b; }
   color *= 1. + (1.1*(s1 - 0.5)*whole + 0.16*(s2 - 0.5))*far_off;
 
-  // tongues of sand that came down a slip face
+  // where sand slides
+  let new_ = slid(p, dx, dy, wide);
+  slope += new_.slope;
+  color *= 1. + new_.color;
+  // tongues of sand that came down other slip faces
   let down = s.slope/max(steep, 0.001);
-  let face = smoothstep(0.50, 0.60, steep)*s.sand;
+  let face = smoothstep(0.50, 0.60, steep)*s.sand*(1. - new_.inside);
   if face > 0. {
     let across = vec2f(dot(p, vec2f(-down.y, down.x)), dot(p, down));
     let t = noise(vec2f(across.x/7., across.y/90.)).rg - 0.5 + 0.35*(noise(vec2f(across.x/1.9, across.y/31.)).gr - 0.5);
@@ -337,12 +371,12 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
     rough = mix(rough, 0.12, stone);
   }
 
-  let mark = marks(p, s.slope, wide);
+  let mark = marks(p);
   slope += mark.xy;
   color *= 1. + mark.z;
   // the light
   let n = normalize(vec3f(-slope, 1.));
-  let sun = lit(s.shade, 0., s.cell, 0.012);
+  let sun = lit(s.shade, 0., s.cell, 0.012)*new_.sun;
   var ripple_shade = 1.;
   let near_ = (1. - smoothstep(0.10, 0.25, wide/f.ripples.x))*min(size, 1.); // no shadow takes more than all
   if near_ > 0.02 && sun > 0. && lamp.z > 0. {
@@ -389,7 +423,8 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   // the faces of a single grain are soon smaller than a pixel
   let tiny = max(whole, smoothstep(0.11*GRAIN, 0.22*GRAIN, px));
   if tiny > 0. && wide < 0.08 {
-    let hu = hv/max(hv.z, 0.2);
+    // grains that roll flash and go out
+    let hu = hv/max(hv.z, 0.2) + select(0., f.slid.z, new_.runs > 0.03);
     some = 0.;
     // most of them are not quite flat. The few that are one sees from farther away
     let most = 0.85*(1. - smoothstep(0.0015, 0.006, wide));
@@ -417,7 +452,7 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   }
 
   // what is not the same in the next picture, though we do not move
-  var changes = abs(mark.z);
+  var changes = max(abs(mark.z), new_.runs);
 
   // sand on its way over the ground. Close to the eye there is too little of it to see
   let exposed = (1. - smoothstep(0., 0.5, s.still.x))*(1. - smoothstep(0.45, 0.6, steep))*smoothstep(0.3, 1.5, far);

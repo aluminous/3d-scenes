@@ -7,14 +7,18 @@
 //!     place=0  hour=17  size=540x1200  wind=0.5  dust=0.25  photo=1  aside=0  lean=0/0  time=1  touch=0.5/0.8
 //!     fine=0.35  upscale=1.5  steps=10  drift=0  frames=0  blow=0
 //!
-//! and at=X/Y  to  up  pitch  view  noon to stand elsewhere (`places.rs`), or go=X/Y/UP/TO/PITCH to walk there from the
+//! and at=X/Y  to  up  pitch  view  noon  slides to stand elsewhere (`places.rs`), or go=X/Y/UP/TO/PITCH to walk there from the
 //! viewpoint, as a visitor of the page can (`camera.rs`).
 //!
 //! `time`: seconds that pass before the picture is taken, in so many `steps`. `frames`: how many to time after that.
 //! `drift`: by how much `aside` grows during that. `blow`: so many seconds of wind before all that, without pictures.
 //! `upscale`: draws the land so many times smaller and lets GSR 2 make it large. `fine` counts only in the first picture.
+//!
+//! `slid=FILE`: writes how high the sand that has slid lies (`core/data/slides.bin`), so that it need not begin to do so when
+//! somebody comes to see it.
 use native::*;
 use rolling_dunes::lens::Stand;
+use rolling_dunes::pack;
 use rolling_dunes::places::PLACES;
 use rolling_dunes::{Effort, Gpu, Now, Scene};
 use std::collections::HashMap;
@@ -60,7 +64,7 @@ fn main() {
 fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let start = Instant::now();
     let i = shot.number("place", 0.) as usize;
-    if ["at", "to", "up", "pitch", "view", "noon"].iter().any(|k| shot.0.contains_key(k)) {
+    if ["at", "to", "up", "pitch", "view", "noon", "slides"].iter().any(|k| shot.0.contains_key(k)) {
         let mut p = PLACES[i];
         p.at = shot.pair("at", '/').unwrap_or(p.at);
         p.to = shot.number("to", p.to);
@@ -68,6 +72,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         p.pitch = shot.number("pitch", p.pitch);
         p.view = shot.number("view", p.view);
         p.noon = shot.number("noon", p.noon);
+        p.slides = p.slides.map(|(edge, down, every)| (edge, down, shot.number("slides", every)));
         scene.try_out(i, p);
     } else {
         scene.visit(i);
@@ -107,6 +112,12 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         wait(&scene.gpu.device);
     }
     save(path, &scene.gpu, &canvas);
+    if let (Some(to), Some(sand)) = (shot.0.get("slid"), scene.slid()) {
+        let high: Vec<f32> = numbers(&scene.gpu, sand).iter().map(|c| c[0] + c[1]).collect();
+        let mut bytes = vec![];
+        pack::pack(&pack::Grid::new(sand.width() as usize, &high, 0.001), &mut bytes);
+        std::fs::write(to, bytes).expect("cannot write");
+    }
     let all = start.elapsed().as_secs_f32();
     let frames = shot.number("frames", 0.) as u32;
     let mut told = format!("{all:.2} s, {entered:.2} of them to get there, {} squares of ground", scene.squares());

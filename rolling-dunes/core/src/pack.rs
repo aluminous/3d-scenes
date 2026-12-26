@@ -1,7 +1,7 @@
 //! How the land is kept in the program: each height as its difference from what its neighbors let expect, in as few bits as
 //! that takes. `grow` writes it, the scene reads it.
 
-/// A square of numbers with steps of `step` between them.
+/// Rows of `n` numbers with steps of `step` between them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Grid {
     pub n: usize,
@@ -92,8 +92,14 @@ pub fn pack(g: &Grid, out: &mut Vec<u8>) {
     out[size_at..size_at + 4].copy_from_slice(&size.to_le_bytes());
 }
 
-/// Reads one grid and moves `bytes` on to what comes after it.
+/// Reads one square grid and moves `bytes` on to what comes after it.
 pub fn unpack(bytes: &mut &[u8]) -> Grid {
+    let n = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    unpack_rows(bytes, n)
+}
+
+/// The same for one with so many rows.
+pub fn unpack_rows(bytes: &mut &[u8], rows: usize) -> Grid {
     let word = |b: &mut &[u8]| {
         let (a, rest) = b.split_at(4);
         *b = rest;
@@ -114,8 +120,8 @@ pub fn unpack(bytes: &mut &[u8]) -> Grid {
         }
     };
     let mut habit = Habit(256);
-    let mut values = vec![0u32; n * n];
-    for i in 0..n * n {
+    let mut values = vec![0u32; n * rows];
+    for i in 0..n * rows {
         fill(&mut hold, &mut held);
         let ones = hold.leading_ones().min(LONG);
         let k = if ones == LONG { WHOLE } else { habit.bits() };
@@ -147,12 +153,13 @@ mod tests {
         }
         let mut b = a.clone();
         b.values.reverse();
+        b.values.truncate(n * 50);
         let mut bytes = vec![];
         pack(&a, &mut bytes);
         pack(&b, &mut bytes);
         let mut rest = &bytes[..];
         assert_eq!(unpack(&mut rest), a);
-        assert_eq!(unpack(&mut rest), b);
+        assert_eq!(unpack_rows(&mut rest, 50), b);
         assert!(rest.is_empty());
     }
 }

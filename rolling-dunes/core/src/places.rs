@@ -34,8 +34,9 @@ pub struct Place {
     pub page: [f32; 2],
     /// How much sand blows off the crests, against what the wind does elsewhere.
     pub smoke: f32,
-    /// How often sand slides down by itself, in seconds.
-    pub slides: f32,
+    /// Where sand slides down a slip face (`slides.rs`): a point of the edge above it; which way it sinks, in degrees; and how
+    /// many seconds pass from one slide to the next, or so.
+    pub slides: Option<([f32; 2], f32, f32)>,
 }
 
 const ANY: Place = Place {
@@ -52,7 +53,7 @@ const ANY: Place = Place {
     dust: 1.,
     page: [2., 5.],
     smoke: 1.,
-    slides: 0.,
+    slides: None,
 };
 
 pub static PLACES: [Place; 8] = [
@@ -129,15 +130,16 @@ pub static PLACES: [Place; 8] = [
     },
     Place {
         name: "Slip face",
-        at: [6190., 3953.],
-        up: 1.6,
-        to: -34.,
-        pitch: 5.,
-        view: 58.,
-        noon: 40.,
+        land: Which::Pan,
+        at: [640., 1148.],
+        up: 1.7,
+        to: 245.,
+        pitch: 10.,
+        view: 50.,
+        noon: 250.,
         page: [0.5, 4.],
-        slides: 7.,
-        hour: 16.4,
+        slides: Some(([623., 1119.5], 90., 9.)),
+        hour: 16.8,
         ..ANY
     },
     Place {

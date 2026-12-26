@@ -19,8 +19,10 @@ struct Frame {
   // of the marks; which levels of the shade have rows where the land has columns, one bit each, and 256 more if the picture is
   // made of small ones (`upscale.wgsl`); seconds for the grains that hop
   middle: vec4f,
+  slide: vec4f,     // the stretch of slip face where sand slides (`slides.wgsl`): its corner; which way it goes down
+  slid: vec4f,      // 1 / how wide and long that is, or 0 if there is none; seconds
   face: vec4f,      // which way the north of the moon is on the sky, right and up; how far the land is shifted for that, where the picture goes from -1 to 1
-  // Where a finger went through the sand, or sand slides: where; seconds since; how wide, less than 0 if it slides
+  // Where a finger went through the sand: where; seconds since; how wide
   marks: array<vec4f, 48>,
 }
 struct Light {
@@ -44,6 +46,7 @@ struct Light {
 @group(0) @binding(12) var height_t: texture_2d_array<f32>;
 @group(0) @binding(13) var tile_t: texture_2d<f32>; // `tile.wgsl`
 @group(0) @binding(14) var moon_t: texture_2d<f32>; // `moon.rs`
+@group(0) @binding(15) var slide_t: texture_2d<f32>; // `slides.wgsl`
 
 const PI = 3.14159265;
 fn sat(x: f32) -> f32 { return clamp(x, 0., 1.); }

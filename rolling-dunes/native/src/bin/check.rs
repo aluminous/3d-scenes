@@ -1,8 +1,11 @@
 //! Makes the three calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
-//! panics. `check odd` and `check days` do half of it each.
+//! panics. Then lets sand slide for a while and looks at where it is. `check odd`, `check days` and `check slides` do a part
+//! of it each.
 
+use rolling_dunes::places::PLACES;
 use rolling_dunes::wallpaper::{Hand, Input, Wallpaper};
+use rolling_dunes::{Effort, Scene};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use wgpu::*;
@@ -69,8 +72,42 @@ fn days(device: &Device, queue: &Queue, w: &mut Wallpaper, plain: Input) {
     );
 }
 
+/// Sand that slides stays sand: no heap grows out of nothing, no hole gets deep, and all of it is somewhere.
+fn slides() {
+    let place = PLACES.iter().position(|p| p.slides.is_some()).expect("nothing slides anywhere");
+    let (gpu, _) = pollster::block_on(native::open());
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], place);
+    let look = |scene: &Scene| native::numbers(&scene.gpu, scene.slid().expect("nothing slides here"));
+    let all = |sand: &[[f32; 4]]| sand.iter().map(|c| f64::from(c[0] + c[1])).sum::<f64>();
+    let before = look(&scene);
+    let (mut ran, mut fast) = (0, 0f32);
+    for _ in 0..4 {
+        scene.blow(3., 1.);
+        let sand = look(&scene);
+        for [rests, runs, speed, new] in &sand {
+            assert!((-0.2..0.5).contains(rests) && (0. ..0.4).contains(runs), "{rests} m, and {runs} m on top");
+            assert!((0. ..=1.01).contains(speed) && (0. ..=1.01).contains(new), "{speed} m/s, {new}");
+            fast = fast.max(*speed);
+        }
+        ran = ran.max(sand.iter().filter(|c| c[1] > 0.01 && c[2] > 0.1).count());
+    }
+    let more = (all(&look(&scene)) - all(&before)) / 256.;
+    println!(
+        "slides: at most {ran} squares ran at a time, as fast as {fast:.2} m/s, and {more:.2} cubic meters came to it"
+    );
+    assert!(ran > 200, "nothing slid");
+    assert!((-0.5..4.).contains(&more), "sand came from nowhere, or went there");
+}
+
 fn main() {
     let half = std::env::args().nth(1);
+    if matches!(half.as_deref(), None | Some("slides")) {
+        slides();
+    }
+    if half.as_deref() == Some("slides") {
+        return;
+    }
     let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("no graphics device");
     let limits = Limits::downlevel_defaults().using_resolution(adapter.limits());

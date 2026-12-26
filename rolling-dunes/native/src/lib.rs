@@ -38,10 +38,10 @@ pub fn canvas(device: &Device, [width, height]: [u32; 2]) -> Texture {
     })
 }
 
-/// Writes a picture to a PNG file.
-pub fn save(path: &str, Gpu { device, queue, .. }: &Gpu, texture: &Texture) {
+/// What is in a texture, `each` bytes a pixel.
+pub fn read(Gpu { device, queue, .. }: &Gpu, texture: &Texture, each: u32) -> Vec<u8> {
     let (w, h) = (texture.width(), texture.height());
-    let row = (w * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
+    let row = (w * each).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = device.create_buffer(&BufferDescriptor {
         label: None,
         size: u64::from(row * h),
@@ -59,9 +59,33 @@ pub fn save(path: &str, Gpu { device, queue, .. }: &Gpu, texture: &Texture) {
     buffer.map_async(MapMode::Read, .., |r| r.expect("the picture cannot be read"));
     wait(device);
     let bytes = buffer.get_mapped_range(..).expect("the picture cannot be read");
-    let pixels: Vec<u8> = bytes.chunks_exact(row as usize).flat_map(|r| &r[..w as usize * 4]).copied().collect();
+    bytes.chunks_exact(row as usize).flat_map(|r| &r[..(w * each) as usize]).copied().collect()
+}
+
+/// The same for four numbers of 16 bits a pixel.
+pub fn numbers(gpu: &Gpu, texture: &Texture) -> Vec<[f32; 4]> {
+    let number = |b: &[u8]| {
+        let v = u32::from(b[0]) | u32::from(b[1]) << 8;
+        let (much, part) = ((v >> 10 & 31) as i32, (v & 1023) as f32 / 1024.);
+        let size = match much {
+            0 => part * 2f32.powi(-14),
+            31 => f32::NAN,
+            _ => (1. + part) * 2f32.powi(much - 15),
+        };
+        if v >> 15 == 1 {
+            -size
+        } else {
+            size
+        }
+    };
+    read(gpu, texture, 8).chunks_exact(8).map(|p| [0, 2, 4, 6].map(|i| number(&p[i..i + 2]))).collect()
+}
+
+/// Writes a picture to a PNG file.
+pub fn save(path: &str, gpu: &Gpu, texture: &Texture) {
+    let pixels = read(gpu, texture, 4);
     let file = std::fs::File::create(path).expect("the picture cannot be written");
-    let mut png = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    let mut png = png::Encoder::new(std::io::BufWriter::new(file), texture.width(), texture.height());
     png.set_color(png::ColorType::Rgba);
     png.set_depth(png::BitDepth::Eight);
     png.write_header().and_then(|mut w| w.write_image_data(&pixels)).expect("the picture cannot be written");

@@ -9,7 +9,7 @@ fn shaders_are_valid() {
     for file in std::fs::read_dir(folder).unwrap() {
         let name = file.unwrap().file_name().into_string().unwrap();
         let before: &[&str] = match &*name {
-            "air.wgsl" | "grain.wgsl" | "slice.wgsl" => &[],
+            "air.wgsl" | "grain.wgsl" | "slice.wgsl" | "slides.wgsl" => &[],
             "plume.wgsl" => &["slice.wgsl"],
             "smoke.wgsl" => &["grain.wgsl", "common.wgsl", "slice.wgsl"],
             "common.wgsl" | "tile.wgsl" => &["grain.wgsl"],

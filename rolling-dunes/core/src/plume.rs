@@ -26,10 +26,11 @@ const WIDE: [f32; 2] = [0.12, 0.05];
 const APART: [f32; 2] = [0.1, 0.085];
 
 /// Numbers that look as if left to chance, and are the same each time.
-struct Chance(u32);
+pub struct Chance(pub u32);
 
 impl Chance {
-    fn next(&mut self) -> f32 {
+    /// From 0 to 1.
+    pub fn next(&mut self) -> f32 {
         self.0 = self.0.wrapping_mul(0x9e37_79b9).wrapping_add(0x7f4a_7c15);
         let mut n = self.0;
         n = (n ^ (n >> 15)).wrapping_mul(0x2c1b_3c6d);

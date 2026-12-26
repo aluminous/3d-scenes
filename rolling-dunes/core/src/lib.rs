@@ -14,6 +14,7 @@ mod plume;
 mod scene;
 mod shadows;
 mod sky;
+mod slides;
 mod tile;
 mod upscale;
 pub mod wallpaper;

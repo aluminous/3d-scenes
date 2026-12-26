@@ -10,6 +10,7 @@ use crate::places::{Place, Which, PLACES};
 use crate::plume::Plume;
 use crate::shadows::Shadows;
 use crate::sky::{self, Lamps, Sky};
+use crate::slides::Slides;
 use crate::upscale::{Small, Upscale};
 use crate::{air, moon, pack, tile};
 use wgpu::*;
@@ -71,6 +72,7 @@ struct Frame {
     sand: [f32; 4],
     touch: [f32; 4],
     middle: [f32; 4],
+    slide: [[f32; 4]; 2],
     face: [f32; 4],
     marks: [[f32; 4]; marks::MOST],
 }
@@ -95,6 +97,7 @@ struct Here {
     /// Which levels of `shade` have rows where the land has columns.
     turned: [bool; LEVELS],
     marks: Marks,
+    slides: Option<Slides>,
 }
 
 /// The land in full size, and what reads it.
@@ -306,7 +309,7 @@ impl Scene {
             both,
             &[
                 Uniform, Uniform, sampler, sampler, Layers, Texture, Layers, Layers, Layers, Layers, Texture, Texture,
-                Exact, Texture, Texture,
+                Exact, Texture, Texture, Texture,
             ],
         );
         let one = gpu.layout("one", ShaderStages::FRAGMENT, &[Texture]);
@@ -690,6 +693,7 @@ impl Scene {
         let eyes =
             [-1., -0.5, 0., 0.5, 1.].map(|k: f32| Self::eye(&land, &p, [s * p.page[0] * k, -c * p.page[0] * k], first));
         let crests = Crests::new(&land, &still, p.at);
+        let slides = p.slides.map(|(edge, down, _)| Slides::new(gpu, &land, edge, down, noise, samplers));
         let group = gpu.bind(
             "all",
             layout,
@@ -709,6 +713,8 @@ impl Scene {
                 seen(&layers(&heights)),
                 seen(grains),
                 seen(moon),
+                // or anything, where nothing slides
+                seen(slides.as_ref().map_or(noise, Slides::look)),
             ],
         );
         Here {
@@ -723,6 +729,7 @@ impl Scene {
             shadows: Shadows::default(),
             turned: [false; LEVELS],
             marks: Marks::default(),
+            slides,
             land,
         }
     }
@@ -733,12 +740,20 @@ impl Scene {
         [aside[0], aside[1], first.max(ground + p.up * 0.7)]
     }
 
+    /// The sand that has slid here (`slides.rs`). For tests.
+    pub fn slid(&self) -> Option<&Texture> {
+        self.here.slides.as_ref().map(Slides::sand)
+    }
+
     /// Lets the wind blow for so many seconds without a picture. For tests.
     pub fn blow(&mut self, seconds: f32, wind: f32) {
         for _ in 0..(seconds * 30.) as usize {
             let blown = (0.4 + 0.9 * wind) / 30.;
             self.clock = (self.clock + blown) % ROUND;
             self.plume.step(&self.gpu, blown);
+            if let (Some(slides), Some((.., every))) = (&mut self.here.slides, self.here.as_it_is.slides) {
+                slides.step(&self.gpu, 1. / 30., wind, every, |_| true);
+            }
         }
     }
 
@@ -813,28 +828,19 @@ impl Scene {
         let focus = is * (sharp / is).powf(1. - (-now.dt * 6.).exp());
         self.focus = Some(focus);
         let point = now.touch.and_then(strike);
-        let steep = |q: [f32; 2]| {
-            (ground(q[0] + 0.3, q[1]) - ground(q[0] - 0.3, q[1]))
-                .hypot(ground(q[0], q[1] + 0.3) - ground(q[0], q[1] - 0.3))
-                / 0.6
-        };
-        // sand slides by itself where what we see is steep, rather high up in the picture
-        let slide = self.here.marks.due(now.dt, now.wind, p.slides).and_then(|n| {
-            (n * 9..n * 9 + 9).find_map(|n| {
-                let t = [0.618, 0.755].map(|k| (n as f32 * k).fract());
-                strike([0.2 + 0.7 * t[0], 0.2 + 0.4 * t[1]]).filter(|(q, _)| steep(*q) > 0.5)
-            })
-        });
-        let steep = point.is_some_and(|(q, _)| steep(q) > 0.5);
         let here = &mut self.here;
         if let Some((q, far)) = point {
-            here.marks.touch(q, (far * 0.035).max(up_ * 0.03), steep);
-        }
-        if let Some((q, far)) = slide {
-            here.marks.touch(q, (far * 0.04).max(up_ * 0.05), true);
+            here.marks.touch(q, (far * 0.035).max(up_ * 0.03));
         }
         here.marks.step(now.dt, now.wind);
         let drawn = here.marks.draw();
+        if let (Some(slides), Some((.., every))) = (&mut here.slides, p.slides) {
+            slides.step(&self.gpu, now.dt, now.wind, every, |q| {
+                let to = [q[0] - p.at[0] - eye[0], q[1] - p.at[1] - eye[1]];
+                let on = |way: V3| to[0] * way[0] + to[1] * way[1];
+                on(ahead) > 0. && (on(right) / on(ahead)).abs() < tx * 1.1
+            });
+        }
 
         // which squares of the ground to draw
         let view = |eye: V3| View { eye, up: up_, planes: lens.planes(), fine: self.effort.fine };
@@ -897,6 +903,7 @@ impl Scene {
                     + if self.screen.small.is_some() { 256. } else { 0. },
                 self.hopped,
             ],
+            slide: here.slides.as_ref().map_or([[0.; 4]; 2], |s| s.place(p.at)),
             face: [north[0], north[1], shift[0], shift[1]],
             marks: drawn.marks,
         };
@@ -910,6 +917,9 @@ impl Scene {
 
         let (gpu, screen, here) = (&self.gpu, &self.screen, &self.here);
         let mut encoder = gpu.encoder("frame");
+        if let Some(slides) = &here.slides {
+            slides.draw(gpu, &mut encoder, lamp);
+        }
         let up = self.up.as_ref().zip(screen.small.as_ref());
         let side = &screen.sides[up.map_or(0, |(up, _)| up.side())];
         if let Some([ground, behind]) = &self.land[usize::from(up.is_some())] {
