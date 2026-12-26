@@ -3,9 +3,8 @@
 /// A landscape and its finer parts (`grow`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Which {
-    /// The sand sea, finer round the long crest, round a high top, and before a star dune.
+    /// The sand sea, finer round a long crest, and before a star dune.
     Crest,
-    Top,
     Star,
     /// Crescents in long rows, one behind the other.
     Pan,
@@ -60,35 +59,34 @@ pub static PLACES: [Place; 8] = [
     Place {
         name: "The great dune",
         land: Which::Star,
-        at: [1180., 536.],
-        up: 4.,
-        to: 200.,
-        pitch: -1.,
+        at: [1495., 518.],
+        up: 2.5,
+        to: 298.,
+        pitch: 0.,
         view: 46.,
-        noon: 310.,
-        hour: 16.7,
+        noon: 320.,
+        hour: 16.5,
         ..ANY
     },
     Place {
         name: "Sun over the erg",
-        land: Which::Top,
-        at: [1700., 1700.],
+        at: [6200., 3880.],
         up: 4.,
-        to: 25.,
+        to: 235.,
         pitch: -3.,
         view: 50.,
-        noon: 110.,
+        noon: 320.,
         hour: 17.3,
         ..ANY
     },
     Place {
         name: "Smoking crests",
-        at: [2197.2, 1256.5],
-        up: 2.,
-        to: 60.,
-        pitch: 0.,
+        at: [6330., 3870.],
+        up: 3.,
+        to: 0.,
+        pitch: -4.,
         view: 46.,
-        noon: 150.,
+        noon: 95.,
         smoke: 1.4,
         ..ANY
     },
@@ -107,18 +105,18 @@ pub static PLACES: [Place; 8] = [
     },
     Place {
         name: "Along the crest",
-        at: [2226.1, 1235.7],
-        up: 1.7,
-        to: 114.,
-        pitch: -6.,
+        at: [6158., 3965.6],
+        up: 1.8,
+        to: -30.,
+        pitch: -2.,
         view: 60.,
-        noon: 174.,
+        noon: 60.,
         hour: 16.9,
         ..ANY
     },
     Place {
         name: "Ripple field",
-        at: [2141.4, 1294.],
+        at: [6150., 3950.],
         up: 0.55,
         to: 20.,
         pitch: -9.,
@@ -131,20 +129,20 @@ pub static PLACES: [Place; 8] = [
     },
     Place {
         name: "Slip face",
-        at: [2250., 1248.],
+        at: [6190., 3953.],
         up: 1.6,
-        to: 294.,
+        to: -34.,
         pitch: 5.,
         view: 58.,
-        noon: 354.,
+        noon: 40.,
         page: [0.5, 4.],
         slides: 7.,
-        hour: 16.,
+        hour: 16.4,
         ..ANY
     },
     Place {
         name: "Grains",
-        at: [2221., 1233.7],
+        at: [6150., 3952.],
         up: 0.02,
         to: 40.,
         pitch: -17.,

@@ -7,17 +7,20 @@ pub struct Grid {
     pub n: usize,
     pub low: f32,
     pub step: f32,
-    pub values: Vec<u16>,
+    pub values: Vec<u32>,
 }
+
+/// No number is larger: of a land some hundred meters high that is a millimeter or so.
+pub const MOST: u32 = (1 << 18) - 1;
 
 impl Grid {
     pub fn new(n: usize, values: &[f32], step: f32) -> Self {
         let low = values.iter().copied().fold(f32::MAX, f32::min);
-        let values = values.iter().map(|v| ((v - low) / step).round().clamp(0., 65535.) as u16).collect();
+        let values = values.iter().map(|v| ((v - low) / step).round().clamp(0., MOST as f32) as u32).collect();
         Self { n, low, step, values }
     }
     pub fn numbers(&self) -> Vec<f32> {
-        self.values.iter().map(|v| f32::from(*v) * self.step + self.low).collect()
+        self.values.iter().map(|v| *v as f32 * self.step + self.low).collect()
     }
 }
 
@@ -33,11 +36,12 @@ impl Habit {
     }
 }
 
-/// More than this many ones in a row mean that all 17 bits follow.
+/// So many ones in a row mean that all of it follows, in so many bits.
 const LONG: u32 = 20;
+const WHOLE: u32 = 24;
 
-fn guess(v: &[u16], n: usize, i: usize) -> i32 {
-    let at = |k: usize| i32::from(v[k]);
+fn guess(v: &[u32], n: usize, i: usize) -> i32 {
+    let at = |k: usize| v[k] as i32;
     match (i % n, i / n) {
         (0, 0) => 0,
         (_, 0) => at(i - 1),
@@ -70,7 +74,7 @@ pub fn pack(g: &Grid, out: &mut Vec<u8>) {
     };
     let mut habit = Habit(256);
     for i in 0..g.values.len() {
-        let d = i32::from(g.values[i]) - guess(&g.values, g.n, i);
+        let d = g.values[i] as i32 - guess(&g.values, g.n, i);
         let v = ((d << 1) ^ (d >> 31)) as u32;
         let k = habit.bits();
         let ones = v >> k;
@@ -79,7 +83,7 @@ pub fn pack(g: &Grid, out: &mut Vec<u8>) {
             put(out, v & ((1 << k) - 1), k);
         } else {
             put(out, (1 << LONG) - 1, LONG);
-            put(out, v, 20);
+            put(out, v, WHOLE);
         }
         habit.learn(v);
     }
@@ -110,11 +114,11 @@ pub fn unpack(bytes: &mut &[u8]) -> Grid {
         }
     };
     let mut habit = Habit(256);
-    let mut values = vec![0u16; n * n];
+    let mut values = vec![0u32; n * n];
     for i in 0..n * n {
         fill(&mut hold, &mut held);
         let ones = hold.leading_ones().min(LONG);
-        let k = if ones == LONG { 20 } else { habit.bits() };
+        let k = if ones == LONG { WHOLE } else { habit.bits() };
         let skip = if ones == LONG { LONG } else { ones + 1 };
         hold <<= skip;
         let low_bits = if k == 0 { 0 } else { (hold >> (64 - k)) as u32 };
@@ -122,7 +126,7 @@ pub fn unpack(bytes: &mut &[u8]) -> Grid {
         held -= skip + k;
         let v = if ones == LONG { low_bits } else { ones << k | low_bits };
         let d = (v >> 1) as i32 ^ -((v & 1) as i32);
-        values[i] = (guess(&values, n, i) + d) as u16;
+        values[i] = (guess(&values, n, i) + d) as u32;
         habit.learn(v);
     }
     Grid { n, low, step, values }
@@ -139,7 +143,7 @@ mod tests {
         let mut a = Grid::new(n, &(0..n * n).map(hill).collect::<Vec<_>>(), 0.001);
         // and jumps from one end to the other
         for i in (0..n * n).step_by(97) {
-            a.values[i] = if i % 2 == 0 { 65535 } else { 0 };
+            a.values[i] = if i % 2 == 0 { MOST } else { 0 };
         }
         let mut b = a.clone();
         b.values.reverse();

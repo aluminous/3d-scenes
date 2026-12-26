@@ -3,7 +3,7 @@ const MOON = 0.0105; // half of how wide it is, in radians: larger than life, as
 struct Out { @builtin(position) at: vec4f, @location(0) ndc: vec2f }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Out {
   let p = vec2f(f32(i & 1u)*4. - 1., f32(i >> 1u)*4. - 1.);
-  return Out(vec4f(p, 0., 1.), p);
+  return Out(vec4f(p, 0., 1.), p - f.face.zw);
 }
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let d = normalize(f.ahead.xyz + f.right.xyz*v.ndc.x + f.up.xyz*v.ndc.y);

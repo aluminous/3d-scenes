@@ -14,6 +14,7 @@ mod scene;
 mod shadows;
 mod sky;
 mod tile;
+mod upscale;
 pub mod wallpaper;
 
 pub use gpu::{Gpu, Timer};

@@ -8,7 +8,7 @@ struct Frame {
   moon: vec4f,      // the same
   lamp: vec4f,      // the one of them that casts the shadows; the tangent of its height
   wind: vec4f,      // which way it blows; how hard, 0 to 1; seconds
-  levels: array<vec4f, 3>, // corner; 1 / side; side of a cell. No side: not there
+  levels: array<vec4f, 4>, // corner; 1 / side; side of a cell. No side: not there
   dims: vec4f,      // how much of each color a meter of air takes at the ground; the height of the dust
   ripples: vec4f,   // their length; how high they are, against what is usual; how far they have come; largest cell of the ground, against how far away it is
   look: vec4f,      // brightness; color, against what is true; share of the photo look; how strong the stars are
@@ -16,8 +16,10 @@ struct Frame {
   size: vec4f,      // of the picture, in pixels; how thick the lifted sand is; how sharp: distance in focus, 0 for all
   sand: vec4f,      // its color; how blurred what is out of focus gets
   touch: vec4f,     // how many of the marks count; how far they reach; how much sand blows off the crests; 1 at dusk and dawn
-  middle: vec4f,    // of the marks; which levels of the shade have rows where the land has columns, one bit each; seconds for the grains that hop
-  face: vec4f,      // which way the north of the moon is on the sky, right and up
+  // of the marks; which levels of the shade have rows where the land has columns, one bit each, and 256 more if the picture is
+  // made of small ones (`upscale.wgsl`); seconds for the grains that hop
+  middle: vec4f,
+  face: vec4f,      // which way the north of the moon is on the sky, right and up; how far the land is shifted for that, where the picture goes from -1 to 1
   // Where a finger went through the sand, or sand slides: where; seconds since; how wide, less than 0 if it slides
   marks: array<vec4f, 48>,
 }
@@ -130,7 +132,7 @@ fn within(p: vec2f, k: i32) -> f32 { // 1 inside a square of the land, 0 at its 
 fn spot(p: vec2f, dx: vec2f, dy: vec2f) -> Spot {
   var s = Spot(vec2f(0.), 0., 0., vec2f(0.), vec2f(0.), 0.);
   var left = 1.;
-  for (var k = 2; k >= 1; k--) {
+  for (var k = 3; k >= 1; k--) {
     let w = within(p, k)*left;
     if w > 0.001 {
       add(&s, p, dx, dy, k, w);
@@ -159,7 +161,7 @@ fn height_on(p: vec2f, k: i32) -> f32 {
 fn height(p: vec2f) -> f32 {
   var sum = 0.;
   var left = 1.;
-  for (var k = 2; k >= 1; k--) {
+  for (var k = 3; k >= 1; k--) {
     let w = within(p, k)*left;
     if w > 0. {
       sum += w*height_on(p, k);

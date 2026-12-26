@@ -5,13 +5,14 @@
 //! writes OUT_FOLDER/name.png for each. The keys, all of them optional:
 //!
 //!     place=0  hour=17  size=540x1200  wind=0.5  dust=0.25  photo=1  aside=0  lean=0/0  time=1  touch=0.5/0.8
-//!     fine=0.35  frames=0
+//!     fine=0.35  upscale=1.5  steps=10  drift=0  frames=0
 //!
 //! and at=X/Y  to  up  pitch  view  noon to stand elsewhere (`places.rs`), or go=X/Y/UP/TO/PITCH to walk there from the
 //! viewpoint, as a visitor of the page can (`camera.rs`).
 //!
-//! `time`: seconds that pass before the picture is taken. `frames`: how many to time after that. `fine` counts only in the
-//! first picture.
+//! `time`: seconds that pass before the picture is taken, in so many `steps`. `frames`: how many to time after that.
+//! `drift`: by how much `aside` grows during that. `upscale`: draws the land so many times smaller and lets GSR 2 make it
+//! large. `fine` counts only in the first picture.
 use native::*;
 use rolling_dunes::lens::Stand;
 use rolling_dunes::places::PLACES;
@@ -46,7 +47,7 @@ fn main() {
     let first = &shots.first().expect("which pictures?").1;
     let start = Instant::now();
     let (gpu, card) = pollster::block_on(open());
-    let effort = Effort { fine: first.number("fine", 0.5), samples: 4, turn: 60. };
+    let effort = Effort { fine: first.number("fine", 0.5), samples: 4, upscale: 1., turn: 60. };
     let mut scene = Scene::new(gpu, FORMAT, effort, first.size(), first.number("place", 0.) as usize);
     wait(&scene.gpu.device);
     println!("{card}: loaded in {:.1} s", start.elapsed().as_secs_f64());
@@ -72,6 +73,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         scene.visit(i);
     }
     scene.resize(shot.size());
+    scene.set_upscale(shot.number("upscale", 1.));
     let entered = start.elapsed().as_secs_f32();
     let mut now = Now {
         dt: 0.,
@@ -97,8 +99,9 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         // the finger goes to the right and is lifted halfway
         now.touch = from.filter(|_| left > all_ / 2.).map(|t| [t[0] + 0.5 * (1. - left / all_), t[1]]);
         // in few steps: without a graphics card each takes most of a second
-        now.dt = left.min((all_ / 10.).max(0.1));
+        now.dt = left.min(shot.0.get("steps").map_or((all_ / 10.).max(0.1), |_| all_ / shot.number("steps", 10.)));
         left -= now.dt;
+        now.aside = shot.number("aside", 0.) - shot.number("drift", 0.) * left / all_;
         scene.frame(&view, &now);
         wait(&scene.gpu.device);
     }

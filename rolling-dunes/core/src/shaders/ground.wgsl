@@ -9,7 +9,7 @@ const SIDE = 32u; // cells along the side of a square (`ground.rs`)
 fn lean(p: vec2f, wide: f32) -> vec2f {
   var sum = vec2f(0.);
   var left = 1.;
-  for (var k = 2; k >= 0; k--) {
+  for (var k = 3; k >= 0; k--) {
     var w = left;
     if k > 0 { w *= within(p, k); }
     if w > 0.001 {
@@ -53,7 +53,9 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
     slope += r.x*f.wind.xy + r.y*vec2f(-f.wind.y, f.wind.x);
   }
   let way = vec3f(at, z - down);
-  return Out(f.clip*vec4f(way, 1.), way, slope);
+  var seen_at = f.clip*vec4f(way, 1.);
+  seen_at = vec4f(seen_at.xy + f.face.zw*seen_at.w, seen_at.zw);
+  return Out(seen_at, way, slope);
 }
 
 // ───── sand so close that one sees its grains ─────
@@ -414,6 +416,9 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
     c = mix(own, c, whole);
   }
 
+  // what is not the same in the next picture, though we do not move
+  var changes = abs(mark.z);
+
   // sand on its way over the ground
   let along = dot(p, f.wind.xy);
   let side = dot(p, vec2f(-f.wind.y, f.wind.x));
@@ -435,6 +440,7 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
     let thick = 1. - exp(-much*1.1/max(-d.z*2. + 0.12, 0.12)*0.35);
     let flying = f.sand.rgb*vec3f(1.15, 1.25, 1.35)*(l.sun.rgb*sun*(0.12 + 0.35*pow(sat(-to_lamp), 4.)) + l.glow.rgb*0.12 + PI*0.8*dome/PI*1.2);
     c = mix(c, flying, thick*0.75);
+    changes = max(changes, thick);
   }
 
   // the air of a few steps does nothing
@@ -443,5 +449,6 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
     let left = mix(vec3f(1.), left_after(at, far), hazy);
     c = c*left + air_color(d)*(1. - left);
   }
-  return vec4f(max(c, vec3f(0.)), 1./far);
+  // less than 0 says that it changes
+  return vec4f(max(c, vec3f(0.)), select(1., -1., changes > 0.01 && f.middle.z >= 256.)/far);
 }

@@ -2,7 +2,7 @@
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. `check odd` and `check days` do half of it each.
 
-use rolling_dunes::wallpaper::{Input, Wallpaper};
+use rolling_dunes::wallpaper::{Hand, Input, Wallpaper};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use wgpu::*;
@@ -84,7 +84,9 @@ fn main() {
     }));
 
     let nan = f32::NAN;
-    let plain = Input { dt: 1. / 30., hour: 17., settings: &[0., 0.5, 0.25, 0.], page: 0.5, tilt: [0.; 2] };
+    let hand = Hand::default();
+    let plain = Input { dt: 1. / 30., hour: 17., settings: &[0., 0.5, 0.25, 0., 0.], page: 0.5, tilt: [0.; 2], hand };
+    let two = Hand { fingers: 2, at: [0.5, 0.8], ..hand };
     let odd = [
         ("plain", plain),
         ("back again", Input { dt: 0., ..plain }),
@@ -102,6 +104,22 @@ fn main() {
         ("far off", Input { hour: -1e9, page: nan, tilt: [nan, 1e30], ..plain }),
         ("long wait", Input { dt: 1e6, ..plain }),
         ("time runs back", Input { dt: -5., ..plain }),
+        ("a finger", Input { hand: Hand { fingers: 1, look: [0.2, -0.1], ..hand }, ..plain }),
+        ("two of them", Input { hand: Hand { pull: [0.1, 0.3], spread: 1.7, ..two }, ..plain }),
+        ("odd fingers", Input { hand: Hand { look: [nan; 2], pull: [f32::INFINITY; 2], spread: nan, ..two }, ..plain }),
+        ("farther than far", Input { hand: Hand { at: [nan, 7.], pull: [1e9; 2], spread: 1e-9, ..two }, ..plain }),
+        ("let go", plain),
+        ("elsewhere after that", Input { settings: &[3., 0.5, 0.2, 0.], ..plain }),
+        ("a finger at night", Input { hour: 1., hand: Hand { fingers: 1, look: [0.5, 0.], ..hand }, ..plain }),
+        ("two taps", Input { hand: Hand { back: true, ..hand }, ..plain }),
+        ("GSR 2", Input { settings: &[0., 0.5, 0.25, 0., 1.], ..plain }),
+        (
+            "GSR 2 on the move",
+            Input { hand: Hand { fingers: 1, look: [0.1, -0.1], ..hand }, settings: &[0., 0.5, 0.25, 0., 1.], ..plain },
+        ),
+        ("GSR 2 elsewhere", Input { settings: &[7., 0.5, 0.25, 0., 1.], dt: 0., ..plain }),
+        ("GSR 2 at night", Input { hour: 1., settings: &[7., 0.5, 0.25, 0., 1.], ..plain }),
+        ("and off again", Input { settings: &[0., 0.5, 0.25, 0., nan], ..plain }),
     ];
     let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 7, &odd[8].1);
     if half.as_deref() != Some("odd") {
@@ -113,13 +131,18 @@ fn main() {
     }
     let sizes = [(180, 390, 2.6), (1, 1, 1.), (1, 900, 3.), (700, 3, 0.), (333, 217, nan), (0, 0, 2.)];
     for (n, (wide, high, density)) in sizes.into_iter().enumerate() {
-        let size = w.resize(wide, high, density, n as u32 % 4);
-        assert!(size.0 > 0 && size.1 > 0);
-        let t = picture(&device, size);
-        let view = t.create_view(&Default::default());
+        let quality = n as u32 % 4;
+        let mut size = w.resize(wide, high, density, quality);
+        let mut t = picture(&device, size);
         for (name, input) in odd.iter().skip(if n > 1 { 5 } else { 0 }) {
             let before = wrong.load(Ordering::Relaxed);
-            w.frame(&view, input);
+            // as the app does it when a setting asks for another size
+            if w.resizes(input) {
+                size = w.resize(wide, high, density, quality);
+                t = picture(&device, size);
+            }
+            assert!(size.0 > 0 && size.1 > 0);
+            w.frame(&t.create_view(&Default::default()), input);
             device.poll(PollType::wait_indefinitely()).expect("the device is gone");
             assert_eq!(before, wrong.load(Ordering::Relaxed), "{name} at {size:?}");
         }

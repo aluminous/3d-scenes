@@ -1,10 +1,10 @@
-//! The ground: up to three squares of heights, each finer and smaller, one inside the other. They were grown one from the
+//! The ground: up to four squares of heights, each finer and smaller, one inside the other. They were grown one from the
 //! other (`grow`), so they agree along their edges. Meters everywhere; z is up.
 
 use crate::pack::unpack;
 
 /// At most so many squares.
-pub const LEVELS: usize = 3;
+pub const LEVELS: usize = 4;
 /// Points along the side of every square.
 pub const N: usize = 1024;
 

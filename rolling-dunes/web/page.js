@@ -8,7 +8,7 @@ const touchy = matchMedia('(pointer:coarse)').matches;
 const small = Math.min(screen.width, screen.height) < 700;
 const limit = (x, a, b) => Math.min(b, Math.max(a, x));
 
-// For tests: a script that runs before this one can set window.__OPT = {manual: true, place, hour, dpr, fine}.
+// For tests: a script that runs before this one can set window.__OPT = {manual: true, place, hour, dpr, fine, upscale}.
 // The page then stands still and hands over the scene as window.__dunes.
 const wanted = window.__OPT ?? {};
 /** Steps of sharpness. It begins with 1, which most can draw. */
@@ -23,7 +23,11 @@ const effort = {
   tried: 0, late: 0,
   // so many good frames until we try again, and whether the last try was too much
   wait: 180, enough: false,
+  // whether the land is drawn with fewer pixels, and GSR 2 makes a larger picture of them; how many times larger that is
+  upscale: !!wanted.upscale, by: 1,
 };
+/** With that, the land gets so many times the pixels each way that it has without, and the picture at most so many of those. */
+const SMALL = .8, LARGE = 2;
 
 let dunes;
 const cover = $('load');
@@ -52,7 +56,10 @@ try {
 const sharpest = () => Math.min(devicePixelRatio || 1, effort.most);
 
 function resize() {
-  const own = devicePixelRatio || 1, d = Math.min(Math.min(own, effort.dpr)*STEPS[effort.step], sharpest());
+  const own = devicePixelRatio || 1, land = Math.min(Math.min(own, effort.dpr)*STEPS[effort.step], sharpest());
+  const d = effort.upscale ? Math.min(land*SMALL*LARGE, sharpest()) : land;
+  const by = effort.upscale ? Math.max(1.05, d/(land*SMALL)) : 1;
+  if (dunes && by !== effort.by) dunes.upscale(effort.by = by);
   let [w, h] = [canvas.clientWidth, canvas.clientHeight].map(n => Math.max(64, Math.round(n*d)));
   if (d === own && exact && Math.hypot(exact[0] - w, exact[1] - h) < 3) [w, h] = exact;
   if (w === canvas.width && h === canvas.height) return;
@@ -133,6 +140,7 @@ async function reopen() {
     old.free();
     const next = await Dunes.open(canvas, wanted.fine ?? .5, place);
     dunes = next;
+    effort.by = 1;
     follow(0);
     losses.came = pace.last = performance.now();
     requestAnimationFrame(frame);
@@ -140,6 +148,12 @@ async function reopen() {
     console.error(e);
     fail('The graphics driver stopped.', true);
   }
+}
+
+/** How many pixels there are, and of how many the land is made. */
+function drawn() {
+  const size = by => [canvas.width, canvas.height].map(n => Math.round(n/by)).join('\u00a0×\u00a0');
+  return effort.by > 1 ? `${size(1)} from ${size(effort.by)}` : size(1);
 }
 
 /** Frames since the speed was last written down, and when that was. */
@@ -154,7 +168,7 @@ function tell(now) {
   [told.frames, told.time] = [0, now];
   const wrong = dunes.wrong();
   $('speed').textContent = wrong ? `The graphics driver complains: ${wrong.slice(0, 300)}`
-    : `${rate.toFixed(rate < 10 ? 1 : 0)} frames a second, ${canvas.width}\u00a0×\u00a0${canvas.height}${effort.enough ? ', sharper was too slow' : ''}`;
+    : `${rate.toFixed(rate < 10 ? 1 : 0)} frames a second, ${drawn()}${effort.enough ? ', sharper was too slow' : ''}`;
 }
 
 /** Holds the frame rate: draws fewer pixels if it is too slow, and tries more of them while it is quick. */
@@ -372,6 +386,15 @@ function wire() {
   };
   $('photo').onclick = () => look(1);
   $('true').onclick = () => look(0);
+  const upscale = on => {
+    // what was too slow before may not be so now
+    Object.assign(effort, {upscale: on, wait: 180, enough: false});
+    $('gsr').setAttribute('aria-pressed', on);
+    $('plain').setAttribute('aria-pressed', !on);
+  };
+  $('plain').onclick = () => upscale(false);
+  $('gsr').onclick = () => upscale(true);
+  upscale(effort.upscale);
 }
 
 /* ───────── start ───────── */
@@ -387,6 +410,7 @@ async function start() {
   place = limit(wanted.place ?? 1, 0, Dunes.places().length - 1);
   want.hour = is.hour = wanted.hour ?? Dunes.hours()[place];
   dunes = await Dunes.open(canvas, wanted.fine ?? .5, place);
+  resize();
   wire();
   $('hour').value = want.hour;
   mark();

@@ -45,8 +45,8 @@ impl Crests {
         let (mut all, mut tiles) = (vec![], vec![]);
         let w = land.wind;
         for (k, level) in land.levels.iter().enumerate() {
-            // tiles of 256, 128 and 64 meters or so
-            let across = [16, 8, 4][k.min(2)];
+            // tiles of some hundred meters, and smaller ones close by
+            let across = [32, 16, 8, 4][k.min(3)];
             let mut lists: Vec<Vec<Crest>> = vec![vec![]; across * across];
             let over = &still[k].over;
             for i in 0..N * N {

@@ -99,8 +99,7 @@ pub fn picture(gpu: &Gpu) -> TextureView {
         levels.push(next);
         n /= 2;
     }
-    let levels: Vec<Vec<u8>> =
-        levels.iter().map(|l| l.iter().map(|v| (v * 255.).round() as u8).collect()).collect();
+    let levels: Vec<Vec<u8>> = levels.iter().map(|l| l.iter().map(|v| (v * 255.).round() as u8).collect()).collect();
     let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
     let t = gpu.texture("moon", [N as u32, N as u32, 1], TextureFormat::R8Unorm, usage, levels.len() as u32, 1);
     gpu.fill(&t, 0, &levels.iter().map(|l| &l[..]).collect::<Vec<_>>());

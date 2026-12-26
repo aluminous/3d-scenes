@@ -80,7 +80,7 @@ impl Dunes {
 
         let gpu = Gpu { device, queue, timer: None };
         let place = place.min(PLACES.len() - 1);
-        let scene = Scene::new(gpu, config.format, Effort { fine, samples: 4, turn: 0. }, size, place);
+        let scene = Scene::new(gpu, config.format, Effort { fine, samples: 4, upscale: 1., turn: 0. }, size, place);
         let camera = Camera::new(&PLACES[place], scene.land(), size.map(|n| n as f32));
         let now = Now {
             dt: 0.,
@@ -120,6 +120,11 @@ impl Dunes {
         self.surface.configure(&self.scene.gpu.device, &self.config);
         self.scene.resize([width, height]);
         self.camera.resize([width as f32, height as f32]);
+    }
+
+    /// How many times larger each way the canvas is than the land is drawn: GSR 2 makes the rest. 1: just as large.
+    pub fn upscale(&mut self, by: f32) {
+        self.scene.set_upscale(by);
     }
 
     /// Draws the scene `seconds` after the last time.
