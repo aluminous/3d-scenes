@@ -1,5 +1,5 @@
 {
-  "archipelago": "cp index.html \"$OUT\"",
+  "archipelago": "web/build.sh \"$OUT\"",
   "brutalist-city": "web/build.sh \"$OUT\"",
   "cube-of-sea": "web/build.sh && cp -r web/dist/. \"$OUT\"",
   "shipping-yard": "./build.sh && cp -r dist/. \"$OUT\"",

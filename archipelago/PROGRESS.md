@@ -3,7 +3,7 @@
 ## Needs a person
 - **The wallpaper on a warm phone.** The app now draws less when frames come late (below). Whether the steps can be seen, and how well they keep up, only shows on a phone in use.
 
-- **The new web page on a phone** (`web/`). Does it look and feel like the first one, and how long does it take to start? If all is well, the site shows it with `"archipelago": "web/build.sh \"$OUT\""` in `.github/pages/scenes.json`. Then `index.html`, `bench/` and `tools/compare` can go, or stay as they are for comparing.
+- **The new web page on a phone** (`web/`). Does it look and feel like the first one, and how long does it take to start? The web site shows it now. To go back, put `"archipelago": "cp index.html \"$OUT\""` in `.github/pages/scenes.json`. Once nobody misses the first page, `index.html`, `bench/` and `tools/compare` can go.
 
 ## Done
 - The new web page has everything the first one has: time, clouds, squalls, length of a day, detail (steps down by itself), looking around by finger, mouse and keys, height, other islands, full screen, hours by name in the address, no lightning and a pause at the start for those who want little motion. Stepped alike in the same browser, the two pages differ by 0.002 of 255 on average. New: it builds the scene again where it was when the browser takes the graphics device away, and tries WebGPU when WebGL does not work.

@@ -2,7 +2,7 @@
 
 A generated view from above the clouds: islands, sea, trees, weather and a whole day of light.
 
-- `index.html` the first web page, on WebGL 2 without the engine. Open it as it is: no build, no dependencies. It is what the web site shows until the new page has been tried on a phone, and what pictures and speed are compared with. It does not change any more.
+- `index.html` the first web page, on WebGL 2 without the engine. Open it as it is: no build, no dependencies. The web site showed it until 26 December 2026. Pictures and speed are still compared with it. It does not change any more.
 - The rest is the same scene in Rust on wgpu, so it can run without a browser. The Android live wallpaper is the shared app in `../wallpaper-app`. There is no macOS app yet.
   - `core/` the scene: land, light, squalls and drawing. Draws into any wgpu texture view. `core/glsl` is the source of the shaders, `core/shaders` is made from it.
   - `web/` the new web page: `index.html`, `main.js` with the controls, and the engine on a canvas. WebGL 2 first, as it was faster on the phone, and WebGPU if that does not work. `#webgpu` in the address turns that round. `#still` is for tests: `window.scene` draws frame by frame.
