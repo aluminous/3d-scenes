@@ -1,0 +1,137 @@
+//! Draws the scene without a window, to compare pictures and to measure how long a frame takes.
+//!
+//!     native OUT_FOLDER name:key=value,key=value ...
+//!
+//! writes OUT_FOLDER/name.png for each. The keys, all of them optional:
+//!
+//!     place=0  hour=17  size=540x1200  wind=0.5  dust=0.25  photo=1  aside=0  lean=0/0  time=1  touch=0.5/0.8
+//!     fine=0.35  frames=0
+//!
+//! and at=X/Y  to  up  pitch  view  noon to stand elsewhere (`places.rs`).
+//!
+//! `time`: seconds that pass before the picture is taken. `frames`: how many to time after that. `fine` counts only in the
+//! first picture.
+use native::*;
+use rolling_dunes::places::PLACES;
+use rolling_dunes::{Effort, Gpu, Now, Scene};
+use std::collections::HashMap;
+use std::time::Instant;
+
+struct Shot<'a>(HashMap<&'a str, &'a str>);
+
+impl<'a> Shot<'a> {
+    fn new(list: &'a str) -> Self {
+        Self(list.split(',').filter(|a| !a.is_empty()).map(|a| a.split_once('=').expect("key=value")).collect())
+    }
+    fn number(&self, name: &str, default: f32) -> f32 {
+        self.0.get(name).map_or(default, |v| v.parse().expect("a number"))
+    }
+    fn pair(&self, name: &str, between: char) -> Option<[f32; 2]> {
+        let (a, b) = self.0.get(name)?.split_once(between).expect("two numbers");
+        Some([a, b].map(|v| v.parse().expect("a number")))
+    }
+    fn size(&self) -> [u32; 2] {
+        self.pair("size", 'x').unwrap_or([540., 1200.]).map(|n| n as u32)
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (out, shots) = args.split_first().expect("where should the pictures go?");
+    std::fs::create_dir_all(out).expect("cannot write there");
+    let shots: Vec<_> =
+        shots.iter().map(|a| a.split_once(':').unwrap_or((a, ""))).map(|(n, l)| (n, Shot::new(l))).collect();
+    let first = &shots.first().expect("which pictures?").1;
+    let start = Instant::now();
+    let (gpu, card) = pollster::block_on(open());
+    let effort = Effort { fine: first.number("fine", 0.35), samples: 4 };
+    let mut scene = Scene::new(gpu, FORMAT, effort, first.size(), first.number("place", 0.) as usize);
+    wait(&scene.gpu.device);
+    println!("{card}: loaded in {:.1} s", start.elapsed().as_secs_f64());
+    for (name, shot) in &shots {
+        println!("{name}: {}", take(&mut scene, shot, &format!("{out}/{name}.png")));
+    }
+}
+
+/// Takes one picture. Returns how long it took.
+fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
+    let start = Instant::now();
+    let i = shot.number("place", 0.) as usize;
+    if ["at", "to", "up", "pitch", "view", "noon"].iter().any(|k| shot.0.contains_key(k)) {
+        let mut p = PLACES[i];
+        p.at = shot.pair("at", '/').unwrap_or(p.at);
+        p.to = shot.number("to", p.to);
+        p.up = shot.number("up", p.up);
+        p.pitch = shot.number("pitch", p.pitch);
+        p.view = shot.number("view", p.view);
+        p.noon = shot.number("noon", p.noon);
+        scene.try_out(i, p);
+    } else {
+        scene.visit(i);
+    }
+    scene.resize(shot.size());
+    let entered = start.elapsed().as_secs_f32();
+    let mut now = Now {
+        dt: 0.,
+        hour: shot.number("hour", 17.),
+        wind: shot.number("wind", 0.5),
+        dust: shot.number("dust", 0.25),
+        photo: shot.number("photo", 1.),
+        aside: shot.number("aside", 0.),
+        lean: shot.pair("lean", '/').unwrap_or([0.; 2]),
+        touch: shot.pair("touch", '/'),
+    };
+    let canvas = canvas(&scene.gpu.device, scene.size());
+    let view = canvas.create_view(&Default::default());
+    let mut left = shot.number("time", 0.1);
+    while left > 0. {
+        now.dt = left.min(0.1);
+        left -= now.dt;
+        scene.frame(&view, &now);
+        wait(&scene.gpu.device);
+    }
+    save(path, &scene.gpu, &canvas);
+    let all = start.elapsed().as_secs_f32();
+    let frames = shot.number("frames", 0.) as u32;
+    let mut told = format!("{all:.2} s, {entered:.2} of them to get there");
+    if frames > 0 {
+        now.dt = 1. / 60.;
+        if let Some(t) = &scene.gpu.timer {
+            t.passes.lock().expect("no other thread").clear();
+        }
+        let start = Instant::now();
+        for _ in 0..frames {
+            if let Some(t) = &scene.gpu.timer {
+                t.passes.lock().expect("no other thread").clear();
+            }
+            scene.frame(&view, &now);
+            wait(&scene.gpu.device);
+        }
+        told += &format!("; {:.1} ms a frame", start.elapsed().as_secs_f32() * 1000. / frames as f32);
+        told += &passes(&scene.gpu);
+    }
+    told
+}
+
+/// How long each pass of the last frame took.
+fn passes(gpu: &Gpu) -> String {
+    let Some(timer) = &gpu.timer else { return String::new() };
+    let names = timer.passes.lock().expect("no other thread").clone();
+    timer.read.map_async(wgpu::MapMode::Read, .., |r| r.expect("no times"));
+    wait(&gpu.device);
+    let ticks: Vec<u64> = {
+        let bytes = timer.read.get_mapped_range(..).expect("no times");
+        bytes.chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().expect("8 bytes"))).collect()
+    };
+    timer.read.unmap();
+    let by = f64::from(gpu.queue.get_timestamp_period()) / 1e6;
+    let mut sums: Vec<(&str, f64)> = vec![];
+    for (i, name) in names.iter().enumerate().take(ticks.len() / 2) {
+        let ms = ticks[i * 2 + 1].saturating_sub(ticks[i * 2]) as f64 * by;
+        match sums.iter_mut().find(|s| s.0 == *name) {
+            Some(s) => s.1 += ms,
+            None => sums.push((name, ms)),
+        }
+    }
+    sums.iter().map(|(n, ms)| format!(", {n} {ms:.1}")).collect()
+}

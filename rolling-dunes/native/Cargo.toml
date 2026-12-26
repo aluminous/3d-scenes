@@ -1,0 +1,11 @@
+[package]
+name = "native"
+version = "0.1.0"
+edition = "2021"
+description = "Draws Rolling dunes without a window: pictures to compare, and timing."
+
+[dependencies]
+rolling-dunes = { path = "../core" }
+wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "vulkan", "metal"] }
+pollster = "0.4"
+png = "0.18"

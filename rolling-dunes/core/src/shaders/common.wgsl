@@ -1,0 +1,161 @@
+// What all passes know. Lengths are meters from the anchor of the place; z is up.
+struct Frame {
+  clip: mat4x4f,
+  right: vec4f, up: vec4f, ahead: vec4f, // from the middle of the picture to its edges
+  eye: vec4f,       // where we are; how much of the view one pixel takes, in radians
+  sun: vec4f,       // where it stands; how much of its disc to show
+  moon: vec4f,      // the same
+  lamp: vec4f,      // the one of them that casts the shadows; the tangent of its height
+  wind: vec4f,      // which way it blows; how hard, 0 to 1; seconds
+  levels: array<vec4f, 3>, // corner; 1 / side; side of a cell. No side: not there
+  dims: vec4f,      // how much of each color a meter of air takes at the ground; the height of the dust
+  ripples: vec4f,   // their length; how high they are, against what is usual; how far they have come; smallest cell of the mesh
+  look: vec4f,      // brightness; color, against what is true; share of the photo look; how strong the stars are
+  white: vec4f,     // white balance; the height of the floor of the land
+  size: vec4f,      // of the picture, in pixels; how thick the lifted sand is; how sharp: distance in focus, 0 for all
+  sand: vec4f,      // its color; how blurred what is out of focus gets
+  touch: vec4f,     // where a finger is on the ground; seconds since it left; how strong it is
+}
+struct Light {
+  sun: vec4f,       // on a sheet that faces it. In w: how bright what we see is
+  glow: vec4f,      // the bright air round it
+  sky: array<vec4f, 4>, // from all over, and how that leans toward x, y and z
+  air: vec4f,       // the air near the horizon, all round
+}
+@group(0) @binding(0) var<uniform> f: Frame;
+@group(0) @binding(1) var<uniform> l: Light;
+@group(0) @binding(2) var smooth_: sampler;
+@group(0) @binding(3) var round_: sampler;
+@group(0) @binding(4) var sky_t: texture_2d_array<f32>;
+@group(0) @binding(5) var into_t: texture_2d<f32>;
+@group(0) @binding(6) var slope_t: texture_2d_array<f32>;
+@group(0) @binding(7) var mark_t: texture_2d_array<f32>;
+@group(0) @binding(8) var shade_t: texture_2d_array<f32>;
+@group(0) @binding(9) var still_t: texture_2d_array<f32>;
+@group(0) @binding(10) var ripple_t: texture_2d<f32>;
+@group(0) @binding(11) var noise_t: texture_2d<f32>;
+
+const PI = 3.14159265;
+fn sat(x: f32) -> f32 { return clamp(x, 0., 1.); }
+fn bright(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+
+fn hash(p: vec2i, k: u32) -> f32 {
+  var n = bitcast<u32>(p.x)*0x8da6b343u ^ bitcast<u32>(p.y)*0xd8163841u ^ k*0xcb1ab31fu;
+  n = (n ^ (n >> 13u))*0x5bd1e995u;
+  n = (n ^ (n >> 15u))*0x5bd1e995u;
+  return f32((n ^ (n >> 13u)) & 0xffffu)/65535.;
+}
+// smooth noise in r and g, single specks in b, and soft ones in a. The picture goes round
+fn noise(at: vec2f) -> vec4f { return textureSampleLevel(noise_t, round_, at, 0.); }
+
+// ───── the sky ─────
+
+// Where in the picture of the sky a direction is: more room near the horizon
+fn sky_at(d: vec3f) -> vec2f {
+  let high = asin(clamp(d.z, -1., 1.));
+  return vec2f(atan2(d.y, d.x)/(2.*PI), clamp(sqrt(sat((high + 0.105)/(PI/2. + 0.105))), 0.006, 0.994));
+}
+fn into(c: f32) -> vec3f { // how much light dust sends this far off its way
+  return textureSampleLevel(into_t, smooth_, vec2f(sqrt(acos(clamp(c, -1., 1.))/PI), 0.5), 0.).rgb;
+}
+// The sky in one direction, without the sun itself
+fn sky(d: vec3f) -> vec3f {
+  let at = sky_at(d);
+  var c = textureSampleLevel(sky_t, round_, at, 0, 0.).rgb;
+  c += textureSampleLevel(sky_t, round_, at, 1, 0.).rgb*into(dot(d, f.sun.xyz));
+  c += textureSampleLevel(sky_t, round_, at, 2, 0.).rgb*into(dot(d, f.moon.xyz));
+  return c;
+}
+
+// ───── the air between us and a thing ─────
+
+// How much air there is along a line, against the same length at the ground. Dust thins out with height
+fn air_along(from_z: f32, to_z: f32, far: f32, thick: f32) -> f32 {
+  let a = (from_z - f.white.w)/thick;
+  let b = (to_z - f.white.w)/thick;
+  let d = b - a;
+  if abs(d) < 0.001 { return far*exp(-a); }
+  return far*(exp(-a) - exp(-b))/d;
+}
+fn left_after(p: vec3f, far: f32) -> vec3f {
+  // dust from all over the desert, and what the wind lifts right here
+  let wide = air_along(f.eye.z, p.z, far, f.dims.w);
+  let low = air_along(f.eye.z, p.z, far, 16.)*f.size.z;
+  return exp(-f.dims.rgb*wide - low);
+}
+fn air_color(d: vec3f) -> vec3f {
+  let c = sky(normalize(vec3f(d.xy, max(d.z, 0.015))));
+  // close to the sun the short way through the air does not shine as the whole sky does
+  return min(c, vec3f(6.*l.sun.w) + 0.15*c);
+}
+
+// ───── the land ─────
+
+struct Spot {
+  slope: vec2f,
+  sand: f32,   // how deep it lies, 0 to 1
+  open: f32,   // how much of the sky is to be seen
+  shade: vec2f, // how far above us the light passes; how far off is what keeps it away
+  still: vec2f, // the same for the wind
+  cell: f32,
+}
+fn add(s: ptr<function, Spot>, p: vec2f, dx: vec2f, dy: vec2f, k: i32, w: f32) {
+  let level = f.levels[k];
+  let at = (p - level.xy)*level.z;
+  (*s).slope += w*textureSampleGrad(slope_t, round_, at + 0.5/1024., k, dx*level.z, dy*level.z).xy;
+  let m = textureSampleLevel(mark_t, round_, at + 0.25/1024., k, 0.).xy;
+  (*s).sand += w*m.x;
+  (*s).open += w*m.y;
+  (*s).shade += w*textureSampleLevel(shade_t, round_, at + 0.5/1024., k, 0.).xy;
+  (*s).still += w*textureSampleLevel(still_t, round_, at + 0.5/512., k, 0.).xy;
+  (*s).cell += w*level.w;
+}
+fn within(p: vec2f, k: i32) -> f32 { // 1 inside a square of the land, 0 at its edge
+  let level = f.levels[k];
+  let at = (p - level.xy)*level.z;
+  let edge = min(min(at.x, at.y), min(1. - at.x, 1. - at.y));
+  return select(0., smoothstep(0., 1., (edge - 0.01)/0.05), level.z > 0.);
+}
+fn spot(p: vec2f, dx: vec2f, dy: vec2f) -> Spot {
+  var s = Spot(vec2f(0.), 0., 0., vec2f(0.), vec2f(0.), 0.);
+  var left = 1.;
+  for (var k = 2; k >= 1; k--) {
+    let w = within(p, k)*left;
+    if w > 0.001 {
+      add(&s, p, dx, dy, k, w);
+      left -= w;
+    }
+  }
+  if left > 0.001 { add(&s, p, dx, dy, 0, left); }
+  return s;
+}
+
+// How much of the lamp is to be seen from `high` above the ground. `wide`: the angle it takes
+fn lit(shade: vec2f, high: f32, cell: f32, wide: f32) -> f32 {
+  let soft = wide*shade.y + 0.35*cell*max(f.lamp.w, 0.12);
+  return 1. - smoothstep(-soft, 0.5*wide*shade.y + 0.01*cell, shade.x - high);
+}
+
+// Ripples: slope along the wind and across it, height from -1 to 1, and what of the first is lost to the size of a pixel.
+// They repeat after some meters, so two parts of the picture take turns.
+fn ripples(p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+  let tile = f.ripples.x*512./10.9;
+  let bend = noise(p/61.).rg - 0.5 + 0.4*(noise(p/17.).gr - 0.5);
+  let q = p + bend*22.*f.ripples.x;
+  let turn = mat2x2f(f.wind.x, -f.wind.y, f.wind.y, f.wind.x)*(1./tile);
+  let at = turn*q - vec2f(f.ripples.z/tile, 0.);
+  let gx = turn*dx;
+  let gy = turn*dy;
+  let k = noise(p/47. + 0.37).r*9.;
+  let i = floor(k);
+  let a = textureSampleGrad(ripple_t, round_, at + vec2f(0.37, 0.61)*i, gx, gy);
+  let b = textureSampleGrad(ripple_t, round_, at + vec2f(0.37, 0.61)*(i + 1.), gx, gy);
+  let r = mix(a, b, smoothstep(0.42, 0.58, k - i));
+  return vec4f(r.xy, r.w, max(r.z - r.x*r.x, 0.));
+}
+// How high they stand here: not on slip faces, not where the air is still, not on rock
+fn ripple_size(s: Spot, p: vec2f) -> f32 {
+  let steep = length(s.slope);
+  let much = 0.55 + 0.9*noise(p/23. + 0.7).g;
+  return f.ripples.y*much*(1. - smoothstep(0.42, 0.56, steep))*smoothstep(0.5, 0.95, s.sand)*(1. - 0.8*smoothstep(0.02, 0.6, s.still.x));
+}

@@ -1,0 +1,12 @@
+[package]
+name = "grow"
+version = "0.1.0"
+edition = "2021"
+description = "Grows the dunes with a simulation of wind and sand, and works out the light of desert dust. Runs on a computer while building; writes core/data."
+
+[dependencies]
+rolling-dunes = { path = "../core" }
+
+rayon = "1"
+rustfft = "6"
+png = "0.18"
