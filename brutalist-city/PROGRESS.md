@@ -73,7 +73,10 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 
 ## Next
 
-- See whether it starts on an Adreno 830 (Android 17) now. Its driver refused the shader `stones` (ERROR_UNKNOWN, compiler E031.47.18.56), which took a value out of a constant vector by the counter of a loop. Of all shaders of the eight scenes only `stones`, `grass` and `road` did that, and none of the ones before `stones` was refused. They now pick the value with `select`; the textures are the same to the bit in four views. Should one be refused that comes later, the app plays the city without what it draws and names it.
+- See whether an Adreno 830 (Android 17, compiler E031.47.18.56) shows all of it now. It plays there since the app goes on without a refused shader, but two things were wrong, neither of which a software driver does:
+  - It refused `stones` and `road` (ERROR_UNKNOWN). A constant vector indexed by the counter of a loop was not the reason: without it they were refused all the same, and `grass` was not. What sets the two apart from all other textures is `scatter()`, two loops, called in a third one. The three layers are now written out.
+  - Buildings and ground were missing without any error: nothing came of the lists of what can be seen (`hidden_pieces.wgsl`). Likely the `array<bool>` that the threads of a group share, the only one in all scenes; it is `u32` now, and the rest of the shader is plainer. This is a guess until the phone says so.
+  - `proof.rs` checks the lists of one frame. If they make no sense, everything is drawn without them, and the wallpaper app tells what was wrong with them.
 - One shader for every material, 285 KB of SPIR-V, was taken for the cause at first and is now four, of about 130 KB at most, with the same picture. It may not have been needed.
 - Try it on a real phone and a real graphics card, and in Firefox and Safari. So far it has only run on software drivers. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
 - People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs` and `js/gait.js`).

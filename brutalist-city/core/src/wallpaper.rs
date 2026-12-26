@@ -111,6 +111,11 @@ impl Wallpaper {
         self.scene.renderer.resize(self.window, self.share() * self.pace.share());
     }
 
+    /// What the graphics card gets wrong, if that has turned out. The scene shows all the same.
+    pub fn trouble(&self) -> Option<&str> {
+        self.scene.renderer.trouble()
+    }
+
     /// Draws one frame.
     pub fn frame(&mut self, target: &TextureView, input: &Input) {
         let dt = within(input.dt, 0., 0.1);

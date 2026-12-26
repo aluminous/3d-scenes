@@ -38,59 +38,59 @@ const SHARERS = 64u;
 @group(1) @binding(33) var<storage, read_write> corners: array<u32>;
 @group(1) @binding(34) var<storage, read_write> calls: array<Call>;
 
-var<workgroup> wanted: array<bool, MOST_PIECES>;
+/// 1 for those that go on the list. Not bool: packed bools shared by many are rare, and on an Adreno 830 the lists came out empty.
+var<workgroup> wanted: array<u32, MOST_PIECES>;
 
 /// Whether any part of a box can be seen. With `look` it must not be hidden, either.
 fn in_view(low: vec3f, high: vec3f, look: bool) -> bool {
     var least = vec3f(1e9);
     var most = vec3f(-1e9);
-    var beyond = vec4<bool>(true);
-    var close = false;
+    var inside = vec4f(-1e9); // how far the best corner is inside of each side of the picture
+    var nearest = 1e9;
     for (var i = 0u; i < 8u; i++) {
         let p = frame.view * vec4f(select(low, high, (vec3u(i) & vec3u(1u, 2u, 4u)) != vec3u(0u)), 1.0);
-        beyond &= vec4f(p.xy, -p.xy) > vec4f(p.w);
-        close |= p.z <= 0.0;
+        inside = max(inside, vec4f(p.w) - vec4f(p.xy, -p.xy));
+        nearest = min(nearest, p.z);
         let at = vec3f(on_screen(p) * frame.size, p.z / p.w);
         least = min(least, at);
         most = max(most, at);
     }
-    if any(beyond) {
+    if any(inside < vec4f(0.0)) {
         return false;
     }
-    if !look || close {
+    if !look || nearest <= 0.0 {
         return true;
     }
     let size = select(SMALL, LARGE, any(most.xy - least.xy > vec2f(f32(LARGE))));
     let start = vec2u(clamp(least.xy - 0.5, vec2f(0.0), frame.size - 1.0)) / size;
     let end = vec2u(clamp(most.xy + 0.5, vec2f(0.0), frame.size - 1.0)) / size;
-    for (var y = start.y; y <= end.y; y++) {
-        for (var x = start.x; x <= end.x; x++) {
-            // what is just as far away may be the piece itself
-            if least.z <= farthest[number_of_tile(vec2u(x, y), size)] + 5e-7 {
-                return true;
-            }
+    let front = least.z - 5e-7; // what is just as far away may be the piece itself
+    var depth = 0.0;
+    for (var y = start.y; y <= end.y && depth < front; y++) {
+        for (var x = start.x; x <= end.x && depth < front; x++) {
+            depth = max(depth, farthest[number_of_tile(vec2u(x, y), size)]);
         }
     }
-    return false;
+    return front <= depth;
 }
 
 /// Writes the call for a part and the list for it. 64 share the work.
 fn write_call(number: u32, me: u32) {
-    const QUAD = array<u32, 6>(2u, 0u, 1u, 3u, 0u, 2u);
     let s = parts[number];
     var count = 0u;
     for (var i = 0u; i < s.pieces; i++) {
-        if !wanted[i] {
-            continue;
-        }
-        let first = i * PIECE;
-        let more = min(PIECE, s.faces - first) * 6u;
-        if i % SHARERS == me {
-            for (var k = 0u; k < more; k++) {
-                corners[s.first_corner + count + k] = (s.first_face + first + k / 6u) * 4u + QUAD[k % 6u];
+        if wanted[i] != 0u {
+            let first = i * PIECE;
+            let more = min(PIECE, s.faces - first) * 6u;
+            if i % SHARERS == me {
+                for (var k = 0u; k < more; k++) {
+                    // the corners of a face are 2 0 1 3 0 2, here from the right
+                    let corner = (0x203102u >> (k % 6u * 4u)) & 3u;
+                    corners[s.first_corner + count + k] = (s.first_face + first + k / 6u) * 4u + corner;
+                }
             }
+            count += more;
         }
-        count += more;
     }
     if me == 0u {
         calls[number] = Call(count, 1u, s.first_corner, 0, 0u);
@@ -103,7 +103,7 @@ fn list_known(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_inde
     let s = parts[part.x];
     for (var i = me; i < s.pieces; i += SHARERS) {
         let piece = pieces[s.first_piece + i];
-        wanted[i] = piece.seen != 0u && in_view(piece.low + s.offset, piece.high + s.offset, false);
+        wanted[i] = u32(piece.seen != 0u && in_view(piece.low + s.offset, piece.high + s.offset, false));
     }
     workgroupBarrier();
     write_call(part.x, me);
@@ -115,9 +115,9 @@ fn list_seen(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_index
     let s = parts[part.x];
     for (var i = me; i < s.pieces; i += SHARERS) {
         let piece = pieces[s.first_piece + i];
-        let seen = in_view(piece.low + s.offset, piece.high + s.offset, true);
+        let seen = u32(in_view(piece.low + s.offset, piece.high + s.offset, true));
         wanted[i] = seen;
-        pieces[s.first_piece + i].seen = u32(seen);
+        pieces[s.first_piece + i].seen = seen;
     }
     workgroupBarrier();
     write_call(part.x, me);

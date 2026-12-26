@@ -8,6 +8,7 @@ mod gpu;
 mod grass;
 mod hidden;
 mod petals;
+mod proof;
 mod screen;
 mod shadows;
 mod solid;
@@ -373,6 +374,11 @@ impl Renderer {
         self.folk = Some(Stock::new(&self.gpu, "folk", &entries, &self.quads));
     }
 
+    /// What the graphics card gets wrong, if that has turned out. The city is drawn without it.
+    pub fn trouble(&self) -> Option<&str> {
+        self.hidden.trouble()
+    }
+
     pub fn has(&self, key: Key) -> bool {
         self.stretches.iter().any(|s| s.key == key)
     }
@@ -533,6 +539,9 @@ impl Renderer {
         self.hidden.list_known(&f, &mut encoder);
         self.draw_first(&mut encoder, &plan);
         self.hidden.list_seen(&f, &mut encoder);
+        if plan.stretches.iter().all(|&i| self.stretches[i as usize].shown >= 1.) {
+            self.hidden.prove(&self.gpu, &mut encoder);
+        }
         self.draw_solids(&mut encoder, shot, &plan);
         if number.is_multiple_of(3) || self.restart || shot.climate.lightning.flash > 0.02 {
             self.screen.sky(&f, &mut encoder);
@@ -840,7 +849,12 @@ impl Renderer {
 
     /// Draws what is on the lists of what can be seen: stretches that are all there, or those that are still appearing.
     fn draw_listed(&self, pass: &mut RenderPass, plan: &Plan, whole: bool, painters: Range<usize>) {
-        self.hidden.begin(pass);
+        let direct = self.hidden.trouble().is_some();
+        if direct {
+            pass.set_index_buffer(self.quads.slice(..), IndexFormat::Uint32);
+        } else {
+            self.hidden.begin(pass);
+        }
         for (number, &i) in plan.stretches.iter().enumerate() {
             let stretch = &self.stretches[i as usize];
             if (stretch.shown >= 1.) != whole {
@@ -849,7 +863,12 @@ impl Renderer {
             pass.set_vertex_buffer(0, stretch.vertices.slice(..));
             pass.set_vertex_buffer(1, self.stretch_data.slice(u64::from(i) * STRETCH_DATA..));
             for who in painters.clone().filter(|who| !stretch.painted[*who].is_empty()) {
-                self.hidden.draw(pass, number, who);
+                if direct {
+                    let corners = &stretch.painted[who];
+                    pass.draw_indexed(corners.start / 4 * 6..corners.end / 4 * 6, 0, 0..1);
+                } else {
+                    self.hidden.draw(pass, number, who);
+                }
             }
         }
     }

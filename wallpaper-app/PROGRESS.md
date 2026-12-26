@@ -57,7 +57,7 @@ Adreno 830, Android 17, window 1080 x 2520, "Every scene" at medium detail, the 
 | Archipelago | 25.2 | 1.1 | 823 x 1920 | 1.3 s |
 | Unfinished city | 25.7 | 2.2 | 1056 x 2463 | 0.8 s |
 | Windy hill | 28.7 | 1.2 | 823 x 1920 | 3.0 s |
-| Brutalist city | its shader `stones` was refused, changed since | | | |
+| Brutalist city | `stones` and `road` were refused, buildings and ground missing; changed since | | | |
 
 Taken from a picture of the page while turn 9 of 16 ran, so mostly from one turn each.
 

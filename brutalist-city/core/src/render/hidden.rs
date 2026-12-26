@@ -7,6 +7,7 @@
 //! Shaders: hidden.wgsl, hidden_tiles.wgsl, hidden_pieces.wgsl.
 
 use super::gpu::{Gpu, Holds, wgsl};
+use super::proof::Proof;
 use super::screen::Context;
 use super::solid::PAINTERS;
 use std::ops::Range;
@@ -40,14 +41,23 @@ struct Piece {
 
 /// All faces of a stretch that the same shader paints, `Part` in the shader.
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Part {
-    offset: [f32; 3],
-    pieces: u32,
-    first_piece: u32,
-    first_corner: u32,
-    first_face: u32,
-    faces: u32,
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Part {
+    pub offset: [f32; 3],
+    pub pieces: u32,
+    pub first_piece: u32,
+    pub first_corner: u32,
+    pub first_face: u32,
+    pub faces: u32,
+}
+
+/// Whether the graphics card can be trusted with the lists.
+enum Trust {
+    NotYet,
+    Asked(Proof),
+    Yes,
+    /// Everything has to be drawn, and why.
+    No(String),
 }
 
 /// A stretch that may be seen.
@@ -72,8 +82,10 @@ pub struct Hidden {
     calls: Buffer,
     corners: Buffer,
     groups: Option<Groups>,
-    /// Parts in this frame.
-    count: u32,
+    /// Parts in this frame, and the places for their corners.
+    listed: Vec<Part>,
+    places: u32,
+    trust: Trust,
 }
 
 /// What has to be tied together again when the picture gets another size or the lists get longer.
@@ -105,15 +117,21 @@ impl Hidden {
             lists_layout,
             pieces: gpu.buffer("pieces", BufferUsages::STORAGE, boxes as u64),
             parts: gpu.buffer("parts that may be seen", BufferUsages::UNIFORM, parts),
-            calls: gpu.buffer("calls", BufferUsages::STORAGE | BufferUsages::INDIRECT, MOST_CALLS as u64 * CALL),
+            calls: gpu.buffer(
+                "calls",
+                BufferUsages::STORAGE | BufferUsages::INDIRECT | BufferUsages::COPY_SRC,
+                MOST_CALLS as u64 * CALL,
+            ),
             corners: Self::corners(gpu, 1 << 20),
             groups: None,
-            count: 0,
+            listed: Vec::new(),
+            places: 0,
+            trust: Trust::NotYet,
         }
     }
 
     fn corners(gpu: &Gpu, bytes: u64) -> Buffer {
-        gpu.buffer("corners", BufferUsages::STORAGE | BufferUsages::INDEX, bytes)
+        gpu.buffer("corners", BufferUsages::STORAGE | BufferUsages::INDEX | BufferUsages::COPY_SRC, bytes)
     }
 
     /// Learns the boxes around the pieces of a stretch. No two stretches have the same `place`, which is below
@@ -127,6 +145,11 @@ impl Hidden {
 
     /// Gets ready for a frame. `depth`: the picture of depth that belongs to it.
     pub fn prepare<'a>(&mut self, gpu: &Gpu, stretches: impl Iterator<Item = Seen<'a>>, depth: &TextureView) {
+        if let Trust::Asked(proof) = &self.trust
+            && let Some(verdict) = proof.verdict()
+        {
+            self.trust = verdict.map_or_else(Trust::No, |()| Trust::Yes);
+        }
         let mut first_corner = 0;
         let mut parts = Vec::new();
         for Seen { place, offset, painted } in stretches {
@@ -139,8 +162,8 @@ impl Hidden {
                 first_corner += faces * 6;
             }
         }
-        self.count = parts.len() as u32;
         gpu.queue.write_buffer(&self.parts, 0, bytemuck::cast_slice(&parts));
+        (self.listed, self.places) = (parts, first_corner);
 
         let bytes = u64::from(first_corner) * 4;
         let longer = bytes > self.corners.size();
@@ -160,7 +183,7 @@ impl Hidden {
         let size = [depth.texture().width(), depth.texture().height()];
         let tiles = |wide: u32| size.map(|v| v.div_ceil(wide));
         let all: u32 = [SMALL, LARGE].iter().map(|wide| tiles(*wide).iter().product::<u32>()).sum();
-        let farthest = gpu.buffer("farthest", BufferUsages::STORAGE, u64::from(all) * 4);
+        let farthest = gpu.buffer("farthest", BufferUsages::STORAGE | BufferUsages::COPY_SRC, u64::from(all) * 4);
         let depth_view = (0, BindingResource::TextureView(depth));
         let lists = [&farthest, &self.parts, &self.pieces, &self.corners, &self.calls];
         let lists: Vec<_> = (30..).zip(lists.map(Buffer::as_entire_binding)).collect();
@@ -180,7 +203,7 @@ impl Hidden {
         pass.set_bind_group(0, f.base, &[]);
         pass.set_bind_group(1, &groups.lists, &[]);
         pass.set_pipeline(&self.list_known);
-        pass.dispatch_workgroups(self.count, 1, 1);
+        pass.dispatch_workgroups(self.listed.len() as u32, 1, 1);
     }
 
     /// Lists all that can be seen, once the depth of what was known is there.
@@ -193,7 +216,20 @@ impl Hidden {
         pass.dispatch_workgroups(groups.across[0], groups.across[1], 1);
         pass.set_bind_group(1, &groups.lists, &[]);
         pass.set_pipeline(&self.list_seen);
-        pass.dispatch_workgroups(self.count, 1, 1);
+        pass.dispatch_workgroups(self.listed.len() as u32, 1, 1);
+    }
+
+    /// Has a look at the lists of this frame, unless that has been done. For a frame in which nothing is still appearing.
+    pub fn prove(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder) {
+        if let (Trust::NotYet, Some(groups)) = (&self.trust, &self.groups) {
+            let from = [&self.calls, &self.corners, &groups.farthest];
+            self.trust = Trust::Asked(Proof::new(gpu, encoder, &self.listed, self.places, from));
+        }
+    }
+
+    /// Why the lists are of no use here and everything has to be drawn instead.
+    pub fn trouble(&self) -> Option<&str> {
+        if let Trust::No(why) = &self.trust { Some(why) } else { None }
     }
 
     /// Gets ready to draw what is on the lists.

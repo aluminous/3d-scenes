@@ -26,7 +26,7 @@ Both are in every scene's settings, and need nothing from the scene itself.
 
 ## When a scene does not start, or lacks something
 
-A shader that the driver refuses leaves a hole in the picture, not the whole scene out. Its page says so, and the benchmark gives no time for such a scene.
+A shader that the driver refuses leaves a hole in the picture, not the whole scene out. Its page says so, and the benchmark gives no time for such a scene. A scene may also find out while it plays that the driver gets something wrong: it notes a line that begins with "The graphics driver" as an error (`log::error!`), and its page shows that, too.
 
 If nothing comes at all, the page shows the reason after a few seconds: which shader the driver refused and with what error, then what the driver itself has written to the phone's log. **Copy** takes all of it. The benchmark shows the first part.
 

@@ -148,7 +148,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         @Override public void run() {
             String p = stage.problem();
             if (p != null) new Thread(() -> { String all = p + driver(); runOnUiThread(() -> message(scene.name + (stage.frames() > 0 ? " is missing something" : " can't be shown"), all)); }).start();
-            else if (stage.frames() == 0) view.postDelayed(this, 4000);
+            else if (stage.frames() < 60) view.postDelayed(this, 4000); // some things turn out only while it plays
         }
     };
     /** What the graphics driver has said about it: warnings and errors of this app in the phone's log, which every app may read for itself. */

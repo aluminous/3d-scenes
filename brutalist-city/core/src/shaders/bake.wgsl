@@ -4,8 +4,7 @@
 // Most are painted as a relief first: height in meters, brightness, pores or another mask. to_slope() turns that into what is
 // kept.
 
-/// The one for layer `l`, 0 to 2. A vector of constants with [l] behind it would do, but Qualcomm's compiler refuses such a shader
-/// (E031.47.18.56, on an Adreno 830).
+/// The one for layer `l`, 0 to 2.
 fn for_layer(l: i32, first: f32, second: f32, third: f32) -> f32 {
     return select(select(third, second, l == 1), first, l == 0);
 }
@@ -113,30 +112,44 @@ fn dirt(in: Sheet) -> @location(0) vec4f {
     return saturate(vec4f(cloud * 1.15 + 0.5, dashes * 0.80 + 0.5, spots, (e.y - e.x) * 6.0));
 }
 
+// Stones and road have three layers of points strewn about, written out one by one. An Adreno 830 (E031.47.18.56) refused to
+// compile them when they called scatter() in a loop, which none of the other shaders here does.
+
+/// The one that is higher. x: height, y: shade, z: what it is.
+fn upper(a: vec3f, b: vec3f) -> vec3f {
+    return select(a, b, b.x > a.x);
+}
+
+/// `n` stones across. `least`: how many cells stay empty.
+fn stone_layer(t: vec2f, n: i32, size: f32, seed: i32, least: f32) -> vec3f {
+    let w = scatter(t * f32(n), vec2i(n), seed);
+    let r = mix(0.36, 0.62, fract(w.z * 5.1));
+    let e = min((w.y - w.x) * 1.5, 1.0 - w.x / r) * step(least, w.z);
+    let g = saturate(e * 2.2);
+    let h = sqrt(g * (2.0 - g)) * size * 0.021 * (0.7 + 0.5 * fract(w.z * 3.3));
+    return vec3f(h, fract(w.z * 17.7), 1.0);
+}
+
 /// Stones, 1.5 m: gravel on roofs as it is, the stone in worn concrete at a smaller scale.
 @fragment
 fn stones(in: Sheet) -> @location(0) vec4f {
     let t = in.uv + vec2f(rough_hills(in.uv, 30, 3, 1), rough_hills(in.uv, 30, 3, 2)) * 0.018;
-    var height = 0.0;
-    var shade = 0.3;
-    var is_stone = 0.0;
-    for (var l = 0; l < 3; l++) {
-        let n = for_layer(l, 30.0, 56.0, 104.0);
-        let size = for_layer(l, 1.0, 0.62, 0.36);
-        let w = scatter(t * n, vec2i(i32(n)), 11 + l * 7);
-        let r = mix(0.36, 0.62, fract(w.z * 5.1));
-        let e = min((w.y - w.x) * 1.5, 1.0 - w.x / r) * step(select(0.12, 0.30, l == 0), w.z);
-        let g = saturate(e * 2.2);
-        let h = sqrt(g * (2.0 - g)) * size * 0.021 * (0.7 + 0.5 * fract(w.z * 3.3));
-        if g > 0.0 && h > height {
-            height = h;
-            shade = fract(w.z * 17.7);
-            is_stone = 1.0;
-        }
-    }
+    var top = upper(vec3f(0.0, 0.3, 0.0), stone_layer(t, 30, 1.0, 11, 0.30));
+    top = upper(top, stone_layer(t, 56, 0.62, 18, 0.12));
+    top = upper(top, stone_layer(t, 104, 0.36, 25, 0.12));
     let f = rough_hills(in.uv, 150, 2, 40);
-    let bright = mix(0.22, 0.32 + 0.52 * shade + f * 0.3, is_stone) * mix(0.45, 1.0, ease(0.0, 0.009, height));
-    return vec4f(height + f * 0.0010, bright, is_stone, 1.0);
+    let bright = mix(0.22, 0.32 + 0.52 * top.y + f * 0.3, top.z) * mix(0.45, 1.0, ease(0.0, 0.009, top.x));
+    return vec4f(top.x + f * 0.0010, bright, top.z, 1.0);
+}
+
+/// `n` stones across. `radius`: of the smallest and the largest in cells, then what picks one.
+fn road_layer(t: vec2f, n: i32, size: f32, seed: i32, least: f32, radius: vec3f, mask: f32) -> vec3f {
+    let w = scatter(t * f32(n), vec2i(n), seed);
+    let r = mix(radius.x, radius.y, fract(w.z * radius.z));
+    let e = min((w.y - w.x) * 1.4, 1.0 - w.x / r) * step(least, w.z);
+    let g = ease(0.0, 0.36, e);
+    let h = g * size * (0.80 + 0.30 * fract(w.z * 3.3));
+    return vec3f(select(0.0, h, g > 0.02), fract(w.z * 17.7), mask);
 }
 
 /// Road, 1.2 m: stones rolled flat into a dark binder, most of them small, and a few large chippings.
@@ -144,27 +157,13 @@ fn stones(in: Sheet) -> @location(0) vec4f {
 @fragment
 fn road(in: Sheet) -> @location(0) vec4f {
     let t = in.uv + vec2f(rough_hills(in.uv, 40, 2, 1), rough_hills(in.uv, 40, 2, 2)) * 0.010;
-    var height = 0.0;
-    var shade = 0.0;
-    var mask = 0.0;
-    for (var l = 0; l < 3; l++) {
-        let n = for_layer(l, 27.0, 84.0, 176.0);
-        let size = for_layer(l, 1.0, 0.74, 0.46);
-        let w = scatter(t * n, vec2i(i32(n)), 31 + l * 11);
-        let large = l == 0;
-        let r = select(mix(0.34, 0.56, fract(w.z * 5.1)), mix(0.15, 0.25, fract(w.z * 7.3)), large);
-        let e = min((w.y - w.x) * 1.4, 1.0 - w.x / r) * step(select(0.10, 0.22, large), w.z);
-        let g = ease(0.0, 0.36, e);
-        let h = g * size * (0.80 + 0.30 * fract(w.z * 3.3));
-        if g > 0.02 && h > height {
-            height = h;
-            shade = fract(w.z * 17.7);
-            mask = select(0.5, 1.0, large);
-        }
-    }
+    let small = vec3f(0.34, 0.56, 5.1);
+    var top = upper(vec3f(0.0), road_layer(t, 27, 1.0, 31, 0.22, vec3f(0.15, 0.25, 7.3), 1.0));
+    top = upper(top, road_layer(t, 84, 0.74, 42, 0.10, small, 0.5));
+    top = upper(top, road_layer(t, 176, 0.46, 53, 0.10, small, 0.5));
     let f = rough_hills(in.uv, 160, 2, 40);
-    let bright = mix(0.17 + f * 0.16, 0.34 + 0.42 * shade + f * 0.24, ease(0.05, 0.5, height));
-    return vec4f(height * 0.0034 + f * 0.0009, bright, mask, 1.0);
+    let bright = mix(0.17 + f * 0.16, 0.34 + 0.42 * top.y + f * 0.24, ease(0.05, 0.5, top.x));
+    return vec4f(top.x * 0.0034 + f * 0.0009, bright, top.z, 1.0);
 }
 
 /// Rough grass, 1.5 m: tufts of bent blades lying over each other. The mask marks the dead ones, which are the color of straw.

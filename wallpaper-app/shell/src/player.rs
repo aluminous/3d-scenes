@@ -84,6 +84,9 @@ pub fn library(name: &str) -> Result<&'static Api, String> {
 #[derive(Clone, Default)]
 pub struct Files { pub crash: CString, pub keep: CString }
 
+/// Frames after which a scene is asked once more whether anything is wrong.
+const LOOK_AGAIN: u32 = 30;
+
 /// What went wrong last, in the scene's own words.
 pub(crate) fn why(api: &Api, otherwise: &str) -> String {
     let s = text(|t, n| unsafe { (api.why)(t, n) });
@@ -254,7 +257,12 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         if answer == LOST || answer == RENEW { release(&scene, &mut on); scene = None; failures += (answer == LOST) as u32; }
         let step = Duration::from_secs_f32(1.0 / look.fps.clamp(1.0, 240.0));
         next = if answer == DRAWN { (next + step).max(Instant::now().checked_sub(step).unwrap_or(now)) } else { Instant::now() + Duration::from_millis(30) + if answer == LOST { pause(failures) } else { Duration::ZERO } };
-        let trouble = (answer == LOST && drawn == 0).then(|| why(api, "The graphics device stopped."));
+        let mut trouble = (answer == LOST && drawn == 0).then(|| why(api, "The graphics device stopped."));
+        if answer == DRAWN && drawn == LOOK_AGAIN {
+            // some things turn out only while it plays
+            let all: Vec<_> = why(api, "").lines().filter(|l| l.starts_with("The graphics driver")).map(str::to_string).collect();
+            trouble = Some(all.join("\n")).filter(|t| !t.is_empty());
+        }
         s = shared.lock();
         if trouble.is_some() { s.problem = trouble; }
         if answer == DRAWN {

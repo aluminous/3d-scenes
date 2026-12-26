@@ -242,6 +242,22 @@ fn what_is_missing_is_told_while_it_plays() {
     end(p);
 }
 #[test]
+fn what_turns_out_later_is_told_too() {
+    let (_g, p) = begin(0);
+    p.show(true);
+    p.window(window(50));
+    wait(150);
+    assert!(p.frames() > 0);
+    assert_eq!(p.problem(), None);
+    *WHY.lock().unwrap() = "Something else\nThe graphics driver muddled it";
+    let start = std::time::Instant::now();
+    let mut told = None;
+    while told.is_none() && start.elapsed().as_secs() < 10 { wait(50); told = p.problem(); }
+    assert_eq!(told.as_deref(), Some("The graphics driver muddled it"));
+    *WHY.lock().unwrap() = "";
+    end(p);
+}
+#[test]
 fn a_missing_library_is_reported() {
     let p = Player::new("libscene_none.so".into(), [0.0; 3], Files::default());
     p.window(window(50));
