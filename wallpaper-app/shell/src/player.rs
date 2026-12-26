@@ -1,5 +1,6 @@
 //! One running copy of a scene. A thread of its own does all the drawing, and sleeps while there is nothing to show.
 use crate::abi::*;
+use crate::hand::{Finger, Fingers};
 use crate::motion::Motion;
 use crate::window::Window;
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -59,6 +60,7 @@ struct State {
     sensed: Instant,
     page: f32,
     touch: [f32; 3],
+    fingers: Fingers,
     frames: u64,
     watch: bool, // measure the frames
     tally: Tally,
@@ -109,7 +111,7 @@ impl Player {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 window: None, id: 0, held: 0, visible: false, quit: false, rest: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
-                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], frames: 0, watch: false, tally: Tally::new(), problem: None,
+                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], fingers: Fingers::default(), frames: 0, watch: false, tally: Tally::new(), problem: None,
             }),
             wake: Condvar::new(),
         });
@@ -132,11 +134,13 @@ impl Player {
         let current = s.id;
         while s.held != 0 && s.held != current { s = self.shared.wake.wait(s).unwrap_or_else(|e| e.into_inner()); }
     }
-    pub fn show(&self, visible: bool) { self.change(|s| { if visible && !s.visible { s.motion.rest(); s.rest = false; s.tally = Tally::new(); } s.visible = visible; if !visible { s.touch[2] = 0.0; } }) }
+    pub fn show(&self, visible: bool) { self.change(|s| { if visible && !s.visible { s.motion.rest(); s.rest = false; s.tally = Tally::new(); } s.visible = visible; if !visible { s.touch[2] = 0.0; s.fingers.rest(); } }) }
     pub fn look(&self, look: Look) { self.change(|s| s.look = look) }
     pub fn clock(&self, hour: f32, rate: f32) { self.change(|s| s.clock = Clock { hour, rate, at: Instant::now() }) }
     pub fn page(&self, page: f32) { self.shared.lock().page = page.clamp(0.0, 1.0); }
     pub fn touch(&self, x: f32, y: f32, down: bool) { self.shared.lock().touch = [x, y, down as u32 as f32]; }
+    /// The fingers that are down now, to move the view with, on a picture of this size in pixels.
+    pub fn hand(&self, down: &[Finger], size: [f32; 2]) { self.shared.lock().fingers.are(down, size, Instant::now()); }
     /// See `Motion::feed`.
     pub fn sense(&self, a: [f32; 3]) {
         let mut s = self.shared.lock();
@@ -245,7 +249,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         let dt = last.map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
         last = Some(now);
         let (tilt, down) = s.motion.next(dt);
-        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings };
+        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, hand: s.fingers.take(), settings: look.settings };
         let watch = s.watch;
         drop(s);
         let o = on.as_mut().unwrap();
@@ -264,6 +268,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
             trouble = Some(all.join("\n")).filter(|t| !t.is_empty());
         }
         s = shared.lock();
+        if answer != DRAWN { s.fingers.give_back(input.hand); }
         if trouble.is_some() { s.problem = trouble; }
         if answer == DRAWN {
             s.frames += 1;

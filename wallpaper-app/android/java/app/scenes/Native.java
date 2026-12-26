@@ -16,6 +16,8 @@ final class Native {
     /** Acceleration in g along the screen's right and up edges and out of the screen. */
     static native void sense(long player, float right, float up, float out);
     static native void touch(long player, float x, float y, boolean down);
+    /** The fingers that move the view: how many are down, 0 to 2, the number and place of each in pixels, and the size of the picture. */
+    static native void hand(long player, int down, int a, float ax, float ay, int b, float bx, float by, int width, int height);
     static native void page(long player, float page);
     static native void trim(long player);
     static native long frames(long player);

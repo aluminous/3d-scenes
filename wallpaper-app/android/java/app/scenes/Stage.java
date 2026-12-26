@@ -72,6 +72,21 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
         int a = e.getActionMasked();
         Native.touch(player, e.getX() / width, e.getY() / height, a != MotionEvent.ACTION_UP && a != MotionEvent.ACTION_CANCEL);
     }
+    /** Fingers that move the view. Only the scene's own page passes them on: on a home screen they belong to the launcher. */
+    void hand(MotionEvent e, int width, int height) {
+        if (player == 0 || !scene.hand || width < 1 || height < 1) return;
+        int a = e.getActionMasked(), gone = a == MotionEvent.ACTION_POINTER_UP ? e.getActionIndex() : -1, n = 0;
+        int[] id = new int[2];
+        float[] x = new float[2], y = new float[2];
+        boolean none = a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL;
+        for (int i = 0; !none && n < 2 && i < e.getPointerCount(); i++) {
+            if (i == gone) continue;
+            id[n] = e.getPointerId(i);
+            x[n] = e.getX(i);
+            y[n++] = e.getY(i);
+        }
+        Native.hand(player, n, id[0], x[0], y[0], id[1], x[1], y[1], width, height);
+    }
     void trim() { if (player != 0) Native.trim(player); }
     long frames() { return player == 0 ? 0 : Native.frames(player); }
     void watch(boolean on) { if (player != 0) Native.watch(player, on); }

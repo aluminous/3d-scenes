@@ -52,6 +52,10 @@ unsafe extern "system" fn Java_app_scenes_Native_sense(_: JNIEnv, _: JClass, p: 
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_touch(_: JNIEnv, _: JClass, p: jlong, x: jfloat, y: jfloat, down: jboolean) { player(p).touch(x, y, down != 0); }
 #[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_hand(_: JNIEnv, _: JClass, p: jlong, down: jint, a: jint, ax: jfloat, ay: jfloat, b: jint, bx: jfloat, by: jfloat, width: jint, height: jint) {
+    player(p).hand(&[(a, [ax, ay]), (b, [bx, by])][..down.clamp(0, 2) as usize], [width as f32, height as f32]);
+}
+#[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_page(_: JNIEnv, _: JClass, p: jlong, page: jfloat) { player(p).page(page); }
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_trim(_: JNIEnv, _: JClass, p: jlong) { player(p).trim(); }

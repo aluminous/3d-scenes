@@ -1,4 +1,4 @@
-struct Uniforms { size: vec2f, time: f32, hour: f32, tilt: vec2f, page: f32, hue: f32, down: vec4f, finger: vec4f }
+struct Uniforms { size: vec2f, time: f32, hour: f32, tilt: vec2f, page: f32, hue: f32, down: vec4f, finger: vec4f, moved: vec4f }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -12,10 +12,10 @@ struct Uniforms { size: vec2f, time: f32, hour: f32, tilt: vec2f, page: f32, hue
     let day = clamp(0.5 - 0.75 * cos(u.hour * 0.2617994), 0.0, 1.0);
     var c = mix(mix(vec3f(0.03, 0.05, 0.14), vec3f(0.10, 0.10, 0.28), uv.y), mix(vec3f(0.25, 0.55, 0.88), vec3f(0.85, 0.92, 0.96), uv.y), day);
 
-    // a far and a near layer of dots, for tilt and page
+    // a far and a near layer of dots, for tilt, page and a moved view
     for (var k = 1; k <= 2; k++) {
         let depth = f32(k);
-        let q = (p + vec2f(u.tilt.x - (u.page - 0.5) * 1.6, -u.tilt.y) * 0.12 * depth) * (14.0 - 4.0 * depth);
+        let q = (p / u.moved.z - u.moved.xy + vec2f(u.tilt.x - (u.page - 0.5) * 1.6, -u.tilt.y) * 0.12 * depth) * (14.0 - 4.0 * depth);
         let d = length(fract(q) - 0.5);
         c = mix(c, vec3f(1.0), smoothstep(0.03 * depth + 0.03, 0.03 * depth, d) * 0.25 * depth);
     }

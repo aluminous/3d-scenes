@@ -848,6 +848,8 @@ dependencies = [
 name = "scene-rolling-dunes"
 version = "0.1.0"
 dependencies = [
+ "ash",
+ "log",
  "pollster",
  "raw-window-handle",
  "rolling-dunes",

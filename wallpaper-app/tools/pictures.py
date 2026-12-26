@@ -4,8 +4,10 @@ usage: pictures.py libscene_x.so out.png [name=value ...]   e.g. hour=21 tilt=0.
 import ctypes as C, sys
 from PIL import Image
 
-class Input(C.Structure):  # adapter/abi.rs
-    _fields_ = [("dt", C.c_float), ("hour", C.c_float), ("page", C.c_float), ("tilt", C.c_float * 2), ("down", C.c_float * 3), ("touch", C.c_float * 3), ("settings", C.c_float * 16)]
+class Hand(C.Structure):  # adapter/abi.rs
+    _fields_ = [("fingers", C.c_uint32), ("look", C.c_float * 2), ("pull", C.c_float * 2), ("spread", C.c_float), ("at", C.c_float * 2), ("back", C.c_float)]
+class Input(C.Structure):
+    _fields_ = [("dt", C.c_float), ("hour", C.c_float), ("page", C.c_float), ("tilt", C.c_float * 2), ("down", C.c_float * 3), ("touch", C.c_float * 3), ("hand", Hand), ("settings", C.c_float * 16)]
 P, U, F, IN = C.c_void_p, C.c_uint32, C.c_float, C.POINTER(Input)
 class Api(C.Structure):
     _fields_ = [("abi", U), ("open", C.CFUNCTYPE(P, C.c_char_p, C.c_char_p)), ("cover", C.CFUNCTYPE(None, P, P, U, U, C.POINTER(F))), ("load", C.CFUNCTYPE(C.c_bool, P, U, IN)),
@@ -22,7 +24,7 @@ for k, v in o.items():
     if k in ("dt", "hour", "page"): setattr(i, k, v[0])
     else: getattr(i, k)[:len(v)] = v
 so = C.CDLL(lib); so.scene_api.restype = C.POINTER(Api); api = so.scene_api().contents
-assert api.abi == 3, api.abi
+assert api.abi == 4, api.abi
 s = api.open(None, None); assert s, "no graphics device"
 assert api.load(s, quality, i) and api.attach(s, None, w, h, w / 411, quality)
 assert all(api.frame(s, i) == 0 for _ in range(frames))

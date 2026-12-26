@@ -50,7 +50,11 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         view = new SurfaceView(this);
         view.setContentDescription(scene.name);
         view.getHolder().addCallback(this);
-        view.setOnTouchListener((v, e) -> { stage.touch(e, v.getWidth(), v.getHeight()); return true; });
+        view.setOnTouchListener((v, e) -> {
+            stage.touch(e, v.getWidth(), v.getHeight());
+            stage.hand(e, v.getWidth(), v.getHeight());
+            return true;
+        });
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
         speed = Ui.text(this, "", 13, Color.WHITE);
         speed.setFontFeatureSettings("tnum");
@@ -83,6 +87,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.addView(Ui.text(this, scene.about, 14, Ui.SOFT));
+        if (scene.hand) list.addView(Ui.text(this, "Drag the picture to look around. Two fingers move you over it, and closer when they spread. Tap twice to go back.", 14, Ui.SOFT));
         for (Scene.Setting s : scene.settings) {
             float now = chosen.getFloat(Scene.key(s), s.first);
             list.addView(s.choices != null

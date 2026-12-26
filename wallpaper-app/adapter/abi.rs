@@ -3,10 +3,32 @@
 #![allow(dead_code)]
 use std::ffi::{c_char, c_void};
 
-pub const ABI: u32 = 3;
+pub const ABI: u32 = 4;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
 pub const ENTRY: &[u8] = b"scene_api\0";
 pub const MAX_SETTINGS: usize = 16;
+
+/// How somebody moves the view with their fingers: on the scene's own page in the app, never on a home screen.
+/// Drags are told in parts of the longer side of the picture, to the right and down, since the last frame.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hand {
+    /// How many are down: 0, 1, or 2 for two and more.
+    pub fingers: u32,
+    /// How far one finger went alone: somebody looks round.
+    pub look: [f32; 2],
+    /// How far two went, at the middle between them: somebody takes hold of the scene and pulls it along.
+    pub pull: [f32; 2],
+    /// How many times farther apart those two are now: somebody comes closer.
+    pub spread: f32,
+    /// Where the middle between them was when they came down, 0 to 1 from the top left. Another point is another hold.
+    pub at: [f32; 2],
+    /// 1 in the one frame after a double tap, which asks for the first view again.
+    pub back: f32,
+}
+impl Default for Hand {
+    fn default() -> Self { Hand { fingers: 0, look: [0.0; 2], pull: [0.0; 2], spread: 1.0, at: [0.5; 2], back: 0.0 } }
+}
 
 /// Everything that can change from frame to frame. INTERFACE.md explains each field.
 #[repr(C)]
@@ -19,10 +41,11 @@ pub struct Input {
     pub down: [f32; 3],
     /// x, y, and 1 while a finger is down.
     pub touch: [f32; 3],
+    pub hand: Hand,
     pub settings: [f32; MAX_SETTINGS],
 }
 impl Default for Input {
-    fn default() -> Self { Input { dt: 0.0, hour: 12.0, page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: [0.0; 3], settings: [0.0; MAX_SETTINGS] } }
+    fn default() -> Self { Input { dt: 0.0, hour: 12.0, page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: [0.0; 3], hand: Hand::default(), settings: [0.0; MAX_SETTINGS] } }
 }
 
 /// The answer to `frame`.

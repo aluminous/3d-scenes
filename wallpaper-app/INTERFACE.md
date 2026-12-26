@@ -14,7 +14,7 @@ fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u3
 fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 ```
 
-`quality` is 0 low, 1 medium, 2 high. A core that cannot change it after `new` is simply made again; say so. `Input` is everything that can change between frames. Take what suits the scene and ignore the rest:
+`quality` is 0 low, 1 medium, 2 high. A core that cannot change it after `new` is simply made again; say so. If one of the scene's own settings changes the size to draw at, the core says so before a frame (`resizes` in the adapter), and `resize` is called again. `Input` is everything that can change between frames. Take what suits the scene and ignore the rest:
 
 | Field | Meaning | When there is none |
 |---|---|---|
@@ -25,8 +25,22 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 | `tilt: [f32; 2]` | how far the phone is turned from how it is usually held, smoothed, -1 to 1: right edge down, top edge back | 0, 0 |
 | `down: [f32; 3]` | where gravity pulls, shaking included, in g, on screen axes: right, up, out of the screen | 0, -1, 0 |
 | `touch: Option<[f32; 2]>` | first finger, 0 to 1 from the top left | None |
+| `hand` | how somebody moves the view with their fingers, on the scene's own page in the app only. See below | nothing moves |
 
 `tilt` is for shifting a view, `down` for water. `page`, `tilt` and `down` are extras: the scene must look right without them, and some launchers never send `page`.
+
+`hand` is for a view that people can move themselves: one finger looks round, two take hold of the scene, pull it along, and come closer when they spread. On a home screen fingers belong to the launcher, so there it never says anything. Its fields:
+
+| Field | Meaning |
+|---|---|
+| `fingers` | how many are down: 0, 1, or 2 for two and more |
+| `look` | how far one finger went since the last frame, right and down, in parts of the longer side of the picture |
+| `pull` | the same for two, at the middle between them |
+| `spread` | how many times farther apart those two are than in the last frame; 1 if nothing changed |
+| `at` | where the middle between them was when they came down, 0 to 1 from the top left. Another point means another hold |
+| `back` | 1 in the one frame after a double tap: show the first view again |
+
+Never let a view that somebody moved show the bare edge of the scene, or the inside of something.
 
 **There is no pause, resume or frame rate call.** Hidden means `frame` is not called. The app paces the frames (30 or 60 a second, fewer on battery saver), so motion must come from `dt` alone, not from counting frames.
 
@@ -49,7 +63,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 {
   "id": "windy_hill", "name": "Windy hill", "about": "One line for the picker.",
   "color": "#7fb2d9",
-  "uses": ["hour", "tilt", "down", "page", "touch"],
+  "uses": ["hour", "tilt", "down", "page", "touch", "hand"],
   "settings": [
     { "name": "Wind", "from": 0, "to": 1, "default": 0.4 },
     { "name": "Season", "choices": ["Spring", "Summer", "Autumn"], "default": 1 }

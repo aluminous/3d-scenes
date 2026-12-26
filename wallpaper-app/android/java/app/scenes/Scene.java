@@ -26,7 +26,7 @@ final class Scene {
 
     String id, name, about;
     int color;
-    boolean hour, tilt, down, page, touch;
+    boolean hour, tilt, down, page, touch, hand;
     final List<Setting> settings = new ArrayList<>();
 
     private static List<Scene> all;
@@ -59,6 +59,7 @@ final class Scene {
         down = uses.contains("\"down\"");
         page = uses.contains("\"page\"");
         touch = uses.contains("\"touch\"");
+        hand = uses.contains("\"hand\"");
         JSONArray a = o.getJSONArray("settings");
         for (int i = 0; i < a.length(); i++) {
             JSONObject s = a.getJSONObject(i);

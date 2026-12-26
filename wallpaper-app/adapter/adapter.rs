@@ -26,6 +26,8 @@ pub trait Core: Sized {
     fn frame(&mut self, target: &TextureView, input: &Input);
     /// For how many seconds each picture may stay on screen before the next is drawn. Longer saves power.
     fn lasts(_: &Input) -> f32 { 0.0 }
+    /// Whether something in the input, a setting for example, asks for a picture of another size. If so, `resize` is called again before the frame.
+    fn resizes(&mut self, _: &Input) -> bool { false }
 }
 
 // Every Android phone offers this one, and it needs no conversion of colors that are already display values.
@@ -92,6 +94,8 @@ pub struct Stage<C: Core> {
     /// What the core was made for or last told, and what the app wants.
     quality: u32,
     asked: u32,
+    /// The window's size in pixels, and how many of them go to a dp.
+    window: (u32, u32, f32),
     /// Seconds since the picture on screen was drawn. None: there is none yet.
     shown: Option<f32>,
     /// Whether frames are measured, with what if the chip can tell the time, and the last result.
@@ -140,7 +144,7 @@ impl<C: Core> Stage<C> {
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
         let kept = keep.and_then(|f| Kept::open(&device, f));
-        Some(Stage { core: None, target: None, quality: 0, asked: 0, shown: None, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
+        Some(Stage { core: None, target: None, quality: 0, asked: 0, window: (1, 1, 1.0), shown: None, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
     }
 
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
@@ -199,11 +203,27 @@ impl<C: Core> Stage<C> {
     /// Waits for the graphics chip. Polling a lost device would end the app.
     fn finish(&self) { if !self.lost.load(Ordering::Relaxed) { let _ = self.device.poll(PollType::Wait { submission_index: None, timeout: None }); } }
 
+    /// Asks the scene how large its picture should be. Smaller than the window is fine: the display stretches it for free.
+    fn size(&mut self, quality: u32) -> Option<(u32, u32)> {
+        let (width, height, density) = self.window;
+        let (w, h) = self.core.as_mut()?.resize(width, height, density, quality);
+        Some((w.clamp(1, width.max(1)), h.clamp(1, height.max(1))))
+    }
+
+    /// The same window, but a picture of another size.
+    fn resize(&mut self) {
+        let Some((w, h)) = self.size(self.quality) else { return };
+        match &mut self.target {
+            Some(Target::Window(s, config, _)) => { (config.width, config.height) = (w, h); s.configure(&self.device, config); }
+            Some(Target::Hidden(_)) => self.target = Some(Target::Hidden(self.texture(w, h))),
+            None => {}
+        }
+    }
+
     pub fn attach(&mut self, window: *mut c_void, width: u32, height: u32, density: f32, quality: u32) -> bool {
         self.target = None;
-        let Some(core) = &mut self.core else { return false };
-        let (w, h) = core.resize(width, height, density, if C::FIXED_QUALITY { self.quality } else { quality });
-        let (w, h) = (w.clamp(1, width.max(1)), h.clamp(1, height.max(1))); // smaller is fine: the display stretches it for free
+        self.window = (width, height, density);
+        let Some((w, h)) = self.size(if C::FIXED_QUALITY { self.quality } else { quality }) else { return false };
         if !C::FIXED_QUALITY { self.quality = quality; }
         self.asked = quality;
         self.shown = None;
@@ -226,6 +246,7 @@ impl<C: Core> Stage<C> {
     pub fn frame(&mut self, input: &Input) -> u32 {
         if self.is_lost() { return LOST; }
         if self.asked != self.quality { return RENEW; }
+        if self.target.is_some() && self.core.as_mut().is_some_and(|c| c.resizes(input)) { self.resize(); }
         let (Some(core), Some(target)) = (&mut self.core, &self.target) else { return SKIPPED };
         // dt is 0 on the first frame after being hidden, which is always drawn; so is every one out of sight, where speed is measured
         let since = self.shown.take().filter(|_| input.dt > 0.0).map(|s| s + input.dt);

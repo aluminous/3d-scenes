@@ -169,6 +169,7 @@ fn inputs_arrive() {
     p.page(2.0);
     p.touch(0.25, 0.75, true);
     p.sense([0.5, 1.0, 0.0]);
+    p.hand(&[(0, [10.0, 20.0]), (1, [30.0, 60.0])], [50.0, 100.0]);
     let mut settings = [0.0; MAX_SETTINGS];
     settings[3] = 7.0;
     p.look(Look { settings, ..Default::default() });
@@ -177,10 +178,12 @@ fn inputs_arrive() {
     let i = SEEN.lock().unwrap().unwrap();
     assert!(i.hour < 1.0, "{}", i.hour);
     assert_eq!((i.page, i.touch, i.down, i.settings[3]), (1.0, [0.25, 0.75, 1.0], [-0.5, -1.0, 0.0], 7.0));
+    assert_eq!((i.hand.fingers, i.hand.at), (2, [0.4, 0.4]));
     p.show(false);
     p.show(true);
     wait(100);
-    assert_eq!(SEEN.lock().unwrap().unwrap().touch[2], 0.0, "a finger does not stay down");
+    let i = SEEN.lock().unwrap().unwrap();
+    assert_eq!((i.touch[2], i.hand.fingers), (0.0, 0), "a finger does not stay down");
     end(p);
 }
 #[test]
@@ -268,8 +271,9 @@ fn a_missing_library_is_reported() {
 }
 #[test]
 fn the_test_scene_plays() {
-    let file = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("libscene_test.so");
-    if !file.exists() { eprintln!("skipped: build scene-test first"); return; }
+    // somewhere above the test itself: how far depends on the version of cargo
+    let test = std::env::current_exe().unwrap();
+    let Some(file) = test.ancestors().map(|d| d.join("libscene_test.so")).find(|f| f.exists()) else { eprintln!("skipped: build scene-test first"); return };
     let p = Player::new(file.to_str().unwrap().into(), [0.2, 0.4, 0.6], Files::default());
     p.show(true);
     p.window(Some(Window { raw: std::ptr::null_mut(), width: 270, height: 480, density: 1.0 }));
@@ -283,6 +287,15 @@ fn the_test_scene_plays() {
     assert!(p.frames() > n);
     let s = p.speed();
     assert!(s.fps > 0.0 && s.cpu > 0.0 && s.gpu > 0.0 && s.width * s.height > 0, "{s:?}");
+    // a setting that asks for another size, and back
+    for (half, by) in [(1.0, 2), (0.0, 1)] {
+        let mut look = Look::default();
+        look.settings[2] = half;
+        p.look(look);
+        wait(300);
+        let now = p.speed();
+        assert_eq!((now.width * by, now.height * by), (s.width / 2 * 2, s.height / 2 * 2), "{now:?}");
+    }
     drop(p);
     let mut b = Bench::open(file.to_str().unwrap(), Files::default(), 270, 480, 1.0).unwrap();
     for quality in [0, 2] {
