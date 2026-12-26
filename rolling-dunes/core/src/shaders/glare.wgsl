@@ -11,8 +11,8 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f }
   var c = vec4f(0.);
   for (var i = 0; i < 4; i++) {
     let o = vec2f(f32(i & 1)*2. - 1., f32(i >> 1u)*2. - 1.);
-    // not more than film can hold, or single pixels flicker
-    c += min(textureSampleLevel(from_t, smooth_, v.uv + o*s, 0.), vec4f(40.*l.sun.w))*0.25;
+    // not more than film can hold, or single pixels flicker, and never below 0: it would spread
+    c += clamp(textureSampleLevel(from_t, smooth_, v.uv + o*s, 0.), vec4f(0.), vec4f(40.*l.sun.w))*0.25;
   }
   return c;
 }

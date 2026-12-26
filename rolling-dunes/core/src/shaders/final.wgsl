@@ -10,7 +10,8 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f }
 fn film(x_: vec3f) -> vec3f { // a soft toe and a long shoulder
   let much = max(x_.r, max(x_.g, x_.b));
   // the glow round the sun keeps its color for longer than the curve would let it
-  let x = x_*select(1., (1.1 + 0.55*log(1. + (much - 1.1)/0.55))/much, much > 1.1);
+  let more = max(much, 1.1);
+  let x = x_*(1.1 + 0.55*log(1. + (more - 1.1)/0.55))/more;
   let one = clamp(x*(2.51*x + 0.03)/(x*(2.43*x + 0.59) + 0.14), vec3f(0.), vec3f(1.));
   // each color by itself turns bright orange into yellow, all together keep it orange
   let m = max(max(x.r, x.g), max(x.b, 1e-6));
@@ -20,6 +21,28 @@ fn film(x_: vec3f) -> vec3f { // a soft toe and a long shoulder
 }
 fn blur(near_: f32) -> f32 { // how wide a point gets, in pixels
   return min(f.sand.w*abs(near_*f.size.w - 1.), 0.022*f.size.y);
+}
+// Smoke is drawn at half the size. Along the edge of a dune only those points of it count that lie as far away as what we see
+fn smoke(uv: vec2f, own: f32) -> vec4f {
+  let plain = textureSampleLevel(smoke_t, smooth_, uv, 0.);
+  if plain.a < 0.004 { return plain; }
+  let last = vec2i(textureDimensions(smoke_t)) - 1;
+  let end = vec2i(textureDimensions(scene_t)) - 1;
+  let at = uv*vec2f(textureDimensions(smoke_t)) - 0.5;
+  let i = vec2i(floor(at));
+  let t = fract(at);
+  var sum = vec4f(0.);
+  var all_ = 0.;
+  for (var k = 0; k < 4; k++) {
+    let o = vec2i(k & 1, k >> 1u);
+    let c = clamp(i + o, vec2i(0), last);
+    let there = textureLoad(scene_t, min(c*2 + 1, end), 0).a;
+    let share = mix(1. - t, t, vec2f(o));
+    let w = (share.x*share.y + 0.001)*select(0.001, 1., abs(there - own) <= 0.15*max(there, own));
+    sum += w*textureLoad(smoke_t, c, 0);
+    all_ += w;
+  }
+  return sum/all_;
 }
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let raw = textureSampleLevel(scene_t, smooth_, v.uv, 0.);
@@ -40,8 +63,8 @@ fn blur(near_: f32) -> f32 { // how wide a point gets, in pixels
     }
     c = sum.rgb/sum.w;
   }
-  let smoke = textureSampleLevel(smoke_t, smooth_, v.uv, 0.);
-  c = c*(1. - smoke.a) + smoke.rgb;
+  let blown = smoke(v.uv, raw.a);
+  c = c*(1. - blown.a) + blown.rgb;
   let glare = textureSampleLevel(glare_t, smooth_, v.uv, 0.).rgb;
   c = mix(c, glare, 0.055 + 0.03*f.look.z);
   // brightness as the eye or the camera settles on it

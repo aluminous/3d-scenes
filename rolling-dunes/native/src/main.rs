@@ -7,11 +7,13 @@
 //!     place=0  hour=17  size=540x1200  wind=0.5  dust=0.25  photo=1  aside=0  lean=0/0  time=1  touch=0.5/0.8
 //!     fine=0.35  frames=0
 //!
-//! and at=X/Y  to  up  pitch  view  noon  focus=0.2/0.02 to stand elsewhere (`places.rs`).
+//! and at=X/Y  to  up  pitch  view  noon to stand elsewhere (`places.rs`), or go=X/Y/UP/TO/PITCH to walk there from the
+//! viewpoint, as a visitor of the page can (`camera.rs`).
 //!
 //! `time`: seconds that pass before the picture is taken. `frames`: how many to time after that. `fine` counts only in the
 //! first picture.
 use native::*;
+use rolling_dunes::lens::Stand;
 use rolling_dunes::places::PLACES;
 use rolling_dunes::{Effort, Gpu, Now, Scene};
 use std::collections::HashMap;
@@ -57,7 +59,7 @@ fn main() {
 fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let start = Instant::now();
     let i = shot.number("place", 0.) as usize;
-    if ["at", "to", "up", "pitch", "view", "noon", "focus"].iter().any(|k| shot.0.contains_key(k)) {
+    if ["at", "to", "up", "pitch", "view", "noon"].iter().any(|k| shot.0.contains_key(k)) {
         let mut p = PLACES[i];
         p.at = shot.pair("at", '/').unwrap_or(p.at);
         p.to = shot.number("to", p.to);
@@ -65,7 +67,6 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         p.pitch = shot.number("pitch", p.pitch);
         p.view = shot.number("view", p.view);
         p.noon = shot.number("noon", p.noon);
-        p.focus = shot.pair("focus", '/').unwrap_or(p.focus);
         scene.try_out(i, p);
     } else {
         scene.visit(i);
@@ -80,6 +81,12 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         photo: shot.number("photo", 1.),
         aside: shot.number("aside", 0.),
         lean: shot.pair("lean", '/').unwrap_or([0.; 2]),
+        stand: shot.0.get("go").map(|v| {
+            let v: Vec<f32> = v.split('/').map(|v| v.parse().expect("a number")).collect();
+            let [x, y, up, to, pitch] = v[..] else { panic!("go=X/Y/UP/TO/PITCH") };
+            let at = scene.at();
+            (Stand { at: [x, y], up, to, pitch }, scene.land().height(at[0] + x, at[1] + y) + up)
+        }),
         touch: shot.pair("touch", '/'),
     };
     let canvas = canvas(&scene.gpu.device, scene.size());
@@ -98,7 +105,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     save(path, &scene.gpu, &canvas);
     let all = start.elapsed().as_secs_f32();
     let frames = shot.number("frames", 0.) as u32;
-    let mut told = format!("{all:.2} s, {entered:.2} of them to get there");
+    let mut told = format!("{all:.2} s, {entered:.2} of them to get there, {} squares of ground", scene.squares());
     if frames > 0 {
         now.dt = 1. / 60.;
         if let Some(t) = &scene.gpu.timer {

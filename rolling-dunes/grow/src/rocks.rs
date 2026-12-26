@@ -5,7 +5,7 @@ pub struct Outcrop {
     /// Which way it runs, in degrees, half its length and half its width.
     pub along: f32,
     pub half: [f32; 2],
-    /// Height of its top over the sea of sand that it stands in.
+    /// The height of its top.
     pub top: f32,
 }
 
@@ -52,9 +52,9 @@ pub fn floor(x: f32, y: f32) -> f32 {
     1.2 * (3. * a * x + 1.).sin() * (2. * a * y).cos() + 0.7 * (5. * a * y + 2. * a * x).sin()
 }
 
-/// The height of the rock over the floor of the land.
-pub fn rock(all: &[Outcrop], x: f32, y: f32, finest: f32) -> f32 {
-    let mut best = floor(x, y);
+/// The height of the rock, or of the hard ground, which lies `deep` below 0.
+pub fn rock(all: &[Outcrop], x: f32, y: f32, finest: f32, deep: f32) -> f32 {
+    let mut best = floor(x, y) - deep;
     for (n, o) in all.iter().enumerate() {
         let k = 100 + n as u32 * 31;
         let (dx, dy) = (x - o.at[0], y - o.at[1]);

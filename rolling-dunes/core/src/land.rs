@@ -25,18 +25,24 @@ pub struct Land {
     pub wind: [f32; 2],
 }
 
-/// What a sweep over the land finds for every point.
+/// What a sweep over the land finds for every point, row by row as the line goes over them.
 pub struct Sweep {
-    /// How far above the ground the line from what stands in the way passes. 0 where nothing does.
+    /// How far above the ground the line from what stands in the way passes, or below it if it does no harm there.
     pub over: Vec<f32>,
     /// How far away that is.
     pub far: Vec<f32>,
+    /// Whether the rows are the columns of the land.
+    pub turned: bool,
 }
 
 impl Sweep {
-    /// Both numbers of every point, one after the other.
-    pub fn both(&self) -> Vec<f32> {
-        self.over.iter().zip(&self.far).flat_map(|(o, f)| [*o, *f]).collect()
+    /// In rows as those of the land.
+    pub fn straight(self) -> Self {
+        if !self.turned {
+            return self;
+        }
+        let turn = |v: Vec<f32>| (0..N * N).map(|i| v[i % N * N + i / N]).collect();
+        Self { over: turn(self.over), far: turn(self.far), turned: false }
     }
 }
 
@@ -179,63 +185,87 @@ impl Land {
     /// Goes over the land away from the sun, or with the wind, and finds what stands in the way of a line that sinks by
     /// `drop` for each meter. `to`: the way it goes. The first squares must have been swept before the ones inside them.
     pub fn sweep(&self, level: usize, to: [f32; 2], drop: f32, wider: Option<&Sweep>) -> Sweep {
+        /// So many columns are read at a time, or the memory would be read crosswise.
+        const SOME: usize = 16;
         let l = &self.levels[level];
         let long = to[0].hypot(to[1]).max(1e-6);
         let to = [to[0] / long, to[1] / long];
-        // rows that the line crosses one after the other
-        let across = to[0].abs() > to[1].abs();
-        let (main, side) = if across { (to[0], to[1]) } else { (to[1], to[0]) };
-        let (stride, next) = if across { (1, N) } else { (N, 1) };
-        let shift = -side / main.abs();
+        // rows that the line crosses one after the other: those of the land, or its columns
+        let turned = to[0].abs() > to[1].abs();
+        let (main, side) = if turned { (to[0], to[1]) } else { (to[1], to[0]) };
         let way = l.cell / main.abs();
+        let sink = way * drop;
+        // from the row before it comes from this far to the side, at most one cell
+        let shift = -side / main.abs();
         let (whole, part) = (shift.floor() as isize, shift - shift.floor());
-        let mut found = Sweep { over: vec![0.; N * N], far: vec![0.; N * N] };
-        // the line in the row before: its height, and how far it has come
-        let (mut high, mut far) = (vec![-1e9f32; N], vec![0f32; N]);
-        let from_wider = |x: f32, y: f32| match wider {
-            Some(s) => {
-                let w = &self.levels[level - 1];
-                let i = |a: f32, k: usize| ((a - w.corner[k]) / w.cell).round() as isize as usize & (N - 1);
-                let i = i(y, 1) * N + i(x, 0);
-                (w.heights[i] + s.over[i], s.far[i])
-            }
-            None => (-1e9, 0.),
+        let mut found = Sweep { over: vec![0.; N * N], far: vec![0.; N * N], turned };
+        // the line in the last row: its height, and how far it has come. Then the same moved to where it goes
+        let (mut high, mut far) = ([-1e9f32; N], [0f32; N]);
+        let (mut high_, mut far_) = ([0f32; N + 1], [0f32; N + 1]);
+        let from_wider = |s: &Sweep, row: usize, k: usize| {
+            let w = &self.levels[level - 1];
+            let (x, y) = if turned { (row, k) } else { (k, row) };
+            let i = |a: usize, k: usize| {
+                ((l.corner[k] + a as f32 * l.cell - w.corner[k]) / w.cell).round() as isize as usize & (N - 1)
+            };
+            let (x, y) = (i(x, 0), i(y, 1));
+            let i = if s.turned { x * N + y } else { y * N + x };
+            (w.heights[y * N + x] + s.over[i], s.far[i])
         };
-        let rounds = if wider.is_none() { 2 } else { 1 };
-        for round in 0..rounds {
-            for r in 0..N {
-                let line = if main > 0. { r } else { N - 1 - r };
-                let before = (high.clone(), far.clone());
-                for s in 0..N {
-                    let i = line * stride + s * next;
-                    let ground = l.heights[i];
-                    let k = s as isize + whole;
-                    let inside = wider.is_none() || (r > 0 && k >= 0 && k + 1 < N as isize);
-                    let (h, d) = if inside {
-                        let (a, b) = (k as usize & (N - 1), (k + 1) as usize & (N - 1));
-                        (
-                            before.0[a] * (1. - part) + before.0[b] * part - way * drop,
-                            before.1[a] * (1. - part) + before.1[b] * part + way,
-                        )
-                    } else {
-                        let (x, y) = if across { (line, s) } else { (s, line) };
-                        from_wider(l.corner[0] + x as f32 * l.cell, l.corner[1] + y as f32 * l.cell)
-                    };
-                    if h > ground {
-                        (high[s], far[s]) = (h, d);
-                        if round + 1 == rounds {
-                            found.over[i] = h - ground;
-                            found.far[i] = d;
-                        }
-                    } else {
-                        (high[s], far[s]) = (ground, 0.);
-                        if round + 1 == rounds {
-                            // how far the line passes below the ground: soft edges need it
-                            found.over[i] = (h - ground).max(-40.);
-                            found.far[i] = d.min(4000.);
+        let mut columns = (usize::MAX, vec![0f32; if turned { SOME * N } else { 0 }]);
+        // a land that goes round is gone over again, until that changes nothing any more
+        for r in 0..if wider.is_none() { 2 * N } else { N } {
+            let row = if main > 0. { r % N } else { N - 1 - r % N };
+            // rows of a known length: then the processor can do several points at once
+            let ground: &[f32; N] = if turned {
+                if columns.0 != row / SOME {
+                    columns.0 = row / SOME;
+                    for (y, from) in l.heights.chunks_exact(N).enumerate() {
+                        for (k, h) in from[columns.0 * SOME..][..SOME].iter().enumerate() {
+                            columns.1[k * N + y] = *h;
                         }
                     }
                 }
+                columns.1[row % SOME * N..].first_chunk()
+            } else {
+                l.heights[row * N..].first_chunk()
+            }
+            .expect("a level is not whole");
+            let from = whole.rem_euclid(N as isize) as usize;
+            for (line, moved) in [(&high, &mut high_), (&far, &mut far_)] {
+                moved[..N - from].copy_from_slice(&line[from..]);
+                moved[N - from..N].copy_from_slice(&line[..from]);
+                moved[N] = line[from];
+            }
+            for k in 0..N {
+                high[k] = high_[k] * (1. - part) + high_[k + 1] * part - sink;
+                far[k] = far_[k] * (1. - part) + far_[k + 1] * part + way;
+            }
+            if let Some(s) = wider {
+                // what comes from outside
+                let inside = -whole..N as isize - 1 - whole;
+                for k in (0..N).filter(|k| r == 0 || !inside.contains(&(*k as isize))) {
+                    (high[k], far[k]) = from_wider(s, row, k);
+                }
+            }
+            let whole = "all rows are there";
+            let over: &mut [f32; N] = found.over[row * N..].first_chunk_mut().expect(whole);
+            let away: &mut [f32; N] = found.far[row * N..].first_chunk_mut().expect(whole);
+            let mut news = 0;
+            for k in 0..N {
+                let above = high[k] - ground[k];
+                let hidden = above > 0.;
+                // how far the line passes below the ground: soft edges need it
+                let o = if above > -40. { above } else { -40. };
+                let a = if hidden | (far[k] < 4000.) { far[k] } else { 4000. };
+                news |= u32::from(over[k] != o) | u32::from(away[k] != a);
+                over[k] = o;
+                away[k] = a;
+                high[k] = if hidden { high[k] } else { ground[k] };
+                far[k] = if hidden { far[k] } else { 0. };
+            }
+            if r >= N && news == 0 {
+                break;
             }
         }
         found
@@ -257,14 +287,14 @@ mod tests {
         let land = wall();
         for to in [[1., 0.], [1., 0.6], [1., -0.9]] {
             let long = f32::hypot(to[0], to[1]);
-            let s = land.sweep(0, to, 0.2, None);
+            let s = land.sweep(0, to, 0.2, None).straight();
             // the line has sunk to the ground after 50 m along its way
             let row = 500 * N;
             let end = (210..N).find(|x| s.over[row + x] <= 0.).unwrap();
             let expected = 209. + 50. * to[0] / long;
             assert!((end as f32 - expected).abs() < 3., "{to:?}: {end}, not {expected}");
         }
-        let s = land.sweep(0, [-1., 0.], 0.2, None);
+        let s = land.sweep(0, [-1., 0.], 0.2, None).straight();
         assert!(s.over[180] > 0. && s.over[230] <= 0.);
     }
 

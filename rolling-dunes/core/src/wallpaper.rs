@@ -18,8 +18,6 @@ pub struct Input<'a> {
     pub page: f32,
     /// How far the phone is turned from how it is held, -1 to 1: its right edge down, its top edge back.
     pub tilt: [f32; 2],
-    /// Where a finger is, from 0 to 1 from the upper left.
-    pub touch: Option<[f32; 2]>,
 }
 
 /// The choice for the place that comes after the places themselves.
@@ -36,7 +34,7 @@ pub struct Wallpaper {
     dust: f32,
 }
 
-/// How large a patch of ground may be, and how many pixels go to a dp.
+/// How large a square of ground may be, and how many pixels go to a dp.
 fn effort(quality: u32) -> (f32, f32) {
     match quality {
         0 => (0.7, 1.0),
@@ -107,7 +105,9 @@ impl Wallpaper {
             photo: if setting(input.settings, 3, 0.) < 0.5 { 1. } else { 0. },
             aside: self.page * 2. - 1.,
             lean: [self.tilt[0] * 2.5, -self.tilt[1] * 1.8],
-            touch: input.touch.filter(|t| t.iter().all(|v| v.is_finite())),
+            stand: None,
+            // the furrow of a finger does not look like one yet
+            touch: None,
         };
         self.scene.frame(target, &now);
     }

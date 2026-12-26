@@ -20,10 +20,12 @@ const cover = $('load');
 /** Lets the browser draw what has been said. */
 const breath = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
 
-function fail(text) {
+/** Says what is wrong. The button starts the page again. */
+function fail(text, again = false) {
   document.body.append(cover);
   cover.className = '';
   $('loadt').textContent = text;
+  $('again').hidden = !again;
 }
 
 function resize() {
@@ -36,8 +38,8 @@ function resize() {
 
 /* ───────── what changes with time ───────── */
 
-/** What the visitor asked for, and what is shown, which follows a little behind. Look: degrees to the right and up. */
-const want = {hour: 17, wind: .5, dust: .25, photo: 1, right: 0, up: 0};
+/** What the visitor asked for, and what is shown, which follows a little behind. */
+const want = {hour: 17, wind: .5, dust: .25, photo: 1};
 const is = {...want};
 let place = 1, passes = false;
 
@@ -51,9 +53,7 @@ function follow(dt) {
   const way = ((want.hour - is.hour + 36) % 24) - 12;
   is.hour = (is.hour + way*(1 - Math.exp(-dt*3)) + 24) % 24;
   for (const k of ['wind', 'dust', 'photo']) is[k] += (want[k] - is[k])*(1 - Math.exp(-dt*2));
-  for (const k of ['right', 'up']) is[k] += (want[k] - is[k])*(1 - Math.exp(-dt*9));
   for (const k of ['hour', 'wind', 'dust', 'photo']) dunes[k] = is[k];
-  dunes.look(is.right, is.up);
 }
 
 /* ───────── each frame ───────── */
@@ -63,26 +63,56 @@ const pace = {last: 0, mean: 16, busy: 16, slow: 0, fast: 0, time: 0};
 
 function frame(now) {
   if (dunes.lost()) {
-    fail('The graphics driver stopped. Reload the page to start again.');
+    reopen();
     return;
   }
-  requestAnimationFrame(frame);
   const raw = now - pace.last, begun = performance.now();
   pace.last = now;
   if (document.hidden) {
     told.time = 0;
+    requestAnimationFrame(frame);
     return;
   }
   const dt = Math.min(raw/1000, .1);
-  resize();
-  walk(dt);
-  follow(dt);
-  dunes.draw(dt);
-  settle();
+  try {
+    resize();
+    walk(dt);
+    follow(dt);
+    dunes.draw(dt);
+  } catch (e) {
+    // better a word than a black picture
+    console.error(e);
+    fail('Something went wrong, and the picture stopped.', true);
+    return;
+  }
+  requestAnimationFrame(frame);
   // a browser that saves power shows 30 frames a second, however quick we are
   if (pace.mean > 24) dunes.settled().then(() => { pace.busy += (performance.now() - begun - pace.busy)*.06; });
   hold(raw, dt);
   tell(now, begun);
+}
+
+/** How often the graphics device was lost soon after it had come, and when it last came. */
+const losses = {soon: 0, came: 0};
+
+/** The browser has taken the graphics device away, as phones do at times. Asks for another one and goes on. */
+async function reopen() {
+  try {
+    losses.soon = performance.now() - losses.came < 20000 ? losses.soon + 1 : 1;
+    if (losses.soon > 3) throw new Error('lost again and again');
+    const old = dunes;
+    // takes every call and does nothing
+    dunes = new Proxy({}, {get: () => () => {}, set: () => true});
+    old.free();
+    const next = await Dunes.open(canvas, wanted.fine ?? .5, place);
+    dunes = next;
+    follow(0);
+    losses.came = pace.last = performance.now();
+    requestAnimationFrame(frame);
+  } catch (e) {
+    console.error(e);
+    fail('The graphics driver stopped.', true);
+  }
 }
 
 /** Frames since the speed was last written down, and when that was. */
@@ -96,8 +126,8 @@ function tell(now, begun) {
   const rate = 1000*told.frames/(now - told.time);
   [told.frames, told.time] = [0, now];
   dunes.settled().then(() => {
-    const work = Math.round(performance.now() - begun);
-    $('speed').textContent = `${rate.toFixed(rate < 10 ? 1 : 0)} frames a second, ${work} ms each, ${canvas.width}\u00a0×\u00a0${canvas.height}`;
+    const work = Math.round(performance.now() - begun), wrong = dunes.wrong();
+    $('speed').textContent = wrong ? `The graphics driver complains: ${wrong.slice(0, 300)}` : `${rate.toFixed(rate < 10 ? 1 : 0)} frames a second, ${work} ms each, ${canvas.width}\u00a0×\u00a0${canvas.height}`;
   });
 }
 
@@ -123,22 +153,43 @@ function hold(raw, dt) {
 
 /* ───────── what the visitor does ───────── */
 
-/** Where the finger went down and is, what it does there ('?' until a frame has shown whether there is sand), and its id. */
-let finger;
+/** The fingers on the canvas, or the mouse, by their ids: where each is, from 0 to 1 from the upper left. */
+const fingers = new Map();
+/** While two fingers or the right mouse button move us: their middle, and how far apart they are. */
+let grip;
+/** One finger of two that is still there for a moment does not turn the view. */
+let still = 0;
+/** Keys that are down, by what they do, and whether they were turning the view. */
 const held = {};
+let turning = false;
 
-function walk(dt) {
-  want.right = limit(want.right + ((held.right ?? 0) - (held.left ?? 0))*dt*25, -40, 40);
-  want.up = limit(want.up + ((held.up ?? 0) - (held.down ?? 0))*dt*18, -25, 25);
+const spot = e => [e.clientX/canvas.clientWidth, e.clientY/canvas.clientHeight];
+
+/** From one point to another, in parts of the longer side of the canvas. */
+function way(a, b) {
+  const longer = Math.max(canvas.clientWidth, canvas.clientHeight);
+  return [(b[0] - a[0])*canvas.clientWidth/longer, (b[1] - a[1])*canvas.clientHeight/longer];
 }
 
-function settle() {
-  if (finger?.does !== '?' || !finger.shown++) return;
-  finger.does = dunes.struck() ? 'draw' : 'look';
-  if (finger.does === 'look') {
-    dunes.lift();
-    canvas.classList.add('look');
-  }
+function pair() {
+  const [a, b = a] = fingers.values();
+  return {middle: [(a[0] + b[0])/2, (a[1] + b[1])/2], apart: Math.max(Math.hypot(...way(a, b)), .03)};
+}
+
+/** Two fingers take hold of the ground, or let go of it. */
+function regrip(on) {
+  grip = on ? pair() : undefined;
+  if (grip) dunes.grab(...grip.middle);
+}
+
+function walk(dt) {
+  const both = (a, b) => (held[a] ?? 0) - (held[b] ?? 0);
+  const go = [both('ahead', 'back'), both('right', 'left'), both('up', 'down')];
+  if (go.some(v => v)) dunes.walk(...go, dt*(held.fast ? 3 : 1));
+  const [x, y] = [both('turnLeft', 'turnRight'), both('lookUp', 'lookDown')];
+  if (x || y) dunes.turn(x*dt*.6, y*dt*.6);
+  else if (turning) dunes.let_go(!calm);
+  turning = !!(x || y);
 }
 
 function clock(hour) {
@@ -151,15 +202,14 @@ function write() {
   for (const k of ['wind', 'dust']) $(k + 't').textContent = `${Math.round(want[k]*100)}%`;
 }
 
+/** Goes to a place, or back to where one stands there at first. */
 function go(to) {
-  place = to;
-  dunes.lift();
-  dunes.go(to);
-  [want.right, want.up, is.right, is.up] = [0, 0, 0, 0];
-  if (!passes) {
+  if (to !== place && !passes) {
     want.hour = is.hour = Dunes.hours()[to];
     $('hour').value = want.hour;
   }
+  place = to;
+  dunes.go(to, !calm);
   mark();
   write();
 }
@@ -182,53 +232,70 @@ function wire() {
     b.onclick = () => go(i);
     $('views').append(b);
   });
+  $('hint').textContent = touchy
+    ? 'Drag to look around. Move two fingers to fly over the sand, and spread them to come closer.'
+    : 'Drag to look around, scroll to come closer. W A S D walk, Q and E go down and up.';
   const hint = () => { $('hint').style.opacity = 0; };
   setTimeout(hint, 14000);
 
-  const spot = e => [e.clientX/canvas.clientWidth, e.clientY/canvas.clientHeight];
+  /** Where and when the first finger came down: if it is gone again soon, that was a tap. */
+  let tap;
   canvas.addEventListener('pointerdown', e => {
-    if (finger) {
-      // a second finger: both look round
-      if (finger.does !== 'look') dunes.lift();
-      finger.does = 'look';
-      return;
-    }
     canvas.setPointerCapture(e.pointerId);
-    finger = {id: e.pointerId, at: spot(e), does: e.button ? 'look' : '?', shown: 0};
-    if (!e.button) dunes.touch(...finger.at);
-    hint();
-    if (touchy) document.body.classList.remove('bare');
+    fingers.set(e.pointerId, spot(e));
+    tap = fingers.size === 1 && {at: spot(e), time: e.timeStamp};
+    regrip(fingers.size > 1 || e.button === 2 || e.shiftKey);
+    if (grip) hint();
+    canvas.classList.add('held');
   });
   canvas.addEventListener('pointermove', e => {
-    if (finger?.id !== e.pointerId) return;
+    const before = fingers.get(e.pointerId);
+    if (!before) return;
     const now = spot(e);
-    if (finger.does === 'look') {
-      // the point under the finger goes along
-      const longer = Math.max(canvas.clientWidth, canvas.clientHeight), degrees = Dunes.view(place);
-      want.right = limit(want.right - (now[0] - finger.at[0])*canvas.clientWidth/longer*degrees, -40, 40);
-      want.up = limit(want.up + (now[1] - finger.at[1])*canvas.clientHeight/longer*degrees, -25, 25);
-    } else if (finger.does === 'draw') dunes.touch(...now);
-    if (finger.does !== '?') finger.at = now;
+    fingers.set(e.pointerId, now);
+    if (grip) {
+      const {middle, apart} = grip;
+      grip = pair();
+      dunes.pull(...way(middle, grip.middle));
+      dunes.close_in(grip.apart/apart);
+    } else if (e.timeStamp > still) dunes.turn(...way(before, now));
   });
   const up = e => {
-    if (finger?.id !== e.pointerId) return;
-    finger = undefined;
-    dunes.lift();
-    canvas.classList.remove('look');
+    if (!fingers.delete(e.pointerId)) return;
+    if (fingers.size) {
+      regrip(fingers.size > 1);
+      still = e.timeStamp + 200;
+      return;
+    }
+    grip = undefined;
+    dunes.let_go(!calm);
+    canvas.classList.remove('held');
+    if (tap && e.timeStamp - tap.time < 300 && Math.hypot(...way(tap.at, spot(e))) < .015) document.body.classList.remove('bare');
   };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
-  canvas.addEventListener('dblclick', () => document.body.classList.remove('bare'));
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    // lines, or pixels; two fingers that spread on a touchpad come as small steps with Ctrl
+    const step = e.deltaY*(e.deltaMode ? 30 : 1)*(e.ctrlKey ? 6 : 1);
+    dunes.grab(...spot(e));
+    dunes.close_in(Math.exp(-limit(step, -240, 240)*.0016));
+    dunes.let_go(false);
+    hint();
+  }, {passive: false});
 
-  const keys = {KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right'};
+  const keys = {
+    KeyW: 'ahead', KeyS: 'back', KeyA: 'left', KeyD: 'right', KeyE: 'up', KeyQ: 'down', ShiftLeft: 'fast', ShiftRight: 'fast',
+    ArrowUp: 'lookUp', ArrowDown: 'lookDown', ArrowLeft: 'turnLeft', ArrowRight: 'turnRight',
+  };
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyH') document.body.classList.toggle('bare');
     else if (e.target.tagName === 'INPUT') return;
     else if (keys[e.code]) {
       held[keys[e.code]] = 1;
-      e.preventDefault();
+      if (e.code.startsWith('Arrow')) e.preventDefault();
     } else if (/^Digit[1-8]$/.test(e.code)) go(e.code[5] - 1);
   });
   addEventListener('keyup', e => { if (keys[e.code]) held[keys[e.code]] = 0; });
@@ -248,6 +315,7 @@ function wire() {
     $('toggle').setAttribute('aria-expanded', !hidden);
   };
   $('toggle').onclick = () => fold(!$('panel').hidden);
+  $('again').onclick = () => location.reload();
   if (innerWidth <= 760 || innerHeight <= 480) fold(true);
   $('hour').oninput = e => {
     pass(false);

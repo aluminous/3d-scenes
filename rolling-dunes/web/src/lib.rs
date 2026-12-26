@@ -1,10 +1,11 @@
 #![cfg(target_arch = "wasm32")]
 //! Rolling dunes on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
+use rolling_dunes::camera::Camera;
 use rolling_dunes::places::PLACES;
 use rolling_dunes::{Effort, Gpu, Now, Scene};
 use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use wasm_bindgen::prelude::*;
 use wgpu::*;
 
@@ -24,21 +25,21 @@ fn fail(e: impl Display) -> JsValue {
     JsError::new(&e.to_string()).into()
 }
 
-/// How far one can turn to either side, in degrees.
-const TURN: f32 = 40.;
-
 #[wasm_bindgen]
 pub struct Dunes {
     scene: Scene,
     surface: Surface<'static>,
     config: SurfaceConfiguration,
     lost: Arc<AtomicBool>,
+    /// The first complaint of the graphics driver.
+    wrong: Arc<OnceLock<String>>,
     now: Now,
+    camera: Camera,
 }
 
 #[wasm_bindgen]
 impl Dunes {
-    /// `fine`: how large a patch of ground may be, against how far away it is.
+    /// `fine`: how large a square of ground may be, against how far away it is.
     pub async fn open(canvas: web_sys::HtmlCanvasElement, fine: f32, place: usize) -> Result<Dunes, JsValue> {
         let size = [canvas.width(), canvas.height()];
         let mut d = InstanceDescriptor::new_without_display_handle();
@@ -60,7 +61,12 @@ impl Dunes {
             gone.store(true, Ordering::Relaxed);
             error(&format!("the graphics device is gone ({why:?}): {message}"));
         });
-        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| error(&e.to_string())));
+        let wrong = Arc::new(OnceLock::new());
+        let first = wrong.clone();
+        device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
+            error(&e.to_string());
+            first.get_or_init(|| e.to_string());
+        }));
 
         // the scene writes colors as the screen wants them
         let formats = surface.get_capabilities(&adapter).formats;
@@ -74,7 +80,8 @@ impl Dunes {
 
         let gpu = Gpu { device, queue, timer: None };
         let place = place.min(PLACES.len() - 1);
-        let scene = Scene::new(gpu, config.format, Effort { fine, samples: 4, turn: TURN }, size, place);
+        let scene = Scene::new(gpu, config.format, Effort { fine, samples: 4, turn: 0. }, size, place);
+        let camera = Camera::new(&PLACES[place], scene.land(), size.map(|n| n as f32));
         let now = Now {
             dt: 0.,
             hour: PLACES[place].hour,
@@ -83,9 +90,11 @@ impl Dunes {
             photo: 1.,
             aside: 0.,
             lean: [0.; 2],
+            stand: None,
+            // the furrow of a finger does not look like one yet
             touch: None,
         };
-        Ok(Dunes { scene, surface, config, lost, now })
+        Ok(Dunes { scene, surface, config, lost, wrong, now, camera })
     }
 
     /// Resolves when the graphics card has done all it was given.
@@ -100,17 +109,24 @@ impl Dunes {
         self.lost.load(Ordering::Relaxed)
     }
 
+    /// What the graphics driver complained about first, if it did.
+    pub fn wrong(&self) -> Option<String> {
+        self.wrong.get().cloned()
+    }
+
     /// To be called after the canvas has changed its size.
     pub fn resize(&mut self, width: u32, height: u32) {
         (self.config.width, self.config.height) = (width, height);
         self.surface.configure(&self.scene.gpu.device, &self.config);
         self.scene.resize([width, height]);
+        self.camera.resize([width as f32, height as f32]);
     }
 
     /// Draws the scene `seconds` after the last time.
     pub fn draw(&mut self, seconds: f32) {
         use CurrentSurfaceTexture::{Suboptimal, Success};
         self.now.dt = seconds;
+        self.now.stand = Some(self.camera.step(self.scene.land(), seconds));
         if let Success(t) | Suboptimal(t) = self.surface.get_current_texture() {
             self.scene.frame(&t.texture.create_view(&Default::default()), &self.now);
             self.scene.gpu.queue.present(t);
@@ -126,13 +142,15 @@ impl Dunes {
         PLACES.iter().map(|p| p.hour).collect()
     }
 
-    /// How far up and to the sides the picture reaches there, in degrees.
-    pub fn view(place: usize) -> f32 {
-        PLACES[place].view
-    }
-
-    pub fn go(&mut self, place: usize) {
+    /// To the viewpoint of a place. `glide`: whether to go back there bit by bit if we are at this place already.
+    pub fn go(&mut self, place: usize, glide: bool) {
+        let place = place.min(PLACES.len() - 1);
+        if place == self.scene.place() && glide {
+            self.camera.go_back();
+            return;
+        }
         self.scene.visit(place);
+        self.camera = Camera::new(&PLACES[place], self.scene.land(), self.scene.size().map(|n| n as f32));
     }
 
     /// From 0 to 24.
@@ -157,22 +175,41 @@ impl Dunes {
         self.now.photo = photo;
     }
 
-    /// Turns the view away from where it looks by itself, to the right and up, in degrees.
-    pub fn look(&mut self, right: f32, up: f32) {
-        self.now.lean = [right.clamp(-TURN, TURN), up.clamp(-25., 25.)];
+    // Drags are given in parts of the longer side of the canvas, right and down, points of it from 0 to 1 from the upper left.
+
+    /// One finger goes on: we look round.
+    pub fn turn(&mut self, x: f32, y: f32) {
+        self.camera.turn(x, y);
     }
 
-    /// A finger is here, from 0 to 1 from the upper left.
-    pub fn touch(&mut self, x: f32, y: f32) {
-        self.now.touch = Some([x, y]);
+    /// Two fingers come down round this point, or the wheel turns there.
+    pub fn grab(&mut self, x: f32, y: f32) {
+        self.camera.grab(self.scene.land(), [x, y]);
     }
 
-    pub fn lift(&mut self) {
-        self.now.touch = None;
+    /// They go on together: we move over the land.
+    pub fn pull(&mut self, x: f32, y: f32) {
+        self.camera.pull(self.scene.land(), x, y);
     }
 
-    /// Whether the finger was on sand near enough to be marked, when the scene was last drawn.
-    pub fn struck(&self) -> bool {
-        self.scene.struck
+    /// They go apart: we come this many times closer to what they hold.
+    pub fn close_in(&mut self, by: f32) {
+        self.camera.close_in(self.scene.land(), by);
+    }
+
+    /// Goes ahead, to the right and up, -1 to 1 each, for so many seconds.
+    pub fn walk(&mut self, ahead: f32, right: f32, up: f32, seconds: f32) {
+        self.camera.walk(self.scene.land(), ahead, right, up, seconds);
+    }
+
+    /// The fingers are gone. `glide`: whether what they did goes on for a moment.
+    pub fn let_go(&mut self, glide: bool) {
+        self.camera.let_go(glide);
+    }
+
+    /// Where we are, in meters to the east and north of the viewpoint and above the ground, and which way we look, in
+    /// degrees. For tests.
+    pub fn stand(&self) -> Vec<f32> {
+        self.now.stand.map_or(vec![], |(s, _)| vec![s.at[0], s.at[1], s.up, s.to, s.pitch])
     }
 }

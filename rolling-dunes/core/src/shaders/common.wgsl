@@ -1,7 +1,8 @@
-// What all passes know. Lengths are meters from the anchor of the place; z is up.
+// What all passes know. Lengths are meters from the viewpoint of the place; z is up.
 struct Frame {
-  clip: mat4x4f,
-  right: vec4f, up: vec4f, ahead: vec4f, // from the middle of the picture to its edges
+  clip: mat4x4f,    // for what is seen from the eye: where it is, less `eye`
+  right: vec4f, up: vec4f, // from the middle of the picture to its edges
+  ahead: vec4f,     // the way we look; how high above the ground the eye is
   eye: vec4f,       // where we are; how much of the view one pixel takes, in radians
   sun: vec4f,       // where it stands; how much of its disc to show
   moon: vec4f,      // the same
@@ -15,7 +16,7 @@ struct Frame {
   size: vec4f,      // of the picture, in pixels; how thick the lifted sand is; how sharp: distance in focus, 0 for all
   sand: vec4f,      // its color; how blurred what is out of focus gets
   touch: vec4f,     // how many of the marks count; how far they reach; how much sand blows off the crests; 1 at dusk and dawn
-  middle: vec4f,    // of the marks
+  middle: vec4f,    // of the marks; which levels of the shade have rows where the land has columns, one bit each
   // Where a finger went through the sand, or sand slides: where; seconds since; how wide, less than 0 if it slides
   marks: array<vec4f, 48>,
 }
@@ -37,6 +38,7 @@ struct Light {
 @group(0) @binding(9) var still_t: texture_2d_array<f32>;
 @group(0) @binding(10) var ripple_t: texture_2d<f32>;
 @group(0) @binding(11) var noise_t: texture_2d<f32>;
+@group(0) @binding(12) var height_t: texture_2d_array<f32>;
 
 const PI = 3.14159265;
 fn sat(x: f32) -> f32 { return clamp(x, 0., 1.); }
@@ -56,7 +58,7 @@ fn noise(at: vec2f) -> vec4f { return textureSampleLevel(noise_t, round_, at, 0.
 // Where in the picture of the sky a direction is: more room near the horizon
 fn sky_at(d: vec3f) -> vec2f {
   let high = asin(clamp(d.z, -1., 1.));
-  return vec2f(atan2(d.y, d.x)/(2.*PI), clamp(sqrt(sat((high + 0.105)/(PI/2. + 0.105))), 0.006, 0.994));
+  return vec2f(atan2(d.y, d.x + 1e-7)/(2.*PI), clamp(sqrt(sat((high + 0.105)/(PI/2. + 0.105))), 0.006, 0.994));
 }
 fn into(c: f32) -> vec3f { // how much light dust sends this far off its way
   return textureSampleLevel(into_t, smooth_, vec2f(sqrt(acos(clamp(c, -1., 1.))/PI), 0.5), 0.).rgb;
@@ -114,7 +116,8 @@ fn add(s: ptr<function, Spot>, p: vec2f, dx: vec2f, dy: vec2f, k: i32, w: f32) {
   let m = textureSampleLevel(mark_t, round_, at + 0.25/1024., k, 0.).xy;
   (*s).sand += w*m.x;
   (*s).open += w*m.y;
-  (*s).shade += w*textureSampleLevel(shade_t, round_, at + 0.5/1024., k, 0.).xy;
+  let turned = ((u32(f.middle.z) >> u32(k)) & 1u) == 1u;
+  (*s).shade += w*textureSampleLevel(shade_t, round_, select(at, at.yx, turned) + 0.5/1024., k, 0.).xy;
   (*s).still += w*textureSampleLevel(still_t, round_, at + 0.5/512., k, 0.).xy;
   (*s).cell += w*level.w;
 }
@@ -136,6 +139,35 @@ fn spot(p: vec2f, dx: vec2f, dy: vec2f) -> Spot {
   }
   if left > 0.001 { add(&s, p, dx, dy, 0, left); }
   return s;
+}
+
+// The height of the ground, just as `land.rs` works it out: a smooth surface that passes near the points of the grid.
+fn height_on(p: vec2f, k: i32) -> f32 {
+  let at = (p - f.levels[k].xy)/f.levels[k].w;
+  let i = floor(at + 0.5);
+  let t = at - i;
+  let w = array<vec2f, 3>(0.5*(0.5 - t)*(0.5 - t), 0.75 - t*t, 0.5*(0.5 + t)*(0.5 + t));
+  let first = vec2i(i) - 1;
+  var sum = 0.;
+  for (var y = 0; y < 3; y++) {
+    for (var x = 0; x < 3; x++) {
+      sum += w[x].x*w[y].y*textureLoad(height_t, (first + vec2i(x, y)) & vec2i(1023), k, 0).r;
+    }
+  }
+  return sum;
+}
+fn height(p: vec2f) -> f32 {
+  var sum = 0.;
+  var left = 1.;
+  for (var k = 2; k >= 1; k--) {
+    let w = within(p, k)*left;
+    if w > 0. {
+      sum += w*height_on(p, k);
+      left -= w;
+    }
+  }
+  if left > 0. { sum += left*height_on(p, 0); }
+  return sum;
 }
 
 // How much of the lamp is to be seen from `high` above the ground. `wide`: the angle it takes

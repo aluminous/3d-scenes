@@ -3,10 +3,11 @@
 struct Out {
   @builtin(position) at: vec4f,
   @location(0) p: vec3f,
-  @location(1) side: vec2f, // across the ribbon, -1 to 1; how far along
-  @location(2) @interpolate(flat) own: vec4f, // how thick; how wide a piece of crest it stands for; a number of its own; cell
-  @location(3) high: f32,
-  @location(4) half_: f32,
+  @location(1) side: vec2f, // across the ribbon, -1 to 1; how much is left of it on its way
+  @location(2) @interpolate(flat) much: f32,
+  @location(3) high: f32, // above the ground
+  @location(4) up: f32, // above the middle of the ribbon
+  @location(5) dense: vec2f, // how much of it lies behind each other; how thick it is, from its middle up
 }
 const PARTS = 7;
 @vertex fn vs(
@@ -14,54 +15,70 @@ const PARTS = 7;
 ) -> Out {
   let t = f32(i >> 1u)/f32(PARTS);
   let e = f32(i & 1u)*2. - 1.;
+  // the land goes round: the piece nearest to us
+  let round_ = 1./f.levels[0].z;
+  let crest = vec3f(start.xy - round((start.xy - f.eye.xy)/round_)*round_, start.z);
+  // far away fewer pieces, each for more of the crest (`crests.rs` leaves out the same ones)
+  let piece = max(0.004*distance(crest.xy, f.eye.xy), 0.6);
+  let share = start.w/piece;
+  let there = 1. - smoothstep(0.75*share, share, own.z);
   let long = own.y*(0.35 + 0.65*f.wind.z);
   let s = t*t*long;
-  let w = vec3f(f.wind.xy, 0.);
   // off the crest nearly level, then slowly down and apart
   let rise = 0.02 + 0.055*s - 0.0022*s*s;
-  let p = vec3f(start.xy + f.wind.xy*s, start.z + rise);
-  let to = p - f.eye.xyz;
-  var over_ = cross(w, to);
-  over_ = normalize(over_ + 1e-4*vec3f(0., 0., 1.));
-  // seen from the side it is a thin sheet, from above it is as wide as its piece of the crest
-  let half_ = mix(0.8*start.w + 0.06*s, 0.12 + 0.085*s, abs(over_.z));
-  let q = p + over_*e*half_;
-  let k = t*t*3.;
+  let p = crest + vec3f(f.wind.xy*(s - 0.4), rise);
+  // across the wind it is a flat ellipse, so wide that it runs into the next one. We see it from one end to the other
+  let wide = max(start.w, 1.14*piece);
+  let across = vec3f(-f.wind.y, f.wind.x, 0.);
+  let is = vec2f(1.26*wide + 0.06*s, 0.12 + 0.085*s);
+  // not thinner than what can be drawn without gaps, but then fainter
+  let half_ = vec2f(is.x, max(is.y, 2.5*f.eye.w*distance(p, f.eye.xyz)));
+  // all of it is turned the same way, or it would fold where it passes the eye
+  let off = crest + vec3f(0., 0., 0.25) - f.eye.xyz;
+  let n = normalize(cross(vec3f(f.wind.xy, 0.), off) + vec3f(0., 0., 1e-4));
+  let way = vec2f(dot(n, across), n.z);
+  let seen = length(half_*way);
+  let end = half_*half_*way/seen*e;
+  let q = p + across*end.x + vec3f(0., 0., end.y);
+  let k = 3.*s/own.y;
   let ground = select(select(mix(over.z, over.w, k - 2.), mix(over.y, over.z, k - 1.), k < 2.), mix(over.x, over.y, k), k < 1.);
   var o: Out;
-  o.at = f.clip*vec4f(q, 1.);
+  o.at = f.clip*vec4f(q - f.eye.xyz, 1.);
+  if there <= 0. { o.at = vec4f(0., 0., -1., 1.); }
   o.p = q;
-  o.side = vec2f(e, t*t);
-  o.own = vec4f(own.x, start.w, own.z, own.w);
-  o.high = max(ground + rise + over_.z*e*half_, 0.05);
-  o.half_ = half_;
+  o.side = vec2f(e, pow(1. - t*t, 1.6)*smoothstep(0., 1.4, s));
+  // and none that the eye looks out of
+  let out_ = smoothstep(0.7, 2., length(vec2f(dot(off, across)/is.x, off.z/0.6)));
+  o.much = own.x*there*length(is*way)/seen*out_;
+  o.up = end.y;
+  o.high = max(ground + rise + end.y, 0.05);
+  o.dense = vec2f(0.55*wide/(seen + 0.3*wide), half_.y);
   return o;
 }
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let way = v.p - f.eye.xyz;
   let far = length(way);
   let d = way/far;
-  let behind = textureLoad(scene_t, vec2i(v.at.xy*2.), 0).a;
-  let gap = select(1., sat((1./max(behind, 1e-6) - far)/(0.6*v.half_) + 0.5), behind > 0.);
+  let behind = textureLoad(scene_t, min(vec2i(v.at.xy*2.), vec2i(textureDimensions(scene_t)) - 1), 0).a;
+  // right before the eye one would see that it is flat
+  let gap = select(1., sat((1./max(behind, 1e-6) - far)/(0.6*v.dense.y) + 0.5), behind > 0.)*smoothstep(1.5, 9., far);
   if gap <= 0. { discard; }
   let along = dot(v.p.xy, f.wind.xy);
   let side = dot(v.p.xy, vec2f(-f.wind.y, f.wind.x));
   let t = f.wind.w;
   // gusts, then streaks, then wisps
   let gust = noise(vec2f((along - 9.*t)/210., side/90.)).g;
-  let up = v.side.x*v.half_;
-  let a = noise(vec2f((along - 9.5*t)/61., (side + up*1.5)/5.3)).r;
-  let b = noise(vec2f((along - 8.*t)/23., (side*0.7 - up*2.)/2.9 + 0.3)).g;
-  let c = noise(vec2f((along - 7.*t)/12., (up*1.7 + side*0.5)/1.3)).r;
+  let a = noise(vec2f((along - 9.5*t)/61., (side + v.up*1.5)/5.3)).r;
+  let b = noise(vec2f((along - 8.*t)/23., (side*0.7 - v.up*2.)/2.9 + 0.3)).g;
+  let c = noise(vec2f((along - 7.*t)/12., (v.up*1.7 + side*0.5)/1.3)).r;
   let windy = f.wind.z;
   var much = smoothstep(0.75 - 0.55*windy, 1.15 - 0.45*windy, 0.55*gust + 0.45*a + 0.25*b);
   much *= 0.25 + 1.5*smoothstep(0.25, 0.8, 0.5*b + 0.6*c);
   let across = exp(-3.2*v.side.x*v.side.x) - 0.04;
-  let along_fade = pow(sat(1. - v.side.y), 1.6)*smoothstep(0., 0.02, v.side.y + 0.012);
   // a ribbon that comes toward us is long to look through
   let axis = abs(dot(d, vec3f(f.wind.xy, 0.)));
   let through = min(1./sqrt(max(1. - axis*axis, 0.02)), 4.);
-  let thick = v.own.x*much*max(across, 0.)*along_fade*through*(0.25 + 0.4/(v.half_ + 0.3))*windy*0.36*f.touch.z;
+  let thick = v.much*much*max(across, 0.)*v.side.y*through*v.dense.x*windy*0.36*f.touch.z;
   let alpha = (1. - exp(-thick))*gap;
   if alpha < 0.002 { discard; }
   let s = spot(v.p.xy, vec2f(0.), vec2f(0.));

@@ -1,9 +1,11 @@
 //! The scene: loads the land of a place, and draws a frame.
 
+use crate::crests::{self, Crests};
 use crate::gpu::*;
+use crate::ground::{self, Ground, View};
 use crate::land::{self, Land, Sweep, N};
+use crate::lens::{fit, mix, Lens, Stand, V3};
 use crate::marks::{self, Marks};
-use crate::mesh::{self, Patch, PER_PATCH};
 use crate::places::{Place, Which, PLACES};
 use crate::shadows::Shadows;
 use crate::sky::{self, Lamps, Sky};
@@ -23,18 +25,20 @@ pub struct Now {
     pub dust: f32,
     /// 0 true color to 1 the look of the photos.
     pub photo: f32,
-    /// How far we have gone to the side, and are turned, -1 to 1.
+    /// How far we have gone to the side from the viewpoint of the place, and are turned, -1 to 1.
     pub aside: f32,
-    /// How far the view leans to the right and up, in degrees.
+    /// How far the view leans to the right and up there, in degrees.
     pub lean: [f32; 2],
-    /// Where a finger is, from 0 to 1 from the upper left.
+    /// Somebody who goes where they like stands here, and this is the height of their eye (`camera.rs`).
+    pub stand: Option<(Stand, f32)>,
+    /// Where a finger draws a furrow, from 0 to 1 from the upper left.
     pub touch: Option<[f32; 2]>,
 }
 
 /// How much work goes into a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Effort {
-    /// How large a patch of ground may be, against how far away it is.
+    /// How large a square of ground may be, against how far away it is.
     pub fine: f32,
     pub samples: u32,
     /// How far `Now::lean` may turn the view to either side, in degrees.
@@ -65,34 +69,8 @@ struct Frame {
     marks: [[f32; 4]; marks::MOST],
 }
 
-type V3 = [f32; 3];
-fn dot(a: V3, b: V3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-fn unit(a: V3) -> V3 {
-    let l = dot(a, a).sqrt().max(1e-9);
-    a.map(|v| v / l)
-}
-fn mix(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
 fn four(a: V3, w: f32) -> [f32; 4] {
     [a[0], a[1], a[2], w]
-}
-
-/// A piece of a crest from which sand blows.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Crest {
-    /// Its middle, and how wide it is.
-    at: [f32; 4],
-    /// How far above the ground its height is on the way of the wind.
-    over: [f32; 4],
-    /// How thick, how far, a number of its own, the cell.
-    own: [f32; 4],
 }
 
 /// What belongs to the place we are at.
@@ -100,16 +78,16 @@ struct Here {
     place: usize,
     as_it_is: Place,
     land: Land,
-    points: Buffer,
-    slopes: Buffer,
-    corners: Buffer,
-    count: u32,
-    patches: Vec<Patch>,
-    crests: Buffer,
-    crest_count: u32,
+    ground: Ground,
+    /// Where one may look from on the way from the first page of a home screen to the last.
+    eyes: Vec<V3>,
+    crests: Crests,
+    crest_pieces: Buffer,
     group: BindGroup,
     shade: Texture,
     shadows: Shadows,
+    /// Which levels of `shade` have rows where the land has columns.
+    turned: [bool; 3],
     marks: Marks,
 }
 
@@ -129,8 +107,6 @@ struct Screen {
 }
 
 pub struct Scene {
-    /// Whether the finger was on sand near enough to be marked, in the last frame.
-    pub struck: bool,
     pub gpu: Gpu,
     effort: Effort,
     sky: Sky,
@@ -143,6 +119,11 @@ pub struct Scene {
     ripples: TextureView,
     noise: TextureView,
     ground: RenderPipeline,
+    /// The triangles of a square of ground, how many corners they have, and where the squares lie.
+    corners: Buffer,
+    corner_count: u32,
+    squares: Buffer,
+    chosen: Vec<[f32; 4]>,
     behind: RenderPipeline,
     smoke: RenderPipeline,
     hops: RenderPipeline,
@@ -153,7 +134,16 @@ pub struct Scene {
     /// Seconds that the wind has blown, going round after some hours.
     clock: f32,
     crept: f32,
+    /// How far away things are sharp when one lies on the sand.
+    focus: Option<f32>,
+    /// The eye in the last frame.
+    eye: V3,
 }
+
+/// At most so many squares of ground are in a picture.
+const SQUARES: usize = 2048;
+/// So many grains hop.
+const HOPS: u32 = 2400;
 
 /// After so many seconds the pictures of noise fit again.
 const ROUND: f32 = 8192.;
@@ -261,77 +251,20 @@ pub(crate) fn load(which: Which) -> Land {
     Land { levels: files.iter().map(|f| land::read(f)).collect(), wind: [to.cos(), to.sin()] }
 }
 
-/// Finds the crests behind which the air stands still.
-fn crests(land: &Land, still: &[Sweep], anchor: [f32; 2], eye: V3, seen: impl Fn(f32, f32) -> bool) -> Vec<Crest> {
-    let mut all = vec![];
-    let w = land.wind;
-    for (k, level) in land.levels.iter().enumerate() {
-        for i in 0..N * N {
-            let s = &still[k];
-            if s.over[i] > 0. {
-                continue;
-            }
-            let (x, y) = (i % N, i / N);
-            // the next point downwind: does it lie in still air?
-            let (a, b) = (x as f32 + w[0] * 1.5, y as f32 + w[1] * 1.5);
-            let j = (b.round() as usize % N) * N + a.round() as usize % N;
-            if s.over[j] <= 0. {
-                continue;
-            }
-            let at = [level.corner[0] + x as f32 * level.cell, level.corner[1] + y as f32 * level.cell];
-            // finer squares have their own
-            if land.levels[k + 1..].iter().any(|l| l.weight(at[0], at[1]) > 0.5)
-                || k > 0 && level.weight(at[0], at[1]) <= 0.5
-            {
-                continue;
-            }
-            let mut p = [at[0] - anchor[0], at[1] - anchor[1]];
-            if k == 0 {
-                p = p.map(|v| v - (v / level.side()).round() * level.side());
-            }
-            let far = (p[0] - eye[0]).hypot(p[1] - eye[1]);
-            if far > 2200. || far > 60. && !seen((p[1] - eye[1]).atan2(p[0] - eye[0]), 0.06) {
-                continue;
-            }
-            // far away and in fine squares not every point is needed
-            let own = ((i as u32).wrapping_mul(0x9e37_79b9) >> 8 & 0xffff) as f32 / 65535.;
-            let wanted = (far * 0.004).max(0.6);
-            let share = (level.cell / wanted).min(1.);
-            if own > share {
-                continue;
-            }
-            let own = own / share;
-            let high = land.height(at[0], at[1]);
-            // how long the slope is behind it: small steps do not smoke
-            let below = |s: f32| high - land.height(at[0] + w[0] * s, at[1] + w[1] * s);
-            let drop = below(12.).max(below(30.) * 0.8);
-            let strong = ((drop - 1.) / 6.).clamp(0., 1.);
-            if strong <= 0. {
-                continue;
-            }
-            let long = 9. + 30. * strong * (0.6 + 0.8 * own);
-            let over = [0., 1., 2., 3.].map(|t: f32| below(long * t / 3.));
-            all.push(Crest {
-                at: [p[0], p[1], high, level.cell.max(wanted)],
-                over,
-                own: [strong, long, own, level.cell],
-            });
-        }
-    }
-    all
-}
-
 impl Scene {
     pub fn new(gpu: Gpu, format: TextureFormat, effort: Effort, size: [u32; 2], place: usize) -> Self {
         let sky = Sky::new(&gpu);
         let frame = gpu.buffer("frame", BufferUsages::UNIFORM, std::mem::size_of::<Frame>());
-        use Kind::{Layers, Texture, Uniform};
+        use Kind::{Exact, Layers, Texture, Uniform};
         let both = ShaderStages::VERTEX_FRAGMENT;
         let sampler = Kind::Sampler;
         let layout = gpu.layout(
             "all",
             both,
-            &[Uniform, Uniform, sampler, sampler, Layers, Texture, Layers, Layers, Layers, Layers, Texture, Texture],
+            &[
+                Uniform, Uniform, sampler, sampler, Layers, Texture, Layers, Layers, Layers, Layers, Texture, Texture,
+                Exact,
+            ],
         );
         let one = gpu.layout("one", ShaderStages::FRAGMENT, &[Texture]);
         let two = gpu.layout("two", ShaderStages::FRAGMENT, &[Texture; 2]);
@@ -373,18 +306,11 @@ impl Scene {
         let samples = effort.samples;
         let ground = gpu.pipeline(&Look {
             label: "ground",
-            buffers: &[
-                VertexBufferLayout {
-                    array_stride: 16,
-                    step_mode: VertexStepMode::Vertex,
-                    attributes: &vertex_attr_array![0 => Float32x4],
-                },
-                VertexBufferLayout {
-                    array_stride: 4,
-                    step_mode: VertexStepMode::Vertex,
-                    attributes: &vertex_attr_array![1 => Snorm16x2],
-                },
-            ],
+            buffers: &[VertexBufferLayout {
+                array_stride: 16,
+                step_mode: VertexStepMode::Instance,
+                attributes: &vertex_attr_array![0 => Float32x4],
+            }],
             depth: Some((CompareFunction::Greater, true)),
             samples,
             ..plain
@@ -430,12 +356,14 @@ impl Scene {
         let last =
             gpu.pipeline(&Look { label: "last", module: &last, layouts: &[&layout, &three], target: format, ..plain });
         let (ripples, noise) = (ripples(&gpu), noise(&gpu));
+        let corners = ground::corners();
+        let corner_count = corners.len() as u32;
+        let corners = gpu.filled("corners", BufferUsages::INDEX, &corners);
+        let squares = gpu.buffer("squares", BufferUsages::VERTEX, SQUARES * 16);
         let place = place.min(PLACES.len() - 1);
-        let here =
-            Self::go(&gpu, &layout, &sky, &frame, &samplers, &ripples, &noise, effort, place, PLACES[place], None);
+        let here = Self::go(&gpu, &layout, &sky, &frame, &samplers, &ripples, &noise, place, PLACES[place], None);
         let screen = Self::screen(&gpu, [&one, &two, &three], effort, size);
         Self {
-            struck: false,
             gpu,
             effort,
             sky,
@@ -448,6 +376,10 @@ impl Scene {
             ripples,
             noise,
             ground,
+            corners,
+            corner_count,
+            squares,
+            chosen: vec![],
             behind,
             smoke,
             hops,
@@ -457,6 +389,8 @@ impl Scene {
             screen,
             clock: 700.,
             crept: 0.,
+            focus: None,
+            eye: [0.; 3],
         }
     }
 
@@ -496,14 +430,26 @@ impl Scene {
     pub fn set_fine(&mut self, fine: f32) {
         if fine != self.effort.fine {
             self.effort.fine = fine;
-            let place = self.here.place;
-            let as_it_is = self.here.as_it_is;
-            self.enter(place, as_it_is);
+            self.here.ground.move_on();
         }
+    }
+
+    pub fn land(&self) -> &Land {
+        &self.here.land
     }
 
     pub fn place(&self) -> usize {
         self.here.place
+    }
+
+    /// How many squares of ground were drawn last.
+    pub fn squares(&self) -> usize {
+        self.chosen.len()
+    }
+
+    /// Where the middle of everything lies on the land: the viewpoint of the place.
+    pub fn at(&self) -> [f32; 2] {
+        self.here.as_it_is.at
     }
 
     pub fn visit(&mut self, place: usize) {
@@ -529,11 +475,11 @@ impl Scene {
             &self.samplers,
             &self.ripples,
             &self.noise,
-            self.effort,
             place,
             as_it_is,
             Some(old),
         );
+        self.focus = None;
     }
 
     /// Makes everything that belongs to a place.
@@ -546,7 +492,6 @@ impl Scene {
         samplers: &[Sampler; 2],
         ripples: &TextureView,
         noise: &TextureView,
-        effort: Effort,
         place: usize,
         p: Place,
         old: Option<(Which, Land)>,
@@ -557,12 +502,14 @@ impl Scene {
         };
         let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
         let n = N as u32;
+        let heights = gpu.texture("heights", [n, n, 3], TextureFormat::R32Float, usage, 1, 1);
         let slopes = gpu.texture("slopes", [n, n, 3], TextureFormat::Rg16Float, usage, 9, 1);
         let marks = gpu.texture("marks", [n / 2, n / 2, 3], TextureFormat::Rg8Unorm, usage, 1, 1);
         let shade = gpu.texture("shade", [n, n, 3], TextureFormat::Rg16Float, usage, 1, 1);
         let still_t = gpu.texture("still air", [n / 2, n / 2, 3], TextureFormat::Rg16Float, usage, 1, 1);
         let mut still: Vec<Sweep> = vec![];
         for (k, level) in land.levels.iter().enumerate() {
+            gpu.fill(&heights, k as u32, &[bytemuck::cast_slice(&level.heights)]);
             let s: Vec<f32> = level.slopes().iter().flatten().copied().collect();
             let mips: Vec<Vec<u8>> = shrink(s, N, 2).iter().take(9).map(|l| halves(l)).collect();
             gpu.fill(&slopes, k as u32, &mips.iter().map(|l| &l[..]).collect::<Vec<_>>());
@@ -578,8 +525,7 @@ impl Scene {
                 })
                 .collect();
             gpu.fill(&marks, k as u32, &[&marks_]);
-            // the wind leaves the air behind a crest alone, up to a line that falls by 14 degrees
-            let s = land.sweep(k, land.wind, 0.249, still.last());
+            let s = land.sweep(k, land.wind, crests::STILL, still.last()).straight();
             let half_: Vec<f32> = (0..m * m)
                 .flat_map(|i| {
                     let i = i / m * 2 * N + i % m * 2;
@@ -590,21 +536,12 @@ impl Scene {
             still.push(s);
         }
 
-        // what may be seen from here
-        let eye = [0., 0., land.height(p.at[0], p.at[1]) + p.up];
-        let above = [0., 0., p.up];
-        let (to, wide) = (p.to.to_radians(), (p.view * 0.5 + p.page[1] + effort.turn + 6.).to_radians());
-        let seen_ = |turn: f32, radius: f32| {
-            let off = (turn - to).rem_euclid(std::f32::consts::TAU);
-            off.min(std::f32::consts::TAU - off) < wide + radius
-        };
         // one may stand anywhere on the way from the first page to the last
-        let eyes = [-1., -0.5, 0., 0.5, 1.].map(|s: f32| {
-            let (x, y) = (s * p.page[0] * to.sin(), -s * p.page[0] * to.cos());
-            [x, y, eye[2].max(land.height(p.at[0] + x, p.at[1] + y) + p.up * 0.7)]
-        });
-        let mesh = mesh::build(&land, p.at, above, effort.fine, p.smallest, seen_, &eyes);
-        let crests = crests(&land, &still, p.at, eye, seen_);
+        let (s, c) = p.to.to_radians().sin_cos();
+        let first = land.height(p.at[0], p.at[1]) + p.up;
+        let eyes =
+            [-1., -0.5, 0., 0.5, 1.].map(|k: f32| Self::eye(&land, &p, [s * p.page[0] * k, -c * p.page[0] * k], first));
+        let crests = Crests::new(&land, &still, p.at);
         let group = gpu.bind(
             "all",
             layout,
@@ -621,24 +558,29 @@ impl Scene {
                 seen(&layers(&still_t)),
                 seen(ripples),
                 seen(noise),
+                seen(&layers(&heights)),
             ],
         );
         Here {
             place,
             as_it_is: p,
-            points: gpu.filled("ground", BufferUsages::VERTEX, &mesh.points),
-            slopes: gpu.filled("how steep it is", BufferUsages::VERTEX, &mesh.slopes),
-            corners: gpu.filled("corners", BufferUsages::INDEX, &mesh.corners),
-            count: mesh.corners.len() as u32,
-            patches: mesh.patches,
-            crest_count: crests.len() as u32,
-            crests: gpu.filled("crests", BufferUsages::VERTEX, &crests),
+            ground: Ground::new(&land, p.at),
+            eyes: eyes.into(),
+            crest_pieces: gpu.filled("crests", BufferUsages::VERTEX, &crests.all),
+            crests,
             group,
             shade,
             shadows: Shadows::default(),
+            turned: [false; 3],
             marks: Marks::default(),
             land,
         }
+    }
+
+    /// The eye of somebody who has gone aside from the viewpoint, where it is `first` high: as high, but not in the sand.
+    fn eye(land: &Land, p: &Place, aside: [f32; 2], first: f32) -> V3 {
+        let ground = land.height(p.at[0] + aside[0], p.at[1] + aside[1]);
+        [aside[0], aside[1], first.max(ground + p.up * 0.7)]
     }
 
     pub fn frame(&mut self, target: &TextureView, now: &Now) {
@@ -656,46 +598,44 @@ impl Scene {
         let moonlit = lamps.moonlight > 0.5 || lamps.sun[2] < -0.02;
         let lamp = if moonlit { lamps.moon } else { lamps.sun };
         let (gpu, here) = (&self.gpu, &mut self.here);
-        here.shadows.step(&here.land, lamp, |k, s| gpu.fill(&here.shade, k as u32, &[&halves(&s.both())]));
+        here.shadows.step(&here.land, lamp, |k, s| {
+            gpu.fill(&here.shade, k as u32, &[bytemuck::cast_slice(&pairs(&s.over, &s.far))]);
+            here.turned[k] = s.turned;
+        });
 
         // where we look
-        let [w, h] = self.screen.size.map(|n| n as f32);
-        let to = (p.to - now.aside * p.page[1] - now.lean[0]).to_radians();
-        let pitch = (p.pitch + now.lean[1]).to_radians();
-        let ahead = sky::direction(to, pitch);
-        let right = unit(cross(ahead, [0., 0., 1.]));
-        let above = cross(right, ahead);
-        let half = (p.view.to_radians() / 2.).tan();
-        let (tx, ty) = (half * w / w.max(h), half * h / w.max(h));
-        let side = [right[0] * now.aside * p.page[0], right[1] * now.aside * p.page[0]];
+        let size = self.screen.size.map(|n| n as f32);
         let ground = |x: f32, y: f32| self.here.land.height(p.at[0] + x, p.at[1] + y);
-        let eye = [side[0], side[1], (ground(0., 0.) + p.up).max(ground(side[0], side[1]) + p.up * 0.7)];
-        let near = (p.up * 0.1).clamp(0.004, 0.5);
+        let (lens, up_) = match now.stand {
+            Some((s, height)) => (Lens::new([s.at[0], s.at[1], height], s.to, s.pitch, p.view, size), s.up),
+            None => {
+                let to = p.to.to_radians();
+                let gone = [to.sin() * now.aside * p.page[0], -to.cos() * now.aside * p.page[0]];
+                let eye = Self::eye(&self.here.land, &p, gone, ground(0., 0.) + p.up);
+                let to = p.to - now.aside * p.page[1] - now.lean[0];
+                (Lens::new(eye, to, fit(p.pitch, size) + now.lean[1], p.view, size), p.up)
+            }
+        };
+        let Lens { eye, right, above, ahead, half: [tx, ty] } = lens;
+        let near = (up_ * 0.1).clamp(0.004, 0.5);
+        // against the eye: far from the middle of everything the numbers would be too coarse
         let mut clip = [[0.; 4]; 4];
         for i in 0..3 {
             clip[i] = [right[i] / tx, above[i] / ty, 0., ahead[i]];
         }
-        clip[3] = [-dot(right, eye) / tx, -dot(above, eye) / ty, near, -dot(ahead, eye)];
+        clip[3] = [0., 0., near, 0.];
 
-        // from the finger into the picture, until the ground is there
         let strike = |t: [f32; 2]| {
-            let (a, b) = ((t[0] * 2. - 1.) * tx, (1. - t[1] * 2.) * ty);
-            let d = unit(std::array::from_fn(|i| ahead[i] + right[i] * a + above[i] * b));
-            let (mut far, mut before) = (p.up * 0.5, 0.);
-            while far < p.up * 40. + 20. {
-                let q: V3 = std::array::from_fn(|i| eye[i] + d[i] * far);
-                let over = q[2] - ground(q[0], q[1]);
-                if over < 0. {
-                    let far = (before + far) / 2.;
-                    return Some(([eye[0] + d[0] * far, eye[1] + d[1] * far], far));
-                }
-                before = far;
-                far += (over * 0.7).max(far * 0.01);
-            }
-            None
+            let (q, far) = lens.strike(&self.here.land, p.at, lens.ray(t), up_, up_ * 40. + 20.)?;
+            Some(([q[0], q[1]], far))
         };
+        // lying on the sand one sees only a little of it sharply
+        let blur = 0.012 * (1. - ((up_ - 0.08) / 0.32).clamp(0., 1.));
+        let sharp = strike([0.5, 0.6]).map_or(up_ * 20., |s| s.1).max(1e-3);
+        let is = self.focus.unwrap_or(sharp);
+        let focus = is * (sharp / is).powf(1. - (-now.dt * 6.).exp());
+        self.focus = Some(focus);
         let point = now.touch.and_then(strike);
-        self.struck = point.is_some();
         let steep = |q: [f32; 2]| {
             (ground(q[0] + 0.3, q[1]) - ground(q[0] - 0.3, q[1]))
                 .hypot(ground(q[0], q[1] + 0.3) - ground(q[0], q[1] - 0.3))
@@ -709,16 +649,34 @@ impl Scene {
             })
         });
         let steep = point.is_some_and(|(q, _)| steep(q) > 0.5);
-        let under = ground(side[0], side[1]);
         let here = &mut self.here;
         if let Some((q, far)) = point {
-            here.marks.touch(q, (far * 0.035).max(p.up * 0.03), steep);
+            here.marks.touch(q, (far * 0.035).max(up_ * 0.03), steep);
         }
         if let Some((q, far)) = slide {
-            here.marks.touch(q, (far * 0.04).max(p.up * 0.05), true);
+            here.marks.touch(q, (far * 0.04).max(up_ * 0.05), true);
         }
         here.marks.step(now.dt, now.wind);
         let drawn = here.marks.draw();
+
+        // which squares of the ground to draw
+        let view = |eye: V3| View { eye, up: up_, planes: lens.planes(), fine: self.effort.fine };
+        if now.stand.is_none() {
+            let (to, wide) = (p.to.to_radians(), (p.view * 0.5 + p.page[1] + self.effort.turn + 6.).to_radians());
+            let seen = |turn: f32, radius: f32| {
+                let off = (turn - to).rem_euclid(std::f32::consts::TAU);
+                off.min(std::f32::consts::TAU - off) < wide + radius
+            };
+            here.ground.look_behind(&here.land, &view(here.eyes[2]), &here.eyes, seen, 12);
+        } else if self.eye == eye {
+            here.ground.look_behind(&here.land, &view(eye), &[eye], |_, _| true, 6);
+        } else {
+            here.ground.move_on();
+        }
+        self.eye = eye;
+        here.ground.choose(&here.land, &view(eye), &mut self.chosen);
+        self.chosen.truncate(SQUARES);
+        self.gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&self.chosen));
 
         let here = &self.here;
         let land = &here.land;
@@ -735,15 +693,15 @@ impl Scene {
             clip,
             right: four(right.map(|v| v * tx), tx),
             up: four(above.map(|v| v * ty), ty),
-            ahead: four(ahead, 0.),
-            eye: four(eye, 2. * half / w.max(h)),
+            ahead: four(ahead, up_),
+            eye: four(eye, 2. * tx / size[0]),
             sun: four(lamps.sun, if lamps.sun[2] > -0.02 { 1. } else { 0. }),
             moon: four(lamps.moon, 1. - day),
             lamp: four(lamp, lamp[2].max(0.004) / lamp[0].hypot(lamp[1]).max(1e-4)),
             wind: [land.wind[0], land.wind[1], now.wind, self.clock],
             levels,
             dims: four(self.sky.dims(dust), sky::DUST),
-            ripples: [p.ripples[0], p.ripples[1], self.crept, self.effort.fine / 32.],
+            ripples: [p.ripples[0], p.ripples[1], self.crept, self.effort.fine / ground::SIDE as f32],
             look: [
                 mix(0.05, 0.14, day) * (1. + 0.6 * high),
                 mix(1., mix(0.80, 1.15, dusk), now.photo),
@@ -751,10 +709,15 @@ impl Scene {
                 (1. - day) * (1. - day),
             ],
             white: four(white, 0.),
-            size: [w, h, now.wind * now.wind * 0.0012, if p.focus[0] > 0. { p.focus[0] } else { 0. }],
-            sand: four(sand, p.focus[1] * h),
+            size: [size[0], size[1], now.wind * now.wind * 0.0012, if blur > 0. { focus } else { 0. }],
+            sand: four(sand, blur * size[1]),
             touch: [drawn.count as f32, drawn.reach, p.smoke, dusk],
-            middle: [drawn.middle[0], drawn.middle[1], under, 0.],
+            middle: [
+                drawn.middle[0],
+                drawn.middle[1],
+                (0..3).map(|k| f32::from(here.turned[k]) * (1 << k) as f32).sum(),
+                0.,
+            ],
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
@@ -765,35 +728,26 @@ impl Scene {
             let mut pass = gpu.draw(&mut encoder, "land", &screen.light, screen.many.as_ref(), Some(&screen.depth));
             pass.set_bind_group(0, &here.group, &[]);
             pass.set_pipeline(&self.ground);
-            pass.set_vertex_buffer(0, here.points.slice(..));
-            pass.set_vertex_buffer(1, here.slopes.slice(..));
-            pass.set_index_buffer(here.corners.slice(..), IndexFormat::Uint32);
-            // the sides of the view, as planes through the eye
-            let planes: Vec<V3> = [(right, tx), (above, ty)]
-                .iter()
-                .flat_map(|(v, t)| [1., -1.].map(|s| unit(std::array::from_fn(|i| ahead[i] * t + v[i] * s))))
-                .collect();
-            for (i, patch) in here.patches.iter().enumerate() {
-                let to = std::array::from_fn(|k| patch.middle[k] - eye[k]);
-                if planes.iter().all(|n| dot(*n, to) > -patch.radius) {
-                    pass.draw_indexed(0..here.count, (i * PER_PATCH) as i32, 0..1);
-                }
-            }
+            pass.set_vertex_buffer(0, self.squares.slice(..));
+            pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);
+            pass.draw_indexed(0..self.corner_count, 0, 0..self.chosen.len() as u32);
             pass.set_pipeline(&self.behind);
             pass.draw(0..3, 0..1);
-            if p.hops && now.wind > 0.05 {
+            if up_ < 1.2 && now.wind > 0.05 {
                 pass.set_pipeline(&self.hops);
-                pass.draw(0..4, 0..700);
+                pass.draw(0..4, 0..HOPS);
             }
         }
         {
             let mut pass = gpu.draw(&mut encoder, "smoke", &screen.smoke, None, None);
-            if now.wind * p.smoke > 0.05 && here.crest_count > 0 {
+            if now.wind * p.smoke > 0.05 {
                 pass.set_bind_group(0, &here.group, &[]);
                 pass.set_bind_group(1, &screen.smoke_group, &[]);
                 pass.set_pipeline(&self.smoke);
-                pass.set_vertex_buffer(0, here.crests.slice(..));
-                pass.draw(0..16, 0..here.crest_count);
+                pass.set_vertex_buffer(0, here.crest_pieces.slice(..));
+                for pieces in here.crests.choose(eye, &lens.planes()) {
+                    pass.draw(0..16, pieces);
+                }
             }
         }
         let steps = (screen.down.iter().zip(&screen.down_groups).map(|s| (s, 0)))

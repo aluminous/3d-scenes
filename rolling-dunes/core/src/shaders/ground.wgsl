@@ -1,19 +1,56 @@
-// The ground: sand from the shape of a dune down to the single grain, rock, and bare flats.
+// The ground: sand from the shape of a dune down to the single grain, and rock.
 struct Out {
   @builtin(position) at: vec4f,
-  @location(0) @interpolate(perspective, centroid) p: vec3f,
+  @location(0) @interpolate(perspective, centroid) way: vec3f, // from the eye to the ground
   @location(1) @interpolate(perspective, centroid) slope: vec2f, // of the ground, roughly
 }
-@vertex fn vs(@location(0) v: vec4f, @location(1) slope: vec2f) -> Out {
-  var p = v.xyz;
-  // close by the ripples are real
-  let g = v.w;
-  let fine = 1. - smoothstep(0.10, 0.20, distance(p, f.eye.xyz)*f.ripples.w/f.ripples.x);
-  if fine > 0. {
-    let s = spot(p.xy, vec2f(g, 0.), vec2f(0., g));
-    p.z += fine*ripple_size(s, p.xy)*0.02*f.ripples.x*ripples(p.xy, vec2f(g, 0.), vec2f(0., g)).z;
+const SIDE = 32u; // cells along the side of a square (`ground.rs`)
+// How steep the ground is, as seen through a sieve with holes this wide
+fn lean(p: vec2f, wide: f32) -> vec2f {
+  var sum = vec2f(0.);
+  var left = 1.;
+  for (var k = 2; k >= 0; k--) {
+    var w = left;
+    if k > 0 { w *= within(p, k); }
+    if w > 0.001 {
+      let level = f.levels[k];
+      let blur = log2(max(wide/level.w, 1.));
+      sum += w*textureSampleLevel(slope_t, round_, (p - level.xy)*level.z + 0.5/1024., k, blur).xy;
+      left -= w;
+    }
   }
-  return Out(f.clip*vec4f(p, 1.), p, slope*8.);
+  return sum;
+}
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) square: vec4f) -> Out {
+  // the grid, and after it the aprons along its four sides
+  const W = SIDE + 1u;
+  let cell = square.z;
+  var g = vec2u(i%W, i/W);
+  var down = 0.;
+  if i >= W*W {
+    let k = i - W*W;
+    let end = ((k/W) & 1u)*SIDE;
+    g = select(vec2u(end, k%W), vec2u(k%W, end), k < 2u*W);
+    down = cell*0.7 + 0.02;
+  }
+  let corner = square.xy - f.eye.xy;
+  var at = corner + vec2f(g)*cell;
+  // before a square gives way to one with larger cells its points move to where those of the larger one are
+  let last = 2.*cell/f.ripples.w;
+  let far = max(length(at), 0.5*f.ahead.w);
+  at -= vec2f(g & vec2u(1u))*cell*sat((far/last - 0.85)/0.15);
+  let p = square.xy + (at - corner);
+  let wide = far*f.ripples.w; // the largest cell at this distance
+  var z = height(p) - f.eye.z;
+  // close by the ripples are real
+  let fine = 1. - smoothstep(0.10, 0.20, length(vec3f(at, z))*f.ripples.w/f.ripples.x);
+  if fine > 0. {
+    let dx = vec2f(wide, 0.);
+    let s = spot(p, dx, dx.yx);
+    z += fine*ripple_size(s, p)*0.02*f.ripples.x*ripples(p, dx, dx.yx).z;
+  }
+  let way = vec3f(at, z - down);
+  return Out(f.clip*vec4f(way, 1.), way, lean(p, wide));
 }
 
 struct Grain { n: vec2f, c: vec3f, gap: f32 }
@@ -95,7 +132,7 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
       let half_ = w*(0.35 + 0.95*sat(u/(w*14.)))*sqrt(max(1. - pow(sat(u/max(long, 0.01)), 10.), 0.));
       let v = (dot(to, side) - wave)/max(half_, 0.01);
       if u < -0.5*w || u > long || abs(v) > 1.6 { continue; }
-      let on = smoothstep(-0.5*w, 0.6*w, u)*smoothstep(long, long - 0.5*w, u)*(1. - smoothstep(24., 40., m.z));
+      let on = smoothstep(-0.5*w, 0.6*w, u)*(1. - smoothstep(long - 0.5*w, long, u))*(1. - smoothstep(24., 40., m.z));
       let runs = exp(-m.z*0.25);
       let rough = noise(vec2f(v*w*0.8, (u - 0.9*w*3.*(1. - runs)*2.)*0.35)/max(w, 0.05)*0.5).rg - 0.5;
       // hollow where it came from, heaped up where it ends
@@ -108,30 +145,28 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
 }
 
 @fragment fn fs(v: Out) -> @location(0) vec4f {
-  let p = v.p.xy;
-  let way = v.p - f.eye.xyz;
-  let far = length(way);
-  let d = way/far;
+  let at = v.way + f.eye.xyz;
+  let p = at.xy;
+  let far = length(v.way);
+  let d = v.way/far;
   let px = far*f.eye.w; // what a pixel covers, across
   // the piece of ground under this pixel, worked out: what the graphics card says is wrong along the edges of patches
-  let lean = normalize(vec3f(-v.slope, 1.));
-  let onto = min(dot(lean, d), -0.035);
+  let up = normalize(vec3f(-v.slope, 1.));
+  let onto = min(dot(up, d), -0.035);
   let r_ = f.right.xyz/f.right.w;
   let u_ = f.up.xyz/f.up.w;
-  let dx = px*(r_ - d*dot(lean, r_)/onto).xy;
-  let dy = px*(u_ - d*dot(lean, u_)/onto).xy;
+  let dx = px*(r_ - d*dot(up, r_)/onto).xy;
+  let dy = px*(u_ - d*dot(up, u_)/onto).xy;
   let wide = max(sqrt(length(dx)*length(dy)), px);
   let lamp = f.lamp.xyz;
-  var s = spot(p, dx, dy);
-  let over_floor = v.p.z - f.white.w;
+  let s = spot(p, dx, dy);
 
   // what lies here
   let big = noise(p/310.).rg;
   let mid = noise(p/37.).rg;
   let small = textureSampleGrad(noise_t, round_, p/5.3, dx/5.3, dy/5.3);
   let steep = length(s.slope);
-  let bare = 1. - smoothstep(0.25, 0.6, s.sand + 0.35*(mid.r - 0.5) + 0.5*(small.r - 0.5));
-  let stone = bare*max(smoothstep(4., 9., over_floor), smoothstep(0.25, 0.6, steep));
+  let stone = 1. - smoothstep(0.25, 0.6, s.sand + 0.35*(mid.r - 0.5) + 0.5*(small.r - 0.5));
 
   // ripples
   var slope = s.slope;
@@ -173,15 +208,11 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
     color *= 1. + face*0.10*t.y;
   }
 
-  // stone and flats
-  if bare > 0. {
-    let flat_c = mix(vec3f(0.155, 0.112, 0.084), vec3f(0.25, 0.185, 0.14), sat(mid.r*0.7 + small.g*0.5));
-    let pebbles = textureSampleGrad(noise_t, round_, p*0.9, dx*0.9, dy*0.9);
-    let bed = v.p.z*0.42 + 1.6*noise(p/90.).r + 0.5*small.r;
+  if stone > 0. {
+    let bed = at.z*0.42 + 1.6*noise(p/90.).r + 0.5*small.r;
     let band = textureSampleLevel(noise_t, round_, vec2f(bed*0.11, 0.3), log2(max(wide*0.42*0.11*256., 1.))).r;
     let rock_c = mix(vec3f(0.055, 0.042, 0.038), vec3f(0.17, 0.115, 0.085), sat(band*1.5 - 0.3))*(0.7 + 0.6*small.g);
-    let base = mix(flat_c*(0.86 + 0.28*pebbles.a), rock_c, stone);
-    color = mix(color, base, bare);
+    color = mix(color, rock_c, stone);
     // lumps of two sizes; the texture says how much of them a pixel still shows
     let q = p/29. + 0.3;
     let large = textureSampleGrad(noise_t, round_, q, dx/29., dy/29.).g;
@@ -190,8 +221,8 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
       small.r - textureSampleGrad(noise_t, round_, p/5.3 + o.yx, dx/5.3, dy/5.3).r)*9.;
     let cliffs = vec2f(large - textureSampleGrad(noise_t, round_, q + o, dx/29., dy/29.).g,
       large - textureSampleGrad(noise_t, round_, q + o.yx, dx/29., dy/29.).g)*11.;
-    slope += bare*(stone*(1.6*lumps + 2.*cliffs) + 0.05*lumps);
-    rough = mix(rough, 0.12, bare);
+    slope += stone*(1.65*lumps + 2.*cliffs);
+    rough = mix(rough, 0.12, stone);
   }
 
   let mark = marks(p, s.slope, wide);
@@ -231,11 +262,11 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   let through = pow(sat(-to_lamp), 3.)*(1. - v_n)*(1. - v_n);
   c += (color*0.10 + clear*0.10)*through*l.sun.rgb*sun*0.6;
   // the shine of the faces of many grains
-  let hv = normalize(lamp - d);
+  let hv = normalize(lamp - 0.999*d);
   let a2 = clamp(0.30 + rough*2., 0.09, 0.9);
   let nh = max(dot(n, hv), 0.);
   let q = nh*nh*(a2 - 1.) + 1.;
-  let fres = 0.04 + 0.96*pow(1. - max(dot(hv, lamp), 0.), 5.);
+  let fres = 0.04 + 0.96*pow(1. - sat(dot(hv, lamp)), 5.);
   c += l.sun.rgb*shadow*fres*a2/(PI*q*q)*0.25*sat(m*3.)*(1. - stone*0.5);
   // the glow round the sun, softer
   let half_lit = 1. - smoothstep(-0.30, 0.30, s.shade.x/max(s.shade.y, 0.5*s.cell));
@@ -248,7 +279,7 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   c += color*(dome*s.open*(1. - 0.6*gap) + bounce*(1. - 0.4*gap));
 
   // now and then a face throws the sun right at us
-  if wide < 0.012 && bare < 0.5 {
+  if wide < 0.012 && stone < 0.5 {
     let e = exp2(ceil(log2(wide*1.3 + 1e-6)));
     let cell = vec2i(floor(p/e));
     let many = min(e/0.0005, 9.);
@@ -283,7 +314,7 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
     c = mix(c, flying, thick*0.75);
   }
 
-  let left = left_after(v.p, far);
+  let left = left_after(at, far);
   c = c*left + air_color(d)*(1. - left);
   return vec4f(max(c, vec3f(0.)), 1./far);
 }

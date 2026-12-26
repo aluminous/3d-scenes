@@ -1,5 +1,6 @@
-//! Makes the three calls of the wallpaper app with odd sizes, hours and settings, one after another, as a phone might.
-//! Ends with an error if the graphics driver complains or anything panics.
+//! Makes the three calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
+//! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
+//! panics. `check odd` and `check days` do half of it each.
 
 use rolling_dunes::wallpaper::{Input, Wallpaper};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -8,7 +9,68 @@ use wgpu::*;
 
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
+fn picture(device: &Device, size: (u32, u32)) -> Texture {
+    device.create_texture(&TextureDescriptor {
+        label: None,
+        size: Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: FORMAT,
+        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+/// How bright a picture is, from 0 to 255, and how many of its pixels are black. It has to be 64 pixels wide.
+fn look(device: &Device, queue: &Queue, t: &Texture) -> (f32, usize) {
+    let buffer = device.create_buffer(&BufferDescriptor {
+        label: None,
+        size: u64::from(t.height()) * 256,
+        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let layout = TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: None };
+    encoder.copy_texture_to_buffer(t.as_image_copy(), TexelCopyBufferInfo { buffer: &buffer, layout }, t.size());
+    queue.submit([encoder.finish()]);
+    buffer.map_async(MapMode::Read, .., |r| r.expect("cannot read the picture"));
+    device.poll(PollType::wait_indefinitely()).expect("the device is gone");
+    let pixels = buffer.get_mapped_range(..).expect("cannot read the picture").to_vec();
+    let bright = |p: &[u8]| p[..3].iter().map(|v| f32::from(*v)).sum::<f32>() / 3.;
+    let black = pixels.chunks(4).filter(|p| bright(p) == 0.).count();
+    (pixels.chunks(4).map(bright).sum::<f32>() / (pixels.len() / 4) as f32, black)
+}
+
+/// Days and nights: in steps small and large, and with jumps before the shadows of the last one are done.
+fn days(device: &Device, queue: &Queue, w: &mut Wallpaper, plain: Input) {
+    let size = w.resize(64, 138, 1., 2);
+    let t = picture(device, size);
+    let view = t.create_view(&Default::default());
+    let mut darkest = (f32::MAX, 0, 0.);
+    for place in 0..8 {
+        let evening = (0..20).map(|i| 17.8 + i as f32 * 0.03);
+        let day = (0..24).map(|i| 17. + i as f32 * 1.03);
+        let jumps = [23.95, 12., 0., 6.1, 17.9, 23.9, 18.2, 3.].into_iter().flat_map(|h| [h; 2]);
+        for hour in evening.chain(day).chain(jumps) {
+            let settings = [place as f32, 1., 0.25, 0.];
+            w.frame(&view, &Input { hour: hour % 24., settings: &settings, ..plain });
+            let (bright, black) = look(device, queue, &t);
+            assert!(bright > 15. && black == 0, "place {place} at {hour} h: {bright} bright, {black} black pixels");
+            if bright < darkest.0 {
+                darkest = (bright, place, hour % 24.);
+            }
+        }
+    }
+    println!(
+        "a day at 8 places: never black. Darkest at place {}, {:.1} h: {:.0} of 255",
+        darkest.1, darkest.2, darkest.0
+    );
+}
+
 fn main() {
+    let half = std::env::args().nth(1);
     let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("no graphics device");
     let limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
@@ -22,15 +84,12 @@ fn main() {
     }));
 
     let nan = f32::NAN;
-    let plain =
-        Input { dt: 1. / 30., hour: 17., settings: &[0., 0.5, 0.25, 0.], page: 0.5, tilt: [0.; 2], touch: None };
+    let plain = Input { dt: 1. / 30., hour: 17., settings: &[0., 0.5, 0.25, 0.], page: 0.5, tilt: [0.; 2] };
     let odd = [
         ("plain", plain),
         ("back again", Input { dt: 0., ..plain }),
         ("another place", Input { settings: &[4., 1., 1., 1.], ..plain }),
-        ("finger", Input { settings: &[5., 0.5, 0.2, 0.], touch: Some([0.5, 0.8]), ..plain }),
-        ("finger off the picture", Input { touch: Some([9., -4.]), ..plain }),
-        ("finger nowhere", Input { touch: Some([nan, nan]), ..plain }),
+        ("sand up close", Input { settings: &[7., 0.5, 0.2, 0.], ..plain }),
         ("another each time", Input { settings: &[8., 0., 0., 0.], dt: 0., ..plain }),
         ("no such place", Input { settings: &[99., 7., -3., 5.], ..plain }),
         ("below zero", Input { settings: &[-3., nan, nan, nan], ..plain }),
@@ -45,21 +104,18 @@ fn main() {
         ("time runs back", Input { dt: -5., ..plain }),
     ];
     let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 7, &odd[8].1);
+    if half.as_deref() != Some("odd") {
+        days(&device, &queue, &mut w, plain);
+        assert_eq!(0, wrong.load(Ordering::Relaxed));
+    }
+    if half.as_deref() == Some("days") {
+        return;
+    }
     let sizes = [(180, 390, 2.6), (1, 1, 1.), (1, 900, 3.), (700, 3, 0.), (333, 217, nan), (0, 0, 2.)];
     for (n, (wide, high, density)) in sizes.into_iter().enumerate() {
         let size = w.resize(wide, high, density, n as u32 % 4);
         assert!(size.0 > 0 && size.1 > 0);
-        let t = device.create_texture(&TextureDescriptor {
-            label: None,
-            size: Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: TextureDimension::D2,
-            format: FORMAT,
-            usage: TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let t = picture(&device, size);
         let view = t.create_view(&Default::default());
         for (name, input) in odd.iter().skip(if n > 1 { 5 } else { 0 }) {
             let before = wrong.load(Ordering::Relaxed);

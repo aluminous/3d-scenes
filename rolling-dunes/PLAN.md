@@ -130,9 +130,13 @@ Composed for a tall screen first: a calm sky in the upper third for clock and ic
 
 Later, if wanted: **From the rocks** (photo 10). Dark sandstone, a blue sky and clouds are a scene's worth of work of their own. Small dark outcrops far off, as in photos 2 and 3, are cheap and are in.
 
+*As built:* there is no bare ground anywhere. Hard ground lies 30 m below the hollows, so barchans have nothing to stand on, and their place is now **Crescent ridges**: rows of ridges whose crests wind and join, seen from 66 m up. Only rocks look out of the sand.
+
 **Hours:** noon is pale and flat, so the clock lingers at a low sun. At night the moon is the same sun, far dimmer, in the same dust, with stars that dust swallows toward the horizon.
 
 **On the wallpaper:** `page` and `tilt` move the view a little, so near sand slides against far dunes. A finger draws a furrow that the wind fills again, and sets off an avalanche on a slip face. Settings: place, wind, dust, look (photo or true color).
+
+*As built:* the furrow does not look convincing and is switched off for now. On the web page fingers move the viewer instead: they turn the view, fly over the sand and come down to it.
 
 ## 6. How a frame is drawn
 
@@ -143,15 +147,15 @@ Within `Limits::downlevel_defaults()`, no optional features.
 | Sky, light from the sky | When sun or dust have moved enough to see | Twelve wavelengths, not three, stored as colors. Affordable because it is rare |
 | Shadows | Same | For every point the height of the horizon toward the sun, in one sweep over the land, by the processor, one square of land a frame. Gives soft edges, and serves ground and plumes alike |
 | Ripples, avalanches | Every few frames, close places only | Compute |
-| Ground | Every frame | A grid that gets finer toward the viewer, four samples a pixel for the crests |
+| Ground | Every frame | Squares of 32 × 32 cells that get finer toward the viewer, chosen anew for every frame, four samples a pixel for the crests |
 | Blown sand | Every frame, at half or quarter resolution | |
 | Film look | Every frame | Exposure, white balance, curve, glow round the sun, grain against banding |
 
-**Land:** the sand sea is 4 km at 4 m a cell and goes round, with squares of 1 km at 1 m and 256 m at 0.25 m where one stands. The pan is 2 km at 2 m with 512 m at 0.5 m. Each finer square is grown on from the wider one.
+**Land:** the sand sea is 4 km at 4 m a cell and goes round, with squares of 1 km at 1 m and 256 m at 0.25 m where one stands. The pan, now a sand sea of ridges, is 2 km at 2 m with 512 m at 0.5 m. Each finer square is grown on from the wider one, which also tells it how the wind comes in.
 
 **Traps already known:**
 
-- Heights may not be stored in 16-bit floats: at 50 m they step by 3 cm. *As built:* they are not in a texture at all but in the corners of the mesh, which is made once for each place. Slopes are in a texture.
+- Heights may not be stored in 16-bit floats: at 50 m they step by 3 cm. *As built:* they are in textures of 32-bit floats, where the vertex shader picks them up. Slopes are in a 16-bit one.
 - Crests are the first thing one sees, and a 1 m grid makes them jagged. The mesh has to follow the brink line, which the simulation knows.
 - Smooth dusty skies show bands in 8 bits, so the last pass needs noise.
 

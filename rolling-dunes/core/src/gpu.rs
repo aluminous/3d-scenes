@@ -21,6 +21,8 @@ pub enum Kind {
     Output,
     Texture,
     Layers,
+    /// Layers of numbers that are read one by one, never blended.
+    Exact,
     Sampler,
     /// Layers that a compute shader writes.
     Canvas,
@@ -40,6 +42,11 @@ impl Kind {
             Kind::Output => buffer(BufferBindingType::Storage { read_only: false }),
             Kind::Texture => texture(D2),
             Kind::Layers => texture(D2Array),
+            Kind::Exact => BindingType::Texture {
+                sample_type: TextureSampleType::Float { filterable: false },
+                view_dimension: D2Array,
+                multisampled: false,
+            },
             Kind::Sampler => BindingType::Sampler(SamplerBindingType::Filtering),
             Kind::Canvas => BindingType::StorageTexture {
                 access: StorageTextureAccess::WriteOnly,
@@ -315,29 +322,39 @@ pub fn seen(view: &TextureView) -> BindingResource<'_> {
     BindingResource::TextureView(view)
 }
 
-/// A number in 16 bits.
-pub fn half(v: f32) -> u16 {
-    let b = v.clamp(-65504., 65504.).to_bits();
-    let sign = (b >> 16 & 0x8000) as u16;
-    let much = b & 0x7fff_ffff;
-    if much < 0x3880_0000 {
-        // too small for a power of its own
-        return sign | (f32::from_bits(much) * 16_777_216.).round() as u16;
-    }
-    sign | ((much - 0x3800_0000 + 0x1000) >> 13) as u16
+/// A number in 16 bits. Without a branch, so that the processor can do several at once.
+fn half(v: f32) -> u32 {
+    let v = v.clamp(-65504., 65504.);
+    // 2^-112 brings the power to where 16 bits have it. What is too small for a power of its own comes out right by itself
+    let much = (v.abs() * f32::from_bits(0x0780_0000)).to_bits();
+    (much + 0x1000) >> 13 | v.to_bits() >> 16 & 0x8000
 }
 
 pub fn halves(v: &[f32]) -> Vec<u8> {
-    v.iter().flat_map(|v| half(*v).to_le_bytes()).collect()
+    v.iter().flat_map(|v| (half(*v) as u16).to_le_bytes()).collect()
+}
+
+/// Two numbers for every point, in 16 bits each.
+pub fn pairs(a: &[f32], b: &[f32]) -> Vec<u32> {
+    a.iter().zip(b).map(|(a, b)| half(*a) | half(*b) << 16).collect()
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn halves_are_right() {
-        for (v, h) in
-            [(0., 0), (1., 0x3c00), (-2., 0xc000), (0.5, 0x3800), (65504., 0x7bff), (6.0e-5, 0x03ef), (0.1, 0x2e66)]
-        {
+        for (v, h) in [
+            (0., 0),
+            (1., 0x3c00),
+            (-2., 0xc000),
+            (-0., 0x8000),
+            (1e9, 0x7bff),
+            (6e-8, 1),
+            (0.5, 0x3800),
+            (65504., 0x7bff),
+            (6.0e-5, 0x03ef),
+            (0.1, 0x2e66),
+        ] {
             assert_eq!(super::half(v), h, "{v}");
         }
     }

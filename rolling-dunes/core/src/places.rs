@@ -7,7 +7,7 @@ pub enum Which {
     Crest,
     Top,
     Star,
-    /// Barchans.
+    /// Crescents in long rows, one behind the other.
     Pan,
 }
 
@@ -29,18 +29,13 @@ pub struct Place {
     pub hour: f32,
     /// Meters from crest to crest of the ripples, and how high they are against 4 % of that.
     pub ripples: [f32; 2],
-    /// Smallest cells of the ground, in meters.
-    pub smallest: f32,
     /// Dust, against what is usual for the height of the sun.
     pub dust: f32,
-    /// How far away things are sharp, or 0 if everything is, and how much the rest is blurred, in parts of the picture.
-    pub focus: [f32; 2],
     /// How far a page of the home screen moves us sideways, in meters, and turns us, in degrees.
     pub page: [f32; 2],
     /// How much sand blows off the crests, against what the wind does elsewhere.
     pub smoke: f32,
-    /// Whether single grains can be seen to hop, and how often sand slides down by itself, in seconds.
-    pub hops: bool,
+    /// How often sand slides down by itself, in seconds.
     pub slides: f32,
 }
 
@@ -55,12 +50,9 @@ const ANY: Place = Place {
     noon: 270.,
     hour: 17.,
     ripples: [0.12, 1.5],
-    smallest: 0.03,
     dust: 1.,
-    focus: [0.; 2],
     page: [2., 5.],
     smoke: 1.,
-    hops: false,
     slides: 0.,
 };
 
@@ -101,16 +93,16 @@ pub static PLACES: [Place; 8] = [
         ..ANY
     },
     Place {
-        name: "Barchans",
+        name: "Crescent ridges",
         land: Which::Pan,
-        at: [1000., 1250.],
-        up: 80.,
-        to: 160.,
-        pitch: -15.,
+        at: [1040., 990.],
+        up: 66.,
+        to: 319.,
+        pitch: -14.,
         view: 46.,
-        noon: 220.,
+        noon: 333.,
         page: [6., 5.],
-        hour: 16.6,
+        hour: 16.9,
         ..ANY
     },
     Place {
@@ -134,7 +126,6 @@ pub static PLACES: [Place; 8] = [
         noon: 190.,
         ripples: [0.13, 1.8],
         page: [0.1, 3.],
-        hops: true,
         hour: 16.7,
         ..ANY
     },
@@ -159,10 +150,7 @@ pub static PLACES: [Place; 8] = [
         pitch: -18.,
         view: 40.,
         noon: 120.,
-        smallest: 0.002,
-        focus: [0.13, 0.012],
         page: [0.01, 2.],
-        hops: true,
         hour: 16.8,
         ..ANY
     },

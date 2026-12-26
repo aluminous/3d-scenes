@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Rolling dunes</title>
-<meta name="claude:search" content="A live 3D desert: rolling sand dunes under a dust-colored sky, from a wide sand sea and a great star dune down to wind ripples and single grains. Visitors go between eight places, look around, draw furrows in the sand that the wind fills again, set off small avalanches, and change the time of day, wind and dust, from noon through a red dusk to a starry night. Realistic real-time WebGPU, written in Rust.">
+<meta name="claude:search" content="A live 3D desert: rolling sand dunes under a dust-colored sky, from a wide sand sea and a great star dune down to wind ripples and single grains. Visitors go between eight places, look around, fly over the sand and come down until single grains show, and change the time of day, wind and dust, from noon through a red dusk to a starry night. Realistic real-time WebGPU, written in Rust.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="modulepreload" href="web.js">
 <link rel="preload" href="web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
@@ -12,8 +12,8 @@
 :root{color-scheme:dark;--sand:#f3d9bd;--shade:#3a211b;--glow:#ff9d4d}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0;overflow:hidden;background:#b98662;color:var(--sand);font:400 16px/1.4 "Reem Kufi","Gill Sans","Trebuchet MS",sans-serif}
-canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair;outline:none}
-canvas.look{cursor:grabbing}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas.held{cursor:grabbing}
 h1{position:fixed;left:24px;top:18px;margin:0;font-size:clamp(28px,3.4vw,42px);font-weight:600;line-height:1.05;color:#fff6ea;pointer-events:none;text-shadow:0 1px 14px #3a211b90,0 0 3px #3a211b60}
 #hint{position:fixed;left:24px;top:calc(24px + clamp(32px,3.8vw,48px));margin:0;color:#fff6ea;text-shadow:0 0 3px #3a211bc0,0 1px 12px #3a211bc0;pointer-events:none;transition:opacity 1.2s;max-width:min(86vw,46ch)}
 button{font:inherit;color:inherit;background:none;border:0;border-radius:6px;min-height:44px;padding:6px 14px;cursor:pointer}
@@ -34,6 +34,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--glow);border:0}
 #load{position:fixed;inset:0;display:grid;place-content:center;gap:16px;background:linear-gradient(#d9b592,#e9b47c 55%,#a9623f 55.2%,#7d432f);color:#fff6ea;text-align:center;transition:opacity 1.4s;padding:24px}
 #load p{margin:0;font-size:20px;max-width:44ch;background:#3a211be6;border-radius:10px;padding:12px 20px}
+#load button{justify-self:center;background:var(--sand);color:var(--shade);padding:6px 24px}
 #load.done{opacity:0;pointer-events:none}
 body.bare h1,body.bare #bar,body.bare #hint{display:none}
 @media(max-width:760px){#bar{flex-direction:column;align-items:stretch;gap:10px}#bar>#right{align-items:stretch}#panel{grid-template-columns:auto minmax(0,1fr) 3.2em}
@@ -43,9 +44,9 @@ body.bare h1,body.bare #bar,body.bare #hint{display:none}
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="Live 3D view of rolling sand dunes"></canvas>
+<canvas id="c" tabindex="0" aria-label="Live 3D view of rolling sand dunes. Arrow keys turn the view, W A S D walk, Q and E go down and up."></canvas>
 <h1>Rolling dunes</h1>
-<p id="hint">Drag across the sand to leave a trail, or drag the sky to look around. On a steep face the sand slides.</p>
+<p id="hint"></p>
 <div id="bar">
   <div class="row" id="views" role="group" aria-label="Places"></div>
   <div id="right">
@@ -60,11 +61,11 @@ body.bare h1,body.bare #bar,body.bare #hint{display:none}
     <div class="row">
       <button id="day" aria-pressed="false">Let the day pass</button>
       <button id="toggle" aria-expanded="true" aria-controls="panel">Controls</button>
-      <button id="hide" title="Press H or double-click to bring the controls back">Hide</button>
+      <button id="hide" title="Tap the picture or press H to bring the controls back">Hide</button>
     </div>
   </div>
 </div>
-<div id="load" role="status"><p id="loadt">Laying out the dunes</p></div>
+<div id="load" role="status"><p id="loadt">Laying out the dunes</p><button id="again" hidden>Start again</button></div>
 <script type="module" src="page.js"></script>
 </body>
 </html>

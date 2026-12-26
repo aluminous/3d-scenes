@@ -1,0 +1,427 @@
+//! Lets somebody look round and move over the land with a finger or two.
+//!
+//! Drags are given in parts of the longer side of the picture, right and down, and points of it from 0 to 1 from the upper left.
+
+use crate::land::Land;
+use crate::lens::{fit, Lens, Stand, V3};
+use crate::places::Place;
+
+/// Not farther than this from the viewpoint of the place, in meters: the numbers of the shaders get coarse.
+const ROAM: f32 = 1500.;
+/// Not higher than this above the ground.
+const HIGH: f32 = 160.;
+const PITCH: (f32, f32) = (-80., 70.);
+
+/// How quickly to follow the fingers, and to go back to the viewpoint: this many times nearer (as a power of e) in a second.
+const PACE: (f32, f32) = (18., 3.);
+
+/// What two fingers hold.
+#[derive(Clone, Copy)]
+struct Hold {
+    point: V3,
+    /// Whether it is ground. Otherwise it is only a point in the air ahead.
+    ground: bool,
+}
+
+pub struct Camera {
+    /// Where the middle of everything lies on the land.
+    middle: [f32; 2],
+    view: f32,
+    size: [f32; 2],
+    /// The viewpoint, for a tall picture.
+    home: Stand,
+    /// Where the fingers want us to be, and where we are, which follows a little behind.
+    want: Stand,
+    is: Stand,
+    /// The height of the ground under us, without the jolts.
+    under: f32,
+    hold: Option<Hold>,
+    held: bool,
+    /// How quickly we follow: slower on the way back to the viewpoint.
+    pace: f32,
+    /// How far it was turned and moved since the last step, and how fast that goes on by itself: degrees and meters a second.
+    turned: [f32; 2],
+    moved: [f32; 2],
+    spin: [f32; 2],
+    drift: [f32; 2],
+}
+
+/// How low the eye may be. The coarser the land is known somewhere, the higher one has to stay to find it beautiful.
+fn lowest(land: &Land, x: f32, y: f32) -> f32 {
+    let (mut left, mut cell) = (1., 0.);
+    for level in land.levels.iter().skip(1).rev() {
+        let w = level.weight(x, y) * left;
+        cell += w * level.cell;
+        left -= w;
+    }
+    ((cell + left * land.levels[0].cell) * 0.2).max(0.05)
+}
+
+/// A drag that is no number, as on a canvas without any width, counts as none. The picture would stay black for ever.
+fn number(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(-10., 10.)
+    } else {
+        0.
+    }
+}
+
+/// How much of the way to go in this time.
+fn share(dt: f32, rate: f32) -> f32 {
+    1. - (-dt * rate).exp()
+}
+
+impl Camera {
+    /// At the viewpoint of a place. `size`: of the picture.
+    pub fn new(p: &Place, land: &Land, size: [f32; 2]) -> Self {
+        let home = Stand { at: [0.; 2], up: p.up, to: p.to, pitch: p.pitch };
+        let stand = Stand { pitch: fit(p.pitch, size), ..home };
+        Self {
+            middle: p.at,
+            view: p.view,
+            size,
+            home,
+            want: stand,
+            is: stand,
+            under: land.height(p.at[0], p.at[1]),
+            hold: None,
+            held: false,
+            pace: PACE.0,
+            turned: [0.; 2],
+            moved: [0.; 2],
+            spin: [0.; 2],
+            drift: [0.; 2],
+        }
+    }
+
+    pub fn resize(&mut self, size: [f32; 2]) {
+        let still_there = self.want == self.viewpoint();
+        self.size = size;
+        if still_there {
+            self.want = self.viewpoint();
+            self.is = self.want;
+        }
+    }
+
+    fn viewpoint(&self) -> Stand {
+        Stand { pitch: fit(self.home.pitch, self.size), ..self.home }
+    }
+
+    /// Goes back to the viewpoint, the short way round.
+    pub fn go_back(&mut self) {
+        let mut to = self.viewpoint();
+        to.to += ((self.is.to - to.to) / 360.).round() * 360.;
+        self.let_go(false);
+        self.want = to;
+        self.pace = PACE.1;
+    }
+
+    fn ground(&self, land: &Land, at: [f32; 2]) -> f32 {
+        land.height(self.middle[0] + at[0], self.middle[1] + at[1])
+    }
+
+    /// What one would see from where the fingers want us to be.
+    fn lens(&self, land: &Land) -> Lens {
+        let w = &self.want;
+        let eye = [w.at[0], w.at[1], self.ground(land, w.at) + w.up];
+        Lens::new(eye, w.to, w.pitch, self.view, self.size)
+    }
+
+    /// Moves there, but not into the ground, nor out of the land or the air. `height`: of the eye.
+    fn put(&mut self, land: &Land, at: [f32; 2], height: f32) {
+        let far = at[0].hypot(at[1]);
+        let at = if far > ROAM { at.map(|v| v * ROAM / far) } else { at };
+        let low = lowest(land, self.middle[0] + at[0], self.middle[1] + at[1]);
+        self.want.at = at;
+        self.want.up = (height - self.ground(land, at)).clamp(low, HIGH);
+    }
+
+    /// The finger goes on: the view turns so that what is under it goes along.
+    pub fn turn(&mut self, x: f32, y: f32) {
+        let (x, y) = (number(x), number(y));
+        let by = [x * self.view / self.want.pitch.to_radians().cos().max(0.4), y * self.view];
+        self.touched();
+        self.spin_by(by);
+        self.turned = [self.turned[0] + by[0], self.turned[1] + by[1]];
+    }
+
+    /// Somebody takes over: from where we are, if we were on the way back.
+    fn touched(&mut self) {
+        self.held = true;
+        if self.pace != PACE.0 {
+            self.pace = PACE.0;
+            self.want = self.is;
+        }
+    }
+
+    fn spin_by(&mut self, by: [f32; 2]) {
+        self.want.to += by[0];
+        self.want.pitch = (self.want.pitch + by[1]).clamp(PITCH.0, PITCH.1);
+    }
+
+    /// Two fingers come down round this point, or the wheel turns there. They hold the ground that is seen there.
+    pub fn grab(&mut self, land: &Land, t: [f32; 2]) {
+        let t = t.map(|v| number(v).clamp(0., 1.));
+        self.touched();
+        let (lens, up) = (self.lens(land), self.want.up);
+        let ray = lens.ray(t);
+        // not too far, or a small move would take us beyond the horizon
+        let reach = 40. * up + 10.;
+        let point = match lens.strike(land, self.middle, ray, up, reach) {
+            Some((point, _)) => Hold { point, ground: true },
+            None => {
+                let level = ray[0].hypot(ray[1]).max(0.05);
+                let far = (10. * up).clamp(1., 300.);
+                let point = [
+                    lens.eye[0] + ray[0] / level * far,
+                    lens.eye[1] + ray[1] / level * far,
+                    lens.eye[2] - (up * 0.5).min(far * 0.1),
+                ];
+                Hold { point, ground: false }
+            }
+        };
+        self.hold = Some(point);
+        self.spin = [0.; 2];
+    }
+
+    /// They go this far together: what they hold goes along.
+    pub fn pull(&mut self, land: &Land, x: f32, y: f32) {
+        let Some(hold) = self.hold else { return };
+        let lens = self.lens(land);
+        let to = [0, 1, 2].map(|i| hold.point[i] - lens.eye[i]);
+        let far = to[0].hypot(to[1]).hypot(to[2]).max(0.01);
+        // the flatter we look at it, the farther the same drag goes, up to a point
+        let steep = if hold.ground { (-to[2] / far).clamp(0.16, 1.) } else { 0.5 };
+        let (x, y) = (number(x) * self.view.to_radians() * far, number(y) * self.view.to_radians() * far / steep);
+        let (s, c) = self.want.to.to_radians().sin_cos();
+        // drags to the right move us to the left, drags down move us ahead
+        let by = [y * c - x * s, y * s + x * c];
+        self.shift(land, by);
+        self.moved = [self.moved[0] + by[0], self.moved[1] + by[1]];
+    }
+
+    /// Moves over the land, as high above it as before.
+    fn shift(&mut self, land: &Land, by: [f32; 2]) {
+        let at = [self.want.at[0] + by[0], self.want.at[1] + by[1]];
+        let up = self.want.up;
+        self.put(land, at, self.ground(land, at) + up);
+    }
+
+    /// They go apart, or the wheel turns: we come this many times closer to what they hold.
+    pub fn close_in(&mut self, land: &Land, by: f32) {
+        let Some(hold) = self.hold else { return };
+        let eye = self.lens(land).eye;
+        let t = if by.is_finite() { 1. - 1. / by.clamp(0.2, 5.) } else { 0. };
+        let [x, y, z] = [0, 1, 2].map(|i| eye[i] + (hold.point[i] - eye[i]) * t);
+        if hold.ground {
+            self.put(land, [x, y], z);
+        } else {
+            self.shift(land, [x - eye[0], y - eye[1]]);
+        }
+    }
+
+    /// Goes on foot, or flies: ahead, to the right and up, each -1 to 1, for so many seconds. The higher, the faster.
+    pub fn walk(&mut self, land: &Land, ahead: f32, right: f32, up: f32, dt: f32) {
+        if self.pace != PACE.0 {
+            self.touched();
+            self.held = false;
+        }
+        let [ahead, right, up, dt] = [ahead, right, up, dt].map(number);
+        let fast = (1.5 + 1.2 * self.want.up).min(80.) * dt;
+        let (s, c) = self.want.to.to_radians().sin_cos();
+        if ahead != 0. || right != 0. {
+            self.shift(land, [(ahead * c + right * s) * fast, (ahead * s - right * c) * fast]);
+        }
+        if up != 0. {
+            let height = self.ground(land, self.want.at) + self.want.up * (up * dt * 1.4).exp();
+            self.put(land, self.want.at, height);
+        }
+    }
+
+    /// The fingers are lifted. `glide`: whether it goes on for a while.
+    pub fn let_go(&mut self, glide: bool) {
+        self.held = false;
+        self.hold = None;
+        if !glide {
+            (self.spin, self.drift) = ([0.; 2], [0.; 2]);
+        }
+    }
+
+    /// Lets time pass. Returns where we are, and the height of the eye.
+    pub fn step(&mut self, land: &Land, dt: f32) -> (Stand, f32) {
+        let dt = number(dt).max(0.);
+        if self.held {
+            if dt > 0. {
+                let learn = share(dt, 18.);
+                for i in 0..2 {
+                    self.spin[i] += (self.turned[i] / dt - self.spin[i]) * learn;
+                    self.drift[i] += (self.moved[i] / dt - self.drift[i]) * learn;
+                }
+            }
+        } else {
+            if self.spin[0].hypot(self.spin[1]) > 0.5 {
+                self.spin_by(self.spin.map(|v| v * dt));
+            }
+            if self.drift[0].hypot(self.drift[1]) > 0.02 * self.want.up {
+                self.shift(land, self.drift.map(|v| v * dt));
+            }
+            let left = 1. - share(dt, 4.);
+            self.spin = self.spin.map(|v| v * left);
+            self.drift = self.drift.map(|v| v * left);
+        }
+        (self.turned, self.moved) = ([0.; 2], [0.; 2]);
+
+        let (w, is) = (self.want, &mut self.is);
+        let by = share(dt, self.pace);
+        is.to += (w.to - is.to) * by;
+        is.pitch += (w.pitch - is.pitch) * by;
+        is.up *= (w.up / is.up).powf(by);
+        for i in 0..2 {
+            is.at[i] += (w.at[i] - is.at[i]) * by;
+        }
+        // comes to rest for good, so that what is worked out for somebody who stays holds
+        let off = (w.at[0] - is.at[0]).hypot(w.at[1] - is.at[1]).max((w.up - is.up).abs()) / w.up;
+        if off < 1e-3 && (w.to - is.to).abs().max((w.pitch - is.pitch).abs()) < 2e-3 {
+            *is = w;
+            self.pace = PACE.0;
+        }
+        let is = self.is;
+        let ground = self.ground(land, is.at);
+        self.under += (ground - self.under) * share(dt, 14.);
+        if (ground - self.under).abs() < is.up * 1e-3 {
+            self.under = ground;
+        }
+        // jolts are smoothed, but not so much that we end up in the sand
+        let under = self.under.clamp(ground - is.up * 0.4, ground + is.up);
+        (is, under + is.up)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::places::PLACES;
+    use crate::scene::load;
+
+    fn camera(place: usize) -> (Camera, Land) {
+        let p = &PLACES[place];
+        let land = load(p.land);
+        (Camera::new(p, &land, [400., 860.]), land)
+    }
+
+    fn settle(c: &mut Camera, land: &Land) -> (Stand, f32) {
+        for _ in 0..600 {
+            c.step(land, 1. / 60.);
+        }
+        c.step(land, 1. / 60.)
+    }
+
+    #[test]
+    fn what_is_under_the_finger_goes_along() {
+        let (mut c, land) = camera(4);
+        let (from, to) = ([0.3, 0.4], [0.6, 0.45]);
+        let ray = c.lens(&land).ray(from);
+        // the longer side is the height
+        c.turn((to[0] - from[0]) * 400. / 860., to[1] - from[1]);
+        c.let_go(false);
+        settle(&mut c, &land);
+        let now = c.lens(&land).ray(to);
+        let off = crate::lens::dot(ray, now).clamp(-1., 1.).acos().to_degrees();
+        assert!(off < 2., "{off} degrees off");
+    }
+
+    #[test]
+    fn two_fingers_hold_the_ground() {
+        let (mut c, land) = camera(4);
+        c.grab(&land, [0.5, 0.8]);
+        let point = c.hold.unwrap().point;
+        for _ in 0..50 {
+            c.pull(&land, 0.001, 0.002);
+        }
+        let lens = c.lens(&land);
+        let ray = lens.ray([0.5 + 0.05 * 860. / 400., 0.9]);
+        let to = crate::lens::unit([0, 1, 2].map(|i| point[i] - lens.eye[i]));
+        let off = crate::lens::dot(ray, to).clamp(-1., 1.).acos().to_degrees();
+        assert!(off < 4., "{off} degrees off");
+        // and spreading them brings us closer to it
+        let far = |c: &Camera| {
+            let e = c.lens(&land).eye;
+            (e[0] - point[0]).hypot(e[1] - point[1]).hypot(e[2] - point[2])
+        };
+        let before = far(&c);
+        for _ in 0..10 {
+            c.close_in(&land, 1.1);
+        }
+        let by = before / far(&c);
+        assert!((by - 1.1f32.powi(10)).abs() < 0.1, "{by} times closer");
+    }
+
+    /// What is no number does not stay.
+    #[test]
+    fn odd_drags_do_no_harm() {
+        let (mut c, land) = camera(4);
+        let odd = [f32::NAN, f32::INFINITY, -f32::INFINITY, 1e30];
+        for v in odd {
+            for kind in 0..5 {
+                c.grab(&land, [0.5, 0.8]);
+                match kind {
+                    0 => c.turn(v, 0.),
+                    1 => c.turn(0., v),
+                    2 => c.pull(&land, v, v),
+                    3 => c.close_in(&land, v),
+                    _ => c.grab(&land, [v, v]),
+                }
+                c.pull(&land, 0.01, 0.01);
+                c.step(&land, 0.016);
+                c.let_go(true);
+                let (s, height) = c.step(&land, 0.016);
+                let all = [s.at[0], s.at[1], s.up, s.to, s.pitch, height];
+                assert!(all.iter().all(|v| v.is_finite()), "{v} as {kind}: {all:?}");
+            }
+        }
+    }
+
+    /// Whatever the fingers do, the eye stays above the sand, and comes to rest when they are gone.
+    #[test]
+    fn nobody_ends_up_in_the_sand() {
+        for place in [0, 3, 4, 7] {
+            let (mut c, land) = camera(place);
+            let mut n = 7u32;
+            let mut r = || {
+                n = n.wrapping_mul(1664525).wrapping_add(1013904223);
+                (n >> 8) as f32 / 16777216.
+            };
+            for i in 0..6000 {
+                let kind = i / 50 % 4;
+                match kind {
+                    0 => c.turn(r() * 0.1 - 0.05, r() * 0.1 - 0.05),
+                    1 | 2 => {
+                        if i % 50 == 0 {
+                            c.grab(&land, [r(), r()]);
+                        }
+                        c.pull(&land, r() * 0.06 - 0.03, r() * 0.06 - 0.03);
+                        c.close_in(&land, 0.93 + r() * 0.16);
+                    }
+                    _ => c.walk(&land, r() * 2. - 1., r() * 2. - 1., r() * 2. - 1., 0.016),
+                }
+                if i % 50 == 49 {
+                    c.let_go(r() > 0.3);
+                }
+                let (s, height) = c.step(&land, 0.1 * r() * r());
+                let over = height - c.ground(&land, s.at);
+                assert!(over > 0.02 && over < 2.1 * HIGH, "{over} m above the ground");
+                assert!(s.at[0].hypot(s.at[1]) <= ROAM * 1.001 && (-81. ..71.).contains(&s.pitch));
+            }
+            c.let_go(true);
+            let end = settle(&mut c, &land);
+            assert_eq!(end, c.step(&land, 0.016));
+            // and finds back
+            c.go_back();
+            let (s, height) = settle(&mut c, &land);
+            let p = &PLACES[place];
+            let off = (s.to - p.to).rem_euclid(360.);
+            assert!(s.at == [0.; 2] && s.up == p.up && off.min(360. - off) < 0.01, "{s:?}");
+            assert!((height - land.height(p.at[0], p.at[1]) - p.up).abs() < 1e-3);
+        }
+    }
+}

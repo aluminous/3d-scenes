@@ -2,6 +2,7 @@
 
 use crate::air::{self, WAVES};
 use crate::gpu::*;
+use crate::lens::direction;
 use wgpu::*;
 
 /// Up to which height dust thins out, in meters.
@@ -15,10 +16,6 @@ pub struct Lamps {
     pub moonlight: f32,
     /// Brightness of the numbers in the pictures against real light: at night they would be too small for them.
     pub scale: f32,
-}
-
-pub fn direction(turn: f32, high: f32) -> [f32; 3] {
-    [turn.cos() * high.cos(), turn.sin() * high.cos(), high.sin()]
 }
 
 /// Which way the sun is on its way, -1 at midnight to 1 at noon, and how high it stands, in radians.

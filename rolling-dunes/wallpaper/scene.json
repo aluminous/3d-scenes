@@ -3,12 +3,12 @@
   "name": "Rolling dunes",
   "about": "A sea of sand, from the great dune to the single grain, under a sky colored by dust.",
   "color": "#c98a5c",
-  "uses": ["hour", "page", "tilt", "touch"],
+  "uses": ["hour", "page", "tilt"],
   "settings": [
     {
       "name": "Place",
       "choices": [
-        "The great dune", "Sun over the erg", "Smoking crests", "Barchans", "Along the crest", "Ripple field", "Slip face", "Grains",
+        "The great dune", "Sun over the erg", "Smoking crests", "Crescent ridges", "Along the crest", "Ripple field", "Slip face", "Grains",
         "Another each time"
       ],
       "default": 0

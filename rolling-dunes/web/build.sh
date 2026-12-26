@@ -7,10 +7,11 @@ mkdir -p "$1"
 out=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
 target=${CARGO_TARGET_DIR:-target}
-cargo build --release -q -p web --target wasm32-unknown-unknown
+# simd: shadows are worked out several points at a time
+RUSTFLAGS="-C target-feature=+simd128" cargo build --release -q -p web --target wasm32-unknown-unknown
 wasm-bindgen --target web --no-typescript --out-dir "$out" "$target"/wasm32-unknown-unknown/release/web.wasm
 # only what every browser with WebGPU has: with --all-features the file does not load
 wasm-opt -O3 --mvp-features --enable-bulk-memory --enable-bulk-memory-opt --enable-reference-types \
   --enable-call-indirect-overlong --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int \
-  --enable-multivalue "$out/web_bg.wasm" -o "$out/web_bg.wasm"
+  --enable-multivalue --enable-simd "$out/web_bg.wasm" -o "$out/web_bg.wasm"
 cp web/index.html web/page.js "$out"
