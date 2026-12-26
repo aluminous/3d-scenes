@@ -61,8 +61,9 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
 
 // ───── sand so close that one sees its grains ─────
 
-const GRAIN = 0.0004; // meters from one to the next
+const GRAIN = 0.00035; // a large grain, in meters
 const HEAP = GRAIN*40.; // the side of the picture of them (`tile.rs`)
+const TILE = 2048.;  // its points
 const DEEP = GRAIN*1.6; // from the lowest point in it to the highest
 const GLITTER = 0.012; // of so many grains a face throws the lamp at us, at best
 struct Pile {
@@ -76,7 +77,7 @@ struct Pile {
 fn heap(at: vec2f, k: f32) -> f32 { return textureSampleLevel(tile_t, round_, at, k).b; }
 // What a look along `d` meets that comes to the ground `way` from the eye. `up`: which way the ground looks there
 fn pile(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32) -> Pile {
-  let k = log2(max(px/HEAP*1024., 1.));
+  let k = log2(max(px/HEAP*TILE, 1.));
   let start = fract(f.eye.xy/HEAP) + way/HEAP;
   let deep = DEEP/HEAP*relief;
   let onto = dot(d, up);
@@ -97,11 +98,11 @@ fn pile(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32) -> Pile {
   }
   t = next;
   // a little farther in, or it could still be the one before
-  let at = start + run*t + run/max(length(run), 1e-5)*(0.8/1024.);
+  let at = start + run*t + run/max(length(run), 1e-5)*(0.8/TILE);
   let m = textureSampleLevel(tile_t, round_, at, k);
   // seen from the side it is a ball, too, though the picture knows only its upper half
   let under = max(m.b - (1. - t), 0.)*deep*HEAP/GRAIN;
-  let one = textureLoad(tile_t, vec2i(fract(at)*1024.), 0);
+  let one = textureLoad(tile_t, vec2i(fract(at)*TILE), 0);
   let own = vec2i(vec2f(round(one.a*255.), 0.) + (floor(f.eye.xy/HEAP) + floor(at))*vec2f(256., 1.));
   let a = three(own, 81u);
   let b = three(own, 82u);
@@ -118,14 +119,14 @@ fn pile(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32) -> Pile {
   let high = 1. - t;
   var most = -1.;
   for (var i = 1; i <= 6; i++) {
-    let s = GRAIN/HEAP*0.16*f32(i*i + i);
+    let s = GRAIN/HEAP*0.13*f32(i*i + i);
     most = max(most, heap(at + l.xy/flat_*s, k) - high - s*(l.z/flat_)/deep);
   }
   o.even = 1. - smoothstep(0.012, 0.045, distance(one.xy, m.xy));
-  o.under = smoothstep(0.03, 0.42, under);
+  o.under = smoothstep(0.02, 0.30, under);
   o.sun = (1. - smoothstep(-0.02, 0.10, most))*(1. - o.under);
-  o.open = sat(0.62 + 1.7*(high - heap(at, k + 4.6)));
-  o.kind = stuff(b);
+  o.open = sat(0.62 + 1.7*(high - heap(at, k + 5.6)));
+  o.kind = stuff(b, one.a < 8.5/255.);
   return o;
 }
 

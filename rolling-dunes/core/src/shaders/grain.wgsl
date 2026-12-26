@@ -34,10 +34,14 @@ fn face(own: vec2i, k: u32, worn: f32) -> vec4f {
   let far = hash(own, 60u + k);
   return vec4f(normalize(even + 0.9*(h - 0.5)), mix(0.46 + 0.46*far, 0.86 + 0.14*far, worn));
 }
-// Half of the grains of a dune broke not long ago, a third are nearly round
-fn worn(own: vec2i) -> f32 { return 0.75*smoothstep(0.62, 1., hash(own, 4u)); }
-// Few are as thick as they are long
-fn sides(own: vec2i) -> vec3f { return vec3f(1.12, 0.96, 0.66 + 0.26*hash(own, 2u)); }
+// `wide`: how many millimeters from side to side. The large ones hit hard and are worn round, the small ones are chips that
+// stay sharp. Few of all, less than one in twelve, are really round
+fn worn(own: vec2i, wide: f32) -> f32 { return clamp(0.10 + 0.24*log2(wide/0.2) + 0.55*(hash(own, 4u) - 0.5), 0., 0.80); }
+// Few are as thick as they are long, and chips are flakes and splinters
+fn sides(own: vec2i, wide: f32) -> vec3f {
+  let h = three(own, 2u);
+  return mix(vec3f(1.15, 0.70 + 0.26*h.y, 0.42 + 0.26*h.x), vec3f(1.12, 0.96, 0.66 + 0.26*h.x), smoothstep(0.10, 0.19, wide));
+}
 struct Struck {
   near: f32, far: f32, // where a line goes in and out. Not at all if far < near
   face: vec3f, back: vec3f, // which way the surface looks there
@@ -100,12 +104,13 @@ struct Stuff {
   clear: f32,   // how much light goes through it
   rough: f32,   // its faces: like glass, or frosted
 }
-// Most grains are honey-colored, many clear or milky, a few red or dark. `h`: three random numbers
-fn stuff(h: vec3f) -> Stuff {
+// Nearly all of it is quartz: most with a coat of iron, honey-colored, or red where that is thick; many clear or milky. One
+// in a hundred is dark ore. `h`: three random numbers
+fn stuff(h: vec3f, dark: bool) -> Stuff {
   var s = Stuff(mix(vec3f(0.78, 0.66, 0.52), vec3f(1.28, 1.16, 0.95), h.y), 0.15, mix(0.10, 0.42, smoothstep(0.50, 0.88, h.z)));
   if h.x > 0.55 { s.color = mix(vec3f(1.15, 1.35, 1.6), vec3f(1.45, 1.75, 2.2), h.y); s.clear = 1.; }
   if h.x > 0.86 { s.color = vec3f(1.55, 2.0, 2.6); s.clear = 0.3; }
-  if h.x < 0.07 { s.color = vec3f(1.0, 0.58, 0.32); s.clear = 0.5; }
-  if h.x < 0.03 { s.color = vec3f(0.22, 0.24, 0.30); s.clear = 0.; }
+  if h.x < 0.05 { s.color = vec3f(1.0, 0.58, 0.32); s.clear = 0.5; }
+  if dark { s.color = vec3f(0.22, 0.24, 0.30); s.clear = 0.; }
   return s;
 }

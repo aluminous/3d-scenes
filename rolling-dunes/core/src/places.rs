@@ -145,10 +145,10 @@ pub static PLACES: [Place; 9] = [
     Place {
         name: "Grains",
         at: [6150., 3952.],
-        up: 0.02,
+        up: 0.011,
         to: 40.,
-        pitch: -17.,
-        view: 33.,
+        pitch: -21.,
+        view: 30.,
         noon: 120.,
         page: [0.01, 2.],
         hour: 16.8,

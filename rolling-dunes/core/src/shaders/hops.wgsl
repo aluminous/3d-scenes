@@ -21,17 +21,17 @@ fn lobe(c: f32, rough: f32) -> f32 { // how much of a narrow light goes this far
   let q = c*c*(a - 1.) + 1.;
   return a/(PI*q*q);
 }
-// What a grain sends along `d`, `q` radii from its middle to the right and up
-fn look(own: vec2i, spin: vec4f, d: vec3f, q: vec2f, sun: f32) -> Seen {
+// What a grain sends along `d`, `q` radii from its middle to the right and up. `wide`: how large it is, in millimeters
+fn look(own: vec2i, spin: vec4f, d: vec3f, q: vec2f, sun: f32, wide: f32) -> Seen {
   let right = normalize(vec3f(d.y, -d.x, 1e-5));
   let above = cross(right, d);
-  let sides = sides(own);
+  let sides = sides(own, wide);
   let o = turn_back(spin, right*q.x + above*q.y - d*2.)/sides;
   let e = turn_back(spin, d)/sides;
-  let old = worn(own);
+  let old = worn(own, wide);
   let s = strike(own, o, e, old);
   if s.far <= s.near { return Seen(vec3f(0.), vec3f(0.), 0.); }
-  var of_ = stuff(three(own, 82u));
+  var of_ = stuff(three(own, 82u), hash(own, 83u) < 0.012);
   // what is worn is frosted, too
   of_.clear *= 1. - old;
   of_.rough = max(of_.rough, 0.10 + 0.3*old);
@@ -119,7 +119,9 @@ const SQUARES = 5;
     *(1. - smoothstep(0.3, 0.7, from_.s.still.x));
   if hash(hop, 24u) + 0.04 > blows { return o; }
   var z = 0.;
-  var r = 0.00028*mix(0.6, 1.15, g.y);
+  // as large as those on the ground (`tile.rs`)
+  let some = three(own, 26u);
+  var wide = 0.19*exp(0.61*(some.x + some.y + some.z + g.y - 2.));
   if knocked == 0u {
     z = mix(from_.z, ground_at(start + wind*long).z, t) + 4.*high*t*(1. - t);
   } else {
@@ -132,7 +134,7 @@ const SQUARES = 5;
     let turn_ = (e.z/0.75 - 0.5)*2.6;
     p = start + (wind*cos(turn_) + side*sin(turn_))*short*u;
     z = from_.z + 4.*low*u*(1. - u);
-    r *= 0.7;
+    wide *= 0.6;
   }
   let way = vec3f(p, z) - f.eye.xyz;
   let far = length(way);
@@ -141,6 +143,7 @@ const SQUARES = 5;
   if dot(way, f.ahead.xyz) < 0.2*up { return o; }
   let seen_at = f.clip*vec4f(way, 1.);
   if max(abs(seen_at.x), abs(seen_at.y)) > 1.15*seen_at.w { return o; }
+  let r = 0.0005*wide;
   let radius = r/px;
   let soft = select(0., min(f.sand.w*abs(f.size.w/far - 1.), 0.045*f.size.y), f.size.w > 0.);
   // in life they turn some hundred times in a second. Slower, one sees each face come round
@@ -153,7 +156,7 @@ const SQUARES = 5;
   var body = vec4f(0.);
   var flash = vec3f(0.);
   for (var j = 0; j < 10; j++) {
-    let c = look(o.own, o.spin, d, spiral(j, 10, 0.5), sun);
+    let c = look(o.own, o.spin, d, spiral(j, 10, 0.5), sun, wide);
     body += vec4f(c.body, 1.)*c.there;
     flash += c.flash;
   }
@@ -200,7 +203,7 @@ const SQUARES = 5;
     let looks = clamp(i32(2.4*(soft + 0.6)*(soft + 0.6)), 8, 64);
     let turned = select(0.5, 2.*PI*fract(52.98*fract(dot(floor(v.at.xy), vec2f(0.0671, 0.00584)))), looks == 64);
     for (var i = 0; i < looks; i++) {
-      let c = look(v.own, v.spin, d, (v.q + spiral(i, looks, turned)*(soft + 0.6))/radius, v.way.w);
+      let c = look(v.own, v.spin, d, (v.q + spiral(i, looks, turned)*(soft + 0.6))/radius, v.way.w, v.size.z*2000.);
       sum += vec4f(c.body, 1.)*c.there;
       // a flash is so bright that one look of many would do for white, and its blurred edge would come in steps
       more += c.flash/(1. + bright(c.flash)*f.look.x/l.sun.w*(0.25 + 0.15*min(soft, 4.)));

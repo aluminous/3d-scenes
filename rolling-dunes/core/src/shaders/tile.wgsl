@@ -1,5 +1,5 @@
 // A small heap of sand (`tile.rs`), seen from above. The ground repeats it. In r and g: which way the faces look; in b:
-// how high they lie; in a: which grain it is.
+// how high they lie; in a: which grain it is, up to 8 where it is dark.
 struct Out {
   @builtin(position) at: vec4f,
   @location(0) p: vec2f, // from the middle of the grain
@@ -13,17 +13,20 @@ struct Out {
 }
 struct Point { @location(0) color: vec4f, @builtin(frag_depth) high: f32 }
 @fragment fn fs(v: Out) -> Point {
-  let own = vec2i(v.own, 77);
-  let sides = sides(own);
+  let own = vec2i(v.own & 32767, 77);
+  let wide = v.ball.y*2.*0.35*1.6/1.2; // in millimeters, `tile.rs`
+  let sides = sides(own, wide);
   let q = any_turn(three(own, 3u));
-  let s = strike(own, turn_back(q, vec3f(v.p, 2.))/sides, turn_back(q, vec3f(0., 0., -1.))/sides, worn(own));
+  let s = strike(own, turn_back(q, vec3f(v.p, 2.))/sides, turn_back(q, vec3f(0., 0., -1.))/sides, worn(own, wide));
   if s.far <= s.near { discard; }
   // where two faces meet the edge is a little round
   let n = normalize(turn(q, s.face/sides));
   let m = normalize(turn(q, s.next.xyz/sides));
   let e = normalize(mix(n, m, 0.5*(1. - smoothstep(0., 0.09, s.next.w))));
   let high = v.ball.x + (2. - s.near)*v.ball.y;
-  return Point(vec4f(e.xy*0.5 + 0.5, high, (1. + floor(hash(own, 5u)*254.))/255.), clamp(high*0.3 + 0.6, 0., 1.));
+  let which = hash(own, 5u);
+  let name = select(9. + floor(which*246.), 1. + floor(which*7.99), v.own > 32767);
+  return Point(vec4f(e.xy*0.5 + 0.5, high, name/255.), clamp(high*0.3 + 0.6, 0., 1.));
 }
 
 // The same at half the size
