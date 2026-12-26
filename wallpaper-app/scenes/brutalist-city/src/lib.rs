@@ -2,17 +2,17 @@
 #[macro_use]
 mod adapter;
 
-use adapter::{Core, Input, RAYS};
+use adapter::{Core, Input, GSR2, RAYS};
 use brutalist_city::wallpaper::{self, Wallpaper};
 use wgpu::*;
 
 /// The scene brings these calls itself; it only leaves out the inputs that it has no use for.
 struct City { scene: Wallpaper, told: bool }
 
-fn input(i: &Input) -> wallpaper::Input<'_> { wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt } }
+fn input(i: &Input) -> wallpaper::Input<'_> { wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, gsr2: i.extras & GSR2 != 0 } }
 
 impl Core for City {
-    const EXTRAS: u32 = RAYS;
+    const EXTRAS: u32 = RAYS | GSR2;
     fn limits_for_rays(usual: Limits) -> Limits { brutalist_city::render::limits_for_rays(usual) }
     async fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, i: &Input) -> Self { City { scene: Wallpaper::new(device, queue, format, quality, &input(i)), told: false } }
     fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) { self.scene.resize(width, height, density, quality) }

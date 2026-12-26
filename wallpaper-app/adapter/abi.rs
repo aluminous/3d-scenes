@@ -11,6 +11,10 @@ pub const MAX_SETTINGS: usize = 16;
 /// Extras: what some scenes can do on some graphics chips, if it is switched on. Each is a bit.
 /// Tracing rays, to find out what is mirrored and where light comes from.
 pub const RAYS: u32 = 1;
+/// Drawing fewer pixels than are shown, and filling in the others with Qualcomm's GSR 2.
+pub const GSR2: u32 = 2;
+/// Their names in a `scene.json`.
+pub const EXTRAS: [(&str, u32); 2] = [("rays", RAYS), ("gsr2", GSR2)];
 
 /// Everything that can change from frame to frame. INTERFACE.md explains each field.
 #[repr(C)]

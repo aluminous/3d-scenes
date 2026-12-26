@@ -8,7 +8,7 @@ mod window;
 #[cfg(target_os = "macos")]
 const HELP: &str = "\
 scenes list                        the scenes
-scenes play SCENE [NAME=VALUE...]  in a window, with its speed in the title. q or Escape ends it, r switches rays on and off
+scenes play SCENE [NAME=VALUE...]  in a window, with its speed in the title. q or Escape ends it, r switches rays on and off, g GSR 2
 scenes check [SCENE...]            draws each scene in several ways, out of sight, and tells what goes wrong. Pictures go to pictures/
 scenes bench [SCENE...]            how long a frame takes at each quality, out of sight and as fast as it can
   size=1280x800    in points for play, in pixels for the rest
@@ -16,6 +16,7 @@ scenes bench [SCENE...]            how long a frame takes at each quality, out o
   hour=12          time of day; play follows the clock if there is none
   settings=1,0.5   in the order of the scene's .json
   rays=1           traces rays. check and bench then take only the scenes that can
+  gsr2=1           draws fewer pixels and fills in the others with Qualcomm's GSR 2, in the scenes that can
   fps=60           play: how often to draw. As often as the screen can if left out
   format=rgb10     what the layer holds: bgra8 (as if left out), rgb10 for 10 bits a color, or half, which can be brighter than white
   frames=40        check: how many to draw before the picture, 30 to a second. The unfinished city takes its time: 900
@@ -33,7 +34,7 @@ fn main() {
     let Some((command, names)) = named.split_first() else { fail(HELP) };
     if let Some(n) = names.iter().find(|n| !all.contains(n)) { fail(&format!("No scene {n} here. There are: {}", all.join(", "))) }
     let can = |s: &String| Scene::read(s).extras & options.extras == options.extras;
-    if let Some(n) = names.iter().find(|n| !can(n)) { fail(&format!("{n} has no rays to trace. There are: {}", all.iter().filter(|s| can(s)).cloned().collect::<Vec<_>>().join(", "))) }
+    if let Some(n) = names.iter().find(|n| !can(n)) { fail(&format!("{n} cannot do that. There are: {}", all.iter().filter(|s| can(s)).cloned().collect::<Vec<_>>().join(", "))) }
     let some: Vec<_> = if names.is_empty() { all.iter().filter(|s| can(s)).cloned().collect() } else { names.to_vec() };
     let well = match command.as_str() {
         "list" => { for s in &all { println!("{s:16} {}", Scene::read(s).name); } true }
@@ -51,7 +52,7 @@ fn main() {
 use mac::*;
 #[cfg(target_os = "macos")]
 mod mac {
-    use shell::{abi::{MAX_SETTINGS, RAYS}, player::Files};
+    use shell::{abi::{EXTRAS, MAX_SETTINGS}, player::Files};
     use std::path::PathBuf;
 
     pub fn fail(why: &str) -> ! { eprintln!("{why}"); std::process::exit(2) }
@@ -92,7 +93,7 @@ mod mac {
                 name: s["name"].as_str().unwrap_or("?").into(), from: number(&s["from"]), to: number(&s["to"]), choices: s["choices"].as_array().map_or(0, Vec::len), default: number(&s["default"]),
             });
             let uses = |name| j["uses"].as_array().is_some_and(|u| u.iter().any(|v| v == name));
-            let extras = if uses("rays") { RAYS } else { 0 };
+            let extras = EXTRAS.iter().filter(|(name, _)| uses(name)).map(|(_, extra)| extra).sum();
             Scene { id: id.into(), name: j["name"].as_str().unwrap_or(id).into(), color: [16, 8, 0].map(|b| (color >> b & 255) as f32 / 255.0), settings: settings.collect(), extras }
         }
         pub fn library(&self) -> String { folder().join(format!("{}.dylib", self.id)).to_string_lossy().into_owned() }
@@ -108,6 +109,10 @@ mod mac {
                 let (name, value) = a.split_once('=').unwrap_or((a, ""));
                 let bad = || format!("{a}: what does that mean?");
                 let number = || value.parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(bad);
+                if let Some((_, extra)) = EXTRAS.iter().find(|(n, _)| *n == name) {
+                    if number()? > 0.0 { o.extras |= extra; } else { o.extras &= !extra; }
+                    continue;
+                }
                 match name {
                     "size" => {
                         let (w, h) = value.split_once('x').ok_or_else(bad)?;
@@ -117,7 +122,6 @@ mod mac {
                     "quality" => o.quality = Some((number()? as u32).min(2)),
                     "hour" => o.hour = Some(number()? % 24.0),
                     "settings" => o.settings = value.split(',').map(|v| v.parse().map_err(|_| bad())).collect::<Result<_, _>>()?,
-                    "rays" => o.extras = if number()? > 0.0 { RAYS } else { 0 },
                     "fps" => o.fps = Some(number()?.clamp(1.0, 240.0)),
                     "frames" => o.frames = Some(number()? as u32),
                     "desktop" => o.desktop = number()? > 0.0,

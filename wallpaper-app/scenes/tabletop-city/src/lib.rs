@@ -2,17 +2,17 @@
 #[macro_use]
 mod adapter;
 
-use adapter::{Core, Input, RAYS};
+use adapter::{Core, Input, GSR2, RAYS};
 use tabletop_city::wallpaper::{self, Wallpaper};
 use wgpu::*;
 
 /// The scene brings these calls itself; it only leaves out the inputs that it has no use for.
 struct City(Wallpaper);
 
-fn input(i: &Input) -> wallpaper::Input<'_> { wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt } }
+fn input(i: &Input) -> wallpaper::Input<'_> { wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, gsr2: i.extras & GSR2 != 0 } }
 
 impl Core for City {
-    const EXTRAS: u32 = RAYS;
+    const EXTRAS: u32 = RAYS | GSR2;
     fn limits_for_rays(usual: Limits) -> Limits { tabletop_city::rays::limits_for_rays(usual) }
     // `resize` only changes how sharp it is; the rest of what a quality means is settled at the start
     const FIXED_QUALITY: bool = true;

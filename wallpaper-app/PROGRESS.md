@@ -44,7 +44,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Kept shaders, a second try for a shader that a driver refuses, and the real reason when a scene does not start (README, "When a scene does not start, or lacks something"). ABI 3. Software drivers keep nothing, so how much time it saves only a phone can tell.
 - The archipelago draws less on a slow or hot phone, as some other scenes do.
 - A trial on a Mac (`macos/`): the same scene libraries and drawing thread, on Metal. Every scene runs.
-- Rays in the brutalist city and the tabletop city, with a switch on the Mac. ABI 4: a scene is opened with the extras that are switched on, and says which of them the graphics chip can do. Android's screens have no switch yet, so nothing changes there.
+- Rays and GSR 2 in the brutalist city and the tabletop city, with a switch for each on the Mac. ABI 4: a scene is opened with the extras that are switched on, and says which of them the graphics chip can do. Android's screens have no switches yet, so nothing changes there.
 - The time that the graphics chip spends on a frame is right on Apple's chips, too: they can only read the clock where a pass ends, and the readings are fetched once the frame is done.
 
 ## Speed on a phone

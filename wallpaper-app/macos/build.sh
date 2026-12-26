@@ -14,4 +14,6 @@ for s in "$@"; do
   cp "$built/libscene_${s//-/_}.dylib" "$out/$s.dylib"
   for f in "scenes/$s" "../$s"; do [ ! -f "$f/wallpaper/scene.json" ] || cp "$f/wallpaper/scene.json" "$out/$s.json"; done
 done
+# GSR 2 has a license that comes along with every copy of it
+cp ../tabletop-city/core/src/shaders/lens/gsr2-license.txt $out/
 du -sh $out

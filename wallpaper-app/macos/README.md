@@ -7,6 +7,7 @@ macos/build.sh                                   # makes out/macos, with the pro
 out/macos/scenes play windy-hill                 # a window, with its speed in the title
 out/macos/scenes play windy-hill desktop=1       # as wallpaper, behind the icons
 out/macos/scenes play tabletop-city rays=1       # with rays; the box in the title bar and the key r switch them on and off
+out/macos/scenes play tabletop-city gsr2=1       # with GSR 2; its box and the key g do the same
 out/macos/scenes check                           # every scene in every setting, out of sight; pictures go to pictures/ where it is run
 out/macos/scenes bench                           # milliseconds a frame
 out/macos/scenes                                 # what else it takes
@@ -25,7 +26,7 @@ What a Mac needs of its own: `macos/`, `adapter/metal.rs`, and the parts of `ada
 
 Apple M5 with 10 graphics cores, macOS 27.3, wgpu 31.0.1.
 
-**Every scene runs**: 128 combinations of quality, time of day and setting, in each of the three formats, without an error or an empty picture.
+**Every scene runs**: 128 combinations of quality, time of day and setting, in each of the three formats, without an error or an empty picture. So do both cities with rays, with GSR 2 and with both, at every quality by day and at night.
 
 `bench` at 2560 x 1600, out of sight, noon. Scenes choose how many pixels to draw, so rows do not compare with each other.
 
@@ -49,7 +50,17 @@ Apple M5 with 10 graphics cores, macOS 27.3, wgpu 31.0.1.
 | Tabletop city, noon | 6.4 | 11.4 | 17.6 | 57 |
 | Tabletop city, 10 in the evening | 6.6 | 11.9 | 18.3 | 55 |
 
-- With rays off, the pictures of both cities are those from before they could trace any.
+**With GSR 2**, both cities draw fewer pixels than they show and fill in the others (their READMEs say more). Noon, in milliseconds a frame:
+
+| Scene | Low | Medium | High | With rays: low | Medium | High |
+|---|---|---|---|---|---|---|
+| Brutalist city without it, as it fills in pixels its own way | 6.1 | 6.4 | 9.9 | 7.4 | 9.8 | 13.5 |
+| Brutalist city with it | 5.6 | 5.6 | 9.2 | 7.0 | 8.8 | 12.1 |
+| Tabletop city without it, as it draws every pixel | 2.9 | 5.3 | 7.7 | 6.4 | 11.4 | 17.6 |
+| Tabletop city with it | 2.8 | 4.4 | 5.6 | 4.8 | 7.8 | 10.6 |
+
+- Pictures come out a little softer with GSR 2, but in the tabletop city without stairs at the edges. At low and medium quality that city also shows a fifth more pixels along each edge.
+- With rays and GSR 2 off, the pictures of both cities are those from before they could do either.
 - The very first start of a scene takes 1 to 16 s (six forests the longest) while Metal compiles its shaders. It keeps them: archipelago then took 0.2 s instead of 2.4.
 - 10 bits and half floats cost nothing that could be measured (windy hill, overgrown yard).
 - Of what the scenes hand over as half floats, almost nothing is brighter than white: 1.46 at most in the six forests, 1.14 in the archipelago, 1.00 elsewhere. They squeeze all light into the range of an ordinary screen first.

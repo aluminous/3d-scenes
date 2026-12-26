@@ -11,7 +11,7 @@ fn text(fill: impl FnOnce(*mut c_char, usize)) -> String {
     unsafe { CStr::from_ptr(t.as_ptr()) }.to_string_lossy().into_owned()
 }
 
-/// The scene at each quality, by night, with every setting at each of its choices or at both ends, and with rays if it can trace any.
+/// The scene at each quality, by night, with every setting at each of its choices or at both ends, and with the extras that it can do.
 pub fn check(scene: &Scene, o: &Options) -> bool {
     let api = match library(&scene.library()) { Ok(a) => a, Err(e) => { println!("{:16} {e}", scene.id); return false; } };
     let [w, h] = o.size.unwrap_or([1280, 800]);
@@ -27,8 +27,8 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
             cases.push((format!("{}-{v}", s.name.to_lowercase().replace(' ', "-")), 1, hour, all, o.extras));
         }
     }
-    if scene.extras & RAYS != 0 && o.extras == 0 {
-        for (name, quality, hour) in [("rays-0", 0, hour), ("rays-1", 1, hour), ("rays-2", 2, hour), ("rays-night", 2, 22.0)] { cases.push((name.into(), quality, hour, plain, RAYS)); }
+    for (name, extras) in [("rays", RAYS), ("gsr2", GSR2), ("both", RAYS | GSR2)].into_iter().filter(|(_, e)| scene.extras & e == *e && o.extras == 0) {
+        for (when, quality, hour) in [("0", 0, hour), ("1", 1, hour), ("2", 2, hour), ("night", 2, 22.0)] { cases.push((format!("{name}-{when}"), quality, hour, plain, extras)); }
     }
     let _ = std::fs::create_dir_all("pictures");
     let (mut wrong, mut without) = (0, 0);

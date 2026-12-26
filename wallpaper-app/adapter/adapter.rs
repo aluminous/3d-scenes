@@ -2,7 +2,7 @@
 //! Written for wgpu 31. The scene says how to drive its core by implementing `Core`, then calls `export_scene!(ItsType);`.
 #[path = "abi.rs"]
 pub mod abi;
-pub use abi::{Input, RAYS};
+pub use abi::{Input, GSR2, RAYS};
 #[path = "notes.rs"]
 mod notes;
 #[cfg_attr(target_os = "macos", path = "metal.rs")]

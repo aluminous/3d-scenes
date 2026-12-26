@@ -7,7 +7,7 @@ One Android app that holds the scenes as live wallpapers. Pick a scene, change i
 - `adapter/` turns a core into a library the app can load. Compiled into each scene library, with that scene's own wgpu. `driver.rs` sits between wgpu and the graphics driver: it keeps compiled shaders for the next start, asks again without optimizing when a driver refuses a shader, does without what that shader draws if it refuses again, and collects what went wrong.
 - `shell/` the drawing thread, pace, time of day, motion and the benchmark. Knows no graphics.
 - `android/` the screens and the wallpaper services, in Java without other libraries, and `build.py`.
-- `macos/` a trial of the same on a Mac, on Metal, where two scenes can trace rays. See its README.
+- `macos/` a trial of the same on a Mac, on Metal. See its README.
 - `tools/pictures.py` draws a scene library on a computer, through the same calls the app makes.
 
 ## Build

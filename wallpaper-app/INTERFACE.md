@@ -25,6 +25,7 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 | `tilt: [f32; 2]` | how far the phone is turned from how it is usually held, smoothed, -1 to 1: right edge down, top edge back | 0, 0 |
 | `down: [f32; 3]` | where gravity pulls, shaking included, in g, on screen axes: right, up, out of the screen | 0, -1, 0 |
 | `touch: Option<[f32; 2]>` | first finger, 0 to 1 from the top left | None |
+| `gsr2: bool` | GSR 2 is switched on, see below. Stays as it is for as long as the scene lives | false |
 
 `tilt` is for shifting a view, `down` for water. `page`, `tilt` and `down` are extras: the scene must look right without them, and some launchers never send `page`.
 
@@ -36,6 +37,7 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 - use the `Device` it is given, and draw to `format`: `Rgba8Unorm`, holding display-ready (already sRGB encoded) values.
 - work within `Limits::downlevel_defaults()` (compute is fine) or say which limits it raises, and treat every `Features` flag as optional.
 - if it can trace rays: do so whenever the device has `Features::EXPERIMENTAL_RAY_QUERY`, and only then. The app asks for that feature only while rays are switched on, and makes the scene again when that changes. Say which limits rays need on top.
+- if it can draw fewer pixels than it shows and fill in the others with Qualcomm's GSR 2: do so while `gsr2` is true. The app makes the scene again when that changes, so only `new` has to look. Say where its license lies, for the app has to show it.
 - never panic on odd sizes, a jump in `hour`, or a changed setting. It can be dropped at any time and made again, for example when Android takes the graphics device back.
 - keep running for days: wrap or restart its clock before `f32` time gets coarse (when `dt` is 0, nobody sees it).
 - carry its assets inside the crate (`include_bytes!`), as small as looks right: everything adds to one app.
@@ -50,7 +52,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 {
   "id": "windy_hill", "name": "Windy hill", "about": "One line for the picker.",
   "color": "#7fb2d9",
-  "uses": ["hour", "tilt", "down", "page", "touch", "rays"],
+  "uses": ["hour", "tilt", "down", "page", "touch", "rays", "gsr2"],
   "settings": [
     { "name": "Wind", "from": 0, "to": 1, "default": 0.4 },
     { "name": "Season", "choices": ["Spring", "Summer", "Autumn"], "default": 1 }
@@ -58,6 +60,6 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 }
 ```
 
-`uses` lists the inputs the scene reads, and `rays` if it can trace them; the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
+`uses` lists the inputs the scene reads, `rays` if it can trace them, and `gsr2` if it can use that; the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
 
 A working example: [`scenes/test`](scenes/test) (core, adapter and files).

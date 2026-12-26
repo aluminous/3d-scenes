@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draws a scene library built for this computer, through the same calls the app makes. Needs a Vulkan driver (Mesa's software one will do).
-usage: pictures.py libscene_x.so out.png [name=value ...]   e.g. hour=21 tilt=0.4,0 down=0.5,-0.8,0 touch=0.5,0.5,1 settings=1,0 quality=2 size=540x960 frames=30 extras=1 (1: rays, see adapter/abi.rs)"""
+usage: pictures.py libscene_x.so out.png [name=value ...]   e.g. hour=21 tilt=0.4,0 down=0.5,-0.8,0 touch=0.5,0.5,1 settings=1,0 quality=2 size=540x960 frames=30 extras=1 (1: rays, 2: GSR 2, 3: both, see adapter/abi.rs)"""
 import ctypes as C, sys
 from PIL import Image
 

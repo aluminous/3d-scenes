@@ -4,13 +4,13 @@ use objc2::{rc::{autoreleasepool, Retained}, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
 use objc2_quartz_core::CAMetalLayer;
-use shell::{abi::RAYS, bench::NO_RAYS, player::{Look, Player}, window::Window};
+use shell::{abi::{GSR2, RAYS}, bench::NO_RAYS, player::{Look, Player}, window::Window};
 use std::time::Instant;
 
 /// Just above the system's own wallpaper, and below the icons: kCGDesktopWindowLevel.
 const DESKTOP: isize = i32::MIN as isize + 25;
 /// The switches: which extra, its key, its name in the title bar, and what to say where it can't be had.
-const SWITCHES: [(u32, &str, &str, &str); 1] = [(RAYS, "r", "Ray tracing", NO_RAYS)];
+const SWITCHES: [(u32, &str, &str, &str); 2] = [(RAYS, "r", "Ray tracing", NO_RAYS), (GSR2, "g", "GSR 2", "GSR 2 is not to be had.")];
 
 pub fn play(scene: &Scene, o: &Options) -> bool {
     let Some(main) = MainThreadMarker::new() else { return false };
@@ -101,8 +101,8 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
         if told.elapsed().as_secs_f32() >= 2.0 {
             told = Instant::now();
             let s = player.speed();
-            let rays = if look.extras & RAYS != 0 { ", rays" } else { "" };
-            let line = format!("{:.0} fps, longest {:.0} ms, gpu {:.1} ms, cpu {:.1} ms, {}x{}{rays}", s.fps, s.longest, s.gpu, s.cpu, s.width, s.height);
+            let with: String = [(RAYS, ", rays"), (GSR2, ", GSR 2")].into_iter().filter(|(extra, _)| look.extras & extra != 0).map(|(_, name)| name).collect();
+            let line = format!("{:.0} fps, longest {:.0} ms, gpu {:.1} ms, cpu {:.1} ms, {}x{}{with}", s.fps, s.longest, s.gpu, s.cpu, s.width, s.height);
             window.setTitle(&NSString::from_str(&format!("{}: {line}", scene.name)));
             println!("{line}");
         }
