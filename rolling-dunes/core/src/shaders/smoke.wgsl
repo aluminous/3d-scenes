@@ -108,11 +108,15 @@ fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
   let s = vec2f(-dot(a.xy, side), dot(d.xy, side))/wide;
   let x = vec2f(-dot(a.xy, wind), dot(d.xy, wind)) - s*dot(edge.xy, wind);
   let y = vec2f(-a.z, d.z) - s*edge.z;
-  // a pixel here is four in the picture of the ground, and along a slope each of them lies at another distance
+  // a pixel here is four in the picture of the ground, and along a slope each of them lies at another distance. Those that
+  // show something else than the last one do not count: `final.wgsl` goes by that one
   let end = vec2i(textureDimensions(scene_t)) - 1;
   let i = vec2i(v.at.xy)*2;
-  let ground = 1./max(vec4f(textureLoad(scene_t, min(i, end), 0).a, textureLoad(scene_t, min(i + vec2i(1, 0), end), 0).a,
-    textureLoad(scene_t, min(i + vec2i(0, 1), end), 0).a, textureLoad(scene_t, min(i + 1, end), 0).a), vec4f(1e-6));
+  let last = textureLoad(scene_t, min(i + 1, end), 0).a;
+  let near_ = vec4f(textureLoad(scene_t, min(i, end), 0).a, textureLoad(scene_t, min(i + vec2i(1, 0), end), 0).a,
+    textureLoad(scene_t, min(i + vec2i(0, 1), end), 0).a, last);
+  let other = step(0.15*max(near_, vec4f(last)), abs(near_ - last));
+  let ground = 1./max(mix(near_, vec4f(last), other), vec4f(1e-6));
   var t = vec2f(0.3, max(max(ground.x, ground.y), max(ground.z, ground.w)));
   t = cut(t, s.x, s.y);
   t = cut(t, 1. - s.x, -s.y);
@@ -148,9 +152,11 @@ fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
     let p = vec3f(s.x + s.y*at, max(x.x + x.y*at, 0.), y.x + y.y*at);
     let free = dot(step(vec4f(at), ground), vec4f(0.25));
     let c = across + dot(d.xy, side)*at;
-    // no eddy is as even as those in the slices: small ones all over it bend it
-    let turmoil = noise(vec2f(c/17. + p.z*0.03, (p.y - 4.8*f.wind.w)/22.)).rg - 0.5;
-    let finer = noise(vec2f(c/4.1 + p.z*0.13, (p.y - 5.2*f.wind.w)/5.3)).rg - 0.5;
+    // no eddy is as even as those in the slices: others all over it bend it, and go with the wind. They are as large upward
+    // as they are across, or the dust would hang there like a curtain
+    let goes = (p.y - 5.*f.wind.w)/320.;
+    let turmoil = textureSampleLevel(noise_t, round_, vec2f(c/17. + 5.*goes, p.z/14. + 9.*goes), 3.).rg - 0.5;
+    let finer = textureSampleLevel(noise_t, round_, vec2f(c/4.1 - 23.*goes, p.z/4.5 + 31.*goes), 2.).rg - 0.5;
     // two slices at a time
     let node = (c + 6.*turmoil.y + 2.*finer.x)/NODE;
     let first = i32(floor(node));
@@ -166,7 +172,7 @@ fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
     // what comes over the edge is what ran up to it on the ground, in streamers. On its way they mix
     let aside = turmoil.x*min(age, 5.)*1.8 + finer.y*min(age, 2.)*0.5;
     let from_ = moves_with(vec2f(ends + p.x*dot(edge.xy, wind) + 2.*began, c + aside), f.wind.w - age);
-    let wide_ = max(at*px, 0.05 + 0.25*age);
+    let wide_ = max(at*px, 0.05 + 0.7*age);
     let runs = running(from_, bends(from_), wide_);
     let gust = mix(between(v.gust0, vec4f(0., 1.5, 4., 9.), age), between(v.gust1, vec4f(0., 1.5, 4., 9.), age), p.x);
     let smokes = mix(v.from_.w, v.to.w, p.x);
