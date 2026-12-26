@@ -48,6 +48,19 @@ pub fn lamps(hour: f32, noon: f32) -> Lamps {
     Lamps { sun, moon, moonlight, scale }
 }
 
+/// How the face of the moon lies: which way its north is, to the right and up. It turns as the moon goes over the sky, seen
+/// from where the sun stands `noon` at noon and the pole of the sky opposite to it, 23 degrees high.
+pub fn face(moon: [f32; 3], noon: f32) -> [f32; 4] {
+    let pole = direction(noon + std::f32::consts::PI, 23f32.to_radians());
+    let flat = moon[0].hypot(moon[1]).max(1e-4);
+    let side = [moon[1] / flat, -moon[0] / flat, 0.];
+    let over = [side[1] * moon[2], -side[0] * moon[2], side[0] * moon[1] - side[1] * moon[0]];
+    let dot = |a: [f32; 3]| a[0] * pole[0] + a[1] * pole[1] + a[2] * pole[2];
+    let (x, y) = (dot(side), dot(over));
+    let long = x.hypot(y).max(1e-4);
+    [x / long, y / long, 0., 0.]
+}
+
 /// How thick the dust is (optical depth at 550 nm) if nobody has a wish: thinner under a low sun, or it would have no shadows.
 /// `wish`: 0 none to 1 storm. A quarter of the way is what is usual.
 pub fn thickness(up: f32, wish: f32, place: f32) -> f32 {

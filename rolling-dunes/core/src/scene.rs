@@ -9,7 +9,7 @@ use crate::marks::{self, Marks};
 use crate::places::{Place, Which, PLACES};
 use crate::shadows::Shadows;
 use crate::sky::{self, Lamps, Sky};
-use crate::{air, pack, tile};
+use crate::{air, moon, pack, tile};
 use wgpu::*;
 
 /// What can change from one frame to the next.
@@ -66,6 +66,7 @@ struct Frame {
     sand: [f32; 4],
     touch: [f32; 4],
     middle: [f32; 4],
+    face: [f32; 4],
     marks: [[f32; 4]; marks::MOST],
 }
 
@@ -122,8 +123,8 @@ pub struct Scene {
     two: BindGroupLayout,
     four: BindGroupLayout,
     samplers: [Sampler; 2],
-    /// The ripples, noise, and single grains.
-    patterns: [TextureView; 3],
+    /// The ripples, noise, single grains, and the face of the moon.
+    patterns: [TextureView; 4],
     ground: RenderPipeline,
     /// The triangles of a square of ground, how many corners they have, and where the squares lie.
     corners: Buffer,
@@ -274,7 +275,7 @@ impl Scene {
             both,
             &[
                 Uniform, Uniform, sampler, sampler, Layers, Texture, Layers, Layers, Layers, Layers, Texture, Texture,
-                Exact, Texture,
+                Exact, Texture, Texture,
             ],
         );
         let one = gpu.layout("one", ShaderStages::FRAGMENT, &[Texture]);
@@ -365,7 +366,7 @@ impl Scene {
         });
         let last =
             gpu.pipeline(&Look { label: "last", module: &last, layouts: &[&layout, &four], target: format, ..plain });
-        let patterns = [ripples(&gpu), noise(&gpu), tile::tile(&gpu)];
+        let patterns = [ripples(&gpu), noise(&gpu), tile::tile(&gpu), moon::picture(&gpu)];
         let corners = ground::corners();
         let corner_count = corners.len() as u32;
         let corners = gpu.filled("corners", BufferUsages::INDEX, &corners);
@@ -530,7 +531,7 @@ impl Scene {
         sky: &Sky,
         frame: &Buffer,
         samplers: &[Sampler; 2],
-        [ripples, noise, grains]: &[TextureView; 3],
+        [ripples, noise, grains, moon]: &[TextureView; 4],
         place: usize,
         p: Place,
         old: Option<(Which, Land)>,
@@ -599,6 +600,7 @@ impl Scene {
                 seen(noise),
                 seen(&layers(&heights)),
                 seen(grains),
+                seen(moon),
             ],
         );
         Here {
@@ -760,6 +762,7 @@ impl Scene {
                 (0..3).map(|k| f32::from(here.turned[k]) * (1 << k) as f32).sum(),
                 self.hopped,
             ],
+            face: sky::face(lamps.moon, p.noon.to_radians()),
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));

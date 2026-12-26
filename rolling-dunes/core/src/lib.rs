@@ -7,6 +7,7 @@ mod ground;
 pub mod land;
 pub mod lens;
 mod marks;
+mod moon;
 pub mod pack;
 pub mod places;
 mod scene;

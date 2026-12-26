@@ -17,6 +17,7 @@ struct Frame {
   sand: vec4f,      // its color; how blurred what is out of focus gets
   touch: vec4f,     // how many of the marks count; how far they reach; how much sand blows off the crests; 1 at dusk and dawn
   middle: vec4f,    // of the marks; which levels of the shade have rows where the land has columns, one bit each; seconds for the grains that hop
+  face: vec4f,      // which way the north of the moon is on the sky, right and up
   // Where a finger went through the sand, or sand slides: where; seconds since; how wide, less than 0 if it slides
   marks: array<vec4f, 48>,
 }
@@ -40,6 +41,7 @@ struct Light {
 @group(0) @binding(11) var noise_t: texture_2d<f32>;
 @group(0) @binding(12) var height_t: texture_2d_array<f32>;
 @group(0) @binding(13) var tile_t: texture_2d<f32>; // `tile.wgsl`
+@group(0) @binding(14) var moon_t: texture_2d<f32>; // `moon.rs`
 
 const PI = 3.14159265;
 fn sat(x: f32) -> f32 { return clamp(x, 0., 1.); }
@@ -65,10 +67,13 @@ fn sky(d_: vec3f) -> vec3f {
   let at = sky_at(d);
   var c = textureSampleLevel(sky_t, round_, at, 0, 0.).rgb;
   c += textureSampleLevel(sky_t, round_, at, 1, 0.).rgb*into(dot(d, f.sun.xyz));
-  c += textureSampleLevel(sky_t, round_, at, 2, 0.).rgb*into(dot(d, f.moon.xyz));
   // the glow right round the sun is far more than film can hold: less of it, or the sun drowns in it
   let b = bright(c)/max(l.sun.w, 1e-9);
-  return c*(1. + b*0.045)/(1. + b*0.16);
+  c *= (1. + b*0.045)/(1. + b*0.16);
+  // and round the moon no eye sees it as a long exposure does, which makes a second sun of it
+  let m = textureSampleLevel(sky_t, round_, at, 2, 0.).rgb*into(dot(d, f.moon.xyz));
+  let much = bright(m)*f.look.x/max(l.sun.w, 1e-9)/0.034;
+  return c + m*select(1., log(1. + much)/much, much > 0.001);
 }
 
 // ───── the air between us and a thing ─────
