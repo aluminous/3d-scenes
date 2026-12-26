@@ -28,6 +28,8 @@ struct Lens {
     map: u32,
     // how much more bright spots count in the blur: they grow into discs
     sparkle: f32,
+    // 1 if neighbours have already taken their light from each other
+    shaded: u32,
 }
 @group(0) @binding(0) var<uniform> lens: Lens;
 @group(0) @binding(1) var smooth_edge: sampler;

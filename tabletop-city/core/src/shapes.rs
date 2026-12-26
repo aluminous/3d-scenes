@@ -45,6 +45,8 @@ impl Ball {
 pub struct Shape {
     pub indices: Range<u32>,
     pub base: i32,
+    /// how many corners it has
+    pub corners: u32,
 }
 
 /// Walls are sorted by the way they face, into this many directions.
@@ -69,10 +71,15 @@ pub enum Order {
 pub struct Block {
     pub ball: Ball,
     base: i32,
+    corners: u32,
     /// where in the indices each direction of walls begins; all the rest comes first
     starts: [u32; WAYS + 2],
 }
 impl Block {
+    /// All of it.
+    pub fn shape(&self) -> Shape {
+        Shape { indices: self.starts[0]..self.starts[WAYS + 1], base: self.base, corners: self.corners }
+    }
     /// Draws what may be seen from here, or all of it.
     pub fn draw(&self, pass: &mut wgpu::RenderPass, eye: Option<P3>) {
         self.parts(eye, |part| pass.draw_indexed(part, self.base, 0..1));
@@ -129,7 +136,19 @@ struct Corners<T> {
 }
 impl<T: bytemuck::NoUninit> Corners<T> {
     fn filled(&self, gpu: &Gpu, label: &str) -> [wgpu::Buffer; 2] {
-        [gpu.filled(label, BufferUsages::VERTEX, &self.places), gpu.filled(label, BufferUsages::VERTEX, &self.rest)]
+        let [places, rest] = [for_rays(gpu, BufferUsages::BLAS_INPUT), for_rays(gpu, BufferUsages::STORAGE)];
+        [
+            gpu.filled(label, BufferUsages::VERTEX | places, &self.places),
+            gpu.filled(label, BufferUsages::VERTEX | rest, &self.rest),
+        ]
+    }
+}
+/// What a buffer is needed for only where rays are traced.
+fn for_rays(gpu: &Gpu, usage: BufferUsages) -> BufferUsages {
+    if gpu.traces() {
+        usage
+    } else {
+        BufferUsages::empty()
     }
 }
 
@@ -165,17 +184,31 @@ impl Shapes {
         }
     }
     pub fn filled(&self, gpu: &Gpu) -> Buffers {
+        let indices = BufferUsages::INDEX | for_rays(gpu, BufferUsages::BLAS_INPUT | BufferUsages::STORAGE);
         Buffers {
             solid: self.solid.filled(gpu, "corners"),
             trees: self.trees.filled(gpu, "corners of trees"),
             leaves: gpu.filled("leaves", BufferUsages::VERTEX, &self.leaves),
-            indices: gpu.filled("indices", BufferUsages::INDEX, &self.indices),
+            indices: gpu.filled("indices", indices, &self.indices),
         }
     }
-    fn list(&mut self, order: impl IntoIterator<Item = u32>, base: usize) -> Shape {
+    /// Where the corners of a shape lie, one by one.
+    pub fn places(&self, shape: &Shape) -> &[[f32; 3]] {
+        &self.solid.places[shape.base as usize..][..shape.corners as usize]
+    }
+    pub fn finishes(&self, shape: &Shape) -> &[Finish] {
+        &self.solid.rest[shape.base as usize..][..shape.corners as usize]
+    }
+    /// The same for leaves: where they are when they have come out.
+    pub fn leaf_places(&self, shape: &Shape) -> Vec<[f32; 3]> {
+        let leaves = &self.leaves[shape.base as usize..][..shape.corners as usize];
+        leaves.iter().map(|l| std::array::from_fn(|k| l.pos[k] + l.off[k])).collect()
+    }
+    /// `base` and `corners`: where its corners begin in their list, and how many there are.
+    fn list(&mut self, order: impl IntoIterator<Item = u32>, [base, corners]: [usize; 2]) -> Shape {
         let start = self.indices.len() as u32;
         self.indices.extend(order);
-        Shape { indices: start..self.indices.len() as u32, base: base as i32 }
+        Shape { indices: start..self.indices.len() as u32, base: base as i32, corners: corners as u32 }
     }
     fn corners<'a>(&mut self, all: impl Iterator<Item = &'a Vertex> + Clone) -> usize {
         let base = self.solid.places.len();
@@ -185,18 +218,18 @@ impl Shapes {
     }
     pub fn solid(&mut self, b: &Buf) -> Shape {
         let base = self.corners(b.v.iter());
-        self.list(b.idx.iter().copied(), base)
+        self.list(b.idx.iter().copied(), [base, b.v.len()])
     }
     pub fn tree(&mut self, m: &Mesh<TreeVertex>) -> Shape {
         let base = self.trees.places.len();
         self.trees.places.extend(m.v.iter().map(|v| v.pos));
         self.trees.rest.extend(m.v.iter().map(|v| Bark { nor: v.nor, uv: v.uv }));
-        self.list(m.idx.iter().copied(), base)
+        self.list(m.idx.iter().copied(), [base, m.v.len()])
     }
     pub fn leaves(&mut self, m: &Mesh<LeafVertex>) -> Shape {
         let base = self.leaves.len();
         self.leaves.extend_from_slice(&m.v);
-        self.list(m.idx.iter().copied(), base)
+        self.list(m.idx.iter().copied(), [base, m.v.len()])
     }
     /// Something that stays where it is. Nothing if there is nothing in it.
     pub fn block(&mut self, b: &Buf, order: Order) -> Option<Block> {
@@ -225,9 +258,9 @@ impl Shapes {
             *i = *number;
         }
         let base = self.corners(used.iter().map(|i| &b.v[*i as usize]));
-        let shape = self.list(facets.iter().flat_map(|f| f.corners), base);
+        let shape = self.list(facets.iter().flat_map(|f| f.corners), [base, used.len()]);
         let start = |way| shape.indices.start + 3 * facets.partition_point(|f| f.way < way as u32) as u32;
-        Some(Block { ball, base: shape.base, starts: std::array::from_fn(start) })
+        Some(Block { ball, base: shape.base, corners: shape.corners, starts: std::array::from_fn(start) })
     }
 }
 

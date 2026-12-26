@@ -87,7 +87,7 @@ fn fs(p: Flat) -> @location(0) vec4f {
     let blur = lens.blur;
     var spot = blur * .2;
     if z < lens.sky {
-        let near = mix(read(occlusion, p.uv).r, 1., rise(1400., 3200., z));
+        let near = select(mix(read(occlusion, p.uv).r, 1., rise(1400., 3200., z)), 1., lens.shaded > 0u);
         // water and bright things are hardly shaded
         var open = select(near, mix(1., near, .3), first.a > 0.);
         open = mix(open, 1., clamp(dot(c, vec3f(.33)) - 1.1, 0., .8));

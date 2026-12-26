@@ -38,6 +38,8 @@ pub enum Kind {
     /// written by a compute shader
     Canvas(TextureFormat),
     CanvasVolume(TextureFormat),
+    /// what rays meet
+    Scene,
 }
 impl Kind {
     fn ty(self) -> BindingType {
@@ -68,6 +70,7 @@ impl Kind {
             Kind::Compare => BindingType::Sampler(SamplerBindingType::Comparison),
             Kind::Canvas(format) => canvas(format, D2Array),
             Kind::CanvasVolume(format) => canvas(format, D3),
+            Kind::Scene => BindingType::AccelerationStructure { vertex_return: false },
         }
     }
 }
@@ -105,6 +108,11 @@ pub enum Hides {
 }
 
 impl Gpu {
+    /// Whether its shaders can trace rays.
+    pub fn traces(&self) -> bool {
+        self.device.features().contains(Features::EXPERIMENTAL_RAY_QUERY)
+    }
+
     pub fn buffer(&self, label: &str, usage: BufferUsages, size: u64) -> Buffer {
         let usage = usage | BufferUsages::COPY_DST;
         let size = size.next_multiple_of(4).max(4);
@@ -156,7 +164,8 @@ impl Gpu {
     pub fn module(&self, label: &str, parts: &[&str]) -> ShaderModule {
         let mut source = parts.concat();
         // Graphics cards leave out hidden pixels by themselves; software drivers only do so when they are told.
-        if self.device.features().contains(Features::SHADER_EARLY_DEPTH_TEST) && !source.contains("discard") {
+        let early = !source.contains("discard") && !source.contains("frag_depth");
+        if early && self.device.features().contains(Features::SHADER_EARLY_DEPTH_TEST) {
             source = source.replace("@fragment", "@early_depth_test(force) @fragment");
         }
         let descriptor = ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(source.into()) };
@@ -329,6 +338,10 @@ pub fn paint<'a>(view: &'a TextureView, resolve_target: Option<&'a TextureView>)
     let store = if resolve_target.is_some() { StoreOp::Discard } else { StoreOp::Store };
     let load = LoadOp::Clear(Color::TRANSPARENT);
     RenderPassColorAttachment { view, depth_slice: None, resolve_target, ops: Operations { load, store } }
+}
+/// A picture to go on with.
+pub fn paint_more(view: &TextureView) -> RenderPassColorAttachment<'_> {
+    RenderPassColorAttachment { ops: Operations { load: LoadOp::Load, store: StoreOp::Store }, ..paint(view, None) }
 }
 /// Depth that begins as far away as can be.
 pub fn depths(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {

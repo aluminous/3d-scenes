@@ -28,7 +28,8 @@ pub struct Focus {
     pub time: f32,
     pub map: u32,
     pub sparkle: f32,
-    pub _pad: [u32; 2],
+    pub shaded: u32,
+    pub _pad: u32,
 }
 
 /// The pictures that the passes read and paint on.
@@ -232,8 +233,9 @@ impl Lens {
     pub fn run(&self, gpu: &Gpu, encoder: &mut CommandEncoder, canvas: &Canvas, focus: &Focus, target: &TextureView) {
         gpu.write(&self.settings, std::slice::from_ref(focus));
         for ((step, (_, pipeline)), group) in STEPS.iter().zip(&self.pipelines).zip(&canvas.groups) {
-            // single maps are shown as they are
-            if focus.map > 0 && !matches!(step.paints, Resolved | Finished) {
+            // single maps are shown as they are, and rays have found out better how much light corners get
+            let idle = focus.map > 0 && !matches!(step.paints, Resolved | Finished);
+            if idle || focus.shaded > 0 && matches!(step.paints, Occlusion | Soft) {
                 continue;
             }
             let view = canvas.own.get(step.paints as usize).unwrap_or(target);

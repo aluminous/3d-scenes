@@ -19,6 +19,8 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 a
                                               `-- --include-ignored` also 100,000 frames of random changes
     cargo run --release -p native -- OUT a:place=hills,style=1,light=night b:view=street
                                               pictures without a window; the keys are in native/src/main.rs
+    cargo run --release -p native -- OUT a:rays=all,style=1,steps=30
+                                              the same with rays, see below; the light has settled after 30 steps
     cargo run --release -p native --bin wallpaper -- OUT.png hour=20 page=0.2
                                               the wallpaper as the app shows it
 
@@ -27,7 +29,7 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 a
 ## What is where
 
 - `gen/` makes the places, their streets, traffic and people: only numbers, no graphics. Its `lib.rs` has a map of the modules.
-- `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` lets a compute shader pick the trees, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. The shaders are in `core/src/shaders/`.
+- `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` lets a compute shader pick the trees, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. `rays.rs` and `finder.rs` are for graphics cards that can trace rays. The shaders are in `core/src/shaders/`.
 - `core/src/wallpaper.rs` is what the Android app calls; `wallpaper/` has its settings and its thumbnail. The app is in `wallpaper-app/`, next to this folder.
 - `web/` is the shell for browsers: `src/lib.rs` hands the core to `page.js`, which has the controls. The page's HTML and styles are those of the original.
 - `native/` has the tools that take pictures and measure time.
@@ -43,6 +45,20 @@ The Rust version looks the same as the original by day. It adds:
 - **Wallpaper**: the light changes little by little all day long, with a dawn, a sun that wanders and a dusk (`by_the_clock` in `core/src/light.rs`). The home screens shift the view, and tilting the phone moves the camera a little; without either it looks right too.
 - **Less work**: a compute shader picks trees one by one and how finely each is drawn (the original does it for whole groups), shadows of all that stands still are kept while the view hardly moves, and walls that face away are left out. On phones the blur far from the focus and textures on slanted surfaces cost less.
 
+## Rays
+
+On a graphics card that can trace rays, three things no longer have to be guessed. `Quality::traced` says which of them are found out that way.
+
+- **`sky`**: how much light comes from all sides, from the sky, sunny walls and lit windows. Otherwise it follows from how high the houses around stand, and the lens darkens corners.
+- **`sun`**: what stands in the light of the sun or the moon. Edges of shadows get wider the further away the thing is that throws them. Otherwise that comes out of maps of shadows, whose edges are about equally soft everywhere.
+- **`mirrors`**: what glass and water mirror. Otherwise windows know only how high the houses are, and for water the lens looks in the finished picture, which knows nothing of what is hidden or beyond its edge.
+
+The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limits_for_rays()`. Without that feature everything is drawn as always. No browser has it. `native` shows what rays do, and so does the wallpaper app on a Mac, which has a switch for them (`wallpaper-app/macos`).
+
+- `rays.rs` keeps the city a second time, as nets round its triangles: one scene for what stands still, made once, and one for what moves, made for every picture. People bend, so there are nets for ten poses, and everybody gets the one that fits best.
+- `finder.rs` sends out all rays in passes of their own, before the city is painted. The shaders that paint it only look up what has been found. They must not trace rays themselves: on an M5 that made them several times slower, even where no ray was ever sent out.
+- There are two files of shaders for each of the three, with the same functions in both: one ends in `_guess`, the other in `_traced`. `shaders/rays/met.wgsl` repeats what the materials say, without their fine patterns, so a change of a material belongs there as well.
+
 ## Good to know
 
 - Metres, x east, y up, z south.
@@ -55,4 +71,4 @@ The Rust version looks the same as the original by day. It adds:
 - Shaders must not pick from an array of constants with a variable: naga makes code of it that some Vulkan drivers refuse.
 - For tests, set `globalThis.TABLETOP = { still: true, place: 'hills', seed: 42, mode: 1, light: 'night' }` before the page's script runs. The page then stands still until `globalThis.tabletop.frame(seconds)` lets time pass (in the original: `frame(time, step)`).
 - No building copies a real landmark. The dense river city is the one to compare before and after a change.
-- Everything so far ran without a graphics card. The speed on real ones and on phones has not been measured, and Safari and Firefox have not been tried.
+- The core has run on one graphics card, an Apple M5, without a browser; `PROGRESS.md` has its speed there. Phones have not been measured, and Safari and Firefox have not been tried.

@@ -8,10 +8,11 @@ use tabletop_gen::draw::*;
 use tabletop_gen::world::World;
 use wgpu::*;
 
-use crate::code::FRAME;
+use crate::code::*;
 use crate::forest::Forest;
 use crate::gpu::*;
 use crate::math::*;
+use crate::rays::{self, moves, sort, stands, Net, Rays, Traced};
 use crate::shapes::*;
 
 /// Things of one kind that move or come and go: their shape, and where in the list of this frame they are.
@@ -21,6 +22,8 @@ struct Crew {
     list: Range<u32>,
     /// they do stay where they are
     stay: bool,
+    /// How rays meet them. People have several, see `rays::POSES`.
+    nets: Vec<Net>,
 }
 
 /// One set of pipelines: for the picture, or for shadows.
@@ -34,11 +37,12 @@ pub struct Looks {
     leaf: RenderPipeline,
     thing: RenderPipeline,
     figure: RenderPipeline,
+    /// throws no shadows
+    water: Option<RenderPipeline>,
     rest: Option<Rest>,
 }
-/// What throws no shadows.
+/// What is only in the picture.
 struct Rest {
-    water: RenderPipeline,
     /// hills in the haze
     horizon: RenderPipeline,
     /// light of vehicles on the road
@@ -54,6 +58,9 @@ const TREE: [VertexAttribute; 1] = vertex_attr_array![5 => Uint32];
 const THING: [VertexAttribute; 3] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4];
 const FIGURE: [VertexAttribute; 4] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4, 8 => Unorm8x4];
 
+/// The corners of everything, and what surfaces need to know of them.
+const POINTS: &str = concat!(include_str!("shaders/shapes.wgsl"), include_str!("shaders/points.wgsl"));
+
 type Slot = Option<VertexBufferLayout<'static>>;
 fn corners<V>(attributes: &'static [VertexAttribute]) -> Slot {
     Some(VertexBufferLayout { array_stride: size_of::<V>() as u64, step_mode: VertexStepMode::Vertex, attributes })
@@ -63,26 +70,34 @@ fn copies<V>(attributes: &'static [VertexAttribute]) -> Slot {
 }
 
 impl Looks {
-    /// For the picture itself. `frame` and `around` are the layouts of the two groups of bindings.
-    pub fn picture(gpu: &Gpu, frame: &BindGroupLayout, around: &BindGroupLayout, samples: u32) -> Self {
-        const SKY: &str = include_str!("shaders/sky.wgsl");
-        const AROUND: &str = include_str!("shaders/around.wgsl");
-        const SHAPES: &str = concat!(include_str!("shaders/shapes.wgsl"), include_str!("shaders/points.wgsl"));
+    /// For the picture itself. `layouts` are those of the groups of bindings: of the frame, of the pictures around, and of what
+    /// rays have found if there are any.
+    pub fn picture(gpu: &Gpu, layouts: &[&BindGroupLayout], samples: u32, traced: Traced) -> Self {
         const SURFACE: &str = include_str!("shaders/surface.wgsl");
         const WAVES: &str = include_str!("shaders/waves.wgsl");
-        let surface = |name, own| gpu.module(name, &[FRAME, SKY, AROUND, SHAPES, SURFACE, own]);
+        let found = if traced.any() { FOUND } else { "" };
+        let pick = |traced: bool, found: &'static str, guessed: &'static str| if traced { found } else { guessed };
+        let sky = pick(traced.sky, include_str!("shaders/sky_traced.wgsl"), include_str!("shaders/sky_guess.wgsl"));
+        let sun = pick(traced.sun, include_str!("shaders/sun_traced.wgsl"), include_str!("shaders/sun_guess.wgsl"));
+        let glass =
+            pick(traced.mirrors, include_str!("shaders/glass_traced.wgsl"), include_str!("shaders/glass_guess.wgsl"));
+        let pond =
+            pick(traced.mirrors, include_str!("shaders/water_traced.wgsl"), include_str!("shaders/water_guess.wgsl"));
+        let surface =
+            |name, own| gpu.module(name, &[FRAME, AROUND, COATS, POINTS, SURFACE, found, sky, sun, glass, own]);
         let city = surface("city", include_str!("shaders/city.wgsl"));
         let land = surface("land", include_str!("shaders/land.wgsl"));
         let tree = surface("tree", include_str!("shaders/tree.wgsl"));
-        let water = gpu.module("water", &[FRAME, SKY, AROUND, SHAPES, WAVES, include_str!("shaders/water.wgsl")]);
-        let beams = gpu.module("beams", &[FRAME, SKY, AROUND, SHAPES, include_str!("shaders/beams.wgsl")]);
+        let own = include_str!("shaders/water.wgsl");
+        let water = gpu.module("water", &[FRAME, AROUND, POINTS, WAVES, found, sun, pond, own]);
+        let beams = gpu.module("beams", &[FRAME, AROUND, POINTS, include_str!("shaders/beams.wgsl")]);
         let make = |label, module, vertex, fragment, buffers: &[Slot], hides, closed| {
             gpu.pipeline(&Look {
                 label,
                 module,
                 vertex,
                 fragment: Some(fragment),
-                layouts: &[frame, around],
+                layouts,
                 buffers,
                 targets: &[COLOUR],
                 depth: Some(hides),
@@ -90,11 +105,9 @@ impl Looks {
                 samples,
             })
         };
-        // places, all the rest, and where each copy is
-        let (place, finish) = (corners::<[f32; 3]>(&PLACE), corners::<Finish>(&FINISH));
-        let solid = |copies| [place.clone(), finish.clone(), copies];
+        let solid = |copies| [corners::<[f32; 3]>(&PLACE), corners::<Finish>(&FINISH), copies];
         let still = &solid(None)[..2];
-        let bark = [place.clone(), corners::<Bark>(&BARK), copies::<u32>(&TREE)];
+        let bark = [corners::<[f32; 3]>(&PLACE), corners::<Bark>(&BARK), copies::<u32>(&TREE)];
         let leaf = [corners::<LeafVertex>(&LEAF), None, copies::<Placed>(&PLACED)];
         let placed = solid(copies::<Placed>(&PLACED));
         let (thing, figure) = (solid(copies::<Thing>(&THING)), solid(copies::<Figure>(&FIGURE)));
@@ -107,8 +120,8 @@ impl Looks {
             leaf: make("leaf", &tree, "vs_leaf", "fs_leaf", &leaf, Hides::Yes, false),
             thing: make("thing", &city, "vs_thing", "fs", &thing, Hides::Yes, true),
             figure: make("figure", &city, "vs_figure", "fs", &figure, Hides::Yes, true),
+            water: Some(make("water", &water, "vs_still", "fs", still, Hides::Yes, true)),
             rest: Some(Rest {
-                water: make("water", &water, "vs_still", "fs", still, Hides::Yes, true),
                 horizon: make("horizon", &city, "vs_still", "fs", still, Hides::Yes, false),
                 beam: make(
                     "beam",
@@ -120,6 +133,41 @@ impl Looks {
                     false,
                 ),
             }),
+        }
+    }
+    /// For `Finder`: how far away everything is, which way it faces and what it is.
+    pub fn shapes(gpu: &Gpu, frame: &BindGroupLayout, around: &BindGroupLayout) -> Self {
+        let own = include_str!("shaders/rays/shape.wgsl");
+        let module = gpu.module("shapes", &[FRAME, AROUND, COATS, POINTS, PIXEL, own]);
+        let make = |vertex, fragment, copies, hides| {
+            let rest = if fragment == "fs_tree" { corners::<Bark>(&BARK) } else { corners::<Finish>(&FINISH) };
+            gpu.pipeline(&Look {
+                label: "shapes",
+                module: &module,
+                vertex,
+                fragment: Some(fragment),
+                layouts: &[frame, around],
+                buffers: &[corners::<[f32; 3]>(&PLACE), rest, copies],
+                targets: &[COLOUR],
+                depth: Some(hides),
+                closed: true,
+                samples: 1,
+            })
+        };
+        let still = make("vs_still", "fs", None, Hides::First);
+        let placed = make("vs_placed", "fs", copies::<Placed>(&PLACED), Hides::Yes);
+        Self {
+            land: still.clone(),
+            split: make("vs_still", "fs_split", None, Hides::First),
+            still,
+            // leaves are left out
+            leaf: placed.clone(),
+            placed,
+            tree: make("vs_tree", "fs_tree", copies::<u32>(&TREE), Hides::Yes),
+            thing: make("vs_thing", "fs", copies::<Thing>(&THING), Hides::Yes),
+            figure: make("vs_figure", "fs", copies::<Figure>(&FIGURE), Hides::Yes),
+            water: Some(make("vs_still", "fs_water", None, Hides::Yes)),
+            rest: None,
         }
     }
     /// For the maps of shadows: depth only.
@@ -152,6 +200,7 @@ impl Looks {
             leaf: make("leaf", "vs_leaf", &[corners::<LeafVertex>(&LEAF), None, placed]),
             thing: make("thing", "vs_thing", &[place.clone(), finish.clone(), copies::<Thing>(&THING)]),
             figure: make("figure", "vs_figure", &[place, finish, copies::<Figure>(&FIGURE)]),
+            water: None,
             rest: None,
         }
     }
@@ -168,6 +217,8 @@ pub enum Part {
     Movers,
     /// what never leaves its place, for the shadows of the whole city
     Lasting,
+    /// all that is in the picture but lights, leaves and the horizon
+    Shapes,
 }
 
 /// How a pass sees the city.
@@ -205,6 +256,8 @@ pub struct Stage {
     cars: Vec<Crew>,
     furniture: Vec<Crew>,
     people: Vec<Crew>,
+    /// the same city for rays
+    pub rays: Option<Rays>,
 }
 
 /// A buffer that is filled anew whenever something has moved.
@@ -232,28 +285,30 @@ impl<T> Drop for Moving<T> {
 }
 
 impl Stage {
-    /// Takes the large shapes out of the world: from here on only the graphics card needs them.
-    pub fn new(gpu: &Gpu, world: &mut World) -> Self {
+    /// Takes the large shapes out of the world: from here on only the graphics card needs them. `traced`: whether rays are to
+    /// meet them, too.
+    pub fn new(gpu: &Gpu, world: &mut World, traced: bool) -> Self {
         let [houses, ground] = [&mut world.city.b, &mut world.city.g].map(|b| std::mem::take(&mut b.chunks));
         let (soft, cards) = world.land.take().map(|l| (l.soft, l.cards.chunks)).unwrap_or_default();
         let squares = [&houses, &ground, &cards].into_iter().flatten().map(|(_, b)| b);
         let mut shapes = Shapes::with_room(squares.chain([&soft]));
-        let houses = houses.into_iter().filter_map(|(_, b)| shapes.block(&b, Order::OutsideIn)).collect();
+        let houses: Vec<_> = houses.into_iter().filter_map(|(_, b)| shapes.block(&b, Order::OutsideIn)).collect();
         // what lies further up in the pile comes later in the list, also from square to square
-        let ground = ground.into_iter().rev().filter_map(|(_, b)| shapes.block(&b, Order::TopDown)).collect();
+        let ground: Vec<_> = ground.into_iter().rev().filter_map(|(_, b)| shapes.block(&b, Order::TopDown)).collect();
         let water = shapes.block(&std::mem::take(&mut world.water), Order::Given);
         let horizon = world.horizon.take().and_then(|b| shapes.block(&b, Order::Given));
         let soft = shapes.block(&soft, Order::TopDown);
-        let cards = cards.into_iter().filter_map(|(_, b)| shapes.block(&b, Order::OutsideIn)).collect();
+        let cards: Vec<_> = cards.into_iter().filter_map(|(_, b)| shapes.block(&b, Order::OutsideIn)).collect();
 
         let mut crew = |b: &Buf| Crew { shape: shapes.solid(b), ..Crew::default() };
         let actors = world.actors.sets.iter().enumerate();
-        let actors = actors.map(|(i, s)| Crew { stay: world.actors.stay(i), ..crew(&s.mesh) }).collect();
-        let cars = world.cars.sets.iter().map(|s| s.as_ref().map_or_else(Crew::default, |s| crew(&s.mesh))).collect();
+        let mut actors: Vec<_> = actors.map(|(i, s)| Crew { stay: world.actors.stay(i), ..crew(&s.mesh) }).collect();
+        let cars = world.cars.sets.iter().map(|s| s.as_ref().map_or_else(Crew::default, |s| crew(&s.mesh)));
+        let mut cars: Vec<_> = cars.collect();
         let furniture = world.furniture.sets.iter().flat_map(|s| [Some(&s.near), s.far.as_ref()]);
-        let furniture = furniture.map(|s| s.map_or_else(Crew::default, |s| crew(&s.mesh))).collect();
+        let mut furniture: Vec<_> = furniture.map(|s| s.map_or_else(Crew::default, |s| crew(&s.mesh))).collect();
         let folk = &world.people.sets;
-        let people = [&folk.fine, &folk.plain, &folk.dog].map(|s| crew(&s.mesh)).to_vec();
+        let mut people = [&folk.fine, &folk.plain, &folk.dog].map(|s| crew(&s.mesh)).to_vec();
         let lamps = crew(&warning_lamp());
         let lights = warning_lights(&world.city);
 
@@ -262,7 +317,7 @@ impl Stage {
             shape: s.as_ref().map_or_else(Shape::default, |s| shapes.leaves(&s.mesh)),
             ..Crew::default()
         });
-        let foliage = foliage.collect();
+        let mut foliage: Vec<_> = foliage.collect();
 
         let most = |n: usize| n.max(1);
         let placed = world.actors.sets.iter().map(|s| s.max).sum::<usize>()
@@ -271,8 +326,38 @@ impl Stage {
         let things = world.cars.sets.iter().flatten().map(|s| s.max).sum::<usize>()
             + world.furniture.sets.iter().map(|s| s.near.max + s.far.as_ref().map_or(0, |f| f.max)).sum::<usize>();
         let figures = folk.fine.max + folk.plain.max + folk.dog.max;
+        let corners = shapes.filled(gpu);
+        let rays = traced.then(|| {
+            fn all<'a>(blocks: impl IntoIterator<Item = &'a Block>, mask: u8, sort: u32) -> Vec<(&'a Block, u8, u32)> {
+                blocks.into_iter().map(|b| (b, mask, sort)).collect()
+            }
+            let squares = [
+                all(&houses, stands::CITY, sort::SQUARE),
+                all(&ground, stands::CITY, sort::SQUARE),
+                all(&soft, stands::SLOPES, sort::SQUARE),
+                all(&cards, stands::SHEETS, sort::SQUARE),
+                all(&water, stands::WATER, sort::POND),
+            ]
+            .concat();
+            let most = placed + things + figures;
+            let mut rays = Rays::new(gpu, &corners, &squares, &forest.kinds(), &forest.list, most);
+            for crew in actors.iter_mut().chain(&mut cars).chain(&mut furniture).filter(|c| c.shape.corners > 0) {
+                crew.nets = vec![rays.net(gpu, &corners, &crew.shape, None)];
+            }
+            for crew in &mut people {
+                let (places, finishes) = (shapes.places(&crew.shape), shapes.finishes(&crew.shape));
+                let posed = |pose| rays::posed(places, finishes, pose);
+                crew.nets =
+                    (0..rays::POSES).map(|pose| rays.net(gpu, &corners, &crew.shape, Some(&posed(pose)))).collect();
+            }
+            for crew in foliage.iter_mut().filter(|c| c.shape.corners > 0) {
+                crew.nets = vec![rays.net(gpu, &corners, &crew.shape, Some(&shapes.leaf_places(&crew.shape)))];
+            }
+            rays
+        });
         Self {
-            corners: shapes.filled(gpu),
+            rays,
+            corners,
             houses,
             ground,
             soft,
@@ -319,6 +404,35 @@ impl Stage {
         gpu.write(&self.placed.buffer, &self.placed.list);
         gpu.write(&self.things.buffer, &self.things.list);
         gpu.write(&self.figures.buffer, &self.figures.list);
+        self.show_to_rays();
+    }
+    /// Puts all that moves into the scene that rays meet.
+    fn show_to_rays(&mut self) {
+        let Some(rays) = &mut self.rays else { return };
+        rays.begin();
+        let all = |list: &Range<u32>| list.start as usize..list.end as usize;
+        let nets = |crews: &'_ [Crew]| -> Vec<(Net, Range<usize>)> {
+            crews.iter().filter_map(|c| Some((c.nets.first()?.clone(), all(&c.list)))).collect()
+        };
+        for (net, list) in nets(&self.actors) {
+            let actors = &self.placed.list[list];
+            actors.iter().for_each(|p| rays.put(&net, rays::rows(&p.m), moves::THINGS, sort::SQUARE, [0; 4]));
+        }
+        for (net, list) in nets(&self.foliage) {
+            for p in &self.placed.list[list] {
+                let paint = [p.own[0] * 255.0, p.own[1] * 127.5, 0.0, 0.0].map(|v| v as u8);
+                rays.put(&net, rays::rows(&p.m), moves::LEAVES, sort::LEAF, paint);
+            }
+        }
+        for (net, list) in nets(&self.cars).into_iter().chain(nets(&self.furniture)) {
+            let things = &self.things.list[list];
+            things.iter().for_each(|t| rays.put(&net, rays::thing(t), moves::THINGS, sort::THING, t.col));
+        }
+        for crew in &self.people {
+            for f in &self.figures.list[all(&crew.list)] {
+                rays.put(&crew.nets[rays::pose_of(f)], rays::figure(f), moves::FOLK, sort::SOMEBODY, f.c);
+            }
+        }
     }
 
     pub fn draw(&self, pass: &mut RenderPass, looks: &Looks, view: &View) {
@@ -341,24 +455,27 @@ impl Stage {
             self.blocks(pass, look, view, &mut self.soft.iter().filter(|_| view.real).chain(cards));
         }
         let actors = self.actors.iter().filter(|c| match view.part {
-            Part::Picture | Part::Movers => true,
+            Part::Picture | Part::Movers | Part::Shapes => true,
             Part::Still => false,
             Part::Lasting => c.stay,
         });
         self.crews(pass, &looks.placed, &self.placed.buffer, &mut { actors });
-        if matches!(view.part, Part::Picture | Part::Movers) {
+        if matches!(view.part, Part::Picture | Part::Movers | Part::Shapes) {
             self.crews(pass, &looks.thing, &self.things.buffer, &mut self.cars.iter().chain(&self.furniture));
             self.crews(pass, &looks.figure, &self.figures.buffer, &mut self.people.iter());
+        }
+        if matches!(view.part, Part::Picture | Part::Movers) {
             pass.set_vertex_buffer(0, self.corners.leaves.slice(..));
             self.crews(pass, &looks.leaf, &self.placed.buffer, &mut self.foliage.iter());
         }
-        if let (Part::Picture, Some(rest)) = (view.part, &looks.rest) {
+        if let Some(water) = &looks.water {
             self.corners(pass, &self.corners.solid);
-            if view.lights {
+            let rest = looks.rest.as_ref().filter(|_| view.lights);
+            if rest.is_some() {
                 self.crews(pass, &looks.placed, &self.placed.buffer, &mut std::iter::once(&self.lamps));
             }
-            self.blocks(pass, &rest.water, view, &mut self.water.iter());
-            if view.lights {
+            self.blocks(pass, water, view, &mut self.water.iter());
+            if let Some(rest) = rest {
                 self.beams(pass, &rest.beam);
             }
         }
@@ -389,7 +506,7 @@ impl Stage {
         let mut blocks: Vec<_> = blocks.map(|b| (length(sub(b.ball.p, view.eye)), b)).collect();
         blocks.sort_by(|a, b| a.0.total_cmp(&b.0));
         // what turns its back on the eye may still throw a shadow
-        let eye = (view.part == Part::Picture).then_some(view.eye);
+        let eye = matches!(view.part, Part::Picture | Part::Shapes).then_some(view.eye);
         pass.set_pipeline(look);
         blocks.iter().for_each(|(_, b)| b.draw(pass, eye));
     }

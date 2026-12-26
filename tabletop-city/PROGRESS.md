@@ -2,7 +2,7 @@
 
 The page in `src/` stays as the reference; the Rust version lives beside it. What is where, and how to build it, is in `README.md`.
 
-**Done; nothing is blocked.** What could not be checked here: there is no graphics card and no phone, so the speed there is unknown, and no Safari or Firefox.
+**Done; nothing is blocked.** Rays are a trial, see below. What could not be checked: phones, so the speed there is unknown, and Safari and Firefox. All but the rays was measured without a graphics card.
 
 ## How close it is
 
@@ -40,6 +40,31 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 - Optimization: a compute shader picks the trees and how finely each is drawn (indirect draws), shadows of all that stands still are kept while the view hardly moves, walls that face away are left out, near things are drawn first (a pixel is painted 1.4 to 1.8 times on average). On phones the blur far from the focus and textures on slanted surfaces cost less.
 - Improvements beyond the original: see `README.md`.
 - Review of all Rust code by fresh eyes, in seven parts. What was clear-cut is fixed, in both versions where both had the fault.
+
+## Rays, a trial
+
+On an Apple M5 with 10 graphics cores, macOS 27.3, with wgpu 31.0.1 and its experimental ray queries. `README.md` says what rays find out and how it is made.
+
+| Time for one frame of 2560 x 1600, in ms | Without rays | `sky` | `sun` | `mirrors` | All three |
+|---|---|---|---|---|---|
+| River, whole city, paper look | 9.5 | 14.6 | 17.0 | 11.2 | 20.3 |
+| River, whole city | 10.5 | 15.9 | 18.2 | 14.9 | 24.6 |
+| River, street | 9.1 | 12.5 | 14.9 | 10.9 | 17.1 |
+| River, downtown | 9.6 | 15.4 | 16.4 | 17.0 | 25.8 |
+| River, along the river, golden hour | 10.2 | 15.5 | 18.2 | 15.1 | 24.8 |
+| River, street at night | 9.1 | 12.6 | 14.7 | 10.8 | 17.0 |
+| River, park, paper look | 9.3 | 13.1 | 16.4 | 10.4 | 17.9 |
+| **All seven** | **67.3** | **99.6** | **115.8** | **90.3** | **147.5** |
+
+- **Without rays nothing has changed**: 30 pictures of all places differ from those before by no more than two runs of the same program do (0.02 % of pixels by more than 3 of 255), and a frame takes the same time.
+- **Memory**: a program that keeps drawing at this size takes 2.0 GB instead of 1.4. wgpu can pack finished nets more tightly (`compact_blas`), which is not done yet.
+- **What it shows**: arches of bridges mirrored whole in the river, where the lens smears the wall over them; glass towers that mirror streets, roofs and each other; mountains upside down in lake and sea; clear shadows by moonlight; deeper shade under crowns and parasols.
+- **Brightness**: by day within 4 % of before. In the golden hour 2 to 7 % darker and at night up to 10 %, as less light truly gets down into the streets.
+- **In motion**: while the camera moves, pictures differ from settled ones by 0.2 to 0.3 of 255 on average.
+- **What is left**: something thinner than a pixel finds no ray of its own and is drawn as without rays. Where shallow water mirrors a glass tower, its fine ribs come out a little grainy.
+- **What would make it cheaper**: the sun costs most, up to eight rays for each pixel near the edge of a shadow. Four might do. `sky` could make do with one pixel in sixteen.
+- **Tests**: wgpu's device that does nothing builds no scenes for rays either, and then complains that they are missing. The tests let that one complaint pass.
+- **Not tried**: other graphics cards. wgpu has ray queries for Vulkan and Direct3D 12, too.
 
 ## Faults that both versions had, now repaired
 

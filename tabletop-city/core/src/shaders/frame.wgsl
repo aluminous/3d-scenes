@@ -49,6 +49,8 @@ struct Frame {
     has_shore: u32,
     // 0 the finished picture, 1 colours, 2 relief, 3 reflectivity
     map: u32,
+    // how wide a pixel is one metre away
+    grain: f32,
     // bow waves: place, direction times speed
     boats: array<vec4f, 8>,
 }

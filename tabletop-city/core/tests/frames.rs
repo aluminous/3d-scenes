@@ -1,8 +1,14 @@
 //! Draws many frames without a graphics card: wgpu checks everything it is told, and does nothing. Any complaint of its
 //! validation ends the test.
 
+use tabletop_city::gpu::Gpu;
+use tabletop_city::light::Hour;
+use tabletop_city::rays::{limits_for_rays, Traced};
+use tabletop_city::scene::{Quality, Scene, Style};
 use tabletop_city::wallpaper::{Input, Wallpaper};
+use tabletop_gen::city::PlaceId;
 use tabletop_gen::prelude::Rng;
+use tabletop_gen::world::World;
 use wgpu::*;
 
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
@@ -14,11 +20,15 @@ fn device(features: Features) -> (Device, Queue) {
     d.backend_options.noop.enable = true;
     let adapter = pollster::block_on(Instance::new(d).request_adapter(&Default::default())).expect("no adapter");
     let largest = Limits { max_texture_dimension_2d: 4096, ..adapter.limits() };
-    let wanted = DeviceDescriptor {
-        required_limits: Limits::downlevel_defaults().using_resolution(largest),
-        required_features: features,
-        ..Default::default()
-    };
+    let mut required_limits = Limits::downlevel_defaults().using_resolution(largest);
+    let mut experimental_features = ExperimentalFeatures::disabled();
+    if features.contains(Features::EXPERIMENTAL_RAY_QUERY) {
+        required_limits = limits_for_rays(required_limits);
+        // Safety: this device does nothing at all
+        experimental_features = unsafe { ExperimentalFeatures::enabled() };
+    }
+    let wanted =
+        DeviceDescriptor { required_limits, required_features: features, experimental_features, ..Default::default() };
     pollster::block_on(adapter.request_device(&wanted)).expect("no device")
 }
 
@@ -72,6 +82,51 @@ fn a_phone_with_few_features_draws_without_complaints() {
 #[test]
 fn a_better_one_does_too() {
     run(2, Features::SHADER_EARLY_DEPTH_TEST);
+}
+
+/// Draws a city with these rays while everything changes on which they depend.
+fn trace(features: Features, traced: Traced) {
+    let (device, queue) = device(features);
+    // a device that does nothing builds no scenes for rays either, and wgpu notices: the only complaint that is all right
+    let complain = |e: Error| assert!(e.to_string().contains("is used before it is built"), "{e}");
+    device.on_uncaptured_error(std::sync::Arc::new(complain));
+    let gpu = Gpu { device: device.clone(), queue, timer: None };
+    let quality = Quality { maps: 64, shade: [512; 2], sky: [512, 128], traced, ..Quality::LARGE };
+    let mut scene = Scene::new(gpu, FORMAT, World::build(PlaceId::River, 7.0, quality.much), quality);
+    let draw = |scene: &mut Scene, [width, height]: [u32; 2], frames| {
+        scene.resize([width, height]);
+        let target = canvas(&device, (width, height));
+        for _ in 0..frames {
+            scene.frame(&target, 1.0 / 30.0);
+            device.poll(PollType::Poll).expect("the device is gone");
+        }
+    };
+    draw(&mut scene, [1280, 800], 5);
+    // the look spreads and night falls
+    scene.set_style(Style::Real, false);
+    scene.set_hour(Hour::Night);
+    draw(&mut scene, [801, 1279], 40);
+    // another city has rays of its own
+    scene.show(World::build(PlaceId::Canals, 7.0, quality.much));
+    draw(&mut scene, [801, 1279], 3);
+    draw(&mut scene, [2, 3], 3);
+}
+#[test]
+fn rays_are_traced_without_complaints() {
+    trace(Features::EXPERIMENTAL_RAY_QUERY, Traced::ALL);
+}
+#[test]
+fn some_of_them_are_enough() {
+    let only = |sky, sun, mirrors| trace(Features::EXPERIMENTAL_RAY_QUERY, Traced { sky, sun, mirrors });
+    std::thread::scope(|s| {
+        s.spawn(|| only(true, false, false));
+        s.spawn(|| only(false, true, false));
+        s.spawn(|| only(false, false, true));
+    });
+}
+#[test]
+fn nobody_minds_when_they_cannot_be_traced() {
+    trace(Features::empty(), Traced::ALL);
 }
 
 /// Everything changes at random moments, for as many frames as FRAMES says.

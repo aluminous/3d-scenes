@@ -58,6 +58,9 @@ impl Drop for Pick {
 pub struct Forest {
     /// where each tree stands; those of a kind follow each other
     pub places: Buffer,
+    pub list: Vec<Placed>,
+    /// the finest shape of each kind
+    fine: [Shape; KINDS],
     /// a ball round each
     balls: Buffer,
     starts: [u32; KINDS + 1],
@@ -78,6 +81,7 @@ impl Forest {
         let mut places: Vec<Placed> = vec![];
         let mut balls: Vec<[f32; 4]> = vec![];
         let mut starts = [0; KINDS + 1];
+        let mut fine: [Shape; KINDS] = Default::default();
         let mut draws = vec![];
         for kind in 0..KINDS {
             let mesh = |detail| tree(detail, kind as u8, 5.0 + kind as f64);
@@ -88,7 +92,9 @@ impl Forest {
                 places.push(*t);
             }
             starts[kind + 1] = places.len() as u32;
-            for shape in [far_shape(kind), mesh(1), mesh(2)].map(|m| shapes.tree(&m)) {
+            let levels = [far_shape(kind), mesh(1), mesh(2)].map(|m| shapes.tree(&m));
+            fine[kind] = levels[LEVELS - 1].clone();
+            for shape in levels {
                 draws.push(DrawIndexedIndirectArgs {
                     index_count: shape.indices.len() as u32,
                     instance_count: 0,
@@ -98,6 +104,7 @@ impl Forest {
                 });
             }
         }
+        let list = places.clone();
         // buffers must not be empty
         balls.resize(balls.len().max(1), [0.0; 4]);
         places.resize(places.len().max(1), Placed::zeroed());
@@ -122,14 +129,20 @@ impl Forest {
             starts,
             empty: gpu.filled("no trees", BufferUsages::COPY_SRC, &draws),
             places: gpu.filled("trees", BufferUsages::STORAGE, &places),
+            list,
+            fine,
             pipeline: gpu.compute("pick", &module, &[&layout]),
             balls,
         }
     }
 
+    /// The finest shape of each kind of tree, and how many there are of it.
+    pub fn kinds(&self) -> [(Shape, u32); KINDS] {
+        std::array::from_fn(|kind| (self.fine[kind].clone(), self.starts[kind + 1] - self.starts[kind]))
+    }
     fn of(&self, part: Part) -> Option<&Pick> {
         match part {
-            Part::Picture => Some(&self.picks[0]),
+            Part::Picture | Part::Shapes => Some(&self.picks[0]),
             Part::Still => Some(&self.picks[1]),
             Part::Lasting => Some(&self.picks[2]),
             Part::Movers => None,

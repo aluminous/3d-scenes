@@ -6,7 +6,7 @@ struct Point {
     @location(1) normal: vec3f,
     // walls: bays and floors, streets: metres
     @location(2) uv: vec2f,
-    // texture layer, number of the building or half the width of a street, kind of surface, flag
+    // texture layer, number of the building or half the width of a street (-1 for people and dogs), kind of surface, flag
     @location(3) @interpolate(flat) mat: vec4f,
     @location(4) col: vec4f,
 }
@@ -135,5 +135,5 @@ fn vs_figure(c: Corner, at: Figure) -> Point {
     if part == 4 || part == 8 || part == 10 {
         tone = .93;
     }
-    return point(p, normal, c.uv, vec4f(255., 0., 0., blue), vec4f(col, tone));
+    return point(p, normal, c.uv, vec4f(255., -1., 0., blue), vec4f(col, tone));
 }

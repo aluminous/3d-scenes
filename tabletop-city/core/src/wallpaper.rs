@@ -7,6 +7,7 @@ use wgpu::*;
 use crate::gpu::Gpu;
 use crate::light::Hour;
 use crate::math::*;
+use crate::rays::Traced;
 use crate::scene::{Quality, Scene, Style};
 
 /// What can change from one frame to the next.
@@ -70,12 +71,14 @@ pub struct Wallpaper {
     tall: f64,
 }
 
-/// How much work goes into a picture, and how many of its pixels go to a dp.
+/// How much work goes into a picture, and how many of its pixels go to a dp. A device that can trace rays does so at every
+/// quality: the app asks for one only if that is switched on.
 fn effort(quality: u32) -> (Quality, f64) {
+    let small = Quality { traced: Traced::ALL, ..Quality::SMALL };
     match quality {
-        0 => (Quality { samples: 1, ..Quality::SMALL }, 1.0),
-        1 => (Quality::SMALL, 1.5),
-        _ => (Quality { maps: 512, sky: [4096, 1024], ..Quality::SMALL }, 2.0),
+        0 => (Quality { samples: 1, ..small }, 1.0),
+        1 => (small, 1.5),
+        _ => (Quality { maps: 512, sky: [4096, 1024], ..small }, 2.0),
     }
 }
 /// A setting, or its default if there is none.

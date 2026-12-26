@@ -1,16 +1,6 @@
 // A surface as its material describes it, and the light on it. Every surface knows both looks; which of them shows
 // is up to `look`.
 
-@group(1) @binding(12) var maps: sampler;
-@group(1) @binding(13) var colour_map: texture_2d_array<f32>;
-@group(1) @binding(14) var finish_map: texture_2d_array<f32>;
-@group(1) @binding(15) var relief_map: texture_2d_array<f32>;
-@group(1) @binding(16) var lamp_map: texture_2d<f32>;
-
-const WARM = vec3f(1., .62, .30);
-const ASPHALT = 18;
-const PAVERS = 17;
-
 var<private> spot: vec3f;
 var<private> to_eye: vec3f;
 var<private> dist: f32;
@@ -34,6 +24,7 @@ var<private> glow_colour: vec3f;
 var<private> crooked: vec3f;
 
 fn begin(p: Point) {
+    begin_pixel(p.clip);
     spot = p.spot;
     look = look_at(spot);
     to_eye = frame.eye - spot;
@@ -51,13 +42,8 @@ fn begin(p: Point) {
     crooked = vec3f(0.);
     // before any pattern: the tint alone, and card of the same tone
     let tint = p.col.rgb * p.col.rgb;
-    let tone = p.col.a;
     photo = tint;
-    card = vec3f(tone * tone * .95);
-    if tone < .62 {
-        card = select(card * vec3f(.86, .95, 1.08), tint * .32 + vec3f(.42, .34, .25), p.mat.x < 32.);
-    }
-    card *= mix(vec3f(1.), tint / max(max(tint.r, tint.g), max(tint.b, .05)), .07);
+    card = plain_card(tint, p.col.a, p.mat.x < 32.);
 }
 
 // What glass mirrors: walks over the height map until it meets a building, or else shows the sky.
@@ -94,11 +80,8 @@ fn paper(vis: f32, light_above: f32, open: f32, streets: vec3f, lamp: bool) -> v
         a *= 1. + (noise(spot * .43).g - .5) * rise(420., 60., dist) * .05;
     }
     let d = max(dot(normalize(mix(flat_normal, normal, .85)), frame.sun), 0.);
-    let around = mix(frame.ground_light[0].rgb, frame.sky_light[0].rgb, light_above) * open * mix(1., open_sky, .9)
-        * (1. + .3 * frame.close);
-    let bounce = frame.sun_light[0].rgb * .085 * (1. - .6 * light_above) * open;
     let through = select(mix(vec3f(1., .60, .30), glow_colour, .35), glow_colour, lamp);
-    return a * (frame.sun_light[0].rgb * d * vis + around + bounce + streets * .34 * open_sky)
+    return a * (frame.sun_light[0].rgb * d * vis + light_on_card(light_above, open) + streets * .34 * open_sky)
         + through * glow * .8 + a * through * frame.night * .05 * (1. - glass);
 }
 
@@ -107,10 +90,7 @@ fn realistic(vis: f32, light_above: f32, open: f32, streets: vec3f, tint: vec3f,
     let half = normalize(to_eye + frame.sun);
     let metal = mix(vec3f(.04), mix(vec3f(.55), tint, .3), shine * (1. - glass));
     let base = mix(metal, select(vec3f(.09), vec3f(.10) + tint * .42, pale), glass);
-    var around = mix(frame.ground_light[1].rgb, frame.sky_light[1].rgb, light_above) * open * open_sky;
-    let grey = vec3f(1.05, 1., .93) * dot(around, vec3f(.3, .45, .25));
-    around = mix(around, grey, .45 * frame.close) * (1. + .4 * frame.close);
-    let bounce = sun * vec3f(.075, .066, .055) * (1. - .7 * light_above) * open;
+    var around = light_on_stone(light_above, open);
     let facing = max(dot(normal, to_eye), .02);
     let mirror = base + (1. - base) * fifth(1. - facing) * (1. - rough) * .85;
     let highlight = gleam(max(dot(normal, half), 0.), max(rough, .13)) * .25;
@@ -120,13 +100,13 @@ fn realistic(vis: f32, light_above: f32, open: f32, streets: vec3f, tint: vec3f,
         let behind = pow(max(dot(-to_eye, frame.sun), 0.), 3.) * .35;
         around += sun * behind * vis * .4;
     }
-    var c = photo * (1. - shine * .5 * (1. - glass)) * (sun * direct * vis + around + bounce + streets * .62)
+    var c = photo * (1. - shine * .5 * (1. - glass)) * (sun * direct * vis + around + streets * .62)
         + sun * min(highlight, 9.) * mirror * direct * vis;
     if shine > .05 {
         let r = reflect(-to_eye, normalize(mix(flat_normal, normal, .35) + crooked));
         var e: vec3f;
         if glass > .3 && dist < 2200. {
-            e = city_mirrored(spot, r);
+            e = glass_mirrors(spot, r);
         } else {
             e = mirrored(normalize(vec3f(r.x, abs(r.y) * .6 + .05, r.z)), max(rough, .25));
         }
@@ -144,10 +124,11 @@ fn finished(tint: vec3f, lamps: f32, lamp: bool, leafy: bool, pale: bool) -> vec
         return vec4f(material(), 0.);
     }
     let open = mix(openness(spot, flat_normal), 1., frame.close * .5);
+    look_round(open, leafy);
     // what turns away from the sun lies in the shade anyway
     var vis = open_sun * rise(-.02, .12, dot(flat_normal, frame.sun));
     if vis > 0. {
-        vis *= shadow(spot, flat_normal) * cloud_shadow(spot);
+        vis *= sunlight(spot, flat_normal, leafy) * cloud_shadow(spot);
     }
     let light_above = normal.y * .5 + .5;
     var streets = vec3f(0.);
@@ -155,7 +136,7 @@ fn finished(tint: vec3f, lamps: f32, lamp: bool, leafy: bool, pale: bool) -> vec
         // lit streets shine up the walls
         let around = heights_at(spot.xz);
         let up = max(spot.y - around.b, 0.);
-        streets = vec3f(1., .52, .2) * frame.night * exp(-up / 10.) * rise(1., 9., around.g);
+        streets = vec3f(1., .52, .2) * frame.night * exp(-up / 10.) * rise(1., 9., around.g) * STREETS_GLOW;
         if dist < 640. && lamps > 0. {
             let pool = textureSampleLevel(lamp_map, smooth_edge, (spot.xz + vec2f(0., 250.)) / 3840. + .5, 0.).r;
             let above = max(up - 1.5, 0.) / 5.5;

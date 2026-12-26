@@ -1,7 +1,5 @@
 // Open country: the smooth ground of the realistic look, and the same relief as stacked card.
 
-const CARD = 15;
-
 @fragment
 fn fs(p: Point) -> @location(0) vec4f {
     begin(p);

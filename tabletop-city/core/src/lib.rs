@@ -6,6 +6,7 @@
 mod bindings;
 pub mod camera;
 mod code;
+mod finder;
 mod forest;
 mod frame;
 pub mod gpu;
@@ -15,6 +16,7 @@ mod maps;
 mod math;
 mod mood;
 mod plan;
+pub mod rays;
 pub mod scene;
 mod shade;
 mod shapes;

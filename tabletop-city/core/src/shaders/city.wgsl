@@ -18,15 +18,6 @@ fn line(d: f32, w: f32) -> f32 {
     return saturate((w - abs(d)) / a + .5) * min(1., w * 2. / a);
 }
 
-const STREET = 1;
-const AVENUE = 2;
-const HIGHWAY = 3;
-const RAIL = 4;
-const CROSSING = 5;
-const PATH = 6;
-const PITCH = 7;
-const HELIPAD = 8;
-
 // Streets, rails and other ground with lines on it. `hw` is half the width of a street.
 fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy: vec2f) {
     let x = uv.x;
@@ -242,19 +233,9 @@ fn textured(p: Point, layer: i32, flag: i32, tint: vec3f, dx: vec2f, dy: vec2f, 
         glow = (.22 + .78 * exp(-dot(q, q) / 50.)) * .3 * frame.night;
     }
 }
-// Whether there is light in a room. After so many seconds that may have changed, for each room at its own time. The
-// clock starts again after 80 such evenings.
-const EVENING = 125.;
-fn lit(room: vec2f, share: f32) -> f32 {
-    if frame.lit <= 0. {
-        return 0.;
-    }
-    let evening = floor(frame.time / EVENING + hash(room + 5.1)) % 80.;
-    return step(hash(room + evening * vec2f(17.3, 9.1)), share * frame.lit);
-}
 // Blinds, crooked panes and lights behind the windows.
 fn windows(uv: vec2f, cell: vec2f, layer: i32, seed: f32, one: f32, blend: f32, across: vec3f, up: vec3f) {
-    var other = hash(cell.yx + seed * 1.7 + 9.);
+    let other = hash(cell.yx + seed * 1.7 + 9.);
     crooked = (across * (one - .5) + up * (other - .5)) * .075 * rise(1500., 200., dist);
     let near = rise(900., 300., dist);
     let blind = step(1. - other * .75, fract(uv.y * 4.)) * step(.45, one);
@@ -264,38 +245,11 @@ fn windows(uv: vec2f, cell: vec2f, layer: i32, seed: f32, one: f32, blend: f32, 
     if layer < 2 {
         photo *= mix(1., .55, glass);
     }
-    // some houses are busier than others
-    let busy = .35 + 1.1 * hash(vec2f(seed, 4.));
-    let share = select(.30, .9, layer == 12) * busy;
-    var on = lit(cell + seed * 5.3 + 2., share);
-    if layer < 3 {
-        // whole floors of offices
-        on = max(on * .8, lit(vec2f(cell.y, seed), .13 * busy));
-    }
-    on = mix(on, share * frame.lit * .95, blend);
-    other = mix(other, .5, blend);
-    glow = on * glass * (.35 + .95 * other);
-    glow_colour = mix(vec3f(1., .56, .24), vec3f(.86, .92, 1.), step(.8, other) * .8);
-    if layer == 12 {
-        glow_colour = mix(glow_colour, vec3f(1., .75, .45), .5);
-    }
+    let light = room_light(cell, layer, seed, other, blend);
+    glow = light.a * glass;
+    glow_colour = light.rgb;
 }
 
-const SOLAR = 10;
-const METAL = 11;
-const PANE = 13;
-
-// Blues of people's clothes in the paper look.
-fn blue(flag: i32) -> vec3f {
-    switch flag {
-        case 20: { return vec3f(.035, .24, .66); }
-        case 21: { return vec3f(.06, .38, .80); }
-        case 22: { return vec3f(.30, .60, .88); }
-        case 23: { return vec3f(.05, .15, .34); }
-        case 24: { return vec3f(.40, .52, .68); }
-        default: { return vec3f(.33, .43, .57); }
-    }
-}
 // Surfaces of one colour, and lamps.
 fn plain(p: Point, kind: i32, flag: i32, tint: vec3f) {
     if kind == METAL {

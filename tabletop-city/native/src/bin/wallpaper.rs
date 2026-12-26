@@ -28,7 +28,7 @@ fn main() {
     let hour = list("hour", &[12.0]);
     let mut input = Input { dt: 0.0, hour: hour[0], settings: &before, page: 0.5, tilt: [0.0; 2] };
 
-    let (gpu, card) = pollster::block_on(open());
+    let (gpu, card) = pollster::block_on(open(false));
     let start = Instant::now();
     let mut wallpaper = Wallpaper::new(gpu.device.clone(), gpu.queue.clone(), FORMAT, quality, &input);
     wait(&gpu.device);

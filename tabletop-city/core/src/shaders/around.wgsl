@@ -9,6 +9,24 @@
 @group(1) @binding(9) var mirrored_sky: texture_2d<f32>;
 @group(1) @binding(10) var height_map: texture_2d<f32>;
 @group(1) @binding(11) var shore_map: texture_2d<f32>;
+// of materials
+@group(1) @binding(12) var maps: sampler;
+@group(1) @binding(13) var colour_map: texture_2d_array<f32>;
+@group(1) @binding(14) var finish_map: texture_2d_array<f32>;
+@group(1) @binding(15) var relief_map: texture_2d_array<f32>;
+@group(1) @binding(16) var lamp_map: texture_2d<f32>;
+
+// The pixel that is being painted, how far away the surface is there, along the line of sight, and how much further to the right
+// and below.
+var<private> pixel: vec2f;
+var<private> away: f32;
+var<private> slope: vec2f;
+// `clip` as `Point` has it.
+fn begin_pixel(clip: vec4f) {
+    pixel = clip.xy;
+    away = 1. / clip.w;
+    slope = vec2f(dpdx(away), dpdy(away));
+}
 
 fn noise(p: vec3f) -> vec4f {
     return textureSampleLevel(noise_map, tiled, p, 0.);
@@ -85,13 +103,16 @@ fn mirrored(r: vec3f, blur: f32) -> vec3f {
     let uv = vec2f(fract(atan2(r.x, -r.z) / 6.2831853), asin(clamp(r.y, -1., 1.)) / 3.14159 + .5);
     return textureSampleLevel(mirrored_sky, sky_sampler, uv, blur * 6.).rgb;
 }
-// How much of what is there the haze hides.
-fn thickness(p: vec3f) -> f32 {
-    let far = length(frame.eye - p) - frame.haze.x;
+// How much the haze hides at this distance.
+fn thickness_over(metres: f32) -> f32 {
+    let far = metres - frame.haze.x;
     if far <= 0. {
         return 0.;
     }
     return saturate(1. - exp(-pow(far / frame.haze.y, 1.25) * 1.9));
+}
+fn thickness(p: vec3f) -> f32 {
+    return thickness_over(length(frame.eye - p));
 }
 fn haze(c: vec3f, p: vec3f, to_eye: vec3f, look: f32) -> vec3f {
     let k = thickness(p);
