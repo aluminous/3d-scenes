@@ -16,3 +16,5 @@ wasm-opt -O3 --mvp-features --enable-bulk-memory --enable-bulk-memory-opt --enab
 sed 's|src="js/main.js"|src="main.js"|' index.html > "$out/index.html"
 cp web/main.js web/worker.js "$out"
 cp js/*.js "$out/webgl"
+# the shaders for GSR 2 are inside, and its license comes along with every copy of them
+cp core/src/shaders/gsr2-license.txt "$out"

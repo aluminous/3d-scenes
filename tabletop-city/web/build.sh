@@ -25,6 +25,8 @@ assert found == 1, 'the scripts of the page have changed'
 page = page.replace('JavaScript and WebGL 2', 'JavaScript').replace('Loading the 3D library', 'Loading')
 page = page.replace('A WebGL showcase', 'A WebGPU showcase').replace('%THUMBS%', 'places.webp')
 open(sys.argv[1] + '/index.html', 'w').write(page)
-for a, b in [('web/page.js', 'page.js'), ('src/places.webp', 'places.webp'), ('index.html', 'original.html')]:
+# the shaders for GSR 2 are inside, and its license comes along with every copy of them
+for a, b in [('web/page.js', 'page.js'), ('src/places.webp', 'places.webp'), ('index.html', 'original.html'),
+             ('core/src/shaders/lens/gsr2-license.txt', 'gsr2-license.txt')]:
     shutil.copy(a, f'{sys.argv[1]}/{b}')
 P
