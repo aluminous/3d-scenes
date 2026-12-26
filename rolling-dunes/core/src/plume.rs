@@ -165,6 +165,7 @@ impl Plume {
                 layouts: &[layout],
                 buffers: &[],
                 strip: false,
+                inside: false,
                 target,
                 blend: None,
                 depth: None,

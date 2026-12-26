@@ -94,9 +94,8 @@ fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
   let t = clamp((vec3f(x) - at.xyz)/(at.yzw - at.xyz), vec3f(0.), vec3f(1.));
   return v.x + dot(t, v.yzw - v.xyz);
 }
-@fragment fn fs(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-  // the far side of the wedge, so that the eye may be in it
-  if front { discard; }
+// Only the far side of the wedge comes here, so that the eye may be in it
+@fragment fn fs(v: Out) -> @location(0) vec4f {
   let far = length(v.way);
   let d = v.way/far;
   let wind = f.wind.xy;

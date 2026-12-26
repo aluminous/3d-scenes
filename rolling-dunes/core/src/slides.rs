@@ -140,6 +140,7 @@ impl Slides {
                 layouts,
                 buffers: &[],
                 strip: false,
+                inside: false,
                 target,
                 blend: None,
                 depth: None,

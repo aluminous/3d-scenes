@@ -74,6 +74,7 @@ impl Upscale {
                 layouts: &[all, own],
                 buffers: &[],
                 strip: false,
+                inside: false,
                 target: LIGHT,
                 blend: None,
                 depth: None,

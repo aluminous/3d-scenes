@@ -345,6 +345,7 @@ impl Scene {
             layouts: &[&layout],
             buffers: &[],
             strip: false,
+            inside: false,
             target: LIGHT,
             blend: None,
             depth: None,
@@ -359,6 +360,7 @@ impl Scene {
                 attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4],
             }],
             strip: true,
+            inside: true,
             blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             ..plain
         });
@@ -457,6 +459,7 @@ impl Scene {
                     attributes: &vertex_attr_array![0 => Float32x4],
                 }],
                 strip: false,
+                inside: false,
                 target: LIGHT,
                 blend: None,
                 depth: Some((CompareFunction::Greater, true)),

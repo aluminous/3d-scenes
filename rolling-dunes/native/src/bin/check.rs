@@ -5,7 +5,7 @@
 
 use rolling_dunes::places::PLACES;
 use rolling_dunes::wallpaper::{Hand, Input, Wallpaper};
-use rolling_dunes::{Effort, Scene};
+use rolling_dunes::{Effort, Now, Scene};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use wgpu::*;
@@ -98,6 +98,22 @@ fn slides() {
     );
     assert!(ran > 200, "nothing slid");
     assert!((-0.5..4.).contains(&more), "sand came from nowhere, or went there");
+    // The dust of the edge above goes over us: we are in one of the bodies that it is drawn with
+    let t = picture(&scene.gpu.device, (64, 138));
+    let mut sky = |wind: f32| {
+        let still =
+            Now { dt: 0., hour: 16.8, wind, dust: 0.25, photo: 1., aside: 0., lean: [0.; 2], stand: None, touch: None };
+        scene.frame(&t.create_view(&Default::default()), &still);
+        let pixels = native::read(&scene.gpu, &t, 4);
+        pixels.chunks_exact(4).take(64 * 34).map(|p| f32::from(p[0])).collect::<Vec<_>>()
+    };
+    let (blown, clear) = (sky(1.), sky(0.));
+    let dust = [0, 32].map(|from| {
+        let there = |i: &usize| (from..from + 32).contains(&(i % 64)) && (blown[*i] - clear[*i]).abs() > 3.;
+        (0..blown.len()).filter(there).count() as f32 / (blown.len() / 2) as f32
+    });
+    println!("dust in {:.0} % of the sky on the left and {:.0} % on the right", 100. * dust[0], 100. * dust[1]);
+    assert!(dust[0] > 0.2 && dust[1] > 0.2, "the dust ends in the middle of the sky");
 }
 
 fn main() {

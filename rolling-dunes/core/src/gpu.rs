@@ -66,6 +66,9 @@ pub struct Look<'a> {
     pub layouts: &'a [&'a BindGroupLayout],
     pub buffers: &'a [VertexBufferLayout<'a>],
     pub strip: bool,
+    /// Draws only the side of a body that is turned away from the eye: it is there also for an eye in the body. For
+    /// this its triangles have to run round to the left as seen from within.
+    pub inside: bool,
     pub target: TextureFormat,
     pub blend: Option<BlendState>,
     /// How near something must be to be seen, and whether it hides what is behind it. Near is 1, far is 0.
@@ -165,6 +168,7 @@ impl Gpu {
             },
             primitive: PrimitiveState {
                 topology: if look.strip { PrimitiveTopology::TriangleStrip } else { PrimitiveTopology::TriangleList },
+                cull_mode: look.inside.then_some(Face::Back),
                 ..Default::default()
             },
             depth_stencil: look.depth.map(|(compare, write)| DepthStencilState {

@@ -133,6 +133,7 @@ pub fn tile(gpu: &Gpu) -> TextureView {
             attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x2],
         }],
         strip: true,
+        inside: false,
         target: FORMAT,
         blend: None,
         depth: Some((CompareFunction::Greater, true)),
