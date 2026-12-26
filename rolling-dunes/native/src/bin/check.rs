@@ -118,7 +118,7 @@ fn slides() {
 
 /// The sand that runs over the ground: at any moment about as much as `running.wgsl` counts on, but not in the same places.
 fn streamers() {
-    const MEAN: f32 = 0.0925;
+    const MEAN: f32 = 0.0975;
     let (gpu, _) = pollster::block_on(native::open());
     let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 0);

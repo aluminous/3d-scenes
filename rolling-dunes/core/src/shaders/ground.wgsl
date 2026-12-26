@@ -464,12 +464,11 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
     let near_ = s.still.y;
     let blown = lifts(gust(q, t, max(length(dx), length(dy))))*(0.25 + 0.75*near_*near_)*exposed;
     if blown > 0.01 {
-      // It is a layer on the ground, some 15 cm high and thinner toward the top. A look along the ground is in it for a long
-      // way, and so goes through one streamer after the other: that is what makes them soft. From afar they are to look like
-      // silk, not like scratches
+      // It is a layer on the ground, some 20 cm high and thinner toward the top. A look along the ground is in it for a long
+      // way, and so goes through one streamer after the other: that is what makes them soft
       let low = max(-onto, 0.02);
-      let way = on_wind(d.xy)*0.15/low;
-      let blur = max(0.05/low, 4.*px);
+      let way = on_wind(d.xy)*0.08/low;
+      let blur = max(0.03/low, 4.*px);
       let from_ = moves_with(q, t);
       let bent = bends(from_);
       let runs = 0.25*(running(from_ - 0.13*way, bent, blur) + running(from_ - 0.47*way, bent, blur)

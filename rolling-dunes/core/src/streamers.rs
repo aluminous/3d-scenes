@@ -11,8 +11,8 @@
 use crate::gpu::*;
 use wgpu::*;
 
-/// Points of the piece along the wind, and as many across.
-const SIZE: u32 = 256;
+/// Points of the piece along the wind, and across, where the streamers are narrow.
+const SIZE: [u32; 2] = [256, 512];
 /// The piece, and how often it is there at half the size of the one before, for what is far away.
 const LEVELS: u32 = 7;
 const FORMAT: TextureFormat = TextureFormat::R16Float;
@@ -61,7 +61,7 @@ impl Streamers {
         };
         let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC;
         let sides = [(); 2].map(|_| {
-            let all = gpu.texture("streamers", [SIZE, SIZE, 1], FORMAT, usage, LEVELS, 1);
+            let all = gpu.texture("streamers", [SIZE[0], SIZE[1], 1], FORMAT, usage, LEVELS, 1);
             let level = |base_mip_level| {
                 all.create_view(&TextureViewDescriptor {
                     base_mip_level,
