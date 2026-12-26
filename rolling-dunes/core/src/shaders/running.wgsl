@@ -32,5 +32,11 @@ fn running(q: vec2f, bends: vec3f, wide: f32) -> f32 {
   if one > 0. { sum += one*textureSampleLevel(streams_t, round_, at/PIECE, blur).r; }
   if other > 0. { sum += other*textureSampleLevel(streams_t, round_, (at*vec2f(0.8, -0.8) + vec2f(11., 5.))/PIECE, blur - 0.3).r; }
   if far > 0. { sum += far*textureSampleLevel(streams_t, round_, (at*vec2f(0.4, -0.8) + vec2f(5., 12.))/PIECE, blur - 0.3).r; }
+  // right before us each has threads of its own
+  let near_ = 1. - smoothstep(0.1, 0.25, wide);
+  if near_ > 0. {
+    let fine = textureSampleLevel(streams_t, round_, (at*vec2f(2.3, -3.1) + vec2f(3., 9.))/PIECE, blur + 1.4).r;
+    sum *= mix(1., 0.3 + 0.7*fine/MEAN, near_);
+  }
   return sum/MEAN;
 }

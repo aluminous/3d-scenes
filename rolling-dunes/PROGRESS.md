@@ -2,11 +2,11 @@
 
 Everything in `PLAN.md` is built: the land, the light, sand at every distance, blowing dust, sliding sand, all eight places, night, the wallpaper and the web page. On the page, and on the scene's page in the app, one can fly about with a finger or two.
 
-The last round came from trying it on a phone: dunes of many sizes, air and slides that are simulated, gusts, a moon that looks like one, fingers in the app, and GSR 2 as an option.
+The last round came from trying it on a phone: dunes of many sizes, dust, streamers and slides that are simulated, gusts, a moon that looks like one, fingers in the app, and GSR 2 as an option.
 
 ## On a phone
 
-One phone has run it: Adreno 830, Android 17. **That was before the last round**, so without the simulated dust and slides, on smaller land. On a software driver those two take about an eighth of a frame at "Slip face".
+One phone has run it: Adreno 830, Android 17. **That was before the last round**, so without the simulated dust, streamers and slides, on smaller land. On a software driver dust and slides take about an eighth of a frame at "Slip face", and the streamers less than a hundredth.
 
 - The app's benchmark, in milliseconds a frame, as fast as it can. 33 are enough for 30 frames a second, 17 for 60:
 
@@ -29,14 +29,15 @@ All of this comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chr
 | Sand neither made nor lost while the dunes grow | 1.0000 of it kept in both sand seas. The finer squares have open edges and keep 0.9993 to 1.0011 |
 | No sand steeper than it can lie (`cargo test`) | At most 0.5 % of any square lies steeper than 35.5°, away from rocks |
 | Sand that slides (`check slides`) | In 12 seconds of full wind 1.4 m³ come to a stretch of 1100 m², no heap gets higher than half a meter and no hole deeper than 20 cm, and nothing runs faster than 1 m/s. The dust off the edge fills the sky on both sides of whoever stands behind it |
+| Sand that runs over the ground (`check slides`) | At twelve moments the simulated piece holds 0.91 to 1.01 of the sand that the drawing counts on, and it keeps changing. Half of the streamers are wider than 0.34 m, and their middles 1 m apart |
 | Never black | No black pixel at 8 places through a day with jumps of the clock (`check days`). Mean brightness never under 43 of 255 |
 | The page in Chromium | All eight places load and draw, three of them also with GSR 2, and the browser has nothing to say about them. One finger, two fingers, pinch, mouse, wheel and keys do what they should, and the clock goes to midnight. If the graphics device is taken away, the page asks for another one and goes on. If something breaks, it says so and offers to start again |
-| GSR 2 against a picture drawn in full, 824 × 1700 | At rest, after 15 frames, 1 to 2.4 of 255 off (root mean square), and 6 at "Grains", where hardly two pictures are alike. While the view moves 0.7 to 3.3; then edges show small steps at twice the size. The first picture is right at once (`check odd`) |
+| GSR 2 against a picture drawn in full, 824 × 1700 | At rest, after 15 frames, 1 to 2.4 of 255 off (root mean square), and 6 at "Grains", where hardly two pictures are alike. While the view moves 0.7 to 3.3, and while sand runs over the ground 1 to 2.2; then edges show small steps at twice the size. The first picture is right at once (`check odd`) |
 | How sharp the page draws | With pretended screens and speeds it finds the right size: all the pixels of the screen for a quick phone after 10 seconds, fewer for a slow one, and it takes them back at a place that is too heavy |
 | The wallpaper calls (`check odd`) | 29 inputs, most of them odd, at 6 odd sizes, with and without GSR 2: no complaint from the driver. Fingers move the view even if they come and go between two frames, and two taps bring it back |
 | The library for the wallpaper app, built for a computer | Draws through `wallpaper-app/tools/pictures.py`. A frame takes 0.9 ms of processor time, 1.5 at "Slip face" and 1.8 at "Grains", and about 3 in the first 20 frames at a place |
 | The wallpaper in an Android 14 emulator, as an app with this scene alone (a copy of `wallpaper-app/android/build.py` with one folder and a name of its own, `app.scenes.dunes`) | Works without a crash: the picker, the scene's page, one finger that turns the view, two that pull it along and spread, two taps that bring it back, GSR 2 switched on while it plays, the whole benchmark with "Upscaling", Android's preview and the home screen. Seen: "Slip face". Before the last round also Android's gear, the lock screen, sleeping and waking, tilting, turning the screen, and leaving twice while it loads; behind another app and with the screen off it took no processor time |
-| Flicker, by turning the view by a quarter of a pixel at a time | At "The great dune", "Crescent ridges", "Along the crest", "Ripple field" and "Slip face" at most 0.02 % of the pixels blink. At "Grains" 0.3 % |
+| Flicker, by turning the view by a quarter of a pixel at a time | At "The great dune", "Crescent ridges", "Along the crest", "Ripple field" and "Slip face" at most 0.02 % of the pixels blink. At "Grains" 0.3 %. That is without wind. With sand running over the ground, and time standing still, at most 0.003 % at the first three of them |
 | The ground while one moves over it | No visible jump when a square is exchanged for a finer one, on three paths compared step by step |
 | New shadows when the sun moves, in Chromium, before the last round | 7 to 17 ms of processor time a frame while the day passes, 15 to 30 while the hour is dragged |
 
@@ -59,6 +60,7 @@ On llvmpipe, 540 × 1200, "The great dune" takes about 0.4 s a frame and "Grains
 ## Learned
 
 - **Noise that is pushed along never looks like dust in the wind.** All of it goes at one pace, and it lies in even bands. Air that turns and swallows itself does not have to be large or exact for that: a row of 96 eddies in a slice, and eight slices for all crests, are enough.
+- **Measure what a simulation makes.** From above the streamers looked right, close by they were broad straight strips. They were nearly three times as wide as real ones, which ten lines of Python tell. And from afar, threads that are still sharp look like scratches: there only long, soft ones are drawn.
 - **A pattern in small squares that shows after some seconds is the method, not the sand.** Sliding sand got a hatching along the grid until the slope was taken over three squares by three. And numbers of 16 bits lose a change that is small for each step: the slow smoothing of old slides now comes in one step of 120.
 - **The edge of a long shadow has two halves.** The sweep over the land forgot the far crest where the middle of the sun comes out, so the lighter half was missing, and the shadow ended in steps as wide as the grid. It follows the lowest edge of the sun now, where the first light is lost.
 - **A test for the near or far side of a body only shows its fault from inside.** The dust behind a crest was drawn by the wrong side of the wedge it is in: from outside nobody could tell, but whoever stood in one saw the dust end in the middle of the sky.

@@ -1,6 +1,6 @@
 # Rolling dunes
 
-A live sea of sand: eight places to start from, from the great dune on the horizon to single grains a hand's breadth away, at any hour, with as much wind and dust as you like. From each of them you can fly over the sand and come down to it. The dunes were grown by a wind simulation, and the sky is worked out from measured desert dust. What the wind blows off the crests is carried by simulated air, in gusts, and on the slip face sand really breaks loose and runs down: the graphics card works both out while you watch. The grains on the ground are one small heap, laid out again and again with other colors and another tilt. Only the few that hop past in the wind are drawn one by one.
+A live sea of sand: eight places to start from, from the great dune on the horizon to single grains a hand's breadth away, at any hour, with as much wind and dust as you like. From each of them you can fly over the sand and come down to it. The dunes were grown by a wind simulation, and the sky is worked out from measured desert dust. The wind comes in gusts. It drives sand over the ground in streamers and carries it off the crests, and on the slip face sand really breaks loose and runs down: the graphics card works all of that out while you watch. The grains on the ground are one small heap, laid out again and again with other colors and another tilt. Only the few that hop past in the wind are drawn one by one.
 
 A core in Rust draws it with WebGPU (wgpu). Thin shells carry the core: a web page, an Android live wallpaper (`../wallpaper-app/`), and a program that takes pictures without a window. There are no photos or models in it. The land, the ripples and the dust are 3 MB of numbers that `grow/` makes.
 
@@ -33,7 +33,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - `web/build.sh OUT` makes the web page: static files, to be served over http.
 - `cargo run --release -p native -- OUT dusk:place=1,hour=18.2` writes `OUT/dusk.png`. `native/src/main.rs` lists all keys; `frames=10` also measures how long each pass takes, and `upscale=2` tries GSR 2. With `go=` you walk or fly off from a place, as visitors of the page do. With `at=`, `to=`, `pitch=` and others you can look from anywhere, to find new places.
 - `cargo run --release -p grow -- erg OUT` grows the sand sea again and writes it into `core/data/`; also `pan`, `ripples` and `light`. The sand sea takes about twelve minutes on four processor cores. Steps that are done are kept in `OUT` and not done again, so empty it after a change to the simulation. It also draws the land from above there.
-- `cargo run --release -p native --bin check` makes the calls of the wallpaper app with odd sizes, hours and settings, and goes through a day at every place to see that no picture is black. It also checks that quick fingers are not lost, that the first picture with GSR 2 is right, and that sliding sand neither piles up without end nor vanishes. `check odd`, `check days` and `check slides` do a part each.
+- `cargo run --release -p native --bin check` makes the calls of the wallpaper app with odd sizes, hours and settings, and goes through a day at every place to see that no picture is black. It also checks that quick fingers are not lost, that the first picture with GSR 2 is right, that sliding sand neither piles up without end nor vanishes, and that as much sand runs over the ground as is drawn. `check odd`, `check days` and `check slides` do a part each.
 - `cargo test -p rolling-dunes` checks the shaders, the light, the marks in the sand, that no sand lies steeper than it can, that the ground has no gaps and hides nothing that can be seen, the camera, jumps of the clock, and the wallpaper's list of places.
 
 ## What is where
@@ -47,12 +47,12 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - `places.rs` the eight places. `scene.rs` one frame from start to end.
 - `land.rs` heights, slopes, and the sweeps that find shadows and still air. `shadows.rs` when to sweep again. `marks.rs` furrows.
 - `ground.rs` chooses for every frame which squares of ground are drawn, and how fine each is. `crests.rs` where sand blows off.
-- `plume.rs` the air behind a crest, and what it carries. `slides.rs` sand that slides down a slip face.
+- `streamers.rs` sand that runs over the ground. `plume.rs` the air behind a crest, and what it carries off there. `slides.rs` sand that slides down a slip face.
 - `camera.rs` drags, pinches and keys. `lens.rs` what the eye sees from where it stands.
 - `sky.rs`, `air.rs` and `moon.rs` sun, moon, sky and dust, in twelve wavelengths. `tile.rs` pours the small heap of grains.
 - `upscale.rs` GSR 2: a large picture out of several small ones.
 - `wallpaper.rs` the scene as a live wallpaper: the calls of `../wallpaper-app/INTERFACE.md`.
-- `shaders/`: `grain.wgsl` (the faces of a grain, and what it is made of) and `common.wgsl` are put before most others. `air.wgsl` the sky, `ground.wgsl` the sand at every distance, `tile.wgsl` the heap, `plume.wgsl` and `slice.wgsl` the air behind a crest, `smoke.wgsl` what it carries as one sees it, `slides.wgsl` sliding sand, `hops.wgsl` grains that fly, `upscale.wgsl` GSR 2, `blur.wgsl` what is out of focus, `glare.wgsl`, `final.wgsl` exposure and the photo look.
+- `shaders/`: `grain.wgsl` (the faces of a grain, and what it is made of) and `common.wgsl` are put before most others. `air.wgsl` the sky, `ground.wgsl` the sand at every distance, `tile.wgsl` the heap, `streamers.wgsl` sand that runs over the ground, `running.wgsl` how the piece it does that on is laid over all of the land, `plume.wgsl` and `slice.wgsl` the air behind a crest, `smoke.wgsl` what it carries as one sees it, `slides.wgsl` sliding sand, `hops.wgsl` grains that fly, `upscale.wgsl` GSR 2, `blur.wgsl` what is out of focus, `glare.wgsl`, `final.wgsl` exposure and the photo look.
 
 `web/` is the page round it, `native/` pictures and timing, `wallpaper/` what the app needs to know about the scene, `study/` the first experiments, in Python.
 
