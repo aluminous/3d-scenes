@@ -11,6 +11,8 @@ use std::sync::Arc;
 use wgpu::*;
 
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+const STILL: Now =
+    Now { dt: 0., hour: 16.8, wind: 0., dust: 0.25, photo: 1., aside: 0., lean: [0.; 2], stand: None, touch: None };
 
 fn picture(device: &Device, size: (u32, u32)) -> Texture {
     device.create_texture(&TextureDescriptor {
@@ -101,9 +103,7 @@ fn slides() {
     // The dust of the edge above goes over us: we are in one of the bodies that it is drawn with
     let t = picture(&scene.gpu.device, (64, 138));
     let mut sky = |wind: f32| {
-        let still =
-            Now { dt: 0., hour: 16.8, wind, dust: 0.25, photo: 1., aside: 0., lean: [0.; 2], stand: None, touch: None };
-        scene.frame(&t.create_view(&Default::default()), &still);
+        scene.frame(&t.create_view(&Default::default()), &Now { wind, ..STILL });
         let pixels = native::read(&scene.gpu, &t, 4);
         pixels.chunks_exact(4).take(64 * 34).map(|p| f32::from(p[0])).collect::<Vec<_>>()
     };
@@ -114,6 +114,31 @@ fn slides() {
     });
     println!("dust in {:.0} % of the sky on the left and {:.0} % on the right", 100. * dust[0], 100. * dust[1]);
     assert!(dust[0] > 0.2 && dust[1] > 0.2, "the dust ends in the middle of the sky");
+}
+
+/// GSR 2 puts many pictures together, but the first has to do alone.
+fn upscaled() {
+    let (gpu, _) = pollster::block_on(native::open());
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 5);
+    let t = picture(&scene.gpu.device, (64, 138));
+    // how bright each of 2 x 2 pixels is, on average over the picture
+    let mut look = |upscale: f32| {
+        scene.set_upscale(upscale);
+        scene.frame(&t.create_view(&Default::default()), &STILL);
+        let mut sum = [0.; 4];
+        for (i, p) in native::read(&scene.gpu, &t, 4).chunks_exact(4).enumerate() {
+            sum[i % 2 + i / 64 % 2 * 2] += f32::from(p[0]) / (64. * 138. / 4.);
+        }
+        sum
+    };
+    let whole = look(1.);
+    for by in [1.5, 2.] {
+        let small = look(by);
+        let far = (0..4).map(|i| (small[i] - whole[i]).abs()).fold(0., f32::max);
+        println!("GSR 2 x {by}: the first picture is at most {far:.1} of 255 off");
+        assert!(far < 4., "{small:?} instead of {whole:?}");
+    }
 }
 
 fn main() {
@@ -182,6 +207,7 @@ fn main() {
     if half.as_deref() == Some("days") {
         return;
     }
+    upscaled();
     let sizes = [(180, 390, 2.6), (1, 1, 1.), (1, 900, 3.), (700, 3, 0.), (333, 217, nan), (0, 0, 2.)];
     for (n, (wide, high, density)) in sizes.into_iter().enumerate() {
         let quality = n as u32 % 4;

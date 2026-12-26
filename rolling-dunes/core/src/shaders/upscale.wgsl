@@ -147,10 +147,10 @@ fn take(s: ptr<function, Sum>, c: vec4f, off: vec2f, sharp: f32, narrow: f32) {
   let middle = s.middle/s.all_;
   let spread = sqrt(abs(s.spread/s.all_ - middle*middle));
   let slack = vec4f(vec3f(0.075), 0.);
-  let much_ = select(s.much, 1e-5, abs(s.much) < 1e-5);
-  // where the weights cancel out, the sum says nothing: a first picture takes the middle instead
-  let fresh = mix(clamp(s.color/much_, s.least - slack*0.1, s.most + slack), middle, u.moved.w);
-  let much = s.much/3.;
+  // where the weights cancel out, the sum says nothing: there, and in a first picture, the middle has to do
+  let much_ = max(s.much, 0.02);
+  let fresh = select(clamp(s.color/much_, s.least - slack*0.1, s.most + slack), middle, s.much < 0.02 || u.moved.w > 0.5);
+  let much = much_/3.;
 
   // how much what is known counts: less where it was hidden, or is on its way
   var known = 1. - hidden;
