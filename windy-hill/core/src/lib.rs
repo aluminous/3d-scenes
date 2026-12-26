@@ -1,6 +1,7 @@
 //! Windy hill: the world, the camera and the renderer. No browser code, no window, no clock of its own.
 
 mod atlas;
+mod blooms;
 mod camera;
 mod clouds;
 mod country;

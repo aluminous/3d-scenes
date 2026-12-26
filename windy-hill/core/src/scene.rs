@@ -1,6 +1,7 @@
 //! The whole scene: what time does to it, and how one frame is drawn.
 
 use crate::atlas::{Atlas, FRAME_SLOT};
+use crate::blooms::Blooms;
 use crate::camera::*;
 use crate::crops::Crops;
 use crate::crowns::Crown;
@@ -151,7 +152,7 @@ pub struct Scene {
     petals: Petals,
     frames: Buffer,
     copies: Stream,
-    blooms: Stream,
+    blooms: Blooms,
     birds: Stream,
     gulls: Stream,
     /// The shadow maps, and how the world lies in them.
@@ -291,7 +292,7 @@ impl Scene {
             starlings: Starlings::new(&gpu, &layouts.starlings, effort.starlings),
             petals: Petals::new(&gpu, &layouts),
             copies,
-            blooms: Stream::new(&gpu, "blooms", 1 << 16),
+            blooms: Blooms::new(&gpu, &layouts),
             birds: Stream::new(&gpu, "birds", 1 << 12),
             gulls: Stream::new(&gpu, "gulls", GULLS * 48),
             spray,
@@ -461,6 +462,7 @@ impl Scene {
         let air = &mut self.air;
         if air.moves {
             air.time += dt;
+            // `sway.wgsl` has the same
             air.travelled += dt * (1.5 + 15. * air.wind);
             air.turned += dt * 0.00035 * (0.4 + air.wind * 1.2);
             // from time to time from the ground up: the shader's numbers get coarse with height
@@ -701,14 +703,9 @@ impl Scene {
         gpu.queue.write_buffer(&self.frames, 0, &slots);
         let moved = self.copies.write(gpu, &copies);
         self.patches.write(gpu, &self.layouts, &self.stage.quarry, &self.copies, moved);
-        self.blooms.write(gpu, &gathered.concat());
         self.birds.write(gpu, &birds);
         self.gulls.write(gpu, &gulls);
         self.bursts.write(gpu, &bursts);
-        let mut blooms = [0; 4];
-        for (i, l) in gathered.iter().enumerate() {
-            blooms[i + 1] = blooms[i] + l.len() as u32;
-        }
 
         self.patches.pick(gpu, &mut encoder, &self.programs, &self.atlas.frame);
         for (i, list) in dark.iter().enumerate() {
@@ -716,6 +713,7 @@ impl Scene {
             let mut pass = gpu.draw(&mut encoder, "shadow", &[], Some(depth));
             self.darken(&mut pass, DARK[i], list);
         }
+        let blooms = self.blooms.bend(gpu, &mut encoder, &self.atlas.frame, &gathered);
         self.crops.grow(gpu, &mut encoder, &self.programs, |pass| {
             pass.set_bind_group(0, &self.atlas.frame, &[PAGE * FRAME_SLOT as u32]);
             pass.set_bind_group(1, sky, &[]);
@@ -794,7 +792,7 @@ impl Scene {
         // from what is quickly painted to what takes long, so that the latter is only painted where it shows
         if on_page {
             self.crops.draw(pass, &self.programs);
-            pass.set_vertex_buffer(0, self.blooms.buffer.slice(..));
+            pass.set_vertex_buffer(0, self.blooms.buffer().slice(..));
             pass.set_index_buffer(stage.bloom_index.slice(..), IndexFormat::Uint16);
             for (i, pipeline) in self.programs.near.bloom.iter().enumerate() {
                 let flowers = count.blooms[i]..count.blooms[i + 1];
@@ -937,7 +935,7 @@ struct Counts<'a> {
     starlings: (u32, &'a BindGroup),
     petals: Option<&'a BindGroup>,
     /// Where each kind of flower begins, and where the last one ends.
-    blooms: [u32; 4],
+    blooms: [u32; KINDS + 1],
 }
 
 fn bind_world(gpu: &Gpu, layouts: &Layouts, shades: &[TextureView; 2], panorama: &Panorama) -> [BindGroup; 3] {

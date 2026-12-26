@@ -79,7 +79,10 @@ const TWIG: VertexBufferLayout = buffer(24, Vertex, &vertex_attr_array![0 => Flo
 #[rustfmt::skip]
 const COPY: VertexBufferLayout = buffer(80, Instance,
     &vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4]);
-/// One flower, far tree or bird.
+/// One flower near us, or a water lily.
+const BLOOM: VertexBufferLayout =
+    buffer(32, Instance, &vertex_attr_array![3 => Float32x4, 4 => Float32x3, 5 => Uint32]);
+/// One far tree or bird.
 const PAIR: VertexBufferLayout = buffer(32, Instance, &vertex_attr_array![3 => Float32x4, 4 => Float32x4]);
 const GULL: VertexBufferLayout =
     buffer(48, Instance, &vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4]);
@@ -207,7 +210,7 @@ impl Programs {
                     label: "lily",
                     module: &bloom,
                     constants: &[("KIND", 3.)],
-                    buffers: &[PAIR],
+                    buffers: &[BLOOM],
                     soft,
                     ..on
                 }),
@@ -272,7 +275,7 @@ impl Programs {
                         label: "bloom",
                         module: &bloom,
                         constants: &[("KIND", kind)],
-                        buffers: &[PAIR],
+                        buffers: &[BLOOM],
                         soft,
                         ..blank
                     })

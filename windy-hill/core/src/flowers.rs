@@ -9,9 +9,9 @@ use crate::views::*;
 use std::collections::HashMap;
 use std::ops::Range;
 
-/// Eight numbers to a flower: x, z, height, chance, size, tint, how far open, height of its foot (or this, for the ground).
+/// Eight numbers to a flower: x, z, height, chance, size, tint, how far open, and for a lily the height
+/// of the water. For the others the graphics card notes there how the wind bends them (`blooms.rs`).
 pub type Flower = [f32; 8];
-const ON_THE_GROUND: f64 = -1000.;
 
 /// The triangles of poppies, daisies, buds and water lilies, and where each kind begins. Corners are counted along the stem, on
 /// from petal to petal, and round what stands in the middle, as `bloom.wgsl` does.
@@ -158,11 +158,11 @@ impl Flowers {
             let height = (0.34 + 0.30 * a) * (0.7 + 0.6 * noise(x / 3.3, z / 3.3, 0)) * (1. + 0.35 * drift);
             let size = 0.026 * (0.7 + 0.6 * tint) * if kind == Kind::Poppy { 1.45 } else { 1. };
             let mut put = |kind, f: [f64; 8]| out.push((kind, f.map(|v| v as f32)));
-            put(kind, [x, z, height, e, size, tint, 0.35 + 0.65 * a, ON_THE_GROUND]);
+            put(kind, [x, z, height, e, size, tint, 0.35 + 0.65 * a, 0.]);
             if kind == Kind::Poppy && (e * 13.7).fract() < 0.55 {
                 let (x, z) = (x + (e - 0.5) * 0.24, z + (a - 0.5) * 0.24);
                 let height = height * (0.80 + 0.35 * tint);
-                put(Kind::Bud, [x, z, height, (e * 7.7).fract(), 0.030, (e * 3.3).fract(), 1., ON_THE_GROUND]);
+                put(Kind::Bud, [x, z, height, (e * 7.7).fract(), 0.030, (e * 3.3).fract(), 1., 0.]);
             }
         }
         out
@@ -205,7 +205,7 @@ impl Flowers {
         if posed {
             for (kind, [right, d, height, size, tint, open, chance]) in POSED {
                 let (s, c) = (v.yaw + right * PI / 180.).sin_cos();
-                let f = [v.x + s * d, v.z - c * d, height, chance, size, tint, open, ON_THE_GROUND];
+                let f = [v.x + s * d, v.z - c * d, height, chance, size, tint, open, 0.];
                 let f = f.map(|v| v as f32);
                 if seen(&f) {
                     out[kind as usize].push(f);

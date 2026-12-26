@@ -91,7 +91,11 @@ fn grow(U: Tile, ii: i32) {
     h *= (1.0 + 0.45*pf)*mix(1.0, sstep(0.42, 0.95, distance(p, F.cam.xz)), pf);
   }
   let n = normalize(vec3f(-hg.y, 1.0, -hg.z));
-  let w = wind_at(p);
+  var w = wind_at(p);
+  // right before the eye every tremble of the wind would show
+  if d < 3.5 {
+    w = mix(wind_felt(p, s.z), w, sstep(2.0, 3.5, d));
+  }
   let ph = s.z*6.283;
   let fl = sin(F.cam.w*(3.2 + s.y*2.4) + ph + dot(p, vec2f(0.7, 0.4)))*(0.05 + 0.13*w.z)*(0.4 + F.wind.z);
   let ca = (N1.z + s.y*0.45)*9.0;

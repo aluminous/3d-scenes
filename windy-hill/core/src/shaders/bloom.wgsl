@@ -9,10 +9,11 @@ struct V {
 
 struct A {
   @location(3) i0: vec4f,
-  @location(4) i1: vec4f,
+  @location(4) i1: vec3f,
+  @location(5) own: u32,
 }
 
-// x, z, height, seed | size, tint, openness, base height or -1000
+// x, z, height, seed | size, tint, openness. own: how it is bent (`bend.wgsl`), for a water lily how high the water is
 // 0 poppy, 1 daisy or cornflower, 2 bud or seed head, 3 water lily
 override KIND: i32;
 const PI = 3.14159;
@@ -111,8 +112,7 @@ fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
   tint = vert.i1.y;
   let s = h3(vec3i(i32(sd*4096.0), 7, KIND), 5);
   let hg = h_grad(vert.i0.xy);
-  let w = wind_at(vert.i0.xy).xy + stirred(vert.i0.xy).xy;
-  let water = vert.i1.w > -999.0;
+  let water = KIND == 3;
   let d = eye_to(vert.i0.xy, hg.x);
   let win = select(1.0 - sstep(6.2, 7.2, d), 1.0, water);
   if win < 0.02 {
@@ -121,25 +121,26 @@ fn vs(vert: A, @builtin(vertex_index) vi: u32) -> V {
   let h = vert.i0.z*win;
   let R = vert.i1.x*win;
   let up = vec3f(0, 1, 0);
-  let root = vec3f(vert.i0.x, select(hg.x - 0.02, vert.i1.w, water), vert.i0.y);
+  let root = vec3f(vert.i0.x, select(hg.x - 0.02, bitcast<f32>(vert.own), water), vert.i0.y);
   var C = vec3f(vert.i0.x, root.y + h, vert.i0.y);
+  var w = vec2f(0.0);
   if !water {
-    let t1 = C.xz + (w*0.55 + sin(F.cam.w*2.6 + s.z*6.28)*0.05)*h;
-    C.x = t1.x;
-    C.z = t1.y;
-    C.y -= dot(w, w)*0.16*h;
+    w = unpack2x16snorm(vert.own)*2.0;
+    C += vec3f(w.x, -dot(w, w)*0.5, w.y)*h;
   } else {
     let t2 = C.xz + 0.02*vec2f(sin(F.cam.w*0.5 + s.x*9.0), cos(F.cam.w*0.4 + s.y*9.0));
     C.x = t2.x;
     C.z = t2.y;
   }
   let bud = KIND == 2 && vert.i1.y < 0.55;
-  var A = select(normalize(up + vec3f(w.x, 0.0, w.y)*0.55 + F.sun.xyz*0.38 + vec3f(s.x - 0.5, 0.0, s.y - 0.5)*0.85), normalize(up + vec3f(s.x - 0.5, 0.0, s.y - 0.5)*0.25), water);
+  var A = select(normalize(up + vec3f(w.x, 0.0, w.y) + F.sun.xyz*0.38 + vec3f(s.x - 0.5, 0.0, s.y - 0.5)*0.85), normalize(up + vec3f(s.x - 0.5, 0.0, s.y - 0.5)*0.25), water);
   if bud {
-    A = normalize(-up + vec3f(s.x - 0.5, 0.0, s.y - 0.5)*0.7 + vec3f(w.x, 0.0, w.y)*0.3);
+    A = normalize(-up + vec3f(s.x - 0.5, 0.0, s.y - 0.5)*0.7 + vec3f(w.x, 0.0, w.y)*0.55);
     C += vec3f(cos(s.z*6.28), 0.0, sin(s.z*6.28))*0.035;
   }
-  let E1 = normalize(cross(A, select(vec3f(1, 0, 0), up, abs(A.y) < 0.95)));
+  // turned from upright (or upside down) by the shortest way, so that it never spins when it leans another way
+  let U = select(A, -A, A.y < 0.0);
+  let E1 = vec3f(1.0 - U.x*U.x/(1.0 + U.y), -U.x, -U.x*U.z/(1.0 + U.y));
   let E2 = cross(E1, A);
   // the corners are counted as in `flowers.rs`: the stem, the petals one after the other, what stands in the middle
   var id = i32(vi);
