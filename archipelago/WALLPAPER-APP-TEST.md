@@ -27,6 +27,7 @@ The tabletop city (e5e17b3): place and look change the picture, a tap hides the 
 - Drawer, on Android 14 and looked at on 17: it closes with a pull on the handle, a tap on the handle, or a pull on the settings when they are at their top; a small pull springs back. The icon opens it by tap and by pull. A tap on the scene does nothing. A second tap while it still slides does not reach "Set as wallpaper".
 - **Show the speed**, on 14: frames a second, longest gap, the graphics chip's own time, processor time and size.
 - **Benchmark**, on 14 with the test scene and on 17 with the overgrown yard (detail levels): all turns done, result shown.
+- On 17: leaving a running benchmark ends it after the turn it is in. The drawer opens and closes on its side as well (landscape).
 - **Every scene**, on a computer with Vulkan's validation layer: all 18 turns, no error, and memory stays level on the way back.
 - **Every scene** on 17: the emulator itself stops at the overgrown yard, the fourth scene, each of the three times. The crash file shows a null pointer inside its software graphics driver (`libvk_swiftshader.so`). The yard alone gets through there, and the same driver gets through the yard and all scenes after it on a computer. So the scenes from the six forests on have not been measured on Android.
 
