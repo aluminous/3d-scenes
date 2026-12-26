@@ -15,6 +15,7 @@ There are two versions, and neither loads any pictures or models: everything is 
 web/build.sh OUT              # the page as static files, to be served over HTTP
 cargo test                    # quick checks of the core
 cargo run --profile quick -p native -- shots tools/shots.txt out/new      # pictures without a window
+cargo run --profile quick -p native -- shots tools/shots.txt out/ray rays # the same with rays, see below
 cargo run --profile quick -p native -- time tools/shots.txt passes        # how long each step of a frame takes
 cargo run --profile quick -p native -- wallpaper out/wallpaper            # the live wallpaper: pictures, time and memory
 ```
@@ -45,7 +46,24 @@ Everything is drawn relative to the camera, so numbers stay small however far on
 6. Fewer pixels are drawn than are shown. Each frame samples other spots, and the frames before fill the rest (`steady.wgsl`). When frames come late, the page and the wallpaper draw fewer still, step by step, and more again when there is time.
 7. Rain, snow, falling petals and the water of fountains go into a picture of their own. The last pass puts everything together with the glow and the exposure (`print.wgsl`).
 
-It stays within `Limits::downlevel_defaults()` and needs no optional features. The core has no thread, clock or timer of its own: whoever uses it says how much time has passed, and builds the city one stretch at a time.
+Without rays it stays within `Limits::downlevel_defaults()` and needs no optional features. The core has no thread, clock or timer of its own: whoever uses it says how much time has passed, and builds the city one stretch at a time.
+
+### Rays
+
+On a graphics card that can trace rays, four things no longer have to be guessed. `Quality::traced` says which of them are found out that way.
+
+| | Guessed | With rays |
+| --- | --- | --- |
+| `mirrors` | Water, glass and wet ground look for what they reflect in the picture itself. Of what is outside of it or hidden, only the outlines of the houses are known. | They reflect what is there. Where the picture does not show it, it has plain colors. |
+| `lamps` | Street lamps and headlights shine through everything. | Whatever stands in their light throws a shadow. |
+| `sky` | How much light comes from all sides follows from how high the houses around stand. | Rays go out from one pixel in four and look: at the sky, at sunny walls, at lit windows. What the frames before have found counts, too. |
+| `bounce` | What sunny places throw back (step 4) is followed through the map of heights, which knows no space below a bridge. | It is followed through the city itself. |
+
+The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limits_for_rays()`. Without that feature everything is drawn as always, by the same shaders. No browser has it. `native` shows what rays do, and so does the wallpaper app on a Mac, which has a switch for them (`wallpaper-app/macos`).
+
+- `rays.rs` keeps the city a second time, as trees of boxes around its triangles: one for each stretch and each kind of thing, built once, and one above them all, built in every frame. People bend, so those nearby are posed on the graphics card first.
+- There are two files of shaders for each of the four, with the same functions in both: one ends in `_guess`, the other in `_traced`.
+- A face that a ray has met has one color all over. `color_of` in `rays.rs` and `met.wgsl` repeat what the materials say, so a change of a material belongs there as well.
 
 ## The original
 
@@ -76,4 +94,4 @@ Everything that decides what the city looks like uses 64-bit floats and draws ra
   - Original: `__city.st` holds place, hour and speed, and `__city.setWeather('rain', true)` changes the weather at once. `__city.stream(9)` asks for what is missing around the camera and returns 1 once all of it is there. `__city.tick(seconds)` moves on and draws one frame. `__test.free = { cam, fwd, up }` puts the camera anywhere.
   - Port: `__city.city` is the scene. `pose(line)` puts it where a line of `tools/shots.txt` says, `frame(seconds)` draws, `settled()` waits until that is done.
 
-So far both versions have been checked only on Linux with software drawing, in Chromium and without a browser, not on a graphics card.
+Both versions were checked on Linux with software drawing, in Chromium and without a browser. The core has since run on a graphics card, too, an Apple M5, without a browser. The page has not been gone through on one.

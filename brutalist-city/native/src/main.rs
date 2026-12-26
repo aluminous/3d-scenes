@@ -1,11 +1,12 @@
 //! The city without a window.
 //!
 //!     native numbers OUT.bin SET ...          see tools/numbers.mjs
-//!     native shots LIST DIR [all] [SHARE]     pictures of certain places, see tools/shots.txt
-//!     native time LIST [passes] [SHARE]       how long a frame takes at these places
-//!     native wallpaper DIR [WIDTHxHEIGHT]     the live wallpaper: pictures, time and memory for each quality
+//!     native shots LIST DIR [all] [rays] [SHARE]  pictures of certain places, see tools/shots.txt
+//!     native time LIST [passes] [rays] [SHARE]    how long a frame takes at these places
+//!     native wallpaper DIR [WIDTHxHEIGHT]         the live wallpaper: pictures, time and memory for each quality
 //!
-//! SHARE is how many pixels are drawn for each one of the finished picture, along an edge: 1 or less.
+//! SHARE is how many pixels are drawn for each one of the finished picture, along an edge: 1 or less. With `rays`, a graphics card
+//! that can do so traces them for mirrors, lamps, sky and bounce, or for some of these: `rays=mirrors,lamps`.
 
 mod device;
 mod numbers;

@@ -45,14 +45,6 @@ const FLAG_ROUND = 32u;         // runs around a curve
 const FLAG_INSIDE = 64u;        // indoors
 const FLAG_SPILL = 128u;        // a reveal that catches the light of its own window
 
-// Kinds of windows by who is behind them, `pane` in builder.rs.
-const PANE_FLAT = 0u;
-const PANE_RED = 1u;            // flats with burnt red ceilings
-const PANE_OFFICE = 2u;
-const PANE_DARK = 3u;           // nobody is ever in
-const PANE_SHOP = 4u;
-const PANE_CAFE = 5u;
-
 /// A corner of a face, `Vertex` in builder.rs, and the stretch of the city that it belongs to.
 struct Built {
     @location(0) position: vec3f,

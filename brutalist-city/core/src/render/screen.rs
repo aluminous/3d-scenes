@@ -7,6 +7,7 @@ use super::gpu::{
     part, target, wgsl,
 };
 use super::petals::{FOUNTAIN_CORNERS, FROM_A_TREE};
+use super::rays::{Rays, Traced};
 use super::shadows::HeightMap;
 use super::solid::{CORNER, INSTANCE};
 use std::ops::Range;
@@ -46,6 +47,14 @@ enum Slot {
     LampsOfTiles,
     FoundLamps,
     Bounced,
+    // from here on only for passes that trace rays
+    Scene,
+    Sides,
+    Members,
+    Sheets,
+    LampsAlong,
+    AroundBefore,
+    KnownBefore,
 }
 use Slot::*;
 
@@ -55,9 +64,11 @@ impl Slot {
             Depth | Heights => Holds::Depth,
             Shadows => Holds::DepthLayers,
             InLight => Holds::Compare,
-            Lamps | LampsOfTiles => Holds::List,
+            Lamps | LampsOfTiles | Sides | Members | LampsAlong => Holds::List,
             FoundLamps => Holds::Fill,
             Bounced => Holds::Space,
+            Scene => Holds::Scene,
+            Sheets => Holds::Layers,
             _ => Holds::Texture,
         }
     }
@@ -86,14 +97,15 @@ struct Step {
     label: &'static str,
     pipeline: RenderPipeline,
     groups: [BindGroup; 2],
-    to: [TextureView; 2],
+    to: [Vec<TextureView>; 2],
     /// Adds to what is there.
     adds: bool,
 }
 
 impl Step {
     fn run(&self, f: &Context, encoder: &mut CommandEncoder) {
-        let mut pass = f.gpu.draw(encoder, self.label, &[paint(&self.to[f.odd], self.adds)], None);
+        let to: Vec<_> = self.to[f.odd].iter().map(|view| paint(view, self.adds)).collect();
+        let mut pass = f.gpu.draw(encoder, self.label, &to, None);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, f.base, &[]);
         pass.set_bind_group(1, &self.groups[f.odd], &[]);
@@ -137,6 +149,8 @@ struct Sized {
     /// Dark corners, as they are found and smoothed.
     raw_occlusion: TextureView,
     occlusion: TextureView,
+    /// If rays find these: the light from all sides as well, and how much that is worth. Of this frame and the one before.
+    around: Option<[[TextureView; 2]; 2]>,
     clouds: TextureView,
     fog: TextureView,
     /// The city with its light and the fog.
@@ -155,6 +169,8 @@ pub struct Screen {
     passes: Passes,
     fixed: Fixed,
     chain: Chain,
+    /// What rays meet, if the card can trace any and shall.
+    pub rays: Option<Rays>,
 }
 
 /// The passes, tied to pictures of a certain size.
@@ -192,6 +208,8 @@ struct Passes {
     lamps: Finder,
     bounce: Bouncer,
     lay_fog: Pass,
+    /// The same without any lamp: a shader that might trace a ray is slower even where it does not.
+    lay_fog_alone: RenderPipeline,
     pane: Pass,
     steady: Pass,
     rain: Pass,
@@ -203,7 +221,18 @@ struct Passes {
     measure: Pass,
     print: Pass,
     shrink: Shrink,
+    traced: Traced,
 }
+
+/// Puts a shader together. `traces`: whether it asks what rays meet.
+fn joined(traces: bool, parts: &[&str]) -> String {
+    let first = if traces { wgsl!("ray_query") } else { "" };
+    first.to_owned() + &parts.concat()
+}
+
+/// What a shader has to know about anything that a ray has met, and what it reads for that.
+const MET: &str = wgsl!("panes" "side" "rays" "lamp" "met");
+const MET_SLOTS: [Slot; 6] = [Scene, Sides, Members, Sheets, Lamps, LampsAlong];
 
 /// The layouts of the first group, which holds the frame, and of the one with a view.
 pub struct Layouts<'a> {
@@ -212,28 +241,63 @@ pub struct Layouts<'a> {
 }
 
 impl Passes {
-    fn new(gpu: &Gpu, layouts: &Layouts, format: TextureFormat) -> Self {
+    fn new(gpu: &Gpu, layouts: &Layouts, format: TextureFormat, traced: Traced) -> Self {
         let layout_for = |stage, label, slots: &[Slot]| {
             let kinds: Vec<_> = slots.iter().map(|s| (*s as u32, s.kind())).collect();
             gpu.layout(label, stage, &kinds)
         };
         let layout = |label, slots: &[Slot]| layout_for(ShaderStages::FRAGMENT, label, slots);
-        let full = |label, module: &ShaderModule, entry, to: ColorTargetState, slots: &'static [Slot]| {
+        let to_all = |label, module: &ShaderModule, entry, targets: &[ColorTargetState], slots: &'static [Slot]| {
             let layout = layout(label, slots);
             let look = Look::new(label, module, "full", Some(entry));
-            let pipeline =
-                gpu.pipeline(&Look { layouts: &[layouts.base, &layout], targets: std::slice::from_ref(&to), ..look });
+            let pipeline = gpu.pipeline(&Look { layouts: &[layouts.base, &layout], targets, ..look });
             Pass { label, pipeline, layout, slots }
+        };
+        let full = |label, module: &ShaderModule, entry, to: ColorTargetState, slots| {
+            to_all(label, module, entry, &[to], slots)
         };
         let light = target(LIGHT, None);
         let one = |label, source, entry, slots| full(label, &gpu.module(label, source), entry, light.clone(), slots);
 
         let around = gpu.module("around", wgsl!("common" "frame" "full" "screen" "around" "sky" "panorama"));
-        let occlusion = gpu.module("occlusion", wgsl!("common" "frame" "full" "screen" "occlusion"));
-        let fog = gpu.module(
-            "fog",
-            wgsl!("common" "frame" "full" "screen" "sky" "shadow" "height" "fog_density" "lamp" "lamp_light" "fog"),
-        );
+        let [occlusion, smooth] = if traced.sky {
+            const SLOTS: &[Slot] = &[
+                Depth,
+                Shape,
+                Motion,
+                Panorama,
+                Irradiance,
+                Shadows,
+                InLight,
+                Heights,
+                Bounced,
+                Scene,
+                Sides,
+                Members,
+                Sheets,
+                Lamps,
+                LampsAlong,
+                AroundBefore,
+                KnownBefore,
+            ];
+            let parts = wgsl!("common" "frame" "full" "noise" "screen" "around" "shadow" "height" "bounce_grid");
+            let source = joined(true, &[parts, MET, wgsl!("all_round_rays")]);
+            let module = gpu.module("light from all sides", &source);
+            let both = [light.clone(), target(PAIR, None)];
+            [
+                to_all("light from all sides", &module, "paint_around", &both, SLOTS),
+                full("smooth light", &module, "smooth_around", light.clone(), &[Depth, Shape, Picture]),
+            ]
+        } else {
+            let module = gpu.module("occlusion", wgsl!("common" "frame" "full" "screen" "occlusion"));
+            [
+                full("occlusion", &module, "paint_occlusion", target(PAIR, None), &[Depth, Shape]),
+                full("smooth occlusion", &module, "smooth_occlusion", target(PAIR, None), &[Picture]),
+            ]
+        };
+        let fog_parts =
+            wgsl!("common" "frame" "full" "screen" "sky" "shadow" "height" "fog_density" "lamp" "lamp_light" "fog");
+        let fog = gpu.module("fog", &joined(false, &[fog_parts, wgsl!("lamp_guess")]));
         let bloom = gpu.module("bloom", wgsl!("common" "frame" "full" "screen" "bloom"));
 
         // light, fog and clear glass go into the same picture in one pass, so all have to know about its depth
@@ -246,16 +310,31 @@ impl Passes {
             Pass { label, pipeline, layout, slots }
         };
         let lit = {
-            let source = wgsl!(
+            const SLOTS: &[Slot] = &[
+                Depth, Color, Shape, Glow, Occlusion, Clouds, SkyTable, Panorama, Irradiance, Shadows, InLight,
+                Heights, History, Bounced, Scene, Sides, Members, Sheets, Lamps, LampsAlong,
+            ];
+            let parts = wgsl!(
                 "common" "frame" "full" "noise" "screen" "around" "sky" "shadow" "height" "fog_density" "bounce_grid" "light"
             );
-            let slots = &[
-                Depth, Color, Shape, Glow, Occlusion, Clouds, SkyTable, Panorama, Irradiance, Shadows, InLight,
-                Heights, History, Bounced,
-            ];
-            layer("light", &gpu.module("light", source), "paint_light", None, slots)
+            let [met, mirror] =
+                if traced.mirrors { [MET, wgsl!("mirror_traced")] } else { ["", wgsl!("mirror_guess")] };
+            let all_round = if traced.sky { wgsl!("all_round_traced") } else { wgsl!("all_round_guess") };
+            let module = gpu.module("light", &joined(traced.mirrors, &[parts, met, mirror, all_round]));
+            let slots = if traced.mirrors { SLOTS } else { &SLOTS[..SLOTS.len() - MET_SLOTS.len()] };
+            layer("light", &module, "paint_light", None, slots)
         };
-        let lay_fog = layer("lay fog", &fog, "lay_fog", Some(OVER), &[Depth, Color, Shape, Fog, Lamps, LampsOfTiles]);
+        let (lay_fog, lay_fog_alone) = {
+            const SLOTS: &[Slot] = &[Depth, Color, Shape, Fog, Lamps, LampsOfTiles, Scene, Sides, Members, Sheets];
+            let slots = if traced.lamps { SLOTS } else { &SLOTS[..6] };
+            let alone = layer("lay fog", &fog, "lay_fog", Some(OVER), slots);
+            let pipeline = alone.pipeline.clone();
+            let with_shadows = traced.lamps.then(|| {
+                let source = joined(true, &[fog_parts, wgsl!("side" "rays" "lamp_traced")]);
+                layer("lay fog and shadows", &gpu.module("fog and shadows", &source), "lay_fog", Some(OVER), slots)
+            });
+            (with_shadows.unwrap_or(alone), pipeline)
+        };
         let lamps = {
             let layout = layout_for(ShaderStages::COMPUTE, "lamps", Finder::SLOTS);
             let module = gpu.module("lamps", wgsl!("common" "frame" "screen" "lamp" "lamp_tiles"));
@@ -310,8 +389,8 @@ impl Passes {
             sky: one("sky", wgsl!("common" "frame" "full" "sky_table"), "paint_sky_table", &[]),
             panorama: full("panorama", &around, "paint_panorama", light.clone(), &[SkyTable]),
             irradiance: full("irradiance", &around, "paint_irradiance", light.clone(), &[Panorama]),
-            occlusion: full("occlusion", &occlusion, "paint_occlusion", target(PAIR, None), &[Depth, Shape]),
-            smooth: full("smooth occlusion", &occlusion, "smooth_occlusion", target(PAIR, None), &[Picture]),
+            occlusion,
+            smooth,
             clouds: one(
                 "clouds",
                 wgsl!("common" "frame" "full" "screen" "sky" "cloud_layer"),
@@ -321,8 +400,9 @@ impl Passes {
             light: lit,
             fog: full("fog", &fog, "paint_fog", light.clone(), &[Depth, SkyTable, Shadows, InLight, Heights]),
             lamps,
-            bounce: Bouncer::new(gpu, layouts.base),
+            bounce: Bouncer::new(gpu, layouts.base, traced.bounce),
             lay_fog,
+            lay_fog_alone,
             pane,
             steady: one(
                 "steady",
@@ -345,12 +425,13 @@ impl Passes {
                 &[Picture, Bloom, Measured, Rain],
             ),
             shrink: Shrink::new(gpu, LIGHT),
+            traced,
         }
     }
 }
 
 impl Fixed {
-    fn new(gpu: &Gpu, passes: &Passes, shadow_texels: u32) -> Self {
+    fn new(gpu: &Gpu, passes: &Passes, rays: Option<&Rays>, shadow_texels: u32) -> Self {
         let view = |t: Texture| t.create_view(&Default::default());
         let light = |label, w, h| view(gpu.canvas(label, [w, h, 1], LIGHT, 1));
         let shadows = gpu.canvas("shadows", [shadow_texels, shadow_texels, 4], DEPTH, 1);
@@ -367,7 +448,7 @@ impl Fixed {
             ..Default::default()
         });
         Self {
-            bounce: Bounce::new(gpu, &passes.bounce, [&shadows, &heights], &in_light),
+            bounce: Bounce::new(gpu, &passes.bounce, rays, [&shadows, &heights], &in_light),
             shadow_layers,
             shadows,
             in_light,
@@ -384,7 +465,7 @@ impl Fixed {
 }
 
 impl Sized {
-    fn new(gpu: &Gpu, sizes: Sizes) -> Self {
+    fn new(gpu: &Gpu, sizes: Sizes, traced: Traced) -> Self {
         let ([w, h], kept) = (sizes.drawn, sizes.kept);
         let canvas = |label, [w, h]: [u32; 2], format| {
             gpu.canvas(label, [w.max(1), h.max(1), 1], format, 1).create_view(&Default::default())
@@ -412,7 +493,10 @@ impl Sized {
             motion: canvas("motion", [w, h], PAIR),
             depth: canvas("depth", [w, h], DEPTH),
             raw_occlusion: canvas("raw occlusion", [w / 2, h / 2], PAIR),
-            occlusion: canvas("occlusion", [w / 2, h / 2], PAIR),
+            occlusion: canvas("occlusion", [w / 2, h / 2], if traced.sky { LIGHT } else { PAIR }),
+            around: traced.sky.then(|| {
+                std::array::from_fn(|_| [half("light from all sides"), canvas("known", [w / 2, h / 2], PAIR)])
+            }),
             clouds: half("clouds"),
             fog: half("fog"),
             composed: whole("composed"),
@@ -429,7 +513,7 @@ impl Sized {
         let once =
             [&self.color, &self.shape, &self.glow, &self.motion, &self.depth, &self.raw_occlusion, &self.occlusion];
         let more = [&self.clouds, &self.fog, &self.composed, &self.rain];
-        for view in once.into_iter().chain(more).chain(&self.bloom) {
+        for view in once.into_iter().chain(more).chain(&self.bloom).chain(self.around.iter().flatten().flatten()) {
             view.texture().destroy();
         }
         self.lamps_of_tiles.destroy();
@@ -437,14 +521,16 @@ impl Sized {
 }
 
 impl Chain {
-    fn new(gpu: &Gpu, p: &Passes, f: &Fixed, sizes: Sizes) -> Self {
-        let sized = Sized::new(gpu, sizes);
+    fn new(gpu: &Gpu, p: &Passes, f: &Fixed, rays: Option<&Rays>, sizes: Sizes) -> Self {
+        let sized = Sized::new(gpu, sizes, p.traced);
         let s = &sized;
         // `odd` frames read what even ones have written, and the other way round
         let bind_slots =
             |label, layout: &BindGroupLayout, slots: &[Slot], picture: [&TextureView; 2]| -> [BindGroup; 2] {
                 [0, 1].map(|odd| {
                     let view = BindingResource::TextureView;
+                    let rays = || rays.expect("a card that traces rays for a pass that needs some");
+                    let before = |i| &s.around.as_ref().expect("a pass that finds light from all sides")[1 - odd][i];
                     let resource = |slot| match slot {
                         Depth => view(&s.depth),
                         Color => view(&s.color),
@@ -469,6 +555,13 @@ impl Chain {
                         Lamps => f.lamps.as_entire_binding(),
                         LampsOfTiles | FoundLamps => s.lamps_of_tiles.as_entire_binding(),
                         Bounced => view(&f.bounce.view),
+                        Scene => rays().scene.as_binding(),
+                        Sides => rays().sides.as_entire_binding(),
+                        Members => rays().members.as_entire_binding(),
+                        Sheets => view(&rays().sheets),
+                        LampsAlong => rays().lamps.as_entire_binding(),
+                        AroundBefore => view(before(0)),
+                        KnownBefore => view(before(1)),
                     };
                     let resources: Vec<_> = slots.iter().map(|&slot| (slot as u32, resource(slot))).collect();
                     gpu.bind(label, layout, &resources)
@@ -479,7 +572,7 @@ impl Chain {
             label: pass.label,
             pipeline: pass.pipeline.clone(),
             groups: bind(pass, picture),
-            to: to.map(Clone::clone),
+            to: to.map(|view| vec![view.clone()]),
             adds: false,
         };
         let none = [&s.composed; 2]; // for passes that read no picture of another pass but those in slots of their own
@@ -493,16 +586,19 @@ impl Chain {
         let grow = |b: &[TextureView]| Step { adds: true, ..step(&p.grow, [&b[1]; 2], [&b[0]; 2]) };
         glow.extend(s.bloom.windows(2).rev().map(grow));
 
+        let [occlusion, smooth] = match &s.around {
+            Some(around) => {
+                let find = Step { to: around.clone().map(Vec::from), ..simple(&p.occlusion, &s.occlusion) };
+                [find, step(&p.smooth, [&around[0][0], &around[1][0]], [&s.occlusion; 2])]
+            }
+            None => [simple(&p.occlusion, &s.raw_occlusion), step(&p.smooth, [&s.raw_occlusion; 2], [&s.occlusion; 2])],
+        };
+
         Self {
             sky: simple(&p.sky, &f.sky_table),
             panorama: simple(&p.panorama, &f.panorama_largest),
             irradiance: simple(&p.irradiance, &f.irradiance),
-            prepare: vec![
-                simple(&p.occlusion, &s.raw_occlusion),
-                step(&p.smooth, [&s.raw_occlusion; 2], [&s.occlusion; 2]),
-                simple(&p.clouds, &s.clouds),
-                simple(&p.fog, &s.fog),
-            ],
+            prepare: vec![occlusion, smooth, simple(&p.clouds, &s.clouds), simple(&p.fog, &s.fog)],
             lamps: bind_slots("lamps", &p.lamps.layout, Finder::SLOTS, none)[0].clone(),
             light: bind(&p.light, none),
             fog: bind(&p.lay_fog, none),
@@ -542,21 +638,32 @@ pub struct Context<'a> {
     pub base: &'a BindGroup,
     /// 0 in even frames, 1 in odd ones.
     pub odd: usize,
+    /// Whether the camera sees the light of any lamp.
+    pub lamps: bool,
 }
 
 impl Screen {
-    pub fn new(gpu: &Gpu, layouts: &Layouts, format: TextureFormat, shadow_texels: u32, sizes: Sizes) -> Self {
-        let passes = Passes::new(gpu, layouts, format);
-        let fixed = Fixed::new(gpu, &passes, shadow_texels);
-        let chain = Chain::new(gpu, &passes, &fixed, sizes);
-        Self { passes, fixed, chain }
+    /// `rays`: what these meet and what for, on a card that can trace them.
+    pub fn new(
+        gpu: &Gpu,
+        layouts: &Layouts,
+        format: TextureFormat,
+        shadow_texels: u32,
+        sizes: Sizes,
+        rays: Option<(Rays, Traced)>,
+    ) -> Self {
+        let (rays, traced) = rays.unzip();
+        let passes = Passes::new(gpu, layouts, format, traced.unwrap_or(Traced::NONE));
+        let fixed = Fixed::new(gpu, &passes, rays.as_ref(), shadow_texels);
+        let chain = Chain::new(gpu, &passes, &fixed, rays.as_ref(), sizes);
+        Self { passes, fixed, chain, rays }
     }
 
     /// Pictures of another size from now on. `go_on`: with what is on the finished ones.
     pub fn resize(&mut self, gpu: &Gpu, sizes: Sizes, go_on: bool) {
         self.chain.sized.destroy();
         let old = self.chain.sized.history.clone();
-        self.chain = Chain::new(gpu, &self.passes, &self.fixed, sizes);
+        self.chain = Chain::new(gpu, &self.passes, &self.fixed, self.rays.as_ref(), sizes);
         if go_on {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             for (from, to) in old.iter().zip(&self.chain.sized.history) {
@@ -571,7 +678,7 @@ impl Screen {
 
     /// Shadow maps of another size from now on.
     pub fn resize_shadows(&mut self, gpu: &Gpu, texels: u32) {
-        self.fixed = Fixed::new(gpu, &self.passes, texels);
+        self.fixed = Fixed::new(gpu, &self.passes, self.rays.as_ref(), texels);
         self.resize(gpu, self.sizes(), false);
     }
 
@@ -582,7 +689,8 @@ impl Screen {
     /// All pictures, for tests. `odd`: whether the next frame is an odd one.
     pub fn pictures(&self, odd: usize) -> Vec<(&'static str, &TextureView)> {
         let (f, s) = (&self.fixed, &self.chain.sized);
-        vec![
+        let found = s.around.iter().flat_map(|around| &around[1 - odd]);
+        let mut all = vec![
             ("color", &s.color),
             ("shape", &s.shape),
             ("glow", &s.glow),
@@ -602,7 +710,9 @@ impl Screen {
             ("rain", &s.rain),
             ("bloom", &s.bloom[0]),
             ("exposure", &f.exposure[odd]),
-        ]
+        ];
+        all.extend(["light from all sides", "known"].into_iter().zip(found));
+        all
     }
 
     pub fn shadow_map(&self, i: usize) -> &TextureView {
@@ -656,7 +766,7 @@ impl Screen {
         }
     }
 
-    /// Where the lamps have to be written, `Lamp` in shaders/lamp.wgsl.
+    /// Where the lamps have to be written, `lamps` in shaders/lamp.wgsl.
     pub fn lamps(&self) -> &Buffer {
         &self.fixed.lamps
     }
@@ -678,8 +788,9 @@ impl Screen {
         let to = &[paint(&c.sized.composed, false)];
         let pass = &mut f.gpu.draw(encoder, "compose", to, depths_as_they_are(&c.sized.depth));
         pass.set_bind_group(0, f.base, &[]);
-        for (layer, group) in [(&p.light, &c.light), (&p.lay_fog, &c.fog)] {
-            pass.set_pipeline(&layer.pipeline);
+        let lay_fog = if f.lamps { &p.lay_fog.pipeline } else { &p.lay_fog_alone };
+        for (pipeline, group) in [(&p.light.pipeline, &c.light), (lay_fog, &c.fog)] {
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &group[f.odd], &[]);
             pass.draw(0..3, 0..1);
         }

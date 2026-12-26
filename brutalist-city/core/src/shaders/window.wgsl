@@ -88,14 +88,6 @@ struct Behind {
     sill: f32,          // height of the sill above the floor
 }
 
-fn room_seed(seed: f32, number: f32) -> f32 {
-    return rand2(vec2f(number * 7.13 + seed * 311.0 + 3.0));
-}
-
-fn room_habit(seed: f32, number: f32) -> f32 {
-    return rand2(vec2f(number * 3.1 + seed * 97.0 + 9.0));
-}
-
 fn room_behind(p: Place, sashes: Sashes) -> Behind {
     let seed = p.seed / 256.0;
     let has_shop = p.pane >= PANE_SHOP;
@@ -214,39 +206,6 @@ fn look_inside(s: ptr<function, Surface>, p: Place, sashes: Sashes) {
 }
 
 // ---- lamps
-
-/// Is anybody in? 1 if the lamp in a room is on, and between 0 and 1 in a shop. Whatever a window sheds its light on can ask too.
-fn lamp_on(seed: f32, number: f32, pane: u32) -> f32 {
-    var s = room_seed(seed, number);
-    var share = frame.lit;
-    switch pane {
-        case PANE_FLAT: {}
-        case PANE_RED: {
-            s = fract(s * 1.7);
-            share = frame.lit * 1.25 + 0.5;
-        }
-        case PANE_OFFICE: {
-            share = frame.lit * 1.1;
-        }
-        case PANE_DARK: {
-            return 0.0;
-        }
-        default: {
-            return frame.shop;
-        }
-    }
-    return step(rand1(s * 57.3 + room_habit(seed, number)), share);
-}
-
-/// The color of the lamps, by the kind of window: amber at home, burnt red, a few cold tubes in the offices.
-fn lamp_color(pane: u32, pick: f32) -> vec3f {
-    switch pane {
-        case PANE_FLAT: { return mix(vec3f(1.0, 0.265, 0.045), vec3f(1.0, 0.42, 0.125), pick); }
-        case PANE_RED: { return vec3f(1.0, 0.105, 0.024); }
-        case PANE_OFFICE: { return mix(vec3f(1.0, 0.42, 0.135), vec3f(1.0, 0.80, 0.60), step(0.90, pick)); }
-        default: { return mix(vec3f(1.0, 0.44, 0.14), vec3f(1.0, 0.58, 0.26), pick); }
-    }
-}
 
 /// Where the lamp hangs.
 fn lamp_at(room: Room) -> vec3f {

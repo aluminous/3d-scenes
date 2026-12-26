@@ -19,6 +19,9 @@ pub struct Noise {
 pub struct Surfaces {
     pub layout: BindGroupLayout,
     pub group: BindGroup,
+    /// Two of them that others need, too: foliage, and every bone in every part of every movement.
+    pub leaves: TextureView,
+    pub poses: TextureView,
 }
 
 /// `fallen`: the map of what lies below the trees, which the ground needs too.
@@ -63,16 +66,16 @@ pub fn bake(gpu: &Gpu, poses: &Poses, fallen: &TextureView) -> (Noise, Surfaces)
         slanted("along plank", stop, repeat, 12),
         slanted("cut out", stop, stop, 4),
     ];
-    let fallen = fallen.clone();
-    let textures = [cast_face, grunge, stone, turf, tar, digits, words, glyphs, planks, leaves, poses, fallen];
+    let textures =
+        [&cast_face, &grunge, &stone, &turf, &tar, &digits, &words, &glyphs, &planks, &leaves, &poses, fallen];
 
     let mut kinds: Vec<(u32, Holds)> = (0..3).map(|i| (i, Holds::Sampler)).collect();
     kinds.extend((3..15).map(|i| (i, if i == 11 || i == 12 { Holds::Layers } else { Holds::Texture })));
     let layout = gpu.layout("surfaces", ShaderStages::VERTEX_FRAGMENT, &kinds);
     let samplers = samplers.iter().map(BindingResource::Sampler);
-    let resources = samplers.chain(textures.iter().map(BindingResource::TextureView));
+    let resources = samplers.chain(textures.map(BindingResource::TextureView));
     let group = gpu.bind("surfaces", &layout, &(0..).zip(resources).collect::<Vec<_>>());
-    (noise, Surfaces { layout, group })
+    (noise, Surfaces { layout, group, leaves, poses })
 }
 
 /// Paints textures with shaders. All of it goes to the graphics card in one go.
@@ -348,7 +351,7 @@ fn lettering() -> [Picture; 3] {
 }
 
 /// A number with 16 bits. Too large ones become infinite.
-fn half(v: f32) -> u16 {
+pub fn half(v: f32) -> u16 {
     let bits = v.to_bits();
     let sign = (bits >> 16) as u16 & 0x8000;
     let size = f32::from_bits(bits & 0x7fff_ffff);

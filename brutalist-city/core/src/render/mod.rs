@@ -9,6 +9,7 @@ mod grass;
 mod hidden;
 mod petals;
 mod proof;
+mod rays;
 mod screen;
 mod shadows;
 mod solid;
@@ -16,6 +17,7 @@ mod things;
 mod view;
 
 pub use gpu::{Gpu, Timer};
+pub use rays::{Traced, limits_for_rays};
 pub use solid::{PAINTERS, painter};
 pub use view::Camera;
 
@@ -36,6 +38,7 @@ use gpu::{Holds, depths, slot};
 use grass::Grass;
 use hidden::{Bounds, Hidden, MOST_STRETCHES, PIECE, Seen};
 use petals::Fallen;
+use rays::{FOLK_MET, LampsAlong, Rays, THINGS_MET};
 use screen::{Air, Context, Layouts, MOST_LAMPS, Screen, Sizes};
 use shadows::{HeightMap, Placed, ShadowMap};
 use solid::Solids;
@@ -74,6 +77,8 @@ pub struct Quality {
     pub ahead: i32,
     /// Shadow maps are drawn again after that many times as many frames.
     pub lazy: u32,
+    /// What rays find out, on a card that can trace them. Looked at only when the renderer is made.
+    pub traced: Traced,
 }
 
 impl Quality {
@@ -87,6 +92,7 @@ impl Quality {
         crowd: 1.,
         ahead: 15,
         lazy: 1,
+        traced: Traced::ALL,
     };
     /// For phones.
     pub const LOW: Self = Self {
@@ -99,6 +105,7 @@ impl Quality {
         crowd: 0.6,
         ahead: 11,
         lazy: 2,
+        traced: Traced::NONE,
     };
 }
 
@@ -121,6 +128,8 @@ struct Stretch {
     lawn: Option<Bounds>,
     /// How far it has appeared, 0 to 1.
     shown: f64,
+    /// How rays meet it.
+    met: Option<rays::Stretch>,
 }
 
 /// Some of the faces of a stretch: its place in the list, and which corners.
@@ -186,7 +195,9 @@ pub struct Renderer {
     base: BindGroup,
     views: Buffer,
     view_group: BindGroup,
+    base_layout: BindGroupLayout,
     surfaces: BindGroup,
+    poses: TextureView,
     solids: Solids,
     hidden: Hidden,
     screen: Screen,
@@ -283,24 +294,29 @@ impl Renderer {
         let view_group = gpu.bind("view", &view_layout, &[(0, slot(&views, 64))]);
 
         let quads: Vec<u32> = (0..120_000).flat_map(|q| [2, 0, 1, 3, 0, 2].map(|i| q * 4 + i)).collect();
-        let quads = gpu.filled("quads", BufferUsages::INDEX, &quads);
+        let quads = gpu.filled("quads", BufferUsages::INDEX | gpu.for_rays(), &quads);
         let layouts = Layouts { base: &base_layout, view: &view_layout };
         let solid = [&base_layout, &surfaces.layout, &view_layout];
+        let mut things = things_stock(&gpu, &quads);
+        let rays = (gpu.traces() && quality.traced != Traced::NONE)
+            .then(|| (Rays::new(&gpu, &quads, &mut things, &surfaces.leaves), quality.traced));
         Self {
             solids: Solids::new(&gpu, &solid),
             grass: Grass::new(&gpu, &solid),
             hidden: Hidden::new(&gpu, &base_layout),
             fallen: Fallen::new(&gpu, &base_layout, fallen),
-            screen: Screen::new(&gpu, &layouts, format, quality.shadow, sizes(&gpu, size, 1., quality.pixels)),
-            things: things_stock(&gpu, &quads),
+            screen: Screen::new(&gpu, &layouts, format, quality.shadow, sizes(&gpu, size, 1., quality.pixels), rays),
+            things,
             surfaces: surfaces.group,
+            poses: surfaces.poses,
             frame,
             base,
             views,
             view_group,
             quads,
+            base_layout,
             stretch_data: gpu.buffer("stretches", BufferUsages::VERTEX, MOST_STRETCHES as u64 * STRETCH_DATA),
-            instances: gpu.buffer("instances", BufferUsages::VERTEX, 4096 * 80),
+            instances: gpu.buffer("instances", BufferUsages::VERTEX | gpu.for_rays(), 4096 * 80),
             stretches: Vec::new(),
             folk: None,
             shadows: Default::default(),
@@ -371,7 +387,11 @@ impl Renderer {
     /// The meshes of people and of what they carry.
     pub fn add_folk(&mut self, nets: &[Vec<Net>]) {
         let entries: Vec<_> = nets.iter().enumerate().map(|(who, levels)| Entry::person(who, levels)).collect();
-        self.folk = Some(Stock::new(&self.gpu, "folk", &entries, &self.quads));
+        let stock = Stock::new(&self.gpu, "folk", &entries, &self.quads);
+        if let Some(rays) = &mut self.screen.rays {
+            rays.add_folk(&self.gpu, &self.base_layout, &stock, &self.poses);
+        }
+        self.folk = Some(stock);
     }
 
     /// What is odd about how the graphics card draws from lists, if anything. The city is complete all the same.
@@ -397,14 +417,16 @@ impl Renderer {
             })
             .collect();
         let lawn = box_around(chunk.verts.iter().filter(|v| v.mat == M::Lawn as u8 && v.pos[1] < grass::GROUND));
-        let vertices = self.gpu.filled("stretch", BufferUsages::VERTEX, &chunk.verts);
+        let vertices = self.gpu.filled("stretch", BufferUsages::VERTEX | self.gpu.for_rays(), &chunk.verts);
+        let solid = &chunk.verts[..chunk.solid as usize];
+        let met = self.screen.rays.as_mut().and_then(|rays| rays.learn(&self.gpu, solid, &vertices));
         let count = chunk.verts.len() as u32;
         chunk.verts = Vec::new();
         let free = |place: &usize| self.stretches.iter().all(|s| s.place != *place);
         let place = (0..MOST_STRETCHES).find(free).expect("no more stretches than there is room for");
         self.hidden.learn(&self.gpu, place, pieces.iter().map(|(_, bounds)| bounds));
         let z = key.begins();
-        self.stretches.push(Stretch { key, place, chunk, z, vertices, count, painted, pieces, lawn, shown: 0. });
+        self.stretches.push(Stretch { key, place, chunk, z, vertices, count, painted, pieces, lawn, shown: 0., met });
         self.heights = None;
         if lawn.is_some() {
             self.grass.forget();
@@ -416,6 +438,9 @@ impl Renderer {
         self.stretches.retain(|s| {
             let stays = worth(s.key);
             if !stays {
+                if let (Some(rays), Some(met)) = (&mut self.screen.rays, &s.met) {
+                    rays.forget(met);
+                }
                 // a browser does not take back what is only let go of
                 s.vertices.destroy();
             }
@@ -459,7 +484,8 @@ impl Renderer {
         let mut instances = Vec::new();
         let maps = self.plan_maps(shot, &mut instances);
         let plan = self.plan(shot, &view, &mut instances);
-        let lamps = self.light_lamps(shot, &view);
+        let (lamps, seen_lamps) = self.light_lamps(shot, &view);
+        self.plan_rays(shot, &lamps, &mut instances);
         let lawns: Vec<_> = self.lawns(eye).map(|(_, bounds)| bounds).collect();
         let new_lawns = self.grass.prepare(&self.gpu, eye, &view, &lawns);
         let heights = self.heights.get_or_insert_with(|| HeightMap::new(eye, camera.ahead));
@@ -501,7 +527,7 @@ impl Renderer {
             map: [heights.middle[0] - eye.x, heights.middle[1] - eye.z, HeightMap::SIZE, eye.y].map(|v| v as f32),
             zoom: view.zoom as f32,
             fine: fine as f32,
-            lamps: lamps.len() as f32,
+            lamps: seen_lamps as f32,
             bounced,
             waves: waves(eye.z).map(|v| v as f32),
             lawns: {
@@ -519,13 +545,15 @@ impl Renderer {
         let bytes: &[u8] = bytemuck::cast_slice(&instances);
         if bytes.len() as u64 > self.instances.size() {
             self.instances.destroy();
-            self.instances = self.gpu.buffer("instances", BufferUsages::VERTEX, bytes.len() as u64 * 3 / 2 / 4 * 4);
+            let usage = BufferUsages::VERTEX | self.gpu.for_rays();
+            self.instances = self.gpu.buffer("instances", usage, bytes.len() as u64 * 3 / 2 / 4 * 4);
         }
         queue.write_buffer(&self.instances, 0, bytes);
 
         // and the work itself
         let mut encoder = self.gpu.encoder("city");
-        let f = Context { gpu: &self.gpu, base: &self.base, odd: (number & 1) as usize };
+        let odd = (number & 1) as usize;
+        let f = Context { gpu: &self.gpu, base: &self.base, odd, lamps: seen_lamps > 0 };
         for map in &maps {
             self.draw_map(&mut encoder, map);
             if map.view == FROM_ABOVE {
@@ -557,9 +585,12 @@ impl Renderer {
         if number.is_multiple_of(3) || self.restart || shot.climate.lightning.flash > 0.02 {
             self.screen.sky(&f, &mut encoder);
         }
+        if let Some(rays) = &mut self.screen.rays {
+            rays.build(&self.gpu, &self.base, &self.instances, &mut encoder);
+        }
         self.screen.throw_back(&f, &mut encoder);
         self.screen.prepare(&f, &mut encoder);
-        if !lamps.is_empty() {
+        if f.lamps {
             self.screen.find_lamps(&f, &mut encoder);
         }
         self.screen.compose(&f, &mut encoder, |pass| {
@@ -731,11 +762,54 @@ impl Renderer {
         Plan { stretches: seen.into_iter().map(|(_, i)| i).collect(), things, movers, folk, trees, fountains }
     }
 
-    /// Lamps that are near enough, those of cars last.
-    fn light_lamps(&self, shot: &Shot, view: &View) -> Vec<[f32; 8]> {
+    /// Puts together what rays may meet in this frame, on a card that traces any.
+    fn plan_rays(&mut self, shot: &Shot, lamps: &[[f32; 8]], instances: &mut Vec<Instance>) {
+        let Some(rays) = &mut self.screen.rays else { return };
+        let eye = shot.camera.at;
+        rays.begin();
+        self.gpu.queue.write_buffer(&rays.lamps, 0, LampsAlong::new(lamps).bytes());
+        for s in &self.stretches {
+            if let Some(met) = &s.met {
+                rays.put_stretch(met, place([0.; 3], s.z, eye).as_vec3().to_array(), s.is_far());
+            }
+            for p in &s.chunk.props {
+                let at = place(p.at, s.z, eye);
+                if at.length() < THINGS_MET {
+                    rays.put_thing(p.kind as usize, &thing(p, at));
+                }
+            }
+        }
+        for m in shot.movers {
+            if let Some(kind) = m.kind().filter(|_| m.at().length() < THINGS_MET) {
+                rays.put_thing(kind, m.instance());
+            }
+        }
+
+        // people have to be posed first. The nearest come first, in case there are too many
+        let Some(folk) = &self.folk else { return };
+        let staying = self.stretches.iter().flat_map(|s| s.chunk.folk.iter().map(move |p| (p, place(p.at, s.z, eye))));
+        let staying = staying.map(|(p, at)| (at.length(), p.who as usize, p.items, someone(p, at)));
+        let going = shot.movers.iter().filter(|m| m.kind().is_none());
+        let going = going.map(|m| (m.at().length(), m.who(), m.items(), *m.instance()));
+        let mut all: Vec<_> = staying.chain(going).filter(|(away, ..)| *away < FOLK_MET).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (away, who, items, it) in all {
+            let number = instances.len() as u32;
+            instances.push(it);
+            rays.put_somebody(folk, who, number, away);
+            for i in (0..item::COUNT).filter(|i| items as u8 >> i & 1 == 1) {
+                rays.put_somebody(folk, people::FIGURES + i, number, away);
+            }
+        }
+    }
+
+    /// Lamps that are near enough, those of cars last, and how many there are. If rays may meet what they light, some follow that
+    /// shine only on what lies outside of the picture.
+    fn light_lamps(&self, shot: &Shot, view: &View) -> (Vec<[f32; 8]>, usize) {
         let (eye, env) = (shot.camera.at, shot.env);
         let range = self.quality.lamp_range;
         let mut lamps = Vec::new();
+        let mut unseen = Vec::new();
         for s in self.stretches.iter().filter(|s| !s.is_far()) {
             let [min, max] = s.bounds(eye);
             if min.z > range || max.z < -30. {
@@ -748,9 +822,11 @@ impl Renderer {
                     continue;
                 }
                 let glow = brightness(l, shot) * ((range - away) / 60.).min(1.) * s.shown;
-                if glow >= 0.01 && view.sees_ball(at, f64::from(l.radius)) {
-                    lamps.push(lamp(at, l.radius, l.color, glow * 0.19, l.kind));
+                if glow < 0.01 {
+                    continue;
                 }
+                let to = if view.sees_ball(at, f64::from(l.radius)) { &mut lamps } else { &mut unseen };
+                to.push(lamp(at, l.radius, l.color, glow * 0.19, l.kind));
             }
         }
         if env.lamp > 0.2 {
@@ -760,7 +836,11 @@ impl Renderer {
                 }
             }
         }
-        lamps
+        let seen = lamps.len();
+        if self.screen.rays.is_some() {
+            lamps.extend(unseen.into_iter().take(MOST_LAMPS - seen));
+        }
+        (lamps, seen)
     }
 
     /// How many drops or flakes are in the air.

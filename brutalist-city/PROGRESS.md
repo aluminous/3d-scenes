@@ -12,6 +12,7 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 | Review of the Rust code by fresh eyes | done: renderer and shells, city and halls, people and traffic, shaders, and once more everything that came after |
 | What WebGPU does better | done: see "Beyond the original" |
 | Wallpaper: home screen position, tilt, quality, fewer pixels on a slow or hot phone, `scene.json` | done, and in the wallpaper app |
+| Rays for reflections, shadows of lamps and light from all sides | a trial, see "Rays": works on an Apple M5, in `native` and in the wallpaper app on a Mac |
 
 ## Beyond the original
 
@@ -29,7 +30,7 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 
 ## Speed
 
-Milliseconds for a frame on software drivers, four processor cores. Nothing has run on a real graphics card or a phone yet.
+Milliseconds for a frame on software drivers, four processor cores. For a graphics card see "Rays".
 
 | | Original | Port |
 | --- | --- | --- |
@@ -53,13 +54,38 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 - 9,000 frames at a stretch, through all hours and weathers and with changes of size and quality, ran without a failure and without growing: the scene itself keeps 13.5 MB.
 - `MemoryHints::MemoryUsage` is right for a wallpaper. With the default, wgpu holds on to 480 MB once the highest quality has been used.
 
+## Rays
+
+A trial on an Apple M5 with 10 graphics cores, macOS 27.3, with wgpu 31.0.1 and its experimental ray queries. `README.md` says what rays find out and how it is made.
+
+Milliseconds for a whole frame of 2560 x 1600 in the highest quality, on average of twelve views: streets, a hall, a canal, dusk, night and rain.
+
+| | Every pixel drawn | 45 % of them drawn |
+| --- | --- | --- |
+| Without rays | 22.7 | 14.8 |
+| `mirrors` | 26.1 | 16.8 |
+| `lamps` | 27.0 | 16.9 |
+| `sky` | 29.8 | 18.4 |
+| `bounce` | 23.2 | 15.4 |
+| All four | 36.8, from 27 in the hall to 48 at night in the rain | 21.8, from 18 to 27 |
+
+At this size the page draws at most 39 % of the pixels, and the wallpaper 29 %.
+
+- Without rays nothing has changed: no pixel of the pictures in `tools/shots.txt` differs by more than 2 of 255 from before, and a frame takes the same time.
+- Memory: a program that keeps drawing at this size takes 1.4 GB instead of 0.95.
+- It helps most where the picture itself cannot: canals that reflect what is hidden or beyond the edge, houses in the windows across the street, shadows of people, trees and banners under the lamps, shade below bridges and awnings.
+- Light from all sides is truly less than the guess: roughly a quarter less on walls, half on paving. The exposure makes up for most of it; nights come out up to 5 % darker.
+- What is left: a little grain at the soft edges of shadows at night, and faint blotches on the shady side of a lorry that drives.
+- What would make it cheaper: looking for shadows of lamps only in tiles that have any, or at half size.
+- Not tried: other graphics cards. wgpu has ray queries for Vulkan and Direct3D 12, too.
+
 ## Choices
 
 - A core library without any browser code (`core/`), a small program that makes pictures and numbers without a window (`native/`), a web shell (`web/`).
 - Everything that decides what the city looks like works in 64-bit floats with the same order of random draws as the original, so that both can be compared number by number, not just by eye.
 - Shaders are written by hand in WGSL. Browsers without WebGPU get the original page.
 - The sound stays in JavaScript (`js/audio.js`), as it is made with the browser's own audio.
-- Nothing beyond `Limits::downlevel_defaults()`, no optional features.
+- Nothing beyond `Limits::downlevel_defaults()`, no optional features. Rays need both, so nothing else may depend on them.
 
 ## Fixed in both versions
 
@@ -80,8 +106,9 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
   - The light of street lamps and headlights was blue and violet, while the lamps themselves were right. Only `lamp_light.wgsl` makes it, and it passed two structs to a function, one with a `bool` between numbers. Now it has plain vectors. Whether that was it only the phone can tell.
   - `stones` and `road` are accepted now.
 - One shader for every material, 285 KB of SPIR-V, was taken for the cause at first and is now four, of about 130 KB at most, with the same picture. It may not have been needed.
-- Try it on a real phone and a real graphics card, and in Firefox and Safari. So far it has only run on software drivers. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
+- Try it on more phones and graphics cards, and in Firefox and Safari. So far it has run on software drivers, on that phone and on an Apple M5. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
 - People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs` and `js/gait.js`).
+- Rays in the wallpaper app on phones: nothing in the scene stands in the way, but Android's screens have no switch for them yet, and no phone has traced any.
 
 ## Tried and left out
 

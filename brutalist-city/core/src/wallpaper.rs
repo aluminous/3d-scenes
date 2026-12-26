@@ -2,7 +2,7 @@
 
 use crate::body;
 use crate::env::Weather;
-use crate::render::{Gpu, Quality, Renderer};
+use crate::render::{Gpu, Quality, Renderer, Traced};
 use crate::scene::{Aside, Scene};
 use wgpu::*;
 
@@ -57,11 +57,13 @@ pub struct Wallpaper {
     tilt: [f64; 2],
 }
 
-/// How much work goes into a picture, and how many pixels of it are drawn at most. Earlier frames fill the rest.
+/// How much work goes into a picture, and how many pixels of it are drawn at most. Earlier frames fill the rest. A device that
+/// can trace rays does so at every quality: the app asks for one only if that is switched on.
 fn effort(quality: u32) -> (Quality, f64) {
+    let low = Quality { traced: Traced::ALL, ..Quality::LOW };
     match quality {
-        0 => (Quality { pixels: 1.4e6, ..Quality::LOW }, 0.35e6),
-        1 => (Quality { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..Quality::LOW }, 0.65e6),
+        0 => (Quality { pixels: 1.4e6, ..low }, 0.35e6),
+        1 => (Quality { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..low }, 0.65e6),
         _ => (Quality::HIGH, 1.2e6),
     }
 }

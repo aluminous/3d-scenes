@@ -1,4 +1,6 @@
 // Lights the city: sun or moon, the sky, what facades and wet streets throw back. Weather lies on the surfaces here as well.
+// Two parts are in files of their own, as there are two ways to each. What comes from all sides: all_round_guess.wgsl and
+// all_round_traced.wgsl. What things mirror: mirror_guess.wgsl and mirror_traced.wgsl.
 
 /// Where a pixel lies in the city.
 struct Spot {
@@ -15,6 +17,7 @@ struct Spot {
     open: f32,          // 1 under the open sky, 0 below a roof
     sky: f32,           // how much of the sky one sees from there
     ao: f32,            // dark corners
+    around: vec3f,      // light from all sides, if it is known
     wet: f32,
 }
 
@@ -210,100 +213,10 @@ fn snow(m: ptr<function, Surface>, s: Spot) {
 
 // ---- reflections
 
-/// Follows a ray across the picture. Returns where it meets something; w is 0 if it does not.
-///
-/// On every step from in front of the picture to behind it the ray closes in on the crossing, and it counts only if there is a
-/// surface there. Judging the coarse step itself would give an answer that changes from frame to frame, and shows as speckle.
-fn seen_in_picture(p: vec3f, r: vec3f, turn: f32) -> vec4f {
-    var t = 0.25 + turn * 0.3;
-    var before = 0.0;
-    var in_front = true;
-    for (var i = 0; i < 30; i++) {
-        let c = frame.view * vec4f(p + r * t, 1.0);
-        if c.w < 0.1 {
-            break;
-        }
-        let uv = on_screen(c);
-        if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
-            break;
-        }
-        let behind = c.w - seen_at(uv);
-        if behind > 0.0 && in_front {
-            var a = before;
-            var b = t;
-            var gap = behind;
-            for (var k = 0; k < 6; k++) {
-                let middle = (a + b) * 0.5;
-                let e = frame.view * vec4f(p + r * middle, 1.0);
-                let g = e.w - seen_at(on_screen(e));
-                if g > 0.0 {
-                    b = middle;
-                    gap = g;
-                } else {
-                    a = middle;
-                }
-            }
-            if gap < 0.12 + b * 0.02 {
-                return vec4f(p + r * b, 1.0);
-            }
-        }
-        in_front = behind <= 0.0;
-        before = t;
-        t += max(0.3, t * 0.17);
-        if t > 420.0 {
-            break;
-        }
-    }
-    return vec4f(0.0);
-}
-
-/// What a ray meets that leaves the picture: facades out of the map of heights, or the sky, behind some fog.
-fn seen_beyond(p: vec3f, r: vec3f, roughness: f32, turn: f32) -> vec3f {
-    var s = 2.0 * pow(1.25, turn);
-    var wall = 0.0;
-    var hit = 900.0;
-    for (var i = 0; i < 24 && wall < 1.0; i++) {
-        let q = p + r * s;
-        wall = max(wall, saturate((city_height(q.xz) - q.y - frame.map.w) / (0.05 * s) + 0.5));
-        if wall > 0.5 {
-            hit = min(hit, s);
-        }
-        s *= 1.25;
-    }
-    let sky = panorama_color(vec3f(r.x, max(r.y, 0.02), r.z), roughness * 6.0);
-    let c = mix(sky, facade_color(r), select(wall, 1.0, r.y < -0.02));
-    let fog = mix(frame.cloud_shade * 0.62, sky_color(normalize(vec3f(r.x, 0.06, r.z))) * frame.fog_tint, 0.5);
-    return mix(c, fog, 1.0 - exp(-fog_depth(p.y + frame.camera.y, max(r.y, 0.01), hit) * 0.8));
-}
-
-/// What is reflected towards r: the picture of the frame before where the ray meets something in it, else a guess.
-fn reflected(p: vec3f, r: vec3f, m: Surface, turn: f32) -> vec3f {
-    let hit = seen_in_picture(p, r, turn);
-    var share = 0.0;
-    var uv = vec2f(0.0);
-    if hit.w > 0.0 && frame.restart < 0.5 {
-        let c = frame.last_view * vec4f(hit.xyz + frame.camera_step, 1.0);
-        if c.w > 0.0 {
-            uv = c.xy / c.w * 0.5 + 0.5;
-            let edge = min(uv, 1.0 - uv);
-            share = ease(0.0, 0.09, edge.x) * ease(0.0, 0.09, edge.y);
-        }
-    }
-    var beyond = vec3f(0.0);
-    if share < 1.0 {
-        if m.indoors { // walls about as light as this place
-            beyond = sky_light(vec3f(0.0, 1.0, 0.0)) * frame.ambient * m.sky_indoors * 0.3 + frame.lamp_indoors * 0.10;
-        } else {
-            beyond = seen_beyond(p, r, m.roughness, turn);
-        }
-    }
-    if share > 0.0 {
-        // on a rough surface the few rays that happen to meet a lamp would show as specks
-        let most = mix(40.0, select(4.0, 0.8 * frame.lamp_indoors.r, m.indoors), ease(0.05, 0.20, m.roughness));
-        let seen = textureSampleLevel(history, clamped, uv, 0.0).rgb;
-        return mix(beyond, seen * min(1.0, most / max(max(seen.r, seen.g), max(seen.b, 1e-4))), share);
-    }
-    return beyond;
+/// On a rough surface the few rays that happen to meet a lamp would show as specks.
+fn without_specks(c: vec3f, m: Surface) -> vec3f {
+    let most = mix(40.0, select(4.0, 0.8 * frame.lamp_indoors.r, m.indoors), ease(0.05, 0.20, m.roughness));
+    return c * min(1.0, most / max(max(c.r, c.g), max(c.b, 1e-4)));
 }
 
 /// A rough surface reflects a little to all sides. Picks one direction out of the lobe, without its far tail, which is all noise.
@@ -363,31 +276,6 @@ fn sun_reaches(m: Surface, s: Spot, facing: f32) -> f32 {
     return select(lit, lit * 0.5, m.indoors);
 }
 
-/// Light that the sunny parts of the street throw back, relative to that of the sun.
-fn thrown_back(m: Surface, s: Spot) -> f32 {
-    let usual = usual_bounce(m.normal, s.sky);
-    let known = saturate(min(s.p.z - frame.bounced.x, frame.bounced.y - s.p.z) / 24.0 - 0.25);
-    if known <= 0.0 {
-        return usual;
-    }
-    let found = textureSampleLevel(bounced, around, place_in_grid(s.p + m.normal * 3.0), 0.0);
-    // the rest has gone to and fro many times, so it comes from everywhere
-    return mix(usual, max(dot(found.xyz, m.normal) + found.w, 0.0) * 0.9 + usual * 0.55, known);
-}
-
-/// Light from the sky, and what the street throws back.
-fn light_all_round(m: Surface, s: Spot) -> vec3f {
-    if m.indoors {
-        return sky_light(vec3f(0.0, 1.0, 0.0)) * frame.ambient * m.sky_indoors;
-    }
-    let down = saturate(0.5 - 0.5 * m.normal.y);
-    var sky = sky_light(m.normal) * frame.ambient * mix(s.sky, mix(0.45, 1.0, s.open), down * 0.6);
-    if m.kind == LEAF {
-        sky *= 1.5; // leaves pass light on to one another
-    }
-    return sky + frame.light_color * thrown_back(m, s) * vec3f(1.05, 0.98, 0.88);
-}
-
 /// The glint of the sun itself.
 fn glint(m: Surface, s: Spot, facing: f32, to_eye: f32) -> f32 {
     let half_way = normalize(frame.light - s.v);
@@ -445,13 +333,17 @@ fn paint_light(in: Full) -> @location(0) vec4f {
     if !m.indoors {
         let around_here = s.p.xz + (vec2f(s.turn, s.turn2) - 0.5) * 1.4 + m.normal.xz * 0.6;
         roof = ease(0.6, 2.2, city_height(around_here) - s.world.y);
-        s.sky = sky_seen(s, m.normal);
+        if !LOOKS_AROUND || frame.flash > 0.0 {
+            s.sky = sky_seen(s, m.normal);
+        }
     }
     s.open = 1.0 - roof;
     s.sky = mix(s.sky, 1.0, ease(230.0, 330.0, s.away) * 0.6);
     // light that has already gone to and fro between facades fills the street
     s.sky = mix(0.34 + 0.10 * saturate(s.world.y / 60.0), 1.0, s.sky) * mix(1.0, 0.5, roof * step(-0.5, m.normal.y));
-    s.ao = color.a * textureSampleLevel(occlusion, clamped, in.uv, 0.0).r;
+    let found = found_around(here, in.uv, s, m);
+    s.around = found.rgb;
+    s.ao = all_corners(color.a, found.a, m);
     s.wet = select(frame.wet * s.open, 0.0, m.kind == GLASS || m.kind > 6.0);
 
     if s.wet > 0.0 || frame.rain > 0.0 {
@@ -498,11 +390,7 @@ fn paint_light(in: Full) -> @location(0) vec4f {
             if m.kind == GROUND || m.kind == WATER {
                 r.y = abs(r.y) + 0.004;
             }
-            var mirrored = reflected(s.p + m.normal * 0.06, normalize(r), m, s.turn);
-            if m.kind == GROUND {
-                mirrored *= mix(0.10, 1.0, ease(0.10, 0.50, s.ao)); // under a bus there is only the bus to see
-            }
-            c = mix(c, mirrored, share);
+            c = mix(c, reflected(s, m, normalize(r)), share);
         }
     }
     if sun > 0.0 && slant > 0.0 {

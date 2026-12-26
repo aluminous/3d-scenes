@@ -21,23 +21,6 @@ fn skyline_concrete(p: Place) -> Surface {
     return s;
 }
 
-/// How the windows of a facade are set out.
-struct Facade {
-    cell: vec2f,        // meters from one window to the next
-    low: vec2f,         // where the window begins and ends in its cell, 0 to 1
-    high: vec2f,
-}
-
-fn facade(pick: f32) -> Facade {
-    switch i32(pick * 5.0) {
-        case 0: { return Facade(vec2f(3.6, 3.5), vec2f(0.22, 0.26), vec2f(0.78, 0.78)); }
-        case 1: { return Facade(vec2f(2.5, 3.6), vec2f(0.3, 0.06), vec2f(0.72, 0.94)); }        // upright slits
-        case 2: { return Facade(vec2f(8.0, 3.6), vec2f(0.02, 0.42), vec2f(0.98, 0.88)); }       // bands
-        case 3: { return Facade(vec2f(5.2, 3.4), vec2f(0.12, 0.3), vec2f(0.9, 0.86)); }
-        default: { return Facade(vec2f(4.1, 7.2), vec2f(0.2, 0.1), vec2f(0.8, 0.92)); }         // two floors high
-    }
-}
-
 /// 1 between `low` and `high`, with soft edges.
 fn between(low: f32, high: f32, soft: f32, x: f32) -> f32 {
     return ease(low - soft, low + soft, x) * (1.0 - ease(high - soft, high + soft, x));

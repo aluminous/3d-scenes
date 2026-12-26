@@ -15,7 +15,7 @@ pub fn try_out(args: &[String]) {
     let [width, height] = [width, height].map(|n| n.parse::<u32>().expect("a size like 1080x2400"));
     let mut input = Input { dt: 0., hour: 17.4, settings: &[0., 0.4, 1.], page: 0.5, tilt: [0.; 2] };
     for (quality, name) in (0..).zip(["low", "medium", "high"]) {
-        let (gpu, _) = pollster::block_on(device::open());
+        let (gpu, _) = pollster::block_on(device::open(false));
         let clock = Instant::now();
         let mut city =
             Wallpaper::new(gpu.device.clone(), gpu.queue.clone(), TextureFormat::Rgba8Unorm, quality, &input);
