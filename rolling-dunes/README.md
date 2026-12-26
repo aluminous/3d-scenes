@@ -2,7 +2,7 @@
 
 A live sea of sand: eight places to see it from, from the great dune on the horizon to single grains a hand's breadth away, at any hour, with as much wind and dust as you like. The dunes were grown by a wind simulation, and the sky is worked out from measured desert dust. No grain is ever a thing of its own, except the few that hop past in the wind.
 
-A core in Rust draws it with WebGPU (wgpu). Thin shells carry the core: a web page, an Android live wallpaper (`../wallpaper-app/`), and a program that takes pictures without a window. There are no photos or models in it. The land, the ripples and the dust are 2.6 MB of numbers that `grow/` makes.
+A core in Rust draws it with WebGPU (wgpu). Thin shells carry the core: a web page, an Android live wallpaper (`../wallpaper-app/`), and a program that takes pictures without a window. There are no photos or models in it. The land, the ripples and the dust are 2.5 MB of numbers that `grow/` makes.
 
 Why it is built this way, and what the physics rest on: `PLAN.md`. What has been checked and what is open: `PROGRESS.md`.
 

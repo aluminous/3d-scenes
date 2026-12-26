@@ -13,8 +13,8 @@ Everything in `PLAN.md` is built: the land, the light, sand at every distance, b
 | The page in Chromium | All shaders load, sky drags turn the view, sand drags draw, places, hours and looks change |
 | The wallpaper calls (`native`'s `check`) | 18 odd inputs and 6 odd sizes one after another, no complaint from the driver |
 | The library for the wallpaper app, built for a computer | Draws through `wallpaper-app/tools/pictures.py`. Not yet built for Android |
-| Flicker, by turning the view by a third of a pixel at a time | None in seven places. In "Grains" single grains move by as much as they should |
-| Coarser ground (`fine` 0.5 instead of 0.25) | At most 450 of 540,000 pixels look different |
+| Flicker, by turning the view by a third of a pixel at a time | Next to none in six places (at most 17 of 594,000 pixels change much). A trace in the ripples of "Sun over the erg" (479). In "Grains" 6 % change, because the single grains themselves move |
+| Coarser ground (`fine` 0.5 instead of 0.25) | At most 440 of 540,000 pixels look different, in five places, before the land was last grown again |
 
 On llvmpipe, 540 × 1200, "The great dune" took 0.46 s a frame, nearly all of it for the ground: 100 to 170 patches of 2,300 triangles, four samples a pixel. A graphics card finds triangles far easier than that driver does, so this says nothing about a phone.
 
@@ -37,4 +37,4 @@ On llvmpipe, 540 × 1200, "The great dune" took 0.46 s a frame, nearly all of it
 - The time step of the simulation has to grow with the square of the cell, or dunes hardly grow.
 - Even sand and regular seasons give even ridges. Patchy sand, wandering winds and rocks make them look real.
 - A crest that runs askew over a 4 m grid shows as a row of steps against the sky. It is smoothed a little while loading.
-- What stands behind the skyline of the place is left out once and for all when the mesh is made. That took away up to half of the patches and changed no pixel.
+- What stands behind the skyline of the place is left out once and for all when the mesh is made. That took away up to half of the patches in view and changed no pixel in the ten pictures compared.
