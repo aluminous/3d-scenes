@@ -3,7 +3,11 @@
 /// A landscape and its finer parts (`grow`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Which {
-    Erg,
+    /// The sand sea, finer round the long crest, round a high top, and before a star dune.
+    Crest,
+    Top,
+    Star,
+    /// Barchans.
     Pan,
 }
 
@@ -37,14 +41,14 @@ pub struct Place {
 
 const ANY: Place = Place {
     name: "",
-    land: Which::Erg,
+    land: Which::Crest,
     at: [0.; 2],
     up: 2.,
     to: 0.,
     pitch: 0.,
     view: 50.,
     noon: 270.,
-    ripples: [0.12, 1.],
+    ripples: [0.12, 1.5],
     smallest: 0.03,
     dust: 1.,
     focus: [0.; 2],
@@ -53,12 +57,12 @@ const ANY: Place = Place {
 };
 
 pub static PLACES: [Place; 8] = [
-    Place { name: "The great dune", at: [2790., 1090.], up: 6., to: 168., pitch: 2., view: 46., noon: 250., ..ANY },
-    Place { name: "Sun over the erg", at: [2010., 1640.], up: 8., to: 215., pitch: -1., view: 50., noon: 125., ..ANY },
-    Place { name: "Smoking crests", at: [2330., 1190.], up: 3., to: 130., pitch: 4., view: 44., noon: 40., ..ANY },
+    Place { name: "The great dune", land: Which::Star, at: [1180., 536.], up: 4., to: 200., pitch: -1., view: 46., noon: 310., ..ANY },
+    Place { name: "Sun over the erg", land: Which::Top, at: [1768., 1684.], up: 4., to: 25., pitch: -3., view: 50., noon: 110., ..ANY },
+    Place { name: "Smoking crests", land: Which::Top, at: [1768., 1684.], up: 4., to: 110., pitch: -3., view: 44., noon: 200., ..ANY },
     Place { name: "Barchans", land: Which::Pan, at: [900., 700.], up: 45., to: 100., pitch: -8., view: 50., noon: 190., ..ANY },
-    Place { name: "Along the crest", at: [2185., 1330.], up: 1.7, to: 300., pitch: -6., view: 62., noon: 210., ..ANY },
-    Place { name: "Ripple field", at: [2170., 1240.], up: 0.55, to: 120., pitch: -10., view: 56., noon: 30., ripples: [0.13, 1.2], smallest: 0.012, ..ANY },
+    Place { name: "Along the crest", at: [2235.75, 1242.4], up: 1.7, to: 114., pitch: -6., view: 60., noon: 174., ..ANY },
+    Place { name: "Ripple field", at: [2170., 1240.], up: 0.55, to: 120., pitch: -10., view: 56., noon: 30., ripples: [0.13, 1.8], smallest: 0.012, ..ANY },
     Place { name: "Slip face", at: [2300., 1330.], up: 1.6, to: 190., pitch: 8., view: 60., noon: 300., ..ANY },
     Place { name: "Grains", at: [2170., 1240.], up: 0.07, to: 120., pitch: -14., view: 40., noon: 30., smallest: 0.002, focus: [0.22, 0.02], page: [0.01, 2.], ..ANY },
 ];

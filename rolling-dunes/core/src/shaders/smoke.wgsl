@@ -20,11 +20,11 @@ const PARTS = 7;
   // off the crest nearly level, then slowly down and apart
   let rise = 0.10 + 0.05*s - 0.0022*s*s;
   let p = vec3f(start.xy + f.wind.xy*s, start.z + rise);
-  let half_ = 0.10 + 0.55*start.w + 0.105*s;
   let to = p - f.eye.xyz;
   var over_ = cross(w, to);
   over_ = normalize(over_ + 1e-4*vec3f(0., 0., 1.));
-  // seen from the side a ribbon stands up
+  // seen from the side it is a thin sheet, from above it is as wide as its piece of the crest
+  let half_ = mix(0.8*start.w + 0.06*s, 0.12 + 0.085*s, abs(over_.z));
   let q = p + over_*e*half_;
   let k = t*t*3.;
   let ground = select(select(mix(over.z, over.w, k - 2.), mix(over.y, over.z, k - 1.), k < 2.), mix(over.x, over.y, k), k < 1.);
@@ -50,18 +50,18 @@ const PARTS = 7;
   // gusts, then streaks, then wisps
   let gust = noise(vec2f((along - 9.*t)/210., side/90.)).g;
   let up = v.side.x*v.half_;
-  let a = noise(vec2f((along - 9.5*t)/38., (side + up*0.6)/9.)).r;
-  let b = noise(vec2f((along - 8.*t)/11., (side - up*0.8)/2.6 + 0.3)).g;
-  let c = noise(vec2f((along - 7.*t)/4.2, (up + side*0.3)/1.1)).r;
+  let a = noise(vec2f((along - 9.5*t)/61., (side + up*1.5)/5.3)).r;
+  let b = noise(vec2f((along - 8.*t)/23., (side*0.7 - up*2.)/2.9 + 0.3)).g;
+  let c = noise(vec2f((along - 7.*t)/12., (up*1.7 + side*0.5)/1.3)).r;
   let windy = f.wind.z;
   var much = smoothstep(0.75 - 0.55*windy, 1.15 - 0.45*windy, 0.55*gust + 0.45*a + 0.25*b);
-  much *= 0.35 + 1.3*b*smoothstep(0.2, 0.75, c + 0.25*(1. - v.side.y));
+  much *= 0.25 + 1.5*smoothstep(0.25, 0.8, 0.5*b + 0.6*c);
   let across = exp(-3.2*v.side.x*v.side.x) - 0.04;
   let along_fade = pow(sat(1. - v.side.y), 1.6)*smoothstep(0., 0.02, v.side.y + 0.012);
   // a ribbon that comes toward us is long to look through
   let axis = abs(dot(d, vec3f(f.wind.xy, 0.)));
   let through = min(1./sqrt(max(1. - axis*axis, 0.02)), 4.);
-  let thick = v.own.x*much*max(across, 0.)*along_fade*through*(0.35 + 0.65*v.own.y/v.half_)*windy*1.1;
+  let thick = v.own.x*much*max(across, 0.)*along_fade*through*(0.25 + 0.4/(v.half_ + 0.3))*windy*0.75;
   let alpha = (1. - exp(-thick))*gap;
   if alpha < 0.002 { discard; }
   let s = spot(v.p.xy, vec2f(0.), vec2f(0.));

@@ -74,7 +74,7 @@ pub fn build(land: &Land, anchor: [f32; 2], eye: [f32; 3], fine: f32, smallest: 
                     _ => i * (SIDE + 1) + SIDE,
                 };
                 let mut p: [f32; 4] = points[first + k];
-                p[2] -= cell * 0.7;
+                p[2] -= cell * 0.7 + 0.02;
                 points.push(p);
             }
         }

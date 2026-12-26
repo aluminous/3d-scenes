@@ -9,7 +9,7 @@ struct Frame {
   wind: vec4f,      // which way it blows; how hard, 0 to 1; seconds
   levels: array<vec4f, 3>, // corner; 1 / side; side of a cell. No side: not there
   dims: vec4f,      // how much of each color a meter of air takes at the ground; the height of the dust
-  ripples: vec4f,   // their length; how high they are, against what is usual; how far they have come; smallest cell of the mesh
+  ripples: vec4f,   // their length; how high they are, against what is usual; how far they have come; largest cell of the ground, against how far away it is
   look: vec4f,      // brightness; color, against what is true; share of the photo look; how strong the stars are
   white: vec4f,     // white balance; the height of the floor of the land
   size: vec4f,      // of the picture, in pixels; how thick the lifted sand is; how sharp: distance in focus, 0 for all
@@ -59,12 +59,16 @@ fn into(c: f32) -> vec3f { // how much light dust sends this far off its way
   return textureSampleLevel(into_t, smooth_, vec2f(sqrt(acos(clamp(c, -1., 1.))/PI), 0.5), 0.).rgb;
 }
 // The sky in one direction, without the sun itself
-fn sky(d: vec3f) -> vec3f {
+fn sky(d_: vec3f) -> vec3f {
+  // the brown rim right at the horizon would show where our land ends
+  let d = normalize(vec3f(d_.xy, sqrt(max(d_.z, 0.)*max(d_.z, 0.) + 0.0016)));
   let at = sky_at(d);
   var c = textureSampleLevel(sky_t, round_, at, 0, 0.).rgb;
   c += textureSampleLevel(sky_t, round_, at, 1, 0.).rgb*into(dot(d, f.sun.xyz));
   c += textureSampleLevel(sky_t, round_, at, 2, 0.).rgb*into(dot(d, f.moon.xyz));
-  return c;
+  // the glow right round the sun is far more than film can hold: less of it, or the sun drowns in it
+  let b = bright(c)/max(l.sun.w, 1e-9);
+  return c*(1. + b*0.045)/(1. + b*0.16);
 }
 
 // ───── the air between us and a thing ─────
@@ -86,7 +90,8 @@ fn left_after(p: vec3f, far: f32) -> vec3f {
 fn air_color(d: vec3f) -> vec3f {
   let c = sky(normalize(vec3f(d.xy, max(d.z, 0.015))));
   // close to the sun the short way through the air does not shine as the whole sky does
-  return min(c, vec3f(6.*l.sun.w) + 0.15*c);
+  let b = max(bright(c), 1e-9);
+  return c*min(1., (3.*l.sun.w + 0.10*b)/b);
 }
 
 // ───── the land ─────
@@ -140,13 +145,16 @@ fn lit(shade: vec2f, high: f32, cell: f32, wide: f32) -> f32 {
 // They repeat after some meters, so two parts of the picture take turns.
 fn ripples(p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
   let tile = f.ripples.x*512./10.9;
-  let bend = noise(p/61.).rg - 0.5 + 0.4*(noise(p/17.).gr - 0.5);
-  let q = p + bend*22.*f.ripples.x;
+  // smooth curves: a picture of noise has kinks, and in ripples one sees them
+  let u = p*0.0144/f.ripples.x;
+  let bend = vec2f(sin(u.y*1.1 + 1.7*sin(u.x*0.7)), sin(u.x*0.9 + 1.3*sin(u.y*0.8 + 2.)))
+    + 0.35*vec2f(sin(u.y*3.1 + 1.9*sin(u.x*1.3)), sin(u.x*2.7 + 1.1*sin(u.y*2.2)));
+  let q = p + bend*5.*f.ripples.x;
   let turn = mat2x2f(f.wind.x, -f.wind.y, f.wind.y, f.wind.x)*(1./tile);
   let at = turn*q - vec2f(f.ripples.z/tile, 0.);
   let gx = turn*dx;
   let gy = turn*dy;
-  let k = noise(p/47. + 0.37).r*9.;
+  let k = 9. + 2.2*sin(u.x*0.45 + 1.4*sin(u.y*0.31)) + 2.2*sin(u.y*0.38 + 1.2*sin(u.x*0.27 + 1.));
   let i = floor(k);
   let a = textureSampleGrad(ripple_t, round_, at + vec2f(0.37, 0.61)*i, gx, gy);
   let b = textureSampleGrad(ripple_t, round_, at + vec2f(0.37, 0.61)*(i + 1.), gx, gy);

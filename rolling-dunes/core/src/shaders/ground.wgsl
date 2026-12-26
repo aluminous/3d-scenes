@@ -1,18 +1,19 @@
 // The ground: sand from the shape of a dune down to the single grain, rock, and bare flats.
 struct Out {
   @builtin(position) at: vec4f,
-  @location(0) p: vec3f,
+  @location(0) @interpolate(perspective, centroid) p: vec3f,
+  @location(1) @interpolate(perspective, centroid) slope: vec2f, // of the ground, roughly
 }
 @vertex fn vs(@location(0) v: vec4f) -> Out {
   var p = v.xyz;
   // close by the ripples are real
-  let fine = 1. - smoothstep(0.16, 0.30, v.w/f.ripples.x);
+  let g = v.w;
+  let s = spot(p.xy, vec2f(g, 0.), vec2f(0., g));
+  let fine = 1. - smoothstep(0.10, 0.20, distance(p, f.eye.xyz)*f.ripples.w/f.ripples.x);
   if fine > 0. {
-    let g = v.w;
-    let s = spot(p.xy, vec2f(0.), vec2f(0.));
     p.z += fine*ripple_size(s, p.xy)*0.02*f.ripples.x*ripples(p.xy, vec2f(g, 0.), vec2f(0., g)).z;
   }
-  return Out(f.clip*vec4f(p, 1.), p);
+  return Out(f.clip*vec4f(p, 1.), p, s.slope);
 }
 
 struct Grain { n: vec2f, c: vec3f, gap: f32 }
@@ -50,13 +51,18 @@ fn grains(p: vec2f, size: f32) -> Grain {
 }
 
 @fragment fn fs(v: Out) -> @location(0) vec4f {
-  let dx = dpdx(v.p.xy);
-  let dy = dpdy(v.p.xy);
   let p = v.p.xy;
   let way = v.p - f.eye.xyz;
   let far = length(way);
   let d = way/far;
   let px = far*f.eye.w; // what a pixel covers, across
+  // the piece of ground under this pixel, worked out: what the graphics card says is wrong along the edges of patches
+  let lean = normalize(vec3f(-v.slope, 1.));
+  let onto = min(dot(lean, d), -0.035);
+  let r_ = f.right.xyz/f.right.w;
+  let u_ = f.up.xyz/f.up.w;
+  let dx = px*(r_ - d*dot(lean, r_)/onto).xy;
+  let dy = px*(u_ - d*dot(lean, u_)/onto).xy;
   let wide = max(sqrt(length(dx)*length(dy)), px);
   let lamp = f.lamp.xyz;
   var s = spot(p, dx, dy);
@@ -112,15 +118,22 @@ fn grains(p: vec2f, size: f32) -> Grain {
 
   // stone and flats
   if bare > 0. {
-    let flat_c = mix(vec3f(0.30, 0.225, 0.165), vec3f(0.42, 0.335, 0.26), sat(mid.r*0.7 + small.g*0.5));
+    let flat_c = mix(vec3f(0.27, 0.185, 0.125), vec3f(0.37, 0.275, 0.20), sat(mid.r*0.7 + small.g*0.5));
     let pebbles = textureSampleGrad(noise_t, round_, p*0.9, dx*0.9, dy*0.9);
     let bed = v.p.z*0.42 + 1.6*noise(p/90.).r + 0.5*small.r;
-    let band = noise(vec2f(bed*0.11, 0.3)).r;
+    let band = textureSampleLevel(noise_t, round_, vec2f(bed*0.11, 0.3), log2(max(wide*0.42*0.11*256., 1.))).r;
     let rock_c = mix(vec3f(0.055, 0.042, 0.038), vec3f(0.17, 0.115, 0.085), sat(band*1.5 - 0.3))*(0.7 + 0.6*small.g);
-    let base = mix(flat_c*(0.72 + 0.56*pebbles.a), rock_c, stone);
+    let base = mix(flat_c*(0.86 + 0.28*pebbles.a), rock_c, stone);
     color = mix(color, base, bare);
-    let lumps = (vec2f(small.r - noise(p/5.3 + vec2f(0.02, 0.)).r, small.r - noise(p/5.3 + vec2f(0., 0.02)).r))*9.;
-    slope += bare*(stone*2.2 + 0.12)*lumps*(1. - smoothstep(1., 6., wide));
+    // lumps of two sizes; the texture says how much of them a pixel still shows
+    let q = p/29. + 0.3;
+    let large = textureSampleGrad(noise_t, round_, q, dx/29., dy/29.).g;
+    let o = vec2f(0.012, 0.);
+    let lumps = vec2f(small.r - textureSampleGrad(noise_t, round_, p/5.3 + o, dx/5.3, dy/5.3).r,
+      small.r - textureSampleGrad(noise_t, round_, p/5.3 + o.yx, dx/5.3, dy/5.3).r)*9.;
+    let cliffs = vec2f(large - textureSampleGrad(noise_t, round_, q + o, dx/29., dy/29.).g,
+      large - textureSampleGrad(noise_t, round_, q + o.yx, dx/29., dy/29.).g)*11.;
+    slope += bare*(stone*(1.6*lumps + 2.*cliffs) + 0.05*lumps);
     rough = mix(rough, 0.12, bare);
   }
 
@@ -184,7 +197,7 @@ fn grains(p: vec2f, size: f32) -> Grain {
     if h.x < 0.0022*many {
       let tilt = normalize(n + 0.9*vec3f(h.y - 0.5, fract(h.y*31.) - 0.5, 0.));
       let hit = pow(max(dot(tilt, hv), 0.), 60.);
-      c += l.sun.rgb*shadow*hit*1.6*(1. - smoothstep(0.004, 0.012, wide))/max(many*0.35, 1.);
+      c += l.sun.rgb*shadow*hit*0.8*(1. - smoothstep(0.004, 0.012, wide))/max(many*0.35, 1.);
     }
   }
 

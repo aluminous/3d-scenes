@@ -175,6 +175,8 @@ fn store(path: &str, land: &Land, corner: [f32; 2], step: f32) {
 
 /// Corners of the finer squares.
 const ERG_NEAR: [f32; 2] = [1788., 988.];
+const ERG_TOP: [f32; 2] = [1400., 1330.];
+const ERG_STAR: [f32; 2] = [500., 0.];
 const ERG_FEET: [f32; 2] = [2112., 1168.];
 const PAN_NEAR: [f32; 2] = [450., 962.];
 
@@ -240,6 +242,10 @@ fn main() {
             // and where people look closely the same goes on, finer
             let near = window(&erg, [0., 0.], ERG_NEAR, 1., &erg_rocks(), ERG_WIND, &format!("{out}/erg-near.f32"));
             store(&format!("{data}/erg-near.bin"), &near, ERG_NEAR, 0.004);
+            for (name, at) in [("top", ERG_TOP), ("star", ERG_STAR)] {
+                let part = window(&erg, [0., 0.], at, 1., &erg_rocks(), ERG_WIND, &format!("{out}/erg-{name}.f32"));
+                store(&format!("{data}/erg-{name}.bin"), &part, at, 0.004);
+            }
             let feet = window(&near, ERG_NEAR, ERG_FEET, 0.25, &erg_rocks(), ERG_WIND, &format!("{out}/erg-feet.f32"));
             store(&format!("{data}/erg-feet.bin"), &feet, ERG_FEET, 0.0015);
         }

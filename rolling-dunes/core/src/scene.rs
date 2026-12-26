@@ -243,15 +243,12 @@ fn noise(gpu: &Gpu) -> TextureView {
 }
 
 fn load(which: Which) -> Land {
-    static ERG: [&[u8]; 3] = [
-        include_bytes!("../data/erg.bin"),
-        include_bytes!("../data/erg-near.bin"),
-        include_bytes!("../data/erg-feet.bin"),
-    ];
-    static PAN: [&[u8]; 2] = [include_bytes!("../data/pan.bin"), include_bytes!("../data/pan-near.bin")];
+    const ERG: &[u8] = include_bytes!("../data/erg.bin");
     let (files, to): (&[&[u8]], f32) = match which {
-        Which::Erg => (&ERG, 35.),
-        Which::Pan => (&PAN, 80.),
+        Which::Crest => (&[ERG, include_bytes!("../data/erg-near.bin"), include_bytes!("../data/erg-feet.bin")], 35.),
+        Which::Top => (&[ERG, include_bytes!("../data/erg-top.bin")], 35.),
+        Which::Star => (&[ERG, include_bytes!("../data/erg-star.bin")], 35.),
+        Which::Pan => (&[include_bytes!("../data/pan.bin"), include_bytes!("../data/pan-near.bin")], 80.),
     };
     let to = f32::to_radians(to);
     Land { levels: files.iter().map(|f| land::read(f)).collect(), wind: [to.cos(), to.sin()] }
@@ -672,8 +669,8 @@ impl Scene {
             wind: [land.wind[0], land.wind[1], now.wind, self.clock],
             levels,
             dims: four(self.sky.dims(dust), sky::DUST),
-            ripples: [p.ripples[0], p.ripples[1], self.crept, p.smallest],
-            look: [mix(0.07, 0.17, day), mix(1., 0.80, now.photo), now.photo, (1. - day) * (1. - day)],
+            ripples: [p.ripples[0], p.ripples[1], self.crept, self.effort.fine / 32.],
+            look: [mix(0.05, 0.14, day), mix(1., 0.80, now.photo), now.photo, (1. - day) * (1. - day)],
             white: four(white, 0.),
             size: [w, h, now.wind * now.wind * 0.0012, if p.focus[0] > 0. { p.focus[0] } else { 0. }],
             sand: four(sand, p.focus[1] * h),
