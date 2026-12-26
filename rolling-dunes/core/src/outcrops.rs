@@ -6,13 +6,14 @@ use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
 use crate::places::Which;
 use crate::rocks::{self, Body, Corner, Outcrop, Part};
+use std::collections::HashMap;
 use std::ops::Range;
 use wgpu::*;
 
 /// Farther away than this, in meters, nobody sees them for the haze.
 const REACH: f32 = 5000.;
 /// How near a rock has to be for blocks no smaller than this, in meters.
-const FORMS: [(f32, f32); 5] = [(300., 0.), (800., 1.7), (1600., 3.4), (2800., 7.), (REACH, 13.)];
+const FORMS: [(f32, f32); 4] = [(300., 0.), (900., 1.7), (2000., 3.4), (REACH, 6.)];
 /// So many have shadows of their own, of so many points each way.
 const DARK: usize = 3;
 const POINTS: u32 = 2048;
@@ -240,9 +241,11 @@ impl Outcrops {
                 let at = [0, 1].map(|i| o.at[i] + by[i] as f32 * side);
                 let here = [0, 1].map(|i| at[i] - middle[i]);
                 let radius = o.half[0].hypot(o.half[1]);
-                let seed = (by[0] * 31 + by[1] * 17).rem_euclid(997) as u32;
+                // the same one comes again only after some of these rounds
+                let seed = (by[0] + by[1] * 2).rem_euclid(4) as u32;
+                let chance = (by[0] * 31 + by[1] * 17).rem_euclid(997) as u32;
                 // the same rock again would be noticed, and so would another one on every such spot
-                let gone = by != [0, 0] && (seed.wrapping_mul(2_654_435_761) >> 16) % 100 < 35;
+                let gone = by != [0, 0] && (chance.wrapping_mul(2_654_435_761) >> 16) % 100 < 35;
                 if here[0].hypot(here[1]) < REACH && !gone {
                     self.rocks.push(Rock { number, seed, at, here, radius, form: None });
                 }
@@ -255,6 +258,7 @@ impl Outcrops {
     /// Breaks rocks that have come near, but no more than so many at once.
     fn form(&mut self, gpu: &Gpu, land: &Land, eye: V3, most: usize) -> bool {
         let mut news = 0;
+        let mut made: HashMap<(usize, u32), (Body, [f32; 2])> = HashMap::new();
         for r in &mut self.rocks {
             let far = r.far(eye);
             let kind = FORMS.iter().position(|f| far < f.0).unwrap_or(FORMS.len() - 1);
@@ -262,7 +266,13 @@ impl Outcrops {
             if r.form.as_ref().is_some_and(|f| f.kind <= kind) || news >= most {
                 continue;
             }
-            let body = rocks::body(self.list, r.number, r.seed, r.at, FORMS[kind].1, self.middle, land);
+            let make = || rocks::body(self.list, r.number, r.seed, r.at, FORMS[kind].1, self.middle, land);
+            let body = if kind + 1 == FORMS.len() {
+                let (body, at) = made.entry((r.number, r.seed)).or_insert_with(|| (make(), r.at));
+                body.moved([0, 1].map(|k| r.at[k] - at[k]))
+            } else {
+                make()
+            };
             let half = [0, 1, 2].map(|k| (body.to[k] - body.from[k]) / 2.);
             r.form = Some(Form {
                 kind,
@@ -296,16 +306,17 @@ impl Outcrops {
             }
             for p in &form.parts {
                 let to = [0, 1, 2].map(|k| p.middle[k] - eye[k]);
-                let r = p.radius * 1.1;
-                if !planes.iter().all(|n| dot(*n, to) > -r) {
+                // chips can stand out a little
+                if !planes.iter().all(|n| dot(*n, to) > -p.radius * 1.1) {
                     continue;
                 }
-                let far = (dot(to, to).sqrt() - p.radius).max(p.radius * 0.1).max(0.1);
+                let far = (dot(to, to).sqrt() - p.radius).max(p.largest * 0.5).max(0.1);
                 // stones smaller than a pixel only flicker
-                if r < far * pixel * 0.6 {
+                let wants = p.largest * 1.1 / (far * pixel);
+                if wants < 0.6 {
                     continue;
                 }
-                let wants = p.radius * 1.1 / (far * pixel * PIXELS);
+                let wants = wants / PIXELS;
                 let cuts = CUTS.iter().position(|n| *n as f32 >= wants).unwrap_or(CUTS.len() - 1);
                 match self.draws.last_mut() {
                     // a few that nobody sees cost less than another call
@@ -343,9 +354,9 @@ impl Outcrops {
         near.map(|f| f.body.lift(self.middle, |x, y| land.height(x, y))).collect()
     }
 
-    /// How many triangles are in the picture.
-    pub fn triangles(&self) -> usize {
-        self.draws.iter().map(|d| d.triangles.len() * CUTS[d.cuts].pow(2)).sum()
+    /// How many triangles are in the picture, and in how many steps they are drawn.
+    pub fn count(&self) -> [usize; 2] {
+        [self.draws.iter().map(|d| d.triangles.len() * CUTS[d.cuts].pow(2)).sum(), self.draws.len()]
     }
 
     /// Looks at them from the lamp, if that has moved.
@@ -421,7 +432,7 @@ mod tests {
         for which in [Which::Pan, Which::Star] {
             let land = load(which);
             let list = rocks::of(which);
-            for (_, finest) in FORMS {
+            for (_, finest) in FORMS.into_iter().rev() {
                 let t = std::time::Instant::now();
                 let (mut most, mut all, mut parts) = (0, 0, 0);
                 for (i, o) in list.iter().enumerate() {

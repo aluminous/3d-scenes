@@ -144,7 +144,7 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
     hollow += shown*(c.deep - 0.45)*0.5;
     // where one ends and the next begins there is a step, and dirt in its corner
     let line = (1. - smoothstep(0., 0.07 + 1.5*px/s, c.edge))*shown;
-    crack = max(crack, line*sat(0.08 - 1.6*c.step_ + 0.5*step(0.80, c.own)));
+    crack = max(crack, line*sat(0.08 - 1.6*c.step_ + 0.22*step(0.80, c.own)));
     tone += shown*(c.own - 0.5)*0.55;
     fresh = max(fresh, shown*step(0.975, c.own)*f32(k == 2u));
     s *= 0.36;

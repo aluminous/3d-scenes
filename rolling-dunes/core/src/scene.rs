@@ -577,9 +577,9 @@ impl Scene {
         self.screen.small.as_ref().map_or(self.screen.size[0], |s| s.size[0]) as f32
     }
 
-    /// How many triangles of rock were drawn last.
-    pub fn rocks(&self) -> usize {
-        self.outcrops.triangles()
+    /// How many triangles of rock were drawn last, and in how many steps.
+    pub fn rocks(&self) -> [usize; 2] {
+        self.outcrops.count()
     }
 
     pub fn size(&self) -> [u32; 2] {

@@ -132,13 +132,15 @@ fn bytes(v: V3, w: f32) -> [i8; 4] {
     [v[0], v[1], v[2], w].map(|c| (c.clamp(-1., 1.) * 127.).round() as i8)
 }
 
-/// One block: its triangles, and a ball round it.
+/// One block, or later some neighbors of about the same size: their triangles, a ball round them, and the radius of the
+/// largest of them.
 #[derive(Clone, Copy, Debug)]
 pub struct Part {
     pub first: u32,
     pub count: u32,
     pub middle: V3,
     pub radius: f32,
+    pub largest: f32,
 }
 
 /// Rock in one of its forms: whole blocks, or only the largest for an eye far away.
@@ -458,8 +460,41 @@ impl Heap {
         }
         let count = self.corners.len() as u32 / 3 - first;
         if count > 0 {
-            self.parts.push(Part { first, count, middle, radius });
+            self.parts.push(Part { first, count, middle, radius, largest: radius });
         }
+    }
+
+    /// Those of about the same size that are close to each other come one after the other, and count as one.
+    fn sorted(&self) -> (Vec<Corner>, Vec<Part>) {
+        let key = |p: &Part| {
+            let class = p.radius.max(0.05).log2().floor() as i32;
+            let tile = 14. * (class as f32).exp2();
+            let [i, j] = [0, 1].map(|k| (p.middle[k] / tile).floor() as i32);
+            (class, j, if j % 2 == 0 { i } else { -i })
+        };
+        let mut order: Vec<&Part> = self.parts.iter().collect();
+        order.sort_by_cached_key(|p| key(p));
+        let (mut corners, mut parts) = (Vec::with_capacity(self.corners.len()), vec![]);
+        for some in order.chunk_by(|a, b| key(a) == key(b)).flat_map(|c| c.chunks(24)) {
+            let first = corners.len() as u32 / 3;
+            for p in some {
+                corners.extend(&self.corners[p.first as usize * 3..(p.first + p.count) as usize * 3]);
+            }
+            let end = |sign: f32| {
+                [0, 1, 2].map(|k| some.iter().map(|p| p.middle[k] * sign + p.radius).fold(f32::MIN, f32::max) * sign)
+            };
+            let (from, to) = (end(-1.), end(1.));
+            let middle = [0, 1, 2].map(|k| (from[k] + to[k]) / 2.);
+            let far = |p: &&Part| p.radius + (0..3).map(|k| (p.middle[k] - middle[k]).powi(2)).sum::<f32>().sqrt();
+            parts.push(Part {
+                first,
+                count: corners.len() as u32 / 3 - first,
+                middle,
+                radius: some.iter().map(far).fold(0., f32::max),
+                largest: some.iter().map(|p| p.radius).fold(0., f32::max),
+            });
+        }
+        (corners, parts)
     }
 
     /// Notes how high a face lies that looks up.
@@ -538,7 +573,7 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
 
     // ───── the rock as a whole: how high it still is, measured across its layers ─────
     let (half_u, half_v) = (a * 1.25, b * 1.3);
-    let cell = (finest * 0.35).clamp(0.6, 5.);
+    let cell = (finest * 0.45).clamp(0.6, 5.);
     let mut high = Raster::new([-half_u, -half_v], [half_u, half_v], cell, NONE);
     let cap = (o.top - 0.55 * b * lie.tilt[0]) / lie.tilt[1];
     let low = sand.0.min(cap - 4.);
@@ -635,8 +670,10 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
         w += t;
     }
 
+    let least = finest.max(thick * (0.22 + 0.11 * thick));
     // ───── blocks, from the lowest layer to the highest ─────
     let worn = high.lowest(((0.6 / cell).round() as usize).max(1));
+    let inner = high.lowest(((thick * 1.2).max(finest) / cell).ceil() as usize);
     let mut taken: Vec<Vec<bool>> = vec![];
     let mut blocks: Vec<Block> = vec![];
     // how large those were that have fallen
@@ -644,8 +681,9 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
     for (n, bed) in beds.iter().enumerate() {
         let (mid, t) = ((bed.from + bed.to) / 2., bed.to - bed.from);
         let kept_until = if bed.soft { &worn } else { &high };
-        // where there is any rock in this layer
-        let mut there = vec![false; high.v.len()];
+        // where there is any rock in this layer. What is deep inside nobody ever sees
+        let hidden = bed.to + 1.6 * thick.max(finest);
+        let mut there: Vec<bool> = inner.v.iter().map(|h| *h > hidden).collect();
         let own_size = (t * 0.4 + thick * 0.9 * bed.massive).max(finest);
         let crumbled = |m: [f32; 2]| ((noise(m[0] / (b * 0.45), m[1] / (b * 0.45), k + 5 + bed.pack) - 0.5) * 2.2).exp();
         // the same joints as in the other layers of its pack, but in some of them a joint ends early
@@ -660,21 +698,11 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
             if r[1] < mid {
                 continue;
             }
-            let more = own_size * 0.8 + cell;
-            let inner = high.range(from.map(|v| v - more), to.map(|v| v + more))[0] > bed.to + 1.6 * thick.max(finest);
-            // nobody ever sees what is that deep inside
-            if inner {
-                let [a, b, c, d] = high.cells(from, to);
-                for j in c..=d {
-                    for i in a..=b {
-                        let i = j * high.n[0] + i;
-                        there[i] |= p.inside(high.point(i)).0 > -0.5 * cell;
-                    }
-                }
+            if inner.range(from, to)[0] > hidden {
                 continue;
             }
             let wide = joints.map(|w| p.long(w)).map(|l| l[1] - l[0]);
-            let small = (own_size * (1.7 * own.odd() + 0.5 * dice.odd()).exp() * crumbled(p.middle())).max(finest);
+            let small = (own_size * (1.7 * own.odd() + 0.5 * dice.odd()).exp() * crumbled(p.middle())).max(least);
             if wide[0].max(wide[1]) > small * 1.35 {
                 let two = cut(&p, &joints, &mut own);
                 open.extend(two.into_iter().zip([1, 2]).filter(|p| p.0 .0.len() > 2).map(|(p, k)| (p, stir(id as i32, k, 3))));
@@ -713,14 +741,6 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
         }
         taken.push(there);
     }
-
-    // neighbors one after the other
-    let tile = 22.;
-    blocks.sort_by_key(|b| {
-        let m = b.poly.middle();
-        let [i, j] = [0, 1].map(|k| ((m[k] + 1000.) / tile) as i32);
-        (j, if j % 2 == 0 { i } else { -i }, b.bed)
-    });
 
     // ───── their shapes ─────
     let pad = 14.;
@@ -848,10 +868,21 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
     stones(&mut heap, &fallen, finest, thick, &mut dice, |x, y| land.height(x + middle[0], y + middle[1]));
 
     // ───── how much of the sky each corner sees ─────
-    let Heap { mut corners, parts, tops } = heap;
+    let (mut corners, parts) = heap.sorted();
+    let tops = heap.tops;
     let open = Sky { tops: &tops };
+    // each corner is in several triangles, which come one after the other
+    let mut last = [(V3::default(), [0i8; 4], 0i8); 16];
+    let mut next = 0;
     for c in &mut corners {
-        c.soft[3] = (open.seen(c.at, c.soft) * 127.) as i8;
+        let known = last.iter().find(|l| l.0 == c.at && l.1 == c.soft).map(|l| l.2);
+        let share = known.unwrap_or_else(|| {
+            let share = (open.seen(c.at, c.soft) * 127.) as i8;
+            last[next] = (c.at, c.soft, share);
+            next = (next + 1) % last.len();
+            share
+        });
+        c.soft[3] = share;
     }
     let mut ends = [[f32::MAX; 3], [f32::MIN; 3]];
     for c in &corners {
@@ -906,7 +937,7 @@ fn stones(
     let all = edge.len() as f32 * t.cell;
     // so many for each meter of its foot that are larger than half a meter
     let least = finest.max(0.16);
-    let many = (all * 1.8 * (0.5 / least).powf(2.0)).min(4600.) as usize;
+    let many = (all * 1.8 * (0.5 / least).powf(2.0)).min(3600.) as usize;
     let cell = t.cell;
     let tops = heap.tops.clone();
     let mut list: Vec<f32> = vec![];
@@ -963,7 +994,7 @@ fn stone(heap: &mut Heap, at: V3, size: f32, on_rock: bool, dice: &mut Dice) {
     }
     let ends: Vec<V3> =
         (0..8).map(|k| [0, 1, 2].map(|i| if k >> i & 1 == 0 { -half[i] } else { half[i] })).collect();
-    for _ in 0..if size > 0.5 { 5 } else { 3 } {
+    for _ in 0..if size > 0.5 { 5 } else { 2 } {
         let n = unit([0, 1, 2].map(|i| (dice.roll() * 2. - 1.) / half[i].sqrt()));
         planes.push((n, Hull::reach(&ends, n) * dice.between(0.62, 0.92)));
     }
@@ -1014,6 +1045,18 @@ impl Sky<'_> {
 }
 
 impl Body {
+    /// The same one somewhere else.
+    pub fn moved(&self, by: [f32; 2]) -> Self {
+        let to = |p: V3| [p[0] + by[0], p[1] + by[1], p[2]];
+        Self {
+            corners: self.corners.iter().map(|c| Corner { at: to(c.at), ..*c }).collect(),
+            parts: self.parts.iter().map(|p| Part { middle: to(p.middle), ..*p }).collect(),
+            from: to(self.from),
+            to: to(self.to),
+            tops: Raster { from: [0, 1].map(|k| self.tops.from[k] + by[k]), ..self.tops.clone() },
+        }
+    }
+
     /// How much of the sky the sand round about sees, on a grid of `n` points each way over all of `tops`.
     pub fn open(&self, n: usize, ground: impl Fn(f32, f32) -> f32) -> Vec<u8> {
         let t = &self.tops;
