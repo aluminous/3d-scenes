@@ -150,7 +150,7 @@ pub struct Scene {
 /// At most so many squares of ground are in a picture.
 const SQUARES: usize = 2048;
 /// So many grains hop: one of four by itself, the others are knocked loose where it lands (`hops.wgsl`).
-const HOPS: u32 = 5 * 480 * 4;
+const HOPS: u32 = 5 * 800 * 4;
 /// After so many seconds of their time all of them start anew. The numbers of the shader would get coarse.
 const FILM: f32 = 40.;
 

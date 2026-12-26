@@ -43,7 +43,10 @@ fn picture(uv: vec2f) -> vec4f {
   let blown = smoke(uv, raw.a);
   c = c*(1. - blown.a) + blown.rgb;
   if f.size.w > 0. {
-    let soft = textureSampleLevel(blur_t, smooth_, uv, 0.);
+    // discs, put together from few looks: a little smoother
+    let o = 1.5/f.size.xy;
+    let soft = 0.25*(textureSampleLevel(blur_t, smooth_, uv + o, 0.) + textureSampleLevel(blur_t, smooth_, uv - o, 0.)
+      + textureSampleLevel(blur_t, smooth_, uv + vec2f(o.x, -o.y), 0.) + textureSampleLevel(blur_t, smooth_, uv + vec2f(-o.x, o.y), 0.));
     c = mix(c, soft.rgb, soft.a);
   }
   let glare = textureSampleLevel(glare_t, smooth_, uv, 0.).rgb;

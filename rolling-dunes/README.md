@@ -1,6 +1,6 @@
 # Rolling dunes
 
-A live sea of sand: eight places to start from, from the great dune on the horizon to single grains a hand's breadth away, at any hour, with as much wind and dust as you like. From each of them you can fly over the sand and come down to it. The dunes were grown by a wind simulation, and the sky is worked out from measured desert dust. No grain is ever a thing of its own, except the few that hop past in the wind.
+A live sea of sand: eight places to start from, from the great dune on the horizon to single grains a hand's breadth away, at any hour, with as much wind and dust as you like. From each of them you can fly over the sand and come down to it. The dunes were grown by a wind simulation, and the sky is worked out from measured desert dust. The grains on the ground are one small heap, laid out again and again with other colors and another tilt. Only the few that hop past in the wind are drawn one by one.
 
 A core in Rust draws it with WebGPU (wgpu). Thin shells carry the core: a web page, an Android live wallpaper (`../wallpaper-app/`), and a program that takes pictures without a window. There are no photos or models in it. The land, the ripples and the dust are 2.5 MB of numbers that `grow/` makes.
 
@@ -40,9 +40,9 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - `land.rs` heights, slopes, and the sweeps that find shadows and still air. `shadows.rs` when to sweep again. `marks.rs` furrows and slides.
 - `ground.rs` chooses for every frame which squares of ground are drawn, and how fine each is. `crests.rs` where sand blows off.
 - `camera.rs` drags, pinches and keys. `lens.rs` what the eye sees from where it stands.
-- `sky.rs` and `air.rs` sun, moon, sky and dust, in twelve wavelengths.
+- `sky.rs` and `air.rs` sun, moon, sky and dust, in twelve wavelengths. `tile.rs` pours the small heap of grains.
 - `wallpaper.rs` the scene as a live wallpaper: the calls of `../wallpaper-app/INTERFACE.md`.
-- `shaders/`: `common.wgsl` is put before all others. `air.wgsl` the sky, `ground.wgsl` the sand at every distance, `smoke.wgsl` what blows off the crests, `hops.wgsl` single grains, `glare.wgsl`, `final.wgsl` focus, exposure and the photo look.
+- `shaders/`: `grain.wgsl` (the faces of a grain, and what it is made of) and `common.wgsl` are put before most others. `air.wgsl` the sky, `ground.wgsl` the sand at every distance, `tile.wgsl` the heap, `smoke.wgsl` what blows off the crests, `hops.wgsl` grains that fly, `blur.wgsl` what is out of focus, `glare.wgsl`, `final.wgsl` exposure and the photo look.
 
 `web/` is the page round it, `native/` pictures and timing, `wallpaper/` what the app needs to know about the scene, `study/` the first experiments, in Python.
 
@@ -50,6 +50,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 
 - The sky is dustier than the sunlight, on purpose. Real dust that thick would take the shadows away; photos show both, and so does this. See `PLAN.md`, section 2.
 - What a pixel covers on the ground is worked out in the shader and not asked of the graphics card, which is wrong along the edges of patches. That is what keeps ripples and grains from flickering.
+- A flash that is smaller than a pixel blinks with every move, and out of focus it blinks as a whole disc. So a face in the heap flashes only where the picture of the heap does not mix it with its neighbor, and from where faces are too small or too blurred, `glitter` scatters glints that are a pixel wide and lie still on the ground.
 - Noise from a picture has kinks. Bend ripples with it, and rows of dark dots appear. Ripples are bent by sums of sines.
 - Browsers check WGSL more strictly than wgpu does: no `a*b ^ c` without brackets, for one. After a change to a shader, open the page once.
 - The places stand on crests that are a meter wide. Grow the land differently, and they have to be found again.

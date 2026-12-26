@@ -42,15 +42,18 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
   let p = square.xy + (at - corner);
   let wide = far*f.ripples.w; // the largest cell at this distance
   var z = height(p) - f.eye.z;
+  var slope = lean(p, wide);
   // close by the ripples are real
   let fine = 1. - smoothstep(0.10, 0.20, length(vec3f(at, z))*f.ripples.w/f.ripples.x);
   if fine > 0. {
     let dx = vec2f(wide, 0.);
     let s = spot(p, dx, dx.yx);
-    z += fine*ripple_size(s, p)*0.02*f.ripples.x*ripples(p, dx, dx.yx).z;
+    let r = fine*ripple_size(s, p)*ripples(p, dx, dx.yx);
+    z += 0.02*f.ripples.x*r.z;
+    slope += r.x*f.wind.xy + r.y*vec2f(-f.wind.y, f.wind.x);
   }
   let way = vec3f(at, z - down);
-  return Out(f.clip*vec4f(way, 1.), way, lean(p, wide));
+  return Out(f.clip*vec4f(way, 1.), way, slope);
 }
 
 // ───── sand so close that one sees its grains ─────
@@ -58,10 +61,13 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
 const GRAIN = 0.0004; // meters from one to the next
 const HEAP = GRAIN*40.; // the side of the picture of them (`tile.rs`)
 const DEEP = GRAIN*1.6; // from the lowest point in it to the highest
+const GLITTER = 0.012; // of so many grains a face throws the lamp at us, at best
 struct Pile {
   n: vec3f,     // which way the face looks that we see
+  even: f32,    // 0 where the picture of the heap mixes it with the next one
   open: f32,    // how much of the sky it sees
   sun: f32,     // how much of the lamp its neighbors leave
+  under: f32,   // 1 where it is so far under the middle of the grain that we would look past it, into the dark
   kind: Stuff,
 }
 fn heap(at: vec2f, k: f32) -> f32 { return textureSampleLevel(tile_t, round_, at, k).b; }
@@ -92,8 +98,8 @@ fn pile(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32) -> Pile {
   let m = textureSampleLevel(tile_t, round_, at, k);
   // seen from the side it is a ball, too, though the picture knows only its upper half
   let under = max(m.b - (1. - t), 0.)*deep*HEAP/GRAIN;
-  let id = textureLoad(tile_t, vec2i(fract(at)*1024.), 0).a;
-  let own = vec2i(vec2f(round(id*255.), 0.) + (floor(f.eye.xy/HEAP) + floor(at))*vec2f(256., 1.));
+  let one = textureLoad(tile_t, vec2i(fract(at)*1024.), 0);
+  let own = vec2i(vec2f(round(one.a*255.), 0.) + (floor(f.eye.xy/HEAP) + floor(at))*vec2f(256., 1.));
   let a = three(own, 81u);
   let b = three(own, 82u);
   let tx = normalize(vec3f(1. - up.x*up.x, -up.x*up.yz));
@@ -112,15 +118,20 @@ fn pile(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32) -> Pile {
     let s = GRAIN/HEAP*0.16*f32(i*i + i);
     most = max(most, heap(at + l.xy/flat_*s, k) - high - s*(l.z/flat_)/deep);
   }
-  let round = exp(-5.*under);
-  o.sun = (1. - smoothstep(-0.02, 0.10, most))*round;
-  o.open = sat(0.62 + 1.7*(high - heap(at, k + 4.6)))*(0.25 + 0.75*round);
+  o.even = 1. - smoothstep(0.012, 0.045, distance(one.xy, m.xy));
+  o.under = smoothstep(0.03, 0.42, under);
+  o.sun = (1. - smoothstep(-0.02, 0.10, most))*(1. - o.under);
+  o.open = sat(0.62 + 1.7*(high - heap(at, k + 4.6)));
   o.kind = stuff(b);
   return o;
 }
 
-// The light from a grain. `color`: of all sand here; `sun`: how much of the lamp comes down to the heap
-fn grain_light(g: Pile, d: vec3f, up: vec3f, color: vec3f, sun: f32, open: f32) -> vec3f {
+// A flash that falls on less than a pixel would come and go with every move: not much more than film can hold, unless it
+// is out of focus and lights up a whole disc, `soft` pixels wide
+fn limit(c: vec3f, soft: f32) -> f32 { return 0.6/(1. + 3.2*soft*soft)*bright(c)*f.look.x/l.sun.w; }
+// The light from a grain. `color`: of all sand here; `sun`: how much of the lamp comes down to the heap; `shine`: how much
+// of what its faces throw at us, blurred over `soft` pixels
+fn grain_light(g: Pile, d: vec3f, up: vec3f, color: vec3f, sun: f32, open: f32, shine: f32, soft: f32) -> vec3f {
   let lamp = f.lamp.xyz;
   let own = color*g.kind.color;
   let facing = dot(g.n, lamp);
@@ -145,11 +156,53 @@ fn grain_light(g: Pile, d: vec3f, up: vec3f, color: vec3f, sun: f32, open: f32) 
   let nl = max(facing, 0.);
   let less = 0.5/mix(2.*nl*nv, nl + nv, g.kind.rough);
   let fres = 0.045 + 0.955*pow(1. - sat(dot(hv, lamp)), 5.);
-  c += direct*fres*a2/(PI*q*q)*less;
+  // not along its edges: there would be dots that come and go
+  let flash = direct*fres*a2/(PI*q*q)*less;
+  c += flash/(1. + limit(flash, soft))*shine*g.even;
   let up_ = reflect(d, g.n);
   let sky_ = max(l.sky[0].rgb + 0.667*(l.sky[1].rgb*up_.x + l.sky[2].rgb*up_.y + l.sky[3].rgb*up_.z), vec3f(0.));
   c += sky_*open*g.open*(0.045 + 0.6*pow(1. - nv, 5.))*(1. - 0.7*g.kind.rough);
-  return c;
+  return c*mix(vec3f(1.), vec3f(0.34, 0.22, 0.15), g.under);
+}
+
+// From where one no longer tells grains apart, some faces still throw the lamp right at us. How much more light than all
+// of them together do they send from here? 1 on the whole. `half_`: how a face must lean for that; `share`: of the grains
+// that have such a face; `less`: `limit` of the light of all of them
+fn glitter(p: vec2f, dx: vec2f, dy: vec2f, half_: vec2f, share: f32, less: f32) -> f32 {
+  let level = log2(max(max(length(dx), length(dy))*1.4/GRAIN, 1.));
+  let turned = dx.x*dy.y - dx.y*dy.x;
+  var sum = 0.;
+  for (var j = 0; j < 2; j++) {
+    // squares of two sizes take turns, larger than a pixel
+    let k = i32(level) + j;
+    let w = select(1. - fract(level), fract(level), j == 1);
+    let e = GRAIN*exp2(f32(k));
+    let cell = vec2i(floor(p/e));
+    let a = three(cell, 100u + u32(k));
+    // it goes out when we move on, and others light up
+    let lean = half_/0.13 + a.xy*8.;
+    let b = three(cell + vec2i(floor(lean))*vec2i(7919, 6007), 120u + u32(k));
+    let r = 2.*length(fract(lean) - 0.5);
+    // most are faint, and a few brilliant
+    let now_ = 3.82*max(1. - r*r, 0.)*max(1. - r*r, 0.)*3.*a.z*a.z;
+    // how many of them are there?
+    let many = share*exp2(2.*f32(k));
+    var chance = exp(-many);
+    var up_to = chance;
+    var n = 0.;
+    for (var i = 1.; i < 6.; i += 1.) {
+      if b.x < up_to { break; }
+      n = i;
+      chance *= many/i;
+      up_to += chance;
+    }
+    // a dot as large as a pixel
+    let off = (vec2f(cell) + 0.15 + 0.7*b.yz)*e - p;
+    let q = vec2f(off.x*dy.y - off.y*dy.x, off.y*dx.x - off.x*dx.y)/turned;
+    let peak = n/many*now_*e*e/max(abs(turned), 1e-12)/2.24;
+    sum += w*mix(peak/(1. + less*peak)*exp(-1.4*dot(q, q)), 1., smoothstep(1., 40., many));
+  }
+  return sum;
 }
 
 // Furrows and slides: what they add to the slope, and to the color
@@ -225,6 +278,7 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   let wide = max(sqrt(length(dx)*length(dy)), px);
   let lamp = f.lamp.xyz;
   let s = spot(p, dx, dy);
+  let soft = select(0., blurred(1./far), f.size.w > 0.);
 
   // what lies here
   let big = noise(p/310.).rg;
@@ -249,9 +303,10 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   var s1 = 0.5;
   let s2 = textureSampleGrad(noise_t, round_, p.yx*2.17, dx.yx*2.17, dy.yx*2.17).a;
   let far_off = 1. - smoothstep(0.02, 0.08, wide);
-  let whole = smoothstep(0.00013, 0.00036, wide); // 0: every grain can be told from the next
+  // 0: every grain can be told from the next; 1: none, because they are too small, or blurred behind what is in focus
+  let whole = max(smoothstep(0.00013, 0.00036, wide), smoothstep(0.7*GRAIN, 1.6*GRAIN, px*soft)*step(f.size.w, far));
   if whole > 0. && far_off > 0. { s1 = textureSampleGrad(noise_t, round_, p*13.1, dx*13.1, dy*13.1).b; }
-  color *= 1. + (0.55*(s1 - 0.5)*whole + 0.16*(s2 - 0.5))*far_off;
+  color *= 1. + (1.1*(s1 - 0.5)*whole + 0.16*(s2 - 0.5))*far_off;
 
   // tongues of sand that came down a slip face
   let down = s.slope/max(steep, 0.001);
@@ -287,7 +342,7 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   let n = normalize(vec3f(-slope, 1.));
   let sun = lit(s.shade, 0., s.cell, 0.012);
   var ripple_shade = 1.;
-  let near_ = (1. - smoothstep(0.10, 0.25, wide/f.ripples.x))*size;
+  let near_ = (1. - smoothstep(0.10, 0.25, wide/f.ripples.x))*min(size, 1.); // no shadow takes more than all
   if near_ > 0.02 && sun > 0. && lamp.z > 0. {
     // the crests of ripples throw shadows
     let h0 = r.z;
@@ -325,7 +380,25 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   let nh = max(dot(n, hv), 0.);
   let q = nh*nh*(a2 - 1.) + 1.;
   let fres = 0.04 + 0.96*pow(1. - sat(dot(hv, lamp)), 5.);
-  c += l.sun.rgb*shadow*fres*a2/(PI*q*q)*0.25*sat(m*3.)*(1. - stone*0.5);
+  let mean = l.sun.rgb*shadow*fres*a2/(PI*q*q)*0.25*sat(m*3.)*(1. - stone*0.5);
+  let less = limit(mean, soft);
+  var some = 1.;
+  let many = GLITTER*a2*a2/(q*q);
+  // the faces of a single grain are soon smaller than a pixel
+  let tiny = max(whole, smoothstep(0.11*GRAIN, 0.22*GRAIN, px));
+  if tiny > 0. && wide < 0.08 {
+    let hu = hv/max(hv.z, 0.2);
+    some = 0.;
+    // most of them are not quite flat. The few that are one sees from farther away
+    let most = 0.85*(1. - smoothstep(0.0015, 0.006, wide));
+    let few = 0.15*smoothstep(0.0008, 0.002, wide)*(1. - smoothstep(0.03, 0.08, wide));
+    if most > 0. { some += most*glitter(p, dx, dy, hu.xy, many, less*most); }
+    if few > 0. { some += few*glitter(p, dx, dy, hu.xy, many*0.01, less*few); }
+    some += 1. - most - few;
+    some = min(mix(1., some, 1. - stone), 200.);
+  }
+  let shine = mean*some;
+  c += shine;
   // the glow round the sun, softer
   let half_lit = 1. - smoothstep(-0.30, 0.30, s.shade.x/max(s.shade.y, 0.5*s.cell));
   c += color/PI*l.glow.rgb*sat(facing*0.8 + 0.2)*half_lit;
@@ -337,21 +410,8 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   c += color*(dome*s.open + bounce);
   if whole < 1. {
     let g = pile(v.way.xy, d, n, px, 1.);
-    c = mix(grain_light(g, d, n, color, shadow, s.open), c, whole);
-  }
-
-  // now and then a face throws the sun right at us
-  if whole > 0. && wide < 0.012 && stone < 0.5 {
-    let e = exp2(ceil(log2(wide*1.3 + 1e-6)));
-    let cell = vec2i(floor(p/e));
-    let many = min(e/0.0005, 9.);
-    let h = vec2f(hash(cell, 11u), hash(cell, 13u));
-    if h.x < 0.0016*many {
-      let tilt = normalize(n + 0.9*vec3f(h.y - 0.5, fract(h.y*31.) - 0.5, 0.));
-      let hit = pow(max(dot(tilt, hv), 0.), 60.);
-      let dot_ = 1. - smoothstep(0.10, 0.50, length(fract(p/e) - 0.5));
-      c += whole*l.sun.rgb*shadow*hit*0.7*dot_*(1. - smoothstep(0.004, 0.012, wide))/max(many*0.35, 1.);
-    }
+    let own = 1.2*grain_light(g, d, n, color, shadow, s.open, 1. - tiny, soft) + shine*tiny;
+    c = mix(own, c, whole);
   }
 
   // sand on its way over the ground

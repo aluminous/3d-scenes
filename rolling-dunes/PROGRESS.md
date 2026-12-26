@@ -10,21 +10,22 @@ Everything in `PLAN.md` is built: the land, the light, sand at every distance, b
 |---|---|
 | Sand neither made nor lost while the dunes grow | 1.0000 of it kept in both sand seas. The finer squares have open edges and keep 0.9993 to 1.0016 |
 | No sand steeper than it can lie (`cargo test`) | At most 0.2 % of any square lies steeper than 35.5°, away from rocks |
-| Never black | No black pixel at 8 places and 16 hours each, in 480 small pictures through a day with jumps of the clock (`check days`), and in full wind at 540 × 1200, also 6 cm above the sand. Mean brightness never under 49 of 255 |
+| Never black | No black pixel at 8 places and 16 hours each, in 480 small pictures through a day with jumps of the clock (`check days`), and in full wind at 540 × 1200, also 6 cm above the sand. Mean brightness never under 53 of 255 |
 | The page in Chromium | All shaders load. One finger, two fingers, pinch, mouse, wheel and keys do what they should, and the clock goes to midnight. If the graphics device is taken away, the page asks for another one and goes on. If something breaks, it says so and offers to start again |
 | The wallpaper calls (`check odd`) | 16 odd inputs and 6 odd sizes one after another, no complaint from the driver |
 | The library for the wallpaper app, built for a computer | Draws through `wallpaper-app/tools/pictures.py`, at dusk and at midnight. Not yet built for Android |
-| Flicker, by turning the view by a third of a pixel at a time | Next to none: at most 51 of 328,000 pixels change much |
+| Flicker, by turning the view by a quarter of a pixel at a time | From afar next to none: at most 0.011 % of the pixels blink, at five places. At "Grains" 0.35 %, at 6 and 12 cm above the sand 0.05 to 0.1 %. With round grains and flashes at random it was 2.9 % and 4 to 10 %. At 60 cm, where there were no glints before, 0.36 % |
 | The ground while one moves over it | No visible jump when a square is exchanged for a finer one, on three paths compared step by step |
 | New shadows when the sun moves, in Chromium | 7 to 17 ms of processor time a frame while the day passes, 15 to 30 while the hour is dragged. Before, it took 18 to 27 and 45 to 87 |
 
-On llvmpipe, 540 × 1200, "The great dune" takes about 0.4 s a frame and "Grains" 0.8 to 0.9 s, nearly all of it for the ground. That is about as long as when the ground was made once for each place.
+On llvmpipe, 540 × 1200, "The great dune" takes about 0.32 s a frame and "Grains" 0.9 s, most of it for the ground. At 824 × 1700 "Grains" takes 1.4 s, where it took 1.7 with round grains, and the ripple field 0.7 instead of 1.0.
 
 ## Known flaws
 
 - From high above, blown sand looks like a frayed edge on the crest.
 - The edge of a shadow that falls on a far slope has small steps.
-- Grains out of focus look sprinkled if one looks at single pixels.
+- Some far crests have tiny teeth against the sky.
+- Grains that lie on the ground never move by themselves. Only what flies does.
 - The sky has not been compared in numbers with `study/sky.py`, only by eye with the photos.
 
 ## Not done
@@ -35,6 +36,8 @@ On llvmpipe, 540 × 1200, "The great dune" takes about 0.4 s a frame and "Grains
 
 ## Learned
 
+- **Glints blink for three reasons**, and each needs its own cure. Where a picture of grains is made smooth between two of them, their faces are mixed, and some mixture always throws the sun at us: a row of dots along every edge. Seen flat, a face is thinner than a pixel, and is hit or missed. And a very bright dot gets a hard edge, however softly it fades: limit how bright it is first, then let it fade.
+- Grains that a photo would show out of focus need no faces, only their glints. That looks better, and is faster.
 - **Two things made the picture black for good.** A panic in Rust: the page stays, but nothing draws any more. It came when the clock jumped while the shadows of the hour before were half done. And single pixels far below zero: with several samples a pixel, a thin streak is also worked out for points outside it, and the glare spreads one bad pixel over half the picture. So what goes into the glare has to be clamped, and the page has to say when it stops.
 - **A finer square of land needs its wind from the land around it.** With its edges cut off, the wind took them for cliffs and left a frame of low ridges in the sand. Nobody saw it before one could fly.
 - **Hard ground must lie far below.** The wind digs every hollow down to it, and then the floor shows.

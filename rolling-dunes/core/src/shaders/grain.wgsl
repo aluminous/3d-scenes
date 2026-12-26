@@ -102,7 +102,7 @@ struct Stuff {
 }
 // Most grains are honey-colored, many clear or milky, a few red or dark. `h`: three random numbers
 fn stuff(h: vec3f) -> Stuff {
-  var s = Stuff(mix(vec3f(0.78, 0.66, 0.52), vec3f(1.28, 1.16, 0.95), h.y), 0.15, mix(0.07, 0.42, smoothstep(0.45, 0.85, h.z)));
+  var s = Stuff(mix(vec3f(0.78, 0.66, 0.52), vec3f(1.28, 1.16, 0.95), h.y), 0.15, mix(0.10, 0.42, smoothstep(0.50, 0.88, h.z)));
   if h.x > 0.55 { s.color = mix(vec3f(1.15, 1.35, 1.6), vec3f(1.45, 1.75, 2.2), h.y); s.clear = 1.; }
   if h.x > 0.86 { s.color = vec3f(1.55, 2.0, 2.6); s.clear = 0.3; }
   if h.x < 0.07 { s.color = vec3f(1.0, 0.58, 0.32); s.clear = 0.5; }

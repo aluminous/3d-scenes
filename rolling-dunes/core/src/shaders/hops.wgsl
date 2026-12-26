@@ -62,8 +62,8 @@ fn look(own: vec2i, spin: vec4f, d: vec3f, q: vec2f, sun: f32) -> Seen {
   let shine = sky_from(reflect(d, n))*(0.045 + 0.6*pow(1. - nv, 5.));
   return Seen(mix(frosted, clear, of_.clear*0.85) + shine, flash, 1.);
 }
-fn spiral(i: i32, all_: i32) -> vec2f {
-  let a = f32(i)*2.39996 + 0.5;
+fn spiral(i: i32, all_: i32, turned: f32) -> vec2f {
+  let a = f32(i)*2.39996 + turned;
   return sqrt((f32(i) + 0.5)/f32(all_))*vec2f(cos(a), sin(a));
 }
 // The ground where grains land: the land and its ripples (as in `ground.wgsl`)
@@ -153,7 +153,7 @@ const SQUARES = 5;
   var body = vec4f(0.);
   var flash = vec3f(0.);
   for (var j = 0; j < 10; j++) {
-    let c = look(o.own, o.spin, d, spiral(j, 10), sun);
+    let c = look(o.own, o.spin, d, spiral(j, 10, 0.5), sun);
     body += vec4f(c.body, 1.)*c.there;
     flash += c.flash;
   }
@@ -195,12 +195,14 @@ const SQUARES = 5;
   if sharp > 0. && off < radius + soft + 1.5 {
     var sum = vec4f(0.);
     var more = vec3f(0.);
-    let looks = select(8, 20, soft > 1.);
+    // the edges of all those looks would show as stripes, so each pixel has its own
+    let looks = select(8, 32, soft > 1.);
+    let turned = select(0.5, 2.*PI*fract(52.98*fract(dot(floor(v.at.xy), vec2f(0.0671, 0.00584)))), soft > 1.);
     for (var i = 0; i < looks; i++) {
-      let c = look(v.own, v.spin, d, (v.q + spiral(i, looks)*(soft + 0.6))/radius, v.way.w);
+      let c = look(v.own, v.spin, d, (v.q + spiral(i, looks, turned)*(soft + 0.6))/radius, v.way.w);
       sum += vec4f(c.body, 1.)*c.there;
       // a flash is so bright that one look of many would do for white, and its blurred edge would come in steps
-      more += c.flash/(1. + bright(c.flash)*f.look.x/l.sun.w*0.25);
+      more += c.flash/(1. + bright(c.flash)*f.look.x/l.sun.w*(0.25 + 0.15*min(soft, 4.)));
     }
     let n = max(sum.a, 1.);
     body = mix(body, sum.rgb/n, sharp);

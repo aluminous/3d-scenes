@@ -87,6 +87,10 @@ What decides is how much ground one pixel covers:
 | | A rare glint | The number of mirror-like faces per pixel, by chance (Deliot and Belcour 2023). Sparse: sand is not glitter |
 | under 0.3 mm (lying down) | Single grains, 0.2 to 0.3 mm | Hashed bumps, each with a color: amber quartz, clear quartz, a few dark minerals. Light shines through the clear ones |
 
+*As built:* grains are not round. Each has twelve flat faces, on some worn down, and their edges are a little soft. A heap of them, poured by the processor, is drawn once from above and laid out over the ground. The shader looks into it as into a relief, and gives every grain its own color, tilt and polish, so that one does not see the heap again. A face is a mirror: where it throws the sun at the eye it flashes, so different grains light up as one moves. Farther away, where faces get smaller than a pixel, glints are scattered by chance, of about one grain in a hundred where the angle is best, most of them faint and a few brilliant. All in all they send as much light as the faces would, until it is more than film can hold.
+
+*As built:* grains in the air are the same crystals, each traced through by itself: light is bent where it enters and leaves, and every face flashes as it comes round. Real ones start at about 50°, come down at about 14° and turn several hundred times a second (White and Schulz 1977), far too fast to see. The closer the eye is to the sand, the slower time goes for them, as in the films that show how sand moves.
+
 **How sand takes light**, at all distances: a rough diffuse surface that stays bright at its edges, some light let through toward a low sun, and light bounced from slope to slope. The last makes hollows glow orange, and is most of what separates sand from clay.
 
 ## 4. What moves
@@ -205,4 +209,5 @@ Photos are numbered in the order they were sent, the drawing of dune types being
 - Pelletier and others 2015, [Avalanches on slip faces](https://openaccess.city.ac.uk/id/eprint/12538/) (from a summary)
 - Baas and Sherman 2005, [Formation and behavior of aeolian streamers](https://earthref.org/ERR/88093) (from a summary)
 - Deliot and Belcour 2023, [Glints by counting](https://arxiv.org/abs/2306.05051)
+- White and Schulz 1977, [How hopping grains fly and spin](https://www.cambridge.org/core/product/identifier/S0022112077002183/type/journal_article) (abstract only)
 - Hillaire 2020, [Sky and atmosphere](https://diglib.eg.org/handle/10.1111/cgf14050) (abstract only)
