@@ -47,7 +47,7 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 - **Vehicles** hopped when changing lanes, at the start of turns and on the harbour's ring road, brake lights flashed for a moment, and lanes drove through each other where wide roads end.
 - **People** walked through walls, over water, on roads and inside parapets, blinked, and jumped at the ends of bridges. Along the canals they crossed streets without looking, and vehicles drove through them: 302 times in a quarter of an hour in the first canal city, now 10.
 - **Bridges**: pavements hung beside the deck, light strips lay across the roads along the bank, cables of the cable-stayed bridges ended far beyond the bridge.
-- **Trees** stood on roads, in houses and in the car park; cable cars drove through treetops and, in most hill cities, through roofs.
+- **Trees** stood on roads, in houses, in the car park and, where the river bends, beside their strips of grass on the promenade; cable cars drove through treetops and, in most hill cities, through roofs.
 - **Boats and ships** sailed over land and through piers, lighthouses and yachts.
 - **Ground**: a mountain road ran in a slot up to 55 m deep, sheets of card stood on roads in the paper look, the waterfront of the canals had holes, the river city's railway ran through the stadium with 33 of 80 numbers.
 - **Flicker**: at the foot of terraced houses, on flat roofs and on market stalls.
@@ -59,7 +59,6 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 
 - **Canals: vehicles that turn left still touch a few people** at the corners of narrow bridges, 10 to 27 times in a quarter of an hour in the whole old town. They would have to turn in a wider bow.
 - **Hills: some people walk into the stone walls of the expressway's tunnels**, 7 to 46 m of path in half of the cities. It is dark there, and tunnels would need a rule of their own.
-- **River: some promenade trees stand beside their strip of grass.** A repair is tested, but it moves 1,557 trees and sends the "Street life" view to another café.
 - **Trees round churches stand along the map's axes**, so slanted churches have few. A repair changes the random draws and with them much of the canal city.
 - **Canals: front steps of houses reach into the pavement**, and people walk through them. The houses would have to change.
 - **The camera can enter the domes of city hall and stadium.** Their true heights would darken the walls around them; a second list for the camera alone is about 15 lines in each version.
