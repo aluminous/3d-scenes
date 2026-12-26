@@ -52,6 +52,22 @@ fn bright(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 // smooth noise in r and g, single specks in b, and soft ones in a. The picture goes round
 fn noise(at: vec2f) -> vec4f { return textureSampleLevel(noise_t, round_, at, 0.); }
 
+// How hard the wind blows somewhere, against what it does on the whole: 1. Large gusts and small ones each go their own
+// pace, so none keeps its shape. `q`: along the wind, and across; `wide`: how much a pixel takes there, in meters
+fn gust(q: vec2f, t: f32, wide: f32) -> f32 {
+  let blur = log2(max(wide, 0.01)*256.);
+  let a = textureSampleLevel(noise_t, round_, vec2f((q.x - 7.5*t)/640., q.y/430.), blur - 9.3).r;
+  let b = textureSampleLevel(noise_t, round_, vec2f((q.x - 9.5*t)/256., q.y/170. + 0.3), blur - 8.).g;
+  let c = textureSampleLevel(noise_t, round_, vec2f((q.x - 12.*t)/96., q.y/60. + 0.6), blur - 6.6).r;
+  return 1. + 1.5*(a - 0.5) + 1.2*(b - 0.5) + 0.8*(c - 0.5);
+}
+// How much sand such a wind lifts. Below some speed none at all, and above that soon much more
+fn lifts(gust: f32) -> f32 {
+  let u = f.wind.z*1.6*gust;
+  return clamp(1.25*u*max(u*u - 0.22, 0.), 0., 3.);
+}
+fn on_wind(p: vec2f) -> vec2f { return vec2f(dot(p, f.wind.xy), dot(p, vec2f(-f.wind.y, f.wind.x))); }
+
 // ───── the sky ─────
 
 // Where in the picture of the sky a direction is: more room near the horizon
@@ -101,6 +117,16 @@ fn air_color(d: vec3f) -> vec3f {
   return c*(1. + 0.02*b)/(1. + 0.20*b);
 }
 
+// The light of flying sand along `d`, if so much of the lamp comes to it. Grains send light onward, and dust among them
+// even more so
+fn flying(d: vec3f, sun: f32) -> vec3f {
+  let g = 0.72;
+  let ahead = (1. - g*g)/pow(1. + g*g - 2.*g*dot(d, f.lamp.xyz), 1.5)/(4.*PI);
+  let bounce = f.sand.rgb/PI*l.sun.rgb*max(f.lamp.z, 0.08)*0.4;
+  let light = l.sun.rgb*sun*(0.20 + 0.85*ahead) + l.glow.rgb*0.12 + (l.sky[0].rgb + 0.35*l.sky[3].rgb)*0.9 + bounce;
+  return f.sand.rgb*vec3f(1.6, 2.1, 2.7)*light;
+}
+
 // ───── the land ─────
 
 struct Spot {
@@ -108,7 +134,7 @@ struct Spot {
   sand: f32,   // how deep it lies, 0 to 1
   open: f32,   // how much of the sky is to be seen
   shade: vec2f, // how far above us the light passes; how far off is what keeps it away
-  still: vec2f, // the same for the wind
+  still: vec2f, // the same for the wind. Where it comes to the ground, less than 0: -1 right before an edge behind which it does not
   cell: f32,
 }
 fn add(s: ptr<function, Spot>, p: vec2f, dx: vec2f, dy: vec2f, k: i32, w: f32) {

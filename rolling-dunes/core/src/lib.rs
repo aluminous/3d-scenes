@@ -10,6 +10,7 @@ mod marks;
 mod moon;
 pub mod pack;
 pub mod places;
+mod plume;
 mod scene;
 mod shadows;
 mod sky;

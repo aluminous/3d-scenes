@@ -419,28 +419,44 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   // what is not the same in the next picture, though we do not move
   var changes = abs(mark.z);
 
-  // sand on its way over the ground
-  let along = dot(p, f.wind.xy);
-  let side = dot(p, vec2f(-f.wind.y, f.wind.x));
-  // close to the eye there is too little of it to see
-  let windy = f.wind.z*smoothstep(0.3, 1.5, far);
-  let exposed = (1. - smoothstep(0., 0.5, s.still.x))*(1. - smoothstep(0.45, 0.6, steep));
-  if windy > 0.05 && exposed > 0. {
+  // sand on its way over the ground. Close to the eye there is too little of it to see
+  let exposed = (1. - smoothstep(0., 0.5, s.still.x))*(1. - smoothstep(0.45, 0.6, steep))*smoothstep(0.3, 1.5, far);
+  if f.wind.z > 0.05 && exposed > 0. {
+    let q = on_wind(p);
+    let gx = on_wind(dx);
+    let gy = on_wind(dy);
     let t = f.wind.w;
-    let meander = 1.2*(noise(vec2f((along - 5.*t)/60., side/25.)).r - 0.5);
-    let at1 = vec2f((along - 6.5*t)/16., (side + meander)/3.1);
-    let at2 = vec2f((along - 8.*t)/7., (side + 1.6*meander)/1.3 + 0.4);
-    let gx = vec2f(dot(dx, f.wind.xy), dot(dx, vec2f(-f.wind.y, f.wind.x)));
-    let gy = vec2f(dot(dy, f.wind.xy), dot(dy, vec2f(-f.wind.y, f.wind.x)));
-    let a = textureSampleGrad(noise_t, round_, at1, gx/vec2f(16., 3.1), gy/vec2f(16., 3.1)).r;
-    let b = textureSampleGrad(noise_t, round_, at2, gx/vec2f(7., 1.3), gy/vec2f(7., 1.3)).g;
-    let gust = noise(vec2f((along - 9.*t)/160., side/110.)).g;
-    let much = windy*exposed*smoothstep(0.62 - 0.3*windy, 0.95, 0.55*a + 0.35*b + 0.5*gust - 0.10);
-    // along the ground one looks through more of it
-    let thick = 1. - exp(-much*1.1/max(-d.z*2. + 0.12, 0.12)*0.35);
-    let flying = f.sand.rgb*vec3f(1.15, 1.25, 1.35)*(l.sun.rgb*sun*(0.12 + 0.35*pow(sat(-to_lamp), 4.)) + l.glow.rgb*0.12 + PI*0.8*dome/PI*1.2);
-    c = mix(c, flying, thick*0.75);
-    changes = max(changes, thick);
+    // the wind is fastest where the land ends that it was driven up by
+    let near_ = sat(-s.still.x);
+    let wide_ = max(length(dx), length(dy));
+    let blown = lifts(gust(q, t, wide_))*(0.25 + 0.75*near_*near_)*exposed;
+    if blown > 0.01 {
+      // it runs in streamers, narrow ones about a meter apart that wander. None lasts for long, and they are not equally fast:
+      // each time for some seconds they run on, while others come up between them
+      let pace = 3.2 + 5.5*noise(q/vec2f(170., 90.) + 0.2).r + 1.5*near_;
+      let bent = 3.*(noise(vec2f((q.x - 3.*t)/52., q.y/29.)).g - 0.5);
+      var sum = 0.;
+      var all_ = 0.;
+      for (var i = 0; i < 2; i++) {
+        let turn = t/4. + 0.5*f32(i);
+        let n = floor(turn);
+        let gone = turn - n;
+        let w = 1. - abs(2.*gone - 1.);
+        let own = three(vec2i(i32(n) & 63, i), 62u);
+        let run = q.x - pace*4.*(gone - 0.5);
+        // of two sizes that have no common measure, or one would see them come again and again side by side
+        let a = textureSampleGrad(noise_t, round_, vec2f(run/42., (q.y + bent)/6.1) + own.xy, gx/vec2f(42., 6.1), gy/vec2f(42., 6.1)).r;
+        let b = textureSampleGrad(noise_t, round_, vec2f(run/71., (q.y + bent)/16.7) + own.yz, gx/vec2f(71., 16.7), gy/vec2f(71., 16.7)).g;
+        sum += w*(0.6*a + 0.65*b - 0.625);
+        all_ += w*w;
+      }
+      // far away one no longer tells one from the next
+      let much = blown*(0.06 + 1.1*mix(smoothstep(0.03, 0.32, sum/sqrt(all_)), 0.2, smoothstep(0.25, 1.5, wide_)));
+      // along the ground one looks through more of it
+      let thick = 1. - exp(-much*0.34/max(-d.z*2. + 0.10, 0.10));
+      c = mix(c, flying(d, sun), thick*0.8);
+      changes = max(changes, thick);
+    }
   }
 
   // the air of a few steps does nothing

@@ -7,6 +7,7 @@ use crate::land::{self, Land, Sweep, LEVELS, N};
 use crate::lens::{fit, mix, Lens, Stand, V3};
 use crate::marks::{self, Marks};
 use crate::places::{Place, Which, PLACES};
+use crate::plume::Plume;
 use crate::shadows::Shadows;
 use crate::sky::{self, Lamps, Sky};
 use crate::upscale::{Small, Upscale};
@@ -100,6 +101,7 @@ struct Here {
 struct Side {
     light: TextureView,
     smoke_group: BindGroup,
+    soft_group: BindGroup,
     blur_group: BindGroup,
     down_group: BindGroup,
     last_group: BindGroup,
@@ -112,7 +114,8 @@ struct Screen {
     small: Option<Small>,
     many: Option<TextureView>,
     depth: TextureView,
-    smoke: TextureView,
+    /// As it is drawn, with the dots of its steps, and without them.
+    smoke: [TextureView; 2],
     /// Ever smaller pictures of what is out of focus, and what the lens makes of it.
     halves: [TextureView; 3],
     discs: TextureView,
@@ -148,7 +151,9 @@ pub struct Scene {
     corner_count: u32,
     squares: Buffer,
     chosen: Vec<[f32; 4]>,
-    smoke: RenderPipeline,
+    /// The smoke, and what takes the dots out of it.
+    smoke: [RenderPipeline; 2],
+    plume: Plume,
     hops: RenderPipeline,
     blur: [RenderPipeline; 3],
     glare: [RenderPipeline; 2],
@@ -323,7 +328,7 @@ impl Scene {
             ("ground", include_str!("shaders/ground.wgsl")),
             ("sky", include_str!("shaders/sky.wgsl")),
             ("upscale", include_str!("shaders/upscale.wgsl")),
-            ("smoke", include_str!("shaders/smoke.wgsl")),
+            ("smoke", concat!(include_str!("shaders/slice.wgsl"), include_str!("shaders/smoke.wgsl"))),
             ("blur", include_str!("shaders/blur.wgsl")),
             ("glare", include_str!("shaders/glare.wgsl")),
             ("last", concat!(include_str!("shaders/final.wgsl"), include_str!("shaders/hops.wgsl"))),
@@ -344,7 +349,7 @@ impl Scene {
         };
         let smoke = gpu.pipeline(&Look {
             label: "smoke",
-            layouts: &[&layout, &one],
+            layouts: &[&layout, &one, &two],
             buffers: &[VertexBufferLayout {
                 array_stride: 48,
                 step_mode: VertexStepMode::Instance,
@@ -365,9 +370,11 @@ impl Scene {
             blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             ..plain
         });
-        let blur = [("fs_first", &two), ("fs_half", &one), ("fs_disc", &one)].map(|(fragment, from)| {
-            gpu.pipeline(&Look { label: "blur", module: &blur, fragment, layouts: &[&layout, from], ..plain })
-        });
+        let [soft, first, half, disc] = [("fs_smoke", &two), ("fs_first", &two), ("fs_half", &one), ("fs_disc", &one)]
+            .map(|(fragment, from)| {
+                gpu.pipeline(&Look { label: "blur", module: &blur, fragment, layouts: &[&layout, from], ..plain })
+            });
+        let (smoke, blur) = ([smoke, soft], [first, half, disc]);
         let glare = ["fs_down", "fs_up"].map(|fragment| {
             gpu.pipeline(&Look { label: "glare", module: &glare, fragment, layouts: &[&layout, &two], ..plain })
         });
@@ -385,6 +392,7 @@ impl Scene {
         let modules = [ground, behind, upscale];
         Self::prepare(&gpu, &layout, &modules, effort, &mut land, &mut up);
         let screen = Self::screen(&gpu, [&one, &two, &four], effort, up.as_ref(), size);
+        let plume = Plume::new(&gpu, &two, &samplers);
         Self {
             gpu,
             effort,
@@ -404,6 +412,7 @@ impl Scene {
             squares,
             chosen: vec![],
             smoke,
+            plume,
             hops,
             blur,
             glare,
@@ -479,7 +488,7 @@ impl Scene {
         };
         let many = (samples > 1).then(|| own(LIGHT));
         let depth = own(DEPTH);
-        let smoke = make(2);
+        let [dots, smoke] = [make(2), make(2)];
         let down: Vec<_> = [4, 8, 16, 32, 64].map(make).into();
         let back: Vec<_> = [4, 8, 16, 32].map(make).into();
         let pair = |a: &TextureView, b: &TextureView| gpu.bind("glare", two, &[seen(a), seen(b)]);
@@ -504,6 +513,7 @@ impl Scene {
                 let light = make(1);
                 Side {
                     smoke_group: gpu.bind("smoke", one, &[seen(&light)]),
+                    soft_group: pair(&light, &dots),
                     blur_group: pair(&light, &smoke),
                     down_group: pair(&light, &smoke),
                     last_group: gpu.bind("last", four, &[seen(&light), seen(&smoke), seen(&back[0]), seen(&discs)]),
@@ -518,7 +528,7 @@ impl Scene {
             small,
             many,
             depth,
-            smoke,
+            smoke: [dots, smoke],
             halves: halves_,
             discs,
             down,
@@ -644,6 +654,7 @@ impl Scene {
         let shade = gpu.texture("shade", [n, n, all], TextureFormat::Rg16Float, usage, 1, 1);
         let still_t = gpu.texture("still air", [n / 2, n / 2, all], TextureFormat::Rg16Float, usage, 1, 1);
         let mut still: Vec<Sweep> = vec![];
+        let mut edges: Option<Vec<f32>> = None;
         for (k, level) in land.levels.iter().enumerate() {
             gpu.fill(&heights, k as u32, &[bytemuck::cast_slice(&level.heights)]);
             let s: Vec<f32> = level.slopes().iter().flatten().copied().collect();
@@ -662,13 +673,14 @@ impl Scene {
                 .collect();
             gpu.fill(&marks, k as u32, &[&marks_]);
             let s = land.sweep(k, land.wind, crests::STILL, still.last()).straight();
-            let half_: Vec<f32> = (0..m * m)
-                .flat_map(|i| {
-                    let i = i / m * 2 * N + i % m * 2;
-                    [s.over[i].max(0.), if s.over[i] > 0. { s.far[i] } else { 0. }]
-                })
-                .collect();
-            gpu.fill(&still_t, k as u32, &[&halves(&half_)]);
+            let of = |v: &[f32]| -> Vec<f32> { (0..m * m).map(|i| v[i / m * 2 * N + i % m * 2]).collect() };
+            let (over, far) = (of(&s.over), of(&s.far));
+            // where the wind comes to the ground, less than 0: how near the next edge is
+            let before = land.before(k, &over, edges.as_deref());
+            let both: Vec<f32> =
+                (0..m * m).flat_map(|i| if over[i] > 0. { [over[i], far[i]] } else { [-before[i], 0.] }).collect();
+            gpu.fill(&still_t, k as u32, &[&halves(&both)]);
+            edges = Some(before);
             still.push(s);
         }
 
@@ -721,9 +733,19 @@ impl Scene {
         [aside[0], aside[1], first.max(ground + p.up * 0.7)]
     }
 
+    /// Lets the wind blow for so many seconds without a picture. For tests.
+    pub fn blow(&mut self, seconds: f32, wind: f32) {
+        for _ in 0..(seconds * 30.) as usize {
+            let blown = (0.4 + 0.9 * wind) / 30.;
+            self.clock = (self.clock + blown) % ROUND;
+            self.plume.step(&self.gpu, blown);
+        }
+    }
+
     pub fn frame(&mut self, target: &TextureView, now: &Now) {
         let p = self.here.as_it_is;
-        self.clock = (self.clock + now.dt * (0.4 + 0.9 * now.wind)) % ROUND;
+        let blown = now.dt * (0.4 + 0.9 * now.wind);
+        self.clock = (self.clock + blown) % ROUND;
         self.crept = (self.crept + now.dt * 0.0006 * now.wind) % (p.ripples[0] * 512. / 10.9);
 
         // light
@@ -880,6 +902,12 @@ impl Scene {
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
 
+        // the air behind the edges that one sees
+        let smoking = if now.wind * p.smoke > 0.05 { here.crests.choose(eye, &lens.planes()) } else { vec![] };
+        if !smoking.is_empty() {
+            self.plume.step(&self.gpu, blown);
+        }
+
         let (gpu, screen, here) = (&self.gpu, &self.screen, &self.here);
         let mut encoder = gpu.encoder("frame");
         let up = self.up.as_ref().zip(screen.small.as_ref());
@@ -898,16 +926,24 @@ impl Scene {
         if let Some((up, small)) = up {
             up.draw(gpu, &mut encoder, &here.group, small, &side.light);
         }
+        if !smoking.is_empty() {
+            let mut pass = gpu.draw(&mut encoder, "smoke", &screen.smoke[0], None, None);
+            pass.set_bind_group(0, &here.group, &[]);
+            pass.set_bind_group(1, &side.smoke_group, &[]);
+            pass.set_bind_group(2, self.plume.group(), &[]);
+            pass.set_pipeline(&self.smoke[0]);
+            pass.set_vertex_buffer(0, here.crest_pieces.slice(..));
+            for pieces in &smoking {
+                pass.draw(0..14, pieces.clone());
+            }
+        }
         {
-            let mut pass = gpu.draw(&mut encoder, "smoke", &screen.smoke, None, None);
-            if now.wind * p.smoke > 0.05 {
+            let mut pass = gpu.draw(&mut encoder, "smoke", &screen.smoke[1], None, None);
+            if !smoking.is_empty() {
                 pass.set_bind_group(0, &here.group, &[]);
-                pass.set_bind_group(1, &side.smoke_group, &[]);
-                pass.set_pipeline(&self.smoke);
-                pass.set_vertex_buffer(0, here.crest_pieces.slice(..));
-                for pieces in here.crests.choose(eye, &lens.planes()) {
-                    pass.draw(0..16, pieces);
-                }
+                pass.set_bind_group(1, &side.soft_group, &[]);
+                pass.set_pipeline(&self.smoke[1]);
+                pass.draw(0..3, 0..1);
             }
         }
         if blur > 0. {

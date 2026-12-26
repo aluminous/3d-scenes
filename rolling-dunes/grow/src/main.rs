@@ -262,13 +262,13 @@ fn main() {
                 land
             });
             let mut erg = erg;
-            slips::lay(&mut erg);
+            slips::lay(&mut erg, false);
             store(&format!("{data}/erg.bin"), &erg, [0., 0.], 0.01);
             // and where people look closely the same goes on, finer and finer
             let part = |name: String, from: Around, at: [f32; 2], cell: f32| {
                 let path = format!("{out}/{name}.f32");
                 let mut land = window(from, at, cell, &erg_rocks(), ERG_WIND, cell > 1., &path);
-                slips::lay(&mut land);
+                slips::lay(&mut land, true);
                 store(&format!("{data}/{name}.bin"), &land, at, 0.0015 + cell * 0.002);
                 land
             };

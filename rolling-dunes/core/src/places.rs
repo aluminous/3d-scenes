@@ -81,7 +81,7 @@ pub static PLACES: [Place; 8] = [
     },
     Place {
         name: "Smoking crests",
-        at: [6330., 3870.],
+        at: [6300., 3885.],
         up: 3.,
         to: 0.,
         pitch: -4.,
@@ -105,10 +105,10 @@ pub static PLACES: [Place; 8] = [
     },
     Place {
         name: "Along the crest",
-        at: [6158., 3965.6],
+        at: [6156., 3966.],
         up: 1.8,
-        to: -30.,
-        pitch: -2.,
+        to: -36.,
+        pitch: -3.,
         view: 60.,
         noon: 60.,
         hour: 16.9,

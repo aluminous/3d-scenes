@@ -5,14 +5,14 @@
 //! writes OUT_FOLDER/name.png for each. The keys, all of them optional:
 //!
 //!     place=0  hour=17  size=540x1200  wind=0.5  dust=0.25  photo=1  aside=0  lean=0/0  time=1  touch=0.5/0.8
-//!     fine=0.35  upscale=1.5  steps=10  drift=0  frames=0
+//!     fine=0.35  upscale=1.5  steps=10  drift=0  frames=0  blow=0
 //!
 //! and at=X/Y  to  up  pitch  view  noon to stand elsewhere (`places.rs`), or go=X/Y/UP/TO/PITCH to walk there from the
 //! viewpoint, as a visitor of the page can (`camera.rs`).
 //!
 //! `time`: seconds that pass before the picture is taken, in so many `steps`. `frames`: how many to time after that.
-//! `drift`: by how much `aside` grows during that. `upscale`: draws the land so many times smaller and lets GSR 2 make it
-//! large. `fine` counts only in the first picture.
+//! `drift`: by how much `aside` grows during that. `blow`: so many seconds of wind before all that, without pictures.
+//! `upscale`: draws the land so many times smaller and lets GSR 2 make it large. `fine` counts only in the first picture.
 use native::*;
 use rolling_dunes::lens::Stand;
 use rolling_dunes::places::PLACES;
@@ -93,6 +93,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     };
     let canvas = canvas(&scene.gpu.device, scene.size());
     let view = canvas.create_view(&Default::default());
+    scene.blow(shot.number("blow", 0.), now.wind);
     let mut left = shot.number("time", 0.1);
     let (all_, from) = (left, now.touch);
     while left > 0. {

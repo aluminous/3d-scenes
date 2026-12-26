@@ -20,6 +20,9 @@ const GAP: usize = 6;
 const LONG: f32 = 400.;
 /// One that is shorter than so many cells stays as it is: there is nothing to see of ways and teeth.
 const SHORT: f32 = 6.;
+/// So far before an edge the land gets even, in meters, and it is mixed with what lies so far all round.
+const STRIP: f32 = 26.;
+const MIXED: f32 = 6.;
 /// To save time, squares of so many cells first find out which points are near enough for them.
 const SQUARE: usize = 32;
 
@@ -201,7 +204,7 @@ fn lines(g: &Grid, much: &[f32]) -> Vec<Vec<[f32; 2]>> {
 }
 
 /// Those parts of the lines behind which it goes down, evened out.
-fn edges(g: &Grid, cell: f32, ground: &[f32], before: &[f32], much: &[f32]) -> Vec<Vec<Point>> {
+fn edges(g: &Grid, cell: f32, ground: &[f32], before: &[f32], much: &[f32], wide: f32) -> Vec<Vec<Point>> {
     let mut all = vec![];
     for mut line in lines(g, much) {
         let m = line.len();
@@ -233,7 +236,7 @@ fn edges(g: &Grid, cell: f32, ground: &[f32], before: &[f32], much: &[f32]) -> V
         while k < line.len() {
             let to = (k..line.len()).find(|i| !is[*i]).unwrap_or(line.len());
             if to - k > 12 {
-                all.push(even(g, before, much, &line[k..to]));
+                all.push(even(g, before, much, &line[k..to], wide));
             }
             k = to.max(k) + 1;
         }
@@ -241,7 +244,26 @@ fn edges(g: &Grid, cell: f32, ground: &[f32], before: &[f32], much: &[f32]) -> V
     all
 }
 
-fn even(g: &Grid, before: &[f32], much: &[f32], line: &[[f32; 2]]) -> Vec<Point> {
+/// The mean of the numbers round one of `m` in a row, so `wide` to each side.
+fn smooth(m: isize, v: &dyn Fn(usize) -> f32, k: isize, wide: f32) -> f32 {
+    // beyond the ends it goes on as if it was turned round there
+    let there = |i: isize| match i {
+        i if i < 0 => 2. * v(0) - v((-i).min(m - 1) as usize),
+        i if i >= m => 2. * v(m as usize - 1) - v((2 * (m - 1) - i).max(0) as usize),
+        i => v(i as usize),
+    };
+    let reach = (wide * 2.5) as isize;
+    let (mut sum, mut all) = (0., 0.);
+    for d in -reach..=reach {
+        let w = (-0.5 * (d as f32 / wide).powi(2)).exp();
+        sum += w * there(k + d);
+        all += w;
+    }
+    sum / all
+}
+
+/// `wide`: over so many cells to each side.
+fn even(g: &Grid, before: &[f32], much: &[f32], line: &[[f32; 2]], wide: f32) -> Vec<Point> {
     // points that lie equally far apart
     let mut points = vec![line[0]];
     let mut on = 0.5;
@@ -254,22 +276,7 @@ fn even(g: &Grid, before: &[f32], much: &[f32], line: &[[f32; 2]]) -> Vec<Point>
         on -= long;
     }
     let m = points.len() as isize;
-    let reach = (EVEN * 2. * 2.5) as isize;
-    let smooth = |v: &dyn Fn(usize) -> f32, k: isize| {
-        // beyond the ends it goes on as if it was turned round there
-        let there = |i: isize| match i {
-            i if i < 0 => 2. * v(0) - v((-i).min(m - 1) as usize),
-            i if i >= m => 2. * v(m as usize - 1) - v((2 * (m - 1) - i).max(0) as usize),
-            i => v(i as usize),
-        };
-        let (mut sum, mut all) = (0., 0.);
-        for d in -reach..=reach {
-            let w = (-0.5 * (d as f32 / (EVEN * 2.)).powi(2)).exp();
-            sum += w * there(k + d);
-            all += w;
-        }
-        sum / all
-    };
+    let smooth = |v: &dyn Fn(usize) -> f32, k: isize| smooth(m, v, k, wide * 2.);
     let at: Vec<[f32; 2]> = (0..m).map(|k| [0, 1].map(|c| smooth(&|i| points[i][c], k))).collect();
     let high: Vec<f32> = at.iter().map(|p| g.at(before, *p)).collect();
     // how far it is down to the foot
@@ -298,10 +305,109 @@ fn left(at: &[[f32; 2]]) -> Vec<[f32; 2]> {
         .collect()
 }
 
-pub fn lay(land: &mut Land) {
+/// Which points are within `reach` cells of each square of `SQUARE` cells.
+fn close(g: &Grid, points: &[Point], reach: f32) -> Vec<Vec<u32>> {
+    let squares = g.n.div_ceil(SQUARE);
+    (0..squares * squares)
+        .into_par_iter()
+        .map(|i| {
+            let middle = [i % squares, i / squares].map(|v| (v as f32 + 0.5) * SQUARE as f32);
+            let near = |k: &u32| {
+                let d = g.from(middle, points[*k as usize].at);
+                d[0].hypot(d[1]) < reach + SQUARE as f32
+            };
+            (0..points.len() as u32).filter(near).collect()
+        })
+        .collect()
+}
+
+/// The height at a point of the smooth surface that fits the land round it best. `there`: how much a point counts, and
+/// `step`: only one of so many cells is looked at.
+fn fit(g: &Grid, v: &[f32], there: &[f32], p: [isize; 2], wide: f32, step: isize) -> Option<f32> {
+    let reach = (wide * 3.4) as isize;
+    let first = |c: isize| (c - reach).div_euclid(step) * step;
+    // a height, two slopes, and three numbers for how it bends
+    let mut m = [[0_f64; 7]; 6];
+    let mut count = 0;
+    for y in (first(p[1])..=p[1] + reach).step_by(step as usize) {
+        for x in (first(p[0])..=p[0] + reach).step_by(step as usize) {
+            let i = g.on(x, y);
+            if there[i] <= 0. {
+                continue;
+            }
+            let (a, b) = (f64::from((x - p[0]) as f32 / wide), f64::from((y - p[1]) as f32 / wide));
+            let w = f64::from(there[i]) * (-0.5 * (a * a + b * b)).exp();
+            let row = [1., a, b, a * a, a * b, b * b, f64::from(v[i])];
+            for (r, m) in m.iter_mut().enumerate() {
+                (0..7).for_each(|c| m[c] += w * row[r] * row[c]);
+            }
+            count += 1;
+        }
+    }
+    if count < 12 {
+        return None;
+    }
+    // it bends no more than it has to
+    (3..6).for_each(|i| m[i][i] += 1e-3 * m[0][0]);
+    for i in 0..6 {
+        let first = (i..6).max_by(|a, b| m[*a][i].abs().total_cmp(&m[*b][i].abs()))?;
+        m.swap(i, first);
+        if m[i][i].abs() < 1e-9 {
+            return None;
+        }
+        for r in 0..6 {
+            if r != i {
+                let k = m[r][i] / m[i][i];
+                (i..7).for_each(|c| m[r][c] -= k * m[i][c]);
+            }
+        }
+    }
+    Some((m[0][6] / m[0][0]) as f32)
+}
+
+/// Land that was made from a coarser one has bumps before the edges, one for each cell of that. The wind would leave none.
+fn iron(g: &Grid, cell: f32, edges: &[Vec<Point>], steep: &[bool], fields: [&mut Vec<f32>; 2]) {
+    let points: Vec<Point> = edges.iter().flatten().copied().collect();
+    let left: Vec<[f32; 2]> = edges.iter().flat_map(|e| left(&e.iter().map(|p| p.at).collect::<Vec<_>>())).collect();
+    let (strip, wide) = (STRIP / cell, MIXED / cell);
+    let reach = strip + wide * 3.4;
+    let (close, squares) = (close(g, &points, reach), g.n.div_ceil(SQUARE));
+    // how far before an edge each point is, and how sure that is
+    let away = g.each(|x, y, _| {
+        let p = [x as f32, y as f32];
+        let to = |k: usize| g.from(p, points[k].at);
+        let far = |k: usize| to(k)[0].hypot(to(k)[1]);
+        let close = &close[y as usize / SQUARE * squares + x as usize / SQUARE];
+        let k = close.iter().map(|k| *k as usize).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
+        let behind = to(k)[0] * left[k][0] + to(k)[1] * left[k][1];
+        (far(k) < reach).then_some((-behind.signum() * far(k), points[k].sure))
+    });
+    let gap = (TEETH as f32 + 1.).max(1.5 / cell);
+    let step = ((wide / 4.) as isize).max(1);
+    let there =
+        g.each(|_, _, i| away[i].filter(|_| !steep[i]).map_or(0., |(far, _)| soft(gap, gap + 2.5 * step as f32, far)));
+    let old = fields[1].clone();
+    let flat = g.each(|x, y, i| {
+        let (far, sure) = away[i]?;
+        if far > strip || far < -(GAP as f32) - 1. || sure <= 0. {
+            return None;
+        }
+        Some((fit(g, &old, &there, [x, y], wide, step)?, soft(strip, strip * 0.3, far.abs()) * sure))
+    });
+    for (field, behind) in fields.into_iter().zip([true, false]) {
+        for (i, v) in field.iter_mut().enumerate() {
+            if let Some((flat, much)) = flat[i].filter(|_| behind || away[i].is_some_and(|a| a.0 > 0.)) {
+                *v += (flat - *v) * much;
+            }
+        }
+    }
+}
+
+/// `finer`: whether the land was made from a coarser one.
+pub fn lay(land: &mut Land, finer: bool) {
     let g = Grid { n: land.n, round: land.round };
     let cell = land.cell;
-    let ground = land.ground();
+    let mut ground = land.ground();
     let slope = |v: &[f32], x: isize, y: isize| {
         let dx = v[g.on(x + 1, y)] - v[g.on(x - 1, y)];
         let dy = v[g.on(x, y + 1)] - v[g.on(x, y - 1)];
@@ -320,24 +426,24 @@ pub fn lay(land: &mut Land) {
         }
         sum
     });
-    let before = before(&g, cell, &ground, &steep);
-    let edges = edges(&g, cell, &ground, &before, &much);
+    let mut before = before(&g, cell, &ground, &steep);
+    let wide = if finer { EVEN.max(4. / cell) } else { EVEN };
+    let mut edges = edges(&g, cell, &ground, &before, &much, wide);
+    if finer {
+        iron(&g, cell, &edges, &steep, [&mut before, &mut ground]);
+        for edge in &mut edges {
+            let high: Vec<f32> = edge.iter().map(|p| g.at(&before, p.at)).collect();
+            let m = high.len() as isize;
+            for (k, p) in edge.iter_mut().enumerate() {
+                p.high = smooth(m, &|i| high[i], k as isize, wide * 2.);
+            }
+        }
+    }
+    let (before, edges, ground) = (before, edges, ground);
     let points: Vec<Point> = edges.iter().flatten().copied().collect();
     // which way is down behind each
     let left: Vec<[f32; 2]> = edges.iter().flat_map(|e| left(&e.iter().map(|p| p.at).collect::<Vec<_>>())).collect();
-    let squares = land.n.div_ceil(SQUARE);
-    let close: Vec<Vec<u32>> = (0..squares * squares)
-        .into_par_iter()
-        .map(|i| {
-            let middle = [i % squares, i / squares].map(|v| (v as f32 + 0.5) * SQUARE as f32);
-            let reach = LONG / cell + SQUARE as f32;
-            let near = |k: &u32| {
-                let d = g.from(middle, points[*k as usize].at);
-                d[0].hypot(d[1]) < reach
-            };
-            (0..points.len() as u32).filter(near).collect()
-        })
-        .collect();
+    let (close, squares) = (close(&g, &points, LONG / cell), land.n.div_ceil(SQUARE));
     let mut new = g.each(|x, y, i| {
         let close = &close[y as usize / SQUARE * squares + x as usize / SQUARE];
         if land.sand[i] <= 0. || close.is_empty() {
@@ -376,6 +482,24 @@ pub fn lay(land: &mut Land) {
     for _ in 0..12 {
         new = g.each(|x, y, i| {
             if land.sand[i] <= cell || slope(&new, x, y) < LIES * 1.12 {
+                return new[i];
+            }
+            let row = |y: isize| 0.25 * new[g.on(x - 1, y)] + 0.5 * new[g.on(x, y)] + 0.25 * new[g.on(x + 1, y)];
+            0.25 * row(y - 1) + 0.5 * row(y) + 0.25 * row(y + 1)
+        });
+    }
+    // no edge is as sharp as a line: rounded over a cell or two its light and shade do not stand in steps
+    let mut by = vec![false; new.len()];
+    for p in &points {
+        for j in -3..=3 {
+            for i in -3..=3 {
+                by[g.on(p.at[0].round() as isize + i, p.at[1].round() as isize + j)] = true;
+            }
+        }
+    }
+    for _ in 0..2 {
+        new = g.each(|x, y, i| {
+            if !by[i] {
                 return new[i];
             }
             let row = |y: isize| 0.25 * new[g.on(x - 1, y)] + 0.5 * new[g.on(x, y)] + 0.25 * new[g.on(x + 1, y)];

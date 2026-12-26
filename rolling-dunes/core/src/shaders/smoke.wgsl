@@ -1,114 +1,186 @@
-// Sand that the wind blows off the crests: one ribbon from every piece of a crest, along the way the grains fly.
+// Sand that the wind blows off the edges of dunes. Behind each piece of an edge stands a wedge of air, and a look goes
+// through it in steps. What it meets there is in the slices of `plume.rs`, put up side by side along the edge
 @group(1) @binding(0) var scene_t: texture_2d<f32>;
+@group(2) @binding(0) var fine_t: texture_2d<f32>;
+@group(2) @binding(1) var rough_t: texture_2d<f32>;
 struct Out {
   @builtin(position) at: vec4f,
-  @location(0) p: vec3f,
-  @location(1) side: vec2f, // across the ribbon, -1 to 1; how much is left of it on its way
-  @location(2) @interpolate(flat) much: f32,
-  @location(3) high: f32, // above the ground
-  @location(4) up: f32, // above the middle of the ribbon
-  @location(5) dense: vec2f, // how much of it lies behind each other; how thick it is, from its middle up
+  @location(0) way: vec3f, // from the eye
+  @location(1) @interpolate(flat) from_: vec4f, // the end of the edge on the right hand of the wind, from the eye; how much it smokes
+  @location(2) @interpolate(flat) to: vec4f, // the same for the other end
+  @location(3) @interpolate(flat) dark0: vec4f, // how high the shadow reaches at `BEHIND`, against the edge, at both ends
+  @location(4) @interpolate(flat) dark1: vec4f,
+  @location(5) @interpolate(flat) gust0: vec4f, // how much came over the edge `AGES` ago
+  @location(6) @interpolate(flat) gust1: vec4f,
+  @location(7) @interpolate(flat) thin: f32, // far away it must not be thinner than a pixel: it is so much wider then
 }
-const PARTS = 7;
+const REACH = 2000.;
+const LARGE = 1.3; // slices are used in many sizes, up to this
+const NODE = 5.5; // meters across the wind from one slice to the next
+const LAST = LARGE*LONG;
+fn shadow(p: vec2f) -> f32 { // how high it reaches above the ground
+  var sum = 0.;
+  var left = 1.;
+  for (var k = 3; k >= 0; k--) {
+    var w = left;
+    if k > 0 { w *= within(p, k); }
+    if w > 0.001 {
+      let at = (p - f.levels[k].xy)*f.levels[k].z;
+      let turned = ((u32(f.middle.z) >> u32(k)) & 1u) == 1u;
+      sum += w*textureSampleLevel(shade_t, round_, select(at, at.yx, turned) + 0.5/1024., k, 0.).x;
+      left -= w;
+    }
+  }
+  return sum;
+}
+fn shadows(p: vec2f, below: vec4f) -> vec4f {
+  let w = f.wind.xy;
+  return vec4f(shadow(p + w*1.5), shadow(p + w*6.), shadow(p + w*20.), shadow(p + w*55.)) - below;
+}
+fn gusts(p: vec2f, wide: f32) -> vec4f {
+  let q = on_wind(p);
+  let t = f.wind.w;
+  return vec4f(lifts(gust(q, t, wide)), lifts(gust(q, t - 1.5, wide)), lifts(gust(q, t - 4., wide)), lifts(gust(q, t - 9., wide)));
+}
 @vertex fn vs(
-  @builtin(vertex_index) i: u32, @location(0) start: vec4f, @location(1) over: vec4f, @location(2) own: vec4f,
+  @builtin(vertex_index) i: u32, @location(0) from_: vec4f, @location(1) to: vec4f, @location(2) below: vec4f,
 ) -> Out {
-  let t = f32(i >> 1u)/f32(PARTS);
-  let e = f32(i & 1u)*2. - 1.;
   // the land goes round: the piece nearest to us
   let round_ = 1./f.levels[0].z;
-  let crest = vec3f(start.xy - round((start.xy - f.eye.xy)/round_)*round_, start.z);
-  // far away fewer pieces, each for more of the crest (`crests.rs` leaves out the same ones)
-  let piece = max(0.004*distance(crest.xy, f.eye.xy), 0.6);
-  let share = start.w/piece;
-  let there = 1. - smoothstep(0.75*share, share, own.z);
-  let long = own.y*(0.35 + 0.65*f.wind.z);
-  let s = t*t*long;
-  // off the crest nearly level, then slowly down and apart
-  let rise = 0.02 + 0.055*s - 0.0022*s*s;
-  let p = crest + vec3f(f.wind.xy*(s - 0.4), rise);
-  // across the wind it is a flat ellipse, so wide that it runs into the next one, and lies along the crest. We see it from
-  // one end to the other
-  let wide = max(start.w, 1.14*piece);
-  let across = vec3f(-f.wind.y, f.wind.x, own.w);
-  let is = vec2f(1.26*wide + 0.06*s, 0.12 + 0.085*s);
-  // not thinner than what can be drawn without gaps, but then fainter
-  let half_ = vec2f(is.x, max(is.y, 2.5*f.eye.w*distance(p, f.eye.xyz)));
-  // all of it is turned the same way, or it would fold where it passes the eye
-  let off = crest + vec3f(0., 0., 0.25) - f.eye.xyz;
-  let n = normalize(cross(vec3f(f.wind.xy, 0.), off) + vec3f(0., 0., 1e-4));
-  let way = vec2f(dot(n, across), n.z);
-  let seen = length(half_*way);
-  let end = half_*half_*way/seen*e;
-  let q = p + across*end.x + vec3f(0., 0., end.y);
-  let k = 3.*s/own.y;
-  let ground = select(select(mix(over.z, over.w, k - 2.), mix(over.y, over.z, k - 1.), k < 2.), mix(over.x, over.y, k), k < 1.);
+  let off = round(((from_.xy + to.xy)*0.5 - f.eye.xy)/round_)*round_;
+  let a = from_.xyz - vec3f(off, 0.) - f.eye.xyz;
+  let b = to.xyz - vec3f(off, 0.) - f.eye.xyz;
+  let far = length(a + b)*0.5;
+  let bit = 1u << i;
+  let which = vec3f(f32((0x287au & bit) != 0u), f32((0x02afu & bit) != 0u), f32((0x31e3u & bit) != 0u));
   var o: Out;
-  o.at = f.clip*vec4f(q - f.eye.xyz, 1.);
+  o.thin = max(3.*f.eye.w*far - 0.3, 0.);
+  let x = LAST*which.y;
+  let y = select(-(LARGE*LOW.x + LOW.y*x + o.thin), LARGE*HIGH.x + HIGH.y*x + o.thin, which.z > 0.5);
+  o.way = mix(a, b, which.x) + vec3f(f.wind.xy*x, y);
+  let there = 1. - smoothstep(0.7*REACH, REACH, far);
+  o.from_ = vec4f(a, from_.w*there);
+  o.to = vec4f(b, to.w*there);
+  o.dark0 = shadows(from_.xy - off, below);
+  o.dark1 = shadows(to.xy - off, below);
+  // of a whole piece it is the mean
+  let long = distance(a.xy, b.xy);
+  o.gust0 = gusts(from_.xy, long);
+  o.gust1 = gusts(to.xy, long);
+  o.at = f.clip*vec4f(o.way, 1.);
   if there <= 0. { o.at = vec4f(0., 0., -1., 1.); }
-  o.p = q;
-  o.side = vec2f(e, pow(1. - t*t, 1.6)*smoothstep(0., 1.4, s));
-  // and none that the eye looks out of
-  let beside = dot(off.xy, across.xy);
-  let out_ = smoothstep(0.7, 2., length(vec2f(beside/is.x, (off.z - own.w*beside)/0.6)));
-  o.much = own.x*there*length(is*way)/seen*out_;
-  o.up = end.y;
-  o.high = max(ground + rise + end.y, 0.05);
-  o.dense = vec2f(0.55*wide/(seen + 0.3*wide), half_.y);
   return o;
 }
-// Noise that is finer than a pixel would make flecks of a veil
-fn soft_noise(at: vec2f, dx: vec2f, dy: vec2f) -> vec4f { return textureSampleGrad(noise_t, round_, at, dx, dy); }
-@fragment fn fs(v: Out) -> @location(0) vec4f {
-  let turn = mat3x3f(vec3f(f.wind.x, -f.wind.y, 0.), vec3f(f.wind.y, f.wind.x, 0.), vec3f(0., 0., 1.));
-  // along the wind, across it, and up from the middle of the ribbon: how they change from pixel to pixel
-  let dx = turn*vec3f(dpdx(v.p.xy), dpdx(v.up));
-  let dy = turn*vec3f(dpdy(v.p.xy), dpdy(v.up));
-  let way = v.p - f.eye.xyz;
-  let far = length(way);
-  let d = way/far;
+// Where a + b t is more than 0, of what is left of the look
+fn cut(t: vec2f, a: f32, b: f32) -> vec2f {
+  if abs(b) < 1e-7 { return select(t, vec2f(1., 0.), a < 0.); }
+  let k = -a/b;
+  return select(vec2f(t.x, min(t.y, k)), vec2f(max(t.x, k), t.y), b > 0.);
+}
+// Sand, dust, and its age and how high it began, in the slice that stands at a place across the wind
+fn carried(q_: vec2f, node: i32, rough: f32) -> vec4f {
+  let own = three(vec2i(node, 5), 61u);
+  let q = q_/mix(0.75, LARGE, own.y);
+  if q.x > LONG { return vec4f(0.); }
+  let at = in_slice(q);
+  if at.y <= 0. || at.y >= 1. { return vec4f(0.); }
+  let slice = floor(own.x*(SLICES - 0.01));
+  // nothing ends at once at the sides of the picture
+  let there = smoothstep(0., 0.12, at.y)*(1. - smoothstep(0.85, 1., at.y))*(1. - smoothstep(0.8, 1., at.x));
+  if rough < 0.5 { return there*textureSampleLevel(fine_t, smooth_, vec2f(at.x, (slice + clamp(at.y, 0.008, 0.992))/SLICES), 0.); }
+  return there*textureSampleLevel(rough_t, smooth_, vec2f(at.x, (slice + clamp(at.y, 0.032, 0.968))/SLICES), 0.);
+}
+fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
+  let t = clamp((vec3f(x) - at.xyz)/(at.yzw - at.xyz), vec3f(0.), vec3f(1.));
+  return v.x + dot(t, v.yzw - v.xyz);
+}
+@fragment fn fs(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  // the far side of the wedge, so that the eye may be in it
+  if front { discard; }
+  let far = length(v.way);
+  let d = v.way/far;
+  let wind = f.wind.xy;
+  let side = vec2f(-wind.y, wind.x);
+  // along the edge from 0 to 1, down the wind from it, and up: how they grow on the way of the look
+  let a = v.from_.xyz;
+  let edge = v.to.xyz - a;
+  let wide = max(dot(edge.xy, side), 1e-3);
+  let s = vec2f(-dot(a.xy, side), dot(d.xy, side))/wide;
+  let x = vec2f(-dot(a.xy, wind), dot(d.xy, wind)) - s*dot(edge.xy, wind);
+  let y = vec2f(-a.z, d.z) - s*edge.z;
   // a pixel here is four in the picture of the ground, and along a slope each of them lies at another distance
   let end = vec2i(textureDimensions(scene_t)) - 1;
   let i = vec2i(v.at.xy)*2;
-  let behind = vec4f(textureLoad(scene_t, min(i, end), 0).a, textureLoad(scene_t, min(i + vec2i(1, 0), end), 0).a,
-    textureLoad(scene_t, min(i + vec2i(0, 1), end), 0).a, textureLoad(scene_t, min(i + 1, end), 0).a);
-  let free = clamp((1./max(behind, vec4f(1e-6)) - far)/(0.6*v.dense.y) + 0.5, vec4f(0.), vec4f(1.));
-  // right before the eye one would see that it is flat
-  let gap = dot(free, vec4f(0.25))*smoothstep(1.5, 9., far);
-  if gap <= 0. { discard; }
-  let along = dot(v.p.xy, f.wind.xy);
-  let side = dot(v.p.xy, vec2f(-f.wind.y, f.wind.x));
-  let t = f.wind.w;
-  // gusts, then streaks, then wisps
-  let gust = noise(vec2f((along - 9.*t)/210., side/90.)).g;
-  let a = soft_noise(vec2f((along - 9.5*t)/61., (side + v.up*1.5)/5.3),
-    vec2f(dx.x/61., (dx.y + dx.z*1.5)/5.3), vec2f(dy.x/61., (dy.y + dy.z*1.5)/5.3)).r;
-  let b = soft_noise(vec2f((along - 8.*t)/23., (side*0.7 - v.up*2.)/2.9 + 0.3),
-    vec2f(dx.x/23., (dx.y*0.7 - dx.z*2.)/2.9), vec2f(dy.x/23., (dy.y*0.7 - dy.z*2.)/2.9)).g;
-  let c = soft_noise(vec2f((along - 7.*t)/12., (v.up*1.7 + side*0.5)/1.3),
-    vec2f(dx.x/12., (dx.z*1.7 + dx.y*0.5)/1.3), vec2f(dy.x/12., (dy.z*1.7 + dy.y*0.5)/1.3)).r;
-  let windy = f.wind.z;
-  var much = smoothstep(0.75 - 0.55*windy, 1.15 - 0.45*windy, 0.55*gust + 0.45*a + 0.25*b);
-  much *= 0.25 + 1.5*smoothstep(0.25, 0.8, 0.5*b + 0.6*c);
-  let across = exp(-3.2*v.side.x*v.side.x) - 0.04;
-  // a ribbon that comes toward us is long to look through
-  let axis = abs(dot(d, vec3f(f.wind.xy, 0.)));
-  let through = min(1./sqrt(max(1. - axis*axis, 0.02)), 4.);
-  let thick = v.much*much*max(across, 0.)*v.side.y*through*v.dense.x*windy*0.36*f.touch.z;
-  let alpha = (1. - exp(-thick))*gap;
+  let ground = 1./max(vec4f(textureLoad(scene_t, min(i, end), 0).a, textureLoad(scene_t, min(i + vec2i(1, 0), end), 0).a,
+    textureLoad(scene_t, min(i + vec2i(0, 1), end), 0).a, textureLoad(scene_t, min(i + 1, end), 0).a), vec4f(1e-6));
+  var t = vec2f(0.3, max(max(ground.x, ground.y), max(ground.z, ground.w)));
+  t = cut(t, s.x, s.y);
+  t = cut(t, 1. - s.x, -s.y);
+  t = cut(t, x.x, x.y);
+  t = cut(t, LAST - x.x, -x.y);
+  t = cut(t, LARGE*HIGH.x + v.thin + HIGH.y*x.x - y.x, HIGH.y*x.y - y.y);
+  t = cut(t, LARGE*LOW.x + v.thin + LOW.y*x.x + y.x, LOW.y*x.y + y.y);
+  if t.y <= t.x { discard; }
+  let long = t.y - t.x;
+  // steps that grow with the way from the edge, as all does there
+  let xa = max(x.x + x.y*t.x, 0.) + 0.5;
+  let xb = max(x.x + x.y*t.y, 0.) + 0.5;
+  let grows = log(xb/xa);
+  let even = abs(xb - xa) < 0.02;
+  let high = LARGE + 0.7*sqrt(xa*xb) + 2.*v.thin;
+  let count = clamp(ceil(max(max(abs(grows)/0.9, abs(y.y)*long/(0.34*high)), abs(s.y)*wide*long/3.4)), 2., 6.);
+  // each of 4 x 4 pixels begins a little later. `final.wgsl` takes the mean of so many
+  let o = vec2u(v.at.xy) & vec2u(3u);
+  let turns = ((((o.x ^ o.y) & 1u)*2u + (o.y & 1u))*4u) + (((o.x ^ o.y) >> 1u)*2u + (o.y >> 1u));
+  let shift = (f32(turns) + 0.5)/16.;
+  let across = dot(f.eye.xy, side);
+  let px = 2.*f.eye.w;
+  var thick = 0.;
+  var sunny = 0.;
+  var where_ = 0.;
+  for (var k = 0.; k < count; k += 1.) {
+    let e = (k + shift)/count;
+    let x_ = xa*exp(grows*e);
+    let u = select((x_ - xa)/(xb - xa), e, even);
+    let step_ = select(grows*x_/(xb - xa), 1., even)*long/count;
+    let at = t.x + long*u;
+    let p = vec3f(s.x + s.y*at, max(x.x + x.y*at, 0.), y.x + y.y*at);
+    let free = dot(step(vec4f(at), ground), vec4f(0.25));
+    let c = across + dot(d.xy, side)*at;
+    // no eddy is as even as those in the slices: small ones all over it bend it
+    let turmoil = noise(vec2f(c/17. + p.z*0.03, (p.y - 4.8*f.wind.w)/22.)).rg - 0.5;
+    let finer = noise(vec2f(c/4.1 + p.z*0.13, (p.y - 5.2*f.wind.w)/5.3)).rg - 0.5;
+    // two slices at a time
+    let node = (c + 6.*turmoil.y + 2.*finer.x)/NODE;
+    let first = i32(floor(node));
+    let w = smoothstep(0.12, 0.88, node - floor(node));
+    // far away it is spread over more than there is
+    let much_wider = 1. + 2.*v.thin/(LARGE + 0.7*p.y);
+    let q = vec2f(p.y, p.z/much_wider) + (turmoil*0.42 + finer*0.16)*vec2f(1., 0.8)*min(p.y*0.8 + 0.1, 14.);
+    let rough = step(1.2, at*px/(0.035 + 0.011*p.y));
+    let r = mix(carried(q, first, rough), carried(q, first + 1, rough), w)/much_wider;
+    if r.r + r.g < 0.0015 || free <= 0. { continue; }
+    let age = r.b/max(r.g, 1e-4);
+    let began = r.a/max(r.g, 1e-4);
+    // it did not come over the edge evenly, but in streamers about a meter apart that wander and last for a moment. On its
+    // way they mix
+    let when = f.wind.w - age;
+    let bent = turmoil.x*min(age, 5.)*1.8 + finer.y*min(age, 2.)*0.5;
+    let blur = log2(max(max(at*px, 0.015 + 0.10*age), 0.0273)/0.0273);
+    let streamers = textureSampleLevel(noise_t, round_, vec2f((c + bent)/7. + began*0.5, when/8. + began*0.4), blur).r;
+    let gust = mix(between(v.gust0, vec4f(0., 1.5, 4., 9.), age), between(v.gust1, vec4f(0., 1.5, 4., 9.), age), p.x);
+    let smokes = mix(v.from_.w, v.to.w, p.x);
+    let much = smokes*gust*(0.12 + 2.1*smoothstep(0.80, 1.35, streamers + 1.1*turmoil.y + 0.5))*(2.2*r.r + r.g)*free*smoothstep(0.3, 3., at)*step_;
+    thick += much;
+    where_ += much*at;
+    let dark = mix(between(v.dark0, vec4f(1.5, 6., 20., 55.), p.y), between(v.dark1, vec4f(1.5, 6., 20., 55.), p.y), p.x);
+    sunny += much*smoothstep(-0.10 - 0.04*p.y, 0.12 + 0.05*p.y, p.z - dark);
+  }
+  let alpha = 1. - exp(-thick*0.21*f.touch.z);
   if alpha < 0.002 { discard; }
-  let s = spot(v.p.xy, vec2f(0.), vec2f(0.));
-  // softer than on the ground, or along a crest the light would jump from one cell of the land to the next
-  let sun = lit(s.shade, v.high, s.cell*6., 0.03);
-  let c_ = dot(d, f.lamp.xyz);
-  // grains send light onward, dust among them even more so
-  let g = 0.72;
-  let ahead = (1. - g*g)/pow(1. + g*g - 2.*g*c_, 1.5)/(4.*PI);
-  let tint = f.sand.rgb*vec3f(1.6, 2.1, 2.7);
-  let sky_ = l.sky[0].rgb + 0.35*l.sky[3].rgb;
-  let bounce = f.sand.rgb/PI*l.sun.rgb*max(f.lamp.z, 0.08)*0.4;
-  let light = l.sun.rgb*sun*(0.20 + 0.85*ahead) + l.glow.rgb*0.12 + sky_*0.9 + bounce;
-  let left = left_after(v.p, far);
-  let color = tint*light*left + air_color(d)*(1. - left);
+  let sun = sunny/thick;
+  let at = where_/thick;
+  let left = left_after(f.eye.xyz + d*at, at);
+  let color = flying(d, sun)*left + air_color(d)*(1. - left);
   return vec4f(color, 1.)*alpha;
 }

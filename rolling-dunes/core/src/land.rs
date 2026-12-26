@@ -272,9 +272,81 @@ impl Land {
     }
 }
 
+/// From so far on an edge makes no difference to the sand before it, in meters.
+const BEFORE: f32 = 60.;
+
+impl Land {
+    /// How near the next edge is down the wind: 1 right before it, 0 from `BEFORE` on. For every second point of a level.
+    /// `still`: how far the still air reaches above those; `wider`: the same as this for the level around.
+    pub fn before(&self, level: usize, still: &[f32], wider: Option<&[f32]>) -> Vec<f32> {
+        const M: usize = N / 2;
+        let l = &self.levels[level];
+        let turned = self.wind[0].abs() > self.wind[1].abs();
+        let (main, side) = if turned { (self.wind[0], self.wind[1]) } else { (self.wind[1], self.wind[0]) };
+        let way = 2. * l.cell / main.abs() / BEFORE;
+        let shift = side / main.abs();
+        let (whole, part) = (shift.floor() as isize, shift - shift.floor());
+        let at = |row: usize, k: usize| if turned { k * M + row } else { row * M + k };
+        // what lies outside this level
+        let around = |row: isize, k: isize| {
+            let Some(w) = wider else { return 0. };
+            let o = &self.levels[level - 1];
+            let (x, y) = if turned { (row, k) } else { (k, row) };
+            let i = |v: isize, c: usize| {
+                let there = (l.corner[c] + v as f32 * 2. * l.cell - o.corner[c]) / (2. * o.cell);
+                there.round() as isize as usize & (M - 1)
+            };
+            w[i(y, 1) * M + i(x, 0)]
+        };
+        let mut found = vec![0.; M * M];
+        let mut last = vec![0.; M];
+        for r in 0..if level == 0 { 2 * M } else { M } {
+            // against the wind
+            let row = if main > 0. { M - 1 - r % M } else { r % M };
+            let from = row as isize + main.signum() as isize;
+            let near = |k: isize| {
+                let inside = (0..M as isize).contains(&k);
+                if level == 0 || (r > 0 && inside) {
+                    last[k.rem_euclid(M as isize) as usize]
+                } else {
+                    around(from, k)
+                }
+            };
+            let new: Vec<f32> = (0..M)
+                .map(|k| {
+                    let to = k as isize + whole;
+                    let there = near(to) * (1. - part) + near(to + 1) * part;
+                    if still[at(row, k)] > 0. {
+                        1.
+                    } else {
+                        (there - way).max(0.)
+                    }
+                })
+                .collect();
+            for (k, v) in new.iter().enumerate() {
+                found[at(row, k)] = *v;
+            }
+            last = new;
+        }
+        found
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_edge_is_felt_before_it() {
+        let land = wall();
+        let still: Vec<f32> =
+            (0..N * N / 4).map(|i| f32::from(u8::from((105..115).contains(&(i % (N / 2)))))).collect();
+        let near = land.before(0, &still, None);
+        let on = |x: usize| near[100 * N / 2 + x];
+        assert!(on(104) > 0.95 && on(107) == 1. && on(20) == 0.);
+        // half of the way before it
+        assert!((on(105 - 15) - 0.5).abs() < 0.01, "{}", on(90));
+    }
 
     fn wall() -> Land {
         // a wall 10 m high across x = 200, 10 m thick

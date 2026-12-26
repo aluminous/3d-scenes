@@ -115,8 +115,8 @@ const SQUARES = 5;
   let start = p - wind*long*gone;
   let from_ = ground_at(start);
   // it rests for a while where there is little wind, and none hops behind a crest
-  let gust = noise(vec2f((dot(start, wind) - 9.*f.wind.w)/160., dot(start, side)/110.)).g;
-  let blows = f.wind.z*(0.35 + 1.3*gust)*(1. - smoothstep(0.3, 0.7, from_.s.still.x))*smoothstep(0.5, 0.9, from_.s.sand);
+  let blows = 0.55*lifts(gust(vec2f(dot(start, wind), dot(start, side)), f.wind.w, 0.01))
+    *(1. - smoothstep(0.3, 0.7, from_.s.still.x))*smoothstep(0.5, 0.9, from_.s.sand);
   if hash(hop, 24u) + 0.04 > blows { return o; }
   var z = 0.;
   var r = 0.00028*mix(0.6, 1.15, g.y);

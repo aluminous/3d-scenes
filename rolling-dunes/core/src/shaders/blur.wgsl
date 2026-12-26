@@ -62,3 +62,22 @@ fn spiral(i: i32, all_: i32) -> vec2f {
   }
   return vec4f(sum.rgb/sum.w, max(smoothstep(0.7, 2.6, mine), sat(over/f32(TAPS)*1.6)));
 }
+
+// The smoke is drawn in steps that begin a little later in each of 4 x 4 pixels (`smoke.wgsl`): their mean is as good as
+// 16 times as many steps. Only what is seen before the same thing counts, or crests would get a rim
+@fragment fn fs_smoke(@builtin(position) at_: vec4f) -> @location(0) vec4f {
+  let last = vec2i(textureDimensions(smoke_t)) - 1;
+  let end = vec2i(textureDimensions(from_t)) - 1;
+  let at = vec2i(at_.xy);
+  let own = textureLoad(from_t, min(at*2 + 1, end), 0).a;
+  var sum = vec4f(0.);
+  var all_ = 0.;
+  for (var k = 0; k < 16; k++) {
+    let c = clamp(at + vec2i((k & 3) - 1, (k >> 2u) - 1), vec2i(0), last);
+    let there = textureLoad(from_t, min(c*2 + 1, end), 0).a;
+    let w = select(0.001, 1., abs(there - own) <= 0.15*max(there, own));
+    sum += w*textureLoad(smoke_t, c, 0);
+    all_ += w;
+  }
+  return sum/all_;
+}
