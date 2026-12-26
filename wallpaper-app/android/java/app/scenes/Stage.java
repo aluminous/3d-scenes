@@ -39,7 +39,7 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
         chosen = s.chosen(c);
         power = c.getSystemService(PowerManager.class);
         sensors = c.getSystemService(SensorManager.class);
-        player = Native.open(s.library(), s.color, s.crashFile(c).getPath());
+        player = Native.open(s.library(), s.color, s.crashFile(c).getPath(), s.keepFile(c).getPath());
         look();
         clock();
         chosen.registerOnSharedPreferenceChangeListener(this);

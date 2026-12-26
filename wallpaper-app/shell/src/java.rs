@@ -1,14 +1,17 @@
 //! The calls of Native.java. `p` comes from open, and Java stops using it after close.
 use crate::abi::MAX_SETTINGS;
 use crate::bench::{Bench, Case};
-use crate::player::{Look, Player};
+use crate::player::{Files, Look, Player};
 use crate::window::Window;
 use jni::objects::{JClass, JFloatArray, JObject, JString};
 use jni::sys::{jboolean, jfloat, jfloatArray, jint, jlong, jstring};
 use jni::JNIEnv;
 
 fn text(env: &mut JNIEnv, s: &JString) -> String { env.get_string(s).map(Into::into).unwrap_or_default() }
-fn file(env: &mut JNIEnv, s: &JString) -> std::ffi::CString { std::ffi::CString::new(text(env, s)).unwrap_or_default() }
+fn files(env: &mut JNIEnv, crash: &JString, keep: &JString) -> Files {
+    let mut path = |s| std::ffi::CString::new(text(env, s)).unwrap_or_default();
+    Files { crash: path(crash), keep: path(keep) }
+}
 fn settings(env: &JNIEnv, from: &JFloatArray) -> [f32; MAX_SETTINGS] {
     let mut all = [0.0; MAX_SETTINGS];
     let n = (env.get_array_length(from).unwrap_or(0) as usize).min(MAX_SETTINGS);
@@ -24,10 +27,10 @@ fn fail(env: &mut JNIEnv, why: String) { let _ = env.throw_new("java/lang/Illega
 unsafe fn player<'a>(p: jlong) -> &'a Player { &*(p as *const Player) }
 
 #[no_mangle]
-extern "system" fn Java_app_scenes_Native_open(mut env: JNIEnv, _: JClass, library: JString, color: jint, crash: JString) -> jlong {
+extern "system" fn Java_app_scenes_Native_open(mut env: JNIEnv, _: JClass, library: JString, color: jint, crash: JString, keep: JString) -> jlong {
     let color = [16, 8, 0].map(|shift| ((color >> shift) & 255) as f32 / 255.0);
-    let crash = file(&mut env, &crash);
-    Box::into_raw(Box::new(Player::new(text(&mut env, &library), color, crash))) as jlong
+    let files = files(&mut env, &crash, &keep);
+    Box::into_raw(Box::new(Player::new(text(&mut env, &library), color, files))) as jlong
 }
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_close(_: JNIEnv, _: JClass, p: jlong) { drop(Box::from_raw(p as *mut Player)); }
@@ -68,9 +71,9 @@ unsafe extern "system" fn Java_app_scenes_Native_speed(env: JNIEnv, _: JClass, p
 
 // `b` comes from benchOpen, and all calls with it from the same thread.
 #[no_mangle]
-extern "system" fn Java_app_scenes_Native_benchOpen(mut env: JNIEnv, _: JClass, library: JString, crash: JString, width: jint, height: jint, density: jfloat) -> jlong {
-    let (name, crash) = (text(&mut env, &library), file(&mut env, &crash));
-    match Bench::open(&name, crash, width.max(1) as u32, height.max(1) as u32, density) {
+extern "system" fn Java_app_scenes_Native_benchOpen(mut env: JNIEnv, _: JClass, library: JString, crash: JString, keep: JString, width: jint, height: jint, density: jfloat) -> jlong {
+    let (name, files) = (text(&mut env, &library), files(&mut env, &crash, &keep));
+    match Bench::open(&name, files, width.max(1) as u32, height.max(1) as u32, density) {
         Ok(b) => Box::into_raw(Box::new(b)) as jlong,
         Err(e) => { fail(&mut env, e); 0 }
     }

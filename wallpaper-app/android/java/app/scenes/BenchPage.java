@@ -131,7 +131,7 @@ public class BenchPage extends Activity {
                     if (bench != 0) Native.benchClose(bench);
                     bench = 0;
                     open = c.scene;
-                    bench = Native.benchOpen(c.scene.library(), c.scene.crashFile(this).getPath(), size.width(), size.height(), density);
+                    bench = Native.benchOpen(c.scene.library(), c.scene.crashFile(this).getPath(), c.scene.keepFile(this).getPath(), size.width(), size.height(), density);
                 }
                 float[] t = Native.benchMeasure(bench, c.quality, c.hour, c.values, seconds);
                 String name = Native.benchChip(bench);

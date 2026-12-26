@@ -805,6 +805,8 @@ name = "scene-archipelago"
 version = "0.1.0"
 dependencies = [
  "archipelago",
+ "ash",
+ "log",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -814,7 +816,9 @@ dependencies = [
 name = "scene-brutalist-city"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "brutalist-city",
+ "log",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -824,7 +828,9 @@ dependencies = [
 name = "scene-cube-of-sea"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "cube-of-sea",
+ "log",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -834,6 +840,8 @@ dependencies = [
 name = "scene-shipping-yard"
 version = "0.1.0"
 dependencies = [
+ "ash",
+ "log",
  "overgrown-yard",
  "pollster",
  "raw-window-handle",
@@ -844,6 +852,8 @@ dependencies = [
 name = "scene-six-forests"
 version = "0.1.0"
 dependencies = [
+ "ash",
+ "log",
  "pollster",
  "raw-window-handle",
  "six-forests",
@@ -854,6 +864,8 @@ dependencies = [
 name = "scene-tabletop-city"
 version = "0.1.0"
 dependencies = [
+ "ash",
+ "log",
  "pollster",
  "raw-window-handle",
  "tabletop-city",
@@ -864,6 +876,8 @@ dependencies = [
 name = "scene-test"
 version = "0.1.0"
 dependencies = [
+ "ash",
+ "log",
  "pollster",
  "raw-window-handle",
  "test-core",
@@ -874,6 +888,8 @@ dependencies = [
 name = "scene-unfinished-city"
 version = "0.1.0"
 dependencies = [
+ "ash",
+ "log",
  "pollster",
  "raw-window-handle",
  "unfinished-city-core",
@@ -884,6 +900,8 @@ dependencies = [
 name = "scene-windy-hill"
 version = "0.1.0"
 dependencies = [
+ "ash",
+ "log",
  "pollster",
  "raw-window-handle",
  "wgpu",

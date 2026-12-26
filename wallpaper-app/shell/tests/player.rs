@@ -1,6 +1,6 @@
 //! The drawing thread against a pretend scene that checks the rules written at `Api`, and against the real test scene.
 use shell::{abi::*, bench::*, player::*, window::Window};
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{c_char, c_void};
 use std::sync::{atomic::{AtomicU32, AtomicU64, Ordering::SeqCst}, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -17,7 +17,7 @@ static SEEN: Mutex<Option<Input>> = Mutex::new(None);
 static BROKEN: Mutex<Option<&str>> = Mutex::new(None);
 
 fn rule(ok: bool, text: &'static str) { if !ok { *BROKEN.lock().unwrap() = Some(text); } }
-unsafe extern "C" fn open(_: *const c_char) -> *mut c_void { rule(OPEN.fetch_add(1, SeqCst) == 0, "opened twice"); 8 as _ }
+unsafe extern "C" fn open(_: *const c_char, _: *const c_char) -> *mut c_void { rule(OPEN.fetch_add(1, SeqCst) == 0, "opened twice"); 8 as _ }
 unsafe extern "C" fn cover(_: *mut c_void, _: *mut c_void, _: u32, _: u32, _: *const f32) {}
 unsafe extern "C" fn load(_: *mut c_void, _: u32, _: *const Input) -> bool {
     rule(ATTACHED.load(SeqCst) == 0, "loading with a window");
@@ -41,7 +41,8 @@ unsafe extern "C" fn cost(_: *mut c_void, c: *mut Cost) { *c = Cost { cpu: 2.0, 
 /// The pretend graphics chip needs 4 ms for each frame, and 10 more before anyone hears of it.
 unsafe extern "C" fn wait_for_all(_: *mut c_void) { std::thread::sleep(Duration::from_millis(4 * ASKED.swap(0, SeqCst) as u64 + 10)) }
 unsafe extern "C" fn chip(_: *mut c_void, text: *mut c_char, size: usize) { let s = b"Pretend\0"; assert!(size >= s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()) }
-static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, detach, frame, picture, close, watch, cost, wait: wait_for_all, chip };
+unsafe extern "C" fn why(text: *mut c_char, size: usize) { let s = b"It broke\0"; assert!(size >= s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()) }
+static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, detach, frame, picture, close, watch, cost, wait: wait_for_all, chip, why };
 
 fn begin(load_ms: u64) -> (MutexGuard<'static, ()>, Player) {
     let g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -49,7 +50,7 @@ fn begin(load_ms: u64) -> (MutexGuard<'static, ()>, Player) {
     STILL.store(0, SeqCst);
     LOAD_MS.store(load_ms, SeqCst);
     *BROKEN.lock().unwrap() = None;
-    (g, Player::start([0.0; 3], CString::default(), || Ok(&PRETEND)))
+    (g, Player::start([0.0; 3], Files::default(), || Ok(&PRETEND)))
 }
 fn end(p: Player) {
     drop(p);
@@ -143,7 +144,7 @@ fn a_lost_device_and_short_memory_load_it_again() {
     while OPEN.load(SeqCst) != 0 { wait(5); }
     ANSWER.store(DRAWN, SeqCst);
     LOADS.store(1, SeqCst);
-    let p = Player::start([0.0; 3], CString::default(), || Ok(&PRETEND));
+    let p = Player::start([0.0; 3], Files::default(), || Ok(&PRETEND));
     p.show(true);
     p.window(window(50));
     wait(100);
@@ -207,7 +208,7 @@ fn frames_are_measured_on_request() {
 fn the_benchmark_leaves_out_the_wait() {
     let (_g, p) = begin(300);
     end(p);
-    let mut b = Bench::with(&PRETEND, CString::default(), 50, 100, 1.0);
+    let mut b = Bench::with(&PRETEND, Files::default(), 50, 100, 1.0);
     let mut case = Case { quality: 1, hour: 3.0, settings: [0.5; MAX_SETTINGS] };
     let f = b.measure(&case, 0.5).unwrap();
     assert!((3.8..4.6).contains(&f.frame) && f.cpu < 0.5 && f.load > 0.3, "{f:?}");
@@ -221,13 +222,13 @@ fn the_benchmark_leaves_out_the_wait() {
     assert!(b.measure(&case, 0.1).unwrap().load > 0.3);
     assert_eq!(LOADS.load(SeqCst), loads + 1, "made again for another quality");
     ANSWER.store(LOST, SeqCst);
-    assert!(b.measure(&case, 0.1).is_err());
+    assert_eq!(b.measure(&case, 0.1).unwrap_err(), "It broke");
     drop(b);
     assert_eq!((*BROKEN.lock().unwrap(), OPEN.load(SeqCst), ATTACHED.load(SeqCst)), (None, 0, 0));
 }
 #[test]
 fn a_missing_library_is_reported() {
-    let p = Player::new("libscene_none.so".into(), [0.0; 3], CString::default());
+    let p = Player::new("libscene_none.so".into(), [0.0; 3], Files::default());
     p.window(window(50));
     p.show(true);
     wait(100);
@@ -238,7 +239,7 @@ fn a_missing_library_is_reported() {
 fn the_test_scene_plays() {
     let file = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("libscene_test.so");
     if !file.exists() { eprintln!("skipped: build scene-test first"); return; }
-    let p = Player::new(file.to_str().unwrap().into(), [0.2, 0.4, 0.6], CString::default());
+    let p = Player::new(file.to_str().unwrap().into(), [0.2, 0.4, 0.6], Files::default());
     p.show(true);
     p.window(Some(Window { raw: std::ptr::null_mut(), width: 270, height: 480, density: 1.0 }));
     let t = Instant::now();
@@ -252,7 +253,7 @@ fn the_test_scene_plays() {
     let s = p.speed();
     assert!(s.fps > 0.0 && s.cpu > 0.0 && s.gpu > 0.0 && s.width * s.height > 0, "{s:?}");
     drop(p);
-    let mut b = Bench::open(file.to_str().unwrap(), CString::default(), 270, 480, 1.0).unwrap();
+    let mut b = Bench::open(file.to_str().unwrap(), Files::default(), 270, 480, 1.0).unwrap();
     for quality in [0, 2] {
         let f = b.measure(&Case { quality, hour: 12.0, settings: [0.0; MAX_SETTINGS] }, 1.0).unwrap();
         println!("{quality}: {f:?} on {}", b.chip());

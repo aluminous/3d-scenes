@@ -3,8 +3,11 @@
 #[path = "abi.rs"]
 pub mod abi;
 pub use abi::Input;
+#[path = "driver.rs"]
+mod driver;
 
 use abi::*;
+use driver::{note, Kept};
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc, OnceLock};
 use std::time::Instant;
@@ -95,6 +98,7 @@ pub struct Stage<C: Core> {
     watched: bool,
     timer: Option<Timer>,
     cpu: f32,
+    kept: Option<Kept>, // before the device, which has to outlive it
     device: Device,
     queue: Queue,
     adapter: Adapter,
@@ -105,26 +109,15 @@ pub struct Stage<C: Core> {
 static CRASH: OnceLock<String> = OnceLock::new();
 /// Notes what went wrong, for the log and for the app to show next time.
 fn trouble(s: &str) {
-    log(s);
+    note(s);
     if let Some(file) = CRASH.get() { let _ = std::fs::write(file, s); }
-}
-fn log(s: &str) {
-    #[cfg(target_os = "android")]
-    {
-        #[link(name = "log")]
-        extern "C" { fn __android_log_write(priority: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32; }
-        if let Ok(s) = std::ffi::CString::new(s) { unsafe { __android_log_write(5, c"scenes".as_ptr(), s.as_ptr()); } }
-    }
-    #[cfg(not(target_os = "android"))]
-    eprintln!("{s}");
 }
 
 impl<C: Core> Stage<C> {
-    pub fn open() -> Option<Self> {
-        let mut d = InstanceDescriptor::new_without_display_handle();
-        d.backends = Backends::VULKAN;
-        d.flags = InstanceFlags::empty();
-        let instance = Instance::new(d);
+    /// `keep`: the file for compiled shaders.
+    pub fn open(keep: Option<&std::path::Path>) -> Option<Self> {
+        driver::begin();
+        let instance = driver::instance()?;
         let opened = pollster::block_on(async {
             let adapter = instance.request_adapter(&RequestAdapterOptions::default()).await.map_err(|e| e.to_string())?;
             // small blocks take less memory, but an emulator's driver has been seen to fall over them when two scenes open and close side by side
@@ -137,20 +130,23 @@ impl<C: Core> Stage<C> {
             }).await.map_err(|e| e.to_string())?;
             Ok::<_, String>((adapter, device, queue))
         });
-        let (adapter, device, queue) = opened.map_err(|e| log(&format!("no graphics device: {e}"))).ok()?;
+        let (adapter, device, queue) = opened.map_err(|e| note(&format!("No graphics device: {e}"))).ok()?;
         let lost = Arc::new(AtomicBool::new(false));
         let l = lost.clone();
-        device.set_device_lost_callback(move |why, text| if why != DeviceLostReason::Destroyed { l.store(true, Ordering::Relaxed); log(&format!("graphics device lost: {why:?} {text}")) });
+        device.set_device_lost_callback(move |why, text| if why != DeviceLostReason::Destroyed { l.store(true, Ordering::Relaxed); note(&format!("Graphics device lost: {text}")) });
         // Left alone, wgpu ends the app at the first late error, such as no memory left. Making the scene again gives it another chance.
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
-        Some(Stage { core: None, target: None, quality: 0, asked: 0, shown: None, watched: false, timer: None, cpu: 0.0, device, queue, adapter, instance, lost })
+        let kept = keep.and_then(|f| Kept::open(&device, f));
+        Some(Stage { core: None, target: None, quality: 0, asked: 0, shown: None, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
     }
 
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
         self.quality = quality;
         self.core = Some(pollster::block_on(C::new(self.device.clone(), self.queue.clone(), FORMAT, quality, first)));
-        !self.lost.load(Ordering::Relaxed)
+        let well = !self.lost.load(Ordering::Relaxed);
+        if well { self.keep(); }
+        well
     }
 
     fn texture(&self, width: u32, height: u32) -> Texture {
@@ -168,7 +164,7 @@ impl<C: Core> Stage<C> {
         // Safety: the shell keeps the window until after detach, which drops the surface.
         let surface = unsafe { self.instance.create_surface_unsafe(SurfaceTargetUnsafe::RawHandle {
             raw_display_handle: Some(RawDisplayHandle::Android(AndroidDisplayHandle::new())), raw_window_handle: RawWindowHandle::AndroidNdk(raw) }) };
-        let surface = surface.map_err(|e| log(&format!("no surface: {e}"))).ok()?;
+        let surface = surface.map_err(|e| note(&format!("No surface: {e}"))).ok()?;
         let mut config = surface.get_default_config(&self.adapter, width, height)?;
         config.format = FORMAT;
         config.present_mode = PresentMode::Fifo;
@@ -216,10 +212,17 @@ impl<C: Core> Stage<C> {
     pub fn detach(&mut self) {
         self.finish();
         self.target = None;
+        self.keep(); // some shaders are only made when they are first needed
     }
+    fn is_lost(&self) -> bool {
+        let lost = self.lost.load(Ordering::Relaxed);
+        if let Some(k) = self.kept.as_ref().filter(|_| lost) { k.forget(); } // perhaps it was one of those shaders
+        lost
+    }
+    fn keep(&mut self) { if let Some(k) = self.kept.as_mut().filter(|_| !self.lost.load(Ordering::Relaxed)) { k.save(); } }
 
     pub fn frame(&mut self, input: &Input) -> u32 {
-        if self.lost.load(Ordering::Relaxed) { return LOST; }
+        if self.is_lost() { return LOST; }
         if self.asked != self.quality { return RENEW; }
         let (Some(core), Some(target)) = (&mut self.core, &self.target) else { return SKIPPED };
         // dt is 0 on the first frame after being hidden, which is always drawn; so is every one out of sight, where speed is measured
@@ -252,7 +255,7 @@ impl<C: Core> Stage<C> {
                 _ => return SKIPPED,
             },
         }
-        if self.lost.load(Ordering::Relaxed) { return LOST; }
+        if self.is_lost() { return LOST; }
         let _ = self.device.poll(PollType::Poll);
         self.shown = Some(0.0);
         DRAWN
@@ -294,11 +297,12 @@ impl<C: Core> Stage<C> {
 pub mod c {
     use super::*;
     unsafe fn stage<'a, C: Core>(p: *mut c_void) -> &'a mut Stage<C> { &mut *(p as *mut Stage<C>) }
-    pub unsafe extern "C" fn open<C: Core>(crash: *const c_char) -> *mut c_void {
+    pub unsafe extern "C" fn open<C: Core>(crash: *const c_char, keep: *const c_char) -> *mut c_void {
         if !crash.is_null() && CRASH.set(CStr::from_ptr(crash).to_string_lossy().into_owned()).is_ok() {
             std::panic::set_hook(Box::new(|p| trouble(&p.to_string())));
         }
-        Stage::<C>::open().map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)) as _)
+        let keep = (!keep.is_null()).then(|| CStr::from_ptr(keep).to_string_lossy().into_owned()).filter(|k| !k.is_empty());
+        Stage::<C>::open(keep.as_deref().map(std::path::Path::new)).map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)) as _)
     }
     pub unsafe extern "C" fn cover<C: Core>(p: *mut c_void, window: *mut c_void, w: u32, h: u32, color: *const f32) { stage::<C>(p).cover(window, w, h, *(color as *const [f32; 3])) }
     pub unsafe extern "C" fn load<C: Core>(p: *mut c_void, quality: u32, first: *const Input) -> bool { stage::<C>(p).load(quality, &*first) }
@@ -312,8 +316,11 @@ pub mod c {
     pub unsafe extern "C" fn cost<C: Core>(p: *mut c_void, cost: *mut Cost) { *cost = stage::<C>(p).cost() }
     pub unsafe extern "C" fn wait<C: Core>(p: *mut c_void) { stage::<C>(p).finish() }
     pub unsafe extern "C" fn chip<C: Core>(p: *mut c_void, text: *mut c_char, size: usize) {
+        tell(&stage::<C>(p).chip(), text, size)
+    }
+    pub unsafe extern "C" fn why(text: *mut c_char, size: usize) { tell(&driver::why(), text, size) }
+    unsafe fn tell(s: &str, text: *mut c_char, size: usize) {
         if size == 0 { return; }
-        let s = stage::<C>(p).chip();
         let n = s.len().min(size - 1);
         std::ptr::copy_nonoverlapping(s.as_ptr(), text as *mut u8, n);
         *text.add(n) = 0;
@@ -330,7 +337,7 @@ macro_rules! export_scene {
             static API: Api = Api {
                 abi: ABI, open: c::open::<$core>, cover: c::cover::<$core>, load: c::load::<$core>, attach: c::attach::<$core>,
                 detach: c::detach::<$core>, frame: c::frame::<$core>, picture: c::picture::<$core>, close: c::close::<$core>,
-                watch: c::watch::<$core>, cost: c::cost::<$core>, wait: c::wait::<$core>, chip: c::chip::<$core>,
+                watch: c::watch::<$core>, cost: c::cost::<$core>, wait: c::wait::<$core>, chip: c::chip::<$core>, why: c::why,
             };
             &API
         }

@@ -1,7 +1,7 @@
 # Above the archipelago: progress
 
 ## Needs a person
-- **Speed of the wallpaper on a phone.** The web versions are timed (below). The wallpaper draws through Vulkan without a browser between, and that is not timed yet: the shared app's benchmark does it.
+- **The wallpaper on a warm phone.** The app now draws less when frames come late (below). Whether the steps can be seen, and how well they keep up, only shows on a phone in use.
 
 ## Done
 - The scene, its engine, the web version and the speed test are in this folder. Build output is not. The first Android app was taken out once the shared one did everything it did; it is in the history up to f6d32de.
@@ -13,6 +13,7 @@
   - one weather lookup less per step through a cloud
   - lamps drawn with four corners instead of six
   - the brush filter keeps its samples in a few variables instead of arrays
+- `Scene::share`, 1 by default: how sharp the picture is drawn. The surface keeps its size. The wallpaper uses it on a slow or hot phone: when frames come late for two seconds it first draws the clouds every other frame, then 85% and 72% of the sharpness along an edge, and tries more again after a while. The benchmark always measures the full picture.
 - `Scene::thrift`, off by default: draws the clouds, the dearest part, every other frame. A little softer while things move.
 
 ## Speed on the phone (Adreno 830, medium, 735x1498)
