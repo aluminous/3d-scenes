@@ -624,10 +624,10 @@ impl Screen {
     }
 
     /// The pass that solid things are drawn in: color, shape, glow, motion, and depth where it is not there yet.
-    pub fn solids<'e>(&self, gpu: &Gpu, encoder: &'e mut CommandEncoder) -> RenderPass<'e> {
+    pub fn solids<'e>(&self, gpu: &Gpu, encoder: &'e mut CommandEncoder, count: Option<&QuerySet>) -> RenderPass<'e> {
         let s = &self.chain.sized;
         let colors = [&s.color, &s.shape, &s.glow, &s.motion].map(|view| paint(view, false));
-        gpu.draw(encoder, "solids", &colors, depths_so_far(&s.depth))
+        gpu.draw_and_count(encoder, "solids", &colors, depths_so_far(&s.depth), count)
     }
 
     /// The colors of the sky, the panorama, and the light it gives.

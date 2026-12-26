@@ -7,7 +7,7 @@
 //! Shaders: hidden.wgsl, hidden_tiles.wgsl, hidden_pieces.wgsl.
 
 use super::gpu::{Gpu, Holds, wgsl};
-use super::proof::Proof;
+use super::proof::{COUNTS, Proof};
 use super::screen::Context;
 use super::solid::PAINTERS;
 use std::ops::Range;
@@ -29,7 +29,7 @@ const CALL: u64 = 20;
 /// The least and the greatest corner of a box.
 pub type Bounds = [[f32; 3]; 2];
 
-/// The box around a piece, `Piece` in the shader.
+/// The box around a piece, two vec4u in the shader.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Piece {
@@ -51,7 +51,7 @@ pub struct Part {
     pub faces: u32,
 }
 
-/// Ways to draw from the lists. An Adreno 830 draws nothing the first way, so the next one is tried until one works.
+/// Ways to draw from the lists, tried one after the other until one works.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Way {
     /// Right from where the shader wrote them.
@@ -112,8 +112,8 @@ pub struct Hidden {
     tried: String,
     /// The corners and the calls, for the ways that copy them.
     copies: Option<[Buffer; 2]>,
-    /// Whether anything gets drawn at all.
-    watch: QuerySet,
+    /// Counts of what is drawn, see proof.rs.
+    counts: QuerySet,
 }
 
 /// What has to be tied together again when the picture gets another size or the lists get longer.
@@ -160,10 +160,10 @@ impl Hidden {
             trust: Trust::NotYet,
             tried: String::new(),
             copies: None,
-            watch: gpu.device.create_query_set(&QuerySetDescriptor {
-                label: Some("anything drawn"),
+            counts: gpu.device.create_query_set(&QuerySetDescriptor {
+                label: Some("pixels drawn"),
                 ty: QueryType::Occlusion,
-                count: 1,
+                count: COUNTS as u32,
             }),
         }
     }
@@ -229,7 +229,7 @@ impl Hidden {
         if !works || !self.tried.is_empty() || !what.is_empty() {
             let word = if works { "works" } else { "fails" };
             self.tried +=
-                &format!("{}{:?} {word}: {what:.160}", if self.tried.is_empty() { "" } else { "; " }, self.way);
+                &format!("{}{:?} {word}: {what:.200}", if self.tried.is_empty() { "" } else { "; " }, self.way);
         }
         if works {
             self.trust = Trust::Yes;
@@ -314,18 +314,34 @@ impl Hidden {
         matches!(self.trust, Trust::NotYet) && self.groups.is_some()
     }
 
-    /// Counts what is drawn first, in a frame that is looked at.
-    pub fn watch(&self) -> &QuerySet {
-        &self.watch
+    /// Tries the present way in this frame, in which nothing may still be appearing. What follows takes notes of each step.
+    pub fn look(&mut self, gpu: &Gpu) {
+        if let Some(groups) = &self.groups {
+            let ranges = self.way == Way::Ranges;
+            self.trust = Trust::Asked(Proof::new(gpu, &self.listed, self.places, groups.farthest.size(), ranges));
+        }
     }
 
-    /// Has a look at what the lists of this frame are and what came of them. For a frame in which nothing is still appearing.
-    pub fn prove(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder) {
-        if let Some(groups) = &self.groups {
-            let from = [&self.calls, &self.corners, &groups.farthest];
-            let ranges = self.way == Way::Ranges;
-            self.trust = Trust::Asked(Proof::new(gpu, encoder, &self.listed, self.places, from, &self.watch, ranges));
+    pub fn note_known(&self, encoder: &mut CommandEncoder) {
+        if let Trust::Asked(proof) = &self.trust {
+            proof.note_known(encoder, &self.calls);
         }
+    }
+
+    pub fn note_seen(&self, encoder: &mut CommandEncoder) {
+        if let (Trust::Asked(proof), Some(groups)) = (&self.trust, &self.groups) {
+            proof.note_seen(encoder, &self.calls, &self.corners, &groups.farthest);
+        }
+    }
+
+    pub fn note_counts(&self, encoder: &mut CommandEncoder) {
+        if let Trust::Asked(proof) = &self.trust {
+            proof.note_counts(encoder, &self.counts);
+        }
+    }
+
+    pub fn counts(&self) -> &QuerySet {
+        &self.counts
     }
 
     /// What came of the ways that were tried, once it is settled, if there is anything odd about it.
@@ -333,9 +349,9 @@ impl Hidden {
         (matches!(self.trust, Trust::Yes) && !self.tried.is_empty()).then_some(&self.tried)
     }
 
-    /// Whether to draw from the lists. As long as they are being tried out, only the depth is, which nobody sees.
-    pub fn is_of_use(&self, first: bool) -> bool {
-        self.way != Way::Everything && (first || matches!(self.trust, Trust::Yes))
+    /// Whether to draw from the lists: not as long as they are being tried out.
+    pub fn is_of_use(&self) -> bool {
+        self.way != Way::Everything && matches!(self.trust, Trust::Yes)
     }
 
     /// Gets ready to draw what is on the lists. `quads`: corners for any number of faces, one after the other.

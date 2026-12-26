@@ -2,13 +2,6 @@
 // with a list of their corners. Pieces stay in order: where two faces lie in the same place, it is always the same one that
 // shows.
 
-/// A box around some of the faces of a stretch, and whether they were seen in the frame before.
-struct Piece {
-    low: vec3f,
-    seen: u32,
-    high: vec3f,
-}
-
 /// All faces of a stretch that the same shader paints, `Part` in render/hidden.rs.
 struct Part {
     offset: vec3f,          // from the camera to the stretch
@@ -34,7 +27,9 @@ const SHARERS = 64u;
 
 @group(1) @binding(30) var<storage, read> farthest: array<f32>;
 @group(1) @binding(31) var<uniform> parts: array<Part, 256>;
-@group(1) @binding(32) var<storage, read_write> pieces: array<Piece>;
+/// Two for each piece: the least corner of the box around its faces and whether it was seen in the frame before, then the greatest
+/// corner. Read and written whole, as a struct with a number behind a vector may be what a driver got wrong.
+@group(1) @binding(32) var<storage, read_write> pieces: array<vec4u>;
 @group(1) @binding(33) var<storage, read_write> corners: array<u32>;
 @group(1) @binding(34) var<storage, read_write> calls: array<Call>;
 
@@ -131,8 +126,11 @@ fn write(number: u32, me: u32) {
 fn list_known(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_index) me: u32) {
     let s = parts[part.x];
     for (var i = me; i < s.pieces; i += SHARERS) {
-        let piece = pieces[s.first_piece + i];
-        wanted[i] = u32(piece.seen != 0u && in_view(piece.low + s.offset, piece.high + s.offset, false));
+        let at = (s.first_piece + i) * 2u;
+        let low = pieces[at];
+        let high = bitcast<vec3f>(pieces[at + 1u].xyz);
+        let visible = in_view(bitcast<vec3f>(low.xyz) + s.offset, high + s.offset, false);
+        wanted[i] = min(low.w, 1u) * u32(visible);
     }
     workgroupBarrier();
     write(part.x, me);
@@ -143,10 +141,12 @@ fn list_known(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_inde
 fn list_seen(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_index) me: u32) {
     let s = parts[part.x];
     for (var i = me; i < s.pieces; i += SHARERS) {
-        let piece = pieces[s.first_piece + i];
-        let seen = u32(in_view(piece.low + s.offset, piece.high + s.offset, true));
+        let at = (s.first_piece + i) * 2u;
+        let low = pieces[at];
+        let high = bitcast<vec3f>(pieces[at + 1u].xyz);
+        let seen = u32(in_view(bitcast<vec3f>(low.xyz) + s.offset, high + s.offset, true));
         wanted[i] = seen;
-        pieces[s.first_piece + i].seen = seen;
+        pieces[at] = vec4u(low.xyz, seen);
     }
     workgroupBarrier();
     write(part.x, me);

@@ -538,15 +538,24 @@ impl Renderer {
         self.grass.list(&f, &mut encoder);
         // the way to draw from the lists is tried out in a frame in which nothing is still appearing
         let look = self.hidden.is_new() && plan.stretches.iter().all(|&i| self.stretches[i as usize].shown >= 1.);
+        if look {
+            self.hidden.look(&self.gpu);
+        }
         self.hidden.list_known(&f, &mut encoder);
+        if look {
+            self.hidden.note_known(&mut encoder);
+        }
         self.hidden.hand_over(&self.gpu, &mut encoder);
         self.draw_first(&mut encoder, &plan, look);
         self.hidden.list_seen(&f, &mut encoder);
         if look {
-            self.hidden.prove(&self.gpu, &mut encoder);
+            self.hidden.note_seen(&mut encoder);
         }
         self.hidden.hand_over(&self.gpu, &mut encoder);
-        self.draw_solids(&mut encoder, shot, &plan);
+        self.draw_solids(&mut encoder, shot, &plan, look);
+        if look {
+            self.hidden.note_counts(&mut encoder);
+        }
         if number.is_multiple_of(3) || self.restart || shot.climate.lightning.flash > 0.02 {
             self.screen.sky(&f, &mut encoder);
         }
@@ -808,29 +817,40 @@ impl Renderer {
     }
 
     /// The depth of what was seen before. Stretches that are still appearing have holes, so they cannot hide anything.
-    /// `look`: counts what is drawn.
+    /// `look`: draws from the lists and directly, and counts both.
     fn draw_first(&self, encoder: &mut CommandEncoder, plan: &Plan, look: bool) {
-        let pass = &mut self.screen.first(&self.gpu, encoder, look.then_some(self.hidden.watch()));
+        let pass = &mut self.screen.first(&self.gpu, encoder, look.then_some(self.hidden.counts()));
         self.bind(pass, 0);
         pass.set_pipeline(&self.solids.city_first);
         if look {
-            pass.begin_occlusion_query(0);
-        }
-        self.draw_listed(pass, plan, [true, true], 0..PAINTERS);
-        if look {
-            pass.end_occlusion_query();
+            for (count, listed) in [(0, true), (1, false)] {
+                pass.begin_occlusion_query(count);
+                self.draw_listed(pass, plan, true, listed, 0..PAINTERS);
+                pass.end_occlusion_query();
+            }
+        } else {
+            self.draw_listed(pass, plan, true, self.hidden.is_of_use(), 0..PAINTERS);
         }
     }
 
-    fn draw_solids(&self, encoder: &mut CommandEncoder, shot: &Shot, plan: &Plan) {
-        let pass = &mut self.screen.solids(&self.gpu, encoder);
+    /// `look`: draws the city from the lists and counts that, and then once more as usual.
+    fn draw_solids(&self, encoder: &mut CommandEncoder, shot: &Shot, plan: &Plan, look: bool) {
+        let pass = &mut self.screen.solids(&self.gpu, encoder, look.then_some(self.hidden.counts()));
         self.bind(pass, 0);
         // before the ground, which is not painted where grass hides it
         self.grass.draw(pass);
+        if look {
+            pass.begin_occlusion_query(2);
+            for (who, pipeline) in self.solids.city.iter().enumerate() {
+                pass.set_pipeline(pipeline);
+                self.draw_listed(pass, plan, true, true, who..who + 1);
+            }
+            pass.end_occlusion_query();
+        }
         for (whole, pipelines) in [(true, &self.solids.city), (false, &self.solids.appearing)] {
             for (who, pipeline) in pipelines.iter().enumerate() {
                 pass.set_pipeline(pipeline);
-                self.draw_listed(pass, plan, [whole, false], who..who + 1);
+                self.draw_listed(pass, plan, whole, self.hidden.is_of_use(), who..who + 1);
             }
         }
 
@@ -859,9 +879,8 @@ impl Renderer {
     }
 
     /// Draws what is on the lists of what can be seen: stretches that are all there, or those that are still appearing.
-    /// `first`: only their depth, before anything else.
-    fn draw_listed(&self, pass: &mut RenderPass, plan: &Plan, [whole, first]: [bool; 2], painters: Range<usize>) {
-        let listed = self.hidden.is_of_use(first);
+    /// `listed`: from the lists, otherwise directly.
+    fn draw_listed(&self, pass: &mut RenderPass, plan: &Plan, whole: bool, listed: bool, painters: Range<usize>) {
         if listed {
             self.hidden.begin(pass, &self.quads);
         } else {
