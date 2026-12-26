@@ -174,7 +174,7 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
   let old = sat(v.face.w*1.1 + 0.25*tone + 0.9*patch_.x + 1.1*run*wall - 0.5*hollow - 0.75*fresh)*(1. - 0.55*rubbed);
   let band = layer.z;
   let raw = mix(vec3f(0.185, 0.105, 0.062), vec3f(0.27, 0.165, 0.098), sat(0.5 + band + 0.35*tone + 0.8*patch_.y));
-  let skin = mix(vec3f(0.050, 0.036, 0.031), vec3f(0.078, 0.052, 0.040), sat(0.5 + tone + 0.5*band));
+  let skin = mix(vec3f(0.060, 0.043, 0.036), vec3f(0.094, 0.063, 0.048), sat(0.5 + tone + 0.5*band));
   var color = mix(raw, skin, smoothstep(0.15, 0.75, old));
   color *= 0.86 + 0.28*grain;
   color *= 1. - 0.45*crack;
@@ -196,17 +196,17 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
   var c = color/PI*l.sun.rgb*m*sun;
   // the skin shines a little
   let hv = normalize(lamp - 0.999*d);
-  let a2 = 0.16;
+  let a2 = 0.30;
   let nh = max(dot(n, hv), 0.);
   let q = nh*nh*(a2 - 1.) + 1.;
   let fres = 0.04 + 0.96*pow(1. - sat(dot(hv, lamp)), 5.);
-  c += l.sun.rgb*sun*fres*a2/(PI*q*q)*0.25*sat(m*3.)*(1. - sandy)*(0.35 + 0.65*old);
+  c += l.sun.rgb*sun*fres*a2/(PI*q*q)*0.25*sat(m*3.)*(1. - sandy)*(0.15 + 0.35*old);
   c += color/PI*l.glow.rgb*sat(facing*0.8 + 0.2)*sun;
   let dome = max(l.sky[0].rgb + 0.667*(l.sky[1].rgb*n.x + l.sky[2].rgb*n.y + l.sky[3].rgb*n.z), vec3f(0.));
   let sheet = f.sand.rgb/PI*(l.sun.rgb*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
   // light comes back from the sand, and from the rock around, which gives little
   let low = 1./(1. + max(v.light.z, 0.)*0.08);
-  let bounce = sheet*(0.5 - 0.5*n.z)*(0.35 + 0.65*open)*low*0.9 + sheet*0.10*(1. - open);
+  let bounce = sheet*(0.5 - 0.5*n.z)*(0.40 + 0.60*open)*low + sheet*0.14*(1. - open);
   c += color*(dome*open + bounce);
   c += dome*open*0.04*pow(1. - v_n, 4.)*2.*(1. - sandy);
 

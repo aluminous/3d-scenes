@@ -56,7 +56,7 @@ const ANY: Place = Place {
     slides: None,
 };
 
-pub static PLACES: [Place; 8] = [
+pub static PLACES: [Place; 9] = [
     Place {
         name: "The great dune",
         land: Which::Star,
@@ -152,6 +152,19 @@ pub static PLACES: [Place; 8] = [
         noon: 120.,
         page: [0.01, 2.],
         hour: 16.8,
+        ..ANY
+    },
+    Place {
+        name: "Fallen rocks",
+        land: Which::Pan,
+        at: [556., 1588.],
+        up: 1.5,
+        to: 66.,
+        pitch: 4.,
+        view: 56.,
+        noon: 20.,
+        page: [2., 6.],
+        hour: 16.3,
         ..ANY
     },
 ];

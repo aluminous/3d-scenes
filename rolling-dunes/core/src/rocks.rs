@@ -958,14 +958,18 @@ fn stones(
         let Some(i) = tops.on(q) else { continue };
         let on_rock = away[i] == 0.;
         // on ledges only small ones stay
-        let ledge = || {
-            let w = tops.n[0];
-            [i - 1, i + 1, i - w, i + w].iter().all(|k| (tops.v[*k] - tops.v[i]).abs() < 0.4)
-        };
-        if on_rock && (size > 0.5 || i < w || i + w >= tops.v.len() || !ledge()) {
-            continue;
+        let mut lowest = tops.v[i];
+        if on_rock {
+            if size > 0.5 || i <= w || i + w + 1 >= tops.v.len() {
+                continue;
+            }
+            let all = [i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1].map(|k| tops.v[k]);
+            lowest = all.into_iter().fold(lowest, f32::min);
+            if tops.v[i] - lowest > 0.35 {
+                continue;
+            }
         }
-        let z = if on_rock { tops.v[i] - 0.12 } else { ground(q[0], q[1]) };
+        let z = if on_rock { lowest - 0.12 } else { ground(q[0], q[1]) };
         stone(heap, [q[0], q[1], z], size, on_rock, dice);
     }
 }

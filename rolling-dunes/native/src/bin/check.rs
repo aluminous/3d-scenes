@@ -54,7 +54,7 @@ fn days(device: &Device, queue: &Queue, w: &mut Wallpaper, plain: Input) {
     let t = picture(device, size);
     let view = t.create_view(&Default::default());
     let mut darkest = (f32::MAX, 0, 0.);
-    for place in 0..8 {
+    for place in 0..PLACES.len() {
         let evening = (0..20).map(|i| 17.8 + i as f32 * 0.03);
         let day = (0..24).map(|i| 17. + i as f32 * 1.03);
         let jumps = [23.95, 12., 0., 6.1, 17.9, 23.9, 18.2, 3.].into_iter().flat_map(|h| [h; 2]);
