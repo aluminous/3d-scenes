@@ -53,8 +53,8 @@ pub fn painter(material: u8) -> usize {
 pub struct Solids {
     /// One for each painter, for stretches that are all there.
     pub city: [RenderPipeline; PAINTERS],
-    /// Stretches that are still appearing, whatever they are made of.
-    pub appearing: RenderPipeline,
+    /// The same for stretches that are still appearing.
+    pub appearing: [RenderPipeline; PAINTERS],
     /// Its depth only, so that the heavy shader of the city runs about once per pixel later.
     pub city_first: RenderPipeline,
     /// Everything but their leaves.
@@ -118,7 +118,8 @@ impl Solids {
         };
         Self {
             city: ["paint_concrete", "paint_window", "paint_ground", "paint_fitting"].map(paint_city),
-            appearing: paint_city("city_paint"),
+            appearing: ["appearing_concrete", "appearing_window", "appearing_ground", "appearing_fitting"]
+                .map(paint_city),
             city_first: draw(Look {
                 buffers: stretch,
                 cull: Some(Face::Back),

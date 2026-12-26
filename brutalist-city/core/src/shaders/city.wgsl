@@ -250,23 +250,52 @@ fn paint_fitting(corner: Corner) -> Paint {
     return painted(corner, corner.kinds.x, p, fitting(corner.kinds.x, p));
 }
 
-/// Any material, on a stretch that is still appearing. The others leave out no pixel, so that a card can skip those that are
-/// hidden.
-@fragment
-fn city_paint(corner: Corner) -> Paint {
-    let material = corner.kinds.x;
-    let p = place_at(corner);
+// The same for stretches that are still appearing. Those above leave out no pixel, so that a card can skip what is hidden. One
+// shader for all materials would do here, as speed does not matter for a second or two, but it grew to more than twice the size
+// of any other, and the first real phone did not get past making the shaders.
+
+/// Whether this pixel is still left out.
+fn not_yet(corner: Corner) -> bool {
     let fade = corner.about.z;
-    if fade < 1.0 && dither(corner.clip.xy, wrap(frame.number, 8.0)) >= fade {
+    return fade < 1.0 && dither(corner.clip.xy, wrap(frame.number, 8.0)) >= fade;
+}
+
+@fragment
+fn appearing_concrete(corner: Corner) -> Paint {
+    let p = place_at(corner);
+    if not_yet(corner) {
         discard;
         return Paint();
     }
-    var s: Surface;
-    switch material {
-        case M_CAST, M_BOARD, M_BOARDH, M_RIB, M_SOFFIT: { s = concrete(material, p); }
-        case M_GLASS: { s = window(p); }
-        case M_ASPHALT, M_WATER, M_SOIL, M_PEBBLE, M_PAVE, M_LAWN: { s = ground(material, p); }
-        default: { s = fitting(material, p); }
+    return painted(corner, corner.kinds.x, p, concrete(corner.kinds.x, p));
+}
+
+@fragment
+fn appearing_window(corner: Corner) -> Paint {
+    let p = place_at(corner);
+    if not_yet(corner) {
+        discard;
+        return Paint();
     }
-    return painted(corner, material, p, s);
+    return painted(corner, M_GLASS, p, window(p));
+}
+
+@fragment
+fn appearing_ground(corner: Corner) -> Paint {
+    let p = place_at(corner);
+    if not_yet(corner) {
+        discard;
+        return Paint();
+    }
+    return painted(corner, corner.kinds.x, p, ground(corner.kinds.x, p));
+}
+
+@fragment
+fn appearing_fitting(corner: Corner) -> Paint {
+    let p = place_at(corner);
+    if not_yet(corner) {
+        discard;
+        return Paint();
+    }
+    return painted(corner, corner.kinds.x, p, fitting(corner.kinds.x, p));
 }

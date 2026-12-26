@@ -807,12 +807,12 @@ impl Renderer {
         self.bind(pass, 0);
         // before the ground, which is not painted where grass hides it
         self.grass.draw(pass);
-        for (who, pipeline) in self.solids.city.iter().enumerate() {
-            pass.set_pipeline(pipeline);
-            self.draw_listed(pass, plan, true, who..who + 1);
+        for (whole, pipelines) in [(true, &self.solids.city), (false, &self.solids.appearing)] {
+            for (who, pipeline) in pipelines.iter().enumerate() {
+                pass.set_pipeline(pipeline);
+                self.draw_listed(pass, plan, whole, who..who + 1);
+            }
         }
-        pass.set_pipeline(&self.solids.appearing);
-        self.draw_listed(pass, plan, false, 0..PAINTERS);
 
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_pipeline(&self.solids.things);

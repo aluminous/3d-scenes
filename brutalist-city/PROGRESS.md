@@ -48,7 +48,7 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 | high | 1080 x 2400 | 1.2 million | 407 ms | 297 MB |
 
 - When frames come late, it draws 28 % fewer pixels, up to three times over, and tries more again after a while. That takes a third off the time of a frame and cannot be seen happening, as earlier frames go on being used.
-- It is ready after 3 seconds, nearly all of it for compiling shaders and baking textures. The app could save wgpu's pipeline cache and hand it back at the next start. That needs a line more in the interface.
+- It is ready after 3 seconds, nearly all of it for compiling shaders and baking textures. The app keeps the compiled shaders for the next start, where the phone's driver takes part.
 - The processor needs about 1 ms for a frame, and up to 3 ms more when a stretch of the city is built, where the original takes up to 22.
 - 9,000 frames at a stretch, through all hours and weathers and with changes of size and quality, ran without a failure and without growing: the scene itself keeps 13.5 MB.
 - `MemoryHints::MemoryUsage` is right for a wallpaper. With the default, wgpu holds on to 480 MB once the highest quality has been used.
@@ -73,9 +73,9 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 
 ## Next
 
+- See whether it starts on an Adreno 830 (Android 17) now. There the device was lost while the scene was being made, though the seven other scenes ran. The likely cause is `city_paint`, one shader for every material, 285 KB of SPIR-V where no shader of the others has more than 115: it is now four, like those for finished stretches, of at most 129 KB, with the same picture (eight views with all stretches half faded in differ by no more than 3 of 255 anywhere). If it was something else, the app now names the shader and quotes the driver.
 - Try it on a real phone and a real graphics card, and in Firefox and Safari. So far it has only run on software drivers. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
 - People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs` and `js/gait.js`).
-- The app could keep wgpu's pipeline cache from one start to the next, see "Speed".
 
 ## Tried and left out
 
