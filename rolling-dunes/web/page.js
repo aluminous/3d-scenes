@@ -39,7 +39,7 @@ function resize() {
 /** What the visitor asked for, and what is shown, which follows a little behind. Look: degrees to the right and up. */
 const want = {hour: 17, wind: .5, dust: .25, photo: 1, right: 0, up: 0};
 const is = {...want};
-let place = 0, passes = false;
+let place = 1, passes = false;
 
 function follow(dt) {
   if (passes) {
@@ -277,7 +277,7 @@ async function start() {
   }
   await breath();
   resize();
-  place = limit(wanted.place ?? 0, 0, Dunes.places().length - 1);
+  place = limit(wanted.place ?? 1, 0, Dunes.places().length - 1);
   want.hour = is.hour = wanted.hour ?? Dunes.hours()[place];
   dunes = await Dunes.open(canvas, wanted.fine ?? .5, place);
   wire();

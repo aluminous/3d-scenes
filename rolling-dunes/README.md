@@ -12,7 +12,8 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 
 - `web/build.sh OUT` makes the web page: static files, to be served over http.
 - `cargo run --release -p native -- OUT dusk:place=1,hour=18.2` writes `OUT/dusk.png`. `native/src/main.rs` lists all keys; `frames=10` also measures how long each pass takes. With `at=`, `to=`, `pitch=` and others you can look from anywhere, to find new places.
-- `cargo run --release -p grow -- erg OUT` grows the sand sea again and writes it into `core/data/`; also `pan`, `ripples` and `light`. The sand sea takes about five minutes on four processor cores. Steps that are done are kept in `OUT` and not done again, so empty it after a change to the simulation. It also draws the land from above there.
+- `cargo run --release -p grow -- erg OUT` grows the sand sea again and writes it into `core/data/`; also `pan`, `ripples` and `light`. The sand sea takes about nine minutes on four processor cores. Steps that are done are kept in `OUT` and not done again, so empty it after a change to the simulation. It also draws the land from above there.
+- `cargo run --release -p native --bin check` makes the calls of the wallpaper app with odd sizes, hours and settings.
 - `cargo test -p rolling-dunes` checks the shaders, the light, the marks in the sand, that no sand lies steeper than it can, and the wallpaper's list of places.
 
 ## What is where
