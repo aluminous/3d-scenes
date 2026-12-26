@@ -75,11 +75,13 @@ fn shift(own: u32, k: u32) -> vec3f { return 64.*dice(vec3i(bitcast<vec2i>(vec2u
 const LARGE = 0.55; // of a block, or of five meters
 const DEEP = 0.25;  // of the size of a chip
 // How much is gone from a block here: the first two sizes of chips
-fn gone(p: vec3f, up: vec3f, size: f32, own: u32) -> f32 {
+// `px`: nobody sees what is smaller
+fn gone(p: vec3f, up: vec3f, size: f32, own: u32, px: f32) -> f32 {
   let s = LARGE*min(size, 5.);
-  let a = chip(laid(p, up, s) + shift(own, 1u), 1u, true);
-  let b = chip(laid(p, up, s*0.36) + shift(own, 2u), 2u, true);
-  return DEEP*s*(a.deep - 0.35 + 0.36*(b.deep - 0.35));
+  if DEEP*s < px { return 0.; }
+  var sum = chip(laid(p, up, s) + shift(own, 1u), 1u, true).deep - 0.35;
+  if 0.36*DEEP*s > px { sum += 0.36*(chip(laid(p, up, s*0.36) + shift(own, 2u), 2u, true).deep - 0.35); }
+  return DEEP*s*sum;
 }
 
 @vertex fn vs(@location(0) part: vec2f,
@@ -90,7 +92,7 @@ fn gone(p: vec3f, up: vec3f, size: f32, own: u32) -> f32 {
   let up = normalize(up_.xyz);
   let size = up_.w*10.;
   let p0 = a*w.x + b*w.y + c*w.z;
-  let p = p0 - 1.75*soft.xyz*gone(p0, up, size, own);
+  let p = p0 - 1.75*soft.xyz*gone(p0, up, size, own, 0.7*f.eye.w*length(p0 - f.eye.xyz));
   let way = p - f.eye.xyz;
   let high = p.z - height(p.xy);
   let s = spot(p.xy, vec2f(0.), vec2f(0.));
@@ -108,7 +110,7 @@ fn gone(p: vec3f, up: vec3f, size: f32, own: u32) -> f32 {
   let soft = a_soft*w.x + b_soft*w.y + c_soft*w.z;
   let size = up_.w*10.;
   let p0 = a*w.x + b*w.y + c*w.z;
-  let p = p0 - 1.75*soft.xyz*gone(p0, normalize(up_.xyz), size, own);
+  let p = p0 - 1.75*soft.xyz*gone(p0, normalize(up_.xyz), size, own, 0.05);
   let to = (p - d.middle.xyz)*d.middle.w;
   return vec4f(dot(to, d.right.xyz), dot(to, d.up.xyz), 0.5 + 0.5*dot(to, d.to.xyz), 1.);
 }

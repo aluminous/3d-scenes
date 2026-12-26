@@ -196,15 +196,10 @@ impl Raster {
         };
         [k(from[0], 0), k(to[0], 0), k(from[1], 1), k(to[1], 1)]
     }
-    fn range(&self, from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
+    /// Is there any such number in a box?
+    fn any(&self, from: [f32; 2], to: [f32; 2], is: impl Fn(f32) -> bool) -> bool {
         let [a, b, c, d] = self.cells(from, to);
-        let mut r = [f32::MAX, f32::MIN];
-        for row in c..=d {
-            for v in &self.v[row * self.n[0] + a..=row * self.n[0] + b] {
-                r = [r[0].min(*v), r[1].max(*v)];
-            }
-        }
-        r
+        (c..=d).any(|row| self.v[row * self.n[0] + a..=row * self.n[0] + b].iter().any(|v| is(*v)))
     }
     /// The highest number up to so many cells away.
     fn highest(&self, r: usize) -> Self {
@@ -322,24 +317,27 @@ impl Hull {
     }
     /// Its faces: the number of the plane, and the corners, which go round to the left as seen from outside.
     fn faces(&self, middle: V3, size: f32) -> Vec<(usize, Vec<V3>)> {
-        let mut all = vec![];
+        let mut all = Vec::with_capacity(self.planes.len());
+        let (mut face, mut left): (Vec<V3>, Vec<V3>) = (vec![], vec![]);
         for (i, (n, d)) in self.planes.iter().enumerate() {
             let side = unit(if n[2].abs() < 0.8 { cross([0., 0., 1.], *n) } else { cross([1., 0., 0.], *n) });
             let other = cross(*n, side);
             let off = d - dot(middle, *n);
             let from = [0, 1, 2].map(|k| middle[k] + n[k] * off);
-            let mut face: Vec<V3> = [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]]
-                .into_iter()
-                .map(|[a, b]: [f32; 2]| [0, 1, 2].map(|k| from[k] + (side[k] * a + other[k] * b) * size * 4.))
-                .collect();
+            face.clear();
+            face.extend([[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]].map(|[a, b]: [f32; 2]| {
+                [0, 1, 2].map(|k| from[k] + (side[k] * a + other[k] * b) * size * 4.)
+            }));
             for (j, (m, e)) in self.planes.iter().enumerate() {
                 if i == j {
                     continue;
                 }
-                let mut left = vec![];
+                left.clear();
+                let mut t = face.first().map_or(0., |p| dot(*p, *m) - e);
                 for (k, a) in face.iter().enumerate() {
                     let b = face[(k + 1) % face.len()];
-                    let (s, t) = (dot(*a, *m) - e, dot(b, *m) - e);
+                    let s = t;
+                    t = dot(b, *m) - e;
                     if s <= 0. {
                         left.push(*a);
                     }
@@ -348,17 +346,17 @@ impl Hull {
                         left.push([0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * q));
                     }
                 }
-                face = left;
+                std::mem::swap(&mut face, &mut left);
                 if face.len() < 3 {
                     break;
                 }
             }
             // corners that lie on each other would make triangles without any area
-            let mut tidy: Vec<V3> = vec![];
-            for p in face {
+            let mut tidy: Vec<V3> = Vec::with_capacity(face.len());
+            for p in &face {
                 let apart = |q: &V3| (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f32>() > (size * 2e-3).powi(2);
                 if tidy.last().is_none_or(apart) && tidy.first().is_none_or(apart) {
-                    tidy.push(p);
+                    tidy.push(*p);
                 }
             }
             if tidy.len() > 2 {
@@ -432,7 +430,7 @@ impl Heap {
                 let soft = soft.unwrap_or_else(|| {
                     // each face that meets here goes in by as much as it wants to, or not at all
                     let mut by = [0.; 3];
-                    for _ in 0..12 {
+                    for _ in 0..8 {
                         for ((m, d), loose) in hull.planes.iter().zip(loose) {
                             if (dot(*p, *m) - d).abs() < near {
                                 let off = 0.7 * (loose - dot(by, *m));
@@ -694,11 +692,10 @@ pub fn body(all: &[Outcrop], number: usize, seed: u32, at: [f32; 2], finest: f32
             own.roll();
             own.roll();
             let [from, to] = p.ends();
-            let r = kept_until.range(from, to);
-            if r[1] < mid {
+            if !kept_until.any(from, to, |h| h >= mid) {
                 continue;
             }
-            if inner.range(from, to)[0] > hidden {
+            if !inner.any(from, to, |h| h <= hidden) {
                 continue;
             }
             let wide = joints.map(|w| p.long(w)).map(|l| l[1] - l[0]);
@@ -1014,8 +1011,7 @@ struct Sky<'a> {
 impl Sky<'_> {
     /// From a point on a block that looks this way.
     fn seen(&self, p: V3, soft: [i8; 4]) -> f32 {
-        const WAYS: [[f32; 2]; 8] =
-            [[1., 0.], [0.707, 0.707], [0., 1.], [-0.707, 0.707], [-1., 0.], [-0.707, -0.707], [0., -1.], [0.707, -0.707]];
+        const WAYS: [[f32; 2]; 6] = [[1., 0.], [0.5, 0.866], [-0.5, 0.866], [-1., 0.], [-0.5, -0.866], [0.5, -0.866]];
         let n = [soft[0], soft[1], soft[2]].map(|v| f32::from(v) / 127.);
         // just outside of the block
         let c = self.tops.cell;
@@ -1028,7 +1024,7 @@ impl Sky<'_> {
                 continue;
             }
             let mut steep = 0f32;
-            for far in [0.9, 2., 4., 8., 16.] {
+            for far in [1., 2.4, 6., 15.] {
                 let far = far * c;
                 let h = self.tops.at([p[0] + w[0] * far, p[1] + w[1] * far]);
                 steep = steep.max((h - p[2]) / far);

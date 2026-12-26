@@ -13,16 +13,16 @@ use wgpu::*;
 /// Farther away than this, in meters, nobody sees them for the haze.
 const REACH: f32 = 5000.;
 /// How near a rock has to be for blocks no smaller than this, in meters.
-const FORMS: [(f32, f32); 4] = [(300., 0.), (900., 1.7), (2000., 3.4), (REACH, 6.)];
+const FORMS: [(f32, f32); 4] = [(300., 0.), (800., 1.7), (1700., 3.4), (REACH, 6.)];
 /// So many have shadows of their own, of so many points each way.
 const DARK: usize = 3;
 const POINTS: u32 = 2048;
 /// Points along the side of the picture of the sky that they leave.
 const FREE: usize = 128;
 /// Triangles can be cut into so many along each side.
-const CUTS: [usize; 8] = [1, 2, 3, 4, 6, 8, 12, 16];
+const CUTS: [usize; 7] = [1, 2, 3, 4, 6, 8, 12];
 /// A side of a triangle takes about so many pixels.
-const PIXELS: f32 = 9.;
+const PIXELS: f32 = 18.;
 
 struct Form {
     kind: usize,
