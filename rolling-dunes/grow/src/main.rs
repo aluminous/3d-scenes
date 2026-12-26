@@ -11,6 +11,8 @@ use rolling_dunes::pack::{pack, Grid};
 use sim::{cascade, settle, slide, Around, Land, Sim, Wind};
 use std::time::Instant;
 
+// the land was grown with these rounded turns, and other digits would grow another land
+#[allow(clippy::approx_constant)]
 fn numbers(n: usize, cell: f32, deep: f32, uneven: f32, rough: f32, seed: u32) -> Vec<f32> {
     // smooth noise that joins at the edges: a few waves of random direction
     let waves: Vec<[f32; 4]> = (0..90)
