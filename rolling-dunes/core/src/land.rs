@@ -205,12 +205,17 @@ impl Land {
         let from_wider = |s: &Sweep, row: usize, k: usize| {
             let w = &self.levels[level - 1];
             let (x, y) = if turned { (row, k) } else { (k, row) };
-            let i = |a: usize, k: usize| {
-                ((l.corner[k] + a as f32 * l.cell - w.corner[k]) / w.cell).round() as isize as usize & (N - 1)
-            };
-            let (x, y) = (i(x, 0), i(y, 1));
-            let i = if s.turned { x * N + y } else { y * N + x };
-            (w.heights[y * N + x] + s.over[i], s.far[i])
+            let on = |a: usize, k: usize| (l.corner[k] + a as f32 * l.cell - w.corner[k]) / w.cell;
+            let (u, v) = (on(x, 0), on(y, 1));
+            let mut sum = (0., 0.);
+            for (dx, dy) in [(0., 0.), (1., 0.), (0., 1.), (1., 1.)] {
+                let (x, y) = (u.floor() + dx, v.floor() + dy);
+                let much = (1. - (u - x).abs()) * (1. - (v - y).abs());
+                let (x, y) = (x as isize as usize & (N - 1), y as isize as usize & (N - 1));
+                let i = if s.turned { x * N + y } else { y * N + x };
+                sum = (sum.0 + much * (w.heights[y * N + x] + s.over[i]), sum.1 + much * s.far[i]);
+            }
+            sum
         };
         let mut columns = (usize::MAX, vec![0f32; if turned { SOME * N } else { 0 }]);
         // a land that goes round is gone over again, until that changes nothing any more

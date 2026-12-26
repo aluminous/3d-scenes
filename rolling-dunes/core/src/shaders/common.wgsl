@@ -136,7 +136,7 @@ struct Spot {
   slope: vec2f,
   sand: f32,   // how deep it lies, 0 to 1
   open: f32,   // how much of the sky is to be seen
-  shade: vec2f, // how far above us the light passes; how far off is what keeps it away
+  shade: vec2f, // how far above us all of the light passes; how far off is what keeps it away
   still: vec2f, // the same for the wind. Where it comes to the ground, less than 0: -1 right before an edge behind which it does not
   cell: f32,
 }
@@ -201,10 +201,11 @@ fn height(p: vec2f) -> f32 {
   return sum;
 }
 
-// How much of the lamp is to be seen from `high` above the ground. `wide`: the angle it takes
-fn lit(shade: vec2f, high: f32, cell: f32, wide: f32) -> f32 {
-  let soft = wide*shade.y + 0.35*cell*max(f.lamp.w, 0.12);
-  return 1. - smoothstep(-soft, 0.5*wide*shade.y + 0.01*cell, shade.x - high);
+// How much of the lamp is to be seen from `high` above the ground. The shade is that of its lowest edge (`shadows.rs`): that
+// far up all of it can be seen, and the farther away what hides it, the longer it takes until none can
+const DISC = 0.012;
+fn lit(shade: vec2f, high: f32, cell: f32) -> f32 {
+  return 1. - smoothstep(0., 1.5*DISC*shade.y + 0.36*cell*max(f.lamp.w, 0.12), shade.x - high);
 }
 
 // Ripples: slope along the wind and across it, height from -1 to 1, and what of the first is lost to the size of a pixel.

@@ -376,7 +376,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   color *= 1. + mark.z;
   // the light
   let n = normalize(vec3f(-slope, 1.));
-  let sun = lit(s.shade, 0., s.cell, 0.012)*new_.sun;
+  let sun = lit(s.shade, 0., s.cell)*new_.sun;
   var ripple_shade = 1.;
   let near_ = (1. - smoothstep(0.10, 0.25, wide/f.ripples.x))*min(size, 1.); // no shadow takes more than all
   if near_ > 0.02 && sun > 0. && lamp.z > 0. {
@@ -437,7 +437,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let shine = mean*some;
   c += shine;
   // the glow round the sun, softer
-  let half_lit = 1. - smoothstep(-0.30, 0.30, s.shade.x/max(s.shade.y, 0.5*s.cell));
+  let half_lit = 1. - smoothstep(0., 0.2, s.shade.x/max(s.shade.y, 0.5*s.cell));
   c += color/PI*l.glow.rgb*sat(facing*0.8 + 0.2)*half_lit;
   // the sky, and light from other sand
   let dome = max(l.sky[0].rgb + 0.667*(l.sky[1].rgb*n.x + l.sky[2].rgb*n.y + l.sky[3].rgb*n.z), vec3f(0.));

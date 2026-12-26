@@ -27,7 +27,7 @@ fn shadow(p: vec2f) -> f32 { // how high it reaches above the ground
     if w > 0.001 {
       let at = (p - f.levels[k].xy)*f.levels[k].z;
       let turned = ((u32(f.middle.z) >> u32(k)) & 1u) == 1u;
-      sum += w*textureSampleLevel(shade_t, round_, select(at, at.yx, turned) + 0.5/1024., k, 0.).x;
+      sum += w*dot(textureSampleLevel(shade_t, round_, select(at, at.yx, turned) + 0.5/1024., k, 0.).xy, vec2f(1., -DISC));
       left -= w;
     }
   }

@@ -2,6 +2,16 @@
 
 use crate::land::{Land, Sweep};
 
+/// The lamp is a disc, and so the edge of a shadow is soft. This is how much lower than its middle the light goes that the
+/// first grains lose, for each meter. `common.wgsl` has the same number.
+const DISC: f32 = 0.012;
+
+/// How much that light sinks for each meter.
+fn sinks(lamp: [f32; 3]) -> f32 {
+    let middle = lamp[2].max(0.004) / lamp[0].hypot(lamp[1]).max(1e-4);
+    (middle - DISC).max(middle * 0.3)
+}
+
 #[derive(Default)]
 pub struct Shadows {
     /// Where the lamp stood that they are made for.
@@ -27,10 +37,9 @@ impl Shadows {
             self.lamp = Some(lamp);
         }
         let Some(l) = self.lamp else { return };
-        let drop = l[2].max(0.004) / l[0].hypot(l[1]).max(1e-4);
         loop {
             let (k, wider) = self.rest.take().map_or((0, None), |(k, s)| (k, Some(s)));
-            let found = land.sweep(k, [-l[0], -l[1]], drop, wider.as_ref());
+            let found = land.sweep(k, [-l[0], -l[1]], sinks(l), wider.as_ref());
             done(k, &found);
             if k + 1 == land.levels.len() {
                 return;
@@ -61,6 +70,30 @@ mod tests {
         Land { levels: vec![level(4., 0.), level(1., 1500.), level(0.25, 1800.)], wind: [1., 0.] }
     }
 
+    /// Far from what casts it, a shadow ends little by little: there one sees more and more of the lamp (`lit` in
+    /// `common.wgsl`).
+    #[test]
+    fn long_shadows_end_softly() {
+        let land = land();
+        let mut row = vec![];
+        Shadows::default().step(&land, [-0.98, 0., 0.2], |k, s| {
+            if k == 1 {
+                let i = |x: usize| if s.turned { x * N + 500 } else { 500 * N + x };
+                row = (0..N).map(|x| (s.over[i(x)], s.far[i(x)])).collect();
+            }
+        });
+        let hidden = |(over, far): (f32, f32)| (over / (1.5 * DISC * far + 0.36 * 0.2)).clamp(0., 1.);
+        // the wall is 30 m high and stands at 400: its shadow ends 147 m behind it
+        let hidden: Vec<f32> = row.into_iter().map(hidden).collect();
+        assert!(hidden[390] == 0. && hidden[420] == 1. && hidden[520] == 1. && hidden[600] == 0.);
+        // where the middle of the lamp comes out, a third of the soft edge is still to come
+        assert!((hidden[553] - 0.67).abs() < 0.1, "{}", hidden[553]);
+        let soft = hidden[500..600].iter().filter(|h| (0.05..0.95).contains(*h)).count();
+        assert!((8..20).contains(&soft), "{soft} m");
+        let jump = hidden[500..600].windows(2).map(|w| (w[0] - w[1]).abs()).fold(0., f32::max);
+        assert!(jump < 0.15, "all at once: {jump}");
+    }
+
     /// The lamp creeps, jumps in the middle of the work and comes to rest, as when somebody plays with the clock.
     #[test]
     fn jumps_do_no_harm() {
@@ -84,7 +117,7 @@ mod tests {
             let l = at(turn);
             let mut wider = None;
             for (k, last) in last.iter().enumerate() {
-                let s = land.sweep(k, [-l[0], -l[1]], l[2] / l[0].hypot(l[1]), wider.as_ref());
+                let s = land.sweep(k, [-l[0], -l[1]], sinks(l), wider.as_ref());
                 assert!(last.as_ref() == Some(&s.over), "square {k} is not up to date after {before} small steps");
                 wider = Some(s);
             }

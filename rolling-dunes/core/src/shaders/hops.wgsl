@@ -148,7 +148,7 @@ const SQUARES = 5;
   let a = 3.14159265*(mix(12., 65., g.z)*f.middle.w*select(-1., 1., h.y > 0.5) + 3.*f32(knocked));
   o.spin = vec4f(axis*sin(a), cos(a));
   o.own = own + vec2i(0, i32(knocked)*50);
-  let sun = lit(from_.s.shade, z - from_.z, from_.s.cell, 0.012);
+  let sun = lit(from_.s.shade, z - from_.z, from_.s.cell);
   // what one sees of it from afar
   var body = vec4f(0.);
   var flash = vec3f(0.);
