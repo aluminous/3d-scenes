@@ -73,7 +73,8 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 
 ## Next
 
-- See whether it starts on an Adreno 830 (Android 17) now. There the device was lost while the scene was being made, though the seven other scenes ran. The likely cause is `city_paint`, one shader for every material, 285 KB of SPIR-V where no shader of the others has more than 115: it is now four, like those for finished stretches, of about 130 KB at most, with the same picture (eight views with all stretches half faded in differ by no more than 3 of 255 anywhere). If it was something else, the app now names the shader and quotes the driver.
+- See whether it starts on an Adreno 830 (Android 17) now. Its driver refused the shader `stones` (ERROR_UNKNOWN, compiler E031.47.18.56), which took a value out of a constant vector by the counter of a loop. Of all shaders of the eight scenes only `stones`, `grass` and `road` did that, and none of the ones before `stones` was refused. They now pick the value with `select`; the textures are the same to the bit in four views. Should one be refused that comes later, the app plays the city without what it draws and names it.
+- One shader for every material, 285 KB of SPIR-V, was taken for the cause at first and is now four, of about 130 KB at most, with the same picture. It may not have been needed.
 - Try it on a real phone and a real graphics card, and in Firefox and Safari. So far it has only run on software drivers. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
 - People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs` and `js/gait.js`).
 

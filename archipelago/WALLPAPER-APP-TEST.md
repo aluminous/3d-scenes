@@ -41,6 +41,8 @@ A scratch copy with a pretend driver that refuses the test scene's shader on req
 
 - The archipelago was that phone's wallpaper then and has a shader of the same name. It ended with a crash while loading, as wgpu's leftovers cannot be read, and its note gave only that. The note now starts with the refusal (checked on a computer).
 
+Since then a refused shader only leaves out what it draws, and the page says which one it is. Tried on a computer with the brutalist city without its `stones`, under the validation layer: no complaint.
+
 The app as it is: the brutalist city (its shaders for appearing stretches split) and the archipelago play on their pages, with no complaint in the log.
 
 ## Findings

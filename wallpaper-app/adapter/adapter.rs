@@ -147,7 +147,7 @@ impl<C: Core> Stage<C> {
         self.quality = quality;
         self.core = Some(pollster::block_on(C::new(self.device.clone(), self.queue.clone(), FORMAT, quality, first)));
         let well = !self.lost.load(Ordering::Relaxed);
-        if well { self.keep(); }
+        if well { self.keep(); driver::runs(); }
         well
     }
 

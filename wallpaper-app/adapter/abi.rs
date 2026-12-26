@@ -71,7 +71,7 @@ pub struct Api {
     pub wait: unsafe extern "C" fn(*mut c_void),
     /// The names of the graphics chip and its driver, as text ending in 0 of at most `size` bytes.
     pub chip: unsafe extern "C" fn(*mut c_void, text: *mut c_char, size: usize),
-    /// What has gone wrong since the last `open`, whichever copy of the scene it was, as text like that of `chip`. Empty if nothing has. Needs no open scene.
+    /// What has gone wrong since the last `open`, whichever copy of the scene it was, as text like that of `chip`. Empty if nothing has. After a `load` that went well: what is missing from the picture, as the driver refused its shaders. Needs no open scene.
     pub why: unsafe extern "C" fn(text: *mut c_char, size: usize),
 }
 unsafe impl Sync for Api {}

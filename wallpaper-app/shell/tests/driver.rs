@@ -37,6 +37,9 @@ fn shaders_are_kept_and_refusals_told() {
     std::env::set_var("REFUSE", NAME);
     play(&file, &keep).unwrap();
     std::env::set_var("REFUSE", format!("{NAME}!"));
+    let missing = play(&file, &keep).unwrap_err();
+    assert!(missing.contains("refused the shader") && missing.contains(NAME) && !missing.contains("lost"), "it runs without: {missing}");
+    std::env::set_var("REFUSE", format!("{NAME}!!"));
     let why = play(&file, &keep).unwrap_err();
     println!("{why}");
     assert!(why.contains("refused the shader") && why.contains(NAME) && why.contains("ERROR_UNKNOWN"), "{why}");

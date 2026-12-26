@@ -41,7 +41,8 @@ unsafe extern "C" fn cost(_: *mut c_void, c: *mut Cost) { *c = Cost { cpu: 2.0, 
 /// The pretend graphics chip needs 4 ms for each frame, and 10 more before anyone hears of it.
 unsafe extern "C" fn wait_for_all(_: *mut c_void) { std::thread::sleep(Duration::from_millis(4 * ASKED.swap(0, SeqCst) as u64 + 10)) }
 unsafe extern "C" fn chip(_: *mut c_void, text: *mut c_char, size: usize) { let s = b"Pretend\0"; assert!(size >= s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()) }
-unsafe extern "C" fn why(text: *mut c_char, size: usize) { let s = b"It broke\0"; assert!(size >= s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()) }
+unsafe extern "C" fn why(text: *mut c_char, size: usize) { let s = WHY.lock().unwrap(); assert!(size > s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()); *text.add(s.len()) = 0; }
+static WHY: Mutex<&str> = Mutex::new("");
 static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, detach, frame, picture, close, watch, cost, wait: wait_for_all, chip, why };
 
 fn begin(load_ms: u64) -> (MutexGuard<'static, ()>, Player) {
@@ -222,9 +223,23 @@ fn the_benchmark_leaves_out_the_wait() {
     assert!(b.measure(&case, 0.1).unwrap().load > 0.3);
     assert_eq!(LOADS.load(SeqCst), loads + 1, "made again for another quality");
     ANSWER.store(LOST, SeqCst);
+    *WHY.lock().unwrap() = "It broke";
     assert_eq!(b.measure(&case, 0.1).unwrap_err(), "It broke");
+    *WHY.lock().unwrap() = "";
     drop(b);
     assert_eq!((*BROKEN.lock().unwrap(), OPEN.load(SeqCst), ATTACHED.load(SeqCst)), (None, 0, 0));
+}
+#[test]
+fn what_is_missing_is_told_while_it_plays() {
+    let (_g, p) = begin(0);
+    *WHY.lock().unwrap() = "No clouds";
+    p.show(true);
+    p.window(window(50));
+    wait(150);
+    assert!(p.frames() > 0);
+    assert_eq!(p.problem().as_deref(), Some("No clouds"));
+    *WHY.lock().unwrap() = "";
+    end(p);
 }
 #[test]
 fn a_missing_library_is_reported() {

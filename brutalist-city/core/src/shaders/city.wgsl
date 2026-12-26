@@ -252,7 +252,7 @@ fn paint_fitting(corner: Corner) -> Paint {
 
 // The same for stretches that are still appearing. Those above leave out no pixel, so that a card can skip what is hidden. One
 // shader for all materials would do here, as speed does not matter for a second or two, but it grew to more than twice the size
-// of any other, and the first real phone did not get past making the shaders.
+// of any other, and phones take long over such a shader or refuse it.
 
 /// Whether this pixel is still left out.
 fn not_yet(corner: Corner) -> bool {

@@ -170,6 +170,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
     let (mut failures, mut drawn) = (0u32, 0u32); // drawn: frames since the scene was made
     let pause = |failures: u32| Duration::from_secs(if failures < 2 { 0 } else { 1 << failures.min(6) });
     let (mut last, mut next) = (None::<Instant>, Instant::now()); // last: when the frame before was asked for, none if out of sight since
+    let mut missing = None; // what the scene has to do without
     let (mut watched, mut seen) = (false, None::<Instant>); // whether the scene measures its frames, and when it last drew one, none if out of sight since
     let release = |scene: &Option<Scene>, on: &mut Option<Attached>| {
         if let Some(old) = on.take() {
@@ -213,7 +214,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
                 drop(s);
                 drop(window);
                 x.ready = unsafe { (api.load)(p, look.quality, &first) };
-                if x.ready { scene = Some(x); }
+                if x.ready { scene = Some(x); missing = Some(why(api, "")).filter(|m| !m.is_empty()); }
             }
             s = shared.lock();
             (drawn, watched, seen) = (0, false, None);
@@ -261,7 +262,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
             let gap = seen.replace(now).map_or(0.0, |t| (now - t).as_secs_f32() * 1e3);
             if watch { s.tally.add(&cost, gap); }
             drawn = drawn.saturating_add(1);
-            if drawn == 1 { s.problem = None; }
+            if drawn == 1 { s.problem = missing.clone(); }
             if drawn == 300 { failures = 0; } // it lasts; one that keeps failing is tried ever more rarely
         }
     }

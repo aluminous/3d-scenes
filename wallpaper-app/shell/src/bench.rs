@@ -53,6 +53,8 @@ impl Bench {
                     if p.is_null() { return Err(why(api, "The graphics device did not start.")); }
                     let scene = Scene { api, p, ready: true };
                     if !(api.load)(p, case.quality, &input) { return Err(gone()); }
+                    let missing = why(api, ""); // it runs, but a time without all of it says nothing
+                    if !missing.is_empty() { return Err(missing); }
                     self.scene = Some(scene);
                 }
                 let p = self.scene.as_ref().unwrap().p;

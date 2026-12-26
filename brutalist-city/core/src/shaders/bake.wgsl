@@ -4,6 +4,12 @@
 // Most are painted as a relief first: height in meters, brightness, pores or another mask. to_slope() turns that into what is
 // kept.
 
+/// The one for layer `l`, 0 to 2. A vector of constants with [l] behind it would do, but Qualcomm's compiler refuses such a shader
+/// (E031.47.18.56, on an Adreno 830).
+fn for_layer(l: i32, first: f32, second: f32, third: f32) -> f32 {
+    return select(select(third, second, l == 1), first, l == 0);
+}
+
 /// One of sixteen planks of .14 by 3 m, as it prints into concrete.
 @fragment
 fn plank(in: Sheet) -> @location(0) vec4f {
@@ -111,18 +117,17 @@ fn dirt(in: Sheet) -> @location(0) vec4f {
 @fragment
 fn stones(in: Sheet) -> @location(0) vec4f {
     let t = in.uv + vec2f(rough_hills(in.uv, 30, 3, 1), rough_hills(in.uv, 30, 3, 2)) * 0.018;
-    let cells = vec3i(30, 56, 104);
-    let size = vec3f(1.0, 0.62, 0.36);
     var height = 0.0;
     var shade = 0.3;
     var is_stone = 0.0;
     for (var l = 0; l < 3; l++) {
-        let n = cells[l];
-        let w = scatter(t * f32(n), vec2i(n), 11 + l * 7);
+        let n = for_layer(l, 30.0, 56.0, 104.0);
+        let size = for_layer(l, 1.0, 0.62, 0.36);
+        let w = scatter(t * n, vec2i(i32(n)), 11 + l * 7);
         let r = mix(0.36, 0.62, fract(w.z * 5.1));
         let e = min((w.y - w.x) * 1.5, 1.0 - w.x / r) * step(select(0.12, 0.30, l == 0), w.z);
         let g = saturate(e * 2.2);
-        let h = sqrt(g * (2.0 - g)) * size[l] * 0.021 * (0.7 + 0.5 * fract(w.z * 3.3));
+        let h = sqrt(g * (2.0 - g)) * size * 0.021 * (0.7 + 0.5 * fract(w.z * 3.3));
         if g > 0.0 && h > height {
             height = h;
             shade = fract(w.z * 17.7);
@@ -139,19 +144,18 @@ fn stones(in: Sheet) -> @location(0) vec4f {
 @fragment
 fn road(in: Sheet) -> @location(0) vec4f {
     let t = in.uv + vec2f(rough_hills(in.uv, 40, 2, 1), rough_hills(in.uv, 40, 2, 2)) * 0.010;
-    let cells = vec3i(27, 84, 176);
-    let size = vec3f(1.0, 0.74, 0.46);
     var height = 0.0;
     var shade = 0.0;
     var mask = 0.0;
     for (var l = 0; l < 3; l++) {
-        let n = cells[l];
-        let w = scatter(t * f32(n), vec2i(n), 31 + l * 11);
+        let n = for_layer(l, 27.0, 84.0, 176.0);
+        let size = for_layer(l, 1.0, 0.74, 0.46);
+        let w = scatter(t * n, vec2i(i32(n)), 31 + l * 11);
         let large = l == 0;
         let r = select(mix(0.34, 0.56, fract(w.z * 5.1)), mix(0.15, 0.25, fract(w.z * 7.3)), large);
         let e = min((w.y - w.x) * 1.4, 1.0 - w.x / r) * step(select(0.10, 0.22, large), w.z);
         let g = ease(0.0, 0.36, e);
-        let h = g * size[l] * (0.80 + 0.30 * fract(w.z * 3.3));
+        let h = g * size * (0.80 + 0.30 * fract(w.z * 3.3));
         if g > 0.02 && h > height {
             height = h;
             shade = fract(w.z * 17.7);
@@ -170,11 +174,11 @@ fn grass(in: Sheet) -> @location(0) vec4f {
     var shade = 0.0;
     var dead = 0.0;
     let dry_patch = rough_hills(in.uv, 5, 3, 60);
-    let cells = vec3i(10, 15, 23);
     for (var l = 0; l < 3; l++) {
-        let period = vec2i(cells[l]);
-        let p = in.uv * f32(cells[l]);
-        let cell = 1.5 / f32(cells[l]);
+        let n = for_layer(l, 10.0, 15.0, 23.0);
+        let period = vec2i(i32(n));
+        let p = in.uv * n;
+        let cell = 1.5 / n;
         for (var y = -1; y <= 1; y++) {
             for (var x = -1; x <= 1; x++) {
                 let c = vec2i(floor(p)) + vec2i(x, y);

@@ -147,7 +147,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private final Runnable check = new Runnable() {
         @Override public void run() {
             String p = stage.problem();
-            if (p != null) new Thread(() -> { String all = p + driver(); runOnUiThread(() -> message(scene.name + " can't be shown", all)); }).start();
+            if (p != null) new Thread(() -> { String all = p + driver(); runOnUiThread(() -> message(scene.name + (stage.frames() > 0 ? " is missing something" : " can't be shown"), all)); }).start();
             else if (stage.frames() == 0) view.postDelayed(this, 4000);
         }
     };

@@ -1,6 +1,6 @@
 //! Sits between wgpu and the graphics driver, for what wgpu leaves out:
 //! - Compiled shaders are kept in a file, so that the next start need not compile them again. wgpu can do that too, but every core would have to ask for it.
-//! - A driver that refuses a shader is asked once more, without optimizing it.
+//! - A driver that refuses a shader is asked once more, without optimizing it. If it refuses again, what the shader draws is left out, instead of the whole scene.
 //! - What went wrong is kept in words, down to which shader it was.
 use ash::vk::{self, Handle};
 use std::ffi::{c_char, CStr};
@@ -32,6 +32,9 @@ pub fn note(s: &str) {
 }
 /// Everything noted since the last `begin`.
 pub fn why() -> String { lock(&NOTES).clone() }
+/// The scene runs all the same: only what is missing from it is worth telling.
+pub fn runs() { let mut n = lock(&NOTES); *n = n.lines().filter(|l| l.starts_with(REFUSED)).collect::<Vec<_>>().join("\n"); }
+const REFUSED: &str = "The graphics driver refused the shader";
 pub fn begin() {
     struct Listen;
     impl ::log::Log for Listen {
@@ -82,8 +85,16 @@ unsafe extern "system" fn graphics(device: vk::Device, cache: vk::PipelineCache,
     let Some((real, own)) = driver(device, |d| (d.graphics, d.cache)) else { return vk::Result::ERROR_UNKNOWN };
     let infos = std::slice::from_raw_parts(infos, n as usize);
     let names = || infos.iter().flat_map(|i| std::slice::from_raw_parts(i.p_stages, i.stage_count as usize)).map(|s| CStr::from_ptr(s.p_name).to_string_lossy()).collect::<Vec<_>>().join(" with ");
-    make(names, n, out, |plain| {
-        if !plain { return real(device, if cache.is_null() { own } else { cache }, n, infos.as_ptr(), a, out); }
+    make(names, n, out, |way| {
+        if way == Way::Usual { return real(device, if cache.is_null() { own } else { cache }, n, infos.as_ptr(), a, out); }
+        if way == Way::Nothing {
+            return with_nothing(device, vk::ShaderStageFlags::VERTEX, |stage| {
+                let stages = [stage];
+                let rasters: Vec<_> = infos.iter().map(|i| (*i.p_rasterization_state).rasterizer_discard_enable(true)).collect();
+                let infos: Vec<_> = infos.iter().zip(&rasters).map(|(i, r)| i.stages(&stages).rasterization_state(r)).collect();
+                real(device, vk::PipelineCache::null(), n, infos.as_ptr(), a, out)
+            });
+        }
         let infos: Vec<_> = infos.iter().map(|i| i.flags(i.flags | vk::PipelineCreateFlags::DISABLE_OPTIMIZATION)).collect();
         real(device, vk::PipelineCache::null(), n, infos.as_ptr(), a, out)
     })
@@ -92,31 +103,69 @@ unsafe extern "system" fn compute(device: vk::Device, cache: vk::PipelineCache, 
     let Some((Some(real), own)) = driver(device, |d| (d.compute, d.cache)) else { return vk::Result::ERROR_UNKNOWN };
     let infos = std::slice::from_raw_parts(infos, n as usize);
     let names = || infos.iter().map(|i| CStr::from_ptr(i.stage.p_name).to_string_lossy()).collect::<Vec<_>>().join(", ");
-    make(names, n, out, |plain| {
-        if !plain { return real(device, if cache.is_null() { own } else { cache }, n, infos.as_ptr(), a, out); }
+    make(names, n, out, |way| {
+        if way == Way::Usual { return real(device, if cache.is_null() { own } else { cache }, n, infos.as_ptr(), a, out); }
+        if way == Way::Nothing {
+            return with_nothing(device, vk::ShaderStageFlags::COMPUTE, |stage| {
+                let infos: Vec<_> = infos.iter().map(|i| i.stage(stage)).collect();
+                real(device, vk::PipelineCache::null(), n, infos.as_ptr(), a, out)
+            });
+        }
         let infos: Vec<_> = infos.iter().map(|i| i.flags(i.flags | vk::PipelineCreateFlags::DISABLE_OPTIMIZATION)).collect();
         real(device, vk::PipelineCache::null(), n, infos.as_ptr(), a, out)
     })
 }
-/// Asks a second time, for a plain translation, if the first try fails. Some drivers report success and leave nothing.
-unsafe fn make(names: impl Fn() -> String, n: u32, out: *mut vk::Pipeline, ask: impl Fn(bool) -> vk::Result) -> vk::Result {
-    let ask = |plain: bool| {
-        if refused(&names, plain) { return vk::Result::ERROR_UNKNOWN; }
-        let r = ask(plain);
+/// How to ask for a shader: as wgpu does, without optimizing it, or for one that does nothing at all.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Way { Usual, Plain, Nothing }
+/// Asks a second time, for a plain translation, if the first try fails, and then for one that does nothing. Some drivers report success and leave nothing.
+unsafe fn make(names: impl Fn() -> String, n: u32, out: *mut vk::Pipeline, ask: impl Fn(Way) -> vk::Result) -> vk::Result {
+    let ask = |way: Way| {
+        if refused(&names, way) { return vk::Result::ERROR_UNKNOWN; }
+        let r = ask(way);
         let there = (0..n as usize).all(|i| !(*out.add(i)).is_null());
         if r == vk::Result::SUCCESS && !there { vk::Result::ERROR_UNKNOWN } else { r }
     };
-    let first = ask(false);
+    let first = ask(Way::Usual);
     if first == vk::Result::SUCCESS { return first; }
-    let again = ask(true);
-    if again == vk::Result::SUCCESS { log(&format!("The driver would not optimize the shader {} ({first:?}). It runs as it is.", names())); }
-    else { note(&format!("The graphics driver refused the shader {} ({first:?}, then {again:?}).", names())); }
-    again
+    let again = ask(Way::Plain);
+    if again == vk::Result::SUCCESS { log(&format!("The driver would not optimize the shader {} ({first:?}). It runs as it is.", names())); return again; }
+    note(&format!("{REFUSED} {} ({first:?}, then {again:?}).", names()));
+    if again == vk::Result::ERROR_DEVICE_LOST { return again; }
+    ask(Way::Nothing)
 }
-/// For tests: REFUSE=name plays a driver that will not optimize this shader, REFUSE=name! one that will not take it at all.
-fn refused(names: &impl Fn() -> String, plain: bool) -> bool {
+/// Hands `f` a stage that does nothing: `void main() {}`.
+unsafe fn with_nothing(device: vk::Device, stage: vk::ShaderStageFlags, f: impl FnOnce(vk::PipelineShaderStageCreateInfo<'_>) -> vk::Result) -> vk::Result {
+    let Some(proc) = DEVICE_PROC.get() else { return vk::Result::ERROR_UNKNOWN };
+    let (Some(create), Some(destroy)) = (proc(device, c"vkCreateShaderModule".as_ptr()), proc(device, c"vkDestroyShaderModule".as_ptr())) else { return vk::Result::ERROR_UNKNOWN };
+    let create = std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkCreateShaderModule>(create);
+    let destroy = std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkDestroyShaderModule>(destroy);
+    let (code, mut module) = (nothing(stage == vk::ShaderStageFlags::COMPUTE), vk::ShaderModule::null());
+    let r = create(device, &vk::ShaderModuleCreateInfo::default().code(&code), std::ptr::null(), &mut module);
+    if r != vk::Result::SUCCESS { return r; }
+    let r = f(vk::PipelineShaderStageCreateInfo::default().stage(stage).module(module).name(c"main"));
+    destroy(device, module, std::ptr::null());
+    r
+}
+fn nothing(compute: bool) -> Vec<u32> {
+    let mut code = vec![0x0723_0203, 0x0001_0000, 0, 5, 0]; // SPIR-V 1.0, with 4 names
+    let mut op = |code_of_op: u32, rest: &[u32]| { code.push((rest.len() as u32 + 1) << 16 | code_of_op); code.extend_from_slice(rest); };
+    op(17, &[1]); // capability: shader
+    op(14, &[0, 1]); // memory model: logical, GLSL450
+    op(15, &[if compute { 5 } else { 0 }, 3, u32::from_le_bytes(*b"main"), 0]); // entry point
+    if compute { op(16, &[3, 17, 1, 1, 1]); } // groups of one
+    op(19, &[1]); // void
+    op(33, &[2, 1]); // fn()
+    op(54, &[1, 3, 0, 2]); // the function
+    op(248, &[4]);
+    op(253, &[]);
+    op(56, &[]);
+    code
+}
+/// For tests: REFUSE=name plays a driver that will not optimize this shader, REFUSE=name! one that will not take it at all, and REFUSE=name!! one that has given up.
+fn refused(names: &impl Fn() -> String, way: Way) -> bool {
     if !cfg!(debug_assertions) { return false; }
-    std::env::var("REFUSE").is_ok_and(|r| match r.strip_suffix('!') { Some(r) => names().contains(r), None => !plain && names().contains(&*r) })
+    std::env::var("REFUSE").is_ok_and(|r| names().contains(r.trim_end_matches('!')) && way as usize <= r.len() - r.trim_end_matches('!').len())
 }
 
 /// wgpu on Vulkan, with the functions above in between. None if there is no Vulkan.
@@ -228,7 +277,7 @@ mod tests {
         let (g, c) = ([vk::GraphicsPipelineCreateInfo::default().stages(&stages)], [vk::ComputePipelineCreateInfo::default().stage(stages[0])]);
         for likes in [[true, true], [false, true], [false, false]] {
             *lock(&LIKES) = likes;
-            for kind in 0..2 {
+            for kind in 0..2 { // the last likes leave no way but the one with nothing in it, for which there is no driver here
                 lock(&ASKED).clear();
                 let mut out = [vk::Pipeline::null()];
                 let r = unsafe {

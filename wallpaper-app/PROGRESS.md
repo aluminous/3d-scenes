@@ -41,7 +41,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The archipelago, the overgrown yard (`shipping-yard`), the cube of sea, the unfinished city, the windy hill, the brutalist city and the tabletop city are in, and draw on a computer through the same calls the app makes.
 - The six forests are in. Drawn on a computer through the same calls, and seen on its page in an Android 14 emulator. The other checks above were not made with them, and setting them as wallpaper was not tried. The whole app for phones has 43.7 MB with them, 9.6 of which are theirs.
 
-- Kept shaders, a second try for a shader that a driver refuses, and the real reason when a scene does not start (README, "When a scene does not start"). ABI 3. Software drivers keep nothing, so how much time it saves only a phone can tell.
+- Kept shaders, a second try for a shader that a driver refuses, and the real reason when a scene does not start (README, "When a scene does not start, or lacks something"). ABI 3. Software drivers keep nothing, so how much time it saves only a phone can tell.
 - The archipelago draws less on a slow or hot phone, as some other scenes do.
 
 ## Speed on a phone
@@ -57,7 +57,7 @@ Adreno 830, Android 17, window 1080 x 2520, "Every scene" at medium detail, the 
 | Archipelago | 25.2 | 1.1 | 823 x 1920 | 1.3 s |
 | Unfinished city | 25.7 | 2.2 | 1056 x 2463 | 0.8 s |
 | Windy hill | 28.7 | 1.2 | 823 x 1920 | 3.0 s |
-| Brutalist city | the graphics device was lost | | | |
+| Brutalist city | its shader `stones` was refused, changed since | | | |
 
 Taken from a picture of the page while turn 9 of 16 ran, so mostly from one turn each.
 
