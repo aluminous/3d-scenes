@@ -25,9 +25,20 @@ struct Chip {
   step_: f32,
   own: f32,     // chance, one number for each
 }
+// The face that one piece has left: how that leans, and how deep it is
+fn piece(who: vec3f, to: vec3f, far: f32, k: u32) -> vec4f {
+  let r = dice(vec3i(who), k + 9u);
+  // many have not come off yet, and those next to each other are still one face
+  if r.z < 0.45 && k > 1u { return vec4f(0., 0., 0., 0.40); }
+  let lean = (dice(vec3i(who), k + 10u) - 0.5)*1.5;
+  // small ones are deepest in their middle, as where glass breaks; what is left between large ones is worn round
+  let bowl = select(0.30, -0.12, k == 1u);
+  return vec4f(0.5*lean + 2.*bowl*to, 0.35 + 0.65*r.x - dot(lean, to)*0.5 - bowl*far);
+}
 // Where rock breaks, one piece after the other comes off. Each leaves a face of its own: nearly flat, turned a little, not
-// as deep as the next one. `all_`: looks for the nearest among 27 cells, or among 8, which now and then misses it
-fn chip(p: vec3f, k: u32, all_: bool) -> Chip {
+// as deep as the next one. `all_`: looks for the nearest among 27 cells, or among 8, which now and then misses it; `px`: what
+// a pixel covers
+fn chip(p: vec3f, k: u32, all_: bool, px: f32) -> Chip {
   let i = floor(p);
   let t = p - i;
   let side = select(vec3f(-1.), vec3f(1.), t > vec3f(0.5));
@@ -52,20 +63,15 @@ fn chip(p: vec3f, k: u32, all_: bool) -> Chip {
     who = select(who, i + c, nearer);
     a = select(a, far, nearer);
   }
-  let r = dice(vec3i(who), k + 9u);
-  let lean = (dice(vec3i(who), k + 10u) - 0.5)*1.5;
-  let r2 = dice(vec3i(who2), k + 9u);
-  let lean2 = (dice(vec3i(who2), k + 10u) - 0.5)*1.5;
-  // small ones are deepest in their middle, as where glass breaks; what is left between large ones is worn round
-  let bowl = select(0.30, -0.12, k == 1u);
-  let deep = 0.35 + 0.65*r.x - dot(lean, to)*0.5 - bowl*a;
-  let deep2 = 0.35 + 0.65*r2.x - dot(lean2, to2)*0.5 - bowl*b;
+  let one = piece(who, to, a, k);
+  let two = piece(who2, to2, b, k);
   let over = to2 - to;
   let edge = (b - a)/max(2.*length(over), 0.01);
   // the step from one to the next is not upright
-  let wide = 0.10;
+  let wide = max(0.10, 1.5*px);
   let t_ = sat(1. - edge/wide);
-  return Chip(deep, 0.5*lean + 2.*bowl*to + over/max(length(over), 0.01)*(deep2 - deep)*t_*0.5/wide, edge, deep2 - deep, r.y);
+  let more = two.w - one.w;
+  return Chip(one.w, one.xyz + over/max(length(over), 0.01)*more*t_*0.5/wide, edge, more, dice(vec3i(who), k + 9u).y);
 }
 // In which space the chips are thrown: along its layers they are wide, across them thin
 fn laid(p: vec3f, up: vec3f, size: f32) -> vec3f { return (p + up*dot(p, up)*0.8)/size; }
@@ -79,8 +85,8 @@ const DEEP = 0.25;  // of the size of a chip
 fn gone(p: vec3f, up: vec3f, size: f32, own: u32, px: f32) -> f32 {
   let s = LARGE*min(size, 5.);
   if DEEP*s < px { return 0.; }
-  var sum = chip(laid(p, up, s) + shift(own, 1u), 1u, true).deep - 0.35;
-  if 0.36*DEEP*s > px { sum += 0.36*(chip(laid(p, up, s*0.36) + shift(own, 2u), 2u, true).deep - 0.35); }
+  var sum = chip(laid(p, up, s) + shift(own, 1u), 1u, true, 0.).deep - 0.35;
+  if 0.36*DEEP*s > px { sum += 0.36*(chip(laid(p, up, s*0.36) + shift(own, 2u), 2u, true, 0.).deep - 0.35); }
   return DEEP*s*sum;
 }
 
@@ -123,7 +129,9 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
   let far = length(v.way);
   let d = v.way/far;
   let p = v.way + f.eye.xyz;
-  let px = far*f.eye.w;
+  let across = far*f.eye.w;
+  // a face seen from the side shows less
+  let px = across/sqrt(max(abs(dot(v.face.xyz, d)), 0.12));
   let up = v.up.xyz;
   let lamp = f.lamp.xyz;
   let n0 = v.face.xyz;
@@ -139,14 +147,15 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
   // the small ones do not follow straight lines
   let bent = p + 0.03*vec3f(sin(p.y*4.3 + 1.3*sin(p.z*3.1)), sin(p.z*3.7 + 1.4*sin(p.x*2.3)), sin(p.x*4.9 + 1.2*sin(p.y*3.9)));
   for (var k = 1u; k <= 6u; k++) {
-    let shown = 1. - smoothstep(0.12, 0.45, px/s);
+    let shown = 1. - smoothstep(0.07, 0.32, px/s);
     if shown <= 0. || s < 0.004 { break; }
-    let c = chip(laid(select(p, bent, k > 2u), up, s) + shift(v.own, k), k, k < 3u);
+    let c = chip(laid(select(p, bent, k > 2u), up, s) + shift(v.own, k), k, k < 3u, px/s);
     g += shown*much*unlaid(c.slope, up, s)*s;
     hollow += shown*(c.deep - 0.45)*0.5;
     // where one ends and the next begins there is a step, and dirt in its corner
-    let line = (1. - smoothstep(0., 0.07 + 1.5*px/s, c.edge))*shown;
-    crack = max(crack, line*sat(0.08 - 1.6*c.step_ + 0.22*step(0.80, c.own)));
+    let thin = 0.07 + 2.*px/s;
+    let line = (1. - smoothstep(0., thin, c.edge))*0.07/thin*shown;
+    crack = max(crack, line*sat(0.10 - 2.*c.step_ + 0.28*step(0.80, c.own)));
     tone += shown*(c.own - 0.5)*0.55;
     fresh = max(fresh, shown*step(0.975, c.own)*f32(k == 2u));
     s *= 0.36;
@@ -159,12 +168,15 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
   g += up*layer.y*wall;
   hollow += layer.x*wall*0.5;
 
+  let gritty = grit(p, up, n0, px);
+  let grain = gritty.w;
+  g -= gritty.xyz;
+
   let n = normalize(n0 + g - n0*dot(n0, g));
 
   // ───── its color ─────
   // desert varnish: a skin of iron and manganese, nearly black, on what has lain still for long. Where a piece broke off, and
   // where sand flies against it, which it does up to about a meter, the brown sandstone shows
-  let grain = grit(p, up, n0, px);
   let rubbed = 1. - smoothstep(0.2, 1.3, v.light.z + 0.5*tone);
   // water that ran down has left streaks
   let along = dot(p, normalize(vec3f(n0.y, -n0.x, 0.) + vec3f(1e-5, 0., 0.)));
@@ -189,7 +201,7 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
   let open = v.light.x*(1. - 0.5*sat(hollow))*(1. - 0.6*crack);
   let from_ = p + n0*(0.06 + 0.10*min(v.up.w, 3.)*0.5);
   var sun = v.light.y;
-  if sun > 0. { sun *= beside_rock(from_, px); }
+  if sun > 0. { sun *= beside_rock(from_, across); }
   let facing = dot(n, lamp);
   let m = max(facing, 0.);
   let v_n = max(dot(n, -d), 0.03);
@@ -229,7 +241,7 @@ fn thin_layers(w: f32, px: f32) -> vec3f {
   var out = vec3f(0.);
   var size = 0.42;
   for (var k = 0; k < 3; k++) {
-    let shown = 1. - smoothstep(0.15, 0.6, px/size);
+    let shown = 1. - smoothstep(0.07, 0.30, px/size);
     if shown > 0. {
       let t = w/size;
       let i = floor(t);
@@ -246,16 +258,28 @@ fn thin_layers(w: f32, px: f32) -> vec3f {
   return out;
 }
 
-// Grains of sand that hold together. Looked at from the side that shows most
-fn grit(p: vec3f, up: vec3f, n: vec3f, px: f32) -> f32 {
+// Grains of sand that hold together, and how rough that is. Looked at from the side that shows most. In w: how light
+fn grit(p: vec3f, up: vec3f, n: vec3f, px: f32) -> vec4f {
   let x = normalize(cross(up, vec3f(0.31, 0.95, 0.05)));
   let y = cross(up, x);
   let a = vec3f(dot(p, x), dot(p, y), dot(p, up));
   let w = abs(vec3f(dot(n, x), dot(n, y), dot(n, up)));
   var at = a.xy;
-  if w.x > w.y && w.x > w.z { at = a.yz; } else if w.y > w.z { at = a.xz; }
+  var u = x;
+  var v = y;
+  if w.x > w.y && w.x > w.z { at = a.yz; u = y; v = up; } else if w.y > w.z { at = a.xz; v = up; }
   let blur = log2(max(px*256., 0.001));
-  let s = textureSampleLevel(noise_t, round_, at/1.37, blur - 0.45);
-  let t = textureSampleLevel(noise_t, round_, at.yx/0.217, blur + 2.2);
-  return 0.5 + 0.8*(s.r - 0.5) + 0.7*(t.b - 0.5)*(1. - smoothstep(0.002, 0.02, px)) + 0.3*(s.a - 0.5);
+  let turn = vec2f(0.8*at.x + 0.6*at.y, 0.8*at.y - 0.6*at.x);
+  let s = textureSampleLevel(noise_t, round_, turn/3.1, blur - 1.63);
+  let t = textureSampleLevel(noise_t, round_, at.yx/0.517, blur + 0.95);
+  // how that goes up along both ways
+  let e1 = max(0.024, px);
+  let e2 = max(0.004, px);
+  let s1 = vec2f(textureSampleLevel(noise_t, round_, (turn + vec2f(e1, 0.))/3.1, blur - 1.63).r, textureSampleLevel(noise_t, round_, (turn + vec2f(0., e1))/3.1, blur - 1.63).r) - s.r;
+  let t1 = vec2f(textureSampleLevel(noise_t, round_, (at.yx + vec2f(e2, 0.))/0.517, blur + 0.95).g, textureSampleLevel(noise_t, round_, (at.yx + vec2f(0., e2))/0.517, blur + 0.95).g) - t.g;
+  let g1 = vec2f(0.8*s1.x - 0.6*s1.y, 0.6*s1.x + 0.8*s1.y)/e1*0.20;
+  let g2 = t1.yx/e2*0.040;
+  let g = g1 + g2;
+  let light = 0.5 + 0.7*(s.g - 0.5) + 0.7*(t.b - 0.5)*(1. - smoothstep(0.002, 0.02, px)) + 0.3*(t.r - 0.5);
+  return vec4f(u*g.x + v*g.y, light);
 }
