@@ -619,8 +619,8 @@ impl Screen {
     }
 
     /// The pass before the one for solid things, for the depth of some of them.
-    pub fn first<'e>(&self, gpu: &Gpu, encoder: &'e mut CommandEncoder) -> RenderPass<'e> {
-        gpu.draw(encoder, "depth first", &[], depths(self.depth()))
+    pub fn first<'e>(&self, gpu: &Gpu, encoder: &'e mut CommandEncoder, count: Option<&QuerySet>) -> RenderPass<'e> {
+        gpu.draw_and_count(encoder, "depth first", &[], depths(self.depth()), count)
     }
 
     /// The pass that solid things are drawn in: color, shape, glow, motion, and depth where it is not there yet.

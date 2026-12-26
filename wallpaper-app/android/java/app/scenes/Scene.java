@@ -92,4 +92,6 @@ final class Scene {
         catch (IOException e) { return null; }
     }
     File crashFile(Context c) { return new File(c.getFilesDir(), "crash_" + id + ".txt"); }
+    /** Compiled shaders, for a quicker start. Android clears this folder whenever the app or the system is updated. */
+    File keepFile(Context c) { return new File(c.getCodeCacheDir(), "shaders_" + id + ".bin"); }
 }

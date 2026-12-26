@@ -3,7 +3,7 @@
 Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city, six forests) and a test scene. In an Android 14 emulator every scene draws and the checks below pass (the six forests came later, and what was tried with them is under "Done"; check 7 was made with some of the scenes); the main ones pass on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Changes the scenes got after e5e17b3 have only been checked on a computer.
 
 ## Needs a person
-- **A real phone.** Nothing is known yet about speed, warmth, battery and memory. The benchmark in a scene's settings gives the speed, and copies its result as text. Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
+- **A real phone.** The speed is known (below), warmth, battery and memory are not. Does the brutalist city start now, and does "ready in" get shorter from the second benchmark on? Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
 
 ## Build and try it
 
@@ -40,6 +40,26 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Speed on screen and a benchmark for every scene (README, "Measure speed"), and the settings in a drawer.
 - The archipelago, the overgrown yard (`shipping-yard`), the cube of sea, the unfinished city, the windy hill, the brutalist city and the tabletop city are in, and draw on a computer through the same calls the app makes.
 - The six forests are in. Drawn on a computer through the same calls, and seen on its page in an Android 14 emulator. The other checks above were not made with them, and setting them as wallpaper was not tried. The whole app for phones has 43.7 MB with them, 9.6 of which are theirs.
+
+- Kept shaders, a second try for a shader that a driver refuses, and the real reason when a scene does not start (README, "When a scene does not start, or lacks something"). ABI 3. Software drivers keep nothing, so how much time it saves only a phone can tell.
+- The archipelago draws less on a slow or hot phone, as some other scenes do.
+
+## Speed on a phone
+
+Adreno 830, Android 17, window 1080 x 2520, "Every scene" at medium detail, the app of f975824. Milliseconds from one finished frame to the next, as fast as it can; 33 are enough for 30 frames a second.
+
+| Scene | Frame | Processor | Pixels | Ready in |
+| --- | --- | --- | --- | --- |
+| Tabletop city | 9.1 | 2.0 | 823 x 1920 | 2.0 s |
+| Overgrown yard | 11.7 | 1.8 | 1080 x 2520 | 1.5 s |
+| Cube of sea | 18.3 | 3.3 | 1080 x 2520 | 2.2 s |
+| Six forests | 19.7 | 2.5 | 823 x 1920 | 6.8 s |
+| Archipelago | 25.2 | 1.1 | 823 x 1920 | 1.3 s |
+| Unfinished city | 25.7 | 2.2 | 1056 x 2463 | 0.8 s |
+| Windy hill | 28.7 | 1.2 | 823 x 1920 | 3.0 s |
+| Brutalist city | complete since 30e821c, no time yet | | | |
+
+Taken from a picture of the page while turn 9 of 16 ran, so mostly from one turn each.
 
 ## Next
 - Add the tropical seaside. Its scene is finished and its wallpaper calls are next in its own folder.

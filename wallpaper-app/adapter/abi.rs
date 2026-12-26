@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 use std::ffi::{c_char, c_void};
 
-pub const ABI: u32 = 2;
+pub const ABI: u32 = 3;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
 pub const ENTRY: &[u8] = b"scene_api\0";
 pub const MAX_SETTINGS: usize = 16;
@@ -51,8 +51,8 @@ pub struct Cost {
 #[repr(C)]
 pub struct Api {
     pub abi: u32,
-    /// Opens the graphics device. Null if there is none. If the scene ever panics, the reason goes to the file named here.
-    pub open: unsafe extern "C" fn(crash: *const c_char) -> *mut c_void,
+    /// Opens the graphics device. Null if there is none. If the scene ever panics, the reason goes to the file `crash`. Compiled shaders are kept in the file `keep`, if one is named, for a quicker start.
+    pub open: unsafe extern "C" fn(crash: *const c_char, keep: *const c_char) -> *mut c_void,
     /// Fills the window with one color (red, green, blue, 0 to 1), so there is something to see while the scene loads.
     pub cover: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, color: *const f32),
     /// Makes the scene. May take seconds, and holds no window while it does.
@@ -71,5 +71,7 @@ pub struct Api {
     pub wait: unsafe extern "C" fn(*mut c_void),
     /// The names of the graphics chip and its driver, as text ending in 0 of at most `size` bytes.
     pub chip: unsafe extern "C" fn(*mut c_void, text: *mut c_char, size: usize),
+    /// What has gone wrong since the last `open`, whichever copy of the scene it was, as text like that of `chip`. Empty if nothing has. After a `load` that went well: what is missing from the picture, as the driver refused its shaders. Needs no open scene.
+    pub why: unsafe extern "C" fn(text: *mut c_char, size: usize),
 }
 unsafe impl Sync for Api {}

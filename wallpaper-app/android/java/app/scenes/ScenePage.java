@@ -15,10 +15,15 @@ import android.view.WindowMetrics;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.file.Files;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** One scene, playing, with its settings in a drawer. Android's wallpaper screen opens it too, through an alias per scene named Settings_id. */
 public class ScenePage extends Activity implements SurfaceHolder.Callback {
@@ -142,10 +147,28 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private final Runnable check = new Runnable() {
         @Override public void run() {
             String p = stage.problem();
-            if (p != null) message(scene.name + " can't be shown", p);
-            else if (stage.frames() == 0) view.postDelayed(this, 4000);
+            if (p != null) new Thread(() -> { String all = p + driver(); runOnUiThread(() -> message(scene.name + (stage.frames() == 0 ? " can't be shown" : p.contains("refused") ? " is missing something" : ": a note about this phone"), all)); }).start();
+            else if (stage.frames() < 150) view.postDelayed(this, 4000); // some things turn out only while it plays
         }
     };
+    /** What the graphics driver has said about it: warnings and errors of this app in the phone's log, which every app may read for itself. */
+    private static String driver() {
+        StringBuilder s = new StringBuilder();
+        try {
+            Process log = new ProcessBuilder("logcat", "-d", "-t", "400", "-v", "tag", "--pid", String.valueOf(android.os.Process.myPid()), "*:W").redirectErrorStream(true).start();
+            try (BufferedReader in = new BufferedReader(new InputStreamReader(log.getInputStream()))) {
+                Deque<String> last = new ArrayDeque<>();
+                for (String line; (line = in.readLine()) != null; ) {
+                    if (!DRIVER.matcher(line).find()) continue;
+                    if (last.size() == 12) last.removeFirst();
+                    last.add(line.length() > 300 ? line.substring(0, 300) : line);
+                }
+                for (String line : last) s.append('\n').append(line);
+            }
+        } catch (IOException e) { /* then without */ }
+        return s.length() == 0 ? "" : "\n\nFrom the graphics driver:" + s;
+    }
+    private static final Pattern DRIVER = Pattern.compile("^[WEF]/[^:]*(adreno|vulkan|vk|gsl|qgl|llvm|gpu|mali|libEGL|kgsl)", Pattern.CASE_INSENSITIVE);
     /** A scene that stopped the app left the reason in a file. */
     private void lastCrash() {
         File f = scene.crashFile(this);

@@ -11,3 +11,5 @@ test-core = { path = "core" }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan"] }
 pollster = "0.4"
 raw-window-handle = "0.6"
+ash = { version = "0.38", default-features = false, features = ["loaded"] } # the one that wgpu uses
+log = "0.4"

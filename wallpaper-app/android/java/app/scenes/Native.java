@@ -5,7 +5,7 @@ import android.view.Surface;
 /** The drawing thread in shell/. A player is one running copy of one scene. */
 final class Native {
     static { System.loadLibrary("shell"); }
-    static native long open(String library, int color, String crashFile);
+    static native long open(String library, int color, String crashFile, String keepFile);
     static native void close(long player);
     /** Hands over the window, or takes it away when surface is null. Returns once the old one is no longer in use. */
     static native void window(long player, Surface surface, int width, int height, float density);
@@ -26,7 +26,7 @@ final class Native {
     static native float[] speed(long player);
 
     /** One scene drawn out of sight, to measure it. All calls for one must come from the same thread, not the main one. They throw IllegalStateException with the reason if they cannot. */
-    static native long benchOpen(String library, String crashFile, int width, int height, float density);
+    static native long benchOpen(String library, String crashFile, String keepFile, int width, int height, float density);
     /** Milliseconds a frame, the processor's part, the width and height drawn at, and the seconds it took to load if it had to. */
     static native float[] benchMeasure(long bench, int quality, float hour, float[] settings, float seconds);
     static native String benchChip(long bench);

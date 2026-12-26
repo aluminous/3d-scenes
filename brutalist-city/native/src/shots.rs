@@ -69,6 +69,9 @@ pub fn take(args: &[String]) {
             device::wait(&scene.renderer.gpu.device);
         }
         let (name, gpu) = (&pose.name, &scene.renderer.gpu);
+        if let Some(why) = scene.renderer.trouble() {
+            eprintln!("{name}: drawing from lists: {why}");
+        }
         device::save(&format!("{dir}/{name}.png"), &device::read(gpu, &paper, 0));
         let steps = if all { scene.renderer.pictures() } else { Vec::new() };
         for (step, view) in steps {

@@ -1,8 +1,7 @@
 //! Finds out how fast a scene can be drawn: out of sight, frame after frame without waiting for the display.
 //! Everything happens on the thread that calls, which must stay the same one.
 use crate::abi::*;
-use crate::player::{library, Scene};
-use std::ffi::{c_char, CStr, CString};
+use crate::player::{library, text, why, Files, Scene};
 use std::time::{Duration, Instant};
 
 /// How a scene is to be drawn.
@@ -20,7 +19,7 @@ pub struct Found {
     pub load: f32,
 }
 
-pub struct Bench { api: &'static Api, crash: CString, width: u32, height: u32, density: f32, scene: Option<Scene> }
+pub struct Bench { api: &'static Api, files: Files, width: u32, height: u32, density: f32, scene: Option<Scene> }
 
 const SHORT: u32 = 2;
 /// The time that passes in the scene per frame, the same for every case, so that all see the same.
@@ -35,13 +34,13 @@ fn middle(mut v: Vec<f32>) -> f32 {
 }
 
 impl Bench {
-    pub fn open(name: &str, crash: CString, width: u32, height: u32, density: f32) -> Result<Self, String> { Ok(Self::with(library(name)?, crash, width, height, density)) }
-    pub fn with(api: &'static Api, crash: CString, width: u32, height: u32, density: f32) -> Self { Bench { api, crash, width, height, density, scene: None } }
+    pub fn open(name: &str, files: Files, width: u32, height: u32, density: f32) -> Result<Self, String> { Ok(Self::with(library(name)?, files, width, height, density)) }
+    pub fn with(api: &'static Api, files: Files, width: u32, height: u32, density: f32) -> Self { Bench { api, files, width, height, density, scene: None } }
 
     /// Measures for about this many seconds, after getting the scene ready.
     pub fn measure(&mut self, case: &Case, seconds: f32) -> Result<Found, String> {
-        const GONE: &str = "The graphics device stopped.";
         let api = self.api;
+        let gone = || why(api, "The graphics device stopped.");
         let mut input = Input { hour: case.hour, settings: case.settings, ..Default::default() };
         let mut found = Found::default();
         for _ in 0..2 {
@@ -50,14 +49,16 @@ impl Bench {
             // Safety: as in player.rs. No window is ever passed on.
             unsafe {
                 if fresh {
-                    let p = (api.open)(self.crash.as_ptr());
-                    if p.is_null() { return Err("The graphics device did not start.".into()); }
+                    let p = (api.open)(self.files.crash.as_ptr(), self.files.keep.as_ptr());
+                    if p.is_null() { return Err(why(api, "The graphics device did not start.")); }
                     let scene = Scene { api, p, ready: true };
-                    if !(api.load)(p, case.quality, &input) { return Err(GONE.into()); }
+                    if !(api.load)(p, case.quality, &input) { return Err(gone()); }
+                    let missing = why(api, ""); // it runs, but a time without all of it says nothing
+                    if !missing.is_empty() { return Err(missing); }
                     self.scene = Some(scene);
                 }
                 let p = self.scene.as_ref().unwrap().p;
-                if !(api.attach)(p, std::ptr::null_mut(), self.width, self.height, self.density, case.quality) { self.scene = None; return Err(GONE.into()); }
+                if !(api.attach)(p, std::ptr::null_mut(), self.width, self.height, self.density, case.quality) { self.scene = None; return Err(gone()); }
                 // the first frame has no time passed: the scene may jump to where it is asked to be
                 input.dt = 0.0;
                 let answer = (api.frame)(p, &input);
@@ -69,7 +70,7 @@ impl Bench {
                 let mut cost = Cost::default();
                 (api.cost)(p, &mut cost);
                 (api.detach)(p);
-                let Some((frame, cpu)) = result else { self.scene = None; return Err(GONE.into()); };
+                let Some((frame, cpu)) = result else { self.scene = None; return Err(gone()); };
                 return Ok(Found { frame, cpu, width: cost.width, height: cost.height, ..found });
             }
         }
@@ -114,10 +115,6 @@ impl Bench {
     /// The names of the graphics chip and its driver, once something was measured.
     pub fn chip(&self) -> String {
         let Some(s) = &self.scene else { return String::new() };
-        let mut text = [0 as c_char; 256];
-        unsafe {
-            (self.api.chip)(s.p, text.as_mut_ptr(), text.len());
-            CStr::from_ptr(text.as_ptr()).to_string_lossy().into_owned()
-        }
+        text(|t, n| unsafe { (self.api.chip)(s.p, t, n) })
     }
 }

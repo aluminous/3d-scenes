@@ -112,9 +112,10 @@ fn promenade(city: &mut City, grid: &RiverGrid, s: f64, decks: &[Straight]) {
             for o in [0.0, 10.0] {
                 let rng = &mut city.rng;
                 if rng.chance(0.86) {
-                    let x = river.x(s, d + rng.range(-1.0, 1.0), z - o - rng.range(0.0, 6.0));
+                    let d = d + rng.range(-1.0, 1.0);
+                    rng.next(); // not used, but every later draw of the city depends on it
                     let (z, size) = (z - o - rng.range(0.0, 6.0), rng.range(0.85, 1.35));
-                    city.tree(x, z, size, BROADLEAF);
+                    city.tree(river.x(s, d, z), z, size, BROADLEAF);
                 }
             }
         }

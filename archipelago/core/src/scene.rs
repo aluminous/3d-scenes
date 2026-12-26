@@ -40,6 +40,8 @@ struct Sized { g: Tex, sh: Tex, c: Tex, d: Tex, h: [Tex; 2], e: [Tex; 2], l: Tex
 pub struct Scene {
     /// Draws the clouds, the dearest part, every other frame and moves them along in between. Hard to see from about 30 frames a second.
     pub thrift: bool,
+    /// How much of the usual sharpness is drawn, along an edge. Less is less work, and the screen surface keeps its size. Counts from the next `resize` on.
+    pub share: f64,
     /// For timing: steps to leave out, keeping their last result. 1 trees, 2 clouds, 4 ground (only together with trees).
     pub skip: u32,
     pub gpu: Gpu, pub s: State, level: usize, pipes: Pipes, slots: Slots, shadows: [Tex; 2], quarter: Tex, sized: Option<Sized>, groups: HashMap<(usize, usize), Option<BindGroup>>,
@@ -116,7 +118,7 @@ impl Scene {
         };
         let empty = || gpu.device.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::VERTEX, mapped_at_creation: false });
         let mut me = Scene {
-            thrift: false, skip: 0,
+            thrift: false, share: 1.0, skip: 0,
             shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), s, level, pipes, slots, sized: None, groups: HashMap::new(),
             n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
             cells: Default::default(), bolt: 6.0, met: Meteor { a: [0.0, 0.0, 1.0, 0.0], b: [0.0, 0.0, 1.0, 0.0], t: 7.0, ..Default::default() },
@@ -207,7 +209,7 @@ impl Scene {
         let k = (q.px / (cw * ch * dpr * dpr)).sqrt().min(1.0);
         let px = |v: f64, k: f64| round(v * dpr * k).max(2.0) as u32;
         let can = [px(cw, k.max(0.75 / dpr)), px(ch, k.max(0.75 / dpr))];
-        let (w, h) = (px(cw, k), px(ch, k));
+        let (w, h) = (px(cw, k * self.share), px(ch, k * self.share));
         let (lw, lh) = ((w as f64 * q.cs).ceil() as u32, (h as f64 * q.cs).ceil() as u32);
         self.view = [cw, ch, dpr];
         if self.sized.as_ref().is_some_and(|z| (z.w, z.he, z.lw, z.lh, z.can) == (w, h, lw, lh, can)) { return can; }

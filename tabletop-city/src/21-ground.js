@@ -30,7 +30,7 @@ function layGround(city, C) {
     const z = 2000 - i * 20, z2 = z - 20; if (z < -3000) break; const P = d => [X(s, d, z), z], R = d => [X(s, d, z2), z2];
     const strip = (d0, d1, y, m) => { let p = [P(d0), P(d1), R(d1), R(d0)]; for (const q of beside(orient(p), decks)) { G.at(q[0][0], z).cap(q, y, m); if (y > 0.3) G.walls(q, 0, y, { ...mWalk, L: LAYER.STONE }); } };
     strip(1, 23.5, 0.35, mWalk); strip(3.5, 8.5, 0.42, mGrass); strip(14, 19, 0.42, mGrass);
-    const zz = z - 10; if (!(hway.dist(X(s, 11, zz), zz) < 22) && rail.dist(X(s, 11, zz), zz) > 12 && !bridgeRows.some(b => Math.abs(rows[b.k] - zz) < 19)) { for (const d of [6, 16.5]) for (const o of [0, 10]) if (rng.chance(0.86)) tree(X(s, d + rng.range(-1, 1), z - o - rng.range(0, 6)), z - o - rng.range(0, 6), rng.range(0.85, 1.35)); }
+    const zz = z - 10; if (!(hway.dist(X(s, 11, zz), zz) < 22) && rail.dist(X(s, 11, zz), zz) > 12 && !bridgeRows.some(b => Math.abs(rows[b.k] - zz) < 19)) { for (const d of [6, 16.5]) for (const o of [0, 10]) if (rng.chance(0.86)) { const at = d + rng.range(-1, 1); rng(); /* not used, but every later draw of the city depends on it */ const tz = z - o - rng.range(0, 6); tree(X(s, at, tz), tz, rng.range(0.85, 1.35)); } }
   }
 
   // people stroll along the paved strips; short paths lead across the grass between them, where no tree is in the way

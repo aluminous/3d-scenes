@@ -38,7 +38,7 @@ The page needs the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 and b
 Everything is drawn relative to the camera, so numbers stay small however far one goes. Rows of pictures start at the bottom, as in the original.
 
 1. Four shadow maps and a map of heights. The large ones are drawn less often and carried along, and by moonlight all of them (`shadows.rs`). Along with the heights come two maps of the ground: where the blossoms lie below the trees (`petals.rs`) and where lawns are (`grass.rs`).
-2. Compute shaders find pieces of the city that others hide, and write the draw calls for the rest (`hidden.rs`). Another one lists the tufts of grass near the camera.
+2. Compute shaders find pieces of the city that others hide, and write the draw calls for the rest (`hidden.rs`). The first frames try out how to draw from them, as not every graphics driver takes the usual way (`proof.rs`). Another one lists the tufts of grass near the camera.
 3. Color, surface and distance of what is solid go into four pictures, without light (`solid.rs`, `things.rs`).
 4. Compute shaders work out which lamps reach which part of the picture, and how much light sunny ground and walls throw back into the shade (`bounce.rs`).
 5. Dark corners, clouds and fog, at half size. Then light and reflections, the fog, the lamps and clear glass, all in one pass (`screen.rs`).

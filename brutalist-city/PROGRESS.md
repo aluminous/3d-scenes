@@ -48,7 +48,7 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 | high | 1080 x 2400 | 1.2 million | 407 ms | 297 MB |
 
 - When frames come late, it draws 28 % fewer pixels, up to three times over, and tries more again after a while. That takes a third off the time of a frame and cannot be seen happening, as earlier frames go on being used.
-- It is ready after 3 seconds, nearly all of it for compiling shaders and baking textures. The app could save wgpu's pipeline cache and hand it back at the next start. That needs a line more in the interface.
+- It is ready after 3 seconds, nearly all of it for compiling shaders and baking textures. The app keeps the compiled shaders for the next start, where the phone's driver takes part.
 - The processor needs about 1 ms for a frame, and up to 3 ms more when a stretch of the city is built, where the original takes up to 22.
 - 9,000 frames at a stretch, through all hours and weathers and with changes of size and quality, ran without a failure and without growing: the scene itself keeps 13.5 MB.
 - `MemoryHints::MemoryUsage` is right for a wallpaper. With the default, wgpu holds on to 480 MB once the highest quality has been used.
@@ -73,9 +73,14 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 
 ## Next
 
+- See whether an Adreno 830 (Android 17, compiler E031.47.18.56) shows all of it now. It plays there since the app goes on without a refused shader, but two things were wrong, neither of which a software driver does:
+  - It refused `stones` and `road` (ERROR_UNKNOWN). A constant vector indexed by the counter of a loop was not the reason: without it they were refused all the same, and `grass` was not. What sets the two apart from all other textures is `scatter()`, two loops, called in a third one. The three layers are now written out.
+  - Buildings and ground were missing without any error. The phone has since said that the lists of what can be seen are right (77,776 faces, each one valid; it is not known whether they were before the shared `array<bool>` became `u32`), but that no depth came of drawing from them. This is the only scene that draws from corners which a shader has written; calls written by a shader work there in five others.
+  - So `hidden.rs` knows six ways to draw from the lists, and `proof.rs` tries one after the other in the first frames: are the lists right, does the card count any pixel, does any tile get a distance. Meanwhile the picture is drawn without lists. The wallpaper app tells which way it settled on, unless it is the first. Once the phone has said which one works, make that the usual one and take the others out.
+  - `stones` and `road` are accepted now.
+- One shader for every material, 285 KB of SPIR-V, was taken for the cause at first and is now four, of about 130 KB at most, with the same picture. It may not have been needed.
 - Try it on a real phone and a real graphics card, and in Firefox and Safari. So far it has only run on software drivers. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
 - People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs` and `js/gait.js`).
-- The app could keep wgpu's pipeline cache from one start to the next, see "Speed".
 
 ## Tried and left out
 

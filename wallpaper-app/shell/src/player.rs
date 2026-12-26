@@ -2,7 +2,7 @@
 use crate::abi::*;
 use crate::motion::Motion;
 use crate::window::Window;
-use std::ffi::{c_void, CString};
+use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -80,12 +80,31 @@ pub fn library(name: &str) -> Result<&'static Api, String> {
     if api.abi == ABI { Ok(api) } else { Err(format!("The scene speaks version {} of the interface, the app version {ABI}.", api.abi)) }
 }
 
+/// Files that a scene may write: the reason if it panics, and its compiled shaders. Empty for none.
+#[derive(Clone, Default)]
+pub struct Files { pub crash: CString, pub keep: CString }
+
+/// Frames after which a scene is asked once more whether anything is wrong.
+const LOOK_AGAIN: u32 = 90;
+
+/// What went wrong last, in the scene's own words.
+pub(crate) fn why(api: &Api, otherwise: &str) -> String {
+    let s = text(|t, n| unsafe { (api.why)(t, n) });
+    if s.is_empty() { otherwise.into() } else { s }
+}
+pub(crate) fn text(fill: impl FnOnce(*mut c_char, usize)) -> String {
+    let mut text = [0 as c_char; 2048];
+    fill(text.as_mut_ptr(), text.len());
+    // Safety: every such call ends its text with a 0, and so does one that writes nothing.
+    unsafe { CStr::from_ptr(text.as_ptr()) }.to_string_lossy().into_owned()
+}
+
 impl Player {
-    /// Plays the scene in the library file `library`. `color` fills the window until it is ready. If it panics, `crash` will hold the reason.
-    pub fn new(library: String, color: [f32; 3], crash: CString) -> Self {
-        Self::start(color, crash, move || self::library(&library))
+    /// Plays the scene in the library file `library`. `color` fills the window until it is ready.
+    pub fn new(library: String, color: [f32; 3], files: Files) -> Self {
+        Self::start(color, files, move || self::library(&library))
     }
-    pub fn start(color: [f32; 3], crash: CString, api: impl FnOnce() -> Result<&'static Api, String> + Send + 'static) -> Self {
+    pub fn start(color: [f32; 3], files: Files, api: impl FnOnce() -> Result<&'static Api, String> + Send + 'static) -> Self {
         let now = Instant::now();
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
@@ -96,7 +115,7 @@ impl Player {
         });
         let s = shared.clone();
         let run = move || match api() {
-            Ok(api) => draw(&s, api, color, &crash),
+            Ok(api) => draw(&s, api, color, &files),
             Err(e) => s.lock().problem = Some(e),
         };
         if let Err(e) = std::thread::Builder::new().name("scene".into()).spawn(run) { shared.lock().problem = Some(e.to_string()); }
@@ -148,12 +167,13 @@ impl Drop for Scene { fn drop(&mut self) { unsafe { (self.api.close)(self.p) } }
 struct Attached { id: u64, window: Arc<Window>, quality: u32, fps: f32 }
 
 // Safety of the calls into `api`: all from this thread, in the order Api asks for, and a window is only passed on while `held` keeps it alive.
-fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
+fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
     let mut scene: Option<Scene> = None;
     let mut on: Option<Attached> = None;
     let (mut failures, mut drawn) = (0u32, 0u32); // drawn: frames since the scene was made
     let pause = |failures: u32| Duration::from_secs(if failures < 2 { 0 } else { 1 << failures.min(6) });
     let (mut last, mut next) = (None::<Instant>, Instant::now()); // last: when the frame before was asked for, none if out of sight since
+    let mut missing = None; // what the scene has to do without
     let (mut watched, mut seen) = (false, None::<Instant>); // whether the scene measures its frames, and when it last drew one, none if out of sight since
     let release = |scene: &Option<Scene>, on: &mut Option<Attached>| {
         if let Some(old) = on.take() {
@@ -182,7 +202,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
         if !scene.as_ref().is_some_and(|x| x.ready) {
             let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, ..Default::default() };
             drop(s);
-            let p = unsafe { (api.open)(crash.as_ptr()) };
+            let p = unsafe { (api.open)(files.crash.as_ptr(), files.keep.as_ptr()) };
             if !p.is_null() {
                 let mut x = Scene { api, p, ready: false };
                 s = shared.lock();
@@ -197,14 +217,14 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
                 drop(s);
                 drop(window);
                 x.ready = unsafe { (api.load)(p, look.quality, &first) };
-                if x.ready { scene = Some(x); }
+                if x.ready { scene = Some(x); missing = Some(why(api, "")).filter(|m| !m.is_empty()); }
             }
             s = shared.lock();
             (drawn, watched, seen) = (0, false, None);
             if scene.is_some() { next = Instant::now(); }
             else {
                 failures += 1;
-                s.problem = Some("The graphics device did not start.".into());
+                s.problem = Some(why(api, "The graphics device did not start."));
                 next = Instant::now() + pause(failures.max(2));
             }
             last = None;
@@ -237,13 +257,20 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], crash: &CString) {
         if answer == LOST || answer == RENEW { release(&scene, &mut on); scene = None; failures += (answer == LOST) as u32; }
         let step = Duration::from_secs_f32(1.0 / look.fps.clamp(1.0, 240.0));
         next = if answer == DRAWN { (next + step).max(Instant::now().checked_sub(step).unwrap_or(now)) } else { Instant::now() + Duration::from_millis(30) + if answer == LOST { pause(failures) } else { Duration::ZERO } };
+        let mut trouble = (answer == LOST && drawn == 0).then(|| why(api, "The graphics device stopped."));
+        if answer == DRAWN && drawn == LOOK_AGAIN {
+            // some things turn out only while it plays
+            let all: Vec<_> = why(api, "").lines().filter(|l| l.starts_with("The graphics driver")).map(str::to_string).collect();
+            trouble = Some(all.join("\n")).filter(|t| !t.is_empty());
+        }
         s = shared.lock();
+        if trouble.is_some() { s.problem = trouble; }
         if answer == DRAWN {
             s.frames += 1;
             let gap = seen.replace(now).map_or(0.0, |t| (now - t).as_secs_f32() * 1e3);
             if watch { s.tally.add(&cost, gap); }
             drawn = drawn.saturating_add(1);
-            if drawn == 1 { s.problem = None; }
+            if drawn == 1 { s.problem = missing.clone(); }
             if drawn == 300 { failures = 0; } // it lasts; one that keeps failing is tried ever more rarely
         }
     }

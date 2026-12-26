@@ -31,6 +31,20 @@ The tabletop city (e5e17b3): place and look change the picture, a tap hides the 
 - **Every scene**, on a computer with Vulkan's validation layer: all 18 turns, no error, and memory stays level on the way back.
 - **Every scene** on 17: the emulator itself stops at the overgrown yard, the fourth scene, each of the three times. The crash file shows a null pointer inside its software graphics driver (`libvk_swiftshader.so`). The yard alone gets through there, and the same driver gets through the yard and all scenes after it on a computer. So the scenes from the six forests on have not been measured on Android.
 
+## Kept shaders, and a driver that refuses one (3d36c2f, on Android 17)
+
+A scratch copy with a pretend driver that refuses the test scene's shader on request:
+
+- Refused twice: the page names the shader and the error, instead of only "The graphics device did not start.", and the file with compiled shaders is gone.
+- Refused once: the scene plays, with the shader as it is, and the log says so.
+- Before and after: it plays, and the file is there in the code cache. This driver keeps next to nothing in it (116 bytes), so the time it saves cannot be measured here.
+
+- The archipelago was that phone's wallpaper then and has a shader of the same name. It ended with a crash while loading, as wgpu's leftovers cannot be read, and its note gave only that. The note now starts with the refusal (checked on a computer).
+
+Since then a refused shader only leaves out what it draws, and the page says which one it is. Tried on a computer with the brutalist city without its `stones`, under the validation layer: no complaint.
+
+The app as it is: the brutalist city (its shaders for appearing stretches split) and the archipelago play on their pages, with no complaint in the log.
+
 ## Findings
 
 - Settings panel on Android 17: it covered 63% of the screen there and 53% on 14. Fixed in 1cc8aa8 and looked at again on e5e17b3: 53% on both, and right in landscape.
