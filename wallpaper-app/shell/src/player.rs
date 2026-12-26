@@ -85,7 +85,7 @@ pub fn library(name: &str) -> Result<&'static Api, String> {
 pub struct Files { pub crash: CString, pub keep: CString }
 
 /// Frames after which a scene is asked once more whether anything is wrong.
-const LOOK_AGAIN: u32 = 30;
+const LOOK_AGAIN: u32 = 90;
 
 /// What went wrong last, in the scene's own words.
 pub(crate) fn why(api: &Api, otherwise: &str) -> String {

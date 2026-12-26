@@ -284,6 +284,18 @@ impl Gpu {
         entry: &str,
         layouts: &[&BindGroupLayout],
     ) -> ComputePipeline {
+        self.worker_with(label, module, entry, layouts, &[])
+    }
+
+    /// The same with values for the constants that the shader leaves open.
+    pub fn worker_with(
+        &self,
+        label: &str,
+        module: &ShaderModule,
+        entry: &str,
+        layouts: &[&BindGroupLayout],
+        constants: &[(&str, f64)],
+    ) -> ComputePipeline {
         let bind_group_layouts: Vec<_> = layouts.iter().map(|l| Some(*l)).collect();
         let layout =
             PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &bind_group_layouts, immediate_size: 0 };
@@ -292,7 +304,7 @@ impl Gpu {
             layout: Some(&self.device.create_pipeline_layout(&layout)),
             module,
             entry_point: Some(entry),
-            compilation_options: Default::default(),
+            compilation_options: PipelineCompilationOptions { constants, ..Default::default() },
             cache: None,
         })
     }
@@ -309,6 +321,18 @@ impl Gpu {
         color_attachments: &[Option<RenderPassColorAttachment>],
         depth_stencil_attachment: Option<RenderPassDepthStencilAttachment>,
     ) -> RenderPass<'e> {
+        self.draw_and_count(encoder, label, color_attachments, depth_stencil_attachment, None)
+    }
+
+    /// The same for a pass that may count what it draws.
+    pub fn draw_and_count<'e>(
+        &self,
+        encoder: &'e mut CommandEncoder,
+        label: &'static str,
+        color_attachments: &[Option<RenderPassColorAttachment>],
+        depth_stencil_attachment: Option<RenderPassDepthStencilAttachment>,
+        occlusion_query_set: Option<&QuerySet>,
+    ) -> RenderPass<'e> {
         let timestamp_writes = self.time(label).map(|(query_set, i)| RenderPassTimestampWrites {
             query_set,
             beginning_of_pass_write_index: Some(i),
@@ -319,6 +343,7 @@ impl Gpu {
             color_attachments,
             depth_stencil_attachment,
             timestamp_writes,
+            occlusion_query_set,
             ..Default::default()
         })
     }

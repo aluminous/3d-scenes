@@ -97,6 +97,35 @@ fn write_call(number: u32, me: u32) {
     }
 }
 
+/// The same for Way::Ranges in render/hidden.rs: everything from the first piece that is wanted to the last, without a list.
+fn write_range(number: u32, me: u32) {
+    if me != 0u {
+        return;
+    }
+    let s = parts[number];
+    var first = s.pieces;
+    var end = 0u;
+    for (var i = 0u; i < s.pieces; i++) {
+        if wanted[i] != 0u {
+            first = min(first, i);
+            end = i + 1u;
+        }
+    }
+    let start = min(first * PIECE, s.faces);
+    let count = max(min(end * PIECE, s.faces), start) - start;
+    calls[number] = Call(count * 6u, 1u, (s.first_face + start) * 6u, 0, 0u);
+}
+
+override RANGES = false;
+
+fn write(number: u32, me: u32) {
+    if RANGES {
+        write_range(number, me);
+    } else {
+        write_call(number, me);
+    }
+}
+
 /// Those that were seen in the frame before. Most of them still are, so they hide most of the others.
 @compute @workgroup_size(64)
 fn list_known(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_index) me: u32) {
@@ -106,7 +135,7 @@ fn list_known(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_inde
         wanted[i] = u32(piece.seen != 0u && in_view(piece.low + s.offset, piece.high + s.offset, false));
     }
     workgroupBarrier();
-    write_call(part.x, me);
+    write(part.x, me);
 }
 
 /// All that can be seen, once the tiles know what those hide.
@@ -120,5 +149,5 @@ fn list_seen(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_index
         pieces[s.first_piece + i].seen = seen;
     }
     workgroupBarrier();
-    write_call(part.x, me);
+    write(part.x, me);
 }

@@ -51,13 +51,30 @@ pub struct Part {
     pub faces: u32,
 }
 
-/// Whether the graphics card can be trusted with the lists.
+/// Ways to draw from the lists. An Adreno 830 draws nothing the first way, so the next one is tried until one works.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    /// Right from where the shader wrote them.
+    InPlace,
+    /// The corners are copied first.
+    CopiedCorners,
+    /// The calls, too.
+    CopiedAll,
+    /// Lists and drawing are handed over one after the other.
+    Apart,
+    /// No list of corners: from the first piece that is seen to the last.
+    Ranges,
+    /// Everything, without asking whether it is seen.
+    Everything,
+}
+
+const WAYS: [Way; 6] = [Way::InPlace, Way::CopiedCorners, Way::CopiedAll, Way::Apart, Way::Ranges, Way::Everything];
+
+/// Whether the present way works.
 enum Trust {
     NotYet,
     Asked(Proof),
     Yes,
-    /// Everything has to be drawn, and why.
-    No(String),
 }
 
 /// A stretch that may be seen.
@@ -72,8 +89,12 @@ pub struct Seen<'a> {
 
 pub struct Hidden {
     find_farthest: ComputePipeline,
-    list_known: ComputePipeline,
-    list_seen: ComputePipeline,
+    gather_farthest: ComputePipeline,
+    /// The lists of what was known and of what can be seen.
+    listers: [ComputePipeline; 2],
+    /// What these are made from.
+    module: ShaderModule,
+    base_layout: BindGroupLayout,
     tiles_layout: BindGroupLayout,
     lists_layout: BindGroupLayout,
     pieces: Buffer,
@@ -85,7 +106,14 @@ pub struct Hidden {
     /// Parts in this frame, and the places for their corners.
     listed: Vec<Part>,
     places: u32,
+    way: Way,
     trust: Trust,
+    /// What came of the ways that have been tried.
+    tried: String,
+    /// The corners and the calls, for the ways that copy them.
+    copies: Option<[Buffer; 2]>,
+    /// Whether anything gets drawn at all.
+    watch: QuerySet,
 }
 
 /// What has to be tied together again when the picture gets another size or the lists get longer.
@@ -111,8 +139,10 @@ impl Hidden {
         let boxes = MOST_STRETCHES * MOST_PIECES * size_of::<Piece>();
         Self {
             find_farthest: worker(&tiles, "find_farthest", &tiles_layout),
-            list_known: worker(&lists, "list_known", &lists_layout),
-            list_seen: worker(&lists, "list_seen", &lists_layout),
+            gather_farthest: worker(&tiles, "gather_farthest", &tiles_layout),
+            listers: Self::listers(gpu, &lists, &[base, &lists_layout], false),
+            module: lists,
+            base_layout: base.clone(),
             tiles_layout,
             lists_layout,
             pieces: gpu.buffer("pieces", BufferUsages::STORAGE, boxes as u64),
@@ -126,8 +156,21 @@ impl Hidden {
             groups: None,
             listed: Vec::new(),
             places: 0,
+            way: Way::InPlace,
             trust: Trust::NotYet,
+            tried: String::new(),
+            copies: None,
+            watch: gpu.device.create_query_set(&QuerySetDescriptor {
+                label: Some("anything drawn"),
+                ty: QueryType::Occlusion,
+                count: 1,
+            }),
         }
+    }
+
+    fn listers(gpu: &Gpu, module: &ShaderModule, layouts: &[&BindGroupLayout], ranges: bool) -> [ComputePipeline; 2] {
+        let constants = [("RANGES", f64::from(u8::from(ranges)))];
+        ["list_known", "list_seen"].map(|entry| gpu.worker_with(entry, module, entry, layouts, &constants))
     }
 
     fn corners(gpu: &Gpu, bytes: u64) -> Buffer {
@@ -145,11 +188,7 @@ impl Hidden {
 
     /// Gets ready for a frame. `depth`: the picture of depth that belongs to it.
     pub fn prepare<'a>(&mut self, gpu: &Gpu, stretches: impl Iterator<Item = Seen<'a>>, depth: &TextureView) {
-        if let Trust::Asked(proof) = &self.trust
-            && let Some(verdict) = proof.verdict()
-        {
-            self.trust = verdict.map_or_else(Trust::No, |()| Trust::Yes);
-        }
+        self.settle(gpu);
         let mut first_corner = 0;
         let mut parts = Vec::new();
         for Seen { place, offset, painted } in stretches {
@@ -179,6 +218,30 @@ impl Hidden {
         }
     }
 
+    /// Goes on to the next way if the present one has turned out not to work.
+    fn settle(&mut self, gpu: &Gpu) {
+        let Trust::Asked(proof) = &self.trust else { return };
+        let Some(verdict) = proof.verdict() else { return };
+        let (works, what) = match &verdict {
+            Ok(what) => (true, what),
+            Err(what) => (false, what),
+        };
+        if !works || !self.tried.is_empty() || !what.is_empty() {
+            let word = if works { "works" } else { "fails" };
+            self.tried +=
+                &format!("{}{:?} {word}: {what:.160}", if self.tried.is_empty() { "" } else { "; " }, self.way);
+        }
+        if works {
+            self.trust = Trust::Yes;
+            return;
+        }
+        let next = WAYS.iter().position(|w| *w == self.way).map_or(WAYS.len(), |i| i + 1);
+        self.way = WAYS.get(next).copied().unwrap_or(Way::Everything);
+        self.trust = if self.way == Way::Everything { Trust::Yes } else { Trust::NotYet };
+        self.listers =
+            Self::listers(gpu, &self.module, &[&self.base_layout, &self.lists_layout], self.way == Way::Ranges);
+    }
+
     fn tie(&self, gpu: &Gpu, depth: &TextureView) -> Groups {
         let size = [depth.texture().width(), depth.texture().height()];
         let tiles = |wide: u32| size.map(|v| v.div_ceil(wide));
@@ -202,7 +265,7 @@ impl Hidden {
         let mut pass = f.gpu.work(encoder, "known pieces");
         pass.set_bind_group(0, f.base, &[]);
         pass.set_bind_group(1, &groups.lists, &[]);
-        pass.set_pipeline(&self.list_known);
+        pass.set_pipeline(&self.listers[0]);
         pass.dispatch_workgroups(self.listed.len() as u32, 1, 1);
     }
 
@@ -213,32 +276,84 @@ impl Hidden {
         pass.set_bind_group(0, f.base, &[]);
         pass.set_bind_group(1, &groups.tiles, &[]);
         pass.set_pipeline(&self.find_farthest);
-        pass.dispatch_workgroups(groups.across[0], groups.across[1], 1);
+        // 64 small tiles to a group, then 64 large ones
+        let [across, up] = groups.across;
+        pass.dispatch_workgroups(across.div_ceil(2), up.div_ceil(2), 1);
+        pass.set_pipeline(&self.gather_farthest);
+        pass.dispatch_workgroups(across.div_ceil(8), up.div_ceil(8), 1);
         pass.set_bind_group(1, &groups.lists, &[]);
-        pass.set_pipeline(&self.list_seen);
+        pass.set_pipeline(&self.listers[1]);
         pass.dispatch_workgroups(self.listed.len() as u32, 1, 1);
     }
 
-    /// Has a look at the lists of this frame, unless that has been done. For a frame in which nothing is still appearing.
-    pub fn prove(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder) {
-        if let (Trust::NotYet, Some(groups)) = (&self.trust, &self.groups) {
-            let from = [&self.calls, &self.corners, &groups.farthest];
-            self.trust = Trust::Asked(Proof::new(gpu, encoder, &self.listed, self.places, from));
+    /// Gets a list that has just been written ready for drawing.
+    pub fn hand_over(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder) {
+        match self.way {
+            Way::CopiedCorners | Way::CopiedAll => {
+                let bytes = u64::from(self.places) * 4;
+                if self.copies.as_ref().is_none_or(|[corners, _]| corners.size() < bytes) {
+                    let corners = gpu.buffer("corners to draw", BufferUsages::INDEX, self.corners.size());
+                    let calls = gpu.buffer("calls to draw", BufferUsages::INDIRECT, self.calls.size());
+                    self.copies = Some([corners, calls]);
+                }
+                if let Some([corners, calls]) = &self.copies {
+                    encoder.copy_buffer_to_buffer(&self.corners, 0, corners, 0, bytes);
+                    encoder.copy_buffer_to_buffer(&self.calls, 0, calls, 0, self.listed.len() as u64 * CALL);
+                }
+            }
+            Way::Apart => {
+                let done = std::mem::replace(encoder, gpu.encoder("city goes on"));
+                gpu.queue.submit([done.finish()]);
+            }
+            Way::InPlace | Way::Ranges | Way::Everything => {}
         }
     }
 
-    /// Why the lists are of no use here and everything has to be drawn instead.
-    pub fn trouble(&self) -> Option<&str> {
-        if let Trust::No(why) = &self.trust { Some(why) } else { None }
+    /// Whether the present way still has to be tried out.
+    pub fn is_new(&self) -> bool {
+        matches!(self.trust, Trust::NotYet) && self.groups.is_some()
     }
 
-    /// Gets ready to draw what is on the lists.
-    pub fn begin(&self, pass: &mut RenderPass) {
-        pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint32);
+    /// Counts what is drawn first, in a frame that is looked at.
+    pub fn watch(&self) -> &QuerySet {
+        &self.watch
+    }
+
+    /// Has a look at what the lists of this frame are and what came of them. For a frame in which nothing is still appearing.
+    pub fn prove(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder) {
+        if let Some(groups) = &self.groups {
+            let from = [&self.calls, &self.corners, &groups.farthest];
+            let ranges = self.way == Way::Ranges;
+            self.trust = Trust::Asked(Proof::new(gpu, encoder, &self.listed, self.places, from, &self.watch, ranges));
+        }
+    }
+
+    /// What came of the ways that were tried, once it is settled, if there is anything odd about it.
+    pub fn trouble(&self) -> Option<&str> {
+        (matches!(self.trust, Trust::Yes) && !self.tried.is_empty()).then_some(&self.tried)
+    }
+
+    /// Whether to draw from the lists. As long as they are being tried out, only the depth is, which nobody sees.
+    pub fn is_of_use(&self, first: bool) -> bool {
+        self.way != Way::Everything && (first || matches!(self.trust, Trust::Yes))
+    }
+
+    /// Gets ready to draw what is on the lists. `quads`: corners for any number of faces, one after the other.
+    pub fn begin(&self, pass: &mut RenderPass, quads: &Buffer) {
+        let corners = match (&self.copies, self.way) {
+            (Some([corners, _]), Way::CopiedCorners | Way::CopiedAll) => corners,
+            (_, Way::Ranges) => quads,
+            _ => &self.corners,
+        };
+        pass.set_index_buffer(corners.slice(..), IndexFormat::Uint32);
     }
 
     /// Draws what is on one of the lists. `number`: which of the stretches in [`Hidden::prepare`] it is. `who`: who paints it.
     pub fn draw(&self, pass: &mut RenderPass, number: usize, who: usize) {
-        pass.draw_indexed_indirect(&self.calls, (number * PAINTERS + who) as u64 * CALL);
+        let calls = match (&self.copies, self.way) {
+            (Some([_, calls]), Way::CopiedAll) => calls,
+            _ => &self.calls,
+        };
+        pass.draw_indexed_indirect(calls, (number * PAINTERS + who) as u64 * CALL);
     }
 }

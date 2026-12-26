@@ -111,7 +111,7 @@ impl Wallpaper {
         self.scene.renderer.resize(self.window, self.share() * self.pace.share());
     }
 
-    /// What the graphics card gets wrong, if that has turned out. The scene shows all the same.
+    /// What is odd about how the graphics card draws from lists, if anything. The scene is complete all the same.
     pub fn trouble(&self) -> Option<&str> {
         self.scene.renderer.trouble()
     }
