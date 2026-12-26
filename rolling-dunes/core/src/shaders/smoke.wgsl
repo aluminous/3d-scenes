@@ -3,6 +3,7 @@
 @group(1) @binding(0) var scene_t: texture_2d<f32>;
 @group(2) @binding(0) var fine_t: texture_2d<f32>;
 @group(2) @binding(1) var rough_t: texture_2d<f32>;
+@group(3) @binding(0) var streams_t: texture_2d<f32>;
 struct Out {
   @builtin(position) at: vec4f,
   @location(0) way: vec3f, // from the eye
@@ -65,8 +66,8 @@ fn gusts(p: vec2f, wide: f32) -> vec4f {
   o.dark1 = shadows(to.xy - off, below);
   // of a whole piece it is the mean
   let long = distance(a.xy, b.xy);
-  o.gust0 = gusts(from_.xy, long);
-  o.gust1 = gusts(to.xy, long);
+  o.gust0 = gusts(from_.xy - off, long);
+  o.gust1 = gusts(to.xy - off, long);
   o.at = f.clip*vec4f(o.way, 1.);
   if there <= 0. { o.at = vec4f(0., 0., -1., 1.); }
   return o;
@@ -133,6 +134,7 @@ fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
   let turns = ((((o.x ^ o.y) & 1u)*2u + (o.y & 1u))*4u) + (((o.x ^ o.y) >> 1u)*2u + (o.y >> 1u));
   let shift = (f32(turns) + 0.5)/16.;
   let across = dot(f.eye.xy, side);
+  let ends = dot(f.eye.xy + a.xy, wind);
   let px = 2.*f.eye.w;
   var thick = 0.;
   var sunny = 0.;
@@ -161,21 +163,21 @@ fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
     if r.r + r.g < 0.0015 || free <= 0. { continue; }
     let age = r.b/max(r.g, 1e-4);
     let began = r.a/max(r.g, 1e-4);
-    // it did not come over the edge evenly, but in streamers about a meter apart that wander and last for a moment. On its
-    // way they mix
-    let when = f.wind.w - age;
-    let bent = turmoil.x*min(age, 5.)*1.8 + finer.y*min(age, 2.)*0.5;
-    let blur = log2(max(max(at*px, 0.015 + 0.10*age), 0.0273)/0.0273);
-    let streamers = textureSampleLevel(noise_t, round_, vec2f((c + bent)/7. + began*0.5, when/8. + began*0.4), blur).r;
+    // what comes over the edge is what ran up to it on the ground, in streamers. On its way they mix
+    let aside = turmoil.x*min(age, 5.)*1.8 + finer.y*min(age, 2.)*0.5;
+    let from_ = moves_with(vec2f(ends + p.x*dot(edge.xy, wind) + 2.*began, c + aside), f.wind.w - age);
+    let wide_ = max(at*px, 0.05 + 0.25*age);
+    let runs = running(from_, bends(from_), wide_);
     let gust = mix(between(v.gust0, vec4f(0., 1.5, 4., 9.), age), between(v.gust1, vec4f(0., 1.5, 4., 9.), age), p.x);
     let smokes = mix(v.from_.w, v.to.w, p.x);
-    let much = smokes*gust*(0.12 + 2.1*smoothstep(0.80, 1.35, streamers + 1.1*turmoil.y + 0.5))*(2.2*r.r + r.g)*free*smoothstep(0.3, 3., at)*step_;
+    let much = smokes*gust*carries(runs, wide_)*(2.2*r.r + r.g)*free*smoothstep(0.3, 3., at)*step_;
     thick += much;
     where_ += much*at;
     let dark = mix(between(v.dark0, vec4f(1.5, 6., 20., 55.), p.y), between(v.dark1, vec4f(1.5, 6., 20., 55.), p.y), p.x);
     sunny += much*smoothstep(-0.10 - 0.04*p.y, 0.12 + 0.05*p.y, p.z - dark);
   }
-  let alpha = 1. - exp(-thick*0.21*f.touch.z);
+  // right behind the edge that is 0.32 for all that lies above one point
+  let alpha = 1. - exp(-thick*DENSE/0.32*f.touch.z);
   if alpha < 0.002 { discard; }
   let sun = sunny/thick;
   let at = where_/thick;

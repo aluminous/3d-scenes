@@ -1,4 +1,5 @@
 // The ground: sand from the shape of a dune down to the single grain, and rock.
+@group(1) @binding(0) var streams_t: texture_2d<f32>;
 struct Out {
   @builtin(position) at: vec4f,
   @location(0) @interpolate(perspective, centroid) way: vec3f, // from the eye to the ground
@@ -458,38 +459,23 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let exposed = (1. - smoothstep(0., 0.5, s.still.x))*(1. - smoothstep(0.45, 0.6, steep))*smoothstep(0.3, 1.5, far);
   if f.wind.z > 0.05 && exposed > 0. {
     let q = on_wind(p);
-    let gx = on_wind(dx);
-    let gy = on_wind(dy);
     let t = f.wind.w;
     // the wind is fastest where the land ends that it was driven up by
-    let near_ = sat(-s.still.x);
-    let wide_ = max(length(dx), length(dy));
-    let blown = lifts(gust(q, t, wide_))*(0.25 + 0.75*near_*near_)*exposed;
+    let near_ = s.still.y;
+    let blown = lifts(gust(q, t, max(length(dx), length(dy))))*(0.25 + 0.75*near_*near_)*exposed;
     if blown > 0.01 {
-      // it runs in streamers, narrow ones about a meter apart that wander. None lasts for long, and they are not equally fast:
-      // each time for some seconds they run on, while others come up between them
-      let pace = 3.2 + 5.5*noise(q/vec2f(170., 90.) + 0.2).r + 1.5*near_;
-      let bent = 3.*(noise(vec2f((q.x - 3.*t)/52., q.y/29.)).g - 0.5);
-      var sum = 0.;
-      var all_ = 0.;
-      for (var i = 0; i < 2; i++) {
-        let turn = t/4. + 0.5*f32(i);
-        let n = floor(turn);
-        let gone = turn - n;
-        let w = 1. - abs(2.*gone - 1.);
-        let own = three(vec2i(i32(n) & 63, i), 62u);
-        let run = q.x - pace*4.*(gone - 0.5);
-        // of two sizes that have no common measure, or one would see them come again and again side by side
-        let a = textureSampleGrad(noise_t, round_, vec2f(run/42., (q.y + bent)/6.1) + own.xy, gx/vec2f(42., 6.1), gy/vec2f(42., 6.1)).r;
-        let b = textureSampleGrad(noise_t, round_, vec2f(run/71., (q.y + bent)/16.7) + own.yz, gx/vec2f(71., 16.7), gy/vec2f(71., 16.7)).g;
-        sum += w*(0.6*a + 0.65*b - 0.625);
-        all_ += w*w;
-      }
-      // far away one no longer tells one from the next
-      let much = blown*(0.06 + 1.1*mix(smoothstep(0.03, 0.32, sum/sqrt(all_)), 0.2, smoothstep(0.25, 1.5, wide_)));
-      // along the ground one looks through more of it
-      let thick = 1. - exp(-much*0.34/max(-d.z*2. + 0.10, 0.10));
-      c = mix(c, flying(d, sun), thick*0.8);
+      // It is a layer on the ground, some 15 cm high and thinner toward the top. A look along the ground is in it for a long
+      // way, and so goes through one streamer after the other: that is what makes them soft. From afar they are to look like
+      // silk, not like scratches
+      let low = max(-onto, 0.02);
+      let way = on_wind(d.xy)*0.15/low;
+      let blur = max(0.05/low, 4.*px);
+      let from_ = moves_with(q, t);
+      let bent = bends(from_);
+      let runs = 0.25*(running(from_ - 0.13*way, bent, blur) + running(from_ - 0.47*way, bent, blur)
+        + running(from_ - 0.98*way, bent, blur) + running(from_ - 2.08*way, bent, blur));
+      let thick = 1. - exp(-blown*carries(runs, blur)*DENSE*f.touch.z/(low + 0.03));
+      c = mix(c, flying(d, sun), thick);
       changes = max(changes, thick);
     }
   }

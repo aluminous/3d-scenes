@@ -1,7 +1,7 @@
 //! Makes the three calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
-//! panics. Then lets sand slide for a while and looks at where it is. `check odd`, `check days` and `check slides` do a part
-//! of it each.
+//! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check days` and
+//! `check slides` do a part of it each.
 
 use rolling_dunes::places::PLACES;
 use rolling_dunes::wallpaper::{Hand, Input, Wallpaper};
@@ -116,6 +116,29 @@ fn slides() {
     assert!(dust[0] > 0.2 && dust[1] > 0.2, "the dust ends in the middle of the sky");
 }
 
+/// The sand that runs over the ground: at any moment about as much as `running.wgsl` counts on, but not in the same places.
+fn streamers() {
+    const MEAN: f32 = 0.0925;
+    let (gpu, _) = pollster::block_on(native::open());
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 0);
+    let (mut last, mut means, mut most) = (vec![], vec![], 0f32);
+    for _ in 0..12 {
+        scene.blow(2., 0.7);
+        let sand: Vec<f32> = native::numbers::<1>(&scene.gpu, scene.running()).into_iter().flatten().collect();
+        assert!(sand.iter().all(|v| (0. ..1.51).contains(v)), "more sand than the wind lifts");
+        means.push(sand.iter().sum::<f32>() / sand.len() as f32 / MEAN);
+        most = sand.iter().fold(most, |a, v| a.max(*v / MEAN));
+        let changed = sand.iter().zip(&last).map(|(a, b): (&f32, &f32)| (a - b).abs()).sum::<f32>() / sand.len() as f32;
+        assert!(last.is_empty() || changed > 0.4 * MEAN, "the streamers stand still");
+        last = sand;
+    }
+    let mean = means.iter().sum::<f32>() / means.len() as f32;
+    let [low, high] = [f32::min, f32::max].map(|f| means.iter().copied().reduce(f).expect("some"));
+    println!("streamers: {mean:.2} of what is taken for their mean ({low:.2} to {high:.2}), at most {most:.1}");
+    assert!((0.9..1.1).contains(&mean) && low > 0.75 && high < 1.25, "`MEAN` in `running.wgsl` is not the mean");
+}
+
 /// Fingers move the view, also when they come and go between two frames; and two taps bring it back.
 fn quick_fingers(device: &Device, queue: &Queue, plain: Input) {
     let plain = Input { settings: &[3., 0., 0.25, 0.], ..plain };
@@ -173,6 +196,7 @@ fn main() {
     let half = std::env::args().nth(1);
     if matches!(half.as_deref(), None | Some("slides")) {
         slides();
+        streamers();
     }
     if half.as_deref() == Some("slides") {
         return;

@@ -11,6 +11,7 @@ use crate::plume::Plume;
 use crate::shadows::Shadows;
 use crate::sky::{self, Lamps, Sky};
 use crate::slides::Slides;
+use crate::streamers::Streamers;
 use crate::upscale::{Small, Upscale};
 use crate::{air, moon, pack, tile};
 use wgpu::*;
@@ -157,6 +158,7 @@ pub struct Scene {
     /// The smoke, and what takes the dots out of it.
     smoke: [RenderPipeline; 2],
     plume: Plume,
+    streamers: Streamers,
     hops: RenderPipeline,
     blur: [RenderPipeline; 3],
     glare: [RenderPipeline; 2],
@@ -328,10 +330,17 @@ impl Scene {
         });
         let module = |name: &str, text: &str| gpu.module(name, &format!("{COMMON}{text}"));
         let [ground, behind, upscale, smoke, blur, glare, last] = [
-            ("ground", include_str!("shaders/ground.wgsl")),
+            ("ground", concat!(include_str!("shaders/running.wgsl"), include_str!("shaders/ground.wgsl"))),
             ("sky", include_str!("shaders/sky.wgsl")),
             ("upscale", include_str!("shaders/upscale.wgsl")),
-            ("smoke", concat!(include_str!("shaders/slice.wgsl"), include_str!("shaders/smoke.wgsl"))),
+            (
+                "smoke",
+                concat!(
+                    include_str!("shaders/slice.wgsl"),
+                    include_str!("shaders/running.wgsl"),
+                    include_str!("shaders/smoke.wgsl")
+                ),
+            ),
             ("blur", include_str!("shaders/blur.wgsl")),
             ("glare", include_str!("shaders/glare.wgsl")),
             ("last", concat!(include_str!("shaders/final.wgsl"), include_str!("shaders/hops.wgsl"))),
@@ -353,7 +362,7 @@ impl Scene {
         };
         let smoke = gpu.pipeline(&Look {
             label: "smoke",
-            layouts: &[&layout, &one, &two],
+            layouts: &[&layout, &one, &two, &one],
             buffers: &[VertexBufferLayout {
                 array_stride: 48,
                 step_mode: VertexStepMode::Instance,
@@ -395,9 +404,10 @@ impl Scene {
         let mut land = [None, None];
         let mut up = None;
         let modules = [ground, behind, upscale];
-        Self::prepare(&gpu, &layout, &modules, effort, &mut land, &mut up);
+        Self::prepare(&gpu, [&layout, &one], &modules, effort, &mut land, &mut up);
         let screen = Self::screen(&gpu, [&one, &two, &four], effort, up.as_ref(), size);
         let plume = Plume::new(&gpu, &two, &samplers);
+        let streamers = Streamers::new(&gpu, &one, &patterns[1], &samplers[1]);
         Self {
             gpu,
             effort,
@@ -418,6 +428,7 @@ impl Scene {
             chosen: vec![],
             smoke,
             plume,
+            streamers,
             hops,
             blur,
             glare,
@@ -436,7 +447,7 @@ impl Scene {
     /// Makes the pipelines that this effort needs and that are not there yet.
     fn prepare(
         gpu: &Gpu,
-        layout: &BindGroupLayout,
+        [layout, one]: [&BindGroupLayout; 2],
         [ground, behind, upscale]: &[ShaderModule; 3],
         effort: Effort,
         land: &mut [Option<[RenderPipeline; 2]>; 2],
@@ -452,7 +463,7 @@ impl Scene {
                 module: ground,
                 vertex: "vs",
                 fragment: "fs",
-                layouts: &[layout],
+                layouts: &[layout, one],
                 buffers: &[VertexBufferLayout {
                     array_stride: 16,
                     step_mode: VertexStepMode::Instance,
@@ -466,7 +477,8 @@ impl Scene {
                 samples: if small { 1 } else { effort.samples },
             };
             let depth = Some((CompareFunction::GreaterEqual, false));
-            [gpu.pipeline(&ground), gpu.pipeline(&Look { label: "sky", module: behind, buffers: &[], depth, ..ground })]
+            let sky = Look { label: "sky", module: behind, layouts: &[layout], buffers: &[], depth, ..ground };
+            [gpu.pipeline(&ground), gpu.pipeline(&sky)]
         });
     }
 
@@ -574,7 +586,8 @@ impl Scene {
         let upscale = if by.is_finite() { by.clamp(1., 3.) } else { 1. };
         if upscale != self.effort.upscale {
             self.effort.upscale = upscale;
-            Self::prepare(&self.gpu, &self.layout, &self.modules, self.effort, &mut self.land, &mut self.up);
+            let layouts = [&self.layout, &self.one];
+            Self::prepare(&self.gpu, layouts, &self.modules, self.effort, &mut self.land, &mut self.up);
             self.renew(self.screen.size);
         }
     }
@@ -680,11 +693,12 @@ impl Scene {
             gpu.fill(&marks, k as u32, &[&marks_]);
             let s = land.sweep(k, land.wind, crests::STILL, still.last()).straight();
             let of = |v: &[f32]| -> Vec<f32> { (0..m * m).map(|i| v[i / m * 2 * N + i % m * 2]).collect() };
-            let (over, far) = (of(&s.over), of(&s.far));
-            // where the wind comes to the ground, less than 0: how near the next edge is
+            let over = of(&s.over);
+            // where the wind comes to the ground, less than 0: how near the next edge is. That also by itself, as between
+            // the two there would be a gap
             let before = land.before(k, &over, edges.as_deref());
             let both: Vec<f32> =
-                (0..m * m).flat_map(|i| if over[i] > 0. { [over[i], far[i]] } else { [-before[i], 0.] }).collect();
+                over.iter().zip(&before).flat_map(|(o, b)| [if *o > 0. { *o } else { -b }, *b]).collect();
             gpu.fill(&still_t, k as u32, &[&halves(&both)]);
             edges = Some(before);
             still.push(s);
@@ -748,12 +762,18 @@ impl Scene {
         self.here.slides.as_ref().map(Slides::sand)
     }
 
+    /// The sand that runs over the ground (`streamers.rs`). For tests.
+    pub fn running(&self) -> &Texture {
+        self.streamers.sand()
+    }
+
     /// Lets the wind blow for so many seconds without a picture. For tests.
     pub fn blow(&mut self, seconds: f32, wind: f32) {
         for _ in 0..(seconds * 30.) as usize {
             let blown = (0.4 + 0.9 * wind) / 30.;
             self.clock = (self.clock + blown) % ROUND;
             self.plume.step(&self.gpu, blown);
+            self.streamers.step(&self.gpu, blown, self.clock);
             if let (Some(slides), Some((.., every))) = (&mut self.here.slides, self.here.as_it_is.slides) {
                 slides.step(&self.gpu, 1. / 30., wind, every, |_| true);
             }
@@ -912,6 +932,9 @@ impl Scene {
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
 
+        if now.wind > 0.05 {
+            self.streamers.step(&self.gpu, blown, self.clock);
+        }
         // the air behind the edges that one sees
         let smoking = if now.wind * p.smoke > 0.05 { here.crests.choose(eye, &lens.planes()) } else { vec![] };
         if !smoking.is_empty() {
@@ -929,6 +952,7 @@ impl Scene {
             let to = up.map_or(&side.light, |(_, small)| &small.light);
             let mut pass = gpu.draw(&mut encoder, "land", to, screen.many.as_ref(), Some(&screen.depth));
             pass.set_bind_group(0, &here.group, &[]);
+            pass.set_bind_group(1, self.streamers.group(), &[]);
             pass.set_pipeline(ground);
             pass.set_vertex_buffer(0, self.squares.slice(..));
             pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);
@@ -944,6 +968,7 @@ impl Scene {
             pass.set_bind_group(0, &here.group, &[]);
             pass.set_bind_group(1, &side.smoke_group, &[]);
             pass.set_bind_group(2, self.plume.group(), &[]);
+            pass.set_bind_group(3, self.streamers.group(), &[]);
             pass.set_pipeline(&self.smoke[0]);
             pass.set_vertex_buffer(0, here.crest_pieces.slice(..));
             for pieces in &smoking {

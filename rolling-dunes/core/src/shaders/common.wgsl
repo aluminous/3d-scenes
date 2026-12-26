@@ -137,7 +137,7 @@ struct Spot {
   sand: f32,   // how deep it lies, 0 to 1
   open: f32,   // how much of the sky is to be seen
   shade: vec2f, // how far above us all of the light passes; how far off is what keeps it away
-  still: vec2f, // the same for the wind. Where it comes to the ground, less than 0: -1 right before an edge behind which it does not
+  still: vec2f, // how far above us the wind passes, and less than 0 where it comes to the ground; how near the next edge is, 1 there
   cell: f32,
 }
 fn add(s: ptr<function, Spot>, p: vec2f, dx: vec2f, dy: vec2f, k: i32, w: f32) {

@@ -66,8 +66,8 @@ pub fn bytes(device: &Device, queue: &Queue, texture: &Texture, each: u32) -> Ve
     bytes.chunks_exact(row as usize).flat_map(|r| &r[..(w * each) as usize]).copied().collect()
 }
 
-/// The same for four numbers of 16 bits a pixel.
-pub fn numbers(gpu: &Gpu, texture: &Texture) -> Vec<[f32; 4]> {
+/// The same for so many numbers of 16 bits a pixel.
+pub fn numbers<const EACH: usize>(gpu: &Gpu, texture: &Texture) -> Vec<[f32; EACH]> {
     let number = |b: &[u8]| {
         let v = u32::from(b[0]) | u32::from(b[1]) << 8;
         let (much, part) = ((v >> 10 & 31) as i32, (v & 1023) as f32 / 1024.);
@@ -82,7 +82,8 @@ pub fn numbers(gpu: &Gpu, texture: &Texture) -> Vec<[f32; 4]> {
             size
         }
     };
-    read(gpu, texture, 8).chunks_exact(8).map(|p| [0, 2, 4, 6].map(|i| number(&p[i..i + 2]))).collect()
+    let bytes = read(gpu, texture, 2 * EACH as u32);
+    bytes.chunks_exact(2 * EACH).map(|p| std::array::from_fn(|i| number(&p[2 * i..2 * i + 2]))).collect()
 }
 
 /// Writes a picture to a PNG file.

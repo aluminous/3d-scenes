@@ -113,7 +113,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     }
     save(path, &scene.gpu, &canvas);
     if let (Some(to), Some(sand)) = (shot.0.get("slid"), scene.slid()) {
-        let high: Vec<f32> = numbers(&scene.gpu, sand).iter().map(|c| c[0] + c[1]).collect();
+        let high: Vec<f32> = numbers::<4>(&scene.gpu, sand).iter().map(|c| c[0] + c[1]).collect();
         let mut bytes = vec![];
         pack::pack(&pack::Grid::new(sand.width() as usize, &high, 0.001), &mut bytes);
         std::fs::write(to, bytes).expect("cannot write");

@@ -15,6 +15,7 @@ mod scene;
 mod shadows;
 mod sky;
 mod slides;
+mod streamers;
 mod tile;
 mod upscale;
 pub mod wallpaper;
