@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 /// How a scene is to be drawn.
 #[derive(Clone, Copy, Debug)]
-pub struct Case { pub quality: u32, pub hour: f32, pub settings: [f32; MAX_SETTINGS] }
+pub struct Case { pub quality: u32, pub hour: f32, pub settings: [f32; MAX_SETTINGS], pub extras: u32 }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Found {
@@ -20,6 +20,9 @@ pub struct Found {
 }
 
 pub struct Bench { api: &'static Api, files: Files, width: u32, height: u32, density: f32, scene: Option<Scene> }
+
+/// What is said of a scene that is to trace rays where that is not possible. The other extras can be had anywhere.
+pub const NO_RAYS: &str = "This graphics chip can't trace rays, or its driver doesn't say so.";
 
 const SHORT: u32 = 2;
 /// The time that passes in the scene per frame, the same for every case, so that all see the same.
@@ -41,7 +44,7 @@ impl Bench {
     pub fn measure(&mut self, case: &Case, seconds: f32) -> Result<Found, String> {
         let api = self.api;
         let gone = || why(api, "The graphics device stopped.");
-        let mut input = Input { hour: case.hour, settings: case.settings, ..Default::default() };
+        let mut input = Input { hour: case.hour, settings: case.settings, extras: case.extras, ..Default::default() };
         let mut found = Found::default();
         for _ in 0..2 {
             let start = Instant::now();
@@ -49,9 +52,10 @@ impl Bench {
             // Safety: as in player.rs. No window is ever passed on.
             unsafe {
                 if fresh {
-                    let p = (api.open)(self.files.crash.as_ptr(), self.files.keep.as_ptr());
+                    let p = (api.open)(self.files.crash.as_ptr(), self.files.keep.as_ptr(), case.extras);
                     if p.is_null() { return Err(why(api, "The graphics device did not start.")); }
                     let scene = Scene { api, p, ready: true };
+                    if case.extras & !(api.extras)(p) != 0 { return Err(NO_RAYS.into()); }
                     if !(api.load)(p, case.quality, &input) { return Err(gone()); }
                     let missing = why(api, ""); // it runs, but a time without all of it says nothing
                     if !missing.is_empty() { return Err(missing); }
@@ -62,7 +66,7 @@ impl Bench {
                 // the first frame has no time passed: the scene may jump to where it is asked to be
                 input.dt = 0.0;
                 let answer = (api.frame)(p, &input);
-                if answer == RENEW { (api.detach)(p); self.scene = None; continue; } // it is made for one quality
+                if answer == RENEW { (api.detach)(p); self.scene = None; continue; } // it is made for one quality and its extras
                 (api.wait)(p);
                 if fresh { found.load = start.elapsed().as_secs_f32(); }
                 input.dt = DT;

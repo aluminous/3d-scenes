@@ -3,10 +3,14 @@
 #![allow(dead_code)]
 use std::ffi::{c_char, c_void};
 
-pub const ABI: u32 = 3;
+pub const ABI: u32 = 4;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
 pub const ENTRY: &[u8] = b"scene_api\0";
 pub const MAX_SETTINGS: usize = 16;
+
+/// Extras: what some scenes can do on some graphics chips, if it is switched on. Each is a bit.
+/// Tracing rays, to find out what is mirrored and where light comes from.
+pub const RAYS: u32 = 1;
 
 /// Everything that can change from frame to frame. INTERFACE.md explains each field.
 #[repr(C)]
@@ -20,9 +24,11 @@ pub struct Input {
     /// x, y, and 1 while a finger is down.
     pub touch: [f32; 3],
     pub settings: [f32; MAX_SETTINGS],
+    /// The extras that are switched on. A scene is made for them: with others, `frame` answers RENEW.
+    pub extras: u32,
 }
 impl Default for Input {
-    fn default() -> Self { Input { dt: 0.0, hour: 12.0, page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: [0.0; 3], settings: [0.0; MAX_SETTINGS] } }
+    fn default() -> Self { Input { dt: 0.0, hour: 12.0, page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: [0.0; 3], settings: [0.0; MAX_SETTINGS], extras: 0 } }
 }
 
 /// The answer to `frame`.
@@ -31,7 +37,7 @@ pub const DRAWN: u32 = 0;
 pub const SKIPPED: u32 = 1;
 /// The graphics device is gone: close the scene and open it again.
 pub const LOST: u32 = 2;
-/// Nothing is wrong, but the scene has to be made again for the quality now asked for.
+/// Nothing is wrong, but the scene has to be made again for the quality or the extras now asked for.
 pub const RENEW: u32 = 3;
 
 /// What a frame costs, while `watch` is on. Times are in milliseconds, 0 when not known.
@@ -51,13 +57,13 @@ pub struct Cost {
 #[repr(C)]
 pub struct Api {
     pub abi: u32,
-    /// Opens the graphics device. Null if there is none. If the scene ever panics, the reason goes to the file `crash`. Compiled shaders are kept in the file `keep`, if one is named, for a quicker start.
-    pub open: unsafe extern "C" fn(crash: *const c_char, keep: *const c_char) -> *mut c_void,
+    /// Opens the graphics device. Null if there is none. If the scene ever panics, the reason goes to the file `crash`. Compiled shaders are kept in the file `keep`, if one is named, for a quicker start. `extras`: those that are switched on, as the graphics device has to know.
+    pub open: unsafe extern "C" fn(crash: *const c_char, keep: *const c_char, extras: u32) -> *mut c_void,
     /// Fills the window with one color (red, green, blue, 0 to 1), so there is something to see while the scene loads.
     pub cover: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, color: *const f32),
     /// Makes the scene. May take seconds, and holds no window while it does.
     pub load: unsafe extern "C" fn(*mut c_void, quality: u32, first: *const Input) -> bool,
-    /// Starts drawing to an ANativeWindow, which must outlive the matching detach. With a null window, and anywhere but on Android, the scene draws out of sight.
+    /// Starts drawing to an ANativeWindow, on a Mac a CAMetalLayer, which must outlive the matching detach. With a null window, and anywhere else, the scene draws out of sight.
     pub attach: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, density: f32, quality: u32) -> bool,
     pub detach: unsafe extern "C" fn(*mut c_void),
     pub frame: unsafe extern "C" fn(*mut c_void, *const Input) -> u32,
@@ -69,6 +75,8 @@ pub struct Api {
     pub cost: unsafe extern "C" fn(*mut c_void, *mut Cost),
     /// Returns once everything asked of the graphics chip is done.
     pub wait: unsafe extern "C" fn(*mut c_void),
+    /// The extras that this scene can do on this graphics chip, whether they are switched on or not.
+    pub extras: unsafe extern "C" fn(*mut c_void) -> u32,
     /// The names of the graphics chip and its driver, as text ending in 0 of at most `size` bytes.
     pub chip: unsafe extern "C" fn(*mut c_void, text: *mut c_char, size: usize),
     /// What has gone wrong since the last `open`, whichever copy of the scene it was, as text like that of `chip`. Empty if nothing has. After a `load` that went well: what is missing from the picture, as the driver refused its shaders. Needs no open scene.

@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 /// How the scene should look and move, apart from what changes every frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Look { pub quality: u32, pub fps: f32, pub settings: [f32; MAX_SETTINGS] }
-impl Default for Look { fn default() -> Self { Look { quality: 1, fps: 30.0, settings: [0.0; MAX_SETTINGS] } } }
+pub struct Look { pub quality: u32, pub fps: f32, pub settings: [f32; MAX_SETTINGS], pub extras: u32 }
+impl Default for Look { fn default() -> Self { Look { quality: 1, fps: 30.0, settings: [0.0; MAX_SETTINGS], extras: 0 } } }
 
 /// The time of day at one moment, and how many hours pass in a second.
 #[derive(Clone, Copy)]
@@ -62,6 +62,7 @@ struct State {
     frames: u64,
     watch: bool, // measure the frames
     tally: Tally,
+    extras: Option<u32>, // that the scene can do here, once that is known
     problem: Option<String>,
 }
 struct Shared { state: Mutex<State>, wake: Condvar }
@@ -109,7 +110,7 @@ impl Player {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 window: None, id: 0, held: 0, visible: false, quit: false, rest: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
-                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], frames: 0, watch: false, tally: Tally::new(), problem: None,
+                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None,
             }),
             wake: Condvar::new(),
         });
@@ -150,6 +151,8 @@ impl Player {
     /// Starts or stops measuring the frames.
     pub fn watch(&self, on: bool) { self.change(|s| { s.watch = on; s.tally = Tally::new(); }) }
     pub fn speed(&self) -> Speed { std::mem::replace(&mut self.shared.lock().tally, Tally::new()).speed() }
+    /// The extras that the scene can do on this graphics chip. None until the device is open.
+    pub fn extras(&self) -> Option<u32> { self.shared.lock().extras }
     pub fn problem(&self) -> Option<String> { self.shared.lock().problem.clone() }
 }
 impl Drop for Player {
@@ -200,12 +203,14 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
 
         // first time, or the graphics device was lost: load it, holding no window meanwhile
         if !scene.as_ref().is_some_and(|x| x.ready) {
-            let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, ..Default::default() };
+            let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, extras: look.extras, ..Default::default() };
             drop(s);
-            let p = unsafe { (api.open)(files.crash.as_ptr(), files.keep.as_ptr()) };
+            let p = unsafe { (api.open)(files.crash.as_ptr(), files.keep.as_ptr(), look.extras) };
             if !p.is_null() {
                 let mut x = Scene { api, p, ready: false };
+                let extras = unsafe { (api.extras)(p) };
                 s = shared.lock();
+                s.extras = Some(extras);
                 if s.id == id {
                     s.held = id;
                     drop(s);
@@ -245,7 +250,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         let dt = last.map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
         last = Some(now);
         let (tilt, down) = s.motion.next(dt);
-        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings };
+        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings, extras: look.extras };
         let watch = s.watch;
         drop(s);
         let o = on.as_mut().unwrap();

@@ -43,7 +43,7 @@ unsafe extern "system" fn Java_app_scenes_Native_window(env: JNIEnv, _: JClass, 
 unsafe extern "system" fn Java_app_scenes_Native_show(_: JNIEnv, _: JClass, p: jlong, visible: jboolean) { player(p).show(visible != 0); }
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_look(env: JNIEnv, _: JClass, p: jlong, quality: jint, fps: jfloat, settings: JFloatArray) {
-    player(p).look(Look { quality: quality.clamp(0, 2) as u32, fps, settings: self::settings(&env, &settings) });
+    player(p).look(Look { quality: quality.clamp(0, 2) as u32, fps, settings: self::settings(&env, &settings), extras: 0 });
 }
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_clock(_: JNIEnv, _: JClass, p: jlong, hour: jfloat, rate: jfloat) { player(p).clock(hour, rate); }
@@ -80,7 +80,7 @@ extern "system" fn Java_app_scenes_Native_benchOpen(mut env: JNIEnv, _: JClass, 
 }
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_benchMeasure(mut env: JNIEnv, _: JClass, b: jlong, quality: jint, hour: jfloat, settings: JFloatArray, seconds: jfloat) -> jfloatArray {
-    let case = Case { quality: quality.clamp(0, 2) as u32, hour, settings: self::settings(&env, &settings) };
+    let case = Case { quality: quality.clamp(0, 2) as u32, hour, settings: self::settings(&env, &settings), extras: 0 };
     match (*(b as *mut Bench)).measure(&case, seconds) {
         Ok(f) => floats(&env, &[f.frame, f.cpu, f.width as f32, f.height as f32, f.load]),
         Err(e) => { fail(&mut env, e); std::ptr::null_mut() }

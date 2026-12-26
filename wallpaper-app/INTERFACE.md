@@ -35,6 +35,7 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 - be a library with no browser code (`web-sys`, `wasm-bindgen`), no window, no thread, clock or timer of its own. The web page is a separate thin crate.
 - use the `Device` it is given, and draw to `format`: `Rgba8Unorm`, holding display-ready (already sRGB encoded) values.
 - work within `Limits::downlevel_defaults()` (compute is fine) or say which limits it raises, and treat every `Features` flag as optional.
+- if it can trace rays: do so whenever the device has `Features::EXPERIMENTAL_RAY_QUERY`, and only then. The app asks for that feature only while rays are switched on, and makes the scene again when that changes. Say which limits rays need on top.
 - never panic on odd sizes, a jump in `hour`, or a changed setting. It can be dropped at any time and made again, for example when Android takes the graphics device back.
 - keep running for days: wrap or restart its clock before `f32` time gets coarse (when `dt` is 0, nobody sees it).
 - carry its assets inside the crate (`include_bytes!`), as small as looks right: everything adds to one app.
@@ -49,7 +50,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 {
   "id": "windy_hill", "name": "Windy hill", "about": "One line for the picker.",
   "color": "#7fb2d9",
-  "uses": ["hour", "tilt", "down", "page", "touch"],
+  "uses": ["hour", "tilt", "down", "page", "touch", "rays"],
   "settings": [
     { "name": "Wind", "from": 0, "to": 1, "default": 0.4 },
     { "name": "Season", "choices": ["Spring", "Summer", "Autumn"], "default": 1 }
@@ -57,6 +58,6 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 }
 ```
 
-`uses` lists the inputs the scene reads; the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
+`uses` lists the inputs the scene reads, and `rays` if it can trace them; the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
 
 A working example: [`scenes/test`](scenes/test) (core, adapter and files).
