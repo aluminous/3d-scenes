@@ -31,7 +31,7 @@ The tabletop city (e5e17b3): place and look change the picture, a tap hides the 
 - **Every scene**, on a computer with Vulkan's validation layer: all 18 turns, no error, and memory stays level on the way back.
 - **Every scene** on 17: the emulator itself stops at the overgrown yard, the fourth scene, each of the three times. The crash file shows a null pointer inside its software graphics driver (`libvk_swiftshader.so`). The yard alone gets through there, and the same driver gets through the yard and all scenes after it on a computer. So the scenes from the six forests on have not been measured on Android.
 
-## Kept shaders, and a driver that refuses one (df2ba30, on Android 17)
+## Kept shaders, and a driver that refuses one (3d36c2f, on Android 17)
 
 A scratch copy with a pretend driver that refuses the test scene's shader on request:
 
