@@ -19,6 +19,8 @@ pub struct Input<'a> {
     pub page: f32,
     /// How far the phone is turned from how it is held, -1 to 1: its right edge down, its top edge back.
     pub tilt: [f32; 2],
+    /// Whether GSR 2 puts the frames together. Only `new` looks at it.
+    pub gsr2: bool,
 }
 
 /// The settings, understood.
@@ -78,7 +80,8 @@ impl Wallpaper {
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
         let gpu = Gpu { device, queue, timer: None, readable: false };
         // the size does not matter yet
-        let mut renderer = Renderer::new(gpu, format, effort(quality).0, [16, 16]);
+        let effort = Quality { gsr2: first.gsr2, ..effort(quality).0 };
+        let mut renderer = Renderer::new(gpu, format, effort, [16, 16]);
         renderer.add_folk(&body::crowd());
         let mut scene = Scene::new(renderer);
         scene.hour_runs = false;

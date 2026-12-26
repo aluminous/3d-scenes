@@ -79,6 +79,9 @@ pub struct Quality {
     pub lazy: u32,
     /// What rays find out, on a card that can trace them. Looked at only when the renderer is made.
     pub traced: Traced,
+    /// Whether Qualcomm's GSR 2 puts the frames together, shaders/gsr2.wgsl, or shaders/steady.wgsl. Looked at only when the
+    /// renderer is made, too.
+    pub gsr2: bool,
 }
 
 impl Quality {
@@ -93,6 +96,7 @@ impl Quality {
         ahead: 15,
         lazy: 1,
         traced: Traced::ALL,
+        gsr2: false,
     };
     /// For phones.
     pub const LOW: Self = Self {
@@ -106,6 +110,7 @@ impl Quality {
         ahead: 11,
         lazy: 2,
         traced: Traced::NONE,
+        gsr2: false,
     };
 }
 
@@ -221,6 +226,8 @@ pub struct Renderer {
     clear_air: bool,
     /// The view and the place of the camera in the frame before.
     before: Option<(View, Vec3)>,
+    /// For how many frames the camera has not moved.
+    calm: u32,
     aspect: f64,
 }
 
@@ -305,7 +312,10 @@ impl Renderer {
             grass: Grass::new(&gpu, &solid),
             hidden: Hidden::new(&gpu, &base_layout),
             fallen: Fallen::new(&gpu, &base_layout, fallen),
-            screen: Screen::new(&gpu, &layouts, format, quality.shadow, sizes(&gpu, size, 1., quality.pixels), rays),
+            screen: {
+                let sizes = sizes(&gpu, size, 1., quality.pixels);
+                Screen::new(&gpu, &layouts, format, quality.shadow, sizes, rays, quality.gsr2)
+            },
             things,
             surfaces: surfaces.group,
             poses: surfaces.poses,
@@ -325,6 +335,7 @@ impl Renderer {
             restart: true,
             clear_air: true,
             before: None,
+            calm: 0,
             aspect: ratio(size),
             gpu,
             quality,
@@ -477,6 +488,8 @@ impl Renderer {
         let (last_view, last_eye) = self.before.as_ref().map_or((view.steady, eye), |(v, e)| (v.steady, *e));
         let step = eye - last_eye;
         self.restart |= step.length() > 40.;
+        let moves = self.before.is_none() || step != Vec3::ZERO || last_view != view.steady;
+        self.calm = if moves { 0 } else { self.calm + 1 };
 
         for s in &mut self.stretches {
             s.shown = (s.shown + shot.dt * if s.is_far() { 2. } else { 0.9 }).min(1.);
@@ -530,6 +543,7 @@ impl Renderer {
             lamps: seen_lamps as f32,
             bounced,
             waves: waves(eye.z).map(|v| v as f32),
+            calm: self.calm.min(1000) as f32,
             lawns: {
                 let [x, z, size] = self.grass.place(eye);
                 [x, z, size, self.quality.rain].map(|v| v as f32)

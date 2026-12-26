@@ -13,6 +13,7 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 | What WebGPU does better | done: see "Beyond the original" |
 | Wallpaper: home screen position, tilt, quality, fewer pixels on a slow or hot phone, `scene.json` | done, and in the wallpaper app |
 | Rays for reflections, shadows of lamps and light from all sides | a trial, see "Rays": works on an Apple M5, in `native` and in the wallpaper app on a Mac |
+| Qualcomm's GSR 2 in place of `steady.wgsl` | a trial, see "GSR 2" |
 
 ## Beyond the original
 
@@ -78,6 +79,22 @@ At this size the page draws at most 39 % of the pixels, and the wallpaper 29 %.
 - What is left: a little grain at the soft edges of shadows at night, and faint blotches on the shady side of a lorry that drives.
 - What would make it cheaper: looking for shadows of lamps only in tiles that have any, or at half size.
 - Not tried: other graphics cards. wgpu has ray queries for Vulkan and Direct3D 12, too.
+
+## GSR 2
+
+A trial on the same Apple M5. How far pictures made of fewer pixels are from those with every pixel drawn, on average, of 255: a canal, a street at night, the road and a street, while the camera moves.
+
+| | Half as many along each edge | Two thirds as many |
+| --- | --- | --- |
+| `steady.wgsl` | 2.7 | 2.0 |
+| GSR 2 as Qualcomm has it | 4.9 | |
+| GSR 2 as it is here | 3.7 | 2.9 |
+
+- So this city's own way comes closer. It keeps note of how well each pixel is known, which GSR 2 leaves out on purpose.
+- GSR 2 is quicker: a whole frame takes 8 ms instead of 9 at 1080 x 2400, 11 instead of 12 at 2560 x 1600, with half as many pixels along each edge. What it saves on the chips it was made for, only a phone can tell.
+- As Qualcomm has it, sharpened colors may go a little beyond those around them. In the dark that left patterns of dots in all that moved, so here they may not.
+- When nothing moves, both flicker about as little.
+- Tried without gain: jitter that repeats sooner, counting frames, comparing colors in gamma.
 
 ## Choices
 

@@ -5,15 +5,16 @@ use brutalist_city::wallpaper::{Input, Wallpaper};
 use std::time::Instant;
 use wgpu::*;
 
-/// native wallpaper DIR [WIDTHxHEIGHT]: for low, medium and high quality a picture, how long a frame takes, and what needs how
-/// much of the graphics card's memory.
+/// native wallpaper DIR [WIDTHxHEIGHT] [gsr2]: for low, medium and high quality a picture, how long a frame takes, and what needs
+/// how much of the graphics card's memory.
 pub fn try_out(args: &[String]) {
     let dir = &args[0];
     std::fs::create_dir_all(dir).expect("a folder that can be made");
-    let size = args.get(1).map_or("1080x2400", String::as_str);
+    let size = args[1..].iter().find(|a| a.contains('x')).map_or("1080x2400", String::as_str);
     let (width, height) = size.split_once('x').expect("a size like 1080x2400");
     let [width, height] = [width, height].map(|n| n.parse::<u32>().expect("a size like 1080x2400"));
-    let mut input = Input { dt: 0., hour: 17.4, settings: &[0., 0.4, 1.], page: 0.5, tilt: [0.; 2] };
+    let gsr2 = args.iter().any(|a| a == "gsr2");
+    let mut input = Input { dt: 0., hour: 17.4, settings: &[0., 0.4, 1.], page: 0.5, tilt: [0.; 2], gsr2 };
     for (quality, name) in (0..).zip(["low", "medium", "high"]) {
         let (gpu, _) = pollster::block_on(device::open(false));
         let clock = Instant::now();

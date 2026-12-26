@@ -16,6 +16,7 @@ web/build.sh OUT              # the page as static files, to be served over HTTP
 cargo test                    # quick checks of the core
 cargo run --profile quick -p native -- shots tools/shots.txt out/new      # pictures without a window
 cargo run --profile quick -p native -- shots tools/shots.txt out/ray rays # the same with rays, see below
+cargo run --profile quick -p native -- shots tools/shots.txt out/two gsr2 0.5  # with GSR 2, half as many pixels along each edge
 cargo run --profile quick -p native -- time tools/shots.txt passes        # how long each step of a frame takes
 cargo run --profile quick -p native -- wallpaper out/wallpaper            # the live wallpaper: pictures, time and memory
 ```
@@ -43,7 +44,7 @@ Everything is drawn relative to the camera, so numbers stay small however far on
 3. Color, surface and distance of what is solid go into four pictures, without light (`solid.rs`, `things.rs`).
 4. Compute shaders work out which lamps reach which part of the picture, and how much light sunny ground and walls throw back into the shade (`bounce.rs`).
 5. Dark corners, clouds and fog, at half size. Then light and reflections, the fog, the lamps and clear glass, all in one pass (`screen.rs`).
-6. Fewer pixels are drawn than are shown. Each frame samples other spots, and the frames before fill the rest (`steady.wgsl`). When frames come late, the page and the wallpaper draw fewer still, step by step, and more again when there is time.
+6. Fewer pixels are drawn than are shown. Each frame samples other spots, and the frames before fill the rest (`steady.wgsl`, or `gsr2.wgsl`, see below). When frames come late, the page and the wallpaper draw fewer still, step by step, and more again when there is time.
 7. Rain, snow, falling petals and the water of fountains go into a picture of their own. The last pass puts everything together with the glow and the exposure (`print.wgsl`).
 
 Without rays it stays within `Limits::downlevel_defaults()` and needs no optional features. The core has no thread, clock or timer of its own: whoever uses it says how much time has passed, and builds the city one stretch at a time.
@@ -64,6 +65,12 @@ The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limi
 - `rays.rs` keeps the city a second time, as trees of boxes around its triangles: one for each stretch and each kind of thing, built once, and one above them all, built in every frame. People bend, so those nearby are posed on the graphics card first.
 - There are two files of shaders for each of the four, with the same functions in both: one ends in `_guess`, the other in `_traced`.
 - A face that a ray has met has one color all over. `color_of` in `rays.rs` and `met.wgsl` repeat what the materials say, so a change of a material belongs there as well.
+
+### GSR 2
+
+Qualcomm's Snapdragon Game Super Resolution 2, which is made for the graphics chips of phones, can put the frames together in step 6: `Quality::gsr2`. `gsr2.wgsl` is written after its version of two fragment shaders and says at the top what is different here. It needs no feature of the device. Each pixel costs it a little less than `steady.wgsl`, and the picture comes out a little softer; `PROGRESS.md` has the numbers.
+
+It has a license of its own, `core/src/shaders/gsr2-license.txt`, which has to come along with every program that contains it.
 
 ## The original
 

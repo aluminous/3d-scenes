@@ -23,10 +23,12 @@ fn traced(args: &[String]) -> Traced {
     Traced { mirrors: is("mirrors"), lamps: is("lamps"), sky: is("sky"), bounce: is("bounce") }
 }
 
-fn renderer(traced: Traced) -> Renderer {
+/// Everything as good as it gets, but for what the arguments say: `rays`, see above, and `gsr2`.
+fn renderer(args: &[String]) -> Renderer {
+    let (traced, gsr2) = (traced(args), args.iter().any(|a| a == "gsr2"));
     let clock = Instant::now();
     let (gpu, name) = pollster::block_on(device::open(traced != Traced::NONE));
-    let mut r = Renderer::new(gpu, TextureFormat::Rgba8Unorm, Quality { traced, ..Quality::HIGH }, [64, 64]);
+    let mut r = Renderer::new(gpu, TextureFormat::Rgba8Unorm, Quality { traced, gsr2, ..Quality::HIGH }, [64, 64]);
     r.add_folk(&body::crowd());
     device::wait(&r.gpu.device);
     println!("{name}, ready after {:.1} s", clock.elapsed().as_secs_f64());
@@ -61,12 +63,13 @@ fn go(scene: &mut Scene, pose: &Pose, share: f64) {
     fill(scene);
 }
 
-/// native shots LIST DIR [all] [rays] [SHARE]: with `all`, every picture on the way to the finished one is written, too, as numbers.
+/// native shots LIST DIR [all] [rays] [gsr2] [SHARE]: with `all`, every picture on the way to the finished one is written, too,
+/// as numbers.
 pub fn take(args: &[String]) {
     let (list, dir) = (&args[0], &args[1]);
     let (all, share) = (args.iter().any(|a| a == "all"), share(&args[2..]));
     std::fs::create_dir_all(dir).expect("a folder that can be made");
-    let mut scene = Scene::new(renderer(traced(&args[2..])));
+    let mut scene = Scene::new(renderer(&args[2..]));
     for pose in read(list) {
         let clock = Instant::now();
         go(&mut scene, &pose, share);
@@ -100,12 +103,12 @@ fn work() -> f64 {
     numbers.skip(11).take(2).filter_map(|n| n.parse::<f64>().ok()).sum::<f64>() * 10.
 }
 
-/// native time LIST [passes] [rays] [SHARE]: milliseconds that a frame takes from beginning to end, and of work for the processor; with
-/// `passes`, those of each pass, too.
+/// native time LIST [passes] [rays] [gsr2] [SHARE]: milliseconds that a frame takes from beginning to end, and of work for the
+/// processor; with `passes`, those of each pass, too.
 pub fn time(args: &[String]) {
     const FRAMES: usize = 6;
     let (with_passes, share) = (args.iter().any(|a| a == "passes"), share(&args[1..]));
-    let mut scene = Scene::new(renderer(traced(&args[1..])));
+    let mut scene = Scene::new(renderer(&args[1..]));
     for pose in read(&args[0]) {
         go(&mut scene, &pose, share);
         let view = paper(&scene.renderer.gpu, pose.size).create_view(&Default::default());
