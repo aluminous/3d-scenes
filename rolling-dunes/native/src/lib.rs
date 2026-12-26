@@ -39,7 +39,11 @@ pub fn canvas(device: &Device, [width, height]: [u32; 2]) -> Texture {
 }
 
 /// What is in a texture, `each` bytes a pixel.
-pub fn read(Gpu { device, queue, .. }: &Gpu, texture: &Texture, each: u32) -> Vec<u8> {
+pub fn read(gpu: &Gpu, texture: &Texture, each: u32) -> Vec<u8> {
+    bytes(&gpu.device, &gpu.queue, texture, each)
+}
+
+pub fn bytes(device: &Device, queue: &Queue, texture: &Texture, each: u32) -> Vec<u8> {
     let (w, h) = (texture.width(), texture.height());
     let row = (w * each).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = device.create_buffer(&BufferDescriptor {

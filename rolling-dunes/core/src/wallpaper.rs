@@ -147,11 +147,14 @@ impl Wallpaper {
     fn follow(&mut self, hand: Hand) {
         let last = std::mem::replace(&mut self.hand, hand);
         let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
-        if hand.fingers > 0 && self.camera.is_none() {
+        // quick fingers may have come and gone since the last frame
+        let two = hand.pull != [0.; 2] || hand.spread != 1.;
+        let any = two || hand.look != [0.; 2];
+        if (hand.fingers > 0 || any) && self.camera.is_none() {
             self.camera = Some(Camera::new(&PLACES[self.scene.place()], land, size));
         }
         let Some(c) = &mut self.camera else { return };
-        if hand.fingers > 1 && (last.fingers < 2 || last.at != hand.at) {
+        if (hand.fingers > 1 || two) && (last.fingers < 2 || last.at != hand.at) {
             c.grab(land, hand.at);
         }
         if hand.pull != [0.; 2] {
@@ -163,7 +166,7 @@ impl Wallpaper {
         if hand.look != [0.; 2] {
             c.turn(hand.look[0], hand.look[1]);
         }
-        if hand.fingers == 0 && last.fingers > 0 {
+        if hand.fingers == 0 && (last.fingers > 0 || any) {
             c.let_go(true);
         }
         if hand.back {

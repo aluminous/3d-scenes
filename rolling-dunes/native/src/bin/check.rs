@@ -116,6 +116,34 @@ fn slides() {
     assert!(dust[0] > 0.2 && dust[1] > 0.2, "the dust ends in the middle of the sky");
 }
 
+/// Fingers move the view, also when they come and go between two frames; and two taps bring it back.
+fn quick_fingers(device: &Device, queue: &Queue, plain: Input) {
+    let plain = Input { settings: &[3., 0., 0.25, 0.], ..plain };
+    let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 0, &plain);
+    let t = picture(device, w.resize(64, 138, 1., 0));
+    let mut look = |hand: Hand| {
+        w.frame(&t.create_view(&Default::default()), &Input { hand, ..plain });
+        // until it stands still again
+        for _ in 0..20 {
+            w.frame(&t.create_view(&Default::default()), &Input { dt: 0.1, ..plain });
+        }
+        native::bytes(device, queue, &t, 4)
+    };
+    let apart =
+        |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>() / a.len() as f32;
+    let first = look(Hand::default());
+    for (name, hand) in [
+        ("one", Hand { look: [0.2, 0.], ..Hand::default() }),
+        ("two", Hand { pull: [0., 0.2], at: [0.5, 0.7], ..Hand::default() }),
+        ("two that spread", Hand { spread: 3., at: [0.5, 0.7], ..Hand::default() }),
+    ] {
+        let moved = apart(&first, &look(hand));
+        let back = apart(&first, &look(Hand { back: true, ..Hand::default() }));
+        println!("quick fingers, {name}: the picture changes by {moved:.1} of 255, and by {back:.1} once it is back");
+        assert!(moved > 3. && back < 1.5, "{name}");
+    }
+}
+
 /// GSR 2 puts many pictures together, but the first has to do alone.
 fn upscaled() {
     let (gpu, _) = pollster::block_on(native::open());
@@ -208,6 +236,7 @@ fn main() {
         return;
     }
     upscaled();
+    quick_fingers(&device, &queue, plain);
     let sizes = [(180, 390, 2.6), (1, 1, 1.), (1, 900, 3.), (700, 3, 0.), (333, 217, nan), (0, 0, 2.)];
     for (n, (wide, high, density)) in sizes.into_iter().enumerate() {
         let quality = n as u32 % 4;
