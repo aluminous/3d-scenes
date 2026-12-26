@@ -12,6 +12,7 @@ pub mod places;
 mod scene;
 mod shadows;
 mod sky;
+mod tile;
 pub mod wallpaper;
 
 pub use gpu::{Gpu, Timer};

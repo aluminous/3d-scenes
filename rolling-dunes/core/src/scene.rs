@@ -9,7 +9,7 @@ use crate::marks::{self, Marks};
 use crate::places::{Place, Which, PLACES};
 use crate::shadows::Shadows;
 use crate::sky::{self, Lamps, Sky};
-use crate::{air, pack};
+use crate::{air, pack, tile};
 use wgpu::*;
 
 /// What can change from one frame to the next.
@@ -97,10 +97,14 @@ struct Screen {
     many: Option<TextureView>,
     depth: TextureView,
     smoke: TextureView,
+    /// Ever smaller pictures of what is out of focus, and what the lens makes of it.
+    halves: [TextureView; 3],
+    discs: TextureView,
     /// Ever smaller pictures, and the same on their way back.
     down: Vec<TextureView>,
     back: Vec<TextureView>,
     smoke_group: BindGroup,
+    blur_groups: [BindGroup; 4],
     down_groups: Vec<BindGroup>,
     back_groups: Vec<BindGroup>,
     last_group: BindGroup,
@@ -114,10 +118,10 @@ pub struct Scene {
     layout: BindGroupLayout,
     one: BindGroupLayout,
     two: BindGroupLayout,
-    three: BindGroupLayout,
+    four: BindGroupLayout,
     samplers: [Sampler; 2],
-    ripples: TextureView,
-    noise: TextureView,
+    /// The ripples, noise, and single grains.
+    patterns: [TextureView; 3],
     ground: RenderPipeline,
     /// The triangles of a square of ground, how many corners they have, and where the squares lie.
     corners: Buffer,
@@ -127,6 +131,7 @@ pub struct Scene {
     behind: RenderPipeline,
     smoke: RenderPipeline,
     hops: RenderPipeline,
+    blur: [RenderPipeline; 3],
     glare: [RenderPipeline; 2],
     last: RenderPipeline,
     here: Here,
@@ -134,6 +139,8 @@ pub struct Scene {
     /// Seconds that the wind has blown, going round after some hours.
     clock: f32,
     crept: f32,
+    /// The time of the grains that hop: slow for an eye close to the sand.
+    hopped: f32,
     /// How far away things are sharp when one lies on the sand.
     focus: Option<f32>,
     /// The eye in the last frame.
@@ -142,13 +149,15 @@ pub struct Scene {
 
 /// At most so many squares of ground are in a picture.
 const SQUARES: usize = 2048;
-/// So many grains hop.
-const HOPS: u32 = 2400;
+/// So many grains hop: one of four by itself, the others are knocked loose where it lands (`hops.wgsl`).
+const HOPS: u32 = 5 * 480 * 4;
+/// After so many seconds of their time all of them start anew. The numbers of the shader would get coarse.
+const FILM: f32 = 40.;
 
 /// After so many seconds the pictures of noise fit again.
 const ROUND: f32 = 8192.;
 
-const COMMON: &str = include_str!("shaders/common.wgsl");
+const COMMON: &str = concat!(include_str!("shaders/grain.wgsl"), include_str!("shaders/common.wgsl"));
 
 /// Half the size again and again, down to one pixel. `size` and `parts` numbers for each pixel.
 fn shrink(first: Vec<f32>, size: usize, parts: usize) -> Vec<Vec<f32>> {
@@ -263,12 +272,12 @@ impl Scene {
             both,
             &[
                 Uniform, Uniform, sampler, sampler, Layers, Texture, Layers, Layers, Layers, Layers, Texture, Texture,
-                Exact,
+                Exact, Texture,
             ],
         );
         let one = gpu.layout("one", ShaderStages::FRAGMENT, &[Texture]);
         let two = gpu.layout("two", ShaderStages::FRAGMENT, &[Texture; 2]);
-        let three = gpu.layout("three", ShaderStages::FRAGMENT, &[Texture; 3]);
+        let four = gpu.layout("four", ShaderStages::FRAGMENT, &[Texture; 4]);
         let samplers = [AddressMode::ClampToEdge, AddressMode::Repeat].map(|mode| {
             gpu.device.create_sampler(&SamplerDescriptor {
                 address_mode_u: mode,
@@ -281,13 +290,13 @@ impl Scene {
             })
         });
         let module = |name: &str, text: &str| gpu.module(name, &format!("{COMMON}{text}"));
-        let [ground, behind, smoke, hops, glare, last] = [
+        let [ground, behind, smoke, blur, glare, last] = [
             ("ground", include_str!("shaders/ground.wgsl")),
             ("sky", include_str!("shaders/sky.wgsl")),
             ("smoke", include_str!("shaders/smoke.wgsl")),
-            ("hops", include_str!("shaders/hops.wgsl")),
+            ("blur", include_str!("shaders/blur.wgsl")),
             ("glare", include_str!("shaders/glare.wgsl")),
-            ("last", include_str!("shaders/final.wgsl")),
+            ("last", concat!(include_str!("shaders/final.wgsl"), include_str!("shaders/hops.wgsl"))),
         ]
         .map(|(n, t)| module(n, t));
         let plain = Look {
@@ -335,34 +344,33 @@ impl Scene {
             blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             ..plain
         });
-        // how far away the ground is stays as it was
-        let keep = BlendComponent {
-            src_factor: BlendFactor::Zero,
-            dst_factor: BlendFactor::One,
-            operation: BlendOperation::Add,
-        };
         let hops = gpu.pipeline(&Look {
             label: "hops",
-            module: &hops,
+            module: &last,
+            vertex: "vs_hop",
+            fragment: "fs_hop",
+            layouts: &[&layout, &four],
             strip: true,
-            blend: Some(BlendState { alpha: keep, ..BlendState::ALPHA_BLENDING }),
-            depth: Some((CompareFunction::Greater, false)),
-            samples,
+            target: format,
+            blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             ..plain
+        });
+        let blur = [("fs_first", &two), ("fs_half", &one), ("fs_disc", &one)].map(|(fragment, from)| {
+            gpu.pipeline(&Look { label: "blur", module: &blur, fragment, layouts: &[&layout, from], ..plain })
         });
         let glare = ["fs_down", "fs_up"].map(|fragment| {
             gpu.pipeline(&Look { label: "glare", module: &glare, fragment, layouts: &[&layout, &two], ..plain })
         });
         let last =
-            gpu.pipeline(&Look { label: "last", module: &last, layouts: &[&layout, &three], target: format, ..plain });
-        let (ripples, noise) = (ripples(&gpu), noise(&gpu));
+            gpu.pipeline(&Look { label: "last", module: &last, layouts: &[&layout, &four], target: format, ..plain });
+        let patterns = [ripples(&gpu), noise(&gpu), tile::tile(&gpu)];
         let corners = ground::corners();
         let corner_count = corners.len() as u32;
         let corners = gpu.filled("corners", BufferUsages::INDEX, &corners);
         let squares = gpu.buffer("squares", BufferUsages::VERTEX, SQUARES * 16);
         let place = place.min(PLACES.len() - 1);
-        let here = Self::go(&gpu, &layout, &sky, &frame, &samplers, &ripples, &noise, place, PLACES[place], None);
-        let screen = Self::screen(&gpu, [&one, &two, &three], effort, size);
+        let here = Self::go(&gpu, &layout, &sky, &frame, &samplers, &patterns, place, PLACES[place], None);
+        let screen = Self::screen(&gpu, [&one, &two, &four], effort, size);
         Self {
             gpu,
             effort,
@@ -371,10 +379,9 @@ impl Scene {
             layout,
             one,
             two,
-            three,
+            four,
             samplers,
-            ripples,
-            noise,
+            patterns,
             ground,
             corners,
             corner_count,
@@ -383,18 +390,20 @@ impl Scene {
             behind,
             smoke,
             hops,
+            blur,
             glare,
             last,
             here,
             screen,
             clock: 700.,
             crept: 0.,
+            hopped: 0.,
             focus: None,
             eye: [0.; 3],
         }
     }
 
-    fn screen(gpu: &Gpu, [one, two, three]: [&BindGroupLayout; 3], effort: Effort, size: [u32; 2]) -> Screen {
+    fn screen(gpu: &Gpu, [one, two, four]: [&BindGroupLayout; 3], effort: Effort, size: [u32; 2]) -> Screen {
         let size = size.map(|n| n.max(1));
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let make = |by: u32, format, samples| {
@@ -412,8 +421,35 @@ impl Scene {
         let down_groups = (0..down.len()).map(|i| pair(if i == 0 { &light } else { &down[i - 1] }, &smoke)).collect();
         let back_groups = (0..back.len()).map(|i| pair(back.get(i + 1).unwrap_or(&down[i + 1]), &down[i])).collect();
         let smoke_group = gpu.bind("smoke", one, &[seen(&light)]);
-        let last_group = gpu.bind("last", three, &[seen(&light), seen(&smoke), seen(&back[0])]);
-        Screen { size, light, many, depth, smoke, down, back, smoke_group, down_groups, back_groups, last_group }
+        // the same picture at 1/2, 1/4 and 1/8 of the size, for what is out of focus
+        let [w, h] = size.map(|n| n.div_ceil(2).max(8));
+        let halves = gpu.texture("halves", [w, h, 1], LIGHT, usage, 3, 1);
+        let level = |base_mip_level| {
+            let one = TextureViewDescriptor { base_mip_level, mip_level_count: Some(1), ..Default::default() };
+            halves.create_view(&one)
+        };
+        let halves_: [_; 3] = [0, 1, 2].map(level);
+        let all = halves.create_view(&Default::default());
+        let half = |from| gpu.bind("blur", one, &[seen(from)]);
+        let blur_groups = [pair(&light, &smoke), half(&halves_[0]), half(&halves_[1]), half(&all)];
+        let discs = make(2, LIGHT, 1);
+        let last_group = gpu.bind("last", four, &[seen(&light), seen(&smoke), seen(&back[0]), seen(&discs)]);
+        Screen {
+            size,
+            light,
+            many,
+            depth,
+            smoke,
+            halves: halves_,
+            discs,
+            down,
+            back,
+            smoke_group,
+            blur_groups,
+            down_groups,
+            back_groups,
+            last_group,
+        }
     }
 
     pub fn size(&self) -> [u32; 2] {
@@ -422,7 +458,7 @@ impl Scene {
 
     pub fn resize(&mut self, size: [u32; 2]) {
         if size != self.screen.size {
-            self.screen = Self::screen(&self.gpu, [&self.one, &self.two, &self.three], self.effort, size);
+            self.screen = Self::screen(&self.gpu, [&self.one, &self.two, &self.four], self.effort, size);
         }
     }
 
@@ -473,8 +509,7 @@ impl Scene {
             &self.sky,
             &self.frame,
             &self.samplers,
-            &self.ripples,
-            &self.noise,
+            &self.patterns,
             place,
             as_it_is,
             Some(old),
@@ -490,8 +525,7 @@ impl Scene {
         sky: &Sky,
         frame: &Buffer,
         samplers: &[Sampler; 2],
-        ripples: &TextureView,
-        noise: &TextureView,
+        [ripples, noise, grains]: &[TextureView; 3],
         place: usize,
         p: Place,
         old: Option<(Which, Land)>,
@@ -559,6 +593,7 @@ impl Scene {
                 seen(ripples),
                 seen(noise),
                 seen(&layers(&heights)),
+                seen(grains),
             ],
         );
         Here {
@@ -617,7 +652,9 @@ impl Scene {
             }
         };
         let Lens { eye, right, above, ahead, half: [tx, ty] } = lens;
-        let near = (up_ * 0.1).clamp(0.004, 0.5);
+        let near = (up_ * 0.1).clamp(0.001, 0.5);
+        // what moves close by would be gone in a moment
+        self.hopped = (self.hopped + now.dt * (up_ * 0.44).clamp(0.004, 0.75) * (0.6 + 0.8 * now.wind)) % FILM;
         // against the eye: far from the middle of everything the numbers would be too coarse
         let mut clip = [[0.; 4]; 4];
         for i in 0..3 {
@@ -630,7 +667,7 @@ impl Scene {
             Some(([q[0], q[1]], far))
         };
         // lying on the sand one sees only a little of it sharply
-        let blur = 0.012 * (1. - ((up_ - 0.08) / 0.32).clamp(0., 1.));
+        let blur = 0.009 * (1. - ((up_ - 0.08) / 0.32).clamp(0., 1.));
         let sharp = strike([0.5, 0.6]).map_or(up_ * 20., |s| s.1).max(1e-3);
         let is = self.focus.unwrap_or(sharp);
         let focus = is * (sharp / is).powf(1. - (-now.dt * 6.).exp());
@@ -716,7 +753,7 @@ impl Scene {
                 drawn.middle[0],
                 drawn.middle[1],
                 (0..3).map(|k| f32::from(here.turned[k]) * (1 << k) as f32).sum(),
-                0.,
+                self.hopped,
             ],
             marks: drawn.marks,
         };
@@ -733,10 +770,6 @@ impl Scene {
             pass.draw_indexed(0..self.corner_count, 0, 0..self.chosen.len() as u32);
             pass.set_pipeline(&self.behind);
             pass.draw(0..3, 0..1);
-            if up_ < 1.2 && now.wind > 0.05 {
-                pass.set_pipeline(&self.hops);
-                pass.draw(0..4, 0..HOPS);
-            }
         }
         {
             let mut pass = gpu.draw(&mut encoder, "smoke", &screen.smoke, None, None);
@@ -748,6 +781,17 @@ impl Scene {
                 for pieces in here.crests.choose(eye, &lens.planes()) {
                     pass.draw(0..16, pieces);
                 }
+            }
+        }
+        if blur > 0. {
+            for ((to, from), way) in
+                screen.halves.iter().chain([&screen.discs]).zip(&screen.blur_groups).zip([0, 1, 1, 2])
+            {
+                let mut pass = gpu.draw(&mut encoder, "blur", to, None, None);
+                pass.set_bind_group(0, &here.group, &[]);
+                pass.set_bind_group(1, from, &[]);
+                pass.set_pipeline(&self.blur[way]);
+                pass.draw(0..3, 0..1);
             }
         }
         let steps = (screen.down.iter().zip(&screen.down_groups).map(|s| (s, 0)))
@@ -765,6 +809,10 @@ impl Scene {
             pass.set_bind_group(1, &screen.last_group, &[]);
             pass.set_pipeline(&self.last);
             pass.draw(0..3, 0..1);
+            if up_ < 5. && now.wind > 0.05 {
+                pass.set_pipeline(&self.hops);
+                pass.draw(0..4, 0..HOPS);
+            }
         }
         gpu.submit(encoder);
     }

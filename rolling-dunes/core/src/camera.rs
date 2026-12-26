@@ -54,7 +54,8 @@ fn lowest(land: &Land, x: f32, y: f32) -> f32 {
         cell += w * level.cell;
         left -= w;
     }
-    ((cell + left * land.levels[0].cell) * 0.2).max(0.05)
+    // where it is known best one may lie down on it
+    0.02 + (cell + left * land.levels[0].cell - 0.5).max(0.) * 0.2
 }
 
 /// A drag that is no number, as on a canvas without any width, counts as none. The picture would stay black for ever.
@@ -409,7 +410,7 @@ mod tests {
                 }
                 let (s, height) = c.step(&land, 0.1 * r() * r());
                 let over = height - c.ground(&land, s.at);
-                assert!(over > 0.02 && over < 2.1 * HIGH, "{over} m above the ground");
+                assert!(over > 0.01 && over < 2.1 * HIGH, "{over} m above the ground");
                 assert!(s.at[0].hypot(s.at[1]) <= ROAM * 1.001 && (-81. ..71.).contains(&s.pitch));
             }
             c.let_go(true);

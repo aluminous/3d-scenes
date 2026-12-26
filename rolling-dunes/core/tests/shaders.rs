@@ -3,14 +3,18 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 #[test]
 fn shaders_are_valid() {
-    let common = include_str!("../src/shaders/common.wgsl");
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/shaders");
+    let read = |name: &str| std::fs::read_to_string(format!("{folder}/{name}")).unwrap();
     let mut wrong = vec![];
-    for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/shaders")).unwrap() {
-        let path = file.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let own = std::fs::read_to_string(&path).unwrap();
-        let alone = ["common.wgsl", "air.wgsl"].contains(&&*name);
-        let text = if alone { own } else { format!("{common}{own}") };
+    for file in std::fs::read_dir(folder).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        let before: &[&str] = match &*name {
+            "air.wgsl" | "grain.wgsl" => &[],
+            "common.wgsl" | "tile.wgsl" => &["grain.wgsl"],
+            "hops.wgsl" => &["grain.wgsl", "common.wgsl", "final.wgsl"],
+            _ => &["grain.wgsl", "common.wgsl"],
+        };
+        let text: String = before.iter().copied().chain([&*name]).map(read).collect();
         match naga::front::wgsl::parse_str(&text) {
             Err(e) => wrong.push(format!("{name}: {}", e.emit_to_string(&text))),
             Ok(module) => {

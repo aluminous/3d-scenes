@@ -16,7 +16,7 @@ struct Frame {
   size: vec4f,      // of the picture, in pixels; how thick the lifted sand is; how sharp: distance in focus, 0 for all
   sand: vec4f,      // its color; how blurred what is out of focus gets
   touch: vec4f,     // how many of the marks count; how far they reach; how much sand blows off the crests; 1 at dusk and dawn
-  middle: vec4f,    // of the marks; which levels of the shade have rows where the land has columns, one bit each
+  middle: vec4f,    // of the marks; which levels of the shade have rows where the land has columns, one bit each; seconds for the grains that hop
   // Where a finger went through the sand, or sand slides: where; seconds since; how wide, less than 0 if it slides
   marks: array<vec4f, 48>,
 }
@@ -39,17 +39,12 @@ struct Light {
 @group(0) @binding(10) var ripple_t: texture_2d<f32>;
 @group(0) @binding(11) var noise_t: texture_2d<f32>;
 @group(0) @binding(12) var height_t: texture_2d_array<f32>;
+@group(0) @binding(13) var tile_t: texture_2d<f32>; // `tile.wgsl`
 
 const PI = 3.14159265;
 fn sat(x: f32) -> f32 { return clamp(x, 0., 1.); }
 fn bright(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 
-fn hash(p: vec2i, k: u32) -> f32 {
-  var n = (bitcast<u32>(p.x)*0x8da6b343u) ^ (bitcast<u32>(p.y)*0xd8163841u) ^ (k*0xcb1ab31fu);
-  n = (n ^ (n >> 13u))*0x5bd1e995u;
-  n = (n ^ (n >> 15u))*0x5bd1e995u;
-  return f32((n ^ (n >> 13u)) & 0xffffu)/65535.;
-}
 // smooth noise in r and g, single specks in b, and soft ones in a. The picture goes round
 fn noise(at: vec2f) -> vec4f { return textureSampleLevel(noise_t, round_, at, 0.); }
 
@@ -178,22 +173,28 @@ fn lit(shade: vec2f, high: f32, cell: f32, wide: f32) -> f32 {
 
 // Ripples: slope along the wind and across it, height from -1 to 1, and what of the first is lost to the size of a pixel.
 // They repeat after some meters, so two parts of the picture take turns.
-fn ripples(p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
-  let tile = f.ripples.x*512./10.9;
+struct Rippled { at: vec2f, first: f32, second: f32 } // where in the picture; which part of it, and how much of the next one
+fn ripple_tile() -> f32 { return f.ripples.x*512./10.9; }
+fn rippled(p: vec2f) -> Rippled {
+  let tile = ripple_tile();
   // smooth curves: a picture of noise has kinks, and in ripples one sees them
   let u = p*0.0144/f.ripples.x;
   let bend = vec2f(sin(u.y*1.1 + 1.7*sin(u.x*0.7)), sin(u.x*0.9 + 1.3*sin(u.y*0.8 + 2.)))
     + 0.35*vec2f(sin(u.y*3.1 + 1.9*sin(u.x*1.3)), sin(u.x*2.7 + 1.1*sin(u.y*2.2)));
   let q = p + bend*5.*f.ripples.x;
   let turn = mat2x2f(f.wind.x, -f.wind.y, f.wind.y, f.wind.x)*(1./tile);
-  let at = turn*q - vec2f(f.ripples.z/tile, 0.);
+  let k = 9. + 2.2*sin(u.x*0.45 + 1.4*sin(u.y*0.31)) + 2.2*sin(u.y*0.38 + 1.2*sin(u.x*0.27 + 1.));
+  return Rippled(turn*q - vec2f(f.ripples.z/tile, 0.), floor(k), smoothstep(0.42, 0.58, fract(k)));
+}
+const PART = vec2f(0.37, 0.61);
+fn ripples(p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+  let w = rippled(p);
+  let turn = mat2x2f(f.wind.x, -f.wind.y, f.wind.y, f.wind.x)*(1./ripple_tile());
   let gx = turn*dx;
   let gy = turn*dy;
-  let k = 9. + 2.2*sin(u.x*0.45 + 1.4*sin(u.y*0.31)) + 2.2*sin(u.y*0.38 + 1.2*sin(u.x*0.27 + 1.));
-  let i = floor(k);
-  let a = textureSampleGrad(ripple_t, round_, at + vec2f(0.37, 0.61)*i, gx, gy);
-  let b = textureSampleGrad(ripple_t, round_, at + vec2f(0.37, 0.61)*(i + 1.), gx, gy);
-  let r = mix(a, b, smoothstep(0.42, 0.58, k - i));
+  var r = vec4f(0.);
+  if w.second < 1. { r += (1. - w.second)*textureSampleGrad(ripple_t, round_, w.at + PART*w.first, gx, gy); }
+  if w.second > 0. { r += w.second*textureSampleGrad(ripple_t, round_, w.at + PART*(w.first + 1.), gx, gy); }
   return vec4f(r.xy, r.w, max(r.z - r.x*r.x, 0.));
 }
 // How high they stand here: not on slip faces, not where the air is still, not on rock
@@ -201,4 +202,51 @@ fn ripple_size(s: Spot, p: vec2f) -> f32 {
   let steep = length(s.slope);
   let much = 0.55 + 0.9*noise(p/23. + 0.7).g;
   return f.ripples.y*much*(1. - smoothstep(0.42, 0.56, steep))*smoothstep(0.5, 0.95, s.sand)*(1. - 0.8*smoothstep(0.02, 0.6, s.still.x));
+}
+
+// ───── the picture ─────
+
+// How wide a point gets that lies out of focus, in pixels. `near_`: 1 / how far away it is
+fn blurred(near_: f32) -> f32 { return min(f.sand.w*abs(near_*f.size.w - 1.), 0.022*f.size.y); }
+
+fn film(x_: vec3f) -> vec3f { // a soft toe and a long shoulder
+  let much = max(x_.r, max(x_.g, x_.b));
+  // the glow round the sun keeps its color for longer than the curve would let it
+  let more = max(much, 1.1);
+  let x = x_*(1.1 + 0.55*log(1. + (more - 1.1)/0.55))/more;
+  let one = clamp(x*(2.51*x + 0.03)/(x*(2.43*x + 0.59) + 0.14), vec3f(0.), vec3f(1.));
+  // each color by itself turns bright orange into yellow, all together keep it orange
+  let m = max(max(x.r, x.g), max(x.b, 1e-6));
+  let all_ = x/m*clamp(m*(2.51*m + 0.03)/(m*(2.43*m + 0.59) + 0.14), 0., 1.);
+  // and what is far too bright becomes white
+  return mix(mix(one, all_, 0.6), vec3f(1.), 0.95*smoothstep(1.2, 4., log(much + 1e-6)));
+}
+// What becomes of light on its way to the picture. `uv`: where, from 0 to 1; `at`: in pixels
+fn develop(light: vec3f, uv: vec2f, at: vec2f) -> vec3f {
+  // brightness as the eye or the camera settles on it
+  var c = light*f.white.rgb*f.look.x/l.sun.w;
+  // after sunset the photos are pinker than the light was
+  c *= mix(vec3f(1.), vec3f(1.22, 0.90, 1.02), f.touch.w*f.look.z);
+  let grey = bright(c);
+  let photo = f.look.z;
+  c = max(mix(vec3f(grey), c, f.look.y), vec3f(0.));
+  // by night eyes see little color, and most of that is blue
+  let night = f.look.w;
+  let dim = bright(c);
+  c = mix(c, vec3f(0.50, 0.84, 1.36)*dim, 0.88*night*(1. - smoothstep(0.3, 1.5, dim)));
+  // the edges of a lens get less light
+  let e = (uv - 0.5)*vec2f(min(f.size.x/f.size.y, 1.), min(f.size.y/f.size.x, 1.));
+  c *= 1. - photo*0.55*dot(e, e);
+  // the photo look: shadows a little violet, bright parts like peach
+  let deep = pow(c/0.2 + 1e-5, vec3f(1.22))*0.2;
+  let graded = film(deep*vec3f(1.05, 0.975, 1.0)*1.15);
+  let plain = film(c);
+  c = mix(plain, graded, photo);
+  let y = bright(c);
+  c += photo*(1. - night)*(mix(vec3f(0.010, -0.002, 0.016), vec3f(0.012, 0.002, -0.004), smoothstep(0.05, 0.6, y)))*smoothstep(0., 0.1, y);
+  c = pow(max(c, vec3f(0.)), vec3f(1./2.2));
+  // noise against bands, and a trace of grain
+  let t = u32(f.wind.w*30.) & 1023u;
+  let r = hash(vec2i(at), t) + hash(vec2i(at), t + 5000u) - 1.;
+  return c + r*(1. + photo*0.8)/255.;
 }

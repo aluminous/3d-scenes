@@ -53,38 +53,103 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
   return Out(f.clip*vec4f(way, 1.), way, lean(p, wide));
 }
 
-struct Grain { n: vec2f, c: vec3f, gap: f32 }
-// Single grains, as round bumps that lie on and between each other
-fn grains(p: vec2f, size: f32) -> Grain {
-  var best = -9.;
-  var g = Grain(vec2f(0.), vec3f(1.), 0.);
-  for (var layer = 0; layer < 2; layer++) {
-    let q = p/size + f32(layer)*vec2f(17.3, 9.1);
-    let i = vec2i(floor(q));
-    for (var k = 0; k < 9; k++) {
-      let c = i + vec2i(k%3 - 1, k/3 - 1);
-      let h = vec3f(hash(c, 3u + u32(layer)), hash(c, 5u + u32(layer)), hash(c, 7u + u32(layer)));
-      let r = 0.42 + 0.26*h.z;
-      // not quite round
-      var d = q - vec2f(c) - 0.5 - (h.xy - 0.5)*0.7;
-      let a = h.x*6.28;
-      d = vec2f(d.x*cos(a) + d.y*sin(a), (d.y*cos(a) - d.x*sin(a))*(1. + 0.35*h.y));
-      let m = dot(d, d)/(r*r);
-      let top = (sqrt(max(1. - m, 0.)) - 1.)*r + h.y*0.35 - f32(layer)*0.28;
-      if m < 1. && top > best {
-        best = top;
-        let e = d/(r*sqrt(max(1. - m, 0.06)));
-        g.n = vec2f(e.x*cos(a) - e.y*sin(a), e.x*sin(a) + e.y*cos(a))*0.75;
-        // amber, clear and dark ones
-        let t = fract(h.z*7.7 + h.x);
-        g.c = mix(vec3f(0.80, 0.72, 0.62), vec3f(1.25, 1.12, 0.90), fract(t*13.));
-        if t > 0.80 { g.c = vec3f(1.45, 1.75, 2.1); }
-        if t < 0.045 { g.c = vec3f(0.28, 0.33, 0.42); }
-      }
-    }
+// ───── sand so close that one sees its grains ─────
+
+const GRAIN = 0.0004; // meters from one to the next
+const HEAP = GRAIN*40.; // the side of the picture of them (`tile.rs`)
+const DEEP = GRAIN*1.6; // from the lowest point in it to the highest
+struct Pile {
+  n: vec3f,     // which way the face looks that we see
+  open: f32,    // how much of the sky it sees
+  sun: f32,     // how much of the lamp its neighbors leave
+  kind: Stuff,
+}
+fn heap(at: vec2f, k: f32) -> f32 { return textureSampleLevel(tile_t, round_, at, k).b; }
+// What a look along `d` meets that comes to the ground `way` from the eye. `up`: which way the ground looks there
+fn pile(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32) -> Pile {
+  let k = log2(max(px/HEAP*1024., 1.));
+  let start = fract(f.eye.xy/HEAP) + way/HEAP;
+  let deep = DEEP/HEAP*relief;
+  let onto = dot(d, up);
+  let run = (d.xy - up.xy*onto)/max(-onto, 0.10)*deep;
+  // the steeper we look down, the fewer steps it takes
+  let steps = clamp(ceil(length(run)*(HEAP/GRAIN)*3.6), 4., 16.);
+  var t = 0.;
+  var next = 0.;
+  for (var i = 1.; i <= steps; i += 1.) {
+    next = i/steps;
+    if 1. - next < heap(start + run*next, k) { break; }
+    t = next;
   }
-  g.gap = sat(-best*1.3 - 0.05);
-  return g;
+  // closer and closer to where we meet it
+  for (var i = 0; i < 4; i++) {
+    let half_ = 0.5*(t + next);
+    if 1. - half_ < heap(start + run*half_, k) { next = half_; } else { t = half_; }
+  }
+  t = next;
+  // a little farther in, or it could still be the one before
+  let at = start + run*t + run/max(length(run), 1e-5)*(0.8/1024.);
+  let m = textureSampleLevel(tile_t, round_, at, k);
+  // seen from the side it is a ball, too, though the picture knows only its upper half
+  let under = max(m.b - (1. - t), 0.)*deep*HEAP/GRAIN;
+  let id = textureLoad(tile_t, vec2i(fract(at)*1024.), 0).a;
+  let own = vec2i(vec2f(round(id*255.), 0.) + (floor(f.eye.xy/HEAP) + floor(at))*vec2f(256., 1.));
+  let a = three(own, 81u);
+  let b = three(own, 82u);
+  let tx = normalize(vec3f(1. - up.x*up.x, -up.x*up.yz));
+  let ty = cross(up, tx);
+  var g = m.xy*2. - 1.;
+  g += (a.xy - 0.5)*0.3;
+  g *= min(1., 0.98/max(length(g), 1e-4));
+  var o: Pile;
+  o.n = tx*g.x + ty*g.y + up*sqrt(max(1. - dot(g, g), 0.));
+  // do the neighbors stand in the light?
+  let l = vec3f(dot(f.lamp.xyz, tx), dot(f.lamp.xyz, ty), dot(f.lamp.xyz, up));
+  let flat_ = max(length(l.xy), 0.05);
+  let high = 1. - t;
+  var most = -1.;
+  for (var i = 1; i <= 6; i++) {
+    let s = GRAIN/HEAP*0.16*f32(i*i + i);
+    most = max(most, heap(at + l.xy/flat_*s, k) - high - s*(l.z/flat_)/deep);
+  }
+  let round = exp(-5.*under);
+  o.sun = (1. - smoothstep(-0.02, 0.10, most))*round;
+  o.open = sat(0.62 + 1.7*(high - heap(at, k + 4.6)))*(0.25 + 0.75*round);
+  o.kind = stuff(b);
+  return o;
+}
+
+// The light from a grain. `color`: of all sand here; `sun`: how much of the lamp comes down to the heap
+fn grain_light(g: Pile, d: vec3f, up: vec3f, color: vec3f, sun: f32, open: f32) -> vec3f {
+  let lamp = f.lamp.xyz;
+  let own = color*g.kind.color;
+  let facing = dot(g.n, lamp);
+  let direct = l.sun.rgb*sun*g.sun*max(facing, 0.);
+  // frosted ones are bright where they face the lamp
+  var c = own/PI*direct*(1. - 0.75*g.kind.clear)*1.15;
+  // clear ones gather the light on the side opposite to it
+  let beyond = -dot(g.n - up*dot(g.n, up), normalize(lamp - up*dot(lamp, up)));
+  let inside = 0.05 + g.kind.clear*(0.10 + 1.1*smoothstep(0.15, 0.85, beyond));
+  c += own/PI*l.sun.rgb*sun*(0.3 + 0.7*g.sun)*inside*(0.4 + 0.6*g.open);
+  // the sky and the grains around
+  let dome = max(l.sky[0].rgb + 0.667*(l.sky[1].rgb*g.n.x + l.sky[2].rgb*g.n.y + l.sky[3].rgb*g.n.z), vec3f(0.));
+  let sheet = f.sand.rgb/PI*(l.sun.rgb*sun*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
+  c += own*(dome*open*g.open + sheet*(1. - open*g.open)*0.55)*(1. - 0.4*g.kind.clear);
+  c += own/PI*l.glow.rgb*sat(facing*0.8 + 0.2)*open*g.open;
+  // its faces are mirrors, some better than others
+  let hv = normalize(lamp - 0.999*d);
+  let a2 = g.kind.rough*g.kind.rough;
+  let nh = max(dot(g.n, hv), 0.);
+  let q = nh*nh*(a2 - 1.) + 1.;
+  let nv = max(dot(g.n, -d), 0.05);
+  let nl = max(facing, 0.);
+  let less = 0.5/mix(2.*nl*nv, nl + nv, g.kind.rough);
+  let fres = 0.045 + 0.955*pow(1. - sat(dot(hv, lamp)), 5.);
+  c += direct*fres*a2/(PI*q*q)*less;
+  let up_ = reflect(d, g.n);
+  let sky_ = max(l.sky[0].rgb + 0.667*(l.sky[1].rgb*up_.x + l.sky[2].rgb*up_.y + l.sky[3].rgb*up_.z), vec3f(0.));
+  c += sky_*open*g.open*(0.045 + 0.6*pow(1. - nv, 5.))*(1. - 0.7*g.kind.rough);
+  return c;
 }
 
 // Furrows and slides: what they add to the slope, and to the color
@@ -181,22 +246,12 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   color *= mix(vec3f(0.90, 0.86, 0.82), vec3f(1.08, 1.12, 1.16), sat(big.r*0.6 + mid.g*0.4));
 
   // specks: many grains in a pixel become one color, as they do in life
-  let s1 = textureSampleGrad(noise_t, round_, p*13.1, dx*13.1, dy*13.1).b;
+  var s1 = 0.5;
   let s2 = textureSampleGrad(noise_t, round_, p.yx*2.17, dx.yx*2.17, dy.yx*2.17).a;
   let far_off = 1. - smoothstep(0.02, 0.08, wide);
   let whole = smoothstep(0.00013, 0.00036, wide); // 0: every grain can be told from the next
+  if whole > 0. && far_off > 0. { s1 = textureSampleGrad(noise_t, round_, p*13.1, dx*13.1, dy*13.1).b; }
   color *= 1. + (0.55*(s1 - 0.5)*whole + 0.16*(s2 - 0.5))*far_off;
-  var gap = 0.;
-  var clear = 0.;
-  if whole < 1. {
-    let g = grains(p, 0.00042);
-    let w = 1. - whole;
-    slope += g.n*w;
-    color *= mix(vec3f(1.), g.c, w);
-    gap = g.gap*w;
-    clear = w*sat(g.c.z - 0.7);
-    rough += 0.05*w;
-  }
 
   // tongues of sand that came down a slip face
   let down = s.slope/max(steep, 0.001);
@@ -241,10 +296,13 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
     // the ground itself leans, too
     let climb = (f.lamp.w - dot(s.slope, run))/amp;
     var most = -1.;
-    let g = vec2f(max(wide, f.ripples.x*0.03), 0.);
+    let w = rippled(p);
+    let from_ = w.at + PART*(w.first + round(w.second));
+    let by = vec2f(dot(run, f.wind.xy), dot(run, vec2f(-f.wind.y, f.wind.x)))/ripple_tile();
+    let level = log2(max(wide, f.ripples.x*0.03)/ripple_tile()*512.);
     for (var i = 1; i <= 7; i++) {
       let t = f.ripples.x*0.115*f32(i);
-      most = max(most, ripples(p + run*t, g, g.yx).z - h0 - t*climb);
+      most = max(most, textureSampleLevel(ripple_t, round_, from_ + by*t, level).w - h0 - t*climb);
     }
     ripple_shade = 1. - near_*smoothstep(-0.12, 0.32, most);
   }
@@ -257,10 +315,10 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   let to_lamp = dot(-d, lamp);
   let back = 1. + 0.28*(1. - v_n)*max(to_lamp, 0.) + 0.18*(1. - v_n)*(1. - v_n);
   let shadow = sun*ripple_shade;
-  var c = color/PI*l.sun.rgb*m*back*shadow*(1. - 0.55*gap);
+  var c = color/PI*l.sun.rgb*m*back*shadow;
   // light that shines through the edges toward us
   let through = pow(sat(-to_lamp), 3.)*(1. - v_n)*(1. - v_n);
-  c += (color*0.10 + clear*0.10)*through*l.sun.rgb*sun*0.6;
+  c += color*0.10*through*l.sun.rgb*sun*0.6;
   // the shine of the faces of many grains
   let hv = normalize(lamp - 0.999*d);
   let a2 = clamp(0.30 + rough*2., 0.09, 0.9);
@@ -276,10 +334,14 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
   let sheet = f.sand.rgb/PI*(l.sun.rgb*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
   // what we see of the sand around is lit where it faces the lamp
   let bounce = sheet*((1. - s.open)*0.9 + 0.35*(1. - n.z));
-  c += color*(dome*s.open*(1. - 0.6*gap) + bounce*(1. - 0.4*gap));
+  c += color*(dome*s.open + bounce);
+  if whole < 1. {
+    let g = pile(v.way.xy, d, n, px, 1.);
+    c = mix(grain_light(g, d, n, color, shadow, s.open), c, whole);
+  }
 
   // now and then a face throws the sun right at us
-  if wide < 0.012 && stone < 0.5 {
+  if whole > 0. && wide < 0.012 && stone < 0.5 {
     let e = exp2(ceil(log2(wide*1.3 + 1e-6)));
     let cell = vec2i(floor(p/e));
     let many = min(e/0.0005, 9.);
@@ -288,14 +350,15 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
       let tilt = normalize(n + 0.9*vec3f(h.y - 0.5, fract(h.y*31.) - 0.5, 0.));
       let hit = pow(max(dot(tilt, hv), 0.), 60.);
       let dot_ = 1. - smoothstep(0.10, 0.50, length(fract(p/e) - 0.5));
-      c += l.sun.rgb*shadow*hit*0.7*dot_*(1. - smoothstep(0.004, 0.012, wide))/max(many*0.35, 1.);
+      c += whole*l.sun.rgb*shadow*hit*0.7*dot_*(1. - smoothstep(0.004, 0.012, wide))/max(many*0.35, 1.);
     }
   }
 
   // sand on its way over the ground
   let along = dot(p, f.wind.xy);
   let side = dot(p, vec2f(-f.wind.y, f.wind.x));
-  let windy = f.wind.z;
+  // close to the eye there is too little of it to see
+  let windy = f.wind.z*smoothstep(0.3, 1.5, far);
   let exposed = (1. - smoothstep(0., 0.5, s.still.x))*(1. - smoothstep(0.45, 0.6, steep));
   if windy > 0.05 && exposed > 0. {
     let t = f.wind.w;
@@ -314,7 +377,11 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
     c = mix(c, flying, thick*0.75);
   }
 
-  let left = left_after(at, far);
-  c = c*left + air_color(d)*(1. - left);
+  // the air of a few steps does nothing
+  let hazy = smoothstep(1., 3., far);
+  if hazy > 0. {
+    let left = mix(vec3f(1.), left_after(at, far), hazy);
+    c = c*left + air_color(d)*(1. - left);
+  }
   return vec4f(max(c, vec3f(0.)), 1./far);
 }
