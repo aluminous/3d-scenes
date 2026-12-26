@@ -42,6 +42,10 @@ pub struct Scene {
     pub thrift: bool,
     /// How much of the usual sharpness is drawn, along an edge. Less is less work, and the screen surface keeps its size. Counts from the next `resize` on.
     pub share: f64,
+    /// Time stands still, but one can still look around.
+    pub paused: bool,
+    /// No lightning, for those who want little motion.
+    pub calm: bool,
     /// For timing: steps to leave out, keeping their last result. 1 trees, 2 clouds, 4 ground (only together with trees).
     pub skip: u32,
     pub gpu: Gpu, pub s: State, level: usize, pipes: Pipes, slots: Slots, shadows: [Tex; 2], quarter: Tex, sized: Option<Sized>, groups: HashMap<(usize, usize), Option<BindGroup>>,
@@ -118,7 +122,7 @@ impl Scene {
         };
         let empty = || gpu.device.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::VERTEX, mapped_at_creation: false });
         let mut me = Scene {
-            thrift: false, share: 1.0, skip: 0,
+            thrift: false, share: 1.0, paused: false, calm: false, skip: 0,
             shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), s, level, pipes, slots, sized: None, groups: HashMap::new(),
             n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
             cells: Default::default(), bolt: 6.0, met: Meteor { a: [0.0, 0.0, 1.0, 0.0], b: [0.0, 0.0, 1.0, 0.0], t: 7.0, ..Default::default() },
@@ -303,7 +307,7 @@ impl Scene {
             g.uSr[i] = f([reach, cl, c.f, c.seed]);
             self.cells[i] = c;
         }
-        if dt > 0.0 {
+        if dt > 0.0 && !self.calm {
             self.bolt -= dt;
             if self.bolt < 0.0 { // one soft double flash, seconds apart
                 self.bolt = if self.s.squalls > 1 { 4.0 } else { 8.0 } + self.rand() * 8.0;
@@ -328,8 +332,9 @@ impl Scene {
         r.draw(0..3, 0..1);
     }
 
-    /// Moves time on by dt seconds and draws the result.
+    /// Moves time on by dt seconds, unless paused, and draws the result.
     pub fn render(&mut self, target: &TextureView, dt: f64) {
+        let (since, dt) = (dt, if self.paused { 0.0 } else { dt });
         let z = self.sized.take().expect("call resize before render");
         let t = self.s.t;
         let look_h = |t: f64| 0.35 * (t * 0.011).sin(); // slow, wandering heading
@@ -337,7 +342,7 @@ impl Scene {
         s.t += dt;
         s.cz -= dt * 0.085 * look_h(s.t).cos();
         s.cx += dt * 0.085 * look_h(s.t).sin();
-        let (s, ease) = (self.s, 1.0 - (-dt * 6.0).exp());
+        let (s, ease) = (self.s, 1.0 - (-since * 6.0).exp());
         for (a, b) in self.look.iter_mut().zip([s.yaw, s.pitch, s.alt]) { *a += (b - *a) * ease; }
         let (yaw, pit, roll) = (self.look[0] + look_h(s.t), self.look[1] + 0.015 * (t * 0.09).sin(), 0.018 * (t * 0.061).sin());
         let fw = [yaw.sin() * pit.cos(), pit.sin(), -yaw.cos() * pit.cos()];
@@ -366,7 +371,7 @@ impl Scene {
         };
 
         // the first frame after a while out of sight: the sun has moved, so the shadows cannot wait their turn
-        let moved = dt == 0.0 && self.prev.is_some_and(|p| (p.0.uSid - v.uSid).abs() > 0.01);
+        let moved = since == 0.0 && self.prev.is_some_and(|p| (p.0.uSid - v.uSid).abs() > 0.01);
         let (mut enc, full, step) = (self.gpu.encoder(), self.reset || moved, self.frame % 4);
         let e = &mut enc;
         // weather and cloud shadows: a quarter of the shadow map each frame, swapped in when whole
