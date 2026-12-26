@@ -1,6 +1,6 @@
 # The shared wallpaper app in the emulator
 
-Results for `wallpaper-app/`, whose files stay untouched here. Emulators: Android 14 and Android 17 (the phone it is meant for runs 17), x86_64, no hardware speed-up, drawn by a software renderer. So they show whether things work, not how fast they are.
+Results for `wallpaper-app/`. Emulators: Android 14 and Android 17 (the phone it is meant for runs 17), x86_64, no hardware speed-up, drawn by a software renderer. So they show whether things work, not how fast they are.
 
 Versions tried on Android 14: e5e17b3 with every scene opened but the archipelago, whose code had not changed since 702134a, and the tabletop city set as wallpaper; 1dda70c with all seven checks; 8a5fd80 with the settings in landscape, the cube of sea, the overgrown yard and setting the cube as wallpaper; earlier 9aff797, 3746424 and c659e38.
 
@@ -9,7 +9,7 @@ On Android 17: e5e17b3 with the settings panel, upright and turned, and the tabl
 | | Check | Result |
 |---|---|---|
 | 1 | Picker, a card per scene, opens the scene | works |
-| 2 | Settings change the picture, a tap hides them | works: squalls, islands, time of day, hour, detail |
+| 2 | Settings change the picture (since e9f0b29 they are in a drawer, see below) | works: squalls, islands, time of day, hour, detail |
 | 3 | Set as wallpaper, home and lock screen, tick | works on both; the tick is on the right card |
 | 4 | Gear in Android's preview opens the scene page | works, opened the page of the right scene |
 | 5 | No processor time behind another app | works: 0.01 s in 20 s, for six drawing threads |
@@ -21,6 +21,14 @@ Installing a new version over the old one also keeps the wallpaper: it came back
 All scenes draw on their pages, the heavier ones after one to three minutes of loading on this slow renderer. The test scene, the archipelago, the cube of sea and the tabletop city were also set as wallpaper.
 
 The tabletop city (e5e17b3): place and look change the picture, a tap hides the settings, it comes up on the home screen, and behind another app the app takes no processor time (none in 20 s, against 21 s while it shows). With the first picture so slow here, the home screen showed the scene's color for a few minutes first, as it should. Between the loading color and the first picture a page can be black for a while. That comes from the emulator: its log says it gives up waiting for the first, very slow picture and shows it unfinished.
+
+## Drawer, speed display and benchmark (e9f0b29)
+
+- Drawer, on Android 14 and looked at on 17: it closes with a pull on the handle, a tap on the handle, or a pull on the settings when they are at their top; a small pull springs back. The icon opens it by tap and by pull. A tap on the scene does nothing. A second tap while it still slides does not reach "Set as wallpaper".
+- **Show the speed**, on 14: frames a second, longest gap, the graphics chip's own time, processor time and size.
+- **Benchmark**, on 14 with the test scene and on 17 with the overgrown yard (detail levels): all turns done, result shown.
+- **Every scene**, on a computer with Vulkan's validation layer: all 18 turns, no error, and memory stays level on the way back.
+- **Every scene** on 17: the emulator itself stops at the overgrown yard, the fourth scene, each of the three times. The crash file shows a null pointer inside its software graphics driver (`libvk_swiftshader.so`). The yard alone gets through there, and the same driver gets through the yard and all scenes after it on a computer. So the scenes from the six forests on have not been measured on Android.
 
 ## Findings
 
