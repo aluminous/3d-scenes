@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rolling dunes</title>
+<meta name="claude:search" content="A live 3D desert: rolling sand dunes under a dust-colored sky, from a wide sand sea and a great star dune down to wind ripples and single grains. Visitors go between eight places, look around, draw furrows in the sand that the wind fills again, set off small avalanches, and change the time of day, wind and dust, from noon through a red dusk to a starry night. Realistic real-time WebGPU, written in Rust.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="modulepreload" href="web.js">
+<link rel="preload" href="web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--sand:#f3d9bd;--shade:#3a211b;--glow:#ff9d4d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#b98662;color:var(--sand);font:400 16px/1.4 "Reem Kufi","Gill Sans","Trebuchet MS",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair;outline:none}
+canvas.look{cursor:grabbing}
+h1{position:fixed;left:24px;top:18px;margin:0;font-size:clamp(28px,3.4vw,42px);font-weight:600;line-height:1.05;color:#fff6ea;pointer-events:none;text-shadow:0 1px 14px #3a211b90,0 0 3px #3a211b60}
+#hint{position:fixed;left:24px;top:calc(24px + clamp(32px,3.8vw,48px));margin:0;color:#fff6ea;text-shadow:0 0 3px #3a211bc0,0 1px 12px #3a211bc0;pointer-events:none;transition:opacity 1.2s;max-width:min(86vw,46ch)}
+button{font:inherit;color:inherit;background:none;border:0;border-radius:6px;min-height:44px;padding:6px 14px;cursor:pointer}
+button:hover{background:#ffffff14}
+button[aria-pressed=true]{background:var(--sand);color:var(--shade)}
+:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+#bar{position:fixed;left:16px;right:16px;bottom:16px;display:flex;gap:12px;align-items:flex-end;justify-content:space-between;pointer-events:none}
+#bar>*,#right>*{pointer-events:auto;background:#3a211be6;border-radius:10px;padding:6px}
+#bar>#right{background:none;padding:0;flex:none;display:flex;flex-direction:column;gap:12px;align-items:flex-end;pointer-events:none}
+.row{display:flex;flex-wrap:wrap;gap:4px}
+#panel{display:grid;grid-template-columns:auto minmax(110px,190px) 3.2em;gap:0 12px;align-items:center;padding:8px 16px}
+#panel[hidden]{display:none}
+#panel output{text-align:right;font-variant-numeric:tabular-nums}
+#panel .row{grid-column:2/-1}
+#speed{grid-column:1/-1;margin:4px 0;font-size:14px;min-height:1.4em;font-variant-numeric:tabular-nums}
+input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:linear-gradient(#f3d9bd80,#f3d9bd80) center/100% 2px no-repeat;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--glow);border:0}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--glow);border:0}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:16px;background:linear-gradient(#d9b592,#e9b47c 55%,#a9623f 55.2%,#7d432f);color:#fff6ea;text-align:center;transition:opacity 1.4s;padding:24px}
+#load p{margin:0;font-size:20px;max-width:44ch;background:#3a211be6;border-radius:10px;padding:12px 20px}
+#load.done{opacity:0;pointer-events:none}
+body.bare h1,body.bare #bar,body.bare #hint{display:none}
+@media(max-width:760px){#bar{flex-direction:column;align-items:stretch;gap:10px}#bar>#right{align-items:stretch}#panel{grid-template-columns:auto minmax(0,1fr) 3.2em}
+#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#views::-webkit-scrollbar{display:none}#views button{flex:none}}
+@media(max-height:480px) and (min-width:761px){#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#views button{flex:none}}
+@media(prefers-reduced-motion:reduce){#hint,#load{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Live 3D view of rolling sand dunes"></canvas>
+<h1>Rolling dunes</h1>
+<p id="hint">Drag across the sand to leave a trail, or drag the sky to look around. On a steep face the sand slides.</p>
+<div id="bar">
+  <div class="row" id="views" role="group" aria-label="Places"></div>
+  <div id="right">
+    <div id="panel">
+      <label for="hour">Time</label><input id="hour" type="range" min="0" max="24" step="0.05" value="17"><output id="hourt" for="hour"></output>
+      <label for="wind">Wind</label><input id="wind" type="range" min="0" max="1" step="0.01" value="0.5"><output id="windt" for="wind"></output>
+      <label for="dust">Dust</label><input id="dust" type="range" min="0" max="1" step="0.01" value="0.25"><output id="dustt" for="dust"></output>
+      <span id="lookl">Look</span>
+      <div class="row" role="group" aria-labelledby="lookl"><button id="photo" aria-pressed="true">Photo</button><button id="true" aria-pressed="false">True color</button></div>
+      <p id="speed"></p>
+    </div>
+    <div class="row">
+      <button id="day" aria-pressed="false">Let the day pass</button>
+      <button id="toggle" aria-expanded="true" aria-controls="panel">Controls</button>
+      <button id="hide" title="Press H or double-click to bring the controls back">Hide</button>
+    </div>
+  </div>
+</div>
+<div id="load" role="status"><p id="loadt">Laying out the dunes</p></div>
+<script type="module" src="page.js"></script>
+</body>
+</html>

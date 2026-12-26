@@ -36,6 +36,8 @@ pub struct Effort {
     /// How large a patch of ground may be, against how far away it is.
     pub fine: f32,
     pub samples: u32,
+    /// How far `Now::lean` may turn the view to either side, in degrees.
+    pub turn: f32,
 }
 
 #[repr(C)]
@@ -98,13 +100,12 @@ struct Here {
     as_it_is: Place,
     land: Land,
     points: Buffer,
+    slopes: Buffer,
     corners: Buffer,
     count: u32,
     patches: Vec<Patch>,
     crests: Buffer,
     crest_count: u32,
-    /// Points at the top of steep slopes close by.
-    brinks: Vec<[f32; 2]>,
     group: BindGroup,
     shade: Texture,
     /// What the shadows were made for, and which square of the land comes next.
@@ -130,6 +131,8 @@ struct Screen {
 }
 
 pub struct Scene {
+    /// Whether the finger was on sand near enough to be marked, in the last frame.
+    pub struck: bool,
     pub gpu: Gpu,
     effort: Effort,
     sky: Sky,
@@ -248,7 +251,7 @@ fn noise(gpu: &Gpu) -> TextureView {
     t.create_view(&Default::default())
 }
 
-fn load(which: Which) -> Land {
+pub(crate) fn load(which: Which) -> Land {
     const ERG: &[u8] = include_bytes!("../data/erg.bin");
     let (files, to): (&[&[u8]], f32) = match which {
         Which::Crest => (&[ERG, include_bytes!("../data/erg-near.bin"), include_bytes!("../data/erg-feet.bin")], 35.),
@@ -274,7 +277,7 @@ fn crests(land: &Land, still: &[Sweep], anchor: [f32; 2], eye: V3, seen: impl Fn
             // the next point downwind: does it lie in still air?
             let (a, b) = (x as f32 + w[0] * 1.5, y as f32 + w[1] * 1.5);
             let j = (b.round() as usize % N) * N + a.round() as usize % N;
-            if s.over[j] < 0.25 * level.cell {
+            if s.over[j] <= 0. {
                 continue;
             }
             let at = [level.corner[0] + x as f32 * level.cell, level.corner[1] + y as f32 * level.cell];
@@ -372,11 +375,18 @@ impl Scene {
         let samples = effort.samples;
         let ground = gpu.pipeline(&Look {
             label: "ground",
-            buffers: &[VertexBufferLayout {
-                array_stride: 16,
-                step_mode: VertexStepMode::Vertex,
-                attributes: &vertex_attr_array![0 => Float32x4],
-            }],
+            buffers: &[
+                VertexBufferLayout {
+                    array_stride: 16,
+                    step_mode: VertexStepMode::Vertex,
+                    attributes: &vertex_attr_array![0 => Float32x4],
+                },
+                VertexBufferLayout {
+                    array_stride: 4,
+                    step_mode: VertexStepMode::Vertex,
+                    attributes: &vertex_attr_array![1 => Snorm16x2],
+                },
+            ],
             depth: Some((CompareFunction::Greater, true)),
             samples,
             ..plain
@@ -427,6 +437,7 @@ impl Scene {
             Self::go(&gpu, &layout, &sky, &frame, &samplers, &ripples, &noise, effort, place, PLACES[place], None);
         let screen = Self::screen(&gpu, [&one, &two, &three], effort, size);
         Self {
+            struck: false,
             gpu,
             effort,
             sky,
@@ -584,12 +595,17 @@ impl Scene {
         // what may be seen from here
         let eye = [0., 0., land.height(p.at[0], p.at[1]) + p.up];
         let above = [0., 0., p.up];
-        let (to, wide) = (p.to.to_radians(), (p.view * 0.5 + p.page[1] + 9.).to_radians());
+        let (to, wide) = (p.to.to_radians(), (p.view * 0.5 + p.page[1] + effort.turn + 6.).to_radians());
         let seen_ = |turn: f32, radius: f32| {
             let off = (turn - to).rem_euclid(std::f32::consts::TAU);
             off.min(std::f32::consts::TAU - off) < wide + radius
         };
-        let mesh = mesh::build(&land, p.at, above, effort.fine, p.smallest, seen_);
+        // one may stand anywhere on the way from the first page to the last
+        let eyes = [-1., -0.5, 0., 0.5, 1.].map(|s: f32| {
+            let (x, y) = (s * p.page[0] * to.sin(), -s * p.page[0] * to.cos());
+            [x, y, eye[2].max(land.height(p.at[0] + x, p.at[1] + y) + p.up * 0.7)]
+        });
+        let mesh = mesh::build(&land, p.at, above, effort.fine, p.smallest, seen_, &eyes);
         let crests = crests(&land, &still, p.at, eye, seen_);
         let group = gpu.bind(
             "all",
@@ -613,15 +629,11 @@ impl Scene {
             place,
             as_it_is: p,
             points: gpu.filled("ground", BufferUsages::VERTEX, &mesh.points),
+            slopes: gpu.filled("how steep it is", BufferUsages::VERTEX, &mesh.slopes),
             corners: gpu.filled("corners", BufferUsages::INDEX, &mesh.corners),
             count: mesh.corners.len() as u32,
             patches: mesh.patches,
             crest_count: crests.len() as u32,
-            brinks: crests
-                .iter()
-                .filter(|c| c.own[0] > 0.8 && c.at[0].hypot(c.at[1]) < 60. * p.up)
-                .map(|c| [c.at[0] + land.wind[0] * 1.2, c.at[1] + land.wind[1] * 1.2])
-                .collect(),
             crests: gpu.filled("crests", BufferUsages::VERTEX, &crests),
             group,
             shade,
@@ -698,11 +710,11 @@ impl Scene {
         clip[3] = [-dot(right, eye) / tx, -dot(above, eye) / ty, near, -dot(ahead, eye)];
 
         // from the finger into the picture, until the ground is there
-        let point = now.touch.and_then(|t| {
+        let strike = |t: [f32; 2]| {
             let (a, b) = ((t[0] * 2. - 1.) * tx, (1. - t[1] * 2.) * ty);
             let d = unit(std::array::from_fn(|i| ahead[i] + right[i] * a + above[i] * b));
             let (mut far, mut before) = (p.up * 0.5, 0.);
-            while far < 1500. {
+            while far < p.up * 40. + 20. {
                 let q: V3 = std::array::from_fn(|i| eye[i] + d[i] * far);
                 let over = q[2] - ground(q[0], q[1]);
                 if over < 0. {
@@ -713,19 +725,31 @@ impl Scene {
                 far += (over * 0.7).max(far * 0.01);
             }
             None
-        });
+        };
+        let point = now.touch.and_then(strike);
+        self.struck = point.is_some();
         let steep = |q: [f32; 2]| {
             (ground(q[0] + 0.3, q[1]) - ground(q[0] - 0.3, q[1]))
                 .hypot(ground(q[0], q[1] + 0.3) - ground(q[0], q[1] - 0.3))
                 / 0.6
         };
+        // sand slides by itself where what we see is steep, rather high up in the picture
+        let slide = self.here.marks.due(now.dt, now.wind, p.slides).and_then(|n| {
+            (n * 9..n * 9 + 9).find_map(|n| {
+                let t = [0.618, 0.755].map(|k| (n as f32 * k).fract());
+                strike([0.2 + 0.7 * t[0], 0.2 + 0.4 * t[1]]).filter(|(q, _)| steep(*q) > 0.5)
+            })
+        });
         let steep = point.is_some_and(|(q, _)| steep(q) > 0.5);
         let under = ground(side[0], side[1]);
         let here = &mut self.here;
         if let Some((q, far)) = point {
             here.marks.touch(q, (far * 0.035).max(p.up * 0.03), steep);
         }
-        here.marks.step(now.dt, now.wind, p.slides, &here.brinks);
+        if let Some((q, far)) = slide {
+            here.marks.touch(q, (far * 0.04).max(p.up * 0.05), true);
+        }
+        here.marks.step(now.dt, now.wind);
         let drawn = here.marks.draw();
 
         let here = &self.here;
@@ -738,6 +762,7 @@ impl Scene {
         let white = air::white_balance(mix(5900., 7900., now.photo));
         let dusk = (1. - ((lamps.sun[2] + 0.03) / 0.09).abs()).max(0.);
         let day = ((lamps.sun[2] + 0.13) / 0.16).clamp(0., 1.);
+        let high = ((lamps.sun[2] - 0.35) / 0.5).clamp(0., 1.);
         let frame = Frame {
             clip,
             right: four(right.map(|v| v * tx), tx),
@@ -751,7 +776,12 @@ impl Scene {
             levels,
             dims: four(self.sky.dims(dust), sky::DUST),
             ripples: [p.ripples[0], p.ripples[1], self.crept, self.effort.fine / 32.],
-            look: [mix(0.05, 0.14, day), mix(1., mix(0.80, 1.15, dusk), now.photo), now.photo, (1. - day) * (1. - day)],
+            look: [
+                mix(0.05, 0.14, day) * (1. + 0.6 * high),
+                mix(1., mix(0.80, 1.15, dusk), now.photo),
+                now.photo,
+                (1. - day) * (1. - day),
+            ],
             white: four(white, 0.),
             size: [w, h, now.wind * now.wind * 0.0012, if p.focus[0] > 0. { p.focus[0] } else { 0. }],
             sand: four(sand, p.focus[1] * h),
@@ -768,6 +798,7 @@ impl Scene {
             pass.set_bind_group(0, &here.group, &[]);
             pass.set_pipeline(&self.ground);
             pass.set_vertex_buffer(0, here.points.slice(..));
+            pass.set_vertex_buffer(1, here.slopes.slice(..));
             pass.set_index_buffer(here.corners.slice(..), IndexFormat::Uint32);
             // the sides of the view, as planes through the eye
             let planes: Vec<V3> = [(right, tx), (above, ty)]
@@ -784,7 +815,7 @@ impl Scene {
             pass.draw(0..3, 0..1);
             if p.hops && now.wind > 0.05 {
                 pass.set_pipeline(&self.hops);
-                pass.draw(0..4, 0..1200);
+                pass.draw(0..4, 0..700);
             }
         }
         {

@@ -4,16 +4,16 @@ struct Out {
   @location(0) @interpolate(perspective, centroid) p: vec3f,
   @location(1) @interpolate(perspective, centroid) slope: vec2f, // of the ground, roughly
 }
-@vertex fn vs(@location(0) v: vec4f) -> Out {
+@vertex fn vs(@location(0) v: vec4f, @location(1) slope: vec2f) -> Out {
   var p = v.xyz;
   // close by the ripples are real
   let g = v.w;
-  let s = spot(p.xy, vec2f(g, 0.), vec2f(0., g));
   let fine = 1. - smoothstep(0.10, 0.20, distance(p, f.eye.xyz)*f.ripples.w/f.ripples.x);
   if fine > 0. {
+    let s = spot(p.xy, vec2f(g, 0.), vec2f(0., g));
     p.z += fine*ripple_size(s, p.xy)*0.02*f.ripples.x*ripples(p.xy, vec2f(g, 0.), vec2f(0., g)).z;
   }
-  return Out(f.clip*vec4f(p, 1.), p, s.slope);
+  return Out(f.clip*vec4f(p, 1.), p, slope*8.);
 }
 
 struct Grain { n: vec2f, c: vec3f, gap: f32 }
@@ -60,6 +60,7 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
     let m = f.marks[i];
     let w = abs(m.w);
     var to = p - m.xy;
+    var age = m.z;
     if m.w > 0. {
       // a line from the point before, if the finger came from there
       if i > 0 {
@@ -67,11 +68,13 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
         let line = m.xy - b.xy;
         let long = dot(line, line);
         if b.w > 0. && b.z - m.z < 0.4 && long < w*w*400. && long > 0. {
-          to = p - b.xy - line*sat(dot(p - b.xy, line)/long);
+          let t = sat(dot(p - b.xy, line)/long);
+          to = p - b.xy - line*t;
+          age = mix(b.z, m.z, t);
         }
       }
       // the wind fills it again
-      let left = exp(-m.z*(0.02 + 0.20*f.wind.z));
+      let left = exp(-age*(0.02 + 0.20*f.wind.z));
       let far = length(to);
       let q = far/w;
       let near_ = left/(1. + q*q);
@@ -88,8 +91,8 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
       let side = vec2f(-down.y, down.x);
       let long = w*14.*(1. - exp(-m.z*0.35));
       let u = dot(to, down);
-      let wave = 0.35*w*sin(u/w*1.1 + m.x*3.) + 0.2*w*sin(u/w*2.9 + m.y);
-      let half_ = w*(0.55 + 0.55*sat(u/(w*14.)) - 0.8*pow(sat(u/max(long, 0.01)), 8.));
+      let wave = 0.30*w*sin(u/w*0.7 + m.x*3.) + 0.10*w*sin(u/w*2.3 + m.y);
+      let half_ = w*(0.35 + 0.95*sat(u/(w*14.)))*sqrt(max(1. - pow(sat(u/max(long, 0.01)), 10.), 0.));
       let v = (dot(to, side) - wave)/max(half_, 0.01);
       if u < -0.5*w || u > long || abs(v) > 1.6 { continue; }
       let on = smoothstep(-0.5*w, 0.6*w, u)*smoothstep(long, long - 0.5*w, u)*(1. - smoothstep(24., 40., m.z));
@@ -98,7 +101,7 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
       // hollow where it came from, heaped up where it ends
       let hollow = mix(-0.30, 0.30, sat(u/max(long, 0.01)*1.6));
       let edge = -v*exp(-2.5*v*v)*hollow*3.;
-      out += on*vec3f(-side*edge + (down*rough.x + side*rough.y)*(0.25 + 0.7*runs)*exp(-v*v*1.5), (0.10*rough.x - 0.04)*exp(-v*v*2.));
+      out += on*1.1*vec3f(-side*edge + (down*rough.x + side*rough.y)*(0.25 + 0.7*runs)*exp(-v*v*1.5), (0.10*rough.x - 0.04)*exp(-v*v*2.));
     }
   }
   return out;
@@ -250,10 +253,11 @@ fn marks(p: vec2f, ground: vec2f, wide: f32) -> vec3f {
     let cell = vec2i(floor(p/e));
     let many = min(e/0.0005, 9.);
     let h = vec2f(hash(cell, 11u), hash(cell, 13u));
-    if h.x < 0.0022*many {
+    if h.x < 0.0016*many {
       let tilt = normalize(n + 0.9*vec3f(h.y - 0.5, fract(h.y*31.) - 0.5, 0.));
       let hit = pow(max(dot(tilt, hv), 0.), 60.);
-      c += l.sun.rgb*shadow*hit*0.8*(1. - smoothstep(0.004, 0.012, wide))/max(many*0.35, 1.);
+      let dot_ = 1. - smoothstep(0.10, 0.50, length(fract(p/e) - 0.5));
+      c += l.sun.rgb*shadow*hit*0.7*dot_*(1. - smoothstep(0.004, 0.012, wide))/max(many*0.35, 1.);
     }
   }
 

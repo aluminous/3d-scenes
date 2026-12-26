@@ -8,7 +8,7 @@ mod sim;
 use rayon::prelude::*;
 use rocks::{noise, rock, Outcrop};
 use rolling_dunes::pack::{pack, Grid};
-use sim::{slide, Land, Sim, Wind};
+use sim::{cascade, settle, slide, Land, Sim, Wind};
 use std::time::Instant;
 
 fn numbers(n: usize, cell: f32, deep: f32, uneven: f32, rough: f32, seed: u32) -> Vec<f32> {
@@ -69,9 +69,17 @@ fn blow(name: &str, land: &mut Land, steps: usize, slides: usize, wind: impl Fn(
     let mut flux = vec![];
     for i in 0..steps {
         flux = sim.step(land, wind(i)).flux;
-        slide(land, slides);
+        if slides > 0 {
+            slide(land, slides);
+        } else {
+            cascade(land);
+            if i % 28 == 27 {
+                settle(land);
+            }
+        }
     }
-    slide(land, 200);
+    let (rounds, steep) = settle(land);
+    println!("{name}: came to rest after {rounds} rounds, {:.2} % still too steep", steep * 100.);
     let after = land.sand.iter().map(|v| f64::from(*v)).sum::<f64>();
     let h = land.ground();
     let (lo, hi) = h.iter().fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
@@ -132,7 +140,8 @@ fn window(from: &Land, corner: [f32; 2], at: [f32; 2], cell: f32, rocks: &[Outcr
     kept(path, 1024, cell, false).unwrap_or_else(|| {
         let mut land = finer(from, 1024, cell, [at[0] - corner[0], at[1] - corner[1]], false);
         set(&mut land, at, rocks, 0.);
-        blow(path, &mut land, 140, 8, |i| Wind {
+        settle(&mut land);
+        blow(path, &mut land, 140, 0, |i| Wind {
             to: sway(i * 2, wind, 20.),
             strength: 1.25,
             dt: 0.5 * cell * cell,

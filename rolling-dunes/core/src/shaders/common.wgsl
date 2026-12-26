@@ -43,7 +43,7 @@ fn sat(x: f32) -> f32 { return clamp(x, 0., 1.); }
 fn bright(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 
 fn hash(p: vec2i, k: u32) -> f32 {
-  var n = bitcast<u32>(p.x)*0x8da6b343u ^ bitcast<u32>(p.y)*0xd8163841u ^ k*0xcb1ab31fu;
+  var n = (bitcast<u32>(p.x)*0x8da6b343u) ^ (bitcast<u32>(p.y)*0xd8163841u) ^ (k*0xcb1ab31fu);
   n = (n ^ (n >> 13u))*0x5bd1e995u;
   n = (n ^ (n >> 15u))*0x5bd1e995u;
   return f32((n ^ (n >> 13u)) & 0xffffu)/65535.;

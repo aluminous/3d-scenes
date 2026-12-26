@@ -39,15 +39,19 @@ pub struct Wallpaper {
 /// How large a patch of ground may be, and how many pixels go to a dp.
 fn effort(quality: u32) -> (f32, f32) {
     match quality {
-        0 => (0.55, 1.0),
-        1 => (0.42, 1.5),
-        _ => (0.32, 2.2),
+        0 => (0.7, 1.0),
+        1 => (0.5, 1.5),
+        _ => (0.5, 2.2),
     }
 }
 
 /// A number between two others, whatever comes.
 fn within(v: f32, lo: f32, hi: f32) -> f32 {
-    if v.is_finite() { v.clamp(lo, hi) } else { (lo + hi) / 2. }
+    if v.is_finite() {
+        v.clamp(lo, hi)
+    } else {
+        (lo + hi) / 2.
+    }
 }
 
 /// A setting, or its default if there is none.
@@ -61,8 +65,9 @@ impl Wallpaper {
         let view = if place < PLACES.len() { place } else { 0 };
         let gpu = Gpu { device, queue, timer: None };
         // the size does not matter yet
-        let scene = Scene::new(gpu, format, Effort { fine: effort(quality).0, samples: 4 }, [16, 16], view);
-        Self { scene, place, page: 0.5, tilt: [0.; 2], wind: 0.5, dust: 0.25 }
+        let scene = Scene::new(gpu, format, Effort { fine: effort(quality).0, samples: 4, turn: 3. }, [16, 16], view);
+        let share = |i, default| setting(first.settings, i, default).clamp(0., 1.);
+        Self { scene, place, page: 0.5, tilt: [0.; 2], wind: share(1, 0.5), dust: share(2, 0.25) }
     }
 
     /// `width` and `height`: of the window, in pixels. `density`: how many of them go to a dp. Returns the size to draw at.

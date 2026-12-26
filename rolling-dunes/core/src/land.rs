@@ -46,7 +46,7 @@ pub fn read(mut bytes: &[u8]) -> Level {
     assert_eq!((heights.n, thin.n), (N, N / 2), "land of another size");
     let half = thin.numbers();
     let m = N / 2;
-    let sand = (0..N * N)
+    let sand: Vec<f32> = (0..N * N)
         .map(|i| {
             let (x, y) = (i % N, i / N);
             let (x0, y0) = (x / 2, y / 2);
@@ -54,7 +54,28 @@ pub fn read(mut bytes: &[u8]) -> Level {
             (half[y0 * m + x0] + half[y0 * m + x1] + half[y1 * m + x0] + half[y1 * m + x1]) / 4.
         })
         .collect();
-    Level { cell, corner, heights: heights.numbers(), sand }
+    let mut heights = heights.numbers();
+    // A sharp crest that runs askew over a wide grid becomes a row of steps, which show against the sky.
+    // It has to be a little wider than the grid.
+    if cell >= 2. {
+        let sharp = heights.clone();
+        for step in [1, N, 1, N] {
+            let next = |i: usize, by: usize| {
+                if step == 1 {
+                    i & !(N - 1) | (i + by) & (N - 1)
+                } else {
+                    (i + by * N) % (N * N)
+                }
+            };
+            heights =
+                (0..N * N).map(|i| 0.25 * (heights[next(i, 1)] + heights[next(i, N - 1)]) + 0.5 * heights[i]).collect();
+        }
+        // rocks stay rough
+        for ((h, sharp), sand) in heights.iter_mut().zip(sharp).zip(&sand) {
+            *h = sharp + (*h - sharp) * (sand * 2.).min(1.);
+        }
+    }
+    Level { cell, corner, heights, sand }
 }
 
 impl Level {
@@ -246,5 +267,43 @@ mod tests {
         assert_eq!(land.height(100.3, 20.7), 0.);
         assert!((land.height(204.5, 20.7) - 10.).abs() < 1e-4);
         assert!((land.height(204.5 + 1024., 20.7 - 2048.) - 10.).abs() < 1e-4);
+    }
+}
+
+#[cfg(test)]
+mod grown {
+    use super::N;
+    use crate::places::{Place, PLACES};
+    use crate::scene::load;
+
+    /// Dry sand holds up to 34 degrees or so, and the wind does not make it steeper.
+    #[test]
+    fn sand_is_never_too_steep() {
+        for (i, Place { name, land, .. }) in PLACES.iter().enumerate() {
+            if PLACES[..i].iter().any(|p| p.land == *land) {
+                continue;
+            }
+            for level in &load(*land).levels {
+                // away from rocks, whose own slopes show through thin sand
+                let deep = |i: usize| {
+                    (0..25)
+                        .all(|k| level.sand[(i + (k % 5 * 2) + (k / 5 * 2) * N + N * N - 4 * N - 4) % (N * N)] > 0.95)
+                };
+                let slopes = level.slopes();
+                let mut steep: Vec<f32> = (0..N * N)
+                    .filter(|i| [i % N, i / N].iter().all(|k| (3..N - 3).contains(k)) && deep(*i))
+                    .map(|i| slopes[i][0].hypot(slopes[i][1]).atan().to_degrees())
+                    .collect();
+                let over = steep.iter().filter(|s| **s > 35.5).count() as f32 / steep.len() as f32;
+                let k = steep.len() / 1000;
+                let most = *steep.select_nth_unstable_by(k, |a, b| b.total_cmp(a)).1;
+                println!(
+                    "{name}, {} m: 1 in 1000 is steeper than {most:.1} degrees, {:.3} % than 35.5",
+                    level.cell,
+                    over * 100.
+                );
+                assert!(over < 0.01, "{name}: too steep");
+            }
+        }
     }
 }

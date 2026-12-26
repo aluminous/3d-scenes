@@ -309,6 +309,110 @@ pub fn slide(land: &mut Land, rounds: usize) {
     }
 }
 
+/// Lets sand slide down from the highest point to the lowest, so that in one go it gets all the way to the foot.
+pub fn cascade(land: &mut Land) {
+    let (n, round) = (land.n, land.round);
+    let mut ground = land.ground();
+    let mut order: Vec<u32> = (0..(n * n) as u32).filter(|i| land.sand[*i as usize] > 0.).collect();
+    order.par_sort_unstable_by(|a, b| ground[*b as usize].total_cmp(&ground[*a as usize]).then(a.cmp(b)));
+    let straight = REPOSE * land.cell;
+    for i in order {
+        let i = i as usize;
+        let (x, y) = (i % n, i / n);
+        if !round && (x == 0 || y == 0 || x == n - 1 || y == n - 1) {
+            continue;
+        }
+        let (l, r) = ((x + n - 1) % n, (x + 1) % n);
+        let (u, d) = ((y + n - 1) % n * n, (y + 1) % n * n);
+        let next = [y * n + l, y * n + r, u + x, d + x, u + l, u + r, d + l, d + r];
+        let mut over = [0f32; 8];
+        let (mut all, mut most) = (0., 0f32);
+        for (k, o) in over.iter_mut().enumerate() {
+            let far = if k < 4 { straight } else { straight * std::f32::consts::SQRT_2 };
+            *o = (ground[i] - ground[next[k]] - far).max(0.);
+            all += *o;
+            most = most.max(*o);
+        }
+        if all <= 0. {
+            continue;
+        }
+        // after this the steepest way is just as steep as sand can lie
+        let goes = (most / (1. + most / all)).min(land.sand[i]);
+        land.sand[i] -= goes;
+        ground[i] -= goes;
+        for (o, k) in over.iter().zip(next) {
+            land.sand[k] += goes * o / all;
+            ground[k] += goes * o / all;
+        }
+    }
+}
+
+/// Moves sand down slopes that are too steep over many cells: found on a grid four times as wide, where they are short.
+fn settle_wide(land: &mut Land) {
+    let (n, m) = (land.n, land.n / 4);
+    let wide = |v: &[f32]| -> Vec<f32> {
+        (0..m * m)
+            .map(|i| {
+                let (x, y) = (i % m * 4, i / m * 4);
+                (0..16).map(|k| v[(y + k / 4) * n + x + k % 4]).sum::<f32>() / 16.
+            })
+            .collect()
+    };
+    let before = wide(&land.sand);
+    let mut small =
+        Land { n: m, cell: land.cell * 4., sand: before.clone(), rock: wide(&land.rock), round: land.round };
+    settle(&mut small);
+    let change: Vec<f32> = small.sand.iter().zip(&before).map(|(a, b)| a - b).collect();
+    let total: f64 = land.sand.iter().map(|v| f64::from(*v)).sum();
+    let round = land.round;
+    land.sand.par_iter_mut().enumerate().for_each(|(i, s)| {
+        let at = |k: usize| {
+            let v = (k as f32 - 1.5) / 4.;
+            let (a, t) = (v.floor(), v - v.floor());
+            let to = |a: f32| {
+                let a = a as isize;
+                (if round { a.rem_euclid(m as isize) } else { a.clamp(0, m as isize - 1) }) as usize
+            };
+            (to(a), to(a + 1.), t)
+        };
+        let ((x0, x1, u), (y0, y1, v)) = (at(i % n), at(i / n));
+        let row = |y: usize| change[y * m + x0] * (1. - u) + change[y * m + x1] * u;
+        *s = (*s + row(y0) * (1. - v) + row(y1) * v).max(0.);
+    });
+    // where there was less sand than should have gone, some came from nowhere
+    let now: f64 = land.sand.iter().map(|v| f64::from(*v)).sum();
+    let by = (total / now.max(1e-9)) as f32;
+    land.sand.par_iter_mut().for_each(|s| *s *= by);
+}
+
+/// Lets sand slide until hardly any of it lies steeper than 35.5 degrees: between the eight ways it can go it lies a little
+/// steeper than along them. Returns how often it slid, and which share still is too steep.
+pub fn settle(land: &mut Land) -> (usize, f32) {
+    let (n, cell) = (land.n, land.cell);
+    let mut rounds = 0;
+    loop {
+        let ground = land.ground();
+        let steep = (n + 1..n * (n - 1) - 1)
+            .into_par_iter()
+            .filter(|i| {
+                let (dx, dy) = (ground[i + 1] - ground[i - 1], ground[i + n] - ground[i - n]);
+                land.sand[*i] > cell && dx.hypot(dy) > REPOSE * 1.12 * 2. * cell
+            })
+            .count();
+        let share = steep as f32 / (n * n) as f32;
+        if share < 0.001 || rounds >= 200 {
+            return (rounds, share);
+        }
+        if n > 128 && rounds % 40 == 0 {
+            settle_wide(land);
+        }
+        for _ in 0..10 {
+            cascade(land);
+        }
+        rounds += 10;
+    }
+}
+
 impl Land {
     pub fn ground(&self) -> Vec<f32> {
         self.sand.iter().zip(&self.rock).map(|(s, r)| s + r).collect()

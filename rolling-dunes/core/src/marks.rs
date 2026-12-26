@@ -40,20 +40,21 @@ impl Marks {
         }
     }
 
-    /// `every`: so many seconds pass until sand slides by itself at one of the `brinks`, or 0 if it never does.
-    pub fn step(&mut self, dt: f32, wind: f32, every: f32, brinks: &[[f32; 2]]) {
-        self.all.iter_mut().for_each(|m| m[2] += dt);
-        if every > 0. && !brinks.is_empty() {
-            // most often when the wind is strong
-            self.calm -= dt * (0.3 + 1.4 * wind);
-            if self.calm < 0. {
-                let i = self.slid.wrapping_mul(7919) % brinks.len();
-                let [x, y] = brinks[i];
-                self.all.push([x, y, 0., -(0.25 + 0.02 * (i % 17) as f32)]);
-                self.calm = every * (0.5 + (self.slid % 7) as f32 * 0.17);
-                self.slid += 1;
-            }
+    /// Whether it is time that sand slides by itself, which happens about once in `every` seconds, or never if that is 0.
+    /// Returns how often it was time before.
+    pub fn due(&mut self, dt: f32, wind: f32, every: f32) -> Option<usize> {
+        // most often when the wind is strong
+        self.calm -= dt * (0.3 + 1.4 * wind);
+        if every <= 0. || self.calm > 0. {
+            return None;
         }
+        self.slid += 1;
+        self.calm = every * (0.5 + (self.slid % 7) as f32 * 0.17);
+        Some(self.slid)
+    }
+
+    pub fn step(&mut self, dt: f32, wind: f32) {
+        self.all.iter_mut().for_each(|m| m[2] += dt);
         self.all.retain(|m| m[2] < if m[3] < 0. { 40. } else { 4. / (0.02 + 0.20 * wind) });
         let many = self.all.len().saturating_sub(MOST);
         self.all.drain(..many);
@@ -81,13 +82,16 @@ mod tests {
         for i in 0..3000 {
             let t = i as f32 / 10.;
             m.touch([t.cos() * 5., (t * 1.3).sin() * 5.], 0.05, i % 700 > 600);
-            m.step(1. / 60., 0.5, 3., &[[1., 2.], [3., 4.]]);
+            if let Some(n) = m.due(1. / 60., 0.5, 3.) {
+                m.touch([n as f32 % 5., 2.], 0.3, true);
+            }
+            m.step(1. / 60., 0.5);
             let d = m.draw();
             assert!(d.count <= MOST);
             assert!(d.marks[..d.count].iter().all(|m| apart(m, d.middle) <= d.reach));
         }
         for _ in 0..3000 {
-            m.step(0.1, 0.5, 0., &[]);
+            m.step(0.1, 0.5);
         }
         assert_eq!(m.draw().count, 0);
     }

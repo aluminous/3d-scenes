@@ -44,7 +44,7 @@ fn main() {
     let first = &shots.first().expect("which pictures?").1;
     let start = Instant::now();
     let (gpu, card) = pollster::block_on(open());
-    let effort = Effort { fine: first.number("fine", 0.35), samples: 4 };
+    let effort = Effort { fine: first.number("fine", 0.5), samples: 4, turn: 60. };
     let mut scene = Scene::new(gpu, FORMAT, effort, first.size(), first.number("place", 0.) as usize);
     wait(&scene.gpu.device);
     println!("{card}: loaded in {:.1} s", start.elapsed().as_secs_f64());

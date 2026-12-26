@@ -2,7 +2,9 @@
 
 A sea of sand from the great dune on the horizon down to single grains, in clean air or dust, by day and by moonlight. A Rust core on wgpu, a web page and a live wallpaper, like the scenes next door.
 
-Three things were tried out before writing this, because the scene fails if they do: whether a short simulation grows believable dunes, what color measured dust gives the sky, and whether sand holds up at arm's length without any grains as geometry. The scripts and pictures are in `study/`. They run on the processor and are throwaway; none of this has touched a graphics card.
+Three things were tried out before writing this, because the scene fails if they do: whether a short simulation grows believable dunes, what color measured dust gives the sky, and whether sand holds up at arm's length without any grains as geometry. The scripts and pictures are in `study/`. They run on the processor and are throwaway.
+
+**The scene is built now.** Where it departs from this plan, the text says so in a line that begins with *As built*. What has been checked and what has not: `PROGRESS.md`.
 
 ![Four test pictures: wide, blowing sand, ripples, grains](study/four-shots.jpg)
 
@@ -67,6 +69,8 @@ Two consequences for the look:
 
 The skies in the photos fit a depth of 0.35 to 1.6, but their shadows need less than 0.2. No single setting gives both. **Rule:** the default dust gets thinner as the sun sinks, so that shadows stay, and the film look supplies the rest of the warmth. The "Dust" setting overrides it, up to a storm with no shadows at all.
 
+*As built:* the sky and the haze take a thicker dust than the light of the sun does, so skies are peachy while shadows stay crisp. That is what the photos show, but no single real load of dust does it. In the true color look the difference is smaller.
+
 ### Sand up close: works without grains as geometry
 
 The lower two test pictures use the same land. Ripples come from hopping and creeping grains (Nishimori and Ouchi 1993), which gives the forks and wandering lines for free. Single grains are two layers of round bumps placed by a hash in the shader. They blend into plain noise as a pixel grows larger than a grain. The handover works, but leaves a faint smooth band across the last picture, to be removed in milestone 3.
@@ -96,7 +100,7 @@ One wind: a direction that sways, and gusts that cross the land. Stress over the
 | Avalanches | Start at about 34°, stop at 32°; most often while the wind is rising (Pelletier 2015) | A small simulated patch on a slip face in view: a rolling and a resting layer. Tongues stay visible until the wind smooths them |
 | Ripples | Height about 4 % of their spacing; spacing and speed grow with the wind above a threshold of 0.22 m/s shear velocity (Andreotti 2006) | The ripple simulation runs on a patch round the viewer in close places, every few frames |
 | Dust | Rises with the wind and stays for hours | The dust load follows the wind slowly |
-| Dunes | Meters a year | Still. As an option, time-lapse: see milestone 7 |
+| Dunes | Meters a year | Still |
 
 **Smoking crests are the hardest part of the look.** The test shows what not to do. The plan:
 
@@ -104,6 +108,10 @@ One wind: a direction that sways, and gusts that cross the land. Stress over the
 - The amount comes from the flux at the brink, in pulses with the gusts, and thins with distance. In the test it was the same everywhere, which looks like fur.
 - It has to stand in the dune's shadow until it rises above the shadow line. The glowing edge against a dark slope in the photos is exactly that, and the test left it out.
 - Drawn as a thin layer at half or quarter resolution, marched only between the ground and the top of the plume.
+
+*As built:* not marched. Every piece of a crest sends out one ribbon along the path of the grains, at half resolution, with noise that flies along it. It costs little and stands in the dune's shadow as it should.
+
+*As built:* avalanches are not simulated. They are drawn as tongues that run down the slope, spread and fade. Ripples creep along as a whole instead of being simulated.
 
 ## 5. Places
 
@@ -120,11 +128,11 @@ Composed for a tall screen first: a calm sky in the upper third for clock and ic
 | Close | **Slip face** | | Avalanches below a brink |
 | Close | **Grains** | | A hand's breadth above the sand, shallow focus, grains hopping past |
 
-Later, if wanted: **From the rocks** (photo 10). Dark sandstone, a blue sky and clouds are a scene's worth of work of their own. Small dark outcrops far off, as in photos 2 and 3, are cheap and come with milestone 6.
+Later, if wanted: **From the rocks** (photo 10). Dark sandstone, a blue sky and clouds are a scene's worth of work of their own. Small dark outcrops far off, as in photos 2 and 3, are cheap and are in.
 
 **Hours:** noon is pale and flat, so the clock lingers at a low sun. At night the moon is the same sun, far dimmer, in the same dust, with stars that dust swallows toward the horizon.
 
-**On the wallpaper:** `page` and `tilt` move the view a little, so near sand slides against far dunes. A finger draws a furrow that the wind fills again, and sets off an avalanche on a slip face. Settings: place, wind, dust, look (photo or true color), dunes (still or time-lapse).
+**On the wallpaper:** `page` and `tilt` move the view a little, so near sand slides against far dunes. A finger draws a furrow that the wind fills again, and sets off an avalanche on a slip face. Settings: place, wind, dust, look (photo or true color).
 
 ## 6. How a frame is drawn
 
@@ -132,18 +140,18 @@ Within `Limits::downlevel_defaults()`, no optional features.
 
 | Part | How often | Notes |
 |---|---|---|
-| Sky, light from the sky | When sun or dust have moved enough to see | Ten wavelengths, not three, stored as colors. Affordable because it is rare |
-| Shadows | Same | For every point the height of the horizon toward the sun, in one sweep over the land. Gives soft edges, and serves ground and plumes alike |
+| Sky, light from the sky | When sun or dust have moved enough to see | Twelve wavelengths, not three, stored as colors. Affordable because it is rare |
+| Shadows | Same | For every point the height of the horizon toward the sun, in one sweep over the land, by the processor, one square of land a frame. Gives soft edges, and serves ground and plumes alike |
 | Ripples, avalanches | Every few frames, close places only | Compute |
 | Ground | Every frame | A grid that gets finer toward the viewer, four samples a pixel for the crests |
 | Blown sand | Every frame, at half or quarter resolution | |
 | Film look | Every frame | Exposure, white balance, curve, glow round the sun, grain against banding |
 
-**Land:** 1 km at 1 m a cell round the viewer, and 8 km at 8 m beyond, both grown by the same simulation.
+**Land:** the sand sea is 4 km at 4 m a cell and goes round, with squares of 1 km at 1 m and 256 m at 0.25 m where one stands. The pan is 2 km at 2 m with 512 m at 0.5 m. Each finer square is grown on from the wider one.
 
 **Traps already known:**
 
-- Heights may not be stored in 16-bit floats: at 50 m they step by 3 cm. They go in `r32float`, which cannot be filtered without an optional feature, so the shader blends the cells itself. Slopes go in a second texture that can be filtered.
+- Heights may not be stored in 16-bit floats: at 50 m they step by 3 cm. *As built:* they are not in a texture at all but in the corners of the mesh, which is made once for each place. Slopes are in a texture.
 - Crests are the first thing one sees, and a 1 m grid makes them jagged. The mesh has to follow the brink line, which the simulation knows.
 - Smooth dusty skies show bands in 8 bits, so the last pass needs noise.
 
@@ -161,13 +169,12 @@ Each step ends in pictures to look at. The riskiest come early.
 4. **Blowing sand.** *Done when "Smoking crests" stands beside photos 8 and 9. If the layer cannot get there or costs over 3 ms on a phone, the fallback is soft sprites sent along the same path.*
 5. **Wallpaper.** The three calls, `scene.json`, the adapter, and a first run on a real phone. Early on purpose: speed decides what milestone 6 can afford.
 6. **Life and places.** Avalanches, live ripples, touch, all eight places, night, small outcrops, the web page.
-7. **Time-lapse, if wanted.** The dune simulation as compute, so that dunes roll across the screen in minutes. True to the physics, only faster.
 
-## 8. To decide
+## 8. Decided
 
-1. **Still dunes or rolling ones?** Suggested: still by default, time-lapse as a setting, last.
-2. **Photo or true color?** Suggested: the photo look by default, true color as a setting.
-3. **Rocks?** Suggested: small dark outcrops at a distance now, the view from the rocks later or never.
+1. **The dunes stand still.** No time-lapse.
+2. **Both looks,** the photo look by default and true color as a setting.
+3. **Rocks far and halfway** for now. Rocks to stand beside, and the view from them (photo 10), later.
 
 ## 9. The study
 

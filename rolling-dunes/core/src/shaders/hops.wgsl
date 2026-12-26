@@ -2,6 +2,7 @@
 struct Out {
   @builtin(position) at: vec4f,
   @location(0) side: f32,
+  @location(2) along: f32,
   @location(1) @interpolate(flat) color: vec4f,
 }
 @vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Out {
@@ -22,7 +23,7 @@ struct Out {
   let sp = spot(start, vec2f(0.), vec2f(0.));
   let z = f.middle.z + dot(sp.slope, start - f.eye.xy);
   let grain = 0.00018 + 0.00014*h.w;
-  let blur = 0.004/last;
+  let blur = 0.006/last;
   let e = f32(i >> 1u) - 0.5;
   let q = clamp(s + e*blur, 0., 1.);
   let p = vec3f(start + f.wind.xy*long*q, z + dot(sp.slope, f.wind.xy)*long*q + 4.*high*q*(1. - q) + 0.002);
@@ -39,6 +40,7 @@ struct Out {
   o.at = f.clip*vec4f(at, 1.);
   if there < 0.5 { o.at = vec4f(0., 0., -1., 1.); }
   o.side = side;
+  o.along = f32(i >> 1u);
   let c = dot(normalize(to), f.lamp.xyz);
   let shine = 0.35 + 2.2*pow(sat(c), 6.);
   let light = f.sand.rgb*vec3f(1.2, 1.35, 1.5)*(l.sun.rgb*lit(sp.shade, 0.02, sp.cell, 0.012)*0.9*shine + l.glow.rgb*0.2 + l.sky[0].rgb*1.5);
@@ -46,5 +48,6 @@ struct Out {
   return o;
 }
 @fragment fn fs(v: Out) -> @location(0) vec4f {
-  return vec4f(v.color.rgb, v.color.a*(1. - v.side*v.side));
+  let e = v.along*2. - 1.;
+  return vec4f(v.color.rgb, v.color.a*(1. - v.side*v.side)*(1. - e*e));
 }
