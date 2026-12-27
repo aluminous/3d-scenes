@@ -16,7 +16,7 @@ impl Easel {
     /// None if there is nothing to draw with.
     pub fn new() -> Option<Self> {
         let mut instance = InstanceDescriptor::new_without_display_handle();
-        instance.backends = Backends::VULKAN;
+        instance.backends = Backends::VULKAN | Backends::METAL;
         let instance = Instance::new(instance);
         let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions::default())).ok()?;
         let wants = DeviceDescriptor {

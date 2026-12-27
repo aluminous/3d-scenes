@@ -36,7 +36,7 @@ fn main() {
                 _ => panic!("what is {name}?"),
             }
         }
-        let input = |dt| Input { dt, hour, settings: &settings, page, tilt };
+        let input = |dt| Input { dt, hour, settings: &settings, page, tilt, moves: Default::default() };
         let city =
             city.get_or_insert_with(|| Wallpaper::new(easel.device.clone(), easel.queue.clone(), Easel::FORMAT, quality, &input(0.0)));
         // time goes by on a tiny page, as nobody looks

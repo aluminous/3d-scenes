@@ -37,6 +37,9 @@ millisecond per frame.
   graphics card.
 - New in the port: the flocks, and station clocks that tell the time.
 - As a wallpaper: time of day, home screen and tilt, all optional.
+- In the app the city can be looked at and flown through by hand, as on the page,
+  and the keys are those of every scene. The arrows used to turn the sheets, which
+  1 to 9 do now, and the flip-book moved from F to B.
 - Bugs of both versions fixed in both: craft that flew through walls or close past
   a leaning reader, gaps at the edge of the page after a short jump, stray marks
   in the margin, a drawing that began up to a second late, and more.

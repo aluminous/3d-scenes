@@ -20,6 +20,8 @@ const DONE: f64 = 9.0;
 const STEEP: f64 = 1.25;
 /// A sheet that stays is drawn afresh after so many seconds.
 const LONG: f64 = 600.0;
+/// For so many seconds after the reader did something, no sheet turns by itself.
+const PATIENCE: f64 = 25.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -123,7 +125,7 @@ pub struct Stage {
     free: Option<(Camera, V3)>,
     /// Flies ahead by itself.
     pub flies: bool,
-    /// Time stands still.
+    /// Time stands still. The reader can still look and fly around.
     pub holds: bool,
     night: bool,
     /// Every line is drawn again a few times a second.
@@ -251,6 +253,14 @@ impl Stage {
     pub fn seen(&self) -> bool {
         self.phase == Phase::On && self.t > SHEETS[self.sheet].stay
     }
+    /// Has the reader flown off?
+    pub fn roams(&self) -> bool {
+        self.free.is_some()
+    }
+    /// Is nobody there, or has nobody done anything for a good while?
+    pub fn left_alone(&self) -> bool {
+        !self.roams() && self.idle > PATIENCE
+    }
     /// Lays the next sheet on the board.
     fn arrive(&mut self) {
         (self.sheet, self.t, self.idle) = (self.next, 0.0, 0.0);
@@ -348,8 +358,9 @@ impl Stage {
         if self.free.is_some() {
             return false;
         }
-        self.free = Some((self.camera(), [0.0; 3]));
-        (self.yaw, self.pitch, self.holds) = (Eased::at(0.0), Eased::at(0.0), false);
+        // a lean ends here, so the eye stays where it has taken it
+        self.free = Some((Camera { p: self.view().p, ..self.camera() }, [0.0; 3]));
+        (self.yaw, self.pitch) = (Eased::at(0.0), Eased::at(0.0));
         true
     }
 
@@ -404,13 +415,10 @@ impl Stage {
         let (ahead, across) = ([sy * cp, sp, cy * cp], [-cy, 0.0, sy]);
         // what lies ahead decides how fast it is safe to go
         let (room, fast) = (self.engine.ahead(), if stick.fast { 3.4 } else { 1.0 });
-        let own = if self.flies && stick.ahead >= 0.0 { 1.0 } else { stick.ahead };
+        let own = if self.flies && !self.holds && stick.ahead >= 0.0 { 1.0 } else { stick.ahead };
         let mut want = mul(ahead, own * clamp(room * 0.42, 16.0, 90.0) * fast);
         want = mad(want, across, stick.side * 26.0 * fast);
         want[1] += stick.rise * 26.0 * fast;
-        if self.holds {
-            want = [0.0; 3];
-        }
         *speed = mix(*speed, want, 1.0 - (-dt * 2.6).exp());
         let (into, most) = (dot(*speed, ahead), ((room - 7.0) * 1.5).max(0.0));
         if into > most {
@@ -450,7 +458,7 @@ impl Stage {
             self.world += dt;
             if self.free.is_none() {
                 self.t += dt * smooth(0.2, 1.1, self.drawn);
-                if self.seen() && self.idle > 25.0 && (!self.stays || self.t > LONG) {
+                if self.seen() && self.left_alone() && (!self.stays || self.t > LONG) {
                     self.turn_to(self.sheet + !self.stays as usize);
                 }
             }
