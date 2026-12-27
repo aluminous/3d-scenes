@@ -177,10 +177,11 @@ impl Rays {
     pub fn begin(&mut self) {
         self.list.clear();
     }
-    /// Puts something into it. `paint`: the square root of the colour of those parts that come in many.
+    /// Puts something into it, if there is anything to see of it. `paint`: the square root of the colour of those parts that
+    /// come in many.
     pub fn put(&mut self, net: &Net, to_world: [f32; 12], mask: u8, sort: u32, paint: [u8; 4]) {
         let i = self.list.len();
-        if i < self.moving.get().len() {
+        if i < self.moving.get().len() && has_size(&to_world) {
             self.moving[i] = Some(instance(&net.blas, to_world, mask));
             self.list.push(Member { first: net.first, base: net.base, paint, sort });
         }
@@ -247,6 +248,14 @@ fn instance(blas: &Blas, to_world: [f32; 12], mask: u8) -> TlasInstance {
 
 /// Something that stands where it was modelled.
 const UPRIGHT: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+
+/// Whether something in this place is any larger than a thousandth of itself. What comes or goes shrinks to nothing, and from
+/// there no way leads back to how it was modelled. A graphics card needs that way for every ray, so Vulkan forbids such places.
+fn has_size(m: &[f32; 12]) -> bool {
+    let [a, b, c, _, d, e, f, _, g, h, i, _] = *m;
+    let volume = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    volume.abs() > 1e-9
+}
 
 /// Where things are, as three rows of a matrix: the same as in `shaders/shapes.wgsl`.
 pub fn rows(m: &[[f32; 4]; 3]) -> [f32; 12] {
@@ -348,6 +357,20 @@ mod tests {
         let pose = |phase, stride| pose_of(&Figure { b: [1.0, 0.0, phase, stride], ..Default::default() });
         assert_eq!([pose(0.0, -1.0), pose(3.0, 0.0), pose(0.1, 0.9), pose(TAU * 3.0 - 0.1, 0.9)], [1, 0, 2, 2]);
         assert_eq!([pose(TAU / 8.0, 0.9), pose(TAU / 2.0, 0.9)], [3, 6]);
+    }
+
+    #[test]
+    fn what_has_shrunk_to_nothing_is_left_out() {
+        let is_met = |size| {
+            let thing = thing(&Thing { a: [5.0, 1.0, -3.0, size], b: [3.0, 1.0, -4.0, 0.0], col: [0; 4] });
+            let figure = figure(&Figure { a: [5.0, 1.0, -3.0, size], b: [0.6, -0.8, 0.0, 0.0], ..Default::default() });
+            [has_size(&thing), has_size(&figure)]
+        };
+        assert_eq!(
+            [is_met(0.0), is_met(1e-4), is_met(0.01), is_met(1.0)],
+            [[false; 2], [false; 2], [true; 2], [true; 2]]
+        );
+        assert!(has_size(&UPRIGHT));
     }
 
     #[test]

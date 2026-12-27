@@ -64,7 +64,8 @@ On an Apple M5 with 10 graphics cores, macOS 27.3, with wgpu 31.0.1 and its expe
 - **What is left**: something thinner than a pixel finds no ray of its own and is drawn as without rays. Where shallow water mirrors a glass tower, its fine ribs come out a little grainy.
 - **What would make it cheaper**: the sun costs most, up to eight rays for each pixel near the edge of a shadow. Four might do. `sky` could make do with one pixel in sixteen.
 - **Tests**: wgpu's device that does nothing builds no scenes for rays either, and then complains that they are missing. The tests let that one complaint pass.
-- **Not tried**: other graphics cards. wgpu has ray queries for Vulkan and Direct3D 12, too.
+- **Vulkan**: Mesa's software driver (llvmpipe, 26.0.0-devel) draws the same pictures as the M5, in both looks, by day and at night, but for clouds, which differ without rays as well. It showed two faults that Metal had let pass. What comes or goes shrinks to nothing, and Vulkan forbids to put that into a scene: the driver never came back from it. Now it is left out. And rays had no guard against directions that are not numbers. Now they do, which costs about 1 % of a frame.
+- **Not tried**: graphics chips other than the M5, phones above all, and Direct3D 12.
 
 ## GSR 2, a trial
 

@@ -12,7 +12,7 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 | Review of the Rust code by fresh eyes | done: renderer and shells, city and halls, people and traffic, shaders, and once more everything that came after |
 | What WebGPU does better | done: see "Beyond the original" |
 | Wallpaper: home screen position, tilt, quality, fewer pixels on a slow or hot phone, `scene.json` | done, and in the wallpaper app |
-| Rays for reflections, shadows of lamps and light from all sides | a trial, see "Rays": works on an Apple M5, in `native` and in the wallpaper app on a Mac |
+| Rays for reflections, shadows of lamps and light from all sides | a trial, see "Rays": works on an Apple M5, in `native` and in the wallpaper app. Not seen on a phone yet |
 | Qualcomm's GSR 2 in place of `steady.wgsl` | a trial, see "GSR 2" |
 
 ## Beyond the original
@@ -78,7 +78,9 @@ At this size the page draws at most 39 % of the pixels, and the wallpaper 29 %.
 - Light from all sides is truly less than the guess: roughly a quarter less on walls, half on paving. The exposure makes up for most of it; nights come out up to 5 % darker.
 - What is left: a little grain at the soft edges of shadows at night, and faint blotches on the shady side of a lorry that drives.
 - What would make it cheaper: looking for shadows of lamps only in tiles that have any, or at half size.
-- Not tried: other graphics cards. wgpu has ray queries for Vulkan and Direct3D 12, too.
+- Vulkan: Mesa's software driver (llvmpipe, 26.0.0-devel) draws the same pictures as the M5, by day, at night and in the rain, but only if no ray asks about leaves (`rayQueryGetCandidateIntersection`). With that question in a shader it crashes, even when no ray ever stops at a leaf, so the fault is the driver's own.
+- Rays have a guard against directions that are not numbers, over which a graphics chip may stop for good. It costs about 1 % of a frame.
+- Not tried: graphics chips other than the M5, phones above all, and Direct3D 12.
 
 ## GSR 2
 
@@ -125,7 +127,7 @@ A trial on the same Apple M5. How far pictures made of fewer pixels are from tho
 - One shader for every material, 285 KB of SPIR-V, was taken for the cause at first and is now four, of about 130 KB at most, with the same picture. It may not have been needed.
 - Try it on more phones and graphics cards, and in Firefox and Safari. So far it has run on software drivers, on that phone and on an Apple M5. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
 - People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs` and `js/gait.js`).
-- Rays in the wallpaper app on phones: nothing in the scene stands in the way, but Android's screens have no switch for them yet, and no phone has traced any.
+- See what a phone makes of rays and of GSR 2: the wallpaper app has a switch for each. If colors are wrong with rays, the structs that go from function to function are the first thing to look at (`Met`, which has a `bool`), as with the lamps above.
 
 ## Tried and left out
 

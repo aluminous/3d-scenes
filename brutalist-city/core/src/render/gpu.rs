@@ -228,8 +228,11 @@ impl Gpu {
 
     pub fn module(&self, label: &str, source: &str) -> ShaderModule {
         let descriptor = ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(source.into()) };
-        // Safety: these are our own shaders. Their loops all end and their indices stay in range, so the guards are not needed.
-        unsafe { self.device.create_shader_module_trusted(descriptor, ShaderRuntimeChecks::unchecked()) }
+        // A graphics card may stop for good over a ray whose direction is not a number, so rays keep their guards.
+        let checks =
+            ShaderRuntimeChecks { ray_query_initialization_tracking: true, ..ShaderRuntimeChecks::unchecked() };
+        // Safety: these are our own shaders. Their loops all end and their indices stay in range, so no other guards are needed.
+        unsafe { self.device.create_shader_module_trusted(descriptor, checks) }
     }
 
     pub fn layout(&self, label: &str, visibility: ShaderStages, kinds: &[(u32, Holds)]) -> BindGroupLayout {
