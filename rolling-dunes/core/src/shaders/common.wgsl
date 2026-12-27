@@ -23,7 +23,7 @@ struct Frame {
   slide: vec4f,     // the stretch of slip face where sand slides (`slides.wgsl`): its corner; which way it goes down
   slid: vec4f,      // 1 / how wide and long that is, or 0 if there is none; seconds
   face: vec4f,      // which way the north of the moon is on the sky, right and up; how far the land is shifted for that, where the picture goes from -1 to 1
-  shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes; how wide those edges are, against the side of the level
+  shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes; how wide those edges are, against the side of the level; 1 / how many pixels the land has
   // Where a finger went through the sand: where; seconds since; how wide
   marks: array<vec4f, 48>,
 }
@@ -122,6 +122,13 @@ fn air_color(d: vec3f) -> vec3f {
   return c*(1. + 0.02*b)/(1. + 0.20*b);
 }
 
+// The same for what lies under this pixel of the land. `haze.wgsl` works it out for all of the picture
+const AIR = vec2f(192., 96.);
+fn air_at(pixel: vec2f) -> vec3f {
+  let uv = pixel*f.shown.zw;
+  return textureSampleLevel(sky_t, smooth_, (select(uv, uv.yx, f.size.y > f.size.x)*(AIR - 1.) + 0.5)/AIR, 3, 0.).rgb;
+}
+
 // The light of flying sand along `d`, if so much of the lamp comes to it. Grains send light onward, and dust among them
 // even more so
 fn flying(d: vec3f, sun: f32) -> vec3f {
@@ -141,10 +148,17 @@ struct Spot {
   still: vec2f, // how far above us the wind passes, and less than 0 where it comes to the ground; how near the next edge is, 1 there
   cell: f32,
 }
+// Whether a pixel, which reaches this far both ways, takes less than a point of a picture, `point` meters wide. Then there is
+// nothing to be averaged, and the graphics card should not try to: that takes it several times as long
+fn magnified(dx: vec2f, dy: vec2f, point: f32) -> bool { return max(dot(dx, dx), dot(dy, dy)) < point*point; }
 fn add(s: ptr<function, Spot>, p: vec2f, dx: vec2f, dy: vec2f, k: i32, w: f32) {
   let level = f.levels[k];
   let at = (p - level.xy)*level.z;
-  (*s).slope += w*textureSampleGrad(slope_t, round_, at + 0.5/1024., k, dx*level.z, dy*level.z).xy;
+  if magnified(dx, dy, level.w) {
+    (*s).slope += w*textureSampleLevel(slope_t, round_, at + 0.5/1024., k, 0.).xy;
+  } else {
+    (*s).slope += w*textureSampleGrad(slope_t, round_, at + 0.5/1024., k, dx*level.z, dy*level.z).xy;
+  }
   (*s).open += w*textureSampleLevel(mark_t, round_, at + 0.25/1024., k, 0.).x;
   let turned = ((u32(f.middle.z) >> u32(k)) & 1u) == 1u;
   (*s).shade += w*textureSampleLevel(shade_t, round_, select(at, at.yx, turned) + 0.5/1024., k, 0.).xy;
@@ -210,32 +224,40 @@ fn lit(shade: vec2f, high: f32, cell: f32) -> f32 {
 // They repeat after some meters, so two parts of the picture take turns.
 struct Rippled { at: vec2f, first: f32, second: f32 } // where in the picture; which part of it, and how much of the next one
 fn ripple_tile() -> f32 { return f.ripples.x*512./10.9; }
-fn rippled(p: vec2f) -> Rippled {
-  let tile = ripple_tile();
+// How they are bent there, and which part of the picture has its turn. That changes only over many meters
+fn bent_there(p: vec2f) -> vec3f {
   // smooth curves: a picture of noise has kinks, and in ripples one sees them
   let u = p*0.0144/f.ripples.x;
   let bend = vec2f(sin(u.y*1.1 + 1.7*sin(u.x*0.7)), sin(u.x*0.9 + 1.3*sin(u.y*0.8 + 2.)))
     + 0.35*vec2f(sin(u.y*3.1 + 1.9*sin(u.x*1.3)), sin(u.x*2.7 + 1.1*sin(u.y*2.2)));
-  let q = p + bend*5.*f.ripples.x;
-  let turn = mat2x2f(f.wind.x, -f.wind.y, f.wind.y, f.wind.x)*(1./tile);
   let k = 9. + 2.2*sin(u.x*0.45 + 1.4*sin(u.y*0.31)) + 2.2*sin(u.y*0.38 + 1.2*sin(u.x*0.27 + 1.));
-  return Rippled(turn*q - vec2f(f.ripples.z/tile, 0.), floor(k), smoothstep(0.42, 0.58, fract(k)));
+  return vec3f(bend*5.*f.ripples.x, k);
+}
+fn rippled(p: vec2f, bent: vec3f) -> Rippled {
+  let tile = ripple_tile();
+  let turn = mat2x2f(f.wind.x, -f.wind.y, f.wind.y, f.wind.x)*(1./tile);
+  let k = bent.z;
+  return Rippled(turn*(p + bent.xy) - vec2f(f.ripples.z/tile, 0.), floor(k), smoothstep(0.42, 0.58, fract(k)));
 }
 const PART = vec2f(0.37, 0.61);
-fn ripples(p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
-  let w = rippled(p);
+fn ripples(w: Rippled, dx: vec2f, dy: vec2f) -> vec4f {
   let turn = mat2x2f(f.wind.x, -f.wind.y, f.wind.y, f.wind.x)*(1./ripple_tile());
   let gx = turn*dx;
   let gy = turn*dy;
   var r = vec4f(0.);
-  if w.second < 1. { r += (1. - w.second)*textureSampleGrad(ripple_t, round_, w.at + PART*w.first, gx, gy); }
-  if w.second > 0. { r += w.second*textureSampleGrad(ripple_t, round_, w.at + PART*(w.first + 1.), gx, gy); }
+  if magnified(gx, gy, 1./512.) {
+    if w.second < 1. { r += (1. - w.second)*textureSampleLevel(ripple_t, round_, w.at + PART*w.first, 0.); }
+    if w.second > 0. { r += w.second*textureSampleLevel(ripple_t, round_, w.at + PART*(w.first + 1.), 0.); }
+  } else {
+    if w.second < 1. { r += (1. - w.second)*textureSampleGrad(ripple_t, round_, w.at + PART*w.first, gx, gy); }
+    if w.second > 0. { r += w.second*textureSampleGrad(ripple_t, round_, w.at + PART*(w.first + 1.), gx, gy); }
+  }
   return vec4f(r.xy, r.w, max(r.z - r.x*r.x, 0.));
 }
 // How high they stand here: not on slip faces, not where the air is still
-fn ripple_size(s: Spot, p: vec2f) -> f32 {
+fn ripples_vary(p: vec2f) -> f32 { return 0.55 + 0.9*noise(p/23. + 0.7).g; }
+fn ripple_size(s: Spot, much: f32) -> f32 {
   let steep = length(s.slope);
-  let much = 0.55 + 0.9*noise(p/23. + 0.7).g;
   return f.ripples.y*much*(1. - smoothstep(0.42, 0.56, steep))*(1. - 0.8*smoothstep(0.02, 0.6, s.still.x));
 }
 

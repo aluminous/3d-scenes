@@ -103,6 +103,7 @@ pub struct Sky {
     steps: [ComputePipeline; 4],
     /// For each step what it reads, and what it writes.
     bound: [[BindGroup; 2]; 4],
+    pub all: Texture,
     pub picture: TextureView,
     /// How much light dust sends which way, in three colors.
     pub into: TextureView,
@@ -112,7 +113,10 @@ pub struct Sky {
     last: Option<(Lamps, f32, f32)>,
 }
 
-const SIZES: [[u32; 3]; 3] = [[128, 48, 3], [32, 32, 3], [192, 96, 3]];
+/// How many points the picture of the sky has. In its layer number `HAZE` is what `haze.rs` puts there.
+pub const PICTURE: [u32; 2] = [192, 96];
+pub const HAZE: u32 = 3;
+const SIZES: [[u32; 3]; 3] = [[128, 48, 3], [32, 32, 3], [PICTURE[0], PICTURE[1], HAZE + 1]];
 
 impl Sky {
     pub fn new(gpu: &Gpu) -> Self {
@@ -134,7 +138,8 @@ impl Sky {
         let into = short.create_view(&Default::default());
 
         let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING;
-        let made = SIZES.map(|s| layers(&gpu.texture("air", s, LIGHT, usage, 1, 1)));
+        let all = SIZES.map(|s| gpu.texture("air", s, LIGHT, usage, 1, 1));
+        let made = all.each_ref().map(layers);
         // stands in for what is not there yet
         let none = [0, 1].map(|_| layers(&gpu.texture("nothing", [1, 1, 3], LIGHT, usage, 1, 1)));
         let light = gpu.buffer("light", BufferUsages::UNIFORM | BufferUsages::STORAGE, 7 * 16);
@@ -170,8 +175,8 @@ impl Sky {
             &[&reads, &writes],
             ["cs_through", "cs_often", "cs_sky", "cs_light"],
         );
-        let [.., picture] = made;
-        Self { what, air, steps, bound, picture, into, light, last: None }
+        let ([.., all], [.., picture]) = (all, made);
+        Self { what, air, steps, bound, all, picture, into, light, last: None }
     }
 
     /// Paints the sky anew if something has changed that one could see. `aside`: how much of the dust is not in the way of the sun.

@@ -7,10 +7,8 @@ fn stir(p: vec2i, k: u32) -> u32 {
 }
 fn hash(p: vec2i, k: u32) -> f32 { return f32(stir(p, k) & 0xffffu)/65535.; }
 // three numbers at once, not as fine
-fn three(p: vec2i, k: u32) -> vec3f {
-  let n = stir(p, k);
-  return vec3f(vec3u(n, n >> 10u, n >> 20u) & vec3u(1023u))/1023.;
-}
+fn thirds(n: u32) -> vec3f { return vec3f(vec3u(n, n >> 10u, n >> 20u) & vec3u(1023u))/1023.; }
+fn three(p: vec2i, k: u32) -> vec3f { return thirds(stir(p, k)); }
 
 // ───── turning things: x, y, z and w of a quaternion ─────
 

@@ -273,7 +273,7 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
 
   let hazy = smoothstep(1., 3., far);
   let left = mix(vec3f(1.), left_after(v.way + f.eye.xyz, far), hazy);
-  c = c*left + air_color(d)*(1. - left);
+  c = c*left + air_at(v.at.xy)*(1. - left);
   return vec4f(max(c, vec3f(0.)), 1./far);
 }
 

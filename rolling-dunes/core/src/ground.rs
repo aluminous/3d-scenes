@@ -1,5 +1,6 @@
-//! Which squares of ground to draw. All have the same number of cells and are larger the farther away they are. They are
-//! chosen anew for every picture; the graphics card gets their corners and looks up the heights itself (`ground.wgsl`).
+//! Which squares of ground to draw. All have the same number of cells and are larger the farther away they are, and larger
+//! still where the land is even. They are chosen anew for every picture; the graphics card gets their corners and looks up the
+//! heights itself (`ground.wgsl`).
 
 use crate::land::{Land, Level, N};
 use crate::work::Work;
@@ -7,13 +8,15 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Cells along the side of a square.
-pub const SIDE: usize = 32;
+pub const SIDE: usize = 16;
 /// Cells no wider than this are not cut up any further, in meters.
 const SMALLEST: f32 = 0.0019;
+/// So many times larger a square may be where the land is even.
+const LARGER: f32 = 4.;
 /// All of the ground: a square with the place in its middle.
 const ALL: f32 = 32768.;
 /// Farther than this the haze hides the land, or the next dune does.
-const REACH: f32 = 9000.;
+const REACH: f32 = 13000.;
 
 type V3 = [f32; 3];
 
@@ -47,10 +50,19 @@ impl Square {
     }
 }
 
-/// Lowest and highest points of ever larger blocks of a level. The smallest are `BLOCK` cells wide.
-pub struct Blocks(Vec<Vec<[f32; 2]>>);
+/// What is known of the blocks of a level, without a look at each point.
+pub struct Blocks {
+    /// Lowest and highest points of ever larger blocks. The smallest are `BLOCK` cells wide.
+    spans: Vec<Vec<[f32; 2]>>,
+    /// How far off the land lies from flat cells, at most, for cells as wide as those of the level, twice as wide, and so on.
+    /// Each block has `BENT` of them along its side.
+    bends: Vec<Vec<f32>>,
+}
 
 const BLOCK: usize = 4;
+const BENT: usize = SIDE / 2;
+/// For the widest cells there are only two blocks each way.
+const WIDER: usize = (N / BENT).ilog2() as usize;
 
 impl Blocks {
     pub async fn new(level: &Level, work: &mut Work) -> Self {
@@ -90,13 +102,58 @@ impl Blocks {
             all.push(to);
             m = half;
         }
-        Self(all)
+        let mut bends = vec![];
+        for k in 0..WIDER {
+            bends.push(Self::bent(level, k, work).await);
+        }
+        Self { spans: all, bends }
+    }
+
+    /// How far off the middle of a cell lies from its ends, at most in each block, for cells `1 << k` times as wide.
+    async fn bent(level: &Level, k: usize, work: &mut Work) -> Vec<f32> {
+        let (block, m) = (BENT << k, N / BENT >> k);
+        // points as far apart as a cell is from its middle. Between two of the level the land follows a curve: an eighth of what
+        // the next points are off by
+        let (step, by) = if k == 0 { (1, 0.125) } else { (1 << (k - 1), 0.5) };
+        let mut out = vec![0f32; m * m];
+        for y in (0..N).step_by(step) {
+            let row = |y: usize| &level.heights[(y & (N - 1)) * N..][..N];
+            let [above, on, below] = [row(y + N - step), row(y), row(y + step)];
+            for (i, to) in out[y / block * m..][..m].iter_mut().enumerate() {
+                for x in (i * block..(i + 1) * block).step_by(step) {
+                    let (left, right) = ((x + N - step) & (N - 1), (x + step) & (N - 1));
+                    let off = |a: f32, b: f32| (a + b - 2. * on[x]).abs();
+                    let most = off(on[left], on[right]).max(off(above[x], below[x])).max(off(above[right], below[left]));
+                    *to = to.max(most * by);
+                }
+            }
+            work.step((8 / step as u32).max(1)).await;
+        }
+        out
+    }
+
+    /// How far off the land lies from cells of this width, at most, in a square with `SIDE` of them each way.
+    fn bend(&self, at: [f32; 2], wide: f32, cell: f32) -> f32 {
+        let much = wide / cell;
+        let k = (much.max(1.).log2().round() as usize).min(WIDER - 1);
+        let m = N / BENT >> k;
+        let block = cell * (BENT << k) as f32;
+        let [x, y] = at.map(|v| (v / block).floor() as isize);
+        let [x1, y1] = at.map(|v| ((v + wide * SIDE as f32) / block).floor() as isize);
+        let mut most = 0f32;
+        for j in y..=y1.min(y + m as isize - 1) {
+            for i in x..=x1.min(x + m as isize - 1) {
+                most = most.max(self.bends[k][(j & (m as isize - 1)) as usize * m + (i & (m as isize - 1)) as usize]);
+            }
+        }
+        // a curve is off by four times less from cells half as wide
+        most * much.min(1.).powi(2)
     }
 
     /// Between which heights the ground lies in a square, or in a little more of it. `at`: from the corner of the level.
     fn span(&self, at: [f32; 2], size: f32, cell: f32) -> [f32; 2] {
         let wanted = size / 2. / (cell * BLOCK as f32);
-        let k = (wanted.max(1.).log2().ceil() as usize).min(self.0.len() - 1);
+        let k = (wanted.max(1.).log2().ceil() as usize).min(self.spans.len() - 1);
         let m = N / BLOCK >> k;
         let wide = cell * (BLOCK << k) as f32;
         let [x, y] = at.map(|v| (v / wide).floor() as isize);
@@ -104,7 +161,7 @@ impl Blocks {
         let mut r = [f32::MAX, f32::MIN];
         for j in y..=y1.min(y + m as isize - 1) {
             for i in x..=x1.min(x + m as isize - 1) {
-                let b = self.0[k][(j & (m as isize - 1)) as usize * m + (i & (m as isize - 1)) as usize];
+                let b = self.spans[k][(j & (m as isize - 1)) as usize * m + (i & (m as isize - 1)) as usize];
                 r = [r[0].min(b[0]), r[1].max(b[1])];
             }
         }
@@ -129,20 +186,49 @@ pub struct View {
     pub planes: [V3; 4],
     /// How large a square may be, against how far away it is.
     pub fine: f32,
-}
-
-impl View {
-    /// Whether a square is too large to be drawn as one.
-    fn cuts(&self, s: &Square) -> bool {
-        // on a slope we stand closer to the ground beside us than to that below
-        s.size > self.fine * s.near(self.eye).max(self.up * 0.5) && s.size > SMALLEST * SIDE as f32
-    }
+    /// They may be `LARGER` where the land is off from their cells by less than this, against how far away it is.
+    pub even: f32,
+    /// So near ripples have a shape of their own.
+    pub ripples: f32,
 }
 
 impl Ground {
     /// `blocks`: of each square of the land.
     pub fn new(blocks: Vec<Arc<Blocks>>, middle: [f32; 2]) -> Self {
         Self { middle, blocks, veil: Veil::default() }
+    }
+
+    /// How far away, seen from above, a square is too large to be drawn as one. `span`: between which heights it lies.
+    fn cut_until(&self, land: &Land, view: &View, s: &Square, [lo, hi]: [f32; 2]) -> f32 {
+        if s.size <= SMALLEST * SIDE as f32 {
+            return 0.;
+        }
+        let most = s.size / view.fine;
+        let far = (self.bend(land, s) / view.even).clamp(most / LARGER, most).max(view.ripples.min(most));
+        // on a slope we stand closer to the ground beside us than to that below
+        let above = (view.eye[2] - hi).max(lo - view.eye[2]).max(view.up * 0.5);
+        (far * far - above * above).max(0.).sqrt()
+    }
+
+    /// How far off the land lies from the cells of a square, at most.
+    fn bend(&self, land: &Land, s: &Square) -> f32 {
+        let at = [self.middle[0] + s.at[0], self.middle[1] + s.at[1]];
+        let [_, more] = land.piled(at, s.size);
+        if more > 0. {
+            return f32::MAX;
+        }
+        let mut most = 0f32;
+        for (k, level) in land.levels.iter().enumerate().rev() {
+            let lo = [at[0] - level.corner[0], at[1] - level.corner[1]];
+            if k > 0 && lo.iter().any(|v| v + s.size < 0. || *v > level.side()) {
+                continue;
+            }
+            most = most.max(self.blocks[k].bend(lo, s.size / SIDE as f32, level.cell));
+            if (0..4).all(|i| land.weight(k, at[0] + s.size * (i % 2) as f32, at[1] + s.size * (i / 2) as f32) >= 1.) {
+                break;
+            }
+        }
+        most
     }
 
     /// Between which heights the ground lies in a square, at the widest.
@@ -182,11 +268,12 @@ impl Ground {
         Square { at: [-ALL / 2.; 2], size: ALL }
     }
 
-    /// Puts what is to be drawn into `out`, more or less from near to far: corner, size of a cell.
+    /// Puts what is to be drawn into `out`, more or less from near to far: corner, size of a cell, and how far away the square
+    /// it is a quarter of takes over.
     pub fn choose(&self, land: &Land, view: &View, out: &mut Vec<[f32; 4]>) {
         out.clear();
-        let mut open = vec![Self::all()];
-        while let Some(s) = open.pop() {
+        let mut open = vec![(Self::all(), 1e9)];
+        while let Some((s, until)) = open.pop() {
             if s.near(view.eye) > REACH || self.veil.hidden.contains(&s.key()) {
                 continue;
             }
@@ -197,10 +284,11 @@ impl Ground {
             if !view.planes.iter().all(seen) {
                 continue;
             }
-            if view.cuts(&s) {
-                open.extend(s.quarters(view.eye));
+            let cut = self.cut_until(land, view, &s, [lo, hi]);
+            if s.near(view.eye) < cut {
+                open.extend(s.quarters(view.eye).map(|q| (q, cut)));
             } else {
-                out.push([s.at[0], s.at[1], s.size / SIDE as f32, 0.]);
+                out.push([s.at[0], s.at[1], s.size / SIDE as f32, until]);
             }
         }
     }
@@ -225,7 +313,7 @@ impl Ground {
                 if s.near(view.eye) > REACH || far > wide * 1.2 && !seen(y.atan2(x), (wide / far).asin()) {
                     continue;
                 }
-                if view.cuts(&s) {
+                if s.near(view.eye) < self.cut_until(land, view, &s, self.span(land, &s)) {
                     open.extend(s.quarters(view.eye));
                 } else {
                     left.push((far, s));
@@ -369,7 +457,7 @@ mod tests {
 
     fn view(land: &Land, middle: [f32; 2], x: f32, y: f32, up: f32) -> View {
         let eye = [x, y, land.height(middle[0] + x, middle[1] + y) + up];
-        View { eye, up, planes: ALL_ROUND, fine: 0.5 }
+        View { eye, up, planes: ALL_ROUND, fine: 0.5, even: 1e-3, ripples: 1.5 }
     }
 
     /// With planes that let everything through, `n . to + |n| . half` is 0, which is not more than 0.

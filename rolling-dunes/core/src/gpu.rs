@@ -70,6 +70,7 @@ impl Kind {
 }
 
 /// How something is drawn.
+#[derive(Clone, Copy)]
 pub struct Look<'a> {
     pub label: &'a str,
     pub module: &'a ShaderModule,
@@ -294,6 +295,18 @@ impl Gpu {
         })
     }
 
+    /// Counts what is drawn by `draw`, if anybody wants to know.
+    pub fn count(&self, pass: &mut RenderPass, part: u32, draw: impl FnOnce(&mut RenderPass)) {
+        let counter = self.timer.as_ref().and_then(|t| t.counter.as_ref());
+        if let Some(counter) = counter {
+            pass.begin_pipeline_statistics_query(counter, part);
+        }
+        draw(pass);
+        if counter.is_some() {
+            pass.end_pipeline_statistics_query();
+        }
+    }
+
     /// Begins a pass that computes.
     pub fn work<'e>(&self, encoder: &'e mut CommandEncoder, label: &'static str) -> ComputePass<'e> {
         let timestamp_writes = self.time(label).map(|(query_set, i)| ComputePassTimestampWrites {
@@ -313,20 +326,28 @@ impl Gpu {
     }
 }
 
-/// Measures how long each pass takes on the graphics card. The device needs `Features::TIMESTAMP_QUERY`.
+/// Measures how long each pass takes on the graphics card. The device needs `Features::TIMESTAMP_QUERY`, and to count how
+/// often shaders run `Features::PIPELINE_STATISTICS_QUERY`.
 pub struct Timer {
     set: QuerySet,
     ticks: Buffer,
     /// For the processor to read.
     pub read: Buffer,
     pub passes: Mutex<Vec<&'static str>>,
+    /// How many points and pixels were worked out for each part of the land: rock, ground and sky.
+    counter: Option<QuerySet>,
 }
 
 impl Timer {
     const MOST: u32 = 64;
+    /// How many things are counted, and how many numbers there are for each.
+    pub const PARTS: u32 = 3;
+    /// Where the counts begin among the numbers in `read`.
+    pub const COUNTS: usize = Self::MOST as usize * 2;
 
     pub fn new(device: &Device) -> Self {
-        let size = u64::from(Self::MOST) * 16;
+        // counts have to begin where a number divides by 256
+        let size = u64::from(Self::MOST) * 16 + 256;
         let buffer = |usage| {
             device.create_buffer(&BufferDescriptor { label: Some("ticks"), size, usage, mapped_at_creation: false })
         };
@@ -339,12 +360,24 @@ impl Timer {
             ticks: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
             read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ),
             passes: Mutex::default(),
+            counter: device.features().contains(Features::PIPELINE_STATISTICS_QUERY).then(|| {
+                let what = PipelineStatisticsTypes::VERTEX_SHADER_INVOCATIONS
+                    | PipelineStatisticsTypes::FRAGMENT_SHADER_INVOCATIONS;
+                device.create_query_set(&QuerySetDescriptor {
+                    label: None,
+                    ty: QueryType::PipelineStatistics(what),
+                    count: Self::PARTS,
+                })
+            }),
         }
     }
 
-    /// Puts all times where the processor can read them: a beginning and an end for each pass.
+    /// Puts all times where the processor can read them: a beginning and an end for each pass. After them the counts.
     fn collect(&self, encoder: &mut CommandEncoder) {
         encoder.resolve_query_set(&self.set, 0..Self::MOST * 2, &self.ticks, 0);
+        if let Some(counter) = &self.counter {
+            encoder.resolve_query_set(counter, 0..Self::PARTS, &self.ticks, Self::COUNTS as u64 * 8);
+        }
         encoder.copy_buffer_to_buffer(&self.ticks, 0, &self.read, 0, self.ticks.size());
     }
 }

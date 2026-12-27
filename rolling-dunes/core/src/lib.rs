@@ -9,6 +9,8 @@ pub mod film;
 mod flights;
 mod gpu;
 mod ground;
+mod haze;
+mod hops;
 pub mod land;
 pub mod lens;
 pub mod make;

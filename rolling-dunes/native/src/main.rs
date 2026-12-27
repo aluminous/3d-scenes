@@ -33,7 +33,7 @@ use rolling_dunes::places::{Which, PLACES};
 use rolling_dunes::sites::{self, Site};
 use rolling_dunes::track::Kind;
 use rolling_dunes::work::{now, Work};
-use rolling_dunes::{Effort, Gpu, Now, Scene};
+use rolling_dunes::{Effort, Gpu, Now, Scene, Timer};
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -225,16 +225,22 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         if let Some(t) = &scene.gpu.timer {
             t.passes.lock().expect("no other thread").clear();
         }
-        let start = Instant::now();
+        // what else the computer does only ever adds to it: the least is nearest to the truth
+        let mut least = f32::MAX;
+        let (mut times, mut counts) = (vec![], String::new());
         for _ in 0..frames {
             if let Some(t) = &scene.gpu.timer {
                 t.passes.lock().expect("no other thread").clear();
             }
+            let start = Instant::now();
             scene.frame(&view, &now);
             wait(&scene.gpu.device);
+            least = least.min(start.elapsed().as_secs_f32() * 1000.);
+            counts = passes(&scene.gpu, &mut times);
         }
-        told += &format!("; {:.1} ms a frame", start.elapsed().as_secs_f32() * 1000. / frames as f32);
-        told += &passes(&scene.gpu);
+        told += &format!("; {least:.1} ms a frame");
+        told.extend(times.iter().map(|(name, ms)| format!(", {name} {ms:.1}")));
+        told += &counts;
     }
     told
 }
@@ -276,8 +282,8 @@ fn fly(scene: &mut Scene, shot: &Shot, mut now: Now, canvas: &wgpu::Texture, pat
     }
 }
 
-/// How long each pass of the last frame took.
-fn passes(gpu: &Gpu) -> String {
+/// How long each pass of the last frame took, if that is less than it took before. Returns how often shaders ran.
+fn passes(gpu: &Gpu, least: &mut Vec<(&'static str, f64)>) -> String {
     let Some(timer) = &gpu.timer else { return String::new() };
     let names = timer.passes.lock().expect("no other thread").clone();
     timer.read.map_async(wgpu::MapMode::Read, .., |r| r.expect("no times"));
@@ -288,7 +294,7 @@ fn passes(gpu: &Gpu) -> String {
     };
     timer.read.unmap();
     let by = f64::from(gpu.queue.get_timestamp_period()) / 1e6;
-    let mut sums: Vec<(&str, f64)> = vec![];
+    let mut sums: Vec<(&'static str, f64)> = vec![];
     for (i, name) in names.iter().enumerate().take(ticks.len() / 2) {
         let ms = ticks[i * 2 + 1].saturating_sub(ticks[i * 2]) as f64 * by;
         match sums.iter_mut().find(|s| s.0 == *name) {
@@ -296,5 +302,16 @@ fn passes(gpu: &Gpu) -> String {
             None => sums.push((name, ms)),
         }
     }
-    sums.iter().map(|(n, ms)| format!(", {n} {ms:.1}")).collect()
+    for (name, ms) in sums {
+        match least.iter_mut().find(|s| s.0 == name) {
+            Some(s) => s.1 = s.1.min(ms),
+            None => least.push((name, ms)),
+        }
+    }
+    let mut told = String::new();
+    let counts = ticks[Timer::COUNTS..].chunks_exact(2).zip(["rock", "ground", "sky"]);
+    for (c, name) in counts.filter(|(c, _)| c[1] > 0) {
+        told += &format!("; {name}: {:.0} thousand points, {:.2} million pixels", c[0] as f64 / 1e3, c[1] as f64 / 1e6);
+    }
+    told
 }

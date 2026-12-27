@@ -3,9 +3,12 @@
 struct Out {
   @builtin(position) at: vec4f,
   @location(0) @interpolate(perspective, centroid) way: vec3f, // from the eye to the ground
-  @location(1) @interpolate(perspective, centroid) slope: vec2f, // of the ground, roughly
+  // what changes so little from one pixel to the next that it is known well enough at the corners:
+  @location(1) @interpolate(perspective, centroid) slope: vec4f, // of the ground, roughly; how high ripples are; its color
+  @location(2) @interpolate(perspective, centroid) bent: vec3f,  // `bent_there`
+  @location(3) @interpolate(perspective, centroid) blows: vec4f, // the wind: `gust`, and `bends`
 }
-const SIDE = 32u; // cells along the side of a square (`ground.rs`)
+const SIDE = 16u; // cells along the side of a square (`ground.rs`)
 // How steep the ground is, as seen through a sieve with holes this wide
 fn lean(p: vec2f, wide: f32) -> vec2f {
   var sum = vec2f(0.);
@@ -22,7 +25,7 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
   }
   return sum;
 }
-@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) square: vec4f) -> Out {
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) square: vec4f) -> Out { // corner, size of a cell, and how far away a larger one takes over
   // the grid, and after it the aprons along its four sides
   const W = SIDE + 1u;
   let cell = square.z;
@@ -37,29 +40,38 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
   let corner = square.xy - f.eye.xy;
   var at = corner + vec2f(g)*cell;
   // before a square gives way to one with larger cells its points move to where those of the larger one are
-  let last = 2.*cell/f.ripples.w;
-  let far = max(length(at), 0.5*f.ahead.w);
-  at -= vec2f(g & vec2u(1u))*cell*sat((far/last - 0.85)/0.15);
+  at -= vec2f(g & vec2u(1u))*cell*sat((length(at)/square.w - 0.85)/0.15);
   let p = square.xy + (at - corner);
-  let wide = far*f.ripples.w; // the largest cell at this distance
   let piled = drift(p);
   var z = height(p) + piled.x - f.eye.z;
+  // far away the land sinks behind the horizon, or one would see where it ends
+  let beyond = max(length(at) - 9000., 0.);
+  z -= beyond*beyond*6e-6;
+  // how large a cell may be at this distance where the land is not even
+  let wide = max(length(vec3f(at, z)), 0.5*f.ahead.w)*f.ripples.w;
   var slope = lean(p, wide) + piled.yz;
   // close by the ripples are real
   let fine = 1. - smoothstep(0.10, 0.20, length(vec3f(at, z))*f.ripples.w/f.ripples.x);
+  let much = ripples_vary(p);
+  let bent = bent_there(p);
   if fine > 0. {
     let dx = vec2f(wide, 0.);
     var s = spot(p, dx, dx.yx);
     s.slope += piled.yz;
     s.still.x = max(s.still.x, 0.5*piled.x);
-    let r = fine*ripple_size(s, p)*ripples(p, dx, dx.yx);
+    let r = fine*ripple_size(s, much)*ripples(rippled(p, bent), dx, dx.yx);
     z += 0.02*f.ripples.x*r.z;
     slope += r.x*f.wind.xy + r.y*vec2f(-f.wind.y, f.wind.x);
   }
   let way = vec3f(at, z - down);
   var seen_at = f.clip*vec4f(way, 1.);
   seen_at = vec4f(seen_at.xy + f.face.zw*seen_at.w, seen_at.zw);
-  return Out(seen_at, way, slope);
+  var blows = vec4f(0.);
+  if f.wind.z > 0.05 {
+    let q = on_wind(p);
+    blows = vec4f(gust(q, f.wind.w, wide), bends(moves_with(q, f.wind.w)));
+  }
+  return Out(seen_at, way, vec4f(slope, much, noise(p/310.).r), bent, blows);
 }
 
 // ───── sand so close that one sees its grains ─────
@@ -185,24 +197,21 @@ fn glitter(p: vec2f, dx: vec2f, dy: vec2f, half_: vec2f, share: f32, less: f32) 
     let w = select(1. - fract(level), fract(level), j == 1);
     let e = GRAIN*exp2(f32(k));
     let cell = vec2i(floor(p/e));
-    let a = three(cell, 100u + u32(k));
+    let n_ = stir(cell, 100u + u32(k));
+    let a = thirds(n_);
     // it goes out when we move on, and others light up
     let lean = half_/0.13 + a.xy*8.;
-    let b = three(cell + vec2i(floor(lean))*vec2i(7919, 6007), 120u + u32(k));
-    let r = 2.*length(fract(lean) - 0.5);
+    let other = bitcast<vec2u>(vec2i(floor(lean)));
+    let m_ = (n_ ^ (other.x*0x8da6b343u) ^ (other.y*0xd8163841u))*0x5bd1e995u;
+    let b = thirds(m_ ^ (m_ >> 15u));
     // most are faint, and a few brilliant
-    let now_ = 3.82*max(1. - r*r, 0.)*max(1. - r*r, 0.)*3.*a.z*a.z;
-    // how many of them are there?
+    let r = 2.*(fract(lean) - 0.5);
+    let near_ = max(1. - dot(r, r), 0.);
+    let now_ = 11.46*near_*near_*a.z*a.z;
+    // how many of them are there? (Poisson)
     let many = share*exp2(2.*f32(k));
-    var chance = exp(-many);
-    var up_to = chance;
-    var n = 0.;
-    for (var i = 1.; i < 6.; i += 1.) {
-      if b.x < up_to { break; }
-      n = i;
-      chance *= many/i;
-      up_to += chance;
-    }
+    let up_to = exp(-many)*vec4f(1., 1. + many, 1. + many + many*many*0.5, 1. + many + many*many*(0.5 + many/6.));
+    let n = dot(step(up_to, vec4f(b.x)), vec4f(1.));
     // a dot as large as a pixel
     let off = (vec2f(cell) + 0.15 + 0.7*b.yz)*e - p;
     let q = vec2f(off.x*dy.y - off.y*dy.x, off.y*dx.x - off.x*dx.y)/turned;
@@ -248,6 +257,11 @@ fn marks(p: vec2f) -> vec3f {
     }
   }
   return out;
+}
+
+fn specks(at: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+  if magnified(dx, dy, 1./256.) { return textureSampleLevel(noise_t, round_, at, 0.); }
+  return textureSampleGrad(noise_t, round_, at, dx, dy);
 }
 
 // Sand that has slid, and what slides right now (`slides.wgsl`)
@@ -306,7 +320,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let d = v.way/far;
   let px = far*f.eye.w; // what a pixel covers, across
   // the piece of ground under this pixel, worked out: what the graphics card says is wrong along the edges of patches
-  let up = normalize(vec3f(-v.slope, 1.));
+  let up = normalize(vec3f(-v.slope.xy, 1.));
   let onto = min(dot(up, d), -0.035);
   let r_ = f.right.xyz/f.right.w;
   let u_ = f.up.xyz/f.up.w;
@@ -322,30 +336,36 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let soft = select(0., blurred(1./far), f.size.w > 0.);
 
   // what lies here
-  let big = noise(p/310.).rg;
-  let mid = noise(p/37.).rg;
-  let small = textureSampleGrad(noise_t, round_, p/5.3, dx/5.3, dy/5.3);
   let steep = length(s.slope);
 
   // ripples
   var slope = s.slope;
-  let size = ripple_size(s, p);
-  let r = ripples(p, dx, dy);
+  let size = ripple_size(s, v.slope.z);
+  let waves = rippled(p, v.bent);
+  var r: vec4f;
+  if px < 3.*f.ripples.x {
+    r = ripples(waves, dx, dy);
+  } else {
+    // where a pixel holds some of them nothing is left but how rough they make the ground: the mean of all
+    let all_ = textureSampleLevel(ripple_t, round_, vec2f(0.5), 9.);
+    r = vec4f(all_.xy, all_.w, max(all_.z - all_.x*all_.x, 0.));
+  }
   let rs = r.xy*size;
   slope += rs.x*f.wind.xy + rs.y*vec2f(-f.wind.y, f.wind.x);
   var rough = r.w*size*size + 0.02; // spread of the slopes in a pixel, squared
   var color = f.sand.rgb;
   // coarse, darker grains gather on the crests of ripples; the sand is not the same all over the desert
   color *= 1. + (0.10*r.z*size - 0.02)*vec3f(0.6, 0.9, 1.1);
-  color *= mix(vec3f(0.90, 0.86, 0.82), vec3f(1.08, 1.12, 1.16), sat(big.r*0.6 + mid.g*0.4));
+  color *= mix(vec3f(0.90, 0.86, 0.82), vec3f(1.08, 1.12, 1.16), sat(v.slope.w*0.6 + noise(p/37.).g*0.4));
 
   // specks: many grains in a pixel become one color, as they do in life
   var s1 = 0.5;
-  let s2 = textureSampleGrad(noise_t, round_, p.yx*2.17, dx.yx*2.17, dy.yx*2.17).a;
+  var s2 = 0.5;
   let far_off = 1. - smoothstep(0.02, 0.08, wide);
+  if far_off > 0. { s2 = specks(p.yx*2.17, dx.yx*2.17, dy.yx*2.17).a; }
   // 0: every grain can be told from the next; 1: none, because they are too small, or blurred behind what is in focus
   let whole = max(smoothstep(0.00013, 0.00036, wide), smoothstep(0.7*GRAIN, 1.6*GRAIN, px*soft)*step(f.size.w, far));
-  if whole > 0. && far_off > 0. { s1 = textureSampleGrad(noise_t, round_, p*13.1, dx*13.1, dy*13.1).b; }
+  if whole > 0. && far_off > 0. { s1 = specks(p*13.1, dx*13.1, dy*13.1).b; }
   color *= 1. + (1.1*(s1 - 0.5)*whole + 0.16*(s2 - 0.5))*far_off;
 
   // where sand slides
@@ -380,8 +400,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
     // the ground itself leans, too
     let climb = (f.lamp.w - dot(s.slope, run))/amp;
     var most = -1.;
-    let w = rippled(p);
-    let from_ = w.at + PART*(w.first + round(w.second));
+    let from_ = waves.at + PART*(waves.first + round(waves.second));
     let by = vec2f(dot(run, f.wind.xy), dot(run, vec2f(-f.wind.y, f.wind.x)))/ripple_tile();
     let level = log2(max(wide, f.ripples.x*0.03)/ripple_tile()*512.);
     for (var i = 1; i <= 7; i++) {
@@ -415,17 +434,13 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let many = GLITTER*a2*a2/(q*q);
   // the faces of a single grain are soon smaller than a pixel
   let tiny = max(whole, smoothstep(0.11*GRAIN, 0.22*GRAIN, px));
-  if tiny > 0. && wide < 0.08 {
+  if tiny > 0. && wide < 0.08 && mean.g > 0. {
     // grains that roll flash and go out
     let hu = hv/max(hv.z, 0.2) + select(0., f.slid.z, new_.runs > 0.03);
-    some = 0.;
     // most of them are not quite flat. The few that are one sees from farther away
-    let most = 0.85*(1. - smoothstep(0.0015, 0.006, wide));
-    let few = 0.15*smoothstep(0.0008, 0.002, wide)*(1. - smoothstep(0.03, 0.08, wide));
-    if most > 0. { some += most*glitter(p, dx, dy, hu.xy, many, less*most); }
-    if few > 0. { some += few*glitter(p, dx, dy, hu.xy, many*0.01, less*few); }
-    some += 1. - most - few;
-    some = min(some, 200.);
+    let few = smoothstep(0.0018, 0.009, wide);
+    let much = mix(0.88, 0.15, few)*(1. - smoothstep(0.03, 0.08, wide));
+    some = min(1. - much + much*glitter(p, dx, dy, hu.xy, many*exp(-4.6*few), less*much), 200.);
   }
   let shine = mean*some;
   c += shine;
@@ -455,7 +470,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
     let t = f.wind.w;
     // the wind is fastest where the land ends that it was driven up by
     let near_ = s.still.y;
-    let blown = lifts(gust(q, t, max(length(dx), length(dy))))*(0.25 + 0.75*near_*near_)*exposed;
+    let blown = lifts(v.blows.x)*(0.25 + 0.75*near_*near_)*exposed;
     if blown > 0.01 {
       // It is a layer on the ground, some 20 cm high and thinner toward the top. A look along the ground is in it for a long
       // way, and so goes through one streamer after the other: that is what makes them soft
@@ -463,7 +478,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
       let way = on_wind(d.xy)*0.08/low;
       let blur = max(0.03/low, 4.*px);
       let from_ = moves_with(q, t);
-      let bent = bends(from_);
+      let bent = v.blows.yzw;
       let runs = 0.25*(running(from_ - 0.13*way, bent, blur) + running(from_ - 0.47*way, bent, blur)
         + running(from_ - 0.98*way, bent, blur) + running(from_ - 2.08*way, bent, blur));
       let thick = 1. - exp(-blown*carries(runs, blur)*DENSE*f.touch.z/(low + 0.03));
@@ -476,7 +491,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let hazy = smoothstep(1., 3., far);
   if hazy > 0. {
     let left = mix(vec3f(1.), left_after(at, far), hazy);
-    c = c*left + air_color(d)*(1. - left);
+    c = c*left + air_at(v.at.xy)*(1. - left);
   }
   // less than 0 says that it changes
   return vec4f(max(c, vec3f(0.)), select(1., -1., changes > 0.01 && f.middle.z >= 256.)/far);

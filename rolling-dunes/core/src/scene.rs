@@ -6,6 +6,8 @@ use crate::crests::Crests;
 use crate::flights::{self, Flights, Next, Plan};
 use crate::gpu::*;
 use crate::ground::{self, Ground, View};
+use crate::haze::Haze;
+use crate::hops::Hops;
 use crate::land::{self, Land, LEVELS};
 use crate::lens::{fit, mix, Lens, Stand, V3};
 use crate::make::Recipe;
@@ -59,7 +61,7 @@ pub const PAUSE: f32 = 1e-6;
 /// How much work goes into a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Effort {
-    /// How large a square of ground may be, against how far away it is.
+    /// How large 32 cells of ground may be, against how far away they are.
     pub fine: f32,
     pub samples: u32,
     /// How many times larger each way the picture is than the land is drawn. 1: just as large. Otherwise there is one
@@ -196,6 +198,7 @@ pub struct Scene {
     pub gpu: Gpu,
     effort: Effort,
     sky: Sky,
+    haze: Haze,
     frame: Buffer,
     layout: BindGroupLayout,
     one: BindGroupLayout,
@@ -218,7 +221,7 @@ pub struct Scene {
     smoke: [RenderPipeline; 2],
     plume: Plume,
     streamers: Streamers,
-    hops: RenderPipeline,
+    hops: Hops,
     blur: [RenderPipeline; 3],
     glare: [RenderPipeline; 2],
     last: RenderPipeline,
@@ -246,10 +249,10 @@ pub struct Scene {
     lamp: V3,
 }
 
+/// So many pixels the ground may lie beside where it should be, before its cells get smaller.
+const EVEN: f32 = 1.5;
 /// At most so many squares of ground are in a picture.
 const SQUARES: usize = 2048;
-/// So many grains hop: one of four by itself, the others are knocked loose where it lands (`hops.wgsl`).
-const HOPS: u32 = 5 * 800 * 4;
 /// After so many seconds of their time all of them start anew. The numbers of the shader would get coarse.
 const FILM: f32 = 40.;
 
@@ -357,7 +360,7 @@ impl Scene {
         let sky = Sky::new(&gpu);
         let frame = gpu.buffer("frame", BufferUsages::UNIFORM, std::mem::size_of::<Frame>());
         use Kind::{Exact, Layers, Texture, Uniform};
-        let both = ShaderStages::VERTEX_FRAGMENT;
+        let both = ShaderStages::VERTEX_FRAGMENT | ShaderStages::COMPUTE;
         let sampler = Kind::Sampler;
         let layout = gpu.layout(
             "all",
@@ -381,6 +384,7 @@ impl Scene {
                 ..Default::default()
             })
         });
+        let haze = Haze::new(&gpu, COMMON, &sky, &frame, &samplers);
         let module = |name: &str, text: &str| gpu.module(name, &format!("{COMMON}{text}"));
         let [ground, rock, behind, upscale, smoke, blur, glare, last] = [
             (
@@ -404,7 +408,14 @@ impl Scene {
             ),
             ("blur", include_str!("shaders/blur.wgsl")),
             ("glare", include_str!("shaders/glare.wgsl")),
-            ("last", concat!(include_str!("shaders/final.wgsl"), include_str!("shaders/hops.wgsl"))),
+            (
+                "last",
+                concat!(
+                    include_str!("shaders/final.wgsl"),
+                    include_str!("shaders/hop.wgsl"),
+                    include_str!("shaders/hopping.wgsl")
+                ),
+            ),
         ]
         .map(|(n, t)| module(n, t));
         let plain = Look {
@@ -434,17 +445,6 @@ impl Scene {
             blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             ..plain
         });
-        let hops = gpu.pipeline(&Look {
-            label: "hops",
-            module: &last,
-            vertex: "vs_hop",
-            fragment: "fs_hop",
-            layouts: &[&layout, &four],
-            strip: true,
-            target: format,
-            blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-            ..plain
-        });
         let [soft, first, half, disc] = [("fs_smoke", &two), ("fs_first", &two), ("fs_half", &one), ("fs_disc", &one)]
             .map(|(fragment, from)| {
                 gpu.pipeline(&Look { label: "blur", module: &blur, fragment, layouts: &[&layout, from], ..plain })
@@ -453,8 +453,9 @@ impl Scene {
         let glare = ["fs_down", "fs_up"].map(|fragment| {
             gpu.pipeline(&Look { label: "glare", module: &glare, fragment, layouts: &[&layout, &two], ..plain })
         });
-        let last =
-            gpu.pipeline(&Look { label: "last", module: &last, layouts: &[&layout, &four], target: format, ..plain });
+        let finish = Look { label: "last", module: &last, layouts: &[&layout, &four], target: format, ..plain };
+        let hops = Hops::new(&gpu, COMMON, &layout, finish);
+        let last = gpu.pipeline(&finish);
         let patterns = [ripples(&gpu), noise(&gpu), tile::tile(&gpu), moon::picture(&gpu)];
         let corners = ground::corners();
         let corner_count = corners.len() as u32;
@@ -481,6 +482,7 @@ impl Scene {
             gpu,
             effort,
             sky,
+            haze,
             frame,
             layout,
             one,
@@ -1133,6 +1135,7 @@ impl Scene {
         let focus = is * (sharp / is).powf(1. - (-now.dt * 6.).exp());
         self.focus = Some(focus);
         let point = now.touch.and_then(strike);
+        let drawn_at = self.drawn();
         let here = &mut self.here;
         if let Some((q, far)) = point {
             here.marks.touch(q, (far * 0.035).max(up_ * 0.03));
@@ -1148,7 +1151,9 @@ impl Scene {
         }
 
         // which squares of the ground to draw
-        let view = |eye: V3| View { eye, up: up_, planes: lens.planes(), fine: self.effort.fine };
+        let (fine, pixel) = (self.effort.fine * ground::SIDE as f32 / 32., 2. * tx / drawn_at[0] as f32);
+        let ripples = 0.2 * p.ripples[0] * ground::SIDE as f32 / fine;
+        let view = |eye: V3| View { eye, up: up_, planes: lens.planes(), fine, even: EVEN * pixel, ripples };
         if stand.is_none() {
             let (to, wide) = (p.to.to_radians(), (p.view * 0.5 + p.page[1] + self.effort.turn + 6.).to_radians());
             let seen = |turn: f32, radius: f32| {
@@ -1166,8 +1171,7 @@ impl Scene {
         self.chosen.truncate(SQUARES);
         self.gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&self.chosen));
 
-        let (planes, pixel) = (lens.planes(), 2. * tx / self.drawn()[0] as f32);
-        self.outcrops.choose(&self.gpu, &mut self.here.land, eye, &planes, pixel, lamp);
+        self.outcrops.choose(&self.gpu, &mut self.here.land, eye, &lens.planes(), pixel, lamp);
 
         let here = &self.here;
         let land = &here.land;
@@ -1199,7 +1203,7 @@ impl Scene {
             levels,
             windows,
             dims: four(self.sky.dims(dust), sky::DUST),
-            ripples: [p.ripples[0], p.ripples[1], self.crept, self.effort.fine / ground::SIDE as f32],
+            ripples: [p.ripples[0], p.ripples[1], self.crept, self.effort.fine / 32.],
             look: [
                 mix(0.05, 0.14, day) * (1. + 0.6 * high),
                 mix(1., mix(0.80, 1.15, dusk), now.photo),
@@ -1219,7 +1223,7 @@ impl Scene {
             ],
             slide: here.slides.as_ref().map_or([[0.; 4]; 2], |s| s.place(p.at)),
             face: [north[0], north[1], shift[0], shift[1]],
-            shown: [now.light * light_after(self.fade), soft, 0., 0.],
+            shown: [now.light * light_after(self.fade), soft, 1. / drawn_at[0] as f32, 1. / drawn_at[1] as f32],
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
@@ -1241,6 +1245,7 @@ impl Scene {
         if let Some(slides) = &here.slides {
             slides.draw(gpu, &mut encoder, lamp);
         }
+        self.haze.draw(gpu, &mut encoder);
         self.outcrops.shade(gpu, &mut encoder);
         let up = self.up.as_ref().zip(screen.small.as_ref());
         let side = &screen.sides[up.map_or(0, |(up, _)| up.side())];
@@ -1251,14 +1256,14 @@ impl Scene {
             pass.set_bind_group(2, self.outcrops.group(), &[]);
             // rocks first: they hide much of the ground
             pass.set_pipeline(rock);
-            self.outcrops.draw(&mut pass);
+            gpu.count(&mut pass, 0, |pass| self.outcrops.draw(pass));
             pass.set_pipeline(ground);
             pass.set_bind_group(1, self.streamers.group(), &[]);
             pass.set_vertex_buffer(0, self.squares.slice(..));
             pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);
-            pass.draw_indexed(0..self.corner_count, 0, 0..self.chosen.len() as u32);
+            gpu.count(&mut pass, 1, |pass| pass.draw_indexed(0..self.corner_count, 0, 0..self.chosen.len() as u32));
             pass.set_pipeline(behind);
-            pass.draw(0..3, 0..1);
+            gpu.count(&mut pass, 2, |pass| pass.draw(0..3, 0..1));
         }
         if let Some((up, small)) = up {
             up.draw(gpu, &mut encoder, &here.group, small, &side.light);
@@ -1304,15 +1309,18 @@ impl Scene {
             pass.set_pipeline(&self.glare[way]);
             pass.draw(0..3, 0..1);
         }
+        let hop = up_ < 5. && now.wind > 0.05;
+        if hop {
+            self.hops.step(gpu, &mut encoder, &here.group);
+        }
         {
             let mut pass = gpu.draw(&mut encoder, "last", target, None, None);
             pass.set_bind_group(0, &here.group, &[]);
             pass.set_bind_group(1, &side.last_group, &[]);
             pass.set_pipeline(&self.last);
             pass.draw(0..3, 0..1);
-            if up_ < 5. && now.wind > 0.05 {
-                pass.set_pipeline(&self.hops);
-                pass.draw(0..4, 0..HOPS);
+            if hop {
+                self.hops.draw(&mut pass);
             }
         }
         gpu.submit(encoder);
