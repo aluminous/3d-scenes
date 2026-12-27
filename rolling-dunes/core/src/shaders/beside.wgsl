@@ -1,8 +1,10 @@
 // What rocks (`outcrops.rs`) do to the light of sand, and of other rock.
+// How the lamp sees one: its middle, and 1 / half of what its picture shows; then three ways that stand square
+struct From_lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
 struct Outcrops {
-  right: vec4f, up: vec4f, to: vec4f, // how the lamp sees them: three ways that stand square; in w: how many there are
-  boxes: array<vec4f, 3>, // the middle of each; 1 / half of what its picture shows
-  wide: array<vec4f, 3>,  // the corner of the picture of its sky; 1 / its side
+  boxes: array<From_lamp, 3>,
+  wide: array<vec4f, 3>, // the corner of the picture of its sky; 1 / its side
+  many: vec4f,           // how many there are
 }
 @group(2) @binding(0) var<uniform> o: Outcrops;
 @group(2) @binding(1) var dark_t: texture_depth_2d_array;
@@ -13,15 +15,15 @@ const DARK = 2048.; // the side of the lamp's pictures
 // How much of the lamp rock number `k` leaves here. `p`: against the middle of everything; `px`: what a pixel covers
 fn behind_rock(p: vec3f, k: i32, px: f32) -> f32 {
   let b = o.boxes[k];
-  let to = (p - b.xyz)*b.w;
-  let q = vec3f(dot(to, o.right.xyz), dot(to, o.up.xyz), dot(to, o.to.xyz));
+  let to = (p - b.middle.xyz)*b.middle.w;
+  let q = vec3f(dot(to, b.right.xyz), dot(to, b.up.xyz), dot(to, b.to.xyz));
   if max(abs(q.x), abs(q.y)) > 0.998 || q.z < -1. { return 1.; }
   let at = vec2f(0.5 + 0.5*q.x, 0.5 - 0.5*q.y);
   let deep = min(0.5 + 0.5*q.z, 1.);
   // how far away is what hides the lamp? The farther, the softer its edge
   var sum = 0.;
   var all_ = 0.;
-  let look = 0.012*8.*b.w*0.5 + 2./DARK;
+  let look = 0.012*8.*b.middle.w*0.5 + 2./DARK;
   for (var i = 0; i < 6; i++) {
     let a = f32(i)*2.39996;
     let r = sqrt((f32(i) + 0.5)/6.)*look;
@@ -31,7 +33,7 @@ fn behind_rock(p: vec3f, k: i32, px: f32) -> f32 {
   }
   if all_ == 0. { return 1.; }
   let far = max(0.5 + 0.5*q.z - sum/all_, 0.); // of twice the half size
-  let soft = max(max(0.0065*far, 0.35*px*b.w), 1.1/DARK);
+  let soft = max(max(0.0065*far, 0.35*px*b.middle.w), 1.1/DARK);
   var lit_ = 0.;
   for (var i = 0; i < 10; i++) {
     let a = f32(i)*2.39996 + 0.7;
@@ -43,7 +45,7 @@ fn behind_rock(p: vec3f, k: i32, px: f32) -> f32 {
 // The share of the lamp that all of them leave, and that of the sky
 fn beside(p: vec3f, px: f32) -> vec2f {
   var left = vec2f(1.);
-  for (var k = 0; k < i32(o.to.w); k++) {
+  for (var k = 0; k < i32(o.many.x); k++) {
     let w = o.wide[k];
     let at = (p.xy - w.xy)*w.z;
     if all(at > vec2f(0.)) && all(at < vec2f(1.)) { left.y *= textureSampleLevel(free_t, smooth_, at, k, 0.).r; }

@@ -503,7 +503,7 @@ impl Heap {
             let middle = [0, 1, 2].map(|k| (from[k] + to[k]) / 2.);
             let largest = some.iter().map(|p| p.largest).fold(0., f32::max);
             let half = [0, 1, 2].map(|k| (to[k] - from[k]) / 2.);
-            let class = |t: &[Corner]| (side(&all[0]) / side(t).max(1e-3)).log2().floor().min(2.) as i32;
+            let class = |t: &[Corner]| (side(all[0]) / side(t).max(1e-3)).log2().floor().min(2.) as i32;
             for some in all.chunk_by(|a, b| class(a) == class(b)) {
                 let first = corners.len() as u32 / 3;
                 corners.extend(some.iter().copied().flatten());

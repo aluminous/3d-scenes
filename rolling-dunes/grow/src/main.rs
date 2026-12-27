@@ -188,36 +188,6 @@ fn main() {
             let all: Vec<u8> = dust::dust().iter().flat_map(|v| v.to_le_bytes()).collect();
             std::fs::write(format!("{data}/dust.bin"), all).expect("cannot write");
         }
-        "once" => {
-            for (name, round) in [
-                ("erg", true),
-                ("erg-near", false),
-                ("erg-near-fine", false),
-                ("erg-feet", false),
-                ("erg-star", false),
-                ("erg-star-fine", false),
-                ("pan", true),
-                ("pan-near", false),
-            ] {
-                let path = format!("{data}/{name}.bin");
-                let all = std::fs::read(&path).expect("no such land");
-                let mut rest = &all[12..];
-                let (h, thin) = (rolling_dunes::pack::unpack(&mut rest), rolling_dunes::pack::unpack(&mut rest));
-                let (mut ground, thin) = (h.numbers(), thin.numbers());
-                let before = ground.clone();
-                bare::cover(&mut ground, &thin, 1024, round);
-                let most = before.iter().zip(&ground).map(|(a, b)| a - b).fold(0f32, f32::max);
-                let grid = Grid::new(1024, &ground, h.step);
-                let mut bytes = all[..12].to_vec();
-                pack(&grid, &mut bytes);
-                println!(
-                    "{name}: {} KB, before {} KB; rock stood {most:.1} m out",
-                    bytes.len() / 1024,
-                    all.len() / 1024
-                );
-                std::fs::write(&path, bytes).expect("cannot write");
-            }
-        }
         "ripples" => {
             let grid = Grid::new(ripples::N, &ripples::ripples(), 1. / 100.);
             let mut bytes = vec![];

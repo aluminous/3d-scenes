@@ -1,7 +1,8 @@
 //! Makes the three calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check days` and
-//! `check slides` do a part of it each.
+//! `check slides` do a part of it each, and `check days 0 3` only every third place, from place 0 on: three of those side
+//! by side take less time than all in a row.
 
 use rolling_dunes::places::PLACES;
 use rolling_dunes::wallpaper::{Hand, Input, Wallpaper};
@@ -49,12 +50,12 @@ fn look(device: &Device, queue: &Queue, t: &Texture) -> (f32, usize) {
 }
 
 /// Days and nights: in steps small and large, and with jumps before the shadows of the last one are done.
-fn days(device: &Device, queue: &Queue, w: &mut Wallpaper, plain: Input) {
+fn days(device: &Device, queue: &Queue, w: &mut Wallpaper, plain: Input, places: &[usize]) {
     let size = w.resize(64, 138, 1., 2);
     let t = picture(device, size);
     let view = t.create_view(&Default::default());
     let mut darkest = (f32::MAX, 0, 0.);
-    for place in 0..PLACES.len() {
+    for &place in places {
         let evening = (0..20).map(|i| 17.8 + i as f32 * 0.03);
         let day = (0..24).map(|i| 17. + i as f32 * 1.03);
         let jumps = [23.95, 12., 0., 6.1, 17.9, 23.9, 18.2, 3.].into_iter().flat_map(|h| [h; 2]);
@@ -69,8 +70,11 @@ fn days(device: &Device, queue: &Queue, w: &mut Wallpaper, plain: Input) {
         }
     }
     println!(
-        "a day at 8 places: never black. Darkest at place {}, {:.1} h: {:.0} of 255",
-        darkest.1, darkest.2, darkest.0
+        "a day at {} places: never black. Darkest at place {}, {:.1} h: {:.0} of 255",
+        places.len(),
+        darkest.1,
+        darkest.2,
+        darkest.0
     );
 }
 
@@ -206,6 +210,8 @@ fn upscaled() {
 
 fn main() {
     let half = std::env::args().nth(1);
+    let number = |n| std::env::args().nth(n).map(|a| a.parse().expect("not a number"));
+    let places: Vec<usize> = (number(2).unwrap_or(0)..PLACES.len()).step_by(number(3).unwrap_or(1)).collect();
     if matches!(half.as_deref(), None | Some("slides")) {
         slides();
         streamers();
@@ -265,7 +271,7 @@ fn main() {
     ];
     let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 7, &odd[8].1);
     if half.as_deref() != Some("odd") {
-        days(&device, &queue, &mut w, plain);
+        days(&device, &queue, &mut w, plain, &places);
         assert_eq!(0, wrong.load(Ordering::Relaxed));
     }
     if half.as_deref() == Some("days") {

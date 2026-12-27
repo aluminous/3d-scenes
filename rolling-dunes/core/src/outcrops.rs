@@ -47,9 +47,10 @@ struct Rock {
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct Beside {
-    axes: [[f32; 4]; 3],
-    boxes: [[f32; 4]; DARK],
+    /// For each its middle and size; then to the right, up, and away from the lamp as that picture was taken.
+    boxes: [[[f32; 4]; 4]; DARK],
     wide: [[f32; 4]; DARK],
+    many: [f32; 4],
 }
 
 /// Some triangles of a rock, cut up like this.
@@ -58,6 +59,16 @@ struct Draw {
     cuts: usize,
     far: f32,
     triangles: Range<u32>,
+}
+
+/// A rock with a shadow of its own.
+struct Slot {
+    rock: usize,
+    kind: usize,
+    /// For which lamp its picture was drawn, if there is one.
+    lamp: Option<V3>,
+    /// What there is to draw: how it is cut, and which triangles.
+    draws: Vec<(usize, Range<u32>)>,
 }
 
 pub struct Outcrops {
@@ -76,12 +87,10 @@ pub struct Outcrops {
     group: BindGroup,
     lamps: [(Buffer, BindGroup); DARK],
     pipeline: RenderPipeline,
-    /// Of which rocks in which form there are shadows, and for which lamp.
-    slots: Vec<(usize, usize)>,
+    /// Of which rocks in which form there are shadows, and for which lamp each.
+    slots: Vec<Slot>,
     lamp: V3,
     known: Beside,
-    /// Those that are to be drawn anew.
-    stale: bool,
 }
 
 /// How the corners of a triangle are laid out: which part of the way each point is to the second and to the third corner; then
@@ -221,7 +230,6 @@ impl Outcrops {
             slots: vec![],
             lamp: [0.; 3],
             known: Beside::default(),
-            stale: true,
         }
     }
 
@@ -239,7 +247,6 @@ impl Outcrops {
         (self.list, self.middle) = (list, middle);
         self.rocks.clear();
         self.slots.clear();
-        self.stale = true;
         let side = land.levels[0].side();
         let round = (REACH / side).ceil() as i32;
         for (number, o) in list.iter().enumerate() {
@@ -342,22 +349,37 @@ impl Outcrops {
         }
 
         // ───── whose shadows ─────
-        let slots: Vec<(usize, usize)> = (near.iter())
+        let some: Vec<(usize, usize)> = (near.iter())
             .filter(|i| self.rocks[**i].far(eye) < 1700.)
             .filter_map(|i| Some((*i, self.rocks[*i].form.as_ref()?.kind)))
             .take(DARK)
             .collect();
-        let off = (0..3).map(|k| (lamp[k] - self.lamp[k]).abs()).fold(0., f32::max);
-        if slots != self.slots || off > 6e-4 {
-            for (k, slot) in slots.iter().enumerate() {
-                if self.slots.get(k) != Some(slot) {
-                    let Some(form) = &self.rocks[slot.0].form else { continue };
-                    let middle = self.middle;
-                    let open = form.body.open(FREE, |x, y| land.height(x + middle[0], y + middle[1]));
-                    gpu.fill(&self.free, k as u32, &[&open]);
+        self.lamp = lamp;
+        self.slots.truncate(some.len());
+        for (k, (rock, kind)) in some.into_iter().enumerate() {
+            if self.slots.get(k).is_some_and(|s| (s.rock, s.kind) == (rock, kind)) {
+                continue;
+            }
+            let Some(form) = &self.rocks[rock].form else { continue };
+            let middle = self.middle;
+            let open = form.body.open(FREE, |x, y| land.height(x + middle[0], y + middle[1]));
+            gpu.fill(&self.free, k as u32, &[&open]);
+            // one point of the picture, in meters
+            let point = 2. * form.half.into_iter().fold(0., f32::max) / POINTS as f32;
+            let mut draws: Vec<(usize, Range<u32>)> = vec![];
+            for p in form.parts.iter().filter(|p| p.largest > 2. * point) {
+                let cuts = usize::from(kind == 0 && p.side > 1.5);
+                match draws.last_mut() {
+                    Some(d) if d.0 == cuts && d.1.end == p.first => d.1.end = p.first + p.count,
+                    _ => draws.push((cuts, p.first..p.first + p.count)),
                 }
             }
-            (self.slots, self.lamp, self.stale) = (slots, lamp, true);
+            let slot = Slot { rock, kind, lamp: None, draws };
+            if k < self.slots.len() {
+                self.slots[k] = slot;
+            } else {
+                self.slots.push(slot);
+            }
         }
     }
 
@@ -372,24 +394,34 @@ impl Outcrops {
         [self.draws.iter().map(|d| d.triangles.len() * CUTS[d.cuts].pow(2)).sum(), self.draws.len()]
     }
 
-    /// Looks at them from the lamp, if that has moved.
+    /// Looks at them from the lamp: at once where a shadow would be missing or clearly wrong, and else at one of them a
+    /// frame, as long as the lamp moves.
     pub fn shade(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder) {
-        if !std::mem::take(&mut self.stale) {
+        let off = |s: &Slot| match s.lamp {
+            Some(l) => (0..3).map(|k| (l[k] - self.lamp[k]).abs()).fold(0., f32::max),
+            None => 9.,
+        };
+        let most = self.slots.iter().map(off).fold(0., f32::max);
+        if most <= 6e-4 && self.known.many[0] == self.slots.len() as f32 {
             return;
         }
         let to = unit(self.lamp.map(|v| -v));
         let right = unit(cross(to, [0., 0., 1.]));
         let up = cross(right, to);
         let four = |v: V3, w: f32| [v[0], v[1], v[2], w];
-        let mut b = Beside { axes: [four(right, 0.), four(up, 0.), four(to, self.slots.len() as f32)], ..self.known };
-        for (k, (i, _)) in self.slots.iter().enumerate() {
-            let Some(form) = &self.rocks[*i].form else { continue };
+        let mut now: Vec<usize> = (0..self.slots.len()).filter(|k| off(&self.slots[*k]) > 0.02).collect();
+        if now.is_empty() && most > 6e-4 {
+            now.extend(self.slots.iter().position(|s| off(s) == most));
+        }
+        for k in now {
+            let slot = &self.slots[k];
+            let Some(form) = &self.rocks[slot.rock].form else { continue };
             let reach = |w: V3| (0..3).map(|k| w[k].abs() * form.half[k]).sum::<f32>();
             let half = reach(right).max(reach(up)).max(reach(to)) + 1.;
-            b.boxes[k] = four(form.middle, 1. / half);
+            let lamp = [four(form.middle, 1. / half), four(right, 0.), four(up, 0.), four(to, 0.)];
+            self.known.boxes[k] = lamp;
             let t = &form.body.tops;
-            b.wide[k] = [t.from[0], t.from[1], 1. / (t.n[0] as f32 * t.cell), 0.];
-            let lamp = [b.boxes[k], b.axes[0], b.axes[1], b.axes[2]];
+            self.known.wide[k] = [t.from[0], t.from[1], 1. / (t.n[0] as f32 * t.cell), 0.];
             gpu.queue.write_buffer(&self.lamps[k].0, 0, bytemuck::cast_slice(&lamp));
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shade of rocks"),
@@ -403,14 +435,16 @@ impl Outcrops {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.lamps[k].1, &[]);
             self.ready(&mut pass);
-            let all = form.parts.iter().map(|p| p.first + p.count).max().unwrap_or(0);
-            // coarse, but as coarse as its points
-            let (order, base) = &self.cuts[usize::from(form.kind == 0)];
             pass.set_vertex_buffer(1, form.corners.slice(..));
-            pass.draw_indexed(order.clone(), *base, 0..all);
+            for (cuts, triangles) in &slot.draws {
+                let (order, base) = &self.cuts[*cuts];
+                pass.draw_indexed(order.clone(), *base, triangles.clone());
+            }
+            drop(pass);
+            self.slots[k].lamp = Some(self.lamp);
         }
-        self.known = b;
-        gpu.queue.write_buffer(&self.beside, 0, bytemuck::bytes_of(&b));
+        self.known.many = [self.slots.len() as f32, 0., 0., 0.];
+        gpu.queue.write_buffer(&self.beside, 0, bytemuck::bytes_of(&self.known));
     }
 
     fn ready(&self, pass: &mut RenderPass) {

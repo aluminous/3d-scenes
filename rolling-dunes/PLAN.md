@@ -93,6 +93,21 @@ What decides is how much ground one pixel covers:
 
 *As built:* grains are not round. Each has twelve flat faces, on some worn down, and their edges are a little soft. A heap of them, poured by the processor, is drawn once from above and laid out over the ground. The shader looks into it as into a relief, and gives every grain its own color, tilt and polish, so that one does not see the heap again. A face is a mirror: where it throws the sun at the eye it flashes, so different grains light up as one moves. Farther away, where faces get smaller than a pixel, glints are scattered by chance, of about one grain in a hundred where the angle is best, most of them faint and a few brilliant. All in all they send as much light as the faces would, until it is more than film can hold.
 
+*As built:* **what the sand consists of** follows measurements now. The first heap was too even: all grains within a third of a phi (a factor of 1.26) of 0.35 mm, which would be sand sorted better than nearly any dune. What the sources say:
+
+| | In dunes | In the heap |
+|---|---|---|
+| Size, by weight | On average 0.16 to 0.30 mm; 0.23 mm in the Kalahari | Half is finer than 0.27 mm |
+| How much sizes differ | 0.35 to 0.7 phi, "well" to "moderately well sorted" (Kalahari, Mexico) | 0.49 phi: two thirds of the weight lie within a factor of 1.4 of the middle |
+| Smaller pieces | Yes. Grains chip when they hit each other, and fines under 0.125 mm lie in the gaps | One grain in eight is a chip of 0.07 to 0.13 mm. All fines together are 2 % of the weight |
+| Dust | Under 0.02 mm hardly any lies loose: the wind takes it away, or it sticks to larger grains as a coat (Kok and others 2012) | None loose. The coats of iron give the grains their color |
+| Large grains | Over 0.5 mm the wind only rolls them | Few, the largest about 0.65 mm |
+| Shape | Most have worn corners but are not round, fewer than one in twelve is really round (Goudie and Watson 1981); small ones are sharper | The larger, the more worn; chips are flakes and splinters |
+| Stuff | Quartz: 33 of 44 samples from the Sahara hold hardly anything else, and mica, ore and bits of rock together stay under 2 % (Pastore and others 2021) | Quartz: coated with iron, clear or milky. One grain in a hundred is dark ore |
+| Ore | Heavier, so its grains lie next to quartz about twice their size | Half as large as the quartz |
+
+Counted one by one, the middling grain is only 0.19 mm wide, because it takes many small ones to weigh as much as a large one. The grains that hop follow the same sizes, as they do in life. With smaller grains the eye at "Grains" had to come closer, from 20 to 11 mm above the sand.
+
 *As built:* grains in the air are the same crystals, each traced through by itself: light is bent where it enters and leaves, and every face flashes as it comes round. Real ones start at about 50°, come down at about 14° and turn several hundred times a second (White and Schulz 1977), far too fast to see. The closer the eye is to the sand, the slower time goes for them, as in the films that show how sand moves.
 
 **How sand takes light**, at all distances: a rough diffuse surface that stays bright at its edges, some light let through toward a low sun, and light bounced from slope to slope. The last makes hollows glow orange, and is most of what separates sand from clay.
@@ -138,9 +153,20 @@ Composed for a tall screen first: a calm sky in the upper third for clock and ic
 | Middle | **Along the crest** | photo 3 | A sharp brink leading into the picture, ripples at the feet |
 | Close | **Ripple field** | photos 4, 6 | Eye at knee height, ripples in the foreground |
 | Close | **Slip face** | | Avalanches below a brink |
-| Close | **Grains** | | A hand's breadth above the sand, shallow focus, grains hopping past |
+| Close | **Fallen rocks** | photo 10 | A wall of broken sandstone, its blocks half buried in rippled sand |
+| Close | **Grains** | | A finger's breadth above the sand, shallow focus, grains hopping past |
 
-Later, if wanted: **From the rocks** (photo 10). Dark sandstone, a blue sky and clouds are a scene's worth of work of their own. Small dark outcrops far off, as in photos 2 and 3, are cheap and are in.
+*As built:* **how rock breaks.** Rocks were heaps with noise on them, smooth and all alike. Now they come about as real ones do, in this order:
+
+1. Sandstone lies in layers, from a hand to some meters thick, a little tilted. Some packs of layers are hard and stand as cliffs, others crumble into slopes.
+2. Joints cut it nearly at right angles to the layers. Their distance follows the thickness of the layer, about 0.8 of it, with much chance in it. Younger joints end at older ones, so no grid comes out, and some run through several layers.
+3. Where many joints meet, water and wind have taken blocks out. What lost its hold has fallen, leans or slid a little, and the smaller pieces lie at the foot, half in the sand: many small ones and few large ones.
+4. Each face breaks on: pieces come off it one after the other, down to the grain. A chip has a face of its own, and between two of them there is a step.
+5. What has stood still for long carries desert varnish, a brown to black skin of iron and manganese about a thousandth of a millimeter thick. It is missing where rock broke not long ago, and in the lowest meter, where sand flies against it.
+
+Every rock, joint and chip is thrown by itself. No picture of rock is laid out again, so nothing repeats. From near by a rock consists of up to some thousand blocks, whose edges are cut up finely enough to be ragged. Farther away it is broken into fewer and larger ones. Each of the three nearest throws its own shadow on itself and on the sand, and keeps some of the sky from it.
+
+Still missing from photo 10: the view from the top of the rocks, and its clouds.
 
 *As built:* there is no bare ground anywhere. Hard ground lies 30 m below the hollows, so barchans have nothing to stand on, and their place is now **Crescent ridges**: rows of ridges whose crests wind and join, seen from 66 m up. Only rocks look out of the sand.
 
@@ -190,13 +216,13 @@ Each step ends in pictures to look at. The riskiest come early.
 3. **Sand at every distance.** *Done when one flight from 500 m to 5 cm shows no seam, no shimmer and no repetition.*
 4. **Blowing sand.** *Done when "Smoking crests" stands beside photos 8 and 9. If the layer cannot get there or costs over 3 ms on a phone, the fallback is soft sprites sent along the same path.*
 5. **Wallpaper.** The three calls, `scene.json`, the adapter, and a first run on a real phone. Early on purpose: speed decides what milestone 6 can afford.
-6. **Life and places.** Avalanches, live ripples, touch, all eight places, night, small outcrops, the web page.
+6. **Life and places.** Avalanches, live ripples, touch, all places, night, small outcrops, the web page.
 
 ## 8. Decided
 
 1. **The dunes stand still.** No time-lapse.
 2. **Both looks,** the photo look by default and true color as a setting.
-3. **Rocks far and halfway** for now. Rocks to stand beside, and the view from them (photo 10), later.
+3. **Rocks far and halfway** first. Rocks to stand beside came later, and are in.
 
 ## 9. The study
 
@@ -215,6 +241,24 @@ Assumed, not measured: the color of the sand, the height of the dust layer (2.2 
 Photos are numbered in the order they were sent, the drawing of dune types being the seventh.
 
 ## Sources
+
+Sand:
+
+- Kok, Parteli, Michaels and Karam 2012, [The physics of wind-blown sand and dust](https://arxiv.org/abs/1201.4353): which sizes hop, creep or fly, and where dust sits
+- Pastore and others 2021, [Sand of the Sahara](https://discovery.ucl.ac.uk/10125947/1/Sahara.pdf): what 44 samples consist of
+- [Grain size of dunes in the southwestern Kalahari](https://www.researchgate.net/publication/250082131_Grain-Size_Characteristics_of_Linear_Dunes_in_the_Southwestern_Kalahari_REPLY), [the same for northwestern Mexico](https://www.researchgate.net/publication/28097467_Grain_size_discrimination_between_sands_of_desert_and_coastal_dunes_from_northwestern_Mexico), and [an overview](https://www.sciencedirect.com/topics/agricultural-and-biological-sciences/dune-sand) (from summaries)
+- [Fines between the grains, and how sand makes dust](https://www.sciencedirect.com/science/article/abs/pii/S187596372300037X), and Bullard and others, [Abrasion of dune sand](https://www.researchgate.net/publication/29464175_Aeolian_abrasion_and_modes_of_fine_particle_production_from_natural_red_dune_sands_An_experimental_study) (from summaries)
+- Goudie and Watson 1981 on how round desert sand is, [as cited here](https://www.sciencedirect.com/science/article/abs/pii/0037073887900200), and [dunes in Saudi Arabia](https://www.sciencedirect.com/science/article/abs/pii/0037073893900365), where small grains are sharper (from summaries)
+- [Which sizes of heavy and light grains settle together](https://www.researchgate.net/publication/248412159_Settling_equivalence_of_detrital_minerals_and_grain-size_dependence_of_sediment_composition) (from a summary)
+
+Rock:
+
+- Loope and Burberry 2018, [Joints in the Navajo Sandstone](https://eas2.unl.edu/~dloope/pdf/LoopeBurberryGeosphere2018.pdf): joints that end at older ones, slabs that break into blocks
+- [Joint spacing and layer thickness in the Ordos Basin](https://link.springer.com/article/10.1186/s40677-025-00332-w) (from a summary)
+- [Joints and the sizes of the blocks below a cliff](https://esurf.copernicus.org/articles/9/1073/2021/)
+- [Desert varnish](https://en.wikipedia.org/wiki/Desert_varnish), [mushroom rocks](https://en.wikipedia.org/wiki/Mushroom_rock) and how high sand grinds, and [Tassili n'Ajjer](https://whc.unesco.org/en/list/179), sandstone that joints cut into towers
+
+The rest:
 
 - Dubovik and others 2002, [Variability of absorption and optical properties of key aerosol types](https://www.cfa.harvard.edu/hitran/HITRAN2012/Aerosols/papers/dubovik_et_al._(2002).pdf): size and absorption of dust, table 1
 - Andreotti, Claudin, Pouliquen 2006, [Aeolian sand ripples](https://arxiv.org/abs/cond-mat/0506758)

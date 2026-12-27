@@ -117,6 +117,8 @@ fn gone(p: vec3f, up: vec3f, size: f32, own: u32, px: f32) -> f32 {
   @location(1) a: vec3f, @location(2) a_soft: vec4f, @location(3) b: vec3f, @location(4) b_soft: vec4f,
   @location(5) c: vec3f, @location(6) c_soft: vec4f, @location(7) face: vec4f, @location(8) up_: vec4f, @location(9) own: u32,
   @builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  // what looks away from the lamp has something before it that does not
+  if dot(face.xyz, d.to.xyz) > 0.12 { return vec4f(0., 0., -1., 1.); }
   let w = vec3f(1. - part.x - part.y, part);
   let soft = a_soft*w.x + b_soft*w.y + c_soft*w.z;
   let size = up_.w*10.;
@@ -235,7 +237,7 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
 
 fn beside_rock(p: vec3f, px: f32) -> f32 {
   var left = 1.;
-  for (var k = 0; k < i32(o.to.w); k++) {
+  for (var k = 0; k < i32(o.many.x); k++) {
     if left > 0. { left *= behind_rock(p, k, px); }
   }
   return left;
