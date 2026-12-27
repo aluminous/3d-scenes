@@ -27,6 +27,19 @@ pub enum Kind {
     High,
 }
 
+impl Kind {
+    /// Whether two of them show much the same: sand from close by, rocks, or the wide land.
+    pub fn is_like(self, other: Self) -> bool {
+        let sees = |k| match k {
+            Self::Down | Self::Up | Self::Ripples => 0,
+            Self::Rocks | Self::Round => 1,
+            Self::Far | Self::Over | Self::High => 2,
+            Self::Crest => 3,
+        };
+        sees(self) == sees(other)
+    }
+}
+
 /// Where the eye is, and where it looks.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Point {
@@ -266,7 +279,8 @@ impl Draft {
 }
 
 /// How well the light falls on what one sees on the way: some of it should lie in the shade, but not all, and slopes that face
-/// the light and others should lie side by side. `lamp`: where the light comes from.
+/// the light and others should lie side by side. There should be no time when all of it is dark, least of all when the flight
+/// begins. `lamp`: where the light comes from.
 fn shine(t: &Track, chart: &Chart, lamp: [f32; 3]) -> f32 {
     let flat = lamp[0].hypot(lamp[1]).max(1e-3);
     let (to, steep) = ([lamp[0] / flat, lamp[1] / flat], lamp[2].max(0.) / flat);
@@ -285,7 +299,9 @@ fn shine(t: &Track, chart: &Chart, lamp: [f32; 3]) -> f32 {
         ((lamp[2] - slope[0] * lamp[0] - slope[1] * lamp[1]) / long).max(0.) / lamp[2].max(0.15)
     };
     let (mut all, mut lit, mut sum, mut squares) = (0., 0., 0., 0.);
-    for p in t.points.iter().step_by(28) {
+    let (mut times, mut dull) = (0., 0.);
+    for (i, p) in t.points.iter().step_by(28).enumerate() {
+        let before = lit;
         // left, right and in the middle, close by and farther on
         for (turn, far) in [(-14., 2.2), (12., 2.6), (0., 4.), (-10., 7.), (10., 8.), (-4., 16.), (8., 30.)] {
             let v = light(ahead(p.at, p.to + turn, far * p.up.max(0.3))).min(2.5);
@@ -294,10 +310,13 @@ fn shine(t: &Track, chart: &Chart, lamp: [f32; 3]) -> f32 {
             sum += v;
             squares += v * v;
         }
+        let counts = if i < 2 { 4. } else { 1. };
+        times += counts;
+        dull += counts * (1. - (lit - before) / 3.).max(0.);
     }
     let mean = sum / all;
     let uneven = (squares / all - mean * mean).max(0.).sqrt();
-    (lit / all / 0.6).min(1.) + 1.2 * uneven.min(0.7)
+    (lit / all / 0.6).min(1.) + 1.2 * uneven.min(0.7) - 2. * dull / times
 }
 
 /// Where the light has to come from, in degrees from x toward y, so that it falls well: about `light` degrees to one side of
@@ -769,8 +788,8 @@ pub async fn best(
     const SOME: usize = 5;
     let mut best: Vec<(f32, Track)> = vec![];
     for _ in 0..tries {
-        // one takes as long as some pieces of other work
-        for _ in 0..4 {
+        // one takes as long as some pieces of other work, and longer with all rocks to look at
+        for _ in 0..if matches!(kind, Kind::Rocks | Kind::Round) { 12 } else { 4 } {
             work.stop().await;
         }
         let Some((draft, bad)) = one(kind, chart, site, &mut c) else { continue };

@@ -72,7 +72,9 @@ function resize() {
 /** What the visitor asked for, and what is shown, which follows a little behind. */
 const want = {hour: 17, wind: .5, dust: .25, photo: 1};
 const is = {...want};
-let place = 1, passes = false;
+let place = 1, passes = false, telling;
+/** The number of the endless flight. */
+const FLIGHT = 9;
 
 function follow(dt) {
   if (passes) {
@@ -306,18 +308,29 @@ function growing() {
   return grows = true;
 }
 
+/** Says something under the picture for a while, in milliseconds. */
+function advise(text, long) {
+  $('hint').textContent = text;
+  $('hint').style.opacity = 1;
+  clearTimeout(telling);
+  telling = setTimeout(() => { $('hint').style.opacity = 0; }, long);
+}
+
 function arrive(to) {
   if (to !== place && !passes) {
     want.hour = is.hour = Dunes.hours()[to];
     $('hour').value = want.hour;
   }
-  if (to !== place) Object.assign(effort, {wait: Math.min(effort.wait, 600), enough: false});
+  if (to !== place) {
+    Object.assign(effort, {wait: Math.min(effort.wait, 600), enough: false});
+    if (to === FLIGHT) advise('Press “Endless flight” again to go on to the next flight.', 9000);
+  }
   place = to;
   mark();
   write();
 }
 
-/** Goes to a place, or back to where one stands there at first. */
+/** Goes to a place, or back to where one stands there at first, or on to the next flight. */
 function go(to) {
   arrive(to);
   dunes.go(to, !calm);
@@ -341,11 +354,10 @@ function wire() {
     b.onclick = () => go(i);
     $('views').append(b);
   });
-  $('hint').textContent = touchy
+  advise(touchy
     ? 'Drag to look around. Move two fingers to fly over the sand, and spread them to come closer.'
-    : 'Drag to look around, scroll to come closer. W A S D walk, Q and E go down and up.';
+    : 'Drag to look around, scroll to come closer. W A S D walk, Q and E go down and up.', 14000);
   const hint = () => { $('hint').style.opacity = 0; };
-  setTimeout(hint, 14000);
 
   /** Where and when the first finger came down: if it is gone again soon, that was a tap. */
   let tap;

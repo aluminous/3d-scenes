@@ -187,10 +187,11 @@ impl Dunes {
         PLACES.iter().map(|p| p.hour).collect()
     }
 
-    /// To the viewpoint of a place. `glide`: whether to go back there bit by bit if we are at this place already.
+    /// To the viewpoint of a place. `glide`: whether to go back there bit by bit if we are at this place already. Whoever flies
+    /// goes on to the next flight then.
     pub fn go(&mut self, place: usize, glide: bool) {
         let place = place.min(PLACES.len() - 1);
-        if place == self.scene.wanted() && glide {
+        if place == self.scene.wanted() && (self.scene.skip() || glide) {
             self.film.enter();
             if !self.filming() {
                 self.camera.go_back();

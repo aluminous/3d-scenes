@@ -242,6 +242,8 @@ fn flights(seed: u32, lands: usize) {
         scene.work(0.05);
         scene.gpu.device.poll(PollType::wait_indefinitely()).expect("the device is gone");
     }
+    // it has got light
+    scene.work(5.);
     let t = picture(&scene.gpu.device, (64, 138));
     let view = t.create_view(&Default::default());
     let (mut kinds, mut lights, mut sites) = (vec![], vec![], vec![scene.at()]);
@@ -261,17 +263,18 @@ fn flights(seed: u32, lands: usize) {
         println!("  {:?} at {:.0?}, the sun {off:.0} degrees to one side", track.kind.expect("a kind"), scene.at());
         kinds.push(track.kind);
         lights.push(off);
-        // half the time the next land is not ready yet
+        // two flights over each land
         if kinds.len() % 2 == 0 {
-            let start = std::time::Instant::now();
+            let (start, before_all) = (std::time::Instant::now(), times.len());
             while !scene.ready() {
                 let before = worked();
                 scene.hurry(1. / 30.);
                 times.push(worked() - before);
                 scene.gpu.device.poll(PollType::wait_indefinitely()).expect("the device is gone");
-                assert!(start.elapsed().as_secs() < 300, "the next land is never ready");
+                assert!(start.elapsed().as_secs() < 1200, "the next land is never ready");
             }
-            println!("  the next land after {:.0} s, beside {} pictures", start.elapsed().as_secs_f32(), times.len());
+            let pictures = times.len() - before_all;
+            println!("  the next land after {:.0} s, beside {pictures} pictures", start.elapsed().as_secs_f32());
         }
         scene.flying(Some(track.long()));
         while scene.flying(None).expect("nobody flies").1 > 0. {

@@ -198,6 +198,10 @@ impl Wallpaper {
     /// Moves the view as the fingers say. It stays where it is until another place is chosen.
     fn follow(&mut self, hand: Hand) {
         let last = std::mem::replace(&mut self.hand, hand);
+        if hand.back {
+            // whoever flies has nowhere to go back to
+            self.scene.skip();
+        }
         let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
         // quick fingers may have come and gone since the last frame
         let two = hand.pull != [0.; 2] || hand.spread != 1.;

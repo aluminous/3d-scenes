@@ -397,6 +397,8 @@ pub struct Flights {
     flown: u32,
     here: u32,
     lands: u32,
+    /// What one sees now.
+    now: Option<Sort>,
     /// When there was a flight of each kind, and in each light, for the last time.
     sorts: [u32; track::KINDS],
     lights: [u32; LIGHTS.len()],
@@ -416,9 +418,17 @@ pub struct Flights {
     empty: [bool; 2],
 }
 
+/// For how many flights a kind has to wait longer if the one before shows much the same.
+const ALIKE: f32 = 4.;
+
+/// When each kind of flight was there last, for whoever asks what comes after `before`: a little later if it is like that one.
+fn after(before: Option<Sort>, sorts: [u32; track::KINDS], sort: Sort) -> f32 {
+    sorts[sort as usize] as f32 + if before.is_some_and(|b| b.is_like(sort)) { ALIKE } else { 0. }
+}
+
 /// What has not been there for the longest time, with a little chance.
-fn oldest(last: &[u32], among: impl Iterator<Item = usize>, c: &mut Chance) -> usize {
-    among.map(|k| (last[k] as f32 + 1.8 * c.next(), k)).min_by(|a, b| a.0.total_cmp(&b.0)).expect("something").1
+fn oldest(last: impl Fn(usize) -> f32, among: impl Iterator<Item = usize>, c: &mut Chance) -> usize {
+    among.map(|k| (last(k) + 1.8 * c.next(), k)).min_by(|a, b| a.0.total_cmp(&b.0)).expect("something").1
 }
 
 impl Flights {
@@ -458,6 +468,7 @@ impl Flights {
             flown: LONG_AGO,
             here: 0,
             lands: 0,
+            now: None,
             sorts,
             lights: [LONG_AGO; LIGHTS.len()],
             kind: Kind::Erg,
@@ -483,6 +494,7 @@ impl Flights {
     fn begin(&mut self, plan: &Plan) {
         self.flown += 1;
         self.here += 1;
+        self.now = plan.track.kind;
         if let Some(sort) = plan.track.kind {
             self.sorts[sort as usize] = self.flown;
         }
@@ -540,9 +552,9 @@ impl Flights {
             }
         }
         let c = &mut self.chance;
-        let sort = oldest(&sorts, self::sorts(self.kind).iter().map(|s| *s as usize), c);
-        let light = oldest(&lights, 0..LIGHTS.len(), c);
-        let sort = *self::sorts(self.kind).iter().find(|s| **s as usize == sort).expect("one of them");
+        let some = self::sorts(self.kind);
+        let sort = some[oldest(|k| after(self.now, sorts, some[k]), 0..some.len(), c)];
+        let light = oldest(|k| lights[k] as f32, 0..LIGHTS.len(), c);
         // if there is no way like this, another kind has its turn
         self.sorts[sort as usize] = self.flown;
         let c = (c.next() * 1e6) as u32;
@@ -572,6 +584,8 @@ impl Flights {
         let known = (kind == self.kind).then(|| (land.levels[0].clone(), charts[0].clone()));
         // what has not been there for long, and not what comes before it either
         let (mut last, mut lights) = (self.sorts, self.lights);
+        // the one that is planned comes before, if this is not the last one here
+        let before = self.planned.as_ref().filter(|_| self.here < EACH).map_or(self.now, |p| p.track.kind);
         if let Some(plan) = &self.planned {
             lights[plan.light] = self.flown + 1;
             if let Some(sort) = plan.track.kind {
@@ -580,14 +594,19 @@ impl Flights {
         }
         let mut chance = Chance(self.chance.0 ^ 0x5bd1_e995);
         self.chance.next();
-        let light = oldest(&lights, 0..LIGHTS.len(), &mut chance);
+        let light = oldest(|k| lights[k] as f32, 0..LIGHTS.len(), &mut chance);
         let mut sorts: Vec<(f32, Sort)> =
-            sorts(kind).iter().map(|s| (last[*s as usize] as f32 + 1.8 * chance.next(), *s)).collect();
+            sorts(kind).iter().map(|s| (after(before, last, *s) + 1.8 * chance.next(), *s)).collect();
         sorts.sort_by(|a, b| a.0.total_cmp(&b.0));
         let sorts = sorts.into_iter().map(|s| s.1).collect();
         let seen = self.seen.iter().filter(|s| s.0 == kind).map(|s| s.1).collect();
         let task = Task { kind, base, known, seen, sorts, light, hour, chance };
         self.scout = Some(Scout::new(self.works.clone(), task));
+    }
+
+    /// Whether it is known already how the next flight goes.
+    pub fn planned(&self) -> bool {
+        self.planned.is_some()
     }
 
     /// Whether the next land is ready.

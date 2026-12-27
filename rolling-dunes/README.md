@@ -20,7 +20,7 @@ Two quick taps in the app, or on the web page the button of the place you are at
 
 "Camera" lets the view move by itself: slowly through one place, or on the web page also from one place to the next. A finger on the picture stops that.
 
-"Endless flight" goes on by itself. There a finger only turns the view, and some seconds later one looks ahead again. It is a row of flights of about a minute each, with a moment of dark between them. No two in a row are of the same kind, and the sun stands ahead, to one side or behind, in turn. After two flights the next one goes over other ground, if that is ready by then: it is made while one flies.
+"Endless flight" goes on by itself. There a finger only turns the view, and some seconds later one looks ahead again. It is a row of flights of about a minute each, with a moment of dark between them. No two in a row show the same kind of thing, such as grains or rocks, unless there is no other way, and the sun stands ahead, to one side or behind, in turn. Whoever does not want to wait presses "Endless flight" once more, or taps twice in the app. After two flights the next one goes over other ground, if that is ready by then: it is made while one flies.
 
 ## Another land
 

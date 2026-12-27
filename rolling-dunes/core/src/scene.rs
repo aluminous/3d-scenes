@@ -133,6 +133,8 @@ struct Flying {
     plan: Plan,
     /// How many seconds of it have passed.
     time: f32,
+    /// Somebody wants to go on to the next one.
+    enough: bool,
     /// What comes after that. Nothing: it is the only one.
     flights: Option<Flights>,
 }
@@ -140,7 +142,8 @@ struct Flying {
 impl Flying {
     /// Whether it is time to let it go dark.
     fn over(&self) -> bool {
-        self.time > self.plan.track.long() - FADE
+        let known = self.flights.as_ref().is_none_or(Flights::planned);
+        self.time > self.plan.track.long() - FADE || self.enough && known
     }
 }
 
@@ -513,7 +516,7 @@ impl Scene {
         }
         let (flights, plan) = Flights::new(gpu, seed, land);
         let p = plan.place(flights.site(), p.hour);
-        (p, Some(Flying { plan, time: 0., flights: Some(flights) }.into()))
+        (p, Some(Flying { plan, time: 0., enough: false, flights: Some(flights) }.into()))
     }
 
     /// Where somebody is who flies, and how high. `now.stand` only tells how they turn their head. What comes next is worked
@@ -546,7 +549,7 @@ impl Scene {
         let Some(mut flying) = self.here.flight.take() else { return };
         let hour = self.hour;
         let next = flying.flights.as_mut().map(|f| f.next(&self.here.land, hour));
-        flying.time = 0.;
+        (flying.time, flying.enough) = (0., false);
         match next {
             None => {}
             Some(Next::Here(plan)) => {
@@ -567,6 +570,11 @@ impl Scene {
         self.here.flight = Some(flying);
         self.focus = None;
         self.forget();
+    }
+
+    /// Whoever flies goes on to the next flight as soon as it is known which way that goes. Returns whether anybody flies.
+    pub fn skip(&mut self) -> bool {
+        self.here.flight.as_mut().map(|f| f.enough = true).is_some()
     }
 
     /// Whether the next land to fly over is ready. For tests.
@@ -948,7 +956,7 @@ impl Scene {
         let p = plan.place(&site, hour);
         let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
         self.here = Self::go(&self.gpu, shared, (0, flights::PLACE), p, land);
-        self.here.flight = Some(Flying { plan, time: 0., flights: None }.into());
+        self.here.flight = Some(Flying { plan, time: 0., enough: false, flights: None }.into());
         self.outcrops.enter(&self.gpu, p.at, &mut self.here.land);
         self.focus = None;
         self.forget();
