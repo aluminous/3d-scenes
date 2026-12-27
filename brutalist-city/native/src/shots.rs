@@ -20,7 +20,7 @@ fn traced(args: &[String]) -> Traced {
     let Some(what) = args.iter().find_map(|a| a.strip_prefix("rays")) else { return Traced::NONE };
     let Some(some) = what.strip_prefix('=') else { return Traced::ALL };
     let is = |what: &str| some.split(',').any(|s| s == what);
-    Traced { mirrors: is("mirrors"), lamps: is("lamps"), sky: is("sky"), bounce: is("bounce") }
+    Traced { mirrors: is("mirrors"), lamps: is("lamps"), sky: is("sky"), bounce: is("bounce"), ..Traced::ALL }
 }
 
 /// Everything as good as it gets, but for what the arguments say: `rays`, see above, and `gsr2`.

@@ -31,7 +31,7 @@ def read(folder):
         return f
     f, thumb = find("scene.json"), find("thumb.webp")
     s = json.loads(f.read_text())
-    need(set(s) == {"id", "name", "about", "color", "uses", "settings"}, f, "needs exactly id, name, about, color, uses and settings")
+    need(set(s) - {"benchmark"} == {"id", "name", "about", "color", "uses", "settings"}, f, "needs exactly id, name, about, color, uses and settings, and may have benchmark")
     need(re.fullmatch(r"[a-z][a-z0-9_]*", s["id"]), f, "id: small letters, digits and _")
     need(re.fullmatch(r"#[0-9a-fA-F]{6}", s["color"]), f, "color: #rrggbb")
     need(set(s["uses"]) <= {"hour", "tilt", "down", "page", "touch", "rays", "gsr2"}, f, "uses: unknown input")
@@ -40,6 +40,10 @@ def read(folder):
     for t in s["settings"]:
         if "choices" in t: need(set(t) == {"name", "choices", "default"} and t["default"] in range(len(t["choices"])), f, f"setting {t['name']}: default must be one of the choices, counted from 0")
         else: need(set(t) == {"name", "from", "to", "default"} and t["from"] <= t["default"] <= t["to"] and t["from"] < t["to"], f, f"setting {t['name']}: needs from <= default <= to")
+    if b := s.get("benchmark"):
+        need(set(b) == {"name", "parts", "cases"} and b["cases"] and len(b["parts"]) <= 24, f, "benchmark: needs exactly name, parts and cases, and at most 24 parts")
+        for c in b["cases"]: need({"name"} <= set(c) <= {"name", "hour", "with"} and set(c.get("with", [])) <= set(b["parts"]), f, f"benchmark, {c.get('name')}: needs a name, and may have an hour and with, which names some of the parts")
+        need("rays" in s["uses"], f, "benchmark: only for a scene that uses rays")
     crate = re.search(r'^name = "(.+)"', (folder / "Cargo.toml").read_text(), re.M)[1]
     need(crate.replace("-", "_") == "scene_" + s["id"], folder / "Cargo.toml", f"the crate must be called scene-{s['id'].replace('_', '-')}")
     return s, thumb, crate

@@ -62,4 +62,16 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 
 `uses` lists the inputs the scene reads, `rays` if it can trace them, and `gsr2` if it can use that; the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
 
+`benchmark` can be left out. It is for a scene that traces rays and wants to know what each part of that costs: a further comparison on the app's benchmark page.
+
+```json
+"benchmark": {
+  "name": "Parts of ray tracing",
+  "parts": ["mirrors", "people"],
+  "cases": [{ "name": "No rays", "hour": 15 }, { "name": "Mirrors", "hour": 15, "with": ["mirrors"] }]
+}
+```
+
+A case without `with` traces no rays, any other does only what `with` names. The scene is told what to leave out: a bit in `extras` for each part, in their order, from `PARTS` in `adapter/abi.rs` on. Its adapter has to list these bits in `EXTRAS`.
+
 A working example: [`scenes/test`](scenes/test) (core, adapter and files).

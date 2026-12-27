@@ -13,6 +13,9 @@ pub const MAX_SETTINGS: usize = 16;
 pub const RAYS: u32 = 1;
 /// Drawing fewer pixels than are shown, and filling in the others with Qualcomm's GSR 2.
 pub const GSR2: u32 = 2;
+/// From this bit on, each leaves out one part of what a scene does with its extras. Only the benchmark asks for that, to find out what a part costs. Which bit is which part
+/// says `benchmark` in the `scene.json`, in the same order.
+pub const PARTS: u32 = 8;
 /// Their names in a `scene.json`.
 pub const EXTRAS: [(&str, u32); 2] = [("rays", RAYS), ("gsr2", GSR2)];
 

@@ -4,7 +4,7 @@ Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard,
 
 ## Needs a person
 - **A real phone.** The speed is known (below), warmth, battery and memory are not. Does the brutalist city start now, and does "ready in" get shorter from the second benchmark on? Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
-- **Ray tracing and GSR 2 on a real phone**, in the brutalist city and the tabletop city. The Adreno 830 offers both. In the brutalist city rays take about a second a frame there, and GSR 2 saves next to nothing (its `PROGRESS.md` has the numbers). The tabletop city has not been measured. Do they look right? If a scene stops, its page should say that the extra is switched off again.
+- **Ray tracing and GSR 2 on a real phone**, in the brutalist city and the tabletop city. The Adreno 830 offers both. In the brutalist city rays take about a second a frame there, and GSR 2 saves next to nothing (its `PROGRESS.md` has the numbers). The benchmark "Parts of ray tracing" of the brutalist city is to say why: its result is wanted. The tabletop city has not been measured. Do they look right? If a scene stops, its page should say that the extra is switched off again.
 - An app signed on another computer has another key (`android/test.keystore`), and has to be uninstalled first.
 
 ## Build and try it
@@ -47,6 +47,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The six forests are in. Drawn on a computer through the same calls, and seen on its page in an Android 14 emulator. The other checks above were not made with them, and setting them as wallpaper was not tried. The whole app for phones has 43.7 MB with them, 9.6 of which are theirs.
 
 - Kept shaders, a second try for a shader that a driver refuses, and the real reason when a scene does not start (README, "When a scene does not start, or lacks something"). ABI 3. Software drivers keep nothing, so how much time it saves only a phone can tell.
+- A scene can add a comparison of its own to the benchmark, of the parts of its ray tracing (`benchmark` in `INTERFACE.md`).
 - The archipelago draws less on a slow or hot phone, as some other scenes do.
 - A trial on a Mac (`macos/`): the same scene libraries and drawing thread, on Metal. Every scene runs.
 - Rays and GSR 2 in the brutalist city and the tabletop city, with a switch for each on the Mac and on Android. ABI 4: a scene is opened with the extras that are switched on, and says which of them the graphics chip can do.

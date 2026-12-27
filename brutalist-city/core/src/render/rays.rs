@@ -21,7 +21,8 @@ use glam::{Mat3, Vec3};
 use std::ops::Range;
 use wgpu::*;
 
-/// What is found out with rays, on a card that can trace them. The rest is guessed, as it is on all other cards.
+/// What is found out with rays, on a card that can trace them. The rest is guessed, as it is on all other cards. And what they may
+/// meet, apart from the city itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Traced {
     /// What water, glass and wet ground reflect.
@@ -32,11 +33,32 @@ pub struct Traced {
     pub sky: bool,
     /// What the sunny parts of the street throw back.
     pub bounce: bool,
+    /// Cars, trees and whatever else stands around.
+    pub things: bool,
+    pub people: bool,
+    /// Rays pass between leaves. Without this, a twig is as solid as the sheet that its leaves are cut out of.
+    pub leaves: bool,
 }
 
 impl Traced {
-    pub const ALL: Self = Self { mirrors: true, lamps: true, sky: true, bounce: true };
-    pub const NONE: Self = Self { mirrors: false, lamps: false, sky: false, bounce: false };
+    pub const ALL: Self = Self::without(0);
+    pub const NONE: Self = Self::without(!0);
+
+    /// All but some: a bit for each field that is left out, in their order. For measuring what each costs.
+    pub const fn without(parts: u32) -> Self {
+        const fn has(parts: u32, i: u32) -> bool {
+            parts >> i & 1 == 0
+        }
+        Self {
+            mirrors: has(parts, 0),
+            lamps: has(parts, 1),
+            sky: has(parts, 2),
+            bounce: has(parts, 3),
+            things: has(parts, 4),
+            people: has(parts, 5),
+            leaves: has(parts, 6),
+        }
+    }
 }
 
 /// What a device needs so that the city can trace rays on it, on top of `limits`. It also has to have the feature for that.
@@ -210,6 +232,7 @@ struct Shape {
 
 /// Everything that rays need.
 pub struct Rays {
+    traced: Traced,
     pub scene: Tlas,
     pub sides: Buffer,
     pub members: Buffer,
@@ -246,9 +269,10 @@ struct Folk {
 
 impl Rays {
     /// `quads`: the triangles of everything that is made of these. `things`: by the number of a [`Kind`].
-    pub fn new(gpu: &Gpu, quads: &Buffer, things: &mut Stock, sheets: &TextureView) -> Self {
+    pub fn new(gpu: &Gpu, traced: Traced, quads: &Buffer, things: &mut Stock, sheets: &TextureView) -> Self {
         let list = |label, bytes| gpu.buffer(label, BufferUsages::STORAGE, bytes);
         let mut rays = Self {
+            traced,
             scene: gpu.device.create_tlas(&CreateTlasDescriptor {
                 label: Some("scene"),
                 max_instances: MOST_MEMBERS as u32,
@@ -359,6 +383,9 @@ impl Rays {
 
     /// Puts a thing into the scene.
     pub fn put_thing(&mut self, kind: usize, it: &Instance) {
+        if !self.traced.things {
+            return;
+        }
         let Some(Shape { tree, first, leaves }) = &self.shapes[kind] else { return };
         let [r, g, b] = root(paint_of(Kind::ALL[kind], it[5]));
         let light = [it[8], it[9]].map(half);
@@ -369,7 +396,7 @@ impl Rays {
 
     /// Has somebody posed, or something they carry. `somebody`: their number in the list of instances. `away`: how far they are.
     pub fn put_somebody(&mut self, stock: &Stock, model: usize, somebody: u32, away: f64) {
-        let Some(folk) = &mut self.folk else { return };
+        let Some(folk) = self.folk.as_mut().filter(|_| self.traced.people) else { return };
         let level = if model < people::FIGURES && away < FOLK_NEAR { 2 } else { 3 };
         let Place { first, hard, .. } = stock.place(model, level);
         let triangles = hard.len() as u32 / 3;
@@ -391,7 +418,8 @@ impl Rays {
     fn put(&mut self, tree: &Blas, to_scene: [f32; 12], sort: u8, member: Member) {
         let i = self.list.len();
         if i < MOST_MEMBERS {
-            let flags = AccelerationStructureInstanceFlags::empty();
+            let solid = AccelerationStructureInstanceFlags::FORCE_OPAQUE;
+            let flags = if self.traced.leaves { AccelerationStructureInstanceFlags::empty() } else { solid };
             self.scene[i] = Some(TlasInstance::new(tree, to_scene, 0, sort, 0, flags));
             self.list.push(member);
         }

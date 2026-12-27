@@ -306,7 +306,7 @@ impl Renderer {
         let solid = [&base_layout, &surfaces.layout, &view_layout];
         let mut things = things_stock(&gpu, &quads);
         let rays = (gpu.traces() && quality.traced != Traced::NONE)
-            .then(|| (Rays::new(&gpu, &quads, &mut things, &surfaces.leaves), quality.traced));
+            .then(|| (Rays::new(&gpu, quality.traced, &quads, &mut things, &surfaces.leaves), quality.traced));
         Self {
             solids: Solids::new(&gpu, &solid),
             grass: Grass::new(&gpu, &solid),

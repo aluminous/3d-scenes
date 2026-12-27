@@ -21,6 +21,8 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Whether GSR 2 puts the frames together. Only `new` looks at it.
     pub gsr2: bool,
+    /// What is found out with rays, if the device can trace them. Only `new` looks at it, too.
+    pub traced: Traced,
 }
 
 /// The settings, understood.
@@ -80,7 +82,7 @@ impl Wallpaper {
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
         let gpu = Gpu { device, queue, timer: None, readable: false };
         // the size does not matter yet
-        let effort = Quality { gsr2: first.gsr2, ..effort(quality).0 };
+        let effort = Quality { gsr2: first.gsr2, traced: first.traced, ..effort(quality).0 };
         let mut renderer = Renderer::new(gpu, format, effort, [16, 16]);
         renderer.add_folk(&body::crowd());
         let mut scene = Scene::new(renderer);

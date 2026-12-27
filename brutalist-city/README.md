@@ -51,7 +51,7 @@ Without rays it stays within `Limits::downlevel_defaults()` and needs no optiona
 
 ### Rays
 
-On a graphics card that can trace rays, four things no longer have to be guessed. `Quality::traced` says which of them are found out that way.
+On a graphics card that can trace rays, four things no longer have to be guessed. `Quality::traced` says which of them are found out that way, and what rays may meet.
 
 | | Guessed | With rays |
 | --- | --- | --- |

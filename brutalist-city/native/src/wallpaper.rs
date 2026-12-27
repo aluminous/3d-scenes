@@ -1,6 +1,7 @@
 //! Tries out the scene as a live wallpaper, through the three calls that the app makes.
 
 use crate::device;
+use brutalist_city::render::Traced;
 use brutalist_city::wallpaper::{Input, Wallpaper};
 use std::time::Instant;
 use wgpu::*;
@@ -14,7 +15,8 @@ pub fn try_out(args: &[String]) {
     let (width, height) = size.split_once('x').expect("a size like 1080x2400");
     let [width, height] = [width, height].map(|n| n.parse::<u32>().expect("a size like 1080x2400"));
     let gsr2 = args.iter().any(|a| a == "gsr2");
-    let mut input = Input { dt: 0., hour: 17.4, settings: &[0., 0.4, 1.], page: 0.5, tilt: [0.; 2], gsr2 };
+    let mut input =
+        Input { dt: 0., hour: 17.4, settings: &[0., 0.4, 1.], page: 0.5, tilt: [0.; 2], gsr2, traced: Traced::ALL };
     for (quality, name) in (0..).zip(["low", "medium", "high"]) {
         let (gpu, _) = pollster::block_on(device::open(false));
         let clock = Instant::now();

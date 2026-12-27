@@ -21,11 +21,15 @@ import org.json.JSONObject;
 final class Scene {
     /** A slider when choices is null. */
     static final class Setting { String name; String[] choices; float from, to, first; }
+    /** One thing that the scene wants compared in its benchmark, on top of what every scene has. hour is NaN if it stays as it was chosen. */
+    static final class Trial { String name; float hour; int extras; }
 
     static final int REAL_TIME = 0, FIXED = 1, FAST = 2;
     static final int FAST_DAY = 600; // seconds
     /** Extras: what some scenes can do on some phones, if it is switched on. The same bits as in adapter/abi.rs. */
     static final int RAYS = 1, GSR2 = 2;
+    /** From this bit on, each leaves out one part of what a scene does with rays. */
+    private static final int PARTS = 8;
 
     String id, name, about;
     int color;
@@ -33,6 +37,9 @@ final class Scene {
     /** The extras that it can do. */
     int can;
     final List<Setting> settings = new ArrayList<>();
+    /** What these are called together, or null if there are none. */
+    String trialsName;
+    final List<Trial> trials = new ArrayList<>();
 
     private static List<Scene> all;
 
@@ -88,6 +95,23 @@ final class Scene {
             }
             settings.add(t);
         }
+        JSONObject b = o.optJSONObject("benchmark");
+        if (b == null) return;
+        trialsName = b.getString("name");
+        JSONArray parts = b.getJSONArray("parts"), cases = b.getJSONArray("cases");
+        for (int i = 0; i < cases.length(); i++) {
+            JSONObject c = cases.getJSONObject(i);
+            Trial t = new Trial();
+            t.name = c.getString("name");
+            t.hour = (float) c.optDouble("hour", Double.NaN);
+            JSONArray with = c.optJSONArray("with"); // without this, no rays at all
+            if (with != null) {
+                t.extras = RAYS;
+                String names = with.toString();
+                for (int k = 0; k < parts.length(); k++) if (!names.contains("\"" + parts.getString(k) + "\"")) t.extras |= 1 << (PARTS + k);
+            }
+            trials.add(t);
+        }
     }
 
     boolean moves() { return tilt || down; }
@@ -105,14 +129,14 @@ final class Scene {
     static String names(int extras) { return extras == RAYS ? "Ray tracing" : extras == GSR2 ? "GSR 2" : extras == 0 ? "Neither" : "Both"; }
 
     /** How many copies of the scene are new to their extras. */
-    private int trials;
+    private int onTrial;
     /**
      * Begins or ends a trial. A graphics driver that fails at an extra can take the whole app with it, the wallpaper as well, and would do so again at every start. So there is a file for as long
      * as the scene has not drawn for a while with its extras. If it is still there when the app starts, the app did not survive them, and one is switched off.
      */
     void trial(Context c, boolean on) {
-        trials += on ? 1 : -1;
-        if (trials == 0) { trialFile(c).delete(); return; }
+        onTrial += on ? 1 : -1;
+        if (onTrial == 0) { trialFile(c).delete(); return; }
         try (FileOutputStream f = new FileOutputStream(trialFile(c))) { f.getFD().sync(); } // some drivers take the whole phone along
         catch (IOException e) { /* then without */ }
     }
