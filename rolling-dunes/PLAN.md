@@ -166,6 +166,16 @@ Composed for a tall screen first: a calm sky in the upper third for clock and ic
 
 Every rock, joint and chip is thrown by itself. No picture of rock is laid out again, so nothing repeats. From near by a rock consists of up to some thousand blocks, whose edges are cut up finely enough to be ragged. Farther away it is broken into fewer and larger ones. Each of the three nearest throws its own shadow on itself and on the sand, and keeps some of the sky from it.
 
+*As built:* **sand that piles up against rock.** Wind that carries sand loses its strength where rock stands in its way, and drops it there. For each half meter round a rock the scene asks from how many sides, and how closely, rock keeps the wind off:
+
+- In a corner, or between two blocks, it comes from two sides or more: sand fills it up to 2.8 m high. Before a straight wall lies much less, and before an edge that stands out next to nothing.
+- Behind each boulder, as the wind goes, a tail runs out: the higher the boulder, the longer.
+- Where the wind strikes a boulder that stands alone, it digs a hollow of up to 15 cm.
+- What is steeper than sand can lie slides down, so no pile is steeper than 31° on level ground.
+- Large blocks were there before the sand, and it buries their feet. Small stones lie on it.
+
+This is a surface as such winds leave it, not a simulation of them. Real winds, above all, turn and come back over years.
+
 Still missing from photo 10: the view from the top of the rocks, and its clouds.
 
 *As built:* there is no bare ground anywhere. Hard ground lies 30 m below the hollows, so barchans have nothing to stand on, and their place is now **Crescent ridges**: rows of ridges whose crests wind and join, seen from 66 m up. Only rocks look out of the sand.
@@ -256,6 +266,7 @@ Rock:
 - Loope and Burberry 2018, [Joints in the Navajo Sandstone](https://eas2.unl.edu/~dloope/pdf/LoopeBurberryGeosphere2018.pdf): joints that end at older ones, slabs that break into blocks
 - [Joint spacing and layer thickness in the Ordos Basin](https://link.springer.com/article/10.1186/s40677-025-00332-w) (from a summary)
 - [Joints and the sizes of the blocks below a cliff](https://esurf.copernicus.org/articles/9/1073/2021/)
+- Sand beside rock: Tsoar 1983, [Wind tunnel modeling of echo and climbing dunes](https://cris.bgu.ac.il/en/publications/wind-tunnel-modeling-of-echo-and-climbing-dunes-3/); Hesp 1981, [The formation of shadow dunes](https://researchnow.flinders.edu.au/en/publications/the-formation-of-shadow-dunes/), and Hesp and Smyth 2017, [Nebkha flow dynamics and shadow dune formation](https://researchnow.flinders.edu.au/en/publications/nebkha-flow-dynamics-and-shadow-dune-formation/) (from summaries). Huang 2023, [Straw checkerboard barriers](https://esurf.copernicus.org/articles/11/167/2023/): between low walls sand gathers along the sides and lies lower in the middle. None of them measured corners between rocks; how high sand lies there is our guess
 - [Desert varnish](https://en.wikipedia.org/wiki/Desert_varnish), [mushroom rocks](https://en.wikipedia.org/wiki/Mushroom_rock) and how high sand grinds, and [Tassili n'Ajjer](https://whc.unesco.org/en/list/179), sandstone that joints cut into towers
 
 The rest:

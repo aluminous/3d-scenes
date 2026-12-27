@@ -165,8 +165,9 @@ impl Ground {
                 break;
             }
         }
+        let more = land.piled(at, s.size);
         // ripples stand out a little
-        [r[0] - 0.02, r[1] + 0.02]
+        [r[0] + more[0] - 0.02, r[1] + more[1] + 0.02]
     }
 
     fn all() -> Square {
@@ -265,9 +266,12 @@ impl Veil {
                 [x, y, land.height(middle[0] + x, middle[1] + y)]
             })
             .collect();
-        if self.lines.iter().zip(&self.eyes).all(|(line, eye)| line.hides(&grid, *eye, cell)) {
+        // beside rock sand may lie higher, or a little deeper
+        let [dug, more] = land.piled([middle[0] + s.at[0], middle[1] + s.at[1]], s.size);
+        if self.lines.iter().zip(&self.eyes).all(|(line, eye)| line.hides(&grid, *eye, cell, more)) {
             self.hidden.insert(s.key());
         } else {
+            let grid: Vec<V3> = grid.iter().map(|p| [p[0], p[1], p[2] + dug]).collect();
             self.lines.iter_mut().zip(&self.eyes).for_each(|(line, eye)| line.add(&grid, *eye));
         }
     }
@@ -292,10 +296,10 @@ impl Skyline {
         (turn * TURNS as f32, far, (p[2] + up - eye[2]) / far)
     }
 
-    /// Whether all of a square lies below the line.
-    fn hides(&self, grid: &[V3], eye: V3, cell: f32) -> bool {
+    /// Whether all of a square lies below the line, even if there were `more` on it.
+    fn hides(&self, grid: &[V3], eye: V3, cell: f32, more: f32) -> bool {
         // ripples, and what lies between two points, may stand out
-        let up = 0.05 + cell * 0.15;
+        let up = 0.05 + cell * 0.15 + more;
         grid.iter().all(|p| {
             let (turn, far, steep) = Self::to(p, eye, up);
             let wide = (cell / far * TURNS as f32 / 6.).min(TURNS as f32 / 2.) as isize + 1;

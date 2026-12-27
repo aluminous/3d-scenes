@@ -416,7 +416,8 @@ impl Scene {
         let mut land = [None, None];
         let mut up = None;
         let modules = [ground, behind, upscale, rock];
-        Self::prepare(&gpu, [&layout, &one, &outcrops.layout], &modules, effort, &mut land, &mut up);
+        let layouts = [&layout, &one, &outcrops.layout, &outcrops.own];
+        Self::prepare(&gpu, layouts, &modules, effort, &mut land, &mut up);
         let screen = Self::screen(&gpu, [&one, &two, &four], effort, up.as_ref(), size);
         let plume = Plume::new(&gpu, &two, &samplers);
         let streamers = Streamers::new(&gpu, &one, &patterns[1], &samplers[1]);
@@ -460,7 +461,7 @@ impl Scene {
     /// Makes the pipelines that this effort needs and that are not there yet.
     fn prepare(
         gpu: &Gpu,
-        [layout, one, beside]: [&BindGroupLayout; 3],
+        [layout, one, beside, own]: [&BindGroupLayout; 4],
         [ground, behind, upscale, rock]: &[ShaderModule; 4],
         effort: Effort,
         land: &mut [Option<[RenderPipeline; 3]>; 2],
@@ -491,7 +492,8 @@ impl Scene {
             };
             let depth = Some((CompareFunction::GreaterEqual, false));
             let sky = Look { label: "sky", module: behind, layouts: &[layout], buffers: &[], depth, ..ground };
-            let rock = Look { label: "rock", module: rock, buffers: &outcrops::LAYOUT, ..ground };
+            let layouts: &[_] = &[layout, own, beside];
+            let rock = Look { label: "rock", module: rock, layouts, buffers: &outcrops::LAYOUT, ..ground };
             [gpu.pipeline(&ground), gpu.pipeline(&sky), gpu.pipeline(&rock)]
         });
     }
@@ -610,7 +612,7 @@ impl Scene {
         let upscale = if by.is_finite() { by.clamp(1., 3.) } else { 1. };
         if upscale != self.effort.upscale {
             self.effort.upscale = upscale;
-            let layouts = [&self.layout, &self.one, &self.outcrops.layout];
+            let layouts = [&self.layout, &self.one, &self.outcrops.layout, &self.outcrops.own];
             Self::prepare(&self.gpu, layouts, &self.modules, self.effort, &mut self.land, &mut self.up);
             self.renew(self.screen.size);
         }
@@ -982,12 +984,12 @@ impl Scene {
             let to = up.map_or(&side.light, |(_, small)| &small.light);
             let mut pass = gpu.draw(&mut encoder, "land", to, screen.many.as_ref(), Some(&screen.depth));
             pass.set_bind_group(0, &here.group, &[]);
-            pass.set_bind_group(1, self.streamers.group(), &[]);
             pass.set_bind_group(2, self.outcrops.group(), &[]);
             // rocks first: they hide much of the ground
             pass.set_pipeline(rock);
             self.outcrops.draw(&mut pass);
             pass.set_pipeline(ground);
+            pass.set_bind_group(1, self.streamers.group(), &[]);
             pass.set_vertex_buffer(0, self.squares.slice(..));
             pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);
             pass.draw_indexed(0..self.corner_count, 0, 0..self.chosen.len() as u32);

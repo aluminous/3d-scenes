@@ -18,6 +18,8 @@ pub struct Gpu {
 #[derive(Clone, Copy)]
 pub enum Kind {
     Uniform,
+    /// A list that is only read.
+    Input,
     Output,
     Texture,
     Layers,
@@ -42,6 +44,7 @@ impl Kind {
         };
         match self {
             Kind::Uniform => buffer(BufferBindingType::Uniform),
+            Kind::Input => buffer(BufferBindingType::Storage { read_only: true }),
             Kind::Output => buffer(BufferBindingType::Storage { read_only: false }),
             Kind::Texture => texture(D2),
             Kind::Layers => texture(D2Array),
@@ -133,6 +136,15 @@ impl Gpu {
             let layout = TexelCopyBufferLayout { offset: 0, bytes_per_row, rows_per_image: Some(size.height) };
             self.queue.write_texture(to, data, layout, Extent3d { depth_or_array_layers: 1, ..size });
         }
+    }
+
+    /// Writes only the first `n` points each way of a layer.
+    pub fn patch(&self, texture: &Texture, layer: u32, n: u32, data: &[u8]) {
+        let mut to = texture.as_image_copy();
+        to.origin.z = layer;
+        let bytes_per_row = texture.format().block_copy_size(None).map(|b| b * n);
+        let layout = TexelCopyBufferLayout { offset: 0, bytes_per_row, rows_per_image: Some(n) };
+        self.queue.write_texture(to, data, layout, Extent3d { width: n, height: n, depth_or_array_layers: 1 });
     }
 
     pub fn module(&self, label: &str, source: &str) -> ShaderModule {
@@ -336,7 +348,7 @@ pub fn seen(view: &TextureView) -> BindingResource<'_> {
 }
 
 /// A number in 16 bits. Without a branch, so that the processor can do several at once.
-fn half(v: f32) -> u32 {
+pub fn half(v: f32) -> u32 {
     let v = v.clamp(-65504., 65504.);
     // 2^-112 brings the power to where 16 bits have it. What is too small for a power of its own comes out right by itself
     let much = (v.abs() * f32::from_bits(0x0780_0000)).to_bits();

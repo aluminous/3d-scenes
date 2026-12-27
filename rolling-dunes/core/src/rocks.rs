@@ -5,10 +5,12 @@
 //!
 //! No two are the same: all of it hangs on one number, and nothing is laid out twice.
 
+use crate::drifts::{self, Drifts};
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
 use crate::places::Which;
 use std::future::Future;
+use std::ops::Range;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
@@ -115,30 +117,86 @@ impl Dice {
     }
 }
 
-/// One corner of a triangle, as the graphics card reads it.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct Corner {
+/// One corner of a triangle.
+#[derive(Clone, Copy)]
+struct Corner {
     /// Against the middle of everything.
-    pub at: V3,
+    at: V3,
     /// Which way and how far this corner goes out when each face goes out by 1 that can lose chips, divided by 1.75; how much
     /// of the sky is to be seen there.
-    pub soft: [i8; 4],
+    soft: [i8; 4],
     /// Which way the face looks; how long ago it broke, 0 to 1.
-    pub face: [i8; 4],
+    face: [i8; 4],
     /// Which way was up for the block when its layers were laid down; how large it is, in tens of meters.
-    pub up: [i8; 4],
-    pub own: u32,
+    up: [i8; 4],
+    own: u32,
 }
 
 fn bytes(v: V3, w: f32) -> [i8; 4] {
     [v[0], v[1], v[2], w].map(|c| (c.clamp(-1., 1.) * 127.).round() as i8)
 }
 
-/// The longest side of a triangle.
-fn side(t: &[Corner]) -> f32 {
-    let far = |a: &Corner, b: &Corner| (0..3).map(|k| (a.at[k] - b.at[k]).powi(2)).sum::<f32>().sqrt();
-    far(&t[0], &t[1]).max(far(&t[1], &t[2])).max(far(&t[2], &t[0]))
+/// A triangle as the graphics card reads it (`rock.wgsl`). What all of it has in common stands there once.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Triangle {
+    pub points: [Point; 3],
+    pub face: [i8; 4],
+    pub up: [i8; 4],
+    pub own: u32,
+    /// How high the corners are above the ground, in quarters of a meter; then 1 if all of it is so high up that this will do.
+    pub high: [u8; 4],
+}
+
+/// A corner without what the whole triangle has.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Point {
+    pub at: V3,
+    pub soft: [i8; 4],
+}
+
+impl Triangle {
+    fn new(t: &[Corner], ground: &Raster) -> Self {
+        let above = |k: usize| t[k].at[2] - ground.at([t[k].at[0], t[k].at[1]]);
+        let quarters = |k: usize| (above(k) * 4.).round().clamp(0., 255.) as u8;
+        Self {
+            points: [0, 1, 2].map(|k| Point { at: t[k].at, soft: t[k].soft }),
+            face: t[0].face,
+            up: t[0].up,
+            own: t[0].own,
+            high: [quarters(0), quarters(1), quarters(2), u8::from((0..3).all(|k| above(k) > 3.))],
+        }
+    }
+}
+
+/// Whether nobody ever sees that, as it is under the sand: its corners are deeper than sand can rise between them.
+fn buried(t: &[Corner], ground: &Raster) -> bool {
+    let long = (0..3)
+        .map(|k| (0..3).map(|i| (t[k].at[i] - t[(k + 1) % 3].at[i]).powi(2)).sum::<f32>().sqrt())
+        .fold(0., f32::max);
+    t.iter().all(|c| c.at[2] < ground.at([c.at[0], c.at[1]]) - 0.25 - 0.4 * long)
+}
+
+/// A ball round a triangle, and which way that looks: enough to leave out most of those that nobody sees.
+#[derive(Clone, Copy, Debug)]
+pub struct Ball {
+    pub middle: V3,
+    pub radius: f32,
+    pub face: V3,
+    /// How large chips are that can stand out of it or leave a hole in it (`rock.wgsl`).
+    pub chips: f32,
+}
+
+impl Ball {
+    fn new(t: &Triangle) -> Self {
+        let [a, b, c] = t.points.map(|p| p.at);
+        let middle = [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) / 3.);
+        let far = |p: V3| (0..3).map(|k| (p[k] - middle[k]).powi(2)).sum::<f32>();
+        let face = [0, 1, 2].map(|k| f32::from(t.face[k]) / 127.);
+        let chips = 0.3 * (f32::from(t.up[3]) / 12.7).min(5.);
+        Self { middle, radius: far(a).max(far(b)).max(far(c)).sqrt(), face, chips }
+    }
 }
 
 /// One block, or later some neighbors of about the same size: their triangles, and the box round them.
@@ -150,20 +208,21 @@ pub struct Part {
     pub half: V3,
     /// How far the largest of them reaches from its middle.
     pub largest: f32,
-    /// The longest side of a triangle.
-    pub side: f32,
 }
 
 /// Rock in one of its forms: whole blocks, or only the largest for an eye far away.
 pub struct Body {
-    pub corners: Vec<Corner>,
+    pub triangles: Vec<Triangle>,
+    /// One for each of them.
+    pub balls: Vec<Ball>,
     /// Neighbors come one after the other.
     pub parts: Vec<Part>,
     /// Between which points all of it lies.
     pub from: V3,
     pub to: V3,
-    /// How high it is, for every point of a grid.
-    pub tops: Raster,
+    /// For the camera: how high it reaches above the sand.
+    pub lift: Raster,
+    pub drifts: Drifts,
 }
 
 /// Numbers on a grid.
@@ -191,7 +250,11 @@ impl Raster {
     pub fn at(&self, p: [f32; 2]) -> f32 {
         self.on(p).map_or(NONE, |i| self.v[i])
     }
-    fn point(&self, i: usize) -> [f32; 2] {
+    /// The same somewhere else.
+    pub fn moved(&self, by: [f32; 2]) -> Self {
+        Self { from: [0, 1].map(|k| self.from[k] + by[k]), ..self.clone() }
+    }
+    pub fn point(&self, i: usize) -> [f32; 2] {
         [(i % self.n[0]) as f32 + 0.5, (i / self.n[0]) as f32 + 0.5]
             .into_iter()
             .zip(self.from)
@@ -488,12 +551,12 @@ impl Heap {
         let count = self.corners.len() as u32 / 3 - first;
         if count > 0 {
             let half = [0, 1, 2].map(|k| (ends[1][k] - ends[0][k]) / 2.);
-            self.parts.push(Part { first, count, middle, half, largest: radius, side: 0. });
+            self.parts.push(Part { first, count, middle, half, largest: radius });
         }
     }
 
     /// Those of about the same size that are close to each other come one after the other, and count as one.
-    async fn sorted(&self, work: &mut Work) -> (Vec<Corner>, Vec<Part>) {
+    async fn sorted(&self, ground: &Raster, work: &mut Work) -> (Vec<Triangle>, Vec<Part>) {
         let key = |p: &Part| {
             let class = p.largest.max(0.05).log2().floor() as i32;
             let tile = 14. * (class as f32).exp2();
@@ -502,15 +565,17 @@ impl Heap {
         };
         let mut order: Vec<&Part> = self.parts.iter().collect();
         order.sort_by_cached_key(|p| key(p));
-        let (mut corners, mut parts) = (Vec::with_capacity(self.corners.len()), vec![]);
+        let (mut triangles, mut parts) = (Vec::with_capacity(self.corners.len() / 3), vec![]);
         for some in order.chunk_by(|a, b| key(a) == key(b)).flat_map(|c| c.chunks(24)) {
-            // the largest triangles come first, as only they need many cuts
-            let mut all: Vec<(f32, &[Corner])> = (some.iter())
-                .flat_map(|p| self.corners[p.first as usize * 3..(p.first + p.count) as usize * 3].chunks(3))
-                .map(|t| (side(t), t))
-                .collect();
-            work.step(all.len() as u32 / 12).await;
-            all.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let first = triangles.len() as u32;
+            for p in some {
+                work.step(1 + p.count / 8).await;
+                let own = &self.corners[p.first as usize * 3..(p.first + p.count) as usize * 3];
+                triangles.extend(own.chunks(3).filter(|t| !buried(t, ground)).map(|t| Triangle::new(t, ground)));
+            }
+            if triangles.len() as u32 == first {
+                continue;
+            }
             let end = |sign: f32| {
                 [0, 1, 2].map(|k| some.iter().map(|p| p.middle[k] * sign + p.half[k]).fold(f32::MIN, f32::max) * sign)
             };
@@ -518,14 +583,9 @@ impl Heap {
             let middle = [0, 1, 2].map(|k| (from[k] + to[k]) / 2.);
             let largest = some.iter().map(|p| p.largest).fold(0., f32::max);
             let half = [0, 1, 2].map(|k| (to[k] - from[k]) / 2.);
-            let class = |side: f32| (all[0].0 / side.max(1e-3)).log2().floor().min(2.) as i32;
-            for some in all.chunk_by(|a, b| class(a.0) == class(b.0)) {
-                let first = corners.len() as u32 / 3;
-                corners.extend(some.iter().flat_map(|t| t.1));
-                parts.push(Part { first, count: some.len() as u32, middle, half, largest, side: some[0].0 });
-            }
+            parts.push(Part { first, count: triangles.len() as u32 - first, middle, half, largest });
         }
-        (corners, parts)
+        (triangles, parts)
     }
 
     /// Notes how high a face lies that looks up.
@@ -576,7 +636,7 @@ fn cut(p: &Poly, joints: &[[f32; 2]; 2], dice: &mut Dice) -> [Poly; 2] {
 
 /// Counts what has been done since the last stop.
 #[derive(Default)]
-struct Work {
+pub(crate) struct Work {
     since: u32,
 }
 
@@ -584,7 +644,7 @@ impl Work {
     /// Stops for once after so much work.
     const STOP: u32 = 256;
 
-    async fn step(&mut self, much: u32) {
+    pub async fn step(&mut self, much: u32) {
         self.since += much;
         if self.since >= Self::STOP {
             self.stop().await;
@@ -984,8 +1044,24 @@ async fn body(
     }
 
     // ───── what lies at its foot ─────
-    stones(&mut heap, &fallen, finest, thick, &mut dice, &mut work, |x, y| land.height(x + middle[0], y + middle[1]))
-        .await;
+    let mut sand = drifts::sand(&heap.tops, &land, middle, &mut work).await;
+    let laid = stones(&mut heap, &fallen, finest, thick, &mut dice, &mut work, &sand).await;
+    // sand came with the wind, before most of the small ones and after the large ones
+    let more = drifts::pile(&heap.tops, &sand, land.wind, seed + number as u32 * 7, &mut work).await;
+    let drifts = Drifts::new(more, &heap.tops, &sand, &mut work).await;
+    for s in &laid {
+        work.step(4).await;
+        let up = drifts.more.smooth(s.at).max(0.) * s.rises;
+        for c in &mut heap.corners[s.corners.clone()] {
+            c.at[2] += up;
+        }
+        for p in &mut heap.parts[s.parts.clone()] {
+            p.middle[2] += up;
+        }
+    }
+    for (sand, more) in sand.v.iter_mut().zip(&drifts.more.v) {
+        *sand += more;
+    }
 
     // ───── how much of the sky each corner sees ─────
     let open = Sky { tops: &heap.tops };
@@ -1006,16 +1082,28 @@ async fn body(
         };
         c.soft[3] = share;
     }
-    let (corners, parts) = heap.sorted(&mut work).await;
+    let (triangles, parts) = heap.sorted(&sand, &mut work).await;
     let tops = heap.tops;
-    let mut ends = [[f32::MAX; 3], [f32::MIN; 3]];
-    for c in &corners {
-        for k in 0..3 {
-            ends[0][k] = ends[0][k].min(c.at[k]);
-            ends[1][k] = ends[1][k].max(c.at[k]);
-        }
+    let mut balls = Vec::with_capacity(triangles.len());
+    for some in triangles.chunks(256) {
+        work.step(16).await;
+        balls.extend(some.iter().map(Ball::new));
     }
-    Body { corners, parts, from: ends[0], to: ends[1], tops }
+    let end = |sign: f32| {
+        [0, 1, 2].map(|k| parts.iter().map(|p| p.middle[k] * sign + p.half[k]).fold(f32::MIN, f32::max) * sign)
+    };
+    let (from, to) = (end(-1.), end(1.));
+    let lift = lift(&tops, &sand, &drifts, &mut work).await;
+    Body { triangles, balls, parts, from, to, lift, drifts }
+}
+
+/// One that is small enough to lie on sand that came later.
+struct Stone {
+    at: [f32; 2],
+    corners: Range<usize>,
+    parts: Range<usize>,
+    /// How far up it does, as a share of how much sand there is.
+    rises: f32,
 }
 
 /// Blocks that fell broke when they came down: a few large ones close by, ever more small ones, some of them far out.
@@ -1027,40 +1115,16 @@ async fn stones(
     thick: f32,
     dice: &mut Dice,
     work: &mut Work,
-    ground: impl Fn(f32, f32) -> f32,
-) {
-    // how far each point is from the rock, in cells, and where the nearest of it is
+    ground: &Raster,
+) -> Vec<Stone> {
+    // how far each point is from the rock, in cells
     let t = &heap.tops;
     let [w, h] = t.n;
-    let mut away = vec![1e6f32; w * h];
-    for (i, away) in away.iter_mut().enumerate() {
-        if i % 64 == 0 {
-            work.step(24).await;
-        }
-        let p = t.point(i);
-        if t.v[i] > ground(p[0], p[1]) + 0.4 {
-            *away = 0.;
-        }
-    }
-    for back in [false, true] {
-        for i in 0..w * h {
-            if i % 64 == 0 {
-                work.step(1).await;
-            }
-            let i = if back { w * h - 1 - i } else { i };
-            let (x, y) = (i % w, i / w);
-            for (dx, dy, far) in [(1i32, 0i32, 1.), (0, 1, 1.), (1, 1, 1.414), (-1, 1, 1.414)] {
-                let s = if back { 1 } else { -1 };
-                let (nx, ny) = (x as i32 + dx * s, y as i32 + dy * s);
-                if nx >= 0 && ny >= 0 && nx < w as i32 && ny < h as i32 {
-                    away[i] = away[i].min(away[ny as usize * w + nx as usize] + far);
-                }
-            }
-        }
-    }
+    let away = drifts::away(t, |i| t.v[i] > ground.v[i] + 0.4, work).await;
     let edge: Vec<usize> = (0..w * h).filter(|i| away[*i] > 0. && away[*i] < 1.5).collect();
+    let mut laid = vec![];
     if edge.is_empty() {
-        return;
+        return laid;
     }
     let all = edge.len() as f32 * t.cell;
     // so many for each meter of its foot that are larger than half a meter
@@ -1089,6 +1153,10 @@ async fn stones(
         p = [p[0] + (dice.roll() - 0.5) * cell, p[1] + (dice.roll() - 0.5) * cell];
         let q = [p[0] + turn.cos() * far, p[1] + turn.sin() * far];
         let Some(i) = tops.on(q) else { continue };
+        // nor so far out that nobody knows how high the sand is
+        if i % w == 0 || i % w + 1 == w || i < w || i + w >= w * h {
+            continue;
+        }
         let on_rock = away[i] == 0.;
         // on ledges only small ones stay
         let mut lowest = tops.v[i];
@@ -1102,9 +1170,19 @@ async fn stones(
                 continue;
             }
         }
-        let z = if on_rock { lowest - 0.12 } else { ground(q[0], q[1]) };
+        let z = if on_rock { lowest - 0.12 } else { ground.smooth(q) };
+        let (corners, parts) = (heap.corners.len(), heap.parts.len());
         stone(heap, [q[0], q[1], z], size, on_rock, dice);
+        if !on_rock && size < 1.3 {
+            laid.push(Stone {
+                at: q,
+                corners: corners..heap.corners.len(),
+                parts: parts..heap.parts.len(),
+                rises: ((1.5 - size) * 1.1).clamp(0.25, 1.),
+            });
+        }
     }
+    laid
 }
 
 /// A stone by itself: most are longer than wide, and wider than thick, as the layers were they come from.
@@ -1140,13 +1218,13 @@ fn stone(heap: &mut Heap, at: V3, size: f32, on_rock: bool, dice: &mut Dice) {
 }
 
 /// How much of the sky is to be seen between the rocks.
-struct Sky<'a> {
-    tops: &'a Raster,
+pub(crate) struct Sky<'a> {
+    pub tops: &'a Raster,
 }
 
 impl Sky<'_> {
     /// From a point on a block that looks this way.
-    fn seen(&self, p: V3, soft: [i8; 4]) -> f32 {
+    pub fn seen(&self, p: V3, soft: [i8; 4]) -> f32 {
         const WAYS: [[f32; 2]; 6] = [[1., 0.], [0.5, 0.866], [-0.5, 0.866], [-1., 0.], [-0.5, -0.866], [0.5, -0.866]];
         let n = [soft[0], soft[1], soft[2]].map(|v| f32::from(v) / 127.);
         // just outside of the block
@@ -1181,62 +1259,55 @@ impl Body {
     pub fn moved(&self, by: [f32; 2]) -> Self {
         let to = |p: V3| [p[0] + by[0], p[1] + by[1], p[2]];
         Self {
-            corners: self.corners.iter().map(|c| Corner { at: to(c.at), ..*c }).collect(),
+            triangles: (self.triangles.iter())
+                .map(|t| Triangle { points: t.points.map(|p| Point { at: to(p.at), ..p }), ..*t })
+                .collect(),
+            balls: self.balls.iter().map(|b| Ball { middle: to(b.middle), ..*b }).collect(),
             parts: self.parts.iter().map(|p| Part { middle: to(p.middle), ..*p }).collect(),
             from: to(self.from),
             to: to(self.to),
-            tops: Raster { from: [0, 1].map(|k| self.tops.from[k] + by[k]), ..self.tops.clone() },
+            lift: self.lift.moved(by),
+            drifts: self.drifts.moved(by),
         }
     }
+}
 
-    /// How much of the sky the sand round about sees, on a grid of `n` points each way over all of `tops`.
-    pub fn open(&self, n: usize, ground: impl Fn(f32, f32) -> f32) -> Vec<u8> {
-        let t = &self.tops;
-        let wide = t.n[0] as f32 * t.cell / n as f32;
-        let sky = Sky { tops: t };
-        (0..n * n)
-            .map(|i| {
-                let [x, y] = [i % n, i / n].map(|k| (k as f32 + 0.5) * wide);
-                let (x, y) = (t.from[0] + x, t.from[1] + y);
-                (sky.seen([x, y, ground(x, y)], [0, 0, 127, 0]) * 255.) as u8
-            })
-            .collect()
-    }
-
-    /// How high it stands above the sand, softly, for somebody who passes over it. In meters from the corner of the land.
-    pub fn lift(&self, middle: [f32; 2], ground: impl Fn(f32, f32) -> f32) -> Raster {
-        let t = &self.tops;
-        let to = [0, 1].map(|k| t.from[k] + t.n[k] as f32 * t.cell);
-        let mut r = Raster::new(t.from, to, 1.5, 0.);
-        for i in 0..t.v.len() {
-            if t.v[i] > NONE {
-                let p = t.point(i);
-                if let Some(k) = r.on(p) {
-                    r.v[k] = r.v[k].max(t.v[i] - ground(p[0] + middle[0], p[1] + middle[1]));
-                }
+/// How high rock, or sand on its foot, stands above the land, softly, for somebody who passes over it. `sand`: with what lies
+/// on the foot.
+async fn lift(t: &Raster, sand: &Raster, drifts: &Drifts, work: &mut Work) -> Raster {
+    let to = [0, 1].map(|k| t.from[k] + t.n[k] as f32 * t.cell);
+    let mut r = Raster::new(t.from, to, 1.5, 0.);
+    for i in 0..t.v.len() {
+        if i % 64 == 0 {
+            work.step(2).await;
+        }
+        let more = drifts.more.v[i];
+        let up = more.max(t.v[i] - sand.v[i] + more);
+        if up > 0. {
+            if let Some(k) = r.on(t.point(i)) {
+                r.v[k] = r.v[k].max(up);
             }
         }
-        // a little farther out, so that nobody gets into it from the side, and then smooth
-        for v in &mut r.v {
-            *v = -*v;
-        }
-        r = r.lowest(1);
-        let [w, h] = r.n;
-        for step in [1, w, 1, w] {
-            let from = r.v.clone();
-            for (i, v) in r.v.iter_mut().enumerate() {
-                let k = [i % w, i / w][usize::from(step != 1)];
-                let last = [w, h][usize::from(step != 1)] - 1;
-                let (a, b) = (i - k.min(1) * step, i + (last - k).min(1) * step);
-                *v = -(from[a].abs() + from[i].abs() * 2. + from[b].abs()) / 4.;
-            }
-        }
-        for v in &mut r.v {
-            *v = v.abs();
-        }
-        r.from = [0, 1].map(|k| r.from[k] + middle[k]);
-        r
     }
+    // a little farther out, so that nobody gets into it from the side, and then smooth
+    for v in &mut r.v {
+        *v = -*v;
+    }
+    r = r.lowest(1);
+    let [w, h] = r.n;
+    for step in [1, w, 1, w] {
+        let from = r.v.clone();
+        for (i, v) in r.v.iter_mut().enumerate() {
+            let k = [i % w, i / w][usize::from(step != 1)];
+            let last = [w, h][usize::from(step != 1)] - 1;
+            let (a, b) = (i - k.min(1) * step, i + (last - k).min(1) * step);
+            *v = -(from[a].abs() + from[i].abs() * 2. + from[b].abs()) / 4.;
+        }
+    }
+    for v in &mut r.v {
+        *v = v.abs();
+    }
+    r
 }
 
 impl Raster {

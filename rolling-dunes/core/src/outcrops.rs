@@ -1,11 +1,12 @@
 //! Draws the rocks (`rocks.rs`), and what they do to the light. From near by they are whole blocks, whose triangles are cut
 //! up finely enough that their edges can be ragged; the farther away, the fewer and larger the blocks.
 
+use crate::drifts::{self, Drifts};
 use crate::gpu::*;
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
 use crate::places::Which;
-use crate::rocks::{self, Body, Breaking, Corner, Outcrop, Part};
+use crate::rocks::{self, Ball, Body, Breaking, Outcrop, Part, Raster, Triangle};
 use std::collections::HashMap;
 use std::ops::Range;
 use wgpu::*;
@@ -17,22 +18,28 @@ const FORMS: [(f32, f32); 4] = [(300., 0.), (800., 1.7), (1700., 3.4), (REACH, 6
 /// So many have shadows of their own, of so many points each way.
 const DARK: usize = 3;
 const POINTS: u32 = 2048;
-/// Points along the side of the picture of the sky that they leave.
-const FREE: usize = 128;
-/// Triangles can be cut into so many along each side.
+/// Triangles can be cut into so many along each side, at most 16.
 const CUTS: [usize; 7] = [1, 2, 3, 4, 6, 8, 12];
-/// A side of a triangle takes about so many pixels.
-const PIXELS: f32 = 26.;
+/// Then a side takes about so many pixels.
+const PIXELS: f32 = 18.;
+/// What is in the picture is found out anew when the eye has moved by such a share of the way to the nearest rock, or turned by
+/// such an angle.
+const MOVED: f32 = 0.02;
+const TURNED: f32 = 0.025;
 /// How much of a rock is broken in one frame, in pieces of about 0.2 ms.
 const PIECES: usize = 10;
 
 struct Form {
     kind: usize,
-    corners: Buffer,
+    group: BindGroup,
+    triangles: Vec<Triangle>,
+    balls: Vec<Ball>,
     parts: Vec<Part>,
     middle: V3,
     half: V3,
-    body: Body,
+    /// For the camera (`Body::lift`).
+    lift: Raster,
+    drifts: Drifts,
 }
 
 /// One rock. The land goes round, and where it begins anew the rocks are others.
@@ -55,12 +62,11 @@ struct Beside {
     many: [f32; 4],
 }
 
-/// Some triangles of a rock, cut up like this.
+/// Some triangles of a rock, cut up like this. `list`: which of those in the picture, or in the shadow.
 struct Draw {
     rock: usize,
     cuts: usize,
-    far: f32,
-    triangles: Range<u32>,
+    list: Range<u32>,
 }
 
 /// A rock with a shadow of its own.
@@ -69,8 +75,9 @@ struct Slot {
     kind: usize,
     /// For which lamp its picture was drawn, if there is one.
     lamp: Option<V3>,
-    /// What there is to draw: how it is cut, and which triangles.
-    draws: Vec<(usize, Range<u32>)>,
+    /// What there is to draw, and which triangles that means.
+    draws: Vec<Draw>,
+    list: Buffer,
 }
 
 pub struct Outcrops {
@@ -79,14 +86,21 @@ pub struct Outcrops {
     rocks: Vec<Rock>,
     /// Which rock is being broken, and into which form.
     breaking: Option<(usize, usize, Breaking)>,
+    /// What is in the picture: which triangles, and how each of their sides is cut (`cut`). Then for which picture that is,
+    /// and how it is drawn.
+    chosen: Vec<u32>,
+    picture: Buffer,
+    seen: Option<(V3, f32, [V3; 4], f32)>,
     draws: Vec<Draw>,
     /// All ways to cut a triangle: the points, their order, and which of both belong to each.
     points: Buffer,
     order: Buffer,
     cuts: Vec<(Range<u32>, i32)>,
+    /// Of what all rocks do to the light, and of the triangles of one.
     pub layout: BindGroupLayout,
+    pub own: BindGroupLayout,
     dark: [TextureView; DARK],
-    free: Texture,
+    sand: Texture,
     beside: Buffer,
     group: BindGroup,
     lamps: [(Buffer, BindGroup); DARK],
@@ -97,43 +111,57 @@ pub struct Outcrops {
     known: Beside,
 }
 
-/// How the corners of a triangle are laid out: which part of the way each point is to the second and to the third corner; then
-/// one after the other from the same buffer what `Corner` holds, three of them for each triangle.
-pub const LAYOUT: [VertexBufferLayout; 2] = {
-    const SIZE: u64 = std::mem::size_of::<Corner>() as u64;
-    const A: [VertexAttribute; 1] = vertex_attr_array![0 => Float32x2];
-    const fn at(shader_location: u32, corner: u64, offset: u64, format: VertexFormat) -> VertexAttribute {
-        VertexAttribute { shader_location, offset: corner * SIZE + offset, format }
+/// For each point of a cut triangle: which part of the way it is to the second and to the third corner. Then for each triangle
+/// one number (`cut`).
+pub const LAYOUT: [VertexBufferLayout; 2] = [
+    VertexBufferLayout {
+        array_stride: 8,
+        step_mode: VertexStepMode::Vertex,
+        attributes: &vertex_attr_array![0 => Float32x2],
+    },
+    VertexBufferLayout {
+        array_stride: 4,
+        step_mode: VertexStepMode::Instance,
+        attributes: &vertex_attr_array![1 => Uint32],
+    },
+];
+
+/// Into how many pieces each side of a triangle goes: `wants` tells for the way from one corner to another. All that hangs on
+/// that side alone, so its neighbor cuts it at the same points, and no gap opens. Returns what `CUTS` the triangle needs, and
+/// what the graphics card has to know: its number, and the three sides.
+fn cut(number: u32, t: &Triangle, wants: impl Fn(V3, V3) -> f32) -> (usize, u32) {
+    let [a, b, c] = t.points.map(|p| p.at);
+    let sides = [(a, b), (b, c), (c, a)].map(|(p, q)| {
+        let wants = wants(p, q);
+        CUTS.iter().position(|n| *n as f32 >= wants).unwrap_or(CUTS.len() - 1)
+    });
+    let most = sides[0].max(sides[1]).max(sides[2]);
+    (most, number << 12 | (0..).zip(sides).map(|(k, s)| (CUTS[s] as u32 - 1) << (4 * k)).sum::<u32>())
+}
+
+/// Puts lists for each way to cut one after the other.
+fn join(rock: usize, lists: &mut [Vec<u32>; CUTS.len()], all: &mut Vec<u32>, draws: &mut Vec<Draw>) {
+    for (cuts, some) in lists.iter_mut().enumerate().rev().filter(|l| !l.1.is_empty()) {
+        let first = all.len() as u32;
+        all.append(some);
+        draws.push(Draw { rock, cuts, list: first..all.len() as u32 });
     }
-    use VertexFormat::{Float32x3, Snorm8x4, Uint32};
-    const B: [VertexAttribute; 9] = [
-        at(1, 0, 0, Float32x3),
-        at(2, 0, 12, Snorm8x4),
-        at(3, 1, 0, Float32x3),
-        at(4, 1, 12, Snorm8x4),
-        at(5, 2, 0, Float32x3),
-        at(6, 2, 12, Snorm8x4),
-        at(7, 0, 16, Snorm8x4),
-        at(8, 0, 20, Snorm8x4),
-        at(9, 0, 24, Uint32),
-    ];
-    [
-        VertexBufferLayout { array_stride: 8, step_mode: VertexStepMode::Vertex, attributes: &A },
-        VertexBufferLayout { array_stride: 3 * SIZE, step_mode: VertexStepMode::Instance, attributes: &B },
-    ]
-};
+}
 
 impl Form {
-    fn new(gpu: &Gpu, kind: usize, body: &Body) -> Self {
+    fn new(gpu: &Gpu, own: &BindGroupLayout, kind: usize, body: &Body) -> Self {
         let half = [0, 1, 2].map(|k| (body.to[k] - body.from[k]) / 2.);
+        let triangles = gpu.filled("rock", BufferUsages::STORAGE, &body.triangles);
         Self {
             kind,
-            corners: gpu.filled("rock", BufferUsages::VERTEX, &body.corners),
+            group: gpu.bind("rock", own, &[triangles.as_entire_binding()]),
+            triangles: body.triangles.clone(),
+            balls: body.balls.clone(),
             parts: body.parts.clone(),
             middle: [0, 1, 2].map(|k| body.from[k] + half[k]),
             half,
-            // the corners are needed only over there
-            body: Body { corners: vec![], parts: vec![], from: body.from, to: body.to, tops: body.tops.clone() },
+            lift: body.lift.clone(),
+            drifts: body.drifts.clone(),
         }
     }
 }
@@ -175,10 +203,11 @@ impl Outcrops {
     pub fn new(gpu: &Gpu, module: &ShaderModule) -> Self {
         let layout = gpu.layout(
             "beside rocks",
-            ShaderStages::FRAGMENT,
+            ShaderStages::VERTEX_FRAGMENT,
             &[Kind::Uniform, Kind::Depths, Kind::Compare, Kind::Layers],
         );
-        let own = gpu.layout("lamp", ShaderStages::VERTEX, &[Kind::Uniform]);
+        let lamp = gpu.layout("lamp", ShaderStages::VERTEX, &[Kind::Uniform]);
+        let own = gpu.layout("rock", ShaderStages::VERTEX, &[Kind::Input]);
         let (mut points, mut order, mut cuts) = (vec![], vec![], vec![]);
         for n in CUTS {
             let (base, first) = (points.len() as i32, order.len() as u32);
@@ -203,8 +232,8 @@ impl Outcrops {
         let dark =
             gpu.texture("shade of rocks", [POINTS, POINTS, DARK as u32], TextureFormat::Depth16Unorm, usage, 1, 1);
         let usage = TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING;
-        let n = FREE as u32;
-        let free = gpu.texture("sky beside rocks", [n, n, DARK as u32], TextureFormat::R8Unorm, usage, 1, 1);
+        let n = drifts::SIDE as u32;
+        let sand = gpu.texture("sand beside rocks", [n, n, DARK as u32], TextureFormat::Rgba16Float, usage, 1, 1);
         let beside = gpu.buffer("beside rocks", BufferUsages::UNIFORM, std::mem::size_of::<Beside>());
         let compare = gpu.device.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
@@ -219,7 +248,7 @@ impl Outcrops {
                 beside.as_entire_binding(),
                 seen(&layers(&dark)),
                 BindingResource::Sampler(&compare),
-                seen(&layers(&free)),
+                seen(&layers(&sand)),
             ],
         );
         let one = |base_array_layer| {
@@ -232,12 +261,12 @@ impl Outcrops {
         };
         let lamps = [(); DARK].map(|()| {
             let buffer = gpu.buffer("lamp", BufferUsages::UNIFORM, 64);
-            let group = gpu.bind("lamp", &own, &[buffer.as_entire_binding()]);
+            let group = gpu.bind("lamp", &lamp, &[buffer.as_entire_binding()]);
             (buffer, group)
         });
         let pipeline = gpu.device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("shade of rocks"),
-            layout: Some(&gpu.pipeline_layout("shade of rocks", &[&own])),
+            layout: Some(&gpu.pipeline_layout("shade of rocks", &[&lamp, &own])),
             vertex: VertexState {
                 module,
                 entry_point: Some("vs_dark"),
@@ -262,13 +291,17 @@ impl Outcrops {
             middle: [0.; 2],
             rocks: vec![],
             breaking: None,
+            chosen: vec![],
+            picture: gpu.buffer("rocks in the picture", BufferUsages::VERTEX, 1 << 16),
+            seen: None,
             draws: vec![],
             points: gpu.filled("cuts", BufferUsages::VERTEX, &points),
             order: gpu.filled("cuts", BufferUsages::INDEX, &order),
             cuts,
             layout,
+            own,
             dark: [0, 1, 2].map(one),
-            free,
+            sand,
             beside,
             group,
             lamps,
@@ -287,13 +320,14 @@ impl Outcrops {
     pub fn enter(&mut self, gpu: &Gpu, which: Which, middle: [f32; 2], land: &mut Land) {
         let list = rocks::of(which);
         if std::ptr::eq(list, self.list) && middle == self.middle {
-            land.rocks = self.tops(land);
+            land.rocks = self.tops();
             return;
         }
         (self.list, self.middle) = (list, middle);
         self.rocks.clear();
         self.slots.clear();
         self.breaking = None;
+        self.seen = None;
         let side = land.levels[0].side();
         let round = (REACH / side).ceil() as i32;
         for (number, o) in list.iter().enumerate() {
@@ -313,7 +347,7 @@ impl Outcrops {
             }
         }
         self.break_all(gpu, land);
-        land.rocks = self.tops(land);
+        land.rocks = self.tops();
     }
 
     /// Into which form a rock should be broken now, if it is not fine enough. Who has been closer sees no harm in having it
@@ -352,9 +386,10 @@ impl Outcrops {
             let from = *first[job].get_or_insert(at);
             let body = &made[job];
             if at == from {
-                self.rocks[i].form = Some(Form::new(gpu, kind, body));
+                self.rocks[i].form = Some(Form::new(gpu, &self.own, kind, body));
             } else {
-                self.rocks[i].form = Some(Form::new(gpu, kind, &body.moved([0, 1].map(|k| at[k] - from[k]))));
+                self.rocks[i].form =
+                    Some(Form::new(gpu, &self.own, kind, &body.moved([0, 1].map(|k| at[k] - from[k]))));
             }
         }
     }
@@ -375,7 +410,7 @@ impl Outcrops {
         };
         match breaking.go_on(PIECES) {
             Some(body) => {
-                self.rocks[rock].form = Some(Form::new(gpu, kind, &body));
+                self.rocks[rock].form = Some(Form::new(gpu, &self.own, kind, &body));
                 true
             }
             None => {
@@ -385,51 +420,95 @@ impl Outcrops {
         }
     }
 
+    /// Finds out which triangles are in the picture, and how finely each has to be cut there. That is done here one by one,
+    /// as it spares the graphics card seven of eight: those that look away, those beside the picture, and all the cuts that
+    /// a triangle far away got because of a near one. Returns how far away the nearest is.
+    fn look(&mut self, gpu: &Gpu, near: &[usize], eye: V3, planes: &[V3; 4], pixel: f32) -> f32 {
+        let mut nearest = REACH;
+        self.draws.clear();
+        self.chosen.clear();
+        let mut lists: [Vec<u32>; CUTS.len()] = Default::default();
+        let mut parts: Vec<(f32, &Part)> = vec![];
+        let less = |a: V3, b: V3| [0, 1, 2].map(|k| a[k] - b[k]);
+        for i in near {
+            let Some(form) = &self.rocks[*i].form else { continue };
+            // whether a box, or more than that, reaches into the picture, or will as soon as the eye has moved a little
+            let seen = |middle: V3, half: V3, more: f32| {
+                let to = less(middle, eye);
+                let more = more + (MOVED + TURNED) * dot(to, to).sqrt();
+                planes.iter().all(|n| (0..3).map(|k| n[k] * to[k] + n[k].abs() * half[k]).sum::<f32>() > -more)
+            };
+            if !seen(form.middle, form.half, 1.) {
+                continue;
+            }
+            parts.clear();
+            for p in &form.parts {
+                let out = [0, 1, 2].map(|k| ((p.middle[k] - eye[k]).abs() - p.half[k]).max(0.));
+                let far = dot(out, out).sqrt().max(0.3);
+                // stones smaller than a pixel only flicker
+                if p.largest * 1.1 > 0.6 * far * pixel && seen(p.middle, p.half, 0.1 * p.largest) {
+                    parts.push((far, p));
+                }
+            }
+            // what stands in front hides the rest, if it comes first
+            parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            nearest = parts.first().map_or(nearest, |p| p.0.min(nearest));
+            for (_, p) in &parts {
+                for number in p.first..p.first + p.count {
+                    let ball = &form.balls[number as usize];
+                    let to = less(ball.middle, eye);
+                    let far = dot(to, to).sqrt();
+                    // those that look away, said with some room to spare, as chips turn a face a little
+                    if dot(to, ball.face) > 0.35 * far + ball.radius * 0.65 {
+                        continue;
+                    }
+                    if planes.iter().any(|n| dot(to, *n) < -ball.radius - ball.chips - (MOVED + TURNED) * far) {
+                        continue;
+                    }
+                    if 2. * ball.radius <= (far - ball.radius) * pixel * PIXELS {
+                        lists[0].push(number << 12);
+                        continue;
+                    }
+                    let (cuts, what) = cut(number, &form.triangles[number as usize], |p, q| {
+                        // the point of that side which is nearest
+                        let (p, way) = (less(p, eye), less(q, p));
+                        let long = dot(way, way);
+                        let k = (-dot(p, way) / long.max(1e-9)).clamp(0., 1.);
+                        let at = [0, 1, 2].map(|i| p[i] + way[i] * k);
+                        (long / dot(at, at).max(0.09)).sqrt() / (pixel * PIXELS)
+                    });
+                    lists[cuts].push(what);
+                }
+            }
+            join(*i, &mut lists, &mut self.chosen, &mut self.draws);
+        }
+        let size = std::mem::size_of_val(&self.chosen[..]);
+        if size as u64 > self.picture.size() {
+            self.picture = gpu.buffer("rocks in the picture", BufferUsages::VERTEX, size.next_power_of_two());
+        }
+        gpu.queue.write_buffer(&self.picture, 0, bytemuck::cast_slice(&self.chosen));
+        nearest
+    }
+
     /// Breaks the rocks that come near, and finds out which triangles to draw. `pixel`: how much of the view one takes, in
     /// radians.
     pub fn choose(&mut self, gpu: &Gpu, land: &mut Land, eye: V3, planes: &[V3; 4], pixel: f32, lamp: V3) {
         if self.go_on(gpu, land, eye) {
-            land.rocks = self.tops(land);
+            land.rocks = self.tops();
+            self.seen = None;
         }
-        // ───── what is in the picture ─────
-        self.draws.clear();
         let mut near: Vec<usize> = (0..self.rocks.len()).collect();
         near.sort_by(|a, b| self.rocks[*a].far(eye).total_cmp(&self.rocks[*b].far(eye)));
-        for i in &near {
-            let Some(form) = &self.rocks[*i].form else { continue };
-            let to = [0, 1, 2].map(|k| form.middle[k] - eye[k]);
-            let seen = |n: &V3| (0..3).map(|k| n[k] * to[k] + n[k].abs() * (form.half[k] + 1.)).sum::<f32>() > 0.;
-            if !planes.iter().all(seen) {
-                continue;
-            }
-            let start = self.draws.len();
-            for p in &form.parts {
-                let to = [0, 1, 2].map(|k| p.middle[k] - eye[k]);
-                // chips can stand out a little
-                let more = 0.1 * p.largest;
-                let seen = |n: &V3| (0..3).map(|k| n[k] * to[k] + n[k].abs() * (p.half[k] + more)).sum::<f32>() > 0.;
-                if !planes.iter().all(seen) {
-                    continue;
-                }
-                let out = [0, 1, 2].map(|k| (to[k].abs() - p.half[k]).max(0.));
-                let far = dot(out, out).sqrt().max(0.3);
-                // stones smaller than a pixel only flicker
-                if p.largest * 1.1 < 0.6 * far * pixel {
-                    continue;
-                }
-                let wants = p.side / (far * pixel * PIXELS);
-                let cuts = CUTS.iter().position(|n| *n as f32 >= wants).unwrap_or(CUTS.len() - 1);
-                match self.draws.last_mut() {
-                    // a few that nobody sees cost less than another call
-                    Some(d) if d.rock == *i && d.cuts == cuts && p.first < d.triangles.end + 60 => {
-                        d.triangles.end = p.first + p.count;
-                        d.far = d.far.min(far);
-                    }
-                    _ => self.draws.push(Draw { rock: *i, cuts, far, triangles: p.first..p.first + p.count }),
-                }
-            }
-            // what stands in front hides the rest, if it comes first
-            self.draws[start..].sort_by(|a, b| a.far.total_cmp(&b.far));
+        // as long as the eye hardly moves or turns that stays the same
+        let still = self.seen.is_some_and(|(from, by, before, size)| {
+            let off = |a: V3, b: V3| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt();
+            off(from, eye) < MOVED * by
+                && planes.iter().zip(before).all(|(a, b)| off(*a, b) < TURNED)
+                && (pixel / size - 1.).abs() < 0.02
+        });
+        if !still {
+            let by = self.look(gpu, &near, eye, planes, pixel);
+            self.seen = Some((eye, by, *planes, pixel));
         }
 
         // ───── whose shadows ─────
@@ -445,20 +524,30 @@ impl Outcrops {
                 continue;
             }
             let Some(form) = &self.rocks[rock].form else { continue };
-            let middle = self.middle;
-            let open = form.body.open(FREE, |x, y| land.height(x + middle[0], y + middle[1]));
-            gpu.fill(&self.free, k as u32, &[&open]);
+            let d = &form.drifts;
+            gpu.patch(&self.sand, k as u32, d.n as u32, bytemuck::cast_slice(&d.map));
+            let side = drifts::SIDE as f32;
+            self.known.wide[k] = [d.more.from[0], d.more.from[1], 1. / (d.cell * side), (d.n as f32 - 0.5) / side];
             // one point of the picture, in meters
             let point = 2. * form.half.into_iter().fold(0., f32::max) / POINTS as f32;
-            let mut draws: Vec<(usize, Range<u32>)> = vec![];
+            let mut lists: [Vec<u32>; CUTS.len()] = Default::default();
             for p in form.parts.iter().filter(|p| p.largest > 2. * point) {
-                let cuts = usize::from(kind == 0 && p.side > 1.5);
-                match draws.last_mut() {
-                    Some(d) if d.0 == cuts && d.1.end == p.first => d.1.end = p.first + p.count,
-                    _ => draws.push((cuts, p.first..p.first + p.count)),
+                for number in p.first..p.first + p.count {
+                    let (cuts, what) = cut(number, &form.triangles[number as usize], |p, q| {
+                        let long = (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f32>();
+                        if kind == 0 && long > 1.5 * 1.5 {
+                            2.
+                        } else {
+                            1.
+                        }
+                    });
+                    lists[cuts].push(what);
                 }
             }
-            let slot = Slot { rock, kind, lamp: None, draws };
+            let (mut list, mut draws) = (vec![], vec![]);
+            join(rock, &mut lists, &mut list, &mut draws);
+            let list = gpu.filled("rock in its shadow", BufferUsages::VERTEX, &list);
+            let slot = Slot { rock, kind, lamp: None, draws, list };
             if k < self.slots.len() {
                 self.slots[k] = slot;
             } else {
@@ -468,14 +557,14 @@ impl Outcrops {
     }
 
     /// For the camera: how high above the sand the rocks close by reach.
-    fn tops(&self, land: &Land) -> Vec<rocks::Raster> {
+    fn tops(&self) -> Vec<Raster> {
         let near = self.rocks.iter().filter_map(|r| r.form.as_ref()).filter(|f| f.kind < 2);
-        near.map(|f| f.body.lift(self.middle, |x, y| land.height(x, y))).collect()
+        near.map(|f| f.lift.moved(self.middle)).collect()
     }
 
     /// How many triangles are in the picture, and in how many steps they are drawn.
     pub fn count(&self) -> [usize; 2] {
-        [self.draws.iter().map(|d| d.triangles.len() * CUTS[d.cuts].pow(2)).sum(), self.draws.len()]
+        [self.draws.iter().map(|d| d.list.len() * CUTS[d.cuts].pow(2)).sum(), self.draws.len()]
     }
 
     /// Looks at them from the lamp: at once where a shadow would be missing or clearly wrong, and else at one of them a
@@ -504,8 +593,6 @@ impl Outcrops {
             let half = reach(right).max(reach(up)).max(reach(to)) + 1.;
             let lamp = [four(form.middle, 1. / half), four(right, 0.), four(up, 0.), four(to, 0.)];
             self.known.boxes[k] = lamp;
-            let t = &form.body.tops;
-            self.known.wide[k] = [t.from[0], t.from[1], 1. / (t.n[0] as f32 * t.cell), 0.];
             gpu.queue.write_buffer(&self.lamps[k].0, 0, bytemuck::cast_slice(&lamp));
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shade of rocks"),
@@ -518,12 +605,7 @@ impl Outcrops {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.lamps[k].1, &[]);
-            self.ready(&mut pass);
-            pass.set_vertex_buffer(1, form.corners.slice(..));
-            for (cuts, triangles) in &slot.draws {
-                let (order, base) = &self.cuts[*cuts];
-                pass.draw_indexed(order.clone(), *base, triangles.clone());
-            }
+            self.run(&mut pass, &slot.draws, &slot.list);
             drop(pass);
             self.slots[k].lamp = Some(self.lamp);
         }
@@ -531,23 +613,20 @@ impl Outcrops {
         gpu.queue.write_buffer(&self.beside, 0, bytemuck::bytes_of(&self.known));
     }
 
-    fn ready(&self, pass: &mut RenderPass) {
+    fn run(&self, pass: &mut RenderPass, draws: &[Draw], list: &Buffer) {
         pass.set_vertex_buffer(0, self.points.slice(..));
+        pass.set_vertex_buffer(1, list.slice(..));
         pass.set_index_buffer(self.order.slice(..), IndexFormat::Uint16);
+        for d in draws {
+            let Some(form) = &self.rocks[d.rock].form else { continue };
+            pass.set_bind_group(1, &form.group, &[]);
+            let (order, base) = &self.cuts[d.cuts];
+            pass.draw_indexed(order.clone(), *base, d.list.clone());
+        }
     }
 
     pub fn draw(&self, pass: &mut RenderPass) {
-        self.ready(pass);
-        let mut last = usize::MAX;
-        for d in &self.draws {
-            let Some(form) = &self.rocks[d.rock].form else { continue };
-            if last != d.rock {
-                pass.set_vertex_buffer(1, form.corners.slice(..));
-                last = d.rock;
-            }
-            let (order, base) = &self.cuts[d.cuts];
-            pass.draw_indexed(order.clone(), *base, d.triangles.clone());
-        }
+        self.run(pass, &self.draws, &self.picture);
     }
 }
 
@@ -576,8 +655,8 @@ mod tests {
                             break b;
                         }
                     };
-                    most = most.max(b.corners.len() / 3);
-                    all += b.corners.len() / 3;
+                    most = most.max(b.triangles.len());
+                    all += b.triangles.len();
                     parts += b.parts.len();
                 }
                 let each = t.elapsed().as_secs_f32() * 1000. / list.len() as f32;

@@ -42,13 +42,16 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
   at -= vec2f(g & vec2u(1u))*cell*sat((far/last - 0.85)/0.15);
   let p = square.xy + (at - corner);
   let wide = far*f.ripples.w; // the largest cell at this distance
-  var z = height(p) - f.eye.z;
-  var slope = lean(p, wide);
+  let piled = drift(p);
+  var z = height(p) + piled.x - f.eye.z;
+  var slope = lean(p, wide) + piled.yz;
   // close by the ripples are real
   let fine = 1. - smoothstep(0.10, 0.20, length(vec3f(at, z))*f.ripples.w/f.ripples.x);
   if fine > 0. {
     let dx = vec2f(wide, 0.);
-    let s = spot(p, dx, dx.yx);
+    var s = spot(p, dx, dx.yx);
+    s.slope += piled.yz;
+    s.still.x = max(s.still.x, 0.5*piled.x);
     let r = fine*ripple_size(s, p)*ripples(p, dx, dx.yx);
     z += 0.02*f.ripples.x*r.z;
     slope += r.x*f.wind.xy + r.y*vec2f(-f.wind.y, f.wind.x);
@@ -311,7 +314,11 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let dy = px*(u_ - d*dot(up, u_)/onto).xy;
   let wide = max(sqrt(length(dx)*length(dy)), px);
   let lamp = f.lamp.xyz;
-  let s = spot(p, dx, dy);
+  var s = spot(p, dx, dy);
+  // beside rock it lies higher, and out of the wind
+  let piled = drift(p);
+  s.slope += piled.yz;
+  s.still.x = max(s.still.x, 0.5*piled.x);
   let soft = select(0., blurred(1./far), f.size.w > 0.);
 
   // what lies here
@@ -360,9 +367,9 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   color *= 1. + mark.z;
   // the light
   let n = normalize(vec3f(-slope, 1.));
-  let by_rock = beside(at, px);
-  let open = s.open*by_rock.y;
-  let sun = lit(s.shade, 0., s.cell)*new_.sun*by_rock.x;
+  let open = s.open*piled.w;
+  var sun = lit(s.shade, max(piled.x, 0.), s.cell)*new_.sun;
+  if sun > 0. { sun *= beside_rock(at, px); }
   var ripple_shade = 1.;
   let near_ = (1. - smoothstep(0.10, 0.25, wide/f.ripples.x))*min(size, 1.); // no shadow takes more than all
   if near_ > 0.02 && sun > 0. && lamp.z > 0. {
@@ -430,7 +437,7 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let sheet = f.sand.rgb/PI*(l.sun.rgb*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
   // what we see of the sand around is lit where it faces the lamp
   // but rock gives little back
-  let bounce = sheet*((1. - s.open)*0.9*by_rock.y + 0.25*(1. - by_rock.y) + 0.35*(1. - n.z));
+  let bounce = sheet*((1. - s.open)*0.9*piled.w + 0.25*(1. - piled.w) + 0.35*(1. - n.z));
   c += color*(dome*open + bounce);
   if whole < 1. {
     let g = pile(v.way.xy, d, n, px, 1.);

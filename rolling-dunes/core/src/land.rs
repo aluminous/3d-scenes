@@ -1,6 +1,7 @@
 //! The ground: up to four squares of heights, each finer and smaller, one inside the other. They were grown one from the
 //! other (`grow`), so they agree along their edges. Meters everywhere; z is up.
 
+use crate::drifts;
 use crate::pack::unpack;
 use crate::rocks::Raster;
 use std::sync::Arc;
@@ -177,6 +178,30 @@ impl Land {
     /// The height of what one stands on: rock, too.
     pub fn floor(&self, x: f32, y: f32) -> f32 {
         self.height(x, y) + self.rocks.iter().map(|r| r.smooth([x, y])).fold(0., f32::max)
+    }
+
+    /// Between which heights sand that has piled up beside rock may lie, against that without it, in a square and a little round
+    /// it. `at`: its corner.
+    pub fn piled(&self, at: [f32; 2], size: f32) -> [f32; 2] {
+        let mut most = 0f32;
+        for r in &self.rocks {
+            let to = [0, 1].map(|k| r.from[k] + r.n[k] as f32 * r.cell);
+            if (0..2).any(|k| at[k] > to[k] || at[k] + size < r.from[k]) {
+                continue;
+            }
+            if size > 8. {
+                return [-drifts::DUG, drifts::MOST];
+            }
+            for k in 0..9 {
+                most = most.max(r.smooth([at[0] + (k % 3) as f32 * size / 2., at[1] + (k / 3) as f32 * size / 2.]));
+            }
+        }
+        // it is no steeper than sand can lie
+        if most > 0. {
+            [-drifts::DUG, (most + size * 0.3).min(drifts::MOST)]
+        } else {
+            [0.; 2]
+        }
     }
 
     /// Goes over the land away from the sun, or with the wind, and finds what stands in the way of a line that sinks by
