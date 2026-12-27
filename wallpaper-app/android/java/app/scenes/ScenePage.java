@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowMetrics;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -32,8 +33,8 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private SharedPreferences chosen, general; // for this scene, and for the app
     private Stage stage;
     private SurfaceView view;
-    private View hour;
-    private TextView speed;
+    private View hour, rays, gsr2; // the last two: switches for what the scene can do besides, if it can
+    private TextView speed, aboutRays;
     private boolean measuring;
 
     @Override protected void onCreate(Bundle b) {
@@ -70,11 +71,22 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         stage = new Stage(this, scene);
         lastCrash();
     }
-    @Override protected void onStart() { super.onStart(); measuring = false; stage.show(true); watch(true); view.postDelayed(check, 4000); }
+    @Override protected void onStart() {
+        super.onStart();
+        measuring = false;
+        chosen.registerOnSharedPreferenceChangeListener(fallen);
+        fell("");
+        stage.show(true);
+        watch(true);
+        view.postDelayed(check, 4000);
+        if (rays != null) view.post(able);
+    }
     @Override protected void onStop() {
         view.removeCallbacks(check);
+        view.removeCallbacks(able);
         watch(false);
         stage.show(false);
+        chosen.unregisterOnSharedPreferenceChangeListener(fallen); // what happens out of sight is told in onStart
         if (measuring) stage.trim(); // the benchmark gets the memory
         super.onStop();
     }
@@ -107,6 +119,16 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         if (scene.moves()) list.addView(Ui.choice(this, "Move with the phone", new String[] { "On", "Off" }, chosen.getBoolean("motion", true) ? 0 : 1, i -> chosen.edit().putBoolean("motion", i == 0).apply()));
         list.addView(Ui.choice(this, "Detail", new String[] { "Low", "Medium", "High" }, chosen.getInt("quality", 1), i -> chosen.edit().putInt("quality", i).apply()));
         list.addView(Ui.choice(this, "Frames a second", new String[] { "30", "60" }, chosen.getInt("fps", 30) == 60 ? 1 : 0, i -> chosen.edit().putInt("fps", i == 1 ? 60 : 30).apply()));
+        if ((scene.can & Scene.RAYS) != 0) {
+            list.addView(rays = extra(Scene.RAYS, "rays"));
+            list.addView(aboutRays = note("True reflections, soft shadows and light from all sides. Much more work for the phone."));
+        }
+        if ((scene.can & Scene.GSR2) != 0) {
+            list.addView(gsr2 = extra(Scene.GSR2, "gsr2"));
+            TextView about = note("Draws fewer pixels and fills in the others: less work for the phone, and a little softer. Snapdragon Game Super Resolution 2, by Qualcomm. Tap here for its license.");
+            about.setOnClickListener(v -> message("The license of GSR 2", Scene.asset(this, "gsr2-license.txt")));
+            list.addView(about);
+        }
 
         list.addView(Ui.choice(this, "Show the speed, for every scene", new String[] { "Off", "On" }, general.getBoolean("speed", false) ? 1 : 0, i -> { general.edit().putBoolean("speed", i == 1).apply(); watch(true); }));
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, Ui.dp(this, 48));
@@ -114,6 +136,38 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         list.addView(Ui.quiet(this, "Benchmark", v -> { measuring = true; startActivity(new Intent(this, BenchPage.class).putExtra("scene", scene.id)); }), at);
         return new Drawer(this, Ui.text(this, scene.name, 22, Color.WHITE), list, Ui.button(this, "Set as wallpaper", v -> use()), this::free);
     }
+
+    private View extra(int which, String key) { return Ui.choice(this, Scene.names(which), new String[] { "Off", "On" }, chosen.getBoolean(key, false) ? 1 : 0, i -> chosen.edit().putBoolean(key, i == 1).apply()); }
+    /** Puts a switch up once more, as it is set now. */
+    private View again(View old, int which, String key) {
+        ViewGroup list = (ViewGroup) old.getParent();
+        View now = extra(which, key);
+        int at = list.indexOfChild(old);
+        list.removeViewAt(at);
+        list.addView(now, at);
+        return now;
+    }
+    /** A few words under a control. */
+    private TextView note(String s) {
+        TextView t = Ui.text(this, s, 13, Ui.SOFT);
+        t.setPadding(0, Ui.dp(this, 6), 0, 0);
+        return t;
+    }
+    /** Whether rays can be traced turns out once the scene has its graphics device. */
+    private final Runnable able = new Runnable() {
+        @Override public void run() {
+            int can = stage.extras();
+            if (can < 0) view.postDelayed(this, 500);
+            else if ((can & Scene.RAYS) == 0) {
+                if (chosen.getBoolean("rays", false)) { // a quick finger, or the driver has changed its mind
+                    chosen.edit().putBoolean("rays", false).apply();
+                    rays = again(rays, Scene.RAYS, "rays");
+                }
+                Ui.off(rays);
+                aboutRays.setText("This phone's graphics chip can't trace rays, or its driver doesn't say so.");
+            }
+        }
+    };
 
     /** Measures while the page is on show and the overlay is wanted. */
     private void watch(boolean shown) {
@@ -127,7 +181,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private final Runnable tell = new Runnable() {
         @Override public void run() {
             float[] s = stage.speed();
-            if (s != null && s[4] > 0) speed.setText(String.format(Locale.ROOT, "%.0f frames a second\nlongest gap %.0f ms\ngraphics %s\nprocessor %.1f ms\n%.0f x %.0f", s[0], s[1], s[3] > 0 ? String.format(Locale.ROOT, "%.1f ms", s[3]) : "not known", s[2], s[4], s[5]));
+            if (s != null && s[4] > 0) speed.setText(String.format(Locale.ROOT, "%.0f frames a second\nlongest gap %.0f ms\ngraphics %s\nprocessor %.1f ms\npicture %.0f x %.0f", s[0], s[1], s[3] > 0 ? String.format(Locale.ROOT, "%.1f ms", s[3]) : "not known", s[2], s[4], s[5]));
             speed.postDelayed(this, 1000);
         }
     };
@@ -174,16 +228,33 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         return s.length() == 0 ? "" : "\n\nFrom the graphics driver:" + s;
     }
     private static final Pattern DRIVER = Pattern.compile("^[WEF]/[^:]*(adreno|vulkan|vk|gsl|qgl|llvm|gpu|mali|libEGL|kgsl)", Pattern.CASE_INSENSITIVE);
-    /** A scene that stopped the app left the reason in a file. */
+    /** A scene that stopped the app may have left the reason in a file. */
     private void lastCrash() {
         File f = scene.crashFile(this);
-        if (!f.exists()) return;
-        try { message(scene.name + " stopped last time", new String(Files.readAllBytes(f.toPath()))); }
+        String why = "";
+        try { if (f.exists()) why = new String(Files.readAllBytes(f.toPath())); }
         catch (IOException e) { /* nothing to show */ }
         f.delete();
+        if (!fell(why) && !why.isEmpty()) message(scene.name + " stopped last time", why);
+    }
+    /** An extra may be taken back while the page is open, by this copy of the scene or by the wallpaper. */
+    private final SharedPreferences.OnSharedPreferenceChangeListener fallen = (p, key) -> { if ("fell".equals(key)) fell(""); };
+    /** Tells if an extra has been taken back, see Scene.takeBack, and shows its switch as it is now. */
+    private boolean fell(String crash) {
+        int which = chosen.getInt("fell", 0);
+        if (which == 0) return false;
+        String loss = chosen.getString("why", "");
+        chosen.edit().remove("fell").remove("why").apply();
+        if (which == Scene.RAYS) rays = again(rays, which, "rays"); else gsr2 = again(gsr2, which, "gsr2");
+        String title = Scene.names(which) + " is switched off again";
+        String text = (loss.isEmpty() ? "The app stopped shortly after " + scene.name + " had started with it." : "The graphics chip gave up on " + scene.name + " with it.")
+            + " Perhaps this phone's graphics driver can't do it well enough. You can switch it on once more.";
+        if (loss.isEmpty()) message(title, crash.isEmpty() ? text : text + "\n\n" + crash);
+        else new Thread(() -> { String all = text + "\n\n" + loss + driver(); runOnUiThread(() -> message(title, all)); }).start();
+        return true;
     }
     private void message(String title, String text) {
-        if (isFinishing()) return;
+        if (isFinishing() || isDestroyed()) return;
         new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null)
             .setNeutralButton("Copy", (d, w) -> Ui.copy(this, title, text)).show();
     }

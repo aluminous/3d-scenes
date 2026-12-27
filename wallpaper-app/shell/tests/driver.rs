@@ -5,7 +5,7 @@ use std::{ffi::CString, fs, path::Path};
 
 fn play(file: &Path, keep: &Path) -> Result<Found, String> {
     let mut b = Bench::open(file.to_str().unwrap(), Files { keep: CString::new(keep.to_str().unwrap()).unwrap(), ..Default::default() }, 90, 160, 1.0)?;
-    b.measure(&Case { quality: 0, hour: 12.0, settings: [0.0; MAX_SETTINGS] }, 0.1)
+    b.measure(&Case { quality: 0, hour: 12.0, settings: [0.0; MAX_SETTINGS], extras: 0 }, 0.1)
 }
 const NAME: &str = "fs"; // the shader that the pretend driver refuses
 // one test, as the pretend driver listens to a variable of the whole process

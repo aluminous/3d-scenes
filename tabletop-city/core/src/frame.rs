@@ -41,7 +41,9 @@ pub struct Frame {
     pub sea: f32,
     pub has_shore: u32,
     pub map: u32,
-    pub _pad: [u32; 3],
+    pub grain: f32,
+    pub fine: f32,
+    pub _pad: u32,
     pub boats: [[f32; 4]; 8],
 }
 

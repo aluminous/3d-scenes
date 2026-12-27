@@ -25,3 +25,16 @@ fn usual_bounce(n: vec3f, sky: f32) -> f32 {
     let across = saturate(0.5 - 0.5 * dot(normalize(n.xz + 1e-4), normalize(frame.light.xz + 1e-4)));
     return max(frame.light.y, 0.06) * 0.06 * mix(0.35, 1.0, sky) * (0.35 + across);
 }
+
+/// Light that the sunny parts of the street throw back to a surface at p that faces n, relative to that of the sun. `sky`: how
+/// much of the sky one sees from there.
+fn thrown_back(p: vec3f, n: vec3f, sky: f32) -> f32 {
+    let usual = usual_bounce(n, sky);
+    let known = saturate(min(p.z - frame.bounced.x, frame.bounced.y - p.z) / 24.0 - 0.25);
+    if known <= 0.0 {
+        return usual;
+    }
+    let found = textureSampleLevel(bounced, around, place_in_grid(p + n * 3.0), 0.0);
+    // the rest has gone to and fro many times, so it comes from everywhere
+    return mix(usual, max(dot(found.xyz, n) + found.w, 0.0) * 0.9 + usual * 0.55, known);
+}

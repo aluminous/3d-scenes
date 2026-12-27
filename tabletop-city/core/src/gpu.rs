@@ -30,6 +30,8 @@ pub enum Kind {
     Depth,
     DepthSamples,
     Sampler,
+    /// takes single pixels, also where a texture cannot be smoothed
+    Nearest,
     Compare,
     /// a buffer that shaders read
     List,
@@ -38,6 +40,8 @@ pub enum Kind {
     /// written by a compute shader
     Canvas(TextureFormat),
     CanvasVolume(TextureFormat),
+    /// what rays meet
+    Scene,
 }
 impl Kind {
     fn ty(self) -> BindingType {
@@ -65,9 +69,11 @@ impl Kind {
             Kind::Depth => texture(TextureSampleType::Depth, D2, false),
             Kind::DepthSamples => texture(TextureSampleType::Depth, D2, true),
             Kind::Sampler => BindingType::Sampler(SamplerBindingType::Filtering),
+            Kind::Nearest => BindingType::Sampler(SamplerBindingType::NonFiltering),
             Kind::Compare => BindingType::Sampler(SamplerBindingType::Comparison),
             Kind::Canvas(format) => canvas(format, D2Array),
             Kind::CanvasVolume(format) => canvas(format, D3),
+            Kind::Scene => BindingType::AccelerationStructure { vertex_return: false },
         }
     }
 }
@@ -102,9 +108,16 @@ pub enum Hides {
     Shadow,
     /// It is light: it is added to what is there, and hides nothing.
     Light,
+    /// It is there already, and something else is to be painted where it shows.
+    Again,
 }
 
 impl Gpu {
+    /// Whether its shaders can trace rays.
+    pub fn traces(&self) -> bool {
+        self.device.features().contains(Features::EXPERIMENTAL_RAY_QUERY)
+    }
+
     pub fn buffer(&self, label: &str, usage: BufferUsages, size: u64) -> Buffer {
         let usage = usage | BufferUsages::COPY_DST;
         let size = size.next_multiple_of(4).max(4);
@@ -156,12 +169,16 @@ impl Gpu {
     pub fn module(&self, label: &str, parts: &[&str]) -> ShaderModule {
         let mut source = parts.concat();
         // Graphics cards leave out hidden pixels by themselves; software drivers only do so when they are told.
-        if self.device.features().contains(Features::SHADER_EARLY_DEPTH_TEST) && !source.contains("discard") {
+        let early = !source.contains("discard") && !source.contains("frag_depth");
+        if early && self.device.features().contains(Features::SHADER_EARLY_DEPTH_TEST) {
             source = source.replace("@fragment", "@early_depth_test(force) @fragment");
         }
         let descriptor = ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(source.into()) };
-        // Safety: these are our own shaders. Their loops all end and their indices stay in range, so the guards are not needed.
-        unsafe { self.device.create_shader_module_trusted(descriptor, ShaderRuntimeChecks::unchecked()) }
+        // A graphics card may stop for good over a ray whose direction is not a number, so rays keep their guards.
+        let checks =
+            ShaderRuntimeChecks { ray_query_initialization_tracking: true, ..ShaderRuntimeChecks::unchecked() };
+        // Safety: these are our own shaders. Their loops all end and their indices stay in range, so no other guards are needed.
+        unsafe { self.device.create_shader_module_trusted(descriptor, checks) }
     }
     /// Bindings are numbered in order.
     pub fn layout(&self, label: &str, visibility: ShaderStages, kinds: &[Kind]) -> BindGroupLayout {
@@ -188,7 +205,6 @@ impl Gpu {
     }
 
     pub fn pipeline(&self, look: &Look) -> RenderPipeline {
-        let shadow = look.depth == Some(Hides::Shadow);
         let light = look.depth == Some(Hides::Light);
         let add = BlendComponent {
             src_factor: BlendFactor::One,
@@ -218,17 +234,18 @@ impl Gpu {
             },
             depth_stencil: look.depth.map(|hides| DepthStencilState {
                 format: DEPTH,
-                depth_write_enabled: Some(!matches!(hides, Hides::Never | Hides::Light)),
+                depth_write_enabled: Some(!matches!(hides, Hides::Never | Hides::Light | Hides::Again)),
                 depth_compare: Some(if hides == Hides::First {
                     CompareFunction::Less
                 } else {
                     CompareFunction::LessEqual
                 }),
                 stencil: Default::default(),
-                bias: if shadow {
-                    DepthBiasState { constant: 3, slope_scale: 1.5, clamp: 0.0 }
-                } else {
-                    Default::default()
+                bias: match hides {
+                    Hides::Shadow => DepthBiasState { constant: 3, slope_scale: 1.5, clamp: 0.0 },
+                    // another shader may round a little differently
+                    Hides::Again => DepthBiasState { constant: -8, slope_scale: -1.0, clamp: 0.0 },
+                    _ => Default::default(),
                 },
             }),
             multisample: MultisampleState { count: look.samples, ..Default::default() },
@@ -330,10 +347,18 @@ pub fn paint<'a>(view: &'a TextureView, resolve_target: Option<&'a TextureView>)
     let load = LoadOp::Clear(Color::TRANSPARENT);
     RenderPassColorAttachment { view, depth_slice: None, resolve_target, ops: Operations { load, store } }
 }
+/// A picture to go on with.
+pub fn paint_more(view: &TextureView) -> RenderPassColorAttachment<'_> {
+    RenderPassColorAttachment { ops: Operations { load: LoadOp::Load, store: StoreOp::Store }, ..paint(view, None) }
+}
 /// Depth that begins as far away as can be.
 pub fn depths(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
     let depth_ops = Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store });
     RenderPassDepthStencilAttachment { view, depth_ops, stencil_ops: None }
+}
+/// Depth that stays as it is.
+pub fn same_depths(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
+    RenderPassDepthStencilAttachment { view, depth_ops: None, stencil_ops: None }
 }
 /// Depth that goes on from what is there.
 pub fn more_depths(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {

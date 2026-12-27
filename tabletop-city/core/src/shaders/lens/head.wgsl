@@ -1,10 +1,12 @@
 // What the passes behind the lens share.
 
 struct Lens {
-    // from the camera's space to the city
+    // from the camera's space to the city, and into the picture before this one
     to_world: mat4x4f,
-    // half the width and height of the view, one metre away
+    before: mat4x4f,
+    // half the width and height of the view, one metre away, and how far beside itself a pixel looks, 1 being all of that
     spread: vec2f,
+    shift: vec2f,
     near: f32,
     far: f32,
     // from this distance on there is only sky
@@ -28,6 +30,11 @@ struct Lens {
     map: u32,
     // how much more bright spots count in the blur: they grow into discs
     sparkle: f32,
+    // 1 if neighbours have already taken their light from each other
+    shaded: u32,
+    // for how many pictures the camera has stood still, and 1 if nothing is known of those before
+    calm: u32,
+    fresh: u32,
 }
 @group(0) @binding(0) var<uniform> lens: Lens;
 @group(0) @binding(1) var smooth_edge: sampler;
@@ -55,5 +62,5 @@ fn distance_in(t: texture_2d<f32>, uv: vec2f) -> f32 {
 }
 // The place in the camera's space that is seen here at this distance.
 fn seen(uv: vec2f, z: f32) -> vec3f {
-    return vec3f((uv * 2. - 1.) * lens.spread * z, -z);
+    return vec3f((uv * 2. - 1. + lens.shift) * lens.spread * z, -z);
 }

@@ -8,8 +8,11 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 static OPEN: AtomicU32 = AtomicU32::new(0);
 static LOADS: AtomicU32 = AtomicU32::new(0);
 static LOAD_MS: AtomicU64 = AtomicU64::new(0);
+static BAD: AtomicU32 = AtomicU32::new(0); // whether loading fails
 static ATTACHED: AtomicU32 = AtomicU32::new(0); // the width of the window in use
 static ANSWER: AtomicU32 = AtomicU32::new(DRAWN);
+static FRAME_MS: AtomicU64 = AtomicU64::new(0);
+static EXTRAS: AtomicU32 = AtomicU32::new(0); // that the scene was opened with
 static STILL: AtomicU32 = AtomicU32::new(0); // frames with no time passed
 static WATCHED: AtomicU32 = AtomicU32::new(0);
 static ASKED: AtomicU32 = AtomicU32::new(0); // frames since the last wait
@@ -17,21 +20,24 @@ static SEEN: Mutex<Option<Input>> = Mutex::new(None);
 static BROKEN: Mutex<Option<&str>> = Mutex::new(None);
 
 fn rule(ok: bool, text: &'static str) { if !ok { *BROKEN.lock().unwrap() = Some(text); } }
-unsafe extern "C" fn open(_: *const c_char, _: *const c_char) -> *mut c_void { rule(OPEN.fetch_add(1, SeqCst) == 0, "opened twice"); 8 as _ }
+unsafe extern "C" fn open(_: *const c_char, _: *const c_char, extras: u32) -> *mut c_void { rule(OPEN.fetch_add(1, SeqCst) == 0, "opened twice"); EXTRAS.store(extras, SeqCst); 8 as _ }
 unsafe extern "C" fn cover(_: *mut c_void, _: *mut c_void, _: u32, _: u32, _: *const f32) {}
-unsafe extern "C" fn load(_: *mut c_void, _: u32, _: *const Input) -> bool {
+unsafe extern "C" fn load(_: *mut c_void, _: u32, i: *const Input) -> bool {
+    rule((*i).extras == EXTRAS.load(SeqCst), "loaded with other extras");
     rule(ATTACHED.load(SeqCst) == 0, "loading with a window");
     LOADS.fetch_add(1, SeqCst);
     std::thread::sleep(Duration::from_millis(LOAD_MS.load(SeqCst)));
-    true
+    BAD.load(SeqCst) == 0
 }
 unsafe extern "C" fn attach(_: *mut c_void, _: *mut c_void, w: u32, _: u32, _: f32, _: u32) -> bool { rule(ATTACHED.swap(w, SeqCst) == 0, "attached twice"); true }
 unsafe extern "C" fn detach(_: *mut c_void) { rule(ATTACHED.swap(0, SeqCst) != 0, "detached twice") }
 unsafe extern "C" fn frame(_: *mut c_void, i: *const Input) -> u32 {
     rule(ATTACHED.load(SeqCst) != 0, "drew without a window");
+    if (*i).extras != EXTRAS.load(SeqCst) { return RENEW; }
     *SEEN.lock().unwrap() = Some(*i);
     ASKED.fetch_add(1, SeqCst);
     if (*i).dt == 0.0 { STILL.fetch_add(1, SeqCst); }
+    std::thread::sleep(Duration::from_millis(FRAME_MS.load(SeqCst)));
     ANSWER.swap(DRAWN, SeqCst)
 }
 unsafe extern "C" fn picture(_: *mut c_void, _: *const Input, _: u32, _: u32, _: *mut u8) -> bool { false }
@@ -40,16 +46,20 @@ unsafe extern "C" fn watch(_: *mut c_void, on: bool) { WATCHED.store(on as u32, 
 unsafe extern "C" fn cost(_: *mut c_void, c: *mut Cost) { *c = Cost { cpu: 2.0, gpu: if WATCHED.load(SeqCst) == 1 { 5.0 } else { 0.0 }, width: ATTACHED.load(SeqCst), height: 100 } }
 /// The pretend graphics chip needs 4 ms for each frame, and 10 more before anyone hears of it.
 unsafe extern "C" fn wait_for_all(_: *mut c_void) { std::thread::sleep(Duration::from_millis(4 * ASKED.swap(0, SeqCst) as u64 + 10)) }
+unsafe extern "C" fn extras(_: *mut c_void) -> u32 { RAYS }
 unsafe extern "C" fn chip(_: *mut c_void, text: *mut c_char, size: usize) { let s = b"Pretend\0"; assert!(size >= s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()) }
 unsafe extern "C" fn why(text: *mut c_char, size: usize) { let s = WHY.lock().unwrap(); assert!(size > s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()); *text.add(s.len()) = 0; }
 static WHY: Mutex<&str> = Mutex::new("");
-static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, detach, frame, picture, close, watch, cost, wait: wait_for_all, chip, why };
+static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, detach, frame, picture, close, watch, cost, wait: wait_for_all, extras, chip, why };
 
 fn begin(load_ms: u64) -> (MutexGuard<'static, ()>, Player) {
     let g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     LOADS.store(0, SeqCst);
     STILL.store(0, SeqCst);
     LOAD_MS.store(load_ms, SeqCst);
+    ANSWER.store(DRAWN, SeqCst); // a test that failed may have left another
+    FRAME_MS.store(0, SeqCst);
+    BAD.store(0, SeqCst);
     *BROKEN.lock().unwrap() = None;
     (g, Player::start([0.0; 3], Files::default(), || Ok(&PRETEND)))
 }
@@ -63,6 +73,8 @@ fn end(p: Player) {
 }
 fn window(width: u32) -> Option<Window> { Some(Window { raw: std::ptr::null_mut(), width, height: 100, density: 1.0 }) }
 fn wait(ms: u64) { std::thread::sleep(Duration::from_millis(ms)) }
+/// Until it is so. A busy computer may take a while, but not as long as the pause for a scene that keeps failing, which is 4 seconds or more.
+fn until(it_is_so: impl Fn() -> bool) { let t = Instant::now(); while !it_is_so() { assert!(t.elapsed() < Duration::from_secs(3), "it did not come to that"); wait(5); } }
 
 #[test]
 fn draws_only_while_shown_and_at_the_asked_pace() {
@@ -133,11 +145,10 @@ fn a_lost_device_and_short_memory_load_it_again() {
     let (_g, p) = begin(0);
     p.show(true);
     p.window(window(50));
-    wait(100);
+    until(|| p.frames() > 0);
     ANSWER.store(LOST, SeqCst);
-    wait(150);
-    assert_eq!(LOADS.load(SeqCst), 2);
-    for i in 3..6 { ANSWER.store(RENEW, SeqCst); wait(150); assert_eq!(LOADS.load(SeqCst), i, "made again at once for a new quality"); }
+    until(|| LOADS.load(SeqCst) == 2);
+    for i in 3..6 { ANSWER.store(RENEW, SeqCst); until(|| LOADS.load(SeqCst) == i); } // made again at once for a new quality
     LOADS.store(2, SeqCst);
     for _ in 0..3 { ANSWER.store(LOST, SeqCst); wait(150); }
     assert_eq!(LOADS.load(SeqCst), 2, "one that keeps failing gets a pause");
@@ -159,6 +170,77 @@ fn a_lost_device_and_short_memory_load_it_again() {
     p.show(true);
     wait(100);
     assert_eq!(LOADS.load(SeqCst), 3);
+    end(p);
+}
+#[test]
+fn a_loss_is_told_and_leaves_time_to_switch_an_extra_off() {
+    let (_g, p) = begin(0);
+    let plays = |loads: u32, extras: u32| until(|| LOADS.load(SeqCst) == loads && SEEN.lock().unwrap().is_some_and(|i| i.extras == extras));
+    p.show(true);
+    p.window(window(50));
+    until(|| p.frames() > 0);
+    ANSWER.store(RENEW, SeqCst);
+    plays(2, 0);
+    assert_eq!(p.loss(), None, "made again on purpose");
+    p.look(Look { extras: RAYS, ..Default::default() });
+    plays(3, RAYS);
+    *WHY.lock().unwrap() = "The chip hangs";
+    ANSWER.store(LOST, SeqCst);
+    until(|| p.loss().as_deref() == Some("The chip hangs"));
+    wait(1000);
+    assert_eq!((p.loss(), LOADS.load(SeqCst)), (None, 3), "told once, and not tried again yet");
+    p.look(Look::default());
+    let t = Instant::now();
+    plays(4, 0);
+    assert!(t.elapsed() < Duration::from_millis(500), "without the extra it goes on at once");
+    // the extra is switched off while a frame with it goes wrong
+    p.look(Look { extras: RAYS, ..Default::default() });
+    plays(5, RAYS);
+    FRAME_MS.store(300, SeqCst);
+    ASKED.store(0, SeqCst);
+    until(|| ASKED.load(SeqCst) > 1);
+    ANSWER.store(LOST, SeqCst);
+    p.look(Look::default());
+    FRAME_MS.store(0, SeqCst);
+    plays(6, 0);
+    *WHY.lock().unwrap() = "";
+    assert_eq!(p.loss(), None, "nobody needs to know any more");
+    end(p);
+}
+#[test]
+fn an_extra_is_not_to_blame_if_nothing_works() {
+    let (_g, p) = begin(0);
+    let rays = Look { extras: RAYS, ..Default::default() };
+    BAD.store(1, SeqCst);
+    p.show(true);
+    p.window(window(50));
+    until(|| p.problem().is_some());
+    p.look(rays);
+    until(|| LOADS.load(SeqCst) == 2);
+    wait(100);
+    assert_eq!((p.frames(), p.loss()), (0, None), "it does not start without rays either");
+    BAD.store(0, SeqCst);
+    p.look(Look::default());
+    until(|| p.frames() > 0);
+    BAD.store(1, SeqCst);
+    p.look(rays);
+    until(|| p.loss().is_some());
+    end(p);
+}
+#[test]
+fn an_extra_makes_the_scene_again() {
+    let (_g, p) = begin(0);
+    assert_eq!(p.extras(), None, "nobody knows yet");
+    p.show(true);
+    p.window(window(50));
+    until(|| p.frames() > 0);
+    assert_eq!((p.extras(), EXTRAS.load(SeqCst), LOADS.load(SeqCst)), (Some(RAYS), 0, 1), "it can, but only if that is switched on");
+    for (extras, loads) in [(RAYS, 2), (RAYS, 2), (0, 3)] {
+        p.look(Look { extras, ..Default::default() });
+        until(|| SEEN.lock().unwrap().is_some_and(|i| i.extras == extras));
+        wait(100); // so that one time too many would show
+        assert_eq!((EXTRAS.load(SeqCst), LOADS.load(SeqCst), SEEN.lock().unwrap().unwrap().extras), (extras, loads, extras));
+    }
     end(p);
 }
 #[test]
@@ -213,7 +295,7 @@ fn the_benchmark_leaves_out_the_wait() {
     let (_g, p) = begin(300);
     end(p);
     let mut b = Bench::with(&PRETEND, Files::default(), 50, 100, 1.0);
-    let mut case = Case { quality: 1, hour: 3.0, settings: [0.5; MAX_SETTINGS] };
+    let mut case = Case { quality: 1, hour: 3.0, settings: [0.5; MAX_SETTINGS], extras: 0 };
     let f = b.measure(&case, 0.5).unwrap();
     assert!((3.8..4.6).contains(&f.frame) && f.cpu < 0.5 && f.load > 0.3, "{f:?}");
     assert_eq!((f.width, f.height, b.chip().as_str()), (50, 100, "Pretend"));
@@ -225,6 +307,12 @@ fn the_benchmark_leaves_out_the_wait() {
     ANSWER.store(RENEW, SeqCst);
     assert!(b.measure(&case, 0.1).unwrap().load > 0.3);
     assert_eq!(LOADS.load(SeqCst), loads + 1, "made again for another quality");
+    case.extras = RAYS;
+    assert!(b.measure(&case, 0.1).unwrap().load > 0.3);
+    assert_eq!((LOADS.load(SeqCst), SEEN.lock().unwrap().unwrap().extras), (loads + 2, RAYS), "and for an extra");
+    case.extras = RAYS | 1 << 31;
+    assert_eq!(b.measure(&case, 0.1).unwrap_err(), NO_RAYS);
+    case.extras = 0;
     ANSWER.store(LOST, SeqCst);
     *WHY.lock().unwrap() = "It broke";
     assert_eq!(b.measure(&case, 0.1).unwrap_err(), "It broke");
@@ -273,7 +361,8 @@ fn a_missing_library_is_reported() {
 fn the_test_scene_plays() {
     // somewhere above the test itself: how far depends on the version of cargo
     let test = std::env::current_exe().unwrap();
-    let Some(file) = test.ancestors().map(|d| d.join("libscene_test.so")).find(|f| f.exists()) else { eprintln!("skipped: build scene-test first"); return };
+    let name = format!("libscene_test{}", std::env::consts::DLL_SUFFIX);
+    let Some(file) = test.ancestors().map(|d| d.join(&name)).find(|f| f.exists()) else { eprintln!("skipped: build scene-test first"); return };
     let p = Player::new(file.to_str().unwrap().into(), [0.2, 0.4, 0.6], Files::default());
     p.show(true);
     p.window(Some(Window { raw: std::ptr::null_mut(), width: 270, height: 480, density: 1.0 }));
@@ -299,7 +388,7 @@ fn the_test_scene_plays() {
     drop(p);
     let mut b = Bench::open(file.to_str().unwrap(), Files::default(), 270, 480, 1.0).unwrap();
     for quality in [0, 2] {
-        let f = b.measure(&Case { quality, hour: 12.0, settings: [0.0; MAX_SETTINGS] }, 1.0).unwrap();
+        let f = b.measure(&Case { quality, hour: 12.0, settings: [0.0; MAX_SETTINGS], extras: 0 }, 1.0).unwrap();
         println!("{quality}: {f:?} on {}", b.chip());
         assert!(f.frame > 0.0 && f.width > 0 && !b.chip().is_empty());
     }

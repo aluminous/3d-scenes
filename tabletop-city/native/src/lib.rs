@@ -1,20 +1,31 @@
 //! A graphics device without a window, and pictures from it.
 
 use tabletop_city::gpu::Gpu;
+use tabletop_city::rays::limits_for_rays;
 use tabletop_city::timer::Timer;
 use wgpu::*;
 
 pub const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
-/// Opens a graphics device. Returns its name, too.
-pub async fn open() -> (Gpu, String) {
+/// Opens a graphics device, one that traces rays if it shall and can. Returns its name, too.
+pub async fn open(rays: bool) -> (Gpu, String) {
     let mut d = InstanceDescriptor::new_without_display_handle();
     d.backends = Backends::PRIMARY;
     let instance = Instance::new(d);
     let adapter = instance.request_adapter(&Default::default()).await.expect("no graphics adapter");
-    let required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-    let required_features = adapter.features() & (Features::TIMESTAMP_QUERY | Features::SHADER_EARLY_DEPTH_TEST);
-    let wanted = DeviceDescriptor { required_limits, required_features, ..Default::default() };
+    let mut required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
+    let wanted = if rays { Features::EXPERIMENTAL_RAY_QUERY } else { Features::empty() };
+    let wanted = wanted | Features::TIMESTAMP_QUERY | Features::SHADER_EARLY_DEPTH_TEST;
+    let required_features = adapter.features() & wanted;
+    let mut experimental_features = ExperimentalFeatures::disabled();
+    if required_features.contains(Features::EXPERIMENTAL_RAY_QUERY) {
+        required_limits = limits_for_rays(required_limits);
+        // Safety: this only means that wgpu itself may still have mistakes there
+        experimental_features = unsafe { ExperimentalFeatures::enabled() };
+    } else if rays {
+        eprintln!("this graphics card cannot trace rays");
+    }
+    let wanted = DeviceDescriptor { required_limits, required_features, experimental_features, ..Default::default() };
     let (device, queue) = adapter.request_device(&wanted).await.expect("no graphics device");
     device.set_device_lost_callback(|why, message| eprintln!("the graphics device is gone ({why:?}): {message}"));
     let timer = required_features.contains(Features::TIMESTAMP_QUERY).then(|| Timer::new(&device));

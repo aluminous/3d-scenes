@@ -103,7 +103,8 @@ twin! {
         pub rain_shift: [f32; 2],
         pub bounced: [f32; 2],
         pub waves: [f32; 2],
-        pub spare: [f32; 2],
+        pub calm: f32,
+        pub spare: f32,
         pub lawns: [f32; 4],
     }
 }

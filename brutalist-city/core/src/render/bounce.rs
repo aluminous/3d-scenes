@@ -2,9 +2,10 @@
 //! of it there is. The grid comes along with the camera, and in every frame a few of its points take another look, each time in
 //! other directions.
 //!
-//! Shaders: bounce.wgsl and bounce_grid.wgsl.
+//! Shaders: bounce.wgsl and bounce_grid.wgsl, with bounce_guess.wgsl or bounce_traced.wgsl.
 
 use super::gpu::{Gpu, Holds, slot, wgsl};
+use super::rays::Rays;
 use crate::math::Vec3;
 use wgpu::*;
 
@@ -36,15 +37,26 @@ const LIST: u64 = (SLICES * size_of::<Slice>()) as u64;
 pub struct Bouncer {
     pipeline: ComputePipeline,
     layout: BindGroupLayout,
+    /// Whether it traces rays through the city itself.
+    traces: bool,
 }
 
 impl Bouncer {
-    pub fn new(gpu: &Gpu, base: &BindGroupLayout) -> Self {
+    pub fn new(gpu: &Gpu, base: &BindGroupLayout, traces: bool) -> Self {
         let own = [(30, Holds::Fill), (31, Holds::Slot(LIST)), (32, Holds::FillSpace), (33, Holds::List)];
         let maps = [(10, Holds::DepthLayers), (11, Holds::Compare), (12, Holds::Depth)];
-        let layout = gpu.layout("bounce", ShaderStages::COMPUTE, &[&maps[..], &own[..]].concat());
-        let module = gpu.module("bounce", wgsl!("common" "frame" "screen" "shadow" "height" "bounce_grid" "bounce"));
-        Self { pipeline: gpu.worker("bounce", &module, "throw_back", &[base, &layout]), layout }
+        let scene = [(24, Holds::Scene), (25, Holds::List), (26, Holds::List), (27, Holds::Layers)];
+        let scene = if traces { &scene[..] } else { &[] };
+        let layout = gpu.layout("bounce", ShaderStages::COMPUTE, &[&maps[..], &own[..], scene].concat());
+        let source = if traces {
+            wgsl!(
+                "ray_query" "common" "frame" "screen" "shadow" "height" "bounce_grid" "bounce" "side" "rays" "bounce_traced"
+            )
+        } else {
+            wgsl!("common" "frame" "screen" "shadow" "height" "bounce_grid" "bounce" "bounce_guess")
+        };
+        let module = gpu.module("bounce", source);
+        Self { pipeline: gpu.worker("bounce", &module, "throw_back", &[base, &layout]), layout, traces }
     }
 }
 
@@ -76,25 +88,36 @@ struct Turns {
 
 impl Bounce {
     /// `maps`: the shadow maps and the map of heights. `in_light`: compares with the former.
-    pub fn new(gpu: &Gpu, program: &Bouncer, [shadows, heights]: [&TextureView; 2], in_light: &Sampler) -> Self {
+    pub fn new(
+        gpu: &Gpu,
+        program: &Bouncer,
+        rays: Option<&Rays>,
+        [shadows, heights]: [&TextureView; 2],
+        in_light: &Sampler,
+    ) -> Self {
         let view = gpu.space("bounce", POINTS).create_view(&Default::default());
         let all: u64 = POINTS.iter().map(|n| u64::from(*n)).product();
         let points = gpu.buffer("points", BufferUsages::STORAGE | BufferUsages::COPY_SRC, all * 16);
         let before = gpu.buffer("points before", BufferUsages::STORAGE, all * 16);
         let lists = gpu.buffer("slices", BufferUsages::UNIFORM, LIST * AT_ONCE as u64);
-        let group = gpu.bind(
-            "bounce",
-            &program.layout,
-            &[
-                (10, BindingResource::TextureView(shadows)),
-                (11, BindingResource::Sampler(in_light)),
-                (12, BindingResource::TextureView(heights)),
-                (30, points.as_entire_binding()),
-                (31, slot(&lists, LIST)),
-                (32, BindingResource::TextureView(&view)),
-                (33, before.as_entire_binding()),
-            ],
-        );
+        let mut resources = vec![
+            (10, BindingResource::TextureView(shadows)),
+            (11, BindingResource::Sampler(in_light)),
+            (12, BindingResource::TextureView(heights)),
+            (30, points.as_entire_binding()),
+            (31, slot(&lists, LIST)),
+            (32, BindingResource::TextureView(&view)),
+            (33, before.as_entire_binding()),
+        ];
+        if let Some(rays) = rays.filter(|_| program.traces) {
+            resources.extend([
+                (24, rays.scene.as_binding()),
+                (25, rays.sides.as_entire_binding()),
+                (26, rays.members.as_entire_binding()),
+                (27, BindingResource::TextureView(&rays.sheets)),
+            ]);
+        }
+        let group = gpu.bind("bounce", &program.layout, &resources);
         Self {
             view,
             points,

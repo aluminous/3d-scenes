@@ -4,6 +4,8 @@ Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard,
 
 ## Needs a person
 - **A real phone.** The speed is known (below), warmth, battery and memory are not. Does the brutalist city start now, and does "ready in" get shorter from the second benchmark on? Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
+- **Ray tracing and GSR 2 on a real phone**, in the brutalist city and the tabletop city. No phone has been seen with either. The Adreno 830 should offer both. Do they look right, and what does the benchmark "Ray tracing and GSR 2" say? If a scene stops, its page should say that the extra is switched off again.
+- An app signed on another computer has another key (`android/test.keystore`), and has to be uninstalled first.
 
 ## Build and try it
 
@@ -24,6 +26,9 @@ Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
 6. `adb emu sensor set acceleration 5:8:0` tips the water of the test scene and of the cube of sea on the home screen.
 7. **Show the speed** puts the numbers over every scene, and **Benchmark** compares detail levels, times of day, one setting's choices or every scene.
 8. Turning the screen, and leaving and coming back quickly while it loads, do no harm.
+9. **Ray tracing** and **GSR 2** in both cities: the scene is made again with each switch, and the preview and the wallpaper follow. Where the graphics chip can't trace rays, that switch is grey and says why. `adb shell am force-stop app.scenes` within five seconds of switching one on stands for a driver that fails: the page then says that it is switched off again, and it is.
+
+In an emulator on a Mac no scene starts: its Vulkan driver says itself that it is not certified, so wgpu hides it. To try the app there, set `flags` in `adapter/driver.rs` to `InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER` for the time being, start the emulator with `-gpu host`, and take a system image of Android 17 (API 37.1; 37.0 has no working Vulkan there). It can't trace rays.
 
 Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with the first lines of any crash.
 
@@ -43,6 +48,12 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 
 - Kept shaders, a second try for a shader that a driver refuses, and the real reason when a scene does not start (README, "When a scene does not start, or lacks something"). ABI 3. Software drivers keep nothing, so how much time it saves only a phone can tell.
 - The archipelago draws less on a slow or hot phone, as some other scenes do.
+- A trial on a Mac (`macos/`): the same scene libraries and drawing thread, on Metal. Every scene runs.
+- Rays and GSR 2 in the brutalist city and the tabletop city, with a switch for each on the Mac and on Android. ABI 4: a scene is opened with the extras that are switched on, and says which of them the graphics chip can do.
+- A driver that fails at an extra takes it back: see "Ray tracing and GSR 2" in the README. With both on, rays go first. Tried in an Android 17 emulator on a Mac with an app that is ended at once, with one that is ended or updated after 14 seconds, which takes nothing back, and with a driver that stops the app after 20 frames while the scene is the wallpaper. That made one crash; the wallpaper stayed and went on without the extra. A graphics device that is only lost makes no crash: tried after 40 and after 400 frames, with the page open and with just the wallpaper.
+- In the same emulator: both switches in both cities, the license, the numbers on screen, the benchmark, preview and wallpaper with GSR 2, and points 1, 3 (but for the lock screen) and 8 above. It can't trace rays, so their switch is grey there. How it looks and works on a phone that can was tried with an app that only said so.
+- Rays took the way through Vulkan (`adapter/driver.rs`) for the first time, on a Mac with Mesa's software driver. Both cities come out as they do on Metal; what went wrong before is in their notes. That driver takes fewer triangles than wgpu asks for, so the app does not offer rays on it. To try that, lower `max_blas_primitive_count` in `limits_for_rays` for the time being.
+- The time that the graphics chip spends on a frame is right on Apple's chips, too: they can only read the clock where a pass ends, and the readings are fetched once the frame is done.
 
 ## Speed on a phone
 

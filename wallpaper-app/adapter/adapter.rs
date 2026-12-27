@@ -2,8 +2,11 @@
 //! Written for wgpu 31. The scene says how to drive its core by implementing `Core`, then calls `export_scene!(ItsType);`.
 #[path = "abi.rs"]
 pub mod abi;
-pub use abi::Input;
-#[path = "driver.rs"]
+pub use abi::{Input, RAYS};
+#[path = "notes.rs"]
+mod notes;
+#[cfg_attr(target_os = "macos", path = "metal.rs")]
+#[cfg_attr(not(target_os = "macos"), path = "driver.rs")]
 mod driver;
 
 use abi::*;
@@ -17,10 +20,14 @@ use wgpu::*;
 pub trait Core: Sized {
     /// Optional device features the core can use. It gets those that the phone has and must look at `device.features()`.
     const WANTED: Features = Features::empty();
+    /// The extras that the core can do. Those that are switched on, and that the chip can do, come with every `Input`.
+    const EXTRAS: u32 = 0;
     /// The core cannot change quality in `resize`: it is made again instead.
     const FIXED_QUALITY: bool = false;
     /// The limits the core needs, given what the phone has.
     fn limits(phone: Limits) -> Limits { Limits::downlevel_defaults().using_resolution(phone) }
+    /// The same for tracing rays, given what it needs otherwise.
+    fn limits_for_rays(usual: Limits) -> Limits { usual }
     fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> impl std::future::Future<Output = Self>;
     fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32);
     fn frame(&mut self, target: &TextureView, input: &Input);
@@ -31,57 +38,87 @@ pub trait Core: Sized {
 }
 
 // Every Android phone offers this one, and it needs no conversion of colors that are already display values.
-const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+#[cfg(not(target_os = "macos"))]
+fn format() -> TextureFormat { TextureFormat::Rgba8Unorm }
+/// What a Mac's windows take: 8 bits a color, or for trying them out 10, or halves, which can go beyond the white of a page on a bright screen.
+#[cfg(target_os = "macos")]
+fn format() -> TextureFormat {
+    match std::env::var("SCENES_FORMAT").as_deref() { Ok("rgb10") => TextureFormat::Rgb10a2Unorm, Ok("half") => TextureFormat::Rgba16Float, _ => TextureFormat::Bgra8Unorm }
+}
 
 #[allow(dead_code)] // a phone uses one, a computer the other
 enum Target { Window(Surface<'static>, SurfaceConfiguration, *mut c_void), Hidden(Texture) }
 
 /// Reads the graphics chip's clock before and after a frame. The answers come some frames later, so a few are under way at once.
-struct Timer { slots: Vec<Slot>, next: usize, period: f32, last: f32 }
-struct Slot { marks: QuerySet, copy: Buffer, read: Buffer, asked: bool, there: Arc<AtomicBool> }
+struct Timer { slots: Vec<Slot>, next: usize, period: f32, last: f32, between: bool }
+struct Slot { marks: QuerySet, copy: Buffer, read: Buffer, step: Step, there: Arc<AtomicBool> }
+/// What a slot is waiting for; `there` says that it has come. The marks are fetched only once the frame is done: Metal would do it before the last one is made.
+#[derive(PartialEq)]
+enum Step { Free, Frame, Marks }
 impl Timer {
-    const NEEDS: Features = Features::TIMESTAMP_QUERY.union(Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+    const NEEDS: Features = Features::TIMESTAMP_QUERY;
+    /// Reads the clock between two passes. Without that, as on a Mac, it can only be read where a pass ends.
+    const BETWEEN: Features = Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
     fn new(device: &Device, queue: &Queue) -> Self {
         let buffer = |usage| device.create_buffer(&BufferDescriptor { label: None, size: 16, usage, mapped_at_creation: false });
         let slots = (0..6).map(|_| Slot {
             marks: device.create_query_set(&QuerySetDescriptor { label: None, ty: QueryType::Timestamp, count: 2 }),
-            copy: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC), read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ), asked: false, there: Default::default(),
+            copy: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC), read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ), step: Step::Free, there: Default::default(),
         }).collect();
-        Timer { slots, next: 0, period: queue.get_timestamp_period(), last: 0.0 }
+        Timer { slots, next: 0, period: queue.get_timestamp_period(), last: 0.0, between: device.features().contains(Self::BETWEEN) }
+    }
+    /// Reads the clock. `touch`: after a pass that does nothing but touch the picture, and so waits for whatever draws it.
+    fn read(&self, device: &Device, touch: Option<RenderPassColorAttachment>, mark: u32) -> CommandEncoder {
+        let (s, mut e) = (&self.slots[self.next], device.create_command_encoder(&Default::default()));
+        if touch.is_some() {
+            let end = RenderPassTimestampWrites { query_set: &s.marks, beginning_of_pass_write_index: None, end_of_pass_write_index: Some(mark) };
+            e.begin_render_pass(&RenderPassDescriptor { color_attachments: &[touch], timestamp_writes: (!self.between).then_some(end), ..Default::default() });
+        }
+        if self.between { e.write_timestamp(&s.marks, mark); }
+        e
     }
     /// Takes in the answers that have come. False if there is no room to measure the next frame.
     fn begin(&mut self, device: &Device, queue: &Queue, target: &TextureView) -> bool {
         for s in &mut self.slots {
-            if !s.asked || !s.there.swap(false, Ordering::Acquire) { continue; }
+            if s.step == Step::Free || !s.there.swap(false, Ordering::Acquire) { continue; }
+            if s.step == Step::Frame {
+                let mut e = device.create_command_encoder(&Default::default());
+                e.resolve_query_set(&s.marks, 0..2, &s.copy, 0);
+                e.copy_buffer_to_buffer(&s.copy, 0, &s.read, 0, 16);
+                queue.submit([e.finish()]);
+                let there = s.there.clone();
+                s.read.slice(..).map_async(MapMode::Read, move |r| there.store(r.is_ok(), Ordering::Release));
+                s.step = Step::Marks;
+                continue;
+            }
             if let Ok(b) = s.read.slice(..).get_mapped_range() {
                 let t = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
                 let ms = t(8).saturating_sub(t(0)) as f32 * self.period * 1e-6;
                 if ms > 0.0 && ms < 1e4 { self.last = ms; }
             }
             s.read.unmap();
-            s.asked = false;
+            s.step = Step::Free;
         }
-        let s = &self.slots[self.next];
-        if s.asked { return false; }
-        let mut e = device.create_command_encoder(&Default::default());
+        if self.slots[self.next].step != Step::Free { return false; }
         // the first to touch the picture waits for the display to let go of it, and that must not count
-        e.begin_render_pass(&RenderPassDescriptor { color_attachments: &[Some(clear(target, Color::BLACK))], ..Default::default() });
-        e.write_timestamp(&s.marks, 0);
-        queue.submit([e.finish()]);
+        queue.submit([self.read(device, Some(clear(target, Color::BLACK)), 0).finish()]);
         true
     }
-    fn end(&mut self, device: &Device, queue: &Queue) {
+    fn end(&mut self, device: &Device, queue: &Queue, target: &TextureView) {
+        let as_it_is = Operations { load: LoadOp::Load, store: StoreOp::Store };
+        let touch = (!self.between).then(|| RenderPassColorAttachment { ops: as_it_is, ..clear(target, Color::BLACK) });
+        queue.submit([self.read(device, touch, 1).finish()]);
         let s = &mut self.slots[self.next];
-        let mut e = device.create_command_encoder(&Default::default());
-        e.write_timestamp(&s.marks, 1);
-        e.resolve_query_set(&s.marks, 0..2, &s.copy, 0);
-        e.copy_buffer_to_buffer(&s.copy, 0, &s.read, 0, 16);
-        queue.submit([e.finish()]);
         let there = s.there.clone();
-        s.read.slice(..).map_async(MapMode::Read, move |r| there.store(r.is_ok(), Ordering::Release));
-        s.asked = true;
+        queue.on_submitted_work_done(move || there.store(true, Ordering::Release));
+        s.step = Step::Frame;
         self.next = (self.next + 1) % self.slots.len();
     }
+}
+/// A number of 16 bits.
+fn half(h: u16) -> f32 {
+    let (sign, e, m) = (if h >> 15 == 0 { 1.0 } else { -1.0 }, (h >> 10 & 31) as i32, (h & 1023) as f32);
+    sign * match e { 0 => m * 2f32.powi(-24), 31 => if m == 0.0 { f32::INFINITY } else { f32::NAN }, _ => (1.0 + m / 1024.0) * 2f32.powi(e - 15) }
 }
 fn clear(view: &TextureView, color: Color) -> RenderPassColorAttachment<'_> {
     RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(color), store: StoreOp::Store } }
@@ -96,6 +133,10 @@ pub struct Stage<C: Core> {
     asked: u32,
     /// The window's size in pixels, and how many of them go to a dp.
     window: (u32, u32, f32),
+    /// The extras that are switched on, those of them that are in use, and all that there could be.
+    wanted: u32,
+    extras: u32,
+    offered: u32,
     /// Seconds since the picture on screen was drawn. None: there is none yet.
     shown: Option<f32>,
     /// Whether frames are measured, with what if the chip can tell the time, and the last result.
@@ -121,22 +162,37 @@ fn trouble(s: &str) {
 
 impl<C: Core> Stage<C> {
     /// `keep`: the file for compiled shaders.
-    pub fn open(keep: Option<&std::path::Path>) -> Option<Self> {
+    pub fn open(keep: Option<&std::path::Path>, wanted: u32) -> Option<Self> {
         driver::begin();
         let instance = driver::instance()?;
         let opened = pollster::block_on(async {
             let adapter = instance.request_adapter(&RequestAdapterOptions::default()).await.map_err(|e| e.to_string())?;
             // small blocks take less memory, but an emulator's driver has been seen to fall over them when two scenes open and close side by side
             let software = adapter.get_info().device_type == DeviceType::Cpu;
-            let (device, queue) = adapter.request_device(&DeviceDescriptor {
-                required_features: (C::WANTED | Timer::NEEDS) & adapter.features(),
-                required_limits: C::limits(adapter.limits()),
-                memory_hints: if software { MemoryHints::Performance } else { MemoryHints::MemoryUsage },
-                ..Default::default()
-            }).await.map_err(|e| e.to_string())?;
-            Ok::<_, String>((adapter, device, queue))
+            let usual = C::limits(adapter.limits());
+            let for_rays = C::limits_for_rays(usual.clone());
+            let mut offered = C::EXTRAS;
+            if !adapter.features().contains(Features::EXPERIMENTAL_RAY_QUERY) || !for_rays.check_limits(&adapter.limits()) { offered &= !RAYS; }
+            let (device, queue) = loop {
+                let rays = wanted & offered & RAYS != 0;
+                let asked = adapter.request_device(&DeviceDescriptor {
+                    required_features: (C::WANTED | Timer::NEEDS | Timer::BETWEEN | if rays { Features::EXPERIMENTAL_RAY_QUERY } else { Features::empty() }) & adapter.features(),
+                    required_limits: if rays { for_rays.clone() } else { usual.clone() },
+                    // Safety: asks for nothing of us. It says that wgpu may still have mistakes there, so rays are never on by themselves.
+                    experimental_features: if rays { unsafe { ExperimentalFeatures::enabled() } } else { ExperimentalFeatures::disabled() },
+                    memory_hints: if software { MemoryHints::Performance } else { MemoryHints::MemoryUsage },
+                    ..Default::default()
+                }).await;
+                match asked {
+                    Ok(both) => break both,
+                    // better without rays than not at all
+                    Err(e) if rays => { note(&format!("No graphics device that traces rays: {e}")); offered &= !RAYS; }
+                    Err(e) => return Err(e.to_string()),
+                }
+            };
+            Ok::<_, String>((adapter, device, queue, offered))
         });
-        let (adapter, device, queue) = opened.map_err(|e| note(&format!("No graphics device: {e}"))).ok()?;
+        let (adapter, device, queue, offered) = opened.map_err(|e| note(&format!("No graphics device: {e}"))).ok()?;
         let lost = Arc::new(AtomicBool::new(false));
         let l = lost.clone();
         device.set_device_lost_callback(move |why, text| if why != DeviceLostReason::Destroyed { l.store(true, Ordering::Relaxed); note(&format!("Graphics device lost: {text}")) });
@@ -144,12 +200,13 @@ impl<C: Core> Stage<C> {
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
         let kept = keep.and_then(|f| Kept::open(&device, f));
-        Some(Stage { core: None, target: None, quality: 0, asked: 0, window: (1, 1, 1.0), shown: None, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
+        Some(Stage { core: None, target: None, quality: 0, asked: 0, window: (1, 1, 1.0), wanted, extras: wanted & offered, offered, shown: None, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
     }
 
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
         self.quality = quality;
-        self.core = Some(pollster::block_on(C::new(self.device.clone(), self.queue.clone(), FORMAT, quality, first)));
+        let first = &Input { extras: self.extras, ..*first };
+        self.core = Some(pollster::block_on(C::new(self.device.clone(), self.queue.clone(), format(), quality, first)));
         let well = !self.lost.load(Ordering::Relaxed);
         if well { self.keep(); driver::runs(); }
         well
@@ -158,7 +215,7 @@ impl<C: Core> Stage<C> {
     fn texture(&self, width: u32, height: u32) -> Texture {
         self.device.create_texture(&TextureDescriptor {
             label: None, size: Extent3d { width, height, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
-            format: FORMAT, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None,
+            format: format(), usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None,
         })
     }
 
@@ -172,12 +229,27 @@ impl<C: Core> Stage<C> {
             raw_display_handle: Some(RawDisplayHandle::Android(AndroidDisplayHandle::new())), raw_window_handle: RawWindowHandle::AndroidNdk(raw) }) };
         let surface = surface.map_err(|e| note(&format!("No surface: {e}"))).ok()?;
         let mut config = surface.get_default_config(&self.adapter, width, height)?;
-        config.format = FORMAT;
+        config.format = format();
         config.present_mode = PresentMode::Fifo;
         surface.configure(&self.device, &config);
         Some(Target::Window(surface, config, window))
     }
-    #[cfg(not(target_os = "android"))]
+    /// `window` is a CAMetalLayer.
+    #[cfg(target_os = "macos")]
+    fn target(&self, window: *mut c_void, width: u32, height: u32) -> Option<Target> {
+        if window.is_null() { return Some(Target::Hidden(self.texture(width, height))); }
+        // Safety: the shell keeps the layer until after detach, which drops the surface.
+        let surface = unsafe { self.instance.create_surface_unsafe(SurfaceTargetUnsafe::CoreAnimationLayer(window)) };
+        let surface = surface.map_err(|e| note(&format!("No surface: {e}"))).ok()?;
+        let mut config = surface.get_default_config(&self.adapter, width, height)?;
+        config.format = format();
+        config.present_mode = PresentMode::Fifo;
+        // named, or a screen that can show more colors makes all of them too strong
+        config.color_space = if config.format == TextureFormat::Rgba16Float { SurfaceColorSpace::ExtendedSrgb } else { SurfaceColorSpace::Srgb };
+        surface.configure(&self.device, &config);
+        Some(Target::Window(surface, config, window))
+    }
+    #[cfg(not(any(target_os = "android", target_os = "macos")))]
     fn target(&self, _: *mut c_void, width: u32, height: u32) -> Option<Target> { Some(Target::Hidden(self.texture(width, height))) }
 
     pub fn cover(&mut self, window: *mut c_void, width: u32, height: u32, color: [f32; 3]) {
@@ -245,7 +317,7 @@ impl<C: Core> Stage<C> {
 
     pub fn frame(&mut self, input: &Input) -> u32 {
         if self.is_lost() { return LOST; }
-        if self.asked != self.quality { return RENEW; }
+        if self.asked != self.quality || input.extras != self.wanted { return RENEW; }
         if self.target.is_some() && self.core.as_mut().is_some_and(|c| c.resizes(input)) { self.resize(); }
         let (Some(core), Some(target)) = (&mut self.core, &self.target) else { return SKIPPED };
         // dt is 0 on the first frame after being hidden, which is always drawn; so is every one out of sight, where speed is measured
@@ -254,7 +326,7 @@ impl<C: Core> Stage<C> {
             self.shown = since;
             return SKIPPED;
         }
-        let input = &Input { dt: since.unwrap_or(input.dt), ..*input };
+        let input = &Input { dt: since.unwrap_or(input.dt), extras: self.extras, ..*input };
         let (timer, watched, cpu, device, queue) = (&mut self.timer, self.watched, &mut self.cpu, &self.device, &self.queue);
         let mut draw = |view: &TextureView| {
             if !watched { return core.frame(view, input); }
@@ -262,7 +334,7 @@ impl<C: Core> Stage<C> {
             let start = Instant::now();
             core.frame(view, input);
             *cpu = start.elapsed().as_secs_f32() * 1e3;
-            if let Some(t) = timed { t.end(device, queue); }
+            if let Some(t) = timed { t.end(device, queue, view); }
         };
         match target {
             Target::Hidden(t) => draw(&t.create_view(&Default::default())),
@@ -296,6 +368,8 @@ impl<C: Core> Stage<C> {
         Cost { cpu: self.cpu, gpu: self.timer.as_mut().map_or(0.0, |t| std::mem::take(&mut t.last)), width, height }
     }
 
+    pub fn extras(&self) -> u32 { self.offered }
+
     pub fn chip(&self) -> String {
         let i = self.adapter.get_info();
         [i.name, i.driver_info].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ")
@@ -303,8 +377,9 @@ impl<C: Core> Stage<C> {
 
     pub fn picture(&mut self, input: &Input, width: u32, height: u32) -> Option<Vec<u8>> {
         let t = self.texture(width, height);
-        self.core.as_mut()?.frame(&t.create_view(&Default::default()), input);
-        let row = (width * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
+        self.core.as_mut()?.frame(&t.create_view(&Default::default()), &Input { extras: self.extras, ..*input });
+        let size = t.format().block_copy_size(None)?;
+        let row = (width * size).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = self.device.create_buffer(&BufferDescriptor { label: None, size: (row * height) as u64, usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ, mapped_at_creation: false });
         let mut e = self.device.create_command_encoder(&Default::default());
         e.copy_texture_to_buffer(t.as_image_copy(), TexelCopyBufferInfo { buffer: &buffer, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } }, t.size());
@@ -312,7 +387,21 @@ impl<C: Core> Stage<C> {
         buffer.slice(..).map_async(MapMode::Read, |_| {});
         self.device.poll(PollType::Wait { submission_index: None, timeout: None }).ok()?;
         let all = buffer.slice(..).get_mapped_range().ok()?;
-        Some(all.chunks(row as usize).flat_map(|r| &r[..width as usize * 4]).copied().collect())
+        let pixels = all.chunks(row as usize).flat_map(|r| r[..(width * size) as usize].chunks_exact(size as usize));
+        let mut most = 0.0f32;
+        let rgba = pixels.flat_map(|p| match t.format() {
+            TextureFormat::Bgra8Unorm => [p[2], p[1], p[0], p[3]],
+            TextureFormat::Rgb10a2Unorm => { let v = u32::from_le_bytes([p[0], p[1], p[2], p[3]]); [(v >> 2) as u8, (v >> 12) as u8, (v >> 22) as u8, 255] }
+            TextureFormat::Rgba16Float => {
+                let c = [0, 2, 4].map(|i| half(u16::from_le_bytes([p[i], p[i + 1]])));
+                most = c.iter().fold(most, |m, v| m.max(*v));
+                let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
+                [r, g, b, 255]
+            }
+            _ => [p[0], p[1], p[2], p[3]],
+        }).collect();
+        if most > 0.0 { driver::log(&format!("The brightest value is {most:.2}, where 1 is white")); }
+        Some(rgba)
     }
 }
 
@@ -320,12 +409,12 @@ impl<C: Core> Stage<C> {
 pub mod c {
     use super::*;
     unsafe fn stage<'a, C: Core>(p: *mut c_void) -> &'a mut Stage<C> { &mut *(p as *mut Stage<C>) }
-    pub unsafe extern "C" fn open<C: Core>(crash: *const c_char, keep: *const c_char) -> *mut c_void {
+    pub unsafe extern "C" fn open<C: Core>(crash: *const c_char, keep: *const c_char, extras: u32) -> *mut c_void {
         if !crash.is_null() && CRASH.set(CStr::from_ptr(crash).to_string_lossy().into_owned()).is_ok() {
             std::panic::set_hook(Box::new(|p| trouble(&p.to_string())));
         }
         let keep = (!keep.is_null()).then(|| CStr::from_ptr(keep).to_string_lossy().into_owned()).filter(|k| !k.is_empty());
-        Stage::<C>::open(keep.as_deref().map(std::path::Path::new)).map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)) as _)
+        Stage::<C>::open(keep.as_deref().map(std::path::Path::new), extras).map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)) as _)
     }
     pub unsafe extern "C" fn cover<C: Core>(p: *mut c_void, window: *mut c_void, w: u32, h: u32, color: *const f32) { stage::<C>(p).cover(window, w, h, *(color as *const [f32; 3])) }
     pub unsafe extern "C" fn load<C: Core>(p: *mut c_void, quality: u32, first: *const Input) -> bool { stage::<C>(p).load(quality, &*first) }
@@ -338,6 +427,7 @@ pub mod c {
     pub unsafe extern "C" fn watch<C: Core>(p: *mut c_void, on: bool) { stage::<C>(p).watch(on) }
     pub unsafe extern "C" fn cost<C: Core>(p: *mut c_void, cost: *mut Cost) { *cost = stage::<C>(p).cost() }
     pub unsafe extern "C" fn wait<C: Core>(p: *mut c_void) { stage::<C>(p).finish() }
+    pub unsafe extern "C" fn extras<C: Core>(p: *mut c_void) -> u32 { stage::<C>(p).extras() }
     pub unsafe extern "C" fn chip<C: Core>(p: *mut c_void, text: *mut c_char, size: usize) {
         tell(&stage::<C>(p).chip(), text, size)
     }
@@ -360,7 +450,7 @@ macro_rules! export_scene {
             static API: Api = Api {
                 abi: ABI, open: c::open::<$core>, cover: c::cover::<$core>, load: c::load::<$core>, attach: c::attach::<$core>,
                 detach: c::detach::<$core>, frame: c::frame::<$core>, picture: c::picture::<$core>, close: c::close::<$core>,
-                watch: c::watch::<$core>, cost: c::cost::<$core>, wait: c::wait::<$core>, chip: c::chip::<$core>, why: c::why,
+                watch: c::watch::<$core>, cost: c::cost::<$core>, wait: c::wait::<$core>, extras: c::extras::<$core>, chip: c::chip::<$core>, why: c::why,
             };
             &API
         }

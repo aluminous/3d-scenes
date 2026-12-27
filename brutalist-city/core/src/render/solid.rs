@@ -85,7 +85,7 @@ impl Solids {
             "city",
             wgsl!(
                 "common" "frame" "noise" "surface" "graphic" "place" "concrete" "stains" "paving" "road" "ground" "hall"
-                "fallen" "fittings" "skyline" "window" "rooms" "city" "lawn_map"
+                "fallen" "fittings" "panes" "skyline" "window" "rooms" "city" "lawn_map"
             ),
         );
         let city_depth = gpu.module("city depth", wgsl!("common" "frame" "noise" "surface" "city_depth"));
@@ -175,7 +175,7 @@ pub fn still() -> [ColorTargetState; 4] {
 }
 
 /// What shaders/folk_pose.wgsl has to know about the skeleton: its joints at rest and which way the arms point then.
-fn skeleton() -> String {
+pub fn skeleton() -> String {
     let point = |p: &Vec3| {
         let [x, y, z] = p.as_vec3().to_array();
         format!("vec3f({x:?}, {y:?}, {z:?})")

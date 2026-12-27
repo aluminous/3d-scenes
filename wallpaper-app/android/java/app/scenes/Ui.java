@@ -11,6 +11,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
@@ -93,6 +94,12 @@ final class Ui {
         View chosen = g.getChildAt(Math.min(Math.max(now, 0), names.length - 1));
         scroll.post(() -> scroll.scrollTo(chosen.getLeft() - dp(c, 40), 0)); // start with the chosen one in sight
         return labeled(c, label, scroll);
+    }
+    /** Greys out a control. */
+    static void off(View v) { v.setAlpha(0.4f); disable(v); }
+    private static void disable(View v) {
+        v.setEnabled(false);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) disable(((ViewGroup) v).getChildAt(i));
     }
     static View slider(Context c, String label, float from, float to, float now, Slide slide) {
         SeekBar bar = new SeekBar(c);

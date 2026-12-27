@@ -81,9 +81,19 @@ pub struct Batch {
 /// All meshes of a sort, in one buffer.
 pub struct Stock {
     pub models: Vec<Model>,
+    /// What `vertices` holds, for whoever builds a scene for rays out of it. Empty on cards that trace none.
+    pub corners: Vec<Vertex>,
     levels: Vec<Level>,
     vertices: Buffer,
     indices: Buffer,
+}
+
+/// Where a mesh is in the buffers of a [`Stock`]: its first corner, and the triangles of everything hard and of its leaves, as
+/// places in the list of indices.
+pub struct Place {
+    pub first: u32,
+    pub hard: Range<u32>,
+    pub leaves: Range<u32>,
 }
 
 /// How detailed something is drawn.
@@ -127,10 +137,29 @@ impl Stock {
             let Entry { reach, radius, shade, .. } = *entry;
             all.push(Model { levels: from..levels.len(), reach: reach.to_vec(), radius, shade });
         }
-        let vertices = gpu.filled(label, BufferUsages::VERTEX, &vertices);
-        let indices =
-            if triangles.is_empty() { quads.clone() } else { gpu.filled(label, BufferUsages::INDEX, &triangles) };
-        Self { models: all, levels, vertices, indices }
+        let corners = if gpu.traces() { vertices.clone() } else { Vec::new() };
+        let vertices = gpu.filled(label, BufferUsages::VERTEX | gpu.for_rays(), &vertices);
+        let indices = if triangles.is_empty() {
+            quads.clone()
+        } else {
+            gpu.filled(label, BufferUsages::INDEX | gpu.for_rays(), &triangles)
+        };
+        Self { models: all, corners, levels, vertices, indices }
+    }
+
+    pub fn vertices(&self) -> &Buffer {
+        &self.vertices
+    }
+
+    pub fn indices(&self) -> &Buffer {
+        &self.indices
+    }
+
+    /// One of the meshes for a thing. `level`: 0 is the finest, and the coarsest stands for all beyond it.
+    pub fn place(&self, model: usize, level: usize) -> Place {
+        let levels = &self.levels[self.models[model].levels.clone()];
+        let l = &levels[level.min(levels.len() - 1)];
+        Place { first: l.first as u32, hard: l.solid.start..l.leaves.start, leaves: l.leaves.clone() }
     }
 
     /// Puts something on the list of the right level. `away`: how far it is; `shown`: how many of its pixels, of 1.

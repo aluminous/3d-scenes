@@ -18,6 +18,7 @@ fn settings(env: &JNIEnv, from: &JFloatArray) -> [f32; MAX_SETTINGS] {
     let _ = env.get_float_array_region(from, 0, &mut all[..n]);
     all
 }
+fn words(env: &JNIEnv, s: Option<String>) -> jstring { s.and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw()) }
 fn floats(env: &JNIEnv, v: &[f32]) -> jfloatArray {
     let Ok(a) = env.new_float_array(v.len() as i32) else { return std::ptr::null_mut() };
     let _ = env.set_float_array_region(&a, 0, v);
@@ -42,8 +43,8 @@ unsafe extern "system" fn Java_app_scenes_Native_window(env: JNIEnv, _: JClass, 
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_show(_: JNIEnv, _: JClass, p: jlong, visible: jboolean) { player(p).show(visible != 0); }
 #[no_mangle]
-unsafe extern "system" fn Java_app_scenes_Native_look(env: JNIEnv, _: JClass, p: jlong, quality: jint, fps: jfloat, settings: JFloatArray) {
-    player(p).look(Look { quality: quality.clamp(0, 2) as u32, fps, settings: self::settings(&env, &settings) });
+unsafe extern "system" fn Java_app_scenes_Native_look(env: JNIEnv, _: JClass, p: jlong, quality: jint, fps: jfloat, settings: JFloatArray, extras: jint) {
+    player(p).look(Look { quality: quality.clamp(0, 2) as u32, fps, settings: self::settings(&env, &settings), extras: extras as u32 });
 }
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_clock(_: JNIEnv, _: JClass, p: jlong, hour: jfloat, rate: jfloat) { player(p).clock(hour, rate); }
@@ -62,9 +63,11 @@ unsafe extern "system" fn Java_app_scenes_Native_trim(_: JNIEnv, _: JClass, p: j
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_frames(_: JNIEnv, _: JClass, p: jlong) -> jlong { player(p).frames() as jlong }
 #[no_mangle]
-unsafe extern "system" fn Java_app_scenes_Native_problem(env: JNIEnv, _: JClass, p: jlong) -> jstring {
-    player(p).problem().and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw())
-}
+unsafe extern "system" fn Java_app_scenes_Native_problem(env: JNIEnv, _: JClass, p: jlong) -> jstring { words(&env, player(p).problem()) }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_loss(env: JNIEnv, _: JClass, p: jlong) -> jstring { words(&env, player(p).loss()) }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_extras(_: JNIEnv, _: JClass, p: jlong) -> jint { player(p).extras().map_or(-1, |e| e as jint) }
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_watch(_: JNIEnv, _: JClass, p: jlong, on: jboolean) { player(p).watch(on != 0); }
 #[no_mangle]
@@ -83,8 +86,8 @@ extern "system" fn Java_app_scenes_Native_benchOpen(mut env: JNIEnv, _: JClass, 
     }
 }
 #[no_mangle]
-unsafe extern "system" fn Java_app_scenes_Native_benchMeasure(mut env: JNIEnv, _: JClass, b: jlong, quality: jint, hour: jfloat, settings: JFloatArray, seconds: jfloat) -> jfloatArray {
-    let case = Case { quality: quality.clamp(0, 2) as u32, hour, settings: self::settings(&env, &settings) };
+unsafe extern "system" fn Java_app_scenes_Native_benchMeasure(mut env: JNIEnv, _: JClass, b: jlong, quality: jint, hour: jfloat, settings: JFloatArray, extras: jint, seconds: jfloat) -> jfloatArray {
+    let case = Case { quality: quality.clamp(0, 2) as u32, hour, settings: self::settings(&env, &settings), extras: extras as u32 };
     match (*(b as *mut Bench)).measure(&case, seconds) {
         Ok(f) => floats(&env, &[f.frame, f.cpu, f.width as f32, f.height as f32, f.load]),
         Err(e) => { fail(&mut env, e); std::ptr::null_mut() }

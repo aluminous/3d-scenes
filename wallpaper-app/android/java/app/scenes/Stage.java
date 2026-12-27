@@ -9,6 +9,8 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.view.Display;
 import android.view.MotionEvent;
@@ -19,6 +21,7 @@ import java.util.Calendar;
 /** One running copy of a scene: gives it a window and keeps it in step with the settings, the clock, the battery and the sensors. Everything here runs on the main thread. */
 final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener, SensorEventListener, PowerManager.OnThermalStatusChangedListener {
     private static final float SPARING = 20; // frames a second on battery saver, or when the phone is hot
+    private static final int ENOUGH = 300; // frames after which an extra has shown that it does no harm
 
     final Scene scene;
     private final Context context;
@@ -29,7 +32,11 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
     /** The battery saver went on or off, or the phone's clock was set or moved to another time zone. */
     private final BroadcastReceiver changes = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { if (player != 0) { look(); clock(); } } };
     private long player;
-    private boolean visible, sensing, hot;
+    private boolean visible, sensing, hot, trying;
+    private int extras;
+    private long proven; // the number of the frame with which the trial of the extras ends
+    private final Handler later = new Handler(Looper.getMainLooper());
+    private final Runnable prove = this::prove;
 
     /** The context must belong to the display it is shown on. */
     Stage(Context c, Scene s) {
@@ -51,6 +58,7 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
     void show(boolean on) {
         if (player == 0 || on == visible) return;
         visible = on;
+        prove();
         if (on) {
             IntentFilter f = new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
             f.addAction(Intent.ACTION_TIME_CHANGED);
@@ -93,6 +101,8 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
     /** See Native.speed. */
     float[] speed() { return player == 0 ? null : Native.speed(player); }
     String problem() { return player == 0 ? null : Native.problem(player); }
+    /** The extras that the scene can do on this phone, or -1 while that is not known yet. */
+    int extras() { return player == 0 ? -1 : Native.extras(player); }
     void close() {
         if (player == 0) return;
         show(false);
@@ -104,7 +114,21 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
     private void look() {
         float fps = chosen.getInt("fps", 30);
         if (hot || power.isPowerSaveMode()) fps = Math.min(fps, SPARING);
-        Native.look(player, chosen.getInt("quality", 1), fps, scene.values(chosen));
+        int now = scene.extras(chosen);
+        if (now != extras) { extras = now; proven = frames() + ENOUGH; Native.loss(player); prove(); } // what was lost before is not their fault
+        Native.look(player, chosen.getInt("quality", 1), fps, scene.values(chosen), extras);
+    }
+    /**
+     * Keeps a trial going for as long as the scene is on show and has drawn too little with its extras. It has to begin before the drawing thread hears of them. See Scene.trial.
+     * If the graphics device is lost meanwhile, the extra does not get to try again. Rays never quite pass: a chip may hang only once the scene comes to some other place.
+     */
+    private void prove() {
+        later.removeCallbacks(prove);
+        boolean still = visible && extras != 0 && frames() < proven, rays = (extras & Scene.RAYS) != 0;
+        String loss = still || rays ? Native.loss(player) : null;
+        if (loss != null) { scene.takeBack(context, loss); return; } // which leads back here, by way of `look`
+        if (still != trying) scene.trial(context, trying = still);
+        if (still || visible && rays) later.postDelayed(prove, 500); // sooner than the drawing thread tries again
     }
     private void clock() {
         int day = chosen.getInt("day", Scene.REAL_TIME);

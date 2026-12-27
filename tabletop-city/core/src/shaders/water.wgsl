@@ -21,13 +21,14 @@ fn wake(p: vec2f, boat: vec4f) -> vec3f {
 
 @fragment
 fn fs(p: Point) -> @location(0) vec4f {
+    begin_pixel(p.clip);
     let at = p.spot;
     let look = look_at(at);
     var eye = frame.eye - at;
     let dist = length(eye);
     eye /= dist;
     let near = rise(2600., 300., dist);
-    let size = fwidth(at.xz);
+    let size = fwidth(at.xz) * frame.fine;
     var n = waves(at.xz, frame.time, 1.35, max(size.x, size.y));
     var foam = 0.;
     for (var i = 0; i < 8; i++) {
@@ -65,7 +66,7 @@ fn fs(p: Point) -> @location(0) vec4f {
         }
     }
 
-    let sun = shadow(at, vec3f(0., 1., 0.)) * cloud_shadow(at);
+    let sun = sunlight(at, vec3f(0., 1., 0.), false) * cloud_shadow(at);
     let direct = max(dot(n, frame.sun), 0.);
     let mirror = .02 + .98 * fifth(1. - max(dot(n, eye), 0.));
     var r = reflect(-eye, n);
@@ -98,5 +99,5 @@ fn fs(p: Point) -> @location(0) vec4f {
     }
     col += rim * vec3f(.6, .8, 1.);
     let mirrors = mirror * mix(.5, 1., look) * (1. - foam);
-    return vec4f(haze(col, at, eye, look), saturate(mirrors * 1.3 + .04));
+    return water_mirrors(haze(col, at, eye, look), look, saturate(mirrors * 1.3 + .04));
 }

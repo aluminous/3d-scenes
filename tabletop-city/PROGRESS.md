@@ -2,7 +2,7 @@
 
 The page in `src/` stays as the reference; the Rust version lives beside it. What is where, and how to build it, is in `README.md`.
 
-**Done; nothing is blocked.** What could not be checked here: there is no graphics card and no phone, so the speed there is unknown, and no Safari or Firefox.
+**Done; nothing is blocked.** Rays are a trial, see below. What could not be checked: phones, so the speed there is unknown, and Safari and Firefox. All but the rays was measured without a graphics card.
 
 ## How close it is
 
@@ -40,6 +40,48 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 - Optimization: a compute shader picks the trees and how finely each is drawn (indirect draws), shadows of all that stands still are kept while the view hardly moves, walls that face away are left out, near things are drawn first (a pixel is painted 1.4 to 1.8 times on average). On phones the blur far from the focus and textures on slanted surfaces cost less.
 - Improvements beyond the original: see `README.md`.
 - Review of all Rust code by fresh eyes, in seven parts. What was clear-cut is fixed, in both versions where both had the fault.
+
+## Rays, a trial
+
+On an Apple M5 with 10 graphics cores, macOS 27.3, with wgpu 31.0.1 and its experimental ray queries. `README.md` says what rays find out and how it is made.
+
+| Time for one frame of 2560 x 1600, in ms | Without rays | `sky` | `sun` | `mirrors` | All three |
+|---|---|---|---|---|---|
+| River, whole city, paper look | 9.5 | 14.6 | 17.0 | 11.2 | 20.3 |
+| River, whole city | 10.5 | 15.9 | 18.2 | 14.9 | 24.6 |
+| River, street | 9.1 | 12.5 | 14.9 | 10.9 | 17.1 |
+| River, downtown | 9.6 | 15.4 | 16.4 | 17.0 | 25.8 |
+| River, along the river, golden hour | 10.2 | 15.5 | 18.2 | 15.1 | 24.8 |
+| River, street at night | 9.1 | 12.6 | 14.7 | 10.8 | 17.0 |
+| River, park, paper look | 9.3 | 13.1 | 16.4 | 10.4 | 17.9 |
+| **All seven** | **67.3** | **99.6** | **115.8** | **90.3** | **147.5** |
+
+- **Without rays nothing has changed**: 30 pictures of all places differ from those before by no more than two runs of the same program do (0.02 % of pixels by more than 3 of 255), and a frame takes the same time.
+- **Memory**: a program that keeps drawing at this size takes 2.0 GB instead of 1.4. wgpu can pack finished nets more tightly (`compact_blas`), which is not done yet.
+- **What it shows**: arches of bridges mirrored whole in the river, where the lens smears the wall over them; glass towers that mirror streets, roofs and each other; mountains upside down in lake and sea; clear shadows by moonlight; deeper shade under crowns and parasols.
+- **Brightness**: by day within 4 % of before. In the golden hour 2 to 7 % darker and at night up to 10 %, as less light truly gets down into the streets.
+- **In motion**: while the camera moves, pictures differ from settled ones by 0.2 to 0.3 of 255 on average.
+- **What is left**: something thinner than a pixel finds no ray of its own and is drawn as without rays. Where shallow water mirrors a glass tower, its fine ribs come out a little grainy.
+- **What would make it cheaper**: the sun costs most, up to eight rays for each pixel near the edge of a shadow. Four might do. `sky` could make do with one pixel in sixteen.
+- **Tests**: wgpu's device that does nothing builds no scenes for rays either, and then complains that they are missing. The tests let that one complaint pass.
+- **Vulkan**: Mesa's software driver (llvmpipe, 26.0.0-devel) draws the same pictures as the M5, in both looks, by day and at night, but for clouds, which differ without rays as well. It showed two faults that Metal had let pass. What comes or goes shrinks to nothing, and Vulkan forbids to put that into a scene: the driver never came back from it. Now it is left out. And rays had no guard against directions that are not numbers. Now they do, which costs about 1 % of a frame.
+- **Not tried**: graphics chips other than the M5, phones above all, and Direct3D 12.
+
+## GSR 2, a trial
+
+On the same M5, with the wallpaper's sizes for a screen of 1080 x 2400 with 440 dots per inch. `README.md` says how it is made.
+
+| Quality | Without GSR 2 | With it: drawn | shown | A frame without | with | With rays, without | with |
+|---|---|---|---|---|---|---|---|
+| Low | 393 x 873 | 236 x 524 | 471 x 1047 | 2.1 ms | 2.1 ms | 4.3 ms | 3.4 ms |
+| Medium | 589 x 1309 | 353 x 785 | 707 x 1571 | 3.0 ms | 2.6 ms | 6.4 ms | 4.7 ms |
+| High | 785 x 1745 | 471 x 1047 | 942 x 2094 | 4.0 ms | 3.6 ms | 9.1 ms | 6.3 ms |
+
+- **Picture**, at medium quality while the camera moves, compared with one for which twice as many pixels as the screen has were drawn along each edge, with four samples each. Five views differ from it by 1.7 to 5.6 of 255 without GSR 2, by 2.3 to 6.2 with it. They keep 77 to 94 % of its sharpness without, 67 to 87 % with it. So it comes out a little softer; in return edges have no stairs, where the paper look has them otherwise.
+- **What it takes**: patterns as fine as the shown pixels ask for, a sharp look-up of the picture before, and the motion of everything that moves by itself. As Qualcomm has it, poles of street lamps vanished while the camera moved.
+- **What is left**: the thinnest poles come and go a little, and wheels and legs are soft.
+- **Tried without gain**: never forgetting where the distance jumps, or only while things move fast; counting new pixels by how near they are while the camera is slow; patterns as fine as the drawn pixels ask for.
+- **Not tried**: phones, for which it is made. The blur costs the M5 as much as painting the city does, and GSR 2 makes that no cheaper; where painting costs more, it saves more.
 
 ## Faults that both versions had, now repaired
 

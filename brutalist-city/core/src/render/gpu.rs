@@ -47,6 +47,8 @@ pub enum Holds {
     /// Takes the nearest texel, which is all that depth allows.
     Nearest,
     Compare,
+    /// What rays may meet: see rays.rs.
+    Scene,
 }
 
 impl Holds {
@@ -83,6 +85,7 @@ impl Holds {
             Holds::Sampler => BindingType::Sampler(SamplerBindingType::Filtering),
             Holds::Nearest => BindingType::Sampler(SamplerBindingType::NonFiltering),
             Holds::Compare => BindingType::Sampler(SamplerBindingType::Comparison),
+            Holds::Scene => BindingType::AccelerationStructure { vertex_return: false },
         }
     }
 }
@@ -153,6 +156,16 @@ pub const OVER: BlendState = BlendState {
 };
 
 impl Gpu {
+    /// Whether shaders can ask what a ray meets.
+    pub fn traces(&self) -> bool {
+        self.device.features().contains(Features::EXPERIMENTAL_RAY_QUERY)
+    }
+
+    /// What else a buffer with corners or triangles has to be good for if rays shall meet them.
+    pub fn for_rays(&self) -> BufferUsages {
+        if self.traces() { BufferUsages::BLAS_INPUT | BufferUsages::STORAGE } else { BufferUsages::empty() }
+    }
+
     pub fn buffer(&self, label: &str, usage: BufferUsages, size: u64) -> Buffer {
         let usage = usage | BufferUsages::COPY_DST;
         self.device.create_buffer(&BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
@@ -215,8 +228,11 @@ impl Gpu {
 
     pub fn module(&self, label: &str, source: &str) -> ShaderModule {
         let descriptor = ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(source.into()) };
-        // Safety: these are our own shaders. Their loops all end and their indices stay in range, so the guards are not needed.
-        unsafe { self.device.create_shader_module_trusted(descriptor, ShaderRuntimeChecks::unchecked()) }
+        // A graphics card may stop for good over a ray whose direction is not a number, so rays keep their guards.
+        let checks =
+            ShaderRuntimeChecks { ray_query_initialization_tracking: true, ..ShaderRuntimeChecks::unchecked() };
+        // Safety: these are our own shaders. Their loops all end and their indices stay in range, so no other guards are needed.
+        unsafe { self.device.create_shader_module_trusted(descriptor, checks) }
     }
 
     pub fn layout(&self, label: &str, visibility: ShaderStages, kinds: &[(u32, Holds)]) -> BindGroupLayout {

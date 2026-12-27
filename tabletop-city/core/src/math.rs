@@ -43,6 +43,11 @@ impl Mat {
     pub fn row(&self, r: usize) -> [f64; 4] {
         self.0.map(|c| c[r])
     }
+    /// The same view, but every pixel shows what lies this far beside it, to the right and up. 1 is half of the picture.
+    pub fn beside(&self, [right, up]: [f64; 2]) -> Mat {
+        // y points down, see `perspective`
+        Mat(self.0.map(|[x, y, z, w]| [x - right * w, y + up * w, z, w]))
+    }
     pub fn single(&self) -> [[f32; 4]; 4] {
         self.0.map(|c| c.map(|v| v as f32))
     }

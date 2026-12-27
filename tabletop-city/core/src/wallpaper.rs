@@ -7,6 +7,7 @@ use wgpu::*;
 use crate::gpu::Gpu;
 use crate::light::Hour;
 use crate::math::*;
+use crate::rays::Traced;
 use crate::scene::{Quality, Scene, Style};
 
 /// What can change from one frame to the next.
@@ -22,6 +23,8 @@ pub struct Input<'a> {
     pub page: f32,
     /// How far the phone is turned from how it is held, -1 to 1: its right edge down, its top edge back.
     pub tilt: [f32; 2],
+    /// Whether GSR 2 puts the pictures together. Only `new` looks at it.
+    pub gsr2: bool,
 }
 
 /// The cities to choose from: the first one was tuned by hand.
@@ -70,12 +73,19 @@ pub struct Wallpaper {
     tall: f64,
 }
 
-/// How much work goes into a picture, and how many of its pixels go to a dp.
+/// With GSR 2, a picture has so many times as many pixels along an edge, and this share of them is drawn. It looks about as
+/// sharp then, and is less work.
+const FINER: f64 = 1.2;
+const DRAWN: f64 = 0.5;
+
+/// How much work goes into a picture, and how many of its pixels go to a dp. A device that can trace rays does so at every
+/// quality: the app asks for one only if that is switched on.
 fn effort(quality: u32) -> (Quality, f64) {
+    let small = Quality { traced: Traced::ALL, ..Quality::SMALL };
     match quality {
-        0 => (Quality { samples: 1, ..Quality::SMALL }, 1.0),
-        1 => (Quality::SMALL, 1.5),
-        _ => (Quality { maps: 512, sky: [4096, 1024], ..Quality::SMALL }, 2.0),
+        0 => (Quality { samples: 1, ..small }, 1.0),
+        1 => (small, 1.5),
+        _ => (Quality { maps: 512, sky: [4096, 1024], ..small }, 2.0),
     }
 }
 /// A setting, or its default if there is none.
@@ -116,7 +126,7 @@ fn tour(settings: &[f32]) -> Tour {
 impl Wallpaper {
     /// Builds the city and traces its first clouds. What `quality` says about detail counts until the end.
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
-        let quality = effort(quality).0;
+        let quality = Quality { gsr2: first.gsr2, ..effort(quality).0 };
         let choice = choice(first.settings);
         let world = World::build(choice.0, choice.1, quality.much);
         let mut scene = Scene::new(Gpu { device, queue, timer: None }, format, world, quality);
@@ -138,16 +148,18 @@ impl Wallpaper {
         w
     }
 
-    /// `width` and `height`: of the window, in pixels. `density`: how many of them go to a dp. Returns the size to draw
-    /// at.
+    /// `width` and `height`: of the window, in pixels. `density`: how many of them go to a dp. Returns the size of the
+    /// picture.
     pub fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) {
-        let sharp = effort(quality).1;
+        let sharp = effort(quality).1 * if self.quality.gsr2 { FINER } else { 1.0 };
         let most = f64::from(self.scene.gpu.device.limits().max_texture_dimension_2d);
         let [w, h] = [width, height].map(|n| f64::from(n.max(1)));
-        let scale = (sharp / within(density, 0.5, 10.0)).min(most / w.max(h)).min(1.0);
+        let wanted = sharp / within(density, 0.5, 10.0);
+        let scale = wanted.min(most / w.max(h)).min(1.0);
         self.tall = clamp(2.0 - 2.0 * w / h, 0.0, 1.0);
         let size = [w, h].map(|n| (n * scale).round().max(2.0) as u32);
-        self.scene.resize(size);
+        // where the window has fewer pixels than wanted, no fewer are drawn for that
+        self.scene.resize_from(DRAWN * wanted / scale, size);
         self.jump();
         (size[0], size[1])
     }

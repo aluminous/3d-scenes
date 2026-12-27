@@ -2,7 +2,7 @@
 
 use crate::body;
 use crate::env::Weather;
-use crate::render::{Gpu, Quality, Renderer};
+use crate::render::{Gpu, Quality, Renderer, Traced};
 use crate::scene::{Aside, Scene};
 use wgpu::*;
 
@@ -19,6 +19,8 @@ pub struct Input<'a> {
     pub page: f32,
     /// How far the phone is turned from how it is held, -1 to 1: its right edge down, its top edge back.
     pub tilt: [f32; 2],
+    /// Whether GSR 2 puts the frames together. Only `new` looks at it.
+    pub gsr2: bool,
 }
 
 /// The settings, understood.
@@ -57,11 +59,13 @@ pub struct Wallpaper {
     tilt: [f64; 2],
 }
 
-/// How much work goes into a picture, and how many pixels of it are drawn at most. Earlier frames fill the rest.
+/// How much work goes into a picture, and how many pixels of it are drawn at most. Earlier frames fill the rest. A device that
+/// can trace rays does so at every quality: the app asks for one only if that is switched on.
 fn effort(quality: u32) -> (Quality, f64) {
+    let low = Quality { traced: Traced::ALL, ..Quality::LOW };
     match quality {
-        0 => (Quality { pixels: 1.4e6, ..Quality::LOW }, 0.35e6),
-        1 => (Quality { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..Quality::LOW }, 0.65e6),
+        0 => (Quality { pixels: 1.4e6, ..low }, 0.35e6),
+        1 => (Quality { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..low }, 0.65e6),
         _ => (Quality::HIGH, 1.2e6),
     }
 }
@@ -76,7 +80,8 @@ impl Wallpaper {
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
         let gpu = Gpu { device, queue, timer: None, readable: false };
         // the size does not matter yet
-        let mut renderer = Renderer::new(gpu, format, effort(quality).0, [16, 16]);
+        let effort = Quality { gsr2: first.gsr2, ..effort(quality).0 };
+        let mut renderer = Renderer::new(gpu, format, effort, [16, 16]);
         renderer.add_folk(&body::crowd());
         let mut scene = Scene::new(renderer);
         scene.hour_runs = false;
