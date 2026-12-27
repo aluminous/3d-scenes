@@ -55,7 +55,7 @@ On a graphics card that can trace rays, three things no longer have to be guesse
 - **`sun`**: what stands in the light of the sun or the moon. Edges of shadows get wider the further away the thing is that throws them. Otherwise that comes out of maps of shadows, whose edges are about equally soft everywhere.
 - **`mirrors`**: what glass and water mirror. Otherwise windows know only how high the houses are, and for water the lens looks in the finished picture, which knows nothing of what is hidden or beyond its edge.
 
-The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limits_for_rays()`. Without that feature everything is drawn as always. No browser has it. `native` shows what rays do, and so does the wallpaper app on a Mac, which has a switch for them (`wallpaper-app/macos`).
+The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limits_for_rays()`. Without that feature everything is drawn as always. No browser has it. `native` shows what rays do, and so does the wallpaper app, which has a switch for them on Android and on a Mac (`wallpaper-app`).
 
 - `rays.rs` keeps the city a second time, as nets round its triangles: one scene for what stands still, made once, and one for what moves, made for every picture. People bend, so there are nets for ten poses, and everybody gets the one that fits best.
 - `finder.rs` sends out all rays in passes of their own, before the city is painted. The shaders that paint it only look up what has been found. They must not trace rays themselves: on an M5 that made them several times slower, even where no ray was ever sent out.

@@ -2,7 +2,7 @@
 #[macro_use]
 mod adapter;
 
-use adapter::{Core, Input, GSR2, RAYS};
+use adapter::{abi::GSR2, Core, Input, RAYS};
 use brutalist_city::wallpaper::{self, Wallpaper};
 use wgpu::*;
 

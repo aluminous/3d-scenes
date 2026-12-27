@@ -85,6 +85,11 @@ for d in ("java/app/scenes", "res/xml", "res/values", "res/drawable-nodpi", "ass
 xml = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
 quoted = lambda s: xml(s).replace("\\", "\\\\").replace("'", "\\'")
 (gen / "assets/scenes.json").write_text(json.dumps([s for s, _, _ in scenes], ensure_ascii=False))
+# GSR 2 has a license that the app has to show
+if any("gsr2" in s["uses"] for s, _, _ in scenes):
+    license = next((f for d in folders for f in (APP.parent / d.name).glob("core/**/gsr2-license.txt")), None)
+    need(license, "scenes", "no gsr2-license.txt in the core of a scene that uses it")
+    shutil.copy(license, gen / "assets/gsr2-license.txt")
 parts, words = [], []
 for s, thumb, _ in scenes:
     i = s["id"]
@@ -104,7 +109,8 @@ for s, thumb, _ in scenes:
 
 # ---- the Android side
 tools = None if check else newest("build-tools/[0-9]*[0-9]")
-jar = Path(os.environ["ANDROID_JAR"]) if check else sdk / f"platforms/android-{TARGET}/android.jar"
+# a later edition of the same platform, such as 36.1, does as well
+jar = Path(os.environ["ANDROID_JAR"]) if check else newest(f"platforms/android-{TARGET}*") / "android.jar"
 need(jar.exists(), "ANDROID_HOME", f"no {jar}")
 aapt2 = os.environ["AAPT2"] if check else tools / "aapt2"
 run(aapt2, "compile", "--dir", HERE / "res", "-o", work / "res1.zip")

@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -23,10 +24,14 @@ final class Scene {
 
     static final int REAL_TIME = 0, FIXED = 1, FAST = 2;
     static final int FAST_DAY = 600; // seconds
+    /** Extras: what some scenes can do on some phones, if it is switched on. The same bits as in adapter/abi.rs. */
+    static final int RAYS = 1, GSR2 = 2;
 
     String id, name, about;
     int color;
     boolean hour, tilt, down, page, touch;
+    /** The extras that it can do. */
+    int can;
     final List<Setting> settings = new ArrayList<>();
 
     private static List<Scene> all;
@@ -34,18 +39,25 @@ final class Scene {
     /** Every scene in the app, in the order of the picker. */
     static synchronized List<Scene> all(Context c) {
         if (all == null) {
-            try (InputStream in = c.getAssets().open("scenes.json")) {
-                JSONArray a = new JSONArray(new Scanner(in, "UTF-8").useDelimiter("\\A").next());
+            try {
+                JSONArray a = new JSONArray(asset(c, "scenes.json"));
                 List<Scene> list = new ArrayList<>();
                 for (int i = 0; i < a.length(); i++) list.add(new Scene(a.getJSONObject(i)));
+                for (Scene s : list) s.recover(c);
                 all = list;
-            } catch (IOException | JSONException e) { throw new IllegalStateException(e); } // the build checks this file
+            } catch (JSONException e) { throw new IllegalStateException(e); } // the build checks this file
         }
         return all;
     }
     static Scene find(Context c, String id) {
         for (Scene s : all(c)) if (s.id.equals(id)) return s;
         return all(c).get(0);
+    }
+
+    /** A text that comes with the app. */
+    static String asset(Context c, String name) {
+        try (InputStream in = c.getAssets().open(name)) { return new Scanner(in, "UTF-8").useDelimiter("\\A").next(); }
+        catch (IOException e) { throw new IllegalStateException(e); }
     }
 
     private Scene(JSONObject o) throws JSONException {
@@ -59,6 +71,7 @@ final class Scene {
         down = uses.contains("\"down\"");
         page = uses.contains("\"page\"");
         touch = uses.contains("\"touch\"");
+        can = (uses.contains("\"rays\"") ? RAYS : 0) | (uses.contains("\"gsr2\"") ? GSR2 : 0);
         JSONArray a = o.getJSONArray("settings");
         for (int i = 0; i < a.length(); i++) {
             JSONObject s = a.getJSONObject(i);
@@ -87,6 +100,31 @@ final class Scene {
         for (int i = 0; i < v.length; i++) v[i] = p.getFloat(key(settings.get(i)), settings.get(i).first);
         return v;
     }
+    /** The extras that are switched on. */
+    int extras(SharedPreferences p) { return can & ((p.getBoolean("rays", false) ? RAYS : 0) | (p.getBoolean("gsr2", false) ? GSR2 : 0)); }
+    static String names(int extras) { return extras == RAYS ? "Ray tracing" : extras == GSR2 ? "GSR 2" : extras == 0 ? "Neither" : "Both"; }
+
+    /** How many copies of the scene are new to their extras. */
+    private int trials;
+    /**
+     * Begins or ends a trial. A graphics driver that fails at an extra can take the whole app with it, the wallpaper as well, and would do so again at every start. So there is a file for as long
+     * as the scene has not drawn for a while with its extras. If it is still there when the app starts, the app did not survive them, and one is switched off.
+     */
+    void trial(Context c, boolean on) {
+        trials += on ? 1 : -1;
+        if (trials == 0) { trialFile(c).delete(); return; }
+        try (FileOutputStream f = new FileOutputStream(trialFile(c))) { f.getFD().sync(); } // some drivers take the whole phone along
+        catch (IOException e) { /* then without */ }
+    }
+    private void recover(Context c) { if (trialFile(c).delete()) takeBack(c, ""); }
+    /** Switches an extra off that the graphics driver has failed at. Of both, rays are the more daring. The scene's page tells. why: in the driver's words, or empty if the app did not live to hear them. */
+    void takeBack(Context c, String why) {
+        SharedPreferences p = chosen(c);
+        int on = extras(p), off = (on & RAYS) != 0 ? RAYS : on;
+        p.edit().putBoolean("rays", false).putBoolean("gsr2", (on & ~off & GSR2) != 0).putString("why", why).putInt("fell", off).apply();
+    }
+    private File trialFile(Context c) { return new File(c.getFilesDir(), "trial_" + id); }
+
     Bitmap thumb(Context c) {
         try (InputStream in = c.getAssets().open("thumb/" + id + ".webp")) { return BitmapFactory.decodeStream(in); }
         catch (IOException e) { return null; }

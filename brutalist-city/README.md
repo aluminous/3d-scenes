@@ -60,7 +60,7 @@ On a graphics card that can trace rays, four things no longer have to be guessed
 | `sky` | How much light comes from all sides follows from how high the houses around stand. | Rays go out from one pixel in four and look: at the sky, at sunny walls, at lit windows. What the frames before have found counts, too. |
 | `bounce` | What sunny places throw back (step 4) is followed through the map of heights, which knows no space below a bridge. | It is followed through the city itself. |
 
-The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limits_for_rays()`. Without that feature everything is drawn as always, by the same shaders. No browser has it. `native` shows what rays do, and so does the wallpaper app on a Mac, which has a switch for them (`wallpaper-app/macos`).
+The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limits_for_rays()`. Without that feature everything is drawn as always, by the same shaders. No browser has it. `native` shows what rays do, and so does the wallpaper app, which has a switch for them on Android and on a Mac (`wallpaper-app`).
 
 - `rays.rs` keeps the city a second time, as trees of boxes around its triangles: one for each stretch and each kind of thing, built once, and one above them all, built in every frame. People bend, so those nearby are posed on the graphics card first.
 - There are two files of shaders for each of the four, with the same functions in both: one ends in `_guess`, the other in `_traced`.

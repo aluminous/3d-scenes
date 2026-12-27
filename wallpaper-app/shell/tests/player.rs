@@ -8,8 +8,10 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 static OPEN: AtomicU32 = AtomicU32::new(0);
 static LOADS: AtomicU32 = AtomicU32::new(0);
 static LOAD_MS: AtomicU64 = AtomicU64::new(0);
+static BAD: AtomicU32 = AtomicU32::new(0); // whether loading fails
 static ATTACHED: AtomicU32 = AtomicU32::new(0); // the width of the window in use
 static ANSWER: AtomicU32 = AtomicU32::new(DRAWN);
+static FRAME_MS: AtomicU64 = AtomicU64::new(0);
 static EXTRAS: AtomicU32 = AtomicU32::new(0); // that the scene was opened with
 static STILL: AtomicU32 = AtomicU32::new(0); // frames with no time passed
 static WATCHED: AtomicU32 = AtomicU32::new(0);
@@ -25,7 +27,7 @@ unsafe extern "C" fn load(_: *mut c_void, _: u32, i: *const Input) -> bool {
     rule(ATTACHED.load(SeqCst) == 0, "loading with a window");
     LOADS.fetch_add(1, SeqCst);
     std::thread::sleep(Duration::from_millis(LOAD_MS.load(SeqCst)));
-    true
+    BAD.load(SeqCst) == 0
 }
 unsafe extern "C" fn attach(_: *mut c_void, _: *mut c_void, w: u32, _: u32, _: f32, _: u32) -> bool { rule(ATTACHED.swap(w, SeqCst) == 0, "attached twice"); true }
 unsafe extern "C" fn detach(_: *mut c_void) { rule(ATTACHED.swap(0, SeqCst) != 0, "detached twice") }
@@ -35,6 +37,7 @@ unsafe extern "C" fn frame(_: *mut c_void, i: *const Input) -> u32 {
     *SEEN.lock().unwrap() = Some(*i);
     ASKED.fetch_add(1, SeqCst);
     if (*i).dt == 0.0 { STILL.fetch_add(1, SeqCst); }
+    std::thread::sleep(Duration::from_millis(FRAME_MS.load(SeqCst)));
     ANSWER.swap(DRAWN, SeqCst)
 }
 unsafe extern "C" fn picture(_: *mut c_void, _: *const Input, _: u32, _: u32, _: *mut u8) -> bool { false }
@@ -55,6 +58,8 @@ fn begin(load_ms: u64) -> (MutexGuard<'static, ()>, Player) {
     STILL.store(0, SeqCst);
     LOAD_MS.store(load_ms, SeqCst);
     ANSWER.store(DRAWN, SeqCst); // a test that failed may have left another
+    FRAME_MS.store(0, SeqCst);
+    BAD.store(0, SeqCst);
     *BROKEN.lock().unwrap() = None;
     (g, Player::start([0.0; 3], Files::default(), || Ok(&PRETEND)))
 }
@@ -165,6 +170,61 @@ fn a_lost_device_and_short_memory_load_it_again() {
     p.show(true);
     wait(100);
     assert_eq!(LOADS.load(SeqCst), 3);
+    end(p);
+}
+#[test]
+fn a_loss_is_told_and_leaves_time_to_switch_an_extra_off() {
+    let (_g, p) = begin(0);
+    let plays = |loads: u32, extras: u32| until(|| LOADS.load(SeqCst) == loads && SEEN.lock().unwrap().is_some_and(|i| i.extras == extras));
+    p.show(true);
+    p.window(window(50));
+    until(|| p.frames() > 0);
+    ANSWER.store(RENEW, SeqCst);
+    plays(2, 0);
+    assert_eq!(p.loss(), None, "made again on purpose");
+    p.look(Look { extras: RAYS, ..Default::default() });
+    plays(3, RAYS);
+    *WHY.lock().unwrap() = "The chip hangs";
+    ANSWER.store(LOST, SeqCst);
+    until(|| p.loss().as_deref() == Some("The chip hangs"));
+    wait(1000);
+    assert_eq!((p.loss(), LOADS.load(SeqCst)), (None, 3), "told once, and not tried again yet");
+    p.look(Look::default());
+    let t = Instant::now();
+    plays(4, 0);
+    assert!(t.elapsed() < Duration::from_millis(500), "without the extra it goes on at once");
+    // the extra is switched off while a frame with it goes wrong
+    p.look(Look { extras: RAYS, ..Default::default() });
+    plays(5, RAYS);
+    FRAME_MS.store(300, SeqCst);
+    ASKED.store(0, SeqCst);
+    until(|| ASKED.load(SeqCst) > 1);
+    ANSWER.store(LOST, SeqCst);
+    p.look(Look::default());
+    FRAME_MS.store(0, SeqCst);
+    plays(6, 0);
+    *WHY.lock().unwrap() = "";
+    assert_eq!(p.loss(), None, "nobody needs to know any more");
+    end(p);
+}
+#[test]
+fn an_extra_is_not_to_blame_if_nothing_works() {
+    let (_g, p) = begin(0);
+    let rays = Look { extras: RAYS, ..Default::default() };
+    BAD.store(1, SeqCst);
+    p.show(true);
+    p.window(window(50));
+    until(|| p.problem().is_some());
+    p.look(rays);
+    until(|| LOADS.load(SeqCst) == 2);
+    wait(100);
+    assert_eq!((p.frames(), p.loss()), (0, None), "it does not start without rays either");
+    BAD.store(0, SeqCst);
+    p.look(Look::default());
+    until(|| p.frames() > 0);
+    BAD.store(1, SeqCst);
+    p.look(rays);
+    until(|| p.loss().is_some());
     end(p);
 }
 #[test]

@@ -64,6 +64,7 @@ struct State {
     tally: Tally,
     extras: Option<u32>, // that the scene can do here, once that is known
     problem: Option<String>,
+    loss: Option<String>, // why the graphics device was lost or did not start, until somebody asks
 }
 struct Shared { state: Mutex<State>, wake: Condvar }
 impl Shared { fn lock(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(|e| e.into_inner()) } }
@@ -87,6 +88,8 @@ pub struct Files { pub crash: CString, pub keep: CString }
 
 /// Frames after which a scene is asked once more whether anything is wrong.
 const LOOK_AGAIN: u32 = 90;
+/// How long the app has to switch an extra off after the graphics device was lost with it. The scene does not try again before.
+const SECOND_THOUGHTS: Duration = Duration::from_secs(2);
 
 /// What went wrong last, in the scene's own words.
 pub(crate) fn why(api: &Api, otherwise: &str) -> String {
@@ -110,7 +113,7 @@ impl Player {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 window: None, id: 0, held: 0, visible: false, quit: false, rest: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
-                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None,
+                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None,
             }),
             wake: Condvar::new(),
         });
@@ -154,6 +157,8 @@ impl Player {
     /// The extras that the scene can do on this graphics chip. None until the device is open.
     pub fn extras(&self) -> Option<u32> { self.shared.lock().extras }
     pub fn problem(&self) -> Option<String> { self.shared.lock().problem.clone() }
+    /// Why the graphics device was lost, or did not start, if that has happened since this was last asked. Not told if the scene fails without any extra, too.
+    pub fn loss(&self) -> Option<String> { self.shared.lock().loss.take() }
 }
 impl Drop for Player {
     /// Waits only until the window is free. The thread may still be loading, so it finishes on its own.
@@ -177,6 +182,8 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
     let pause = |failures: u32| Duration::from_secs(if failures < 2 { 0 } else { 1 << failures.min(6) });
     let (mut last, mut next) = (None::<Instant>, Instant::now()); // last: when the frame before was asked for, none if out of sight since
     let mut missing = None; // what the scene has to do without
+    let mut tried = 0; // with which extras
+    let mut hopeless = false; // it fails without any extra, too, so none is to blame
     let (mut watched, mut seen) = (false, None::<Instant>); // whether the scene measures its frames, and when it last drew one, none if out of sight since
     let release = |scene: &Option<Scene>, on: &mut Option<Attached>| {
         if let Some(old) = on.take() {
@@ -199,6 +206,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         };
         let (id, look) = (s.id, s.look);
         let now = Instant::now();
+        if look.extras != tried { (tried, failures, next) = (look.extras, 0, now); } // what failed with others may do well with these
         if now < next { s = shared.wake.wait_timeout(s, next - now).unwrap_or_else(|e| e.into_inner()).0; continue; }
 
         // first time, or the graphics device was lost: load it, holding no window meanwhile
@@ -229,7 +237,9 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
             if scene.is_some() { next = Instant::now(); }
             else {
                 failures += 1;
+                hopeless |= tried == 0;
                 s.problem = Some(why(api, "The graphics device did not start."));
+                if s.look.extras == tried && !hopeless { s.loss = s.problem.clone(); }
                 next = Instant::now() + pause(failures.max(2));
             }
             last = None;
@@ -261,8 +271,10 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         if watch && answer == DRAWN { unsafe { (api.cost)(p, &mut cost) } }
         if answer == LOST || answer == RENEW { release(&scene, &mut on); scene = None; failures += (answer == LOST) as u32; }
         let step = Duration::from_secs_f32(1.0 / look.fps.clamp(1.0, 240.0));
-        next = if answer == DRAWN { (next + step).max(Instant::now().checked_sub(step).unwrap_or(now)) } else { Instant::now() + Duration::from_millis(30) + if answer == LOST { pause(failures) } else { Duration::ZERO } };
-        let mut trouble = (answer == LOST && drawn == 0).then(|| why(api, "The graphics device stopped."));
+        next = if answer == DRAWN { (next + step).max(Instant::now().checked_sub(step).unwrap_or(now)) } else { Instant::now() + Duration::from_millis(30) + if answer == LOST { pause(failures).max(if tried == 0 { Duration::ZERO } else { SECOND_THOUGHTS }) } else { Duration::ZERO } };
+        let loss = (answer == LOST).then(|| why(api, "The graphics device stopped."));
+        let mut trouble = loss.clone().filter(|_| drawn == 0);
+        hopeless = answer != DRAWN && (hopeless || tried == 0 && trouble.is_some());
         if answer == DRAWN && drawn == LOOK_AGAIN {
             // some things turn out only while it plays
             let all: Vec<_> = why(api, "").lines().filter(|l| l.starts_with("The graphics driver")).map(str::to_string).collect();
@@ -270,6 +282,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         }
         s = shared.lock();
         if trouble.is_some() { s.problem = trouble; }
+        if loss.is_some() && s.look.extras == tried && !hopeless { s.loss = loss; } // others, switched on meanwhile, are not to blame
         if answer == DRAWN {
             s.frames += 1;
             let gap = seen.replace(now).map_or(0.0, |t| (now - t).as_secs_f32() * 1e3);

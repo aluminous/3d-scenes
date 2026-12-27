@@ -19,6 +19,7 @@ import java.util.Locale;
 /** Measures how fast scenes can be drawn, changing one thing at a time. The drawing happens out of sight, so the display's own pace does not limit it. */
 public class BenchPage extends Activity {
     private static final String[] DETAIL = { "Low", "Medium", "High" };
+    private static final String EXTRAS = "Ray tracing and GSR 2";
     /** One thing to measure, and what came of its two turns. */
     private static final class Case {
         final Scene scene;
@@ -26,15 +27,16 @@ public class BenchPage extends Activity {
         final int quality;
         final float hour;
         final float[] values;
+        final int extras;
         final List<float[]> turns = new ArrayList<>(); // frame, processor, width, height, loading
         String problem;
-        Case(Scene s, String name, int quality, float hour, float[] values) { scene = s; this.name = name; this.quality = quality; this.hour = hour; this.values = values; }
+        Case(Scene s, String name, int quality, float hour, float[] values, int extras) { scene = s; this.name = name; this.quality = quality; this.hour = hour; this.values = values; this.extras = extras; }
         float mean(int i) { float sum = 0; for (float[] t : turns) sum += t[i]; return sum / turns.size(); }
     }
 
     private Scene scene;
     private SharedPreferences chosen;
-    private int subject; // 0 detail, then time of day if the scene has it, then its settings, then every scene
+    private int subject; // 0 detail, then time of day if the scene has it, then its settings, then its extras if it has any, then every scene
     private final List<String> subjects = new ArrayList<>();
     private TextView state;
     private LinearLayout rows;
@@ -52,6 +54,7 @@ public class BenchPage extends Activity {
         subjects.add("Detail");
         if (scene.hour) subjects.add("Time of day");
         for (Scene.Setting s : scene.settings) subjects.add(s.name);
+        if (scene.can != 0) subjects.add(EXTRAS);
         subjects.add("Every scene");
 
         LinearLayout list = new LinearLayout(this);
@@ -81,19 +84,20 @@ public class BenchPage extends Activity {
 
     private List<Case> cases() {
         List<Case> l = new ArrayList<>();
-        int quality = chosen.getInt("quality", 1), first = scene.hour ? 2 : 1;
+        int quality = chosen.getInt("quality", 1), first = scene.hour ? 2 : 1, extras = scene.extras(chosen);
         float hour = Stage.hour(chosen);
         float[] now = scene.values(chosen);
-        if (subject == 0) for (int i = 0; i < 3; i++) l.add(new Case(scene, DETAIL[i], i, hour, now));
-        else if (subject == subjects.size() - 1) for (Scene s : Scene.all(this)) l.add(new Case(s, s.name, quality, Stage.hour(s.chosen(this)), s.values(s.chosen(this))));
-        else if (subject < first) for (int h = 0; h < 24; h += 6) l.add(new Case(scene, h + ":00", quality, h, now));
+        if (subject == 0) for (int i = 0; i < 3; i++) l.add(new Case(scene, DETAIL[i], i, hour, now, extras));
+        else if (subject == subjects.size() - 1) for (Scene s : Scene.all(this)) l.add(new Case(s, s.name, quality, Stage.hour(s.chosen(this)), s.values(s.chosen(this)), s.extras(s.chosen(this))));
+        else if (subjects.get(subject).equals(EXTRAS)) { for (int e = 0; e <= scene.can; e++) if ((e & ~scene.can) == 0) l.add(new Case(scene, Scene.names(e), quality, hour, now, e)); }
+        else if (subject < first) for (int h = 0; h < 24; h += 6) l.add(new Case(scene, h + ":00", quality, h, now, extras));
         else {
             Scene.Setting s = scene.settings.get(subject - first);
             int n = s.choices != null ? s.choices.length : 3;
             for (int i = 0; i < n; i++) {
                 float[] v = now.clone();
                 v[subject - first] = s.choices != null ? i : s.from + (s.to - s.from) * i / 2;
-                l.add(new Case(scene, s.choices != null ? s.choices[i] : String.format(Locale.ROOT, "%.2f", v[subject - first]), quality, hour, v));
+                l.add(new Case(scene, s.choices != null ? s.choices[i] : String.format(Locale.ROOT, "%.2f", v[subject - first]), quality, hour, v, extras));
             }
         }
         return l;
@@ -133,7 +137,7 @@ public class BenchPage extends Activity {
                     open = c.scene;
                     bench = Native.benchOpen(c.scene.library(), c.scene.crashFile(this).getPath(), c.scene.keepFile(this).getPath(), size.width(), size.height(), density);
                 }
-                float[] t = Native.benchMeasure(bench, c.quality, c.hour, c.values, seconds);
+                float[] t = Native.benchMeasure(bench, c.quality, c.hour, c.values, c.extras, seconds);
                 String name = Native.benchChip(bench);
                 runOnUiThread(() -> { c.turns.add(t); chip = name; });
             } catch (IllegalStateException | LinkageError e) {
@@ -171,6 +175,8 @@ public class BenchPage extends Activity {
             Scene.Setting t = scene.settings.get(i);
             if (subject != i + (scene.hour ? 2 : 1)) s.append("\n").append(t.name).append(": ").append(t.choices != null ? t.choices[Math.min(Math.max(Math.round(v[i]), 0), t.choices.length - 1)] : String.format(Locale.ROOT, "%.2f", v[i]));
         }
+        int on = scene.extras(chosen);
+        if (!subjects.get(subject).equals(EXTRAS)) for (int e : new int[] { Scene.RAYS, Scene.GSR2 }) if ((scene.can & e) != 0) s.append("\n").append(Scene.names(e)).append((on & e) != 0 ? ": on" : ": off");
         return s.toString();
     }
     private void show(String now, String about) {
@@ -186,7 +192,7 @@ public class BenchPage extends Activity {
                 float ms = c.mean(0);
                 float[] a = c.turns.get(0);
                 big = String.format(Locale.ROOT, "%.1f ms", ms);
-                small = String.format(Locale.ROOT, "%.0f frames a second, processor %.1f ms, %.0f x %.0f", 1000 / ms, c.mean(1), a[2], a[3]);
+                small = String.format(Locale.ROOT, "%.0f frames a second, processor %.1f ms, picture %.0f x %.0f", 1000 / ms, c.mean(1), a[2], a[3]);
                 if (c.turns.size() == 2) small += String.format(Locale.ROOT, ", turns %.1f and %.1f", a[0], c.turns.get(1)[0]);
                 if (a[4] > 0) small += String.format(Locale.ROOT, ", ready in %.1f s", a[4]);
             }

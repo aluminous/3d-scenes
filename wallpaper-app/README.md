@@ -13,17 +13,30 @@ One Android app that holds the scenes as live wallpapers. Pick a scene, change i
 ## Build
 
 `ANDROID_HOME=/path/to/sdk android/build.py` makes `out/scenes-arm64-v8a.apk`, for a phone. For an emulator: `android/build.py x86_64 --quick --test`.
-It needs an NDK, build-tools and platform 36 in the SDK, a JDK (11 or later), Python 3, and `rustup target add aarch64-linux-android x86_64-linux-android`.
+It needs an NDK, build-tools and platform 36 (or 36.1) in the SDK, a JDK (11 or later), Python 3, and `rustup target add aarch64-linux-android x86_64-linux-android`.
 The app is signed with a test key, `android/test.keystore`, made on the first build. A phone takes an update only from the same key. It is not for giving the app to others.
 
 Tests: `cargo build -p scene-test && cargo test -p shell -p scene-test -p scene-archipelago` (some need a Vulkan driver; Mesa's software one will do).
+
+## Ray tracing and GSR 2
+
+Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched.
+
+- **Ray tracing** finds out what is mirrored and where light comes from, with Vulkan's ray queries. Few phones have them; on the others the switch is greyed out and says why. wgpu still calls its support an experiment.
+- **GSR 2** is Qualcomm's Snapdragon Game Super Resolution 2: the scene draws fewer pixels than it shows and fills in the others. It runs on any graphics chip. Its license is shown with the switch.
+
+A driver that fails at one of them can take the whole app with it, the wallpaper as well, and again at every start. So a file says that a scene is new to its extras, until it has drawn 300 frames with them. If it is still there when the app starts, the extra is switched off, and the scene's page says so (`Scene.trial`).
+
+Or the driver gives up on the scene and the app lives on. Then the extra is switched off at once, and the scene goes on without it (`Stage.prove`). GSR 2 has passed after those 300 frames; rays never quite do, as a chip may hang only once the scene comes to some other place.
+
+`INTERFACE.md` calls them extras; a scene that can do one says so in its `scene.json`.
 
 ## Measure speed
 
 Both are in every scene's settings, and need nothing from the scene itself.
 
-- **Show the speed** puts frames a second, the longest gap between two, and the time that the graphics chip and the processor spend on a frame over the scene. A chip with time to spare slows down to save power, so its time here can be longer than in the benchmark. The wallpaper itself never shows or measures anything.
-- **Benchmark** draws out of sight, as fast as the phone can, and compares the detail levels, times of day, the choices of one setting, or every scene. Each choice gets two turns, the second round in reverse order, so that a phone that slows down is fair to all. The time given is from one finished frame to the next, without the wait at the end (`shell/src/bench.rs`).
+- **Show the speed** puts frames a second, the longest gap between two, the time that the graphics chip and the processor spend on a frame, and the size of the finished picture over the scene. With GSR 2, and in the brutalist city always, fewer pixels than that are drawn. A chip with time to spare slows down to save power, so its time here can be longer than in the benchmark. The wallpaper itself never shows or measures anything.
+- **Benchmark** draws out of sight, as fast as the phone can, and compares the detail levels, times of day, the choices of one setting, ray tracing and GSR 2, or every scene. Each choice gets two turns, the second round in reverse order, so that a phone that slows down is fair to all. The time given is from one finished frame to the next, without the wait at the end (`shell/src/bench.rs`).
 
 ## When a scene does not start, or lacks something
 
