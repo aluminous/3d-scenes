@@ -47,8 +47,8 @@ button[aria-pressed=true], button[aria-expanded=true] { background: var(--mark);
 }
 #panel label, legend { display: block; font-weight: 600; margin: 0 0 4px; padding: 0; }
 fieldset { border: 0; margin: 14px 0 0; padding: 0; }
-.seg { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 11px; padding: 2px; }
-.seg button { font-size: 14px; min-width: 0; height: 42px; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 11px; padding: 2px; }
+.seg button { flex: 1 1 auto; font-size: 14px; min-width: 42px; height: 42px; white-space: nowrap; }
 #stats { margin: 12px 0 0; color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; }
 #keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
 #keys dt { font-weight: 600; } #keys dd { margin: 0; color: var(--soft); }

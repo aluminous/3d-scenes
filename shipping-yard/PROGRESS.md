@@ -34,13 +34,15 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 
 ## Choices made
 
-- Phones and tablets with 120 Hz screens draw every second frame, to save the battery. All others follow the screen.
+- Phones and tablets draw 60 frames a second, to save the battery. All others follow the screen. The settings offer other rates, and a fixed resolution, which is then a share of what the screen really has.
+- The page, the Android app and the Mac window are controlled alike: `App::obey` takes what the hands did, as `../controls` tells it. Space holds still whatever moves by itself, while doors, flights and the visitor still move. The tour waits.
+- In the app a hand ends the move between views. It starts again once that setting or the view is chosen anew.
 - Automatic quality starts from the card's name, times a few pictures out of sight, then moves resolution and foliage detail before it changes the tier. After a passing slowdown it climbs back once.
 - All detail levels of a plant share the same limbs, big leaves and fronds, so nothing drops out as the visitor walks away. That changed the shape of every plant a little, once.
 - Rain does not make each leaf reflect its surroundings. Wet leaves only shine more.
 - When the clock jumps by hours, the light in the shade starts anew instead of blending over from the old hour.
 - Beyond the yard, light in the shade comes from the open sky.
-- Upright screens see at a wider angle: 76° instead of 62° from top to bottom on a phone. Their first view turns to the lettered wall and has a loading picture of its own. The wallpaper keeps the narrow angle unless it sets `App::aspect`, the width of the picture by its height.
+- Upright screens see at a wider angle: 76° instead of 62° from top to bottom on a phone. Their first view turns to the lettered wall and has a loading picture of its own. The wallpaper keeps the narrow angle with `App::narrow`.
 - The great wall wears clearer paint and less rust than the rest of the yard, and the haze over its pond is thinner. The colours should carry that view.
 - Viewpoints on foot stand where a walker comes to rest, so nothing sinks or slides on arrival.
 - Boxes are entered and left only at the end with the doors, even where a slow frame would push a runner through a wall.
@@ -75,9 +77,8 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 `../wallpaper-app/scenes/shipping-yard` uses this crate without default features and maps it to the three calls of `../wallpaper-app/INTERFACE.md`. These have to keep working:
 
 - `scene::Builder::new(light).finish()`, `app::App::new(yard)`
-- `App`: `own_time`, `hour_to`, `tour`, `set_tour`, `raining`, `windy`, `place`, `go`, `settle`, `update(seconds)`, `yard.world.bank.drop_data()` (`yard.world.drop_data()` frees the ground as well, 2 MB more)
-- `render::gpu::Gpu { dev, q }`, `render::Quality::tier`, `render::Renderer`: `new`, `set_quality`, `resize`, `frame`, `gpu.target`
-- `FrameIn`: `yaw` and `pitch` may be changed before drawing
+- `App`: `own_time`, `hour_to`, `tour`, `set_tour`, `raining`, `windy`, `place`, `go`, `settle`, `narrow`, `aspect`, `aside`, `obey(&Moves)`, `update(seconds)`, `yard.world.bank.drop_data()` (`yard.world.drop_data()` frees the ground as well, 2 MB more)
+- `render::gpu::Gpu { dev, q }`, `render::Quality::tier`, `render::Renderer`: `new`, `set_quality`, `quality.detail`, `resize`, `frame`, `gpu.target`
 
 `src/` holds no browser code outside `web.rs`.
 

@@ -4,6 +4,7 @@ use crate::render::{FrameIn, HAZE, sky::sun_light};
 use crate::scene::{Viewpoint, Yard, floor_at};
 use crate::util::*;
 use crate::world::*;
+use controls::Moves;
 use glam::{Affine3A, Quat, Vec2, Vec3, Vec4, vec2, vec3, vec4};
 use std::f32::consts::{PI, TAU};
 
@@ -12,6 +13,8 @@ const BODY: f32 = 0.30;
 const STEP: f32 = 0.46;
 /// From the eyes to the top of the head.
 const HEAD: f32 = 0.18;
+/// How far a drag over the shorter side of the picture turns the head, in radians.
+const TURN: f32 = 1.15;
 /// As far as anyone may walk.
 const EDGE: [Vec3; 2] = [vec3(-21.5, -99.0, -35.0), vec3(20.5, 99.0, 26.5)];
 
@@ -94,6 +97,14 @@ pub struct App {
     pub zoom: f32,
     /// Width by height of the picture.
     pub aspect: f32,
+    /// See no wider on an upright screen than on any other, as the wallpaper does.
+    pub narrow: bool,
+    /// How far the head is turned, to the right and up, by anything but the hands.
+    pub aside: Vec2,
+    /// Whatever moves by itself stands still.
+    pub still: bool,
+    /// What the last tap landed on. Whoever makes a sound of it sets it back.
+    pub tapped: Tap,
     pub exposure: f32,
     /// Sky light in the shade, times physical.
     pub lift: f32,
@@ -120,6 +131,8 @@ pub struct App {
     cut: bool,
     /// Feet or wings were in use in the last frame.
     busy: bool,
+    /// The view was being turned in the last frame.
+    turned: bool,
     touches: [Vec4; 4],
     next: usize,
     birds: Vec<Bird>,
@@ -218,6 +231,10 @@ impl App {
             view: 0,
             zoom: 1.0,
             aspect: 16.0 / 9.0,
+            narrow: false,
+            aside: Vec2::ZERO,
+            still: false,
+            tapped: Tap::Nothing,
             exposure: 0.0,
             lift: 1.0,
             rain: 0.0,
@@ -240,6 +257,7 @@ impl App {
             t: 0.0,
             cut: true,
             busy: false,
+            turned: false,
             touches: [vec4(0.0, 0.0, 0.0, -1.0); 4],
             next: 0,
             birds,
@@ -261,6 +279,28 @@ impl App {
 
     // ---------------------------------------------------------------- hands
 
+    /// Does what the hands ask for: on a page, on a phone and on a Mac. Comes before `update`.
+    pub fn obey(&mut self, m: &Moves) {
+        self.still = m.pause != 0;
+        self.input = Input { mv: Vec2::from(m.walk), rise: m.rise, run: m.run != 0 };
+        // a key that turned the view before a flight or the tour began is no wish to end it
+        let turns = m.look != [0.0; 2];
+        if turns && (m.held > 0 || !self.turned || !(self.tour || self.moving())) {
+            self.look(m.look[0] * TURN, m.look[1] * TURN);
+            self.turned = true;
+        }
+        self.turned &= turns;
+        if m.flick != [0.0; 2] {
+            self.release(m.flick[0] * TURN, m.flick[1] * TURN);
+        }
+        if m.zoom != 1.0 {
+            self.zoom_by(m.zoom.recip());
+        }
+        let [x, y, times] = m.tap;
+        if times > 0.0 {
+            self.tapped = self.tap(vec2(x * 2.0 - 1.0, 1.0 - y * 2.0), times > 1.0);
+        }
+    }
     /// Turn the head by an angle in radians, by less when zoomed in, so that the
     /// picture keeps pace with the hand.
     pub fn look(&mut self, yaw: f32, pitch: f32) {
@@ -294,11 +334,11 @@ impl App {
     /// A viewpoint, as it suits the shape of the screen.
     fn spot(&self, i: usize) -> Viewpoint {
         let v = self.yard.views[i % self.yard.views.len()];
-        if self.aspect <= 1.0 { Viewpoint { yaw: v.yaw + v.turn, ..v } } else { v }
+        if self.aspect <= 1.0 && !self.narrow { Viewpoint { yaw: v.yaw + v.turn, ..v } } else { v }
     }
     /// Upright angle of view. On an upright screen it is wider, or the picture would be a slit.
     fn lens(&self) -> f32 {
-        let k = self.aspect.recip().clamp(1.0, 2.2).powf(0.35);
+        let k = if self.narrow { 1.0 } else { self.aspect.recip().clamp(1.0, 2.2).powf(0.35) };
         2.0 * ((self.fov * self.zoom * 0.5).tan() * k).atan()
     }
     pub fn place(&mut self, i: usize) {
@@ -417,7 +457,7 @@ impl App {
     /// Ray through a point of the picture, x and y in -1..1 with +y up.
     fn ray(&self, ndc: Vec2) -> Vec3 {
         let ty = (self.lens() * 0.5).tan();
-        let (f, r, u) = basis(self.yaw + self.sway(), self.pitch);
+        let (f, r, u) = basis(self.yaw + self.sway() + self.aside.x, self.pitch + self.aside.y);
         (f + r * (ndc.x * ty * self.aspect) + u * (ndc.y * ty)).normalize()
     }
 
@@ -691,7 +731,8 @@ impl App {
 
     // ---------------------------------------------------------------- yard life
 
-    fn animate(&mut self, dt: f32) {
+    /// `own`: how much time passes for what moves by itself. Doors are pushed by the visitor.
+    fn animate(&mut self, dt: f32, own: f32) {
         let t = self.t as f32;
         let w = &mut self.yard.world;
         w.moved.clear();
@@ -767,7 +808,7 @@ impl App {
             let floor = floor_at(&w.solids, &self.yard.heights, l.pos, 0.0).max(WATER_Y) + 0.012;
             if l.pos.y <= floor + 0.001 {
                 w.insts[i].c = [0.0; 4];
-                l.rest -= dt;
+                l.rest -= own;
                 if l.rest < 0.0 {
                     let a = self.rng.f() * TAU;
                     let r = self.rng.r(1.5, 8.0);
@@ -779,7 +820,7 @@ impl App {
             let old = l.pos;
             let k = t * 2.1 + l.seed;
             l.pos +=
-                (vec3(k.sin() * 0.55, -0.62 - 0.22 * (k * 2.0).cos(), (k * 0.8 + 1.0).cos() * 0.45) + wind * 0.7) * dt;
+                (vec3(k.sin() * 0.55, -0.62 - 0.22 * (k * 2.0).cos(), (k * 0.8 + 1.0).cos() * 0.45) + wind * 0.7) * own;
             l.pos.y = l.pos.y.max(floor);
             let still = smoothstep(floor, floor + 0.25, l.pos.y);
             let q = Quat::from_rotation_y(k * 0.6)
@@ -824,12 +865,13 @@ impl App {
     /// Advance by `dt` seconds and describe the next picture.
     pub fn update(&mut self, dt: f32) -> FrameIn {
         let dt = dt.clamp(0.0, 0.1);
-        self.t += dt as f64;
+        let own = if self.still { 0.0 } else { dt };
+        self.t += own as f64;
         if self.t > 14400.0 {
             (self.t, self.blown) = (self.t - 14400.0, 0.0);
         }
         if self.clock {
-            self.hour_to = (self.hour_to + dt * 0.05).rem_euclid(24.0);
+            self.hour_to = (self.hour_to + own * 0.05).rem_euclid(24.0);
         }
         let d = (self.hour_to - self.hour + 12.0).rem_euclid(24.0) - 12.0;
         self.hour = (self.hour + d * (1.0 - (-dt * 4.5).exp())).rem_euclid(24.0);
@@ -838,7 +880,7 @@ impl App {
         self.rain = ease(self.rain, self.raining as u32 as f32, 0.55, 0.40);
         self.wet = ease(self.wet, if self.rain > 0.3 { 1.0 } else { 0.0 }, 0.35, 0.022);
         self.wind = ease(self.wind, self.windy + 0.35 * self.rain, 1.0, 1.0);
-        self.blown += self.gusting() * dt;
+        self.blown += self.gusting() * own;
 
         if let Some(i) = self.fade_to {
             self.fade += dt * 4.0;
@@ -857,17 +899,17 @@ impl App {
         }
         self.busy = busy;
         if self.flight.is_some() {
-            self.fly(dt);
+            self.fly(if self.tour { own } else { dt });
         } else {
             if self.tour {
-                self.hold += dt;
+                self.hold += own;
                 if self.hold > 9.0 {
                     self.go(self.view + 1);
                 }
             }
             self.steer(dt);
         }
-        self.animate(dt);
+        self.animate(dt, own);
         for q in &mut self.touches {
             if q.w >= 0.0 {
                 q.w += dt;
@@ -928,6 +970,8 @@ impl App {
             pos.x += self.yaw.cos() * side;
             pos.z += self.yaw.sin() * side;
         }
+        yaw += self.aside.x;
+        pitch += self.aside.y;
         // open containers near by: rain stays out, and light comes in through their doors only
         let far = |b: &Obb| (b.local(pos).abs() - b.h).max(Vec3::ZERO).length();
         let mut near: Vec<_> = self.yard.world.open.iter().map(|b| (far(b), b)).filter(|n| n.0 < 16.0).collect();
@@ -1345,6 +1389,92 @@ mod tests {
         a.input.mv = vec2(0.0, 1.0);
         run(&mut a, 0.1);
         assert!(!a.moving());
+    }
+
+    #[test]
+    fn hands_turn_zoom_walk_and_rise() {
+        let mut a = app();
+        a.place(0);
+        let (from, yaw, pitch) = a.camera();
+        a.obey(&Moves { on: 1, held: 1, look: [0.2, 0.1], zoom: 1.25, ..Default::default() });
+        assert!((wrap(a.yaw - yaw) - 0.23).abs() < 1e-4 && (a.pitch - pitch - 0.115).abs() < 1e-4);
+        assert!((a.zoom - 0.8).abs() < 1e-4, "closer is a smaller angle: {}", a.zoom);
+        a.obey(&Moves { on: 1, walk: [0.0, 1.0], ..Default::default() });
+        run(&mut a, 1.0);
+        let (ahead, ..) = basis(a.yaw, 0.0);
+        assert!((a.pos - from).dot(ahead) > 1.0, "{from} to {}", a.pos);
+        a.obey(&Moves { on: 1, rise: 1.0, ..Default::default() });
+        run(&mut a, 1.0);
+        assert!(a.air && a.pos.y > from.y + 1.5);
+        a.obey(&Moves { on: 1, flick: [1.0, 0.0], ..Default::default() });
+        let yaw = a.yaw;
+        run(&mut a, 1.0);
+        assert!(wrap(a.yaw - yaw) > 0.1, "glides on");
+    }
+
+    #[test]
+    fn hands_that_do_nothing_change_nothing() {
+        let mut a = app();
+        a.place(1);
+        a.set_tour(true);
+        a.go(2);
+        let was = (a.camera(), a.zoom, a.tour, a.moving());
+        a.obey(&Moves::default());
+        assert_eq!((a.camera(), a.zoom, a.tour, a.moving()), was);
+    }
+
+    #[test]
+    fn only_a_fresh_turn_ends_a_flight() {
+        let mut a = app();
+        a.place(0);
+        let turn = Moves { on: 1, look: [0.01, 0.0], ..Default::default() };
+        a.obey(&turn);
+        a.go(3);
+        for _ in 0..20 {
+            a.obey(&turn);
+            a.update(1.0 / 60.0);
+        }
+        assert!(a.moving(), "a key held from before is no wish to stop");
+        a.obey(&Moves { on: 1, ..Default::default() });
+        a.obey(&turn);
+        assert!(!a.moving());
+        a.go(3);
+        a.obey(&Moves { held: 1, ..turn });
+        assert!(!a.moving(), "a hand on the picture is");
+    }
+
+    #[test]
+    fn a_pause_holds_the_yard_but_not_the_visitor() {
+        let mut a = app();
+        a.place(0);
+        a.clock = true;
+        run(&mut a, 1.0);
+        let state = |a: &App| {
+            let birds: Vec<_> = a.birds.iter().map(|b| b.pos).chain(a.leaves.iter().map(|l| l.pos)).collect();
+            (a.t, a.blown, a.hour_to, birds)
+        };
+        let (was, from) = (state(&a), a.pos);
+        a.obey(&Moves { on: 1, pause: 1, walk: [0.0, 1.0], ..Default::default() });
+        run(&mut a, 1.0);
+        assert_eq!(state(&a), was);
+        assert!((a.pos - from).length() > 1.0);
+        a.obey(&Moves { on: 1, ..Default::default() });
+        run(&mut a, 1.0);
+        assert!(a.t > was.0 && a.hour_to != was.2);
+    }
+
+    #[test]
+    fn a_wallpaper_keeps_its_angle_and_taps_where_it_looks() {
+        let mut a = app();
+        a.place(0);
+        let (lens, yaw) = (a.lens(), a.yaw);
+        (a.aspect, a.narrow) = (0.46, true);
+        a.place(0);
+        assert_eq!((a.lens(), a.yaw), (lens, yaw));
+        a.aside = vec2(0.2, -0.05);
+        let f = a.update(1.0 / 60.0);
+        let ahead = basis(f.yaw, f.pitch).0;
+        assert!(a.ray(Vec2::ZERO).dot(ahead) > 0.9999, "the middle of the picture");
     }
 
     #[test]
