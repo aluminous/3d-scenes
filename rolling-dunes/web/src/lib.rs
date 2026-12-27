@@ -2,7 +2,7 @@
 //! Rolling dunes on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
 use controls::{page_hands, Beat, Hands};
 use rolling_dunes::camera::Camera;
-use rolling_dunes::film::{Film, Ride};
+use rolling_dunes::film::{Film, Ride, Shot};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::resolution::Resolution;
 use rolling_dunes::{Effort, Gpu, Now, Scene, PAUSE};
@@ -241,7 +241,7 @@ impl Dunes {
     /// How the camera moves by itself: 0 not at all, 1 through this place, 2 through one place after the other. A hand that
     /// moves the view stops it.
     pub fn film(&mut self, ride: u32) {
-        self.film.start([Ride::Not, Ride::Here, Ride::Tour][ride.min(2) as usize]);
+        self.film.start([Ride::Not, Ride::Here, Ride::Tour][ride.min(2) as usize], true);
         self.now.light = 1.;
         if ride > 0 {
             self.lead(0.);
@@ -362,15 +362,17 @@ impl Dunes {
             self.film(0);
             return;
         }
-        if self.film.step(self.scene.place(), dt) {
+        if self.lead(dt) {
             self.go((self.scene.place() + 1) % PLACES.len(), false);
         }
-        self.lead(dt);
-        self.now.light = self.film.light(self.scene.place());
     }
 
-    fn lead(&mut self, dt: f32) {
-        let place = self.scene.place();
-        self.camera.lead(self.scene.land(), self.film.stand(self.scene.as_it_is(), place, self.size()), dt);
+    /// Whether it is time to go on to the next place.
+    fn lead(&mut self, dt: f32) -> bool {
+        let (place, size) = (self.scene.place(), self.size());
+        let shot = self.film.go_on(place, self.scene.as_it_is(), self.scene.land(), size, dt);
+        self.camera.lead(self.scene.land(), shot, dt);
+        self.now.light = self.film.light();
+        matches!(shot, Shot::Over)
     }
 }

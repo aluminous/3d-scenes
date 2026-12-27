@@ -1,7 +1,7 @@
 //! The scene as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
 
 use crate::camera::Camera;
-use crate::film::{Film, Ride};
+use crate::film::{Film, Ride, Shot};
 use crate::gpu::Gpu;
 use crate::places::PLACES;
 use crate::resolution::Resolution;
@@ -205,15 +205,16 @@ impl Wallpaper {
         }
         if self.camera.as_ref().is_some_and(|c| !c.led()) {
             // somebody has taken over
-            self.film.start(Ride::Not);
+            self.film.start(Ride::Not, false);
             return;
         }
         let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
         let (place, p) = (self.scene.place(), self.scene.as_it_is());
-        self.film.step(place, dt);
-        let mut to = self.film.stand(p, place, size);
-        to.to -= (self.page * 2. - 1.) * p.page[1];
-        self.camera.get_or_insert_with(|| Camera::new(p, land, size)).lead(land, to, dt);
+        let mut shot = self.film.go_on(place, p, land, size, dt);
+        if let Shot::To(to) | Shot::At { stand: to, .. } = &mut shot {
+            to.to -= (self.page * 2. - 1.) * p.page[1];
+        }
+        self.camera.get_or_insert_with(|| Camera::new(p, land, size)).lead(land, shot, dt);
     }
 
     /// Draws one frame.
@@ -239,11 +240,11 @@ impl Wallpaper {
         comes |= self.scene.work(dt);
         if comes {
             self.camera = None;
-            self.film.start(self.ride);
+            self.film.start(self.ride, false);
         }
         let ride = ride(input.settings);
         if std::mem::replace(&mut self.ride, ride) != ride || back {
-            self.film.start(ride);
+            self.film.start(ride, false);
             if ride == Ride::Not {
                 // nobody has gone anywhere by themselves
                 self.camera = self.camera.take().filter(|c| !c.led());
@@ -273,7 +274,7 @@ impl Wallpaper {
             stand: self.camera.as_mut().map(|c| c.step(self.scene.land(), dt)),
             // the furrow of a finger does not look like one yet
             touch: None,
-            light: 1.,
+            light: self.film.light(),
         };
         self.scene.frame(target, &now);
     }

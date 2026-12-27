@@ -24,7 +24,7 @@
 //! `slid=FILE`: writes how high the sand that has slid lies (`core/data/slides.bin`), so that it need not begin to do so when
 //! somebody comes to see it.
 use native::*;
-use rolling_dunes::film::Way;
+use rolling_dunes::film::{self, Film, Ride};
 use rolling_dunes::land::{self, Land};
 use rolling_dunes::lens::Stand;
 use rolling_dunes::make;
@@ -171,8 +171,20 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
             .get("film")
             .map(|t| {
                 let (at, size) = (scene.at(), shot.size().map(|n| n as f32));
-                let s = Way::of(i).stand(scene.as_it_is(), t.parse().expect("a number"), size);
-                (s, scene.land().floor(at[0] + s.at[0], at[1] + s.at[1]) + s.up)
+                let mut film = Film::default();
+                film.start(Ride::Here, false);
+                let mut go = |dt| film.go_on(i, scene.as_it_is(), scene.land(), size, dt);
+                let mut left: f32 = t.parse().expect("a number");
+                let mut last = go(0.);
+                while left > 0. {
+                    last = go(left.min(0.1));
+                    left -= 0.1;
+                }
+                match last {
+                    film::Shot::To(s) => (s, scene.land().floor(at[0] + s.at[0], at[1] + s.at[1]) + s.up),
+                    film::Shot::At { stand, height, .. } => (stand, height),
+                    _ => panic!("no film there"),
+                }
             })
             .or(shot.0.get("go").map(|v| {
                 let v: Vec<f32> = v.split('/').map(|v| v.parse().expect("a number")).collect();

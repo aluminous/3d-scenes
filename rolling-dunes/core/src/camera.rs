@@ -4,14 +4,18 @@
 
 use controls::Moves;
 
+use crate::film::Shot;
 use crate::land::Land;
 use crate::lens::{fit, Lens, Stand, V3};
 use crate::places::Place;
 
 /// Not farther than this from the viewpoint of the place, in meters: the numbers of the shaders get coarse.
 const ROAM: f32 = 1500.;
-/// Not higher than this above the ground.
+/// Nobody climbs higher than this above the ground. (But the ground may fall away below them.)
 const HIGH: f32 = 160.;
+/// Whoever is this low above the ground goes up and down with it. Whoever is that high flies on at one height, like an
+/// airplane: in between it is a little of both.
+const AIR: (f32, f32) = (5., 25.);
 const PITCH: (f32, f32) = (-80., 70.);
 
 /// How quickly to follow the fingers, and to go back to the viewpoint: this many times nearer (as a power of e) in a second.
@@ -55,6 +59,8 @@ pub struct Camera {
     soars: bool,
     /// A film moves us, and nobody has taken over yet.
     led: bool,
+    /// It has us at this very height.
+    level: Option<f32>,
     /// Something else carries us along, and one can only look round: seconds since that was done.
     carried: Option<f32>,
     /// How far it was moved since the last step, and how fast the view turns and moves on by itself: degrees and meters a second.
@@ -84,6 +90,12 @@ fn number(v: f32) -> f32 {
     }
 }
 
+/// How much somebody who is so high above the ground stays at that height when it rises or falls.
+fn flies(up: f32) -> f32 {
+    let t = ((up - AIR.0) / (AIR.1 - AIR.0)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
 /// How much of the way to go in this time.
 fn share(dt: f32, rate: f32) -> f32 {
     1. - (-dt * rate).exp()
@@ -107,6 +119,7 @@ impl Camera {
             pace: PACE.0,
             soars: false,
             led: false,
+            level: None,
             carried: p.flies.then_some(0.),
             moved: [0.; 2],
             spin: [0.; 2],
@@ -139,20 +152,35 @@ impl Camera {
     /// Goes to where we want to be bit by bit.
     fn set_out(&mut self) {
         let far = (self.want.at[0] - self.is.at[0]).hypot(self.want.at[1] - self.is.at[1]);
-        (self.led, self.soars) = (false, far > FAR);
+        (self.led, self.level, self.soars) = (false, None, far > FAR);
         self.pace = PACE.1 * (FAR / far.max(FAR)).sqrt().max(0.4);
     }
 
-    /// Follows a film: this is where it is now. We come there softly, wherever we are. A finger that comes down stops it.
-    pub fn lead(&mut self, land: &Land, mut to: Stand, dt: f32) {
+    /// Follows a film: this is what it wants now. A finger that comes down stops it.
+    pub fn lead(&mut self, land: &Land, shot: Shot, dt: f32) {
         if !self.led {
             self.let_go(false);
             (self.led, self.pace) = (true, LED.0);
         }
-        self.pace += (LED.1 - self.pace) * share(number(dt).max(0.), 0.4);
-        to.to += ((self.is.to - to.to) / 360.).round() * 360.;
-        self.want = to;
-        self.put(land, to.at, self.ground(land, to.at) + to.up);
+        self.level = None;
+        match shot {
+            // we come there softly, wherever we are
+            Shot::To(mut to) => {
+                self.pace += (LED.1 - self.pace) * share(number(dt).max(0.), 0.4);
+                to.to += ((self.is.to - to.to) / 360.).round() * 360.;
+                self.want = to;
+                self.put(land, to.at, self.ground(land, to.at) + to.up);
+            }
+            Shot::At { stand, height, cut } => {
+                (self.want, self.level) = (stand, Some(height));
+                if cut {
+                    self.is = stand;
+                }
+                // it sets off softly
+                self.pace = LED.1;
+            }
+            Shot::Stay | Shot::Over => self.want = self.is,
+        }
     }
 
     /// Whether a film moves us.
@@ -171,13 +199,16 @@ impl Camera {
         Lens::new(eye, w.to, w.pitch, self.view, self.size)
     }
 
-    /// Moves there, but not into the ground, nor out of the land or the air. `height`: of the eye.
+    /// Moves there, but not into the ground, nor out of the land or the air. `height`: of the eye. Nobody has to come down only
+    /// because the ground does.
     fn put(&mut self, land: &Land, at: [f32; 2], height: f32) {
         let far = at[0].hypot(at[1]);
         let at = if far > ROAM { at.map(|v| v * ROAM / far) } else { at };
         let low = lowest(land, self.middle[0] + at[0], self.middle[1] + at[1]);
+        let ground = self.ground(land, at);
+        let most = HIGH.max(self.ground(land, self.want.at) + self.want.up - ground);
         self.want.at = at;
-        self.want.up = (height - self.ground(land, at)).clamp(low, HIGH);
+        self.want.up = (height - ground).clamp(low, most.max(low));
     }
 
     /// Does what a hand has done since the last frame, `dt` seconds ago. `glide`: whether a view that is still turning or moving
@@ -246,7 +277,7 @@ impl Camera {
 
     /// Somebody takes over: from where we are, if we were on the way back.
     fn touched(&mut self) {
-        (self.held, self.led, self.spin) = (true, false, [0.; 2]);
+        (self.held, self.led, self.level, self.spin) = (true, false, None, [0.; 2]);
         if self.pace != PACE.0 {
             self.pace = PACE.0;
             self.want = self.is;
@@ -301,11 +332,16 @@ impl Camera {
         self.moved = [self.moved[0] + by[0], self.moved[1] + by[1]];
     }
 
-    /// Moves over the land, as high above it as before.
+    /// Moves over the land: as high above it as before, or at the same height if that is high above it.
     fn shift(&mut self, land: &Land, by: [f32; 2]) {
-        let at = [self.want.at[0] + by[0], self.want.at[1] + by[1]];
-        let up = self.want.up;
-        self.put(land, at, self.ground(land, at) + up);
+        // bit by bit: how much it goes along with the ground changes on the way
+        let parts = (by[0].hypot(by[1]) / (0.2 * self.want.up).max(1.)).ceil().clamp(1., 24.);
+        for _ in 0..parts as u32 {
+            let (from, up) = (self.ground(land, self.want.at), self.want.up);
+            let at = [0, 1].map(|k| self.want.at[k] + by[k] / parts);
+            let to = self.ground(land, at);
+            self.put(land, at, to + up - (to - from) * flies(up));
+        }
     }
 
     /// They go apart, or the wheel turns: we come this many times closer to what they hold.
@@ -382,7 +418,7 @@ impl Camera {
         }
 
         self.soars &= self.pace != PACE.0 && !self.led;
-        let high = self.soars.then(|| [self.is, self.want].map(|s| self.ground(land, s.at) + s.up));
+        let high = [self.is, self.want].map(|s| self.ground(land, s.at) + s.up);
         let (w, is) = (self.want, &mut self.is);
         let by = share(dt, self.pace);
         is.to += (w.to - is.to) * by;
@@ -393,16 +429,22 @@ impl Camera {
         }
         // comes to rest for good, so that what is worked out for somebody who stays holds
         let off = (w.at[0] - is.at[0]).hypot(w.at[1] - is.at[1]).max((w.up - is.up).abs()) / w.up;
-        if !self.led && off < 1e-3 && (w.to - is.to).abs().max((w.pitch - is.pitch).abs()) < 2e-3 {
+        let rests = !self.led && off < 1e-3 && (w.to - is.to).abs().max((w.pitch - is.pitch).abs()) < 2e-3;
+        if rests {
             *is = w;
             self.pace = PACE.0;
         }
         let ground = self.ground(land, self.is.at);
-        if let Some([from, to]) = high {
-            // straight there, but over whatever is in the way
-            let low = lowest(land, self.middle[0] + self.is.at[0], self.middle[1] + self.is.at[1]).clamp(1., HIGH);
-            self.is.up = (from + (to - from) * by - ground).max(low.min(self.want.up)).min(2. * HIGH);
-            self.under = ground;
+        // straight there, but over whatever is in the way
+        let low = lowest(land, self.middle[0] + self.is.at[0], self.middle[1] + self.is.at[1]).clamp(1., HIGH);
+        let straight = (high[0] + (high[1] - high[0]) * by - ground).max(low.min(self.want.up));
+        let much = if self.soars { 1. } else { flies(self.is.up.min(straight)) };
+        if !rests {
+            self.is.up += (straight - self.is.up) * much;
+        }
+        self.under += (ground - self.under) * much;
+        if let Some(height) = self.level {
+            (self.is.up, self.under) = ((height - ground).max(low), ground);
         }
         let is = self.is;
         self.under += (ground - self.under) * share(dt, 14.);
@@ -418,7 +460,7 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::film::Way;
+    use crate::film::{Film, Ride};
     use crate::places::PLACES;
     use crate::scene::load;
 
@@ -542,26 +584,94 @@ mod tests {
     /// A film takes us along from wherever we are, and lets go of us as soon as a finger comes down.
     #[test]
     fn films_can_be_stopped() {
-        let (mut c, land) = camera(3);
-        c.turn(0.3, 0.1);
-        c.let_go(false);
-        settle(&mut c, &land);
-        let way = Way::of(3);
-        let (mut before, dt) = (c.step(&land, 0.), 1. / 60.);
-        for k in 0..60 * 40 {
-            c.lead(&land, way.stand(&PLACES[3], k as f32 * dt, [400., 860.]), dt);
-            let now = c.step(&land, dt);
-            let (s, b) = (now.0, before.0);
-            let speed = (s.at[0] - b.at[0]).hypot(s.at[1] - b.at[1]).hypot(now.1 - before.1) / dt;
-            assert!(speed < 25. && (s.to - b.to).abs() / dt < 25., "{speed} m/s after {k} frames");
-            before = now;
+        for place in [4, 6] {
+            let (mut c, land) = camera(place);
+            c.turn(0.3, 0.1);
+            c.let_go(false);
+            settle(&mut c, &land);
+            let mut film = Film::default();
+            film.start(Ride::Here, true);
+            let (mut before, dt) = (c.step(&land, 0.), 1. / 60.);
+            for k in 0..60 * 40 {
+                c.lead(&land, film.go_on(place, &PLACES[place], &land, [400., 860.], dt), dt);
+                let now = c.step(&land, dt);
+                let (s, b) = (now.0, before.0);
+                let speed = (s.at[0] - b.at[0]).hypot(s.at[1] - b.at[1]).hypot(now.1 - before.1) / dt;
+                assert!(speed < 5. && (s.to - b.to).abs() / dt < 25., "{speed} m/s after {k} frames");
+                before = now;
+            }
+            assert!(c.led());
+            c.turn(0., 0.);
+            c.let_go(true);
+            assert!(!c.led());
+            let (s, _) = settle(&mut c, &land);
+            assert!((s.at[0] - before.0.at[0]).hypot(s.at[1] - before.0.at[1]) < 1.);
         }
-        assert!(c.led());
-        c.turn(0., 0.);
-        c.let_go(true);
-        assert!(!c.led());
-        let (s, _) = settle(&mut c, &land);
-        assert!((s.at[0] - before.0.at[0]).hypot(s.at[1] - before.0.at[1]) < 1.);
+    }
+
+    /// Somebody who has just asked for a film sees the first wide shot after a moment in the dark. Then the eye stays at one
+    /// height until the next one, and who takes over goes on from there.
+    #[test]
+    fn airplanes_carry_the_camera_level() {
+        for place in 0..4 {
+            let (mut c, land) = camera(place);
+            let mut film = Film::default();
+            film.start(Ride::Here, true);
+            let dt = 1. / 60.;
+            let (mut before, mut cuts) = (c.step(&land, 0.), 0);
+            for _ in 0..60 * 90 {
+                let shot = film.go_on(place, &PLACES[place], &land, [400., 860.], dt);
+                let light = film.light();
+                c.lead(&land, shot, dt);
+                let now = c.step(&land, dt);
+                if let Shot::At { cut: true, .. } = shot {
+                    assert!(light < 0.05, "place {place}: a cut with {light} light");
+                    cuts += 1;
+                } else {
+                    let (s, b) = (now.0, before.0);
+                    let speed = (s.at[0] - b.at[0]).hypot(s.at[1] - b.at[1]) / dt;
+                    assert!((now.1 - before.1).abs() < 1e-3 && speed < 50., "place {place}: {} m", now.1 - before.1);
+                }
+                before = now;
+            }
+            assert!(cuts > 1);
+            c.turn(0.01, 0.);
+            c.let_go(false);
+            let now = settle(&mut c, &land);
+            assert!((now.1 - before.1).abs() < 1., "place {place}: from {} to {} m", before.1, now.1);
+        }
+    }
+
+    /// Who moves on by hand high above the ground stays at that height, over valleys, too, and comes back to it behind a crest.
+    /// Who stands on the ground goes up and down with it.
+    #[test]
+    fn high_up_one_stays_at_that_height() {
+        let (mut c, land) = camera(1);
+        let start = c.step(&land, 0.).1;
+        let walk = |c: &mut Camera, ahead: f32, up: f32, times: usize| {
+            for _ in 0..times {
+                c.walk(&land, ahead, 0., up, 1. / 60.);
+                c.step(&land, 1. / 60.);
+            }
+            settle(c, &land)
+        };
+        let up = walk(&mut c, 0., 1., 170).1;
+        assert!(up - start > 40., "{} m higher", up - start);
+        let (s, height) = walk(&mut c, 1., 0., 400);
+        assert!(s.at[0].hypot(s.at[1]) > 200. && s.up > 80., "{s:?}");
+        assert!((height - up).abs() < 1.5, "from {up} to {height} m");
+        let (s, height) = walk(&mut c, -1., 0., 400);
+        assert!((height - up).abs() < 3., "back at {height} m instead of {up}: {s:?}");
+
+        let (mut c, land_) = camera(4);
+        let first = c.step(&land_, 0.);
+        c.grab(&land_, [0.5, 0.8]);
+        for _ in 0..40 {
+            c.pull(&land_, 0., 0.02);
+        }
+        c.let_go(false);
+        let (s, _) = settle(&mut c, &land_);
+        assert!((s.up - first.0.up).abs() < 0.05 && s.at != [0.; 2], "{s:?}");
     }
 
     /// Whatever the fingers do, the eye stays above the sand, and comes to rest when they are gone.
@@ -592,7 +702,7 @@ mod tests {
                 }
                 let (s, height) = c.step(&land, 0.1 * r() * r());
                 let over = height - c.ground(&land, s.at);
-                assert!(over > 0.01 && over < 2.1 * HIGH, "{over} m above the ground");
+                assert!(over > 0.01 && over < 2.1 * HIGH + 250., "{over} m above the ground");
                 assert!(s.at[0].hypot(s.at[1]) <= ROAM * 1.001 && (-81. ..71.).contains(&s.pitch));
             }
             c.let_go(true);
