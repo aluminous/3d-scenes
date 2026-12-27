@@ -110,11 +110,16 @@ impl Bench {
         let start = Instant::now();
         while start.elapsed().as_secs_f32() < seconds {
             let (a, b) = (batch(SHORT)?, batch(SHORT + more)?);
-            frame.push((b.0 - a.0) / more as f32);
-            cpu.push((b.1 - a.1) / more as f32);
+            // a driver that is about to give up can take longer for a few frames than for many
+            let (less, n) = if b.0 > a.0 { (a, more) } else { ((0.0, 0.0), SHORT + more) };
+            frame.push((b.0 - less.0) / n as f32);
+            cpu.push((b.1 - less.1) / n as f32);
         }
         Some((middle(frame), middle(cpu)))
     }
+
+    /// What the scene had to say while it was measured. Mostly nothing.
+    pub fn note(&self) -> String { self.scene.as_ref().map_or(String::new(), |s| why(self.api, "")) }
 
     /// The names of the graphics chip and its driver, once something was measured.
     pub fn chip(&self) -> String {

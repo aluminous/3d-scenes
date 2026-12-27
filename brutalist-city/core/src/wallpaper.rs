@@ -129,6 +129,11 @@ impl Wallpaper {
         self.scene.renderer.trouble()
     }
 
+    /// Where the graphics card has put the people that rays meet, in words, for whoever looks for a fault there.
+    pub fn people_for_rays(&self) -> Option<&str> {
+        self.scene.renderer.people_for_rays()
+    }
+
     /// Draws one frame.
     pub fn frame(&mut self, target: &TextureView, input: &Input) {
         let dt = within(input.dt, 0., 0.1);

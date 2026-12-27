@@ -54,5 +54,7 @@ final class Native {
     /** Milliseconds a frame, the processor's part, the picture's width and height, and the seconds it took to load if it had to. */
     static native float[] benchMeasure(long bench, int quality, float hour, float[] settings, int extras, float seconds);
     static native String benchChip(long bench);
+    /** What the scene had to say while it was measured, mostly nothing. */
+    static native String benchNote(long bench);
     static native void benchClose(long bench);
 }
