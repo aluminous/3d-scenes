@@ -19,7 +19,7 @@ pub struct Way {
 }
 
 /// In the order of `PLACES`.
-static WAYS: [Way; 9] = [
+static WAYS: [Way; 10] = [
     // up over the first dunes, with the great one always in the middle
     Way {
         points: &[[0., 0., 1., 0., 0.], [30., -50., 3., 0., 0.], [95., -20., 7., 0., 1.], [50., 50., 4., 0., 0.]],
@@ -80,6 +80,8 @@ static WAYS: [Way; 9] = [
         toward: 22.,
         leg: 14.,
     },
+    // here it goes on by itself (`flight.rs`)
+    Way { points: &[[0., 0., 1., 0., 0.]], toward: 400., leg: 24. },
 ];
 
 impl Way {

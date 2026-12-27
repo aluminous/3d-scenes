@@ -33,13 +33,13 @@ fn again(args: &[String]) {
     let stone: Vec<bool> = rock.iter().map(|r| *r > -20.).collect();
     let cell = recipe.bed.side / n as f32;
     let corner = [0.; 2];
-    let before = Ground { n, cell, corner, sand: sand.to_vec(), rock: rock.to_vec(), round: true, stone };
+    let before = Ground { size: [n; 2], cell, corner, sand: sand.to_vec(), rock: rock.to_vec(), round: true, stone };
     let (gpu, _) = pollster::block_on(open());
     let start = Instant::now();
     let works = Rc::new(Works::new(&gpu));
     let steps: usize = steps.parse().expect("a number");
     if steps == 0 {
-        let land = recipe.lay(n, cell, corner, true, &before.heights(), DEEP);
+        let land = recipe.lay([n; 2], cell, corner, true, &before.heights(), DEEP);
         return look(&gpu, Grown::new(&gpu, works, recipe, land), out, rest);
     }
     let begun = recipe.under(&before.sands(), &before.stone);
@@ -74,7 +74,8 @@ fn write(g: &Ground, path: String) {
     std::fs::write(&path, all).expect("cannot write");
     // and as the scene reads it
     let mut bytes: Vec<u8> = [g.cell, g.corner[0], g.corner[1]].iter().flat_map(|v| v.to_le_bytes()).collect();
-    let grid = Grid::new(g.n, &g.sands(), if g.round { 0.0025 + g.cell * 0.001 } else { 0.0015 + g.cell * 0.002 });
+    let grid =
+        Grid::new(g.size[0], &g.sands(), if g.round { 0.0025 + g.cell * 0.001 } else { 0.0015 + g.cell * 0.002 });
     assert!(grid.values.iter().all(|v| *v < MOST), "too high for steps this small");
     pack(&grid, &mut bytes);
     std::fs::write(path.replace(".f32", ".bin"), bytes).expect("cannot write");
@@ -98,9 +99,9 @@ fn main() {
     println!("{card}: {:?}, {} rocks", recipe.bed, recipe.rocks.len());
     let start = Instant::now();
     let works = Rc::new(Works::new(&gpu));
-    let mut making = Making::new(&gpu, works.clone(), recipe.clone());
+    let mut making = Making::new(works.clone(), recipe.clone());
     let ground = loop {
-        if let Some(ground) = making.go_on(&gpu, PIECE) {
+        if let Some(ground) = making.go_on(&gpu, PIECE, usize::MAX) {
             break ground;
         }
         wait(&gpu.device);

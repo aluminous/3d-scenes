@@ -1,11 +1,13 @@
 //! The scene: loads the land of a place, and draws a frame.
 
-use crate::crests::{self, Crests};
+use crate::charts::{shrink, Atlas, Chart, Filling, Pictures};
+use crate::crests::Crests;
+use crate::flight::{self, Flight};
 use crate::gpu::*;
 use crate::ground::{self, Ground, View};
-use crate::land::{self, Land, Sweep, LEVELS, N};
+use crate::land::{self, Land, LEVELS};
 use crate::lens::{fit, mix, Lens, Stand, V3};
-use crate::make::{Kind as Sort, Recipe};
+use crate::make::Recipe;
 use crate::map::Map;
 use crate::marks::{self, Marks};
 use crate::outcrops::{self, Outcrops};
@@ -15,9 +17,11 @@ use crate::shadows::Shadows;
 use crate::sky::{self, Lamps, Sky};
 use crate::slides::Slides;
 use crate::streamers::Streamers;
-use crate::terrain::Terrain;
+use crate::terrain::{self, Terrain};
 use crate::upscale::{Small, Upscale};
+use crate::work::{now, Work};
 use crate::{air, moon, pack, tile};
+use std::sync::Arc;
 use wgpu::*;
 
 /// What can change from one frame to the next.
@@ -71,6 +75,7 @@ struct Frame {
     lamp: [f32; 4],
     wind: [f32; 4],
     levels: [[f32; 4]; LEVELS],
+    windows: [[f32; 4]; LEVELS],
     dims: [f32; 4],
     ripples: [f32; 4],
     look: [f32; 4],
@@ -85,6 +90,8 @@ struct Frame {
     marks: [[f32; 4]; marks::MOST],
 }
 
+/// How long it takes until the dust blows off the edges as a newer land has them.
+const COMES: f32 = 1.5;
 /// How long it takes to go dark between a land as it grows and a place on it, and to get light again.
 const FADE: f32 = 0.8;
 
@@ -107,15 +114,23 @@ struct Here {
     ground: Ground,
     /// Where one may look from on the way from the first page of a home screen to the last.
     eyes: Vec<V3>,
+    charts: Vec<Arc<Chart>>,
     crests: Crests,
     crest_pieces: Buffer,
+    /// Those that were there before, and how much of what blows comes off the new ones by now. Every other time all pieces are
+    /// marked.
+    last_crests: Option<(Crests, Buffer)>,
+    come: f32,
+    marked: bool,
+    pictures: Pictures,
     group: BindGroup,
-    shade: Texture,
     shadows: Shadows,
     /// Which levels of `shade` have rows where the land has columns.
     turned: [bool; LEVELS],
     marks: Marks,
     slides: Option<Slides>,
+    /// The land goes on for ever here (`flight.rs`).
+    flight: Option<Box<Flight>>,
 }
 
 /// The land in full size, and what reads it.
@@ -190,6 +205,10 @@ pub struct Scene {
     map: Option<Map>,
     /// How dark it is while a new land comes: seconds since the old one began to go, or until the new one is light.
     fade: f32,
+    /// How often a flight has come to its end and begun anew.
+    flown: u32,
+    /// For tests: the next land has to wait.
+    pub hold: bool,
     format: TextureFormat,
     screen: Screen,
     /// Seconds that the wind has blown, going round after some hours.
@@ -216,28 +235,6 @@ const ROUND: f32 = 8192.;
 
 const COMMON: &str = concat!(include_str!("shaders/grain.wgsl"), include_str!("shaders/common.wgsl"));
 
-/// Half the size again and again, down to one pixel. `size` and `parts` numbers for each pixel.
-fn shrink(first: Vec<f32>, size: usize, parts: usize) -> Vec<Vec<f32>> {
-    let mut all = vec![first];
-    let mut n = size;
-    while n > 1 {
-        let from = &all[all.len() - 1];
-        let m = n / 2;
-        let mut to = vec![0.; m * m * parts];
-        for y in 0..m {
-            for x in 0..m {
-                for p in 0..parts {
-                    let at = |a: usize, b: usize| from[((y * 2 + b) * n + x * 2 + a) * parts + p];
-                    to[(y * m + x) * parts + p] = (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4.;
-                }
-            }
-        }
-        all.push(to);
-        n = m;
-    }
-    all
-}
-
 /// The ripples of `grow`, as slopes along and across the wind, the square of the first, and height.
 fn ripples(gpu: &Gpu) -> TextureView {
     let mut bytes: &[u8] = include_bytes!("../data/ripples.bin");
@@ -253,7 +250,7 @@ fn ripples(gpu: &Gpu) -> TextureView {
         let sy = (at(x, y + 1) - at(x, y + n - 1)) * by;
         all.extend([sx, sy, sx * sx, at(x, y)]);
     }
-    let levels: Vec<Vec<u8>> = shrink(all, n, 4).iter().map(|l| halves(l)).collect();
+    let levels: Vec<Vec<u8>> = now(shrink(all, n, 4, &mut Work::default())).iter().map(|l| halves(l)).collect();
     let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
     let t = gpu.texture("ripples", [n as u32, n as u32, 1], LIGHT, usage, levels.len() as u32, 1);
     gpu.fill(&t, 0, &levels.iter().map(|l| &l[..]).collect::<Vec<_>>());
@@ -297,39 +294,39 @@ fn noise(gpu: &Gpu) -> TextureView {
         let blur = (0..9).map(|k| speck(k % 3, k / 3)).sum::<f32>() / 9.;
         all.extend([soft(x, y, 1), soft(x, y, 41), hash(x, y, 90), (blur - 0.5) * 2.2 + 0.5]);
     }
-    let levels: Vec<Vec<u8>> =
-        shrink(all, N, 4).iter().map(|l| l.iter().map(|v| (v.clamp(0., 1.) * 255.).round() as u8).collect()).collect();
+    let levels: Vec<Vec<u8>> = now(shrink(all, N, 4, &mut Work::default()))
+        .iter()
+        .map(|l| l.iter().map(|v| (v.clamp(0., 1.) * 255.).round() as u8).collect())
+        .collect();
     let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
     let t = gpu.texture("noise", [N as u32, N as u32, 1], TextureFormat::Rgba8Unorm, usage, levels.len() as u32, 1);
     gpu.fill(&t, 0, &levels.iter().map(|l| &l[..]).collect::<Vec<_>>());
     t.create_view(&Default::default())
 }
 
-pub(crate) fn load(which: Which) -> Land {
+/// The squares of the land that was there from the beginning, from the widest on.
+pub(crate) fn files(which: Which) -> &'static [&'static [u8]] {
     const ERG: &[u8] = include_bytes!("../data/erg.bin");
-    let (files, to): (&[&[u8]], f32) = match which {
-        Which::Crest => (
-            &[
-                ERG,
-                include_bytes!("../data/erg-near.bin"),
-                include_bytes!("../data/erg-near-fine.bin"),
-                include_bytes!("../data/erg-feet.bin"),
-            ],
-            35.,
-        ),
-        Which::Star => {
-            (&[ERG, include_bytes!("../data/erg-star.bin"), include_bytes!("../data/erg-star-fine.bin")], 35.)
+    match which {
+        Which::Crest => &[
+            ERG,
+            include_bytes!("../data/erg-near.bin"),
+            include_bytes!("../data/erg-near-fine.bin"),
+            include_bytes!("../data/erg-feet.bin"),
+        ],
+        Which::Star => &[ERG, include_bytes!("../data/erg-star.bin"), include_bytes!("../data/erg-star-fine.bin")],
+        Which::Pan => &[include_bytes!("../data/pan.bin"), include_bytes!("../data/pan-near.bin")],
+        Which::Flight => {
+            &[ERG, include_bytes!("../data/erg-flight.bin"), include_bytes!("../data/erg-flight-fine.bin")]
         }
-        Which::Pan => (&[include_bytes!("../data/pan.bin"), include_bytes!("../data/pan-near.bin")], 80.),
-    };
-    let to = f32::to_radians(to);
-    let kind = if which == Which::Pan { Sort::Pan } else { Sort::Erg };
-    Land {
-        levels: files.iter().map(|f| land::read(f)).collect(),
-        outcrops: Recipe::first(kind).rocks,
-        rocks: vec![],
-        wind: [to.cos(), to.sin()],
     }
+}
+
+pub(crate) fn load(which: Which) -> Land {
+    let recipe = Recipe::first(terrain::kind(which));
+    let to = recipe.today().to_radians();
+    let levels = files(which).iter().map(|f| land::read(f).into()).collect();
+    Land::new(levels, recipe.rocks, [to.cos(), to.sin()])
 }
 
 impl Scene {
@@ -454,6 +451,7 @@ impl Scene {
         );
         let mut outcrops = Outcrops::new(&gpu, &rock);
         outcrops.enter(&gpu, PLACES[place].at, &mut here.land);
+        let terrain = Terrain::new(0);
         let mut land = [None, None];
         let mut up = None;
         let modules = [ground, behind, upscale, rock];
@@ -462,7 +460,7 @@ impl Scene {
         let screen = Self::screen(&gpu, [&one, &two, &four], effort, up.as_ref(), size);
         let plume = Plume::new(&gpu, &two, &samplers);
         let streamers = Streamers::new(&gpu, &one, &patterns[1], &samplers[1]);
-        Self {
+        let mut scene = Self {
             gpu,
             effort,
             sky,
@@ -489,11 +487,13 @@ impl Scene {
             glare,
             last,
             here,
-            terrain: Terrain::new(0),
+            terrain,
             wanted: place,
             open: false,
             map: None,
             fade: 0.,
+            flown: 0,
+            hold: false,
             format,
             screen,
             clock: 700.,
@@ -502,7 +502,84 @@ impl Scene {
             focus: None,
             eye: [0.; 3],
             lamp: [0.; 3],
+        };
+        scene.take_off();
+        scene
+    }
+
+    /// Begins to fly, if that is what one does here.
+    fn take_off(&mut self) {
+        let here = &mut self.here;
+        if here.as_it_is.land != Which::Flight {
+            return;
         }
+        let Some(start) = self.terrain.start() else { return };
+        let flight =
+            Flight::new(&self.gpu, here.as_it_is.at, start, here.land.levels.clone(), here.charts.clone(), self.flown);
+        here.land.windows = flight.windows(&here.land.levels, here.as_it_is.at[0]);
+        here.flight = Some(flight.into());
+    }
+
+    /// Where somebody is who flies, and how high. `now.stand` only tells how they turn their head. What lies ahead is worked out
+    /// on the way.
+    fn fly(&mut self, now: &Now, lamp: V3) -> Option<(Stand, f32)> {
+        let p = &self.here.as_it_is;
+        let flight = self.here.flight.as_mut()?;
+        let (mut s, height) = flight.step(&self.here.land, now.dt);
+        let size = self.screen.size.map(|n| n as f32);
+        let (turn, pitch) =
+            now.stand.map_or((-now.aside * p.page[1], fit(p.pitch, size)), |(s, _)| (s.to - p.to, s.pitch));
+        (s.to, s.pitch) = (s.to + turn, pitch);
+        // land is only exchanged behind somebody's back, or far away in the haze
+        let ahead = turn.to_radians().cos() > 0.35 && !self.hold;
+        if let Some(mut next) = ahead.then(|| flight.take()).flatten() {
+            let turned = std::array::from_fn(|k| next.atlas.shade.get(k).is_some_and(|s| s.1));
+            let old = std::mem::replace(&mut self.here.pictures, next.pictures);
+            flight.give_back(old);
+            let here = &mut self.here;
+            here.marked ^= true;
+            if here.marked {
+                next.atlas.crests.mark();
+            }
+            let pieces = self.gpu.filled("crests", BufferUsages::VERTEX, &next.atlas.crests.all);
+            let pieces = std::mem::replace(&mut here.crest_pieces, pieces);
+            here.last_crests = Some((std::mem::replace(&mut here.crests, next.atlas.crests), pieces));
+            here.come = 0.;
+            here.group = Self::group(
+                &self.gpu,
+                &self.layout,
+                &self.sky,
+                &self.frame,
+                &self.samplers,
+                &self.patterns,
+                &here.pictures,
+                here.slides.as_ref(),
+            );
+            here.shadows = Shadows::of(next.atlas.lamp);
+            here.ground = Ground::new(next.atlas.charts.iter().map(|c| c.blocks.clone()).collect(), here.as_it_is.at);
+            (here.turned, here.charts, here.land) = (turned, next.atlas.charts, next.land);
+            self.outcrops.give(&mut here.land);
+        }
+        let here = &mut self.here;
+        here.come += now.dt / COMES;
+        if here.come >= 1. {
+            (here.come, here.last_crests) = (1., None);
+        }
+        let flight = here.flight.as_mut()?;
+        flight.go_on(&self.gpu, now.dt, lamp);
+        here.land.windows = flight.windows(&here.land.levels, flight.at()[0]);
+        if let Some(stones) = flight.stones() {
+            self.outcrops.follow(&stones);
+        }
+        Some((s, height))
+    }
+
+    /// Goes on with the land that lies ahead of somebody who flies, as if no time passed. Returns how far they have come, and
+    /// whether they are where it should be shown, once there is enough of it. For tests.
+    pub fn hurry(&mut self) -> Option<(f32, bool)> {
+        let flight = self.here.flight.as_mut()?;
+        flight.go_on(&self.gpu, 0., self.lamp);
+        flight.ready().then(|| (flight.gone(), flight.comes()))
     }
 
     /// Makes the pipelines that this effort needs and that are not there yet.
@@ -745,6 +822,15 @@ impl Scene {
     /// made. Returns whether it came just now: then everything is somewhere else.
     pub fn work(&mut self, dt: f32) -> bool {
         if !self.waits() {
+            if self.here.flight.as_ref().is_some_and(|f| f.over()) {
+                self.fade += dt;
+                if self.fade >= FADE {
+                    self.flown += 1;
+                    self.enter(self.here.place, self.here.as_it_is);
+                    self.fade = FADE;
+                }
+                return false;
+            }
             self.fade = (self.fade - dt).max(0.);
             return false;
         }
@@ -787,7 +873,7 @@ impl Scene {
     fn enter(&mut self, place: usize, as_it_is: Place) {
         let seed = self.terrain.seed;
         let old = &self.here;
-        let land = if (old.seed, old.as_it_is.land) == (seed, as_it_is.land) {
+        let land = if (old.seed, old.as_it_is.land) == (seed, as_it_is.land) && old.flight.is_none() {
             old.land.bare()
         } else {
             let Some(land) = self.terrain.land(as_it_is.land) else { return };
@@ -805,6 +891,7 @@ impl Scene {
             land,
         );
         self.outcrops.enter(&self.gpu, as_it_is.at, &mut self.here.land);
+        self.take_off();
         self.focus = None;
         self.forget();
     }
@@ -817,58 +904,58 @@ impl Scene {
         sky: &Sky,
         frame: &Buffer,
         samplers: &[Sampler; 2],
-        [ripples, noise, grains, moon]: &[TextureView; 4],
+        patterns: &[TextureView; 4],
         (seed, place): (u32, usize),
         p: Place,
         land: Land,
     ) -> Here {
-        let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
-        let (n, all) = (N as u32, LEVELS as u32);
-        let heights = gpu.texture("heights", [n, n, all], TextureFormat::R32Float, usage, 1, 1);
-        let slopes = gpu.texture("slopes", [n, n, all], TextureFormat::Rg16Float, usage, 9, 1);
-        let marks = gpu.texture("marks", [n / 2, n / 2, all], TextureFormat::R8Unorm, usage, 1, 1);
-        let shade = gpu.texture("shade", [n, n, all], TextureFormat::Rg16Float, usage, 1, 1);
-        let still_t = gpu.texture("still air", [n / 2, n / 2, all], TextureFormat::Rg16Float, usage, 1, 1);
-        let mut still: Vec<Sweep> = vec![];
-        let mut edges: Option<Vec<f32>> = None;
-        for (k, level) in land.levels.iter().enumerate() {
-            gpu.fill(&heights, k as u32, &[bytemuck::cast_slice(&level.heights)]);
-            let s: Vec<f32> = level.slopes().iter().flatten().copied().collect();
-            let mips: Vec<Vec<u8>> = shrink(s, N, 2).iter().take(9).map(|l| halves(l)).collect();
-            gpu.fill(&slopes, k as u32, &mips.iter().map(|l| &l[..]).collect::<Vec<_>>());
-            let open = level.open();
-            let m = N / 2;
-            let marks_: Vec<u8> = (0..m * m)
-                .map(|i| {
-                    let (x, y) = (i % m, i / m);
-                    let q = N / 4;
-                    let o = |a: usize, b: usize| open[((y + b) / 2).min(q - 1) * q + ((x + a) / 2).min(q - 1)];
-                    let open = (o(0, 0) + o(1, 0) + o(0, 1) + o(1, 1)) / 4.;
-                    (open.clamp(0., 1.) * 255.).round() as u8
-                })
-                .collect();
-            gpu.fill(&marks, k as u32, &[&marks_]);
-            let s = land.sweep(k, land.wind, crests::STILL, still.last()).straight();
-            let of = |v: &[f32]| -> Vec<f32> { (0..m * m).map(|i| v[i / m * 2 * N + i % m * 2]).collect() };
-            let over = of(&s.over);
-            // where the wind comes to the ground, less than 0: how near the next edge is. That also by itself, as between
-            // the two there would be a gap
-            let before = land.before(k, &over, edges.as_deref());
-            let both: Vec<f32> =
-                over.iter().zip(&before).flat_map(|(o, b)| [if *o > 0. { *o } else { -b }, *b]).collect();
-            gpu.fill(&still_t, k as u32, &[&halves(&both)]);
-            edges = Some(before);
-            still.push(s);
-        }
+        let atlas = now(Atlas::new(land.bare(), vec![], p.at, None));
+        let pictures = Pictures::new(gpu);
+        Filling::default().go_on(gpu, &pictures, &land, &atlas, usize::MAX);
 
         // one may stand anywhere on the way from the first page to the last
         let (s, c) = p.to.to_radians().sin_cos();
         let first = land.height(p.at[0], p.at[1]) + p.up;
         let eyes =
             [-1., -0.5, 0., 0.5, 1.].map(|k: f32| Self::eye(&land, &p, [s * p.page[0] * k, -c * p.page[0] * k], first));
-        let crests = Crests::new(&land, &still, p.at);
-        let slides = p.slides.map(|(edge, down, _)| Slides::new(gpu, &land, edge, down, noise, samplers));
-        let group = gpu.bind(
+        let slides = p.slides.map(|(edge, down, _)| Slides::new(gpu, &land, edge, down, &patterns[1], samplers));
+        let group = Self::group(gpu, layout, sky, frame, samplers, patterns, &pictures, slides.as_ref());
+        Here {
+            seed,
+            place,
+            as_it_is: p,
+            ground: Ground::new(atlas.charts.iter().map(|c| c.blocks.clone()).collect(), p.at),
+            eyes: eyes.into(),
+            crest_pieces: gpu.filled("crests", BufferUsages::VERTEX, &atlas.crests.all),
+            crests: atlas.crests,
+            last_crests: None,
+            come: 1.,
+            marked: false,
+            charts: atlas.charts,
+            pictures,
+            group,
+            shadows: Shadows::default(),
+            turned: [false; LEVELS],
+            marks: Marks::default(),
+            slides,
+            flight: None,
+            land,
+        }
+    }
+
+    /// What the shaders read.
+    #[allow(clippy::too_many_arguments)]
+    fn group(
+        gpu: &Gpu,
+        layout: &BindGroupLayout,
+        sky: &Sky,
+        frame: &Buffer,
+        samplers: &[Sampler; 2],
+        [ripples, noise, grains, moon]: &[TextureView; 4],
+        pictures: &Pictures,
+        slides: Option<&Slides>,
+    ) -> BindGroup {
+        gpu.bind(
             "all",
             layout,
             &[
@@ -878,35 +965,19 @@ impl Scene {
                 BindingResource::Sampler(&samplers[1]),
                 seen(&sky.picture),
                 seen(&sky.into),
-                seen(&layers(&slopes)),
-                seen(&layers(&marks)),
-                seen(&layers(&shade)),
-                seen(&layers(&still_t)),
+                seen(&layers(&pictures.slopes)),
+                seen(&layers(&pictures.open)),
+                seen(&layers(&pictures.shade)),
+                seen(&layers(&pictures.still)),
                 seen(ripples),
                 seen(noise),
-                seen(&layers(&heights)),
+                seen(&layers(&pictures.heights)),
                 seen(grains),
                 seen(moon),
                 // or anything, where nothing slides
-                seen(slides.as_ref().map_or(noise, Slides::look)),
+                seen(slides.map_or(noise, Slides::look)),
             ],
-        );
-        Here {
-            seed,
-            place,
-            as_it_is: p,
-            ground: Ground::new(&land, p.at),
-            eyes: eyes.into(),
-            crest_pieces: gpu.filled("crests", BufferUsages::VERTEX, &crests.all),
-            crests,
-            group,
-            shade,
-            shadows: Shadows::default(),
-            turned: [false; LEVELS],
-            marks: Marks::default(),
-            slides,
-            land,
-        }
+        )
     }
 
     /// The eye of somebody who has gone aside from the viewpoint, where it is `first` high: as high, but not in the sand.
@@ -962,14 +1033,15 @@ impl Scene {
         let lamp = if moonlit { lamps.moon } else { lamps.sun };
         let (gpu, here) = (&self.gpu, &mut self.here);
         here.shadows.step(&here.land, lamp, |k, s| {
-            gpu.fill(&here.shade, k as u32, &[bytemuck::cast_slice(&pairs(&s.over, &s.far))]);
+            gpu.fill(&here.pictures.shade, k as u32, &[bytemuck::cast_slice(&pairs(&s.over, &s.far))]);
             here.turned[k] = s.turned;
         });
 
         // where we look
+        let stand = self.fly(now, lamp).or(now.stand);
         let size = self.screen.size.map(|n| n as f32);
         let ground = |x: f32, y: f32| self.here.land.height(p.at[0] + x, p.at[1] + y);
-        let (lens, up_) = match now.stand {
+        let (lens, up_) = match stand {
             Some((s, height)) => {
                 let (to, pitch) = (s.to - now.lean[0], s.pitch + now.lean[1]);
                 (Lens::new([s.at[0], s.at[1], height], to, pitch, p.view, size), s.up)
@@ -1033,7 +1105,7 @@ impl Scene {
 
         // which squares of the ground to draw
         let view = |eye: V3| View { eye, up: up_, planes: lens.planes(), fine: self.effort.fine };
-        if now.stand.is_none() {
+        if stand.is_none() {
             let (to, wide) = (p.to.to_radians(), (p.view * 0.5 + p.page[1] + self.effort.turn + 6.).to_radians());
             let seen = |turn: f32, radius: f32| {
                 let off = (turn - to).rem_euclid(std::f32::consts::TAU);
@@ -1059,6 +1131,11 @@ impl Scene {
         for (to, l) in levels.iter_mut().zip(land.levels.iter()) {
             *to = [l.corner[0] - p.at[0], l.corner[1] - p.at[1], 1. / l.side(), l.cell];
         }
+        let mut windows = [[0.; 4]; LEVELS];
+        for (to, w) in windows.iter_mut().zip(&land.windows) {
+            *to = [w.from[0] - p.at[0], w.from[1] - p.at[1], w.to[0] - p.at[0], w.to[1] - p.at[1]];
+        }
+        let soft = land.windows.last().zip(land.levels.last()).map_or(0.05, |(w, l)| w.soft / l.side());
         let sand = air::sums(&air::to_color(), &air::sand());
         let white = air::white_balance(mix(5900., 7900., now.photo));
         let dusk = (1. - ((lamps.sun[2] + 0.03) / 0.09).abs()).max(0.);
@@ -1076,6 +1153,7 @@ impl Scene {
             lamp: four(lamp, lamp[2].max(0.004) / lamp[0].hypot(lamp[1]).max(1e-4)),
             wind: [land.wind[0], land.wind[1], now.wind, self.clock],
             levels,
+            windows,
             dims: four(self.sky.dims(dust), sky::DUST),
             ripples: [p.ripples[0], p.ripples[1], self.crept, self.effort.fine / ground::SIDE as f32],
             look: [
@@ -1097,7 +1175,12 @@ impl Scene {
             ],
             slide: here.slides.as_ref().map_or([[0.; 4]; 2], |s| s.place(p.at)),
             face: [north[0], north[1], shift[0], shift[1]],
-            shown: [now.light * light_after(self.fade), 0., 0., 0.],
+            shown: [
+                now.light * light_after(self.fade),
+                soft,
+                if here.flight.is_some() { 1. / flight::HAZE } else { 0. },
+                if here.marked { 1. - here.come } else { here.come },
+            ],
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
@@ -1106,7 +1189,14 @@ impl Scene {
             self.streamers.step(&self.gpu, blown, self.clock);
         }
         // the air behind the edges that one sees
-        let smoking = if now.wind * p.smoke > 0.05 { here.crests.choose(eye, &lens.planes()) } else { vec![] };
+        let mut smoking = vec![];
+        if now.wind * p.smoke > 0.05 {
+            let last = here.last_crests.as_ref().map(|(c, pieces)| (c, pieces));
+            for (crests, pieces) in [(&here.crests, &here.crest_pieces)].into_iter().chain(last) {
+                smoking.push((crests.choose(eye, &lens.planes()), pieces));
+            }
+        }
+        smoking.retain(|s| !s.0.is_empty());
         if !smoking.is_empty() {
             self.plume.step(&self.gpu, blown);
         }
@@ -1145,9 +1235,11 @@ impl Scene {
             pass.set_bind_group(2, self.plume.group(), &[]);
             pass.set_bind_group(3, self.streamers.group(), &[]);
             pass.set_pipeline(&self.smoke[0]);
-            pass.set_vertex_buffer(0, here.crest_pieces.slice(..));
-            for pieces in &smoking {
-                pass.draw(0..14, pieces.clone());
+            for (some, pieces) in &smoking {
+                pass.set_vertex_buffer(0, pieces.slice(..));
+                for some in some {
+                    pass.draw(0..14, some.clone());
+                }
             }
         }
         {

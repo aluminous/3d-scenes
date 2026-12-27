@@ -405,7 +405,7 @@ function wire() {
     else if (keys[e.code]) {
       held[keys[e.code]] = 1;
       if (e.code.startsWith('Arrow')) e.preventDefault();
-    } else if (/^Digit[1-9]$/.test(e.code)) go(e.code[5] - 1);
+    } else if (/^Digit[0-9]$/.test(e.code)) go((+e.code[5] + 9) % 10);
   });
   addEventListener('keyup', e => { if (keys[e.code]) held[keys[e.code]] = 0; });
   addEventListener('blur', () => { for (const k in held) held[k] = 0; });

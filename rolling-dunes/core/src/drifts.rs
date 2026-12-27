@@ -6,7 +6,8 @@
 
 use crate::gpu::half;
 use crate::land::Land;
-use crate::rocks::{noise, Raster, Sky, Work, NONE};
+use crate::rocks::{noise, Raster, Sky, NONE};
+use crate::work::Work;
 
 /// Rock that stands so much higher than the sand, in meters, is a wall to it; what is lower it can cover.
 const WALL: f32 = 0.7;

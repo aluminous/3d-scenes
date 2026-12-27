@@ -44,6 +44,8 @@ Learned on the way, to carry into the port:
 
 *As built:* one wind and one start give dunes of one size. A sea of sand has old ones and young ones, so the great one grows in two generations, by the same rules. First giants, on a coarse grid, under winds that come from three sides in turn, and with more sand in some places than in others. Then, for a far shorter time, the wind that blows today: smaller dunes form on the backs of the giants and in the hollows between them, and run along. If 20 m³ of sand a year pass over each meter across the wind, the first takes about 3500 years and the second about 200. The highest crest now lies 280 m above the deepest hollow. Within 200 m the land rises by some 40 m in most places, by about 10 m where it is quietest, and by 100 m and more where it is wildest. How large dunes get is a matter of age and sand here. Whether the height of the lower air also sets a limit, as Andreotti and others found in 2009, is disputed (Gunn and others 2022).
 
+*As built:* **what lies below the sand.** Rocks used to be thrown over the land by chance. Now a map of the bedrock decides where they stand. Sand seas fill basins, so in most places the floor lies deep and no rock looks out. But a plate of layered sandstone, a little tilted, crosses each land. On one side it dips under the sand bit by bit. On the other it ends at a scarp, which winds and has bays cut into it. Such scarps wear back and leave stumps standing in front, lined up with the joints of the rock: the farther out, the smaller and rarer. So rocks come in company, along one line, and where the sand is deep there are none. Their long sides follow the joints, as the crack pattern of all of them does. The plate is also the floor for the wind: where it lies high there is little sand to build with, and dunes stay low and patchy there; behind it they grow. No source gave numbers for how many stumps there are or how deep the sand lies, so those are set by eye.
+
 *As built:* the simulation lets sand slide along eight ways only. That gives slip faces flat facets, with a zigzag at their foot and teeth along their edge. Afterwards each edge is made a smooth line, and the sand below it is laid as it lies when it is poured over such an edge: equally steep everywhere, so that a face fans out where its crest bends.
 
 ### Sky: dust alone is beige, not peach
@@ -78,6 +80,25 @@ The skies in the photos fit a depth of 0.35 to 1.6, but their shadows need less 
 ### Sand up close: works without grains as geometry
 
 The lower two test pictures use the same land. Ripples come from hopping and creeping grains (Nishimori and Ouchi 1993), which gives the forks and wandering lines for free. Single grains are two layers of round bumps placed by a hash in the shader. They blend into plain noise as a pixel grows larger than a grain. The handover works, but leaves a faint smooth band across the last picture, to be removed in milestone 3.
+
+### A new land while somebody waits
+
+*As built:* the same rules now also run on the graphics card. The two lands that the scene starts with are still grown on the processor, step by step as before, but a new one is made from a number while the visitor watches it from above: first the giants on a coarse grid, then the dunes of today on a finer one, then the finer squares round each place. That takes three short cuts:
+
+- The wind over a relief is found without a Fourier transform: from pictures of the land at half the size again and again, weighted so that they give the same speed-up over a hill, to a few percent.
+- The air pocket behind each edge is not swept row by row. Each step takes the one of the step before and carries it on by eight cells, as dunes hardly change from one step to the next.
+- Sand slides over long ways first, 16 cells at a time, then over ever shorter ones, so that even a high slope settles in a few rounds.
+
+The places are found by comparing. Of each place on the first land the scene knows how the ground rises and falls round about, near and far, and most of all where one looks. On the new land it takes the spot that is most like that. "Fallen rocks" goes to where a large rock and its company fill the view.
+
+### Land without an end
+
+*As built:* "Endless flight" goes on over land that is made on the way. Three squares lie round the viewer, as at every place: 8 km at 8 m a cell, 2 km at 2 m and 512 m at 0.5 m.
+
+- The finer two are grown tile by tile, ahead of the viewer: 512 m and 128 m at a time. Each tile begins from the wider land and from noise that hangs on the place alone, and is grown with a margin of half its size on both sides. So two tiles come to nearly the same dunes where they meet, and over 32 points one goes over into the other.
+- The widest square goes round. What lies 2 km behind the viewer is, on that square, also what lies 6 km ahead, so a strip of it can be exchanged where nobody sees it. While one flies over one land the next one is made, and over a stretch of 800 m the one becomes the other: dunes, bedrock and rocks.
+- That only works if nobody sees farther than 5.4 km. With the usual dust, crests at that distance still differ from the sky by up to a tenth of its brightness. So over the last quarter of the way the haze closes in faster than the dust alone would have it. This is the one thing that is less real there than elsewhere.
+- Everything is cut into pieces of a fraction of a millisecond, and the graphics card gets one step of wind at a time. The new square is shown only when all of it is there, and only while one looks ahead. If the land comes too late, the flight slows down and waits.
 
 ## 3. Sand at every distance
 
@@ -155,6 +176,9 @@ Composed for a tall screen first: a calm sky in the upper third for clock and ic
 | Close | **Slip face** | | Avalanches below a brink |
 | Close | **Fallen rocks** | photo 10 | A wall of broken sandstone, its blocks half buried in rippled sand |
 | Close | **Grains** | | A finger's breadth above the sand, shallow focus, grains hopping past |
+| Wide | **Endless flight** | | 26 m above the dunes at 13 m/s, over land that is made on the way |
+
+*As built:* **the camera can move by itself**, through one place or from one to the next: slow ways of some meters, on a smooth curve through a few points, so that near sand slides against far dunes. What one looks at stays in the middle. A finger stops it.
 
 *As built:* **how rock breaks.** Rocks were heaps with noise on them, smooth and all alike. Now they come about as real ones do, in this order:
 
@@ -201,7 +225,7 @@ Within `Limits::downlevel_defaults()`, no optional features.
 | Blown sand | Every frame, at half or quarter resolution | |
 | Film look | Every frame | Exposure, white balance, curve, glow round the sun, grain against banding |
 
-*As built:* no compute. The air behind the crests and the sand that slides are worked out by passes that draw into pictures, because phone drivers have more trouble with compute. The air goes on by a step in every frame in which a smoking crest is in view, the sand by 60 steps a second, and only at "Slip face".
+*As built:* no compute in a picture; only new land is made with it. The air behind the crests and the sand that slides are worked out by passes that draw into pictures, because phone drivers have more trouble with compute. The air goes on by a step in every frame in which a smoking crest is in view, the sand by 60 steps a second, and only at "Slip face".
 
 *As built:* the land can be drawn smaller than the picture, and made large again by Snapdragon GSR 2. That method shifts every small picture by another part of a pixel, and gathers what many of them show. It fits this scene, because the ground stands still and nearly all the time goes into it. With it the land is drawn at 0.8 of its usual width and height, and the picture is up to twice as wide and high as that. The sky's dust, flying grains and the film look come after it, so they are never made up from old pictures. It is a setting and off at first: phones that can draw every pixel should.
 
@@ -251,6 +275,11 @@ Assumed, not measured: the color of the sand, the height of the dust layer (2.2 
 Photos are numbered in the order they were sent, the drawing of dune types being the seventh.
 
 ## Sources
+
+Land:
+
+- USGS, [A study of global sand seas](https://pubs.usgs.gov/pp/1052/report.pdf) and [Saudi Arabia's northern sand seas](https://pubs.usgs.gov/of/1983/0749/report.pdf), and [Erg](https://en.wikipedia.org/wiki/Erg_(landform)): sand seas fill basins
+- [Scarps in sandstone, their joints and their stumps](https://etheses.durham.ac.uk/id/eprint/4910/1/4910_2379-vol1.PDF), [Rock escarpments, a review](https://ui.adsabs.harvard.edu/abs/2019ESRv..19602890D) (abstract only) and [Scarp retreat](https://en.wikipedia.org/wiki/Scarp_retreat)
 
 Sand:
 

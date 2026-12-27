@@ -295,6 +295,15 @@ impl Bench {
         self.odd = 0;
     }
 
+    /// The same row by row, for a ground that itself stays as it is. `first`: the first of these rows.
+    pub fn set_rows(&mut self, gpu: &Gpu, first: u32, ground: &[f32]) {
+        let both: Vec<[f32; 2]> = ground.iter().map(|h| [*h, 0.]).collect();
+        gpu.rows(&self.land[0], 0, 0, first, bytemuck::cast_slice(&both));
+        for roof in &self.roof {
+            gpu.rows(roof, 0, 0, first, bytemuck::cast_slice(ground));
+        }
+    }
+
     /// Only where this is more than 0 the ground changes, and as much as before where it is 1.
     pub fn hold(&self, gpu: &Gpu, alive: &[f32]) {
         gpu.fill(&self.alive, 0, &[bytemuck::cast_slice(alive)]);

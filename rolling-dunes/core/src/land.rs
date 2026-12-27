@@ -4,6 +4,7 @@
 use crate::drifts;
 use crate::pack::unpack;
 use crate::rocks::{Outcrop, Raster};
+use crate::work::{now, Work};
 use std::sync::Arc;
 
 /// At most so many squares.
@@ -18,10 +19,30 @@ pub struct Level {
     pub heights: Vec<f32>,
 }
 
+/// Which part of a level is shown. Toward its edges the wider one takes over bit by bit. In meters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Window {
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    /// How wide those edges are.
+    pub soft: f32,
+}
+
+impl Window {
+    /// 1 inside, 0 along the edge and beyond.
+    pub fn weight(&self, x: f32, y: f32) -> f32 {
+        let edge = (x - self.from[0]).min(y - self.from[1]).min(self.to[0] - x).min(self.to[1] - y);
+        let t = (edge / self.soft).clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    }
+}
+
 /// One landscape, or that part of it which one place sees.
 pub struct Land {
     /// The widest first. It goes round: what leaves it on one side comes in on the other.
-    pub levels: Arc<[Level]>,
+    pub levels: Vec<Arc<Level>>,
+    /// What is shown of each. All of the first one is, wherever the others leave it open.
+    pub windows: Vec<Window>,
     /// Where rock looks out of it (`bedrock.rs`).
     pub outcrops: Arc<[Outcrop]>,
     /// How high rocks that are near stand above it.
@@ -43,17 +64,41 @@ pub struct Sweep {
 impl Sweep {
     /// In rows as those of the land.
     pub fn straight(self) -> Self {
+        now(self.straightened(&mut Work::default()))
+    }
+
+    pub(crate) async fn straightened(self, work: &mut Work) -> Self {
+        /// Turned in small squares, or the memory would be read crosswise.
+        const SOME: usize = 16;
         if !self.turned {
             return self;
         }
-        let turn = |v: Vec<f32>| (0..N * N).map(|i| v[i % N * N + i / N]).collect();
-        Self { over: turn(self.over), far: turn(self.far), turned: false }
+        let mut turned = [vec![0.; N * N], vec![0.; N * N]];
+        for (to, from) in turned.iter_mut().zip([&self.over, &self.far]) {
+            for i in 0..(N / SOME) * (N / SOME) {
+                let (x, y) = (i % (N / SOME) * SOME, i / (N / SOME) * SOME);
+                for j in y..y + SOME {
+                    for i in x..x + SOME {
+                        to[j * N + i] = from[i * N + j];
+                    }
+                }
+                work.step(1).await;
+            }
+        }
+        let [over, far] = turned;
+        Self { over, far, turned: false }
     }
 }
 
 /// Reads one level as `grow` wrote it: its cell and corner, and the heights. All of it is sand; rock stands by itself
 /// (`rocks.rs`).
-pub fn read(mut bytes: &[u8]) -> Level {
+pub fn read(bytes: &[u8]) -> Level {
+    let Level { cell, corner, heights } = raw(bytes);
+    level(cell, corner, heights)
+}
+
+/// The same just as it is written there.
+pub fn raw(mut bytes: &[u8]) -> Level {
     let mut word = || {
         let (a, rest) = bytes.split_at(4);
         bytes = rest;
@@ -62,10 +107,14 @@ pub fn read(mut bytes: &[u8]) -> Level {
     let (cell, corner) = (word(), [word(), word()]);
     let heights = unpack(&mut bytes);
     assert_eq!(heights.n, N, "land of another size");
-    level(cell, corner, heights.numbers())
+    Level { cell, corner, heights: heights.numbers() }
 }
 
-pub fn level(cell: f32, corner: [f32; 2], mut heights: Vec<f32>) -> Level {
+pub fn level(cell: f32, corner: [f32; 2], heights: Vec<f32>) -> Level {
+    now(leveled(cell, corner, heights, &mut Work::default()))
+}
+
+pub(crate) async fn leveled(cell: f32, corner: [f32; 2], mut heights: Vec<f32>, work: &mut Work) -> Level {
     // A sharp crest that runs askew over a wide grid becomes a row of steps, which show against the sky.
     // It has to be a little wider than the grid.
     if cell >= 2. {
@@ -77,8 +126,13 @@ pub fn level(cell: f32, corner: [f32; 2], mut heights: Vec<f32>) -> Level {
                     (i + by * N) % (N * N)
                 }
             };
-            heights =
-                (0..N * N).map(|i| 0.25 * (heights[next(i, 1)] + heights[next(i, N - 1)]) + 0.5 * heights[i]).collect();
+            let mut soft = Vec::with_capacity(N * N);
+            for row in 0..N {
+                let row = row * N..row * N + N;
+                soft.extend(row.map(|i| 0.25 * (heights[next(i, 1)] + heights[next(i, N - 1)]) + 0.5 * heights[i]));
+                work.step(4).await;
+            }
+            heights = soft;
         }
     }
     Level { cell, corner, heights }
@@ -89,17 +143,15 @@ impl Level {
         self.cell * N as f32
     }
 
-    /// 1 inside, 0 along the edge and beyond.
-    pub fn weight(&self, x: f32, y: f32) -> f32 {
-        let u = (x - self.corner[0]) / self.side();
-        let v = (y - self.corner[1]) / self.side();
-        let edge = u.min(v).min(1. - u).min(1. - v);
-        let t = ((edge - 0.01) / 0.05).clamp(0., 1.);
-        t * t * (3. - 2. * t)
+    /// All of it but its outermost edge.
+    pub fn window(&self) -> Window {
+        let edge = 0.01 * self.side();
+        let from = self.corner.map(|v| v + edge);
+        Window { from, to: from.map(|v| v + self.side() - 2. * edge), soft: 0.05 * self.side() }
     }
 
     /// The height at a point, on a smooth surface with smooth slopes that passes near all points of the grid.
-    fn smooth(&self, x: f32, y: f32) -> f32 {
+    pub fn smooth(&self, x: f32, y: f32) -> f32 {
         let (u, v) = ((x - self.corner[0]) / self.cell, (y - self.corner[1]) / self.cell);
         let (i, j) = ((u + 0.5).floor(), (v + 0.5).floor());
         let w = |t: f32| [0.5 * (0.5 - t) * (0.5 - t), 0.75 - t * t, 0.5 * (0.5 + t) * (0.5 + t)];
@@ -116,28 +168,34 @@ impl Level {
     }
 
     /// The slopes toward x and y at every point.
-    pub fn slopes(&self) -> Vec<[f32; 2]> {
+    pub(crate) async fn slopes(&self, work: &mut Work) -> Vec<f32> {
         let h = &self.heights;
         let by = 0.5 / self.cell;
-        (0..N * N)
-            .map(|i| {
-                let (x, y) = (i % N, i & !(N - 1));
+        let mut out = Vec::with_capacity(2 * N * N);
+        for y in (0..N).map(|y| y * N) {
+            out.extend((0..N).flat_map(|x| {
                 let near = |a: usize| y + (a & (N - 1));
                 let row = |a: usize| (a & (N * N - 1)) + x;
                 [(h[near(x + 1)] - h[near(x + N - 1)]) * by, (h[row(y + N)] - h[row(y + N * N - N)]) * by]
-            })
-            .collect()
+            }));
+            work.step(4).await;
+        }
+        out
     }
 
     /// Which share of the sky each point sees, on a grid of a quarter of the size.
-    pub fn open(&self) -> Vec<f32> {
+    pub(crate) async fn open(&self, work: &mut Work) -> Vec<f32> {
         const M: usize = N / 4;
         let h = |x: isize, y: isize| {
             let m = N as isize;
             self.heights[(y.rem_euclid(m) * m + x.rem_euclid(m)) as usize]
         };
-        (0..M * M)
-            .map(|i| {
+        let mut out = Vec::with_capacity(M * M);
+        for i in 0..M * M {
+            if i % 16 == 0 {
+                work.step(2).await;
+            }
+            out.push({
                 let (x, y) = ((i % M * 4) as isize, (i / M * 4) as isize);
                 let here = h(x, y);
                 let mut shut = 0.;
@@ -153,22 +211,48 @@ impl Level {
                     }
                 }
                 1. - shut / 16.
-            })
-            .collect()
+            });
+        }
+        out
     }
 }
 
 impl Land {
     /// The same without its rocks. Costs nothing.
     pub fn bare(&self) -> Self {
-        Self { levels: self.levels.clone(), outcrops: self.outcrops.clone(), rocks: vec![], wind: self.wind }
+        Self {
+            levels: self.levels.clone(),
+            windows: self.windows.clone(),
+            outcrops: self.outcrops.clone(),
+            rocks: vec![],
+            wind: self.wind,
+        }
+    }
+
+    /// The same, with all of the finer squares that is there.
+    pub fn whole(&self) -> Self {
+        Self { windows: self.levels.iter().map(|l| l.window()).collect(), ..self.bare() }
+    }
+
+    pub fn new(levels: Vec<Arc<Level>>, outcrops: Arc<[Outcrop]>, wind: [f32; 2]) -> Self {
+        let windows = levels.iter().map(|l| l.window()).collect();
+        Self { levels, windows, outcrops, rocks: vec![], wind }
+    }
+
+    /// How much of a level is shown at a point, if no finer one is: 1 all, 0 nothing.
+    pub fn weight(&self, level: usize, x: f32, y: f32) -> f32 {
+        if level == 0 {
+            1.
+        } else {
+            self.windows[level].weight(x, y)
+        }
     }
 
     pub fn height(&self, x: f32, y: f32) -> f32 {
         // from the finest: what it leaves open the next one fills
         let (mut left, mut sum) = (1., 0.);
-        for level in self.levels.iter().skip(1).rev() {
-            let w = level.weight(x, y) * left;
+        for (level, window) in self.levels.iter().zip(&self.windows).skip(1).rev() {
+            let w = window.weight(x, y) * left;
             if w > 0. {
                 sum += w * level.smooth(x, y);
                 left -= w;
@@ -212,25 +296,78 @@ impl Land {
     /// Goes over the land away from the sun, or with the wind, and finds what stands in the way of a line that sinks by
     /// `drop` for each meter. `to`: the way it goes. The first squares must have been swept before the ones inside them.
     pub fn sweep(&self, level: usize, to: [f32; 2], drop: f32, wider: Option<&Sweep>) -> Sweep {
-        /// So many columns are read at a time, or the memory would be read crosswise.
-        const SOME: usize = 16;
-        let l = &self.levels[level];
+        now(self.swept(level, to, drop, wider, &mut Work::default()))
+    }
+
+    pub(crate) async fn swept(
+        &self,
+        level: usize,
+        to: [f32; 2],
+        drop: f32,
+        wider: Option<&Sweep>,
+        work: &mut Work,
+    ) -> Sweep {
+        let mut all = Sweeping::new(self, level, to, drop);
+        while !all.go_on(self, wider, 64) {
+            work.stop().await;
+        }
+        all.found
+    }
+}
+
+/// A sweep (`Land::sweep`) that is done bit by bit.
+struct Sweeping {
+    found: Sweep,
+    level: usize,
+    /// The way it goes: along the rows that it crosses and to the side.
+    main: f32,
+    /// How far it comes from one row to the next, and how far it sinks on that.
+    way: f32,
+    sink: f32,
+    /// From the row before it comes from this far to the side, at most one cell.
+    shift: f32,
+    /// How many rows are done.
+    done: usize,
+    /// The line in the last row: its height, and how far it has come.
+    high: Vec<f32>,
+    far: Vec<f32>,
+}
+
+impl Sweeping {
+    fn new(land: &Land, level: usize, to: [f32; 2], drop: f32) -> Self {
         let long = to[0].hypot(to[1]).max(1e-6);
         let to = [to[0] / long, to[1] / long];
         // rows that the line crosses one after the other: those of the land, or its columns
         let turned = to[0].abs() > to[1].abs();
         let (main, side) = if turned { (to[0], to[1]) } else { (to[1], to[0]) };
-        let way = l.cell / main.abs();
-        let sink = way * drop;
-        // from the row before it comes from this far to the side, at most one cell
-        let shift = -side / main.abs();
-        let (whole, part) = (shift.floor() as isize, shift - shift.floor());
-        let mut found = Sweep { over: vec![0.; N * N], far: vec![0.; N * N], turned };
-        // the line in the last row: its height, and how far it has come. Then the same moved to where it goes
-        let (mut high, mut far) = ([-1e9f32; N], [0f32; N]);
+        let way = land.levels[level].cell / main.abs();
+        Self {
+            found: Sweep { over: vec![0.; N * N], far: vec![0.; N * N], turned },
+            level,
+            main,
+            way,
+            sink: way * drop,
+            shift: -side / main.abs(),
+            done: 0,
+            high: vec![-1e9; N],
+            far: vec![0.; N],
+        }
+    }
+
+    /// Goes over so many more rows. Returns whether that was all.
+    fn go_on(&mut self, land: &Land, wider: Option<&Sweep>, rows: usize) -> bool {
+        /// So many columns are read at a time, or the memory would be read crosswise.
+        const SOME: usize = 16;
+        let l = &land.levels[self.level];
+        let (turned, main, way, sink) = (self.found.turned, self.main, self.way, self.sink);
+        let (whole, part) = (self.shift.floor() as isize, self.shift - self.shift.floor());
+        let rowed = "a row";
+        let high: &mut [f32; N] = self.high.first_chunk_mut().expect(rowed);
+        let far: &mut [f32; N] = self.far.first_chunk_mut().expect(rowed);
+        // the same moved to where it goes
         let (mut high_, mut far_) = ([0f32; N + 1], [0f32; N + 1]);
         let from_wider = |s: &Sweep, row: usize, k: usize| {
-            let w = &self.levels[level - 1];
+            let w = &land.levels[self.level - 1];
             let (x, y) = if turned { (row, k) } else { (k, row) };
             let on = |a: usize, k: usize| (l.corner[k] + a as f32 * l.cell - w.corner[k]) / w.cell;
             let (u, v) = (on(x, 0), on(y, 1));
@@ -246,7 +383,9 @@ impl Land {
         };
         let mut columns = (usize::MAX, vec![0f32; if turned { SOME * N } else { 0 }]);
         // a land that goes round is gone over again, until that changes nothing any more
-        for r in 0..if wider.is_none() { 2 * N } else { N } {
+        let all = if wider.is_none() { 2 * N } else { N };
+        let until = (self.done + rows).min(all);
+        for r in self.done..until {
             let row = if main > 0. { r % N } else { N - 1 - r % N };
             // rows of a known length: then the processor can do several points at once
             let ground: &[f32; N] = if turned {
@@ -264,7 +403,7 @@ impl Land {
             }
             .expect("a level is not whole");
             let from = whole.rem_euclid(N as isize) as usize;
-            for (line, moved) in [(&high, &mut high_), (&far, &mut far_)] {
+            for (line, moved) in [(&*high, &mut high_), (&*far, &mut far_)] {
                 moved[..N - from].copy_from_slice(&line[from..]);
                 moved[N - from..N].copy_from_slice(&line[..from]);
                 moved[N] = line[from];
@@ -281,8 +420,8 @@ impl Land {
                 }
             }
             let whole = "all rows are there";
-            let over: &mut [f32; N] = found.over[row * N..].first_chunk_mut().expect(whole);
-            let away: &mut [f32; N] = found.far[row * N..].first_chunk_mut().expect(whole);
+            let over: &mut [f32; N] = self.found.over[row * N..].first_chunk_mut().expect(whole);
+            let away: &mut [f32; N] = self.found.far[row * N..].first_chunk_mut().expect(whole);
             let mut news = 0;
             for k in 0..N {
                 let above = high[k] - ground[k];
@@ -297,10 +436,12 @@ impl Land {
                 far[k] = if hidden { far[k] } else { 0. };
             }
             if r >= N && news == 0 {
-                break;
+                self.done = all;
+                return true;
             }
         }
-        found
+        self.done = until;
+        until == all
     }
 }
 
@@ -310,7 +451,7 @@ const BEFORE: f32 = 60.;
 impl Land {
     /// How near the next edge is down the wind: 1 right before it, 0 from `BEFORE` on. For every second point of a level.
     /// `still`: how far the still air reaches above those; `wider`: the same as this for the level around.
-    pub fn before(&self, level: usize, still: &[f32], wider: Option<&[f32]>) -> Vec<f32> {
+    pub(crate) async fn before(&self, level: usize, still: &[f32], wider: Option<&[f32]>, work: &mut Work) -> Vec<f32> {
         const M: usize = N / 2;
         let l = &self.levels[level];
         let turned = self.wind[0].abs() > self.wind[1].abs();
@@ -359,6 +500,7 @@ impl Land {
                 found[at(row, k)] = *v;
             }
             last = new;
+            work.step(8).await;
         }
         found
     }
@@ -373,7 +515,7 @@ mod tests {
         let land = wall();
         let still: Vec<f32> =
             (0..N * N / 4).map(|i| f32::from(u8::from((105..115).contains(&(i % (N / 2)))))).collect();
-        let near = land.before(0, &still, None);
+        let near = now(land.before(0, &still, None, &mut Work::default()));
         let on = |x: usize| near[100 * N / 2 + x];
         assert!(on(104) > 0.95 && on(107) == 1. && on(20) == 0.);
         // half of the way before it
@@ -383,12 +525,7 @@ mod tests {
     fn wall() -> Land {
         // a wall 10 m high across x = 200, 10 m thick
         let heights = (0..N * N).map(|i| if (200..210).contains(&(i % N)) { 10. } else { 0. }).collect();
-        Land {
-            levels: [Level { cell: 1., corner: [0.; 2], heights }].into(),
-            outcrops: [].into(),
-            rocks: vec![],
-            wind: [1., 0.],
-        }
+        Land::new(vec![Level { cell: 1., corner: [0.; 2], heights }.into()], [].into(), [1., 0.])
     }
 
     #[test]
@@ -421,6 +558,7 @@ mod grown {
     use super::N;
     use crate::places::{Place, PLACES};
     use crate::scene::load;
+    use crate::work::{now, Work};
 
     /// Dry sand holds up to 34 degrees or so, and the wind does not make it steeper.
     #[test]
@@ -430,7 +568,8 @@ mod grown {
                 continue;
             }
             for level in load(*land).levels.iter() {
-                let slopes = level.slopes();
+                let slopes = now(level.slopes(&mut Work::default()));
+                let slopes: Vec<[f32; 2]> = slopes.chunks_exact(2).map(|s| [s[0], s[1]]).collect();
                 let mut steep: Vec<f32> = (0..N * N)
                     .filter(|i| [i % N, i / N].iter().all(|k| (3..N - 3).contains(k)))
                     .map(|i| slopes[i][0].hypot(slopes[i][1]).atan().to_degrees())

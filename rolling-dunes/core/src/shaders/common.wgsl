@@ -9,6 +9,7 @@ struct Frame {
   lamp: vec4f,      // the one of them that casts the shadows; the tangent of its height
   wind: vec4f,      // which way it blows; how hard, 0 to 1; seconds
   levels: array<vec4f, 4>, // corner; 1 / side; side of a cell. No side: not there
+  windows: array<vec4f, 4>, // what is shown of each: from where to where. Toward its edges the wider one takes over
   dims: vec4f,      // how much of each color a meter of air takes at the ground; the height of the dust
   ripples: vec4f,   // their length; how high they are, against what is usual; how far they have come; largest cell of the ground, against how far away it is
   look: vec4f,      // brightness; color, against what is true; share of the photo look; how strong the stars are
@@ -22,7 +23,7 @@ struct Frame {
   slide: vec4f,     // the stretch of slip face where sand slides (`slides.wgsl`): its corner; which way it goes down
   slid: vec4f,      // 1 / how wide and long that is, or 0 if there is none; seconds
   face: vec4f,      // which way the north of the moon is on the sky, right and up; how far the land is shifted for that, where the picture goes from -1 to 1
-  shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes
+  shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes; how wide those edges are, against the side of the level; 1 / how far one sees over an endless land, or 0; how much blows off edges that are not marked (`smoke.wgsl`)
   // Where a finger went through the sand: where; seconds since; how wide
   marks: array<vec4f, 48>,
 }
@@ -112,7 +113,9 @@ fn left_after(p: vec3f, far: f32) -> vec3f {
   // dust from all over the desert, and what the wind lifts right here
   let wide = air_along(f.eye.z, p.z, far, f.dims.w);
   let low = air_along(f.eye.z, p.z, far, 16.)*f.size.z;
-  return exp(-f.dims.rgb*wide - low);
+  // over an endless land the haze closes in where one land gives way to the next (`flight.rs`)
+  let closed = select(0., smoothstep(0.76, 1., far*f.shown.z), f.shown.z > 0.);
+  return exp(-f.dims.rgb*wide - low)*(1. - closed);
 }
 fn air_color(d: vec3f) -> vec3f {
   let c = sky(normalize(vec3f(d.xy, max(d.z, 0.015))));
@@ -150,11 +153,10 @@ fn add(s: ptr<function, Spot>, p: vec2f, dx: vec2f, dy: vec2f, k: i32, w: f32) {
   (*s).still += w*textureSampleLevel(still_t, round_, at + 0.5/512., k, 0.).xy;
   (*s).cell += w*level.w;
 }
-fn within(p: vec2f, k: i32) -> f32 { // 1 inside a square of the land, 0 at its edge
-  let level = f.levels[k];
-  let at = (p - level.xy)*level.z;
-  let edge = min(min(at.x, at.y), min(1. - at.x, 1. - at.y));
-  return select(0., smoothstep(0., 1., (edge - 0.01)/0.05), level.z > 0.);
+fn within(p: vec2f, k: i32) -> f32 { // 1 inside the window of a square of the land, 0 at its edge
+  let w = f.windows[k];
+  let edge = min(min(p.x - w.x, p.y - w.y), min(w.z - p.x, w.w - p.y))*f.levels[k].z;
+  return select(0., smoothstep(0., f.shown.y, edge), f.levels[k].z > 0.);
 }
 fn spot(p: vec2f, dx: vec2f, dy: vec2f) -> Spot {
   var s = Spot(vec2f(0.), 0., vec2f(0.), vec2f(0.), 0.);

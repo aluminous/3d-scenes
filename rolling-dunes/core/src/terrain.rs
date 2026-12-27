@@ -1,6 +1,7 @@
 //! The land that the scene has now: that which it had from the beginning, or a new one, made from a number (`make.rs`) while
 //! somebody waits for it or, more slowly, while they look at something else.
 
+use crate::flight::Start;
 use crate::gpu::Gpu;
 use crate::land::{self, Land, Level};
 use crate::make::{Ground, Grown, Kind, Making, Recipe};
@@ -16,7 +17,7 @@ use std::sync::Arc;
 pub fn kind(which: Which) -> Kind {
     match which {
         Which::Pan => Kind::Pan,
-        Which::Star | Which::Crest => Kind::Erg,
+        Which::Star | Which::Crest | Which::Flight => Kind::Erg,
     }
 }
 
@@ -28,9 +29,11 @@ struct Base {
 
 /// A piece of a new land, with its finer squares and the places in it.
 struct Piece {
-    levels: Arc<[Level]>,
+    levels: Vec<Arc<Level>>,
     outcrops: Arc<[Outcrop]>,
     places: Vec<(usize, Place)>,
+    /// The surface of its finer squares as the wind left it, if a flight begins there.
+    raw: Vec<Level>,
 }
 
 /// The finer squares of each piece: how large their cells are, and where their middle is, seen from the first of the places.
@@ -39,13 +42,15 @@ fn squares(which: Which) -> &'static [(f32, [f32; 2])] {
         Which::Star => &[(2., [201., -318.]), (0.5, [73., -134.])],
         Which::Crest => &[(2., [90., -40.]), (0.5, [60., -40.]), (0.25, [16., -16.])],
         Which::Pan => &[(0.5, [66., 70.])],
+        // most of them lies ahead
+        Which::Flight => &[(2., [-576., 0.]), (0.5, [-124., 0.])],
     }
 }
 
 enum Stage {
     All(Box<Making>),
     /// The land itself, and the finer squares that are there; then where the places are, as far as is known.
-    Finer(Grown, Vec<Level>, Vec<(usize, [f32; 2])>),
+    Finer(Grown, Vec<Arc<Level>>, Vec<(usize, [f32; 2])>),
 }
 
 struct Work {
@@ -54,15 +59,21 @@ struct Work {
 }
 
 /// How much the graphics card may do at once: as much as it does in a given time.
-struct Pace {
+pub(crate) struct Pace {
     steps: f32,
     busy: Option<Arc<AtomicBool>>,
     waited: f32,
 }
 
+impl Default for Pace {
+    fn default() -> Self {
+        Self { steps: 2., busy: None, waited: 0. }
+    }
+}
+
 impl Pace {
     /// How many steps to let the wind blow now. `most`: seconds that they may take.
-    fn next(&mut self, gpu: &Gpu, dt: f32, most: f32) -> Option<usize> {
+    pub fn next(&mut self, gpu: &Gpu, dt: f32, most: f32) -> Option<usize> {
         self.waited += dt;
         if let Some(busy) = &self.busy {
             let _ = gpu.device.poll(wgpu::PollType::Poll);
@@ -76,7 +87,7 @@ impl Pace {
     }
 
     /// The work has been handed over.
-    fn begun(&mut self, gpu: &Gpu) {
+    pub fn begun(&mut self, gpu: &Gpu) {
         let busy = Arc::new(AtomicBool::new(true));
         self.busy = Some(busy.clone());
         self.waited = 0.;
@@ -90,21 +101,14 @@ pub struct Terrain {
     pub seed: u32,
     works: Option<Rc<Works>>,
     bases: [Option<Rc<Base>>; 2],
-    pieces: [Option<Piece>; 3],
+    pieces: [Option<Piece>; 4],
     work: Option<Work>,
     pace: Pace,
 }
 
 impl Terrain {
     pub fn new(seed: u32) -> Self {
-        Self {
-            seed,
-            works: None,
-            bases: [None, None],
-            pieces: [None, None, None],
-            work: None,
-            pace: Pace { steps: 2., busy: None, waited: 0. },
-        }
+        Self { seed, works: None, bases: [None, None], pieces: [const { None }; 4], work: None, pace: Pace::default() }
     }
 
     /// Whether this piece of it can be looked at.
@@ -119,12 +123,19 @@ impl Terrain {
         }
         let piece = self.pieces[which as usize].as_ref()?;
         let to = crate::make::TODAY[kind(which) as usize].to_radians();
-        Some(Land {
-            levels: piece.levels.clone(),
-            outcrops: piece.outcrops.clone(),
-            rocks: vec![],
-            wind: [to.cos(), to.sin()],
-        })
+        Some(Land::new(piece.levels.clone(), piece.outcrops.clone(), [to.cos(), to.sin()]))
+    }
+
+    /// What a flight over it begins with, once it can be looked at.
+    pub fn start(&self) -> Option<Start> {
+        if self.seed == 0 {
+            let levels = crate::scene::files(Which::Flight).iter().map(|f| land::raw(f)).collect();
+            return Some(Start { recipe: Rc::new(Recipe::first(Kind::Erg)), ground: None, levels });
+        }
+        let base = self.bases[Kind::Erg as usize].as_ref()?;
+        let copy = |l: &Level| Level { heights: l.heights.clone(), ..*l };
+        let levels = self.pieces[Which::Flight as usize].as_ref()?.raw.iter().map(copy).collect();
+        Some(Start { recipe: base.recipe.clone(), ground: Some(base.ground.clone()), levels })
     }
 
     /// A place as it is on this land.
@@ -158,7 +169,10 @@ impl Terrain {
     pub fn growing(&self, which: Which) -> Option<Sight> {
         let share = self.share(which);
         Some(match &self.work.as_ref()?.stage {
-            Stage::All(m) => Sight { land: m.land().clone(), cell: m.cell(), to: None, share },
+            Stage::All(m) => {
+                let (land, cell) = m.land()?;
+                Sight { land: land.clone(), cell, to: None, share }
+            }
             Stage::Finer(g, _, places) => {
                 let ground = g.grounds().next()?;
                 Sight { land: g.land().clone(), cell: ground.cell, to: Some(places[0].1), share }
@@ -188,14 +202,15 @@ impl Terrain {
         let work = self.work.get_or_insert_with(|| {
             let stage = match base {
                 Some(base) => finer(gpu, &works, next, base),
-                None => Stage::All(Box::new(Making::new(gpu, works, Rc::new(Recipe::new(kind(next), self.seed))))),
+                None => Stage::All(Box::new(Making::new(works, Rc::new(Recipe::new(kind(next), self.seed))))),
             };
             Work { which: next, stage }
         });
         let mut done = false;
         match &mut work.stage {
             Stage::All(making) => {
-                if let Some(ground) = making.go_on(gpu, steps) {
+                // while somebody waits for it the pictures may, too
+                if let Some(ground) = making.go_on(gpu, steps, if most > 0.02 { usize::MAX } else { 12 }) {
                     *base = Some(Rc::new(Base { recipe: making.recipe.clone(), ground }));
                     // the finer squares begin with the next step
                     self.work = None;
@@ -209,11 +224,11 @@ impl Terrain {
                     let k = levels.len();
                     if k > 0 {
                         let reach = if k == 1 { 24. } else { 5. } * if which == Which::Pan { 0.6 } else { 1. };
-                        for (place, at) in places.iter_mut().filter(|p| p.0 != 8 && p.0 != 3) {
+                        for (place, at) in places.iter_mut().filter(|p| ![3, 8, 9].contains(&p.0)) {
                             *at = spots::finer(*place, *at, &level, k, reach);
                         }
                     }
-                    levels.push(level);
+                    levels.push(level.into());
                     if let Some((cell, by)) = squares(which).get(levels.len() - 1) {
                         let at = places[0].1;
                         grown.look(gpu, *cell, [at[0] + by[0], at[1] + by[1]]);
@@ -232,11 +247,16 @@ impl Terrain {
 
     fn finish(&mut self) {
         let Some(Work { which, stage: Stage::Finer(grown, levels, places) }) = self.work.take() else { return };
-        let levels: Arc<[Level]> = levels.into();
         let outcrops = grown.recipe.rocks.clone();
-        let land = Land { levels: levels.clone(), outcrops: outcrops.clone(), rocks: vec![], wind: [1., 0.] };
+        let land = Land::new(levels.clone(), outcrops.clone(), [1., 0.]);
         let places = places.into_iter().map(|(number, at)| (number, spots::place(number, at, &land))).collect();
-        self.pieces[which as usize] = Some(Piece { levels, outcrops, places });
+        let raw = grown.grounds().filter(|_| which == Which::Flight).map(|g| Level {
+            cell: g.cell,
+            corner: g.corner,
+            heights: g.sands(),
+        });
+        let raw = raw.collect();
+        self.pieces[which as usize] = Some(Piece { levels, outcrops, places, raw });
     }
 }
 
@@ -244,6 +264,11 @@ fn finer(gpu: &Gpu, works: &Rc<Works>, which: Which, base: &Base) -> Stage {
     let Base { recipe, ground } = base;
     let grown = Grown::new(gpu, works.clone(), recipe.clone(), ground.clone());
     let level = land::level(ground.cell, ground.corner, ground.sands());
-    let places = spots::find(which, &level, &recipe.rocks, |x, y| recipe.bed.rocky(x, y));
+    let places = if which == Which::Flight {
+        // it soon leaves that behind
+        vec![(9, PLACES[9].at)]
+    } else {
+        spots::find(which, &level, &recipe.rocks, |x, y| recipe.bed.rocky(x, y))
+    };
     Stage::Finer(grown, vec![], places)
 }

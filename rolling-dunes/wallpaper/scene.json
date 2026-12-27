@@ -9,7 +9,7 @@
       "name": "Place",
       "choices": [
         "The great dune", "Sun over the erg", "Smoking crests", "Crescent ridges", "Along the crest", "Ripple field", "Slip face", "Grains",
-        "Fallen rocks",
+        "Fallen rocks", "Endless flight",
         "Another each time"
       ],
       "default": 0

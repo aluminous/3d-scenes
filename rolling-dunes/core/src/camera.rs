@@ -4,7 +4,7 @@
 
 use crate::land::Land;
 use crate::lens::{fit, Lens, Stand, V3};
-use crate::places::Place;
+use crate::places::{Place, Which};
 
 /// Not farther than this from the viewpoint of the place, in meters: the numbers of the shaders get coarse.
 const ROAM: f32 = 1500.;
@@ -14,6 +14,8 @@ const PITCH: (f32, f32) = (-80., 70.);
 
 /// How quickly to follow the fingers, and to go back to the viewpoint: this many times nearer (as a power of e) in a second.
 const PACE: (f32, f32) = (18., 3.);
+/// Who flies (`flight.rs`) looks ahead again after so many seconds, and turns there more slowly.
+const LOOK: (f32, f32) = (5., 0.9);
 /// The same on the way of a film (`film.rs`): at first, and later on.
 const LED: (f32, f32) = (0.4, 1.6);
 
@@ -43,6 +45,8 @@ pub struct Camera {
     pace: f32,
     /// A film moves us, and nobody has taken over yet.
     led: bool,
+    /// Something else carries us along, and one can only look round: seconds since that was done.
+    carried: Option<f32>,
     /// How far it was turned and moved since the last step, and how fast that goes on by itself: degrees and meters a second.
     turned: [f32; 2],
     moved: [f32; 2],
@@ -53,8 +57,8 @@ pub struct Camera {
 /// How low the eye may be. The coarser the land is known somewhere, the higher one has to stay to find it beautiful.
 fn lowest(land: &Land, x: f32, y: f32) -> f32 {
     let (mut left, mut cell) = (1., 0.);
-    for level in land.levels.iter().skip(1).rev() {
-        let w = level.weight(x, y) * left;
+    for (k, level) in land.levels.iter().enumerate().skip(1).rev() {
+        let w = land.weight(k, x, y) * left;
         cell += w * level.cell;
         left -= w;
     }
@@ -93,6 +97,7 @@ impl Camera {
             held: false,
             pace: PACE.0,
             led: false,
+            carried: (p.land == Which::Flight).then_some(0.),
             turned: [0.; 2],
             moved: [0.; 2],
             spin: [0.; 2],
@@ -184,6 +189,9 @@ impl Camera {
 
     /// Two fingers come down round this point, or the wheel turns there. They hold the ground that is seen there.
     pub fn grab(&mut self, land: &Land, t: [f32; 2]) {
+        if self.carried.is_some() {
+            return;
+        }
         let t = t.map(|v| number(v).clamp(0., 1.));
         self.touched();
         let (lens, up) = (self.lens(land), self.want.up);
@@ -245,6 +253,9 @@ impl Camera {
 
     /// Goes on foot, or flies: ahead, to the right and up, each -1 to 1, for so many seconds. The higher, the faster.
     pub fn walk(&mut self, land: &Land, ahead: f32, right: f32, up: f32, dt: f32) {
+        if self.carried.is_some() {
+            return;
+        }
         if self.pace != PACE.0 {
             self.touched();
             self.held = false;
@@ -293,6 +304,13 @@ impl Camera {
             self.drift = self.drift.map(|v| v * left);
         }
         (self.turned, self.moved) = ([0.; 2], [0.; 2]);
+        if let Some(rests) = &mut self.carried {
+            *rests = if self.held || self.led { 0. } else { *rests + dt };
+            if *rests > LOOK.0 && self.pace == PACE.0 && self.want != self.viewpoint() {
+                self.go_back();
+                self.pace = LOOK.1;
+            }
+        }
 
         let (w, is) = (self.want, &mut self.is);
         let by = share(dt, self.pace);

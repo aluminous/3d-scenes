@@ -2,7 +2,9 @@
 //! chosen anew for every picture; the graphics card gets their corners and looks up the heights itself (`ground.wgsl`).
 
 use crate::land::{Land, Level, N};
+use crate::work::Work;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 /// Cells along the side of a square.
 pub const SIDE: usize = 32;
@@ -46,15 +48,19 @@ impl Square {
 }
 
 /// Lowest and highest points of ever larger blocks of a level. The smallest are `BLOCK` cells wide.
-struct Blocks(Vec<Vec<[f32; 2]>>);
+pub struct Blocks(Vec<Vec<[f32; 2]>>);
 
 const BLOCK: usize = 4;
 
 impl Blocks {
-    fn new(level: &Level) -> Self {
+    pub async fn new(level: &Level, work: &mut Work) -> Self {
         let m = N / BLOCK;
-        let first: Vec<_> = (0..m * m)
-            .map(|i| {
+        let mut first = Vec::with_capacity(m * m);
+        for i in 0..m * m {
+            if i % 32 == 0 {
+                work.step(2).await;
+            }
+            first.push({
                 let mut r = [f32::MAX, f32::MIN];
                 // the surface between the points follows its neighbors, too
                 for y in 0..BLOCK + 3 {
@@ -65,8 +71,9 @@ impl Blocks {
                     }
                 }
                 r
-            })
-            .collect();
+            });
+        }
+        work.stop().await;
         let mut all = vec![first];
         let mut m = m;
         while m > 1 {
@@ -108,7 +115,7 @@ impl Blocks {
 pub struct Ground {
     /// Where the middle of everything lies on the land.
     middle: [f32; 2],
-    blocks: Vec<Blocks>,
+    blocks: Vec<Arc<Blocks>>,
     veil: Veil,
 }
 
@@ -133,8 +140,9 @@ impl View {
 }
 
 impl Ground {
-    pub fn new(land: &Land, middle: [f32; 2]) -> Self {
-        Self { middle, blocks: land.levels.iter().map(Blocks::new).collect(), veil: Veil::default() }
+    /// `blocks`: of each square of the land.
+    pub fn new(blocks: Vec<Arc<Blocks>>, middle: [f32; 2]) -> Self {
+        Self { middle, blocks, veil: Veil::default() }
     }
 
     /// Between which heights the ground lies in a square, at the widest.
@@ -161,7 +169,7 @@ impl Ground {
             let b = self.blocks[k].span(lo, s.size, level.cell);
             r = [r[0].min(b[0]), r[1].max(b[1])];
             // nothing of a wider level is left to be seen where a finer one is whole
-            if ends.iter().all(|p| level.weight(p[0], p[1]) >= 1.) {
+            if ends.iter().all(|p| land.weight(k, p[0], p[1]) >= 1.) {
                 break;
             }
         }
@@ -354,6 +362,7 @@ mod tests {
     use super::*;
     use crate::places::Which;
     use crate::scene::load;
+    use crate::work::now;
 
     /// Everything is before these planes.
     const ALL_ROUND: [V3; 4] = [[0.; 3]; 4];
@@ -378,11 +387,15 @@ mod tests {
         out
     }
 
+    fn blocks(land: &Land) -> Vec<Arc<Blocks>> {
+        land.levels.iter().map(|l| Arc::new(now(Blocks::new(l, &mut Work::default())))).collect()
+    }
+
     #[test]
     fn squares_leave_no_gaps() {
         let land = load(Which::Crest);
         let middle = [2200., 1250.];
-        let g = Ground::new(&land, middle);
+        let g = Ground::new(blocks(&land), middle);
         for (x, y, up) in [(0., 0., 1.7), (13.3, -40.2, 0.05), (-300., 220., 90.)] {
             let v = view(&land, middle, x, y, up);
             let all = all_squares(&g, &land, &v);
@@ -409,7 +422,7 @@ mod tests {
     fn heights_lie_within_their_span() {
         let land = load(Which::Crest);
         let middle = [2200., 1250.];
-        let g = Ground::new(&land, middle);
+        let g = Ground::new(blocks(&land), middle);
         for i in 0..3000 {
             let r = |k: u32| ((i as u32).wrapping_mul(0x9e37_79b9).rotate_left(k * 7) % 10007) as f32 / 10007.;
             let size = ALL / 2f32.powi((i % 18) as i32 + 2);
@@ -428,7 +441,7 @@ mod tests {
     fn hidden_is_hidden() {
         let land = load(Which::Crest);
         let middle = [2200., 1250.];
-        let mut g = Ground::new(&land, middle);
+        let mut g = Ground::new(blocks(&land), middle);
         let v = view(&land, middle, 0., 0., 1.7);
         g.look_behind(&land, &v, &[v.eye], |_, _| true, 10_000);
         let hidden: Vec<Square> = g

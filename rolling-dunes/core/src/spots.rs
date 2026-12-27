@@ -128,6 +128,7 @@ pub fn of(which: Which) -> &'static [usize] {
         Which::Star => &[0],
         Which::Crest => &[4, 1, 2, 5, 7],
         Which::Pan => &[6, 3, 8],
+        Which::Flight => &[9],
     }
 }
 
@@ -255,7 +256,7 @@ fn before_rocks(land: &Level, rocks: &[Outcrop]) -> [f32; 2] {
 /// The same place more exactly, as a finer square tells: up to `reach` meters away. `k`: which square from the widest on.
 pub fn finer(place: usize, at: [f32; 2], level: &Level, k: usize, reach: f32) -> [f32; 2] {
     let known = known(place);
-    let (Some(sight), true) = (known.get(k), level.weight(at[0], at[1]) > 0.) else { return at };
+    let (Some(sight), true) = (known.get(k), level.window().weight(at[0], at[1]) > 0.) else { return at };
     let by = ((reach / level.cell / 40.).ceil() as i32).max(1);
     let n = 2 * (reach / level.cell / by as f32) as usize + 1;
     let first = [0, 1].map(|k| ((at[k] - level.corner[k]) / level.cell).round() as i32 - (n / 2) as i32 * by);

@@ -1,6 +1,7 @@
 //! Keeps the shadows of the land up to date while the sun or the moon goes over it, a little work in every frame.
 
 use crate::land::{Land, Sweep};
+use crate::work::Work;
 
 /// The lamp is a disc, and so the edge of a shadow is soft. This is how much lower than its middle the light goes that the
 /// first grains lose, for each meter. `common.wgsl` has the same number.
@@ -12,6 +13,11 @@ fn sinks(lamp: [f32; 3]) -> f32 {
     (middle - DISC).max(middle * 0.3)
 }
 
+/// The shade on one square of a land. The one around it must have been done before.
+pub async fn shade(land: &Land, k: usize, l: [f32; 3], wider: Option<&Sweep>, work: &mut Work) -> Sweep {
+    land.swept(k, [-l[0], -l[1]], sinks(l), wider, work).await
+}
+
 #[derive(Default)]
 pub struct Shadows {
     /// Where the lamp stood that they are made for.
@@ -21,6 +27,11 @@ pub struct Shadows {
 }
 
 impl Shadows {
+    /// They are made for this lamp already.
+    pub fn of(lamp: Option<[f32; 3]>) -> Self {
+        Self { lamp, rest: None }
+    }
+
     /// Does one square of the land if the lamp has moved, the widest first, or all of them at once if it has moved far.
     /// `done` gets each one's number and what was found.
     pub fn step(&mut self, land: &Land, lamp: [f32; 3], mut done: impl FnMut(usize, &Sweep)) {
@@ -66,12 +77,8 @@ mod tests {
                 .map(|i| if ((i % N) as f32 * cell + corner - 1900.).abs() < 6. { 30. } else { 0. })
                 .collect(),
         };
-        Land {
-            levels: [level(4., 0.), level(1., 1500.), level(0.25, 1800.)].into(),
-            outcrops: [].into(),
-            rocks: vec![],
-            wind: [1., 0.],
-        }
+        let levels = vec![level(4., 0.).into(), level(1., 1500.).into(), level(0.25, 1800.).into()];
+        Land::new(levels, [].into(), [1., 0.])
     }
 
     /// Far from what casts it, a shadow ends little by little: there one sees more and more of the lamp (`lit` in

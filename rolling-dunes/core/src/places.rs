@@ -8,6 +8,8 @@ pub enum Which {
     Star,
     /// Crescents in long rows, one behind the other.
     Pan,
+    /// The sand sea again, with more of it made ahead of whoever flies over it (`flight.rs`).
+    Flight,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -56,7 +58,7 @@ const ANY: Place = Place {
     slides: None,
 };
 
-pub static PLACES: [Place; 9] = [
+pub static PLACES: [Place; 10] = [
     Place {
         name: "The great dune",
         land: Which::Star,
@@ -165,6 +167,19 @@ pub static PLACES: [Place; 9] = [
         noon: 20.,
         page: [2., 6.],
         hour: 16.3,
+        ..ANY
+    },
+    Place {
+        name: "Endless flight",
+        land: Which::Flight,
+        at: [6000., 3000.],
+        up: 28.,
+        to: 180.,
+        pitch: -7.,
+        view: 60.,
+        noon: 320.,
+        hour: 16.4,
+        page: [0., 8.],
         ..ANY
     },
 ];

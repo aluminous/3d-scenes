@@ -138,6 +138,17 @@ impl Gpu {
         }
     }
 
+    /// Writes some rows of a layer, from this one on.
+    pub fn rows(&self, texture: &Texture, layer: u32, mip_level: u32, first: u32, data: &[u8]) {
+        let size = texture.size().mip_level_size(mip_level, texture.dimension());
+        let mut to = TexelCopyTextureInfo { mip_level, ..texture.as_image_copy() };
+        (to.origin.y, to.origin.z) = (first, layer);
+        let bytes_per_row = texture.format().block_copy_size(None).map(|b| b * size.width);
+        let height = data.len() as u32 / bytes_per_row.expect("a color");
+        let layout = TexelCopyBufferLayout { offset: 0, bytes_per_row, rows_per_image: Some(height) };
+        self.queue.write_texture(to, data, layout, Extent3d { width: size.width, height, depth_or_array_layers: 1 });
+    }
+
     /// Writes only the first `n` points each way of a layer.
     pub fn patch(&self, texture: &Texture, layer: u32, n: u32, data: &[u8]) {
         let mut to = texture.as_image_copy();

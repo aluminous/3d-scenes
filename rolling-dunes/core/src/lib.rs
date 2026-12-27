@@ -2,9 +2,11 @@
 pub mod air;
 pub mod bedrock;
 pub mod camera;
+mod charts;
 mod crests;
 mod drifts;
 pub mod film;
+pub mod flight;
 mod gpu;
 mod ground;
 pub mod land;
@@ -29,6 +31,7 @@ mod tile;
 mod upscale;
 pub mod wallpaper;
 pub mod wind;
+mod work;
 
 pub use gpu::{Gpu, Timer};
 pub use scene::{Effort, Now, Scene};

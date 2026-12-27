@@ -135,6 +135,44 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let canvas = canvas(&scene.gpu.device, scene.size());
     let view = canvas.create_view(&Default::default());
     scene.blow(shot.number("blow", 0.), now.wind);
+    // how far to fly before the picture is taken, in meters
+    if let Some(far) = shot.0.get("flown").map(|v| v.parse::<f32>().expect("a number")) {
+        let mut n = 0;
+        now.dt = 0.;
+        loop {
+            scene.hold = true;
+            scene.frame(&view, &now);
+            let (gone, comes) = loop {
+                wait(&scene.gpu.device);
+                if let Some(there) = scene.hurry() {
+                    break there;
+                }
+            };
+            scene.hold = false;
+            if comes {
+                // the same picture before and after
+                let one = |scene: &mut Scene, what: &str| {
+                    if shot.0.contains_key("swaps") {
+                        scene.frame(&view, &Now { dt: 0., ..now });
+                        save(&path.replace(".png", &format!("-swap{gone:05.0}-{what}.png")), &scene.gpu, &canvas);
+                    }
+                };
+                scene.hold = true;
+                one(scene, "a");
+                scene.hold = false;
+                one(scene, "b");
+            }
+            if shot.0.contains_key("strip") {
+                save(&path.replace(".png", &format!("-{n:04}-{gone:.0}.png")), &scene.gpu, &canvas);
+                n += 1;
+            }
+            if gone >= far {
+                break;
+            }
+            now.dt = shot.number("step", 0.5).min((far - gone) / 12.).max(0.02);
+        }
+        println!("{:.0} s for {far} m", start.elapsed().as_secs_f32());
+    }
     let mut left = shot.number("time", 0.1);
     let (all_, from) = (left, now.touch);
     while left > 0. {

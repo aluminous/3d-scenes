@@ -8,10 +8,8 @@
 use crate::drifts::{self, Drifts};
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
-use std::future::Future;
+use crate::work::{Anywhere, Work};
 use std::ops::Range;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
 
 /// Where rock is, roughly.
 #[derive(Clone, Copy, Debug)]
@@ -596,54 +594,12 @@ fn cut(p: &Poly, joints: &[[f32; 2]; 2], dice: &mut Dice) -> [Poly; 2] {
     p.split(n, a + (b - a) * dice.between(0.27, 0.73))
 }
 
-/// Counts what has been done since the last stop.
-#[derive(Default)]
-pub(crate) struct Work {
-    since: u32,
-}
-
-impl Work {
-    /// Stops for once after so much work.
-    const STOP: u32 = 256;
-
-    pub async fn step(&mut self, much: u32) {
-        self.since += much;
-        if self.since >= Self::STOP {
-            self.stop().await;
-        }
-    }
-
-    /// Stops for once.
-    async fn stop(&mut self) {
-        self.since = 0;
-        let mut again = false;
-        let once = |_: &mut Context| if std::mem::replace(&mut again, true) { Poll::Ready(()) } else { Poll::Pending };
-        std::future::poll_fn(once).await;
-    }
-}
-
 /// A rock on its way to being broken.
-pub struct Breaking(Pin<Box<dyn Future<Output = Body> + Send>>);
-
-impl Breaking {
-    /// Goes on for so many pieces of work of about 0.2 ms. The rock, once it is done.
-    pub fn go_on(&mut self, pieces: usize) -> Option<Body> {
-        let mut context = Context::from_waker(Waker::noop());
-        (0..pieces).find_map(|_| match self.0.as_mut().poll(&mut context) {
-            Poll::Ready(body) => Some(body),
-            Poll::Pending => None,
-        })
-    }
-
-    /// Does all the rest.
-    pub fn finish(mut self) -> Body {
-        self.go_on(usize::MAX).expect("it ends at some time")
-    }
-}
+pub type Breaking = Anywhere<Body>;
 
 /// Which rock, and how fine: see `body`.
 pub fn breaking(
-    all: &[Outcrop],
+    o: Outcrop,
     number: usize,
     seed: u32,
     at: [f32; 2],
@@ -651,7 +607,7 @@ pub fn breaking(
     middle: [f32; 2],
     land: &Land,
 ) -> Breaking {
-    Breaking(Box::pin(body(all[number], number, seed, at, finest, middle, land.bare())))
+    Breaking::anywhere(body(o, number, seed, at, finest, middle, land.bare()))
 }
 
 /// Breaks the rock. `seed`: another one makes another rock on the same spot. `at`: where it is, if not where the list says,

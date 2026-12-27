@@ -1,8 +1,11 @@
 //! Where the wind blows sand off: the edges of all dunes with still air behind them, as lines cut into pieces.
 
-use crate::land::{Land, Sweep, N};
+use crate::charts::Chart;
+use crate::land::{Land, N};
 use crate::lens::V3;
+use crate::work::Work;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// A piece of an edge. The next one begins where it ends.
 #[repr(C)]
@@ -44,14 +47,15 @@ const LONG: [f32; 4] = [20., 12., 10., 10.];
 const SMOKE: f32 = 80.;
 
 impl Crests {
-    /// `still`: for each level how far above the ground the still air reaches.
-    pub fn new(land: &Land, still: &[Sweep], middle: [f32; 2]) -> Self {
+    /// `charts`: of each square of the land.
+    pub async fn new(land: &Land, charts: &[Arc<Chart>], middle: [f32; 2], work: &mut Work) -> Self {
         let (mut all, mut tiles) = (vec![], vec![]);
         for (k, level) in land.levels.iter().enumerate() {
             // tiles of some hundred meters, and smaller ones close by
             let across = [32, 16, 8, 4][k.min(3)];
             let mut lists: Vec<Vec<Crest>> = vec![vec![]; across * across];
-            for line in lines(land, k, &still[k].over) {
+            for line in lines(land, k, &charts[k].air.over, work).await {
+                work.step(line.len() as u32 * 2).await;
                 for (at, piece) in pieces(land, &line, LONG[k.min(3)], middle) {
                     let tile = [0, 1].map(|i| {
                         let t = (at[i] - level.corner[i]) / level.side();
@@ -77,6 +81,13 @@ impl Crests {
         Self { all, tiles, round: land.levels[0].side() }
     }
 
+    /// Marks them all: while they take the place of others, `smoke.wgsl` tells both kinds apart by that.
+    pub fn mark(&mut self) {
+        for end in self.all.iter_mut().flat_map(|c| [&mut c.from, &mut c.to]) {
+            end[3] = -end[3];
+        }
+    }
+
     /// Which pieces to draw, as parts of the list, those far away first. `planes`: the sides of the picture.
     pub fn choose(&self, eye: V3, planes: &[V3; 4]) -> Vec<std::ops::Range<u32>> {
         let mut chosen: Vec<_> = (self.tiles.iter())
@@ -99,20 +110,21 @@ impl Crests {
 
 /// The lines on a level where the wind leaves the ground, as points about a cell apart. `over`: how far above the ground
 /// the still air reaches.
-fn lines(land: &Land, k: usize, over: &[f32]) -> Vec<Vec<[f32; 2]>> {
+async fn lines(land: &Land, k: usize, over: &[f32], work: &mut Work) -> Vec<Vec<[f32; 2]>> {
     let (level, w) = (&land.levels[k], land.wind);
     let still = |x: usize, y: usize| over[y % N * N + x % N] > 0.;
     // it is the matter of a finer level where there is one
     let ours = |x: usize, y: usize| {
         let at = [0, 1].map(|i| level.corner[i] + ([x, y][i] as f32 + 0.5) * level.cell);
-        (k == 0 || level.weight(at[0], at[1]) > 0.5)
-            && !land.levels[k + 1..].iter().any(|l| l.weight(at[0], at[1]) > 0.5)
+        land.weight(k, at[0], at[1]) > 0.5
+            && !(k + 1..land.levels.len()).any(|finer| land.weight(finer, at[0], at[1]) > 0.5)
     };
     // From cell to cell: each has a piece of the line where it enters through one side and leaves through another, with
     // the still air on its left. A side is known by the point where it begins, and whether it goes up
     let mut next: HashMap<usize, usize> = HashMap::new();
     let last = if k == 0 { N } else { N - 1 };
     for y in 0..last {
+        work.step(8).await;
         for x in 0..last {
             let c = [still(x, y), still(x + 1, y), still(x + 1, y + 1), still(x, y + 1)];
             if c.iter().all(|v| *v == c[0]) || !ours(x, y) {
@@ -141,7 +153,7 @@ fn lines(land: &Land, k: usize, over: &[f32]) -> Vec<Vec<[f32; 2]>> {
         next.keys().copied().filter(|s| !ends.contains(s)).collect()
     };
     first.sort_unstable();
-    let mut all = vec![];
+    let mut all: Vec<Vec<[f32; 2]>> = vec![];
     for start in first {
         let (mut line, mut side): (Vec<[f32; 2]>, _) = (vec![], start);
         loop {
@@ -170,19 +182,26 @@ fn lines(land: &Land, k: usize, over: &[f32]) -> Vec<Vec<[f32; 2]>> {
             [p[0] + w[0] * best, p[1] + w[1] * best]
         };
         let line: &mut Vec<[f32; 2]> = line;
-        line.iter_mut().for_each(|p| *p = leaves(p, level.cell));
+        for some in line.chunks_mut(32) {
+            some.iter_mut().for_each(|p| *p = leaves(p, level.cell));
+            work.step(200).await;
+        }
         for _ in 0..3 {
             let old = line.clone();
             for i in 1..old.len() - 1 {
                 line[i] = [0, 1].map(|j| 0.25 * old[i - 1][j] + 0.5 * old[i][j] + 0.25 * old[i + 1][j]);
             }
         }
-        line.iter_mut().for_each(|p| *p = leaves(p, level.cell * 0.25));
+        for some in line.chunks_mut(32) {
+            some.iter_mut().for_each(|p| *p = leaves(p, level.cell * 0.25));
+            work.step(200).await;
+        }
     }
     all
 }
 
-/// Cuts a line into pieces about `long` meters long, and tells where each is.
+/// Cuts a line into pieces about `long` meters long, and tells where each is. The cuts lie where they do for reasons of the
+/// place alone, on even lines along the wind: so they stay there if the line gets longer (`flight.rs`).
 fn pieces(land: &Land, line: &[[f32; 2]], long: f32, middle: [f32; 2]) -> Vec<([f32; 2], Crest)> {
     let w = land.wind;
     let mut gone = vec![0.];
@@ -190,11 +209,32 @@ fn pieces(land: &Land, line: &[[f32; 2]], long: f32, middle: [f32; 2]) -> Vec<([
         gone.push(gone[gone.len() - 1] + (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]));
     }
     let whole = gone[gone.len() - 1];
-    let count = (whole / long).round().max(1.);
+    let lane = |p: &[f32; 2]| (p[1] * w[0] - p[0] * w[1]) / long;
+    let mut cuts = vec![0.];
+    for (k, p) in line.windows(2).enumerate() {
+        let (a, b) = (lane(&p[0]), lane(&p[1]));
+        if a.floor() != b.floor() {
+            let at = a.max(b).floor();
+            let far = gone[k] + (gone[k + 1] - gone[k]) * ((at - a) / (b - a));
+            if far - cuts[cuts.len() - 1] > 0.35 * long {
+                cuts.push(far);
+            }
+        }
+    }
+    if cuts.len() > 1 && whole - cuts[cuts.len() - 1] < 0.35 * long {
+        cuts.pop();
+    }
+    cuts.push(whole);
+    // where the line runs along the wind there are few
+    let more = |c: &[f32]| {
+        let many = ((c[1] - c[0]) / long).round().max(1.);
+        let (from, by) = (c[0], (c[1] - c[0]) / many);
+        (0..many as usize).map(move |i| from + by * i as f32)
+    };
+    let cuts: Vec<f32> = cuts.windows(2).flat_map(more).chain([whole]).collect();
     let below = |p: [f32; 2], s: f32| land.height(p[0], p[1]) - land.height(p[0] + w[0] * s, p[1] + w[1] * s);
-    let points: Vec<([f32; 2], f32)> = (0..=count as usize)
-        .map(|i| {
-            let far = whole * i as f32 / count;
+    let points: Vec<([f32; 2], f32)> = (cuts.into_iter())
+        .map(|far| {
             let k = gone.partition_point(|g| *g <= far).clamp(1, line.len() - 1);
             let t = ((far - gone[k - 1]) / (gone[k] - gone[k - 1]).max(1e-6)).clamp(0., 1.);
             let p = [0, 1].map(|j| line[k - 1][j] + (line[k][j] - line[k - 1][j]) * t);
@@ -233,16 +273,14 @@ mod tests {
     use super::*;
     use crate::places::PLACES;
     use crate::scene::load;
+    use crate::work::now;
 
     #[test]
     fn edges_are_whole_and_have_a_slope_behind_them() {
         let land = load(PLACES[4].land);
-        let mut still: Vec<Sweep> = vec![];
-        for k in 0..land.levels.len() {
-            let sweep = land.sweep(k, land.wind, STILL, still.last()).straight();
-            still.push(sweep);
-        }
-        let crests = Crests::new(&land, &still, PLACES[4].at);
+        let work = &mut Work::default();
+        let charts = now(crate::charts::all(&land, &[], work));
+        let crests = now(Crests::new(&land, &charts, PLACES[4].at, work));
         assert!((500..12000).contains(&crests.all.len()), "{} pieces", crests.all.len());
         let (mut joined, mut fall) = (0, 0);
         for c in &crests.all {
