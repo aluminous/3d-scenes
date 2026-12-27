@@ -65,8 +65,10 @@ const BENT: usize = SIDE / 2;
 const WIDER: usize = (N / BENT).ilog2() as usize;
 
 impl Blocks {
-    pub async fn new(level: &Level, work: &mut Work) -> Self {
+    /// `round`: whether the level goes round. If not, what lies beside its edge is not known, and does not count.
+    pub async fn new(level: &Level, round: bool, work: &mut Work) -> Self {
         let m = N / BLOCK;
+        let on = |i: usize| if round { (i + N - 1) & (N - 1) } else { i.saturating_sub(1).min(N - 1) };
         let mut first = Vec::with_capacity(m * m);
         for i in 0..m * m {
             if i % 32 == 0 {
@@ -77,8 +79,7 @@ impl Blocks {
                 // the surface between the points follows its neighbors, too
                 for y in 0..BLOCK + 3 {
                     for x in 0..BLOCK + 3 {
-                        let (x, y) = (i % m * BLOCK + x + N - 1, i / m * BLOCK + y + N - 1);
-                        let h = level.heights[(y & (N - 1)) * N + (x & (N - 1))];
+                        let h = level.heights[on(i / m * BLOCK + y) * N + on(i % m * BLOCK + x)];
                         r = [r[0].min(h), r[1].max(h)];
                     }
                 }
@@ -104,23 +105,25 @@ impl Blocks {
         }
         let mut bends = vec![];
         for k in 0..WIDER {
-            bends.push(Self::bent(level, k, work).await);
+            bends.push(Self::bent(level, round, k, work).await);
         }
         Self { spans: all, bends }
     }
 
     /// How far off the middle of a cell lies from its ends, at most in each block, for cells `1 << k` times as wide.
-    async fn bent(level: &Level, k: usize, work: &mut Work) -> Vec<f32> {
+    async fn bent(level: &Level, round: bool, k: usize, work: &mut Work) -> Vec<f32> {
         let (block, m) = (BENT << k, N / BENT >> k);
         // points as far apart as a cell is from its middle. Between two of the level the land follows a curve: an eighth of what
         // the next points are off by
         let (step, by) = if k == 0 { (1, 0.125) } else { (1 << (k - 1), 0.5) };
         let mut out = vec![0f32; m * m];
-        for y in (0..N).step_by(step) {
+        // no point is there twice, and the first row has none above it
+        let inside = |i: usize| round || (i >= step && i + step < N);
+        for y in (0..N).step_by(step).filter(|y| inside(*y)) {
             let row = |y: usize| &level.heights[(y & (N - 1)) * N..][..N];
             let [above, on, below] = [row(y + N - step), row(y), row(y + step)];
             for (i, to) in out[y / block * m..][..m].iter_mut().enumerate() {
-                for x in (i * block..(i + 1) * block).step_by(step) {
+                for x in (i * block..(i + 1) * block).step_by(step).filter(|x| inside(*x)) {
                     let (left, right) = ((x + N - step) & (N - 1), (x + step) & (N - 1));
                     let off = |a: f32, b: f32| (a + b - 2. * on[x]).abs();
                     let most = off(on[left], on[right]).max(off(above[x], below[x])).max(off(above[right], below[left]));
@@ -476,7 +479,9 @@ mod tests {
     }
 
     fn blocks(land: &Land) -> Vec<Arc<Blocks>> {
-        land.levels.iter().map(|l| Arc::new(now(Blocks::new(l, &mut Work::default())))).collect()
+        (land.levels.iter().enumerate())
+            .map(|(k, l)| Arc::new(now(Blocks::new(l, k == 0, &mut Work::default()))))
+            .collect()
     }
 
     #[test]

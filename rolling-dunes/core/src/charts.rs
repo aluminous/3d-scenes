@@ -63,12 +63,12 @@ impl Chart {
     pub async fn new(land: &Land, k: usize, wider: Option<&Self>, work: &mut Work) -> Self {
         let level = &*land.levels[k];
         let mut slopes = vec![];
-        for l in shrink(level.slopes(work).await, N, 2, work).await.iter().take(SIZES) {
+        for l in shrink(level.slopes(k == 0, work).await, N, 2, work).await.iter().take(SIZES) {
             slopes.push(small(l, work).await);
         }
         let m = N / 2;
         let open = {
-            let open = level.open(work).await;
+            let open = level.open(k.checked_sub(1).map(|k| &*land.levels[k]), work).await;
             let of = |i: usize| {
                 let (x, y) = (i % m, i / m);
                 let q = N / 4;
@@ -88,7 +88,7 @@ impl Chart {
         let both: Vec<f32> = over.iter().zip(&edges).flat_map(|(o, b)| [if *o > 0. { *o } else { -b }, *b]).collect();
         work.stop().await;
         let still = small(&both, work).await;
-        let blocks = Arc::new(Blocks::new(level, work).await);
+        let blocks = Arc::new(Blocks::new(level, k == 0, work).await);
         Self { slopes, open, still, air, edges, blocks }
     }
 }

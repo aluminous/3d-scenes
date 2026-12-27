@@ -18,12 +18,13 @@ fn shaders_are_valid() {
             }
             "plume.wgsl" => &["slice.wgsl"],
             // are in the next ones
-            "running.wgsl" | "beside.wgsl" => continue,
+            "running.wgsl" | "beside.wgsl" | "hop.wgsl" => continue,
             "ground.wgsl" => &["grain.wgsl", "common.wgsl", "running.wgsl", "beside.wgsl"],
             "rock.wgsl" => &["grain.wgsl", "common.wgsl", "beside.wgsl"],
             "smoke.wgsl" => &["grain.wgsl", "common.wgsl", "slice.wgsl", "running.wgsl"],
             "common.wgsl" | "tile.wgsl" => &["grain.wgsl"],
-            "hops.wgsl" => &["grain.wgsl", "common.wgsl", "final.wgsl"],
+            "hops.wgsl" => &["grain.wgsl", "common.wgsl", "hop.wgsl"],
+            "hopping.wgsl" => &["grain.wgsl", "common.wgsl", "final.wgsl", "hop.wgsl"],
             _ => &["grain.wgsl", "common.wgsl"],
         };
         let text: String = before.iter().copied().chain([&*name]).map(read).collect();

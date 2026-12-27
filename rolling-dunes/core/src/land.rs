@@ -170,28 +170,41 @@ impl Level {
         sum
     }
 
-    /// The slopes toward x and y at every point.
-    pub(crate) async fn slopes(&self, work: &mut Work) -> Vec<f32> {
+    /// The slopes toward x and y at every point. `round`: whether it goes round, so that a point on one edge lies beside one
+    /// on the other.
+    pub(crate) async fn slopes(&self, round: bool, work: &mut Work) -> Vec<f32> {
         let h = &self.heights;
-        let by = 0.5 / self.cell;
+        let by = 1. / self.cell;
+        // the points before and after this one, and 1 / how many cells they are apart
+        let sides = |i: usize| match i {
+            0 if !round => (0, 1, by),
+            _ if i == N - 1 && !round => (i - 1, i, by),
+            _ => ((i + N - 1) & (N - 1), (i + 1) & (N - 1), 0.5 * by),
+        };
         let mut out = Vec::with_capacity(2 * N * N);
-        for y in (0..N).map(|y| y * N) {
+        for y in 0..N {
+            let (above, below, down) = sides(y);
             out.extend((0..N).flat_map(|x| {
-                let near = |a: usize| y + (a & (N - 1));
-                let row = |a: usize| (a & (N * N - 1)) + x;
-                [(h[near(x + 1)] - h[near(x + N - 1)]) * by, (h[row(y + N)] - h[row(y + N * N - N)]) * by]
+                let (left, right, across) = sides(x);
+                [(h[y * N + right] - h[y * N + left]) * across, (h[below * N + x] - h[above * N + x]) * down]
             }));
             work.step(4).await;
         }
         out
     }
 
-    /// Which share of the sky each point sees, on a grid of a quarter of the size.
-    pub(crate) async fn open(&self, work: &mut Work) -> Vec<f32> {
+    /// Which share of the sky each point sees, on a grid of a quarter of the size. `wider`: the square around this one, which
+    /// knows what stands beyond its edge. Without one it goes round.
+    pub(crate) async fn open(&self, wider: Option<&Self>, work: &mut Work) -> Vec<f32> {
         const M: usize = N / 4;
         let h = |x: isize, y: isize| {
             let m = N as isize;
-            self.heights[(y.rem_euclid(m) * m + x.rem_euclid(m)) as usize]
+            match wider {
+                Some(wider) if x < 0 || y < 0 || x >= m || y >= m => {
+                    wider.smooth(self.corner[0] + x as f32 * self.cell, self.corner[1] + y as f32 * self.cell)
+                }
+                _ => self.heights[(y.rem_euclid(m) * m + x.rem_euclid(m)) as usize],
+            }
         };
         let mut out = Vec::with_capacity(M * M);
         for i in 0..M * M {
@@ -566,7 +579,7 @@ mod grown {
                 continue;
             }
             for level in load(*land).levels.iter() {
-                let slopes = now(level.slopes(&mut Work::default()));
+                let slopes = now(level.slopes(true, &mut Work::default()));
                 let slopes: Vec<[f32; 2]> = slopes.chunks_exact(2).map(|s| [s[0], s[1]]).collect();
                 let mut steep: Vec<f32> = (0..N * N)
                     .filter(|i| [i % N, i / N].iter().all(|k| (3..N - 3).contains(k)))
