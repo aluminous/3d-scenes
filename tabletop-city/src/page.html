@@ -64,7 +64,7 @@ body:not(.ready) #dock,body:not(.ready) header{visibility:hidden}
 </style>
 </head>
 <body data-look="0">
-<canvas id="view" tabindex="0" aria-label="Aerial view of a miniature city. Drag to orbit, scroll to zoom, arrow keys to move."></canvas>
+<canvas id="view" tabindex="0" aria-label="Aerial view of a miniature city. Drag to orbit, scroll to zoom, W A S D to move, left and right arrows to turn."></canvas>
 <header><h1>Tabletop city</h1><p id="facts"></p></header>
 <div id="ping"></div>
 
@@ -73,7 +73,7 @@ body:not(.ready) #dock,body:not(.ready) header{visibility:hidden}
 <section class="pop" id="popLens" aria-label="Lens" hidden>
   <label for="blur">Tilt-shift blur <input id="blur" type="range" min="0" max="34" step="1" value="13"><output id="blurOut" for="blur">13</output></label>
   <label for="drift"><input id="drift" type="checkbox"> Drift slowly when left alone</label>
-  <p>Tap anything to focus on it. Drag to orbit, scroll or pinch to zoom, right-drag or two fingers to move, double-tap to fly in. Zoom right down to the streets to watch people, crossings and signals. Keys: 1 to 6 pick a place, M swaps the look, L the light, H hides the controls.</p>
+  <p>Tap anything to focus on it. Drag to orbit, scroll or pinch to zoom, right-drag or two fingers to move, double-tap to fly in. Zoom right down to the streets to watch people, crossings and signals. Keys: W A S D or up and down arrows move, Shift faster, left and right arrows turn, E and Q go up and down, + and − nearer and further. Space stops traffic and starts it again, 1 to 6 pick a place, M swaps the look, L the light, H hides the controls.</p>
 </section>
 <section class="pop" id="popMaps" aria-label="Material maps" hidden>
   <div class="grid four"><button type="button" id="map0" data-map="0" aria-pressed="true">Finished</button><button type="button" id="map1" data-map="1" aria-pressed="false">Colour</button><button type="button" id="map2" data-map="2" aria-pressed="false">Relief</button><button type="button" id="map3" data-map="3" aria-pressed="false">Reflectivity</button></div>

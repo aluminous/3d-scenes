@@ -133,6 +133,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "controls"
+version = "0.1.0"
+
+[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -806,6 +810,7 @@ name = "tabletop-city"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "indexmap",
  "pollster",
  "tabletop-gen",

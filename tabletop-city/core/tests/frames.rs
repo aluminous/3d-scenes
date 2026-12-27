@@ -1,6 +1,7 @@
 //! Draws many frames without a graphics card: wgpu checks everything it is told, and does nothing. Any complaint of its
 //! validation ends the test.
 
+use controls::Moves;
 use tabletop_city::gpu::Gpu;
 use tabletop_city::light::Hour;
 use tabletop_city::rays::{limits_for_rays, Traced};
@@ -51,7 +52,8 @@ fn canvas(device: &Device, (width, height): (u32, u32)) -> TextureView {
 fn run(quality: u32, features: Features, gsr2: bool) {
     let (device, queue) = device(features);
     let river = [0.0, 0.0, 0.0, 0.0, 0.4];
-    let first = Input { dt: 0.0, hour: 12.0, settings: &river, page: 0.5, tilt: [0.0; 2], gsr2 };
+    let first =
+        Input { dt: 0.0, hour: 12.0, settings: &river, page: 0.5, tilt: [0.0; 2], gsr2, moves: Moves::default() };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, quality, &first);
     let mut draw = |size: Option<(u32, u32)>, frames: usize, hour: f32, settings: &[f32]| {
         let size = size.unwrap_or((1080, 2400));
@@ -60,7 +62,10 @@ fn run(quality: u32, features: Features, gsr2: bool) {
             // the first frame after each change comes after the wallpaper was out of sight
             let dt = if i == 0 { 0.0 } else { 1.0 / 30.0 };
             let page = i as f32 / frames as f32;
-            wallpaper.frame(&target, &Input { dt, hour, settings, page, tilt: [page, -page], gsr2 });
+            wallpaper.frame(
+                &target,
+                &Input { dt, hour, settings, page, tilt: [page, -page], gsr2, moves: Moves::default() },
+            );
             device.poll(PollType::Poll).expect("the device is gone");
         }
     };
@@ -89,6 +94,71 @@ fn both_do_so_with_gsr2() {
         s.spawn(|| run(0, Features::empty(), true));
         s.spawn(|| run(2, Features::SHADER_EARLY_DEPTH_TEST, true));
     });
+}
+
+/// What the visitor does moves the camera, and stays when the window changes. On a home screen nothing comes of it.
+#[test]
+fn hands_take_over_and_views_take_it_back() {
+    let (device, queue) = device(Features::empty());
+    let (afar, trip) = ([0.0, 0.0, 0.0, 0.0, 0.4], [0.0, 0.0, 0.0, 2.0, 0.4]);
+    let begin = Input {
+        dt: 0.0,
+        hour: 12.0,
+        settings: &trip,
+        page: 0.5,
+        tilt: [0.0; 2],
+        gsr2: false,
+        moves: Moves { on: 1, ..Moves::default() },
+    };
+    let mut w = Wallpaper::new(device.clone(), queue, FORMAT, 0, &begin);
+    let target = canvas(&device, w.resize(1280, 800, 2.0, 0));
+    let mut pass = |w: &mut Wallpaper, settings: &[f32], frames: usize, moves: Moves| {
+        for _ in 0..frames {
+            w.frame(&target, &Input { dt: 0.1, settings, moves, ..begin });
+            device.poll(PollType::Poll).expect("the device is gone");
+        }
+        w.camera().goal
+    };
+    let still = begin.moves;
+    let start = pass(&mut w, &trip, 1, still);
+
+    // the hand goes to the left, so the camera goes round to the right
+    let turned = pass(&mut w, &trip, 1, Moves { held: 1, look: [0.1, 0.1], ..still });
+    assert!((turned.az - start.az - 0.18).abs() < 1e-3 && turned.el > start.el, "{turned:?}");
+    let near = pass(&mut w, &trip, 1, Moves { zoom: 2.0, ..still });
+    assert!((near.d / turned.d - 0.5).abs() < 1e-6);
+    let up = pass(&mut w, &trip, 5, Moves { rise: 1.0, ..still });
+    assert!(up.el > near.el && up.d > near.d && up.t == near.t);
+    let there = pass(&mut w, &trip, 5, Moves { walk: [0.0, 1.0], ..still });
+    let ahead = |to: [f64; 3], from: [f64; 3]| -(to[0] - from[0]) * up.az.sin() - (to[2] - from[2]) * up.az.cos();
+    let walked = ahead(there.t, up.t);
+    assert!(walked > 50.0);
+    let hurried = pass(&mut w, &trip, 5, Moves { walk: [0.0, 1.0], run: 1, ..still });
+    assert!(ahead(hurried.t, there.t) > walked * 1.5);
+
+    // the round trip does not go on, nor does it drift, and a turned phone changes nothing
+    assert_eq!(pass(&mut w, &trip, 300, still), hurried);
+    w.resize(800, 1280, 2.0, 0);
+    assert_eq!(pass(&mut w, &trip, 1, still), hurried);
+
+    // twice on a house flies there
+    pass(&mut w, &trip, 1, Moves { tap: [0.5, 0.6, 2.0], ..still });
+    let house = pass(&mut w, &trip, 30, still);
+    assert!(house.d < hurried.d * 0.6);
+
+    // another view takes over again
+    let overview = pass(&mut w, &afar, 40, still);
+    assert!((overview.az - start.az).abs() < 0.1 && overview.d > near.d * 1.5, "{overview:?}");
+
+    // standing still
+    let time = w.time();
+    pass(&mut w, &afar, 5, Moves { pause: 1, ..still });
+    assert_eq!(w.time(), time);
+
+    // a home screen that comes after that begins where home screens do, and hands do nothing there
+    pass(&mut w, &afar, 1, Moves { zoom: 2.0, ..still });
+    let home = pass(&mut w, &afar, 1, Moves { on: 0, ..still });
+    assert!(home.d > near.d * 1.5 && w.time() > time);
 }
 
 /// Draws a city with these rays while everything changes on which they depend.
@@ -151,7 +221,7 @@ fn whatever_happens_does_no_harm() {
     let (device, queue) = device(Features::empty());
     let mut settings = [0.0, 0.0, 0.0, 0.0, 0.4];
     let (mut hour, mut page, mut tilt) = (12.0, 0.5, [0.0; 2]);
-    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt, gsr2 };
+    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt, gsr2, moves: Moves::default() };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, 1, &first);
     let mut target = canvas(&device, wallpaper.resize(1080, 2400, 2.75, 1));
     for _ in 0..frames {
@@ -176,7 +246,19 @@ fn whatever_happens_does_no_harm() {
         }
         page = (page + rng.range(-0.1, 0.1) as f32).clamp(0.0, 1.0);
         tilt = tilt.map(|t: f32| (t + rng.range(-0.1, 0.1) as f32).clamp(-1.0, 1.0));
-        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt, gsr2 });
+        let mut some = |most: f64| if rng.chance(0.1) { rng.range(-most, most) as f32 } else { 0.0 };
+        let moves = Moves {
+            on: u32::from(some(1.0) >= 0.0),
+            pause: u32::from(some(1.0) > 0.0),
+            walk: [some(1.0), some(1.0)],
+            rise: some(1.0),
+            look: [some(0.3), some(0.3)],
+            pan: [some(0.3), some(0.3)],
+            zoom: some(1.0).exp(),
+            tap: [0.5 + some(0.5), 0.5 + some(0.5), some(3.0).max(0.0).ceil()],
+            ..Moves::default()
+        };
+        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt, gsr2, moves });
         device.poll(PollType::Poll).expect("the device is gone");
     }
 }

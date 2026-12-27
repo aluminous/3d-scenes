@@ -39,6 +39,7 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 - The generator, the renderer, the web page (browsers that cannot run it get the original), the wallpaper calls with home screen position and tilt, thumbnail and settings.
 - Optimization: a compute shader picks the trees and how finely each is drawn (indirect draws), shadows of all that stands still are kept while the view hardly moves, walls that face away are left out, near things are drawn first (a pixel is painted 1.4 to 1.8 times on average). On phones the blur far from the focus and textures on slanted surfaces cost less.
 - Improvements beyond the original: see `README.md`.
+- Controls like those of the other scenes, on the page, in the original and in the app: drag or left and right arrows turn, W A S D and up and down arrows move, E and Q go up and down, Shift hurries, Space stops the traffic.
 - Review of all Rust code by fresh eyes, in seven parts. What was clear-cut is fixed, in both versions where both had the fault.
 
 ## Rays, a trial
