@@ -15,20 +15,21 @@
   ],
   "benchmark": {
     "name": "Parts of ray tracing",
-    "parts": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves"],
+    "parts": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "gathered", "careful"],
     "cases": [
       { "name": "By day, no rays", "hour": 15 },
-      { "name": "Only getting ready: city", "hour": 15, "with": ["leaves"] },
-      { "name": "Only getting ready: and things", "hour": 15, "with": ["things", "leaves"] },
-      { "name": "Only getting ready: and people", "hour": 15, "with": ["things", "people", "leaves"] },
-      { "name": "Reflections", "hour": 15, "with": ["mirrors", "things", "people", "leaves"] },
-      { "name": "Light from all sides", "hour": 15, "with": ["sky", "things", "people", "leaves"] },
-      { "name": "Light thrown back", "hour": 15, "with": ["bounce", "things", "people", "leaves"] },
-      { "name": "All rays", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves"] },
-      { "name": "All rays, leaves without gaps", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people"] },
-      { "name": "All rays, city only", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "leaves"] },
+      { "name": "Only getting ready", "hour": 15, "with": ["things", "people", "leaves", "gathered", "careful"] },
+      { "name": "City only", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "leaves"] },
+      { "name": "And things, one by one", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves"] },
+      { "name": "And things, gathered", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "gathered"] },
+      { "name": "And people, quickly built", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "people", "leaves"] },
+      { "name": "And people, carefully built", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "people", "leaves", "careful"] },
+      { "name": "Everything, as before", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves"] },
+      { "name": "Everything, gathered", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "gathered"] },
+      { "name": "Everything, gathered, careful", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "gathered", "careful"] },
+      { "name": "The same, leaves without gaps", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "gathered", "careful"] },
       { "name": "At night, no rays", "hour": 23 },
-      { "name": "Shadows of lamps, at night", "hour": 23, "with": ["lamps", "things", "people", "leaves"] }
+      { "name": "At night, gathered, careful", "hour": 23, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "gathered", "careful"] }
     ]
   }
 }

@@ -43,7 +43,7 @@ use screen::{Air, Context, Layouts, MOST_LAMPS, Screen, Sizes};
 use shadows::{HeightMap, Placed, ShadowMap};
 use solid::Solids;
 use std::ops::Range;
-use things::{Batch, Detail, Entry, Instance, Stock};
+use things::{Batch, Detail, Entry, Instance, Stock, thing};
 use view::{FAR, NEAR, View, from_texture, to_card};
 use wgpu::*;
 
@@ -304,7 +304,7 @@ impl Renderer {
         let views = gpu.buffer("views", BufferUsages::UNIFORM, VIEWS as u64 * VIEW_SLOT);
         let view_group = gpu.bind("view", &view_layout, &[(0, slot(&views, 64))]);
 
-        let quads: Vec<u32> = (0..120_000).flat_map(|q| [2, 0, 1, 3, 0, 2].map(|i| q * 4 + i)).collect();
+        let quads: Vec<u32> = (0..rays::QUADS as u32).flat_map(|q| [2, 0, 1, 3, 0, 2].map(|i| q * 4 + i)).collect();
         let quads = gpu.filled("quads", BufferUsages::INDEX | gpu.for_rays(), &quads);
         let layouts = Layouts { base: &base_layout, view: &view_layout };
         let solid = [&base_layout, &surfaces.layout, &view_layout];
@@ -434,7 +434,7 @@ impl Renderer {
         let lawn = box_around(chunk.verts.iter().filter(|v| v.mat == M::Lawn as u8 && v.pos[1] < grass::GROUND));
         let vertices = self.gpu.filled("stretch", BufferUsages::VERTEX | self.gpu.for_rays(), &chunk.verts);
         let solid = &chunk.verts[..chunk.solid as usize];
-        let met = self.screen.rays.as_mut().and_then(|rays| rays.learn(&self.gpu, solid, &vertices));
+        let met = self.screen.rays.as_mut().and_then(|rays| rays.learn(&self.gpu, solid, &vertices, &chunk.props));
         let count = chunk.verts.len() as u32;
         chunk.verts = Vec::new();
         let free = |place: &usize| self.stretches.iter().all(|s| s.place != *place);
@@ -787,8 +787,11 @@ impl Renderer {
         rays.begin();
         self.gpu.queue.write_buffer(&rays.lamps, 0, LampsAlong::new(lamps).bytes());
         for s in &self.stretches {
-            if let Some(met) = &s.met {
-                rays.put_stretch(met, place([0.; 3], s.z, eye).as_vec3().to_array(), s.is_far());
+            let [min, max] = s.bounds(eye);
+            let is_near = min.z < THINGS_MET && max.z > -THINGS_MET;
+            let here = place([0.; 3], s.z, eye).as_vec3().to_array();
+            if s.met.as_ref().is_some_and(|met| rays.put_stretch(met, here, s.is_far(), is_near)) {
+                continue;
             }
             for p in &s.chunk.props {
                 let at = place(p.at, s.z, eye);
@@ -1040,15 +1043,6 @@ impl Lists<'_> {
     fn take(&mut self, all: &mut Vec<Instance>) -> [Vec<Batch>; 2] {
         [self.things.take(all), self.folk.as_mut().map_or(Vec::new(), |f| f.take(all))]
     }
-}
-
-/// The numbers for something that stands somewhere.
-fn thing(p: &crate::builder::Prop, at: Vec3) -> Instance {
-    let [x, y, z] = at.as_vec3().to_array();
-    let mut i = [0.; 20];
-    i[..10].copy_from_slice(&[x, y, z, p.yaw, p.size, p.seed, p.tall, 0., p.light[0], p.light[1]]);
-    i[19] = 32.;
-    i
 }
 
 /// A tree that something falls from, for shaders/petals.wgsl.
