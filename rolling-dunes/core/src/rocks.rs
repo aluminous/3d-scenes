@@ -8,6 +8,9 @@
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
 use crate::places::Which;
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 
 /// Where rock is, roughly.
 #[derive(Clone, Copy, Debug)]
@@ -214,14 +217,24 @@ impl Raster {
     }
     /// The lowest number up to so many cells away.
     fn lowest(&self, r: usize) -> Self {
-        let mut out = self.clone();
-        for along in [0, 1] {
-            let from = out.v.clone();
-            let step = [1, self.n[0]][along];
-            for (i, v) in out.v.iter_mut().enumerate() {
-                let k = [i % self.n[0], i / self.n[0]][along];
-                let (a, b) = (k.min(r), (self.n[along] - 1 - k).min(r));
-                *v = (0..=a + b).map(|q| from[i - a * step + q * step]).fold(f32::MAX, f32::min);
+        let [w, h] = self.n;
+        // whole rows at once: that is many times as fast as one number after the other
+        let sink = |to: &mut [f32], from: &[f32]| {
+            for (a, b) in to.iter_mut().zip(from) {
+                *a = if *b < *a { *b } else { *a };
+            }
+        };
+        let mut wide = self.v.clone();
+        for (to, from) in wide.chunks_exact_mut(w).zip(self.v.chunks_exact(w)) {
+            for q in 1..=r.min(w - 1) {
+                sink(to, &from[q..]);
+                sink(&mut to[q..], from);
+            }
+        }
+        let mut out = Self { v: wide.clone(), ..*self };
+        for (k, to) in out.v.chunks_exact_mut(w).enumerate() {
+            for row in k.saturating_sub(r)..=(k + r).min(h - 1) {
+                sink(to, &wide[row * w..(row + 1) * w]);
             }
         }
         out
@@ -480,7 +493,7 @@ impl Heap {
     }
 
     /// Those of about the same size that are close to each other come one after the other, and count as one.
-    fn sorted(&self) -> (Vec<Corner>, Vec<Part>) {
+    async fn sorted(&self, work: &mut Work) -> (Vec<Corner>, Vec<Part>) {
         let key = |p: &Part| {
             let class = p.largest.max(0.05).log2().floor() as i32;
             let tile = 14. * (class as f32).exp2();
@@ -492,10 +505,12 @@ impl Heap {
         let (mut corners, mut parts) = (Vec::with_capacity(self.corners.len()), vec![]);
         for some in order.chunk_by(|a, b| key(a) == key(b)).flat_map(|c| c.chunks(24)) {
             // the largest triangles come first, as only they need many cuts
-            let mut all: Vec<&[Corner]> = (some.iter())
+            let mut all: Vec<(f32, &[Corner])> = (some.iter())
                 .flat_map(|p| self.corners[p.first as usize * 3..(p.first + p.count) as usize * 3].chunks(3))
+                .map(|t| (side(t), t))
                 .collect();
-            all.sort_by(|a, b| side(b).total_cmp(&side(a)));
+            work.step(all.len() as u32 / 12).await;
+            all.sort_by(|a, b| b.0.total_cmp(&a.0));
             let end = |sign: f32| {
                 [0, 1, 2].map(|k| some.iter().map(|p| p.middle[k] * sign + p.half[k]).fold(f32::MIN, f32::max) * sign)
             };
@@ -503,11 +518,11 @@ impl Heap {
             let middle = [0, 1, 2].map(|k| (from[k] + to[k]) / 2.);
             let largest = some.iter().map(|p| p.largest).fold(0., f32::max);
             let half = [0, 1, 2].map(|k| (to[k] - from[k]) / 2.);
-            let class = |t: &[Corner]| (side(all[0]) / side(t).max(1e-3)).log2().floor().min(2.) as i32;
-            for some in all.chunk_by(|a, b| class(a) == class(b)) {
+            let class = |side: f32| (all[0].0 / side.max(1e-3)).log2().floor().min(2.) as i32;
+            for some in all.chunk_by(|a, b| class(a.0) == class(b.0)) {
                 let first = corners.len() as u32 / 3;
-                corners.extend(some.iter().copied().flatten());
-                parts.push(Part { first, count: some.len() as u32, middle, half, largest, side: side(some[0]) });
+                corners.extend(some.iter().flat_map(|t| t.1));
+                parts.push(Part { first, count: some.len() as u32, middle, half, largest, side: some[0].0 });
             }
         }
         (corners, parts)
@@ -559,18 +574,80 @@ fn cut(p: &Poly, joints: &[[f32; 2]; 2], dice: &mut Dice) -> [Poly; 2] {
     p.split(n, a + (b - a) * dice.between(0.27, 0.73))
 }
 
-/// Breaks the rock. `seed`: another one makes another rock on the same spot. `at`: where it is, if not where the list says,
-/// as the land goes round. `finest`: no block is smaller, in meters; 0 for all there are.
-/// `middle`: where the middle of everything lies on the land.
-pub fn body(
-    all: &[Outcrop],
+/// Counts what has been done since the last stop.
+#[derive(Default)]
+struct Work {
+    since: u32,
+}
+
+impl Work {
+    /// Stops for once after so much work.
+    const STOP: u32 = 256;
+
+    async fn step(&mut self, much: u32) {
+        self.since += much;
+        if self.since >= Self::STOP {
+            self.stop().await;
+        }
+    }
+
+    /// Stops for once.
+    async fn stop(&mut self) {
+        self.since = 0;
+        let mut again = false;
+        let once = |_: &mut Context| if std::mem::replace(&mut again, true) { Poll::Ready(()) } else { Poll::Pending };
+        std::future::poll_fn(once).await;
+    }
+}
+
+/// A rock on its way to being broken.
+pub struct Breaking(Pin<Box<dyn Future<Output = Body> + Send>>);
+
+impl Breaking {
+    /// Goes on for so many pieces of work of about 0.2 ms. The rock, once it is done.
+    pub fn go_on(&mut self, pieces: usize) -> Option<Body> {
+        let mut context = Context::from_waker(Waker::noop());
+        (0..pieces).find_map(|_| match self.0.as_mut().poll(&mut context) {
+            Poll::Ready(body) => Some(body),
+            Poll::Pending => None,
+        })
+    }
+
+    /// Does all the rest.
+    pub fn finish(mut self) -> Body {
+        self.go_on(usize::MAX).expect("it ends at some time")
+    }
+}
+
+/// Which rock, and how fine: see `body`.
+pub fn breaking(
+    all: &'static [Outcrop],
     number: usize,
     seed: u32,
     at: [f32; 2],
     finest: f32,
     middle: [f32; 2],
     land: &Land,
+) -> Breaking {
+    Breaking(Box::pin(body(all, number, seed, at, finest, middle, land.bare())))
+}
+
+/// Breaks the rock. `seed`: another one makes another rock on the same spot. `at`: where it is, if not where the list says,
+/// as the land goes round. `finest`: no block is smaller, in meters; 0 for all there are.
+/// `middle`: where the middle of everything lies on the land.
+///
+/// The largest rocks take a third of a second. So that no picture has to wait for that, this stops now and then: whoever
+/// asks goes on with it when there is time (`Breaking`).
+async fn body(
+    all: &[Outcrop],
+    number: usize,
+    seed: u32,
+    at: [f32; 2],
+    finest: f32,
+    middle: [f32; 2],
+    land: Land,
 ) -> Body {
+    let mut work = Work::default();
     let o = &all[number];
     let mut dice = Dice(stir(number as i32, seed as i32, 7) | 1);
     for _ in 0..4 {
@@ -621,6 +698,7 @@ pub fn body(
     let k = seed.wrapping_mul(977) + number as u32 * 53 + 400;
     let steps = [1., dice.between(0.55, 0.80), dice.between(0.22, 0.42)];
     for p in &done {
+        work.step(48).await;
         let mid = p.middle();
         let q = lie.point([mid[0], mid[1], 0.]);
         let [u, v] = o.place(number, q[0], q[1]);
@@ -672,7 +750,9 @@ pub fn body(
 
     // what is as thin as a needle does not stand for long
     let r = (((thick * 1.1 + 0.04 * b) / cell).round() as usize).max(1);
+    work.stop().await;
     let kept = high.lowest(r).highest(r);
+    work.stop().await;
     high.v = high.v.iter().zip(&kept.v).map(|(a, b)| a.min(b + thick * 0.8)).collect();
 
     // ───── layers ─────
@@ -699,8 +779,10 @@ pub fn body(
 
     let least = finest.max(thick * (0.22 + 0.11 * thick));
     // ───── blocks, from the lowest layer to the highest ─────
+    work.stop().await;
     let worn = high.lowest(((0.6 / cell).round() as usize).max(1));
     let inner = high.lowest(((thick * 1.2).max(finest) / cell).ceil() as usize);
+    work.stop().await;
     let mut taken: Vec<Vec<bool>> = vec![];
     let mut blocks: Vec<Block> = vec![];
     // how large those were that have fallen
@@ -718,6 +800,7 @@ pub fn body(
         let mut open: Vec<(Poly, u32)> =
             done.iter().enumerate().map(|(k, p)| (p.clone(), stir(k as i32, bed.pack as i32, seed + 77))).collect();
         while let Some((p, id)) = open.pop() {
+            work.step(2).await;
             let mut own = Dice(id | 1);
             own.roll();
             own.roll();
@@ -788,6 +871,7 @@ pub fn body(
     };
     let above = lie.way([0., 0., 1.]);
     for b in &blocks {
+        work.step(20).await;
         let bed = &beds[b.bed];
         let mut dice = Dice(b.own | 1);
         dice.roll();
@@ -900,25 +984,30 @@ pub fn body(
     }
 
     // ───── what lies at its foot ─────
-    stones(&mut heap, &fallen, finest, thick, &mut dice, |x, y| land.height(x + middle[0], y + middle[1]));
+    stones(&mut heap, &fallen, finest, thick, &mut dice, &mut work, |x, y| land.height(x + middle[0], y + middle[1]))
+        .await;
 
     // ───── how much of the sky each corner sees ─────
-    let (mut corners, parts) = heap.sorted();
-    let tops = heap.tops;
-    let open = Sky { tops: &tops };
+    let open = Sky { tops: &heap.tops };
     // each corner is in several triangles, which come one after the other
     let mut last = [(V3::default(), [0i8; 4], 0i8); 16];
     let mut next = 0;
-    for c in &mut corners {
+    for c in &mut heap.corners {
         let known = last.iter().find(|l| l.0 == c.at && l.1 == c.soft).map(|l| l.2);
-        let share = known.unwrap_or_else(|| {
-            let share = (open.seen(c.at, c.soft) * 127.) as i8;
-            last[next] = (c.at, c.soft, share);
-            next = (next + 1) % last.len();
-            share
-        });
+        let share = match known {
+            Some(share) => share,
+            None => {
+                work.step(1).await;
+                let share = (open.seen(c.at, c.soft) * 127.) as i8;
+                last[next] = (c.at, c.soft, share);
+                next = (next + 1) % last.len();
+                share
+            }
+        };
         c.soft[3] = share;
     }
+    let (corners, parts) = heap.sorted(&mut work).await;
+    let tops = heap.tops;
     let mut ends = [[f32::MAX; 3], [f32::MIN; 3]];
     for c in &corners {
         for k in 0..3 {
@@ -931,22 +1020,33 @@ pub fn body(
 
 /// Blocks that fell broke when they came down: a few large ones close by, ever more small ones, some of them far out.
 #[allow(clippy::too_many_arguments)]
-fn stones(heap: &mut Heap, fallen: &[f32], finest: f32, thick: f32, dice: &mut Dice, ground: impl Fn(f32, f32) -> f32) {
+async fn stones(
+    heap: &mut Heap,
+    fallen: &[f32],
+    finest: f32,
+    thick: f32,
+    dice: &mut Dice,
+    work: &mut Work,
+    ground: impl Fn(f32, f32) -> f32,
+) {
     // how far each point is from the rock, in cells, and where the nearest of it is
     let t = &heap.tops;
     let [w, h] = t.n;
-    let mut away: Vec<f32> = (0..w * h)
-        .map(|i| {
-            let p = t.point(i);
-            if t.v[i] > ground(p[0], p[1]) + 0.4 {
-                0.
-            } else {
-                1e6
-            }
-        })
-        .collect();
+    let mut away = vec![1e6f32; w * h];
+    for (i, away) in away.iter_mut().enumerate() {
+        if i % 64 == 0 {
+            work.step(24).await;
+        }
+        let p = t.point(i);
+        if t.v[i] > ground(p[0], p[1]) + 0.4 {
+            *away = 0.;
+        }
+    }
     for back in [false, true] {
         for i in 0..w * h {
+            if i % 64 == 0 {
+                work.step(1).await;
+            }
             let i = if back { w * h - 1 - i } else { i };
             let (x, y) = (i % w, i / w);
             for (dx, dy, far) in [(1i32, 0i32, 1.), (0, 1, 1.), (1, 1, 1.414), (-1, 1, 1.414)] {
@@ -976,6 +1076,7 @@ fn stones(heap: &mut Heap, fallen: &[f32], finest: f32, thick: f32, dice: &mut D
         list.push((least / dice.roll().max(1e-4).sqrt()).min(thick * 1.3));
     }
     for size in list {
+        work.step(10).await;
         if size < finest * 0.8 {
             continue;
         }

@@ -5,7 +5,7 @@ use crate::gpu::*;
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
 use crate::places::Which;
-use crate::rocks::{self, Body, Corner, Outcrop, Part};
+use crate::rocks::{self, Body, Breaking, Corner, Outcrop, Part};
 use std::collections::HashMap;
 use std::ops::Range;
 use wgpu::*;
@@ -23,6 +23,8 @@ const FREE: usize = 128;
 const CUTS: [usize; 7] = [1, 2, 3, 4, 6, 8, 12];
 /// A side of a triangle takes about so many pixels.
 const PIXELS: f32 = 26.;
+/// How much of a rock is broken in one frame, in pieces of about 0.2 ms.
+const PIECES: usize = 10;
 
 struct Form {
     kind: usize,
@@ -75,6 +77,8 @@ pub struct Outcrops {
     list: &'static [Outcrop],
     middle: [f32; 2],
     rocks: Vec<Rock>,
+    /// Which rock is being broken, and into which form.
+    breaking: Option<(usize, usize, Breaking)>,
     draws: Vec<Draw>,
     /// All ways to cut a triangle: the points, their order, and which of both belong to each.
     points: Buffer,
@@ -118,6 +122,47 @@ pub const LAYOUT: [VertexBufferLayout; 2] = {
         VertexBufferLayout { array_stride: 3 * SIZE, step_mode: VertexStepMode::Instance, attributes: &B },
     ]
 };
+
+impl Form {
+    fn new(gpu: &Gpu, kind: usize, body: &Body) -> Self {
+        let half = [0, 1, 2].map(|k| (body.to[k] - body.from[k]) / 2.);
+        Self {
+            kind,
+            corners: gpu.filled("rock", BufferUsages::VERTEX, &body.corners),
+            parts: body.parts.clone(),
+            middle: [0, 1, 2].map(|k| body.from[k] + half[k]),
+            half,
+            // the corners are needed only over there
+            body: Body { corners: vec![], parts: vec![], from: body.from, to: body.to, tops: body.tops.clone() },
+        }
+    }
+}
+
+/// Breaks them all, on as many processors as there are.
+#[cfg(not(target_arch = "wasm32"))]
+fn finish(jobs: Vec<Breaking>) -> Vec<Body> {
+    use std::sync::Mutex;
+    let many = std::thread::available_parallelism().map_or(1, |n| n.get()).min(jobs.len());
+    let mut made: Vec<Option<Body>> = jobs.iter().map(|_| None).collect();
+    let open = Mutex::new(jobs.into_iter().zip(&mut made));
+    let next = || open.lock().ok()?.next();
+    std::thread::scope(|s| {
+        for _ in 0..many {
+            s.spawn(|| {
+                while let Some((job, to)) = next() {
+                    *to = Some(job.finish());
+                }
+            });
+        }
+    });
+    made.into_iter().flatten().collect()
+}
+
+/// A page has only one.
+#[cfg(target_arch = "wasm32")]
+fn finish(jobs: Vec<Breaking>) -> Vec<Body> {
+    jobs.into_iter().map(Breaking::finish).collect()
+}
 
 impl Rock {
     fn far(&self, eye: V3) -> f32 {
@@ -216,6 +261,7 @@ impl Outcrops {
             list: &[],
             middle: [0.; 2],
             rocks: vec![],
+            breaking: None,
             draws: vec![],
             points: gpu.filled("cuts", BufferUsages::VERTEX, &points),
             order: gpu.filled("cuts", BufferUsages::INDEX, &order),
@@ -247,6 +293,7 @@ impl Outcrops {
         (self.list, self.middle) = (list, middle);
         self.rocks.clear();
         self.slots.clear();
+        self.breaking = None;
         let side = land.levels[0].side();
         let round = (REACH / side).ceil() as i32;
         for (number, o) in list.iter().enumerate() {
@@ -265,46 +312,83 @@ impl Outcrops {
                 }
             }
         }
-        self.form(gpu, land, [0.; 3], usize::MAX);
+        self.break_all(gpu, land);
         land.rocks = self.tops(land);
     }
 
-    /// Breaks rocks that have come near, but no more than so many at once.
-    fn form(&mut self, gpu: &Gpu, land: &Land, eye: V3, most: usize) -> bool {
-        let mut news = 0;
-        let mut made: HashMap<(usize, u32), (Body, [f32; 2])> = HashMap::new();
-        for r in &mut self.rocks {
-            let far = r.far(eye);
-            let kind = FORMS.iter().position(|f| far < f.0).unwrap_or(FORMS.len() - 1);
-            // who has been closer sees no harm in having it finer
-            if r.form.as_ref().is_some_and(|f| f.kind <= kind) || news >= most {
-                continue;
+    /// Into which form a rock should be broken now, if it is not fine enough. Who has been closer sees no harm in having it
+    /// finer.
+    fn wants(r: &Rock, eye: V3) -> Option<usize> {
+        let far = r.far(eye);
+        let kind = FORMS.iter().position(|f| far < f.0).unwrap_or(FORMS.len() - 1);
+        r.form.as_ref().is_none_or(|f| f.kind > kind).then_some(kind)
+    }
+
+    fn begin(&self, rock: usize, kind: usize, land: &Land) -> Breaking {
+        let r = &self.rocks[rock];
+        rocks::breaking(self.list, r.number, r.seed, r.at, FORMS[kind].1, self.middle, land)
+    }
+
+    /// All of them, as they are seen from the middle.
+    fn break_all(&mut self, gpu: &Gpu, land: &Land) {
+        let wanted: Vec<(usize, usize)> =
+            self.rocks.iter().enumerate().filter_map(|(i, r)| Some((i, Self::wants(r, [0.; 3])?))).collect();
+        // far away the same ones come again and again
+        let mut known: HashMap<(usize, u32), usize> = HashMap::new();
+        let (mut same, mut jobs) = (vec![], vec![]);
+        for (i, kind) in wanted {
+            let r = &self.rocks[i];
+            let new = jobs.len();
+            let job = if kind + 1 == FORMS.len() { *known.entry((r.number, r.seed)).or_insert(new) } else { new };
+            if job == new {
+                jobs.push(self.begin(i, kind, land));
             }
-            let make = || rocks::body(self.list, r.number, r.seed, r.at, FORMS[kind].1, self.middle, land);
-            let body = if kind + 1 == FORMS.len() {
-                let (body, at) = made.entry((r.number, r.seed)).or_insert_with(|| (make(), r.at));
-                body.moved([0, 1].map(|k| r.at[k] - at[k]))
-            } else {
-                make()
-            };
-            let half = [0, 1, 2].map(|k| (body.to[k] - body.from[k]) / 2.);
-            r.form = Some(Form {
-                kind,
-                corners: gpu.filled("rock", BufferUsages::VERTEX, &body.corners),
-                parts: body.parts.clone(),
-                middle: [0, 1, 2].map(|k| body.from[k] + half[k]),
-                half,
-                body: Body { corners: vec![], parts: vec![], ..body },
-            });
-            news += 1;
+            same.push((i, kind, job));
         }
-        news > 0
+        let made = finish(jobs);
+        let mut first: Vec<Option<[f32; 2]>> = vec![None; made.len()];
+        for (i, kind, job) in same {
+            let at = self.rocks[i].at;
+            let from = *first[job].get_or_insert(at);
+            let body = &made[job];
+            if at == from {
+                self.rocks[i].form = Some(Form::new(gpu, kind, body));
+            } else {
+                self.rocks[i].form = Some(Form::new(gpu, kind, &body.moved([0, 1].map(|k| at[k] - from[k]))));
+            }
+        }
+    }
+
+    /// Goes on with one that has come near. Whether it is done.
+    fn go_on(&mut self, gpu: &Gpu, land: &Land, eye: V3) -> bool {
+        let (rock, kind, mut breaking) = match self.breaking.take() {
+            Some(b) => b,
+            None => {
+                let far = |i: &usize| self.rocks[*i].far(eye);
+                let next = (0..self.rocks.len())
+                    .filter(|i| Self::wants(&self.rocks[*i], eye).is_some())
+                    .min_by(|a, b| far(a).total_cmp(&far(b)));
+                let Some(i) = next else { return false };
+                let Some(kind) = Self::wants(&self.rocks[i], eye) else { return false };
+                (i, kind, self.begin(i, kind, land))
+            }
+        };
+        match breaking.go_on(PIECES) {
+            Some(body) => {
+                self.rocks[rock].form = Some(Form::new(gpu, kind, &body));
+                true
+            }
+            None => {
+                self.breaking = Some((rock, kind, breaking));
+                false
+            }
+        }
     }
 
     /// Breaks the rocks that come near, and finds out which triangles to draw. `pixel`: how much of the view one takes, in
     /// radians.
     pub fn choose(&mut self, gpu: &Gpu, land: &mut Land, eye: V3, planes: &[V3; 4], pixel: f32, lamp: V3) {
-        if self.form(gpu, land, eye, 1) {
+        if self.go_on(gpu, land, eye) {
             land.rocks = self.tops(land);
         }
         // ───── what is in the picture ─────
@@ -481,9 +565,17 @@ mod tests {
             let list = rocks::of(which);
             for (_, finest) in FORMS.into_iter().rev() {
                 let t = std::time::Instant::now();
-                let (mut most, mut all, mut parts) = (0, 0, 0);
+                let (mut most, mut all, mut parts, mut longest) = (0, 0, 0, 0f32);
                 for (i, o) in list.iter().enumerate() {
-                    let b = rocks::body(list, i, 0, o.at, finest, o.at, &land);
+                    let mut breaking = rocks::breaking(list, i, 0, o.at, finest, o.at, &land);
+                    let b = loop {
+                        let t = std::time::Instant::now();
+                        let b = breaking.go_on(PIECES);
+                        longest = longest.max(t.elapsed().as_secs_f32() * 1000.);
+                        if let Some(b) = b {
+                            break b;
+                        }
+                    };
                     most = most.max(b.corners.len() / 3);
                     all += b.corners.len() / 3;
                     parts += b.parts.len();
@@ -491,7 +583,7 @@ mod tests {
                 let each = t.elapsed().as_secs_f32() * 1000. / list.len() as f32;
                 let n = list.len();
                 println!(
-                    "{finest:4.1} m: {:6} triangles, at most {most:6}; {:5} blocks; {each:.0} ms",
+                    "{finest:4.1} m: {:6} triangles, at most {most:6}; {:5} blocks; {each:.0} ms, {longest:.1} at once",
                     all / n,
                     parts / n
                 );

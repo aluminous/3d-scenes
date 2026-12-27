@@ -3,6 +3,7 @@
 
 use crate::pack::unpack;
 use crate::rocks::Raster;
+use std::sync::Arc;
 
 /// At most so many squares.
 pub const LEVELS: usize = 4;
@@ -19,7 +20,7 @@ pub struct Level {
 /// One landscape, or that part of it which one place sees.
 pub struct Land {
     /// The widest first. It goes round: what leaves it on one side comes in on the other.
-    pub levels: Vec<Level>,
+    pub levels: Arc<[Level]>,
     /// How high rocks that are near stand above it.
     pub rocks: Vec<Raster>,
     /// The way the wind blows.
@@ -152,6 +153,11 @@ impl Level {
 }
 
 impl Land {
+    /// The same without its rocks. Costs nothing.
+    pub fn bare(&self) -> Self {
+        Self { levels: self.levels.clone(), rocks: vec![], wind: self.wind }
+    }
+
     pub fn height(&self, x: f32, y: f32) -> f32 {
         // from the finest: what it leaves open the next one fills
         let (mut left, mut sum) = (1., 0.);
@@ -347,7 +353,7 @@ mod tests {
     fn wall() -> Land {
         // a wall 10 m high across x = 200, 10 m thick
         let heights = (0..N * N).map(|i| if (200..210).contains(&(i % N)) { 10. } else { 0. }).collect();
-        Land { levels: vec![Level { cell: 1., corner: [0.; 2], heights }], rocks: vec![], wind: [1., 0.] }
+        Land { levels: [Level { cell: 1., corner: [0.; 2], heights }].into(), rocks: vec![], wind: [1., 0.] }
     }
 
     #[test]
@@ -388,7 +394,7 @@ mod grown {
             if PLACES[..i].iter().any(|p| p.land == *land) {
                 continue;
             }
-            for level in &load(*land).levels {
+            for level in load(*land).levels.iter() {
                 let slopes = level.slopes();
                 let mut steep: Vec<f32> = (0..N * N)
                     .filter(|i| [i % N, i / N].iter().all(|k| (3..N - 3).contains(k)))

@@ -655,7 +655,7 @@ impl Scene {
     }
 
     fn enter(&mut self, place: usize, as_it_is: Place) {
-        let land = std::mem::replace(&mut self.here.land, Land { levels: vec![], rocks: vec![], wind: [1., 0.] });
+        let land = std::mem::replace(&mut self.here.land, Land { levels: [].into(), rocks: vec![], wind: [1., 0.] });
         let old = (self.here.as_it_is.land, land);
         self.here = Self::go(
             &self.gpu,
@@ -916,7 +916,7 @@ impl Scene {
         let here = &self.here;
         let land = &here.land;
         let mut levels = [[0.; 4]; LEVELS];
-        for (to, l) in levels.iter_mut().zip(&land.levels) {
+        for (to, l) in levels.iter_mut().zip(land.levels.iter()) {
             *to = [l.corner[0] - p.at[0], l.corner[1] - p.at[1], 1. / l.side(), l.cell];
         }
         let sand = air::sums(&air::to_color(), &air::sand());
