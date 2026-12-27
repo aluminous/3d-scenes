@@ -136,6 +136,7 @@ async function reopen() {
     old.free();
     const next = await Dunes.open(canvas, wanted.fine ?? .5, place, calm);
     [dunes, here, size] = [next, true, ''];
+    if (window.__OPT) window.__dunes = dunes;
     hand.size();
     if (land) dunes.make(land);
     dunes.film(moves);
