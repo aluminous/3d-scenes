@@ -5,22 +5,22 @@ struct Moved {
     @builtin(position) clip: vec4f,
     @location(0) @interpolate(flat) step: vec3f,
 }
-fn moved(p: vec3f, step: vec3f) -> Moved {
-    return Moved(to_clip * vec4f(select(p, p - step, GONE), 1.), step);
+fn seen_at(p: vec3f, step: vec3f) -> vec4f {
+    return to_clip * vec4f(select(p, p - step, GONE), 1.);
 }
 
 @vertex
 fn vs_placed(c: Corner, at: Placed, @location(9) step: vec3f) -> Moved {
-    return moved(placed(at, c.pos), step);
+    return Moved(seen_at(placed(at, c.pos), step), step);
 }
 @vertex
 fn vs_thing(c: Corner, at: Thing, @location(9) step: vec3f) -> Moved {
-    return moved(thing(at, c.pos, c.mat.w), step);
+    return Moved(seen_at(thing(at, c.pos, c.mat.w), step), step);
 }
 @vertex
 fn vs_figure(c: Corner, at: Figure, @location(9) step: vec3f) -> Moved {
     var normal: vec3f;
-    return moved(figure(c, at, &normal), step);
+    return Moved(seen_at(figure(c, at, &normal), step), step);
 }
 
 @fragment
