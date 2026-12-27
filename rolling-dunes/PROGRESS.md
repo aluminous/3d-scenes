@@ -2,17 +2,19 @@
 
 Everything in `PLAN.md` is built: the land, the light, sand at every distance, blowing dust, sliding sand, rocks far and near, ten places, night, new lands on request, a flight without an end, the wallpaper and the web page. On the page, and on the scene's page in the app, one can walk and fly about.
 
-The last round brought the dunes together with what the other scenes share. Hands mean the same here as there (`../controls`), so there is a thumb stick now, game controllers work, two taps lead to a spot, and Space lets everything stand still. Resolution and frames a second can be chosen on the page and in the app by the same code, and GSR 2 is a switch of the app instead of a setting.
+The last round was about two things. **Speed:** a frame takes 10 to 40 % less than before, and side by side the pictures look the same. **Camera:** wide shots are flown like an airplane now, straight on at one height and at a speed that suits it, in the endless flight and at the first four places. They used to go up and down with the ground.
 
-The round before was about the flight without an end. It was one flight at one height, over land that was exchanged ahead of the viewer. Now it is a row of flights, one after the other: over a crest, down to a single grain, past rocks and round them, along a crest, low over ripples, far over the dunes. Each has the sun ahead, to one side or behind, and the land for the next ones is made meanwhile.
+The round before brought the dunes together with what the other scenes share. Hands mean the same here as there (`../controls`), so there is a thumb stick now, game controllers work, two taps lead to a spot, and Space lets everything stand still. Resolution and frames a second can be chosen on the page and in the app by the same code, and GSR 2 is a switch of the app instead of a setting.
 
-Before that it was about the land as a whole. A map of the bedrock decides where rocks stand: in company along a worn scarp where it comes up, none where the sand is deep. The wind that grows dunes runs on the graphics card now, so that anybody can have a new land from a number. And the camera can move by itself.
+Before that it was about the flight without an end. It was one flight at one height, over land that was exchanged ahead of the viewer. Now it is a row of flights, one after the other: over a crest, down to a single grain, past rocks and round them, along a crest, low over ripples, far over the dunes. Each has the sun ahead, to one side or behind, and the land for the next ones is made meanwhile.
+
+Earlier it was about the land as a whole. A map of the bedrock decides where rocks stand: in company along a worn scarp where it comes up, none where the sand is deep. The wind that grows dunes runs on the graphics card now, so that anybody can have a new land from a number. And the camera can move by itself.
 
 Still earlier, rocks became quicker to draw and let sand pile up in their corners. Then came rock and grains: rocks break along layers and joints now, down to their grain, and there is a place beside them. The sand has the sizes and shapes that were measured in dunes, with small chips in the gaps. Still earlier, trying it on a phone led to dunes of many sizes, dust, streamers and slides that are simulated, gusts, a moon that looks like one, fingers in the app, and GSR 2 as an option.
 
 ## On a phone
 
-One phone has run it: Adreno 830, Android 17. **These numbers are six rounds old**, so without the simulated dust, streamers and slides, without rocks close by, and on smaller land. On a software driver dust and slides take about an eighth of a frame at "Slip face", and the streamers less than a hundredth.
+One phone has run it: Adreno 830, Android 17. **These numbers are seven rounds old**, so without the simulated dust, streamers and slides, without rocks close by, and on smaller land. On a software driver dust and slides take about an eighth of a frame at "Slip face", and the streamers less than a hundredth.
 
 - The app's benchmark, in milliseconds a frame, as fast as it can. 33 are enough for 30 frames a second, 17 for 60:
 
@@ -25,7 +27,7 @@ One phone has run it: Adreno 830, Android 17. **These numbers are six rounds old
 - The page in the browser: "Grains", the slowest place, holds 60 frames a second at 822 × 1676. That is 58 % of the pixels its screen has there.
 - "Fallen rocks" in the page with GSR 2: 60 frames a second since rocks were made quicker, about 40 before.
 
-**Next, on that phone:** how long a new land takes, and whether the next land of "Endless flight" is there after two flights, without a late frame meanwhile. If it is not, a third flight goes over the same land. Then the benchmark at "Fallen rocks", still the heaviest place on a software driver, then again at "Slip face", and once with GSR 2 as what it compares. Battery and warmth over a day are not known either.
+**Next, on that phone:** the benchmark, against the app from before this round. How long a new land takes, and whether the next land of "Endless flight" is there after two flights, without a late frame meanwhile. If it is not, a third flight goes over the same land. The places that matter for the benchmark are "Grains" and "Fallen rocks", the heaviest on a software driver, and "Slip face"; once with GSR 2 as what it compares. Battery and warmth over a day are not known either.
 
 ## Checked
 
@@ -44,6 +46,8 @@ All of this comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chr
 | The same land as before (nine places, `native`) | Against a build from before the common controls, in the same moment: not one pixel is different |
 | A new land | Lands from several numbers have been looked at from above and at their places. In Chromium one was made from start to end, in eight minutes on SwiftShader. On a graphics card it should take seconds, but nobody has measured that |
 | Ways of the flights (`cargo test`) | Four of each kind on the first lands: nobody comes closer to the ground than a third of the height meant for that spot, or nearer than 20 cm to a rock. No way turns by more than 14 degrees a second. Where rocks are the point, some are in view for at least 60 % of the time |
+| Shots from an airplane (`cargo test`) | In the endless flight and at the places: the height stays the same within 5 cm, the way is straight, the ground is at least 9 m below in the flights and as far as meant at the places, and higher means faster: 4 to 50 m/s. A cut comes only in the dark. By eye every shot at the places and eight far flights in still pictures, and on the web page in Chromium "Moving", a finger that takes over, and the tour |
+| Jumps while one flies | 60 pictures in a row, a thirtieth of a second apart, on four wide flights: none differs from its neighbors by more than the motion does, so no square of ground pops |
 | The endless flight (`check flights`) | Eight flights over four lands: over a crest, down to the grains; round a rock, high over crescents; along a crest, up from the grains; far, low over ripples. The sun is ahead in three of them, across in three and behind in two. The next land is made beside 1,500 to 1,700 pictures, a minute at 30 a second, so it is there before two flights are over; how much wind a phone's graphics card gets done in that time is not known. What the processor works out beside one of these pictures is mostly next to nothing, over 8 ms for 3 of 100, and at most 24 ms, on one core of a server that did much else. While a land is made the scene takes about 600 MB more memory than "The great dune", most of it for the graphics card |
 | The endless flight over a new land (`check flights 5`) | Two flights over land 5, which is made from nothing, and the next one ready beside 2,000 pictures. (The check said at first that all was dark: it had looked before the new land had faded in) |
 | The flights, by eye (`native`, `flight=` and `flights=`) | Each kind with the sun ahead, across and behind, and the first two flights at noon, at dusk and by moonlight. Not looked at on a real screen in motion |
@@ -57,7 +61,19 @@ All of this comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chr
 | The ground while one moves over it | No visible jump when a square is exchanged for a finer one, on three paths compared step by step |
 | New shadows when the sun moves, in Chromium, two rounds ago | 7 to 17 ms of processor time a frame while the day passes, 15 to 30 while the hour is dragged |
 
-On llvmpipe, 540 × 1200, all places are as quick as before the last round, and a frame of "Endless flight" takes as long as one of "The great dune", without the land it makes. "The great dune" takes 0.35 s a frame, "Grains" 0.9 s and "Fallen rocks" 1.1 s (1.5 before the last round), nearly all of it for the land. At 1080 × 2340 with GSR 2 "Fallen rocks" takes 0.47 s, and took 0.65. GSR 2 brings "Slip face" from 0.89 to 0.35 s, with the land drawn at two thirds of the width and height.
+How long a frame takes on a software driver (llvmpipe), the least of several, old and new in turns:
+
+| | 540 × 1200, before | now | With GSR 2 at 720 × 1600, before | now |
+|---|---|---|---|---|
+| The great dune | 347 ms | 238 ms | | |
+| Sun over the erg | | | 204 ms | 135 ms |
+| Crescent ridges | 397 ms | 298 ms | | |
+| Along the crest | | | 235 ms | 173 ms |
+| Ripple field | 497 ms | 288 ms | | |
+| Grains | 913 ms | 739 ms | 392 ms | 298 ms |
+| Fallen rocks | 852 ms | 668 ms | 322 ms | 283 ms |
+
+A phone may gain more or less than that: nobody has measured it there yet.
 
 ## Known flaws
 
@@ -80,6 +96,9 @@ On llvmpipe, 540 × 1200, all places are as quick as before the last round, and 
 
 ## Learned
 
+- **An airplane does not know the ground.** A camera that stays 30 m above every dune goes up and down like a boat, and nothing comes nearer or falls away. At one height the same dunes have a size. The speed has to go with the height, too, but not in proportion: at 1.5 · h^0.6 m/s both a drone and an airplane look right.
+- **A finer square ends somewhere, and whoever flies sees where.** Slopes, and how much sky a spot sees, were worked out as if each square went round like the whole land does, so its edges saw the opposite edge as a wall. From the ground that was a dark line somewhere; from above it was a frame.
+- **Ask how often a number changes before asking how to find it faster.** Most of what the ground needed for each pixel is nearly the same for its neighbors. Moving that to the corners of the cells, or into one table for the whole picture, brought more than any trick in the shader.
 - **Placed by chance, rocks look like props.** One map of how high the bedrock lies settles three things at once: where rocks stand, that they stand in company and in line, and how deep the sand is beside them.
 - **An endless way is not an endless flight.** The land went on without a seam and without an end, and after two minutes one had seen it all. What keeps one watching is a change of height, of light and of what is near. A moment of dark between two flights costs nothing, and it made 800 lines that exchanged land in secret unnecessary.
 - **A rule that picks views has to know what is in view.** The one that looks for good light counted sunny slopes behind a crest as well, and so it picked a flight that began before a wall of shade.

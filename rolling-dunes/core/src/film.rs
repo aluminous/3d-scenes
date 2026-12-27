@@ -60,7 +60,7 @@ static WAYS: [Way; PLACES.len()] = [
     ]),
     Way::Lines(&[
         // toward the sun, over the crest and the valley behind it
-        Line { by: [440., -20.], goes: 0., look: Look::Aside(0.), pitch: -9., over: 24., long: 40. },
+        Line { by: [510., -20.], goes: 0., look: Look::Aside(0.), pitch: -9., over: 24., long: 40. },
         Line { by: [60., 0.], goes: 90., look: Look::Aside(0.), pitch: -11., over: 36., long: 36. },
         // down on the crests and their shadows
         Line { by: [520., 60.], goes: 30., look: Look::Aside(12.), pitch: -30., over: 170., long: 34. },
@@ -188,12 +188,7 @@ fn round(points: &[Point], toward: f32, leg: f32, p: &Place, time: f32, size: [f
     // whatever moves us, what we look at stays in the middle
     let round = right.atan2(toward - ahead).to_degrees();
     let down = ((up - p.up) / toward).atan().to_degrees();
-    Stand {
-        at: turned([ahead, right], p.to),
-        up,
-        to: p.to + round - turn,
-        pitch: fit(p.pitch - down + pitch, size),
-    }
+    Stand { at: turned([ahead, right], p.to), up, to: p.to + round - turn, pitch: fit(p.pitch - down + pitch, size) }
 }
 
 /// How the camera moves by itself.

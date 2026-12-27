@@ -277,7 +277,10 @@ fn fly(scene: &mut Scene, shot: &Shot, mut now: Now, canvas: &wgpu::Texture, pat
             wait(&scene.gpu.device);
         }
         let q = track.at(until);
-        println!("{until:5.1} s: {:7.3} m up at {:.1?} {:.1}, to {:6.1}, pitch {:5.1}, view {:2.0}", q.up, q.at, q.height, q.to, q.pitch, q.view);
+        println!(
+            "{until:5.1} s: {:7.3} m up at {:.1?} {:.1}, to {:6.1}, pitch {:5.1}, view {:2.0}",
+            q.up, q.at, q.height, q.to, q.pitch, q.view
+        );
         save(&format!("{path}-{k:02}.png"), &scene.gpu, canvas);
     }
     if shot.0.contains_key("flights") {

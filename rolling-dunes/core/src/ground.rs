@@ -112,7 +112,7 @@ impl Blocks {
 
     /// How far off the middle of a cell lies from its ends, at most in each block, for cells `1 << k` times as wide.
     async fn bent(level: &Level, round: bool, k: usize, work: &mut Work) -> Vec<f32> {
-        let (block, m) = (BENT << k, N / BENT >> k);
+        let (block, m) = (BENT << k, (N / BENT) >> k);
         // points as far apart as a cell is from its middle. Between two of the level the land follows a curve: an eighth of what
         // the next points are off by
         let (step, by) = if k == 0 { (1, 0.125) } else { (1 << (k - 1), 0.5) };
@@ -126,7 +126,8 @@ impl Blocks {
                 for x in (i * block..(i + 1) * block).step_by(step).filter(|x| inside(*x)) {
                     let (left, right) = ((x + N - step) & (N - 1), (x + step) & (N - 1));
                     let off = |a: f32, b: f32| (a + b - 2. * on[x]).abs();
-                    let most = off(on[left], on[right]).max(off(above[x], below[x])).max(off(above[right], below[left]));
+                    let most =
+                        off(on[left], on[right]).max(off(above[x], below[x])).max(off(above[right], below[left]));
                     *to = to.max(most * by);
                 }
             }
@@ -139,7 +140,7 @@ impl Blocks {
     fn bend(&self, at: [f32; 2], wide: f32, cell: f32) -> f32 {
         let much = wide / cell;
         let k = (much.max(1.).log2().round() as usize).min(WIDER - 1);
-        let m = N / BENT >> k;
+        let m = (N / BENT) >> k;
         let block = cell * (BENT << k) as f32;
         let [x, y] = at.map(|v| (v / block).floor() as isize);
         let [x1, y1] = at.map(|v| ((v + wide * SIDE as f32) / block).floor() as isize);

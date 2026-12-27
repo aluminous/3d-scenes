@@ -10,7 +10,7 @@ Why it is built this way, and what the physics rest on: `PLAN.md`. What has been
 
 Hands do the same as in every other scene, on the web page and on the scene's own page in the wallpaper app: `../controls/README.md` lists fingers, mouse, keys and game controllers. In the dunes this means:
 
-- **Move:** walk over the sand, or fly: the higher you are, the faster. Push in the lower left, or W A S D.
+- **Move:** walk over the sand, or fly: the higher you are, the faster. Near the ground you go up and down with it; from some 25 m up you stay at one height, and the dunes rise and fall below. Push in the lower left, or W A S D.
 - **Up and down:** the two buttons at the right, or E and Q. You can come down to a finger's breadth above the sand.
 - **Two fingers, or the right mouse button,** hold the ground and pull it along. Spread them, or turn the wheel, to come closer to what is there.
 - **Two taps** on the sand take you most of the way there, two on the sky bring you back to where you stood at first. So does the button of the place you are at, on the web page.
@@ -18,7 +18,7 @@ Hands do the same as in every other scene, on the web page and on the scene's ow
 
 On the web page keys 1 to 9 and 0, or the buttons, go to a place, T starts the tour, F fills the screen, and H hides the controls until the next tap.
 
-"Camera" lets the view move by itself: slowly through one place, or on the web page also from one place to the next. Whoever moves the view stops that.
+"Camera" lets the view move by itself: through one place, or on the web page also from one place to the next. Wide places are seen from an airplane, in several shots with a moment of dark between them: each goes straight on at one height, slowly near the ground and faster high up. Close to the sand it is one slow round trip that follows the ground. Whoever moves the view stops that, and goes on from there.
 
 "Endless flight" goes on by itself. There you can only look around, and some seconds later you look ahead again; W and S, or the left thumb, set the pace. It is a row of flights of about a minute each, with a moment of dark between them. No two in a row show the same kind of thing, such as grains or rocks, unless there is no other way, and the sun stands ahead, to one side or behind, in turn. Whoever does not want to wait taps twice, or presses "Endless flight" once more. After two flights the next one goes over other ground, if that is ready by then: it is made while one flies.
 
@@ -43,7 +43,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - `cargo run --release -p grow -- erg OUT` grows the sand sea again; also `pan`, `ripples` and `light`. The sand sea takes about twelve minutes on four processor cores. Steps that are done are kept in `OUT` and not done again, so empty it after a change to the simulation. It also draws the land from above there.
 - `cargo run --release -p native --bin blow -- again erg OLD.f32 OUT 200 …` lays the bedrock under a land that was grown like that, lets the wind of today go over it once more, and makes the finer squares. `blow erg 5 OUT` makes land 5 as the scene does it. `blow sights` has to be run after the first land or a place on it has changed: it writes down what the scene looks for on other lands. The head of `native/src/bin/blow.rs` tells the rest.
 - `cargo run --release -p native --bin check` makes the calls of the wallpaper app with odd sizes, hours and settings, and goes through a day at every place to see that no picture is black. It also checks that hands move the view and find back, that a slow device gets fewer pixels, that the first picture with GSR 2 is right, that sliding sand neither piles up without end nor vanishes, and that as much sand runs over the ground as is drawn. `check odd`, `check hands`, `check sharp`, `check days` and `check slides` do a part each.
-- `cargo test -p rolling-dunes` checks the shaders, the light, the marks in the sand, that no sand lies steeper than it can, that it piles up in the corners of rocks, that the ground has no gaps and hides nothing that can be seen, the camera, jumps of the clock, and the wallpaper's list of places.
+- `cargo test -p rolling-dunes` checks the shaders, the light, the marks in the sand, that no sand lies steeper than it can, that it piles up in the corners of rocks, that the ground has no gaps and hides nothing that can be seen, the camera, that wide shots are flown straight on at one height, jumps of the clock, and the wallpaper's list of places.
 
 ## What is where
 
@@ -55,17 +55,17 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 
 - `places.rs` the ten places. `scene.rs` one frame from start to end.
 - `land.rs` heights, slopes, and the sweeps that find shadows and still air. `shadows.rs` when to sweep again. `marks.rs` furrows.
-- `ground.rs` chooses for every frame which squares of ground are drawn, and how fine each is. `crests.rs` where sand blows off.
+- `ground.rs` chooses for every frame which squares of ground are drawn, and how fine each is: coarser far away, and where the land is even. `crests.rs` where sand blows off.
 - `streamers.rs` sand that runs over the ground. `plume.rs` the air behind a crest, and what it carries off there. `slides.rs` sand that slides down a slip face.
 - `bedrock.rs` where rock comes up through the sand. `make.rs` new lands, from the giants to the finer squares, with the wind of `wind.rs`, which the graphics card works out. `terrain.rs` which land there is, and what is still to be made of it. `spots.rs` finds the places on it. `map.rs` shows it from above while it grows.
 - `flights.rs` the endless flight: which flight comes next, and land for it that is made meanwhile. `sites.rs` finds where a flight is worth it, and `track.rs` a way for it. `charts.rs` all that has to be known about a square before it can be drawn. `work.rs` cuts long work into pieces, so that no picture waits for it.
-- `film.rs` how the camera moves by itself.
+- `film.rs` how the camera moves by itself at a place: the shots from an airplane, and the round trips.
 - `rocks.rs` breaks a rock into its blocks, for an eye that is near or far. `drifts.rs` piles sand up beside it. `outcrops.rs` picks the triangles that can be seen, and draws them and what they keep of the sun and the sky.
 - `camera.rs` what hands do to the view: it takes the `Moves` of `../controls`. `resolution.rs` how many pixels are drawn. `lens.rs` what the eye sees from where it stands.
-- `sky.rs`, `air.rs` and `moon.rs` sun, moon, sky and dust, in twelve wavelengths. `tile.rs` pours the small heap of grains.
+- `sky.rs`, `air.rs` and `moon.rs` sun, moon, sky and dust, in twelve wavelengths. `haze.rs` the air between the eye and the land, worked out once for each picture. `hops.rs` where the grains are that fly close by. `tile.rs` pours the small heap of grains.
 - `upscale.rs` GSR 2: a large picture out of several small ones.
 - `wallpaper.rs` the scene as a live wallpaper: the calls of `../wallpaper-app/INTERFACE.md`.
-- `shaders/`: `grain.wgsl` (the faces of a grain, and what it is made of) and `common.wgsl` are put before most others. `air.wgsl` the sky, `ground.wgsl` the sand at every distance, `tile.wgsl` the heap, `rock.wgsl` rock and how it chips, `beside.wgsl` its shadow, and the sand piled up beside it, `streamers.wgsl` sand that runs over the ground, `running.wgsl` how the piece it does that on is laid over all of the land, `plume.wgsl` and `slice.wgsl` the air behind a crest, `smoke.wgsl` what it carries as one sees it, `slides.wgsl` sliding sand, `wind.wgsl` the wind that grows dunes, `map.wgsl` a land from above, `hops.wgsl` grains that fly, `upscale.wgsl` GSR 2, `blur.wgsl` what is out of focus, `glare.wgsl`, `final.wgsl` exposure and the photo look.
+- `shaders/`: `grain.wgsl` (the faces of a grain, and what it is made of) and `common.wgsl` are put before most others. `air.wgsl` the sky, `ground.wgsl` the sand at every distance, `tile.wgsl` the heap, `rock.wgsl` rock and how it chips, `beside.wgsl` its shadow, and the sand piled up beside it, `streamers.wgsl` sand that runs over the ground, `running.wgsl` how the piece it does that on is laid over all of the land, `plume.wgsl` and `slice.wgsl` the air behind a crest, `smoke.wgsl` what it carries as one sees it, `slides.wgsl` sliding sand, `wind.wgsl` the wind that grows dunes, `map.wgsl` a land from above, `haze.wgsl` the air before the land, `hop.wgsl`, `hops.wgsl` and `hopping.wgsl` grains that fly: where they are, and how they look, `upscale.wgsl` GSR 2, `blur.wgsl` what is out of focus, `glare.wgsl`, `final.wgsl` exposure and the photo look.
 
 `web/` is the page round it, `native/` pictures and timing, `wallpaper/` what the app needs to know about the scene, `study/` the first experiments, in Python.
 
