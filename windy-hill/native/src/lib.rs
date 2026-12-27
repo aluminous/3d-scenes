@@ -1,68 +1,23 @@
-//! A graphics device without a window, and pictures from it.
+//! A graphics device without a window, and pictures from it: `shared/headless` with the names of this scene.
 use wgpu::*;
 use windy_hill::{Gpu, Timer};
 
-pub const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+pub use headless::{wait, FORMAT};
 
 /// Opens a graphics device. Returns its name, too.
-pub async fn open() -> (Gpu, String) {
-    let mut d = InstanceDescriptor::new_without_display_handle();
-    d.backends = Backends::PRIMARY;
-    let instance = Instance::new(d);
-    let adapter = instance.request_adapter(&Default::default()).await.expect("no graphics adapter");
-    let required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-    let required_features = adapter.features() & Features::TIMESTAMP_QUERY;
-    let wanted = DeviceDescriptor { required_limits, required_features, ..Default::default() };
-    let (device, queue) = adapter.request_device(&wanted).await.expect("no graphics device");
-    device.set_device_lost_callback(|why, message| eprintln!("the graphics device is gone ({why:?}): {message}"));
-    let timer = (!required_features.is_empty()).then(|| Timer::new(&device));
-    (Gpu { device, queue, timer }, adapter.get_info().name)
-}
-
-pub fn wait(device: &Device) {
-    device.poll(PollType::Wait { submission_index: None, timeout: None }).expect("the graphics device is gone");
+pub fn open() -> (Gpu, String) {
+    let limits = |most: Limits, _| Limits::downlevel_defaults().using_resolution(most);
+    let card = headless::open(Features::empty(), Features::TIMESTAMP_QUERY, limits);
+    let timer = (!card.features.is_empty()).then(|| Timer::new(&card.device));
+    (Gpu { device: card.device, queue: card.queue, timer }, card.name)
 }
 
 /// Something to draw on.
-pub fn canvas(device: &Device, [width, height]: [u32; 2]) -> Texture {
-    device.create_texture(&TextureDescriptor {
-        label: None,
-        size: Extent3d { width, height, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: TextureDimension::D2,
-        format: FORMAT,
-        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    })
+pub fn canvas(device: &Device, size: [u32; 2]) -> Texture {
+    headless::canvas(device, size, FORMAT)
 }
 
 /// Writes a picture to a PNG file.
 pub fn save(path: &str, Gpu { device, queue, .. }: &Gpu, texture: &Texture) {
-    let (w, h) = (texture.width(), texture.height());
-    let row = (w * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
-    let buffer = device.create_buffer(&BufferDescriptor {
-        label: None,
-        size: u64::from(row * h),
-        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let layout = TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        TexelCopyBufferInfo { buffer: &buffer, layout },
-        texture.size(),
-    );
-    queue.submit([encoder.finish()]);
-    buffer.map_async(MapMode::Read, .., |r| r.expect("the picture cannot be read"));
-    wait(device);
-    let bytes = buffer.get_mapped_range(..).expect("the picture cannot be read");
-    let pixels: Vec<u8> = bytes.chunks_exact(row as usize).flat_map(|r| &r[..w as usize * 4]).copied().collect();
-    let file = std::fs::File::create(path).expect("the picture cannot be written");
-    let mut png = png::Encoder::new(std::io::BufWriter::new(file), w, h);
-    png.set_color(png::ColorType::Rgba);
-    png.set_depth(png::BitDepth::Eight);
-    png.write_header().and_then(|mut w| w.write_image_data(&pixels)).expect("the picture cannot be written");
+    headless::save_canvas(path, device, queue, texture);
 }

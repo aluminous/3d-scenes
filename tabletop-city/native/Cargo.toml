@@ -8,7 +8,7 @@ description = "Draws Tabletop city without a window: pictures to compare, and ti
 [dependencies]
 tabletop-city = { path = "../core" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "vulkan", "metal"] }
-pollster = "0.4"
+headless = { path = "../../shared/headless" }
 png = "0.18"
 
 [[bin]]

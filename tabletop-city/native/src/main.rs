@@ -27,7 +27,6 @@ use tabletop_city::gpu::Gpu;
 use tabletop_city::light::Hour;
 use tabletop_city::rays::Traced;
 use tabletop_city::scene::*;
-use wgpu::MapMode;
 
 /// What was asked for one picture.
 struct Shot<'a>(HashMap<&'a str, &'a str>);
@@ -93,7 +92,7 @@ fn main() {
     let first = &shots.first().expect("which pictures?").1;
 
     let traced = first.traced();
-    let (gpu, card) = pollster::block_on(open(traced.any()));
+    let (gpu, card) = open(traced.any());
     let small = first.number("small", 0.0) > 0.5;
     let quality = if small { Quality::SMALL } else { Quality::LARGE };
     let quality = Quality {
@@ -202,20 +201,5 @@ fn work() -> f64 {
 
 /// How long each pass of the last frame took, in milliseconds. Passes of the same name count as one.
 fn passes(gpu: &Gpu) -> Vec<(&'static str, f64)> {
-    let Some(timer) = &gpu.timer else { return vec![] };
-    timer.read.map_async(MapMode::Read, .., |r| r.expect("the times cannot be read"));
-    wait(&gpu.device);
-    let bytes = timer.read.get_mapped_range(..).expect("the times cannot be read");
-    let ticks: Vec<u64> = bytes.chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).collect();
-    let mut out: Vec<(&str, f64)> = Vec::new();
-    for (pass, t) in timer.passes.lock().unwrap().drain(..).zip(ticks.chunks_exact(2)) {
-        let ms = t[1].saturating_sub(t[0]) as f64 * f64::from(gpu.queue.get_timestamp_period()) / 1e6;
-        match out.iter_mut().find(|(p, _)| *p == pass) {
-            Some((_, all)) => *all += ms,
-            None => out.push((pass, ms)),
-        }
-    }
-    drop(bytes);
-    timer.read.unmap();
-    out
+    gpu.timer.as_ref().map_or(vec![], |timer| timer.times(&gpu.device, &gpu.queue))
 }

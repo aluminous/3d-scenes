@@ -7,5 +7,5 @@ description = "Renders frames of the scene to PNG without a window."
 [dependencies]
 cove = { path = "../cove" }
 wgpu = { workspace = true, features = ["vulkan", "metal", "dx12", "wgsl", "std"] }
+headless = { path = "../../../shared/headless" }
 pollster = "0.4"
-png = "0.17"

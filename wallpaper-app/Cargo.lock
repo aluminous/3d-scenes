@@ -100,6 +100,7 @@ dependencies = [
  "bytemuck",
  "controls",
  "glam",
+ "timer",
  "wgpu",
 ]
 
@@ -1277,6 +1278,7 @@ dependencies = [
  "controls",
  "indexmap",
  "tabletop-gen",
+ "timer",
  "wgpu",
 ]
 
@@ -1344,6 +1346,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "timer"
+version = "0.1.0"
+dependencies = [
+ "wgpu",
 ]
 
 [[package]]
@@ -1861,6 +1870,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "controls",
+ "timer",
  "wgpu",
 ]
 

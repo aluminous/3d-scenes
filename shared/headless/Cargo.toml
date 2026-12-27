@@ -1,0 +1,11 @@
+[package]
+name = "headless"
+version = "0.1.0"
+edition = "2021"
+description = "A graphics device without a window, and pictures from it: for the scenes' tools that draw pictures and measure time."
+publish = false
+
+[dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "vulkan", "metal"] }
+pollster = "0.4"
+png = "0.18"

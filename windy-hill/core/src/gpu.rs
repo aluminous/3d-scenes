@@ -1,6 +1,6 @@
 //! Small helpers over wgpu: buffers, textures, bindings, pipelines.
 
-use std::sync::Mutex;
+pub use timer::Timer;
 use wgpu::*;
 
 /// Every picture on the way to the page holds colours as they will be shown.
@@ -307,49 +307,10 @@ impl Gpu {
     }
 }
 
-/// Measures how long each pass takes on the graphics card. The device needs `Features::TIMESTAMP_QUERY`.
-pub struct Timer {
-    set: QuerySet,
-    ticks: Buffer,
-    /// For the processor to read.
-    pub read: Buffer,
-    pub passes: Mutex<Vec<&'static str>>,
-}
-
-impl Timer {
-    const MOST: u32 = 64;
-
-    pub fn new(device: &Device) -> Self {
-        let size = u64::from(Self::MOST) * 16;
-        let buffer = |usage| {
-            device.create_buffer(&BufferDescriptor { label: Some("ticks"), size, usage, mapped_at_creation: false })
-        };
-        Self {
-            set: device.create_query_set(&QuerySetDescriptor {
-                label: None,
-                ty: QueryType::Timestamp,
-                count: Self::MOST * 2,
-            }),
-            ticks: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
-            read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ),
-            passes: Mutex::default(),
-        }
-    }
-
-    /// Puts all times where the processor can read them: a beginning and an end for each pass.
-    fn collect(&self, encoder: &mut CommandEncoder) {
-        encoder.resolve_query_set(&self.set, 0..Self::MOST * 2, &self.ticks, 0);
-        encoder.copy_buffer_to_buffer(&self.ticks, 0, &self.read, 0, self.ticks.size());
-    }
-}
-
 impl Gpu {
     /// The set to write the times of a pass to, and the number of its beginning.
     fn time(&self, pass: &'static str) -> Option<(&QuerySet, u32)> {
-        let timer = self.timer.as_ref()?;
-        let mut passes = timer.passes.lock().ok()?;
-        passes.push(pass);
-        (passes.len() <= Timer::MOST as usize).then(|| (&timer.set, passes.len() as u32 * 2 - 2))
+        self.timer.as_ref()?.next(pass)
     }
 
     /// Begins a pass that draws.

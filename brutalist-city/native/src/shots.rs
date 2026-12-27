@@ -27,7 +27,7 @@ fn traced(args: &[String]) -> Traced {
 fn renderer(args: &[String]) -> Renderer {
     let (traced, gsr2) = (traced(args), args.iter().any(|a| a == "gsr2"));
     let clock = Instant::now();
-    let (gpu, name) = pollster::block_on(device::open(traced != Traced::NONE));
+    let (gpu, name) = device::open(traced != Traced::NONE);
     let mut r = Renderer::new(gpu, TextureFormat::Rgba8Unorm, Quality { traced, gsr2, ..Quality::HIGH }, [64, 64]);
     r.add_folk(&body::crowd());
     device::wait(&r.gpu.device);

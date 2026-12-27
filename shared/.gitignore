@@ -1,0 +1,3 @@
+# made by cargo, when a crate here is built by itself
+target/
+Cargo.lock

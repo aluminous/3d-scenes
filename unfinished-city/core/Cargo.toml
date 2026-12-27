@@ -12,8 +12,7 @@ wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 
 # for the examples and the tests
 [dev-dependencies]
-png = "0.18"
-pollster = "0.4"
+headless = { path = "../../shared/headless" }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

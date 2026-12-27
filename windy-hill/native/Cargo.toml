@@ -7,8 +7,7 @@ description = "Draws Windy hill without a window: pictures to compare, and timin
 [dependencies]
 windy-hill = { path = "../core" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "vulkan", "metal"] }
-pollster = "0.4"
-png = "0.18"
+headless = { path = "../../shared/headless" }
 
 [[bin]]
 name = "native"

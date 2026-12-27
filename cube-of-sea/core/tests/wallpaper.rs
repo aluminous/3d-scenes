@@ -31,10 +31,8 @@ struct Phone {
 impl Phone {
     fn new(quality: u32, first: &Input) -> Phone {
         shuffle(std::env::var("SEED").map_or(1, |seed| seed.parse().unwrap()));
-        let instance = Instance::new(InstanceDescriptor { backends: Backends::VULKAN, ..InstanceDescriptor::new_without_display_handle() });
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("a graphics driver");
-        let about = DeviceDescriptor { required_limits: Limits::downlevel_defaults(), ..Default::default() };
-        let (device, queue) = pollster::block_on(adapter.request_device(&about)).expect("a device");
+        let card = headless::open(Features::empty(), Features::empty(), |_, _| Limits::downlevel_defaults());
+        let (device, queue) = (card.device, card.queue);
         device.on_uncaptured_error(Arc::new(|e| panic!("{e}")));
         let wallpaper = pollster::block_on(Wallpaper::new(device.clone(), queue, FORMAT, quality, first));
         let mut phone = Phone { device, wallpaper, size: [0; 2] };

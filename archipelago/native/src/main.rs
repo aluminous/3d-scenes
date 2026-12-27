@@ -12,12 +12,7 @@ fn env(name: &str, other: f64) -> f64 { std::env::var(name).map_or(other, |v| v.
 async fn run() {
     let a: Vec<String> = std::env::args().collect();
     let n = |i: usize| a[i].parse::<f64>().unwrap();
-    let mut d = InstanceDescriptor::new_without_display_handle();
-    d.backends = Backends::PRIMARY;
-    let instance = Instance::new(d);
-    let adapter = instance.request_adapter(&RequestAdapterOptions::default()).await.expect("no graphics adapter");
-    let info = adapter.get_info();
-    let (device, queue) = adapter.request_device(&DeviceDescriptor { required_limits: Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()), ..Default::default() }).await.unwrap();
+    let headless::Card { device, queue, name, backend, .. } = headless::open(Features::empty(), Features::empty(), |most, _| Limits::downlevel_webgl2_defaults().using_resolution(most));
     let t = Instant::now();
     let s = State { hour: n(4), ..Default::default() };
     let mut scene = Scene::new(Gpu::new(device, queue), s, n(3) as usize, TextureFormat::Rgba8Unorm, n(7) as u32).await;
@@ -25,8 +20,7 @@ async fn run() {
     scene.thrift = env("THRIFT", 0.0) > 0.0;
     let turn = env("TURN", 0.0);
     let [w, h] = scene.resize(n(1), n(2), env("DPR", 1.0));
-    let target = scene.gpu.device.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
-        format: TextureFormat::Rgba8Unorm, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None });
+    let target = headless::canvas(&scene.gpu.device, [w, h], TextureFormat::Rgba8Unorm);
     let view = target.create_view(&Default::default());
     let load = t.elapsed().as_secs_f64();
     for (i, run) in a[8].split(',').enumerate() {
@@ -36,11 +30,8 @@ async fn run() {
         for _ in 0..c.parse().unwrap() { scene.s.yaw += turn * dt; scene.render(&view, dt); scene.gpu.wait().await; }
     }
     let px = scene.gpu.read(&target).await;
-    let mut p = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&a[9]).unwrap()), w, h);
-    p.set_color(png::ColorType::Rgba);
-    p.set_depth(png::BitDepth::Eight);
-    p.write_header().unwrap().write_image_data(&px).unwrap();
-    let mut out = format!("{} [{:?}] {w}x{h} load {load:.2} s", info.name, info.backend);
+    headless::save(&a[9], [w, h], &px);
+    let mut out = format!("{name} [{backend:?}] {w}x{h} load {load:.2} s");
     if let Some(k) = a.get(10) {
         let (mut ms, mut cpu) = (vec![], vec![]);
         for _ in 0..k.parse().unwrap() {

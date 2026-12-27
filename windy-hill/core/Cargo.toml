@@ -8,3 +8,4 @@ description = "Windy hill: the world, the camera and the renderer. No browser co
 controls = { path = "../../controls" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
 bytemuck = { version = "1", features = ["derive"] }
+timer = { path = "../../shared/timer" }

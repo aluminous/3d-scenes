@@ -19,12 +19,8 @@ fn main() {
     let frames = get("frames", 16.0) as u32;
     let out = args.get("out").cloned().unwrap_or("shot.png".into());
 
-    let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
-    let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions::default())).expect("adapter");
-    let (dev, q) = pollster::block_on(
-        adapter.request_device(&DeviceDescriptor { required_limits: Limits::default(), ..Default::default() }),
-    )
-    .expect("device");
+    let card = headless::open(Features::empty(), Features::empty(), |_, _| Limits::default());
+    let (dev, q) = (card.device, card.queue);
     dev.on_uncaptured_error(std::sync::Arc::new(|e| {
         let s = format!("{e}");
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -115,7 +111,7 @@ fn main() {
         }
         println!("view {v}: {frames} frames {:?}  {:?}", t0.elapsed(), r.stats);
         let path = if list.len() > 1 { out.replace(".png", &format!("{v}.png")) } else { out.clone() };
-        save(&dev, &r.gpu.q, &target.t, w, h, &path);
+        save(&dev, &r.gpu.q, &target.t, &path);
     }
 }
 
@@ -173,40 +169,11 @@ fn specimens(
         f.cut = false;
         f.t += f.dt;
     }
-    save(&r.gpu.dev, &r.gpu.q, &target.t, size.0, size.1, out);
+    save(&r.gpu.dev, &r.gpu.q, &target.t, out);
 }
 
-fn save(dev: &Device, q: &Queue, t: &Texture, w: u32, h: u32, path: &str) {
-    let bpr = (w * 4).next_multiple_of(256);
-    let b = dev.create_buffer(&BufferDescriptor {
-        label: None,
-        size: (bpr * h) as u64,
-        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut e = dev.create_command_encoder(&Default::default());
-    e.copy_texture_to_buffer(
-        TexelCopyTextureInfo { texture: t, mip_level: 0, origin: Origin3d::ZERO, aspect: TextureAspect::All },
-        TexelCopyBufferInfo {
-            buffer: &b,
-            layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: None },
-        },
-        Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-    );
-    q.submit([e.finish()]);
-    b.map_async(MapMode::Read, .., |r| r.unwrap());
-    dev.poll(PollType::wait_indefinitely()).unwrap();
-    let data = b.get_mapped_range(..).unwrap();
-    let mut px = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        let o = (y * bpr) as usize;
-        px.extend_from_slice(&data[o..o + (w * 4) as usize]);
-    }
-    let file = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
-    let mut e = png::Encoder::new(file, w, h);
-    e.set_color(png::ColorType::Rgba);
-    e.set_depth(png::BitDepth::Eight);
-    e.write_header().unwrap().write_image_data(&px).unwrap();
+fn save(dev: &Device, q: &Queue, t: &Texture, path: &str) {
+    headless::save_canvas(path, dev, q, t);
     println!("wrote {path}");
 }
 

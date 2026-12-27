@@ -14,7 +14,7 @@ required-features = ["native"]
 
 [features]
 default = ["native"]
-native = ["dep:pollster", "dep:png", "wgpu/vulkan", "wgpu/metal"]
+native = ["dep:pollster", "dep:headless", "wgpu/vulkan", "wgpu/metal"]
 
 [dependencies]
 controls = { path = "../controls" }
@@ -23,7 +23,7 @@ glam = { version = "0.34", features = ["bytemuck"] }
 bytemuck = { version = "1.25", features = ["derive"] }
 fontdue = "0.9"
 pollster = { version = "1.0", optional = true }
-png = { version = "0.18", optional = true }
+headless = { path = "../shared/headless", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "webgpu", "wgsl"] }

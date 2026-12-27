@@ -29,7 +29,7 @@ pub fn try_out(args: &[String]) {
         moves: Moves::default(),
     };
     for (quality, name) in (0..).zip(["low", "medium", "high"]) {
-        let (gpu, _) = pollster::block_on(device::open(false));
+        let (gpu, _) = device::open(false);
         let clock = Instant::now();
         let mut city =
             Wallpaper::new(gpu.device.clone(), gpu.queue.clone(), TextureFormat::Rgba8Unorm, quality, &input);

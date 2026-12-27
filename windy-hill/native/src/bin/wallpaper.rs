@@ -20,7 +20,7 @@ struct Phone {
 
 impl Phone {
     fn new(quality: u32, first: &Input) -> Self {
-        let (gpu, _) = pollster::block_on(open());
+        let (gpu, _) = open();
         let wallpaper = Wallpaper::new(gpu.device.clone(), gpu.queue.clone(), FORMAT, quality, first);
         let screen = canvas(&gpu.device, [1, 1]);
         Self { gpu, wallpaper, screen }

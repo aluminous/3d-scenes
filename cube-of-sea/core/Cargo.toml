@@ -13,8 +13,8 @@ half = { version = "2", features = ["bytemuck"] }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 
 [dev-dependencies]
+headless = { path = "../../shared/headless" }
 pollster = "1"
-png = "0.18"
 wgpu = { version = "31", default-features = false, features = ["vulkan"] }
 
 [lints.clippy] # matters of taste

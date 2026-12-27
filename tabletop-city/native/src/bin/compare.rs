@@ -6,7 +6,7 @@
 //! With a third folder it writes A, B and eight times the difference side by side.
 
 use std::fs::File;
-use std::io::{BufReader, BufWriter};
+use std::io::BufReader;
 use std::path::Path;
 
 struct Picture {
@@ -25,10 +25,7 @@ fn load(path: &Path) -> Option<Picture> {
     Some(Picture { size: [w, h], data })
 }
 fn save(path: &Path, size: [usize; 2], data: &[u8]) {
-    let file = BufWriter::new(File::create(path).expect("cannot write the difference"));
-    let mut png = png::Encoder::new(file, size[0] as u32, size[1] as u32);
-    png.set_color(png::ColorType::Rgb);
-    png.write_header().and_then(|mut w| w.write_image_data(data)).expect("cannot write the difference");
+    headless::save(path, size.map(|n| n as u32), data);
 }
 
 fn main() {

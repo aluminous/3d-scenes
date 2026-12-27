@@ -10,6 +10,7 @@ controls = { path = "../../controls" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
 bytemuck = { version = "1", features = ["derive"] }
 indexmap = "2"
+timer = { path = "../../shared/timer" }
 
 [dev-dependencies]
 pollster = "0.4"

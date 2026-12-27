@@ -25,7 +25,7 @@ mod shapes;
 mod shrink;
 mod sky;
 mod stage;
-pub mod timer;
+pub use timer;
 mod views;
 pub mod wallpaper;
 

@@ -1,0 +1,9 @@
+[package]
+name = "timer"
+version = "0.1.0"
+edition = "2021"
+description = "How long each pass of a frame takes on the graphics card. No platform code."
+publish = false
+
+[dependencies]
+wgpu = { version = "31", default-features = false, features = ["std"] }

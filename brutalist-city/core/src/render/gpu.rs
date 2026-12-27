@@ -1,7 +1,7 @@
 //! Small helpers over wgpu: buffers, textures, bindings, pipelines, and passes that can be timed.
 
 use std::num::NonZeroU64;
-use std::sync::Mutex;
+pub use timer::Timer;
 use wgpu::*;
 
 /// Light on its way to the screen can be a thousand times as bright as white paper.
@@ -372,43 +372,7 @@ impl Gpu {
 
     /// The set to write the times of a pass to, and the number of its beginning.
     fn time(&self, pass: &'static str) -> Option<(&QuerySet, u32)> {
-        let timer = self.timer.as_ref()?;
-        let mut passes = timer.passes.lock().ok()?;
-        passes.push(pass);
-        (passes.len() <= Timer::MOST as usize).then(|| (&timer.set, passes.len() as u32 * 2 - 2))
-    }
-}
-
-/// Measures how long each pass takes on the graphics card. The device needs `Features::TIMESTAMP_QUERY`.
-pub struct Timer {
-    set: QuerySet,
-    ticks: Buffer,
-    /// For the processor to read: a beginning and an end for each pass.
-    pub read: Buffer,
-    pub passes: Mutex<Vec<&'static str>>,
-}
-
-impl Timer {
-    const MOST: u32 = 64;
-
-    pub fn new(device: &Device) -> Self {
-        let size = u64::from(Self::MOST) * 16;
-        let buffer = |usage| {
-            device.create_buffer(&BufferDescriptor { label: Some("ticks"), size, usage, mapped_at_creation: false })
-        };
-        let set = QuerySetDescriptor { label: Some("ticks"), ty: QueryType::Timestamp, count: Self::MOST * 2 };
-        Self {
-            set: device.create_query_set(&set),
-            ticks: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
-            read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ),
-            passes: Mutex::default(),
-        }
-    }
-
-    /// Puts all times where the processor can read them.
-    fn collect(&self, encoder: &mut CommandEncoder) {
-        encoder.resolve_query_set(&self.set, 0..Self::MOST * 2, &self.ticks, 0);
-        encoder.copy_buffer_to_buffer(&self.ticks, 0, &self.read, 0, self.ticks.size());
+        self.timer.as_ref()?.next(pass)
     }
 }
 

@@ -48,18 +48,10 @@ fn main() {
             _ => shots.push(a),
         }
     }
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::DX12;
-    let instance = wgpu::Instance::new(desc);
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("adapter");
-    println!("adapter: {}", adapter.get_info().name);
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: None,
-        required_features: if time { wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() },
-        required_limits: wgpu::Limits::default(),
-        ..Default::default()
-    }))
-    .expect("device");
+    let must = if time { wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
+    let card = headless::open(must, wgpu::Features::empty(), |_, _| wgpu::Limits::default());
+    println!("adapter: {}", card.name);
+    let (device, queue) = (card.device, card.queue);
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let t = Instant::now();
     let mut e = pollster::block_on(Engine::build(device.clone(), queue.clone(), format, size, quality, async |_, what| {
@@ -73,25 +65,8 @@ fn main() {
     }
     println!("engine ready in {:.2} s: {}", t.elapsed().as_secs_f32(), e.built);
 
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("shot"),
-        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    let tex = headless::canvas(&device, [size.0, size.1], format);
     let view = tex.create_view(&Default::default());
-    let row = (size.0 * 4).div_ceil(256) * 256;
-    let read = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("read"),
-        size: (row * size.1) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
 
     if let Some(dir) = &atlas {
         for (k, t) in e.leaf_textures().into_iter().enumerate() {
@@ -176,34 +151,7 @@ fn main() {
             }
             println!("{:9.2} ms on the graphics card, {:.2} ms to prepare", all / n, encoding / n);
         }
-        let mut enc = device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            tex.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &read,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
-            },
-            tex.size(),
-        );
-        queue.submit([enc.finish()]);
-        read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let mut rgb = Vec::with_capacity((size.0 * size.1 * 3) as usize);
-        {
-            let data = read.slice(..).get_mapped_range().unwrap();
-            for y in 0..size.1 as usize {
-                for x in 0..size.0 as usize {
-                    let i = y * row as usize + x * 4;
-                    rgb.extend_from_slice(&data[i..i + 3]);
-                }
-            }
-        }
-        read.unmap();
-        let file = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
-        let mut enc = png::Encoder::new(file, size.0, size.1);
-        enc.set_color(png::ColorType::Rgb);
-        enc.set_depth(png::BitDepth::Eight);
-        enc.write_header().unwrap().write_image_data(&rgb).unwrap();
+        headless::save(path, [size.0, size.1], &headless::rgb(&headless::bytes(&device, &queue, &tex, 0)));
         let [seen, cast] = drawn;
         println!(
             "{path}: {frames} frames in {:.2} s, {seen:.2} M triangles in view, {cast:.2} M casting shadows",
@@ -216,38 +164,16 @@ fn main() {
 fn dump_layers(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture, path: &str) {
     let (n, layers) = (t.width(), t.depth_or_array_layers());
     let row = n * 4;
-    let buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: (row * n * layers) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut enc = device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        t.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(n) },
-        },
-        t.size(),
-    );
-    queue.submit([enc.finish()]);
-    buf.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let data = buf.slice(..).get_mapped_range().unwrap();
     let cols = 4;
     let rows = layers.div_ceil(cols);
     let mut out = vec![0u8; (n * cols * n * rows * 4) as usize];
     for l in 0..layers {
+        let data = headless::bytes(device, queue, t, l);
         for y in 0..n {
-            let src = ((l * n + y) * row) as usize;
+            let src = (y * row) as usize;
             let dst = (((l / cols * n + y) * cols + l % cols) * n * 4) as usize;
             out[dst..dst + row as usize].copy_from_slice(&data[src..src + row as usize]);
         }
     }
-    let file = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
-    let mut enc = png::Encoder::new(file, n * cols, n * rows);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().unwrap().write_image_data(&out).unwrap();
+    headless::save(path, [n * cols, n * rows], &out);
 }

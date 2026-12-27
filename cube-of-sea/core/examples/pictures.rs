@@ -5,8 +5,7 @@
 //! With SHARE=0.7 it works out the water for fewer pixels, see `Renderer::resize`. SHOAL=1 leaves in the shoal of small fish,
 //! which the original does not have.
 
-use std::fs::{self, File};
-use std::io::BufWriter;
+use std::fs;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -22,29 +21,9 @@ use cube_of_sea::yacht;
 use wgpu::*;
 
 fn device() -> (Device, Queue) {
-    let instance = Instance::new(InstanceDescriptor { backends: Backends::VULKAN, ..InstanceDescriptor::new_without_display_handle() });
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("a graphics driver");
-    eprintln!("{}", adapter.get_info().name);
-    let about = DeviceDescriptor { required_limits: Limits::downlevel_defaults(), ..Default::default() };
-    pollster::block_on(adapter.request_device(&about)).expect("a device")
-}
-
-/// Reads a picture back and writes it to a file.
-fn save(device: &Device, queue: &Queue, picture: &Texture, path: &str) {
-    let (w, h) = (picture.width(), picture.height());
-    let row = (4 * w).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
-    let buffer = device.create_buffer(&BufferDescriptor { label: None, size: (row * h).into(), usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ, mapped_at_creation: false });
-    let mut to = device.create_command_encoder(&Default::default());
-    let layout = TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
-    to.copy_texture_to_buffer(picture.as_image_copy(), TexelCopyBufferInfo { buffer: &buffer, layout }, picture.size());
-    queue.submit([to.finish()]);
-    buffer.slice(..).map_async(MapMode::Read, |r| r.unwrap());
-    device.poll(PollType::wait_indefinitely()).unwrap();
-    let data = buffer.slice(..).get_mapped_range().unwrap();
-    let pixels: Vec<u8> = data.chunks(row as usize).flat_map(|r| &r[..4 * w as usize]).copied().collect();
-    let mut png = png::Encoder::new(BufWriter::new(File::create(path).unwrap()), w, h);
-    png.set_color(png::ColorType::Rgba);
-    png.write_header().unwrap().write_image_data(&pixels).unwrap();
+    let card = headless::open(Features::empty(), Features::empty(), |_, _| Limits::downlevel_defaults());
+    eprintln!("{}", card.name);
+    (card.device, card.queue)
 }
 
 fn play(world: &mut World, renderer: &mut Renderer, place: &Place, frames: usize) {
@@ -124,21 +103,10 @@ fn main() {
             "lift" => 22,
             _ => 60,
         });
-        let size = Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 };
-        let picture = device.create_texture(&TextureDescriptor {
-            label: None,
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: TextureDimension::D2,
-            format: TextureFormat::Rgba8Unorm,
-            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let picture = headless::canvas(&device, [w as u32, h as u32], TextureFormat::Rgba8Unorm);
         let into = picture.create_view(&Default::default());
         renderer.draw(place, world, &camera.now(), None, 0.0, &into);
-        save(&device, &queue, &picture, &format!("{out}/{name}.png"));
+        headless::save_canvas(format!("{out}/{name}.png"), &device, &queue, &picture);
         if frames == 0 {
             println!("{name} {:.1} s", start.elapsed().as_secs_f64());
             continue;

@@ -333,6 +333,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "headless"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "pollster",
+ "wgpu",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -520,7 +529,7 @@ name = "native"
 version = "0.1.0"
 dependencies = [
  "archipelago",
- "png",
+ "headless",
  "pollster",
  "wgpu",
 ]
