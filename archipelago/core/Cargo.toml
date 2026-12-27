@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+controls = { path = "../../controls" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
 bytemuck = { version = "1", features = ["derive"] }
 glow = { version = "0.18", optional = true }

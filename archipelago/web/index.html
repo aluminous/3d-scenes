@@ -13,6 +13,7 @@ html,body{height:100%;margin:0;overflow:hidden;background:#1d4a86;color:var(--in
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 canvas:active{cursor:grabbing}
 #ui{position:fixed;left:16px;right:16px;bottom:16px;margin:auto;max-width:1030px;background:var(--panel);border-radius:18px;padding:10px 16px;transition:opacity .5s}
+#ui[hidden]{display:none}
 #ui.idle{opacity:0;pointer-events:none}
 #ui:focus-within{opacity:1}
 .row{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
@@ -35,7 +36,7 @@ button:hover,select:hover{background:rgba(255,246,226,.12)}
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="Animated view above clouds over an archipelago. Drag to look around, scroll to change altitude."></canvas>
+<canvas id="c" tabindex="0" aria-label="Animated view above clouds over an archipelago. Drag or press the left and right arrows to look around, scroll or press E and Q to change altitude. W and S or the up and down arrows fly faster and slower, A and D turn, Shift hurries. Space pauses, H hides the controls, F is full screen."></canvas>
 <div id="msg" role="status">Raising islands…</div>
 <div id="ui">
   <div class="row time">

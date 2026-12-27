@@ -22,11 +22,12 @@ const Q: [Quality; 4] = [
     Quality { px: 2.1e6, cs: 0.7, steps: 80, brush: 0.95 }, Quality { px: 4.2e6, cs: 0.8, steps: 110, brush: 1.2 },
 ];
 
-/// What the viewer controls.
+/// What the viewer controls. `course` turns the whole flight to the right, in radians. `pace` is how fast it goes, 1 as by itself. `push` is the pace while
+/// time stands still, for as long as a hand pushes on.
 #[derive(Clone, Copy)]
-pub struct State { pub hour: f64, pub cover: f64, pub squalls: usize, pub seed: u32, pub yaw: f64, pub pitch: f64, pub alt: f64, pub t: f64, pub cx: f64, pub cz: f64 }
+pub struct State { pub hour: f64, pub cover: f64, pub squalls: usize, pub seed: u32, pub yaw: f64, pub pitch: f64, pub alt: f64, pub t: f64, pub cx: f64, pub cz: f64, pub course: f64, pub pace: f64, pub push: f64 }
 impl Default for State {
-    fn default() -> Self { State { hour: 15.8, cover: 0.5, squalls: 0, seed: 7, yaw: 0.0, pitch: -0.62, alt: 5.1, t: 40.0, cx: 0.0, cz: 0.0 } }
+    fn default() -> Self { State { hour: 15.8, cover: 0.5, squalls: 0, seed: 7, yaw: 0.0, pitch: -0.62, alt: 5.1, t: 40.0, cx: 0.0, cz: 0.0, course: 0.0, pace: 1.0, push: 0.0 } }
 }
 
 /// One rain cloud: it towers up, rains itself out and fades.
@@ -42,7 +43,7 @@ pub struct Scene {
     pub thrift: bool,
     /// How much of the usual sharpness is drawn, along an edge. Less is less work, and the screen surface keeps its size. Counts from the next `resize` on.
     pub share: f64,
-    /// Time stands still, but one can still look around.
+    /// Time stands still, but one can still look around, and fly by hand.
     pub paused: bool,
     /// No lightning, for those who want little motion.
     pub calm: bool,
@@ -50,7 +51,7 @@ pub struct Scene {
     pub skip: u32,
     pub gpu: Gpu, pub s: State, level: usize, pipes: Pipes, slots: Slots, shadows: [Tex; 2], quarter: Tex, sized: Option<Sized>, groups: HashMap<(usize, usize), Option<BindGroup>>,
     trees: Buffer, lights: Buffer, n_lights: u32, chunks: Vec<land::Chunk>, houses: Vec<[f64; 3]>, land: [Pipe; 6], view: [f64; 3],
-    frame: u32, reset: bool, dice: u64, look: [f64; 3], prev: Option<(Globals, f64, f64)>, sh_front: usize, sh_at: [f32; 2], sh_next: Option<Globals>,
+    frame: u32, reset: bool, dice: u64, look: [f64; 5], prev: Option<(Globals, f64, f64)>, sh_front: usize, sh_at: [f32; 2], sh_next: Option<Globals>,
     cells: [Cell; 5], bolt: f64, met: Meteor, flocks: [[f64; 4]; 6],
 }
 
@@ -124,7 +125,7 @@ impl Scene {
         let mut me = Scene {
             thrift: false, share: 1.0, paused: false, calm: false, skip: 0,
             shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), s, level, pipes, slots, sized: None, groups: HashMap::new(),
-            n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
+            n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt, s.course, s.pace], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
             cells: Default::default(), bolt: 6.0, met: Meteor { a: [0.0, 0.0, 1.0, 0.0], b: [0.0, 0.0, 1.0, 0.0], t: 7.0, ..Default::default() },
             flocks: std::array::from_fn(|i| { let i = i as f64; [(i * 2.63) % 5.0 - 2.5, -1.5 - (i * 1.71) % 4.5, -1.0 - (i * 0.37) % 1.1, i * 1.3 + 0.4] }), gpu,
         };
@@ -338,13 +339,14 @@ impl Scene {
         let z = self.sized.take().expect("call resize before render");
         let t = self.s.t;
         let look_h = |t: f64| 0.35 * (t * 0.011).sin(); // slow, wandering heading
-        let s = &mut self.s;
+        let (s, ease) = (&mut self.s, 1.0 - (-since * 6.0).exp());
         s.t += dt;
-        s.cz -= dt * 0.085 * look_h(s.t).cos();
-        s.cx += dt * 0.085 * look_h(s.t).sin();
-        let (s, ease) = (self.s, 1.0 - (-since * 6.0).exp());
-        for (a, b) in self.look.iter_mut().zip([s.yaw, s.pitch, s.alt]) { *a += (b - *a) * ease; }
-        let (yaw, pit, roll) = (self.look[0] + look_h(s.t), self.look[1] + 0.015 * (t * 0.09).sin(), 0.018 * (t * 0.061).sin());
+        for (a, b) in self.look.iter_mut().zip([s.yaw, s.pitch, s.alt, s.course, if self.paused { s.push } else { s.pace }]) { *a += (b - *a) * ease; }
+        let (heading, way) = (look_h(s.t) + self.look[3], since * 0.085 * self.look[4]);
+        s.cz -= way * heading.cos();
+        s.cx += way * heading.sin();
+        let s = self.s;
+        let (yaw, pit, roll) = (self.look[0] + heading, self.look[1] + 0.015 * (t * 0.09).sin(), 0.018 * (t * 0.061).sin());
         let fw = [yaw.sin() * pit.cos(), pit.sin(), -yaw.cos() * pit.cos()];
         let r0 = [yaw.cos(), 0.0, yaw.sin()];
         let u0 = [r0[1] * fw[2] - r0[2] * fw[1], r0[2] * fw[0] - r0[0] * fw[2], r0[0] * fw[1] - r0[1] * fw[0]];

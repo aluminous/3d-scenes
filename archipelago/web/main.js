@@ -10,7 +10,8 @@ const HOURS={dawn:6.5,morning:8.5,noon:12,afternoon:15.8,sunset:17.5,dusk:18.4,n
 const AUTO=matchMedia('(pointer: coarse)').matches?1:2; // detail to begin with, 0 low to 3 ultra
 
 // What the viewer chose, and where the camera is. day: seconds a day takes, 0 holds the sun. t, cx, cz: time and place, which the engine moves on.
-const S={hour:HOURS[hash()]??15.8,cover:.5,sq:0,day:240,qual:'auto',seed:7,play:!calm,yaw:0,pitch:-.62,alt:5.1,t:40,cx:0,cz:0};
+// course, pace: how far the flight is turned by hand, and how fast it goes, 1 as by itself.
+const S={hour:HOURS[hash()]??15.8,cover:.5,sq:0,day:240,qual:'auto',seed:7,play:!calm,yaw:0,pitch:-.62,alt:5.1,t:40,cx:0,cz:0,course:0,pace:1};
 let cv=$('c'), engine=null, busy=true, level=AUTO, began=0;
 
 /* ---------- the engine ---------- */
@@ -31,7 +32,7 @@ async function start(){
     const fresh=cv.cloneNode(); cv.replaceWith(fresh); cv=fresh; listen();
     try{
       engine=await Engine.create(cv,webgpu,level,1+Math.random()*2e9|0,S.seed,[...view(),S.t,S.cx,S.cz]);
-      engine.pause(!S.play); engine.calm(calm); kind=webgpu; began=performance.now(); busy=false; size(); return;
+      engine.head(S.course,S.pace); engine.pause(!S.play); engine.calm(calm); kind=webgpu; began=performance.now(); busy=false; size(); return;
     }catch(e){ why.push(e?.message||e); }
   }
   console.error(why.join('; ')); throw Error('This scene needs WebGL 2 with float render targets, or WebGPU, which this browser or device does not offer.');
@@ -50,7 +51,7 @@ async function raise(){
   try{ await engine.raise(S.seed); busy=false; msg.style.opacity=0; }catch(e){ console.error(e); busy=false; again(); }
 }
 function draw(dt){
-  engine.pause(!S.play); engine.set(...view()); engine.render(dt); [S.t,S.cx,S.cz]=engine.place();
+  engine.pause(!S.play); engine.set(...view()); S.alt=engine.steer(...keys(dt),dt); engine.render(dt); [S.t,S.cx,S.cz,S.course,S.pace]=engine.place();
 }
 
 /* ---------- controls ---------- */
@@ -72,7 +73,7 @@ $('qual').onchange=e=>{ S.qual=e.target.value; level=S.qual==='auto'?AUTO:+S.qua
 $('play').onclick=toggle;
 $('look').onclick=()=>{ S.pitch=S.pitch>-.1?-.62:.40; look(); };
 $('seed').onclick=raise;
-$('full').onclick=()=>{ (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.())?.catch(()=>{}); };
+const full=$('full').onclick=()=>{ (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.())?.catch(()=>{}); };
 
 const fingers=new Map(); let pinch=0;
 function listen(){
@@ -87,12 +88,25 @@ function listen(){
   cv.addEventListener('wheel',e=>{ e.preventDefault(); rise(Math.exp(e.deltaY*.0006)); },{passive:false});
   cv.addEventListener('webglcontextlost',e=>{ e.preventDefault(); if(own===cv) again(); });
 }
-const KEYS={ArrowLeft:[-.08,0],ArrowRight:[.08,0],ArrowUp:[0,.06],ArrowDown:[0,-.06]};
+// The keys mean the same in every scene, see controls/src/hands.rs. By their place, so that they lie together on every keyboard.
+const HOLD=/^(Key[WASDEQ]|Arrow\w+|Shift\w+|Page\w+)$/, held=new Set(), spin=[0,0];
+const DOES={Space:toggle,KeyF:full,KeyH:()=>{ ui.hidden=!ui.hidden; }};
+// Turns the view by the keys that are down, setting out and stopping softly. Returns what they say about the flight: turn, faster, higher, hurry.
+function keys(dt){
+  const on=(...k)=>k.some(c=>held.has(c))?1:0, soft=1-Math.exp(-dt*12);
+  [on('ArrowRight')-on('ArrowLeft'),(on('PageUp')-on('PageDown'))*.7].forEach((to,i)=>{ spin[i]+=(to-spin[i])*soft; if(Math.abs(spin[i])<1e-3) spin[i]=0; });
+  if(spin[0]||spin[1]){ const k=1.3*Math.min(.9,.0024*Math.min(innerHeight,innerWidth*1.2))*dt; turn(spin[0]*k,spin[1]*k); }
+  return [on('KeyD')-on('KeyA'),on('KeyW','ArrowUp')-on('KeyS','ArrowDown'),on('KeyE')-on('KeyQ'),!!on('ShiftLeft','ShiftRight')];
+}
 addEventListener('keydown',e=>{
-  wake(); if(e.target!==cv&&e.target!==document.body) return;
-  if(KEYS[e.key]) turn(...KEYS[e.key]); else if(e.key===' ') toggle(); else return;
+  wake(); if(e.ctrlKey||e.metaKey||e.altKey) return;
+  // lists and sliders need the arrows for themselves, and buttons the space bar
+  if(e.target.matches?.('select')||e.target.matches?.('input')&&/^(Arrow|Page)/.test(e.code)||e.target.matches?.('button')&&e.code==='Space') return;
+  if(HOLD.test(e.code)) held.add(e.code); else if(DOES[e.code]){ if(!e.repeat) DOES[e.code](); } else return;
   e.preventDefault();
 });
+addEventListener('keyup',e=>held.delete(e.code));
+addEventListener('blur',()=>held.clear());
 for(const x of ['pointermove','pointerdown']) addEventListener(x,wake);
 addEventListener('resize',size);
 addEventListener('hashchange',()=>{ const h=HOURS[hash()]; if(h!==undefined){ S.hour=h; sync(); } });
