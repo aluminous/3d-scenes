@@ -25,11 +25,8 @@ fn four(at: vec4f) -> vec4f {
   return vec4f(c.rgb*(1. - blown.a) + blown.rgb, c.a);
 }
 @fragment fn fs_half(v: Out) -> @location(0) vec4f { return four(v.at); }
-const TAPS = 44;
-fn spiral(i: i32, all_: i32) -> vec2f {
-  let a = f32(i)*2.39996;
-  return sqrt((f32(i) + 0.5)/f32(all_))*vec2f(cos(a), sin(a));
-}
+// Points spread evenly over a disc lie on a spiral, each turned by the golden angle against the one before
+fn turned(d: vec2f) -> vec2f { return vec2f(-0.737369*d.x - 0.675490*d.y, 0.675490*d.x - 0.737369*d.y); }
 // The discs that cover a point, and in alpha how much of this picture to take there
 @fragment fn fs_disc(v: Out) -> @location(0) vec4f {
   let own = textureSampleLevel(from_t, smooth_, v.uv, 0.);
@@ -37,19 +34,25 @@ fn spiral(i: i32, all_: i32) -> vec2f {
   // something nearer may be so blurred that it reaches over here
   let most = 0.022*f.size.y;
   var wide = mine;
+  var to = vec2f(1., 0.);
   for (var i = 0; i < 12; i++) {
-    let o = spiral(i, 12)*most;
+    let o = sqrt((f32(i) + 0.5)/12.)*most*to;
+    to = turned(to);
     let there = textureSampleLevel(from_t, smooth_, v.uv + o/f.size.xy, 0.).a;
     if there > own.a && blurred(there) > length(o) { wide = max(wide, blurred(there)); }
   }
   if wide < 0.6 { return vec4f(own.rgb, 0.); }
   // each tap stands for all that lies between it and the next: a smaller picture, where they are far apart
-  let level = log2(max(wide*0.5*1.7725/sqrt(f32(TAPS))*0.9, 1.));
+  // and no more of them than the disc has pixels
+  let taps = i32(clamp(0.9*wide*wide, 10., 44.));
+  let level = log2(max(wide*0.5*1.7725/sqrt(f32(taps))*0.9, 1.));
   // in a wide disc the point itself is one of many, or a bright one would show in the middle of its own
   var sum = vec4f(own.rgb, 1.)*mix(0.5, 0.01, smoothstep(2., 6., wide));
   var over = 0.;
-  for (var i = 0; i < TAPS; i++) {
-    let o = spiral(i, TAPS)*wide;
+  to = vec2f(1., 0.);
+  for (var i = 0; i < taps; i++) {
+    let o = sqrt((f32(i) + 0.5)/f32(taps))*wide*to;
+    to = turned(to);
     let r = length(o);
     let t = textureSampleLevel(from_t, smooth_, v.uv + o/f.size.xy, level);
     // what is sharp does not run over what lies behind it
@@ -60,7 +63,7 @@ fn spiral(i: i32, all_: i32) -> vec2f {
     sum += vec4f(t.rgb, 1.)*min(w, 4.);
     if nearer && there > mine + 1. { over += smoothstep(r - 1.5, r + 1.5, there)*wide*wide/max(there*there, 1.); }
   }
-  return vec4f(sum.rgb/sum.w, max(smoothstep(0.7, 2.6, mine), sat(over/f32(TAPS)*1.6)));
+  return vec4f(sum.rgb/sum.w, max(smoothstep(0.7, 2.6, mine), sat(over/f32(taps)*1.6)));
 }
 
 // The smoke is drawn in steps that begin a little later in each of 4 x 4 pixels (`smoke.wgsl`): their mean is as good as

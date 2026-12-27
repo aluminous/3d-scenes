@@ -36,10 +36,10 @@ struct Hop {
   let far = length(v.way.xyz);
   let d = v.way.xyz/far;
   let uv = v.at.xy/f.size.xy;
-  let behind = picture(uv);
-  // is there ground before it?
-  let free = select(1., sat((1./max(behind.a, 1e-6) - far)/v.size.z*0.5 + 0.7), behind.a > 0.);
   let off = length(v.q);
+  // is there ground before it?
+  let there = textureSampleLevel(scene_t, smooth_, uv, 0.).a;
+  let free = select(1., sat((1./max(there, 1e-6) - far)/v.size.z*0.5 + 0.7), there > 0.);
   // far away or out of focus: a disc
   let wide = sqrt(radius*radius + soft*soft);
   let edge = min(radius, soft) + 0.75;
@@ -72,6 +72,10 @@ struct Hop {
   let halo = all_*0.010/(off*off + 6. + 2.*soft*soft)*sat(1. - off/(radius + soft + 1.5 + 0.02*f.size.y));
   // over a grain that covers the whole pixel this is its light, and else what it adds to the light from behind
   let own = develop(body + flash + halo, uv, v.at.xy);
-  let more = develop(behind.rgb + flash*cover + halo, uv, v.at.xy) - develop(behind.rgb, uv, v.at.xy);
+  var more = vec3f(0.);
+  if bright(flash*cover + halo)*f.look.x > 0.001*l.sun.w {
+    let behind = picture(uv).rgb;
+    more = develop(behind + flash*cover + halo, uv, v.at.xy) - develop(behind, uv, v.at.xy);
+  }
   return vec4f(own*cover + max(more, vec3f(0.))*(1. - cover), cover);
 }

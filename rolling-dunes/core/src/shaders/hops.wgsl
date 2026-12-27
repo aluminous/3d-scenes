@@ -102,6 +102,9 @@ fn hop(k: u32) -> Grain {
   let fade = (1. - smoothstep(2., 5., up))*select(1., smoothstep(0.4, 0.7, far/f.size.w), f.size.w > 0.);
   o.body.a *= fade;
   flash *= fade;
+  // out of focus, most are so thin that nobody sees them
+  let seen = o.body.a*radius*radius/(radius*radius + soft*soft + 0.3)*(1. + bright(flash)*f.look.x/l.sun.w);
+  if seen < 0.003 { return o; }
   let glow = bright(flash)/max(l.sun.w, 1e-9)*radius*radius;
   let reach = radius + soft + 1.5 + min(sqrt(glow)*0.6, 0.02*f.size.y);
   o.flash = vec4f(flash, reach);
