@@ -54,6 +54,8 @@ body.bare h1,body.bare #bar,body.bare #hint{display:none}
       <label for="hour">Time</label><input id="hour" type="range" min="0" max="24" step="0.05" value="17"><output id="hourt" for="hour"></output>
       <label for="wind">Wind</label><input id="wind" type="range" min="0" max="1" step="0.01" value="0.5"><output id="windt" for="wind"></output>
       <label for="dust">Dust</label><input id="dust" type="range" min="0" max="1" step="0.01" value="0.25"><output id="dustt" for="dust"></output>
+      <span id="caml">Camera</span>
+      <div class="row" role="group" aria-labelledby="caml" id="camera"><button aria-pressed="true">Still</button><button aria-pressed="false">Moving</button><button aria-pressed="false" title="Goes from one place to the next">Tour</button></div>
       <span id="lookl">Look</span>
       <div class="row" role="group" aria-labelledby="lookl"><button id="photo" aria-pressed="true">Photo</button><button id="true" aria-pressed="false">True color</button></div>
       <span id="upl">Upscaling</span>

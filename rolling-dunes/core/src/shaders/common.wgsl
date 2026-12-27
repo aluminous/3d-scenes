@@ -22,6 +22,7 @@ struct Frame {
   slide: vec4f,     // the stretch of slip face where sand slides (`slides.wgsl`): its corner; which way it goes down
   slid: vec4f,      // 1 / how wide and long that is, or 0 if there is none; seconds
   face: vec4f,      // which way the north of the moon is on the sky, right and up; how far the land is shifted for that, where the picture goes from -1 to 1
+  shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes
   // Where a finger went through the sand: where; seconds since; how wide
   marks: array<vec4f, 48>,
 }

@@ -38,6 +38,8 @@ pub struct Now {
     pub stand: Option<(Stand, f32)>,
     /// Where a finger draws a furrow, from 0 to 1 from the upper left.
     pub touch: Option<[f32; 2]>,
+    /// 1, or less while one place fades and the next one comes, down to 0: black.
+    pub light: f32,
 }
 
 /// How much work goes into a picture.
@@ -76,6 +78,7 @@ struct Frame {
     middle: [f32; 4],
     slide: [[f32; 4]; 2],
     face: [f32; 4],
+    shown: [f32; 4],
     marks: [[f32; 4]; marks::MOST],
 }
 
@@ -959,6 +962,7 @@ impl Scene {
             ],
             slide: here.slides.as_ref().map_or([[0.; 4]; 2], |s| s.place(p.at)),
             face: [north[0], north[1], shift[0], shift[1]],
+            shown: [now.light, 0., 0., 0.],
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));

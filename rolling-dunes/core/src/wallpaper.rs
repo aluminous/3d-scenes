@@ -1,6 +1,7 @@
 //! The scene as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
 
 use crate::camera::Camera;
+use crate::film::{Film, Moves};
 use crate::gpu::Gpu;
 use crate::places::PLACES;
 use crate::scene::{Effort, Now, Scene};
@@ -13,7 +14,7 @@ pub struct Input<'a> {
     pub dt: f32,
     /// From 0 to 24.
     pub hour: f32,
-    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, upscaling.
+    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, upscaling, camera.
     pub settings: &'a [f32],
     /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
     pub page: f32,
@@ -62,6 +63,10 @@ pub struct Wallpaper {
     /// Somebody has moved the view with their fingers, which did this last.
     camera: Option<Camera>,
     hand: Hand,
+    /// The camera moves by itself, until somebody takes over.
+    film: Film,
+    /// That choice, as it was last obeyed.
+    moves: Moves,
 }
 
 /// How large a square of ground may be, and how many pixels go to a dp.
@@ -77,6 +82,14 @@ fn effort(quality: u32) -> (f32, f32) {
 const SMALL: f32 = 0.8;
 /// ...and comes out at most so many times larger, or as sharp as the window.
 const LARGE: f32 = 2.;
+
+fn moves(settings: &[f32]) -> Moves {
+    if setting(settings, 5, 0.) > 0.5 {
+        Moves::Here
+    } else {
+        Moves::Not
+    }
+}
 
 fn upscaled(settings: &[f32]) -> bool {
     setting(settings, 4, 0.) > 0.5
@@ -116,6 +129,8 @@ impl Wallpaper {
             dust: share(2, 0.25),
             camera: None,
             hand: Hand::default(),
+            film: Film::default(),
+            moves: Moves::Not,
         }
     }
 
@@ -174,6 +189,26 @@ impl Wallpaper {
         }
     }
 
+    /// Lets the film run, if one does.
+    fn run(&mut self, dt: f32) {
+        if self.film.moves == Moves::Not {
+            return;
+        }
+        if self.hand.back {
+            self.film.start(self.moves);
+        } else if self.camera.as_ref().is_some_and(|c| !c.led()) {
+            // somebody has taken over
+            self.film.start(Moves::Not);
+            return;
+        }
+        let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
+        let (place, p) = (self.scene.place(), &PLACES[self.scene.place()]);
+        self.film.step(place, dt);
+        let mut to = self.film.stand(p, place, size);
+        to.to -= (self.page * 2. - 1.) * p.page[1];
+        self.camera.get_or_insert_with(|| Camera::new(p, land, size)).lead(land, to, dt);
+    }
+
     /// Draws one frame.
     pub fn frame(&mut self, target: &TextureView, input: &Input) {
         let back = input.dt == 0.;
@@ -183,8 +218,18 @@ impl Wallpaper {
             self.place = place;
             self.scene.visit(if place < PLACES.len() { place } else { (self.scene.place() + 1) % PLACES.len() });
             self.camera = None;
+            self.film.start(self.moves);
+        }
+        let moves = moves(input.settings);
+        if std::mem::replace(&mut self.moves, moves) != moves || back {
+            self.film.start(moves);
+            if moves == Moves::Not {
+                // nobody has gone anywhere by themselves
+                self.camera = self.camera.take().filter(|c| !c.led());
+            }
         }
         self.follow(input.hand);
+        self.run(dt);
         let share = |rate: f32| if back { 1. } else { 1. - (-dt * rate).exp() };
         let follow = |is: &mut f32, to: f32, rate: f32| *is += (to - *is) * share(rate);
         follow(&mut self.page, within(input.page, 0., 1.), 10.);
@@ -204,6 +249,7 @@ impl Wallpaper {
             stand: self.camera.as_mut().map(|c| c.step(self.scene.land(), dt)),
             // the furrow of a finger does not look like one yet
             touch: None,
+            light: 1.,
         };
         self.scene.frame(target, &now);
     }

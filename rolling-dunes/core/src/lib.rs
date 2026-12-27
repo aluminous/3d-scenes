@@ -3,6 +3,7 @@ pub mod air;
 pub mod camera;
 mod crests;
 mod drifts;
+pub mod film;
 mod gpu;
 mod ground;
 pub mod land;

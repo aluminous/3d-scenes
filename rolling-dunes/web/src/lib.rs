@@ -1,6 +1,7 @@
 #![cfg(target_arch = "wasm32")]
 //! Rolling dunes on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
 use rolling_dunes::camera::Camera;
+use rolling_dunes::film::{Film, Moves};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::{Effort, Gpu, Now, Scene};
 use std::fmt::Display;
@@ -35,6 +36,7 @@ pub struct Dunes {
     wrong: Arc<OnceLock<String>>,
     now: Now,
     camera: Camera,
+    film: Film,
 }
 
 #[wasm_bindgen]
@@ -93,8 +95,9 @@ impl Dunes {
             stand: None,
             // the furrow of a finger does not look like one yet
             touch: None,
+            light: 1.,
         };
-        Ok(Dunes { scene, surface, config, lost, wrong, now, camera })
+        Ok(Dunes { scene, surface, config, lost, wrong, now, camera, film: Film::default() })
     }
 
     /// Resolves when the graphics card has done all it was given.
@@ -131,11 +134,32 @@ impl Dunes {
     pub fn draw(&mut self, seconds: f32) {
         use CurrentSurfaceTexture::{Suboptimal, Success};
         self.now.dt = seconds;
+        self.run(seconds);
         self.now.stand = Some(self.camera.step(self.scene.land(), seconds));
         if let Success(t) | Suboptimal(t) = self.surface.get_current_texture() {
             self.scene.frame(&t.texture.create_view(&Default::default()), &self.now);
             self.scene.gpu.queue.present(t);
         }
+    }
+
+    /// How the camera moves by itself: 0 not at all, 1 through this place, 2 through one place after the other. A finger on the
+    /// picture stops it.
+    pub fn film(&mut self, moves: u32) {
+        self.film.start([Moves::Not, Moves::Here, Moves::Tour][moves.min(2) as usize]);
+        self.now.light = 1.;
+        if moves > 0 {
+            self.lead(0.);
+        }
+    }
+
+    /// Whether it does.
+    pub fn filming(&self) -> bool {
+        self.film.moves != Moves::Not
+    }
+
+    /// Where we are.
+    pub fn place(&self) -> usize {
+        self.scene.place()
     }
 
     pub fn places() -> Vec<String> {
@@ -150,12 +174,18 @@ impl Dunes {
     /// To the viewpoint of a place. `glide`: whether to go back there bit by bit if we are at this place already.
     pub fn go(&mut self, place: usize, glide: bool) {
         let place = place.min(PLACES.len() - 1);
+        self.film.enter();
         if place == self.scene.place() && glide {
-            self.camera.go_back();
+            if !self.filming() {
+                self.camera.go_back();
+            }
             return;
         }
         self.scene.visit(place);
-        self.camera = Camera::new(&PLACES[place], self.scene.land(), self.scene.size().map(|n| n as f32));
+        self.camera = Camera::new(&PLACES[place], self.scene.land(), self.size());
+        if self.filming() {
+            self.lead(0.);
+        }
     }
 
     /// From 0 to 24.
@@ -216,5 +246,32 @@ impl Dunes {
     /// degrees. For tests.
     pub fn stand(&self) -> Vec<f32> {
         self.now.stand.map_or(vec![], |(s, _)| vec![s.at[0], s.at[1], s.up, s.to, s.pitch])
+    }
+}
+
+impl Dunes {
+    fn size(&self) -> [f32; 2] {
+        self.scene.size().map(|n| n as f32)
+    }
+
+    /// Lets the film run, if one does and nobody has taken over.
+    fn run(&mut self, dt: f32) {
+        if self.film.moves == Moves::Not {
+            return;
+        }
+        if !self.camera.led() {
+            self.film(0);
+            return;
+        }
+        if self.film.step(self.scene.place(), dt) {
+            self.go((self.scene.place() + 1) % PLACES.len(), false);
+        }
+        self.lead(dt);
+        self.now.light = self.film.light(self.scene.place());
+    }
+
+    fn lead(&mut self, dt: f32) {
+        let place = self.scene.place();
+        self.camera.lead(self.scene.land(), self.film.stand(&PLACES[place], place, self.size()), dt);
     }
 }

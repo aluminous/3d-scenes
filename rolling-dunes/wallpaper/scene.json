@@ -17,6 +17,7 @@
     { "name": "Wind", "from": 0, "to": 1, "default": 0.5 },
     { "name": "Dust", "from": 0, "to": 1, "default": 0.25 },
     { "name": "Look", "choices": ["Photo", "True color"], "default": 0 },
-    { "name": "Upscaling", "choices": ["Off", "GSR 2"], "default": 0 }
+    { "name": "Upscaling", "choices": ["Off", "GSR 2"], "default": 0 },
+    { "name": "Camera", "choices": ["Still", "Slow moves"], "default": 0 }
   ]
 }

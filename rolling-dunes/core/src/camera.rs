@@ -14,6 +14,8 @@ const PITCH: (f32, f32) = (-80., 70.);
 
 /// How quickly to follow the fingers, and to go back to the viewpoint: this many times nearer (as a power of e) in a second.
 const PACE: (f32, f32) = (18., 3.);
+/// The same on the way of a film (`film.rs`): at first, and later on.
+const LED: (f32, f32) = (0.4, 1.6);
 
 /// What two fingers hold.
 #[derive(Clone, Copy)]
@@ -39,6 +41,8 @@ pub struct Camera {
     held: bool,
     /// How quickly we follow: slower on the way back to the viewpoint.
     pace: f32,
+    /// A film moves us, and nobody has taken over yet.
+    led: bool,
     /// How far it was turned and moved since the last step, and how fast that goes on by itself: degrees and meters a second.
     turned: [f32; 2],
     moved: [f32; 2],
@@ -88,6 +92,7 @@ impl Camera {
             hold: None,
             held: false,
             pace: PACE.0,
+            led: false,
             turned: [0.; 2],
             moved: [0.; 2],
             spin: [0.; 2],
@@ -114,7 +119,24 @@ impl Camera {
         to.to += ((self.is.to - to.to) / 360.).round() * 360.;
         self.let_go(false);
         self.want = to;
-        self.pace = PACE.1;
+        (self.pace, self.led) = (PACE.1, false);
+    }
+
+    /// Follows a film: this is where it is now. We come there softly, wherever we are. A finger that comes down stops it.
+    pub fn lead(&mut self, land: &Land, mut to: Stand, dt: f32) {
+        if !self.led {
+            self.let_go(false);
+            (self.led, self.pace) = (true, LED.0);
+        }
+        self.pace += (LED.1 - self.pace) * share(number(dt).max(0.), 0.4);
+        to.to += ((self.is.to - to.to) / 360.).round() * 360.;
+        self.want = to;
+        self.put(land, to.at, self.ground(land, to.at) + to.up);
+    }
+
+    /// Whether a film moves us.
+    pub fn led(&self) -> bool {
+        self.led
     }
 
     fn ground(&self, land: &Land, at: [f32; 2]) -> f32 {
@@ -148,7 +170,7 @@ impl Camera {
 
     /// Somebody takes over: from where we are, if we were on the way back.
     fn touched(&mut self) {
-        self.held = true;
+        (self.held, self.led) = (true, false);
         if self.pace != PACE.0 {
             self.pace = PACE.0;
             self.want = self.is;
@@ -282,7 +304,7 @@ impl Camera {
         }
         // comes to rest for good, so that what is worked out for somebody who stays holds
         let off = (w.at[0] - is.at[0]).hypot(w.at[1] - is.at[1]).max((w.up - is.up).abs()) / w.up;
-        if off < 1e-3 && (w.to - is.to).abs().max((w.pitch - is.pitch).abs()) < 2e-3 {
+        if !self.led && off < 1e-3 && (w.to - is.to).abs().max((w.pitch - is.pitch).abs()) < 2e-3 {
             *is = w;
             self.pace = PACE.0;
         }
@@ -301,6 +323,7 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::film::Way;
     use crate::places::PLACES;
     use crate::scene::load;
 
@@ -380,6 +403,31 @@ mod tests {
                 assert!(all.iter().all(|v| v.is_finite()), "{v} as {kind}: {all:?}");
             }
         }
+    }
+
+    /// A film takes us along from wherever we are, and lets go of us as soon as a finger comes down.
+    #[test]
+    fn films_can_be_stopped() {
+        let (mut c, land) = camera(3);
+        c.turn(0.3, 0.1);
+        c.let_go(false);
+        settle(&mut c, &land);
+        let way = Way::of(3);
+        let (mut before, dt) = (c.step(&land, 0.), 1. / 60.);
+        for k in 0..60 * 40 {
+            c.lead(&land, way.stand(&PLACES[3], k as f32 * dt, [400., 860.]), dt);
+            let now = c.step(&land, dt);
+            let (s, b) = (now.0, before.0);
+            let speed = (s.at[0] - b.at[0]).hypot(s.at[1] - b.at[1]).hypot(now.1 - before.1) / dt;
+            assert!(speed < 25. && (s.to - b.to).abs() / dt < 25., "{speed} m/s after {k} frames");
+            before = now;
+        }
+        assert!(c.led());
+        c.turn(0., 0.);
+        c.let_go(true);
+        assert!(!c.led());
+        let (s, _) = settle(&mut c, &land);
+        assert!((s.at[0] - before.0.at[0]).hypot(s.at[1] - before.0.at[1]) < 1.);
     }
 
     /// Whatever the fingers do, the eye stays above the sand, and comes to rest when they are gone.

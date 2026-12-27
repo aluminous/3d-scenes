@@ -12,8 +12,18 @@ use std::sync::Arc;
 use wgpu::*;
 
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
-const STILL: Now =
-    Now { dt: 0., hour: 16.8, wind: 0., dust: 0.25, photo: 1., aside: 0., lean: [0.; 2], stand: None, touch: None };
+const STILL: Now = Now {
+    dt: 0.,
+    hour: 16.8,
+    wind: 0.,
+    dust: 0.25,
+    photo: 1.,
+    aside: 0.,
+    lean: [0.; 2],
+    stand: None,
+    touch: None,
+    light: 1.,
+};
 
 fn picture(device: &Device, size: (u32, u32)) -> Texture {
     device.create_texture(&TextureDescriptor {

@@ -110,6 +110,7 @@ function frame(now) {
     walk(dt);
     follow(dt);
     dunes.draw(dt);
+    watch();
   } catch (e) {
     // better a word than a black picture
     console.error(e);
@@ -140,6 +141,7 @@ async function reopen() {
     old.free();
     const next = await Dunes.open(canvas, wanted.fine ?? .5, place);
     dunes = next;
+    dunes.film(moves);
     effort.by = 1;
     follow(0);
     losses.came = pace.last = performance.now();
@@ -254,17 +256,35 @@ function write() {
   for (const k of ['wind', 'dust']) $(k + 't').textContent = `${Math.round(want[k]*100)}%`;
 }
 
-/** Goes to a place, or back to where one stands there at first. */
-function go(to) {
+/** What the camera does by itself, as `Dunes.film` counts it. */
+let moves = 0;
+
+function film(to) {
+  dunes.film(moves = to);
+  [...$('camera').children].forEach((b, i) => b.setAttribute('aria-pressed', i === to));
+}
+
+/** A finger may have stopped the film, or a tour has gone on. */
+function watch() {
+  if (moves && !dunes.filming()) film(0);
+  if (dunes.place() !== place) arrive(dunes.place());
+}
+
+function arrive(to) {
   if (to !== place && !passes) {
     want.hour = is.hour = Dunes.hours()[to];
     $('hour').value = want.hour;
   }
   if (to !== place) Object.assign(effort, {wait: Math.min(effort.wait, 600), enough: false});
   place = to;
-  dunes.go(to, !calm);
   mark();
   write();
+}
+
+/** Goes to a place, or back to where one stands there at first. */
+function go(to) {
+  arrive(to);
+  dunes.go(to, !calm);
 }
 
 function mark() {
@@ -384,6 +404,7 @@ function wire() {
     $('photo').setAttribute('aria-pressed', !!photo);
     $('true').setAttribute('aria-pressed', !photo);
   };
+  [...$('camera').children].forEach((b, i) => { b.onclick = () => film(i); });
   $('photo').onclick = () => look(1);
   $('true').onclick = () => look(0);
   const upscale = on => {

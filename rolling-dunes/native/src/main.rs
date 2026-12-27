@@ -8,7 +8,7 @@
 //!     fine=0.35  upscale=1.5  steps=10  drift=0  frames=0  blow=0
 //!
 //! and at=X/Y  to  up  pitch  view  noon  slides to stand elsewhere (`places.rs`), or go=X/Y/UP/TO/PITCH to walk there from the
-//! viewpoint, as a visitor of the page can (`camera.rs`).
+//! viewpoint, as a visitor of the page can (`camera.rs`), or film=SECONDS for where a film is by then (`film.rs`).
 //!
 //! `time`: seconds that pass before the picture is taken, in so many `steps`. `frames`: how many to time after that.
 //! `drift`: by how much `aside` grows during that. `blow`: so many seconds of wind before all that, without pictures.
@@ -17,6 +17,7 @@
 //! `slid=FILE`: writes how high the sand that has slid lies (`core/data/slides.bin`), so that it need not begin to do so when
 //! somebody comes to see it.
 use native::*;
+use rolling_dunes::film::Way;
 use rolling_dunes::lens::Stand;
 use rolling_dunes::pack;
 use rolling_dunes::places::PLACES;
@@ -88,13 +89,22 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         photo: shot.number("photo", 1.),
         aside: shot.number("aside", 0.),
         lean: shot.pair("lean", '/').unwrap_or([0.; 2]),
-        stand: shot.0.get("go").map(|v| {
-            let v: Vec<f32> = v.split('/').map(|v| v.parse().expect("a number")).collect();
-            let [x, y, up, to, pitch] = v[..] else { panic!("go=X/Y/UP/TO/PITCH") };
-            let at = scene.at();
-            (Stand { at: [x, y], up, to, pitch }, scene.land().floor(at[0] + x, at[1] + y) + up)
-        }),
+        stand: shot
+            .0
+            .get("film")
+            .map(|t| {
+                let (at, size) = (scene.at(), shot.size().map(|n| n as f32));
+                let s = Way::of(i).stand(&PLACES[i], t.parse().expect("a number"), size);
+                (s, scene.land().floor(at[0] + s.at[0], at[1] + s.at[1]) + s.up)
+            })
+            .or(shot.0.get("go").map(|v| {
+                let v: Vec<f32> = v.split('/').map(|v| v.parse().expect("a number")).collect();
+                let [x, y, up, to, pitch] = v[..] else { panic!("go=X/Y/UP/TO/PITCH") };
+                let at = scene.at();
+                (Stand { at: [x, y], up, to, pitch }, scene.land().floor(at[0] + x, at[1] + y) + up)
+            })),
         touch: shot.pair("touch", '/'),
+        light: shot.number("light", 1.),
     };
     let canvas = canvas(&scene.gpu.device, scene.size());
     let view = canvas.create_view(&Default::default());
