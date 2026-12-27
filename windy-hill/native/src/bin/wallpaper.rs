@@ -4,11 +4,12 @@
 //!     wallpaper OUT.png [key=value ...]               a picture
 //!
 //! The keys: size=1080x1920, density=2.6, quality=2, hour=12, place=0, wind=0.5, page=0.5, tilt=0/0, seconds=0, rate=10.
-//! `seconds`: how long to go on before the picture is taken, with `rate` frames a second.
+//! `seconds`: how long to go on before the picture is taken, with `rate` frames a second. What a hand does in each of these frames:
+//! look=0/0 and walk=0/0 (both right, then up or ahead), rise=0, zoom=1, run=0, pause=0.
 use native::*;
 use std::collections::HashMap;
 use wgpu::Texture;
-use windy_hill::wallpaper::{Input, Wallpaper};
+use windy_hill::wallpaper::{Input, Moves, Wallpaper};
 use windy_hill::Gpu;
 
 struct Phone {
@@ -37,7 +38,7 @@ impl Phone {
     }
 }
 
-const USUAL: Input = Input { dt: 0., hour: 12., settings: &[], page: 0.5, tilt: [0.; 2], touch: None };
+const USUAL: Input = Input { dt: 0., hour: 12., settings: &[], page: 0.5, tilt: [0.; 2], touch: None, moves: None };
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -65,8 +66,19 @@ fn picture(out: &str, keys: &[String]) {
     phone.resize(pair("size", 'x', [1080., 1920.]).map(|n| n as u32), number("density", 2.6), quality);
     phone.frame(&input);
     let rate = number("rate", 10.);
+    let moves = Moves {
+        on: 1,
+        look: pair("look", '/', [0.; 2]),
+        walk: pair("walk", '/', [0.; 2]),
+        rise: number("rise", 0.),
+        zoom: number("zoom", 1.),
+        run: number("run", 0.) as u32,
+        pause: number("pause", 0.) as u32,
+        ..Moves::default()
+    };
+    let moves = (moves.busy() || moves.pause > 0).then_some(&moves);
     for _ in 0..(number("seconds", 0.) * rate).round() as usize {
-        phone.frame(&Input { dt: 1. / rate, ..input });
+        phone.frame(&Input { dt: 1. / rate, moves, ..input });
     }
     save(out, &phone.gpu, &phone.screen);
 }
@@ -104,4 +116,12 @@ fn check() {
         }
     }
     println!("settings: fine");
+    let wild = Moves { on: 1, held: 1, look: [9., -9.], walk: [1., -1.], rise: 1., zoom: 50., ..Moves::default() };
+    let odd = Moves { flick: [-80., 3.], fingers: [[f32::NAN, 2., 1.]; 2], run: 1, rise: -1., pause: 1, ..wild };
+    for place in [0, 6, 9, 10] {
+        for (dt, moves) in [(0., Some(&wild)), (0.1, Some(&odd)), (9., Some(&wild)), (0.1, None), (0., Some(&odd))] {
+            phone.frame(&Input { dt, settings: &[place as f32], moves, ..USUAL });
+        }
+    }
+    println!("hands: fine");
 }

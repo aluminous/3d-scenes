@@ -13,9 +13,21 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - `web/build.sh OUT` makes the web page: static files, to be served over http.
 - `cargo run --release -p native -- OUT cliff:place=3,hour=0.6` writes `OUT/cliff.png`. `native/src/main.rs` lists all keys; `frames=10` also measures how long each pass takes.
 - `cargo run --release -p native --bin wallpaper -- check` runs the three calls that the wallpaper app makes, with odd sizes, hours and settings. With `OUT.png` instead of `check` it takes a picture as a phone would show it.
-- `cargo test -p windy-hill` checks what is easily broken unseen: that flights stay above the ground, that no rock reaches out of the ball by which it is left out, and the places and hours of the wallpaper.
+- `cargo test -p windy-hill` checks what is easily broken unseen: that flights stay above the ground, by oneself too, that one lands only on dry ground, that no rock reaches out of the ball by which it is left out, and the places and hours of the wallpaper.
 - `tools/compare/compare.sh` takes the same pictures with the page and with the port, on the same software driver, and says how far they differ. `extras=0` leaves out what the page does not have.
 - `bash parts/build.sh` joins the original page into `index.html`.
+
+## Controls
+
+The same on the page, in the Android app and in the Mac window; behind the icons of a home screen it only plays. `../controls/` says what hands do in every scene.
+
+- W A S D, up and down arrows, or the left thumb in the app: walk. Shift hurries.
+- Drag, or left and right arrows: look. Wheel or two fingers: zoom. A flick sends a gust, and the pointer stirs grass and water.
+- E and Q: up and down. E takes off anywhere, and with the gulls either key leaves their way. Q lands where one can stand; over water and off the cliff one stays in the air.
+- With the gulls, W and S are faster and slower, A and D to the side.
+- 1 to 9: the places. Space: pause; the visitor can still move. On the page also T: the round trip, H: hide the controls, M: the sound of the wind.
+
+The round trip ends when somebody walks or looks, and goes on when it is picked again.
 
 ## What is where
 

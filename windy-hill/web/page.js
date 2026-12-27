@@ -67,6 +67,7 @@ function frame(now) {
   }
   const dt = Math.min(raw/1000, .1);
   resize();
+  turn(dt);
   hill.step(dt);
   hill.draw();
   show();
@@ -176,6 +177,28 @@ function go(place) {
   hill.go(place);
 }
 
+/** Sets out on the round trip, or ends it. */
+function tour() {
+  const on = !hill.tour;
+  if (on) hill.go((hill.place + 1) % $('views').children.length);
+  hill.tour = on;
+}
+
+/** What the keys that are held down do. */
+let held = {};
+/** How fast they turn the view just now, in heights of the canvas per second. */
+let turning = 0;
+
+/** Keys turn the view evenly, and set out and stop softly: the same as in `controls/src/hands.rs`. */
+function turn(dt) {
+  const want = (held.lookRight ?? 0) - (held.lookLeft ?? 0);
+  turning += (want - turning)*(1 - Math.exp(-dt*12));
+  if (Math.abs(turning) < .001) turning = 0;
+  if (!turning) return;
+  hill.tour = false;
+  hill.drag(-turning*1.3*dt, 0);
+}
+
 function wire() {
   Hill.places().forEach((name, i) => {
     const b = document.createElement('button');
@@ -236,21 +259,30 @@ function wire() {
   canvas.addEventListener('pointerleave', () => hill.unpoint());
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
+    hill.tour = false;
     hill.zoom(Math.exp(-e.deltaY*.0012));
   }, {passive: false});
   canvas.addEventListener('dblclick', () => document.body.classList.remove('bare'));
 
   const keys = {
     KeyW: 'ahead', KeyS: 'back', KeyA: 'left', KeyD: 'right',
-    ArrowUp: 'ahead', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right',
+    ArrowUp: 'ahead', ArrowDown: 'back', ArrowLeft: 'lookLeft', ArrowRight: 'lookRight',
+    KeyE: 'up', KeyQ: 'down',
     ShiftLeft: 'run', ShiftRight: 'run',
   };
-  let held = {};
-  const walk = () => hill.walk((held.ahead ?? 0) - (held.back ?? 0), (held.right ?? 0) - (held.left ?? 0), !!held.run);
+  const way = (to, from) => (held[to] ?? 0) - (held[from] ?? 0);
+  const walk = () => hill.walk(way('ahead', 'back'), way('right', 'left'), way('up', 'down'), !!held.run);
+  const letGo = () => {
+    held = {};
+    walk();
+  };
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.code === 'KeyH' && e.target.tagName !== 'SELECT') document.body.classList.toggle('bare');
-    else if (/INPUT|SELECT/.test(e.target.tagName)) return;
+    // letters pick from a list, and arrows move a slider
+    if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' && e.code.startsWith('Arrow')) return;
+    if (e.code === 'KeyH' && !e.repeat) document.body.classList.toggle('bare');
+    else if (e.code === 'KeyT' && !e.repeat) tour();
+    else if (e.code === 'KeyM' && !e.repeat) sound();
     else if (keys[e.code]) {
       held[keys[e.code]] = 1;
       walk();
@@ -258,18 +290,17 @@ function wire() {
     } else if (/^Digit[1-9]$/.test(e.code) && e.code[5] <= $('views').children.length) go(e.code[5] - 1);
     else if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
       e.preventDefault();
-      $('play').click();
+      if (!e.repeat) $('play').click();
     }
   });
   addEventListener('keyup', e => {
+    // macOS does not tell when keys pressed along with this one are let go
+    if (e.key === 'Meta') letGo();
     if (!keys[e.code]) return;
     held[keys[e.code]] = 0;
     walk();
   });
-  addEventListener('blur', () => {
-    held = {};
-    walk();
-  });
+  addEventListener('blur', letGo);
 
   const label = () => { $('play').textContent = hill.moves ? 'Pause' : 'Play'; };
   label();
