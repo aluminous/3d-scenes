@@ -123,4 +123,6 @@ unsafe extern "system" fn Java_app_scenes_Native_benchMeasure(mut env: JNIEnv, _
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_benchChip(env: JNIEnv, _: JClass, b: jlong) -> jstring { env.new_string((*(b as *const Bench)).chip()).map_or(std::ptr::null_mut(), |s| s.into_raw()) }
 #[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_benchNote(env: JNIEnv, _: JClass, b: jlong) -> jstring { env.new_string((*(b as *const Bench)).note()).map_or(std::ptr::null_mut(), |s| s.into_raw()) }
+#[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_benchClose(_: JNIEnv, _: JClass, b: jlong) { drop(Box::from_raw(b as *mut Bench)); }

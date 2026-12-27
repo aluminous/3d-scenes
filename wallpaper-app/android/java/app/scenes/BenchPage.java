@@ -31,7 +31,7 @@ public class BenchPage extends Activity {
         final float[] values;
         final int extras;
         final List<float[]> turns = new ArrayList<>(); // frame, processor, width, height, loading
-        String problem;
+        String problem, note = "";
         boolean slow; // only for the thread that measures
         Case(Scene s, String name, int quality, float hour, float[] values, int extras) { scene = s; this.name = name; this.quality = quality; this.hour = hour; this.values = values; this.extras = extras; }
         float mean(int i) { float sum = 0; for (float[] t : turns) sum += t[i]; return sum / turns.size(); }
@@ -145,9 +145,9 @@ public class BenchPage extends Activity {
                     bench = Native.benchOpen(c.scene.library(), c.scene.crashFile(this).getPath(), c.scene.keepFile(this).getPath(), size.width(), size.height(), density);
                 }
                 float[] t = Native.benchMeasure(bench, c.quality, c.hour, c.values, c.extras, seconds);
-                String name = Native.benchChip(bench);
+                String name = Native.benchChip(bench), note = Native.benchNote(bench);
                 c.slow = t[0] > SLOW;
-                runOnUiThread(() -> { c.turns.add(t); chip = name; });
+                runOnUiThread(() -> { c.turns.add(t); c.note = note; chip = name; });
             } catch (IllegalStateException | LinkageError e) {
                 if (bench == 0) open = null;
                 String why = String.valueOf(e.getMessage());
@@ -204,6 +204,7 @@ public class BenchPage extends Activity {
                 if (c.turns.size() == 2) small += String.format(Locale.ROOT, ", turns %.1f and %.1f", a[0], c.turns.get(1)[0]);
                 if (a[4] > 0) small += String.format(Locale.ROOT, ", ready in %.1f s", a[4]);
             }
+            if (!c.note.isEmpty()) small += "\n" + c.note;
             if (c.problem != null) small = c.problem;
             rows.addView(row(c.name, big, small, most > 0 && !c.turns.isEmpty() ? c.mean(0) / most : 0));
             all.append(c.name).append(": ").append(big).append(small.isEmpty() ? "" : " (" + small + ")").append("\n");
