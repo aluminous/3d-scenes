@@ -4,7 +4,7 @@ Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard,
 
 ## Needs a person
 - **A real phone.** The speed is known (below), warmth, battery and memory are not. Does the brutalist city start now, and does "ready in" get shorter from the second benchmark on? Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
-- **Ray tracing and GSR 2 on a real phone**, in the brutalist city and the tabletop city. No phone has been seen with either. The Adreno 830 should offer both. Do they look right, and what does the benchmark "Ray tracing and GSR 2" say? If a scene stops, its page should say that the extra is switched off again.
+- **Ray tracing and GSR 2 on a real phone**, in the brutalist city and the tabletop city. The Adreno 830 offers both. In the brutalist city rays take about a second a frame there, and GSR 2 saves next to nothing (its `PROGRESS.md` has the numbers). The tabletop city has not been measured. Do they look right? If a scene stops, its page should say that the extra is switched off again.
 - An app signed on another computer has another key (`android/test.keystore`), and has to be uninstalled first.
 
 ## Build and try it
