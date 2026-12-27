@@ -6,12 +6,14 @@ A trial: the scene libraries and the drawing thread of the Android app, unchange
 macos/build.sh                                   # makes out/macos, with the program and one library per scene
 out/macos/scenes play windy-hill                 # a window, with its speed in the title
 out/macos/scenes play windy-hill desktop=1       # as wallpaper, behind the icons
-out/macos/scenes play tabletop-city rays=1       # with rays; the box in the title bar and the key r switch them on and off
-out/macos/scenes play tabletop-city gsr2=1       # with GSR 2; its box and the key g do the same
+out/macos/scenes play tabletop-city rays=1       # with rays; the box in the title bar and the key R switch them on and off
+out/macos/scenes play tabletop-city gsr2=1       # with GSR 2; its box and the key G do the same
 out/macos/scenes check                           # every scene in every setting, out of sight; pictures go to pictures/ where it is run
 out/macos/scenes bench                           # milliseconds a frame
 out/macos/scenes                                 # what else it takes
 ```
+
+In the window: drag or the left and right arrows look around, W A S D or the up and down arrows move, E and Q go up and down, Shift hurries, scrolling or a pinch comes closer, Space lets the scene stand still, 1 to 9 choose the place, F fills the screen. Escape, Cmd-Q or Cmd-W end it. It is the same as in the app and on the web, see [`controls`](../../controls/README.md). Game controllers do not work here yet.
 
 What a Mac needs of its own: `macos/`, `adapter/metal.rs`, and the parts of `adapter/adapter.rs` marked `macos`.
 

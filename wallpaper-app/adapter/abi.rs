@@ -2,8 +2,10 @@
 //! Both sides include this file; raise ABI when it changes.
 #![allow(dead_code)]
 use std::ffi::{c_char, c_void};
+/// What hands do with the scene, where it can be controlled. The same in every scene, see controls/ at the top of the repository.
+pub use controls::Moves;
 
-pub const ABI: u32 = 4;
+pub const ABI: u32 = 5;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
 pub const ENTRY: &[u8] = b"scene_api\0";
 pub const MAX_SETTINGS: usize = 16;
@@ -33,9 +35,15 @@ pub struct Input {
     pub settings: [f32; MAX_SETTINGS],
     /// The extras that are switched on. A scene is made for them: with others, `frame` answers RENEW.
     pub extras: u32,
+    /// Frames a second that are asked for, so that a scene that adapts its resolution knows what to aim for.
+    pub rate: f32,
+    /// The share of the window's resolution to draw at, along an edge, or 0 for as much as the chip can do in time.
+    pub resolution: f32,
+    /// What was done by hand since the last frame that was drawn. `moves.on` is 0 behind the icons of a home screen: there the scene only plays.
+    pub moves: Moves,
 }
 impl Default for Input {
-    fn default() -> Self { Input { dt: 0.0, hour: 12.0, page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: [0.0; 3], settings: [0.0; MAX_SETTINGS], extras: 0 } }
+    fn default() -> Self { Input { dt: 0.0, hour: 12.0, page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: [0.0; 3], settings: [0.0; MAX_SETTINGS], extras: 0, rate: 30.0, resolution: 0.0, moves: Moves::default() } }
 }
 
 /// The answer to `frame`.

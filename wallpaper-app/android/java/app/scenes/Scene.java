@@ -34,6 +34,10 @@ final class Scene {
     String id, name, about;
     int color;
     boolean hour, tilt, down, page, touch;
+    /** What can be done by hand while the scene has the whole screen to itself. walk: with a thumb stick. */
+    boolean look, zoom, walk, fly;
+    /** Whether it can draw at another resolution than its own choice. */
+    boolean resolution;
     /** The extras that it can do. */
     int can;
     final List<Setting> settings = new ArrayList<>();
@@ -78,6 +82,11 @@ final class Scene {
         down = uses.contains("\"down\"");
         page = uses.contains("\"page\"");
         touch = uses.contains("\"touch\"");
+        look = uses.contains("\"look\"");
+        zoom = uses.contains("\"zoom\"");
+        walk = uses.contains("\"walk\"");
+        fly = uses.contains("\"fly\"");
+        resolution = uses.contains("\"resolution\"");
         can = (uses.contains("\"rays\"") ? RAYS : 0) | (uses.contains("\"gsr2\"") ? GSR2 : 0);
         JSONArray a = o.getJSONArray("settings");
         for (int i = 0; i < a.length(); i++) {
@@ -114,6 +123,16 @@ final class Scene {
         }
     }
 
+    boolean byHand() { return look || zoom || walk || fly; }
+    /** What can be done by hand, in words. */
+    String controls() {
+        List<String> all = new ArrayList<>();
+        if (look) all.add("Drag to look around.");
+        if (zoom) all.add("Pinch to come closer.");
+        if (walk) all.add("Hold and push in the lower left to move.");
+        if (fly) all.add("The arrows on the right go up and down.");
+        return String.join(" ", all) + " A keyboard, a mouse or a game controller work, too.";
+    }
     boolean moves() { return tilt || down; }
     String library() { return "libscene_" + id + ".so"; }
     ComponentName wallpaper(Context c) { return new ComponentName(c, "app.scenes.Wallpaper_" + id); }

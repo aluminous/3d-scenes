@@ -9,7 +9,7 @@ use wgpu::*;
 /// The scene brings these calls itself; it only leaves out the inputs that it has no use for.
 struct City(Wallpaper);
 
-fn input(i: &Input) -> wallpaper::Input<'_> { wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, gsr2: i.extras & GSR2 != 0 } }
+fn input(i: &Input) -> wallpaper::Input<'_> { wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, gsr2: i.extras & GSR2 != 0, moves: i.moves } }
 
 impl Core for City {
     const EXTRAS: u32 = RAYS | GSR2;

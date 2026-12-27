@@ -10,13 +10,32 @@ final class Native {
     /** Hands over the window, or takes it away when surface is null. Returns once the old one is no longer in use. */
     static native void window(long player, Surface surface, int width, int height, float density);
     static native void show(long player, boolean visible);
-    /** extras: those that are switched on, see Scene.extras. */
-    static native void look(long player, int quality, float fps, float[] settings, int extras);
+    /** extras: those that are switched on, see Scene.extras. resolution: the share of the window's, or 0 for as much as the chip can do in time. */
+    static native void look(long player, int quality, float fps, float[] settings, int extras, float resolution);
     /** The hour now, and how many hours pass in a second. */
     static native void clock(long player, float hour, float rate);
     /** Acceleration in g along the screen's right and up edges and out of the screen. */
     static native void sense(long player, float right, float up, float out);
     static native void touch(long player, float x, float y, boolean down);
+    /** How many pictures a second the display shows just now. */
+    static native void screen(long player, float rate);
+    /** From now on the scene can be controlled by hand, with a thumb stick in the lower left if one can walk in it. Until then, the calls below do nothing. All places and sizes are in dp. */
+    static native void control(long player, boolean thumb);
+    static final int FINGER = 0, MOUSE = 1, OTHER_BUTTON = 2, DOWN = 0, MOVE = 1, UP = 2, CANCEL = 3;
+    static native void finger(long player, int id, int by, int phase, float x, float y, long ms);
+    static native void size(long player, float width, float height);
+    /** A key by its name in browsers, such as KeyW. Returns whether it means anything. */
+    static native boolean key(long player, String code, boolean down);
+    static native void wheel(long player, float down);
+    /** Buttons on the screen: 1 up, -1 down, 0 let go. */
+    static native void lift(long player, float by);
+    /** A game controller: the left stick and the right one, to the right and down, and 1 for up or -1 for down. */
+    static native void sticks(long player, float x, float y, float across, float down, float rise);
+    /** Lets the scene stand still, or move again. */
+    static native void pause(long player);
+    static native void letGo(long player);
+    /** The middle of the thumb stick, and how far it is pushed to the right and down, up to 1. Null while there is none. */
+    static native float[] thumb(long player);
     static native void page(long player, float page);
     static native void trim(long player);
     static native long frames(long player);

@@ -3,6 +3,7 @@ use crate::abi::MAX_SETTINGS;
 use crate::bench::{Bench, Case};
 use crate::player::{Files, Look, Player};
 use crate::window::Window;
+use controls::{By, Phase};
 use jni::objects::{JClass, JFloatArray, JObject, JString};
 use jni::sys::{jboolean, jfloat, jfloatArray, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -43,8 +44,8 @@ unsafe extern "system" fn Java_app_scenes_Native_window(env: JNIEnv, _: JClass, 
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_show(_: JNIEnv, _: JClass, p: jlong, visible: jboolean) { player(p).show(visible != 0); }
 #[no_mangle]
-unsafe extern "system" fn Java_app_scenes_Native_look(env: JNIEnv, _: JClass, p: jlong, quality: jint, fps: jfloat, settings: JFloatArray, extras: jint) {
-    player(p).look(Look { quality: quality.clamp(0, 2) as u32, fps, settings: self::settings(&env, &settings), extras: extras as u32 });
+unsafe extern "system" fn Java_app_scenes_Native_look(env: JNIEnv, _: JClass, p: jlong, quality: jint, fps: jfloat, settings: JFloatArray, extras: jint, resolution: jfloat) {
+    player(p).look(Look { quality: quality.clamp(0, 2) as u32, fps, settings: self::settings(&env, &settings), extras: extras as u32, resolution });
 }
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_clock(_: JNIEnv, _: JClass, p: jlong, hour: jfloat, rate: jfloat) { player(p).clock(hour, rate); }
@@ -52,6 +53,36 @@ unsafe extern "system" fn Java_app_scenes_Native_clock(_: JNIEnv, _: JClass, p: 
 unsafe extern "system" fn Java_app_scenes_Native_sense(_: JNIEnv, _: JClass, p: jlong, right: jfloat, up: jfloat, out: jfloat) { player(p).sense([right, up, out]); }
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_touch(_: JNIEnv, _: JClass, p: jlong, x: jfloat, y: jfloat, down: jboolean) { player(p).touch(x, y, down != 0); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_screen(_: JNIEnv, _: JClass, p: jlong, rate: jfloat) { player(p).screen(rate); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_control(_: JNIEnv, _: JClass, p: jlong, thumb: jboolean) { player(p).control(thumb != 0); }
+/// All that a hand can do, by a number, as in Native.java.
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_finger(_: JNIEnv, _: JClass, p: jlong, id: jint, by: jint, phase: jint, x: jfloat, y: jfloat, ms: jlong) {
+    player(p).hands(|h| h.finger(id as u32, By::from(by as u32), Phase::from(phase as u32), [x, y], ms as f64));
+}
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_size(_: JNIEnv, _: JClass, p: jlong, width: jfloat, height: jfloat) { player(p).hands(|h| h.resize(width, height)); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_key(mut env: JNIEnv, _: JClass, p: jlong, code: JString, down: jboolean) -> jboolean {
+    let code = text(&mut env, &code);
+    player(p).hands(|h| h.key(&code, down != 0)).unwrap_or(false) as jboolean
+}
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_wheel(_: JNIEnv, _: JClass, p: jlong, down: jfloat) { player(p).hands(|h| h.wheel(down)); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_lift(_: JNIEnv, _: JClass, p: jlong, by: jfloat) { player(p).hands(|h| h.lift(by)); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_sticks(_: JNIEnv, _: JClass, p: jlong, x: jfloat, y: jfloat, across: jfloat, down: jfloat, rise: jfloat) { player(p).hands(|h| h.sticks([x, y], [across, down], rise)); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_pause(_: JNIEnv, _: JClass, p: jlong) { player(p).hands(|h| h.pause = !h.pause); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_letGo(_: JNIEnv, _: JClass, p: jlong) { player(p).hands(|h| h.let_go()); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_thumb(env: JNIEnv, _: JClass, p: jlong) -> jfloatArray {
+    player(p).hands(|h| h.stick()).flatten().map_or(std::ptr::null_mut(), |(at, by)| floats(&env, &[at[0], at[1], by[0], by[1]]))
+}
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_page(_: JNIEnv, _: JClass, p: jlong, page: jfloat) { player(p).page(page); }
 #[no_mangle]

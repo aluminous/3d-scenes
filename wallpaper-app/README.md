@@ -18,6 +18,14 @@ The app is signed with a test key, `android/test.keystore`, made on the first bu
 
 Tests: `cargo build -p scene-test && cargo test -p shell -p scene-test -p scene-archipelago` (some need a Vulkan driver; Mesa's software one will do).
 
+## By hand
+
+A scene's page is there to look around in, too: drag, pinch, a thumb stick in the lower left where one can walk, and arrows at the right where one can fly. A keyboard, a mouse and a game controller work as well. It is the same in every scene, on the web and on a Mac, and worked out in [`controls`](../controls/README.md); `Hands.java` only passes on what happens. Which of it a scene can do, its `scene.json` says. The wallpaper itself only plays, as fingers on the home screen are for the icons.
+
+## Resolution and frame rate
+
+Every scene can draw 30 or 60 frames a second, or as many as the display shows if that is more. The overgrown yard and the brutalist city also have a choice of resolution: dynamic, which draws as many pixels as the phone can in time for that frame rate, or a fixed share of the display's. The other scenes choose for themselves.
+
 ## Ray tracing and GSR 2
 
 Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched.

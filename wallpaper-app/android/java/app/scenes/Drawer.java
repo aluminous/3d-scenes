@@ -29,6 +29,9 @@ final class Drawer extends FrameLayout {
     private float startX, startY, from;
     private boolean pulling, moved, to = true; // to: where it was last sent, true for open
 
+    /** Hears how far open it is, 0 to 1. */
+    java.util.function.DoubleConsumer onMove = to -> {};
+
     /** `list` scrolls between `title` and `last`, which stay in sight. `free` gives the height that the screen has between its bars. */
     Drawer(Context c, View title, View list, View last, java.util.function.IntSupplier free) {
         super(c);
@@ -122,6 +125,7 @@ final class Drawer extends FrameLayout {
         knob.setTranslationY(-open * h);
         knob.setAlpha(Math.max(1 - 3 * open, 0));
         knob.setVisibility(open < 1 ? VISIBLE : GONE);
+        onMove.accept(open);
     }
     private void slide(boolean up) {
         to = up;

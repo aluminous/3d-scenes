@@ -5,6 +5,7 @@ Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard,
 ## Needs a person
 - **A real phone.** The speed is known (below), warmth, battery and memory are not. Does the brutalist city start now, and does "ready in" get shorter from the second benchmark on? Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
 - **Ray tracing and GSR 2 on a real phone**, in the brutalist city and the tabletop city. The Adreno 830 offers both. In the brutalist city rays take about a second a frame there, and GSR 2 saves next to nothing (its `PROGRESS.md` has the numbers). The benchmark "Parts of ray tracing" of the brutalist city is to say why: its result is wanted. The tabletop city has not been measured. Do they look right? If a scene stops, its page should say that the extra is switched off again.
+- **Hands on a real phone and a game controller.** Every scene can be controlled by hand (README), but only an emulator's fingers and test pictures have tried it. Is a drag too quick or too slow, does the thumb stick lie well, does a swipe from the edge still lead back?
 - An app signed on another computer has another key (`android/test.keystore`), and has to be uninstalled first.
 
 ## Build and try it
@@ -19,7 +20,7 @@ adb shell am start -n app.scenes/.Main
 
 Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
 1. The picker shows a card for each scene. Tapping one opens the scene, playing, with its settings in a drawer.
-2. Time of day, detail, water color and speed change the picture. The drawer closes with a pull down or a tap on its handle, and leaves a small icon that opens it by tap or pull. A tap on the scene does nothing to it.
+2. Time of day, detail, water color and speed change the picture. The drawer closes with a pull down or a tap on its handle, and leaves a small icon that opens it by tap or pull. A drag on the scene turns the view, two fingers zoom, and where one can walk a thumb at the lower left brings up a stick; where one can fly there are buttons for up and down.
 3. **Set as wallpaper** opens Android's preview. After setting it, home and lock screen show it, and the card in the picker has a tick.
 4. The settings gear in Android's preview opens the same scene page.
 5. With another app in front, the `scene` threads use no processor time.
@@ -55,6 +56,8 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - In the same emulator: both switches in both cities, the license, the numbers on screen, the benchmark, preview and wallpaper with GSR 2, and points 1, 3 (but for the lock screen) and 8 above. It can't trace rays, so their switch is grey there. How it looks and works on a phone that can was tried with an app that only said so.
 - Rays took the way through Vulkan (`adapter/driver.rs`) for the first time, on a Mac with Mesa's software driver. Both cities come out as they do on Metal; what went wrong before is in their notes. That driver takes fewer triangles than wgpu asks for, so the app does not offer rays on it. To try that, lower `max_blas_primitive_count` in `limits_for_rays` for the time being.
 - The time that the graphics chip spends on a frame is right on Apple's chips, too: they can only read the clock where a pass ends, and the readings are fetched once the frame is done.
+- Hands: fingers, mouse, keys and game controllers mean the same in every scene, on the web, on Android and on the Mac. What they mean is worked out in `../controls`, and each scene gets it as `Moves` (INTERFACE.md). ABI 5. The wallpaper itself gets none of it.
+- A choice of resolution and of up to as many frames a second as the screen shows. Only the overgrown yard and the brutalist city follow the resolution so far, as a trial. The other scenes still have ways of their own to draw less when it gets slow.
 
 ## Speed on a phone
 
@@ -83,7 +86,7 @@ Taken from a picture of the page while turn 9 of 16 ran, so mostly from one turn
 - A scene that does not compile at the moment is left out of the build with a warning, so one port in the middle of a change cannot stop the app.
 - One native library per scene, so each brings its own wgpu. The shell talks to them through a small C table (`adapter/abi.rs`). Cost: roughly 3 to 6 MB of wgpu per scene.
 - One wallpaper service per scene, so Android's picker lists each by name, and home and lock screen can differ.
-- 30 frames a second unless 60 is chosen; 20 on battery saver or when the phone is hot. Sensors run only while a scene that uses them is on show.
+- 30 frames a second unless 60 or the screen's highest is chosen; 20 on battery saver or when the phone is hot. Sensors run only while a scene that uses them is on show.
 - Android 11 or later, Vulkan 1.1 or later.
 
 ## Held off, with reasons

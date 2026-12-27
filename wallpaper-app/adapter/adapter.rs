@@ -31,7 +31,7 @@ pub trait Core: Sized {
     fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> impl std::future::Future<Output = Self>;
     fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32);
     fn frame(&mut self, target: &TextureView, input: &Input);
-    /// For how many seconds each picture may stay on screen before the next is drawn. Longer saves power.
+    /// For how many seconds each picture may stay on screen before the next is drawn. Longer saves power. A hand on the controls does not have to wait.
     fn lasts(_: &Input) -> f32 { 0.0 }
 }
 
@@ -134,7 +134,7 @@ pub struct Stage<C: Core> {
     extras: u32,
     offered: u32,
     /// Seconds since the picture on screen was drawn. None: there is none yet.
-    shown: Option<f32>,
+    shown: Option<f32>, glide: f32,
     /// Whether frames are measured, with what if the chip can tell the time, and the last result.
     watched: bool,
     timer: Option<Timer>,
@@ -196,7 +196,7 @@ impl<C: Core> Stage<C> {
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
         let kept = keep.and_then(|f| Kept::open(&device, f));
-        Some(Stage { core: None, target: None, quality: 0, asked: 0, wanted, extras: wanted & offered, offered, shown: None, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
+        Some(Stage { core: None, target: None, quality: 0, asked: 0, wanted, extras: wanted & offered, offered, shown: None, glide: 0.0, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
     }
 
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
@@ -301,7 +301,9 @@ impl<C: Core> Stage<C> {
         let (Some(core), Some(target)) = (&mut self.core, &self.target) else { return SKIPPED };
         // dt is 0 on the first frame after being hidden, which is always drawn; so is every one out of sight, where speed is measured
         let since = self.shown.take().filter(|_| input.dt > 0.0).map(|s| s + input.dt);
-        if since.is_some_and(|s| s < C::lasts(input)) && matches!(target, Target::Window(..)) {
+        // what a hand has set going takes a while to come to rest
+        self.glide = if input.moves.busy() { 1.5 } else { (self.glide - input.dt).max(0.0) };
+        if since.is_some_and(|s| s < C::lasts(input)) && self.glide == 0.0 && matches!(target, Target::Window(..)) {
             self.shown = since;
             return SKIPPED;
         }

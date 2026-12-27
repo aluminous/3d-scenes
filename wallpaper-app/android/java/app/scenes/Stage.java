@@ -9,6 +9,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -19,7 +20,7 @@ import android.view.SurfaceHolder;
 import java.util.Calendar;
 
 /** One running copy of a scene: gives it a window and keeps it in step with the settings, the clock, the battery and the sensors. Everything here runs on the main thread. */
-final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener, SensorEventListener, PowerManager.OnThermalStatusChangedListener {
+final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener, SensorEventListener, PowerManager.OnThermalStatusChangedListener, DisplayManager.DisplayListener {
     private static final float SPARING = 20; // frames a second on battery saver, or when the phone is hot
     private static final int ENOUGH = 300; // frames after which an extra has shown that it does no harm
 
@@ -64,11 +65,14 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
             f.addAction(Intent.ACTION_TIME_CHANGED);
             f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
             context.registerReceiver(changes, f);
+            context.getSystemService(DisplayManager.class).registerDisplayListener(this, later);
+            onDisplayChanged(display.getDisplayId());
             power.addThermalStatusListener(this); // answers at once with how things stand
             look();
             clock();
         } else {
             context.unregisterReceiver(changes);
+            context.getSystemService(DisplayManager.class).unregisterDisplayListener(this);
             power.removeThermalStatusListener(this);
         }
         sense();
@@ -80,6 +84,17 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
         int a = e.getActionMasked();
         Native.touch(player, e.getX() / width, e.getY() / height, a != MotionEvent.ACTION_UP && a != MotionEvent.ACTION_CANCEL);
     }
+    /** From now on it can be controlled by hand, if there is anything to control. */
+    void control() { if (player != 0 && scene.byHand()) Native.control(player, scene.walk); }
+    void size(float width, float height) { if (player != 0) Native.size(player, width, height); }
+    void finger(int id, int by, int phase, float x, float y, long ms) { if (player != 0) Native.finger(player, id, by, phase, x, y, ms); }
+    float[] thumb() { return player == 0 ? null : Native.thumb(player); }
+    boolean key(String name, boolean down) { return player != 0 && Native.key(player, name, down); }
+    void wheel(float down) { if (player != 0) Native.wheel(player, down); }
+    void lift(float by) { if (player != 0) Native.lift(player, by); }
+    void sticks(float x, float y, float across, float down, float rise) { if (player != 0) Native.sticks(player, x, y, across, down, rise); }
+    void pause() { if (player != 0) Native.pause(player); }
+    void letGo() { if (player != 0) Native.letGo(player); }
     void trim() { if (player != 0) Native.trim(player); }
     long frames() { return player == 0 ? 0 : Native.frames(player); }
     void watch(boolean on) { if (player != 0) Native.watch(player, on); }
@@ -98,10 +113,11 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
 
     private void look() {
         float fps = chosen.getInt("fps", 30);
+        if (fps == 0) fps = highest(display);
         if (hot || power.isPowerSaveMode()) fps = Math.min(fps, SPARING);
         int now = scene.extras(chosen);
         if (now != extras) { extras = now; proven = frames() + ENOUGH; Native.loss(player); prove(); } // what was lost before is not their fault
-        Native.look(player, chosen.getInt("quality", 1), fps, scene.values(chosen), extras);
+        Native.look(player, chosen.getInt("quality", 1), fps, scene.values(chosen), extras, chosen.getFloat("resolution", 0));
     }
     /**
      * Keeps a trial going for as long as the scene is on show and has drawn too little with its extras. It has to begin before the drawing thread hears of them. See Scene.trial.
@@ -127,6 +143,13 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
         if (day == Scene.FAST) return c.getTimeInMillis() % (Scene.FAST_DAY * 1000L) * 24f / (Scene.FAST_DAY * 1000f);
         return c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f + c.get(Calendar.SECOND) / 3600f;
     }
+    /** Frames a second that the display can show at its present resolution. */
+    static float highest(Display d) {
+        Display.Mode now = d.getMode();
+        float most = now.getRefreshRate();
+        for (Display.Mode m : d.getSupportedModes()) if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight()) most = Math.max(most, m.getRefreshRate());
+        return Math.round(most);
+    }
     /** Listens to the motion sensor only while the scene is on show and uses it. */
     private void sense() {
         boolean want = visible && scene.moves() && chosen.getBoolean("motion", true);
@@ -144,6 +167,10 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
         if (key == null || key.equals("day") || key.equals("hour")) clock();
         sense();
     }
+    /** Many displays go faster or slower as they are asked to, or to save power. */
+    @Override public void onDisplayChanged(int id) { if (player != 0 && id == display.getDisplayId()) Native.screen(player, display.getRefreshRate()); }
+    @Override public void onDisplayAdded(int id) {}
+    @Override public void onDisplayRemoved(int id) {}
     @Override public void onThermalStatusChanged(int status) {
         hot = status >= PowerManager.THERMAL_STATUS_SEVERE;
         if (player != 0) look();

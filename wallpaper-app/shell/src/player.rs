@@ -2,14 +2,15 @@
 use crate::abi::*;
 use crate::motion::Motion;
 use crate::window::Window;
+use controls::Hands;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// How the scene should look and move, apart from what changes every frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Look { pub quality: u32, pub fps: f32, pub settings: [f32; MAX_SETTINGS], pub extras: u32 }
-impl Default for Look { fn default() -> Self { Look { quality: 1, fps: 30.0, settings: [0.0; MAX_SETTINGS], extras: 0 } } }
+pub struct Look { pub quality: u32, pub fps: f32, pub settings: [f32; MAX_SETTINGS], pub extras: u32, pub resolution: f32 }
+impl Default for Look { fn default() -> Self { Look { quality: 1, fps: 30.0, settings: [0.0; MAX_SETTINGS], extras: 0, resolution: 0.0 } } }
 
 /// The time of day at one moment, and how many hours pass in a second.
 #[derive(Clone, Copy)]
@@ -59,6 +60,8 @@ struct State {
     sensed: Instant,
     page: f32,
     touch: [f32; 3],
+    screen: f32, // pictures a second that the display shows just now
+    hands: Option<Hands>, // none where the scene only plays
     frames: u64,
     watch: bool, // measure the frames
     tally: Tally,
@@ -113,7 +116,7 @@ impl Player {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 window: None, id: 0, held: 0, visible: false, quit: false, rest: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
-                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None,
+                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], screen: f32::MAX, hands: None, frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None,
             }),
             wake: Condvar::new(),
         });
@@ -136,11 +139,17 @@ impl Player {
         let current = s.id;
         while s.held != 0 && s.held != current { s = self.shared.wake.wait(s).unwrap_or_else(|e| e.into_inner()); }
     }
-    pub fn show(&self, visible: bool) { self.change(|s| { if visible && !s.visible { s.motion.rest(); s.rest = false; s.tally = Tally::new(); } s.visible = visible; if !visible { s.touch[2] = 0.0; } }) }
+    pub fn show(&self, visible: bool) { self.change(|s| { if visible && !s.visible { s.motion.rest(); s.rest = false; s.tally = Tally::new(); } s.visible = visible; if !visible { s.touch[2] = 0.0; if let Some(h) = &mut s.hands { h.let_go(); } } }) }
     pub fn look(&self, look: Look) { self.change(|s| s.look = look) }
     pub fn clock(&self, hour: f32, rate: f32) { self.change(|s| s.clock = Clock { hour, rate, at: Instant::now() }) }
     pub fn page(&self, page: f32) { self.shared.lock().page = page.clamp(0.0, 1.0); }
     pub fn touch(&self, x: f32, y: f32, down: bool) { self.shared.lock().touch = [x, y, down as u32 as f32]; }
+    /// How many pictures a second the display shows just now. A scene that aimed for more would take every frame for a late one.
+    pub fn screen(&self, rate: f32) { if rate >= 1.0 { self.shared.lock().screen = rate; } }
+    /// From now on the scene can be controlled. `thumb`: a finger in the lower left holds a thumb stick, for scenes in which one can walk.
+    pub fn control(&self, thumb: bool) { self.shared.lock().hands.get_or_insert_with(|| Hands::new(thumb)).thumb = thumb; }
+    /// Tells the hands something, if the scene can be controlled.
+    pub fn hands<R>(&self, f: impl FnOnce(&mut Hands) -> R) -> Option<R> { self.shared.lock().hands.as_mut().map(f) }
     /// See `Motion::feed`.
     pub fn sense(&self, a: [f32; 3]) {
         let mut s = self.shared.lock();
@@ -172,7 +181,7 @@ impl Drop for Player {
 pub(crate) struct Scene { pub api: &'static Api, pub p: *mut c_void, pub ready: bool }
 impl Drop for Scene { fn drop(&mut self) { unsafe { (self.api.close)(self.p) } } }
 
-struct Attached { id: u64, window: Arc<Window>, quality: u32, fps: f32 }
+struct Attached { id: u64, window: Arc<Window>, quality: u32, resolution: f32, fps: f32 }
 
 // Safety of the calls into `api`: all from this thread, in the order Api asks for, and a window is only passed on while `held` keeps it alive.
 fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
@@ -184,6 +193,8 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
     let mut missing = None; // what the scene has to do without
     let mut tried = 0; // with which extras
     let mut hopeless = false; // it fails without any extra, too, so none is to blame
+    let mut told = 0.0; // the resolution that the scene has heard of, which may take a window of another size
+    let mut missed = Moves::default(); // what was done by hand since the last frame that was drawn
     let (mut watched, mut seen) = (false, None::<Instant>); // whether the scene measures its frames, and when it last drew one, none if out of sight since
     let release = |scene: &Option<Scene>, on: &mut Option<Attached>| {
         if let Some(old) = on.take() {
@@ -197,11 +208,11 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
     loop {
         // what has changed
         if s.quit { drop(s); release(&scene, &mut on); return; }
-        if on.as_ref().is_some_and(|o| o.id != s.id || o.quality != s.look.quality) { drop(s); release(&scene, &mut on); s = shared.lock(); continue; }
+        if on.as_ref().is_some_and(|o| o.id != s.id || o.quality != s.look.quality || o.resolution != told) { drop(s); release(&scene, &mut on); s = shared.lock(); continue; }
         if s.rest && scene.is_some() { s.rest = false; drop(s); release(&scene, &mut on); scene = None; s = shared.lock(); continue; }
         let Some(window) = s.window.clone().filter(|w| s.visible && w.width > 0 && w.height > 0) else {
             s = shared.wake.wait(s).unwrap_or_else(|e| e.into_inner());
-            (last, next, seen) = (None, Instant::now(), None);
+            (last, next, seen, missed) = (None, Instant::now(), None, Moves::default());
             continue;
         };
         let (id, look) = (s.id, s.look);
@@ -211,7 +222,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
 
         // first time, or the graphics device was lost: load it, holding no window meanwhile
         if !scene.as_ref().is_some_and(|x| x.ready) {
-            let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, extras: look.extras, ..Default::default() };
+            let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, extras: look.extras, rate: look.fps.min(s.screen), resolution: look.resolution, ..Default::default() };
             drop(s);
             let p = unsafe { (api.open)(files.crash.as_ptr(), files.keep.as_ptr(), look.extras) };
             if !p.is_null() {
@@ -233,7 +244,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
                 if x.ready { scene = Some(x); missing = Some(why(api, "")).filter(|m| !m.is_empty()); }
             }
             s = shared.lock();
-            (drawn, watched, seen) = (0, false, None);
+            (drawn, watched, seen, told) = (0, false, None, look.resolution);
             if scene.is_some() { next = Instant::now(); }
             else {
                 failures += 1;
@@ -250,7 +261,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
             s.held = id;
             drop(s);
             let ok = unsafe { (api.attach)(p, window.raw, window.width, window.height, window.density, look.quality) };
-            on = Some(Attached { id, window, quality: look.quality, fps: 0.0 });
+            on = Some(Attached { id, window, quality: look.quality, resolution: told, fps: 0.0 });
             if !ok { release(&scene, &mut on); next = Instant::now() + Duration::from_millis(200); }
             s = shared.lock();
             continue;
@@ -260,13 +271,16 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         let dt = last.map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
         last = Some(now);
         let (tilt, down) = s.motion.next(dt);
-        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings, extras: look.extras };
+        let moves = s.hands.as_mut().map_or(Moves::default(), |h| h.next(dt).after(&missed));
+        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings, extras: look.extras, rate: look.fps.min(s.screen), resolution: look.resolution, moves };
         let watch = s.watch;
         drop(s);
         let o = on.as_mut().unwrap();
         if o.fps != look.fps { o.fps = look.fps; o.window.rate(look.fps); }
         if watch != watched { watched = watch; unsafe { (api.watch)(p, watch) } }
         let answer = unsafe { (api.frame)(p, &input) };
+        missed = if answer == DRAWN { Moves::default() } else { moves };
+        if answer == DRAWN { told = look.resolution; }
         let mut cost = Cost::default();
         if watch && answer == DRAWN { unsafe { (api.cost)(p, &mut cost) } }
         if answer == LOST || answer == RENEW { release(&scene, &mut on); scene = None; failures += (answer == LOST) as u32; }

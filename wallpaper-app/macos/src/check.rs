@@ -34,7 +34,7 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
     let (mut wrong, mut without) = (0, 0);
     for (name, quality, hour, settings, extras) in &cases {
         let start = Instant::now();
-        let result = one(api, [w, h], *quality, o.frames.unwrap_or(40), &Input { hour: *hour, settings: *settings, extras: *extras, ..Default::default() }).and_then(|rgba| {
+        let result = one(api, [w, h], *quality, o.frames.unwrap_or(40), &Input { hour: *hour, settings: *settings, extras: *extras, ..Default::default() }, None).and_then(|rgba| {
             let file = format!("pictures/{}-{name}.png", scene.id);
             save(&file, w, h, &rgba).map_err(|e| format!("{file}: {e}"))?;
             // a picture of one color is what a scene leaves when its shaders do nothing
@@ -48,11 +48,44 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
             Err(e) => { println!("{:16} {name:24} WRONG: {e}", scene.id); wrong += 1; }
         }
     }
-    println!("{:16} {} of {} fine", scene.id, cases.len() - without - wrong, cases.len() - without);
+    // what is done by hand has to show. The same frames with nothing done tell what would have changed anyway
+    let mut tries = 0;
+    if !scene.hands.is_empty() && o.extras == 0 {
+        let input = Input { hour, settings: plain, ..Default::default() };
+        let still = Moves { on: 1, ..Default::default() };
+        let run = |m: Moves| one(api, [w, h], 1, o.frames.unwrap_or(40), &input, Some(m));
+        match run(still) {
+            Err(e) => { println!("{:16} {:24} WRONG: {e}", scene.id, "by-hand"); wrong += 1; tries += 1; }
+            Ok(before) => for (name, m) in HANDS.iter().filter(|(n, _)| scene.hands.contains(&n.to_string())) {
+                tries += 1;
+                let result = run(m(still)).and_then(|rgba| {
+                    let file = format!("pictures/{}-by-hand-{name}.png", scene.id);
+                    save(&file, w, h, &rgba).map_err(|e| format!("{file}: {e}"))?;
+                    let far = rgba.iter().zip(&before).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / rgba.len() as f64;
+                    if far < 1.0 { Err(format!("nothing happens ({far:.2})")) } else { Ok(far) }
+                });
+                match result {
+                    Ok(far) => println!("{:16} {:24} ok  changes the picture by {far:.1} of 255", scene.id, format!("by-hand-{name}")),
+                    Err(e) => { println!("{:16} {:24} WRONG: {e}", scene.id, format!("by-hand-{name}")); wrong += 1; }
+                }
+            },
+        }
+    }
+    let all = cases.len() + tries - without;
+    println!("{:16} {} of {all} fine", scene.id, all - wrong);
     wrong == 0
 }
 
-fn one(api: &Api, [w, h]: [u32; 2], quality: u32, frames: u32, first: &Input) -> Result<Vec<u8>, String> {
+/// What a hand does in every frame, for each word that a scene.json may name.
+type Hand = fn(Moves) -> Moves;
+const HANDS: [(&str, Hand); 4] = [
+    ("look", |m| Moves { held: 1, look: [0.012, 0.0], ..m }),
+    ("zoom", |m| Moves { zoom: 1.02, ..m }),
+    ("walk", |m| Moves { walk: [0.0, 1.0], ..m }),
+    ("fly", |m| Moves { rise: 1.0, ..m }),
+];
+
+fn one(api: &Api, [w, h]: [u32; 2], quality: u32, frames: u32, first: &Input, hand: Option<Moves>) -> Result<Vec<u8>, String> {
     struct Open<'a>(&'a Api, *mut c_void);
     impl Drop for Open<'_> { fn drop(&mut self) { unsafe { (self.0.close)(self.1) } } }
     let why = |what: &str| Err(format!("{what}: {}", text(|t, n| unsafe { (api.why)(t, n) })));
@@ -65,14 +98,14 @@ fn one(api: &Api, [w, h]: [u32; 2], quality: u32, frames: u32, first: &Input) ->
         if !(api.load)(p, quality, first) { return why("does not load"); }
         if !(api.attach)(p, std::ptr::null_mut(), w, h, 2.0, quality) { return why("does not attach"); }
         for n in 0..frames {
-            let input = Input { dt: if n == 0 { 0.0 } else { 1.0 / 30.0 }, ..*first };
+            let input = Input { dt: if n == 0 { 0.0 } else { 1.0 / 30.0 }, moves: hand.unwrap_or_default(), ..*first };
             if (api.frame)(p, &input) != DRAWN { return why(&format!("stops at frame {n}")); }
         }
         (api.wait)(p);
         let mut rgba = vec![0; (w * h * 4) as usize];
         (api.detach)(p);
         // the size of the picture need not be the size that the scene likes to draw at
-        if !(api.attach)(p, std::ptr::null_mut(), w, h, 2.0, quality) || !(api.picture)(p, &Input { dt: 1.0 / 30.0, ..*first }, w, h, rgba.as_mut_ptr()) { return why("gives no picture"); }
+        if !(api.attach)(p, std::ptr::null_mut(), w, h, 2.0, quality) || !(api.picture)(p, &Input { dt: 1.0 / 30.0, moves: Moves { on: hand.is_some() as u32, ..Default::default() }, ..*first }, w, h, rgba.as_mut_ptr()) { return why("gives no picture"); }
         let said = text(|t, n| (api.why)(t, n));
         (api.detach)(p);
         if said.is_empty() { Ok(rgba) } else { Err(said) }

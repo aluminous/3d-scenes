@@ -4,8 +4,10 @@ usage: pictures.py libscene_x.so out.png [name=value ...]   e.g. hour=21 tilt=0.
 import ctypes as C, sys
 from PIL import Image
 
+class Moves(C.Structure):  # controls/src/hands.rs
+    _fields_ = [("on", C.c_uint32), ("held", C.c_uint32), ("run", C.c_uint32), ("pause", C.c_uint32), ("walk", C.c_float * 2), ("rise", C.c_float), ("look", C.c_float * 2), ("flick", C.c_float * 2), ("pan", C.c_float * 2), ("zoom", C.c_float), ("at", C.c_float * 2), ("tap", C.c_float * 3), ("fingers", C.c_float * 6)]
 class Input(C.Structure):  # adapter/abi.rs
-    _fields_ = [("dt", C.c_float), ("hour", C.c_float), ("page", C.c_float), ("tilt", C.c_float * 2), ("down", C.c_float * 3), ("touch", C.c_float * 3), ("settings", C.c_float * 16), ("extras", C.c_uint32)]
+    _fields_ = [("dt", C.c_float), ("hour", C.c_float), ("page", C.c_float), ("tilt", C.c_float * 2), ("down", C.c_float * 3), ("touch", C.c_float * 3), ("settings", C.c_float * 16), ("extras", C.c_uint32), ("rate", C.c_float), ("resolution", C.c_float), ("moves", Moves)]
 P, U, F, IN = C.c_void_p, C.c_uint32, C.c_float, C.POINTER(Input)
 class Api(C.Structure):
     _fields_ = [("abi", U), ("open", C.CFUNCTYPE(P, C.c_char_p, C.c_char_p, U)), ("cover", C.CFUNCTYPE(None, P, P, U, U, C.POINTER(F))), ("load", C.CFUNCTYPE(C.c_bool, P, U, IN)),
@@ -16,13 +18,13 @@ lib, out, *rest = sys.argv[1:]
 o = dict(a.split("=", 1) for a in rest)
 w, h = map(int, o.pop("size", "540x960").split("x"))
 quality, frames, extras = int(o.pop("quality", 2)), int(o.pop("frames", 30)), int(o.pop("extras", 0))
-i = Input(dt=1 / 30, hour=12, page=0.5, down=(0, -1, 0), extras=extras)
+i = Input(dt=1 / 30, hour=12, page=0.5, down=(0, -1, 0), extras=extras, rate=30, moves=Moves(zoom=1))
 for k, v in o.items():
     v = [float(x) for x in v.split(",")]
     if k in ("dt", "hour", "page"): setattr(i, k, v[0])
     else: getattr(i, k)[:len(v)] = v
 so = C.CDLL(lib); so.scene_api.restype = C.POINTER(Api); api = so.scene_api().contents
-assert api.abi == 4, api.abi
+assert api.abi == 5, api.abi
 s = api.open(None, None, extras); assert s, "no graphics device"
 assert api.load(s, quality, i) and api.attach(s, None, w, h, w / 411, quality)
 assert all(api.frame(s, i) == 0 for _ in range(frames))

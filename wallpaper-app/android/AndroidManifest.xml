@@ -14,7 +14,7 @@
             </intent-filter>
         </activity>
         <!-- turning the phone must not load the scene again -->
-        <activity android:name=".ScenePage" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden"/>
+        <activity android:name=".ScenePage" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation"/>
         <activity android:name=".BenchPage" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden"/>
         <!-- build.py puts one wallpaper and one settings alias here for each scene -->
         <!-- scenes -->

@@ -9,7 +9,7 @@ use wgpu::*;
 /// The scene brings these calls itself; it only leaves out the inputs that it has no use for.
 struct City { scene: Wallpaper, told: bool }
 
-fn input(i: &Input) -> wallpaper::Input<'_> { wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, gsr2: i.extras & GSR2 != 0, traced: Traced::without(i.extras >> PARTS) } }
+fn input(i: &Input) -> wallpaper::Input<'_> { wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, gsr2: i.extras & GSR2 != 0, traced: Traced::without(i.extras >> PARTS), rate: i.rate, resolution: i.resolution, moves: i.moves } }
 
 impl Core for City {
     const EXTRAS: u32 = RAYS | GSR2 | 0x7f << PARTS; // the parts are the fields of Traced, as in wallpaper/scene.json
