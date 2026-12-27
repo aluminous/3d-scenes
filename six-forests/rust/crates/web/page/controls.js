@@ -6,8 +6,8 @@ const narrow = () => innerWidth < 900;
 const brightScreen = matchMedia("(dynamic-range: high)");
 const touch = () => matchMedia("(pointer: coarse)").matches;
 const HINTS = {
-  fly: "W A S D to fly, E and Q for height, Shift for speed, drag to look, click to focus",
-  walk: "W A S D to walk, Shift to run, drag to look, scroll to zoom, click to focus",
+  fly: "W A S D to fly, E and Q for height, Shift for speed, drag or \u2190 \u2192 to look, scroll to zoom, click to focus, T for the tour",
+  walk: "W A S D to walk, Shift to run, E to fly, drag or \u2190 \u2192 to look, scroll to zoom, click to focus, T for the tour",
 };
 const NEXT_MODE = { tour: "walk", walk: "fly", fly: "tour" };
 
@@ -47,6 +47,8 @@ export class Controls {
   #regrow;
   #land = document.createElement("canvas");
   #wantsBright = false;
+  /** The camera mode that the buttons show. */
+  #mode = "";
 
   constructor(forest, sound, regrow) {
     this.#forest = forest;
@@ -226,7 +228,14 @@ export class Controls {
       if (e.target.type === "text" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       if (e.code === "KeyH") this.#hide(!document.body.classList.contains("bare"));
       if (e.code === "KeyC") this.#act(() => this.#forest.take(NEXT_MODE[this.#forest.status().mode]))();
-      if (e.code === "KeyP") this.#act(() => this.#forest.toggle_time())();
+      if (e.code === "KeyT") this.#act(() => this.#forest.take("tour"))();
+      if (e.code === "KeyM") this.#act(() => this.#sound.toggle())();
+      const country = /^Digit([1-9])$/.exec(e.code)?.[1] - 1;
+      if (country < this.#forest.biome_names().length) this.#act(() => this.#forest.go_to(country))();
+      // Space presses a button that has the focus
+      const space = e.code === "Space" && !e.target.closest?.("button");
+      if (space) e.preventDefault();
+      if (space || e.code === "KeyP") this.#act(() => this.#forest.toggle_time())();
     });
   }
 
@@ -242,6 +251,7 @@ export class Controls {
   /** Everything that changes only when somebody presses something. */
   sync() {
     const s = this.#forest.status();
+    this.#mode = s.mode;
     const pressed = (id, on) => $(id).setAttribute("aria-pressed", on);
     press("mode", s.mode);
     press("tier", s.automatic ? "auto" : s.detail);
@@ -262,6 +272,7 @@ export class Controls {
 
   /** Everything that changes by itself; called a few times a second. */
   tick(s = this.#forest.status()) {
+    if (s.mode !== this.#mode) return this.sync(); // who flies down to the ground walks on
     const idle = (id) => document.activeElement !== $(id);
     if (idle("time") || s.running) $("time").value = s.hour;
     explain("time", "clock", clock(s.hour));

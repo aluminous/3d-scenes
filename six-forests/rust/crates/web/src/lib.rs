@@ -315,6 +315,8 @@ impl Forest {
             "right" => Key::Right,
             "up" => Key::Up,
             "down" => Key::Down,
+            "look-left" => Key::LookLeft,
+            "look-right" => Key::LookRight,
             _ => Key::Fast,
         };
         self.steer(|scene| scene.engine.rig.press(key, down))
