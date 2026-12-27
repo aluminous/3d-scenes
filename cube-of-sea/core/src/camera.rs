@@ -11,6 +11,8 @@ pub const HOME: [f64; 2] = [FRAC_PI_4, 0.56];
 /// From just above the waterline to nearly overhead.
 const HEIGHTS: [f64; 2] = [-0.02, 1.45];
 const REACH: f64 = 36.0;
+/// How far a drag over the shorter side of the picture turns the view, radians.
+pub const DRAG: f64 = 3.4;
 
 /// Room along the edges of the picture that the controls take up.
 #[derive(Clone, Copy, Debug, Default)]
@@ -112,18 +114,26 @@ impl Camera {
 
     /// Turns the view by a drag.
     pub fn drag(&mut self, dx: f64, dy: f64) {
-        let k = 3.4 / self.w.min(self.h).min(900.0);
-        self.turn[0] -= dx * k;
-        self.turn[1] += dy * k;
+        let k = DRAG / self.w.min(self.h).min(900.0);
+        self.turn([-dx * k, dy * k]);
+    }
+    /// Turns the view to the right and up, radians.
+    pub fn turn(&mut self, [right, up]: [f64; 2]) {
+        self.turn[0] += right;
+        self.turn[1] += up;
         self.moving = true;
     }
     /// Lets it turn by itself, slower and slower.
-    pub fn spin(&mut self, speed: f64) {
-        self.spin = [speed, 0.0];
+    pub fn spin(&mut self, speed: [f64; 2]) {
+        self.spin = speed;
         self.moving = true;
     }
     pub fn zoom(&mut self, f: f64) {
-        self.zoom_want = (self.zoom_want * f).clamp(0.7, 2.6);
+        self.zoom_to(self.zoom_want * f);
+    }
+    /// Comes this near before long, whatever it was before.
+    pub fn zoom_to(&mut self, zoom: f64) {
+        self.zoom_want = zoom.clamp(0.7, 2.6);
         self.moving = true;
     }
 

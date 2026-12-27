@@ -1,12 +1,17 @@
 //! The scene as a live wallpaper: settings instead of controls, water that feels how the phone moves, and a yacht that
-//! finds its own way. What the app expects of it is in ../../../wallpaper-app/INTERFACE.md.
+//! finds its own way. Where the app lets people control it, their hands do what they do on the web page. What the app expects
+//! of it is in ../../../wallpaper-app/INTERFACE.md.
 
+mod visitor;
+
+use controls::Moves;
 use wgpu::{Device, Queue, TextureFormat, TextureView};
 
-use crate::camera::{HOME, Margins};
+use self::visitor::{Act, Visitor};
+use crate::camera::{Camera, HOME, Margins};
 use crate::cubes::CUBES;
 use crate::math::{ease, mix, random};
-use crate::scene::Tool;
+use crate::scene::{Keys, Tool};
 use crate::work::Job;
 use crate::world::{Heading, World};
 use crate::{Chip, Quality, Scene};
@@ -27,6 +32,8 @@ pub struct Input {
     pub down: [f32; 3],
     /// Where a finger is, from 0 to 1 from the top left.
     pub touch: Option<[f32; 2]>,
+    /// What people do where they can control the scene. They cannot on a home screen, and there `touch` counts instead.
+    pub moves: Moves,
 }
 
 /// At most, for each quality: in the picture, and in the water and the ground, which take the most work.
@@ -38,6 +45,8 @@ const STEPS: usize = 4;
 const LEVELS: [f64; 4] = [1.0, 0.86, 0.74, 0.63];
 /// Seconds between two pictures that are too many. The app asks for 30 pictures a second or more.
 const LATE: f64 = 0.038;
+/// Seconds for which the yacht stays where people have taken it before it goes its own way again.
+const LEFT_ALONE: f64 = 20.0;
 
 pub struct Wallpaper {
     chip: Chip,
@@ -54,6 +63,9 @@ pub struct Wallpaper {
     turn: [f64; 2],
     finger: Option<Finger>,
     pilot: Pilot,
+    /// Whether people can control the scene. Then the view stays as they turned it, and this is how near it was asked to be.
+    visited: Option<f64>,
+    visitor: Visitor,
 }
 
 /// Where a finger came down, where it is now, and since when.
@@ -81,7 +93,7 @@ impl Wallpaper {
         let scene = Scene::new(chip.clone(), quality, which(first.settings[0]), false).await;
         Wallpaper {
             chip, quality, scene, known: None, size: [1.0; 2], pixels: [1; 2], share: 1.0, pace: Pace::default(),
-            turn: [0.0; 2], finger: None, pilot: Pilot::default(),
+            turn: [0.0; 2], finger: None, pilot: Pilot::default(), visited: None, visitor: Visitor::default(),
         }
     }
 
@@ -91,6 +103,7 @@ impl Wallpaper {
             self.quality = grade(quality);
             self.scene = Job::new(Scene::new(self.chip.clone(), self.quality, self.scene.cube(), false)).finish();
             (self.known, self.finger, self.pace) = (None, None, Pace::default());
+            (self.visited, self.visitor) = (None, Visitor::default());
         }
         let [w, h] = [width, height].map(|v| f64::from(v.max(1)));
         self.size = [w, h].map(|v| v / f64::from(density).max(0.1));
@@ -119,7 +132,7 @@ impl Wallpaper {
     }
     /// All of that but the drawing.
     pub fn update(&mut self, input: &Input) {
-        let Input { settings: [cube, sea, anchored, near], tilt, down, touch, .. } = *input;
+        let Input { settings: [cube, sea, anchored, near], tilt, down, touch, moves, .. } = *input;
         let (dt, page) = (within(input.dt, 0.0, 0.1, 0.0), within(input.page, 0.0, 1.0, 0.5));
         let (cube, sea, near) = (which(cube), within(sea, 0.0, 1.0, 0.35), within(near, 1.0, 2.0, 1.0));
         let scene = &mut self.scene;
@@ -143,7 +156,8 @@ impl Wallpaper {
             scene.feel(down.map(f64::from), dt);
         }
 
-        let touch = touch.map(|at| [0, 1].map(|k| within(at[k], 0.0, 1.0, 0.5) * self.size[k]));
+        let by_hand = moves.on != 0;
+        let touch = touch.filter(|_| !by_hand).map(|at| [0, 1].map(|k| within(at[k], 0.0, 1.0, 0.5) * self.size[k]));
         match (touch, &mut self.finger) {
             (Some(at), None) => {
                 scene.press(0, at, Tool::Finger);
@@ -164,11 +178,41 @@ impl Wallpaper {
         let tilt = tilt.map(|v| within(v, -1.0, 1.0, 0.0));
         let want = [0.8 * (page - 0.5) - 0.10 * tilt[0], -0.08 * tilt[1]];
         let k = if dt == 0.0 { 1.0 } else { ease(dt, 0.1) };
-        self.turn = [0, 1].map(|i| mix(self.turn[i], want[i], k));
-        scene.camera.look([HOME[0] + self.turn[0], HOME[1] + self.turn[1]], near);
+        let was = self.turn;
+        self.turn = [0, 1].map(|i| mix(was[i], want[i], k));
+        if let (true, Some(asked)) = (by_hand, self.visited) {
+            scene.camera.turn([0, 1].map(|i| self.turn[i] - was[i]));
+            if near != asked {
+                scene.camera.zoom_to(near);
+            }
+        } else {
+            scene.camera.look([HOME[0] + self.turn[0], HOME[1] + self.turn[1]], near);
+        }
+
+        let paused = by_hand && moves.pause != 0;
+        if by_hand || self.visited.is_some() {
+            let acts = if by_hand { self.visitor.follow(&moves, self.size) } else { self.visitor.leave() };
+            for act in acts {
+                match act {
+                    Act::Press(id, at, tool) => _ = scene.press(id, at, tool),
+                    Act::Drag(id, at) => scene.drag(id, at),
+                    Act::Release(id, tap) => _ = scene.release(id, tap),
+                    Act::Turn(by) => scene.camera.turn(by),
+                    Act::Zoom(closer) => scene.camera.zoom(closer),
+                }
+            }
+            // The same as with the keys on the web page
+            let [rudder, ahead] = moves.walk.map(|v| within(v, -1.0, 1.0, 0.0));
+            scene.keys = Keys { throttle: if ahead < 0.0 { 0.7 * ahead } else { ahead }, rudder, spin: [0.0, within(moves.rise, -1.0, 1.0, 0.0)] };
+            scene.pause(paused);
+        }
+        self.visited = by_hand.then_some(near);
 
         if anchored < 0.5 {
-            self.pilot.steer(scene.world(), dt);
+            self.pilot.steer(scene.world(), if paused { 0.0 } else { dt });
+            if by_hand && (moves.walk != [0.0; 2] || scene.world().boat.grab.is_some()) {
+                (self.pilot.to, self.pilot.left, scene.world().heading) = (None, LEFT_ALONE, None);
+            }
         } else {
             let home = CUBES[scene.cube()].home;
             let world = scene.world();
@@ -182,6 +226,9 @@ impl Wallpaper {
     /// The number of the cube on show, and what goes on in it.
     pub fn cube(&self) -> usize {
         self.scene.cube()
+    }
+    pub fn camera(&self) -> &Camera {
+        &self.scene.camera
     }
     pub fn world(&mut self) -> &mut World {
         self.scene.world()

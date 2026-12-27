@@ -250,10 +250,10 @@ const live = {
       return [ok, 'from', before, 'to', await ask(value)];
     };
     await ask(() => app.world.reset()); // while it arrives, the yacht speeds up by itself
-    const [drives, ...speeds] = await hold('ArrowUp', () => app.world.boat.speed, (was) => app.world.boat.speed > was + 1);
-    say(drives, 'arrow up speeds the yacht up', ...speeds);
-    const [turns, ...angles] = await hold('e', () => app.camera.az, (was) => Math.abs(app.camera.az - was) > 0.2);
-    say(turns, 'E turns the view', ...angles);
+    const [drives, ...speeds] = await hold('w', () => app.world.boat.speed, (was) => app.world.boat.speed > was + 1);
+    say(drives, 'W speeds the yacht up', ...speeds);
+    const [turns, ...angles] = await hold('ArrowRight', () => app.camera.az, (was) => Math.abs(app.camera.az - was) > 0.2);
+    say(turns, 'arrow right turns the view', ...angles);
     await page.keyboard.press('+');
     say(await until(page, () => app.camera.zoom > 1.1), 'plus zooms to', await ask(() => app.camera.zoom));
 

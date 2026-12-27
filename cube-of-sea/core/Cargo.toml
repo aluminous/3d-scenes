@@ -6,6 +6,7 @@ description = "A cube of sea with a yacht in it: simulation and drawing, without
 publish = false
 
 [dependencies]
+controls = { path = "../../controls" }
 bytemuck = { version = "1", features = ["derive"] }
 glam = { version = "0.34", default-features = false, features = ["std", "f64"] }
 half = { version = "2", features = ["bytemuck"] }

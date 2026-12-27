@@ -117,7 +117,7 @@ function enter(place) {
   document.body.classList.remove('told');
   clearTimeout(app.telling);
   app.telling = setTimeout(() => document.body.classList.add('told'), 9000);
-  canvas.setAttribute('aria-label', `${place.about} Arrow keys drive the yacht, Q and E turn the view, plus and minus zoom, space pauses, 1 to 4 change the cube.`);
+  canvas.setAttribute('aria-label', `${place.about} W A S D drive the yacht, the left and right arrows turn the view, E and Q raise and lower it, plus and minus zoom, space pauses, 1 to 4 change the cube.`);
   showChoice(place.id);
   camera.base = place.base;
   camera.peak = place.peak;

@@ -75,7 +75,7 @@ function entered() {
   $('hint').textContent = cube.hint;
   clearTimeout(app.telling);
   app.telling = setTimeout(() => document.body.classList.add('told'), 9000);
-  canvas.setAttribute('aria-label', `${cube.about} Arrow keys drive the yacht, Q and E turn the view, plus and minus zoom, space pauses, 1 to 4 change the cube.`);
+  canvas.setAttribute('aria-label', `${cube.about} W A S D drive the yacht, the left and right arrows turn the view, E and Q raise and lower it, plus and minus zoom, space pauses, 1 to 4 change the cube.`);
   showChoice(cube.id);
   showSea(app.sea.sea());
   pace.times.length = pace.sum = 0;
@@ -215,8 +215,8 @@ function pointers() {
 
 const keys = new Set(); // that are down, by what they do
 function keyboard() {
-  const drive = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
-  const view = { KeyQ: 'q', KeyE: 'e' };
+  const drive = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', KeyD: 'right' };
+  const view = { ArrowLeft: 'turnLeft', ArrowRight: 'turnRight', KeyE: 'raise', KeyQ: 'lower' };
   addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const { tagName } = e.target; // some of them have the keyboard for themselves
@@ -302,7 +302,7 @@ function tick(now) {
   const ms = app.last ? now - app.last : 16;
   app.last = now;
   if (app.fit || app.ratio !== devicePixelRatio) fit(); // the window may have moved to another screen
-  sea.keys(on('up') - 0.7 * on('down'), on('right') - on('left'), on('e') - on('q'));
+  sea.keys(on('up') - 0.7 * on('down'), on('right') - on('left'), on('turnRight') - on('turnLeft'), on('raise') - on('lower'));
   if (sea.is_lost()) return lost();
   if (sea.update(Math.min(ms / 1000, 0.1))) sea.draw();
   requestAnimationFrame(tick);

@@ -22,6 +22,10 @@ wallpaper from the same core. Everything on the list for this scene is done but 
 - Wallpaper: runs through its own calls in all four cubes, also with odd sizes, sensors that give nonsense, changes of cube and
   quality, and for minutes on end. The water runs to whichever side the phone is tipped, and shaking throws it up. The yacht
   and the animals take another course after every start.
+- In the app and in the window on a Mac, the wallpaper can be controlled as on the page (`core/src/wallpaper/visitor.rs`): one
+  finger stirs the water, lifts the yacht, or turns the block from its sides and from beside it; two fingers turn and zoom
+  from anywhere. W A S D or the left stick drive the yacht, the left and right arrows or the right stick turn the view, E and
+  Q raise and lower it, and while it is paused every finger turns. The view stays as it was turned. The page has the same keys.
 - Page and wallpaper keep up with a slow or hot device: while pictures come late, the water is worked out for fewer pixels,
   step by step, and for more again once there is time. On battery saver the wallpaper does the same.
 - Bug check of the original by two reviewers. The fixes are in both versions.

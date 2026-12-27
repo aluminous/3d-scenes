@@ -186,12 +186,12 @@ const parts = {
     const { page, ask, wait, cube, paused, dials, find, hold, picture } = await enter('sand'), { keyboard } = page;
     const yacht = () => find('yacht'), press = (key) => [() => keyboard.down(key), () => keyboard.up(key)];
     await wait(7);
-    const [from, to] = await hold(yacht, 3, ...press('ArrowUp'));
-    say(far(from, to) > 40, 'arrow up drives the yacht over', far(from, to), 'pixels');
+    const [from, to] = await hold(yacht, 3, ...press('w'));
+    say(far(from, to) > 40, 'W drives the yacht over', far(from, to), 'pixels');
     await ask(() => app.sea.reset());
     await wait(2);
-    const [before, turned] = await hold(dials, 1, ...press('e')), by = turned.course - before.course;
-    say(Math.abs(by) > 0.3, 'E turns the view by', by);
+    const [before, turned] = await hold(dials, 1, ...press('ArrowRight')), by = turned.course - before.course;
+    say(Math.abs(by) > 0.3, 'arrow right turns the view by', by);
     const small = await yacht();
     for (let i = 0; i < 4; i++) await keyboard.press('+');
     await wait(1);

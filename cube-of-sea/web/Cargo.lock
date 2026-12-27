@@ -104,6 +104,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "controls"
+version = "0.1.0"
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -120,6 +124,7 @@ name = "cube-of-sea"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "glam",
  "half",
  "wgpu",

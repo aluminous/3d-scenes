@@ -8,11 +8,17 @@ use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::time::Instant;
 
+use controls::Moves;
 use cube_of_sea::math::shuffle;
 use cube_of_sea::wallpaper::{Input, Wallpaper};
 use wgpu::*;
 
-const USUAL: Input = Input { dt: 1.0 / 30.0, settings: [0.0, 0.35, 0.0, 1.0], page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: None };
+const USUAL: Input = Input { dt: 1.0 / 30.0, settings: [0.0, 0.35, 0.0, 1.0], page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: None, moves: PLAYS };
+/// Nobody can control it, as on a home screen.
+const PLAYS: Moves = Moves {
+    on: 0, held: 0, run: 0, pause: 0, walk: [0.0; 2], rise: 0.0, look: [0.0; 2], flick: [0.0; 2], pan: [0.0; 2], zoom: 1.0, at: [0.5; 2], tap: [0.0; 3],
+    fingers: [[0.0; 3]; 2],
+};
 const NAMES: [&str; 4] = ["sandbank", "reef", "deep sea", "ice"];
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
@@ -230,6 +236,103 @@ fn a_finger_stirs_the_water() {
     assert!(after > before + 0.1);
     phone.run(1.0, &anchored);
     phone.draw(&anchored);
+}
+
+/// One finger here, in the app.
+fn finger(x: f32, y: f32) -> Input {
+    Input { moves: Moves { on: 1, held: 1, at: [x, y], fingers: [[x, y, 1.0], [0.0; 3]], ..PLAYS }, ..USUAL }
+}
+
+#[test]
+fn hands_turn_it_in_the_app() {
+    let mut phone = Phone::new(0, &USUAL);
+    let nobody = Input { moves: Moves { on: 1, ..PLAYS }, ..USUAL };
+    // Direction and height that it is seen from, and how far away
+    let view = |phone: &Phone| {
+        let eye = phone.wallpaper.camera().now().eye;
+        [eye.x.atan2(eye.z), (eye.y / eye.length()).asin(), eye.length()]
+    };
+    let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.02 * b.abs().max(1.0));
+    phone.run(5.0, &nobody);
+    let home = view(&phone);
+    assert!((home[0] - 0.785).abs() < 0.01);
+
+    // Beside the block and on its glass sides: to the right, and it turns from left to right
+    for y in [0.15, 0.62] {
+        let before = view(&phone);
+        for i in 0..=10 {
+            phone.wallpaper.update(&finger(0.3 + 0.02 * i as f32, y));
+        }
+        let turned = view(&phone);
+        assert!((0.5..0.9).contains(&(before[0] - turned[0])), "from {before:?} to {turned:?}");
+        phone.wallpaper.update(&Input { moves: Moves { held: 0, fingers: PLAYS.fingers, ..finger(0.5, y).moves }, ..USUAL });
+        phone.run(0.1, &nobody);
+        assert!(view(&phone)[0] < turned[0] - 0.02, "it glides on");
+        phone.run(3.0, &nobody);
+        let rests = view(&phone);
+        phone.run(5.0, &nobody);
+        assert!(near(view(&phone), rests), "and stays as it was turned");
+    }
+
+    // On the water a finger stirs
+    let before = view(&phone);
+    for i in 0..=10 {
+        phone.wallpaper.update(&finger(0.45 + 0.02 * i as f32, 0.42));
+    }
+    assert!(!phone.wallpaper.world().fingers.is_empty() && near(view(&phone), before));
+    // until a second one comes: both turn it, wherever they are
+    for i in 0..=10 {
+        let x = 0.02 * i as f32;
+        let mut both = finger(0.65 - x, 0.42);
+        (both.moves.held, both.moves.fingers[1]) = (2, [0.85 - x, 0.42, 1.0]);
+        phone.wallpaper.update(&both);
+    }
+    let turned = view(&phone);
+    assert!(phone.wallpaper.world().fingers.is_empty() && turned[0] > before[0] + 0.5 && near([0.0, 0.0, turned[2]], [0.0, 0.0, before[2]]));
+    phone.run(3.0, &nobody);
+
+    // The wheel and the setting
+    let mut wheel = nobody;
+    wheel.moves.zoom = 1.5;
+    phone.wallpaper.update(&wheel);
+    phone.run(2.0, &nobody);
+    let closer = view(&phone);
+    assert!(closer[2] < turned[2] * 0.75);
+    let asked = Input { settings: [0.0, 0.35, 0.0, 1.2], ..nobody };
+    phone.run(2.0, &asked);
+    assert!((view(&phone)[2] - closer[2] * 1.25).abs() < 0.1 * closer[2]);
+
+    // Never far below the surface or over the top. The view is of the middle of the block, a little lower than that
+    for rise in [1.0, -1.0] {
+        phone.run(5.0, &Input { moves: Moves { rise, ..nobody.moves }, ..asked });
+        phone.draw(&asked);
+        assert!((-0.15..1.58).contains(&view(&phone)[1]), "{:?}", view(&phone));
+    }
+
+    // Back on a home screen everything is as ever
+    phone.run(1.0, &USUAL);
+    let back = view(&phone);
+    assert!(near(back, home), "{back:?} instead of {home:?}");
+}
+
+#[test]
+fn hands_steer_and_stop_it() {
+    let mut phone = Phone::new(0, &USUAL);
+    phone.run(8.0, &USUAL);
+    let ahead = Input { moves: Moves { on: 1, walk: [0.0, 1.0], ..PLAYS }, ..USUAL };
+    phone.run(1.0, &ahead);
+    assert!(phone.wallpaper.world().boat.throttle == 1.0 && phone.wallpaper.world().boat.speed() > 0.5);
+    let nobody = Input { moves: Moves { walk: [0.0; 2], ..ahead.moves }, ..USUAL };
+    phone.run(15.0, &nobody);
+    assert!(phone.wallpaper.world().heading.is_none(), "the yacht does not go its own way so soon");
+
+    let still = Input { moves: Moves { pause: 1, ..nobody.moves }, ..USUAL };
+    phone.wallpaper.update(&still);
+    let time = phone.wallpaper.world().time;
+    phone.run(1.0, &still);
+    assert_eq!(phone.wallpaper.world().time, time);
+    phone.run(1.0, &USUAL);
+    assert!(phone.wallpaper.world().time > time + 0.9);
 }
 
 #[test]

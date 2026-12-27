@@ -170,9 +170,9 @@ impl Sea {
         name(self.scene.under([x, y]))
     }
 
-    /// What the keyboard does: power ahead, rudder to starboard, and turning the view.
-    pub fn keys(&mut self, throttle: f64, rudder: f64, spin: f64) {
-        self.scene.keys = Keys { throttle, rudder, spin };
+    /// What the keyboard does: power ahead, rudder to starboard, and turning the view to the right and up.
+    pub fn keys(&mut self, throttle: f64, rudder: f64, right: f64, up: f64) {
+        self.scene.keys = Keys { throttle, rudder, spin: [right, up] };
     }
     pub fn zoom(&mut self, factor: f64) {
         self.scene.camera.zoom(factor);
