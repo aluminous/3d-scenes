@@ -83,7 +83,7 @@ impl Dunes {
         let gpu = Gpu { device, queue, timer: None };
         let place = place.min(PLACES.len() - 1);
         let scene = Scene::new(gpu, config.format, Effort { fine, samples: 4, upscale: 1., turn: 0. }, size, place);
-        let camera = Camera::new(&PLACES[place], scene.land(), size.map(|n| n as f32));
+        let camera = Camera::new(scene.as_it_is(), scene.land(), size.map(|n| n as f32));
         let now = Now {
             dt: 0.,
             hour: PLACES[place].hour,
@@ -134,6 +134,9 @@ impl Dunes {
     pub fn draw(&mut self, seconds: f32) {
         use CurrentSurfaceTexture::{Suboptimal, Success};
         self.now.dt = seconds;
+        if self.scene.work(seconds) {
+            self.arrive();
+        }
         self.run(seconds);
         self.now.stand = Some(self.camera.step(self.scene.land(), seconds));
         if let Success(t) | Suboptimal(t) = self.surface.get_current_texture() {
@@ -157,9 +160,22 @@ impl Dunes {
         self.film.moves != Moves::Not
     }
 
-    /// Where we are.
+    /// Where we are, or will be as soon as the land there is made.
     pub fn place(&self) -> usize {
-        self.scene.place()
+        self.scene.wanted()
+    }
+
+    /// Makes a new land from a number, and shows it from above meanwhile. 0: the one from the beginning.
+    pub fn make(&mut self, seed: u32) {
+        self.scene.make(seed, true);
+        if self.scene.making().is_none() {
+            self.arrive();
+        }
+    }
+
+    /// How much of the land that we wait for is made, 0 to 1. Nothing: we are there.
+    pub fn making(&self) -> Option<f32> {
+        self.scene.making()
     }
 
     pub fn places() -> Vec<String> {
@@ -174,17 +190,16 @@ impl Dunes {
     /// To the viewpoint of a place. `glide`: whether to go back there bit by bit if we are at this place already.
     pub fn go(&mut self, place: usize, glide: bool) {
         let place = place.min(PLACES.len() - 1);
-        self.film.enter();
-        if place == self.scene.place() && glide {
+        if place == self.scene.wanted() && glide {
+            self.film.enter();
             if !self.filming() {
                 self.camera.go_back();
             }
             return;
         }
         self.scene.visit(place);
-        self.camera = Camera::new(&PLACES[place], self.scene.land(), self.size());
-        if self.filming() {
-            self.lead(0.);
+        if self.scene.making().is_none() {
+            self.arrive();
         }
     }
 
@@ -254,9 +269,18 @@ impl Dunes {
         self.scene.size().map(|n| n as f32)
     }
 
+    /// We stand somewhere else now.
+    fn arrive(&mut self) {
+        self.camera = Camera::new(self.scene.as_it_is(), self.scene.land(), self.size());
+        self.film.enter();
+        if self.filming() {
+            self.lead(0.);
+        }
+    }
+
     /// Lets the film run, if one does and nobody has taken over.
     fn run(&mut self, dt: f32) {
-        if self.film.moves == Moves::Not {
+        if self.film.moves == Moves::Not || self.making().is_some() {
             return;
         }
         if !self.camera.led() {
@@ -272,6 +296,6 @@ impl Dunes {
 
     fn lead(&mut self, dt: f32) {
         let place = self.scene.place();
-        self.camera.lead(self.scene.land(), self.film.stand(&PLACES[place], place, self.size()), dt);
+        self.camera.lead(self.scene.land(), self.film.stand(self.scene.as_it_is(), place, self.size()), dt);
     }
 }

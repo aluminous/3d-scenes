@@ -21,7 +21,7 @@ use crate::{air, moon, pack, tile};
 use wgpu::*;
 
 /// What can change from one frame to the next.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Now {
     /// Seconds since the last frame.
     pub dt: f32,
@@ -83,6 +83,14 @@ struct Frame {
     face: [f32; 4],
     shown: [f32; 4],
     marks: [[f32; 4]; marks::MOST],
+}
+
+/// How long it takes to go dark between a land as it grows and a place on it, and to get light again.
+const FADE: f32 = 0.8;
+
+fn light_after(left: f32) -> f32 {
+    let t = 1. - (left / FADE).clamp(0., 1.);
+    t * t * (3. - 2. * t)
 }
 
 fn four(a: V3, w: f32) -> [f32; 4] {
@@ -180,8 +188,8 @@ pub struct Scene {
     /// Whether the new land is shown as it grows, or only when it is there.
     open: bool,
     map: Option<Map>,
-    /// How often another place or land has come.
-    came: u32,
+    /// How dark it is while a new land comes: seconds since the old one began to go, or until the new one is light.
+    fade: f32,
     format: TextureFormat,
     screen: Screen,
     /// Seconds that the wind has blown, going round after some hours.
@@ -485,7 +493,7 @@ impl Scene {
             wanted: place,
             open: false,
             map: None,
-            came: 0,
+            fade: 0.,
             format,
             screen,
             clock: 700.,
@@ -684,11 +692,6 @@ impl Scene {
         self.wanted
     }
 
-    /// Another number each time another place or land has come.
-    pub fn came(&self) -> u32 {
-        self.came
-    }
-
     /// How many squares of ground were drawn last.
     pub fn squares(&self) -> usize {
         self.chosen.len()
@@ -701,6 +704,7 @@ impl Scene {
 
     pub fn visit(&mut self, place: usize) {
         self.wanted = place.min(PLACES.len() - 1);
+        self.fade = 0.;
         self.come();
     }
 
@@ -714,6 +718,7 @@ impl Scene {
             }
         }
         self.open = open;
+        self.fade = 0.;
         self.come();
     }
 
@@ -731,12 +736,44 @@ impl Scene {
         (self.here.seed, self.here.place) != (self.terrain.seed, self.wanted)
     }
 
+    /// Whether a new land is shown from above, because it is still being made.
+    fn above(&self) -> bool {
+        self.waits() && self.open && (self.terrain.seed != 0) && self.map.is_some()
+    }
+
+    /// Has to be called before each frame. Goes on with the land that is waited for, if there is one, and goes there once it is
+    /// made. Returns whether it came just now: then everything is somewhere else.
+    pub fn work(&mut self, dt: f32) -> bool {
+        if !self.waits() {
+            self.fade = (self.fade - dt).max(0.);
+            return false;
+        }
+        let which = PLACES[self.wanted].land;
+        // nobody should notice what is made while something else is shown
+        self.terrain.go_on(&self.gpu, which, dt, if self.open { 0.040 } else { 0.006 });
+        if self.open && self.map.is_none() {
+            self.map = Some(Map::new(&self.gpu, self.format));
+        }
+        if self.terrain.has(which) {
+            // what is shown now goes dark first
+            self.fade += dt;
+            if self.fade < FADE && dt > 0. {
+                return false;
+            }
+            self.fade = FADE;
+        }
+        self.come()
+    }
+
     /// Goes to the place that is wanted, if it is there. Returns whether it came just now.
     fn come(&mut self) -> bool {
         let place = self.wanted;
         let comes = self.waits() && self.terrain.has(PLACES[place].land);
         if comes {
             self.enter(place, self.terrain.place(place));
+            if let Some(map) = &mut self.map {
+                map.forget();
+            }
         }
         comes
     }
@@ -768,7 +805,6 @@ impl Scene {
             land,
         );
         self.outcrops.enter(&self.gpu, as_it_is.at, &mut self.here.land);
-        self.came = self.came.wrapping_add(1);
         self.focus = None;
         self.forget();
     }
@@ -903,25 +939,12 @@ impl Scene {
     }
 
     pub fn frame(&mut self, target: &TextureView, now: &Now) {
-        if self.terrain.seed != 0 {
-            let which = PLACES[self.wanted].land;
-            let waits = self.waits();
-            // nobody should notice what is only made in case somebody goes there
-            let most = if !waits {
-                0.005
-            } else if self.open {
-                0.030
-            } else {
-                0.010
-            };
-            self.terrain.go_on(&self.gpu, which, now.dt, most);
-            if waits && !self.come() && self.open {
-                let map = self.map.get_or_insert_with(|| Map::new(&self.gpu, self.format));
-                if let Some(s) = self.terrain.growing(which, now.light) {
-                    map.draw(&self.gpu, target, self.screen.size, now.dt, &s);
-                    return;
-                }
-            }
+        if self.above() {
+            let map = self.map.as_mut().expect("the map");
+            let light = now.light * light_after(self.fade);
+            let sight = self.terrain.growing(PLACES[self.wanted].land);
+            map.draw(&self.gpu, target, self.screen.size, now.dt, light, sight);
+            return;
         }
         let p = self.here.as_it_is;
         let blown = now.dt * (0.4 + 0.9 * now.wind);
@@ -1074,7 +1097,7 @@ impl Scene {
             ],
             slide: here.slides.as_ref().map_or([[0.; 4]; 2], |s| s.place(p.at)),
             face: [north[0], north[1], shift[0], shift[1]],
-            shown: [now.light, 0., 0., 0.],
+            shown: [now.light * light_after(self.fade), 0., 0., 0.],
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));

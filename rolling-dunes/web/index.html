@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Rolling dunes</title>
-<meta name="claude:search" content="A live 3D desert: rolling sand dunes under a dust-colored sky, from a wide sand sea and a great star dune down to wind ripples and single grains. Visitors go between nine places, look around, fly over the sand and come down until single grains show, and change the time of day, wind and dust, from noon through a red dusk to a starry night. Realistic real-time WebGPU, written in Rust.">
+<meta name="claude:search" content="A live 3D desert: rolling sand dunes under a dust-colored sky, from a wide sand sea and a great star dune down to wind ripples and single grains. Visitors go between nine places, let the wind shape new random lands, look around, fly over the sand and come down until single grains show, and change the time of day, wind and dust, from noon through a red dusk to a starry night. Realistic real-time WebGPU, written in Rust.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="modulepreload" href="web.js">
 <link rel="preload" href="web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
@@ -16,6 +16,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 canvas.held{cursor:grabbing}
 h1{position:fixed;left:24px;top:18px;margin:0;font-size:clamp(28px,3.4vw,42px);font-weight:600;line-height:1.05;color:#fff6ea;pointer-events:none;text-shadow:0 1px 14px #3a211b90,0 0 3px #3a211b60}
 #hint{position:fixed;left:24px;top:calc(24px + clamp(32px,3.8vw,48px));margin:0;color:#fff6ea;text-shadow:0 0 3px #3a211bc0,0 1px 12px #3a211bc0;pointer-events:none;transition:opacity 1.2s;max-width:min(86vw,46ch)}
+#making{position:fixed;left:24px;top:calc(24px + clamp(32px,3.8vw,48px));margin:0;background:#3a211be6;border-radius:10px;padding:8px 16px;font-variant-numeric:tabular-nums;pointer-events:none;max-width:min(86vw,46ch)}
+#making[hidden]{display:none}
 button{font:inherit;color:inherit;background:none;border:0;border-radius:6px;min-height:44px;padding:6px 14px;cursor:pointer}
 button:hover{background:#ffffff14}
 button[aria-pressed=true]{background:var(--sand);color:var(--shade)}
@@ -47,6 +49,7 @@ body.bare h1,body.bare #bar,body.bare #hint{display:none}
 <canvas id="c" tabindex="0" aria-label="Live 3D view of rolling sand dunes. Arrow keys turn the view, W A S D walk, Q and E go down and up."></canvas>
 <h1>Rolling dunes</h1>
 <p id="hint"></p>
+<p id="making" role="status" hidden></p>
 <div id="bar">
   <div class="row" id="views" role="group" aria-label="Places"></div>
   <div id="right">
@@ -56,6 +59,8 @@ body.bare h1,body.bare #bar,body.bare #hint{display:none}
       <label for="dust">Dust</label><input id="dust" type="range" min="0" max="1" step="0.01" value="0.25"><output id="dustt" for="dust"></output>
       <span id="caml">Camera</span>
       <div class="row" role="group" aria-labelledby="caml" id="camera"><button aria-pressed="true">Still</button><button aria-pressed="false">Moving</button><button aria-pressed="false" title="Goes from one place to the next">Tour</button></div>
+      <span id="landl">Land</span>
+      <div class="row" role="group" aria-labelledby="landl"><button id="anew" title="Lets the wind shape a land that nobody has seen">Generate</button><button id="first" hidden>Back to the first</button></div>
       <span id="lookl">Look</span>
       <div class="row" role="group" aria-labelledby="lookl"><button id="photo" aria-pressed="true">Photo</button><button id="true" aria-pressed="false">True color</button></div>
       <span id="upl">Upscaling</span>

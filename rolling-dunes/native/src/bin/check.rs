@@ -243,14 +243,25 @@ fn main() {
 
     let nan = f32::NAN;
     let hand = Hand::default();
-    let plain = Input { dt: 1. / 30., hour: 17., settings: &[0., 0.5, 0.25, 0., 0.], page: 0.5, tilt: [0.; 2], hand };
+    let plain = Input {
+        dt: 1. / 30.,
+        hour: 17.,
+        settings: &[0., 0.5, 0.25, 0., 0.],
+        page: 0.5,
+        tilt: [0.; 2],
+        day: 20_000,
+        hand,
+    };
     let two = Hand { fingers: 2, at: [0.5, 0.8], ..hand };
     let odd = [
         ("plain", plain),
         ("back again", Input { dt: 0., ..plain }),
         ("another place", Input { settings: &[4., 1., 1., 1.], ..plain }),
         ("sand up close", Input { settings: &[7., 0.5, 0.2, 0.], ..plain }),
-        ("another each time", Input { settings: &[8., 0., 0., 0.], dt: 0., ..plain }),
+        ("another each time", Input { settings: &[9., 0., 0., 0.], dt: 0., ..plain }),
+        ("another land", Input { settings: &[3., 0.5, 0.25, 0., 0., 0., 1.], ..plain }),
+        ("the day after", Input { settings: &[3., 0.5, 0.25, 0., 0., 0., 1.], day: 20_001, dt: 0., ..plain }),
+        ("the first land again", Input { settings: &[3., 0.5, 0.25, 0., 0., 0., 0.], ..plain }),
         ("no such place", Input { settings: &[99., 7., -3., 5.], ..plain }),
         ("below zero", Input { settings: &[-3., nan, nan, nan], ..plain }),
         ("no settings", Input { settings: &[], ..plain }),

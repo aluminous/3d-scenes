@@ -20,15 +20,16 @@ pub struct Map {
     params: Buffer,
     /// What lies in the middle and how wide the picture is, in meters, as was shown last.
     seen: Option<([f32; 2], f32)>,
+    last: Option<Sight>,
 }
 
 /// What there is to see: a land that goes round, how large its cells are, and where one will stand, if that is known.
-pub struct Sight<'a> {
-    pub land: &'a Texture,
+#[derive(Clone)]
+pub struct Sight {
+    pub land: Texture,
     pub cell: f32,
     pub to: Option<[f32; 2]>,
     pub share: f32,
-    pub light: f32,
 }
 
 impl Map {
@@ -71,17 +72,24 @@ impl Map {
             samples: 1,
         });
         let params = gpu.buffer("map", BufferUsages::UNIFORM, std::mem::size_of::<Params>());
-        Self { layout, pipeline, params, seen: None }
+        Self { layout, pipeline, params, seen: None, last: None }
     }
 
-    /// The next land is another one.
+    /// What comes next is another land.
     pub fn forget(&mut self) {
-        self.seen = None;
+        (self.seen, self.last) = (None, None);
     }
 
-    /// `size`: of the picture, in pixels.
-    pub fn draw(&mut self, gpu: &Gpu, target: &TextureView, size: [u32; 2], dt: f32, s: &Sight) {
-        let side = s.land.width() as f32 * s.cell;
+    /// `size`: of the picture, in pixels; `light`: 1, or less while it fades. If there is nothing new, what was there last is
+    /// shown again.
+    pub fn draw(&mut self, gpu: &Gpu, target: &TextureView, size: [u32; 2], dt: f32, light: f32, now: Option<Sight>) {
+        let side = |s: &Sight| s.land.width() as f32 * s.cell;
+        if now.is_some() && now.as_ref().map(side) != self.last.as_ref().map(side) {
+            self.seen = None;
+        }
+        self.last = now.or(self.last.take());
+        let Some(s) = &self.last else { return };
+        let side = side(s);
         let size = size.map(|n| n as f32);
         // all of it, or as much as fits, and then down to where one will stand
         let all = side * size[0] / size[0].max(size[1]);
@@ -103,7 +111,7 @@ impl Map {
             scale: now.1 / s.cell / size[0],
             cell: s.cell,
             share: s.share,
-            light: s.light,
+            light,
         };
         gpu.queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         let view = s.land.create_view(&Default::default());

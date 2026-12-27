@@ -14,6 +14,9 @@
 //! `drift`: by how much `aside` grows during that. `blow`: so many seconds of wind before all that, without pictures.
 //! `upscale`: draws the land so many times smaller and lets GSR 2 make it large. `fine` counts only in the first picture.
 //!
+//! `seed`: on another land than that of the scene, which is made first; `grown=0.2` shows it from above each time so much more
+//! of it is there.
+//!
 //! `slid=FILE`: writes how high the sand that has slid lies (`core/data/slides.bin`), so that it need not begin to do so when
 //! somebody comes to see it.
 use native::*;
@@ -65,8 +68,35 @@ fn main() {
 fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let start = Instant::now();
     let i = shot.number("place", 0.) as usize;
+    let seed = shot.number("seed", 0.) as u32;
+    if seed != scene.seed() {
+        scene.make(seed, true);
+    }
+    scene.visit(i);
+    scene.resize(shot.size());
+    scene.set_upscale(shot.number("upscale", 1.));
+    if scene.making().is_some() {
+        let canvas = canvas(&scene.gpu.device, scene.size());
+        let view = canvas.create_view(&Default::default());
+        let mut shown = shot.number("grown", 2.);
+        while let Some(share) = scene.making() {
+            // as much at once as may be, and in between how it looks
+            let dt = if share > shown { 0.3 } else { 0. };
+            if scene.work(dt) {
+                break;
+            }
+            scene.frame(&view, &Now { dt, light: 1., ..Default::default() });
+            wait(&scene.gpu.device);
+            if share > shown {
+                save(&path.replace(".png", &format!("-{:.0}.png", share * 100.)), &scene.gpu, &canvas);
+                shown += shot.number("grown", 2.);
+            }
+        }
+        scene.work(9.);
+        println!("land {seed}: {:.0} s until {}", start.elapsed().as_secs_f32(), PLACES[i].name);
+    }
     if ["at", "to", "up", "pitch", "view", "noon", "slides"].iter().any(|k| shot.0.contains_key(k)) {
-        let mut p = PLACES[i];
+        let mut p = *scene.as_it_is();
         p.at = shot.pair("at", '/').unwrap_or(p.at);
         p.to = shot.number("to", p.to);
         p.up = shot.number("up", p.up);
@@ -75,11 +105,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         p.noon = shot.number("noon", p.noon);
         p.slides = p.slides.map(|(edge, down, every)| (edge, down, shot.number("slides", every)));
         scene.try_out(i, p);
-    } else {
-        scene.visit(i);
     }
-    scene.resize(shot.size());
-    scene.set_upscale(shot.number("upscale", 1.));
     let entered = start.elapsed().as_secs_f32();
     let mut now = Now {
         dt: 0.,
@@ -94,7 +120,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
             .get("film")
             .map(|t| {
                 let (at, size) = (scene.at(), shot.size().map(|n| n as f32));
-                let s = Way::of(i).stand(&PLACES[i], t.parse().expect("a number"), size);
+                let s = Way::of(i).stand(scene.as_it_is(), t.parse().expect("a number"), size);
                 (s, scene.land().floor(at[0] + s.at[0], at[1] + s.at[1]) + s.up)
             })
             .or(shot.0.get("go").map(|v| {

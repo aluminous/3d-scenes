@@ -8,7 +8,7 @@ const touchy = matchMedia('(pointer:coarse)').matches;
 const small = Math.min(screen.width, screen.height) < 700;
 const limit = (x, a, b) => Math.min(b, Math.max(a, x));
 
-// For tests: a script that runs before this one can set window.__OPT = {manual: true, place, hour, dpr, fine, upscale}.
+// For tests: a script that runs before this one can set window.__OPT = {manual: true, place, hour, dpr, fine, upscale, land}.
 // The page then stands still and hands over the scene as window.__dunes.
 const wanted = window.__OPT ?? {};
 /** Steps of sharpness. It begins with 1, which most can draw. */
@@ -120,7 +120,9 @@ function frame(now) {
   requestAnimationFrame(frame);
   // a browser that saves power shows 30 frames a second, however quick we are
   if (pace.mean > 24) dunes.settled().then(() => { pace.busy += (performance.now() - begun - pace.busy)*.06; });
-  hold(raw, dt);
+  // while a land is made every picture is late
+  if (growing()) [pace.mean, pace.time, pace.slow, pace.fast] = [16, 0, 0, 0];
+  else hold(raw, dt);
   tell(now);
 }
 
@@ -141,6 +143,7 @@ async function reopen() {
     old.free();
     const next = await Dunes.open(canvas, wanted.fine ?? .5, place);
     dunes = next;
+    if (land) dunes.make(land);
     dunes.film(moves);
     effort.by = 1;
     follow(0);
@@ -268,6 +271,39 @@ function film(to) {
 function watch() {
   if (moves && !dunes.filming()) film(0);
   if (dunes.place() !== place) arrive(dunes.place());
+}
+
+/** The number of the land. 0 is the one that the scene came with. */
+let land = 0;
+let grows = false;
+
+/** Lets the wind make a land out of a number. The same number gives the same land again. */
+function make(number) {
+  land = number;
+  dunes.make(land);
+  $('first').hidden = !land;
+  // a link to it
+  try {
+    const url = new URL(location.href);
+    if (land) url.searchParams.set('land', land);
+    else url.searchParams.delete('land');
+    history.replaceState(null, '', url);
+  } catch { /* then without */ }
+}
+
+/** Says how much of a land is made, as long as we wait for it. */
+function growing() {
+  const share = dunes.making();
+  if (share === undefined) {
+    if (grows) $('making').hidden = true;
+    return grows = false;
+  }
+  if (!grows) {
+    $('hint').style.opacity = 0;
+    $('making').hidden = false;
+  }
+  $('making').textContent = `The wind shapes land ${land}: ${Math.floor(share*100)}\u00a0%`;
+  return grows = true;
 }
 
 function arrive(to) {
@@ -405,6 +441,8 @@ function wire() {
     $('true').setAttribute('aria-pressed', !photo);
   };
   [...$('camera').children].forEach((b, i) => { b.onclick = () => film(i); });
+  $('anew').onclick = () => make(1 + Math.floor(Math.random()*9999));
+  $('first').onclick = () => make(0);
   $('photo').onclick = () => look(1);
   $('true').onclick = () => look(0);
   const upscale = on => {
@@ -436,6 +474,8 @@ async function start() {
   $('hour').value = want.hour;
   mark();
   write();
+  const number = wanted.land ?? +new URLSearchParams(location.search).get('land');
+  if (number > 0 && number < 1e6) make(Math.floor(number));
   if (wanted.manual) {
     cover.remove();
     follow(1);

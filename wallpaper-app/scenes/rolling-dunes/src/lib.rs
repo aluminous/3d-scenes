@@ -9,10 +9,17 @@ use rolling_dunes::wallpaper::{self, Hand, Wallpaper};
 /// The scene brings these calls itself; only the inputs are named a little differently.
 struct Dunes(Wallpaper);
 
+/// Days since a Monday, by the clock of the phone: some settings ask for another land each day or week.
+fn day() -> u32 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    // that began on a Thursday
+    (since.as_secs() / 86400) as u32 + 3
+}
+
 fn input(i: &Input) -> wallpaper::Input<'_> {
     let h = i.hand;
     let hand = Hand { fingers: h.fingers, look: h.look, pull: h.pull, spread: h.spread, at: h.at, back: h.back > 0.0 };
-    wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, hand }
+    wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, day: day(), hand }
 }
 
 impl Core for Dunes {

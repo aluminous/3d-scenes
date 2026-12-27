@@ -155,34 +155,25 @@ impl Terrain {
     }
 
     /// The land from above, while it is being made (`map.rs`).
-    pub fn growing(&self, which: Which, light: f32) -> Option<Sight<'_>> {
+    pub fn growing(&self, which: Which) -> Option<Sight> {
         let share = self.share(which);
         Some(match &self.work.as_ref()?.stage {
-            Stage::All(m) => Sight { land: m.land(), cell: m.cell(), to: None, share, light },
+            Stage::All(m) => Sight { land: m.land().clone(), cell: m.cell(), to: None, share },
             Stage::Finer(g, _, places) => {
                 let ground = g.grounds().next()?;
-                Sight { land: g.land(), cell: ground.cell, to: Some(places[0].1), share, light }
+                Sight { land: g.land().clone(), cell: ground.cell, to: Some(places[0].1), share }
             }
         })
     }
 
-    /// Goes on with this piece, or if it is there already with another one. `most`: seconds of work at once for the graphics
-    /// card. Returns whether a piece has been finished.
-    pub fn go_on(&mut self, gpu: &Gpu, wanted: Which, dt: f32, most: f32) -> bool {
-        if self.seed == 0 {
+    /// Goes on with this piece, if it is not there. `most`: seconds of work at once for the graphics card. Returns whether it
+    /// has been finished just now.
+    pub fn go_on(&mut self, gpu: &Gpu, next: Which, dt: f32, most: f32) -> bool {
+        if self.has(next) {
+            // what makes a land takes much memory
+            (self.work, self.works) = (None, None);
             return false;
         }
-        let next = if self.has(wanted) {
-            let begun = self.work.as_ref().map(|w| w.which);
-            begun.into_iter().chain([Which::Crest, Which::Star, Which::Pan]).find(|w| !self.has(*w))
-        } else {
-            Some(wanted)
-        };
-        let Some(next) = next else {
-            self.work = None;
-            self.works = None;
-            return false;
-        };
         let Some(steps) = self.pace.next(gpu, dt, most) else { return false };
         // another one is more urgent; but if all of the land is still to be made, that is the same work
         if let Some(work) = self.work.as_mut().filter(|w| w.which != next) {

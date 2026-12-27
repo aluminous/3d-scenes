@@ -14,12 +14,14 @@ pub struct Input<'a> {
     pub dt: f32,
     /// From 0 to 24.
     pub hour: f32,
-    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, upscaling, camera.
+    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, upscaling, camera, land.
     pub settings: &'a [f32],
     /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
     pub page: f32,
     /// How far the phone is turned from how it is held, -1 to 1: its right edge down, its top edge back.
     pub tilt: [f32; 2],
+    /// Days since some Monday. There is another land every day or week, if somebody wants that.
+    pub day: u32,
     /// How somebody moves the view with their fingers: on the scene's page in the app, never on a home screen.
     pub hand: Hand,
 }
@@ -67,6 +69,35 @@ pub struct Wallpaper {
     film: Film,
     /// That choice, as it was last obeyed.
     moves: Moves,
+    /// How often there is to be another land, and the number of the one we have or wait for.
+    often: Often,
+    land: u32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Often {
+    Never,
+    Daily,
+    Weekly,
+}
+
+impl Often {
+    fn of(settings: &[f32]) -> Self {
+        match setting(settings, 6, 0.).round() as i32 {
+            1 => Self::Daily,
+            2 => Self::Weekly,
+            _ => Self::Never,
+        }
+    }
+
+    /// The number of the land for a day. 0: the one from the beginning.
+    fn land(self, day: u32) -> u32 {
+        match self {
+            Self::Never => 0,
+            Self::Daily => day % 1_000_000 + 1,
+            Self::Weekly => day / 7 % 100_000 + 1_000_001,
+        }
+    }
 }
 
 /// How large a square of ground may be, and how many pixels go to a dp.
@@ -117,8 +148,12 @@ impl Wallpaper {
         let up = upscaled(first.settings);
         // the size does not matter yet
         let effort = Effort { fine: effort(quality).0, samples: 4, upscale: if up { LARGE } else { 1. }, turn: 3. };
-        let scene = Scene::new(gpu, format, effort, [16, 16], view);
+        let mut scene = Scene::new(gpu, format, effort, [16, 16], view);
         let share = |i, default| setting(first.settings, i, default).clamp(0., 1.);
+        // that takes a while: until then there is the first one
+        let often = Often::of(first.settings);
+        let land = often.land(first.day);
+        scene.make(land, false);
         Self {
             scene,
             place,
@@ -131,6 +166,8 @@ impl Wallpaper {
             hand: Hand::default(),
             film: Film::default(),
             moves: Moves::Not,
+            often,
+            land,
         }
     }
 
@@ -166,7 +203,7 @@ impl Wallpaper {
         let two = hand.pull != [0.; 2] || hand.spread != 1.;
         let any = two || hand.look != [0.; 2];
         if (hand.fingers > 0 || any) && self.camera.is_none() {
-            self.camera = Some(Camera::new(&PLACES[self.scene.place()], land, size));
+            self.camera = Some(Camera::new(self.scene.as_it_is(), land, size));
         }
         let Some(c) = &mut self.camera else { return };
         if (hand.fingers > 1 || two) && (last.fingers < 2 || last.at != hand.at) {
@@ -202,7 +239,7 @@ impl Wallpaper {
             return;
         }
         let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
-        let (place, p) = (self.scene.place(), &PLACES[self.scene.place()]);
+        let (place, p) = (self.scene.place(), self.scene.as_it_is());
         self.film.step(place, dt);
         let mut to = self.film.stand(p, place, size);
         to.to -= (self.page * 2. - 1.) * p.page[1];
@@ -214,9 +251,22 @@ impl Wallpaper {
         let back = input.dt == 0.;
         let dt = within(input.dt, 0., 0.1);
         let place = setting(input.settings, 0, 0.).max(0.) as usize;
+        let mut comes = false;
         if place != self.place || back && place == ANOTHER_EACH_TIME {
             self.place = place;
             self.scene.visit(if place < PLACES.len() { place } else { (self.scene.place() + 1) % PLACES.len() });
+            comes = true;
+        }
+        let often = Often::of(input.settings);
+        let chosen = std::mem::replace(&mut self.often, often) != often;
+        if chosen || back {
+            // only somebody who has just asked for a new land wants to see how it is made
+            self.land = often.land(input.day);
+            self.scene.make(self.land, chosen && !back);
+            comes |= chosen;
+        }
+        comes &= self.scene.making().is_none();
+        if self.scene.work(dt) || comes {
             self.camera = None;
             self.film.start(self.moves);
         }
