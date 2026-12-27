@@ -50,7 +50,7 @@ pub struct Camera {
     want: Stand,
     is: Stand,
     /// The height of the ground under us, without the jolts.
-    under: f32,
+    under: f64,
     hold: Option<Hold>,
     held: bool,
     /// How quickly we follow: slower on the way back to the viewpoint, or to a spot.
@@ -60,7 +60,7 @@ pub struct Camera {
     /// A film moves us, and nobody has taken over yet.
     led: bool,
     /// It has us at this very height.
-    level: Option<f32>,
+    level: Option<f64>,
     /// Something else carries us along, and one can only look round: seconds since that was done.
     carried: Option<f32>,
     /// How far it was moved since the last step, and how fast the view turns and moves on by itself: degrees and meters a second.
@@ -113,7 +113,7 @@ impl Camera {
             home,
             want: stand,
             is: stand,
-            under: land.height(p.at[0], p.at[1]),
+            under: land.exact(p.at.map(f64::from)),
             hold: None,
             held: false,
             pace: PACE.0,
@@ -169,7 +169,7 @@ impl Camera {
                 self.pace += (LED.1 - self.pace) * share(number(dt).max(0.), 0.4);
                 to.to += ((self.is.to - to.to) / 360.).round() * 360.;
                 self.want = to;
-                self.put(land, to.at, self.ground(land, to.at) + to.up);
+                self.put(land, to.at, self.ground(land, to.at) + f64::from(to.up));
             }
             Shot::At { stand, height, cut } => {
                 (self.want, self.level) = (stand, Some(height));
@@ -188,27 +188,27 @@ impl Camera {
         self.led
     }
 
-    fn ground(&self, land: &Land, at: [f32; 2]) -> f32 {
-        land.floor(self.middle[0] + at[0], self.middle[1] + at[1])
+    fn ground(&self, land: &Land, at: [f32; 2]) -> f64 {
+        land.exact_floor([0, 1].map(|k| f64::from(self.middle[k]) + f64::from(at[k])))
     }
 
     /// What one would see from where the fingers want us to be.
     fn lens(&self, land: &Land) -> Lens {
         let w = &self.want;
-        let eye = [w.at[0], w.at[1], self.ground(land, w.at) + w.up];
+        let eye = [w.at[0].into(), w.at[1].into(), self.ground(land, w.at) + f64::from(w.up)];
         Lens::new(eye, w.to, w.pitch, self.view, self.size)
     }
 
     /// Moves there, but not into the ground, nor out of the land or the air. `height`: of the eye. Nobody has to come down only
     /// because the ground does.
-    fn put(&mut self, land: &Land, at: [f32; 2], height: f32) {
+    fn put(&mut self, land: &Land, at: [f32; 2], height: f64) {
         let far = at[0].hypot(at[1]);
         let at = if far > ROAM { at.map(|v| v * ROAM / far) } else { at };
         let low = lowest(land, self.middle[0] + at[0], self.middle[1] + at[1]);
         let ground = self.ground(land, at);
-        let most = HIGH.max(self.ground(land, self.want.at) + self.want.up - ground);
+        let most = HIGH.max((self.ground(land, self.want.at) - ground) as f32 + self.want.up);
         self.want.at = at;
-        self.want.up = (height - ground).clamp(low, most.max(low));
+        self.want.up = ((height - ground) as f32).clamp(low, most.max(low));
     }
 
     /// Does what a hand has done since the last frame, `dt` seconds ago. `glide`: whether a view that is still turning or moving
@@ -340,7 +340,7 @@ impl Camera {
             let (from, up) = (self.ground(land, self.want.at), self.want.up);
             let at = [0, 1].map(|k| self.want.at[k] + by[k] / parts);
             let to = self.ground(land, at);
-            self.put(land, at, to + up - (to - from) * flies(up));
+            self.put(land, at, to + f64::from(up) - (to - from) * f64::from(flies(up)));
         }
     }
 
@@ -351,7 +351,7 @@ impl Camera {
         let t = if by.is_finite() { 1. - 1. / by.clamp(0.2, 5.) } else { 0. };
         let [x, y, z] = [0, 1, 2].map(|i| eye[i] + (hold.point[i] - eye[i]) * t);
         if hold.ground {
-            self.put(land, [x, y], z);
+            self.put(land, [x, y], z.into());
         } else {
             self.shift(land, [x - eye[0], y - eye[1]]);
         }
@@ -373,7 +373,7 @@ impl Camera {
             self.shift(land, [(ahead * c + right * s) * fast, (ahead * s - right * c) * fast]);
         }
         if up != 0. {
-            let height = self.ground(land, self.want.at) + self.want.up * (up * dt * 1.4).exp();
+            let height = self.ground(land, self.want.at) + f64::from(self.want.up * (up * dt * 1.4).exp());
             self.put(land, self.want.at, height);
         }
     }
@@ -388,7 +388,7 @@ impl Camera {
     }
 
     /// Lets time pass. Returns where we are, and the height of the eye.
-    pub fn step(&mut self, land: &Land, dt: f32) -> (Stand, f32) {
+    pub fn step(&mut self, land: &Land, dt: f32) -> (Stand, f64) {
         let dt = number(dt).max(0.);
         if self.held {
             if dt > 0. {
@@ -418,7 +418,7 @@ impl Camera {
         }
 
         self.soars &= self.pace != PACE.0 && !self.led;
-        let high = [self.is, self.want].map(|s| self.ground(land, s.at) + s.up);
+        let high = [self.is, self.want].map(|s| self.ground(land, s.at) + f64::from(s.up));
         let (w, is) = (self.want, &mut self.is);
         let by = share(dt, self.pace);
         is.to += (w.to - is.to) * by;
@@ -437,23 +437,25 @@ impl Camera {
         let ground = self.ground(land, self.is.at);
         // straight there, but over whatever is in the way
         let low = lowest(land, self.middle[0] + self.is.at[0], self.middle[1] + self.is.at[1]).clamp(1., HIGH);
-        let straight = (high[0] + (high[1] - high[0]) * by - ground).max(low.min(self.want.up));
+        let straight = ((high[0] + (high[1] - high[0]) * f64::from(by) - ground) as f32).max(low.min(self.want.up));
         let much = if self.soars { 1. } else { flies(self.is.up.min(straight)) };
         if !rests {
             self.is.up += (straight - self.is.up) * much;
         }
-        self.under += (ground - self.under) * much;
+        self.under += (ground - self.under) * f64::from(much);
         if let Some(height) = self.level {
-            (self.is.up, self.under) = ((height - ground).max(low), ground);
+            (self.is.up, self.under) = (((height - ground) as f32).max(low), ground);
         }
         let is = self.is;
-        self.under += (ground - self.under) * share(dt, 14.);
-        if (ground - self.under).abs() < is.up * 1e-3 {
+        let up = f64::from(is.up);
+        self.under += (ground - self.under) * f64::from(share(dt, 14.));
+        // by less than anybody sees
+        if (ground - self.under).abs() < up * 3e-5 {
             self.under = ground;
         }
         // jolts are smoothed, but not so much that we end up in the sand
-        let under = self.under.clamp(ground - is.up * 0.4, ground + is.up);
-        (is, under + is.up)
+        let under = self.under.clamp(ground - up * 0.4, ground + up);
+        (is, under + up)
     }
 }
 
@@ -470,11 +472,16 @@ mod tests {
         (Camera::new(p, &land, [400., 860.]), land)
     }
 
+    fn step(c: &mut Camera, land: &Land, dt: f32) -> (Stand, f32) {
+        let (stand, height) = c.step(land, dt);
+        (stand, height as f32)
+    }
+
     fn settle(c: &mut Camera, land: &Land) -> (Stand, f32) {
         for _ in 0..600 {
-            c.step(land, 1. / 60.);
+            step(c, land, 1. / 60.);
         }
-        c.step(land, 1. / 60.)
+        step(c, land, 1. / 60.)
     }
 
     #[test]
@@ -522,7 +529,7 @@ mod tests {
     fn two_taps_lead_there_and_back() {
         for place in [0, 1, 3, 4, 7] {
             let (mut c, land) = camera(place);
-            let start = c.step(&land, 0.);
+            let start = step(&mut c, &land, 0.);
             let tap = |x, y| Moves { on: 1, tap: [x, y, 2.], ..Moves::default() };
             for y in [0.95, 0.8, 0.7] {
                 let ray = c.lens(&land).ray([0.6, y]);
@@ -534,11 +541,11 @@ mod tests {
                     continue;
                 }
                 c.obey(&land, &tap(0.6, y), 0.016, true);
-                let mut before = c.step(&land, 0.);
+                let mut before = step(&mut c, &land, 0.);
                 for _ in 0..60 * 20 {
                     c.obey(&land, &Moves { on: 1, ..Moves::default() }, 1. / 60., true);
-                    let now = c.step(&land, 1. / 60.);
-                    let over = now.1 - c.ground(&land, now.0.at);
+                    let now = step(&mut c, &land, 1. / 60.);
+                    let over = now.1 - c.ground(&land, now.0.at) as f32;
                     let speed = (now.1 - before.1).abs() * 60.;
                     assert!(over > 0.01 && speed < 30. + far, "place {place}, {far} m away: {over} m up, {speed} m/s");
                     before = now;
@@ -572,9 +579,9 @@ mod tests {
                     _ => c.grab(&land, [v, v]),
                 }
                 c.pull(&land, 0.01, 0.01);
-                c.step(&land, 0.016);
+                step(&mut c, &land, 0.016);
                 c.let_go(true);
-                let (s, height) = c.step(&land, 0.016);
+                let (s, height) = step(&mut c, &land, 0.016);
                 let all = [s.at[0], s.at[1], s.up, s.to, s.pitch, height];
                 assert!(all.iter().all(|v| v.is_finite()), "{v} as {kind}: {all:?}");
             }
@@ -591,10 +598,10 @@ mod tests {
             settle(&mut c, &land);
             let mut film = Film::default();
             film.start(Ride::Here, true);
-            let (mut before, dt) = (c.step(&land, 0.), 1. / 60.);
+            let (mut before, dt) = (step(&mut c, &land, 0.), 1. / 60.);
             for k in 0..60 * 40 {
                 c.lead(&land, film.go_on(place, &PLACES[place], &land, [400., 860.], dt), dt);
-                let now = c.step(&land, dt);
+                let now = step(&mut c, &land, dt);
                 let (s, b) = (now.0, before.0);
                 let speed = (s.at[0] - b.at[0]).hypot(s.at[1] - b.at[1]).hypot(now.1 - before.1) / dt;
                 assert!(speed < 5. && (s.to - b.to).abs() / dt < 25., "{speed} m/s after {k} frames");
@@ -618,12 +625,12 @@ mod tests {
             let mut film = Film::default();
             film.start(Ride::Here, true);
             let dt = 1. / 60.;
-            let (mut before, mut cuts) = (c.step(&land, 0.), 0);
+            let (mut before, mut cuts) = (step(&mut c, &land, 0.), 0);
             for _ in 0..60 * 90 {
                 let shot = film.go_on(place, &PLACES[place], &land, [400., 860.], dt);
                 let light = film.light();
                 c.lead(&land, shot, dt);
-                let now = c.step(&land, dt);
+                let now = step(&mut c, &land, dt);
                 if let Shot::At { cut: true, .. } = shot {
                     assert!(light < 0.05, "place {place}: a cut with {light} light");
                     cuts += 1;
@@ -647,11 +654,11 @@ mod tests {
     #[test]
     fn high_up_one_stays_at_that_height() {
         let (mut c, land) = camera(1);
-        let start = c.step(&land, 0.).1;
+        let start = step(&mut c, &land, 0.).1;
         let walk = |c: &mut Camera, ahead: f32, up: f32, times: usize| {
             for _ in 0..times {
                 c.walk(&land, ahead, 0., up, 1. / 60.);
-                c.step(&land, 1. / 60.);
+                step(c, &land, 1. / 60.);
             }
             settle(c, &land)
         };
@@ -664,7 +671,7 @@ mod tests {
         assert!((height - up).abs() < 3., "back at {height} m instead of {up}: {s:?}");
 
         let (mut c, land_) = camera(4);
-        let first = c.step(&land_, 0.);
+        let first = step(&mut c, &land_, 0.);
         c.grab(&land_, [0.5, 0.8]);
         for _ in 0..40 {
             c.pull(&land_, 0., 0.02);
@@ -700,14 +707,14 @@ mod tests {
                 if i % 50 == 49 {
                     c.let_go(r() > 0.3);
                 }
-                let (s, height) = c.step(&land, 0.1 * r() * r());
-                let over = height - c.ground(&land, s.at);
+                let (s, height) = step(&mut c, &land, 0.1 * r() * r());
+                let over = height - c.ground(&land, s.at) as f32;
                 assert!(over > 0.01 && over < 2.1 * HIGH + 250., "{over} m above the ground");
                 assert!(s.at[0].hypot(s.at[1]) <= ROAM * 1.001 && (-81. ..71.).contains(&s.pitch));
             }
             c.let_go(true);
             let end = settle(&mut c, &land);
-            assert_eq!(end, c.step(&land, 0.016));
+            assert_eq!(end, step(&mut c, &land, 0.016));
             // and finds back
             c.go_back();
             let (s, height) = settle(&mut c, &land);
@@ -716,5 +723,29 @@ mod tests {
             assert!(s.at == [0.; 2] && s.up == p.up && off.min(360. - off) < 0.01, "{s:?}");
             assert!((height - land.height(p.at[0], p.at[1]) - p.up).abs() < 1e-3);
         }
+    }
+
+    /// Who lies on the sand sees every hundredth of a millimeter: while a film goes on, each step is as long as the last one.
+    #[test]
+    fn nobody_trembles_over_the_grains() {
+        let i = PLACES.iter().position(|p| p.name == "Grains").expect("grains");
+        let (p, land, size) = (&PLACES[i], crate::scene::load(PLACES[i].land), [1080., 2340.]);
+        let (mut c, mut film, dt) = (Camera::new(p, &land, size), Film::default(), 1. / 60.);
+        film.start(Ride::Here, false);
+        let mut all = vec![];
+        for _ in 0..60 * 60 {
+            let shot = film.go_on(i, p, &land, size, dt);
+            c.lead(&land, shot, dt);
+            let (s, height) = c.step(&land, dt);
+            all.push(([s.at[0].into(), s.at[1].into(), height], s.up));
+        }
+        let leap = |w: &[([f64; 3], f32)]| {
+            let d = [0, 1, 2].map(|k| w[0].0[k] - 2. * w[1].0[k] + w[2].0[k]);
+            d[0].hypot(d[1]).hypot(d[2]) / f64::from(w[1].1)
+        };
+        // it sets off within the first seconds
+        let worst = all[120..].windows(3).map(leap).fold(0., f64::max);
+        println!("{worst}");
+        assert!((1e-9..2e-4).contains(&worst), "it leaps by {worst} of its height");
     }
 }

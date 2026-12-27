@@ -48,7 +48,7 @@ pub struct Now {
     /// How far the view leans to the right and up there, in degrees.
     pub lean: [f32; 2],
     /// Somebody who goes where they like stands here, and this is the height of their eye (`camera.rs`).
-    pub stand: Option<(Stand, f32)>,
+    pub stand: Option<(Stand, f64)>,
     /// Where a finger draws a furrow, from 0 to 1 from the upper left.
     pub touch: Option<[f32; 2]>,
     /// 1, or less while one place fades and the next one comes, down to 0: black.
@@ -96,6 +96,7 @@ struct Frame {
     slide: [[f32; 4]; 2],
     face: [f32; 4],
     shown: [f32; 4],
+    exact: [f32; 4],
     marks: [[f32; 4]; marks::MOST],
 }
 
@@ -535,7 +536,7 @@ impl Scene {
 
     /// Where somebody is who flies, and how high. `now.stand` only tells how they turn their head. What comes next is worked
     /// out on the way.
-    fn fly(&mut self, now: &Now) -> Option<(Stand, f32)> {
+    fn fly(&mut self, now: &Now) -> Option<(Stand, f64)> {
         let here = &mut self.here;
         let flying = here.flight.as_mut()?;
         let p = &mut here.as_it_is;
@@ -547,7 +548,7 @@ impl Scene {
         let q = flying.plan.track.at(flying.time);
         p.view = q.view;
         let stand = Stand {
-            at: [0, 1].map(|k| q.at[k] - p.at[k]),
+            at: [0, 1].map(|k| (q.at[k] - f64::from(p.at[k])) as f32),
             up: q.up,
             to: q.to + turn,
             pitch: fit(q.pitch, size) + pitch - fit(p.pitch, size),
@@ -949,9 +950,9 @@ impl Scene {
         let (_, _, _, samplers, patterns) = shared;
         // one may stand anywhere on the way from the first page to the last
         let (s, c) = p.to.to_radians().sin_cos();
-        let first = land.height(p.at[0], p.at[1]) + p.up;
-        let eyes =
-            [-1., -0.5, 0., 0.5, 1.].map(|k: f32| Self::eye(&land, &p, [s * p.page[0] * k, -c * p.page[0] * k], first));
+        let first = land.exact(p.at.map(f64::from)) + f64::from(p.up);
+        let eyes = [-1., -0.5, 0., 0.5, 1.]
+            .map(|k: f32| Self::eye(&land, &p, [s * p.page[0] * k, -c * p.page[0] * k], first).map(|v| v as f32));
         let slides = p.slides.map(|(edge, down, _)| Slides::new(gpu, &land, edge, down, &patterns[1], samplers));
         let group = Self::group(gpu, shared, &pictures, slides.as_ref());
         Here {
@@ -1022,9 +1023,10 @@ impl Scene {
     }
 
     /// The eye of somebody who has gone aside from the viewpoint, where it is `first` high: as high, but not in the sand.
-    fn eye(land: &Land, p: &Place, aside: [f32; 2], first: f32) -> V3 {
-        let ground = land.floor(p.at[0] + aside[0], p.at[1] + aside[1]);
-        [aside[0], aside[1], first.max(ground + p.up * 0.7)]
+    fn eye(land: &Land, p: &Place, aside: [f32; 2], first: f64) -> [f64; 3] {
+        let [x, y] = aside.map(f64::from);
+        let ground = land.exact_floor([f64::from(p.at[0]) + x, f64::from(p.at[1]) + y]);
+        [x, y, first.max(ground + f64::from(p.up) * 0.7)]
     }
 
     /// The sand that has slid here (`slides.rs`). For tests.
@@ -1086,21 +1088,21 @@ impl Scene {
         let stand = self.fly(now).or(now.stand);
         p.view = self.here.as_it_is.view;
         let size = self.screen.size.map(|n| n as f32);
-        let ground = |x: f32, y: f32| self.here.land.height(p.at[0] + x, p.at[1] + y);
         let (lens, up_) = match stand {
             Some((s, height)) => {
                 let (to, pitch) = (s.to - now.lean[0], s.pitch + now.lean[1]);
-                (Lens::new([s.at[0], s.at[1], height], to, pitch, p.view, size), s.up)
+                (Lens::new([s.at[0].into(), s.at[1].into(), height], to, pitch, p.view, size), s.up)
             }
             None => {
                 let to = p.to.to_radians();
                 let gone = [to.sin() * now.aside * p.page[0], -to.cos() * now.aside * p.page[0]];
-                let eye = Self::eye(&self.here.land, &p, gone, ground(0., 0.) + p.up);
+                let eye =
+                    Self::eye(&self.here.land, &p, gone, self.here.land.exact(p.at.map(f64::from)) + f64::from(p.up));
                 let to = p.to - now.aside * p.page[1] - now.lean[0];
                 (Lens::new(eye, to, fit(p.pitch, size) + now.lean[1], p.view, size), p.up)
             }
         };
-        let Lens { eye, right, above, ahead, half: [tx, ty] } = lens;
+        let Lens { eye, exact, right, above, ahead, half: [tx, ty] } = lens;
         // a small picture of the land, a little shifted each time
         let went = (0..3).map(|i| (lamp[i] - self.lamp[i]).abs()).fold(0., f32::max);
         self.lamp = lamp;
@@ -1224,6 +1226,7 @@ impl Scene {
             slide: here.slides.as_ref().map_or([[0.; 4]; 2], |s| s.place(p.at)),
             face: [north[0], north[1], shift[0], shift[1]],
             shown: [now.light * light_after(self.fade), soft, 1. / drawn_at[0] as f32, 1. / drawn_at[1] as f32],
+            exact: [(exact[2] - f64::from(eye[2])) as f32, 0., 0., 0.],
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));

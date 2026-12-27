@@ -155,16 +155,22 @@ impl Level {
 
     /// The height at a point, on a smooth surface with smooth slopes that passes near all points of the grid.
     pub fn smooth(&self, x: f32, y: f32) -> f32 {
-        let (u, v) = ((x - self.corner[0]) / self.cell, (y - self.corner[1]) / self.cell);
+        self.exact([x, y].map(f64::from)) as f32
+    }
+
+    /// The same for somebody who lies on the sand: some kilometers from the corner of the land an `f32` only knows half
+    /// millimeters.
+    fn exact(&self, p: [f64; 2]) -> f64 {
+        let [u, v] = [0, 1].map(|k| (p[k] - f64::from(self.corner[k])) / f64::from(self.cell));
         let (i, j) = ((u + 0.5).floor(), (v + 0.5).floor());
-        let w = |t: f32| [0.5 * (0.5 - t) * (0.5 - t), 0.75 - t * t, 0.5 * (0.5 + t) * (0.5 + t)];
+        let w = |t: f64| [0.5 * (0.5 - t) * (0.5 - t), 0.75 - t * t, 0.5 * (0.5 + t) * (0.5 + t)];
         let (wx, wy) = (w(u - i), w(v - j));
         let (i, j) = (i as i32 - 1, j as i32 - 1);
         let mut sum = 0.;
         for (b, wy) in (0..).zip(wy) {
             let row = ((j + b) as usize & (N - 1)) * N;
             for (a, wx) in (0..).zip(wx) {
-                sum += wx * wy * self.heights[row + ((i + a) as usize & (N - 1))];
+                sum += wx * wy * f64::from(self.heights[row + ((i + a) as usize & (N - 1))]);
             }
         }
         sum
@@ -260,24 +266,36 @@ impl Land {
     }
 
     pub fn height(&self, x: f32, y: f32) -> f32 {
+        self.exact([x, y].map(f64::from)) as f32
+    }
+
+    /// The height for an eye that lies on the sand, where a hundredth of a millimeter is a lot.
+    pub fn exact(&self, p: [f64; 2]) -> f64 {
+        let [x, y] = p.map(|v| v as f32);
         // from the finest: what it leaves open the next one fills
         let (mut left, mut sum) = (1., 0.);
         for (level, window) in self.levels.iter().zip(&self.windows).skip(1).rev() {
             let w = window.weight(x, y) * left;
             if w > 0. {
-                sum += w * level.smooth(x, y);
+                sum += f64::from(w) * level.exact(p);
                 left -= w;
             }
         }
         if left > 0. {
-            sum += left * self.levels[0].smooth(x, y);
+            sum += f64::from(left) * self.levels[0].exact(p);
         }
         sum
     }
 
     /// The height of what one stands on: rock, too.
     pub fn floor(&self, x: f32, y: f32) -> f32 {
-        self.height(x, y) + self.rocks.iter().map(|r| r.smooth([x, y])).fold(0., f32::max)
+        self.exact_floor([x, y].map(f64::from)) as f32
+    }
+
+    /// The same as `exact` is to `height`.
+    pub fn exact_floor(&self, p: [f64; 2]) -> f64 {
+        let on = p.map(|v| v as f32);
+        self.exact(p) + f64::from(self.rocks.iter().map(|r| r.smooth(on)).fold(0., f32::max))
     }
 
     /// Between which heights sand that has piled up beside rock may lie, against that without it, in a square and a little round

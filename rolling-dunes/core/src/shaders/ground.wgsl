@@ -43,7 +43,7 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
   at -= vec2f(g & vec2u(1u))*cell*sat((length(at)/square.w - 0.85)/0.15);
   let p = square.xy + (at - corner);
   let piled = drift(p);
-  var z = height(p) + piled.x - f.eye.z;
+  var z = height_seen(p) + piled.x;
   // far away the land sinks behind the horizon, or one would see where it ends
   let beyond = max(length(at) - 9000., 0.);
   z -= beyond*beyond*6e-6;

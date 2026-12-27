@@ -118,10 +118,11 @@ impl Upscale {
         let (small, large) = (from(small), from(large));
         let scale = [large[0] / small[0], large[1] / small[1]];
         let last = self.last.unwrap_or(*lens);
+        let went = [0, 1, 2].map(|i| (lens.exact[i] - last.exact[i]) as f32);
         // how far that went, at most, for ground as near as it gets
         let apart = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
         let turned = apart(last.ahead, lens.ahead).max(apart(last.right, lens.right));
-        let far = (turned + apart(last.eye, lens.eye) / up.max(1e-3)) * large[0] * 0.5 / lens.half[0];
+        let far = (turned + apart(went, [0.; 3]) / up.max(1e-3)) * large[0] * 0.5 / lens.half[0];
         let moves = far > DRIFT || last.half != lens.half;
         self.still = if moves || self.last.is_none() { 0 } else { self.still + 1 };
         self.seen = self.last.is_some() && (moves || self.seen);
@@ -134,7 +135,7 @@ impl Upscale {
             by(last.right, last.half[0]),
             by(last.above, last.half[1]),
             four(last.ahead, 0.),
-            four([0, 1, 2].map(|i| lens.eye[i] - last.eye[i]), if self.last.is_none() { 1. } else { 0. }),
+            four(went, if self.last.is_none() { 1. } else { 0. }),
             [small[0], small[1], shift[0], shift[1]],
             [scale[0].min(1.99), (scale[0] * scale[1]).powi(3).min(20.), lens.half[0], if moves { 1. } else { 0. }],
             [rest, (self.count as f32 * 0.618_034).fract(), 0., 0.],

@@ -129,7 +129,7 @@ What decides is how much ground one pixel covers:
 | Stuff | Quartz: 33 of 44 samples from the Sahara hold hardly anything else, and mica, ore and bits of rock together stay under 2 % (Pastore and others 2021) | Quartz: coated with iron, clear or milky. One grain in a hundred is dark ore |
 | Ore | Heavier, so its grains lie next to quartz about twice their size | Half as large as the quartz |
 
-Counted one by one, the middling grain is only 0.19 mm wide, because it takes many small ones to weigh as much as a large one. The grains that hop follow the same sizes, as they do in life. With smaller grains the eye at "Grains" had to come closer, from 20 to 11 mm above the sand.
+Counted one by one, the middling grain is only 0.19 mm wide, because it takes many small ones to weigh as much as a large one. The grains that hop follow the same sizes, as they do in life. With smaller grains the eye at "Grains" had to come closer, from 20 to 11 mm above the sand. It has gone back a little since, to 15.
 
 *As built:* grains in the air are the same crystals, each traced through by itself: light is bent where it enters and leaves, and every face flashes as it comes round. Real ones start at about 50°, come down at about 14° and turn several hundred times a second (White and Schulz 1977), far too fast to see. The closer the eye is to the sand, the slower time goes for them, as in the films that show how sand moves.
 
@@ -178,7 +178,7 @@ Composed for a tall screen first: a calm sky in the upper third for clock and ic
 | Close | **Slip face** | | Avalanches below a brink |
 | Close | **Fallen rocks** | photo 10 | A wall of broken sandstone, its blocks half buried in rippled sand |
 | Close | **Grains** | | A finger's breadth above the sand, shallow focus, grains hopping past |
-| All | **Endless flight** | | One flight after the other: from 120 m above the dunes to a centimeter above the sand, along crests and past rocks, toward the sun, across and away from it |
+| All | **Endless flight** | | One flight after the other: from 120 m above the dunes to a finger's width above the sand, along crests and past rocks, toward the sun, across and away from it |
 
 *As built:* **the camera can move by itself**, through one place or from one to the next. At the first four places it flies: two or three shots each, 32 to 40 seconds long, straight on at one height, 4 m above a crest at 4 m/s up to 200 m above the land at 45 m/s. A shot is given by where it passes in its middle, where it goes and looks, and how far it stays above the highest ground on its way; height and speed come from the land that is there, so it works on a new land as well. Between two shots there is a cut in the dark. The other places are close to the ground: there it takes slow round trips of some meters, on a smooth curve through a few points, so that near sand slides against far dunes, and what one looks at stays in the middle. A finger stops it.
 

@@ -208,7 +208,7 @@ pub enum Shot {
     /// Come here softly, as high above the ground as it says.
     To(Stand),
     /// Be here, with the eye at this height. `cut`: this is the first picture of a shot.
-    At { stand: Stand, height: f32, cut: bool },
+    At { stand: Stand, height: f64, cut: bool },
     /// Stay: it gets dark, and then the first shot comes.
     Stay,
     /// This place has been seen. `enter` has to follow at the next one.
@@ -283,7 +283,7 @@ impl Film {
                     (line, line.over(p, land))
                 });
                 let stand = line.stand(flown, p, land, self.time, size);
-                (Shot::At { stand, height: flown.height, cut }, line.long)
+                (Shot::At { stand, height: flown.height.into(), cut }, line.long)
             }
         };
         if self.time >= long {
@@ -357,6 +357,7 @@ mod tests {
                         break;
                     }
                     let ground = land.floor(p.at[0] + stand.at[0], p.at[1] + stand.at[1]);
+                    let height = height as f32;
                     assert!(height - ground > line.over - 0.5, "{} {k}: {} m up", p.name, height - ground);
                     assert!((height - ground - stand.up).abs() < 0.01);
                     all.push((stand, height));

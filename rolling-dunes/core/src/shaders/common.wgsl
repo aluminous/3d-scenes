@@ -24,6 +24,7 @@ struct Frame {
   slid: vec4f,      // 1 / how wide and long that is, or 0 if there is none; seconds
   face: vec4f,      // which way the north of the moon is on the sky, right and up; how far the land is shifted for that, where the picture goes from -1 to 1
   shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes; how wide those edges are, against the side of the level; 1 / how many pixels the land has
+  exact: vec4f,     // how much higher the eye is than `eye.z` tells: for somebody who lies on the sand that is a lot
   // Where a finger went through the sand: where; seconds since; how wide
   marks: array<vec4f, 48>,
 }
@@ -185,7 +186,8 @@ fn spot(p: vec2f, dx: vec2f, dy: vec2f) -> Spot {
 }
 
 // The height of the ground, just as `land.rs` works it out: a smooth surface that passes near the points of the grid.
-fn height_on(p: vec2f, k: i32) -> f32 {
+// `less`: what to take off. Close to what is there, what is left keeps all of its digits.
+fn height_on(p: vec2f, k: i32, less: f32) -> f32 {
   let at = (p - f.levels[k].xy)/f.levels[k].w;
   let i = floor(at + 0.5);
   let t = at - i;
@@ -194,22 +196,25 @@ fn height_on(p: vec2f, k: i32) -> f32 {
   var sum = 0.;
   for (var y = 0; y < 3; y++) {
     for (var x = 0; x < 3; x++) {
-      sum += w[x].x*w[y].y*textureLoad(height_t, (first + vec2i(x, y)) & vec2i(1023), k, 0).r;
+      sum += w[x].x*w[y].y*(textureLoad(height_t, (first + vec2i(x, y)) & vec2i(1023), k, 0).r - less);
     }
   }
   return sum;
 }
-fn height(p: vec2f) -> f32 {
+fn height(p: vec2f) -> f32 { return height_over(p, 0.); }
+// The same against the eye
+fn height_seen(p: vec2f) -> f32 { return height_over(p, f.eye.z) - f.exact.x; }
+fn height_over(p: vec2f, less: f32) -> f32 {
   var sum = 0.;
   var left = 1.;
   for (var k = 3; k >= 1; k--) {
     let w = within(p, k)*left;
     if w > 0. {
-      sum += w*height_on(p, k);
+      sum += w*height_on(p, k, less);
       left -= w;
     }
   }
-  if left > 0. { sum += left*height_on(p, 0); }
+  if left > 0. { sum += left*height_on(p, 0, less); }
   return sum;
 }
 

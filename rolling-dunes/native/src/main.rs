@@ -19,7 +19,7 @@
 //!
 //! `flight=KIND/CHANCE/LIGHT` flies once (`track.rs`), over the land of the scene or, with `stop=NAME`, over one with the finer
 //! squares `NAME-1.bin` and so on, which `blow` has made. `flights=N`: the endless flight as it comes, N flights of it. Both
-//! take `many` pictures of each. `wait=1`: each goes on over other land as soon as it can.
+//! take `many` pictures of each, evenly spread, or with `begin=SECONDS/STEP` one after the other from there on. `wait=1`: each goes on over other land as soon as it can.
 //!
 //! `slid=FILE`: writes how high the sand that has slid lies (`core/data/slides.bin`), so that it need not begin to do so when
 //! somebody comes to see it.
@@ -103,6 +103,12 @@ fn land_for(stop: Option<&str>, rocky: bool) -> (Land, Site) {
     (land, site)
 }
 
+/// How high somebody stands who is there, against the middle of the place.
+fn floor(scene: &Scene, at: [f32; 2]) -> f64 {
+    let middle = scene.at();
+    scene.land().exact_floor([0, 1].map(|k| f64::from(middle[k]) + f64::from(at[k])))
+}
+
 /// Takes one picture. Returns how long it took.
 fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let start = Instant::now();
@@ -170,7 +176,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
             .0
             .get("film")
             .map(|t| {
-                let (at, size) = (scene.at(), shot.size().map(|n| n as f32));
+                let size = shot.size().map(|n| n as f32);
                 let mut film = Film::default();
                 film.start(Ride::Here, false);
                 let mut go = |dt| film.go_on(i, scene.as_it_is(), scene.land(), size, dt);
@@ -181,7 +187,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
                     left -= 0.1;
                 }
                 match last {
-                    film::Shot::To(s) => (s, scene.land().floor(at[0] + s.at[0], at[1] + s.at[1]) + s.up),
+                    film::Shot::To(s) => (s, floor(&scene, s.at) + f64::from(s.up)),
                     film::Shot::At { stand, height, .. } => (stand, height),
                     _ => panic!("no film there"),
                 }
@@ -189,8 +195,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
             .or(shot.0.get("go").map(|v| {
                 let v: Vec<f32> = v.split('/').map(|v| v.parse().expect("a number")).collect();
                 let [x, y, up, to, pitch] = v[..] else { panic!("go=X/Y/UP/TO/PITCH") };
-                let at = scene.at();
-                (Stand { at: [x, y], up, to, pitch }, scene.land().floor(at[0] + x, at[1] + y) + up)
+                (Stand { at: [x, y], up, to, pitch }, floor(&scene, [x, y]) + f64::from(up))
             })),
         touch: shot.pair("touch", '/'),
         light: shot.number("light", 1.),
@@ -268,11 +273,29 @@ fn fly(scene: &mut Scene, shot: &Shot, mut now: Now, canvas: &wgpu::Texture, pat
     scene.frame(&view, &now);
     println!("  the sun at noon {:.0}", scene.as_it_is().noon);
     for k in 0..many {
-        let until = long * (k as f32 + 0.5) / many as f32;
-        // the last steps as they would come one after the other
-        scene.flying(Some(until - 0.4));
-        now.dt = 0.1;
-        for _ in 0..4 {
+        let (until, steps) = match shot.pair("begin", '/') {
+            // one picture after the other, as somebody sees them
+            Some([begin, every]) => {
+                now.dt = every;
+                (begin + k as f32 * every, 1)
+            }
+            // the last steps as they would come one after the other
+            None => {
+                now.dt = 0.1;
+                (long * (k as f32 + 0.5) / many as f32, 4)
+            }
+        };
+        if k == 0 && steps == 1 {
+            // until it is in focus
+            scene.flying(Some(until - 1.));
+            let settles = Now { dt: 0.1, ..now };
+            for _ in 0..10 {
+                scene.frame(&view, &settles);
+                wait(&scene.gpu.device);
+            }
+        }
+        scene.flying(Some(until - now.dt * steps as f32));
+        for _ in 0..steps {
             scene.frame(&view, &now);
             wait(&scene.gpu.device);
         }

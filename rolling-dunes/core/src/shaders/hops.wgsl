@@ -1,5 +1,5 @@
 // Where each of the grains is that hop, and how it looks from afar (`hop.wgsl`).
-// The ground where grains land: the land and its ripples (as in `ground.wgsl`)
+// The ground where grains land: the land and its ripples (as in `ground.wgsl`), against the eye
 struct Floor { z: f32, s: Spot }
 fn ground_at(p: vec2f) -> Floor {
   let far = max(distance(p, f.eye.xy), 0.5*f.ahead.w);
@@ -7,7 +7,7 @@ fn ground_at(p: vec2f) -> Floor {
   let dx = vec2f(wide, 0.);
   let s = spot(p, dx, dx.yx);
   let fine = 1. - smoothstep(0.10, 0.20, wide/f.ripples.x);
-  var z = height(p);
+  var z = height_seen(p);
   if fine > 0. { z += fine*ripple_size(s, ripples_vary(p))*0.02*f.ripples.x*ripples(rippled(p, bent_there(p)), dx, dx.yx).z; }
   return Floor(z, s);
 }
@@ -72,7 +72,7 @@ fn hop(k: u32) -> Grain {
     z = from_.z + 4.*low*u*(1. - u);
     wide *= 0.6;
   }
-  let way = vec3f(p, z) - f.eye.xyz;
+  let way = vec3f(p - f.eye.xy, z);
   let far = length(way);
   let d = way/far;
   let px = far*f.eye.w;

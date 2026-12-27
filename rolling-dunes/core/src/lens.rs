@@ -42,7 +42,9 @@ pub fn fit(pitch: f32, size: [f32; 2]) -> f32 {
 /// An eye that takes a picture.
 #[derive(Clone, Copy, Debug)]
 pub struct Lens {
+    /// Where it is, and the same as exactly as somebody has to know it who lies on the sand.
     pub eye: V3,
+    pub exact: [f64; 3],
     pub right: V3,
     pub above: V3,
     pub ahead: V3,
@@ -52,11 +54,18 @@ pub struct Lens {
 
 impl Lens {
     /// `view`: the angle that the longer side of the picture takes, in degrees. `size`: of the picture.
-    pub fn new(eye: V3, to: f32, pitch: f32, view: f32, size: [f32; 2]) -> Self {
+    pub fn new(exact: [f64; 3], to: f32, pitch: f32, view: f32, size: [f32; 2]) -> Self {
         let ahead = direction(to.to_radians(), pitch.to_radians());
         let right = unit(cross(ahead, [0., 0., 1.]));
         let half = (view.to_radians() / 2.).tan() / size[0].max(size[1]).max(1.);
-        Self { eye, right, above: cross(right, ahead), ahead, half: size.map(|n| n * half) }
+        Self {
+            eye: exact.map(|v| v as f32),
+            exact,
+            right,
+            above: cross(right, ahead),
+            ahead,
+            half: size.map(|n| n * half),
+        }
     }
 
     /// The way to a point of the picture, from 0 to 1 from the upper left.
@@ -81,8 +90,8 @@ impl Lens {
     /// everything lies on the land. `up`: how high the eye is above the ground, for the size of the first step.
     pub fn strike(&self, land: &Land, middle: [f32; 2], ray: V3, up: f32, reach: f32) -> Option<(V3, f32)> {
         let over = |far: f32| {
-            let q = [0, 1, 2].map(|i| self.eye[i] + ray[i] * far);
-            q[2] - land.floor(middle[0] + q[0], middle[1] + q[1])
+            let q = [0, 1, 2].map(|i| self.exact[i] + f64::from(ray[i] * far));
+            (q[2] - land.exact_floor([0, 1].map(|i| f64::from(middle[i]) + q[i]))) as f32
         };
         let (mut far, mut before) = (up * 0.5, 0.);
         while far < reach {
