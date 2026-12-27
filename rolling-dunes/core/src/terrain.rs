@@ -264,11 +264,6 @@ fn finer(gpu: &Gpu, works: &Rc<Works>, which: Which, base: &Base) -> Stage {
     let Base { recipe, ground } = base;
     let grown = Grown::new(gpu, works.clone(), recipe.clone(), ground.clone());
     let level = land::level(ground.cell, ground.corner, ground.sands());
-    let places = if which == Which::Flight {
-        // it soon leaves that behind
-        vec![(9, PLACES[9].at)]
-    } else {
-        spots::find(which, &level, &recipe.rocks, |x, y| recipe.bed.rocky(x, y))
-    };
+    let places = spots::find(which, &level, &recipe.rocks, |x, y| recipe.bed.rocky(x, y));
     Stage::Finer(grown, vec![], places)
 }
