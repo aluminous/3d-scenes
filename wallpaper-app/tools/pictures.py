@@ -18,7 +18,7 @@ lib, out, *rest = sys.argv[1:]
 o = dict(a.split("=", 1) for a in rest)
 w, h = map(int, o.pop("size", "540x960").split("x"))
 quality, frames, extras = int(o.pop("quality", 2)), int(o.pop("frames", 30)), int(o.pop("extras", 0))
-i = Input(dt=1 / 30, hour=12, page=0.5, down=(0, -1, 0), extras=extras)
+i = Input(dt=1 / 30, hour=12, page=0.5, down=(0, -1, 0), hand=Hand(spread=1), extras=extras)
 for k, v in o.items():
     v = [float(x) for x in v.split(",")]
     if k in ("dt", "hour", "page"): setattr(i, k, v[0])
