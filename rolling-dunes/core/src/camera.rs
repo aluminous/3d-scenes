@@ -4,7 +4,7 @@
 
 use crate::land::Land;
 use crate::lens::{fit, Lens, Stand, V3};
-use crate::places::{Place, Which};
+use crate::places::Place;
 
 /// Not farther than this from the viewpoint of the place, in meters: the numbers of the shaders get coarse.
 const ROAM: f32 = 1500.;
@@ -14,7 +14,7 @@ const PITCH: (f32, f32) = (-80., 70.);
 
 /// How quickly to follow the fingers, and to go back to the viewpoint: this many times nearer (as a power of e) in a second.
 const PACE: (f32, f32) = (18., 3.);
-/// Who flies (`flight.rs`) looks ahead again after so many seconds, and turns there more slowly.
+/// Who flies (`flights.rs`) looks ahead again after so many seconds, and turns there more slowly.
 const LOOK: (f32, f32) = (5., 0.9);
 /// The same on the way of a film (`film.rs`): at first, and later on.
 const LED: (f32, f32) = (0.4, 1.6);
@@ -97,7 +97,7 @@ impl Camera {
             held: false,
             pace: PACE.0,
             led: false,
-            carried: (p.land == Which::Flight).then_some(0.),
+            carried: p.flies.then_some(0.),
             turned: [0.; 2],
             moved: [0.; 2],
             spin: [0.; 2],

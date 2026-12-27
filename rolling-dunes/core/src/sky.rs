@@ -48,6 +48,15 @@ pub fn lamps(hour: f32, noon: f32) -> Lamps {
     Lamps { sun, moon, moonlight, scale }
 }
 
+/// Which of both casts the shadows, and where it is.
+pub fn lamp(lamps: &Lamps) -> [f32; 3] {
+    if lamps.moonlight > 0.5 || lamps.sun[2] < -0.02 {
+        lamps.moon
+    } else {
+        lamps.sun
+    }
+}
+
 /// How the face of the moon lies: which way its north is, to the right and up. It turns as the moon goes over the sky, seen
 /// from where the sun stands `noon` at noon and the pole of the sky opposite to it, 23 degrees high.
 pub fn face(moon: [f32; 3], noon: f32) -> [f32; 4] {

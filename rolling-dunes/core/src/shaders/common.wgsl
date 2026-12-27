@@ -23,7 +23,7 @@ struct Frame {
   slide: vec4f,     // the stretch of slip face where sand slides (`slides.wgsl`): its corner; which way it goes down
   slid: vec4f,      // 1 / how wide and long that is, or 0 if there is none; seconds
   face: vec4f,      // which way the north of the moon is on the sky, right and up; how far the land is shifted for that, where the picture goes from -1 to 1
-  shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes; how wide those edges are, against the side of the level; 1 / how far one sees over an endless land, or 0; how much blows off edges that are not marked (`smoke.wgsl`)
+  shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes; how wide those edges are, against the side of the level
   // Where a finger went through the sand: where; seconds since; how wide
   marks: array<vec4f, 48>,
 }
@@ -113,9 +113,7 @@ fn left_after(p: vec3f, far: f32) -> vec3f {
   // dust from all over the desert, and what the wind lifts right here
   let wide = air_along(f.eye.z, p.z, far, f.dims.w);
   let low = air_along(f.eye.z, p.z, far, 16.)*f.size.z;
-  // over an endless land the haze closes in where one land gives way to the next (`flight.rs`)
-  let closed = select(0., smoothstep(0.76, 1., far*f.shown.z), f.shown.z > 0.);
-  return exp(-f.dims.rgb*wide - low)*(1. - closed);
+  return exp(-f.dims.rgb*wide - low);
 }
 fn air_color(d: vec3f) -> vec3f {
   let c = sky(normalize(vec3f(d.xy, max(d.z, 0.015))));

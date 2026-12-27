@@ -199,8 +199,6 @@ impl Bench {
         let flux = [one("flux", 1), one("flux", 1)];
         let air = two("air");
         let alive = one("alive", 1);
-        let all = vec![1f32; (size[0] * size[1]) as usize];
-        gpu.fill(&alive, 0, &[bytemuck::cast_slice(&all)]);
         let fine = (!round).then(|| one("fine", 1));
         let smaller: Vec<Texture> = (1..=SMALLER).map(|k| one("smaller", 1 << k)).collect();
         let press: Vec<Texture> = (1..=SMALLER).map(|k| one("press", 1 << k)).collect();
@@ -284,29 +282,16 @@ impl Bench {
         &self.land[0]
     }
 
-    /// Begins with this land.
-    pub fn set(&mut self, gpu: &Gpu, sand: &[f32], rock: &[f32]) {
+    /// Lays some rows of a land, from this one on. All of them have to be there before the wind blows. `alive`: only where
+    /// this is more than 0 the ground changes, and as much as it can where it is 1.
+    pub fn lay(&mut self, gpu: &Gpu, first: u32, sand: &[f32], rock: &[f32], alive: &[f32]) {
         let both: Vec<[f32; 2]> = sand.iter().zip(rock).map(|(s, r)| [*s, *r]).collect();
-        gpu.fill(&self.land[0], 0, &[bytemuck::cast_slice(&both)]);
         let ground: Vec<f32> = sand.iter().zip(rock).map(|(s, r)| s + r).collect();
-        for roof in &self.roof {
-            gpu.fill(roof, 0, &[bytemuck::cast_slice(&ground)]);
-        }
-        self.odd = 0;
-    }
-
-    /// The same row by row, for a ground that itself stays as it is. `first`: the first of these rows.
-    pub fn set_rows(&mut self, gpu: &Gpu, first: u32, ground: &[f32]) {
-        let both: Vec<[f32; 2]> = ground.iter().map(|h| [*h, 0.]).collect();
         gpu.rows(&self.land[0], 0, 0, first, bytemuck::cast_slice(&both));
         for roof in &self.roof {
-            gpu.rows(roof, 0, 0, first, bytemuck::cast_slice(ground));
+            gpu.rows(roof, 0, 0, first, bytemuck::cast_slice(&ground));
         }
-    }
-
-    /// Only where this is more than 0 the ground changes, and as much as before where it is 1.
-    pub fn hold(&self, gpu: &Gpu, alive: &[f32]) {
-        gpu.fill(&self.alive, 0, &[bytemuck::cast_slice(alive)]);
+        gpu.rows(&self.alive, 0, 0, first, bytemuck::cast_slice(alive));
     }
 
     fn now(&self, wind: &Wind) -> Now {

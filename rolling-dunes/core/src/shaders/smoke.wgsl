@@ -43,8 +43,6 @@ fn gusts(p: vec2f, wide: f32) -> vec4f {
   let t = f.wind.w;
   return vec4f(lifts(gust(q, t, wide)), lifts(gust(q, t - 1.5, wide)), lifts(gust(q, t - 4., wide)), lifts(gust(q, t - 9., wide)));
 }
-// While the pieces of an edge give way to others, both are there. Those that are less than 0 are marked
-fn smokes_now(w: f32) -> f32 { return abs(w)*select(f.shown.w, 1. - f.shown.w, w < 0.); }
 @vertex fn vs(
   @builtin(vertex_index) i: u32, @location(0) from_: vec4f, @location(1) to: vec4f, @location(2) below: vec4f,
 ) -> Out {
@@ -62,8 +60,8 @@ fn smokes_now(w: f32) -> f32 { return abs(w)*select(f.shown.w, 1. - f.shown.w, w
   let y = select(-(LARGE*LOW.x + LOW.y*x + o.thin), LARGE*HIGH.x + HIGH.y*x + o.thin, which.z > 0.5);
   o.way = mix(a, b, which.x) + vec3f(f.wind.xy*x, y);
   let there = 1. - smoothstep(0.7*REACH, REACH, far);
-  o.from_ = vec4f(a, smokes_now(from_.w)*there);
-  o.to = vec4f(b, smokes_now(to.w)*there);
+  o.from_ = vec4f(a, from_.w*there);
+  o.to = vec4f(b, to.w*there);
   o.dark0 = shadows(from_.xy - off, below);
   o.dark1 = shadows(to.xy - off, below);
   // of a whole piece it is the mean

@@ -17,16 +17,30 @@
 //! `seed`: on another land than that of the scene, which is made first; `grown=0.2` shows it from above each time so much more
 //! of it is there.
 //!
+//! `flight=KIND/CHANCE/LIGHT` flies once (`track.rs`), over the land of the scene or, with `stop=NAME`, over one with the finer
+//! squares `NAME-1.bin` and so on, which `blow` has made. `flights=N`: the endless flight as it comes, N flights of it. Both
+//! take `many` pictures of each. `wait=1`: each goes on over other land as soon as it can.
+//!
 //! `slid=FILE`: writes how high the sand that has slid lies (`core/data/slides.bin`), so that it need not begin to do so when
 //! somebody comes to see it.
 use native::*;
 use rolling_dunes::film::Way;
+use rolling_dunes::land::{self, Land};
 use rolling_dunes::lens::Stand;
+use rolling_dunes::make;
 use rolling_dunes::pack;
-use rolling_dunes::places::PLACES;
+use rolling_dunes::places::{Which, PLACES};
+use rolling_dunes::sites::{self, Site};
+use rolling_dunes::track::Kind;
+use rolling_dunes::work::{now, Work};
 use rolling_dunes::{Effort, Gpu, Now, Scene};
 use std::collections::HashMap;
 use std::time::Instant;
+
+const KINDS: [Kind; 9] = {
+    use Kind::*;
+    [Far, Down, Up, Ripples, Crest, Over, Rocks, Round, High]
+};
 
 struct Shot<'a>(HashMap<&'a str, &'a str>);
 
@@ -62,6 +76,31 @@ fn main() {
     for (name, shot) in &shots {
         println!("{name}: {}", take(&mut scene, shot, &format!("{out}/{name}.png")));
     }
+}
+
+/// A land to fly over, and the best site there: that of the scene, or one with finer squares that `blow` has made.
+fn land_for(stop: Option<&str>, rocky: bool) -> (Land, Site) {
+    let work = &mut Work::default();
+    let (land, pan) = match stop {
+        None => (rolling_dunes::load(if rocky { Which::Pan } else { Which::Crest }), rocky),
+        Some(stop) => {
+            let pan = stop.rsplit('/').next().is_some_and(|n| n.starts_with('p'));
+            let mut land = rolling_dunes::load(if pan { Which::Pan } else { Which::Crest });
+            let files = (1..).map_while(|k| std::fs::read(format!("{stop}-{k}.bin")).ok());
+            land.levels.truncate(1);
+            land.levels.extend(files.map(|f| land::read(&f).into()));
+            (Land::new(land.levels, land.outcrops, land.wind), pan)
+        }
+    };
+    let kind = if pan { make::Kind::Pan } else { make::Kind::Erg };
+    let wind = land.wind[1].atan2(land.wind[0]).to_degrees();
+    let all = now(sites::find(kind, &land.levels[0], wind, &land.outcrops, work));
+    let fine = land.levels.last().expect("a square");
+    let far =
+        |s: &Site| [0, 1].map(|k| s.at[k] - fine.corner[k] - fine.side() / 2.).iter().fold(0f32, |a, b| a.hypot(*b));
+    let site = *all.iter().min_by(|a, b| far(a).total_cmp(&far(b))).expect("a site");
+    let site = if pan { site } else { sites::finer(site, &land) };
+    (land, site)
 }
 
 /// Takes one picture. Returns how long it took.
@@ -106,6 +145,18 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         p.slides = p.slides.map(|(edge, down, every)| (edge, down, shot.number("slides", every)));
         scene.try_out(i, p);
     }
+    let alone = shot.0.get("flight").map(|v| {
+        // which kind, chance, and where the light comes from
+        let mut v = v.split('/');
+        let kind = v.next().expect("a kind");
+        let kind = KINDS.iter().find(|k| format!("{k:?}").to_lowercase() == kind).expect("such a kind");
+        let mut number = || v.next().map_or(0, |v| v.parse::<u32>().expect("a number"));
+        let rocky = matches!(kind, Kind::Rocks | Kind::Round | Kind::High);
+        let (land, site) = land_for(shot.0.get("stop").copied(), rocky);
+        println!("{site:.0?}");
+        let (chance, light) = (number(), number() as usize);
+        assert!(scene.try_flight(land, site, *kind, chance, light, shot.number("hour", 16.4)), "no such way");
+    });
     let entered = start.elapsed().as_secs_f32();
     let mut now = Now {
         dt: 0.,
@@ -135,43 +186,12 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let canvas = canvas(&scene.gpu.device, scene.size());
     let view = canvas.create_view(&Default::default());
     scene.blow(shot.number("blow", 0.), now.wind);
-    // how far to fly before the picture is taken, in meters
-    if let Some(far) = shot.0.get("flown").map(|v| v.parse::<f32>().expect("a number")) {
-        let mut n = 0;
-        now.dt = 0.;
-        loop {
-            scene.hold = true;
-            scene.frame(&view, &now);
-            let (gone, comes) = loop {
-                wait(&scene.gpu.device);
-                if let Some(there) = scene.hurry() {
-                    break there;
-                }
-            };
-            scene.hold = false;
-            if comes {
-                // the same picture before and after
-                let one = |scene: &mut Scene, what: &str| {
-                    scene.frame(&view, &Now { dt: 0., ..now });
-                    if shot.0.contains_key("swaps") {
-                        save(&path.replace(".png", &format!("-swap{gone:05.0}-{what}.png")), &scene.gpu, &canvas);
-                    }
-                };
-                scene.hold = true;
-                one(scene, "a");
-                scene.hold = false;
-                one(scene, "b");
-            }
-            if shot.0.contains_key("strip") {
-                save(&path.replace(".png", &format!("-{n:04}-{gone:.0}.png")), &scene.gpu, &canvas);
-                n += 1;
-            }
-            if gone >= far {
-                break;
-            }
-            now.dt = shot.number("step", 0.5).min((far - gone) / 12.).max(0.02);
+    let flights = shot.0.get("flights").map(|v| v.parse::<usize>().expect("a number")).or(alone.map(|()| 1));
+    if let Some(flights) = flights {
+        for f in 0..flights {
+            fly(scene, shot, now, &canvas, &path.replace(".png", &format!("{f:02}")));
         }
-        println!("{:.0} s for {far} m", start.elapsed().as_secs_f32());
+        return format!("{:.0} s", start.elapsed().as_secs_f32());
     }
     let mut left = shot.number("time", 0.1);
     let (all_, from) = (left, now.touch);
@@ -217,6 +237,43 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         told += &passes(&scene.gpu);
     }
     told
+}
+
+/// Takes some pictures along the flight that goes on now, and lets the next one begin. `wait`: only once new land is ready.
+fn fly(scene: &mut Scene, shot: &Shot, mut now: Now, canvas: &wgpu::Texture, path: &str) {
+    let view = canvas.create_view(&Default::default());
+    let many = shot.number("many", 10.) as usize;
+    let track = scene.flying(None).expect("a flight").0.clone();
+    let long = track.long();
+    println!("{path}: {:?} for {long:.0} s", track.kind.expect("a kind"));
+    now.dt = 0.;
+    scene.frame(&view, &now);
+    println!("  the sun at noon {:.0}", scene.as_it_is().noon);
+    for k in 0..many {
+        let until = long * (k as f32 + 0.5) / many as f32;
+        // the last steps as they would come one after the other
+        scene.flying(Some(until - 0.4));
+        now.dt = 0.1;
+        for _ in 0..4 {
+            scene.frame(&view, &now);
+            wait(&scene.gpu.device);
+        }
+        let q = track.at(until);
+        println!("{until:5.1} s: {:7.3} m up, to {:4.0}, pitch {:3.0}, view {:2.0}", q.up, q.to, q.pitch, q.view);
+        save(&format!("{path}-{k:02}.png"), &scene.gpu, canvas);
+    }
+    if shot.0.contains_key("flights") {
+        let start = Instant::now();
+        while shot.0.contains_key("wait") && !scene.hurry(1. / 30.) {
+            wait(&scene.gpu.device);
+        }
+        println!("  {:.0} s until the next land is ready", start.elapsed().as_secs_f32());
+        scene.flying(Some(long));
+        while scene.flying(None).expect("a flight").1 > 0. {
+            scene.work(0.5);
+        }
+        scene.work(5.);
+    }
 }
 
 /// How long each pass of the last frame took.

@@ -6,7 +6,7 @@ mod charts;
 mod crests;
 mod drifts;
 pub mod film;
-pub mod flight;
+mod flights;
 mod gpu;
 mod ground;
 pub mod land;
@@ -22,19 +22,21 @@ mod plume;
 pub mod rocks;
 mod scene;
 mod shadows;
+pub mod sites;
 mod sky;
 mod slides;
 mod spots;
 mod streamers;
 mod terrain;
 mod tile;
+pub mod track;
 mod upscale;
 pub mod wallpaper;
 pub mod wind;
-mod work;
+pub mod work;
 
 pub use gpu::{Gpu, Timer};
-pub use scene::{Effort, Now, Scene};
+pub use scene::{load, Effort, Now, Scene};
 
 /// What the scene has to know about its own land to find places on others. `blow` (`native`) writes it down.
 pub fn sights() -> Vec<u8> {

@@ -148,7 +148,12 @@ impl Ground {
 
     /// Its surface on another grid.
     pub fn on(&self, size: [usize; 2], cell: f32, corner: [f32; 2]) -> Vec<f32> {
+        now(self.finely(size, cell, corner, &mut Work::default()))
+    }
+
+    async fn finely(&self, size: [usize; 2], cell: f32, corner: [f32; 2], work: &mut Work) -> Vec<f32> {
         let heights = self.heights();
+        work.stop().await;
         // for every column and every row: which three points, and how much each counts
         let line = |k: usize| -> Vec<([usize; 3], [f32; 3])> {
             let m = self.size[k] as i32;
@@ -174,6 +179,7 @@ impl Ground {
                 *v = a[k] * w[0] + b[k] * w[1] + c[k] * w[2];
             }
             out.extend(columns.iter().map(|(i, w)| row[i[0]] * w[0] + row[i[1]] * w[1] + row[i[2]] * w[2]));
+            work.step(size[0] as u32 / 64).await;
         }
         out
     }
@@ -373,7 +379,7 @@ impl Recipe {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn lays(
+    pub(crate) async fn lays(
         &self,
         size: [usize; 2],
         cell: f32,
@@ -506,14 +512,18 @@ impl Recipe {
         }
     }
 
-    /// The same land more finely in a square.
-    fn window(&self, from: &Ground, cell: f32, corner: [f32; 2]) -> (Ground, usize) {
+    /// The same land more finely in a square round a point, before the wind goes over it.
+    pub async fn window(&self, from: &Ground, cell: f32, middle: [f32; 2], work: &mut Work) -> Ground {
         let n = 1024;
-        let mut ground = self.lay([n; 2], cell, corner, false, &from.on([n; 2], cell, corner), DEEP);
+        // on a point of the wider grid
+        let corner = [0, 1]
+            .map(|k| from.corner[k] + ((middle[k] - 512. * cell - from.corner[k]) / from.cell).round() * from.cell);
+        let heights = from.finely([n; 2], cell, corner, work).await;
+        let mut ground = self.lays([n; 2], cell, corner, false, &heights, DEEP, work).await;
         if self.kind == Kind::Erg && cell > 1. {
-            now(self.stir(&mut ground, 18., 0.9, &mut Work::default()));
+            self.stir(&mut ground, 18., 0.9, work).await;
         }
-        (ground, 140)
+        ground
     }
 
     pub(crate) fn window_winds(&self, i: usize, cell: f32) -> Wind {
@@ -585,40 +595,51 @@ pub(crate) struct Job {
     pub done: usize,
     /// How often sand has slid since.
     rested: usize,
+    /// So many rows of the land are on the bench, and how much the ground changes where, if that is not as usual.
+    laid: usize,
+    alive: Option<Vec<f32>>,
     fetch: Option<Fetch>,
 }
 
+/// How often the wind goes over a finer square.
+const STEPS: usize = 140;
 /// How often sand slides once the wind has gone.
 const REST: usize = 30;
-/// The edges of a whole square (`Job::new`).
-pub(crate) const EDGES: [f32; 2] = [0.12 * 1024.; 2];
+/// Over so many points from the sides the wind comes to its full strength, if the land does not go round.
+const EDGE: f32 = 0.12 * 1024.;
 
 impl Job {
-    /// `edges`: over how many points from the sides the wind comes to its full strength, if the land does not go round.
-    pub fn new(gpu: &Gpu, works: &Works, (ground, steps): (Ground, usize), edges: [f32; 2]) -> Self {
-        let mut bench = Bench::new(gpu, works, ground.size.map(|n| n as u32), ground.cell, ground.round);
-        bench.set(gpu, &ground.sand, &ground.rock);
-        if !ground.round {
-            // toward its edges the land stays as it is around it
-            let soft = |far: usize, wide: f32| {
-                let t = (far as f32 / wide).min(1.);
-                t * t * (3. - 2. * t)
-            };
-            let ([w, h], [a, b]) = (ground.size, edges);
-            let alive: Vec<f32> = (0..w * h)
-                .map(|i| soft((i % w).min(w - 1 - i % w), a).min(soft((i / w).min(h - 1 - i / w), b)))
-                .collect();
-            bench.hold(gpu, &alive);
-        }
-        Self { ground, bench, steps, done: 0, rested: 0, fetch: None }
+    pub fn new(gpu: &Gpu, works: &Works, (ground, steps): (Ground, usize)) -> Self {
+        let bench = Bench::new(gpu, works, ground.size.map(|n| n as u32), ground.cell, ground.round);
+        Self { ground, bench, steps, done: 0, rested: 0, laid: 0, alive: None, fetch: None }
     }
 
-    /// Begins with another ground of the same size, and the same edges.
-    pub fn again(self, gpu: &Gpu, ground: Ground) -> Self {
-        let mut bench = self.bench;
-        bench.cell = ground.cell;
-        bench.set(gpu, &ground.sand, &ground.rock);
-        Self { ground, bench, steps: self.steps, done: 0, rested: 0, fetch: None }
+    /// Hands the next rows of the land to the graphics card, as many as fit to so many steps of wind. Returns whether all
+    /// are there.
+    fn lay(&mut self, gpu: &Gpu, steps: usize) -> bool {
+        const ROWS: usize = 32;
+        let [w, h] = self.ground.size;
+        if self.laid < h {
+            let until = (self.laid + ROWS * steps).min(h);
+            let some = self.laid * w..until * w;
+            // toward its edges the land stays as it is around it
+            let soft = |far: usize| {
+                let t = (far as f32 / EDGE).min(1.);
+                t * t * (3. - 2. * t)
+            };
+            let alive: Vec<f32> = match &self.alive {
+                Some(alive) => alive[some.clone()].to_vec(),
+                None if self.ground.round => vec![1.; some.len()],
+                None => some
+                    .clone()
+                    .map(|i| soft((i % w).min(w - 1 - i % w)).min(soft((i / w).min(h - 1 - i / w))))
+                    .collect(),
+            };
+            let (sand, rock) = (&self.ground.sand[some.clone()], &self.ground.rock[some]);
+            self.bench.lay(gpu, self.laid as u32, sand, rock, &alive);
+            self.laid = until;
+        }
+        self.laid == h
     }
 
     /// Lets the wind blow for some steps.
@@ -665,14 +686,16 @@ impl Again {
         (ground, near): (Ground, Vec<f32>),
         steps: usize,
     ) -> Self {
-        let job = Job::new(gpu, &works, (ground, steps), EDGES);
-        job.bench.hold(gpu, &near);
+        let job = Job { alive: Some(near), ..Job::new(gpu, &works, (ground, steps)) };
         Self { recipe, works, job }
     }
 
     pub fn go_on(&mut self, gpu: &Gpu, steps: usize) -> Option<&Ground> {
         let recipe = self.recipe.clone();
         let wind = |i: usize| recipe.young_winds(i);
+        if !self.job.lay(gpu, steps) {
+            return None;
+        }
         if self.job.done < self.job.steps {
             self.job.go_on(gpu, &self.works, steps, wind);
             return None;
@@ -702,13 +725,16 @@ impl Making {
     pub fn go_on(&mut self, gpu: &Gpu, steps: usize, pieces: usize) -> Option<Ground> {
         if let Some(next) = &mut self.next {
             if let Some(begun) = next.go_on(pieces) {
-                self.job = Some(Job::new(gpu, &self.works, begun, EDGES));
+                self.job = Some(Job::new(gpu, &self.works, begun));
                 self.next = None;
             }
             return None;
         }
         let (recipe, job) = (self.recipe.clone(), self.job.as_mut()?);
         let wind = |i: usize| if self.first { recipe.first_winds(i) } else { recipe.young_winds(i) };
+        if !job.lay(gpu, steps) {
+            return None;
+        }
         if job.done < job.steps {
             job.go_on(gpu, &self.works, steps, wind);
             return None;
@@ -734,9 +760,9 @@ impl Making {
         }
     }
 
-    /// The land as it is now, sand and rock, and how large its cells are.
+    /// The land as it is now, sand and rock, and how large its cells are. Nothing: not all of it is there.
     pub fn land(&self) -> Option<(&Texture, f32)> {
-        self.job.as_ref().map(|j| (j.bench.land(), j.ground.cell))
+        self.job.as_ref().filter(|j| j.laid == j.ground.size[1]).map(|j| (j.bench.land(), j.ground.cell))
     }
 }
 
@@ -750,7 +776,7 @@ pub struct Grown {
 
 impl Grown {
     pub fn new(gpu: &Gpu, works: Rc<Works>, recipe: Rc<Recipe>, land: Ground) -> Self {
-        let wide = vec![Job::new(gpu, &works, (land, 0), EDGES)];
+        let wide = vec![Job::new(gpu, &works, (land, 0))];
         Self { recipe, works, wide }
     }
 
@@ -758,9 +784,9 @@ impl Grown {
         self.wide.iter().map(|j| &j.ground)
     }
 
-    /// All of the land: sand and rock.
-    pub fn land(&self) -> &Texture {
-        self.wide[0].bench.land()
+    /// All of the land: sand and rock. Nothing: not all of it is there.
+    pub fn land(&self) -> Option<&Texture> {
+        self.wide.first().filter(|j| j.laid == j.ground.size[1]).map(|j| j.bench.land())
     }
 
     /// How much of the finest square is done, from 0 to 1.
@@ -771,11 +797,13 @@ impl Grown {
     /// Begins with a finer square around a point.
     pub fn look(&mut self, gpu: &Gpu, cell: f32, middle: [f32; 2]) {
         let from = &self.wide.last().expect("the land itself").ground;
-        // on a point of the wider grid
-        let corner = [0, 1]
-            .map(|k| from.corner[k] + ((middle[k] - 512. * cell - from.corner[k]) / from.cell).round() * from.cell);
-        let begun = self.recipe.window(from, cell, corner);
-        self.wide.push(Job::new(gpu, &self.works, begun, EDGES));
+        let begun = now(self.recipe.window(from, cell, middle, &mut Work::default()));
+        self.begin(gpu, begun);
+    }
+
+    /// The same with one that is there already (`Recipe::window`).
+    pub fn begin(&mut self, gpu: &Gpu, square: Ground) {
+        self.wide.push(Job::new(gpu, &self.works, (square, STEPS)));
     }
 
     /// Goes on with the finest square. Returns whether it is done.
@@ -801,6 +829,9 @@ impl Job {
         const AGAIN: usize = 10;
         let cell = self.ground.cell;
         let wind = |i: usize| recipe.window_winds(i, cell);
+        if wide.iter_mut().any(|j| !j.lay(gpu, steps)) || !self.lay(gpu, steps) {
+            return false;
+        }
         let until = (self.done + steps).min(self.steps);
         while self.done < until {
             if self.done.is_multiple_of(AGAIN) {

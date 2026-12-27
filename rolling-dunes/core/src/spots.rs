@@ -122,30 +122,12 @@ fn least(v: &[f32], n: usize, r: usize) -> Vec<f32> {
     v
 }
 
-/// How far the ground ahead reaches above the horizon of an eye 20 m above it, as a slope, up to a kilometer away.
-fn rises(land: &Level, at: [f32; 2], to: f32) -> f32 {
-    let high = |x: f32, y: f32| {
-        let on = |v: f32| (v / land.cell).round().rem_euclid(N as f32) as usize % N;
-        land.heights[on(y) * N + on(x)]
-    };
-    let eye = high(at[0], at[1]) + 20.;
-    let mut most = 0f32;
-    for turn in [-24., -12., 0., 12., 24.] {
-        let (s, c) = (to + turn).to_radians().sin_cos();
-        for far in [40., 70., 110., 170., 260., 400., 620., 1000.] {
-            most = most.max((high(at[0] + c * far, at[1] + s * far) - eye) / far);
-        }
-    }
-    most
-}
-
 /// Which places belong together on a piece of land: the first one tells where its finer squares are.
 pub fn of(which: Which) -> &'static [usize] {
     match which {
         Which::Star => &[0],
         Which::Crest => &[4, 1, 2, 5, 7],
         Which::Pan => &[6, 3, 8],
-        Which::Flight => &[9],
     }
 }
 
@@ -180,16 +162,6 @@ pub fn find(which: Which, land: &Level, rocks: &[Outcrop], rocky: impl Fn(f32, f
                 };
                 let seen = ahead.iter().map(|far| rocks_at(i, p.to, *far)).fold(0., f32::max);
                 *v += 0.02 * (1. - seen) * f32::from(u8::from(!ahead.is_empty()));
-                if *place == 9 {
-                    // no dune should stand in the way of somebody who sets out to fly
-                    let [x, y] = at(i);
-                    // and the finer squares round about have to lie within the land (`flight.rs`)
-                    if (4500. ..7000.).contains(&x) && (1500. ..6700.).contains(&y) {
-                        *v += 6. * (rises(land, [x, y], p.to) - 0.04).max(0.);
-                    } else {
-                        *v = f32::MAX;
-                    }
-                }
             }
             (*place, v)
         })
@@ -352,7 +324,7 @@ mod tests {
     /// On the land of the scene the places are found where they are, or somewhere just as good.
     #[test]
     fn places_are_found_again() {
-        for which in [Which::Star, Which::Crest, Which::Flight] {
+        for which in [Which::Star, Which::Crest] {
             let land = load(which);
             for (place, at) in find(which, &land.levels[0], &[], |_, _| 0.) {
                 let p = PLACES[place].at;

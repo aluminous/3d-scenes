@@ -6,6 +6,7 @@ use crate::gpu::*;
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
 use crate::rocks::{self, Ball, Body, Breaking, Outcrop, Part, Raster, Triangle};
+use crate::work::Work;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -14,7 +15,7 @@ use wgpu::*;
 /// Farther away than this, in meters, nobody sees them for the haze.
 const REACH: f32 = 5000.;
 /// A small one is too small to be seen even from there: from so many times its height.
-pub const SEEN: f32 = 350.;
+const SEEN: f32 = 350.;
 /// How near a rock has to be for blocks no smaller than this, in meters.
 const FORMS: [(f32, f32); 4] = [(300., 0.), (800., 1.7), (1700., 3.4), (REACH, 6.)];
 /// So many have shadows of their own, of so many points each way.
@@ -44,30 +45,22 @@ struct Form {
     drifts: Drifts,
 }
 
-/// One of the rocks of a land, and where it stands. As the land goes round, it may stand there more than once.
-#[derive(Clone, Copy)]
-pub struct Stone {
-    /// No other has the same.
-    pub id: [i32; 4],
-    pub number: usize,
-    /// Another one makes another rock.
-    pub seed: u32,
-    /// As the land has it.
-    pub outcrop: Outcrop,
-    /// Where it is on the land.
-    pub at: [f32; 2],
-}
-
 /// Where a land begins anew the same rock again would be noticed, and so would another one on every such spot: some are not
 /// there. `by`: how often it has gone round.
-pub fn gone(by: [i32; 2]) -> bool {
+fn gone(by: [i32; 2]) -> bool {
     let chance = (by[0] * 31 + by[1] * 17).rem_euclid(997) as u32;
     by != [0, 0] && (chance.wrapping_mul(2_654_435_761) >> 16) % 100 < 35
 }
 
+/// One of the rocks of a land. As that goes round, it may stand there more than once.
 struct Rock {
-    stone: Stone,
-    /// Where it is against the middle of everything.
+    number: usize,
+    /// Another one makes another rock.
+    seed: u32,
+    /// As the land has it.
+    outcrop: Outcrop,
+    /// Where it is on the land, and against the middle of everything.
+    at: [f32; 2],
     here: [f32; 2],
     radius: f32,
     form: Option<Form>,
@@ -102,8 +95,6 @@ struct Slot {
 
 pub struct Outcrops {
     list: Arc<[Outcrop]>,
-    /// So near a rock has to be to need its finest form.
-    fine: f32,
     middle: [f32; 2],
     rocks: Vec<Rock>,
     /// Which rock is being broken, and into which form.
@@ -215,14 +206,96 @@ fn finish(jobs: Vec<Breaking>) -> Vec<Body> {
 }
 
 impl Rock {
-    fn new(stone: Stone, middle: [f32; 2]) -> Self {
-        let half = stone.outcrop.half;
-        let here = [0, 1].map(|i| stone.at[i] - middle[i]);
-        Self { stone, here, radius: half[0].hypot(half[1]), form: None }
-    }
-
     fn far(&self, eye: V3) -> f32 {
         ((self.here[0] - eye[0]).hypot(self.here[1] - eye[1]) - self.radius).max(0.)
+    }
+
+    /// Into which form it should be broken now, if it is not fine enough. Who has been closer sees no harm in having it finer.
+    fn wants(&self, eye: V3) -> Option<usize> {
+        let far = self.far(eye);
+        let kind = FORMS.iter().position(|f| far < f.0).unwrap_or(FORMS.len() - 1);
+        self.form.as_ref().is_none_or(|f| f.kind > kind).then_some(kind)
+    }
+
+    fn begin(&self, kind: usize, middle: [f32; 2], land: &Land) -> Breaking {
+        rocks::breaking(self.outcrop, self.number, self.seed, self.at, FORMS[kind].1, middle, land)
+    }
+}
+
+/// The rocks round a place, broken as they are seen from its middle.
+pub struct Broken {
+    list: Arc<[Outcrop]>,
+    middle: [f32; 2],
+    rocks: Vec<Rock>,
+    /// Which one is to get which form, and which of these bodies that is. Far away the same ones come again and again.
+    forms: Vec<(usize, usize, usize)>,
+    bodies: Vec<Body>,
+    /// Which rock each of the bodies was made for.
+    of: Vec<usize>,
+}
+
+impl Broken {
+    /// Finds out what there is to break.
+    fn begin(land: &Land, middle: [f32; 2]) -> (Self, Vec<Breaking>) {
+        let list = land.outcrops.clone();
+        let mut rocks = vec![];
+        let side = land.levels[0].side();
+        let round = (REACH / side).ceil() as i32;
+        for (number, o) in list.iter().enumerate() {
+            for k in 0..(2 * round + 1).pow(2) {
+                let by = [k % (2 * round + 1) - round, k / (2 * round + 1) - round];
+                let at = [0, 1].map(|i| o.at[i] + by[i] as f32 * side);
+                let here = [0, 1].map(|i| at[i] - middle[i]);
+                // the same one comes again only after some of these rounds
+                let seed = (by[0] + by[1] * 2).rem_euclid(4) as u32;
+                if here[0].hypot(here[1]) < REACH.min(o.top * SEEN) && !gone(by) {
+                    let radius = o.half[0].hypot(o.half[1]);
+                    rocks.push(Rock { number, seed, outcrop: *o, at, here, radius, form: None });
+                }
+            }
+        }
+        let mut known: HashMap<(usize, u32), usize> = HashMap::new();
+        let (mut forms, mut jobs, mut of) = (vec![], vec![], vec![]);
+        for (i, r) in rocks.iter().enumerate() {
+            let Some(kind) = r.wants([0.; 3]) else { continue };
+            let new = jobs.len();
+            let job = if kind + 1 == FORMS.len() { *known.entry((r.number, r.seed)).or_insert(new) } else { new };
+            if job == new {
+                jobs.push(r.begin(kind, middle, land));
+                of.push(i);
+            }
+            forms.push((i, kind, job));
+        }
+        (Self { list, middle, rocks, forms, bodies: vec![], of }, jobs)
+    }
+
+    /// Breaks one after the other.
+    pub async fn new(land: &Land, middle: [f32; 2], work: &mut Work) -> Self {
+        let (mut all, jobs) = Self::begin(land, middle);
+        for mut job in jobs {
+            let body = loop {
+                // it stops more often than others
+                if let Some(body) = job.go_on(4) {
+                    break body;
+                }
+                work.stop().await;
+            };
+            all.bodies.push(body);
+        }
+        all
+    }
+
+    /// Hands one more of them to the graphics card. Returns whether all are there.
+    pub fn go_on(&mut self, gpu: &Gpu, own: &BindGroupLayout) -> bool {
+        let Some((i, kind, body)) = self.forms.pop() else { return true };
+        let by = [0, 1].map(|k| self.rocks[i].at[k] - self.rocks[self.of[body]].at[k]);
+        let body = &self.bodies[body];
+        self.rocks[i].form = Some(if by == [0.; 2] {
+            Form::new(gpu, own, kind, body)
+        } else {
+            Form::new(gpu, own, kind, &body.moved(by))
+        });
+        false
     }
 }
 
@@ -316,7 +389,6 @@ impl Outcrops {
         });
         Self {
             list: [].into(),
-            fine: FORMS[0].0,
             middle: [0.; 2],
             rocks: vec![],
             breaking: None,
@@ -347,120 +419,23 @@ impl Outcrops {
 
     /// Goes to a place with its middle there. Gives the land its rocks.
     pub fn enter(&mut self, gpu: &Gpu, middle: [f32; 2], land: &mut Land) {
-        let list = land.outcrops.clone();
-        if Arc::ptr_eq(&list, &self.list) && middle == self.middle {
+        if Arc::ptr_eq(&land.outcrops, &self.list) && middle == self.middle {
             land.rocks = self.tops();
             return;
         }
-        (self.list, self.middle, self.fine) = (list.clone(), middle, FORMS[0].0);
-        self.rocks.clear();
+        let (mut broken, jobs) = Broken::begin(land, middle);
+        broken.bodies = finish(jobs);
+        self.take(gpu, broken, land);
+    }
+
+    /// The same with rocks that are broken already.
+    pub fn take(&mut self, gpu: &Gpu, mut broken: Broken, land: &mut Land) {
+        while !broken.go_on(gpu, &self.own) {}
+        (self.list, self.middle, self.rocks) = (broken.list, broken.middle, broken.rocks);
         self.slots.clear();
         self.breaking = None;
         self.seen = None;
-        let side = land.levels[0].side();
-        let round = (REACH / side).ceil() as i32;
-        for (number, o) in list.iter().enumerate() {
-            for k in 0..(2 * round + 1).pow(2) {
-                let by = [k % (2 * round + 1) - round, k / (2 * round + 1) - round];
-                let at = [0, 1].map(|i| o.at[i] + by[i] as f32 * side);
-                // the same one comes again only after some of these rounds
-                let seed = (by[0] + by[1] * 2).rem_euclid(4) as u32;
-                let id = [0, number as i32, by[0], by[1]];
-                let rock = Rock::new(Stone { id, number, seed, outcrop: *o, at }, middle);
-                if rock.here[0].hypot(rock.here[1]) < REACH.min(o.top * SEEN) && !gone(by) {
-                    self.rocks.push(rock);
-                }
-            }
-        }
-        self.break_all(gpu, land);
         land.rocks = self.tops();
-    }
-
-    /// Other rocks stand round about now. Those that are there already stay as they are.
-    pub fn follow(&mut self, stones: &[Stone]) {
-        let mut old: Vec<Option<Rock>> = std::mem::take(&mut self.rocks).into_iter().map(Some).collect();
-        let was: HashMap<[i32; 4], usize> =
-            old.iter().enumerate().filter_map(|(i, r)| Some((r.as_ref()?.stone.id, i))).collect();
-        // where each of them is in the list now
-        let mut is = vec![None; old.len()];
-        for stone in stones {
-            let k = was.get(&stone.id).copied();
-            let rock = k.and_then(|k| old[k].take()).unwrap_or_else(|| Rock::new(*stone, self.middle));
-            if let Some(k) = k {
-                is[k] = Some(self.rocks.len());
-            }
-            self.rocks.push(rock);
-        }
-        self.breaking = self.breaking.take().and_then(|(rock, kind, b)| Some((is[rock]?, kind, b)));
-        self.slots = std::mem::take(&mut self.slots)
-            .into_iter()
-            .map(|mut s| {
-                match is[s.rock] {
-                    Some(rock) => {
-                        s.rock = rock;
-                        s.draws.iter_mut().for_each(|d| d.rock = rock);
-                    }
-                    // another one has to take its place
-                    None => s.rock = usize::MAX,
-                }
-                s
-            })
-            .collect();
-        self.draws.clear();
-        self.seen = None;
-        // it is not the list of a land any more. And they should not be finer than the land around them
-        (self.list, self.fine) = ([].into(), 230.);
-    }
-
-    /// The rocks as a camera needs them, for another land.
-    pub fn give(&self, land: &mut Land) {
-        land.rocks = self.tops();
-    }
-
-    /// Into which form a rock should be broken now, if it is not fine enough. Who has been closer sees no harm in having it
-    /// finer.
-    fn wants(&self, r: &Rock, eye: V3) -> Option<usize> {
-        let far = r.far(eye);
-        let near = |k: usize| if k == 0 { self.fine } else { FORMS[k].0 };
-        let kind = (0..FORMS.len()).position(|k| far < near(k)).unwrap_or(FORMS.len() - 1);
-        r.form.as_ref().is_none_or(|f| f.kind > kind).then_some(kind)
-    }
-
-    fn begin(&self, rock: usize, kind: usize, land: &Land) -> Breaking {
-        let s = &self.rocks[rock].stone;
-        rocks::breaking(s.outcrop, s.number, s.seed, s.at, FORMS[kind].1, self.middle, &land.whole())
-    }
-
-    /// All of them, as they are seen from the middle.
-    fn break_all(&mut self, gpu: &Gpu, land: &Land) {
-        let wanted: Vec<(usize, usize)> =
-            self.rocks.iter().enumerate().filter_map(|(i, r)| Some((i, self.wants(r, [0.; 3])?))).collect();
-        // far away the same ones come again and again
-        let mut known: HashMap<(usize, u32), usize> = HashMap::new();
-        let (mut same, mut jobs) = (vec![], vec![]);
-        for (i, kind) in wanted {
-            let r = &self.rocks[i];
-            let new = jobs.len();
-            let job =
-                if kind + 1 == FORMS.len() { *known.entry((r.stone.number, r.stone.seed)).or_insert(new) } else { new };
-            if job == new {
-                jobs.push(self.begin(i, kind, land));
-            }
-            same.push((i, kind, job));
-        }
-        let made = finish(jobs);
-        let mut first: Vec<Option<[f32; 2]>> = vec![None; made.len()];
-        for (i, kind, job) in same {
-            let at = self.rocks[i].stone.at;
-            let from = *first[job].get_or_insert(at);
-            let body = &made[job];
-            if at == from {
-                self.rocks[i].form = Some(Form::new(gpu, &self.own, kind, body));
-            } else {
-                self.rocks[i].form =
-                    Some(Form::new(gpu, &self.own, kind, &body.moved([0, 1].map(|k| at[k] - from[k]))));
-            }
-        }
     }
 
     /// Goes on with one that has come near. Whether it is done.
@@ -470,11 +445,11 @@ impl Outcrops {
             None => {
                 let far = |i: &usize| self.rocks[*i].far(eye);
                 let next = (0..self.rocks.len())
-                    .filter(|i| self.wants(&self.rocks[*i], eye).is_some())
+                    .filter(|i| self.rocks[*i].wants(eye).is_some())
                     .min_by(|a, b| far(a).total_cmp(&far(b)));
                 let Some(i) = next else { return false };
-                let Some(kind) = self.wants(&self.rocks[i], eye) else { return false };
-                (i, kind, self.begin(i, kind, land))
+                let Some(kind) = self.rocks[i].wants(eye) else { return false };
+                (i, kind, self.rocks[i].begin(kind, self.middle, land))
             }
         };
         match breaking.go_on(PIECES) {

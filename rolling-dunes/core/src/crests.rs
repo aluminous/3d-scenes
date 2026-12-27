@@ -81,13 +81,6 @@ impl Crests {
         Self { all, tiles, round: land.levels[0].side() }
     }
 
-    /// Marks them all: while they take the place of others, `smoke.wgsl` tells both kinds apart by that.
-    pub fn mark(&mut self) {
-        for end in self.all.iter_mut().flat_map(|c| [&mut c.from, &mut c.to]) {
-            end[3] = -end[3];
-        }
-    }
-
     /// Which pieces to draw, as parts of the list, those far away first. `planes`: the sides of the picture.
     pub fn choose(&self, eye: V3, planes: &[V3; 4]) -> Vec<std::ops::Range<u32>> {
         let mut chosen: Vec<_> = (self.tiles.iter())
@@ -201,7 +194,7 @@ async fn lines(land: &Land, k: usize, over: &[f32], work: &mut Work) -> Vec<Vec<
 }
 
 /// Cuts a line into pieces about `long` meters long, and tells where each is. The cuts lie where they do for reasons of the
-/// place alone, on even lines along the wind: so they stay there if the line gets longer (`flight.rs`).
+/// place alone, on even lines along the wind: so they stay there if the line gets longer.
 fn pieces(land: &Land, line: &[[f32; 2]], long: f32, middle: [f32; 2]) -> Vec<([f32; 2], Crest)> {
     let w = land.wind;
     let mut gone = vec![0.];

@@ -8,8 +8,6 @@ pub enum Which {
     Star,
     /// Crescents in long rows, one behind the other.
     Pan,
-    /// The sand sea again, with more of it made ahead of whoever flies over it (`flight.rs`).
-    Flight,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +34,8 @@ pub struct Place {
     pub page: [f32; 2],
     /// How much sand blows off the crests, against what the wind does elsewhere.
     pub smoke: f32,
+    /// Here one flies from place to place (`flights.rs`).
+    pub flies: bool,
     /// Where sand slides down a slip face (`slides.rs`): a point of the edge above it; which way it sinks, in degrees; and how
     /// many seconds pass from one slide to the next, or so.
     pub slides: Option<([f32; 2], f32, f32)>,
@@ -55,6 +55,7 @@ const ANY: Place = Place {
     dust: 1.,
     page: [2., 5.],
     smoke: 1.,
+    flies: false,
     slides: None,
 };
 
@@ -171,15 +172,16 @@ pub static PLACES: [Place; 10] = [
     },
     Place {
         name: "Endless flight",
-        land: Which::Flight,
-        at: [6000., 3000.],
-        up: 28.,
+        // where the first one begins. Where they go is found out on the way
+        at: [6284., 3852.],
+        up: 10.,
         to: 180.,
         pitch: -7.,
         view: 60.,
         noon: 320.,
         hour: 16.4,
         page: [0., 8.],
+        flies: true,
         ..ANY
     },
 ];

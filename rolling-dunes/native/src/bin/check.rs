@@ -2,7 +2,7 @@
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check days` and
 //! `check slides` do a part of it each, and `check days 0 3` only every third place, from place 0 on: three of those side
-//! by side take less time than all in a row.
+//! by side take less time than all in a row. `check flights 5 4` flies on over 4 lands, of the land with the number 5.
 
 use rolling_dunes::places::PLACES;
 use rolling_dunes::wallpaper::{Hand, Input, Wallpaper};
@@ -225,6 +225,81 @@ fn upscaled() {
     assert!(far < 2.);
 }
 
+/// How many milliseconds this thread has worked by now. While it waits for a software driver that does not count.
+fn worked() -> f32 {
+    let all = std::fs::read_to_string("/proc/thread-self/schedstat").expect("only Linux tells that");
+    all.split(' ').next().and_then(|n| n.parse::<f64>().ok()).expect("a number") as f32 / 1e6
+}
+
+/// The endless flight goes on as long as one likes: another kind and another light each time, and other land after some of
+/// them. Nothing that is worked out on the way takes long at once.
+fn flights(seed: u32, lands: usize) {
+    let (gpu, _) = pollster::block_on(native::open());
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 9);
+    scene.make(seed, false);
+    while scene.making().is_some() {
+        scene.work(0.05);
+        scene.gpu.device.poll(PollType::wait_indefinitely()).expect("the device is gone");
+    }
+    let t = picture(&scene.gpu.device, (64, 138));
+    let view = t.create_view(&Default::default());
+    let (mut kinds, mut lights, mut sites) = (vec![], vec![], vec![scene.at()]);
+    let mut times: Vec<f32> = vec![];
+    while sites.len() <= lands {
+        let track = scene.flying(None).expect("nobody flies").0.clone();
+        scene.frame(&view, &Now { hour: 16.6, ..STILL });
+        for share in [0.1, 0.5, 0.9] {
+            scene.flying(Some(share * track.long()));
+            scene.frame(&view, &Now { hour: 16.6, ..STILL });
+            let pixels = native::read(&scene.gpu, &t, 4);
+            let bright = pixels.chunks_exact(4).map(|p| f32::from(p[1])).sum::<f32>() / (64. * 138.);
+            assert!(bright > 25., "{:?} is dark: {bright} of 255", track.kind);
+        }
+        let from = scene.as_it_is().noon - (16.6 - 12.) / 6. * 100.;
+        let off = ((from - track.at(track.heart).to + 540.).rem_euclid(360.) - 180.).abs();
+        println!("  {:?} at {:.0?}, the sun {off:.0} degrees to one side", track.kind.expect("a kind"), scene.at());
+        kinds.push(track.kind);
+        lights.push(off);
+        // half the time the next land is not ready yet
+        if kinds.len() % 2 == 0 {
+            let start = std::time::Instant::now();
+            while !scene.ready() {
+                let before = worked();
+                scene.hurry(1. / 30.);
+                times.push(worked() - before);
+                scene.gpu.device.poll(PollType::wait_indefinitely()).expect("the device is gone");
+                assert!(start.elapsed().as_secs() < 300, "the next land is never ready");
+            }
+            println!("  the next land after {:.0} s, beside {} pictures", start.elapsed().as_secs_f32(), times.len());
+        }
+        scene.flying(Some(track.long()));
+        while scene.flying(None).expect("nobody flies").1 > 0. {
+            scene.work(0.1);
+        }
+        scene.work(5.);
+        if scene.at() != *sites.last().expect("some") {
+            sites.push(scene.at());
+        }
+    }
+    times.sort_by(f32::total_cmp);
+    let at = |share: f32| times[((times.len() - 1) as f32 * share) as usize];
+    let long = times.iter().filter(|t| **t > 8.).count();
+    println!(
+        "{} flights over {lands} lands. What is worked out beside a picture: {:.1} ms, 1 of 100 {:.1} ms, at most {:.1} ms, \
+         {long} of {} over 8 ms",
+        kinds.len(),
+        at(0.5),
+        at(0.99),
+        at(1.),
+        times.len()
+    );
+    assert!(kinds.windows(2).all(|k| k[0] != k[1]), "the same kind twice in a row");
+    for third in [0. ..50., 50. ..125., 125. ..181.].into_iter().filter(|_| kinds.len() > 3) {
+        assert!(lights.iter().any(|l| third.contains(l)), "the sun is never {third:?} degrees to one side: {lights:?}");
+    }
+}
+
 fn main() {
     let half = std::env::args().nth(1);
     let number = |n| std::env::args().nth(n).map(|a| a.parse().expect("not a number"));
@@ -235,6 +310,9 @@ fn main() {
     }
     if half.as_deref() == Some("slides") {
         return;
+    }
+    if half.as_deref() == Some("flights") {
+        return flights(number(2).unwrap_or(0) as u32, number(3).unwrap_or(4));
     }
     let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("no graphics device");

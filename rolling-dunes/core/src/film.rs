@@ -80,7 +80,7 @@ static WAYS: [Way; 10] = [
         toward: 22.,
         leg: 14.,
     },
-    // here it goes on by itself (`flight.rs`)
+    // here it goes on by itself (`flights.rs`)
     Way { points: &[[0., 0., 1., 0., 0.]], toward: 400., leg: 24. },
 ];
 

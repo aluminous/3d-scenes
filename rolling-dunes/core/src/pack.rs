@@ -1,6 +1,8 @@
 //! How the land is kept in the program: each height as its difference from what its neighbors let expect, in as few bits as
 //! that takes. `grow` writes it, the scene reads it.
 
+use crate::work::{now, Work};
+
 /// Rows of `n` numbers with steps of `step` between them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Grid {
@@ -94,18 +96,23 @@ pub fn pack(g: &Grid, out: &mut Vec<u8>) {
 
 /// Reads one square grid and moves `bytes` on to what comes after it.
 pub fn unpack(bytes: &mut &[u8]) -> Grid {
-    let n = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
-    unpack_rows(bytes, n)
+    now(unpacked(bytes, None, &mut Work::default()))
 }
 
 /// The same for one with so many rows.
 pub fn unpack_rows(bytes: &mut &[u8], rows: usize) -> Grid {
+    now(unpacked(bytes, Some(rows), &mut Work::default()))
+}
+
+/// The same bit by bit. No number of rows: as many as columns.
+pub(crate) async fn unpacked(bytes: &mut &[u8], rows: Option<usize>, work: &mut Work) -> Grid {
     let word = |b: &mut &[u8]| {
         let (a, rest) = b.split_at(4);
         *b = rest;
         [a[0], a[1], a[2], a[3]]
     };
     let n = u32::from_le_bytes(word(bytes)) as usize;
+    let rows = rows.unwrap_or(n);
     let low = f32::from_le_bytes(word(bytes));
     let step = f32::from_le_bytes(word(bytes));
     let size = u32::from_le_bytes(word(bytes)) as usize;
@@ -122,6 +129,9 @@ pub fn unpack_rows(bytes: &mut &[u8], rows: usize) -> Grid {
     let mut habit = Habit(256);
     let mut values = vec![0u32; n * rows];
     for i in 0..n * rows {
+        if i % n == 0 {
+            work.step(20).await;
+        }
         fill(&mut hold, &mut held);
         let ones = hold.leading_ones().min(LONG);
         let k = if ones == LONG { WHOLE } else { habit.bits() };

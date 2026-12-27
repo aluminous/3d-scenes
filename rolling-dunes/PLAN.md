@@ -93,13 +93,13 @@ The places are found by comparing. Of each place on the first land the scene kno
 
 ### Land without an end
 
-*As built:* "Endless flight" goes on over land that is made on the way. Three squares lie round the viewer, as at every place: 8 km at 8 m a cell, 2 km at 2 m and 512 m at 0.5 m.
+*As built:* "Endless flight" is a row of flights of 40 to 60 seconds each, with a moment of dark between them. It was one flight at one height at first, over land that was exchanged ahead of the viewer. That went on for ever and looked the same for ever.
 
-- The finer two are grown tile by tile, ahead of the viewer: 512 m and 128 m at a time. Each tile begins from the wider land and from noise that hangs on the place alone, and is grown with a margin of half its size on both sides. So two tiles come to nearly the same dunes where they meet, and over 32 points one goes over into the other.
-- The widest square goes round. What lies 2 km behind the viewer is, on that square, also what lies 6 km ahead, so a strip of it can be exchanged where nobody sees it. While one flies over one land the next one is made, and over a stretch of 800 m the one becomes the other: dunes, bedrock and rocks.
-- That only works if nobody sees farther than 5.4 km. With the usual dust, crests at that distance still differ from the sky by up to a tenth of its brightness. So over the last quarter of the way the haze closes in faster than the dust alone would have it. This is the one thing that is less real there than elsewhere.
-- The dust off the crests goes over from the old land to the new one within a second and a half.
-- Everything is cut into pieces of a fraction of a millisecond, and the graphics card gets one step of wind at a time. The new square is shown only when all of it is there, and only while one looks ahead. If the land comes too late, the flight slows down and waits.
+- **Nine kinds.** Over the sand sea: far over the dunes, down from 13 m to a single grain, from a grain up again, low over the ripples, along a crest, and over a crest from behind. Where rocks stand: between them, round one of them, and high over rows of crescents. What has not been there for longest comes next.
+- **Where.** On a land the scene looks for crests that stand free, so that light reaches both of their sides, and for groups of rocks. Each flight begins and ends near one of those.
+- **Which way.** Of each kind 160 ways are tried out on the heights of the land. A way is bad if ground stands before the eye, if the eye has to rise and fall or turn fast, if it comes close to rock, or if there is nothing to see: rocks have to be in view and not behind a dune, and whoever flies far has to see far. The best one is taken.
+- **In which light.** The sun stands ahead, to one side or behind, in turn: about 14, 90 and 155 degrees from where one looks at the moment that matters most, such as when one goes over the crest. Within some 36 degrees round that the scene takes the light in which sunny slopes and shade lie side by side. The hour stays what it is; only the sky turns, and that while it is dark.
+- **Other land.** While one flies, the finer squares round the next site are grown: 2 m, 0.5 m and 0.25 m a cell in the sand sea, 0.5 m where rocks stand. The wind goes over them for some milliseconds with each picture, and the rest is cut into pieces of a fraction of a millisecond. Every third land has rocks. If the next one is not ready after two flights, there is a third one over the same land, from another way and in another light.
 
 ## 3. Sand at every distance
 
@@ -177,7 +177,7 @@ Composed for a tall screen first: a calm sky in the upper third for clock and ic
 | Close | **Slip face** | | Avalanches below a brink |
 | Close | **Fallen rocks** | photo 10 | A wall of broken sandstone, its blocks half buried in rippled sand |
 | Close | **Grains** | | A finger's breadth above the sand, shallow focus, grains hopping past |
-| Wide | **Endless flight** | | 26 m above the dunes at 13 m/s, over land that is made on the way |
+| All | **Endless flight** | | One flight after the other: from 30 m above the dunes to a centimeter above the sand, along crests and past rocks, toward the sun, across and away from it |
 
 *As built:* **the camera can move by itself**, through one place or from one to the next: slow ways of some meters, on a smooth curve through a few points, so that near sand slides against far dunes. What one looks at stays in the middle. A finger stops it.
 

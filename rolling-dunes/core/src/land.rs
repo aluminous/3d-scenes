@@ -2,7 +2,7 @@
 //! other (`grow`), so they agree along their edges. Meters everywhere; z is up.
 
 use crate::drifts;
-use crate::pack::unpack;
+use crate::pack::unpacked;
 use crate::rocks::{Outcrop, Raster};
 use crate::work::{now, Work};
 use std::sync::Arc;
@@ -93,19 +93,22 @@ impl Sweep {
 /// Reads one level as `grow` wrote it: its cell and corner, and the heights. All of it is sand; rock stands by itself
 /// (`rocks.rs`).
 pub fn read(bytes: &[u8]) -> Level {
-    let Level { cell, corner, heights } = raw(bytes);
-    level(cell, corner, heights)
+    let work = &mut Work::default();
+    now(async {
+        let Level { cell, corner, heights } = raw(bytes, work).await;
+        leveled(cell, corner, heights, work).await
+    })
 }
 
 /// The same just as it is written there.
-pub fn raw(mut bytes: &[u8]) -> Level {
+pub(crate) async fn raw(mut bytes: &[u8], work: &mut Work) -> Level {
     let mut word = || {
         let (a, rest) = bytes.split_at(4);
         bytes = rest;
         f32::from_le_bytes([a[0], a[1], a[2], a[3]])
     };
     let (cell, corner) = (word(), [word(), word()]);
-    let heights = unpack(&mut bytes);
+    let heights = unpacked(&mut bytes, None, work).await;
     assert_eq!(heights.n, N, "land of another size");
     Level { cell, corner, heights: heights.numbers() }
 }
@@ -227,11 +230,6 @@ impl Land {
             rocks: vec![],
             wind: self.wind,
         }
-    }
-
-    /// The same, with all of the finer squares that is there.
-    pub fn whole(&self) -> Self {
-        Self { windows: self.levels.iter().map(|l| l.window()).collect(), ..self.bare() }
     }
 
     pub fn new(levels: Vec<Arc<Level>>, outcrops: Arc<[Outcrop]>, wind: [f32; 2]) -> Self {
