@@ -88,9 +88,9 @@ fn gone(p: vec3f, up: vec3f, size: f32, own: u32, px: f32) -> f32 {
   return DEEP*s*sum;
 }
 
-// A triangle, as `rocks.rs` packs it
-struct Point { x: f32, y: f32, z: f32, soft: u32 }
-struct Triangle { a: Point, b: Point, c: Point, face: u32, up: u32, own: u32, high: u32 }
+// A triangle, as `rocks.rs` packs it: three corners with their place and `soft`; then face, up, own, and how high they are.
+// All of it in plain vectors, which every driver knows how to read
+struct Triangle { a: vec4u, b: vec4u, c: vec4u, all_: vec4u }
 @group(1) @binding(0) var<storage, read> rock: array<Triangle>;
 
 // How much of each corner a point has. `which`: the number of the triangle, and for each of its sides into how many pieces it
@@ -115,9 +115,9 @@ fn shares(part: vec2f, which: u32) -> vec3f {
 // Where that is, and how much of the sky it sees. `far`: nobody sees chips smaller than so much of the way from there to the eye
 struct Place { at: vec3f, open: f32 }
 fn place(t: Triangle, w: vec3f, up: vec4f, eye: vec3f, far: f32, least: f32) -> Place {
-  let soft = unpack4x8snorm(t.a.soft)*w.x + unpack4x8snorm(t.b.soft)*w.y + unpack4x8snorm(t.c.soft)*w.z;
-  let p = vec3f(t.a.x, t.a.y, t.a.z)*w.x + vec3f(t.b.x, t.b.y, t.b.z)*w.y + vec3f(t.c.x, t.c.y, t.c.z)*w.z;
-  let deep = gone(p, normalize(up.xyz), up.w*10., t.own, max(far*distance(p, eye), least));
+  let soft = unpack4x8snorm(t.a.w)*w.x + unpack4x8snorm(t.b.w)*w.y + unpack4x8snorm(t.c.w)*w.z;
+  let p = bitcast<vec3f>(t.a.xyz)*w.x + bitcast<vec3f>(t.b.xyz)*w.y + bitcast<vec3f>(t.c.xyz)*w.z;
+  let deep = gone(p, normalize(up.xyz), up.w*10., t.all_.z, max(far*distance(p, eye), least));
   return Place(p - 1.75*soft.xyz*deep, soft.w);
 }
 // Only what the shade of the land takes to work out (`spot`)
@@ -142,17 +142,17 @@ fn shade(p: vec2f, high: f32) -> f32 {
 @vertex fn vs(@location(0) part: vec2f, @location(1) which: u32) -> Out {
   let t = rock[which >> 12u];
   let w = shares(part, which);
-  let up = unpack4x8snorm(t.up);
+  let up = unpack4x8snorm(t.all_.y);
   let to = place(t, w, up, f.eye.xyz, 0.7*f.eye.w, 0.);
-  let face = unpack4x8snorm(t.face);
+  let face = unpack4x8snorm(t.all_.x);
   let way = to.at - f.eye.xyz;
   // close to the sand it matters how high that is right here
-  let corners = vec4f((vec4u(t.high) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(255u));
+  let corners = vec4f((vec4u(t.all_.w) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(255u));
   var high = dot(corners.xyz, w)*0.25;
   if corners.w == 0. { high = to.at.z - height(to.at.xy) - drift(to.at.xy).x; }
   var seen_at = f.clip*vec4f(way, 1.);
   seen_at = vec4f(seen_at.xy + f.face.zw*seen_at.w, seen_at.zw);
-  return Out(seen_at, way, vec4f(normalize(face.xyz), face.w), vec4f(normalize(up.xyz), up.w*10.), t.own,
+  return Out(seen_at, way, vec4f(normalize(face.xyz), face.w), vec4f(normalize(up.xyz), up.w*10.), t.all_.z,
     vec3f(sat(to.open), shade(to.at.xy, high), high));
 }
 
@@ -160,8 +160,8 @@ fn shade(p: vec2f, high: f32) -> f32 {
 @vertex fn vs_dark(@location(0) part: vec2f, @location(1) which: u32) -> @builtin(position) vec4f {
   let t = rock[which >> 12u];
   // what looks away from the lamp has something before it that does not
-  if dot(unpack4x8snorm(t.face).xyz, d.to.xyz) > 0.12 { return vec4f(0., 0., -1., 1.); }
-  let p = place(t, shares(part, which), unpack4x8snorm(t.up), vec3f(0.), 0., 0.05).at;
+  if dot(unpack4x8snorm(t.all_.x).xyz, d.to.xyz) > 0.12 { return vec4f(0., 0., -1., 1.); }
+  let p = place(t, shares(part, which), unpack4x8snorm(t.all_.y), vec3f(0.), 0., 0.05).at;
   let to = (p - d.middle.xyz)*d.middle.w;
   return vec4f(dot(to, d.right.xyz), dot(to, d.up.xyz), 0.5 + 0.5*dot(to, d.to.xyz), 1.);
 }

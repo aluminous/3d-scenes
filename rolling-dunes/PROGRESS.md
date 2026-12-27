@@ -17,7 +17,6 @@ One phone has run it: Adreno 830, Android 17. **These numbers are three rounds o
 
   The second turn took 12 % and 8 % longer than the first, as phones do when they get warm.
 - The page in the browser: "Grains", the slowest place, holds 60 frames a second at 822 × 1676. That is 58 % of the pixels its screen has there.
-
 - "Fallen rocks" in the page with GSR 2: about 40 frames a second, before the last round made rocks quicker.
 
 **Next, on that phone:** the benchmark at "Fallen rocks", still the heaviest place on a software driver, then again at "Slip face", and once with "Upscaling" as what it compares. Battery and warmth over a day are not known either.
@@ -43,9 +42,9 @@ All of this comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chr
 | The wallpaper in an Android 14 emulator, as an app with this scene alone (a copy of `wallpaper-app/android/build.py` with one folder and a name of its own, `app.scenes.dunes`) | Works without a crash: the picker, the scene's page, one finger that turns the view, two that pull it along and spread, two taps that bring it back, GSR 2 switched on while it plays, the whole benchmark with "Upscaling", Android's preview and the home screen. After the last two rounds only the scene's page was tried again, now with "Fallen rocks": it draws. Before that also Android's gear, the lock screen, sleeping and waking, tilting, turning the screen, and leaving twice while it loads; behind another app and with the screen off it took no processor time |
 | Flicker, by turning the view by a quarter of a pixel at a time | At "The great dune", "Crescent ridges", "Along the crest", "Ripple field" and "Slip face" at most 0.02 % of the pixels blink. At "Grains" 0.3 %, and at "Fallen rocks" 0.1 %, along the edges of small chips. That is without wind. With sand running over the ground, and time standing still, at most 0.003 % at the first three of them |
 | The ground while one moves over it | No visible jump when a square is exchanged for a finer one, on three paths compared step by step |
-| New shadows when the sun moves, in Chromium, before the last round | 7 to 17 ms of processor time a frame while the day passes, 15 to 30 while the hour is dragged |
+| New shadows when the sun moves, in Chromium, two rounds ago | 7 to 17 ms of processor time a frame while the day passes, 15 to 30 while the hour is dragged |
 
-@@@ At 1080 × 2340 GSR 2 brings "Slip face" from 0.89 to 0.37 s, with the land drawn at two thirds of the width and height.
+On llvmpipe, 540 × 1200, "The great dune" takes 0.35 s a frame, "Grains" 0.9 s and "Fallen rocks" 1.1 s (1.5 before the last round), nearly all of it for the land. At 1080 × 2340 with GSR 2 "Fallen rocks" takes 0.47 s, and took 0.65. GSR 2 brings "Slip face" from 0.89 to 0.35 s, with the land drawn at two thirds of the width and height.
 
 ## Known flaws
 
@@ -56,7 +55,7 @@ All of this comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chr
 - How thick and how fast slides are is set by eye. The papers on them that would have numbers could not be read.
 - With GSR 2 edges show small steps while the view moves fast, and while sand blows if there are only a few frames a second.
 - The sky has not been compared in numbers with `study/sky.py`, only by eye with the photos.
-- In the emulator the screen is black between the loading color and the first picture. There the first picture takes seconds, and it seems to be shown before it is drawn. A phone should wait for it: worth watching.
+- In the emulator the screen is black between the loading color and the first picture. There the first picture takes minutes, and it seems to be shown before it is drawn. Once, right after the emulator had started, all of the app stayed black for ten minutes, its buttons too. With the same app and the same steps that did not happen again. A phone should wait for it: worth watching.
 
 ## Not done
 
