@@ -14,15 +14,30 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENES = json.loads((ROOT / '.github/pages/scenes.json').read_text())
-NOT_PAGES = {'wallpaper-app'}
+NOT_PAGES = {'wallpaper-app', 'controls'}
+# what several scenes are built with: a change there is one of theirs, too
+SHARED = 'controls'
+
+
+def committed(folder):
+    """The files of a folder with a hash of each, without its notes."""
+    files = subprocess.check_output(['git', 'ls-tree', '-r', '-z', 'HEAD', '--', folder + '/'], cwd=ROOT, text=True).split('\0')
+    return [f for f in files if f and not f.endswith('.md')]
+
+
+def shares(scene):
+    """Whether one of the scene's crates is built with the shared one."""
+    found = subprocess.run(['git', 'grep', '-qE', rf'path = "(\.\./)+{SHARED}"', 'HEAD', '--', f'{scene}/**Cargo.toml'], cwd=ROOT)
+    return found.returncode == 0
 
 
 def source(scene):
-    """A hash of the scene's committed files, without its notes, and of the command that builds it."""
-    files = subprocess.check_output(['git', 'ls-tree', '-r', '-z', 'HEAD', '--', scene + '/'], cwd=ROOT, text=True).split('\0')
-    files = [f for f in files if f and not f.endswith('.md')]
+    """A hash of the scene's committed files, of what it shares with others, and of the command that builds it."""
+    files = committed(scene)
     if not files:
         sys.exit(f'{scene} is in scenes.json, but has no files')
+    if shares(scene):
+        files += committed(SHARED)
     return hashlib.sha256('\n'.join([SCENES[scene], *files]).encode()).hexdigest()
 
 

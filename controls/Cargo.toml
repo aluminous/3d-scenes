@@ -1,0 +1,8 @@
+[package]
+name = "controls"
+version = "0.1.0"
+edition = "2024"
+description = "What hands do, and how fast to draw: the same for every scene, on the web, on Android and on a Mac."
+publish = false
+
+[dependencies]
