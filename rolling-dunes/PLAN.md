@@ -98,6 +98,7 @@ The places are found by comparing. Of each place on the first land the scene kno
 - The finer two are grown tile by tile, ahead of the viewer: 512 m and 128 m at a time. Each tile begins from the wider land and from noise that hangs on the place alone, and is grown with a margin of half its size on both sides. So two tiles come to nearly the same dunes where they meet, and over 32 points one goes over into the other.
 - The widest square goes round. What lies 2 km behind the viewer is, on that square, also what lies 6 km ahead, so a strip of it can be exchanged where nobody sees it. While one flies over one land the next one is made, and over a stretch of 800 m the one becomes the other: dunes, bedrock and rocks.
 - That only works if nobody sees farther than 5.4 km. With the usual dust, crests at that distance still differ from the sky by up to a tenth of its brightness. So over the last quarter of the way the haze closes in faster than the dust alone would have it. This is the one thing that is less real there than elsewhere.
+- The dust off the crests goes over from the old land to the new one within a second and a half.
 - Everything is cut into pieces of a fraction of a millisecond, and the graphics card gets one step of wind at a time. The new square is shown only when all of it is there, and only while one looks ahead. If the land comes too late, the flight slows down and waits.
 
 ## 3. Sand at every distance

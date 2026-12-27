@@ -152,8 +152,8 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
             if comes {
                 // the same picture before and after
                 let one = |scene: &mut Scene, what: &str| {
+                    scene.frame(&view, &Now { dt: 0., ..now });
                     if shot.0.contains_key("swaps") {
-                        scene.frame(&view, &Now { dt: 0., ..now });
                         save(&path.replace(".png", &format!("-swap{gone:05.0}-{what}.png")), &scene.gpu, &canvas);
                     }
                 };
@@ -182,6 +182,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         now.dt = left.min(shot.0.get("steps").map_or((all_ / 10.).max(0.1), |_| all_ / shot.number("steps", 10.)));
         left -= now.dt;
         now.aside = shot.number("aside", 0.) - shot.number("drift", 0.) * left / all_;
+        scene.work(now.dt);
         scene.frame(&view, &now);
         wait(&scene.gpu.device);
     }

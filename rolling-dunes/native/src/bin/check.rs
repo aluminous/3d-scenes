@@ -204,6 +204,13 @@ fn upscaled() {
         println!("GSR 2 x {by}: the first picture is at most {far:.1} of 255 off");
         assert!(far < 4., "{small:?} instead of {whole:?}");
     }
+    // between two places it goes dark
+    let shown = [1., 0.5, 0.].map(|light| {
+        scene.frame(&t.create_view(&Default::default()), &Now { light, ..STILL });
+        let all = native::read(&scene.gpu, &t, 4);
+        all.chunks_exact(4).map(|p| f32::from(p[1])).sum::<f32>() / all.len() as f32 * 4.
+    });
+    assert!(shown[1] < 0.6 * shown[0] && shown[2] < 1., "it does not go dark: {shown:?}");
     let mut at = |hour: f32| {
         scene.frame(&t.create_view(&Default::default()), &Now { hour, dt: 1. / 60., wind: 0., ..STILL });
         native::read(&scene.gpu, &t, 4)

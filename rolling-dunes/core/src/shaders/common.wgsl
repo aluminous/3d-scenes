@@ -281,7 +281,7 @@ fn develop(light: vec3f, uv: vec2f, at: vec2f) -> vec3f {
   c = mix(plain, graded, photo);
   let y = bright(c);
   c += photo*(1. - night)*(mix(vec3f(0.010, -0.002, 0.016), vec3f(0.012, 0.002, -0.004), smoothstep(0.05, 0.6, y)))*smoothstep(0., 0.1, y);
-  c = pow(max(c, vec3f(0.)), vec3f(1./2.2));
+  c = pow(max(c, vec3f(0.)), vec3f(1./2.2))*f.shown.x;
   // noise against bands, and a trace of grain
   let t = u32(f.wind.w*30.) & 1023u;
   let r = hash(vec2i(at), t) + hash(vec2i(at), t + 5000u) - 1.;

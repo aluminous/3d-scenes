@@ -1,12 +1,14 @@
 # Rolling dunes: where it stands
 
-Everything in `PLAN.md` is built: the land, the light, sand at every distance, blowing dust, sliding sand, rocks far and near, nine places, night, the wallpaper and the web page. On the page, and on the scene's page in the app, one can fly about with a finger or two.
+Everything in `PLAN.md` is built: the land, the light, sand at every distance, blowing dust, sliding sand, rocks far and near, ten places, night, new lands on request, a flight without an end, the wallpaper and the web page. On the page, and on the scene's page in the app, one can fly about with a finger or two.
 
-The last round made rocks quicker to draw and let sand pile up in their corners. The round before was about rock and grains: rocks break along layers and joints now, down to their grain, and there is a place beside them. The sand has the sizes and shapes that were measured in dunes, with small chips in the gaps. The one before that came from trying it on a phone: dunes of many sizes, dust, streamers and slides that are simulated, gusts, a moon that looks like one, fingers in the app, and GSR 2 as an option.
+The last round was about the land as a whole. A map of the bedrock decides where rocks stand: in company along a worn scarp where it comes up, none where the sand is deep. The wind that grows dunes runs on the graphics card now, so that anybody can have a new land from a number. One place flies on over land that is made on the way. And the camera can move by itself.
+
+The round before made rocks quicker to draw and let sand pile up in their corners. The one before that was about rock and grains: rocks break along layers and joints now, down to their grain, and there is a place beside them. The sand has the sizes and shapes that were measured in dunes, with small chips in the gaps. Still earlier, trying it on a phone led to dunes of many sizes, dust, streamers and slides that are simulated, gusts, a moon that looks like one, fingers in the app, and GSR 2 as an option.
 
 ## On a phone
 
-One phone has run it: Adreno 830, Android 17. **These numbers are three rounds old**, so without the simulated dust, streamers and slides, without rocks close by, and on smaller land. On a software driver dust and slides take about an eighth of a frame at "Slip face", and the streamers less than a hundredth.
+One phone has run it: Adreno 830, Android 17. **These numbers are four rounds old**, so without the simulated dust, streamers and slides, without rocks close by, and on smaller land. On a software driver dust and slides take about an eighth of a frame at "Slip face", and the streamers less than a hundredth.
 
 - The app's benchmark, in milliseconds a frame, as fast as it can. 33 are enough for 30 frames a second, 17 for 60:
 
@@ -17,9 +19,9 @@ One phone has run it: Adreno 830, Android 17. **These numbers are three rounds o
 
   The second turn took 12 % and 8 % longer than the first, as phones do when they get warm.
 - The page in the browser: "Grains", the slowest place, holds 60 frames a second at 822 × 1676. That is 58 % of the pixels its screen has there.
-- "Fallen rocks" in the page with GSR 2: about 40 frames a second, before the last round made rocks quicker.
+- "Fallen rocks" in the page with GSR 2: 60 frames a second since rocks were made quicker, about 40 before.
 
-**Next, on that phone:** the benchmark at "Fallen rocks", still the heaviest place on a software driver, then again at "Slip face", and once with "Upscaling" as what it compares. Battery and warmth over a day are not known either.
+**Next, on that phone:** how long a new land takes, and whether "Endless flight" keeps its pace without a late frame: a tile that the wind goes over in 150 frames is needed every ten seconds. Then the benchmark at "Fallen rocks", still the heaviest place on a software driver, then again at "Slip face", and once with "Upscaling" as what it compares. Battery and warmth over a day are not known either.
 
 ## Checked
 
@@ -32,12 +34,16 @@ All of this comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chr
 | Sand that slides (`check slides`) | In 12 seconds of full wind 1.4 m³ come to a stretch of 1100 m², no heap gets higher than half a meter and no hole deeper than 20 cm, and nothing runs faster than 1 m/s. The dust off the edge fills the sky on both sides of whoever stands behind it |
 | Sand that runs over the ground (`check slides`) | At twelve moments the simulated piece holds 0.91 to 1.01 of the sand that the drawing counts on, and it keeps changing. Half of the streamers are wider than 0.34 m, and their middles 1 m apart |
 | Sizes of the grains (`cargo test`) | By weight half is finer than 0.27 mm. They differ by 0.49 phi (Folk and Ward), fines under 0.125 mm are 2.4 % of the weight, and 1 grain in 100 is dark. In dunes: 0.16 to 0.30 mm, 0.35 to 0.7 phi, dark ones under 2 % |
-| Never black | No black pixel at 9 places through a day with jumps of the clock (`check days`). Mean brightness never under 42 of 255 |
+| Never black | No black pixel at 10 places through a day with jumps of the clock (`check days`). Mean brightness never under 42 of 255 |
 | Sand beside rock (`cargo test`) | Two walls and a boulder: a corner gets at least 1.3 times what lies before the straight wall, the tail behind the boulder gets lower with distance, before it lies nothing, and nothing is steeper than sand can lie |
-| The page in Chromium | All nine places load and draw, four of them also with GSR 2, and the browser has nothing to say about them. One finger, two fingers, pinch, mouse, wheel and keys do what they should, and the clock goes to midnight. If the graphics device is taken away, the page asks for another one and goes on. If something breaks, it says so and offers to start again |
+| The page in Chromium | All ten places load and draw, four of them also with GSR 2, and the browser has nothing to say about them. One finger, two fingers, pinch, mouse, wheel and keys do what they should, and the clock goes to midnight. If the graphics device is taken away, the page asks for another one and goes on. If something breaks, it says so and offers to start again |
+| The same land as before (nine places, `native`) | After all that was moved about for the flight, at most 3 of 255 off anywhere |
+| A new land | Lands from several numbers have been looked at from above and at their places. In Chromium one was made from start to end, in eight minutes on SwiftShader. On a graphics card it should take seconds, but nobody has measured that |
+| "Endless flight" (`native`, `flown=`) | 4 km at a stretch, no visible jump: where squares are exchanged a few pixels along the edges of shadows change. The next land lies behind the first one without a seam. At the end it goes dark and begins anew |
+| Work between two frames of the flight | Mostly under 3 ms on one core of a server, 12 at most when the wind is given many steps at once. The flight keeps about 450 MB more in memory than "The great dune", most of it for the graphics card |
 | GSR 2 against a picture drawn in full, 824 × 1700 | At rest, after 15 frames, 1 to 2.4 of 255 off (root mean square), and 6 at "Grains", where hardly two pictures are alike. While the view moves 0.7 to 3.3, and while sand runs over the ground 1 to 2.2; then edges show small steps at twice the size. The first picture is right at once, and so is the first after a jump of the clock (`check odd`) |
 | How sharp the page draws | With pretended screens and speeds it finds the right size: all the pixels of the screen for a quick phone after 10 seconds, fewer for a slow one, and it takes them back at a place that is too heavy |
-| The wallpaper calls (`check odd`) | 29 inputs, most of them odd, at 6 odd sizes, with and without GSR 2: no complaint from the driver. Fingers move the view even if they come and go between two frames, and two taps bring it back |
+| The wallpaper calls (`check odd`) | 33 inputs, most of them odd, at 6 odd sizes, with and without GSR 2: no complaint from the driver. Fingers move the view even if they come and go between two frames, and two taps bring it back |
 | The library for the wallpaper app, built for a computer | Draws through `wallpaper-app/tools/pictures.py`. A frame takes 0.9 ms of processor time, 1.5 at "Slip face" and 1.8 at "Grains", and about 3 in the first 20 frames at a place |
 | The wallpaper in an Android 14 emulator, as an app with this scene alone (a copy of `wallpaper-app/android/build.py` with one folder and a name of its own, `app.scenes.dunes`) | Works without a crash: the picker, the scene's page, one finger that turns the view, two that pull it along and spread, two taps that bring it back, GSR 2 switched on while it plays, the whole benchmark with "Upscaling", Android's preview and the home screen. After the last two rounds only the scene's page was tried again, now with "Fallen rocks": it draws. Before that also Android's gear, the lock screen, sleeping and waking, tilting, turning the screen, and leaving twice while it loads; behind another app and with the screen off it took no processor time |
 | Flicker, by turning the view by a quarter of a pixel at a time | At "The great dune", "Crescent ridges", "Along the crest", "Ripple field" and "Slip face" at most 0.02 % of the pixels blink. At "Grains" 0.3 %, and at "Fallen rocks" 0.1 %, along the edges of small chips. That is without wind. With sand running over the ground, and time standing still, at most 0.003 % at the first three of them |
@@ -50,7 +56,9 @@ On llvmpipe, 540 × 1200, "The great dune" takes 0.35 s a frame, "Grains" 0.9 s 
 
 - Grains that lie on the ground never move by themselves. Only what flies does, and what slides.
 - Sand slides at "Slip face" only. Other slip faces show traces of old slides, which are drawn and stay as they are.
-- Rocks do not repeat, but there are only 17 outcrops in both lands. Where the land goes round after 2 or 8 km, they stand in the same spots again, broken in another way, and a third of them is missing.
+- The land goes round after 2 or 8 km, and its rocks stand in the same spots again, though broken in another way. Only the flight has always other land ahead.
+- In the flight haze closes in between 4.1 and 5.4 km, faster than dust alone would have it. After 30 km, about 40 minutes, it goes dark for a moment and begins anew.
+- In the flight only turning the head works, not leaving the way.
 - A rock changes its form at 300, 800 and 1700 m from the eye. Whoever flies toward it can see that.
 - How thick and how fast slides are is set by eye. The papers on them that would have numbers could not be read.
 - With GSR 2 edges show small steps while the view moves fast, and while sand blows if there are only a few frames a second.
@@ -63,6 +71,11 @@ On llvmpipe, 540 × 1200, "The great dune" takes 0.35 s a frame, "Grains" 0.9 s 
 - **The view from the top of the rocks** (photo 10), with its clouds. One can fly up there, but no place starts there.
 
 ## Learned
+
+- **Placed by chance, rocks look like props.** One map of how high the bedrock lies settles three things at once: where rocks stand, that they stand in company and in line, and how deep the sand is beside them.
+- **What two neighbors make by themselves only fits if chance hangs on the place.** A tile of the flight grows without knowing the next one. They meet because noise, winds and the count of steps are the same for both, and because each grows more than it shows.
+- **Exchange land where nobody looks, and dust as well.** The dunes did not jump, but the dust off their crests did: a crest was cut into pieces from its end, and with new land the end was elsewhere. Now the cuts hang on the place, and old dust goes while new dust comes.
+- **A number that nobody reads looks like one that works.** For three rounds the light that should have gone down between two places was handed to the shaders, and none of them used it. Pictures alone did not tell; now `check odd` does.
 
 - **Rock looks like a wall of bricks when each layer has its own joints.** Real joints run through several layers, stop at older ones, and stay shut until something falls out. That, more than any roughness, made it look like rock.
 - **Noise makes stones, facets make rock.** Smooth noise, however fine, looks like weathered pebbles or bark. Pieces that came off one after the other, each leaving a flat face and a step, look broken.
