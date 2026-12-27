@@ -98,6 +98,8 @@ impl Quality {
         traced: Traced::ALL,
         gsr2: false,
     };
+    /// In between.
+    pub const MEDIUM: Self = Self { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..Self::LOW };
     /// For phones.
     pub const LOW: Self = Self {
         pixels: 2.4e6,
@@ -185,6 +187,8 @@ pub struct Shot<'a> {
     /// Seconds since the scene began, and since the picture before.
     pub time: f64,
     pub dt: f64,
+    /// Time stands still, whatever `dt` says.
+    pub still: bool,
     pub climate: &'a Climate,
     pub env: &'a Env,
     pub movers: &'a [Mover],
@@ -1115,7 +1119,7 @@ fn frame_of(shot: &Shot, restart: bool) -> Frame {
     Frame {
         camera: three(v3(eye.x, eye.y, wrap(eye.z))),
         time: one(modulo(shot.time, LAP)),
-        dt: one(shot.dt),
+        dt: if shot.still { 0. } else { one(shot.dt) },
         near: one(NEAR),
         far: one(FAR),
         cloud_drift: climate.clouds.map(one),

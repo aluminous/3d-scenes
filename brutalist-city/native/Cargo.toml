@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 brutalist-city = { path = "../core" }
 bytemuck = "1"
+controls = { path = "../../controls" }
 pollster = "0.4"
 png = "0.18"
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "metal"] }

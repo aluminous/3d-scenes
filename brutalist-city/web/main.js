@@ -1,6 +1,7 @@
 // The page around the city: its controls, its clock, and the workers that build the city.
 import init, { City, build, folk } from './web.js';
 import { Sound } from './webgl/audio.js';
+import { hands, RATES, RESOLUTIONS } from './hands.js';
 
 const $ = id => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -88,12 +89,6 @@ function stream(most) {
 
 // ---------------------------------------------------------------- the picture
 
-let share = 1; // pixels drawn to each one of the screen, along an edge
-let usual = 16; // milliseconds between frames
-let since = 0; // milliseconds since that share was last changed
-let patience = 15_000; // how long it has to run smoothly before more pixels are tried
-let tried = false; // whether the last change was such a try
-let before = 0;
 let frames = 0;
 let drawn = '';
 
@@ -101,32 +96,11 @@ function size() {
   const dense = Math.min(devicePixelRatio || 1, 2);
   const width = Math.max(1, Math.round(innerWidth * dense));
   const height = Math.max(1, Math.round(innerHeight * dense));
-  // earlier frames fill the rest, so that it looks as sharp as if each one had been drawn
-  const most = Math.min(1, Math.sqrt((phone ? 0.8e6 : 1.6e6) / (width * height))) * share;
-  const now = [width, height, most].join();
+  const now = [width, height].join();
   if (now === drawn) return;
   drawn = now;
   if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
-  city.resize(width, height, most);
-}
-
-// Draws fewer pixels when it gets too slow. When there is time again it tries more, and after a try that failed it waits longer.
-function adapt(ms) {
-  if (ms >= 250) return;
-  usual += (ms - usual) * 0.06;
-  since += ms;
-  if (since < 1800) return;
-  if (usual > 25 && share > 0.5) {
-    share = Math.max(0.5, share * 0.85);
-    if (tried) patience *= 2;
-    tried = false;
-    since = 0;
-    usual = 18;
-  } else if (usual < 20.5 && share < 1 && since > patience) {
-    share = Math.min(1, share / 0.85);
-    tried = true;
-    since = 0;
-  }
+  city.resize(width, height);
 }
 
 function loop(now) {
@@ -136,14 +110,14 @@ function loop(now) {
     return;
   }
   requestAnimationFrame(loop);
-  const ms = before ? now - before : 16;
-  if (ms < 9.5) return; // a screen that shows more than 100 pictures a second gets every second or third: it saves power
-  before = now;
   if (document.hidden) return;
-  adapt(ms);
+  const ms = city.due(now);
+  if (ms === undefined) return; // not every picture of the screen gets a frame
   size();
   stream(1);
+  by_hand.look();
   city.frame(Math.min(0.05, ms / 1000));
+  if (city.pace !== pace) paint(); // keys and sticks change it, too
   if (sounding) listen();
   if (++frames % 12 === 0) report();
 }
@@ -163,7 +137,8 @@ function listen() {
 // ---------------------------------------------------------------- controls
 
 let setting = false; // the hour is being dragged
-let hand = null; // where the pointer holds the view
+let by_hand; // fingers, mouse, keys and game controllers
+let pace; // the one that is shown
 const usually = { air: 12, foot: 1.35 }; // the pace to go back to after a stop
 let quiet = 0;
 const say = text => { $('say').textContent = text; };
@@ -184,7 +159,8 @@ function report() {
 function paint() {
   const weather = city.weather_changes ? 'auto' : String(city.weather);
   for (const b of document.querySelectorAll('#weather button')) b.setAttribute('aria-pressed', b.dataset.k === weather);
-  const [walks, pace] = [city.on_foot, city.pace];
+  const walks = city.on_foot;
+  pace = city.pace;
   $('flow').setAttribute('aria-pressed', city.hour_runs);
   $('play').textContent = pace ? 'Stop' : walks ? 'Go' : 'Fly';
   $('walk').setAttribute('aria-pressed', walks);
@@ -203,6 +179,7 @@ async function go(move) {
   const start = performance.now();
   while (stream(9) && performance.now() - start < 4000) await wait(8);
   city.show_all();
+  city.rest();
   curtain.className = '';
 }
 
@@ -213,6 +190,57 @@ function play() {
     city.pace = 0;
   } else city.pace = usually[way];
   paint();
+}
+
+// How the picture is drawn. What somebody chooses is kept for the next visit.
+const picture = { detail: 3, resolution: 0, rate: 60 };
+const DETAILS = [[3, 'Auto'], [0, 'Low'], [1, 'Medium'], [2, 'High']];
+const CHOICES = { detail: ['Detail', DETAILS], resolution: ['Resolution', RESOLUTIONS], rate: ['Frames a second', RATES] };
+const SHELF = 'brutalist-city.picture';
+
+function recall() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(SHELF)) ?? {};
+    for (const what in picture) if (CHOICES[what][1].some(([value]) => value === kept[what])) picture[what] = kept[what];
+  } catch { /* nothing is kept here */ }
+  if (picture.detail !== 3) city.set_detail(picture.detail);
+  city.set_resolution(picture.resolution);
+  city.set_rate(picture.rate);
+}
+
+function choose(what, value) {
+  if (picture[what] === value) return;
+  picture[what] = value;
+  if (what === 'detail') go(() => city.set_detail(value)); // the street fills anew
+  else city['set_' + what](value);
+  try {
+    localStorage.setItem(SHELF, JSON.stringify(picture));
+  } catch { /* then it lasts until the page is closed */ }
+}
+
+function choices() {
+  const box = $('choices');
+  const row = ([what, [title, all]]) => `<div class="row" role="group" aria-label="${title}" data-what="${what}"><span>${title}</span>`
+    + all.map(([value, text]) => `<button type="button" data-value="${value}">${text}</button>`).join('') + '</div>';
+  const hint = phone ? 'Drag to look around, pinch to zoom. The left thumb goes up and down for the pace.'
+    : 'Drag to look around, scroll to zoom. W and S for the pace, A and D to step aside, Shift to hurry, Space to stop.';
+  box.innerHTML = Object.entries(CHOICES).map(row).join('') + `<p>${hint}</p>`;
+  const show = () => {
+    for (const b of box.querySelectorAll('button')) {
+      b.setAttribute('aria-pressed', picture[b.parentElement.dataset.what] === +b.dataset.value);
+    }
+  };
+  box.onclick = ({ target }) => {
+    if (!target.dataset.value) return;
+    choose(target.parentElement.dataset.what, +target.dataset.value);
+    show();
+  };
+  show();
+  $('picture').hidden = false;
+  $('picture').onclick = () => {
+    box.hidden = !box.hidden;
+    $('picture').setAttribute('aria-expanded', !box.hidden);
+  };
 }
 
 function wake() {
@@ -258,6 +286,7 @@ function controls() {
     const stop = stops.indexOf(e.target.dataset.v);
     if (stop >= 0) go(() => city.visit(stop));
   };
+  choices();
   $('sound').onclick = () => {
     try {
       sound ||= new Sound();
@@ -273,37 +302,22 @@ function controls() {
     document.activeElement.blur();
   };
 
-  const hold = at => {
-    hand = at;
-    city.held = !!at;
+  const digit = n => { if (stops[n - 1]) go(() => city.visit(n - 1)); };
+  const keys = {
+    Space: play,
+    KeyH: () => document.body.classList.toggle('bare'),
+    KeyM: () => $('sound').click(),
+    KeyF: () => {
+      const going = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+      going?.catch(() => {}); // not every frame that a page is in allows it
+    },
   };
-  canvas.onpointerdown = e => {
-    hold([e.clientX, e.clientY]);
-    canvas.setPointerCapture(e.pointerId);
-  };
-  canvas.onpointerup = canvas.onpointercancel = () => hold(null);
-  canvas.onpointermove = e => {
-    if (!hand) return;
-    const k = 2.4 / innerHeight;
-    city.glance((e.clientX - hand[0]) * k, (e.clientY - hand[1]) * k);
-    hold([e.clientX, e.clientY]);
-  };
-  canvas.addEventListener('wheel', e => {
-    e.preventDefault();
-    city.pace -= e.deltaY * (city.on_foot ? 0.001 : 0.02);
-    paint();
-  }, { passive: false });
-  addEventListener('keydown', e => {
-    wake();
-    if (e.target.matches('input,button') && e.key !== 'h') return;
-    const turn = { ArrowLeft: [0.12, 0], ArrowRight: [-0.12, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
-    if (e.key === ' ') {
-      e.preventDefault();
-      play();
-    } else if (e.key === 'h') document.body.classList.toggle('bare');
-    else if (turn) city.glance(...turn);
-    else if (stops[+e.key - 1]) go(() => city.visit(+e.key - 1));
-  });
+  by_hand = hands({ canvas, scene: () => city, keys, digit, stick: $('stick') });
+  by_hand.size();
+  canvas.setAttribute('aria-label', 'A flight or a stroll through a brutalist city. Drag to look around, scroll to zoom, '
+    + 'W and S for the pace, A and D to step aside.');
+  addEventListener('keydown', wake);
+  document.addEventListener('visibilitychange', () => city.rest());
   for (const event of ['pointermove', 'pointerdown']) {
     addEventListener(event, () => {
       document.body.classList.remove('bare');
@@ -343,6 +357,7 @@ async function open() {
   bar(0.15);
   hire(module);
   city = await City.open(canvas, phone, calm);
+  recall();
   size();
   await city.settled();
   bar(0.45);
@@ -375,10 +390,13 @@ async function start(saved) {
   for (let i = 0; i < 160 && !here; i++) await wait(25);
   city.show_all();
   // some drivers get their shaders ready only when they are first used, which takes seconds
-  for (let i = 0; i < 2; i++) {
+  let began = 0;
+  for (let i = 0; i < 3; i++) {
+    began = performance.now();
     city.frame(0);
     await city.settled();
   }
+  city.begin(performance.now() - began);
   controls();
   if (!test.on) requestAnimationFrame(loop);
   $('load').className = 'gone';

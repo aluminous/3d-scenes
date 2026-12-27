@@ -7,12 +7,22 @@ use crate::env::environment;
 use crate::life::{Life, Me};
 use crate::math::{TAU, Vec3, lerp, v3};
 use crate::path::{self, cam_at};
+use crate::reins::{Reins, TURN, paced};
 use crate::render::{Camera, Quality, Renderer, Shot};
 use crate::stretch::{Key, wanted, worth_keeping};
+use controls::Moves;
 use wgpu::TextureView;
 
 /// Hours that go by in a second. A day takes seven minutes, less at night.
 const HURRY: f64 = 24. / 420.;
+/// The most that `wanted_speed` and `pace` can be set to by hand.
+pub const FASTEST_FLIGHT: f64 = 60.;
+pub const FASTEST_WALK: f64 = 3.;
+/// Meters that a hand can move the camera to the side, and how far it gets together with [`Aside`]: the way is clear up to there.
+/// On foot there is only a part of that.
+const STEP: f64 = 1.2;
+const ROOM: f64 = 1.7;
+pub const ROOM_ON_FOOT: f64 = 0.3;
 
 pub struct Scene {
     pub renderer: Renderer,
@@ -34,6 +44,7 @@ pub struct Scene {
     pub calm: bool,
     pub glance: Glance,
     pub aside: Aside,
+    reins: Reins,
     /// Stands still here, whatever the rest says. Only for tests.
     pub tripod: Option<Camera>,
     /// Seconds since the scene began.
@@ -124,6 +135,7 @@ impl Scene {
             calm: false,
             glance: Glance::AWAY,
             aside: Aside::default(),
+            reins: Reins::default(),
             tripod: None,
             clock: 0.,
             night: 0.,
@@ -179,6 +191,7 @@ impl Scene {
     /// The camera is somewhere else all of a sudden.
     fn look_ahead(&mut self) {
         self.glance = Glance::AWAY;
+        self.reins = Reins::default();
         self.turn = 0.;
         self.last = None;
         self.renderer.cut();
@@ -219,15 +232,45 @@ impl Scene {
         self.night
     }
 
+    /// Does what a hand has done in the last `dt` seconds. To be called before each frame, as long as there may be a hand.
+    pub fn obey(&mut self, moves: &Moves, dt: f64) {
+        let [right, up] = moves.look.map(f64::from);
+        if moves.turns() {
+            // what looks closer moves farther
+            let far = TURN / self.reins.closer();
+            self.glance.by(-right * far, up * far);
+        }
+        self.reins.take(moves);
+        self.glance.held = moves.held > 0 || self.paused();
+        if self.paused() {
+            return;
+        }
+        if self.on_foot {
+            self.pace = paced(self.pace, self.speed, FASTEST_WALK, moves, dt);
+        } else {
+            self.wanted_speed = paced(self.wanted_speed, self.speed, FASTEST_FLIGHT, moves, dt);
+        }
+    }
+
+    /// Whether everything stands still until a hand lets it go on.
+    pub fn paused(&self) -> bool {
+        self.reins.paused()
+    }
+
     /// Moves everything on by `dt` seconds and draws it.
     pub fn frame(&mut self, to: &TextureView, dt: f64) {
+        // the hand goes on when all else stands still
+        let since = dt;
+        let dt = if self.paused() { 0. } else { dt };
+        self.reins.follow(since);
         self.clock += dt;
         let foot = self.on_foot && self.tripod.is_none();
         if foot {
-            self.life.set_pace(self.pace);
+            self.life.set_pace(self.reins.hurried(self.pace, FASTEST_WALK));
         } else {
-            self.speed += (self.wanted_speed - self.speed) * (1. - (-dt * 1.4).exp());
-            if self.speed.abs() < 0.01 && self.wanted_speed == 0. {
+            let wanted = self.reins.hurried(self.wanted_speed, FASTEST_FLIGHT);
+            self.speed += (wanted - self.speed) * (1. - (-dt * 1.4).exp());
+            if self.speed.abs() < 0.01 && wanted == 0. {
                 self.speed = 0.;
             }
             self.z += self.speed * dt;
@@ -244,7 +287,11 @@ impl Scene {
         let env = environment(self.hour, &self.climate.now);
         self.night = env.night;
         // a phone that is held upright shows more of what is above and below
-        let angle = if self.renderer.aspect() < 1. { 1.28 } else { 0.98 };
+        let angle = self.reins.angle(if self.renderer.aspect() < 1. { 1.28 } else { 0.98 });
+        if self.tripod.is_none() {
+            let [after, haste] = if foot { [5., 0.6] } else { [3.5, 0.8] };
+            self.glance.rest(since, after, haste);
+        }
         let mut camera = match (self.tripod, foot) {
             (Some(camera), _) => camera,
             (None, false) => self.fly(dt),
@@ -268,7 +315,8 @@ impl Scene {
         let shot = Shot {
             camera,
             time: self.clock,
-            dt,
+            dt: since,
+            still: self.paused(),
             climate: &self.climate,
             env: &env,
             movers: self.life.movers(),
@@ -280,7 +328,6 @@ impl Scene {
 
     /// Along the avenue in the air, looking into its bends.
     fn fly(&mut self, dt: f64) -> Camera {
-        self.glance.rest(dt, 3.5, 0.8);
         let here = cam_at(self.z);
         let [near, far] = [34., 80.].map(|d| cam_at(self.z + d));
         let ahead = [lerp(near.x, far.x, 0.4) - here.x, lerp(near.z, far.z, 0.4) - here.z];
@@ -299,7 +346,6 @@ impl Scene {
         let step = if self.calm { 0. } else { (me.speed / 1.2).min(1.) };
         let foot = me.step * TAU;
         self.turn += (me.drift[0].atan2(me.drift[1].max(0.6)) * 0.35 - self.turn) * (1. - (-dt * 1.4).exp());
-        self.glance.rest(dt, 5., 0.6);
         let yaw = me.heading + self.turn - me.side * 0.15 + self.glance.yaw;
         let sway = foot.sin() * 0.006 * step;
         let eyes = v3(yaw.cos() * sway, 1.64 + (foot * 2.).cos() * 0.010 * step, -yaw.sin() * sway);
@@ -312,7 +358,9 @@ impl Scene {
         let ((sy, cy), (sp, cp)) = (yaw.sin_cos(), pitch.clamp(-1.35, 1.4).sin_cos());
         let right = v3(-cy, 0., sy);
         let up = v3(-sp * sy, cp, -sp * cy);
-        let at = at - right * step[0] + Vec3::Y * step[1];
+        let room = if self.on_foot { ROOM_ON_FOOT } else { 1. };
+        let left = (step[0] - self.reins.side() * STEP * room).clamp(-ROOM * room, ROOM * room);
+        let at = at - right * left + Vec3::Y * step[1];
         let velocity = self.last.filter(|_| dt > 0.).map_or(Vec3::ZERO, |last| (at - last) / dt);
         // it has been put somewhere else
         let jumped = velocity.abs().max_element() > 200.;

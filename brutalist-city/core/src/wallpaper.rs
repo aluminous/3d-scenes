@@ -3,7 +3,9 @@
 use crate::body;
 use crate::env::Weather;
 use crate::render::{Gpu, Quality, Renderer, Traced};
-use crate::scene::{Aside, Scene};
+use crate::resolution::Resolution;
+use crate::scene::{Aside, ROOM_ON_FOOT, Scene};
+use controls::Moves;
 use wgpu::*;
 
 /// What can change from one frame to the next.
@@ -23,6 +25,12 @@ pub struct Input<'a> {
     pub gsr2: bool,
     /// What is found out with rays, if the device can trace them. Only `new` looks at it, too.
     pub traced: Traced,
+    /// The frames that are asked for in a second.
+    pub rate: f32,
+    /// The share of the window's pixels to draw along an edge, or 0 for as many as there is time for.
+    pub resolution: f32,
+    /// What a hand has done since the last frame. Where `on` is 0 nobody can.
+    pub moves: Moves,
 }
 
 /// The settings, understood.
@@ -51,9 +59,7 @@ impl Wish {
 pub struct Wallpaper {
     scene: Scene,
     quality: u32,
-    /// Pixels of the window.
-    window: [u32; 2],
-    pace: Pace,
+    resolution: Resolution,
     /// What was asked for in the frame before.
     wish: Wish,
     /// Page and tilt as they are followed, a little behind.
@@ -64,10 +70,10 @@ pub struct Wallpaper {
 /// How much work goes into a picture, and how many pixels of it are drawn at most. Earlier frames fill the rest. A device that
 /// can trace rays does so at every quality: the app asks for one only if that is switched on.
 fn effort(quality: u32) -> (Quality, f64) {
-    let low = Quality { traced: Traced::ALL, ..Quality::LOW };
+    let traced = Traced::ALL;
     match quality {
-        0 => (Quality { pixels: 1.4e6, ..low }, 0.35e6),
-        1 => (Quality { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..low }, 0.65e6),
+        0 => (Quality { pixels: 1.4e6, traced, ..Quality::LOW }, 0.35e6),
+        1 => (Quality { traced, ..Quality::MEDIUM }, 0.65e6),
         _ => (Quality::HIGH, 1.2e6),
     }
 }
@@ -82,13 +88,17 @@ impl Wallpaper {
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
         let gpu = Gpu { device, queue, timer: None, readable: false };
         // the size does not matter yet
-        let effort = Quality { gsr2: first.gsr2, traced: first.traced, ..effort(quality).0 };
-        let mut renderer = Renderer::new(gpu, format, effort, [16, 16]);
+        let (effort, pixels) = effort(quality);
+        let mut resolution = Resolution::new(pixels, effort.pixels);
+        resolution.choose(first.resolution);
+        let mut renderer =
+            Renderer::new(gpu, format, Quality { gsr2: first.gsr2, traced: first.traced, ..effort }, [16, 16]);
         renderer.add_folk(&body::crowd());
         let mut scene = Scene::new(renderer);
         scene.hour_runs = false;
         let wish = Wish::read(first.settings);
-        let mut it = Self { scene, quality, window: [16, 16], pace: Pace::default(), wish, page: 0.5, tilt: [0.; 2] };
+        let mut it = Self { scene, quality, resolution, wish, page: 0.5, tilt: [0.; 2] };
+        it.set_pace(wish);
         it.obey(wish, true);
         it.scene.speed = it.scene.wanted_speed;
         while it.build() {}
@@ -100,22 +110,18 @@ impl Wallpaper {
     pub fn resize(&mut self, width: u32, height: u32, _density: f32, quality: u32) -> (u32, u32) {
         if quality != self.quality {
             self.quality = quality;
-            self.scene.set_quality(effort(quality).0);
-            self.pace = Pace::default();
+            let (effort, pixels) = effort(quality);
+            self.scene.set_quality(effort);
+            self.resolution.limit(pixels, effort.pixels);
+            self.resolution.begin(0.);
         }
-        self.window = [width, height];
+        self.resolution.set_window([width, height]);
         self.fit();
-        self.scene.renderer.size_for(self.window, self.share()).into()
-    }
-
-    /// How many pixels are drawn for each one of the window, along an edge, if there is time.
-    fn share(&self) -> f64 {
-        let [w, h] = self.window.map(f64::from);
-        (effort(self.quality).1 / (w * h).max(1.)).sqrt().min(1.)
+        self.scene.renderer.size_for([width, height], self.resolution.at_most()).into()
     }
 
     fn fit(&mut self) {
-        self.scene.renderer.resize(self.window, self.share() * self.pace.share());
+        self.resolution.fit(&mut self.scene.renderer);
     }
 
     /// What is odd about how the graphics card draws from lists, if anything. The scene is complete all the same.
@@ -132,10 +138,16 @@ impl Wallpaper {
         if wish != self.wish {
             self.obey(wish, back);
         }
+        if input.moves.on != 0 {
+            self.scene.obey(&input.moves, dt);
+        }
+        self.resolution.aim(input.rate);
+        let chosen = self.resolution.choose(input.resolution);
         if back {
             self.scene.renderer.cut();
+            self.resolution.rest();
         }
-        if self.pace.feel(dt) {
+        if chosen || !back && self.resolution.feel(dt as f32 * 1000.) {
             self.fit();
         }
         self.follow(input, dt);
@@ -144,11 +156,20 @@ impl Wallpaper {
         self.scene.frame(target, dt);
     }
 
+    fn set_pace(&mut self, wish: Wish) {
+        self.scene.wanted_speed = wish.haste * 20.;
+        self.scene.pace = wish.haste * 2.4;
+    }
+
     /// Does what the settings say. `at_once`: nobody is looking.
     fn obey(&mut self, wish: Wish, at_once: bool) {
+        // a pace set by hand lasts until one of these changes
+        if (wish.haste, wish.on_foot) != (self.wish.haste, self.wish.on_foot) {
+            self.set_pace(wish);
+        }
         let scene = &mut self.scene;
-        scene.wanted_speed = wish.haste * 20.;
-        scene.pace = wish.haste * 2.4;
+        // the weather could not change by and by while everything stands still
+        let at_once = at_once || scene.paused();
         if wish.on_foot != scene.on_foot() {
             if wish.on_foot { scene.land(None) } else { scene.take_off() }
         }
@@ -181,7 +202,7 @@ impl Wallpaper {
         }
         let ([right, back], left) = (self.tilt, 1. - 2. * self.page);
         // on foot there is less room
-        let room = if self.scene.on_foot() { 0.3 } else { 1. };
+        let room = if self.scene.on_foot() { ROOM_ON_FOOT } else { 1. };
         self.scene.aside = Aside {
             turn: [left * 0.26 - right * 0.07, back * 0.04],
             step: [(left * 1.2 + right * 0.5) * room, back * -0.2 * room],
@@ -189,111 +210,9 @@ impl Wallpaper {
     }
 }
 
-/// Seconds between two frames that are too many, and few enough to try more. The app asks for 30 frames a second or for 60, and
-/// for 20 when it has to save power.
-const SLOW: f64 = 0.038;
-const FINE: f64 = 0.035;
-/// Fewer pixels, along an edge, with each step down, and how many steps there are.
-const STEP: f64 = 0.85;
-const STEPS: i32 = 3;
-
-/// Finds out how many pixels the phone can draw in time. A slow or hot one gets fewer, and more again once it has time to spare.
-#[derive(Clone, Debug)]
-struct Pace {
-    steps_down: i32,
-    /// Seconds between two frames as of late.
-    usual: f64,
-    /// Seconds for which this has been watched.
-    watched: f64,
-    /// Seconds since the last step, and how long to wait before one up.
-    since: f64,
-    patience: f64,
-    /// Whether the last step was one up.
-    tried: bool,
-}
-
-impl Default for Pace {
-    fn default() -> Self {
-        Self { steps_down: 0, usual: FINE, watched: 0., since: 0., patience: 15., tried: false }
-    }
-}
-
-impl Pace {
-    fn share(&self) -> f64 {
-        STEP.powi(self.steps_down)
-    }
-
-    /// Takes in the seconds since the last frame, 0 if nobody was looking. Returns whether the share is another one from now on.
-    fn feel(&mut self, dt: f64) -> bool {
-        if dt == 0. {
-            (self.usual, self.watched) = (FINE, 0.);
-            return false;
-        }
-        self.usual += (dt - self.usual) * 0.06;
-        self.watched += dt;
-        self.since += dt;
-        if self.watched < 2. {
-            return false;
-        }
-        if self.usual > SLOW && self.steps_down < STEPS {
-            self.steps_down += 1;
-            // it has just been tried in vain
-            if self.tried {
-                self.patience = (self.patience * 2.).min(900.);
-            }
-            self.tried = false;
-        } else if self.usual < FINE && self.steps_down > 0 && self.since > self.patience {
-            self.steps_down -= 1;
-            self.tried = true;
-        } else {
-            return false;
-        }
-        (self.usual, self.watched, self.since) = (FINE, 0., 0.);
-        true
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Shows the wallpaper for some seconds on a phone that needs so many for a frame with all pixels. Returns how often the
-    /// number of pixels has changed.
-    fn show(pace: &mut Pace, seconds: f64, whole: f64) -> usize {
-        let (mut t, mut changes) = (0., 0);
-        while t < seconds {
-            // a quarter of the work does not depend on how many pixels there are
-            let dt = (whole * (0.25 + 0.75 * pace.share().powi(2))).max(1. / 30.);
-            changes += usize::from(pace.feel(dt));
-            t += dt;
-        }
-        changes
-    }
-
-    #[test]
-    fn a_slow_phone_gets_fewer_pixels() {
-        let mut pace = Pace::default();
-        assert_eq!(show(&mut pace, 600., 0.030), 0, "one that is fast enough keeps them all");
-        assert_eq!((show(&mut pace, 8., 0.050), pace.steps_down), (2, 2));
-        let tries = show(&mut pace, 1800., 0.050);
-        assert!(tries <= 16 && pace.steps_down <= 2, "{tries} changes in half an hour");
-        assert_eq!(
-            (show(&mut pace, 1800., 0.020), pace.steps_down),
-            (2, 0),
-            "one that has cooled down gets them all again"
-        );
-        assert_eq!((show(&mut pace, 60., 0.5), pace.steps_down), (3, STEPS));
-    }
-
-    #[test]
-    fn what_happens_out_of_sight_does_not_count() {
-        let mut pace = Pace::default();
-        for _ in 0..100 {
-            assert!(!pace.feel(0.));
-            show(&mut pace, 1.5, 0.2);
-        }
-        assert_eq!(pace.steps_down, 0);
-    }
 
     #[test]
     fn settings_are_listed_in_order() {

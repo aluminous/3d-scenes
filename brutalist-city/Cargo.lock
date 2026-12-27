@@ -79,6 +79,7 @@ name = "brutalist-city"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "glam",
  "naga",
  "wgpu",
@@ -141,6 +142,10 @@ checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
 dependencies = [
  "crossbeam-utils",
 ]
+
+[[package]]
+name = "controls"
+version = "0.1.0"
 
 [[package]]
 name = "crc32fast"
@@ -433,6 +438,7 @@ version = "0.1.0"
 dependencies = [
  "brutalist-city",
  "bytemuck",
+ "controls",
  "png",
  "pollster",
  "wgpu",
@@ -894,6 +900,7 @@ name = "web"
 version = "0.1.0"
 dependencies = [
  "brutalist-city",
+ "controls",
  "js-sys",
  "wasm-bindgen",
  "wasm-bindgen-futures",
