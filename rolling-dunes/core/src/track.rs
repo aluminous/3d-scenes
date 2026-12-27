@@ -298,13 +298,21 @@ fn shine(t: &Track, chart: &Chart, lamp: [f32; 3]) -> f32 {
         let long = (1. + slope[0] * slope[0] + slope[1] * slope[1]).sqrt();
         ((lamp[2] - slope[0] * lamp[0] - slope[1] * lamp[1]) / long).max(0.) / lamp[2].max(0.15)
     };
-    let (mut all, mut lit, mut sum, mut squares) = (0., 0., 0., 0.);
+    let (mut all, mut lit, mut sum, mut squares) = (0f32, 0f32, 0., 0.);
     let (mut times, mut dull) = (0., 0.);
     for (i, p) in t.points.iter().step_by(28).enumerate() {
-        let before = lit;
+        let before = (all, lit);
         // left, right and in the middle, close by and farther on
         for (turn, far) in [(-14., 2.2), (12., 2.6), (0., 4.), (-10., 7.), (10., 8.), (-4., 16.), (8., 30.)] {
-            let v = light(ahead(p.at, p.to + turn, far * p.up.max(0.3))).min(2.5);
+            let far = far * p.up.max(0.3);
+            let there = ahead(p.at, p.to + turn, far);
+            // what lies behind a crest does not count
+            let high = chart.high(there);
+            let hides = |s: f32| chart.high(ahead(p.at, p.to + turn, far * s)) > mix(p.height, high, s) + 0.02 * p.up;
+            if [0.3, 0.5, 0.7, 0.85].into_iter().any(hides) {
+                continue;
+            }
+            let v = light(there).min(2.5);
             all += 1.;
             lit += f32::from(u8::from(v > 0.05));
             sum += v;
@@ -312,8 +320,9 @@ fn shine(t: &Track, chart: &Chart, lamp: [f32; 3]) -> f32 {
         }
         let counts = if i < 2 { 4. } else { 1. };
         times += counts;
-        dull += counts * (1. - (lit - before) / 3.).max(0.);
+        dull += counts * (1. - (lit - before.1) / (all - before.0).max(1.) / 0.45).max(0.);
     }
+    let all = f32::max(all, 1.);
     let mean = sum / all;
     let uneven = (squares / all - mean * mean).max(0.).sqrt();
     (lit / all / 0.6).min(1.) + 1.2 * uneven.min(0.7) - 2. * dull / times
@@ -357,7 +366,12 @@ fn trouble(t: &Track, chart: &Chart) -> f32 {
             let high = (chart.high(ahead(p.at, p.to, far)) - p.height) / far;
             bad += (high - 0.12).max(0.) * 2.;
         }
-        if matches!(t.kind, Some(Kind::Far | Kind::High | Kind::Over)) {
+        let wide = match t.kind {
+            Some(Kind::Far | Kind::High | Kind::Over) => true,
+            Some(Kind::Down | Kind::Up) => p.up > 5.,
+            _ => false,
+        };
+        if wide {
             // one wants to see far, not a slope that fills the picture
             let rises = |turn: f32, far: f32| (chart.high(ahead(p.at, p.to + turn, far)) - p.height) / far;
             for turn in [-12., 0., 12.] {
@@ -785,7 +799,7 @@ pub async fn best(
     for _ in 0..4 {
         c.next();
     }
-    const SOME: usize = 5;
+    const SOME: usize = 10;
     let mut best: Vec<(f32, Track)> = vec![];
     for _ in 0..tries {
         // one takes as long as some pieces of other work, and longer with all rocks to look at
