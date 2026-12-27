@@ -3,7 +3,7 @@
 
 use crate::drifts;
 use crate::pack::unpack;
-use crate::rocks::Raster;
+use crate::rocks::{Outcrop, Raster};
 use std::sync::Arc;
 
 /// At most so many squares.
@@ -22,6 +22,8 @@ pub struct Level {
 pub struct Land {
     /// The widest first. It goes round: what leaves it on one side comes in on the other.
     pub levels: Arc<[Level]>,
+    /// Where rock looks out of it (`bedrock.rs`).
+    pub outcrops: Arc<[Outcrop]>,
     /// How high rocks that are near stand above it.
     pub rocks: Vec<Raster>,
     /// The way the wind blows.
@@ -60,7 +62,10 @@ pub fn read(mut bytes: &[u8]) -> Level {
     let (cell, corner) = (word(), [word(), word()]);
     let heights = unpack(&mut bytes);
     assert_eq!(heights.n, N, "land of another size");
-    let mut heights = heights.numbers();
+    level(cell, corner, heights.numbers())
+}
+
+pub fn level(cell: f32, corner: [f32; 2], mut heights: Vec<f32>) -> Level {
     // A sharp crest that runs askew over a wide grid becomes a row of steps, which show against the sky.
     // It has to be a little wider than the grid.
     if cell >= 2. {
@@ -156,7 +161,7 @@ impl Level {
 impl Land {
     /// The same without its rocks. Costs nothing.
     pub fn bare(&self) -> Self {
-        Self { levels: self.levels.clone(), rocks: vec![], wind: self.wind }
+        Self { levels: self.levels.clone(), outcrops: self.outcrops.clone(), rocks: vec![], wind: self.wind }
     }
 
     pub fn height(&self, x: f32, y: f32) -> f32 {
@@ -378,7 +383,12 @@ mod tests {
     fn wall() -> Land {
         // a wall 10 m high across x = 200, 10 m thick
         let heights = (0..N * N).map(|i| if (200..210).contains(&(i % N)) { 10. } else { 0. }).collect();
-        Land { levels: [Level { cell: 1., corner: [0.; 2], heights }].into(), rocks: vec![], wind: [1., 0.] }
+        Land {
+            levels: [Level { cell: 1., corner: [0.; 2], heights }].into(),
+            outcrops: [].into(),
+            rocks: vec![],
+            wind: [1., 0.],
+        }
     }
 
     #[test]

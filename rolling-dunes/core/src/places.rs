@@ -71,7 +71,7 @@ pub static PLACES: [Place; 9] = [
     },
     Place {
         name: "Sun over the erg",
-        at: [6200., 3880.],
+        at: [6188., 3878.],
         up: 4.,
         to: 235.,
         pitch: -3.,
@@ -82,7 +82,7 @@ pub static PLACES: [Place; 9] = [
     },
     Place {
         name: "Smoking crests",
-        at: [6300., 3885.],
+        at: [6287.5, 3848.5],
         up: 3.,
         to: 0.,
         pitch: -4.,
@@ -106,7 +106,7 @@ pub static PLACES: [Place; 9] = [
     },
     Place {
         name: "Along the crest",
-        at: [6156., 3966.],
+        at: [6107.75, 3945.],
         up: 1.8,
         to: -36.,
         pitch: -3.,
@@ -117,7 +117,7 @@ pub static PLACES: [Place; 9] = [
     },
     Place {
         name: "Ripple field",
-        at: [6150., 3950.],
+        at: [6130.5, 3914.75],
         up: 0.55,
         to: 20.,
         pitch: -9.,
@@ -144,7 +144,7 @@ pub static PLACES: [Place; 9] = [
     },
     Place {
         name: "Grains",
-        at: [6150., 3952.],
+        at: [6098.5, 3939.25],
         up: 0.011,
         to: 40.,
         pitch: -21.,
@@ -157,9 +157,9 @@ pub static PLACES: [Place; 9] = [
     Place {
         name: "Fallen rocks",
         land: Which::Pan,
-        at: [556., 1588.],
+        at: [1360., 940.],
         up: 1.5,
-        to: 66.,
+        to: 67.,
         pitch: 4.,
         view: 56.,
         noon: 20.,

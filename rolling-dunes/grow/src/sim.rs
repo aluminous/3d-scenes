@@ -44,22 +44,11 @@ pub struct Blow {
     pub flux: Vec<f32>,
 }
 
-/// The wider land that a window is cut from. The wind comes in from there.
-#[derive(Clone, Copy)]
-pub struct Around<'a> {
-    pub land: &'a Land,
-    /// Where the window begins on it, in meters.
-    pub corner: [f32; 2],
-    pub around: Option<&'a Around<'a>>,
-}
-
 /// The air over a land, on its grid turned as the wind goes.
 struct Air {
     ground: Vec<f32>,
     /// The ground with the pockets of still air filled up.
     roof: Vec<f32>,
-    /// The same without the finest bumps, which are too small to change the pressure.
-    soft: Vec<f32>,
     /// How much harder the wind presses than on flat ground, as a share of that.
     more: Vec<f32>,
 }
@@ -162,8 +151,8 @@ impl Sim {
         b
     }
 
-    /// How much harder than on flat ground the wind presses on a surface, and the surface without its finest bumps.
-    fn pressure(&self, h: &[f32], cell: f32, [wx, wy]: [f32; 2]) -> (Vec<f32>, Vec<f32>) {
+    /// How much harder than on flat ground the wind presses on a surface.
+    fn pressure(&self, h: &[f32], cell: f32, [wx, wy]: [f32; 2]) -> Vec<f32> {
         let n = self.n;
         let mut a: Vec<Complex32> = h.par_iter().map(|v| Complex32::new(*v, 0.)).collect();
         let run = |f: &Arc<dyn Fft<f32>>, a: &mut Vec<Complex32>| a.par_chunks_mut(n).for_each(|r| f.process(r));
@@ -183,37 +172,22 @@ impl Sim {
                 let along = kx * wx + ky * wy;
                 let all = (kx * kx + ky * ky).sqrt().max(1e-9);
                 let soft = (-(all * cell * 0.8).powi(2)).exp();
-                // two answers at once: one in the real part, the other in the imaginary part
-                let press = Complex32::new(LIFT * along.abs(), LEAN * along) * (along.abs() / all);
-                *v *= (press + Complex32::i()) * (soft * scale);
+                // the finest bumps are too small to change the pressure
+                *v *= Complex32::new(LIFT * along.abs(), LEAN * along) * (along.abs() / all * soft * scale);
             }
         });
         run(&self.back, &mut a);
         a = self.transpose(&a);
         run(&self.back, &mut a);
-        a.par_iter().map(|v| (v.re, v.im)).unzip()
+        a.par_iter().map(|v| v.re).collect()
     }
 
-    /// The air over a land. A window adds only what is finer there than in the land around it.
-    fn air(&self, land: &Land, wind: Turned, around: Option<&Around>) -> Air {
+    /// The air over a land.
+    fn air(&self, land: &Land, wind: Turned) -> Air {
         let n = self.n;
         assert_eq!(land.n, n);
         let ground = wind.there(&land.ground(), n);
-        let wide = around.map(|a| {
-            let air = self.air(a.land, wind, a.around);
-            let part = |v: &[f32]| wind.there(&a.land.part(&wind.back(v, n), n, land.cell, a.corner), n);
-            Air { ground: vec![], roof: part(&air.roof), soft: part(&air.soft), more: part(&air.more) }
-        });
-
         let mut roof = ground.clone();
-        if let Some(wide) = &wide {
-            // pockets that begin outside
-            for k in 0..n {
-                for i in [k, (n - 1) * n + k, k * n, k * n + n - 1] {
-                    roof[i] = roof[i].max(wide.roof[i]);
-                }
-            }
-        }
         let from = Between::new(-wind.shift, land.round);
         let drop = land.cell * wind.way * POCKET;
         let mut above = if land.round { roof[(n - 1) * n..].to_vec() } else { roof[..n].to_vec() };
@@ -227,25 +201,16 @@ impl Sim {
                 above.copy_from_slice(row);
             }
         }
-
-        let Some(wide) = wide else {
-            let (more, soft) = self.pressure(&roof, land.cell, wind.to);
-            return Air { ground, roof, soft, more };
-        };
-        let fine: Vec<f32> =
-            (0..n * n).into_par_iter().map(|i| (roof[i] - wide.soft[i]) * inside(i % n, i / n, n, 0.06)).collect();
-        let (mut more, mut soft) = self.pressure(&fine, land.cell, wind.to);
-        more.iter_mut().zip(&wide.more).for_each(|(a, b)| *a += b);
-        soft.iter_mut().zip(&wide.soft).for_each(|(a, b)| *a += b);
-        Air { ground, roof, soft, more }
+        let more = self.pressure(&roof, land.cell, wind.to);
+        Air { ground, roof, more }
     }
 
     /// One step. Returns what moved.
-    pub fn step(&self, land: &mut Land, wind: Wind, around: Option<&Around>) -> Blow {
+    pub fn step(&self, land: &mut Land, wind: Wind) -> Blow {
         let n = self.n;
         let cell = land.cell;
         let turned = Turned::new(wind.to);
-        let Air { ground, roof, more, .. } = self.air(land, turned, around);
+        let Air { ground, roof, more } = self.air(land, turned);
         let mut sand = turned.there(&land.sand, n);
         let full: Vec<f32> = (0..n * n)
             .into_par_iter()

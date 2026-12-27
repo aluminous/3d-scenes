@@ -2,6 +2,35 @@
 //! ragged (`rocks.rs` of the core).
 use rolling_dunes::rocks::{noise, Outcrop};
 
+const fn o(x: f32, y: f32, along: f32, long: f32, wide: f32, top: f32) -> Outcrop {
+    Outcrop { at: [x, y], along, half: [long, wide], top }
+}
+
+/// Those that the land was grown with. Later they made way for others (`bedrock.rs` of the core).
+pub static PAN: [Outcrop; 5] = [
+    o(420., 1500., 15., 95., 34., 27.),
+    o(560., 1610., 40., 34., 18., 14.),
+    o(1650., 520., 70., 120., 40., 33.),
+    o(1480., 1700., 120., 70., 26., 21.),
+    o(300., 480., 95., 60., 24., 18.),
+];
+
+/// Those of the great sand sea. They stand in the hollows.
+pub static ERG: [Outcrop; 12] = [
+    o(1496., 3672., 65., 200., 68., 58.),
+    o(1720., 3850., 40., 70., 36., 38.),
+    o(4512., 920., 100., 170., 62., 60.),
+    o(4380., 1180., 130., 60., 34., 36.),
+    o(6192., 4944., 20., 190., 80., 72.),
+    o(6440., 5090., 60., 75., 40., 44.),
+    o(4944., 2312., 155., 110., 50., 47.),
+    o(5184., 7288., 130., 150., 55., 55.),
+    o(3096., 7328., 75., 120., 58., 44.),
+    o(304., 1256., 10., 95., 45., 42.),
+    o(7968., 8040., 45., 80., 40., 40.),
+    o(3152., 944., 170., 65., 30., 34.),
+];
+
 /// Sharp ridges between soft valleys, 0 to about 1. `finest`: nothing smaller than this many meters.
 fn crags(x: f32, y: f32, size: f32, finest: f32, k: u32) -> f32 {
     let (mut size, mut much, mut sum, mut all, mut k) = (size, 1., 0., 0., k);

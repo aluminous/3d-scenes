@@ -10,3 +10,4 @@ rolling-dunes = { path = "../core" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "vulkan", "metal"] }
 pollster = "0.4"
 png = "0.18"
+bytemuck = "1"

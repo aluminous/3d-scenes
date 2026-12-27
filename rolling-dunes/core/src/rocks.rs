@@ -8,7 +8,6 @@
 use crate::drifts::{self, Drifts};
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
-use crate::places::Which;
 use std::future::Future;
 use std::ops::Range;
 use std::pin::Pin;
@@ -26,43 +25,6 @@ pub struct Outcrop {
     pub top: f32,
 }
 
-const fn o(x: f32, y: f32, along: f32, long: f32, wide: f32, top: f32) -> Outcrop {
-    Outcrop { at: [x, y], along, half: [long, wide], top }
-}
-
-/// Those between the crescent ridges.
-pub static PAN: [Outcrop; 5] = [
-    o(420., 1500., 15., 95., 34., 27.),
-    o(560., 1610., 40., 34., 18., 14.),
-    o(1650., 520., 70., 120., 40., 33.),
-    o(1480., 1700., 120., 70., 26., 21.),
-    o(300., 480., 95., 60., 24., 18.),
-];
-
-/// Those of the great sand sea. They stand in the hollows.
-pub static ERG: [Outcrop; 12] = [
-    o(1496., 3672., 65., 200., 68., 58.),
-    o(1720., 3850., 40., 70., 36., 38.),
-    o(4512., 920., 100., 170., 62., 60.),
-    o(4380., 1180., 130., 60., 34., 36.),
-    o(6192., 4944., 20., 190., 80., 72.),
-    o(6440., 5090., 60., 75., 40., 44.),
-    o(4944., 2312., 155., 110., 50., 47.),
-    o(5184., 7288., 130., 150., 55., 55.),
-    o(3096., 7328., 75., 120., 58., 44.),
-    o(304., 1256., 10., 95., 45., 42.),
-    o(7968., 8040., 45., 80., 40., 40.),
-    o(3152., 944., 170., 65., 30., 34.),
-];
-
-/// The rocks of a land.
-pub fn of(which: Which) -> &'static [Outcrop] {
-    match which {
-        Which::Pan => &PAN,
-        Which::Crest | Which::Star => &ERG,
-    }
-}
-
 fn stir(x: i32, y: i32, k: u32) -> u32 {
     let mut n =
         (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ k.wrapping_mul(0xcb1a_b31f);
@@ -71,7 +33,7 @@ fn stir(x: i32, y: i32, k: u32) -> u32 {
     n ^ (n >> 13)
 }
 
-fn hash(x: i32, y: i32, k: u32) -> f32 {
+pub(crate) fn hash(x: i32, y: i32, k: u32) -> f32 {
     (stir(x, y, k) & 0xffff) as f32 / 65535.
 }
 
@@ -681,7 +643,7 @@ impl Breaking {
 
 /// Which rock, and how fine: see `body`.
 pub fn breaking(
-    all: &'static [Outcrop],
+    all: &[Outcrop],
     number: usize,
     seed: u32,
     at: [f32; 2],
@@ -689,7 +651,7 @@ pub fn breaking(
     middle: [f32; 2],
     land: &Land,
 ) -> Breaking {
-    Breaking(Box::pin(body(all, number, seed, at, finest, middle, land.bare())))
+    Breaking(Box::pin(body(all[number], number, seed, at, finest, middle, land.bare())))
 }
 
 /// Breaks the rock. `seed`: another one makes another rock on the same spot. `at`: where it is, if not where the list says,
@@ -698,17 +660,8 @@ pub fn breaking(
 ///
 /// The largest rocks take a third of a second. So that no picture has to wait for that, this stops now and then: whoever
 /// asks goes on with it when there is time (`Breaking`).
-async fn body(
-    all: &[Outcrop],
-    number: usize,
-    seed: u32,
-    at: [f32; 2],
-    finest: f32,
-    middle: [f32; 2],
-    land: Land,
-) -> Body {
+async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], finest: f32, middle: [f32; 2], land: Land) -> Body {
     let mut work = Work::default();
-    let o = &all[number];
     let mut dice = Dice(stir(number as i32, seed as i32, 7) | 1);
     for _ in 0..4 {
         dice.roll();

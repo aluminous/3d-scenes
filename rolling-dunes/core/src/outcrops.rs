@@ -5,14 +5,16 @@ use crate::drifts::{self, Drifts};
 use crate::gpu::*;
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
-use crate::places::Which;
 use crate::rocks::{self, Ball, Body, Breaking, Outcrop, Part, Raster, Triangle};
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 use wgpu::*;
 
 /// Farther away than this, in meters, nobody sees them for the haze.
 const REACH: f32 = 5000.;
+/// A small one is too small to be seen even from there: from so many times its height.
+const SEEN: f32 = 350.;
 /// How near a rock has to be for blocks no smaller than this, in meters.
 const FORMS: [(f32, f32); 4] = [(300., 0.), (800., 1.7), (1700., 3.4), (REACH, 6.)];
 /// So many have shadows of their own, of so many points each way.
@@ -81,7 +83,7 @@ struct Slot {
 }
 
 pub struct Outcrops {
-    list: &'static [Outcrop],
+    list: Arc<[Outcrop]>,
     middle: [f32; 2],
     rocks: Vec<Rock>,
     /// Which rock is being broken, and into which form.
@@ -287,7 +289,7 @@ impl Outcrops {
             cache: None,
         });
         Self {
-            list: &[],
+            list: [].into(),
             middle: [0.; 2],
             rocks: vec![],
             breaking: None,
@@ -317,13 +319,13 @@ impl Outcrops {
     }
 
     /// Goes to a place with its middle there. Gives the land its rocks.
-    pub fn enter(&mut self, gpu: &Gpu, which: Which, middle: [f32; 2], land: &mut Land) {
-        let list = rocks::of(which);
-        if std::ptr::eq(list, self.list) && middle == self.middle {
+    pub fn enter(&mut self, gpu: &Gpu, middle: [f32; 2], land: &mut Land) {
+        let list = land.outcrops.clone();
+        if Arc::ptr_eq(&list, &self.list) && middle == self.middle {
             land.rocks = self.tops();
             return;
         }
-        (self.list, self.middle) = (list, middle);
+        (self.list, self.middle) = (list.clone(), middle);
         self.rocks.clear();
         self.slots.clear();
         self.breaking = None;
@@ -341,7 +343,7 @@ impl Outcrops {
                 let chance = (by[0] * 31 + by[1] * 17).rem_euclid(997) as u32;
                 // the same rock again would be noticed, and so would another one on every such spot
                 let gone = by != [0, 0] && (chance.wrapping_mul(2_654_435_761) >> 16) % 100 < 35;
-                if here[0].hypot(here[1]) < REACH && !gone {
+                if here[0].hypot(here[1]) < REACH.min(o.top * SEEN) && !gone {
                     self.rocks.push(Rock { number, seed, at, here, radius, form: None });
                 }
             }
@@ -360,7 +362,7 @@ impl Outcrops {
 
     fn begin(&self, rock: usize, kind: usize, land: &Land) -> Breaking {
         let r = &self.rocks[rock];
-        rocks::breaking(self.list, r.number, r.seed, r.at, FORMS[kind].1, self.middle, land)
+        rocks::breaking(&self.list, r.number, r.seed, r.at, FORMS[kind].1, self.middle, land)
     }
 
     /// All of them, as they are seen from the middle.
@@ -633,6 +635,7 @@ impl Outcrops {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::places::Which;
     use crate::scene::load;
 
     /// How much there is of it, and how long it takes to break it.
@@ -641,12 +644,12 @@ mod tests {
     fn how_much() {
         for which in [Which::Pan, Which::Star] {
             let land = load(which);
-            let list = rocks::of(which);
+            let list = land.outcrops.clone();
             for (_, finest) in FORMS.into_iter().rev() {
                 let t = std::time::Instant::now();
                 let (mut most, mut all, mut parts, mut longest) = (0, 0, 0, 0f32);
                 for (i, o) in list.iter().enumerate() {
-                    let mut breaking = rocks::breaking(list, i, 0, o.at, finest, o.at, &land);
+                    let mut breaking = rocks::breaking(&list, i, 0, o.at, finest, o.at, &land);
                     let b = loop {
                         let t = std::time::Instant::now();
                         let b = breaking.go_on(PIECES);

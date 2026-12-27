@@ -5,6 +5,8 @@ use crate::gpu::*;
 use crate::ground::{self, Ground, View};
 use crate::land::{self, Land, Sweep, LEVELS, N};
 use crate::lens::{fit, mix, Lens, Stand, V3};
+use crate::make::{Kind as Sort, Recipe};
+use crate::map::Map;
 use crate::marks::{self, Marks};
 use crate::outcrops::{self, Outcrops};
 use crate::places::{Place, Which, PLACES};
@@ -13,6 +15,7 @@ use crate::shadows::Shadows;
 use crate::sky::{self, Lamps, Sky};
 use crate::slides::Slides;
 use crate::streamers::Streamers;
+use crate::terrain::Terrain;
 use crate::upscale::{Small, Upscale};
 use crate::{air, moon, pack, tile};
 use wgpu::*;
@@ -88,6 +91,8 @@ fn four(a: V3, w: f32) -> [f32; 4] {
 
 /// What belongs to the place we are at.
 struct Here {
+    /// On which land (`terrain.rs`).
+    seed: u32,
     place: usize,
     as_it_is: Place,
     land: Land,
@@ -169,6 +174,15 @@ pub struct Scene {
     glare: [RenderPipeline; 2],
     last: RenderPipeline,
     here: Here,
+    /// The land that is wanted, and the place on it: as long as that is not made, we stay where we are.
+    terrain: Terrain,
+    wanted: usize,
+    /// Whether the new land is shown as it grows, or only when it is there.
+    open: bool,
+    map: Option<Map>,
+    /// How often another place or land has come.
+    came: u32,
+    format: TextureFormat,
     screen: Screen,
     /// Seconds that the wind has blown, going round after some hours.
     clock: f32,
@@ -301,7 +315,13 @@ pub(crate) fn load(which: Which) -> Land {
         Which::Pan => (&[include_bytes!("../data/pan.bin"), include_bytes!("../data/pan-near.bin")], 80.),
     };
     let to = f32::to_radians(to);
-    Land { levels: files.iter().map(|f| land::read(f)).collect(), rocks: vec![], wind: [to.cos(), to.sin()] }
+    let kind = if which == Which::Pan { Sort::Pan } else { Sort::Erg };
+    Land {
+        levels: files.iter().map(|f| land::read(f)).collect(),
+        outcrops: Recipe::first(kind).rocks,
+        rocks: vec![],
+        wind: [to.cos(), to.sin()],
+    }
 }
 
 impl Scene {
@@ -413,9 +433,19 @@ impl Scene {
         let corners = gpu.filled("corners", BufferUsages::INDEX, &corners);
         let squares = gpu.buffer("squares", BufferUsages::VERTEX, SQUARES * 16);
         let place = place.min(PLACES.len() - 1);
-        let mut here = Self::go(&gpu, &layout, &sky, &frame, &samplers, &patterns, place, PLACES[place], None);
+        let mut here = Self::go(
+            &gpu,
+            &layout,
+            &sky,
+            &frame,
+            &samplers,
+            &patterns,
+            (0, place),
+            PLACES[place],
+            load(PLACES[place].land),
+        );
         let mut outcrops = Outcrops::new(&gpu, &rock);
-        outcrops.enter(&gpu, PLACES[place].land, PLACES[place].at, &mut here.land);
+        outcrops.enter(&gpu, PLACES[place].at, &mut here.land);
         let mut land = [None, None];
         let mut up = None;
         let modules = [ground, behind, upscale, rock];
@@ -451,6 +481,12 @@ impl Scene {
             glare,
             last,
             here,
+            terrain: Terrain::new(0),
+            wanted: place,
+            open: false,
+            map: None,
+            came: 0,
+            format,
             screen,
             clock: 700.,
             crept: 0.,
@@ -633,8 +669,24 @@ impl Scene {
         &self.here.land
     }
 
+    /// The place that is shown.
     pub fn place(&self) -> usize {
         self.here.place
+    }
+
+    /// The same as it is on this land.
+    pub fn as_it_is(&self) -> &Place {
+        &self.here.as_it_is
+    }
+
+    /// The place that is wanted. It is shown as soon as its land is made.
+    pub fn wanted(&self) -> usize {
+        self.wanted
+    }
+
+    /// Another number each time another place or land has come.
+    pub fn came(&self) -> u32 {
+        self.came
     }
 
     /// How many squares of ground were drawn last.
@@ -648,20 +700,62 @@ impl Scene {
     }
 
     pub fn visit(&mut self, place: usize) {
-        let place = place.min(PLACES.len() - 1);
-        if place != self.here.place {
-            self.enter(place, PLACES[place]);
+        self.wanted = place.min(PLACES.len() - 1);
+        self.come();
+    }
+
+    /// Makes a new land from a number; 0 is the one from the beginning. That takes some seconds of all that the graphics card
+    /// can do. `open`: the land is shown from above meanwhile. Otherwise we stay where we are, and it takes longer.
+    pub fn make(&mut self, seed: u32, open: bool) {
+        if seed != self.terrain.seed {
+            self.terrain = Terrain::new(seed);
+            if let Some(map) = &mut self.map {
+                map.forget();
+            }
         }
+        self.open = open;
+        self.come();
+    }
+
+    /// The number of the land that is wanted.
+    pub fn seed(&self) -> u32 {
+        self.terrain.seed
+    }
+
+    /// How much of the land that is waited for is made, 0 to 1.
+    pub fn making(&self) -> Option<f32> {
+        self.waits().then(|| self.terrain.share(PLACES[self.wanted].land))
+    }
+
+    fn waits(&self) -> bool {
+        (self.here.seed, self.here.place) != (self.terrain.seed, self.wanted)
+    }
+
+    /// Goes to the place that is wanted, if it is there. Returns whether it came just now.
+    fn come(&mut self) -> bool {
+        let place = self.wanted;
+        let comes = self.waits() && self.terrain.has(PLACES[place].land);
+        if comes {
+            self.enter(place, self.terrain.place(place));
+        }
+        comes
     }
 
     /// Goes to a place that is a little different from the one in the list. To find better ones.
     pub fn try_out(&mut self, place: usize, as_it_is: Place) {
+        self.wanted = place;
         self.enter(place, as_it_is);
     }
 
     fn enter(&mut self, place: usize, as_it_is: Place) {
-        let land = std::mem::replace(&mut self.here.land, Land { levels: [].into(), rocks: vec![], wind: [1., 0.] });
-        let old = (self.here.as_it_is.land, land);
+        let seed = self.terrain.seed;
+        let old = &self.here;
+        let land = if (old.seed, old.as_it_is.land) == (seed, as_it_is.land) {
+            old.land.bare()
+        } else {
+            let Some(land) = self.terrain.land(as_it_is.land) else { return };
+            land
+        };
         self.here = Self::go(
             &self.gpu,
             &self.layout,
@@ -669,11 +763,12 @@ impl Scene {
             &self.frame,
             &self.samplers,
             &self.patterns,
-            place,
+            (seed, place),
             as_it_is,
-            Some(old),
+            land,
         );
-        self.outcrops.enter(&self.gpu, as_it_is.land, as_it_is.at, &mut self.here.land);
+        self.outcrops.enter(&self.gpu, as_it_is.at, &mut self.here.land);
+        self.came = self.came.wrapping_add(1);
         self.focus = None;
         self.forget();
     }
@@ -687,14 +782,10 @@ impl Scene {
         frame: &Buffer,
         samplers: &[Sampler; 2],
         [ripples, noise, grains, moon]: &[TextureView; 4],
-        place: usize,
+        (seed, place): (u32, usize),
         p: Place,
-        old: Option<(Which, Land)>,
+        land: Land,
     ) -> Here {
-        let land = match old {
-            Some((which, land)) if which == p.land => land,
-            _ => load(p.land),
-        };
         let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
         let (n, all) = (N as u32, LEVELS as u32);
         let heights = gpu.texture("heights", [n, n, all], TextureFormat::R32Float, usage, 1, 1);
@@ -765,6 +856,7 @@ impl Scene {
             ],
         );
         Here {
+            seed,
             place,
             as_it_is: p,
             ground: Ground::new(&land, p.at),
@@ -811,6 +903,26 @@ impl Scene {
     }
 
     pub fn frame(&mut self, target: &TextureView, now: &Now) {
+        if self.terrain.seed != 0 {
+            let which = PLACES[self.wanted].land;
+            let waits = self.waits();
+            // nobody should notice what is only made in case somebody goes there
+            let most = if !waits {
+                0.005
+            } else if self.open {
+                0.030
+            } else {
+                0.010
+            };
+            self.terrain.go_on(&self.gpu, which, now.dt, most);
+            if waits && !self.come() && self.open {
+                let map = self.map.get_or_insert_with(|| Map::new(&self.gpu, self.format));
+                if let Some(s) = self.terrain.growing(which, now.light) {
+                    map.draw(&self.gpu, target, self.screen.size, now.dt, &s);
+                    return;
+                }
+            }
+        }
         let p = self.here.as_it_is;
         let blown = now.dt * (0.4 + 0.9 * now.wind);
         self.clock = (self.clock + blown) % ROUND;

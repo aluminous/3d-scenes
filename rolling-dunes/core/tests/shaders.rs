@@ -9,7 +9,9 @@ fn shaders_are_valid() {
     for file in std::fs::read_dir(folder).unwrap() {
         let name = file.unwrap().file_name().into_string().unwrap();
         let before: &[&str] = match &*name {
-            "air.wgsl" | "grain.wgsl" | "slice.wgsl" | "slides.wgsl" | "streamers.wgsl" => &[],
+            "air.wgsl" | "grain.wgsl" | "slice.wgsl" | "slides.wgsl" | "streamers.wgsl" | "wind.wgsl" | "map.wgsl" => {
+                &[]
+            }
             "plume.wgsl" => &["slice.wgsl"],
             // are in the next ones
             "running.wgsl" | "beside.wgsl" => continue,
