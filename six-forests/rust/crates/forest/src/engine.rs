@@ -119,6 +119,8 @@ pub struct Engine {
     pub rig: Rig,
     pub quality: Quality,
     pub pace: Pace,
+    /// Whatever moves by itself stands still: wind, weather, and the camera on tour. One can still walk and look around.
+    pub paused: bool,
     /// How many pixels the screen has for one point of the page.
     pub dpr: f64,
     /// What a live wallpaper gets to know: which page of the home screen shows, from the first (0) to the last (1), and
@@ -197,6 +199,7 @@ impl Engine {
             rig: Rig::new(world.clone(), chance.wrapping_add(1)),
             quality: tier.quality(),
             pace: Pace::default(),
+            paused: false,
             dpr: 1.0,
             page: 0.5,
             tilt: [0.0; 2],
@@ -300,18 +303,20 @@ impl Engine {
     pub fn update(&mut self, dt: f64, width: u32, height: u32) -> Step {
         let dt = if dt > 0.0 { dt.min(0.1) } else { 0.0 }; // some clocks step back a little
         self.frames = self.frames.wrapping_add(1);
-        self.wander(dt);
-        self.s.pass(dt);
-        self.blow(dt);
+        let passing = if self.paused { 0.0 } else { dt };
+        self.wander(passing);
+        self.s.pass(passing);
+        self.blow(passing);
         self.follow_light();
 
-        self.rig.update(dt, self.light.dir, self.s.calm);
+        let on_tour = self.rig.mode == Mode::Tour;
+        self.rig.update(if on_tour { passing } else { dt }, self.light.dir, self.s.calm);
         if self.rig.cut {
             self.snap();
         }
         self.arrive(dt);
         self.follow_screen(dt);
-        let Strike { bolt, thunder } = self.lightning(dt);
+        let Strike { bolt, thunder } = self.lightning(passing);
         self.count_afresh();
 
         let size = (width, height);
@@ -1072,6 +1077,24 @@ mod tests {
         let side = facing(pose().yaw - FRAC_PI_2);
         assert!((right.0 - before.0).dot(side) > 0.2 && right.1.dot(side) > 0.05, "{before:?} {right:?}");
         assert!((look(0.5).0 - before.0).length() < 1e-3);
+    }
+
+    #[test]
+    fn a_visitor_walks_through_a_forest_that_stands_still() {
+        let mut engine = Engine::new(Arc::new(generate(42)), Tier::High, 1);
+        engine.update(0.016, 480, 270);
+        engine.paused = true;
+        let look = |engine: &mut Engine| {
+            let frame = (0..30).map(|_| engine.update(0.016, 480, 270).frame).last().unwrap();
+            (frame.time, frame.gust, engine.rig.pos)
+        };
+        let (first, second) = (look(&mut engine), look(&mut engine));
+        assert_eq!(first, second);
+        engine.rig.take(Mode::Walk);
+        engine.rig.stick = -DVec2::Y;
+        let third = look(&mut engine);
+        assert_eq!((first.0, first.1), (third.0, third.1));
+        assert!(third.2.distance(first.2) > 0.3);
     }
 
     /// However long it runs, the shaders get numbers small enough to be exact, and the squalls go on as they were.

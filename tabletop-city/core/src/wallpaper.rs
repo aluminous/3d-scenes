@@ -1,9 +1,11 @@
 //! The city as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
 
+use controls::Moves;
 use tabletop_gen::city::{PlaceId, View, DEFAULT_SEED};
 use tabletop_gen::world::World;
 use wgpu::*;
 
+use crate::camera::{Camera, Steer};
 use crate::gpu::Gpu;
 use crate::light::Hour;
 use crate::math::*;
@@ -25,7 +27,14 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Whether GSR 2 puts the pictures together. Only `new` looks at it.
     pub gsr2: bool,
+    /// What the visitor does. On a home screen, where `on` is 0, the city only plays.
+    pub moves: Moves,
 }
+
+/// How far a drag of one dp turns the city, sideways and up, as on the web page.
+const DRAG: [f64; 2] = [0.0045, 0.0036];
+/// Keys and sticks turn it more calmly: so far where a drag of the same length goes by 1.
+const KEYS: f64 = 0.7;
 
 /// The cities to choose from: the first one was tuned by hand.
 const SEEDS: [f64; 5] = [DEFAULT_SEED, 3.0, 11.0, 21.0, 42.0];
@@ -71,6 +80,12 @@ pub struct Wallpaper {
     tilt: [f64; 2],
     /// 0 for a window that is as wide as high, 1 for one that is twice as high or more
     tall: f64,
+    /// the length that the hands count as 1: in dp, and as a share of the height of the picture
+    unit: [f64; 2],
+    /// the visitor has taken over: the camera goes nowhere by itself until another view is chosen
+    by_hand: bool,
+    /// a finger or a mouse button was down in the frame before
+    held: bool,
 }
 
 /// With GSR 2, a picture has so many times as many pixels along an edge, and this share of them is drawn. It looks about as
@@ -143,6 +158,9 @@ impl Wallpaper {
             page: 0.5,
             tilt: [0.0; 2],
             tall: 1.0,
+            unit: [400.0, 1.0],
+            by_hand: false,
+            held: false,
         };
         w.jump();
         w
@@ -160,7 +178,11 @@ impl Wallpaper {
         let size = [w, h].map(|n| (n * scale).round().max(2.0) as u32);
         // where the window has fewer pixels than wanted, no fewer are drawn for that
         self.scene.resize_from(DRAWN * wanted / scale, size);
-        self.jump();
+        let unit = h.min(w * 1.2);
+        self.unit = [unit / within(density, 0.5, 10.0), unit / h];
+        if !self.by_hand {
+            self.jump();
+        }
         (size[0], size[1])
     }
 
@@ -180,9 +202,18 @@ impl Wallpaper {
         self.scene.set_hour(light(input.hour));
         self.scene.set_style(style(input.settings), back);
         self.scene.blur = clamp(setting(input.settings, 4, 0.4), 0.0, 1.0) * 32.0;
-        self.travel(tour(input.settings), dt);
+        self.obey(&input.moves);
+        self.travel(tour(input.settings), dt, input.moves.on > 0);
         self.follow(input, dt);
         self.scene.frame(target, dt);
+    }
+
+    /// For tests: the camera, and the seconds that have passed in the city.
+    pub fn camera(&self) -> &Camera {
+        &self.scene.camera
+    }
+    pub fn time(&self) -> f64 {
+        self.scene.time()
     }
 
     /// The view that is due.
@@ -206,15 +237,66 @@ impl Wallpaper {
         self.scene.camera.settle_at(&view);
         self.stayed = 0.0;
     }
-    fn travel(&mut self, tour: Tour, dt: f64) {
+    /// Does what the visitor wants.
+    fn obey(&mut self, m: &Moves) {
+        if m.on == 0 {
+            if self.by_hand {
+                self.by_hand = false;
+                self.jump();
+            }
+        } else if m.busy() {
+            self.by_hand = true;
+        }
+        let [right, ahead] = m.walk.map(f64::from);
+        self.scene.paused = m.on > 0 && m.pause > 0;
+        let (camera, world) = (&mut self.scene.camera, &self.scene.world);
+        camera.drifts = !self.by_hand;
+        camera.held = m.held > 0;
+        camera.steer = Steer { ahead, right, up: m.rise.into(), fast: m.run > 0, ..Steer::default() };
+        if m.on == 0 {
+            self.held = false;
+            return;
+        }
+        let [dp, share] = self.unit;
+        // what a finger did just before it let go is still a drag
+        let by_drag = self.held || m.held > 0 || m.flick != [0.0; 2];
+        self.held = m.held > 0;
+        if m.look != [0.0; 2] {
+            // keys go equally fast in a window of any size
+            let far = if by_drag { [DRAG[0] * dp, DRAG[1] * dp] } else { [KEYS; 2] };
+            camera.orbit(world, f64::from(m.look[0]) * far[0], f64::from(m.look[1]) * far[1]);
+        }
+        if m.pan != [0.0; 2] {
+            camera.pan(world, f64::from(m.pan[0]) * share, f64::from(m.pan[1]) * share);
+        }
+        if m.zoom != 1.0 && m.zoom > 0.0 {
+            camera.zoom(world, 1.0 / f64::from(m.zoom), m.at.map(f64::from));
+        }
+        let spot = [m.tap[0], m.tap[1]].map(f64::from);
+        if m.tap[2] >= 2.0 {
+            camera.visit(world, spot);
+        } else if m.tap[2] > 0.0 {
+            camera.pick = camera.hit(world, spot).or(camera.pick);
+        }
+    }
+    /// `shown`: the app itself is in front, so whoever chooses a way to look at the city sees it at once.
+    fn travel(&mut self, tour: Tour, dt: f64, shown: bool) {
         let back = dt == 0.0;
         if tour != self.tour {
             self.tour = tour;
             self.stayed = STAY;
+            self.by_hand = false;
+            self.scene.camera.drifts = true;
             if tour == Tour::Afar {
                 self.view = 0;
                 self.scene.camera.fly(&self.due(), 2.6);
+            } else if tour == Tour::Jumps && shown && !back {
+                self.view += 1;
+                self.scene.camera.fly(&self.due(), 2.6);
             }
+        }
+        if self.by_hand || self.scene.paused {
+            return;
         }
         self.stayed += dt;
         match tour {

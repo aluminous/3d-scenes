@@ -3,7 +3,7 @@
   "name": "Six forests",
   "about": "Redwoods, maples, pines, spruces, cypresses and cherry trees, grown from a seed, in any weather.",
   "color": "#5d6f58",
-  "uses": ["hour", "page", "tilt"],
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly"],
   "settings": [
     {
       "name": "Forest",

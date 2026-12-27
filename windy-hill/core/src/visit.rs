@@ -3,7 +3,7 @@
 use crate::camera::Eye;
 use crate::craft::{hold_on, on_jetty, DECK};
 use crate::flight::*;
-use crate::land::{past_cliff, tarn, TARN};
+use crate::land::{cliff_edge, past_cliff, tarn, TARN};
 use crate::math::*;
 use crate::views::*;
 use crate::world::World;
@@ -13,12 +13,22 @@ const EYE: f64 = 1.9;
 /// A tour goes on after so many seconds, and after so many in the air.
 const STAY: f64 = 22.;
 const STAY_ALOFT: f64 = 75.;
+/// Metres a second of someone who flies about freely: slowly, in a hurry, and up or down.
+const GLIDE: f64 = 9.;
+const RUSH: f64 = 26.;
+const RISE: f64 = 7.;
+/// Nobody flies higher than this, nor farther from the middle of the hill.
+const CEILING: f64 = 130.;
+const AWAY: f64 = 460.;
+/// Metres that one keeps from the cliff while lower than its edge: its rocks stand out.
+const BERTH: f64 = 7.;
 
-/// Which way the visitor wants to go: ahead and to the right, from -1 to 1.
+/// Which way the visitor wants to go: ahead, to the right and up, from -1 to 1.
 #[derive(Clone, Copy, Default)]
 pub struct Steps {
     pub ahead: f64,
     pub right: f64,
+    pub rise: f64,
     pub run: bool,
 }
 
@@ -69,6 +79,9 @@ pub struct Visit {
     along: f64,
     pace: f64,
     side: f64,
+    /// Flies about freely, and how fast: to the east, up and to the south.
+    free: bool,
+    drift: V3,
     on_foot: bool,
     idle: f64,
     /// How far the lens is open, and where it is sharp.
@@ -133,6 +146,8 @@ impl Visit {
             along: 0.,
             pace: 1.,
             side: 0.,
+            free: false,
+            drift: [0.; 3],
             on_foot: false,
             idle: 0.,
             lens: if v.focus.is_some() { 1. } else { 0. },
@@ -190,7 +205,7 @@ impl Visit {
         if v.fly && self.aloft && self.view == view {
             return;
         }
-        (self.view, self.on_foot, self.zoom_to, self.idle) = (view, false, 1., 0.);
+        (self.view, self.on_foot, self.free, self.zoom_to, self.idle) = (view, false, false, 1., 0.);
         // look round from where the visitor was looking, not from where the place faces
         self.pose.yaw += self.turned[0];
         self.pose.pitch += self.turned[1];
@@ -239,19 +254,30 @@ impl Visit {
 
     /// `playing`: time passes.
     pub fn step(&mut self, world: &World, dt: f64, playing: bool) {
-        let Steps { ahead, right, .. } = self.steps;
+        let Steps { ahead, right, rise, .. } = self.steps;
         let moves = ahead != 0. || right != 0.;
+        if moves || rise != 0. {
+            self.tour = false;
+        }
+        if self.way.is_none() && !self.free && (rise > 0. || self.aloft && rise < 0.) {
+            // off the ground, or away from the gulls, as fast as they were
+            let (s, c) = self.pose.yaw.sin_cos();
+            let pace = if self.aloft { PACE * self.pace } else { 0. };
+            self.drift = [s * pace, 0., -c * pace];
+            (self.free, self.aloft, self.on_foot) = (true, false, false);
+        }
         if self.aloft {
             let free = self.way.is_none();
             let q = toward(1.6, dt);
             let pace = match (free, ahead) {
-                (true, a) if a > 0. => 2.,
-                (true, a) if a < 0. => 0.35,
+                (true, a) if a > 0. => 1. + a,
+                (true, a) if a < 0. => 1. + 0.65 * a,
                 _ => 1.,
             };
             self.pace += (pace - self.pace) * q;
             self.side += (if free { right * 9. } else { 0. } - self.side) * q;
-            if playing || !free {
+            // while the gulls stand still, the visitor can still go ahead
+            if playing || !free || ahead > 0. {
                 self.along += dt * PACE * self.pace;
             }
             if moves {
@@ -274,15 +300,16 @@ impl Visit {
             }
         } else if self.aloft {
             self.pose = world.route.pose(self.along, self.side);
+        } else if self.free {
+            self.soar(world, dt);
         } else {
             if moves {
-                (self.on_foot, self.tour) = (true, false);
+                self.on_foot = true;
                 self.walk(world, dt);
             }
             if self.on_foot {
                 let [x, y, z] = &mut self.pose.at;
-                let ground = if on_jetty(*x, *z) { TARN.y + DECK } else { world.land.height(*x, *z) };
-                *y += (ground + EYE - *y) * toward(9., dt);
+                *y += (footing(world, *x, *z) + EYE - *y) * toward(9., dt);
             }
             self.pose.roll = 0.;
         }
@@ -292,7 +319,7 @@ impl Visit {
         self.zoom += (self.zoom_to - self.zoom) * toward(8., dt);
         // the lens opens only among the poppies, and only once we have arrived
         let v = &VIEWS[self.view];
-        let there = self.way.is_none() && hypot(self.pose.at[0] - v.x, self.pose.at[2] - v.z) < 2.5;
+        let there = self.way.is_none() && !self.free && hypot(self.pose.at[0] - v.x, self.pose.at[2] - v.z) < 2.5;
         match v.focus.filter(|_| there) {
             Some(focus) => {
                 self.lens += (1. - self.lens) * toward(1.6, dt);
@@ -300,7 +327,9 @@ impl Visit {
             }
             None => self.lens -= self.lens * toward(5., dt),
         }
-        self.idle += dt;
+        if playing {
+            self.idle += dt;
+        }
         if self.tour && self.way.is_none() && self.idle > if self.aloft { STAY_ALOFT } else { STAY } {
             self.go(world, (self.view + 1) % VIEWS.len());
         }
@@ -308,9 +337,10 @@ impl Visit {
 
     /// One step on foot. Rocks and trees stand in the way, feet stay dry, and the cliff is not for jumping.
     fn walk(&mut self, world: &World, dt: f64) {
-        let Steps { ahead, right, run } = self.steps;
-        let (s, c) = (self.pose.yaw + self.turned[0]).sin_cos();
-        let v = if run { 11. } else { 4.6 } * dt / hypot(ahead, right);
+        let Steps { ahead, right, run, .. } = self.steps;
+        let (s, c) = self.facing().sin_cos();
+        let far = hypot(ahead, right);
+        let v = if run { 11. } else { 4.6 } * dt * far.min(1.) / far;
         let [x, _, z] = self.pose.at;
         let mut p = [x + (s * ahead + c * right) * v, z + (-c * ahead + s * right) * v];
         for r in world.places.rocks.iter().filter(|r| r.height >= 0.9) {
@@ -342,15 +372,112 @@ impl Visit {
             }
         }
         keep(&mut p, |x, z| -past_cliff(x, z), 1.4);
-        // where the detailed ground ends. Along the southern cliff it reaches farther
-        let d = hypot(p[0], p[1]);
-        let south = (p[1] * 0.5895 - p[0] * 0.8078) / if d == 0. { 1. } else { d };
-        let edge = mix(340., 376., sstep(120., 240., p[0])) + 85. * sstep(0.950, 0.985, south);
+        let (d, edge) = (hypot(p[0], p[1]), edge(p[0], p[1]));
         if d > edge {
             p = p.map(|v| v * edge / d);
         }
         (self.pose.at[0], self.pose.at[2]) = (p[0], p[1]);
     }
+
+    /// Which way the visitor looks, as a bearing.
+    fn facing(&self) -> f64 {
+        self.pose.yaw + self.turned[0] + self.aside.turn[0]
+    }
+
+    /// One moment of free flight: over the ground and round the rocks. Whoever sinks to ground that bears them stands on it.
+    fn soar(&mut self, world: &World, dt: f64) {
+        let Steps { ahead, right, rise, run } = self.steps;
+        let (s, c) = self.facing().sin_cos();
+        let v = if run { RUSH } else { GLIDE } / hypot(ahead, right).max(1.);
+        let up = if run { 2. * RISE } else { RISE };
+        let goal = [(s * ahead + c * right) * v, rise * up, (-c * ahead + s * right) * v];
+        self.drift = lerp3(self.drift, goal, toward(4., dt));
+        self.pose.roll -= self.pose.roll * toward(3., dt);
+
+        let was = self.pose.at;
+        let mut p = add(was, mul(self.drift, dt));
+        // those of the cliff are the large ones that do not reach above the turf
+        for r in world.places.rocks.iter().filter(|r| r.height >= 0.9 || r.hero().is_some_and(|s| s.reach > 5.)) {
+            let away = hypot(p[0] - r.at[0], p[2] - r.at[2]);
+            match r.hero() {
+                Some(stone) if away < stone.reach + 1. => {
+                    let (gap, n) = r.gap(stone, p);
+                    if gap < 1.2 {
+                        p = add(p, mul(n, 1.2 - gap));
+                    }
+                }
+                None if away < r.radius + 0.6 => {
+                    // over the top of it
+                    p[1] = p[1].max(world.land.height(r.at[0], r.at[2]) + r.height + 0.6);
+                }
+                _ => {}
+            }
+        }
+        for t in &world.places.trees {
+            if p[1] < world.land.height(t.x, t.z) + 9.5 * t.size {
+                let mut q = [p[0], p[2]];
+                push(&mut q, [t.x, t.z], 0.55 * t.size + 0.35);
+                (p[0], p[2]) = (q[0], q[1]);
+            }
+        }
+        let top = world.land.height(cliff_edge(p[2]) - 4., p[2]) + EYE;
+        if p[1] < top && past_cliff(p[0], p[2]) > 0. {
+            let mut q = [p[0], p[2]];
+            keep(&mut q, past_cliff, BERTH);
+            // whoever sinks over the edge drifts away from it
+            let share = if past_cliff(was[0], was[2]) < BERTH - 0.5 { toward(3., dt) } else { 1. };
+            (p[0], p[2]) = (mix(p[0], q[0], share), mix(p[2], q[1], share));
+        }
+        // the gulls may have been farther out than this, and from there the way leads only back
+        let (d, most) = (hypot(p[0], p[2]), hypot(was[0], was[2]).max(AWAY));
+        if d > most {
+            (p[0], p[2]) = (p[0] * most / d, p[2] * most / d);
+        }
+        // before a wall it goes up first, then on
+        let climb = 40. * dt;
+        if floor(world, p[0], p[2]) > p[1] + climb {
+            (p[0], p[2]) = (was[0], was[2]);
+        }
+        let floor = floor(world, p[0], p[2]);
+        p[1] = p[1].min(CEILING.max(was[1]));
+        if p[1] < floor {
+            p[1] = floor.min(p[1] + climb);
+            self.drift[1] = self.drift[1].max(0.);
+            if rise < 0. && bears(p[0], p[2]) {
+                (self.free, self.on_foot) = (false, true);
+            }
+        }
+        self.pose.at = p;
+    }
+}
+
+/// What feet stand on.
+fn footing(world: &World, x: f64, z: f64) -> f64 {
+    if on_jetty(x, z) {
+        TARN.y + DECK
+    } else {
+        world.land.height(x, z)
+    }
+}
+
+/// How low one can fly: at the height of the eyes over ground and water, and higher where the ground has no detail.
+fn floor(world: &World, x: f64, z: f64) -> f64 {
+    let water = if tarn(x, z) < 0. { TARN.y } else { f64::MIN };
+    let (d, edge) = (hypot(x, z), edge(x, z));
+    footing(world, x, z).max(water) + EYE + 13. * sstep(edge, edge + 60., d)
+}
+
+/// Whether one can stand there: feet stay dry, and the cliff is not for climbing.
+fn bears(x: f64, z: f64) -> bool {
+    let dry = on_jetty(x, z) || tarn(x, z) >= 0.25;
+    dry && past_cliff(x, z) <= -1.4 && hypot(x, z) <= edge(x, z)
+}
+
+/// How far from the middle the detailed ground ends in this direction. Along the southern cliff it reaches farther.
+fn edge(x: f64, z: f64) -> f64 {
+    let d = hypot(x, z);
+    let south = (z * 0.5895 - x * 0.8078) / if d == 0. { 1. } else { d };
+    mix(340., 376., sstep(120., 240., x)) + 85. * sstep(0.950, 0.985, south)
 }
 
 /// Keeps a point `r` away from another.
@@ -404,6 +531,7 @@ impl Way {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::land::SEA;
 
     /// Flies from wherever the visitor is to a place. Returns how close they came to the ground.
     fn fly(world: &World, visit: &mut Visit, view: usize) -> f64 {
@@ -435,5 +563,102 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Moves for some seconds. Returns how close the eye came to the ground.
+    fn moved(world: &World, visit: &mut Visit, steps: Steps, seconds: f64) -> f64 {
+        visit.steps = steps;
+        let mut least = f64::MAX;
+        for _ in 0..(seconds * 30.) as usize {
+            visit.step(world, 1. / 30., true);
+            let [x, y, z] = visit.pose.at;
+            least = least.min(y - world.land.height(x, z));
+        }
+        visit.steps = Steps::default();
+        least
+    }
+
+    #[test]
+    fn one_can_take_off_fly_about_and_land() {
+        let world = World::new();
+        for view in 0..VIEWS.len() {
+            for turn in 0..8 {
+                let mut visit = Visit::new(&world, view);
+                visit.tour = true;
+                moved(&world, &mut visit, Steps { rise: 1., ..Steps::default() }, 1.5);
+                assert!(visit.free && !visit.tour && visit.feet().is_none(), "place {view}");
+                visit.pose.yaw = f64::from(turn) * PI / 4.;
+                for (rise, run) in [(0., true), (-1., true), (1., false), (-0.3, true)] {
+                    let steps = Steps { ahead: 1., right: 0.2, rise, run };
+                    let least = moved(&world, &mut visit, steps, 12.);
+                    let [x, y, z] = visit.pose.at;
+                    assert!(least > 0.4, "place {view}, turn {turn}: {least:.2} m");
+                    assert!(y <= CEILING && (hypot(x, z) <= AWAY + 0.1 || view == 6), "place {view}: {x} {y} {z}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sinking_lands_on_dry_ground_only() {
+        let world = World::new();
+        let sink = Steps { rise: -1., run: true, ..Steps::default() };
+        let mut visit = Visit::new(&world, 0);
+        moved(&world, &mut visit, Steps { rise: 1., ..Steps::default() }, 3.);
+        assert!(visit.pose.at[1] > world.land.height(-138., -14.) + 15.);
+        moved(&world, &mut visit, sink, 5.);
+        assert!(!visit.free && visit.feet().is_some());
+        let height = visit.pose.at[1] - world.land.height(visit.pose.at[0], visit.pose.at[2]);
+        assert!((height - EYE).abs() < 0.05, "{height}");
+        // the tarn, and the sea before the cliff
+        for (at, level) in [([TARN.x, 40., TARN.z], TARN.y), ([420., 40., 60.], SEA)] {
+            let mut visit = Visit { free: true, ..Visit::new(&world, 0) };
+            visit.pose.at = at;
+            moved(&world, &mut visit, sink, 8.);
+            assert!(visit.free && visit.pose.at[1] > level + EYE - 0.01, "{:?}", visit.pose.at);
+        }
+    }
+
+    #[test]
+    fn nobody_flies_into_the_cliff() {
+        let world = World::new();
+        for (z, rise) in [(-100., 0.), (10., -1.), (60., 0.), (140., -0.5), (200., 0.)] {
+            let mut visit = Visit { free: true, ..Visit::new(&world, 0) };
+            (visit.pose.at, visit.pose.yaw) = ([430., -20., z], -PI / 2.);
+            moved(&world, &mut visit, Steps { ahead: 1., rise, run: true, ..Steps::default() }, 10.);
+            let [x, y, z] = visit.pose.at;
+            assert!(visit.free && past_cliff(x, z) > BERTH - 1. && y > SEA + EYE - 0.01, "{x} {y} {z}");
+            for r in &world.places.rocks {
+                let gap = r.hero().map_or(1., |stone| r.gap(stone, visit.pose.at).0);
+                assert!(gap > 0.3, "{gap:.2} m from a rock at {:?}", r.at);
+            }
+        }
+    }
+
+    #[test]
+    fn a_place_is_reached_from_the_air_and_from_the_gulls() {
+        let world = World::new();
+        let mut visit = Visit::new(&world, 6);
+        moved(&world, &mut visit, Steps { rise: 1., ..Steps::default() }, 4.);
+        assert!(visit.free && visit.flight().is_none());
+        assert!(fly(&world, &mut visit, 6) > 0.4 && visit.flight().is_some() && !visit.free);
+        moved(&world, &mut visit, Steps { rise: -1., ..Steps::default() }, 2.);
+        assert!(fly(&world, &mut visit, 0) > 0.4 && visit.flight().is_none() && !visit.free);
+    }
+
+    #[test]
+    fn a_pause_holds_the_tour_but_not_the_visitor() {
+        let world = World::new();
+        let mut visit = Visit { tour: true, ..Visit::new(&world, 0) };
+        (0..400).for_each(|_| visit.step(&world, 0.1, false));
+        assert!(visit.view == 0 && visit.tour);
+        (0..400).for_each(|_| visit.step(&world, 0.1, true));
+        assert!(visit.view == 1);
+        let mut visit = Visit::new(&world, 0);
+        let from = visit.pose.at;
+        visit.steps.ahead = 0.5;
+        (0..10).for_each(|_| visit.step(&world, 0.1, false));
+        let way = hypot(visit.pose.at[0] - from[0], visit.pose.at[2] - from[2]);
+        assert!((way - 2.3).abs() < 0.2, "half a stick, half the pace: {way}");
     }
 }

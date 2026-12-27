@@ -43,7 +43,7 @@ use screen::{Air, Context, Layouts, MOST_LAMPS, Screen, Sizes};
 use shadows::{HeightMap, Placed, ShadowMap};
 use solid::Solids;
 use std::ops::Range;
-use things::{Batch, Detail, Entry, Instance, Stock};
+use things::{Batch, Detail, Entry, Instance, Stock, thing};
 use view::{FAR, NEAR, View, from_texture, to_card};
 use wgpu::*;
 
@@ -98,6 +98,8 @@ impl Quality {
         traced: Traced::ALL,
         gsr2: false,
     };
+    /// In between.
+    pub const MEDIUM: Self = Self { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..Self::LOW };
     /// For phones.
     pub const LOW: Self = Self {
         pixels: 2.4e6,
@@ -185,6 +187,8 @@ pub struct Shot<'a> {
     /// Seconds since the scene began, and since the picture before.
     pub time: f64,
     pub dt: f64,
+    /// Time stands still, whatever `dt` says.
+    pub still: bool,
     pub climate: &'a Climate,
     pub env: &'a Env,
     pub movers: &'a [Mover],
@@ -300,13 +304,13 @@ impl Renderer {
         let views = gpu.buffer("views", BufferUsages::UNIFORM, VIEWS as u64 * VIEW_SLOT);
         let view_group = gpu.bind("view", &view_layout, &[(0, slot(&views, 64))]);
 
-        let quads: Vec<u32> = (0..120_000).flat_map(|q| [2, 0, 1, 3, 0, 2].map(|i| q * 4 + i)).collect();
+        let quads: Vec<u32> = (0..rays::QUADS as u32).flat_map(|q| [2, 0, 1, 3, 0, 2].map(|i| q * 4 + i)).collect();
         let quads = gpu.filled("quads", BufferUsages::INDEX | gpu.for_rays(), &quads);
         let layouts = Layouts { base: &base_layout, view: &view_layout };
         let solid = [&base_layout, &surfaces.layout, &view_layout];
         let mut things = things_stock(&gpu, &quads);
         let rays = (gpu.traces() && quality.traced != Traced::NONE)
-            .then(|| (Rays::new(&gpu, &quads, &mut things, &surfaces.leaves), quality.traced));
+            .then(|| (Rays::new(&gpu, quality.traced, &quads, &mut things, &surfaces.leaves), quality.traced));
         Self {
             solids: Solids::new(&gpu, &solid),
             grass: Grass::new(&gpu, &solid),
@@ -430,7 +434,7 @@ impl Renderer {
         let lawn = box_around(chunk.verts.iter().filter(|v| v.mat == M::Lawn as u8 && v.pos[1] < grass::GROUND));
         let vertices = self.gpu.filled("stretch", BufferUsages::VERTEX | self.gpu.for_rays(), &chunk.verts);
         let solid = &chunk.verts[..chunk.solid as usize];
-        let met = self.screen.rays.as_mut().and_then(|rays| rays.learn(&self.gpu, solid, &vertices));
+        let met = self.screen.rays.as_mut().and_then(|rays| rays.learn(&self.gpu, solid, &vertices, &chunk.props));
         let count = chunk.verts.len() as u32;
         chunk.verts = Vec::new();
         let free = |place: &usize| self.stretches.iter().all(|s| s.place != *place);
@@ -783,8 +787,11 @@ impl Renderer {
         rays.begin();
         self.gpu.queue.write_buffer(&rays.lamps, 0, LampsAlong::new(lamps).bytes());
         for s in &self.stretches {
-            if let Some(met) = &s.met {
-                rays.put_stretch(met, place([0.; 3], s.z, eye).as_vec3().to_array(), s.is_far());
+            let [min, max] = s.bounds(eye);
+            let is_near = min.z < THINGS_MET && max.z > -THINGS_MET;
+            let here = place([0.; 3], s.z, eye).as_vec3().to_array();
+            if s.met.as_ref().is_some_and(|met| rays.put_stretch(met, here, s.is_far(), is_near)) {
+                continue;
             }
             for p in &s.chunk.props {
                 let at = place(p.at, s.z, eye);
@@ -1038,15 +1045,6 @@ impl Lists<'_> {
     }
 }
 
-/// The numbers for something that stands somewhere.
-fn thing(p: &crate::builder::Prop, at: Vec3) -> Instance {
-    let [x, y, z] = at.as_vec3().to_array();
-    let mut i = [0.; 20];
-    i[..10].copy_from_slice(&[x, y, z, p.yaw, p.size, p.seed, p.tall, 0., p.light[0], p.light[1]]);
-    i[19] = 32.;
-    i
-}
-
 /// A tree that something falls from, for shaders/petals.wgsl.
 fn shedding(p: &crate::builder::Prop, at: Vec3, shown: f64) -> Option<Instance> {
     let sort = petals::sheds(Kind::ALL[p.kind as usize], p.seed).filter(|_| p.light[0] < 0.)?;
@@ -1115,7 +1113,7 @@ fn frame_of(shot: &Shot, restart: bool) -> Frame {
     Frame {
         camera: three(v3(eye.x, eye.y, wrap(eye.z))),
         time: one(modulo(shot.time, LAP)),
-        dt: one(shot.dt),
+        dt: if shot.still { 0. } else { one(shot.dt) },
         near: one(NEAR),
         far: one(FAR),
         cloud_drift: climate.clouds.map(one),

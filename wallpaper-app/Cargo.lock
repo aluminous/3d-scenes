@@ -28,6 +28,7 @@ name = "archipelago"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "js-sys",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -97,6 +98,7 @@ name = "brutalist-city"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "glam",
  "wgpu",
 ]
@@ -188,6 +190,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "controls"
+version = "0.1.0"
+
+[[package]]
 name = "core_maths"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -222,6 +228,7 @@ name = "cube-of-sea"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "glam",
  "half",
  "wgpu",
@@ -809,6 +816,7 @@ name = "overgrown-yard"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "fontdue",
  "glam",
  "js-sys",
@@ -961,6 +969,7 @@ name = "rolling-dunes"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "wgpu",
 ]
 
@@ -991,6 +1000,7 @@ version = "0.1.0"
 dependencies = [
  "archipelago",
  "ash",
+ "controls",
  "log",
  "pollster",
  "raw-window-handle",
@@ -1003,6 +1013,7 @@ version = "0.1.0"
 dependencies = [
  "ash",
  "brutalist-city",
+ "controls",
  "log",
  "pollster",
  "raw-window-handle",
@@ -1014,6 +1025,7 @@ name = "scene-cube-of-sea"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "controls",
  "cube-of-sea",
  "log",
  "pollster",
@@ -1026,6 +1038,7 @@ name = "scene-rolling-dunes"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "controls",
  "log",
  "pollster",
  "raw-window-handle",
@@ -1038,6 +1051,7 @@ name = "scene-shipping-yard"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "controls",
  "log",
  "overgrown-yard",
  "pollster",
@@ -1050,6 +1064,7 @@ name = "scene-six-forests"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "controls",
  "log",
  "pollster",
  "raw-window-handle",
@@ -1062,6 +1077,7 @@ name = "scene-tabletop-city"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "controls",
  "log",
  "pollster",
  "raw-window-handle",
@@ -1074,6 +1090,7 @@ name = "scene-test"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "controls",
  "log",
  "pollster",
  "raw-window-handle",
@@ -1086,6 +1103,7 @@ name = "scene-unfinished-city"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "controls",
  "log",
  "pollster",
  "raw-window-handle",
@@ -1098,6 +1116,7 @@ name = "scene-windy-hill"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "controls",
  "log",
  "pollster",
  "raw-window-handle",
@@ -1171,6 +1190,7 @@ dependencies = [
 name = "shell"
 version = "0.1.0"
 dependencies = [
+ "controls",
  "jni",
  "libloading",
 ]
@@ -1185,7 +1205,9 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 name = "six-forests"
 version = "0.1.0"
 dependencies = [
+ "controls",
  "forest",
+ "glam",
  "grow",
  "image-webp",
  "miniz_oxide 0.9.1",
@@ -1252,6 +1274,7 @@ name = "tabletop-city"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "indexmap",
  "tabletop-gen",
  "wgpu",
@@ -1371,6 +1394,7 @@ name = "unfinished-city-core"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "tiny-skia",
  "wgpu",
 ]
@@ -1836,6 +1860,7 @@ name = "windy-hill"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "wgpu",
 ]
 

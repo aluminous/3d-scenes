@@ -33,12 +33,12 @@ struct Ready {
     seen: bool,
 }
 
-/// What the keyboard does: power ahead, rudder to starboard, and turning the view.
+/// What the keyboard does: power ahead, rudder to starboard, and turning the view to the right and up.
 #[derive(Clone, Copy, Default)]
 pub struct Keys {
     pub throttle: f64,
     pub rudder: f64,
-    pub spin: f64,
+    pub spin: [f64; 2],
 }
 
 pub struct Scene {
@@ -252,8 +252,8 @@ impl Scene {
             self.change(other);
         }
         self.on.world.keys = [self.keys.throttle, self.keys.rudder];
-        if self.keys.spin != 0.0 {
-            self.camera.spin(0.9 * self.keys.spin);
+        if self.keys.spin != [0.0; 2] {
+            self.camera.spin(self.keys.spin.map(|v| 0.9 * v));
         }
         self.hold(dt);
         self.camera.update(dt);

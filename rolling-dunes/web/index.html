@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Rolling dunes</title>
-<meta name="claude:search" content="A live 3D desert: rolling sand dunes under a dust-colored sky, from a wide sand sea and a great star dune down to wind ripples and single grains. Visitors go between ten places, let the wind shape new random lands, fly on over dunes that never end, look around, fly over the sand and come down until single grains show, and change the time of day, wind and dust, from noon through a red dusk to a starry night. Realistic real-time WebGPU, written in Rust.">
+<meta name="claude:search" content="A live 3D desert: rolling sand dunes under a dust-colored sky, from a wide sand sea and a great star dune down to wind ripples and single grains. Visitors go between ten places, let the wind shape new random lands, fly on over dunes that never end, look around, walk or fly over the sand and come down until single grains show, and change the time of day, wind and dust, from noon through a red dusk to a starry night. Realistic real-time WebGPU, written in Rust.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="modulepreload" href="web.js">
 <link rel="preload" href="web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
@@ -29,7 +29,14 @@ button[aria-pressed=true]{background:var(--sand);color:var(--shade)}
 #panel{display:grid;grid-template-columns:auto minmax(110px,190px) 3.2em;gap:0 12px;align-items:center;padding:8px 16px}
 #panel[hidden]{display:none}
 #panel output{text-align:right;font-variant-numeric:tabular-nums}
+#panel{max-height:calc(100dvh - 176px);overflow-y:auto}
 #panel .row{grid-column:2/-1}
+#bar>#lift{position:absolute;right:0;bottom:calc(100% + 12px);display:grid}
+#bar>#lift[hidden],#stick[hidden]{display:none}
+#lift button{width:48px;min-height:48px;padding:0;display:grid;place-items:center;touch-action:none;-webkit-user-select:none;user-select:none}
+#lift svg{width:22px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+#stick{position:fixed;width:116px;height:116px;margin:-58px;border:2px solid #fff6ea73;border-radius:50%;pointer-events:none}
+#stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:#fff6ea8c}
 #speed{grid-column:1/-1;margin:4px 0;font-size:14px;min-height:1.4em;font-variant-numeric:tabular-nums}
 input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:linear-gradient(#f3d9bd80,#f3d9bd80) center/100% 2px no-repeat;cursor:pointer}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--glow);border:0}
@@ -39,18 +46,20 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
 #load button{justify-self:center;background:var(--sand);color:var(--shade);padding:6px 24px}
 #load.done{opacity:0;pointer-events:none}
 body.bare h1,body.bare #bar,body.bare #hint{display:none}
-@media(max-width:760px){#bar{flex-direction:column;align-items:stretch;gap:10px}#bar>#right{align-items:stretch}#panel{grid-template-columns:auto minmax(0,1fr) 3.2em}
+@media(max-width:760px){#bar{flex-direction:column;align-items:stretch;gap:10px}#bar>#right{align-items:stretch}#full{display:none}#panel{grid-template-columns:minmax(0,5.4em) minmax(0,1fr) 3.2em;padding:8px 14px}#panel button{padding:6px 11px}#panel .row{gap:2px}
 #views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#views::-webkit-scrollbar{display:none}#views button{flex:none}}
 @media(max-height:480px) and (min-width:761px){#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#views button{flex:none}}
 @media(prefers-reduced-motion:reduce){#hint,#load{transition:none}}
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="Live 3D view of rolling sand dunes. Arrow keys turn the view, W A S D walk, Q and E go down and up."></canvas>
+<canvas id="c" tabindex="0" aria-label="Live 3D view of rolling sand dunes. W A S D walk, the arrow keys left and right turn the view, E and Q go up and down, Space lets everything stand still."></canvas>
+<div id="stick" hidden><i></i></div>
 <h1>Rolling dunes</h1>
 <p id="hint"></p>
 <p id="making" role="status" hidden></p>
 <div id="bar">
+  <div id="lift" hidden><button id="up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button id="down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button></div>
   <div class="row" id="views" role="group" aria-label="Places"></div>
   <div id="right">
     <div id="panel">
@@ -58,18 +67,23 @@ body.bare h1,body.bare #bar,body.bare #hint{display:none}
       <label for="wind">Wind</label><input id="wind" type="range" min="0" max="1" step="0.01" value="0.5"><output id="windt" for="wind"></output>
       <label for="dust">Dust</label><input id="dust" type="range" min="0" max="1" step="0.01" value="0.25"><output id="dustt" for="dust"></output>
       <span id="caml">Camera</span>
-      <div class="row" role="group" aria-labelledby="caml" id="camera"><button aria-pressed="true">Still</button><button aria-pressed="false">Moving</button><button aria-pressed="false" title="Goes from one place to the next">Tour</button></div>
+      <div class="row" role="group" aria-labelledby="caml" id="camera"><button aria-pressed="true">Still</button><button aria-pressed="false">Moving</button><button aria-pressed="false" title="Goes from one place to the next (T)">Tour</button></div>
       <span id="landl">Land</span>
       <div class="row" role="group" aria-labelledby="landl"><button id="anew" title="Lets the wind shape a land that nobody has seen">Generate</button><button id="first" hidden>Back to the first</button></div>
       <span id="lookl">Look</span>
       <div class="row" role="group" aria-labelledby="lookl"><button id="photo" aria-pressed="true">Photo</button><button id="true" aria-pressed="false">True color</button></div>
       <span id="upl">Upscaling</span>
       <div class="row" role="group" aria-labelledby="upl"><button id="plain" aria-pressed="true">Off</button><button id="gsr" aria-pressed="false">GSR 2</button></div>
+      <span id="resl">Resolution</span>
+      <div class="row" role="group" aria-labelledby="resl" id="resolution"></div>
+      <span id="ratel">Frames a second</span>
+      <div class="row" role="group" aria-labelledby="ratel" id="rate"></div>
       <p id="speed"></p>
     </div>
     <div class="row">
       <button id="day" aria-pressed="false">Let the day pass</button>
       <button id="toggle" aria-expanded="true" aria-controls="panel">Controls</button>
+      <button id="full" title="Or press F" hidden>Full screen</button>
       <button id="hide" title="Tap the picture or press H to bring the controls back">Hide</button>
     </div>
   </div>

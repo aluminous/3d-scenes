@@ -29,11 +29,25 @@ The page needs the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 and b
   - `props/`, `cars/`, `body/`, `kit.rs` models of trees, furniture, vehicles and people. `gait/` how people walk, stand and sit.
   - `life/` the simulation of traffic, buses, cyclists and people on foot near the camera.
   - `render/`, `shaders/` the drawing.
-  - `scene.rs` the camera and the clock, `wallpaper.rs` the three calls that `wallpaper-app/INTERFACE.md` asks for.
+  - `scene.rs` the camera and the clock, `reins.rs` what a hand does with the camera, `resolution.rs` how many pixels are drawn, `wallpaper.rs` the three calls that `wallpaper-app/INTERFACE.md` asks for.
 - `web/` a thin layer between the core and the page: `main.js` controls and sound, `worker.js` builds stretches of the city out of the way.
 - `native/` a program without a window, for pictures, times and numbers.
 - `wallpaper/` what the wallpaper app shows in its list.
 - `tools/` comparing the two versions, see below.
+
+### Controls
+
+They are the same on the page, in the Android app and in the Mac window: `../controls` works out what hands do, and `Scene::obey` is the one place that acts on it. The camera keeps to its route, as that threads bridges and halls.
+
+| | |
+| --- | --- |
+| drag, left and right arrows, right stick | look around. The view goes back after a few seconds |
+| W and S, up and down arrows, left stick, left thumb | faster and slower, down to a stop. The pace stays where it is let go |
+| A and D | a step aside, 1.2 m at most, on foot less |
+| Shift | twice as fast while it is held |
+| wheel, two fingers | the lens, from 0.7 to 2.5 times as close. It is back to normal after a change of place |
+
+Only on the page: Space stops and goes on, 1 to 8 are the places, H hides the controls, M is for sound and F for the full screen. "Picture" has detail, resolution and frames a second; the page keeps them for the next visit. "Auto" is the detail that suits the device, and only the resolution follows how fast it is. The original page has the controls it always had.
 
 ### How a frame is drawn
 
@@ -51,7 +65,7 @@ Without rays it stays within `Limits::downlevel_defaults()` and needs no optiona
 
 ### Rays
 
-On a graphics card that can trace rays, four things no longer have to be guessed. `Quality::traced` says which of them are found out that way.
+On a graphics card that can trace rays, four things no longer have to be guessed. `Quality::traced` says which of them are found out that way, and what rays may meet.
 
 | | Guessed | With rays |
 | --- | --- | --- |
@@ -62,7 +76,7 @@ On a graphics card that can trace rays, four things no longer have to be guessed
 
 The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limits_for_rays()`. Without that feature everything is drawn as always, by the same shaders. No browser has it. `native` shows what rays do, and so does the wallpaper app, which has a switch for them on Android and on a Mac (`wallpaper-app`).
 
-- `rays.rs` keeps the city a second time, as trees of boxes around its triangles: one for each stretch and each kind of thing, built once, and one above them all, built in every frame. People bend, so those nearby are posed on the graphics card first.
+- `rays.rs` keeps the city a second time, as trees of boxes around its triangles: one for each stretch, one for what stands in it and one for each kind of thing that moves, built once, and one above them all, built in every frame. People bend, so those nearby are posed on the graphics card first.
 - There are two files of shaders for each of the four, with the same functions in both: one ends in `_guess`, the other in `_traced`.
 - A face that a ray has met has one color all over. `color_of` in `rays.rs` and `met.wgsl` repeat what the materials say, so a change of a material belongs there as well.
 

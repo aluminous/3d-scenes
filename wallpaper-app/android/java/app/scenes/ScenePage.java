@@ -29,6 +29,8 @@ import java.util.regex.Pattern;
 /** One scene, playing, with its settings in a drawer. Android's wallpaper screen opens it too, through an alias per scene named Settings_id. */
 public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private static final String ALIAS = "Settings_";
+    /** Shares of the screen's resolution. 0: as the phone manages. The same as on the pages, see controls/web/hands.js. */
+    private static final float[] RESOLUTIONS = { 0, 0.5f, 0.67f, 0.77f, 1 };
     private Scene scene;
     private SharedPreferences chosen, general; // for this scene, and for the app
     private Stage stage;
@@ -51,12 +53,18 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         view = new SurfaceView(this);
         view.setContentDescription(scene.name);
         view.getHolder().addCallback(this);
-        view.setOnTouchListener((v, e) -> {
-            stage.touch(e, v.getWidth(), v.getHeight());
-            stage.hand(e, v.getWidth(), v.getHeight());
-            return true;
-        });
+        view.setOnTouchListener((v, e) -> { stage.touch(e, v.getWidth(), v.getHeight()); return true; });
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        stage = new Stage(this, scene);
+        Drawer drawer = drawer();
+        if (scene.byHand()) {
+            stage.control();
+            view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // what lies over it has the name
+            Hands hands = new Hands(this, scene, stage);
+            root.addView(hands, new FrameLayout.LayoutParams(-1, -1));
+            hands.post(hands::requestFocus);
+            drawer.onMove = hands::makeWay;
+        }
         speed = Ui.text(this, "", 13, Color.WHITE);
         speed.setFontFeatureSettings("tnum");
         speed.setBackground(Ui.round(this, 0x80000000, 10));
@@ -66,9 +74,8 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         corner.addView(speed, new FrameLayout.LayoutParams(-2, -2));
         Ui.inset(corner, in);
         root.addView(corner, new FrameLayout.LayoutParams(-2, -2));
-        root.addView(drawer(), new FrameLayout.LayoutParams(-1, -1));
+        root.addView(drawer, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
-        stage = new Stage(this, scene);
         lastCrash();
     }
     @Override protected void onStart() {
@@ -95,11 +102,11 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     @Override public void surfaceChanged(SurfaceHolder h, int format, int width, int height) { stage.window(h, width, height); }
     @Override public void surfaceDestroyed(SurfaceHolder h) { stage.noWindow(); }
 
-    private View drawer() {
+    private Drawer drawer() {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.addView(Ui.text(this, scene.about, 14, Ui.SOFT));
-        if (scene.hand) list.addView(Ui.text(this, "Drag the picture to look around. Two fingers move you over it, and closer when they spread. Tap twice to go back.", 14, Ui.SOFT));
+        if (scene.byHand()) list.addView(note(scene.controls()));
         for (Scene.Setting s : scene.settings) {
             float now = chosen.getFloat(Scene.key(s), s.first);
             list.addView(s.choices != null
@@ -118,7 +125,17 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         }
         if (scene.moves()) list.addView(Ui.choice(this, "Move with the phone", new String[] { "On", "Off" }, chosen.getBoolean("motion", true) ? 0 : 1, i -> chosen.edit().putBoolean("motion", i == 0).apply()));
         list.addView(Ui.choice(this, "Detail", new String[] { "Low", "Medium", "High" }, chosen.getInt("quality", 1), i -> chosen.edit().putInt("quality", i).apply()));
-        list.addView(Ui.choice(this, "Frames a second", new String[] { "30", "60" }, chosen.getInt("fps", 30) == 60 ? 1 : 0, i -> chosen.edit().putInt("fps", i == 1 ? 60 : 30).apply()));
+        if (scene.resolution) {
+            float now = chosen.getFloat("resolution", 0);
+            int at = 0;
+            for (int i = 0; i < RESOLUTIONS.length; i++) if (RESOLUTIONS[i] == now) at = i;
+            list.addView(Ui.choice(this, "Resolution", new String[] { "Dynamic", "50 %", "67 %", "77 %", "100 %" }, at, i -> chosen.edit().putFloat("resolution", RESOLUTIONS[i]).apply()));
+            list.addView(note("Dynamic draws as many pixels as the phone can in time. The others are shares of the screen's, along an edge."));
+        }
+        int fps = chosen.getInt("fps", 30);
+        float highest = Stage.highest(getDisplay());
+        String[] rates = highest > 61 ? new String[] { "30", "60", "Highest, " + Math.round(highest) } : new String[] { "30", "60" };
+        list.addView(Ui.choice(this, "Frames a second", rates, fps == 30 ? 0 : fps == 60 || rates.length < 3 ? 1 : 2, i -> chosen.edit().putInt("fps", i == 0 ? 30 : i == 1 ? 60 : 0).apply()));
         if ((scene.can & Scene.RAYS) != 0) {
             list.addView(rays = extra(Scene.RAYS, "rays"));
             list.addView(aboutRays = note("True reflections, soft shadows and light from all sides. Much more work for the phone."));

@@ -9,7 +9,7 @@ use wgpu::*;
 /// The scene brings these calls itself; it only leaves out the inputs that it has no use for.
 struct Forest(Wallpaper);
 
-fn input(i: &Input) -> forest::Input<'_> { forest::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt } }
+fn input(i: &Input) -> forest::Input<'_> { forest::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, moves: i.moves } }
 
 impl Core for Forest {
     const WANTED: Features = forest::WANTED;

@@ -21,7 +21,7 @@ const LIGHTS = ['day', 'golden', 'night'];
 // The page then does not move by itself.
 const wanted = globalThis.TABLETOP ?? {};
 const phone = wanted.phone ?? matchMedia('(pointer: coarse)').matches;
-const state = { mode: wanted.mode ?? 0, light: wanted.light ?? 'day', views: [], busy: false };
+const state = { mode: wanted.mode ?? 0, light: wanted.light ?? 'day', views: [], busy: false, paused: false };
 let city;
 
 /* ───────── before there is a city ───────── */
@@ -131,6 +131,11 @@ function setLight(light) {
   press('[data-light]', b => b.dataset.light === light);
   city.set_light(light);
 }
+/** Traffic, people, ships and clouds stand still; one can still look round. */
+function setPaused(on) {
+  state.paused = on;
+  city.set_paused(on);
+}
 function setHidden(on) {
   document.body.classList.toggle('bare', on);
   if (!on) return;
@@ -223,7 +228,10 @@ function listen() {
     if (k === 'm') setMode(1 - state.mode);
     else if (k === 'l') setLight(LIGHTS[(LIGHTS.indexOf(state.light) + 1) % 3]);
     else if (NAMES[k - 1]) go(NAMES[k - 1], FIRST);
-    else if (k === 'h') setHidden(!document.body.classList.contains('bare'));
+    else if (k === ' ' && !e.target.matches('button')) {
+      setPaused(!state.paused);
+      e.preventDefault();
+    } else if (k === 'h') setHidden(!document.body.classList.contains('bare'));
     else if (k === 'escape') {
       closePanels();
       setHidden(false);
@@ -298,17 +306,19 @@ function touch() {
     city.zoom(Math.exp(limit(e.deltaY, -120, 120) * (e.ctrlKey ? 0.008 : 0.0014)), ...spot(e.clientX, e.clientY));
   }, { passive: false });
 
+  // ahead, right, turn, back, up, fast
   const ways = {
-    w: [1, 0, 0, 0], arrowup: [1, 0, 0, 0], s: [-1, 0, 0, 0], arrowdown: [-1, 0, 0, 0],
-    d: [0, 1, 0, 0], arrowright: [0, 1, 0, 0], a: [0, -1, 0, 0], arrowleft: [0, -1, 0, 0],
-    q: [0, 0, 1, 0], e: [0, 0, -1, 0], '-': [0, 0, 0, 1], '+': [0, 0, 0, -1], '=': [0, 0, 0, -1],
+    w: [1, 0, 0, 0, 0, 0], arrowup: [1, 0, 0, 0, 0, 0], s: [-1, 0, 0, 0, 0, 0], arrowdown: [-1, 0, 0, 0, 0, 0],
+    d: [0, 1, 0, 0, 0, 0], a: [0, -1, 0, 0, 0, 0], arrowright: [0, 0, 1, 0, 0, 0], arrowleft: [0, 0, -1, 0, 0, 0],
+    '-': [0, 0, 0, 1, 0, 0], '+': [0, 0, 0, -1, 0, 0], '=': [0, 0, 0, -1, 0, 0],
+    e: [0, 0, 0, 0, 1, 0], q: [0, 0, 0, 0, -1, 0], shift: [0, 0, 0, 0, 0, 1],
   };
   // by key, not by what it types: that may differ when it is let go
   const held = new Map();
-  const steer = () => city.steer(...[0, 1, 2, 3].map(i => limit([...held.values()].reduce((sum, way) => sum + way[i], 0), -1, 1)));
-  canvas.addEventListener('keydown', e => {
+  const steer = () => city.steer(...[0, 1, 2, 3, 4, 5].map(i => limit([...held.values()].reduce((sum, way) => sum + way[i], 0), -1, 1)));
+  addEventListener('keydown', e => {
     const way = ways[e.key.toLowerCase()];
-    if (!way || e.metaKey || e.ctrlKey) return;
+    if (!way || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, .pop')) return;
     held.set(e.code, way);
     steer();
     e.preventDefault();

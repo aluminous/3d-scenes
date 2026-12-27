@@ -11,9 +11,8 @@ const NAME: &str = "fs"; // the shader that the pretend driver refuses
 // one test, as the pretend driver listens to a variable of the whole process
 #[test]
 fn shaders_are_kept_and_refusals_told() {
-    // somewhere above the test itself: how far depends on the version of cargo
-    let test = std::env::current_exe().unwrap();
-    let Some(file) = test.ancestors().map(|d| d.join("libscene_test.so")).find(|f| f.exists()) else { eprintln!("skipped: build scene-test first"); return };
+    let file = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("libscene_test.so");
+    if !file.exists() { eprintln!("skipped: build scene-test first"); return; }
     let folder = std::env::temp_dir().join(format!("scenes-test-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let (keep, aside) = (folder.join("shaders.bin"), folder.join("shaders.trying"));

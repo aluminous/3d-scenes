@@ -3,7 +3,7 @@
   "name": "Brutalist city",
   "about": "An endless avenue of concrete towers, halls and gardens, full of people.",
   "color": "#8f979d",
-  "uses": ["hour", "page", "tilt", "rays", "gsr2"],
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "resolution", "rays", "gsr2"],
   "settings": [
     { "name": "Way", "choices": ["Fly", "Walk"], "default": 0 },
     { "name": "Speed", "from": 0, "to": 1, "default": 0.4 },
@@ -12,5 +12,24 @@
       "choices": ["By itself", "Clear", "Haze", "Overcast", "Rain", "Storm", "Mist", "Snow"],
       "default": 0
     }
-  ]
+  ],
+  "benchmark": {
+    "name": "Parts of ray tracing",
+    "parts": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "gathered", "careful"],
+    "cases": [
+      { "name": "By day, no rays", "hour": 15 },
+      { "name": "Only getting ready", "hour": 15, "with": ["things", "people", "leaves", "gathered", "careful"] },
+      { "name": "City only", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "leaves"] },
+      { "name": "And things, one by one", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves"] },
+      { "name": "And things, gathered", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "gathered"] },
+      { "name": "And people, quickly built", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "people", "leaves"] },
+      { "name": "And people, carefully built", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "people", "leaves", "careful"] },
+      { "name": "Everything, as before", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves"] },
+      { "name": "Everything, gathered", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "gathered"] },
+      { "name": "Everything, gathered, careful", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "gathered", "careful"] },
+      { "name": "The same, leaves without gaps", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "gathered", "careful"] },
+      { "name": "At night, no rays", "hour": 23 },
+      { "name": "At night, gathered, careful", "hour": 23, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "gathered", "careful"] }
+    ]
+  }
 }

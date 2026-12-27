@@ -133,6 +133,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "controls"
+version = "0.1.0"
+
+[[package]]
 name = "core_maths"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -572,6 +576,7 @@ name = "overgrown-yard"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "fontdue",
  "glam",
  "js-sys",

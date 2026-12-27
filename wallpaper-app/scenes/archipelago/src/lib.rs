@@ -5,7 +5,9 @@ mod adapter;
 use adapter::{Core, Input};
 use archipelago::{Gpu, Scene, State};
 
-struct Archipelago { scene: Scene, pace: Pace, quality: u32, view: [f64; 3] }
+struct Archipelago { scene: Scene, pace: Pace, quality: u32, view: [f64; 3],
+    /// How far a hand has turned the view, without what the page and the tilt add.
+    turned: f64 }
 
 // the order of wallpaper/scene.json
 fn squalls(i: &Input) -> usize { i.settings[0] as usize }
@@ -19,7 +21,7 @@ impl Core for Archipelago {
         let state = State { hour: i.hour as f64, squalls: squalls(i), cover: cover(i), seed: seed(i), yaw: yaw(i), ..Default::default() };
         let dice = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos().max(1));
         let scene = Scene::new(Gpu::new(device, queue), state, quality as usize, format, dice).await;
-        Archipelago { scene, pace: Pace::default(), quality, view: [1.0; 3] }
+        Archipelago { scene, pace: Pace::default(), quality, view: [1.0; 3], turned: 0.0 }
     }
     fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) {
         let d = density as f64;
@@ -35,8 +37,13 @@ impl Core for Archipelago {
             s.s.seed = seed(i);
             pollster::block_on(s.build_land());
             s.restart();
-        } else if i.dt == 0.0 && s.s.t > 2e4 { s.restart(); } // after hours of flying, back to the start while nobody has looked
-        (s.s.hour, s.s.squalls, s.s.cover, s.s.yaw) = (i.hour as f64, squalls(i), cover(i), yaw(i));
+        } else if i.dt == 0.0 && (s.s.t > 2e4 || s.s.cx.hypot(s.s.cz) > 2e3) { s.restart(); } // after hours of flying, or a long way by hand, back to the start while nobody has looked
+        s.s.yaw = self.turned;
+        // the length of a drag of 1, in points, as controls/src/hands.rs measures it
+        if i.moves.on > 0 { s.s.follow(&i.moves, self.view[1].min(self.view[0] * 1.2), i.dt as f64); } else { s.s.let_go(); }
+        self.turned = s.s.yaw;
+        s.paused = i.moves.on > 0 && i.moves.pause > 0;
+        (s.s.hour, s.s.squalls, s.s.cover, s.s.yaw) = (i.hour as f64, squalls(i), cover(i), self.turned + yaw(i));
         s.render(target, i.dt as f64);
     }
 }

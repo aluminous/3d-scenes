@@ -6,6 +6,7 @@ default-run = "native"
 description = "Draws Rolling dunes without a window: pictures to compare, and timing."
 
 [dependencies]
+controls = { path = "../../controls" }
 rolling-dunes = { path = "../core" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "vulkan", "metal"] }
 pollster = "0.4"

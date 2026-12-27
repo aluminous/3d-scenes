@@ -12,6 +12,7 @@ The original page (`index.html`, `js/`) is kept as the reference. Flaws found in
 | Review of the Rust code by fresh eyes | done: renderer and shells, city and halls, people and traffic, shaders, and once more everything that came after |
 | What WebGPU does better | done: see "Beyond the original" |
 | Wallpaper: home screen position, tilt, quality, fewer pixels on a slow or hot phone, `scene.json` | done, and in the wallpaper app |
+| Controls that are the same on the page and in the app | done, see "Controls" in `README.md`. The page has only been tried with a stand-in for the city, not with the real one |
 | Rays for reflections, shadows of lamps and light from all sides | a trial, see "Rays": works on an Apple M5, in `native` and in the wallpaper app. Not seen on a phone yet |
 | Qualcomm's GSR 2 in place of `steady.wgsl` | a trial, see "GSR 2" |
 
@@ -49,7 +50,7 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 | medium | 1038 x 2308 | 0.65 million | 270 ms | 234 MB |
 | high | 1080 x 2400 | 1.2 million | 407 ms | 297 MB |
 
-- When frames come late, it draws 28 % fewer pixels, up to three times over, and tries more again after a while. That takes a third off the time of a frame and cannot be seen happening, as earlier frames go on being used.
+- When frames come late for the rate that is asked for, it draws fewer pixels, in steps of about a quarter, and tries more again after a while. Page and wallpaper share the code for that, `controls/src/pace.rs`. A step cannot be seen happening, as earlier frames go on being used.
 - It is ready after 3 seconds, nearly all of it for compiling shaders and baking textures. The app keeps the compiled shaders for the next start, where the phone's driver takes part.
 - The processor needs about 1 ms for a frame, and up to 3 ms more when a stretch of the city is built, where the original takes up to 22.
 - 9,000 frames at a stretch, through all hours and weathers and with changes of size and quality, ran without a failure and without growing: the scene itself keeps 13.5 MB.
@@ -118,16 +119,18 @@ A trial on the same Apple M5. How far pictures made of fewer pixels are from tho
 
 ## Next
 
-- See whether an Adreno 830 (Android 17, compiler E031.47.18.56) shows all of it now. It plays there since the app goes on without a refused shader, but two things were wrong, neither of which a software driver does:
+- An Adreno 830 (Android 17, compiler E031.47.18.56) shows buildings, ground and the light of lamps as it should since 26 December 2026. Three things had been wrong there, none of which a software driver does:
   - It refused `stones` and `road` (ERROR_UNKNOWN). A constant vector indexed by the counter of a loop was not the reason: without it they were refused all the same, and `grass` was not. What sets the two apart from all other textures is `scatter()`, two loops, called in a third one. The three layers are now written out.
   - Buildings and ground were missing without any error. The phone has since said: the lists are right, the same pass draws the city well when it is told directly how many corners there are, and draws nothing when the count comes from a buffer (`draw_indexed_indirect`). Copying lists or calls first, handing the work over in two parts, and no list of corners at all changed nothing. Nobody knows why. Five other scenes draw that way on the same phone; what differs is that they repeat a small shape many times, while here each call is a single large one.
-  - So the card is always told to draw all faces, and the lists put those left out in one point, so that nothing comes of them. `proof.rs` looks at one of the first frames, in which the picture is drawn without lists: both lists, and the pixels drawn from them and directly. The wallpaper app tells what was odd. Once the phone has nothing to say, `proof.rs` can go. The grass still takes its count from a buffer, in the way of the other scenes: is it there on the phone, on a walk past a lawn?
-  - The light of street lamps and headlights was blue and violet, while the lamps themselves were right. Only `lamp_light.wgsl` makes it, and it passed two structs to a function, one with a `bool` between numbers. Now it has plain vectors. Whether that was it only the phone can tell.
+  - So the card is always told to draw all faces, and the lists put those left out in one point, so that nothing comes of them. `proof.rs` looks at one of the first frames, in which the picture is drawn without lists: both lists, and the pixels drawn from them and directly. The wallpaper app tells what was odd. `proof.rs` stays as a net for other phones. The grass still takes its count from a buffer, in the way of the other scenes: is it there on the phone, on a walk past a lawn?
+  - The light of street lamps and headlights was blue and violet, while the lamps themselves were right. Only `lamp_light.wgsl` makes it, and it passed two structs to a function, one with a `bool` between numbers. Now it has plain vectors, and the light is right.
   - `stones` and `road` are accepted now.
 - One shader for every material, 285 KB of SPIR-V, was taken for the cause at first and is now four, of about 130 KB at most, with the same picture. It may not have been needed.
 - Try it on more phones and graphics cards, and in Firefox and Safari. So far it has run on software drivers, on that phone and on an Apple M5. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
 - People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs` and `js/gait.js`).
-- See what a phone makes of rays and of GSR 2: the wallpaper app has a switch for each. If colors are wrong with rays, the structs that go from function to function are the first thing to look at (`Met`, which has a `bool`), as with the lamps above.
+- **Rays take about a second a frame on the Adreno 830.** The app's benchmark at 1470 x 1630: neither 18.5 ms, rays 1020, GSR 2 19.2 (turns 17.7 and 20.7), both 1076. Read before the last two turns, so the first two numbers are from one turn each. The processor is busy for 155 to 289 ms of it, against 2.1 without rays. On the M5 rays add about half to a frame, so something in particular must go wrong here. The app's benchmark "Parts of ray tracing" (its cases are in `wallpaper/scene.json`) tells the parts of `Traced` apart. Its first result, by day: getting ready 4 ms, light thrown back 2, reflections 133, light from all sides 792, and at night shadows of lamps 145. All together with nothing but the city to meet: 13 ms. With things and people: 900, and 685 without gaps between leaves. Light thrown back looks only for the city and is quick although the rest is in the scene, too. So it is not the rays, nor what is built, but going through a thousand things, or through all people as one mesh that is built in a hurry.
+  - Next to be measured there: things that stay where they are, gathered in one tree for each stretch, which makes 57 members of the scene out of 1,086 (`gathered`), and the tree of people built with care (`careful`). The picture is the same to 0.01 of 255. The list of sides takes 32 MB instead of 16 for that. On Mesa's software driver both make no difference to speed. Whatever does not help on the phone should go again. On that driver, with the question about leaves taken out for the test, each case draws what it should, and the pictures of those that only build are the same as without rays.
+- GSR 2 saves next to nothing on that phone. How both look there is still to be said. If colors are wrong with rays, the structs that go from function to function are the first thing to look at (`Met`, which has a `bool`), as with the lamps above.
 
 ## Tried and left out
 

@@ -73,9 +73,12 @@ async function desk(site, check) {
   await page.keyboard.up("w");
   b = await rest();
   check("no viewpoint is marked after leaving it", await soon(() => !document.querySelector("#spots [data-i][aria-pressed=true]")));
-  await page.keyboard.down("Space"); await wait(900); await page.keyboard.up("Space"); await wait(100);
+  await page.keyboard.down("e"); await wait(900); await page.keyboard.up("e"); await wait(100);
   a = await pose();
-  check("Space rises", a[1] > b[1] + 1 && a[6] === 1, metres(a[1] - b[1]));
+  check("E rises", a[1] > b[1] + 1 && a[6] === 1, metres(a[1] - b[1]));
+  await page.keyboard.down("ArrowRight"); await wait(500); await page.keyboard.up("ArrowRight"); await wait(700);
+  b = await pose();
+  check("the right arrow turns the view right, on the spot", b[3] > a[3] + 0.1 && apart(a, b) < 0.1);
 
   await page.click('#spots [data-i="1"]'); await wait(300);
   check("a viewpoint button starts a flight", (await pose())[5] === 1);
@@ -105,12 +108,19 @@ async function desk(site, check) {
   await page.focus("#view");
   await page.click("#clock"); await wait(1500);
   check("time passes when asked to", await hour() > set + 0.02);
+  await page.focus("#view");
+  await page.keyboard.press("Space"); await wait(300);
+  const stopped = await hour(); await wait(900);
+  check("Space holds time still", await page.evaluate(() => yard().paused()) && await hour() === stopped);
+  await page.keyboard.press("Space"); await wait(900);
+  check("and lets it go on", await hour() > stopped);
   await page.click("#clock");
 
   await page.click("#rain"); await wait(2500);
   check("rain comes on", await page.evaluate(() => yard().air()[1]) > 0.5);
   await page.keyboard.press("Space"); await wait(100);
-  check("Space does not press the button again", await pressed("#rain"));
+  check("Space does not press the button again", await pressed("#rain") && await page.evaluate(() => yard().paused()));
+  await page.keyboard.press("Space");
   await page.click("#rain");
   await page.click("#sound"); await wait(700);
   check("sound comes on", await pressed("#sound"));
@@ -118,6 +128,12 @@ async function desk(site, check) {
   await page.click("#gear"); await wait(500);
   check("settings open", await page.isVisible("#panel"));
   await page.screenshot({ path: shots + "/desk-settings.png" });
+  for (const [row, name] of [["resolution", "50 %"], ["rate", "30"]]) {
+    await page.click(`#${row} button:text-is("${name}")`);
+    check(`${row}: one choice is pressed`, await page.locator(`#${row} [aria-pressed=true]`).allTextContents().then((t) => t.join()) === name);
+  }
+  check("both are kept", await page.evaluate(() => localStorage.getItem("yard.resolution") + localStorage.getItem("yard.rate")) === "0.530");
+  check("half the resolution is drawn", await page.evaluate(() => Math.abs(yard().info()[1] * 2 - document.getElementById("view").width) < 4));
   await page.keyboard.press("Escape");
   check("Escape closes them", !(await page.isVisible("#panel")));
   await page.focus("#gear"); await page.keyboard.press("Enter"); await page.focus("#wind"); await page.keyboard.press("Escape");

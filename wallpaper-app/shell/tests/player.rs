@@ -11,6 +11,7 @@ static LOAD_MS: AtomicU64 = AtomicU64::new(0);
 static BAD: AtomicU32 = AtomicU32::new(0); // whether loading fails
 static ATTACHED: AtomicU32 = AtomicU32::new(0); // the width of the window in use
 static ANSWER: AtomicU32 = AtomicU32::new(DRAWN);
+static BUSY: AtomicU32 = AtomicU32::new(0); // whether it leaves out every frame
 static FRAME_MS: AtomicU64 = AtomicU64::new(0);
 static EXTRAS: AtomicU32 = AtomicU32::new(0); // that the scene was opened with
 static STILL: AtomicU32 = AtomicU32::new(0); // frames with no time passed
@@ -38,6 +39,7 @@ unsafe extern "C" fn frame(_: *mut c_void, i: *const Input) -> u32 {
     ASKED.fetch_add(1, SeqCst);
     if (*i).dt == 0.0 { STILL.fetch_add(1, SeqCst); }
     std::thread::sleep(Duration::from_millis(FRAME_MS.load(SeqCst)));
+    if BUSY.load(SeqCst) != 0 { return SKIPPED; }
     ANSWER.swap(DRAWN, SeqCst)
 }
 unsafe extern "C" fn picture(_: *mut c_void, _: *const Input, _: u32, _: u32, _: *mut u8) -> bool { false }
@@ -57,6 +59,7 @@ fn begin(load_ms: u64) -> (MutexGuard<'static, ()>, Player) {
     LOADS.store(0, SeqCst);
     STILL.store(0, SeqCst);
     LOAD_MS.store(load_ms, SeqCst);
+    BUSY.store(0, SeqCst);
     ANSWER.store(DRAWN, SeqCst); // a test that failed may have left another
     FRAME_MS.store(0, SeqCst);
     BAD.store(0, SeqCst);
@@ -251,7 +254,6 @@ fn inputs_arrive() {
     p.page(2.0);
     p.touch(0.25, 0.75, true);
     p.sense([0.5, 1.0, 0.0]);
-    p.hand(&[(0, [10.0, 20.0]), (1, [30.0, 60.0])], [50.0, 100.0]);
     let mut settings = [0.0; MAX_SETTINGS];
     settings[3] = 7.0;
     p.look(Look { settings, ..Default::default() });
@@ -260,12 +262,39 @@ fn inputs_arrive() {
     let i = SEEN.lock().unwrap().unwrap();
     assert!(i.hour < 1.0, "{}", i.hour);
     assert_eq!((i.page, i.touch, i.down, i.settings[3]), (1.0, [0.25, 0.75, 1.0], [-0.5, -1.0, 0.0], 7.0));
-    assert_eq!((i.hand.fingers, i.hand.at), (2, [0.4, 0.4]));
     p.show(false);
     p.show(true);
     wait(100);
+    assert_eq!(SEEN.lock().unwrap().unwrap().touch[2], 0.0, "a finger does not stay down");
+    end(p);
+}
+#[test]
+fn hands_arrive_and_nothing_is_lost() {
+    use shell::controls::{By, Phase};
+    let (_g, p) = begin(0);
+    p.look(Look { fps: 60.0, resolution: 0.5, ..Default::default() });
+    p.window(window(50));
+    p.show(true);
+    until(|| SEEN.lock().unwrap().is_some());
+    assert_eq!((SEEN.lock().unwrap().unwrap().moves.on, p.hands(|_| ())), (0, None), "it only plays");
+    p.control(true);
+    // the scene leaves out some frames, and is told later what happened meanwhile
+    BUSY.store(1, SeqCst);
+    wait(60);
+    p.hands(|h| { h.resize(1000.0, 500.0); h.key("KeyW", true); h.finger(1, By::Mouse, Phase::Down, [500.0, 100.0], 0.0); h.finger(1, By::Mouse, Phase::Move, [600.0, 100.0], 9.0); });
+    wait(150);
     let i = SEEN.lock().unwrap().unwrap();
-    assert_eq!((i.touch[2], i.hand.fingers), (0.0, 0), "a finger does not stay down");
+    assert_eq!((i.moves.on, i.moves.walk, i.moves.look, i.rate, i.resolution), (1, [0.0, 1.0], [-0.2, 0.0], 60.0, 0.5));
+    BUSY.store(0, SeqCst);
+    wait(150);
+    assert_eq!(SEEN.lock().unwrap().unwrap().moves.look, [0.0; 2], "told only once");
+    p.screen(50.0);
+    wait(100);
+    assert_eq!(SEEN.lock().unwrap().unwrap().rate, 50.0, "no more than the display shows");
+    p.show(false);
+    p.show(true);
+    wait(100);
+    assert_eq!(SEEN.lock().unwrap().unwrap().moves.walk, [0.0; 2], "a key does not stay down");
     end(p);
 }
 #[test]
@@ -359,10 +388,8 @@ fn a_missing_library_is_reported() {
 }
 #[test]
 fn the_test_scene_plays() {
-    // somewhere above the test itself: how far depends on the version of cargo
-    let test = std::env::current_exe().unwrap();
-    let name = format!("libscene_test{}", std::env::consts::DLL_SUFFIX);
-    let Some(file) = test.ancestors().map(|d| d.join(&name)).find(|f| f.exists()) else { eprintln!("skipped: build scene-test first"); return };
+    let file = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(format!("libscene_test{}", std::env::consts::DLL_SUFFIX));
+    if !file.exists() { eprintln!("skipped: build scene-test first"); return; }
     let p = Player::new(file.to_str().unwrap().into(), [0.2, 0.4, 0.6], Files::default());
     p.show(true);
     p.window(Some(Window { raw: std::ptr::null_mut(), width: 270, height: 480, density: 1.0 }));
@@ -376,15 +403,6 @@ fn the_test_scene_plays() {
     assert!(p.frames() > n);
     let s = p.speed();
     assert!(s.fps > 0.0 && s.cpu > 0.0 && s.gpu > 0.0 && s.width * s.height > 0, "{s:?}");
-    // a setting that asks for another size, and back
-    for (half, by) in [(1.0, 2), (0.0, 1)] {
-        let mut look = Look::default();
-        look.settings[2] = half;
-        p.look(look);
-        wait(300);
-        let now = p.speed();
-        assert_eq!((now.width * by, now.height * by), (s.width / 2 * 2, s.height / 2 * 2), "{now:?}");
-    }
     drop(p);
     let mut b = Bench::open(file.to_str().unwrap(), Files::default(), 270, 480, 1.0).unwrap();
     for quality in [0, 2] {

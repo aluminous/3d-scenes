@@ -18,6 +18,14 @@ The app is signed with a test key, `android/test.keystore`, made on the first bu
 
 Tests: `cargo build -p scene-test && cargo test -p shell -p scene-test -p scene-archipelago` (some need a Vulkan driver; Mesa's software one will do).
 
+## By hand
+
+A scene's page is there to look around in, too: drag, pinch, a thumb stick in the lower left where one can walk, and arrows at the right where one can fly. A keyboard, a mouse and a game controller work as well. It is the same in every scene, on the web and on a Mac, and worked out in [`controls`](../controls/README.md); `Hands.java` only passes on what happens. Which of it a scene can do, its `scene.json` says. The wallpaper itself only plays, as fingers on the home screen are for the icons.
+
+## Resolution and frame rate
+
+Every scene can draw 30 or 60 frames a second, or as many as the display shows if that is more. The overgrown yard and the brutalist city also have a choice of resolution: dynamic, which draws as many pixels as the phone can in time for that frame rate, or a fixed share of the display's. The other scenes choose for themselves.
+
 ## Ray tracing and GSR 2
 
 Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched.
@@ -36,7 +44,7 @@ Or the driver gives up on the scene and the app lives on. Then the extra is swit
 Both are in every scene's settings, and need nothing from the scene itself.
 
 - **Show the speed** puts frames a second, the longest gap between two, the time that the graphics chip and the processor spend on a frame, and the size of the finished picture over the scene. With GSR 2, and in the brutalist city always, fewer pixels than that are drawn. A chip with time to spare slows down to save power, so its time here can be longer than in the benchmark. The wallpaper itself never shows or measures anything.
-- **Benchmark** draws out of sight, as fast as the phone can, and compares the detail levels, times of day, the choices of one setting, ray tracing and GSR 2, or every scene. Each choice gets two turns, the second round in reverse order, so that a phone that slows down is fair to all. The time given is from one finished frame to the next, without the wait at the end (`shell/src/bench.rs`).
+- **Benchmark** draws out of sight, as fast as the phone can, and compares the detail levels, times of day, the choices of one setting, ray tracing and GSR 2, or every scene. The brutalist city also compares the parts of ray tracing, each by itself. Each choice gets two turns, the second round in reverse order, so that a phone that slows down is fair to all; one that takes over 200 ms a frame gets only the first. The time given is from one finished frame to the next, without the wait at the end (`shell/src/bench.rs`).
 
 ## When a scene does not start, or lacks something
 

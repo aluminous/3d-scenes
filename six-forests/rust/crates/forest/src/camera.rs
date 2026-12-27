@@ -13,6 +13,11 @@ use crate::state::ease;
 
 /// Height of the eye when walking.
 const EYE: f64 = 1.7;
+/// Up to this far above the ground one can step down on foot. From higher up a walk begins on the trail.
+const STEP_DOWN: f64 = 6.0;
+/// Radians that the view turns for each pixel of a drag, and the pixels a second that a held key stands for.
+const DRAG: f64 = 0.0042;
+const TURN: f64 = 470.0;
 /// How far from the middle of the lake one can go by hand.
 const EDGE: f64 = 640.0;
 /// Where the tour goes after each country: the next one round the lake.
@@ -367,6 +372,8 @@ pub enum Key {
     Up,
     Down,
     Fast,
+    LookLeft,
+    LookRight,
 }
 
 /// Focal length in millimetres and f-number.
@@ -421,7 +428,7 @@ pub struct Rig {
     world: Arc<World>,
     rng: Rng,
     shot: Option<Shot>,
-    held: [bool; 7],
+    held: [bool; 9],
     /// Someone has put the camera in another place since the last picture.
     moved: bool,
     /// Radians still to turn, and speed.
@@ -457,7 +464,7 @@ impl Rig {
             world,
             rng: Rng::new(seed),
             shot: None,
-            held: [false; 7],
+            held: [false; 9],
             moved: false,
             turn: DVec2::ZERO,
             vel: DVec3::ZERO,
@@ -708,8 +715,7 @@ impl Rig {
         } else if was == Mode::Tour {
             self.lens.focal = self.focal.clamp(20.0, 50.0);
             self.manual_focus = None;
-            let ground = self.world.ground(self.pos.x, self.pos.z);
-            if mode == Mode::Walk && (self.pos.y - ground > 6.0 || ground < -0.3) {
+            if mode == Mode::Walk && !self.can_stand() {
                 self.stand_on_trail(self.pos.x, self.pos.z, EYE); // from high up or from the lake
             }
         }
@@ -720,6 +726,18 @@ impl Rig {
         if self.mode == Mode::Tour {
             self.take(mode);
         }
+    }
+
+    /// Takes over from the director without leaving the place: on foot near the ground, and flying above the trees or
+    /// the lake.
+    pub fn step_in(&mut self) {
+        self.end_tour(if self.can_stand() { Mode::Walk } else { Mode::Fly });
+    }
+
+    /// Whether there is ground to stand on below, and not far down.
+    fn can_stand(&self) -> bool {
+        let ground = self.world.ground(self.pos.x, self.pos.z);
+        self.pos.y - ground <= STEP_DOWN && ground >= -0.3
     }
 
     /// Goes to the point of the trail nearest to a place. Returns its number.
@@ -764,19 +782,28 @@ impl Rig {
 
     pub fn press(&mut self, key: Key, down: bool) {
         self.held[key as usize] = down;
-        if down && key != Key::Fast {
-            self.end_tour(if matches!(key, Key::Up | Key::Down) { Mode::Fly } else { Mode::Walk });
+        match key {
+            Key::Fast => {}
+            _ if !down => {}
+            Key::Up if self.mode == Mode::Walk => self.take(Mode::Fly),
+            Key::Up | Key::Down => self.end_tour(Mode::Fly),
+            _ => self.end_tour(Mode::Walk),
         }
     }
 
     pub fn release_all(&mut self) {
-        self.held = [false; 7];
+        self.held = [false; 9];
     }
 
     /// Looks around: a drag of so many page pixels.
     pub fn look(&mut self, dx: f64, dy: f64) {
         self.end_tour(Mode::Walk);
-        self.turn += dvec2(dx, dy) * 0.0042 * (28.0 / self.focal).min(1.4);
+        self.turn_by(dvec2(dx, dy));
+    }
+
+    /// By so many pixels to the right and up, which is less through a long lens.
+    fn turn_by(&mut self, pixels: DVec2) {
+        self.turn += pixels * DRAG * (28.0 / self.focal).min(1.4);
     }
 
     /// Multiplies the focal length.
@@ -791,17 +818,22 @@ impl Rig {
     }
 
     fn follow_hand(&mut self, dt: f64) {
+        let held = self.held;
+        let axis = |plus: Key, minus: Key| f64::from(held[plus as usize]) - f64::from(held[minus as usize]);
+        self.turn_by(DVec2::X * axis(Key::LookRight, Key::LookLeft) * TURN * dt);
         let turned = self.turn * (dt * 14.0).min(1.0);
         self.turn -= turned;
         self.yaw -= turned.x;
         self.pitch = (self.pitch + turned.y).clamp(-1.5, 1.5);
 
-        let axis = |plus: Key, minus: Key| f64::from(self.held[plus as usize]) - f64::from(self.held[minus as usize]);
         let ahead = axis(Key::Forward, Key::Back) - self.stick.y;
         let right = axis(Key::Right, Key::Left) + self.stick.x;
         let up = axis(Key::Up, Key::Down);
         if self.mode == Mode::Fly {
             self.fly(ahead, right, up, dt);
+            if up < 0.0 && self.can_stand() && self.pos.y < self.world.ground(self.pos.x, self.pos.z) + EYE {
+                self.take(Mode::Walk); // landed
+            }
         } else {
             self.walk(ahead, right, dt);
         }
@@ -924,6 +956,51 @@ mod tests {
                 let step = eyes.windows(2).map(|eye| eye[0].distance(eye[1])).fold(0.0, f64::max);
                 assert!(step < 0.08, "{kind:?} in {biome} leaps {step:.2} m");
             }
+        }
+    }
+
+    /// Up starts to fly, and coming down to dry ground ends it. Over the lake one stays in the air.
+    #[test]
+    fn who_comes_down_walks_on() {
+        let mut rig = Rig::new(WORLD.clone(), 5);
+        rig.take(Mode::Walk);
+        let hold = |rig: &mut Rig, key: Key, seconds: u32| {
+            rig.press(key, true);
+            (0..seconds * 60).for_each(|_| rig.update(1.0 / 60.0, DVec3::Y, false));
+            rig.press(key, false);
+            rig.pos.y - WORLD.ground(rig.pos.x, rig.pos.z)
+        };
+        rig.go_to(2, DVec3::X);
+        assert!(hold(&mut rig, Key::Up, 2) > 10.0 && rig.mode == Mode::Fly);
+        let up = hold(&mut rig, Key::Down, 5);
+        assert!((up - EYE).abs() < 0.2 && rig.mode == Mode::Walk, "{up} m up, {:?}", rig.mode);
+        rig.take(Mode::Fly);
+        rig.pos = dvec3(0.0, 20.0, 0.0);
+        hold(&mut rig, Key::Down, 5);
+        assert!(rig.pos.y > 0.5 && rig.mode == Mode::Fly);
+    }
+
+    #[test]
+    fn keys_turn_the_view() {
+        let mut rig = Rig::new(WORLD.clone(), 5);
+        rig.take(Mode::Walk);
+        let right = rig.right();
+        rig.press(Key::LookRight, true);
+        (0..30).for_each(|_| rig.update(1.0 / 60.0, DVec3::Y, false));
+        assert!(rig.dir().dot(right) > 0.5);
+    }
+
+    /// Stepping in never leaves the place, wherever the tour is.
+    #[test]
+    fn stepping_in_is_no_leap() {
+        for (kind, mode) in [(Kind::Aerial, Mode::Fly), (Kind::Lake, Mode::Fly), (Kind::Dolly, Mode::Walk)] {
+            let mut rig = Rig::new(WORLD.clone(), 5);
+            rig.tour = Tour { biome: 2, step: 0, force: Some(kind) };
+            rig.update(0.016, DVec3::X, false);
+            let before = rig.pos;
+            rig.step_in();
+            rig.update(0.016, DVec3::X, false);
+            assert!(rig.pos.distance(before) < 0.2 && !rig.cut && rig.mode == mode, "{kind:?}: {:?}", rig.mode);
         }
     }
 

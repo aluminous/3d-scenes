@@ -1,6 +1,7 @@
 // Page furniture: loading, input and controls. The scene itself is Rust.
 import init, { Stage, views } from "./yard.js";
 import { Ambience } from "./sound.js";
+import { hands, RATES, RESOLUTIONS } from "./hands.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -87,7 +88,8 @@ async function program(url) {
 const SIZE = 940000; // rough size of the program, for hosts that send no length
 
 function pixels() {
-  const cap = small ? 1.15e6 : 3.7e6;
+  // a resolution that somebody chose is a share of what the screen really has
+  const cap = keep.get("resolution", 0) ? Infinity : small ? 1.15e6 : 3.7e6;
   const w = innerWidth, h = innerHeight;
   const k = Math.min(devicePixelRatio || 1, Math.sqrt(cap / Math.max(w * h, 1)));
   return [Math.max(16, Math.round(w * k)), Math.max(16, Math.round(h * k))];
@@ -140,25 +142,20 @@ async function boot() {
 
 // ---------------------------------------------------------------- frames
 
-const keys = new Set();
-const stick = { x: 0, y: 0 };
-let lift = 0;
-let last = 0;
 let beat = 0;
 let resized = 0;
 
 function loop(t) {
-  if (touchy && last && t - last < 10.5) return requestAnimationFrame(loop); // sixty a second are enough for a battery
-  const ms = last ? Math.min(t - last, 200) : 16;
-  last = t;
+  const ms = Math.min(stage.due(t), 200);
+  if (!ms) return requestAnimationFrame(loop); // the screen shows more pictures than are asked for
   if (resized && t - resized > 120) { resized = 0; fit(); } // once the window rests; a new size empties the canvas, so draw right after
-  const on = (...k) => k.some((c) => keys.has(c)) ? 1 : 0;
-  const x = on("KeyD", "ArrowRight") - on("KeyA", "ArrowLeft") + stick.x;
-  const y = on("KeyW", "ArrowUp") - on("KeyS", "ArrowDown") + stick.y;
-  stage.walk(x, y, on("Space", "KeyE") - on("KeyC", "KeyQ") + lift, on("ShiftLeft", "ShiftRight") === 1 || Math.hypot(stick.x, stick.y) > 0.97);
+  hand.look();
   let ok = false;
   try { ok = stage.frame(ms); } catch (e) { console.error(e); }
   if (!ok) return stop("The picture was interrupted", "The graphics card was reset or taken by another program.", true);
+  const hit = stage.tapped();
+  if (hit === 1) sound?.door();
+  if (hit === 2) sound?.rustle();
   if ((beat = (beat + 1) % 15) === 0) refresh();
   requestAnimationFrame(loop);
 }
@@ -187,106 +184,36 @@ function fit() {
   stage.resize(w, h);
 }
 addEventListener("resize", () => { resized = performance.now(); });
-document.addEventListener("visibilitychange", () => { last = 0; if (document.hidden) { keys.clear(); if (sound?.on) sound.c.suspend(); } else if (sound?.on) sound.c.resume(); });
+document.addEventListener("visibilitychange", () => { stage?.rest(); if (sound?.on) document.hidden ? sound.c.suspend() : sound.c.resume(); });
 
 // ---------------------------------------------------------------- hands
 
-const fingers = new Map();
-let pinch = 0;
-let lastTap = { t: 0, x: 0, y: 0 };
-const ndc = (e) => [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2];
-const perPixel = () => 1.15 / Math.min(innerHeight, innerWidth * 1.2);
-
-canvas.addEventListener("pointerdown", (e) => {
-  if (!stage || e.button > 0) return;
-  canvas.setPointerCapture(e.pointerId);
-  canvas.focus({ preventScroll: true });
-  const down = [...fingers.values()];
-  const both = down.find((f) => f.far < 6 && e.timeStamp - f.t0 < 150); // two fingers at once are a pinch
-  if (both) both.walk = false;
-  const walk = !both && !down.some((f) => f.walk) && e.pointerType === "touch" && e.clientX < innerWidth * 0.42 && e.clientY > innerHeight * 0.3;
-  fingers.set(e.pointerId, { walk, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: e.timeStamp, t: e.timeStamp, vx: 0, vy: 0, far: 0 });
-  if (!walk) canvas.classList.add("held");
-  pinch = 0;
+// What fingers, mouse, keys and game controllers mean is the same for every scene. Here is what else keys do.
+const hand = hands({
+  canvas,
+  scene: () => stage,
+  stick: $("stick"),
+  used: () => seen(),
+  digit: (n) => { if (n <= names.length) go(n - 1); },
+  keys: {
+    Space: () => pause(!stage.paused()),
+    KeyH: () => ui(document.body.classList.contains("quiet")),
+    KeyR: () => $("rain").click(),
+    KeyM: () => $("sound").click(),
+    KeyT: () => $("tour").click(),
+    KeyF: () => $("full").click(),
+  },
 });
-canvas.addEventListener("pointermove", (e) => {
-  const f = fingers.get(e.pointerId);
-  if (!f) return;
-  const dx = e.clientX - f.x, dy = e.clientY - f.y, dt = Math.max(e.timeStamp - f.t, 1);
-  f.far = Math.max(f.far, Math.hypot(e.clientX - f.x0, e.clientY - f.y0));
-  Object.assign(f, { x: e.clientX, y: e.clientY, t: e.timeStamp });
-  const free = [...fingers.values()].filter((g) => !g.walk);
-  if (free.length === 2) {
-    const d = Math.hypot(free[0].x - free[1].x, free[0].y - free[1].y);
-    if (pinch) stage.zoom(pinch / d);
-    pinch = d;
-    f.vx = f.vy = 0;
-    return;
-  }
-  if (f.walk) {
-    if (f.far < 6) return;
-    const px = f.x - f.x0, py = f.y - f.y0, l = Math.hypot(px, py), r = Math.min(l, 52);
-    stick.x = px / Math.max(l, 1) * r / 52;
-    stick.y = -py / Math.max(l, 1) * r / 52;
-    const s = $("stick");
-    s.hidden = false;
-    s.style.left = f.x0 + "px"; s.style.top = f.y0 + "px";
-    s.firstElementChild.style.transform = `translate(${px / Math.max(l, 1) * r}px, ${py / Math.max(l, 1) * r}px)`;
-    seen();
-    return;
-  }
-  if (f.far < 4) return;
-  const k = perPixel() * (e.pointerType === "touch" ? 1.5 : 1);
-  f.vx = f.vx * 0.6 + dx / dt * 0.4; f.vy = f.vy * 0.6 + dy / dt * 0.4;
-  stage.look(-dx * k, dy * k);
-  seen();
-});
-function drop(e) {
-  const f = fingers.get(e.pointerId);
-  if (!f) return;
-  fingers.delete(e.pointerId);
-  pinch = 0;
-  canvas.classList.remove("held");
-  if (f.walk) { stick.x = stick.y = 0; $("stick").hidden = true; }
-  if (e.type === "pointercancel") return;
-  if (f.far < 7 && e.timeStamp - f.t0 < 450) {
-    const twice = e.timeStamp - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
-    lastTap = { t: twice ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
-    const hit = stage.tap(...ndc(e), twice);
-    if (hit === 1) sound?.door();
-    if (hit === 2) sound?.rustle();
-    if (hit) seen();
-  } else if (!f.walk && e.timeStamp - f.t < 60) {
-    const k = perPixel() * 1000 * (e.pointerType === "touch" ? 1.5 : 1);
-    stage.release(-f.vx * k, f.vy * k);
-  }
+function pause(on) {
+  stage.set_pause(on);
+  if (on) hint("Everything stands still. Space lets it go on.");
+  else $("hint").classList.add("gone");
 }
-canvas.addEventListener("pointerup", drop);
-canvas.addEventListener("pointercancel", drop);
-canvas.addEventListener("wheel", (e) => { e.preventDefault(); stage?.zoom(Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 120) * 0.0012)); }, { passive: false });
-canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
 addEventListener("keydown", (e) => {
   if (e.key === "Tab") document.body.classList.add("tabbing"); // show where the focus is, also on the picture
-  if (!stage || e.ctrlKey || e.metaKey || e.altKey) return;
-  const field = e.target instanceof HTMLInputElement, button = e.target instanceof HTMLButtonElement;
-  if (e.key === "Escape") { panel(false); return; }
-  if (field && e.code.startsWith("Arrow")) return;
-  if (button && (e.code === "Space" || e.code === "Enter")) return;
-  if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
-  keys.add(e.code);
-  if (e.repeat) return;
-  const n = Number(e.key);
-  if (n >= 1 && n <= names.length) go(n - 1);
-  else if (e.code === "KeyH") ui(document.body.classList.contains("quiet"));
-  else if (e.code === "KeyR") $("rain").click();
-  else if (e.code === "KeyM") $("sound").click();
-  else if (e.code === "KeyT") $("tour").click();
-  else if (e.code === "KeyF") $("full").click();
-  if (/^(Key[WASD]|Arrow)/.test(e.code)) seen();
+  if (e.key === "Escape" && stage) panel(false);
 });
-addEventListener("keyup", (e) => { if (e.key === "Meta") keys.clear(); else keys.delete(e.code); }); // macOS swallows the others' release
-addEventListener("blur", () => keys.clear());
 addEventListener("pointerdown", () => document.body.classList.remove("tabbing"));
 // After a mouse has used a control the keys go back to walking, or Space would press it again.
 addEventListener("click", (e) => {
@@ -337,6 +264,23 @@ function panel(on) {
 }
 const flip = (b) => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); return on; };
 
+/** Fills a row of the settings with buttons, one of them pressed, and keeps the choice for the next visit. Returns what is chosen now. */
+function choice(id, list, first, use) {
+  const chosen = keep.get(id, first);
+  const buttons = list.map(([value, name]) => {
+    const b = Object.assign(document.createElement("button"), { textContent: name });
+    b.setAttribute("aria-pressed", value === chosen);
+    b.onclick = () => {
+      buttons.forEach((o) => o.setAttribute("aria-pressed", o === b));
+      keep.set(id, value);
+      use(value);
+    };
+    return b;
+  });
+  $(id).replaceChildren(...buttons);
+  return chosen;
+}
+
 function controls() {
   const tour = Object.assign(document.createElement("button"), { id: "tour", textContent: "Tour" });
   tour.setAttribute("aria-pressed", false);
@@ -362,21 +306,15 @@ function controls() {
   $("wind").value = keep.get("wind", 0.55);
   $("wind").oninput = (e) => { stage.set_wind(Number(e.target.value)); keep.set("wind", Number(e.target.value)); };
   stage.set_wind(Number($("wind").value));
-  const seg = [...document.querySelectorAll("[data-q]")];
-  const press = (q) => seg.forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.q) === q));
-  press(keep.get("detail", 3));
-  for (const b of seg) b.onclick = () => { const q = Number(b.dataset.q); press(q); keep.set("detail", q); stage.set_quality(q); };
+  choice("detail", [[3, "Auto"], [0, "Light"], [1, "Medium"], [2, "Full"]], 3, (n) => stage.set_quality(n));
+  stage.set_resolution(choice("resolution", RESOLUTIONS, 0, (share) => { stage.set_resolution(share); resized = 1; }));
+  stage.set_rate(choice("rate", RATES, 60, (fps) => stage.set_rate(fps)));
   const root = document.documentElement;
   if (root.requestFullscreen) $("full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => hint("Full screen is not available here"));
   else $("full").hidden = true;
   $("lift").hidden = !touchy;
-  for (const [id, v] of [["up", 1], ["down", -1]]) {
-    const b = $(id);
-    b.onpointerdown = (e) => { lift = v; b.setPointerCapture(e.pointerId); };
-    b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => { lift = 0; };
-    b.onclick = (e) => { if (!e.detail) { lift = v; setTimeout(() => { lift = 0; }, 500); } }; // from a keyboard or a screen reader
-    b.oncontextmenu = (e) => e.preventDefault();
-  }
+  hand.size();
+  hand.lift($("up"), $("down"));
   hint(touchy ? "Left thumb walks, right thumb looks. Tap doors and leaves." : "Drag to look, W A S D to walk. Click doors and leaves.");
   refresh();
 }

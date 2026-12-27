@@ -8,6 +8,10 @@ fn shaders_are_valid() {
     let mut wrong = vec![];
     for file in std::fs::read_dir(folder).unwrap() {
         let name = file.unwrap().file_name().into_string().unwrap();
+        if !name.ends_with(".wgsl") {
+            // the license of some of them
+            continue;
+        }
         let before: &[&str] = match &*name {
             "air.wgsl" | "grain.wgsl" | "slice.wgsl" | "slides.wgsl" | "streamers.wgsl" | "wind.wgsl" | "map.wgsl" => {
                 &[]

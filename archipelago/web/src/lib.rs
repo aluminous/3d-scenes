@@ -1,5 +1,5 @@
 //! The scene on a web canvas, through WebGPU or WebGL 2.
-use archipelago::{Gpu, Scene, State};
+use archipelago::{controls::Moves, Gpu, Scene, State};
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
 use wasm_bindgen::prelude::*;
 use wgpu::*;
@@ -25,7 +25,7 @@ impl Engine {
     /// as `place` gives them.
     pub async fn create(canvas: web_sys::HtmlCanvasElement, webgpu: bool, level: usize, dice: u32, seed: u32, view: Vec<f64>) -> Result<Engine, JsValue> {
         let [hour, cover, squalls, yaw, pitch, alt, t, cx, cz] = view[..].try_into().map_err(fail)?;
-        let state = State { hour, cover, squalls: squalls as usize, seed, yaw, pitch, alt, t, cx, cz };
+        let state = State { hour, cover, squalls: squalls as usize, seed, yaw, pitch, alt, t, cx, cz, ..Default::default() };
         let mut d = InstanceDescriptor::new_without_display_handle();
         d.backends = if webgpu { Backends::BROWSER_WEBGPU } else { Backends::GL };
         let instance = Instance::new(d);
@@ -67,8 +67,15 @@ impl Engine {
     pub fn calm(&mut self, on: bool) { self.scene.calm = on; }
     /// 0 low to 3 ultra. Call `resize` and `configure` afterwards.
     pub fn level(&mut self, level: usize) { self.scene.set_level(level); }
-    /// The time and the place, for `create`.
-    pub fn place(&self) -> Vec<f64> { let s = &self.scene.s; vec![s.t, s.cx, s.cz] }
+    /// The time and the place, for `create`, then the course and the pace, for `head`.
+    pub fn place(&self) -> Vec<f64> { let s = &self.scene.s; vec![s.t, s.cx, s.cz, s.course, s.pace] }
+    pub fn head(&mut self, course: f64, pace: f64) { (self.scene.s.course, self.scene.s.pace) = (course, pace); }
+    /// What the keys hold on to, each from -1 to 1: turn to the right, faster or slower, up or down. Call it after `set`. Returns the new altitude.
+    pub fn steer(&mut self, right: f32, ahead: f32, rise: f32, run: bool, dt: f64) -> f64 {
+        let m = Moves { on: 1, walk: [right, ahead], rise, run: run as u32, pause: self.scene.paused as u32, ..Default::default() };
+        self.scene.s.follow(&m, 1.0, dt);
+        self.scene.s.alt
+    }
     /// Raises other islands. Nothing else may be called until it is done.
     pub async fn raise(&mut self, seed: u32) {
         let s = &mut self.scene.s;

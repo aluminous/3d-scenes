@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="modulepreload" href="yard.js">
 <link rel="modulepreload" href="sound.js">
+<link rel="modulepreload" href="hands.js">
 <script>
   // Ask for the program at once, behind the picture and the scripts. Without WebGPU nobody needs it.
   if (navigator.gpu) document.head.append(Object.assign(document.createElement("link"), {
@@ -19,7 +20,7 @@
 <link rel="stylesheet" href="yard.css">
 </head>
 <body class="loading">
-<canvas id="view" tabindex="0" role="application" aria-label="The yard. Drag to look, W A S D or arrow keys to walk, click doors and leaves."></canvas>
+<canvas id="view" tabindex="0" role="application" aria-label="The yard. Drag or press the left and right arrow keys to look, W A S D to walk, E and Q to rise and sink, Space to hold everything still. Click doors and leaves."></canvas>
 <div id="stick" hidden><i></i></div>
 
 <section id="cover">
@@ -50,20 +51,27 @@
   <input id="wind" type="range" min="0" max="1.4" step="0.01" value="0.55">
   <fieldset>
     <legend>Detail</legend>
-    <div class="seg">
-      <button data-q="3" aria-pressed="true">Auto</button><button data-q="0" aria-pressed="false">Light</button><button data-q="1" aria-pressed="false">Medium</button><button data-q="2" aria-pressed="false">Full</button>
-    </div>
+    <div class="seg" id="detail"></div>
+  </fieldset>
+  <fieldset>
+    <legend>Resolution</legend>
+    <div class="seg" id="resolution"></div>
+  </fieldset>
+  <fieldset>
+    <legend>Frames a second</legend>
+    <div class="seg" id="rate"></div>
   </fieldset>
   <p id="stats"></p>
   <dl id="keys">
-    <dt>Drag</dt><dd>look around</dd>
-    <dt>W A S D</dt><dd>walk, with Shift to hurry</dd>
-    <dt>Space, C</dt><dd>rise, sink</dd>
+    <dt>Drag, ← →</dt><dd>look around</dd>
+    <dt>W A S D, ↑ ↓</dt><dd>walk, with Shift to hurry</dd>
+    <dt>E, Q</dt><dd>rise, sink</dd>
     <dt>Double-click</dt><dd>walk to that spot</dd>
     <dt>Scroll</dt><dd>zoom</dd>
+    <dt>Space</dt><dd>hold everything still</dd>
     <dt>1 to 8</dt><dd>viewpoints</dd>
     <dt>R, M, T</dt><dd>rain, sound, tour</dd>
-    <dt>H</dt><dd>hide controls</dd>
+    <dt>F, H</dt><dd>full screen, hide controls</dd>
   </dl>
 </div>
 

@@ -54,9 +54,10 @@ instead of from the binary, and `COVE_DUMP=some/folder` writes out each one as i
 
 ## Controls
 
-Drag to look, W A S D or the up and down arrows to walk, left and right arrows to turn, Shift to run, wheel or pinch
-to zoom. Click the water, the sand or the camp fire. T switches between looking and touching, 1 to 6 go to the views,
-H hides the controls, F is full screen, M is sound.
+Drag to look, W A S D or the up and down arrows to walk, left and right arrows to turn, E and Q to fly up and down,
+Shift to hurry, wheel or pinch to zoom. Flying ends where Q reaches the ground. Click the water, the sand or the camp
+fire. Space lets the day run or stops it, T switches between looking and touching, 1 to 6 go to the views, H hides the
+controls, F is full screen, M is sound.
 
 ## Good to know
 

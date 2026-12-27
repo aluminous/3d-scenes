@@ -19,6 +19,7 @@ mod outcrops;
 pub mod pack;
 pub mod places;
 mod plume;
+pub mod resolution;
 pub mod rocks;
 mod scene;
 mod shadows;
@@ -36,7 +37,7 @@ pub mod wind;
 pub mod work;
 
 pub use gpu::{Gpu, Timer};
-pub use scene::{load, Effort, Now, Scene};
+pub use scene::{load, Effort, Now, Scene, PAUSE};
 
 /// What the scene has to know about its own land to find places on others. `blow` (`native`) writes it down.
 pub fn sights() -> Vec<u8> {

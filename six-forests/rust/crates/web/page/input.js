@@ -6,11 +6,10 @@ const KEYS = {
   KeyS: "back",
   ArrowDown: "back",
   KeyA: "left",
-  ArrowLeft: "left",
+  ArrowLeft: "look-left",
   KeyD: "right",
-  ArrowRight: "right",
+  ArrowRight: "look-right",
   KeyE: "up",
-  Space: "up",
   KeyQ: "down",
   ShiftLeft: "fast",
   ShiftRight: "fast",
@@ -30,9 +29,8 @@ export function listen(canvas, forest, controls) {
   );
 
   addEventListener("keydown", (e) => {
-    // Space presses a button that has the focus, and arrows move a slider; everything else steers
-    const control = e.target.closest?.("input,button")?.tagName;
-    const busy = control && (e.code === "Space" || (control === "INPUT" && e.code?.startsWith("Arrow")));
+    // arrows move a slider that has the focus; everything else steers
+    const busy = e.target.tagName === "INPUT" && e.code?.startsWith("Arrow");
     if (busy || e.metaKey || e.ctrlKey || e.altKey || e.target.type === "text") return;
     const key = KEYS[e.code];
     if (!key) return;
@@ -58,7 +56,8 @@ function dragToLook(canvas, forest, controls) {
     press.x = e.clientX;
     press.y = e.clientY;
     press.moved += Math.abs(dx) + Math.abs(dy);
-    if (press.moved >= TAP.pixels && forest.look(dx, dy)) controls.sync();
+    // the picture goes along with the hand, so the view turns the other way
+    if (press.moved >= TAP.pixels && forest.look(-dx, dy)) controls.sync();
   });
   const lift = (e) => {
     if (e.pointerId !== press?.id) return;

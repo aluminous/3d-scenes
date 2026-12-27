@@ -1,11 +1,12 @@
 //! Makes the three calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
-//! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check days` and
-//! `check slides` do a part of it each, and `check days 0 3` only every third place, from place 0 on: three of those side
-//! by side take less time than all in a row. `check flights 5 4` flies on over 4 lands, of the land with the number 5.
+//! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check hands`,
+//! `check sharp`, `check days` and `check slides` do a part of it each, and `check days 0 3` only every third place, from place
+//! 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on over 4 lands, of the land with the number 5.
 
+use controls::Moves;
 use rolling_dunes::places::PLACES;
-use rolling_dunes::wallpaper::{Hand, Input, Wallpaper};
+use rolling_dunes::wallpaper::{Input, Wallpaper};
 use rolling_dunes::{Effort, Now, Scene};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -153,31 +154,65 @@ fn streamers() {
     assert!((0.9..1.1).contains(&mean) && low > 0.75 && high < 1.25, "`MEAN` in `running.wgsl` is not the mean");
 }
 
-/// Fingers move the view, also when they come and go between two frames; and two taps bring it back.
-fn quick_fingers(device: &Device, queue: &Queue, plain: Input) {
-    let plain = Input { settings: &[3., 0., 0.25, 0.], ..plain };
+/// Hands move the view, also when they come and go between two frames; two taps on the sand lead there, and two on the sky
+/// back. Behind the icons of a home screen nothing of that happens.
+fn quick_hands(device: &Device, queue: &Queue, plain: Input) {
+    // always as sharp: these frames would be too slow
+    let plain = Input { settings: &[3., 0., 0.25, 0.], resolution: 1., ..plain };
     let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 0, &plain);
     let t = picture(device, w.resize(64, 138, 1., 0));
-    let mut look = |hand: Hand| {
-        w.frame(&t.create_view(&Default::default()), &Input { hand, ..plain });
-        // until it stands still again
-        for _ in 0..20 {
+    let mut look = |moves: Moves| {
+        // a key is held for a while
+        for _ in 0..if moves.travels() { 20 } else { 1 } {
+            w.frame(&t.create_view(&Default::default()), &Input { moves, ..plain });
+        }
+        // until it stands still again, also after the way back from afar
+        for _ in 0..70 {
             w.frame(&t.create_view(&Default::default()), &Input { dt: 0.1, ..plain });
         }
         native::bytes(device, queue, &t, 4)
     };
     let apart =
         |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>() / a.len() as f32;
-    let first = look(Hand::default());
-    for (name, hand) in [
-        ("one", Hand { look: [0.2, 0.], ..Hand::default() }),
-        ("two", Hand { pull: [0., 0.2], at: [0.5, 0.7], ..Hand::default() }),
-        ("two that spread", Hand { spread: 3., at: [0.5, 0.7], ..Hand::default() }),
+    let first = look(Moves::default());
+    let on = Moves { on: 1, ..Moves::default() };
+    for (name, moves) in [
+        ("a drag", Moves { look: [0.3, 0.], ..on }),
+        ("a flick", Moves { flick: [2., 0.], ..on }),
+        ("two fingers", Moves { pan: [0., 0.4], at: [0.5, 0.7], ..on }),
+        ("two that spread", Moves { zoom: 3., at: [0.5, 0.7], ..on }),
+        ("a walk", Moves { walk: [0., 1.], rise: 1., run: 1, ..on }),
+        ("two taps", Moves { tap: [0.5, 0.7, 2.], ..on }),
     ] {
-        let moved = apart(&first, &look(hand));
-        let back = apart(&first, &look(Hand { back: true, ..Hand::default() }));
-        println!("quick fingers, {name}: the picture changes by {moved:.1} of 255, and by {back:.1} once it is back");
-        assert!(moved > 3. && back < 1.5, "{name}");
+        let moved = apart(&first, &look(moves));
+        let back = apart(&first, &look(Moves { tap: [0.5, 0.02, 2.], ..on }));
+        println!("quick hands, {name}: the picture changes by {moved:.1} of 255, and by {back:.1} once it is back");
+        assert!(moved > 2. && back < 1.5, "{name}");
+        let none = apart(&first, &look(Moves { on: 0, ..moves }));
+        assert!(none < 1.5, "{name} on a home screen");
+    }
+}
+
+/// A picture gets as many pixels as there is time for, or as many as somebody chose, in a window that stays as it is.
+fn as_sharp_as_there_is_time(device: &Device, queue: &Queue, plain: Input) {
+    for gsr2 in [false, true] {
+        let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &Input { gsr2, ..plain });
+        let size = w.resize(100, 200, 2., 1);
+        let t = picture(device, size);
+        let mut after = |input: Input, times: usize| {
+            for _ in 0..times {
+                w.frame(&t.create_view(&Default::default()), &input);
+            }
+            w.drawn()
+        };
+        let at_first = after(plain, 1);
+        let slow = after(Input { dt: 0.09, ..plain }, 150);
+        let fixed = after(Input { resolution: 0.25, ..plain }, 1);
+        println!(
+            "pixels, GSR 2 {gsr2}: {size:?}, {at_first:?} at first, {slow:?} if it is slow, {fixed:?} for a quarter"
+        );
+        assert_eq!(size, if gsr2 { (100, 200) } else { (75, 150) });
+        assert!(at_first[0] == if gsr2 { 60 } else { 75 } && slow[0] < 45 && fixed == [25, 50]);
     }
 }
 
@@ -330,7 +365,7 @@ fn main() {
     }));
 
     let nan = f32::NAN;
-    let hand = Hand::default();
+    let hand = Moves { on: 1, ..Moves::default() };
     let plain = Input {
         dt: 1. / 30.,
         hour: 17.,
@@ -338,18 +373,22 @@ fn main() {
         page: 0.5,
         tilt: [0.; 2],
         day: 20_000,
-        hand,
+        gsr2: false,
+        rate: 30.,
+        resolution: 0.,
+        moves: Moves::default(),
     };
-    let two = Hand { fingers: 2, at: [0.5, 0.8], ..hand };
+    let one = Moves { held: 1, ..hand };
+    let two = Moves { held: 2, at: [0.5, 0.8], ..hand };
     let odd = [
         ("plain", plain),
         ("back again", Input { dt: 0., ..plain }),
         ("another place", Input { settings: &[4., 1., 1., 1.], ..plain }),
         ("sand up close", Input { settings: &[7., 0.5, 0.2, 0.], ..plain }),
         ("another each time", Input { settings: &[10., 0., 0., 0.], dt: 0., ..plain }),
-        ("another land", Input { settings: &[3., 0.5, 0.25, 0., 0., 0., 1.], ..plain }),
-        ("the day after", Input { settings: &[3., 0.5, 0.25, 0., 0., 0., 1.], day: 20_001, dt: 0., ..plain }),
-        ("the first land again", Input { settings: &[3., 0.5, 0.25, 0., 0., 0., 0.], ..plain }),
+        ("another land", Input { settings: &[3., 0.5, 0.25, 0., 0., 1.], ..plain }),
+        ("the day after", Input { settings: &[3., 0.5, 0.25, 0., 0., 1.], day: 20_001, dt: 0., ..plain }),
+        ("the first land again", Input { settings: &[3., 0.5, 0.25, 0., 0., 0.], ..plain }),
         ("no such place", Input { settings: &[99., 7., -3., 5.], ..plain }),
         ("below zero", Input { settings: &[-3., nan, nan, nan], ..plain }),
         ("no settings", Input { settings: &[], ..plain }),
@@ -357,9 +396,14 @@ fn main() {
         ("farther on", Input { settings: &[9., 0.5, 0.25, 0.], dt: 0.1, page: 1., ..plain }),
         (
             "looking back there",
-            Input { settings: &[9., 1., 1., 1.], hand: Hand { fingers: 1, look: [0.9, 0.1], ..two }, ..plain },
+            Input { settings: &[9., 1., 1., 1.], moves: Moves { look: [0.9, 0.1], ..one }, ..plain },
         ),
-        ("a film there", Input { settings: &[9., 1., 1., 1., 0., 1.], dt: 0.1, ..plain }),
+        (
+            "faster there",
+            Input { settings: &[9., 1., 1., 1.], moves: Moves { walk: [nan, 1.], run: 1, ..hand }, ..plain },
+        ),
+        ("no pace there", Input { settings: &[9., 1., 1., 1.], moves: Moves { walk: [0., nan], ..hand }, ..plain }),
+        ("a film there", Input { settings: &[9., 1., 1., 1., 1.], dt: 0.1, ..plain }),
         ("midnight", Input { hour: 0., ..plain }),
         ("24", Input { hour: 24., ..plain }),
         ("no hour", Input { hour: nan, ..plain }),
@@ -368,42 +412,54 @@ fn main() {
         ("far off", Input { hour: -1e9, page: nan, tilt: [nan, 1e30], ..plain }),
         ("long wait", Input { dt: 1e6, ..plain }),
         ("time runs back", Input { dt: -5., ..plain }),
-        ("a finger", Input { hand: Hand { fingers: 1, look: [0.2, -0.1], ..hand }, ..plain }),
-        ("two of them", Input { hand: Hand { pull: [0.1, 0.3], spread: 1.7, ..two }, ..plain }),
-        ("odd fingers", Input { hand: Hand { look: [nan; 2], pull: [f32::INFINITY; 2], spread: nan, ..two }, ..plain }),
-        ("farther than far", Input { hand: Hand { at: [nan, 7.], pull: [1e9; 2], spread: 1e-9, ..two }, ..plain }),
-        ("let go", plain),
+        ("a finger", Input { moves: Moves { look: [0.2, -0.1], ..one }, ..plain }),
+        ("two of them", Input { moves: Moves { pan: [0.1, 0.3], zoom: 1.7, ..two }, ..plain }),
+        ("odd fingers", Input { moves: Moves { look: [nan; 2], pan: [f32::INFINITY; 2], zoom: nan, ..two }, ..plain }),
+        ("farther than far", Input { moves: Moves { at: [nan, 7.], pan: [1e9; 2], zoom: 1e-9, ..two }, ..plain }),
+        ("odd steps", Input { moves: Moves { walk: [nan, 1e9], rise: nan, flick: [nan; 2], ..hand }, ..plain }),
+        ("odd taps", Input { moves: Moves { tap: [nan, 1e9, 2.], ..hand }, ..plain }),
+        ("let go", Input { moves: hand, ..plain }),
+        ("still", Input { moves: Moves { pause: 1, walk: [0., 1.], ..hand }, ..plain }),
         ("elsewhere after that", Input { settings: &[3., 0.5, 0.2, 0.], ..plain }),
-        ("a finger at night", Input { hour: 1., hand: Hand { fingers: 1, look: [0.5, 0.], ..hand }, ..plain }),
-        ("two taps", Input { hand: Hand { back: true, ..hand }, ..plain }),
-        ("GSR 2", Input { settings: &[0., 0.5, 0.25, 0., 1.], ..plain }),
-        (
-            "GSR 2 on the move",
-            Input { hand: Hand { fingers: 1, look: [0.1, -0.1], ..hand }, settings: &[0., 0.5, 0.25, 0., 1.], ..plain },
-        ),
-        ("GSR 2 elsewhere", Input { settings: &[7., 0.5, 0.25, 0., 1.], dt: 0., ..plain }),
-        ("GSR 2 at night", Input { hour: 1., settings: &[7., 0.5, 0.25, 0., 1.], ..plain }),
-        ("and off again", Input { settings: &[0., 0.5, 0.25, 0., nan], ..plain }),
+        ("a finger at night", Input { hour: 1., moves: Moves { look: [0.5, 0.], ..one }, ..plain }),
+        ("two taps", Input { moves: Moves { tap: [0.5, 0.8, 2.], ..hand }, ..plain }),
+        ("half as sharp", Input { resolution: 0.5, ..plain }),
+        ("as sharp as it gets", Input { resolution: 1., ..plain }),
+        ("odd wishes", Input { resolution: nan, rate: nan, ..plain }),
     ];
     let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 7, &odd[8].1);
-    if half.as_deref() != Some("odd") {
+    if matches!(half.as_deref(), None | Some("days")) {
         days(&device, &queue, &mut w, plain, &places);
         assert_eq!(0, wrong.load(Ordering::Relaxed));
     }
     if half.as_deref() == Some("days") {
         return;
     }
+    if matches!(half.as_deref(), None | Some("hands")) {
+        quick_hands(&device, &queue, plain);
+    }
+    if matches!(half.as_deref(), None | Some("sharp")) {
+        as_sharp_as_there_is_time(&device, &queue, plain);
+    }
+    assert_eq!(0, wrong.load(Ordering::Relaxed));
+    if matches!(half.as_deref(), Some("hands" | "sharp")) {
+        return;
+    }
     upscaled();
-    quick_fingers(&device, &queue, plain);
     let sizes = [(180, 390, 2.6), (1, 1, 1.), (1, 900, 3.), (700, 3, 0.), (333, 217, nan), (0, 0, 2.)];
     for (n, (wide, high, density)) in sizes.into_iter().enumerate() {
         let quality = n as u32 % 4;
+        if n % 2 == 1 {
+            // the app makes the scene again for that
+            w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, quality, &Input { gsr2: true, ..plain });
+        }
         let mut size = w.resize(wide, high, density, quality);
         let mut t = picture(&device, size);
+        let mut sharp = 0f32;
         for (name, input) in odd.iter().skip(if n > 1 { 5 } else { 0 }) {
             let before = wrong.load(Ordering::Relaxed);
-            // as the app does it when a setting asks for another size
-            if w.resizes(input) {
+            // as the app does it when somebody asks for another resolution
+            if std::mem::replace(&mut sharp, input.resolution).to_bits() != input.resolution.to_bits() {
                 size = w.resize(wide, high, density, quality);
                 t = picture(&device, size);
             }

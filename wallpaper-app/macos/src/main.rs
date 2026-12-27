@@ -8,9 +8,10 @@ mod window;
 #[cfg(target_os = "macos")]
 const HELP: &str = "\
 scenes list                        the scenes
-scenes play SCENE [NAME=VALUE...]  in a window, with its speed in the title. q or Escape ends it, r switches rays on and off, g GSR 2
+scenes play SCENE [NAME=VALUE...]  in a window, with its speed in the title
 scenes check [SCENE...]            draws each scene in several ways, out of sight, and tells what goes wrong. Pictures go to pictures/
 scenes bench [SCENE...]            how long a frame takes at each quality, out of sight and as fast as it can
+  resolution=0.5   play: the share of the window's resolution to draw at, along an edge, in the scenes that can. What the chip manages if left out
   size=1280x800    in points for play, in pixels for the rest
   quality=2        0 low, 1 medium, 2 high
   hour=12          time of day; play follows the clock if there is none
@@ -21,7 +22,10 @@ scenes bench [SCENE...]            how long a frame takes at each quality, out o
   format=rgb10     what the layer holds: bgra8 (as if left out), rgb10 for 10 bits a color, or half, which can be brighter than white
   frames=40        check: how many to draw before the picture, 30 to a second. The unfinished city takes its time: 900
   desktop=1        play: behind the icons on the desktop, as wallpaper. Ctrl-C ends it
-  seconds=10       play: end after this long. bench: how long to measure each quality";
+  seconds=10       play: end after this long. bench: how long to measure each quality
+
+In the window: drag or left and right arrows to look around, W A S D or up and down arrows to move, E and Q for up and down, Shift to
+hurry, scroll or pinch to come closer, Space to pause, 1 to 9 for the places, F for the full screen, R for rays and G for GSR 2. Escape ends it.";
 
 #[cfg(not(target_os = "macos"))]
 fn main() { eprintln!("This one is for macOS."); }
@@ -80,8 +84,8 @@ mod mac {
     }
 
     pub struct Setting { pub name: String, pub from: f32, pub to: f32, pub choices: usize, pub default: f32 }
-    /// `extras`: those that the scene can do on some graphics chips.
-    pub struct Scene { pub id: String, pub name: String, pub color: [f32; 3], pub settings: Vec<Setting>, pub extras: u32 }
+    /// `extras`: those that the scene can do on some graphics chips. `hands`: what can be done by hand, in the words of scene.json.
+    pub struct Scene { pub id: String, pub name: String, pub color: [f32; 3], pub settings: Vec<Setting>, pub extras: u32, pub hands: Vec<String> }
     impl Scene {
         pub fn read(id: &str) -> Self {
             let file = folder().join(format!("{id}.json"));
@@ -92,16 +96,17 @@ mod mac {
             let settings = j["settings"].as_array().into_iter().flatten().take(MAX_SETTINGS).map(|s| Setting {
                 name: s["name"].as_str().unwrap_or("?").into(), from: number(&s["from"]), to: number(&s["to"]), choices: s["choices"].as_array().map_or(0, Vec::len), default: number(&s["default"]),
             });
-            let uses = |name| j["uses"].as_array().is_some_and(|u| u.iter().any(|v| v == name));
+            let uses = |name: &str| j["uses"].as_array().is_some_and(|u| u.iter().any(|v| v == name));
             let extras = EXTRAS.iter().filter(|(name, _)| uses(name)).map(|(_, extra)| extra).sum();
-            Scene { id: id.into(), name: j["name"].as_str().unwrap_or(id).into(), color: [16, 8, 0].map(|b| (color >> b & 255) as f32 / 255.0), settings: settings.collect(), extras }
+            let hands = ["look", "zoom", "walk", "fly"].into_iter().filter(|w| uses(w)).map(String::from).collect();
+            Scene { id: id.into(), name: j["name"].as_str().unwrap_or(id).into(), color: [16, 8, 0].map(|b| (color >> b & 255) as f32 / 255.0), settings: settings.collect(), extras, hands }
         }
         pub fn library(&self) -> String { folder().join(format!("{}.dylib", self.id)).to_string_lossy().into_owned() }
         pub fn defaults(&self) -> [f32; MAX_SETTINGS] { std::array::from_fn(|i| self.settings.get(i).map_or(0.0, |s| s.default)) }
     }
 
     #[derive(Default)]
-    pub struct Options { pub size: Option<[u32; 2]>, pub quality: Option<u32>, pub hour: Option<f32>, pub settings: Vec<f32>, pub extras: u32, pub fps: Option<f32>, pub frames: Option<u32>, pub desktop: bool, pub seconds: Option<f32> }
+    pub struct Options { pub size: Option<[u32; 2]>, pub quality: Option<u32>, pub hour: Option<f32>, pub settings: Vec<f32>, pub extras: u32, pub fps: Option<f32>, pub resolution: Option<f32>, pub frames: Option<u32>, pub desktop: bool, pub seconds: Option<f32> }
     impl Options {
         pub fn read(all: &[String]) -> Result<Self, String> {
             let mut o = Options::default();
@@ -123,6 +128,7 @@ mod mac {
                     "hour" => o.hour = Some(number()? % 24.0),
                     "settings" => o.settings = value.split(',').map(|v| v.parse().map_err(|_| bad())).collect::<Result<_, _>>()?,
                     "fps" => o.fps = Some(number()?.clamp(1.0, 240.0)),
+                    "resolution" => o.resolution = Some(number()?.min(1.0)),
                     "frames" => o.frames = Some(number()? as u32),
                     "desktop" => o.desktop = number()? > 0.0,
                     // for the scene libraries, before the first of them starts

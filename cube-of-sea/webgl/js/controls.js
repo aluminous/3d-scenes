@@ -218,8 +218,8 @@ export class Controls {
   }
 
   #keyboard() {
-    const drive = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
-    const view = { KeyQ: 'q', KeyE: 'e' };
+    const drive = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', KeyD: 'right' };
+    const view = { ArrowLeft: 'turnLeft', ArrowRight: 'turnRight', KeyE: 'raise', KeyQ: 'lower' };
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const on = e.target.tagName; // what has the keyboard for itself
@@ -249,8 +249,9 @@ export class Controls {
     const on = (k) => (keys.has(k) ? 1 : 0);
     world.keys.throttle = on('up') - 0.7 * on('down');
     world.keys.rudder = on('right') - on('left');
-    if (on('q') || on('e')) {
-      camera.spin = [(on('e') - on('q')) * 0.9, 0];
+    const right = on('turnRight') - on('turnLeft'), up = on('raise') - on('lower');
+    if (right || up) {
+      camera.spin = [right * 0.9, up * 0.9];
       camera.moving = true;
     }
     if (this.lift) {

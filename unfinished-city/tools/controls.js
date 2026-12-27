@@ -120,11 +120,15 @@ const CHECKS = {
   async keys({ page, ok, state, until, drawn, key, keep }) {
     await drawn(); await page.evaluate(() => document.activeElement.blur());
     let s, was;
-    await key('ArrowRight'); s = await until((s) => s.phase === 'on' && s.sheet === 1); ok('right arrow', s.sheet === 1);
-    await key('ArrowLeft'); s = await until((s) => s.phase === 'on' && s.sheet === 0); ok('left arrow', s.sheet === 0);
+    await key('Digit2'); s = await until((s) => s.phase === 'on' && s.sheet === 1); ok('2, the second sheet', s.sheet === 1);
+    await key('Digit1'); s = await until((s) => s.phase === 'on' && s.sheet === 0); ok('1, the first', s.sheet === 0);
+    was = s.yaw; s = await keep('ArrowRight', (s) => s.yaw < was - 0.1); ok('right arrow looks to the right', s.yaw < was - 0.1 && !s.free);
+    was = s.yaw; s = await keep('ArrowLeft', (s) => s.yaw > was + 0.1); ok('left arrow to the left', s.yaw > was + 0.1 && !s.free);
     was = s.hold; s = await key('Space'); ok('space holds', s.hold === !was); s = await key('Space'); ok('and lets go', s.hold === was);
     s = await key('KeyN'); ok('N, night', s.night); await key('KeyN');
-    was = (await state()).flip; s = await key('KeyF'); ok('F, flip-book', s.flip === !was); if (s.flip) await key('KeyF');
+    was = (await state()).flip; s = await key('KeyB'); ok('B, flip-book', s.flip === !was); if (s.flip) await key('KeyB');
+    const full = (on) => page.waitForFunction((on) => !!document.fullscreenElement === on, on, { timeout: 30000 }).then(() => true, () => false);
+    await key('KeyF'); ok('F fills the screen', await full(true)); await key('KeyF'); ok('and gives it back', await full(false));
     was = s.sun; await key('KeyL'); s = await until((s) => !s.turning && s.sun !== was); ok('L, light', s.sun !== was);
     s = await key('KeyH');
     const hidden = () => getComputedStyle(document.getElementById('tools')).visibility === 'hidden';
@@ -134,6 +138,8 @@ const CHECKS = {
     await drawn(); s = await key('KeyW'); const from = s.me; ok('W lets go of the sheet', s.free && !!from);
     s = await keep('KeyW', (s) => apart(s.me, from) > 4); ok('and flies', apart(s.me, from) > 4, `${apart(s.me, from).toFixed(0)} m`);
     was = s.me[1]; s = await keep('KeyE', (s) => s.me[1] > was + 2); ok('E rises', s.me[1] > was + 2, `${(s.me[1] - was).toFixed(0)} m`);
+    if (!s.hold) await key('Space'); was = await state(); s = await keep('KeyE', (s) => s.me[1] > was.me[1] + 2);
+    ok('also while time stands still', s.hold && s.world === was.world && s.me[1] > was.me[1] + 2); await key('Space');
     await page.keyboard.press('Tab'); ok('Tab lands on something', await page.evaluate(() => document.activeElement !== document.body));
     was = (await state()).hold; await page.focus('#b-night'); s = await key('Space'); ok('space on a button presses that button', s.night && s.hold === was);
   },

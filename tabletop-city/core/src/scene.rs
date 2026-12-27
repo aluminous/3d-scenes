@@ -96,6 +96,8 @@ pub struct Scene {
     pub blur: f64,
     /// 0 the finished picture, 1 colours, 2 relief, 3 reflectivity
     pub map: u32,
+    /// traffic, people, ships and clouds stand still; the camera can still be moved
+    pub paused: bool,
 
     time: f64,
     mood: Mood,
@@ -153,6 +155,7 @@ impl Scene {
             world,
             blur: 13.0,
             map: 0,
+            paused: false,
             time: 0.0,
             mood: Mood::new(light),
             frame: Frame::zeroed(),
@@ -328,15 +331,17 @@ impl Scene {
             return;
         }
         let mut encoder = self.gpu.encoder("frame");
-        self.time += dt;
+        let passes = if self.paused { 0.0 } else { dt };
+        self.time += passes;
         if dt == 0.0 {
             // nobody has looked for a while
             self.series.forget();
         }
         let light = &self.mood.light;
+        self.camera.still = self.paused;
         self.camera.step(&self.world, &self.views, dt, self.time, light.sun, 1.0 - light.night);
         self.change(dt, &mut encoder);
-        self.live(dt);
+        self.live(passes);
         self.paint(target, &mut encoder, dt);
         self.gpu.submit(encoder);
     }

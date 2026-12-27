@@ -12,8 +12,8 @@
 use super::bake::half;
 use super::gpu::{Gpu, Holds, wgsl};
 use super::solid::skeleton;
-use super::things::{Instance, Place, Stock};
-use crate::builder::{M, Vertex};
+use super::things::{Instance, Place, Stock, thing};
+use crate::builder::{M, Prop, Vertex};
 use crate::kinds::Kind;
 use crate::people;
 use bytemuck::{Pod, Zeroable};
@@ -21,7 +21,8 @@ use glam::{Mat3, Vec3};
 use std::ops::Range;
 use wgpu::*;
 
-/// What is found out with rays, on a card that can trace them. The rest is guessed, as it is on all other cards.
+/// What is found out with rays, on a card that can trace them. The rest is guessed, as it is on all other cards. And what they may
+/// meet, apart from the city itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Traced {
     /// What water, glass and wet ground reflect.
@@ -32,11 +33,38 @@ pub struct Traced {
     pub sky: bool,
     /// What the sunny parts of the street throw back.
     pub bounce: bool,
+    /// Cars, trees and whatever else stands around.
+    pub things: bool,
+    pub people: bool,
+    /// Rays pass between leaves. Without this, a twig is as solid as the sheet that its leaves are cut out of.
+    pub leaves: bool,
+    /// Things that stay where they are share one tree with all others in their stretch.
+    pub gathered: bool,
+    /// The tree around people is built with care, which takes longer and makes rays faster.
+    pub careful: bool,
 }
 
 impl Traced {
-    pub const ALL: Self = Self { mirrors: true, lamps: true, sky: true, bounce: true };
-    pub const NONE: Self = Self { mirrors: false, lamps: false, sky: false, bounce: false };
+    pub const ALL: Self = Self::without(0);
+    pub const NONE: Self = Self::without(!0);
+
+    /// All but some: a bit for each field that is left out, in their order. For measuring what each costs.
+    pub const fn without(parts: u32) -> Self {
+        const fn has(parts: u32, i: u32) -> bool {
+            parts >> i & 1 == 0
+        }
+        Self {
+            mirrors: has(parts, 0),
+            lamps: has(parts, 1),
+            sky: has(parts, 2),
+            bounce: has(parts, 3),
+            things: has(parts, 4),
+            people: has(parts, 5),
+            leaves: has(parts, 6),
+            gathered: has(parts, 7),
+            careful: has(parts, 8),
+        }
+    }
 }
 
 /// What a device needs so that the city can trace rays on it, on top of `limits`. It also has to have the feature for that.
@@ -49,10 +77,13 @@ pub fn limits_for_rays(limits: Limits) -> Limits {
     .using_minimum_supported_acceleration_structure_values()
 }
 
+/// Faces that the list of quads has triangles for: more than any stretch has.
+pub const QUADS: usize = 120_000;
+
 /// Members that the scene has room for.
 const MOST_MEMBERS: usize = 3072;
 /// Faces that the list has room for, those of people first, then those of things.
-const MOST_SIDES: u32 = 1 << 19;
+const MOST_SIDES: u32 = 1 << 20;
 /// Triangles of people, and how many of them one job of the shader poses.
 const MOST_POSED: u32 = 100_000;
 const JOB: u32 = 64;
@@ -167,18 +198,19 @@ impl LampsAlong {
 struct Waiting {
     tree: Blas,
     vertices: Buffer,
+    /// Bytes from one of them to the next.
+    stride: u64,
     parts: Vec<Quads>,
 }
 
 struct Quads {
     size: BlasTriangleGeometrySizeDescriptor,
-    first_vertex: u32,
     first_index: u32,
 }
 
 impl Quads {
-    /// `corners`: where they begin in their buffer. `faces`: which of the quads there.
-    fn new(corners: u32, faces: Range<u32>, solid: bool) -> Self {
+    /// `faces`: which of the quads in their buffer.
+    fn new(faces: Range<u32>, solid: bool) -> Self {
         let flags = if solid {
             AccelerationStructureGeometryFlags::OPAQUE
         } else {
@@ -191,7 +223,7 @@ impl Quads {
             index_count: Some(faces.len() as u32 * 6),
             flags,
         };
-        Self { size, first_vertex: corners, first_index: faces.start * 6 }
+        Self { size, first_index: faces.start * 6 }
     }
 }
 
@@ -199,17 +231,28 @@ impl Quads {
 pub struct Stretch {
     tree: Blas,
     sides: Range<u32>,
+    /// The things in it.
+    things: Option<Shape>,
 }
 
 /// A kind of thing in the scene.
 struct Shape {
     tree: Blas,
-    first: u32,
+    sides: Range<u32>,
+    /// The number of the first one of its leaves.
     leaves: u32,
+}
+
+/// The same once more, to make copies of. Leaves come after all other faces.
+struct Model {
+    corners: Vec<Vec3>,
+    sides: Vec<Side>,
+    leaves: usize,
 }
 
 /// Everything that rays need.
 pub struct Rays {
+    traced: Traced,
     pub scene: Tlas,
     pub sides: Buffer,
     pub members: Buffer,
@@ -225,6 +268,7 @@ pub struct Rays {
     waiting: Vec<Waiting>,
     /// By the number of a [`Kind`]. None for small plants, which rays pass by.
     shapes: Vec<Option<Shape>>,
+    models: Vec<Option<Model>>,
     folk: Option<Folk>,
 }
 
@@ -246,9 +290,10 @@ struct Folk {
 
 impl Rays {
     /// `quads`: the triangles of everything that is made of these. `things`: by the number of a [`Kind`].
-    pub fn new(gpu: &Gpu, quads: &Buffer, things: &mut Stock, sheets: &TextureView) -> Self {
+    pub fn new(gpu: &Gpu, traced: Traced, quads: &Buffer, things: &mut Stock, sheets: &TextureView) -> Self {
         let list = |label, bytes| gpu.buffer(label, BufferUsages::STORAGE, bytes);
         let mut rays = Self {
+            traced,
             scene: gpu.device.create_tlas(&CreateTlasDescriptor {
                 label: Some("scene"),
                 max_instances: MOST_MEMBERS as u32,
@@ -264,38 +309,54 @@ impl Rays {
             quads: quads.clone(),
             waiting: Vec::new(),
             shapes: Vec::new(),
+            models: Vec::new(),
             folk: None,
         };
         let corners = std::mem::take(&mut things.corners);
-        rays.shapes =
-            Kind::ALL.iter().enumerate().map(|(i, &kind)| rays.shape(gpu, kind, things, i, &corners)).collect();
+        for (i, &kind) in Kind::ALL.iter().enumerate() {
+            let model = model(kind, &things.place(i, 1), &corners);
+            let shape = model.as_ref().and_then(|m| rays.shape(gpu, "thing", &m.corners, &m.sides, m.leaves));
+            rays.shapes.push(shape);
+            rays.models.push(model);
+        }
         rays
     }
 
-    /// How rays meet a kind of thing.
-    fn shape(&mut self, gpu: &Gpu, kind: Kind, things: &Stock, model: usize, corners: &[Vertex]) -> Option<Shape> {
-        if matches!(kind, Kind::Fern | Kind::Grass | Kind::Flowers | Kind::Trail) {
+    /// How rays meet something. `leaves`: the first face that is one.
+    fn shape(&mut self, gpu: &Gpu, label: &str, corners: &[Vec3], sides: &[Side], leaves: usize) -> Option<Shape> {
+        let (leaves, all) = (leaves as u32, sides.len() as u32);
+        let place = self.take(gpu, sides)?;
+        let parts = [(0..leaves, true), (leaves..all, false)];
+        let parts = parts.into_iter().filter(|(faces, _)| !faces.is_empty());
+        let parts = parts.map(|(faces, solid)| Quads::new(faces, solid)).collect();
+        let corners: Vec<[f32; 3]> = corners.iter().map(Vec3::to_array).collect();
+        let vertices = gpu.filled(label, BufferUsages::BLAS_INPUT, &corners);
+        let tree = self.plant(gpu, label, vertices, 12, parts);
+        Some(Shape { tree, leaves: place.start + leaves, sides: place })
+    }
+
+    /// All that stands in a stretch, as one. Else a ray has to be turned into the space of every single thing whose box it comes
+    /// through, and there are a thousand.
+    fn gather(&mut self, gpu: &Gpu, props: &[Prop]) -> Option<Shape> {
+        let models: Vec<_> = props.iter().filter_map(|p| Some((p, self.models[p.kind as usize].as_ref()?))).collect();
+        let faces: usize = models.iter().map(|(_, m)| m.sides.len()).sum();
+        if faces == 0 || faces > QUADS {
             return None;
         }
-        let Place { first, hard, leaves } = things.place(model, 1);
-        let [hard, leaves] = [hard, leaves].map(|indices| indices.start / 6..indices.end / 6);
-        let mut sides = sides(&corners[first as usize..][..leaves.end as usize * 4]);
-        if kind == Kind::Lorry {
-            // most boxes are cream, whatever the color of the cab
-            for box_side in sides.iter_mut().filter(|s| s.mat == M::Paint as u8 && s.seed == 11) {
-                box_side.color = root([0.62, 0.60, 0.54]);
-            }
-        }
-        let place = self.take(gpu, &sides)?;
-        let parts = [(hard.clone(), true), (leaves, false)];
-        let parts = parts.into_iter().filter(|(faces, _)| !faces.is_empty());
-        let parts = parts.map(|(faces, solid)| Quads::new(first, faces, solid)).collect();
-        let tree = self.plant(gpu, "thing", things.vertices().clone(), parts);
-        Some(Shape { tree, first: place.start, leaves: place.start + hard.end })
+        let (mut corners, mut sides) = (Vec::with_capacity(faces * 4), Vec::with_capacity(faces));
+        let mut add = |(p, m): &(&Prop, &Model), faces: Range<usize>| {
+            let (turn, at) = turned_and_sized(&thing(p, Vec3::from(p.at).as_dvec3()));
+            corners.extend(m.corners[faces.start * 4..faces.end * 4].iter().map(|c| turn * *c + at));
+            sides.extend(m.sides[faces].iter().map(|side| side.of(p, turn)));
+        };
+        models.iter().for_each(|it| add(it, 0..it.1.leaves));
+        models.iter().for_each(|it| add(it, it.1.leaves..it.1.sides.len()));
+        let leaves = models.iter().map(|(_, m)| m.leaves).sum();
+        self.shape(gpu, "things", &corners, &sides, leaves)
     }
 
     /// Makes a tree, which is built with the next frame.
-    fn plant(&mut self, gpu: &Gpu, label: &str, vertices: Buffer, parts: Vec<Quads>) -> Blas {
+    fn plant(&mut self, gpu: &Gpu, label: &str, vertices: Buffer, stride: u64, parts: Vec<Quads>) -> Blas {
         let descriptor = CreateBlasDescriptor {
             label: Some(label),
             flags: AccelerationStructureFlags::PREFER_FAST_TRACE,
@@ -304,7 +365,7 @@ impl Rays {
         let sizes =
             BlasGeometrySizeDescriptors::Triangles { descriptors: parts.iter().map(|p| p.size.clone()).collect() };
         let tree = gpu.device.create_blas(&descriptor, sizes);
-        self.waiting.push(Waiting { tree: tree.clone(), vertices, parts });
+        self.waiting.push(Waiting { tree: tree.clone(), vertices, stride, parts });
         tree
     }
 
@@ -318,26 +379,30 @@ impl Rays {
         Some(place)
     }
 
-    /// A stretch has arrived. `corners`: those of its solid faces, which `vertices` begins with.
-    pub fn learn(&mut self, gpu: &Gpu, corners: &[Vertex], vertices: &Buffer) -> Option<Stretch> {
+    /// A stretch has arrived. `corners`: those of its solid faces, which `vertices` begins with. `props`: what stands in it.
+    pub fn learn(&mut self, gpu: &Gpu, corners: &[Vertex], vertices: &Buffer, props: &[Prop]) -> Option<Stretch> {
         let sides = sides(corners);
         if sides.is_empty() {
             return None;
         }
         let place = self.take(gpu, &sides)?;
-        let tree = self.plant(gpu, "stretch", vertices.clone(), vec![Quads::new(0, 0..sides.len() as u32, true)]);
-        Some(Stretch { tree, sides: place })
+        let parts = vec![Quads::new(0..sides.len() as u32, true)];
+        let tree = self.plant(gpu, "stretch", vertices.clone(), size_of::<Vertex>() as u64, parts);
+        let gathered = self.traced.things && self.traced.gathered;
+        let things = if gathered { self.gather(gpu, props) } else { None };
+        Some(Stretch { tree, sides: place, things })
     }
 
     /// A stretch is gone.
     pub fn forget(&mut self, stretch: &Stretch) {
-        self.taken.retain(|r| *r != stretch.sides);
-        self.waiting.retain(|w| w.tree != stretch.tree);
+        let things = stretch.things.as_ref();
+        self.taken.retain(|r| *r != stretch.sides && things.is_none_or(|t| *r != t.sides));
+        self.waiting.retain(|w| w.tree != stretch.tree && things.is_none_or(|t| w.tree != t.tree));
     }
 
     /// The meshes of people have arrived. `poses`: see folk_pose.wgsl.
     pub fn add_folk(&mut self, gpu: &Gpu, base: &BindGroupLayout, stock: &Stock, poses: &TextureView) {
-        self.folk = Some(Folk::new(gpu, base, stock, poses));
+        self.folk = Some(Folk::new(gpu, base, stock, poses, self.traced.careful));
     }
 
     /// Begins the scene of another frame.
@@ -349,27 +414,38 @@ impl Rays {
         }
     }
 
-    /// Puts a stretch into the scene. `offset`: from the camera to where it begins.
-    pub fn put_stretch(&mut self, stretch: &Stretch, offset: [f32; 3], is_far: bool) {
+    /// Puts a stretch into the scene. `offset`: from the camera to where it begins. `things`: whether what stands in it is met, too.
+    /// Tells whether that is done.
+    pub fn put_stretch(&mut self, stretch: &Stretch, offset: [f32; 3], is_far: bool, things: bool) -> bool {
         let [x, y, z] = offset;
         let to_scene = [1., 0., 0., x, 0., 1., 0., y, 0., 0., 1., z];
         let sort = if is_far { sort::FAR } else { sort::CITY };
         self.put(&stretch.tree, to_scene, sort, Member::plain(stretch.sides.start, 0));
+        if let Some(all) = stretch.things.as_ref().filter(|_| things) {
+            self.put(&all.tree, to_scene, sort::THING, Member::plain(all.sides.start, all.leaves));
+        }
+        stretch.things.is_some()
     }
 
     /// Puts a thing into the scene.
     pub fn put_thing(&mut self, kind: usize, it: &Instance) {
-        let Some(Shape { tree, first, leaves }) = &self.shapes[kind] else { return };
+        if !self.traced.things {
+            return;
+        }
+        let Some(Shape { tree, sides, leaves }) = &self.shapes[kind] else { return };
         let [r, g, b] = root(paint_of(Kind::ALL[kind], it[5]));
         let light = [it[8], it[9]].map(half);
-        let member = Member { first: *first, leaves: *leaves, paint: [r, g, b, it[19] as u8], light };
+        let member = Member { first: sides.start, leaves: *leaves, paint: [r, g, b, it[19] as u8], light };
         let tree = tree.clone();
-        self.put(&tree, turned_and_sized(it), sort::THING, member);
+        let (turn, at) = turned_and_sized(it);
+        let ([x, y, z], [ax, ay, az]) = (turn.transpose().to_cols_array_2d(), at.to_array());
+        let to_scene = [x[0], x[1], x[2], ax, y[0], y[1], y[2], ay, z[0], z[1], z[2], az];
+        self.put(&tree, to_scene, sort::THING, member);
     }
 
     /// Has somebody posed, or something they carry. `somebody`: their number in the list of instances. `away`: how far they are.
     pub fn put_somebody(&mut self, stock: &Stock, model: usize, somebody: u32, away: f64) {
-        let Some(folk) = &mut self.folk else { return };
+        let Some(folk) = self.folk.as_mut().filter(|_| self.traced.people) else { return };
         let level = if model < people::FIGURES && away < FOLK_NEAR { 2 } else { 3 };
         let Place { first, hard, .. } = stock.place(model, level);
         let triangles = hard.len() as u32 / 3;
@@ -391,7 +467,8 @@ impl Rays {
     fn put(&mut self, tree: &Blas, to_scene: [f32; 12], sort: u8, member: Member) {
         let i = self.list.len();
         if i < MOST_MEMBERS {
-            let flags = AccelerationStructureInstanceFlags::empty();
+            let solid = AccelerationStructureInstanceFlags::FORCE_OPAQUE;
+            let flags = if self.traced.leaves { AccelerationStructureInstanceFlags::empty() } else { solid };
             self.scene[i] = Some(TlasInstance::new(tree, to_scene, 0, sort, 0, flags));
             self.list.push(member);
         }
@@ -440,8 +517,8 @@ impl Waiting {
         let geometry = |part: &'a Quads| BlasTriangleGeometry {
             size: &part.size,
             vertex_buffer: &self.vertices,
-            first_vertex: part.first_vertex,
-            vertex_stride: size_of::<Vertex>() as u64,
+            first_vertex: 0,
+            vertex_stride: self.stride,
             index_buffer: Some(quads),
             first_index: Some(part.first_index),
             transform_buffer: None,
@@ -453,7 +530,7 @@ impl Waiting {
 }
 
 impl Folk {
-    fn new(gpu: &Gpu, base: &BindGroupLayout, stock: &Stock, poses: &TextureView) -> Self {
+    fn new(gpu: &Gpu, base: &BindGroupLayout, stock: &Stock, poses: &TextureView, careful: bool) -> Self {
         let mut kinds = vec![(13, Holds::Texture)];
         kinds.extend((40..44).map(|i| (i, Holds::List)));
         kinds.extend([44, 45].map(|i| (i, Holds::Fill)));
@@ -465,7 +542,11 @@ impl Folk {
         let module = gpu.module("folk for rays", &[&skeleton(), source].concat());
         let descriptor = CreateBlasDescriptor {
             label: Some("folk"),
-            flags: AccelerationStructureFlags::PREFER_FAST_BUILD,
+            flags: if careful {
+                AccelerationStructureFlags::PREFER_FAST_TRACE
+            } else {
+                AccelerationStructureFlags::PREFER_FAST_BUILD
+            },
             update_mode: AccelerationStructureUpdateMode::Build,
         };
         let size = BlasGeometrySizeDescriptors::Triangles { descriptors: vec![Self::size(MOST_POSED)] };
@@ -509,12 +590,49 @@ impl Folk {
     }
 }
 
-/// Takes a thing from where it was modeled to its place, as `sized_and_turned` in instance.wgsl does. Row by row.
-fn turned_and_sized(it: &Instance) -> [f32; 12] {
+/// Takes a thing from where it was modeled to its place, as `sized_and_turned` in instance.wgsl does.
+fn turned_and_sized(it: &Instance) -> (Mat3, Vec3) {
     let (at, yaw, size, tall, pitch) = (Vec3::new(it[0], it[1], it[2]), it[3], it[4], it[6], it[11]);
     let turn = Mat3::from_rotation_y(yaw) * Mat3::from_rotation_x(-pitch);
-    let [x, y, z] = [turn.x_axis * size, turn.y_axis * size * tall, turn.z_axis * size];
-    [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z]
+    (turn * Mat3::from_diagonal(Vec3::new(size, size * tall, size)), at)
+}
+
+/// What rays know about a kind of thing. None for small plants, which they pass by.
+fn model(kind: Kind, place: &Place, corners: &[Vertex]) -> Option<Model> {
+    if matches!(kind, Kind::Fern | Kind::Grass | Kind::Flowers | Kind::Trail) {
+        return None;
+    }
+    let Place { first, hard, leaves } = place;
+    debug_assert!(hard.start == 0 && hard.end == leaves.start, "leaves come last");
+    let corners = &corners[*first as usize..][..leaves.end as usize / 6 * 4];
+    let mut sides = sides(corners);
+    if kind == Kind::Lorry {
+        // most boxes are cream, whatever the color of the cab
+        for box_side in sides.iter_mut().filter(|s| s.mat == M::Paint as u8 && s.seed == 11) {
+            box_side.color = root([0.62, 0.60, 0.54]);
+        }
+    }
+    let corners = corners.iter().map(|v| v.pos.into()).collect();
+    Some(Model { corners, sides, leaves: leaves.start as usize / 6 })
+}
+
+impl Side {
+    /// The same side of a certain thing that stands somewhere, so that nothing else has to be known about that.
+    fn of(&self, p: &Prop, turn: Mat3) -> Self {
+        let mut side = *self;
+        let normal = turn * Vec3::from_array(self.normal.map(f32::from));
+        side.normal = (normal.normalize_or_zero() * 127.).to_array().map(|x| x as i8);
+        if side.color == [255; 3] {
+            side.color = root(paint_of(Kind::ALL[p.kind as usize], p.seed));
+        }
+        let [sky, lamps] = p.light;
+        if sky >= 0. {
+            const LAMPS: f32 = 1.55; // SIDE_LAMPS in side.wgsl
+            side.pane |= 64;
+            side.light = [sky, lamps / LAMPS].map(|x| (x.sqrt() * 255.).round() as u8);
+        }
+        side
+    }
 }
 
 /// Finds room for so many in a list of this size, parts of which are taken: between which of these, and where it begins.
@@ -725,10 +843,22 @@ mod tests {
         };
         let model = Vec3::new(0.3, 1.2, -0.8);
         let right = turn(model * Vec3::new(1., tall, 1.) * size) + Vec3::new(3., 4., 5.);
-        let m = turned_and_sized(&it);
-        let row = |i: usize| m[i] * model.x + m[i + 1] * model.y + m[i + 2] * model.z + m[i + 3];
-        let found = Vec3::new(row(0), row(4), row(8));
+        let (m, at) = turned_and_sized(&it);
+        let found = m * model + at;
         assert!((found - right).length() < 1e-5, "{found} should be {right}");
+    }
+
+    #[test]
+    fn sides_take_along_what_their_thing_is_like() {
+        let side = Side { normal: [0, 0, 127], color: [255; 3], pane: 128, ..Side::default() };
+        let quarter = Mat3::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let taxi = Prop { kind: Kind::Taxi as u32 as f32, light: [0.25, 1.55], ..Prop::default() };
+        let of_taxi = side.of(&taxi, quarter * 2.);
+        assert_eq!(of_taxi.normal, [127, 0, 0], "turned, and as long as before");
+        assert_eq!(of_taxi.color, root([0.020, 0.021, 0.024]));
+        assert_eq!((of_taxi.pane, of_taxi.light), (128 | 64, [128, 255]), "indoors");
+        let outside = Side { color: [9; 3], ..side }.of(&Prop { light: [-1., 0.], ..taxi }, quarter);
+        assert_eq!((outside.color, outside.pane), ([9; 3], 128), "a color of its own stays, and so does the open air");
     }
 
     #[test]

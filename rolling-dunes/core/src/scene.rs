@@ -1,5 +1,6 @@
 //! The scene: loads the land of a place, and draws a frame.
 
+use crate::camera::Camera;
 use crate::charts::{shrink, Atlas, Chart, Filling, Pictures};
 use crate::crests::Crests;
 use crate::flights::{self, Flights, Next, Plan};
@@ -23,6 +24,7 @@ use crate::track::{Kind as Sort, Track};
 use crate::upscale::{Small, Upscale};
 use crate::work::{now, Work};
 use crate::{air, moon, pack, tile};
+use controls::Moves;
 use std::sync::Arc;
 use wgpu::*;
 
@@ -50,6 +52,9 @@ pub struct Now {
     /// 1, or less while one place fades and the next one comes, down to 0: black.
     pub light: f32,
 }
+
+/// `Now::dt` while everything stands still. As good as nothing, but not the 0 that says the last picture is long ago.
+pub const PAUSE: f32 = 1e-6;
 
 /// How much work goes into a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,9 +142,16 @@ struct Flying {
     enough: bool,
     /// What comes after that. Nothing: it is the only one.
     flights: Option<Flights>,
+    /// How fast it goes, against how it is usually, and how fast it should.
+    haste: f32,
+    wanted_haste: f32,
 }
 
 impl Flying {
+    fn new(plan: Plan, flights: Option<Flights>) -> Box<Self> {
+        Self { plan, time: 0., enough: false, flights, haste: 1., wanted_haste: 1. }.into()
+    }
+
     /// Whether it is time to let it go dark.
     fn over(&self) -> bool {
         let known = self.flights.as_ref().is_none_or(Flights::planned);
@@ -516,7 +528,7 @@ impl Scene {
         }
         let (flights, plan) = Flights::new(gpu, seed, land);
         let p = plan.place(flights.site(), p.hour);
-        (p, Some(Flying { plan, time: 0., enough: false, flights: Some(flights) }.into()))
+        (p, Some(Flying::new(plan, Some(flights))))
     }
 
     /// Where somebody is who flies, and how high. `now.stand` only tells how they turn their head. What comes next is worked
@@ -528,7 +540,8 @@ impl Scene {
         let size = self.screen.size.map(|n| n as f32);
         let (turn, pitch) =
             now.stand.map_or((-now.aside * p.page[1], fit(p.pitch, size)), |(s, _)| (s.to - p.to, s.pitch));
-        flying.time += now.dt;
+        flying.haste += (flying.wanted_haste - flying.haste) * (1. - (-now.dt * 1.6).exp());
+        flying.time += now.dt * flying.haste;
         let q = flying.plan.track.at(flying.time);
         p.view = q.view;
         let stand = Stand {
@@ -575,6 +588,17 @@ impl Scene {
     /// Whoever flies goes on to the next flight as soon as it is known which way that goes. Returns whether anybody flies.
     pub fn skip(&mut self) -> bool {
         self.here.flight.as_mut().map(|f| f.enough = true).is_some()
+    }
+
+    /// Does what a hand has done since the last picture, `dt` seconds ago: `camera` moves, or whoever flies does so faster or
+    /// slower, and two taps lead on to the next flight. `glide`: see `Camera::obey`.
+    pub fn obey(&mut self, m: &Moves, camera: &mut Camera, dt: f32, glide: bool) {
+        if let Some(flying) = &mut self.here.flight {
+            let ahead = if m.walk[1].is_finite() { m.walk[1].clamp(-1., 1.) } else { 0. };
+            flying.wanted_haste = 1. + ahead * if ahead < 0. { 0.65 } else { 1. + m.run.min(1) as f32 };
+        }
+        let on = m.tap[2] >= 2. && self.skip();
+        camera.obey(&self.here.land, &Moves { tap: if on { [0.; 3] } else { m.tap }, ..*m }, dt, glide);
     }
 
     /// Whether the next land to fly over is ready. For tests.
@@ -715,9 +739,9 @@ impl Scene {
         }
     }
 
-    /// How many pixels wide the land is drawn.
-    fn drawn_wide(&self) -> f32 {
-        self.screen.small.as_ref().map_or(self.screen.size[0], |s| s.size[0]) as f32
+    /// The size that the land is drawn at, in pixels.
+    pub fn drawn(&self) -> [u32; 2] {
+        self.screen.small.as_ref().map_or(self.screen.size, |s| s.size)
     }
 
     /// How many triangles of rock were drawn last, and in how many steps.
@@ -956,7 +980,7 @@ impl Scene {
         let p = plan.place(&site, hour);
         let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
         self.here = Self::go(&self.gpu, shared, (0, flights::PLACE), p, land);
-        self.here.flight = Some(Flying { plan, time: 0., enough: false, flights: None }.into());
+        self.here.flight = Some(Flying::new(plan, None));
         self.outcrops.enter(&self.gpu, p.at, &mut self.here.land);
         self.focus = None;
         self.forget();
@@ -1142,7 +1166,7 @@ impl Scene {
         self.chosen.truncate(SQUARES);
         self.gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&self.chosen));
 
-        let (planes, pixel) = (lens.planes(), 2. * tx / self.drawn_wide());
+        let (planes, pixel) = (lens.planes(), 2. * tx / self.drawn()[0] as f32);
         self.outcrops.choose(&self.gpu, &mut self.here.land, eye, &planes, pixel, lamp);
 
         let here = &self.here;

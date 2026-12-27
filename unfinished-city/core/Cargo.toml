@@ -6,6 +6,7 @@ description = "The unfinished city: builds it, moves through it and draws it in 
 
 [dependencies]
 bytemuck = { version = "1.25", features = ["derive"] }
+controls = { path = "../../controls" }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 
@@ -14,3 +15,6 @@ wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 png = "0.18"
 pollster = "0.4"
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+wgpu = { version = "31", default-features = false, features = ["metal"] }

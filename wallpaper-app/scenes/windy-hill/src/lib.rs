@@ -11,7 +11,7 @@ struct Hill(Wallpaper);
 
 fn input(i: &Input) -> wallpaper::Input<'_> {
     let [x, y, finger] = i.touch;
-    wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, touch: (finger > 0.0).then_some([x, y]) }
+    wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, touch: (finger > 0.0).then_some([x, y]), moves: (i.moves.on > 0).then_some(&i.moves) }
 }
 
 impl Core for Hill {

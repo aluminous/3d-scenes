@@ -6,9 +6,11 @@ use brutalist_city::env::Weather;
 use brutalist_city::path::{self, Place};
 use brutalist_city::pose::Pose;
 use brutalist_city::render::{Gpu, Quality, Renderer};
-use brutalist_city::scene::{STOPS, Scene};
+use brutalist_city::resolution::Resolution;
+use brutalist_city::scene::{FASTEST_FLIGHT, FASTEST_WALK, STOPS, Scene};
 use brutalist_city::stretch::Key;
 use brutalist_city::{body, builder::Chunk, parcel};
+use controls::{Beat, Hands, page_hands};
 use std::fmt::Display;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,7 +55,25 @@ pub struct City {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
     lost: Arc<AtomicBool>,
+    hands: Hands,
+    /// Which pictures of the screen get a frame, and with how many pixels.
+    beat: Beat,
+    resolution: Resolution,
+    /// How many pixels are drawn at most, and how much detail there is, unless somebody chooses.
+    pixels: f64,
+    detail: u32,
 }
+
+/// How much work goes into a picture.
+fn quality(detail: u32) -> Quality {
+    match detail {
+        0 => Quality::LOW,
+        1 => Quality::MEDIUM,
+        _ => Quality::HIGH,
+    }
+}
+
+page_hands!(City, hands);
 
 #[wasm_bindgen]
 impl City {
@@ -96,7 +116,8 @@ impl City {
         let kinds = [ErrorFilter::Validation, ErrorFilter::Internal, ErrorFilter::OutOfMemory];
         let watches = kinds.map(|kind| device.push_error_scope(kind));
         let gpu = Gpu { device, queue, timer: None, readable: false };
-        let quality = if phone { Quality::LOW } else { Quality::HIGH };
+        let (detail, pixels) = if phone { (0, 0.8e6) } else { (2, 1.6e6) };
+        let quality = quality(detail);
         let mut scene = Scene::new(Renderer::new(gpu, config.format, quality, size));
         let answers: Vec<_> = watches.into_iter().rev().map(|w| w.pop()).collect(); // the last one first
         for answer in answers {
@@ -109,21 +130,74 @@ impl City {
             scene.hour_runs = false;
             (scene.speed, scene.wanted_speed, scene.pace) = (0., 0., 0.);
         }
-        Ok(City { scene, surface, config, lost })
+        let resolution = Resolution::new(pixels, quality.pixels);
+        let (hands, beat) = (Hands::new(true), Beat::new(60.));
+        Ok(City { scene, surface, config, lost, hands, beat, resolution, pixels, detail })
     }
 
-    /// To be called when the canvas has another size, or when fewer or more pixels should be drawn: `share` of them for each of
-    /// the canvas, along an edge.
-    pub fn resize(&mut self, width: u32, height: u32, share: f64) {
+    /// To be called when the canvas has another size.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.set_canvas(width, height);
+        self.resolution.set_window([width, height]);
+        self.resolution.fit(&mut self.scene.renderer);
+    }
+
+    fn set_canvas(&mut self, width: u32, height: u32) {
         if (self.config.width, self.config.height) != (width, height) {
             (self.config.width, self.config.height) = (width, height);
             self.surface.configure(&self.scene.renderer.gpu.device, &self.config);
         }
-        self.scene.renderer.resize([width, height], share);
     }
 
-    /// Moves everything on by so many seconds and draws it.
+    /// The screen shows a picture at `now`, in milliseconds. If a frame is due, returns the milliseconds since the last one.
+    /// Draws fewer pixels when they come too slowly, and more when there is time again.
+    pub fn due(&mut self, now: f64) -> Option<f64> {
+        let ms = self.beat.due(now)?;
+        self.resolution.aim(self.beat.goal());
+        // a longer gap was no slow frame
+        if ms < 250. && self.resolution.feel(ms) {
+            self.resolution.fit(&mut self.scene.renderer);
+        }
+        Some(f64::from(ms))
+    }
+
+    /// Nothing was drawn for a while, or much else was done: that says nothing about how fast it is.
+    pub fn rest(&mut self) {
+        self.beat.rest();
+        self.resolution.rest();
+    }
+
+    /// The first picture took so many milliseconds.
+    pub fn begin(&mut self, ms: f32) {
+        self.resolution.aim(self.beat.goal());
+        self.resolution.begin(ms);
+        self.resolution.fit(&mut self.scene.renderer);
+    }
+
+    /// The frames that are wanted in a second, 0 for as many as the screen shows.
+    pub fn set_rate(&mut self, fps: f32) {
+        self.beat.rate = fps.max(0.);
+    }
+
+    /// The share of the canvas to draw at, along an edge, or 0 for as much as there is time for.
+    pub fn set_resolution(&mut self, share: f32) {
+        if self.resolution.choose(share) {
+            self.resolution.fit(&mut self.scene.renderer);
+        }
+    }
+
+    /// 0 for little detail, 1 for more, 2 for all, 3 for what suits the device. With another one, the street fills anew.
+    pub fn set_detail(&mut self, detail: u32) {
+        let quality = quality(if detail > 2 { self.detail } else { detail });
+        self.scene.set_quality(quality);
+        self.resolution.limit(self.pixels, quality.pixels);
+        self.resolution.fit(&mut self.scene.renderer);
+    }
+
+    /// Does what the visitor has done since the last frame, moves everything on by so many seconds and draws it.
     pub fn frame(&mut self, seconds: f64) {
+        let moves = self.hands.next(seconds as f32);
+        self.scene.obey(&moves, seconds);
         use CurrentSurfaceTexture::{Suboptimal, Success};
         if let Success(t) | Suboptimal(t) = self.surface.get_current_texture() {
             self.scene.frame(&t.texture.create_view(&Default::default()), seconds);
@@ -254,21 +328,10 @@ impl City {
     #[wasm_bindgen(setter)]
     pub fn set_pace(&mut self, pace: f64) {
         if self.scene.on_foot() {
-            self.scene.pace = pace.clamp(0., 3.);
+            self.scene.pace = pace.clamp(0., FASTEST_WALK);
         } else {
-            self.scene.wanted_speed = pace.clamp(0., 60.);
+            self.scene.wanted_speed = pace.clamp(0., FASTEST_FLIGHT);
         }
-    }
-
-    /// Turns the view.
-    pub fn glance(&mut self, yaw: f64, pitch: f64) {
-        self.scene.glance.by(yaw, pitch);
-    }
-
-    /// Whether the view is being held.
-    #[wasm_bindgen(setter)]
-    pub fn set_held(&mut self, held: bool) {
-        self.scene.glance.held = held;
     }
 
     /// Meters along the avenue.
@@ -313,7 +376,7 @@ impl City {
     /// For tests: takes the scene to a line of tools/shots.txt.
     pub fn pose(&mut self, line: &str) {
         let pose = Pose::parse(line).expect("a line of tools/shots.txt");
-        self.resize(pose.size[0], pose.size[1], 1.);
+        self.set_canvas(pose.size[0], pose.size[1]);
         pose.take(&mut self.scene);
     }
 }

@@ -229,8 +229,10 @@ for (const [key, name, good] of [
   ['w', 'ahead', (d, a) => -d[0] * Math.sin(a[3]) - d[2] * Math.cos(a[3]) > 5],
   ['ArrowDown', 'back', (d, a) => d[0] * Math.sin(a[3]) + d[2] * Math.cos(a[3]) > 5],
   ['d', 'to the right', (d, a) => d[0] * Math.cos(a[3]) - d[2] * Math.sin(a[3]) > 5],
-  ['ArrowLeft', 'to the left', (d, a) => -d[0] * Math.cos(a[3]) + d[2] * Math.sin(a[3]) > 5],
-  ['q', 'turns', d => d[3] > 0.1], ['e', 'turns the other way', d => d[3] < -0.1],
+  ['a', 'to the left', (d, a) => -d[0] * Math.cos(a[3]) + d[2] * Math.sin(a[3]) > 5],
+  ['ArrowRight', 'turns', d => d[3] > 0.1], ['ArrowLeft', 'turns the other way', d => d[3] < -0.1],
+  ['e', 'up', (d, a) => (a[5] + d[5]) * Math.sin(a[4] + d[4]) > a[5] * Math.sin(a[4]) + 5],
+  ['q', 'down', (d, a) => (a[5] + d[5]) * Math.sin(a[4] + d[4]) < a[5] * Math.sin(a[4]) - 5],
   ['+', 'nearer', d => d[5] < -10], ['-', 'further away', d => d[5] > 10],
 ]) {
   const [a, , d] = await hold(key);

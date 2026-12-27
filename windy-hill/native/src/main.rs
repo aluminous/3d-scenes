@@ -107,7 +107,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         scene.go(shot.number("go", 0.) as usize);
     }
     let [ahead, right] = shot.pair("walk", '/', [0.; 2]);
-    scene.visit.steps = Steps { ahead, right, run: false };
+    scene.visit.steps = Steps { ahead, right, ..Steps::default() };
     if shot.0.contains_key("blow") {
         scene.blow(shot.pair("blow", '/', [0.; 2]), 1.);
     }

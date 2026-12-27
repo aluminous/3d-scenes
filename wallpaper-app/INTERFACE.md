@@ -14,7 +14,7 @@ fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u3
 fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 ```
 
-`quality` is 0 low, 1 medium, 2 high. A core that cannot change it after `new` is simply made again; say so. If one of the scene's own settings changes the size to draw at, the core says so before a frame (`resizes` in the adapter), and `resize` is called again. `Input` is everything that can change between frames. Take what suits the scene and ignore the rest:
+`quality` is 0 low, 1 medium, 2 high. A core that cannot change it after `new` is simply made again; say so. `Input` is everything that can change between frames. Take what suits the scene and ignore the rest:
 
 | Field | Meaning | When there is none |
 |---|---|---|
@@ -25,23 +25,14 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 | `tilt: [f32; 2]` | how far the phone is turned from how it is usually held, smoothed, -1 to 1: right edge down, top edge back | 0, 0 |
 | `down: [f32; 3]` | where gravity pulls, shaking included, in g, on screen axes: right, up, out of the screen | 0, -1, 0 |
 | `touch: Option<[f32; 2]>` | first finger, 0 to 1 from the top left | None |
-| `hand` | how somebody moves the view with their fingers, on the scene's own page in the app only. See below | nothing moves |
+| `rate: f32` | frames a second that the app asks for, so that a scene that adapts its resolution knows what to aim for | 30 |
+| `resolution: f32` | the share of the window's resolution to draw at, along an edge, for scenes that list `resolution`. 0: as much as the chip can do in time | 0 |
+| `moves: controls::Moves` | what was done by hand since the last frame, see below | `on` is 0 |
 | `gsr2: bool` | GSR 2 is switched on, see below. Stays as it is for as long as the scene lives | false |
 
 `tilt` is for shifting a view, `down` for water. `page`, `tilt` and `down` are extras: the scene must look right without them, and some launchers never send `page`.
 
-`hand` is for a view that people can move themselves: one finger looks round, two take hold of the scene, pull it along, and come closer when they spread. On a home screen fingers belong to the launcher, so there it never says anything. Its fields:
-
-| Field | Meaning |
-|---|---|
-| `fingers` | how many are down: 0, 1, or 2 for two and more |
-| `look` | how far one finger went since the last frame, right and down, in parts of the longer side of the picture |
-| `pull` | the same for two, at the middle between them |
-| `spread` | how many times farther apart those two are than in the last frame; 1 if nothing changed |
-| `at` | where the middle between them was when they came down, 0 to 1 from the top left. Another point means another hold |
-| `back` | 1 in the one frame after a double tap: show the first view again |
-
-Never let a view that somebody moved show the bare edge of the scene, or the inside of something.
+**By hand.** On the scene's own page, and in the window on a Mac, somebody may want to look around, and `moves` says what they do, in the same terms for every scene: [`controls`](../controls/README.md) at the top of the repository. `moves.on` is 0 on a home screen, where fingers are for the icons: there the scene plays as ever. Where it is 1, it may still play by itself until a hand does something, but must not pull the view out of that hand, and goes where a setting says once that setting changes.
 
 **There is no pause, resume or frame rate call.** Hidden means `frame` is not called. The app paces the frames (30 or 60 a second, fewer on battery saver), so motion must come from `dt` alone, not from counting frames.
 
@@ -66,7 +57,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 {
   "id": "windy_hill", "name": "Windy hill", "about": "One line for the picker.",
   "color": "#7fb2d9",
-  "uses": ["hour", "tilt", "down", "page", "touch", "hand", "rays", "gsr2"],
+  "uses": ["hour", "tilt", "down", "page", "touch", "look", "zoom", "walk", "fly", "resolution", "rays", "gsr2"],
   "settings": [
     { "name": "Wind", "from": 0, "to": 1, "default": 0.4 },
     { "name": "Season", "choices": ["Spring", "Summer", "Autumn"], "default": 1 }
@@ -74,6 +65,18 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 }
 ```
 
-`uses` lists the inputs the scene reads, `rays` if it can trace them, and `gsr2` if it can use that; the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
+`uses` lists the inputs the scene reads, `rays` if it can trace them, and `gsr2` if it can use that. Four words say what can be done by hand: `look`, `zoom`, `walk` (the app shows a thumb stick) and `fly` (buttons for up and down); the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
+
+`benchmark` can be left out. It is for a scene that traces rays and wants to know what each part of that costs: a further comparison on the app's benchmark page.
+
+```json
+"benchmark": {
+  "name": "Parts of ray tracing",
+  "parts": ["mirrors", "people"],
+  "cases": [{ "name": "No rays", "hour": 15 }, { "name": "Mirrors", "hour": 15, "with": ["mirrors"] }]
+}
+```
+
+A case without `with` traces no rays, any other does only what `with` names. The scene is told what to leave out: a bit in `extras` for each part, in their order, from `PARTS` in `adapter/abi.rs` on. Its adapter has to list these bits in `EXTRAS`.
 
 A working example: [`scenes/test`](scenes/test) (core, adapter and files).

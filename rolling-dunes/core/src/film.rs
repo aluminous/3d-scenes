@@ -127,7 +127,7 @@ impl Way {
 
 /// How the camera moves by itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Moves {
+pub enum Ride {
     #[default]
     Not,
     /// Through the place where we are, for ever.
@@ -143,7 +143,7 @@ const FADE: f32 = 1.1;
 /// The film that runs.
 #[derive(Default)]
 pub struct Film {
-    pub moves: Moves,
+    pub ride: Ride,
     time: f32,
     /// What comes now has not been seen yet.
     dark: bool,
@@ -151,19 +151,19 @@ pub struct Film {
 
 impl Film {
     /// Begins at the viewpoint.
-    pub fn start(&mut self, moves: Moves) {
-        *self = Self { moves, ..Default::default() };
+    pub fn start(&mut self, ride: Ride) {
+        *self = Self { ride, ..Default::default() };
     }
 
     /// Lets time pass at this place. Whether it is time to go to the next one: then `enter` has to follow.
     pub fn step(&mut self, place: usize, dt: f32) -> bool {
         self.time += dt;
-        self.moves == Moves::Tour && self.time > Way::of(place).leg * STAY
+        self.ride == Ride::Tour && self.time > Way::of(place).leg * STAY
     }
 
     /// We are at another place, whose way begins now.
     pub fn enter(&mut self) {
-        (self.time, self.dark) = (0., self.moves == Moves::Tour);
+        (self.time, self.dark) = (0., self.ride == Ride::Tour);
     }
 
     /// Where the camera is now.
@@ -173,7 +173,7 @@ impl Film {
 
     /// How much light to show.
     pub fn light(&self, place: usize) -> f32 {
-        if self.moves != Moves::Tour {
+        if self.ride != Ride::Tour {
             return 1.;
         }
         let comes = if self.dark { self.time / FADE } else { 1. };

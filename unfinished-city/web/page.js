@@ -64,12 +64,12 @@ function squeeze() {
 function slip() {
   const list = touch
     ? [['Drag', 'Look around'], ['Pinch', 'Look closer'], ['Fly', 'Go where you look'], ['Light', 'Move the sun'], ['Back, next', 'Other sheets']]
-    : [['Drag', 'Look around'], ['Scroll', 'Look closer'], ['W A S D', 'Fly'], ['Q, E', 'Down, up'], ['Shift', 'Faster'], ['Space', 'Hold still'],
-      ['< >', 'Other sheets'], ['L', 'Move the light'], ['N', 'Night'], ['F', 'Flip-book'], ['H', 'Hide the lettering']];
+    : [['Drag, < >', 'Look around'], ['Scroll', 'Look closer'], ['W A S D', 'Fly'], ['Q, E', 'Down, up'], ['Shift', 'Faster'], ['Space', 'Hold still'],
+      ['1 - 9', 'Other sheets'], ['L', 'Move the light'], ['N', 'Night'], ['B', 'Flip-book'], ['F', 'Full screen'], ['H', 'Hide the lettering']];
   let widest = 0;
   $('slip-list').replaceChildren(...list.map(([key, what]) => {
     const row = document.createElement('li'), read = document.createElement('span'), a = document.createElement('b'), b = document.createElement('span');
-    read.className = 'sr'; read.textContent = `${key === '< >' ? 'Left and right arrows' : key}: ${what}`;
+    read.className = 'sr'; read.textContent = `${key.replace('< >', 'left and right arrows').replace(' - ', ' to ')}: ${what}`;
     letter(a, key, 9.4, { weight: 0.12 }); letter(b, what, 9.4, { weight: 0.12 });
     widest = Math.max(widest, +a.firstChild.getAttribute('width'));
     row.append(read, a, b);
@@ -164,6 +164,7 @@ const press = (id, on) => { const b = $(id), text = String(on); if (b.getAttribu
 const keys = (on) => { $('slip').hidden = !on; $('b-keys').setAttribute('aria-expanded', on); };
 function flip(on) { board.boils = on; pace.times.length = 0; }
 function night() { board.night = !board.night; root.classList.toggle('night', board.night); }
+function whole() { (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.())?.catch(() => {}); }
 function bare() { const on = sheet.classList.toggle('bare'); board.set_border(!on); keys(false); }
 function loosen() { if (board.loosen()) say('Free flight'); }
 function fly() { if (!board.flies) { loosen(); board.holds = false; } board.flies = !board.flies; }
@@ -172,8 +173,10 @@ const TOOLS = {
   hold: () => { board.holds = !board.holds; }, fly, light: () => board.move_sun(), night,
   flip: () => { flip(!board.boils); pace.chosen = true; }, keys: () => keys($('slip').hidden),
 };
-const KEYS = { Space: 'hold', ArrowRight: 'next', ArrowLeft: 'back', KeyL: 'light', KeyN: 'night', KeyF: 'flip', KeyK: 'keys' };
-const STEER = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'], held = new Set();
+const KEYS = { Space: 'hold', KeyL: 'light', KeyN: 'night', KeyB: 'flip', KeyK: 'keys' };
+const FLY = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown'], held = new Set();
+const STEER = [...FLY, 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
+const TURN = 1.3; /* page heights a second by which the arrows turn the view, as in the app */
 
 /* the buttons and the name follow what lies on the board, whoever changed it */
 const shown = { sheet: -1, next: -1 };
@@ -216,9 +219,16 @@ function hands() {
   addEventListener('keydown', live((e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     board.touch();
-    if (STEER.includes(e.code)) { held.add(e.code); if (e.code[0] === 'K') { loosen(); board.holds = false; } return follow(); }
+    if (STEER.includes(e.code)) {
+      if (e.code[0] === 'A') e.preventDefault();
+      held.add(e.code); if (FLY.includes(e.code)) loosen();
+      return follow();
+    }
     if (e.repeat || (e.code === 'Space' && e.target instanceof HTMLButtonElement)) return;
-    if (e.code === 'KeyH') bare();
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    if (digit && digit[1] <= names.length) { board.turn_to(digit[1] - 1); follow(); }
+    else if (e.code === 'KeyH') bare();
+    else if (e.code === 'KeyF') whole();
     else if (e.code === 'Escape') { if (sheet.classList.contains('bare')) bare(); keys(false); }
     else if (KEYS[e.code] || e.key === '?') { e.preventDefault(); TOOLS[KEYS[e.code] || 'keys'](); follow(); }
   }));
@@ -229,8 +239,9 @@ function hands() {
 /* --------------------------------- a frame ------------------------------- */
 let last = 0, leaf = -1;
 function step(seconds) {
-  const on = (key) => +held.has(key);
-  board.step(seconds, on('KeyW') - on('KeyS'), on('KeyD') - on('KeyA'), on('KeyE') - on('KeyQ'), held.has('ShiftLeft') || held.has('ShiftRight'));
+  const on = (...keys) => +keys.some((key) => held.has(key)), left = on('ArrowLeft') - on('ArrowRight');
+  if (left) board.look(left * TURN * seconds, 0); /* as a drag would, which takes the picture along: to the right to look left */
+  board.step(seconds, on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), on('KeyD') - on('KeyA'), on('KeyE') - on('KeyQ'), held.has('ShiftLeft') || held.has('ShiftRight'));
   follow();
 }
 function loop(now) {

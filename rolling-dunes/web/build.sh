@@ -15,3 +15,7 @@ wasm-opt -O3 --mvp-features --enable-bulk-memory --enable-bulk-memory-opt --enab
   --enable-call-indirect-overlong --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int \
   --enable-multivalue --enable-simd "$out/web_bg.wasm" -o "$out/web_bg.wasm"
 cp web/index.html web/page.js "$out"
+# what hands do is the same in every scene
+cp ../controls/web/hands.js "$out"
+# the shaders for GSR 2 are inside, and its license comes along with every copy of them
+cp core/src/shaders/gsr2-license.txt "$out"

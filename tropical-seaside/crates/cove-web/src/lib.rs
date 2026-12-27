@@ -182,6 +182,11 @@ impl Cove {
         self.input.run = run;
     }
 
+    /// Up or down, -1..1. Lifts the visitor off the ground.
+    pub fn rise(&mut self, up: f32) {
+        self.input.rise = up;
+    }
+
     /// Pointer position, 0..1 from the top left corner; negative when it is away.
     pub fn point(&mut self, x: f32, y: f32, touch: bool) {
         self.input.pointer = (x >= 0.0).then_some(vec2(x, y));

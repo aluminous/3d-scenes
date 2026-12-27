@@ -45,6 +45,7 @@ The Rust version looks the same as the original by day. It adds:
 - **Night**: headlights that shine on the road, red light behind vehicles that brake, warning lights on masts and high roofs, windows that go on and off now and then.
 - **Blur**: points of light out of focus become discs, as in a real lens.
 - **Wallpaper**: the light changes little by little all day long, with a dawn, a sun that wanders and a dusk (`by_the_clock` in `core/src/light.rs`). The home screens shift the view, and tilting the phone moves the camera a little; without either it looks right too.
+- **In your hands in the app, too**: where the city is not behind icons, it does what fingers, mouse, keys and sticks ask for, as on the page (`Wallpaper::obey`; `controls/` next to this folder says what they mean). Round trips and drifting end with the first touch and begin again when another view is chosen.
 - **Less work**: a compute shader picks trees one by one and how finely each is drawn (the original does it for whole groups), shadows of all that stands still are kept while the view hardly moves, and walls that face away are left out. On phones the blur far from the focus and textures on slanted surfaces cost less.
 
 ## Rays

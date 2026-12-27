@@ -209,7 +209,7 @@ Still missing from photo 10: the view from the top of the rocks, and its clouds.
 
 **On the wallpaper:** `page` and `tilt` move the view a little, so near sand slides against far dunes. A finger draws a furrow that the wind fills again, and sets off an avalanche on a slip face. Settings: place, wind, dust, look (photo or true color).
 
-*As built:* the furrow does not look convincing and is switched off for now. On the web page, and on the scene's own page in the app, fingers move the viewer instead: they turn the view, fly over the sand and come down to it. There is a fifth setting, upscaling (section 6).
+*As built:* the furrow does not look convincing and is switched off for now. On the web page, and on the scene's own page in the app, hands move the viewer instead, as in every other scene (`../controls`): they turn the view, walk or fly over the sand and come down to it. Two more settings let the camera move and bring another land now and then.
 
 *As built:* the moon first looked like a second sun. A photo exposed for the night blows up the bright dust round the moon into a disc many times its size. No eye sees that, so the brightest dust is held back there, and the moon has a face with its dark seas.
 
@@ -228,7 +228,7 @@ Within `Limits::downlevel_defaults()`, no optional features.
 
 *As built:* no compute in a picture; only new land is made with it. The air behind the crests and the sand that slides are worked out by passes that draw into pictures, because phone drivers have more trouble with compute. The air goes on by a step in every frame in which a smoking crest is in view, the sand by 60 steps a second, and only at "Slip face".
 
-*As built:* the land can be drawn smaller than the picture, and made large again by Snapdragon GSR 2. That method shifts every small picture by another part of a pixel, and gathers what many of them show. It fits this scene, because the ground stands still and nearly all the time goes into it. With it the land is drawn at 0.8 of its usual width and height, and the picture is up to twice as wide and high as that. The sky's dust, flying grains and the film look come after it, so they are never made up from old pictures. It is a setting and off at first: phones that can draw every pixel should.
+*As built:* the land can be drawn smaller than the picture, and made large again by Snapdragon GSR 2. That method shifts every small picture by another part of a pixel, and gathers what many of them show. It fits this scene, because the ground stands still and nearly all the time goes into it. With it the land is drawn at 0.8 of its usual width and height, and the picture is up to twice as wide and high as that. The sky's dust, flying grains and the film look come after it, so they are never made up from old pictures. It can be switched on and is off at first: phones that can draw every pixel should.
 
 **Land:** the sand sea is 8 km at 8 m a cell and goes round, with squares of 2 km at 2 m, 512 m at 0.5 m and 256 m at 0.25 m where one stands, and two such squares before the star dune. The pan, now a sand sea of ridges, is 2 km at 2 m with 512 m at 0.5 m. Each finer square is grown on from the wider one, which also tells it how the wind comes in.
 

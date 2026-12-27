@@ -239,9 +239,13 @@ impl City {
     pub fn visit(&mut self, x: f64, y: f64) {
         self.scene.camera.visit(&self.scene.world, [x, y]);
     }
-    /// Keys that are held down, each from -1 to 1.
-    pub fn steer(&mut self, ahead: f64, right: f64, turn: f64, back: f64) {
-        self.scene.camera.steer = Steer { ahead, right, turn, back };
+    /// Keys that are held down, each from -1 to 1. `fast`: 1 to hurry.
+    pub fn steer(&mut self, ahead: f64, right: f64, turn: f64, back: f64, up: f64, fast: f64) {
+        self.scene.camera.steer = Steer { ahead, right, turn, back, up, fast: fast > 0.0 };
+    }
+    /// Whether everything in the city stands still. The visitor can still look round.
+    pub fn set_paused(&mut self, on: bool) {
+        self.scene.paused = on;
     }
 
     /// For tests: where the camera is going. The spot it looks at, then direction, height and distance.

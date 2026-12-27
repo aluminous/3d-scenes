@@ -1,10 +1,12 @@
 //! The scene as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
 
 use crate::camera::Camera;
-use crate::film::{Film, Moves};
+use crate::film::{Film, Ride};
 use crate::gpu::Gpu;
 use crate::places::PLACES;
-use crate::scene::{Effort, Now, Scene};
+use crate::resolution::Resolution;
+use crate::scene::{Effort, Now, Scene, PAUSE};
+use controls::Moves;
 use wgpu::*;
 
 /// What can change from one frame to the next.
@@ -14,7 +16,7 @@ pub struct Input<'a> {
     pub dt: f32,
     /// From 0 to 24.
     pub hour: f32,
-    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, upscaling, camera, land.
+    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, camera, land.
     pub settings: &'a [f32],
     /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
     pub page: f32,
@@ -22,31 +24,14 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Days since some Monday. There is another land every day or week, if somebody wants that.
     pub day: u32,
-    /// How somebody moves the view with their fingers: on the scene's page in the app, never on a home screen.
-    pub hand: Hand,
-}
-
-/// Drags are given in parts of the longer side of the picture, to the right and down, since the last frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Hand {
-    /// How many are down: 0, 1 or 2.
-    pub fingers: u32,
-    /// What one finger does alone: we look round.
-    pub look: [f32; 2],
-    /// What two do, at the middle between them: we move over the land.
-    pub pull: [f32; 2],
-    /// How many times farther apart they are: we come closer to what they hold.
-    pub spread: f32,
-    /// Where the middle between them was when they came down, from 0 to 1 from the upper left.
-    pub at: [f32; 2],
-    /// Back to the viewpoint of the place.
-    pub back: bool,
-}
-
-impl Default for Hand {
-    fn default() -> Self {
-        Self { fingers: 0, look: [0.; 2], pull: [0.; 2], spread: 1., at: [0.5; 2], back: false }
-    }
+    /// Whether GSR 2 makes a larger picture out of small ones. Only `new` looks at it.
+    pub gsr2: bool,
+    /// The frames that are asked for in a second.
+    pub rate: f32,
+    /// The share of the window's pixels to draw along an edge, or 0 for as many as there is time for.
+    pub resolution: f32,
+    /// What a hand has done since the last frame. Where `on` is 0 nobody can: the scene only plays.
+    pub moves: Moves,
 }
 
 /// The choice for the place that comes after the places themselves.
@@ -54,21 +39,20 @@ const ANOTHER_EACH_TIME: usize = PLACES.len();
 
 pub struct Wallpaper {
     scene: Scene,
-    /// The choice of the place that was last obeyed, and that of upscaling.
+    resolution: Resolution,
+    /// The choice of the place that was last obeyed.
     place: usize,
-    up: bool,
     /// What is followed a little behind: page, tilt, wind, dust.
     page: f32,
     tilt: [f32; 2],
     wind: f32,
     dust: f32,
-    /// Somebody has moved the view with their fingers, which did this last.
+    /// Somebody has moved the view.
     camera: Option<Camera>,
-    hand: Hand,
     /// The camera moves by itself, until somebody takes over.
     film: Film,
     /// That choice, as it was last obeyed.
-    moves: Moves,
+    ride: Ride,
     /// How often there is to be another land, and the number of the one we have or wait for.
     often: Often,
     land: u32,
@@ -83,7 +67,7 @@ enum Often {
 
 impl Often {
     fn of(settings: &[f32]) -> Self {
-        match setting(settings, 6, 0.).round() as i32 {
+        match setting(settings, 5, 0.).round() as i32 {
             1 => Self::Daily,
             2 => Self::Weekly,
             _ => Self::Never,
@@ -100,7 +84,7 @@ impl Often {
     }
 }
 
-/// How large a square of ground may be, and how many pixels go to a dp.
+/// How large a square of ground may be, and how many pixels of the land go to a dp at most.
 fn effort(quality: u32) -> (f32, f32) {
     match quality {
         0 => (0.7, 1.0),
@@ -109,21 +93,12 @@ fn effort(quality: u32) -> (f32, f32) {
     }
 }
 
-/// Where GSR 2 makes the picture larger, the land is drawn with so many times the pixels each way that it has without...
-const SMALL: f32 = 0.8;
-/// ...and comes out at most so many times larger, or as sharp as the window.
-const LARGE: f32 = 2.;
-
-fn moves(settings: &[f32]) -> Moves {
-    if setting(settings, 5, 0.) > 0.5 {
-        Moves::Here
+fn ride(settings: &[f32]) -> Ride {
+    if setting(settings, 4, 0.) > 0.5 {
+        Ride::Here
     } else {
-        Moves::Not
+        Ride::Not
     }
-}
-
-fn upscaled(settings: &[f32]) -> bool {
-    setting(settings, 4, 0.) > 0.5
 }
 
 /// A number between two others, whatever comes.
@@ -145,9 +120,10 @@ impl Wallpaper {
         let place = setting(first.settings, 0, 0.) as usize;
         let view = if place < PLACES.len() { place } else { 0 };
         let gpu = Gpu { device, queue, timer: None };
-        let up = upscaled(first.settings);
         // the size does not matter yet
-        let effort = Effort { fine: effort(quality).0, samples: 4, upscale: if up { LARGE } else { 1. }, turn: 3. };
+        let effort = Effort { fine: effort(quality).0, samples: 4, upscale: 1., turn: 3. };
+        let mut resolution = Resolution::new(1., first.gsr2);
+        resolution.choose(first.resolution);
         let mut scene = Scene::new(gpu, format, effort, [16, 16], view);
         let share = |i, default| setting(first.settings, i, default).clamp(0., 1.);
         // that takes a while: until then there is the first one
@@ -156,90 +132,80 @@ impl Wallpaper {
         scene.make(land, false);
         Self {
             scene,
+            resolution,
             place,
-            up,
             page: 0.5,
             tilt: [0.; 2],
             wind: share(1, 0.5),
             dust: share(2, 0.25),
             camera: None,
-            hand: Hand::default(),
             film: Film::default(),
-            moves: Moves::Not,
+            ride: Ride::Not,
             often,
             land,
         }
-    }
-
-    /// Whether what somebody has chosen asks for a picture of another size: then `resize` should come before the next frame.
-    pub fn resizes(&mut self, input: &Input) -> bool {
-        let up = upscaled(input.settings);
-        std::mem::replace(&mut self.up, up) != up
     }
 
     /// `width` and `height`: of the window, in pixels. `density`: how many of them go to a dp. Returns the size to draw at.
     pub fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) {
         let (fine, sharp) = effort(quality);
         self.scene.set_fine(fine);
+        // a window that is too large for the graphics card gets a smaller picture
         let most = self.scene.gpu.device.limits().max_texture_dimension_2d as f32;
-        let [w, h] = [width, height].map(|n| n.max(1) as f32);
-        let density = within(density, 0.5, 10.);
-        let (small, large) = if self.up { (sharp * SMALL, sharp * SMALL * LARGE) } else { (sharp, sharp) };
-        let scale = (large / density).min(most / w.max(h)).min(1.);
-        let size = [w, h].map(|n| (n * scale).round().max(1.) as u32);
-        self.scene.set_upscale(if self.up { scale * density / small } else { 1. });
-        self.scene.resize(size);
-        if let Some(c) = &mut self.camera {
-            c.resize(size.map(|n| n as f32));
-        }
-        (size[0], size[1])
+        let small = (most / width.max(height).max(1) as f32).min(1.);
+        let window = [width, height].map(|n| (n as f32 * small) as u32);
+        self.resolution.limit(window, sharp / within(density, 0.5, 10.) / small);
+        self.fit();
+        self.resolution.largest().into()
     }
 
-    /// Moves the view as the fingers say. It stays where it is until another place is chosen.
-    fn follow(&mut self, hand: Hand) {
-        let last = std::mem::replace(&mut self.hand, hand);
-        if hand.back {
-            // whoever flies has nowhere to go back to
-            self.scene.skip();
+    /// The size that the land is drawn at just now.
+    pub fn drawn(&self) -> [u32; 2] {
+        self.scene.drawn()
+    }
+
+    fn fit(&mut self) {
+        self.resolution.fit(&mut self.scene);
+        if let Some(c) = &mut self.camera {
+            c.resize(self.scene.size().map(|n| n as f32));
         }
+    }
+
+    /// Holds the frame rate that is asked for, with more or fewer pixels, or draws as many as somebody chose. `rest`: this
+    /// frame says nothing about how fast it is.
+    fn keep_pace(&mut self, input: &Input, dt: f32, rest: bool) {
+        self.resolution.aim(input.rate);
+        let chosen = self.resolution.choose(input.resolution);
+        if rest {
+            self.resolution.rest();
+        }
+        if self.resolution.feel(dt * 1000.) || chosen {
+            self.fit();
+        }
+    }
+
+    /// Does what a hand wants. The view stays where that leaves it until another place is chosen.
+    fn obey(&mut self, m: &Moves, dt: f32) {
+        if m.on == 0 {
+            return;
+        }
+        // a finger that only taps does not take over
+        let acts = m.turns() || m.travels() || m.pan != [0.; 2] || m.zoom != 1. || m.tap[2] >= 2.;
+        let own = self.camera.is_some() || acts;
         let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
-        // quick fingers may have come and gone since the last frame
-        let two = hand.pull != [0.; 2] || hand.spread != 1.;
-        let any = two || hand.look != [0.; 2];
-        if (hand.fingers > 0 || any) && self.camera.is_none() {
-            self.camera = Some(Camera::new(self.scene.as_it_is(), land, size));
-        }
-        let Some(c) = &mut self.camera else { return };
-        if (hand.fingers > 1 || two) && (last.fingers < 2 || last.at != hand.at) {
-            c.grab(land, hand.at);
-        }
-        if hand.pull != [0.; 2] {
-            c.pull(land, hand.pull[0], hand.pull[1]);
-        }
-        if hand.spread != 1. {
-            c.close_in(land, hand.spread);
-        }
-        if hand.look != [0.; 2] {
-            c.turn(hand.look[0], hand.look[1]);
-        }
-        if hand.fingers == 0 && (last.fingers > 0 || any) {
-            c.let_go(true);
-        }
-        if hand.back {
-            c.go_back();
-        }
+        let mut camera = self.camera.take().unwrap_or_else(|| Camera::new(self.scene.as_it_is(), land, size));
+        self.scene.obey(m, &mut camera, dt, true);
+        self.camera = own.then_some(camera);
     }
 
     /// Lets the film run, if one does.
     fn run(&mut self, dt: f32) {
-        if self.film.moves == Moves::Not {
+        if self.film.ride == Ride::Not {
             return;
         }
-        if self.hand.back {
-            self.film.start(self.moves);
-        } else if self.camera.as_ref().is_some_and(|c| !c.led()) {
+        if self.camera.as_ref().is_some_and(|c| !c.led()) {
             // somebody has taken over
-            self.film.start(Moves::Not);
+            self.film.start(Ride::Not);
             return;
         }
         let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
@@ -270,20 +236,24 @@ impl Wallpaper {
             comes |= chosen;
         }
         comes &= self.scene.making().is_none();
-        if self.scene.work(dt) || comes {
+        comes |= self.scene.work(dt);
+        if comes {
             self.camera = None;
-            self.film.start(self.moves);
+            self.film.start(self.ride);
         }
-        let moves = moves(input.settings);
-        if std::mem::replace(&mut self.moves, moves) != moves || back {
-            self.film.start(moves);
-            if moves == Moves::Not {
+        let ride = ride(input.settings);
+        if std::mem::replace(&mut self.ride, ride) != ride || back {
+            self.film.start(ride);
+            if ride == Ride::Not {
                 // nobody has gone anywhere by themselves
                 self.camera = self.camera.take().filter(|c| !c.led());
             }
         }
-        self.follow(input.hand);
-        self.run(dt);
+        // while everything stands still one can look and walk around
+        let time = if input.moves.pause > 0 && !back { PAUSE } else { dt };
+        self.keep_pace(input, dt, back || comes || self.scene.making().is_some());
+        self.obey(&input.moves, dt);
+        self.run(time);
         let share = |rate: f32| if back { 1. } else { 1. - (-dt * rate).exp() };
         let follow = |is: &mut f32, to: f32, rate: f32| *is += (to - *is) * share(rate);
         follow(&mut self.page, within(input.page, 0., 1.), 10.);
@@ -293,7 +263,7 @@ impl Wallpaper {
         follow(&mut self.wind, setting(input.settings, 1, 0.5).clamp(0., 1.), 0.8);
         follow(&mut self.dust, setting(input.settings, 2, 0.25).clamp(0., 1.), 0.8);
         let now = Now {
-            dt,
+            dt: time,
             hour: if input.hour.is_finite() { input.hour.rem_euclid(24.) } else { 17. },
             wind: self.wind,
             dust: self.dust,

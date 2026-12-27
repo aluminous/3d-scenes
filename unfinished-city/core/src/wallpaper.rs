@@ -1,5 +1,6 @@
 //! The city as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
 use crate::{math::*, sheets::SHEETS, stage::*};
+use controls::Moves;
 use wgpu::{Device, Queue, TextureFormat, TextureView};
 
 /// What can change from one frame to the next.
@@ -15,6 +16,8 @@ pub struct Input<'a> {
     pub page: f32,
     /// How far the phone is turned from how it is held, from -1 to 1: its right edge down, its top edge back.
     pub tilt: [f32; 2],
+    /// What was done by hand since the last frame, where somebody holds the city in their hands and not only a home screen.
+    pub moves: Moves,
 }
 impl Input<'_> {
     /// The choice that was made in a setting.
@@ -51,6 +54,9 @@ impl Input<'_> {
     fn border(&self) -> bool {
         self.chosen(4, 0) == 0
     }
+    fn by_hand(&self) -> bool {
+        self.moves.on != 0
+    }
 }
 
 pub struct Wallpaper {
@@ -71,6 +77,27 @@ const SPARE: [f64; 3] = [2.0, 1.5, 1.2];
 const MARGIN: [f64; 4] = [13.0, 40.0, 13.0, 52.0];
 /// Dots of the screen's own measure, dp, to a reference pixel.
 const UNIT: f64 = 0.82;
+
+/// A drag over the whole height of the page turns the head by this many times what the page shows, as in the browser.
+const DRAG: f64 = 1.05;
+
+/// Where the hands steer.
+fn stick(m: &Moves) -> Stick {
+    let [side, ahead, rise] = [m.walk[0], m.walk[1], m.rise].map(|x| within(x, -1.0, 1.0));
+    Stick { ahead, side, rise, fast: m.run != 0 }
+}
+/// How far the hands turn the head, across and up, for a page that is `size` large and shows `fov` from top to bottom. A bearing grows to the left.
+fn turned(m: &Moves, size: [u32; 2], fov: f64) -> P2 {
+    let [width, height] = size.map(|x| x as f64);
+    // hands count in drags over the shorter side, see `Moves::look`
+    let k = height.min(width * 1.2) / height * fov * DRAG;
+    let [right, up] = m.look.map(|x| within(x, -9.0, 9.0));
+    [-right * k, up * k]
+}
+/// By how much the hands narrow the lens.
+fn closer(m: &Moves) -> f64 {
+    (-within(m.zoom.ln(), -3.0, 3.0)).exp()
+}
 
 /// A number between two others, whatever comes.
 fn within(x: f32, a: f64, b: f64) -> f64 {
@@ -108,14 +135,41 @@ impl Wallpaper {
     /// Draws one frame.
     pub fn frame(&mut self, target: &TextureView, input: &Input) {
         self.obey(input);
-        // while nobody looked is the time for the next sheet, or for a fresh start on the same one
-        if input.dt == 0.0 && self.stage.seen() {
+        // while nobody looked is the time for the next sheet, or for a fresh start on the same one, unless somebody was busy with this one
+        if input.dt == 0.0 && self.stage.seen() && self.stage.left_alone() {
             self.stage.begin(self.stage.sheet() + input.turns() as usize);
         }
         let dt = within(input.dt, 0.0, 0.1);
         self.lean(dt, input);
-        self.stage.step(dt, &Stick::default());
+        let stick = self.follow(input);
+        self.stage.step(dt, &stick);
         self.stage.draw(target);
+    }
+
+    /// Looks where the hands turn the head, and leaves the sheet's own camera for free flight as soon as they want to get somewhere.
+    fn follow(&mut self, input: &Input) -> Stick {
+        let (s, m) = (&mut self.stage, &input.moves);
+        s.holds = input.by_hand() && m.pause != 0;
+        if !input.by_hand() {
+            if s.roams() {
+                s.turn_to(s.turning_to()); // nobody is left to steer: back to the sheet
+            }
+            return Stick::default();
+        }
+        if m.busy() {
+            s.touch();
+        }
+        if m.turns() {
+            let [across, up] = turned(m, s.fit().size, s.fov());
+            s.look(across, up);
+        }
+        if m.zoom != 1.0 {
+            s.zoom(closer(m));
+        }
+        if m.travels() {
+            s.loosen();
+        }
+        stick(m)
     }
 
     fn obey(&mut self, input: &Input) {
@@ -126,7 +180,8 @@ impl Wallpaper {
         s.set_border(input.border());
         (s.boils, s.stays) = (input.boils(), !input.turns());
         let sheet = input.sheet();
-        if sheet != self.sheet || (s.stays && sheet != s.turning_to()) {
+        // whoever has flown off is only called back by another choice
+        if sheet != self.sheet || (s.stays && sheet != s.turning_to() && !s.roams()) {
             s.turn_to(sheet);
         }
         self.sheet = sheet;
@@ -141,5 +196,37 @@ impl Wallpaper {
         }
         let (page, [side, back]) = (self.page * 2.0 - 1.0, self.tilt);
         self.stage.lean = Lean { right: 8.0 * page - 4.0 * side, up: -3.0 * back, turn: 0.2 * page + 0.05 * side, nod: 0.04 * back };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIDE: [u32; 2] = [1280, 800];
+    const TALL: [u32; 2] = [1080, 2340];
+
+    #[test]
+    fn a_drag_turns_the_head_as_on_the_page() {
+        // the hand went a tenth of the shorter side to the left and down, so the view goes to the right, where bearings are smaller, and up
+        let m = Moves { look: [0.1, 0.1], ..Default::default() };
+        let [across, up] = turned(&m, WIDE, 1.0);
+        assert!((across + 0.105).abs() < 1e-6 && (up - 0.105).abs() < 1e-6, "{across}, {up}");
+        // on an upright page the same share of its width is less of its height
+        let [across, _] = turned(&m, TALL, 1.0);
+        assert!((across + 0.105 * 1.2 * 1080.0 / 2340.0).abs() < 1e-6, "{across}");
+    }
+
+    #[test]
+    fn coming_closer_narrows_the_lens() {
+        let by = |zoom| closer(&Moves { zoom, ..Default::default() });
+        assert!((by(2.0) - 0.5).abs() < 1e-6 && by(1.0) == 1.0);
+        assert!([0.0, -1.0, f32::NAN, f32::INFINITY, 1e30].iter().all(|z| (0.04..21.0).contains(&by(*z))));
+    }
+
+    #[test]
+    fn hands_steer() {
+        let s = stick(&Moves { walk: [0.5, -1.0], rise: f32::NAN, run: 1, ..Default::default() });
+        assert_eq!((s.side, s.ahead, s.rise, s.fast), (0.5, -1.0, 0.0, true));
     }
 }

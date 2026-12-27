@@ -21,18 +21,29 @@ import org.json.JSONObject;
 final class Scene {
     /** A slider when choices is null. */
     static final class Setting { String name; String[] choices; float from, to, first; }
+    /** One thing that the scene wants compared in its benchmark, on top of what every scene has. hour is NaN if it stays as it was chosen. */
+    static final class Trial { String name; float hour; int extras; }
 
     static final int REAL_TIME = 0, FIXED = 1, FAST = 2;
     static final int FAST_DAY = 600; // seconds
     /** Extras: what some scenes can do on some phones, if it is switched on. The same bits as in adapter/abi.rs. */
     static final int RAYS = 1, GSR2 = 2;
+    /** From this bit on, each leaves out one part of what a scene does with rays. */
+    private static final int PARTS = 8;
 
     String id, name, about;
     int color;
-    boolean hour, tilt, down, page, touch, hand;
+    boolean hour, tilt, down, page, touch;
+    /** What can be done by hand while the scene has the whole screen to itself. walk: with a thumb stick. */
+    boolean look, zoom, walk, fly;
+    /** Whether it can draw at another resolution than its own choice. */
+    boolean resolution;
     /** The extras that it can do. */
     int can;
     final List<Setting> settings = new ArrayList<>();
+    /** What these are called together, or null if there are none. */
+    String trialsName;
+    final List<Trial> trials = new ArrayList<>();
 
     private static List<Scene> all;
 
@@ -71,7 +82,11 @@ final class Scene {
         down = uses.contains("\"down\"");
         page = uses.contains("\"page\"");
         touch = uses.contains("\"touch\"");
-        hand = uses.contains("\"hand\"");
+        look = uses.contains("\"look\"");
+        zoom = uses.contains("\"zoom\"");
+        walk = uses.contains("\"walk\"");
+        fly = uses.contains("\"fly\"");
+        resolution = uses.contains("\"resolution\"");
         can = (uses.contains("\"rays\"") ? RAYS : 0) | (uses.contains("\"gsr2\"") ? GSR2 : 0);
         JSONArray a = o.getJSONArray("settings");
         for (int i = 0; i < a.length(); i++) {
@@ -89,8 +104,35 @@ final class Scene {
             }
             settings.add(t);
         }
+        JSONObject b = o.optJSONObject("benchmark");
+        if (b == null) return;
+        trialsName = b.getString("name");
+        JSONArray parts = b.getJSONArray("parts"), cases = b.getJSONArray("cases");
+        for (int i = 0; i < cases.length(); i++) {
+            JSONObject c = cases.getJSONObject(i);
+            Trial t = new Trial();
+            t.name = c.getString("name");
+            t.hour = (float) c.optDouble("hour", Double.NaN);
+            JSONArray with = c.optJSONArray("with"); // without this, no rays at all
+            if (with != null) {
+                t.extras = RAYS;
+                String names = with.toString();
+                for (int k = 0; k < parts.length(); k++) if (!names.contains("\"" + parts.getString(k) + "\"")) t.extras |= 1 << (PARTS + k);
+            }
+            trials.add(t);
+        }
     }
 
+    boolean byHand() { return look || zoom || walk || fly; }
+    /** What can be done by hand, in words. */
+    String controls() {
+        List<String> all = new ArrayList<>();
+        if (look) all.add("Drag to look around.");
+        if (zoom) all.add("Pinch to come closer.");
+        if (walk) all.add("Hold and push in the lower left to move.");
+        if (fly) all.add("The arrows on the right go up and down.");
+        return String.join(" ", all) + " A keyboard, a mouse or a game controller work, too.";
+    }
     boolean moves() { return tilt || down; }
     String library() { return "libscene_" + id + ".so"; }
     ComponentName wallpaper(Context c) { return new ComponentName(c, "app.scenes.Wallpaper_" + id); }
@@ -106,14 +148,14 @@ final class Scene {
     static String names(int extras) { return extras == RAYS ? "Ray tracing" : extras == GSR2 ? "GSR 2" : extras == 0 ? "Neither" : "Both"; }
 
     /** How many copies of the scene are new to their extras. */
-    private int trials;
+    private int onTrial;
     /**
      * Begins or ends a trial. A graphics driver that fails at an extra can take the whole app with it, the wallpaper as well, and would do so again at every start. So there is a file for as long
      * as the scene has not drawn for a while with its extras. If it is still there when the app starts, the app did not survive them, and one is switched off.
      */
     void trial(Context c, boolean on) {
-        trials += on ? 1 : -1;
-        if (trials == 0) { trialFile(c).delete(); return; }
+        onTrial += on ? 1 : -1;
+        if (onTrial == 0) { trialFile(c).delete(); return; }
         try (FileOutputStream f = new FileOutputStream(trialFile(c))) { f.getFD().sync(); } // some drivers take the whole phone along
         catch (IOException e) { /* then without */ }
     }

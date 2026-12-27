@@ -1,6 +1,8 @@
-//! Lets somebody look round and move over the land with a finger or two.
+//! Lets somebody look round and move over the land: what `controls` makes of fingers, mouse, keys and game controllers.
 //!
 //! Drags are given in parts of the longer side of the picture, right and down, and points of it from 0 to 1 from the upper left.
+
+use controls::Moves;
 
 use crate::land::Land;
 use crate::lens::{fit, Lens, Stand, V3};
@@ -14,10 +16,16 @@ const PITCH: (f32, f32) = (-80., 70.);
 
 /// How quickly to follow the fingers, and to go back to the viewpoint: this many times nearer (as a power of e) in a second.
 const PACE: (f32, f32) = (18., 3.);
+/// Beyond so many meters it goes more slowly, and not up and down with every dune on the way.
+const FAR: f32 = 20.;
 /// Who flies (`flights.rs`) looks ahead again after so many seconds, and turns there more slowly.
 const LOOK: (f32, f32) = (5., 0.9);
 /// The same on the way of a film (`film.rs`): at first, and later on.
 const LED: (f32, f32) = (0.4, 1.6);
+/// Whoever hurries is so many times as fast.
+const HURRY: f32 = 3.;
+/// Whoever goes to a spot comes so many times closer to it.
+const THERE: f32 = 4.;
 
 /// What two fingers hold.
 #[derive(Clone, Copy)]
@@ -41,14 +49,15 @@ pub struct Camera {
     under: f32,
     hold: Option<Hold>,
     held: bool,
-    /// How quickly we follow: slower on the way back to the viewpoint.
+    /// How quickly we follow: slower on the way back to the viewpoint, or to a spot.
     pace: f32,
+    /// On that way the land lies far below.
+    soars: bool,
     /// A film moves us, and nobody has taken over yet.
     led: bool,
     /// Something else carries us along, and one can only look round: seconds since that was done.
     carried: Option<f32>,
-    /// How far it was turned and moved since the last step, and how fast that goes on by itself: degrees and meters a second.
-    turned: [f32; 2],
+    /// How far it was moved since the last step, and how fast the view turns and moves on by itself: degrees and meters a second.
     moved: [f32; 2],
     spin: [f32; 2],
     drift: [f32; 2],
@@ -96,9 +105,9 @@ impl Camera {
             hold: None,
             held: false,
             pace: PACE.0,
+            soars: false,
             led: false,
             carried: p.flies.then_some(0.),
-            turned: [0.; 2],
             moved: [0.; 2],
             spin: [0.; 2],
             drift: [0.; 2],
@@ -124,7 +133,14 @@ impl Camera {
         to.to += ((self.is.to - to.to) / 360.).round() * 360.;
         self.let_go(false);
         self.want = to;
-        (self.pace, self.led) = (PACE.1, false);
+        self.set_out();
+    }
+
+    /// Goes to where we want to be bit by bit.
+    fn set_out(&mut self) {
+        let far = (self.want.at[0] - self.is.at[0]).hypot(self.want.at[1] - self.is.at[1]);
+        (self.led, self.soars) = (false, far > FAR);
+        self.pace = PACE.1 * (FAR / far.max(FAR)).sqrt().max(0.4);
     }
 
     /// Follows a film: this is where it is now. We come there softly, wherever we are. A finger that comes down stops it.
@@ -164,18 +180,73 @@ impl Camera {
         self.want.up = (height - self.ground(land, at)).clamp(low, HIGH);
     }
 
-    /// The finger goes on: the view turns so that what is under it goes along.
-    pub fn turn(&mut self, x: f32, y: f32) {
-        let (x, y) = (number(x), number(y));
-        let by = [x * self.view / self.want.pitch.to_radians().cos().max(0.4), y * self.view];
+    /// Does what a hand has done since the last frame, `dt` seconds ago. `glide`: whether a view that is still turning or moving
+    /// when it is let go goes on for a while.
+    pub fn obey(&mut self, land: &Land, m: &Moves, dt: f32, glide: bool) {
+        // `controls` counts in the shorter side, or a little more of an upright picture
+        let [w, h] = self.size.map(|n| n.max(1.));
+        let unit = h.min(w * 1.2) / w.max(h);
+        let drags = m.pan != [0.; 2] || m.zoom != 1.;
+        if m.held > 0 && !self.led && self.pace == PACE.0 {
+            // nothing goes on under a finger
+            self.touched();
+        }
+        if m.look != [0.; 2] {
+            // the picture goes along with the hand, so the view turns the other way
+            self.turn(-m.look[0] * unit, m.look[1] * unit);
+            self.hold = None;
+        }
+        if drags {
+            // the wheel turns now here, now there; fingers hold on to what they have
+            if self.hold.is_none() || m.held == 0 {
+                self.grab(land, m.at);
+            }
+            self.pull(land, m.pan[0] * unit, m.pan[1] * unit);
+            self.close_in(land, m.zoom);
+        }
+        if m.held == 0 && self.held {
+            self.let_go(glide);
+        }
+        if m.flick != [0.; 2] && glide {
+            self.spin = self.degrees(-m.flick[0] * unit, m.flick[1] * unit);
+        }
+        if m.travels() {
+            let dt = if m.run > 0 { dt * HURRY } else { dt };
+            self.walk(land, m.walk[1], m.walk[0], m.rise, dt);
+        }
+        if m.tap[2] >= 2. {
+            self.go_there(land, [m.tap[0], m.tap[1]]);
+        }
+    }
+
+    /// How far the view turns for a drag.
+    fn degrees(&self, x: f32, y: f32) -> [f32; 2] {
+        [number(x) * self.view / self.want.pitch.to_radians().cos().max(0.4), number(y) * self.view]
+    }
+
+    /// The view turns so that what is under the finger goes along.
+    fn turn(&mut self, x: f32, y: f32) {
+        let by = self.degrees(x, y);
         self.touched();
         self.spin_by(by);
-        self.turned = [self.turned[0] + by[0], self.turned[1] + by[1]];
+    }
+
+    /// Goes most of the way to the ground that is seen there, or back to the viewpoint if that is the sky.
+    fn go_there(&mut self, land: &Land, t: [f32; 2]) {
+        self.touched();
+        let ray = self.lens(land).ray(t.map(|v| number(v).clamp(0., 1.)));
+        let Some((point, _)) = self.lens(land).strike(land, self.middle, ray, self.want.up, 2. * ROAM) else {
+            return self.go_back();
+        };
+        self.hold = Some(Hold { point, ground: true });
+        self.close_in(land, THERE);
+        self.let_go(false);
+        self.set_out();
     }
 
     /// Somebody takes over: from where we are, if we were on the way back.
     fn touched(&mut self) {
-        (self.held, self.led) = (true, false);
+        (self.held, self.led, self.spin) = (true, false, [0.; 2]);
         if self.pace != PACE.0 {
             self.pace = PACE.0;
             self.want = self.is;
@@ -188,7 +259,7 @@ impl Camera {
     }
 
     /// Two fingers come down round this point, or the wheel turns there. They hold the ground that is seen there.
-    pub fn grab(&mut self, land: &Land, t: [f32; 2]) {
+    fn grab(&mut self, land: &Land, t: [f32; 2]) {
         if self.carried.is_some() {
             return;
         }
@@ -212,11 +283,10 @@ impl Camera {
             }
         };
         self.hold = Some(point);
-        self.spin = [0.; 2];
     }
 
     /// They go this far together: what they hold goes along.
-    pub fn pull(&mut self, land: &Land, x: f32, y: f32) {
+    fn pull(&mut self, land: &Land, x: f32, y: f32) {
         let Some(hold) = self.hold else { return };
         let lens = self.lens(land);
         let to = [0, 1, 2].map(|i| hold.point[i] - lens.eye[i]);
@@ -239,7 +309,7 @@ impl Camera {
     }
 
     /// They go apart, or the wheel turns: we come this many times closer to what they hold.
-    pub fn close_in(&mut self, land: &Land, by: f32) {
+    fn close_in(&mut self, land: &Land, by: f32) {
         let Some(hold) = self.hold else { return };
         let eye = self.lens(land).eye;
         let t = if by.is_finite() { 1. - 1. / by.clamp(0.2, 5.) } else { 0. };
@@ -252,7 +322,7 @@ impl Camera {
     }
 
     /// Goes on foot, or flies: ahead, to the right and up, each -1 to 1, for so many seconds. The higher, the faster.
-    pub fn walk(&mut self, land: &Land, ahead: f32, right: f32, up: f32, dt: f32) {
+    fn walk(&mut self, land: &Land, ahead: f32, right: f32, up: f32, dt: f32) {
         if self.carried.is_some() {
             return;
         }
@@ -273,7 +343,7 @@ impl Camera {
     }
 
     /// The fingers are lifted. `glide`: whether it goes on for a while.
-    pub fn let_go(&mut self, glide: bool) {
+    fn let_go(&mut self, glide: bool) {
         self.held = false;
         self.hold = None;
         if !glide {
@@ -288,7 +358,6 @@ impl Camera {
             if dt > 0. {
                 let learn = share(dt, 18.);
                 for i in 0..2 {
-                    self.spin[i] += (self.turned[i] / dt - self.spin[i]) * learn;
                     self.drift[i] += (self.moved[i] / dt - self.drift[i]) * learn;
                 }
             }
@@ -303,7 +372,7 @@ impl Camera {
             self.spin = self.spin.map(|v| v * left);
             self.drift = self.drift.map(|v| v * left);
         }
-        (self.turned, self.moved) = ([0.; 2], [0.; 2]);
+        self.moved = [0.; 2];
         if let Some(rests) = &mut self.carried {
             *rests = if self.held || self.led { 0. } else { *rests + dt };
             if *rests > LOOK.0 && self.pace == PACE.0 && self.want != self.viewpoint() {
@@ -312,6 +381,8 @@ impl Camera {
             }
         }
 
+        self.soars &= self.pace != PACE.0 && !self.led;
+        let high = self.soars.then(|| [self.is, self.want].map(|s| self.ground(land, s.at) + s.up));
         let (w, is) = (self.want, &mut self.is);
         let by = share(dt, self.pace);
         is.to += (w.to - is.to) * by;
@@ -326,8 +397,14 @@ impl Camera {
             *is = w;
             self.pace = PACE.0;
         }
+        let ground = self.ground(land, self.is.at);
+        if let Some([from, to]) = high {
+            // straight there, but over whatever is in the way
+            let low = lowest(land, self.middle[0] + self.is.at[0], self.middle[1] + self.is.at[1]).clamp(1., HIGH);
+            self.is.up = (from + (to - from) * by - ground).max(low.min(self.want.up)).min(2. * HIGH);
+            self.under = ground;
+        }
         let is = self.is;
-        let ground = self.ground(land, is.at);
         self.under += (ground - self.under) * share(dt, 14.);
         if (ground - self.under).abs() < is.up * 1e-3 {
             self.under = ground;
@@ -396,6 +473,45 @@ mod tests {
         }
         let by = before / far(&c);
         assert!((by - 1.1f32.powi(10)).abs() < 0.1, "{by} times closer");
+    }
+
+    /// Two taps lead most of the way to what is seen there, smoothly and never through a dune. Two on the sky lead back.
+    #[test]
+    fn two_taps_lead_there_and_back() {
+        for place in [0, 1, 3, 4, 7] {
+            let (mut c, land) = camera(place);
+            let start = c.step(&land, 0.);
+            let tap = |x, y| Moves { on: 1, tap: [x, y, 2.], ..Moves::default() };
+            for y in [0.95, 0.8, 0.7] {
+                let ray = c.lens(&land).ray([0.6, y]);
+                let Some((point, far)) = c.lens(&land).strike(&land, c.middle, ray, c.want.up, 2. * ROAM) else {
+                    continue;
+                };
+                if far < 0.1 {
+                    // as close as one may come
+                    continue;
+                }
+                c.obey(&land, &tap(0.6, y), 0.016, true);
+                let mut before = c.step(&land, 0.);
+                for _ in 0..60 * 20 {
+                    c.obey(&land, &Moves { on: 1, ..Moves::default() }, 1. / 60., true);
+                    let now = c.step(&land, 1. / 60.);
+                    let over = now.1 - c.ground(&land, now.0.at);
+                    let speed = (now.1 - before.1).abs() * 60.;
+                    assert!(over > 0.01 && speed < 30. + far, "place {place}, {far} m away: {over} m up, {speed} m/s");
+                    before = now;
+                }
+                let (s, height) = before;
+                let left = (s.at[0] - point[0]).hypot(s.at[1] - point[1]).hypot(height - point[2]);
+                println!("place {place}, {y}: {far:.1} m away, then {left:.1} m, {:.2} m up", s.up);
+                assert!(left < far * 0.45, "place {place}: {left} m left of {far}");
+            }
+            // up there is nothing but sky
+            c.turn(0., 5.);
+            c.obey(&land, &tap(0.5, 0.001), 0.016, true);
+            let (s, height) = settle(&mut c, &land);
+            assert!(s.at == [0.; 2] && (height - start.1).abs() < 0.01, "place {place}: {s:?}");
+        }
     }
 
     /// What is no number does not stay.

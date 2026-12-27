@@ -93,7 +93,7 @@ impl Scene {
         }
         if hand.grip == Grip::View {
             self.camera.held = true;
-            self.camera.spin(0.0);
+            self.camera.spin([0.0; 2]);
         }
         let grip = hand.grip;
         self.hands.push(hand);

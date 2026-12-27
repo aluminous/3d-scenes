@@ -1,10 +1,11 @@
 //! Browser shell: hands a canvas to the renderer and forwards input. The page
 //! around it (buttons, slider, sound, saved settings) is web/main.js.
 use crate::app::App;
-use crate::pace::{Change, Pace, guess};
+use crate::render::FrameIn;
 use crate::render::{Quality, Renderer, Shaders, gpu::Gpu};
 use crate::scene::Builder;
-use glam::{vec2, vec3};
+use controls::{Beat, Change, Hands, Pace, guess};
+use glam::vec3;
 use std::cell::Cell;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
@@ -26,6 +27,9 @@ pub struct Stage {
     surface: Surface<'static>,
     conf: SurfaceConfiguration,
     pace: Pace,
+    /// Which of the screen's pictures to draw.
+    beat: Beat,
+    hands: Hands,
     /// The browser's words for the graphics card, and whether it sits in a phone.
     card: String,
     small: bool,
@@ -36,6 +40,8 @@ pub struct Stage {
     late: f32,
     lost: Rc<Cell<bool>>,
 }
+
+controls::page_hands!(Stage, hands);
 
 #[wasm_bindgen(start)]
 pub fn main() {
@@ -170,6 +176,8 @@ impl Stage {
             surface,
             conf,
             pace,
+            beat: Beat::new(0.0),
+            hands: Hands::new(true),
             card,
             small,
             gpu_ms: Rc::default(),
@@ -200,12 +208,31 @@ impl Stage {
         self.pace.rest(30);
     }
 
+    /// The screen is about to show a picture, at `now` in milliseconds. Returns
+    /// the time since the last frame if another is due, or 0.
+    pub fn due(&mut self, now: f64) -> f32 {
+        self.beat.due(now).unwrap_or(0.0)
+    }
+    /// The page was out of sight; the time that went by is no slow frame.
+    pub fn rest(&mut self) {
+        self.beat.rest();
+        self.pace.rest(30);
+    }
+
+    /// Do what the hands ask for and let time pass.
+    fn step(&mut self, ms: f32) -> FrameIn {
+        let moves = self.hands.next(ms * 0.001);
+        self.app.obey(&moves);
+        self.app.update(ms * 0.001)
+    }
+
     /// Draw one frame. Returns false once the graphics device is gone.
     pub fn frame(&mut self, ms: f32) -> bool {
         if self.lost.get() {
             return false;
         }
         let card = (self.late < LATE).then(|| (self.gpu_ms.get() - self.late).max(0.0));
+        self.pace.aim(self.beat.goal());
         match self.pace.judge(ms, card) {
             Change::None => {}
             Change::Step => self.fit(),
@@ -214,7 +241,7 @@ impl Stage {
                 self.fit();
             }
         }
-        let f = self.app.update(ms * 0.001);
+        let f = self.step(ms);
         let t = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => t,
             CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => {
@@ -242,7 +269,7 @@ impl Stage {
 
     /// Advance the scene without drawing it; the page's tests use this.
     pub fn tick(&mut self, ms: f32) {
-        self.app.update(ms * 0.001);
+        self.step(ms);
     }
     /// x, y, z, heading, tilt, 1 in flight, 1 off the ground, doors ajar.
     pub fn pose(&self) -> Vec<f32> {
@@ -251,26 +278,10 @@ impl Stage {
         vec![p.x, p.y, p.z, yaw, pitch, self.app.moving() as u32 as f32, self.app.in_air() as u32 as f32, ajar as f32]
     }
 
-    // ------------------------------------------------------------ input
-
-    pub fn look(&mut self, yaw: f32, pitch: f32) {
-        self.app.look(yaw, pitch);
-    }
-    pub fn release(&mut self, yaw: f32, pitch: f32) {
-        self.app.release(yaw, pitch);
-    }
-    pub fn walk(&mut self, x: f32, y: f32, rise: f32, run: bool) {
-        self.app.input.mv = vec2(x, y);
-        self.app.input.rise = rise;
-        self.app.input.run = run;
-    }
-    pub fn zoom(&mut self, k: f32) {
-        self.app.zoom_by(k);
-    }
-    /// Returns 1 for a door, 2 for leaves, 3 for the ground, 0 for nothing.
-    pub fn tap(&mut self, x: f32, y: f32, twice: bool) -> u32 {
+    /// What the last tap hit: 1 for a door, 2 for leaves, 3 for the ground, 0 for nothing. Told once.
+    pub fn tapped(&mut self) -> u32 {
         use crate::app::Tap::*;
-        match self.app.tap(vec2(x, y), twice) {
+        match std::mem::replace(&mut self.app.tapped, Nothing) {
             Door => 1,
             Leaves => 2,
             Ground => 3,
@@ -337,6 +348,23 @@ impl Stage {
         self.pace.choose(guess(&self.card, self.small), (n < 3).then_some(n as usize));
         self.r.set_quality(Quality::tier(self.pace.tier));
         self.fit();
+    }
+    /// Frames a second to draw, 0 for as many as the screen shows.
+    pub fn set_rate(&mut self, fps: f32) {
+        self.beat.rate = fps;
+    }
+    /// Share of the canvas to draw at, along an edge, 0 for what the card manages.
+    pub fn set_resolution(&mut self, share: f32) {
+        if self.pace.fix((share > 0.0).then_some(share)) {
+            self.fit();
+        }
+    }
+    /// Whatever moves by itself stands still, or goes on.
+    pub fn set_pause(&mut self, on: bool) {
+        self.hands.pause = on;
+    }
+    pub fn paused(&self) -> bool {
+        self.hands.pause
     }
     /// Wind, rain, night and shelter, for the sound of the place.
     pub fn air(&self) -> Vec<f32> {

@@ -10,8 +10,10 @@ publish.workspace = true
 name = "six_forests"
 
 [dependencies]
+controls = { path = "../../../../controls" }
 forest.workspace = true
 grow.workspace = true
+glam.workspace = true
 wgpu.workspace = true
 image-webp = "0.2"
 miniz_oxide = { version = "0.9", features = ["with-alloc"] }

@@ -1,7 +1,7 @@
-//! Keeps the picture smooth on whatever card it meets: trades internal
-//! resolution and foliage detail first, then the quality tier.
+//! Keeps the picture smooth on whatever card it meets: trades resolution and
+//! small detail first, then the quality tier.
 
-/// Internal resolution steps, and the share of foliage detail kept at each:
+/// Resolution steps, along an edge, and the share of small detail kept at each:
 /// resolution alone does not help a card that is short on geometry.
 const SCALES: [f32; 7] = [0.42, 0.5, 0.58, 0.67, 0.77, 0.88, 1.0];
 const TRIM: [f32; 7] = [0.55, 0.64, 0.74, 0.84, 0.93, 1.0, 1.0];
@@ -18,14 +18,20 @@ const LONG: u32 = 1200;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Change {
     None,
-    /// Another resolution and share of detail.
+    /// Another resolution and share of small detail.
     Step,
     /// Another tier as well.
     Tier,
 }
 
+#[derive(Clone, Debug)]
 pub struct Pace {
+    /// 0 light, 1 medium, 2 full.
     pub tier: usize,
+    /// Time for a frame to aim for, in milliseconds.
+    beat: f32,
+    /// The resolution that the visitor chose, if it is to stay the same.
+    fixed: Option<f32>,
     /// Choose the tier too, not only the step within it.
     auto: bool,
     /// Richest tier to try.
@@ -33,6 +39,10 @@ pub struct Pace {
     /// Tier and step the automatic choice had come to when the visitor last chose.
     found: (usize, usize),
     step: usize,
+    /// Tier, step and time between frames before the first of the latest steps down.
+    before: Option<(usize, usize, f32)>,
+    /// The time between frames that fewer pixels have not changed: something else sets it, such as a browser that saves power.
+    held: f32,
     /// Smoothed time between frames.
     pub frame_ms: f32,
     /// Frames to wait before judging again.
@@ -51,10 +61,14 @@ impl Pace {
         let tier = pick.unwrap_or(guess);
         Self {
             tier,
+            beat: 1000.0 / 60.0,
+            fixed: None,
             auto: pick.is_none(),
             best: guess,
             found: (guess, FIRST[guess]),
             step: FIRST[tier],
+            before: None,
+            held: 0.0,
             frame_ms: 16.0,
             settle: 60,
             calm: 0,
@@ -70,16 +84,40 @@ impl Pace {
         }
         (self.tier, self.step) = pick.map_or(self.found, |t| (t, self.step.max(LEAST[t])));
         (self.auto, self.best) = (pick.is_none(), guess);
-        (self.calm, self.wait) = (0, SOON);
+        (self.calm, self.wait, self.before, self.held) = (0, SOON, None, 0.0);
         self.rest(45);
     }
-    /// Share of the canvas resolution to draw at.
-    pub fn scale(&self) -> f32 {
-        SCALES[self.step]
+    /// The frame rate to aim for.
+    pub fn aim(&mut self, fps: f32) {
+        let beat = 1000.0 / fps.clamp(10.0, 360.0);
+        if (beat - self.beat).abs() > 0.05 * self.beat {
+            (self.calm, self.wait, self.frame_ms, self.before, self.held) = (0, SOON, beat, None, 0.0);
+            self.rest(45);
+        }
+        self.beat = beat;
     }
-    /// Share of the tier's foliage detail to keep.
+    /// Draw at this share of the full resolution whatever happens, or as the card manages. Returns whether that is new.
+    pub fn fix(&mut self, share: Option<f32>) -> bool {
+        let share = share.map(|s| s.clamp(0.25, 1.0));
+        let new = share != self.fixed;
+        if new {
+            self.fixed = share;
+            (self.calm, self.before, self.held) = (0, None, 0.0);
+            self.rest(45);
+        }
+        new
+    }
+    /// The share of the full resolution that was chosen, if any.
+    pub fn fixed(&self) -> Option<f32> {
+        self.fixed
+    }
+    /// Share of the full resolution to draw at, along an edge.
+    pub fn scale(&self) -> f32 {
+        self.fixed.unwrap_or(SCALES[self.step])
+    }
+    /// Share of the tier's small detail to keep.
     pub fn trim(&self) -> f32 {
-        TRIM[self.step]
+        if self.fixed.is_some() { 1.0 } else { TRIM[self.step] }
     }
     /// Leave the next few frames out of the reckoning.
     pub fn rest(&mut self, frames: u32) {
@@ -89,36 +127,54 @@ impl Pace {
     /// Before anything is shown: the first pictures took `ms` each.
     /// Returns true if a lower tier should have a try.
     pub fn too_slow(&mut self, ms: f32) -> bool {
-        let slow = self.auto && self.tier > 0 && ms > 30.0;
+        let slow = self.auto && self.tier > 0 && ms > 1.8 * self.beat;
         self.tier -= slow as usize;
         slow
     }
     /// Pick the first step from that time.
     pub fn open(&mut self, ms: f32) {
-        let (least, now) = (LEAST[self.tier], self.scale());
-        let fits = |s: &usize| ms * (SCALES[*s] / now).powi(2) < 13.0;
+        let (least, now) = (LEAST[self.tier], SCALES[self.step]);
+        let fits = |s: &usize| ms * (SCALES[*s] / now).powi(2) < 0.78 * self.beat;
         self.step = (least..=TOP - (self.tier == 0) as usize).rev().find(fits).unwrap_or(least);
     }
 
     /// Judge another frame: `ms` since the last one, and how long the card
     /// needs for one, where that can be told.
     pub fn judge(&mut self, ms: f32, card: Option<f32>) -> Change {
-        self.frame_ms += (ms.min(120.0) - self.frame_ms) * 0.08;
+        let beat = self.beat;
+        self.frame_ms += (ms.min(7.2 * beat) - self.frame_ms) * 0.08;
         self.raised = self.raised.saturating_add(1);
         self.richer = self.richer.saturating_add(1);
         if self.settle > 0 {
             self.settle -= 1;
             return Change::None;
         }
+        if self.frame_ms < 0.8 * self.held {
+            self.held = 0.0;
+        }
         let was = self.tier;
-        let least = if self.auto { LEAST[was] } else { 0 };
-        if self.frame_ms > 21.5 && card.is_none_or(|c| c > 12.0) {
+        let (least, top) = match self.fixed {
+            Some(_) => (self.step, self.step),
+            None => (if self.auto { LEAST[was] } else { 0 }, TOP),
+        };
+        if self.frame_ms > (1.29 * beat).max(1.25 * self.held) && card.is_none_or(|c| c > 0.72 * beat) {
             self.calm = 0;
+            let (tier, step, ms) = *self.before.get_or_insert((was, self.step, self.frame_ms));
+            if card.is_none() && self.step == least && (was == 0 || !self.auto) && self.frame_ms > 0.9 * ms {
+                // all of it was in vain, so it may as well look good
+                (self.held, self.before) = (self.frame_ms, None);
+                if (tier, step) == (was, self.step) {
+                    return Change::None;
+                }
+                (self.tier, self.step) = (tier, step);
+                self.rest(30);
+                return if tier == was { Change::Step } else { Change::Tier };
+            }
             if self.raised < 400 {
                 self.wait = LATER; // the last step up was one too many
             }
             if self.step > least {
-                self.step = self.step.saturating_sub(if self.frame_ms > 40.0 { 2 } else { 1 }).max(least);
+                self.step = self.step.saturating_sub(if self.frame_ms > 2.4 * beat { 2 } else { 1 }).max(least);
             } else if self.auto && was > 0 {
                 if self.richer < 2 * LONG {
                     self.best = was - 1; // tried and found too much
@@ -127,16 +183,17 @@ impl Pace {
             } else {
                 return Change::None;
             }
-        } else if self.frame_ms < card.map_or(17.6, |_| 21.2) && card.is_none_or(|c| c < 9.5) {
-            // a card known to be idle is on time at 48 pictures a second, too
+        } else if self.frame_ms < card.map_or(1.056, |_| 1.272) * beat && card.is_none_or(|c| c < 0.57 * beat) {
+            // a card known to be idle is on time on a screen that shows 48 pictures a second, too
             self.calm += 1;
-            if self.step < TOP && self.calm >= self.wait {
+            self.before = None;
+            if self.step < top && self.calm >= self.wait {
                 self.step += 1;
-            } else if self.step == TOP
+            } else if self.step >= top
                 && self.auto
                 && was < self.best
                 && self.calm >= LONG
-                && card.is_some_and(|c| c < 5.0)
+                && card.is_some_and(|c| c < 0.3 * beat)
             {
                 (self.tier, self.step, self.richer) = (was + 1, LEAST[was + 1] + 1, 0);
             } else {
@@ -192,7 +249,9 @@ mod tests {
         let beat = 1000.0 / hz;
         while t < secs * 1000.0 {
             let work = cost * [0.25, 0.5, 1.0][p.tier] * p.scale().powi(2).max(0.2);
-            let ms = (work / beat).ceil().max(1.0) * beat;
+            // the page leaves out pictures of the screen to draw no more often than it was asked to
+            let least = (p.beat / beat).floor().max(1.0);
+            let ms = (work / beat).ceil().max(least) * beat;
             changes += (p.judge(ms, tells.then_some(work)) != Change::None) as usize;
             t += ms;
         }
@@ -256,6 +315,53 @@ mod tests {
             run(&mut p, 90.0, 20.0, true);
             p.choose(2, None);
             assert_eq!((p.tier, p.step), found);
+        }
+    }
+
+    #[test]
+    fn fewer_frames_leave_time_for_more_pixels() {
+        let mut at = [30.0, 60.0, 120.0].map(|fps| {
+            let mut p = Pace::new(2, Some(2));
+            p.aim(fps);
+            run_at(&mut p, 24.0, 120.0, true, 120.0);
+            assert!(p.frame_ms < 1.29 * 1000.0 / fps, "{} ms at {fps}", p.frame_ms);
+            p.scale()
+        });
+        assert_eq!(at[0], 1.0);
+        at.reverse();
+        assert!(at.is_sorted_by(|a, b| a < b), "{at:?}");
+    }
+
+    #[test]
+    fn a_chosen_resolution_is_kept() {
+        let mut p = Pace::new(2, Some(2));
+        assert!(p.fix(Some(0.77)) && !p.fix(Some(0.77)));
+        run(&mut p, 200.0, 20.0, true);
+        run(&mut p, 1.0, 90.0, true);
+        assert_eq!((p.scale(), p.trim(), p.tier), (0.77, 1.0, 2));
+        // the tier still follows the card if that is left to it
+        let mut p = Pace::new(2, None);
+        p.fix(Some(1.0));
+        run(&mut p, 60.0, 30.0, true);
+        assert_eq!((p.scale(), p.tier), (1.0, 0));
+        assert!(p.fix(None));
+        run(&mut p, 1.0, 120.0, true);
+        assert_eq!((p.scale(), p.tier), (1.0, 2));
+    }
+
+    #[test]
+    fn a_browser_that_holds_back_does_not_cost_pixels() {
+        for pick in [None, Some(2)] {
+            let mut p = Pace::new(2, pick);
+            run_at(&mut p, 4.0, 60.0, false, 60.0);
+            let best = (p.tier, p.step);
+            run_at(&mut p, 4.0, 90.0, false, 30.0);
+            assert_eq!((p.tier, p.step), best, "at 30 pictures a second, whatever is drawn");
+            assert_eq!(run_at(&mut p, 4.0, 300.0, false, 30.0), 0, "and it is not tried again and again");
+            // once it runs freely, a scene that is too much is noticed again
+            run_at(&mut p, 4.0, 20.0, false, 60.0);
+            run_at(&mut p, 40.0, 60.0, false, 60.0);
+            assert!((p.tier, p.step) < best && p.frame_ms < 21.5, "{} ms", p.frame_ms);
         }
     }
 

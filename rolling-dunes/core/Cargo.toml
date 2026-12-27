@@ -5,6 +5,7 @@ edition = "2021"
 description = "Rolling dunes: the land, the light and the renderer. No browser code, no window, no clock of its own."
 
 [dependencies]
+controls = { path = "../../controls" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
 bytemuck = { version = "1", features = ["derive"] }
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Windy hill</title>
-<meta name="claude:search" content="A live 3D hillside in the style of a hand-inked anime background: towering cumulus, wind moving through tall grass, a stone path, weathered rocks, an old oak, sea cliffs, a field of poppies, a swing, standing stones at sunset and a mirror tarn with mist, fireflies and starlings at dusk. Visitors travel between nine places, fly along with the gulls, look around, walk, stir grass and water, and change the wind and the time of day, from noon through night to dawn. Real-time WebGPU, cel shaded, written in Rust.">
+<meta name="claude:search" content="A live 3D hillside in the style of a hand-inked anime background: towering cumulus, wind moving through tall grass, a stone path, weathered rocks, an old oak, sea cliffs, a field of poppies, a swing, standing stones at sunset and a mirror tarn with mist, fireflies and starlings at dusk. Visitors travel between nine places, fly along with the gulls, look around, walk, fly, stir grass and water, and change the wind and the time of day, from noon through night to dawn. Real-time WebGPU, cel shaded, written in Rust.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="modulepreload" href="web.js">
 <link rel="preload" href="web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
@@ -50,7 +50,7 @@ body.bare h1,body.bare #bar,body.bare #hint{display:none}
 <body>
 <canvas id="c" tabindex="0" aria-label="Live 3D view of a windy grass hill by the sea under tall clouds"></canvas>
 <h1>Windy hill</h1>
-<p id="hint">Drag to look, scroll to zoom, W A S D to walk, 1 to 9 for the places. The pointer stirs grass and water.</p>
+<p id="hint">Drag or ← → to look, scroll to zoom, W A S D to walk, Shift to run, E and Q to fly up and down. 1 to 9 for the places, T for a round trip, Space to pause, H to hide the controls, M for the wind. The pointer stirs grass and water.</p>
 <div id="bar">
   <div class="row" id="views" role="group" aria-label="Places"></div>
   <div id="right">

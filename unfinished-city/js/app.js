@@ -53,11 +53,11 @@
   }
   function slip() {
     const list = touch ? [['Drag', 'Look around'], ['Pinch', 'Look closer'], ['Fly', 'Go where you look'], ['Light', 'Move the sun'], ['Back, next', 'Other sheets']]
-      : [['Drag', 'Look around'], ['Scroll', 'Look closer'], ['W A S D', 'Fly'], ['Q, E', 'Down, up'], ['Shift', 'Faster'], ['Space', 'Hold still'], ['< >', 'Other sheets'], ['L', 'Move the light'], ['N', 'Night'], ['F', 'Flip-book'], ['H', 'Hide the lettering']];
+      : [['Drag, < >', 'Look around'], ['Scroll', 'Look closer'], ['W A S D', 'Fly'], ['Q, E', 'Down, up'], ['Shift', 'Faster'], ['Space', 'Hold still'], ['1 - 9', 'Other sheets'], ['L', 'Move the light'], ['N', 'Night'], ['B', 'Flip-book'], ['F', 'Full screen'], ['H', 'Hide the lettering']];
     const ul = $('slip-list'); ul.replaceChildren(); let k = 0;
     for (const [a, b] of list) {
       const li = document.createElement('li'), key = document.createElement('b'), what = document.createElement('span'), read = document.createElement('span');
-      read.className = 'sr'; read.textContent = `${a === '< >' ? 'Left and right arrows' : a}: ${b}`; UC.letter(key, a, 9.4, { weight: 0.12 }); UC.letter(what, b, 9.4, { weight: 0.12 }); k = Math.max(k, +key.firstChild.getAttribute('width')); li.append(read, key, what); ul.append(li);
+      read.className = 'sr'; read.textContent = `${a.replace('< >', 'left and right arrows').replace(' - ', ' to ')}: ${b}`; UC.letter(key, a, 9.4, { weight: 0.12 }); UC.letter(what, b, 9.4, { weight: 0.12 }); k = Math.max(k, +key.firstChild.getAttribute('width')); li.append(read, key, what); ul.append(li);
     }
     ul.style.setProperty('--k', k + 'px');
   }
@@ -111,9 +111,10 @@
   const night = () => { S.night = !S.night; press('b-night', S.night); root.classList.toggle('night', S.night); E.night = S.night ? 1 : 0; if (S.phase === 'on' || S.phase === 'in') redraw(1.3); };
   const light = () => { const a = S.turn ? S.turn.b : S.sun[0]; S.turn = { a: S.sun[0], b: a + 0.95, t: 0 }; if (calm) { S.sun[0] = S.turn.b; S.turn = null; E.setSun(...S.sun); } };
   const bare = () => { S.bare = !S.bare; sheet.classList.toggle('bare', S.bare); keys(false); };
+  const whole = () => { (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.())?.catch(() => {}); };
   const keys = (on) => { $('slip').hidden = !on; $('b-keys').setAttribute('aria-expanded', !!on); };
   /* leave the sheet's own camera and carry on from exactly here */
-  function loosen() { if (S.free) return; S.me = pose(); S.free = true; S.look = { yaw: 0, pitch: 0, ty: 0, tp: 0 }; S.vel = [0, 0, 0]; say('Free flight'); if (S.hold) hold(false); }
+  function loosen() { if (S.free) return; S.me = pose(); S.free = true; S.look = { yaw: 0, pitch: 0, ty: 0, tp: 0 }; S.vel = [0, 0, 0]; say('Free flight'); }
   const fly = () => { if (S.phase === 'wait') return; if (!S.fly) loosen(); press('b-fly', S.fly = !S.fly); if (S.fly && S.hold) hold(false); };
 
   function hands() {
@@ -128,12 +129,13 @@
     });
     const up = (e) => { at.delete(e.pointerId); gap = 0; if (!at.size) page.classList.remove('held'); }; page.addEventListener('pointerup', up); page.addEventListener('pointercancel', up);
     sheet.addEventListener('wheel', (e) => { if ($('slip').contains(e.target)) return; e.preventDefault(); S.idle = 0; S.tz = clamp(S.tz * Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -120, 120) * 0.0016), 0.12, 1.3); }, { passive: false });
-    const MOVE = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, KeyQ: 1, KeyE: 1, ShiftLeft: 1, ShiftRight: 1 };
+    const FLY = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown'], MOVE = [...FLY, 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || S.phase === 'wait') return; const c = e.code, onButton = e.target instanceof HTMLButtonElement; S.idle = 0;
-      if (MOVE[c]) { S.keys.add(c); if (c[0] === 'K') { loosen(); if (S.hold) hold(false); } return; } if (e.repeat) return;
-      if (c === 'Space' && !onButton) { e.preventDefault(); hold(); } else if (c === 'ArrowRight') $('b-next').click(); else if (c === 'ArrowLeft') $('b-back').click();
-      else if (c === 'KeyL') light(); else if (c === 'KeyN') night(); else if (c === 'KeyF') flip(); else if (c === 'KeyH') bare(); else if (c === 'KeyK' || e.key === '?') keys($('slip').hidden); else if (c === 'Escape') { if (S.bare) bare(); keys(false); }
+      if (MOVE.includes(c)) { if (c[0] === 'A') e.preventDefault(); S.keys.add(c); if (FLY.includes(c)) loosen(); return; } if (e.repeat) return;
+      const digit = /^(?:Digit|Numpad)([1-9])$/.exec(c);
+      if (c === 'Space' && !onButton) { e.preventDefault(); hold(); } else if (digit && digit[1] <= sheets.length) turnTo(digit[1] - 1); else if (c === 'KeyF') whole();
+      else if (c === 'KeyL') light(); else if (c === 'KeyN') night(); else if (c === 'KeyB') flip(); else if (c === 'KeyH') bare(); else if (c === 'KeyK' || e.key === '?') keys($('slip').hidden); else if (c === 'Escape') { if (S.bare) bare(); keys(false); }
     });
     addEventListener('hashchange', () => { const i = asked(); if (location.hash !== own && i >= 0 && i !== (S.phase === 'out' ? S.next : S.i)) turnTo(i); });
     addEventListener('keyup', (e) => S.keys.delete(e.code)); addEventListener('blur', () => S.keys.clear());
@@ -145,13 +147,15 @@
   };
   const pose = () => { const p = S.free ? { ...S.me } : sheets[S.i].pose(S.t); p.yaw += S.look.yaw; p.pitch = clamp(p.pitch + S.look.pitch, -1.25, 1.25); return p; };
   function move(dt) {
-    const L = S.look, k = 1 - Math.exp(-dt * 13); if (!S.free && sheets[S.i].flies && S.idle > 3.5 && !S.hold) { const q = Math.exp(-dt * 0.7); L.ty *= q; L.tp *= q; }
+    const L = S.look, K = S.keys, on = (...a) => +a.some((c) => K.has(c)), left = on('ArrowLeft') - on('ArrowRight');
+    if (left) { S.idle = 0; L.ty += left * 1.3 * dt * view().fov * 1.05; } /* 1.3 page heights a second, as in the app */
+    const k = 1 - Math.exp(-dt * 13); if (!S.free && sheets[S.i].flies && S.idle > 3.5 && !S.hold) { const q = Math.exp(-dt * 0.7); L.ty *= q; L.tp *= q; }
     const base = S.free ? S.me.pitch : sheets[S.i].pose(S.t).pitch; L.tp = clamp(L.tp, -1.25 - base, 1.25 - base); L.yaw += (L.ty - L.yaw) * k; L.pitch += (L.tp - L.pitch) * k; S.zoom *= Math.pow(S.tz / S.zoom, k);
     if (!S.free) return;
-    const p = pose(), K = S.keys, on = (a) => (K.has(a) ? 1 : 0), cp = Math.cos(p.pitch), F = [Math.sin(p.yaw) * cp, Math.sin(p.pitch), Math.cos(p.yaw) * cp], R = [-Math.cos(p.yaw), 0, Math.sin(p.yaw)];
+    const p = pose(), cp = Math.cos(p.pitch), F = [Math.sin(p.yaw) * cp, Math.sin(p.pitch), Math.cos(p.yaw) * cp], R = [-Math.cos(p.yaw), 0, Math.sin(p.yaw)];
     /* what lies ahead decides how fast it is safe to go */
-    const ahead = E.probe(0.5, 0.5, 0.13), fast = K.has('ShiftLeft') || K.has('ShiftRight') ? 3.4 : 1, room = clamp(ahead * 0.42, 16, 90) * fast, fwd = on('KeyW') - on('KeyS') + (S.fly && !on('KeyS') ? 1 : 0), side = on('KeyD') - on('KeyA'), rise = on('KeyE') - on('KeyQ');
-    let want = V.add(V.add(V.mul(F, clamp(fwd, -1, 1) * room), V.mul(R, side * 26 * fast)), [0, rise * 26 * fast, 0]); if (S.hold) want = [0, 0, 0];
+    const ahead = E.probe(0.5, 0.5, 0.13), fast = K.has('ShiftLeft') || K.has('ShiftRight') ? 3.4 : 1, room = clamp(ahead * 0.42, 16, 90) * fast, fwd = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + (S.fly && !S.hold && !on('KeyS', 'ArrowDown') ? 1 : 0), side = on('KeyD') - on('KeyA'), rise = on('KeyE') - on('KeyQ');
+    let want = V.add(V.add(V.mul(F, clamp(fwd, -1, 1) * room), V.mul(R, side * 26 * fast)), [0, rise * 26 * fast, 0]);
     const q = 1 - Math.exp(-dt * 2.6); S.vel = V.lerp(S.vel, want, q); const into = V.dot(S.vel, F), lim = Math.max(0, (ahead - 7) * 1.5); if (into > lim) S.vel = V.mad(S.vel, F, lim - into);
     const m = S.me; m.x += S.vel[0] * dt; m.z += S.vel[2] * dt; m.y = clamp(m.y + S.vel[1] * dt, city.ground(UC.mod(m.x, city.P), UC.mod(m.z, city.P)) + 7, 2300);
   }

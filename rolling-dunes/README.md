@@ -8,19 +8,19 @@ Why it is built this way, and what the physics rest on: `PLAN.md`. What has been
 
 ## Moving about
 
-On the web page, and with fingers also on the scene's own page in the wallpaper app:
+Hands do the same as in every other scene, on the web page and on the scene's own page in the wallpaper app: `../controls/README.md` lists fingers, mouse, keys and game controllers. In the dunes this means:
 
-| | Look around | Move | Come closer |
-|---|---|---|---|
-| Fingers | drag with one | drag with two | spread two |
-| Mouse | drag | drag with the right button, or with Shift | wheel |
-| Keys | arrows | W A S D, and Q and E for down and up | |
+- **Move:** walk over the sand, or fly: the higher you are, the faster. Push in the lower left, or W A S D.
+- **Up and down:** the two buttons at the right, or E and Q. You can come down to a finger's breadth above the sand.
+- **Two fingers, or the right mouse button,** hold the ground and pull it along. Spread them, or turn the wheel, to come closer to what is there.
+- **Two taps** on the sand take you most of the way there, two on the sky bring you back to where you stood at first. So does the button of the place you are at, on the web page.
+- **Space** lets everything stand still. You can still look and walk around.
 
-Two quick taps in the app, or on the web page the button of the place you are at, bring you back to where you stood at first. On the web page keys 1 to 9 and 0, or the buttons, go to a place, and H hides the controls.
+On the web page keys 1 to 9 and 0, or the buttons, go to a place, T starts the tour, F fills the screen, and H hides the controls until the next tap.
 
-"Camera" lets the view move by itself: slowly through one place, or on the web page also from one place to the next. A finger on the picture stops that.
+"Camera" lets the view move by itself: slowly through one place, or on the web page also from one place to the next. Whoever moves the view stops that.
 
-"Endless flight" goes on by itself. There a finger only turns the view, and some seconds later one looks ahead again. It is a row of flights of about a minute each, with a moment of dark between them. No two in a row show the same kind of thing, such as grains or rocks, unless there is no other way, and the sun stands ahead, to one side or behind, in turn. Whoever does not want to wait presses "Endless flight" once more, or taps twice in the app. After two flights the next one goes over other ground, if that is ready by then: it is made while one flies.
+"Endless flight" goes on by itself. There you can only look around, and some seconds later you look ahead again; W and S, or the left thumb, set the pace. It is a row of flights of about a minute each, with a moment of dark between them. No two in a row show the same kind of thing, such as grains or rocks, unless there is no other way, and the sun stands ahead, to one side or behind, in turn. Whoever does not want to wait taps twice, or presses "Endless flight" once more. After two flights the next one goes over other ground, if that is ready by then: it is made while one flies.
 
 ## Another land
 
@@ -30,9 +30,9 @@ On a home screen fingers belong to the launcher, so there the wallpaper moves on
 
 ## How many pixels it draws
 
-The page draws as sharply as the device can: it begins with fewer pixels than the screen has, tries more while no frame comes late, and takes them back when it gets slow. "Controls" shows how many it draws, and how fast. In the app that is up to the setting "Detail".
+"Resolution: Dynamic" draws as sharply as the device can at the frames a second that are asked for: fewer pixels when it gets slow, more when there is time again. Whoever wants the same share of the pixels all the time chooses that instead. This works alike on the page and in the app, where "Detail" also sets how many pixels there may be at most. On the page "Controls" shows how many it draws, and how fast. The page keeps these choices for the next visit.
 
-"Upscaling: GSR 2", on the page and in the app, draws the land with fewer pixels and makes the picture out of several frames in a row, up to twice as wide and high as the land was drawn. It is off by default. At rest the picture is close to one drawn in full; while the view moves, edges may show small steps. The benchmark in the app can compare it with "Off".
+GSR 2, a button on the page and a switch in the app, draws the land with fewer pixels and makes the picture out of several frames in a row, up to twice as wide and high as the land was drawn. It is off by default. At rest the picture is close to one drawn in full; while the view moves, edges may show small steps. The benchmark in the app can compare both.
 
 ## Build
 
@@ -42,7 +42,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - `cargo run --release -p native -- OUT dusk:place=1,hour=18.2` writes `OUT/dusk.png`. `native/src/main.rs` lists all keys; `frames=10` also measures how long each pass takes, and `upscale=2` tries GSR 2. With `go=` you walk or fly off from a place, as visitors of the page do. With `at=`, `to=`, `pitch=` and others you can look from anywhere, to find new places. `seed=5` takes the picture on land 5, and `place=9,flown=2000` 2 km into the flight.
 - `cargo run --release -p grow -- erg OUT` grows the sand sea again; also `pan`, `ripples` and `light`. The sand sea takes about twelve minutes on four processor cores. Steps that are done are kept in `OUT` and not done again, so empty it after a change to the simulation. It also draws the land from above there.
 - `cargo run --release -p native --bin blow -- again erg OLD.f32 OUT 200 …` lays the bedrock under a land that was grown like that, lets the wind of today go over it once more, and makes the finer squares. `blow erg 5 OUT` makes land 5 as the scene does it. `blow sights` has to be run after the first land or a place on it has changed: it writes down what the scene looks for on other lands. The head of `native/src/bin/blow.rs` tells the rest.
-- `cargo run --release -p native --bin check` makes the calls of the wallpaper app with odd sizes, hours and settings, and goes through a day at every place to see that no picture is black. It also checks that quick fingers are not lost, that the first picture with GSR 2 is right, that sliding sand neither piles up without end nor vanishes, and that as much sand runs over the ground as is drawn. `check odd`, `check days` and `check slides` do a part each.
+- `cargo run --release -p native --bin check` makes the calls of the wallpaper app with odd sizes, hours and settings, and goes through a day at every place to see that no picture is black. It also checks that hands move the view and find back, that a slow device gets fewer pixels, that the first picture with GSR 2 is right, that sliding sand neither piles up without end nor vanishes, and that as much sand runs over the ground as is drawn. `check odd`, `check hands`, `check sharp`, `check days` and `check slides` do a part each.
 - `cargo test -p rolling-dunes` checks the shaders, the light, the marks in the sand, that no sand lies steeper than it can, that it piles up in the corners of rocks, that the ground has no gaps and hides nothing that can be seen, the camera, jumps of the clock, and the wallpaper's list of places.
 
 ## What is where
@@ -61,7 +61,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - `flights.rs` the endless flight: which flight comes next, and land for it that is made meanwhile. `sites.rs` finds where a flight is worth it, and `track.rs` a way for it. `charts.rs` all that has to be known about a square before it can be drawn. `work.rs` cuts long work into pieces, so that no picture waits for it.
 - `film.rs` how the camera moves by itself.
 - `rocks.rs` breaks a rock into its blocks, for an eye that is near or far. `drifts.rs` piles sand up beside it. `outcrops.rs` picks the triangles that can be seen, and draws them and what they keep of the sun and the sky.
-- `camera.rs` drags, pinches and keys. `lens.rs` what the eye sees from where it stands.
+- `camera.rs` what hands do to the view: it takes the `Moves` of `../controls`. `resolution.rs` how many pixels are drawn. `lens.rs` what the eye sees from where it stands.
 - `sky.rs`, `air.rs` and `moon.rs` sun, moon, sky and dust, in twelve wavelengths. `tile.rs` pours the small heap of grains.
 - `upscale.rs` GSR 2: a large picture out of several small ones.
 - `wallpaper.rs` the scene as a live wallpaper: the calls of `../wallpaper-app/INTERFACE.md`.
@@ -83,4 +83,4 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 
 ## Whose work is in it
 
-`core/src/shaders/upscale.wgsl` is Snapdragon Game Super Resolution 2, rewritten in WGSL and changed for this scene. Copyright (c) 2023-2024, Qualcomm Innovation Center, Inc., under the BSD 3-clause license. Its full text, which has to stay with the code, stands at the head of that file.
+`core/src/shaders/upscale.wgsl` is Snapdragon Game Super Resolution 2, rewritten in WGSL and changed for this scene. Copyright (c) 2023-2024, Qualcomm Innovation Center, Inc., under the BSD 3-clause license. Its full text has to stay with the code and with every copy of the scene: it stands at the head of that file, and as `gsr2-license.txt` beside it, which goes along with the page and the app.

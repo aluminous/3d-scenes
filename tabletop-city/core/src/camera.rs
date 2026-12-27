@@ -63,6 +63,10 @@ pub struct Steer {
     pub right: f64,
     pub turn: f64,
     pub back: f64,
+    /// straight up into the air, over the spot in view
+    pub up: f64,
+    /// in a hurry
+    pub fast: bool,
 }
 
 pub struct Camera {
@@ -75,6 +79,8 @@ pub struct Camera {
     pub drifts: bool,
     /// somebody holds on to the picture
     pub held: bool,
+    /// the city stands still, and so does the camera when left alone
+    pub still: bool,
     /// flights are left out, for those who prefer less motion
     pub calm: bool,
     /// follows without any delay, for tests
@@ -141,6 +147,7 @@ impl Camera {
             steer: Steer::default(),
             drifts: true,
             held: false,
+            still: false,
             calm: false,
             at_once: false,
             lean: [0.0; 2],
@@ -313,19 +320,25 @@ impl Camera {
     }
 
     fn steered(&mut self, world: &World, dt: f64) {
-        let Steer { ahead, right, turn, back } = self.steer;
-        if self.steer == Steer::default() {
+        let Steer { ahead, right, turn, back, up, fast } = self.steer;
+        if [ahead, right, turn, back, up] == [0.0; 5] {
             return;
         }
         self.touch();
         self.pick = None;
         let g = &mut self.goal;
-        let v = g.d * 0.55 * dt;
+        let v = g.d * if fast { 1.2 } else { 0.55 } * dt;
         let (s, c) = g.az.sin_cos();
         g.t[0] += (right * c - ahead * s) * v;
         g.t[2] += (-right * s - ahead * c) * v;
         g.az += turn * dt * 0.9;
         g.d *= (back * dt * 1.2).exp();
+        if up != 0.0 {
+            // it keeps its place on the map, and goes on looking at the same spot
+            let (away, high) = (g.d * g.el.cos(), g.d * g.el.sin() + up * v);
+            g.el = clamp(high.atan2(away), 0.13, 1.45);
+            g.d = high.hypot(away);
+        }
         if ahead != 0.0 || right != 0.0 {
             self.settle(world);
         }
@@ -357,7 +370,7 @@ impl Camera {
             }
         }
         self.steered(world, dt);
-        if self.drifts && self.idle > 5.0 && self.flight.is_none() && !self.held {
+        if self.drifts && self.idle > 5.0 && self.flight.is_none() && !self.held && !self.still {
             let near = 0.12 + 0.88 * smooth(160.0, 600.0, self.goal.d);
             self.goal.az += dt * 0.012 * (time * 0.05).cos() * smooth(5.0, 9.0, self.idle) * near;
         }

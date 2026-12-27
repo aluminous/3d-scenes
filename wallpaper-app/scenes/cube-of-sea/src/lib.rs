@@ -11,7 +11,7 @@ struct Sea(Wallpaper);
 
 fn input(i: &Input) -> wallpaper::Input {
     let ([x, y, finger], [cube, sea, yacht, zoom, ..]) = (i.touch, i.settings);
-    wallpaper::Input { dt: i.dt, settings: [cube, sea, yacht, zoom], page: i.page, tilt: i.tilt, down: i.down, touch: (finger > 0.0).then_some([x, y]) }
+    wallpaper::Input { dt: i.dt, settings: [cube, sea, yacht, zoom], page: i.page, tilt: i.tilt, down: i.down, touch: (finger > 0.0).then_some([x, y]), moves: i.moves }
 }
 
 impl Core for Sea {

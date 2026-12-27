@@ -177,6 +177,12 @@ impl Hill {
         self.scene.air.sways = sways;
     }
 
+    /// Whether the visitor goes on to the next place by itself. That ends when they walk.
+    #[wasm_bindgen(getter)]
+    pub fn tour(&self) -> bool {
+        self.scene.visit.tour
+    }
+
     #[wasm_bindgen(setter)]
     pub fn set_tour(&mut self, tour: bool) {
         self.scene.visit.tour = tour;
@@ -192,9 +198,9 @@ impl Hill {
         self.scene.blow([right, ahead], strength);
     }
 
-    /// Which way the visitor walks: ahead and to the right, from -1 to 1.
-    pub fn walk(&mut self, ahead: f64, right: f64, run: bool) {
-        self.scene.visit.steps = Steps { ahead, right, run };
+    /// Which way the visitor walks or flies: ahead, to the right and up, from -1 to 1.
+    pub fn walk(&mut self, ahead: f64, right: f64, rise: f64, run: bool) {
+        self.scene.visit.steps = Steps { ahead, right, rise, run };
     }
 
     /// The view is dragged, by parts of the canvas's height.

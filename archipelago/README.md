@@ -10,6 +10,10 @@ A generated view from above the clouds: islands, sea, trees, weather and a whole
   - `bench/` the speed test page, which runs the web page's own code beside the engine.
   - `tools/shaders.py` makes `core/shaders` and `core/src/programs.rs` from `core/glsl`. `tools/compare` checks that the engine draws the same picture.
 
+## Controls
+
+The same as in the other scenes, see `../controls`. Drag or the left and right arrows look around, Page up and Page down look up and down. W and S or the up and down arrows fly faster and slower, down to a stop, and the pace stays. A and D turn the flight. E and Q, wheel or pinch change the altitude. Shift hurries. Space pauses (W and S then fly on for as long as they are held), H hides the controls, F is full screen. `core/src/flight.rs` holds what this means for the flight, for the page's keys and for the app.
+
 ## Build
 
 - After changing a shader in `core/glsl`: `tools/shaders.py path/to/naga` (naga-cli 31).

@@ -4,7 +4,8 @@ use crate::gpu::Gpu;
 use crate::math::*;
 use crate::scene::{Effort, Scene};
 use crate::views::VIEWS;
-use crate::visit::Aside;
+use crate::visit::{Aside, Steps};
+pub use controls::Moves;
 use wgpu::*;
 
 /// What can change from one frame to the next.
@@ -22,6 +23,8 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Where a finger is, from 0 to 1 from the upper left.
     pub touch: Option<[f32; 2]>,
+    /// What a hand does, where the scene can be controlled. None behind the icons of a home screen: there it only plays.
+    pub moves: Option<&'a Moves>,
 }
 
 /// How much farther to the right to look at each place when the screen is upright: the places were framed for a wide page.
@@ -45,6 +48,55 @@ pub struct Wallpaper {
     page: f64,
     tilt: [f64; 2],
     turn: f64,
+    hand: Hand,
+}
+
+/// What the scene remembers of the hand that controls it.
+#[derive(Default)]
+struct Hand {
+    /// It has done something since the place was picked. Until the next pick the visitor stays where they are.
+    took: bool,
+    /// Where it was, whether a finger was down, and for how many more seconds a mouse without a button parts the grass.
+    at: Option<[f32; 2]>,
+    down: bool,
+    hovers: f64,
+}
+
+impl Hand {
+    /// Where the hand touches the scene. Two fingers zoom, and one on the thumb stick is not meant for the grass.
+    fn touches(&mut self, m: &Moves, dt: f64) -> Option<[f32; 2]> {
+        let fingers = m.fingers.iter().filter(|f| f[2] > 0.);
+        let down = fingers.clone().count() > 0;
+        // a finger that has just been lifted has not moved like a mouse
+        let moved = self.at.is_some_and(|at| at != m.at) && !down && !self.down;
+        self.hovers = if down {
+            0.
+        } else {
+            if moved {
+                HOVERS
+            } else {
+                self.hovers - dt
+            }
+        };
+        (self.at, self.down) = (Some(m.at), down);
+        match m.held {
+            0 => (self.hovers > 0.).then_some(m.at),
+            // the thumb stick is on the left
+            1 => fingers.map(|f| [f[0], f[1]]).max_by(|a, b| a[0].total_cmp(&b[0])),
+            _ => None,
+        }
+    }
+}
+
+/// Seconds for which grass stays parted under a mouse that rests.
+const HOVERS: f64 = 2.;
+/// A finger that lets go sends a gust if it would turn the view this far in a second, and so strong a one for each time as far.
+const FLICK: f64 = 1.5;
+const FORCE: f64 = 0.23;
+
+/// How many heights of the picture a drag over 1 is, which goes by the shorter side.
+fn drag_unit([w, h]: [u32; 2]) -> f64 {
+    (1.2 * f64::from(w) / f64::from(h.max(1))).min(1.)
 }
 
 /// How much work goes into a picture, and how many of its pixels go to a dp.
@@ -102,7 +154,18 @@ impl Wallpaper {
         while scene.prepare() < 1. {}
         scene.visit.tour = place == TOUR;
         let turn = UPRIGHT[view];
-        Self { scene, quality, place, upright: true, was: 0.5, calm: 0., page: 0.5, tilt: [0.; 2], turn }
+        Self {
+            scene,
+            quality,
+            place,
+            upright: true,
+            was: 0.5,
+            calm: 0.,
+            page: 0.5,
+            tilt: [0.; 2],
+            turn,
+            hand: Hand::default(),
+        }
     }
 
     /// `width` and `height`: of the window, in pixels. `density`: how many of them go to a dp. Returns the size to draw at.
@@ -128,12 +191,16 @@ impl Wallpaper {
         scene.pick_hour(light(input.hour.into()));
         scene.air.wind = clamp(setting(input.settings, 1, 0.5), 0., 1.);
         scene.layer = u32::from(setting(input.settings, 2, 0.) >= 0.5);
-        scene.pointer = input.touch.filter(|t| t.iter().all(|v| v.is_finite())).map(|t| t.map(f64::from));
+        let touch = input.moves.map_or(input.touch, |m| self.hand.touches(m, dt));
+        scene.pointer = touch.filter(|t| t.iter().all(|v| v.is_finite())).map(|t| t.map(f64::from));
 
         let place = setting(input.settings, 0, 0.) as usize;
         let back = dt == 0.;
-        if place != self.place || back && place == ANOTHER_EACH_TIME {
+        // without a hand it plays again from the place that was picked
+        let left = input.moves.is_none() && self.hand.took;
+        if place != self.place || left || back && place == ANOTHER_EACH_TIME && !self.hand.took {
             self.place = place;
+            self.hand.took = false;
             scene.visit.tour = place == TOUR;
             let view = match place {
                 ANOTHER_EACH_TIME => (scene.visit.view + 1) % VIEWS.len(),
@@ -149,10 +216,35 @@ impl Wallpaper {
         if back {
             scene.arrive();
         }
+        self.obey(input.moves);
         self.blow(input, dt);
         self.follow(input, dt);
         self.scene.step(dt);
         self.scene.draw(target);
+    }
+
+    /// Does what the hand wants, as the web page does.
+    fn obey(&mut self, moves: Option<&Moves>) {
+        let scene = &mut self.scene;
+        scene.air.moves = moves.is_none_or(|m| m.pause == 0);
+        let still = Moves::default();
+        let m = moves.unwrap_or(&still);
+        let [right, ahead] = m.walk.map(f64::from);
+        scene.visit.steps = Steps { ahead, right, rise: m.rise.into(), run: m.run > 0 };
+        if !m.busy() {
+            return;
+        }
+        self.hand.took = true;
+        scene.visit.tour = false;
+        let unit = drag_unit(scene.size());
+        // the view goes against the hand, and `drag` wants to know about the hand
+        scene.drag([-f64::from(m.look[0]) * unit, f64::from(m.look[1]) * unit]);
+        scene.visit.magnify(m.zoom.into());
+        let flick = m.flick.map(|v| -f64::from(v));
+        let pace = hypot(flick[0], flick[1]);
+        if pace > FLICK {
+            scene.blow(flick, clamp(pace * FORCE, 0.4, 1.));
+        }
     }
 
     /// A swipe from one home screen to the next sends a gust over the hill, the way the finger goes.
@@ -191,6 +283,30 @@ impl Wallpaper {
 mod tests {
     use super::*;
     use crate::palette::hours_between;
+
+    #[test]
+    fn a_hand_parts_the_grass_but_the_thumb_does_not() {
+        let mut hand = Hand::default();
+        let mouse = |at| Moves { at, ..Moves::default() };
+        let (rest, thumb, finger) = ([0.5; 2], [0.2, 0.8, 1.], [0.7, 0.6, 1.]);
+        assert_eq!(hand.touches(&mouse(rest), 0.), None);
+
+        assert_eq!(hand.touches(&mouse([0.4, 0.8]), 0.1), Some([0.4, 0.8]));
+        assert_eq!(hand.touches(&mouse([0.4, 0.8]), 1.), Some([0.4, 0.8]));
+        assert_eq!(hand.touches(&mouse([0.4, 0.8]), 1.5), None);
+        let walks = Moves { fingers: [thumb, [0.; 3]], at: [0.2, 0.8], ..Moves::default() };
+        assert_eq!(hand.touches(&walks, 0.1), None);
+        let both = Moves { held: 1, fingers: [thumb, finger], ..walks };
+        assert_eq!(hand.touches(&both, 0.1), Some([0.7, 0.6]));
+        assert_eq!(hand.touches(&Moves { held: 2, ..both }, 0.1), None);
+        assert_eq!(hand.touches(&mouse([0.7, 0.61]), 0.1), None, "lifted");
+    }
+
+    #[test]
+    fn a_drag_goes_by_the_shorter_side() {
+        assert_eq!(drag_unit([1600, 1000]), 1.);
+        assert_eq!(drag_unit([1000, 2000]), 0.6);
+    }
 
     #[test]
     fn places_are_listed_in_order() {

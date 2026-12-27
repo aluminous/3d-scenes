@@ -10,6 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 brutalist-city = { path = "../core" }
+controls = { path = "../../controls" }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "webgpu"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

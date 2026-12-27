@@ -12,6 +12,8 @@ pub struct Input {
     /// Keys or a thumb stick: x to the right, y forward, each -1..1.
     pub walk: Vec2,
     pub run: bool,
+    /// Up or down, -1..1. The first bit of it takes the visitor off the ground.
+    pub rise: f32,
     /// Radians to turn right and up since the last frame.
     pub look: Vec2,
     /// How much closer to look since the last frame, as a logarithm: 0 is no change, 0.69 halves the view.
@@ -47,6 +49,12 @@ fn wade(swell: f32) -> f32 {
     mix(-0.62, -0.25, smooth(0.7, 1.6, swell))
 }
 
+/// How high a visitor can fly, and how fast, in metres and metres a second.
+const CEILING: f32 = 40.0;
+fn soaring(run: bool) -> f32 {
+    if run { 12.0 } else { 5.0 }
+}
+
 /// Direction through a point of the picture.
 fn ray(cam: &Camera, aspect: f32, at: Vec2) -> Vec3 {
     let t = cam.tans(aspect);
@@ -73,6 +81,9 @@ pub struct Visitor {
     /// The camera floats above the ground until the first step.
     afloat: bool,
     height: f32,
+    /// Flying: up in the air until the visitor comes down to the ground again.
+    flying: bool,
+    lift: f32,
     touched: Option<(Vec3, bool)>,
     splash: f32,
     splash_at: Vec2,
@@ -93,6 +104,8 @@ impl Visitor {
             left: false,
             afloat: true,
             height: c.pos.y,
+            flying: false,
+            lift: 0.0,
             touched: None,
             splash: 0.0,
             splash_at: Vec2::ZERO,
@@ -112,6 +125,7 @@ impl Visitor {
         self.aim = vec2(to.yaw, to.pitch);
         self.fov = to.fov;
         self.height = to.pos.y;
+        self.flying = false;
         if self.calm {
             *cam = to;
             self.glide = None;
@@ -129,13 +143,14 @@ impl Visitor {
         self.aim = vec2(at.yaw, at.pitch);
         self.fov = at.fov;
         self.height = at.pos.y;
+        self.flying = false;
         self.sway = Vec2::ZERO;
         *cam = at;
     }
 
     #[allow(clippy::too_many_arguments)]
     pub fn step(&mut self, input: &Input, dt: f32, cam: &mut Camera, aspect: f32, land: &Terrain, water: &mut Water, swell: f32) {
-        let moving = input.walk.length_squared() > 1e-4;
+        let moving = input.walk.length_squared() > 1e-4 || input.rise != 0.0;
         cam.yaw -= self.sway.x;
         cam.pitch -= self.sway.y;
         if let Some(g) = &mut self.glide {
@@ -185,14 +200,23 @@ impl Visitor {
         let (fwd, right) = (vec2(s, -c), vec2(c, s));
         let mut p = vec2(cam.pos.x, cam.pos.z);
         let ground = land.at(p);
+        // nobody can sink into the ground they stand on
+        let up_there = self.height > ground.max(wade) + EYE + 0.5;
+        if !self.flying && (input.rise > 0.0 || input.rise < 0.0 && up_there) {
+            (self.flying, self.lift) = (true, 0.0);
+        }
         let deep = smooth(-0.05, wade, ground);
-        let pace = if input.run { 5.2 } else { 2.3 } * mix(1.0, 0.45, deep);
+        let pace = match (self.flying, input.run) {
+            (true, run) => soaring(run),
+            (false, true) => 5.2 * mix(1.0, 0.45, deep),
+            (false, false) => 2.3 * mix(1.0, 0.45, deep),
+        };
         let want = (fwd * stick.y + right * stick.x) * pace;
         self.vel += (want - self.vel) * (1.0 - (-dt * 9.0).exp());
         if stick == Vec2::ZERO && self.vel.length() < 0.02 {
             self.vel = Vec2::ZERO;
         }
-        if self.vel == Vec2::ZERO && self.afloat {
+        if self.vel == Vec2::ZERO && self.afloat && !self.flying {
             return;
         }
         self.afloat = false;
@@ -203,11 +227,12 @@ impl Visitor {
         let up = -vec2(n.x, n.z).normalize_or_zero();
         let next = land.at(p + step.normalize_or_zero() * 0.4);
         let climb = step.dot(up);
-        if (n.y < 0.72 && climb > 0.0) || (next < wade && next < ground) {
+        if !self.flying && ((n.y < 0.72 && climb > 0.0) || (next < wade && next < ground)) {
             step -= up * climb;
         }
         p += step;
-        for q in &land.posts {
+        let above = self.flying && self.height > ground + 6.0;
+        for q in land.posts.iter().filter(|_| !above) {
             let d = p - vec2(q.x, q.y);
             let r = q.z + 0.28;
             if d.length_squared() < r * r {
@@ -215,12 +240,18 @@ impl Visitor {
             }
         }
         // a visitor who comes down from a view out at sea is led back in, not put there
-        let inside = p.clamp(vec2(-52.0, -20.0), vec2(56.0, 58.0));
+        let room = if self.flying { 40.0 } else { 0.0 };
+        let inside = p.clamp(vec2(-52.0, -20.0 - room), vec2(56.0, 58.0));
         p = inside + (p - inside) * (-dt * 3.0).exp();
         let went = p.distance(was);
         let ground = land.at(p);
         // settle onto the feet, softly when coming down from a high view
         let rest = ground.max(wade - 0.05) + EYE;
+        if self.flying {
+            self.soar(input, rest, dt);
+            cam.pos = vec3(p.x, self.height, p.y);
+            return;
+        }
         let k = 1.0 - (-dt * if (self.height - rest).abs() > 1.0 { 3.0 } else { 9.0 }).exp();
         self.height += (rest - self.height) * k;
         self.walked += went;
@@ -248,6 +279,17 @@ impl Visitor {
                 let depth = mix(0.026, 0.046, smooth(0.35, 0.9, ground));
                 water.pending.push(Press { pos: p + side, dir, radius: 0.0, depth });
             }
+        }
+    }
+
+    /// Up and down in the air, never lower than standing on the ground. Coming down to it ends the flight.
+    fn soar(&mut self, input: &Input, rest: f32, dt: f32) {
+        let want = input.rise.clamp(-1.0, 1.0) * soaring(input.run) * 0.7;
+        self.lift += (want - self.lift) * (1.0 - (-dt * 6.0).exp());
+        self.height = (self.height + self.lift * dt).min(CEILING);
+        if self.height <= rest {
+            self.height = rest + (self.height - rest) * (-dt * 9.0).exp();
+            self.flying = input.rise > 0.0 || self.lift > 0.0;
         }
     }
 
@@ -320,5 +362,32 @@ impl Visitor {
             }
         }
         self.touched = hit;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_visitor_flies_up_stays_there_and_lands_on_the_feet() {
+        let mut v = Visitor::new(&Camera::new(vec3(0.0, 3.0, 10.0), 0.0, 0.0, 55.0));
+        let mut fly = |rise: f32, seconds: f32| {
+            v.flying |= rise != 0.0;
+            for _ in 0..(seconds * 60.0) as usize {
+                if v.flying {
+                    v.soar(&Input { rise, ..Default::default() }, 3.0, 1.0 / 60.0);
+                }
+            }
+            (v.height, v.flying)
+        };
+        let (high, _) = fly(1.0, 2.0);
+        assert!((8.0..11.0).contains(&high), "{high}");
+        let (rest, _) = fly(0.0, 2.0);
+        assert!(rest - high < 1.0);
+        assert_eq!(fly(0.0, 1.0), fly(0.0, 0.0));
+        assert_eq!(fly(1.0, 60.0), (CEILING, true));
+        let (low, flying) = fly(-1.0, 60.0);
+        assert!((2.9..=3.0).contains(&low) && !flying, "{low}");
     }
 }

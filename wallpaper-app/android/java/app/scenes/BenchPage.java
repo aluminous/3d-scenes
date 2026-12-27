@@ -20,6 +20,8 @@ import java.util.Locale;
 public class BenchPage extends Activity {
     private static final String[] DETAIL = { "Low", "Medium", "High" };
     private static final String EXTRAS = "Ray tracing and GSR 2";
+    /** A frame that takes longer, in milliseconds, is measured only once: a second turn would tell nothing new, and take long. */
+    private static final float SLOW = 200;
     /** One thing to measure, and what came of its two turns. */
     private static final class Case {
         final Scene scene;
@@ -30,13 +32,14 @@ public class BenchPage extends Activity {
         final int extras;
         final List<float[]> turns = new ArrayList<>(); // frame, processor, width, height, loading
         String problem;
+        boolean slow; // only for the thread that measures
         Case(Scene s, String name, int quality, float hour, float[] values, int extras) { scene = s; this.name = name; this.quality = quality; this.hour = hour; this.values = values; this.extras = extras; }
         float mean(int i) { float sum = 0; for (float[] t : turns) sum += t[i]; return sum / turns.size(); }
     }
 
     private Scene scene;
     private SharedPreferences chosen;
-    private int subject; // 0 detail, then time of day if the scene has it, then its settings, then its extras if it has any, then every scene
+    private int subject; // 0 detail, then time of day if the scene has it, then its settings, then its extras if it has any, then its own trials, then every scene
     private final List<String> subjects = new ArrayList<>();
     private TextView state;
     private LinearLayout rows;
@@ -55,12 +58,13 @@ public class BenchPage extends Activity {
         if (scene.hour) subjects.add("Time of day");
         for (Scene.Setting s : scene.settings) subjects.add(s.name);
         if (scene.can != 0) subjects.add(EXTRAS);
+        if (scene.trialsName != null) subjects.add(scene.trialsName);
         subjects.add("Every scene");
 
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.addView(Ui.text(this, "Benchmark: " + scene.name, 22, Color.WHITE));
-        TextView about = Ui.text(this, "Draws out of sight, as fast as the phone can. One thing changes, the rest stays as you set it. Every choice gets two turns, the second in reverse order, so a phone that slows down is fair to all.", 14, Ui.SOFT);
+        TextView about = Ui.text(this, "Draws out of sight, as fast as the phone can. One thing changes, the rest stays as you set it. Every choice gets two turns, the second in reverse order, so a phone that slows down is fair to all. What is very slow gets only one.", 14, Ui.SOFT);
         about.setPadding(0, Ui.dp(this, 4), 0, 0);
         list.addView(about);
         list.addView(Ui.choice(this, "Compare", subjects.toArray(new String[0]), 0, i -> subject = i));
@@ -90,6 +94,7 @@ public class BenchPage extends Activity {
         if (subject == 0) for (int i = 0; i < 3; i++) l.add(new Case(scene, DETAIL[i], i, hour, now, extras));
         else if (subject == subjects.size() - 1) for (Scene s : Scene.all(this)) l.add(new Case(s, s.name, quality, Stage.hour(s.chosen(this)), s.values(s.chosen(this)), s.extras(s.chosen(this))));
         else if (subjects.get(subject).equals(EXTRAS)) { for (int e = 0; e <= scene.can; e++) if ((e & ~scene.can) == 0) l.add(new Case(scene, Scene.names(e), quality, hour, now, e)); }
+        else if (own()) for (Scene.Trial t : scene.trials) l.add(new Case(scene, t.name, quality, Float.isNaN(t.hour) ? hour : t.hour, now, t.extras));
         else if (subject < first) for (int h = 0; h < 24; h += 6) l.add(new Case(scene, h + ":00", quality, h, now, extras));
         else {
             Scene.Setting s = scene.settings.get(subject - first);
@@ -102,6 +107,8 @@ public class BenchPage extends Activity {
         }
         return l;
     }
+
+    private boolean own() { return subjects.get(subject).equals(scene.trialsName); }
 
     private void start() {
         if (running) return;
@@ -127,7 +134,7 @@ public class BenchPage extends Activity {
         Scene open = null;
         for (int k = 0; k < 2 * n && !stopped; k++) {
             Case c = all.get(k < n ? k : 2 * n - 1 - k);
-            if (c.problem != null) continue;
+            if (c.problem != null || c.slow) continue;
             String text = "Turn " + (k + 1) + " of " + 2 * n + ": " + c.name;
             runOnUiThread(() -> show(text, about));
             try {
@@ -139,6 +146,7 @@ public class BenchPage extends Activity {
                 }
                 float[] t = Native.benchMeasure(bench, c.quality, c.hour, c.values, c.extras, seconds);
                 String name = Native.benchChip(bench);
+                c.slow = t[0] > SLOW;
                 runOnUiThread(() -> { c.turns.add(t); chip = name; });
             } catch (IllegalStateException | LinkageError e) {
                 if (bench == 0) open = null;
@@ -169,14 +177,14 @@ public class BenchPage extends Activity {
         boolean every = subject == subjects.size() - 1;
         if (subject != 0) s.append("\nDetail: ").append(DETAIL[chosen.getInt("quality", 1)]);
         if (every) return s.append("\nEach scene with its own settings").toString();
-        if (scene.hour && subject != 1) { float h = Stage.hour(chosen); s.append(String.format(Locale.ROOT, "\nTime of day: %d:%02d", (int) h, (int) (h * 60) % 60)); }
+        if (scene.hour && subject != 1 && !own()) { float h = Stage.hour(chosen); s.append(String.format(Locale.ROOT, "\nTime of day: %d:%02d", (int) h, (int) (h * 60) % 60)); }
         float[] v = scene.values(chosen);
         for (int i = 0; i < v.length; i++) {
             Scene.Setting t = scene.settings.get(i);
             if (subject != i + (scene.hour ? 2 : 1)) s.append("\n").append(t.name).append(": ").append(t.choices != null ? t.choices[Math.min(Math.max(Math.round(v[i]), 0), t.choices.length - 1)] : String.format(Locale.ROOT, "%.2f", v[i]));
         }
         int on = scene.extras(chosen);
-        if (!subjects.get(subject).equals(EXTRAS)) for (int e : new int[] { Scene.RAYS, Scene.GSR2 }) if ((scene.can & e) != 0) s.append("\n").append(Scene.names(e)).append((on & e) != 0 ? ": on" : ": off");
+        if (!subjects.get(subject).equals(EXTRAS) && !own()) for (int e : new int[] { Scene.RAYS, Scene.GSR2 }) if ((scene.can & e) != 0) s.append("\n").append(Scene.names(e)).append((on & e) != 0 ? ": on" : ": off");
         return s.toString();
     }
     private void show(String now, String about) {

@@ -77,8 +77,9 @@ WebGPU has no geometry shaders. Compute shaders with indirect draws do that work
 - Real grass on the open meadow, out to where the fields begin. The page only painted it. It costs less than 3 % of a frame.
 - By itself: mist over water and low ground from dusk to morning, starlings that gather at dusk, a lighthouse whose lamp goes round by night, spray where waves meet the cliff, light that fireflies throw on grass and water, a light of its own for dawn, and a round trip that goes from place to place.
 - By hand: grass and water part under a finger, a flick sends a gust, and gusts whirl up petals.
+- On foot anywhere, E takes off for a free flight over the hill, up to 130 m high and 460 m from its middle.
 - The panel says how many frames a second the page draws and how long each one takes.
-- As a wallpaper: the view follows the home screen and the tilt of the phone, and a swipe sends a gust. Without those inputs it looks right too.
+- As a wallpaper: the view follows the home screen and the tilt of the phone, and a swipe sends a gust. Without those inputs it looks right too. On the app's own page and in the Mac window it is controlled as on the web.
 
 ## Repaired on the way
 

@@ -1,9 +1,11 @@
 #![cfg(target_arch = "wasm32")]
 //! Rolling dunes on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
+use controls::{page_hands, Beat, Hands};
 use rolling_dunes::camera::Camera;
-use rolling_dunes::film::{Film, Moves};
+use rolling_dunes::film::{Film, Ride};
 use rolling_dunes::places::PLACES;
-use rolling_dunes::{Effort, Gpu, Now, Scene};
+use rolling_dunes::resolution::Resolution;
+use rolling_dunes::{Effort, Gpu, Now, Scene, PAUSE};
 use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -37,12 +39,29 @@ pub struct Dunes {
     now: Now,
     camera: Camera,
     film: Film,
+    hands: Hands,
+    /// Somebody has tapped the picture.
+    tapped: bool,
+    /// Nothing moves on by itself after a hand has let go of it.
+    calm: bool,
+    /// Which pictures of the screen get a frame, and with how many pixels.
+    beat: Beat,
+    resolution: Resolution,
+    /// How many pixels there are has changed since the last frame. A canvas is empty after that, so it waits for the next one.
+    other: bool,
 }
+
+page_hands!(Dunes, hands);
 
 #[wasm_bindgen]
 impl Dunes {
-    /// `fine`: how large a square of ground may be, against how far away it is.
-    pub async fn open(canvas: web_sys::HtmlCanvasElement, fine: f32, place: usize) -> Result<Dunes, JsValue> {
+    /// `fine`: how large a square of ground may be, against how far away it is. `calm`: for visitors who like less motion.
+    pub async fn open(
+        canvas: web_sys::HtmlCanvasElement,
+        fine: f32,
+        place: usize,
+        calm: bool,
+    ) -> Result<Dunes, JsValue> {
         let size = [canvas.width(), canvas.height()];
         let mut d = InstanceDescriptor::new_without_display_handle();
         d.backends = Backends::BROWSER_WEBGPU;
@@ -97,7 +116,24 @@ impl Dunes {
             touch: None,
             light: 1.,
         };
-        Ok(Dunes { scene, surface, config, lost, wrong, now, camera, film: Film::default() })
+        let (hands, beat, resolution) = (Hands::new(true), Beat::new(60.), Resolution::new(1., false));
+        let film = Film::default();
+        Ok(Dunes {
+            scene,
+            surface,
+            config,
+            lost,
+            wrong,
+            now,
+            camera,
+            film,
+            hands,
+            tapped: false,
+            calm,
+            beat,
+            resolution,
+            other: false,
+        })
     }
 
     /// Resolves when the graphics card has done all it was given.
@@ -117,27 +153,84 @@ impl Dunes {
         self.wrong.get().cloned()
     }
 
-    /// To be called after the canvas has changed its size.
-    pub fn resize(&mut self, width: u32, height: u32) {
-        (self.config.width, self.config.height) = (width, height);
-        self.surface.configure(&self.scene.gpu.device, &self.config);
-        self.scene.resize([width, height]);
-        self.camera.resize([width as f32, height as f32]);
+    /// The canvas is so large, in pixels of the screen, and gets `most` of them at most along an edge.
+    pub fn resize(&mut self, width: u32, height: u32, most: f32) {
+        self.resolution.limit([width, height], most);
+        self.other = true;
     }
 
-    /// How many times larger each way the canvas is than the land is drawn: GSR 2 makes the rest. 1: just as large.
-    pub fn upscale(&mut self, by: f32) {
-        self.scene.set_upscale(by);
+    /// What the land is drawn at, and the picture that is made of that, in pixels.
+    pub fn drawn(&self) -> Vec<u32> {
+        [self.scene.drawn(), self.scene.size()].concat()
     }
 
-    /// Draws the scene `seconds` after the last time.
+    /// The frames that are wanted in a second, 0 for as many as the screen shows.
+    pub fn set_rate(&mut self, fps: f32) {
+        self.beat.rate = fps.max(0.);
+    }
+
+    /// The share of the canvas to draw at, along an edge, or 0 for as much as there is time for.
+    pub fn set_resolution(&mut self, share: f32) {
+        self.other |= self.resolution.choose(share);
+    }
+
+    /// Whether GSR 2 makes the picture larger than the land is drawn.
+    pub fn upscale(&mut self, on: bool) {
+        self.other |= self.resolution.upscale(on);
+    }
+
+    /// The first picture, with all the pixels it may have, took so many milliseconds.
+    pub fn begin(&mut self, ms: f32) {
+        self.resolution.aim(self.beat.goal());
+        self.resolution.begin(ms);
+        self.other = true;
+    }
+
+    /// The screen shows a picture at `now`, in milliseconds. If a frame is due, returns the milliseconds since the last one.
+    /// Draws fewer pixels when they come too slowly, and more when there is time again.
+    pub fn due(&mut self, now: f64) -> Option<f32> {
+        let ms = self.beat.due(now)?;
+        self.resolution.aim(self.beat.goal());
+        if self.making().is_some() {
+            // that takes much of the time
+            self.resolution.rest();
+        }
+        // a longer gap was no slow frame
+        self.other |= ms < 400. && self.resolution.feel(ms);
+        Some(ms)
+    }
+
+    /// Nothing was drawn for a while: that says nothing about how fast it is.
+    pub fn rest(&mut self) {
+        self.beat.rest();
+        self.resolution.rest();
+    }
+
+    /// Everything stands still, or goes on. One can still look and walk around.
+    pub fn pause(&mut self) -> bool {
+        self.hands.pause = !self.hands.pause;
+        self.hands.pause
+    }
+
+    /// Whether somebody has tapped the picture since the last call.
+    pub fn tapped(&mut self) -> bool {
+        std::mem::take(&mut self.tapped)
+    }
+
+    /// Does what a hand has done, and draws the scene `seconds` after the last time.
     pub fn draw(&mut self, seconds: f32) {
         use CurrentSurfaceTexture::{Suboptimal, Success};
-        self.now.dt = seconds;
         if self.scene.work(seconds) {
             self.arrive();
         }
-        self.run(seconds);
+        if std::mem::take(&mut self.other) {
+            self.fit();
+        }
+        let moves = self.hands.next(seconds);
+        self.tapped |= moves.tap[2] == 1.;
+        self.scene.obey(&moves, &mut self.camera, seconds, !self.calm);
+        self.now.dt = if moves.pause > 0 { PAUSE } else { seconds };
+        self.run(self.now.dt);
         self.now.stand = Some(self.camera.step(self.scene.land(), seconds));
         if let Success(t) | Suboptimal(t) = self.surface.get_current_texture() {
             self.scene.frame(&t.texture.create_view(&Default::default()), &self.now);
@@ -145,19 +238,19 @@ impl Dunes {
         }
     }
 
-    /// How the camera moves by itself: 0 not at all, 1 through this place, 2 through one place after the other. A finger on the
-    /// picture stops it.
-    pub fn film(&mut self, moves: u32) {
-        self.film.start([Moves::Not, Moves::Here, Moves::Tour][moves.min(2) as usize]);
+    /// How the camera moves by itself: 0 not at all, 1 through this place, 2 through one place after the other. A hand that
+    /// moves the view stops it.
+    pub fn film(&mut self, ride: u32) {
+        self.film.start([Ride::Not, Ride::Here, Ride::Tour][ride.min(2) as usize]);
         self.now.light = 1.;
-        if moves > 0 {
+        if ride > 0 {
             self.lead(0.);
         }
     }
 
     /// Whether it does.
     pub fn filming(&self) -> bool {
-        self.film.moves != Moves::Not
+        self.film.ride != Ride::Not
     }
 
     /// Where we are, or will be as soon as the land there is made.
@@ -199,6 +292,7 @@ impl Dunes {
             return;
         }
         self.scene.visit(place);
+        self.resolution.rest();
         if self.scene.making().is_none() {
             self.arrive();
         }
@@ -226,38 +320,6 @@ impl Dunes {
         self.now.photo = photo;
     }
 
-    // Drags are given in parts of the longer side of the canvas, right and down, points of it from 0 to 1 from the upper left.
-
-    /// One finger goes on: we look round.
-    pub fn turn(&mut self, x: f32, y: f32) {
-        self.camera.turn(x, y);
-    }
-
-    /// Two fingers come down round this point, or the wheel turns there.
-    pub fn grab(&mut self, x: f32, y: f32) {
-        self.camera.grab(self.scene.land(), [x, y]);
-    }
-
-    /// They go on together: we move over the land.
-    pub fn pull(&mut self, x: f32, y: f32) {
-        self.camera.pull(self.scene.land(), x, y);
-    }
-
-    /// They go apart: we come this many times closer to what they hold.
-    pub fn close_in(&mut self, by: f32) {
-        self.camera.close_in(self.scene.land(), by);
-    }
-
-    /// Goes ahead, to the right and up, -1 to 1 each, for so many seconds.
-    pub fn walk(&mut self, ahead: f32, right: f32, up: f32, seconds: f32) {
-        self.camera.walk(self.scene.land(), ahead, right, up, seconds);
-    }
-
-    /// The fingers are gone. `glide`: whether what they did goes on for a moment.
-    pub fn let_go(&mut self, glide: bool) {
-        self.camera.let_go(glide);
-    }
-
     /// Where we are, in meters to the east and north of the viewpoint and above the ground, and which way we look, in
     /// degrees. For tests.
     pub fn stand(&self) -> Vec<f32> {
@@ -268,6 +330,18 @@ impl Dunes {
 impl Dunes {
     fn size(&self) -> [f32; 2] {
         self.scene.size().map(|n| n as f32)
+    }
+
+    /// Has it drawn as large as there is time for.
+    fn fit(&mut self) {
+        self.resolution.fit(&mut self.scene);
+        let [width, height] = self.scene.size();
+        if [self.config.width, self.config.height] != [width, height] {
+            // this sets the size of the canvas, too
+            (self.config.width, self.config.height) = (width, height);
+            self.surface.configure(&self.scene.gpu.device, &self.config);
+        }
+        self.camera.resize(self.size());
     }
 
     /// We stand somewhere else now.
@@ -281,7 +355,7 @@ impl Dunes {
 
     /// Lets the film run, if one does and nobody has taken over.
     fn run(&mut self, dt: f32) {
-        if self.film.moves == Moves::Not || self.making().is_some() {
+        if self.film.ride == Ride::Not || self.making().is_some() {
             return;
         }
         if !self.camera.led() {

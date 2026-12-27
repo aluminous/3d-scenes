@@ -5,12 +5,20 @@ use objc2_app_kit::*;
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
 use objc2_quartz_core::CAMetalLayer;
 use shell::{abi::{GSR2, RAYS}, bench::NO_RAYS, player::{Look, Player}, window::Window};
+use shell::controls::{By, Phase};
 use std::time::Instant;
 
 /// Just above the system's own wallpaper, and below the icons: kCGDesktopWindowLevel.
 const DESKTOP: isize = i32::MIN as isize + 25;
-/// The switches: which extra, its key, its name in the title bar, and what to say where it can't be had.
-const SWITCHES: [(u32, &str, &str, &str); 2] = [(RAYS, "r", "Ray tracing", NO_RAYS), (GSR2, "g", "GSR 2", "GSR 2 is not to be had.")];
+/// The switches: which extra, its key in the help and by its place on the keyboard, its name in the title bar, and what to say where it can't be had.
+const SWITCHES: [Switch; 2] = [(RAYS, "R", 15, "Ray tracing", NO_RAYS), (GSR2, "G", 5, "GSR 2", "GSR 2 is not to be had.")];
+type Switch = (u32, &'static str, u16, &'static str, &'static str);
+/// The places of the keys 1 to 9.
+const DIGITS: [u16; 9] = [18, 19, 20, 21, 23, 22, 26, 28, 25];
+/// The keys that move the visitor, by their places on the keyboard, as browsers name them.
+fn name(code: u16) -> Option<&'static str> {
+    Some(match code { 13 => "KeyW", 0 => "KeyA", 1 => "KeyS", 2 => "KeyD", 14 => "KeyE", 12 => "KeyQ", 123 => "ArrowLeft", 124 => "ArrowRight", 125 => "ArrowDown", 126 => "ArrowUp", _ => return None })
+}
 
 pub fn play(scene: &Scene, o: &Options) -> bool {
     let Some(main) = MainThreadMarker::new() else { return false };
@@ -44,12 +52,14 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
 
     let switches = if o.desktop { vec![] } else { switches(&window, scene.extras, o.extras, main) };
     let player = Player::new(scene.library(), scene.color, files());
-    let mut look = Look { quality: o.quality.unwrap_or(2), fps: o.fps.unwrap_or(fastest), settings: o.settings(scene), extras: o.extras };
+    let mut look = Look { quality: o.quality.unwrap_or(2), fps: o.fps.unwrap_or(fastest), settings: o.settings(scene), extras: o.extras, resolution: o.resolution.unwrap_or(0.0) };
     player.look(look);
+    player.screen(fastest);
+    if !o.desktop && !scene.hands.is_empty() { player.control(false); window.setAcceptsMouseMovedEvents(true); }
     match o.hour { Some(h) => player.clock(h, 0.0), None => player.clock(hour(), 1.0 / 3600.0) }
     player.watch(true);
     let (start, mut told, mut size, mut told_problem) = (Instant::now(), Instant::now(), [0, 0], None);
-    let (mut well, mut asked) = (true, false);
+    let (mut well, mut asked, mut front) = (true, false, false);
     loop {
         // the window as it is now; the drawing thread rests while nobody can see it
         let (points, scale) = (view.bounds().size, window.backingScaleFactor());
@@ -59,6 +69,9 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
             layer.setContentsScale(scale);
             player.window(Some(Window { raw: Retained::as_ptr(&layer) as *mut _, width: size[0], height: size[1], density: scale as f32 }));
         }
+        // nobody tells when keys are let go in another window
+        if !window.isKeyWindow() && std::mem::take(&mut front) { player.hands(|h| h.let_go()); }
+        front |= window.isKeyWindow();
         player.show(window.occlusionState().contains(NSWindowOcclusionState::Visible));
 
         let mut end = !window.isVisible() && !window.isMiniaturized();
@@ -67,16 +80,53 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
             // Safety: a constant of the system.
             while let Some(e) = app.nextEventMatchingMask_untilDate_inMode_dequeue(NSEventMask::Any, Some(&until), unsafe { NSDefaultRunLoopMode }, true) {
                 match e.r#type() {
-                    NSEventType::KeyDown => {
-                        let key = e.charactersIgnoringModifiers().map_or(String::new(), |c| c.to_string());
-                        end |= matches!(key.as_str(), "q" | "\u{1b}");
-                        for (.., b) in switches.iter().filter(|((_, k, ..), b)| *k == key && b.isEnabled() && !e.isARepeat()) { b.setState(1 - b.state()); }
+                    kind @ (NSEventType::KeyDown | NSEventType::KeyUp) => {
+                        let (code, first, down) = (e.keyCode(), kind == NSEventType::KeyDown && !e.isARepeat(), kind == NSEventType::KeyDown);
+                        if e.modifierFlags().contains(NSEventModifierFlags::Command) {
+                            end |= down && [12, 13].contains(&code); // Q and W
+                            continue;
+                        }
+                        if let Some(name) = name(code) { player.hands(|h| h.key(name, down)); }
+                        if !first { continue; }
+                        match code {
+                            53 => end = true, // Escape
+                            49 => drop(player.hands(|h| h.pause = !h.pause)), // Space
+                            3 => window.toggleFullScreen(None),
+                            _ => {}
+                        }
+                        for (.., b) in switches.iter().filter(|((_, _, key, ..), b)| *key == code && b.isEnabled()) { b.setState(1 - b.state()); }
+                        // 1 to 9: the first setting that is a choice, which is the place or the view in most scenes
+                        if let (Some(n), Some(i)) = (DIGITS.iter().position(|d| *d == code), scene.settings.iter().position(|s| s.choices > 0)) {
+                            if n < scene.settings[i].choices { look.settings[i] = n as f32; player.look(look); }
+                        }
                         continue;
                     }
-                    kind @ (NSEventType::LeftMouseDown | NSEventType::LeftMouseDragged | NSEventType::LeftMouseUp) => {
+                    NSEventType::FlagsChanged => {
+                        let on = e.modifierFlags().contains(NSEventModifierFlags::Shift);
+                        player.hands(|h| h.key("ShiftLeft", on));
+                    }
+                    NSEventType::ScrollWheel => {
+                        // a trackpad counts in points, a wheel in lines
+                        let down = -e.scrollingDeltaY() * if e.hasPreciseScrollingDeltas() { 1.0 } else { 16.0 };
+                        player.hands(|h| h.wheel(down as f32));
+                    }
+                    NSEventType::Magnify => { player.hands(|h| h.pinch(1.0 + e.magnification() as f32)); }
+                    kind @ (NSEventType::LeftMouseDown | NSEventType::LeftMouseDragged | NSEventType::LeftMouseUp | NSEventType::RightMouseDown | NSEventType::RightMouseDragged | NSEventType::RightMouseUp | NSEventType::MouseMoved) => {
                         let at = view.convertPoint_fromView(e.locationInWindow(), None);
-                        let (x, y) = (at.x / points.width, 1.0 - at.y / points.height);
-                        player.touch(x.clamp(0.0, 1.0) as f32, y.clamp(0.0, 1.0) as f32, kind != NSEventType::LeftMouseUp && y >= 0.0);
+                        let (x, y) = (at.x, points.height - at.y);
+                        let inside = x >= 0.0 && y >= 0.0 && x < points.width && y < points.height;
+                        let phase = match kind { NSEventType::LeftMouseDown | NSEventType::RightMouseDown => Phase::Down, NSEventType::LeftMouseUp | NSEventType::RightMouseUp => Phase::Up, _ => Phase::Move };
+                        let right = matches!(kind, NSEventType::RightMouseDown | NSEventType::RightMouseDragged | NSEventType::RightMouseUp);
+                        let by_hand = player.hands(|h| {
+                            h.resize(points.width as f32, points.height as f32);
+                            let at = [x as f32, y as f32];
+                            if kind == NSEventType::MouseMoved { if inside { h.hover(at); } }
+                            // the title bar is for moving the window
+                            else if phase != Phase::Down || inside { h.finger(right as u32, if right { By::OtherButton } else { By::Mouse }, phase, at, e.timestamp() * 1e3); }
+                        });
+                        if by_hand.is_none() && !right && kind != NSEventType::MouseMoved {
+                            player.touch((x / points.width).clamp(0.0, 1.0) as f32, (y / points.height).clamp(0.0, 1.0) as f32, phase != Phase::Up && y >= 0.0);
+                        }
                     }
                     _ => {}
                 }
@@ -92,7 +142,7 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
         }
         if let Some(can) = player.extras().filter(|_| !asked) {
             asked = true;
-            for (_, _, _, why) in SWITCHES.iter().filter(|(extra, ..)| look.extras & !can & extra != 0) { eprintln!("{why}"); }
+            for (.., why) in SWITCHES.iter().filter(|(extra, ..)| look.extras & !can & extra != 0) { eprintln!("{why}"); }
             for ((.., why), b) in switches.iter().filter(|((extra, ..), _)| can & extra == 0) { b.setState(NSControlStateValueOff); b.setEnabled(false); b.setToolTip(Some(&NSString::from_str(why))); }
         }
 
@@ -113,11 +163,12 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
 }
 
 /// A box to tick at the right end of the title bar for each extra that the scene can do. Nothing is called on a click: the loop looks at them.
-fn switches(window: &NSWindow, can: u32, on: u32, main: MainThreadMarker) -> Vec<((u32, &'static str, &'static str, &'static str), Retained<NSButton>)> {
+fn switches(window: &NSWindow, can: u32, on: u32, main: MainThreadMarker) -> Vec<(Switch, Retained<NSButton>)> {
     let all: Vec<_> = SWITCHES.into_iter().filter(|(extra, ..)| can & extra != 0).map(|s| {
         // Safety: there is nobody to call.
-        let b = unsafe { NSButton::checkboxWithTitle_target_action(&NSString::from_str(s.2), None, None, main) };
+        let b = unsafe { NSButton::checkboxWithTitle_target_action(&NSString::from_str(s.3), None, None, main) };
         b.setState(if on & s.0 != 0 { NSControlStateValueOn } else { NSControlStateValueOff });
+        b.setToolTip(Some(&NSString::from_str(&format!("Key {}", s.1))));
         b.setRefusesFirstResponder(true); // keys are for the loop
         b.sizeToFit();
         (s, b)
