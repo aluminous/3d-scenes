@@ -290,21 +290,24 @@ function move(dt) {
   const on = (...k) => k.some(c => keys.has(c)) ? 1 : 0;
   const right = on('KeyD') - on('KeyA') + thumb.x, ahead = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') - thumb.y;
   cove.walk(right, ahead, on('ShiftLeft', 'ShiftRight') === 1 || Math.hypot(thumb.x, thumb.y) > 0.97);
-  const spin = on('ArrowRight') - on('ArrowLeft'), nod = on('PageUp') - on('PageDown');
+  const spin = on('ArrowRight') - on('ArrowLeft'), nod = on('PageUp') - on('PageDown'), up = on('KeyE') - on('KeyQ');
+  cove.rise(up);
   if (spin || nod) cove.look(spin * dt * 1.3, nod * dt * 0.8);
-  if (right || ahead) mark(-1);
+  if (right || ahead || up) mark(-1);
 }
 
 const DOES = {
-  KeyT: () => hold(!state.touch), KeyH: () => bare(!document.body.classList.contains('bare')),
+  Space: () => $('run').click(), KeyT: () => hold(!state.touch), KeyH: () => bare(!document.body.classList.contains('bare')),
   KeyF: () => $('full').click(), KeyM: () => $('sound').click(),
   Equal: () => cove?.zoom(0.18), Minus: () => cove?.zoom(-0.18),
 };
-const WALK = /^(Key[WASD]|Arrow\w+|Shift\w+|Page\w+)$/;
+const WALK = /^(Key[WASDEQ]|Arrow\w+|Shift\w+|Page\w+)$/;
+// The keys mean the same in every scene, see controls/src/hands.rs. Space is the button beside the hour, unless a button has the focus.
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('weather').hidden) { more(false); $('more').focus(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('select') || e.target.matches?.('input') && /^(Arrow|Page|Home|End)/.test(e.code)) return;
   if (WALK.test(e.code)) { keys.add(e.code); if (!e.code.startsWith('Shift')) e.preventDefault(); return; }
+  if (e.code === 'Space') { if (e.target.matches?.('button')) return; e.preventDefault(); }
   if (e.repeat) return;
   const n = /^Digit([1-6])$/.exec(e.code);
   if (n && cove) view(n[1] - 1); else DOES[e.code]?.();
@@ -356,7 +359,7 @@ function hint() {
   const finger = coarse.matches;
   $('hint').textContent = state.touch
     ? finger ? 'Drag one finger through the water or the sand; a second finger looks around.' : 'Drag through the water or the sand. The right button looks around.'
-    : finger ? 'Drag to look and use the stick to walk. Tap the water, the sand or the camp fire.' : 'Drag to look, W A S D to walk. Click the water, the sand or the camp fire.';
+    : finger ? 'Drag to look and use the stick to walk. Tap the water, the sand or the camp fire.' : 'Drag to look, W A S D to walk, E and Q to fly up and down. Click the water, the sand or the camp fire.';
   $('hint').classList.remove('gone');
   clearTimeout(hint.t); hint.t = setTimeout(() => $('hint').classList.add('gone'), 7000);
 }
