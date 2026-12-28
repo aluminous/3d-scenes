@@ -52,6 +52,9 @@ const clock = (hour) => {
   return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 };
 
+/** What only tells more about a control. In the app a setting takes nothing else from `live`. */
+const WORDS = ["about", "words", "unit", "pictures", "rows"];
+
 /** The sections of a scene.json, each with its controls in full. `app`: for the app, where one sets up a wallpaper; otherwise for a page, where one only looks. */
 export function sections(about, app = false) {
   const all = new Map(Object.entries(COMMON).map(([id, c]) => [id, { id, ...c }]));
@@ -64,7 +67,11 @@ export function sections(about, app = false) {
   const live = about.live ?? [];
   // on a page the scene may find out for itself what suits the device
   if (!app) Object.assign(all.get("quality"), { choices: ["Auto", "Low", "Medium", "High"], values: [3, 0, 1, 2], default: 0 });
-  if (!app) for (const l of live) all.set(l.id, { ...all.get(l.id), ...l });
+  for (const l of live) {
+    const known = all.get(l.id);
+    if (!app) all.set(l.id, { ...known, ...l });
+    else if (known) all.set(l.id, { ...known, ...Object.fromEntries(Object.entries(l).filter(([k]) => WORDS.includes(k))) });
+  }
   return about.sections.map(({ name, controls }) => ({
     name,
     controls: controls.flatMap((id) => GROUPS[id] ?? [id]).flatMap((id) => {
@@ -197,6 +204,15 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
       it.show = (v) => list.forEach((b, i) => b.setAttribute("aria-pressed", i === nearest(v)));
       const box = group(fresh(), label, names.length > 5 && !c.pictures);
       if (c.pictures) box.classList.add("pictures");
+      if (c.rows) { // each choice of another control has a row of pictures
+        it.look = () => {
+          const { about: { choices }, value = 0 } = all.get(c.rows);
+          for (const { style } of box.querySelectorAll("span")) {
+            style.backgroundSize = `${names.length * 100}% ${choices.length * 100}%`;
+            style.backgroundPositionY = `${(value / Math.max(1, choices.length - 1)) * 100}%`;
+          }
+        };
+      }
       if (c.changes) { // the scene says what there is to choose from just now
         it.look = () => {
           const now = scene().choices(c.id);

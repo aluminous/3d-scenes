@@ -17,4 +17,4 @@ fi
 # how the controls look and work is the same in every scene; which there are stands in scene.json
 cp ../controls/web/{hands.js,panel.js,panel.css} wallpaper/scene.json "$out"
 # the shaders for GSR 2 are inside, and its license comes along with every copy of them
-cp web/index.html web/page.js web/places.webp core/src/shaders/lens/gsr2-license.txt "$out"
+cp web/index.html web/page.js wallpaper/places.webp core/src/shaders/lens/gsr2-license.txt "$out"
