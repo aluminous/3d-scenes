@@ -127,6 +127,10 @@ impl Scene {
     pub fn cube(&self) -> usize {
         self.on.number
     }
+    /// The number of the cube that people want to see, which may still be under way.
+    pub fn wanted(&self) -> usize {
+        self.wanted
+    }
     /// Changes over to another cube as soon as `work` has it ready.
     pub fn choose(&mut self, number: usize) {
         self.wanted = number.min(CUBES.len() - 1);

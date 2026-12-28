@@ -22,8 +22,8 @@ pictures. Without a graphics chip everything is drawn in software, which works b
 
 They use the page with a mouse, fingers and the keyboard and check that it follows: the yacht, the water, the view, the
 animals, the controls, the choice of a cube, loss of the graphics, a wish for less motion, the motion of a phone, and the
-original as a stand-in where there is no WebGPU. The part `fits` of the first one looks at the layout, which both pages share,
-in 35 sizes of the window. It loads the web font, so it needs the network.
+original as a stand-in where there is no WebGPU. The part `fits` of the first one looks at the layout of the original in
+35 sizes of the window. It loads the web font, so it needs the network.
 
 Every check prints a line with PASS or FAIL, and so does every error in the page. At the end comes a count, and the exit code
 is 1 if anything failed. The parts are listed at the top of each script; all of them take three to five minutes. With

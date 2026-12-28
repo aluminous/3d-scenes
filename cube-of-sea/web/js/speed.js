@@ -2,6 +2,15 @@
 // device: both versions of the scene draw every cube as fast as they can, first in the same number of pixels.
 
 import { CUBES } from './cubes.js';
+import { QUALITIES, pixels } from './size.js';
+
+// The original comes with its own page: that stands here while it is measured
+const own = [...document.querySelectorAll('link[rel=stylesheet]')].filter((e) => /^(style|panel)\.css$/.test(e.getAttribute('href')));
+const theirs = new DOMParser().parseFromString(await (await fetch('webgl/index.html')).text(), 'text/html');
+theirs.querySelectorAll('script').forEach((e) => e.remove());
+document.body.replaceChildren(...theirs.body.childNodes);
+await new Promise((onload, onerror) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'webgl/style.css', onload, onerror })));
+own.forEach((e) => e.remove());
 
 const panel = document.body.appendChild(document.createElement('section'));
 panel.className = 'plate';
@@ -69,45 +78,48 @@ async function original() {
   return { quality, times, size: [gl.drawingBufferWidth, gl.drawingBufferHeight], chip: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '' };
 }
 
-/** size: that of the original */
-async function port(size) {
+/** size: that of the original. quality: as well */
+async function port(size, quality) {
   if (!navigator.gpu) throw new Error('this browser does not have it.');
   const old = document.getElementById('scene'), canvas = old.cloneNode();
   old.replaceWith(canvas);
-  const { app } = await import('./main.js');
-  await app.start;
-  const { sea, quality } = app, times = [], usual = [];
-  app.paused = false;
-  sea.pause(false);
-  const done = () => device.queue.onSubmittedWorkDone(), resize = sea.resize.bind(sea);
-  let how;
-  sea.resize = (...all) => resize(...(how = all));
+  const { default: init, Sea } = await import('../sea/sea.js');
+  await init();
+  const sea = await Sea.open(canvas, QUALITIES.indexOf(quality), 0, false, breath), times = [], usual = [];
+  const w = canvas.clientWidth, h = canvas.clientHeight, shown = pixels(w, h, quality);
+  const resize = (...how) => sea.resize(w, h, 28, 28, Math.min(40, h * 0.06), 26, ...how);
+  const done = () => device.queue.onSubmittedWorkDone();
+  next = () => {
+    if (sea.update(1 / 60)) sea.draw();
+  };
   const go = async (i) => {
-    sea.choose(i);
+    sea.set_control('cube', i);
     do {
       frame();
+      sea.work(40);
       await done();
       await breath();
     } while (sea.is_late());
   };
+  resize(...shown);
   for (const i of CUBES.keys()) await go(i); // so that none is built while others are measured
   for (const i of CUBES.keys()) {
     say(`Measuring the WebGPU version: ${names[i]}`);
     await go(i);
-    app.fit = true;
+    resize(...shown);
     await settle(done);
     usual.push(await time(done));
-    resize(...how.slice(0, 6), ...size, 1);
+    resize(...size, 1);
     times.push(await time(done));
   }
-  return { quality, times, usual, size: how.slice(6, 8), share: how[8] };
+  return { quality, times, usual, size: shown.slice(0, 2), share: shown[2] };
 }
 
 try {
   const a = await original();
   let b, why;
   try {
-    b = await port(a.size);
+    b = await port(a.size, a.quality);
   } catch (e) { why = e.message ?? e; }
   const ms = (v) => (v === undefined ? '–' : v.toFixed(1));
   const rows = [['', 'WebGL', 'WebGPU', 'WebGPU as shown'], ...names.map((name, i) => [name, ms(a.times[i]), ms(b?.times[i]), ms(b?.usual[i])])];

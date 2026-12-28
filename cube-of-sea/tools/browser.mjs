@@ -10,7 +10,7 @@ const { chromium } = createRequire(import.meta.url)('playwright'); // import wou
 
 // ---------------------------------------------------------------- pages
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
 
 /** Serves a folder to this machine for as long as the program runs. Returns its address. */
 export async function serve(folder) {

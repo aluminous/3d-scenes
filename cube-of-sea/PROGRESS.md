@@ -26,6 +26,8 @@ wallpaper from the same core. Everything on the list for this scene is done but 
   finger stirs the water, lifts the yacht, or turns the block from its sides and from beside it; two fingers turn and zoom
   from anywhere. W A S D or the left stick drive the yacht, the left and right arrows or the right stick turn the view, E and
   Q raise and lower it, and while it is paused every finger turns. The view stays as it was turned. The page has the same keys.
+- The buttons on the page are those that all scenes have, made from `wallpaper/scene.json` by `../controls/web`, with the two pads
+  for tilting and steering among them. The original keeps its own: a browser without WebGPU goes on to it, in `dist/webgl/`.
 - Page and wallpaper keep up with a slow or hot device: while pictures come late, the water is worked out for fewer pixels,
   step by step, and for more again once there is time. On battery saver the wallpaper does the same.
 - Bug check of the original by two reviewers. The fixes are in both versions.

@@ -13,6 +13,4 @@ if command -v wasm-opt > /dev/null; then
   wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue -o dist/sea/small.wasm dist/sea/sea_bg.wasm
   mv dist/sea/small.wasm dist/sea/sea_bg.wasm
 fi
-cp -r index.html style.css js dist/
-mkdir dist/webgl
-cp -r ../webgl/js dist/webgl/
+cp -r index.html style.css cubes.svg js ../wallpaper/scene.json ../../controls/web/hands.js ../../controls/web/panel.js ../../controls/web/panel.css ../webgl dist/

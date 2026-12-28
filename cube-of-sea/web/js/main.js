@@ -1,17 +1,20 @@
-// The page around the scene: the canvas, the controls, and what they tell the scene.
+// The page around the scene: the canvas, what hands do to it, and how finely to draw. The controls are the same in every
+// scene: ../../../controls/web/panel.js, with what is in ../../wallpaper/scene.json.
 // The scene itself is written in Rust, see ../core and src/lib.rs.
 
 import init, { Sea } from '../sea/sea.js';
+import { panel } from '../panel.js';
 import { CUBES } from './cubes.js';
 import { Pad } from './pad.js';
 import { Motion } from './motion.js';
+import { QUALITIES, pixels } from './size.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('scene');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
-export const app = { sea: null, paused: calm, scale: 1, fit: true, last: 0 };
+export const app = { sea: null, controls: null, paused: calm, scale: 1, fit: true, last: 0 };
 
 // ---------------------------------------------------------------- start
 
@@ -31,35 +34,40 @@ async function pickQuality() {
   return 'high';
 }
 
-const QUALITIES = ['low', 'medium', 'high'];
-/** At most: in the picture, and in the water and the ground, which take the most work. */
-const PIXELS = { high: [4.2e6, 2.8e6], medium: [2.8e6, 1.3e6], low: [1.7e6, 0.7e6] };
-
 /** Remembers the chosen cube: agreeing to share motion reloads the page. */
 const memory = {
   get: () => { try { return sessionStorage.getItem('cube-of-sea-cube'); } catch { return null; } },
   set: (v) => { try { sessionStorage.setItem('cube-of-sea-cube', v); } catch { /* private window */ } },
 };
+/** And for the next visit, how to draw. */
+const keep = {
+  get(k, other) { try { return JSON.parse(localStorage.getItem(`cube-of-sea.${k}`)) ?? other; } catch { return other; } },
+  set(k, v) { try { localStorage.setItem(`cube-of-sea.${k}`, JSON.stringify(v)); } catch { /* private window */ } },
+};
+const AUTO = 3; // the quality that suits the device
 
 async function start() {
   const query = new URLSearchParams(location.search);
-  const asked = query.get('quality');
-  app.quality = QUALITIES.includes(asked) ? asked : await pickQuality();
+  app.chosen ??= [QUALITIES.indexOf(query.get('quality')), keep.get('quality', AUTO)].find((q) => q in QUALITIES || q === AUTO);
+  app.quality = QUALITIES[app.chosen] ?? await pickQuality();
   const id = app.cube?.id ?? query.get('cube') ?? memory.get(), first = Math.max(0, CUBES.findIndex((c) => c.id === id));
   const bar = $('loading').querySelector('progress');
   const breathe = (done) => {
     bar.value = 1 - Math.exp(-done / 300); // how many steps there will be is not known
     return new Promise((r) => setTimeout(r));
   };
-  await init();
-  const old = app.sea; // after a loss of the graphics device
+  const [about] = await Promise.all([app.controls ? null : fetch('scene.json').then((r) => r.json()), init()]);
+  app.sea?.free(); // after a loss of the graphics device, or to draw it in another quality
+  app.sea = null;
   app.sea = await Sea.open(canvas, QUALITIES.indexOf(app.quality), first, calm, breathe);
-  old?.free();
-  if (!app.motion) setUp();
+  if (about) setUp(about);
+  // every cube comes with a sea of its own, but one that was there before with the one that it had
+  app.controls.restore(['cube', 'quality', 'motion', 'still', ...(about ? ['waves'] : [])]);
   setPaused(app.paused);
   entered();
   $('loading').hidden = $('message').hidden = true;
   document.body.classList.add('ready');
+  document.querySelector('.panel').inert = false;
   app.last = 0;
   requestAnimationFrame(tick);
 }
@@ -71,28 +79,14 @@ function entered() {
   const cube = (app.cube = CUBES[app.sea.cube()]);
   used.clear(); // another cube, another hint
   document.body.dataset.cube = cube.id;
-  document.body.classList.remove('known', 'told');
-  $('hint').textContent = cube.hint;
-  clearTimeout(app.telling);
-  app.telling = setTimeout(() => document.body.classList.add('told'), 9000);
-  canvas.setAttribute('aria-label', `${cube.about} W A S D drive the yacht, the left and right arrows turn the view, E and Q raise and lower it, plus and minus zoom, space pauses, 1 to 4 change the cube.`);
-  showChoice(cube.id);
-  showSea(app.sea.sea());
+  app.controls.say(cube.hint, 14000);
+  canvas.setAttribute('aria-label', `${cube.about} W A S D drive the yacht, the left and right arrows turn the view, E and Q raise and lower it, plus and minus zoom, space pauses, 1 to 4 change the cube, H hides the controls.`);
   pace.times.length = pace.sum = 0;
-  layout();
+  app.fit = true;
 }
 function choose(i) {
   memory.set(CUBES[i].id);
-  app.sea.choose(i);
-  showChoice(CUBES[i].id, app.sea.is_late());
-}
-function showChoice(id, busy = false) {
-  for (const i of document.querySelectorAll('#cubes input')) {
-    const label = i.closest('label');
-    i.checked = i.value === id;
-    label.classList.toggle('on', i.checked);
-    label.classList.toggle('busy', i.checked && busy);
-  }
+  app.sea.set_control('cube', i);
 }
 
 // ---------------------------------------------------------------- controls
@@ -100,80 +94,77 @@ function showChoice(id, busy = false) {
 const used = new Set(); // what has been tried out so far
 function onUse(what) {
   used.add(what);
-  if (used.size > 1) document.body.classList.add('known'); // the hint has done its work
+  if (used.size > 1) app.controls.quiet(1500); // the hint has done its work
   if (app.paused && what !== 'view') setPaused(false);
 }
 
 function setPaused(v) {
   app.paused = v;
-  app.sea.pause(v);
-  const b = $('pause');
-  b.setAttribute('aria-label', v ? 'Play' : 'Pause');
-  b.title = v ? 'Play (space)' : 'Pause (space)';
-  b.classList.toggle('off', v);
+  app.sea.set_control('still', +v);
 }
 
-const SEAS = [[0.05, 'Flat calm'], [0.22, 'Light breeze'], [0.42, 'Fresh breeze'], [0.62, 'Strong breeze'], [0.84, 'Near gale'], [2, 'Gale']];
-function showSea(s) {
-  const name = SEAS.find(([limit]) => s <= limit)[1];
-  $('sea').value = 100 * s;
-  $('sea').setAttribute('aria-valuetext', name);
-  $('sea-name').textContent = name;
-  $('sea').closest('.track').style.setProperty('--at', s);
+/** The scene as the controls see it, with what is the page's own. */
+const face = {
+  control: (id) => (id === 'quality' ? app.chosen : id === 'motion' ? shared[app.motion.state] : app.sea.control(id)),
+  set_control(id, v) {
+    if (id === 'cube') choose(v);
+    else if (id === 'still') setPaused(v > 0);
+    else if (id === 'motion') share(v > 0);
+    else if (id === 'quality') {
+      app.chosen = v;
+      again();
+    } else {
+      app.sea.set_control(id, v);
+      if (id === 'waves') onUse('sea');
+      if (id === 'resolution') app.fit = true;
+      if (id === 'rate') pace.times.length = pace.sum = 0;
+    }
+  },
+  act: (id, luck) => app.sea.act(id, luck),
+  news: () => app.sea.news(),
+};
+/** Whether the phone tells how it moves, by how far that has got. Where it is not said here there is nothing to choose. */
+const shared = { offered: 0, again: 0, refused: 0, asking: 1, on: 1 };
+function share(on) {
+  if (!on) return app.motion.stop();
+  if (app.motion.state === 'asking') return;
+  app.motion.start();
+  onUse('phone');
 }
-/** The slider runs along a wave that builds from ripples to swell. */
-function drawTrack(paths) {
-  const at = [];
-  for (let i = 0; i <= 200; i++) {
-    const u = i / 200, turn = 2 * Math.PI * 7 * Math.log(1 + 3 * u);
-    at.push(`${i} ${(21 - (1 + 11 * u ** 1.3) * (Math.cos(turn) + 0.22 * Math.cos(2 * turn))).toFixed(2)}`);
-  }
-  for (const p of paths) p.setAttribute('d', `M${at.join('L')}`);
+/** In another quality everything is made anew. */
+async function again() {
+  const { sea } = app;
+  if (!sea) return;
+  app.sea = null;
+  document.body.classList.remove('ready');
+  document.querySelector('.panel').inert = true;
+  $('loading').hidden = false;
+  sea.free();
+  Object.assign(app, { scale: 1 });
+  Object.assign(pace, { at: 0, good: 0, first: null });
+  await start().catch(broken);
 }
 
-function setUp() {
-  document.querySelectorAll('#cubes input').forEach((input, i) => {
-    const label = input.closest('label');
-    input.addEventListener('change', () => choose(i));
-    input.addEventListener('focus', () => label.classList.toggle('seen', input.matches(':focus-visible')));
-    input.addEventListener('blur', () => label.classList.remove('seen'));
-  });
-  $('sea').addEventListener('input', () => {
-    app.sea.set_sea($('sea').value / 100);
-    showSea($('sea').value / 100);
-    onUse('sea');
-  });
-  drawTrack($('sea').closest('.track').querySelectorAll('path'));
+function setUp(about) {
   app.tilt = new Pad($('tilt'), (x, y) => {
-    app.sea.lean(x, y);
+    app.sea?.lean(x, y);
     if (x || y) onUse('tilt');
   });
   app.steer = new Pad($('steer'), (x, y) => {
-    app.sea.steer(x, y);
+    app.sea?.steer(x, y);
     if (Math.hypot(x, y) > 0.08) onUse('steer');
   });
-  $('pause').addEventListener('click', () => setPaused(!app.paused));
-  $('reset').addEventListener('click', () => app.sea.reset());
-
-  const phone = $('phone'), note = $('phone-note');
   const motion = (app.motion = new Motion((state) => {
-    phone.hidden = state === 'hidden' || state === 'missing';
-    phone.disabled = state === 'asking';
-    phone.textContent = { again: 'Start phone motion', asking: 'One moment', on: 'Stop phone motion' }[state] || 'Tilt with your phone';
-    note.textContent = { refused: 'Motion was not allowed. The Tilt pad does the same.', missing: 'This device or app does not share its motion. The Tilt pad does the same.', on: 'Tip the phone and the water follows.' }[state] || '';
-    if (note.textContent) document.body.classList.add('known'); // one message at a time
-    if (state === 'on') setTimeout(() => { if (motion.state === 'on') note.textContent = ''; }, 5000);
-    layout();
+    const text = { refused: 'Motion was not allowed. The Tilt pad does the same.', missing: 'This device or app does not share its motion. The Tilt pad does the same.', on: 'Tip the phone and the water follows.' }[state];
+    if (text) app.controls.say(text, 6000);
   }, () => app.sea));
-  phone.addEventListener('click', () => {
-    if (motion.state === 'on') return motion.stop();
-    motion.start();
-    onUse('phone');
-  });
+  const pads = $('pads');
+  pads.hidden = false;
+  app.controls = panel({ about, scene: () => app.sea && face, canvas, keep, own: { pads } });
   motion.prepare();
   pointers();
   keyboard();
-  new ResizeObserver(layout).observe(canvas);
+  new ResizeObserver(() => { app.fit = true; }).observe(canvas);
 }
 
 function pointers() {
@@ -185,7 +176,9 @@ function pointers() {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }); // else a tap right after a swipe goes missing
   canvas.addEventListener('pointerdown', (e) => {
+    if (!app.sea) return;
     const [x, y] = at(e), tool = e.shiftKey ? 'lean' : e.button || e.ctrlKey || e.metaKey ? 'look' : e.pointerType;
+    canvas.focus({ preventScroll: true, focusVisible: false });
     canvas.setPointerCapture(e.pointerId);
     const grip = app.sea.press(e.pointerId, x, y, tool);
     down.set(e.pointerId, { x, y, since: performance.now() });
@@ -193,23 +186,25 @@ function pointers() {
     onUse(grip);
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (!app.sea) return;
     if (down.has(e.pointerId)) app.sea.drag(e.pointerId, ...at(e));
     else if (e.pointerType === 'mouse' && !e.buttons) canvas.dataset.cursor = app.sea.under(...at(e));
   });
   const up = (e) => {
     const from = down.get(e.pointerId), [x, y] = at(e);
-    if (!from) return;
     down.delete(e.pointerId);
+    if (!from || !app.sea) return;
     const tap = e.type === 'pointerup' && performance.now() - from.since < 500 && Math.hypot(x - from.x, y - from.y) < 10;
     if (app.sea.release(e.pointerId, tap)) onUse('creature');
     canvas.dataset.cursor = 'view';
+    if (tap) app.controls.tapped();
   };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const d = e.deltaMode ? e.deltaY * 30 : e.deltaY;
-    app.sea.zoom(Math.exp(-clamp(d, -120, 120) * (e.ctrlKey ? 0.01 : 0.0016)));
+    app.sea?.zoom(Math.exp(-clamp(d, -120, 120) * (e.ctrlKey ? 0.01 : 0.0016)));
   }, { passive: false });
 }
 
@@ -218,7 +213,7 @@ function keyboard() {
   const drive = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', KeyD: 'right' };
   const view = { ArrowLeft: 'turnLeft', ArrowRight: 'turnRight', KeyE: 'raise', KeyQ: 'lower' };
   addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!app.sea || e.ctrlKey || e.metaKey || e.altKey) return;
     const { tagName } = e.target; // some of them have the keyboard for themselves
     if (/^input$/i.test(tagName) && (e.key.startsWith('Arrow') || e.key === ' ')) return;
     if (/^button$/i.test(tagName) && e.key === ' ') return;
@@ -231,6 +226,8 @@ function keyboard() {
     } else if (e.key === '+' || e.key === '=') app.sea.zoom(1.15);
     else if (e.key === '-') app.sea.zoom(1 / 1.15);
     else if (/^Digit[1-4]$/.test(e.code)) choose(e.code[5] - 1);
+    else if (e.code === 'KeyH') app.controls.toggle();
+    else if (e.code === 'KeyF') app.controls.fill();
     else return;
     e.preventDefault();
   });
@@ -243,29 +240,33 @@ function keyboard() {
 
 // ---------------------------------------------------------------- size
 
-/** The canvas or the controls over it changed their size. */
-function layout() {
+/** How much of the lower edge the controls cover. The block moves out of their way, and back once they are put aside. */
+function covered(ms) {
+  const h = canvas.clientHeight, top = document.querySelector('.panel').getBoundingClientRect().top;
+  const want = app.controls.aside ? 26 : Math.min(h - top + 10, h * 0.6);
+  const now = app.low ?? want, next = calm || Math.abs(want - now) < 0.5 ? want : now + (want - now) * (1 - Math.exp(-ms / 90));
+  if (next === app.low) return;
+  app.low = next;
   app.fit = true;
 }
 
-/** Sizes the picture. Where the device cannot keep up the water gets softer first, and the rest only after that. */
 function fit() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
   app.fit = false;
   app.ratio = devicePixelRatio;
-  const wide = w / h > 1.12, sideways = h <= 480 && w / h >= 1.5; // as in style.css
-  const head = $('head').getBoundingClientRect(), dock = $('dock').getBoundingClientRect();
-  const free = sideways ? [136, 136, 32, 14] : wide ? [28, 28, 40, 26] : [12, 12, Math.min(head.bottom + 4, h * 0.24), Math.min(h - dock.top + 6, h * 0.34)];
-  const [all, water] = PIXELS[app.quality].map((n) => Math.min(devicePixelRatio || 1, 3, Math.sqrt(n / (w * h))));
-  const sharp = Math.max(all * Math.min(1, 1.6 * app.scale), 0.3), share = Math.min(1, Math.max(water * app.scale, 0.3) / sharp);
-  app.sea.resize(w, h, ...free, ...[w, h].map((v) => Math.max(2, Math.round(v * sharp))), share);
+  const wide = w / h > 1.12;
+  const free = wide ? [28, 28, Math.min(40, h * 0.06), app.low] : [12, 12, Math.min(64, h * 0.1), app.low];
+  app.size = pixels(w, h, app.quality, app.scale, app.sea.control('resolution'));
+  app.sea.resize(w, h, ...free, ...app.size);
 }
 
 /** Watches the time between frames and moves the resolution up or down a notch. */
 const LEVELS = [1, 0.86, 0.74, 0.63, 0.54, 0.46, 0.38];
 const pace = { times: [], sum: 0, at: 0, good: 0, patience: 4, goal: 16.7, first: null };
 function keepPace(ms) {
+  if (app.sea.control('resolution')) return; // somebody has decided
+  if (app.sea.control('rate') === 30) ms /= 2; // as slow as was asked for
   pace.times.push(ms);
   pace.sum += ms;
   if (pace.times.length < 3 || (pace.times.length < 30 && pace.sum < 900)) return;
@@ -299,17 +300,33 @@ function keepPace(ms) {
 const on = (k) => (keys.has(k) ? 1 : 0);
 function tick(now) {
   const { sea } = app;
+  if (!sea) return; // it is being made anew, and starts this again
+  if (!sea.is_lost() && !sea.due(now)) return void requestAnimationFrame(tick);
   const ms = app.last ? now - app.last : 16;
   app.last = now;
+  covered(ms);
   if (app.fit || app.ratio !== devicePixelRatio) fit(); // the window may have moved to another screen
   sea.keys(on('up') - 0.7 * on('down'), on('right') - on('left'), on('turnRight') - on('turnLeft'), on('raise') - on('lower'));
   if (sea.is_lost()) return lost();
-  if (sea.update(Math.min(ms / 1000, 0.1))) sea.draw();
+  const news = sea.update(Math.min(ms / 1000, 0.1));
+  if (news) sea.draw();
   requestAnimationFrame(tick);
   if (CUBES[sea.cube()] !== app.cube) entered();
   sea.work(sea.is_late() ? 40 : clamp(0.3 * ms, 5, 40)); // the other cubes follow while this one is running
   showDials();
+  app.controls.look(now);
+  tell(now, news);
   if (!app.paused && !sea.is_late() && ms < 1000) keepPace(ms); // fewer pixels do not build a cube any faster
+}
+
+/** The speed, once a second, for whoever tries the page on another device. */
+const speed = { from: 0, frames: 0 };
+function tell(now, drew) {
+  speed.frames += drew;
+  if (now - speed.from < 1000) return;
+  const rate = Math.round((speed.frames * 1000) / (now - speed.from)), [w, h] = app.size;
+  app.controls.info('speed', `${rate ? `${rate} frames a second` : 'Resting: nothing moves'}, ${w}\u00a0×\u00a0${h}\u00a0pixels`);
+  Object.assign(speed, { from: now, frames: 0 });
 }
 
 const dial = $('heading');
@@ -322,6 +339,7 @@ function showDials() {
 
 function lost() {
   document.body.classList.remove('ready');
+  document.querySelector('.panel').inert = true;
   fail('The graphics driver has let go of the scene. It should be back in a moment. If not, reload the page.');
   setTimeout(() => start().catch(broken), 1500);
 }
