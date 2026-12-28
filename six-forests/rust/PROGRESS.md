@@ -1,6 +1,6 @@
 # Rust and WebGPU port: progress
 
-Goal: one Rust core that draws the forest on any wgpu device, first in the browser, later as an Android live wallpaper and on macOS. The picture must match the three.js original in the folder above, then the speed, then the port should make use of what WebGPU adds.
+Goal: one Rust core that draws the forest on any wgpu device, first in the browser, later as an Android live wallpaper and on macOS. The picture had to match the three.js original first, then the speed, then the port should make use of what WebGPU adds.
 
 ## Done
 - World, trees and props from a seed. Ten seeds give the same forest as the original, bit for bit.
@@ -42,7 +42,7 @@ In `wallpaper-app/`, through `crates/wallpaper` here and a small adapter there.
 - To draw it with a build of SwiftShader that checks shaders strictly, naga 31 needs a patch: it writes array strides for private variables, and that check refuses them.
 
 ## Choices made
-- The original stays in the folder above as the reference, and as the page for browsers without WebGPU. The port has no WebGL fallback.
+- WebGPU only. The original was the reference until December 2026, and is now only in the history.
 - Pictures are stored bottom row first, as in OpenGL, so the shaders could be carried over one to one.
 - WebGPU has no geometry shaders. Compute shaders that write lists of what to draw do the same job, and are faster on most hardware.
 - Falling snow, rain and leaves are drawn without the tremble of half a pixel that anti-aliasing gives everything else. In the original they had it.

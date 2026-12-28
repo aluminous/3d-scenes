@@ -1,41 +1,10 @@
 # Six forests
 
-A procedurally generated 3D forest for the browser: redwoods, autumn maples, birch and pine, snowy spruce, a cypress swamp and cherry blossom, at any hour of the day and in nine kinds of weather. Written in three.js as plain ES modules, with no build step.
+A procedurally generated 3D forest for the browser: redwoods, autumn maples, birch and pine, snowy spruce, a cypress swamp and cherry blossom, at any hour of the day and in nine kinds of weather. Written in Rust and drawn with WebGPU.
 
 Where everything stands is decided by code from the seed. The photo scans supply surfaces and a few small models, never placement.
 
-`rust/` holds the same forest in Rust and WebGPU, see [below](#the-port-in-rust). This folder is what it was made from.
-
-## Run it
-
-Serve this folder with any static file server:
-
-```
-python3 -m http.server 8000
-```
-
-three.js 0.170.0 comes from jsDelivr (see the import map in `index.html`) and the typeface from Google Fonts, so it needs a network connection.
-
-For scripts, `?test` loads the forest without starting the animation, and `window.__forest` holds the scene, the camera, the settings (`S`) and `render(dt)`.
-
-## Where things are
-
-| File | What it does |
-| --- | --- |
-| `js/main.js` | Start-up, weather and quality presets, and the order of passes in a frame |
-| `js/world.js` | Terrain, erosion, water, trail, biomes, and where every plant stands |
-| `js/species.js` | The 46 tree forms: how each is built, what it wears, where it grows |
-| `js/trees.js` | Grows the meshes at three levels of detail; also plants, logs and rocks |
-| `js/materials.js` | Shaders for ground, plants, grass, litter and distant trees |
-| `js/glsl.js` | Lighting shared by all of those: sun, sky, shadows, clouds, wind |
-| `js/sky.js` | Atmosphere, sun and moon, stars, aurora, clouds |
-| `js/effects.js` | Rain, snow, blown leaves, fireflies, lightning, birds |
-| `js/post.js` | Occlusion, water, volumetric light, depth of field, bloom, exposure |
-| `js/camera.js` | The filmed tour, walking and flying |
-| `js/textures.js` | Loads the atlases, makes the 3D noise |
-| `js/audio.js`, `js/ui.js`, `js/noise.js` | Synthesised sound, controls, seeded random numbers |
-
-## The port in `rust/`
+## The crates in `rust/`
 
 The scene is a library that knows nothing about browsers, so that other programs can show it too. The page is a thin shell around it, and so is the live wallpaper in [wallpaper-app](../wallpaper-app). [rust/PROGRESS.md](rust/PROGRESS.md) tells what is done, what comes next and what was decided on the way.
 
@@ -58,6 +27,10 @@ python3 -m http.server 8000 --directory dist
 ```
 
 It needs a browser with WebGPU. `cargo test` checks that seeds still grow the same forests and that every shader is valid.
+
+`?test` in the address loads the forest without starting the animation, and `window.forest` is the scene.
+
+It began as a page in three.js, which the port was compared with. Since December 2026 that page is only in the history: `git show 58ba7ed:six-forests/js/main.js`, for one.
 
 ## Assets
 
