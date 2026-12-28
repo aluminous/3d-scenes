@@ -6,7 +6,6 @@
 
 use std::ops::Range;
 
-use serde::{Deserialize, Serialize};
 
 use crate::prelude::*;
 
@@ -29,7 +28,7 @@ pub const AMBER: f64 = 3.0;
 pub const CLEAR: f64 = 1.5;
 
 /// A piece of street between two junctions.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default)]
 pub struct Edge {
     pub p: Vec<P3>,
     /// distance on the plan from its start, for each point
@@ -57,7 +56,7 @@ pub struct Edge {
     pub jb: Option<usize>,
 }
 /// One end of an edge at a junction. Distances are measured from the junction outwards.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Arm {
     pub edge: usize,
     /// 0 for the start of the edge, 1 for its end
@@ -81,7 +80,7 @@ pub struct Arm {
     pub fresh: bool,
     pub plain: bool,
 }
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default)]
 pub struct Junction {
     pub x: f64,
     pub y: f64,
@@ -100,7 +99,7 @@ pub struct Junction {
     /// number of ways through it
     pub ways: usize,
 }
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default)]
 pub struct Zebra {
     pub x: f64,
     pub y: f64,
@@ -121,7 +120,6 @@ pub struct Zebra {
     pub arm: usize,
     pub av: bool,
     /// people can reach it from both sides, which is only known once their lines are laid
-    #[serde(skip)]
     pub open: bool,
 }
 
@@ -416,7 +414,6 @@ impl RoadNet {
 
 /// Joins all listed streets.
 pub fn road_net(city: &City) -> RoadNet {
-    step!("roadNet", RoadNet::default());
     let (mut pieces, mut meets) = lines::pieces(&city.streets);
     let nodes = junctions::survey(&mut pieces, &mut meets, &city.circles);
     let used = junctions::used(&pieces, &meets);

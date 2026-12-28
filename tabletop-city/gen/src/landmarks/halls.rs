@@ -4,7 +4,6 @@ use super::*;
 
 /// The big wheel: its stand and the hall below it. The wheel turns, so it is drawn on its own.
 pub fn wheel(city: &mut City, cx: &Ctx, plot: &Plot) {
-    step!("L_.wheel");
     const R: f64 = 58.0;
     const HUB: f64 = R + 9.0;
     const TURNED: f64 = 0.62;
@@ -57,7 +56,6 @@ fn side_of(p: &[P2], y0: f64, q: &[P2], y1: f64, i: usize) -> [P3; 4] {
 }
 /// An oval stadium: stands, outer wall and a roof held by cables.
 pub fn stadium(city: &mut City, cx: &Ctx, plot: &Plot) {
-    step!("L_.stadium");
     let c = plot.c;
     park_ground(city, cx, plot.p, 0.55, &[[c[0], c[1], 122.0, 104.0]]);
     let r = fit_rect(plot.p);
@@ -125,7 +123,6 @@ fn stadium_roof(b: &mut Builder, oval: &Oval) {
 
 /// The city hall: a dome over the middle, two wings with columns, and a tower at each end.
 pub fn dome(city: &mut City, cx: &Ctx, plot: &Plot) {
-    step!("L_.dome");
     let c = plot.c;
     park_ground(city, cx, plot.p, 0.7, &[[c[0], c[1], 62.0, 40.0]]);
     let r = fit_rect(plot.p);

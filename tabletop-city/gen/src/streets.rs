@@ -77,7 +77,6 @@ pub fn grid_lines(g: &Grid) -> Vec<Vec<Hop>> {
 
 /// Draws and lists all streets.
 pub fn lay_streets(city: &mut City, cx: &mut Ctx) {
-    step!("layStreets");
     let mut runs = Vec::new();
     for (n, g) in cx.grids.iter().enumerate() {
         let mut streets = Streets::new(cx, g);

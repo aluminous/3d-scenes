@@ -3,7 +3,6 @@
 
 use std::collections::HashSet;
 
-use serde::{Deserialize, Serialize};
 
 use super::roofs::Roofs;
 use crate::cells::{Bounds, Cells};
@@ -17,7 +16,7 @@ const REACH: f64 = 1750.0;
 const SIDE: f64 = 24.0;
 
 /// From one line to another: over a zebra crossing, or straight across where two lines meet.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct Gate {
     /// how far along its line it lies; line and place it leads to
     pub s: f64,
@@ -33,7 +32,7 @@ pub struct Gate {
     pub mate: usize,
 }
 /// A line to walk along. A closed one repeats its first point at the end.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct WayLine {
     pub p: Vec<P3>,
     pub s: Vec<f64>,
@@ -235,7 +234,6 @@ struct Link {
 
 /// Joins all listed lines, and opens the zebra crossings that can be reached.
 pub fn walk_net(city: &City, net: &mut RoadNet, roofs: &Roofs) -> Ways {
-    step!("walkNet", Ways::default());
     let roads = Roads::new(&city.streets);
     // lorries pass below people on a bridge over an expressway, and nobody walks through its deck
     let express = Roads::of(city.highways.iter().map(|h| (&h.path.p[..], 12.5)), 4.5);

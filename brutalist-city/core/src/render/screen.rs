@@ -10,6 +10,7 @@ use super::petals::{FOUNTAIN_CORNERS, FROM_A_TREE};
 use super::rays::{Rays, Traced};
 use super::shadows::HeightMap;
 use super::solid::{CORNER, INSTANCE};
+use metalfx::{Seen, Shot, Temporal};
 use std::ops::Range;
 use wgpu::*;
 
@@ -159,6 +160,8 @@ struct Sized {
     composed: TextureView,
     /// For GSR 2: how far everything has come since the frame before.
     ways: Option<TextureView>,
+    /// If MetalFX makes the finished picture: that keeps the earlier frames by itself, and both of these are one.
+    scaler: Option<Temporal>,
     /// Finished pictures of this frame and the one before.
     history: [TextureView; 2],
     rain: TextureView,
@@ -229,6 +232,8 @@ struct Passes {
     print: Pass,
     shrink: Shrink,
     traced: Traced,
+    /// Whether MetalFX takes the place of GSR 2, where it can.
+    metalfx: bool,
 }
 
 /// Puts a shader together. `traces`: whether it asks what rays meet.
@@ -248,7 +253,7 @@ pub struct Layouts<'a> {
 }
 
 impl Passes {
-    fn new(gpu: &Gpu, layouts: &Layouts, format: TextureFormat, traced: Traced, gsr2: bool) -> Self {
+    fn new(gpu: &Gpu, layouts: &Layouts, format: TextureFormat, traced: Traced, gsr2: bool, metalfx: bool) -> Self {
         let layout_for = |stage, label, slots: &[Slot]| {
             let kinds: Vec<_> = slots.iter().map(|s| (*s as u32, s.kind())).collect();
             gpu.layout(label, stage, &kinds)
@@ -433,13 +438,14 @@ impl Passes {
             measure: full("exposure", &bloom, "measure", light.clone(), &[Picture, Exposure]),
             print: full(
                 "print",
-                &gpu.module("print", wgsl!("common" "frame" "full" "screen" "print")),
+                &gpu.module("print", &(metalfx::brighter(format) + wgsl!("common" "frame" "full" "screen" "print"))),
                 "print",
                 target(format, None),
                 &[Picture, Bloom, Measured, Rain],
             ),
             shrink: Shrink::new(gpu, LIGHT),
             traced,
+            metalfx: gsr2 && metalfx && metalfx::can(&gpu.device),
         }
     }
 }
@@ -493,6 +499,17 @@ impl Sized {
             size = size.map(|v| v / 2);
         }
         let tiles = [w, h].map(|v| v.div_ceil(TILE));
+        let composed = whole("composed");
+        let depth = canvas("depth", [w, h], DEPTH);
+        let ways = passes.ways.is_some().then(|| whole("ways"));
+        let scaled = ways.as_ref().filter(|_| passes.metalfx).and_then(|ways| {
+            let seen =
+                Seen { color: composed.texture(), depth: depth.texture(), near_is_large: false, ways: ways.texture() };
+            let to = gpu.texture("history", [kept[0].max(1), kept[1].max(1), 1], LIGHT, 1, metalfx::OUTPUT);
+            let scaler = Temporal::new(&gpu.device, &gpu.queue, seen, &to)?;
+            Some((scaler, to.create_view(&Default::default())))
+        });
+        let (scaler, finished) = scaled.unzip();
         Self {
             sizes,
             tiles,
@@ -505,7 +522,7 @@ impl Sized {
             shape: whole("shape"),
             glow: whole("glow"),
             motion: canvas("motion", [w, h], PAIR),
-            depth: canvas("depth", [w, h], DEPTH),
+            depth,
             raw_occlusion: canvas("raw occlusion", [w / 2, h / 2], PAIR),
             occlusion: canvas("occlusion", [w / 2, h / 2], if passes.traced.sky { LIGHT } else { PAIR }),
             around: passes.traced.sky.then(|| {
@@ -513,9 +530,10 @@ impl Sized {
             }),
             clouds: half("clouds"),
             fog: half("fog"),
-            composed: whole("composed"),
-            ways: passes.ways.is_some().then(|| whole("ways")),
-            history: std::array::from_fn(|_| canvas("history", kept, LIGHT)),
+            composed,
+            ways,
+            scaler,
+            history: std::array::from_fn(|_| finished.clone().unwrap_or_else(|| canvas("history", kept, LIGHT))),
             rain: whole("rain"),
             bloom,
         }
@@ -660,10 +678,15 @@ pub struct Context<'a> {
     pub odd: usize,
     /// Whether the camera sees the light of any lamp.
     pub lamps: bool,
+    /// How far beside the middle of its pixels this frame is taken, in pixels, and whether earlier ones are of no use to it.
+    pub jitter: [f32; 2],
+    pub restart: bool,
 }
 
 impl Screen {
-    /// `rays`: what these meet and what for, on a card that can trace them. `gsr2`: whether that puts the frames together.
+    /// `rays`: what these meet and what for, on a card that can trace them. `gsr2`: whether that puts the frames together, and
+    /// `metalfx`: whether MetalFX does in its place.
+    #[allow(clippy::too_many_arguments)] // everything comes together here
     pub fn new(
         gpu: &Gpu,
         layouts: &Layouts,
@@ -672,9 +695,10 @@ impl Screen {
         sizes: Sizes,
         rays: Option<(Rays, Traced)>,
         gsr2: bool,
+        metalfx: bool,
     ) -> Self {
         let (rays, traced) = rays.unzip();
-        let passes = Passes::new(gpu, layouts, format, traced.unwrap_or(Traced::NONE), gsr2);
+        let passes = Passes::new(gpu, layouts, format, traced.unwrap_or(Traced::NONE), gsr2, metalfx);
         let fixed = Fixed::new(gpu, &passes, rays.as_ref(), shadow_texels);
         let chain = Chain::new(gpu, &passes, &fixed, rays.as_ref(), sizes);
         Self { passes, fixed, chain, rays }
@@ -825,8 +849,14 @@ impl Screen {
     /// and was nothing in the frame before.
     pub fn finish(&self, f: &Context, encoder: &mut CommandEncoder, air: Option<Air>, to: &TextureView) {
         let c = &self.chain;
-        for step in &c.steady {
+        // the last of these puts the frames together, unless MetalFX does
+        let ours = c.steady.len() - usize::from(c.sized.scaler.is_some());
+        for step in &c.steady[..ours] {
             step.run(f, encoder);
+        }
+        if let Some(scaler) = &c.sized.scaler {
+            let way = c.sized.sizes.drawn.map(|n| -(n as f32));
+            scaler.run(&f.gpu.device, &f.gpu.queue, encoder, Shot { shift: f.jitter, way, fresh: f.restart });
         }
         if let Some(air) = air {
             let mut pass = f.gpu.draw(encoder, "rain", &[paint(&c.sized.rain, false)], None);

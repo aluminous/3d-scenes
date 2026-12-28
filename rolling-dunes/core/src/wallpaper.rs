@@ -27,6 +27,8 @@ pub struct Input<'a> {
     pub day: u32,
     /// Whether GSR 2 makes a larger picture out of small ones. Only `new` looks at it.
     pub gsr2: bool,
+    /// Whether Apple's MetalFX does so in its place. Only `new` looks at it, too.
+    pub metalfx: bool,
     /// The frames that are asked for in a second.
     pub rate: f32,
     /// The share of the window's pixels to draw along an edge, or 0 for as many as there is time for.
@@ -127,8 +129,8 @@ impl Wallpaper {
         let view = if place < PLACES.len() { place } else { 0 };
         let gpu = Gpu { device, queue, timer: None };
         // the size does not matter yet
-        let effort = Effort { fine: effort(quality).0, samples: 4, upscale: 1., turn: 3. };
-        let mut resolution = Resolution::new(1., first.gsr2);
+        let effort = Effort { fine: effort(quality).0, samples: 4, upscale: 1., metalfx: first.metalfx, turn: 3. };
+        let mut resolution = Resolution::new(1., first.gsr2 || first.metalfx);
         resolution.choose(first.resolution);
         let mut scene = Scene::new(gpu, format, effort, [16, 16], view);
         let share = |i, default| setting(first.settings, i, default).clamp(0., 1.);

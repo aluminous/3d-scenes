@@ -149,6 +149,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "controls"
+version = "0.1.0"
+
+[[package]]
 name = "cove"
 version = "0.1.0"
 dependencies = [
@@ -172,6 +176,7 @@ name = "cove-web"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
+ "controls",
  "cove",
  "js-sys",
  "wasm-bindgen",

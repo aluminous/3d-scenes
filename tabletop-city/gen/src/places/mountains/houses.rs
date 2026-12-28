@@ -5,7 +5,6 @@ use super::*;
 /// A timber chalet under a wide roof, on a stone base that takes up the slope. Its ridge runs in direction `angle`; `k`
 /// is its size.
 pub fn chalet(city: &mut City, cx: &Ctx, c: P2, angle: f64, k: f64, gf: Slope) {
-    step!("chalet");
     const TIMBER: [Rgb; 4] = [[128.0, 84.0, 54.0], [152.0, 104.0, 66.0], [104.0, 70.0, 48.0], [172.0, 126.0, 84.0]];
     const ROOFS: [Rgb; 4] = [[96.0, 84.0, 76.0], [128.0, 74.0, 56.0], [110.0, 112.0, 116.0], [84.0, 72.0, 62.0]];
     const EAVES: f64 = 1.7;
@@ -42,7 +41,6 @@ pub fn chalet(city: &mut City, cx: &Ctx, c: P2, angle: f64, k: f64, gf: Slope) {
 
 /// A block of gardens: one chalet to a plot, all facing down the slope.
 pub fn chalet_block(city: &mut City, cx: &Ctx, inner: &[P2], gf: Slope) {
-    step!("chaletBlock");
     let around = obb(inner);
     let area = city.rng.range(430.0, 640.0);
     let lots = subdivide(inner, area, &mut city.rng);
@@ -76,7 +74,6 @@ fn rise(gf: Slope, [x, z]: P2, e: f64) -> P2 {
 
 /// Up to `n` chalets in loose groups on gentle slopes outside the town, wherever `ok`.
 pub fn hamlets(city: &mut City, cx: &Ctx, n: usize, ok: impl Fn(f64, f64) -> bool) {
-    step!("hamlets");
     let gf = |x: f64, z: f64| cx.ground(x, z);
     let seed = city.rng.next() * 50.0;
     let mut left = n;
@@ -109,7 +106,6 @@ pub fn hamlets(city: &mut City, cx: &Ctx, n: usize, ok: impl Fn(f64, f64) -> boo
 
 /// A round glass restaurant on a summit, with a walkway out over the edge in direction `angle`.
 pub fn lookout(city: &mut City, cx: &Ctx, c: P2, angle: f64) {
-    step!("lookout");
     const WALK: f64 = 46.0;
     let white = metal([240.0, 242.0, 243.0], 254.0);
     let stone = mat(layer::STONE, pal::WHITE[0]).tone(252.0);
@@ -168,7 +164,6 @@ pub fn lookout(city: &mut City, cx: &Ctx, c: P2, angle: f64) {
 
 /// A roofed timber footbridge on stone piers from a to b.
 pub fn covered_bridge(city: &mut City, cx: &Ctx, a: P2, b: P2) {
-    step!("coveredBridge");
     const Y: f64 = 1.4;
     let (u, len) = (unit(a, b), dist2(b, a));
     let f = Axes::new(a, u);

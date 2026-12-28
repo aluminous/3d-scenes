@@ -1,7 +1,8 @@
-// The page around the city: its controls, its clock, and the workers that build the city.
+// The page around the city: its controls, and the workers that build the city.
 import init, { City, build, folk } from './web.js';
-import { Sound } from './webgl/audio.js';
-import { hands, RATES, RESOLUTIONS } from './hands.js';
+import { Sound } from './sound.js';
+import { hands } from './hands.js';
+import { panel } from './panel.js';
 
 const $ = id => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -9,7 +10,7 @@ const phone = matchMedia('(pointer: coarse)').matches;
 const test = globalThis.__test || {};
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
-let canvas = $('view');
+const canvas = $('view');
 /** @type {City} */
 let city;
 
@@ -117,7 +118,7 @@ function loop(now) {
   stream(1);
   by_hand.look();
   city.frame(Math.min(0.05, ms / 1000));
-  if (city.pace !== pace) paint(); // keys and sticks change it, too
+  controls.look(now);
   if (sounding) listen();
   if (++frames % 12 === 0) report();
 }
@@ -136,36 +137,19 @@ function listen() {
 
 // ---------------------------------------------------------------- controls
 
-let setting = false; // the hour is being dragged
 let by_hand; // fingers, mouse, keys and game controllers
-let pace; // the one that is shown
-const usually = { air: 12, foot: 1.35 }; // the pace to go back to after a stop
-let quiet = 0;
+let controls; // the panel, once there is a city
+let ready = false; // the city can be seen
+const usually = [0.2, 0.45]; // the speeds in the air and on foot to go back to after a stop
 const say = text => { $('say').textContent = text; };
-
-function clock(hour) {
-  const minutes = Math.floor(hour * 12 + 0.02) * 5;
-  return [Math.floor(minutes / 60), minutes % 60].map(v => String(v).padStart(2, '0')).join(':');
-}
+const keep = { // what somebody chooses is kept for the next visit
+  get(id, other) { try { return JSON.parse(localStorage.getItem('brutalist-city.' + id)) ?? other; } catch { return other; } },
+  set(id, value) { try { localStorage.setItem('brutalist-city.' + id, JSON.stringify(value)); } catch { /* then it lasts until the page is closed */ } },
+};
 
 function report() {
   $('place').textContent = city.place;
   $('dist').textContent = (city.along / 1000).toFixed(1) + ' km';
-  $('clock').textContent = clock(city.hour);
-  if (!setting) $('time').value = city.hour;
-  $('time').setAttribute('aria-valuetext', clock(city.hour));
-}
-
-function paint() {
-  const weather = city.weather_changes ? 'auto' : String(city.weather);
-  for (const b of document.querySelectorAll('#weather button')) b.setAttribute('aria-pressed', b.dataset.k === weather);
-  const walks = city.on_foot;
-  pace = city.pace;
-  $('flow').setAttribute('aria-pressed', city.hour_runs);
-  $('play').textContent = pace ? 'Stop' : walks ? 'Go' : 'Fly';
-  $('walk').setAttribute('aria-pressed', walks);
-  $('sound').setAttribute('aria-pressed', sounding);
-  Object.assign($('speed'), { max: walks ? 3 : 60, step: walks ? 0.05 : 1, value: pace });
 }
 
 // Somewhere else, behind a dark curtain that stays closed until all of the place is there
@@ -174,7 +158,6 @@ async function go(move) {
   curtain.className = 'on';
   await wait(calm ? 0 : 380);
   move();
-  paint();
   report();
   const start = performance.now();
   while (stream(9) && performance.now() - start < 4000) await wait(8);
@@ -183,156 +166,67 @@ async function go(move) {
   curtain.className = '';
 }
 
+/** The city as the controls see it: with sound, which is the page's own, and a curtain before whatever takes a while. */
+const face = {
+  control: id => (id === 'sound' ? Number(sounding) : city.control(id)),
+  set_control(id, value) {
+    if (id === 'sound') return listen_or_not(value > 0.5);
+    const far = id === 'place' || ['way', 'quality'].includes(id) && city.control(id) !== value;
+    if (far && ready) go(() => city.set_control(id, value));
+    else city.set_control(id, value);
+  },
+  act() {},
+  news: () => city.news(),
+};
+
+function listen_or_not(on) {
+  if (on === sounding) return;
+  try {
+    sound ||= new Sound();
+    sounding = on;
+    sound.on(on);
+  } catch {
+    sounding = false;
+    controls.say('Sound is not available here', 6000);
+  }
+}
+
 function play() {
-  const way = city.on_foot ? 'foot' : 'air';
-  if (city.pace) {
-    usually[way] = city.pace;
-    city.pace = 0;
-  } else city.pace = usually[way];
-  paint();
+  const way = city.control('way'), speed = city.control('travel');
+  if (speed) usually[way] = speed;
+  city.set_control('travel', speed ? 0 : usually[way]);
 }
 
-// How the picture is drawn. What somebody chooses is kept for the next visit.
-const picture = { detail: 3, resolution: 0, rate: 60 };
-const DETAILS = [[3, 'Auto'], [0, 'Low'], [1, 'Medium'], [2, 'High']];
-const CHOICES = { detail: ['Detail', DETAILS], resolution: ['Resolution', RESOLUTIONS], rate: ['Frames a second', RATES] };
-const SHELF = 'brutalist-city.picture';
-
-function recall() {
-  try {
-    const kept = JSON.parse(localStorage.getItem(SHELF)) ?? {};
-    for (const what in picture) if (CHOICES[what][1].some(([value]) => value === kept[what])) picture[what] = kept[what];
-  } catch { /* nothing is kept here */ }
-  if (picture.detail !== 3) city.set_detail(picture.detail);
-  city.set_resolution(picture.resolution);
-  city.set_rate(picture.rate);
+function furnish(about) {
+  controls = panel({ about, scene: () => face, canvas, keep });
+  // the rest is as the city has it: with less motion, nothing moves by itself
+  controls.restore(['place', 'way', 'travel', 'hour', 'passes', 'weather', 'sound']);
 }
 
-function choose(what, value) {
-  if (picture[what] === value) return;
-  picture[what] = value;
-  if (what === 'detail') go(() => city.set_detail(value)); // the street fills anew
-  else city['set_' + what](value);
-  try {
-    localStorage.setItem(SHELF, JSON.stringify(picture));
-  } catch { /* then it lasts until the page is closed */ }
-}
-
-function choices() {
-  const box = $('choices');
-  const row = ([what, [title, all]]) => `<div class="row" role="group" aria-label="${title}" data-what="${what}"><span>${title}</span>`
-    + all.map(([value, text]) => `<button type="button" data-value="${value}">${text}</button>`).join('') + '</div>';
-  const hint = phone ? 'Drag to look around, pinch to zoom. The left thumb goes up and down for the pace.'
-    : 'Drag to look around, scroll to zoom. W and S for the pace, A and D to step aside, Shift to hurry, Space to stop.';
-  box.innerHTML = Object.entries(CHOICES).map(row).join('') + `<p>${hint}</p>`;
-  const show = () => {
-    for (const b of box.querySelectorAll('button')) {
-      b.setAttribute('aria-pressed', picture[b.parentElement.dataset.what] === +b.dataset.value);
-    }
-  };
-  box.onclick = ({ target }) => {
-    if (!target.dataset.value) return;
-    choose(target.parentElement.dataset.what, +target.dataset.value);
-    show();
-  };
-  show();
-  $('picture').hidden = false;
-  $('picture').onclick = () => {
-    box.hidden = !box.hidden;
-    $('picture').setAttribute('aria-expanded', !box.hidden);
-  };
-}
-
-function wake() {
-  document.body.classList.remove('quiet');
-  clearTimeout(quiet);
-  quiet = setTimeout(() => {
-    const busy = document.activeElement?.matches?.('#panel :focus-visible') || setting;
-    if (!busy) document.body.classList.add('quiet');
-  }, 4500);
-}
-
-function controls() {
-  const stops = City.stops();
-  const kinds = [['auto', 'Changing'], ...City.weathers().map((w, i) => [i, w])];
-  $('weather').innerHTML = kinds.map(([k, w]) => `<button type="button" data-k="${k}">${w}</button>`).join('');
-  $('weather').onclick = ({ target: { dataset: { k } } }) => {
-    if (!k) return;
-    if (k === 'auto') city.let_weather_change();
-    else city.weather = +k;
-    paint();
-  };
-  $('time').oninput = e => {
-    setting = true;
-    city.hour_runs = false;
-    city.hour = +e.target.value;
-    report();
-  };
-  $('time').onchange = () => {
-    setting = false;
-    paint();
-  };
-  $('flow').onclick = () => {
-    city.hour_runs = !city.hour_runs;
-    paint();
-  };
-  $('speed').oninput = e => {
-    city.pace = +e.target.value;
-    paint();
-  };
-  $('play').onclick = play;
-  $('walk').onclick = () => go(() => city.walk(!city.on_foot));
-  $('views').onclick = e => {
-    const stop = stops.indexOf(e.target.dataset.v);
-    if (stop >= 0) go(() => city.visit(stop));
-  };
-  choices();
-  $('sound').onclick = () => {
-    try {
-      sound ||= new Sound();
-      sounding = !sounding;
-      sound.on(sounding);
-    } catch {
-      sounding = false;
-    }
-    paint();
-  };
-  $('hide').onclick = () => {
-    document.body.classList.add('bare');
-    document.activeElement.blur();
-  };
-
-  const digit = n => { if (stops[n - 1]) go(() => city.visit(n - 1)); };
+function take_hands(about) {
+  const digit = n => { if (n <= about.live[0].choices.length) face.set_control('place', n - 1); };
   const keys = {
     Space: play,
-    KeyH: () => document.body.classList.toggle('bare'),
-    KeyM: () => $('sound').click(),
-    KeyF: () => {
-      const going = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
-      going?.catch(() => {}); // not every frame that a page is in allows it
-    },
+    KeyH: () => controls.toggle(),
+    KeyM: () => face.set_control('sound', sounding ? 0 : 1),
+    KeyF: () => controls.fill(),
   };
-  by_hand = hands({ canvas, scene: () => city, keys, digit, stick: $('stick') });
+  by_hand = hands({
+    canvas, scene: () => city, keys, digit, stick: $('stick'), used: () => controls.quiet(1600), tap: () => controls.tapped(),
+  });
   by_hand.size();
   canvas.setAttribute('aria-label', 'A flight or a stroll through a brutalist city. Drag to look around, scroll to zoom, '
     + 'W and S for the pace, A and D to step aside.');
-  addEventListener('keydown', wake);
   document.addEventListener('visibilitychange', () => city.rest());
-  for (const event of ['pointermove', 'pointerdown']) {
-    addEventListener(event, () => {
-      document.body.classList.remove('bare');
-      wake();
-    });
-  }
-  paint();
+  controls.say(phone ? 'Drag to look around, pinch to zoom. The left thumb goes up and down for the pace.'
+    : 'Drag to look around, scroll to zoom. W and S for the pace, A and D to step aside, Shift to hurry, Space to stop. H hides the controls.', 9000);
   report();
-  wake();
 }
 
 // ---------------------------------------------------------------- the beginning
 
-// When a new version of the page takes over while it is open, it goes on from the same place. This is what both versions of
-// the page keep for that, the one in webgl/ too.
+// When a new version of the page takes over while it is open, it goes on from the same place. This is what
+// the page keeps for that.
 const hot = globalThis.claude?.hot;
 const kinds = ['clear', 'haze', 'overcast', 'rain', 'storm', 'fog', 'snow'];
 const save = () => (
@@ -346,33 +240,43 @@ function resume({ d, time, kind, auto, flow }) {
   city.jump_to_weather(Math.max(0, kinds.indexOf(kind)), auto);
 }
 
+/** Instead of the city. */
+function refuse(why) {
+  say(why);
+  $('track').hidden = true;
+}
+
 const bar = part => { $('bar').style.width = part * 100 + '%'; };
 
 async function open() {
-  if (!navigator.gpu) throw new Error('no WebGPU');
   const url = new URL('./web_bg.wasm', import.meta.url);
   const compile = async () => WebAssembly.compile(await (await fetch(url)).arrayBuffer());
+  const about = await (await fetch(new URL('./scene.json', import.meta.url))).json();
   const module = await WebAssembly.compileStreaming(fetch(url)).catch(compile);
   await init({ module_or_path: module });
   bar(0.15);
   hire(module);
   city = await City.open(canvas, phone, calm);
-  recall();
   size();
   await city.settled();
+  furnish(about); // before the street fills: how much there is of it depends on the detail
   bar(0.45);
+  return about;
 }
 
 async function start(saved) {
+  if (!await navigator.gpu?.requestAdapter()) {
+    refuse('This city is drawn with WebGPU, which this browser or its graphics card does not offer. A current Chrome, Edge or Safari usually does.');
+    return;
+  }
+  let about;
   try {
-    await open();
+    about = await open();
     if (saved?.d) resume(saved);
   } catch (e) {
-    // the page as it was before, for browsers without WebGPU. A canvas can only be used in one way, so that needs another one
-    console.warn(e);
+    console.error(e);
     for (const worker of workers) worker.terminate();
-    canvas.replaceWith(canvas = canvas.cloneNode());
-    await import('./webgl/main.js');
+    refuse('The city could not be built on this device. The browser console has the details.');
     return;
   }
   hot?.snapshot?.(save);
@@ -397,10 +301,11 @@ async function start(saved) {
     await city.settled();
   }
   city.begin(performance.now() - began);
-  controls();
+  ready = true;
+  take_hands(about);
   if (!test.on) requestAnimationFrame(loop);
   $('load').className = 'gone';
-  globalThis.__city = { city, stream, size };
+  globalThis.__city = { city, stream, size, face };
   globalThis.__ready = true;
 }
 

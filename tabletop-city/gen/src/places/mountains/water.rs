@@ -8,7 +8,6 @@ const BLUE: Mat = plain([150.0, 208.0, 240.0]).flag(flag::BLUE).tone(246.0);
 
 /// A stream that follows the rock, w0 metres wide at its start and w1 at its end.
 pub fn waterfall(city: &mut City, cx: &Ctx, line: &[P2], w0: f64, w1: f64) {
-    step!("waterfall");
     let stream = Stream::new(cx, line, [w0, w1]);
     let paint: [Mat; STRIPS] = std::array::from_fn(|k| {
         if k % 3 == 1 {
@@ -93,7 +92,6 @@ fn boulder(b: &mut Builder, c: P2, size: f64, y: P2, turns: [f64; 3], tone: f64)
 
 /// A free fall from a ledge at a into a pool at b, w0 metres wide at the ledge and w1 at the pool.
 pub fn plume(city: &mut City, cx: &Ctx, a: P2, b: P2, w0: f64, w1: f64) {
-    step!("plume");
     let y = [cx.ground(a[0], a[1]) + 1.6, cx.ground(b[0], b[1]) + 0.4];
     let fall = Fall { f: Axes::new(a, unit(a, b)), len: dist2(b, a), y, w: [w0, w1] };
     let [x, z] = fall.f.at(fall.len / 2.0, 0.0);

@@ -97,7 +97,6 @@ impl Spires {
 
 /// Goes through all that was built.
 pub fn roof_index(city: &City, cx: &Ctx) -> Roofs {
-    step!("roofIndex", Roofs::default());
     let outlines = |p: &Vec<P2>| Bounds::of(p.iter().copied());
     let mut roofs = Roofs {
         trees: city.trees.clone(),

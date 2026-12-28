@@ -14,7 +14,6 @@ fn bar(a: f64, b: f64, y0: f64, y1: f64) -> [P2; 4] {
 }
 /// A bridge over a canal from a to b, w wide: hump-backed on three arches, or a white drawbridge of timber.
 pub fn canal_bridge(city: &mut City, a: P2, b: P2, w: f64, draw: bool) {
-    step!("canalBridge");
     let (f, len, sea) = (Axes::new(a, unit(a, b)), dist2(b, a), city.sea);
     let c = f.at(len / 2.0, 0.0);
     let b = city.b.at(c[0], c[1]);
@@ -110,7 +109,6 @@ fn drawbridge(b: &mut Builder, f: &Axes, len: f64, w: f64, sea: f64) {
 
 /// Carries an expressway from s0 to s1 along it: two arches that lean together, with the road hung between them.
 pub fn bowstring(city: &mut City, path: &Line, s0: f64, s1: f64) -> Span {
-    step!("bowstring", Span::default());
     /// height of the arches above the road, and half the distance between their hangers
     const HEIGHT: f64 = 82.0;
     const HALF: f64 = 13.4;

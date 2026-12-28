@@ -3,22 +3,45 @@
   "name": "Rolling dunes",
   "about": "A sea of sand, from the great dune to the single grain, under a sky colored by dust.",
   "color": "#c98a5c",
-  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution", "gsr2"],
+  "theme": { "ink": "#f3d9bd", "paper": "#3a211b", "accent": "#ff9d4d", "round": 10 },
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution", "gsr2", "hdr"],
   "settings": [
     {
+      "id": "place",
       "name": "Place",
       "choices": [
         "The great dune", "Sun over the erg", "Smoking crests", "Crescent ridges", "Along the crest", "Ripple field", "Slip face", "Grains",
         "Fallen rocks", "Endless flight",
         "Another each time"
       ],
-      "default": 0
+      "default": 0,
+      "wallpaper_only": ["Another each time"]
     },
-    { "name": "Wind", "from": 0, "to": 1, "default": 0.5 },
-    { "name": "Dust", "from": 0, "to": 1, "default": 0.25 },
-    { "name": "Look", "choices": ["Photo", "True color"], "default": 0 },
-    { "name": "Camera", "choices": ["Still", "Slow moves"], "default": 0 },
-    { "name": "Land", "choices": ["The first one", "Another each day", "Another each week"], "default": 0 },
-    { "name": "Sand", "choices": ["Deep", "Thin, with bare flats", "Little, on bare ground"], "default": 0 }
+    { "id": "wind", "name": "Wind", "from": 0, "to": 1, "default": 0.5 },
+    { "id": "dust", "name": "Dust", "from": 0, "to": 1, "default": 0.25 },
+    { "id": "look", "name": "Look", "choices": ["Photo", "True color"], "default": 0 },
+    { "id": "camera", "name": "Camera", "choices": ["Still", "Slow moves"], "default": 0 },
+    { "id": "often", "name": "Land", "choices": ["The first one", "Another each day", "Another each week"], "default": 0, "wallpaper_only": true },
+    { "id": "sand", "name": "Sand", "choices": ["Deep", "Thin, with bare flats", "Little, on bare ground"], "default": 0 }
+  ],
+  "live": [
+    { "id": "place", "default": 1 },
+    { "id": "passes", "name": "Let the day pass", "toggle": true },
+    { "id": "camera", "name": "Movement", "choices": ["Still", "Slow moves", "Tour of all places"] },
+    {
+      "id": "land",
+      "name": "Shape",
+      "actions": [
+        { "id": "generate", "name": "Generate another", "about": "Lets the wind shape a land that nobody has seen" },
+        { "id": "first", "name": "Back to the first" }
+      ]
+    }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["place"] },
+    { "name": "Weather", "controls": ["hour", "passes", "wind", "dust"] },
+    { "name": "Terrain", "controls": ["land", "often", "sand"] },
+    { "name": "Camera", "controls": ["camera", "look", "motion"] },
+    { "name": "Performance", "controls": ["performance"] }
   ]
 }

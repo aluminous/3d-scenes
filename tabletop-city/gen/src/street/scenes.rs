@@ -27,7 +27,6 @@ struct Shot {
 
 /// Views at eye level: a street and a crossroads.
 pub fn scenes(city: &City, cx: &Ctx, net: &RoadNet, roofs: &Roofs, kit: &Kit) -> IndexMap<String, View> {
-    step!("scenes", IndexMap::new());
     let sun = cx.facts.suns.map_or(SUN, |s| s[0]);
     let l = hypot3(sun[0], sun[1], sun[2]);
     let scout = Scout { cx, roofs, sun: sun.map(|v| v / l) };

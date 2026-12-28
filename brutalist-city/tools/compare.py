@@ -1,9 +1,9 @@
-"""Compares pictures of the original with those of the port. Needs numpy and Pillow.
+"""Compares pictures from before a change with those from after it. Needs numpy and Pillow.
 
     python3 tools/compare.py OLD NEW SHEET.png [NAME ...]    how much the finished pictures differ, and all side by side
     python3 tools/compare.py OLD NEW steps NAME              the same for every picture on the way to a finished one
 
-OLD and NEW are folders that tools/shots.mjs and `native shots` have written, with `all` for the second use.
+OLD and NEW are folders that `native shots` has written, with `all` for the second use, or tools/shots.mjs.
 """
 
 import sys

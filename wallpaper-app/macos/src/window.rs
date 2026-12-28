@@ -1,18 +1,19 @@
 //! One scene in a window, or behind the icons on the desktop.
-use crate::{files, Options, Scene};
+use crate::{files, folder, panel::{Chosen, News, Panel, EXTRAS}, Options, Scene};
 use objc2::{rc::{autoreleasepool, Retained}, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
-use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString, NSURL};
 use objc2_quartz_core::CAMetalLayer;
-use shell::{abi::{GSR2, RAYS}, bench::NO_RAYS, player::{Look, Player}, window::Window};
+use shell::{abi::{GSR2, HDR, METALFX, RAYS}, player::Player, window::Window};
 use shell::controls::{By, Phase};
 use std::time::Instant;
 
 /// Just above the system's own wallpaper, and below the icons: kCGDesktopWindowLevel.
 const DESKTOP: isize = i32::MIN as isize + 25;
-/// The switches: which extra, its key in the help and by its place on the keyboard, its name in the title bar, and what to say where it can't be had.
-const SWITCHES: [Switch; 2] = [(RAYS, "R", 15, "Ray tracing", NO_RAYS), (GSR2, "G", 5, "GSR 2", "GSR 2 is not to be had.")];
-type Switch = (u32, &'static str, u16, &'static str, &'static str);
+/// The keys R, G, M and B, by their places on the keyboard, and the extras that they switch on and off.
+const SWITCHES: [(u16, u32); 4] = [(15, RAYS), (5, GSR2), (46, METALFX), (11, HDR)];
+/// A press that is shorter and moves less than this, in seconds and points, is a click.
+const CLICK: (f64, f64) = (0.4, 9.0);
 /// The places of the keys 1 to 9.
 const DIGITS: [u16; 9] = [18, 19, 20, 21, 23, 22, 26, 28, 25];
 /// The keys that move the visitor, by their places on the keyboard, as browsers name them.
@@ -35,9 +36,13 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(&NSString::from_str(&scene.name));
     let Some(view) = window.contentView() else { return false };
+    // a view with a layer of its own must not have others in it, so the scene and the controls lie side by side in the window's
+    let picture = NSView::initWithFrame(NSView::alloc(main), view.bounds());
+    picture.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     let layer = CAMetalLayer::new();
-    view.setLayer(Some(&layer));
-    view.setWantsLayer(true);
+    picture.setLayer(Some(&layer));
+    picture.setWantsLayer(true);
+    view.addSubview(&picture);
     if o.desktop {
         window.setLevel(DESKTOP);
         window.setIgnoresMouseEvents(true);
@@ -50,16 +55,18 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
         app.activateIgnoringOtherApps(true);
     }
 
-    let switches = if o.desktop { vec![] } else { switches(&window, scene.extras, o.extras, main) };
+    let mut chosen = Chosen::new(scene, o);
+    let mut told_chosen = chosen.clone();
+    let mut panel = (!o.desktop && !o.bare).then(|| Panel::new(scene, &chosen, &view, main));
     let player = Player::new(scene.library(), scene.color, files());
-    let mut look = Look { quality: o.quality.unwrap_or(2), fps: o.fps.unwrap_or(fastest), settings: o.settings(scene), extras: o.extras, resolution: o.resolution.unwrap_or(0.0) };
-    player.look(look);
+    chosen.tell(&player, None, fastest);
     player.screen(fastest);
     if !o.desktop && !scene.hands.is_empty() { player.control(false); window.setAcceptsMouseMovedEvents(true); }
-    match o.hour { Some(h) => player.clock(h, 0.0), None => player.clock(hour(), 1.0 / 3600.0) }
     player.watch(true);
     let (start, mut told, mut size, mut told_problem) = (Instant::now(), Instant::now(), [0, 0], None);
     let (mut well, mut asked, mut front) = (true, false, false);
+    // the button went down on the controls; or on the scene, where and when; and when the mouse was last seen there
+    let (mut theirs, mut pressed, mut moved) = (false, None, Instant::now());
     loop {
         // the window as it is now; the drawing thread rests while nobody can see it
         let (points, scale) = (view.bounds().size, window.backingScaleFactor());
@@ -72,6 +79,9 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
         // nobody tells when keys are let go in another window
         if !window.isKeyWindow() && std::mem::take(&mut front) { player.hands(|h| h.let_go()); }
         front |= window.isKeyWindow();
+        // it changes with how bright the screen is set, and grows only once a window asks for it
+        let headroom = window.screen().map_or(1.0, |s| s.maximumExtendedDynamicRangeColorComponentValue()) as f32;
+        player.headroom(headroom);
         player.show(window.occlusionState().contains(NSWindowOcclusionState::Visible));
 
         let mut end = !window.isVisible() && !window.isMiniaturized();
@@ -79,6 +89,9 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
             let until = NSDate::dateWithTimeIntervalSinceNow(0.1);
             // Safety: a constant of the system.
             while let Some(e) = app.nextEventMatchingMask_untilDate_inMode_dequeue(NSEventMask::Any, Some(&until), unsafe { NSDefaultRunLoopMode }, true) {
+                // here, and not only once nothing happens any more, so that the scene follows a slider while it is held
+                listen(&mut panel, &mut chosen, scene, &window);
+                if chosen != told_chosen { chosen.tell(&player, Some(&told_chosen), fastest); told_chosen = chosen.clone(); }
                 match e.r#type() {
                     kind @ (NSEventType::KeyDown | NSEventType::KeyUp) => {
                         let (code, first, down) = (e.keyCode(), kind == NSEventType::KeyDown && !e.isARepeat(), kind == NSEventType::KeyDown);
@@ -86,18 +99,24 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
                             end |= down && [12, 13].contains(&code); // Q and W
                             continue;
                         }
+                        if let Some(p) = panel.as_ref().filter(|p| p.takes(code, &window)) {
+                            if code == 48 { p.keyboard(&window, true); }
+                            app.sendEvent(&e);
+                            continue;
+                        }
                         if let Some(name) = name(code) { player.hands(|h| h.key(name, down)); }
                         if !first { continue; }
                         match code {
-                            53 => end = true, // Escape
+                            53 => match &panel { Some(p) if !p.aside => p.toggle(&window), _ => end = true }, // Escape
+                            4 => if let Some(p) = &panel { p.toggle(&window) }, // H
                             49 => drop(player.hands(|h| h.pause = !h.pause)), // Space
                             3 => window.toggleFullScreen(None),
                             _ => {}
                         }
-                        for (.., b) in switches.iter().filter(|((_, _, key, ..), b)| *key == code && b.isEnabled()) { b.setState(1 - b.state()); }
+                        for (_, extra) in SWITCHES.iter().filter(|(key, _)| *key == code) { chosen.switch(scene, *extra, chosen.look.extras & extra == 0); }
                         // 1 to 9: the first setting that is a choice, which is the place or the view in most scenes
                         if let (Some(n), Some(i)) = (DIGITS.iter().position(|d| *d == code), scene.settings.iter().position(|s| s.choices > 0)) {
-                            if n < scene.settings[i].choices { look.settings[i] = n as f32; player.look(look); }
+                            if n < scene.settings[i].choices { chosen.look.settings[i] = n as f32; }
                         }
                         continue;
                     }
@@ -105,6 +124,7 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
                         let on = e.modifierFlags().contains(NSEventModifierFlags::Shift);
                         player.hands(|h| h.key("ShiftLeft", on));
                     }
+                    NSEventType::ScrollWheel | NSEventType::Magnify if panel.as_ref().is_some_and(|p| { let at = place(&view, &e); p.on(at.x, at.y) }) => {}
                     NSEventType::ScrollWheel => {
                         // a trackpad counts in points, a wheel in lines
                         let down = -e.scrollingDeltaY() * if e.hasPreciseScrollingDeltas() { 1.0 } else { 16.0 };
@@ -112,11 +132,23 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
                     }
                     NSEventType::Magnify => { player.hands(|h| h.pinch(1.0 + e.magnification() as f32)); }
                     kind @ (NSEventType::LeftMouseDown | NSEventType::LeftMouseDragged | NSEventType::LeftMouseUp | NSEventType::RightMouseDown | NSEventType::RightMouseDragged | NSEventType::RightMouseUp | NSEventType::MouseMoved) => {
-                        let at = view.convertPoint_fromView(e.locationInWindow(), None);
-                        let (x, y) = (at.x, points.height - at.y);
+                        let NSPoint { x, y } = place(&view, &e);
                         let inside = x >= 0.0 && y >= 0.0 && x < points.width && y < points.height;
                         let phase = match kind { NSEventType::LeftMouseDown | NSEventType::RightMouseDown => Phase::Down, NSEventType::LeftMouseUp | NSEventType::RightMouseUp => Phase::Up, _ => Phase::Move };
                         let right = matches!(kind, NSEventType::RightMouseDown | NSEventType::RightMouseDragged | NSEventType::RightMouseUp);
+                        let over = panel.as_ref().is_some_and(|p| p.on(x, y));
+                        if phase == Phase::Down { theirs = over; }
+                        // what begins on the controls stays theirs
+                        if if kind == NSEventType::MouseMoved { over } else { theirs } { app.sendEvent(&e); continue; }
+                        if let Some(p) = &panel {
+                            match kind {
+                                NSEventType::LeftMouseDown if inside => { p.keyboard(&window, false); pressed = Some((x, y, e.timestamp())); }
+                                NSEventType::LeftMouseUp => if pressed.take().is_some_and(|(a, b, t)| e.timestamp() - t < CLICK.0 && (x - a).hypot(y - b) < CLICK.1) { p.run("controls.tapped()"); },
+                                // the way back to the controls fades, and comes again
+                                NSEventType::MouseMoved if p.aside && moved.elapsed().as_secs_f32() > 1.0 => { moved = Instant::now(); p.run("dispatchEvent(new Event('pointermove'))"); }
+                                _ => {}
+                            }
+                        }
                         let by_hand = player.hands(|h| {
                             h.resize(points.width as f32, points.height as f32);
                             let at = [x as f32, y as f32];
@@ -134,26 +166,27 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
                 if end { break; }
             }
         });
+        listen(&mut panel, &mut chosen, scene, &window);
 
-        // the switches say what to draw. The scene is made again for it, which takes some seconds the first time
-        if !switches.is_empty() {
-            let extras = switches.iter().filter(|(_, b)| b.state() == NSControlStateValueOn).map(|((extra, ..), _)| extra).sum();
-            if extras != look.extras { look.extras = extras; player.look(look); }
-        }
         if let Some(can) = player.extras().filter(|_| !asked) {
             asked = true;
-            for (.., why) in SWITCHES.iter().filter(|(extra, ..)| look.extras & !can & extra != 0) { eprintln!("{why}"); }
-            for ((.., why), b) in switches.iter().filter(|((extra, ..), _)| can & extra == 0) { b.setState(NSControlStateValueOff); b.setEnabled(false); b.setToolTip(Some(&NSString::from_str(why))); }
+            for (.., why) in EXTRAS.iter().filter(|(extra, ..)| chosen.look.extras & !can & extra != 0) { eprintln!("{why}"); }
+            chosen.can(can);
         }
+        // The scene is made again for other extras, which takes some seconds the first time
+        if chosen != told_chosen { chosen.tell(&player, Some(&told_chosen), fastest); told_chosen = chosen.clone(); }
+        if let Some(p) = &mut panel { p.show(chosen.state(scene)); }
 
         let problem = player.problem();
         if problem != told_problem { if let Some(p) = &problem { eprintln!("{p}"); well = false; } told_problem = problem; }
         if told.elapsed().as_secs_f32() >= 2.0 {
             told = Instant::now();
             let s = player.speed();
-            let with: String = [(RAYS, ", rays"), (GSR2, ", GSR 2")].into_iter().filter(|(extra, _)| look.extras & extra != 0).map(|(_, name)| name).collect();
+            let with: String = [(RAYS, ", rays"), (GSR2, ", GSR 2"), (METALFX, ", MetalFX")].into_iter().filter(|(extra, _)| chosen.look.extras & extra != 0).map(|(_, name)| name).collect();
+            let with = if chosen.look.extras & HDR != 0 { format!("{with}, HDR up to {headroom:.1} times white") } else { with };
             let line = format!("{:.0} fps, longest {:.0} ms, gpu {:.1} ms, cpu {:.1} ms, {}x{}{with}", s.fps, s.longest, s.gpu, s.cpu, s.width, s.height);
             window.setTitle(&NSString::from_str(&format!("{}: {line}", scene.name)));
+            if let Some(p) = &panel { p.run(&format!("controls.info('speed', '{line}')")); }
             println!("{line}");
         }
         if end || o.seconds.is_some_and(|s| start.elapsed().as_secs_f32() >= s) { break; }
@@ -162,39 +195,26 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
     well
 }
 
-/// A box to tick at the right end of the title bar for each extra that the scene can do. Nothing is called on a click: the loop looks at them.
-fn switches(window: &NSWindow, can: u32, on: u32, main: MainThreadMarker) -> Vec<(Switch, Retained<NSButton>)> {
-    let all: Vec<_> = SWITCHES.into_iter().filter(|(extra, ..)| can & extra != 0).map(|s| {
-        // Safety: there is nobody to call.
-        let b = unsafe { NSButton::checkboxWithTitle_target_action(&NSString::from_str(s.3), None, None, main) };
-        b.setState(if on & s.0 != 0 { NSControlStateValueOn } else { NSControlStateValueOff });
-        b.setToolTip(Some(&NSString::from_str(&format!("Key {}", s.1))));
-        b.setRefusesFirstResponder(true); // keys are for the loop
-        b.sizeToFit();
-        (s, b)
-    }).collect();
-    if all.is_empty() { return all; }
-    // the row has its size before anything is in it, or the boxes move along when it grows
-    let (high, gap) = (28.0, 12.0);
-    let wide = all.iter().map(|(_, b)| b.frame().size.width + gap).sum();
-    let (row, mut x) = (NSView::initWithFrame(NSView::alloc(main), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(wide, high))), 0.0);
-    for (_, b) in &all {
-        let size = b.frame().size;
-        b.setFrameOrigin(NSPoint::new(x, ((high - size.height) / 2.0).round()));
-        b.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin | NSAutoresizingMaskOptions::ViewMaxYMargin);
-        row.addSubview(b);
-        x += size.width + gap;
+/// Does what the controls ask for.
+fn listen(panel: &mut Option<Panel>, chosen: &mut Chosen, scene: &Scene, window: &NSWindow) {
+    let Some(p) = panel else { return };
+    match p.news() {
+        Ok(all) => for n in all {
+            match n {
+                News::Set(id, v) => chosen.set(scene, &id, v),
+                News::Aside => p.keyboard(window, false),
+                News::Act(what) => if what == "license" {
+                    let file = folder().join("gsr2-license.txt");
+                    NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy())));
+                },
+            }
+        },
+        Err(why) => { eprintln!("{why} The keys still work."); *panel = None; }
     }
-    let bar = NSTitlebarAccessoryViewController::new(main);
-    bar.setView(&row);
-    bar.setLayoutAttribute(NSLayoutAttribute::Trailing);
-    window.addTitlebarAccessoryViewController(&bar);
-    all
 }
 
-/// The time of day here.
-fn hour() -> f32 {
-    use objc2_foundation::{NSCalendar, NSCalendarUnit};
-    let c = NSCalendar::currentCalendar().components_fromDate(NSCalendarUnit::Hour | NSCalendarUnit::Minute, &NSDate::now());
-    c.hour() as f32 + c.minute() as f32 / 60.0
+/// Where the mouse is, counted from the upper left.
+fn place(view: &NSView, e: &NSEvent) -> NSPoint {
+    let at = view.convertPoint_fromView(e.locationInWindow(), None);
+    NSPoint::new(at.x, view.bounds().size.height - at.y)
 }

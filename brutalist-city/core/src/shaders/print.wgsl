@@ -1,4 +1,5 @@
-// The finished picture as the screen wants it: sharpened a little, exposed, colored and pressed into 0 to 1.
+// The finished picture as the screen wants it: sharpened a little, exposed, colored and pressed into 0 to 1,
+// or beyond that on a screen that can be brighter than white.
 
 /// Fits any brightness into 0 to 1 the way film does.
 fn film(c: vec3f) -> vec3f {
@@ -42,12 +43,13 @@ fn print(in: Full) -> @location(0) vec4f {
 
     c = mix(c * frame.shadow_tint, c * frame.light_tint, ease(0.03, 0.75, luminance(c)));
     c = mix(vec3f(luminance(c)), c, frame.saturation);
-    c = pow(saturate(film(c * 1.28)), vec3f(1.0 / 2.2));
+    let by = above(c);
+    c = pow(saturate(film(c * 1.28 / by)), vec3f(1.0 / 2.2));
     c = mix(c, c * c * (3.0 - 2.0 * c), frame.contrast);
 
     // a little grain hides the steps between shades
     let at = vec2f(in.pixel.x, uv.y / in.uv.y * in.pixel.y);
     let time = wrap(frame.time, 100.0);
     let grain = rand2(at + fract(time) * 771.0) + rand2(at * 1.3 + fract(time * 1.7) * 331.0) - 1.0;
-    return vec4f(c + grain * 0.021 * (1.0 - 0.6 * luminance(c)), 1.0);
+    return vec4f(brighter(c + grain * 0.021 * (1.0 - 0.6 * luminance(c)), by), 1.0);
 }

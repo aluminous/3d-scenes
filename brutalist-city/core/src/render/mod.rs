@@ -82,6 +82,8 @@ pub struct Quality {
     /// Whether Qualcomm's GSR 2 puts the frames together, shaders/gsr2.wgsl, or shaders/steady.wgsl. Looked at only when the
     /// renderer is made, too.
     pub gsr2: bool,
+    /// Whether Apple's MetalFX does so in its place, where it can. Looked at only when the renderer is made, too.
+    pub metalfx: bool,
 }
 
 impl Quality {
@@ -97,6 +99,7 @@ impl Quality {
         lazy: 1,
         traced: Traced::ALL,
         gsr2: false,
+        metalfx: false,
     };
     /// In between.
     pub const MEDIUM: Self = Self { shadow: 1536, clouds: 9, lamps: 140, crowd: 0.8, ..Self::LOW };
@@ -113,6 +116,7 @@ impl Quality {
         lazy: 2,
         traced: Traced::NONE,
         gsr2: false,
+        metalfx: false,
     };
 }
 
@@ -318,7 +322,7 @@ impl Renderer {
             fallen: Fallen::new(&gpu, &base_layout, fallen),
             screen: {
                 let sizes = sizes(&gpu, size, 1., quality.pixels);
-                Screen::new(&gpu, &layouts, format, quality.shadow, sizes, rays, quality.gsr2)
+                Screen::new(&gpu, &layouts, format, quality.shadow, sizes, rays, quality.gsr2, quality.metalfx)
             },
             things,
             surfaces: surfaces.group,
@@ -571,7 +575,8 @@ impl Renderer {
         // and the work itself
         let mut encoder = self.gpu.encoder("city");
         let odd = (number & 1) as usize;
-        let f = Context { gpu: &self.gpu, base: &self.base, odd, lamps: seen_lamps > 0 };
+        let (jitter, restart) = (frame.jitter, self.restart);
+        let f = Context { gpu: &self.gpu, base: &self.base, odd, lamps: seen_lamps > 0, jitter, restart };
         for map in &maps {
             self.draw_map(&mut encoder, map);
             if map.view == FROM_ABOVE {

@@ -287,7 +287,6 @@ impl Place for Islands {
         }
     }
     fn lines(&self, city: &mut City, cx: &mut Ctx) {
-        step!("R.lines");
         let f = airport::axes();
         cx.paved = vec![f.rect(-HALF_LEN + 40.0, HALF_LEN - 40.0, -HALF_WIDE + 40.0, HALF_WIDE - 40.0)];
         let by_airport = |a: f64, b: f64, h: f64| {
@@ -324,7 +323,6 @@ impl Place for Islands {
         city.trains = 4;
     }
     fn reserve(&self, city: &mut City, cx: &mut Ctx) {
-        step!("R.reserve");
         for (kind, at, [m, n], reach) in SITES {
             cx.reserve(kind, at, m, n, Wish { reach, ..Wish::default() });
         }
@@ -342,7 +340,6 @@ impl Place for Islands {
         airport::near(x, z, 30.0)
     }
     fn bridges(&self, city: &mut City, cx: &Ctx) {
-        step!("R.bridges");
         let crossings = [
             ([790.0, -270.0], Bridge::Arch, Strait { max: 480.0, s: 0.8, ..Strait::default() }),
             ([800.0, 40.0], Bridge::Suspension, Strait { max: 520.0, s: 1.05, rise: 10.0, ..Strait::default() }),
@@ -359,7 +356,6 @@ impl Place for Islands {
         link_bridge(city, cx, e, Bridge::Girder, o);
     }
     fn build(&self, city: &mut City, cx: &Ctx) {
-        step!("R.build");
         let (Some(road), Some(track)) = (&cx.road, &cx.track) else { return };
         airport::airport(city, cx, &airport::axes());
         airport_road(city, cx, road);

@@ -1,6 +1,6 @@
 # Port to Rust and WebGPU
 
-The page in `parts/` stays as the reference. The port is a Rust core on wgpu (`core/`) without any browser code. Thin shells carry it: a web page (`web/`), an Android live wallpaper (through `../wallpaper-app/INTERFACE.md`), and a program that takes pictures and times without a window (`native/`).
+The original page, in JavaScript and WebGL 2, was the reference: "the page" below. Since December 2026 it is only in the history. The port is a Rust core on wgpu (`core/`) without any browser code. Thin shells carry it: a web page (`web/`), an Android live wallpaper (through `../wallpaper-app/INTERFACE.md`), and a program that takes pictures and times without a window (`native/`).
 
 **Where it stands:** the port is finished. It looks like the page, draws a frame 2.8 to 7 times as fast on the same software driver, and has some things that the page does not have. **It has never run on a real graphics card or phone**, because there is none here.
 
@@ -15,7 +15,7 @@ The page in `parts/` stays as the reference. The port is a Rust core on wgpu (`c
 
 ## Picture
 
-`tools/compare/compare.sh` takes the same moment with the page and with the port, on the same software driver (SwiftShader), without what only the port has. Mean difference of a color, of 255:
+A tool took the same moment with the page and with the port, on the same software driver (SwiftShader), without what only the port has. Mean difference of a color, of 255:
 
 | | right after the port | now |
 |---|---|---|
@@ -114,9 +114,9 @@ Each of these is worth deciding with a phone in hand.
 
 ## Choices made
 
-- WebGPU only. Browsers without it get a plain message; the original page still runs there.
+- WebGPU only. Browsers without it get a plain message.
 - Rocks are carved when the scene loads, not stored. At high quality they would be up to 58 MB to download; carving takes about two seconds on a software driver.
-- Pictures are kept with the bottom row first, as in WebGL, until the last pass. That keeps the shaders comparable with the original's.
+- Pictures are kept with the bottom row first, as in WebGL, until the last pass. That kept the shaders comparable with the original's.
 - The wind's sound belongs to the web page, not to the core.
-- The wallpaper turns the view a little at some places when the screen is upright, because they were framed for a wide page. The web page shows them as the original does.
+- The wallpaper turns the view a little at some places when the screen is upright, because they were framed for a wide page. The web page shows them as the original did.
 - `extras` switches off what the original does not have; low quality on the phone does so.

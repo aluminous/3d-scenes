@@ -16,7 +16,7 @@ Hands do the same as in every other scene, on the web page and on the scene's ow
 - **Two taps** on the sand take you most of the way there, two on the sky bring you back to where you stood at first. So does the button of the place you are at, on the web page.
 - **Space** lets everything stand still. You can still look and walk around.
 
-On the web page keys 1 to 9 and 0, or the buttons, go to a place, T starts the tour, F fills the screen, and H hides the controls until the next tap.
+On the web page keys 1 to 9 and 0, or the buttons, go to a place, T starts the tour, F fills the screen, and H puts the controls aside and brings them back where they were. So does a tap on the picture, and the button that stays at the bottom. The controls are in five sections, which `wallpaper/scene.json` lists: Place, Weather, Terrain, Camera and Performance.
 
 "Camera" lets the view move by itself: through one place, or on the web page also from one place to the next. Wide places are seen from an airplane, in several shots with a moment of dark between them: each goes straight on at one height, slowly near the ground and faster high up. Close to the sand it is one slow round trip that follows the ground. Whoever moves the view stops that, and goes on from there.
 
@@ -24,7 +24,7 @@ On the web page keys 1 to 9 and 0, or the buttons, go to a place, T starts the t
 
 ## Another land
 
-"Generate" on the web page makes a new land from a number and shows it from above while it grows. Then the view comes down to the place. `?land=5` in the address asks for land 5. "Back to the first" brings back the one that the scene starts with. Which dunes grow there, and how red they are, goes by the Rub' al Khali: long ridges most often, now and then stars, giant crescents or ridges across the wind. All ten places exist on every land: the scene looks for spots that are most like those on the first one. In the app the setting "Land" can change it each day or week; that happens in the background.
+"Generate another" on the web page makes a new land from a number and shows it from above while it grows. Then the view comes down to the place. `?land=5` in the address asks for land 5. "Back to the first" brings back the one that the scene starts with. Which dunes grow there, and how red they are, goes by the Rub' al Khali: long ridges most often, now and then stars, giant crescents or ridges across the wind. All ten places exist on every land: the scene looks for spots that are most like those on the first one. In the app the setting "Land" can change it each day or week; that happens in the background.
 
 "Sand" tells how much of it there is. "Deep" hides all ground below, and is what the scene begins with. "Thin" and "Little" show grey, flat ground between the dunes, as near Liwa: about a fifth and two fifths of the ridges stand on it. The land is made for that, which takes as long as another land does. `?sand=1` or `2` in the address asks for it, and the app has the same setting.
 
@@ -32,7 +32,7 @@ On a home screen fingers belong to the launcher, so there the wallpaper moves on
 
 ## How many pixels it draws
 
-"Resolution: Dynamic" draws as sharply as the device can at the frames a second that are asked for: fewer pixels when it gets slow, more when there is time again. Whoever wants the same share of the pixels all the time chooses that instead. This works alike on the page and in the app, where "Detail" also sets how many pixels there may be at most. On the page "Controls" shows how many it draws, and how fast. The page keeps these choices for the next visit.
+"Resolution: Dynamic" draws as sharply as the device can at the frames a second that are asked for: fewer pixels when it gets slow, more when there is time again. Whoever wants the same share of the pixels all the time chooses that instead. This works alike on the page and in the app, where "Detail" also sets how many pixels there may be at most. On the page "Performance" shows how many it draws, and how fast. The page keeps these choices for the next visit.
 
 GSR 2, a button on the page and a switch in the app, draws the land with fewer pixels and makes the picture out of several frames in a row, up to twice as wide and high as the land was drawn. It is off by default. At rest the picture is close to one drawn in full; while the view moves, edges may show small steps. The benchmark in the app can compare both.
 
@@ -65,7 +65,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - `rocks.rs` breaks a rock into its blocks, for an eye that is near or far. `drifts.rs` piles sand up beside it. `outcrops.rs` picks the triangles that can be seen, and draws them and what they keep of the sun and the sky.
 - `camera.rs` what hands do to the view: it takes the `Moves` of `../controls`. `resolution.rs` how many pixels are drawn. `lens.rs` what the eye sees from where it stands.
 - `sky.rs`, `air.rs` and `moon.rs` sun, moon, sky and dust, in twelve wavelengths. `haze.rs` the air between the eye and the land, worked out once for each picture. `hops.rs` where the grains are that fly close by. `tile.rs` pours the small heap of grains.
-- `upscale.rs` GSR 2: a large picture out of several small ones.
+- `upscale.rs` GSR 2: a large picture out of several small ones. On a Mac, Apple's MetalFX can do that in its place (`Effort::metalfx`, `../metalfx`).
 - `wallpaper.rs` the scene as a live wallpaper: the calls of `../wallpaper-app/INTERFACE.md`.
 - `shaders/`: `grain.wgsl` (the faces of a grain, and what it is made of) and `common.wgsl` are put before most others. `air.wgsl` the sky, `ground.wgsl` the sand at every distance, `tile.wgsl` the heap, `rock.wgsl` rock and how it chips, `beside.wgsl` its shadow, and the sand piled up beside it, `streamers.wgsl` sand that runs over the ground, `running.wgsl` how the piece it does that on is laid over all of the land, `plume.wgsl` and `slice.wgsl` the air behind a crest, `smoke.wgsl` what it carries as one sees it, `slides.wgsl` sliding sand, `wind.wgsl` the wind that grows dunes, `map.wgsl` a land from above, `haze.wgsl` the air before the land, `hop.wgsl`, `hops.wgsl` and `hopping.wgsl` grains that fly: where they are, and how they look, `upscale.wgsl` GSR 2, `blur.wgsl` what is out of focus, `glare.wgsl`, `final.wgsl` exposure and the photo look.
 

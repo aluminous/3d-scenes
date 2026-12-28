@@ -85,7 +85,6 @@ pub fn has_mill(platform: usize) -> bool {
 impl Town {
     /// Builds ramparts, gates, moat and the ring road, and the green between them.
     pub fn ramparts(&self, city: &mut City) {
-        step!("ramparts");
         self.inner_green(city);
         for (k, p) in self.fort.platforms.iter().enumerate() {
             self.platform(city, p, has_mill(k));

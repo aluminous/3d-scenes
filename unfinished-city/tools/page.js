@@ -8,11 +8,11 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { chromium } = require('playwright');
-const { PACK, FIRST, PORT, LISTEN } = require('./scene.js');
+const { PACK, HANDLES, LISTEN } = require('./scene.js');
 
-const SCENE = path.resolve(__dirname, '..');
+const SCENE = path.resolve(__dirname, '../web/dist');
 const SHOTS = path.join(__dirname, 'shots');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
 /* Chromium leaves WebGPU out where there is no graphics chip, unless told to do it in software */
 const SOFTWARE = ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--disable-gpu-watchdog'];
 
@@ -43,22 +43,18 @@ function serve(root) {
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
-/* is it the version in Rust? */
-const isPort = (scene) => fs.existsSync(path.join(scene, 'city_bg.wasm'));
-
 /* every page gets a browser to itself: pages that share one have to take turns drawing */
 const browsers = new Set();
 
-/* Opens the scene in `scene`, either version, and waits until its city stands.
+/* Opens the page in `scene` and waits until its city stands.
    `size` is width x height x pixel density, `calm` a reader who has asked for
-   less motion, `first` a function to run in the page before anything else does.
+   less motion, `old` a browser without WebGPU, where the page only says so,
+   `first` a function to run in the page before anything else does.
    Leaves window.scene in the page: see scene.js. */
-async function open({ scene = SCENE, size = '390x720x1', touch = false, calm = false, first, complain = console.error }) {
+async function open({ scene = SCENE, size = '390x720x1', touch = false, calm = false, old = false, first, complain = console.error }) {
   const root = path.resolve(scene), [width, height, deviceScaleFactor = 1] = size.split('x').map(Number);
-  if (!fs.existsSync(path.join(root, 'index.html'))) throw new Error(`there is no index.html in ${root}`);
-  const port = isPort(root);
-  if (fs.existsSync(path.join(root, 'build.sh'))) throw new Error(`build the page in ${root} first, with build.sh, and name its dist folder`);
-  const launch = port ? { args: SOFTWARE, executablePath: process.env.WEBGPU_CHROMIUM || undefined } : {};
+  if (!fs.existsSync(path.join(root, 'city_bg.wasm'))) throw new Error(`there is no built page in ${root}: web/build.sh makes one, in web/dist`);
+  const launch = { args: SOFTWARE, executablePath: process.env.WEBGPU_CHROMIUM || undefined };
   const [server, browser] = await Promise.all([serve(root), chromium.launch(launch)]); browsers.add(browser);
   const page = await browser.newPage({
     viewport: { width, height }, deviceScaleFactor, hasTouch: touch, isMobile: touch, reducedMotion: calm ? 'reduce' : 'no-preference',
@@ -69,14 +65,16 @@ async function open({ scene = SCENE, size = '390x720x1', touch = false, calm = f
   page.on('console', (m) => { if (!/ReadPixels|instance count of 0/.test(m.text())) complain(`console ${m.type()}: ${m.text()}`); });
   const broken = new Promise((_, fail) => { page.once('pageerror', () => fail(new Error('the page broke before it could start'))); });
   broken.catch(() => {}); /* later on that is for `complain` alone */
-  if (port) await page.addInitScript(LISTEN);
+  await page.route(/^https:/, (r) => r.fulfill({ contentType: 'text/css', body: '' })); /* the letters from elsewhere: nothing here waits for them */
+  await page.addInitScript(old ? () => Object.defineProperty(navigator, 'gpu', { value: undefined }) : LISTEN);
   if (first) await page.addInitScript(first);
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  const stands = () => window.city?.board || (typeof UC !== 'undefined' && UC.app && UC.app.S.phase !== 'wait') || !document.getElementById('note').hidden;
+  const stands = () => window.city?.board || !document.getElementById('note').hidden;
   await Promise.race([broken, page.waitForFunction(stands, null, { polling: 100 })]);
   const note = await page.evaluate(() => (document.getElementById('note').hidden ? '' : document.getElementById('note-text').textContent));
+  if (old) return page;
   if (note) throw new Error(`the page says: ${note}`);
-  await page.evaluate(PACK); await page.evaluate(await page.evaluate(() => !!window.city?.board) ? PORT : FIRST); /* without WebGPU the port shows the first version */
+  await page.evaluate(PACK); await page.evaluate(HANDLES);
   return page;
 }
 
@@ -96,7 +94,7 @@ const settle = (page, frames = 4) => page.evaluate(async (n) => { while (n--) { 
 
 /* Paints one frame and reads it back, bottom row first. */
 async function paint(page) {
-  const picture = await page.evaluate(() => ({ ...scene.picture(), error: scene.fault() }));
+  const picture = await page.evaluate(() => scene.picture());
   return { ...picture, data: Buffer.from(picture.data, 'base64') };
 }
 
@@ -131,4 +129,4 @@ async function run(tool) {
   await Promise.all([...browsers].map((browser) => browser.close()));
 }
 
-module.exports = { SCENE, isPort, options, list, open, close, stop, settle, paint, difference, save, run };
+module.exports = { SCENE, options, list, open, close, stop, settle, paint, difference, save, run };

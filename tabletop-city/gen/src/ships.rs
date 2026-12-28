@@ -16,7 +16,6 @@ const RED: Mat = plain([164.0, 48.0, 36.0]).tone(226.0);
 
 /// Shape of a vessel of a kind in `boat`.
 pub fn vessel(kind: u8) -> Buf {
-    step!("boatGeometry", Buf::default());
     single(|b| match kind {
         boat::FERRY => ferry(b),
         boat::FREIGHTER => freighter(b),

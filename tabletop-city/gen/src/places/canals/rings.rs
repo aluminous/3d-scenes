@@ -18,7 +18,6 @@ pub fn paving() -> Mat {
 /// A wall from p to q, from the bottom of the water up to height y (0.4 as a rule), with a coping stone; `out` points
 /// at the water.
 pub fn quay_wall(city: &mut City, p: P2, q: P2, out: P2, y: f64, m: &Mat) {
-    step!("quayWall");
     let cope = mat(layer::STONE, pal::STONE[2]).tone(252.0);
     let foot = city.sea - 3.0;
     let [a, b] = [p, q].map(|v| [v[0] - out[0] * 0.8, v[1] - out[1] * 0.8]);
@@ -89,7 +88,6 @@ fn houseboat(city: &mut City, c: P2, u: P2) {
 impl Town {
     /// Builds banks, bridges and main streets. `country` tells how far each main street runs on beyond the works.
     pub fn build(&self, city: &mut City, country: &[CountryRoad]) {
-        step!("canalTown");
         let canals = self.banks.len() - 1;
         for t in 0..canals {
             for (r, bank) in [(self.banks[t] - 3.7, 1.0), (self.banks[t] + CANAL + 3.7, -1.0)] {

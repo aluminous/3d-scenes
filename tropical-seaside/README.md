@@ -30,7 +30,7 @@ With `--time` it also lists how long each pass and each step of the start took. 
 | Path | What it holds |
 |---|---|
 | `crates/cove` | The scene and its renderer. Knows nothing about the web, so other shells can use it. |
-| `crates/cove-web` | A thin WebAssembly shell, and the page around it in `web/`. |
+| `crates/cove-web` | A thin WebAssembly shell, and the page around it in `web/`. The controls come from `web/scene.json` and `../controls/web`. |
 | `crates/cove-shot` | Draws single pictures from the command line. |
 
 In `crates/cove/src`, each Rust file has shaders of a similar name in `shaders/`:
@@ -54,7 +54,7 @@ instead of from the binary, and `COVE_DUMP=some/folder` writes out each one as i
 
 ## Controls
 
-Drag to look, W A S D or the up and down arrows to walk, left and right arrows to turn, E and Q to fly up and down,
+Drag to look, W A S D or the up and down arrows to walk (on a phone, push in the lower left), left and right arrows to turn, E and Q to fly up and down,
 Shift to hurry, wheel or pinch to zoom. Flying ends where Q reaches the ground. Click the water, the sand or the camp
 fire. Space lets the day run or stops it, T switches between looking and touching, 1 to 6 go to the views, H hides the
 controls, F is full screen, M is sound.

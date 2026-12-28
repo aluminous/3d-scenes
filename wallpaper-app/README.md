@@ -13,6 +13,10 @@ One Android app that holds the scenes as live wallpapers. Pick a scene, change i
 ## Build
 
 `ANDROID_HOME=/path/to/sdk android/build.py` makes `out/scenes-arm64-v8a.apk`, for a phone. For an emulator: `android/build.py x86_64 --quick --test`.
+
+A scene's page in the app has the common controls of `../controls`, in a web page that lies over the picture (`Panel.java`, `panel.html`). Where that does not come up, as on a phone with an old WebView, a plain drawer with the same settings takes over.
+
+`android/build.py --trial` makes an app of its own, "Scenes trial", that can be installed beside the usual one. `--only=rolling-dunes` puts in only that scene; several go with commas.
 It needs an NDK, build-tools and platform 36 (or 36.1) in the SDK, a JDK (11 or later), Python 3, and `rustup target add aarch64-linux-android x86_64-linux-android`.
 The app is signed with a test key, `android/test.keystore`, made on the first build. A phone takes an update only from the same key. It is not for giving the app to others.
 

@@ -228,7 +228,6 @@ impl Place for Canals {
         self.peaks.at(x, z)
     }
     fn lines(&self, city: &mut City, cx: &mut Ctx) {
-        step!("R.lines");
         let (road, track) = (lifted(&ROAD, 12.0), lifted_at(&TRACK, 8.0, 12.0));
         cx.hway = line_field(&road, |_| true);
         cx.rail = line_field(&track, |_| true);
@@ -240,7 +239,6 @@ impl Place for Canals {
         cx.paved = vec![self.town.outline(), isle];
     }
     fn reserve(&self, city: &mut City, cx: &mut Ctx) {
-        step!("R.reserve");
         let near = |grid: usize, reach: f64| Wish { grid: Some(grid), reach, ..Wish::default() };
         let spire = |grid: usize, tall: f64, reach: f64| Wish { tall: Some(tall), ..near(grid, reach) };
         let (town, last) = (&self.town, self.town.lines.len() - 1);
@@ -276,12 +274,10 @@ impl Place for Canals {
         }
     }
     fn bridges(&self, city: &mut City, cx: &Ctx) {
-        step!("R.bridges");
         let country = self.country.get_or_init(|| self.country_roads(city, cx));
         self.town.build(city, country);
     }
     fn block(&self, city: &mut City, cx: &Ctx, p: &[P2], c: P2, d: f64, cell: Cell) {
-        step!("R.block");
         let plan = &cx.grids[cell.g].plan;
         let rows = match (plan.old, plan.village) {
             (true, _) => Rows { w: [5.8, 8.2], d: [10.5, 13.0], h: [10.5, 17.0], fine: d < 1250.0, ..Rows::default() },
@@ -294,7 +290,6 @@ impl Place for Canals {
         yard(city, p, c);
     }
     fn build(&self, city: &mut City, cx: &Ctx) {
-        step!("R.build");
         let (Some(road), Some(track)) = (&cx.road, &cx.track) else { return };
         let bridge = bowstring(city, road, along(road, 1016.0, 474.0), along(road, 1082.0, 934.0));
         expressway(city, cx, road, &bridge.skip);

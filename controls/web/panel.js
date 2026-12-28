@@ -1,0 +1,404 @@
+// The controls of a scene on a page, made from its scene.json: sections, of which one is open at a time, and a way to put
+// them all aside and come back to the very control that one was at. What a control does is up to the scene, see
+// controls/src/panel.rs. How it looks: panel.css, and the colors that a page sets.
+//
+// `scene` has these calls of its Panel: set_control(id, value), act(id, luck), control(id), news().
+
+import { RATES, RESOLUTIONS } from "./hands.js";
+
+const pairs = (list) => ({ choices: list.map(([, name]) => name), values: list.map(([value]) => value) });
+
+/** What scenes have in common. A scene.json only names these in its sections. `kept`: for the next visit. One that the scene, or the app around it, knows nothing of is not shown. */
+const COMMON = {
+  day: { name: "Time of day", choices: ["Real time", "Fixed", "Fast"], default: 0 },
+  hour: { name: "Time", from: 0, to: 24, step: 0.05, default: 12 },
+  resolution: { name: "Resolution", ...pairs(RESOLUTIONS), default: 0, kept: true },
+  rate: { name: "Frames a second", ...pairs(RATES), default: 1, kept: true },
+  gsr2: { name: "Upscaling", choices: ["Off", "GSR 2"], default: 0, kept: true },
+  speed: { name: "Speed", info: true },
+  overlay: { name: "Show the speed, in every scene", toggle: true },
+  quality: { name: "Detail", choices: ["Low", "Medium", "High"], default: 1, kept: true },
+  rays: { name: "Ray tracing", toggle: true, about: "True reflections, soft shadows and light from all sides. Much more work." },
+  metalfx: { name: "MetalFX", toggle: true, about: "Draws fewer pixels, and Apple's MetalFX fills in the others." },
+  hdr: { name: "HDR", toggle: true, about: "The sun and lamps are brighter than white, as far as the screen goes." },
+  motion: { name: "Move with the phone", toggle: true },
+  sound: { name: "Sound", toggle: true },
+  tools: { name: "More", actions: [{ id: "benchmark", name: "Benchmark" }, { id: "license", name: "License of GSR 2" }] },
+};
+/** Names for several of them. */
+const GROUPS = {
+  hour: ["day", "hour"],
+  performance: ["speed", "overlay", "quality", "resolution", "rate", "rays", "gsr2", "metalfx", "hdr", "tools"],
+};
+
+const ICONS = {
+  hide: "M6 9.5l6 6 6-6",
+  back: "M6 14.5l6-6 6 6",
+  full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+};
+const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+
+function make(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+const button = (props, ...children) => make("button", { type: "button", ...props }, ...children);
+
+const clock = (hour) => {
+  const m = Math.round(hour * 60) % 1440;
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+};
+
+/** The sections of a scene.json, each with its controls in full. `app`: for the app, where one sets up a wallpaper; otherwise for a page, where one only looks. */
+export function sections(about, app = false) {
+  const all = new Map(Object.entries(COMMON).map(([id, c]) => [id, { id, ...c }]));
+  for (const s of about.settings) {
+    // some choices make sense only for a wallpaper that nobody touches; they are the last ones
+    if (s.wallpaper_only === true && !app) continue;
+    const choices = Array.isArray(s.wallpaper_only) && !app ? s.choices.filter((c) => !s.wallpaper_only.includes(c)) : s.choices;
+    if (s.id) all.set(s.id, choices ? { ...s, choices } : { ...s });
+  }
+  const live = about.live ?? [];
+  // on a page the scene may find out for itself what suits the device
+  if (!app) Object.assign(all.get("quality"), { choices: ["Auto", "Low", "Medium", "High"], values: [3, 0, 1, 2], default: 0 });
+  if (!app) for (const l of live) all.set(l.id, { ...all.get(l.id), ...l });
+  return about.sections.map(({ name, controls }) => ({
+    name,
+    controls: controls.flatMap((id) => GROUPS[id] ?? [id]).flatMap((id) => {
+      if (all.has(id)) return [all.get(id)];
+      if (about.settings.some((s) => s.id === id) || live.some((l) => l.id === id)) return []; // not for here
+      throw new Error(`scene.json has no control ${id}`);
+    }),
+  }));
+}
+
+/**
+ * about: the scene.json.
+ * scene(): the scene, or nothing while there is none.
+ * canvas: gets the keyboard back once the controls are put aside.
+ * keep: where some choices stay for the next visit, get(id, other) and set(id, value).
+ * changed(id, value): something is another way now, whoever has done that.
+ * app: the panel lies over the scene in the app. shown(aside): the controls have come, or have been put aside.
+ *
+ * A scene may also have refuses(id): why a control can't be used here, in words. With controls that have `changes` in
+ * their description it has choices(id): the names of what there is to choose from now.
+ *
+ * own: what only this page has, by id: the element for a control with `own` in its description, such as a map.
+ */
+export function panel({ about, scene, canvas, keep, changed = () => {}, app = false, shown = () => {}, own = {} }) {
+  for (const [name, value] of Object.entries(about.theme ?? {})) document.documentElement.style.setProperty(`--${name}`, name === "round" ? `${value}px` : value);
+  const all = new Map(); // id: { about, value, show(value), row }
+  const tabs = make("div", { className: "tabs" });
+  const sheet = make("div", { className: "sheet", id: "sheet" });
+  const back = button({ className: "back", title: "Back to the controls (H)", hidden: true });
+  const word = make("p", { className: "word", hidden: true });
+  word.setAttribute("role", "status");
+  const root = make("div", { className: "panel" });
+
+  // where one is: this stays while the controls are put aside
+  let open = 0; // the section
+  let at = null; // the control that was used last
+  let aside = false;
+  let waking;
+
+  const groups = sections(about, app).map(({ name, controls }, i) => {
+    const group = make("section", { hidden: i > 0 });
+    group.setAttribute("aria-label", name);
+    for (const c of controls) if (!c.own || own[c.id]) group.append(row(c, name, i));
+    const tab = button({ textContent: name, onclick: () => (i === open ? hide() : show(i)) });
+    tab.setAttribute("aria-controls", "sheet");
+    tabs.append(tab);
+    return { name, group, tab, top: 0, ids: controls.map((c) => c.id).filter((id) => all.has(id)) };
+  });
+  sheet.append(...groups.map((g) => g.group));
+
+  const tools = make("div", { className: "tools" });
+  const full = button({ innerHTML: icon("full"), title: "Full screen (F)", onclick: fill });
+  full.setAttribute("aria-label", "Full screen");
+  full.hidden = app || !document.documentElement.requestFullscreen;
+  const away = button({ innerHTML: icon("hide"), title: "See the picture alone (H)", onclick: () => hide() });
+  away.setAttribute("aria-label", "Hide the controls");
+  tools.append(full, away);
+  const up = button({ innerHTML: icon("up") }), down = button({ innerHTML: icon("down") });
+  up.setAttribute("aria-label", "Up");
+  down.setAttribute("aria-label", "Down");
+  const lift = make("div", { className: "lift", hidden: true }, up, down);
+  back.onclick = (e) => show(open, !e.detail);
+  root.append(sheet, make("div", { className: "bar" }, tabs, tools), back);
+  document.body.append(word, lift, root);
+
+  /** One control: its name, what it is set to, and the thing itself. */
+  function row(c, section, index) {
+    const label = make("span", { textContent: c.name, id: `label-${c.id}` });
+    const says = make("output", {});
+    const e = make("div", { className: "control" }, make("div", { className: "name" }, label, says));
+    e.dataset.id = c.id;
+    const about = make("small", { textContent: c.about ?? "", hidden: !c.about });
+    if (c.name === section) e.classList.add("plain"); // the section says it already
+    const it = { about: c, row: e, small: about, value: undefined, text: () => "", show: () => {} };
+    const use = (value) => {
+      at = c.id;
+      groups[index].top = sheet.scrollTop;
+      if (c.kept) keep?.set(c.id, value);
+      scene()?.set_control(c.id, value);
+      look();
+    };
+    if (c.info) {
+      says.className = "info";
+      e.hidden = true;
+      it.write = (text) => {
+        says.textContent = text;
+        e.hidden = false;
+      };
+    } else if (c.own) {
+      for (const what of ["pointerdown", "focusin"]) own[c.id].addEventListener(what, () => { at = c.id; });
+      e.append(own[c.id]);
+    } else if (c.actions) {
+      const list = c.actions.map((a) => {
+        const b = button({ textContent: a.name, title: a.about ?? "" });
+        b.onclick = () => {
+          at = c.id;
+          scene()?.act(a.id, Math.random());
+          look();
+        };
+        return b;
+      });
+      it.look = () => {
+        const known = c.actions.map((a) => scene().control(a.id));
+        list.forEach((b, i) => {
+          b.hidden = known[i] === undefined;
+          b.disabled = known[i] === 0;
+        });
+        e.hidden = known.every((v) => v === undefined);
+      };
+      e.append(group(list, label));
+    } else if (c.choices || c.toggle) {
+      if (c.toggle || c.choices.join() === "Off,On") e.classList.add("toggle");
+      let names = c.choices ?? ["Off", "On"], list = [];
+      const values = c.values ?? names.map((_, i) => i);
+      const value = (i) => values[i] ?? i;
+      const nearest = (v) => names.findIndex((_, i) => Math.abs(value(i) - v) < 0.01); // -1: none of them, such as after walking away
+      const fresh = () => {
+        list = names.map((name, i) => {
+          const b = button({ textContent: name, title: c.titles?.[i] ?? "", onclick: () => use(value(i)) });
+          if (c.pictures) { // all of them side by side in one file
+            const picture = make("span", {});
+            Object.assign(picture.style, { backgroundImage: `url(${c.pictures})`, backgroundSize: `${names.length * 100}% auto`, backgroundPositionX: `${(i / Math.max(1, names.length - 1)) * 100}%` });
+            b.prepend(picture);
+          }
+          return b;
+        });
+        return list;
+      };
+      it.text = () => names[nearest(it.value)] ?? "";
+      it.show = (v) => list.forEach((b, i) => b.setAttribute("aria-pressed", i === nearest(v)));
+      const box = group(fresh(), label, names.length > 5 && !c.pictures);
+      if (c.pictures) box.classList.add("pictures");
+      if (c.changes) { // the scene says what there is to choose from just now
+        it.look = () => {
+          const now = scene().choices(c.id);
+          if (now.join() === names.join()) return;
+          names = [...now];
+          box.replaceChildren(...fresh());
+          box.classList.toggle("strip", names.length > 5);
+          if (it.value !== undefined) it.show(it.value);
+        };
+      }
+      e.append(box);
+    } else {
+      const slider = make("input", { type: "range", min: c.from, max: c.to, step: c.step ?? (c.to - c.from) / 100 });
+      slider.setAttribute("aria-labelledby", label.id);
+      it.text = () => (c.words ? (c.words.find(([to]) => it.value <= to) ?? c.words.at(-1))[1] : c.id === "hour" ? clock(it.value) : c.from === 0 && c.to === 1 ? `${Math.round(it.value * 100)}\u00a0%` : String(+it.value.toFixed(2)) + (c.unit ? `\u00a0${c.unit}` : ""));
+      it.show = (v) => {
+        slider.value = v;
+        slider.setAttribute("aria-valuetext", says.textContent = it.text());
+      };
+      slider.oninput = () => use(+slider.value);
+      // while a slider is held, all the others make way for the picture
+      slider.addEventListener("pointerdown", () => alone(e, true));
+      for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) slider.addEventListener(end, () => alone(e, false));
+      e.append(slider);
+    }
+    e.append(about);
+    all.set(c.id, it);
+    return e;
+  }
+  /** Buttons that belong together. `strip`: too many for a phone, where they stay in one row that scrolls. */
+  function group(list, label, strip = false) {
+    const g = make("div", { className: strip ? "choices strip" : "choices" }, ...list);
+    g.setAttribute("role", "group");
+    g.setAttribute("aria-labelledby", label.id);
+    return g;
+  }
+  function alone(e, on) {
+    root.classList.toggle("alone", on);
+    e.classList.toggle("held", on);
+  }
+
+  /** Opens a section as it was left. `focus`: the keyboard goes on where it was. */
+  function show(i = open, focus = false) {
+    const from = open;
+    if (!aside) groups[from].top = sheet.scrollTop;
+    aside = false;
+    open = i;
+    groups.forEach((g, k) => {
+      g.group.hidden = k !== i;
+      g.tab.setAttribute("aria-expanded", k === i);
+    });
+    lay();
+    look();
+    sheet.scrollTop = groups[i].top;
+    const { tab, group } = groups[i];
+    tabs.scrollTo({ left: tab.offsetLeft - (tabs.clientWidth - tab.offsetWidth) / 2 });
+    for (const strip of group.querySelectorAll(".strip")) {
+      const b = strip.querySelector("[aria-pressed=true]");
+      if (b) strip.scrollTo({ left: b.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2 });
+    }
+    const last = group.querySelector(`[data-id="${at}"]`);
+    if (!last) at = null;
+    if (from === i && last) { // shows where one was
+      last.classList.remove("here");
+      void last.offsetWidth;
+      last.classList.add("here");
+    }
+    if (focus) ((last && (last.querySelector("input, [aria-pressed=true]") ?? last.querySelector("button:enabled"))) ?? tab).focus({ preventScroll: true });
+  }
+  /** Puts the controls aside. What stays is a way back to where one was. */
+  function hide() {
+    if (aside) return;
+    groups[open].top = sheet.scrollTop;
+    aside = true;
+    lay();
+    look();
+    wake();
+    canvas.focus({ preventScroll: true });
+  }
+  function lay() {
+    root.classList.toggle("aside", aside);
+    document.body.classList.toggle("aside", aside);
+    back.hidden = !aside;
+    shown(aside);
+    lift.hidden = app || !(aside && matchMedia("(pointer:coarse)").matches);
+  }
+  /** The way back fades while nobody does anything, so that there is only the picture. */
+  function wake() {
+    if (!aside) return;
+    back.classList.remove("faded");
+    clearTimeout(waking);
+    waking = setTimeout(() => back.classList.add("faded"), 8000);
+  }
+  for (const what of ["pointerdown", "pointermove", "keydown"]) addEventListener(what, wake, { passive: true });
+
+  addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+
+  function fill() {
+    const page = document.documentElement;
+    // not every frame that a page is in allows it
+    (document.fullscreenElement ? document.exitFullscreen() : page.requestFullscreen?.())?.catch(() => {});
+  }
+
+  let saying = 0; // until when something is said, in milliseconds
+  let said = "";
+  let news;
+  /** Shows how the scene stands now. */
+  function look() {
+    const s = scene();
+    if (!s) return;
+    for (const [id, it] of all) {
+      it.look?.();
+      if (it.about.info || it.about.actions || it.about.own) continue;
+      const v = s.control(id);
+      it.row.hidden = v === undefined;
+      const no = s.refuses?.(id);
+      if (no !== it.no) {
+        it.no = no;
+        it.row.classList.toggle("off", !!no);
+        for (const b of it.row.querySelectorAll("button, input")) b.disabled = !!no;
+        it.small.textContent = no ?? it.about.about ?? "";
+        it.small.hidden = !it.small.textContent;
+      }
+      if (v === undefined || (it.value !== undefined && Math.abs(v - it.value) < 1e-4)) continue;
+      const first = it.value === undefined;
+      it.value = v;
+      it.show(v);
+      if (!first) changed(id, v);
+    }
+    for (const g of groups) g.tab.hidden = g.ids.every((id) => all.get(id).row.hidden);
+    const last = all.get(at);
+    const text = last ? [last.about.name, last.value === undefined ? "" : last.text()] : [groups[open].name, ""];
+    if (aside && back.dataset.text !== text.join()) {
+      back.dataset.text = text.join();
+      back.innerHTML = icon("back");
+      back.append(make("span", { textContent: text[0] }), make("b", { textContent: text[1] }));
+      back.setAttribute("aria-label", `Back to the controls: ${text.join(" ")}`);
+    }
+    const now = s.news();
+    if (now !== undefined) word.textContent = now;
+    if (now !== undefined || news !== undefined) word.hidden = now === undefined;
+    news = now;
+    if (saying && now === undefined) {
+      if (performance.now() > saying) quiet();
+      else {
+        word.textContent = said;
+        word.hidden = false;
+      }
+    }
+  }
+  /** What was said has been read, or will be soon. */
+  function quiet(ms = 0) {
+    if (ms) {
+      saying = Math.min(saying, performance.now() + ms);
+      return;
+    }
+    saying = 0;
+    if (news === undefined) word.hidden = true;
+  }
+
+  let looked = -100;
+  let begun = false; // a scene has been told how it was kept
+  show(0);
+  return {
+    show, hide, fill, up, down, quiet,
+    toggle: () => (aside ? show(open, true) : hide()),
+    /** Somebody has tapped the picture: they want to see it. */
+    tapped: () => hide(),
+    /** Says something for a while, in milliseconds. News of the scene goes first. */
+    say(text, long) {
+      said = text;
+      saying = performance.now() + long;
+      if (news !== undefined) return;
+      word.textContent = text;
+      word.hidden = false;
+    },
+    /** A line that is only there to be read. */
+    info(id, text) { all.get(id)?.write?.(text); },
+    /** Once per frame. Ten times a second is enough to see how the scene stands. */
+    look(now) {
+      if (now - looked < 100) return;
+      looked = now;
+      look();
+    },
+    /** Tells a scene that has just been made how all of it stood, or how it was kept. `but`: ids that it knows already. */
+    restore(but = []) {
+      for (const [id, it] of all) {
+        const c = it.about;
+        // the first scene has values of its own, which say nothing about what somebody wants
+        const was = begun ? it.value : undefined;
+        if (but.includes(id) || c.info || c.actions || c.own || id === "hour" && was === undefined) continue;
+        const start = c.values ? c.values[c.default] : c.default ?? 0;
+        let v = was ?? (c.kept ? keep?.get(id, start) : start);
+        if (c.values && !c.values.includes(v) && was === undefined) v = start;
+        scene().set_control(id, v);
+      }
+      begun = true;
+      look();
+    },
+    /** Whether the controls are put aside. */
+    get aside() { return aside; },
+    /** What a control is set to before anybody has touched it. */
+    first: (id) => all.get(id).about.default,
+  };
+}

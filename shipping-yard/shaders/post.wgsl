@@ -96,12 +96,13 @@ fn agx_end(vin: vec3f) -> vec3f {
   let w = grade.b.z;
   c *= mix(vec3f(1.0 - 0.05 * w, 1.0, 1.0 + 0.09 * w), vec3f(1.0 + 0.09 * w, 1.0, 1.0 - 0.12 * w), smoothstep(0.02, 0.6, l));
 
-  var v = agx(c);
+  let by = above(c);
+  var v = agx(c / by);
   v = pow(max(v, vec3f(0.0)), vec3f(grade.b.y));
   let y = lum(v);
   v = y + (v - y) * grade.b.x;
   var o = sat3(agx_end(v));
   let g = hash21(i.pos.xy + fract(F.time.z * 0.618) * 517.0) - 0.5;
   o += g * (grade.a.z * (1.0 - 0.6 * lum(o)) + 1.0 / 255.0);
-  return vec4f(sat3(o * (1.0 - grade.b.w)), 1.0);
+  return vec4f(brighter(sat3(o * (1.0 - grade.b.w)), by), 1.0);
 }

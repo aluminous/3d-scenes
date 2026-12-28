@@ -71,8 +71,11 @@ fn curve(colour: vec3f) -> vec3f {
 }
 @fragment
 fn finish(in: Screen) -> @location(0) vec4f {
-    var c = curve(max(look(in.uv) + textureSampleLevel(glow, clamped, in.uv, 0.0).rgb * 0.10, vec3f(0.0)));
+    let light = max(look(in.uv) + textureSampleLevel(glow, clamped, in.uv, 0.0).rgb * 0.10, vec3f(0.0));
+    let by = above(light);
+    var c = curve(light / by);
     c = select(c * 12.92, 1.055 * pow(max(c, vec3f(1e-5)), vec3f(1.0 / 2.4)) - 0.055, c >= vec3f(0.0031308));
+    c = brighter(c, by);
     if how.fade > 0.0 {
         c = mix(c, textureSampleLevel(old, clamped, in.uv, 0.0).rgb, how.fade);
     }

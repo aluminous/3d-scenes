@@ -79,7 +79,6 @@ fn narrow<const N: usize>(v: [f64; N]) -> [f32; N] {
 impl People {
     /// `share` is the part of the usual number of people.
     pub fn new(city: &City, cx: &Ctx, ways: &Ways, kit: &Kit, share: f64, seed: f64) -> Self {
-        step!("makePeople", Self::of(Vec::new(), Vec::new(), Vec::new(), Vec::new(), Rng::new(seed)));
         let mut rng = Rng::new(seed + 303.0);
         let mut lines: Vec<Line> = ways.w.iter().map(Line::new).collect();
         let starts = lines::populate(&mut lines, ways, cx, share);

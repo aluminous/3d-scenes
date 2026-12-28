@@ -4,7 +4,7 @@ A live hillside in the style of a hand-inked anime background: tall clouds, wind
 
 A core in Rust draws it with WebGPU (wgpu). There are no image files and no models: everything is worked out while it loads. Thin shells carry the core: a web page, an Android live wallpaper (`../wallpaper-app/`), and a program that takes pictures without a window.
 
-It began as a WebGL 2 page in plain JavaScript. That page stays in `parts/` as the reference that the port is measured against. How the port went, what is held back and why: `PROGRESS.md`.
+It began as a WebGL 2 page in plain JavaScript, which the port was measured against. Since December 2026 that page is only in the history: `git show 58ba7ed:windy-hill/parts/30_main.js`, for one. How the port went, what is held back and why: `PROGRESS.md`.
 
 ## Build
 
@@ -14,8 +14,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - `cargo run --release -p native -- OUT cliff:place=3,hour=0.6` writes `OUT/cliff.png`. `native/src/main.rs` lists all keys; `frames=10` also measures how long each pass takes.
 - `cargo run --release -p native --bin wallpaper -- check` runs the three calls that the wallpaper app makes, with odd sizes, hours and settings. With `OUT.png` instead of `check` it takes a picture as a phone would show it.
 - `cargo test -p windy-hill` checks what is easily broken unseen: that flights stay above the ground, by oneself too, that one lands only on dry ground, that no rock reaches out of the ball by which it is left out, and the places and hours of the wallpaper.
-- `tools/compare/compare.sh` takes the same pictures with the page and with the port, on the same software driver, and says how far they differ. `extras=0` leaves out what the page does not have.
-- `bash parts/build.sh` joins the original page into `index.html`.
+- `python3 tools/compare/diff.py BEFORE.png AFTER.png OUT.png` says how far two pictures differ, and `node tools/compare/web.js PAGE OUT cliff:place=3,hour=0.6` takes pictures of the built page, with the same keys.
 
 ## Controls
 
@@ -42,11 +41,11 @@ The round trip ends when somebody walks or looks, and goes on when it is picked 
 
 `web/` is the page round it, `native/` pictures, timing and the check for the wallpaper, `wallpaper/` what the app needs to know about the scene.
 
-`parts/` is the original page. The number at the front of a file gives its place in it: `00_head.html` buttons and styles, `10` to `19` the shaders, `20` to `27` the world, `30_main.js` renderer, camera and controls. For tests, `window.__OPT = {manual: true}` before the page's script lets it stand still and hands over `window.__w`.
+For tests, `window.__OPT = {manual: true}` before the page's script lets it stand still and hands over `window.__hill`.
 
 ## Good to know
 
 - Some rules exist twice, in Rust and in WGSL, and must give the same answer, or things float, sink or change as you come closer: the noise, the fields and woods, the river, the edge of the tarn, the shore, when a line of surf comes in, where the ground is bare, the choice of flowers, and where the lamp of the lighthouse is (`isles.rs` and `places.wgsl`).
-- Pictures are kept with the bottom row first until the last pass, as WebGL does it, so that the shaders can be compared with the original's.
+- Pictures are kept with the bottom row first until the last pass, as WebGL does it, because the shaders were made that way.
 - Browsers check WGSL more strictly than wgpu does. After a change to a shader, open the page once: all programs are made while loading, so one look finds every mistake.
 - Nothing here has run on a real graphics card yet, only on software drivers.

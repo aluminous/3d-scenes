@@ -7,16 +7,11 @@ use forest::{
 use grow::world::BIOMES;
 use wasm_bindgen::prelude::*;
 
-const MODES: [(&str, Mode); 3] = [("tour", Mode::Tour), ("walk", Mode::Walk), ("fly", Mode::Fly)];
-const TIERS: [(&str, Tier); 3] = [("low", Tier::Low), ("medium", Tier::Medium), ("high", Tier::High)];
+pub const MODES: [(&str, Mode); 3] = [("tour", Mode::Tour), ("walk", Mode::Walk), ("fly", Mode::Fly)];
+pub const TIERS: [(&str, Tier); 3] = [("low", Tier::Low), ("medium", Tier::Medium), ("high", Tier::High)];
 
 pub fn mode_from(name: &str) -> Mode {
     MODES.iter().find(|(n, _)| *n == name).map_or(Mode::Tour, |(_, mode)| *mode)
-}
-
-/// `None` for "auto".
-pub fn tier_from(name: &str) -> Option<Tier> {
-    TIERS.iter().find(|(n, _)| *n == name).map(|(_, tier)| *tier)
 }
 
 #[wasm_bindgen(getter_with_clone)]

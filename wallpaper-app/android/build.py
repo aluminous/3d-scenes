@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Builds the app, without Gradle. usage: build.py [arm64-v8a|x86_64] [--quick] [--test] [--check]
+"""Builds the app, without Gradle. usage: build.py [arm64-v8a|x86_64] [--quick] [--test] [--check] [--trial] [--only=SCENE,...]
 
 Needs ANDROID_HOME with an NDK, build-tools and a platform, a JDK, and Rust with the target for the phone.
 --quick  leaves out the slow optimizing, for trying things in an emulator
 --test   puts the test scene in too (it is always in when there is no other)
+--trial  an app of its own, "Scenes trial", that can be installed beside the usual one
+--only   only these scenes, by their folders
 --check  does all that needs no Android tools beyond aapt2: checks every scene's files, makes the sources and compiles the Java.
          Set AAPT2, ANDROID_JAR for the classes and ANDROID_RES for the system's resources."""
 import json, os, re, shutil, subprocess, sys, zipfile
@@ -14,7 +16,9 @@ HERE, OUT = APP / "android", APP / "out"
 MIN, TARGET = 30, 36
 flags = {a for a in sys.argv[1:] if a.startswith("--")}
 abi = next((a for a in sys.argv[1:] if not a.startswith("--")), "arm64-v8a")
-if flags - {"--quick", "--test", "--check"} or abi not in ("arm64-v8a", "x86_64"): sys.exit(__doc__)
+only = next((f[7:].split(",") for f in flags if f.startswith("--only=")), None)
+flags = {f for f in flags if not f.startswith("--only=")}
+if flags - {"--quick", "--test", "--check", "--trial"} or abi not in ("arm64-v8a", "x86_64"): sys.exit(__doc__)
 
 def run(*cmd, **kw):
     r = subprocess.run([str(c) for c in cmd], **kw)
@@ -22,6 +26,28 @@ def run(*cmd, **kw):
     return r
 def need(ok, where, text):
     if not ok: sys.exit(f"{where}: {text}")
+
+# What only the scene's page looks at, see INTERFACE.md. KNOWN: the controls that every scene has.
+PAGE = {"id", "wallpaper_only"}
+KNOWN = {"hour", "motion", "sound", "performance", "speed", "quality", "resolution", "rate", "rays", "gsr2", "metalfx", "hdr"}
+def sections(s, f):
+    t = s.get("theme", {})
+    need(set(t) == {"ink", "paper", "accent", "round"} and all(re.fullmatch(r"#[0-9a-fA-F]{6}", t[c]) for c in ("ink", "paper", "accent")), f, "theme: needs ink, paper and accent as #rrggbb, and round")
+    groups = {"performance": ["quality", "resolution", "rate", "rays", "gsr2", "metalfx", "hdr", "speed"]} # a page may change one of these
+    listed = [c for part in s["sections"] for c in part["controls"]]
+    need(len(set(listed)) == len(listed), f, "sections: a control is in two places")
+    need(all("id" in t for t in s["settings"]), f, "sections: every setting needs an id")
+    live = {t["id"] for t in s.get("live", [])}
+    unknown = set(listed) - KNOWN - live - {t["id"] for t in s["settings"]}
+    need(not unknown, f, f"sections: no such controls: {', '.join(sorted(unknown))}")
+    lost = (live | {t["id"] for t in s["settings"]}) - set(listed) - {c for g in listed for c in groups.get(g, [])}
+    need(not lost, f, f"sections: these controls are in none: {', '.join(sorted(lost))}")
+    # what the app has to offer for the scene must have its place, too
+    asked = {"performance"} | ({"hour"} if "hour" in s["uses"] else set()) | ({"motion"} if {"tilt", "down"} & set(s["uses"]) else set())
+    need(asked <= set(listed), f, f"sections: these are missing, going by uses: {', '.join(sorted(asked - set(listed)))}")
+    for t in s["settings"]:
+        only = t.get("wallpaper_only")
+        need(only in (None, True) or only == t["choices"][-len(only):], f, f"setting {t['name']}: wallpaper_only must be true, or the last of the choices")
 
 # ---- the scenes: every folder in scenes/ is one, with its files next to it or in the scene's own folder at the top of the repository
 def read(folder):
@@ -31,15 +57,16 @@ def read(folder):
         return f
     f, thumb = find("scene.json"), find("thumb.webp")
     s = json.loads(f.read_text())
-    need(set(s) - {"benchmark"} == {"id", "name", "about", "color", "uses", "settings"}, f, "needs exactly id, name, about, color, uses and settings, and may have benchmark")
+    need(set(s) - {"benchmark", "live"} == {"id", "name", "about", "color", "uses", "settings", "sections", "theme"}, f, "needs exactly id, name, about, color, uses, settings, sections and theme, and may have benchmark and live")
     need(re.fullmatch(r"[a-z][a-z0-9_]*", s["id"]), f, "id: small letters, digits and _")
     need(re.fullmatch(r"#[0-9a-fA-F]{6}", s["color"]), f, "color: #rrggbb")
-    need(set(s["uses"]) <= {"hour", "tilt", "down", "page", "touch", "rays", "gsr2", "look", "zoom", "walk", "fly", "resolution"}, f, "uses: unknown input")
+    need(set(s["uses"]) <= {"hour", "tilt", "down", "page", "touch", "rays", "gsr2", "hdr", "look", "zoom", "walk", "fly", "resolution"}, f, "uses: unknown input")
     need(len(s["settings"]) <= 16, f, "at most 16 settings")
     need(len({t["name"] for t in s["settings"]}) == len(s["settings"]), f, "two settings with one name")
     for t in s["settings"]:
-        if "choices" in t: need(set(t) == {"name", "choices", "default"} and t["default"] in range(len(t["choices"])), f, f"setting {t['name']}: default must be one of the choices, counted from 0")
-        else: need(set(t) == {"name", "from", "to", "default"} and t["from"] <= t["default"] <= t["to"] and t["from"] < t["to"], f, f"setting {t['name']}: needs from <= default <= to")
+        if "choices" in t: need(set(t) - PAGE == {"name", "choices", "default"} and t["default"] in range(len(t["choices"])), f, f"setting {t['name']}: default must be one of the choices, counted from 0")
+        else: need(set(t) - PAGE == {"name", "from", "to", "default"} and t["from"] <= t["default"] <= t["to"] and t["from"] < t["to"], f, f"setting {t['name']}: needs from <= default <= to")
+    sections(s, f)
     if b := s.get("benchmark"):
         need(set(b) == {"name", "parts", "cases"} and b["cases"] and len(b["parts"]) <= 24, f, "benchmark: needs exactly name, parts and cases, and at most 24 parts")
         for c in b["cases"]: need({"name"} <= set(c) <= {"name", "hour", "with"} and set(c.get("with", [])) <= set(b["parts"]), f, f"benchmark, {c.get('name')}: needs a name, and may have an hour and with, which names some of the parts")
@@ -49,6 +76,9 @@ def read(folder):
     return s, thumb, crate
 folders = sorted(p.parent for p in (APP / "scenes").glob("*/Cargo.toml"))
 if "--test" not in flags and len(folders) > 1: folders = [f for f in folders if f.name != "test"]
+if only:
+    need(set(only) <= {f.name for f in folders}, "--only", "no such scene")
+    folders = [f for f in folders if f.name in only]
 scenes = [read(f) for f in folders]
 need(len({s["id"] for s, _, _ in scenes}) == len(scenes), "scenes", "two scenes with one id")
 print("scenes:", ", ".join(s["name"] for s, _, _ in scenes))
@@ -88,7 +118,12 @@ shutil.rmtree(work, ignore_errors=True)
 for d in ("java/app/scenes", "res/xml", "res/values", "res/drawable-nodpi", "assets/thumb"): (gen / d).mkdir(parents=True)
 xml = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
 quoted = lambda s: xml(s).replace("\\", "\\\\").replace("'", "\\'")
+trial = "--trial" in flags
 (gen / "assets/scenes.json").write_text(json.dumps([s for s, _, _ in scenes], ensure_ascii=False))
+# the controls: one script instead of modules, which a page without an address can't load
+web = lambda name: (APP.parent / "controls/web" / name).read_text()
+script = "\n".join(re.sub(r"^(import .*|export )", "", web(name), flags=re.M) for name in ("hands.js", "panel.js"))
+(gen / "assets/panel.html").write_text((HERE / "panel.html").read_text().replace("/*panel.css*/", web("panel.css")).replace("/*panel.js*/", script))
 # GSR 2 has a license that the app has to show
 if any("gsr2" in s["uses"] for s, _, _ in scenes):
     license = next((f for d in folders for f in (APP.parent / d.name).glob("core/**/gsr2-license.txt")), None)
@@ -102,14 +137,14 @@ for s, thumb, _ in scenes:
     (gen / f"java/app/scenes/Wallpaper_{i}.java").write_text(f"package app.scenes;\n\npublic class Wallpaper_{i} extends SceneWallpaper {{}}\n")
     (gen / f"res/xml/wallpaper_{i}.xml").write_text(f'<wallpaper xmlns:android="http://schemas.android.com/apk/res/android" android:thumbnail="@drawable/thumb_{i}" android:description="@string/about_{i}" android:settingsActivity="app.scenes.Settings_{i}"/>\n')
     words.append(f'    <string name="name_{i}">{quoted(s["name"])}</string>\n    <string name="about_{i}">{quoted(s["about"])}</string>\n')
-    parts.append(f'''        <activity-alias android:name=".Settings_{i}" android:targetActivity=".ScenePage" android:exported="true" android:label="@string/name_{i}"/>
+    parts.append(f'''        <activity-alias android:name=".Settings_{i}" android:targetActivity="app.scenes.ScenePage" android:exported="true" android:label="@string/name_{i}"/>
         <service android:name=".Wallpaper_{i}" android:exported="true" android:label="@string/name_{i}" android:permission="android.permission.BIND_WALLPAPER">
             <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>
             <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper_{i}"/>
         </service>
 ''')
 (gen / "res/values/scenes.xml").write_text("<resources>\n" + "".join(words) + "</resources>\n")
-(gen / "AndroidManifest.xml").write_text((HERE / "AndroidManifest.xml").read_text().replace("        <!-- scenes -->\n", "".join(parts)))
+(gen / "AndroidManifest.xml").write_text((HERE / "AndroidManifest.xml").read_text().replace("@string/app", "Scenes trial" if trial else "@string/app").replace("        <!-- scenes -->\n", "".join(parts)))
 
 # ---- the Android side
 tools = None if check else newest("build-tools/[0-9]*[0-9]")
@@ -121,7 +156,7 @@ run(aapt2, "compile", "--dir", HERE / "res", "-o", work / "res1.zip")
 run(aapt2, "compile", "--dir", gen / "res", "-o", work / "res2.zip")
 bare = work / "bare.apk"
 run(aapt2, "link", "-I", os.environ["ANDROID_RES"] if check else jar, "--manifest", gen / "AndroidManifest.xml", "-A", gen / "assets", "--min-sdk-version", MIN, "--target-sdk-version", TARGET,
-    "--version-code", "1", "--version-name", "0.1", "-o", bare, work / "res1.zip", work / "res2.zip")
+    *(["--rename-manifest-package", "app.scenes.trial"] if trial else []), "--version-code", "1", "--version-name", "0.1", "-o", bare, work / "res1.zip", work / "res2.zip")
 classes = work / "classes"
 run("javac", "-Xlint:-options", "-source", "11", "-target", "11", "-classpath", jar, "-d", classes, *HERE.glob("java/app/scenes/*.java"), *gen.glob("java/app/scenes/*.java"))
 if check: print("checked"); sys.exit()
@@ -135,7 +170,7 @@ run(tools / "zipalign", "-f", "-P", "16", "4", bare, work / "aligned.apk")
 key = HERE / "test.keystore"
 if not key.exists():
     run("keytool", "-genkeypair", "-keystore", key, "-storepass", "android", "-keypass", "android", "-alias", "test", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-dname", "CN=Test")
-apk = OUT / f"scenes-{abi}{'-quick' if profile == 'quick' else ''}.apk"
+apk = OUT / f"scenes-{'trial-' if trial else ''}{abi}{'-quick' if profile == 'quick' else ''}.apk"
 run(tools / "apksigner", "sign", "--ks", key, "--ks-pass", "pass:android", "--out", apk, work / "aligned.apk")
 for f in libs + [apk]: print(f"{f.stat().st_size / 1e6:6.1f} MB  {f.name}")
 print(apk)

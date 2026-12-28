@@ -20,7 +20,7 @@ import org.json.JSONObject;
 /** What the app knows of one scene: its scene.json, and what was chosen for it. */
 final class Scene {
     /** A slider when choices is null. */
-    static final class Setting { String name; String[] choices; float from, to, first; }
+    static final class Setting { String id, name; String[] choices; float from, to, first; }
     /** One thing that the scene wants compared in its benchmark, on top of what every scene has. hour is NaN if it stays as it was chosen. */
     static final class Trial { String name; float hour; int extras; }
 
@@ -32,6 +32,8 @@ final class Scene {
     private static final int PARTS = 8;
 
     String id, name, about;
+    /** All of its scene.json, for Panel. */
+    final String json;
     int color;
     boolean hour, tilt, down, page, touch;
     /** What can be done by hand while the scene has the whole screen to itself. walk: with a thumb stick. */
@@ -74,6 +76,7 @@ final class Scene {
     private Scene(JSONObject o) throws JSONException {
         id = o.getString("id");
         name = o.getString("name");
+        json = o.toString();
         about = o.getString("about");
         color = Color.parseColor(o.getString("color"));
         String uses = o.getJSONArray("uses").toString();
@@ -92,6 +95,7 @@ final class Scene {
         for (int i = 0; i < a.length(); i++) {
             JSONObject s = a.getJSONObject(i);
             Setting t = new Setting();
+            t.id = s.optString("id");
             t.name = s.getString("name");
             t.first = (float) s.getDouble("default");
             JSONArray names = s.optJSONArray("choices");

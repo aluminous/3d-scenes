@@ -27,6 +27,8 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Whether GSR 2 puts the pictures together. Only `new` looks at it.
     pub gsr2: bool,
+    /// Whether Apple's MetalFX does that in its place. Only `new` looks at it, too.
+    pub metalfx: bool,
     /// What the visitor does. On a home screen, where `on` is 0, the city only plays.
     pub moves: Moves,
 }
@@ -112,7 +114,7 @@ fn within(v: f32, low: f64, high: f64) -> f64 {
     clamp(if v.is_finite() { f64::from(v) } else { (low + high) / 2.0 }, low, high)
 }
 /// The light goes on by a small step every ten minutes, for most steps need clouds of their own.
-fn light(hour: f32) -> Hour {
+pub fn light(hour: f32) -> Hour {
     let hour = if hour.is_finite() { hour.rem_euclid(24.0) } else { 12.0 };
     match f64::from(hour) {
         h if (5.0..20.0).contains(&h) => Hour::At((h * 6.0).round() / 6.0),
@@ -141,7 +143,7 @@ fn tour(settings: &[f32]) -> Tour {
 impl Wallpaper {
     /// Builds the city and traces its first clouds. What `quality` says about detail counts until the end.
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
-        let quality = Quality { gsr2: first.gsr2, ..effort(quality).0 };
+        let quality = Quality { gsr2: first.gsr2 || first.metalfx, metalfx: first.metalfx, ..effort(quality).0 };
         let choice = choice(first.settings);
         let world = World::build(choice.0, choice.1, quality.much);
         let mut scene = Scene::new(Gpu { device, queue, timer: None }, format, world, quality);

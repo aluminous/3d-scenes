@@ -1,6 +1,7 @@
 //! Browser shell: hands the scene a canvas, input and time.
 #![cfg(target_arch = "wasm32")]
 
+use controls::{Beat, Panel};
 use cove::glam::{Vec2, vec2};
 use cove::{Engine, Input, Quality, VIEWS};
 use js_sys::{Function, Promise};
@@ -47,6 +48,13 @@ pub struct Cove {
     config: SurfaceConfiguration,
     input: Input,
     trouble: Rc<RefCell<Option<String>>>,
+    /// The view the visitor went to last, until they walk away from it.
+    view: Option<usize>,
+    /// The day goes on.
+    passes: bool,
+    beat: Beat,
+    /// Share of the screen's pixels to draw, 0 for as many as the graphics card manages.
+    resolution: f32,
 }
 
 #[wasm_bindgen]
@@ -110,7 +118,18 @@ impl Cove {
         })
         .await;
         settle(&q2).await;
-        Ok(Cove { engine, device, surface, config, input: Input::default(), trouble })
+        Ok(Cove {
+            engine,
+            device,
+            surface,
+            config,
+            input: Input::default(),
+            trouble,
+            view: Some(0),
+            passes: false,
+            beat: Beat::new(60.0),
+            resolution: 0.0,
+        })
     }
 
     pub fn resize(&mut self, w: u32, h: u32, scale: f32) {
@@ -128,13 +147,14 @@ impl Cove {
         self.engine.scale()
     }
 
-    pub fn set(&mut self, hour: f32, wind: f32, swell: f32, cloud: f32) {
-        let s = &mut self.engine.settings;
-        (s.hour, s.wind, s.swell, s.cloud) = (hour, wind, swell, cloud);
+    /// The screen is about to show a picture at `now`, in milliseconds. Whether a frame is due.
+    pub fn due(&mut self, now: f64) -> bool {
+        self.beat.due(now).is_some()
     }
 
-    pub fn go(&mut self, view: usize) {
-        self.engine.go(view);
+    /// Nothing has been drawn for a while.
+    pub fn rest(&mut self) {
+        self.beat.rest();
     }
 
     /// Repaint the whole sky at once, after a jump to another time of day.
@@ -178,12 +198,18 @@ impl Cove {
     }
 
     pub fn walk(&mut self, right: f32, forward: f32, run: bool) {
+        if (right, forward) != (0.0, 0.0) {
+            self.view = None;
+        }
         self.input.walk = vec2(right, forward);
         self.input.run = run;
     }
 
     /// Up or down, -1..1. Lifts the visitor off the ground.
     pub fn rise(&mut self, up: f32) {
+        if up != 0.0 {
+            self.view = None;
+        }
         self.input.rise = up;
     }
 
@@ -199,6 +225,10 @@ impl Cove {
 
     /// Draw a frame `dt` seconds after the last one. Returns false when the canvas was not ready.
     pub fn frame(&mut self, dt: f32) -> bool {
+        if self.passes {
+            let s = &mut self.engine.settings;
+            s.hour = (s.hour + dt * 0.09).rem_euclid(24.0);
+        }
         self.engine.act(&self.input, dt);
         self.input.look = Vec2::ZERO;
         self.input.zoom = 0.0;
@@ -231,6 +261,7 @@ impl Cove {
     pub fn stand(&mut self, place: &[f32]) {
         if let Ok(p) = place.try_into() {
             self.engine.stand(p);
+            self.view = None;
         }
     }
 
@@ -244,7 +275,62 @@ impl Cove {
     }
 }
 
-/// Names of the views that `go` accepts, in order.
+controls::page_panel!(Cove);
+
+/// The controls in `../web/scene.json`. Detail, sound and what a drag does are up to the page.
+impl Panel for Cove {
+    fn set(&mut self, id: &str, value: f32) {
+        let on = value > 0.5;
+        let s = &mut self.engine.settings;
+        match id {
+            "view" => {
+                let view = (value.max(0.0) as usize).min(VIEWS.len() - 1);
+                self.engine.go(view);
+                self.view = Some(view);
+            }
+            "fire" => self.engine.lit = Some(on),
+            "passes" => self.passes = on,
+            "hour" => {
+                let far = (value - s.hour).abs();
+                s.hour = value.rem_euclid(24.0);
+                // the sky can't follow that bit by bit
+                if far.min(24.0 - far) > 1.2 {
+                    self.engine.settle();
+                }
+            }
+            "wind" => s.wind = value,
+            "swell" => s.swell = value,
+            "clouds" => {
+                let far = (value - s.cloud).abs();
+                s.cloud = value;
+                if far > 0.3 {
+                    self.engine.settle();
+                }
+            }
+            "rate" => self.beat.rate = value.max(0.0),
+            "resolution" => self.resolution = value.clamp(0.0, 1.0),
+            _ => {}
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<f32> {
+        let s = &self.engine.settings;
+        Some(match id {
+            "view" => self.view.map_or(-1.0, |v| v as f32),
+            "fire" => f32::from(self.engine.burning()),
+            "passes" => f32::from(self.passes),
+            "hour" => s.hour,
+            "wind" => s.wind,
+            "swell" => s.swell,
+            "clouds" => s.cloud,
+            "rate" => self.beat.rate,
+            "resolution" => self.resolution,
+            _ => return None,
+        })
+    }
+}
+
+/// Names of the views, in order.
 #[wasm_bindgen]
 pub fn views() -> Vec<String> {
     VIEWS.iter().map(|v| v.name.to_string()).collect()

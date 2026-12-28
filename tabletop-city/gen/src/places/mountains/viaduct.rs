@@ -22,7 +22,6 @@ fn axes_at(path: &Path, s: f64) -> Axes {
 
 /// A stone viaduct under a stretch of railway: tall tapering piers with round arches between them.
 pub fn stone_arches(city: &mut City, cx: &Ctx, path: &Path, s0: f64, s1: f64) {
-    step!("stoneArches");
     let stone = mat(layer::STONE, [208.0, 196.0, 172.0]).seed(7.0).tone(246.0);
     let piers = place_piers(city, path, s0, s1);
     let spans: Vec<Bay> = piers.windows(2).map(|w| Bay::new(city, path, w[0], w[1])).collect();

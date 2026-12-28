@@ -5,7 +5,6 @@ use crate::prelude::*;
 /// Tunnels wherever the ground rises above the expressway or the railway, for a line w metres wide and h high:
 /// a front at each end, and notes in `city.bores`.
 pub fn tunnels(city: &mut City, cx: &Ctx, way: Way, w: f64, h: f64) {
-    step!("tunnels");
     let line = match way {
         Way::Road => &cx.road,
         Way::Track => &cx.track,

@@ -62,7 +62,6 @@ pub fn station_island(city: &mut City, cx: &Ctx, track: &Line, side: f64) -> f64
 /// A terminus: a brick front with round gables and a clock tower, and a glazed hall over the track, `len` metres long
 /// with its middle d metres along it.
 pub fn terminus(city: &mut City, cx: &Ctx, track: &Line, d: f64, len: f64) {
-    step!("terminus");
     station(city, cx, track, d, len, round(len / 8.0) as usize);
     let wall = mat(layer::ARCH, [180.0, 108.0, 80.0]).seed(31.0).tone(246.0);
     let trim = mat(layer::STONE, [232.0, 222.0, 202.0]).tone(253.0);

@@ -4,7 +4,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use serde::{Deserialize, Serialize};
 
 use crate::builder::Builder;
 use crate::mat::*;
@@ -68,7 +67,7 @@ pub const BROADLEAF: u8 = 0;
 pub const CONIFER: u8 = 1;
 pub const PALM: u8 = 2;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct Tree {
     pub x: f64,
     pub z: f64,
@@ -80,7 +79,6 @@ pub struct Tree {
     /// height of its foot, if it does not stand on the flat
     pub y: Option<f64>,
     /// It was taken out. Trees keep their place in the list, for others know them by their number.
-    #[serde(default)]
     pub gone: bool,
 }
 impl Tree {
@@ -90,7 +88,7 @@ impl Tree {
 }
 
 /// The top of something solid: outline, height, and where it begins if it stands above the flat.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Top {
     pub p: Vec<P2>,
     pub y: f64,
@@ -98,7 +96,7 @@ pub struct Top {
 }
 
 /// Still water.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Pool {
     pub p: Vec<P2>,
     pub y: Option<f64>,
@@ -110,7 +108,7 @@ impl Pool {
 }
 
 /// What is painted at one end of a street, measured from that end.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct End {
     /// kerb line of the crossing street
     pub t: f64,
@@ -121,7 +119,7 @@ pub struct End {
 }
 
 /// A stretch of road that is drawn; the traffic network is made from these.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default)]
 pub struct Street {
     /// centre line on the road surface
     pub p: Vec<P3>,
@@ -147,8 +145,7 @@ pub struct Street {
     pub trucks: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WalkKind {
     Quay,
     Link,
@@ -160,7 +157,7 @@ pub enum WalkKind {
 }
 
 /// A line that people walk along.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Walk {
     pub p: Vec<P3>,
     /// how far they spread to either side
@@ -172,7 +169,7 @@ pub struct Walk {
 }
 
 /// A place for the camera that the page offers.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct View {
     pub label: String,
     pub target: P3,
@@ -209,7 +206,7 @@ pub struct Cruise {
     pub scale: f64,
 }
 /// A boat that lies still.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct Moored {
     pub kind: u8,
     pub x: f64,
@@ -218,14 +215,14 @@ pub struct Moored {
     pub scale: f64,
 }
 /// A parked car: where it stands, its direction, its colour.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct ParkedCar {
     pub p: P3,
     pub u: P2,
     pub tint: Rgb,
 }
 /// The big wheel.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct Wheel {
     pub c: P3,
     pub r: f64,
@@ -234,13 +231,13 @@ pub struct Wheel {
     /// number of cabins
     pub n: usize,
 }
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct Turbine {
     /// hub
     pub p: P3,
     pub u: P2,
 }
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct Mill {
     pub p: P3,
     pub u: P2,
@@ -255,13 +252,13 @@ pub struct Cable {
     pub speed: f64,
 }
 /// The two long lines: 0 the expressway, 1 the railway.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Way {
     Road,
     Track,
 }
 /// A stretch of a line inside a hill, from one of its points to another.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct Bore {
     pub way: Way,
     pub i0: usize,

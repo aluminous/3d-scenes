@@ -10,7 +10,6 @@ use crate::prelude::*;
 
 /// Woods and fields outside the town.
 pub fn plant_wild(city: &mut City, cx: &Ctx) {
-    step!("plantWild");
     let Facts { tree_step, tree_size: [small, large], max_trees, .. } = cx.facts;
     let line = |from: f64, to: f64| {
         std::iter::successors(Some(from), move |v| Some(v + tree_step)).take_while(move |v| *v < to)
@@ -54,7 +53,6 @@ fn free(cx: &Ctx, x: f64, z: f64) -> bool {
 /// slant, and neither they nor the woods know what else is built. Trees on quays and lots, numbers `placed`, stay. But
 /// no tree at all may be in the way of a cable car.
 pub fn clear_trees(city: &mut City, placed: Range<usize>) {
-    step!("clearTrees");
     const SIDE: f64 = 48.0;
     // how far to both sides a tree can reach into the way of a cabin
     const REACH: f64 = 14.0;
@@ -165,7 +163,6 @@ impl Cover {
 
 /// Marks the squares whose ground is drawn after all, because no street, lot or quay came to cover them.
 pub fn mend_ground(city: &City, cx: &mut Ctx) {
-    step!("mendGround");
     let Some(land) = &cx.land else { return };
     let (ground, drop) = (&land.ground, &land.drop);
     let cover = Cover::of(city, ground);
@@ -263,7 +260,6 @@ impl<'a> Obstacles<'a> {
 }
 /// Turns the cameras of the views until nothing stands in front of them.
 pub fn clear_views(city: &mut City, cx: &Ctx) {
-    step!("clearViews");
     let obstacles = Obstacles::new(cx, &city.tops, &city.trees);
     for (name, v) in &mut city.views {
         let from = match &name[..] {
@@ -318,7 +314,6 @@ impl Camera {
 }
 /// Moves the balloons in `cx.facts` away from the cameras: they drift in the sky, but never close in front of one.
 pub fn clear_air(city: &City, cx: &mut Ctx) {
-    step!("clearAir");
     let cameras: Vec<Camera> = std::iter::once(&cx.facts.view).chain(city.views.values()).map(Camera::of).collect();
     let drift = |&[x, y, z, size]: &[f64; 4]| {
         let above = y - cx.ground(x, z);

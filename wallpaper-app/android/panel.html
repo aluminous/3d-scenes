@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<!-- The controls over a scene in the app: controls/web/panel.js, with the phone in place of a scene. build.py puts in the parts. Panel.java is the other half. -->
+<style>
+/*panel.css*/
+:root{color-scheme:dark;--safe-top:0px;--safe-right:0px;--safe-bottom:0px;--safe-left:0px}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;background:none;color:var(--ink);font:400 16px/1.4 system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+header{position:fixed;left:calc(20px + var(--safe-left));right:calc(12px + var(--safe-right));top:calc(12px + var(--safe-top));display:flex;gap:12px;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:22px;font-weight:600;line-height:1.15;color:#fff;text-shadow:0 1px 10px #000a,0 0 3px #0008}
+#use{flex:none;font:inherit;font-weight:600;min-height:44px;padding:6px 16px;border:0;border-radius:var(--round);background:var(--accent);color:var(--paper)}
+body.aside header{display:none}
+</style>
+</head>
+<body>
+<header><h1></h1><button id="use" type="button">Set as wallpaper</button></header>
+<div id="picture" tabindex="-1"></div>
+<script>
+/*panel.js*/
+(() => {
+  // Phone: the calls of Panel.java
+  if (!CSS.supports("color", "color-mix(in srgb, red 50%, blue)")) return Phone.fail("This phone's WebView is too old.");
+  const about = JSON.parse(Phone.about()), $ = (q) => document.querySelector(q);
+  $("h1").textContent = about.name;
+  let is;
+  const ask = () => { is = JSON.parse(Phone.state()); };
+  ask();
+  const scene = {
+    control: (id) => is.values[id],
+    set_control(id, v) { is.values[id] = v; Phone.set(id, v); },
+    act(id) { Phone.act(id); },
+    refuses: (id) => is.refuses[id],
+    news: () => undefined,
+  };
+  let told = "";
+  /** Where touches are for the controls. All others go to the scene. */
+  const tell = () => {
+    const boxes = [];
+    for (const e of document.querySelectorAll(".sheet, .bar, .back, #use")) {
+      const b = e.getBoundingClientRect();
+      if (b.width && b.height) boxes.push(b.left, b.top, b.right, b.bottom);
+    }
+    const now = boxes.map(Math.round).join();
+    if (now !== told) Phone.regions(told = now);
+  };
+  let controls;
+  controls = window.controls = panel({
+    about, scene: () => scene, canvas: $("#picture"), app: true,
+    shown(aside) { Phone.aside(aside); queueMicrotask(tell); },
+  });
+  $("#use").onclick = () => Phone.act("use");
+  addEventListener("keydown", (e) => { if (e.code === "KeyH" && !e.repeat) controls.toggle(); });
+  new ResizeObserver(tell).observe($(".sheet"));
+  addEventListener("resize", tell);
+  /** From Java. */
+  window.safe = (...sides) => {
+    ["left", "top", "right", "bottom"].forEach((d, i) => document.documentElement.style.setProperty(`--safe-${d}`, `${sides[i]}px`));
+    tell();
+  };
+  const look = () => {
+    if (document.hidden) return;
+    ask();
+    controls.look(performance.now());
+    tell();
+  };
+  look();
+  controls.say(about.hands, 9000);
+  setInterval(look, 200);
+  Phone.ready();
+})();
+</script>
+</body>
+</html>

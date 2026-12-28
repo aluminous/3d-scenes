@@ -3,19 +3,45 @@
   "name": "Six forests",
   "about": "Redwoods, maples, pines, spruces, cypresses and cherry trees, grown from a seed, in any weather.",
   "color": "#5d6f58",
-  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly"],
+  "theme": { "ink": "#f6e7b4", "paper": "#3a2216", "accent": "#ff7a1a", "round": 12 },
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "hdr"],
   "settings": [
     {
+      "id": "forest",
       "name": "Forest",
       "choices": ["All, in turn", "Redwood", "Autumn maple", "Pine and birch", "Snowy spruce", "Cypress swamp", "Cherry blossom"],
       "default": 0
     },
-    { "name": "View", "choices": ["Another each time", "The same", "Film"], "default": 0 },
+    { "id": "view", "name": "View", "choices": ["Another each time", "The same", "Film"], "default": 0, "wallpaper_only": true },
     {
+      "id": "weather",
       "name": "Weather",
       "choices": ["Changing", "Clear", "Cloudy", "Windy", "Mist", "Shower", "Rain", "Storm", "Snow", "Blizzard"],
       "default": 0
     },
-    { "name": "Land", "choices": ["First", "Second", "Third", "Fourth", "Fifth"], "default": 0 }
+    { "id": "land", "name": "Land", "choices": ["First", "Second", "Third", "Fourth", "Fifth"], "default": 0, "wallpaper_only": true }
+  ],
+  "live": [
+    {
+      "id": "forest",
+      "choices": ["Redwood", "Autumn maple", "Pine and birch", "Snowy spruce", "Cypress swamp", "Cherry blossom"],
+      "values": [1, 2, 3, 4, 5, 6]
+    },
+    { "id": "mode", "name": "Get around", "choices": ["Tour", "Walk", "Fly"] },
+    { "id": "map", "name": "Map", "own": true },
+    { "id": "passes", "name": "Hours that pass in a minute", "choices": ["None", "¼", "½", "1", "2", "8", "30"], "values": [0, 0.25, 0.5, 1, 2, 8, 30], "default": 4 },
+    { "id": "still", "name": "Stand still", "toggle": true },
+    { "id": "focal", "name": "Focal length", "from": 14, "to": 135, "step": 1, "unit": "mm", "default": 28 },
+    { "id": "aperture", "name": "Aperture", "choices": ["f/1.4", "f/2", "f/2.8", "f/4", "f/5.6", "f/8", "f/11", "f/16"], "values": [1.4, 2, 2.8, 4, 5.6, 8, 11, 16], "default": 3 },
+    { "id": "focus", "name": "Focus", "info": true },
+    { "id": "sharp", "name": "Focus on what you tap, with the controls put aside", "actions": [{ "id": "autofocus", "name": "Autofocus" }] },
+    { "id": "ev", "name": "Exposure", "from": -2, "to": 2, "step": 0.1, "unit": "EV", "default": 0 },
+    { "id": "bright", "name": "Highlights brighter than white", "toggle": true }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["forest", "view", "land", "mode", "map", "motion"] },
+    { "name": "Weather", "controls": ["hour", "passes", "weather", "still", "sound"] },
+    { "name": "Lens", "controls": ["focal", "aperture", "focus", "sharp", "ev", "bright"] },
+    { "name": "Performance", "controls": ["performance"] }
   ]
 }

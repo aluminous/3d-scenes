@@ -123,6 +123,8 @@ pub struct Engine {
     pub paused: bool,
     /// How many pixels the screen has for one point of the page.
     pub dpr: f64,
+    /// Somebody has decided how many pixels to draw: all that `dpr` asks for, however long that takes.
+    pub exact: bool,
     /// What a live wallpaper gets to know: which page of the home screen shows, from the first (0) to the last (1), and
     /// how far the device is tilted to the right and up, -1 to 1. The view follows both a little.
     pub page: f64,
@@ -201,6 +203,7 @@ impl Engine {
             pace: Pace::default(),
             paused: false,
             dpr: 1.0,
+            exact: false,
             page: 0.5,
             tilt: [0.0; 2],
             sway: DVec2::ZERO,
@@ -251,7 +254,7 @@ impl Engine {
 
     /// Takes note of the seconds since the last picture, and does less if the machine cannot keep up.
     pub fn keep_pace(&mut self, seconds: f64) {
-        let too_slow = self.pace.tick(seconds, self.s.auto_tier);
+        let too_slow = self.pace.tick(seconds, self.s.auto_tier && !self.exact);
         if let Some(tier) = self.s.tier.lower().filter(|_| too_slow) {
             self.set_tier(tier);
         }
@@ -259,12 +262,15 @@ impl Engine {
 
     /// The size of the picture in pixels, for a view of `width` by `height` points.
     pub fn resolution(&self, width: f64, height: f64) -> (u32, u32) {
-        let k = self.dpr.min(self.quality.dpr);
+        let k = if self.exact { self.dpr } else { self.dpr.min(self.quality.dpr) };
         (pixels(width * k), pixels(height * k))
     }
 
     /// The size of the scene for a picture of such a size.
     fn scene_size(&self, (width, height): (u32, u32)) -> (u32, u32) {
+        if self.exact {
+            return (width, height);
+        }
         let Quality { dpr, scene_dpr, scale, .. } = self.quality;
         let share = self.dpr.min(scene_dpr) * scale / self.dpr.min(dpr) * self.pace.scale;
         (pixels(f64::from(width) * share), pixels(f64::from(height) * share))

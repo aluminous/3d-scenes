@@ -1,4 +1,4 @@
-# The pictures that tools/pictures.mjs draws with the original and core/examples/pictures.rs with the port.
+# The pictures that core/examples/pictures.rs draws.
 # Scenes: rest, arrive, storm, lift, lean. Then the view: azimuth and height in radians, and zoom.
 #
 # name        cube  quality  width height  scene   azimuth height zoom

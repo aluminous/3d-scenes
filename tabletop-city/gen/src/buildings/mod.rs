@@ -128,7 +128,6 @@ impl Detail {
 
 /// Builds on a lot: wished height, density of the neighbourhood.
 pub fn building(city: &mut City, lot: &[P2], h: f64, dens: f64, detail: Detail) {
-    step!("building");
     let o = House::new(&mut city.rng, lot, h, dens);
     let roof = match detail {
         Detail::Full => {

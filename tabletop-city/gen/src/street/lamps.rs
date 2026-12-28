@@ -18,7 +18,6 @@ pub struct LampMap {
 }
 
 pub fn lamp_map(kit: &Kit, net: &RoadNet) -> LampMap {
-    step!("lampTexture", LampMap::default());
     let mut map = LampMap { size: SIZE, data: vec![0; SIZE * SIZE] };
     // junctions are lit from the masts at their corners
     for j in &net.junctions {

@@ -78,7 +78,6 @@ pub fn cruise(city: &mut City, kind: u8, p: &[P2], v: f64, s0: f64, scale: f64) 
 }
 /// Sailing boats on n rounds within a rectangle x0, z0, x1, z1; they keep away from the circles x, z, r.
 pub fn sailing(city: &mut City, cx: &Ctx, n: usize, area: [f64; 4], avoid: &[P3]) {
-    step!("sailing");
     let [x0, z0, x1, z1] = area;
     let blocked = |&[x, z]: &P2| {
         cx.d.at(x, z) > -30.0

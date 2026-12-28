@@ -3,13 +3,12 @@ mod assets;
 
 use controls::Moves;
 use forest::{
-    camera::{Key, Mode},
-    engine::Engine,
+    camera::Mode,
     gpu::{kit::Gpu, squeeze::Squeezer},
     scene::{Loader, Options, Scene, Stage},
     state::{Tier, Weather},
+    visitor::steer,
 };
-use glam::dvec2;
 use grow::world::{BIOMES, Grower, Progress, World};
 use std::sync::Arc;
 
@@ -18,10 +17,6 @@ pub const WANTED: wgpu::Features = Squeezer::FEATURES;
 
 /// Pictures come at 20 a second on battery saver, and that is no slow machine.
 const WANTED_MS: f64 = 50.0;
-
-/// Pixels of a drag that keys and sticks stand for when they turn the view by 1. A drag over a large window turns it
-/// much further than that, and keys would whirl one round.
-const KEYS_TURN: f64 = 360.0;
 
 /// Everything that can change from frame to frame, as in `INTERFACE.md`.
 #[derive(Clone, Copy, Debug)]
@@ -200,37 +195,6 @@ impl Wallpaper {
     }
 }
 
-/// Does what the visitor wants, in a window whose shorter side has so many points. Until then the camera is on tour, or
-/// stands where the wallpaper has put it.
-fn steer(engine: &mut Engine, moves: &Moves, side: f64) {
-    engine.paused = moves.pause != 0;
-    let (looks, zooms) = (moves.look != [0.0; 2], moves.zoom != 1.0);
-    let rig = &mut engine.rig;
-    if looks || zooms || moves.travels() {
-        rig.step_in();
-    }
-    let [right, ahead] = moves.walk.map(f64::from);
-    rig.stick = dvec2(right, -ahead);
-    rig.press(Key::Up, moves.rise > 0.0);
-    rig.press(Key::Down, moves.rise < 0.0);
-    rig.press(Key::Fast, moves.run != 0);
-    if moves.travels() {
-        rig.manual_focus = None; // what was in focus is left behind
-    }
-    if looks {
-        let pixels = if moves.held > 0 { side } else { KEYS_TURN };
-        let [right, up] = moves.look.map(|share| f64::from(share) * pixels);
-        rig.look(right, up);
-    }
-    if zooms {
-        rig.zoom(f64::from(moves.zoom));
-    }
-    let [x, y, taps] = moves.tap.map(f64::from);
-    if taps > 0.0 {
-        engine.focus_at(x * 2.0 - 1.0, 1.0 - y * 2.0);
-    }
-}
-
 fn grow(seed: u32) -> Arc<World> {
     let mut grower = Grower::new(seed);
     loop {
@@ -243,7 +207,7 @@ fn grow(seed: u32) -> Arc<World> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forest::camera::Kind;
+    use forest::{camera::Kind, engine::Engine};
 
     /// The settings are plain numbers, so their order in the file must be the order they are read in.
     #[test]

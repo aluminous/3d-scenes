@@ -169,3 +169,10 @@ fn take(s: ptr<function, Sum>, c: vec4f, off: vec2f, sharp: f32, narrow: f32) {
   let share = clamp(much/max(known + much, 1.19e-7) + u.moved.w, 0., 1.);
   return held(straight(mix(old, fresh, share)), v.at.xy);
 }
+
+// In place of the second pass where Apple's MetalFX has put the pictures together, which is `last_t` then: that has lost how
+// far away everything is
+@fragment fn fs_finish(v: Out) -> @location(0) vec4f {
+  let at = clamp(v.uv + u.size.zw/u.size.xy, vec2f(0.), vec2f(1.));
+  return vec4f(max(textureLoad(last_t, vec2i(v.at.xy), 0).rgb, vec3f(0.)), abs(textureSampleLevel(small_t, smooth_, at, 0.).a));
+}

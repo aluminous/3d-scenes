@@ -1,11 +1,13 @@
 #![cfg(target_arch = "wasm32")]
 //! Windy hill on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
+use controls::{page_panel, Beat, Panel};
 use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 use wgpu::*;
 use windy_hill::views::VIEWS;
+use windy_hill::wallpaper::{hour_of, light};
 use windy_hill::{Effort, Gpu, Scene, Steps};
 
 #[wasm_bindgen]
@@ -30,7 +32,15 @@ pub struct Hill {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
     lost: Arc<AtomicBool>,
+    /// Which pictures of the screen get a frame.
+    beat: Beat,
+    /// The hour of the day that somebody has chosen: at night, many have the same light.
+    chosen: f64,
+    /// The share of the pixels along an edge, 0 for as many as there is time for. The page sees to it.
+    resolution: f32,
 }
+
+page_panel!(Hill);
 
 #[wasm_bindgen]
 impl Hill {
@@ -81,7 +91,7 @@ impl Hill {
         let effort = Effort { panorama: clouds, tiles: 120., blades: 0.8, samples, fine, starlings, extras: true };
         let gpu = Gpu { device, queue, timer: None };
         let scene = Scene::new(gpu, config.format, effort, size, place.min(VIEWS.len() - 1), hour);
-        Ok(Hill { scene, surface, config, lost })
+        Ok(Hill { scene, surface, config, lost, beat: Beat::new(60.), chosen: 0., resolution: 0. })
     }
 
     /// Paints a little of the first clouds. Returns how much of them is there, from 0 to 1.
@@ -108,6 +118,16 @@ impl Hill {
         self.scene.resize([width, height]);
     }
 
+    /// The screen shows a picture at `now`, in milliseconds. If a frame is due, returns the milliseconds since the last one.
+    pub fn due(&mut self, now: f64) -> Option<f32> {
+        self.beat.due(now)
+    }
+
+    /// The page was out of sight.
+    pub fn rest(&mut self) {
+        self.beat.rest();
+    }
+
     /// Lets time pass.
     pub fn step(&mut self, seconds: f64) {
         self.scene.step(seconds);
@@ -126,29 +146,8 @@ impl Hill {
         self.scene.set_effort(Effort { tiles, blades, ..self.scene.effort() });
     }
 
-    pub fn places() -> Vec<String> {
-        VIEWS.iter().map(|v| v.name.to_owned()).collect()
-    }
-
-    /// The place the visitor is at or on the way to.
-    #[wasm_bindgen(getter)]
-    pub fn place(&self) -> usize {
-        self.scene.visit.view
-    }
-
     pub fn go(&mut self, place: usize) {
         self.scene.go(place);
-    }
-
-    /// The hour that it is or soon will be.
-    #[wasm_bindgen(getter)]
-    pub fn hour(&self) -> f64 {
-        self.scene.air.hour_to()
-    }
-
-    #[wasm_bindgen(setter)]
-    pub fn set_hour(&mut self, hour: f64) {
-        self.scene.pick_hour(hour);
     }
 
     #[wasm_bindgen(setter)]
@@ -233,5 +232,55 @@ impl Hill {
         let v = &mut self.scene.visit;
         (v.turned, v.turn_to) = ([yaw, pitch], [yaw, pitch]);
         (v.zoom, v.zoom_to) = (zoom, zoom);
+    }
+}
+
+/// The ids are those of `wallpaper/scene.json`.
+impl Panel for Hill {
+    fn set(&mut self, id: &str, value: f32) {
+        let (on, number) = (value > 0.5, value.max(0.) as usize);
+        match id {
+            "place" => {
+                self.scene.visit.tour = false;
+                self.scene.go(number.min(VIEWS.len() - 1));
+            }
+            "tour" => {
+                if on && !self.scene.visit.tour {
+                    self.scene.go((self.scene.visit.view + 1) % VIEWS.len());
+                }
+                self.scene.visit.tour = on;
+            }
+            "hour" => {
+                self.chosen = f64::from(value).rem_euclid(24.);
+                self.scene.pick_hour(light(self.chosen));
+            }
+            "wind" => self.scene.air.wind = f64::from(value),
+            "still" => self.scene.air.moves = !on,
+            "lines" => self.scene.layer = number as u32,
+            "rate" => self.beat.rate = value.max(0.),
+            "resolution" => self.resolution = value.max(0.),
+            _ => {}
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<f32> {
+        let scene = &self.scene;
+        Some(match id {
+            "place" => scene.visit.view as f32,
+            "tour" => f32::from(scene.visit.tour),
+            "hour" => {
+                let now = scene.air.hour_to();
+                // every place has an hour of its own, until somebody chooses one
+                let same =
+                    (light(self.chosen) - now).rem_euclid(2.).min((now - light(self.chosen)).rem_euclid(2.)) < 1e-6;
+                (if same { self.chosen } else { hour_of(now) }) as f32
+            }
+            "wind" => scene.air.wind as f32,
+            "still" => f32::from(!scene.air.moves),
+            "lines" => scene.layer as f32,
+            "rate" => self.beat.rate,
+            "resolution" => self.resolution,
+            _ => return None,
+        })
     }
 }

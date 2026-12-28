@@ -157,7 +157,6 @@ impl Canals {
 /// Plots with ditches between them. `clear` tells whether a circle in the open country is free, `crop` what a plot is
 /// used for, by its number and its middle.
 pub fn polder(city: &mut City, clear: &dyn Fn(P2, f64) -> bool, crop: &mut dyn FnMut(i32, i32, P2) -> Crop) {
-    step!("polder");
     /// spots that must be free before anything is put on a plot
     const SPOTS: [P2; 7] =
         [[-100.0, -58.0], [100.0, -58.0], [100.0, 58.0], [-100.0, 58.0], [0.0, 0.0], [0.0, 58.0], [0.0, -58.0]];
@@ -214,7 +213,6 @@ fn cultivate(city: &mut City, f: &Axes, crop: Crop) {
 }
 /// A farmhouse under one big pyramid of thatch, a long barn, and a ring of trees against the wind.
 pub fn farm(city: &mut City, c: P2, u: P2) {
-    step!("farm");
     let rng = &mut city.rng;
     let s = if rng.chance(0.5) { 1.0 } else { -1.0 };
     let o = Axes::new(c, u).at(rng.range(-60.0, 60.0), s * 30.0);
@@ -260,7 +258,6 @@ pub fn farm(city: &mut City, c: P2, u: P2) {
 }
 /// Strips of flowers between ditches.
 pub fn flower_field(city: &mut City, c: P2, u: P2, len: f64, wide: f64) {
-    step!("flowerField");
     const Y: f64 = 0.5;
     const BLOOM: [Rgb; 8] = [
         [206.0, 42.0, 38.0],
@@ -291,7 +288,6 @@ pub fn flower_field(city: &mut City, c: P2, u: P2, len: f64, wide: f64) {
 }
 /// n long greenhouses side by side.
 pub fn greenhouses(city: &mut City, c: P2, u: P2, n: usize, len: f64) {
-    step!("greenhouses");
     const Y: f64 = 0.4;
     const WIDTH: f64 = 8.4;
     let glass = plain([176.0, 214.0, 214.0]).kind(kind::GLASSPANE).flag(flag::WARM).tone(240.0).seed(1.0);

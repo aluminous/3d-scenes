@@ -1,5 +1,6 @@
-//! The scene on a web canvas, through WebGPU or WebGL 2.
-use archipelago::{controls::Moves, Gpu, Scene, State};
+//! The scene on a web canvas, through WebGPU.
+use archipelago::{Gpu, Scene, State};
+use controls::{Beat, Hands, Panel};
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
 use wasm_bindgen::prelude::*;
 use wgpu::*;
@@ -14,20 +15,24 @@ extern "C" {
 #[wasm_bindgen(start)]
 fn start() { std::panic::set_hook(Box::new(|p| error(&p.to_string()))); }
 
+/// `day`: how many seconds a day takes, 0 to hold the sun. `resolution`: the share of the screen's pixels that somebody has chosen, 0 for what suits the
+/// level. `size`: of the view, in points.
 #[wasm_bindgen]
-pub struct Engine { scene: Scene, surface: Surface<'static>, config: SurfaceConfiguration, adapter: String, hidden: Option<Texture>, lost: Arc<AtomicBool> }
+pub struct Engine { scene: Scene, surface: Surface<'static>, config: SurfaceConfiguration, lost: Arc<AtomicBool>,
+    hands: Hands, beat: Beat, day: f64, resolution: f32, size: [f64; 2] }
 
 fn fail(e: impl std::fmt::Display) -> JsValue { JsValue::from_str(&e.to_string()) }
 
 #[wasm_bindgen]
 impl Engine {
-    /// Opens the canvas and builds the world. `webgpu`: use WebGPU, else WebGL 2. `view`: see `set`, then the time in seconds and the place, x and z,
-    /// as `place` gives them.
-    pub async fn create(canvas: web_sys::HtmlCanvasElement, webgpu: bool, level: usize, dice: u32, seed: u32, view: Vec<f64>) -> Result<Engine, JsValue> {
-        let [hour, cover, squalls, yaw, pitch, alt, t, cx, cz] = view[..].try_into().map_err(fail)?;
-        let state = State { hour, cover, squalls: squalls as usize, seed, yaw, pitch, alt, t, cx, cz, ..Default::default() };
+    /// Opens the canvas and builds the world. `view`: as `state` gives it; its last two
+    /// numbers can be left out.
+    pub async fn create(canvas: web_sys::HtmlCanvasElement, level: usize, dice: u32, seed: u32, view: Vec<f64>) -> Result<Engine, JsValue> {
+        let [hour, cover, squalls, yaw, pitch, alt, t, cx, cz] = view.get(..9).unwrap_or(&[]).try_into().map_err(fail)?;
+        let (course, pace) = (view.get(9).copied().unwrap_or(0.0), view.get(10).copied().unwrap_or(1.0));
+        let state = State { hour, cover, squalls: squalls as usize, seed, yaw, pitch, alt, t, cx, cz, course, pace, ..Default::default() };
         let mut d = InstanceDescriptor::new_without_display_handle();
-        d.backends = if webgpu { Backends::BROWSER_WEBGPU } else { Backends::GL };
+        d.backends = Backends::BROWSER_WEBGPU;
         let instance = Instance::new(d);
         let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
         let adapter = instance.request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, compatible_surface: Some(&surface), ..Default::default() }).await.map_err(fail)?;
@@ -44,37 +49,44 @@ impl Engine {
         config.format = format;
         config.view_formats = vec![];
         config.alpha_mode = CompositeAlphaMode::Opaque;
-        let info = adapter.get_info();
         let scene = Scene::new(Gpu::new(device, queue), state, level, format, dice).await;
-        Ok(Engine { scene, surface, config, adapter: format!("{} {:?}", info.name, info.backend), hidden: None, lost })
+        Ok(Engine { scene, surface, config,  lost,
+            hands: Hands::new(true), beat: Beat::new(60.0), day: 0.0, resolution: 0.0, size: [1280.0, 800.0] })
     }
     /// True once the browser has taken the graphics device away; nothing is drawn after that.
     pub fn lost(&self) -> bool { self.lost.load(Ordering::Relaxed) }
-    pub fn adapter(&self) -> String { self.adapter.clone() }
     /// Returns the canvas size, in pixels, packed as width * 65536 + height. The caller sets it on the canvas first.
     pub fn resize(&mut self, w: f64, h: f64, dpr: f64) -> u32 {
+        self.size = [w, h];
+        self.scene.fixed = (self.resolution > 0.0).then_some(self.resolution as f64);
         let [w, h] = self.scene.resize(w, h, dpr);
-        self.hidden = None;
         self.config.width = w;
         self.config.height = h;
         w << 16 | h
     }
     pub fn configure(&self) { self.surface.configure(&self.scene.gpu.device, &self.config); }
-    /// What the viewer controls: the hour, how many clouds (0 to 1), squalls (0 to 2), where to look, and how high above the sea, in km.
-    pub fn set(&mut self, hour: f64, cover: f64, squalls: usize, yaw: f64, pitch: f64, alt: f64) { self.scene.s = State { hour, cover, squalls, yaw, pitch, alt, ..self.scene.s }; }
-    pub fn pause(&mut self, on: bool) { self.scene.paused = on; }
     /// No lightning.
     pub fn calm(&mut self, on: bool) { self.scene.calm = on; }
     /// 0 low to 3 ultra. Call `resize` and `configure` afterwards.
     pub fn level(&mut self, level: usize) { self.scene.set_level(level); }
-    /// The time and the place, for `create`, then the course and the pace, for `head`.
-    pub fn place(&self) -> Vec<f64> { let s = &self.scene.s; vec![s.t, s.cx, s.cz, s.course, s.pace] }
-    pub fn head(&mut self, course: f64, pace: f64) { (self.scene.s.course, self.scene.s.pace) = (course, pace); }
-    /// What the keys hold on to, each from -1 to 1: turn to the right, faster or slower, up or down. Call it after `set`. Returns the new altitude.
-    pub fn steer(&mut self, right: f32, ahead: f32, rise: f32, run: bool, dt: f64) -> f64 {
-        let m = Moves { on: 1, walk: [right, ahead], rise, run: run as u32, pause: self.scene.paused as u32, ..Default::default() };
-        self.scene.s.follow(&m, 1.0, dt);
-        self.scene.s.alt
+    /// What the viewer has chosen, where to look, how high above the sea in km, the time and the place, the course and the pace: all that `create` needs
+    /// to go on from here.
+    pub fn state(&self) -> Vec<f64> {
+        let s = &self.scene.s;
+        vec![s.hour, s.cover, s.squalls as f64, s.yaw, s.pitch, s.alt, s.t, s.cx, s.cz, s.course, s.pace]
+    }
+    /// The screen is about to show a picture at `now`, in milliseconds. If a frame is due, returns the time since the last one.
+    pub fn due(&mut self, now: f64) -> Option<f32> { self.beat.due(now) }
+    /// Nothing has been drawn for a while.
+    pub fn rest(&mut self) { self.beat.rest(); }
+    /// Lets the hands and the day have their way for `dt` seconds.
+    fn go(&mut self, dt: f64) {
+        let mut m = self.hands.next(dt as f32);
+        let s = &mut self.scene.s;
+        m.pause = self.scene.paused as u32;
+        s.follow(&m, self.size[1].min(self.size[0] * 1.2), dt);
+        // night passes a little faster than day
+        if !self.scene.paused && self.day > 0.0 { s.hour = (s.hour + dt * 24.0 / self.day * if s.hour > 19.6 || s.hour < 4.8 { 1.9 } else { 0.8 }) % 24.0; }
     }
     /// Raises other islands. Nothing else may be called until it is done.
     pub async fn raise(&mut self, seed: u32) {
@@ -82,30 +94,48 @@ impl Engine {
         (s.seed, s.cx, s.cz) = (seed, 0.0, 0.0);
         self.scene.build_land().await;
     }
-    /// For timing: see Scene::skip.
-    pub fn skip(&mut self, steps: u32) { self.scene.skip = steps; }
     pub fn render(&mut self, dt: f64) {
+        self.go(dt);
         let t = match self.surface.get_current_texture() { CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => t, _ => return };
         self.scene.render(&t.texture.create_view(&Default::default()), dt);
         self.scene.gpu.queue.present(t);
     }
-    /// Draws a frame out of sight, at the screen's size.
-    pub fn render_hidden(&mut self, dt: f64) {
-        let t = self.hidden.get_or_insert_with(|| self.scene.gpu.device.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 }, mip_level_count: 1,
-            sample_count: 1, dimension: TextureDimension::D2, format: self.config.format, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None }));
-        self.scene.render(&t.create_view(&Default::default()), dt);
+}
+controls::page_hands!(Engine, hands);
+controls::page_panel!(Engine);
+
+/// Where one looks to begin with, and up at the clouds and the sky.
+const DOWN: f64 = -0.62;
+const UP: f64 = 0.4;
+
+/// The controls in `../wallpaper/scene.json`. Which islands there are and how much detail is up to the page: both take a while.
+impl Panel for Engine {
+    fn set(&mut self, id: &str, value: f32) {
+        let (scene, v) = (&mut self.scene, value as f64);
+        match id {
+            "hour" => scene.s.hour = v.rem_euclid(24.0),
+            "passes" => self.day = v.max(0.0),
+            "still" => scene.paused = v > 0.5,
+            "clouds" => scene.s.cover = v.clamp(0.0, 1.0),
+            "squalls" => scene.s.squalls = v.clamp(0.0, 2.0) as usize,
+            "gaze" => scene.s.pitch = if v > 0.5 { UP } else { DOWN },
+            "rate" => self.beat.rate = value.max(0.0),
+            "resolution" => self.resolution = value.clamp(0.0, 1.0),
+            _ => {}
+        }
     }
-    /// The hidden frame's pixels, as red, green, blue, alpha.
-    pub async fn pixels(&self) -> Vec<u8> {
-        let mut px = self.scene.gpu.read(self.hidden.as_ref().expect("call render_hidden first")).await;
-        if self.config.format == TextureFormat::Bgra8Unorm { px.chunks_mut(4).for_each(|p| p.swap(0, 2)); }
-        px
-    }
-    /// Lets go of all graphics memory.
-    pub fn close(self) { self.scene.gpu.device.destroy(); }
-    /// Resolves when the GPU has finished everything sent so far (WebGPU only).
-    pub fn done(&self) -> js_sys::Promise {
-        let q = &self.scene.gpu.queue;
-        js_sys::Promise::new(&mut |ok, _| q.on_submitted_work_done(move || { let _ = ok.call0(&JsValue::NULL); }))
+    fn get(&self, id: &str) -> Option<f32> {
+        let (scene, s) = (&self.scene, &self.scene.s);
+        Some(match id {
+            "hour" => s.hour as f32,
+            "passes" => self.day as f32,
+            "still" => scene.paused as u32 as f32,
+            "clouds" => s.cover as f32,
+            "squalls" => s.squalls as f32,
+            "gaze" => (s.pitch > -0.1) as u32 as f32,
+            "rate" => self.beat.rate,
+            "resolution" => self.resolution,
+            _ => return None,
+        })
     }
 }

@@ -43,7 +43,6 @@ fn places(net: &RoadNet, share: f64, rng: &mut Rng) -> Vec<Place> {
 impl Traffic {
     /// `share` is the part of the usual traffic.
     pub fn new(net: &RoadNet, share: f64, seed: f64) -> Self {
-        step!("makeTraffic", Self::default());
         let mut rng = Rng::new(seed + 5.0);
         let places = places(net, share, &mut rng);
         let vehicle = |p: &Place| Vehicle {
