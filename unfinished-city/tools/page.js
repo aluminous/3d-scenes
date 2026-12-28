@@ -12,7 +12,7 @@ const { PACK, FIRST, PORT, LISTEN } = require('./scene.js');
 
 const SCENE = path.resolve(__dirname, '..');
 const SHOTS = path.join(__dirname, 'shots');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
 /* Chromium leaves WebGPU out where there is no graphics chip, unless told to do it in software */
 const SOFTWARE = ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--disable-gpu-watchdog'];
 
@@ -69,6 +69,7 @@ async function open({ scene = SCENE, size = '390x720x1', touch = false, calm = f
   page.on('console', (m) => { if (!/ReadPixels|instance count of 0/.test(m.text())) complain(`console ${m.type()}: ${m.text()}`); });
   const broken = new Promise((_, fail) => { page.once('pageerror', () => fail(new Error('the page broke before it could start'))); });
   broken.catch(() => {}); /* later on that is for `complain` alone */
+  await page.route(/^https:/, (r) => r.fulfill({ contentType: 'text/css', body: '' })); /* the letters from elsewhere: nothing here waits for them */
   if (port) await page.addInitScript(LISTEN);
   if (first) await page.addInitScript(first);
   await page.goto(`http://127.0.0.1:${server.address().port}/`);

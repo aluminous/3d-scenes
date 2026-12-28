@@ -852,6 +852,7 @@ dependencies = [
 name = "unfinished-city-web"
 version = "0.1.0"
 dependencies = [
+ "controls",
  "js-sys",
  "unfinished-city-core",
  "wasm-bindgen",

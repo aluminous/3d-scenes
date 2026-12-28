@@ -9,7 +9,8 @@ those: "touch" for everything on a phone, "mouse keys" for just the keyboard.
 
   mouse, touch, calm   the reader: at a desk, on a phone, or one who has asked
                        for less motion
-  buttons   the drawing appears; Hold, drag, zoom, Light, Night, Flip-book, Keys
+  buttons   the drawing appears; Hold, drag, zoom, Light, Night, Flip-book, and
+            in the first version Keys
   pages     Next, Back and Fly
   keys      the whole keyboard
   flight    flown at walls and at the ground, the camera stops short (the first
@@ -27,16 +28,25 @@ const READERS = {
 };
 const { flags, words } = options(USAGE, { scene: SCENE });
 
+/* Where the port has what the first version has a button for: section and control. See ../wallpaper/scene.json */
+const PLACES = { hold: ['Sheet', 'hold'], fly: ['Sheet', 'fly'], night: ['Drawing', 'night'], flip: ['Drawing', 'flip'], light: ['Drawing', 'light'] };
+
 /* ------------------------------ a pair of hands ---------------------------- */
-function hands(page, reader, ok) {
+function hands(page, reader, ok, port) {
   const wait = (ms) => page.waitForTimeout(ms);
-  const state = () => page.evaluate(() => {
+  const state = () => page.evaluate(async (port) => {
+    /* what is written on the port's page follows the board with the next picture, and here one takes a while */
+    if (port) await new Promise((f) => { requestAnimationFrame(() => requestAnimationFrame(f)); });
     const on = (id) => document.getElementById(id);
+    if (port) {
+      const pressed = [...document.querySelectorAll('.toggle')].filter((e) => e.querySelector('button:last-child').matches('[aria-pressed=true]')).map((e) => e.dataset.id);
+      return { ...scene.state(), bare: document.body.classList.contains('aside'), slip: false, name: document.querySelector('#name .sr').textContent, pressed };
+    }
     return {
       ...scene.state(), bare: on('sheet').classList.contains('bare'), slip: !on('slip').hidden, name: document.querySelector('#name .sr').textContent,
       pressed: [...document.querySelectorAll('[aria-pressed=true]')].map((e) => e.id.slice(2)),
     };
-  });
+  }, port);
   /* Waits for something to become true, for as long as the slowest machine could need.
      `hurry` jumps to the end of a sheet drawing itself. */
   const until = async (test, { hurry = true } = {}) => {
@@ -48,7 +58,17 @@ function hands(page, reader, ok) {
     }
   };
   const drawn = () => until((s) => s.phase === 'on');
-  const tap = async (name) => { await page[reader.touch ? 'tap' : 'click'](`#b-${name}`); return state(); };
+  const poke = (what) => page[reader.touch ? 'tap' : 'click'](what);
+  const tap = async (name) => {
+    if (!port) { await poke(`#b-${name}`); return state(); }
+    if (await page.isVisible('.back')) await poke('.back');
+    const [section, id] = PLACES[name] ?? ['Sheet', 'sheet'], tab = page.locator('.tabs button', { hasText: section });
+    if (await tab.getAttribute('aria-expanded') !== 'true') await poke(`.tabs button:text-is("${section}")`);
+    const { next } = await state(), step = { next: 1, back: -1 }[name];
+    if (step) await poke(`[data-id=sheet] button:nth-child(${(next + step + 9) % 9 + 1})`);
+    else await poke(name === 'light' ? '[data-id=light] button' : `[data-id=${id}] button[aria-pressed=false]`);
+    await wait(250); return state(); /* the controls look at the board ten times a second */
+  };
   const key = async (code) => { await page.keyboard.press(code); await wait(60); return state(); };
   /* keeps a key down until something has become true */
   const keep = async (code, test) => { await page.keyboard.down(code); const s = await until(test); await page.keyboard.up(code); return s; };
@@ -58,13 +78,13 @@ function hands(page, reader, ok) {
     for (let i = 0; i < paths[0].length; i++) await send(i ? 'touchMove' : 'touchStart', paths.map((p, id) => ({ x: p[i][0], y: p[i][1], id })));
     await send('touchEnd', []);
   };
-  return { page, reader, ok, wait, state, until, drawn, tap, key, keep, fingers };
+  return { page, port, poke, reader, ok, wait, state, until, drawn, tap, key, keep, fingers };
 }
 const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /* ---------------------------------- checks --------------------------------- */
 const CHECKS = {
-  async buttons({ page, reader: { touch, calm }, ok, wait, state, until, drawn, tap, fingers }) {
+  async buttons({ page, port, reader: { touch, calm }, ok, wait, state, until, drawn, tap, fingers }) {
     let s = await state(), was;
     ok(calm ? 'the sheet is there at once' : 'the sheet starts to draw itself', s.phase === (calm ? 'on' : 'in'));
     s = await until((s) => s.phase === 'on', { hurry: false }); ok('and is finished', s.phase === 'on' && s.draw === 9);
@@ -79,30 +99,30 @@ const CHECKS = {
 
     was = (await state()).yaw;
     if (touch) await fingers([[200, 300], [150, 290], [100, 280]]);
-    else { await page.mouse.move(400, 250); await page.mouse.down(); await page.mouse.move(300, 230, { steps: 4 }); await page.mouse.up(); }
+    else { await page.mouse.move(640, 150); await page.mouse.down(); await page.mouse.move(540, 130, { steps: 4 }); await page.mouse.up(); }
     s = await state(); ok('dragging looks round', Math.abs(s.yaw - was) > 0.05, `${(s.yaw - was).toFixed(2)} radians`);
     was = s.zoom;
     if (touch) await fingers([[180, 300], [150, 300], [110, 300]], [[220, 300], [250, 300], [290, 300]]); else await page.mouse.wheel(0, -300);
     await wait(200); s = await state(); ok(touch ? 'pinching looks closer' : 'scrolling looks closer', s.zoom < was * 0.95, `${was.toFixed(2)} to ${s.zoom.toFixed(2)}`);
 
     was = s.sun; await tap('light'); s = await until((s) => !s.turning && s.sun !== was); ok('Light moves the sun', Math.abs(s.sun - was - 0.95) < 1e-6);
-    s = await tap('night'); ok('Night', s.night && await page.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgb(21, 22, 27)')); await drawn();
+    s = await tap('night'); await drawn(); ok('Night', s.night && await page.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgb(21, 22, 27)')); await drawn();
     s = await tap('night'); ok('and day again', !s.night); await drawn();
     was = (await state()).flip; s = await tap('flip'); ok('Flip-book', s.flip !== was && s.pressed.includes('flip') === s.flip);
     await wait(500); if (s.flip) await tap('flip'); await wait(9000); ok('it stays off once the reader has said so', !(await state()).flip);
 
-    s = await tap('keys'); ok('Keys opens', s.slip);
-    const box = await page.evaluate(() => {
-      const r = document.getElementById('slip').getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom].map(Math.round);
-    });
-    ok('and fits the page', Math.min(...box) >= 0, `margins ${box.join(', ')}`);
-    s = await tap('keys'); ok('and closes', !s.slip);
+    if (!port) { s = await tap('keys'); ok('Keys opens', s.slip); }
+    const box = await page.evaluate((what) => {
+      const r = document.querySelector(what).getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom].map(Math.round);
+    }, port ? '.panel' : '#slip');
+    ok(port ? 'the controls fit the page' : 'and fits the page', Math.min(...box) >= 0, `margins ${box.join(', ')}`);
+    if (!port) { s = await tap('keys'); ok('and closes', !s.slip); }
 
-    const { scrolls, small } = await page.evaluate(() => {
+    const { scrolls, small } = await page.evaluate((buttons) => {
       const e = document.documentElement, side = (b) => { const r = b.getBoundingClientRect(); return Math.round(Math.min(r.width, r.height)); };
-      const small = [...document.querySelectorAll('#tools button')].filter((b) => side(b) < 44).map((b) => b.id);
+      const small = [...document.querySelectorAll(buttons)].filter((b) => side(b) && side(b) < 44).map((b) => b.id || b.textContent);
       return { small, scrolls: e.scrollWidth > innerWidth || e.scrollHeight > innerHeight };
-    });
+    }, port ? '.panel button' : '#tools button');
     ok('the page does not scroll', !scrolls);
     ok('every button is at least 44 pixels each way', !small.length, small.join(' '));
   },
@@ -117,7 +137,7 @@ const CHECKS = {
     s = await tap('fly'); ok('Fly again stops', !s.fly);
   },
 
-  async keys({ page, ok, state, until, drawn, key, keep }) {
+  async keys({ page, port, poke, ok, state, until, drawn, key, keep }) {
     await drawn(); await page.evaluate(() => document.activeElement.blur());
     let s, was;
     await key('Digit2'); s = await until((s) => s.phase === 'on' && s.sheet === 1); ok('2, the second sheet', s.sheet === 1);
@@ -131,17 +151,26 @@ const CHECKS = {
     await key('KeyF'); ok('F fills the screen', await full(true)); await key('KeyF'); ok('and gives it back', await full(false));
     was = s.sun; await key('KeyL'); s = await until((s) => !s.turning && s.sun !== was); ok('L, light', s.sun !== was);
     s = await key('KeyH');
-    const hidden = () => getComputedStyle(document.getElementById('tools')).visibility === 'hidden';
-    ok('H hides the lettering', s.bare && await page.waitForFunction(hidden, null, { timeout: 30000 }).then(() => true, () => false));
-    s = await key('Escape'); ok('Escape brings it back', !s.bare);
-    s = await key('Shift+Slash'); ok('? opens the list of keys', s.slip); s = await key('Escape'); ok('Escape closes it', !s.slip);
-    await drawn(); s = await key('KeyW'); const from = s.me; ok('W lets go of the sheet', s.free && !!from);
+    const hidden = (port) => (port ? !document.querySelector('.bar').offsetHeight : getComputedStyle(document.getElementById('tools')).visibility === 'hidden');
+    const gone = await page.waitForFunction(hidden, port, { timeout: 30000 }).then(() => true, () => false);
+    ok(`H hides the ${port ? 'controls' : 'lettering'}`, s.bare && gone, `${s.bare ? '' : 'not '}put aside, ${gone ? '' : 'not '}gone`);
+    if (port) {
+      s = await key('KeyH'); ok('and brings them back', !s.bare); s = await key('Escape'); ok('Escape hides them, too', s.bare);
+      await page.click('.back');
+    } else {
+      s = await key('Escape'); ok('Escape brings it back', !s.bare);
+      s = await key('Shift+Slash'); ok('? opens the list of keys', s.slip); s = await key('Escape'); ok('Escape closes it', !s.slip);
+    }
+    await drawn(); s = await keep('KeyW', (s) => s.free); const from = s.me; ok('W lets go of the sheet', s.free && !!from);
     s = await keep('KeyW', (s) => apart(s.me, from) > 4); ok('and flies', apart(s.me, from) > 4, `${apart(s.me, from).toFixed(0)} m`);
     was = s.me[1]; s = await keep('KeyE', (s) => s.me[1] > was + 2); ok('E rises', s.me[1] > was + 2, `${(s.me[1] - was).toFixed(0)} m`);
     if (!s.hold) await key('Space'); was = await state(); s = await keep('KeyE', (s) => s.me[1] > was.me[1] + 2);
     ok('also while time stands still', s.hold && s.world === was.world && s.me[1] > was.me[1] + 2); await key('Space');
-    await page.keyboard.press('Tab'); ok('Tab lands on something', await page.evaluate(() => document.activeElement !== document.body));
-    was = (await state()).hold; await page.focus('#b-night'); s = await key('Space'); ok('space on a button presses that button', s.night && s.hold === was);
+    await page.keyboard.press('Tab');
+    if (await page.evaluate(() => document.activeElement === document.body)) await page.keyboard.press('Tab'); /* past the end it starts over */
+    ok('Tab lands on something', await page.evaluate(() => document.activeElement !== document.body));
+    was = (await state()).hold; if (port) await poke('.tabs button:text-is("Drawing")');
+    await page.focus(port ? '[data-id=night] button[aria-pressed=false]' : '#b-night'); s = await key('Space'); ok('space on a button presses that button', s.night && s.hold === was);
   },
 
   async flight({ page, ok }) {
@@ -195,20 +224,25 @@ const CHECKS = {
   },
 
   async old({ page, ok, drawn, tap }) {
-    ok('it shows the first version', await page.evaluate(() => !window.city.board && !!UC.app));
+    ok('it shows the first version', await page.evaluate(() => !window.city?.board && !!UC.app));
     await drawn(); const s = await tap('night'); ok('which works', s.night);
   },
 
-  async rest({ page, ok, wait }) {
+  async rest({ page, port, ok, wait }) {
     /* its clock is ours: see CLOCK */
     await page.evaluate(() => { window.ours = true; scene.fine(0.2, 2); });
-    await wait(700); /* for a frame that was already on its way */
+    await page.waitForFunction(() => window.due.length, null, { polling: 100 }); await wait(300); /* the frame that was already on its way is done */
     await page.evaluate(() => {
       let now = performance.now(); scene.pose(0, 14, { hold: false });
       window.pass = (frames, ms = 16.67) => { const was = scene.painted(); while (frames--) { now += ms; for (const f of window.due.splice(0)) f(now); } return scene.painted() - was; };
     });
     const pass = (frames, ms) => page.evaluate(([n, ms]) => window.pass(n, ms), [frames, ms]);
-    const click = (name) => page.evaluate((id) => document.getElementById(id).click(), `b-${name}`);
+    /* the controls stand still with our clock, so ask the board which way a switch goes */
+    const click = (name) => page.evaluate(([name, port]) => {
+      if (!port) return document.getElementById(`b-${name}`).click();
+      const on = scene.state()[name], buttons = document.querySelectorAll(`[data-id=${name}] button`);
+      return buttons[on ? 0 : buttons.length - 1].click();
+    }, [name, port]);
     const wakes = async (what, change, frames = 6) => {
       await change(); const n = await pass(frames); await page.evaluate(() => scene.hurry());
       await pass(200); const after = await pass(5); ok(`${what} wakes it, then it rests again`, n > 0 && !after, `${n} of ${frames} frames, then ${after}`);
@@ -220,11 +254,13 @@ const CHECKS = {
     await wakes('looking closer', () => page.evaluate(() => scene.zoom(0.8)));
     await wakes('Light', () => click('light'), 4);
     await wakes('Night', () => click('night'), 4);
-    await wakes('hiding the lettering', () => page.keyboard.press('KeyH'));
+    if (port) await wakes('leaving out the border', () => page.evaluate(() => document.querySelector('[data-id=border] button[aria-pressed=false]').click()));
+    else await wakes('hiding the lettering', () => page.keyboard.press('KeyH'));
     await wakes('a new page size', () => page.evaluate(() => scene.fine(0.25, 2)));
     await wakes('Flip-book', () => click('flip'), 20);
     await click('flip'); await click('hold'); n = await pass(10); ok('let go, it runs again', n === 10);
     for (const [rate, want] of [[60, 60], [90, 90], [120, 60], [144, 72]]) {
+      if (port) await pass(rate, 1000 / rate); /* it first has to find out how fast the screen is */
       n = await pass(rate, 1000 / rate); ok(`a second on a ${rate} Hz phone`, Math.abs(n - want) <= 1, `${n} frames`);
     }
   },
@@ -252,7 +288,8 @@ run(async () => {
       const page = await open({ ...reader, scene: flags.scene, first: { rest: CLOCK, old: OLD }[what], complain: (text) => { if (!/lost twice/.test(text)) ok(text, false); } }); /* mishaps loses the card twice */
       /* the least work the page can do, so that software rendering keeps up */
       await page.evaluate(() => scene.fine(0.3, 2));
-      await CHECKS[what](hands(page, reader, ok), isPort(flags.scene));
+      const port = isPort(flags.scene) && what !== 'old';
+      await CHECKS[what](hands(page, reader, ok, port), port);
       ok('no complaints from the graphics card', !(await page.evaluate(() => scene.fault())));
       await close(page);
     } catch (e) { ok(`stopped short: ${e.message.split('\n')[0]}`, false); }

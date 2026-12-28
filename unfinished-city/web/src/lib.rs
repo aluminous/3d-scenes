@@ -1,5 +1,6 @@
 //! The unfinished city on a canvas of a web page, with what the page's script needs to work it.
-use unfinished_city_core::{sheets::SHEETS, stage::*};
+use controls::{Beat, Hands};
+use unfinished_city_core::{sheets::SHEETS, stage::*, wallpaper::by_hand};
 use wasm_bindgen::prelude::*;
 use wgpu::*;
 
@@ -10,7 +11,14 @@ pub struct Board {
     config: SurfaceConfiguration,
     device: Device,
     queue: Queue,
+    hands: Hands,
+    beat: Beat,
+    /// The share of the screen's pixels, along an edge, that the reader has chosen. 0: as many as go well.
+    resolution: f32,
+    border: bool,
 }
+controls::page_hands!(Board, hands);
+controls::page_panel!(Board);
 
 #[wasm_bindgen]
 impl Board {
@@ -42,7 +50,7 @@ impl Board {
         let mut config = surface.get_default_config(&adapter, 2, 2).ok_or_else(|| JsError::new("nothing to draw on"))?;
         config.format = config.format.remove_srgb_suffix();
         let stage = Stage::new(device.clone(), queue.clone(), config.format, sheet, calm);
-        Ok(Board { stage, surface, config, device, queue })
+        Ok(Board { stage, surface, config, device, queue, hands: Hands::new(true), beat: Beat::new(60.0), resolution: 0.0, border: true })
     }
 
     /// Fits the drawing to the canvas: `width` x `height` pixels, `px` of them to a reference pixel, and the margins in reference pixels.
@@ -58,6 +66,19 @@ impl Board {
         self.stage.resize(Fit { size, px, margin: [left, bottom, right, top], spare });
     }
 
+    /// The screen shows a picture at `now`, in milliseconds. Is a drawing due for it?
+    pub fn due(&mut self, now: f64) -> bool {
+        self.beat.due(now).is_some()
+    }
+    /// Nobody was looking for a while.
+    pub fn rest(&mut self) {
+        self.beat.rest();
+    }
+    /// Lets `dt` seconds pass, and does what the hands want.
+    pub fn play(&mut self, dt: f64) {
+        let stick = by_hand(&mut self.stage, &self.hands.next(dt as f32));
+        self.stage.step(dt, &stick);
+    }
     /// Lets `dt` seconds pass. The rest is where the reader steers, each from -1 to 1.
     pub fn step(&mut self, dt: f64, ahead: f64, side: f64, rise: f64, fast: bool) {
         self.stage.step(dt, &Stick { ahead, side, rise, fast });
@@ -140,13 +161,6 @@ impl Board {
     pub fn tell_time(&mut self, hour: f64) {
         self.stage.tell_time(hour);
     }
-    pub fn move_sun(&mut self) {
-        self.stage.move_sun();
-    }
-    pub fn set_border(&mut self, on: bool) {
-        self.stage.set_border(on);
-    }
-
     #[wasm_bindgen(getter)]
     pub fn holds(&self) -> bool {
         self.stage.holds
@@ -182,6 +196,59 @@ impl Board {
     #[wasm_bindgen(setter)]
     pub fn set_night(&mut self, on: bool) {
         self.stage.set_night(on);
+    }
+}
+
+impl controls::Panel for Board {
+    fn set(&mut self, id: &str, value: f32) {
+        let (s, on) = (&mut self.stage, value >= 0.5);
+        match id {
+            "sheet" if (0.0..SHEETS.len() as f32).contains(&value) => s.turn_to(value as usize),
+            "turns" => s.stays = on, // the first choice is that they turn
+            "night" => s.set_night(on),
+            "flip" => s.boils = on,
+            "border" => {
+                self.border = !on; // here, too, the first one is to have it
+                s.set_border(self.border);
+            }
+            "hold" => s.holds = on,
+            "fly" => {
+                if on {
+                    s.loosen();
+                    s.holds = false;
+                }
+                s.flies = on;
+            }
+            "rate" => self.beat.rate = value.max(0.0),
+            "resolution" => self.resolution = value.clamp(0.0, 1.0),
+            _ => {}
+        }
+        self.stage.touch();
+    }
+
+    fn act(&mut self, id: &str, _luck: f32) {
+        if id == "sun" {
+            self.stage.move_sun();
+            self.stage.touch();
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<f32> {
+        let s = &self.stage;
+        Some(match id {
+            "sheet" if s.roams() && s.sheet() == s.turning_to() => -1.0,
+            "sheet" => s.turning_to() as f32,
+            "turns" => s.stays.into(),
+            "night" => s.night().into(),
+            "flip" => s.boils.into(),
+            "border" => (!self.border).into(),
+            "hold" => s.holds.into(),
+            "fly" => s.flies.into(),
+            "sun" => 1.0,
+            "rate" => self.beat.rate,
+            "resolution" => self.resolution,
+            _ => return None,
+        })
     }
 }
 

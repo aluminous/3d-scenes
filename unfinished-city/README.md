@@ -46,14 +46,15 @@ The same on the page and in the app, as in [every scene](../controls/src/hands.r
 | | |
 |---|---|
 | drag, left and right arrows | look around |
-| W A S D, up and down arrows; in the app the left thumb, too | leave the sheet and fly |
+| W A S D, up and down arrows, a push in the lower left | leave the sheet and fly |
 | E and Q | up and down |
 | Shift | faster |
 | wheel, two fingers | look closer |
 | Space | time stands still; one can still look and fly |
 
 Only on the page: 1 to 9 choose a sheet, L moves the light, N is night, B the
-flip-book, F fills the screen, H hides the lettering, K lists the keys.
+flip-book, F fills the screen, H hides the controls. The buttons come from
+`wallpaper/scene.json` and [`../controls/web`](../controls).
 
 While somebody does something, and for 25 seconds after, no sheet turns by
 itself. Whoever has flown off is left there until they choose a sheet. As a mere

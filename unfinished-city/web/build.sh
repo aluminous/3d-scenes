@@ -15,6 +15,7 @@ if command -v ${opt%% *} >/dev/null; then
   $opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types \
     --enable-multivalue --enable-simd dist/city_bg.wasm -o dist/city_bg.wasm
 fi
-# the page shares its lettering with the first version, and falls back on that where there is no WebGPU
-cp index.html page.js dist/
+# the page shares its lettering with the first version, and goes on to that where there is no WebGPU
+cp index.html page.js ../wallpaper/scene.json ../../controls/web/hands.js ../../controls/web/panel.js ../../controls/web/panel.css dist/
+cp ../index.html dist/original.html
 mkdir dist/js && cp ../js/*.js dist/js/
