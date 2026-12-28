@@ -1,16 +1,16 @@
 // What rays meet: the city itself with everything in it, where other shaders have to guess from the picture and from the map of
 // heights. Only for graphics cards whose shaders can trace rays. What there is to meet is put together in render/rays.rs.
 
-/// Something in the scene: a stretch of the city, a copy of a thing, or somebody.
+/// Something in the scene: a stretch of the city, a copy of a thing, or everybody nearby.
 struct Member {
     first: u32,     // the number of its first face
-    leaves: u32,    // and of the first one of its leaves, or A_PERSON
+    leaves: u32,    // and of the first one of its leaves, or EVERYBODY for people
     paint: u32,     // square root of the color of those parts that come in many, then which of its lights are on
     light: u32,     // indoors from the sky, below 0 outdoors, and from lamps
 }
 
 /// People are made of triangles, everything else of faces with four corners, which are two triangles each.
-const A_PERSON = 0xffffffffu;
+const EVERYBODY = 0xffffffffu;
 
 @group(1) @binding(24) var scene: acceleration_structure;
 @group(1) @binding(25) var<storage, read> sides: array<Side>;
@@ -70,8 +70,8 @@ fn first_met(start: vec3f, way: vec3f, most: f32, sorts: u32) -> Met {
     let member = members[hit.instance_index];
     met.away = hit.t;
     met.member = hit.instance_index;
-    if member.leaves == A_PERSON {
-        met.side = member.first + hit.primitive_index;
+    if member.leaves == EVERYBODY {
+        met.side = hit.primitive_index;
     } else {
         met.side = select(member.first, member.leaves, hit.geometry_index > 0u) + (hit.primitive_index >> 1u);
         met.at = place_on_face(hit.primitive_index, hit.barycentrics);

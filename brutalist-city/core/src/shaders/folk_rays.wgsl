@@ -17,6 +17,20 @@ struct Part {
 @group(1) @binding(44) var<storage, read_write> posed_places: array<f32>;   // nine for each triangle
 @group(1) @binding(45) var<storage, read_write> posed_sides: array<Side>;
 
+/// The four bytes of a number, lowest first. If unpack4xU8 takes them out and one says which entry of an array to read, such as
+/// REST in folk_pose.wgsl, an Adreno 830 seems to forget to cut off the bytes above it, and reads far behind the end.
+fn bytes_of(word: u32) -> vec4u {
+    return (vec4u(word) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(0xffu);
+}
+
+fn bytes_extracted(word: u32) -> vec4u {
+    return vec4u(extractBits(word, 0u, 8u), extractBits(word, 8u, 8u), extractBits(word, 16u, 8u), extractBits(word, 24u, 8u));
+}
+
+fn bytes_as_floats(word: u32) -> vec4u {
+    return vec4u(unpack4x8unorm(word) * 255.0 + 0.5);
+}
+
 /// The same corner that the vertex shader gets.
 fn corner_of(number: u32, somebody: u32) -> Corner {
     let at = number * 10u;
@@ -25,8 +39,8 @@ fn corner_of(number: u32, somebody: u32) -> Corner {
     c.position = bitcast<vec3f>(vec3u(net_corners[at], net_corners[at + 1u], net_corners[at + 2u]));
     c.normal = unpack4x8snorm(net_corners[at + 3u]);
     c.uv_size = bitcast<vec4f>(vec4u(net_corners[at + 4u], net_corners[at + 5u], net_corners[at + 6u], net_corners[at + 7u]));
-    c.what = unpack4xU8(net_corners[at + 8u]);
-    c.more = unpack4xU8(net_corners[at + 9u]);
+    c.what = bytes_of(net_corners[at + 8u]);
+    c.more = bytes_of(net_corners[at + 9u]);
     c.place = instances[it];
     c.shape = instances[it + 1u];
     c.light = instances[it + 2u];

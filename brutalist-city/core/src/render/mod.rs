@@ -819,9 +819,9 @@ impl Renderer {
         for (away, who, items, it) in all {
             let number = instances.len() as u32;
             instances.push(it);
-            rays.put_somebody(&self.gpu, folk, who, number, away);
+            rays.put_somebody(folk, who, number, away);
             for i in (0..item::COUNT).filter(|i| items as u8 >> i & 1 == 1) {
-                rays.put_somebody(&self.gpu, folk, people::FIGURES + i, number, away);
+                rays.put_somebody(folk, people::FIGURES + i, number, away);
             }
         }
     }

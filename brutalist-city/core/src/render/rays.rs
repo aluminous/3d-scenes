@@ -4,8 +4,8 @@
 //! around the camera goes into one more tree above these, made anew in every frame. A shader that has met a triangle looks up
 //! in a list what that belongs to: a [`Member`] of the scene, and one of its [`Side`]s, each of which has a single color.
 //!
-//! People bend, which such a tree cannot follow. So everybody nearby is posed on the graphics card first, and gets a new tree in
-//! every frame.
+//! People bend, which such a tree cannot follow. So everybody nearby is posed on the graphics card first, and all of them get
+//! a tree together.
 //!
 //! Shaders: rays.wgsl, met.wgsl, folk_rays.wgsl, all_round_rays.wgsl, and all whose name ends in `_traced`.
 
@@ -18,7 +18,6 @@ use crate::kinds::Kind;
 use crate::people;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Vec3};
-use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
@@ -41,12 +40,23 @@ pub struct Traced {
     pub people: bool,
     /// Rays pass between leaves. Without this, a twig is as solid as the sheet that its leaves are cut out of.
     pub leaves: bool,
-    /// Every person has a tree, instead of all together. On trial.
-    pub apart: bool,
-    /// The trees of people are built in a hurry, which makes rays slower. On trial.
-    pub quick: bool,
-    /// Corners of people that the graphics card puts far away are put back. On trial.
+    /// Corners of people that the graphics card puts far away are put back. On trial, like the rest.
     pub mended: bool,
+    /// How four bytes are taken out of a number to pose people.
+    pub bytes: Bytes,
+}
+
+/// An Adreno 830 gets this wrong, see `bytes_of` in folk_rays.wgsl. These are other ways to write it down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bytes {
+    /// Moved to the end, and the rest set to 0.
+    Shifted,
+    /// With `extractBits`.
+    Extracted,
+    /// As shares of 255.
+    Floats,
+    /// With `unpack4xU8`, which goes wrong.
+    Unpacked,
 }
 
 impl Traced {
@@ -66,9 +76,13 @@ impl Traced {
             things: has(parts, 4),
             people: has(parts, 5),
             leaves: has(parts, 6),
-            apart: has(parts, 7),
-            quick: has(parts, 8),
-            mended: has(parts, 9),
+            mended: has(parts, 7),
+            bytes: match () {
+                _ if has(parts, 8) => Bytes::Shifted,
+                _ if has(parts, 9) => Bytes::Extracted,
+                _ if has(parts, 10) => Bytes::Floats,
+                _ => Bytes::Unpacked,
+            },
         }
     }
 }
@@ -82,9 +96,6 @@ pub fn limits_for_rays(limits: Limits) -> Limits {
     }
     .using_minimum_supported_acceleration_structure_values()
 }
-
-/// No change of place.
-const HERE: [f32; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
 
 /// Members that the scene has room for.
 const MOST_MEMBERS: usize = 3072;
@@ -269,18 +280,12 @@ pub struct Rays {
 /// Everybody nearby.
 struct Folk {
     pipeline: ComputePipeline,
+    look: Look,
     layout: BindGroupLayout,
-    /// For all of them together.
     tree: Blas,
-    quick: bool,
     poses: TextureView,
     corners: Buffer,
     triangles: Buffer,
-    /// Trees by how many triangles they are for, and how many of these are in use in this frame.
-    trees: HashMap<u32, (Vec<Blas>, usize)>,
-    /// The trees to build in this frame, for which triangles.
-    bodies: Vec<(Blas, Range<u32>)>,
-    look: Look,
     /// Where the corners of all their triangles are in this frame.
     places: Buffer,
     jobs: Buffer,
@@ -392,8 +397,6 @@ impl Rays {
         if let Some(folk) = &mut self.folk {
             folk.list.clear();
             folk.count = 0;
-            folk.bodies.clear();
-            folk.trees.values_mut().for_each(|(_, used)| *used = 0);
         }
     }
 
@@ -419,7 +422,7 @@ impl Rays {
     }
 
     /// Has somebody posed, or something they carry. `somebody`: their number in the list of instances. `away`: how far they are.
-    pub fn put_somebody(&mut self, gpu: &Gpu, stock: &Stock, model: usize, somebody: u32, away: f64) {
+    pub fn put_somebody(&mut self, stock: &Stock, model: usize, somebody: u32, away: f64) {
         let Some(folk) = self.folk.as_mut().filter(|_| self.traced.people) else { return };
         let level = if model < people::FIGURES && away < FOLK_NEAR { 2 } else { 3 };
         let Place { first, hard, .. } = stock.place(model, level);
@@ -436,13 +439,7 @@ impl Rays {
                 to: folk.count + from,
             });
         }
-        let from = folk.count;
         folk.count += triangles;
-        if self.traced.apart {
-            let tree = folk.tree_for(gpu, triangles);
-            folk.bodies.push((tree.clone(), from..from + triangles));
-            self.put(&tree, HERE, sort::FOLK, Member::plain(from, u32::MAX));
-        }
     }
 
     fn put(&mut self, tree: &Blas, to_scene: [f32; 12], sort: u8, member: Member) {
@@ -458,10 +455,9 @@ impl Rays {
     /// Everything is in the scene: builds all trees that are missing, and the one above them. `instances`: everybody who has to be
     /// posed for that is in there.
     pub fn build(&mut self, gpu: &Gpu, base: &BindGroup, instances: &Buffer, encoder: &mut CommandEncoder) {
-        if let Some(folk) = self.folk.as_mut().filter(|f| f.count > 0 && f.bodies.is_empty()) {
-            let tree = folk.tree.clone();
-            folk.bodies.push((tree.clone(), 0..folk.count));
-            self.put(&tree, HERE, sort::FOLK, Member::plain(0, u32::MAX));
+        if let Some(tree) = self.folk.as_ref().filter(|f| f.count > 0).map(|f| f.tree.clone()) {
+            let here = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
+            self.put(&tree, here, sort::FOLK, Member::plain(0, u32::MAX));
         }
         let last = self.scene.get().iter().rposition(Option::is_some).map_or(0, |i| i + 1);
         for i in self.list.len()..last {
@@ -474,14 +470,13 @@ impl Rays {
             folk.pose(gpu, base, instances, &self.sides, encoder);
         }
         let mut trees: Vec<_> = self.waiting.iter().map(|w| w.entry(&self.quads)).collect();
-        let bodies = folk.iter().flat_map(|f| f.bodies.iter().map(|b| (*f, b, Folk::size(b.1.len() as u32))));
-        let bodies: Vec<_> = bodies.collect();
-        trees.extend(bodies.iter().map(|(folk, (tree, triangles), size)| BlasBuildEntry {
-            blas: tree,
+        let size = folk.map(|f| Folk::size(f.count));
+        trees.extend(folk.zip(size.as_ref()).map(|(folk, size)| BlasBuildEntry {
+            blas: &folk.tree,
             geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
                 size,
                 vertex_buffer: &folk.places,
-                first_vertex: triangles.start * 3,
+                first_vertex: 0,
                 vertex_stride: 12,
                 index_buffer: None,
                 first_index: None,
@@ -522,26 +517,23 @@ impl Waiting {
 
 impl Folk {
     fn new(gpu: &Gpu, base: &BindGroupLayout, stock: &Stock, poses: &TextureView, traced: Traced) -> Self {
-        let quick = traced.quick;
         let mut kinds = vec![(13, Holds::Texture)];
         kinds.extend((40..44).map(|i| (i, Holds::List)));
         kinds.extend([44, 45].map(|i| (i, Holds::Fill)));
         let layout = gpu.layout("folk for rays", ShaderStages::COMPUTE, &kinds);
-        let source = wgsl!(
-            "common" "frame" "noise" "surface" "instance" "instance_paint" "folk_pose" "cloth" "tops" "legwear" "skin"
-            "belongings" "folk" "side" "folk_rays"
-        );
-        let module = gpu
-            .module("folk for rays", &[&skeleton(), &format!("const MENDED = {};\n", traced.mended), source].concat());
+        let module = gpu.module("folk for rays", &Self::shader(traced));
+        let descriptor = CreateBlasDescriptor {
+            label: Some("folk"),
+            flags: AccelerationStructureFlags::PREFER_FAST_BUILD,
+            update_mode: AccelerationStructureUpdateMode::Build,
+        };
+        let size = BlasGeometrySizeDescriptors::Triangles { descriptors: vec![Self::size(MOST_POSED)] };
         let places = BufferUsages::STORAGE | BufferUsages::BLAS_INPUT | BufferUsages::COPY_SRC;
         Self {
             pipeline: gpu.worker("folk for rays", &module, "pose_for_rays", &[base, &layout]),
-            layout,
-            tree: Self::tree(gpu, MOST_POSED, quick),
-            quick,
-            trees: HashMap::new(),
-            bodies: Vec::new(),
             look: Look::default(),
+            layout,
+            tree: gpu.device.create_blas(&descriptor, size),
             poses: poses.clone(),
             corners: stock.vertices().clone(),
             triangles: stock.indices().clone(),
@@ -552,28 +544,20 @@ impl Folk {
         }
     }
 
-    fn tree(gpu: &Gpu, triangles: u32, quick: bool) -> Blas {
-        let descriptor = CreateBlasDescriptor {
-            label: Some("folk"),
-            flags: if quick {
-                AccelerationStructureFlags::PREFER_FAST_BUILD
-            } else {
-                AccelerationStructureFlags::PREFER_FAST_TRACE
-            },
-            update_mode: AccelerationStructureUpdateMode::Build,
+    fn shader(traced: Traced) -> String {
+        let source = wgsl!(
+            "common" "frame" "noise" "surface" "instance" "instance_paint" "folk_pose" "cloth" "tops" "legwear" "skin"
+            "belongings" "folk" "side" "folk_rays"
+        );
+        const BYTES: &str = "= bytes_of(";
+        assert_eq!(source.matches(BYTES).count(), 2);
+        let source = match traced.bytes {
+            Bytes::Shifted => source.to_string(),
+            Bytes::Extracted => source.replace(BYTES, "= bytes_extracted("),
+            Bytes::Floats => source.replace(BYTES, "= bytes_as_floats("),
+            Bytes::Unpacked => source.replace(BYTES, "= unpack4xU8("),
         };
-        let size = BlasGeometrySizeDescriptors::Triangles { descriptors: vec![Self::size(triangles)] };
-        gpu.device.create_blas(&descriptor, size)
-    }
-
-    /// One that nobody else has in this frame.
-    fn tree_for(&mut self, gpu: &Gpu, triangles: u32) -> Blas {
-        let (trees, used) = self.trees.entry(triangles).or_default();
-        if *used == trees.len() {
-            trees.push(Self::tree(gpu, triangles, self.quick));
-        }
-        *used += 1;
-        trees[*used - 1].clone()
+        format!("{}const MENDED = {};\n{source}", skeleton(), traced.mended)
     }
 
     fn size(triangles: u32) -> BlasTriangleGeometrySizeDescriptor {
@@ -637,12 +621,15 @@ impl Look {
 fn people_at(places: &[[[f32; 3]; 3]], triangles: u32) -> String {
     const FARTHEST: f32 = 1000.;
     let (mut broken, mut far, mut large) = (Vec::<Range<usize>>::new(), 0_f32, 0_f32);
+    let mut sum = 0.;
     let mut samples = Vec::new();
     for (i, corners) in places.iter().enumerate() {
         if corners.as_flattened().iter().all(|x| x.abs() < FARTHEST) {
             let [a, b, c] = corners.map(Vec3::from_array);
             far = far.max(a.length());
-            large = large.max((b - a).length()).max((c - a).length());
+            let sides = [(b - a).length(), (c - a).length()];
+            large = large.max(sides[0]).max(sides[1]);
+            sum += f64::from(sides[0] + sides[1]);
             continue;
         }
         match broken.last_mut().filter(|r| r.end == i) {
@@ -655,8 +642,9 @@ fn people_at(places: &[[[f32; 3]; 3]], triangles: u32) -> String {
         }
     }
     let count: usize = broken.iter().map(Range::len).sum();
+    let usual = sum / (2 * (places.len() - count).max(1)) as f64;
     let mut told = format!(
-        "People for rays: {triangles} triangles, {count} broken, others up to {far:.1} m away and {large:.2} m large"
+        "People for rays: {triangles} triangles, {count} broken, others up to {far:.1} m away, {large:.2} m large, on average {usual:.5} m"
     );
     if count > 0 {
         let runs: Vec<_> = broken.iter().take(24).map(|r| format!("{}-{}", r.start, r.end - 1)).collect();
@@ -898,10 +886,23 @@ mod tests {
         let lost = [[f32::NAN, 0., 0.], [0.; 3], [0.; 3]];
         let far = [[0., 0., 9000.], [0.; 3], [0.; 3]];
         let told = people_at(&[near], 1);
-        assert!(told.ends_with("1 triangles, 0 broken, others up to 5.0 m away and 0.20 m large"), "{told}");
+        assert!(
+            told.ends_with("1 triangles, 0 broken, others up to 5.0 m away, 0.20 m large, on average 0.15000 m"),
+            "{told}"
+        );
         let told = people_at(&[near, lost, far, near, far], 5);
         assert!(told.contains(" 3 broken, others up to 5.0 m"), "{told}");
         assert!(told.contains("in 2 runs: 1-2 4-4. Bits: 7fc00000 00000000"), "{told}");
+    }
+
+    #[test]
+    fn people_can_be_posed_in_every_way() {
+        for bytes in [Bytes::Shifted, Bytes::Extracted, Bytes::Floats, Bytes::Unpacked] {
+            let source = Folk::shader(Traced { bytes, ..Traced::without(0) });
+            if let Err(e) = naga::front::wgsl::parse_str(&source) {
+                panic!("{bytes:?}: {}", e.emit_to_string(&source));
+            }
+        }
     }
 
     #[test]
