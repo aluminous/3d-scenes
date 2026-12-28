@@ -17,18 +17,10 @@ struct Part {
 @group(1) @binding(44) var<storage, read_write> posed_places: array<f32>;   // nine for each triangle
 @group(1) @binding(45) var<storage, read_write> posed_sides: array<Side>;
 
-/// The four bytes of a number, lowest first. If unpack4xU8 takes them out and one says which entry of an array to read, such as
-/// REST in folk_pose.wgsl, an Adreno 830 seems to forget to cut off the bytes above it, and reads far behind the end.
+/// The four bytes of a number, lowest first. Not with unpack4xU8: if one of its bytes says which entry of an array to read, such as
+/// REST in folk_pose.wgsl, the compiler for the Adreno 830 leaves the bytes above on it, and reads far behind the end.
 fn bytes_of(word: u32) -> vec4u {
     return (vec4u(word) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(0xffu);
-}
-
-fn bytes_extracted(word: u32) -> vec4u {
-    return vec4u(extractBits(word, 0u, 8u), extractBits(word, 8u, 8u), extractBits(word, 16u, 8u), extractBits(word, 24u, 8u));
-}
-
-fn bytes_as_floats(word: u32) -> vec4u {
-    return vec4u(unpack4x8unorm(word) * 255.0 + 0.5);
 }
 
 /// The same corner that the vertex shader gets.
@@ -47,23 +39,6 @@ fn corner_of(number: u32, somebody: u32) -> Corner {
     c.moved = instances[it + 3u];
     c.extra = instances[it + 4u];
     return c;
-}
-
-/// Whether all of this is below 4, and a number at all. Asked of the bits, as compilers may take for granted that there is no
-/// infinity.
-fn is_small(v: vec3f) -> bool {
-    return all((bitcast<vec3u>(v) & vec3u(0x7fffffffu)) < vec3u(bitcast<u32>(4.0)));
-}
-
-/// Where a corner is. On an Adreno 830 some come out infinitely far away, and a tree with these in it is met by every ray. They go
-/// to where they would be if their owner stood still. MENDED: from the program.
-fn place_for_rays(c: Corner, moment: Moment) -> Placed {
-    let at = place_folk(c, moment);
-    if !MENDED || is_small(at.position - c.place.xyz) {
-        return at;
-    }
-    let still = sized_and_turned(Placed(c.position, c.normal.xyz), c, 0.0);
-    return Placed(still.position + c.place.xyz, still.normal);
 }
 
 /// The color of a part of a figure: the same choice as in `folk_paint`.
@@ -96,7 +71,7 @@ fn pose_for_rays(@builtin(workgroup_id) job: vec3u, @builtin(local_invocation_in
     for (var k = 0u; k < 3u; k++) {
         let c = corner_of(part.first_corner + net_triangles[part.first_index + i * 3u + k], part.somebody);
         let moment = moment_now(c);
-        let at = place_for_rays(c, moment);
+        let at = place_folk(c, moment);
         posed_places[to * 9u + k * 3u] = at.position.x;
         posed_places[to * 9u + k * 3u + 1u] = at.position.y;
         posed_places[to * 9u + k * 3u + 2u] = at.position.z;

@@ -91,7 +91,7 @@ fn look(gpu: &Gpu, mut grown: Grown, out: &str, rest: &[String]) {
     for (k, w) in rest.chunks_exact(3).enumerate() {
         let start = Instant::now();
         grown.look(gpu, w[0], [w[1], w[2]]);
-        while !grown.go_on(gpu, PIECE) {
+        while !grown.go_on(gpu, PIECE, usize::MAX) {
             wait(&gpu.device);
         }
         println!("{:.0} s", start.elapsed().as_secs_f32());

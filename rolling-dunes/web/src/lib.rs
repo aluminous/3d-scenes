@@ -391,13 +391,13 @@ impl Dunes {
             }
             return;
         }
-        self.scene.visit(place);
+        let elsewhere = self.scene.visit(place);
         if !self.asked.passes {
             // the hour that suits it best
             self.asked.hour = PLACES[place].hour;
         }
         self.resolution.rest();
-        if self.scene.making().is_none() {
+        if elsewhere || self.scene.making().is_none() {
             self.arrive();
         }
     }

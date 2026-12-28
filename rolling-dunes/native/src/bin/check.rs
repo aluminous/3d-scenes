@@ -1,8 +1,9 @@
 //! Makes the three calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check hands`,
-//! `check sharp`, `check days`, `check gusts` and `check slides` do a part of it each, and `check days 0 3` only every third place, from place
-//! 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on over 4 lands, of the land with the number 5.
+//! `check sharp`, `check days`, `check gusts`, `check places` and `check slides` do a part of it each, and `check days 0 3` only
+//! every third place, from place 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on
+//! over 4 lands, of the land with the number 5. `check zoom 0 3` waits for a new land and comes down to place 3.
 
 use controls::Moves;
 use rolling_dunes::make::{Origin, Sand};
@@ -194,6 +195,46 @@ fn quick_hands(device: &Device, queue: &Queue, plain: Input) {
     }
 }
 
+/// Whoever chooses another place gets there at once, also as long as the land that is asked for is not made. And a flight goes on
+/// meanwhile.
+fn chosen_places(device: &Device, queue: &Queue, plain: Input, only: Option<usize>) {
+    let apart =
+        |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>() / a.len() as f32;
+    let lands = [("the first land", 0., 0.), ("little sand", 0., 2.), ("another land each day", 1., 0.)];
+    for (_, (name, land, sand)) in lands.into_iter().enumerate().filter(|l| only.is_none_or(|k| k == l.0)) {
+        // somebody left it at another place than the first last time
+        let mut now = [3., 0., 0.25, 0., if sand > 0. { 1. } else { 0. }, land, sand];
+        let plain = Input { gsr2: land > 0., ..plain };
+        let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 0, &Input { settings: &now, ..plain });
+        let t = picture(device, w.resize(64, 138, 1., 0));
+        let mut look = |place: usize, dt: f32| {
+            now[0] = place as f32;
+            // whoever flies does so three times as fast
+            let on = Moves { on: 1, walk: [0., if place == 9 { 1. } else { 0. }], run: 1, ..Moves::default() };
+            let input = Input { dt, settings: &now, moves: on, resolution: 1., ..plain };
+            w.frame(&t.create_view(&Default::default()), &input);
+            native::bytes(device, queue, &t, 4)
+        };
+        let mut last = look(3, 0.);
+        let mut least = f32::MAX;
+        for place in [1, 6, 8, 0, 4, 2, 9] {
+            look(place, 1. / 30.);
+            let next = look(place, 1. / 30.);
+            let by = apart(&last, &next);
+            assert!(by > 5., "{name}: nobody gets to {}, the picture changes by {by:.1}", PLACES[place].name);
+            (last, least) = (next, least.min(by));
+        }
+        // the flight ends, and after a dark moment the next one begins
+        let light = |all: &[u8]| all.chunks(4).map(|p| f32::from(p[0])).sum::<f32>() / (all.len() / 4) as f32;
+        let ends = (0..500).position(|_| light(&look(9, 0.1)) < 4.);
+        let ends = ends.unwrap_or_else(|| panic!("{name}: no second flight"));
+        let next = (0..20).map(|_| look(9, 0.1)).last().expect("a picture");
+        let goes_on = apart(&next, &look(9, 0.1));
+        println!("{name}: each choice changes the picture by {least:.1} of 255 or more, and flights go on after {ends} pictures");
+        assert!(light(&next) > 20. && goes_on > 0.05, "{name}: the second flight stands still");
+    }
+}
+
 /// A picture gets as many pixels as there is time for, or as many as somebody chose, in a window that stays as it is.
 fn as_sharp_as_there_is_time(device: &Device, queue: &Queue, plain: Input) {
     for gsr2 in [false, true] {
@@ -265,6 +306,53 @@ fn upscaled() {
 fn worked() -> f32 {
     let all = std::fs::read_to_string("/proc/thread-self/schedstat").expect("only Linux tells that");
     all.split(' ').next().and_then(|n| n.parse::<f64>().ok()).expect("a number") as f32 / 1e6
+}
+
+/// While somebody waits for a new land they see it from above, and then come down to the place. That has to look like one
+/// movement: no picture waits for long, and the view gets under way and comes to rest bit by bit.
+fn zoom(seed: u32, place: usize) {
+    let (gpu, _) = pollster::block_on(native::open());
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], place);
+    scene.make(Origin { seed, sand: if seed == 0 { Sand::Thin } else { Sand::Deep } }, true);
+    let t = picture(&scene.gpu.device, (64, 138));
+    let view = t.create_view(&Default::default());
+    // for each picture: ms of the processor, how much of the land is made, and how wide the view is
+    let mut all: Vec<[f32; 3]> = vec![];
+    loop {
+        let before = worked();
+        let there = scene.work(1. / 60.);
+        let ms = worked() - before;
+        if there {
+            break;
+        }
+        scene.frame(&view, &Now { dt: 1. / 60., ..STILL });
+        scene.gpu.device.poll(PollType::wait_indefinitely()).expect("the device is gone");
+        all.push([ms, scene.making().unwrap_or(1.), scene.from_above().map_or(0., |v| v.1)]);
+        assert!(all.len() < 20000, "it is never ready");
+    }
+    let first = (1..all.len()).find(|k| all[*k][2] > 0. && all[*k][2] < all[*k - 1][2]).expect("nobody comes down");
+    let (mut last, mut jump, mut fast) = (0f32, 0f32, 0f32);
+    for k in first..all.len() {
+        let by = (all[k - 1][2] / all[k][2]).ln();
+        (jump, fast, last) = (jump.max((by - last).abs()), fast.max(by.abs()), by);
+        assert!(all[k][1] >= all[k - 1][1], "picture {k}: less of the land is made than before");
+    }
+    let mut ms: Vec<f32> = all[first..].iter().map(|a| a[0]).collect();
+    ms.sort_by(f32::total_cmp);
+    let (often, most) = (ms[ms.len() * 95 / 100], ms[ms.len() - 1]);
+    let down = all[first - 1][2] / all[all.len() - 1][2];
+    println!(
+        "zoom to {}: after {first} pictures, {} pictures long, {down:.1} times as close. The fastest one is {:.2} % closer than \
+         the one before, and none changes that by more than {:.2} %. Beside them 95 of 100 times up to {often:.1} ms, at most {most:.1} ms",
+        PLACES[place].name,
+        all.len() - first,
+        fast * 100.,
+        jump * 100.
+    );
+    assert!(down > 5., "it goes dark before anybody is there");
+    assert!(jump < 0.0015 && fast < 0.025, "the view jumps");
+    assert!(often < 12. && most < 60., "pictures have to wait");
 }
 
 /// The endless flight goes on as long as one likes: another kind and another light each time, and other land after some of
@@ -434,7 +522,7 @@ fn gusts() {
 fn main() {
     let half = std::env::args().nth(1);
     let number = |n| std::env::args().nth(n).map(|a| a.parse().expect("not a number"));
-    let places: Vec<usize> = (number(2).unwrap_or(0)..PLACES.len()).step_by(number(3).unwrap_or(1)).collect();
+    let places: Vec<usize> = (number(2).unwrap_or(0)..PLACES.len()).step_by(number(3).unwrap_or(1).max(1)).collect();
     if matches!(half.as_deref(), None | Some("slides")) {
         slides();
         streamers();
@@ -447,6 +535,9 @@ fn main() {
     }
     if half.as_deref() == Some("flights") {
         return flights(number(2).unwrap_or(0) as u32, number(3).unwrap_or(4));
+    }
+    if half.as_deref() == Some("zoom") {
+        return zoom(number(2).unwrap_or(0) as u32, number(3).unwrap_or(3));
     }
     let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("no graphics device");
@@ -538,11 +629,14 @@ fn main() {
     if matches!(half.as_deref(), None | Some("hands")) {
         quick_hands(&device, &queue, plain);
     }
+    if matches!(half.as_deref(), None | Some("places")) {
+        chosen_places(&device, &queue, plain, number(2));
+    }
     if matches!(half.as_deref(), None | Some("sharp")) {
         as_sharp_as_there_is_time(&device, &queue, plain);
     }
     assert_eq!(0, wrong.load(Ordering::Relaxed));
-    if matches!(half.as_deref(), Some("hands" | "sharp")) {
+    if matches!(half.as_deref(), Some("hands" | "sharp" | "places")) {
         return;
     }
     upscaled();

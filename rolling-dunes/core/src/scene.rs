@@ -21,7 +21,7 @@ use crate::sites::Site;
 use crate::sky::{self, Lamps, Sky};
 use crate::slides::Slides;
 use crate::streamers::Streamers;
-use crate::terrain::{self, Terrain};
+use crate::terrain::{self, Rush, Terrain};
 use crate::track::{Kind as Sort, Track};
 use crate::upscale::{Small, Upscale};
 use crate::work::{now, Work};
@@ -549,6 +549,8 @@ impl Scene {
     /// Where somebody is who flies, and how high. `now.stand` only tells how they turn their head. What comes next is worked
     /// out on the way.
     fn fly(&mut self, now: &Now) -> Option<(Stand, f64)> {
+        // one land at a time is enough to make
+        let terrain = (!self.waits()).then_some(&self.terrain);
         let here = &mut self.here;
         let flying = here.flight.as_mut()?;
         let p = &mut here.as_it_is;
@@ -567,7 +569,7 @@ impl Scene {
         };
         if let Some(flights) = &mut flying.flights {
             let there = (&here.land, &here.charts[..]);
-            flights.go_on(&self.gpu, &self.outcrops.own, (now.dt, now.hour), there, &self.terrain);
+            flights.go_on(&self.gpu, &self.outcrops.own, (now.dt, now.hour), there, terrain);
         }
         Some((stand, q.height))
     }
@@ -835,15 +837,29 @@ impl Scene {
         self.here.as_it_is.at
     }
 
-    pub fn visit(&mut self, place: usize) {
+    /// Goes to a place. If its land is still to be made, that takes a while, and until then there is the place of the first
+    /// land, unless the new one is shown as it grows. Returns whether we are somewhere else now.
+    pub fn visit(&mut self, place: usize) -> bool {
         self.wanted = place.min(PLACES.len() - 1);
         self.fade = 0.;
-        self.come();
+        if self.come() {
+            return true;
+        }
+        // its land may take minutes. Until then there is the place as it was in the beginning
+        let elsewhere = self.waits() && !self.above() && self.here.place != self.wanted;
+        if elsewhere {
+            let p = PLACES[self.wanted];
+            let known = self.stands_on(Origin::default(), p.land);
+            let land = if known { self.here.land.bare() } else { load(p.land) };
+            self.enter(Origin::default(), self.wanted, p, land);
+        }
+        elsewhere
     }
 
     /// Makes a new land from a number, with so much sand. That takes some seconds of all that the graphics card
-    /// can do. `open`: the land is shown from above meanwhile. Otherwise we stay where we are, and it takes longer.
-    pub fn make(&mut self, origin: Origin, open: bool) {
+    /// can do. `open`: the land is shown from above meanwhile. Otherwise we stay where we are, and it takes longer. Returns whether we are
+    /// there now, as nothing had to be made.
+    pub fn make(&mut self, origin: Origin, open: bool) -> bool {
         if origin != self.terrain.origin {
             self.terrain = Terrain::new(origin);
             if let Some(map) = &mut self.map {
@@ -852,7 +868,7 @@ impl Scene {
         }
         self.open = open;
         self.fade = 0.;
-        self.come();
+        self.come()
     }
 
     /// The land that is wanted.
@@ -869,6 +885,11 @@ impl Scene {
         (self.here.origin, self.here.place) != (self.terrain.origin, self.wanted)
     }
 
+    /// What lies in the middle and how wide the picture is, in meters, while a new land is shown from above. For tests.
+    pub fn from_above(&self) -> Option<([f32; 2], f32)> {
+        self.map.as_ref().filter(|_| self.above()).and_then(Map::seen)
+    }
+
     /// Whether a new land is shown from above, because it is still being made.
     fn above(&self) -> bool {
         self.waits() && self.open && !self.terrain.origin.is_first() && self.map.is_some()
@@ -877,61 +898,76 @@ impl Scene {
     /// Has to be called before each frame. Goes on with the land that is waited for, if there is one, and goes there once it is
     /// made. Returns whether it came just now: then everything is somewhere else.
     pub fn work(&mut self, dt: f32) -> bool {
-        if !self.waits() {
-            if self.here.flight.as_ref().is_some_and(|f| f.over()) {
-                self.fade += dt;
-                if self.fade >= FADE {
-                    self.fly_on();
-                    self.fade = FADE;
+        if self.waits() {
+            let which = PLACES[self.wanted].land;
+            let moves = self.above() && self.map.as_ref().is_some_and(Map::moves);
+            let rush = match self.open {
+                false => Rush::Beside,
+                true if moves => Rush::Moving,
+                true => Rush::Still,
+            };
+            self.terrain.go_on(&self.gpu, which, dt, rush);
+            if self.open && self.map.is_none() {
+                self.map = Some(Map::new(&self.gpu, self.format));
+            }
+            if self.terrain.has(which) {
+                // who comes down from above gets there first
+                if dt > 0. && self.above() && self.map.as_ref().is_some_and(|m| !m.arrived()) {
+                    return false;
                 }
-                return false;
+                // what is shown now goes dark first
+                self.fade += dt;
+                if self.fade < FADE && dt > 0. {
+                    return false;
+                }
+                self.fade = FADE;
+                return self.come();
             }
-            self.fade = (self.fade - dt).max(0.);
-            return false;
         }
-        let which = PLACES[self.wanted].land;
-        // nobody should notice what is made while something else is shown
-        self.terrain.go_on(&self.gpu, which, dt, if self.open { 0.040 } else { 0.006 });
-        if self.open && self.map.is_none() {
-            self.map = Some(Map::new(&self.gpu, self.format));
-        }
-        if self.terrain.has(which) {
-            // what is shown now goes dark first
+        // what is shown goes on meanwhile
+        if self.here.flight.as_ref().is_some_and(|f| f.over()) && !self.above() {
             self.fade += dt;
-            if self.fade < FADE && dt > 0. {
-                return false;
+            if self.fade >= FADE {
+                self.fly_on();
+                self.fade = FADE;
             }
-            self.fade = FADE;
+        } else {
+            self.fade = (self.fade - dt).max(0.);
         }
-        self.come()
+        false
     }
 
     /// Goes to the place that is wanted, if it is there. Returns whether it came just now.
     fn come(&mut self) -> bool {
-        let place = self.wanted;
-        let comes = self.waits() && self.terrain.has(PLACES[place].land);
-        if comes {
-            self.enter(place, self.terrain.place(place));
-            if let Some(map) = &mut self.map {
-                map.forget();
-            }
+        let (place, origin) = (self.wanted, self.terrain.origin);
+        if !self.waits() {
+            return false;
         }
-        comes
+        let p = self.terrain.place(place);
+        let known = self.stands_on(origin, p.land);
+        let land = if known { Some(self.here.land.bare()) } else { self.terrain.land(p.land) };
+        let Some(land) = land else { return false };
+        self.enter(origin, place, p, land);
+        if let Some(map) = &mut self.map {
+            map.forget();
+        }
+        true
+    }
+
+    /// Whether it is this land that is here. Flights go over other parts of it.
+    fn stands_on(&self, origin: Origin, which: Which) -> bool {
+        (self.here.origin, self.here.as_it_is.land) == (origin, which) && self.here.flight.is_none()
     }
 
     /// Goes to a place that is a little different from the one in the list. To find better ones.
     pub fn try_out(&mut self, place: usize, as_it_is: Place) {
         self.wanted = place;
-        self.enter(place, as_it_is);
+        if let Some(land) = self.terrain.land(as_it_is.land) {
+            self.enter(self.terrain.origin, place, as_it_is, land);
+        }
     }
 
-    fn enter(&mut self, place: usize, as_it_is: Place) {
-        let origin = self.terrain.origin;
-        let old = &self.here;
-        // flights go over other parts of it
-        let known = (old.origin, old.as_it_is.land) == (origin, as_it_is.land) && old.flight.is_none();
-        let land = if known { Some(old.land.bare()) } else { self.terrain.land(as_it_is.land) };
-        let Some(land) = land else { return };
+    fn enter(&mut self, origin: Origin, place: usize, as_it_is: Place, land: Land) {
         let (p, flight) = Self::take_off(&self.gpu, origin, as_it_is, &land);
         let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
         self.here = Self::go(&self.gpu, shared, (origin, place), p, land);
