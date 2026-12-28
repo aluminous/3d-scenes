@@ -134,6 +134,8 @@ struct Here {
     slides: Option<Slides>,
     /// One flies here.
     flight: Option<Box<Flying>>,
+    /// `hollows`.
+    hollows: [f32; 2],
 }
 
 /// Somebody flies over a land, and then over the next one.
@@ -329,6 +331,15 @@ fn noise(gpu: &Gpu) -> TextureView {
     let t = gpu.texture("noise", [N as u32, N as u32, 1], TextureFormat::Rgba8Unorm, usage, levels.len() as u32, 1);
     gpu.fill(&t, 0, &levels.iter().map(|l| &l[..]).collect::<Vec<_>>());
     t.create_view(&Default::default())
+}
+
+/// How high the ground is in the hollows, and how high above that dust hangs that only strong wind lifts, in meters: it fills
+/// the lower half of a sea of large dunes.
+fn hollows(land: &Land) -> [f32; 2] {
+    let mut all: Vec<f32> = land.levels[0].heights.iter().step_by(211).copied().collect();
+    all.sort_unstable_by(f32::total_cmp);
+    let low = all[all.len() / 20];
+    [low, (all[all.len() / 2] - low).clamp(16., 45.)]
 }
 
 /// The squares of the land that was there from the beginning, from the widest on.
@@ -971,6 +982,7 @@ impl Scene {
             marks: Marks::default(),
             slides,
             flight: None,
+            hollows: hollows(&land),
             land,
         }
     }
@@ -1033,6 +1045,11 @@ impl Scene {
         [x, y, first.max(ground + f64::from(p.up) * 0.7)]
     }
 
+    /// The picture of soft noise that the gusts are made of.
+    pub fn noise(&self) -> &TextureView {
+        &self.patterns[1]
+    }
+
     /// The sand that has slid here (`slides.rs`). For tests.
     pub fn slid(&self) -> Option<&Texture> {
         self.here.slides.as_ref().map(Slides::sand)
@@ -1045,11 +1062,15 @@ impl Scene {
 
     /// Lets the wind blow for so many seconds without a picture. For tests.
     pub fn blow(&mut self, seconds: f32, wind: f32) {
-        for _ in 0..(seconds * 30.) as usize {
+        let steps = (seconds * 30.) as usize;
+        for k in 0..steps {
             let blown = (0.4 + 0.9 * wind) / 30.;
             self.clock = (self.clock + blown) % ROUND;
-            self.plume.step(&self.gpu, blown);
-            self.streamers.step(&self.gpu, blown, self.clock);
+            // what was in the air longer ago has come down
+            if steps - k <= 15 * 30 {
+                self.plume.step(&self.gpu, blown);
+                self.streamers.step(&self.gpu, blown, self.clock);
+            }
             if let (Some(slides), Some((.., every))) = (&mut self.here.slides, self.here.as_it_is.slides) {
                 slides.step(&self.gpu, 1. / 30., wind, every, |_| true);
             }
@@ -1234,7 +1255,7 @@ impl Scene {
             slide: here.slides.as_ref().map_or([[0.; 4]; 2], |s| s.place(p.at)),
             face: [north[0], north[1], shift[0], shift[1]],
             shown: [now.light * light_after(self.fade), soft, 1. / drawn_at[0] as f32, 1. / drawn_at[1] as f32],
-            exact: [(exact[2] - f64::from(eye[2])) as f32, 0., 0., 0.],
+            exact: [(exact[2] - f64::from(eye[2])) as f32, here.hollows[0], here.hollows[1], 0.],
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));

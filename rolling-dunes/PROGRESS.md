@@ -2,9 +2,11 @@
 
 Everything in `PLAN.md` is built: the land, the light, sand at every distance, blowing dust, sliding sand, rocks far and near, ten places, night, new lands on request, a flight without an end, the wallpaper and the web page. On the page, and on the scene's page in the app, one can walk and fly about.
 
-The last round was about the color of the sand, after pictures from above. The simulation carries the color along with the sand now: what the wind keeps going is pale, and hollows where nothing moves are red. On ripples the coarse and the dark grains lie on the crests, which used to be lighter than the troughs and are darker now, as in nature. The new setting "Sand" lets grey, flat ground look out between the dunes; by default the sand is as deep as before. And a new land is a piece of the Rub' al Khali: long ridges, stars, giant crescents or ridges across the wind, as often as they are found there, and as red as there. What the pictures show and the scene does not is listed in `PLAN.md`, section 2.
+The last round was about the wind. It used to be the same everywhere, but for gusts that all came at one short beat. Now each dune gets its own: crests in the sand sea often 1.35 times the wind of flat ground and more, hollows and small dunes in the lee of large ones much less. Gusts are as strong and as long as somebody measured in a storm, from seconds to lulls of some minutes. So in a wide view some crests smoke while others rest, and the low dust in the hollows gets thicker and thinner as gusts pass. The dust off a crest starts softly at the edge now, instead of behind a straight seam, and has no square patches from close by.
 
-The round before was about the grains. Close to them the endless flight trembled, because places on the land were known only to half a millimeter, and that is a lot from a centimeter above the sand. Now they are known exactly, for the eye and for the ground under it. The eye also stays a little higher there: 15 to 16 mm instead of 11 to 12.
+The round before was about the color of the sand, after pictures from above. The simulation carries the color along with the sand now: what the wind keeps going is pale, and hollows where nothing moves are red. On ripples the coarse and the dark grains lie on the crests, which used to be lighter than the troughs and are darker now, as in nature. The new setting "Sand" lets grey, flat ground look out between the dunes; by default the sand is as deep as before. And a new land is a piece of the Rub' al Khali: long ridges, stars, giant crescents or ridges across the wind, as often as they are found there, and as red as there. What the pictures show and the scene does not is listed in `PLAN.md`, section 2.
+
+Before that it was about the grains. Close to them the endless flight trembled, because places on the land were known only to half a millimeter, and that is a lot from a centimeter above the sand. Now they are known exactly, for the eye and for the ground under it. The eye also stays a little higher there: 15 to 16 mm instead of 11 to 12.
 
 Before that it was about two things. **Speed:** a frame takes 10 to 40 % less than before, and side by side the pictures look the same. **Camera:** wide shots are flown like an airplane now, straight on at one height and at a speed that suits it, in the endless flight and at the first four places. They used to go up and down with the ground.
 
@@ -45,6 +47,9 @@ All of this comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chr
 | The first land is the same as before | Heights byte for byte; only the color has been added to the files |
 | Bare ground | 21 and 43 % of the ridges lie bare with "Thin" and "Little", 18 % of the sand sea with "Thin". By eye from 600 m down to 6 cm |
 | Which dunes a new land has (`cargo test`) | Of 5000 numbers each kind gets its share within 2 %. Looked at from above: one land of long ridges, one of giant crescents |
+| Wind over a dune (`cargo test`) | For a dune of 2 m and 46 m in Morocco: 32 % more and less than the mean, the fastest 3.5 m before the crest. Measured: 27 % and 3.2 m. Nothing was tuned for that |
+| Wind over the land (`cargo test`) | Against flat ground, in the sand sea: half of the crests get more than 1.35 times as much, a tenth 1.7 times, the slowest twentieth of the open ground less than 0.46. In the ridges 1.26, 1.44 and 0.58. A finer square goes on where the wider one ends, within 0.02 |
+| Gusts (`check gusts`), in the shader itself, 128 hours | 17 % off the mean in an hour and 14 % in five minutes, measured in a storm 15 to 17 and 11 to 16 %. The strongest second has 1.54 times the mean (1.54 to 1.65), the weakest 0.47 (0.55 to 0.62), so lulls are a little too deep. Sand moves 31 and 11 % of the time where 26 and 6 % were measured. No jump when the clock of the wind goes round |
 | Sand that slides (`check slides`) | In 12 seconds of full wind 1.4 m³ come to a stretch of 1100 m², no heap gets higher than half a meter and no hole deeper than 20 cm, and nothing runs faster than 1 m/s. The dust off the edge fills the sky on both sides of whoever stands behind it |
 | Sand that runs over the ground (`check slides`) | At twelve moments the simulated piece holds 0.91 to 1.01 of the sand that the drawing counts on, and it keeps changing. Half of the streamers are wider than 0.34 m, and their middles 1 m apart |
 | Sizes of the grains (`cargo test`) | By weight half is finer than 0.27 mm. They differ by 0.49 phi (Folk and Ward), fines under 0.125 mm are 2.4 % of the weight, and 1 grain in 100 is dark. In dunes: 0.16 to 0.30 mm, 0.35 to 0.7 phi, dark ones under 2 % |
@@ -91,7 +96,10 @@ A phone may gain more or less than that: nobody has measured it there yet. The c
 - Sand that has blown into the cracks of a rock has the mean color of all sand, not that of the sand beside it.
 - Bare ground is one kind, damp mud with salt. Gravel plains, shrubs and rows of small dunes on thin sheets are missing.
 - Grains that lie on the ground never move by themselves. Only what flies does, and what slides.
-- Dust behind the edge at "Slip face" shows faint square patches against the sky.
+- The wind has one direction everywhere. Giant dunes turn a weak wind at night, and gusts sway; neither is in it. Dust devils and dust fronts are missing too.
+- How many meters a second the setting "Wind" stands for is a guess: about 7 at half and 14 at full, ten meters above the ground.
+- The wind does not follow the hour: the sources do not agree on when it is strongest.
+- Slides at "Slip face" follow the setting, not the gusts that pass there.
 - Sand slides at "Slip face" only. Other slip faces show traces of old slides, which are drawn and stay as they are.
 - The land goes round after 2 or 8 km, and its rocks stand in the same spots again, though broken in another way.
 - All flights go over the same two wide lands, the sand sea and the crescents with rocks, only at other spots of them. There are about 40 and 17 of those.
@@ -110,6 +118,9 @@ A phone may gain more or less than that: nobody has measured it there yet. The c
 
 ## Learned
 
+- **What looks like weather is often one number for all of it.** All crests smoked at once because all had the same wind. The land knew better: the rule that grew the dunes also says how fast the air is over each of them.
+- **Fit what was measured, then check something else that was.** The strengths of the gusts were chosen by how much the wind varies. How often sand moves was not looked at, and came out nearly right by itself.
+- **Two layers that show the same thing have to hand it over.** The dust on the ground ended where the dust in the air began, and that was a seam. Now one fades while the other comes.
 - **Color is a memory of where the wind has been.** Red patches laid over the land by noise looked like patches laid over the land. Once the sand carried its color with it, the red came to lie where the pictures have it, and nobody had to say where.
 - **A picture of noise has corners.** Drawn a meter wide and looked at from a hand's breadth away, cracks bent by it turned into stairs. Sines have none.
 - **An airplane does not know the ground.** A camera that stays 30 m above every dune goes up and down like a boat, and nothing comes nearer or falls away. At one height the same dunes have a size. The speed has to go with the height, too, but not in proportion: at 1.5 · h^0.6 m/s both a drone and an airplane look right.

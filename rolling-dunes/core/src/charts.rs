@@ -6,6 +6,7 @@ use crate::gpu::*;
 use crate::ground::Blocks;
 use crate::land::{Land, Level, Sweep, LEVELS, N};
 use crate::shadows;
+use crate::speeds::Speeds;
 use crate::work::Work;
 use std::sync::Arc;
 use wgpu::*;
@@ -50,9 +51,9 @@ pub struct Chart {
     slopes: Vec<Vec<u8>>,
     skin: Vec<[u8; 4]>,
     still: Vec<u8>,
-    /// How far above the ground the still air reaches, and how near the next edge is (`Land::before`).
+    /// How far above the ground the still air reaches, and how fast the wind is that goes over it.
     pub air: Sweep,
-    edges: Vec<f32>,
+    pub(crate) speeds: Speeds,
     pub blocks: Arc<Blocks>,
 }
 
@@ -99,14 +100,14 @@ impl Chart {
         let air = land.swept(k, land.wind, STILL, wider.map(|w| &w.air), work).await.straightened(work).await;
         let over: Vec<f32> = (0..m * m).map(|i| air.over[i / m * 2 * N + i % m * 2]).collect();
         work.stop().await;
-        // where the wind comes to the ground, less than 0: how near the next edge is. That also by itself, as between the two
-        // there would be a gap
-        let edges = land.before(k, &over, wider.map(|w| &w.edges[..]), work).await;
-        let both: Vec<f32> = over.iter().zip(&edges).flat_map(|(o, b)| [if *o > 0. { *o } else { -b }, *b]).collect();
+        let speeds = Speeds::new(land, k, &over, wider.map(|w| &w.speeds), work).await;
+        // where the wind comes to the ground, less than 0
+        let both = |i: usize| [if over[i] > 0. { over[i] } else { over[i].max(-0.5) }, speeds.at(i)];
+        let both: Vec<f32> = (0..m * m).flat_map(both).collect();
         work.stop().await;
         let still = small(&both, work).await;
         let blocks = Arc::new(Blocks::new(level, k == 0, work).await);
-        Self { slopes, skin, still, air, edges, blocks }
+        Self { slopes, skin, still, air, speeds, blocks }
     }
 }
 

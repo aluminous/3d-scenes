@@ -5,7 +5,7 @@ struct Out {
   @location(0) @interpolate(perspective, centroid) way: vec3f, // from the eye to the ground
   // what changes so little from one pixel to the next that it is known well enough at the corners:
   @location(1) @interpolate(perspective, centroid) slope: vec3f, // of the ground, roughly; how high ripples are
-  @location(2) @interpolate(perspective, centroid) bent: vec3f,  // `bent_there`
+  @location(2) @interpolate(perspective, centroid) bent: vec4f,  // `bent_there`, and how much dust hangs over it
   @location(3) @interpolate(perspective, centroid) blows: vec4f, // the wind: `gust`, and `bends`
 }
 const SIDE = 16u; // cells along the side of a square (`ground.rs`)
@@ -67,11 +67,14 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
   var seen_at = f.clip*vec4f(way, 1.);
   seen_at = vec4f(seen_at.xy + f.face.zw*seen_at.w, seen_at.zw);
   var blows = vec4f(0.);
+  var dusty = 1.;
   if f.wind.z > 0.05 {
     let q = on_wind(p);
-    blows = vec4f(gust(q, f.wind.w, wide), bends(moves_with(q, f.wind.w)));
+    let gust_ = gust(q, f.wind.w, wide);
+    blows = vec4f(gust_.x, bends(moves_with(q, f.wind.w)));
+    dusty = gust_.y;
   }
-  return Out(seen_at, way, vec3f(slope, much), bent, blows);
+  return Out(seen_at, way, vec3f(slope, much), vec4f(bent, dusty), blows);
 }
 
 // ───── sand so close that one sees its grains ─────
@@ -436,7 +439,7 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   // ripples
   var slope = s.slope;
   let size = ripple_size(s, v.slope.z);
-  let waves = rippled(p, v.bent);
+  let waves = rippled(p, v.bent.xyz);
   var r: vec4f;
   if px < 3.*f.ripples.x {
     r = ripples(waves, dx, dy);
@@ -569,13 +572,13 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   var changes = max(abs(mark.z), new_.runs);
 
   // sand on its way over the ground. Close to the eye there is too little of it to see
-  let exposed = (1. - smoothstep(0., 0.5, s.still.x))*(1. - smoothstep(0.45, 0.6, steep))*smoothstep(0.3, 1.5, far);
+  // Behind an edge it goes over into what the air carries off (`smoke.wgsl`)
+  let exposed = (1. - smoothstep(0., 0.9, s.still.x))*(1. - smoothstep(0.45, 0.6, steep)*smoothstep(0.25, 0.6, s.still.x))
+    *smoothstep(0.3, 1.5, far);
   if f.wind.z > 0.05 && exposed > 0. {
     let q = on_wind(p);
     let t = f.wind.w;
-    // the wind is fastest where the land ends that it was driven up by
-    let near_ = s.still.y;
-    let blown = lifts(v.blows.x)*(0.25 + 0.75*near_*near_)*exposed;
+    let blown = lifts(v.blows.x*s.still.y)*exposed;
     if blown > 0.01 {
       // It is a layer on the ground, some 20 cm high and thinner toward the top. A look along the ground is in it for a long
       // way, and so goes through one streamer after the other: that is what makes them soft
@@ -595,7 +598,7 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   // the air of a few steps does nothing
   let hazy = smoothstep(1., 3., far);
   if hazy > 0. {
-    let left = mix(vec3f(1.), left_after(at, far), hazy);
+    let left = mix(vec3f(1.), left_after(at, far, v.bent.w), hazy);
     c = c*left + air_at(v.at.xy)*(1. - left);
   }
   // less than 0 says that it changes

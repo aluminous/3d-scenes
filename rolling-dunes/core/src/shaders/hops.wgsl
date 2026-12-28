@@ -51,7 +51,7 @@ fn hop(k: u32) -> Grain {
   let start = p - wind*long*gone;
   let from_ = ground_at(start);
   // it rests for a while where there is little wind, and none hops behind a crest
-  let blows = 0.55*lifts(gust(vec2f(dot(start, wind), dot(start, side)), f.wind.w, 0.01))
+  let blows = 0.55*lifts(from_.s.still.y*gust(vec2f(dot(start, wind), dot(start, side)), f.wind.w, 0.01).x)
     *(1. - smoothstep(0.3, 0.7, from_.s.still.x));
   if hash(hop, 24u) + 0.04 > blows { return o; }
   var z = 0.;
