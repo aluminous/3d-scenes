@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 static OPEN: AtomicU32 = AtomicU32::new(0);
 static LOADS: AtomicU32 = AtomicU32::new(0);
+static LEFT: AtomicU32 = AtomicU32::new(0); // whether a scene has left something for the next
+static TAKEN: AtomicU32 = AtomicU32::new(0); // how often one went on with that
+static COVERS: AtomicU32 = AtomicU32::new(0);
 static LOAD_MS: AtomicU64 = AtomicU64::new(0);
 static BAD: AtomicU32 = AtomicU32::new(0); // whether loading fails
 static ATTACHED: AtomicU32 = AtomicU32::new(0); // the width of the window in use
@@ -22,10 +25,11 @@ static BROKEN: Mutex<Option<&str>> = Mutex::new(None);
 
 fn rule(ok: bool, text: &'static str) { if !ok { *BROKEN.lock().unwrap() = Some(text); } }
 unsafe extern "C" fn open(_: *const c_char, _: *const c_char, extras: u32) -> *mut c_void { rule(OPEN.fetch_add(1, SeqCst) == 0, "opened twice"); EXTRAS.store(extras, SeqCst); 8 as _ }
-unsafe extern "C" fn cover(_: *mut c_void, _: *mut c_void, _: u32, _: u32, _: *const f32) {}
+unsafe extern "C" fn cover(_: *mut c_void, _: *mut c_void, _: u32, _: u32, _: *const f32) { COVERS.fetch_add(1, SeqCst); }
 unsafe extern "C" fn load(_: *mut c_void, _: u32, i: *const Input) -> bool {
     rule((*i).extras == EXTRAS.load(SeqCst), "loaded with other extras");
     rule(ATTACHED.load(SeqCst) == 0, "loading with a window");
+    TAKEN.fetch_add(LEFT.swap(0, SeqCst), SeqCst);
     LOADS.fetch_add(1, SeqCst);
     std::thread::sleep(Duration::from_millis(LOAD_MS.load(SeqCst)));
     BAD.load(SeqCst) == 0
@@ -43,6 +47,7 @@ unsafe extern "C" fn frame(_: *mut c_void, i: *const Input) -> u32 {
     ANSWER.swap(DRAWN, SeqCst)
 }
 unsafe extern "C" fn picture(_: *mut c_void, _: *const Input, _: u32, _: u32, _: *mut u8) -> bool { false }
+unsafe extern "C" fn leave(_: *mut c_void) { rule(ATTACHED.load(SeqCst) == 0, "left with a window"); LEFT.store(1, SeqCst) }
 unsafe extern "C" fn close(_: *mut c_void) { rule(ATTACHED.load(SeqCst) == 0, "closed with a window"); OPEN.fetch_sub(1, SeqCst); }
 unsafe extern "C" fn watch(_: *mut c_void, on: bool) { WATCHED.store(on as u32, SeqCst) }
 unsafe extern "C" fn cost(_: *mut c_void, c: *mut Cost) { *c = Cost { cpu: 2.0, gpu: if WATCHED.load(SeqCst) == 1 { 5.0 } else { 0.0 }, width: ATTACHED.load(SeqCst), height: 100 } }
@@ -52,7 +57,7 @@ unsafe extern "C" fn extras(_: *mut c_void) -> u32 { RAYS }
 unsafe extern "C" fn chip(_: *mut c_void, text: *mut c_char, size: usize) { let s = b"Pretend\0"; assert!(size >= s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()) }
 unsafe extern "C" fn why(text: *mut c_char, size: usize) { let s = WHY.lock().unwrap(); assert!(size > s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()); *text.add(s.len()) = 0; }
 static WHY: Mutex<&str> = Mutex::new("");
-static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, detach, frame, picture, close, watch, cost, wait: wait_for_all, extras, chip, why };
+static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, detach, frame, picture, leave, close, watch, cost, wait: wait_for_all, extras, chip, why };
 
 fn begin(load_ms: u64) -> (MutexGuard<'static, ()>, Player) {
     let g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -173,6 +178,23 @@ fn a_lost_device_and_short_memory_load_it_again() {
     p.show(true);
     wait(100);
     assert_eq!(LOADS.load(SeqCst), 3);
+    end(p);
+}
+#[test]
+fn a_scene_made_again_on_purpose_goes_on_where_it_was() {
+    let (_g, p) = begin(0);
+    let (taken, covers) = (TAKEN.load(SeqCst), COVERS.load(SeqCst));
+    let so_far = || (LOADS.load(SeqCst), TAKEN.load(SeqCst) - taken, COVERS.load(SeqCst) - covers);
+    p.show(true);
+    p.window(window(50));
+    until(|| p.frames() > 0);
+    assert_eq!(so_far(), (1, 0, 1));
+    p.look(Look { extras: RAYS, ..Default::default() });
+    until(|| SEEN.lock().unwrap().is_some_and(|i| i.extras == RAYS));
+    assert_eq!(so_far(), (2, 1, 1), "and the last picture stays");
+    ANSWER.store(LOST, SeqCst);
+    until(|| LOADS.load(SeqCst) == 3);
+    assert_eq!(so_far(), (3, 1, 2), "what broke is not gone on with");
     end(p);
 }
 #[test]

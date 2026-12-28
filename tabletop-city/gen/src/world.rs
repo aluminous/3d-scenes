@@ -14,7 +14,7 @@ use crate::vehicles::Cars;
 use crate::walks::*;
 
 /// How much there is of everything: 1 is what a large screen shows.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Amount {
     pub trees: f64,
     pub cars: f64,

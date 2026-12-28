@@ -24,8 +24,9 @@ const STEP: f64 = 1.2;
 const ROOM: f64 = 1.7;
 pub const ROOM_ON_FOOT: f64 = 0.3;
 
-pub struct Scene {
-    pub renderer: Renderer,
+/// `R` is the renderer. Without one, it is what is left of a scene when it moves to another graphics device.
+pub struct Scene<R = Renderer> {
+    pub renderer: R,
     pub life: Life,
     pub climate: Climate,
     /// Time of day in hours, and whether it runs.
@@ -119,6 +120,33 @@ pub const STOPS: [Stop; 8] = [
     Stop { name: "storm", z: 2690., hour: 15.6, weather: 4, walk: None },
 ];
 
+impl<R> Scene<R> {
+    /// The same scene with something else in place of its renderer.
+    pub fn with<S>(self, renderer: S) -> Scene<S> {
+        Scene {
+            renderer,
+            life: self.life,
+            climate: self.climate,
+            hour: self.hour,
+            hour_runs: self.hour_runs,
+            z: self.z,
+            speed: self.speed,
+            wanted_speed: self.wanted_speed,
+            pace: self.pace,
+            on_foot: self.on_foot,
+            calm: self.calm,
+            glance: self.glance,
+            aside: self.aside,
+            reins: self.reins,
+            tripod: self.tripod,
+            clock: self.clock,
+            night: self.night,
+            turn: self.turn,
+            last: self.last,
+        }
+    }
+}
+
 impl Scene {
     pub fn new(renderer: Renderer) -> Self {
         Self {
@@ -200,13 +228,18 @@ impl Scene {
     /// Puts more or less work into the next pictures. With another share of people, the street fills anew.
     pub fn set_quality(&mut self, quality: Quality) {
         if quality.crowd != self.renderer.quality.crowd {
-            let side = self.life.me().map(|me| me.side);
-            self.life = Life::new(quality.crowd);
-            if self.on_foot {
-                self.land(side);
-            }
+            self.fill_anew(quality.crowd);
         }
         self.renderer.set_quality(quality);
+    }
+
+    /// Fills the street with others, of whom there are more or fewer: see [`Life::new`].
+    pub fn fill_anew(&mut self, few: f64) {
+        let side = self.life.me().map(|me| me.side);
+        self.life = Life::new(few);
+        if self.on_foot {
+            self.land(side);
+        }
     }
 
     /// Goes to another place, where it stays the same hour and the same weather.

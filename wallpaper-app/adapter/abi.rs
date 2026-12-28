@@ -5,7 +5,7 @@ use std::ffi::{c_char, c_void};
 /// What hands do with the scene, where it can be controlled. The same in every scene, see controls/ at the top of the repository.
 pub use controls::Moves;
 
-pub const ABI: u32 = 6;
+pub const ABI: u32 = 7;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
 pub const ENTRY: &[u8] = b"scene_api\0";
 pub const MAX_SETTINGS: usize = 16;
@@ -74,7 +74,7 @@ pub struct Cost {
     pub height: u32,
 }
 
-/// All calls for one scene come from one thread, in the order open, load, then attach, frame and detach as often as needed, and close.
+/// All calls for one scene come from one thread, in the order open, load, then attach, frame and detach as often as needed, perhaps leave, and close.
 #[repr(C)]
 pub struct Api {
     pub abi: u32,
@@ -90,6 +90,8 @@ pub struct Api {
     pub frame: unsafe extern "C" fn(*mut c_void, *const Input) -> u32,
     /// Draws one more frame out of sight and copies it to `rgba`, width * height * 4 bytes.
     pub picture: unsafe extern "C" fn(*mut c_void, *const Input, width: u32, height: u32, rgba: *mut u8) -> bool,
+    /// Takes out of the scene what the next one that this thread loads is to go on with: where the camera is, what time has passed. Only `close` may follow.
+    pub leave: unsafe extern "C" fn(*mut c_void),
     pub close: unsafe extern "C" fn(*mut c_void),
     /// Starts or stops measuring frames.
     pub watch: unsafe extern "C" fn(*mut c_void, on: bool),

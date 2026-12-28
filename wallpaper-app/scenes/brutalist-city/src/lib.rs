@@ -2,7 +2,7 @@
 #[macro_use]
 mod adapter;
 
-use adapter::{abi::{GSR2, HDR, METALFX, PARTS}, Core, Input, RAYS};
+use adapter::{abi::{GSR2, HDR, METALFX, PARTS}, Core, Input, Moment, RAYS};
 use brutalist_city::{render::Traced, wallpaper::{self, Wallpaper}};
 use wgpu::*;
 
@@ -15,6 +15,11 @@ impl Core for City {
     const EXTRAS: u32 = RAYS | GSR2 | METALFX | HDR | 0x7f << PARTS; // the parts are the fields of Traced, as in wallpaper/scene.json
     fn limits_for_rays(usual: Limits) -> Limits { brutalist_city::render::limits_for_rays(usual) }
     async fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, i: &Input) -> Self { City { scene: Wallpaper::new(device, queue, format, quality, &input(i)), told: false } }
+    fn leave(self) -> Option<Moment> { Some(Box::new(self.scene.leave())) }
+    async fn again(device: Device, queue: Queue, format: TextureFormat, quality: u32, i: &Input, moment: Moment) -> Self {
+        let Ok(moment) = moment.downcast() else { return Self::new(device, queue, format, quality, i).await };
+        City { scene: Wallpaper::again(device, queue, format, quality, &input(i), *moment), told: false }
+    }
     fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) { self.scene.resize(width, height, density, quality) }
     fn frame(&mut self, target: &TextureView, i: &Input) {
         self.scene.frame(target, &input(i));

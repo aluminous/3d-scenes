@@ -14,3 +14,5 @@ wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 
 [dev-dependencies]
 naga = { version = "31", features = ["wgsl-in"] }
+pollster = "0.4"
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "noop"] }

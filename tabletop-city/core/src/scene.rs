@@ -3,6 +3,8 @@
 use bytemuck::Zeroable;
 use indexmap::IndexMap;
 use tabletop_gen::city::View as Spot;
+use tabletop_gen::people::People;
+use tabletop_gen::traffic::Traffic;
 use tabletop_gen::world::{Amount, World};
 use wgpu::*;
 
@@ -125,6 +127,15 @@ pub struct Scene {
     sky_due: bool,
 }
 
+/// How things stand in a city: what another scene of the same city needs to go on from there.
+pub struct Moment {
+    camera: Camera,
+    time: f64,
+    much: Amount,
+    traffic: Traffic,
+    people: People,
+}
+
 impl Scene {
     /// `format` is that of the pictures it will paint on.
     pub fn new(gpu: Gpu, format: TextureFormat, mut world: World, quality: Quality) -> Self {
@@ -179,6 +190,19 @@ impl Scene {
         scene.settle_in();
         scene.camera.stand_at(Pose::of(&scene.views["overview"]));
         scene
+    }
+
+    pub fn leave(self) -> Moment {
+        let Self { camera, time, quality, world: World { traffic, people, .. }, .. } = self;
+        Moment { camera, time, much: quality.much, traffic, people }
+    }
+    /// Goes on from there. It must be the same city.
+    pub fn go_on(&mut self, from: Moment) {
+        (self.camera, self.time) = (from.camera, from.time);
+        // if there are more or fewer of them now, they begin anew
+        if from.much == self.quality.much {
+            (self.world.traffic, self.world.people) = (from.traffic, from.people);
+        }
     }
 
     /// What depends on the city alone.

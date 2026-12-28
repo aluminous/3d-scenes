@@ -10,7 +10,7 @@ use crate::gpu::Gpu;
 use crate::light::Hour;
 use crate::math::*;
 use crate::rays::Traced;
-use crate::scene::{Quality, Scene, Style};
+use crate::scene::{self, Quality, Scene, Style};
 
 /// What can change from one frame to the next.
 #[derive(Clone, Copy, Debug)]
@@ -69,8 +69,9 @@ enum Tour {
     Flies,
 }
 
-pub struct Wallpaper {
-    scene: Scene,
+/// `S` is the scene, or what it leaves to the next one.
+pub struct Wallpaper<S = Scene> {
+    scene: S,
     quality: Quality,
     choice: Choice,
     tour: Tour,
@@ -88,6 +89,31 @@ pub struct Wallpaper {
     by_hand: bool,
     /// a finger or a mouse button was down in the frame before
     held: bool,
+    /// it goes on from where another one was, and has not drawn yet
+    goes_on: bool,
+}
+/// What a wallpaper leaves to the one that takes its place on another graphics device.
+pub type Moment = Wallpaper<scene::Moment>;
+
+impl<S> Wallpaper<S> {
+    /// The same with another scene, made of this one.
+    fn with<T>(self, quality: Quality, make: impl FnOnce(S) -> T) -> Wallpaper<T> {
+        Wallpaper {
+            scene: make(self.scene),
+            quality,
+            choice: self.choice,
+            tour: self.tour,
+            view: self.view,
+            stayed: self.stayed,
+            page: self.page,
+            tilt: self.tilt,
+            tall: self.tall,
+            unit: self.unit,
+            by_hand: self.by_hand,
+            held: self.held,
+            goes_on: true,
+        }
+    }
 }
 
 /// With GSR 2, a picture has so many times as many pixels along an edge, and this share of them is drawn. It looks about as
@@ -143,17 +169,11 @@ fn tour(settings: &[f32]) -> Tour {
 impl Wallpaper {
     /// Builds the city and traces its first clouds. What `quality` says about detail counts until the end.
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
-        let quality = Quality { gsr2: first.gsr2 || first.metalfx, metalfx: first.metalfx, ..effort(quality).0 };
-        let choice = choice(first.settings);
-        let world = World::build(choice.0, choice.1, quality.much);
-        let mut scene = Scene::new(Gpu { device, queue, timer: None }, format, world, quality);
-        scene.begin_at(light(first.hour));
-        scene.set_style(style(first.settings), true);
-        while scene.load() < 1.0 {}
+        let (scene, quality) = Self::scene(device, queue, format, quality, first);
         let mut w = Self {
             scene,
             quality,
-            choice,
+            choice: choice(first.settings),
             tour: tour(first.settings),
             view: 0,
             stayed: 0.0,
@@ -163,9 +183,45 @@ impl Wallpaper {
             unit: [400.0, 1.0],
             by_hand: false,
             held: false,
+            goes_on: false,
         };
         w.jump();
         w
+    }
+
+    /// The same, but goes on from where another one was: with the same view, traffic and people. If another city is asked
+    /// for by now, it begins there.
+    pub fn again(
+        device: Device,
+        queue: Queue,
+        format: TextureFormat,
+        quality: u32,
+        first: &Input,
+        moment: Moment,
+    ) -> Self {
+        if choice(first.settings) != moment.choice {
+            return Self::new(device, queue, format, quality, first);
+        }
+        let (mut scene, quality) = Self::scene(device, queue, format, quality, first);
+        moment.with(quality, |was| {
+            scene.go_on(was);
+            scene
+        })
+    }
+    pub fn leave(self) -> Moment {
+        let quality = self.quality;
+        self.with(quality, Scene::leave)
+    }
+
+    fn scene(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> (Scene, Quality) {
+        let quality = Quality { gsr2: first.gsr2 || first.metalfx, metalfx: first.metalfx, ..effort(quality).0 };
+        let choice = choice(first.settings);
+        let world = World::build(choice.0, choice.1, quality.much);
+        let mut scene = Scene::new(Gpu { device, queue, timer: None }, format, world, quality);
+        scene.begin_at(light(first.hour));
+        scene.set_style(style(first.settings), true);
+        while scene.load() < 1.0 {}
+        (scene, quality)
     }
 
     /// `width` and `height`: of the window, in pixels. `density`: how many of them go to a dp. Returns the size of the
@@ -176,13 +232,15 @@ impl Wallpaper {
         let [w, h] = [width, height].map(|n| f64::from(n.max(1)));
         let wanted = sharp / within(density, 0.5, 10.0);
         let scale = wanted.min(most / w.max(h)).min(1.0);
-        self.tall = clamp(2.0 - 2.0 * w / h, 0.0, 1.0);
+        let tall = clamp(2.0 - 2.0 * w / h, 0.0, 1.0);
+        let stays = self.goes_on && tall == self.tall;
+        self.tall = tall;
         let size = [w, h].map(|n| (n * scale).round().max(2.0) as u32);
         // where the window has fewer pixels than wanted, no fewer are drawn for that
         self.scene.resize_from(DRAWN * wanted / scale, size);
         let unit = h.min(w * 1.2);
         self.unit = [unit / within(density, 0.5, 10.0), unit / h];
-        if !self.by_hand {
+        if !self.by_hand && !stays {
             self.jump();
         }
         (size[0], size[1])
@@ -191,7 +249,8 @@ impl Wallpaper {
     /// Draws one frame.
     pub fn frame(&mut self, target: &TextureView, input: &Input) {
         let dt = within(input.dt, 0.0, 0.1);
-        let back = dt == 0.0;
+        // somebody who switches something on or off wants to see the same as before
+        let back = dt == 0.0 && !std::mem::take(&mut self.goes_on);
         if back && self.scene.time() > REWIND {
             self.scene.rewind();
         }
@@ -205,7 +264,7 @@ impl Wallpaper {
         self.scene.set_style(style(input.settings), back);
         self.scene.blur = clamp(setting(input.settings, 4, 0.4), 0.0, 1.0) * 32.0;
         self.obey(&input.moves);
-        self.travel(tour(input.settings), dt, input.moves.on > 0);
+        self.travel(tour(input.settings), dt, back, input.moves.on > 0);
         self.follow(input, dt);
         self.scene.frame(target, dt);
     }
@@ -282,8 +341,7 @@ impl Wallpaper {
         }
     }
     /// `shown`: the app itself is in front, so whoever chooses a way to look at the city sees it at once.
-    fn travel(&mut self, tour: Tour, dt: f64, shown: bool) {
-        let back = dt == 0.0;
+    fn travel(&mut self, tour: Tour, dt: f64, back: bool, shown: bool) {
         if tour != self.tour {
             self.tour = tour;
             self.stayed = STAY;

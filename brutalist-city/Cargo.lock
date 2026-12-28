@@ -83,6 +83,7 @@ dependencies = [
  "glam",
  "metalfx",
  "naga",
+ "pollster",
  "wgpu",
 ]
 

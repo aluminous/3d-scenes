@@ -198,6 +198,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
     let mut hopeless = false; // it fails without any extra, too, so none is to blame
     let mut told = 0.0; // the resolution that the scene has heard of, which may take a window of another size
     let mut missed = Moves::default(); // what was done by hand since the last frame that was drawn
+    let mut again = None; // the window that still shows the last picture of a scene that is made again on purpose
     let (mut watched, mut seen) = (false, None::<Instant>); // whether the scene measures its frames, and when it last drew one, none if out of sight since
     let release = |scene: &Option<Scene>, on: &mut Option<Attached>| {
         if let Some(old) = on.take() {
@@ -233,7 +234,8 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
                 let extras = unsafe { (api.extras)(p) };
                 s = shared.lock();
                 s.extras = Some(extras);
-                if s.id == id {
+                // the last picture stays until the new scene has one, so that both can be compared
+                if s.id == id && again != Some(id) {
                     s.held = id;
                     drop(s);
                     unsafe { (api.cover)(p, window.raw, window.width, window.height, color.as_ptr()) }
@@ -244,6 +246,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
                 drop(s);
                 drop(window);
                 x.ready = unsafe { (api.load)(p, look.quality, &first) };
+                again = None;
                 if x.ready { scene = Some(x); missing = Some(why(api, "")).filter(|m| !m.is_empty()); }
             }
             s = shared.lock();
@@ -286,7 +289,13 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         if answer == DRAWN { told = look.resolution; }
         let mut cost = Cost::default();
         if watch && answer == DRAWN { unsafe { (api.cost)(p, &mut cost) } }
-        if answer == LOST || answer == RENEW { release(&scene, &mut on); scene = None; failures += (answer == LOST) as u32; }
+        if answer == LOST || answer == RENEW {
+            release(&scene, &mut on);
+            again = (answer == RENEW).then_some(id);
+            if again.is_some() { unsafe { (api.leave)(p) } }
+            scene = None;
+            failures += (answer == LOST) as u32;
+        }
         let step = Duration::from_secs_f32(1.0 / look.fps.clamp(1.0, 240.0));
         next = if answer == DRAWN { (next + step).max(Instant::now().checked_sub(step).unwrap_or(now)) } else { Instant::now() + Duration::from_millis(30) + if answer == LOST { pause(failures).max(if tried == 0 { Duration::ZERO } else { SECOND_THOUGHTS }) } else { Duration::ZERO } };
         let loss = (answer == LOST).then(|| why(api, "The graphics device stopped."));

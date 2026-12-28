@@ -32,7 +32,7 @@ Every scene can draw 30 or 60 frames a second, or as many as the display shows i
 
 ## Ray tracing and GSR 2
 
-Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched.
+Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched. It then goes on where it was, with the same view, time, weather, traffic and people, and the last picture stays until the new one is there: so one can compare them.
 
 - **Ray tracing** finds out what is mirrored and where light comes from, with Vulkan's ray queries. Few phones have them; on the others the switch is greyed out and says why. wgpu still calls its support an experiment.
 - **GSR 2** is Qualcomm's Snapdragon Game Super Resolution 2: the scene draws fewer pixels than it shows and fills in the others. It runs on any graphics chip. Its license is shown with the switch.

@@ -14,10 +14,16 @@ mod driver;
 use abi::*;
 use driver::{note, Kept};
 use finish::Finish;
+use std::any::Any;
+use std::cell::RefCell;
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc, OnceLock};
 use std::time::Instant;
 use wgpu::*;
+
+/// What a scene hands to the one that takes its place.
+pub type Moment = Box<dyn Any>;
+thread_local! { static MOMENT: RefCell<Option<Moment>> = const { RefCell::new(None) }; }
 
 /// The three calls of INTERFACE.md.
 pub trait Core: Sized {
@@ -33,6 +39,13 @@ pub trait Core: Sized {
     /// The same for tracing rays, given what it needs otherwise.
     fn limits_for_rays(usual: Limits) -> Limits { usual }
     fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> impl std::future::Future<Output = Self>;
+    /// Optional. The scene is to be made again, with other extras or for another quality: what the new one needs to look as if nothing had happened, such as the camera.
+    fn leave(self) -> Option<Moment> { None }
+    /// Like `new`, but goes on from what `leave` gave.
+    fn again(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input, moment: Moment) -> impl std::future::Future<Output = Self> {
+        drop(moment);
+        Self::new(device, queue, format, quality, first)
+    }
     fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32);
     fn frame(&mut self, target: &TextureView, input: &Input);
     /// For how many seconds each picture may stay on screen before the next is drawn. Longer saves power. A hand on the controls does not have to wait.
@@ -211,11 +224,17 @@ impl<C: Core> Stage<C> {
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
         (self.quality, self.share) = (quality, first.resolution);
         let first = &Input { extras: self.extras, ..*first };
-        self.core = Some(pollster::block_on(C::new(self.device.clone(), self.queue.clone(), self.formats().0, quality, first)));
+        let (device, queue, format) = (self.device.clone(), self.queue.clone(), self.formats().0);
+        self.core = Some(match MOMENT.take() {
+            Some(moment) => pollster::block_on(C::again(device, queue, format, quality, first, moment)),
+            None => pollster::block_on(C::new(device, queue, format, quality, first)),
+        });
         let well = !self.lost.load(Ordering::Relaxed);
         if well { self.keep(); driver::runs(); }
         well
     }
+
+    pub fn leave(&mut self) { MOMENT.set(self.core.take().and_then(C::leave)); }
 
     /// Whether the adapter has to make the picture larger.
     fn enlarges(&self) -> bool { self.extras & METALFX & !C::EXTRAS != 0 }
@@ -462,6 +481,7 @@ pub mod c {
         std::ptr::copy_nonoverlapping(s.as_ptr(), text as *mut u8, n);
         *text.add(n) = 0;
     }
+    pub unsafe extern "C" fn leave<C: Core>(p: *mut c_void) { stage::<C>(p).leave() }
     pub unsafe extern "C" fn close<C: Core>(p: *mut c_void) { drop(Box::from_raw(p as *mut Stage<C>)) }
 }
 
@@ -473,7 +493,7 @@ macro_rules! export_scene {
             use adapter::{abi::*, c};
             static API: Api = Api {
                 abi: ABI, open: c::open::<$core>, cover: c::cover::<$core>, load: c::load::<$core>, attach: c::attach::<$core>,
-                detach: c::detach::<$core>, frame: c::frame::<$core>, picture: c::picture::<$core>, close: c::close::<$core>,
+                detach: c::detach::<$core>, frame: c::frame::<$core>, picture: c::picture::<$core>, leave: c::leave::<$core>, close: c::close::<$core>,
                 watch: c::watch::<$core>, cost: c::cost::<$core>, wait: c::wait::<$core>, extras: c::extras::<$core>, chip: c::chip::<$core>, why: c::why,
             };
             &API
