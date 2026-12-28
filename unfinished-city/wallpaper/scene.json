@@ -27,8 +27,8 @@
     { "id": "light", "name": "Light", "actions": [{ "id": "sun", "name": "Move the sun" }] }
   ],
   "sections": [
-    { "name": "Sheet", "controls": ["sheet", "turns", "hold", "fly"] },
-    { "name": "Drawing", "controls": ["night", "light", "flip", "border"] },
+    { "name": "Sheet", "controls": ["sheet", "turns", "hold", "fly", "motion"] },
+    { "name": "Drawing", "controls": ["night", "light", "hour", "flip", "border"] },
     { "name": "Performance", "controls": ["performance"] }
   ]
 }

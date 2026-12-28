@@ -32,8 +32,8 @@ final class Scene {
     private static final int PARTS = 8;
 
     String id, name, about;
-    /** All of its scene.json, if its controls are to be shown in sections by Panel, or null. */
-    String json;
+    /** All of its scene.json, for Panel. */
+    final String json;
     int color;
     boolean hour, tilt, down, page, touch;
     /** What can be done by hand while the scene has the whole screen to itself. walk: with a thumb stick. */
@@ -76,7 +76,7 @@ final class Scene {
     private Scene(JSONObject o) throws JSONException {
         id = o.getString("id");
         name = o.getString("name");
-        if (o.has("sections")) json = o.toString();
+        json = o.toString();
         about = o.getString("about");
         color = Color.parseColor(o.getString("color"));
         String uses = o.getJSONArray("uses").toString();

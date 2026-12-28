@@ -4,7 +4,7 @@
 Needs ANDROID_HOME with an NDK, build-tools and a platform, a JDK, and Rust with the target for the phone.
 --quick  leaves out the slow optimizing, for trying things in an emulator
 --test   puts the test scene in too (it is always in when there is no other)
---trial  an app of its own, "Scenes trial", that can be installed beside the usual one, with the controls in sections (Panel.java)
+--trial  an app of its own, "Scenes trial", that can be installed beside the usual one
 --only   only these scenes, by their folders
 --check  does all that needs no Android tools beyond aapt2: checks every scene's files, makes the sources and compiles the Java.
          Set AAPT2, ANDROID_JAR for the classes and ANDROID_RES for the system's resources."""
@@ -42,6 +42,9 @@ def sections(s, f):
     need(not unknown, f, f"sections: no such controls: {', '.join(sorted(unknown))}")
     lost = (live | {t["id"] for t in s["settings"]}) - set(listed) - {c for g in listed for c in groups.get(g, [])}
     need(not lost, f, f"sections: these controls are in none: {', '.join(sorted(lost))}")
+    # what the app has to offer for the scene must have its place, too
+    asked = {"performance"} | ({"hour"} if "hour" in s["uses"] else set()) | ({"motion"} if {"tilt", "down"} & set(s["uses"]) else set())
+    need(asked <= set(listed), f, f"sections: these are missing, going by uses: {', '.join(sorted(asked - set(listed)))}")
     for t in s["settings"]:
         only = t.get("wallpaper_only")
         need(only in (None, True) or only == t["choices"][-len(only):], f, f"setting {t['name']}: wallpaper_only must be true, or the last of the choices")
@@ -54,7 +57,7 @@ def read(folder):
         return f
     f, thumb = find("scene.json"), find("thumb.webp")
     s = json.loads(f.read_text())
-    need(set(s) - {"benchmark", "live", "sections", "theme"} == {"id", "name", "about", "color", "uses", "settings"}, f, "needs exactly id, name, about, color, uses and settings, and may have benchmark, live and sections")
+    need(set(s) - {"benchmark", "live"} == {"id", "name", "about", "color", "uses", "settings", "sections", "theme"}, f, "needs exactly id, name, about, color, uses, settings, sections and theme, and may have benchmark and live")
     need(re.fullmatch(r"[a-z][a-z0-9_]*", s["id"]), f, "id: small letters, digits and _")
     need(re.fullmatch(r"#[0-9a-fA-F]{6}", s["color"]), f, "color: #rrggbb")
     need(set(s["uses"]) <= {"hour", "tilt", "down", "page", "touch", "rays", "gsr2", "look", "zoom", "walk", "fly", "resolution"}, f, "uses: unknown input")
@@ -63,7 +66,7 @@ def read(folder):
     for t in s["settings"]:
         if "choices" in t: need(set(t) - PAGE == {"name", "choices", "default"} and t["default"] in range(len(t["choices"])), f, f"setting {t['name']}: default must be one of the choices, counted from 0")
         else: need(set(t) - PAGE == {"name", "from", "to", "default"} and t["from"] <= t["default"] <= t["to"] and t["from"] < t["to"], f, f"setting {t['name']}: needs from <= default <= to")
-    if "sections" in s: sections(s, f)
+    sections(s, f)
     if b := s.get("benchmark"):
         need(set(b) == {"name", "parts", "cases"} and b["cases"] and len(b["parts"]) <= 24, f, "benchmark: needs exactly name, parts and cases, and at most 24 parts")
         for c in b["cases"]: need({"name"} <= set(c) <= {"name", "hour", "with"} and set(c.get("with", [])) <= set(b["parts"]), f, f"benchmark, {c.get('name')}: needs a name, and may have an hour and with, which names some of the parts")
@@ -116,13 +119,11 @@ for d in ("java/app/scenes", "res/xml", "res/values", "res/drawable-nodpi", "ass
 xml = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
 quoted = lambda s: xml(s).replace("\\", "\\\\").replace("'", "\\'")
 trial = "--trial" in flags
-(gen / "assets/scenes.json").write_text(json.dumps([s if trial else {k: v for k, v in s.items() if k != "sections"} for s, _, _ in scenes], ensure_ascii=False))
-if trial:
-    # one script instead of modules, which a page without an address can't load
-    web = lambda name: (APP.parent / "controls/web" / name).read_text()
-    script = "\n".join(re.sub(r"^(import .*|export )", "", web(name), flags=re.M) for name in ("hands.js", "panel.js"))
-    page = (HERE / "panel.html").read_text().replace("/*panel.css*/", web("panel.css")).replace("/*panel.js*/", script)
-    (gen / "assets/panel.html").write_text(page)
+(gen / "assets/scenes.json").write_text(json.dumps([s for s, _, _ in scenes], ensure_ascii=False))
+# the controls: one script instead of modules, which a page without an address can't load
+web = lambda name: (APP.parent / "controls/web" / name).read_text()
+script = "\n".join(re.sub(r"^(import .*|export )", "", web(name), flags=re.M) for name in ("hands.js", "panel.js"))
+(gen / "assets/panel.html").write_text((HERE / "panel.html").read_text().replace("/*panel.css*/", web("panel.css")).replace("/*panel.js*/", script))
 # GSR 2 has a license that the app has to show
 if any("gsr2" in s["uses"] for s, _, _ in scenes):
     license = next((f for d in folders for f in (APP.parent / d.name).glob("core/**/gsr2-license.txt")), None)

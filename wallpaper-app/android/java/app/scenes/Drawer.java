@@ -18,7 +18,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
-/** A sheet at the bottom of the screen. Pull its handle down to close it, or its contents once they are at their top. Closed, it leaves a small see-through icon to tap or pull up. Touches beside it go to whatever is behind. */
+/** Stands in for Panel on phones that can't show it. A sheet at the bottom of the screen. Pull its handle down to close it, or its contents once they are at their top. Closed, it leaves a small see-through icon to tap or pull up. Touches beside it go to whatever is behind. */
 final class Drawer extends FrameLayout {
     private final LinearLayout sheet;
     private final ScrollView scroll;

@@ -19,8 +19,8 @@ adb shell am start -n app.scenes/.Main
 ```
 
 Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
-1. The picker shows a card for each scene. Tapping one opens the scene, playing, with its settings in a drawer.
-2. Time of day, detail, water color and speed change the picture. The drawer closes with a pull down or a tap on its handle, and leaves a small icon that opens it by tap or pull. A drag on the scene turns the view, two fingers zoom, and where one can walk a thumb at the lower left brings up a stick; where one can fly there are buttons for up and down.
+1. The picker shows a card for each scene. Tapping one opens the scene, playing, with its settings in the common controls.
+2. Time of day, detail, water color and speed change the picture. A tap on the scene puts the controls aside, and the last one used stays at hand and leads back. A drag on the scene turns the view, two fingers zoom, and where one can walk a thumb at the lower left brings up a stick; where one can fly there are buttons for up and down.
 3. **Set as wallpaper** opens Android's preview. After setting it, home and lock screen show it, and the card in the picker has a tick.
 4. The settings gear in Android's preview opens the same scene page.
 5. With another app in front, the `scene` threads use no processor time.
@@ -57,6 +57,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Rays took the way through Vulkan (`adapter/driver.rs`) for the first time, on a Mac with Mesa's software driver. Both cities come out as they do on Metal; what went wrong before is in their notes. That driver takes fewer triangles than wgpu asks for, so the app does not offer rays on it. To try that, lower `max_blas_primitive_count` in `limits_for_rays` for the time being.
 - The time that the graphics chip spends on a frame is right on Apple's chips, too: they can only read the clock where a pass ends, and the readings are fetched once the frame is done.
 - Hands: fingers, mouse, keys and game controllers mean the same in every scene, on the web, on Android and on the Mac. What they mean is worked out in `../controls`, and each scene gets it as `Moves` (INTERFACE.md). ABI 5. The wallpaper itself gets none of it.
+- The common controls of `../controls` for every scene, as on the web pages; the drawer is only for phones without a usable WebView. `controls/tests/app.test.mjs` goes through all of them with a made-up phone.
 - A choice of resolution and of up to as many frames a second as the screen shows. Only the overgrown yard and the brutalist city follow the resolution so far, as a trial. The other scenes still have ways of their own to draw less when it gets slow.
 
 ## Speed on a phone

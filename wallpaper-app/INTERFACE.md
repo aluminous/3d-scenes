@@ -67,7 +67,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 
 `uses` lists the inputs the scene reads, `rays` if it can trace them, and `gsr2` if it can use that. Four words say what can be done by hand: `look`, `zoom`, `walk` (the app shows a thumb stick) and `fly` (buttons for up and down); the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
 
-**For the common controls** there can be `sections`, `live` and `theme`. The scene's web page uses them, and so does the trial app (`build.py --trial`). The usual app does not look at them yet: its drawer shows `settings` as ever.
+**The common controls** are made from `sections`, `theme` and `live`, which can be left out. They are the same in the app and on the scene's web page. (The two examples here are parts of one file.)
 
 ```json
 "settings": [
@@ -88,7 +88,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 ]
 ```
 
-- `sections` lists the controls by `id`, in the order they are shown. Name them as it suits the scene, and put first what most people want. Every setting then needs an `id`. `hour`, `resolution`, `rate`, `gsr2` and `speed` are the same in every scene, and only have to be named.
+- `sections` lists the controls by `id`, in the order they are shown. Name them as it suits the scene, and put first what most people want. Every setting then needs an `id`. `hour`, `resolution`, `rate`, `gsr2` and `speed` are the same in every scene, and only have to be named. So is `motion`, for scenes that use `tilt` or `down`. The build stops if a scene uses `hour`, or one of these two, and does not say where the control for it goes.
 - Two names stand for several controls: `hour` for the time of day, and `performance` for detail, resolution, frame rate and the like. What a scene or the app around it does not know is not shown, and a section without anything in it has no tab.
 - `theme` has the colors `ink`, `paper` and `accent`, and `round`, how round the corners are in pixels.
 - A setting with `"wallpaper_only": true` is not on the page. With a list of its last choices, only those are missing there.

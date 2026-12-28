@@ -51,7 +51,7 @@ To use them:
 - The looks come from `theme` in the `scene.json`, and the font from the page.
 - What is the page's own, such as sound or links to places, goes in between: see `face` in `shipping-yard/web/main.js`.
 
-All pages have these. In the app they lie over the scene in a web page, `wallpaper-app/android/panel.html`, so far only in the trial app.
+All pages have these. In the app they lie over the scene in a web page, `wallpaper-app/android/panel.html`.
 
 `hands.js` is behind the pages of the overgrown yard, the brutalist city, the rolling dunes, the archipelago, the unfinished city and the six forests. The other pages have the same keys, but still listen to them with code of their own.
 

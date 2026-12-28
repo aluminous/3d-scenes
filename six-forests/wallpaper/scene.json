@@ -39,7 +39,7 @@
     { "id": "bright", "name": "Highlights brighter than white", "toggle": true }
   ],
   "sections": [
-    { "name": "Place", "controls": ["forest", "view", "land", "mode", "map"] },
+    { "name": "Place", "controls": ["forest", "view", "land", "mode", "map", "motion"] },
     { "name": "Weather", "controls": ["hour", "passes", "weather", "still", "sound"] },
     { "name": "Lens", "controls": ["focal", "aperture", "focus", "sharp", "ev", "bright"] },
     { "name": "Performance", "controls": ["performance"] }

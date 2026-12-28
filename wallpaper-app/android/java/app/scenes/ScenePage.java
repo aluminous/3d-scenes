@@ -39,7 +39,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private TextView speed, aboutRays;
     private FrameLayout root;
     private Hands hands;
-    private Panel panel; // or a Drawer, for scenes without sections and phones that can't show the panel
+    private Panel panel; // or a Drawer, on phones that can't show the panel
     private boolean measuring;
 
     @Override protected void onCreate(Bundle b) {
@@ -75,9 +75,9 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         corner.addView(speed, new FrameLayout.LayoutParams(-2, -2));
         Ui.inset(corner, in);
         FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-2, -2);
-        if (scene.json != null) at.topMargin = Ui.dp(this, 130); // the panel has its title there
+        at.topMargin = Ui.dp(this, 130); // the panel has its title there
         root.addView(corner, at);
-        try { if (scene.json != null) panel(); }
+        try { panel(); }
         catch (RuntimeException e) { panel = null; } // a phone without a WebView
         if (panel == null) addDrawer();
         setContentView(root);
