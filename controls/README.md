@@ -5,7 +5,8 @@ What the scenes share: how one moves in them, and how they keep pace with the gr
 - `src/hands.rs` takes in fingers, mouse, wheel, keys and game controllers, and gives out `Moves` once per frame: walk, turn, rise, come closer, tap.
 - `src/beat.rs` picks the pictures of the screen that get a frame, for 30 or 60 a second or as many as the screen shows.
 - `src/pace.rs` trades resolution and detail for a steady frame rate, or keeps to a resolution that somebody chose.
-- `web/hands.js` hangs the first of these on a page. The build scripts of the pages that use it copy it along.
+- `src/panel.rs` is what the controls on the screen say to a scene, and it to them.
+- `web/hands.js` hangs the first of these on a page. `web/panel.js` and `web/panel.css` make the controls on the screen. The build scripts of the pages that use them copy them along.
 
 ## What does what
 
@@ -33,8 +34,26 @@ The core takes a `Moves` and does with it what suits it. `moves.on` is 0 behind 
 - In the app, `Input.moves` brings them (see `wallpaper-app/INTERFACE.md`).
 - On a page, the class that JavaScript sees holds a `Hands`, gets its calls with `controls::page_hands!(Stage, hands);`, and asks for `hands.next(seconds)` in every frame.
 
+## The controls on the screen
+
+A page's controls come from the scene's `scene.json`, which `wallpaper-app/INTERFACE.md` explains. They are in sections, one open at a time, and each scene has its own.
+
+They are made for trying things out: change something, look at it, change it some more.
+
+- While a slider is held, everything but that slider makes way for the picture.
+- A tap on the picture, H, or the arrow at the right puts all of it aside. One button stays, with the control used last and how it is set, such as "Dust 80 %". It fades after eight seconds and comes back with the next touch or move of the mouse.
+- That button, or H, goes back to the same section, scrolled as it was, with that control lit up for a moment. After H the arrow keys change it at once.
+
+To use them:
+
+- In Rust, the class that JavaScript sees is a `Panel` (`set`, `act`, `get`, `news`) and gets its calls with `controls::page_panel!(Stage);`. The scene has the last word: the page asks it ten times a second how everything stands. So a tour that a hand has stopped, or an hour that goes on, is seen by itself.
+- In the page, `panel({ about, scene, canvas, keep, changed })`, then `restore()` once the scene is there and whenever it had to be made again, and `look(now)` in every frame. `rolling-dunes/web/page.js` shows how.
+- The page gives the looks: `--ink`, `--paper`, `--accent`, `--round`, and its font.
+
+The rolling dunes are the first page with these. The others still have controls of their own.
+
 So far the pages of the overgrown yard, the brutalist city and the rolling dunes do that. The other pages have the same keys, but still listen to them with code of their own.
 
 A change in here counts as one of every scene that uses it when pages are published, see `.github/pages/pages.py`.
 
-Tests: `cargo test`, and `node --test tests/hands.test.mjs` for the page module.
+Tests: `cargo test`, and `node --test tests/*.test.mjs` for the page modules. `panel.test.mjs` needs Playwright with its Chromium, and is skipped without.

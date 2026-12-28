@@ -1,6 +1,7 @@
 // What the visitor sees around the canvas and does with it. The scene itself is in Rust.
 import init, {Dunes} from './web.js';
-import {hands, RATES, RESOLUTIONS} from './hands.js';
+import {hands} from './hands.js';
+import {panel} from './panel.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -54,28 +55,6 @@ function resize() {
   dunes.resize(w, h, Math.min(1, SHARP/own));
 }
 
-/* ───────── what changes with time ───────── */
-
-/** What the visitor asked for, and what is shown, which follows a little behind. */
-const want = {hour: 17, wind: .5, dust: .25, photo: 1};
-const is = {...want};
-let place = 1, passes = false, still = false, telling;
-/** The number of the endless flight. */
-const FLIGHT = 9;
-
-function follow(dt) {
-  if (passes && !still) {
-    want.hour = (want.hour + dt*.2) % 24;
-    $('hour').value = want.hour;
-    write();
-  }
-  // the short way round the clock
-  const way = ((want.hour - is.hour + 36) % 24) - 12;
-  is.hour = (is.hour + way*(1 - Math.exp(-dt*3)) + 24) % 24;
-  for (const k of ['wind', 'dust', 'photo']) is[k] += (want[k] - is[k])*(1 - Math.exp(-dt*2));
-  for (const k of ['hour', 'wind', 'dust', 'photo']) dunes[k] = is[k];
-}
-
 /* ───────── each frame ───────── */
 
 function frame(now) {
@@ -90,16 +69,16 @@ function frame(now) {
     try {
       resize();
       hand.look();
-      follow(dt);
       dunes.draw(dt);
-      watch();
+      if (dunes.tapped()) controls.tapped();
+      controls.look(now);
+      link();
     } catch (e) {
       // better a word than a black picture
       console.error(e);
       fail('Something went wrong, and the picture stopped.', true);
       return;
     }
-    growing();
     tell(now);
   }
   requestAnimationFrame(frame);
@@ -138,14 +117,10 @@ async function reopen() {
     [dunes, here, size] = [next, true, ''];
     if (window.__OPT) window.__dunes = dunes;
     hand.size();
-    if (land || sand) dunes.make(land, sand);
-    dunes.film(moves);
-    dunes.upscale(picture.gsr);
-    dunes.set_resolution(picture.resolution);
-    dunes.set_rate(picture.rate);
+    dunes.set_control('land', land);
+    controls.restore(['place']);
     if (still) dunes.pause();
     resize();
-    follow(0);
     await begin();
     losses.came = performance.now();
     requestAnimationFrame(frame);
@@ -172,38 +147,43 @@ function tell(now) {
   const rate = 1000*told.frames/(now - told.time);
   [told.frames, told.time] = [0, now];
   const wrong = dunes.wrong();
-  $('speed').textContent = wrong ? `The graphics driver complains: ${wrong.slice(0, 300)}`
-    : `${rate.toFixed(rate < 10 ? 1 : 0)} frames a second, ${drawn()}`;
+  controls.info('speed', wrong ? `The graphics driver complains: ${wrong.slice(0, 300)}`
+    : `${rate.toFixed(rate < 10 ? 1 : 0)} frames a second, ${drawn()}`);
 }
 
 /* ───────── what the visitor does ───────── */
 
-let greeted = false;
 /** Whether there is a scene that can hear of it. */
 let here = false;
+/** Whether everything stands still. */
+let still = false;
+/** Where we are, and the number of the land there: what a scene that has to be opened again starts with. */
+let place, land = 0;
+/** The number of the endless flight. */
+const FLIGHT = 9;
+
+/** The controls, once it is known which there are. */
+let controls;
 
 // What fingers, mouse, keys and game controllers mean is the same for every scene (`controls`). Here is what else keys do.
 const hand = hands({
   canvas,
   scene: () => here ? dunes : null,
   stick: $('stick'),
-  digit: n => go(n - 1),
+  digit: n => dunes.set_control('place', n - 1),
   used() {
-    if (greeted) return;
-    greeted = true;
-    clearTimeout(telling);
-    telling = setTimeout(quiet, 1600);
+    controls?.quiet(1600);
   },
   keys: {
-    Digit0: () => go(9), Numpad0: () => go(9),
+    Digit0: () => dunes.set_control('place', 9), Numpad0: () => dunes.set_control('place', 9),
     Space() {
       still = dunes.pause();
-      if (still) advise('Everything stands still. Space lets it go on.', 6000);
-      else quiet();
+      if (still) controls.say('Everything stands still. Space lets it go on.', 6000);
+      else controls.quiet();
     },
-    KeyH: () => document.body.classList.toggle('bare'),
-    KeyT: () => film(moves === 2 ? 0 : 2),
-    KeyF: () => $('full').click(),
+    KeyH: () => controls.toggle(),
+    KeyT: () => dunes.set_control('camera', dunes.control('camera') === 2 ? 0 : 2),
+    KeyF: () => controls.fill(),
   },
 });
 
@@ -212,46 +192,31 @@ addEventListener('click', e => {
   if (e.pointerType !== 'touch' && (e.detail && e.target.closest?.('button') || e.target.type === 'range')) canvas.focus({preventScroll: true});
 });
 
-function clock(hour) {
-  const m = Math.round(hour*60) % 1440;
-  return `${Math.floor(m/60)}:${String(m % 60).padStart(2, '0')}`;
+const advice = touchy
+  ? 'Drag to look around, spread two fingers to come closer, push in the lower left to walk. Tap the picture to see it without the controls.'
+  : 'Drag to look around, scroll to come closer. W A S D walk, E and Q go up and down. Click the picture, or press H, to see it without the controls.';
+
+/** Something is another way now, whoever has done that. */
+function changed(id, value) {
+  if (id === 'place') {
+    place = value;
+    if (value === FLIGHT) {
+      controls.say(touchy ? 'Tap twice to go on to the next flight. The left thumb sets the pace.'
+        : 'Press “Endless flight” again to go on to the next flight. W and S set the pace.', 9000);
+    }
+  }
 }
 
-function write() {
-  $('hourt').textContent = clock(want.hour);
-  for (const k of ['wind', 'dust']) $(k + 't').textContent = `${Math.round(want[k]*100)}%`;
-}
-
-/** What the camera does by itself, as `Dunes.film` counts it. */
-let moves = 0;
-
-function film(to) {
-  dunes.film(moves = to);
-  [...$('camera').children].forEach((b, i) => b.setAttribute('aria-pressed', i === to));
-}
-
-/** A hand may have stopped the film or brought the controls back, or a tour has gone on. */
-function watch() {
-  if (dunes.tapped()) document.body.classList.remove('bare');
-  if (moves && !dunes.filming()) film(0);
-  if (dunes.place() !== place) arrive(dunes.place());
-}
-
-/** The number of the land, 0 is the one that the scene came with; and how much sand lies there: 0 hides all ground, 1 and 2 less. */
-let land = 0;
-let sand = 0;
-let grows = false;
-
-/** Lets the wind make a land out of a number. The same number gives the same land again. */
-function make(number, much) {
-  [land, sand] = [number, much];
-  dunes.make(land, sand);
-  $('first').hidden = !land;
-  [...$('sand').children].forEach((b, i) => { b.setAttribute('aria-pressed', i === sand); });
-  // a link to it
+/** Keeps a link to the land in the address. */
+let linked = '0 0';
+function link() {
+  const now = {land: dunes.control('land'), sand: dunes.control('sand')};
+  if (linked === `${now.land} ${now.sand}`) return;
+  linked = `${now.land} ${now.sand}`;
+  land = now.land;
   try {
     const url = new URL(location.href);
-    for (const [k, v] of Object.entries({land, sand})) {
+    for (const [k, v] of Object.entries(now)) {
       if (v) url.searchParams.set(k, v);
       else url.searchParams.delete(k);
     }
@@ -259,176 +224,35 @@ function make(number, much) {
   } catch { /* then without */ }
 }
 
-/** Says how much of a land is made, as long as we wait for it. */
-function growing() {
-  const share = dunes.making();
-  if (share === undefined) {
-    if (grows) $('making').hidden = true;
-    return grows = false;
-  }
-  if (!grows) {
-    $('hint').style.opacity = 0;
-    $('making').hidden = false;
-  }
-  $('making').textContent = `The wind ${land ? `shapes land ${land}` : 'blows the ground bare'}: ${Math.floor(share*100)}\u00a0%`;
-  return grows = true;
-}
-
-/** Says something under the picture for a while, in milliseconds. */
-function advise(text, long) {
-  $('hint').textContent = text;
-  $('hint').style.opacity = 1;
-  clearTimeout(telling);
-  telling = setTimeout(quiet, long);
-}
-const quiet = () => { $('hint').style.opacity = 0; };
-
-function arrive(to) {
-  if (to !== place && !passes) {
-    want.hour = is.hour = Dunes.hours()[to];
-    $('hour').value = want.hour;
-  }
-  if (to !== place && to === FLIGHT) {
-    advise(touchy ? 'Tap twice to go on to the next flight. The left thumb sets the pace.'
-      : 'Press “Endless flight” again to go on to the next flight. W and S set the pace.', 9000);
-  }
-  place = to;
-  mark();
-  write();
-}
-
-/** Goes to a place, or back to where one stands there at first, or on to the next flight. */
-function go(to) {
-  arrive(to);
-  dunes.go(to, !calm);
-}
-
-function mark() {
-  const views = $('views');
-  [...views.children].forEach((b, i) => {
-    b.setAttribute('aria-pressed', i === place);
-    if (i === place && views.scrollWidth > views.clientWidth) {
-      views.scrollTo({left: b.offsetLeft - (views.clientWidth - b.offsetWidth)/2, behavior: calm ? 'auto' : 'smooth'});
-    }
-  });
-}
-
-function wire() {
-  Dunes.places().forEach((name, i) => {
-    const b = document.createElement('button');
-    b.textContent = name;
-    b.id = `view${i}`;
-    b.onclick = () => go(i);
-    $('views').append(b);
-  });
-  advise(touchy
-    ? 'Drag to look around, and spread two fingers to come closer. Push in the lower left to walk. Tap twice on the sand to go there.'
-    : 'Drag to look around, scroll to come closer. W A S D walk, E and Q go up and down. Click twice on the sand to go there.', 14000);
-  hand.size();
-  hand.lift($('up'), $('down'));
-
-  const pass = on => {
-    passes = on;
-    $('day').setAttribute('aria-pressed', on);
-  };
-  $('day').onclick = () => pass(!passes);
-  $('hide').onclick = () => {
-    document.body.classList.add('bare');
-    canvas.focus();
-  };
-  const fold = hidden => {
-    $('panel').hidden = hidden;
-    $('lift').hidden = !(touchy && hidden);
-    $('toggle').setAttribute('aria-expanded', !hidden);
-  };
-  $('toggle').onclick = () => fold(!$('panel').hidden);
-  $('again').onclick = () => location.reload();
-  fold(innerWidth <= 760 || innerHeight <= 480);
-  const root = document.documentElement;
-  $('full').hidden = !root.requestFullscreen;
-  // not every frame that a page is in allows it
-  $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.())?.catch(() => {});
-  $('hour').oninput = e => {
-    pass(false);
-    want.hour = +e.target.value;
-    write();
-  };
-  for (const k of ['wind', 'dust']) $(k).oninput = e => {
-    want[k] = +e.target.value;
-    write();
-  };
-  const look = photo => {
-    want.photo = photo;
-    $('photo').setAttribute('aria-pressed', !!photo);
-    $('true').setAttribute('aria-pressed', !photo);
-  };
-  [...$('camera').children].forEach((b, i) => { b.onclick = () => film(i); });
-  $('anew').onclick = () => make(1 + Math.floor(Math.random()*9999), sand);
-  $('first').onclick = () => make(0, sand);
-  [...$('sand').children].forEach((b, i) => { b.onclick = () => make(land, i); });
-  $('photo').onclick = () => look(1);
-  $('true').onclick = () => look(0);
-  const upscale = on => {
-    dunes.upscale(picture.gsr = on);
-    keep.set('gsr', on);
-    $('gsr').setAttribute('aria-pressed', on);
-    $('plain').setAttribute('aria-pressed', !on);
-  };
-  $('plain').onclick = () => upscale(false);
-  $('gsr').onclick = () => upscale(true);
-  upscale(picture.gsr);
-  choice('resolution', RESOLUTIONS, share => dunes.set_resolution(share));
-  choice('rate', RATES, fps => dunes.set_rate(fps));
-}
-
-/** How the picture is drawn: whether the land is drawn with fewer pixels, and GSR 2 makes a larger picture of them. */
-const picture = {gsr: !!(wanted.upscale ?? keep.get('gsr', false)), resolution: keep.get('resolution', 0), rate: keep.get('rate', 60)};
-
-/** Fills a row of the panel with buttons, one of them pressed. */
-function choice(id, list, use) {
-  if (!list.some(([value]) => value === picture[id])) picture[id] = list[id === 'rate' ? 1 : 0][0];
-  const buttons = list.map(([value, name]) => {
-    const b = document.createElement('button');
-    b.textContent = name;
-    b.onclick = () => {
-      keep.set(id, picture[id] = value);
-      buttons.forEach(o => o.setAttribute('aria-pressed', o === b));
-      use(value);
-    };
-    b.setAttribute('aria-pressed', value === picture[id]);
-    return b;
-  });
-  $(id).replaceChildren(...buttons);
-  use(picture[id]);
-}
-
 /* ───────── start ───────── */
 
 async function start() {
-  const [card] = await Promise.all([navigator.gpu?.requestAdapter(), init()]);
+  const [card, about] = await Promise.all([navigator.gpu?.requestAdapter(), fetch('scene.json').then(r => r.json()), init()]);
   if (!card) {
     fail('This page needs WebGPU, which this browser or its graphics driver does not offer.');
     return;
   }
   await breath();
-  place = limit(wanted.place ?? 1, 0, Dunes.places().length - 1);
-  want.hour = is.hour = wanted.hour ?? Dunes.hours()[place];
+  controls = panel({about, scene: () => here ? dunes : null, canvas, keep, changed});
+  place = limit(wanted.place ?? controls.first('place'), 0, FLIGHT);
   dunes = await Dunes.open(canvas, wanted.fine ?? .5, place, calm);
   here = true;
   if (window.__OPT) window.__dunes = dunes;
   resize();
-  wire();
-  $('hour').value = want.hour;
-  mark();
-  write();
+  hand.size();
+  hand.lift(controls.up, controls.down);
+  $('again').onclick = () => location.reload();
+  controls.restore(['place']);
   const [number, much] = ['land', 'sand'].map(k => wanted[k] ?? +new URLSearchParams(location.search).get(k));
-  if (number > 0 && number < 1e6 || much > 0) make(limit(Math.floor(number) || 0, 0, 1e6), limit(Math.round(much) || 0, 0, 2));
+  if (number > 0 && number < 1e6) dunes.set_control('land', Math.floor(number));
+  if (much > 0) dunes.set_control('sand', limit(Math.round(much), 0, 2));
+  if (wanted.hour !== undefined) dunes.set_control('hour', wanted.hour);
+  if (wanted.upscale !== undefined) dunes.set_control('gsr2', +!!wanted.upscale);
+  controls.say(advice, 14000);
   if (wanted.manual) {
     cover.remove();
-    follow(1);
     return;
   }
-  follow(0);
   await begin();
   requestAnimationFrame(t => {
     frame(t);

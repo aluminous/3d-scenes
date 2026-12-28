@@ -23,6 +23,22 @@ def run(*cmd, **kw):
 def need(ok, where, text):
     if not ok: sys.exit(f"{where}: {text}")
 
+# What only the scene's page looks at, see INTERFACE.md. KNOWN: the controls that every scene has.
+PAGE = {"id", "wallpaper_only"}
+KNOWN = {"hour", "resolution", "rate", "gsr2", "speed"}
+def sections(s, f):
+    listed = [c for part in s["sections"] for c in part["controls"]]
+    need(len(set(listed)) == len(listed), f, "sections: a control is in two places")
+    need(all("id" in t for t in s["settings"]), f, "sections: every setting needs an id")
+    live = {t["id"] for t in s.get("live", [])}
+    unknown = set(listed) - KNOWN - live - {t["id"] for t in s["settings"]}
+    need(not unknown, f, f"sections: no such controls: {', '.join(sorted(unknown))}")
+    lost = (live | {t["id"] for t in s["settings"] if t.get("wallpaper_only") is not True}) - set(listed)
+    need(not lost, f, f"sections: these controls are in none: {', '.join(sorted(lost))}")
+    for t in s["settings"]:
+        only = t.get("wallpaper_only")
+        need(only in (None, True) or only == t["choices"][-len(only):], f, f"setting {t['name']}: wallpaper_only must be true, or the last of the choices")
+
 # ---- the scenes: every folder in scenes/ is one, with its files next to it or in the scene's own folder at the top of the repository
 def read(folder):
     def find(name):
@@ -31,15 +47,16 @@ def read(folder):
         return f
     f, thumb = find("scene.json"), find("thumb.webp")
     s = json.loads(f.read_text())
-    need(set(s) - {"benchmark"} == {"id", "name", "about", "color", "uses", "settings"}, f, "needs exactly id, name, about, color, uses and settings, and may have benchmark")
+    need(set(s) - {"benchmark", "live", "sections"} == {"id", "name", "about", "color", "uses", "settings"}, f, "needs exactly id, name, about, color, uses and settings, and may have benchmark, live and sections")
     need(re.fullmatch(r"[a-z][a-z0-9_]*", s["id"]), f, "id: small letters, digits and _")
     need(re.fullmatch(r"#[0-9a-fA-F]{6}", s["color"]), f, "color: #rrggbb")
     need(set(s["uses"]) <= {"hour", "tilt", "down", "page", "touch", "rays", "gsr2", "look", "zoom", "walk", "fly", "resolution"}, f, "uses: unknown input")
     need(len(s["settings"]) <= 16, f, "at most 16 settings")
     need(len({t["name"] for t in s["settings"]}) == len(s["settings"]), f, "two settings with one name")
     for t in s["settings"]:
-        if "choices" in t: need(set(t) == {"name", "choices", "default"} and t["default"] in range(len(t["choices"])), f, f"setting {t['name']}: default must be one of the choices, counted from 0")
-        else: need(set(t) == {"name", "from", "to", "default"} and t["from"] <= t["default"] <= t["to"] and t["from"] < t["to"], f, f"setting {t['name']}: needs from <= default <= to")
+        if "choices" in t: need(set(t) - PAGE == {"name", "choices", "default"} and t["default"] in range(len(t["choices"])), f, f"setting {t['name']}: default must be one of the choices, counted from 0")
+        else: need(set(t) - PAGE == {"name", "from", "to", "default"} and t["from"] <= t["default"] <= t["to"] and t["from"] < t["to"], f, f"setting {t['name']}: needs from <= default <= to")
+    if "sections" in s: sections(s, f)
     if b := s.get("benchmark"):
         need(set(b) == {"name", "parts", "cases"} and b["cases"] and len(b["parts"]) <= 24, f, "benchmark: needs exactly name, parts and cases, and at most 24 parts")
         for c in b["cases"]: need({"name"} <= set(c) <= {"name", "hour", "with"} and set(c.get("with", [])) <= set(b["parts"]), f, f"benchmark, {c.get('name')}: needs a name, and may have an hour and with, which names some of the parts")

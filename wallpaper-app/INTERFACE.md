@@ -67,6 +67,33 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 
 `uses` lists the inputs the scene reads, `rays` if it can trace them, and `gsr2` if it can use that. Four words say what can be done by hand: `look`, `zoom`, `walk` (the app shows a thumb stick) and `fly` (buttons for up and down); the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
 
+**For the scene's web page** there can be `sections`, and `live`. The app does not look at them yet: its drawer shows `settings` as ever.
+
+```json
+"settings": [
+  { "id": "place", "name": "Place", "choices": ["Dune", "Ridge", "Another each time"], "default": 0, "wallpaper_only": ["Another each time"] },
+  { "id": "wind", "name": "Wind", "from": 0, "to": 1, "default": 0.4 },
+  { "id": "often", "name": "Land", "choices": ["The first one", "Another each day"], "default": 0, "wallpaper_only": true }
+],
+"live": [
+  { "id": "place", "default": 1 },
+  { "id": "passes", "name": "Let the day pass", "toggle": true },
+  { "id": "land", "name": "Shape", "actions": [{ "id": "generate", "name": "Generate another" }] }
+],
+"sections": [
+  { "name": "Place", "controls": ["place"] },
+  { "name": "Weather", "controls": ["hour", "passes", "wind"] },
+  { "name": "Terrain", "controls": ["land"] },
+  { "name": "Performance", "controls": ["speed", "resolution", "rate", "gsr2"] }
+]
+```
+
+- `sections` lists the controls by `id`, in the order they are shown. Name them as it suits the scene, and put first what most people want. Every setting then needs an `id`. `hour`, `resolution`, `rate`, `gsr2` and `speed` are the same in every scene, and only have to be named.
+- `live` holds what makes sense only while somebody looks: other sliders and choices, a `toggle`, or `actions`, buttons that do something once. With the `id` of a setting it changes only what it names, so that the page can have another default or more choices.
+- `wallpaper_only` is the other way round: `true`, or the last ones of the choices.
+
+What the page does with that, and what the scene has to answer: [`controls`](../controls/README.md).
+
 `benchmark` can be left out. It is for a scene that traces rays and wants to know what each part of that costs: a further comparison on the app's benchmark page.
 
 ```json
