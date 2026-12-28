@@ -1,7 +1,7 @@
 //! Makes the three calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check hands`,
-//! `check sharp`, `check days`, `check gusts` and `check slides` do a part of it each, and `check days 0 3` only every third place, from place
+//! `check sharp`, `check days`, `check gusts`, `check places` and `check slides` do a part of it each, and `check days 0 3` only every third place, from place
 //! 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on over 4 lands, of the land with the number 5.
 
 use controls::Moves;
@@ -191,6 +191,46 @@ fn quick_hands(device: &Device, queue: &Queue, plain: Input) {
         assert!(moved > 2. && back < 1.5, "{name}");
         let none = apart(&first, &look(Moves { on: 0, ..moves }));
         assert!(none < 1.5, "{name} on a home screen");
+    }
+}
+
+/// Whoever chooses another place gets there at once, also as long as the land that is asked for is not made. And a flight goes on
+/// meanwhile.
+fn chosen_places(device: &Device, queue: &Queue, plain: Input, only: Option<usize>) {
+    let apart =
+        |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>() / a.len() as f32;
+    let lands = [("the first land", 0., 0.), ("little sand", 0., 2.), ("another land each day", 1., 0.)];
+    for (_, (name, land, sand)) in lands.into_iter().enumerate().filter(|l| only.is_none_or(|k| k == l.0)) {
+        // somebody left it at another place than the first last time
+        let mut now = [3., 0., 0.25, 0., if sand > 0. { 1. } else { 0. }, land, sand];
+        let plain = Input { gsr2: land > 0., ..plain };
+        let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 0, &Input { settings: &now, ..plain });
+        let t = picture(device, w.resize(64, 138, 1., 0));
+        let mut look = |place: usize, dt: f32| {
+            now[0] = place as f32;
+            // whoever flies does so three times as fast
+            let on = Moves { on: 1, walk: [0., if place == 9 { 1. } else { 0. }], run: 1, ..Moves::default() };
+            let input = Input { dt, settings: &now, moves: on, resolution: 1., ..plain };
+            w.frame(&t.create_view(&Default::default()), &input);
+            native::bytes(device, queue, &t, 4)
+        };
+        let mut last = look(3, 0.);
+        let mut least = f32::MAX;
+        for place in [1, 6, 8, 0, 4, 2, 9] {
+            look(place, 1. / 30.);
+            let next = look(place, 1. / 30.);
+            let by = apart(&last, &next);
+            assert!(by > 5., "{name}: nobody gets to {}, the picture changes by {by:.1}", PLACES[place].name);
+            (last, least) = (next, least.min(by));
+        }
+        // the flight ends, and after a dark moment the next one begins
+        let light = |all: &[u8]| all.chunks(4).map(|p| f32::from(p[0])).sum::<f32>() / (all.len() / 4) as f32;
+        let ends = (0..500).position(|_| light(&look(9, 0.1)) < 4.);
+        let ends = ends.unwrap_or_else(|| panic!("{name}: no second flight"));
+        let next = (0..20).map(|_| look(9, 0.1)).last().expect("a picture");
+        let goes_on = apart(&next, &look(9, 0.1));
+        println!("{name}: each choice changes the picture by {least:.1} of 255 or more, and flights go on after {ends} pictures");
+        assert!(light(&next) > 20. && goes_on > 0.05, "{name}: the second flight stands still");
     }
 }
 
@@ -538,11 +578,14 @@ fn main() {
     if matches!(half.as_deref(), None | Some("hands")) {
         quick_hands(&device, &queue, plain);
     }
+    if matches!(half.as_deref(), None | Some("places")) {
+        chosen_places(&device, &queue, plain, number(2));
+    }
     if matches!(half.as_deref(), None | Some("sharp")) {
         as_sharp_as_there_is_time(&device, &queue, plain);
     }
     assert_eq!(0, wrong.load(Ordering::Relaxed));
-    if matches!(half.as_deref(), Some("hands" | "sharp")) {
+    if matches!(half.as_deref(), Some("hands" | "sharp" | "places")) {
         return;
     }
     upscaled();

@@ -229,17 +229,16 @@ impl Wallpaper {
         let mut comes = false;
         if place != self.place || back && place == ANOTHER_EACH_TIME {
             self.place = place;
-            self.scene.visit(if place < PLACES.len() { place } else { (self.scene.place() + 1) % PLACES.len() });
-            comes = true;
+            let next = (self.scene.place() + 1) % PLACES.len();
+            // who chooses the place they are at gets back to where it is seen from
+            comes = self.scene.visit(if place < PLACES.len() { place } else { next }) || self.scene.making().is_none();
         }
         let asked = [5, 6].map(|k| setting(input.settings, k, 0.));
         let chosen = std::mem::replace(&mut self.asked, asked) != asked;
         if chosen || back {
             // only somebody who has just asked for a new land wants to see how it is made
-            self.scene.make(origin(input.settings, input.day), chosen && !back);
-            comes |= chosen;
+            comes |= self.scene.make(origin(input.settings, input.day), chosen && !back);
         }
-        comes &= self.scene.making().is_none();
         comes |= self.scene.work(dt);
         if comes {
             self.camera = None;

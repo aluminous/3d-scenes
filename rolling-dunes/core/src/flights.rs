@@ -504,14 +504,15 @@ impl Flights {
         self.lights[plan.light] = self.flown;
     }
 
-    /// Goes on with what comes next. `land` and `charts`: those we fly over. `terrain`: what is known of other lands.
+    /// Goes on with what comes next. `land` and `charts`: those we fly over. `terrain`: what is known of other lands, or
+    /// nothing as long as no other should be made.
     pub fn go_on(
         &mut self,
         gpu: &Gpu,
         own: &wgpu::BindGroupLayout,
         (dt, hour): (f32, f32),
         (land, charts): (&Land, &[Arc<Chart>]),
-        terrain: &Terrain,
+        terrain: Option<&Terrain>,
     ) {
         if !std::mem::replace(&mut self.lucky, true) {
             self.chance.0 ^= hour.to_bits();
@@ -523,9 +524,7 @@ impl Flights {
             self.go_on_planning(pieces(dt));
             return;
         }
-        if self.next.is_some() || self.empty[Kind::Erg as usize] {
-            return;
-        }
+        let Some(terrain) = terrain.filter(|_| self.next.is_none() && !self.empty[Kind::Erg as usize]) else { return };
         if self.scout.is_none() {
             self.send(hour, land, charts, terrain);
         }

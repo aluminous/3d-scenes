@@ -293,9 +293,9 @@ impl Dunes {
             }
             return;
         }
-        self.scene.visit(place);
+        let elsewhere = self.scene.visit(place);
         self.resolution.rest();
-        if self.scene.making().is_none() {
+        if elsewhere || self.scene.making().is_none() {
             self.arrive();
         }
     }

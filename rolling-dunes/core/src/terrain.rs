@@ -193,12 +193,17 @@ impl Terrain {
             return false;
         }
         let Some(steps) = self.pace.next(gpu, dt, most) else { return false };
-        // another one is more urgent; but if all of the land is still to be made, that is the same work
+        let mut next = next;
         if let Some(work) = self.work.as_mut().filter(|w| w.which != next) {
             if matches!(work.stage, Stage::All(_)) && kind(work.which) == kind(next) {
+                // as long as all of the land is still to be made, that is the same work
                 work.which = next;
-            } else {
+            } else if most > 0.02 {
+                // somebody watches how this one is made
                 self.work = None;
+            } else {
+                // what has been begun is finished first: who tries one place after the other would never get any
+                next = work.which;
             }
         }
         let works = self.works.get_or_insert_with(|| Rc::new(Works::new(gpu))).clone();
