@@ -1,0 +1,22 @@
+# What the scenes share
+
+Each scene is its own program with its own renderer. This folder holds the few pieces that were the same in all of them.
+
+| Folder | What it is | Who uses it |
+|---|---|---|
+| `web/wasm.sh` | Compiles a crate to WebAssembly, runs wasm-bindgen and wasm-opt. The options are at its top. | every scene's `build.sh` for the web page |
+| `headless/` | A graphics device without a window, a canvas, reading it back, PNG files | every scene's tool for pictures and timing |
+| `timer/` | How long each pass of a frame takes on the graphics card | the cores of brutalist-city, tabletop-city and windy-hill, and their tools |
+
+The crates are no workspace of their own: a scene names them by path, and they are built with the scene's versions, as its
+`Cargo.lock` has them. So after a change here, build the scenes that use it.
+
+- `headless` asks for wgpu 31 with Vulkan and Metal. A tool keeps its own name for things (`open`, `canvas`, `save`) in a small file
+  that says what its scene wants of the device: which features, which limits.
+- `timer` has no platform code, so a core may use it. Six forests and the tropical seaside measure time in other ways and keep
+  their own.
+- `web/wasm.sh` gives wasm-opt one list of features for all scenes: what every browser with WebGPU has. It needs a recent
+  wasm-opt (the web site is built with binaryen 133); an old one stops at an option it does not know.
+
+The web site builds a scene again when `timer/` or `web/` changes and the scene uses it, see `.github/pages/pages.py`. `headless/` is in
+no page. What hands do is shared, too, in `../controls`.

@@ -53,7 +53,7 @@ To build the page into `rust/dist/` and serve it:
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130
 cd rust
-./build-web.sh         # uses wasm-opt from binaryen if it is there
+./build-web.sh         # uses a recent wasm-opt from binaryen if it is there
 python3 -m http.server 8000 --directory dist
 ```
 

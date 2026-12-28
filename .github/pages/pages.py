@@ -14,9 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENES = json.loads((ROOT / '.github/pages/scenes.json').read_text())
-NOT_PAGES = {'wallpaper-app', 'controls'}
+NOT_PAGES = {'wallpaper-app', 'controls', 'shared'}
 # what several scenes are built with: a change there is one of theirs, too
-SHARED = 'controls'
+SHARED = ['controls', 'shared/timer', 'shared/web']
 
 
 def committed(folder):
@@ -25,9 +25,9 @@ def committed(folder):
     return [f for f in files if f and not f.endswith('.md')]
 
 
-def shares(scene):
-    """Whether one of the scene's crates is built with the shared one."""
-    found = subprocess.run(['git', 'grep', '-qE', rf'path = "(\.\./)+{SHARED}"', 'HEAD', '--', f'{scene}/**Cargo.toml'], cwd=ROOT)
+def shares(scene, folder):
+    """Whether one of the scene's crates or build scripts names the shared folder."""
+    found = subprocess.run(['git', 'grep', '-qE', rf'\.\./{folder}\b', 'HEAD', '--', f'{scene}/*Cargo.toml', f'{scene}/*.sh'], cwd=ROOT)
     return found.returncode == 0
 
 
@@ -36,8 +36,9 @@ def source(scene):
     files = committed(scene)
     if not files:
         sys.exit(f'{scene} is in scenes.json, but has no files')
-    if shares(scene):
-        files += committed(SHARED)
+    for folder in SHARED:
+        if shares(scene, folder):
+            files += committed(folder)
     return hashlib.sha256('\n'.join([SCENES[scene], *files]).encode()).hexdigest()
 
 

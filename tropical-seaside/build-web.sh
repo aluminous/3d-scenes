@@ -1,13 +1,11 @@
 #!/bin/sh
 # Build the web page into ./dist. Pass --quick for a faster, larger build.
+# What it needs is at the top of shared/web/wasm.sh, which makes the engine.
 set -e
 cd "$(dirname "$0")"
-profile=wasm
-[ "$1" = "--quick" ] && profile=shot
-cargo build --profile $profile -p cove-web --target wasm32-unknown-unknown
-mkdir -p dist/engine
-wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
-  --out-dir dist/engine --out-name cove target/wasm32-unknown-unknown/$profile/cove_web.wasm
+how="--profile wasm"
+[ "$1" = "--quick" ] && how="--profile shot --no-opt"
+../shared/web/wasm.sh --name cove $how cove-web dist/engine
 cp crates/cove-web/web/index.html crates/cove-web/web/sound.js crates/cove-web/web/poster.jpg dist/
 sed "s/ENGINE_BYTES = 1;/ENGINE_BYTES = $(wc -c < dist/engine/cove_bg.wasm);/" crates/cove-web/web/page.js > dist/page.js
 ls -la dist dist/engine

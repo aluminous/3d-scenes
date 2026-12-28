@@ -1,16 +1,12 @@
 #!/bin/bash
-# Build the web page into dist/. Needs the wasm32-unknown-unknown target,
-# wasm-bindgen 0.2.130 and, for a smaller file, binaryen's wasm-opt.
+# Build the web page into dist/. What it needs is at the top of shared/web/wasm.sh, which makes the engine.
 # usage: build.sh [release|fast]
 set -e
 cd "$(dirname "$0")"
 P=${1:-release}
-cargo build --profile "$P" --target wasm32-unknown-unknown --lib --no-default-features
-mkdir -p dist
-"${WASM_BINDGEN:-wasm-bindgen}" --target web --no-typescript --out-dir dist --out-name yard "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$P/overgrown_yard.wasm"
-if [ "$P" = release ] && command -v "${WASM_OPT:-wasm-opt}" >/dev/null; then
-  "${WASM_OPT:-wasm-opt}" -O3 --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue -o dist/yard_opt.wasm dist/yard_bg.wasm
-  mv dist/yard_opt.wasm dist/yard_bg.wasm
-fi
+# only the release is worth the time that wasm-opt takes
+quick=''
+[ "$P" = release ] || quick=--no-opt
+../shared/web/wasm.sh --name yard --profile "$P" $quick overgrown-yard dist --lib --no-default-features
 cp web/* ../controls/web/*.js dist/
 ls -la dist

@@ -76,7 +76,8 @@ controls, F is full screen, M is sound.
   "poster.png:view=0,warm=2.4,frames=30"`, then save it as a progressive JPEG of quality 80.
 - The page also runs as an artifact on claude.ai. The `<claude-...>` tags in `index.html` and `globalThis.claude` in
   `page.js` are for that; on any other server they do nothing.
-- The build leaves `wasm-opt` out: version 108, the one that apt installs, broke the module.
+- The build runs `wasm-opt` if it is there, as for the other scenes (`../shared/web/wasm.sh`), which makes the engine 6 % smaller.
+  Version 108, the one that apt installs, broke the module; it now stops at the options it is given, so that cannot go unseen.
 - `cargo test -p cove` needs no graphics driver. `cargo run --profile shot -p cove --example map -- map.ppm` draws the
   terrain from above.
 - So far it has only run with software rendering, in Chromium and on Linux: not on a graphics card, not in Safari or
