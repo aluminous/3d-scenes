@@ -9,6 +9,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 cove = { path = "../cove" }
+controls = { path = "../../../controls" }
 wgpu = { workspace = true, features = ["webgpu", "wgsl", "std"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

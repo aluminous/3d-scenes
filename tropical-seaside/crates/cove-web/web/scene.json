@@ -1,0 +1,30 @@
+{
+  "id": "castaway_cove",
+  "name": "Castaway cove",
+  "about": "A tropical beach with a tent under old trees, palms, a moored boat and turquoise surf.",
+  "theme": { "ink": "#f8ecd3", "paper": "#0c3337", "accent": "#e4553b", "round": 14 },
+  "settings": [
+    {
+      "id": "view",
+      "name": "View",
+      "choices": ["Under the trees", "At the camp", "Water's edge", "In the surf", "From the rocks", "From the sea"],
+      "default": 0
+    },
+    {
+      "id": "hand",
+      "name": "Dragging",
+      "choices": ["Looks around", "Touches water and sand"],
+      "default": 0
+    },
+    { "id": "fire", "name": "Camp fire", "toggle": true },
+    { "id": "passes", "name": "Let the day pass", "toggle": true },
+    { "id": "wind", "name": "Wind", "from": 0, "to": 14, "step": 0.5, "unit": "m/s", "default": 5 },
+    { "id": "swell", "name": "Swell", "from": 0.2, "to": 1.6, "step": 0.05, "unit": "m", "default": 0.7 },
+    { "id": "clouds", "name": "Clouds", "from": 0, "to": 1, "step": 0.02, "default": 0.38 }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["view", "hand", "fire"] },
+    { "name": "Weather", "controls": ["hour", "passes", "wind", "swell", "clouds", "sound"] },
+    { "name": "Performance", "controls": ["performance"] }
+  ]
+}
