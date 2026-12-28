@@ -8,7 +8,6 @@ use crate::prelude::*;
 
 /// Lays the ground of the river city and builds on it.
 pub fn lay_ground(city: &mut City, cx: &mut Ctx) {
-    step!("layGround");
     let Some(grid) = cx.river.clone() else { return };
     let decks: Vec<Straight> = grid.crossings.iter().map(|c| c.strip()).collect();
     for s in [-1.0, 1.0] {

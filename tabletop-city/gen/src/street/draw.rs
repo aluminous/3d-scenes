@@ -80,7 +80,6 @@ fn lights(net: &RoadNet, traffic: &Traffic, s: &Signal) -> f32 {
 
 impl Furniture {
     pub fn new(kit: &Kit) -> Self {
-        step!("drawStreet", Self::default());
         Self {
             sets: kit.list.iter().map(|(kind, list)| PropSet::new(kind, list)).collect(),
             parked: kit.list.iter().filter(|(kind, _)| parked(kind).is_some()).map(|(_, list)| list.len()).sum(),

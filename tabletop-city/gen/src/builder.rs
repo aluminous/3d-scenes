@@ -29,9 +29,6 @@ pub struct Buf {
     pub idx: Vec<u32>,
     /// height that is added to all that is put in
     pub yo: f64,
-    /// when each corner was built
-    #[cfg(feature = "tools")]
-    pub log: Vec<u64>,
 }
 
 impl Buf {
@@ -54,8 +51,6 @@ impl Buf {
             mat,
             col,
         }));
-        #[cfg(feature = "tools")]
-        self.log.resize_with(self.v.len(), crate::probe::corner);
         i
     }
     /// A triangle between three corners, counter-clockwise seen from outside.

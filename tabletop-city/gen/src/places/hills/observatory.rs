@@ -9,7 +9,6 @@ const PANE: Mat = plain([104.0, 138.0, 156.0]).kind(kind::GLASSPANE).flag(flag::
 
 /// A cluster of domes joined by glazed galleries, and a radio dish, on a round terrace in a park.
 pub fn observatory(city: &mut City, cx: &Ctx, plot: &Plot) {
-    step!("L_.observatory");
     let c = plot.c;
     let f = Axes::new(c, fit_rect(plot.p).u);
     park_ground(city, cx, plot.p, 0.8, &[[c[0], c[1], 34.0, 30.0]]);

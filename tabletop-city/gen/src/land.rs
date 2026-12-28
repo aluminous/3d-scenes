@@ -203,7 +203,6 @@ impl Beds<'_> {
 /// The sheet has a point every 16 m, and the paper one goes up in steps, so on a slope either can rise over a road.
 /// There its points are lowered until roads, turning places and paths lie free; each look gets its own heights.
 pub fn bed_roads(city: &mut City, cx: &mut Ctx, net: &RoadNet, ways: &Ways, coarse: f64) {
-    step!("bedRoads");
     let Some(land) = &cx.land else { return };
     let (fine, step) = (Fine { land, sink: cx.facts.sink }, cx.facts.card * coarse);
     let was = fine.heights();
@@ -318,7 +317,6 @@ fn raster(f: Frame, gap: usize, cx: &Ctx, known: &dyn Fn(usize, usize) -> Option
 
 /// Builds the relief from the ground raster, and from the open country beyond.
 pub fn land_meshes(city: &City, cx: &Ctx, coarse: f64) -> LandMeshes {
-    step!("landMeshes", LandMeshes::default());
     let mut out = LandMeshes::default();
     let Some(land) = &cx.land else { return out };
     let step = cx.facts.card * coarse;
@@ -531,7 +529,6 @@ pub struct ShoreMap {
     pub data: Vec<u16>,
 }
 pub fn shore_map(cx: &Ctx) -> ShoreMap {
-    step!("shoreTexture", ShoreMap::default());
     let (nx, nz) = (cx.d.nx, cx.d.nz);
     let mut wild: Vec<f32> = cx.t.a.iter().map(|&t| if t == 0.0 { 0.0 } else { 1.0 }).collect();
     // soften the change from one kind of shore to the other

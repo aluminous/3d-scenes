@@ -18,8 +18,6 @@ impl Rng {
     /// 0 to 1, without 1
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> f64 {
-        #[cfg(feature = "tools")]
-        crate::probe::draw();
         self.a = self.a.wrapping_add(0x6D2B79F5);
         let a = self.a;
         let mut t = (a ^ (a >> 15)).wrapping_mul(1 | a);

@@ -7,7 +7,6 @@ use crate::walks::Roofs;
 /// Nothing that grows stands in a lane or a turning place, or reaches up through the deck of an expressway or a
 /// railway. Trees that go are only marked as `gone`.
 pub fn prune_trees(city: &mut City, cx: &Ctx, net: &RoadNet, roofs: &Roofs) {
-    step!("pruneTrees");
     clear_lanes(&mut city.trees, net);
     let lines: Vec<(NearLine, f64, f64)> = [(&cx.road, 13.4, 2.8), (&cx.track, 5.8, 2.2)]
         .into_iter()

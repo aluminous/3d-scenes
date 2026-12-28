@@ -9,7 +9,6 @@ const UP: P3 = [0.0, 1.0, 0.0];
 
 /// The surface of the sea or the river, and of the ponds. The first texture coordinate is the distance to the bank.
 pub fn water(city: &City, cx: &Ctx) -> Buf {
-    step!("waterMesh", Buf::default());
     let mut b = Buf::default();
     match &cx.river {
         Some(grid) => river(&mut b, &grid.river),
@@ -72,7 +71,6 @@ fn river(b: &mut Buf, river: &River) {
 
 /// Hazy hills that close off the horizon of the river city.
 pub fn horizon(city: &City, cx: &Ctx) -> Buf {
-    step!("hillMesh", Buf::default());
     const N: u32 = 200;
     const RINGS: [f64; 6] = [5600.0, 6100.0, 6700.0, 7300.0, 8000.0, 8900.0];
     const GREEN: Mat = mat(layer::GRASS, [104.0, 128.0, 92.0]).tone(236.0);

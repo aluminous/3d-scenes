@@ -38,7 +38,6 @@ pub fn bridge_end(l: f64) -> f64 {
 
 /// Builds a bridge with its road and railings.
 pub fn bridge(city: &mut City, cx: &Ctx, plan: &BridgePlan) {
-    step!("bridge");
     let (u, mid) = (unit(plan.a, plan.b), plan.deck.at(plan.deck.len / 2.0));
     let b = city.b.at(mid[0], mid[2]);
     let mut works = Works { b, plan, u, v: [-u[1], u[0]], stone: concrete(), steel: white_steel() };

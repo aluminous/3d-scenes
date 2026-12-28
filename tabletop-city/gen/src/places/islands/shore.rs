@@ -4,7 +4,6 @@ use crate::prelude::*;
 
 /// A boardwalk over the water with thatched huts on stilts along both sides.
 pub fn lagoon_huts(city: &mut City, cx: &Ctx, course: &[P2]) {
-    step!("lagoonHuts");
     /// distance between huts, and how far from the shore the first ones stand
     const GAP: f64 = 21.0;
     const FIRST: f64 = 34.0;
@@ -68,7 +67,6 @@ const HUES: [Mat; 4] = [
 
 /// Parasols and sunbeds along a beach, where `ok`, about `gap` metres apart (11 as a rule).
 pub fn beach_life(city: &mut City, cx: &Ctx, shore: &Shore, ok: &dyn Fn(f64, f64) -> bool, gap: f64) {
-    step!("beachLife");
     // parasols come in groups of one colour, some with a gap before the next one
     let (mut left, mut hue) = (0, HUES[0]);
     let mut next = 0;

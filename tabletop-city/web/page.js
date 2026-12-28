@@ -311,11 +311,10 @@ function touch() {
 
 /* ───────── begin ───────── */
 
-/** The original does with WebGL 2: it takes over wherever this version cannot begin. */
-const instead = () => location.replace(`original.html${location.hash}`);
-
 async function begin() {
-  if (!navigator.gpu || !await navigator.gpu.requestAdapter()) return instead();
+  if (!await navigator.gpu?.requestAdapter()) {
+    return fail('This city is drawn with WebGPU, which this browser or its graphics card does not offer. A current Chrome, Edge or Safari usually does.');
+  }
   say('Unpacking the city', 0.03);
   const [{ default: init, Table }, about] = await Promise.all([import('./web.js'), fetch('scene.json').then(r => r.json())]);
   await init();
@@ -339,7 +338,7 @@ async function begin() {
   touch();
   city.frame(0.016);
   await city.settled();
-  if (city.lost() || city.refused()) return instead();
+  if (city.lost() || city.refused()) throw new Error('the graphics driver turned something down');
   say('Ready', 1);
   document.body.classList.add('ready');
   globalThis.tabletop = city;
@@ -353,5 +352,5 @@ async function begin() {
 }
 begin().catch(e => {
   console.error(e);
-  instead();
+  fail('The city could not be built on this device. The browser console has the details.');
 });

@@ -53,7 +53,6 @@ fn keep_off(g: &Grid, i: i32, j: i32, p: &[P2]) -> Trimmed {
 
 /// Pavements and what fills the blocks of all grids.
 pub fn lay_blocks(city: &mut City, cx: &Ctx) {
-    step!("layBlocks");
     for (number, g) in cx.grids.iter().enumerate() {
         let mut done = HashSet::new();
         for (i, j) in g.cells() {
@@ -206,7 +205,6 @@ fn lay_green(city: &mut City, slab: &[P2], gf: Slope) {
 
 /// Walls that close the gap between the edge of a raised block and the streets around it, and its pavement.
 pub fn skirt(city: &mut City, p: &[P2], gf: Slope) {
-    step!("skirt");
     kerb_walls(city, p, gf, 0.9, 0.3);
     city.g.buf().drape(p, gf, 0.4, &city.mats.walk, 0.25);
 }
@@ -224,7 +222,6 @@ fn kerb_walls(city: &mut City, p: &[P2], gf: Slope, below: f64, v: f64) {
 /// A block on a slope: pavements follow the ground, and every lot is a level terrace. `slab` is the outline of its
 /// pavement.
 pub fn slope_block(city: &mut City, cx: &Ctx, p: &[P2], gf: Slope, c: P2, d: f64, slab: &[P2]) {
-    step!("slopeBlock");
     let inner = inset(p, 3.4);
     let stone = mat(layer::STONE, city.rng.pick(pal::STONE)).seed(5.0).tone(238.0);
     if inner.len() < 3 {

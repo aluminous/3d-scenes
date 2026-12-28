@@ -61,7 +61,6 @@ pub fn outline() -> Vec<P2> {
 
 /// Builds the airport, puts its planes into `city.airport` and adds a view of it.
 pub fn airport(city: &mut City, cx: &Ctx, f: &Axes) {
-    step!("airport");
     ground(city, f);
     runway_marks(&mut city.g, f);
     taxiway_marks(&mut city.g, f);

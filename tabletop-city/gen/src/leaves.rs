@@ -54,7 +54,6 @@ impl Leaf {
 
 /// The leaves of one tree of a kind. The seed is that of the tree's own shape.
 pub fn leaves_of(kind: u8, seed: f64) -> Mesh<LeafVertex> {
-    step!("leafGeometry", Mesh::default());
     let (mut shape, mut rng) = (Rng::new(seed), Rng::new(seed + 61.0));
     let leaves = match kind {
         BROADLEAF => foliage(&mut shape, &mut rng),
@@ -156,7 +155,6 @@ pub struct Leaves {
 impl Leaves {
     /// `share` is the part of the trees that is drawn at all.
     pub fn new(trees: &[Tree], share: f64) -> Self {
-        step!("growLeaves", Self::default());
         let mut squares: HashMap<_, Vec<Tree>> = HashMap::new();
         for t in drawn(trees, share) {
             squares.entry([square(t.x), square(t.z)]).or_default().push(*t);

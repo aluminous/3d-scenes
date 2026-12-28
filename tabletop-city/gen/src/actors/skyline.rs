@@ -26,7 +26,6 @@ pub struct HeightMap {
 }
 
 pub fn height_map(city: &City, cx: &Ctx) -> HeightMap {
-    step!("heightTexture", HeightMap::default());
     let country = cx.river.is_none();
     let z0 = if country { -3088.0 } else { -3900.0 };
     let mut map = HeightMap { n: N, x0: -SIDE / 2.0, z0, side: SIDE, roof: vec![0.0; N * N], half: Vec::new() };

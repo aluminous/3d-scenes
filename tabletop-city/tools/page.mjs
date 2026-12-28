@@ -296,25 +296,24 @@ check('nothing sticks out of a narrow window', await page.evaluate(() => documen
 await page.close();
 
 /* browsers that cannot run it */
-async function original(name, script) {
+async function without(name, script, says) {
   const other = await browser.newPage({ viewport: { width, height } });
-  // only the address counts
-  await other.route('**/original.html', way => way.fulfill({ contentType: 'text/html', body: '' }));
   await other.addInitScript(script);
   await other.goto(`${address}#islands-7`);
-  await other.waitForURL(/original\.html#islands-7$/, { timeout: 600000 }).catch(() => {});
-  check(`${name} there is the original`, /original\.html#islands-7$/.test(other.url()), other.url());
+  await other.waitForFunction(() => document.getElementById('bar').hidden, null, { timeout: 600000 }).catch(() => {});
+  const text = await other.textContent('#stage');
+  check(`${name} it says so`, says.test(text), text);
   await other.close();
 }
-await original('without WebGPU', () => { Object.defineProperty(navigator, 'gpu', { value: undefined }); });
-await original('without a graphics device', () => { GPUAdapter.prototype.requestDevice = () => Promise.reject(Error('none')); });
-await original('where a shader is refused', () => {
+await without('without WebGPU', () => { Object.defineProperty(navigator, 'gpu', { value: undefined }); }, /WebGPU/);
+await without('without a graphics device', () => { GPUAdapter.prototype.requestDevice = () => Promise.reject(Error('none')); }, /could not be built/);
+await without('where a shader is refused', () => {
   const make = GPUDevice.prototype.createShaderModule;
   let number = 0;
   GPUDevice.prototype.createShaderModule = function (d) {
     return make.call(this, ++number === 10 ? { ...d, code: `${d.code} what is this` } : d);
   };
-});
+}, /could not be built/);
 await browser.close();
 server.close();
 console.log(wrong ? `${wrong} things are wrong` : 'all is well');

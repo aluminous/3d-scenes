@@ -6,7 +6,6 @@ use crate::roads::unloop;
 
 /// Quays, waterfront roads and what stands along them.
 pub fn lay_shores(city: &mut City, cx: &mut Ctx) {
-    step!("layShores");
     let decks = low_decks(city);
     let mut quays = Vec::new();
     for (number, shore) in cx.shores.iter().enumerate() {

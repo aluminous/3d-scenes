@@ -14,7 +14,6 @@ const BLOOM: [Rgb; 5] =
 /// Terraces that step down the slope: a chain of pools in the middle, stairs and flower beds beside it, and a temple
 /// at the top.
 pub fn cascade(city: &mut City, _cx: &Ctx, plot: &Plot) {
-    step!("L_.cascade");
     let (c, Some(gf)) = (plot.c, plot.gf) else { return };
     let garden = Garden::new(plot.p, c, gf);
     city.at(c);

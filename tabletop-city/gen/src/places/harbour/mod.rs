@@ -213,7 +213,6 @@ impl Place for Harbour {
         }
     }
     fn lines(&self, _city: &mut City, cx: &mut Ctx) {
-        step!("R.lines");
         let (road, first) = (lifted(&ROAD, 14.0), lifted_at(&TRACK, TRACK_HEIGHT, 12.0));
         cx.hway = line_field(&road, |_| true);
         cx.rail = line_field(&first, |_| true);
@@ -226,7 +225,6 @@ impl Place for Harbour {
         cx.paved = vec![port::axes().rect(-13.0, 739.0, -26.0, 311.0)];
     }
     fn reserve(&self, city: &mut City, cx: &mut Ctx) {
-        step!("R.reserve");
         for (kind, at, [m, n], reach) in SITES {
             cx.reserve(kind, at, m, n, Wish { reach, ..Wish::default() });
         }
@@ -236,7 +234,6 @@ impl Place for Harbour {
         }
     }
     fn bridges(&self, city: &mut City, cx: &Ctx) {
-        step!("R.bridges");
         join_bridge(city, cx, 10.0, -1130.0, Bridge::Arch, Join { max: 460.0, s: 0.95, ..Join::default() });
         cx.gate(-20.0, -262.0, 34.0);
         cx.gate(640.0, -278.0, 34.0);
@@ -254,7 +251,6 @@ impl Place for Harbour {
         (0..n).any(|i| [0.0, 0.25, 0.5, 0.75].iter().any(|&t| near(mix2(p[i], p[(i + 1) % n], t)))) || near(c)
     }
     fn build(&self, city: &mut City, cx: &Ctx) {
-        step!("R.build");
         let (Some(road), Some(track)) = (cx.road.clone(), cx.track.clone()) else { return };
         long_lines(city, cx, &road, &track);
         container_port(city);

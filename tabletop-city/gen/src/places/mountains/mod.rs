@@ -175,7 +175,6 @@ impl Place for Mountains {
         }
     }
     fn lines(&self, city: &mut City, cx: &mut Ctx) {
-        step!("R.lines");
         let road = Rc::new(lifted(&ROAD, 14.0));
         let track = Rc::new(Path::smooth(&TRACK.map(|[x, z, y]| [x, y, z]), true, 11.0));
         let open = |p: P3| cx.relief(p[0], p[2]) < p[1] + 11.0;
@@ -185,7 +184,6 @@ impl Place for Mountains {
         city.trains = 8;
     }
     fn reserve(&self, city: &mut City, cx: &mut Ctx) {
-        step!("R.reserve");
         let (land, near) = (&self.land, |reach: f64| Wish { reach, ..Wish::default() });
         let castle = Wish { over: true, h: Some(relief::ROCK), gate: Some(0.95), az: Some(0.5), ..near(90.0) };
         if let Some(site) = cx.reserve("citadel", land.massif.rock.get(), 2, 2, castle) {
@@ -206,11 +204,9 @@ impl Place for Mountains {
         cx.flats.push(Flat { x, z, r: 30.0, h: y - 0.6 });
     }
     fn bridges(&self, city: &mut City, cx: &Ctx) {
-        step!("R.bridges");
         self.cross_river(city, cx);
     }
     fn block(&self, city: &mut City, cx: &Ctx, p: &[P2], c: P2, d: f64, _: Cell) {
-        step!("R.block");
         if self.dens(c[0], c[1]) > TOWN {
             return fill_block(city, cx, p, c, d);
         }
@@ -221,7 +217,6 @@ impl Place for Mountains {
         }
     }
     fn slope(&self, city: &mut City, cx: &Ctx, _p: &[P2], inner: &[P2], gf: Slope, c: P2, d: f64) -> bool {
-        step!("R.slope", false);
         if self.dens(c[0], c[1]) > TOWN {
             return false;
         }
@@ -230,7 +225,6 @@ impl Place for Mountains {
         true
     }
     fn build(&self, city: &mut City, cx: &Ctx) {
-        step!("R.build");
         self.motorway(city, cx);
         self.rail_line(city, cx);
         self.mountain_roads(city, cx);

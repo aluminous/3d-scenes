@@ -30,7 +30,6 @@ fn merlon(b: &mut Builder, at: P2, angle: f64, [w, d]: P2, [y0, y1]: P2) {
 
 /// A ring wall with drum towers, a curved palace inside it, and a tall round keep.
 pub fn citadel(city: &mut City, cx: &Ctx, plot: &Plot) {
-    step!("L_.citadel");
     let (c, room) = (plot.c, fit_rect(plot.p));
     let wish = |pick: fn(&Wish) -> Option<f64>| plot.site.and_then(|s| pick(&s.wish));
     let fort = Fort { c, k: room.w.min(room.d) / 146.0, gate: wish(|w| w.gate).unwrap_or(2.2) };

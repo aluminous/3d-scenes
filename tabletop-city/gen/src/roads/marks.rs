@@ -8,7 +8,6 @@ const KERB: Mat = mat(layer::STONE, [204.0, 200.0, 190.0]).tone(250.0);
 
 /// Paints and builds what stands on the road.
 pub fn road_marks(city: &mut City, net: &RoadNet) {
-    step!("roadMarks");
     for j in net.junctions.iter().filter(|j| j.r <= 1700.0) {
         for &arm in &j.arms {
             let a = &net.arms[arm];

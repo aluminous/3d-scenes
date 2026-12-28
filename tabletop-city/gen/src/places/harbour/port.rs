@@ -26,7 +26,6 @@ pub fn covers(x: f64, z: f64) -> bool {
 }
 
 pub fn container_port(city: &mut City) {
-    step!("containerPort");
     let f = axes();
     let depth = yard_depth(city, &f);
     yard(city, &f, depth);
@@ -101,7 +100,6 @@ fn yard(city: &mut City, f: &Axes, depth: f64) {
 }
 /// A crane that loads ships: a portal on rails, with a boom over the water and a container on its ropes, `out` metres inland.
 fn quay_crane(b: &mut Builder, f: &Axes, a: f64, out: f64) {
-    step!("quayCrane");
     /// Height of the portal and of the mast, reach of the boom.
     const H: f64 = 40.0;
     const MAST: f64 = 66.0;
@@ -161,7 +159,6 @@ const BOXES: [Rgb; 8] = [
 ];
 /// Colour of a container, from a random number. The two blues stay blue in the paper look.
 pub fn box_paint(r: f64) -> Mat {
-    step!("boxPaint", plain([128.0; 3]));
     let i = (r * 997.0) as usize % BOXES.len();
     let flag = if i == 1 || i == 6 { flag::BLUE } else { flag::NONE };
     plain(BOXES[i]).flag(flag).tone(246.0)

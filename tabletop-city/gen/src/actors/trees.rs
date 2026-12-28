@@ -303,7 +303,6 @@ pub fn drawn(trees: &[Tree], share: f64) -> impl Iterator<Item = &Tree> {
 }
 /// Sorts the trees into squares of 480 m; `share` is the part of them that is drawn.
 pub fn groves(trees: &[Tree], share: f64) -> Vec<Grove> {
-    step!("plantTrees", Vec::new());
     const SIDE: f64 = 480.0;
     let mut groves = IndexMap::new();
     for t in drawn(trees, share) {

@@ -4,18 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Tabletop city: builds the places, their streets, traffic and people. Plain numbers in, plain numbers out."
 
-[features]
-# follows the generator step by step and compares it with the original
-tools = ["dep:serde_json"]
-
 [dependencies]
 libm = "0.2"
-indexmap = { version = "2", features = ["serde"] }
+indexmap = "2"
 bytemuck = { version = "1", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"], optional = true }
-
-[[bin]]
-name = "numbers"
-path = "src/bin/numbers.rs"
-required-features = ["tools"]

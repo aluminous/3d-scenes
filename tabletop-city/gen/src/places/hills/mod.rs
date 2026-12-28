@@ -285,7 +285,6 @@ impl Place for Hills {
         }
     }
     fn lines(&self, city: &mut City, cx: &mut Ctx) {
-        step!("R.lines");
         let road = lifted(&ROAD, 12.0);
         let track = Path::smooth(&TRACK.map(|p| up(p, 15.0)), true, 12.0);
         let open = |p: P3| cx.relief(p[0], p[2]) < p[1] + 11.0;
@@ -295,7 +294,6 @@ impl Place for Hills {
         city.trains = 4;
     }
     fn reserve(&self, city: &mut City, cx: &mut Ctx) {
-        step!("R.reserve");
         let usual = Wish::default;
         let within = |reach: f64| Wish { reach, ..usual() };
         let [lookout, castle, garden] = [OBSERVATORY, CASTLE, CASCADE].map(|k| self.relief.hills[k].top);
@@ -325,7 +323,6 @@ impl Place for Hills {
     }
     /// Rows of small houses round a green, away from the centre.
     fn slope(&self, city: &mut City, cx: &Ctx, _p: &[P2], inner: &[P2], gf: Slope, c: P2, d: f64) -> bool {
-        step!("R.slope", false);
         if cx.dens(c[0], c[1]) > 0.24 || city.rng.chance(0.2) || poly_area(inner) < 900.0 {
             return false;
         }
@@ -345,7 +342,6 @@ impl Place for Hills {
         true
     }
     fn build(&self, city: &mut City, cx: &Ctx) {
-        step!("R.build");
         let (Some(road), Some(track)) = (&cx.road, &cx.track) else { return };
         let bridge = stayed(city, road, along(road, -1232.0, -580.0), along(road, -2004.0, -2185.0), 176.0);
         expressway(city, cx, road, &*bridge.skip);

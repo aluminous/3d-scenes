@@ -26,7 +26,6 @@ const RIGHT: P2 = [0.0, 1.0];
 
 /// Shape of a thing; `fine` for close by.
 pub fn prop(kind: &str, fine: bool) -> Buf {
-    step!("propGeometry", Buf::default());
     single(|b| {
         let mut s = Shape { b, fine };
         match kind {

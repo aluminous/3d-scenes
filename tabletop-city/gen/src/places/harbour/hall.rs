@@ -4,7 +4,6 @@ use crate::prelude::*;
 
 /// Builds it off the shore; u points out to sea.
 pub fn concert_hall(city: &mut City, shore: P2, u: P2) {
-    step!("concertHall");
     let (f, sea, quay) = (Axes::new(shore, u), city.sea, city.mats.quay);
     let (paving, podium) = (city.mats.walk.tone(250.0), mat(layer::STONE, [212.0, 200.0, 182.0]).seed(7.0).tone(246.0));
     let c = f.at(84.0, 0.0);
@@ -33,7 +32,6 @@ pub fn concert_hall(city: &mut City, shore: P2, u: P2) {
 /// A roof folded from flat facets, like a paper star: ridges run out to its n points, and valleys lie between them.
 /// `foot` is the middle of its floor, r its radius, h the height at which the ridges begin.
 fn folded_star(b: &mut Builder, foot: P3, rot: f64, n: usize, r: f64, h: f64) {
-    step!("foldedStar");
     let tile = mat(layer::STONE, [244.0, 244.0, 240.0]).tone(254.0);
     let lining = plain([214.0, 216.0, 214.0]).tone(236.0);
     let glass = plain([112.0, 146.0, 160.0]).kind(kind::GLASSPANE).flag(flag::WARM).tone(216.0).seed(1.0);

@@ -44,7 +44,6 @@ struct Church {
 }
 /// A parish church: a long nave with aisles and a transept, and a tall spire in stages.
 pub fn church(city: &mut City, _: &Ctx, plot: &Plot) {
-    step!("L_.church");
     const CORNERS: [P2; 13] = [
         [-27.6, -5.6],
         [-27.6, 5.6],
@@ -169,7 +168,6 @@ impl Church {
 
 /// A market square: rows of striped stalls, and a town hall along one side.
 pub fn market(city: &mut City, _: &Ctx, plot: &Plot) {
-    step!("L_.market");
     let (b, c) = (fit_rect(plot.p), plot.c);
     let paving = city.mats.walk.tint([206.0, 186.0, 156.0]).tone(248.0);
     city.at(c);

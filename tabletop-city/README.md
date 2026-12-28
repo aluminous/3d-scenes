@@ -2,19 +2,17 @@
 
 A generated city seen from the air through a tilt-shift lens, so that it looks like a model on a table. There are six places: a river city, a harbour, hills, islands, ringed canals and a mountain valley. Each comes as a white and blue paper model or with realistic materials, by day, at golden hour and at night. Up close there are people, crossings, signals and traffic that keeps to the rules.
 
-It exists twice:
+It is made in Rust with WebGPU, for the web and as an Android live wallpaper, from the same core.
 
-- **In Rust with WebGPU** (`gen/`, `core/`, `web/`, `native/`, `wallpaper/`): for the web and as an Android live wallpaper, from the same core. This is the version to work on.
-- **The original** in JavaScript with three.js and WebGL 2 (`src/`): the reference for how everything should look, and what browsers get that cannot run the Rust version. A repair that both need goes into both.
+It began in JavaScript with three.js and WebGL 2. That original was the reference for how everything should look, until December 2026. Now it is only in the history, along with the tools that compared the two number by number: `git show 58ba7ed:tabletop-city/README.md` tells how they were used.
 
 `PROGRESS.md` says what has been measured and what is still open.
 
 ## Build and run
 
-You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 and Python 3; `wasm-opt` from binaryen makes the page a little smaller.
+You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130; `wasm-opt` from binaryen makes the page a little smaller.
 
     web/build.sh OUT                          the web page as static files; serve them over http
-    sh build.sh                               the original as one file, index.html
     cargo test -p tabletop-city               the renderer on a device that only checks what it is told; with
                                               `-- --include-ignored` also 100,000 frames of random changes
     cargo run --release -p native -- OUT a:place=hills,style=1,light=night b:view=street
@@ -33,20 +31,19 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 a
 - `gen/` makes the places, their streets, traffic and people: only numbers, no graphics. Its `lib.rs` has a map of the modules.
 - `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` lets a compute shader pick the trees, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. `rays.rs` and `finder.rs` are for graphics cards that can trace rays, `series.rs` and `moves.rs` for GSR 2. The shaders are in `core/src/shaders/`.
 - `core/src/wallpaper.rs` is what the Android app calls; `wallpaper/` has its settings and its thumbnail. The app is in `wallpaper-app/`, next to this folder.
-- `web/` is the shell for browsers: `src/lib.rs` hands the core to `page.js`. The controls come from `wallpaper/scene.json` and `../controls/web`; where WebGPU is missing, the page goes on to the original, which has its own.
-- `native/` has the tools that take pictures and measure time.
-- `src/` is the original. The number at the front of a file gives its place in the page; all files share one scope. `page.html` has controls and styles, `places.webp` the pictures in the place picker. `00` to `12` are maths, geometry and shorelines, `20` to `29c` the places, `30` to `32` materials, sky and shaders, `40` to `48` all that moves, `50` the lens, `60` light, camera and controls.
-- `tools/` compares both versions. `numbers.mjs` runs the generators side by side and shows the first number that differs, `pictures.mjs` takes the original's pictures with the keys of `native`, `page.mjs` clicks through the web page.
+- `web/` is the shell for browsers: `src/lib.rs` hands the core to `page.js`. `places.webp` has the pictures in the place picker. The controls come from `wallpaper/scene.json` and `../controls/web`.
+- `native/` has the tools that take pictures, compare them (`compare`) and measure time.
+- `tools/page.mjs` clicks through the web page.
 
 ## More than the original
 
-The Rust version looks the same as the original by day. It adds:
+By day it looks the same as the original did. It adds:
 
 - **Night**: headlights that shine on the road, red light behind vehicles that brake, warning lights on masts and high roofs, windows that go on and off now and then.
 - **Blur**: points of light out of focus become discs, as in a real lens.
 - **Wallpaper**: the light changes little by little all day long, with a dawn, a sun that wanders and a dusk (`by_the_clock` in `core/src/light.rs`). The home screens shift the view, and tilting the phone moves the camera a little; without either it looks right too.
 - **In your hands in the app, too**: where the city is not behind icons, it does what fingers, mouse, keys and sticks ask for, as on the page (`Wallpaper::obey`; `controls/` next to this folder says what they mean). Round trips and drifting end with the first touch and begin again when another view is chosen.
-- **Less work**: a compute shader picks trees one by one and how finely each is drawn (the original does it for whole groups), shadows of all that stands still are kept while the view hardly moves, and walls that face away are left out. On phones the blur far from the focus and textures on slanted surfaces cost less.
+- **Less work**: a compute shader picks trees one by one and how finely each is drawn (the original did it for whole groups), shadows of all that stands still are kept while the view hardly moves, and walls that face away are left out. On phones the blur far from the focus and textures on slanted surfaces cost less.
 
 ## Rays
 
@@ -76,13 +73,13 @@ It has a license of its own, `core/src/shaders/lens/gsr2-license.txt`, which has
 ## Good to know
 
 - Metres, x east, y up, z south.
-- A place and a number always give the same city, in both versions: `#harbour-42`. Every place opens with number 7, and the views were tuned on that one.
+- A place and a number always give the same city: `#harbour-42`. Every place opens with number 7, and the views were tuned on that one.
 - Random numbers are drawn in a fixed order, and all houses of a city share one stream of them. One more or one less changes every city. For anything new, begin a stream of its own (`Rng::new(seed + n)`) or use `hash2`.
-- The generator computes in 64-bit floats and takes its sines and powers from `libm`, so that every device gets the same city. Browsers round their own a little differently. For some numbers the original therefore shows another city than the port.
+- The generator computes in 64-bit floats and takes its sines and powers from `libm`, so that every device gets the same city.
 - Relief exists twice: smooth ground for the realistic look and stacked card for the paper one (`gen/src/land.rs`). Check changes to roads and ground in both.
 - Pictures are painted with their lowest row first, as in WebGL; the last step of the lens turns them upright.
 - The clock of the shaders starts again every 10,000 seconds. Whatever they move must fit into that a whole number of times.
 - Shaders must not pick from an array of constants with a variable: naga makes code of it that some Vulkan drivers refuse.
-- For tests, set `globalThis.TABLETOP = { still: true, place: 'hills', seed: 42, mode: 1, light: 'night' }` before the page's script runs. The page then stands still until `globalThis.tabletop.frame(seconds)` lets time pass (in the original: `frame(time, step)`).
+- For tests, set `globalThis.TABLETOP = { still: true, place: 'hills', seed: 42, mode: 1, light: 'night' }` before the page's script runs. The page then stands still until `globalThis.tabletop.frame(seconds)` lets time pass.
 - No building copies a real landmark. The dense river city is the one to compare before and after a change.
 - The core has run on one graphics card, an Apple M5, without a browser; `PROGRESS.md` has its speed there. Phones have not been measured, and Safari and Firefox have not been tried.
