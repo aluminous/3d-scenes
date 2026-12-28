@@ -42,21 +42,21 @@ pub struct Traced {
     pub leaves: bool,
     /// Corners of people that the graphics card puts far away are put back. On trial, like the rest.
     pub mended: bool,
-    /// How people are posed.
-    pub posing: Posing,
+    /// How four bytes are taken out of a number to pose people.
+    pub bytes: Bytes,
 }
 
-/// An Adreno 830 puts corners that hang on two bones in wrong places. These are ways to write the same thing down for its compiler.
+/// An Adreno 830 gets this wrong, see `bytes_of` in folk_rays.wgsl. These are other ways to write it down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Posing {
-    /// Each corner on its own, and then the triangles get their colors.
-    Steps,
-    /// Both bones in a loop.
-    Loop,
-    /// Both bones for every corner, even if it hangs on one.
-    Whole,
-    /// The way it goes wrong.
-    Plain,
+pub enum Bytes {
+    /// Moved to the end, and the rest set to 0.
+    Shifted,
+    /// With `extractBits`.
+    Extracted,
+    /// As shares of 255.
+    Floats,
+    /// With `unpack4xU8`, which goes wrong.
+    Unpacked,
 }
 
 impl Traced {
@@ -77,11 +77,11 @@ impl Traced {
             people: has(parts, 5),
             leaves: has(parts, 6),
             mended: has(parts, 7),
-            posing: match () {
-                _ if has(parts, 8) => Posing::Steps,
-                _ if has(parts, 9) => Posing::Loop,
-                _ if has(parts, 10) => Posing::Whole,
-                _ => Posing::Plain,
+            bytes: match () {
+                _ if has(parts, 8) => Bytes::Shifted,
+                _ if has(parts, 9) => Bytes::Extracted,
+                _ if has(parts, 10) => Bytes::Floats,
+                _ => Bytes::Unpacked,
             },
         }
     }
@@ -279,8 +279,7 @@ pub struct Rays {
 
 /// Everybody nearby.
 struct Folk {
-    /// Each with how many jobs there are for every part.
-    pipelines: Vec<(ComputePipeline, u32)>,
+    pipeline: ComputePipeline,
     look: Look,
     layout: BindGroupLayout,
     tree: Blas,
@@ -523,11 +522,6 @@ impl Folk {
         kinds.extend([44, 45].map(|i| (i, Holds::Fill)));
         let layout = gpu.layout("folk for rays", ShaderStages::COMPUTE, &kinds);
         let module = gpu.module("folk for rays", &Self::shader(traced));
-        let worker = |entry| gpu.worker("folk for rays", &module, entry, &[base, &layout]);
-        let pipelines = match traced.posing {
-            Posing::Steps => vec![(worker("place_corners"), 3), (worker("paint_placed"), 1)],
-            _ => vec![(worker("pose_for_rays"), 1)],
-        };
         let descriptor = CreateBlasDescriptor {
             label: Some("folk"),
             flags: AccelerationStructureFlags::PREFER_FAST_BUILD,
@@ -536,7 +530,7 @@ impl Folk {
         let size = BlasGeometrySizeDescriptors::Triangles { descriptors: vec![Self::size(MOST_POSED)] };
         let places = BufferUsages::STORAGE | BufferUsages::BLAS_INPUT | BufferUsages::COPY_SRC;
         Self {
-            pipelines,
+            pipeline: gpu.worker("folk for rays", &module, "pose_for_rays", &[base, &layout]),
             look: Look::default(),
             layout,
             tree: gpu.device.create_blas(&descriptor, size),
@@ -555,12 +549,13 @@ impl Folk {
             "common" "frame" "noise" "surface" "instance" "instance_paint" "folk_pose" "cloth" "tops" "legwear" "skin"
             "belongings" "folk" "side" "folk_rays"
         );
-        const POSED: &str = "var figure = posed(";
-        assert!(source.contains(POSED), "place_folk in folk_pose.wgsl has changed");
-        let source = match traced.posing {
-            Posing::Loop => source.replace(POSED, "var figure = posed_in_a_loop("),
-            Posing::Whole => source.replace(POSED, "var figure = posed_by_both("),
-            Posing::Steps | Posing::Plain => source.to_string(),
+        const BYTES: &str = "= bytes_of(";
+        assert_eq!(source.matches(BYTES).count(), 2);
+        let source = match traced.bytes {
+            Bytes::Shifted => source.to_string(),
+            Bytes::Extracted => source.replace(BYTES, "= bytes_extracted("),
+            Bytes::Floats => source.replace(BYTES, "= bytes_as_floats("),
+            Bytes::Unpacked => source.replace(BYTES, "= unpack4xU8("),
         };
         format!("{}const MENDED = {};\n{source}", skeleton(), traced.mended)
     }
@@ -583,12 +578,10 @@ impl Folk {
         all.extend((40..).zip(buffers.map(Buffer::as_entire_binding)));
         let group = gpu.bind("folk for rays", &self.layout, &all);
         let mut pass = gpu.work(encoder, "folk for rays");
+        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, base, &[]);
         pass.set_bind_group(1, &group, &[]);
-        for (pipeline, jobs) in &self.pipelines {
-            pass.set_pipeline(pipeline);
-            pass.dispatch_workgroups(self.list.len() as u32, *jobs, 1);
-        }
+        pass.dispatch_workgroups(self.list.len() as u32, 1, 1);
     }
 }
 
@@ -904,10 +897,10 @@ mod tests {
 
     #[test]
     fn people_can_be_posed_in_every_way() {
-        for posing in [Posing::Steps, Posing::Loop, Posing::Whole, Posing::Plain] {
-            let source = Folk::shader(Traced { posing, ..Traced::without(0) });
+        for bytes in [Bytes::Shifted, Bytes::Extracted, Bytes::Floats, Bytes::Unpacked] {
+            let source = Folk::shader(Traced { bytes, ..Traced::without(0) });
             if let Err(e) = naga::front::wgsl::parse_str(&source) {
-                panic!("{posing:?}: {}", e.emit_to_string(&source));
+                panic!("{bytes:?}: {}", e.emit_to_string(&source));
             }
         }
     }
