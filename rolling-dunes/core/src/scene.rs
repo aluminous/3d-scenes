@@ -67,6 +67,8 @@ pub struct Effort {
     /// How many times larger each way the picture is than the land is drawn. 1: just as large. Otherwise there is one
     /// sample a pixel, and GSR 2 puts many small pictures together (`upscale.rs`).
     pub upscale: f32,
+    /// Whether Apple's MetalFX does that in its place, where it can.
+    pub metalfx: bool,
     /// How far `Now::lean` may turn the view to either side, in degrees.
     pub turn: f32,
 }
@@ -396,8 +398,9 @@ impl Scene {
                 ..Default::default()
             })
         });
-        let haze = Haze::new(&gpu, COMMON, &sky, &frame, &samplers);
-        let module = |name: &str, text: &str| gpu.module(name, &format!("{COMMON}{text}"));
+        let common = metalfx::brighter(format) + COMMON;
+        let haze = Haze::new(&gpu, &common, &sky, &frame, &samplers);
+        let module = |name: &str, text: &str| gpu.module(name, &format!("{common}{text}"));
         let [ground, rock, behind, upscale, smoke, blur, glare, last] = [
             (
                 "ground",
@@ -466,7 +469,7 @@ impl Scene {
             gpu.pipeline(&Look { label: "glare", module: &glare, fragment, layouts: &[&layout, &two], ..plain })
         });
         let finish = Look { label: "last", module: &last, layouts: &[&layout, &four], target: format, ..plain };
-        let hops = Hops::new(&gpu, COMMON, &layout, finish);
+        let hops = Hops::new(&gpu, &common, &layout, finish);
         let last = gpu.pipeline(&finish);
         let patterns = [ripples(&gpu), noise(&gpu), tile::tile(&gpu), moon::picture(&gpu)];
         let corners = ground::corners();
@@ -651,7 +654,7 @@ impl Scene {
     ) {
         let small = effort.upscale > 1.;
         if small && up.is_none() {
-            *up = Some(Upscale::new(gpu, upscale, layout));
+            *up = Some(Upscale::new(gpu, upscale, layout, effort.metalfx));
         }
         land[usize::from(small)].get_or_insert_with(|| {
             let ground = Look {
@@ -699,7 +702,9 @@ impl Scene {
         let samples = if up.is_some() { 1 } else { effort.samples };
         let own = |format| {
             let size = [drawn[0], drawn[1], 1];
-            let t = gpu.texture("land", size, format, TextureUsages::RENDER_ATTACHMENT, 1, samples);
+            // with several samples to a pixel nothing reads it
+            let usage = if samples > 1 { TextureUsages::RENDER_ATTACHMENT } else { usage };
+            let t = gpu.texture("land", size, format, usage, 1, samples);
             t.create_view(&Default::default())
         };
         let many = (samples > 1).then(|| own(LIGHT));
@@ -737,7 +742,7 @@ impl Scene {
                 }
             })
             .collect();
-        let small = up.map(|up| up.small(gpu, drawn, [&sides[0].light, &sides[1].light]));
+        let small = up.map(|up| up.small(gpu, drawn, &depth, [&sides[0].light, &sides[1].light]));
         Screen {
             size,
             sides,

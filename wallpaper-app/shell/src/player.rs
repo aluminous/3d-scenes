@@ -61,6 +61,7 @@ struct State {
     page: f32,
     touch: [f32; 3],
     screen: f32, // pictures a second that the display shows just now
+    headroom: f32, // how many times brighter than a white page it can be
     hands: Option<Hands>, // none where the scene only plays
     frames: u64,
     watch: bool, // measure the frames
@@ -116,7 +117,7 @@ impl Player {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 window: None, id: 0, held: 0, visible: false, quit: false, rest: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
-                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], screen: f32::MAX, hands: None, frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None,
+                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], screen: f32::MAX, headroom: 1.0, hands: None, frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None,
             }),
             wake: Condvar::new(),
         });
@@ -146,6 +147,8 @@ impl Player {
     pub fn touch(&self, x: f32, y: f32, down: bool) { self.shared.lock().touch = [x, y, down as u32 as f32]; }
     /// How many pictures a second the display shows just now. A scene that aimed for more would take every frame for a late one.
     pub fn screen(&self, rate: f32) { if rate >= 1.0 { self.shared.lock().screen = rate; } }
+    /// How many times brighter than a white page the display can be just now, for scenes with HDR switched on.
+    pub fn headroom(&self, times: f32) { self.shared.lock().headroom = times.max(1.0); }
     /// From now on the scene can be controlled. `thumb`: a finger in the lower left holds a thumb stick, for scenes in which one can walk.
     pub fn control(&self, thumb: bool) { self.shared.lock().hands.get_or_insert_with(|| Hands::new(thumb)).thumb = thumb; }
     /// Tells the hands something, if the scene can be controlled.
@@ -222,7 +225,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
 
         // first time, or the graphics device was lost: load it, holding no window meanwhile
         if !scene.as_ref().is_some_and(|x| x.ready) {
-            let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, extras: look.extras, rate: look.fps.min(s.screen), resolution: look.resolution, ..Default::default() };
+            let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, extras: look.extras, rate: look.fps.min(s.screen), resolution: look.resolution, headroom: s.headroom, ..Default::default() };
             drop(s);
             let p = unsafe { (api.open)(files.crash.as_ptr(), files.keep.as_ptr(), look.extras) };
             if !p.is_null() {
@@ -272,7 +275,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         last = Some(now);
         let (tilt, down) = s.motion.next(dt);
         let moves = s.hands.as_mut().map_or(Moves::default(), |h| h.next(dt).after(&missed));
-        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings, extras: look.extras, rate: look.fps.min(s.screen), resolution: look.resolution, moves };
+        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings, extras: look.extras, rate: look.fps.min(s.screen), resolution: look.resolution, headroom: s.headroom, moves };
         let watch = s.watch;
         drop(s);
         let o = on.as_mut().unwrap();

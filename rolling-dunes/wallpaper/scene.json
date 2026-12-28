@@ -3,7 +3,7 @@
   "name": "Rolling dunes",
   "about": "A sea of sand, from the great dune to the single grain, under a sky colored by dust.",
   "color": "#c98a5c",
-  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution", "gsr2"],
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution", "gsr2", "hdr"],
   "settings": [
     {
       "name": "Place",

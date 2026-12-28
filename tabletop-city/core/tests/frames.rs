@@ -52,8 +52,16 @@ fn canvas(device: &Device, (width, height): (u32, u32)) -> TextureView {
 fn run(quality: u32, features: Features, gsr2: bool) {
     let (device, queue) = device(features);
     let river = [0.0, 0.0, 0.0, 0.0, 0.4];
-    let first =
-        Input { dt: 0.0, hour: 12.0, settings: &river, page: 0.5, tilt: [0.0; 2], gsr2, moves: Moves::default() };
+    let first = Input {
+        dt: 0.0,
+        hour: 12.0,
+        settings: &river,
+        page: 0.5,
+        tilt: [0.0; 2],
+        gsr2,
+        metalfx: false,
+        moves: Moves::default(),
+    };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, quality, &first);
     let mut draw = |size: Option<(u32, u32)>, frames: usize, hour: f32, settings: &[f32]| {
         let size = size.unwrap_or((1080, 2400));
@@ -64,7 +72,7 @@ fn run(quality: u32, features: Features, gsr2: bool) {
             let page = i as f32 / frames as f32;
             wallpaper.frame(
                 &target,
-                &Input { dt, hour, settings, page, tilt: [page, -page], gsr2, moves: Moves::default() },
+                &Input { dt, hour, settings, page, tilt: [page, -page], gsr2, metalfx: false, moves: Moves::default() },
             );
             device.poll(PollType::Poll).expect("the device is gone");
         }
@@ -108,6 +116,7 @@ fn hands_take_over_and_views_take_it_back() {
         page: 0.5,
         tilt: [0.0; 2],
         gsr2: false,
+        metalfx: false,
         moves: Moves { on: 1, ..Moves::default() },
     };
     let mut w = Wallpaper::new(device.clone(), queue, FORMAT, 0, &begin);
@@ -221,7 +230,7 @@ fn whatever_happens_does_no_harm() {
     let (device, queue) = device(Features::empty());
     let mut settings = [0.0, 0.0, 0.0, 0.0, 0.4];
     let (mut hour, mut page, mut tilt) = (12.0, 0.5, [0.0; 2]);
-    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt, gsr2, moves: Moves::default() };
+    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt, gsr2, metalfx: false, moves: Moves::default() };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, 1, &first);
     let mut target = canvas(&device, wallpaper.resize(1080, 2400, 2.75, 1));
     for _ in 0..frames {
@@ -258,7 +267,7 @@ fn whatever_happens_does_no_harm() {
             tap: [0.5 + some(0.5), 0.5 + some(0.5), some(3.0).max(0.0).ceil()],
             ..Moves::default()
         };
-        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt, gsr2, moves });
+        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt, gsr2, metalfx: false, moves });
         device.poll(PollType::Poll).expect("the device is gone");
     }
 }

@@ -29,6 +29,7 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 | `resolution: f32` | the share of the window's resolution to draw at, along an edge, for scenes that list `resolution`. 0: as much as the chip can do in time | 0 |
 | `moves: controls::Moves` | what was done by hand since the last frame, see below | `on` is 0 |
 | `gsr2: bool` | GSR 2 is switched on, see below. Stays as it is for as long as the scene lives | false |
+| `metalfx: bool` | Apple's MetalFX is switched on, on a Mac. As with `gsr2` | false |
 
 `tilt` is for shifting a view, `down` for water. `page`, `tilt` and `down` are extras: the scene must look right without them, and some launchers never send `page`.
 
@@ -39,10 +40,12 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 ## The core must
 
 - be a library with no browser code (`web-sys`, `wasm-bindgen`), no window, no thread, clock or timer of its own. The web page is a separate thin crate.
-- use the `Device` it is given, and draw to `format`: `Rgba8Unorm`, holding display-ready (already sRGB encoded) values.
+- use the `Device` it is given, and draw to `format`: `Rgba8Unorm`, holding display-ready (already sRGB encoded) values. On a Mac it is `Bgra8Unorm`, or `Rgba16Float` if HDR is on.
+- if it has something brighter than white to show: go beyond 1 where `format` is `Rgba16Float`, with `metalfx::brighter` ([`metalfx`](../metalfx/README.md) at the top of the repository). The adapter fits that to what the screen can do (`headroom`), so the scene need not ask.
 - work within `Limits::downlevel_defaults()` (compute is fine) or say which limits it raises, and treat every `Features` flag as optional.
 - if it can trace rays: do so whenever the device has `Features::EXPERIMENTAL_RAY_QUERY`, and only then. The app asks for that feature only while rays are switched on, and makes the scene again when that changes. Say which limits rays need on top.
 - if it can draw fewer pixels than it shows and fill in the others with Qualcomm's GSR 2: do so while `gsr2` is true. The app makes the scene again when that changes, so only `new` has to look. Say where its license lies, for the app has to show it.
+- if it does so, it can let `metalfx::Temporal` do the same while `metalfx` is true. A scene that does not has nothing to do: the adapter gives it a smaller window and lets MetalFX make the picture larger.
 - never panic on odd sizes, a jump in `hour`, or a changed setting. It can be dropped at any time and made again, for example when Android takes the graphics device back.
 - keep running for days: wrap or restart its clock before `f32` time gets coarse (when `dt` is 0, nobody sees it).
 - carry its assets inside the crate (`include_bytes!`), as small as looks right: everything adds to one app.
@@ -57,7 +60,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 {
   "id": "windy_hill", "name": "Windy hill", "about": "One line for the picker.",
   "color": "#7fb2d9",
-  "uses": ["hour", "tilt", "down", "page", "touch", "look", "zoom", "walk", "fly", "resolution", "rays", "gsr2"],
+  "uses": ["hour", "tilt", "down", "page", "touch", "look", "zoom", "walk", "fly", "resolution", "rays", "gsr2", "hdr"],
   "settings": [
     { "name": "Wind", "from": 0, "to": 1, "default": 0.4 },
     { "name": "Season", "choices": ["Spring", "Summer", "Autumn"], "default": 1 }
@@ -65,7 +68,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 }
 ```
 
-`uses` lists the inputs the scene reads, `rays` if it can trace them, and `gsr2` if it can use that. Four words say what can be done by hand: `look`, `zoom`, `walk` (the app shows a thumb stick) and `fly` (buttons for up and down); the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
+`uses` lists the inputs the scene reads, `rays` if it can trace them, `gsr2` if it can use that, and `hdr` if it goes beyond white. Four words say what can be done by hand: `look`, `zoom`, `walk` (the app shows a thumb stick) and `fly` (buttons for up and down); the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
 
 `benchmark` can be left out. It is for a scene that traces rays and wants to know what each part of that costs: a further comparison on the app's benchmark page.
 

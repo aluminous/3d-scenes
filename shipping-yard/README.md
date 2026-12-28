@@ -13,6 +13,7 @@ It is written in Rust on wgpu. In a browser it needs WebGPU; without it the page
   - `web.rs` the scene on a canvas
   - `bin/shot.rs` the scene as a picture, without a window
 - `../controls/` what hands, keys and game controllers mean, and how resolution and quality follow from how long frames take: shared with the other scenes
+- `../metalfx/` Apple's MetalFX, which can put the frames together on a Mac (`Renderer::use_metalfx`), and what lets lamps and the sun go beyond white on a bright screen
 - `web/` the page around it: loading, controls and sound. Its five pictures are renders of the scene, one of them for upright screens, so make them again when the scene changes.
 - `assets/fonts/` the letters painted on the containers, cut down to what is used, with their licences
 - `tools/` checks for the built page

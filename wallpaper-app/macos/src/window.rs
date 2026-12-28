@@ -4,14 +4,19 @@ use objc2::{rc::{autoreleasepool, Retained}, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
 use objc2_quartz_core::CAMetalLayer;
-use shell::{abi::{GSR2, RAYS}, bench::NO_RAYS, player::{Look, Player}, window::Window};
+use shell::{abi::{GSR2, HDR, METALFX, RAYS}, bench::{NO_METALFX, NO_RAYS}, player::{Look, Player}, window::Window};
 use shell::controls::{By, Phase};
 use std::time::Instant;
 
 /// Just above the system's own wallpaper, and below the icons: kCGDesktopWindowLevel.
 const DESKTOP: isize = i32::MIN as isize + 25;
 /// The switches: which extra, its key in the help and by its place on the keyboard, its name in the title bar, and what to say where it can't be had.
-const SWITCHES: [Switch; 2] = [(RAYS, "R", 15, "Ray tracing", NO_RAYS), (GSR2, "G", 5, "GSR 2", "GSR 2 is not to be had.")];
+const SWITCHES: [Switch; 4] = [
+    (RAYS, "R", 15, "Ray tracing", NO_RAYS),
+    (GSR2, "G", 5, "GSR 2", "GSR 2 is not to be had."),
+    (METALFX, "M", 46, "MetalFX", NO_METALFX),
+    (HDR, "H", 4, "HDR", "HDR is not to be had."),
+];
 type Switch = (u32, &'static str, u16, &'static str, &'static str);
 /// The places of the keys 1 to 9.
 const DIGITS: [u16; 9] = [18, 19, 20, 21, 23, 22, 26, 28, 25];
@@ -72,6 +77,9 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
         // nobody tells when keys are let go in another window
         if !window.isKeyWindow() && std::mem::take(&mut front) { player.hands(|h| h.let_go()); }
         front |= window.isKeyWindow();
+        // it changes with how bright the screen is set, and grows only once a window asks for it
+        let headroom = window.screen().map_or(1.0, |s| s.maximumExtendedDynamicRangeColorComponentValue()) as f32;
+        player.headroom(headroom);
         player.show(window.occlusionState().contains(NSWindowOcclusionState::Visible));
 
         let mut end = !window.isVisible() && !window.isMiniaturized();
@@ -138,6 +146,12 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
         // the switches say what to draw. The scene is made again for it, which takes some seconds the first time
         if !switches.is_empty() {
             let extras = switches.iter().filter(|(_, b)| b.state() == NSControlStateValueOn).map(|((extra, ..), _)| extra).sum();
+            // GSR 2 and MetalFX do the same: the one that was switched on last does it
+            let extras: u32 = extras;
+            let twice = extras & (GSR2 | METALFX) == GSR2 | METALFX;
+            let old = if !twice { 0 } else if look.extras & METALFX != 0 { METALFX } else { GSR2 };
+            for (_, b) in switches.iter().filter(|((extra, ..), _)| *extra == old) { b.setState(NSControlStateValueOff); }
+            let extras = extras & !old;
             if extras != look.extras { look.extras = extras; player.look(look); }
         }
         if let Some(can) = player.extras().filter(|_| !asked) {
@@ -151,7 +165,8 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
         if told.elapsed().as_secs_f32() >= 2.0 {
             told = Instant::now();
             let s = player.speed();
-            let with: String = [(RAYS, ", rays"), (GSR2, ", GSR 2")].into_iter().filter(|(extra, _)| look.extras & extra != 0).map(|(_, name)| name).collect();
+            let with: String = [(RAYS, ", rays"), (GSR2, ", GSR 2"), (METALFX, ", MetalFX")].into_iter().filter(|(extra, _)| look.extras & extra != 0).map(|(_, name)| name).collect();
+            let with = if look.extras & HDR != 0 { format!("{with}, HDR up to {headroom:.1} times white") } else { with };
             let line = format!("{:.0} fps, longest {:.0} ms, gpu {:.1} ms, cpu {:.1} ms, {}x{}{with}", s.fps, s.longest, s.gpu, s.cpu, s.width, s.height);
             window.setTitle(&NSString::from_str(&format!("{}: {line}", scene.name)));
             println!("{line}");

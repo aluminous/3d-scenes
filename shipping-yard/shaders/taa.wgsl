@@ -102,3 +102,12 @@ fn history(uv: vec2f) -> vec3f {
   alpha *= mix(1.0, 0.62, sat(dl));
   return vec4f(max(itm(rgb(mix(h, col, alpha))), vec3f(0.0)), 1.0);
 }
+
+// Where MetalFX takes the place of all this, it wants to know the way of the sky, too
+@fragment fn fs_ways(i: FsQuad) -> @location(0) vec4f {
+  let t = vec2i(i.pos.xy);
+  if (textureLoad(depth_t, t, 0) > 0.0) { return vec4f(textureLoad(vel_t, t, 0).xy, 0.0, 0.0); }
+  let uv = i.pos.xy / F.size.xy;
+  let far = F.cam.xyz + view_ray(uv) * 4000.0;
+  return vec4f(uv - F.jitter.xy * vec2f(0.5, -0.5) - to_uv(F.prev_view_proj * vec4f(far, 1.0)), 0.0, 0.0);
+}

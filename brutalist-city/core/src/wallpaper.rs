@@ -23,6 +23,8 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Whether GSR 2 puts the frames together. Only `new` looks at it.
     pub gsr2: bool,
+    /// Whether Apple's MetalFX does so in its place. Only `new` looks at it, too.
+    pub metalfx: bool,
     /// What is found out with rays, if the device can trace them. Only `new` looks at it, too.
     pub traced: Traced,
     /// The frames that are asked for in a second.
@@ -91,8 +93,9 @@ impl Wallpaper {
         let (effort, pixels) = effort(quality);
         let mut resolution = Resolution::new(pixels, effort.pixels);
         resolution.choose(first.resolution);
-        let mut renderer =
-            Renderer::new(gpu, format, Quality { gsr2: first.gsr2, traced: first.traced, ..effort }, [16, 16]);
+        let (gsr2, metalfx) = (first.gsr2 || first.metalfx, first.metalfx);
+        let quality_ = Quality { gsr2, metalfx, traced: first.traced, ..effort };
+        let mut renderer = Renderer::new(gpu, format, quality_, [16, 16]);
         renderer.add_folk(&body::crowd());
         let mut scene = Scene::new(renderer);
         scene.hour_runs = false;

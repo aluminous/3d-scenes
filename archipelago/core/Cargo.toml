@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 controls = { path = "../../controls" }
+metalfx = { path = "../../metalfx" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
 bytemuck = { version = "1", features = ["derive"] }
 glow = { version = "0.18", optional = true }

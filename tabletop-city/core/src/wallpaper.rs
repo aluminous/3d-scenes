@@ -27,6 +27,8 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Whether GSR 2 puts the pictures together. Only `new` looks at it.
     pub gsr2: bool,
+    /// Whether Apple's MetalFX does that in its place. Only `new` looks at it, too.
+    pub metalfx: bool,
     /// What the visitor does. On a home screen, where `on` is 0, the city only plays.
     pub moves: Moves,
 }
@@ -141,7 +143,7 @@ fn tour(settings: &[f32]) -> Tour {
 impl Wallpaper {
     /// Builds the city and traces its first clouds. What `quality` says about detail counts until the end.
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
-        let quality = Quality { gsr2: first.gsr2, ..effort(quality).0 };
+        let quality = Quality { gsr2: first.gsr2 || first.metalfx, metalfx: first.metalfx, ..effort(quality).0 };
         let choice = choice(first.settings);
         let world = World::build(choice.0, choice.1, quality.much);
         let mut scene = Scene::new(Gpu { device, queue, timer: None }, format, world, quality);

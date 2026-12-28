@@ -58,6 +58,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The time that the graphics chip spends on a frame is right on Apple's chips, too: they can only read the clock where a pass ends, and the readings are fetched once the frame is done.
 - Hands: fingers, mouse, keys and game controllers mean the same in every scene, on the web, on Android and on the Mac. What they mean is worked out in `../controls`, and each scene gets it as `Moves` (INTERFACE.md). ABI 5. The wallpaper itself gets none of it.
 - A choice of resolution and of up to as many frames a second as the screen shows. Only the overgrown yard and the brutalist city follow the resolution so far, as a trial. The other scenes still have ways of their own to draw less when it gets slow.
+- MetalFX and HDR on the Mac, with a switch for each (`macos/README.md`). ABI 6. Android does not offer them; the app for phones still builds.
 
 ## Speed on a phone
 

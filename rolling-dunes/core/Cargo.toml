@@ -6,6 +6,7 @@ description = "Rolling dunes: the land, the light and the renderer. No browser c
 
 [dependencies]
 controls = { path = "../../controls" }
+metalfx = { path = "../../metalfx" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
 bytemuck = { version = "1", features = ["derive"] }
 

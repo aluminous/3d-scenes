@@ -95,7 +95,7 @@ fn days(device: &Device, queue: &Queue, w: &mut Wallpaper, plain: Input, places:
 fn slides() {
     let place = PLACES.iter().position(|p| p.slides.is_some()).expect("nothing slides anywhere");
     let (gpu, _) = pollster::block_on(native::open());
-    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], place);
     let look = |scene: &Scene| native::numbers(&scene.gpu, scene.slid().expect("nothing slides here"));
     let all = |sand: &[[f32; 4]]| sand.iter().map(|c| f64::from(c[0] + c[1])).sum::<f64>();
@@ -137,7 +137,7 @@ fn slides() {
 fn streamers() {
     const MEAN: f32 = 0.0975;
     let (gpu, _) = pollster::block_on(native::open());
-    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 0);
     let (mut last, mut means, mut most) = (vec![], vec![], 0f32);
     for _ in 0..12 {
@@ -261,7 +261,7 @@ fn as_sharp_as_there_is_time(device: &Device, queue: &Queue, plain: Input) {
 /// GSR 2 puts many pictures together, but the first has to do alone, and so has the first after a jump of the clock.
 fn upscaled() {
     let (gpu, _) = pollster::block_on(native::open());
-    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 5);
     let t = picture(&scene.gpu.device, (64, 138));
     // how bright each of 2 x 2 pixels is, on average over the picture
@@ -359,7 +359,7 @@ fn zoom(seed: u32, place: usize) {
 /// them. Nothing that is worked out on the way takes long at once.
 fn flights(seed: u32, lands: usize) {
     let (gpu, _) = pollster::block_on(native::open());
-    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 9);
     scene.make(Origin { seed, sand: Sand::Deep }, false);
     while scene.making().is_some() {
@@ -432,7 +432,7 @@ fn gusts() {
     const HOUR: usize = 3600;
     const SPOTS: usize = 256;
     let (gpu, _) = pollster::block_on(native::open());
-    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
     let scene = Scene::new(gpu, FORMAT, effort, [64, 138], 5);
     let Gpu { device, queue, .. } = &scene.gpu;
     let common = include_str!("../../../core/src/shaders/common.wgsl");
@@ -561,6 +561,7 @@ fn main() {
         tilt: [0.; 2],
         day: 20_000,
         gsr2: false,
+        metalfx: false,
         rate: 30.,
         resolution: 0.,
         moves: Moves::default(),

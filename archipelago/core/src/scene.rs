@@ -49,7 +49,7 @@ pub struct Scene {
     pub calm: bool,
     /// For timing: steps to leave out, keeping their last result. 1 trees, 2 clouds, 4 ground (only together with trees).
     pub skip: u32,
-    pub gpu: Gpu, pub s: State, level: usize, pipes: Pipes, slots: Slots, shadows: [Tex; 2], quarter: Tex, sized: Option<Sized>, groups: HashMap<(usize, usize), Option<BindGroup>>,
+    pub gpu: Gpu, format: TextureFormat, pub s: State, level: usize, pipes: Pipes, slots: Slots, shadows: [Tex; 2], quarter: Tex, sized: Option<Sized>, groups: HashMap<(usize, usize), Option<BindGroup>>,
     trees: Buffer, lights: Buffer, n_lights: u32, chunks: Vec<land::Chunk>, houses: Vec<[f64; 3]>, land: [Pipe; 6], view: [f64; 3],
     frame: u32, reset: bool, dice: u64, look: [f64; 5], prev: Option<(Globals, f64, f64)>, sh_front: usize, sh_at: [f32; 2], sh_next: Option<Globals>,
     cells: [Cell; 5], bolt: f64, met: Meteor, flocks: [[f64; 4]; 6],
@@ -62,6 +62,8 @@ fn halton(mut i: u32, b: u32) -> f64 {
     while i > 0 { f /= b as f64; r += f * (i % b) as f64; i /= b; }
     r - 0.5
 }
+/// What clouds and ground are put together in: with room for what is brighter than white, if the screen can show that.
+fn put_together(screen: TextureFormat) -> TextureFormat { if screen == HF { HF } else { B8 } }
 fn cloud_pipe(gpu: &Gpu, level: usize) -> Pipe { gpu.pipe(&format!("cloud{}", Q[level].steps), &[HF, R16], Opt::default()) }
 
 impl Scene {
@@ -109,7 +111,8 @@ impl Scene {
             stencil: if once { StencilState { front: face, back: face, read_mask: 255, write_mask: 255 } } else { Default::default() } });
         let mix = |src_factor, dst_factor| BlendComponent { src_factor, dst_factor, operation: BlendOperation::Add };
         let both = |a, b| Some(BlendState { color: mix(a, b), alpha: mix(a, b) });
-        let glow = both(BlendFactor::One, BlendFactor::OneMinusSrc);
+        // it never gets beyond white, unless there is room there: then what shines is added up
+        let glow = both(BlendFactor::One, if format == HF { BlendFactor::One } else { BlendFactor::OneMinusSrc });
         let darken = Some(BlendState { color: mix(BlendFactor::Zero, BlendFactor::Src), alpha: mix(BlendFactor::Zero, BlendFactor::One) });
         let plain = |n: &str, t: &[TextureFormat]| gpu.pipe(n, t, Opt::default());
         let pipes = Pipes {
@@ -117,14 +120,14 @@ impl Scene {
             ground: gpu.pipe("ground", &[HF, RG8], Opt { depth: depth(true, CompareFunction::Always, false), ..Default::default() }),
             treeshade: gpu.pipe("treeshade", &[HF], Opt { blend: darken, depth: depth(false, CompareFunction::LessEqual, true), per_instance: true, strip: false }),
             tree: gpu.pipe("tree", &[HF], Opt { depth: depth(true, CompareFunction::LessEqual, false), per_instance: true, ..Default::default() }),
-            resolve: plain("resolve", &[HF, HF, B8]), paint: plain("paint", &[format]),
+            resolve: plain("resolve", &[HF, HF, put_together(format)]), paint: plain("paint", &[format]),
             beam: gpu.pipe("beam", &[format], Opt { blend: glow, ..Default::default() }), light: gpu.pipe("light", &[format], Opt { blend: glow, per_instance: true, strip: true, depth: None }),
             bolt: gpu.pipe("bolt", &[format], Opt { blend: glow, ..Default::default() }), bird: gpu.pipe("bird", &[format], Opt { blend: both(BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha), ..Default::default() }),
         };
         let empty = || gpu.device.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::VERTEX, mapped_at_creation: false });
         let mut me = Scene {
             thrift: false, share: 1.0, paused: false, calm: false, skip: 0,
-            shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), s, level, pipes, slots, sized: None, groups: HashMap::new(),
+            shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), format, s, level, pipes, slots, sized: None, groups: HashMap::new(),
             n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt, s.course, s.pace], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
             cells: Default::default(), bolt: 6.0, met: Meteor { a: [0.0, 0.0, 1.0, 0.0], b: [0.0, 0.0, 1.0, 0.0], t: 7.0, ..Default::default() },
             flocks: std::array::from_fn(|i| { let i = i as f64; [(i * 2.63) % 5.0 - 2.5, -1.5 - (i * 1.71) % 4.5, -1.0 - (i * 0.37) % 1.1, i * 1.3 + 0.4] }), gpu,
@@ -225,7 +228,7 @@ impl Scene {
         let t = |w, h, f, wrap| gpu.tex(w, h, 1, f, wrap);
         self.sized = Some(Sized {
             g: t(w, h, HF, Wrap::Clamp), sh: t(w, h, RG8, Wrap::ClampNear), c: t(lw, lh, HF, Wrap::ClampNear), d: t(lw, lh, R16, Wrap::Clamp), h: [0; 2].map(|_| t(w, h, HF, Wrap::Clamp)), e: [0; 2].map(|_| t(w, h, HF, Wrap::Clamp)),
-            l: t(w, h, B8, Wrap::Clamp), ds: t(w, h, DS, Wrap::Clamp).view, w, he: h, lw, lh, can,
+            l: t(w, h, put_together(self.format), Wrap::Clamp), ds: t(w, h, DS, Wrap::Clamp).view, w, he: h, lw, lh, can,
         });
         self.reset = true;
         can

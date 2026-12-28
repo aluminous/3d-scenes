@@ -73,6 +73,8 @@ Qualcomm's Snapdragon Game Super Resolution 2, which is made for the graphics ch
 
 It has a license of its own, `core/src/shaders/lens/gsr2-license.txt`, which has to come along with every program that contains it.
 
+On a Mac, Apple's MetalFX can put the pictures together in its place: `Quality::metalfx`, by way of `../metalfx`. It gets the same small picture and the same `ways.wgsl`, and `join.wgsl` puts what it makes back into the lens. It is slower than GSR 2 there. Where the picture is made for `Rgba16Float`, lamps and the sun go beyond white (`metalfx::brighter`).
+
 ## Good to know
 
 - Metres, x east, y up, z south.

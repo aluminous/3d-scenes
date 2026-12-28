@@ -1,0 +1,18 @@
+[package]
+name = "metalfx"
+version = "0.1.0"
+edition = "2021"
+description = "Apple's MetalFX for scenes that draw with wgpu: makes a large picture of a small one. Does nothing but say so anywhere else than on a Mac."
+publish = false
+
+[dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["metal"] }
+objc2 = "0.6"
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLCommandBuffer", "MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture"] }
+
+# for the tests: a graphics chip, but no window
+[dev-dependencies]
+pollster = "0.4"

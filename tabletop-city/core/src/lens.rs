@@ -1,6 +1,7 @@
 //! What happens to the picture after it has been drawn: occlusion, mirroring water, more pixels, blur, bloom, colour.
 
 use bytemuck::{Pod, Zeroable};
+use metalfx::{Seen, Shot, Temporal};
 use wgpu::*;
 
 use crate::code::{FLAT, RISE};
@@ -62,6 +63,8 @@ enum Pic {
     Ways,
     /// what `Steady` was then
     Before,
+    /// what MetalFX makes of `Resolved`, if it takes the place of GSR 2: it knows nothing of alpha
+    Whole,
     /// the noise that makes waves
     Noise,
     /// the finished picture
@@ -70,10 +73,10 @@ enum Pic {
 use Pic::*;
 
 impl Pic {
-    /// Those that a canvas brings along; the last three only for GSR 2.
-    const OWN: [Pic; 18] = [
+    /// Those that a canvas brings along; the last four only for GSR 2, and the very last for MetalFX.
+    const OWN: [Pic; 19] = [
         Colour, Depth, Distances, Occlusion, Soft, Resolved, Steady, Half, Coarse, Blurred, Smooth, Bloom, Aside,
-        FarBloom, FarAside, Moves, Ways, Before,
+        FarBloom, FarAside, Moves, Ways, Before, Whole,
     ];
     /// Whether it has as many pixels as are drawn, not as many as are shown.
     fn is_drawn(self) -> bool {
@@ -132,15 +135,20 @@ const HALF: &str = include_str!("shaders/lens/half.wgsl");
 const BLOOM: &str = include_str!("shaders/lens/bloom.wgsl");
 const RESOLVE: &str = concat!(include_str!("shaders/lens/resolve.wgsl"), include_str!("shaders/waves.wgsl"));
 
-/// In the order in which they run. Those that paint `Ways` and `Steady` are for GSR 2.
+/// Two ways to put the pictures together. Only one of them runs.
+const GSR2: &str = "GSR 2";
+const JOIN: &str = "join";
+
+/// In the order in which they run. Those that paint `Ways` and `Steady` are for GSR 2, or for MetalFX.
 #[rustfmt::skip]
-const STEPS: [Step; 17] = [
+const STEPS: [Step; 18] = [
     Step { label: "distance", source: include_str!("shaders/lens/distance.wgsl"), entry: "fs", reads: &[Depth], paints: Distances },
     Step { label: "occlusion", source: include_str!("shaders/lens/occlusion.wgsl"), entry: "fs", reads: &[Distances], paints: Occlusion },
     Step { label: "soften", source: include_str!("shaders/lens/soften.wgsl"), entry: "fs", reads: &[Occlusion], paints: Soft },
     Step { label: "resolve", source: RESOLVE, entry: "fs", reads: &[Colour, Distances, Soft, Noise], paints: Resolved },
     Step { label: "ways", source: include_str!("shaders/lens/ways.wgsl"), entry: "fs", reads: &[Distances, Moves], paints: Ways },
-    Step { label: "GSR 2", source: include_str!("shaders/lens/gsr2.wgsl"), entry: "fs", reads: &[Resolved, Ways, Before], paints: Steady },
+    Step { label: GSR2, source: include_str!("shaders/lens/gsr2.wgsl"), entry: "fs", reads: &[Resolved, Ways, Before], paints: Steady },
+    Step { label: JOIN, source: include_str!("shaders/lens/join.wgsl"), entry: "fs", reads: &[Whole, Resolved, Ways, Before], paints: Steady },
     Step { label: "half", source: HALF, entry: "fs", reads: &[Steady], paints: Half },
     Step { label: "coarse", source: include_str!("shaders/lens/coarse.wgsl"), entry: "fs", reads: &[Half], paints: Coarse },
     Step { label: "blur", source: include_str!("shaders/lens/blur.wgsl"), entry: "fs", reads: &[Half, Coarse], paints: Blurred },
@@ -162,6 +170,7 @@ pub struct Canvas {
     /// with several samples to the pixel, and what they come to
     pub samples: Option<TextureView>,
     own: Vec<TextureView>,
+    scaler: Option<Temporal>,
     /// for each step what it reads; with GSR 2 twice, see `pick`
     groups: Vec<Vec<BindGroup>>,
 }
@@ -201,6 +210,7 @@ impl Drop for Canvas {
 pub struct Lens {
     samples: u32,
     gsr2: bool,
+    metalfx: bool,
     settings: Buffer,
     steps: Vec<&'static Step>,
     pipelines: Vec<(BindGroupLayout, RenderPipeline)>,
@@ -210,8 +220,10 @@ pub struct Lens {
 }
 
 impl Lens {
-    /// `format` is that of the finished picture. `gsr2`: whether more pixels are shown than are drawn.
-    pub fn new(gpu: &Gpu, format: TextureFormat, samples: u32, gsr2: bool) -> Self {
+    /// `format` is that of the finished picture. `gsr2`: whether more pixels are shown than are drawn. `metalfx`: whether
+    /// Apple's MetalFX fills them in then, where it can.
+    pub fn new(gpu: &Gpu, format: TextureFormat, samples: u32, gsr2: bool, metalfx: bool) -> Self {
+        let metalfx = gsr2 && metalfx && metalfx::can(&gpu.device);
         let head = include_str!("shaders/lens/head.wgsl");
         let pipeline = |step: &Step| {
             let mut kinds = vec![Kind::Uniform, Kind::Sampler];
@@ -220,9 +232,10 @@ impl Lens {
             let layout = gpu.layout(step.label, ShaderStages::FRAGMENT, &kinds);
             let depth = if samples > 1 { "texture_depth_multisampled_2d" } else { "texture_depth_2d" };
             let last = step.paints == Finished;
+            let bright = if last { metalfx::brighter(format) } else { String::new() };
             let pipeline = gpu.pipeline(&Look {
                 label: step.label,
-                module: &gpu.module(step.label, &[RISE, FLAT, head, &step.source.replace("DEPTH", depth)]),
+                module: &gpu.module(step.label, &[RISE, FLAT, head, &bright, &step.source.replace("DEPTH", depth)]),
                 vertex: if last { "vs_upright" } else { "vs" },
                 fragment: Some(step.entry),
                 layouts: &[&layout],
@@ -234,7 +247,11 @@ impl Lens {
             });
             (layout, pipeline)
         };
-        let steps: Vec<_> = STEPS.iter().filter(|s| gsr2 || !matches!(s.paints, Ways | Steady)).collect();
+        let steps: Vec<_> = STEPS
+            .iter()
+            .filter(|s| gsr2 || !matches!(s.paints, Ways | Steady))
+            .filter(|s| metalfx || s.label != JOIN)
+            .collect();
         let mut pipelines: Vec<(BindGroupLayout, RenderPipeline)> = Vec::new();
         for step in &steps {
             // the wide bloom goes the same way as the narrow one
@@ -244,6 +261,7 @@ impl Lens {
         Self {
             samples,
             gsr2,
+            metalfx,
             settings: gpu.buffer("lens", BufferUsages::UNIFORM, size_of::<Focus>() as u64),
             steps,
             pipelines,
@@ -268,13 +286,19 @@ impl Lens {
         let samples = (self.samples > 1).then(|| picture("samples", Colour, self.samples, passing));
         let kept = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let mut own: Vec<TextureView> = Vec::new();
-        for pic in &Pic::OWN[..if self.gsr2 { 18 } else { 15 }] {
+        for pic in &Pic::OWN[..15 + if self.gsr2 { 3 } else { 0 } + usize::from(self.metalfx)] {
             own.push(match pic {
                 Steady if !self.gsr2 => own[Resolved as usize].clone(),
                 Depth => picture("lens", *pic, self.samples, kept),
+                Whole => picture("MetalFX", *pic, 1, metalfx::OUTPUT),
                 _ => picture("lens", *pic, 1, kept),
             });
         }
+        let scaler = own.get(Whole as usize).and_then(|to| {
+            let [color, depth, ways] = [Resolved, Depth, Ways].map(|pic| own[pic as usize].texture());
+            let seen = Seen { color, depth, near_is_large: false, ways };
+            Temporal::new(&gpu.device, &gpu.queue, seen, to.texture())
+        });
         let group = |odd: bool, step: &Step, layout| {
             let mut resources = vec![self.settings.as_entire_binding(), BindingResource::Sampler(&self.smooth)];
             let pictures = step.reads.iter().map(|&pic| pick(&own, pic, odd).unwrap_or(noise));
@@ -289,7 +313,7 @@ impl Lens {
         let each = || self.steps.iter().zip(&self.pipelines);
         let groups =
             turns.iter().map(|&odd| each().map(|(step, (layout, _))| group(odd, step, layout)).collect()).collect();
-        Canvas { drawn, shown, samples, own, groups }
+        Canvas { drawn, shown, samples, own, scaler, groups }
     }
 
     /// Runs all passes; the last one paints on `target`. With GSR 2, `odd` must change from picture to picture.
@@ -311,6 +335,15 @@ impl Lens {
             let idle = focus.map > 0 && !matches!(step.paints, Distances | Resolved | Ways | Steady | Finished);
             if idle || focus.shaded > 0 && matches!(step.paints, Occlusion | Soft) {
                 continue;
+            }
+            if step.label == if canvas.scaler.is_some() { GSR2 } else { JOIN } {
+                continue;
+            }
+            if let Some(scaler) = canvas.scaler.as_ref().filter(|_| step.label == JOIN) {
+                let size = canvas.drawn.map(|n| n as f32);
+                let shift = [0, 1].map(|i| focus.shift[i] * 0.5 * size[i]);
+                let shot = Shot { shift, way: size.map(|n| -n), fresh: focus.fresh > 0 };
+                scaler.run(&gpu.device, &gpu.queue, encoder, shot);
             }
             let view = pick(&canvas.own, step.paints, odd).unwrap_or(target);
             let mut pass = gpu.draw(encoder, step.label, &[Some(paint(view, None))], None);

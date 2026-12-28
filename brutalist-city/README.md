@@ -86,6 +86,8 @@ Qualcomm's Snapdragon Game Super Resolution 2, which is made for the graphics ch
 
 It has a license of its own, `core/src/shaders/gsr2-license.txt`, which has to come along with every program that contains it.
 
+On a Mac, Apple's MetalFX can do the same: `Quality::metalfx`, by way of `../metalfx`. It is slower than both others there. Where the picture is made for `Rgba16Float`, lamps and the sun go beyond white (`metalfx::brighter`).
+
 ## The original
 
 Serve this folder over HTTP, for example with `python3 -m http.server`, and open it. There is no build. It is made of modules, so it does not start when opened straight from the disk. The only thing it loads is a typeface, Archivo from Google Fonts, and it does without if that fails. `package.json` only tells Node that the files in `js/` are modules.

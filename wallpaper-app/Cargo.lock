@@ -30,6 +30,7 @@ dependencies = [
  "bytemuck",
  "controls",
  "js-sys",
+ "metalfx",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -100,6 +101,7 @@ dependencies = [
  "bytemuck",
  "controls",
  "glam",
+ "metalfx",
  "wgpu",
 ]
 
@@ -231,6 +233,7 @@ dependencies = [
  "controls",
  "glam",
  "half",
+ "metalfx",
  "wgpu",
 ]
 
@@ -559,6 +562,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "metalfx"
+version = "0.1.0"
+dependencies = [
+ "objc2",
+ "objc2-metal",
+ "wgpu",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -820,6 +832,7 @@ dependencies = [
  "fontdue",
  "glam",
  "js-sys",
+ "metalfx",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -970,6 +983,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "controls",
+ "metalfx",
  "wgpu",
 ]
 
@@ -1002,6 +1016,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -1015,6 +1030,7 @@ dependencies = [
  "brutalist-city",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -1028,6 +1044,7 @@ dependencies = [
  "controls",
  "cube-of-sea",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -1040,6 +1057,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "rolling-dunes",
@@ -1053,6 +1071,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "overgrown-yard",
  "pollster",
  "raw-window-handle",
@@ -1066,6 +1085,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "six-forests",
@@ -1079,6 +1099,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "tabletop-city",
@@ -1092,6 +1113,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "test-core",
@@ -1105,6 +1127,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "unfinished-city-core",
@@ -1118,6 +1141,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -1276,6 +1300,7 @@ dependencies = [
  "bytemuck",
  "controls",
  "indexmap",
+ "metalfx",
  "tabletop-gen",
  "wgpu",
 ]

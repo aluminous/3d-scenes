@@ -46,6 +46,8 @@ pub struct Quality {
     pub traced: Traced,
     /// whether Qualcomm's GSR 2 fills in what is not drawn, see `Scene::resize_from`. There is one sample to the pixel then
     pub gsr2: bool,
+    /// and whether Apple's MetalFX does so in its place, where it can
+    pub metalfx: bool,
 }
 impl Quality {
     pub const LARGE: Quality = Quality {
@@ -59,6 +61,7 @@ impl Quality {
         blur_step: 1.0,
         traced: Traced::ALL,
         gsr2: false,
+        metalfx: false,
     };
     /// For phones.
     pub const SMALL: Quality = Quality {
@@ -133,7 +136,7 @@ impl Scene {
         let quality = Quality { shade, sky, traced, samples, ..quality };
         let maps = Maps::paint(&gpu, quality.maps);
         let sky = Sky::new(&gpu, &maps.noise, quality.sky, quality.strips);
-        let lens = Lens::new(&gpu, format, samples, quality.gsr2);
+        let lens = Lens::new(&gpu, format, samples, quality.gsr2, quality.metalfx);
 
         let shades = Shades::new(&gpu, quality.shade);
         let plan = Plan::new(&gpu, &world);

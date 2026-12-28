@@ -18,6 +18,7 @@ native = ["dep:pollster", "dep:png", "wgpu/vulkan", "wgpu/metal"]
 
 [dependencies]
 controls = { path = "../controls" }
+metalfx = { path = "../metalfx" }
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"] }
 glam = { version = "0.34", features = ["bytemuck"] }
 bytemuck = { version = "1.25", features = ["derive"] }
