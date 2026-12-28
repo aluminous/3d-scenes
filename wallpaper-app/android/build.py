@@ -29,11 +29,11 @@ def need(ok, where, text):
 
 # What only the scene's page looks at, see INTERFACE.md. KNOWN: the controls that every scene has.
 PAGE = {"id", "wallpaper_only"}
-KNOWN = {"hour", "motion", "sound", "performance", "speed", "quality", "resolution", "rate", "rays", "gsr2"}
+KNOWN = {"hour", "motion", "sound", "performance", "speed", "quality", "resolution", "rate", "rays", "gsr2", "metalfx", "hdr"}
 def sections(s, f):
     t = s.get("theme", {})
     need(set(t) == {"ink", "paper", "accent", "round"} and all(re.fullmatch(r"#[0-9a-fA-F]{6}", t[c]) for c in ("ink", "paper", "accent")), f, "theme: needs ink, paper and accent as #rrggbb, and round")
-    groups = {"performance": ["quality", "resolution", "rate", "rays", "gsr2", "speed"]} # a page may change one of these
+    groups = {"performance": ["quality", "resolution", "rate", "rays", "gsr2", "metalfx", "hdr", "speed"]} # a page may change one of these
     listed = [c for part in s["sections"] for c in part["controls"]]
     need(len(set(listed)) == len(listed), f, "sections: a control is in two places")
     need(all("id" in t for t in s["settings"]), f, "sections: every setting needs an id")

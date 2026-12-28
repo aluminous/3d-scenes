@@ -1,7 +1,9 @@
 //! The scenes on a Mac: the same scene libraries and drawing thread as in the Android app, with wgpu on Metal.
-//! A trial, to see which scenes run and how fast. No settings screens.
+//! A trial, to see which scenes run and how fast. In a window they have the common controls.
 #[cfg(target_os = "macos")]
 mod check;
+#[cfg(target_os = "macos")]
+mod panel;
 #[cfg(target_os = "macos")]
 mod window;
 
@@ -10,6 +12,7 @@ const HELP: &str = "\
 scenes list                        the scenes
 scenes play SCENE [NAME=VALUE...]  in a window, with its speed in the title
 scenes check [SCENE...]            draws each scene in several ways, out of sight, and tells what goes wrong. Pictures go to pictures/
+scenes controls [SCENE...]         opens the controls of each scene out of sight, presses all of them, and tells which don't work. Pictures as above
 scenes bench [SCENE...]            how long a frame takes at each quality, out of sight and as fast as it can
   resolution=0.5   play and check: the share of the window's resolution to draw at, along an edge, in the scenes that can. What the chip manages if left out
   size=1280x800    in points for play, in pixels for the rest
@@ -25,12 +28,14 @@ scenes bench [SCENE...]            how long a frame takes at each quality, out o
   frames=40        check: how many to draw before the picture, 30 to a second. The unfinished city takes its time: 900
   headroom=4       check: how many times brighter than white the screen is taken to be, for hdr=1. 1 if left out
   only=night       check: just the cases with this in their name
+  controls=0       play: without the controls over the scene
   desktop=1        play: behind the icons on the desktop, as wallpaper. Ctrl-C ends it
   seconds=10       play: end after this long. bench: how long to measure each quality
 
 In the window: drag or left and right arrows to look around, W A S D or up and down arrows to move, E and Q for up and down, Shift to
 hurry, scroll or pinch to come closer, Space to pause, 1 to 9 for the places, F for the full screen, R for rays,
-G for GSR 2, M for MetalFX and H for HDR. Escape ends it.";
+G for GSR 2, M for MetalFX and B for HDR, which is brighter than white. H or a click on the scene puts the controls aside, and H
+brings them back. Tab, the arrows and Space work in them. Escape puts them aside, too, and then ends it.";
 
 #[cfg(not(target_os = "macos"))]
 fn main() { eprintln!("This one is for macOS."); }
@@ -50,6 +55,8 @@ fn main() {
         "play" => match names { [one] => window::play(&Scene::read(one), &options), _ => fail("Name one scene to play.") },
         "check" => each(&some, "check-one", &rest),
         "bench" => { println!("{:16} quality  {:>11}  {:>9}  {:>5}  {:>9}  {:>6}", "scene", "drawn at", "ms/frame", "fps", "cpu ms", "load s"); each(&some, "bench-one", &rest) }
+        "controls" => each(&some, "controls-one", &rest),
+        "controls-one" => panel::check(&Scene::read(&names[0]), &options),
         "check-one" => check::check(&Scene::read(&names[0]), &options),
         "bench-one" => check::bench(&Scene::read(&names[0]), &options),
         _ => fail(HELP),
@@ -88,9 +95,9 @@ mod mac {
         well
     }
 
-    pub struct Setting { pub name: String, pub from: f32, pub to: f32, pub choices: usize, pub default: f32 }
-    /// `extras`: those that the scene can do on some graphics chips. `hands`: what can be done by hand, in the words of scene.json.
-    pub struct Scene { pub id: String, pub name: String, pub color: [f32; 3], pub settings: Vec<Setting>, pub extras: u32, pub hands: Vec<String> }
+    pub struct Setting { pub id: String, pub name: String, pub from: f32, pub to: f32, pub choices: usize, pub default: f32 }
+    /// `json`: all of its scene.json. `extras`: those that the scene can do on some graphics chips. `hands`: what can be done by hand, in the words of scene.json.
+    pub struct Scene { pub id: String, pub name: String, pub color: [f32; 3], pub settings: Vec<Setting>, pub extras: u32, pub hands: Vec<String>, pub json: serde_json::Value }
     impl Scene {
         pub fn read(id: &str) -> Self {
             let file = folder().join(format!("{id}.json"));
@@ -99,20 +106,28 @@ mod mac {
             let number = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
             let color = j["color"].as_str().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()).unwrap_or(0);
             let settings = j["settings"].as_array().into_iter().flatten().take(MAX_SETTINGS).map(|s| Setting {
-                name: s["name"].as_str().unwrap_or("?").into(), from: number(&s["from"]), to: number(&s["to"]), choices: s["choices"].as_array().map_or(0, Vec::len), default: number(&s["default"]),
+                id: s["id"].as_str().unwrap_or("?").into(), name: s["name"].as_str().unwrap_or("?").into(), from: number(&s["from"]), to: number(&s["to"]), choices: s["choices"].as_array().map_or(0, Vec::len), default: number(&s["default"]),
             });
             let uses = |name: &str| j["uses"].as_array().is_some_and(|u| u.iter().any(|v| v == name));
             // MetalFX is there for every scene, see Core::EXTRAS in adapter.rs
             let extras = EXTRAS.iter().filter(|(name, _)| uses(name)).fold(METALFX, |all, (_, extra)| all | extra);
             let hands = ["look", "zoom", "walk", "fly"].into_iter().filter(|w| uses(w)).map(String::from).collect();
-            Scene { id: id.into(), name: j["name"].as_str().unwrap_or(id).into(), color: [16, 8, 0].map(|b| (color >> b & 255) as f32 / 255.0), settings: settings.collect(), extras, hands }
+            Scene { id: id.into(), name: j["name"].as_str().unwrap_or(id).into(), color: [16, 8, 0].map(|b| (color >> b & 255) as f32 / 255.0), settings: settings.collect(), extras, hands, json: j }
+        }
+        /// Whether its scene.json names this input.
+        pub fn uses(&self, name: &str) -> bool { self.json["uses"].as_array().is_some_and(|u| u.iter().any(|v| v == name)) }
+        /// What can be done by hand, in words.
+        pub fn by_hand(&self) -> String {
+            let can = |w: &str| self.hands.iter().any(|h| h == w);
+            let all = [("look", "Drag to look around."), ("zoom", "Scroll or pinch to come closer."), ("walk", "W A S D move."), ("fly", "E and Q go up and down.")];
+            all.into_iter().filter(|(w, _)| can(w)).map(|(_, s)| s).chain(["H puts the controls aside."]).collect::<Vec<_>>().join(" ")
         }
         pub fn library(&self) -> String { folder().join(format!("{}.dylib", self.id)).to_string_lossy().into_owned() }
         pub fn defaults(&self) -> [f32; MAX_SETTINGS] { std::array::from_fn(|i| self.settings.get(i).map_or(0.0, |s| s.default)) }
     }
 
     #[derive(Default)]
-    pub struct Options { pub size: Option<[u32; 2]>, pub quality: Option<u32>, pub hour: Option<f32>, pub settings: Vec<f32>, pub extras: u32, pub fps: Option<f32>, pub resolution: Option<f32>, pub frames: Option<u32>, pub only: Option<String>, pub headroom: Option<f32>, pub desktop: bool, pub seconds: Option<f32> }
+    pub struct Options { pub size: Option<[u32; 2]>, pub quality: Option<u32>, pub hour: Option<f32>, pub settings: Vec<f32>, pub extras: u32, pub fps: Option<f32>, pub resolution: Option<f32>, pub frames: Option<u32>, pub only: Option<String>, pub headroom: Option<f32>, pub desktop: bool, pub bare: bool, pub seconds: Option<f32> }
     impl Options {
         pub fn read(all: &[String]) -> Result<Self, String> {
             let mut o = Options::default();
@@ -139,6 +154,7 @@ mod mac {
                     "headroom" => o.headroom = Some(number()?.max(1.0)),
                     "only" => o.only = Some(value.into()),
                     "desktop" => o.desktop = number()? > 0.0,
+                    "controls" => o.bare = number()? == 0.0,
                     // for the scene libraries, before the first of them starts
                     "format" if ["bgra8", "rgb10"].contains(&value) => std::env::set_var("SCENES_FORMAT", value),
                     "seconds" => o.seconds = Some(number()?),
@@ -154,4 +170,10 @@ mod mac {
         }
     }
     pub fn files() -> Files { Files::default() }
+    /// The time of day here.
+    pub fn hour() -> f32 {
+        use objc2_foundation::{NSCalendar, NSCalendarUnit, NSDate};
+        let c = NSCalendar::currentCalendar().components_fromDate(NSCalendarUnit::Hour | NSCalendarUnit::Minute, &NSDate::now());
+        c.hour() as f32 + c.minute() as f32 / 60.0
+    }
 }

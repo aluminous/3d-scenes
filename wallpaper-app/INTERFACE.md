@@ -91,7 +91,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 ]
 ```
 
-- `sections` lists the controls by `id`, in the order they are shown. Name them as it suits the scene, and put first what most people want. Every setting then needs an `id`. `hour`, `resolution`, `rate`, `gsr2` and `speed` are the same in every scene, and only have to be named. So is `motion`, for scenes that use `tilt` or `down`. The build stops if a scene uses `hour`, or one of these two, and does not say where the control for it goes.
+- `sections` lists the controls by `id`, in the order they are shown. Name them as it suits the scene, and put first what most people want. Every setting then needs an `id`. `hour`, `resolution`, `rate`, `gsr2`, `metalfx`, `hdr` and `speed` are the same in every scene, and only have to be named. So is `motion`, for scenes that use `tilt` or `down`. The build stops if a scene uses `hour`, or one of these two, and does not say where the control for it goes.
 - Two names stand for several controls: `hour` for the time of day, and `performance` for detail, resolution, frame rate and the like. What a scene or the app around it does not know is not shown, and a section without anything in it has no tab.
 - `theme` has the colors `ink`, `paper` and `accent`, and `round`, how round the corners are in pixels.
 - A setting with `"wallpaper_only": true` is not on the page. With a list of its last choices, only those are missing there.

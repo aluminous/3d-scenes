@@ -1,23 +1,37 @@
 # The scenes on a Mac
 
-A trial: the scene libraries and the drawing thread of the Android app, unchanged, in a small AppKit program. wgpu draws through Metal into a `CAMetalLayer`. There are no settings screens and no app bundle, and nothing is signed.
+A trial: the scene libraries and the drawing thread of the Android app, unchanged, in a small AppKit program. wgpu draws through Metal into a `CAMetalLayer`. Over it lie the common controls of `../controls`. There is no app bundle, and nothing is signed.
 
 ```sh
 macos/build.sh                                   # makes out/macos, with the program and one library per scene
 out/macos/scenes play windy-hill                 # a window, with its speed in the title
 out/macos/scenes play windy-hill desktop=1       # as wallpaper, behind the icons
-out/macos/scenes play tabletop-city rays=1       # with rays; the box in the title bar and the key R switch them on and off
-out/macos/scenes play tabletop-city gsr2=1       # with GSR 2; its box and the key G do the same
+out/macos/scenes play tabletop-city rays=1       # with rays; the key R and the controls switch them on and off
+out/macos/scenes play tabletop-city gsr2=1       # with GSR 2; the key G
 out/macos/scenes play windy-hill metalfx=1        # with MetalFX, in every scene; the key M
-out/macos/scenes play shipping-yard hdr=1        # brighter than white, in the scenes that can; the key H
+out/macos/scenes play shipping-yard hdr=1        # brighter than white, in the scenes that can; the key B
+out/macos/scenes play windy-hill controls=0      # the scene alone
 out/macos/scenes check                           # every scene in every setting, out of sight; pictures go to pictures/ where it is run
+out/macos/scenes controls                        # presses every control of every scene, out of sight, and tells which do nothing
 out/macos/scenes bench                           # milliseconds a frame
 out/macos/scenes                                 # what else it takes
 ```
 
-In the window: drag or the left and right arrows look around, W A S D or the up and down arrows move, E and Q go up and down, Shift hurries, scrolling or a pinch comes closer, Space lets the scene stand still, 1 to 9 choose the place, F fills the screen. Escape, Cmd-Q or Cmd-W end it. It is the same as in the app and on the web, see [`controls`](../../controls/README.md). Game controllers do not work here yet.
+In the window: drag or the left and right arrows look around, W A S D or the up and down arrows move, E and Q go up and down, Shift hurries, scrolling or a pinch comes closer, Space lets the scene stand still, 1 to 9 choose the place, F fills the screen. Cmd-Q or Cmd-W end it, and so does Escape once the controls are put aside. It is the same as in the app and on the web, see [`controls`](../../controls/README.md). Game controllers do not work here yet.
 
 What a Mac needs of its own: `macos/`, `adapter/metal.rs`, and the parts of `adapter/adapter.rs` marked `macos`.
+
+## The controls
+
+They are the ones of the web pages and of the Android app, in the same page (`android/panel.html`), in a `WKWebView` that is clear where it has nothing to show (`src/panel.rs`). `src/phone.js` stands in for the phone. The page comes with the program and loads nothing.
+
+- A click on the scene, H or Escape puts them aside; H or the button that stays brings them back to where one was. Tab, the arrows and Space work in them.
+- Whatever begins on the controls is theirs, everything else is for the scene. A key goes to the page only if it does something there, so one can still walk after a click on a button.
+- Under "Performance" are also MetalFX and HDR, where a scene can do them. GSR 2 and MetalFX do the same, so one makes way for the other.
+- What the options say is how the controls stand at first. Nothing is kept for the next start.
+- If the web view fails, the scene goes on without the controls, and the keys still work.
+- The wallpaper, `desktop=1`, has none.
+- There are no bindings to WebKit among the crates; the few calls are written out. `drawsBackground`, which makes the view clear, is not in Apple's documentation, but in wide use.
 
 ## The layer
 
@@ -117,6 +131,7 @@ The windy hill and the unfinished city are ink on paper, and nothing in them is 
 - **Seen on a screen.** The display was asleep, so colors on the glass, evenness of motion and `desktop=1` are untested. The window itself has run all the same: 60 frames a second at 2560 x 1600, and with rays 60 in the brutalist city and 54 to 58 in the tabletop city.
 - **Pace from the display.** The drawing thread counts time by itself, as on Android. `CADisplayLink` would say when the next picture is due, which matters at 120 Hz and with a changing rate.
 - **MetalFX and HDR on a lit screen.** The display was locked when they were made: nobody has seen them in a window, nor how the picture follows the brightness of the screen.
+- **The controls on a lit screen.** `scenes controls` presses all of them, and a drag on a slider, clicks and keys have gone through a real window, but with the screen locked. Nobody has seen them over a scene yet, nor measured whether a clear view over the layer costs anything.
 - **More colors.** For the wide colors of a Mac's screen, each scene has to end its frame differently: P3 instead of sRGB.
 - Castaway cove, which has no scene library for the app yet.
 - Heat and battery over hours, other Macs, and several screens at once.
