@@ -1,6 +1,5 @@
 //! Small helpers over wgpu: buffers, textures, bindings, pipelines.
 
-use std::sync::Mutex;
 use wgpu::*;
 
 /// Light on its way to the picture. In alpha: 1 / how far away it comes from, 0 for the sky.
@@ -254,10 +253,7 @@ impl Gpu {
 
     /// The set to write the times of a pass to, and the number of its beginning.
     fn time(&self, pass: &'static str) -> Option<(&QuerySet, u32)> {
-        let timer = self.timer.as_ref()?;
-        let mut passes = timer.passes.lock().ok()?;
-        passes.push(pass);
-        (passes.len() <= Timer::MOST as usize).then(|| (&timer.set, passes.len() as u32 * 2 - 2))
+        self.timer.as_ref()?.passes.next(pass)
     }
 
     /// Begins a pass that draws over all there was. With several samples a pixel, `to` gets their average.
@@ -299,7 +295,7 @@ impl Gpu {
     pub fn count(&self, pass: &mut RenderPass, part: u32, draw: impl FnOnce(&mut RenderPass)) {
         let counter = self.timer.as_ref().and_then(|t| t.counter.as_ref());
         if let Some(counter) = counter {
-            pass.begin_pipeline_statistics_query(counter, part);
+            pass.begin_pipeline_statistics_query(&counter.set, part);
         }
         draw(pass);
         if counter.is_some() {
@@ -326,59 +322,72 @@ impl Gpu {
     }
 }
 
-/// Measures how long each pass takes on the graphics card. The device needs `Features::TIMESTAMP_QUERY`, and to count how
-/// often shaders run `Features::PIPELINE_STATISTICS_QUERY`.
+/// Measures how long each pass takes on the graphics card, and counts how often shaders run. The device needs
+/// `Features::TIMESTAMP_QUERY`, and to count `Features::PIPELINE_STATISTICS_QUERY`.
 pub struct Timer {
+    pub passes: timer::Timer,
+    counter: Option<Counter>,
+}
+
+/// How many points and pixels were worked out for each part of the land: rock, ground and sky.
+struct Counter {
     set: QuerySet,
-    ticks: Buffer,
+    counts: Buffer,
     /// For the processor to read.
-    pub read: Buffer,
-    pub passes: Mutex<Vec<&'static str>>,
-    /// How many points and pixels were worked out for each part of the land: rock, ground and sky.
-    counter: Option<QuerySet>,
+    read: Buffer,
 }
 
 impl Timer {
-    const MOST: u32 = 64;
-    /// How many things are counted, and how many numbers there are for each.
-    pub const PARTS: u32 = 3;
-    /// Where the counts begin among the numbers in `read`.
-    pub const COUNTS: usize = Self::MOST as usize * 2;
+    /// How many things are counted.
+    const PARTS: u32 = 3;
 
     pub fn new(device: &Device) -> Self {
-        // counts have to begin where a number divides by 256
-        let size = u64::from(Self::MOST) * 16 + 256;
-        let buffer = |usage| {
-            device.create_buffer(&BufferDescriptor { label: Some("ticks"), size, usage, mapped_at_creation: false })
-        };
-        Self {
-            set: device.create_query_set(&QuerySetDescriptor {
-                label: None,
-                ty: QueryType::Timestamp,
-                count: Self::MOST * 2,
-            }),
-            ticks: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
-            read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ),
-            passes: Mutex::default(),
-            counter: device.features().contains(Features::PIPELINE_STATISTICS_QUERY).then(|| {
-                let what = PipelineStatisticsTypes::VERTEX_SHADER_INVOCATIONS
-                    | PipelineStatisticsTypes::FRAGMENT_SHADER_INVOCATIONS;
-                device.create_query_set(&QuerySetDescriptor {
+        let counter = device.features().contains(Features::PIPELINE_STATISTICS_QUERY).then(|| {
+            let what = PipelineStatisticsTypes::VERTEX_SHADER_INVOCATIONS
+                | PipelineStatisticsTypes::FRAGMENT_SHADER_INVOCATIONS;
+            let size = u64::from(Self::PARTS) * 16;
+            let buffer = |usage| {
+                device.create_buffer(&BufferDescriptor {
+                    label: Some("counts"),
+                    size,
+                    usage,
+                    mapped_at_creation: false,
+                })
+            };
+            Counter {
+                set: device.create_query_set(&QuerySetDescriptor {
                     label: None,
                     ty: QueryType::PipelineStatistics(what),
                     count: Self::PARTS,
-                })
-            }),
+                }),
+                counts: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
+                read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ),
+            }
+        });
+        Self { passes: timer::Timer::new(device), counter }
+    }
+
+    /// Puts all times and counts where the processor can read them.
+    fn collect(&self, encoder: &mut CommandEncoder) {
+        self.passes.collect(encoder);
+        if let Some(c) = &self.counter {
+            encoder.resolve_query_set(&c.set, 0..Self::PARTS, &c.counts, 0);
+            encoder.copy_buffer_to_buffer(&c.counts, 0, &c.read, 0, c.counts.size());
         }
     }
 
-    /// Puts all times where the processor can read them: a beginning and an end for each pass. After them the counts.
-    fn collect(&self, encoder: &mut CommandEncoder) {
-        encoder.resolve_query_set(&self.set, 0..Self::MOST * 2, &self.ticks, 0);
-        if let Some(counter) = &self.counter {
-            encoder.resolve_query_set(counter, 0..Self::PARTS, &self.ticks, Self::COUNTS as u64 * 8);
-        }
-        encoder.copy_buffer_to_buffer(&self.ticks, 0, &self.read, 0, self.ticks.size());
+    /// Waits for the frame, and tells how many points and pixels were worked out for rock, ground and sky. Nothing if the
+    /// graphics card cannot count.
+    pub fn counts(&self, device: &Device) -> Vec<[u64; 2]> {
+        let Some(c) = &self.counter else { return vec![] };
+        c.read.map_async(MapMode::Read, .., |r| r.expect("no counts"));
+        device.poll(PollType::wait_indefinitely()).expect("the graphics device is gone");
+        let bytes = c.read.get_mapped_range(..).expect("no counts");
+        let number = |b: &[u8]| u64::from_le_bytes(b.try_into().expect("8 bytes"));
+        let counts = bytes.chunks_exact(16).map(|b| [number(&b[..8]), number(&b[8..])]).collect();
+        drop(bytes);
+        c.read.unmap();
+        counts
     }
 }
 

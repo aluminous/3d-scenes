@@ -5,6 +5,7 @@
 //! 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on over 4 lands, of the land with the number 5.
 
 use controls::Moves;
+use native::{canvas, FORMAT};
 use rolling_dunes::make::{Origin, Sand};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::wallpaper::{Input, Wallpaper};
@@ -13,7 +14,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use wgpu::*;
 
-const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 const STILL: Now = Now {
     dt: 0.,
     hour: 16.8,
@@ -28,17 +28,7 @@ const STILL: Now = Now {
 };
 
 fn picture(device: &Device, size: (u32, u32)) -> Texture {
-    device.create_texture(&TextureDescriptor {
-        label: None,
-        size: Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: TextureDimension::D2,
-        format: FORMAT,
-        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    })
+    canvas(device, [size.0, size.1])
 }
 
 /// How bright a picture is, from 0 to 255, and how many of its pixels are black. It has to be 64 pixels wide.
@@ -93,7 +83,7 @@ fn days(device: &Device, queue: &Queue, w: &mut Wallpaper, plain: Input, places:
 /// Sand that slides stays sand: no heap grows out of nothing, no hole gets deep, and all of it is somewhere.
 fn slides() {
     let place = PLACES.iter().position(|p| p.slides.is_some()).expect("nothing slides anywhere");
-    let (gpu, _) = pollster::block_on(native::open());
+    let (gpu, _) = native::open();
     let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], place);
     let look = |scene: &Scene| native::numbers(&scene.gpu, scene.slid().expect("nothing slides here"));
@@ -120,7 +110,7 @@ fn slides() {
     let t = picture(&scene.gpu.device, (64, 138));
     let mut sky = |wind: f32| {
         scene.frame(&t.create_view(&Default::default()), &Now { wind, ..STILL });
-        let pixels = native::read(&scene.gpu, &t, 4);
+        let pixels = native::read(&scene.gpu, &t);
         pixels.chunks_exact(4).take(64 * 34).map(|p| f32::from(p[0])).collect::<Vec<_>>()
     };
     let (blown, clear) = (sky(1.), sky(0.));
@@ -135,7 +125,7 @@ fn slides() {
 /// The sand that runs over the ground: at any moment about as much as `running.wgsl` counts on, but not in the same places.
 fn streamers() {
     const MEAN: f32 = 0.0975;
-    let (gpu, _) = pollster::block_on(native::open());
+    let (gpu, _) = native::open();
     let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 0);
     let (mut last, mut means, mut most) = (vec![], vec![], 0f32);
@@ -171,7 +161,7 @@ fn quick_hands(device: &Device, queue: &Queue, plain: Input) {
         for _ in 0..70 {
             w.frame(&t.create_view(&Default::default()), &Input { dt: 0.1, ..plain });
         }
-        native::bytes(device, queue, &t, 4)
+        headless::bytes(device, queue, &t, 0)
     };
     let apart =
         |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>() / a.len() as f32;
@@ -219,7 +209,7 @@ fn as_sharp_as_there_is_time(device: &Device, queue: &Queue, plain: Input) {
 
 /// GSR 2 puts many pictures together, but the first has to do alone, and so has the first after a jump of the clock.
 fn upscaled() {
-    let (gpu, _) = pollster::block_on(native::open());
+    let (gpu, _) = native::open();
     let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 5);
     let t = picture(&scene.gpu.device, (64, 138));
@@ -228,7 +218,7 @@ fn upscaled() {
         scene.set_upscale(upscale);
         scene.frame(&t.create_view(&Default::default()), &STILL);
         let mut sum = [0.; 4];
-        for (i, p) in native::read(&scene.gpu, &t, 4).chunks_exact(4).enumerate() {
+        for (i, p) in native::read(&scene.gpu, &t).chunks_exact(4).enumerate() {
             sum[i % 2 + i / 64 % 2 * 2] += f32::from(p[0]) / (64. * 138. / 4.);
         }
         sum
@@ -243,13 +233,13 @@ fn upscaled() {
     // between two places it goes dark
     let shown = [1., 0.5, 0.].map(|light| {
         scene.frame(&t.create_view(&Default::default()), &Now { light, ..STILL });
-        let all = native::read(&scene.gpu, &t, 4);
+        let all = native::read(&scene.gpu, &t);
         all.chunks_exact(4).map(|p| f32::from(p[1])).sum::<f32>() / all.len() as f32 * 4.
     });
     assert!(shown[1] < 0.6 * shown[0] && shown[2] < 1., "it does not go dark: {shown:?}");
     let mut at = |hour: f32| {
         scene.frame(&t.create_view(&Default::default()), &Now { hour, dt: 1. / 60., wind: 0., ..STILL });
-        native::read(&scene.gpu, &t, 4)
+        native::read(&scene.gpu, &t)
     };
     let day = at(16.);
     for _ in 0..20 {
@@ -270,7 +260,7 @@ fn worked() -> f32 {
 /// The endless flight goes on as long as one likes: another kind and another light each time, and other land after some of
 /// them. Nothing that is worked out on the way takes long at once.
 fn flights(seed: u32, lands: usize) {
-    let (gpu, _) = pollster::block_on(native::open());
+    let (gpu, _) = native::open();
     let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 9);
     scene.make(Origin { seed, sand: Sand::Deep }, false);
@@ -290,7 +280,7 @@ fn flights(seed: u32, lands: usize) {
         for share in [0.1, 0.5, 0.9] {
             scene.flying(Some(share * track.long()));
             scene.frame(&view, &Now { hour: 16.6, ..STILL });
-            let pixels = native::read(&scene.gpu, &t, 4);
+            let pixels = native::read(&scene.gpu, &t);
             let bright = pixels.chunks_exact(4).map(|p| f32::from(p[1])).sum::<f32>() / (64. * 138.);
             assert!(bright > 25., "{:?} is dark: {bright} of 255", track.kind);
         }
@@ -343,7 +333,7 @@ fn flights(seed: u32, lands: usize) {
 fn gusts() {
     const HOUR: usize = 3600;
     const SPOTS: usize = 256;
-    let (gpu, _) = pollster::block_on(native::open());
+    let (gpu, _) = native::open();
     let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
     let scene = Scene::new(gpu, FORMAT, effort, [64, 138], 5);
     let Gpu { device, queue, .. } = &scene.gpu;
@@ -448,11 +438,9 @@ fn main() {
     if half.as_deref() == Some("flights") {
         return flights(number(2).unwrap_or(0) as u32, number(3).unwrap_or(4));
     }
-    let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("no graphics device");
-    let limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-    let wanted = DeviceDescriptor { required_limits: limits, ..Default::default() };
-    let (device, queue) = pollster::block_on(adapter.request_device(&wanted)).expect("no graphics device");
+    let limits = |most: Limits, _| Limits::downlevel_defaults().using_resolution(most);
+    let card = headless::open(Features::empty(), Features::empty(), limits);
+    let (device, queue) = (card.device, card.queue);
     let wrong = Arc::new(AtomicUsize::new(0));
     let count = wrong.clone();
     device.on_uncaptured_error(Arc::new(move |e: Error| {

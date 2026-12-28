@@ -61,7 +61,7 @@ fn again(args: &[String]) {
         floor: Floor::DEEP,
         red,
     };
-    let (gpu, _) = pollster::block_on(open());
+    let (gpu, _) = open();
     let start = Instant::now();
     let works = Rc::new(Works::new(&gpu));
     let steps: usize = steps.parse().expect("a number");
@@ -144,7 +144,7 @@ fn main() {
     let [kind, seed, out, rest @ ..] = &args[..] else { panic!("erg|pan SEED OUT [CELL X Y]…") };
     let kind = if kind == "erg" { Kind::Erg } else { Kind::Pan };
     let seed: u32 = seed.parse().expect("a number");
-    let (gpu, card) = pollster::block_on(open());
+    let (gpu, card) = open();
     let start = Instant::now();
     let works = Rc::new(Works::new(&gpu));
     let sand = std::env::var("SAND").map_or(Sand::Deep, |v| Sand::ALL[v.parse::<usize>().expect("a number")]);

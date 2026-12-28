@@ -313,6 +313,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "headless"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "pollster",
+ "wgpu",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -456,8 +465,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "controls",
- "png",
- "pollster",
+ "headless",
  "rolling-dunes",
  "wgpu",
 ]
@@ -759,6 +767,7 @@ dependencies = [
  "bytemuck",
  "controls",
  "naga",
+ "timer",
  "wgpu",
 ]
 
@@ -912,6 +921,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "timer"
+version = "0.1.0"
+dependencies = [
+ "wgpu",
 ]
 
 [[package]]

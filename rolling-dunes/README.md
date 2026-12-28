@@ -38,7 +38,7 @@ GSR 2, a button on the page and a switch in the app, draws the land with fewer p
 
 ## Build
 
-Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindgen` 0.2.130 and a recent `wasm-opt` (npm's `binaryen` has it).
+Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindgen` 0.2.130 and a recent `wasm-opt` (npm's `binaryen` has it): see `../shared/web/wasm.sh`.
 
 - `web/build.sh OUT` makes the web page: static files, to be served over http.
 - `cargo run --release -p native -- OUT dusk:place=1,hour=18.2` writes `OUT/dusk.png`. `native/src/main.rs` lists all keys; `frames=10` also measures how long each pass takes, and `upscale=2` tries GSR 2. With `go=` you walk or fly off from a place, as visitors of the page do. With `at=`, `to=`, `pitch=` and others you can look from anywhere, to find new places. `seed=5` takes the picture on land 5, `sand=1` or `2` on thinner sand, and `place=9,flown=2000` 2 km into the flight.

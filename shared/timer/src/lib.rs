@@ -47,6 +47,11 @@ impl Timer {
         encoder.copy_buffer_to_buffer(&self.ticks, 0, &self.read, 0, self.ticks.size());
     }
 
+    /// Forgets the passes so far, so that only those from now on are timed. For frames whose times nobody has read.
+    pub fn clear(&self) {
+        self.passes.lock().expect("one thread draws").clear();
+    }
+
     /// Waits for the frame, and tells how many milliseconds each of its passes took, in the order they began. Passes with the
     /// same name are added up. After this, a new frame can be timed.
     pub fn times(&self, device: &Device, queue: &Queue) -> Vec<(&'static str, f64)> {
