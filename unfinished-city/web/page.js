@@ -6,6 +6,7 @@
 --------------------------------------------------------------------------- */
 import { hands } from './hands.js';
 import { panel } from './panel.js';
+import { letter } from './lettering.js';
 import init, { Board } from './city.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,7 +14,6 @@ const root = document.documentElement, desk = $('board'), page = $('page');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const touch = matchMedia('(pointer: coarse)').matches;
 const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
-const { letter } = UC;
 
 let board = null, names = [], controls = null;
 
@@ -195,9 +195,7 @@ async function open(first, ready = () => {}) {
 }
 
 async function begin() {
-  if (!(await navigator.gpu?.requestAdapter().catch(() => null))) { /* an older browser gets the first version */
-    location.replace(`original.html${location.hash}`); return;
-  }
+  if (!(await navigator.gpu?.requestAdapter().catch(() => null))) return tell('This scene is drawn with WebGPU, which this browser or its graphics card does not offer. A current Chrome, Edge or Safari usually does.');
   layout(); new ResizeObserver(layout).observe(desk);
   pace.scale = clamp(Math.sqrt((touch ? 1.5e6 : 2.6e6) / (fit.w * fit.h * dense() ** 2)), least(), 1); pace.spare = touch ? 1.5 : 1;
   try {
