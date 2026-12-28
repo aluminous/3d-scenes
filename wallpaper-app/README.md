@@ -5,7 +5,7 @@ One Android app that holds the scenes as live wallpapers. Pick a scene, change i
 - `INTERFACE.md` what a scene must offer.
 - `scenes/` one small library per scene: its core from the scene's own folder, plus a few lines that map its calls. `scenes/test` is a pretend scene that shows every input.
 - `adapter/` turns a core into a library the app can load. Compiled into each scene library, with that scene's own wgpu. `driver.rs` sits between wgpu and the graphics driver: it keeps compiled shaders for the next start, asks again without optimizing when a driver refuses a shader, does without what that shader draws if it refuses again, and collects what went wrong.
-- `shell/` the drawing thread, pace, time of day, motion and the benchmark. Knows no graphics.
+- `shell/` the drawing thread, pace, how a wallpaper comes to life, time of day, motion and the benchmark. Knows no graphics.
 - `android/` the screens and the wallpaper services, in Java without other libraries, and `build.py`.
 - `macos/` a trial of the same on a Mac, on Metal. See its README.
 - `tools/pictures.py` draws a scene library on a computer, through the same calls the app makes.
@@ -21,6 +21,21 @@ Tests: `cargo build -p scene-test && cargo test -p shell -p scene-test -p scene-
 ## By hand
 
 A scene's page is there to look around in, too: drag, pinch, a thumb stick in the lower left where one can walk, and arrows at the right where one can fly. A keyboard, a mouse and a game controller work as well. It is the same in every scene, on the web and on a Mac, and worked out in [`controls`](../controls/README.md); `Hands.java` only passes on what happens. Which of it a scene can do, its `scene.json` says. The wallpaper itself only plays, as fingers on the home screen are for the icons.
+
+## As a wallpaper
+
+All of this is the app's doing; a scene knows nothing of it.
+
+- **Lock screen**: it moves from the first frame, as a look at it may be short. If the home screen has the same scene with the same settings, for example because both were set in one go, unlocking does not interrupt it: one animation goes on from one screen to the other.
+- **Home screen**, coming back from an app: a still picture for a second, then it speeds up over two and a half. A swipe to another page or a touch makes that quicker (`shell/src/tempo.rs`). After that it keeps going.
+- **Behind the app drawer or the notifications**, which blur it: it keeps moving, but with 20 frames a second, 0.4 of the resolution along an edge, and a third slower. Android tells by way of `onZoomChanged`. Not every launcher does, and then nothing changes.
+- **Warm phone**: 24 frames a second, or 30 for those who chose more, from shortly before Android calls it hot; 20 when it is hot or on battery saver.
+- Frames come at an even share of what the display shows: 45 a second and not 60 on one with 90.
+- **While it loads**, the last picture from the same screen is shown, if the settings are the same and it was made at about the same time of day (`shell/src/still.rs`). It is kept when the wallpaper goes out of sight, at most every 15 minutes.
+
+**Home and lock screen can have different scenes, or one scene with different settings** (Android 14 or later): choose the settings, set the wallpaper for one screen, then choose others and set it for the other. Each screen keeps what was chosen when it was set; to change it, set it again. On Android 16 the system says which screen was picked (`onApplyWallpaper`). Where it does not, the app goes by which copy of the wallpaper appears right after the preview. Detail, resolution, frame rate, ray tracing and GSR 2 are one choice for both and count at once.
+
+One scene on both screens is in memory once: the two take turns with it (`SceneWallpaper.java`). If they show different places, the other one has to be made at each change of screens, and its last picture stands still for that long. Two different scenes are in memory both, until Android runs short of it.
 
 ## Resolution and frame rate
 

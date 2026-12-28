@@ -3,6 +3,7 @@
 Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city, six forests) and a test scene. In an Android 14 emulator every scene draws and the checks below pass (the six forests came later, and what was tried with them is under "Done"; check 7 was made with some of the scenes); the main ones pass on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Changes the scenes got after e5e17b3 have only been checked on a computer.
 
 ## Needs a person
+- **The wallpaper's manners on a real phone** (README, "As a wallpaper"), such as a Galaxy Fold 7. Only the drawing thread's part was tested, against a pretend scene; the Java compiles but has not run. Does Samsung's launcher send `onZoomChanged` for its drawer, and does its wallpaper screen let one pick home or lock and keep the settings apart? Does a change of resolution show when the drawer closes? Does unlocking stutter with one scene on both screens? Does the last picture show at the first start after a restart, on both of the Fold's displays?
 - **A real phone.** The speed is known (below), warmth, battery and memory are not. Does the brutalist city start now, and does "ready in" get shorter from the second benchmark on? Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
 - **Ray tracing and GSR 2 on a real phone**, in the brutalist city and the tabletop city. The Adreno 830 offers both. In the brutalist city rays took about a second a frame there, because its compiler gets `unpack4xU8` wrong when the result is an index. Without that, a frame takes 60 ms on a warm phone, against 27 without rays. GSR 2 saves next to nothing (its `PROGRESS.md` has the numbers). The tabletop city has not been measured. Do they look right? If a scene stops, its page should say that the extra is switched off again.
 - **Hands on a real phone and a game controller.** Every scene can be controlled by hand (README), but only an emulator's fingers and test pictures have tried it. Is a drag too quick or too slow, does the thumb stick lie well, does a swipe from the edge still lead back?
@@ -57,6 +58,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Rays took the way through Vulkan (`adapter/driver.rs`) for the first time, on a Mac with Mesa's software driver. Both cities come out as they do on Metal; what went wrong before is in their notes. That driver takes fewer triangles than wgpu asks for, so the app does not offer rays on it. To try that, lower `max_blas_primitive_count` in `limits_for_rays` for the time being.
 - The time that the graphics chip spends on a frame is right on Apple's chips, too: they can only read the clock where a pass ends, and the readings are fetched once the frame is done.
 - Hands: fingers, mouse, keys and game controllers mean the same in every scene, on the web, on Android and on the Mac. What they mean is worked out in `../controls`, and each scene gets it as `Moves` (INTERFACE.md). ABI 5. The wallpaper itself gets none of it.
+- Manners of a wallpaper: still at first and then by and by up to speed, less work behind the drawer and on a warm phone, settings for home and lock screen, one copy of a scene for both, and the last picture while it loads. ABI 6, for that picture.
 - A choice of resolution and of up to as many frames a second as the screen shows. Only the overgrown yard and the brutalist city follow the resolution so far, as a trial. The other scenes still have ways of their own to draw less when it gets slow.
 
 ## Speed on a phone
@@ -80,7 +82,7 @@ Taken from a picture of the page while turn 9 of 16 ran, so mostly from one turn
 - Add the tropical seaside. Its scene is finished and its wallpaper calls are next in its own folder.
 
 ## Blocked
-- This session's computer may not reach dl.google.com, so it has no NDK, SDK or emulator. Builds and emulator runs happen in the archipelago session.
+- Cloud sessions have no emulator (no KVM). Some can't reach dl.google.com for the SDK either; the session of December 2026 could, and built the app.
 
 ## Choices made
 - A scene that does not compile at the moment is left out of the build with a warning, so one port in the middle of a change cannot stop the app.

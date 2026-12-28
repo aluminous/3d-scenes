@@ -107,6 +107,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         list.setOrientation(LinearLayout.VERTICAL);
         list.addView(Ui.text(this, scene.about, 14, Ui.SOFT));
         if (scene.byHand()) list.addView(note(scene.controls()));
+        list.addView(note("The home and the lock screen each keep what is chosen here when you set the wallpaper. To change one, set it again. Detail, resolution, frames a second and the like count for both at once."));
         for (Scene.Setting s : scene.settings) {
             float now = chosen.getFloat(Scene.key(s), s.first);
             list.addView(s.choices != null

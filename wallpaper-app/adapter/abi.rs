@@ -5,7 +5,7 @@ use std::ffi::{c_char, c_void};
 /// What hands do with the scene, where it can be controlled. The same in every scene, see controls/ at the top of the repository.
 pub use controls::Moves;
 
-pub const ABI: u32 = 5;
+pub const ABI: u32 = 6;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
 pub const ENTRY: &[u8] = b"scene_api\0";
 pub const MAX_SETTINGS: usize = 16;
@@ -74,8 +74,8 @@ pub struct Api {
     pub abi: u32,
     /// Opens the graphics device. Null if there is none. If the scene ever panics, the reason goes to the file `crash`. Compiled shaders are kept in the file `keep`, if one is named, for a quicker start. `extras`: those that are switched on, as the graphics device has to know.
     pub open: unsafe extern "C" fn(crash: *const c_char, keep: *const c_char, extras: u32) -> *mut c_void,
-    /// Fills the window with one color (red, green, blue, 0 to 1), so there is something to see while the scene loads.
-    pub cover: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, color: *const f32),
+    /// Fills the window with one color (red, green, blue, 0 to 1), so there is something to see while the scene loads. Or with a picture of that shape, `across` * `down` * 4 bytes, if `rgba` is not null.
+    pub cover: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, color: *const f32, rgba: *const u8, across: u32, down: u32),
     /// Makes the scene. May take seconds, and holds no window while it does.
     pub load: unsafe extern "C" fn(*mut c_void, quality: u32, first: *const Input) -> bool,
     /// Starts drawing to an ANativeWindow, on a Mac a CAMetalLayer, which must outlive the matching detach. With a null window, and anywhere else, the scene draws out of sight.

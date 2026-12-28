@@ -248,7 +248,23 @@ impl<C: Core> Stage<C> {
     #[cfg(not(any(target_os = "android", target_os = "macos")))]
     fn target(&self, _: *mut c_void, width: u32, height: u32) -> Option<Target> { Some(Target::Hidden(self.texture(width, height))) }
 
-    pub fn cover(&mut self, window: *mut c_void, width: u32, height: u32, color: [f32; 3]) {
+    /// Shows a picture in the window, which stretches it. False if this window can't take one.
+    fn show(&mut self, window: *mut c_void, rgba: &[u8], width: u32, height: u32) -> bool {
+        if format() != TextureFormat::Rgba8Unorm || width.max(height) > self.device.limits().max_texture_dimension_2d { return false; }
+        let Some(Target::Window(s, mut config, _)) = self.target(window, width, height) else { return false };
+        if !s.get_capabilities(&self.adapter).usages.contains(TextureUsages::COPY_DST) { return false; }
+        config.usage |= TextureUsages::COPY_DST;
+        s.configure(&self.device, &config);
+        let (CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t)) = s.get_current_texture() else { return false };
+        if (t.texture.width(), t.texture.height()) != (width, height) { return false; }
+        self.queue.write_texture(t.texture.as_image_copy(), rgba, TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: None }, t.texture.size());
+        self.queue.submit([]);
+        self.queue.present(t);
+        self.finish();
+        true
+    }
+    pub fn cover(&mut self, window: *mut c_void, width: u32, height: u32, color: [f32; 3], picture: Option<(&[u8], u32, u32)>) {
+        if picture.is_some_and(|(rgba, w, h)| self.show(window, rgba, w, h)) { return; }
         let Some(target) = self.target(window, width, height) else { return };
         let (view, shown) = match &target {
             Target::Hidden(t) => (t.create_view(&Default::default()), None),
@@ -357,6 +373,7 @@ impl<C: Core> Stage<C> {
     }
 
     pub fn picture(&mut self, input: &Input, width: u32, height: u32) -> Option<Vec<u8>> {
+        if self.is_lost() { return None; }
         let t = self.texture(width, height);
         self.core.as_mut()?.frame(&t.create_view(&Default::default()), &Input { extras: self.extras, ..*input });
         let size = t.format().block_copy_size(None)?;
@@ -397,7 +414,10 @@ pub mod c {
         let keep = (!keep.is_null()).then(|| CStr::from_ptr(keep).to_string_lossy().into_owned()).filter(|k| !k.is_empty());
         Stage::<C>::open(keep.as_deref().map(std::path::Path::new), extras).map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)) as _)
     }
-    pub unsafe extern "C" fn cover<C: Core>(p: *mut c_void, window: *mut c_void, w: u32, h: u32, color: *const f32) { stage::<C>(p).cover(window, w, h, *(color as *const [f32; 3])) }
+    pub unsafe extern "C" fn cover<C: Core>(p: *mut c_void, window: *mut c_void, w: u32, h: u32, color: *const f32, rgba: *const u8, across: u32, down: u32) {
+        let picture = (!rgba.is_null()).then(|| (std::slice::from_raw_parts(rgba, across as usize * down as usize * 4), across, down));
+        stage::<C>(p).cover(window, w, h, *(color as *const [f32; 3]), picture)
+    }
     pub unsafe extern "C" fn load<C: Core>(p: *mut c_void, quality: u32, first: *const Input) -> bool { stage::<C>(p).load(quality, &*first) }
     pub unsafe extern "C" fn attach<C: Core>(p: *mut c_void, window: *mut c_void, w: u32, h: u32, density: f32, quality: u32) -> bool { stage::<C>(p).attach(window, w, h, density, quality) }
     pub unsafe extern "C" fn detach<C: Core>(p: *mut c_void) { stage::<C>(p).detach() }

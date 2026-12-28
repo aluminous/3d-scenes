@@ -7,7 +7,7 @@ A scene goes into the app as a plain Rust library crate (its *core*) with three 
 async fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, quality: u32, first: &Input) -> Scene;
 
 // The window's size in pixels, pixels per dp, and quality. Returns the size to draw at; smaller is stretched for free.
-// Called before the first frame, on rotation, and when quality changes.
+// Called before the first frame, on rotation, when quality changes, and with a much smaller window while the app drawer lies over a wallpaper.
 fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32);
 
 // Draws one frame into the view and submits it. The app presents it.
@@ -18,14 +18,14 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 
 | Field | Meaning | When there is none |
 |---|---|---|
-| `dt: f32` | seconds since the last frame, 0 to 0.1; never the time spent hidden. Exactly 0 on the first frame after being hidden: a good moment to jump or start over | |
+| `dt: f32` | seconds that have passed in the scene since the last frame, 0 to 0.1; never the time spent hidden. Smaller than on a clock while the app lets a wallpaper come to life by and by. Exactly 0 on the first frame after being hidden: a good moment to jump or start over | |
 | `hour: f32` | time of day, 0 to 24. Can jump | |
 | `settings: [f32]` | the scene's own settings, in the order its `scene.json` lists them | defaults |
 | `page: f32` | home screen position, 0 first to 1 last | 0.5 |
 | `tilt: [f32; 2]` | how far the phone is turned from how it is usually held, smoothed, -1 to 1: right edge down, top edge back | 0, 0 |
 | `down: [f32; 3]` | where gravity pulls, shaking included, in g, on screen axes: right, up, out of the screen | 0, -1, 0 |
 | `touch: Option<[f32; 2]>` | first finger, 0 to 1 from the top left | None |
-| `rate: f32` | frames a second that the app asks for, so that a scene that adapts its resolution knows what to aim for | 30 |
+| `rate: f32` | frames a second that the app asks for, so that a scene that adapts its resolution knows what to aim for. It fits `dt`: while time passes at half its speed, this is twice as much | 30 |
 | `resolution: f32` | the share of the window's resolution to draw at, along an edge, for scenes that list `resolution`. 0: as much as the chip can do in time | 0 |
 | `moves: controls::Moves` | what was done by hand since the last frame, see below | `on` is 0 |
 | `gsr2: bool` | GSR 2 is switched on, see below. Stays as it is for as long as the scene lives | false |

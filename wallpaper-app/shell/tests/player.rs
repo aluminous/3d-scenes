@@ -15,6 +15,7 @@ static BUSY: AtomicU32 = AtomicU32::new(0); // whether it leaves out every frame
 static FRAME_MS: AtomicU64 = AtomicU64::new(0);
 static EXTRAS: AtomicU32 = AtomicU32::new(0); // that the scene was opened with
 static STILL: AtomicU32 = AtomicU32::new(0); // frames with no time passed
+static COVER: AtomicU32 = AtomicU32::new(0); // pixels of the picture shown while it loads
 static WATCHED: AtomicU32 = AtomicU32::new(0);
 static ASKED: AtomicU32 = AtomicU32::new(0); // frames since the last wait
 static SEEN: Mutex<Option<Input>> = Mutex::new(None);
@@ -22,7 +23,7 @@ static BROKEN: Mutex<Option<&str>> = Mutex::new(None);
 
 fn rule(ok: bool, text: &'static str) { if !ok { *BROKEN.lock().unwrap() = Some(text); } }
 unsafe extern "C" fn open(_: *const c_char, _: *const c_char, extras: u32) -> *mut c_void { rule(OPEN.fetch_add(1, SeqCst) == 0, "opened twice"); EXTRAS.store(extras, SeqCst); 8 as _ }
-unsafe extern "C" fn cover(_: *mut c_void, _: *mut c_void, _: u32, _: u32, _: *const f32) {}
+unsafe extern "C" fn cover(_: *mut c_void, _: *mut c_void, _: u32, _: u32, _: *const f32, rgba: *const u8, w: u32, h: u32) { COVER.store(if rgba.is_null() { 0 } else { w * h }, SeqCst) }
 unsafe extern "C" fn load(_: *mut c_void, _: u32, i: *const Input) -> bool {
     rule((*i).extras == EXTRAS.load(SeqCst), "loaded with other extras");
     rule(ATTACHED.load(SeqCst) == 0, "loading with a window");
@@ -42,7 +43,7 @@ unsafe extern "C" fn frame(_: *mut c_void, i: *const Input) -> u32 {
     if BUSY.load(SeqCst) != 0 { return SKIPPED; }
     ANSWER.swap(DRAWN, SeqCst)
 }
-unsafe extern "C" fn picture(_: *mut c_void, _: *const Input, _: u32, _: u32, _: *mut u8) -> bool { false }
+unsafe extern "C" fn picture(_: *mut c_void, i: *const Input, _: u32, _: u32, _: *mut u8) -> bool { rule((*i).dt > 0.0, "a picture to keep must not jump"); true }
 unsafe extern "C" fn close(_: *mut c_void) { rule(ATTACHED.load(SeqCst) == 0, "closed with a window"); OPEN.fetch_sub(1, SeqCst); }
 unsafe extern "C" fn watch(_: *mut c_void, on: bool) { WATCHED.store(on as u32, SeqCst) }
 unsafe extern "C" fn cost(_: *mut c_void, c: *mut Cost) { *c = Cost { cpu: 2.0, gpu: if WATCHED.load(SeqCst) == 1 { 5.0 } else { 0.0 }, width: ATTACHED.load(SeqCst), height: 100 } }
@@ -100,6 +101,92 @@ fn draws_only_while_shown_and_at_the_asked_pace() {
     assert!(SEEN.lock().unwrap().unwrap().dt < 0.05, "time spent hidden is not counted");
     assert_eq!(STILL.load(SeqCst), 2, "the first frame each time it is shown");
     end(p);
+}
+#[test]
+fn a_home_screen_comes_to_life() {
+    let (_g, p) = begin(0);
+    p.window(window(50));
+    p.show_as(true, false);
+    wait(850);
+    let n = p.frames();
+    assert!((10..=17).contains(&n), "a still picture needs few frames: {n}");
+    wait(400);
+    let s = SEEN.lock().unwrap().unwrap();
+    assert!(s.dt > 0.0 && s.dt < 0.02 && s.rate > 60.0, "{s:?}");
+    assert_eq!(STILL.load(SeqCst), 1, "only the first frame has no time in it");
+    wait(2800);
+    assert!(SEEN.lock().unwrap().unwrap().dt > 0.03);
+    end(p);
+}
+#[test]
+fn less_work_behind_the_drawer() {
+    let (_g, p) = begin(0);
+    p.look(Look { fps: 60.0, ..Default::default() });
+    p.window(window(100));
+    p.show(true);
+    until(|| p.frames() > 5);
+    p.cover(true);
+    wait(400);
+    assert_eq!(ATTACHED.load(SeqCst), 40);
+    let n = p.frames();
+    wait(1000);
+    assert!((17..=21).contains(&(p.frames() - n)), "{} frames", p.frames() - n);
+    p.cover(false);
+    wait(400);
+    assert_eq!((ATTACHED.load(SeqCst), STILL.load(SeqCst), LOADS.load(SeqCst)), (100, 1, 1), "it neither jumps nor loads");
+    end(p);
+}
+#[test]
+fn from_one_screen_to_another_it_may_jump() {
+    let (_g, p) = begin(0);
+    p.window(window(50));
+    p.show(true);
+    until(|| p.frames() > 5);
+    p.show(false);
+    p.window(window(60));
+    p.show(true);
+    until(|| ATTACHED.load(SeqCst) == 60 && STILL.load(SeqCst) == 2);
+    assert_eq!(LOADS.load(SeqCst), 1);
+    end(p);
+}
+#[test]
+fn from_one_screen_to_another_it_can_go_on() {
+    let (_g, p) = begin(0);
+    p.window(window(50));
+    p.show(true);
+    until(|| p.frames() > 5);
+    p.window(window(60)); // the other screen comes before this one goes
+    until(|| ATTACHED.load(SeqCst) == 60);
+    p.show(false); // or after
+    wait(100);
+    p.window(window(70));
+    p.go_on();
+    let n = p.frames();
+    until(|| ATTACHED.load(SeqCst) == 70 && p.frames() > n + 3);
+    assert_eq!(STILL.load(SeqCst), 1, "only the very first frame may jump");
+    assert!(SEEN.lock().unwrap().unwrap().dt > 0.02, "at full speed");
+    end(p);
+}
+#[test]
+fn the_last_picture_is_shown_while_it_loads() {
+    let base = std::env::temp_dir().join(format!("still_{}", std::process::id()));
+    let (g, p) = begin(0);
+    COVER.store(0, SeqCst);
+    p.still(Some(base.clone()));
+    p.look(Look { fps: 200.0, ..Default::default() });
+    p.window(window(50));
+    p.show(true);
+    until(|| p.frames() > 100);
+    assert_eq!(COVER.load(SeqCst), 0, "there is none yet");
+    p.show(false);
+    wait(100);
+    p.trim();
+    until(|| OPEN.load(SeqCst) == 0);
+    p.show(true);
+    until(|| COVER.load(SeqCst) == 50 * 100);
+    end(p);
+    drop(g);
+    std::fs::remove_file(format!("{}_10.bin", base.display())).unwrap();
 }
 #[test]
 fn a_window_can_go_while_the_scene_loads() {
