@@ -47,7 +47,7 @@ They are the same on the page, in the Android app and in the Mac window: `../con
 | Shift | twice as fast while it is held |
 | wheel, two fingers | the lens, from 0.7 to 2.5 times as close. It is back to normal after a change of place |
 
-Only on the page: Space stops and goes on, 1 to 8 are the places, H hides the controls, M is for sound and F for the full screen. "Picture" has detail, resolution and frames a second; the page keeps them for the next visit. "Auto" is the detail that suits the device, and only the resolution follows how fast it is. The original page has the controls it always had.
+Only on the page: Space stops and goes on, 1 to 8 are the places, H hides the controls, M is for sound and F for the full screen. "Performance" has detail, resolution and frames a second; the page keeps them for the next visit. What else there is on the screen stands in `wallpaper/scene.json`, see `../controls/README.md`. "Auto" is the detail that suits the device, and only the resolution follows how fast it is. The original page has the controls it always had.
 
 ### How a frame is drawn
 

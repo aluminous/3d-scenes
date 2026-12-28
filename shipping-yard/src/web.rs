@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::render::FrameIn;
 use crate::render::{Quality, Renderer, Shaders, gpu::Gpu};
 use crate::scene::Builder;
-use controls::{Beat, Change, Hands, Pace, guess};
+use controls::{Beat, Change, Hands, Pace, Panel, guess};
 use glam::vec3;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -39,9 +39,12 @@ pub struct Stage {
     /// How long the browser takes to tell that work is finished.
     late: f32,
     lost: Rc<Cell<bool>>,
+    /// 0 light, 1 medium, 2 full, 3 to suit the card.
+    detail: u32,
 }
 
 controls::page_hands!(Stage, hands);
+controls::page_panel!(Stage);
 
 #[wasm_bindgen(start)]
 pub fn main() {
@@ -176,7 +179,7 @@ impl Stage {
             surface,
             conf,
             pace,
-            beat: Beat::new(0.0),
+            beat: Beat::new(60.0),
             hands: Hands::new(true),
             card,
             small,
@@ -184,6 +187,7 @@ impl Stage {
             waiting: Rc::default(),
             late,
             lost,
+            detail: tier.min(3),
         };
         stage.fit();
         say(1.0, "").await;
@@ -297,9 +301,6 @@ impl Stage {
         let v = &a.yard.views[a.view % a.yard.views.len()];
         if a.moving() || (a.camera().0 - v.pos).length() < 2.5 { a.view as i32 } else { -1 }
     }
-    pub fn go(&mut self, i: usize) {
-        self.app.go(i);
-    }
     pub fn place(&mut self, i: usize) {
         self.app.place(i);
     }
@@ -311,10 +312,6 @@ impl Stage {
         self.app.hour_to = hour.rem_euclid(24.0);
         self.app.settle();
     }
-    pub fn set_hour(&mut self, h: f32) {
-        self.app.own_time = false;
-        self.app.hour_to = h.rem_euclid(24.0);
-    }
     pub fn own_time(&self) -> bool {
         self.app.own_time
     }
@@ -322,42 +319,8 @@ impl Stage {
     pub fn hour(&self) -> f32 {
         self.app.hour_to
     }
-    pub fn set_clock(&mut self, on: bool) {
-        self.app.clock = on;
-        if on {
-            self.app.own_time = false;
-        }
-    }
-    pub fn set_rain(&mut self, on: bool) {
-        self.app.raining = on;
-    }
-    pub fn set_wind(&mut self, w: f32) {
-        self.app.windy = w;
-    }
-    pub fn set_tour(&mut self, on: bool) {
-        self.app.set_tour(on);
-    }
-    pub fn touring(&self) -> bool {
-        self.app.tour
-    }
     pub fn set_calm(&mut self, on: bool) {
         self.app.calm = on;
-    }
-    /// 0 light, 1 medium, 2 full, 3 to suit the card.
-    pub fn set_quality(&mut self, n: u32) {
-        self.pace.choose(guess(&self.card, self.small), (n < 3).then_some(n as usize));
-        self.r.set_quality(Quality::tier(self.pace.tier));
-        self.fit();
-    }
-    /// Frames a second to draw, 0 for as many as the screen shows.
-    pub fn set_rate(&mut self, fps: f32) {
-        self.beat.rate = fps;
-    }
-    /// Share of the canvas to draw at, along an edge, 0 for what the card manages.
-    pub fn set_resolution(&mut self, share: f32) {
-        if self.pace.fix((share > 0.0).then_some(share)) {
-            self.fit();
-        }
     }
     /// Whatever moves by itself stands still, or goes on.
     pub fn set_pause(&mut self, on: bool) {
@@ -374,6 +337,56 @@ impl Stage {
     pub fn info(&self) -> Vec<f32> {
         let (w, h) = self.r.render_size();
         vec![self.pace.frame_ms, w as f32, h as f32, self.r.stats.tris as f32]
+    }
+}
+
+/// The ids are those of `wallpaper/scene.json`.
+impl Panel for Stage {
+    fn set(&mut self, id: &str, value: f32) {
+        let on = value > 0.5;
+        match id {
+            "view" => {
+                self.app.set_tour(false);
+                self.app.go(value.max(0.0) as usize);
+            }
+            "tour" => self.app.set_tour(on),
+            "hour" => {
+                self.app.own_time = false;
+                self.app.hour_to = value.rem_euclid(24.0);
+            }
+            "passes" => {
+                self.app.clock = on;
+                if on {
+                    self.app.own_time = false;
+                }
+            }
+            "rain" => self.app.raining = on,
+            "wind" => self.app.windy = value,
+            "quality" if value as u32 != self.detail => {
+                self.detail = value as u32;
+                self.pace.choose(guess(&self.card, self.small), (self.detail < 3).then_some(self.detail as usize));
+                self.r.set_quality(Quality::tier(self.pace.tier));
+                self.fit();
+            }
+            "rate" => self.beat.rate = value.max(0.0),
+            "resolution" if self.pace.fix((value > 0.0).then_some(value)) => self.fit(),
+            _ => {}
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<f32> {
+        Some(match id {
+            "view" => self.view() as f32,
+            "tour" => self.app.tour as u32 as f32,
+            "hour" => self.app.hour_to,
+            "passes" => self.app.clock as u32 as f32,
+            "rain" => self.app.raining as u32 as f32,
+            "wind" => self.app.windy,
+            "quality" => self.detail as f32,
+            "rate" => self.beat.rate,
+            "resolution" => self.pace.fixed().unwrap_or(0.0),
+            _ => return None,
+        })
     }
 }
 

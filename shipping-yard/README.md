@@ -14,6 +14,7 @@ It is written in Rust on wgpu. In a browser it needs WebGPU; without it the page
   - `bin/shot.rs` the scene as a picture, without a window
 - `../controls/` what hands, keys and game controllers mean, and how resolution and quality follow from how long frames take: shared with the other scenes
 - `web/` the page around it: loading, controls and sound. Its five pictures are renders of the scene, one of them for upright screens, so make them again when the scene changes.
+- `wallpaper/` the scene's controls, for the page and the wallpaper app, and its picture in the app's list
 - `assets/fonts/` the letters painted on the containers, cut down to what is used, with their licences
 - `tools/` checks for the built page
 - `PROGRESS.md` what is done, open or left out, and why

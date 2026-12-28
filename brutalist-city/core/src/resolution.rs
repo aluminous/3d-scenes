@@ -49,6 +49,11 @@ impl Resolution {
         self.pace.fix((share > 0.).then_some(share))
     }
 
+    /// The share that somebody has chosen, or 0.
+    pub fn chosen(&self) -> f32 {
+        self.pace.fixed().unwrap_or(0.)
+    }
+
     /// Takes in the milliseconds since the last frame. Returns whether the share is another one from now on.
     pub fn feel(&mut self, ms: f32) -> bool {
         self.pace.judge(ms, None) != Change::None

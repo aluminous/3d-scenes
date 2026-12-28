@@ -1,11 +1,22 @@
 {
   "id": "shipping_yard", "name": "Overgrown yard", "about": "An abandoned container yard, taken over by palms and ivy.",
   "color": "#75735f",
+  "theme": { "ink": "#f1f3e8", "paper": "#111712", "accent": "#f0a860", "round": 12 },
   "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution"],
   "settings": [
-    { "name": "View", "choices": ["Alley", "Courtyard", "Garden", "The wall", "Inside a box", "Flower corner", "Rooftop", "Harbour"], "default": 1 },
-    { "name": "Move between views", "choices": ["Off", "On"], "default": 0 },
-    { "name": "Rain", "choices": ["Off", "On"], "default": 0 },
-    { "name": "Wind", "from": 0, "to": 1, "default": 0.55 }
+    { "id": "view", "name": "View", "choices": ["Alley", "Courtyard", "Garden", "The wall", "Inside a box", "Flower corner", "Rooftop", "Harbour"], "default": 1 },
+    { "id": "tour", "name": "Move between views", "choices": ["Off", "On"], "default": 0 },
+    { "id": "rain", "name": "Rain", "choices": ["Off", "On"], "default": 0 },
+    { "id": "wind", "name": "Wind", "from": 0, "to": 1, "default": 0.55 }
+  ],
+  "live": [
+    { "id": "view", "default": 0 },
+    { "id": "wind", "to": 1.4, "kept": true },
+    { "id": "passes", "name": "Let time pass", "toggle": true }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["view", "tour", "motion"] },
+    { "name": "Weather", "controls": ["hour", "passes", "rain", "wind", "sound"] },
+    { "name": "Performance", "controls": ["performance"] }
   ]
 }

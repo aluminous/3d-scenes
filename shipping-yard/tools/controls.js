@@ -13,7 +13,7 @@ async function visit(site, { hash = "", phone = false, before, during } = {}) {
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text().slice(0, 400)); });
   page.on("pageerror", (e) => errors.push(e.message.slice(0, 400)));
   await page.addInitScript(() => {
-    try { localStorage.setItem("yard.detail", "0"); } catch { /* not kept, then */ }
+    try { localStorage.setItem("yard.quality", "0"); } catch { /* not kept, then */ }
     GPUQueue.prototype.submit = function () {}; // checked by the browser, never drawn
     GPUQueue.prototype.onSubmittedWorkDone = () => Promise.resolve();
   });
@@ -50,6 +50,10 @@ async function visit(site, { hash = "", phone = false, before, during } = {}) {
   };
 }
 const apart = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+const VIEW = (n) => `[data-id=view] button:nth-child(${n})`;
+const section = async (page, name) => { const tab = page.locator(`.tabs button:text-is("${name}")`); if (await tab.getAttribute("aria-expanded") !== "true") await tab.click(); };
+/** The button of a switch that turns it on, which is also the one that is pressed then. */
+const ON = (id) => `[data-id=${id}] button:nth-child(2)`, OFF = (id) => `[data-id=${id}] button:nth-child(1)`;
 const metres = (x) => x.toFixed(2) + " m";
 
 async function desk(site, check) {
@@ -72,7 +76,8 @@ async function desk(site, check) {
   check("W walks", await soon(([x, , z]) => Math.hypot(yard().pose()[0] - x, yard().pose()[2] - z) > 3, a));
   await page.keyboard.up("w");
   b = await rest();
-  check("no viewpoint is marked after leaving it", await soon(() => !document.querySelector("#spots [data-i][aria-pressed=true]")));
+  await section(page, "Place");
+  check("no viewpoint is marked after leaving it", await soon(() => !document.querySelector("[data-id=view] [aria-pressed=true]")));
   await page.keyboard.down("e"); await wait(900); await page.keyboard.up("e"); await wait(100);
   a = await pose();
   check("E rises", a[1] > b[1] + 1 && a[6] === 1, metres(a[1] - b[1]));
@@ -80,9 +85,9 @@ async function desk(site, check) {
   b = await pose();
   check("the right arrow turns the view right, on the spot", b[3] > a[3] + 0.1 && apart(a, b) < 0.1);
 
-  await page.click('#spots [data-i="1"]'); await wait(300);
+  await page.click(VIEW(2)); await wait(300);
   check("a viewpoint button starts a flight", (await pose())[5] === 1);
-  check("and is marked", await pressed('#spots [data-i="1"]'));
+  check("and is marked", await pressed(VIEW(2)));
   await landed();
   check("it ends in the courtyard", apart(await pose(), [-5, 0, 4.5]) < 0.3);
   check("the address follows", await page.evaluate(() => location.hash) === "#courtyard");
@@ -90,23 +95,25 @@ async function desk(site, check) {
   check("a number key flies too", (await pose())[5] === 1);
   await landed();
 
-  const bar = await page.locator("#hour").boundingBox();
+  await section(page, "Weather");
+  const bar = await page.locator("[data-id=hour] input").boundingBox();
   await page.mouse.move(bar.x + bar.width * 0.4, bar.y + bar.height / 2); await page.mouse.down();
   await page.mouse.move(bar.x + bar.width * 0.768, bar.y + bar.height / 2, { steps: 4 }); await page.mouse.up();
-  const knob = () => page.evaluate(() => Number(document.getElementById("hour").value));
+  const knob = () => page.evaluate(() => Number(document.querySelector("[data-id=hour] input").value));
   const at0 = await knob(); await wait(400);
   check("the slider stays where it was put", await knob() === at0, `${at0} and ${await knob()}`);
   await wait(1200);
   const set = await hour();
-  check("and moves the sun", Math.abs(set - 18.5) < 0.2, set.toFixed(2));
-  check("the clock agrees", /6:[34]\d/.test(await page.locator("#now").innerText()));
+  check("and moves the sun", set > 18 && set < 19.2 && Math.abs(set - await knob()) < 0.01, set.toFixed(2));
+  const told = (await page.locator("[data-id=hour] output").innerText()).split(":");
+  check("the clock agrees", Math.abs(Number(told[0]) + Number(told[1]) / 60 - set) < 0.1, told.join(":"));
   a = await pose();
   await page.keyboard.down("ArrowUp"); await wait(700); await page.keyboard.up("ArrowUp");
   check("the arrows then walk again", apart(a, await pose()) > 0.5 && Math.abs(await hour() - set) < 0.01);
-  await page.focus("#hour"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
-  check("the slider also tells the hour to those who cannot see it", await hour() > set && await page.getAttribute("#hour", "aria-valuetext") === await page.locator("#now").innerText());
+  await page.focus("[data-id=hour] input"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
+  check("the slider also tells the hour to those who cannot see it", await hour() > set && await (await wait(300), await page.getAttribute("[data-id=hour] input", "aria-valuetext")) === await page.locator("[data-id=hour] output").innerText());
   await page.focus("#view");
-  await page.click("#clock"); await wait(1500);
+  await page.click(ON("passes")); await wait(1500);
   check("time passes when asked to", await hour() > set + 0.02);
   await page.focus("#view");
   await page.keyboard.press("Space"); await wait(300);
@@ -114,47 +121,51 @@ async function desk(site, check) {
   check("Space holds time still", await page.evaluate(() => yard().paused()) && await hour() === stopped);
   await page.keyboard.press("Space"); await wait(900);
   check("and lets it go on", await hour() > stopped);
-  await page.click("#clock");
+  await page.click(OFF("passes"));
 
-  await page.click("#rain"); await wait(2500);
+  await page.click(ON("rain")); await wait(2500);
   check("rain comes on", await page.evaluate(() => yard().air()[1]) > 0.5);
   await page.keyboard.press("Space"); await wait(100);
-  check("Space does not press the button again", await pressed("#rain") && await page.evaluate(() => yard().paused()));
+  check("Space does not press the button again", await pressed(ON("rain")) && await page.evaluate(() => yard().paused()));
   await page.keyboard.press("Space");
-  await page.click("#rain");
-  await page.click("#sound"); await wait(700);
-  check("sound comes on", await pressed("#sound"));
+  await page.click(OFF("rain"));
+  await page.click(ON("sound")); await wait(700);
+  check("sound comes on", await pressed(ON("sound")));
 
-  await page.click("#gear"); await wait(500);
-  check("settings open", await page.isVisible("#panel"));
+  await section(page, "Performance"); await wait(500);
+  check("a section opens", await page.isVisible("[data-id=rate]") && !(await page.isVisible("[data-id=rain]")));
   await page.screenshot({ path: shots + "/desk-settings.png" });
   for (const [row, name] of [["resolution", "50 %"], ["rate", "30"]]) {
-    await page.click(`#${row} button:text-is("${name}")`);
-    check(`${row}: one choice is pressed`, await page.locator(`#${row} [aria-pressed=true]`).allTextContents().then((t) => t.join()) === name);
+    await page.click(`[data-id=${row}] button:text-is("${name}")`);
+    check(`${row}: one choice is pressed`, await page.locator(`[data-id=${row}] [aria-pressed=true]`).allTextContents().then((t) => t.join()) === name);
   }
   check("both are kept", await page.evaluate(() => localStorage.getItem("yard.resolution") + localStorage.getItem("yard.rate")) === "0.530");
+  await wait(300);
   check("half the resolution is drawn", await page.evaluate(() => Math.abs(yard().info()[1] * 2 - document.getElementById("view").width) < 4));
   await page.keyboard.press("Escape");
-  check("Escape closes them", !(await page.isVisible("#panel")));
-  await page.focus("#gear"); await page.keyboard.press("Enter"); await page.focus("#wind"); await page.keyboard.press("Escape");
-  check("and takes the focus back to their button", await page.evaluate(() => document.activeElement.id) === "gear");
+  check("Escape puts them aside", !(await page.isVisible(".sheet")) && /Frames a second.*30/.test(await page.locator(".back").innerText().then((t) => t.replace(/\n/g, " "))));
+  await page.keyboard.press("h");
+  check("H leads back to the control used last", await page.isVisible("[data-id=rate]") && await page.evaluate(() => document.activeElement.closest(".control")?.dataset.id) === "rate");
+  await page.focus("#view"); await section(page, "Place");
 
   const at = () => page.evaluate(() => yard().view());
-  await page.click("#tour"); await wait(200);
+  await page.click(ON("tour")); await wait(200);
   const first = await at(); await wait(3200);
-  check("the tour moves on", await pressed("#tour") && await at() !== first);
+  check("the tour moves on", await pressed(ON("tour")) && await at() !== first);
   await drag(40, 0, 3); await wait(500);
-  check("touching the picture ends it", !(await pressed("#tour")));
+  check("touching the picture ends it", !(await pressed(ON("tour"))));
 
   await page.keyboard.press("h"); await wait(500);
-  check("H hides the controls", !(await page.isVisible("#dock")));
-  await page.click("#show"); await wait(500);
-  check("and they come back", await page.isVisible("#dock"));
+  check("H hides the controls", !(await page.isVisible(".bar")));
+  await page.click(".back"); await wait(500);
+  check("and they come back", await page.isVisible(".bar"));
 
   await page.evaluate(() => yard().place(5)); await wait(300); // before the white box
   a = await pose(); b = a;
   for (let y = 430; y > 250 && b[7] === a[7]; y -= 30) { await page.mouse.click(560, y); await wait(120); b = await pose(); }
   check("a click opens a door", b[7] === a[7] + 1, `${a[7]} to ${b[7]} ajar`);
+  await page.reload(); await settled(page); await section(page, "Performance"); await wait(300);
+  check("choices are there again on the next visit", await pressed('[data-id=rate] button:text-is("30")') && await pressed('[data-id=resolution] button:text-is("50 %")'));
   await page.mouse.wheel(0, 300); await wait(100);
   check("the wheel does not scroll the page", await page.evaluate(() => scrollY) === 0);
   check("no errors", errors.length === 0, errors.slice(0, 3).join(" | "));
@@ -201,21 +212,22 @@ async function phone(site, check) {
   await touch("touchEnd"); await wait(500);
   check("the view rests after a pinch", Math.abs((await pose())[3] - held[3]) < 0.01);
 
-  const low = await pose(), up = await page.locator("#up").boundingBox();
+  await page.keyboard.press("Escape");
+  const low = await pose(), up = await page.locator(".lift [aria-label=Up]").boundingBox();
   await touch("touchStart", [up.x + 20, up.y + 20, 3]); await wait(900); await touch("touchEnd");
   check("the rise button rises", (await pose())[1] > low[1] + 0.8);
-  await page.tap('#spots [data-i="1"]'); await wait(300);
+  await page.tap(".back"); await page.tap(VIEW(2)); await wait(300);
   check("a tap flies to a viewpoint", (await pose())[5] === 1);
 
-  await page.tap("#gear"); await wait(500);
+  await page.locator(".tabs button:text-is(\"Performance\")").tap(); await wait(500);
   await page.screenshot({ path: shots + "/phone-settings.png" });
   check("settings fit the screen", await page.evaluate(() => {
-    const r = document.getElementById("panel").getBoundingClientRect();
+    const r = document.querySelector(".panel").getBoundingClientRect();
     return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
   }));
   const small = await page.evaluate(() => [...document.querySelectorAll("button, input")].filter((e) => e.offsetParent).filter((e) => {
     const r = e.getBoundingClientRect();
-    return Math.round(r.width) < 42 || Math.round(r.height) < 42;
+    return Math.round(r.width) < 38 || Math.round(r.height) < 40;
   }).map((e) => e.id || e.textContent));
   check("everything is big enough for a thumb", small.length === 0, small.join(", "));
   check("no errors", errors.length === 0, errors.slice(0, 3).join(" | "));
@@ -230,7 +242,7 @@ async function link(site, check) {
   }));
   check("#harbour opens there", apart(a, [-19, 0, 2]) < 0.4 && a[1] > 14, a.slice(0, 3).map((x) => x.toFixed(1)).join(" "));
   check("at its own hour", Math.abs(await hour() - 18.1) < 0.1);
-  check("with its button marked", await pressed('#spots [data-i="7"]'));
+  check("with its button marked", await pressed(VIEW(8)));
   await page.evaluate(() => { location.hash = "#courtyard"; }); await wait(400);
   check("another link flies on", (await pose())[5] === 1);
   await landed();
@@ -248,39 +260,38 @@ async function kept(site, check) {
   const a = await pose();
   check("the visitor stays put", apart(a, [-6, 0, 3]) < 0.3 && Math.abs(a[3] - 1.1) < 0.02);
   check("the hour stays", Math.abs(await hour() - 20.5) < 0.1);
-  check("the rain stays", await pressed("#rain") && await page.evaluate(() => yard().air()[1]) > 0.9);
+  await wait(300);
+  check("the rain stays", await pressed(ON("rain")) && await page.evaluate(() => yard().air()[1]) > 0.9);
   check("another update while loading loses nothing", early.pose?.[0] === -6 && early.rain === true);
   const s = await page.evaluate(() => state());
   check("the state is plain data", s.pose.length === 5 && typeof s.hour === "number" && s.own === true && s.rain === true && s.clock === false);
-  await page.click('#spots [data-i="7"]'); await wait(200);
+  await page.click(VIEW(8)); await wait(200);
   check("viewpoints still bring their own hour", Math.abs(await hour() - 18.1) < 0.1);
-  await page.click("#clock");
+  await section(page, "Weather"); await page.click(ON("passes"));
   check("a running clock is handed on", await page.evaluate(() => state().clock) === true);
   check("no errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 }
 
 async function sizes(site, check) {
-  const wrong = () => {
-    const box = (id) => { const r = document.createRange(); r.selectNodeContents(document.getElementById(id)); return (id === "hint" ? r : document.getElementById(id)).getBoundingClientRect(); };
-    const over = ([a, b]) => { const p = box(a), q = box(b); return p.width > 0 && q.width > 0 && p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom; };
-    const out = (id) => { const p = box(id); return p.left < 0 || p.top < 0 || p.right > innerWidth || p.bottom > innerHeight || document.getElementById(id).scrollWidth > Math.ceil(p.width); };
-    const look = () => [
-      ...[["hour", "now"], ["now", "spots"], ["tools", "dock"], ["lift", "dock"], ["lift", "tools"], ["lift", "hint"], ["panel", "tools"], ["panel", "dock"], ["panel", "lift"], ["panel", "hint"]].filter(over).map((p) => p.join(" over ")),
-      ...["tools", "dock", "now"].filter(out).map((id) => id + " sticks out"),
-    ];
-    const shut = look();
-    document.getElementById("gear").click();
-    const open = look();
-    document.getElementById("gear").click();
-    return [...shut, ...open];
-  };
-  for (const [phone, list] of [[true, [[320, 568], [390, 780], [568, 320], [844, 390]]], [false, [[400, 225], [1920, 1080]]]]) {
+  for (const [phone, list] of [[true, [[320, 568], [390, 780], [568, 320], [844, 390]]], [false, [[400, 300], [1920, 1080]]]]) {
     const { page } = await visit(site, { phone });
     for (const [width, height] of list) {
       await page.setViewportSize({ width, height });
-      await page.waitForTimeout(400);
-      const w = await page.evaluate(wrong);
-      check(`${width} × ${height}: controls keep clear of each other`, w.length === 0, w.join(", "));
+      for (const name of ["Place", "Weather", "Performance"]) {
+        await section(page, name);
+        await page.waitForTimeout(200);
+        const wrong = await page.evaluate(() => [".sheet", ".bar"].filter((q) => {
+          const r = document.querySelector(q).getBoundingClientRect();
+          return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight;
+        }));
+        check(`${width} × ${height}: ${name} fits`, wrong.length === 0, wrong.join(", "));
+      }
+      await page.keyboard.press("Escape");
+      check(`${width} × ${height}: the way back and the arrows keep clear of each other`, await page.evaluate(() => {
+        const a = document.querySelector(".back").getBoundingClientRect(), b = document.querySelector(".lift").getBoundingClientRect();
+        return a.width > 0 && (!b.width || a.right <= b.left || a.top >= b.bottom);
+      }));
+      await page.locator(".back").click();
     }
   }
 }

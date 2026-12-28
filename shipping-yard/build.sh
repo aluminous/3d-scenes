@@ -12,5 +12,5 @@ if [ "$P" = release ] && command -v "${WASM_OPT:-wasm-opt}" >/dev/null; then
   "${WASM_OPT:-wasm-opt}" -O3 --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue -o dist/yard_opt.wasm dist/yard_bg.wasm
   mv dist/yard_opt.wasm dist/yard_bg.wasm
 fi
-cp web/* ../controls/web/*.js dist/
+cp web/* ../controls/web/*.{js,css} wallpaper/scene.json dist/
 ls -la dist

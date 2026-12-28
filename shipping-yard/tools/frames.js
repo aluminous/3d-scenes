@@ -14,7 +14,7 @@ const [detail = "0", width = "400", height = "225"] = process.argv.slice(2);
   page.on("console", (m) => { if (/error|warn/.test(m.type())) messages.push(m.text().slice(0, 900)); });
   page.on("pageerror", (e) => messages.push(e.message.slice(0, 900)));
   await page.addInitScript((detail) => {
-    try { localStorage.setItem("yard.detail", detail); } catch { /* not kept, then */ }
+    try { localStorage.setItem("yard.quality", detail); } catch { /* not kept, then */ }
     // While the page loads, work is checked but not drawn; after that, step(n) draws n frames.
     const submit = GPUQueue.prototype.submit, done = GPUQueue.prototype.onSubmittedWorkDone;
     window.live = false;
@@ -43,13 +43,13 @@ const [detail = "0", width = "400", height = "225"] = process.argv.slice(2);
     await settled(page, { polling: 150 });
     await page.evaluate(() => { document.getElementById("cover").hidden = true; live = true; });
     await draw("day", 5);
-    await page.evaluate(() => { const s = yard(); s.place(1); s.set_hour(20); s.set_rain(true); for (let i = 0; i < 90; i++) s.tick(100); });
+    await page.evaluate(() => { const s = yard(); s.place(1); s.set_control("hour", 20); s.set_control("rain", 1); for (let i = 0; i < 90; i++) s.tick(100); });
     await draw("rainy night", 4);
     await page.setViewportSize({ width: Math.round(width * 0.7), height: +height });
     await page.waitForTimeout(200);
     await draw("resized", 1);
     check("in full", await page.evaluate(() => { const c = document.getElementById("view"); return c.width === innerWidth && c.height === innerHeight; }));
-    await page.evaluate((n) => yard().set_quality(n), detail === "0" ? 1 : 0);
+    await page.evaluate((n) => yard().set_control("quality", n), detail === "0" ? 1 : 0);
     await draw("detail changed", 2);
     end();
   } finally { await site.stop(); }
