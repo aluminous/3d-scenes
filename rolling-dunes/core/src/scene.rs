@@ -525,7 +525,8 @@ impl Scene {
             fade: 0.,
             format,
             screen,
-            clock: 700.,
+            // somewhat gusty at every place of the first lands, and with lulls later on
+            clock: 240.,
             crept: 0.,
             hopped: 0.,
             focus: None,

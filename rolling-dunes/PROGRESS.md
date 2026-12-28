@@ -88,7 +88,7 @@ How long a frame takes on a software driver (llvmpipe), the least of several, ol
 | Grains | 913 ms | 739 ms | 392 ms | 298 ms |
 | Fallen rocks | 852 ms | 668 ms | 322 ms | 283 ms |
 
-A phone may gain more or less than that: nobody has measured it there yet. The color and the sorted ripples cost nothing: a frame at 540 × 1200 takes 2 to 7 % less than the round before, because two looks at the noise per pixel have gone.
+A phone may gain more or less than that: nobody has measured it there yet. The color and the sorted ripples cost nothing: a frame at 540 × 1200 takes 2 to 7 % less than the round before, because two looks at the noise per pixel have gone. The wind of the last round costs about nothing at "Smoking crests" and 2 to 3 % at "Fallen rocks" (the least of twelve each, on a computer whose times vary by 20 %). To work out how fast it is over a square of ground takes the processor 4 to 6 ms, once for each square, in pieces.
 
 ## Known flaws
 
@@ -98,6 +98,7 @@ A phone may gain more or less than that: nobody has measured it there yet. The c
 - Grains that lie on the ground never move by themselves. Only what flies does, and what slides.
 - The wind has one direction everywhere. Giant dunes turn a weak wind at night, and gusts sway; neither is in it. Dust devils and dust fronts are missing too.
 - How many meters a second the setting "Wind" stands for is a guess: about 7 at half and 14 at full, ten meters above the ground.
+- Lulls last for minutes, as they should. With the wind at half, wide places can look calm for so long.
 - The wind does not follow the hour: the sources do not agree on when it is strongest.
 - Slides at "Slip face" follow the setting, not the gusts that pass there.
 - Sand slides at "Slip face" only. Other slip faces show traces of old slides, which are drawn and stay as they are.
