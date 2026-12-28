@@ -15,16 +15,18 @@
   ],
   "benchmark": {
     "name": "Parts of ray tracing",
-    "parts": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "apart", "quick", "mended"],
+    "parts": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves"],
     "cases": [
       { "name": "By day, no rays", "hour": 15 },
-      { "name": "City and things", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves"] },
-      { "name": "Only getting ready, as it was", "hour": 15, "with": ["things", "people", "leaves", "apart", "quick"] },
-      { "name": "And people, mended", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "apart", "quick", "mended"] },
+      { "name": "Only getting ready", "hour": 15, "with": ["things", "people", "leaves"] },
+      { "name": "Reflections", "hour": 15, "with": ["mirrors", "things", "people", "leaves"] },
+      { "name": "Light from all sides", "hour": 15, "with": ["sky", "things", "people", "leaves"] },
+      { "name": "Light thrown back", "hour": 15, "with": ["bounce", "things", "people", "leaves"] },
+      { "name": "All rays", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves"] },
+      { "name": "All rays, without people", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves"] },
       { "name": "At night, no rays", "hour": 23 },
-      { "name": "At night, mended", "hour": 23, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "apart", "quick", "mended"] },
-      { "name": "Mended, one tree for all", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "quick", "mended"] },
-      { "name": "Mended, built with care", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "apart", "mended"] }
+      { "name": "Shadows of lamps at night", "hour": 23, "with": ["lamps", "things", "people", "leaves"] },
+      { "name": "At night, all rays", "hour": 23, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves"] }
     ]
   }
 }

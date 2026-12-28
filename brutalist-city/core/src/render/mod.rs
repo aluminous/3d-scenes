@@ -414,11 +414,6 @@ impl Renderer {
         self.hidden.trouble()
     }
 
-    /// Where the graphics card has put the people that rays meet, in words, for whoever looks for a fault there.
-    pub fn people_for_rays(&self) -> Option<&str> {
-        self.screen.rays.as_ref()?.people()
-    }
-
     pub fn has(&self, key: Key) -> bool {
         self.stretches.iter().any(|s| s.key == key)
     }
@@ -819,9 +814,9 @@ impl Renderer {
         for (away, who, items, it) in all {
             let number = instances.len() as u32;
             instances.push(it);
-            rays.put_somebody(&self.gpu, folk, who, number, away);
+            rays.put_somebody(folk, who, number, away);
             for i in (0..item::COUNT).filter(|i| items as u8 >> i & 1 == 1) {
-                rays.put_somebody(&self.gpu, folk, people::FIGURES + i, number, away);
+                rays.put_somebody(folk, people::FIGURES + i, number, away);
             }
         }
     }
