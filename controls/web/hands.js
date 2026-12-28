@@ -19,7 +19,7 @@ export const RESOLUTIONS = [[0, "Dynamic"], [0.5, "50 %"], [0.67, "67 %"], [0.77
  * digit(n): what the keys 1 to 9 do.
  * stick: an element with one child, drawn where the thumb is.
  * used(): somebody does something.
- * tap(): a short touch or click on the picture, whatever the scene makes of it.
+ * tap(event): a short touch or click on the picture, whatever the scene makes of it.
  */
 export function hands({ canvas, scene, keys = {}, digit, stick, used = () => {}, tap = () => {} }) {
   const down = new Set();
@@ -34,7 +34,7 @@ export function hands({ canvas, scene, keys = {}, digit, stick, used = () => {},
     if (!scene()) return;
     size();
     canvas.setPointerCapture(e.pointerId);
-    canvas.focus({ preventScroll: true });
+    canvas.focus({ preventScroll: true, focusVisible: false }); // no frame around the picture for a finger or the mouse
     down.add(e.pointerId);
     began = down.size === 1 ? e : null;
     canvas.classList.add("held");
@@ -51,7 +51,7 @@ export function hands({ canvas, scene, keys = {}, digit, stick, used = () => {},
     if (!down.size) canvas.classList.remove("held");
     finger(e, phase);
     if (phase === UP && began?.pointerId === e.pointerId && e.timeStamp - began.timeStamp < 400
-      && Math.hypot(e.clientX - began.clientX, e.clientY - began.clientY) < 9) tap();
+      && Math.hypot(e.clientX - began.clientX, e.clientY - began.clientY) < 9) tap(e);
   };
   canvas.addEventListener("pointerup", up(UP));
   canvas.addEventListener("pointercancel", up(CANCEL));

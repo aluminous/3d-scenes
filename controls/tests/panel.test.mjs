@@ -18,11 +18,14 @@ const ABOUT = {
     { id: "place", default: 1 },
     { id: "view", name: "View", choices: [], changes: true },
     { id: "swell", name: "Swell", from: 0, to: 2, unit: "m", default: 1 },
+    { id: "sea", name: "Sea", from: 0, to: 1, words: [[0.3, "Calm"], [1, "Gale"]], default: 0.2 },
+    { id: "map", name: "Map", own: true },
+    { id: "lost", name: "Not on this page", own: true },
     { id: "land", name: "Shape", actions: [{ id: "generate", name: "Generate" }, { id: "first", name: "Back" }] },
     ...Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, name: `Slider ${i}`, from: 0, to: 1, default: 0 })),
   ],
   sections: [
-    { name: "Place", controls: ["place", "view"] },
+    { name: "Place", controls: ["place", "view", "sea", "map", "lost"] },
     { name: "Weather", controls: ["hour", "wind", "swell", ...Array.from({ length: 12 }, (_, i) => `s${i}`)] },
     { name: "Terrain", controls: ["land"] },
     { name: "Performance", controls: ["resolution"] },
@@ -36,7 +39,7 @@ const is = { hour: 9, first: 0, view: 0 }, calls = [], views = ["Near", "Far"];
 const scene = { set_control(id, v) { calls.push([id, v]); is[id] = v; }, act(id) { calls.push([id]); }, control: (id) => is[id], news: () => is.news, choices: () => views };
 const kept = { resolution: 0.5 };
 const keep = { get: (k, other) => kept[k] ?? other, set: (k, v) => { kept[k] = v; } };
-const p = panel({ about: ${JSON.stringify(ABOUT)}, scene: () => scene, canvas: document.querySelector("canvas"), keep });
+const p = panel({ about: ${JSON.stringify(ABOUT)}, scene: () => scene, canvas: document.querySelector("canvas"), keep, own: { map: Object.assign(document.createElement("button"), { textContent: "The map" }) } });
 p.restore();
 addEventListener("keydown", (e) => { if (e.code === "KeyH") p.toggle(); });
 Object.assign(window, { is, calls, kept, p, views });
@@ -149,4 +152,29 @@ it("shows the choices that the scene has just now", async () => {
 it("names the unit of a slider", async () => {
   await page.click(".tabs button:text-is('Weather')");
   assert.equal(await page.innerText("[data-id=swell] output"), "1\u00a0m");
+});
+
+it("a slider can speak in words, and a page can put in something of its own", async () => {
+  assert.equal(await control("sea").locator("output").textContent(), "Calm");
+  await control("sea").locator("input").fill("0.9");
+  assert.equal(await control("sea").locator("output").textContent(), "Gale");
+  assert.equal(await control("lost").count(), 0);
+  await control("map").getByRole("button").click();
+  await page.keyboard.press("h");
+  assert.match(await page.locator(".back").textContent(), /^Map/);
+  await page.locator(".back").click();
+  assert.ok(await control("map").isVisible());
+});
+
+it("what is said while there is news comes after it", async () => {
+  const word = () => page.locator(".word").textContent();
+  await page.evaluate(() => { is.news = "Growing: 90 %"; });
+  await page.waitForTimeout(250);
+  await page.evaluate(() => p.say("Drag to look around.", 900));
+  assert.equal(await word(), "Growing: 90 %");
+  await page.evaluate(() => { is.news = undefined; });
+  await page.waitForTimeout(250);
+  assert.equal(await word(), "Drag to look around.");
+  await page.waitForTimeout(900);
+  assert.ok(await page.locator(".word").isHidden());
 });

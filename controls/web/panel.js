@@ -83,8 +83,10 @@ export function sections(about, app = false) {
  *
  * A scene may also have refuses(id): why a control can't be used here, in words. With controls that have `changes` in
  * their description it has choices(id): the names of what there is to choose from now.
+ *
+ * own: what only this page has, by id: the element for a control with `own` in its description, such as a map.
  */
-export function panel({ about, scene, canvas, keep, changed = () => {}, app = false, shown = () => {} }) {
+export function panel({ about, scene, canvas, keep, changed = () => {}, app = false, shown = () => {}, own = {} }) {
   for (const [name, value] of Object.entries(about.theme ?? {})) document.documentElement.style.setProperty(`--${name}`, name === "round" ? `${value}px` : value);
   const all = new Map(); // id: { about, value, show(value), row }
   const tabs = make("div", { className: "tabs" });
@@ -103,11 +105,11 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
   const groups = sections(about, app).map(({ name, controls }, i) => {
     const group = make("section", { hidden: i > 0 });
     group.setAttribute("aria-label", name);
-    for (const c of controls) group.append(row(c, name, i));
+    for (const c of controls) if (!c.own || own[c.id]) group.append(row(c, name, i));
     const tab = button({ textContent: name, onclick: () => (i === open ? hide() : show(i)) });
     tab.setAttribute("aria-controls", "sheet");
     tabs.append(tab);
-    return { name, group, tab, top: 0, ids: controls.map((c) => c.id) };
+    return { name, group, tab, top: 0, ids: controls.map((c) => c.id).filter((id) => all.has(id)) };
   });
   sheet.append(...groups.map((g) => g.group));
 
@@ -149,6 +151,9 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
         says.textContent = text;
         e.hidden = false;
       };
+    } else if (c.own) {
+      for (const what of ["pointerdown", "focusin"]) own[c.id].addEventListener(what, () => { at = c.id; });
+      e.append(own[c.id]);
     } else if (c.actions) {
       const list = c.actions.map((a) => {
         const b = button({ textContent: a.name, title: a.about ?? "" });
@@ -204,7 +209,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
     } else {
       const slider = make("input", { type: "range", min: c.from, max: c.to, step: c.step ?? (c.to - c.from) / 100 });
       slider.setAttribute("aria-labelledby", label.id);
-      it.text = () => (c.id === "hour" ? clock(it.value) : c.from === 0 && c.to === 1 ? `${Math.round(it.value * 100)}\u00a0%` : String(+it.value.toFixed(2)) + (c.unit ? `\u00a0${c.unit}` : ""));
+      it.text = () => (c.words ? (c.words.find(([to]) => it.value <= to) ?? c.words.at(-1))[1] : c.id === "hour" ? clock(it.value) : c.from === 0 && c.to === 1 ? `${Math.round(it.value * 100)}\u00a0%` : String(+it.value.toFixed(2)) + (c.unit ? `\u00a0${c.unit}` : ""));
       it.show = (v) => {
         slider.value = v;
         slider.setAttribute("aria-valuetext", says.textContent = it.text());
@@ -294,6 +299,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
   }
 
   let saying = 0; // until when something is said, in milliseconds
+  let said = "";
   let news;
   /** Shows how the scene stands now. */
   function look() {
@@ -301,7 +307,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
     if (!s) return;
     for (const [id, it] of all) {
       it.look?.();
-      if (it.about.info || it.about.actions) continue;
+      if (it.about.info || it.about.actions || it.about.own) continue;
       const v = s.control(id);
       it.row.hidden = v === undefined;
       const no = s.refuses?.(id);
@@ -333,7 +339,10 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
     news = now;
     if (saying && now === undefined) {
       if (performance.now() > saying) quiet();
-      else word.hidden = false;
+      else {
+        word.textContent = said;
+        word.hidden = false;
+      }
     }
   }
   /** What was said has been read, or will be soon. */
@@ -354,12 +363,13 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
     toggle: () => (aside ? show(open, true) : hide()),
     /** Somebody has tapped the picture: they want to see it. */
     tapped: () => hide(),
-    /** Says something for a while, in milliseconds. */
+    /** Says something for a while, in milliseconds. News of the scene goes first. */
     say(text, long) {
+      said = text;
+      saying = performance.now() + long;
       if (news !== undefined) return;
       word.textContent = text;
       word.hidden = false;
-      saying = performance.now() + long;
     },
     /** A line that is only there to be read. */
     info(id, text) { all.get(id)?.write?.(text); },
@@ -375,7 +385,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
         const c = it.about;
         // the first scene has values of its own, which say nothing about what somebody wants
         const was = begun ? it.value : undefined;
-        if (but.includes(id) || c.info || c.actions || id === "hour" && was === undefined) continue;
+        if (but.includes(id) || c.info || c.actions || c.own || id === "hour" && was === undefined) continue;
         const start = c.values ? c.values[c.default] : c.default ?? 0;
         let v = was ?? (c.kept ? keep?.get(id, start) : start);
         if (c.values && !c.values.includes(v) && was === undefined) v = start;
