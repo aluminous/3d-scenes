@@ -15,6 +15,8 @@ pub struct Wind {
     /// Meters until the wind carries all it can, and meters of sideways creep. Both grow with the dunes that are wanted.
     pub reach: f32,
     pub creep: f32,
+    /// On its way sand loses its redness: after so many meters 63 % of it.
+    pub fade: f32,
 }
 
 #[repr(C)]
@@ -33,7 +35,8 @@ struct Now {
     wide: f32,
     finer: f32,
     corner: [f32; 2],
-    none: [f32; 4],
+    fade: f32,
+    none: [f32; 3],
 }
 
 /// So many steps go to the graphics card at once, at most.
@@ -53,7 +56,7 @@ const REST: [Program; 6] = {
 const SMALLER: u32 = 8;
 
 /// The programs, and what each writes (`TO`).
-const ENTRIES: [(&str, usize); 15] = [
+const ENTRIES: [(&str, usize); 18] = [
     ("cs_roof", 0),
     ("cs_fine", 0),
     ("cs_down", 0),
@@ -69,6 +72,9 @@ const ENTRIES: [(&str, usize); 15] = [
     ("cs_slide_4", 1),
     ("cs_slide_8", 1),
     ("cs_slide_16", 1),
+    ("cs_load", 0),
+    ("cs_note", 2),
+    ("cs_left", 1),
 ];
 /// One number a point, two or four.
 const TO: [TextureFormat; 3] = [TextureFormat::R32Float, TextureFormat::Rg32Float, TextureFormat::Rgba32Float];
@@ -90,6 +96,9 @@ enum Program {
     Slide4,
     Slide8,
     Slide16,
+    Load,
+    Note,
+    Left,
 }
 
 /// The programs, for lands of any size.
@@ -176,12 +185,27 @@ pub struct Bench {
     air: usize,
     slide: Vec<Run>,
     odd: usize,
-    /// How much the ground may change, for each point.
+    /// How much the ground may change, for each point, and how red the old sand is.
     alive: Texture,
+    /// How red the sand is, if that is wanted.
+    dye: Option<Dye>,
+}
+
+/// How red the sand is (`wind.wgsl`).
+struct Dye {
+    /// How much sand there was, how much of it is loose, how red that is, and how red the surface is.
+    bed: [Texture; 2],
+    /// How red the sand is that goes by.
+    load: [Texture; 2],
+    /// Takes note once more, and sums it up.
+    end: [Run; 2],
+    /// How red the surface is, and how red that is which lies still from here on.
+    left: Texture,
 }
 
 impl Bench {
-    pub fn new(gpu: &Gpu, works: &Works, size: [u32; 2], cell: f32, round: bool) -> Self {
+    /// `dyed`: whether it is wanted how red the sand is.
+    pub fn new(gpu: &Gpu, works: &Works, size: [u32; 2], cell: f32, round: bool, dyed: bool) -> Self {
         let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC;
         let make = |label, by: u32, format, usage| {
             gpu.texture(label, [size[0] / by, size[1] / by, 1], format, usage | TextureUsages::COPY_DST, 1, 1)
@@ -198,7 +222,7 @@ impl Bench {
         let roof = [one("roof", 1), one("roof", 1)];
         let flux = [one("flux", 1), one("flux", 1)];
         let air = two("air");
-        let alive = one("alive", 1);
+        let alive = two("alive");
         let fine = (!round).then(|| one("fine", 1));
         let smaller: Vec<Texture> = (1..=SMALLER).map(|k| one("smaller", 1 << k)).collect();
         let press: Vec<Texture> = (1..=SMALLER).map(|k| one("press", 1 << k)).collect();
@@ -250,6 +274,27 @@ impl Bench {
         let slides =
             |(k, program): (usize, &Program)| same(*program, [&around, &l[1 - k % 2], &alive, &around], &l[k % 2]);
         step.extend(SLIDES.iter().enumerate().map(slides));
+        let dye = dyed.then(|| {
+            let four = |label| make(label, 1, TextureFormat::Rgba32Float, usage);
+            let bed = [four("dye"), four("dye")];
+            let load = [one("dyed", 1), one("dyed", 1)];
+            let left = two("left");
+            step.push(run(
+                Program::Load,
+                [0, 1].map(|k| [&load[k], &flux[1 - k], &bed[k], &alive]),
+                [&load[1], &load[0]],
+            ));
+            let note = || {
+                let from = |k: usize| [&load[1 - k], &flux[1 - k], &bed[k], &l[0]];
+                run(Program::Note, [from(0), from(1)], [&bed[1], &bed[0]])
+            };
+            step.push(note());
+            // the step that would come next takes note of what has slid since the last one
+            let from = |k: usize| [&load[k], &flux[k], &bed[k], &l[0]];
+            let again = run(Program::Note, [from(0), from(1)], [&bed[1], &bed[0]]);
+            let sum = run(Program::Left, [1, 0].map(|k| [&around, &around, &bed[k], &alive]), [&left; 2]);
+            Dye { end: [again, sum], bed, load, left }
+        });
         let slide = (1..).zip(&REST).map(slides).collect();
 
         let params = (0..AT_ONCE)
@@ -274,6 +319,7 @@ impl Bench {
             slide,
             odd: 0,
             alive,
+            dye,
         }
     }
 
@@ -283,15 +329,40 @@ impl Bench {
     }
 
     /// Lays some rows of a land, from this one on. All of them have to be there before the wind blows. `alive`: only where
-    /// this is more than 0 the ground changes, and as much as it can where it is 1.
-    pub fn lay(&mut self, gpu: &Gpu, first: u32, sand: &[f32], rock: &[f32], alive: &[f32]) {
+    /// this is more than 0 the ground changes, and as much as it can where it is 1. `red`: how red the sand is.
+    pub fn lay(&mut self, gpu: &Gpu, first: u32, sand: &[f32], rock: &[f32], alive: &[f32], red: &[f32]) {
         let both: Vec<[f32; 2]> = sand.iter().zip(rock).map(|(s, r)| [*s, *r]).collect();
         let ground: Vec<f32> = sand.iter().zip(rock).map(|(s, r)| s + r).collect();
         gpu.rows(&self.land[0], 0, 0, first, bytemuck::cast_slice(&both));
         for roof in &self.roof {
             gpu.rows(roof, 0, 0, first, bytemuck::cast_slice(&ground));
         }
-        gpu.rows(&self.alive, 0, 0, first, bytemuck::cast_slice(alive));
+        let olds = red.iter().copied().chain(std::iter::repeat(1.));
+        let both: Vec<[f32; 2]> = alive.iter().copied().zip(olds).map(|(a, r)| [a, r]).collect();
+        gpu.rows(&self.alive, 0, 0, first, bytemuck::cast_slice(&both));
+        if let Some(dye) = &self.dye {
+            let bed: Vec<[f32; 4]> = sand.iter().zip(red).map(|(s, r)| [*s, 0., *r, *r]).collect();
+            for t in &dye.bed {
+                gpu.rows(t, 0, 0, first, bytemuck::cast_slice(&bed));
+            }
+            for t in &dye.load {
+                gpu.rows(t, 0, 0, first, bytemuck::cast_slice(red));
+            }
+        }
+    }
+
+    /// How red the surface is and how red that is which lies still from here on, both found out now, once all sand has slid.
+    pub fn left(&mut self, gpu: &Gpu, works: &Works, wind: &Wind) -> Option<&Texture> {
+        let dye = self.dye.as_ref()?;
+        gpu.queue.write_buffer(&self.params[0].0, 0, bytemuck::bytes_of(&self.now(&Wind { dt: 0., ..*wind })));
+        let mut encoder = gpu.encoder("dye");
+        {
+            let mut pass = gpu.work(&mut encoder, "dye");
+            pass.set_bind_group(0, &self.params[0].1, &[]);
+            self.all(works, &mut pass, &dye.end, self.odd);
+        }
+        gpu.submit(encoder);
+        Some(&dye.left)
     }
 
     fn now(&self, wind: &Wind) -> Now {
@@ -314,7 +385,8 @@ impl Bench {
             wide: self.size[0] as f32,
             finer: 1.,
             corner: [0.; 2],
-            none: [0.; 4],
+            fade: wind.fade,
+            none: [0.; 3],
         }
     }
 
@@ -391,7 +463,7 @@ impl Bench {
     /// Lets it know what the air does over the wider land, as that found out last. `corner`: where its first point lies there,
     /// in meters.
     pub fn listen(&self, gpu: &Gpu, works: &Works, wide: &Bench, corner: [f32; 2]) {
-        let calm = Wind { to: 0., strength: 0., dt: 0., reach: 1., creep: 0. };
+        let calm = Wind { to: 0., strength: 0., dt: 0., reach: 1., creep: 0., fade: 1. };
         let now = Now { corner: corner.map(|v| v / wide.cell), finer: wide.cell / self.cell, ..wide.now(&calm) };
         let params = gpu.filled("wider land", BufferUsages::UNIFORM, &[now]);
         let params = gpu.bind("wind", &works.params, &[params.as_entire_binding()]);

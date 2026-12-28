@@ -6,6 +6,7 @@ struct Map {
   cell: f32,      // in meters
   share: f32,     // how much of the work is done
   light: f32,
+  floor: vec4f,   // how high the flat ground between the dunes lies
 }
 @group(0) @binding(0) var<uniform> m: Map;
 @group(0) @binding(1) var land_t: texture_2d<f32>;
@@ -45,7 +46,8 @@ fn at(q: vec2f) -> vec2f {
   let sun = max(dot(n, normalize(vec3f(-0.75, 0.42, 0.42))), 0.);
   let sky = 0.5 + 0.5*n.z;
   let rock = 1. - smoothstep(0.05, 0.6, here.x);
-  let own = mix(vec3f(0.62, 0.31, 0.13), vec3f(0.12, 0.085, 0.07), rock);
+  let stone = mix(vec3f(0.12, 0.085, 0.07), vec3f(0.27, 0.25, 0.215), step(here.y - here.x, m.floor.x + 0.1));
+  let own = mix(vec3f(0.62, 0.31, 0.13), stone, rock);
   var c = own*(sun*vec3f(2.3, 1.75, 1.15) + sky*vec3f(0.16, 0.17, 0.22));
   // darker toward the edges, as through a lens
   let r = (p.xy - 0.5*m.size)/max(m.size.x, m.size.y);

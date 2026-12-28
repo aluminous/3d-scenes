@@ -40,9 +40,79 @@ pub struct Wind {
 }
 
 /// What the wind does to the ground at one moment.
+#[derive(Default)]
 pub struct Blow {
     pub flux: Vec<f32>,
+    /// How red the sand is that goes by (`Dye`), if that was asked for.
+    pub red: Vec<f32>,
 }
+
+/// How red the sand is, from 0, what has been on its way for ages, to 1, what has lain still since long before. Loose sand
+/// lies on top of the old one; a dune turns its own sand over again and again while it wanders.
+#[derive(Clone)]
+pub struct Dye {
+    /// How much loose sand there is, in meters, and how red it is.
+    pub loose: Vec<f32>,
+    pub red: Vec<f32>,
+    /// How red the surface is, and the old sand.
+    pub top: Vec<f32>,
+    pub old: Vec<f32>,
+    /// How much sand there was when all this was found out.
+    sand: Vec<f32>,
+    /// On its way sand loses its redness: after so many meters 63 % of it.
+    pub fade: f32,
+}
+
+impl Dye {
+    pub fn new(land: &Land, fade: f32) -> Self {
+        let n = land.sand.len();
+        Self { loose: vec![0.; n], red: vec![1.; n], top: vec![1.; n], old: vec![1.; n], sand: land.sand.clone(), fade }
+    }
+
+    pub fn kept([loose, red, top, old]: [Vec<f32>; 4], fade: f32) -> Self {
+        Self { loose, red, top, old, sand: vec![], fade }
+    }
+
+    /// The same on a finer grid, or a part of it.
+    pub fn part(&self, from: &Land, to: &Land, corner: [f32; 2]) -> Self {
+        let part = |v: &[f32], most: f32| -> Vec<f32> {
+            from.part(v, to.n, to.cell, corner).iter().map(|v| v.clamp(0., most)).collect()
+        };
+        let (loose, red) = (part(&self.loose, 1e9), part(&self.red, 1.));
+        Self { loose, red, top: part(&self.top, 1.), old: part(&self.old, 1.), sand: to.sand.clone(), fade: self.fade }
+    }
+
+    /// From here on all of this lies still, and is the old sand for what comes next.
+    pub fn settled(mut self, fade: f32) -> Self {
+        for i in 0..self.old.len() {
+            let deep = 1. - (-self.loose[i] / 2.).exp();
+            self.old[i] += (self.red[i] - self.old[i]) * deep;
+        }
+        (self.loose, self.red, self.top) = (vec![0.; self.old.len()], self.old.clone(), self.old.clone());
+        Self { fade, ..self }
+    }
+
+    /// Takes note of what a step has taken and brought.
+    pub fn note(&mut self, land: &Land, blow: &Blow, dt: f32) {
+        let lists = self.loose.par_iter_mut().zip(&mut self.red).zip(&mut self.top).zip(&mut self.sand);
+        lists.enumerate().for_each(|(i, (((loose, red), top), sand))| {
+            let more = land.sand[i] - *sand;
+            *sand = land.sand[i];
+            let came = blow.red[i];
+            if more > 0. {
+                *red = (*red * *loose + came * more) / (*loose + more);
+            }
+            *loose = (*loose + more).max(0.);
+            // the uppermost sand is what goes by; what does not go by lies as it was left
+            let turned = 1. - (-(blow.flux[i] * dt / TURNED + more.max(0.) / TOP)).exp();
+            *top += (came - *top) * turned;
+        });
+    }
+}
+
+/// So many square meters of sand that went by have exchanged all of the uppermost layer, and that is so thick, in meters.
+const TURNED: f32 = 2.;
+const TOP: f32 = 0.3;
 
 /// The air over a land, on its grid turned as the wind goes.
 struct Air {
@@ -206,7 +276,7 @@ impl Sim {
     }
 
     /// One step. Returns what moved.
-    pub fn step(&self, land: &mut Land, wind: Wind) -> Blow {
+    pub fn step(&self, land: &mut Land, wind: Wind, dye: Option<&Dye>) -> Blow {
         let n = self.n;
         let cell = land.cell;
         let turned = Turned::new(wind.to);
@@ -230,15 +300,33 @@ impl Sim {
         let mut flux = vec![0.; n * n];
         let mut change = vec![0.; n * n];
         let mut q = if land.round { full[(n - 1) * n..].to_vec() } else { full[..n].to_vec() };
+        let bed = dye.map(|d| {
+            (turned.there(&d.loose, n), turned.there(&d.red, n), turned.there(&d.old, n), (-way / d.fade).exp())
+        });
+        let mut reds = vec![0.; if dye.is_some() { n * n } else { 0 }];
+        // how much redness goes by, and how red the last sand was that came by
+        let (mut dyed, mut last) = (vec![0.; n], vec![1.; n]);
+        let (mut dyed_, mut last_) = (vec![0.; n], vec![0.; n]);
         for _ in 0..if land.round { 2 } else { 1 } {
             for y in 0..n {
                 from.fill(&q, &mut moved);
+                from.fill(&dyed, &mut dyed_);
+                from.fill(&last, &mut last_);
                 for x in 0..n {
                     let i = y * n + x;
                     let v = ((moved[x] + hurry * full[i]) / (1. + hurry)).min(moved[x] + sand[i] * way / wind.dt);
                     q[x] = v;
                     flux[i] = v;
                     change[i] = (moved[x] - v) * wind.dt / way;
+                    if let Some((loose, red, old, stays)) = &bed {
+                        let came = if moved[x] > 1e-4 { dyed_[x] / moved[x] } else { last_[x] };
+                        // what it picks up here is loose sand as long as there is some
+                        let up = (v - moved[x]).max(0.);
+                        let deep = (1. - loose[i] / (up * wind.dt / way).max(1e-6)).max(0.);
+                        let mixed = (came * moved[x].min(v) + (red[i] + (old[i] - red[i]) * deep) * up) / v.max(1e-6);
+                        let now = if v > 1e-4 { mixed * stays } else { came };
+                        (dyed[x], last[x], reds[i]) = (now * v, now, now);
+                    }
                 }
             }
         }
@@ -272,7 +360,8 @@ impl Sim {
             land.sand.par_iter_mut().enumerate().for_each(|(i, s)| *s += (new[i] - *s) * inside(i % n, i / n, n, 0.12));
         }
         land.sand.par_iter_mut().for_each(|s| *s = s.max(0.));
-        Blow { flux: turned.back(&flux, n) }
+        let red = if dye.is_some() { turned.back(&reds, n) } else { vec![] };
+        Blow { flux: turned.back(&flux, n), red }
     }
 }
 

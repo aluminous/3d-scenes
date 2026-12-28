@@ -5,6 +5,7 @@
 
 use crate::bedrock::Bedrock;
 use crate::gpu::*;
+use crate::land::{self, Level, Skin, COVERED};
 use crate::rocks::{noise, Outcrop};
 use crate::wind::{Bench, Wind, Works, AT_ONCE};
 use crate::work::{now, Bits, Work};
@@ -24,10 +25,74 @@ pub enum Kind {
 
 /// The way the wind of today blows, in degrees from x toward y. Light, ripples and dust of all places go with it.
 pub const TODAY: [f32; 2] = [35., 80.];
-/// How far below the hollows between the dunes the hard ground lies: the wind never gets down to it.
-pub const DEEP: f32 = 30.;
 /// So much sand at least covers the plate of rock wherever nothing stands out of it.
 pub(crate) const COVER: f32 = 1.2;
+
+/// How deep the sand lies.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sand {
+    /// So deep that the ground below it is nowhere to be seen.
+    #[default]
+    Deep,
+    /// Flats lie open between the dunes, as in the Liwa.
+    Thin,
+    /// Dunes that go over bare ground.
+    Little,
+}
+
+impl Sand {
+    pub const ALL: [Self; 3] = [Self::Deep, Self::Thin, Self::Little];
+
+    /// The share of a land whose hollows are cut off where the ground is, before the wind goes over that.
+    fn cut(self) -> f32 {
+        match self {
+            Self::Deep => 0.,
+            Self::Thin => 0.22,
+            Self::Little => 0.45,
+        }
+    }
+}
+
+/// What makes a land what it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// 0: the land from the beginning.
+    pub seed: u32,
+    pub sand: Sand,
+}
+
+impl Origin {
+    /// Whether it is just as the program holds it.
+    pub fn is_first(self) -> bool {
+        self == Self::default()
+    }
+
+    pub(crate) fn recipe(self, kind: Kind) -> Recipe {
+        if self.seed == 0 {
+            Recipe { sand: self.sand, ..Recipe::first(kind) }
+        } else {
+            Recipe { sand: self.sand, ..Recipe::new(kind, self.seed) }
+        }
+    }
+}
+
+/// The hard ground below the sand: how high it lies, and whether that shows. The ground water makes it as flat as it is: the
+/// wind takes dry sand away until it comes to damp sand, and that stays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Floor {
+    pub high: f32,
+    pub shows: bool,
+}
+
+impl Floor {
+    /// So far below the hollows between the dunes that the wind never gets down to it.
+    pub const DEEP: Self = Self { high: -30., shows: false };
+
+    /// How high it lies, if it shows.
+    pub(crate) fn seen(self) -> Option<f32> {
+        self.shows.then_some(self.high)
+    }
+}
 
 /// Sand and what is below it.
 #[derive(Clone)]
@@ -43,7 +108,17 @@ pub struct Ground {
     pub round: bool,
     /// Where an outcrop stands. It is drawn by itself (`rocks.rs`).
     pub stone: Vec<bool>,
+    pub floor: Floor,
+    /// How red the sand is, from 0, what has been on its way for ages, to 1, what has lain still since long before: at the
+    /// surface, and what lies below the loose sand if a younger wind blows. Nothing: not known.
+    pub red: Vec<[f32; 2]>,
 }
+
+/// After so many meters on its way sand has lost 63 % of its redness. In nature that takes tens of kilometers and thousands of
+/// years. Here the wind blows for a much shorter time, so it goes faster: for the giants, and what the wind of today does.
+const FADE: [f32; 2] = [2000., 400.];
+const FADE_PAN: f32 = 300.;
+const FADE_NEAR: f32 = 100.;
 
 /// Fills in what is not `known`, as if a cloth were stretched from side to side.
 async fn fill(v: &mut [f32], known: &[bool], size: [usize; 2], round: bool, work: &mut Work) {
@@ -134,6 +209,39 @@ impl Ground {
         self.sand.iter().zip(&self.rock).map(|(s, r)| s + r).collect()
     }
 
+    pub fn whole_skin(&self, wider: Option<&Level>) -> Skin {
+        now(self.skin(wider, &mut Work::default()))
+    }
+
+    /// What lies at its surface. `wider`: the level around it, if it does not go round.
+    pub(crate) async fn skin(&self, wider: Option<&Level>, work: &mut Work) -> Skin {
+        let [w, h] = self.size;
+        let mut skin = Skin::default();
+        // the mean of four points each
+        let four = |i: usize, v: &dyn Fn(usize) -> f32| {
+            let i = i / (w / 2) * 2 * w + i % (w / 2) * 2;
+            [i, i + 1, i + w, i + w + 1].iter().map(|k| v(*k)).sum::<f32>() / 4.
+        };
+        if self.floor.shows {
+            for y in 0..h / 2 {
+                // rock is not a part of the floor
+                let sand = |i: usize| if self.rock[i] > self.floor.high + 0.01 { COVERED } else { self.sand[i] };
+                let row = (0..w / 2).map(|x| (four(y * (w / 2) + x, &sand) / COVERED).min(1.));
+                skin.cover.extend(row.map(|v| (v * 255.).round() as u8));
+                work.step(w as u32 / 64).await;
+            }
+        }
+        if !self.red.is_empty() {
+            let mut own = Vec::with_capacity(w * h / 4);
+            for y in 0..h / 2 {
+                own.extend((0..w / 2).map(|x| four(y * (w / 2) + x, &|i| self.red[i][0]).max(0.).sqrt()));
+                work.step(w as u32 / 64).await;
+            }
+            skin.red = land::redness(own, wider, self.cell, self.corner, work).await;
+        }
+        skin
+    }
+
     /// Where a point lies against its first one.
     pub(crate) fn from_corner(&self, at: [f32; 2]) -> [f32; 2] {
         [0, 1].map(|k| {
@@ -154,6 +262,28 @@ impl Ground {
     async fn finely(&self, size: [usize; 2], cell: f32, corner: [f32; 2], work: &mut Work) -> Vec<f32> {
         let heights = self.heights();
         work.stop().await;
+        self.between(&heights, size, cell, corner, work).await
+    }
+
+    /// How red the sand is on another grid. `k`: which of the two.
+    async fn reds(&self, k: usize, size: [usize; 2], cell: f32, corner: [f32; 2], work: &mut Work) -> Vec<[f32; 2]> {
+        if self.red.is_empty() {
+            return vec![];
+        }
+        let red: Vec<f32> = self.red.iter().map(|r| r[k]).collect();
+        work.stop().await;
+        self.between(&red, size, cell, corner, work).await.iter().map(|r| [*r; 2]).collect()
+    }
+
+    /// Any numbers of this grid on another one.
+    async fn between(
+        &self,
+        numbers: &[f32],
+        size: [usize; 2],
+        cell: f32,
+        corner: [f32; 2],
+        work: &mut Work,
+    ) -> Vec<f32> {
         // for every column and every row: which three points, and how much each counts
         let line = |k: usize| -> Vec<([usize; 3], [f32; 3])> {
             let m = self.size[k] as i32;
@@ -174,7 +304,7 @@ impl Ground {
         let wide = self.size[0];
         let mut row = vec![0f32; wide];
         for (j, w) in rows {
-            let [a, b, c] = j.map(|j| &heights[j * wide..][..wide]);
+            let [a, b, c] = j.map(|j| &numbers[j * wide..][..wide]);
             for (k, v) in row.iter_mut().enumerate() {
                 *v = a[k] * w[0] + b[k] * w[1] + c[k] * w[2];
             }
@@ -304,16 +434,53 @@ pub(crate) async fn stir(ground: &mut Ground, waves: &[f32], high: f32, work: &m
     }
 }
 
+/// A part of a sand sea, after the Rub' al Khali: a quarter of the sand of this Earth.
+struct Region {
+    /// Its share of all of it (Almutlaq and Mulligan 2023), added up.
+    until: f32,
+    /// How deep the sand would lie if it lay flat, at least and at most.
+    deep: [f32; 2],
+    /// How much redder the sand is than in the middle of the scale, as `Land::red` has it. Pale sand comes in at the coast,
+    /// and turns darker and redder on its way inland (measured on a picture from above).
+    red: f32,
+    /// From where the winds come that pile it up, against the first of them, and by how much chance may turn them.
+    winds: &'static [[f32; 2]],
+}
+
+/// Winds that take two turns leave long ridges between them, those from all sides stars, and one that is by far the strongest
+/// ridges and crescents across it.
+const REGIONS: [Region; 5] = [
+    // the west: long ridges, 45 to 150 m high
+    Region { until: 0.42, deep: [38., 56.], red: -0.05, winds: &[[0., 0.], [90., 40.]] },
+    // the middle: the same, but low and close together
+    Region { until: 0.73, deep: [18., 26.], red: -0.02, winds: &[[0., 0.], [90., 40.]] },
+    // the east: stars, more than 200 m high
+    Region { until: 0.83, deep: [42., 60.], red: 0.24, winds: &[[0., 0.], [110., 20.], [230., 20.]] },
+    // and giant crescents
+    Region { until: 0.93, deep: [42., 60.], red: 0.20, winds: &[[0., 0.], [25., 0.], [-25., 0.], [180., 0.]] },
+    // the north-east, toward the coast: ridges across the wind
+    Region { until: 1., deep: [24., 36.], red: -0.18, winds: &[[0., 0.], [20., 0.], [-20., 0.]] },
+];
+
+/// In which of them the land of a number lies.
+fn region(seed: u32) -> usize {
+    let chance = crate::rocks::hash(seed as i32, 5, 4711);
+    REGIONS.iter().position(|r| chance < r.until).unwrap_or(0)
+}
+
 /// What a number makes of a land.
 pub struct Recipe {
     pub kind: Kind,
     pub seed: u32,
     pub bed: Bedrock,
     pub rocks: Arc<[Outcrop]>,
-    /// How deep the sand would lie if it lay flat, how unevenly, and from where the winds came that piled up the giants.
+    /// How deep the sand would lie if it lay flat, how unevenly, from where the winds came that piled up the giants, and how red
+    /// all of it is.
     deep: f32,
     uneven: f32,
     winds: Vec<f32>,
+    pub red: f32,
+    pub sand: Sand,
 }
 
 impl Recipe {
@@ -326,15 +493,11 @@ impl Recipe {
         let turns = [[1, 1], [1, 0], [0, 1], [1, -1], [1, 2], [2, 1]][(dice(1) * 5.99) as usize];
         let bed = Bedrock { side, size, turns, at: dice(2), much: 0.3 + 0.45 * dice(3), seed };
         let rocks = bed.outcrops().into();
-        // Where winds come from all sides, stars grow; where two take turns, long ridges between them; where one is by far
-        // the strongest, ridges across it
+        let r = &REGIONS[region(seed)];
         let first = dice(4) * 360.;
-        let winds = match (dice(5) * 10.) as usize {
-            0..5 => vec![first, first + 110. + 20. * dice(6), first + 230. + 20. * dice(7)],
-            5..8 => vec![first, first + 90. + 40. * dice(6)],
-            _ => vec![first, first + 25., first - 25., first + 180.],
-        };
-        Self { kind, seed, bed, rocks, deep: 42. + 18. * dice(8), uneven: 0.10 + 0.06 * dice(9), winds }
+        let winds = r.winds.iter().zip(6..).map(|([to, by], k)| first + to + by * dice(k)).collect();
+        let deep = r.deep[0] + (r.deep[1] - r.deep[0]) * dice(8);
+        Self { kind, seed, bed, rocks, deep, red: r.red, uneven: 0.10 + 0.06 * dice(9), winds, sand: Sand::Deep }
     }
 
     /// The land of the scene as it was from the beginning, but for the bedrock.
@@ -344,7 +507,17 @@ impl Recipe {
             Kind::Pan => Bedrock { side: 2048., size: 0.4, turns: [1, 1], at: 0.05, much: 0.5, seed: 1 },
         };
         let rocks = bed.outcrops().into();
-        Self { kind, seed: 0, bed, rocks, deep: 50., uneven: 0.14, winds: vec![10., 130., 250.] }
+        Self {
+            kind,
+            seed: 0,
+            bed,
+            rocks,
+            deep: 50.,
+            red: 0.,
+            uneven: 0.14,
+            winds: vec![10., 130., 250.],
+            sand: Sand::Deep,
+        }
     }
 
     pub fn today(&self) -> f32 {
@@ -359,9 +532,9 @@ impl Recipe {
         corner: [f32; 2],
         round: bool,
         heights: &[f32],
-        deep: f32,
+        floor: Floor,
     ) -> Ground {
-        now(self.lays(size, cell, corner, round, heights, deep, &mut Work::default()))
+        now(self.lays(size, cell, corner, round, heights, floor, &mut Work::default()))
     }
 
     /// The plate of rock below the sand.
@@ -386,13 +559,15 @@ impl Recipe {
         corner: [f32; 2],
         round: bool,
         heights: &[f32],
-        deep: f32,
+        floor: Floor,
         work: &mut Work,
     ) -> Ground {
         let mut rock = self.plate(size, cell, corner, work).await;
-        rock.iter_mut().for_each(|r| *r = r.max(-deep));
-        let mut ground = Ground { size, cell, corner, sand: vec![], rock, round, stone: vec![] };
-        ground.sand = heights.iter().zip(&ground.rock).map(|(h, r)| (h - r).max(COVER)).collect();
+        rock.iter_mut().for_each(|r| *r = r.max(floor.high));
+        let mut ground = Ground { size, cell, corner, sand: vec![], rock, round, stone: vec![], floor, red: vec![] };
+        // the floor may lie bare, the rock beside it does not
+        let least = |r: f32| if floor.shows { (r - floor.high).min(COVER) } else { COVER };
+        ground.sand = heights.iter().zip(&ground.rock).map(|(h, r)| (h - r).max(least(*r))).collect();
         let all = self.rocks.iter().copied().enumerate();
         let rocks = stand(all, Some(self.bed.side), &mut ground, work).await;
         for i in (0..rocks.len()).filter(|i| rocks[*i]) {
@@ -433,7 +608,7 @@ impl Recipe {
                 sands[i] + low[i] * (plate + 0.3 * (sands[i] - plate).max(0.) - sands[i])
             })
             .collect();
-        let ground = self.lay([n; 2], cell, [0.; 2], true, &heights, DEEP);
+        let ground = self.lay([n; 2], cell, [0.; 2], true, &heights, Floor::DEEP);
         let near = (0..n * n).map(|i| if rocky(i) > 0.02 || ground.stone[i] || also[i] { 1. } else { 0. }).collect();
         let near = soft(near, 14).iter().map(|v| (v * 12.).min(1.)).map(|v| v * v * (3. - 2. * v)).collect();
         (ground, near)
@@ -462,18 +637,23 @@ impl Recipe {
                         work.step(12).await;
                     }
                 }
-                let mut ground = self.lays([n; 2], cell, [0.; 2], true, &flat, 0., work).await;
+                let mut ground =
+                    self.lays([n; 2], cell, [0.; 2], true, &flat, Floor { high: 0., shows: false }, work).await;
                 // over the plate it lies on top of that
                 for i in 0..n * n {
                     ground.sand[i] = ground.sand[i].max(flat[i] * f32::from(ground.sand[i] > 0.));
                 }
+                ground.red = vec![[1.; 2]; n * n];
                 (ground, 900)
             }
             Kind::Pan => {
+                const DEEP: Floor = Floor::DEEP;
                 let (n, cell) = (512, 4.);
-                let sand = numbers(n, cell, DEEP, 14., 0.032, self.seed + 21, work).await;
-                let flat: Vec<f32> = sand.iter().map(|s| s - DEEP).collect();
-                (self.lays([n; 2], cell, [0.; 2], true, &flat, DEEP, work).await, 300)
+                let sand = numbers(n, cell, -DEEP.high, 14., 0.032, self.seed + 21, work).await;
+                let flat: Vec<f32> = sand.iter().map(|s| s + DEEP.high).collect();
+                let mut ground = self.lays([n; 2], cell, [0.; 2], true, &flat, DEEP, work).await;
+                ground.red = vec![[1.; 2]; n * n];
+                (ground, 300)
             }
         }
     }
@@ -484,9 +664,11 @@ impl Recipe {
                 let season = i / 60;
                 let r = noise(season as f32 + 0.5, 0.5, self.seed + 77);
                 let to = self.winds[season % self.winds.len()] + 70. * (r - 0.5);
-                Wind { to, strength: 1.25, dt: 100., reach: 14., creep: 1.2 }
+                Wind { to, strength: 1.25, dt: 100., reach: 14., creep: 1.2, fade: FADE[0] }
             }
-            Kind::Pan => Wind { to: sway(i, self.today(), 22.), strength: 1.25, dt: 6.4, reach: 4., creep: 0.7 },
+            Kind::Pan => {
+                Wind { to: sway(i, self.today(), 22.), strength: 1.25, dt: 6.4, reach: 4., creep: 0.7, fade: FADE_PAN }
+            }
         }
     }
 
@@ -497,18 +679,42 @@ impl Recipe {
             Kind::Erg => (1024, 8., 14., 4., 900),
             Kind::Pan => (1024, 2., 20., 0.8, 160),
         };
-        let heights = first.on([n; 2], cell, [0.; 2]);
+        let heights = first.finely([n; 2], cell, [0.; 2], work).await;
         work.stop().await;
-        let mut ground = self.lays([n; 2], cell, [0.; 2], true, &heights, DEEP, work).await;
+        let floor = self.floor(&heights);
+        let mut ground = self.lays([n; 2], cell, [0.; 2], true, &heights, floor, work).await;
         self.stir(&mut ground, long, high, work).await;
+        ground.red = first.reds(1, [n; 2], cell, [0.; 2], work).await;
         (ground, steps)
+    }
+
+    /// Where the hard ground lies under a land with this surface.
+    fn floor(&self, heights: &[f32]) -> Floor {
+        if self.sand == Sand::Deep {
+            return Floor::DEEP;
+        }
+        let mut some: Vec<f32> = heights.iter().step_by(7).copied().collect();
+        let k = (some.len() as f32 * self.sand.cut()) as usize;
+        Floor { high: *some.select_nth_unstable_by(k, f32::total_cmp).1, shows: true }
+    }
+
+    /// The land from the beginning, with less sand. `file`: its widest square.
+    async fn uncover(self: Rc<Self>, file: &'static [u8]) -> (Ground, usize) {
+        let work = &mut Work::default();
+        let Level { cell, corner, heights, skin } = land::raw(file, work).await;
+        let floor = self.floor(&heights);
+        let mut ground = self.lays([land::N; 2], cell, corner, true, &heights, floor, work).await;
+        ground.red = skin.reds(work).await;
+        (ground, 150)
     }
 
     fn young_winds(&self, i: usize) -> Wind {
         let today = self.today();
         match self.kind {
-            Kind::Erg => Wind { to: sway(i, today, 30.), strength: 1.25, dt: 6., reach: 5., creep: 0.6 },
-            Kind::Pan => Wind { to: sway(i, today, 18.), strength: 1.25, dt: 1.6, reach: 2., creep: 0.6 },
+            Kind::Erg => Wind { to: sway(i, today, 30.), strength: 1.25, dt: 6., reach: 5., creep: 0.6, fade: FADE[1] },
+            Kind::Pan => {
+                Wind { to: sway(i, today, 18.), strength: 1.25, dt: 1.6, reach: 2., creep: 0.6, fade: FADE_PAN }
+            }
         }
     }
 
@@ -519,15 +725,23 @@ impl Recipe {
         let corner = [0, 1]
             .map(|k| from.corner[k] + ((middle[k] - 512. * cell - from.corner[k]) / from.cell).round() * from.cell);
         let heights = from.finely([n; 2], cell, corner, work).await;
-        let mut ground = self.lays([n; 2], cell, corner, false, &heights, DEEP, work).await;
+        let mut ground = self.lays([n; 2], cell, corner, false, &heights, from.floor, work).await;
         if self.kind == Kind::Erg && cell > 1. {
             self.stir(&mut ground, 18., 0.9, work).await;
+            ground.red = from.reds(0, [n; 2], cell, corner, work).await;
         }
         ground
     }
 
     pub(crate) fn window_winds(&self, i: usize, cell: f32) -> Wind {
-        Wind { to: sway(i * 2, self.today(), 20.), strength: 1.25, dt: 0.5 * cell * cell, reach: 5., creep: 0.6 }
+        Wind {
+            to: sway(i * 2, self.today(), 20.),
+            strength: 1.25,
+            dt: 0.5 * cell * cell,
+            reach: 5.,
+            creep: 0.6,
+            fade: FADE_NEAR,
+        }
     }
 }
 
@@ -568,8 +782,8 @@ impl Fetch {
         Self { buffer, here, taken: 0 }
     }
 
-    /// Takes over the first number of some more points, once they are there. Returns whether that was all.
-    pub fn take(&mut self, gpu: &Gpu, to: &mut [f32]) -> bool {
+    /// Takes over some more points, once they are there. Returns whether that was all.
+    pub fn take<T>(&mut self, gpu: &Gpu, to: &mut [T], what: impl Fn([f32; 2]) -> T) -> bool {
         const SOME: usize = 1 << 17;
         let _ = gpu.device.poll(PollType::Poll);
         if !self.here.load(Ordering::Acquire) {
@@ -580,10 +794,14 @@ impl Fetch {
             return false;
         };
         for (to, from) in to[some.clone()].iter_mut().zip(bytemuck::cast_slice::<u8, [f32; 2]>(&view)) {
-            *to = from[0];
+            *to = what(*from);
         }
         self.taken = some.end;
-        self.taken == to.len()
+        self.is_done()
+    }
+
+    fn is_done(&self) -> bool {
+        self.taken as u64 * 8 == self.buffer.size()
     }
 }
 
@@ -598,7 +816,9 @@ pub(crate) struct Job {
     /// So many rows of the land are on the bench, and how much the ground changes where, if that is not as usual.
     laid: usize,
     alive: Option<Vec<f32>>,
+    /// The land, and then how red it is, on their way back.
     fetch: Option<Fetch>,
+    fetch_red: Option<Fetch>,
 }
 
 /// How often the wind goes over a finer square.
@@ -610,8 +830,9 @@ const EDGE: f32 = 0.12 * 1024.;
 
 impl Job {
     pub fn new(gpu: &Gpu, works: &Works, (ground, steps): (Ground, usize)) -> Self {
-        let bench = Bench::new(gpu, works, ground.size.map(|n| n as u32), ground.cell, ground.round);
-        Self { ground, bench, steps, done: 0, rested: 0, laid: 0, alive: None, fetch: None }
+        let bench =
+            Bench::new(gpu, works, ground.size.map(|n| n as u32), ground.cell, ground.round, !ground.red.is_empty());
+        Self { ground, bench, steps, done: 0, rested: 0, laid: 0, alive: None, fetch: None, fetch_red: None }
     }
 
     /// Hands the next rows of the land to the graphics card, as many as fit to so many steps of wind. Returns whether all
@@ -635,8 +856,9 @@ impl Job {
                     .map(|i| soft((i % w).min(w - 1 - i % w)).min(soft((i / w).min(h - 1 - i / w))))
                     .collect(),
             };
+            let red: Vec<f32> = self.ground.red.iter().skip(some.start).take(some.len()).map(|r| r[1]).collect();
             let (sand, rock) = (&self.ground.sand[some.clone()], &self.ground.rock[some]);
-            self.bench.lay(gpu, self.laid as u32, sand, rock, &alive);
+            self.bench.lay(gpu, self.laid as u32, sand, rock, &alive, &red);
             self.laid = until;
         }
         self.laid == h
@@ -662,12 +884,18 @@ impl Job {
             self.rested += rounds;
             return false;
         }
-        let fetch = self.fetch.get_or_insert_with(|| Fetch::new(gpu, self.bench.land()));
-        let done = fetch.take(gpu, &mut self.ground.sand);
-        if done {
-            self.fetch = None;
+        if self.fetch.is_none() {
+            self.fetch_red = self.bench.left(gpu, works, &wind).map(|t| Fetch::new(gpu, t));
         }
-        done
+        let fetch = self.fetch.get_or_insert_with(|| Fetch::new(gpu, self.bench.land()));
+        if !fetch.is_done() && !fetch.take(gpu, &mut self.ground.sand, |v| v[0]) {
+            return false;
+        }
+        if self.fetch_red.as_mut().is_some_and(|f| !f.take(gpu, &mut self.ground.red, |v| v)) {
+            return false;
+        }
+        (self.fetch, self.fetch_red) = (None, None);
+        true
     }
 }
 
@@ -720,6 +948,17 @@ impl Making {
         Self { recipe, works, first: true, job: None, next }
     }
 
+    /// Makes what this number and so much sand give. `file`: the widest square of the land from the beginning, which is not
+    /// made anew.
+    pub fn of(works: Rc<Works>, kind: Kind, origin: Origin, file: &'static [u8]) -> Self {
+        let recipe = Rc::new(origin.recipe(kind));
+        if origin.seed != 0 {
+            return Self::new(works, recipe);
+        }
+        let next = Some(Bits::new(recipe.clone().uncover(file)));
+        Self { recipe, works, first: false, job: None, next }
+    }
+
     /// Goes on for about so many steps of wind, or that many pieces of other work (`work.rs`). Returns the land once it is
     /// done.
     pub fn go_on(&mut self, gpu: &Gpu, steps: usize, pieces: usize) -> Option<Ground> {
@@ -760,9 +999,12 @@ impl Making {
         }
     }
 
-    /// The land as it is now, sand and rock, and how large its cells are. Nothing: not all of it is there.
-    pub fn land(&self) -> Option<(&Texture, f32)> {
-        self.job.as_ref().filter(|j| j.laid == j.ground.size[1]).map(|j| (j.bench.land(), j.ground.cell))
+    /// The land as it is now, sand and rock, how large its cells are, and the hard ground. Nothing: not all of it is there.
+    pub fn land(&self) -> Option<(&Texture, f32, Floor)> {
+        self.job
+            .as_ref()
+            .filter(|j| j.laid == j.ground.size[1])
+            .map(|j| (j.bench.land(), j.ground.cell, j.ground.floor))
     }
 }
 
@@ -858,3 +1100,20 @@ impl Job {
 
 /// So many steps at once are a good piece of work.
 pub const PIECE: usize = AT_ONCE;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lands come from all parts of the sand sea, as often as that part is large.
+    #[test]
+    fn regions_have_their_shares() {
+        let mut many = [0f32; REGIONS.len()];
+        (1..5001).for_each(|seed| many[region(seed)] += 1. / 5000.);
+        let mut before = 0.;
+        for (k, many) in REGIONS.iter().zip(many) {
+            assert!((many - (k.until - before)).abs() < 0.02, "{many} instead of {}", k.until - before);
+            before = k.until;
+        }
+    }
+}

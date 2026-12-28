@@ -5,6 +5,7 @@
 //! 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on over 4 lands, of the land with the number 5.
 
 use controls::Moves;
+use rolling_dunes::make::{Origin, Sand};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::wallpaper::{Input, Wallpaper};
 use rolling_dunes::{Effort, Now, Scene};
@@ -272,7 +273,7 @@ fn flights(seed: u32, lands: usize) {
     let (gpu, _) = pollster::block_on(native::open());
     let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 9);
-    scene.make(seed, false);
+    scene.make(Origin { seed, sand: Sand::Deep }, false);
     while scene.making().is_some() {
         scene.work(0.05);
         scene.gpu.device.poll(PollType::wait_indefinitely()).expect("the device is gone");
@@ -389,6 +390,10 @@ fn main() {
         ("another land", Input { settings: &[3., 0.5, 0.25, 0., 0., 1.], ..plain }),
         ("the day after", Input { settings: &[3., 0.5, 0.25, 0., 0., 1.], day: 20_001, dt: 0., ..plain }),
         ("the first land again", Input { settings: &[3., 0.5, 0.25, 0., 0., 0.], ..plain }),
+        ("little sand", Input { settings: &[3., 0.5, 0.25, 0., 0., 0., 2.], ..plain }),
+        ("that on another land", Input { settings: &[3., 0.5, 0.25, 0., 0., 1., 1.], ..plain }),
+        ("no such depth", Input { settings: &[3., 0.5, 0.25, 0., 0., nan, 99.], ..plain }),
+        ("deep sand again", Input { settings: &[3., 0.5, 0.25, 0., 0., 0., 0.], ..plain }),
         ("no such place", Input { settings: &[99., 7., -3., 5.], ..plain }),
         ("below zero", Input { settings: &[-3., nan, nan, nan], ..plain }),
         ("no settings", Input { settings: &[], ..plain }),

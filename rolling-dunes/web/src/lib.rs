@@ -3,6 +3,7 @@
 use controls::{page_hands, Beat, Hands};
 use rolling_dunes::camera::Camera;
 use rolling_dunes::film::{Film, Ride, Shot};
+use rolling_dunes::make::{Origin, Sand};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::resolution::Resolution;
 use rolling_dunes::{Effort, Gpu, Now, Scene, PAUSE};
@@ -259,8 +260,9 @@ impl Dunes {
     }
 
     /// Makes a new land from a number, and shows it from above meanwhile. 0: the one from the beginning.
-    pub fn make(&mut self, seed: u32) {
-        self.scene.make(seed, true);
+    /// `sand`: 0 so much that nothing else is to be seen, 1 and 2 less of it.
+    pub fn make(&mut self, seed: u32, sand: usize) {
+        self.scene.make(Origin { seed, sand: Sand::ALL[sand.min(2)] }, true);
         if self.scene.making().is_none() {
             self.arrive();
         }

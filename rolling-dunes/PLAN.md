@@ -48,6 +48,49 @@ Learned on the way, to carry into the port:
 
 *As built:* the simulation lets sand slide along eight ways only. That gives slip faces flat facets, with a zigzag at their foot and teeth along their edge. Afterwards each edge is made a smooth line, and the sand below it is laid as it lies when it is poured over such an edge: equally steep everywhere, so that a face fans out where its crest bends.
 
+### Color: sand that lies still is red
+
+Seen from above, the sand near Liwa is anything but one color: pale crests, red hollows, grey flats. Three things make it so, and all three are in the scene.
+
+**Red against pale.** Each grain has a thin coat of iron oxide. In hollows, where hardly any sand comes by, it stays on. On the crests sand is on its way all the time, and grains that hit each other lose it. Studies agree that red sand is sand that has lain still for long, or old sand (Simpson and Strzelecki deserts), and that it gets paler downwind (Muleshoe). How much hopping alone takes off is disputed.
+
+*As built:* the simulation that grows the dunes carries the color along. Below lies old sand, which is red. What the wind lifts takes its color with it, mixes with what is under way, and loses redness with every meter. Where it comes down, it covers what lay there. So nobody paints the hollows red: they are what no sand has passed since the dunes grew. The color follows the optics of a thin coat (the logarithm of the red share goes with the square root of how thick it is), and red sand is darker, too, as in the pictures.
+
+| Between the palest and the reddest twentieth of a picture | From above, near Liwa (three pictures) | The scene |
+|---|---|---|
+| ln(red/green) differs by | about 0.35 | 0.38 in the sand sea, 0.28 in the ridges |
+| A quarter, half and three quarters of it lie below, on that scale | 0.19 to 0.24, 0.39 to 0.49, 0.61 to 0.76 | 0.14 to 0.16, 0.31 to 0.35, 0.50 to 0.70 |
+| How wide a patch is, against how far apart they are | 0.13 and 0.18, where they come at even distances | 0.17 in the ridges |
+
+Not measured but assumed: how fast sand loses its color. It loses 63 % of its redness on 2000 m of way while the giants grow, and on 400 or 300 m under the young dunes. That is far quicker than in nature, because the dunes here are a few thousand years old, and those near Liwa up to a hundred thousand and more. So the scene says where sand is red, and not after how long.
+
+**Coarse against fine.** On ripples, not on whole dunes. Coarse grains are too heavy to hop. They get pushed up the ripple, stay on its crest, and shield it: 50 to 80 % of the grains there, against 10 to 20 % in the troughs (Sharp 1963). Dark ore, which is heavy, gathers there as well (Assateague), though once the reverse was found (Lake Michigan). So the crests of ripples are darker and grainier now, close to and from afar. Before that they were lighter, which was wrong. Whole dunes are not sorted here, because deserts differ: in the Kalahari crests are coarser than the foot, in the Namib finer.
+
+**Bare ground.** Between the dunes near Liwa the floor looks out: grey, flat, damp mud and salt. The ground water sets how deep the wind can dig, since wet sand does not fly, and salt that is left behind makes a crust. That is why such floors are level, and why they lie right behind slip faces, where the wind has dug before the next dune comes.
+
+*As built:* the setting "Sand". **Deep**, the default, hides the floor everywhere, as before. **Thin** and **Little** raise the ground water to the height that 22 and 45 % of the land lie below, and let the wind blow on. The flats come out where they should, as ovals at the foot of slip faces: 21 and 43 % of the ridges, and 20 % of the sand sea with thin sand. They are grey and mottled, with thin sheets of red sand on them, and close by they break into plates about a meter wide with raised edges.
+
+**What is still missing** if one lays the pictures side by side, and which process it probably is:
+
+- *Whole districts differ.* Over the Rub' al Khali sand turns from pale at the coast of the Gulf to dark red in the east and south. New sand comes in pale, full of shell and lime, and mixes on its way inland with older, red sand. One land is too small for that (it would change by a hundredth), so each new land gets a color of its own instead. See below.
+- *Brown, rough floors* in one of the pictures. Probably gravel and coarse sand that stayed when the rest blew away, with large ripples on it. The scene has only one kind of floor.
+- *Rows of small dunes on the red sheets.* They are smaller than what the simulation can grow on such a wide land.
+- *Dark dots:* shrubs. No plants grow here.
+
+### Which dunes there are
+
+A new land used to be a star, long ridges or crescents by a throw of dice. Now it is a piece of the Rub' al Khali, chosen as often as that kind takes up space there. Almutlaq and Mulligan (2023) measured long ridges with smaller dunes on them on 42 % of it and simple long ridges on 32 %. For stars, giant crescents and ridges across the wind, 27 % together, they give no shares, so how those are split is a guess.
+
+| | How often | Winds | Sand | Color |
+|---|---|---|---|---|
+| Long ridges, high (the west) | 42 % | Two, in turn | 38 to 56 m | As the first land |
+| Long ridges, low and close (the middle) | 31 % | Two, in turn | 18 to 26 m | As the first land |
+| Stars (the south-east) | 10 % | Three, in turn | 42 to 60 m | Darker and redder |
+| Giant crescents (the east) | 10 % | One, now and then from the other side | 42 to 60 m | Darker and redder |
+| Ridges across the wind (the north-east) | 7 % | One | 24 to 36 m | Paler |
+
+"Sand" is how deep it would lie if it lay flat. The colors are measured on a picture of the whole region from above: ln(red/green) is 0.32 at the Gulf, 0.40 to 0.44 in the west and the middle, 0.55 to 0.59 in the south and east. New lands differ from the first one by just as much; the first one, which stays as it is, stands for the middle.
+
 ### Sky: dust alone is beige, not peach
 
 The size and absorption of dust come from sun photometers in Saudi Arabia (Dubovik 2002, Solar Village, 1998 to 2000). Mie scattering from those sizes gives back the measured share of light scattered instead of absorbed: 0.915 at 450 nm and 0.951 at 630 nm, where the measured values are 0.92 at 440 and 0.96 at 670.
@@ -131,6 +174,8 @@ What decides is how much ground one pixel covers:
 
 Counted one by one, the middling grain is only 0.19 mm wide, because it takes many small ones to weigh as much as a large one. The grains that hop follow the same sizes, as they do in life. With smaller grains the eye at "Grains" had to come closer, from 20 to 11 mm above the sand. It has gone back a little since, to 15.
 
+*As built:* on ripples the heap is laid out twice, once 1.7 times as large. Chance decides grain by grain which of the two one sees: on a crest 68 of 100 are coarse, in a trough 10. A few more dark grains of ore lie on the crests. From afar, where no grain can be seen, crests get darker by a tenth instead.
+
 *As built:* grains in the air are the same crystals, each traced through by itself: light is bent where it enters and leaves, and every face flashes as it comes round. Real ones start at about 50°, come down at about 14° and turn several hundred times a second (White and Schulz 1977), far too fast to see. The closer the eye is to the sand, the slower time goes for them, as in the films that show how sand moves.
 
 **How sand takes light**, at all distances: a rough diffuse surface that stays bright at its edges, some light let through toward a low sun, and light bounced from slope to slope. The last makes hollows glow orange, and is most of what separates sand from clay.
@@ -204,7 +249,7 @@ This is a surface as such winds leave it, not a simulation of them. Real winds, 
 
 Still missing from photo 10: the view from the top of the rocks, and its clouds.
 
-*As built:* there is no bare ground anywhere. Hard ground lies 30 m below the hollows, so barchans have nothing to stand on, and their place is now **Crescent ridges**: rows of ridges whose crests wind and join, seen from 66 m up. Only rocks look out of the sand.
+*As built:* there is no bare ground anywhere, unless one asks for it ("Sand", section 2). Hard ground lies 30 m below the hollows, so barchans have nothing to stand on, and their place is now **Crescent ridges**: rows of ridges whose crests wind and join, seen from 66 m up. Only rocks look out of the sand.
 
 **Hours:** noon is pale and flat, so the clock lingers at a low sun. At night the moon is the same sun, far dimmer, in the same dust, with stars that dust swallows toward the horizon.
 
@@ -293,6 +338,17 @@ Sand:
 - [Fines between the grains, and how sand makes dust](https://www.sciencedirect.com/science/article/abs/pii/S187596372300037X), and Bullard and others, [Abrasion of dune sand](https://www.researchgate.net/publication/29464175_Aeolian_abrasion_and_modes_of_fine_particle_production_from_natural_red_dune_sands_An_experimental_study) (from summaries)
 - Goudie and Watson 1981 on how round desert sand is, [as cited here](https://www.sciencedirect.com/science/article/abs/pii/0037073887900200), and [dunes in Saudi Arabia](https://www.sciencedirect.com/science/article/abs/pii/0037073893900365), where small grains are sharper (from summaries)
 - [Which sizes of heavy and light grains settle together](https://www.researchgate.net/publication/248412159_Settling_equivalence_of_detrital_minerals_and_grain-size_dependence_of_sediment_composition) (from a summary)
+
+Color, and what wind sorts:
+
+- White and Bullard 2009, [Abrasion control on dune colour: Muleshoe](https://centaur.reading.ac.uk/4221/): red sand gets paler downwind
+- Redness goes with age and with lying still in the [Simpson and Strzelecki deserts](https://www.researchgate.net/publication/241214441), with the mixing of red sand from inland and yellow sand from the coast in the [Namib](https://www.researchgate.net/publication/223731641), and not simply with age in the [Negev](https://www.researchgate.net/publication/241702030) (from summaries)
+- El-Sayed 2000 on [where the sand of Liwa comes from](https://www.sciencedirect.com/science/article/abs/pii/S003707380000052X): pale, limy sand from the coast (from a summary), and [how old the dunes of Liwa are](https://gsa.confex.com/gsa/inqu/webprogram/Paper55809.html), with ground water that cemented the floor between them
+- Sharp 1963 on coarse grains on the crests of ripples, as cited by [Han and others 2022](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2021JF006448); Tsoar on [how ripples sort sand](https://grf.bgu.ac.il/index.php/GRF/article/download/79/75); Jerolmack and others 2006, [Sorting on ripples at White Sands](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2005JE002544); Lämmel and others 2018, [Aeolian sand sorting](https://ui.adsabs.harvard.edu/abs/2018NatPh..14..759L); Anderson and Bunas 1993, [Grain size segregation in ripples](https://www.nature.com/articles/365740a0) (from summaries)
+- Ore on ripples: on the crests on [Assateague Island](https://peeref.com/works/16521469), the reverse at [Lake Michigan](https://digitalcommons.hope.edu/faculty_publications/545) (from summaries)
+- Dunes coarser at the crest in the [Kalahari](https://the-eis.com/elibrary/search/14245), finer in the [Namib](https://archives.datapages.com/data/sepm/journals/v55-58/data/056/056003/0395.htm) (from summaries)
+- [A dune field with ground water below it](https://arxiv.org/abs/1109.0278), and McKay and others 2016 on [crusts of salt and gypsum](https://pmc.ncbi.nlm.nih.gov/articles/PMC4794207/)
+- Almutlaq and Mulligan 2023, [Dune types of the Rub' al Khali](https://www.mdpi.com/2072-4292/15/19/4653), and NASA, [Linear and star dunes](https://earthobservatory.nasa.gov/images/151503/linear-and-star-dunes)
 
 Rock:
 

@@ -17,6 +17,80 @@ pub struct Level {
     /// Where its first point lies.
     pub corner: [f32; 2],
     pub heights: Vec<f32>,
+    pub skin: Skin,
+}
+
+/// Points along the side of what is known about the sand itself.
+pub const SKIN: usize = N / 2;
+
+/// What lies at the surface.
+#[derive(Clone, Default)]
+pub struct Skin {
+    /// How red the sand is, from 0, what has been on its way for ages, to 255, what has lain still since long before
+    /// (`make.rs`). Nothing: as the wider square tells.
+    pub red: Vec<u8>,
+    /// How thick the sand lies on the hard ground, 0 to 255 for `COVERED` meters and more. Nothing: so thick everywhere.
+    pub cover: Vec<u8>,
+}
+
+/// Sand that lies so thick, in meters, shows nothing of what is below.
+pub const COVERED: f32 = 1.275;
+
+impl Skin {
+    /// How red the sand is at every point of the land, 0 to 1 (`Ground::red`).
+    pub(crate) async fn reds(&self, work: &mut Work) -> Vec<[f32; 2]> {
+        let mut out = Vec::with_capacity(if self.red.is_empty() { 0 } else { N * N });
+        for row in self.red.chunks_exact(SKIN) {
+            // each stands for four points
+            let of = |i: usize| (f32::from(row[i / 2]) / 255.).powi(2);
+            for _ in 0..2 {
+                out.extend((0..N).map(|i| [of(i); 2]));
+            }
+            work.step(8).await;
+        }
+        out
+    }
+}
+
+/// How red the sand is, as `Skin` keeps it, of what the wind has made of a square. `own`: that, 0 to 1. A finer square was
+/// blown over for a shorter time than what is around it, so on the whole it is as red as the wider one tells, and only adds
+/// what is too small for that.
+pub(crate) async fn redness(
+    own: Vec<f32>,
+    wider: Option<&Level>,
+    cell: f32,
+    corner: [f32; 2],
+    work: &mut Work,
+) -> Vec<u8> {
+    let byte = |v: f32| (v * 255.).round().clamp(0., 255.) as u8;
+    let Some(wide) = wider.filter(|w| !w.skin.red.is_empty()) else {
+        return own.into_iter().map(byte).collect();
+    };
+    let wide = wide.red_in(cell, corner);
+    // by how much both differ over wide squares
+    const WIDE: usize = 32;
+    const M: usize = SKIN / WIDE;
+    let mut off = [0f32; M * M];
+    for (i, (a, b)) in own.iter().zip(&wide).enumerate() {
+        off[i / SKIN / WIDE * M + i % SKIN / WIDE] += (b - a) / (WIDE * WIDE) as f32;
+    }
+    work.stop().await;
+    let line = |i: usize| {
+        let at = ((i as f32 + 0.5) / WIDE as f32 - 0.5).clamp(0., (M - 1) as f32);
+        let k = (at as usize).min(M - 2);
+        (k, at - k as f32)
+    };
+    let mut out = Vec::with_capacity(SKIN * SKIN);
+    for (y, row) in own.chunks_exact(SKIN).enumerate() {
+        let (j, v) = line(y);
+        out.extend(row.iter().enumerate().map(|(x, own)| {
+            let (i, u) = line(x);
+            let on = |j: usize| off[j * M + i] * (1. - u) + off[j * M + i + 1] * u;
+            byte(own + on(j) * (1. - v) + on(j + 1) * v)
+        }));
+        work.step(8).await;
+    }
+    out
 }
 
 /// Which part of a level is shown. Toward its edges the wider one takes over bit by bit. In meters.
@@ -49,6 +123,8 @@ pub struct Land {
     pub rocks: Vec<Raster>,
     /// The way the wind blows.
     pub wind: [f32; 2],
+    /// How much redder all of its sand is than that of the first land, on the scale of `Skin::red` from 0 to 1.
+    pub red: f32,
 }
 
 /// What a sweep over the land finds for every point, row by row as the line goes over them.
@@ -95,8 +171,8 @@ impl Sweep {
 pub fn read(bytes: &[u8]) -> Level {
     let work = &mut Work::default();
     now(async {
-        let Level { cell, corner, heights } = raw(bytes, work).await;
-        leveled(cell, corner, heights, work).await
+        let Level { cell, corner, heights, skin } = raw(bytes, work).await;
+        leveled(cell, corner, heights, skin, work).await
     })
 }
 
@@ -110,14 +186,23 @@ pub(crate) async fn raw(mut bytes: &[u8], work: &mut Work) -> Level {
     let (cell, corner) = (word(), [word(), word()]);
     let heights = unpacked(&mut bytes, None, work).await;
     assert_eq!(heights.n, N, "land of another size");
-    Level { cell, corner, heights: heights.numbers() }
+    // then how red the sand is and how thick it lies, if that is known
+    let mut skin = Skin::default();
+    for to in [&mut skin.red, &mut skin.cover] {
+        if !bytes.is_empty() {
+            let from = unpacked(&mut bytes, None, work).await;
+            assert_eq!(from.n, SKIN, "a skin of another size");
+            *to = from.numbers().iter().map(|v| (v * 255.).round() as u8).collect();
+        }
+    }
+    Level { cell, corner, heights: heights.numbers(), skin }
 }
 
-pub fn level(cell: f32, corner: [f32; 2], heights: Vec<f32>) -> Level {
-    now(leveled(cell, corner, heights, &mut Work::default()))
+pub fn level(cell: f32, corner: [f32; 2], heights: Vec<f32>, skin: Skin) -> Level {
+    now(leveled(cell, corner, heights, skin, &mut Work::default()))
 }
 
-pub(crate) async fn leveled(cell: f32, corner: [f32; 2], mut heights: Vec<f32>, work: &mut Work) -> Level {
+pub(crate) async fn leveled(cell: f32, corner: [f32; 2], mut heights: Vec<f32>, skin: Skin, work: &mut Work) -> Level {
     // A sharp crest that runs askew over a wide grid becomes a row of steps, which show against the sky.
     // It has to be a little wider than the grid.
     if cell >= 2. {
@@ -138,12 +223,35 @@ pub(crate) async fn leveled(cell: f32, corner: [f32; 2], mut heights: Vec<f32>, 
             heights = soft;
         }
     }
-    Level { cell, corner, heights }
+    Level { cell, corner, heights, skin }
 }
 
 impl Level {
+    /// How red the sand is within a finer square, as this one knows it, 0 to 1. Nothing if it does not.
+    pub(crate) fn red_in(&self, cell: f32, corner: [f32; 2]) -> Vec<f32> {
+        if self.skin.red.is_empty() {
+            return vec![];
+        }
+        let line = |k: usize| -> Vec<(usize, f32)> {
+            let at = |i: usize| (corner[k] - self.corner[k] + 2. * i as f32 * cell) / (2. * self.cell);
+            (0..SKIN).map(|i| (at(i).floor() as i32 as usize, at(i) - at(i).floor())).collect()
+        };
+        let (columns, rows) = (line(0), line(1));
+        let at = |x: usize, y: usize| f32::from(self.skin.red[y % SKIN * SKIN + x % SKIN]) / 255.;
+        let row = |x: usize, u: f32, y: usize| at(x, y) * (1. - u) + at(x.wrapping_add(1), y) * u;
+        let on = |y: usize, v: f32, x: usize, u: f32| row(x, u, y) * (1. - v) + row(x, u, y.wrapping_add(1)) * v;
+        rows.iter().flat_map(|(y, v)| columns.iter().map(move |(x, u)| on(*y, *v, *x, *u))).collect()
+    }
+
     pub fn side(&self) -> f32 {
         self.cell * N as f32
+    }
+
+    /// How much the ground below the sand shows at the nearest point of the grid, 0 to 1.
+    pub fn bare(&self, p: [f32; 2]) -> f32 {
+        let on = |k: usize| ((p[k] - self.corner[k]) / (2. * self.cell)).floor() as i32 as usize & (SKIN - 1);
+        let cover = self.skin.cover.get(on(1) * SKIN + on(0)).copied().unwrap_or(255);
+        (1. - f32::from(cover) / 255. * COVERED / 0.5).max(0.)
     }
 
     /// All of it but its outermost edge.
@@ -247,13 +355,13 @@ impl Land {
             windows: self.windows.clone(),
             outcrops: self.outcrops.clone(),
             rocks: vec![],
-            wind: self.wind,
+            ..*self
         }
     }
 
     pub fn new(levels: Vec<Arc<Level>>, outcrops: Arc<[Outcrop]>, wind: [f32; 2]) -> Self {
         let windows = levels.iter().map(|l| l.window()).collect();
-        Self { levels, windows, outcrops, rocks: vec![], wind }
+        Self { levels, windows, outcrops, rocks: vec![], wind, red: 0. }
     }
 
     /// How much of a level is shown at a point, if no finer one is: 1 all, 0 nothing.
@@ -554,7 +662,7 @@ mod tests {
     fn wall() -> Land {
         // a wall 10 m high across x = 200, 10 m thick
         let heights = (0..N * N).map(|i| if (200..210).contains(&(i % N)) { 10. } else { 0. }).collect();
-        Land::new(vec![Level { cell: 1., corner: [0.; 2], heights }.into()], [].into(), [1., 0.])
+        Land::new(vec![Level { cell: 1., corner: [0.; 2], heights, skin: Skin::default() }.into()], [].into(), [1., 0.])
     }
 
     #[test]
@@ -584,8 +692,8 @@ mod tests {
 
 #[cfg(test)]
 mod grown {
-    use super::N;
-    use crate::places::{Place, PLACES};
+    use super::{N, SKIN};
+    use crate::places::{Place, Which, PLACES};
     use crate::scene::load;
     use crate::work::{now, Work};
 
@@ -612,6 +720,46 @@ mod grown {
                     over * 100.
                 );
                 assert!(over < 0.01, "{name}: too steep");
+            }
+        }
+    }
+
+    /// The wind keeps the sand of crests going, so that is pale, and what lies still in hollows is red. Finer squares have the
+    /// same color as the wide ones they lie in.
+    #[test]
+    fn hollows_are_red_and_crests_pale() {
+        for land in [Which::Crest, Which::Star, Which::Pan] {
+            let levels = load(land).levels;
+            let wide = &levels[0];
+            // against how high it is within 200 m or so
+            let reach = (100. / wide.cell) as usize;
+            let around = |i: usize| {
+                let next = |by: usize, step: usize| match step {
+                    1 => i & !(N - 1) | (i + by) & (N - 1),
+                    _ => (i + by * N) % (N * N),
+                };
+                [next(reach, 1), next(N - reach, 1), next(reach, N), next(N - reach, N)]
+            };
+            let all: Vec<[f32; 2]> = (0..SKIN * SKIN)
+                .map(|k| {
+                    let i = k / SKIN * 2 * N + k % SKIN * 2;
+                    let mean = around(i).iter().map(|j| wide.heights[*j]).sum::<f32>() / 4.;
+                    [wide.heights[i] - mean, f32::from(wide.skin.red[k]) / 255.]
+                })
+                .collect();
+            let red_of = |which: &dyn Fn(f32) -> bool| {
+                let some: Vec<f32> = all.iter().filter(|v| which(v[0])).map(|v| v[1]).collect();
+                some.iter().sum::<f32>() / some.len() as f32
+            };
+            let deep = all.iter().map(|v| v[0].abs()).sum::<f32>() / all.len() as f32;
+            let (crests, hollows) = (red_of(&|h| h > deep), red_of(&|h| h < -deep));
+            println!("{land:?}: crests {crests:.2}, hollows {hollows:.2}, all {:.2}", red_of(&|_| true));
+            assert!(hollows > crests + 0.15, "{land:?}: crests {crests}, hollows {hollows}");
+            for fine in levels[1..].iter().filter(|l| !l.skin.red.is_empty()) {
+                let own = fine.skin.red.iter().map(|v| f32::from(*v) / 255.).sum::<f32>();
+                let there = wide.red_in(fine.cell, fine.corner).iter().sum::<f32>();
+                let off = (own - there) / (SKIN * SKIN) as f32;
+                assert!(off.abs() < 0.02, "{land:?}, {} m: off by {off}", fine.cell);
             }
         }
     }

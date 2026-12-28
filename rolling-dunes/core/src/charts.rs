@@ -45,9 +45,10 @@ async fn small(v: &[f32], work: &mut Work) -> Vec<u8> {
 
 /// One square of a land.
 pub struct Chart {
-    /// The slopes in all sizes, how much of the sky each point sees, and how the air behind the dunes stands still.
+    /// The slopes in all sizes; how much of the sky each point sees, how red the sand is and how thick it lies; and how the air
+    /// behind the dunes stands still.
     slopes: Vec<Vec<u8>>,
-    open: Vec<u8>,
+    skin: Vec<[u8; 4]>,
     still: Vec<u8>,
     /// How far above the ground the still air reaches, and how near the next edge is (`Land::before`).
     pub air: Sweep,
@@ -55,6 +56,8 @@ pub struct Chart {
     pub blocks: Arc<Blocks>,
 }
 
+/// How red sand is of which nothing is known.
+const MIDDLING: u8 = 140;
 /// Slopes are needed in so many sizes.
 const SIZES: usize = 9;
 
@@ -77,8 +80,22 @@ impl Chart {
                 (open.clamp(0., 1.) * 255.).round() as u8
             };
             work.stop().await;
-            (0..m * m).map(of).collect()
+            (0..m * m).map(of).collect::<Vec<u8>>()
         };
+        // the nearest square that knows how red the sand is
+        let knows = land.levels[..k].iter().rev().find(|l| !l.skin.red.is_empty());
+        let red = match knows {
+            Some(wider) if level.skin.red.is_empty() => wider.red_in(level.cell, level.corner),
+            _ => vec![],
+        };
+        work.stop().await;
+        let red = |i: usize| match level.skin.red.get(i) {
+            Some(red) => *red,
+            None => red.get(i).map_or(MIDDLING, |v| (v * 255.).round() as u8),
+        };
+        let cover = |i: usize| level.skin.cover.get(i).copied().unwrap_or(255);
+        let skin = (0..m * m).map(|i| [open[i], red(i), cover(i), 255]).collect();
+        work.stop().await;
         let air = land.swept(k, land.wind, STILL, wider.map(|w| &w.air), work).await.straightened(work).await;
         let over: Vec<f32> = (0..m * m).map(|i| air.over[i / m * 2 * N + i % m * 2]).collect();
         work.stop().await;
@@ -89,7 +106,7 @@ impl Chart {
         work.stop().await;
         let still = small(&both, work).await;
         let blocks = Arc::new(Blocks::new(level, k == 0, work).await);
-        Self { slopes, open, still, air, edges, blocks }
+        Self { slopes, skin, still, air, edges, blocks }
     }
 }
 
@@ -139,7 +156,7 @@ impl Atlas {
 pub struct Pictures {
     pub heights: Texture,
     pub slopes: Texture,
-    pub open: Texture,
+    pub skin: Texture,
     pub shade: Texture,
     pub still: Texture,
 }
@@ -152,7 +169,7 @@ impl Pictures {
         Self {
             heights: make("heights", n, TextureFormat::R32Float, 1),
             slopes: make("slopes", n, TextureFormat::Rg16Float, SIZES as u32),
-            open: make("open sky", n / 2, TextureFormat::R8Unorm, 1),
+            skin: make("skin", n / 2, TextureFormat::Rgba8Unorm, 1),
             shade: make("shade", n, TextureFormat::Rg16Float, 1),
             still: make("still air", n / 2, TextureFormat::Rg16Float, 1),
         }
@@ -162,7 +179,7 @@ impl Pictures {
     fn one<'a>(&'a self, i: usize, level: &'a Level, chart: &'a Chart) -> Option<(&'a Texture, u32, &'a [u8])> {
         Some(match i {
             0 => (&self.heights, 0, bytemuck::cast_slice(&level.heights)),
-            1 => (&self.open, 0, &chart.open),
+            1 => (&self.skin, 0, chart.skin.as_flattened()),
             2 => (&self.still, 0, &chart.still),
             _ => (&self.slopes, i as u32 - 3, chart.slopes.get(i - 3)?),
         })

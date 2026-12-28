@@ -154,6 +154,8 @@ pub fn find(which: Which, land: &Level, rocks: &[Outcrop], rocky: impl Fn(f32, f
             for (i, v) in v.iter_mut().enumerate() {
                 let close = [0., 0.25, 0.5, 0.75].map(|k| rocks_at(i, k * 360., 8. * land.cell));
                 *v += 0.5 * close.iter().fold(rocks_at(i, 0., 0.), |a, b| a.max(*b));
+                // one stands on sand
+                *v += 0.5 * land.bare(at(i));
                 // where one looks far some rocks are welcome
                 let ahead: &[f32] = match place {
                     1 => &[1500., 2200., 3000.],
@@ -264,7 +266,8 @@ pub fn finer(place: usize, at: [f32; 2], level: &Level, k: usize, reach: f32) ->
     // no farther than need be
     let cost = |i: usize| {
         let d = ((i % n) as f32 - half).hypot((i / n) as f32 - half) / half.max(1.);
-        v[i] * (1. + 0.15 * d) + 0.002 * d
+        let at = [0, 1].map(|k| level.corner[k] + (first[k] + [i % n, i / n][k] as i32 * by) as f32 * level.cell);
+        v[i] * (1. + 0.15 * d) + 0.002 * d + 0.5 * level.bare(at)
     };
     let i = (0..n * n).min_by(|a, b| cost(*a).total_cmp(&cost(*b))).expect("some spot");
     [0, 1].map(|k| level.corner[k] + (first[k] + [i % n, i / n][k] as i32 * by) as f32 * level.cell)

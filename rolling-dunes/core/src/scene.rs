@@ -10,7 +10,7 @@ use crate::haze::Haze;
 use crate::hops::Hops;
 use crate::land::{self, Land, LEVELS};
 use crate::lens::{fit, mix, Lens, Stand, V3};
-use crate::make::Recipe;
+use crate::make::{Origin, Recipe};
 use crate::map::Map;
 use crate::marks::{self, Marks};
 use crate::outcrops::{self, Outcrops};
@@ -115,7 +115,7 @@ fn four(a: V3, w: f32) -> [f32; 4] {
 /// What belongs to the place we are at.
 struct Here {
     /// On which land (`terrain.rs`).
-    seed: u32,
+    origin: Origin,
     place: usize,
     as_it_is: Place,
     land: Land,
@@ -464,13 +464,13 @@ impl Scene {
         let squares = gpu.buffer("squares", BufferUsages::VERTEX, SQUARES * 16);
         let place = place.min(PLACES.len() - 1);
         let land = load(PLACES[place].land);
-        let (p, flight) = Self::take_off(&gpu, 0, PLACES[place], &land);
+        let (p, flight) = Self::take_off(&gpu, Origin::default(), PLACES[place], &land);
         let shared = (&layout, &sky, &frame, &samplers, &patterns);
-        let mut here = Self::go(&gpu, shared, (0, place), p, land);
+        let mut here = Self::go(&gpu, shared, (Origin::default(), place), p, land);
         here.flight = flight;
         let mut outcrops = Outcrops::new(&gpu, &rock);
         outcrops.enter(&gpu, p.at, &mut here.land);
-        let terrain = Terrain::new(0);
+        let terrain = Terrain::new(Origin::default());
         let mut land = [None, None];
         let mut up = None;
         let modules = [ground, behind, upscale, rock];
@@ -525,11 +525,11 @@ impl Scene {
     }
 
     /// Begins to fly, if that is what one does at this place. Returns the place as it is then.
-    fn take_off(gpu: &Gpu, seed: u32, p: Place, land: &Land) -> (Place, Option<Box<Flying>>) {
+    fn take_off(gpu: &Gpu, origin: Origin, p: Place, land: &Land) -> (Place, Option<Box<Flying>>) {
         if !p.flies {
             return (p, None);
         }
-        let (flights, plan) = Flights::new(gpu, seed, land);
+        let (flights, plan) = Flights::new(gpu, origin, land);
         let p = plan.place(flights.site(), p.hour);
         (p, Some(Flying::new(plan, Some(flights))))
     }
@@ -578,7 +578,7 @@ impl Scene {
                 let old = &self.here;
                 let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
                 let p = plan.place(&site, hour);
-                self.here = Self::arrive(&self.gpu, shared, (old.seed, old.place), p, land, atlas, pictures);
+                self.here = Self::arrive(&self.gpu, shared, (old.origin, old.place), p, land, atlas, pictures);
                 self.outcrops.take(&self.gpu, rocks, &mut self.here.land);
                 flying.plan = plan;
             }
@@ -829,11 +829,11 @@ impl Scene {
         self.come();
     }
 
-    /// Makes a new land from a number; 0 is the one from the beginning. That takes some seconds of all that the graphics card
+    /// Makes a new land from a number, with so much sand. That takes some seconds of all that the graphics card
     /// can do. `open`: the land is shown from above meanwhile. Otherwise we stay where we are, and it takes longer.
-    pub fn make(&mut self, seed: u32, open: bool) {
-        if seed != self.terrain.seed {
-            self.terrain = Terrain::new(seed);
+    pub fn make(&mut self, origin: Origin, open: bool) {
+        if origin != self.terrain.origin {
+            self.terrain = Terrain::new(origin);
             if let Some(map) = &mut self.map {
                 map.forget();
             }
@@ -843,9 +843,9 @@ impl Scene {
         self.come();
     }
 
-    /// The number of the land that is wanted.
-    pub fn seed(&self) -> u32 {
-        self.terrain.seed
+    /// The land that is wanted.
+    pub fn origin(&self) -> Origin {
+        self.terrain.origin
     }
 
     /// How much of the land that is waited for is made, 0 to 1.
@@ -854,12 +854,12 @@ impl Scene {
     }
 
     fn waits(&self) -> bool {
-        (self.here.seed, self.here.place) != (self.terrain.seed, self.wanted)
+        (self.here.origin, self.here.place) != (self.terrain.origin, self.wanted)
     }
 
     /// Whether a new land is shown from above, because it is still being made.
     fn above(&self) -> bool {
-        self.waits() && self.open && (self.terrain.seed != 0) && self.map.is_some()
+        self.waits() && self.open && !self.terrain.origin.is_first() && self.map.is_some()
     }
 
     /// Has to be called before each frame. Goes on with the land that is waited for, if there is one, and goes there once it is
@@ -914,15 +914,15 @@ impl Scene {
     }
 
     fn enter(&mut self, place: usize, as_it_is: Place) {
-        let seed = self.terrain.seed;
+        let origin = self.terrain.origin;
         let old = &self.here;
         // flights go over other parts of it
-        let known = (old.seed, old.as_it_is.land) == (seed, as_it_is.land) && old.flight.is_none();
+        let known = (old.origin, old.as_it_is.land) == (origin, as_it_is.land) && old.flight.is_none();
         let land = if known { Some(old.land.bare()) } else { self.terrain.land(as_it_is.land) };
         let Some(land) = land else { return };
-        let (p, flight) = Self::take_off(&self.gpu, seed, as_it_is, &land);
+        let (p, flight) = Self::take_off(&self.gpu, origin, as_it_is, &land);
         let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
-        self.here = Self::go(&self.gpu, shared, (seed, place), p, land);
+        self.here = Self::go(&self.gpu, shared, (origin, place), p, land);
         self.here.flight = flight;
         self.outcrops.enter(&self.gpu, p.at, &mut self.here.land);
         self.focus = None;
@@ -930,7 +930,7 @@ impl Scene {
     }
 
     /// Makes everything that belongs to a place.
-    fn go(gpu: &Gpu, shared: Shared, whose: (u32, usize), p: Place, land: Land) -> Here {
+    fn go(gpu: &Gpu, shared: Shared, whose: (Origin, usize), p: Place, land: Land) -> Here {
         let atlas = now(Atlas::new(land.bare(), vec![], p.at, None));
         let pictures = Pictures::new(gpu);
         Filling::default().go_on(gpu, &pictures, &land, &atlas, usize::MAX);
@@ -941,7 +941,7 @@ impl Scene {
     fn arrive(
         gpu: &Gpu,
         shared: Shared,
-        (seed, place): (u32, usize),
+        (origin, place): (Origin, usize),
         p: Place,
         land: Land,
         atlas: Atlas,
@@ -956,7 +956,7 @@ impl Scene {
         let slides = p.slides.map(|(edge, down, _)| Slides::new(gpu, &land, edge, down, &patterns[1], samplers));
         let group = Self::group(gpu, shared, &pictures, slides.as_ref());
         Here {
-            seed,
+            origin,
             place,
             as_it_is: p,
             ground: Ground::new(atlas.charts.iter().map(|c| c.blocks.clone()).collect(), p.at),
@@ -980,14 +980,18 @@ impl Scene {
         let Some(plan) = now(Plan::new(land.bare(), site, sort, light, hour, chance, (160, f32::MAX))) else {
             return false;
         };
-        let p = plan.place(&site, hour);
-        let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
-        self.here = Self::go(&self.gpu, shared, (0, flights::PLACE), p, land);
+        self.try_land(flights::PLACE, plan.place(&site, hour), land);
         self.here.flight = Some(Flying::new(plan, None));
+        true
+    }
+
+    /// Goes to a place on this land. For tests.
+    pub fn try_land(&mut self, place: usize, p: Place, land: Land) {
+        let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
+        self.here = Self::go(&self.gpu, shared, (Origin::default(), place), p, land);
         self.outcrops.enter(&self.gpu, p.at, &mut self.here.land);
         self.focus = None;
         self.forget();
-        true
     }
 
     /// What the shaders read.
@@ -1008,7 +1012,7 @@ impl Scene {
                 seen(&sky.picture),
                 seen(&sky.into),
                 seen(&layers(&pictures.slopes)),
-                seen(&layers(&pictures.open)),
+                seen(&layers(&pictures.skin)),
                 seen(&layers(&pictures.shade)),
                 seen(&layers(&pictures.still)),
                 seen(ripples),
@@ -1186,7 +1190,11 @@ impl Scene {
             *to = [w.from[0] - p.at[0], w.from[1] - p.at[1], w.to[0] - p.at[0], w.to[1] - p.at[1]];
         }
         let soft = land.windows.last().zip(land.levels.last()).map_or(0.05, |(w, l)| w.soft / l.side());
-        let sand = air::sums(&air::to_color(), &air::sand());
+        let mut sand = air::sums(&air::to_color(), &air::sand());
+        // as `coat` in `common.wgsl`
+        for (c, takes) in sand.iter_mut().zip([0.25, 1.25, 1.35]) {
+            *c *= (-0.58 * takes * here.land.red).exp();
+        }
         let white = air::white_balance(mix(5900., 7900., now.photo));
         let dusk = (1. - ((lamps.sun[2] + 0.03) / 0.09).abs()).max(0.);
         let day = ((lamps.sun[2] + 0.13) / 0.16).clamp(0., 1.);

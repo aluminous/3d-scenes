@@ -3,6 +3,7 @@
 use crate::camera::Camera;
 use crate::film::{Film, Ride, Shot};
 use crate::gpu::Gpu;
+use crate::make::{Origin, Sand};
 use crate::places::PLACES;
 use crate::resolution::Resolution;
 use crate::scene::{Effort, Now, Scene, PAUSE};
@@ -16,7 +17,7 @@ pub struct Input<'a> {
     pub dt: f32,
     /// From 0 to 24.
     pub hour: f32,
-    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, camera, land.
+    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, camera, land, sand.
     pub settings: &'a [f32],
     /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
     pub page: f32,
@@ -53,9 +54,8 @@ pub struct Wallpaper {
     film: Film,
     /// That choice, as it was last obeyed.
     ride: Ride,
-    /// How often there is to be another land, and the number of the one we have or wait for.
-    often: Often,
-    land: u32,
+    /// The choices that make a land, as they were last obeyed: how often there is to be another one, and how much sand.
+    asked: [f32; 2],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -82,6 +82,12 @@ impl Often {
             Self::Weekly => day / 7 % 100_000 + 1_000_001,
         }
     }
+}
+
+/// The land that these settings ask for on a day.
+fn origin(settings: &[f32], day: u32) -> Origin {
+    let sand = setting(settings, 6, 0.).round().clamp(0., 2.) as usize;
+    Origin { seed: Often::of(settings).land(day), sand: Sand::ALL[sand] }
 }
 
 /// How large a square of ground may be, and how many pixels of the land go to a dp at most.
@@ -127,8 +133,7 @@ impl Wallpaper {
         let mut scene = Scene::new(gpu, format, effort, [16, 16], view);
         let share = |i, default| setting(first.settings, i, default).clamp(0., 1.);
         // that takes a while: until then there is the first one
-        let often = Often::of(first.settings);
-        let land = often.land(first.day);
+        let land = origin(first.settings, first.day);
         scene.make(land, false);
         Self {
             scene,
@@ -141,8 +146,7 @@ impl Wallpaper {
             camera: None,
             film: Film::default(),
             ride: Ride::Not,
-            often,
-            land,
+            asked: [5, 6].map(|k| setting(first.settings, k, 0.)),
         }
     }
 
@@ -228,12 +232,11 @@ impl Wallpaper {
             self.scene.visit(if place < PLACES.len() { place } else { (self.scene.place() + 1) % PLACES.len() });
             comes = true;
         }
-        let often = Often::of(input.settings);
-        let chosen = std::mem::replace(&mut self.often, often) != often;
+        let asked = [5, 6].map(|k| setting(input.settings, k, 0.));
+        let chosen = std::mem::replace(&mut self.asked, asked) != asked;
         if chosen || back {
             // only somebody who has just asked for a new land wants to see how it is made
-            self.land = often.land(input.day);
-            self.scene.make(self.land, chosen && !back);
+            self.scene.make(origin(input.settings, input.day), chosen && !back);
             comes |= chosen;
         }
         comes &= self.scene.making().is_none();

@@ -118,7 +118,7 @@ async fn crests(level: &Level, wind: f32, rocks: &[Outcrop], work: &mut Work) ->
             let p = ahead(s.at, s.along + 90., 12. + 5. * (k / 5) as f32);
             ahead(p, s.along, 12. * (k % 5) as f32 - 24.)
         });
-        let some = some.map(|p| (high.slope(p, 4f32.max(level.cell)), p));
+        let some = some.map(|p| (high.slope(p, 4f32.max(level.cell)) + level.bare(p), p));
         s.flat = some.min_by(|a, b| a.0.total_cmp(&b.0)).expect("some").1;
     }
     found.sort_by(|a, b| b.worth.total_cmp(&a.worth));

@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use rocks::{rock, ERG, PAN};
 use rolling_dunes::pack::{pack, Grid};
 use rolling_dunes::rocks::{noise, Outcrop};
-use sim::{settle, slide, Land, Sim, Wind};
+use sim::{settle, slide, Blow, Dye, Land, Sim, Wind};
 use std::time::Instant;
 
 // the land was grown with these rounded turns, and other digits would grow another land
@@ -72,15 +72,17 @@ fn stir(land: &mut Land, long: f32, high: f32) {
     });
 }
 
-fn blow(name: &str, land: &mut Land, steps: usize, slides: usize, wind: impl Fn(usize) -> Wind) -> Vec<f32> {
+fn blow(name: &str, land: &mut Land, dye: &mut Dye, steps: usize, slides: usize, wind: impl Fn(usize) -> Wind) {
     let sim = Sim::new(land.n);
     let (start, before) = (Instant::now(), land.sand.iter().map(|v| f64::from(*v)).sum::<f64>());
-    let mut flux = vec![];
+    let mut last = Blow::default();
     for i in 0..steps {
-        flux = sim.step(land, wind(i)).flux;
+        last = sim.step(land, wind(i), Some(dye));
         slide(land, slides);
+        dye.note(land, &last, wind(i).dt);
     }
     let (rounds, steep) = settle(land);
+    dye.note(land, &last, 0.);
     println!("{name}: came to rest after {rounds} rounds, {:.2} % still too steep", steep * 100.);
     let after = land.sand.iter().map(|v| f64::from(*v)).sum::<f64>();
     let h = land.ground();
@@ -91,7 +93,20 @@ fn blow(name: &str, land: &mut Land, steps: usize, slides: usize, wind: impl Fn(
         hi - lo,
         after / before
     );
-    flux
+}
+
+fn kept_dye(path: &str) -> Dye {
+    let all = std::fs::read(path.replace(".f32", ".dye")).expect("no dye");
+    let v: Vec<f32> = all.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let n = v.len() / 4;
+    Dye::kept([0, 1, 2, 3].map(|k| v[k * n..(k + 1) * n].to_vec()), 300.)
+}
+
+/// Keeps how red the sand is, next to the land.
+fn keep_dye(path: &str, dye: &Dye) {
+    let all: Vec<u8> =
+        dye.loose.iter().chain(&dye.red).chain(&dye.top).chain(&dye.old).flat_map(|v| v.to_le_bytes()).collect();
+    std::fs::write(path.replace(".f32", ".dye"), all).expect("cannot write");
 }
 
 fn keep(path: &str, land: &Land) {
@@ -140,7 +155,8 @@ fn main() {
                 let more = numbers(512, 16., 1., 300., 0.14, 8);
                 let sand = sand.iter().zip(&more).map(|(a, b)| a * b.clamp(0.15, 2.2)).collect();
                 let mut land = Land { n: 512, cell: 16., sand, rock: vec![0.; 512 * 512], round: true };
-                blow("giants", &mut land, 900, 6, |i| {
+                let mut dye = Dye::new(&land, 2000.);
+                blow("giants", &mut land, &mut dye, 900, 6, |i| {
                     let season = i / 60;
                     let r = noise(season as f32 + 0.5, 0.5, 77);
                     Wind {
@@ -152,6 +168,7 @@ fn main() {
                     }
                 });
                 keep(&path, &land);
+                keep_dye(&path, &dye);
                 land
             });
             // younger dunes run over them and between them, before the wind that blows now
@@ -161,7 +178,8 @@ fn main() {
                 // the giants grew on hard ground, which kept them apart. From here on there is sand everywhere
                 set(&mut land, [0., 0.], &ERG, DEEP);
                 stir(&mut land, 14., 4.);
-                blow("erg", &mut land, 900, 6, |i| Wind {
+                let mut dye = kept_dye(&format!("{out}/giants.f32")).part(&giants, &land, [0.; 2]).settled(400.);
+                blow("erg", &mut land, &mut dye, 900, 6, |i| Wind {
                     to: sway(i, ERG_WIND, 30.),
                     strength: 1.25,
                     dt: 6.,
@@ -169,6 +187,7 @@ fn main() {
                     creep: 0.6,
                 });
                 keep(&path, &land);
+                keep_dye(&path, &dye);
             }
         }
         "pan" => {
@@ -178,7 +197,8 @@ fn main() {
                 let sand = numbers(512, 4., DEEP, 14., 0.032, 21);
                 let mut land = Land { n: 512, cell: 4., sand, rock: vec![-DEEP; 512 * 512], round: true };
                 set(&mut land, [0., 0.], &PAN, DEEP);
-                blow("ridges", &mut land, 300, 6, |i| Wind {
+                let mut dye = Dye::new(&land, 300.);
+                blow("ridges", &mut land, &mut dye, 300, 6, |i| Wind {
                     to: sway(i, PAN_WIND, 22.),
                     strength: 1.25,
                     dt: 6.4,
@@ -186,6 +206,7 @@ fn main() {
                     creep: 0.7,
                 });
                 keep(&path, &land);
+                keep_dye(&path, &dye);
                 land
             });
             let path = format!("{out}/pan.f32");
@@ -193,7 +214,8 @@ fn main() {
                 let mut land = finer(&ridges, 1024, 2., [0., 0.], true);
                 set(&mut land, [0., 0.], &PAN, DEEP);
                 stir(&mut land, 20., 0.8);
-                blow("pan", &mut land, 160, 6, |i| Wind {
+                let mut dye = kept_dye(&format!("{out}/ridges.f32")).part(&ridges, &land, [0.; 2]);
+                blow("pan", &mut land, &mut dye, 160, 6, |i| Wind {
                     to: sway(i, PAN_WIND, 18.),
                     strength: 1.25,
                     dt: 1.6,
@@ -201,6 +223,7 @@ fn main() {
                     creep: 0.6,
                 });
                 keep(&path, &land);
+                keep_dye(&path, &dye);
             }
         }
         _ => panic!("erg or pan"),

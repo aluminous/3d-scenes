@@ -9,7 +9,7 @@ const touchy = matchMedia('(pointer:coarse)').matches;
 const small = Math.min(screen.width, screen.height) < 700;
 const limit = (x, a, b) => Math.min(b, Math.max(a, x));
 
-// For tests: a script that runs before this one can set window.__OPT = {manual: true, place, hour, dpr, fine, upscale, land}.
+// For tests: a script that runs before this one can set window.__OPT = {manual: true, place, hour, dpr, fine, upscale, land, sand}.
 // With `manual` the page stands still. It hands over the scene as window.__dunes.
 const wanted = window.__OPT ?? {};
 /** Nobody sees more pixels than this to one of the page. */
@@ -138,7 +138,7 @@ async function reopen() {
     [dunes, here, size] = [next, true, ''];
     if (window.__OPT) window.__dunes = dunes;
     hand.size();
-    if (land) dunes.make(land);
+    if (land || sand) dunes.make(land, sand);
     dunes.film(moves);
     dunes.upscale(picture.gsr);
     dunes.set_resolution(picture.resolution);
@@ -237,20 +237,24 @@ function watch() {
   if (dunes.place() !== place) arrive(dunes.place());
 }
 
-/** The number of the land. 0 is the one that the scene came with. */
+/** The number of the land, 0 is the one that the scene came with; and how much sand lies there: 0 hides all ground, 1 and 2 less. */
 let land = 0;
+let sand = 0;
 let grows = false;
 
 /** Lets the wind make a land out of a number. The same number gives the same land again. */
-function make(number) {
-  land = number;
-  dunes.make(land);
+function make(number, much) {
+  [land, sand] = [number, much];
+  dunes.make(land, sand);
   $('first').hidden = !land;
+  [...$('sand').children].forEach((b, i) => { b.setAttribute('aria-pressed', i === sand); });
   // a link to it
   try {
     const url = new URL(location.href);
-    if (land) url.searchParams.set('land', land);
-    else url.searchParams.delete('land');
+    for (const [k, v] of Object.entries({land, sand})) {
+      if (v) url.searchParams.set(k, v);
+      else url.searchParams.delete(k);
+    }
     history.replaceState(null, '', url);
   } catch { /* then without */ }
 }
@@ -266,7 +270,7 @@ function growing() {
     $('hint').style.opacity = 0;
     $('making').hidden = false;
   }
-  $('making').textContent = `The wind shapes land ${land}: ${Math.floor(share*100)}\u00a0%`;
+  $('making').textContent = `The wind ${land ? `shapes land ${land}` : 'blows the ground bare'}: ${Math.floor(share*100)}\u00a0%`;
   return grows = true;
 }
 
@@ -359,8 +363,9 @@ function wire() {
     $('true').setAttribute('aria-pressed', !photo);
   };
   [...$('camera').children].forEach((b, i) => { b.onclick = () => film(i); });
-  $('anew').onclick = () => make(1 + Math.floor(Math.random()*9999));
-  $('first').onclick = () => make(0);
+  $('anew').onclick = () => make(1 + Math.floor(Math.random()*9999), sand);
+  $('first').onclick = () => make(0, sand);
+  [...$('sand').children].forEach((b, i) => { b.onclick = () => make(land, i); });
   $('photo').onclick = () => look(1);
   $('true').onclick = () => look(0);
   const upscale = on => {
@@ -416,8 +421,8 @@ async function start() {
   $('hour').value = want.hour;
   mark();
   write();
-  const number = wanted.land ?? +new URLSearchParams(location.search).get('land');
-  if (number > 0 && number < 1e6) make(Math.floor(number));
+  const [number, much] = ['land', 'sand'].map(k => wanted[k] ?? +new URLSearchParams(location.search).get(k));
+  if (number > 0 && number < 1e6 || much > 0) make(limit(Math.floor(number) || 0, 0, 1e6), limit(Math.round(much) || 0, 0, 2));
   if (wanted.manual) {
     cover.remove();
     follow(1);

@@ -14,12 +14,13 @@
 //! `drift`: by how much `aside` grows during that. `blow`: so many seconds of wind before all that, without pictures.
 //! `upscale`: draws the land so many times smaller and lets GSR 2 make it large. `fine` counts only in the first picture.
 //!
-//! `seed`: on another land than that of the scene, which is made first; `grown=0.2` shows it from above each time so much more
-//! of it is there.
+//! `seed`: on another land than that of the scene, which is made first; `sand`: 1 or 2 for less of it; `grown=0.2` shows it
+//! from above each time so much more of it is there.
 //!
-//! `flight=KIND/CHANCE/LIGHT` flies once (`track.rs`), over the land of the scene or, with `stop=NAME`, over one with the finer
-//! squares `NAME-1.bin` and so on, which `blow` has made. `flights=N`: the endless flight as it comes, N flights of it. Both
-//! take `many` pictures of each, evenly spread, or with `begin=SECONDS/STEP` one after the other from there on. `wait=1`: each goes on over other land as soon as it can.
+//! `flight=KIND/CHANCE/LIGHT` flies once (`track.rs`), over the land of the scene or, with `stop=NAME`, over one that
+//! `blow` has made: `NAME.bin`, if it is there, and its finer squares `NAME-1.bin` and so on. That goes with `at` as well.
+//! `flights=N`: the endless flight as it comes, N flights of it. Both take `many` pictures of each, evenly spread, or with
+//! `begin=SECONDS/STEP` one after the other from there on. `wait=1`: each goes on over other land as soon as it can.
 //!
 //! `slid=FILE`: writes how high the sand that has slid lies (`core/data/slides.bin`), so that it need not begin to do so when
 //! somebody comes to see it.
@@ -88,6 +89,9 @@ fn land_for(stop: Option<&str>, rocky: bool) -> (Land, Site) {
             let mut land = rolling_dunes::load(if pan { Which::Pan } else { Which::Crest });
             let files = (1..).map_while(|k| std::fs::read(format!("{stop}-{k}.bin")).ok());
             land.levels.truncate(1);
+            if let Ok(all) = std::fs::read(format!("{stop}.bin")) {
+                land.levels[0] = land::read(&all).into();
+            }
             land.levels.extend(files.map(|f| land::read(&f).into()));
             (Land::new(land.levels, land.outcrops, land.wind), pan)
         }
@@ -114,8 +118,9 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let start = Instant::now();
     let i = shot.number("place", 0.) as usize;
     let seed = shot.number("seed", 0.) as u32;
-    if seed != scene.seed() {
-        scene.make(seed, true);
+    let origin = make::Origin { seed, sand: make::Sand::ALL[shot.number("sand", 0.) as usize] };
+    if origin != scene.origin() {
+        scene.make(origin, true);
     }
     scene.visit(i);
     scene.resize(shot.size());
@@ -149,7 +154,10 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         p.view = shot.number("view", p.view);
         p.noon = shot.number("noon", p.noon);
         p.slides = p.slides.map(|(edge, down, every)| (edge, down, shot.number("slides", every)));
-        scene.try_out(i, p);
+        match shot.0.get("stop").filter(|_| !shot.0.contains_key("flight")) {
+            Some(stop) => scene.try_land(i, p, land_for(Some(stop), false).0),
+            None => scene.try_out(i, p),
+        }
     }
     let alone = shot.0.get("flight").map(|v| {
         // which kind, chance, and where the light comes from

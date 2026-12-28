@@ -66,7 +66,7 @@ impl Shadows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::land::{Level, N};
+    use crate::land::{Level, Skin, N};
 
     /// Three squares, one in the other, with a wall across them.
     fn land() -> Land {
@@ -76,6 +76,7 @@ mod tests {
             heights: (0..N * N)
                 .map(|i| if ((i % N) as f32 * cell + corner - 1900.).abs() < 6. { 30. } else { 0. })
                 .collect(),
+            skin: Skin::default(),
         };
         let levels = vec![level(4., 0.).into(), level(1., 1500.).into(), level(0.25, 1800.).into()];
         Land::new(levels, [].into(), [1., 0.])

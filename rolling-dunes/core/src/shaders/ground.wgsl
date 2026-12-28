@@ -4,7 +4,7 @@ struct Out {
   @builtin(position) at: vec4f,
   @location(0) @interpolate(perspective, centroid) way: vec3f, // from the eye to the ground
   // what changes so little from one pixel to the next that it is known well enough at the corners:
-  @location(1) @interpolate(perspective, centroid) slope: vec4f, // of the ground, roughly; how high ripples are; its color
+  @location(1) @interpolate(perspective, centroid) slope: vec3f, // of the ground, roughly; how high ripples are
   @location(2) @interpolate(perspective, centroid) bent: vec3f,  // `bent_there`
   @location(3) @interpolate(perspective, centroid) blows: vec4f, // the wind: `gust`, and `bends`
 }
@@ -71,7 +71,7 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
     let q = on_wind(p);
     blows = vec4f(gust(q, f.wind.w, wide), bends(moves_with(q, f.wind.w)));
   }
-  return Out(seen_at, way, vec4f(slope, much, noise(p/310.).r), bent, blows);
+  return Out(seen_at, way, vec3f(slope, much), bent, blows);
 }
 
 // ───── sand so close that one sees its grains ─────
@@ -90,10 +90,19 @@ struct Pile {
   kind: Stuff,
 }
 fn heap(at: vec2f, k: f32) -> f32 { return textureSampleLevel(tile_t, round_, at, k).b; }
-// What a look along `d` meets that comes to the ground `way` from the eye. `up`: which way the ground looks there
-fn pile(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32) -> Pile {
-  let k = log2(max(px/HEAP*TILE, 1.));
-  let start = fract(f.eye.xy/HEAP) + way/HEAP;
+// Where a look along `d` meets the heap that comes to the ground `way` from the eye
+struct Hit {
+  at: vec2f,  // in the picture of the heap
+  t: f32,     // how deep in it, 0 to 1
+  m: vec4f,   // what the picture tells there
+  one: vec4f, // and at the nearest of its points: that is a single grain
+  own: vec2i, // which one
+}
+// `up`: which way the ground looks there; `big`: how much larger the grains are than usual
+fn hit(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32, big: f32) -> Hit {
+  let side = HEAP*big;
+  let k = log2(max(px/side*TILE, 1.));
+  let start = fract(f.eye.xy/side) + way/side;
   let deep = DEEP/HEAP*relief;
   let onto = dot(d, up);
   let run = (d.xy - up.xy*onto)/max(-onto, 0.10)*deep;
@@ -114,11 +123,43 @@ fn pile(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32) -> Pile {
   t = next;
   // a little farther in, or it could still be the one before
   let at = start + run*t + run/max(length(run), 1e-5)*(0.8/TILE);
-  let m = textureSampleLevel(tile_t, round_, at, k);
+  let one = textureLoad(tile_t, vec2i(fract(at)*TILE), 0);
+  return Hit(at, t, textureSampleLevel(tile_t, round_, at, k), one, grain_at(at, one, side));
+}
+fn grain_at(at: vec2f, one: vec4f, side: f32) -> vec2i {
+  return vec2i(vec2f(round(one.a*255.), 0.) + (floor(f.eye.xy/side) + floor(at))*vec2f(256., 1.));
+}
+// Wind sorts sand on its ripples: coarse grains roll and are pushed, and stay on the crests, where they are 50 to 80 of a
+// hundred, against 10 to 20 in the troughs (Sharp 1963). Heavy dark ore stays there as well, between them.
+// `crest`: 1 on a crest, 0 in a trough
+const COARSE = 1.7; // so much larger they are
+fn is_coarse(own: vec2i, crest: f32) -> bool { return hash(own, 84u) < mix(0.10, 0.68, crest); }
+fn pile(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32, crest: f32) -> Pile {
+  // do we look at a coarse grain? They lie on top of the others
+  let side = HEAP*COARSE;
+  let first = fract(f.eye.xy/side) + way/side;
+  let lean = d.xy/max(-dot(d, up), 0.2)*(0.5*DEEP*relief/side);
+  let a = first;
+  let b = first + lean;
+  let own_a = grain_at(a, textureLoad(tile_t, vec2i(fract(a)*TILE), 0), side);
+  let own_b = grain_at(b, textureLoad(tile_t, vec2i(fract(b)*TILE), 0), side);
+  if is_coarse(own_a, crest) || is_coarse(own_b, crest) {
+    let h = hit(way, d, up, px, relief, COARSE);
+    if is_coarse(h.own, crest) { return grain(h, up, px/COARSE, relief, false); }
+  }
+  let h = hit(way, d, up, px, relief, 1.);
+  return grain(h, up, px, relief, h.one.a < 8.5/255. || hash(h.own, 85u) < 0.05*crest*crest);
+}
+fn grain(h: Hit, up: vec3f, px: f32, relief: f32, dark: bool) -> Pile {
+  let k = log2(max(px/HEAP*TILE, 1.));
+  let deep = DEEP/HEAP*relief;
+  let at = h.at;
+  let t = h.t;
+  let m = h.m;
+  let one = h.one;
+  let own = h.own;
   // seen from the side it is a ball, too, though the picture knows only its upper half
   let under = max(m.b - (1. - t), 0.)*deep*HEAP/GRAIN;
-  let one = textureLoad(tile_t, vec2i(fract(at)*TILE), 0);
-  let own = vec2i(vec2f(round(one.a*255.), 0.) + (floor(f.eye.xy/HEAP) + floor(at))*vec2f(256., 1.));
   let a = three(own, 81u);
   let b = three(own, 82u);
   let tx = normalize(vec3f(1. - up.x*up.x, -up.x*up.yz));
@@ -141,16 +182,16 @@ fn pile(way: vec2f, d: vec3f, up: vec3f, px: f32, relief: f32) -> Pile {
   o.under = smoothstep(0.02, 0.30, under);
   o.sun = (1. - smoothstep(-0.02, 0.10, most))*(1. - o.under);
   o.open = sat(0.62 + 1.7*(high - heap(at, k + 5.6)));
-  o.kind = stuff(b, one.a < 8.5/255.);
+  o.kind = stuff(b, dark);
   return o;
 }
 
 // A flash that falls on less than a pixel would come and go with every move: not much more than film can hold, unless it
 // is out of focus and lights up a whole disc, `soft` pixels wide
 fn limit(c: vec3f, soft: f32) -> f32 { return 0.6/(1. + 3.2*soft*soft)*bright(c)*f.look.x/l.sun.w; }
-// The light from a grain. `color`: of all sand here; `sun`: how much of the lamp comes down to the heap; `shine`: how much
-// of what its faces throw at us, blurred over `soft` pixels
-fn grain_light(g: Pile, d: vec3f, up: vec3f, color: vec3f, sun: f32, open: f32, shine: f32, soft: f32) -> vec3f {
+// The light from a grain. `color`: of all sand here, and `around` it; `sun`: how much of the lamp comes down to the
+// heap; `shine`: how much of what its faces throw at us, blurred over `soft` pixels
+fn grain_light(g: Pile, d: vec3f, up: vec3f, color: vec3f, around: vec3f, sun: f32, open: f32, shine: f32, soft: f32) -> vec3f {
   let lamp = f.lamp.xyz;
   let own = color*g.kind.color;
   let facing = dot(g.n, lamp);
@@ -163,7 +204,7 @@ fn grain_light(g: Pile, d: vec3f, up: vec3f, color: vec3f, sun: f32, open: f32, 
   c += own/PI*l.sun.rgb*sun*(0.3 + 0.7*g.sun)*inside*(0.4 + 0.6*g.open);
   // the sky and the grains around
   let dome = max(l.sky[0].rgb + 0.667*(l.sky[1].rgb*g.n.x + l.sky[2].rgb*g.n.y + l.sky[3].rgb*g.n.z), vec3f(0.));
-  let sheet = f.sand.rgb/PI*(l.sun.rgb*sun*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
+  let sheet = around/PI*(l.sun.rgb*sun*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
   c += own*(dome*open*g.open + sheet*(1. - open*g.open)*0.55)*(1. - 0.4*g.kind.clear);
   c += own/PI*l.glow.rgb*sat(facing*0.8 + 0.2)*open*g.open;
   // its faces are mirrors, some better than others
@@ -313,6 +354,60 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   return o;
 }
 
+// The ground between the dunes, where the wind has blown away all sand down to where the ground water keeps it damp: grey
+// clay and silt, with crusts of gypsum and salt that dry up and break into plates
+struct Bare {
+  much: f32,    // 0 where sand hides it, 1 where it lies open
+  color: vec3f,
+  slope: vec2f, // what the plates add to it
+}
+// `thick`: how thick the sand lies there, in meters; `wide`: how much of it a pixel covers
+fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
+  var o = Bare(0., vec3f(0.), vec2f(0.));
+  if thick > 0.6 { return o; }
+  // thin sand lies in sheets with ragged edges, a little longer along the wind, wherever the ground is lower
+  let q = on_wind(p);
+  let large = noise(vec2f(q.x/230., q.y/120.)).r;
+  let some = noise(vec2f(q.x/61., q.y/37.) + 0.3).rg;
+  let small = noise(vec2f(q.x/14.7, q.y/8.3)).rg;
+  let tiny = noise(vec2f(q.x/2.9, q.y/1.7)).rg;
+  let low = 0.40*(large - 0.60) + 0.22*(some.x - 0.5) + 0.12*(small.x - 0.5) + 0.06*(tiny.x - 0.5);
+  let soft = 0.015 + 0.05*sat(wide/6.);
+  o.much = 1. - smoothstep(-soft, soft, thick - 0.05 + low);
+  if o.much == 0. { return o; }
+  // grey all over; darker where it is damp, and paler where salt has come up with the water and dried
+  let salt = 0.55*some.y + 0.22*small.y + 0.23*tiny.y;
+  o.color = vec3f(0.300, 0.276, 0.236)*(1. + 0.9*(salt - 0.5) + 0.5*(large - 0.5));
+  o.color = mix(o.color, vec3f(0.47, 0.445, 0.40), 0.6*smoothstep(0.54, 0.74, salt));
+  // plates about a meter wide, with raised edges; not everywhere
+  let near_ = (1. - smoothstep(0.05, 0.25, wide))*smoothstep(0.30, 0.55, 0.6*some.x + 0.4*small.x);
+  if near_ > 0. {
+    // bent by sines: the picture of noise has corners that would show from close by
+    var g = p/1.1;
+    g += 0.55*sin(g.yx*0.41 + 1.9*sin(g*0.23 + vec2f(0., 1.)) + vec2f(0., 2.));
+    g += 0.16*sin(g.yx*1.9 + 1.7*sin(g*1.3 + vec2f(1., 0.)) + vec2f(0.5, 3.));
+    g += 0.05*sin(g.yx*6.1 + 1.9*sin(g*4.3) + vec2f(2., 0.7));
+    g += 0.014*sin(g.yx*19. + 2.1*sin(g*13.) + vec2f(1., 4.));
+    let cell = floor(g);
+    var one = vec4f(9.); // the nearest middle: which way, how far
+    var two = 9.;
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        let c = cell + vec2f(f32(x), f32(y));
+        let to = c + 0.15 + 0.7*three(vec2i(c), 91u).xy - g;
+        let far = length(to);
+        if far < one.z { two = one.z; one = vec4f(to, far, hash(vec2i(c), 92u)); } else if far < two { two = far; }
+      }
+    }
+    let edge = two - one.z;
+    let rim = smoothstep(0.16, 0.03, edge);
+    let gap = smoothstep(0.035, 0.0, edge);
+    o.slope = near_*(-one.xy/max(one.z, 0.01)*0.30*rim*(1. - gap) + 0.05*(vec2f(one.w, fract(one.w*7.)) - 0.5));
+    o.color *= 1. + near_*(0.16*(one.w - 0.5) + 0.20*rim*(1. - gap) - 0.35*gap);
+  }
+  return o;
+}
+
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let at = v.way + f.eye.xyz;
   let p = at.xy;
@@ -353,10 +448,12 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let rs = r.xy*size;
   slope += rs.x*f.wind.xy + rs.y*vec2f(-f.wind.y, f.wind.x);
   var rough = r.w*size*size + 0.02; // spread of the slopes in a pixel, squared
-  var color = f.sand.rgb;
-  // coarse, darker grains gather on the crests of ripples; the sand is not the same all over the desert
-  color *= 1. + (0.10*r.z*size - 0.02)*vec3f(0.6, 0.9, 1.1);
-  color *= mix(vec3f(0.90, 0.86, 0.82), vec3f(1.08, 1.12, 1.16), sat(v.slope.w*0.6 + noise(p/37.).g*0.4));
+  // what is on its way with the wind is paler than what has lain still for long
+  let sand = f.sand.rgb*coat(s.skin.x);
+  var color = sand;
+  // coarse grains gather on the crests of ripples, and dark ore with them. The coarser, the darker: light goes farther through
+  // each grain before it comes out
+  color *= 1. - vec3f(0.085, 0.10, 0.10)*r.z*min(size, 1.4);
 
   // specks: many grains in a pixel become one color, as they do in life
   var s1 = 0.5;
@@ -367,6 +464,13 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   let whole = max(smoothstep(0.00013, 0.00036, wide), smoothstep(0.7*GRAIN, 1.6*GRAIN, px*soft)*step(f.size.w, far));
   if whole > 0. && far_off > 0. { s1 = specks(p*13.1, dx*13.1, dy*13.1).b; }
   color *= 1. + (1.1*(s1 - 0.5)*whole + 0.16*(s2 - 0.5))*far_off;
+
+  // where there is no sand
+  let ground = bare(p, s.skin.y*1.275 + max(piled.x, 0.), wide);
+  if ground.much > 0. {
+    color = mix(color, ground.color*(1. + 0.5*(color/sand - 1.)), ground.much);
+    slope += ground.slope*ground.much;
+  }
 
   // where sand slides
   let new_ = slid(p, dx, dy, wide);
@@ -442,21 +546,22 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
     let much = mix(0.88, 0.15, few)*(1. - smoothstep(0.03, 0.08, wide));
     some = min(1. - much + much*glitter(p, dx, dy, hu.xy, many*exp(-4.6*few), less*much), 200.);
   }
-  let shine = mean*some;
+  let shine = mean*some*(1. - 0.85*ground.much);
   c += shine;
   // the glow round the sun, softer
   let half_lit = 1. - smoothstep(0., 0.2, s.shade.x/max(s.shade.y, 0.5*s.cell));
   c += color/PI*l.glow.rgb*sat(facing*0.8 + 0.2)*half_lit;
   // the sky, and light from other sand
   let dome = max(l.sky[0].rgb + 0.667*(l.sky[1].rgb*n.x + l.sky[2].rgb*n.y + l.sky[3].rgb*n.z), vec3f(0.));
-  let sheet = f.sand.rgb/PI*(l.sun.rgb*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
+  let sheet = sand/PI*(l.sun.rgb*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
   // what we see of the sand around is lit where it faces the lamp
   // but rock gives little back
   let bounce = sheet*((1. - s.open)*0.9*piled.w + 0.25*(1. - piled.w) + 0.35*(1. - n.z));
   c += color*(dome*open + bounce);
   if whole < 1. {
-    let g = pile(v.way.xy, d, n, px, 1.);
-    let own = 1.2*grain_light(g, d, n, color, shadow, open, 1. - tiny, soft) + shine*tiny;
+    let crest = mix(0.12, smoothstep(-0.6, 0.8, r.z), min(size, 1.));
+    let g = pile(v.way.xy, d, n, px, 1. - 0.6*ground.much, crest*(1. - ground.much));
+    let own = 1.2*grain_light(g, d, n, color, sand, shadow, open, 1. - tiny, soft) + shine*tiny;
     c = mix(own, c, whole);
   }
 

@@ -41,7 +41,7 @@ struct Light {
 @group(0) @binding(4) var sky_t: texture_2d_array<f32>;
 @group(0) @binding(5) var into_t: texture_2d<f32>;
 @group(0) @binding(6) var slope_t: texture_2d_array<f32>;
-@group(0) @binding(7) var mark_t: texture_2d_array<f32>;
+@group(0) @binding(7) var skin_t: texture_2d_array<f32>;
 @group(0) @binding(8) var shade_t: texture_2d_array<f32>;
 @group(0) @binding(9) var still_t: texture_2d_array<f32>;
 @group(0) @binding(10) var ripple_t: texture_2d<f32>;
@@ -148,6 +148,7 @@ struct Spot {
   shade: vec2f, // how far above us all of the light passes; how far off is what keeps it away
   still: vec2f, // how far above us the wind passes, and less than 0 where it comes to the ground; how near the next edge is, 1 there
   cell: f32,
+  skin: vec2f, // how red the sand is (`coat`), and how thick it lies: 1 hides what is below
 }
 // Whether a pixel, which reaches this far both ways, takes less than a point of a picture, `point` meters wide. Then there is
 // nothing to be averaged, and the graphics card should not try to: that takes it several times as long
@@ -160,7 +161,9 @@ fn add(s: ptr<function, Spot>, p: vec2f, dx: vec2f, dy: vec2f, k: i32, w: f32) {
   } else {
     (*s).slope += w*textureSampleGrad(slope_t, round_, at + 0.5/1024., k, dx*level.z, dy*level.z).xy;
   }
-  (*s).open += w*textureSampleLevel(mark_t, round_, at + 0.25/1024., k, 0.).x;
+  let skin = textureSampleLevel(skin_t, round_, at + 0.25/1024., k, 0.).xyz;
+  (*s).open += w*skin.x;
+  (*s).skin += w*skin.yz;
   let turned = ((u32(f.middle.z) >> u32(k)) & 1u) == 1u;
   (*s).shade += w*textureSampleLevel(shade_t, round_, select(at, at.yx, turned) + 0.5/1024., k, 0.).xy;
   (*s).still += w*textureSampleLevel(still_t, round_, at + 0.5/512., k, 0.).xy;
@@ -172,7 +175,7 @@ fn within(p: vec2f, k: i32) -> f32 { // 1 inside the window of a square of the l
   return select(0., smoothstep(0., f.shown.y, edge), f.levels[k].z > 0.);
 }
 fn spot(p: vec2f, dx: vec2f, dy: vec2f) -> Spot {
-  var s = Spot(vec2f(0.), 0., vec2f(0.), vec2f(0.), 0.);
+  var s = Spot(vec2f(0.), 0., vec2f(0.), vec2f(0.), 0., vec2f(0.));
   var left = 1.;
   for (var k = 3; k >= 1; k--) {
     let w = within(p, k)*left;
@@ -261,10 +264,17 @@ fn ripples(w: Rippled, dx: vec2f, dy: vec2f) -> vec4f {
 }
 // How high they stand here: not on slip faces, not where the air is still
 fn ripples_vary(p: vec2f) -> f32 { return 0.55 + 0.9*noise(p/23. + 0.7).g; }
+// Nor where there is hardly any sand
 fn ripple_size(s: Spot, much: f32) -> f32 {
   let steep = length(s.slope);
-  return f.ripples.y*much*(1. - smoothstep(0.42, 0.56, steep))*(1. - 0.8*smoothstep(0.02, 0.6, s.still.x));
+  return f.ripples.y*much*(1. - smoothstep(0.42, 0.56, steep))*(1. - 0.8*smoothstep(0.02, 0.6, s.still.x))*smoothstep(0.01, 0.12, s.skin.y);
 }
+
+// What the coat of iron does to the color of sand, against that of all of it. It takes green and blue light, and little red.
+// `red`: the root of how thick it is, as light goes into a coat and out again (Kubelka and Munk). How much: from pictures of
+// the Liwa from above, where the reddest sand has 1.4 times the red against green of the palest, and half as much light
+const COAT = 0.58*vec3f(0.25, 1.25, 1.35);
+fn coat(red: f32) -> vec3f { return exp(COAT*(0.55 - red)); }
 
 // ───── the picture ─────
 

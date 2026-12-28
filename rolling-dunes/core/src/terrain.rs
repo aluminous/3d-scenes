@@ -3,12 +3,13 @@
 
 use crate::gpu::Gpu;
 use crate::land::{self, Land, Level};
-use crate::make::{Ground, Grown, Kind, Making, Recipe};
+use crate::make::{Ground, Grown, Kind, Making, Origin, Recipe};
 use crate::map::Sight;
 use crate::places::{Place, Which, PLACES};
 use crate::rocks::Outcrop;
 use crate::spots;
 use crate::wind::Works;
+use crate::work::now;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -31,6 +32,7 @@ struct Piece {
     levels: Vec<Arc<Level>>,
     outcrops: Arc<[Outcrop]>,
     places: Vec<(usize, Place)>,
+    red: f32,
 }
 
 /// The finer squares of each piece: how large their cells are, and where their middle is, seen from the first of the places.
@@ -92,8 +94,7 @@ impl Pace {
 
 /// One land, new or not.
 pub struct Terrain {
-    /// 0: the one from the beginning.
-    pub seed: u32,
+    pub origin: Origin,
     works: Option<Rc<Works>>,
     bases: [Option<Rc<Base>>; 2],
     pieces: [Option<Piece>; 3],
@@ -102,23 +103,32 @@ pub struct Terrain {
 }
 
 impl Terrain {
-    pub fn new(seed: u32) -> Self {
-        Self { seed, works: None, bases: [None, None], pieces: [const { None }; 3], work: None, pace: Pace::default() }
+    pub fn new(origin: Origin) -> Self {
+        Self {
+            origin,
+            works: None,
+            bases: [None, None],
+            pieces: [const { None }; 3],
+            work: None,
+            pace: Pace::default(),
+        }
     }
 
     /// Whether this piece of it can be looked at.
     pub fn has(&self, which: Which) -> bool {
-        self.seed == 0 || self.pieces[which as usize].is_some()
+        self.origin.is_first() || self.pieces[which as usize].is_some()
     }
 
     /// The land there. `None`: it is not made yet.
     pub fn land(&self, which: Which) -> Option<Land> {
-        if self.seed == 0 {
+        if self.origin.is_first() {
             return Some(crate::scene::load(which));
         }
         let piece = self.pieces[which as usize].as_ref()?;
         let to = crate::make::TODAY[kind(which) as usize].to_radians();
-        Some(Land::new(piece.levels.clone(), piece.outcrops.clone(), [to.cos(), to.sin()]))
+        let mut land = Land::new(piece.levels.clone(), piece.outcrops.clone(), [to.cos(), to.sin()]);
+        land.red = piece.red;
+        Some(land)
     }
 
     /// All of a new land, if it has been made.
@@ -158,12 +168,18 @@ impl Terrain {
         let share = self.share(which);
         Some(match &self.work.as_ref()?.stage {
             Stage::All(m) => {
-                let (land, cell) = m.land()?;
-                Sight { land: land.clone(), cell, to: None, share }
+                let (land, cell, floor) = m.land()?;
+                Sight { land: land.clone(), cell, to: None, share, floor: floor.seen() }
             }
             Stage::Finer(g, _, places) => {
                 let ground = g.grounds().next()?;
-                Sight { land: g.land()?.clone(), cell: ground.cell, to: Some(places[0].1), share }
+                Sight {
+                    land: g.land()?.clone(),
+                    cell: ground.cell,
+                    to: Some(places[0].1),
+                    share,
+                    floor: ground.floor.seen(),
+                }
             }
         })
     }
@@ -190,7 +206,10 @@ impl Terrain {
         let work = self.work.get_or_insert_with(|| {
             let stage = match base {
                 Some(base) => finer(gpu, &works, next, base),
-                None => Stage::All(Box::new(Making::new(works, Rc::new(Recipe::new(kind(next), self.seed))))),
+                None => {
+                    let file = crate::scene::files(next)[0];
+                    Stage::All(Box::new(Making::of(works, kind(next), self.origin, file)))
+                }
             };
             Work { which: next, stage }
         });
@@ -208,7 +227,8 @@ impl Terrain {
                 let which = work.which;
                 if grown.go_on(gpu, steps) {
                     let ground = grown.grounds().last().expect("a land");
-                    let level = land::level(ground.cell, ground.corner, ground.sands());
+                    let skin = now(ground.skin(levels.last().map(|l| &**l), &mut crate::work::Work::default()));
+                    let level = land::level(ground.cell, ground.corner, ground.sands(), skin);
                     let k = levels.len();
                     if k > 0 {
                         let reach = if k == 1 { 24. } else { 5. } * if which == Which::Pan { 0.6 } else { 1. };
@@ -235,17 +255,18 @@ impl Terrain {
 
     fn finish(&mut self) {
         let Some(Work { which, stage: Stage::Finer(grown, levels, places) }) = self.work.take() else { return };
-        let outcrops = grown.recipe.rocks.clone();
+        let (outcrops, red) = (grown.recipe.rocks.clone(), grown.recipe.red);
         let land = Land::new(levels.clone(), outcrops.clone(), [1., 0.]);
         let places = places.into_iter().map(|(number, at)| (number, spots::place(number, at, &land))).collect();
-        self.pieces[which as usize] = Some(Piece { levels, outcrops, places });
+        self.pieces[which as usize] = Some(Piece { levels, outcrops, places, red });
     }
 }
 
 fn finer(gpu: &Gpu, works: &Rc<Works>, which: Which, base: &Base) -> Stage {
     let Base { recipe, ground } = base;
     let grown = Grown::new(gpu, works.clone(), recipe.clone(), ground.clone());
-    let level = land::level(ground.cell, ground.corner, ground.sands());
+    let skin = now(ground.skin(None, &mut crate::work::Work::default()));
+    let level = land::level(ground.cell, ground.corner, ground.sands(), skin);
     let places = spots::find(which, &level, &recipe.rocks, |x, y| recipe.bed.rocky(x, y));
     Stage::Finer(grown, vec![], places)
 }

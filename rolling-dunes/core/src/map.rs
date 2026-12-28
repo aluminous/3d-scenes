@@ -12,6 +12,7 @@ struct Params {
     cell: f32,
     share: f32,
     light: f32,
+    floor: [f32; 4],
 }
 
 pub struct Map {
@@ -30,6 +31,8 @@ pub struct Sight {
     pub cell: f32,
     pub to: Option<[f32; 2]>,
     pub share: f32,
+    /// How high the flat ground between the dunes lies, if it shows.
+    pub floor: Option<f32>,
 }
 
 impl Map {
@@ -112,6 +115,7 @@ impl Map {
             cell: s.cell,
             share: s.share,
             light,
+            floor: [s.floor.unwrap_or(f32::MIN); 4],
         };
         gpu.queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         let view = s.land.create_view(&Default::default());

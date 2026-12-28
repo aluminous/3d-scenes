@@ -7,7 +7,7 @@ use crate::charts::{Atlas, Chart, Filling, Pictures};
 use crate::gpu::Gpu;
 use crate::land::{self, Land, Level, N};
 use crate::lens::V3;
-use crate::make::{Ground, Grown, Kind, Making, Recipe, DEEP};
+use crate::make::{Floor, Ground, Grown, Kind, Making, Origin, Recipe};
 use crate::outcrops::Broken;
 use crate::places::{Place, Which, PLACES};
 use crate::plume::Chance;
@@ -134,8 +134,8 @@ enum From {
     /// As the program holds it, or made for something else already.
     File(&'static [u8]),
     Land(Rc<terrain::Base>),
-    /// A number.
-    Seed(u32),
+    /// Has to be made. The land from the beginning is, if it has less sand now.
+    Origin(Origin, &'static [u8]),
 }
 
 /// What only the graphics card can do, for work that goes on bit by bit elsewhere.
@@ -202,29 +202,30 @@ impl Base {
     /// `known`: its widest square, if it has been drawn already.
     async fn new(desk: &Shared, kind: Kind, from: From, known: Option<(Arc<Level>, Arc<Chart>)>) -> Self {
         let work = &mut Work::default();
-        let (recipe, ground, sands) = match from {
+        let (recipe, ground, known_sands) = match from {
             From::File(file) => {
                 let recipe = Rc::new(Recipe::first(kind));
-                let Level { cell, corner, heights } = land::raw(file, work).await;
-                let ground = recipe.lays([N; 2], cell, corner, true, &heights, DEEP, work).await;
-                (recipe, ground, Some(heights))
+                let Level { cell, corner, heights, skin } = land::raw(file, work).await;
+                let mut ground = recipe.lays([N; 2], cell, corner, true, &heights, Floor::DEEP, work).await;
+                ground.red = skin.reds(work).await;
+                (recipe, ground, Some((heights, skin)))
             }
             From::Land(base) => (base.recipe.clone(), base.ground.clone(), None),
-            From::Seed(seed) => {
-                let recipe = Rc::new(Recipe::new(kind, seed));
+            From::Origin(origin, file) => {
                 let works = desk.borrow().works.clone();
-                let ground = done(desk, Order::All(Making::new(works, recipe.clone()).into())).await;
-                (recipe, ground, None)
+                let making = Making::of(works, kind, origin, file);
+                let recipe = making.recipe.clone();
+                (recipe, done(desk, Order::All(making.into())).await, None)
             }
         };
         let (level, chart) = match known {
             Some(known) => known,
             None => {
-                let sands = match sands {
-                    Some(sands) => sands,
-                    None => ground.all_sands(work).await,
+                let (sands, skin) = match known_sands {
+                    Some(known) => known,
+                    None => (ground.all_sands(work).await, ground.skin(None, work).await),
                 };
-                let level: Arc<Level> = land::leveled(ground.cell, ground.corner, sands, work).await.into();
+                let level: Arc<Level> = land::leveled(ground.cell, ground.corner, sands, skin, work).await.into();
                 let land = Land::new(vec![level.clone()], [].into(), wind(&recipe));
                 (level, Chart::new(&land, 0, None, work).await.into())
             }
@@ -299,7 +300,8 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
         let begun = base.recipe.window(from, *cell, middle, work).await;
         let ground = done(&desk, Order::Begin(base.clone(), Some(begun))).await;
         let sands = ground.all_sands(work).await;
-        let level = land::leveled(ground.cell, ground.corner, sands, work).await;
+        let skin = ground.skin(land.levels.last().map(|l| &**l), work).await;
+        let level = land::leveled(ground.cell, ground.corner, sands, skin, work).await;
         land.levels.push(level.into());
         land = Land::new(land.levels, outcrops.clone(), land.wind);
         if task.kind == Kind::Erg {
@@ -307,6 +309,7 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
         }
         last = Some(ground);
     }
+    land.red = base.recipe.red;
     drop(last);
     // all of that takes much memory
     desk.borrow_mut().grown = None;
@@ -388,7 +391,7 @@ pub enum Next {
 
 /// All flights, one after the other.
 pub struct Flights {
-    seed: u32,
+    origin: Origin,
     works: Rc<Works>,
     chance: Chance,
     /// Chance hangs on the hour as well, once that is known.
@@ -433,7 +436,7 @@ fn oldest(last: impl Fn(usize) -> f32, among: impl Iterator<Item = usize>, c: &m
 
 impl Flights {
     /// `land`: that of `Which::Crest`. Returns the first flight as well.
-    pub fn new(gpu: &Gpu, seed: u32, land: &Land) -> (Self, Plan) {
+    pub fn new(gpu: &Gpu, origin: Origin, land: &Land) -> (Self, Plan) {
         let work = &mut Work::default();
         let fine = land.levels.last().expect("a square");
         let to = land.wind[1].atan2(land.wind[0]).to_degrees();
@@ -448,7 +451,7 @@ impl Flights {
             some.unwrap_or(Site { at: PLACES[4].at, along: to + 90., flat: PLACES[7].at, worth: 0. }),
             land,
         );
-        let mut chance = Chance(seed.wrapping_mul(7919).wrapping_add(17));
+        let mut chance = Chance(origin.seed.wrapping_mul(7919).wrapping_add(17));
         let hour = PLACES[PLACE].hour;
         let first = [Sort::Over, Sort::Down, Sort::Ripples];
         let plan = first.iter().find_map(|sort| {
@@ -461,7 +464,7 @@ impl Flights {
         let mut sorts = [LONG_AGO; track::KINDS];
         sorts[Sort::Down as usize] = 0;
         let mut flights = Self {
-            seed,
+            origin,
             works: Rc::new(Works::new(gpu)),
             chance,
             lucky: false,
@@ -575,10 +578,11 @@ impl Flights {
         let kind = if self.lands.is_multiple_of(3) && !self.empty[Kind::Pan as usize] { Kind::Pan } else { Kind::Erg };
         let base = self.bases[kind as usize].clone().ok_or_else(|| {
             let which = if kind == Kind::Pan { Which::Pan } else { Which::Crest };
+            let file = crate::scene::files(which)[0];
             match terrain.base(kind) {
                 Some(base) => From::Land(base),
-                None if self.seed == 0 => From::File(crate::scene::files(which)[0]),
-                None => From::Seed(self.seed),
+                None if self.origin.is_first() => From::File(file),
+                None => From::Origin(self.origin, file),
             }
         });
         let known = (kind == self.kind).then(|| (land.levels[0].clone(), charts[0].clone()));

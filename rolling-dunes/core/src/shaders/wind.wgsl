@@ -13,6 +13,7 @@ struct Now {
   wide: f32,     // how many points there are from left to right
   finer: f32,    // how many of its points go into one of the wider land, and where its first point lies there (`cs_around`)
   corner: vec2f,
+  fade: f32,     // on its way sand loses its redness: after so many meters 63 % of it
 }
 @group(0) @binding(0) var<uniform> n: Now;
 @group(1) @binding(0) var a_t: texture_2d<f32>;
@@ -31,6 +32,8 @@ const THRESHOLD = 0.55; // the pressure at which sand starts to move, against th
 const POCKET = 0.249;   // behind a crest the air stands still up to a line that falls by this much: 14 degrees
 const REPOSE = 0.637;   // the slope at which sand comes to rest: 32.5 degrees
 const LOOK = 8;         // so many rows against the wind are looked at in one step
+const TURNED = 2.;      // so many square meters of sand that went by have exchanged all of the uppermost layer,
+const TOP = 0.3;        // which is so thick
 
 fn on(p: vec2i, size: vec2i) -> vec2i {
   return select(clamp(p, vec2i(0), size - 1), (p + size) % size, n.round_ > 0.5);
@@ -259,4 +262,62 @@ fn slid(p: vec2i, s: i32) -> vec4f {
 }
 @compute @workgroup_size(8, 8) fn cs_slide_16(@builtin(global_invocation_id) id: vec3u) {
   textureStore(to_two, id.xy, slid(vec2i(id.xy), 16));
+}
+
+// How red the sand is that goes by, from 0, what has been on its way for ages, to 1, what has lain still since long before.
+// Loose sand lies on top of the old one; a dune turns its own sand over again and again while it wanders.
+// a: how red it was in the step before; b: how much goes by; c: how much sand there was, how much of it is loose, how red that
+// is, and how red the surface is; d: in y how red the old sand is
+fn goes(p: vec2i, rows: i32, size: vec2i) -> f32 {
+  let f = upwind(p, rows);
+  return mix(textureLoad(b_t, on(f.first, size), 0).x, textureLoad(b_t, on(f.first + n.side, size), 0).x, f.part);
+}
+struct Load { much: f32, red: f32 }
+fn load(l: Load, p: vec2i, rows: i32, size: vec2i, stays: f32) -> Load {
+  let f = upwind(p, rows);
+  let i = on(f.first + n.side*i32(step(0.5, f.part)), size);
+  let much = goes(p, rows, size);
+  // what it picks up here is loose sand as long as there is some
+  let up = max(much - l.much, 0.);
+  let bed = textureLoad(c_t, i, 0);
+  let deep = max(1. - bed.y/max(up*n.dt/n.way, 1e-6), 0.);
+  let taken = mix(bed.z, textureLoad(d_t, i, 0).y, deep);
+  let red = select(l.red, (l.red*min(l.much, much) + taken*up)/max(much, 1e-6)*stays, much > 1e-4);
+  return Load(much, red);
+}
+@compute @workgroup_size(8, 8) fn cs_load(@builtin(global_invocation_id) id: vec3u) {
+  let p = vec2i(id.xy);
+  let size = vec2i(textureDimensions(a_t));
+  let stays = exp(-n.way/n.fade);
+  let f = upwind(p, 6);
+  let i = on(f.first, size);
+  let j = on(f.first + n.side, size);
+  let w = vec2f(1. - f.part, f.part)*(vec2f(textureLoad(b_t, i, 0).x, textureLoad(b_t, j, 0).x) + 1e-5);
+  var l = Load(w.x + w.y, dot(w, vec2f(textureLoad(a_t, i, 0).x, textureLoad(a_t, j, 0).x))/(w.x + w.y));
+  l = load(l, p, 5, size, stays);
+  l = load(l, p, 4, size, stays);
+  l = load(l, p, 3, size, stays);
+  l = load(l, p, 2, size, stays);
+  l = load(l, p, 1, size, stays);
+  l = load(l, p, 0, size, stays);
+  textureStore(to_one, p, vec4f(l.red, 0., 0., 0.));
+}
+// Takes note of what a step has taken and brought. a: how red the sand is that goes by; b: how much; c: as above; d: the land now
+@compute @workgroup_size(8, 8) fn cs_note(@builtin(global_invocation_id) id: vec3u) {
+  let p = vec2i(id.xy);
+  let sand = textureLoad(d_t, p, 0).x;
+  let bed = textureLoad(c_t, p, 0);
+  let came = textureLoad(a_t, p, 0).x;
+  let more = sand - bed.x;
+  let new_ = max(more, 0.);
+  let red = mix(bed.z, came, new_/max(bed.y + new_, 1e-6));
+  // the uppermost sand is what goes by; what does not go by lies as it was left
+  let turned = 1. - exp(-(textureLoad(b_t, p, 0).x*n.dt/TURNED + new_/TOP));
+  textureStore(to_four, p, vec4f(sand, max(bed.y + more, 0.), red, mix(bed.w, came, turned)));
+}
+// How red the surface is, and how red that is which lies still from here on. c and d as above
+@compute @workgroup_size(8, 8) fn cs_left(@builtin(global_invocation_id) id: vec3u) {
+  let p = vec2i(id.xy);
+  let bed = textureLoad(c_t, p, 0);
+  textureStore(to_two, p, vec4f(bed.w, mix(textureLoad(d_t, p, 0).y, bed.z, 1. - exp(-0.5*bed.y)), 0., 0.));
 }
