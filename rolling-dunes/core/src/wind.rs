@@ -116,7 +116,7 @@ pub struct Works {
 /// round of sliding sand.
 pub(crate) const ROUND: f32 = 0.2;
 pub(crate) const AIR: f32 = 0.5;
-const SLIDE: f32 = 0.12;
+pub(crate) const SLIDE: f32 = 0.12;
 
 impl Works {
     /// How much the graphics card has been given to do since the last call, in steps of wind.

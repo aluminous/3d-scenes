@@ -10,6 +10,7 @@ use crate::places::{Place, Which, PLACES};
 use crate::rocks::Outcrop;
 use crate::spots;
 use crate::wind::Works;
+use crate::work::STOP;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,15 +93,15 @@ impl Rush {
     fn pieces(self, dt: f32) -> usize {
         match self {
             Self::Beside => 12,
-            Self::Still => 100,
-            Self::Moving => (dt * 1200.).clamp(6., 24.) as usize,
+            Self::Still => 150, // `piece` knows that
+            Self::Moving => (dt * 2400.).clamp(10., 40.) as usize,
         }
     }
 }
 
 /// How much the graphics card may do at once: as much as it does in a given time.
 pub(crate) struct Pace {
-    /// How long it takes for one step of wind, in seconds, as far as is known.
+    /// How long it takes for one step of wind over 1024 x 1024 points, in seconds, as far as is known.
     each: f32,
     /// How many steps it was allowed to do last.
     steps: f32,
@@ -116,8 +117,9 @@ impl Default for Pace {
 }
 
 impl Pace {
-    /// How many steps to let the wind blow now, `dt` seconds after the last call. `most`: seconds that they may take.
-    pub fn next(&mut self, gpu: &Gpu, dt: f32, most: f32) -> Option<usize> {
+    /// How much to do now, `dt` seconds after the last call, in steps of wind over 1024 x 1024 points. `most`: seconds that
+    /// it may take.
+    pub fn next(&mut self, gpu: &Gpu, dt: f32, most: f32) -> Option<f32> {
         self.waited += dt;
         if let Some((busy, given)) = &self.busy {
             let _ = gpu.device.poll(wgpu::PollType::Poll);
@@ -130,8 +132,8 @@ impl Pace {
             }
         }
         self.busy = None;
-        self.steps = (most / self.each).min(self.steps * 2.).clamp(1., 32.);
-        Some(self.steps as usize)
+        self.steps = (most / self.each).min(self.steps * 2.).clamp(1., 256.);
+        Some(self.steps)
     }
 
     /// The work has been handed over.
@@ -258,8 +260,8 @@ impl Terrain {
         });
         match &mut work.stage {
             Stage::All(making) => {
-                let Some(steps) = self.pace.next(gpu, dt, rush.most()) else { return false };
-                if let Some(ground) = making.go_on(gpu, steps, rush.pieces(dt)) {
+                let Some(much) = self.pace.next(gpu, dt, rush.most()) else { return false };
+                if let Some(ground) = making.go_on(gpu, much, rush.pieces(dt)) {
                     let made = Rc::new(Base { recipe: making.recipe.clone(), ground });
                     *base = Some(made.clone());
                     work.stage = finer(works.clone(), std::mem::take(&mut self.pace), next, made);
@@ -292,6 +294,8 @@ async fn piece(desk: Shared, which: Which, base: Rc<Base>, known: Rc<Known>) -> 
     let mut levels: Vec<Arc<Level>> = vec![land::leveled(ground.cell, ground.corner, sands, skin, work).await.into()];
     let mut places = spots::find(which, &levels[0], &recipe.rocks, |x, y| recipe.bed.rocky(x, y), work).await;
     known.to.set(Some(places[0].1));
+    // the view sets out with this picture, so nothing more is done beside it
+    work.step(150 * STOP).await;
 
     let mut last: Option<Ground> = None;
     for (cell, by) in squares(which) {

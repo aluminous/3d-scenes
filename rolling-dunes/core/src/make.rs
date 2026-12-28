@@ -7,8 +7,8 @@ use crate::bedrock::Bedrock;
 use crate::gpu::*;
 use crate::land::{self, Level, Skin, COVERED};
 use crate::rocks::{noise, Outcrop};
-use crate::wind::{Bench, Wind, Works, AIR, AT_ONCE, ROUND};
-use crate::work::{now, Bits, Work};
+use crate::wind::{Bench, Wind, Works, AIR, AT_ONCE, ROUND, SLIDE};
+use crate::work::{now, Bits, Work, STOP};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -140,7 +140,7 @@ async fn fill(v: &mut [f32], known: &[bool], size: [usize; 2], round: bool, work
             (v, (sum / 4.).min(1.))
         });
         let next = next.unzip();
-        work.stop().await;
+        work.step((half[0] * half[1]) as u32 / 38).await;
         all.push(next);
         m = half;
     }
@@ -162,7 +162,7 @@ async fn fill(v: &mut [f32], known: &[bool], size: [usize; 2], round: bool, work
         if m == size {
             v.copy_from_slice(to);
         }
-        work.stop().await;
+        work.step((m[0] * m[1]) as u32 / 400).await;
     }
     let [w, h] = size;
     for _ in 0..60 {
@@ -199,7 +199,7 @@ impl Ground {
                     !bare(on(y + k / 3, self.size[1]) * w + on(x + k % 3, w))
                 })
             }));
-            work.step(w as u32 / 64).await;
+            work.step(w as u32 / 128).await;
         }
         fill(&mut heights, &known, self.size, self.round, work).await;
         heights
@@ -261,7 +261,7 @@ impl Ground {
 
     async fn finely(&self, size: [usize; 2], cell: f32, corner: [f32; 2], work: &mut Work) -> Vec<f32> {
         let heights = self.heights();
-        work.stop().await;
+        work.step(5 * STOP).await;
         self.between(&heights, size, cell, corner, work).await
     }
 
@@ -271,7 +271,7 @@ impl Ground {
             return vec![];
         }
         let red: Vec<f32> = self.red.iter().map(|r| r[k]).collect();
-        work.stop().await;
+        work.step(3 * STOP).await;
         self.between(&red, size, cell, corner, work).await.iter().map(|r| [*r; 2]).collect()
     }
 
@@ -309,7 +309,7 @@ impl Ground {
                 *v = a[k] * w[0] + b[k] * w[1] + c[k] * w[2];
             }
             out.extend(columns.iter().map(|(i, w)| row[i[0]] * w[0] + row[i[1]] * w[1] + row[i[2]] * w[2]));
-            work.step(size[0] as u32 / 64).await;
+            work.step(size[0] as u32 / 256).await;
         }
         out
     }
@@ -342,7 +342,7 @@ pub(crate) async fn numbers(
             for (v, [sx, cx]) in row.iter_mut().zip(&x) {
                 *v += much * (sx * c + cx * s);
             }
-            work.step(1 + n as u32 / 512).await;
+            work.step(1 + n as u32 / 4096).await;
         }
     }
     out.iter_mut().for_each(|v| *v = (deep * (1. + *v * rough)).max(0.));
@@ -782,14 +782,16 @@ impl Fetch {
         Self { buffer, here, taken: 0 }
     }
 
-    /// Takes over some more points, once they are there. Returns whether that was all.
-    pub fn take<T>(&mut self, gpu: &Gpu, to: &mut [T], what: impl Fn([f32; 2]) -> T) -> bool {
-        const SOME: usize = 1 << 17;
+    /// Takes over some more points, once they are there, for about so many pieces of work (`work.rs`). Returns whether that was
+    /// all.
+    pub fn take<T>(&mut self, gpu: &Gpu, to: &mut [T], what: impl Fn([f32; 2]) -> T, pieces: usize) -> bool {
+        /// So many points for each piece of work.
+        const SOME: usize = 1 << 15;
         let _ = gpu.device.poll(PollType::Poll);
         if !self.here.load(Ordering::Acquire) {
             return false;
         }
-        let some = self.taken..(self.taken + SOME).min(to.len());
+        let some = self.taken..(self.taken + pieces.saturating_mul(SOME)).min(to.len());
         let Ok(view) = self.buffer.slice(some.start as u64 * 8..some.end as u64 * 8).get_mapped_range() else {
             return false;
         };
@@ -855,10 +857,11 @@ impl Job {
     /// Hands the next rows of the land to the graphics card, which takes about so many pieces of work (`work.rs`). Returns
     /// whether all are there.
     fn lay(&mut self, gpu: &Gpu, pieces: usize) -> bool {
-        const ROWS: usize = 3;
+        /// So many points for each piece.
+        const SOME: usize = 6144;
         let [w, h] = self.ground.size;
         if self.laid < h {
-            let until = (self.laid + pieces.saturating_mul(ROWS)).min(h);
+            let until = (self.laid + (pieces.saturating_mul(SOME) / w).max(1)).min(h);
             let some = self.laid * w..until * w;
             // toward its edges the land stays as it is around it
             let soft = |far: usize| {
@@ -881,12 +884,17 @@ impl Job {
         self.laid == h
     }
 
-    /// Lets the wind blow for some steps.
-    fn go_on(&mut self, gpu: &Gpu, works: &Works, steps: usize, wind: impl Fn(usize) -> Wind) {
+    /// How much more there is to do than for a land of 1024 x 1024 points.
+    fn big(&self) -> f32 {
+        (self.ground.size[0] * self.ground.size[1]) as f32 / (1024. * 1024.)
+    }
+
+    /// Lets the wind blow for some steps. `much`: see `Pace::next`.
+    fn go_on(&mut self, gpu: &Gpu, works: &Works, much: f32, wind: impl Fn(usize) -> Wind) {
         if self.done == 0 {
             self.bench.calm(gpu, works, &wind(0), CALM);
         }
-        self.blow(gpu, works, steps, wind);
+        self.blow(gpu, works, ((much / self.big()) as usize).max(1), wind);
     }
 
     fn blow(&mut self, gpu: &Gpu, works: &Works, steps: usize, wind: impl Fn(usize) -> Wind) {
@@ -896,10 +904,9 @@ impl Job {
         self.done = until;
     }
 
-    /// The land as the wind has left it, once that is there. Before that sand slides until it lies still, for as long as about
-    /// so many steps of wind take.
-    fn end(&mut self, gpu: &Gpu, works: &Works, wind: Wind, steps: usize) -> bool {
-        let rounds = (steps * 4).min(REST - self.rested);
+    /// The land as the wind has left it, once that is there. Before that sand slides until it lies still.
+    fn end(&mut self, gpu: &Gpu, works: &Works, wind: Wind, much: f32, pieces: usize) -> bool {
+        let rounds = ((much / self.big() / SLIDE) as usize).clamp(1, REST).min(REST - self.rested);
         if rounds > 0 {
             self.bench.slide(gpu, works, &wind, rounds);
             self.rested += rounds;
@@ -909,10 +916,10 @@ impl Job {
             self.fetch_red = self.bench.left(gpu, works, &wind).map(|t| Fetch::new(gpu, t));
         }
         let fetch = self.fetch.get_or_insert_with(|| Fetch::new(gpu, self.bench.land()));
-        if !fetch.is_done() && !fetch.take(gpu, &mut self.ground.sand, |v| v[0]) {
+        if !fetch.is_done() && !fetch.take(gpu, &mut self.ground.sand, |v| v[0], pieces) {
             return false;
         }
-        if self.fetch_red.as_mut().is_some_and(|f| !f.take(gpu, &mut self.ground.red, |v| v)) {
+        if self.fetch_red.as_mut().is_some_and(|f| !f.take(gpu, &mut self.ground.red, |v| v, pieces)) {
             return false;
         }
         (self.fetch, self.fetch_red) = (None, None);
@@ -939,17 +946,17 @@ impl Again {
         Self { recipe, works, job }
     }
 
-    pub fn go_on(&mut self, gpu: &Gpu, steps: usize) -> Option<&Ground> {
+    pub fn go_on(&mut self, gpu: &Gpu, much: f32) -> Option<&Ground> {
         let recipe = self.recipe.clone();
         let wind = |i: usize| recipe.young_winds(i);
         if !self.job.lay(gpu, usize::MAX) {
             return None;
         }
         if self.job.done < self.job.steps {
-            self.job.go_on(gpu, &self.works, steps, wind);
+            self.job.go_on(gpu, &self.works, much, wind);
             return None;
         }
-        self.job.end(gpu, &self.works, wind(0), steps).then_some(&self.job.ground)
+        self.job.end(gpu, &self.works, wind(0), much, usize::MAX).then_some(&self.job.ground)
     }
 }
 
@@ -980,9 +987,9 @@ impl Making {
         Self { recipe, works, first: false, job: None, next }
     }
 
-    /// Goes on for about so many steps of wind, or that many pieces of other work (`work.rs`). Returns the land once it is
-    /// done.
-    pub fn go_on(&mut self, gpu: &Gpu, steps: usize, pieces: usize) -> Option<Ground> {
+    /// Goes on for about so many steps of wind over 1024 x 1024 points, or that many pieces of other work (`work.rs`). Returns
+    /// the land once it is done.
+    pub fn go_on(&mut self, gpu: &Gpu, much: f32, pieces: usize) -> Option<Ground> {
         if let Some(next) = &mut self.next {
             if let Some(begun) = next.go_on(pieces) {
                 self.job = Some(Job::new(gpu, &self.works, begun));
@@ -996,10 +1003,10 @@ impl Making {
             return None;
         }
         if job.done < job.steps {
-            job.go_on(gpu, &self.works, steps, wind);
+            job.go_on(gpu, &self.works, much, wind);
             return None;
         }
-        if !job.end(gpu, &self.works, wind(job.steps), steps) {
+        if !job.end(gpu, &self.works, wind(job.steps), much, pieces) {
             return None;
         }
         if !self.first {
@@ -1074,14 +1081,14 @@ impl Grown {
         self.wide.push(Job::new(gpu, &self.works, (square, STEPS)));
     }
 
-    /// Goes on with the finest square, for about so many steps of wind or that many pieces of other work. Returns whether it is
-    /// done.
-    pub fn go_on(&mut self, gpu: &Gpu, steps: usize, pieces: usize) -> bool {
+    /// Goes on with the finest square, for about so many steps of wind over 1024 x 1024 points or that many pieces of other
+    /// work. Returns whether it is done.
+    pub fn go_on(&mut self, gpu: &Gpu, much: f32, pieces: usize) -> bool {
         if self.wide.iter_mut().any(|j| !j.lay(gpu, pieces)) {
             return false;
         }
         let Some((job, wide)) = self.wide.split_last_mut() else { return true };
-        job.go_on_within(gpu, &self.works, &self.recipe, wide, steps, 40)
+        job.go_on_within(gpu, &self.works, &self.recipe, wide, much, 40, pieces)
     }
 }
 
@@ -1094,30 +1101,33 @@ impl Job {
         works: &Works,
         recipe: &Recipe,
         wide: &mut [Job],
-        steps: usize,
+        much: f32,
         calm: usize,
+        pieces: usize,
     ) -> bool {
         /// So often the wider lands find out about the air again.
         const AGAIN: usize = 10;
         let cell = self.ground.cell;
         let wind = |i: usize| recipe.window_winds(i, cell);
-        // No picture should wait longer for one part of it than for another, so each only gets so much, in steps of wind.
-        let mut left = steps as f32;
+        // no picture should wait longer for one part of it than for another, so each only gets so much
+        let big = self.big();
+        let mut left = much;
         while self.done < self.steps && left > 0. {
             if self.done.is_multiple_of(AGAIN) && self.heard < wide.len() {
                 let (before, here) = wide.split_at_mut(self.heard);
                 let here = &mut here[0];
+                let big = here.big();
                 if let (Some(b), 0) = (before.last(), self.rounds) {
                     here.bench.listen(gpu, works, &b.bench, b.ground.from_corner(here.ground.corner));
                 }
                 if self.done == 0 && self.rounds < calm {
-                    let some = ((left / ROUND) as usize).clamp(1, calm - self.rounds);
+                    let some = ((left / big / ROUND) as usize).clamp(1, calm - self.rounds);
                     here.bench.calm(gpu, works, &wind(0), some);
                     self.rounds += some;
-                    left -= some as f32 * ROUND;
+                    left -= some as f32 * ROUND * big;
                 } else {
                     here.bench.air(gpu, works, &wind(self.done));
-                    left -= AIR;
+                    left -= AIR * big;
                     (self.heard, self.rounds) = (self.heard + 1, 0);
                 }
                 continue;
@@ -1128,29 +1138,32 @@ impl Job {
                 }
             }
             if self.done == 0 && self.rounds < CALM {
-                let some = ((left / ROUND) as usize).clamp(1, CALM - self.rounds);
+                let some = ((left / big / ROUND) as usize).clamp(1, CALM - self.rounds);
                 self.bench.calm(gpu, works, &wind(0), some);
                 self.rounds += some;
-                left -= some as f32 * ROUND;
+                left -= some as f32 * ROUND * big;
                 continue;
             }
             // what is left over is too little for a step, if there was something else before
-            let some = (left.round() as usize).min(AGAIN - self.done % AGAIN).min(self.steps - self.done);
+            let some = ((left / big).round() as usize)
+                .max((left == much) as usize)
+                .min(AGAIN - self.done % AGAIN)
+                .min(self.steps - self.done);
             if some == 0 {
                 break;
             }
             self.blow(gpu, works, some, wind);
-            left -= some as f32;
+            left -= some as f32 * big;
             if self.done.is_multiple_of(AGAIN) {
                 (self.heard, self.rounds) = (0, 0);
             }
         }
-        self.done >= self.steps && self.end(gpu, works, wind(self.steps), steps)
+        self.done >= self.steps && self.end(gpu, works, wind(self.steps), much, pieces)
     }
 }
 
 /// So many steps at once are a good piece of work.
-pub const PIECE: usize = AT_ONCE;
+pub const PIECE: f32 = AT_ONCE as f32;
 
 #[cfg(test)]
 mod tests {

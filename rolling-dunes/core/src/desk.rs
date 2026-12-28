@@ -61,12 +61,12 @@ pub(crate) async fn blown(desk: &Shared, square: Ground) -> Ground {
 }
 
 impl Desk {
-    /// Goes on with what is asked for, for so many steps of wind.
-    fn go_on(&mut self, gpu: &Gpu, steps: usize, pieces: usize) {
+    /// Goes on with what is asked for. `much`: see `Pace::next`.
+    fn go_on(&mut self, gpu: &Gpu, much: f32, pieces: usize) {
         self.order = match self.order.take() {
             None => None,
             Some(Order::All(mut making)) => {
-                self.done = making.go_on(gpu, steps, pieces);
+                self.done = making.go_on(gpu, much, pieces);
                 self.done.is_none().then_some(Order::All(making))
             }
             Some(Order::Lay(base)) => match &mut self.grown {
@@ -84,7 +84,7 @@ impl Desk {
             }
             Some(Order::Blow) => {
                 let grown = self.grown.as_mut().expect("a land");
-                self.done = grown.go_on(gpu, steps, pieces).then(|| grown.grounds().last().expect("a square").clone());
+                self.done = grown.go_on(gpu, much, pieces).then(|| grown.grounds().last().expect("a square").clone());
                 self.done.is_none().then_some(Order::Blow)
             }
         };
@@ -113,13 +113,13 @@ impl<T> Errand<T> {
     /// Goes on beside a picture that comes `dt` seconds after the last one: `most` seconds of the graphics card at once, or so
     /// many pieces of 0.2 ms of the processor. What it was for, once it is done.
     pub fn go_on(&mut self, gpu: &Gpu, dt: f32, most: f32, pieces: usize) -> Option<T> {
-        let steps = self.pace.next(gpu, dt, most);
+        let much = self.pace.next(gpu, dt, most);
         if self.desk.borrow().order.is_none() {
             return self.work.go_on(pieces);
         }
-        if let Some(steps) = steps {
+        if let Some(much) = much {
             let mut desk = self.desk.borrow_mut();
-            desk.go_on(gpu, steps, pieces);
+            desk.go_on(gpu, much, pieces);
             self.pace.begun(gpu, &desk.works);
         }
         None

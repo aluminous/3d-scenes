@@ -3,7 +3,7 @@
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check hands`,
 //! `check sharp`, `check days`, `check gusts`, `check places` and `check slides` do a part of it each, and `check days 0 3` only
 //! every third place, from place 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on
-//! over 4 lands, of the land with the number 5. `check zoom 0 3` waits for a new land and comes down to place 3.
+//! over 4 lands, of the land with the number 5. `check zoom 5 3` waits for the land with the number 5 and comes down to place 3.
 
 use controls::Moves;
 use rolling_dunes::make::{Origin, Sand};
@@ -350,6 +350,10 @@ fn zoom(seed: u32, place: usize) {
         fast * 100.,
         jump * 100.
     );
+    // the clock says that every picture was in time, as with a very fast graphics card
+    let long = all.len() as f32 / 60.;
+    println!("All in all {long:.1} s, if no picture had to wait for the graphics card");
+    assert!(long < 6.5, "a new land takes too long, however fast the graphics card is");
     assert!(down > 5., "it goes dark before anybody is there");
     assert!(jump < 0.0015 && fast < 0.025, "the view jumps");
     assert!(often < 12. && most < 60., "pictures have to wait");

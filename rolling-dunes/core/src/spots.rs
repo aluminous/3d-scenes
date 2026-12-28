@@ -105,7 +105,7 @@ async fn unlike(
                 let off = (row[on(first[0] + i as i32 * by + to[0])] - here[j * n + i] - wanted) * scale;
                 sum[j * n + i] += much * (off * off).min(0.06);
             }
-            work.step(n as u32 / 256 + 1).await;
+            work.step(n as u32 / 512 + 1).await;
         }
     }
     sum
@@ -122,7 +122,7 @@ async fn least(v: &[f32], n: usize, r: usize, work: &mut Work) -> Vec<f32> {
                 let (k, line) = (i / step % n, i / other % n * other);
                 (0..=2 * r).map(|d| v[line + (k + n + d - r) % n * step]).fold(f32::MAX, f32::min)
             }));
-            work.step(((n * r) >> 9) as u32).await;
+            work.step(((n * r) >> 7) as u32).await;
         }
         v = next;
     }
@@ -170,7 +170,7 @@ pub async fn find(
         let mut v = unlike(land, *place, &known(*place)[0], [0; 2], n, 2, true, work).await;
         for (i, v) in v.iter_mut().enumerate() {
             if i % n == 0 {
-                work.step(n as u32 / 32).await;
+                work.step(n as u32 / 8).await;
             }
             let close = [0., 0.25, 0.5, 0.75].map(|k| rocks_at(i, k * 360., 8. * land.cell));
             *v += 0.5 * close.iter().fold(rocks_at(i, 0., 0.), |a, b| a.max(*b));
