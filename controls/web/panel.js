@@ -81,7 +81,8 @@ export function sections(about, app = false) {
  * changed(id, value): something is another way now, whoever has done that.
  * app: the panel lies over the scene in the app. shown(aside): the controls have come, or have been put aside.
  *
- * A scene may also have refuses(id): why a control can't be used here, in words.
+ * A scene may also have refuses(id): why a control can't be used here, in words. With controls that have `changes` in
+ * their description it has choices(id): the names of what there is to choose from now.
  */
 export function panel({ about, scene, canvas, keep, changed = () => {}, app = false, shown = () => {} }) {
   for (const [name, value] of Object.entries(about.theme ?? {})) document.documentElement.style.setProperty(`--${name}`, name === "round" ? `${value}px` : value);
@@ -169,17 +170,41 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
       e.append(group(list, label));
     } else if (c.choices || c.toggle) {
       if (c.toggle || c.choices.join() === "Off,On") e.classList.add("toggle");
-      const names = c.choices ?? ["Off", "On"];
+      let names = c.choices ?? ["Off", "On"], list = [];
       const values = c.values ?? names.map((_, i) => i);
-      const list = names.map((name, i) => button({ textContent: name, title: c.titles?.[i] ?? "", onclick: () => use(values[i]) }));
-      const nearest = (v) => values.findIndex((x) => Math.abs(x - v) < 0.01); // -1: none of them, such as after walking away
+      const value = (i) => values[i] ?? i;
+      const nearest = (v) => names.findIndex((_, i) => Math.abs(value(i) - v) < 0.01); // -1: none of them, such as after walking away
+      const fresh = () => {
+        list = names.map((name, i) => {
+          const b = button({ textContent: name, title: c.titles?.[i] ?? "", onclick: () => use(value(i)) });
+          if (c.pictures) { // all of them side by side in one file
+            const picture = make("span", {});
+            Object.assign(picture.style, { backgroundImage: `url(${c.pictures})`, backgroundSize: `${names.length * 100}% auto`, backgroundPositionX: `${(i / Math.max(1, names.length - 1)) * 100}%` });
+            b.prepend(picture);
+          }
+          return b;
+        });
+        return list;
+      };
       it.text = () => names[nearest(it.value)] ?? "";
       it.show = (v) => list.forEach((b, i) => b.setAttribute("aria-pressed", i === nearest(v)));
-      e.append(group(list, label, names.length > 5));
+      const box = group(fresh(), label, names.length > 5 && !c.pictures);
+      if (c.pictures) box.classList.add("pictures");
+      if (c.changes) { // the scene says what there is to choose from just now
+        it.look = () => {
+          const now = scene().choices(c.id);
+          if (now.join() === names.join()) return;
+          names = [...now];
+          box.replaceChildren(...fresh());
+          box.classList.toggle("strip", names.length > 5);
+          if (it.value !== undefined) it.show(it.value);
+        };
+      }
+      e.append(box);
     } else {
       const slider = make("input", { type: "range", min: c.from, max: c.to, step: c.step ?? (c.to - c.from) / 100 });
       slider.setAttribute("aria-labelledby", label.id);
-      it.text = () => (c.id === "hour" ? clock(it.value) : c.from === 0 && c.to === 1 ? `${Math.round(it.value * 100)}\u00a0%` : String(+it.value.toFixed(2)));
+      it.text = () => (c.id === "hour" ? clock(it.value) : c.from === 0 && c.to === 1 ? `${Math.round(it.value * 100)}\u00a0%` : String(+it.value.toFixed(2)) + (c.unit ? `\u00a0${c.unit}` : ""));
       it.show = (v) => {
         slider.value = v;
         slider.setAttribute("aria-valuetext", says.textContent = it.text());

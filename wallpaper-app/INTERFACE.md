@@ -93,6 +93,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 - `theme` has the colors `ink`, `paper` and `accent`, and `round`, how round the corners are in pixels.
 - A setting with `"wallpaper_only": true` is not on the page. With a list of its last choices, only those are missing there.
 - `live` holds what makes sense only while somebody looks: other sliders and choices, a `toggle`, or `actions`, buttons that do something once. With the `id` of a setting it changes only what it names, so that the page can have another default or more choices.
+- A slider can have a `unit`, such as `"m/s"`. Choices can have `pictures`, a file with a picture for each of them side by side, and `"changes": true` if the scene itself says what there is to choose from (`choices(id)` in the page).
 - `wallpaper_only` is the other way round: `true`, or the last ones of the choices.
 
 What the page does with that, and what the scene has to answer: [`controls`](../controls/README.md).

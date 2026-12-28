@@ -16,12 +16,14 @@ const ABOUT = {
   ],
   live: [
     { id: "place", default: 1 },
+    { id: "view", name: "View", choices: [], changes: true },
+    { id: "swell", name: "Swell", from: 0, to: 2, unit: "m", default: 1 },
     { id: "land", name: "Shape", actions: [{ id: "generate", name: "Generate" }, { id: "first", name: "Back" }] },
     ...Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, name: `Slider ${i}`, from: 0, to: 1, default: 0 })),
   ],
   sections: [
-    { name: "Place", controls: ["place"] },
-    { name: "Weather", controls: ["hour", "wind", ...Array.from({ length: 12 }, (_, i) => `s${i}`)] },
+    { name: "Place", controls: ["place", "view"] },
+    { name: "Weather", controls: ["hour", "wind", "swell", ...Array.from({ length: 12 }, (_, i) => `s${i}`)] },
     { name: "Terrain", controls: ["land"] },
     { name: "Performance", controls: ["resolution"] },
   ],
@@ -30,14 +32,14 @@ const PAGE = `<!DOCTYPE html><link rel="stylesheet" href="panel.css">
 <style>:root{--ink:#fff;--paper:#222;--accent:#f80;--round:10px}*{box-sizing:border-box}canvas{position:fixed;inset:0;width:100%;height:100%}</style>
 <canvas tabindex="0"></canvas><script type="module">
 import { panel } from "./panel.js";
-const is = { hour: 9, first: 0 }, calls = [];
-const scene = { set_control(id, v) { calls.push([id, v]); is[id] = v; }, act(id) { calls.push([id]); }, control: (id) => is[id], news: () => is.news };
+const is = { hour: 9, first: 0, view: 0 }, calls = [], views = ["Near", "Far"];
+const scene = { set_control(id, v) { calls.push([id, v]); is[id] = v; }, act(id) { calls.push([id]); }, control: (id) => is[id], news: () => is.news, choices: () => views };
 const kept = { resolution: 0.5 };
 const keep = { get: (k, other) => kept[k] ?? other, set: (k, v) => { kept[k] = v; } };
 const p = panel({ about: ${JSON.stringify(ABOUT)}, scene: () => scene, canvas: document.querySelector("canvas"), keep });
 p.restore();
 addEventListener("keydown", (e) => { if (e.code === "KeyH") p.toggle(); });
-Object.assign(window, { is, calls, kept, p });
+Object.assign(window, { is, calls, kept, p, views });
 (function look(t) { p.look(t); requestAnimationFrame(look); })(0);
 </script>`;
 
@@ -131,4 +133,20 @@ it("the scene has the last word", async () => {
   assert.deepEqual(await page.evaluate(() => calls.at(-1)), ["place", 0]);
   await tab("Terrain").click();
   assert.ok(await page.getByText("Back", { exact: true }).isDisabled());
+});
+
+it("shows the choices that the scene has just now", async () => {
+  const names = () => page.locator("[data-id=view] button").allInnerTexts();
+  assert.deepEqual(await names(), ["Near", "Far"]);
+  await page.click("[data-id=view] button:text-is('Far')");
+  assert.equal(await page.evaluate("is.view"), 1);
+  await page.evaluate("views.splice(0, 2, 'Roof', 'Bridge', 'Gate')");
+  await page.waitForTimeout(250);
+  assert.deepEqual(await names(), ["Roof", "Bridge", "Gate"]);
+  assert.equal(await page.getAttribute("[data-id=view] button:text-is('Bridge')", "aria-pressed"), "true");
+});
+
+it("names the unit of a slider", async () => {
+  await page.click(".tabs button:text-is('Weather')");
+  assert.equal(await page.innerText("[data-id=swell] output"), "1\u00a0m");
 });
