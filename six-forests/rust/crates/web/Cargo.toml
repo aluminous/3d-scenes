@@ -10,6 +10,7 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+controls.workspace = true
 forest.workspace = true
 grow.workspace = true
 wgpu = { workspace = true, features = ["webgpu"] }

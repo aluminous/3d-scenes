@@ -4,16 +4,17 @@ mod map;
 mod status;
 mod surface;
 
+use controls::{Beat, Hands};
 use forest::{
-    camera::{Key, Mode},
     engine::Thunder,
     gpu::textures::{Atlas, BARK, GROUND, LEAF, Sources},
     scene::{Loader, Options, Scene, Stage},
     state::{Tier, Weather},
+    visitor::steer,
 };
-use glam::{dvec2, dvec3};
+use glam::dvec3;
 use grow::world::{BIOMES, Grower, Progress, World};
-use status::{Sounds, Status};
+use status::{MODES, Sounds, Status};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
@@ -57,7 +58,14 @@ pub struct Forest {
     /// Frames that the graphics device has not finished yet, and whether it is gone for good.
     pending: Arc<AtomicU32>,
     lost: Arc<AtomicBool>,
+    hands: Hands,
+    beat: Beat,
+    still: bool,
+    /// The share of the screen's pixels, along an edge, that somebody has chosen. 0: as many as go well.
+    resolution: f64,
 }
+controls::page_hands!(Forest, hands);
+controls::page_panel!(Forest);
 
 #[wasm_bindgen]
 impl Forest {
@@ -79,7 +87,20 @@ impl Forest {
         let chance = (js_sys::Math::random() * f64::from(u32::MAX)) as u32;
         let options = Options { seed, chance, tier, quality: tier.quality(), format: canvas.format(), squeeze: true };
         let phase = Some(Phase::Loading(Box::new(Loader::new(gpu, options))));
-        Ok(Forest { canvas, phase, seed, thunder: None, tier, calm, pending: Default::default(), lost })
+        Ok(Forest {
+            canvas,
+            phase,
+            seed,
+            thunder: None,
+            tier,
+            calm,
+            pending: Default::default(),
+            lost,
+            hands: Hands::new(true),
+            beat: Beat::new(60.0),
+            still: false,
+            resolution: 0.0,
+        })
     }
 
     /// Whether the graphics device is gone. Only a reload brings the forest back then.
@@ -173,12 +194,23 @@ impl Forest {
 
     // ---- running
 
-    /// Let so many milliseconds pass and draw.
+    /// The screen shows a picture at `now`, in milliseconds. Is one of ours due for it?
+    pub fn due(&mut self, now: f64) -> bool {
+        self.beat.due(now).is_some()
+    }
+
+    /// Let so many milliseconds pass, do what the hands want, and draw.
     pub fn frame(&mut self, ms: f64) {
         let Some(Phase::Running(scene)) = &mut self.phase else { return };
-        scene.engine.keep_pace(ms / 1000.0);
         let (width, height, dpr) = self.canvas.room();
-        scene.engine.dpr = dpr;
+        let mut moves = self.hands.next(ms as f32 / 1000.0);
+        moves.pause = self.still.into();
+        moves.tap = [0.0; 3]; // what a tap does depends on the controls: the page calls `focus_at`
+        steer(&mut scene.engine, &moves, height.min(width * 1.2));
+        scene.engine.pace.wanted_ms = 1000.0 / if self.beat.rate == 30.0 { 30.0 } else { 60.0 };
+        scene.engine.keep_pace(ms / 1000.0);
+        scene.engine.exact = self.resolution > 0.0;
+        scene.engine.dpr = if scene.engine.exact { dpr * self.resolution } else { dpr };
         let size = scene.engine.resolution(width, height);
         let Some(picture) = self.canvas.next(scene.gpu(), size) else { return };
         let view = picture.texture.create_view(&Default::default());
@@ -231,14 +263,6 @@ impl Forest {
         self.world().map_or_else(Vec::new, |w| w.trail.iter().flat_map(|p| [p.x as f32, p.z as f32]).collect())
     }
 
-    pub fn weather_names(&self) -> Vec<String> {
-        Weather::ALL.iter().map(|w| w.name().to_string()).collect()
-    }
-
-    pub fn biome_names(&self) -> Vec<String> {
-        BIOMES.iter().map(|b| b.name.to_string()).collect()
-    }
-
     // ---- time and weather
 
     pub fn set_hour(&mut self, hour: f64) {
@@ -274,12 +298,6 @@ impl Forest {
 
     // ---- camera
 
-    /// "tour", "walk" or "fly".
-    pub fn take(&mut self, mode: &str) {
-        let mode = status::mode_from(mode);
-        self.change(|scene| scene.engine.rig.take(mode));
-    }
-
     /// Walk or fly on from an exact place, such as the one before a reload.
     pub fn resume(&mut self, mode: &str, x: f64, y: f64, z: f64, yaw: f64, pitch: f64) {
         let mode = status::mode_from(mode);
@@ -287,14 +305,6 @@ impl Forest {
             let rig = &mut scene.engine.rig;
             (rig.pos, rig.yaw, rig.pitch) = (dvec3(x, y, z), yaw, pitch);
             rig.take(mode);
-        });
-    }
-
-    /// Visit a country, by its place in `biome_names`.
-    pub fn go_to(&mut self, biome: usize) {
-        self.change(|scene| {
-            let light = scene.engine.light().dir;
-            scene.engine.rig.go_to(biome.min(BIOMES.len() - 1), light);
         });
     }
 
@@ -306,62 +316,9 @@ impl Forest {
         });
     }
 
-    /// Press or release a key. Returns whether that changed the camera mode.
-    pub fn key(&mut self, name: &str, down: bool) -> bool {
-        let key = match name {
-            "forward" => Key::Forward,
-            "back" => Key::Back,
-            "left" => Key::Left,
-            "right" => Key::Right,
-            "up" => Key::Up,
-            "down" => Key::Down,
-            "look-left" => Key::LookLeft,
-            "look-right" => Key::LookRight,
-            _ => Key::Fast,
-        };
-        self.steer(|scene| scene.engine.rig.press(key, down))
-    }
-
-    pub fn release_keys(&mut self) {
-        self.change(|scene| scene.engine.rig.release_all());
-    }
-
-    /// The thumb stick: right and back, -1 to 1.
-    pub fn stick(&mut self, x: f64, y: f64) {
-        self.change(|scene| scene.engine.rig.stick = dvec2(x, y));
-    }
-
-    /// Look around by a drag of so many pixels. Returns whether that changed the camera mode.
-    pub fn look(&mut self, dx: f64, dy: f64) -> bool {
-        self.steer(|scene| scene.engine.rig.look(dx, dy))
-    }
-
-    /// Zoom by a turn of the wheel. Returns whether that changed the camera mode.
-    pub fn zoom(&mut self, delta: f64) -> bool {
-        self.steer(|scene| scene.engine.rig.zoom((-delta * 0.001).exp()))
-    }
-
     /// Focus on a point of the picture, -1 to 1 with y up. Returns whether the lens took it.
     pub fn focus_at(&mut self, x: f64, y: f64) -> bool {
         self.scene_mut().is_some_and(|scene| scene.engine.focus_at(x, y).is_some())
-    }
-
-    pub fn autofocus(&mut self) {
-        self.change(|scene| scene.engine.rig.manual_focus = None);
-    }
-
-    pub fn set_focal(&mut self, mm: f64) {
-        self.change(|scene| {
-            scene.engine.rig.end_tour(Mode::Walk);
-            scene.engine.rig.lens.focal = mm;
-        });
-    }
-
-    pub fn set_aperture(&mut self, f: f64) {
-        self.change(|scene| {
-            scene.engine.rig.end_tour(Mode::Walk);
-            scene.engine.rig.lens.f = f;
-        });
     }
 
     /// Exposure in stops.
@@ -386,17 +343,6 @@ impl Forest {
         if format != before {
             self.change(|scene| scene.set_format(format));
         }
-    }
-
-    /// "low", "medium", "high", or "auto" to follow the speed of the machine.
-    pub fn set_detail(&mut self, name: &str) {
-        let tier = status::tier_from(name);
-        self.change(|scene| {
-            scene.engine.s.auto_tier = tier.is_none();
-            if let Some(tier) = tier {
-                scene.engine.set_tier(tier);
-            }
-        });
     }
 }
 
@@ -427,14 +373,89 @@ impl Forest {
             act(scene);
         }
     }
+}
 
-    /// Like `change`, and tells whether the camera mode is another one now.
-    fn steer(&mut self, act: impl FnOnce(&mut Scene)) -> bool {
-        let mode = |scene: &Scene| -> Mode { scene.engine.rig.mode };
-        self.scene_mut().is_some_and(|scene| {
-            let before = mode(scene);
-            act(scene);
-            before != mode(scene)
+/// The apertures to choose from.
+const STOPS: [f64; 8] = [1.4, 2.0, 2.8, 4.0, 5.6, 8.0, 11.0, 16.0];
+
+impl controls::Panel for Forest {
+    fn set(&mut self, id: &str, value: f32) {
+        let (number, value) = (value.max(0.0) as usize, f64::from(value));
+        match id {
+            "still" => self.still = number > 0,
+            "rate" => self.beat.rate = value.max(0.0) as f32,
+            "resolution" => self.resolution = value.clamp(0.0, 1.0),
+            _ => {}
+        }
+        self.change(|scene| {
+            let engine = &mut scene.engine;
+            match id {
+                "forest" => {
+                    let light = engine.light().dir;
+                    engine.rig.go_to(number.clamp(1, BIOMES.len()) - 1, light);
+                }
+                "mode" => engine.rig.take(MODES[number.min(MODES.len() - 1)].1),
+                "hour" => engine.s.hour = value.rem_euclid(24.0),
+                "passes" => {
+                    engine.s.play = value > 0.0;
+                    if engine.s.play {
+                        engine.s.rate = value;
+                    }
+                }
+                "weather" => match number.checked_sub(1) {
+                    None => engine.s.auto = true,
+                    Some(i) => (engine.s.weather, engine.s.auto) = (Weather::ALL[i.min(Weather::ALL.len() - 1)], false),
+                },
+                "focal" => {
+                    engine.rig.step_in();
+                    engine.rig.lens.focal = value.clamp(14.0, 135.0);
+                }
+                "aperture" => {
+                    engine.rig.step_in();
+                    engine.rig.lens.f = value.clamp(1.4, 16.0);
+                }
+                "ev" => engine.s.ev = value,
+                "quality" => {
+                    let tier = Tier::ALL.get(number);
+                    engine.s.auto_tier = tier.is_none();
+                    if let Some(tier) = tier {
+                        engine.set_tier(*tier);
+                    }
+                }
+                _ => {}
+            }
+        });
+    }
+
+    fn act(&mut self, id: &str, _luck: f32) {
+        if id == "autofocus" {
+            self.change(|scene| scene.engine.rig.manual_focus = None);
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<f32> {
+        let engine = &self.scene()?.engine;
+        let (s, rig) = (&engine.s, &engine.rig);
+        Some(match id {
+            "still" => self.still.into(),
+            "rate" => self.beat.rate,
+            "resolution" => self.resolution as f32,
+            "forest" => s.biome as f32 + 1.0,
+            "mode" => MODES.iter().position(|(_, mode)| *mode == rig.mode)? as f32,
+            "hour" => s.hour as f32,
+            "passes" => (if s.play { s.rate } else { 0.0 }) as f32,
+            "weather" if s.auto => 0.0,
+            "weather" => Weather::ALL.iter().position(|w| *w == s.weather)? as f32 + 1.0,
+            "focal" => rig.focal.round() as f32,
+            "aperture" => {
+                let off = |f: &f64| (f / rig.f).ln().abs();
+                STOPS.into_iter().min_by(|a, b| off(a).total_cmp(&off(b)))? as f32
+            }
+            "ev" => s.ev as f32,
+            "quality" if s.auto_tier => 3.0,
+            "quality" => Tier::ALL.iter().position(|tier| *tier == s.tier)? as f32,
+            "autofocus" => rig.manual_focus.is_some().into(),
+            _ => return None,
         })
     }
 }

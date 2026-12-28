@@ -12,94 +12,41 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=National+Park:wght@400;600;800&display=swap"
     />
+    <link rel="stylesheet" href="panel.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <canvas id="view" role="img" aria-label="A 3D forest. Drag to look around."></canvas>
+    <canvas
+      id="view"
+      tabindex="0"
+      role="img"
+      aria-label="A 3D forest. Drag, or press the left and right arrows, to look around. W, A, S and D walk, E and Q rise and sink, T goes on tour, space holds everything still, 1 to 6 choose a forest, H hides the controls."
+    ></canvas>
     <div id="load">
       <div>
         <canvas id="lmap" width="310" height="310" aria-hidden="true"></canvas>
-        <h1>Six forests</h1>
+        <h2>Six forests</h2>
         <p id="stage" role="status">Fetching the renderer</p>
         <i><b id="bar"></b></i>
       </div>
     </div>
     <header>
-      <strong>Six forests</strong>
+      <h1>Six forests</h1>
       <span id="where"></span>
-      <span id="optics"></span>
     </header>
-    <p id="hint" hidden></p>
     <div id="reticle" hidden></div>
-    <div id="stick" hidden><i></i></div>
-    <section id="map" class="panel" aria-label="Map" hidden>
+    <div id="stick" hidden aria-hidden="true"><i></i></div>
+    <!-- goes into the controls -->
+    <div id="map" hidden>
       <canvas id="mapc" width="310" height="310" role="img" aria-label="Map of the world. Click to go there."></canvas>
-      <div id="biomes" class="chips" role="group" aria-label="Go to"></div>
       <form id="seedf">
-        <label for="seed">Seed</label>
+        <label for="seed">Another land grows from every seed</label>
         <input id="seed" type="text" autocomplete="off" maxlength="24" />
         <button id="grow">Grow</button>
         <button id="dice" type="button">Random</button>
+        <small id="count"></small>
       </form>
-      <small id="count"></small>
-    </section>
-    <section id="lens" class="panel" aria-label="Lens and picture" hidden>
-      <label for="focal">
-        Focal length
-        <output aria-live="off" id="focalv"></output>
-      </label>
-      <input id="focal" type="range" min="0" max="100" step="1" />
-      <label for="fstop">
-        Aperture
-        <output aria-live="off" id="fstopv"></output>
-      </label>
-      <input id="fstop" type="range" min="0" max="100" step="1" />
-      <label for="ev">
-        Exposure
-        <output aria-live="off" id="evv"></output>
-      </label>
-      <input id="ev" type="range" min="-2" max="2" step=".1" value="0" />
-      <p id="hdr" hidden>
-        Highlights brighter than white
-        <button id="bright" aria-pressed="false">HDR</button>
-      </p>
-      <label for="rate">
-        Speed of time
-        <output aria-live="off" id="ratev"></output>
-      </label>
-      <input id="rate" type="range" min="-3" max="6" step=".5" value="1" />
-      <p>
-        Focus
-        <output aria-live="off" id="focusv"></output>
-        <button id="af">Autofocus</button>
-      </p>
-      <p>Detail</p>
-      <div id="tier" class="chips" role="group" aria-label="Detail"></div>
-      <small id="fps"></small>
-    </section>
-    <footer>
-      <div class="time">
-        <button id="play" aria-label="Pause time">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path class="pl" d="M8 5l11 7-11 7z" />
-            <path class="pa" d="M7 5h4v14H7zM14 5h4v14h-4z" />
-          </svg>
-        </button>
-        <label for="time" id="clock">06:54</label>
-        <input id="time" type="range" min="0" max="23.99" step=".01" aria-label="Time of day" />
-      </div>
-      <div class="row">
-        <div id="mode" class="seg" role="group" aria-label="Camera"></div>
-        <div id="weather" class="seg wide" role="group" aria-label="Weather"></div>
-        <div class="seg">
-          <button id="bmap" aria-pressed="false">Map</button>
-          <button id="blens" aria-pressed="false">Lens</button>
-          <button id="bsound" aria-pressed="false">Sound</button>
-          <button id="bhide">Hide</button>
-        </div>
-      </div>
-    </footer>
-    <button id="show" hidden>Show controls</button>
+    </div>
     <script type="module" src="app.js"></script>
   </body>
 </html>

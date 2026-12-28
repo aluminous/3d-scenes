@@ -9,6 +9,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+controls = { path = "../../controls" }
 grow = { path = "crates/grow" }
 forest = { path = "crates/forest" }
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"] }
