@@ -414,11 +414,6 @@ impl Renderer {
         self.hidden.trouble()
     }
 
-    /// Where the graphics card has put the people that rays meet, in words, for whoever looks for a fault there.
-    pub fn people_for_rays(&self) -> Option<&str> {
-        self.screen.rays.as_ref()?.people()
-    }
-
     pub fn has(&self, key: Key) -> bool {
         self.stretches.iter().any(|s| s.key == key)
     }
