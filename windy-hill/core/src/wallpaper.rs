@@ -110,26 +110,40 @@ fn effort(quality: u32) -> (Effort, f64) {
     (Effort { panorama, tiles: 120., blades, samples: 4, fine: quality > 1, starlings, extras: quality > 0 }, sharp)
 }
 
+/// Hours of the day and their light.
+const TABLE: [[f64; 2]; 12] = [
+    [0., 1.],
+    [4.5, 1.],
+    [5.8, 1.22],
+    [6.8, 1.42],
+    [9., 1.68],
+    [12., 2.],
+    [12., 0.],
+    [15., 0.2],
+    [17.5, 0.5],
+    [19., 0.72],
+    [20.5, 0.9],
+    [22., 1.],
+];
+
 /// The light of an hour of the day: 0 noon, 1 night, nearly 2 just before noon.
-fn light(hour: f64) -> f64 {
-    const TABLE: [[f64; 2]; 12] = [
-        [0., 1.],
-        [4.5, 1.],
-        [5.8, 1.22],
-        [6.8, 1.42],
-        [9., 1.68],
-        [12., 2.],
-        [12., 0.],
-        [15., 0.2],
-        [17.5, 0.5],
-        [19., 0.72],
-        [20.5, 0.9],
-        [22., 1.],
-    ];
+pub fn light(hour: f64) -> f64 {
     let hour = if hour.is_finite() { hour.rem_euclid(24.) } else { 12. };
     let after = TABLE.iter().position(|t| t[0] > hour).unwrap_or(TABLE.len());
     let [from, light] = TABLE[after - 1];
     TABLE.get(after).map_or(1., |to| mix(light, to[1], (hour - from) / (to[0] - from)))
+}
+
+/// The other way round: an hour of the day that has this light. For the night, midnight.
+pub fn hour_of(light: f64) -> f64 {
+    let light = light.rem_euclid(2.);
+    if light == 1. {
+        return 0.;
+    }
+    let part = if light > 1. { &TABLE[1..6] } else { &TABLE[6..] };
+    let after = part.iter().position(|t| t[1] > light).unwrap_or(part.len() - 1).max(1);
+    let ([from, dark], [to, bright]) = (part[after - 1], part[after]);
+    mix(from, to, (light - dark) / (bright - dark))
 }
 
 /// A setting, or its default if there is none.
@@ -315,6 +329,14 @@ mod tests {
         for name in VIEWS.iter().map(|v| v.name).chain(["Another each time", "Round trip"]) {
             at +=
                 json[at..].find(&format!("\"{name}\"")).unwrap_or_else(|| panic!("{name} is missing or out of order"));
+        }
+    }
+
+    #[test]
+    fn every_light_has_an_hour() {
+        for i in 0..200 {
+            let wanted = f64::from(i) / 100.;
+            assert!((light(hour_of(wanted)) - wanted).abs() < 1e-9, "{wanted}: {}", hour_of(wanted));
         }
     }
 

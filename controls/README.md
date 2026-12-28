@@ -51,7 +51,7 @@ To use them:
 - The looks come from `theme` in the `scene.json`, and the font from the page.
 - What is the page's own, such as sound or links to places, goes in between: see `face` in `shipping-yard/web/main.js`.
 
-The rolling dunes, the overgrown yard and the brutalist city have these. The other pages still have controls of their own. In the app they lie over the scene in a web page, `wallpaper-app/android/panel.html`, so far only in the trial app.
+The rolling dunes, the overgrown yard, the brutalist city and the windy hill have these. The other pages still have controls of their own. In the app they lie over the scene in a web page, `wallpaper-app/android/panel.html`, so far only in the trial app.
 
 So far the pages of the overgrown yard, the brutalist city and the rolling dunes do that. The other pages have the same keys, but still listen to them with code of their own.
 

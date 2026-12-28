@@ -880,6 +880,7 @@ dependencies = [
 name = "web"
 version = "0.1.0"
 dependencies = [
+ "controls",
  "js-sys",
  "wasm-bindgen",
  "wasm-bindgen-futures",
