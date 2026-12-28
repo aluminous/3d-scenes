@@ -87,6 +87,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         Drawer drawer = drawer();
         if (hands != null) drawer.onMove = hands::makeWay;
         root.addView(drawer, new FrameLayout.LayoutParams(-1, -1));
+        drawer.requestApplyInsets(); // when it takes over from the panel, the others have been told of the bars long ago
     }
     private void panel() {
         panel = new Panel(this, scene, new Panel.Page() {
