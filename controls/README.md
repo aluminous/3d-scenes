@@ -48,9 +48,10 @@ To use them:
 
 - In Rust, the class that JavaScript sees is a `Panel` (`set`, `act`, `get`, `news`) and gets its calls with `controls::page_panel!(Stage);`. The scene has the last word: the page asks it ten times a second how everything stands. So a tour that a hand has stopped, or an hour that goes on, is seen by itself.
 - In the page, `panel({ about, scene, canvas, keep, changed })`, then `restore()` once the scene is there and whenever it had to be made again, and `look(now)` in every frame. `rolling-dunes/web/page.js` shows how.
-- The page gives the looks: `--ink`, `--paper`, `--accent`, `--round`, and its font.
+- The looks come from `theme` in the `scene.json`, and the font from the page.
+- What is the page's own, such as sound or links to places, goes in between: see `face` in `shipping-yard/web/main.js`.
 
-The rolling dunes are the first page with these. The others still have controls of their own.
+The rolling dunes, the overgrown yard and the brutalist city have these. The other pages still have controls of their own. In the app they lie over the scene in a web page, `wallpaper-app/android/panel.html`, so far only in the trial app.
 
 So far the pages of the overgrown yard, the brutalist city and the rolling dunes do that. The other pages have the same keys, but still listen to them with code of their own.
 

@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -20,12 +21,16 @@ final class Hands extends FrameLayout {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float[] thumb;
     private View lifts;
+    /** A finger has tapped the scene, and the key H was pressed: for the controls, if they want to know. */
+    Runnable onTap = () -> {}, onH = () -> {};
+    private final GestureDetector taps;
 
     Hands(Context c, Scene scene, Stage stage) {
         super(c);
         this.stage = stage;
         dp = getResources().getDisplayMetrics().density;
         setWillNotDraw(false);
+        taps = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() { @Override public boolean onSingleTapUp(MotionEvent e) { onTap.run(); return true; } });
         // keys go to the scene until somebody moves on to the settings with Tab
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -59,6 +64,7 @@ final class Hands extends FrameLayout {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         int a = e.getActionMasked(), i = e.getActionIndex();
+        taps.onTouchEvent(e);
         switch (a) {
             case MotionEvent.ACTION_DOWN: requestFocus(); // and on
             case MotionEvent.ACTION_POINTER_DOWN: finger(e, i, Native.DOWN); break;
@@ -90,6 +96,7 @@ final class Hands extends FrameLayout {
     @Override public boolean onKeyDown(int code, KeyEvent e) {
         if (e.isCtrlPressed() || e.isMetaPressed() || e.isAltPressed()) return super.onKeyDown(code, e);
         if (code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_BUTTON_START) { if (e.getRepeatCount() == 0) stage.pause(); return true; }
+        if (code == KeyEvent.KEYCODE_H && e.getRepeatCount() == 0) { onH.run(); return true; }
         String name = name(code);
         return name != null && stage.key(name, true) || super.onKeyDown(code, e);
     }

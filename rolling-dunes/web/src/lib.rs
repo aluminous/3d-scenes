@@ -331,6 +331,7 @@ impl Panel for Dunes {
             },
             "land" => a.seed as f32,
             "sand" => a.sand as f32,
+            "generate" => 1.,
             "first" => (a.seed != 0) as u32 as f32,
             "resolution" => a.share,
             "gsr2" => a.gsr2 as u32 as f32,

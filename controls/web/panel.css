@@ -1,5 +1,5 @@
-/* The controls that panel.js makes. A page sets --ink, --paper, --accent and --round, and its font on the body. */
-.panel{position:fixed;left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));max-width:600px;margin:0 auto;display:flex;flex-direction:column;gap:8px;pointer-events:none;color:var(--ink)}
+/* The controls that panel.js makes. A page sets its font on the body; --ink, --paper, --accent and --round come from the scene.json. In the app --safe-top and the like tell where the system's bars are. */
+.panel{position:fixed;left:max(12px,var(--safe-left,env(safe-area-inset-left,0px)));right:max(12px,var(--safe-right,env(safe-area-inset-right,0px)));bottom:max(12px,var(--safe-bottom,env(safe-area-inset-bottom,0px)));max-width:600px;margin:0 auto;display:flex;flex-direction:column;gap:8px;pointer-events:none;color:var(--ink)}
 .panel>*{pointer-events:auto}
 .panel button,.lift button{font:inherit;color:inherit;background:none;border:0;border-radius:calc(var(--round)*.6);min-height:44px;padding:6px 14px;cursor:pointer;white-space:nowrap}
 @media (hover:hover){.panel button:hover,.lift button:hover{background:color-mix(in srgb,var(--ink) 12%,transparent)}}
@@ -22,6 +22,10 @@
 .name span{opacity:.8}
 .name output{font-variant-numeric:tabular-nums;text-align:right}
 .plain .name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.control small{display:block;font-size:13px;opacity:.75;padding:2px 0 4px;text-wrap:pretty}
+.control.off .choices{opacity:.4}
+.toggle{flex-wrap:wrap}
+.toggle small{flex-basis:100%}
 .choices{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 0 -8px;position:relative}
 .toggle{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .toggle .choices{margin:0;flex:none}
@@ -45,9 +49,9 @@
 .control.here{animation:here 1.4s ease-out}
 @keyframes here{from{background:color-mix(in srgb,var(--accent) 45%,transparent)}}
 
-.lift{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));display:grid;padding:4px;color:var(--ink)}
+.lift{position:fixed;right:max(12px,var(--safe-right,env(safe-area-inset-right,0px)));bottom:calc(76px + var(--safe-bottom,env(safe-area-inset-bottom,0px)));display:grid;padding:4px;color:var(--ink)}
 .lift button{width:48px;min-height:48px;padding:0;display:grid;place-items:center;touch-action:none;-webkit-user-select:none;user-select:none}
-.word{position:fixed;left:20px;top:76px;margin:0;padding:8px 16px;max-width:min(86vw,46ch);color:var(--ink);font-variant-numeric:tabular-nums;pointer-events:none}
+.word{position:fixed;left:20px;top:calc(76px + var(--safe-top,0px));margin:0;padding:8px 16px;max-width:min(86vw,46ch);color:var(--ink);font-variant-numeric:tabular-nums;pointer-events:none}
 .panel [hidden],.lift[hidden],.word[hidden],.panel .back[hidden]{display:none}
 body.aside h1{display:none}
 @media (max-width:600px){ /* full screen is a matter of the browser there */
@@ -56,5 +60,6 @@ body.aside h1{display:none}
   .tabs button{padding:6px 5px;font-size:14px}
   .tools button:first-child{display:none}
 }
-@media (max-height:480px){.sheet{max-height:calc(100dvh - 84px)}}
+@media (max-height:480px){.sheet{max-height:calc(100dvh - 84px - var(--safe-top,0px) - var(--safe-bottom,0px))}}
 @media (prefers-reduced-motion:reduce){.panel *,.panel{transition:none!important;animation:none!important}}
+@media (max-width:374px){.tabs button{font-size:13px;padding:6px 4px}}
