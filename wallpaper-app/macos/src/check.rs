@@ -36,7 +36,7 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
     let (mut wrong, mut without) = (0, 0);
     for (name, quality, hour, settings, extras) in &cases {
         let start = Instant::now();
-        let result = one(api, [w, h], *quality, o.frames.unwrap_or(40), &Input { hour: *hour, settings: *settings, extras: *extras, headroom: o.headroom.unwrap_or(1.0), resolution: o.resolution.unwrap_or(0.0), ..Default::default() }, None).and_then(|rgba| {
+        let result = one(api, [w, h], *quality, o.frames.unwrap_or(40), &Input { hour: *hour, settings: *settings, extras: *extras, headroom: o.headroom.unwrap_or(1.0), share: o.resolution.unwrap_or(1.0), native: o.resolution.is_some(), ..Default::default() }, None).and_then(|rgba| {
             let file = format!("pictures/{}-{name}.png", scene.id);
             save(&file, w, h, &rgba).map_err(|e| format!("{file}: {e}"))?;
             // a picture of one color is what a scene leaves when its shaders do nothing
@@ -53,7 +53,7 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
     // what is done by hand has to show. The same frames with nothing done tell what would have changed anyway
     let mut tries = 0;
     if !scene.hands.is_empty() && o.extras == 0 && o.only.as_ref().is_none_or(|only| "by-hand".contains(only)) {
-        let input = Input { hour, settings: plain, resolution: o.resolution.unwrap_or(0.0), ..Default::default() };
+        let input = Input { hour, settings: plain, share: o.resolution.unwrap_or(1.0), native: o.resolution.is_some(), ..Default::default() };
         let still = Moves { on: 1, ..Default::default() };
         let run = |m: Moves| one(api, [w, h], 1, o.frames.unwrap_or(40), &input, Some(m));
         match run(still) {

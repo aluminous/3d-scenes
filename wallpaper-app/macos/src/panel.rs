@@ -34,7 +34,7 @@ pub struct Chosen {
 }
 impl Chosen {
     pub fn new(scene: &Scene, o: &Options) -> Self {
-        let look = Look { quality: o.quality.unwrap_or(2), fps: 0.0, settings: o.settings(scene), extras: o.extras, resolution: o.resolution.unwrap_or(0.0) };
+        let look = Look { quality: o.quality.unwrap_or(2), fps: 0.0, settings: o.settings(scene), extras: o.extras, resolution: o.resolution.unwrap_or(0.0), most: 1.0 };
         let mut c = Chosen { look, rate: o.fps.unwrap_or(0.0), day: o.hour.map_or(0, |_| FIXED), hour: o.hour.unwrap_or(12.0), can: None };
         if c.look.extras & METALFX != 0 { c.look.extras &= !GSR2; }
         c
