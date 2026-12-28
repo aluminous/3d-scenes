@@ -330,6 +330,9 @@ fn develop(light: vec3f, uv: vec2f, at: vec2f) -> vec3f {
   // the edges of a lens get less light
   let e = (uv - 0.5)*vec2f(min(f.size.x/f.size.y, 1.), min(f.size.y/f.size.x, 1.));
   c *= 1. - photo*0.55*dot(e, e);
+  // on a screen that can be brighter than white the curve sees less than all of what is bright
+  let by = above(c);
+  c /= by;
   // the photo look: shadows a little violet, bright parts like peach
   let deep = pow(c/0.2 + 1e-5, vec3f(1.22))*0.2;
   let graded = film(deep*vec3f(1.05, 0.975, 1.0)*1.15);
@@ -337,7 +340,7 @@ fn develop(light: vec3f, uv: vec2f, at: vec2f) -> vec3f {
   c = mix(plain, graded, photo);
   let y = bright(c);
   c += photo*(1. - night)*(mix(vec3f(0.010, -0.002, 0.016), vec3f(0.012, 0.002, -0.004), smoothstep(0.05, 0.6, y)))*smoothstep(0., 0.1, y);
-  c = pow(max(c, vec3f(0.)), vec3f(1./2.2))*f.shown.x;
+  c = brighter(pow(max(c, vec3f(0.)), vec3f(1./2.2)), by)*f.shown.x;
   // noise against bands, and a trace of grain
   let t = u32(f.wind.w*30.) & 1023u;
   let r = hash(vec2i(at), t) + hash(vec2i(at), t + 5000u) - 1.;

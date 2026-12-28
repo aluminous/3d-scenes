@@ -2,7 +2,7 @@
   "id": "shipping_yard", "name": "Overgrown yard", "about": "An abandoned container yard, taken over by palms and ivy.",
   "color": "#75735f",
   "theme": { "ink": "#f1f3e8", "paper": "#111712", "accent": "#f0a860", "round": 12 },
-  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution"],
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution", "hdr"],
   "settings": [
     { "id": "view", "name": "View", "choices": ["Alley", "Courtyard", "Garden", "The wall", "Inside a box", "Flower corner", "Rooftop", "Harbour"], "default": 1 },
     { "id": "tour", "name": "Move between views", "choices": ["Off", "On"], "default": 0 },

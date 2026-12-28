@@ -2,7 +2,7 @@
 #[macro_use]
 mod adapter;
 
-use adapter::{Core, Input};
+use adapter::{abi::HDR, Core, Input};
 use cube_of_sea::wallpaper::{self, Wallpaper};
 use wgpu::*;
 
@@ -15,6 +15,7 @@ fn input(i: &Input) -> wallpaper::Input {
 }
 
 impl Core for Sea {
+    const EXTRAS: u32 = HDR;
     // it can, but only by making everything again while the window waits
     const FIXED_QUALITY: bool = true;
 

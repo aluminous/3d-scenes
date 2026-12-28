@@ -4,7 +4,7 @@
   "about": "Redwoods, maples, pines, spruces, cypresses and cherry trees, grown from a seed, in any weather.",
   "color": "#5d6f58",
   "theme": { "ink": "#f6e7b4", "paper": "#3a2216", "accent": "#ff7a1a", "round": 12 },
-  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly"],
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "hdr"],
   "settings": [
     {
       "id": "forest",

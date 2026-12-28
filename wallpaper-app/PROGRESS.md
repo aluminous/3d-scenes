@@ -59,6 +59,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Hands: fingers, mouse, keys and game controllers mean the same in every scene, on the web, on Android and on the Mac. What they mean is worked out in `../controls`, and each scene gets it as `Moves` (INTERFACE.md). ABI 5. The wallpaper itself gets none of it.
 - The common controls of `../controls` for every scene, as on the web pages; the drawer is only for phones without a usable WebView. `controls/tests/app.test.mjs` goes through all of them with a made-up phone.
 - A choice of resolution and of up to as many frames a second as the screen shows. Only the overgrown yard and the brutalist city follow the resolution so far, as a trial. The other scenes still have ways of their own to draw less when it gets slow.
+- MetalFX and HDR on the Mac, with a switch for each (`macos/README.md`). ABI 6. Android does not offer them; the app for phones still builds.
 
 ## Speed on a phone
 

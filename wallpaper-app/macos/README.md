@@ -8,6 +8,8 @@ out/macos/scenes play windy-hill                 # a window, with its speed in t
 out/macos/scenes play windy-hill desktop=1       # as wallpaper, behind the icons
 out/macos/scenes play tabletop-city rays=1       # with rays; the box in the title bar and the key R switch them on and off
 out/macos/scenes play tabletop-city gsr2=1       # with GSR 2; its box and the key G do the same
+out/macos/scenes play windy-hill metalfx=1        # with MetalFX, in every scene; the key M
+out/macos/scenes play shipping-yard hdr=1        # brighter than white, in the scenes that can; the key H
 out/macos/scenes check                           # every scene in every setting, out of sight; pictures go to pictures/ where it is run
 out/macos/scenes bench                           # milliseconds a frame
 out/macos/scenes                                 # what else it takes
@@ -21,7 +23,8 @@ What a Mac needs of its own: `macos/`, `adapter/metal.rs`, and the parts of `ada
 
 - Drawn at the display's own pixels, and as often as the screen can by default. A scene that draws fewer pixels is stretched by the layer.
 - 8 bits a color, tagged as sRGB, so a screen that can show more colors does not oversaturate it.
-- `format=rgb10` and `format=half` try 10 bits and half floats, the second one in extended sRGB with extended dynamic range on.
+- `format=rgb10` tries 10 bits.
+- With HDR it holds half floats in extended sRGB, with extended dynamic range on. The title says how many times brighter than white the screen can be just now; that changes with its brightness, and the picture follows (`adapter/finish.rs`).
 - While the window is hidden or the display sleeps, nothing is drawn.
 
 ## Measured on 26 December 2026
@@ -65,12 +68,55 @@ Apple M5 with 10 graphics cores, macOS 27.3, wgpu 31.0.1.
 - With rays and GSR 2 off, the pictures of both cities are those from before they could do either.
 - The very first start of a scene takes 1 to 16 s (six forests the longest) while Metal compiles its shaders. It keeps them: archipelago then took 0.2 s instead of 2.4.
 - 10 bits and half floats cost nothing that could be measured (windy hill, overgrown yard).
-- Of what the scenes hand over as half floats, almost nothing is brighter than white: 1.46 at most in the six forests, 1.14 in the archipelago, 1.00 elsewhere. They squeeze all light into the range of an ordinary screen first.
+
+## MetalFX and HDR, measured on 28 December 2026
+
+The same Mac, but most scenes took up to twice as long as two days before. It is not the scenes or the program: the ones built on 26 December are as slow now. Why the graphics chip is slower is not known. So these numbers compare with each other only. Noon, 2560 x 1600, milliseconds a frame, the middle one of three runs.
+
+**With MetalFX**, scenes that know the way of every pixel let it put several frames together, in place of GSR 2 or their own way:
+
+| Scene | Without: low | Medium | High | MetalFX: low | Medium | High | GSR 2: low | Medium | High |
+|---|---|---|---|---|---|---|---|---|---|
+| Brutalist city | 8.5 | 13.7 | 21.8 | 9.1 | 15.5 | 23.4 | 7.6 | 11.5 | 19.3 |
+| Overgrown yard | 10.0 | 11.8 | 14.6 | 9.6 | 13.6 | 18.8 | | | |
+| Rolling dunes | 4.5 | 7.5 | 11.3 | 10.2 | 16.2 | 18.0 | 7.3 | 10.8 | 12.2 |
+| Tabletop city | 5.4 | 10.2 | 15.4 | 6.5 | 11.9 | 15.8 | 5.0 | 8.8 | 11.1 |
+
+For all others it makes one small picture larger:
+
+| Scene | Without: low | Medium | High | MetalFX: low | Medium | High |
+|---|---|---|---|---|---|---|
+| Archipelago | 6.0 | 11.0 | 20.3 | 8.0 | 12.9 | 21.6 |
+| Cube of sea | 4.3 | 6.5 | 8.8 | 6.9 | 8.3 | 9.2 |
+| Six forests | 11.6 | 20.1 | 36.6 | 10.9 | 20.1 | 32.9 |
+| Unfinished city | 5.4 | 7.1 | 11.9 | 7.0 | 8.8 | 10.6 |
+| Windy hill | 6.3 | 10.8 | 17.1 | 8.1 | 9.4 | 12.7 |
+
+- MetalFX itself takes a few milliseconds here, so it only pays where drawing is dear: with rays in the tabletop city (26 ms instead of 36 at high quality, one run), in the windy hill and, a little, in the six forests and the unfinished city at high quality.
+- GSR 2 is quicker than MetalFX in all three scenes that have both.
+- At low and medium quality the dunes and the tabletop city show more pixels with either of them than without, which is part of what it costs.
+
+**With HDR** a frame takes up to about a millisecond longer (one run). The brightest spot, where 1 is white in extended sRGB, 1.82 is four times as much light, and the screen is taken to manage that (`check hdr=1 headroom=4`):
+
+| Scene | By day | Evening or night |
+|---|---|---|
+| Archipelago | 1.1 to 1.5 | 1.8 |
+| Brutalist city | below 1 | 1.2, at night 1.8 |
+| Cube of sea | 1.1 to 1.4 | |
+| Overgrown yard | 1.5 to 1.8 | |
+| Rolling dunes | below 1, but 1.5 with the sun in view | |
+| Six forests | up to 1.0 | 1.3, at night 1.6 |
+| Tabletop city | 1.0 | up to 1.2 |
+
+The windy hill and the unfinished city are ink on paper, and nothing in them is brighter than that. They can't be played with `hdr=1`.
+
+`check metalfx=1`, `hdr=1` and both, by themselves and with rays, went through every scene without an error or an empty picture. Without them the pictures are those from before.
 
 ## Not done
 
 - **Seen on a screen.** The display was asleep, so colors on the glass, evenness of motion and `desktop=1` are untested. The window itself has run all the same: 60 frames a second at 2560 x 1600, and with rays 60 in the brutalist city and 54 to 58 in the tabletop city.
 - **Pace from the display.** The drawing thread counts time by itself, as on Android. `CADisplayLink` would say when the next picture is due, which matters at 120 Hz and with a changing rate.
-- **More colors and light.** For the wide colors and the brightness of a Mac's screen, each scene has to end its frame differently: P3 or extended range instead of sRGB.
+- **MetalFX and HDR on a lit screen.** The display was locked when they were made: nobody has seen them in a window, nor how the picture follows the brightness of the screen.
+- **More colors.** For the wide colors of a Mac's screen, each scene has to end its frame differently: P3 instead of sRGB.
 - Castaway cove, which has no scene library for the app yet.
 - Heat and battery over hours, other Macs, and several screens at once.

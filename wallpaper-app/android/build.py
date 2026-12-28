@@ -60,7 +60,7 @@ def read(folder):
     need(set(s) - {"benchmark", "live"} == {"id", "name", "about", "color", "uses", "settings", "sections", "theme"}, f, "needs exactly id, name, about, color, uses, settings, sections and theme, and may have benchmark and live")
     need(re.fullmatch(r"[a-z][a-z0-9_]*", s["id"]), f, "id: small letters, digits and _")
     need(re.fullmatch(r"#[0-9a-fA-F]{6}", s["color"]), f, "color: #rrggbb")
-    need(set(s["uses"]) <= {"hour", "tilt", "down", "page", "touch", "rays", "gsr2", "look", "zoom", "walk", "fly", "resolution"}, f, "uses: unknown input")
+    need(set(s["uses"]) <= {"hour", "tilt", "down", "page", "touch", "rays", "gsr2", "hdr", "look", "zoom", "walk", "fly", "resolution"}, f, "uses: unknown input")
     need(len(s["settings"]) <= 16, f, "at most 16 settings")
     need(len({t["name"] for t in s["settings"]}) == len(s["settings"]), f, "two settings with one name")
     for t in s["settings"]:

@@ -3,7 +3,9 @@
 use super::gpu::{Gpu, Tex};
 use super::pipes::Layouts;
 use super::{DEPTH, GFMT, HDR, SHADOW, Stock};
+use metalfx::{Seen, Temporal};
 use std::ops::Deref;
+use std::rc::Rc;
 use wgpu::*;
 
 const BLOOM: usize = 6;
@@ -66,12 +68,19 @@ impl Fog {
 
 /// Pictures at the size of the canvas.
 pub struct Full {
-    pub hist: [Own; 2],
+    /// The same one twice where MetalFX writes it, which keeps the earlier frames itself.
+    pub hist: [Rc<Own>; 2],
     pub bloom: Vec<Own>,
 }
 impl Full {
-    pub fn new(gpu: &Gpu, (w, h): (u32, u32)) -> Self {
-        let hist = ["history a", "history b"].map(|label| Own(gpu.target(label, w, h, HDR)));
+    pub fn new(gpu: &Gpu, (w, h): (u32, u32), metalfx: bool) -> Self {
+        let hist = if metalfx {
+            let one = gpu.tex("history", [w, h, 1], 1, TextureDimension::D2, HDR, metalfx::OUTPUT);
+            let one = Rc::new(Own(Tex { v: one.create_view(&Default::default()), t: one }));
+            [one.clone(), one]
+        } else {
+            ["history a", "history b"].map(|label| Rc::new(Own(gpu.target(label, w, h, HDR))))
+        };
         let size = |i: usize| ((w >> (i + 1)).max(1), (h >> (i + 1)).max(1));
         // at least one, however small the canvas
         let bloom = (0..BLOOM)
@@ -91,9 +100,11 @@ pub struct Inner {
     pub lit: Own,
     pub ao: Own,
     pub ao_soft: Own,
+    /// For MetalFX, if that puts the frames together.
+    pub ways: Option<Own>,
 }
 impl Inner {
-    pub fn new(gpu: &Gpu, (w, h): (u32, u32)) -> Self {
+    pub fn new(gpu: &Gpu, (w, h): (u32, u32), metalfx: bool) -> Self {
         let new = |label, w, h, format| Own(gpu.target(label, w, h, format));
         let half = |label| new(label, w.div_ceil(2), h.div_ceil(2), TextureFormat::Rg16Float);
         Self {
@@ -102,8 +113,16 @@ impl Inner {
             lit: new("lit", w, h, HDR),
             ao: half("ao"),
             ao_soft: half("ao soft"),
+            ways: metalfx.then(|| new("ways", w, h, GFMT[3])),
         }
     }
+}
+
+/// MetalFX for these pictures. None if it does not enlarge by as much as this.
+pub fn scaler(gpu: &Gpu, full: &Full, inner: &Inner) -> Option<Temporal> {
+    let ways = &inner.ways.as_ref()?.t;
+    let seen = Seen { color: &inner.lit.t, depth: &inner.depth.t, near_is_large: true, ways };
+    Temporal::new(&gpu.dev, &gpu.q, seen, &full.hist[0].t)
 }
 
 /// Pairs are for even and odd frames: history `a` is written while `1 - a` is read.

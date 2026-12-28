@@ -83,6 +83,8 @@ Qualcomm's Snapdragon Game Super Resolution 2, which is made for the graphics ch
 
 It has a license of its own, `core/src/shaders/gsr2-license.txt`, which has to come along with every program that contains it.
 
+On a Mac, Apple's MetalFX can do the same: `Quality::metalfx`, by way of `../metalfx`. It is slower than both others there. Where the picture is made for `Rgba16Float`, lamps and the sun go beyond white (`metalfx::brighter`).
+
 ## Comparing pictures
 
 After a change, take the pictures of `tools/shots.txt` once more and compare them with those from before: `native shots` (above) or, of the page, `node tools/shots.mjs OUT tools/shots.txt out/page`. Then `python3 tools/compare.py out/before out/after sheet.png` says how much they differ.

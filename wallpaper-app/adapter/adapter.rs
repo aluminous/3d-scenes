@@ -5,12 +5,15 @@ pub mod abi;
 pub use abi::{Input, RAYS};
 #[path = "notes.rs"]
 mod notes;
+#[path = "finish.rs"]
+mod finish;
 #[cfg_attr(target_os = "macos", path = "metal.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "driver.rs")]
 mod driver;
 
 use abi::*;
 use driver::{note, Kept};
+use finish::Finish;
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc, OnceLock};
 use std::time::Instant;
@@ -21,6 +24,7 @@ pub trait Core: Sized {
     /// Optional device features the core can use. It gets those that the phone has and must look at `device.features()`.
     const WANTED: Features = Features::empty();
     /// The extras that the core can do. Those that are switched on, and that the chip can do, come with every `Input`.
+    /// With HDR it is made for `Rgba16Float` and may go beyond 1, see `metalfx::brighter`. METALFX is there for every core: one that names it does it itself, for the others the adapter does.
     const EXTRAS: u32 = 0;
     /// The core cannot change quality in `resize`: it is made again instead.
     const FIXED_QUALITY: bool = false;
@@ -38,10 +42,10 @@ pub trait Core: Sized {
 // Every Android phone offers this one, and it needs no conversion of colors that are already display values.
 #[cfg(not(target_os = "macos"))]
 fn format() -> TextureFormat { TextureFormat::Rgba8Unorm }
-/// What a Mac's windows take: 8 bits a color, or for trying them out 10, or halves, which can go beyond the white of a page on a bright screen.
+/// What a Mac's windows take: 8 bits a color, or for trying them out 10. With HDR they take halves, see `Stage::formats`.
 #[cfg(target_os = "macos")]
 fn format() -> TextureFormat {
-    match std::env::var("SCENES_FORMAT").as_deref() { Ok("rgb10") => TextureFormat::Rgb10a2Unorm, Ok("half") => TextureFormat::Rgba16Float, _ => TextureFormat::Bgra8Unorm }
+    match std::env::var("SCENES_FORMAT").as_deref() { Ok("rgb10") => TextureFormat::Rgb10a2Unorm, _ => TextureFormat::Bgra8Unorm }
 }
 
 #[allow(dead_code)] // a phone uses one, a computer the other
@@ -126,6 +130,10 @@ fn clear(view: &TextureView, color: Color) -> RenderPassColorAttachment<'_> {
 pub struct Stage<C: Core> {
     core: Option<C>,
     target: Option<Target>,
+    /// Stands between the core and the target, if there is anything left to do.
+    finish: Option<Finish>,
+    /// The share of the window's resolution that was last asked for.
+    share: f32,
     /// What the core was made for or last told, and what the app wants.
     quality: u32,
     asked: u32,
@@ -167,7 +175,7 @@ impl<C: Core> Stage<C> {
             let software = adapter.get_info().device_type == DeviceType::Cpu;
             let usual = C::limits(adapter.limits());
             let for_rays = C::limits_for_rays(usual.clone());
-            let mut offered = C::EXTRAS;
+            let mut offered = C::EXTRAS & if cfg!(target_os = "macos") { !0 } else { !(METALFX | HDR) };
             if !adapter.features().contains(Features::EXPERIMENTAL_RAY_QUERY) || !for_rays.check_limits(&adapter.limits()) { offered &= !RAYS; }
             let (device, queue) = loop {
                 let rays = wanted & offered & RAYS != 0;
@@ -189,6 +197,7 @@ impl<C: Core> Stage<C> {
             Ok::<_, String>((adapter, device, queue, offered))
         });
         let (adapter, device, queue, offered) = opened.map_err(|e| note(&format!("No graphics device: {e}"))).ok()?;
+        let offered = if metalfx::can(&device) { offered | METALFX } else { offered & !METALFX };
         let lost = Arc::new(AtomicBool::new(false));
         let l = lost.clone();
         device.set_device_lost_callback(move |why, text| if why != DeviceLostReason::Destroyed { l.store(true, Ordering::Relaxed); note(&format!("Graphics device lost: {text}")) });
@@ -196,22 +205,29 @@ impl<C: Core> Stage<C> {
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
         let kept = keep.and_then(|f| Kept::open(&device, f));
-        Some(Stage { core: None, target: None, quality: 0, asked: 0, wanted, extras: wanted & offered, offered, shown: None, glide: 0.0, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
+        Some(Stage { core: None, target: None, finish: None, share: 0.0, quality: 0, asked: 0, wanted, extras: wanted & offered, offered, shown: None, glide: 0.0, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
     }
 
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
-        self.quality = quality;
+        (self.quality, self.share) = (quality, first.resolution);
         let first = &Input { extras: self.extras, ..*first };
-        self.core = Some(pollster::block_on(C::new(self.device.clone(), self.queue.clone(), format(), quality, first)));
+        self.core = Some(pollster::block_on(C::new(self.device.clone(), self.queue.clone(), self.formats().0, quality, first)));
         let well = !self.lost.load(Ordering::Relaxed);
         if well { self.keep(); driver::runs(); }
         well
     }
 
+    /// Whether the adapter has to make the picture larger.
+    fn enlarges(&self) -> bool { self.extras & METALFX & !C::EXTRAS != 0 }
+    /// What the core draws in, and what the window takes. MetalFX does not write to the latter.
+    fn formats(&self) -> (TextureFormat, TextureFormat) {
+        if self.extras & HDR != 0 { (TextureFormat::Rgba16Float, TextureFormat::Rgba16Float) } else { (if self.enlarges() { TextureFormat::Rgba8Unorm } else { format() }, format()) }
+    }
+
     fn texture(&self, width: u32, height: u32) -> Texture {
         self.device.create_texture(&TextureDescriptor {
             label: None, size: Extent3d { width, height, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
-            format: format(), usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None,
+            format: self.formats().1, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None,
         })
     }
 
@@ -238,7 +254,7 @@ impl<C: Core> Stage<C> {
         let surface = unsafe { self.instance.create_surface_unsafe(SurfaceTargetUnsafe::CoreAnimationLayer(window)) };
         let surface = surface.map_err(|e| note(&format!("No surface: {e}"))).ok()?;
         let mut config = surface.get_default_config(&self.adapter, width, height)?;
-        config.format = format();
+        config.format = self.formats().1;
         config.present_mode = PresentMode::Fifo;
         // named, or a screen that can show more colors makes all of them too strong
         config.color_space = if config.format == TextureFormat::Rgba16Float { SurfaceColorSpace::ExtendedSrgb } else { SurfaceColorSpace::Srgb };
@@ -272,10 +288,24 @@ impl<C: Core> Stage<C> {
     fn finish(&self) { if !self.lost.load(Ordering::Relaxed) { let _ = self.device.poll(PollType::Wait { submission_index: None, timeout: None }); } }
 
     pub fn attach(&mut self, window: *mut c_void, width: u32, height: u32, density: f32, quality: u32) -> bool {
-        self.target = None;
+        (self.target, self.finish) = (None, None);
+        let (enlarges, share) = (self.enlarges(), self.share);
         let Some(core) = &mut self.core else { return false };
-        let (w, h) = core.resize(width, height, density, if C::FIXED_QUALITY { self.quality } else { quality });
-        let (w, h) = (w.clamp(1, width.max(1)), h.clamp(1, height.max(1))); // smaller is fine: the display stretches it for free
+        let for_ = if C::FIXED_QUALITY { self.quality } else { quality };
+        let (mut w, mut h) = core.resize(width, height, density, for_);
+        // most draw as many pixels as there are, and get a smaller window if MetalFX is to add the rest; some draw fewer anyway
+        let share = if share > 0.0 { share.clamp(0.34, 1.0) } else { [0.5, 0.59, 0.67][for_.min(2) as usize] };
+        if enlarges && w as f32 > width as f32 * share * 1.15 {
+            let [a, b] = [width, height].map(|v| ((v as f32 * share).round() as u32).max(1));
+            (w, h) = core.resize(a, b, density * share, for_);
+        }
+        (w, h) = (w.clamp(1, width.max(1)), h.clamp(1, height.max(1))); // smaller is fine: the display stretches it for free
+        if enlarges || self.extras & HDR != 0 {
+            let to = if enlarges { [width.max(1), height.max(1)] } else { [w, h] };
+            let (format, screen) = self.formats();
+            self.finish = Some(Finish::new(&self.device, &self.queue, [w, h], to, format, screen));
+            [w, h] = to;
+        }
         if !C::FIXED_QUALITY { self.quality = quality; }
         self.asked = quality;
         self.shown = None;
@@ -285,7 +315,7 @@ impl<C: Core> Stage<C> {
 
     pub fn detach(&mut self) {
         self.finish();
-        self.target = None;
+        (self.target, self.finish) = (None, None);
         self.keep(); // some shaders are only made when they are first needed
     }
     fn is_lost(&self) -> bool {
@@ -308,12 +338,18 @@ impl<C: Core> Stage<C> {
             return SKIPPED;
         }
         let input = &Input { dt: since.unwrap_or(input.dt), extras: self.extras, ..*input };
+        self.share = input.resolution;
+        let finish = &mut self.finish;
         let (timer, watched, cpu, device, queue) = (&mut self.timer, self.watched, &mut self.cpu, &self.device, &self.queue);
         let mut draw = |view: &TextureView| {
-            if !watched { return core.frame(view, input); }
+            let mut draw = || match finish {
+                Some(f) => { core.frame(&f.picture(), input); f.draw(device, queue, view, input.headroom, input.dt); }
+                None => core.frame(view, input),
+            };
+            if !watched { return draw(); }
             let timed = timer.as_mut().and_then(|t| t.begin(device, queue, view).then_some(t));
             let start = Instant::now();
-            core.frame(view, input);
+            draw();
             *cpu = start.elapsed().as_secs_f32() * 1e3;
             if let Some(t) = timed { t.end(device, queue, view); }
         };
@@ -346,6 +382,8 @@ impl<C: Core> Stage<C> {
 
     pub fn cost(&mut self) -> Cost {
         let (width, height) = match &self.target { Some(Target::Window(_, c, _)) => (c.width, c.height), Some(Target::Hidden(t)) => (t.width(), t.height()), None => (0, 0) };
+        // where MetalFX does the rest, what counts is how much the scene draws
+        let [width, height] = self.finish.as_ref().map_or([width, height], Finish::size);
         Cost { cpu: self.cpu, gpu: self.timer.as_mut().map_or(0.0, |t| std::mem::take(&mut t.last)), width, height }
     }
 
@@ -358,7 +396,12 @@ impl<C: Core> Stage<C> {
 
     pub fn picture(&mut self, input: &Input, width: u32, height: u32) -> Option<Vec<u8>> {
         let t = self.texture(width, height);
-        self.core.as_mut()?.frame(&t.create_view(&Default::default()), &Input { extras: self.extras, ..*input });
+        let (view, input) = (t.create_view(&Default::default()), &Input { extras: self.extras, ..*input });
+        let core = self.core.as_mut()?;
+        match &mut self.finish {
+            Some(f) => { core.frame(&f.picture(), input); f.draw(&self.device, &self.queue, &view, input.headroom, 0.0); }
+            None => core.frame(&view, input),
+        }
         let size = t.format().block_copy_size(None)?;
         let row = (width * size).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = self.device.create_buffer(&BufferDescriptor { label: None, size: (row * height) as u64, usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ, mapped_at_creation: false });

@@ -33,6 +33,7 @@
 - Test 5 lets the versions take turns within a fraction of a second, and tells drawing apart from waiting. It is the one to go by: the engine beats the page by 15% on WebGL and by 7% on WebGPU. WebGPU is 10% behind WebGL, nearly all of it in "rest" again.
 
 ## Next
+- **Islands without trees and boats, now and then.** The Mac program's `check archipelago` drew `archipelago-quality-2.png` with them in two of four runs of c975cc8, and without in the other two, with nothing said about an error. The cause is not known; four copies in two at a time may have to do with it, for eight runs of the case by itself were all well.
 - The shared app passes its checklist in emulators with Android 14 and 17 (`WALLPAPER-APP-TEST.md`). Look again when that app changes.
 
 ## Choices made

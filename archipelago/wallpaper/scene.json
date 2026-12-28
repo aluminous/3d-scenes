@@ -2,7 +2,7 @@
   "id": "archipelago", "name": "Above the archipelago", "about": "Islands and clouds from above, following the time of day.",
   "color": "#1d5fa8",
   "theme": { "ink": "#fff6e2", "paper": "#142654", "accent": "#ffd58c", "round": 18 },
-  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly"],
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "hdr"],
   "settings": [
     { "id": "squalls", "name": "Squalls", "choices": ["Off", "A few", "Many"], "default": 0 },
     { "id": "clouds", "name": "Clouds", "from": 0, "to": 1, "default": 0.5 },

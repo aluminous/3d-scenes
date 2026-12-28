@@ -2,7 +2,7 @@
 #[macro_use]
 mod adapter;
 
-use adapter::{Core, Input};
+use adapter::{abi::HDR, Core, Input};
 use six_forests::{self as forest, Wallpaper};
 use wgpu::*;
 
@@ -12,6 +12,7 @@ struct Forest(Wallpaper);
 fn input(i: &Input) -> forest::Input<'_> { forest::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, moves: i.moves } }
 
 impl Core for Forest {
+    const EXTRAS: u32 = HDR;
     const WANTED: Features = forest::WANTED;
     // shadow maps and textures are made for one quality
     const FIXED_QUALITY: bool = true;

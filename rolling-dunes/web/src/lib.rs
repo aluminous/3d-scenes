@@ -125,7 +125,13 @@ impl Dunes {
 
         let gpu = Gpu { device, queue, timer: None };
         let place = place.min(PLACES.len() - 1);
-        let scene = Scene::new(gpu, config.format, Effort { fine, samples: 4, upscale: 1., turn: 0. }, size, place);
+        let scene = Scene::new(
+            gpu,
+            config.format,
+            Effort { fine, samples: 4, upscale: 1., metalfx: false, turn: 0. },
+            size,
+            place,
+        );
         let camera = Camera::new(scene.as_it_is(), scene.land(), size.map(|n| n as f32));
         let now = Now {
             dt: 0.,

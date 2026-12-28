@@ -2,7 +2,7 @@
 #[macro_use]
 mod adapter;
 
-use adapter::{Core, Input};
+use adapter::{abi::HDR, Core, Input};
 use archipelago::{Gpu, Scene, State};
 
 struct Archipelago { scene: Scene, pace: Pace, quality: u32, view: [f64; 3],
@@ -17,6 +17,7 @@ fn seed(i: &Input) -> u32 { [7, 21, 42, 77][(i.settings[2] as usize).min(3)] }
 fn yaw(i: &Input) -> f64 { (i.page as f64 - 0.5) * 0.5 + i.tilt[0] as f64 * 0.12 }
 
 impl Core for Archipelago {
+    const EXTRAS: u32 = HDR;
     async fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, quality: u32, i: &Input) -> Self {
         let state = State { hour: i.hour as f64, squalls: squalls(i), cover: cover(i), seed: seed(i), yaw: yaw(i), ..Default::default() };
         let dice = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos().max(1));

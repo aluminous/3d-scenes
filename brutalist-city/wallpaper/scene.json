@@ -3,7 +3,7 @@
   "name": "Brutalist city",
   "about": "An endless avenue of concrete towers, halls and gardens, full of people.",
   "color": "#8f979d",
-  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "resolution", "rays", "gsr2"],
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "resolution", "rays", "gsr2", "hdr"],
   "theme": { "ink": "#eceae4", "paper": "#161718", "accent": "#ff4526", "round": 0 },
   "settings": [
     { "id": "way", "name": "Way", "choices": ["Fly", "Walk"], "default": 0 },
