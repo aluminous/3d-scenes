@@ -24,7 +24,7 @@ struct Frame {
   slid: vec4f,      // 1 / how wide and long that is, or 0 if there is none; seconds
   face: vec4f,      // which way the north of the moon is on the sky, right and up; how far the land is shifted for that, where the picture goes from -1 to 1
   shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes; how wide those edges are, against the side of the level; 1 / how many pixels the land has
-  exact: vec4f,     // how much higher the eye is than `eye.z` tells: for somebody who lies on the sand that is a lot
+  exact: vec4f,     // how much higher the eye is than `eye.z` tells: for somebody who lies on the sand that is a lot; how high the ground is in the hollows, and how far up from there dust hangs that strong wind lifts
   // Where a finger went through the sand: where; seconds since; how wide
   marks: array<vec4f, 48>,
 }
@@ -58,18 +58,38 @@ fn bright(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 // smooth noise in r and g, single specks in b, and soft ones in a. The picture goes round
 fn noise(at: vec2f) -> vec4f { return textureSampleLevel(noise_t, round_, at, 0.); }
 
-// How hard the wind blows somewhere, against what it does on the whole: 1. Large gusts and small ones each go their own
-// pace, so none keeps its shape. `q`: along the wind, and across; `wide`: how much a pixel takes there, in meters
-fn gust(q: vec2f, t: f32, wide: f32) -> f32 {
+// How hard the wind blows somewhere over flat ground at this moment, against what it does on the whole: 1. Lulls and strong
+// spells of some kilometers and minutes, gusts of some hundred meters, and smaller ones that ride on those. Each kind goes its
+// own pace, so none keeps its shape. They are as strong as Stout and Zobeck (1997) measured them in a storm: 17 % off the mean
+// over an hour, 14 % within five minutes. `q`: along the wind, and across; `wide`: how much a pixel takes there, in meters.
+// In y: how much dust hangs low over the ground there, against the mean, as long as nobody is closer than some meters
+fn gust(q: vec2f, t: f32, wide: f32) -> vec2f {
   let blur = log2(max(wide, 0.01)*256.);
-  let a = textureSampleLevel(noise_t, round_, vec2f((q.x - 7.5*t)/640., q.y/430.), blur - 9.3).r;
-  let b = textureSampleLevel(noise_t, round_, vec2f((q.x - 9.5*t)/256., q.y/170. + 0.3), blur - 8.).g;
-  let c = textureSampleLevel(noise_t, round_, vec2f((q.x - 12.*t)/96., q.y/60. + 0.6), blur - 6.6).r;
-  return 1. + 1.5*(a - 0.5) + 1.2*(b - 0.5) + 0.8*(c - 0.5);
+  let spell = textureSampleLevel(noise_t, round_, vec2f((q.x - 10.*t)/16384., q.y/6144.), blur - 14.).r;
+  // strong air runs into the weak air before it: so a gust comes all at once and dies away slowly
+  let x = q.x - 9.*t;
+  let large = textureSampleLevel(noise_t, round_, vec2f(x/2048., q.y/820. + 0.3), max(blur - 11., 4.)).g - 0.5;
+  let runs = 650.*large;
+  var sum = 1. + 1.2*(spell - 0.5) + 0.75*(textureSampleLevel(noise_t, round_, vec2f((x - runs)/2048., q.y/820. + 0.3), blur - 11.).g - 0.5);
+  if wide < 128. {
+    sum += 0.75*(textureSampleLevel(noise_t, round_, vec2f((q.x - runs - 8.*t)/512., q.y/192. + 0.6), blur - 9.).r - 0.5);
+    sum += 0.70*(textureSampleLevel(noise_t, round_, vec2f((q.x - runs - 11.*t)/128., q.y/64. + 0.1), blur - 7.).g - 0.5);
+  }
+  return vec2f(sum, stirred(spell - 0.5, large));
 }
-// How much sand such a wind lifts. Below some speed none at all, and above that soon much more
-fn lifts(gust: f32) -> f32 {
-  let u = f.wind.z*1.6*gust;
+// What only strong wind lifts goes on with it. A little more wind lifts a lot more
+fn stirred(spell: f32, large: f32) -> f32 {
+  let g = 1. + 1.4*spell + 1.4*large;
+  return min(0.8*g*g*g*g*g, 4.);
+}
+fn dusty(q: vec2f, t: f32) -> f32 { // the same by itself
+  return stirred(textureSampleLevel(noise_t, round_, vec2f((q.x - 10.*t)/16384., q.y/6144.), 0.).r - 0.5,
+    textureSampleLevel(noise_t, round_, vec2f((q.x - 9.*t)/2048., q.y/820. + 0.3), 4.).g - 0.5);
+}
+// How much sand a wind lifts that is so fast against that on the whole. Below some speed none at all, and above that soon much
+// more. With the wind set to half, it is a little too weak for that on flat ground, but not on the crests
+fn lifts(fast: f32) -> f32 {
+  let u = 0.9*f.wind.z*fast;
   return clamp(1.25*u*max(u*u - 0.22, 0.), 0., 3.);
 }
 fn on_wind(p: vec2f) -> vec2f { return vec2f(dot(p, f.wind.xy), dot(p, vec2f(-f.wind.y, f.wind.x))); }
@@ -110,10 +130,11 @@ fn air_along(from_z: f32, to_z: f32, far: f32, thick: f32) -> f32 {
   if abs(d) < 0.001 { return far*exp(-a); }
   return far*(exp(-a) - exp(-b))/d;
 }
-fn left_after(p: vec3f, far: f32) -> vec3f {
-  // dust from all over the desert, and what the wind lifts right here
+// `more`: how much of the dust that the wind lifts right here hangs over that place, against the mean (`gust`)
+fn left_after(p: vec3f, far: f32, more: f32) -> vec3f {
+  // dust from all over the desert, and that
   let wide = air_along(f.eye.z, p.z, far, f.dims.w);
-  let low = air_along(f.eye.z, p.z, far, 16.)*f.size.z;
+  let low = air_along(f.eye.z - f.exact.y, max(p.z - f.exact.y, -10.), far, f.exact.z)*f.size.z*more;
   return exp(-f.dims.rgb*wide - low);
 }
 fn air_color(d: vec3f) -> vec3f {
@@ -146,7 +167,7 @@ struct Spot {
   slope: vec2f,
   open: f32,   // how much of the sky is to be seen
   shade: vec2f, // how far above us all of the light passes; how far off is what keeps it away
-  still: vec2f, // how far above us the wind passes, and less than 0 where it comes to the ground; how near the next edge is, 1 there
+  still: vec2f, // how far above us the wind passes, and less than 0 where it comes to the ground; how fast it is (`speeds.rs`)
   cell: f32,
   skin: vec2f, // how red the sand is (`coat`), and how thick it lies: 1 hides what is below
 }

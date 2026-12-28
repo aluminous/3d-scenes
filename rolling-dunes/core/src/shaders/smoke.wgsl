@@ -14,6 +14,7 @@ struct Out {
   @location(5) @interpolate(flat) gust0: vec4f, // how much came over the edge `AGES` ago
   @location(6) @interpolate(flat) gust1: vec4f,
   @location(7) @interpolate(flat) thin: f32, // far away it must not be thinner than a pixel: it is so much wider then
+  @location(8) @interpolate(flat) dusty: f32, // how much dust hangs low before it (`gust`)
 }
 const REACH = 2000.;
 const LARGE = 1.3; // slices are used in many sizes, up to this
@@ -38,10 +39,25 @@ fn shadows(p: vec2f, below: vec4f) -> vec4f {
   let w = f.wind.xy;
   return vec4f(shadow(p + w*1.5), shadow(p + w*6.), shadow(p + w*20.), shadow(p + w*55.)) - below;
 }
+fn fast(p: vec2f) -> f32 { // how fast the wind is that comes over the edge
+  var sum = 0.;
+  var left = 1.;
+  for (var k = 3; k >= 0; k--) {
+    var w = left;
+    if k > 0 { w *= within(p, k); }
+    if w > 0.001 {
+      sum += w*textureSampleLevel(still_t, round_, (p - f.levels[k].xy)*f.levels[k].z + 0.5/512., k, 0.).y;
+      left -= w;
+    }
+  }
+  return sum;
+}
 fn gusts(p: vec2f, wide: f32) -> vec4f {
   let q = on_wind(p);
   let t = f.wind.w;
-  return vec4f(lifts(gust(q, t, wide)), lifts(gust(q, t - 1.5, wide)), lifts(gust(q, t - 4., wide)), lifts(gust(q, t - 9., wide)));
+  let fast_ = fast(p - 1.5*f.wind.xy);
+  return vec4f(lifts(fast_*gust(q, t, wide).x), lifts(fast_*gust(q, t - 1.5, wide).x), lifts(fast_*gust(q, t - 4., wide).x),
+    lifts(fast_*gust(q, t - 9., wide).x));
 }
 @vertex fn vs(
   @builtin(vertex_index) i: u32, @location(0) from_: vec4f, @location(1) to: vec4f, @location(2) below: vec4f,
@@ -68,6 +84,7 @@ fn gusts(p: vec2f, wide: f32) -> vec4f {
   let long = distance(a.xy, b.xy);
   o.gust0 = gusts(from_.xy - off, long);
   o.gust1 = gusts(to.xy - off, long);
+  o.dusty = dusty(on_wind(from_.xy - off), f.wind.w);
   o.at = f.clip*vec4f(o.way, 1.);
   if there <= 0. { o.at = vec4f(0., 0., -1., 1.); }
   return o;
@@ -90,6 +107,19 @@ fn carried(q_: vec2f, node: i32, rough: f32) -> vec4f {
   let there = smoothstep(0., 0.12, at.y)*(1. - smoothstep(0.85, 1., at.y))*(1. - smoothstep(0.8, 1., at.x));
   if rough < 0.5 { return there*textureSampleLevel(fine_t, smooth_, vec2f(at.x, (slice + clamp(at.y, 0.008, 0.992))/SLICES), 0.); }
   return there*textureSampleLevel(rough_t, smooth_, vec2f(at.x, (slice + clamp(at.y, 0.032, 0.968))/SLICES), 0.);
+}
+// Large eddies that bend all others. From close by they need more care: between four points of a picture one sees corners
+fn turmoil_at(at: vec2f, close: bool) -> vec2f {
+  if !close { return textureSampleLevel(noise_t, round_, at, 3.).rg - 0.5; }
+  let i = floor(at*32.);
+  let t = at*32. - i;
+  let w0 = 0.5*(1. - t)*(1. - t);
+  let w2 = 0.5*t*t;
+  let a = (i + 0.5 - w0/(1. - w2))/32.;
+  let b = (i + 1.5)/32.;
+  let above = mix(textureSampleLevel(noise_t, round_, a, 3.).rg, textureSampleLevel(noise_t, round_, vec2f(b.x, a.y), 3.).rg, w2.x);
+  let below = mix(textureSampleLevel(noise_t, round_, vec2f(a.x, b.y), 3.).rg, textureSampleLevel(noise_t, round_, b, 3.).rg, w2.x);
+  return mix(above, below, w2.y) - 0.5;
 }
 fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
   let t = clamp((vec3f(x) - at.xyz)/(at.yzw - at.xyz), vec3f(0.), vec3f(1.));
@@ -155,7 +185,7 @@ fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
     // no eddy is as even as those in the slices: others all over it bend it, and go with the wind. They are as large upward
     // as they are across, or the dust would hang there like a curtain
     let goes = (p.y - 5.*f.wind.w)/320.;
-    let turmoil = textureSampleLevel(noise_t, round_, vec2f(c/17. + 5.*goes, p.z/14. + 9.*goes), 3.).rg - 0.5;
+    let turmoil = turmoil_at(vec2f(c/17. + 5.*goes, p.z/14. + 9.*goes), at*px < 0.05);
     let finer = textureSampleLevel(noise_t, round_, vec2f(c/4.1 - 23.*goes, p.z/4.5 + 31.*goes), 2.).rg - 0.5;
     // two slices at a time
     let node = (c + 6.*turmoil.y + 2.*finer.x)/NODE;
@@ -176,7 +206,9 @@ fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
     let runs = running(from_, bends(from_), wide_);
     let gust = mix(between(v.gust0, vec4f(0., 1.5, 4., 9.), age), between(v.gust1, vec4f(0., 1.5, 4., 9.), age), p.x);
     let smokes = mix(v.from_.w, v.to.w, p.x);
-    let much = smokes*gust*carries(runs, wide_)*(2.2*r.r + r.g)*free*smoothstep(0.3, 3., at)*step_;
+    // right at the edge most of it still is in the layer on the ground (`ground.wgsl`)
+    let up_ = mix(0.25, 1., smoothstep(0., 1.8, p.y));
+    let much = smokes*gust*carries(runs, wide_)*(2.2*r.r + r.g)*free*smoothstep(0.3, 3., at)*step_*up_;
     thick += much;
     where_ += much*at;
     let dark = mix(between(v.dark0, vec4f(1.5, 6., 20., 55.), p.y), between(v.dark1, vec4f(1.5, 6., 20., 55.), p.y), p.x);
@@ -187,7 +219,7 @@ fn between(v: vec4f, at: vec4f, x: f32) -> f32 {
   if alpha < 0.002 { discard; }
   let sun = sunny/thick;
   let at = where_/thick;
-  let left = left_after(f.eye.xyz + d*at, at);
+  let left = left_after(f.eye.xyz + d*at, at, v.dusty);
   let color = flying(d, sun)*left + air_color(d)*(1. - left);
   return vec4f(color, 1.)*alpha;
 }

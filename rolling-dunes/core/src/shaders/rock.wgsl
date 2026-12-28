@@ -6,7 +6,7 @@ struct Out {
   @location(1) @interpolate(flat) face: vec4f, // which way it looks; how long ago it broke, 0 to 1
   @location(2) @interpolate(flat) up: vec4f,   // which way was up when its layers were laid down; how large the block is, in meters
   @location(3) @interpolate(flat) own: u32,
-  @location(4) @interpolate(perspective, centroid) light: vec3f, // how much of the sky it sees; how much of the lamp the land leaves; how high above the sand it is
+  @location(4) @interpolate(perspective, centroid) light: vec4f, // how much of the sky it sees; how much of the lamp the land leaves; how high above the sand it is; how much dust hangs over that
 }
 
 // ───── chips ─────
@@ -153,7 +153,7 @@ fn shade(p: vec2f, high: f32) -> f32 {
   var seen_at = f.clip*vec4f(way, 1.);
   seen_at = vec4f(seen_at.xy + f.face.zw*seen_at.w, seen_at.zw);
   return Out(seen_at, way, vec4f(normalize(face.xyz), face.w), vec4f(normalize(up.xyz), up.w*10.), t.all_.z,
-    vec3f(sat(to.open), shade(to.at.xy, high), high));
+    vec4f(sat(to.open), shade(to.at.xy, high), high, dusty(on_wind(to.at.xy), f.wind.w)));
 }
 
 // The same as the lamp sees it
@@ -272,7 +272,7 @@ struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
   c += dome*open*0.04*pow(1. - v_n, 4.)*2.*(1. - sandy);
 
   let hazy = smoothstep(1., 3., far);
-  let left = mix(vec3f(1.), left_after(v.way + f.eye.xyz, far), hazy);
+  let left = mix(vec3f(1.), left_after(v.way + f.eye.xyz, far, v.light.w), hazy);
   c = c*left + air_at(v.at.xy)*(1. - left);
   return vec4f(max(c, vec3f(0.)), 1./far);
 }

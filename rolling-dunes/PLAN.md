@@ -182,7 +182,7 @@ Counted one by one, the middling grain is only 0.19 mm wide, because it takes ma
 
 ## 4. What moves
 
-One wind: a direction that sways, and gusts that cross the land. Stress over the relief comes baked with the landscape, for a few wind directions.
+One wind blows over all of the land, but no two spots get the same of it: dunes speed it up and shelter from it, and gusts cross the land.
 
 | | In nature | In the scene |
 |---|---|---|
@@ -190,7 +190,7 @@ One wind: a direction that sways, and gusts that cross the land. Stress over the
 | Smoking crests | Sand shoots off the brink, over the air pocket, and rains onto the slip face | See below |
 | Avalanches | Start at about 34°, stop at 32°; most often while the wind is rising (Pelletier 2015) | A small simulated patch on a slip face in view: a rolling and a resting layer. Tongues stay visible until the wind smooths them |
 | Ripples | Height about 4 % of their spacing; spacing and speed grow with the wind above a threshold of 0.22 m/s shear velocity (Andreotti 2006) | The ripple simulation runs on a patch round the viewer in close places, every few frames |
-| Dust | Rises with the wind and stays for hours | The dust load follows the wind slowly |
+| Dust | Rises with the wind and stays for hours | How dusty the sky is, is a setting. The low dust in the hollows follows the gusts |
 | Dunes | Meters a year | Still |
 
 **Smoking crests are the hardest part of the look.** The test shows what not to do. The plan:
@@ -204,7 +204,14 @@ One wind: a direction that sways, and gusts that cross the land. Stress over the
 
 *As built:* the streamers on the ground are simulated too, on a piece of 32 × 16 m that goes round at its edges and moves with the wind near the ground. Here and there fast air comes down and lifts sand. The air carries it along, small eddies draw it out into threads that part and join, and after two seconds or so it is down again. They come out 0.3 m wide and 1 m apart, which is close to what was measured, but up to 5 m long and not 50. The piece is laid over all of the land, bent, and in two sizes. One sees it as a low layer: threads from above, a veil along the ground, where a look goes through many of them. What arrives at a crest is what the air behind it carries off, so both belong together. Before that the streamers were stretched noise, which lay on the ground in straight, even strips.
 
-*As built:* the wind comes in gusts. Three patterns of them, which come round again after 640, 256 and 96 m, cross the land, each at a speed of its own, so none keeps its shape. Sand flies only where a gust lifts the wind over a threshold, and above that soon much more of it. That fits what was measured: when the wind on the whole is near the threshold, sand moves in bursts (Stout and Zobeck 1997). The streamers on the ground, the dust off the crests and the hopping grains all follow the same gusts.
+*As built:* **the wind is not the same everywhere, nor from one minute to the next.** Two things make it so.
+
+- *The land.* Air is squeezed over a dune and goes faster there; before its foot and behind its edge it is slow. `speeds.rs` works that out for every square of ground, with the same rule that the wind has that grew the dunes. For a dune of 2 m in Morocco it gives 32 % more and less than the mean, and the fastest wind 3.5 m before the crest; measured were 27 % and 3.2 m (Claudin and others 2013). In the sand sea half of the crests get more than 1.35 times the wind of flat ground, a tenth of them 1.7 times, and the slowest twentieth of the open ground less than half. Small dunes in the lee of large ones hardly smoke.
+- *Gusts.* Four patterns cross the land with the wind: spells of 16 km, which take minutes to pass, large gusts of 2 km with a steep front, and on them smaller ones of 500 and 130 m. Their strengths are chosen so that at one spot the wind does what Stout and Zobeck (1997) measured in a storm. In an hour it varies by 17 % (measured: 15 to 17 %), within five minutes by 14 % (11 to 16 %), the strongest second has 1.54 times the mean wind (1.54 to 1.65), the weakest 0.47 (0.55 to 0.62). With the thresholds of that storm sand would move 31 and 11 % of the time in two of its hours; measured were 26 and 6 %. Nothing was fitted to that. The gusts before this round had no lulls of some minutes at all. So a wide view holds gusts and lulls at once, and some crests smoke while others rest.
+
+Sand flies where both together lift the wind over a threshold, and above that soon much more of it. With the setting at half, flat ground stays a little below the threshold and only gusts lift sand there, while high crests blow most of the time. The streamers on the ground, the dust off the crests, the hopping grains and the low dust in the hollows all follow the same wind. That low dust lies as deep as the hollows of the land in view are, and gets thicker and thinner as gusts pass.
+
+What is assumed: half the setting is about 7 m/s ten meters above the ground, all of it 14. The sizes of the gusts come from what others found over deserts, large ones of some hundred meters and very large ones of a kilometer and more, not from one measurement. The wind has one direction everywhere, though giant dunes turn a weak wind at night by over 50° (Gadal and others 2022). And it does not follow the hour, because the sources do not agree: strongest by day in Iraq, at night in Kuwait, twice a day at the edge of the Empty Quarter. Air above the desert that turns in long rolls, dust devils and dust fronts are missing.
 
 *As built:* avalanches are simulated at "Slip face", on a stretch 40 m along the edge and 28 m down, in squares of 6 cm. There is the sand at rest and a layer that runs over it, an idea of Bouchaud and others (1994). The wind lets sand fall right behind the edge, now here and now there, 9 to 20 cm of it in a few seconds. When it lies too steep, a layer some centimeters thick breaks loose, takes sand along where the slope is steep, piles up at its front and along its sides, and comes to rest farther down. What leaves one square comes to the next, so no sand appears or vanishes while it slides; only the wind brings some, and slowly smooths old traces. How thick and how fast real ones are stood in no source that could be read, so those numbers are set by eye; the fastest run at 1 m/s. On all other slip faces the traces of old slides are only drawn. Ripples creep along as a whole instead of being simulated.
 
@@ -358,6 +365,16 @@ Rock:
 - Sand beside rock: Tsoar 1983, [Wind tunnel modeling of echo and climbing dunes](https://cris.bgu.ac.il/en/publications/wind-tunnel-modeling-of-echo-and-climbing-dunes-3/); Hesp 1981, [The formation of shadow dunes](https://researchnow.flinders.edu.au/en/publications/the-formation-of-shadow-dunes/), and Hesp and Smyth 2017, [Nebkha flow dynamics and shadow dune formation](https://researchnow.flinders.edu.au/en/publications/nebkha-flow-dynamics-and-shadow-dune-formation/) (from summaries). Huang 2023, [Straw checkerboard barriers](https://esurf.copernicus.org/articles/11/167/2023/): between low walls sand gathers along the sides and lies lower in the middle. None of them measured corners between rocks; how high sand lies there is our guess
 - [Desert varnish](https://en.wikipedia.org/wiki/Desert_varnish), [mushroom rocks](https://en.wikipedia.org/wiki/Mushroom_rock) and how high sand grinds, and [Tassili n'Ajjer](https://whc.unesco.org/en/list/179), sandstone that joints cut into towers
 
+Wind:
+
+- Stout and Zobeck 1997, [Intermittent saltation](https://www.ars.usda.gov/ARSUserFiles/30960515/Stout_pubs/Stout_1997_SED_Intermittent.pdf): sand that moves in bursts, and how the wind varied in three hours of a storm
+- Claudin, Wiggs and Andreotti 2013, [The wind over a dune](https://arxiv.org/abs/1205.4411): how much faster it is on the crest, and where the fastest is
+- Gadal and others 2022, [Wind over the giant dunes of the Namib](https://arxiv.org/abs/2208.14232): faster on the slopes that face it, slower behind, and turned aside at night
+- [Wind and sand on a long dune](https://www.ipgp.fr/~narteau/papers/P81.pdf): half as fast again on the crest (from a summary)
+- Li and others 2021, [Ten years of wind and dust at Qingtu Lake](https://essd.copernicus.org/articles/13/5819/2021/essd-13-5819-2021.html): dust in bursts, and how large the largest gusts are
+- [How deep the stirred air is, and the size of gusts](https://acp.copernicus.org/articles/11/6837/2011/acp-11-6837-2011.pdf), and Garcia-Carreras and others 2015, [the same over the Sahara](https://eprints.whiterose.ac.uk/84968/7/jas-d-13-0384.1.pdf) (from summaries)
+- When it blows: [the edge of the Empty Quarter](https://www.frontiersin.org/articles/10.3389/fenvs.2022.972380), [Iraq](https://khazna.ku.ac.ae/en/publications/dust-emission-and-transport-over-iraq-associated-with-the-summer-/), [the Shamal](https://earthobservatory.nasa.gov/images/92522) and [Kuwait](https://impacts.ucar.edu/en/publications/climatology-of-wind-variability-for-the-shagaya-region-in-kuwait/) (from summaries)
+
 The rest:
 
 - Dubovik and others 2002, [Variability of absorption and optical properties of key aerosol types](https://www.cfa.harvard.edu/hitran/HITRAN2012/Aerosols/papers/dubovik_et_al._(2002).pdf): size and absorption of dust, table 1
@@ -368,7 +385,6 @@ The rest:
 - Baas and Sherman 2005, [Formation and behavior of aeolian streamers](https://earthref.org/ERR/88093) (from a summary)
 - Deliot and Belcour 2023, [Glints by counting](https://arxiv.org/abs/2306.05051)
 - Andreotti and others 2009, [Giant dunes and the height of the lower air](https://www.nature.com/articles/nature07787.pdf), and Gunn and others 2022, [What sets aeolian dune height?](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9065025/), who find no sign of such a limit
-- Stout and Zobeck 1997, [Intermittent saltation](https://www.ars.usda.gov/ARSUserFiles/30960515/Stout_pubs/Stout_1997_SED_Intermittent.pdf): sand that moves in bursts
 - Schatz and Herrmann, [Flow separation behind dunes](https://arxiv.org/abs/cond-mat/0510212)
 - Bouchaud, Cates, Prakash and Edwards 1994, [A model for the dynamics of sandpile surfaces](https://jp1.journaldephysique.org/10.1051/jp1:1994195) (abstract only)
 - Cornwall and others 2018, [four kinds of grain flow on a slip face](https://pure.ulster.ac.uk/en/publications/morphometric-analysis-of-slipface-processes-of-an-aeolian-dune-im-2/), and Sherman and others 2022, [grain flows on barchans](https://experts.arizona.edu/en/publications/barchan-slipface-grainflows-characteristics-and-kinematics/) (abstracts only)

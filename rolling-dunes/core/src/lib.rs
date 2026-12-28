@@ -28,6 +28,7 @@ mod shadows;
 pub mod sites;
 mod sky;
 mod slides;
+mod speeds;
 mod spots;
 mod streamers;
 mod terrain;

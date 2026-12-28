@@ -1,14 +1,14 @@
 //! Makes the three calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check hands`,
-//! `check sharp`, `check days` and `check slides` do a part of it each, and `check days 0 3` only every third place, from place
+//! `check sharp`, `check days`, `check gusts` and `check slides` do a part of it each, and `check days 0 3` only every third place, from place
 //! 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on over 4 lands, of the land with the number 5.
 
 use controls::Moves;
 use rolling_dunes::make::{Origin, Sand};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::wallpaper::{Input, Wallpaper};
-use rolling_dunes::{Effort, Now, Scene};
+use rolling_dunes::{Effort, Gpu, Now, Scene};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use wgpu::*;
@@ -339,6 +339,98 @@ fn flights(seed: u32, lands: usize) {
     }
 }
 
+/// The wind at one spot for an hour, many times over, against what Stout and Zobeck (1997) measured for three hours in a storm.
+fn gusts() {
+    const HOUR: usize = 3600;
+    const SPOTS: usize = 256;
+    let (gpu, _) = pollster::block_on(native::open());
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let scene = Scene::new(gpu, FORMAT, effort, [64, 138], 5);
+    let Gpu { device, queue, .. } = &scene.gpu;
+    let common = include_str!("../../../core/src/shaders/common.wgsl");
+    let (from, to) = (common.find("fn gust(").expect("no gusts"), common.find("fn dusty(").expect("no dust"));
+    let code = format!(
+        "@group(0) @binding(0) var noise_t: texture_2d<f32>;
+        @group(0) @binding(1) var round_: sampler;
+        @group(0) @binding(2) var<storage, read_write> wind: array<f32>;
+        {}
+        @compute @workgroup_size(16) fn main(@builtin(global_invocation_id) id: vec3u) {{
+            // the second half of the spots are the first ones again, when the clock has gone round
+            let k = f32(id.y % {}u);
+            let spot = vec2f(k*0.618034 % 1., k*0.754878 % 1.)*vec2f(16384., 6144.);
+            wind[id.y*{HOUR}u + id.x] = gust(spot, f32(id.x) + 8192.*f32(id.y/{}u), 1.).x;
+        }}",
+        &common[from..to],
+        SPOTS / 2,
+        SPOTS / 2
+    );
+    let module =
+        device.create_shader_module(ShaderModuleDescriptor { label: None, source: ShaderSource::Wgsl(code.into()) });
+    let pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &module,
+        entry_point: None,
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let size = (HOUR * SPOTS * 4) as u64;
+    let buffer =
+        |usage| device.create_buffer(&BufferDescriptor { label: None, size, usage, mapped_at_creation: false });
+    let (out, back) = (
+        buffer(BufferUsages::STORAGE | BufferUsages::COPY_SRC),
+        buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ),
+    );
+    let sampler = device.create_sampler(&SamplerDescriptor {
+        address_mode_u: AddressMode::Repeat,
+        address_mode_v: AddressMode::Repeat,
+        mag_filter: FilterMode::Linear,
+        min_filter: FilterMode::Linear,
+        mipmap_filter: MipmapFilterMode::Linear,
+        ..Default::default()
+    });
+    let resources =
+        [BindingResource::TextureView(scene.noise()), BindingResource::Sampler(&sampler), out.as_entire_binding()];
+    let group = device.create_bind_group(&BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[0, 1, 2].map(|i| BindGroupEntry { binding: i, resource: resources[i as usize].clone() }),
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let mut pass = encoder.begin_compute_pass(&Default::default());
+    pass.set_pipeline(&pipeline);
+    pass.set_bind_group(0, &group, &[]);
+    pass.dispatch_workgroups((HOUR / 16) as u32, SPOTS as u32, 1);
+    drop(pass);
+    encoder.copy_buffer_to_buffer(&out, 0, &back, 0, size);
+    queue.submit([encoder.finish()]);
+    back.map_async(MapMode::Read, .., |r| r.expect("cannot read the wind"));
+    device.poll(PollType::wait_indefinitely()).expect("the device is gone");
+    let bytes = back.get_mapped_range(..).expect("cannot read the wind").to_vec();
+    let wind: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+
+    let (first, again) = wind.split_at(wind.len() / 2);
+    let jump = first.iter().zip(again).map(|(a, b)| (a - b).abs()).fold(0., f32::max);
+    assert!(jump < 0.03, "the wind jumps by {jump} when its clock goes round");
+    let mean = |w: &[f32]| w.iter().sum::<f32>() / w.len() as f32;
+    let spread = |w: &[f32]| (w.iter().map(|v| (v - mean(w)).powi(2)).sum::<f32>() / w.len() as f32).sqrt();
+    let of_all = |f: &dyn Fn(&[f32]) -> f32| mean(&wind.chunks_exact(HOUR).map(f).collect::<Vec<_>>());
+    let hour = of_all(&|w| spread(w) / mean(w));
+    let minutes = of_all(&|w| mean(&w.chunks_exact(300).map(|m| spread(m) / mean(m)).collect::<Vec<_>>()));
+    let most = of_all(&|w| w.iter().fold(0., |a: f32, v| a.max(*v)) / mean(w));
+    let least = of_all(&|w| w.iter().fold(9., |a: f32, v| a.min(*v)) / mean(w));
+    println!("gusts: {:.3} on the whole, {hour:.3} off that in an hour, {minutes:.3} in five minutes", mean(&wind));
+    println!("the strongest second {most:.2} and the weakest {least:.2} times the mean, and a jump of {jump:.4} when the clock goes round");
+    // how often sand moves, for the mean wind and the threshold of the two hours that the paper lists in full
+    for (storm, needs, moves) in [(12.58, 13.75, 0.26), (10.72, 13.26, 0.06)] {
+        let share = wind.iter().filter(|w| **w * storm > needs).count() as f32 / wind.len() as f32;
+        println!("at {storm} m/s sand moves {:.1} % of the time, measured {:.1} %", 100. * share, 100. * moves);
+        assert!((share - moves).abs() < 0.06);
+    }
+    assert!((mean(&wind) - 1.).abs() < 0.05 && (0.14..0.18).contains(&hour) && (0.11..0.16).contains(&minutes));
+    assert!((1.45..1.7).contains(&most) && (0.42..0.65).contains(&least));
+}
+
 fn main() {
     let half = std::env::args().nth(1);
     let number = |n| std::env::args().nth(n).map(|a| a.parse().expect("not a number"));
@@ -347,7 +439,10 @@ fn main() {
         slides();
         streamers();
     }
-    if half.as_deref() == Some("slides") {
+    if matches!(half.as_deref(), None | Some("gusts")) {
+        gusts();
+    }
+    if matches!(half.as_deref(), Some("slides" | "gusts")) {
         return;
     }
     if half.as_deref() == Some("flights") {
