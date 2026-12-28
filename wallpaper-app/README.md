@@ -5,7 +5,7 @@ One Android app that holds the scenes as live wallpapers. Pick a scene, change i
 - `INTERFACE.md` what a scene must offer.
 - `scenes/` one small library per scene: its core from the scene's own folder, plus a few lines that map its calls. `scenes/test` is a pretend scene that shows every input.
 - `adapter/` turns a core into a library the app can load. Compiled into each scene library, with that scene's own wgpu. `driver.rs` sits between wgpu and the graphics driver: it keeps compiled shaders for the next start, asks again without optimizing when a driver refuses a shader, does without what that shader draws if it refuses again, and collects what went wrong.
-- `shell/` the drawing thread, pace, how a wallpaper comes to life, time of day, motion and the benchmark. Knows no graphics.
+- `shell/` the drawing thread, pace, how much there is to draw, how a wallpaper comes to life, time of day, motion and the benchmark. Knows no graphics.
 - `android/` the screens and the wallpaper services, in Java without other libraries, and `build.py`.
 - `macos/` a trial of the same on a Mac, on Metal. See its README.
 - `tools/pictures.py` draws a scene library on a computer, through the same calls the app makes.
@@ -28,8 +28,8 @@ All of this is the app's doing; a scene knows nothing of it.
 
 - **Lock screen**: it moves from the first frame, as a look at it may be short. If the home screen has the same scene with the same settings, for example because both were set in one go, unlocking does not interrupt it: one animation goes on from one screen to the other.
 - **Home screen**, coming back from an app: a still picture for a second, then it speeds up over two and a half. A swipe to another page or a touch makes that quicker (`shell/src/tempo.rs`). After that it keeps going.
-- **Behind the app drawer or the notifications**, which blur it: it keeps moving, but with 20 frames a second, 0.4 of the resolution along an edge, and a third slower. Android tells by way of `onZoomChanged`. Not every launcher does, and then nothing changes.
-- **Warm phone**: 24 frames a second, or 30 for those who chose more, from shortly before Android calls it hot; 20 when it is hot or on battery saver.
+- **Behind the app drawer or the notifications**, which blur it: it keeps moving as fast as ever, but with 20 frames a second and at most 0.4 of its resolution along an edge. Android tells by way of `onZoomChanged`. Not every launcher does, and then nothing changes.
+- **Warm phone**: 24 frames a second, or 30 for those who chose more, from shortly before Android calls it hot; 20, and at most 0.7 of the resolution, when it is hot or on battery saver.
 - Frames come at an even share of what the display shows: 45 a second and not 60 on one with 90.
 - **While it loads**, the last picture from the same screen is shown, if the settings are the same and it was made at about the same time of day (`shell/src/still.rs`). It is kept when the wallpaper goes out of sight, at most every 15 minutes.
 
@@ -39,7 +39,9 @@ One scene on both screens is in memory once: the two take turns with it (`SceneW
 
 ## Resolution and frame rate
 
-Every scene can draw 30 or 60 frames a second, or as many as the display shows if that is more. The overgrown yard and the brutalist city also have a choice of resolution: dynamic, which draws as many pixels as the phone can in time for that frame rate, or a fixed share of the display's. The other scenes choose for themselves.
+Every scene can draw 30 or 60 frames a second, or as many as the display shows if that is more. Each also has a choice of resolution: dynamic, which draws as many pixels as the phone can in time for that frame rate, up to what the scene finds best for its detail, or a fixed share of the display's.
+
+The app measures the frames and tells the scene how much to draw (`shell/src/share.rs`), as only the app knows whether a frame was late or left out on purpose. How to draw less is up to the scene: see "How much to draw" in `INTERFACE.md`.
 
 ## Ray tracing and GSR 2
 

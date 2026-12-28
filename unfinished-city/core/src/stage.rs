@@ -74,6 +74,8 @@ pub struct Fit {
     /// Pixels to draw, and how many of them make a reference pixel.
     pub size: [u32; 2],
     pub px: f64,
+    /// How fine the paper's grain and the hatching are: as on a page with this many. They would look different after every change of `px`.
+    pub grain: f64,
     /// Margins in reference pixels: left, bottom, right, top.
     pub margin: [f64; 4],
     /// Above 1 leaves out more small things.
@@ -171,7 +173,7 @@ impl Stage {
             traffic,
             moment: Moment::default(),
             clocks,
-            fit: Fit { size: [2, 2], px: 1.0, margin: [0.0; 4], spare: 1.0 },
+            fit: Fit { size: [2, 2], px: 1.0, grain: 1.0, margin: [0.0; 4], spare: 1.0 },
             sheet: 0,
             next: sheet % SHEETS.len(),
             phase: if calm { Phase::On } else { Phase::In },
@@ -205,7 +207,7 @@ impl Stage {
 
     pub fn resize(&mut self, fit: Fit) {
         self.fit = fit;
-        self.engine.spare = fit.spare;
+        (self.engine.spare, self.engine.grain) = (fit.spare, fit.grain);
         self.engine.resize(fit.size, fit.px);
         self.drew = None; // nothing has been drawn at this size, even if everything else is the same
     }

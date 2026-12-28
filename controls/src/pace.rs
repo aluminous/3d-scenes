@@ -209,6 +209,14 @@ impl Pace {
     }
 }
 
+/// Share of the small detail to keep where somebody else has chosen this share of the resolution: resolution alone does not help
+/// a card that is short on geometry.
+pub fn detail(share: f32) -> f32 {
+    let at = SCALES.iter().rposition(|s| *s <= share).unwrap_or(0).min(TOP - 1);
+    let on = (share - SCALES[at]) / (SCALES[at + 1] - SCALES[at]);
+    TRIM[at] + (TRIM[at + 1] - TRIM[at]) * on.clamp(0.0, 1.0)
+}
+
 /// Rough guess at the tier for a card, from what the browser or driver calls it.
 pub fn guess(card: &str, small: bool) -> usize {
     let card = card.to_lowercase();
@@ -239,6 +247,14 @@ pub fn guess(card: &str, small: bool) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detail_goes_with_the_share() {
+        for i in 0..SCALES.len() {
+            assert!((detail(SCALES[i]) - TRIM[i]).abs() < 1e-5);
+        }
+        assert_eq!((detail(0.1), detail(1.0), detail(2.0)), (TRIM[0], 1.0, 1.0));
+    }
 
     /// Run on a pretend card that needs `cost` ms for tier 2 at full resolution.
     fn run(p: &mut Pace, cost: f32, secs: f32, tells: bool) -> usize {

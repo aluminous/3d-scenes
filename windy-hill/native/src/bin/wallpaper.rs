@@ -3,7 +3,8 @@
 //!     wallpaper check                                 odd sizes, hours and settings; stops at the first graphics error
 //!     wallpaper OUT.png [key=value ...]               a picture
 //!
-//! The keys: size=1080x1920, density=2.6, quality=2, hour=12, place=0, wind=0.5, page=0.5, tilt=0/0, seconds=0, rate=10.
+//! The keys: size=1080x1920, density=2.6, quality=2, hour=12, place=0, wind=0.5, page=0.5, tilt=0/0, seconds=0, rate=10,
+//! share=1 and native=0 (what `scale` is told).
 //! `seconds`: how long to go on before the picture is taken, with `rate` frames a second. What a hand does in each of these frames:
 //! look=0/0 and walk=0/0 (both right, then up or ahead), rise=0, zoom=1, run=0, pause=0.
 use native::*;
@@ -27,7 +28,16 @@ impl Phone {
     }
 
     fn resize(&mut self, [w, h]: [u32; 2], density: f32, quality: u32) -> [u32; 2] {
-        let (w, h) = self.wallpaper.resize(w, h, density, quality);
+        let size = self.wallpaper.resize(w, h, density, quality);
+        self.fit(size)
+    }
+
+    fn scale(&mut self, share: f32, native: bool) -> [u32; 2] {
+        let size = self.wallpaper.scale(share, native);
+        self.fit(size)
+    }
+
+    fn fit(&mut self, (w, h): (u32, u32)) -> [u32; 2] {
         self.screen = canvas(&self.gpu.device, [w, h]);
         [w, h]
     }
@@ -64,6 +74,7 @@ fn picture(out: &str, keys: &[String]) {
     let quality = number("quality", 2.) as u32;
     let mut phone = Phone::new(quality, &input);
     phone.resize(pair("size", 'x', [1080., 1920.]).map(|n| n as u32), number("density", 2.6), quality);
+    phone.scale(number("share", 1.), number("native", 0.) > 0.);
     phone.frame(&input);
     let rate = number("rate", 10.);
     let moves = Moves {
@@ -124,4 +135,27 @@ fn check() {
         }
     }
     println!("hands: fine");
+    scaled();
+}
+
+/// Between two frames the share may change: what comes after is the same, to the last bit, as if it had not.
+fn scaled() {
+    let run = |shares: &[(f32, bool)]| {
+        let input = Input { hour: 21., settings: &[8., 0.8], touch: Some([0.5, 0.8]), ..USUAL };
+        let mut phone = Phone::new(1, &input);
+        let own = phone.resize([270, 600], 1.7, 1);
+        phone.frame(&input);
+        for (share, native) in [(1., false)].iter().chain(shares) {
+            let drawn = phone.scale(*share, *native);
+            println!("a share of {share}, of the window: {native}: drawn at {drawn:?}");
+            phone.frame(&Input { dt: 0.1, ..input });
+        }
+        assert_eq!(phone.scale(1., false), own);
+        phone.frame(&Input { dt: 0.1, ..input });
+        pixels(&phone.gpu, &phone.screen)
+    };
+    let still = run(&[(1., false); 5]);
+    let changed = run(&[(0.2, false), (0.4, false), (1., true), (f32::NAN, true), (0.7, true)]);
+    assert!(still == changed, "a change of the share moved something");
+    println!("shares: fine");
 }

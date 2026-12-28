@@ -11,7 +11,7 @@ scenes list                        the scenes
 scenes play SCENE [NAME=VALUE...]  in a window, with its speed in the title
 scenes check [SCENE...]            draws each scene in several ways, out of sight, and tells what goes wrong. Pictures go to pictures/
 scenes bench [SCENE...]            how long a frame takes at each quality, out of sight and as fast as it can
-  resolution=0.5   play: the share of the window's resolution to draw at, along an edge, in the scenes that can. What the chip manages if left out
+  resolution=0.5   play: the share of the window's resolution to draw at, along an edge. What the chip manages if left out
   size=1280x800    in points for play, in pixels for the rest
   quality=2        0 low, 1 medium, 2 high
   hour=12          time of day; play follows the clock if there is none

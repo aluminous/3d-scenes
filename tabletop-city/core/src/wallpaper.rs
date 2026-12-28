@@ -1,4 +1,4 @@
-//! The city as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
+//! The city as a live wallpaper: the calls that `wallpaper-app/INTERFACE.md` asks for.
 
 use controls::Moves;
 use tabletop_gen::city::{PlaceId, View, DEFAULT_SEED};
@@ -70,6 +70,11 @@ enum Tour {
 pub struct Wallpaper {
     scene: Scene,
     quality: Quality,
+    /// the window in pixels, how many the picture has for each of them along an edge if nobody wants fewer, and the share
+    /// that is wanted: of that, or of the window
+    window: [f64; 2],
+    sharp: f64,
+    share: (f64, bool),
     choice: Choice,
     tour: Tour,
     /// number of the view, and for how long it has been shown
@@ -92,6 +97,9 @@ pub struct Wallpaper {
 /// sharp then, and is less work.
 const FINER: f64 = 1.2;
 const DRAWN: f64 = 0.5;
+/// It makes no good picture of less than this share. So if fewer are to be drawn, the picture gets smaller as well, which
+/// also saves work on the blur.
+const FEWEST: f64 = 1.0 / 3.0;
 
 /// How much work goes into a picture, and how many of its pixels go to a dp. A device that can trace rays does so at every
 /// quality: the app asks for one only if that is switched on.
@@ -151,6 +159,9 @@ impl Wallpaper {
         let mut w = Self {
             scene,
             quality,
+            window: [1.0; 2],
+            sharp: 1.0,
+            share: (1.0, false),
             choice,
             tour: tour(first.settings),
             view: 0,
@@ -167,23 +178,49 @@ impl Wallpaper {
     }
 
     /// `width` and `height`: of the window, in pixels. `density`: how many of them go to a dp. Returns the size of the
-    /// picture.
+    /// picture. The share given to `scale` stays as it is.
     pub fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) {
-        let sharp = effort(quality).1 * if self.quality.gsr2 { FINER } else { 1.0 };
-        let most = f64::from(self.scene.gpu.device.limits().max_texture_dimension_2d);
         let [w, h] = [width, height].map(|n| f64::from(n.max(1)));
-        let wanted = sharp / within(density, 0.5, 10.0);
-        let scale = wanted.min(most / w.max(h)).min(1.0);
+        self.window = [w, h];
+        self.sharp = effort(quality).1 / within(density, 0.5, 10.0);
+        let size = self.fit();
+        self.scene.camera.set_aspect(w / h);
         self.tall = clamp(2.0 - 2.0 * w / h, 0.0, 1.0);
-        let size = [w, h].map(|n| (n * scale).round().max(2.0) as u32);
-        // where the window has fewer pixels than wanted, no fewer are drawn for that
-        self.scene.resize_from(DRAWN * wanted / scale, size);
         let unit = h.min(w * 1.2);
         self.unit = [unit / within(density, 0.5, 10.0), unit / h];
         if !self.by_hand {
             self.jump();
         }
-        (size[0], size[1])
+        size
+    }
+    /// From now on so much of the picture is drawn, along an edge: a share of what the quality says, or, if `native`, of the
+    /// window. Returns the size of the picture. The city and the camera do not notice.
+    pub fn scale(&mut self, share: f32, native: bool) -> (u32, u32) {
+        self.share = (within(share, 0.2, 1.0), native);
+        self.fit()
+    }
+    /// Makes the pictures as large as window, quality and share ask for.
+    fn fit(&mut self) -> (u32, u32) {
+        let ([w, h], (share, native)) = (self.window, self.share);
+        let most = (f64::from(self.scene.gpu.device.limits().max_texture_dimension_2d) / w.max(h)).min(1.0);
+        // for each pixel of the window along an edge: how many are shown at best, and how many are drawn
+        let (mut shown, drawn) = match (self.quality.gsr2, native) {
+            (_, true) => (most, most * share),
+            (false, _) => (most, most.min(self.sharp) * share),
+            // where the window has fewer pixels than wanted, no fewer are drawn for that
+            (true, _) => {
+                let shown = most.min(FINER * self.sharp);
+                (shown, shown.min(DRAWN * FINER * self.sharp) * share)
+            }
+        };
+        shown = shown.min(if self.quality.gsr2 { drawn / FEWEST } else { drawn });
+        let [w, h] = [w, h].map(|n| (n * shown).round().max(2.0) as u32);
+        self.scene.draw_from(drawn / shown, [w, h]);
+        (w, h)
+    }
+    /// For tests: how many pixels of the picture are drawn.
+    pub fn drawn(&self) -> [u32; 2] {
+        self.scene.drawn()
     }
 
     /// Draws one frame.

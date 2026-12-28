@@ -1,4 +1,4 @@
-//! Makes the three calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
+//! Makes the calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check hands`,
 //! `check sharp`, `check days`, `check gusts` and `check slides` do a part of it each, and `check days 0 3` only every third place, from place
@@ -158,8 +158,7 @@ fn streamers() {
 /// Hands move the view, also when they come and go between two frames; two taps on the sand lead there, and two on the sky
 /// back. Behind the icons of a home screen nothing of that happens.
 fn quick_hands(device: &Device, queue: &Queue, plain: Input) {
-    // always as sharp: these frames would be too slow
-    let plain = Input { settings: &[3., 0., 0.25, 0.], resolution: 1., ..plain };
+    let plain = Input { settings: &[3., 0., 0.25, 0.], ..plain };
     let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 0, &plain);
     let t = picture(device, w.resize(64, 138, 1., 0));
     let mut look = |moves: Moves| {
@@ -194,26 +193,46 @@ fn quick_hands(device: &Device, queue: &Queue, plain: Input) {
     }
 }
 
-/// A picture gets as many pixels as there is time for, or as many as somebody chose, in a window that stays as it is.
-fn as_sharp_as_there_is_time(device: &Device, queue: &Queue, plain: Input) {
+/// A picture gets as many pixels as the app says, in a window that stays as it is, or as many as somebody chose. Where the eye
+/// is and what time it is have nothing to do with that.
+fn as_sharp_as_told(device: &Device, queue: &Queue, plain: Input) {
     for gsr2 in [false, true] {
-        let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &Input { gsr2, ..plain });
-        let size = w.resize(100, 200, 2., 1);
-        let t = picture(device, size);
-        let mut after = |input: Input, times: usize| {
-            for _ in 0..times {
-                w.frame(&t.create_view(&Default::default()), &input);
-            }
-            w.drawn()
+        // the endless flight, so that everything moves
+        let plain = Input { gsr2, settings: &[9., 0.5, 0.25, 0.], ..plain };
+        let run = |scales: [(f32, bool); 5]| {
+            let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &plain);
+            let size = w.resize(100, 200, 2., 1);
+            let drawn = scales.map(|(share, native)| {
+                let size = w.scale(share, native);
+                let t = picture(device, size);
+                for _ in 0..3 {
+                    w.frame(&t.create_view(&Default::default()), &plain);
+                }
+                (size, w.drawn())
+            });
+            // a turn of the phone does not make it forget the share
+            w.scale(0.5, false);
+            w.resize(200, 100, 2., 1);
+            assert!(w.drawn()[1] < 45);
+            w.resize(100, 200, 2., 1);
+            w.scale(1., false);
+            let t = picture(device, size);
+            w.frame(&t.create_view(&Default::default()), &Input { dt: 1e-3, ..plain });
+            (size, drawn, native::bytes(device, queue, &t, 4))
         };
-        let at_first = after(plain, 1);
-        let slow = after(Input { dt: 0.09, ..plain }, 150);
-        let fixed = after(Input { resolution: 0.25, ..plain }, 1);
-        println!(
-            "pixels, GSR 2 {gsr2}: {size:?}, {at_first:?} at first, {slow:?} if it is slow, {fixed:?} for a quarter"
-        );
-        assert_eq!(size, if gsr2 { (100, 200) } else { (75, 150) });
-        assert!(at_first[0] == if gsr2 { 60 } else { 75 } && slow[0] < 45 && fixed == [25, 50]);
+        let own = (1., false);
+        let (size, all, one) = run([own; 5]);
+        let (_, drawn, other) = run([own, (0.4, false), (0.25, true), (1., true), own]);
+        println!("pixels, GSR 2 {gsr2}: {size:?}, {drawn:?}");
+        let (large, land) = if gsr2 { ((100, 200), [60, 120]) } else { ((75, 150), [75, 150]) };
+        assert_eq!((size, all), (large, [(large, land); 5]));
+        assert_eq!(drawn[0], drawn[4]);
+        assert_eq!(drawn[1], (large, land.map(|n| n * 2 / 5)));
+        assert_eq!(drawn[2], (if gsr2 { (50, 100) } else { (25, 50) }, [25, 50]));
+        assert_eq!(drawn[3], ((100, 200), if gsr2 { [95, 190] } else { [100, 200] }));
+        let apart = one.iter().zip(&other).map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>() / one.len() as f32;
+        println!("in the end the picture is {apart:.2} of 255 from one that always had the same share");
+        assert!(apart < if gsr2 { 3. } else { 0.5 }, "it jumped");
     }
 }
 
@@ -470,8 +489,6 @@ fn main() {
         tilt: [0.; 2],
         day: 20_000,
         gsr2: false,
-        rate: 30.,
-        resolution: 0.,
         moves: Moves::default(),
     };
     let one = Moves { held: 1, ..hand };
@@ -523,9 +540,6 @@ fn main() {
         ("elsewhere after that", Input { settings: &[3., 0.5, 0.2, 0.], ..plain }),
         ("a finger at night", Input { hour: 1., moves: Moves { look: [0.5, 0.], ..one }, ..plain }),
         ("two taps", Input { moves: Moves { tap: [0.5, 0.8, 2.], ..hand }, ..plain }),
-        ("half as sharp", Input { resolution: 0.5, ..plain }),
-        ("as sharp as it gets", Input { resolution: 1., ..plain }),
-        ("odd wishes", Input { resolution: nan, rate: nan, ..plain }),
     ];
     let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 7, &odd[8].1);
     if matches!(half.as_deref(), None | Some("days")) {
@@ -539,13 +553,14 @@ fn main() {
         quick_hands(&device, &queue, plain);
     }
     if matches!(half.as_deref(), None | Some("sharp")) {
-        as_sharp_as_there_is_time(&device, &queue, plain);
+        as_sharp_as_told(&device, &queue, plain);
     }
     assert_eq!(0, wrong.load(Ordering::Relaxed));
     if matches!(half.as_deref(), Some("hands" | "sharp")) {
         return;
     }
     upscaled();
+    let scales = [(1., false), (0.4, false), (0.5, true), (1., true), (nan, false), (0., true), (9., true)];
     let sizes = [(180, 390, 2.6), (1, 1, 1.), (1, 900, 3.), (700, 3, 0.), (333, 217, nan), (0, 0, 2.)];
     for (n, (wide, high, density)) in sizes.into_iter().enumerate() {
         let quality = n as u32 % 4;
@@ -555,12 +570,12 @@ fn main() {
         }
         let mut size = w.resize(wide, high, density, quality);
         let mut t = picture(&device, size);
-        let mut sharp = 0f32;
-        for (name, input) in odd.iter().skip(if n > 1 { 5 } else { 0 }) {
+        for (i, (name, input)) in odd.iter().enumerate().skip(if n > 1 { 5 } else { 0 }) {
             let before = wrong.load(Ordering::Relaxed);
-            // as the app does it when somebody asks for another resolution
-            if std::mem::replace(&mut sharp, input.resolution).to_bits() != input.resolution.to_bits() {
-                size = w.resize(wide, high, density, quality);
+            if i % 4 == 3 {
+                // more or fewer pixels, between any two frames
+                let (share, native) = scales[i / 4 % scales.len()];
+                size = w.scale(share, native);
                 t = picture(&device, size);
             }
             assert!(size.0 > 0 && size.1 > 0);

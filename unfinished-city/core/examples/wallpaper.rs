@@ -3,7 +3,8 @@
 //!     cargo run --release --example wallpaper -- FOLDER 1080x2340 "seconds=14 page=0" page=1 "hour=22 seconds=0"
 //!
 //! For every shot so many seconds go by, then a picture is saved. A shot names what changes from the shot before: `hour`, `page`,
-//! `tilt=0.5,0`, `settings=1,0,1,0,0`, `quality` from 0 to 2, `density`, or `hidden=1` to come back from being out of sight.
+//! `tilt=0.5,0`, `settings=1,0,1,0,0`, `quality` from 0 to 2, `density`, `share=0.4` of its resolution or `share=0.4,1` of
+//! the window's, or `hidden=1` to come back from being out of sight.
 mod easel;
 use easel::Easel;
 use std::{env, fs, time::Instant};
@@ -19,6 +20,7 @@ fn main() {
     println!("{}", easel.name);
     let mut settings = vec![];
     let (mut hour, mut page, mut tilt, mut density, mut quality) = (12.0, 0.5, [0.0; 2], w as f32 / 411.0, 1);
+    let mut share = (1.0, false);
     let mut city: Option<Wallpaper> = None;
     for (n, shot) in args.enumerate() {
         let (mut seconds, mut hidden) = (1.0_f32, false);
@@ -32,6 +34,7 @@ fn main() {
                 "tilt" => tilt = [v[0], v[1]],
                 "density" => density = v[0],
                 "quality" => quality = v[0] as u32,
+                "share" => share = (v[0], v.len() > 1 && v[1] > 0.0),
                 "settings" => settings = v,
                 _ => panic!("what is {name}?"),
             }
@@ -40,6 +43,7 @@ fn main() {
         let city =
             city.get_or_insert_with(|| Wallpaper::new(easel.device.clone(), easel.queue.clone(), Easel::FORMAT, quality, &input(0.0)));
         // time goes by on a tiny page, as nobody looks
+        city.scale(1.0, false);
         city.resize(w / 16, h / 16, density / 16.0, quality);
         let small = easel.page([w / 16, h / 16]);
         if hidden {
@@ -48,7 +52,8 @@ fn main() {
         for _ in 0..(seconds * 10.0) as usize {
             city.frame(&small, &input(0.1));
         }
-        let (width, height) = city.resize(w, h, density, quality);
+        city.resize(w, h, density, quality);
+        let (width, height) = city.scale(share.0, share.1);
         let real = easel.page([width, height]);
         let mut took = 0.0;
         for _ in 0..8 {

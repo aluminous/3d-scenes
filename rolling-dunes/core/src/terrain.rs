@@ -13,6 +13,7 @@ use crate::work::now;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 pub fn kind(which: Which) -> Kind {
     match which {
@@ -59,12 +60,14 @@ struct Work {
 pub(crate) struct Pace {
     steps: f32,
     busy: Option<Arc<AtomicBool>>,
+    /// Since when, by a clock: time may pass more slowly in the scene. A page has no such clock, but there it does not.
+    since: Option<Instant>,
     waited: f32,
 }
 
 impl Default for Pace {
     fn default() -> Self {
-        Self { steps: 2., busy: None, waited: 0. }
+        Self { steps: 2., busy: None, since: None, waited: 0. }
     }
 }
 
@@ -77,7 +80,8 @@ impl Pace {
             if busy.load(Ordering::Acquire) {
                 return None;
             }
-            self.steps = (self.steps * (most / self.waited.max(1e-3)).clamp(0.6, 1.5)).clamp(1., 32.);
+            let took = self.since.map_or(self.waited, |t| t.elapsed().as_secs_f32());
+            self.steps = (self.steps * (most / took.max(1e-3)).clamp(0.6, 1.5)).clamp(1., 32.);
         }
         self.busy = None;
         Some(self.steps as usize)
@@ -87,6 +91,7 @@ impl Pace {
     pub fn begun(&mut self, gpu: &Gpu) {
         let busy = Arc::new(AtomicBool::new(true));
         self.busy = Some(busy.clone());
+        self.since = (!cfg!(target_arch = "wasm32")).then(Instant::now);
         self.waited = 0.;
         gpu.queue.on_submitted_work_done(move || busy.store(false, Ordering::Release));
     }

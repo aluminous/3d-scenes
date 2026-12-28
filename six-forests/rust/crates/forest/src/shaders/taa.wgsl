@@ -45,6 +45,8 @@ fn blur(distance: f32) -> f32 {
   return clamp(F.aperture * (d - F.focus) / max(d, 0.05), -1.0, 1.0);
 }
 const NARROW = 4.0;  // how little a pixel cares for what was seen farther from its middle
+const COARSE = 0.25; // where the scene has an even smaller share of the pixels, they care as if it had this one:
+                     // else what was seen could be so far away that it counts for nothing at all, and 0 / 0 is no colour
 @fragment fn fs_taa(v: Screen) -> Merged {
   // Which of the places that the scene was looked at is nearest, and how far past it the middle of this pixel lies
   let size = vec2f(textureDimensions(t_now));
@@ -57,6 +59,7 @@ const NARROW = 4.0;  // how little a pixel cares for what was seen farther from 
   // The colour now; those around the pixel; and which of its neighbours is nearest, for an edge moves with whatever is
   // in front
   let fewer = F.sharp < 1.0;
+  let share_seen = max(F.sharp, COARSE);
   var now = vec4f(0.0);
   var weights = 0.0;
   var mean = vec3f(0.0);
@@ -74,7 +77,7 @@ const NARROW = 4.0;  // how little a pixel cares for what was seen farther from 
     mean += q;
     square += q * q;
     if (fewer) {
-      let d = (vec2f(step) - past_it) / F.sharp;
+      let d = (vec2f(step) - past_it) / share_seen;
       let w = exp(-NARROW * dot(d, d));
       now += vec4f(q, blur(c.a)) * w;
       weights += w;
@@ -103,13 +106,13 @@ const NARROW = 4.0;  // how little a pixel cares for what was seen farther from 
   // pull the old colour back to what is around the pixel now, less so if that is seen with fewer pixels
   var c = encode(old.rgb);
   let off = c - mean;
-  let r = abs(off / (spread * 1.45 / F.sharp + 1e-6));
+  let r = abs(off / (spread * 1.45 / share_seen + 1e-6));
   let k = max(r.x, max(r.y, r.z));
   if (k > 1.0) { c = mean + off / k; }
   let speed = length(moved / F.px);
   let calm = max(mix(0.045, 0.2, saturate(speed * 0.07)), 0.22 * smoothstep(2.2, 5.5, k));
   var share = select(max(calm, 1.0 / (1.0 + F.age)), 0.28, here.a < 0.0);
-  // a frame counts for more where it looked right at the pixel; on average, `weights` is PI / NARROW * sharp^2
-  if (fewer) { share = min(share * weights * NARROW / (PI * F.sharp * F.sharp), 0.8); }
+  // a frame counts for more where it looked right at the pixel; on average, `weights` is PI / NARROW * share_seen^2
+  if (fewer) { share = min(share * weights * NARROW / (PI * share_seen * share_seen), 0.8); }
   return merged(vec4f(decode(mix(c, now.rgb, share)), mix(old.a, now.a, 0.2)));
 }

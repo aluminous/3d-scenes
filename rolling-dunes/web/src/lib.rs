@@ -1,6 +1,6 @@
 #![cfg(target_arch = "wasm32")]
 //! Rolling dunes on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
-use controls::{page_hands, Beat, Hands};
+use controls::{page_hands, Beat, Hands, Pace};
 use rolling_dunes::camera::Camera;
 use rolling_dunes::film::{Film, Ride, Shot};
 use rolling_dunes::make::{Origin, Sand};
@@ -25,6 +25,9 @@ fn start() {
     std::panic::set_hook(Box::new(|p| error(&p.to_string())));
 }
 
+/// Frames after a break or something else that takes time: they say nothing about how fast it is.
+const REST: u32 = 45;
+
 fn fail(e: impl Display) -> JsValue {
     JsError::new(&e.to_string()).into()
 }
@@ -45,8 +48,9 @@ pub struct Dunes {
     tapped: bool,
     /// Nothing moves on by itself after a hand has let go of it.
     calm: bool,
-    /// Which pictures of the screen get a frame, and with how many pixels.
+    /// Which pictures of the screen get a frame, and with how many pixels: `pace` finds out for how many there is time.
     beat: Beat,
+    pace: Pace,
     resolution: Resolution,
     /// How many pixels there are has changed since the last frame. A canvas is empty after that, so it waits for the next one.
     other: bool,
@@ -118,6 +122,9 @@ impl Dunes {
             light: 1.,
         };
         let (hands, beat, resolution) = (Hands::new(true), Beat::new(60.), Resolution::new(1., false));
+        // there is only one kind of picture: the pace is asked for nothing but the number of pixels
+        let mut pace = Pace::new(2, Some(2));
+        pace.open(0.);
         let film = Film::default();
         Ok(Dunes {
             scene,
@@ -132,6 +139,7 @@ impl Dunes {
             tapped: false,
             calm,
             beat,
+            pace,
             resolution,
             other: false,
         })
@@ -157,6 +165,7 @@ impl Dunes {
     /// The canvas is so large, in pixels of the screen, and gets `most` of them at most along an edge.
     pub fn resize(&mut self, width: u32, height: u32, most: f32) {
         self.resolution.limit([width, height], most);
+        self.pace.rest(REST);
         self.other = true;
     }
 
@@ -172,18 +181,21 @@ impl Dunes {
 
     /// The share of the canvas to draw at, along an edge, or 0 for as much as there is time for.
     pub fn set_resolution(&mut self, share: f32) {
-        self.other |= self.resolution.choose(share);
+        self.pace.fix((share > 0.).then_some(share));
+        self.keep_pace();
     }
 
     /// Whether GSR 2 makes the picture larger than the land is drawn.
     pub fn upscale(&mut self, on: bool) {
         self.other |= self.resolution.upscale(on);
+        self.pace.rest(REST);
     }
 
     /// The first picture, with all the pixels it may have, took so many milliseconds.
     pub fn begin(&mut self, ms: f32) {
-        self.resolution.aim(self.beat.goal());
-        self.resolution.begin(ms);
+        self.pace.aim(self.beat.goal());
+        self.pace.open(ms);
+        self.keep_pace();
         self.other = true;
     }
 
@@ -191,20 +203,23 @@ impl Dunes {
     /// Draws fewer pixels when they come too slowly, and more when there is time again.
     pub fn due(&mut self, now: f64) -> Option<f32> {
         let ms = self.beat.due(now)?;
-        self.resolution.aim(self.beat.goal());
+        self.pace.aim(self.beat.goal());
         if self.making().is_some() {
             // that takes much of the time
-            self.resolution.rest();
+            self.pace.rest(REST);
         }
         // a longer gap was no slow frame
-        self.other |= ms < 400. && self.resolution.feel(ms);
+        if ms < 400. {
+            self.pace.judge(ms, None);
+            self.keep_pace();
+        }
         Some(ms)
     }
 
     /// Nothing was drawn for a while: that says nothing about how fast it is.
     pub fn rest(&mut self) {
         self.beat.rest();
-        self.resolution.rest();
+        self.pace.rest(REST);
     }
 
     /// Everything stands still, or goes on. One can still look and walk around.
@@ -294,7 +309,7 @@ impl Dunes {
             return;
         }
         self.scene.visit(place);
-        self.resolution.rest();
+        self.pace.rest(REST);
         if self.scene.making().is_none() {
             self.arrive();
         }
@@ -332,6 +347,11 @@ impl Dunes {
 impl Dunes {
     fn size(&self) -> [f32; 2] {
         self.scene.size().map(|n| n as f32)
+    }
+
+    /// As many pixels from now on as there is time for, or as somebody chose.
+    fn keep_pace(&mut self) {
+        self.other |= self.resolution.scale(self.pace.scale(), self.pace.fixed().is_some());
     }
 
     /// Has it drawn as large as there is time for.

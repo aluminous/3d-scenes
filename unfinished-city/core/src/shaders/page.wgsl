@@ -95,6 +95,14 @@ struct Sheet {
   lines: f32,
   rule: f32,
 }
+/// A line that a ruler guides, up to `half` reference pixels to either side. Where pixels are larger than that it gets wider and lighter,
+/// or it would fall between them.
+fn guided(half: f32, away: f32) -> f32 {
+  return 1.0 - ramp(0.35 - coarse(), half + coarse(), away);
+}
+fn coarse() -> f32 {
+  return max(0.5 / frame.px - 0.5, 0.0);
+}
 fn sheet(rf: vec2f) -> Sheet {
   let size = frame.size / frame.px;
   let e = vec4f(rf - frame.margin.xy, size - frame.margin.zw - rf); // to the left, bottom, right and top of the border
@@ -126,7 +134,7 @@ fn sheet(rf: vec2f) -> Sheet {
   let d = abs(e + (bend - 0.5) * 1.5);
   var rule = 0.0;
   for (var i = 0; i < 4; i++) {
-    let r = (1.0 - ramp(0.35, 1.1, d[i])) * ramp(0.0, 6.0, past[i]) * press[i] * ramp(0.0, 0.02, frame.ruled * 1.02 - along[i]);
+    let r = guided(1.1, d[i]) * ramp(0.0, 6.0, past[i]) * press[i] * ramp(0.0, 0.02, frame.ruled * 1.02 - along[i]);
     rule = max(rule, r);
   }
   return Sheet(tone, run_on, rule);
@@ -146,16 +154,16 @@ fn underdrawing(rf: vec2f) -> f32 {
   let j = i - 26.0 * floor(i / 26.0);
   let d = abs(a - i) / 26.0 * 6.2831853 * r;
   var ink = 0.0;
-  if d < 1.71 { // most of the page is nowhere near a line
+  if d < 1.71 + coarse() { // most of the page is nowhere near a line
     let n = i32(j);
     let reach = h1(n + 3) * 0.35 * wide * 0.3;
     let start = 0.02 + 0.14 * h1(n * 5 + 1);
     let grown = ramp(start, start + 0.13, frame.drawn) * wide * 1.1; // each ray is pulled outward from the point
-    ink = (1.0 - ramp(0.35, 1.05, abs(d + (n1(r / 70.0 + j * 7.0) - 0.5) * 1.3))) * step(r, grown) * ramp(reach, reach + 30.0, r)
+    ink = guided(1.05, abs(d + (n1(r / 70.0 + j * 7.0) - 0.5) * 1.3)) * step(r, grown) * ramp(reach, reach + 30.0, r)
       * step(0.22, h1(n * 11 + 2)) * (0.5 + 0.4 * n1(r / 31.0 + j));
   }
-  if abs(q.y) < 1.76 {
-    let line = 1.0 - ramp(0.35, 1.05, abs(q.y + (n1(rf.x / 80.0) - 0.5) * 1.4));
+  if abs(q.y) < 1.76 + coarse() {
+    let line = guided(1.05, abs(q.y + (n1(rf.x / 80.0) - 0.5) * 1.4));
     ink = max(ink, line * step(rf.x, ramp(0.0, 0.11, frame.drawn) * wide * 1.02) * (0.6 + 0.35 * n1(rf.x / 27.0)));
   }
   return ink * k;
@@ -180,8 +188,8 @@ fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let px = vec2f(at.x, frame.size.y - at.y);
   let v = px / frame.size;
   let rf = px / frame.px; // the place on the sheet in reference pixels
-  let sharp = saturate(frame.px - 1.0);
-  let tooth = textureSampleLevel(paper, tiled, rf * select(1.0, pow(frame.px, 0.8), frame.px > 1.0) / 512.0, 0.0); // finer screens get a finer one
+  let sharp = saturate(frame.grain - 1.0);
+  let tooth = textureSampleLevel(paper, tiled, rf * select(1.0, pow(frame.grain, 0.8), frame.grain > 1.0) / 512.0, 0.0); // finer screens get a finer one
   let high = saturate((tooth.r - 0.5) * (1.0 + 0.5 * sharp) + 0.5);
   let empty = blank(v, tooth.g, high);
   let night = frame.night > 0.5;

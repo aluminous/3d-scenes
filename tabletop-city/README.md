@@ -46,6 +46,7 @@ The Rust version looks the same as the original by day. It adds:
 - **Blur**: points of light out of focus become discs, as in a real lens.
 - **Wallpaper**: the light changes little by little all day long, with a dawn, a sun that wanders and a dusk (`by_the_clock` in `core/src/light.rs`). The home screens shift the view, and tilting the phone moves the camera a little; without either it looks right too.
 - **In your hands in the app, too**: where the city is not behind icons, it does what fingers, mouse, keys and sticks ask for, as on the page (`Wallpaper::obey`; `controls/` next to this folder says what they mean). Round trips and drifting end with the first touch and begin again when another view is chosen.
+- **Fewer pixels when nobody would see them**: the app says what share of its resolution the wallpaper draws at (`Wallpaper::scale`), and camera, clock and city go on as they were. With GSR 2 only the part that is drawn shrinks at first, and the picture itself below two thirds; without it the whole picture does, and the display stretches it. The page judges for itself how fast the graphics card is (`adapt` in `web/page.js`).
 - **Less work**: a compute shader picks trees one by one and how finely each is drawn (the original does it for whole groups), shadows of all that stands still are kept while the view hardly moves, and walls that face away are left out. On phones the blur far from the focus and textures on slanted surfaces cost less.
 
 ## Rays

@@ -104,7 +104,6 @@ fn one(api: &Api, [w, h]: [u32; 2], quality: u32, frames: u32, first: &Input, ha
         (api.wait)(p);
         let mut rgba = vec![0; (w * h * 4) as usize];
         (api.detach)(p);
-        // the size of the picture need not be the size that the scene likes to draw at
         if !(api.attach)(p, std::ptr::null_mut(), w, h, 2.0, quality) || !(api.picture)(p, &Input { dt: 1.0 / 30.0, moves: Moves { on: hand.is_some() as u32, ..Default::default() }, ..*first }, w, h, rgba.as_mut_ptr()) { return why("gives no picture"); }
         let said = text(|t, n| (api.why)(t, n));
         (api.detach)(p);

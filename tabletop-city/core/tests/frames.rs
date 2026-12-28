@@ -161,6 +161,62 @@ fn hands_take_over_and_views_take_it_back() {
     assert!(home.d > near.d * 1.5 && w.time() > time);
 }
 
+/// The app says how much to draw. Neither the camera nor the clock notices, not even in the middle of a flight.
+fn scaled(gsr2: bool) {
+    let (device, queue) = device(Features::empty());
+    let trip = [0.0, 0.0, 0.0, 2.0, 0.4];
+    let begin =
+        Input { dt: 0.0, hour: 12.0, settings: &trip, page: 0.5, tilt: [0.0; 2], gsr2, moves: Moves::default() };
+    let make = || Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &begin);
+    let (mut w, mut other) = (make(), make());
+    // 800 x 1000 is where the camera chooses its distance: no rounding may push it over
+    let whole = w.resize(800, 1000, 2.75, 1);
+    assert_eq!(other.resize(800, 1000, 2.75, 1), whole);
+    // as it was before there were shares
+    assert_eq!(whole, if gsr2 { (524, 655) } else { (436, 545) });
+    let all = w.drawn();
+    assert_eq!(all, if gsr2 { [262, 328] } else { [436, 545] });
+    let mut size = whole;
+    // at first in view, then on the way to the next one
+    let steps = [(1.0, false), (0.8, false), (0.4, false), (0.2, false), (0.4, true), (1.0, true), (1.0, false)];
+    for i in 0..300 {
+        if i % 3 == 0 {
+            let (share, native) = steps[i / 3 % steps.len()];
+            let (goal, now, time) = (w.camera().goal, w.camera().now, w.time());
+            size = w.scale(share, native);
+            assert_eq!((w.camera().goal, w.camera().now, w.time()), (goal, now, time));
+            let wide = if native { 800.0 } else { all[0] as f32 } * share;
+            assert!((w.drawn()[0] as f32 - wide).abs() <= 1.0, "{share} {native}: {:?}", w.drawn());
+            // GSR 2 fills in the rest as long as there is enough to go by; without it nothing does
+            match (gsr2, native) {
+                (true, true) => assert_eq!(size, (800, 1000)),
+                (true, false) if share > 0.7 => assert_eq!(size, whole),
+                (true, false) => assert!(size.0 < whole.0 && size.0 <= w.drawn()[0] * 3 + 2),
+                (false, _) => assert_eq!([size.0, size.1], w.drawn()),
+            }
+        }
+        let input = Input { dt: if i == 0 { 0.0 } else { 0.1 }, ..begin };
+        w.frame(&canvas(&device, size), &input);
+        other.frame(&canvas(&device, whole), &input);
+        device.poll(PollType::Poll).expect("the device is gone");
+        assert_eq!((w.camera().now, w.time()), (other.camera().now, other.time()), "frame {i}");
+    }
+    // a turned phone keeps the share
+    w.scale(0.5, false);
+    let turned = w.resize(1000, 800, 2.75, 1);
+    assert!(turned.0 < whole.1 && w.drawn()[0] <= all[1] / 2 + 1);
+    // never more than the device can hold
+    w.resize(9000, 100, 2.75, 1);
+    assert_eq!(w.scale(1.0, true).0, 4096);
+}
+#[test]
+fn fewer_pixels_change_nothing_else() {
+    std::thread::scope(|s| {
+        s.spawn(|| scaled(false));
+        s.spawn(|| scaled(true));
+    });
+}
+
 /// Draws a city with these rays while everything changes on which they depend.
 fn trace(features: Features, traced: Traced, gsr2: bool) {
     let (device, queue) = device(features);
@@ -243,6 +299,9 @@ fn whatever_happens_does_no_harm() {
         }
         if rng.chance(0.006) {
             (settings[2], settings[3], settings[4]) = (rng.int(0, 1) as f32, rng.int(0, 2) as f32, rng.next() as f32);
+        }
+        if rng.chance(0.005) {
+            target = canvas(&device, wallpaper.scale(rng.pick(&[1.0, 0.75, 0.4, 0.2, f32::NAN]), rng.chance(0.3)));
         }
         page = (page + rng.range(-0.1, 0.1) as f32).clamp(0.0, 1.0);
         tilt = tilt.map(|t: f32| (t + rng.range(-0.1, 0.1) as f32).clamp(-1.0, 1.0));

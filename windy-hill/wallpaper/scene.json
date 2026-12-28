@@ -3,7 +3,7 @@
   "name": "Windy hill",
   "about": "An inked hillside by the sea, with wind in the grass and tall clouds.",
   "color": "#0f569b",
-  "uses": ["hour", "page", "tilt", "touch", "look", "zoom", "walk", "fly"],
+  "uses": ["hour", "page", "tilt", "touch", "look", "zoom", "walk", "fly", "resolution"],
   "settings": [
     {
       "name": "Place",

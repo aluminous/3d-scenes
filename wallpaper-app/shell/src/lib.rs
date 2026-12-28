@@ -6,6 +6,7 @@ pub mod abi;
 pub mod bench;
 pub mod motion;
 pub mod player;
+pub mod share;
 pub mod still;
 pub mod tempo;
 pub mod window;

@@ -11,7 +11,7 @@ use grow::world::{HALF, Lamp, World};
 use crate::camera::{Lens, Mode, Rig, facing};
 use crate::frame::Frame;
 use crate::sky::{LATITUDE, Light, MOON_E, SUN_E, lighting};
-use crate::state::{Air, Pace, Quality, State, Tier, Weather, ease};
+use crate::state::{Air, Quality, State, Tier, Weather, ease};
 
 /// The snowy country, by its place in `grow::world::BIOMES`.
 const BOREAL: usize = 3;
@@ -118,7 +118,10 @@ pub struct Engine {
     pub s: State,
     pub rig: Rig,
     pub quality: Quality,
-    pub pace: Pace,
+    /// How many pixels to draw, as a share along an edge: of what the scene has by itself at this quality or, if `native`,
+    /// of what the screen has. Whoever shows the scene decides, and may change it between any two pictures.
+    pub share: f64,
+    pub native: bool,
     /// Whatever moves by itself stands still: wind, weather, and the camera on tour. One can still walk and look around.
     pub paused: bool,
     /// How many pixels the screen has for one point of the page.
@@ -198,7 +201,8 @@ impl Engine {
             s,
             rig: Rig::new(world.clone(), chance.wrapping_add(1)),
             quality: tier.quality(),
-            pace: Pace::default(),
+            share: 1.0,
+            native: false,
             paused: false,
             dpr: 1.0,
             page: 0.5,
@@ -245,28 +249,32 @@ impl Engine {
         let Quality { shadow_size, cloud_size, texture_size, effects, .. } = self.quality;
         self.quality = Quality { shadow_size, cloud_size, texture_size, effects, ..tier.quality() };
         self.s.tier = tier;
-        self.pace.scale = 1.0;
         self.turn = 0;
     }
 
-    /// Takes note of the seconds since the last picture, and does less if the machine cannot keep up.
-    pub fn keep_pace(&mut self, seconds: f64) {
-        let too_slow = self.pace.tick(seconds, self.s.auto_tier);
-        if let Some(tier) = self.s.tier.lower().filter(|_| too_slow) {
-            self.set_tier(tier);
+    /// How many pixels the picture and the scene have for one point of the page. A smaller share takes them from the
+    /// scene, and the picture keeps its size. It only grows where a native share asks for a scene that is larger.
+    fn densities(&self) -> (f64, f64) {
+        let Quality { dpr, scene_dpr, scale, .. } = self.quality;
+        let picture = self.dpr.min(dpr);
+        if self.native {
+            let scene = self.dpr * self.share;
+            (picture.max(scene), scene)
+        } else {
+            (picture, self.dpr.min(scene_dpr) * scale * self.share)
         }
     }
 
     /// The size of the picture in pixels, for a view of `width` by `height` points.
     pub fn resolution(&self, width: f64, height: f64) -> (u32, u32) {
-        let k = self.dpr.min(self.quality.dpr);
+        let (k, _) = self.densities();
         (pixels(width * k), pixels(height * k))
     }
 
     /// The size of the scene for a picture of such a size.
     fn scene_size(&self, (width, height): (u32, u32)) -> (u32, u32) {
-        let Quality { dpr, scene_dpr, scale, .. } = self.quality;
-        let share = self.dpr.min(scene_dpr) * scale / self.dpr.min(dpr) * self.pace.scale;
+        let (picture, scene) = self.densities();
+        let share = scene / picture;
         (pixels(f64::from(width) * share), pixels(f64::from(height) * share))
     }
 
@@ -1013,9 +1021,9 @@ mod tests {
         }
     }
 
-    /// The picture gets as many pixels as the screen has, up to a limit; the scene only those the machine can manage.
+    /// The picture gets as many pixels as the screen has, up to a limit; the scene only its share of them.
     #[test]
-    fn a_slow_machine_gives_up_pixels_of_the_scene_only() {
+    fn a_smaller_share_takes_pixels_from_the_scene_only() {
         let mut engine = Engine::new(Arc::new(generate(42)), Tier::High, 1);
         assert_eq!(engine.resolution(300.0, 200.0), (300, 200));
         assert_eq!(engine.scene_size((300, 200)), (300, 200));
@@ -1023,7 +1031,7 @@ mod tests {
         let picture = engine.resolution(300.0, 200.0);
         assert_eq!(picture, (600, 400));
         engine.update(0.016, 600, 400);
-        engine.pace.scale = 0.5;
+        engine.share = 0.5;
         assert_eq!(engine.resolution(300.0, 200.0), picture);
         let Step { frame, picture, .. } = engine.update(0.016, 600, 400);
         let share = engine.quality.scene_dpr / engine.quality.dpr * 0.5;
@@ -1031,6 +1039,41 @@ mod tests {
         assert_eq!((picture.res.y, picture.age), (400.0, 1.0));
         assert!((f64::from(frame.sharp) - share).abs() < 1e-3);
         assert!(f64::from((frame.pix * frame.sharp - picture.pix).abs()) < 1e-6);
+    }
+
+    /// A share of the screen's own pixels knows no limit of the scene's.
+    #[test]
+    fn a_native_share_is_one_of_the_screen() {
+        for tier in Tier::ALL {
+            let mut engine = Engine::new(Arc::new(generate(42)), tier, 1);
+            (engine.dpr, engine.native) = (3.0, true);
+            assert_eq!(engine.resolution(300.0, 200.0), (900, 600));
+            assert_eq!(engine.scene_size((900, 600)), (900, 600));
+            engine.share = 0.2;
+            let picture = engine.resolution(300.0, 200.0);
+            engine.native = false;
+            assert_eq!(engine.resolution(300.0, 200.0), picture, "it takes no fewer pixels than usual to fill in");
+            engine.native = true;
+            assert_eq!(engine.scene_size(picture), (180, 120));
+        }
+    }
+
+    /// Whoever changes the share while the scene plays sees the same things happen, only with fewer pixels.
+    #[test]
+    fn a_share_moves_nothing() {
+        let world = Arc::new(generate(42));
+        let play = |shares: [(f64, bool); 3]| {
+            let mut engine = Engine::new(world.clone(), Tier::Low, 1);
+            engine.dpr = 2.0;
+            for frame in 0..90 {
+                (engine.share, engine.native) = shares[frame / 30];
+                let (width, height) = engine.resolution(240.0, 160.0);
+                let step = engine.update(1.0 / 60.0, width, height);
+                assert!(!step.snap || frame == 0);
+            }
+            (engine.rig.pos, engine.rig.dir(), engine.s.hour, engine.flow.time, engine.last.steady)
+        };
+        assert_eq!(play([(1.0, false); 3]), play([(1.0, false), (0.2, false), (1.0, true)]));
     }
 
     /// Whatever happened before, a pose starts afresh.

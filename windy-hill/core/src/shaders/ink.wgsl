@@ -45,11 +45,14 @@ fn fs(frag: V) -> @location(0) vec4f {
   let md = i32(F.up.w + 0.5);
   var c = textureSampleLevel(t_col, s_clamp, frag.U, 0.0).xyz;
   // hand wobble: the lines are sampled through slow noise so they never sit exactly on the edge
-  let px = F.res.zw*max(1.0, F.res.y/900.0);
-  let wb = (textureSample(t_noise, s_noise, frag.U*F.res.xy/330.0).xz - 0.5)*2.6*px;
+  let page = F.res.xy*F.mist.z;
+  let pen = max(1.0, page.y/900.0)/page;
+  // no line is thinner than a pixel; instead it is paler
+  let px = max(pen, F.res.zw);
+  let wb = (textureSample(t_noise, s_noise, frag.U*page/330.0).xz - 0.5)*2.6*pen;
   let u = frag.U + wb;
   // a dip pen: the line swells and thins
-  let th = 0.42 + 0.62*textureSample(t_noise, s_noise, frag.U*F.res.xy/210.0 + 0.4).x;
+  let th = 0.42 + 0.62*textureSample(t_noise, s_noise, frag.U*page/210.0 + 0.4).x;
   let e = px*th;
   let z0 = depth_at(u);
   let z1 = depth_at(u + e*vec2f(-1, -1));
@@ -94,7 +97,7 @@ fn fs(frag: V) -> @location(0) vec4f {
     c = vec3f(1.0 - sat(log2(1.0 + lin(z0))/15.0))*vec3f(1.0, 0.97, 0.9);
   } else {
     if md != 1 {
-      c = mix(c, F.c_ink.xyz*0.55 + c*0.06, k*0.92);
+      c = mix(c, F.c_ink.xyz*0.55 + c*0.06, k*0.92*pen.y/px.y);
     }
     if F.mist.y > 0.0 && !sky {
       let p = frag.U*2.0 - 1.0;
@@ -122,7 +125,7 @@ fn fs(frag: V) -> @location(0) vec4f {
     let q = frag.U - 0.5;
     c *= 1.0 - dot(q, q)*0.26;
     // tooth of the paper
-    let pg = textureSample(t_noise, s_noise, frag.U*F.res.xy/256.0).w - 0.5;
+    let pg = textureSample(t_noise, s_noise, frag.U*page/256.0).w - 0.5;
     c *= 1.0 + pg*0.028;
   }
   // where ink went down, the last pass has an edge to smooth

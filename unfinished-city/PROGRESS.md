@@ -36,7 +36,8 @@ millisecond per frame.
   one indirect draw, every pixel is shaded once, whole flocks fly on the
   graphics card.
 - New in the port: the flocks, and station clocks that tell the time.
-- As a wallpaper: time of day, home screen and tilt, all optional.
+- As a wallpaper: time of day, home screen and tilt, all optional. It draws at
+  whatever share of its resolution the app asks for, and only the size changes.
 - In the app the city can be looked at and flown through by hand, as on the page,
   and the keys are those of every scene. The arrows used to turn the sheets, which
   1 to 9 do now, and the flip-book moved from F to B.

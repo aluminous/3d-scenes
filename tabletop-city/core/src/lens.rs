@@ -187,6 +187,13 @@ impl Canvas {
     pub fn moves(&self) -> Option<&TextureView> {
         self.own.get(Moves as usize)
     }
+    /// What it has as large as it is shown, in the order of `Pic::OWN`. The rest goes.
+    fn shown_ones(mut self) -> Vec<TextureView> {
+        let (drawn, shown): (Vec<_>, Vec<_>) =
+            Pic::OWN.into_iter().zip(std::mem::take(&mut self.own)).partition(|(pic, _)| pic.is_drawn());
+        self.own = drawn.into_iter().map(|(_, view)| view).collect();
+        shown.into_iter().map(|(_, view)| view).collect()
+    }
 }
 
 impl Drop for Canvas {
@@ -254,7 +261,16 @@ impl Lens {
     }
 
     /// Prepares pictures for a city that is drawn and shown in these sizes. Without GSR 2 both must be the same.
-    pub fn canvas(&self, gpu: &Gpu, drawn: [u32; 2], shown: [u32; 2], noise: &TextureView) -> Canvas {
+    /// `old`: one that showed as much, whose pictures of that size are taken over.
+    pub fn canvas(
+        &self,
+        gpu: &Gpu,
+        drawn: [u32; 2],
+        shown: [u32; 2],
+        noise: &TextureView,
+        old: Option<Canvas>,
+    ) -> Canvas {
+        let mut kept = old.map_or(Vec::new(), Canvas::shown_ones).into_iter();
         let picture = |label, pic: Pic, sample_count, usage| {
             let size = if pic.is_drawn() { drawn } else { shown };
             let [w, h] = size.map(|s| s.div_ceil(pic.part()).max(1));
@@ -266,14 +282,15 @@ impl Lens {
         let mut passing = TextureUsages::RENDER_ATTACHMENT;
         passing.set(TextureUsages::TRANSIENT_ATTACHMENT, !cfg!(target_arch = "wasm32"));
         let samples = (self.samples > 1).then(|| picture("samples", Colour, self.samples, passing));
-        let kept = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+        let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let mut own: Vec<TextureView> = Vec::new();
         for pic in &Pic::OWN[..if self.gsr2 { 18 } else { 15 }] {
-            own.push(match pic {
+            let taken = if pic.is_drawn() { None } else { kept.next() };
+            own.push(taken.unwrap_or_else(|| match pic {
                 Steady if !self.gsr2 => own[Resolved as usize].clone(),
-                Depth => picture("lens", *pic, self.samples, kept),
-                _ => picture("lens", *pic, 1, kept),
-            });
+                Depth => picture("lens", *pic, self.samples, usage),
+                _ => picture("lens", *pic, 1, usage),
+            }));
         }
         let group = |odd: bool, step: &Step, layout| {
             let mut resources = vec![self.settings.as_entire_binding(), BindingResource::Sampler(&self.smooth)];

@@ -16,9 +16,6 @@ use std::sync::Arc;
 /// Device features that are used if the device has them.
 pub const WANTED: wgpu::Features = Squeezer::FEATURES;
 
-/// Pictures come at 20 a second on battery saver, and that is no slow machine.
-const WANTED_MS: f64 = 50.0;
-
 /// Pixels of a drag that keys and sticks stand for when they turn the view by 1. A drag over a large window turns it
 /// much further than that, and keys would whirl one round.
 const KEYS_TURN: f64 = 360.0;
@@ -75,8 +72,8 @@ impl Settings {
 pub struct Wallpaper {
     scene: Scene,
     set: Settings,
-    /// Points across the shorter side of the window, by which hands measure a drag.
-    side: f64,
+    /// Size of the window in points.
+    window: (f64, f64),
 }
 
 impl Wallpaper {
@@ -106,10 +103,9 @@ impl Wallpaper {
 
         let mut scene = loader.finish();
         let engine = &mut scene.engine;
-        engine.pace.wanted_ms = WANTED_MS;
         engine.s.play = false;
         engine.rig.tour.biome = chance as usize % BIOMES.len();
-        let mut wallpaper = Wallpaper { scene, set, side: 400.0 };
+        let mut wallpaper = Wallpaper { scene, set, window: (400.0, 800.0) };
         wallpaper.set_view();
         wallpaper.set_weather();
         wallpaper.scene.engine.s.settle();
@@ -120,9 +116,23 @@ impl Wallpaper {
     pub fn resize(&mut self, width: u32, height: u32, density: f32) -> (u32, u32) {
         let density = if density.is_finite() { f64::from(density).clamp(0.5, 8.0) } else { 1.0 };
         let (width, height) = (f64::from(width) / density, f64::from(height) / density);
-        self.side = height.min(width * 1.2);
+        self.window = (width, height);
         self.scene.engine.dpr = density;
         self.scene.engine.resolution(width, height)
+    }
+
+    /// Draws at this share of the resolution from now on: of what the scene has by itself at this quality or, if `native`,
+    /// of what the window has. Returns the size to draw at, which stays the same in most cases: only the scene in it gets
+    /// fewer pixels, and the picture fills up over several frames.
+    pub fn scale(&mut self, share: f32, native: bool) -> (u32, u32) {
+        let engine = &mut self.scene.engine;
+        (engine.share, engine.native) = (f64::from(share).clamp(0.2, 1.0), native);
+        engine.resolution(self.window.0, self.window.1)
+    }
+
+    /// Points across the shorter side of the window, by which hands measure a drag.
+    fn side(&self) -> f64 {
+        self.window.1.min(self.window.0 * 1.2)
     }
 
     pub fn frame(&mut self, target: &wgpu::TextureView, input: &Input) {
@@ -131,7 +141,8 @@ impl Wallpaper {
             self.let_go();
         } else if !appears || self.by_hand() {
             // else nobody has seen yet where the camera is
-            steer(&mut self.scene.engine, &input.moves, self.side);
+            let side = self.side();
+            steer(&mut self.scene.engine, &input.moves, side);
         }
         self.follow(Settings::read(input.settings));
         let engine = &mut self.scene.engine;
@@ -147,9 +158,6 @@ impl Wallpaper {
             if self.set.weather.is_some() {
                 engine.s.settle();
             }
-        } else {
-            // Fewer pixels if it cannot keep up, but not less detail: that is a setting of the app
-            engine.pace.tick(f64::from(input.dt), true);
         }
         self.scene.frame(f64::from(input.dt), target);
     }

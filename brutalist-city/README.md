@@ -29,7 +29,7 @@ The page needs the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 and b
   - `props/`, `cars/`, `body/`, `kit.rs` models of trees, furniture, vehicles and people. `gait/` how people walk, stand and sit.
   - `life/` the simulation of traffic, buses, cyclists and people on foot near the camera.
   - `render/`, `shaders/` the drawing.
-  - `scene.rs` the camera and the clock, `reins.rs` what a hand does with the camera, `resolution.rs` how many pixels are drawn, `wallpaper.rs` the three calls that `wallpaper-app/INTERFACE.md` asks for.
+  - `scene.rs` the camera and the clock, `reins.rs` what a hand does with the camera, `resolution.rs` how many pixels are drawn, `wallpaper.rs` the four calls that `wallpaper-app/INTERFACE.md` asks for.
 - `web/` a thin layer between the core and the page: `main.js` controls and sound, `worker.js` builds stretches of the city out of the way.
 - `native/` a program without a window, for pictures, times and numbers.
 - `wallpaper/` what the wallpaper app shows in its list.

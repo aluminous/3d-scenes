@@ -50,7 +50,7 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 | medium | 1038 x 2308 | 0.65 million | 270 ms | 234 MB |
 | high | 1080 x 2400 | 1.2 million | 407 ms | 297 MB |
 
-- When frames come late for the rate that is asked for, it draws fewer pixels, in steps of about a quarter, and tries more again after a while. Page and wallpaper share the code for that, `controls/src/pace.rs`. A step cannot be seen happening, as earlier frames go on being used.
+- The app says what share of these pixels to draw, `Wallpaper::scale`. The finished picture keeps its size, and only what comes before it shrinks. A change cannot be seen happening, as earlier frames go on being used. The page has nobody to tell it: when frames come late, it draws fewer pixels by itself, in steps of about a quarter, and tries more again after a while, with `controls/src/pace.rs`.
 - It is ready after 3 seconds, nearly all of it for compiling shaders and baking textures. The app keeps the compiled shaders for the next start, where the phone's driver takes part.
 - The processor needs about 1 ms for a frame, and up to 3 ms more when a stretch of the city is built, where the original takes up to 22.
 - 9,000 frames at a stretch, through all hours and weathers and with changes of size and quality, ran without a failure and without growing: the scene itself keeps 13.5 MB.

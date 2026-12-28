@@ -26,8 +26,11 @@ wallpaper from the same core. Everything on the list for this scene is done but 
   finger stirs the water, lifts the yacht, or turns the block from its sides and from beside it; two fingers turn and zoom
   from anywhere. W A S D or the left stick drive the yacht, the left and right arrows or the right stick turn the view, E and
   Q raise and lower it, and while it is paused every finger turns. The view stays as it was turned. The page has the same keys.
-- Page and wallpaper keep up with a slow or hot device: while pictures come late, the water is worked out for fewer pixels,
-  step by step, and for more again once there is time. On battery saver the wallpaper does the same.
+- The page keeps up with a slow or hot device: while pictures come late, the water is worked out for fewer pixels, step by step,
+  and for more again once there is time. Only after that the whole picture gets softer.
+- The wallpaper judges nothing itself: the app tells it how much to draw (`Wallpaper::scale`), and it saves in the same order.
+  Down to a share of 0.63 only the water and the ground get softer. If somebody chose a share of the display's resolution, all
+  of it is drawn at that.
 - Bug check of the original by two reviewers. The fixes are in both versions.
 - Code review of the port by fresh reviewers: simulation, drawing and page, and later twice more what had come since.
 
@@ -93,6 +96,4 @@ two or three rounds, each the median of 5. High is 1280x800, low is 390x844.
   gain that shows here.
 - The things in the water are drawn with `discard`, which may keep some phone chips from skipping hidden ones early. Only a
   real phone can tell whether that matters.
-- If a phone is late for another reason than the water, the wallpaper keeps its softest water for nothing. The web page notices
-  that. The wallpaper should learn it only if a real phone shows the need.
 - Now and then the whale knocks the yacht over for a second or two, in both versions.

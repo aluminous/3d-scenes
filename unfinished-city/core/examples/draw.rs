@@ -34,7 +34,7 @@ fn main() {
     };
     let pixels = [w, h].map(|x| (x * dense) as u32);
     let spare = number("DETAIL").unwrap_or(if w.min(h) < 560.0 { 1.5 } else { 1.0 });
-    stage.resize(Fit { size: pixels, px: dense * unit, margin: margin.map(|m| m / unit), spare });
+    stage.resize(Fit { size: pixels, px: dense * unit, grain: dense * unit, margin: margin.map(|m| m / unit), spare });
     stage.set_flocks(number("FLOCKS") != Some(0.0));
     let to = easel.page(pixels);
 

@@ -16,7 +16,7 @@ use std::sync::{atomic::{AtomicBool, Ordering}, Arc, OnceLock};
 use std::time::Instant;
 use wgpu::*;
 
-/// The three calls of INTERFACE.md.
+/// The calls of INTERFACE.md.
 pub trait Core: Sized {
     /// Optional device features the core can use. It gets those that the phone has and must look at `device.features()`.
     const WANTED: Features = Features::empty();
@@ -30,6 +30,8 @@ pub trait Core: Sized {
     fn limits_for_rays(usual: Limits) -> Limits { usual }
     fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> impl std::future::Future<Output = Self>;
     fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32);
+    /// Draws at another resolution from now on, and returns the size to draw at. Called between two frames, only when it changes. See INTERFACE.md.
+    fn scale(&mut self, share: f32, native: bool) -> (u32, u32);
     fn frame(&mut self, target: &TextureView, input: &Input);
     /// For how many seconds each picture may stay on screen before the next is drawn. Longer saves power. A hand on the controls does not have to wait.
     fn lasts(_: &Input) -> f32 { 0.0 }
@@ -118,6 +120,13 @@ fn half(h: u16) -> f32 {
     let (sign, e, m) = (if h >> 15 == 0 { 1.0 } else { -1.0 }, (h >> 10 & 31) as i32, (h & 1023) as f32);
     sign * match e { 0 => m * 2f32.powi(-24), 31 => if m == 0.0 { f32::INFINITY } else { f32::NAN }, _ => (1.0 + m / 1024.0) * 2f32.powi(e - 15) }
 }
+/// A picture out of sight.
+fn texture(device: &Device, width: u32, height: u32) -> Texture {
+    device.create_texture(&TextureDescriptor {
+        label: None, size: Extent3d { width, height, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+        format: format(), usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None,
+    })
+}
 fn clear(view: &TextureView, color: Color) -> RenderPassColorAttachment<'_> {
     RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(color), store: StoreOp::Store } }
 }
@@ -129,6 +138,9 @@ pub struct Stage<C: Core> {
     /// What the core was made for or last told, and what the app wants.
     quality: u32,
     asked: u32,
+    /// The share that the core was last told, and the size of the window.
+    scaled: (f32, bool),
+    window: (u32, u32),
     /// The extras that are switched on, those of them that are in use, and all that there could be.
     wanted: u32,
     extras: u32,
@@ -196,11 +208,11 @@ impl<C: Core> Stage<C> {
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
         let kept = keep.and_then(|f| Kept::open(&device, f));
-        Some(Stage { core: None, target: None, quality: 0, asked: 0, wanted, extras: wanted & offered, offered, shown: None, glide: 0.0, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
+        Some(Stage { core: None, target: None, quality: 0, asked: 0, scaled: (1.0, false), window: (1, 1), wanted, extras: wanted & offered, offered, shown: None, glide: 0.0, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
     }
 
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
-        self.quality = quality;
+        (self.quality, self.scaled) = (quality, (1.0, false));
         let first = &Input { extras: self.extras, ..*first };
         self.core = Some(pollster::block_on(C::new(self.device.clone(), self.queue.clone(), format(), quality, first)));
         let well = !self.lost.load(Ordering::Relaxed);
@@ -208,12 +220,7 @@ impl<C: Core> Stage<C> {
         well
     }
 
-    fn texture(&self, width: u32, height: u32) -> Texture {
-        self.device.create_texture(&TextureDescriptor {
-            label: None, size: Extent3d { width, height, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
-            format: format(), usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None,
-        })
-    }
+    fn texture(&self, width: u32, height: u32) -> Texture { texture(&self.device, width, height) }
 
     #[cfg(target_os = "android")]
     fn target(&self, window: *mut c_void, width: u32, height: u32) -> Option<Target> {
@@ -293,7 +300,7 @@ impl<C: Core> Stage<C> {
         let (w, h) = core.resize(width, height, density, if C::FIXED_QUALITY { self.quality } else { quality });
         let (w, h) = (w.clamp(1, width.max(1)), h.clamp(1, height.max(1))); // smaller is fine: the display stretches it for free
         if !C::FIXED_QUALITY { self.quality = quality; }
-        self.asked = quality;
+        (self.asked, self.window) = (quality, (width.max(1), height.max(1)));
         self.shown = None;
         self.target = self.target(window, w, h);
         self.target.is_some()
@@ -314,7 +321,7 @@ impl<C: Core> Stage<C> {
     pub fn frame(&mut self, input: &Input) -> u32 {
         if self.is_lost() { return LOST; }
         if self.asked != self.quality || input.extras != self.wanted { return RENEW; }
-        let (Some(core), Some(target)) = (&mut self.core, &self.target) else { return SKIPPED };
+        let (Some(core), Some(target)) = (&mut self.core, &mut self.target) else { return SKIPPED };
         // dt is 0 on the first frame after being hidden, which is always drawn; so is every one out of sight, where speed is measured
         let since = self.shown.take().filter(|_| input.dt > 0.0).map(|s| s + input.dt);
         // what a hand has set going takes a while to come to rest
@@ -324,6 +331,16 @@ impl<C: Core> Stage<C> {
             return SKIPPED;
         }
         let input = &Input { dt: since.unwrap_or(input.dt), extras: self.extras, ..*input };
+        if self.scaled != (input.share, input.native) {
+            self.scaled = (input.share, input.native);
+            let (w, h) = core.scale(input.share, input.native);
+            let (w, h) = (w.clamp(1, self.window.0), h.clamp(1, self.window.1));
+            match target {
+                Target::Window(s, config, _) if (config.width, config.height) != (w, h) => { (config.width, config.height) = (w, h); s.configure(&self.device, config); }
+                Target::Hidden(t) if (t.width(), t.height()) != (w, h) => *t = texture(&self.device, w, h),
+                _ => {}
+            }
+        }
         let (timer, watched, cpu, device, queue) = (&mut self.timer, self.watched, &mut self.cpu, &self.device, &self.queue);
         let mut draw = |view: &TextureView| {
             if !watched { return core.frame(view, input); }
@@ -360,8 +377,13 @@ impl<C: Core> Stage<C> {
         self.timer = can.then(|| Timer::new(&self.device, &self.queue));
     }
 
+    /// The size drawn at, or 0 without a target.
+    fn drawn(&self) -> (u32, u32) {
+        match &self.target { Some(Target::Window(_, c, _)) => (c.width, c.height), Some(Target::Hidden(t)) => (t.width(), t.height()), None => (0, 0) }
+    }
+
     pub fn cost(&mut self) -> Cost {
-        let (width, height) = match &self.target { Some(Target::Window(_, c, _)) => (c.width, c.height), Some(Target::Hidden(t)) => (t.width(), t.height()), None => (0, 0) };
+        let (width, height) = self.drawn();
         Cost { cpu: self.cpu, gpu: self.timer.as_mut().map_or(0.0, |t| std::mem::take(&mut t.last)), width, height }
     }
 
@@ -374,6 +396,9 @@ impl<C: Core> Stage<C> {
 
     pub fn picture(&mut self, input: &Input, width: u32, height: u32) -> Option<Vec<u8>> {
         if self.is_lost() { return None; }
+        let asked = (width, height);
+        // at the scene's own size, which the display would stretch in the same way
+        let (width, height) = match self.drawn() { (0, _) => asked, own => own };
         let t = self.texture(width, height);
         self.core.as_mut()?.frame(&t.create_view(&Default::default()), &Input { extras: self.extras, ..*input });
         let size = t.format().block_copy_size(None)?;
@@ -397,9 +422,11 @@ impl<C: Core> Stage<C> {
                 [r, g, b, 255]
             }
             _ => [p[0], p[1], p[2], p[3]],
-        }).collect();
+        }).collect::<Vec<u8>>();
         if most > 0.0 { driver::log(&format!("The brightest value is {most:.2}, where 1 is white")); }
-        Some(rgba)
+        if asked == (width, height) { return Some(rgba); }
+        let (from, w) = (|at: u32, of: u32, own: u32| (at as u64 * own as u64 / of as u64) as usize, width as usize);
+        Some((0..asked.1).flat_map(|y| (0..asked.0).map(move |x| (from(y, asked.1, height) * w + from(x, asked.0, width)) * 4)).flat_map(|at| [rgba[at], rgba[at + 1], rgba[at + 2], rgba[at + 3]]).collect())
     }
 }
 

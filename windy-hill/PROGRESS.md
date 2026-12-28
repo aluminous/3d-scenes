@@ -80,6 +80,7 @@ WebGPU has no geometry shaders. Compute shaders with indirect draws do that work
 - On foot anywhere, E takes off for a free flight over the hill, up to 130 m high and 460 m from its middle.
 - The panel says how many frames a second the page draws and how long each one takes.
 - As a wallpaper: the view follows the home screen and the tilt of the phone, and a swipe sends a gust. Without those inputs it looks right too. On the app's own page and in the Mac window it is controlled as on the web.
+- As a wallpaper it leaves to the app how much to draw (`scale`): fewer pixels all over and fewer, wider blades of grass, while ink, glow, specks and flowers keep their measure. The web page still looks after its own speed (`hold` in `web/page.js`).
 
 ## Repaired on the way
 
@@ -94,7 +95,7 @@ WebGPU has no geometry shaders. Compute shaders with indirect draws do that work
 - In motion, frame by frame, at all places and on the flights: nothing pops or flickers (before the last change to the rocks).
 - Three long runs with touches, flights, gusts, other sizes and settings: 7 hours of busy use, 35 hours of quiet use, and 2.6 busy hours with the version before the islands. No error, and memory stays level.
 - The same moment gives the same picture in every run, to the last bit (11 pictures, three runs each), and in the browser the same as without one (five pictures; in one of them 48 of 518,400 pixels differ a little).
-- `wallpaper check`: odd sizes, hours and settings, within the limits that the app asks for. The app's own crate for this scene builds with this core and draws through the app's calls, which fit this scene as they are.
+- `wallpaper check`: odd sizes, hours and settings, within the limits that the app asks for, and that a change of resolution between two frames leaves everything after it the same to the last bit. The app's own crate for this scene builds with this core and draws through the app's calls, which fit this scene as they are.
 - The controls of the web page, a browser without WebGPU, and a graphics driver that stops.
 - `cargo clippy` without a warning, `cargo test`.
 

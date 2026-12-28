@@ -1,7 +1,7 @@
 {
   "id": "test", "name": "Test scene", "about": "Shows every input: hour, tilt, gravity, page and touch.",
   "color": "#5a86b8",
-  "uses": ["hour", "tilt", "down", "page", "touch"],
+  "uses": ["hour", "tilt", "down", "page", "touch", "resolution"],
   "settings": [
     { "name": "Speed", "from": 0, "to": 3, "default": 1 },
     { "name": "Water", "choices": ["Blue", "Red"], "default": 0 }

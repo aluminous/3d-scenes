@@ -13,3 +13,4 @@ wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 
 [dev-dependencies]
 naga = { version = "31", features = ["wgsl-in"] }
+wgpu = { version = "31", default-features = false, features = ["noop"] } # a graphics card that draws nothing, for tests

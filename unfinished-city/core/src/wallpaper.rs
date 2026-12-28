@@ -1,4 +1,4 @@
-//! The city as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
+//! The city as a live wallpaper: the calls that `wallpaper-app/INTERFACE.md` asks for.
 use crate::{math::*, sheets::SHEETS, stage::*};
 use controls::Moves;
 use wgpu::{Device, Queue, TextureFormat, TextureView};
@@ -66,11 +66,15 @@ pub struct Wallpaper {
     /// Page and tilt as the eye follows them, a little behind.
     page: f64,
     tilt: P2,
+    /// The window in pixels, how many of them make a dp, and the quality.
+    window: ([u32; 2], f32, u32),
+    /// How much of the resolution to draw, and whether that is meant of the window's own.
+    share: (f32, bool),
 }
 
 /// From when to when it is day.
 const DAY: std::ops::Range<f64> = 6.5..19.0;
-/// The most pixels to draw at every quality, and how readily small things are left out.
+/// The most pixels to draw at every quality, unless a share of the window's own is asked for, and how readily small things are left out.
 const PIXELS: [f64; 3] = [0.8e6, 1.5e6, 2.6e6];
 const SPARE: [f64; 3] = [2.0, 1.5, 1.2];
 /// Of a frame's margins the upper and the lower one keep clear of the phone's own bars. In reference pixels: left, bottom, right, top.
@@ -80,6 +84,18 @@ const UNIT: f64 = 0.82;
 
 /// A drag over the whole height of the page turns the head by this many times what the page shows, as in the browser.
 const DRAG: f64 = 1.05;
+
+/// How to draw in this window: the share is one along an edge, `most` the longest side that the graphics card can do. The pencil's measure
+/// goes along with the size, so lines and margins stay as wide as they were on the screen.
+fn fitted((window, density, quality): ([u32; 2], f32, u32), (share, native): (f32, bool), most: u32) -> Fit {
+    let (window, q) = (window.map(|x| x.max(2) as f64), quality.min(2) as usize);
+    let own = if native { 1.0 } else { (PIXELS[q] / (window[0] * window[1])).sqrt().min(1.0) };
+    let whole = own.min(most as f64 / window[0].max(window[1]));
+    let k = whole * within(share, 0.2, 1.0);
+    let px = within(density, 0.5, 8.0) * UNIT;
+    let size = window.map(|x| (x * k).round().max(2.0) as u32);
+    Fit { size, px: px * k, grain: px * whole, margin: MARGIN, spare: SPARE[q] }
+}
 
 /// Where the hands steer.
 fn stick(m: &Moves) -> Stick {
@@ -108,19 +124,27 @@ impl Wallpaper {
     /// Builds the city, which takes a second or two. The quality can change with every `resize`.
     pub fn new(device: Device, queue: Queue, format: TextureFormat, _quality: u32, first: &Input) -> Self {
         let sheet = first.sheet();
-        let mut new = Wallpaper { stage: Stage::new(device, queue, format, sheet, false), sheet, page: 0.5, tilt: [0.0; 2] };
+        let stage = Stage::new(device, queue, format, sheet, false);
+        let mut new = Wallpaper { stage, sheet, page: 0.5, tilt: [0.0; 2], window: ([2; 2], 1.0, 0), share: (1.0, false) };
         new.obey(&Input { dt: 0.0, ..*first });
         new
     }
 
     /// The window in pixels, and how many of them make a dp. Returns the size to draw at.
     pub fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) {
-        let (window, q) = ([width, height].map(|x| x.max(2) as f64), quality.min(2) as usize);
-        let most = self.stage.engine.largest() as f64;
-        let k = (PIXELS[q] / (window[0] * window[1])).sqrt().min(most / window[0].max(window[1])).min(1.0);
-        let size = window.map(|x| (x * k).round().max(2.0) as u32);
-        self.stage.resize(Fit { size, px: within(density, 0.5, 8.0) * k * UNIT, margin: MARGIN, spare: SPARE[q] });
-        size.into()
+        self.window = ([width, height], density, quality);
+        self.fit()
+    }
+    /// Draws this share of the resolution from now on, from 0.2 to 1 along an edge: of what it has by itself at this quality, or of the
+    /// window's own if `native`. Returns the size to draw at.
+    pub fn scale(&mut self, share: f32, native: bool) -> (u32, u32) {
+        self.share = (share, native);
+        self.fit()
+    }
+    fn fit(&mut self) -> (u32, u32) {
+        let fit = fitted(self.window, self.share, self.stage.engine.largest());
+        self.stage.resize(fit);
+        fit.size.into()
     }
 
     /// For how many seconds a picture may stay before the next one is drawn. A flip-book has about eleven drawings a second.
@@ -205,6 +229,25 @@ mod tests {
 
     const WIDE: [u32; 2] = [1280, 800];
     const TALL: [u32; 2] = [1080, 2340];
+
+    #[test]
+    fn a_share_draws_less_of_the_same_page() {
+        let fit = |quality, share, native| fitted((TALL, 2.625, quality), (share, native), 8192);
+        // as large as before there were shares
+        assert_eq!([0, 1, 2].map(|q| fit(q, 1.0, false).size), [[608, 1317], [832, 1803], [1080, 2340]]);
+        assert_eq!((fit(1, 0.5, false).size, fit(0, 1.0, true).size, fit(0, 0.5, true).size), ([416, 901], TALL, [540, 1170]));
+        // the page measures the same in the pencil's own pixels, so nothing on it grows, shrinks or moves
+        for (share, native) in [(0.2, false), (0.4, false), (0.7, true), (1.0, true)] {
+            let (a, b) = (fit(1, 1.0, false), fit(1, share, native));
+            for i in 0..2 {
+                let [a, b] = [a, b].map(|f| f.size[i] as f64 / f.px);
+                assert!((a / b - 1.0).abs() < 0.005, "{share}: {a} is not {b}");
+            }
+            assert_eq!(b.grain, fit(1, 1.0, native).px);
+        }
+        // only what the card can do is a limit
+        assert_eq!(fitted((TALL, 2.625, 2), (1.0, true), 1170).size, [540, 1170]);
+    }
 
     #[test]
     fn a_drag_turns_the_head_as_on_the_page() {

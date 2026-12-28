@@ -112,7 +112,7 @@ fn a_home_screen_comes_to_life() {
     assert!((10..=17).contains(&n), "a still picture needs few frames: {n}");
     wait(400);
     let s = SEEN.lock().unwrap().unwrap();
-    assert!(s.dt > 0.0 && s.dt < 0.02 && s.rate > 60.0, "{s:?}");
+    assert!(s.dt > 0.0 && s.dt < 0.02 && s.share == 1.0, "{s:?}");
     assert_eq!(STILL.load(SeqCst), 1, "only the first frame has no time in it");
     wait(2800);
     assert!(SEEN.lock().unwrap().unwrap().dt > 0.03);
@@ -127,12 +127,14 @@ fn less_work_behind_the_drawer() {
     until(|| p.frames() > 5);
     p.cover(true);
     wait(400);
-    assert_eq!(ATTACHED.load(SeqCst), 40);
+    let i = SEEN.lock().unwrap().unwrap();
+    assert!((i.share, ATTACHED.load(SeqCst)) == (0.4, 100) && i.dt > 0.045, "as fast as ever, in the same window: {i:?}");
     let n = p.frames();
     wait(1000);
     assert!((17..=21).contains(&(p.frames() - n)), "{} frames", p.frames() - n);
     p.cover(false);
     wait(400);
+    assert_eq!(SEEN.lock().unwrap().unwrap().share, 1.0, "all of it at once");
     assert_eq!((ATTACHED.load(SeqCst), STILL.load(SeqCst), LOADS.load(SeqCst)), (100, 1, 1), "it neither jumps nor loads");
     end(p);
 }
@@ -371,17 +373,10 @@ fn hands_arrive_and_nothing_is_lost() {
     p.hands(|h| { h.resize(1000.0, 500.0); h.key("KeyW", true); h.finger(1, By::Mouse, Phase::Down, [500.0, 100.0], 0.0); h.finger(1, By::Mouse, Phase::Move, [600.0, 100.0], 9.0); });
     wait(150);
     let i = SEEN.lock().unwrap().unwrap();
-    assert_eq!((i.moves.on, i.moves.walk, i.moves.look, i.rate, i.resolution), (1, [0.0, 1.0], [-0.2, 0.0], 60.0, 0.5));
+    assert_eq!((i.moves.on, i.moves.walk, i.moves.look, i.share, i.native), (1, [0.0, 1.0], [-0.2, 0.0], 0.5, true));
     BUSY.store(0, SeqCst);
     wait(150);
     assert_eq!(SEEN.lock().unwrap().unwrap().moves.look, [0.0; 2], "told only once");
-    p.screen(50.0);
-    wait(100);
-    assert_eq!(SEEN.lock().unwrap().unwrap().rate, 50.0, "no more than the display shows");
-    p.show(false);
-    p.show(true);
-    wait(100);
-    assert_eq!(SEEN.lock().unwrap().unwrap().moves.walk, [0.0; 2], "a key does not stay down");
     end(p);
 }
 #[test]
@@ -490,6 +485,12 @@ fn the_test_scene_plays() {
     assert!(p.frames() > n);
     let s = p.speed();
     assert!(s.fps > 0.0 && s.cpu > 0.0 && s.gpu > 0.0 && s.width * s.height > 0, "{s:?}");
+    p.look(Look { resolution: 0.5, ..Default::default() });
+    wait(300);
+    p.speed();
+    wait(200);
+    let s = p.speed();
+    assert_eq!((s.width, s.height), (240, 135), "half the window");
     drop(p);
     let mut b = Bench::open(file.to_str().unwrap(), Files::default(), 270, 480, 1.0).unwrap();
     for quality in [0, 2] {

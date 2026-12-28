@@ -36,13 +36,22 @@ struct Cell { age: f64, life: f64, x: f64, z: f64, r: f64, seed: f64, f: f64, p:
 #[derive(Default)]
 struct Meteor { a: [f64; 4], b: [f64; 4], t: f64, p: f64, o: [f64; 5] }
 struct Pipes { shadow: Pipe, wx: Pipe, cloud: Pipe, ground: Pipe, treeshade: Pipe, tree: Pipe, resolve: Pipe, paint: Pipe, beam: Pipe, light: Pipe, bolt: Pipe, bird: Pipe }
-struct Sized { g: Tex, sh: Tex, c: Tex, d: Tex, h: [Tex; 2], e: [Tex; 2], l: Tex, ds: TextureView, w: u32, he: u32, lw: u32, lh: u32, can: [u32; 2] }
+struct Sized { g: Tex, sh: Tex, c: Tex, d: Tex, h: [Tex; 2], e: [Tex; 2], l: Tex, ds: TextureView, w: u32, he: u32, lw: u32, lh: u32 }
+
+/// The pixels to draw, those of the surface, and whether that is less than the scene has by itself.
+#[derive(Debug, PartialEq)]
+struct Fit { drawn: [u32; 2], can: [u32; 2], less: bool }
+fn fit(budget: f64, [cw, ch, dpr]: [f64; 3], share: f64, native: bool) -> Fit {
+    let own = dpr.min(2.0) * (budget / (cw * ch * dpr.min(2.0).powi(2))).sqrt().min(1.0); // pixels to a point
+    let k = if native { dpr } else { own };
+    let px = |k: f64| [cw, ch].map(|v| round(v * k).max(2.0) as u32);
+    // the surface keeps its size, for the sake of stars, lamps and birds. Below a half little of them is left to see, and the brush filter would be most of the work
+    Fit { drawn: px(k * share), can: px(if share < 0.5 { k * share } else if native { k } else { k.max(0.75) }), less: k * share < own * 0.999 }
+}
 
 pub struct Scene {
     /// Draws the clouds, the dearest part, every other frame and moves them along in between. Hard to see from about 30 frames a second.
     pub thrift: bool,
-    /// How much of the usual sharpness is drawn, along an edge. Less is less work, and the screen surface keeps its size. Counts from the next `resize` on.
-    pub share: f64,
     /// Time stands still, but one can still look around, and fly by hand.
     pub paused: bool,
     /// No lightning, for those who want little motion.
@@ -51,6 +60,8 @@ pub struct Scene {
     pub skip: u32,
     pub gpu: Gpu, pub s: State, level: usize, pipes: Pipes, slots: Slots, shadows: [Tex; 2], quarter: Tex, sized: Option<Sized>, groups: HashMap<(usize, usize), Option<BindGroup>>,
     trees: Buffer, lights: Buffer, n_lights: u32, chunks: Vec<land::Chunk>, houses: Vec<[f64; 3]>, land: [Pipe; 6], view: [f64; 3],
+    /// How much of the resolution to draw, see `scale`, and whether that is less than the scene has by itself.
+    share: (f64, bool), less: bool,
     frame: u32, reset: bool, dice: u64, look: [f64; 5], prev: Option<(Globals, f64, f64)>, sh_front: usize, sh_at: [f32; 2], sh_next: Option<Globals>,
     cells: [Cell; 5], bolt: f64, met: Meteor, flocks: [[f64; 4]; 6],
 }
@@ -123,7 +134,7 @@ impl Scene {
         };
         let empty = || gpu.device.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::VERTEX, mapped_at_creation: false });
         let mut me = Scene {
-            thrift: false, share: 1.0, paused: false, calm: false, skip: 0,
+            thrift: false, share: (1.0, false), less: false, paused: false, calm: false, skip: 0,
             shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), s, level, pipes, slots, sized: None, groups: HashMap::new(),
             n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt, s.course, s.pace], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
             cells: Default::default(), bolt: 6.0, met: Meteor { a: [0.0, 0.0, 1.0, 0.0], b: [0.0, 0.0, 1.0, 0.0], t: 7.0, ..Default::default() },
@@ -208,16 +219,23 @@ impl Scene {
         self.reset = true;
     }
 
-    /// Fits the drawing sizes to a view of w x h points. Returns the size the screen surface should have, in pixels.
+    /// Fits the drawing sizes to a view of w x h points, at the share last given to `scale`. Returns the size the screen surface should have, in pixels.
     pub fn resize(&mut self, cw: f64, ch: f64, dpr: f64) -> [u32; 2] {
-        let (q, dpr) = (&Q[self.level], dpr.min(2.0));
-        let k = (q.px / (cw * ch * dpr * dpr)).sqrt().min(1.0);
-        let px = |v: f64, k: f64| round(v * dpr * k).max(2.0) as u32;
-        let can = [px(cw, k.max(0.75 / dpr)), px(ch, k.max(0.75 / dpr))];
-        let (w, h) = (px(cw, k * self.share), px(ch, k * self.share));
-        let (lw, lh) = ((w as f64 * q.cs).ceil() as u32, (h as f64 * q.cs).ceil() as u32);
         self.view = [cw, ch, dpr];
-        if self.sized.as_ref().is_some_and(|z| (z.w, z.he, z.lw, z.lh, z.can) == (w, h, lw, lh, can)) { return can; }
+        self.fit()
+    }
+    /// From now on draws at this share, along an edge, of the resolution it has by itself, or of all the pixels of the view if `native`. With fewer than
+    /// it has by itself it also draws the clouds every other frame. Returns the size of the surface, as `resize` does.
+    pub fn scale(&mut self, share: f64, native: bool) -> [u32; 2] {
+        self.share = (share, native);
+        self.fit()
+    }
+    fn fit(&mut self) -> [u32; 2] {
+        let (q, [cw, ch, dpr], (share, native)) = (&Q[self.level], self.view, self.share);
+        let Fit { drawn: [w, h], can, less } = fit(q.px, [cw, ch, dpr], share, native);
+        self.less = less;
+        let (lw, lh) = ((w as f64 * q.cs).ceil() as u32, (h as f64 * q.cs).ceil() as u32);
+        if self.sized.as_ref().is_some_and(|z| (z.w, z.he, z.lw, z.lh) == (w, h, lw, lh)) { return can; }
         self.sized = None; // lets go of the old set, everywhere, before making the new one
         self.groups.clear();
         for i in [tC, tD, tE, tG, tH, tSh] { self.slots[i] = None; }
@@ -225,7 +243,7 @@ impl Scene {
         let t = |w, h, f, wrap| gpu.tex(w, h, 1, f, wrap);
         self.sized = Some(Sized {
             g: t(w, h, HF, Wrap::Clamp), sh: t(w, h, RG8, Wrap::ClampNear), c: t(lw, lh, HF, Wrap::ClampNear), d: t(lw, lh, R16, Wrap::Clamp), h: [0; 2].map(|_| t(w, h, HF, Wrap::Clamp)), e: [0; 2].map(|_| t(w, h, HF, Wrap::Clamp)),
-            l: t(w, h, B8, Wrap::Clamp), ds: t(w, h, DS, Wrap::Clamp).view, w, he: h, lw, lh, can,
+            l: t(w, h, B8, Wrap::Clamp), ds: t(w, h, DS, Wrap::Clamp).view, w, he: h, lw, lh,
         });
         self.reset = true;
         can
@@ -363,12 +381,12 @@ impl Scene {
         self.meteor(dt, yaw, l.dark);
         let mut v = Globals::zeroed();
         let flash = self.squalls(dt, yaw, cam, wx, wz, tan[0], &mut v);
-        let (w, h) = (z.w, z.he);
+        let (w, h, can) = (z.w, z.he, target.texture()); // a picture to keep may be larger than the surface
         let res = |w: u32, h: u32| [w as f32, h as f32];
         v = Globals {
             uCam: f(cam), uR: f(ur), uU: f(uu), uF: f(fw), uMoon: f(l.moon), uSid: (s.hour / 24.0 * 2.0 * PI) as f32, uDark: l.dark as f32, uMa: f(self.met.a), uMb: f(self.met.b), uTan: f(tan), uL: f(l.l), uSunD: f(l.l), uSun: f(l.sun), uLit: f(l.lit),
             uShade: f(l.shade), uBase: f(l.base), uHaze: f(l.haze), uZen: f(l.zen), uHor: f(l.hor), uGlow: l.glow as f32, uNight: l.night as f32, uDay: (1.0 - l.night) as f32, uW1: f([wx % WP, wz % WP]), uW2: f([wx * 0.93, wz * 0.93]), uT: t as f32,
-            uCover: ((s.cover - 0.5) * if s.cover < 0.5 { 0.62 } else { 0.3 }) as f32, uFrame: (self.frame % 1024) as f32, uShC: self.sh_at, uCan: res(z.can[0], z.can[1]), uLate: late as f32, uLamp: (ss(0.08, 0.55, l.night) * (1.0 - 0.35 * late)) as f32,
+            uCover: ((s.cover - 0.5) * if s.cover < 0.5 { 0.62 } else { 0.3 }) as f32, uFrame: (self.frame % 1024) as f32, uShC: self.sh_at, uCan: res(can.width(), can.height()), uLate: late as f32, uLamp: (ss(0.08, 0.55, l.night) * (1.0 - 0.35 * late)) as f32,
             uRes: res(w, h), uBrush: Q[self.level].brush as f32, ..v
         };
 
@@ -399,8 +417,9 @@ impl Scene {
         let front = self.sh_front;
         self.slots[tS] = Some(self.shadows[front].clone());
         let jitter = |i: u32| f([halton(i % 16 + 1, 2), halton(i % 16 + 1, 3)]);
-        let keep = self.thrift && !full && self.frame % 2 == 1;
-        let (jit, jit_c) = (jitter(self.frame), jitter(if self.thrift { self.frame / 2 } else { self.frame }));
+        let thrift = self.thrift || self.less;
+        let keep = thrift && !full && self.frame % 2 == 1;
+        let (jit, jit_c) = (jitter(self.frame), jitter(if thrift { self.frame / 2 } else { self.frame }));
         if self.skip & 2 == 0 && !keep { self.full(e, |p| &p.cloud, front, &[&z.c.view, &z.d.view], &Globals { uRes: res(z.lw, z.lh), uJit: jit_c, ..v }); }
 
         self.slots[tC] = Some(z.c.clone());
@@ -500,5 +519,35 @@ impl Scene {
                 r.draw(0..if !cast && c.layer == 0 && c.d < 6.6 { 108 } else { c.u.uSeg as u32 * 9 }, 0..c.n);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const PHONE: [f64; 3] = [1080.0 / 2.625, 2400.0 / 2.625, 2.625];
+
+    #[test]
+    fn a_whole_share_is_what_it_has_by_itself() {
+        // drawn and surface for low, medium, high and ultra, as before there were shares
+        let sizes = [([520, 1155], [520, 1155]), ([704, 1563], [704, 1563]), ([823, 1829], [823, 1829]), ([823, 1829], [823, 1829])];
+        for (q, (drawn, can)) in Q.iter().zip(sizes) { assert_eq!(fit(q.px, PHONE, 1.0, false), Fit { drawn, can, less: false }); }
+    }
+    #[test]
+    fn a_smaller_share_draws_fewer_pixels() {
+        let whole = fit(1.1e6, PHONE, 1.0, false);
+        let mut last = whole.drawn;
+        for share in [0.9, 0.7, 0.5, 0.4, 0.2] {
+            let f = fit(1.1e6, PHONE, share, false);
+            assert!(f.less && f.drawn[0] < last[0] && f.drawn[1] < last[1], "{share}: {f:?}");
+            assert_eq!(f.can, if share < 0.5 { f.drawn } else { whole.can });
+            last = f.drawn;
+        }
+    }
+    #[test]
+    fn native_is_a_share_of_the_window() {
+        for q in &Q { assert_eq!(fit(q.px, PHONE, 1.0, true), Fit { drawn: [1080, 2400], can: [1080, 2400], less: false }); }
+        assert_eq!(fit(1.1e6, PHONE, 0.75, true), Fit { drawn: [810, 1800], can: [1080, 2400], less: false });
+        assert_eq!(fit(1.1e6, PHONE, 0.4, true), Fit { drawn: [432, 960], can: [432, 960], less: true });
     }
 }

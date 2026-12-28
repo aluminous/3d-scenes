@@ -42,6 +42,8 @@ struct Frame {
   spare: f32,
   /// Which drawing of the flip-book this is.
   leaf: f32,
+  /// The pixels to a reference pixel that grain and hatching are made for, even while fewer are drawn.
+  grain: f32,
   puffs: array<vec4f, 24>,
   puff_strength: array<vec4f, 6>,
 }

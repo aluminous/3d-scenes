@@ -8,7 +8,7 @@ mod pace;
 
 pub use beat::Beat;
 pub use hands::{By, Hands, Moves, Phase};
-pub use pace::{Change, Pace, guess};
+pub use pace::{Change, Pace, detail, guess};
 
 /// Gives a scene's class on a web page the calls that `controls/web/hands.js` makes: `page_hands!(Stage, hands);`, where
 /// `hands` is its field of the type `Hands`. Needs `wasm_bindgen::prelude::*` in scope.

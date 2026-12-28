@@ -38,8 +38,8 @@ pub fn canvas(device: &Device, [width, height]: [u32; 2]) -> Texture {
     })
 }
 
-/// Writes a picture to a PNG file.
-pub fn save(path: &str, Gpu { device, queue, .. }: &Gpu, texture: &Texture) {
+/// The bytes of a picture, four to a pixel.
+pub fn pixels(Gpu { device, queue, .. }: &Gpu, texture: &Texture) -> Vec<u8> {
     let (w, h) = (texture.width(), texture.height());
     let row = (w * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = device.create_buffer(&BufferDescriptor {
@@ -59,9 +59,14 @@ pub fn save(path: &str, Gpu { device, queue, .. }: &Gpu, texture: &Texture) {
     buffer.map_async(MapMode::Read, .., |r| r.expect("the picture cannot be read"));
     wait(device);
     let bytes = buffer.get_mapped_range(..).expect("the picture cannot be read");
-    let pixels: Vec<u8> = bytes.chunks_exact(row as usize).flat_map(|r| &r[..w as usize * 4]).copied().collect();
+    bytes.chunks_exact(row as usize).flat_map(|r| &r[..w as usize * 4]).copied().collect()
+}
+
+/// Writes a picture to a PNG file.
+pub fn save(path: &str, gpu: &Gpu, texture: &Texture) {
+    let pixels = pixels(gpu, texture);
     let file = std::fs::File::create(path).expect("the picture cannot be written");
-    let mut png = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    let mut png = png::Encoder::new(std::io::BufWriter::new(file), texture.width(), texture.height());
     png.set_color(png::ColorType::Rgba);
     png.set_depth(png::BitDepth::Eight);
     png.write_header().and_then(|mut w| w.write_image_data(&pixels)).expect("the picture cannot be written");

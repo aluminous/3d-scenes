@@ -1,14 +1,17 @@
 # What a scene offers the wallpaper app
 
-A scene goes into the app as a plain Rust library crate (its *core*) with three calls. The app does everything else: the window, the graphics device, the drawing thread, pacing, pausing, sensors, settings screens. Nothing needs to be shared: names and types are yours, because the app keeps a small adapter per scene that maps them.
+A scene goes into the app as a plain Rust library crate (its *core*) with four calls. The app does everything else: the window, the graphics device, the drawing thread, pacing, pausing, sensors, settings screens. Nothing needs to be shared: names and types are yours, because the app keeps a small adapter per scene that maps them.
 
 ```rust
 // Called once, off screen. May take a few seconds.
 async fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, quality: u32, first: &Input) -> Scene;
 
 // The window's size in pixels, pixels per dp, and quality. Returns the size to draw at; smaller is stretched for free.
-// Called before the first frame, on rotation, when quality changes, and with a much smaller window while the app drawer lies over a wallpaper.
+// Called before the first frame, on rotation, and when quality changes. The share below stays as it was, 1 at first.
 fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32);
+
+// Draws fewer or more pixels from now on. Returns the size to draw at, like `resize`. Called between any two frames.
+fn scale(&mut self, share: f32, native: bool) -> (u32, u32);
 
 // Draws one frame into the view and submits it. The app presents it.
 fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
@@ -25,14 +28,18 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 | `tilt: [f32; 2]` | how far the phone is turned from how it is usually held, smoothed, -1 to 1: right edge down, top edge back | 0, 0 |
 | `down: [f32; 3]` | where gravity pulls, shaking included, in g, on screen axes: right, up, out of the screen | 0, -1, 0 |
 | `touch: Option<[f32; 2]>` | first finger, 0 to 1 from the top left | None |
-| `rate: f32` | frames a second that the app asks for, so that a scene that adapts its resolution knows what to aim for. It fits `dt`: while time passes at half its speed, this is twice as much | 30 |
-| `resolution: f32` | the share of the window's resolution to draw at, along an edge, for scenes that list `resolution`. 0: as much as the chip can do in time | 0 |
 | `moves: controls::Moves` | what was done by hand since the last frame, see below | `on` is 0 |
 | `gsr2: bool` | GSR 2 is switched on, see below. Stays as it is for as long as the scene lives | false |
 
 `tilt` is for shifting a view, `down` for water. `page`, `tilt` and `down` are extras: the scene must look right without them, and some launchers never send `page`.
 
 **By hand.** On the scene's own page, and in the window on a Mac, somebody may want to look around, and `moves` says what they do, in the same terms for every scene: [`controls`](../controls/README.md) at the top of the repository. `moves.on` is 0 on a home screen, where fingers are for the icons: there the scene plays as ever. Where it is 1, it may still play by itself until a hand does something, but must not pull the view out of that hand, and goes where a setting says once that setting changes.
+
+**How much to draw.** The app decides how much, the scene decides how. Only the app knows whether a phone is slow, warm or on battery saver, whether something lies over the wallpaper, or whether a frame was left out on purpose; so it measures the frames, and a scene must not judge from `dt` how fast the phone is. It says so in one number:
+
+- `share` is a share of the resolution, along an edge, from 0.2 to 1. At 1 the scene draws what it finds best for its quality. With `native` somebody chose it by hand, and it is a share of the window's own resolution, without any limit that the scene has set itself.
+- The scene knows best where fewer pixels hurt least: it may shrink only the costly passes and fill in the rest (then the size it returns stays as it is), or return a smaller size, which the display stretches for free. `controls::detail(share)` says how much small detail to leave out along with that, where geometry is what costs.
+- It changes while people watch: nothing may jump, no camera, no time, and nothing may be built again but the pictures drawn into. History that no longer fits may start afresh.
 
 **There is no pause, resume or frame rate call.** Hidden means `frame` is not called. The app paces the frames (30 or 60 a second, fewer on battery saver), so motion must come from `dt` alone, not from counting frames.
 

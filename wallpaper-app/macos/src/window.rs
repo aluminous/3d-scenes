@@ -52,7 +52,7 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
 
     let switches = if o.desktop { vec![] } else { switches(&window, scene.extras, o.extras, main) };
     let player = Player::new(scene.library(), scene.color, files());
-    let mut look = Look { quality: o.quality.unwrap_or(2), fps: o.fps.unwrap_or(fastest), settings: o.settings(scene), extras: o.extras, resolution: o.resolution.unwrap_or(0.0) };
+    let mut look = Look { quality: o.quality.unwrap_or(2), fps: o.fps.unwrap_or(fastest), settings: o.settings(scene), extras: o.extras, resolution: o.resolution.unwrap_or(0.0), most: 1.0 };
     player.look(look);
     player.screen(fastest);
     if !o.desktop && !scene.hands.is_empty() { player.control(false); window.setAcceptsMouseMovedEvents(true); }

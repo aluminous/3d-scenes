@@ -19,6 +19,7 @@ impl Core for City {
 
     async fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, i: &Input) -> Self { City(Wallpaper::new(device, queue, format, quality, &input(i))) }
     fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) { self.0.resize(width, height, density, quality) }
+    fn scale(&mut self, share: f32, native: bool) -> (u32, u32) { self.0.scale(share, native) }
     fn frame(&mut self, target: &TextureView, i: &Input) { self.0.frame(target, &input(i)) }
 }
 export_scene!(City);

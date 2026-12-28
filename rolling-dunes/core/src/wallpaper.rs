@@ -1,4 +1,4 @@
-//! The scene as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
+//! The scene as a live wallpaper: the calls that `wallpaper-app/INTERFACE.md` asks for.
 
 use crate::camera::Camera;
 use crate::film::{Film, Ride, Shot};
@@ -27,10 +27,6 @@ pub struct Input<'a> {
     pub day: u32,
     /// Whether GSR 2 makes a larger picture out of small ones. Only `new` looks at it.
     pub gsr2: bool,
-    /// The frames that are asked for in a second.
-    pub rate: f32,
-    /// The share of the window's pixels to draw along an edge, or 0 for as many as there is time for.
-    pub resolution: f32,
     /// What a hand has done since the last frame. Where `on` is 0 nobody can: the scene only plays.
     pub moves: Moves,
 }
@@ -128,8 +124,6 @@ impl Wallpaper {
         let gpu = Gpu { device, queue, timer: None };
         // the size does not matter yet
         let effort = Effort { fine: effort(quality).0, samples: 4, upscale: 1., turn: 3. };
-        let mut resolution = Resolution::new(1., first.gsr2);
-        resolution.choose(first.resolution);
         let mut scene = Scene::new(gpu, format, effort, [16, 16], view);
         let share = |i, default| setting(first.settings, i, default).clamp(0., 1.);
         // that takes a while: until then there is the first one
@@ -137,7 +131,7 @@ impl Wallpaper {
         scene.make(land, false);
         Self {
             scene,
-            resolution,
+            resolution: Resolution::new(1., first.gsr2),
             place,
             page: 0.5,
             tilt: [0.; 2],
@@ -159,8 +153,14 @@ impl Wallpaper {
         let small = (most / width.max(height).max(1) as f32).min(1.);
         let window = [width, height].map(|n| (n as f32 * small) as u32);
         self.resolution.limit(window, sharp / within(density, 0.5, 10.) / small);
-        self.fit();
-        self.resolution.largest().into()
+        self.fit()
+    }
+
+    /// Draws the land at this share of the pixels it has by itself, or, if it is `native`, of those of the window. Nothing else
+    /// changes. Returns the size to draw at: with a share of its own the picture stays as large, and is only less sharp.
+    pub fn scale(&mut self, share: f32, native: bool) -> (u32, u32) {
+        self.resolution.scale(share, native);
+        self.fit()
     }
 
     /// The size that the land is drawn at just now.
@@ -168,24 +168,12 @@ impl Wallpaper {
         self.scene.drawn()
     }
 
-    fn fit(&mut self) {
+    fn fit(&mut self) -> (u32, u32) {
         self.resolution.fit(&mut self.scene);
         if let Some(c) = &mut self.camera {
             c.resize(self.scene.size().map(|n| n as f32));
         }
-    }
-
-    /// Holds the frame rate that is asked for, with more or fewer pixels, or draws as many as somebody chose. `rest`: this
-    /// frame says nothing about how fast it is.
-    fn keep_pace(&mut self, input: &Input, dt: f32, rest: bool) {
-        self.resolution.aim(input.rate);
-        let chosen = self.resolution.choose(input.resolution);
-        if rest {
-            self.resolution.rest();
-        }
-        if self.resolution.feel(dt * 1000.) || chosen {
-            self.fit();
-        }
+        self.resolution.largest().into()
     }
 
     /// Does what a hand wants. The view stays where that leaves it until another place is chosen.
@@ -255,7 +243,6 @@ impl Wallpaper {
         }
         // while everything stands still one can look and walk around
         let time = if input.moves.pause > 0 && !back { PAUSE } else { dt };
-        self.keep_pace(input, dt, back || comes || self.scene.making().is_some());
         self.obey(&input.moves, dt);
         self.run(time);
         let share = |rate: f32| if back { 1. } else { 1. - (-dt * rate).exp() };

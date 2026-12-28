@@ -131,8 +131,10 @@ impl Camera {
         let still_there = self.want == self.viewpoint();
         self.size = size;
         if still_there {
+            // whoever is still on the way there goes on from where they are
+            let before = self.want.pitch;
             self.want = self.viewpoint();
-            self.is = self.want;
+            self.is.pitch += self.want.pitch - before;
         }
     }
 
@@ -482,6 +484,22 @@ mod tests {
             step(c, land, 1. / 60.);
         }
         step(c, land, 1. / 60.)
+    }
+
+    /// The pictures get smaller or larger while people watch, and the sides of a small one are rounded.
+    #[test]
+    fn another_number_of_pixels_does_not_move_the_view() {
+        let (mut c, land) = camera(4);
+        c.turn(0.4, 0.1);
+        settle(&mut c, &land);
+        c.go_back();
+        let (on_the_way, _) = step(&mut c, &land, 0.1);
+        c.resize([160., 343.]);
+        let (then, _) = step(&mut c, &land, 1e-4);
+        let off = (then.to - on_the_way.to).abs().max((then.pitch - on_the_way.pitch).abs());
+        assert!(off < 0.1, "{off} degrees");
+        let (there, _) = settle(&mut c, &land);
+        assert_eq!(there.pitch, fit(PLACES[4].pitch, [160., 343.]));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city, six forests) and a test scene. In an Android 14 emulator every scene draws and the checks below pass (the six forests came later, and what was tried with them is under "Done"; check 7 was made with some of the scenes); the main ones pass on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Changes the scenes got after e5e17b3 have only been checked on a computer.
 
 ## Needs a person
-- **The wallpaper's manners on a real phone** (README, "As a wallpaper"), such as a Galaxy Fold 7. Only the drawing thread's part was tested, against a pretend scene; the Java compiles but has not run. Does Samsung's launcher send `onZoomChanged` for its drawer, and does its wallpaper screen let one pick home or lock and keep the settings apart? Does a change of resolution show when the drawer closes? Does unlocking stutter with one scene on both screens? Does the last picture show at the first start after a restart, on both of the Fold's displays?
+- **The wallpaper's manners on a real phone** (README, "As a wallpaper"), such as a Galaxy Fold 7. Only the drawing thread's part was tested, against a pretend scene; the Java compiles but has not run. Does Samsung's launcher send `onZoomChanged` for its drawer, and does its wallpaper screen let one pick home or lock and keep the settings apart? Does the change of resolution show when the drawer closes, and does a scene that is too slow settle at fewer pixels without going back and forth? Does unlocking stutter with one scene on both screens? Does the last picture show at the first start after a restart, on both of the Fold's displays?
 - **A real phone.** The speed is known (below), warmth, battery and memory are not. Does the brutalist city start now, and does "ready in" get shorter from the second benchmark on? Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
 - **Ray tracing and GSR 2 on a real phone**, in the brutalist city and the tabletop city. The Adreno 830 offers both. In the brutalist city rays took about a second a frame there, because its compiler gets `unpack4xU8` wrong when the result is an index. Without that, a frame takes 60 ms on a warm phone, against 27 without rays. GSR 2 saves next to nothing (its `PROGRESS.md` has the numbers). The tabletop city has not been measured. Do they look right? If a scene stops, its page should say that the extra is switched off again.
 - **Hands on a real phone and a game controller.** Every scene can be controlled by hand (README), but only an emulator's fingers and test pictures have tried it. Is a drag too quick or too slow, does the thumb stick lie well, does a swipe from the edge still lead back?
@@ -35,7 +35,7 @@ In an emulator on a Mac no scene starts: its Vulkan driver says itself that it i
 Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with the first lines of any crash.
 
 ## Done
-- `INTERFACE.md`: three calls, one struct of inputs.
+- `INTERFACE.md`: the calls, one struct of inputs.
 - The adapter, the drawing thread with its tests, the picker, the scene page, one wallpaper service per scene, and the build.
 - Fixed after the archipelago session read the code: a lost graphics device or a late graphics error now makes the scene again instead of ending the app, and one that keeps failing is tried ever more rarely; a lost surface is replaced; a null window is no longer released; `CARGO_TARGET_DIR` works.
 - The settings panel moves aside for a camera cutout instead of getting narrower (found in the emulator, and right when looked at again).
@@ -59,7 +59,8 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The time that the graphics chip spends on a frame is right on Apple's chips, too: they can only read the clock where a pass ends, and the readings are fetched once the frame is done.
 - Hands: fingers, mouse, keys and game controllers mean the same in every scene, on the web, on Android and on the Mac. What they mean is worked out in `../controls`, and each scene gets it as `Moves` (INTERFACE.md). ABI 5. The wallpaper itself gets none of it.
 - Manners of a wallpaper: still at first and then by and by up to speed, less work behind the drawer and on a warm phone, settings for home and lock screen, one copy of a scene for both, and the last picture while it loads. ABI 6, for that picture.
-- A choice of resolution and of up to as many frames a second as the screen shows. Only the overgrown yard and the brutalist city follow the resolution so far, as a trial. The other scenes still have ways of their own to draw less when it gets slow.
+- The app alone judges whether the phone keeps up, and tells each scene how much to draw; `dt` is only time. ABI 7: `share` and `native` in place of `rate` and `resolution`, and a call `scale`. Scenes used to work it out from `dt`, each in its own way, and took frames that the app left out on purpose for a slow phone.
+- A choice of resolution and of up to as many frames a second as the screen shows. Every scene follows the resolution now.
 
 ## Speed on a phone
 

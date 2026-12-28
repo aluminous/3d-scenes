@@ -2,7 +2,8 @@
 use crate::abi::*;
 use crate::motion::Motion;
 use crate::still::{self, Still};
-use crate::tempo::{even, Tempo, COVERED_FPS, COVERED_SHARE};
+use crate::share::{Share, COVERED_FPS};
+use crate::tempo::{even, Tempo};
 use crate::window::Window;
 use controls::Hands;
 use std::collections::HashMap;
@@ -11,10 +12,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// How the scene should look and move, apart from what changes every frame.
+/// How the scene should look and move, apart from what changes every frame. `resolution` is a share of the window's, or 0 for as much as the chip can do in time but no more than `most` of what the scene has by itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Look { pub quality: u32, pub fps: f32, pub settings: [f32; MAX_SETTINGS], pub extras: u32, pub resolution: f32 }
-impl Default for Look { fn default() -> Self { Look { quality: 1, fps: 30.0, settings: [0.0; MAX_SETTINGS], extras: 0, resolution: 0.0 } } }
+pub struct Look { pub quality: u32, pub fps: f32, pub settings: [f32; MAX_SETTINGS], pub extras: u32, pub resolution: f32, pub most: f32 }
+impl Default for Look { fn default() -> Self { Look { quality: 1, fps: 30.0, settings: [0.0; MAX_SETTINGS], extras: 0, resolution: 0.0, most: 1.0 } } }
 
 /// The time of day at one moment, and how many hours pass in a second.
 #[derive(Clone, Copy)]
@@ -208,9 +209,9 @@ impl Drop for Scene { fn drop(&mut self) { unsafe { (self.api.close)(self.p) } }
 
 fn now_less(by: Duration) -> Option<Instant> { Instant::now().checked_sub(by) }
 
-struct Attached { id: u64, window: Arc<Window>, quality: u32, resolution: f32, share: f32, fps: f32, seen: Option<Seen> }
+struct Attached { id: u64, window: Arc<Window>, quality: u32, fps: f32, seen: Option<Seen> }
 /// The last frame that was drawn to a window, and the file for its picture.
-struct Seen { input: Input, still: PathBuf }
+struct Seen { input: Input, still: PathBuf, covered: bool }
 /// How long a kept picture is good enough, unless settings have changed since. Making one costs a frame, and phones are put away many times an hour.
 const STILL_LASTS: Duration = Duration::from_secs(15 * 60);
 
@@ -224,7 +225,8 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
     let mut missing = None; // what the scene has to do without
     let mut tried = 0; // with which extras
     let mut hopeless = false; // it fails without any extra, too, so none is to blame
-    let mut told = 0.0; // the resolution that the scene has heard of, which may take a window of another size
+    let mut share = Share::default();
+    let mut busy = None::<Instant>; // when the last frame began, if it was drawn and nothing else has happened since
     let mut missed = Moves::default(); // what was done by hand since the last frame that was drawn
     let mut kept = HashMap::<PathBuf, (Instant, [f32; MAX_SETTINGS])>::new(); // the last picture that was kept in each place
     let (mut watched, mut seen) = (false, None::<Instant>); // whether the scene measures its frames, and when it last drew one, none if out of sight since
@@ -240,9 +242,9 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
     loop {
         // what has changed
         if s.quit { drop(s); release(&scene, &mut on); return; }
-        if let Some(o) = on.as_mut().filter(|o| !s.visible && o.id == s.id && o.share == 1.0) {
-            // out of sight and at its full size, with the window still there: the moment to keep the last picture
-            if let Some(Seen { input, still }) = o.seen.take().filter(|n| drawn > LOOK_AGAIN && !kept.get(&n.still).is_some_and(|(at, set)| at.elapsed() < STILL_LASTS && *set == n.input.settings)) {
+        if let Some(o) = on.as_mut().filter(|o| !s.visible && o.id == s.id) {
+            // out of sight, with the window still there: the moment to keep the last picture
+            if let Some(Seen { input, still, .. }) = o.seen.take().filter(|n| !n.covered && drawn > LOOK_AGAIN && !kept.get(&n.still).is_some_and(|(at, set)| at.elapsed() < STILL_LASTS && *set == n.input.settings)) {
                 let p = scene.as_ref().unwrap().p;
                 drop(s);
                 let mut size = Cost::default();
@@ -255,16 +257,15 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
                 continue;
             }
         }
-        let share = if s.covered { COVERED_SHARE } else { 1.0 };
-        if on.as_ref().is_some_and(|o| o.id != s.id || o.quality != s.look.quality || o.resolution != told || o.share != share) { drop(s); release(&scene, &mut on); s = shared.lock(); continue; }
+        if on.as_ref().is_some_and(|o| o.id != s.id || o.quality != s.look.quality) { drop(s); release(&scene, &mut on); s = shared.lock(); continue; }
         if s.rest && scene.is_some() { s.rest = false; drop(s); release(&scene, &mut on); scene = None; s = shared.lock(); continue; }
         let Some(window) = s.window.clone().filter(|w| s.visible && w.width > 0 && w.height > 0) else {
             s = shared.wake.wait(s).unwrap_or_else(|e| e.into_inner());
-            (last, next, seen, missed) = (None, Instant::now(), None, Moves::default());
+            (last, next, seen, busy, missed) = (None, Instant::now(), None, None, Moves::default());
             continue;
         };
         // from one window to another there may have been no time to notice that it was out of sight
-        if std::mem::take(&mut s.fresh) { (last, next, seen, missed) = (None, Instant::now(), None, Moves::default()); }
+        if std::mem::take(&mut s.fresh) { busy = None; (last, next, seen, missed) = (None, Instant::now(), None, Moves::default()); }
         if std::mem::take(&mut s.resumed) && last.is_none() && drawn > 0 { last = now_less(Duration::from_millis(16)); }
         let (id, mut look) = (s.id, s.look);
         if s.covered { look.fps = look.fps.min(COVERED_FPS); }
@@ -274,7 +275,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
 
         // first time, or the graphics device was lost: load it, holding no window meanwhile
         if !scene.as_ref().is_some_and(|x| x.ready) {
-            let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, extras: look.extras, rate: look.fps.min(s.screen), resolution: look.resolution, ..Default::default() };
+            let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, extras: look.extras, ..Default::default() };
             let still = s.still.clone();
             drop(s);
             let p = unsafe { (api.open)(files.crash.as_ptr(), files.keep.as_ptr(), look.extras) };
@@ -299,7 +300,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
                 if x.ready { scene = Some(x); missing = Some(why(api, "")).filter(|m| !m.is_empty()); }
             }
             s = shared.lock();
-            (drawn, watched, seen, told) = (0, false, None, look.resolution);
+            (drawn, watched, seen, busy) = (0, false, None, None);
             if scene.is_some() { next = Instant::now(); }
             else {
                 failures += 1;
@@ -315,9 +316,9 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         if on.is_none() {
             s.held = id;
             drop(s);
-            let small = |v: u32| ((v as f32 * share).round() as u32).max(1);
-            let ok = unsafe { (api.attach)(p, window.raw, small(window.width), small(window.height), window.density * share, look.quality) };
-            on = Some(Attached { id, window, quality: look.quality, resolution: told, share, fps: 0.0, seen: None });
+            let ok = unsafe { (api.attach)(p, window.raw, window.width, window.height, window.density, look.quality) };
+            on = Some(Attached { id, window, quality: look.quality, fps: 0.0, seen: None });
+            busy = None;
             if !ok { release(&scene, &mut on); next = Instant::now() + Duration::from_millis(200); }
             s = shared.lock();
             continue;
@@ -328,16 +329,18 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         last = Some(now);
         let covered = s.covered;
         // while somebody moves around in it, it does as it is told
-        let speed = if s.hands.is_some() { Some(1.0) } else { s.tempo.next(dt, covered) };
-        let step = Duration::from_secs_f32(1.0 / even(look.fps, s.screen));
-        let Some(speed) = speed else { next = (next + step).max(now); continue; };
+        let speed = if s.hands.is_some() { Some(1.0) } else { s.tempo.next(dt) };
+        let fps = even(look.fps, s.screen).min(s.screen);
+        let step = Duration::from_secs_f32(1.0 / fps);
+        let Some(speed) = speed else { (next, busy) = ((next + step).max(now), None); continue; };
+        if !covered { match busy { Some(t) => share.judge((now - t).as_secs_f32() * 1e3, fps), None => share.rest() } }
         let real = dt;
         // never 0 but for the first: see tempo.rs
         let dt = dt * speed;
-        let rate = look.fps.min(s.screen) / speed; // that is how it looks to a scene that wants to know whether it is on time
+        let (part, native) = share.next(look.resolution, look.most, covered);
         let (tilt, down) = s.motion.next(real);
         let moves = s.hands.as_mut().map_or(Moves::default(), |h| h.next(dt).after(&missed));
-        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings, extras: look.extras, rate, resolution: look.resolution, moves };
+        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings, extras: look.extras, share: part, native, moves };
         let still = s.still.clone();
         let watch = s.watch;
         drop(s);
@@ -346,7 +349,8 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         if watch != watched { watched = watch; unsafe { (api.watch)(p, watch) } }
         let answer = unsafe { (api.frame)(p, &input) };
         missed = if answer == DRAWN { Moves::default() } else { moves };
-        if answer == DRAWN { told = look.resolution; o.seen = still.map(|still| Seen { input, still }); }
+        busy = (answer == DRAWN && !covered).then_some(now);
+        if answer == DRAWN { o.seen = still.map(|still| Seen { input, still, covered }); }
         let mut cost = Cost::default();
         if watch && answer == DRAWN { unsafe { (api.cost)(p, &mut cost) } }
         if answer == LOST || answer == RENEW { release(&scene, &mut on); scene = None; failures += (answer == LOST) as u32; }

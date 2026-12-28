@@ -55,7 +55,7 @@ impl Board {
             [self.config.width, self.config.height] = size;
             self.surface.configure(&self.device, &self.config);
         }
-        self.stage.resize(Fit { size, px, margin: [left, bottom, right, top], spare });
+        self.stage.resize(Fit { size, px, grain: px, margin: [left, bottom, right, top], spare });
     }
 
     /// Lets `dt` seconds pass. The rest is where the reader steers, each from -1 to 1.

@@ -10,7 +10,7 @@ use brutalist_city::resolution::Resolution;
 use brutalist_city::scene::{FASTEST_FLIGHT, FASTEST_WALK, STOPS, Scene};
 use brutalist_city::stretch::Key;
 use brutalist_city::{body, builder::Chunk, parcel};
-use controls::{Beat, Hands, page_hands};
+use controls::{Beat, Change, Hands, Pace, page_hands};
 use std::fmt::Display;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,6 +58,7 @@ pub struct City {
     hands: Hands,
     /// Which pictures of the screen get a frame, and with how many pixels.
     beat: Beat,
+    pace: Pace,
     resolution: Resolution,
     /// How many pixels are drawn at most, and how much detail there is, unless somebody chooses.
     pixels: f64,
@@ -131,14 +132,23 @@ impl City {
             (scene.speed, scene.wanted_speed, scene.pace) = (0., 0., 0.);
         }
         let resolution = Resolution::new(pixels, quality.pixels);
+        // which detail it is has been decided: the pace is only asked for the number of pixels
+        let mut pace = Pace::new(2, Some(2));
+        pace.open(0.);
         let (hands, beat) = (Hands::new(true), Beat::new(60.));
-        Ok(City { scene, surface, config, lost, hands, beat, resolution, pixels, detail })
+        Ok(City { scene, surface, config, lost, hands, beat, pace, resolution, pixels, detail })
     }
 
     /// To be called when the canvas has another size.
     pub fn resize(&mut self, width: u32, height: u32) {
         self.set_canvas(width, height);
         self.resolution.set_window([width, height]);
+        self.fit();
+    }
+
+    /// Draws as many pixels as the pace says, or as somebody has chosen.
+    fn fit(&mut self) {
+        self.resolution.scale(self.pace.scale(), self.pace.fixed().is_some());
         self.resolution.fit(&mut self.scene.renderer);
     }
 
@@ -153,10 +163,10 @@ impl City {
     /// Draws fewer pixels when they come too slowly, and more when there is time again.
     pub fn due(&mut self, now: f64) -> Option<f64> {
         let ms = self.beat.due(now)?;
-        self.resolution.aim(self.beat.goal());
+        self.pace.aim(self.beat.goal());
         // a longer gap was no slow frame
-        if ms < 250. && self.resolution.feel(ms) {
-            self.resolution.fit(&mut self.scene.renderer);
+        if ms < 250. && self.pace.judge(ms, None) != Change::None {
+            self.fit();
         }
         Some(f64::from(ms))
     }
@@ -164,14 +174,14 @@ impl City {
     /// Nothing was drawn for a while, or much else was done: that says nothing about how fast it is.
     pub fn rest(&mut self) {
         self.beat.rest();
-        self.resolution.rest();
+        self.pace.rest(45);
     }
 
     /// The first picture took so many milliseconds.
     pub fn begin(&mut self, ms: f32) {
-        self.resolution.aim(self.beat.goal());
-        self.resolution.begin(ms);
-        self.resolution.fit(&mut self.scene.renderer);
+        self.pace.aim(self.beat.goal());
+        self.pace.open(ms);
+        self.fit();
     }
 
     /// The frames that are wanted in a second, 0 for as many as the screen shows.
@@ -181,8 +191,8 @@ impl City {
 
     /// The share of the canvas to draw at, along an edge, or 0 for as much as there is time for.
     pub fn set_resolution(&mut self, share: f32) {
-        if self.resolution.choose(share) {
-            self.resolution.fit(&mut self.scene.renderer);
+        if self.pace.fix((share > 0.).then_some(share)) {
+            self.fit();
         }
     }
 
@@ -191,7 +201,8 @@ impl City {
         let quality = quality(if detail > 2 { self.detail } else { detail });
         self.scene.set_quality(quality);
         self.resolution.limit(self.pixels, quality.pixels);
-        self.resolution.fit(&mut self.scene.renderer);
+        self.pace.rest(45);
+        self.fit();
     }
 
     /// Does what the visitor has done since the last frame, moves everything on by so many seconds and draws it.

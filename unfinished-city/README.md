@@ -93,6 +93,10 @@ whether a camera comes too close to something, and where.
   `FLOCKS=0` leaves the flocks out of `draw`'s pictures.
 - As a wallpaper it takes in the time of day (the sun's bearing), the home
   screen that shows, and how the phone is tilted. All of it is optional.
+- The wallpaper app says how much of the resolution to draw. The pencil's measure
+  goes along with it, so lines stay as wide as they were on the screen, and grain
+  and hatching stay where they were. The web page still judges for itself how fast
+  the computer is, in `web/page.js`.
 
 Otherwise the picture is the same. Over 46 views, by day and by night, both drawn
 in software, a fifth of a percent of all pixels are off by more than 16 levels

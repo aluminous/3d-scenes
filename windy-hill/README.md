@@ -12,7 +12,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 
 - `web/build.sh OUT` makes the web page: static files, to be served over http.
 - `cargo run --release -p native -- OUT cliff:place=3,hour=0.6` writes `OUT/cliff.png`. `native/src/main.rs` lists all keys; `frames=10` also measures how long each pass takes.
-- `cargo run --release -p native --bin wallpaper -- check` runs the three calls that the wallpaper app makes, with odd sizes, hours and settings. With `OUT.png` instead of `check` it takes a picture as a phone would show it.
+- `cargo run --release -p native --bin wallpaper -- check` runs the calls that the wallpaper app makes, with odd sizes, hours and settings, and checks that another resolution moves nothing. With `OUT.png` instead of `check` it takes a picture as a phone would show it.
 - `cargo test -p windy-hill` checks what is easily broken unseen: that flights stay above the ground, by oneself too, that one lands only on dry ground, that no rock reaches out of the ball by which it is left out, and the places and hours of the wallpaper.
 - `tools/compare/compare.sh` takes the same pictures with the page and with the port, on the same software driver, and says how far they differ. `extras=0` leaves out what the page does not have.
 - `bash parts/build.sh` joins the original page into `index.html`.

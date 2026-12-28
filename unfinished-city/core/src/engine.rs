@@ -70,7 +70,8 @@ struct Frame {
     ruled: f32,
     spare: f32,
     leaf: f32,
-    _pad: [f32; 3],
+    grain: f32,
+    _pad: [f32; 2],
     puffs: [[f32; 4]; PUFFS],
     puff_strength: [f32; PUFFS],
 }
@@ -248,6 +249,8 @@ pub struct Engine {
     px: f64,
     /// Above 1 leaves out more small things.
     pub spare: f64,
+    /// Pixels to a reference pixel that the grain and the hatching are made for.
+    pub grain: f64,
     /// Draws what is behind other things as well, for tests.
     pub sees_all: bool,
     beat: u64,
@@ -433,6 +436,7 @@ impl Engine {
             size,
             px: 1.0,
             spare: 1.0,
+            grain: 1.0,
             sees_all: false,
             beat: 1,
             last: None,
@@ -565,7 +569,8 @@ impl Engine {
             ruled: page.ruled as f32,
             spare: self.spare as f32,
             leaf: if page.boil { ((page.time * 7.0).floor() % 5.0) as f32 } else { 0.0 },
-            _pad: [0.0; 3],
+            grain: self.grain as f32,
+            _pad: [0.0; 2],
             puffs,
             puff_strength,
         };

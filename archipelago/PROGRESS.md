@@ -1,7 +1,7 @@
 # Above the archipelago: progress
 
 ## Needs a person
-- **The wallpaper on a warm phone.** The app now draws less when frames come late (below). Whether the steps can be seen, and how well they keep up, only shows on a phone in use.
+- **The wallpaper on a warm phone.** The app now asks for less when frames come late (`Scene::scale`, below). Whether the steps can be seen, and how well they keep up, only shows on a phone in use.
 
 - **The new web page on a phone** (`web/`). Does it look and feel like the first one, and how long does it take to start? The web site shows it now. To go back, put `"archipelago": "cp index.html \"$OUT\""` in `.github/pages/scenes.json`. Once nobody misses the first page, `index.html`, `bench/` and `tools/compare` can go.
 
@@ -17,7 +17,7 @@
   - one weather lookup less per step through a cloud
   - lamps drawn with four corners instead of six
   - the brush filter keeps its samples in a few variables instead of arrays
-- `Scene::share`, 1 by default: how sharp the picture is drawn. The surface keeps its size. The wallpaper uses it on a slow or hot phone: when frames come late for two seconds it first draws the clouds every other frame, then 85% and 72% of the sharpness along an edge, and tries more again after a while. The benchmark always measures the full picture.
+- `Scene::scale`: how sharp the picture is drawn, as a share of what the scene finds best for its detail, or of all the pixels of the window. The wallpaper app decides when: on a slow or hot phone, on battery saver, behind the app drawer, or by hand. With fewer pixels than usual the clouds are also drawn every other frame. The surface keeps its size down to a half; below that it shrinks too, as the brush filter would otherwise be much of the work. The scene does not measure its own speed. The web page still steps its detail down by itself, in `main.js`.
 - `Scene::thrift`, off by default: draws the clouds, the dearest part, every other frame. A little softer while things move.
 
 ## Speed on the phone (Adreno 830, medium, 735x1498)

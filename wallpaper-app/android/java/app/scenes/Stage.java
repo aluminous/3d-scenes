@@ -23,6 +23,7 @@ import java.util.Calendar;
 /** One running copy of a scene: gives it a window and keeps it in step with the settings, the clock, the battery and the sensors. Everything here runs on the main thread. */
 final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener, SensorEventListener, PowerManager.OnThermalStatusChangedListener, DisplayManager.DisplayListener {
     private static final float SPARING = 20; // frames a second on battery saver, or when the phone is hot
+    private static final float LESS = 0.7f; // the most of a scene's resolution then
     private static final float MILD = 24; // when it is about to get hot, for those who chose no more than 30. The others get 30
     /** How near the phone is to being hot, 1 for hot: from where on to save, and from where on not any more. */
     private static final float WARM = 0.85f, COOL = 0.75f;
@@ -143,7 +144,7 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
         else if (warm) fps = fps > 30 ? 30 : Math.min(fps, MILD);
         int now = scene.extras(chosen);
         if (now != extras) { extras = now; proven = frames() + ENOUGH; Native.loss(player); prove(); } // what was lost before is not their fault
-        Native.look(player, chosen.getInt("quality", 1), fps, scene.values(own), extras, chosen.getFloat("resolution", 0));
+        Native.look(player, chosen.getInt("quality", 1), fps, scene.values(own), extras, chosen.getFloat("resolution", 0), hot || power.isPowerSaveMode() ? LESS : 1);
     }
     /**
      * Keeps a trial going for as long as the scene is on show and has drawn too little with its extras. It has to begin before the drawing thread hears of them. See Scene.trial.

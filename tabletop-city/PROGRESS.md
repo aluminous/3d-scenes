@@ -84,6 +84,12 @@ On the same M5, with the wallpaper's sizes for a screen of 1080 x 2400 with 440 
 - **Tried without gain**: never forgetting where the distance jumps, or only while things move fast; counting new pixels by how near they are while the camera is slow; patterns as fine as the drawn pixels ask for.
 - **Not tried**: phones, for which it is made. The blur costs the M5 as much as painting the city does, and GSR 2 makes that no cheaper; where painting costs more, it saves more.
 
+## Fewer pixels at the app's word
+
+- The wallpaper never adapted its resolution by itself, and still does not: the app gives a share, `Wallpaper::scale` makes the pictures of that size. Trees choose their shapes by the pixels that are shown, so they get simpler along with it.
+- With GSR 2, pictures of the size that is shown are kept as long as that size stays, so it has something to go by when the share changes.
+- **Left out**: fewer people and vehicles at a small share. They are chosen when a city is laid.
+
 ## Faults that both versions had, now repaired
 
 - **Traffic** got stuck for good in one of the cities (islands 3) after 10 to 20 minutes: two vehicles that turned left met inside a junction. Now traffic flows for hours in all cities that the wallpaper offers.

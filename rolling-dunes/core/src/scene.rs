@@ -769,9 +769,7 @@ impl Scene {
     }
 
     pub fn resize(&mut self, size: [u32; 2]) {
-        if size != self.screen.size {
-            self.renew(size);
-        }
+        self.fit(size, self.effort.upscale);
     }
 
     fn renew(&mut self, size: [u32; 2]) {
@@ -789,12 +787,20 @@ impl Scene {
 
     /// How many times larger each way the picture is than the land is drawn (`Effort::upscale`).
     pub fn set_upscale(&mut self, by: f32) {
-        let upscale = if by.is_finite() { by.clamp(1., 3.) } else { 1. };
-        if upscale != self.effort.upscale {
+        self.fit(self.screen.size, by);
+    }
+
+    /// Both at once. Only the pictures that are drawn into are made again.
+    pub fn fit(&mut self, size: [u32; 2], upscale: f32) {
+        let upscale = if upscale.is_finite() { upscale.clamp(1., 3.) } else { 1. };
+        let other = upscale != self.effort.upscale;
+        if other {
             self.effort.upscale = upscale;
             let layouts = [&self.layout, &self.one, &self.outcrops.layout, &self.outcrops.own];
             Self::prepare(&self.gpu, layouts, &self.modules, self.effort, &mut self.land, &mut self.up);
-            self.renew(self.screen.size);
+        }
+        if other || size != self.screen.size {
+            self.renew(size);
         }
     }
 

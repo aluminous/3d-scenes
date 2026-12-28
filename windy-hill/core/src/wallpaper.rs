@@ -1,10 +1,11 @@
-//! The scene as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
+//! The scene as a live wallpaper: the four calls that `wallpaper-app/INTERFACE.md` asks for.
 
 use crate::gpu::Gpu;
 use crate::math::*;
 use crate::scene::{Effort, Scene};
 use crate::views::VIEWS;
 use crate::visit::{Aside, Steps};
+use controls::detail;
 pub use controls::Moves;
 use wgpu::*;
 
@@ -37,6 +38,10 @@ const TOUR: usize = VIEWS.len() + 1;
 pub struct Wallpaper {
     scene: Scene,
     quality: u32,
+    /// The window in pixels, how many of them go to a dp, and what [`Wallpaper::scale`] was last told.
+    window: [u32; 2],
+    density: f32,
+    share: (f32, bool),
     /// The choice of the place that was last obeyed.
     place: usize,
     /// Taller than wide.
@@ -110,6 +115,16 @@ fn effort(quality: u32) -> (Effort, f64) {
     (Effort { panorama, tiles: 120., blades, samples: 4, fine: quality > 1, starlings, extras: quality > 0 }, sharp)
 }
 
+/// The size that the scene picks by itself, and the one to draw at: with `native` a share of the window, without it of the former.
+/// `most`: what the device can do along an edge.
+fn sizes(window: [u32; 2], density: f32, sharp: f64, (share, native): (f32, bool), most: f64) -> [[u32; 2]; 2] {
+    let window = window.map(|n| f64::from(n.max(1)));
+    let most = most / window[0].max(window[1]);
+    let own = (sharp / within(density, 0.5, 10.)).min(1.);
+    let share = within(share, 0.2, 1.) * if native { 1. } else { own.min(most) };
+    [own, share].map(|scale| window.map(|n| round(n * scale.min(most)).max(1.) as u32))
+}
+
 /// The light of an hour of the day: 0 noon, 1 night, nearly 2 just before noon.
 fn light(hour: f64) -> f64 {
     const TABLE: [[f64; 2]; 12] = [
@@ -157,6 +172,9 @@ impl Wallpaper {
         Self {
             scene,
             quality,
+            window: [16, 16],
+            density: 1.,
+            share: (1., false),
             place,
             upright: true,
             was: 0.5,
@@ -170,17 +188,25 @@ impl Wallpaper {
 
     /// `width` and `height`: of the window, in pixels. `density`: how many of them go to a dp. Returns the size to draw at.
     pub fn resize(&mut self, width: u32, height: u32, density: f32, quality: u32) -> (u32, u32) {
-        let (effort, sharp) = effort(quality);
-        if quality != self.quality {
-            self.quality = quality;
-            self.scene.set_effort(effort);
-        }
+        (self.window, self.density, self.quality) = ([width, height], density, quality);
+        self.upright = height.max(1) > width.max(1);
+        self.fit()
+    }
+
+    /// Draws at this share of its own resolution from now on, or with `native` of the window's. Returns the size to draw at.
+    pub fn scale(&mut self, share: f32, native: bool) -> (u32, u32) {
+        self.share = (share, native);
+        self.fit()
+    }
+
+    /// Fewer pixels, and with them fewer blades of grass. Only another quality paints the clouds anew.
+    fn fit(&mut self) -> (u32, u32) {
+        let (mut effort, sharp) = effort(self.quality);
+        effort.blades *= f64::from(detail(self.share.0));
+        self.scene.set_effort(effort);
         let most = f64::from(self.scene.gpu.device.limits().max_texture_dimension_2d);
-        let [w, h] = [width, height].map(|n| f64::from(n.max(1)));
-        let scale = (sharp / within(density, 0.5, 10.)).min(most / w.max(h)).min(1.);
-        let size = [w, h].map(|n| round(n * scale).max(1.) as u32);
-        self.upright = h > w;
-        self.scene.resize(size);
+        let [own, size] = sizes(self.window, self.density, sharp, self.share, most);
+        self.scene.scale(size, f64::from(own[1]) / f64::from(size[1]));
         (size[0], size[1])
     }
 
@@ -316,6 +342,19 @@ mod tests {
             at +=
                 json[at..].find(&format!("\"{name}\"")).unwrap_or_else(|| panic!("{name} is missing or out of order"));
         }
+    }
+
+    #[test]
+    fn a_share_is_of_its_own_size_or_of_the_window() {
+        let size = |quality, share, native| sizes([1080, 2400], 2.6, effort(quality).1, (share, native), 8192.);
+        for (quality, own) in [(0, [415, 923]), (1, [623, 1385]), (2, [831, 1846])] {
+            assert_eq!(size(quality, 1., false), [own, own]);
+            assert_eq!(size(quality, 1., true), [own, [1080, 2400]]);
+            assert_eq!(size(quality, 0.5, true), [own, [540, 1200]]);
+        }
+        assert_eq!(size(0, 0.4, false)[1], [166, 369]);
+        assert_eq!(sizes([20000, 60], 1., 1., (1., true), 8192.)[1], [8192, 25]);
+        assert_eq!(sizes([20000, 60], 1., 1., (0.5, false), 8192.), [[8192, 25], [4096, 12]]);
     }
 
     #[test]

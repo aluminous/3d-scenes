@@ -17,8 +17,8 @@ final class Native {
     static native void cover(long player, boolean covered);
     /** Where to keep the last picture, to show while the scene loads the next time: the beginning of a file's name, or empty for no more of that. */
     static native void still(long player, String base);
-    /** extras: those that are switched on, see Scene.extras. resolution: the share of the window's, or 0 for as much as the chip can do in time. */
-    static native void look(long player, int quality, float fps, float[] settings, int extras, float resolution);
+    /** extras: those that are switched on, see Scene.extras. resolution: the share of the window's, or 0 for as much as the chip can do in time, but no more than `most` of what the scene has by itself. */
+    static native void look(long player, int quality, float fps, float[] settings, int extras, float resolution, float most);
     /** The hour now, and how many hours pass in a second. */
     static native void clock(long player, float hour, float rate);
     /** Acceleration in g along the screen's right and up edges and out of the screen. */
