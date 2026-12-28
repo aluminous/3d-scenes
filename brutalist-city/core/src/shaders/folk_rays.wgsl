@@ -35,6 +35,23 @@ fn corner_of(number: u32, somebody: u32) -> Corner {
     return c;
 }
 
+/// Whether all of this is below 4, and a number at all. Asked of the bits, as compilers may take for granted that there is no
+/// infinity.
+fn is_small(v: vec3f) -> bool {
+    return all((bitcast<vec3u>(v) & vec3u(0x7fffffffu)) < vec3u(bitcast<u32>(4.0)));
+}
+
+/// Where a corner is. On an Adreno 830 some come out infinitely far away, and a tree with these in it is met by every ray. They go
+/// to where they would be if their owner stood still. MENDED: from the program.
+fn place_for_rays(c: Corner, moment: Moment) -> Placed {
+    let at = place_folk(c, moment);
+    if !MENDED || is_small(at.position - c.place.xyz) {
+        return at;
+    }
+    let still = sized_and_turned(Placed(c.position, c.normal.xyz), c, 0.0);
+    return Placed(still.position + c.place.xyz, still.normal);
+}
+
 /// The color of a part of a figure: the same choice as in `folk_paint`.
 fn color_of_part(part: u32, p: Spot, who: Person) -> vec3f {
     var s = Surface(vec3f(0.4), vec3f(0.0), vec3f(0.0, 1.0, 0.0), 0.85, PLAIN, 1.0);
@@ -65,7 +82,7 @@ fn pose_for_rays(@builtin(workgroup_id) job: vec3u, @builtin(local_invocation_in
     for (var k = 0u; k < 3u; k++) {
         let c = corner_of(part.first_corner + net_triangles[part.first_index + i * 3u + k], part.somebody);
         let moment = moment_now(c);
-        let at = place_folk(c, moment);
+        let at = place_for_rays(c, moment);
         posed_places[to * 9u + k * 3u] = at.position.x;
         posed_places[to * 9u + k * 3u + 1u] = at.position.y;
         posed_places[to * 9u + k * 3u + 2u] = at.position.z;

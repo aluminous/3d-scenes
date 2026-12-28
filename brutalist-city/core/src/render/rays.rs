@@ -45,6 +45,8 @@ pub struct Traced {
     pub apart: bool,
     /// The trees of people are built in a hurry, which makes rays slower. On trial.
     pub quick: bool,
+    /// Corners of people that the graphics card puts far away are put back. On trial.
+    pub mended: bool,
 }
 
 impl Traced {
@@ -66,6 +68,7 @@ impl Traced {
             leaves: has(parts, 6),
             apart: has(parts, 7),
             quick: has(parts, 8),
+            mended: has(parts, 9),
         }
     }
 }
@@ -380,7 +383,7 @@ impl Rays {
 
     /// The meshes of people have arrived. `poses`: see folk_pose.wgsl.
     pub fn add_folk(&mut self, gpu: &Gpu, base: &BindGroupLayout, stock: &Stock, poses: &TextureView) {
-        self.folk = Some(Folk::new(gpu, base, stock, poses, self.traced.quick));
+        self.folk = Some(Folk::new(gpu, base, stock, poses, self.traced));
     }
 
     /// Begins the scene of another frame.
@@ -518,7 +521,8 @@ impl Waiting {
 }
 
 impl Folk {
-    fn new(gpu: &Gpu, base: &BindGroupLayout, stock: &Stock, poses: &TextureView, quick: bool) -> Self {
+    fn new(gpu: &Gpu, base: &BindGroupLayout, stock: &Stock, poses: &TextureView, traced: Traced) -> Self {
+        let quick = traced.quick;
         let mut kinds = vec![(13, Holds::Texture)];
         kinds.extend((40..44).map(|i| (i, Holds::List)));
         kinds.extend([44, 45].map(|i| (i, Holds::Fill)));
@@ -527,7 +531,8 @@ impl Folk {
             "common" "frame" "noise" "surface" "instance" "instance_paint" "folk_pose" "cloth" "tops" "legwear" "skin"
             "belongings" "folk" "side" "folk_rays"
         );
-        let module = gpu.module("folk for rays", &[&skeleton(), source].concat());
+        let module = gpu
+            .module("folk for rays", &[&skeleton(), &format!("const MENDED = {};\n", traced.mended), source].concat());
         let places = BufferUsages::STORAGE | BufferUsages::BLAS_INPUT | BufferUsages::COPY_SRC;
         Self {
             pipeline: gpu.worker("folk for rays", &module, "pose_for_rays", &[base, &layout]),
@@ -628,19 +633,41 @@ impl Look {
     }
 }
 
-/// `places`: three corners for each triangle.
+/// `places`: three corners for each triangle. Tells which are broken, and the first of these in bits.
 fn people_at(places: &[[[f32; 3]; 3]], triangles: u32) -> String {
-    let (mut broken, mut far, mut large) = (0, 0_f32, 0_f32);
-    for corners in places {
-        let [a, b, c] = corners.map(Vec3::from_array);
-        if !(a.is_finite() && b.is_finite() && c.is_finite()) {
-            broken += 1;
+    const FARTHEST: f32 = 1000.;
+    let (mut broken, mut far, mut large) = (Vec::<Range<usize>>::new(), 0_f32, 0_f32);
+    let mut samples = Vec::new();
+    for (i, corners) in places.iter().enumerate() {
+        if corners.as_flattened().iter().all(|x| x.abs() < FARTHEST) {
+            let [a, b, c] = corners.map(Vec3::from_array);
+            far = far.max(a.length());
+            large = large.max((b - a).length()).max((c - a).length());
             continue;
         }
-        far = far.max(a.length());
-        large = large.max((b - a).length()).max((c - a).length());
+        match broken.last_mut().filter(|r| r.end == i) {
+            Some(run) => run.end += 1,
+            None => {
+                broken.push(i..i + 1);
+                let bits = corners.as_flattened().iter().map(|x| format!("{:08x}", x.to_bits()));
+                samples.push(bits.collect::<Vec<_>>().join(" "));
+            }
+        }
     }
-    format!("People for rays: {triangles} triangles, {broken} broken, up to {far:.1} m away and {large:.2} m large")
+    let count: usize = broken.iter().map(Range::len).sum();
+    let mut told = format!(
+        "People for rays: {triangles} triangles, {count} broken, others up to {far:.1} m away and {large:.2} m large"
+    );
+    if count > 0 {
+        let runs: Vec<_> = broken.iter().take(24).map(|r| format!("{}-{}", r.start, r.end - 1)).collect();
+        told += &format!(
+            ". Broken in {} runs: {}. Bits: {}",
+            broken.len(),
+            runs.join(" "),
+            samples[..samples.len().min(3)].join(", ")
+        );
+    }
+    told
 }
 
 /// Takes a thing from where it was modeled to its place, as `sized_and_turned` in instance.wgsl does. Row by row.
@@ -870,8 +897,11 @@ mod tests {
         let near = [[3., 4., 0.], [3., 4.1, 0.], [3.2, 4., 0.]];
         let lost = [[f32::NAN, 0., 0.], [0.; 3], [0.; 3]];
         let far = [[0., 0., 9000.], [0.; 3], [0.; 3]];
-        assert!(people_at(&[near], 1).ends_with("1 triangles, 0 broken, up to 5.0 m away and 0.20 m large"));
-        assert!(people_at(&[near, lost, far], 3).contains("1 broken, up to 9000.0 m"));
+        let told = people_at(&[near], 1);
+        assert!(told.ends_with("1 triangles, 0 broken, others up to 5.0 m away and 0.20 m large"), "{told}");
+        let told = people_at(&[near, lost, far, near, far], 5);
+        assert!(told.contains(" 3 broken, others up to 5.0 m"), "{told}");
+        assert!(told.contains("in 2 runs: 1-2 4-4. Bits: 7fc00000 00000000"), "{told}");
     }
 
     #[test]
