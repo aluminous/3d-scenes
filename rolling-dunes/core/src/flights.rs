@@ -4,10 +4,11 @@
 //! land once more.
 
 use crate::charts::{Atlas, Chart, Filling, Pictures};
+use crate::desk::{blown, laid, made, Errand, Shared};
 use crate::gpu::Gpu;
 use crate::land::{self, Land, Level, N};
 use crate::lens::V3;
-use crate::make::{Floor, Ground, Grown, Kind, Making, Origin, Recipe};
+use crate::make::{Floor, Ground, Kind, Making, Origin, Recipe};
 use crate::outcrops::Broken;
 use crate::places::{Place, Which, PLACES};
 use crate::plume::Chance;
@@ -17,7 +18,6 @@ use crate::terrain::{self, Pace, Terrain};
 use crate::track::{self, Kind as Sort, Track};
 use crate::wind::Works;
 use crate::work::{now, Bits, Work};
-use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -122,8 +122,7 @@ impl Plan {
 
 /// All of a land, and where a flight over it is worth it.
 struct Base {
-    recipe: Rc<Recipe>,
-    ground: Ground,
+    land: Rc<terrain::Base>,
     level: Arc<Level>,
     chart: Arc<Chart>,
     sites: Vec<Site>,
@@ -138,86 +137,28 @@ enum From {
     Origin(Origin, &'static [u8]),
 }
 
-/// What only the graphics card can do, for work that goes on bit by bit elsewhere.
-enum Order {
-    All(Box<Making>),
-    /// The wind is to go over a finer square; then it does.
-    Begin(Rc<Base>, Option<Ground>),
-    Blow,
-}
-
-struct Desk {
-    works: Rc<Works>,
-    order: Option<Order>,
-    done: Option<Ground>,
-    grown: Option<Grown>,
-}
-
-type Shared = Rc<RefCell<Desk>>;
-
-/// Has something done by the graphics card.
-async fn done(desk: &Shared, order: Order) -> Ground {
-    desk.borrow_mut().order = Some(order);
-    let mut work = Work::default();
-    loop {
-        work.stop().await;
-        if let Some(ground) = desk.borrow_mut().done.take() {
-            return ground;
-        }
-    }
-}
-
-impl Desk {
-    /// Goes on with what is asked for, for so many steps of wind.
-    fn go_on(&mut self, gpu: &Gpu, steps: usize, pieces: usize) {
-        let ground = match &mut self.order {
-            None => return,
-            Some(Order::All(making)) => making.go_on(gpu, steps, pieces),
-            Some(Order::Begin(base, square)) => {
-                match &mut self.grown {
-                    // one after the other: each takes a moment
-                    None => {
-                        self.grown =
-                            Some(Grown::new(gpu, self.works.clone(), base.recipe.clone(), base.ground.clone()));
-                    }
-                    Some(grown) => {
-                        grown.begin(gpu, square.take().expect("a square"));
-                        self.order = Some(Order::Blow);
-                    }
-                }
-                None
-            }
-            Some(Order::Blow) => {
-                let grown = self.grown.as_mut().expect("begun");
-                grown.go_on(gpu, steps).then(|| grown.grounds().last().expect("a square").clone())
-            }
-        };
-        if ground.is_some() {
-            (self.order, self.done) = (None, ground);
-        }
-    }
-}
-
 impl Base {
     /// `known`: its widest square, if it has been drawn already.
     async fn new(desk: &Shared, kind: Kind, from: From, known: Option<(Arc<Level>, Arc<Chart>)>) -> Self {
         let work = &mut Work::default();
-        let (recipe, ground, known_sands) = match from {
+        let (land, known_sands) = match from {
             From::File(file) => {
                 let recipe = Rc::new(Recipe::first(kind));
                 let Level { cell, corner, heights, skin } = land::raw(file, work).await;
                 let mut ground = recipe.lays([N; 2], cell, corner, true, &heights, Floor::DEEP, work).await;
                 ground.red = skin.reds(work).await;
-                (recipe, ground, Some((heights, skin)))
+                (Rc::new(terrain::Base { recipe, ground }), Some((heights, skin)))
             }
-            From::Land(base) => (base.recipe.clone(), base.ground.clone(), None),
+            From::Land(land) => (land, None),
             From::Origin(origin, file) => {
                 let works = desk.borrow().works.clone();
                 let making = Making::of(works, kind, origin, file);
                 let recipe = making.recipe.clone();
-                (recipe, done(desk, Order::All(making.into())).await, None)
+                let ground = made(desk, making).await;
+                (Rc::new(terrain::Base { recipe, ground }), None)
             }
         };
+        let terrain::Base { recipe, ground } = &*land;
         let (level, chart) = match known {
             Some(known) => known,
             None => {
@@ -226,12 +167,12 @@ impl Base {
                     None => (ground.all_sands(work).await, ground.skin(None, work).await),
                 };
                 let level: Arc<Level> = land::leveled(ground.cell, ground.corner, sands, skin, work).await.into();
-                let land = Land::new(vec![level.clone()], [].into(), wind(&recipe));
+                let land = Land::new(vec![level.clone()], [].into(), wind(recipe));
                 (level, Chart::new(&land, 0, None, work).await.into())
             }
         };
         let sites = sites::find(kind, &level, recipe.today(), &recipe.rocks, work).await;
-        Self { recipe, ground, level, chart, sites }
+        Self { land, level, chart, sites }
     }
 }
 
@@ -291,14 +232,16 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
     }
     let mut site = **good.get((task.chance.next() * good.len() as f32) as usize)?;
 
-    let outcrops = base.recipe.rocks.clone();
-    let mut land = Land::new(vec![base.level.clone()], outcrops.clone(), wind(&base.recipe));
+    laid(&desk, base.land.clone()).await;
+    let recipe = &base.land.recipe;
+    let outcrops = recipe.rocks.clone();
+    let mut land = Land::new(vec![base.level.clone()], outcrops.clone(), wind(recipe));
     let mut last: Option<Ground> = None;
     for cell in cells(task.kind) {
         let middle = if *cell < 0.4 { [0, 1].map(|k| (site.at[k] + site.flat[k]) / 2.) } else { site.at };
-        let from = last.as_ref().unwrap_or(&base.ground);
-        let begun = base.recipe.window(from, *cell, middle, work).await;
-        let ground = done(&desk, Order::Begin(base.clone(), Some(begun))).await;
+        let from = last.as_ref().unwrap_or(&base.land.ground);
+        let begun = recipe.window(from, *cell, middle, work).await;
+        let ground = blown(&desk, begun).await;
         let sands = ground.all_sands(work).await;
         let skin = ground.skin(land.levels.last().map(|l| &**l), work).await;
         let level = land::leveled(ground.cell, ground.corner, sands, skin, work).await;
@@ -309,10 +252,10 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
         }
         last = Some(ground);
     }
-    land.red = base.recipe.red;
+    land.red = recipe.red;
     drop(last);
     // all of that takes much memory
-    desk.borrow_mut().grown = None;
+    desk.borrow_mut().clear();
 
     let mut plan = None;
     for (sort, most) in task.sorts.iter().map(|s| (*s, MOST_BAD)).chain(task.sorts.iter().map(|s| (*s, f32::MAX))) {
@@ -332,9 +275,7 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
 /// Goes ahead and gets the next land ready.
 struct Scout {
     kind: Kind,
-    desk: Shared,
-    pace: Pace,
-    search: Bits<Option<Found>>,
+    search: Errand<Option<Found>>,
     found: Option<(Found, Pictures, Filling)>,
 }
 
@@ -347,9 +288,7 @@ enum Report {
 
 impl Scout {
     fn new(works: Rc<Works>, task: Task) -> Self {
-        let desk = Rc::new(RefCell::new(Desk { works, order: None, done: None, grown: None }));
-        let (kind, search) = (task.kind, Bits::new(search(desk.clone(), task)));
-        Self { kind, desk, pace: Pace::default(), search, found: None }
+        Self { kind: task.kind, search: Errand::new(works, Pace::default(), |desk| search(desk, task)), found: None }
     }
 
     fn go_on(&mut self, gpu: &Gpu, own: &wgpu::BindGroupLayout, dt: f32) -> Report {
@@ -362,16 +301,7 @@ impl Scout {
             };
             return Report::Ready(Stop { kind: self.kind, site, base, land, atlas, pictures, rocks, plan }.into());
         }
-        let steps = self.pace.next(gpu, dt, MOST);
-        let waits = self.desk.borrow().order.is_some();
-        if waits {
-            if let Some(steps) = steps {
-                self.desk.borrow_mut().go_on(gpu, steps, pieces(dt));
-                self.pace.begun(gpu);
-            }
-            return Report::Busy;
-        }
-        match self.search.go_on(pieces(dt)) {
+        match self.search.go_on(gpu, dt, MOST, pieces(dt)) {
             None => Report::Busy,
             Some(None) => Report::Lost(self.kind),
             Some(Some(found)) => {
@@ -504,14 +434,15 @@ impl Flights {
         self.lights[plan.light] = self.flown;
     }
 
-    /// Goes on with what comes next. `land` and `charts`: those we fly over. `terrain`: what is known of other lands.
+    /// Goes on with what comes next. `land` and `charts`: those we fly over. `terrain`: what is known of other lands, or
+    /// nothing as long as no other should be made.
     pub fn go_on(
         &mut self,
         gpu: &Gpu,
         own: &wgpu::BindGroupLayout,
         (dt, hour): (f32, f32),
         (land, charts): (&Land, &[Arc<Chart>]),
-        terrain: &Terrain,
+        terrain: Option<&Terrain>,
     ) {
         if !std::mem::replace(&mut self.lucky, true) {
             self.chance.0 ^= hour.to_bits();
@@ -523,9 +454,7 @@ impl Flights {
             self.go_on_planning(pieces(dt));
             return;
         }
-        if self.next.is_some() || self.empty[Kind::Erg as usize] {
-            return;
-        }
+        let Some(terrain) = terrain.filter(|_| self.next.is_none() && !self.empty[Kind::Erg as usize]) else { return };
         if self.scout.is_none() {
             self.send(hour, land, charts, terrain);
         }

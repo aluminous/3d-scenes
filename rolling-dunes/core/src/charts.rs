@@ -7,7 +7,7 @@ use crate::ground::Blocks;
 use crate::land::{Land, Level, Sweep, LEVELS, N};
 use crate::shadows;
 use crate::speeds::Speeds;
-use crate::work::Work;
+use crate::work::{Work, STOP};
 use std::sync::Arc;
 use wgpu::*;
 
@@ -80,7 +80,7 @@ impl Chart {
                 let open = (o(0, 0) + o(1, 0) + o(0, 1) + o(1, 1)) / 4.;
                 (open.clamp(0., 1.) * 255.).round() as u8
             };
-            work.stop().await;
+            work.step(3 * STOP).await;
             (0..m * m).map(of).collect::<Vec<u8>>()
         };
         // the nearest square that knows how red the sand is
@@ -89,22 +89,22 @@ impl Chart {
             Some(wider) if level.skin.red.is_empty() => wider.red_in(level.cell, level.corner),
             _ => vec![],
         };
-        work.stop().await;
+        work.step(12 * STOP).await;
         let red = |i: usize| match level.skin.red.get(i) {
             Some(red) => *red,
             None => red.get(i).map_or(MIDDLING, |v| (v * 255.).round() as u8),
         };
         let cover = |i: usize| level.skin.cover.get(i).copied().unwrap_or(255);
         let skin = (0..m * m).map(|i| [open[i], red(i), cover(i), 255]).collect();
-        work.stop().await;
+        work.step(3 * STOP).await;
         let air = land.swept(k, land.wind, STILL, wider.map(|w| &w.air), work).await.straightened(work).await;
         let over: Vec<f32> = (0..m * m).map(|i| air.over[i / m * 2 * N + i % m * 2]).collect();
-        work.stop().await;
+        work.step(4 * STOP).await;
         let speeds = Speeds::new(land, k, &over, wider.map(|w| &w.speeds), work).await;
         // where the wind comes to the ground, less than 0
         let both = |i: usize| [if over[i] > 0. { over[i] } else { over[i].max(-0.5) }, speeds.at(i)];
         let both: Vec<f32> = (0..m * m).flat_map(both).collect();
-        work.stop().await;
+        work.step(3 * STOP).await;
         let still = small(&both, work).await;
         let blocks = Arc::new(Blocks::new(level, k == 0, work).await);
         Self { slopes, skin, still, air, speeds, blocks }

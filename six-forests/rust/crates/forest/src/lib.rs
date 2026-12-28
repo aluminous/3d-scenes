@@ -7,3 +7,4 @@ pub mod gpu;
 pub mod scene;
 pub mod sky;
 pub mod state;
+pub mod visitor;

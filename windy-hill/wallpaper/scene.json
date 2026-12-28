@@ -3,17 +3,31 @@
   "name": "Windy hill",
   "about": "An inked hillside by the sea, with wind in the grass and tall clouds.",
   "color": "#0f569b",
+  "theme": { "ink": "#10243c", "paper": "#fffbea", "accent": "#d8432b", "round": 10 },
   "uses": ["hour", "page", "tilt", "touch", "look", "zoom", "walk", "fly", "resolution"],
   "settings": [
     {
+      "id": "place",
       "name": "Place",
       "choices": [
         "Stone path", "Sea slope", "Old oak", "Gull cliff", "Poppies", "The swing", "With the gulls", "Standing stones", "Mirror tarn",
         "Another each time", "Round trip"
       ],
+      "wallpaper_only": ["Another each time", "Round trip"],
       "default": 0
     },
-    { "name": "Wind", "from": 0, "to": 1, "default": 0.5 },
-    { "name": "Lines", "choices": ["Inked", "None"], "default": 0 }
+    { "id": "wind", "name": "Wind", "from": 0, "to": 1, "default": 0.5 },
+    { "id": "lines", "name": "Lines", "choices": ["Inked", "None"], "default": 0 }
+  ],
+  "live": [
+    { "id": "tour", "name": "Round trip", "toggle": true },
+    { "id": "still", "name": "Stand still", "toggle": true },
+    { "id": "lines", "name": "Show", "choices": ["Finished", "Without ink", "Ink only", "Surfaces", "Depth", "Light in the clouds"] }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["place", "tour", "motion"] },
+    { "name": "Weather", "controls": ["hour", "wind", "still", "sound"] },
+    { "name": "Look", "controls": ["lines"] },
+    { "name": "Performance", "controls": ["performance"] }
   ]
 }

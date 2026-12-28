@@ -391,8 +391,8 @@ impl Renderer {
             include_str!("common.wgsl"), include_str!("basics.wgsl"), include_str!("maps.wgsl"), include_str!("foam.wgsl"), include_str!("caustic.wgsl"), include_str!("things.wgsl"),
             include_str!("shell.wgsl"), include_str!("water.wgsl"), include_str!("block.wgsl"), include_str!("yacht.wgsl"), include_str!("backdrop.wgsl"), include_str!("spray.wgsl"),
         ));
-        let finish = code("finish", concat!(include_str!("basics.wgsl"), include_str!("finish.wgsl")));
         let format = chip.format;
+        let finish = code("finish", &(metalfx::brighter(format) + concat!(include_str!("basics.wgsl"), include_str!("finish.wgsl"))));
         let gpu = Gpu::new(chip, &finish);
         let layouts = Layouts {
             place: gpu.layout(&[UNIFORM, SMOOTHLY, SMOOTHLY, SMOOTHLY, COMPARING, PICTURE, PICTURE, SOLID, PICTURE, PICTURE]),

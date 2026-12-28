@@ -1,6 +1,6 @@
 # Rust and WebGPU port: progress
 
-Goal: one Rust core that draws the forest on any wgpu device, first in the browser, later as an Android live wallpaper and on macOS. The picture must match the three.js original in the folder above, then the speed, then the port should make use of what WebGPU adds.
+Goal: one Rust core that draws the forest on any wgpu device, first in the browser, later as an Android live wallpaper and on macOS. The picture had to match the three.js original first, then the speed, then the port should make use of what WebGPU adds.
 
 ## Done
 - World, trees and props from a seed. Ten seeds give the same forest as the original, bit for bit.
@@ -19,7 +19,9 @@ Goal: one Rust core that draws the forest on any wgpu device, first in the brows
 - Inputs for a live wallpaper: `Engine::page` (which home screen is showing) and `Engine::tilt`. The picture is right without them.
 
 ## Controls on the page
-W A S D or the up and down arrows walk, left and right arrows look, E and Q rise and sink (E takes off, and coming down to dry ground lands), Shift hurries. Space or P runs or stops the time of day, 1 to 6 visit a forest, T starts the tour, C goes from tour to walking to flying, M switches the sound and H hides the controls. The picture follows the hand that drags it; the original turned the other way from side to side.
+The buttons are those that all scenes have, made from `wallpaper/scene.json` by `controls/web`; the map with the seed, the sound and the switch for bright light are the page's own (`crates/web/page/controls.js`). What they do is in `Panel` for `Forest`, in `crates/web/src/shell.rs`.
+
+W A S D or the up and down arrows walk, left and right arrows look, E and Q rise and sink (E takes off, and coming down to dry ground lands), Shift hurries. Space holds everything still, P runs or stops the time of day, 1 to 6 visit a forest, T starts the tour, C goes from tour to walking to flying, M switches the sound, F fills the screen and H hides the controls. On a touch screen a push in the lower left walks. A click or tap on the picture puts the controls aside; once they are, it focuses the lens on what is there. The picture follows the hand that drags it; the original turned the other way from side to side.
 
 ## Next
 - Try it on real graphics cards and phones, and on an HDR screen: speed, heat, and how it looks.
@@ -28,7 +30,7 @@ W A S D or the up and down arrows walk, left and right arrows look, E and Q rise
 ## The wallpaper app
 In `wallpaper-app/`, through `crates/wallpaper` here and a small adapter there.
 - Settings: which forest, the view (another each time the wallpaper comes into sight, always the same, or the filmed tour), the weather, and which of five lands. `hour`, `page` and `tilt` are followed.
-- In the app itself, not on a home screen, one walks and flies through it as on the page (`steer` in `crates/wallpaper`, with the `Moves` of `controls/`): walk, look, rise, hurry, zoom, and a tap to focus until one walks on. The first of these ends the tour or takes over the still view, without leaving the place; above the trees or the lake one flies. Coming back later finds the visitor where they stood. Another forest or view in the settings brings the tour back.
+- In the app itself, not on a home screen, one walks and flies through it as on the page (`crates/forest/src/visitor.rs`, with the `Moves` of `controls/`): walk, look, rise, hurry, zoom, and a tap to focus until one walks on. The first of these ends the tour or takes over the still view, without leaving the place; above the trees or the lake one flies. Coming back later finds the visitor where they stood. Another forest or view in the settings brings the tour back.
 - It keeps to the app's limits (`Limits::downlevel_defaults()` with the phone's largest picture size) and raises none.
 - A change of quality makes it again, as shadow maps and textures are made for one quality. The app says how much to draw (`Wallpaper::scale`), be it for a slow phone or because something lies over the wallpaper: that takes pixels from the scene only, and moves nothing. The detail stays. With a share of the window's own resolution (`native`) the limits of the quality do not count, and the picture grows with the scene where that needs more pixels.
 - Its pictures have 512 texels a cell at every quality, as phones have on the page. `tools/wallpaper-assets.py` makes them from `assets/`: 5.2 MB with the models instead of 28. In two views at medium detail the picture differs from one with the large files by 0.2 and 0.3 out of 255 on average.
@@ -40,7 +42,7 @@ In `wallpaper-app/`, through `crates/wallpaper` here and a small adapter there.
 - To draw it with a build of SwiftShader that checks shaders strictly, naga 31 needs a patch: it writes array strides for private variables, and that check refuses them.
 
 ## Choices made
-- The original stays in the folder above as the reference, and as the page for browsers without WebGPU. The port has no WebGL fallback.
+- WebGPU only. The original was the reference until December 2026, and is now only in the history.
 - Pictures are stored bottom row first, as in OpenGL, so the shaders could be carried over one to one.
 - WebGPU has no geometry shaders. Compute shaders that write lists of what to draw do the same job, and are faster on most hardware.
 - Falling snow, rain and leaves are drawn without the tremble of half a pixel that anti-aliasing gives everything else. In the original they had it.

@@ -3,6 +3,8 @@
 use bytemuck::Zeroable;
 use indexmap::IndexMap;
 use tabletop_gen::city::View as Spot;
+use tabletop_gen::people::People;
+use tabletop_gen::traffic::Traffic;
 use tabletop_gen::world::{Amount, World};
 use wgpu::*;
 
@@ -46,6 +48,8 @@ pub struct Quality {
     pub traced: Traced,
     /// whether Qualcomm's GSR 2 fills in what is not drawn, see `Scene::resize_from`. There is one sample to the pixel then
     pub gsr2: bool,
+    /// and whether Apple's MetalFX does so in its place, where it can
+    pub metalfx: bool,
 }
 impl Quality {
     pub const LARGE: Quality = Quality {
@@ -59,6 +63,7 @@ impl Quality {
         blur_step: 1.0,
         traced: Traced::ALL,
         gsr2: false,
+        metalfx: false,
     };
     /// For phones.
     pub const SMALL: Quality = Quality {
@@ -122,6 +127,15 @@ pub struct Scene {
     sky_due: bool,
 }
 
+/// How things stand in a city: what another scene of the same city needs to go on from there.
+pub struct Moment {
+    camera: Camera,
+    time: f64,
+    much: Amount,
+    traffic: Traffic,
+    people: People,
+}
+
 impl Scene {
     /// `format` is that of the pictures it will paint on.
     pub fn new(gpu: Gpu, format: TextureFormat, mut world: World, quality: Quality) -> Self {
@@ -133,7 +147,7 @@ impl Scene {
         let quality = Quality { shade, sky, traced, samples, ..quality };
         let maps = Maps::paint(&gpu, quality.maps);
         let sky = Sky::new(&gpu, &maps.noise, quality.sky, quality.strips);
-        let lens = Lens::new(&gpu, format, samples, quality.gsr2);
+        let lens = Lens::new(&gpu, format, samples, quality.gsr2, quality.metalfx);
 
         let shades = Shades::new(&gpu, quality.shade);
         let plan = Plan::new(&gpu, &world);
@@ -176,6 +190,19 @@ impl Scene {
         scene.settle_in();
         scene.camera.stand_at(Pose::of(&scene.views["overview"]));
         scene
+    }
+
+    pub fn leave(self) -> Moment {
+        let Self { camera, time, quality, world: World { traffic, people, .. }, .. } = self;
+        Moment { camera, time, much: quality.much, traffic, people }
+    }
+    /// Goes on from there. It must be the same city.
+    pub fn go_on(&mut self, from: Moment) {
+        (self.camera, self.time) = (from.camera, from.time);
+        // if there are more or fewer of them now, they begin anew
+        if from.much == self.quality.much {
+            (self.world.traffic, self.world.people) = (from.traffic, from.people);
+        }
     }
 
     /// What depends on the city alone.

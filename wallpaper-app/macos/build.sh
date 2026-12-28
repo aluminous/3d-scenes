@@ -1,6 +1,6 @@
 #!/bin/bash
 # macos/build.sh [scene ...]: makes out/macos/scenes, the program, with one library per scene next to it. All scenes, unless some are named.
-# Needs Rust and Xcode's command line tools. PROFILE=quick builds faster, but is not for judging speed.
+# Needs Rust and Xcode's command line tools, which bring python3. PROFILE=quick builds faster, but is not for judging speed.
 set -e
 cd "$(dirname "$0")/.."
 profile=${PROFILE:-release} out=out/macos
@@ -12,7 +12,7 @@ mkdir -p $out
 cp "$built/scenes-macos" $out/scenes
 for s in "$@"; do
   cp "$built/libscene_${s//-/_}.dylib" "$out/$s.dylib"
-  for f in "scenes/$s" "../$s"; do [ ! -f "$f/wallpaper/scene.json" ] || cp "$f/wallpaper/scene.json" "$out/$s.json"; done
+  for f in "scenes/$s" "../$s"; do [ ! -f "$f/wallpaper/scene.json" ] || python3 tools/inline.py "$f/wallpaper/scene.json" > "$out/$s.json"; done
 done
 # GSR 2 has a license that comes along with every copy of it
 cp ../tabletop-city/core/src/shaders/lens/gsr2-license.txt $out/

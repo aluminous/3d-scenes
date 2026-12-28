@@ -235,9 +235,10 @@ impl Hidden {
         pass.dispatch_workgroups(self.listed.len() as u32, 1, 1);
     }
 
-    /// Whether the lists still have to be tried out.
+    /// Whether the lists still have to be tried out. Not in a browser: there wgpu 31 keeps the counts from the pass that should
+    /// count, and the whole frame fails. So nothing is drawn from the lists there.
     pub fn is_new(&self) -> bool {
-        matches!(self.trust, Trust::NotYet) && self.groups.is_some()
+        !cfg!(target_arch = "wasm32") && matches!(self.trust, Trust::NotYet) && self.groups.is_some()
     }
 
     /// Tries them out in this frame, in which nothing may still be appearing. What follows takes notes of each step.

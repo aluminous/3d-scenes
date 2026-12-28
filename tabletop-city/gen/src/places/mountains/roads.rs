@@ -13,7 +13,6 @@ const ASPHALT: Mat = mat(layer::ASPHALT, tint::ASPHALT).seed(5.0).tone(214.0);
 /// A mountain road on a stone shelf, with a low wall on both sides. It leaves from the nearest street of the town and
 /// ends at a round place to turn.
 pub fn pass_road(city: &mut City, cx: &Ctx, path: &Path) {
-    step!("passRoad");
     let (mut line, joined) = match approach(city, cx, path) {
         Some((way, w)) => (way, Some(w)),
         None => (Vec::new(), None),

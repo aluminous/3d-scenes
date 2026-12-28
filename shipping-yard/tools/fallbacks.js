@@ -46,7 +46,7 @@ const { start, settled, fetched, tally, shots } = require("./page.js");
   };
   const lostCard = async () => {
     const page = await open(700, 400, () => {
-      try { localStorage.setItem("yard.detail", "0"); } catch { /* not kept, then */ }
+      try { localStorage.setItem("yard.quality", "0"); } catch { /* not kept, then */ }
       GPUQueue.prototype.submit = function () {};
       GPUQueue.prototype.onSubmittedWorkDone = () => Promise.resolve();
       const real = GPUAdapter.prototype.requestDevice;

@@ -23,6 +23,8 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Whether GSR 2 puts the frames together. Only `new` looks at it.
     pub gsr2: bool,
+    /// Whether Apple's MetalFX does so in its place. Only `new` looks at it, too.
+    pub metalfx: bool,
     /// What is found out with rays, if the device can trace them. Only `new` looks at it, too.
     pub traced: Traced,
     /// What a hand has done since the last frame. Where `on` is 0 nobody can.
@@ -63,6 +65,15 @@ pub struct Wallpaper {
     tilt: [f64; 2],
 }
 
+/// What a wallpaper leaves to the one that takes its place on another graphics device.
+pub struct Moment {
+    scene: Scene<()>,
+    quality: u32,
+    wish: Wish,
+    page: f64,
+    tilt: [f64; 2],
+}
+
 /// How much work goes into a picture, and how many pixels of it are drawn at most. Earlier frames fill the rest. A device that
 /// can trace rays does so at every quality: the app asks for one only if that is switched on.
 fn effort(quality: u32) -> (Quality, f64) {
@@ -82,20 +93,60 @@ fn within(v: f32, lo: f64, hi: f64) -> f64 {
 impl Wallpaper {
     /// Builds the city around the first view.
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
+        Self::make(device, queue, format, quality, first, None)
+    }
+
+    /// The same, but goes on from where another one was: with the same view, weather, traffic and people.
+    pub fn again(
+        device: Device,
+        queue: Queue,
+        format: TextureFormat,
+        quality: u32,
+        first: &Input,
+        moment: Moment,
+    ) -> Self {
+        Self::make(device, queue, format, quality, first, Some(moment))
+    }
+
+    pub fn leave(self) -> Moment {
+        let Self { scene, quality, wish, page, tilt, .. } = self;
+        Moment { scene: scene.with(()), quality, wish, page, tilt }
+    }
+
+    fn make(
+        device: Device,
+        queue: Queue,
+        format: TextureFormat,
+        quality: u32,
+        first: &Input,
+        moment: Option<Moment>,
+    ) -> Self {
         let gpu = Gpu { device, queue, timer: None, readable: false };
         // the size does not matter yet
         let (effort, pixels) = effort(quality);
         let resolution = Resolution::new(pixels, effort.pixels);
-        let mut renderer =
-            Renderer::new(gpu, format, Quality { gsr2: first.gsr2, traced: first.traced, ..effort }, [16, 16]);
+        let (gsr2, metalfx) = (first.gsr2 || first.metalfx, first.metalfx);
+        let quality_ = Quality { gsr2, metalfx, traced: first.traced, ..effort };
+        let mut renderer = Renderer::new(gpu, format, quality_, [16, 16]);
         renderer.add_folk(&body::crowd());
-        let mut scene = Scene::new(renderer);
-        scene.hour_runs = false;
-        let wish = Wish::read(first.settings);
-        let mut it = Self { scene, quality, resolution, wish, page: 0.5, tilt: [0.; 2] };
-        it.set_pace(wish);
-        it.obey(wish, true);
-        it.scene.speed = it.scene.wanted_speed;
+        let mut it = if let Some(was) = moment {
+            let Moment { scene, wish, page, tilt, .. } = was;
+            let mut scene = scene.with(renderer);
+            if was.quality != quality {
+                scene.fill_anew(effort.crowd);
+            }
+            // if it is asked for something else by now, the first frame sees to that
+            Self { scene, quality, resolution, wish, page, tilt }
+        } else {
+            let mut scene = Scene::new(renderer);
+            scene.hour_runs = false;
+            let wish = Wish::read(first.settings);
+            let mut it = Self { scene, quality, resolution, wish, page: 0.5, tilt: [0.; 2] };
+            it.set_pace(wish);
+            it.obey(wish, true);
+            it.scene.speed = it.scene.wanted_speed;
+            it
+        };
         while it.build() {}
         it.scene.renderer.show_all();
         it
@@ -209,7 +260,6 @@ impl Wallpaper {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::task::{Context, Poll, Waker};
 
     #[test]
     fn settings_are_listed_in_order() {
@@ -219,6 +269,74 @@ mod tests {
         for name in names {
             at +=
                 json[at..].find(&format!("\"{name}\"")).unwrap_or_else(|| panic!("{name} is missing or out of order"));
+        }
+    }
+
+    /// A graphics device that does nothing.
+    fn device() -> (Device, Queue) {
+        let mut d = InstanceDescriptor::new_without_display_handle();
+        d.backends = Backends::NOOP;
+        d.backend_options.noop.enable = true;
+        let adapter = pollster::block_on(Instance::new(d).request_adapter(&Default::default())).expect("no adapter");
+        let required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let wanted = DeviceDescriptor { required_limits, ..Default::default() };
+        pollster::block_on(adapter.request_device(&wanted)).expect("no device")
+    }
+
+    /// Whoever switches rays on or off sees the same as before.
+    #[test]
+    fn another_device_goes_on_where_the_last_one_was() {
+        for on_foot in [0., 1.] {
+            let input = Input {
+                dt: 1. / 30.,
+                hour: 15.,
+                settings: &[on_foot, 0.4, 0.],
+                page: 0.7,
+                tilt: [0.; 2],
+                gsr2: false,
+                metalfx: false,
+                traced: Traced::ALL,
+                moves: Moves { on: 1, look: [0.02, 0.01], zoom: 1.01, ..Moves::default() },
+            };
+            let format = TextureFormat::Rgba8Unorm;
+            let draw = |city: &mut Wallpaper, device: &Device, input: &Input, frames: usize| {
+                let (width, height) = city.resize(400, 800, 2., 1);
+                let size = Extent3d { width, height, depth_or_array_layers: 1 };
+                let texture = device.create_texture(&TextureDescriptor {
+                    label: None,
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: TextureDimension::D2,
+                    format,
+                    usage: TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                let view = texture.create_view(&Default::default());
+                (0..frames).for_each(|_| city.frame(&view, input));
+                let Scene { z, speed, glance, climate, life, .. } = &city.scene;
+                let people = life.me().map(|me| (me.z, me.side));
+                let hand = (glance.yaw, glance.pitch);
+                (hand, (*z, *speed), (climate.clouds, climate.kind), people, life.movers().len())
+            };
+            let (one, queue) = device();
+            let mut city = Wallpaper::new(one.clone(), queue, format, 1, &input);
+            let was = draw(&mut city, &one, &input, 40);
+            assert!(was.0.0 < -0.1 && was.1.0 > 97. && was.3.is_some() == (on_foot == 1.), "{was:?}");
+            let (two, queue) = device();
+            // the first frame has no time passed
+            let still = Input { dt: 0., moves: Moves { on: 1, ..Moves::default() }, ..input };
+            let mut city = Wallpaper::again(two.clone(), queue, format, 1, &still, city.leave());
+            city.scale(0.4, false);
+            let now = draw(&mut city, &two, &still, 1);
+            assert_eq!((now.0, now.1, now.2, now.3), (was.0, was.1, was.2, was.3));
+            assert!(now.4.abs_diff(was.4) < 9, "{} and {}", now.4, was.4);
+            // with fewer people it still stays there
+            let (three, queue) = device();
+            let mut city = Wallpaper::again(three.clone(), queue, format, 0, &still, city.leave());
+            let then = draw(&mut city, &three, &still, 1);
+            assert!((then.1.0 - was.1.0).abs() < 3., "{then:?}");
         }
     }
 
@@ -234,24 +352,14 @@ mod tests {
 
     /// A city on a graphics card that draws nothing.
     fn city(quality: u32) -> Wallpaper {
-        let mut d = InstanceDescriptor::new_without_display_handle();
-        d.backends = Backends::NOOP;
-        d.backend_options.noop.enable = true;
-        let adapter = ready(Instance::new(d).request_adapter(&Default::default())).expect("the card for tests");
-        let (device, queue) = ready(adapter.request_device(&Default::default())).expect("its device");
+        let (device, queue) = device();
         Wallpaper::new(device, queue, TextureFormat::Rgba8Unorm, quality, &input(0.))
-    }
-
-    fn ready<T>(future: impl Future<Output = T>) -> T {
-        match std::pin::pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-            Poll::Ready(it) => it,
-            Poll::Pending => panic!("nothing has to be waited for here"),
-        }
     }
 
     fn input(dt: f32) -> Input<'static> {
         let (page, tilt, moves) = (0.5, [0.; 2], Moves::default());
-        Input { dt, hour: 12., settings: &[0., 0.4, 1.], page, tilt, gsr2: false, traced: Traced::NONE, moves }
+        let (gsr2, metalfx, traced) = (false, false, Traced::NONE);
+        Input { dt, hour: 12., settings: &[0., 0.4, 1.], page, tilt, gsr2, metalfx, traced, moves }
     }
 
     /// The size up to the light and the fog, which is what costs.

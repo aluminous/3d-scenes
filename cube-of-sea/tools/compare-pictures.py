@@ -1,6 +1,6 @@
-"""python3 tools/compare-pictures.py <folder of the original> <folder of the port> [folder for pictures of the differences]
+"""python3 tools/compare-pictures.py <folder> <other folder> [folder for pictures of the differences]
 
-Compares the pictures that pictures.mjs and pictures.rs drew. Differences are in steps of 256, as the brightest channel of
+Compares the pictures that core/examples/pictures.rs drew at two times. Differences are in steps of 256, as the brightest channel of
 a pixel shows them. In the pictures of the differences they are eight times as strong."""
 import glob, os, sys
 import numpy as np

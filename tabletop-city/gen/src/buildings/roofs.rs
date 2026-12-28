@@ -5,7 +5,6 @@ use crate::prelude::*;
 
 /// A louvred plant room, for houses further out.
 pub fn plant_room(b: &mut Builder, rng: &mut Rng, p: &[P2], y: f64, m: &Mat, roof: &Mat) {
-    step!("box");
     let r = fit_rect(p);
     if r.w.min(r.d) <= 9.0 {
         return;
@@ -47,7 +46,6 @@ impl Deck {
 
 /// Plant rooms, tanks, solar panels, gardens and helipads on a flat roof.
 pub fn rooftop(city: &mut City, o: &House, p: &[P2], y: f64, tall: bool) {
-    step!("rooftop");
     city.roof_lights(p, y);
     let q = inset(p, 1.5);
     let r = fit_rect(if q.len() > 2 { &q } else { p });
@@ -153,7 +151,6 @@ fn garden(city: &mut City, deck: &Deck, core: &Mat) {
 
 /// n chimneys at random spots along the edges of p.
 pub fn chimneys(b: &mut Builder, rng: &mut Rng, p: &[P2], y: f64, m: &Mat, n: usize) {
-    step!("chimneys");
     for _ in 0..n {
         let k = rng.int(0, p.len() as i32 - 1) as usize;
         let (s, e, t) = (p[k], p[(k + 1) % p.len()], rng.range(0.1, 0.9));
@@ -162,7 +159,6 @@ pub fn chimneys(b: &mut Builder, rng: &mut Rng, p: &[P2], y: f64, m: &Mat, n: us
 }
 /// The low hipped roof that closes a rectangle q round the middle of r. Gives the height of its ridge.
 pub fn hip(b: &mut Builder, q: &[P2], r: &Rect, y: f64, m: &Mat) -> f64 {
-    step!("hip", y);
     let (w, d) = (dist2(q[1], q[0]), dist2(q[2], q[1]));
     let mut e: Vec<P3> = q.iter().map(|q| up(*q, y)).collect();
     let mut u = r.u;
@@ -182,7 +178,6 @@ pub fn hip(b: &mut Builder, q: &[P2], r: &Rect, y: f64, m: &Mat) -> f64 {
 }
 /// Three steps, a steep metal roof and a needle on top of a stone tower.
 pub fn crown(city: &mut City, p: &[P2], h: f64, m: &Mat) {
-    step!("crown");
     let (b, rng) = (&mut city.b, &mut city.rng);
     let stone = m.layer(layer::STONE);
     b.ledge(p, h - 1.0, 1.0, 0.8, m);

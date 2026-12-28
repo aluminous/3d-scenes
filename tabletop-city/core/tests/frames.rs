@@ -52,8 +52,16 @@ fn canvas(device: &Device, (width, height): (u32, u32)) -> TextureView {
 fn run(quality: u32, features: Features, gsr2: bool) {
     let (device, queue) = device(features);
     let river = [0.0, 0.0, 0.0, 0.0, 0.4];
-    let first =
-        Input { dt: 0.0, hour: 12.0, settings: &river, page: 0.5, tilt: [0.0; 2], gsr2, moves: Moves::default() };
+    let first = Input {
+        dt: 0.0,
+        hour: 12.0,
+        settings: &river,
+        page: 0.5,
+        tilt: [0.0; 2],
+        gsr2,
+        metalfx: false,
+        moves: Moves::default(),
+    };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, quality, &first);
     let mut draw = |size: Option<(u32, u32)>, frames: usize, hour: f32, settings: &[f32]| {
         let size = size.unwrap_or((1080, 2400));
@@ -64,7 +72,7 @@ fn run(quality: u32, features: Features, gsr2: bool) {
             let page = i as f32 / frames as f32;
             wallpaper.frame(
                 &target,
-                &Input { dt, hour, settings, page, tilt: [page, -page], gsr2, moves: Moves::default() },
+                &Input { dt, hour, settings, page, tilt: [page, -page], gsr2, metalfx: false, moves: Moves::default() },
             );
             device.poll(PollType::Poll).expect("the device is gone");
         }
@@ -108,6 +116,7 @@ fn hands_take_over_and_views_take_it_back() {
         page: 0.5,
         tilt: [0.0; 2],
         gsr2: false,
+        metalfx: false,
         moves: Moves { on: 1, ..Moves::default() },
     };
     let mut w = Wallpaper::new(device.clone(), queue, FORMAT, 0, &begin);
@@ -165,8 +174,16 @@ fn hands_take_over_and_views_take_it_back() {
 fn scaled(gsr2: bool) {
     let (device, queue) = device(Features::empty());
     let trip = [0.0, 0.0, 0.0, 2.0, 0.4];
-    let begin =
-        Input { dt: 0.0, hour: 12.0, settings: &trip, page: 0.5, tilt: [0.0; 2], gsr2, moves: Moves::default() };
+    let begin = Input {
+        dt: 0.0,
+        hour: 12.0,
+        settings: &trip,
+        page: 0.5,
+        tilt: [0.0; 2],
+        gsr2,
+        metalfx: false,
+        moves: Moves::default(),
+    };
     let make = || Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &begin);
     let (mut w, mut other) = (make(), make());
     // 800 x 1000 is where the camera chooses its distance: no rounding may push it over
@@ -215,6 +232,58 @@ fn fewer_pixels_change_nothing_else() {
         s.spawn(|| scaled(false));
         s.spawn(|| scaled(true));
     });
+}
+
+/// Whoever switches rays on or off sees the same as before, wherever the camera was.
+#[test]
+fn another_device_goes_on_where_the_last_one_was() {
+    let trip = [0.0, 0.0, 0.0, 2.0, 0.4];
+    let begin = Input {
+        dt: 0.0,
+        hour: 12.0,
+        settings: &trip,
+        page: 0.5,
+        tilt: [0.0; 2],
+        gsr2: false,
+        metalfx: false,
+        moves: Moves { on: 1, ..Moves::default() },
+    };
+    let open = |features| {
+        let (device, queue) = device(features);
+        // see `trace`
+        let complain = |e: Error| assert!(e.to_string().contains("is used before it is built"), "{e}");
+        device.on_uncaptured_error(std::sync::Arc::new(complain));
+        (device, queue)
+    };
+    let draw = |w: &mut Wallpaper, device: &Device, frames: usize, input: Input| {
+        // the app tells each new one the share after its size
+        w.resize(1080, 2400, 2.0, 0);
+        let target = canvas(device, w.scale(0.4, false));
+        for i in 0..frames {
+            w.frame(&target, &Input { dt: if i == 0 { 0.0 } else { 0.1 }, ..input });
+            device.poll(PollType::Poll).expect("the device is gone");
+        }
+        (w.camera().goal, w.camera().now, w.time())
+    };
+    let by_hand = Moves { look: [0.1, 0.02], zoom: 1.02, ..begin.moves };
+    // by itself on its way to another view, and led by a hand; each time with another new view, too
+    for (frames, moves, view) in [(250, begin.moves, 2.0), (20, by_hand, 2.0), (30, begin.moves, 1.0)] {
+        let settings = [0.0, 0.0, 0.0, view, 0.4];
+        let input = Input { settings: &settings, moves, ..begin };
+        let (one, queue) = open(Features::empty());
+        let mut w = Wallpaper::new(one.clone(), queue, FORMAT, 0, &input);
+        let was = draw(&mut w, &one, frames, input);
+        let (two, queue) = open(Features::EXPERIMENTAL_RAY_QUERY);
+        let calm = Input { moves: begin.moves, ..input };
+        let mut w = Wallpaper::again(two.clone(), queue, FORMAT, 0, &calm, w.leave());
+        assert_eq!(draw(&mut w, &two, 1, calm), was);
+        assert!(draw(&mut w, &two, 5, calm).2 > was.2);
+        // but another city begins where cities do
+        let (one, queue) = open(Features::empty());
+        let hills = Input { settings: &[2.0, 0.0, 0.0, view, 0.4], ..calm };
+        let mut w = Wallpaper::again(one.clone(), queue, FORMAT, 0, &hills, w.leave());
+        assert_eq!(draw(&mut w, &one, 1, hills).2, 0.0);
+    }
 }
 
 /// Draws a city with these rays while everything changes on which they depend.
@@ -277,7 +346,7 @@ fn whatever_happens_does_no_harm() {
     let (device, queue) = device(Features::empty());
     let mut settings = [0.0, 0.0, 0.0, 0.0, 0.4];
     let (mut hour, mut page, mut tilt) = (12.0, 0.5, [0.0; 2]);
-    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt, gsr2, moves: Moves::default() };
+    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt, gsr2, metalfx: false, moves: Moves::default() };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, 1, &first);
     let mut target = canvas(&device, wallpaper.resize(1080, 2400, 2.75, 1));
     for _ in 0..frames {
@@ -317,7 +386,7 @@ fn whatever_happens_does_no_harm() {
             tap: [0.5 + some(0.5), 0.5 + some(0.5), some(3.0).max(0.0).ceil()],
             ..Moves::default()
         };
-        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt, gsr2, moves });
+        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt, gsr2, metalfx: false, moves });
         device.poll(PollType::Poll).expect("the device is gone");
     }
 }

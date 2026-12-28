@@ -122,6 +122,8 @@ pub struct Pipes {
     pub trace: ComputePipeline,
     pub copy: ComputePipeline,
     pub taa: RenderPipeline,
+    /// The way of each pixel since the last frame, for MetalFX.
+    pub ways: RenderPipeline,
     pub down: RenderPipeline,
     pub up: RenderPipeline,
     pub expose: ComputePipeline,
@@ -218,7 +220,8 @@ impl Pipes {
         let gi = sh("probes", &["common", "gi"]);
         let gic = sh("probe copy", &["common", "gi_copy"]);
         let taa = sh("temporal", &["common", "taa"]);
-        let post = sh("post", &["common", "post"]);
+        let bright = c.clone() + &metalfx::brighter(format);
+        let post = gpu.shader("post", assemble(&["common", "post"], &bright, &[]));
         let fx = sh("particles", &["common", "fx"]);
         let add = BlendState {
             color: BlendComponent {
@@ -281,6 +284,7 @@ impl Pipes {
             trace: gpu.compute("probe trace", &gi, "cs_trace", &[f, &l.trace]),
             copy: gpu.compute("probe copy", &gic, "cs_copy", &[f, &l.copy]),
             taa: gpu.full("temporal", &taa, "fs_main", &[f, &l.taa], HDR, None),
+            ways: gpu.full("ways", &taa, "fs_ways", &[f, &l.taa], GFMT[3], None),
             down: gpu.full("bloom down", &post, "fs_down", &[f, &l.one], HDR, None),
             up: gpu.full("bloom up", &post, "fs_up", &[f, &l.one], HDR, Some(lerp)),
             expose: gpu.compute("exposure", &post, "cs_expose", &[f, &l.expose]),

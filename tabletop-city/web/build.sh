@@ -14,19 +14,7 @@ if command -v wasm-opt >/dev/null; then
     --enable-call-indirect-overlong --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int \
     --enable-multivalue "$out/web_bg.wasm" -o "$out/web_bg.wasm"
 fi
-# the page is that of the original, with the new script in place of the old one
-sh build.sh
-python3 - "$out" <<'P'
-import re, shutil, sys
-page = open('src/page.html').read()
-page, found = re.subn(r'<script type="importmap">.*?</script>\n<script type="module">.*?</script>',
-                      '<script type="module" src="page.js"></script>', page, flags=re.S)
-assert found == 1, 'the scripts of the page have changed'
-page = page.replace('JavaScript and WebGL 2', 'JavaScript').replace('Loading the 3D library', 'Loading')
-page = page.replace('A WebGL showcase', 'A WebGPU showcase').replace('%THUMBS%', 'places.webp')
-open(sys.argv[1] + '/index.html', 'w').write(page)
+# how the controls look and work is the same in every scene; which there are stands in scene.json
+cp ../controls/web/{hands.js,panel.js,panel.css} wallpaper/scene.json "$out"
 # the shaders for GSR 2 are inside, and its license comes along with every copy of them
-for a, b in [('web/page.js', 'page.js'), ('src/places.webp', 'places.webp'), ('index.html', 'original.html'),
-             ('core/src/shaders/lens/gsr2-license.txt', 'gsr2-license.txt')]:
-    shutil.copy(a, f'{sys.argv[1]}/{b}')
-P
+cp web/index.html web/page.js wallpaper/places.webp core/src/shaders/lens/gsr2-license.txt "$out"

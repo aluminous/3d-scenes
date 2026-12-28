@@ -1,6 +1,6 @@
 # Progress
 
-State of 24 December 2026. The port to Rust and WebGPU is finished: it matches
+State of 28 December 2026. The port to Rust and WebGPU is finished: it matches
 the first version, is faster than it, was reviewed by fresh eyes three times, and
 is in the wallpaper app. Nothing is blocked. What is where, and how to build it,
 is in [README.md](README.md).
@@ -44,8 +44,9 @@ millisecond per frame.
 - Bugs of both versions fixed in both: craft that flew through walls or close past
   a leaning reader, gaps at the edge of the page after a short jump, stray marks
   in the margin, a drawing that began up to a second late, and more.
-- Tests of the core, and tools that check pictures, movement and controls of
-  both versions in a browser.
+- Tests of the core, and tools that check pictures, movement and controls in a
+  browser. They were made for both versions, so the port could be measured by
+  the first one, which is no longer here.
 
 ## Next
 
@@ -58,7 +59,7 @@ millisecond per frame.
   pictures a second, is off: it saves power, but is a matter of taste.
 - Moving between home screens moves the eye sideways and turns it a little.
   Tilt does the same, less.
-- Browsers without WebGPU get the first version.
+- Browsers without WebGPU get a message, not the first version.
 
 ## Tried and left out
 

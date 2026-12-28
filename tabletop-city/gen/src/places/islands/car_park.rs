@@ -17,7 +17,6 @@ const BLUE: Mat = plain([22.0, 104.0, 196.0]).flag(flag::BLUE).tone(246.0);
 /// A car park over the end of an expressway: f runs along the road, whose surface lies at y0. Cars come and go through
 /// its open ground floor.
 pub fn car_park(city: &mut City, f: &Axes, y0: f64) {
-    step!("carPark");
     let (con, roof) = (concrete().tone(252.0), y0 + FLOORS[3]);
     let c = f.at(MID, 0.0);
     let b = city.b.at(c[0], c[1]);

@@ -39,7 +39,6 @@ const BOARD: Mat = plain([255.0, 176.0, 60.0]).flag(flag::COLOUR).tone(200.0);
 
 /// Shape of a vehicle; `fine` for close by.
 pub fn vehicle(kind: usize, fine: bool) -> Buf {
-    step!("vehicleGeometry", Buf::default());
     let mut buf = single(|b| {
         let mut s = Shape { b, fine };
         match kind {
@@ -380,7 +379,6 @@ impl Cars {
     const FINE: usize = 900;
 
     pub fn new(traffic: &Traffic, seed: f64) -> Self {
-        step!("drawTraffic", Self { sets: Vec::new(), looks: Vec::new() });
         let mut rng = Rng::new(seed + 91.0);
         let livery = rng.pick(LIVERIES);
         let looks: Vec<Look> = traffic.vehicles.iter().map(|v| look(&mut rng, v.kind, &livery)).collect();

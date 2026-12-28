@@ -10,7 +10,7 @@ use brutalist_city::resolution::Resolution;
 use brutalist_city::scene::{FASTEST_FLIGHT, FASTEST_WALK, STOPS, Scene};
 use brutalist_city::stretch::Key;
 use brutalist_city::{body, builder::Chunk, parcel};
-use controls::{Beat, Change, Hands, Pace, page_hands};
+use controls::{Beat, Change, Hands, Pace, Panel, page_hands, page_panel};
 use std::fmt::Display;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -63,6 +63,10 @@ pub struct City {
     /// How many pixels are drawn at most, and how much detail there is, unless somebody chooses.
     pixels: f64,
     detail: u32,
+    /// 0 for little detail, 1 for more, 2 for all, 3 for what suits the device.
+    chosen: u32,
+    /// The place that the visitor has asked for last.
+    stop: Option<usize>,
 }
 
 /// How much work goes into a picture.
@@ -75,6 +79,7 @@ fn quality(detail: u32) -> Quality {
 }
 
 page_hands!(City, hands);
+page_panel!(City);
 
 #[wasm_bindgen]
 impl City {
@@ -136,7 +141,8 @@ impl City {
         let mut pace = Pace::new(2, Some(2));
         pace.open(0.);
         let (hands, beat) = (Hands::new(true), Beat::new(60.));
-        Ok(City { scene, surface, config, lost, hands, beat, pace, resolution, pixels, detail })
+        let (chosen, stop) = (3, None);
+        Ok(City { scene, surface, config, lost, hands, beat, pace, resolution, pixels, detail, chosen, stop })
     }
 
     /// To be called when the canvas has another size.
@@ -181,27 +187,6 @@ impl City {
     pub fn begin(&mut self, ms: f32) {
         self.pace.aim(self.beat.goal());
         self.pace.open(ms);
-        self.fit();
-    }
-
-    /// The frames that are wanted in a second, 0 for as many as the screen shows.
-    pub fn set_rate(&mut self, fps: f32) {
-        self.beat.rate = fps.max(0.);
-    }
-
-    /// The share of the canvas to draw at, along an edge, or 0 for as much as there is time for.
-    pub fn set_resolution(&mut self, share: f32) {
-        if self.pace.fix((share > 0.).then_some(share)) {
-            self.fit();
-        }
-    }
-
-    /// 0 for little detail, 1 for more, 2 for all, 3 for what suits the device. With another one, the street fills anew.
-    pub fn set_detail(&mut self, detail: u32) {
-        let quality = quality(if detail > 2 { self.detail } else { detail });
-        self.scene.set_quality(quality);
-        self.resolution.limit(self.pixels, quality.pixels);
-        self.pace.rest(45);
         self.fit();
     }
 
@@ -273,22 +258,10 @@ impl City {
         self.scene.hour_runs = runs;
     }
 
-    /// Names of all kinds of weather.
-    pub fn weathers() -> Vec<String> {
-        Weather::ALL.iter().map(|w| w.0.to_owned()).collect()
-    }
-
     /// Which weather it is or will be soon.
     #[wasm_bindgen(getter)]
     pub fn weather(&self) -> usize {
         self.scene.climate.kind
-    }
-
-    /// From now on it stays like this.
-    #[wasm_bindgen(setter)]
-    pub fn set_weather(&mut self, kind: usize) {
-        self.scene.climate.changes = false;
-        self.scene.climate.kind = kind.min(Weather::ALL.len() - 1);
     }
 
     #[wasm_bindgen(getter)]
@@ -296,53 +269,10 @@ impl City {
         self.scene.climate.changes
     }
 
-    /// Lets the weather change by itself again.
-    pub fn let_weather_change(&mut self) {
-        self.scene.climate.let_go();
-    }
-
     /// Has this weather at once. It changes by itself later if `changes`.
     pub fn jump_to_weather(&mut self, kind: usize, changes: bool) {
         self.scene.climate.jump(kind.min(Weather::ALL.len() - 1));
         self.scene.climate.changes = changes;
-    }
-
-    /// Names of places that make a good picture.
-    pub fn stops() -> Vec<String> {
-        STOPS.iter().map(|s| s.name.to_owned()).collect()
-    }
-
-    pub fn visit(&mut self, stop: usize) {
-        self.scene.visit(&STOPS[stop.min(STOPS.len() - 1)]);
-    }
-
-    /// Down to the pavement, or up into the air again.
-    pub fn walk(&mut self, on: bool) {
-        if on {
-            self.scene.land(None);
-        } else {
-            self.scene.take_off();
-        }
-    }
-
-    #[wasm_bindgen(getter)]
-    pub fn on_foot(&self) -> bool {
-        self.scene.on_foot()
-    }
-
-    /// How fast the camera should go, in meters a second: in the air, or on foot when it walks.
-    #[wasm_bindgen(getter)]
-    pub fn pace(&self) -> f64 {
-        if self.scene.on_foot() { self.scene.pace } else { self.scene.wanted_speed }
-    }
-
-    #[wasm_bindgen(setter)]
-    pub fn set_pace(&mut self, pace: f64) {
-        if self.scene.on_foot() {
-            self.scene.pace = pace.clamp(0., FASTEST_WALK);
-        } else {
-            self.scene.wanted_speed = pace.clamp(0., FASTEST_FLIGHT);
-        }
     }
 
     /// Meters along the avenue.
@@ -389,5 +319,95 @@ impl City {
         let pose = Pose::parse(line).expect("a line of tools/shots.txt");
         self.set_canvas(pose.size[0], pose.size[1]);
         pose.take(&mut self.scene);
+    }
+}
+
+impl City {
+    fn set_detail(&mut self, chosen: u32) {
+        if chosen == self.chosen {
+            return;
+        }
+        self.chosen = chosen;
+        let quality = quality(if chosen > 2 { self.detail } else { chosen });
+        self.scene.set_quality(quality);
+        self.resolution.limit(self.pixels, quality.pixels);
+        self.pace.rest(45);
+        self.fit();
+    }
+
+    /// How fast the camera may go at most, in meters a second.
+    fn fastest(&self) -> f64 {
+        if self.scene.on_foot() { FASTEST_WALK } else { FASTEST_FLIGHT }
+    }
+}
+
+/// The ids are those of `wallpaper/scene.json`. After `place`, `way` and `quality` much of the street is missing: the page
+/// shows it once it is there.
+impl Panel for City {
+    fn set(&mut self, id: &str, value: f32) {
+        let (on, number, value) = (value > 0.5, value.max(0.) as usize, f64::from(value));
+        match id {
+            "place" if number < STOPS.len() => {
+                self.stop = Some(number);
+                self.scene.visit(&STOPS[number]);
+            }
+            "way" if on != self.scene.on_foot() => {
+                if on {
+                    self.scene.land(None);
+                } else {
+                    self.scene.take_off();
+                }
+            }
+            "travel" => {
+                let pace = value.clamp(0., 1.) * self.fastest();
+                if self.scene.on_foot() {
+                    self.scene.pace = pace;
+                } else {
+                    self.scene.wanted_speed = pace;
+                }
+            }
+            "hour" => {
+                self.scene.hour_runs = false;
+                self.scene.hour = value.rem_euclid(24.);
+            }
+            "passes" => self.scene.hour_runs = on,
+            "weather" if number == 0 => self.scene.climate.let_go(),
+            "weather" => {
+                self.scene.climate.changes = false;
+                self.scene.climate.kind = (number - 1).min(Weather::ALL.len() - 1);
+            }
+            "quality" => self.set_detail(number as u32),
+            "resolution" => {
+                if self.pace.fix((value > 0.).then_some(value as f32)) {
+                    self.fit();
+                }
+            }
+            "rate" => self.beat.rate = value.max(0.) as f32,
+            _ => {}
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<f32> {
+        let scene = &self.scene;
+        Some(match id {
+            // on the way one soon leaves it behind
+            "place" => match self.stop {
+                Some(stop) if (scene.z - STOPS[stop].z).abs() < 80. => stop as f32,
+                _ => -1.,
+            },
+            "way" => f32::from(scene.on_foot()),
+            "travel" => {
+                let pace = if scene.on_foot() { scene.pace } else { scene.wanted_speed };
+                (pace / self.fastest()) as f32
+            }
+            "hour" => scene.hour as f32,
+            "passes" => f32::from(scene.hour_runs),
+            "weather" if scene.climate.changes => 0.,
+            "weather" => scene.climate.kind as f32 + 1.,
+            "quality" => self.chosen as f32,
+            "resolution" => self.pace.fixed().unwrap_or(0.),
+            "rate" => self.beat.rate,
+            _ => return None,
+        })
     }
 }

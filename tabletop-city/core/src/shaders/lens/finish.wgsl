@@ -31,8 +31,9 @@ fn fs(p: Flat) -> @location(0) vec4f {
     c *= lens.exposure;
     let grey = dot(c, vec3f(.2126, .7152, .0722));
     c = max(mix(vec3f(grey), c, lens.saturation), vec3f(0.));
-    c = pow(max(neutral(c), vec3f(0.)), vec3f(1. / 2.2));
-    c = mix(c, c * c * (3. - 2. * c), .16);
+    let by = above(c * 2.); // little here is brighter than white, so it begins right there
+    c = pow(max(neutral(c / by), vec3f(0.)), vec3f(1. / 2.2));
+    c = brighter(mix(c, c * c * (3. - 2. * c), .16), by);
     // count rows from the bottom, as in the other pictures
     let pixel = vec2f(p.at.x, f32(textureDimensions(sharp).y) - p.at.y);
     return vec4f(c + (dither(pixel) - .5) / 255. * 1.5, 1.);

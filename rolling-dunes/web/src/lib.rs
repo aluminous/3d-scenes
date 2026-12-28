@@ -1,6 +1,6 @@
 #![cfg(target_arch = "wasm32")]
 //! Rolling dunes on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
-use controls::{page_hands, Beat, Hands, Pace};
+use controls::{page_hands, page_panel, Beat, Hands, Pace, Panel};
 use rolling_dunes::camera::Camera;
 use rolling_dunes::film::{Film, Ride, Shot};
 use rolling_dunes::make::{Origin, Sand};
@@ -41,6 +41,8 @@ pub struct Dunes {
     /// The first complaint of the graphics driver.
     wrong: Arc<OnceLock<String>>,
     now: Now,
+    /// What was asked for. What is shown follows a little behind.
+    asked: Asked,
     camera: Camera,
     film: Film,
     hands: Hands,
@@ -54,9 +56,30 @@ pub struct Dunes {
     resolution: Resolution,
     /// How many pixels there are has changed since the last frame. A canvas is empty after that, so it waits for the next one.
     other: bool,
+    /// Pictures have been shown. Before that nothing has to come bit by bit.
+    begun: bool,
+}
+
+/// How the controls stand.
+struct Asked {
+    hour: f32,
+    wind: f32,
+    dust: f32,
+    photo: f32,
+    /// The day passes by itself.
+    passes: bool,
+    /// The number of the land, 0 is the one that the scene came with; and how much sand lies there: 0 hides all ground.
+    seed: u32,
+    sand: usize,
+    /// One of these two has changed, and the land is not made yet.
+    land: bool,
+    /// The share of the canvas to draw at.
+    share: f32,
+    gsr2: bool,
 }
 
 page_hands!(Dunes, hands);
+page_panel!(Dunes);
 
 #[wasm_bindgen]
 impl Dunes {
@@ -106,7 +129,13 @@ impl Dunes {
 
         let gpu = Gpu { device, queue, timer: None };
         let place = place.min(PLACES.len() - 1);
-        let scene = Scene::new(gpu, config.format, Effort { fine, samples: 4, upscale: 1., turn: 0. }, size, place);
+        let scene = Scene::new(
+            gpu,
+            config.format,
+            Effort { fine, samples: 4, upscale: 1., metalfx: false, turn: 0. },
+            size,
+            place,
+        );
         let camera = Camera::new(scene.as_it_is(), scene.land(), size.map(|n| n as f32));
         let now = Now {
             dt: 0.,
@@ -126,6 +155,18 @@ impl Dunes {
         let mut pace = Pace::new(2, Some(2));
         pace.open(0.);
         let film = Film::default();
+        let asked = Asked {
+            hour: now.hour,
+            wind: now.wind,
+            dust: now.dust,
+            photo: now.photo,
+            passes: false,
+            seed: 0,
+            sand: 0,
+            land: false,
+            share: 0.,
+            gsr2: false,
+        };
         Ok(Dunes {
             scene,
             surface,
@@ -133,6 +174,7 @@ impl Dunes {
             lost,
             wrong,
             now,
+            asked,
             camera,
             film,
             hands,
@@ -142,6 +184,7 @@ impl Dunes {
             pace,
             resolution,
             other: false,
+            begun: false,
         })
     }
 
@@ -174,28 +217,12 @@ impl Dunes {
         [self.scene.drawn(), self.scene.size()].concat()
     }
 
-    /// The frames that are wanted in a second, 0 for as many as the screen shows.
-    pub fn set_rate(&mut self, fps: f32) {
-        self.beat.rate = fps.max(0.);
-    }
-
-    /// The share of the canvas to draw at, along an edge, or 0 for as much as there is time for.
-    pub fn set_resolution(&mut self, share: f32) {
-        self.pace.fix((share > 0.).then_some(share));
-        self.keep_pace();
-    }
-
-    /// Whether GSR 2 makes the picture larger than the land is drawn.
-    pub fn upscale(&mut self, on: bool) {
-        self.other |= self.resolution.upscale(on);
-        self.pace.rest(REST);
-    }
-
     /// The first picture, with all the pixels it may have, took so many milliseconds.
     pub fn begin(&mut self, ms: f32) {
         self.pace.aim(self.beat.goal());
         self.pace.open(ms);
         self.keep_pace();
+        self.begun = true;
         self.other = true;
     }
 
@@ -236,6 +263,9 @@ impl Dunes {
     /// Does what a hand has done, and draws the scene `seconds` after the last time.
     pub fn draw(&mut self, seconds: f32) {
         use CurrentSurfaceTexture::{Suboptimal, Success};
+        if std::mem::take(&mut self.asked.land) {
+            self.make();
+        }
         if self.scene.work(seconds) {
             self.arrive();
         }
@@ -246,95 +276,13 @@ impl Dunes {
         self.tapped |= moves.tap[2] == 1.;
         self.scene.obey(&moves, &mut self.camera, seconds, !self.calm);
         self.now.dt = if moves.pause > 0 { PAUSE } else { seconds };
+        self.follow(seconds, moves.pause > 0);
         self.run(self.now.dt);
         self.now.stand = Some(self.camera.step(self.scene.land(), seconds));
         if let Success(t) | Suboptimal(t) = self.surface.get_current_texture() {
             self.scene.frame(&t.texture.create_view(&Default::default()), &self.now);
             self.scene.gpu.queue.present(t);
         }
-    }
-
-    /// How the camera moves by itself: 0 not at all, 1 through this place, 2 through one place after the other. A hand that
-    /// moves the view stops it.
-    pub fn film(&mut self, ride: u32) {
-        self.film.start([Ride::Not, Ride::Here, Ride::Tour][ride.min(2) as usize], true);
-        self.now.light = 1.;
-        if ride > 0 {
-            self.lead(0.);
-        }
-    }
-
-    /// Whether it does.
-    pub fn filming(&self) -> bool {
-        self.film.ride != Ride::Not
-    }
-
-    /// Where we are, or will be as soon as the land there is made.
-    pub fn place(&self) -> usize {
-        self.scene.wanted()
-    }
-
-    /// Makes a new land from a number, and shows it from above meanwhile. 0: the one from the beginning.
-    /// `sand`: 0 so much that nothing else is to be seen, 1 and 2 less of it.
-    pub fn make(&mut self, seed: u32, sand: usize) {
-        self.scene.make(Origin { seed, sand: Sand::ALL[sand.min(2)] }, true);
-        if self.scene.making().is_none() {
-            self.arrive();
-        }
-    }
-
-    /// How much of the land that we wait for is made, 0 to 1. Nothing: we are there.
-    pub fn making(&self) -> Option<f32> {
-        self.scene.making()
-    }
-
-    pub fn places() -> Vec<String> {
-        PLACES.iter().map(|p| p.name.to_owned()).collect()
-    }
-
-    /// The hours that suit the places best.
-    pub fn hours() -> Vec<f32> {
-        PLACES.iter().map(|p| p.hour).collect()
-    }
-
-    /// To the viewpoint of a place. `glide`: whether to go back there bit by bit if we are at this place already. Whoever flies
-    /// goes on to the next flight then.
-    pub fn go(&mut self, place: usize, glide: bool) {
-        let place = place.min(PLACES.len() - 1);
-        if place == self.scene.wanted() && (self.scene.skip() || glide) {
-            self.film.enter();
-            if !self.filming() {
-                self.camera.go_back();
-            }
-            return;
-        }
-        self.scene.visit(place);
-        self.pace.rest(REST);
-        if self.scene.making().is_none() {
-            self.arrive();
-        }
-    }
-
-    /// From 0 to 24.
-    #[wasm_bindgen(setter)]
-    pub fn set_hour(&mut self, hour: f32) {
-        self.now.hour = hour.rem_euclid(24.);
-    }
-
-    #[wasm_bindgen(setter)]
-    pub fn set_wind(&mut self, wind: f32) {
-        self.now.wind = wind;
-    }
-
-    #[wasm_bindgen(setter)]
-    pub fn set_dust(&mut self, dust: f32) {
-        self.now.dust = dust;
-    }
-
-    /// 1: as a photo shows it, 0: colors as they are.
-    #[wasm_bindgen(setter)]
-    pub fn set_photo(&mut self, photo: f32) {
-        self.now.photo = photo;
     }
 
     /// Where we are, in meters to the east and north of the viewpoint and above the ground, and which way we look, in
@@ -344,7 +292,152 @@ impl Dunes {
     }
 }
 
+/// The ids are those of `wallpaper/scene.json`.
+impl Panel for Dunes {
+    fn set(&mut self, id: &str, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
+        let a = &mut self.asked;
+        match id {
+            "place" => self.go(value as usize, !self.calm),
+            "hour" => (a.hour, a.passes) = (value.rem_euclid(24.), false),
+            "passes" => a.passes = value > 0.5,
+            "wind" => a.wind = value.clamp(0., 1.),
+            "dust" => a.dust = value.clamp(0., 1.),
+            // 1: as a photo shows it, 0: colors as they are
+            "look" => a.photo = if value < 0.5 { 1. } else { 0. },
+            "camera" => self.film(value as u32),
+            "land" => (a.land, a.seed) = (a.land || a.seed != value as u32, value as u32),
+            "sand" => {
+                let sand = (value as usize).min(2);
+                (a.land, a.sand) = (a.land || a.sand != sand, sand);
+            }
+            "resolution" => {
+                a.share = value;
+                self.pace.fix((value > 0.).then_some(value));
+                self.keep_pace();
+            }
+            "gsr2" => {
+                a.gsr2 = value > 0.5;
+                self.other |= self.resolution.upscale(value > 0.5);
+                self.pace.rest(REST);
+            }
+            "rate" => self.beat.rate = value.max(0.),
+            _ => {}
+        }
+    }
+
+    fn act(&mut self, id: &str, luck: f32) {
+        match id {
+            "generate" => self.set("land", 1. + (luck * 9999.).floor().min(9998.)),
+            "first" => self.set("land", 0.),
+            _ => {}
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<f32> {
+        let a = &self.asked;
+        Some(match id {
+            "place" => self.scene.wanted() as f32,
+            "hour" => a.hour,
+            "passes" => a.passes as u32 as f32,
+            "wind" => a.wind,
+            "dust" => a.dust,
+            "look" => 1. - a.photo,
+            "camera" => match self.film.ride {
+                Ride::Not => 0.,
+                Ride::Here => 1.,
+                Ride::Tour => 2.,
+            },
+            "land" => a.seed as f32,
+            "sand" => a.sand as f32,
+            "generate" => 1.,
+            "first" => (a.seed != 0) as u32 as f32,
+            "resolution" => a.share,
+            "gsr2" => a.gsr2 as u32 as f32,
+            "rate" => self.beat.rate,
+            _ => return None,
+        })
+    }
+
+    fn news(&self) -> Option<String> {
+        let done = (self.making()? * 100.).floor();
+        let what = if self.asked.seed > 0 {
+            format!("shapes land {}", self.asked.seed)
+        } else {
+            "blows the ground bare".into()
+        };
+        Some(format!("The wind {what}: {done}\u{a0}%"))
+    }
+}
+
 impl Dunes {
+    /// How the camera moves by itself: 0 not at all, 1 through this place, 2 through one place after the other. A hand that
+    /// moves the view stops it.
+    fn film(&mut self, ride: u32) {
+        self.film.start([Ride::Not, Ride::Here, Ride::Tour][ride.min(2) as usize], true);
+        self.now.light = 1.;
+        if ride > 0 {
+            self.lead(0.);
+        }
+    }
+
+    /// Whether it does.
+    fn filming(&self) -> bool {
+        self.film.ride != Ride::Not
+    }
+
+    /// Makes the land that is asked for, and shows it from above meanwhile.
+    fn make(&mut self) {
+        self.scene.make(Origin { seed: self.asked.seed, sand: Sand::ALL[self.asked.sand] }, true);
+        if self.scene.making().is_none() {
+            self.arrive();
+        }
+    }
+
+    /// How much of the land that we wait for is made, 0 to 1. Nothing: we are there.
+    fn making(&self) -> Option<f32> {
+        self.scene.making()
+    }
+
+    /// To the viewpoint of a place. `glide`: whether to go back there bit by bit if we are at this place already. Whoever flies
+    /// goes on to the next flight then.
+    fn go(&mut self, place: usize, glide: bool) {
+        let place = place.min(PLACES.len() - 1);
+        if place == self.scene.wanted() && (self.scene.skip() || glide) {
+            self.film.enter();
+            if !self.filming() {
+                self.camera.go_back();
+            }
+            return;
+        }
+        let elsewhere = self.scene.visit(place);
+        if !self.asked.passes {
+            // the hour that suits it best
+            self.asked.hour = PLACES[place].hour;
+        }
+        self.pace.rest(REST);
+        if elsewhere || self.scene.making().is_none() {
+            self.arrive();
+        }
+    }
+
+    /// Brings what is shown closer to what is asked for.
+    fn follow(&mut self, dt: f32, still: bool) {
+        let a = &mut self.asked;
+        if a.passes && !still {
+            a.hour = (a.hour + dt * 0.2) % 24.;
+        }
+        let share = |rate: f32| if self.begun { 1. - (-dt * rate).exp() } else { 1. };
+        // the short way round the clock
+        let way = (a.hour - self.now.hour + 36.) % 24. - 12.;
+        self.now.hour = (self.now.hour + way * share(3.)).rem_euclid(24.);
+        for (is, to) in [(&mut self.now.wind, a.wind), (&mut self.now.dust, a.dust), (&mut self.now.photo, a.photo)] {
+            *is += (to - *is) * share(2.);
+        }
+    }
+
     fn size(&self) -> [f32; 2] {
         self.scene.size().map(|n| n as f32)
     }

@@ -4,15 +4,31 @@
   "about": "A city without end in pencil and ink, drawn sheet by sheet as you watch.",
   "color": "#edece9",
   "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution"],
+  "theme": { "ink": "#1b1b1e", "paper": "#ecebe8", "accent": "#8a8883", "round": 4 },
   "settings": [
     {
+      "id": "sheet",
       "name": "Sheet",
       "choices": ["Span", "Gate", "Great stair", "Hanging quarter", "Low water", "Terminus", "Falls", "Rooftops", "Spar"],
       "default": 1
     },
-    { "name": "Turn the sheets", "choices": ["On", "Off"], "default": 0 },
-    { "name": "White on black", "choices": ["Never", "At night", "Always"], "default": 1 },
-    { "name": "Flip-book", "choices": ["Off", "On, saves power"], "default": 0 },
-    { "name": "Border", "choices": ["On", "Off"], "default": 0 }
+    { "id": "turns", "name": "Turn the sheets", "choices": ["On", "Off"], "default": 0 },
+    { "id": "night", "name": "White on black", "choices": ["Never", "At night", "Always"], "default": 1 },
+    { "id": "flip", "name": "Flip-book", "choices": ["Off", "On, saves power"], "default": 0 },
+    { "id": "border", "name": "Border", "choices": ["On", "Off"], "default": 0 }
+  ],
+  "live": [
+    { "id": "turns", "choices": ["Off", "On"], "values": [1, 0], "default": 1 },
+    { "id": "border", "choices": ["Off", "On"], "values": [1, 0], "default": 1 },
+    { "id": "night", "choices": ["Off", "On"], "default": 0 },
+    { "id": "flip", "choices": ["Off", "On"], "about": "Every line is drawn again, twelve times a second." },
+    { "id": "hold", "name": "Hold still", "toggle": true },
+    { "id": "fly", "name": "Fly where you look", "toggle": true },
+    { "id": "light", "name": "Light", "actions": [{ "id": "sun", "name": "Move the sun" }] }
+  ],
+  "sections": [
+    { "name": "Sheet", "controls": ["sheet", "turns", "hold", "fly", "motion"] },
+    { "name": "Drawing", "controls": ["night", "light", "hour", "flip", "border"] },
+    { "name": "Performance", "controls": ["performance"] }
   ]
 }

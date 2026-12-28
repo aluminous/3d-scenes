@@ -6,12 +6,14 @@ use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 
+use controls::{Beat, Panel};
 use tabletop_city::camera::{Pose, Steer};
 use tabletop_city::gen::city::PlaceId;
 use tabletop_city::gen::world::World;
 use tabletop_city::gpu::Gpu;
 use tabletop_city::light::Hour;
 use tabletop_city::scene::*;
+use tabletop_city::wallpaper::light;
 use wasm_bindgen::prelude::*;
 use wgpu::*;
 
@@ -100,7 +102,17 @@ impl Table {
         scene.set_style(style_of(style), true);
         scene.resize(size);
         scene.enter();
-        City { scene, much: quality.much, surface: self.surface, config: self.config, reports: self.reports }
+        City {
+            scene,
+            much: quality.much,
+            surface: self.surface,
+            config: self.config,
+            reports: self.reports,
+            view: Some(0),
+            hour: 12.0,
+            beat: Beat::new(60.0),
+            resolution: 0.0,
+        }
     }
 }
 
@@ -129,6 +141,13 @@ pub struct City {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
     reports: Arc<Reports>,
+    /// number of the view that the camera flew to last, until a hand takes it somewhere else
+    view: Option<usize>,
+    /// the time by the clock that was chosen last: the light goes in steps
+    hour: f32,
+    beat: Beat,
+    /// the share of the screen's pixels to draw, 0 for as many as suit the graphics card
+    resolution: f32,
 }
 
 #[wasm_bindgen]
@@ -157,6 +176,14 @@ impl City {
         self.surface.configure(&self.scene.gpu.device, &self.config);
         self.scene.resize([width, height]);
     }
+    /// The screen is about to show a picture at `now`, in milliseconds. If a frame is due, returns the time since the last one.
+    pub fn due(&mut self, now: f64) -> Option<f32> {
+        self.beat.due(now)
+    }
+    /// Nothing has been drawn for a while.
+    pub fn rest(&mut self) {
+        self.beat.rest();
+    }
     /// Lets time pass and draws a picture.
     pub fn frame(&mut self, seconds: f64) {
         use CurrentSurfaceTexture::{Suboptimal, Success};
@@ -173,6 +200,7 @@ impl City {
     /// Another city.
     pub fn go(&mut self, place: &str, seed: f64) {
         self.scene.show(World::build(place_of(place), seed, self.much));
+        self.view = Some(0);
     }
     #[wasm_bindgen(getter)]
     pub fn place(&self) -> String {
@@ -186,33 +214,16 @@ impl City {
     pub fn counts(&self) -> Vec<u32> {
         self.scene.counts().to_vec()
     }
-    /// The views that this city offers: name, label, name, label and so on.
-    pub fn views(&self) -> Vec<String> {
-        self.scene.views.iter().flat_map(|(k, v)| [k.clone(), v.label.clone()]).collect()
+    /// What there is to choose from in this city: its views.
+    pub fn choices(&self, _id: &str) -> Vec<String> {
+        self.scene.views.values().map(|v| v.label.clone()).collect()
     }
-    /// Flies to one of them.
+    /// Flies to a view, by its name.
     pub fn fly(&mut self, view: &str, seconds: f64) {
-        if let Some(v) = self.scene.views.get(view) {
+        if let Some((i, _, v)) = self.scene.views.get_full(view) {
             self.scene.camera.fly(v, seconds);
+            self.view = Some(i);
         }
-    }
-
-    pub fn set_style(&mut self, style: u8) {
-        self.scene.set_style(style_of(style), self.scene.camera.calm);
-    }
-    pub fn set_light(&mut self, name: &str) {
-        self.scene.set_hour(hour_of(name));
-    }
-    pub fn set_map(&mut self, map: u32) {
-        self.scene.map = map;
-    }
-    pub fn set_blur(&mut self, blur: f64) {
-        self.scene.blur = blur;
-    }
-    /// Whether the camera drifts when it is left alone; begins at once.
-    pub fn set_drift(&mut self, on: bool) {
-        self.scene.camera.drifts = on;
-        self.scene.camera.rest();
     }
 
     // Places in the picture go from 0 to 1 from the upper left, movements are parts of its height.
@@ -221,12 +232,15 @@ impl City {
         self.scene.camera.held = held;
     }
     pub fn orbit(&mut self, az: f64, el: f64) {
+        self.view = None;
         self.scene.camera.orbit(&self.scene.world, az, el);
     }
     pub fn pan(&mut self, right: f64, down: f64) {
+        self.view = None;
         self.scene.camera.pan(&self.scene.world, right, down);
     }
     pub fn zoom(&mut self, by: f64, x: f64, y: f64) {
+        self.view = None;
         self.scene.camera.zoom(&self.scene.world, by, [x, y]);
     }
     /// Focuses on what is seen here. Returns whether there is anything.
@@ -237,15 +251,15 @@ impl City {
     }
     /// Flies to what is seen here.
     pub fn visit(&mut self, x: f64, y: f64) {
+        self.view = None;
         self.scene.camera.visit(&self.scene.world, [x, y]);
     }
     /// Keys that are held down, each from -1 to 1. `fast`: 1 to hurry.
     pub fn steer(&mut self, ahead: f64, right: f64, turn: f64, back: f64, up: f64, fast: f64) {
+        if [ahead, right, turn, back, up] != [0.0; 5] {
+            self.view = None;
+        }
         self.scene.camera.steer = Steer { ahead, right, turn, back, up, fast: fast > 0.0 };
-    }
-    /// Whether everything in the city stands still. The visitor can still look round.
-    pub fn set_paused(&mut self, on: bool) {
-        self.scene.paused = on;
     }
 
     /// For tests: where the camera is going. The spot it looks at, then direction, height and distance.
@@ -258,5 +272,70 @@ impl City {
         self.scene.camera.at_once = true;
         self.scene.camera.drifts = false;
         self.scene.camera.stand_at(Pose { t: [x, y, z], az, el, d });
+    }
+}
+controls::page_panel!(City);
+
+/// How strongly the lens blurs where `miniature` is 1.
+const BLUR: f64 = 32.0;
+/// Which hours of the clock have the light of the three that one can pick by name.
+const HOURS: [(Hour, f32); 3] = [(Hour::Day, 15.5), (Hour::Golden, 17.5), (Hour::Night, 22.0)];
+
+/// The controls in `../wallpaper/scene.json`. Which city there is, is up to the page: building one takes a while.
+impl Panel for City {
+    fn set(&mut self, id: &str, value: f32) {
+        let (scene, on, number) = (&mut self.scene, value > 0.5, value.max(0.0) as usize);
+        match id {
+            "view" => {
+                if let Some((_, v)) = scene.views.get_index(number) {
+                    scene.camera.fly(v, 2.6);
+                    self.view = Some(number);
+                }
+            }
+            // begins at once
+            "drift" => {
+                scene.camera.drifts = on;
+                if on {
+                    scene.camera.rest();
+                }
+            }
+            "light" => {
+                let (hour, time) = HOURS[number.min(2)];
+                self.hour = time;
+                scene.set_hour(hour);
+            }
+            "hour" => {
+                self.hour = value;
+                scene.set_hour(light(value));
+            }
+            "still" => scene.paused = on,
+            "look" => scene.set_style(style_of(number as u8), scene.camera.calm),
+            "miniature" => scene.blur = f64::from(value.clamp(0.0, 1.0)) * BLUR,
+            "map" => scene.map = number as u32,
+            "rate" => self.beat.rate = value.max(0.0),
+            "resolution" => self.resolution = value.clamp(0.0, 1.0),
+            _ => {}
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<f32> {
+        let scene = &self.scene;
+        let named = HOURS.iter().position(|(h, time)| scene.hour() == *h || scene.hour() == light(*time));
+        Some(match id {
+            "view" => self.view.map_or(-1.0, |v| v as f32),
+            "drift" => f32::from(scene.camera.drifts),
+            "light" => named.map_or(-1.0, |i| i as f32),
+            "hour" => match named {
+                Some(i) if light(self.hour) != light(HOURS[i].1) => HOURS[i].1,
+                _ => self.hour,
+            },
+            "still" => f32::from(scene.paused),
+            "look" => f32::from(scene.style() == Style::Real),
+            "miniature" => (scene.blur / BLUR) as f32,
+            "map" => scene.map as f32,
+            "rate" => self.beat.rate,
+            "resolution" => self.resolution,
+            _ => return None,
+        })
     }
 }

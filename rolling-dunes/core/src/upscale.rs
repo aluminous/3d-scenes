@@ -2,6 +2,7 @@
 
 use crate::gpu::*;
 use crate::lens::Lens;
+use metalfx::{Seen, Shot, Temporal};
 use wgpu::*;
 
 /// How far the view may drift from where the last picture was taken and still count as the same, in pixels.
@@ -12,6 +13,11 @@ pub struct Upscale {
     layouts: [BindGroupLayout; 2],
     way: RenderPipeline,
     join: RenderPipeline,
+    /// Whether Apple's MetalFX puts the pictures together, where it can. It knows nothing of alpha: `finish` adds that.
+    metalfx: bool,
+    finish: RenderPipeline,
+    /// What it has to know about the next picture.
+    shot: Shot,
     /// What the picture that is remembered was taken with.
     last: Option<Lens>,
     /// Counts the pictures: each is shifted in another way.
@@ -29,6 +35,7 @@ pub struct Small {
     way_group: BindGroup,
     /// For the large picture that goes to the first of two, and to the second.
     join_groups: [BindGroup; 2],
+    scaled: Option<(Temporal, BindGroup)>,
 }
 
 /// Spreads numbers evenly between 0 and 1, whatever their count.
@@ -61,11 +68,12 @@ fn much(scale: f32) -> f32 {
 }
 
 impl Upscale {
-    pub fn new(gpu: &Gpu, module: &ShaderModule, all: &BindGroupLayout) -> Self {
+    pub fn new(gpu: &Gpu, module: &ShaderModule, all: &BindGroupLayout, metalfx: bool) -> Self {
         use Kind::{Texture, Uniform};
         let layouts = [&[Uniform, Texture][..], &[Uniform, Texture, Texture, Texture]]
             .map(|kinds| gpu.layout("upscale", ShaderStages::FRAGMENT, kinds));
-        let [way, join] = [("fs_way", &layouts[0]), ("fs_join", &layouts[1])].map(|(fragment, own)| {
+        let steps = [("fs_way", &layouts[0]), ("fs_join", &layouts[1]), ("fs_finish", &layouts[1])];
+        let [way, join, finish] = steps.map(|(fragment, own)| {
             gpu.pipeline(&Look {
                 label: "upscale",
                 module,
@@ -82,11 +90,13 @@ impl Upscale {
             })
         });
         let params = gpu.buffer("upscale", BufferUsages::UNIFORM, 7 * 16);
-        Self { params, layouts, way, join, last: None, count: 0, still: 0, seen: false }
+        let (metalfx, shot) =
+            (metalfx && metalfx::can(&gpu.device), Shot { shift: [0.; 2], way: [0.; 2], fresh: true });
+        Self { params, layouts, way, join, metalfx, finish, shot, last: None, count: 0, still: 0, seen: false }
     }
 
-    /// `large`: the two pictures that take turns.
-    pub fn small(&self, gpu: &Gpu, size: [u32; 2], large: [&TextureView; 2]) -> Small {
+    /// `depth`: what the small picture is drawn with. `large`: the two pictures that take turns.
+    pub fn small(&self, gpu: &Gpu, size: [u32; 2], depth: &TextureView, large: [&TextureView; 2]) -> Small {
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let [light, way] = [(); 2].map(|_| {
             gpu.texture("small picture", [size[0], size[1], 1], LIGHT, usage, 1, 1).create_view(&Default::default())
@@ -96,7 +106,19 @@ impl Upscale {
         let join_groups = [1, 0].map(|last: usize| {
             gpu.bind("join", &self.layouts[1], &[params(), seen(&light), seen(&way), seen(large[last])])
         });
-        Small { size, light, way, way_group, join_groups }
+        let whole = |to: &Texture| {
+            let [w, h] = [to.width(), to.height()];
+            gpu.texture("MetalFX", [w, h, 1], LIGHT, metalfx::OUTPUT, 1, 1)
+        };
+        let scaled = self.metalfx.then(|| whole(large[0].texture())).and_then(|to| {
+            let color = light.texture();
+            let of = Seen { color, depth: depth.texture(), near_is_large: true, ways: way.texture() };
+            let scaler = Temporal::new(&gpu.device, &gpu.queue, of, &to)?;
+            let to = to.create_view(&Default::default());
+            let resources = [params(), seen(&light), seen(&way), seen(&to)];
+            Some((scaler, gpu.bind("finish", &self.layouts[1], &resources)))
+        });
+        Small { size, light, way, way_group, join_groups, scaled }
     }
 
     /// What is remembered no longer fits.
@@ -123,7 +145,8 @@ impl Upscale {
         let apart = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
         let turned = apart(last.ahead, lens.ahead).max(apart(last.right, lens.right));
         let far = (turned + apart(went, [0.; 3]) / up.max(1e-3)) * large[0] * 0.5 / lens.half[0];
-        let moves = far > DRIFT || last.half != lens.half;
+        // MetalFX wants to know the way from one picture to the next, however short
+        let moves = self.metalfx || far > DRIFT || last.half != lens.half;
         self.still = if moves || self.last.is_none() { 0 } else { self.still + 1 };
         self.seen = self.last.is_some() && (moves || self.seen);
         let four = |a: [f32; 3], w: f32| [a[0], a[1], a[2], w];
@@ -141,6 +164,7 @@ impl Upscale {
             [rest, (self.count as f32 * 0.618_034).fract(), 0., 0.],
         ];
         gpu.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
+        self.shot = Shot { shift: shift.map(|s| -s), way: small.map(|n| -n), fresh: self.last.is_none() };
         if moves || self.last.is_none() {
             self.last = Some(*lens);
         }
@@ -149,8 +173,14 @@ impl Upscale {
 
     /// Makes the large picture.
     pub fn draw(&self, gpu: &Gpu, encoder: &mut CommandEncoder, all: &BindGroup, small: &Small, to: &TextureView) {
-        let steps = [(&small.way, &self.way, &small.way_group), (to, &self.join, &small.join_groups[self.side()])];
-        for (to, pipeline, group) in steps {
+        let last = match &small.scaled {
+            Some((_, group)) => (to, &self.finish, group),
+            None => (to, &self.join, &small.join_groups[self.side()]),
+        };
+        for (i, (to, pipeline, group)) in [(&small.way, &self.way, &small.way_group), last].into_iter().enumerate() {
+            if let Some((scaler, _)) = small.scaled.as_ref().filter(|_| i == 1) {
+                scaler.run(&gpu.device, &gpu.queue, encoder, self.shot);
+            }
             let mut pass = gpu.draw(encoder, "upscale", to, None, None);
             pass.set_bind_group(0, all, &[]);
             pass.set_bind_group(1, group, &[]);

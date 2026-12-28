@@ -1,6 +1,6 @@
 # Port to Rust and WebGPU: progress
 
-The page in `src/` stays as the reference; the Rust version lives beside it. What is where, and how to build it, is in `README.md`.
+The original page, in JavaScript with three.js, was the reference. Since December 2026 it is only in the history. What is where, and how to build it, is in `README.md`.
 
 **Done; nothing is blocked.** Rays are a trial, see below. What could not be checked: phones, so the speed there is unknown, and Safari and Firefox. All but the rays was measured without a graphics card.
 
@@ -30,13 +30,13 @@ The page in `src/` stays as the reference; the Rust version lives beside it. Wha
 
 - Traffic, for two simulated hours in each of the 30 cities that the wallpaper offers: nobody waits longer than about three minutes, and at the end vehicles drive 2 % slower than in the first minute.
 - A million frames with random settings, window sizes, hours, pauses and odd numbers, on a device that checks every call: no complaint, and memory does not grow.
-- The web page in Chromium with a graphics driver in software: every look, light, view, key and link, mouse and fingers, a narrow window and a new city. Browsers without WebGPU, without a graphics device, or that refuse a shader get the original.
+- The web page in Chromium with a graphics driver in software: every look, light, view, key and link, mouse and fingers, a narrow window and a new city. Browsers without WebGPU, without a graphics device, or that refuse a shader got the original then, and get a message now.
 - Every view of the first city of each place in both looks, by eye.
 - The core compiles for 64-bit Android phones and for Macs with Metal, and every shader translates for Metal, Direct3D and Vulkan.
 
 ## Done
 
-- The generator, the renderer, the web page (browsers that cannot run it get the original), the wallpaper calls with home screen position and tilt, thumbnail and settings.
+- The generator, the renderer, the web page, the wallpaper calls with home screen position and tilt, thumbnail and settings.
 - Optimization: a compute shader picks the trees and how finely each is drawn (indirect draws), shadows of all that stands still are kept while the view hardly moves, walls that face away are left out, near things are drawn first (a pixel is painted 1.4 to 1.8 times on average). On phones the blur far from the focus and textures on slanted surfaces cost less.
 - Improvements beyond the original: see `README.md`.
 - Controls like those of the other scenes, on the page, in the original and in the app: drag or left and right arrows turn, W A S D and up and down arrows move, E and Q go up and down, Shift hurries, Space stops the traffic.
@@ -87,7 +87,7 @@ On the same M5, with the wallpaper's sizes for a screen of 1080 x 2400 with 440 
 ## Fewer pixels at the app's word
 
 - The wallpaper never adapted its resolution by itself, and still does not: the app gives a share, `Wallpaper::scale` makes the pictures of that size. Trees choose their shapes by the pixels that are shown, so they get simpler along with it.
-- With GSR 2, pictures of the size that is shown are kept as long as that size stays, so it has something to go by when the share changes.
+- With GSR 2, pictures of the size that is shown are kept as long as that size stays, so it has something to go by when the share changes. MetalFX starts afresh then, for its scaler is made for one size.
 - **Left out**: fewer people and vehicles at a small share. They are chosen when a city is laid.
 
 ## Faults that both versions had, now repaired
@@ -110,15 +110,14 @@ On the same M5, with the wallpaper's sizes for a screen of 1080 x 2400 with 440 
 - **Hills: some people walk into the stone walls of the expressway's tunnels**, 7 to 46 m of path in half of the cities. It is dark there, and tunnels would need a rule of their own.
 - **Trees round churches stand along the map's axes**, so slanted churches have few. A repair changes the random draws and with them much of the canal city.
 - **Canals: front steps of houses reach into the pavement**, and people walk through them. The houses would have to change.
-- **The camera can enter the domes of city hall and stadium.** Their true heights would darken the walls around them; a second list for the camera alone is about 15 lines in each version.
+- **The camera can enter the domes of city hall and stadium.** Their true heights would darken the walls around them; a second list for the camera alone is about 15 lines.
 - **The wallpaper's picture stands still while another city is laid**, here for 0.6 to 1.5 seconds. Laying it on a second thread would hide that, but the generator shares its parts in a way that only works on one thread (`Rc`), so all of it would have to change.
 - **Both looks of the ground are always kept in memory.** Keeping one would save 15 to 70 MB on a phone, but a change of look would have to lay the ground again.
 - **Small things**: sharp right turns far out in the river city, a few bits of card at road edges, split towers whose canopies overlap by 1 m, wheels in the edge of a promenade, short steep slopes where streets branch off the shore road.
 
 ## Choices made
 
-- The generator computes in 64-bit floats and draws its random numbers in the same order as the page. So both can be compared number by number, and a place and a number give the same city in both.
+- The generator computes in 64-bit floats and draws its random numbers in the same order as the page. So both could be compared number by number, and a place and a number give the same city in both.
 - All houses of a city share one stream of random numbers. A repair that changes how many are drawn would give the tuned cities another face; such repairs are left out and listed above.
-- Browsers round `sin`, `cos` and the like differently. For some numbers (canals 3, hills 11, harbour 3) that is enough to give another city than the page shows in a given browser.
 - The wallpaper's settings: place, city, look, which view, how strong the miniature effect is. The light is not a setting, since the app passes the time of day.
 - Without a position from the launcher the view stays in the middle; without a tilt sensor it does not move.

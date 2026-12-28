@@ -23,6 +23,7 @@ pub fn try_out(args: &[String]) {
         page: 0.5,
         tilt: [0.; 2],
         gsr2,
+        metalfx: false,
         traced: Traced::ALL,
         moves: Moves::default(),
     };

@@ -2,14 +2,11 @@
 
 An endless avenue through a city of brutalist concrete, green and full of life: towers, pods and bridges, halls under skylights, gardens, canals, traffic and people. Fly along it or stroll on the pavement, at any hour and in seven kinds of weather.
 
-There are two versions, and neither loads any pictures or models: everything is worked out by the program itself.
+It loads no pictures or models: everything is worked out by the program itself, in Rust and WebGPU. The same core draws the web page and the live wallpaper.
 
-- **Rust and WebGPU** (`core/`, `web/`, `native/`): the one to work on. The same core draws the web page and the live wallpaper.
-- **WebGL 2** (`index.html`, `js/`): the original, kept as the reference and as the page for browsers without WebGPU.
+`PROGRESS.md` says where it stands, what was measured and what was left out.
 
-`PROGRESS.md` says where the port stands, what was measured and what was left out.
-
-## The Rust version
+## Build and run
 
 ```sh
 web/build.sh OUT              # the page as static files, to be served over HTTP
@@ -30,10 +27,10 @@ The page needs the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130 and b
   - `life/` the simulation of traffic, buses, cyclists and people on foot near the camera.
   - `render/`, `shaders/` the drawing.
   - `scene.rs` the camera and the clock, `reins.rs` what a hand does with the camera, `resolution.rs` how many pixels are drawn, `wallpaper.rs` the four calls that `wallpaper-app/INTERFACE.md` asks for.
-- `web/` a thin layer between the core and the page: `main.js` controls and sound, `worker.js` builds stretches of the city out of the way.
-- `native/` a program without a window, for pictures, times and numbers.
+- `web/` a thin layer between the core and the page: `main.js` the controls, `sound.js` the sound, made up as it plays, `worker.js` builds stretches of the city out of the way.
+- `native/` a program without a window, for pictures and times.
 - `wallpaper/` what the wallpaper app shows in its list.
-- `tools/` comparing the two versions, see below.
+- `tools/` comparing pictures, see below.
 
 ### Controls
 
@@ -47,11 +44,11 @@ They are the same on the page, in the Android app and in the Mac window: `../con
 | Shift | twice as fast while it is held |
 | wheel, two fingers | the lens, from 0.7 to 2.5 times as close. It is back to normal after a change of place |
 
-Only on the page: Space stops and goes on, 1 to 8 are the places, H hides the controls, M is for sound and F for the full screen. "Picture" has detail, resolution and frames a second; the page keeps them for the next visit. "Auto" is the detail that suits the device, and only the resolution follows how fast it is. The original page has the controls it always had.
+Only on the page: Space stops and goes on, 1 to 8 are the places, H hides the controls, M is for sound and F for the full screen. "Performance" has detail, resolution and frames a second; the page keeps them for the next visit. What else there is on the screen stands in `wallpaper/scene.json`, see `../controls/README.md`. "Auto" is the detail that suits the device, and only the resolution follows how fast it is.
 
 ### How a frame is drawn
 
-Everything is drawn relative to the camera, so numbers stay small however far one goes. Rows of pictures start at the bottom, as in the original.
+Everything is drawn relative to the camera, so numbers stay small however far one goes. Rows of pictures start at the bottom.
 
 1. Four shadow maps and a map of heights. The large ones are drawn less often and carried along, and by moonlight all of them (`shadows.rs`). Along with the heights come two maps of the ground: where the blossoms lie below the trees (`petals.rs`) and where lawns are (`grass.rs`).
 2. Compute shaders find pieces of the city that others hide, and list the rest (`hidden.rs`). One of the first frames is looked at closely, to see whether the graphics driver gets the lists right and draws from them (`proof.rs`). Another one lists the tufts of grass near the camera.
@@ -86,33 +83,24 @@ Qualcomm's Snapdragon Game Super Resolution 2, which is made for the graphics ch
 
 It has a license of its own, `core/src/shaders/gsr2-license.txt`, which has to come along with every program that contains it.
 
+On a Mac, Apple's MetalFX can do the same: `Quality::metalfx`, by way of `../metalfx`. It is slower than both others there. Where the picture is made for `Rgba16Float`, lamps and the sun go beyond white (`metalfx::brighter`).
+
+## Comparing pictures
+
+After a change, take the pictures of `tools/shots.txt` once more and compare them with those from before: `native shots` (above) or, of the page, `node tools/shots.mjs OUT tools/shots.txt out/page`. Then `python3 tools/compare.py out/before out/after sheet.png` says how much they differ.
+
 ## The original
 
-Serve this folder over HTTP, for example with `python3 -m http.server`, and open it. There is no build. It is made of modules, so it does not start when opened straight from the disk. The only thing it loads is a typeface, Archivo from Google Fonts, and it does without if that fails. `package.json` only tells Node that the files in `js/` are modules.
+The city began as a page in JavaScript and WebGL 2. The port was compared with it number by number, and it stood in for browsers without WebGPU until December 2026. Now it is only in the history, along with the tools for that: `git show 58ba7ed:brutalist-city/js/city.js`, for one. `core/src/assets/lettering.bin`, the letters on shops and buses, was made there from the fonts of a browser, by `tools/lettering.mjs`.
 
-- `index.html` the page: loading, controls and styles. The Rust version uses it, too.
-- `js/main.js` the loop, the camera in the air and on foot, the controls and the places.
-- The plan: `path.js`, `env.js`. What is built: `city.js`, `hall.js`, `builder.js`, and `worker.js`, which builds away from the main thread.
-- What stands about: `props.js`, `cars.js`, `kit.js`. People: `body.js`, `gait.js`, `people.js`. What moves: `life.js`.
-- Drawing: `renderer.js` the frame, `shaders.js` sky, light, fog and finishing passes, `materials.js` every surface of the city, `propshade.js` and `folkshade.js` things and people, `bake.js` the textures, painted at the start.
-- `audio.js` the sound, made up as it plays. The Rust version uses it, too.
-
-## Comparing the two
-
-Everything that decides what the city looks like uses 64-bit floats and draws random numbers in the same order in both versions, so they can be compared number by number. A fix in one belongs in the other as well.
-
-- `tools/numbers.mjs` compares models, plan, weather, people and the simulation. How to use it is at its top.
-- `tools/shots.mjs` takes pictures of the original (or of the port's page) at the places in `tools/shots.txt`, `native shots` takes the same ones of the port, and `tools/compare.py` compares two folders of them.
-- `tools/lettering.mjs` makes `core/src/assets/lettering.bin`, the letters on shops and buses, from the fonts of a browser.
+Everything that decides what the city looks like uses 64-bit floats and draws random numbers in a fixed order. One draw more or less changes what comes after it.
 
 ## Good to know
 
 - It is always the same city: what is built depends only on the distance along the avenue. Traffic and people near the camera are a small simulation, kept up only around the view.
 - Meters, y up, z forward along the avenue, x to the left.
 - Noise on surfaces lives in world space and repeats after 3072 m. Every cell size has to divide that, or a seam shows.
-- Every kind of weather in `env.rs` and `env.js` has to give every number.
-- For checks: with `globalThis.__test = { on: true }` set before the page loads, nothing moves by itself.
-  - Original: `__city.st` holds place, hour and speed, and `__city.setWeather('rain', true)` changes the weather at once. `__city.stream(9)` asks for what is missing around the camera and returns 1 once all of it is there. `__city.tick(seconds)` moves on and draws one frame. `__test.free = { cam, fwd, up }` puts the camera anywhere.
-  - Port: `__city.city` is the scene. `pose(line)` puts it where a line of `tools/shots.txt` says, `frame(seconds)` draws, `settled()` waits until that is done.
+- Every kind of weather in `env.rs` has to give every number.
+- For checks: with `globalThis.__test = { on: true }` set before the page loads, nothing moves by itself. `__city.city` is the scene. `pose(line)` puts it where a line of `tools/shots.txt` says, `frame(seconds)` draws, `settled()` waits until that is done.
 
-Both versions were checked on Linux with software drawing, in Chromium and without a browser. The core has since run on a graphics card, too, an Apple M5, without a browser. The page has not been gone through on one.
+It was checked on Linux with software drawing, in Chromium and without a browser. The core has since run on a graphics card, too, an Apple M5, without a browser. The page has not been gone through on one.

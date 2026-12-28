@@ -126,6 +126,8 @@ pub struct Engine {
     pub paused: bool,
     /// How many pixels the screen has for one point of the page.
     pub dpr: f64,
+    /// Somebody has decided how many pixels to draw: all that `dpr` asks for, however long that takes.
+    pub exact: bool,
     /// What a live wallpaper gets to know: which page of the home screen shows, from the first (0) to the last (1), and
     /// how far the device is tilted to the right and up, -1 to 1. The view follows both a little.
     pub page: f64,
@@ -205,6 +207,7 @@ impl Engine {
             native: false,
             paused: false,
             dpr: 1.0,
+            exact: false,
             page: 0.5,
             tilt: [0.0; 2],
             sway: DVec2::ZERO,
@@ -255,6 +258,9 @@ impl Engine {
     /// How many pixels the picture and the scene have for one point of the page. A smaller share takes them from the
     /// scene, and the picture keeps its size. It only grows where a native share asks for a scene that is larger.
     fn densities(&self) -> (f64, f64) {
+        if self.exact {
+            return (self.dpr, self.dpr);
+        }
         let Quality { dpr, scene_dpr, scale, .. } = self.quality;
         let picture = self.dpr.min(dpr);
         if self.native {
@@ -1056,6 +1062,15 @@ mod tests {
             engine.native = true;
             assert_eq!(engine.scene_size(picture), (180, 120));
         }
+    }
+
+    /// Whoever has decided on the pixels gets just as many, whatever else there is to say about them.
+    #[test]
+    fn an_exact_picture_is_drawn_pixel_for_pixel() {
+        let mut engine = Engine::new(Arc::new(generate(42)), Tier::Low, 1);
+        (engine.dpr, engine.exact, engine.share) = (3.0, true, 0.5);
+        assert_eq!(engine.resolution(300.0, 200.0), (900, 600));
+        assert_eq!(engine.scene_size((900, 600)), (900, 600));
     }
 
     /// Whoever changes the share while the scene plays sees the same things happen, only with fewer pixels.

@@ -65,7 +65,6 @@ fn detour(cx: &Ctx, e: &Head, f: &Head, at: P2, max: f64) -> Option<f64> {
 }
 /// A bridge between the ends of two streets on facing shores, close to a spot. The streets may belong to different grids.
 pub fn link_bridge(city: &mut City, cx: &Ctx, at: P2, kind: Bridge, o: Strait) -> Option<Link> {
-    step!("linkBridge", None);
     let heads = street_heads(cx);
     let mut best: Option<(f64, Head, Head)> = None;
     let mut consider = |e: &Head, f: &Head| {

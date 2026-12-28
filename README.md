@@ -1,6 +1,6 @@
 # 3d-scenes
 
-A monorepo of 3D scene projects. Each scene lives in its own top-level subdirectory. `controls` holds what they share: how one moves in them, and how they keep pace with the graphics card. `wallpaper-app` shows them on Android and on a Mac.
+A monorepo of 3D scene projects. Each scene lives in its own top-level subdirectory. `controls` holds what they share: how one moves in them, and how they keep pace with the graphics card. `metalfx` is Apple's way to make large pictures of small ones, and what a scene needs to go beyond white on a bright screen. `wallpaper-app` shows them on Android and on a Mac.
 
 ## Web pages
 

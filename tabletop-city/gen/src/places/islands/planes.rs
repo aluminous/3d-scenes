@@ -98,7 +98,6 @@ const FLYING: usize = 4;
 
 /// Shape of a plane, round the origin, with its nose towards +x; kind 0 has a blue tail, kind 1 a red one.
 pub fn plane(kind: usize) -> Buf {
-    step!("planeGeometry", Buf::default());
     let blue = metal([20.0, 96.0, 184.0], 236.0).flag(flag::BLUE);
     let tail = if kind == 0 { blue } else { metal([214.0, 74.0, 44.0], 248.0) };
     let hull = metal([242.0, 244.0, 246.0], 253.0);

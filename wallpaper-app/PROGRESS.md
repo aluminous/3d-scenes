@@ -20,15 +20,15 @@ adb shell am start -n app.scenes/.Main
 ```
 
 Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
-1. The picker shows a card for each scene. Tapping one opens the scene, playing, with its settings in a drawer.
-2. Time of day, detail, water color and speed change the picture. The drawer closes with a pull down or a tap on its handle, and leaves a small icon that opens it by tap or pull. A drag on the scene turns the view, two fingers zoom, and where one can walk a thumb at the lower left brings up a stick; where one can fly there are buttons for up and down.
+1. The picker shows a card for each scene. Tapping one opens the scene, playing, with its settings in the common controls.
+2. Time of day, detail, water color and speed change the picture. A tap on the scene puts the controls aside, and the last one used stays at hand and leads back. A drag on the scene turns the view, two fingers zoom, and where one can walk a thumb at the lower left brings up a stick; where one can fly there are buttons for up and down.
 3. **Set as wallpaper** opens Android's preview. After setting it, home and lock screen show it, and the card in the picker has a tick.
 4. The settings gear in Android's preview opens the same scene page.
 5. With another app in front, the `scene` threads use no processor time.
 6. `adb emu sensor set acceleration 5:8:0` tips the water of the test scene and of the cube of sea on the home screen.
 7. **Show the speed** puts the numbers over every scene, and **Benchmark** compares detail levels, times of day, one setting's choices or every scene.
 8. Turning the screen, and leaving and coming back quickly while it loads, do no harm.
-9. **Ray tracing** and **GSR 2** in both cities: the scene is made again with each switch, and the preview and the wallpaper follow. Where the graphics chip can't trace rays, that switch is grey and says why. `adb shell am force-stop app.scenes` within five seconds of switching one on stands for a driver that fails: the page then says that it is switched off again, and it is.
+9. **Ray tracing** and **GSR 2** in both cities: the scene is made again with each switch, goes on where it was, and the preview and the wallpaper follow. Where the graphics chip can't trace rays, that switch is grey and says why. `adb shell am force-stop app.scenes` within five seconds of switching one on stands for a driver that fails: the page then says that it is switched off again, and it is.
 
 In an emulator on a Mac no scene starts: its Vulkan driver says itself that it is not certified, so wgpu hides it. To try the app there, set `flags` in `adapter/driver.rs` to `InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER` for the time being, start the emulator with `-gpu host`, and take a system image of Android 17 (API 37.1; 37.0 has no working Vulkan there). It can't trace rays.
 
@@ -58,8 +58,11 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Rays took the way through Vulkan (`adapter/driver.rs`) for the first time, on a Mac with Mesa's software driver. Both cities come out as they do on Metal; what went wrong before is in their notes. That driver takes fewer triangles than wgpu asks for, so the app does not offer rays on it. To try that, lower `max_blas_primitive_count` in `limits_for_rays` for the time being.
 - The time that the graphics chip spends on a frame is right on Apple's chips, too: they can only read the clock where a pass ends, and the readings are fetched once the frame is done.
 - Hands: fingers, mouse, keys and game controllers mean the same in every scene, on the web, on Android and on the Mac. What they mean is worked out in `../controls`, and each scene gets it as `Moves` (INTERFACE.md). ABI 5. The wallpaper itself gets none of it.
-- Manners of a wallpaper: still at first and then by and by up to speed, less work behind the drawer and on a warm phone, settings for home and lock screen, one copy of a scene for both, and the last picture while it loads. ABI 6, for that picture.
-- The app alone judges whether the phone keeps up, and tells each scene how much to draw; `dt` is only time. ABI 7: `share` and `native` in place of `rate` and `resolution`, and a call `scale`. Scenes used to work it out from `dt`, each in its own way, and took frames that the app left out on purpose for a slow phone.
+- The common controls of `../controls` for every scene, as on the web pages; the drawer is only for phones without a usable WebView. `controls/tests/app.test.mjs` goes through all of them with a made-up phone. The Mac has them, too, and `scenes controls` presses each of them there.
+- MetalFX and HDR on the Mac, with a switch for each (`macos/README.md`). ABI 6. Android does not offer them; the app for phones still builds.
+- Whoever switches rays, GSR 2 or MetalFX in one of the two cities keeps the view and everything in it, to compare. ABI 7. `tools/pictures.py` can switch on the way (`then=1`): from the air, on foot and on a round trip the pictures before and after show the same.
+- Manners of a wallpaper: still at first and then by and by up to speed, less work behind the drawer and on a warm phone, settings for home and lock screen, one copy of a scene for both, and the last picture while it loads. ABI 8, for that picture.
+- The app alone judges whether the phone keeps up, and tells each scene how much to draw; `dt` is only time. ABI 8: `share` and `native` in place of `rate` and `resolution`, and a call `scale`. Scenes used to work it out from `dt`, each in its own way, and took frames that the app left out on purpose for a slow phone.
 - A choice of resolution and of up to as many frames a second as the screen shows. Every scene follows the resolution now.
 
 ## Speed on a phone

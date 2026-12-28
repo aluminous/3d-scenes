@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use controls::Beat;
 use cube_of_sea::camera::Margins;
 use cube_of_sea::math::shuffle;
 use cube_of_sea::scene::{Grip, Keys, Tool};
@@ -35,7 +36,12 @@ pub struct Sea {
     device: Device,
     queue: Queue,
     lost: Arc<AtomicBool>,
+    paused: bool,
+    beat: Beat,
+    /// The share of the screen's pixels, along an edge, that somebody has chosen. 0: as many as go well.
+    resolution: f32,
 }
+controls::page_panel!(Sea);
 
 fn name(grip: Grip) -> String {
     match grip {
@@ -82,7 +88,7 @@ impl Sea {
             rest(done).await?;
         };
         surface.configure(&device, &config);
-        let mut sea = Sea { scene, surface, config, device, queue, lost };
+        let mut sea = Sea { scene, surface, config, device, queue, lost, paused: calm, beat: Beat::new(60.0), resolution: 0.0 };
 
         // The first picture takes a while: the browser compiles the shaders for it
         sea.draw();
@@ -111,6 +117,10 @@ impl Sea {
         self.scene.resize([w, h], Margins { left, right, top, bottom }, [width, height], share);
     }
 
+    /// The screen shows a picture at `now`, in milliseconds. Is one of ours due for it?
+    pub fn due(&mut self, now: f64) -> bool {
+        self.beat.due(now).is_some()
+    }
     /// Moves on by dt seconds. Returns whether there is something new to draw.
     pub fn update(&mut self, dt: f64) -> bool {
         self.scene.update(dt)
@@ -191,10 +201,7 @@ impl Sea {
         vec![right, near, y.atan2(x)]
     }
 
-    /// How rough the sea is to be, from 0 to 1.
-    pub fn set_sea(&mut self, sea: f64) {
-        self.scene.set_sea(sea);
-    }
+    /// How rough the sea is, from 0 to 1.
     pub fn sea(&self) -> f64 {
         self.scene.sea()
     }
@@ -207,10 +214,42 @@ impl Sea {
     pub fn rest(&mut self) {
         self.scene.rest();
     }
-    pub fn pause(&mut self, paused: bool) {
-        self.scene.pause(paused);
+}
+
+impl controls::Panel for Sea {
+    fn set(&mut self, id: &str, value: f32) {
+        match id {
+            "cube" => self.scene.choose(value.max(0.0) as usize),
+            "waves" => self.scene.set_sea(value.clamp(0.0, 1.0).into()),
+            "still" => {
+                self.paused = value >= 0.5;
+                self.scene.pause(self.paused);
+            }
+            "rate" => self.beat.rate = value.max(0.0),
+            "resolution" => self.resolution = value.clamp(0.0, 1.0),
+            _ => {}
+        }
     }
-    pub fn reset(&mut self) {
-        self.scene.reset();
+
+    fn act(&mut self, id: &str, _luck: f32) {
+        if id == "reset" {
+            self.scene.reset();
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<f32> {
+        Some(match id {
+            "cube" => self.scene.wanted() as f32,
+            "waves" => self.scene.sea() as f32,
+            "still" => self.paused.into(),
+            "reset" => 1.0,
+            "rate" => self.beat.rate,
+            "resolution" => self.resolution,
+            _ => return None,
+        })
+    }
+
+    fn news(&self) -> Option<String> {
+        self.scene.is_late().then(|| "Filling the block".into())
     }
 }

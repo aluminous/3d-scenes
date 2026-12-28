@@ -4,7 +4,7 @@
 use crate::drifts;
 use crate::pack::unpacked;
 use crate::rocks::{Outcrop, Raster};
-use crate::work::{now, Work};
+use crate::work::{now, Work, STOP};
 use std::sync::Arc;
 
 /// At most so many squares.
@@ -74,7 +74,7 @@ pub(crate) async fn redness(
     for (i, (a, b)) in own.iter().zip(&wide).enumerate() {
         off[i / SKIN / WIDE * M + i % SKIN / WIDE] += (b - a) / (WIDE * WIDE) as f32;
     }
-    work.stop().await;
+    work.step(14 * STOP).await;
     let line = |i: usize| {
         let at = ((i as f32 + 0.5) / WIDE as f32 - 0.5).clamp(0., (M - 1) as f32);
         let k = (at as usize).min(M - 2);
@@ -323,7 +323,7 @@ impl Level {
         let mut out = Vec::with_capacity(M * M);
         for i in 0..M * M {
             if i % 16 == 0 {
-                work.step(2).await;
+                work.step(4).await;
             }
             out.push({
                 let (x, y) = ((i % M * 4) as isize, (i / M * 4) as isize);

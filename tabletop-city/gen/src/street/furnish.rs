@@ -15,7 +15,6 @@ pub const PAD: f64 = 0.46;
 
 /// Puts up signals, lamps, benches, cafés and parked cars. Bus stops are noted at the tracks.
 pub fn furnish(city: &mut City, cx: &Ctx, net: &mut RoadNet, ways: &Ways, roofs: &Roofs, seed: f64) -> Kit {
-    step!("furnish", Kit::default());
     let cells = tree_cells(&city.trees);
     thin_trees(&mut city.trees, &cells, ways);
     let mut crew = Crew {

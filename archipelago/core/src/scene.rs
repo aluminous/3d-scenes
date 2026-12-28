@@ -45,8 +45,9 @@ fn fit(budget: f64, [cw, ch, dpr]: [f64; 3], share: f64, native: bool) -> Fit {
     let own = dpr.min(2.0) * (budget / (cw * ch * dpr.min(2.0).powi(2))).sqrt().min(1.0); // pixels to a point
     let k = if native { dpr } else { own };
     let px = |k: f64| [cw, ch].map(|v| round(v * k).max(2.0) as u32);
-    // the surface keeps its size, for the sake of stars, lamps and birds. Below a half little of them is left to see, and the brush filter would be most of the work
-    Fit { drawn: px(k * share), can: px(if share < 0.5 { k * share } else if native { k } else { k.max(0.75) }), less: k * share < own * 0.999 }
+    // by itself the surface keeps its size, for the sake of stars, lamps and birds. Below a half little of them is left to see, and the brush filter would be most of the work
+    let can = if native { (k * share).max(dpr.min(0.75)) } else if share < 0.5 { k * share } else { k.max(0.75) };
+    Fit { drawn: px(k * share), can: px(can), less: k * share < own * 0.999 }
 }
 
 pub struct Scene {
@@ -56,9 +57,7 @@ pub struct Scene {
     pub paused: bool,
     /// No lightning, for those who want little motion.
     pub calm: bool,
-    /// For timing: steps to leave out, keeping their last result. 1 trees, 2 clouds, 4 ground (only together with trees).
-    pub skip: u32,
-    pub gpu: Gpu, pub s: State, level: usize, pipes: Pipes, slots: Slots, shadows: [Tex; 2], quarter: Tex, sized: Option<Sized>, groups: HashMap<(usize, usize), Option<BindGroup>>,
+    pub gpu: Gpu, format: TextureFormat, pub s: State, level: usize, pipes: Pipes, slots: Slots, shadows: [Tex; 2], quarter: Tex, sized: Option<Sized>, groups: HashMap<(usize, usize), Option<BindGroup>>,
     trees: Buffer, lights: Buffer, n_lights: u32, chunks: Vec<land::Chunk>, houses: Vec<[f64; 3]>, land: [Pipe; 6], view: [f64; 3],
     /// How much of the resolution to draw, see `scale`, and whether that is less than the scene has by itself.
     share: (f64, bool), less: bool,
@@ -73,6 +72,8 @@ fn halton(mut i: u32, b: u32) -> f64 {
     while i > 0 { f /= b as f64; r += f * (i % b) as f64; i /= b; }
     r - 0.5
 }
+/// What clouds and ground are put together in: with room for what is brighter than white, if the screen can show that.
+fn put_together(screen: TextureFormat) -> TextureFormat { if screen == HF { HF } else { B8 } }
 fn cloud_pipe(gpu: &Gpu, level: usize) -> Pipe { gpu.pipe(&format!("cloud{}", Q[level].steps), &[HF, R16], Opt::default()) }
 
 impl Scene {
@@ -120,7 +121,8 @@ impl Scene {
             stencil: if once { StencilState { front: face, back: face, read_mask: 255, write_mask: 255 } } else { Default::default() } });
         let mix = |src_factor, dst_factor| BlendComponent { src_factor, dst_factor, operation: BlendOperation::Add };
         let both = |a, b| Some(BlendState { color: mix(a, b), alpha: mix(a, b) });
-        let glow = both(BlendFactor::One, BlendFactor::OneMinusSrc);
+        // it never gets beyond white, unless there is room there: then what shines is added up
+        let glow = both(BlendFactor::One, if format == HF { BlendFactor::One } else { BlendFactor::OneMinusSrc });
         let darken = Some(BlendState { color: mix(BlendFactor::Zero, BlendFactor::Src), alpha: mix(BlendFactor::Zero, BlendFactor::One) });
         let plain = |n: &str, t: &[TextureFormat]| gpu.pipe(n, t, Opt::default());
         let pipes = Pipes {
@@ -128,14 +130,14 @@ impl Scene {
             ground: gpu.pipe("ground", &[HF, RG8], Opt { depth: depth(true, CompareFunction::Always, false), ..Default::default() }),
             treeshade: gpu.pipe("treeshade", &[HF], Opt { blend: darken, depth: depth(false, CompareFunction::LessEqual, true), per_instance: true, strip: false }),
             tree: gpu.pipe("tree", &[HF], Opt { depth: depth(true, CompareFunction::LessEqual, false), per_instance: true, ..Default::default() }),
-            resolve: plain("resolve", &[HF, HF, B8]), paint: plain("paint", &[format]),
+            resolve: plain("resolve", &[HF, HF, put_together(format)]), paint: plain("paint", &[format]),
             beam: gpu.pipe("beam", &[format], Opt { blend: glow, ..Default::default() }), light: gpu.pipe("light", &[format], Opt { blend: glow, per_instance: true, strip: true, depth: None }),
             bolt: gpu.pipe("bolt", &[format], Opt { blend: glow, ..Default::default() }), bird: gpu.pipe("bird", &[format], Opt { blend: both(BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha), ..Default::default() }),
         };
         let empty = || gpu.device.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::VERTEX, mapped_at_creation: false });
         let mut me = Scene {
-            thrift: false, share: (1.0, false), less: false, paused: false, calm: false, skip: 0,
-            shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), s, level, pipes, slots, sized: None, groups: HashMap::new(),
+            thrift: false, share: (1.0, false), less: false, paused: false, calm: false,
+            shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), format, s, level, pipes, slots, sized: None, groups: HashMap::new(),
             n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt, s.course, s.pace], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
             cells: Default::default(), bolt: 6.0, met: Meteor { a: [0.0, 0.0, 1.0, 0.0], b: [0.0, 0.0, 1.0, 0.0], t: 7.0, ..Default::default() },
             flocks: std::array::from_fn(|i| { let i = i as f64; [(i * 2.63) % 5.0 - 2.5, -1.5 - (i * 1.71) % 4.5, -1.0 - (i * 0.37) % 1.1, i * 1.3 + 0.4] }), gpu,
@@ -243,7 +245,7 @@ impl Scene {
         let t = |w, h, f, wrap| gpu.tex(w, h, 1, f, wrap);
         self.sized = Some(Sized {
             g: t(w, h, HF, Wrap::Clamp), sh: t(w, h, RG8, Wrap::ClampNear), c: t(lw, lh, HF, Wrap::ClampNear), d: t(lw, lh, R16, Wrap::Clamp), h: [0; 2].map(|_| t(w, h, HF, Wrap::Clamp)), e: [0; 2].map(|_| t(w, h, HF, Wrap::Clamp)),
-            l: t(w, h, B8, Wrap::Clamp), ds: t(w, h, DS, Wrap::Clamp).view, w, he: h, lw, lh,
+            l: t(w, h, put_together(self.format), Wrap::Clamp), ds: t(w, h, DS, Wrap::Clamp).view, w, he: h, lw, lh,
         });
         self.reset = true;
         can
@@ -420,18 +422,18 @@ impl Scene {
         let thrift = self.thrift || self.less;
         let keep = thrift && !full && self.frame % 2 == 1;
         let (jit, jit_c) = (jitter(self.frame), jitter(if thrift { self.frame / 2 } else { self.frame }));
-        if self.skip & 2 == 0 && !keep { self.full(e, |p| &p.cloud, front, &[&z.c.view, &z.d.view], &Globals { uRes: res(z.lw, z.lh), uJit: jit_c, ..v }); }
+        if !keep { self.full(e, |p| &p.cloud, front, &[&z.c.view, &z.d.view], &Globals { uRes: res(z.lw, z.lh), uJit: jit_c, ..v }); }
 
         self.slots[tC] = Some(z.c.clone());
         self.slots[tSh] = Some(z.sh.clone());
         let ground = Globals { uJit: jit, uLow: res(z.lw, z.lh), ..v };
-        if self.skip & 4 == 0 {
+        {
             let (b, at) = (self.group(|p| &p.ground, front), self.gpu.globals(&ground));
             let mut r = self.gpu.pass(e, &[&z.g.view, &z.sh.view], true, None, Some((&z.ds, true)));
             self.gpu.bind(&mut r, &self.pipes.ground, at, 0, &b);
             r.draw(0..3, 0..1);
         }
-        if self.skip & 1 == 0 { self.draw_trees(e, &z, &ground, cam, fw, ur, uu, tan); }
+        self.draw_trees(e, &z, &ground, cam, fw, ur, uu, tan);
 
         let a = (self.frame & 1) as usize;
         let (p, pwx, pwz) = self.prev.unwrap_or((v, wx, wz));
@@ -547,7 +549,7 @@ mod tests {
     #[test]
     fn native_is_a_share_of_the_window() {
         for q in &Q { assert_eq!(fit(q.px, PHONE, 1.0, true), Fit { drawn: [1080, 2400], can: [1080, 2400], less: false }); }
-        assert_eq!(fit(1.1e6, PHONE, 0.75, true), Fit { drawn: [810, 1800], can: [1080, 2400], less: false });
+        assert_eq!(fit(1.1e6, PHONE, 0.75, true), Fit { drawn: [810, 1800], can: [810, 1800], less: false });
         assert_eq!(fit(1.1e6, PHONE, 0.4, true), Fit { drawn: [432, 960], can: [432, 960], less: true });
     }
 }

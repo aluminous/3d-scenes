@@ -5,7 +5,7 @@ const fs = require("fs"), http = require("http"), path = require("path");
 
 const root = path.resolve(process.env.ROOT || path.join(__dirname, "../dist"));
 const shots = path.join(__dirname, "shots");
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".jpg": "image/jpeg" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".jpg": "image/jpeg", ".json": "application/json" };
 // WebGPU without a graphics card, on a canvas that still shows up in screenshots.
 const flags = [
   "--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-webgpu-adapter=swiftshader", "--ignore-gpu-blocklist",

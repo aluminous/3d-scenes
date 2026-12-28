@@ -3,6 +3,7 @@
 //! exactly and much more slowly on the processor. Lengths are in meters.
 
 use crate::gpu::*;
+use std::cell::Cell;
 use wgpu::*;
 
 /// What blows, and for how long.
@@ -107,9 +108,22 @@ pub struct Works {
     from: BindGroupLayout,
     to: [BindGroupLayout; 3],
     programs: Vec<ComputePipeline>,
+    /// How much the graphics card has been given to do: 1 is one step of wind over 1024 x 1024 points.
+    given: Cell<f32>,
 }
 
+/// How long other things take, against one step of wind: a round of looking for still air, what the air does over a land, and a
+/// round of sliding sand.
+pub(crate) const ROUND: f32 = 0.2;
+pub(crate) const AIR: f32 = 0.5;
+pub(crate) const SLIDE: f32 = 0.12;
+
 impl Works {
+    /// How much the graphics card has been given to do since the last call, in steps of wind.
+    pub fn given(&self) -> f32 {
+        self.given.take()
+    }
+
     pub fn new(gpu: &Gpu) -> Self {
         let layout = |label, entries: &[(u32, BindingType)]| {
             let entries: Vec<_> = (entries.iter())
@@ -153,7 +167,7 @@ impl Works {
                 })
             })
             .collect();
-        Self { params, from, to, programs }
+        Self { params, from, to, programs, given: Cell::new(0.) }
     }
 }
 
@@ -390,6 +404,11 @@ impl Bench {
         }
     }
 
+    /// Notes that there is so much more to do.
+    fn give(&self, works: &Works, much: f32) {
+        works.given.set(works.given.get() + much * (self.size[0] * self.size[1]) as f32 / (1024. * 1024.));
+    }
+
     fn all(&self, works: &Works, pass: &mut ComputePass, runs: &[Run], odd: usize) {
         for run in runs {
             pass.set_pipeline(&works.programs[run.program as usize]);
@@ -401,6 +420,7 @@ impl Bench {
 
     /// Finds the still air for a new land or another wind: it reaches `8 * rounds` cells far then.
     pub fn calm(&mut self, gpu: &Gpu, works: &Works, wind: &Wind, rounds: usize) {
+        self.give(works, rounds as f32 * ROUND);
         gpu.queue.write_buffer(&self.params[0].0, 0, bytemuck::bytes_of(&self.now(wind)));
         let mut encoder = gpu.encoder("still air");
         {
@@ -416,6 +436,7 @@ impl Bench {
 
     /// Lets these winds blow, one step each.
     pub fn blow(&mut self, gpu: &Gpu, works: &Works, winds: &[Wind]) {
+        self.give(works, winds.len() as f32);
         for winds in winds.chunks(AT_ONCE) {
             for (wind, (buffer, _)) in winds.iter().zip(&self.params) {
                 gpu.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&self.now(wind)));
@@ -435,6 +456,7 @@ impl Bench {
 
     /// Lets sand slide until it lies still, in so many rounds.
     pub fn slide(&mut self, gpu: &Gpu, works: &Works, wind: &Wind, rounds: usize) {
+        self.give(works, rounds as f32 * SLIDE);
         gpu.queue.write_buffer(&self.params[0].0, 0, bytemuck::bytes_of(&self.now(wind)));
         let mut encoder = gpu.encoder("slides");
         {
@@ -449,6 +471,7 @@ impl Bench {
 
     /// Finds out about the air over a land that itself stays as it is.
     pub fn air(&mut self, gpu: &Gpu, works: &Works, wind: &Wind) {
+        self.give(works, AIR);
         gpu.queue.write_buffer(&self.params[0].0, 0, bytemuck::bytes_of(&self.now(wind)));
         let mut encoder = gpu.encoder("air");
         {

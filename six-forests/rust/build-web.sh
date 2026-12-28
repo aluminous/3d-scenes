@@ -7,7 +7,8 @@ target="${CARGO_TARGET_DIR:-target}"
 cargo build --package web --release --target wasm32-unknown-unknown
 rm -rf dist
 mkdir -p dist
-cp -r crates/web/page/. ../assets dist/
+cp -r crates/web/page/. ../assets ../wallpaper/scene.json dist/
+cp ../../controls/web/hands.js ../../controls/web/panel.js ../../controls/web/panel.css dist/
 wasm-bindgen --target web --no-typescript --out-dir dist/pkg "$target/wasm32-unknown-unknown/release/web.wasm"
 if command -v wasm-opt >/dev/null; then
   wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \

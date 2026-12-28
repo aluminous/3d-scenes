@@ -8,6 +8,7 @@ use crate::places::PLACES;
 use crate::resolution::Resolution;
 use crate::scene::{Effort, Now, Scene, PAUSE};
 use controls::Moves;
+use std::time::Instant;
 use wgpu::*;
 
 /// What can change from one frame to the next.
@@ -27,6 +28,8 @@ pub struct Input<'a> {
     pub day: u32,
     /// Whether GSR 2 makes a larger picture out of small ones. Only `new` looks at it.
     pub gsr2: bool,
+    /// Whether Apple's MetalFX does so in its place. Only `new` looks at it, too.
+    pub metalfx: bool,
     /// What a hand has done since the last frame. Where `on` is 0 nobody can: the scene only plays.
     pub moves: Moves,
 }
@@ -52,6 +55,8 @@ pub struct Wallpaper {
     ride: Ride,
     /// The choices that make a land, as they were last obeyed: how often there is to be another one, and how much sand.
     asked: [f32; 2],
+    /// When the last picture was drawn. In the scene time may pass more slowly than by a clock.
+    drawn: Instant,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -123,7 +128,7 @@ impl Wallpaper {
         let view = if place < PLACES.len() { place } else { 0 };
         let gpu = Gpu { device, queue, timer: None };
         // the size does not matter yet
-        let effort = Effort { fine: effort(quality).0, samples: 4, upscale: 1., turn: 3. };
+        let effort = Effort { fine: effort(quality).0, samples: 4, upscale: 1., metalfx: first.metalfx, turn: 3. };
         let mut scene = Scene::new(gpu, format, effort, [16, 16], view);
         let share = |i, default| setting(first.settings, i, default).clamp(0., 1.);
         // that takes a while: until then there is the first one
@@ -131,7 +136,7 @@ impl Wallpaper {
         scene.make(land, false);
         Self {
             scene,
-            resolution: Resolution::new(1., first.gsr2),
+            resolution: Resolution::new(1., first.gsr2 || first.metalfx),
             place,
             page: 0.5,
             tilt: [0.; 2],
@@ -141,6 +146,7 @@ impl Wallpaper {
             film: Film::default(),
             ride: Ride::Not,
             asked: [5, 6].map(|k| setting(first.settings, k, 0.)),
+            drawn: Instant::now(),
         }
     }
 
@@ -213,21 +219,21 @@ impl Wallpaper {
     pub fn frame(&mut self, target: &TextureView, input: &Input) {
         let back = input.dt == 0.;
         let dt = within(input.dt, 0., 0.1);
+        self.scene.passed(std::mem::replace(&mut self.drawn, Instant::now()).elapsed().as_secs_f32());
         let place = setting(input.settings, 0, 0.).max(0.) as usize;
         let mut comes = false;
         if place != self.place || back && place == ANOTHER_EACH_TIME {
             self.place = place;
-            self.scene.visit(if place < PLACES.len() { place } else { (self.scene.place() + 1) % PLACES.len() });
-            comes = true;
+            let next = (self.scene.place() + 1) % PLACES.len();
+            // who chooses the place they are at gets back to where it is seen from
+            comes = self.scene.visit(if place < PLACES.len() { place } else { next }) || self.scene.making().is_none();
         }
         let asked = [5, 6].map(|k| setting(input.settings, k, 0.));
         let chosen = std::mem::replace(&mut self.asked, asked) != asked;
         if chosen || back {
             // only somebody who has just asked for a new land wants to see how it is made
-            self.scene.make(origin(input.settings, input.day), chosen && !back);
-            comes |= chosen;
+            comes |= self.scene.make(origin(input.settings, input.day), chosen && !back);
         }
-        comes &= self.scene.making().is_none();
         comes |= self.scene.work(dt);
         if comes {
             self.camera = None;

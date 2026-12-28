@@ -1,9 +1,15 @@
 {
   "id": "test", "name": "Test scene", "about": "Shows every input: hour, tilt, gravity, page and touch.",
   "color": "#5a86b8",
+  "theme": { "ink": "#ffffff", "paper": "#1c2b3a", "accent": "#ffb13d", "round": 12 },
   "uses": ["hour", "tilt", "down", "page", "touch", "resolution"],
   "settings": [
-    { "name": "Speed", "from": 0, "to": 3, "default": 1 },
-    { "name": "Water", "choices": ["Blue", "Red"], "default": 0 }
+    { "id": "pace", "name": "Speed", "from": 0, "to": 3, "default": 1 },
+    { "id": "water", "name": "Water", "choices": ["Blue", "Red"], "default": 0 }
+  ],
+  "sections": [
+    { "name": "Water", "controls": ["water", "pace", "motion"] },
+    { "name": "Light", "controls": ["hour"] },
+    { "name": "Performance", "controls": ["performance"] }
   ]
 }

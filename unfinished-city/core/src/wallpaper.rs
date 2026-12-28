@@ -115,6 +115,25 @@ fn closer(m: &Moves) -> f64 {
     (-within(m.zoom.ln(), -3.0, 3.0)).exp()
 }
 
+/// Looks where the hands turn the head, and leaves the sheet's own camera for free flight as soon as they want to get somewhere. Returns
+/// where they steer.
+pub fn by_hand(s: &mut Stage, m: &Moves) -> Stick {
+    if m.busy() {
+        s.touch();
+    }
+    if m.turns() {
+        let [across, up] = turned(m, s.fit().size, s.fov());
+        s.look(across, up);
+    }
+    if m.zoom != 1.0 {
+        s.zoom(closer(m));
+    }
+    if m.travels() {
+        s.loosen();
+    }
+    stick(m)
+}
+
 /// A number between two others, whatever comes.
 fn within(x: f32, a: f64, b: f64) -> f64 {
     clamp(if x.is_finite() { x as f64 } else { (a + b) / 2.0 }, a, b)
@@ -170,30 +189,17 @@ impl Wallpaper {
         self.stage.draw(target);
     }
 
-    /// Looks where the hands turn the head, and leaves the sheet's own camera for free flight as soon as they want to get somewhere.
+    /// Follows the hands, if there are any.
     fn follow(&mut self, input: &Input) -> Stick {
-        let (s, m) = (&mut self.stage, &input.moves);
-        s.holds = input.by_hand() && m.pause != 0;
+        let s = &mut self.stage;
+        s.holds = input.by_hand() && input.moves.pause != 0;
         if !input.by_hand() {
             if s.roams() {
                 s.turn_to(s.turning_to()); // nobody is left to steer: back to the sheet
             }
             return Stick::default();
         }
-        if m.busy() {
-            s.touch();
-        }
-        if m.turns() {
-            let [across, up] = turned(m, s.fit().size, s.fov());
-            s.look(across, up);
-        }
-        if m.zoom != 1.0 {
-            s.zoom(closer(m));
-        }
-        if m.travels() {
-            s.loosen();
-        }
-        stick(m)
+        by_hand(s, &input.moves)
     }
 
     fn obey(&mut self, input: &Input) {

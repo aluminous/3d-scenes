@@ -5,6 +5,9 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
+/// So much work is one piece, which takes about 0.2 ms.
+pub const STOP: u32 = 256;
+
 /// Counts what has been done since the last stop.
 #[derive(Default)]
 pub struct Work {
@@ -12,13 +15,13 @@ pub struct Work {
 }
 
 impl Work {
-    /// Stops for once after so much work: about 0.2 ms.
-    const STOP: u32 = 256;
-
+    /// So much has been done. Stops once for each piece that this makes.
     pub async fn step(&mut self, much: u32) {
         self.since += much;
-        if self.since >= Self::STOP {
+        while self.since >= STOP {
+            let rest = self.since - STOP;
             self.stop().await;
+            self.since = rest;
         }
     }
 

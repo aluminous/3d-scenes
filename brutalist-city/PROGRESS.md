@@ -1,12 +1,12 @@
 # Port to Rust and WebGPU: where it stands
 
-The original page (`index.html`, `js/`) is kept as the reference. Flaws found in it on the way are fixed in both versions.
+The original page, in JavaScript and WebGL 2, was the reference. Flaws found in it on the way were fixed in both versions. Since December 2026 it is only in the history, see `README.md`.
 
 | Step | State |
 | --- | --- |
 | Bugs of the original | looked for before and during the port, about 95 fixed, see below |
 | Port: city, halls, things, vehicles, people, traffic, weather, renderer | done |
-| Numbers compared with the original (`tools/numbers.mjs`) | all the same, about 65 million values in seven sets |
+| Numbers compared with the original | all the same, about 65 million values in seven sets |
 | Picture compared with the original (`tools/shots.txt`) | matched: 16 views differ by 0.3 to 1.1 of 255 on average. Since then it goes its own way on purpose, see "Beyond the original" |
 | Speed compared with the original | matched, then faster: see "Speed" |
 | Review of the Rust code by fresh eyes | done: renderer and shells, city and halls, people and traffic, shaders, and once more everything that came after |
@@ -99,12 +99,16 @@ A trial on the same Apple M5. How far pictures made of fewer pixels are from tho
 - When nothing moves, both flicker about as little.
 - Tried without gain: jitter that repeats sooner, counting frames, comparing colors in gamma.
 
+## In a browser
+
+- What the city hides is not left out there. The lists are only used once a frame has shown that they are right, and that frame cannot be counted: wgpu 31 does not hand `occlusion_query_set` on to the browser. Until December 2026 the page lost a frame over it. Judging the lists without the counts would make the page faster, but it would not notice a driver that draws nothing from them.
+
 ## Choices
 
-- A core library without any browser code (`core/`), a small program that makes pictures and numbers without a window (`native/`), a web shell (`web/`).
-- Everything that decides what the city looks like works in 64-bit floats with the same order of random draws as the original, so that both can be compared number by number, not just by eye.
-- Shaders are written by hand in WGSL. Browsers without WebGPU get the original page.
-- The sound stays in JavaScript (`js/audio.js`), as it is made with the browser's own audio.
+- A core library without any browser code (`core/`), a small program that makes pictures without a window (`native/`), a web shell (`web/`).
+- Everything that decides what the city looks like works in 64-bit floats with the same order of random draws as the original, so that both could be compared number by number, not just by eye.
+- Shaders are written by hand in WGSL. Browsers without WebGPU get a message.
+- The sound stays in JavaScript (`web/sound.js`), as it is made with the browser's own audio.
 - Nothing beyond `Limits::downlevel_defaults()`, no optional features. Rays need both, so nothing else may depend on them.
 
 ## Fixed in both versions
@@ -127,7 +131,7 @@ A trial on the same Apple M5. How far pictures made of fewer pixels are from tho
   - `stones` and `road` are accepted now.
 - One shader for every material, 285 KB of SPIR-V, was taken for the cause at first and is now four, of about 130 KB at most, with the same picture. It may not have been needed.
 - Try it on more phones and graphics cards, and in Firefox and Safari. So far it has run on software drivers, on that phone and on an Apple M5. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
-- People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs` and `js/gait.js`).
+- People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs`).
 - **Rays took about a second a frame on the Adreno 830, because of a fault in its compiler. Avoided since 28 December 2026.** By day at 1014 x 2366, medium: 640 to 980 ms, or "Device is lost". Now 60 ms, and 64 at night, on a warm phone that takes 27 without rays and 54 without people. On a cool one it takes 16 without rays and 28.5 without people; with people it has not been measured cool.
   - `corner_of` in folk_rays.wgsl took the two bones of a corner and the share of the second out of one number with `unpack4xU8`. With the second bone as an index, `REST` in folk_pose.wgsl was read far behind its end, as if the share had not been cut off: 5 + 85 * 256 instead of 5. So 6,022 of 50,838 triangles were more than 1 km off, some at infinity, and every ray had to go through a tree with these in it. What naga makes of `unpack4xU8` is valid and right.
   - Shifts, `extractBits` and `unpack4x8unorm` * 255 all work there, checked with the places of all people read back: the same as on Mesa's software driver. The shifts stayed (`bytes_of`). The vertex shader gets its bytes one by one from the card and never had the trouble.

@@ -1,4 +1,4 @@
-//! Certain places and hours at which the port is compared with the original: the lines of tools/shots.txt.
+//! Certain places and hours at which pictures are taken: the lines of tools/shots.txt.
 
 use crate::env::Weather;
 use crate::math::{Vec3, v3};

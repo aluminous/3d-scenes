@@ -1,16 +1,14 @@
 //! Measures how fast the machine is, and decides how much it should draw.
 use grow::noise::lerp;
 
-/// What the time between two frames should be, in milliseconds.
-const WANTED_MS: f64 = 1000.0 / 60.0;
-
 /// Keeps the picture moving smoothly: draws fewer pixels when frames take too long, and asks for a lower tier when that
 /// is not enough.
 pub struct Pace {
     /// Share of the tier's pixels in use for the scene.
     pub scale: f64,
-    /// Typical time between two frames, in milliseconds.
+    /// Typical time between two frames, in milliseconds, and what it should be.
     pub frame_ms: f64,
+    pub wanted_ms: f64,
     /// Frames seen so far (the first ones say little), seconds since the last change, and how often the resolution may
     /// still go up again.
     frames: u32,
@@ -20,7 +18,7 @@ pub struct Pace {
 
 impl Default for Pace {
     fn default() -> Self {
-        Pace { scale: 1.0, frame_ms: 16.0, frames: 0, since: f64::INFINITY, raises: 2 }
+        Pace { scale: 1.0, frame_ms: 16.0, wanted_ms: 1000.0 / 60.0, frames: 0, since: f64::INFINITY, raises: 2 }
     }
 }
 
@@ -36,7 +34,7 @@ impl Pace {
         if !auto || self.frames <= 50 {
             return false;
         }
-        if self.frame_ms > WANTED_MS * 1.5 && self.since > 2.5 {
+        if self.frame_ms > self.wanted_ms * 1.5 && self.since > 2.5 {
             self.since = 0.0;
             if self.scale <= 0.62 {
                 return true;
@@ -46,7 +44,7 @@ impl Pace {
             if self.raises < 2 {
                 self.raises = 0;
             }
-        } else if self.frame_ms < WANTED_MS * 1.1 && self.since > 8.0 && self.scale < 1.0 && self.raises > 0 {
+        } else if self.frame_ms < self.wanted_ms * 1.1 && self.since > 8.0 && self.scale < 1.0 && self.raises > 0 {
             self.since = 0.0;
             self.raises -= 1;
             self.scale = (self.scale * 1.12).min(1.0);
@@ -106,5 +104,13 @@ mod tests {
         let less = run(33.0, 4.0);
         assert!(less < more);
         assert_eq!(run(16.7, 60.0), less);
+    }
+
+    /// Thirty pictures a second, if somebody chose that, are no slow machine.
+    #[test]
+    fn pace_knows_what_is_wanted() {
+        let mut pace = Pace { wanted_ms: 1000.0 / 30.0, ..Pace::default() };
+        assert!((0..3000).all(|_| !pace.tick(1.0 / 30.0, true)));
+        assert_eq!(pace.scale, 1.0);
     }
 }

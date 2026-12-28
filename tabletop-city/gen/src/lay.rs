@@ -21,7 +21,6 @@ pub const TOWN: Frame = Frame { x0: -2688.0, z0: -3088.0, cell: 16.0, nx: 337, n
 
 /// Builds any place but the river city.
 pub fn build_place(id: PlaceId, seed: f64) -> (City, Ctx) {
-    step!("buildPlace", begin(id, seed));
     let (mut city, mut cx) = begin(id, seed);
     let place = cx.place.clone();
     place.lines(&mut city, &mut cx);
@@ -118,7 +117,6 @@ pub struct Link {
 }
 /// Carries a street over the water: joins the two halves of a grid line that end on facing quays, nearest to (x, z).
 pub fn join_bridge(city: &mut City, cx: &Ctx, x: f64, z: f64, kind: Bridge, o: Join) -> Option<Link> {
-    step!("joinBridge", None);
     let (run, a, b) = facing_ends(cx, [x, z], &o)?;
     let (len, deck) = (dist2(a, b), Rc::new(span(cx, a, b, o.rise)));
     let w = if run.wide { cx.grids[run.grid].plan.wide } else { 7.0 };

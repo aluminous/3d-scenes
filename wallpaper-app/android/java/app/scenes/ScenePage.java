@@ -37,6 +37,9 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private SurfaceView view;
     private View hour, rays, gsr2; // the last two: switches for what the scene can do besides, if it can
     private TextView speed, aboutRays;
+    private FrameLayout root;
+    private Hands hands;
+    private Panel panel; // or a Drawer, on phones that can't show the panel
     private boolean measuring;
 
     @Override protected void onCreate(Bundle b) {
@@ -48,7 +51,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         general = getSharedPreferences("app", MODE_PRIVATE);
         getWindow().setDecorFitsSystemWindows(false);
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(scene.color);
         view = new SurfaceView(this);
         view.setContentDescription(scene.name);
@@ -56,14 +59,12 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         view.setOnTouchListener((v, e) -> { stage.touch(e, v.getWidth(), v.getHeight()); return true; });
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
         stage = new Stage(this, scene);
-        Drawer drawer = drawer();
         if (scene.byHand()) {
             stage.control();
             view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // what lies over it has the name
-            Hands hands = new Hands(this, scene, stage);
+            hands = new Hands(this, scene, stage);
             root.addView(hands, new FrameLayout.LayoutParams(-1, -1));
             hands.post(hands::requestFocus);
-            drawer.onMove = hands::makeWay;
         }
         speed = Ui.text(this, "", 13, Color.WHITE);
         speed.setFontFeatureSettings("tnum");
@@ -73,10 +74,50 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         FrameLayout corner = new FrameLayout(this);
         corner.addView(speed, new FrameLayout.LayoutParams(-2, -2));
         Ui.inset(corner, in);
-        root.addView(corner, new FrameLayout.LayoutParams(-2, -2));
-        root.addView(drawer, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-2, -2);
+        at.topMargin = Ui.dp(this, 130); // the panel has its title there
+        root.addView(corner, at);
+        try { panel(); }
+        catch (RuntimeException e) { panel = null; } // a phone without a WebView
+        if (panel == null) addDrawer();
         setContentView(root);
         lastCrash();
+    }
+    private void addDrawer() {
+        Drawer drawer = drawer();
+        if (hands != null) drawer.onMove = hands::makeWay;
+        root.addView(drawer, new FrameLayout.LayoutParams(-1, -1));
+    }
+    private void panel() {
+        panel = new Panel(this, scene, new Panel.Page() {
+            @Override public void act(String what) {
+                switch (what) {
+                    case "use": use(); break;
+                    case "benchmark": bench(); break;
+                    case "license": license(); break;
+                    case "overlay": watch(true); break;
+                }
+            }
+            @Override public void aside(boolean on) {
+                if (hands == null) return;
+                hands.makeWay(on ? 0 : 1);
+                if (on) hands.requestFocus();
+            }
+            @Override public void fail(String why) {
+                if (panel == null || isDestroyed()) return;
+                android.util.Log.w("scenes", why + " The drawer takes over.");
+                root.removeView(panel);
+                panel.close();
+                panel = null;
+                addDrawer();
+                if (hands != null) hands.onTap = hands.onH = () -> {};
+                if (rays != null) view.post(able);
+            }
+        });
+        root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+        if (hands == null) return;
+        hands.onTap = panel::tapped;
+        hands.onH = panel::toggle;
     }
     @Override protected void onStart() {
         super.onStart();
@@ -86,9 +127,11 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         stage.show(true);
         watch(true);
         view.postDelayed(check, 4000);
-        if (rays != null) view.post(able);
+        if ((scene.can & Scene.RAYS) != 0) view.post(able);
+        if (panel != null) panel.onResume();
     }
     @Override protected void onStop() {
+        if (panel != null) panel.onPause();
         view.removeCallbacks(check);
         view.removeCallbacks(able);
         watch(false);
@@ -97,7 +140,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         if (measuring) stage.trim(); // the benchmark gets the memory
         super.onStop();
     }
-    @Override protected void onDestroy() { stage.close(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (panel != null) { root.removeView(panel); panel.close(); panel = null; } stage.close(); super.onDestroy(); }
     @Override public void surfaceCreated(SurfaceHolder h) {}
     @Override public void surfaceChanged(SurfaceHolder h, int format, int width, int height) { stage.window(h, width, height); }
     @Override public void surfaceDestroyed(SurfaceHolder h) { stage.noWindow(); }
@@ -144,20 +187,23 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         if ((scene.can & Scene.GSR2) != 0) {
             list.addView(gsr2 = extra(Scene.GSR2, "gsr2"));
             TextView about = note("Draws fewer pixels and fills in the others: less work for the phone, and a little softer. Snapdragon Game Super Resolution 2, by Qualcomm. Tap here for its license.");
-            about.setOnClickListener(v -> message("The license of GSR 2", Scene.asset(this, "gsr2-license.txt")));
+            about.setOnClickListener(v -> license());
             list.addView(about);
         }
 
         list.addView(Ui.choice(this, "Show the speed, for every scene", new String[] { "Off", "On" }, general.getBoolean("speed", false) ? 1 : 0, i -> { general.edit().putBoolean("speed", i == 1).apply(); watch(true); }));
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, Ui.dp(this, 48));
         at.topMargin = Ui.dp(this, 16);
-        list.addView(Ui.quiet(this, "Benchmark", v -> { measuring = true; startActivity(new Intent(this, BenchPage.class).putExtra("scene", scene.id)); }), at);
+        list.addView(Ui.quiet(this, "Benchmark", v -> bench()), at);
         return new Drawer(this, Ui.text(this, scene.name, 22, Color.WHITE), list, Ui.button(this, "Set as wallpaper", v -> use()), this::free);
     }
 
+    private void bench() { measuring = true; startActivity(new Intent(this, BenchPage.class).putExtra("scene", scene.id)); }
+    private void license() { message("The license of GSR 2", Scene.asset(this, "gsr2-license.txt")); }
     private View extra(int which, String key) { return Ui.choice(this, Scene.names(which), new String[] { "Off", "On" }, chosen.getBoolean(key, false) ? 1 : 0, i -> chosen.edit().putBoolean(key, i == 1).apply()); }
     /** Puts a switch up once more, as it is set now. */
     private View again(View old, int which, String key) {
+        if (old == null) return null; // the panel sees it by itself
         ViewGroup list = (ViewGroup) old.getParent();
         View now = extra(which, key);
         int at = list.indexOfChild(old);
@@ -181,8 +227,9 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
                     chosen.edit().putBoolean("rays", false).apply();
                     rays = again(rays, Scene.RAYS, "rays");
                 }
-                Ui.off(rays);
-                aboutRays.setText("This phone's graphics chip can't trace rays, or its driver doesn't say so.");
+                String why = "This phone's graphics chip can't trace rays, or its driver doesn't say so.";
+                if (panel != null) panel.noRays(why);
+                else { Ui.off(rays); aboutRays.setText(why); }
             }
         }
     };

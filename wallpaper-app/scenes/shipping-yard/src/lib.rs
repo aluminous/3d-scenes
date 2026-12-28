@@ -2,7 +2,7 @@
 #[macro_use]
 mod adapter;
 
-use adapter::{Core, Input};
+use adapter::{abi::{HDR, METALFX}, Core, Input};
 use overgrown_yard::app::App;
 use overgrown_yard::render::{gpu::Gpu, Quality, Renderer};
 use overgrown_yard::scene::Builder;
@@ -36,6 +36,7 @@ impl Yard {
 }
 
 impl Core for Yard {
+    const EXTRAS: u32 = METALFX | HDR;
     // written for what every browser with WebGPU offers; a phone with less still gets to try
     fn limits(phone: Limits) -> Limits { Limits::default().or_worse_values_from(&phone) }
 
@@ -50,6 +51,7 @@ impl Core for Yard {
         let size = (270, 480);
         let mut renderer = Renderer::new(Gpu { dev: device, q: queue }, &app.yard.world, size, 1.0, format, Quality::tier(quality as usize));
         app.yard.world.bank.drop_data();
+        if i.extras & METALFX != 0 { renderer.use_metalfx(); }
         // a few pictures out of sight, so that the light has settled in the first one shown
         let hidden = renderer.gpu.target("warm up", size.0, size.1, format);
         for _ in 0..12 {

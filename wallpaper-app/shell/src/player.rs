@@ -71,6 +71,7 @@ struct State {
     page: f32,
     touch: [f32; 3],
     screen: f32, // pictures a second that the display shows just now
+    headroom: f32, // how many times brighter than a white page it can be
     hands: Option<Hands>, // none where the scene only plays
     frames: u64,
     watch: bool, // measure the frames
@@ -126,7 +127,7 @@ impl Player {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 window: None, id: 0, held: 0, visible: false, fresh: false, resumed: false, tempo: Tempo::default(), covered: false, still: None, quit: false, rest: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
-                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], screen: f32::MAX, hands: None, frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None,
+                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], screen: f32::MAX, headroom: 1.0, hands: None, frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None,
             }),
             wake: Condvar::new(),
         });
@@ -172,6 +173,8 @@ impl Player {
     pub fn still(&self, base: Option<PathBuf>) { self.shared.lock().still = base; }
     /// How many pictures a second the display shows just now. A scene that aimed for more would take every frame for a late one.
     pub fn screen(&self, rate: f32) { if rate >= 1.0 { self.shared.lock().screen = rate; } }
+    /// How many times brighter than a white page the display can be just now, for scenes with HDR switched on.
+    pub fn headroom(&self, times: f32) { self.shared.lock().headroom = times.max(1.0); }
     /// From now on the scene can be controlled. `thumb`: a finger in the lower left holds a thumb stick, for scenes in which one can walk.
     pub fn control(&self, thumb: bool) { self.shared.lock().hands.get_or_insert_with(|| Hands::new(thumb)).thumb = thumb; }
     /// Tells the hands something, if the scene can be controlled.
@@ -229,6 +232,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
     let mut busy = None::<Instant>; // when the last frame began, if it was drawn and nothing else has happened since
     let mut missed = Moves::default(); // what was done by hand since the last frame that was drawn
     let mut kept = HashMap::<PathBuf, (Instant, [f32; MAX_SETTINGS])>::new(); // the last picture that was kept in each place
+    let mut again = None; // the window that still shows the last picture of a scene that is made again on purpose
     let (mut watched, mut seen) = (false, None::<Instant>); // whether the scene measures its frames, and when it last drew one, none if out of sight since
     let release = |scene: &Option<Scene>, on: &mut Option<Attached>| {
         if let Some(old) = on.take() {
@@ -275,7 +279,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
 
         // first time, or the graphics device was lost: load it, holding no window meanwhile
         if !scene.as_ref().is_some_and(|x| x.ready) {
-            let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, extras: look.extras, ..Default::default() };
+            let first = Input { dt: 0.0, hour: s.clock.now(), page: s.page, settings: look.settings, extras: look.extras, headroom: s.headroom, ..Default::default() };
             let still = s.still.clone();
             drop(s);
             let p = unsafe { (api.open)(files.crash.as_ptr(), files.keep.as_ptr(), look.extras) };
@@ -284,7 +288,8 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
                 let extras = unsafe { (api.extras)(p) };
                 s = shared.lock();
                 s.extras = Some(extras);
-                if s.id == id {
+                // the last picture stays until the new scene has one, so that both can be compared
+                if s.id == id && again != Some(id) {
                     s.held = id;
                     drop(s);
                     let picture = still.and_then(|f| still::load(&f, window.width, window.height, first.hour, &first.settings));
@@ -297,6 +302,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
                 drop(s);
                 drop(window);
                 x.ready = unsafe { (api.load)(p, look.quality, &first) };
+                again = None;
                 if x.ready { scene = Some(x); missing = Some(why(api, "")).filter(|m| !m.is_empty()); }
             }
             s = shared.lock();
@@ -340,7 +346,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         let (part, native) = share.next(look.resolution, look.most, covered);
         let (tilt, down) = s.motion.next(real);
         let moves = s.hands.as_mut().map_or(Moves::default(), |h| h.next(dt).after(&missed));
-        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings, extras: look.extras, share: part, native, moves };
+        let input = Input { dt, hour: s.clock.now(), page: s.page, tilt, down, touch: s.touch, settings: look.settings, extras: look.extras, share: part, native, headroom: s.headroom, moves };
         let still = s.still.clone();
         let watch = s.watch;
         drop(s);
@@ -353,7 +359,13 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         if answer == DRAWN { o.seen = still.map(|still| Seen { input, still, covered }); }
         let mut cost = Cost::default();
         if watch && answer == DRAWN { unsafe { (api.cost)(p, &mut cost) } }
-        if answer == LOST || answer == RENEW { release(&scene, &mut on); scene = None; failures += (answer == LOST) as u32; }
+        if answer == LOST || answer == RENEW {
+            release(&scene, &mut on);
+            again = (answer == RENEW).then_some(id);
+            if again.is_some() { unsafe { (api.leave)(p) } }
+            scene = None;
+            failures += (answer == LOST) as u32;
+        }
         next = if answer == DRAWN { (next + step).max(Instant::now().checked_sub(step).unwrap_or(now)) } else { Instant::now() + Duration::from_millis(30) + if answer == LOST { pause(failures).max(if tried == 0 { Duration::ZERO } else { SECOND_THOUGHTS }) } else { Duration::ZERO } };
         let loss = (answer == LOST).then(|| why(api, "The graphics device stopped."));
         let mut trouble = loss.clone().filter(|_| drawn == 0);

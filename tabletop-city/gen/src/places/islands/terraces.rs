@@ -18,7 +18,6 @@ struct Floor {
 
 /// A tower of round floors that swell, shrink and drift as they rise, with planting round every edge.
 pub fn terraces(city: &mut City, _: &Ctx, plot: &Plot) {
-    step!("L_.terraces");
     let site = fit_rect(plot.p);
     let size = site.w.min(site.d) * 0.4;
     let base = chamfer(&rect_poly(site.c, site.u, site.w * 0.94, site.d * 0.94), 0.2);

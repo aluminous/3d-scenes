@@ -38,7 +38,6 @@ pub mod people;
 pub mod place;
 pub mod places;
 pub mod plan;
-pub mod probe;
 pub mod random;
 pub mod river;
 pub mod roads;
@@ -56,11 +55,6 @@ pub mod waterfront;
 pub mod wild;
 pub mod world;
 
-#[cfg(feature = "tools")]
-pub mod cases;
-#[cfg(feature = "tools")]
-pub mod check;
-
 /// What nearly every builder needs.
 pub mod prelude {
     pub use crate::builder::*;
@@ -76,6 +70,5 @@ pub mod prelude {
     pub use crate::random::*;
     pub use crate::shapes::*;
     pub use crate::shore::*;
-    pub use crate::step;
     pub use std::rc::Rc;
 }

@@ -165,7 +165,6 @@ fn fade_out(cx: &Ctx, ground: &mut Field, mut off: Vec<Option<f32>>) {
 /// Where the level ground of a block blends into the slopes, the shelf of a mountain road stays as it is, except beside
 /// houses. The woods stand there already; they rise and sink with the ground.
 pub fn keep_shelves(city: &mut City, cx: &mut Ctx) {
-    step!("keepShelves");
     let Some(land) = &cx.land else { return };
     // the squares of the raster under a house reach this far out
     const AROUND: f64 = 23.0;

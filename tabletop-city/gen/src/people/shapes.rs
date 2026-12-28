@@ -64,7 +64,6 @@ fn tube(b: &mut Buf, rings: &[Ring], n: u32, m: &Mat) {
 
 /// Shape of a person; `fine` for close by.
 pub fn person(fine: bool) -> Buf {
-    step!("personGeometry", Buf::default());
     single(if fine { fine_person } else { plain_person })
 }
 fn fine_person(b: &mut Builder) {
@@ -177,7 +176,6 @@ fn plain_person(b: &mut Builder) {
 
 /// A dog, drawn large and shown at less than half the size of its owner, so that its legs swing from the same hips.
 pub fn dog() -> Buf {
-    step!("dogGeometry", Buf::default());
     single(|b| {
         let coat = part(TOP).tone(244.0);
         let body = [

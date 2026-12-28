@@ -33,7 +33,6 @@ fn on_circle(c: P2, a: f64, r: f64, y: f64) -> P3 {
 }
 /// Builds a landmark; kinds that nobody knows become a pocket park.
 pub fn landmark(city: &mut City, cx: &Ctx, kind: &str, plot: &Plot) {
-    step!("landmark");
     let build = match kind {
         "park" => park,
         "square" => square,

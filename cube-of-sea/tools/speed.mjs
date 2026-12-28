@@ -1,8 +1,7 @@
 // node tools/speed.mjs [quality] [width] [height]
 //
 // Opens web/dist with #speed at the end of its address, and prints what the page then finds out: how long a frame of
-// each cube takes, with WebGL and with WebGPU. Here Chromium draws in software, with one driver for WebGL and another one
-// for WebGPU, so the two columns only compare with those of another run. Keep the machine quiet.
+// each cube takes. Here Chromium draws in software, so that only compares with another run. Keep the machine quiet.
 
 import { open, serve, stop } from './browser.mjs';
 
