@@ -5,7 +5,7 @@ Each scene is its own program with its own renderer. This folder holds the few p
 | Folder | What it is | Who uses it |
 |---|---|---|
 | `web/wasm.sh` | Compiles a crate to WebAssembly, runs wasm-bindgen and wasm-opt. The options are at its top. | every scene's `build.sh` for the web page |
-| `headless/` | A graphics device without a window, a canvas, reading it back, PNG files | every scene's tool for pictures and timing |
+| `headless/` | A graphics device without a window, a canvas, reading it back, PNG files. [How to draw every scene with it](headless/README.md), also without a graphics card | every scene's tool for pictures and timing |
 | `timer/` | How long each pass of a frame takes on the graphics card | the cores of brutalist-city, rolling-dunes, tabletop-city and windy-hill, and their tools |
 
 The crates are no workspace of their own: a scene names them by path, and they are built with the scene's versions, as its
