@@ -1,0 +1,23 @@
+{
+  "id": "archipelago", "name": "Above the archipelago", "about": "Islands and clouds from above, following the time of day.",
+  "color": "#1d5fa8",
+  "theme": { "ink": "#fff6e2", "paper": "#142654", "accent": "#ffd58c", "round": 18 },
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly"],
+  "settings": [
+    { "id": "squalls", "name": "Squalls", "choices": ["Off", "A few", "Many"], "default": 0 },
+    { "id": "clouds", "name": "Clouds", "from": 0, "to": 1, "default": 0.5 },
+    { "id": "islands", "name": "Islands", "choices": ["1", "2", "3", "4"], "default": 0 }
+  ],
+  "live": [
+    { "id": "land", "name": "Or others", "actions": [{ "id": "new", "name": "New islands" }] },
+    { "id": "gaze", "name": "Look", "choices": ["Down at the islands", "Up at the sky"] },
+    { "id": "passes", "name": "A day takes", "choices": ["Sun stands still", "10 minutes", "4 minutes", "1 minute"], "values": [0, 600, 240, 60], "default": 2 },
+    { "id": "still", "name": "Stand still", "toggle": true },
+    { "id": "quality", "choices": ["Auto", "Low", "Medium", "High", "Ultra"], "values": [4, 0, 1, 2, 3], "default": 0 }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["islands", "land", "gaze", "motion"] },
+    { "name": "Weather", "controls": ["hour", "passes", "still", "clouds", "squalls"] },
+    { "name": "Performance", "controls": ["performance"] }
+  ]
+}

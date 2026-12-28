@@ -1023,6 +1023,7 @@ name = "web"
 version = "0.1.0"
 dependencies = [
  "archipelago",
+ "controls",
  "js-sys",
  "wasm-bindgen",
  "wasm-bindgen-futures",

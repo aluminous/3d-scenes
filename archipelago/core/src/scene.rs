@@ -43,6 +43,8 @@ pub struct Scene {
     pub thrift: bool,
     /// How much of the usual sharpness is drawn, along an edge. Less is less work, and the screen surface keeps its size. Counts from the next `resize` on.
     pub share: f64,
+    /// How much of the view's own pixels is drawn, along an edge, whatever the level says. Counts from the next `resize` on.
+    pub fixed: Option<f64>,
     /// Time stands still, but one can still look around, and fly by hand.
     pub paused: bool,
     /// No lightning, for those who want little motion.
@@ -123,7 +125,7 @@ impl Scene {
         };
         let empty = || gpu.device.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::VERTEX, mapped_at_creation: false });
         let mut me = Scene {
-            thrift: false, share: 1.0, paused: false, calm: false, skip: 0,
+            thrift: false, share: 1.0, fixed: None, paused: false, calm: false, skip: 0,
             shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), s, level, pipes, slots, sized: None, groups: HashMap::new(),
             n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt, s.course, s.pace], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
             cells: Default::default(), bolt: 6.0, met: Meteor { a: [0.0, 0.0, 1.0, 0.0], b: [0.0, 0.0, 1.0, 0.0], t: 7.0, ..Default::default() },
@@ -213,8 +215,9 @@ impl Scene {
         let (q, dpr) = (&Q[self.level], dpr.min(2.0));
         let k = (q.px / (cw * ch * dpr * dpr)).sqrt().min(1.0);
         let px = |v: f64, k: f64| round(v * dpr * k).max(2.0) as u32;
+        let (k, drawn) = self.fixed.map_or((k, k * self.share), |f| (f, f));
         let can = [px(cw, k.max(0.75 / dpr)), px(ch, k.max(0.75 / dpr))];
-        let (w, h) = (px(cw, k * self.share), px(ch, k * self.share));
+        let (w, h) = (px(cw, drawn), px(ch, drawn));
         let (lw, lh) = ((w as f64 * q.cs).ceil() as u32, (h as f64 * q.cs).ceil() as u32);
         self.view = [cw, ch, dpr];
         if self.sized.as_ref().is_some_and(|z| (z.w, z.he, z.lw, z.lh, z.can) == (w, h, lw, lh, can)) { return can; }
