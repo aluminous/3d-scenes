@@ -15,16 +15,17 @@
   ],
   "benchmark": {
     "name": "Parts of ray tracing",
-    "parts": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "apart", "quick", "mended"],
+    "parts": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "mended", "steps", "loop", "whole"],
     "cases": [
       { "name": "By day, no rays", "hour": 15 },
       { "name": "City and things", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves"] },
-      { "name": "Only getting ready, as it was", "hour": 15, "with": ["things", "people", "leaves", "apart", "quick"] },
-      { "name": "And people, mended", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "apart", "quick", "mended"] },
+      { "name": "Only getting ready, as it was", "hour": 15, "with": ["things", "people", "leaves"] },
+      { "name": "The same in two steps", "hour": 15, "with": ["things", "people", "leaves", "steps"] },
+      { "name": "The same in a loop", "hour": 15, "with": ["things", "people", "leaves", "loop"] },
+      { "name": "The same with both bones", "hour": 15, "with": ["things", "people", "leaves", "whole"] },
       { "name": "At night, no rays", "hour": 23 },
-      { "name": "At night, mended", "hour": 23, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "apart", "quick", "mended"] },
-      { "name": "Mended, one tree for all", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "quick", "mended"] },
-      { "name": "Mended, built with care", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "apart", "mended"] }
+      { "name": "At night, all rays, two steps", "hour": 23, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "steps"] },
+      { "name": "By day, all rays, two steps", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "steps"] }
     ]
   }
 }
