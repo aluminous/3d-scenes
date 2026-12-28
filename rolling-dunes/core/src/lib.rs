@@ -4,6 +4,7 @@ pub mod bedrock;
 pub mod camera;
 mod charts;
 mod crests;
+mod desk;
 mod drifts;
 pub mod film;
 mod flights;

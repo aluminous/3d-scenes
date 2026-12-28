@@ -21,7 +21,7 @@ use crate::sites::Site;
 use crate::sky::{self, Lamps, Sky};
 use crate::slides::Slides;
 use crate::streamers::Streamers;
-use crate::terrain::{self, Terrain};
+use crate::terrain::{self, Rush, Terrain};
 use crate::track::{Kind as Sort, Track};
 use crate::upscale::{Small, Upscale};
 use crate::work::{now, Work};
@@ -885,6 +885,11 @@ impl Scene {
         (self.here.origin, self.here.place) != (self.terrain.origin, self.wanted)
     }
 
+    /// What lies in the middle and how wide the picture is, in meters, while a new land is shown from above. For tests.
+    pub fn from_above(&self) -> Option<([f32; 2], f32)> {
+        self.map.as_ref().filter(|_| self.above()).and_then(Map::seen)
+    }
+
     /// Whether a new land is shown from above, because it is still being made.
     fn above(&self) -> bool {
         self.waits() && self.open && !self.terrain.origin.is_first() && self.map.is_some()
@@ -895,12 +900,21 @@ impl Scene {
     pub fn work(&mut self, dt: f32) -> bool {
         if self.waits() {
             let which = PLACES[self.wanted].land;
-            // nobody should notice what is made while something else is shown
-            self.terrain.go_on(&self.gpu, which, dt, if self.open { 0.040 } else { 0.006 });
+            let moves = self.above() && self.map.as_ref().is_some_and(Map::moves);
+            let rush = match self.open {
+                false => Rush::Beside,
+                true if moves => Rush::Moving,
+                true => Rush::Still,
+            };
+            self.terrain.go_on(&self.gpu, which, dt, rush);
             if self.open && self.map.is_none() {
                 self.map = Some(Map::new(&self.gpu, self.format));
             }
             if self.terrain.has(which) {
+                // who comes down from above gets there first
+                if dt > 0. && self.above() && self.map.as_ref().is_some_and(|m| !m.arrived()) {
+                    return false;
+                }
                 // what is shown now goes dark first
                 self.fade += dt;
                 if self.fade < FADE && dt > 0. {

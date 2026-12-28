@@ -5,6 +5,7 @@
 use crate::land::{Land, Level, N};
 use crate::places::{Place, Which, PLACES};
 use crate::rocks::Outcrop;
+use crate::work::Work;
 
 /// Which way one looks, against the way of the place, in degrees, and how much that counts.
 const TURNS: [(f32, f32); 14] = [
@@ -69,7 +70,8 @@ pub fn sights(land: impl Fn(Which) -> Land) -> Vec<u8> {
 
 /// How unlike the ground is to what is known of a place, for every spot of a grid: `n` of them each way, `by` cells apart, from
 /// the cell `first` on.
-fn unlike(
+#[allow(clippy::too_many_arguments)]
+async fn unlike(
     level: &Level,
     place: usize,
     sight: &[f32; MANY],
@@ -77,6 +79,7 @@ fn unlike(
     n: usize,
     by: i32,
     round: bool,
+    work: &mut Work,
 ) -> Vec<f32> {
     let p = &PLACES[place];
     let on = |k: i32| if round { k.rem_euclid(N as i32) } else { k.clamp(0, N as i32 - 1) } as usize;
@@ -102,22 +105,26 @@ fn unlike(
                 let off = (row[on(first[0] + i as i32 * by + to[0])] - here[j * n + i] - wanted) * scale;
                 sum[j * n + i] += much * (off * off).min(0.06);
             }
+            work.step(n as u32 / 256 + 1).await;
         }
     }
     sum
 }
 
 /// The least of what is round about, up to `r` spots away, on a land that goes round.
-fn least(v: &[f32], n: usize, r: usize) -> Vec<f32> {
+async fn least(v: &[f32], n: usize, r: usize, work: &mut Work) -> Vec<f32> {
     let mut v = v.to_vec();
     for step in [1, n] {
         let other = if step == 1 { n } else { 1 };
-        v = (0..n * n)
-            .map(|i| {
+        let mut next = Vec::with_capacity(n * n);
+        for j in 0..n {
+            next.extend((j * n..(j + 1) * n).map(|i| {
                 let (k, line) = (i / step % n, i / other % n * other);
                 (0..=2 * r).map(|d| v[line + (k + n + d - r) % n * step]).fold(f32::MAX, f32::min)
-            })
-            .collect();
+            }));
+            work.step(((n * r) >> 9) as u32).await;
+        }
+        v = next;
     }
     v
 }
@@ -136,50 +143,62 @@ const TOGETHER: f32 = 130.;
 
 /// Where the places of a piece of land are on another one, as far as its widest square tells. `rocky`: how many rocks there are,
 /// 0 to 1.
-pub fn find(which: Which, land: &Level, rocks: &[Outcrop], rocky: impl Fn(f32, f32) -> f32) -> Vec<(usize, [f32; 2])> {
+pub async fn find(
+    which: Which,
+    land: &Level,
+    rocks: &[Outcrop],
+    rocky: impl Fn(f32, f32) -> f32,
+    work: &mut Work,
+) -> Vec<(usize, [f32; 2])> {
     let n = N / 2;
     let step = 2. * land.cell;
     let at = |i: usize| [(i % n) as f32 * step, (i / n) as f32 * step];
-    let bare: Vec<f32> = (0..n * n).map(|i| rocky((i % n) as f32 * step, (i / n) as f32 * step)).collect();
+    let mut bare = Vec::with_capacity(n * n);
+    for j in 0..n {
+        bare.extend((0..n).map(|i| rocky(i as f32 * step, j as f32 * step)));
+        work.step(n as u32 / 8).await;
+    }
     // rocks close by, or far ahead
     let rocks_at = |i: usize, to: f32, far: f32| {
         let (s, c) = to.to_radians().sin_cos();
         let on = |v: f32| (v / step).round().rem_euclid(n as f32) as usize % n;
         bare[on((i / n) as f32 * step + s * far) * n + on((i % n) as f32 * step + c * far)]
     };
-    let maps: Vec<(usize, Vec<f32>)> = (of(which).iter().filter(|p| **p != 8))
-        .map(|place| {
-            let p = &PLACES[*place];
-            let mut v = unlike(land, *place, &known(*place)[0], [0; 2], n, 2, true);
-            for (i, v) in v.iter_mut().enumerate() {
-                let close = [0., 0.25, 0.5, 0.75].map(|k| rocks_at(i, k * 360., 8. * land.cell));
-                *v += 0.5 * close.iter().fold(rocks_at(i, 0., 0.), |a, b| a.max(*b));
-                // one stands on sand
-                *v += 0.5 * land.bare(at(i));
-                // where one looks far some rocks are welcome
-                let ahead: &[f32] = match place {
-                    1 => &[1500., 2200., 3000.],
-                    3 => &[180., 300., 450.],
-                    _ => &[],
-                };
-                let seen = ahead.iter().map(|far| rocks_at(i, p.to, *far)).fold(0., f32::max);
-                *v += 0.02 * (1. - seen) * f32::from(u8::from(!ahead.is_empty()));
+    let mut maps: Vec<(usize, Vec<f32>)> = vec![];
+    for place in of(which).iter().filter(|p| **p != 8) {
+        let p = &PLACES[*place];
+        let mut v = unlike(land, *place, &known(*place)[0], [0; 2], n, 2, true, work).await;
+        for (i, v) in v.iter_mut().enumerate() {
+            if i % n == 0 {
+                work.step(n as u32 / 32).await;
             }
-            (*place, v)
-        })
-        .collect();
+            let close = [0., 0.25, 0.5, 0.75].map(|k| rocks_at(i, k * 360., 8. * land.cell));
+            *v += 0.5 * close.iter().fold(rocks_at(i, 0., 0.), |a, b| a.max(*b));
+            // one stands on sand
+            *v += 0.5 * land.bare(at(i));
+            // where one looks far some rocks are welcome
+            let ahead: &[f32] = match place {
+                1 => &[1500., 2200., 3000.],
+                3 => &[180., 300., 450.],
+                _ => &[],
+            };
+            let seen = ahead.iter().map(|far| rocks_at(i, p.to, *far)).fold(0., f32::max);
+            *v += 0.02 * (1. - seen) * f32::from(u8::from(!ahead.is_empty()));
+        }
+        maps.push((*place, v));
+    }
     let best = |v: &[f32]| (0..n * n).min_by(|a, b| v[*a].total_cmp(&v[*b])).expect("a land");
     let mut found = vec![];
     if which == Which::Pan {
         found.extend(maps.iter().map(|(place, v)| (*place, at(best(v)))));
-        found.push((8, before_rocks(land, rocks)));
+        found.push((8, before_rocks(land, rocks, work).await));
         return found;
     }
     // where the first one is good, and the others are not far
     let r = (TOGETHER / step) as usize;
     let mut all = maps[0].1.clone();
     for (_, v) in &maps[1..] {
-        all.iter_mut().zip(least(v, n, r)).for_each(|(a, b)| *a += 0.6 * b);
+        all.iter_mut().zip(least(v, n, r, work).await).for_each(|(a, b)| *a += 0.6 * b);
     }
     let first = best(&all);
     found.push((maps[0].0, at(first)));
@@ -204,7 +223,7 @@ pub fn find(which: Which, land: &Level, rocks: &[Outcrop], rocky: impl Fn(f32, f
 }
 
 /// Where one stands before a rock as large as can be, with others round about and nothing in the way.
-fn before_rocks(land: &Level, rocks: &[Outcrop]) -> [f32; 2] {
+async fn before_rocks(land: &Level, rocks: &[Outcrop], work: &mut Work) -> [f32; 2] {
     let p = &PLACES[8];
     let (s, c) = p.to.to_radians().sin_cos();
     let side = land.side();
@@ -222,6 +241,7 @@ fn before_rocks(land: &Level, rocks: &[Outcrop]) -> [f32; 2] {
     for o in rocks.iter().filter(|o| o.half[0] > 12.) {
         // the rock may stand a little to the right, farther or nearer
         for k in 0..30 {
+            work.step(rocks.len() as u32 / 64 + 1).await;
             let far = o.half[0] * 0.6 + o.half[1] * 0.5 + 14. + 9. * (k % 5) as f32;
             let aside = -14. + 6. * (k / 5) as f32;
             let at = [o.at[0] - c * far + s * aside, o.at[1] - s * far - c * aside];
@@ -255,13 +275,13 @@ fn before_rocks(land: &Level, rocks: &[Outcrop]) -> [f32; 2] {
 }
 
 /// The same place more exactly, as a finer square tells: up to `reach` meters away. `k`: which square from the widest on.
-pub fn finer(place: usize, at: [f32; 2], level: &Level, k: usize, reach: f32) -> [f32; 2] {
+pub async fn finer(place: usize, at: [f32; 2], level: &Level, k: usize, reach: f32, work: &mut Work) -> [f32; 2] {
     let known = known(place);
     let (Some(sight), true) = (known.get(k), level.window().weight(at[0], at[1]) > 0.) else { return at };
     let by = ((reach / level.cell / 40.).ceil() as i32).max(1);
     let n = 2 * (reach / level.cell / by as f32) as usize + 1;
     let first = [0, 1].map(|k| ((at[k] - level.corner[k]) / level.cell).round() as i32 - (n / 2) as i32 * by);
-    let v = unlike(level, place, sight, first, n, by, false);
+    let v = unlike(level, place, sight, first, n, by, false, work).await;
     let half = (n / 2) as f32;
     // no farther than need be
     let cost = |i: usize| {
@@ -316,6 +336,7 @@ pub fn place(number: usize, at: [f32; 2], land: &Land) -> Place {
 mod tests {
     use super::*;
     use crate::scene::load;
+    use crate::work::now;
 
     /// What the program holds about the places is still true.
     #[test]
@@ -329,7 +350,7 @@ mod tests {
     fn places_are_found_again() {
         for which in [Which::Star, Which::Crest] {
             let land = load(which);
-            for (place, at) in find(which, &land.levels[0], &[], |_, _| 0.) {
+            for (place, at) in now(find(which, &land.levels[0], &[], |_, _| 0., &mut Work::default())) {
                 let p = PLACES[place].at;
                 let far = (at[0] - p[0]).hypot(at[1] - p[1]);
                 println!("{}: {far:.0} m away", PLACES[place].name);
