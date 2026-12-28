@@ -112,7 +112,7 @@ fn within(v: f32, low: f64, high: f64) -> f64 {
     clamp(if v.is_finite() { f64::from(v) } else { (low + high) / 2.0 }, low, high)
 }
 /// The light goes on by a small step every ten minutes, for most steps need clouds of their own.
-fn light(hour: f32) -> Hour {
+pub fn light(hour: f32) -> Hour {
     let hour = if hour.is_finite() { hour.rem_euclid(24.0) } else { 12.0 };
     match f64::from(hour) {
         h if (5.0..20.0).contains(&h) => Hour::At((h * 6.0).round() / 6.0),

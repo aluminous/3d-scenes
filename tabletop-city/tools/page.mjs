@@ -1,4 +1,4 @@
-// Clicks through the web page: every button, the keys, the mouse and two fingers, and says what does not do what it
+// Clicks through the web page: the controls, the keys, the mouse and two fingers, and says what does not do what it
 // should. For a page that web/build.sh has built:
 //
 //   node tools/page.mjs FOLDER [FOLDER_FOR_PICTURES]
@@ -14,7 +14,8 @@ const [folder, pictures] = process.argv.slice(2);
 const [width, height] = (process.env.SIZE || '560x360').split('x').map(Number);
 if (pictures) mkdirSync(pictures, { recursive: true });
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.webp': 'image/webp' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.webp': 'image/webp',
+  '.css': 'text/css', '.json': 'application/json' };
 const server = createServer((request, answer) => {
   const file = join(folder, request.url.split(/[?#]/)[0].replace(/^\/$/, '/index.html'));
   if (!existsSync(file)) return answer.writeHead(404).end();
@@ -85,7 +86,19 @@ async function look(name) {
   }, [...png]);
 }
 const differ = (a, b) => a.grey.reduce((s, v, i) => s + Math.abs(v - b.grey[i]), 0) / a.grey.length;
-const pressed = sel => page.getAttribute(sel, 'aria-pressed').then(v => v === 'true');
+const button = (id, name) => `[data-id=${id}] button:text-is("${name}")`;
+const pressed = (id, name) => page.getAttribute(button(id, name), 'aria-pressed').then(v => v === 'true');
+/** The page asks the city a few times a second how it stands. */
+const told = () => page.waitForTimeout(350);
+const open = async name => {
+  const tab = page.locator(`.tabs button:text-is("${name}")`);
+  if (!await page.isVisible('.bar')) await page.click('.back');
+  if (await tab.getAttribute('aria-expanded') !== 'true') await tab.click();
+};
+const press = async (id, name) => {
+  await page.click(button(id, name));
+  await told();
+};
 const pose = () => page.evaluate(() => [...tabletop.pose()]);
 const show = v => v.map(n => n.toFixed(2)).join(' ');
 const facts = () => page.textContent('#facts');
@@ -96,76 +109,75 @@ const first = await look('paper');
 check('there is a picture', first.edges > 1 && first.mean > 60, `brightness ${first.mean.toFixed(0)}, edges ${first.edges.toFixed(1)}`);
 
 /* the two looks */
-await page.click('#mode1');
+await open('Look');
+await press('look', 'Realistic');
 await pass(3);
 const real = await look('realistic');
-check('realistic look', await pressed('#mode1') && !await pressed('#mode0') && differ(first, real) > 15, `differs by ${differ(first, real).toFixed(0)}`);
+check('realistic look', await pressed('look', 'Realistic') && !await pressed('look', 'Paper') && differ(first, real) > 15, `differs by ${differ(first, real).toFixed(0)}`);
 
 /* light */
-await page.click('#lightNight');
+await open('Light');
+await press('light', 'Night');
 await dawn();
 const night = await look('night');
-check('night', await pressed('#lightNight') && night.mean < real.mean * 0.6, `brightness ${night.mean.toFixed(0)}`);
-await page.click('#lightGolden');
+check('night', await pressed('light', 'Night') && night.mean < real.mean * 0.6, `brightness ${night.mean.toFixed(0)}`);
+await press('light', 'Golden hour');
 await dawn();
 const golden = await look('golden');
-check('golden hour', await pressed('#lightGolden') && golden.mean > night.mean * 1.3, `brightness ${golden.mean.toFixed(0)}`);
-await page.click('#lightDay');
+check('golden hour', await pressed('light', 'Golden hour') && golden.mean > night.mean * 1.3, `brightness ${golden.mean.toFixed(0)}`);
+await press('light', 'Day');
 await dawn();
 const day = await look('day');
-check('day again', await pressed('#lightDay') && Math.abs(day.mean - real.mean) < 8, `brightness ${day.mean.toFixed(0)}`);
+check('day again', await pressed('light', 'Day') && Math.abs(day.mean - real.mean) < 8, `brightness ${day.mean.toFixed(0)}`);
 
 /* maps */
-await page.click('[data-pop=popMaps]');
-check('the panel of maps opens', await page.isVisible('#popMaps'));
+await open('Look');
+check('one section at a time', await page.isVisible('[data-id=map]') && !await page.isVisible('[data-id=light]'));
 let before = day;
-for (const i of [1, 2, 3, 0]) {
-  await page.click(`#map${i}`);
-  const now = await look(`map${i}`);
-  check(`map ${i}`, await pressed(`#map${i}`) && differ(before, now) > 6, `differs by ${differ(before, now).toFixed(0)}`);
+for (const name of ['Colour', 'Relief', 'Reflectivity', 'Finished']) {
+  await press('map', name);
+  const now = await look(name);
+  check(`map ${name}`, await pressed('map', name) && differ(before, now) > 6, `differs by ${differ(before, now).toFixed(0)}`);
   before = now;
 }
 
 /* the lens */
-await page.click('[data-pop=popLens]');
-check('one panel at a time', await page.isVisible('#popLens') && !await page.isVisible('#popMaps'));
-const slide = v => page.evaluate(v => {
-  const e = document.getElementById('blur');
-  e.value = v;
-  e.dispatchEvent(new Event('input', { bubbles: true }));
-}, v);
-await slide(0);
+const slide = async (id, v) => {
+  await page.locator(`[data-id=${id}] input`).fill(String(v));
+  await told();
+};
+const reads = id => page.innerText(`[data-id=${id}] output`);
+await slide('miniature', 0);
 const sharp = await look('sharp');
-const off = await page.textContent('#blurOut');
-await slide(34);
+const off = await reads('miniature');
+await slide('miniature', 1);
 const soft = await look('soft');
-check('blur', off === 'off' && await page.textContent('#blurOut') === '34' && soft.edges < sharp.edges * 0.8, `edges ${sharp.edges.toFixed(1)} and ${soft.edges.toFixed(1)}`);
-await slide(13);
+check('blur', /^0\s%$/.test(off) && /^100\s%$/.test(await reads('miniature')) && soft.edges < sharp.edges * 0.8, `edges ${sharp.edges.toFixed(1)} and ${soft.edges.toFixed(1)}`);
+await slide('miniature', 0.4);
+await open('Place');
 let p = await pose();
-await page.uncheck('#drift');
+await press('drift', 'Off');
 await pass(12, 1);
 check('stands still without drift', near((await pose())[3], p[3], 1e-9));
-await page.check('#drift');
+await press('drift', 'On');
 await pass(12, 1);
 check('drifts', !near((await pose())[3], p[3], 1e-3), `${show(p)} to ${show(await pose())}`);
-await page.uncheck('#drift');
+await press('drift', 'Off');
 
 /* views */
-await page.click('[data-pop=popViews]');
-const views = await page.$$eval('#views button', all => all.map(b => b.id));
-check('views are offered', views.length > 4, views.join(' '));
+const views = await page.locator('[data-id=view] button').allInnerTexts();
+check('views are offered', views.length > 4, views.join(', '));
 let last = await pose();
-for (const id of views.filter((_, i) => i % 3 === 1)) {
-  if (!await page.isVisible('#popViews')) await page.click('[data-pop=popViews]');
-  await page.click(`#${id}`);
+for (const name of views.filter((_, i) => i % 3 === 1)) {
+  await press('view', name);
   await pass(3);
-  await look(id);
+  await look(name);
   const now = await pose();
-  check(id, Math.hypot(now[0] - last[0], now[2] - last[2]) > 1 || !near(now[5], last[5], 1), show(now));
+  check(name, await pressed('view', name) && Math.hypot(now[0] - last[0], now[2] - last[2]) > 1 || !near(now[5], last[5], 1), show(now));
   last = now;
 }
-// in a small window it has closed by itself
-if (await page.isVisible('#popViews')) await page.click('[data-pop=popViews]');
+await page.keyboard.press('Escape');
+check('escape puts the controls aside', !await page.isVisible('.bar') && await page.isVisible('.back'));
 
 /* mouse */
 const middle = [width / 2, height * 0.45];
@@ -239,30 +251,33 @@ for (const [key, name, good] of [
   check(`key ${key}: ${name}`, good(d, a), show(d));
 }
 await page.keyboard.press('m');
-check('key m: the other look', await pressed('#mode0'));
+await told();
+check('key m: the other look', await pressed('look', 'Paper'));
 await pass(3);
 await page.keyboard.press('l');
-check('key l: the next light', await pressed('#lightGolden'));
+await told();
+check('key l: the next light', await pressed('light', 'Golden hour'));
 await dawn();
 await page.keyboard.press('h');
-check('key h: no controls', await page.evaluate(() => document.body.classList.contains('bare')) && !await page.isVisible('#dock'));
-await page.click('#show');
-check('controls again', await page.isVisible('#dock'));
+check('key h: the controls are back', await page.isVisible('.bar'));
+await page.keyboard.press('h');
+check('and gone', !await page.isVisible('.bar'));
 
 /* other cities */
-const settled = text => page.waitForFunction(t => document.getElementById('toast').hidden && document.getElementById('facts').textContent !== t, text, { timeout: 600000 });
+const settled = text => page.waitForFunction(t => document.getElementById('facts').textContent !== t, text, { timeout: 600000 });
 let text = await facts();
-await page.click('#new');
+await open('Place');
+await page.click(button('another', 'New city'));
 await settled(text);
 check('a new city', /^Mountains \d{4}: /.test(await facts()) || !!process.env.PLACE, await facts());
 check('its link', /^#mountains-\d{4}$/.test(new URL(page.url()).hash) || !!process.env.PLACE, page.url());
 await pass(3);
 await look('new');
 text = await facts();
-await page.click('[data-pop=popPlaces]');
-await page.click('#place-islands');
+await page.click(button('place', 'Islands'));
 await settled(text);
-check('another place', (await facts()).startsWith('Islands 7: ') && await pressed('#place-islands'), await facts());
+await told();
+check('another place', (await facts()).startsWith('Islands 7: ') && await pressed('place', 'Islands') && await pressed('city', 'First'), await facts());
 await dawn();
 await pass(4, 0.5);
 await look('islands');
