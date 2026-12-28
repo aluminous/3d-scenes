@@ -30,6 +30,7 @@ dependencies = [
  "bytemuck",
  "controls",
  "js-sys",
+ "metalfx",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -100,6 +101,7 @@ dependencies = [
  "bytemuck",
  "controls",
  "glam",
+ "metalfx",
  "timer",
  "wgpu",
 ]
@@ -232,6 +234,7 @@ dependencies = [
  "controls",
  "glam",
  "half",
+ "metalfx",
  "wgpu",
 ]
 
@@ -307,6 +310,7 @@ name = "forest"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "glam",
  "grow",
  "libm",
@@ -429,8 +433,6 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
- "serde",
- "serde_core",
 ]
 
 [[package]]
@@ -558,6 +560,15 @@ name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "metalfx"
+version = "0.1.0"
+dependencies = [
+ "objc2",
+ "objc2-metal",
+ "wgpu",
+]
 
 [[package]]
 name = "miniz_oxide"
@@ -821,6 +832,7 @@ dependencies = [
  "fontdue",
  "glam",
  "js-sys",
+ "metalfx",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -971,6 +983,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "controls",
+ "metalfx",
  "timer",
  "wgpu",
 ]
@@ -1004,6 +1017,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -1017,6 +1031,7 @@ dependencies = [
  "brutalist-city",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -1030,6 +1045,7 @@ dependencies = [
  "controls",
  "cube-of-sea",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -1042,6 +1058,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "rolling-dunes",
@@ -1055,6 +1072,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "overgrown-yard",
  "pollster",
  "raw-window-handle",
@@ -1068,6 +1086,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "six-forests",
@@ -1081,6 +1100,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "tabletop-city",
@@ -1094,6 +1114,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "test-core",
@@ -1107,6 +1128,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "unfinished-city-core",
@@ -1120,6 +1142,7 @@ dependencies = [
  "ash",
  "controls",
  "log",
+ "metalfx",
  "pollster",
  "raw-window-handle",
  "wgpu",
@@ -1130,6 +1153,7 @@ dependencies = [
 name = "scenes-macos"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -1278,6 +1302,7 @@ dependencies = [
  "bytemuck",
  "controls",
  "indexmap",
+ "metalfx",
  "tabletop-gen",
  "timer",
  "wgpu",
@@ -1290,7 +1315,6 @@ dependencies = [
  "bytemuck",
  "indexmap",
  "libm",
- "serde",
 ]
 
 [[package]]

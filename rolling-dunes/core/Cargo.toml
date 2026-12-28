@@ -2,10 +2,11 @@
 name = "rolling-dunes"
 version = "0.1.0"
 edition = "2021"
-description = "Rolling dunes: the land, the light and the renderer. No browser code, no window, no clock of its own."
+description = "Rolling dunes: the land, the light and the renderer. No browser code, no window, and no clock but the one that tells how fast work on a new land gets done."
 
 [dependencies]
 controls = { path = "../../controls" }
+metalfx = { path = "../../metalfx" }
 timer = { path = "../../shared/timer" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
 bytemuck = { version = "1", features = ["derive"] }

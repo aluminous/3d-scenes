@@ -109,7 +109,6 @@ impl Spots {
 
 /// Raises the lines above the streets, the railway first, and notes where they still run too low.
 pub fn lift_lines(cx: &mut Ctx) {
-    step!("liftLines");
     let mut spots = Spots::of_streets(cx);
     for way in [Way::Track, Way::Road] {
         let shape = Shape::of(way, &cx.facts);

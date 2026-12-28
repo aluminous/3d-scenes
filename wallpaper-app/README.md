@@ -5,7 +5,7 @@ One Android app that holds the scenes as live wallpapers. Pick a scene, change i
 - `INTERFACE.md` what a scene must offer.
 - `scenes/` one small library per scene: its core from the scene's own folder, plus a few lines that map its calls. `scenes/test` is a pretend scene that shows every input.
 - `adapter/` turns a core into a library the app can load. Compiled into each scene library, with that scene's own wgpu. `driver.rs` sits between wgpu and the graphics driver: it keeps compiled shaders for the next start, asks again without optimizing when a driver refuses a shader, does without what that shader draws if it refuses again, and collects what went wrong.
-- `shell/` the drawing thread, pace, time of day, motion and the benchmark. Knows no graphics.
+- `shell/` the drawing thread, pace, how much there is to draw, how a wallpaper comes to life, time of day, motion and the benchmark. Knows no graphics.
 - `android/` the screens and the wallpaper services, in Java without other libraries, and `build.py`.
 - `macos/` a trial of the same on a Mac, on Metal. See its README.
 - `tools/pictures.py` draws a scene library on a computer, through the same calls the app makes.
@@ -13,6 +13,10 @@ One Android app that holds the scenes as live wallpapers. Pick a scene, change i
 ## Build
 
 `ANDROID_HOME=/path/to/sdk android/build.py` makes `out/scenes-arm64-v8a.apk`, for a phone. For an emulator: `android/build.py x86_64 --quick --test`.
+
+A scene's page in the app has the common controls of `../controls`, in a web page that lies over the picture (`Panel.java`, `panel.html`). Where that does not come up, as on a phone with an old WebView, a plain drawer with the same settings takes over.
+
+`android/build.py --trial` makes an app of its own, "Scenes trial", that can be installed beside the usual one. `--only=rolling-dunes` puts in only that scene; several go with commas.
 It needs an NDK, build-tools and platform 36 (or 36.1) in the SDK, a JDK (11 or later), Python 3, and `rustup target add aarch64-linux-android x86_64-linux-android`.
 The app is signed with a test key, `android/test.keystore`, made on the first build. A phone takes an update only from the same key. It is not for giving the app to others.
 
@@ -22,13 +26,30 @@ Tests: `cargo build -p scene-test && cargo test -p shell -p scene-test -p scene-
 
 A scene's page is there to look around in, too: drag, pinch, a thumb stick in the lower left where one can walk, and arrows at the right where one can fly. A keyboard, a mouse and a game controller work as well. It is the same in every scene, on the web and on a Mac, and worked out in [`controls`](../controls/README.md); `Hands.java` only passes on what happens. Which of it a scene can do, its `scene.json` says. The wallpaper itself only plays, as fingers on the home screen are for the icons.
 
+## As a wallpaper
+
+All of this is the app's doing; a scene knows nothing of it.
+
+- **Lock screen**: it moves from the first frame, as a look at it may be short. If the home screen has the same scene with the same settings, for example because both were set in one go, unlocking does not interrupt it: one animation goes on from one screen to the other.
+- **Home screen**, coming back from an app: a still picture for a second, then it speeds up over two and a half. A swipe to another page or a touch makes that quicker (`shell/src/tempo.rs`). After that it keeps going.
+- **Behind the app drawer or the notifications**, which blur it: it keeps moving as fast as ever, but with 20 frames a second and at most 0.4 of its resolution along an edge. Android tells by way of `onZoomChanged`. Not every launcher does, and then nothing changes.
+- **Warm phone**: 24 frames a second, or 30 for those who chose more, from shortly before Android calls it hot; 20, and at most 0.7 of the resolution, when it is hot or on battery saver.
+- Frames come at an even share of what the display shows: 45 a second and not 60 on one with 90.
+- **While it loads**, the last picture from the same screen is shown, if the settings are the same and it was made at about the same time of day (`shell/src/still.rs`). It is kept when the wallpaper goes out of sight, at most every 15 minutes.
+
+**Home and lock screen can have different scenes, or one scene with different settings** (Android 14 or later): choose the settings, set the wallpaper for one screen, then choose others and set it for the other. Each screen keeps what was chosen when it was set; to change it, set it again. On Android 16 the system says which screen was picked (`onApplyWallpaper`). Where it does not, the app goes by which copy of the wallpaper appears right after the preview. Detail, resolution, frame rate, ray tracing and GSR 2 are one choice for both and count at once.
+
+One scene on both screens is in memory once: the two take turns with it (`SceneWallpaper.java`). If they show different places, the other one has to be made at each change of screens, and its last picture stands still for that long. Two different scenes are in memory both, until Android runs short of it.
+
 ## Resolution and frame rate
 
-Every scene can draw 30 or 60 frames a second, or as many as the display shows if that is more. The overgrown yard and the brutalist city also have a choice of resolution: dynamic, which draws as many pixels as the phone can in time for that frame rate, or a fixed share of the display's. The other scenes choose for themselves.
+Every scene can draw 30 or 60 frames a second, or as many as the display shows if that is more. Each also has a choice of resolution: dynamic, which draws as many pixels as the phone can in time for that frame rate, up to what the scene finds best for its detail, or a fixed share of the display's.
+
+The app measures the frames and tells the scene how much to draw (`shell/src/share.rs`), as only the app knows whether a frame was late or left out on purpose. How to draw less is up to the scene: see "How much to draw" in `INTERFACE.md`.
 
 ## Ray tracing and GSR 2
 
-Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched.
+Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched. It then goes on where it was, with the same view, time, weather, traffic and people, and the last picture stays until the new one is there: so one can compare them.
 
 - **Ray tracing** finds out what is mirrored and where light comes from, with Vulkan's ray queries. Few phones have them; on the others the switch is greyed out and says why. wgpu still calls its support an experiment.
 - **GSR 2** is Qualcomm's Snapdragon Game Super Resolution 2: the scene draws fewer pixels than it shows and fills in the others. It runs on any graphics chip. Its license is shown with the switch.

@@ -1,8 +1,9 @@
-//! Makes the three calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
+//! Makes the calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check hands`,
-//! `check sharp`, `check days`, `check gusts` and `check slides` do a part of it each, and `check days 0 3` only every third place, from place
-//! 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on over 4 lands, of the land with the number 5.
+//! `check sharp`, `check days`, `check gusts`, `check places` and `check slides` do a part of it each, and `check days 0 3` only
+//! every third place, from place 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on
+//! over 4 lands, of the land with the number 5. `check zoom 5 3` waits for the land with the number 5 and comes down to place 3.
 
 use controls::Moves;
 use native::{canvas, FORMAT};
@@ -84,7 +85,7 @@ fn days(device: &Device, queue: &Queue, w: &mut Wallpaper, plain: Input, places:
 fn slides() {
     let place = PLACES.iter().position(|p| p.slides.is_some()).expect("nothing slides anywhere");
     let (gpu, _) = native::open();
-    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], place);
     let look = |scene: &Scene| native::numbers(&scene.gpu, scene.slid().expect("nothing slides here"));
     let all = |sand: &[[f32; 4]]| sand.iter().map(|c| f64::from(c[0] + c[1])).sum::<f64>();
@@ -126,7 +127,7 @@ fn slides() {
 fn streamers() {
     const MEAN: f32 = 0.0975;
     let (gpu, _) = native::open();
-    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 0);
     let (mut last, mut means, mut most) = (vec![], vec![], 0f32);
     for _ in 0..12 {
@@ -148,8 +149,7 @@ fn streamers() {
 /// Hands move the view, also when they come and go between two frames; two taps on the sand lead there, and two on the sky
 /// back. Behind the icons of a home screen nothing of that happens.
 fn quick_hands(device: &Device, queue: &Queue, plain: Input) {
-    // always as sharp: these frames would be too slow
-    let plain = Input { settings: &[3., 0., 0.25, 0.], resolution: 1., ..plain };
+    let plain = Input { settings: &[3., 0., 0.25, 0.], ..plain };
     let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 0, &plain);
     let t = picture(device, w.resize(64, 138, 1., 0));
     let mut look = |moves: Moves| {
@@ -184,33 +184,93 @@ fn quick_hands(device: &Device, queue: &Queue, plain: Input) {
     }
 }
 
-/// A picture gets as many pixels as there is time for, or as many as somebody chose, in a window that stays as it is.
-fn as_sharp_as_there_is_time(device: &Device, queue: &Queue, plain: Input) {
-    for gsr2 in [false, true] {
-        let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &Input { gsr2, ..plain });
-        let size = w.resize(100, 200, 2., 1);
-        let t = picture(device, size);
-        let mut after = |input: Input, times: usize| {
-            for _ in 0..times {
-                w.frame(&t.create_view(&Default::default()), &input);
-            }
-            w.drawn()
+/// Whoever chooses another place gets there at once, also as long as the land that is asked for is not made. And a flight goes on
+/// meanwhile.
+fn chosen_places(device: &Device, queue: &Queue, plain: Input, only: Option<usize>) {
+    let apart =
+        |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>() / a.len() as f32;
+    let lands = [("the first land", 0., 0.), ("little sand", 0., 2.), ("another land each day", 1., 0.)];
+    for (_, (name, land, sand)) in lands.into_iter().enumerate().filter(|l| only.is_none_or(|k| k == l.0)) {
+        // somebody left it at another place than the first last time
+        let mut now = [3., 0., 0.25, 0., if sand > 0. { 1. } else { 0. }, land, sand];
+        let plain = Input { gsr2: land > 0., ..plain };
+        let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 0, &Input { settings: &now, ..plain });
+        let t = picture(device, w.resize(64, 138, 1., 0));
+        let mut look = |place: usize, dt: f32| {
+            now[0] = place as f32;
+            // whoever flies does so three times as fast
+            let on = Moves { on: 1, walk: [0., if place == 9 { 1. } else { 0. }], run: 1, ..Moves::default() };
+            let input = Input { dt, settings: &now, moves: on, ..plain };
+            w.frame(&t.create_view(&Default::default()), &input);
+            headless::bytes(device, queue, &t, 0)
         };
-        let at_first = after(plain, 1);
-        let slow = after(Input { dt: 0.09, ..plain }, 150);
-        let fixed = after(Input { resolution: 0.25, ..plain }, 1);
-        println!(
-            "pixels, GSR 2 {gsr2}: {size:?}, {at_first:?} at first, {slow:?} if it is slow, {fixed:?} for a quarter"
-        );
-        assert_eq!(size, if gsr2 { (100, 200) } else { (75, 150) });
-        assert!(at_first[0] == if gsr2 { 60 } else { 75 } && slow[0] < 45 && fixed == [25, 50]);
+        let mut last = look(3, 0.);
+        let mut least = f32::MAX;
+        for place in [1, 6, 8, 0, 4, 2, 9] {
+            look(place, 1. / 30.);
+            let next = look(place, 1. / 30.);
+            let by = apart(&last, &next);
+            assert!(by > 5., "{name}: nobody gets to {}, the picture changes by {by:.1}", PLACES[place].name);
+            (last, least) = (next, least.min(by));
+        }
+        // the flight ends, and after a dark moment the next one begins
+        let light = |all: &[u8]| all.chunks(4).map(|p| f32::from(p[0])).sum::<f32>() / (all.len() / 4) as f32;
+        let ends = (0..500).position(|_| light(&look(9, 0.1)) < 4.);
+        let ends = ends.unwrap_or_else(|| panic!("{name}: no second flight"));
+        let next = (0..20).map(|_| look(9, 0.1)).last().expect("a picture");
+        let goes_on = apart(&next, &look(9, 0.1));
+        println!("{name}: each choice changes the picture by {least:.1} of 255 or more, and flights go on after {ends} pictures");
+        assert!(light(&next) > 20. && goes_on > 0.05, "{name}: the second flight stands still");
+    }
+}
+
+/// A picture gets as many pixels as the app says, in a window that stays as it is, or as many as somebody chose. Where the eye
+/// is and what time it is have nothing to do with that.
+fn as_sharp_as_told(device: &Device, queue: &Queue, plain: Input) {
+    for gsr2 in [false, true] {
+        // the endless flight, so that everything moves
+        let plain = Input { gsr2, settings: &[9., 0.5, 0.25, 0.], ..plain };
+        let run = |scales: [(f32, bool); 5]| {
+            let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &plain);
+            let size = w.resize(100, 200, 2., 1);
+            let drawn = scales.map(|(share, native)| {
+                let size = w.scale(share, native);
+                let t = picture(device, size);
+                for _ in 0..3 {
+                    w.frame(&t.create_view(&Default::default()), &plain);
+                }
+                (size, w.drawn())
+            });
+            // a turn of the phone does not make it forget the share
+            w.scale(0.5, false);
+            w.resize(200, 100, 2., 1);
+            assert!(w.drawn()[1] < 45);
+            w.resize(100, 200, 2., 1);
+            w.scale(1., false);
+            let t = picture(device, size);
+            w.frame(&t.create_view(&Default::default()), &Input { dt: 1e-3, ..plain });
+            (size, drawn, headless::bytes(device, queue, &t, 0))
+        };
+        let own = (1., false);
+        let (size, all, one) = run([own; 5]);
+        let (_, drawn, other) = run([own, (0.4, false), (0.25, true), (1., true), own]);
+        println!("pixels, GSR 2 {gsr2}: {size:?}, {drawn:?}");
+        let (large, land) = if gsr2 { ((100, 200), [60, 120]) } else { ((75, 150), [75, 150]) };
+        assert_eq!((size, all), (large, [(large, land); 5]));
+        assert_eq!(drawn[0], drawn[4]);
+        assert_eq!(drawn[1], (large, land.map(|n| n * 2 / 5)));
+        assert_eq!(drawn[2], (if gsr2 { (50, 100) } else { (25, 50) }, [25, 50]));
+        assert_eq!(drawn[3], ((100, 200), if gsr2 { [95, 190] } else { [100, 200] }));
+        let apart = one.iter().zip(&other).map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>() / one.len() as f32;
+        println!("in the end the picture is {apart:.2} of 255 from one that always had the same share");
+        assert!(apart < if gsr2 { 3. } else { 0.5 }, "it jumped");
     }
 }
 
 /// GSR 2 puts many pictures together, but the first has to do alone, and so has the first after a jump of the clock.
 fn upscaled() {
     let (gpu, _) = native::open();
-    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 5);
     let t = picture(&scene.gpu.device, (64, 138));
     // how bright each of 2 x 2 pixels is, on average over the picture
@@ -257,11 +317,62 @@ fn worked() -> f32 {
     all.split(' ').next().and_then(|n| n.parse::<f64>().ok()).expect("a number") as f32 / 1e6
 }
 
+/// While somebody waits for a new land they see it from above, and then come down to the place. That has to look like one
+/// movement: no picture waits for long, and the view gets under way and comes to rest bit by bit.
+fn zoom(seed: u32, place: usize) {
+    let (gpu, _) = native::open();
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
+    let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], place);
+    scene.make(Origin { seed, sand: if seed == 0 { Sand::Thin } else { Sand::Deep } }, true);
+    let t = picture(&scene.gpu.device, (64, 138));
+    let view = t.create_view(&Default::default());
+    // for each picture: ms of the processor, how much of the land is made, and how wide the view is
+    let mut all: Vec<[f32; 3]> = vec![];
+    loop {
+        let before = worked();
+        let there = scene.work(1. / 60.);
+        let ms = worked() - before;
+        if there {
+            break;
+        }
+        scene.frame(&view, &Now { dt: 1. / 60., ..STILL });
+        scene.gpu.device.poll(PollType::wait_indefinitely()).expect("the device is gone");
+        all.push([ms, scene.making().unwrap_or(1.), scene.from_above().map_or(0., |v| v.1)]);
+        assert!(all.len() < 20000, "it is never ready");
+    }
+    let first = (1..all.len()).find(|k| all[*k][2] > 0. && all[*k][2] < all[*k - 1][2]).expect("nobody comes down");
+    let (mut last, mut jump, mut fast) = (0f32, 0f32, 0f32);
+    for k in first..all.len() {
+        let by = (all[k - 1][2] / all[k][2]).ln();
+        (jump, fast, last) = (jump.max((by - last).abs()), fast.max(by.abs()), by);
+        assert!(all[k][1] >= all[k - 1][1], "picture {k}: less of the land is made than before");
+    }
+    let mut ms: Vec<f32> = all[first..].iter().map(|a| a[0]).collect();
+    ms.sort_by(f32::total_cmp);
+    let (often, most) = (ms[ms.len() * 95 / 100], ms[ms.len() - 1]);
+    let down = all[first - 1][2] / all[all.len() - 1][2];
+    println!(
+        "zoom to {}: after {first} pictures, {} pictures long, {down:.1} times as close. The fastest one is {:.2} % closer than \
+         the one before, and none changes that by more than {:.2} %. Beside them 95 of 100 times up to {often:.1} ms, at most {most:.1} ms",
+        PLACES[place].name,
+        all.len() - first,
+        fast * 100.,
+        jump * 100.
+    );
+    // the clock says that every picture was in time, as with a very fast graphics card
+    let long = all.len() as f32 / 60.;
+    println!("All in all {long:.1} s, if no picture had to wait for the graphics card");
+    assert!(long < 6.5, "a new land takes too long, however fast the graphics card is");
+    assert!(down > 5., "it goes dark before anybody is there");
+    assert!(jump < 0.0015 && fast < 0.025, "the view jumps");
+    assert!(often < 12. && most < 60., "pictures have to wait");
+}
+
 /// The endless flight goes on as long as one likes: another kind and another light each time, and other land after some of
 /// them. Nothing that is worked out on the way takes long at once.
 fn flights(seed: u32, lands: usize) {
     let (gpu, _) = native::open();
-    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
     let mut scene = Scene::new(gpu, FORMAT, effort, [64, 138], 9);
     scene.make(Origin { seed, sand: Sand::Deep }, false);
     while scene.making().is_some() {
@@ -334,7 +445,7 @@ fn gusts() {
     const HOUR: usize = 3600;
     const SPOTS: usize = 256;
     let (gpu, _) = native::open();
-    let effort = Effort { fine: 1., samples: 4, upscale: 1., turn: 0. };
+    let effort = Effort { fine: 1., samples: 4, upscale: 1., metalfx: false, turn: 0. };
     let scene = Scene::new(gpu, FORMAT, effort, [64, 138], 5);
     let Gpu { device, queue, .. } = &scene.gpu;
     let common = include_str!("../../../core/src/shaders/common.wgsl");
@@ -424,7 +535,7 @@ fn gusts() {
 fn main() {
     let half = std::env::args().nth(1);
     let number = |n| std::env::args().nth(n).map(|a| a.parse().expect("not a number"));
-    let places: Vec<usize> = (number(2).unwrap_or(0)..PLACES.len()).step_by(number(3).unwrap_or(1)).collect();
+    let places: Vec<usize> = (number(2).unwrap_or(0)..PLACES.len()).step_by(number(3).unwrap_or(1).max(1)).collect();
     if matches!(half.as_deref(), None | Some("slides")) {
         slides();
         streamers();
@@ -437,6 +548,9 @@ fn main() {
     }
     if half.as_deref() == Some("flights") {
         return flights(number(2).unwrap_or(0) as u32, number(3).unwrap_or(4));
+    }
+    if half.as_deref() == Some("zoom") {
+        return zoom(number(2).unwrap_or(0) as u32, number(3).unwrap_or(3));
     }
     let limits = |most: Limits, _| Limits::downlevel_defaults().using_resolution(most);
     let card = headless::open(Features::empty(), Features::empty(), limits);
@@ -458,8 +572,7 @@ fn main() {
         tilt: [0.; 2],
         day: 20_000,
         gsr2: false,
-        rate: 30.,
-        resolution: 0.,
+        metalfx: false,
         moves: Moves::default(),
     };
     let one = Moves { held: 1, ..hand };
@@ -511,9 +624,6 @@ fn main() {
         ("elsewhere after that", Input { settings: &[3., 0.5, 0.2, 0.], ..plain }),
         ("a finger at night", Input { hour: 1., moves: Moves { look: [0.5, 0.], ..one }, ..plain }),
         ("two taps", Input { moves: Moves { tap: [0.5, 0.8, 2.], ..hand }, ..plain }),
-        ("half as sharp", Input { resolution: 0.5, ..plain }),
-        ("as sharp as it gets", Input { resolution: 1., ..plain }),
-        ("odd wishes", Input { resolution: nan, rate: nan, ..plain }),
     ];
     let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 7, &odd[8].1);
     if matches!(half.as_deref(), None | Some("days")) {
@@ -526,14 +636,18 @@ fn main() {
     if matches!(half.as_deref(), None | Some("hands")) {
         quick_hands(&device, &queue, plain);
     }
+    if matches!(half.as_deref(), None | Some("places")) {
+        chosen_places(&device, &queue, plain, number(2));
+    }
     if matches!(half.as_deref(), None | Some("sharp")) {
-        as_sharp_as_there_is_time(&device, &queue, plain);
+        as_sharp_as_told(&device, &queue, plain);
     }
     assert_eq!(0, wrong.load(Ordering::Relaxed));
-    if matches!(half.as_deref(), Some("hands" | "sharp")) {
+    if matches!(half.as_deref(), Some("hands" | "sharp" | "places")) {
         return;
     }
     upscaled();
+    let scales = [(1., false), (0.4, false), (0.5, true), (1., true), (nan, false), (0., true), (9., true)];
     let sizes = [(180, 390, 2.6), (1, 1, 1.), (1, 900, 3.), (700, 3, 0.), (333, 217, nan), (0, 0, 2.)];
     for (n, (wide, high, density)) in sizes.into_iter().enumerate() {
         let quality = n as u32 % 4;
@@ -543,12 +657,12 @@ fn main() {
         }
         let mut size = w.resize(wide, high, density, quality);
         let mut t = picture(&device, size);
-        let mut sharp = 0f32;
-        for (name, input) in odd.iter().skip(if n > 1 { 5 } else { 0 }) {
+        for (i, (name, input)) in odd.iter().enumerate().skip(if n > 1 { 5 } else { 0 }) {
             let before = wrong.load(Ordering::Relaxed);
-            // as the app does it when somebody asks for another resolution
-            if std::mem::replace(&mut sharp, input.resolution).to_bits() != input.resolution.to_bits() {
-                size = w.resize(wide, high, density, quality);
+            if i % 4 == 3 {
+                // more or fewer pixels, between any two frames
+                let (share, native) = scales[i / 4 % scales.len()];
+                size = w.scale(share, native);
                 t = picture(&device, size);
             }
             assert!(size.0 > 0 && size.1 > 0);

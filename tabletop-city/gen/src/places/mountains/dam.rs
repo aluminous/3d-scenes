@@ -46,7 +46,6 @@ fn pale() -> Mat {
 
 /// A thin concrete arch across a gorge, bowed towards the lake that it holds back.
 pub fn arch_dam(city: &mut City, cx: &Ctx, plan: &DamPlan) {
-    step!("archDam");
     let DamPlan { a, b, top, foot, basin } = *plan;
     let c = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
     let wall = Wall { f: Axes::new(c, unit(a, b)), half: dist2(b, a) / 2.0, top, h: top - foot };

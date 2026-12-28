@@ -96,13 +96,15 @@ impl Gpu {
         // Safety: these are our own shaders. Their loops all end and their array indices stay in range, so the translator's guards are not needed,
         // except that lights just outside the view look up a pixel beside the picture.
         let checks = ShaderRuntimeChecks { bounds_checks: name == "light", ..ShaderRuntimeChecks::unchecked() };
-        let module = |src: &'static str| unsafe { self.device.create_shader_module_trusted(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(src.into()) }, checks) };
+        // what `resolve` writes may only go beyond white if there is room for it
+        let bright = name == "resolve" && targets[2] == TextureFormat::Rgba16Float;
+        let module = |src: std::borrow::Cow<'static, str>| unsafe { self.device.create_shader_module_trusted(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(src) }, checks) };
         let attr = [VertexAttribute { format: VertexFormat::Float32x4, offset: 0, shader_location: 0 }];
         let buffers = [Some(VertexBufferLayout { array_stride: 16, step_mode: VertexStepMode::Instance, attributes: &attr })];
         let targets: Vec<_> = targets.iter().map(|&format| Some(ColorTargetState { format, blend: o.blend, write_mask: ColorWrites::ALL })).collect();
         let pipe = self.device.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some(name), layout: Some(&self.progs[prog].layout), vertex: VertexState { module: &module(p.vs), entry_point: Some("main"), compilation_options: Default::default(), buffers: if o.per_instance { &buffers } else { &[] } },
-            fragment: Some(FragmentState { module: &module(p.fs), entry_point: Some("main"), compilation_options: Default::default(), targets: &targets }),
+            label: Some(name), layout: Some(&self.progs[prog].layout), vertex: VertexState { module: &module(p.vs.into()), entry_point: Some("main"), compilation_options: Default::default(), buffers: if o.per_instance { &buffers } else { &[] } },
+            fragment: Some(FragmentState { module: &module(if bright { brighter(p.fs).into() } else { p.fs.into() }), entry_point: Some("main"), compilation_options: Default::default(), targets: &targets }),
             primitive: PrimitiveState { topology: if o.strip { PrimitiveTopology::TriangleStrip } else { PrimitiveTopology::TriangleList }, ..Default::default() }, depth_stencil: o.depth, multisample: Default::default(), multiview_mask: None, cache: None,
         });
         Pipe { prog, pipe }
@@ -158,8 +160,6 @@ impl Gpu {
 
     /// Fills in the smaller copies of a texture.
     pub fn mips(&self, t: &Tex) {
-        #[cfg(feature = "webgl")]
-        if self.driver_mips(t) { return; }
         let (d3, f) = (t.tex.dimension() == TextureDimension::D3, t.tex.format());
         let m = if d3 { &self.mip3 } else { &self.mip2 };
         let pipe = self.device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -179,33 +179,6 @@ impl Gpu {
                 self.queue.submit([e.finish()]);
             }
         }
-    }
-
-    /// On WebGL the driver fills them in. Drawing them one from the other, as the other backends do, leaves them empty on Adreno phones.
-    #[cfg(feature = "webgl")]
-    fn driver_mips(&self, t: &Tex) -> bool {
-        use glow::HasContext;
-        use hal::{api::Gles, gles::TextureInner};
-        if unsafe { self.device.as_hal::<Gles>() }.is_none() { return false; }
-        // wgpu blanks whatever it has not seen written, so have it do that first
-        let mut e = self.encoder();
-        for l in 1..t.tex.mip_level_count() {
-            let to = self.level(t, l);
-            if t.tex.dimension() == TextureDimension::D3 { for z in 0..t.tex.depth_or_array_layers() >> l { self.pass(&mut e, &[&to], true, Some(z), None); } } else { self.pass(&mut e, &[&to], true, None, None); }
-        }
-        self.queue.submit([e.finish()]);
-        // Safety: the texture is alive, and wgpu binds textures afresh for every pass.
-        unsafe {
-            let (device, tex) = (self.device.as_hal::<Gles>().unwrap(), t.tex.as_hal::<Gles>().unwrap());
-            let TextureInner::Texture { raw, target } = tex.inner else { return false };
-            let gl = device.context().lock();
-            gl.bind_texture(target, Some(raw));
-            gl.tex_parameter_i32(target, glow::TEXTURE_BASE_LEVEL, 0);
-            gl.tex_parameter_i32(target, glow::TEXTURE_MAX_LEVEL, t.tex.mip_level_count() as i32 - 1);
-            gl.generate_mipmap(target);
-            gl.bind_texture(target, None);
-        }
-        true
     }
 
     /// Reads a four-byte-per-pixel texture back.
@@ -234,4 +207,14 @@ impl Gpu {
             let _ = wasm_bindgen_futures::JsFuture::from(p).await;
         }
     }
+}
+
+/// `resolve` for a screen that can be brighter than a white page, see `metalfx::brighter`. Its shader is made from GLSL, so this is put in afterwards: round its curve for bright light.
+fn brighter(resolve: &str) -> String {
+    let mut text = resolve.to_string();
+    for (at, with) in [("* 1.06f);\n", "* 1.06f);\n    let by = above(x_4);\n    x_4 = (x_4 / by);\n"), ("clamp(_e141, vec3(0f), vec3(1f))", "brighter(clamp(_e141, vec3(0f), vec3(1f)), by)")] {
+        assert_eq!(text.matches(at).count(), 1, "resolve.frag.wgsl has changed: look here again");
+        text = text.replace(at, with);
+    }
+    metalfx::brighter(TextureFormat::Rgba16Float) + &text
 }

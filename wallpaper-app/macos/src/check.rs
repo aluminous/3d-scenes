@@ -1,6 +1,6 @@
 //! Scenes out of sight: whether they draw at all, and how fast. Runs in a process of its own for each scene.
 use crate::{files, Options, Scene};
-use shell::{abi::*, bench::{Bench, Case, NO_RAYS}, player::library};
+use shell::{abi::*, bench::{without, Bench, Case, NO_METALFX, NO_RAYS}, player::library};
 use std::ffi::{c_char, c_void, CStr};
 use std::time::Instant;
 
@@ -27,14 +27,16 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
             cases.push((format!("{}-{v}", s.name.to_lowercase().replace(' ', "-")), 1, hour, all, o.extras));
         }
     }
-    for (name, extras) in [("rays", RAYS), ("gsr2", GSR2), ("both", RAYS | GSR2)].into_iter().filter(|(_, e)| scene.extras & e == *e && o.extras == 0) {
+    let some = [("rays", RAYS), ("gsr2", GSR2), ("both", RAYS | GSR2), ("metalfx", METALFX), ("hdr", HDR), ("rays-metalfx-hdr", RAYS | METALFX | HDR), ("metalfx-hdr", METALFX | HDR)];
+    for (name, extras) in some.into_iter().filter(|(_, e)| scene.extras & e == *e && o.extras == 0) {
         for (when, quality, hour) in [("0", 0, hour), ("1", 1, hour), ("2", 2, hour), ("night", 2, 22.0)] { cases.push((format!("{name}-{when}"), quality, hour, plain, extras)); }
     }
+    cases.retain(|(name, ..)| o.only.as_ref().is_none_or(|only| name.contains(only)));
     let _ = std::fs::create_dir_all("pictures");
     let (mut wrong, mut without) = (0, 0);
     for (name, quality, hour, settings, extras) in &cases {
         let start = Instant::now();
-        let result = one(api, [w, h], *quality, o.frames.unwrap_or(40), &Input { hour: *hour, settings: *settings, extras: *extras, ..Default::default() }, None).and_then(|rgba| {
+        let result = one(api, [w, h], *quality, o.frames.unwrap_or(40), &Input { hour: *hour, settings: *settings, extras: *extras, headroom: o.headroom.unwrap_or(1.0), share: o.resolution.unwrap_or(1.0), native: o.resolution.is_some(), ..Default::default() }, None).and_then(|rgba| {
             let file = format!("pictures/{}-{name}.png", scene.id);
             save(&file, w, h, &rgba).map_err(|e| format!("{file}: {e}"))?;
             // a picture of one color is what a scene leaves when its shaders do nothing
@@ -44,14 +46,14 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
         match result {
             Ok(()) => println!("{:16} {name:24} ok  {:4.1} s", scene.id, start.elapsed().as_secs_f32()),
             // no fault of the scene
-            Err(e) if e == NO_RAYS => { println!("{:16} {name:24} left out: {e}", scene.id); without += 1; }
+            Err(e) if e == NO_RAYS || e == NO_METALFX => { println!("{:16} {name:24} left out: {e}", scene.id); without += 1; }
             Err(e) => { println!("{:16} {name:24} WRONG: {e}", scene.id); wrong += 1; }
         }
     }
     // what is done by hand has to show. The same frames with nothing done tell what would have changed anyway
     let mut tries = 0;
-    if !scene.hands.is_empty() && o.extras == 0 {
-        let input = Input { hour, settings: plain, ..Default::default() };
+    if !scene.hands.is_empty() && o.extras == 0 && o.only.as_ref().is_none_or(|only| "by-hand".contains(only)) {
+        let input = Input { hour, settings: plain, share: o.resolution.unwrap_or(1.0), native: o.resolution.is_some(), ..Default::default() };
         let still = Moves { on: 1, ..Default::default() };
         let run = |m: Moves| one(api, [w, h], 1, o.frames.unwrap_or(40), &input, Some(m));
         match run(still) {
@@ -94,7 +96,8 @@ fn one(api: &Api, [w, h]: [u32; 2], quality: u32, frames: u32, first: &Input, ha
         let p = (api.open)(c"".as_ptr(), c"".as_ptr(), first.extras);
         if p.is_null() { return why("no graphics device"); }
         let _open = Open(api, p);
-        if first.extras & !(api.extras)(p) != 0 { return Err(NO_RAYS.into()); }
+        let missing = first.extras & !(api.extras)(p);
+        if missing != 0 { return Err(without(missing).into()); }
         if !(api.load)(p, quality, first) { return why("does not load"); }
         if !(api.attach)(p, std::ptr::null_mut(), w, h, 2.0, quality) { return why("does not attach"); }
         for n in 0..frames {
@@ -104,8 +107,8 @@ fn one(api: &Api, [w, h]: [u32; 2], quality: u32, frames: u32, first: &Input, ha
         (api.wait)(p);
         let mut rgba = vec![0; (w * h * 4) as usize];
         (api.detach)(p);
-        // the size of the picture need not be the size that the scene likes to draw at
         if !(api.attach)(p, std::ptr::null_mut(), w, h, 2.0, quality) || !(api.picture)(p, &Input { dt: 1.0 / 30.0, moves: Moves { on: hand.is_some() as u32, ..Default::default() }, ..*first }, w, h, rgba.as_mut_ptr()) { return why("gives no picture"); }
+        // the brutalist city also notes how many people its rays meet, which is nothing wrong
         let said = text(|t, n| (api.why)(t, n));
         (api.detach)(p);
         if said.is_empty() { Ok(rgba) } else { Err(said) }

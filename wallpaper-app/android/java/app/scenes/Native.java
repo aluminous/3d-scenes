@@ -9,9 +9,16 @@ final class Native {
     static native void close(long player);
     /** Hands over the window, or takes it away when surface is null. Returns once the old one is no longer in use. */
     static native void window(long player, Surface surface, int width, int height, float density);
-    static native void show(long player, boolean visible);
-    /** extras: those that are switched on, see Scene.extras. resolution: the share of the window's, or 0 for as much as the chip can do in time. */
-    static native void look(long player, int quality, float fps, float[] settings, int extras, float resolution);
+    /** atOnce: at full speed from the first frame. Otherwise it is a still picture at first, which comes to life by and by. */
+    static native void show(long player, boolean visible, boolean atOnce);
+    /** Comes into sight as if it had never been out of it. */
+    static native void goOn(long player);
+    /** It shows only through something blurred, such as the app drawer: fewer and smaller pictures will do. */
+    static native void cover(long player, boolean covered);
+    /** Where to keep the last picture, to show while the scene loads the next time: the beginning of a file's name, or empty for no more of that. */
+    static native void still(long player, String base);
+    /** extras: those that are switched on, see Scene.extras. resolution: the share of the window's, or 0 for as much as the chip can do in time, but no more than `most` of what the scene has by itself. */
+    static native void look(long player, int quality, float fps, float[] settings, int extras, float resolution, float most);
     /** The hour now, and how many hours pass in a second. */
     static native void clock(long player, float hour, float rate);
     /** Acceleration in g along the screen's right and up edges and out of the screen. */

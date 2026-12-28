@@ -4,7 +4,6 @@ use crate::prelude::*;
 
 /// Piers with a hall on each, at the points `at` of a shore.
 pub fn finger_piers(city: &mut City, shore: &Shore, at: &[i32], len: f64, wide: f64) {
-    step!("fingerPiers");
     for &i in at {
         let n = shore.normal(i);
         finger_pier(city, Axes::new(shore.at(i, 0.0), [-n[0], -n[1]]), len, wide);
@@ -44,7 +43,6 @@ fn finger_pier(city: &mut City, f: Axes, len: f64, wide: f64) {
 
 /// Jetties with yachts: n of them, `gap` metres apart (62 as a rule), at most `max` long (250).
 pub fn marina(city: &mut City, cx: &Ctx, c: P2, to_shore: P2, n: usize, gap: f64, max: f64) {
-    step!("marina");
     const FAR: f64 = 702.0;
     let f = Axes::new(c, to_shore);
     let inland = |a: f64, b: f64| {
@@ -103,7 +101,6 @@ fn moor_yacht(city: &mut City, cx: &Ctx, q: P2, u: P2) {
 
 /// A wall of rocks in the sea with a path on top, and a lighthouse at its end.
 pub fn breakwater(city: &mut City, course: &[P2], light: Light) {
-    step!("breakwater");
     /// Cross-section: distance to the side, height. The middle two points are the edges of the path.
     const SECTION: [P2; 8] =
         [[-18.0, -8.0], [-12.0, -4.4], [-7.0, -1.4], [-4.6, 1.5], [4.6, 1.5], [7.0, -1.4], [12.0, -4.4], [18.0, -8.0]];
@@ -159,7 +156,6 @@ impl Default for Light {
 }
 /// Its base reaches down far enough to stand in the water at the end of a breakwater.
 pub fn lighthouse(city: &mut City, c: P2, y: f64, light: Light) {
-    step!("lighthouse");
     let white = plain([242.0, 243.0, 240.0]).tone(254.0);
     let band = if light.red { plain([196.0, 44.0, 38.0]).tone(240.0) } else { white };
     let stone = mat(layer::STONE, pal::STONE[2]).tone(248.0);

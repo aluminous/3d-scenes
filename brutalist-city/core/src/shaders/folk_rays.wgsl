@@ -17,6 +17,12 @@ struct Part {
 @group(1) @binding(44) var<storage, read_write> posed_places: array<f32>;   // nine for each triangle
 @group(1) @binding(45) var<storage, read_write> posed_sides: array<Side>;
 
+/// The four bytes of a number, lowest first. Not with unpack4xU8: if one of its bytes says which entry of an array to read, such as
+/// REST in folk_pose.wgsl, the compiler for the Adreno 830 leaves the bytes above on it, and reads far behind the end.
+fn bytes_of(word: u32) -> vec4u {
+    return (vec4u(word) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(0xffu);
+}
+
 /// The same corner that the vertex shader gets.
 fn corner_of(number: u32, somebody: u32) -> Corner {
     let at = number * 10u;
@@ -25,31 +31,14 @@ fn corner_of(number: u32, somebody: u32) -> Corner {
     c.position = bitcast<vec3f>(vec3u(net_corners[at], net_corners[at + 1u], net_corners[at + 2u]));
     c.normal = unpack4x8snorm(net_corners[at + 3u]);
     c.uv_size = bitcast<vec4f>(vec4u(net_corners[at + 4u], net_corners[at + 5u], net_corners[at + 6u], net_corners[at + 7u]));
-    c.what = unpack4xU8(net_corners[at + 8u]);
-    c.more = unpack4xU8(net_corners[at + 9u]);
+    c.what = bytes_of(net_corners[at + 8u]);
+    c.more = bytes_of(net_corners[at + 9u]);
     c.place = instances[it];
     c.shape = instances[it + 1u];
     c.light = instances[it + 2u];
     c.moved = instances[it + 3u];
     c.extra = instances[it + 4u];
     return c;
-}
-
-/// Whether all of this is below 4, and a number at all. Asked of the bits, as compilers may take for granted that there is no
-/// infinity.
-fn is_small(v: vec3f) -> bool {
-    return all((bitcast<vec3u>(v) & vec3u(0x7fffffffu)) < vec3u(bitcast<u32>(4.0)));
-}
-
-/// Where a corner is. On an Adreno 830 some come out infinitely far away, and a tree with these in it is met by every ray. They go
-/// to where they would be if their owner stood still. MENDED: from the program.
-fn place_for_rays(c: Corner, moment: Moment) -> Placed {
-    let at = place_folk(c, moment);
-    if !MENDED || is_small(at.position - c.place.xyz) {
-        return at;
-    }
-    let still = sized_and_turned(Placed(c.position, c.normal.xyz), c, 0.0);
-    return Placed(still.position + c.place.xyz, still.normal);
 }
 
 /// The color of a part of a figure: the same choice as in `folk_paint`.
@@ -69,55 +58,31 @@ fn color_of_part(part: u32, p: Spot, who: Person) -> vec3f {
     return s.color;
 }
 
-/// Where both bones of a corner would take it, a share of each. As `posed`, in other words.
-fn posed_in_a_loop(c: Corner, at: Moment) -> Placed {
-    let bones = array<u32, 2>(c.more.x, c.more.y);
-    let share = f32(select(0u, c.more.z, c.more.z > 1u)) / 255.0;
-    var shares = array<f32, 2>(1.0 - share, share);
-    var sum = Placed(vec3f(0.0), vec3f(0.0));
-    for (var k = 0u; k < 2u; k++) {
-        if shares[k] > 0.0 {
-            let one = carried(c, bones[k], at);
-            sum.position += one.position * shares[k];
-            sum.normal += one.normal * shares[k];
-        }
+@compute @workgroup_size(64)
+fn pose_for_rays(@builtin(workgroup_id) job: vec3u, @builtin(local_invocation_index) i: u32) {
+    let part = parts[job.x];
+    if i >= part.triangles {
+        return;
     }
-    return sum;
-}
-
-fn posed_by_both(c: Corner, at: Moment) -> Placed {
-    let first = carried(c, c.more.x, at);
-    let second = carried(c, c.more.y, at);
-    let share = f32(c.more.z) / 255.0;
-    return Placed(first.position * (1.0 - share) + second.position * share, first.normal * (1.0 - share) + second.normal * share);
-}
-
-/// The number of a corner of a triangle.
-fn number_of(part: Part, i: u32, k: u32) -> u32 {
-    return part.first_corner + net_triangles[part.first_index + i * 3u + k];
-}
-
-fn put_place(to: u32, k: u32, place: vec3f) {
-    let at = to * 9u + k * 3u;
-    posed_places[at] = place.x;
-    posed_places[at + 1u] = place.y;
-    posed_places[at + 2u] = place.z;
-}
-
-/// Writes down what a triangle looks like in its middle, as the fragment shader would see it. `ray`: from the camera to there.
-/// `facing`: which way it faces, and how open to the sky it is.
-fn paint_side(part: Part, i: u32, ray: vec3f, facing: vec4f) {
-    // the first corner says what is the same all over it
+    // the middle of the triangle as the fragment shader would see it. The first corner says what is the same all over it
     var middle: Folk;
-    middle.ray = ray;
+    var facing = vec4f(0.0);
+    let to = part.to + i;
     for (var k = 0u; k < 3u; k++) {
-        let c = corner_of(number_of(part, i, k), part.somebody);
+        let c = corner_of(part.first_corner + net_triangles[part.first_index + i * 3u + k], part.somebody);
+        let moment = moment_now(c);
+        let at = place_folk(c, moment);
+        posed_places[to * 9u + k * 3u] = at.position.x;
+        posed_places[to * 9u + k * 3u + 1u] = at.position.y;
+        posed_places[to * 9u + k * 3u + 2u] = at.position.z;
+        facing += vec4f(at.normal, c.normal.w) / 3.0;
+        middle.ray += at.position / 3.0;
         middle.model += c.position / 3.0;
         middle.uv += vec3f(c.uv_size.xy, f32(c.what.z) / 2550.0 - 0.05) / 3.0;
         if k == 0u {
             middle.what = vec3u(c.what.y, c.what.w, u32(c.uv_size.z + 0.5));
             middle.light = c.light.xyz;
-            middle.about = vec4f(c.shape.y, c.shape.x, moment_now(c).clock, c.extra.w);
+            middle.about = vec4f(c.shape.y, c.shape.x, moment.clock, c.extra.w);
         }
     }
 
@@ -129,62 +94,5 @@ fn paint_side(part: Part, i: u32, ray: vec3f, facing: vec4f) {
     side.facing = pack4x8snorm(vec4f(normalize(facing.xyz + 1e-5), facing.w));
     side.color = pack4x8unorm(vec4f(color, 0.0)) | (37u << 24u); // `M::Body` in builder.rs
     side.about = pack4x8unorm(vec4f(0.0, 0.0, light)) | (inside << 8u);
-    posed_sides[part.to + i] = side;
-}
-
-/// All at once.
-@compute @workgroup_size(64)
-fn pose_for_rays(@builtin(workgroup_id) job: vec3u, @builtin(local_invocation_index) i: u32) {
-    let part = parts[job.x];
-    if i >= part.triangles {
-        return;
-    }
-    var facing = vec4f(0.0);
-    var ray = vec3f(0.0);
-    for (var k = 0u; k < 3u; k++) {
-        let c = corner_of(number_of(part, i, k), part.somebody);
-        let at = place_for_rays(c, moment_now(c));
-        put_place(part.to + i, k, at.position);
-        facing += vec4f(at.normal, c.normal.w) / 3.0;
-        ray += at.position / 3.0;
-    }
-    paint_side(part, i, ray, facing);
-}
-
-/// The first of two steps: puts one corner of each triangle where it belongs. `job.y` says which. Until the second step its normal
-/// is kept where the look of the triangle will be.
-@compute @workgroup_size(64)
-fn place_corners(@builtin(workgroup_id) job: vec3u, @builtin(local_invocation_index) i: u32) {
-    let part = parts[job.x];
-    if i >= part.triangles {
-        return;
-    }
-    let to = part.to + i;
-    let c = corner_of(number_of(part, i, job.y), part.somebody);
-    let at = place_for_rays(c, moment_now(c));
-    put_place(to, job.y, at.position);
-    let normal = pack4x8snorm(vec4f(at.normal, c.normal.w));
-    switch job.y {
-        case 0u: { posed_sides[to].facing = normal; }
-        case 1u: { posed_sides[to].color = normal; }
-        default: { posed_sides[to].about = normal; }
-    }
-}
-
-/// The second: the triangle gets its color.
-@compute @workgroup_size(64)
-fn paint_placed(@builtin(workgroup_id) job: vec3u, @builtin(local_invocation_index) i: u32) {
-    let part = parts[job.x];
-    if i >= part.triangles {
-        return;
-    }
-    let to = part.to + i;
-    let kept = vec3u(posed_sides[to].facing, posed_sides[to].color, posed_sides[to].about);
-    let facing = (unpack4x8snorm(kept.x) + unpack4x8snorm(kept.y) + unpack4x8snorm(kept.z)) / 3.0;
-    var ray = vec3f(0.0);
-    for (var k = 0u; k < 3u; k++) {
-        let at = to * 9u + k * 3u;
-        ray += vec3f(posed_places[at], posed_places[at + 1u], posed_places[at + 2u]) / 3.0;
-    }
-    paint_side(part, i, ray, facing);
+    posed_sides[to] = side;
 }

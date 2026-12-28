@@ -1,4 +1,4 @@
-//! The scene as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
+//! The scene as a live wallpaper: the four calls that `wallpaper-app/INTERFACE.md` asks for.
 
 use crate::body;
 use crate::env::Weather;
@@ -23,12 +23,10 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Whether GSR 2 puts the frames together. Only `new` looks at it.
     pub gsr2: bool,
+    /// Whether Apple's MetalFX does so in its place. Only `new` looks at it, too.
+    pub metalfx: bool,
     /// What is found out with rays, if the device can trace them. Only `new` looks at it, too.
     pub traced: Traced,
-    /// The frames that are asked for in a second.
-    pub rate: f32,
-    /// The share of the window's pixels to draw along an edge, or 0 for as many as there is time for.
-    pub resolution: f32,
     /// What a hand has done since the last frame. Where `on` is 0 nobody can.
     pub moves: Moves,
 }
@@ -67,6 +65,15 @@ pub struct Wallpaper {
     tilt: [f64; 2],
 }
 
+/// What a wallpaper leaves to the one that takes its place on another graphics device.
+pub struct Moment {
+    scene: Scene<()>,
+    quality: u32,
+    wish: Wish,
+    page: f64,
+    tilt: [f64; 2],
+}
+
 /// How much work goes into a picture, and how many pixels of it are drawn at most. Earlier frames fill the rest. A device that
 /// can trace rays does so at every quality: the app asks for one only if that is switched on.
 fn effort(quality: u32) -> (Quality, f64) {
@@ -86,21 +93,60 @@ fn within(v: f32, lo: f64, hi: f64) -> f64 {
 impl Wallpaper {
     /// Builds the city around the first view.
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
+        Self::make(device, queue, format, quality, first, None)
+    }
+
+    /// The same, but goes on from where another one was: with the same view, weather, traffic and people.
+    pub fn again(
+        device: Device,
+        queue: Queue,
+        format: TextureFormat,
+        quality: u32,
+        first: &Input,
+        moment: Moment,
+    ) -> Self {
+        Self::make(device, queue, format, quality, first, Some(moment))
+    }
+
+    pub fn leave(self) -> Moment {
+        let Self { scene, quality, wish, page, tilt, .. } = self;
+        Moment { scene: scene.with(()), quality, wish, page, tilt }
+    }
+
+    fn make(
+        device: Device,
+        queue: Queue,
+        format: TextureFormat,
+        quality: u32,
+        first: &Input,
+        moment: Option<Moment>,
+    ) -> Self {
         let gpu = Gpu { device, queue, timer: None, readable: false };
         // the size does not matter yet
         let (effort, pixels) = effort(quality);
-        let mut resolution = Resolution::new(pixels, effort.pixels);
-        resolution.choose(first.resolution);
-        let mut renderer =
-            Renderer::new(gpu, format, Quality { gsr2: first.gsr2, traced: first.traced, ..effort }, [16, 16]);
+        let resolution = Resolution::new(pixels, effort.pixels);
+        let (gsr2, metalfx) = (first.gsr2 || first.metalfx, first.metalfx);
+        let quality_ = Quality { gsr2, metalfx, traced: first.traced, ..effort };
+        let mut renderer = Renderer::new(gpu, format, quality_, [16, 16]);
         renderer.add_folk(&body::crowd());
-        let mut scene = Scene::new(renderer);
-        scene.hour_runs = false;
-        let wish = Wish::read(first.settings);
-        let mut it = Self { scene, quality, resolution, wish, page: 0.5, tilt: [0.; 2] };
-        it.set_pace(wish);
-        it.obey(wish, true);
-        it.scene.speed = it.scene.wanted_speed;
+        let mut it = if let Some(was) = moment {
+            let Moment { scene, wish, page, tilt, .. } = was;
+            let mut scene = scene.with(renderer);
+            if was.quality != quality {
+                scene.fill_anew(effort.crowd);
+            }
+            // if it is asked for something else by now, the first frame sees to that
+            Self { scene, quality, resolution, wish, page, tilt }
+        } else {
+            let mut scene = Scene::new(renderer);
+            scene.hour_runs = false;
+            let wish = Wish::read(first.settings);
+            let mut it = Self { scene, quality, resolution, wish, page: 0.5, tilt: [0.; 2] };
+            it.set_pace(wish);
+            it.obey(wish, true);
+            it.scene.speed = it.scene.wanted_speed;
+            it
+        };
         while it.build() {}
         it.scene.renderer.show_all();
         it
@@ -113,25 +159,27 @@ impl Wallpaper {
             let (effort, pixels) = effort(quality);
             self.scene.set_quality(effort);
             self.resolution.limit(pixels, effort.pixels);
-            self.resolution.begin(0.);
         }
         self.resolution.set_window([width, height]);
-        self.fit();
-        self.scene.renderer.size_for([width, height], self.resolution.at_most()).into()
+        self.fit()
     }
 
-    fn fit(&mut self) {
+    /// Draws at another resolution from now on. `share`: along an edge, of what suits the quality, or of the window's own if it is
+    /// `native`. Returns the size to draw at. That is the same for every share: only what comes before the finished picture gets
+    /// smaller, and earlier frames go on being used.
+    pub fn scale(&mut self, share: f32, native: bool) -> (u32, u32) {
+        self.resolution.scale(within(share, 0.2, 1.) as f32, native);
+        self.fit()
+    }
+
+    fn fit(&mut self) -> (u32, u32) {
         self.resolution.fit(&mut self.scene.renderer);
+        self.scene.renderer.size_for(self.resolution.window(), self.resolution.at_most()).into()
     }
 
     /// What is odd about how the graphics card draws from lists, if anything. The scene is complete all the same.
     pub fn trouble(&self) -> Option<&str> {
         self.scene.renderer.trouble()
-    }
-
-    /// Where the graphics card has put the people that rays meet, in words, for whoever looks for a fault there.
-    pub fn people_for_rays(&self) -> Option<&str> {
-        self.scene.renderer.people_for_rays()
     }
 
     /// Draws one frame.
@@ -146,14 +194,8 @@ impl Wallpaper {
         if input.moves.on != 0 {
             self.scene.obey(&input.moves, dt);
         }
-        self.resolution.aim(input.rate);
-        let chosen = self.resolution.choose(input.resolution);
         if back {
             self.scene.renderer.cut();
-            self.resolution.rest();
-        }
-        if chosen || !back && self.resolution.feel(dt as f32 * 1000.) {
-            self.fit();
         }
         self.follow(input, dt);
         // one stretch at a time, so that no frame has much to do besides
@@ -230,6 +272,74 @@ mod tests {
         }
     }
 
+    /// A graphics device that does nothing.
+    fn device() -> (Device, Queue) {
+        let mut d = InstanceDescriptor::new_without_display_handle();
+        d.backends = Backends::NOOP;
+        d.backend_options.noop.enable = true;
+        let adapter = pollster::block_on(Instance::new(d).request_adapter(&Default::default())).expect("no adapter");
+        let required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let wanted = DeviceDescriptor { required_limits, ..Default::default() };
+        pollster::block_on(adapter.request_device(&wanted)).expect("no device")
+    }
+
+    /// Whoever switches rays on or off sees the same as before.
+    #[test]
+    fn another_device_goes_on_where_the_last_one_was() {
+        for on_foot in [0., 1.] {
+            let input = Input {
+                dt: 1. / 30.,
+                hour: 15.,
+                settings: &[on_foot, 0.4, 0.],
+                page: 0.7,
+                tilt: [0.; 2],
+                gsr2: false,
+                metalfx: false,
+                traced: Traced::ALL,
+                moves: Moves { on: 1, look: [0.02, 0.01], zoom: 1.01, ..Moves::default() },
+            };
+            let format = TextureFormat::Rgba8Unorm;
+            let draw = |city: &mut Wallpaper, device: &Device, input: &Input, frames: usize| {
+                let (width, height) = city.resize(400, 800, 2., 1);
+                let size = Extent3d { width, height, depth_or_array_layers: 1 };
+                let texture = device.create_texture(&TextureDescriptor {
+                    label: None,
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: TextureDimension::D2,
+                    format,
+                    usage: TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                let view = texture.create_view(&Default::default());
+                (0..frames).for_each(|_| city.frame(&view, input));
+                let Scene { z, speed, glance, climate, life, .. } = &city.scene;
+                let people = life.me().map(|me| (me.z, me.side));
+                let hand = (glance.yaw, glance.pitch);
+                (hand, (*z, *speed), (climate.clouds, climate.kind), people, life.movers().len())
+            };
+            let (one, queue) = device();
+            let mut city = Wallpaper::new(one.clone(), queue, format, 1, &input);
+            let was = draw(&mut city, &one, &input, 40);
+            assert!(was.0.0 < -0.1 && was.1.0 > 97. && was.3.is_some() == (on_foot == 1.), "{was:?}");
+            let (two, queue) = device();
+            // the first frame has no time passed
+            let still = Input { dt: 0., moves: Moves { on: 1, ..Moves::default() }, ..input };
+            let mut city = Wallpaper::again(two.clone(), queue, format, 1, &still, city.leave());
+            city.scale(0.4, false);
+            let now = draw(&mut city, &two, &still, 1);
+            assert_eq!((now.0, now.1, now.2, now.3), (was.0, was.1, was.2, was.3));
+            assert!(now.4.abs_diff(was.4) < 9, "{} and {}", now.4, was.4);
+            // with fewer people it still stays there
+            let (three, queue) = device();
+            let mut city = Wallpaper::again(three.clone(), queue, format, 0, &still, city.leave());
+            let then = draw(&mut city, &three, &still, 1);
+            assert!((then.1.0 - was.1.0).abs() < 3., "{then:?}");
+        }
+    }
+
     #[test]
     fn odd_settings_do_no_harm() {
         let usual = Wish { on_foot: false, haste: 0.4, weather: None };
@@ -238,5 +348,55 @@ mod tests {
         assert_eq!(Wish::read(&[1., 7., 99.]), Wish { on_foot: true, haste: 1., weather: None });
         assert_eq!(Wish::read(&[0., 0.4, 4.]).weather, Some(3));
         assert_eq!(within(f32::NAN, 0., 24.), 12.);
+    }
+
+    /// A city on a graphics card that draws nothing.
+    fn city(quality: u32) -> Wallpaper {
+        let (device, queue) = device();
+        Wallpaper::new(device, queue, TextureFormat::Rgba8Unorm, quality, &input(0.))
+    }
+
+    fn input(dt: f32) -> Input<'static> {
+        let (page, tilt, moves) = (0.5, [0.; 2], Moves::default());
+        let (gsr2, metalfx, traced) = (false, false, Traced::NONE);
+        Input { dt, hour: 12., settings: &[0., 0.4, 1.], page, tilt, gsr2, metalfx, traced, moves }
+    }
+
+    /// The size up to the light and the fog, which is what costs.
+    fn drawn(it: &Wallpaper) -> [u32; 2] {
+        let pictures = it.scene.renderer.pictures();
+        let size = pictures.iter().find(|p| p.0 == "color").expect("a picture of the colors").1.texture().size();
+        [size.width, size.height]
+    }
+
+    #[test]
+    fn a_share_changes_the_pixels_and_nothing_else() {
+        let mut it = city(1);
+        assert_eq!(it.resize(1080, 2400, 2.6, 1), (1038, 2308));
+        let all = drawn(&it);
+        assert_eq!(all, [540, 1200]);
+        let paper = it.scene.renderer.gpu.canvas("paper", [1038, 2308, 1], TextureFormat::Rgba8Unorm, 1);
+        let view = paper.create_view(&Default::default());
+        for dt in [0., 0.03, 0.03] {
+            it.frame(&view, &input(dt));
+        }
+        let state = |it: &Wallpaper| (it.scene.z, it.scene.speed, it.scene.hour, it.scene.missing().count());
+        let before = state(&it);
+        assert!(before.0.is_finite() && before.1 > 0.);
+        assert_eq!(it.scale(0.5, false), (1038, 2308), "what is finished stays as large");
+        assert_eq!(drawn(&it), [270, 600]);
+        assert_eq!(it.resize(1080, 2400, 2.6, 1), (1038, 2308));
+        assert_eq!(drawn(&it), [270, 600], "the share stays");
+        assert_eq!(it.scale(1., true), (1080, 2400));
+        assert_eq!(drawn(&it), [1080, 2400]);
+        assert_eq!(it.scale(0.5, true), (1080, 2400));
+        assert_eq!(drawn(&it), [540, 1200]);
+        assert_eq!(it.scale(1., false), (1038, 2308));
+        assert_eq!(drawn(&it), all);
+        assert_eq!(state(&it), before);
+        it.scale(0.2, false);
+        it.frame(&view, &input(0.03));
+        let on = it.scene.z - before.0;
+        assert!(on > 0. && on < 1., "it goes on from where it was, {on} m");
     }
 }

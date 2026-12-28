@@ -8,9 +8,12 @@ publish = false
 [dependencies]
 bytemuck = { version = "1", features = ["derive"] }
 controls = { path = "../../controls" }
+metalfx = { path = "../../metalfx" }
 timer = { path = "../../shared/timer" }
 glam = { version = "0.34", default-features = false, features = ["std", "f64"] }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 
 [dev-dependencies]
 naga = { version = "31", features = ["wgsl-in"] }
+pollster = "0.4"
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "noop"] }

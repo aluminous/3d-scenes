@@ -12,7 +12,6 @@ const KEEP: f64 = 40.0;
 
 /// A castle on its own level terrace: a ring of walls with round towers, halls, a chapel and a square keep.
 pub fn castle(city: &mut City, cx: &Ctx, plot: &Plot) {
-    step!("L_.castle");
     let (c, fit) = (plot.c, fit_rect(plot.p));
     let s = fit.w.min(fit.d) / 150.0;
     let (f, u) = (Axes::new(c, fit.u), fit.u);

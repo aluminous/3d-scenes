@@ -5,7 +5,7 @@ use std::ffi::{c_char, c_void};
 /// What hands do with the scene, where it can be controlled. The same in every scene, see controls/ at the top of the repository.
 pub use controls::Moves;
 
-pub const ABI: u32 = 5;
+pub const ABI: u32 = 8;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
 pub const ENTRY: &[u8] = b"scene_api\0";
 pub const MAX_SETTINGS: usize = 16;
@@ -15,11 +15,15 @@ pub const MAX_SETTINGS: usize = 16;
 pub const RAYS: u32 = 1;
 /// Drawing fewer pixels than are shown, and filling in the others with Qualcomm's GSR 2.
 pub const GSR2: u32 = 2;
+/// The same with Apple's MetalFX, on a Mac. With both of them, this one does it. Scenes that know how everything moves bring it themselves; for all others the adapter enlarges the finished picture.
+pub const METALFX: u32 = 4;
+/// A picture that can be brighter than a white page, on a Mac.
+pub const HDR: u32 = 8;
 /// From this bit on, each leaves out one part of what a scene does with its extras. Only the benchmark asks for that, to find out what a part costs. Which bit is which part
 /// says `benchmark` in the `scene.json`, in the same order.
 pub const PARTS: u32 = 8;
 /// Their names in a `scene.json`.
-pub const EXTRAS: [(&str, u32); 2] = [("rays", RAYS), ("gsr2", GSR2)];
+pub const EXTRAS: [(&str, u32); 4] = [("rays", RAYS), ("gsr2", GSR2), ("metalfx", METALFX), ("hdr", HDR)];
 
 /// Everything that can change from frame to frame. INTERFACE.md explains each field.
 #[repr(C)]
@@ -35,15 +39,17 @@ pub struct Input {
     pub settings: [f32; MAX_SETTINGS],
     /// The extras that are switched on. A scene is made for them: with others, `frame` answers RENEW.
     pub extras: u32,
-    /// Frames a second that are asked for, so that a scene that adapts its resolution knows what to aim for.
-    pub rate: f32,
-    /// The share of the window's resolution to draw at, along an edge, or 0 for as much as the chip can do in time.
-    pub resolution: f32,
+    /// How much to draw: the share of the resolution, along an edge, that the scene has by itself at this quality.
+    pub share: f32,
+    /// It is a share of the window's resolution instead, as somebody chose it.
+    pub native: bool,
+    /// How many times brighter than a white page the screen can be just now, at least 1. Only the adapter looks at it: it fits the picture to that.
+    pub headroom: f32,
     /// What was done by hand since the last frame that was drawn. `moves.on` is 0 behind the icons of a home screen: there the scene only plays.
     pub moves: Moves,
 }
 impl Default for Input {
-    fn default() -> Self { Input { dt: 0.0, hour: 12.0, page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: [0.0; 3], settings: [0.0; MAX_SETTINGS], extras: 0, rate: 30.0, resolution: 0.0, moves: Moves::default() } }
+    fn default() -> Self { Input { dt: 0.0, hour: 12.0, page: 0.5, tilt: [0.0; 2], down: [0.0, -1.0, 0.0], touch: [0.0; 3], settings: [0.0; MAX_SETTINGS], extras: 0, share: 1.0, native: false, headroom: 1.0, moves: Moves::default() } }
 }
 
 /// The answer to `frame`.
@@ -68,14 +74,14 @@ pub struct Cost {
     pub height: u32,
 }
 
-/// All calls for one scene come from one thread, in the order open, load, then attach, frame and detach as often as needed, and close.
+/// All calls for one scene come from one thread, in the order open, load, then attach, frame and detach as often as needed, perhaps leave, and close.
 #[repr(C)]
 pub struct Api {
     pub abi: u32,
     /// Opens the graphics device. Null if there is none. If the scene ever panics, the reason goes to the file `crash`. Compiled shaders are kept in the file `keep`, if one is named, for a quicker start. `extras`: those that are switched on, as the graphics device has to know.
     pub open: unsafe extern "C" fn(crash: *const c_char, keep: *const c_char, extras: u32) -> *mut c_void,
-    /// Fills the window with one color (red, green, blue, 0 to 1), so there is something to see while the scene loads.
-    pub cover: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, color: *const f32),
+    /// Fills the window with one color (red, green, blue, 0 to 1), so there is something to see while the scene loads. Or with a picture of that shape, `across` * `down` * 4 bytes, if `rgba` is not null.
+    pub cover: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, color: *const f32, rgba: *const u8, across: u32, down: u32),
     /// Makes the scene. May take seconds, and holds no window while it does.
     pub load: unsafe extern "C" fn(*mut c_void, quality: u32, first: *const Input) -> bool,
     /// Starts drawing to an ANativeWindow, on a Mac a CAMetalLayer, which must outlive the matching detach. With a null window, and anywhere else, the scene draws out of sight.
@@ -84,6 +90,8 @@ pub struct Api {
     pub frame: unsafe extern "C" fn(*mut c_void, *const Input) -> u32,
     /// Draws one more frame out of sight and copies it to `rgba`, width * height * 4 bytes.
     pub picture: unsafe extern "C" fn(*mut c_void, *const Input, width: u32, height: u32, rgba: *mut u8) -> bool,
+    /// Takes out of the scene what the next one that this thread loads is to go on with: where the camera is, what time has passed. Only `close` may follow.
+    pub leave: unsafe extern "C" fn(*mut c_void),
     pub close: unsafe extern "C" fn(*mut c_void),
     /// Starts or stops measuring frames.
     pub watch: unsafe extern "C" fn(*mut c_void, on: bool),

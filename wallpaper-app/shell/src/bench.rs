@@ -21,8 +21,10 @@ pub struct Found {
 
 pub struct Bench { api: &'static Api, files: Files, width: u32, height: u32, density: f32, scene: Option<Scene> }
 
-/// What is said of a scene that is to trace rays where that is not possible. The other extras can be had anywhere.
+/// What is said of a scene that is to do what this graphics chip can't. GSR 2 can be had anywhere.
 pub const NO_RAYS: &str = "This graphics chip can't trace rays, or its driver doesn't say so.";
+pub const NO_METALFX: &str = "MetalFX is not to be had here.";
+pub fn without(missing: u32) -> &'static str { if missing == METALFX { NO_METALFX } else { NO_RAYS } }
 
 const SHORT: u32 = 2;
 /// The time that passes in the scene per frame, the same for every case, so that all see the same.
@@ -55,7 +57,8 @@ impl Bench {
                     let p = (api.open)(self.files.crash.as_ptr(), self.files.keep.as_ptr(), case.extras);
                     if p.is_null() { return Err(why(api, "The graphics device did not start.")); }
                     let scene = Scene { api, p, ready: true };
-                    if case.extras & !(api.extras)(p) != 0 { return Err(NO_RAYS.into()); }
+                    let missing = case.extras & !(api.extras)(p);
+                    if missing != 0 { return Err(without(missing).into()); }
                     if !(api.load)(p, case.quality, &input) { return Err(gone()); }
                     let missing = why(api, ""); // it runs, but a time without all of it says nothing
                     if !missing.is_empty() { return Err(missing); }

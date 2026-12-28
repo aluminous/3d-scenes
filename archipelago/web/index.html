@@ -3,57 +3,29 @@
 <head>
 <meta charset="utf-8">
 <title>Above the archipelago</title>
-<meta name="claude:search" content="A real-time, procedurally generated 3D flight above towering anime-style clouds, looking down on a tropical archipelago with forests, rivers and hamlets. Reefs, surf and depth-tinted sea by day; at night, village lamps, lighthouse beams, glowing surf, a moon, the Milky Way and shooting stars. Optional squalls bring rain curtains and lightning. Drag to look, scroll to change altitude, scrub the time, change cloud cover or generate new islands. An ambient WebGL scene or screensaver.">
+<meta name="claude:search" content="A real-time, procedurally generated 3D flight above towering anime-style clouds, looking down on a tropical archipelago with forests, rivers and hamlets. Reefs, surf and depth-tinted sea by day; at night, village lamps, lighthouse beams, glowing surf, a moon, the Milky Way and shooting stars. Optional squalls bring rain curtains and lightning. Drag to look, scroll to change altitude, scrub the time, change cloud cover or generate new islands. An ambient WebGPU scene or screensaver.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap">
+<link rel="stylesheet" href="panel.css">
 <style>
-:root{color-scheme:dark;--ink:#fff6e2;--panel:rgba(20,38,84,.82);--line:rgba(255,246,226,.28);--sun:#ffd58c}
+:root{color-scheme:dark;--ink:#fff6e2}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%;margin:0;overflow:hidden;background:#1d4a86;color:var(--ink);font:500 15px/1.3 "Zen Maru Gothic",ui-rounded,"Hiragino Maru Gothic ProN",system-ui,sans-serif}
-canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
-canvas:active{cursor:grabbing}
-#ui{position:fixed;left:16px;right:16px;bottom:16px;margin:auto;max-width:1030px;background:var(--panel);border-radius:18px;padding:10px 16px;transition:opacity .5s}
-#ui[hidden]{display:none}
-#ui.idle{opacity:0;pointer-events:none}
-#ui:focus-within{opacity:1}
-.row{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
-.time{flex-wrap:nowrap}
-#clock{font-weight:700;font-size:22px;width:3.2em;font-variant-numeric:tabular-nums}
-label{display:flex;align-items:center;gap:8px}
-#hour{flex:1}
-input[type=range]{accent-color:var(--sun);height:44px;width:100%;margin:0;cursor:pointer}
-#coverL{flex:1 1 100px}
-button,select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 14px;cursor:pointer}
-select{font-size:16px;padding:0 8px}
-option{background:#14264f;color:var(--ink)}
-button:hover,select:hover{background:rgba(255,246,226,.12)}
-:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
-#play{width:84px;flex:none}
-#look{width:108px}
-#msg{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:24px;font-size:20px;pointer-events:none;transition:opacity .8s}
-@media(max-width:800px){.opt{column-gap:8px}.opt label{gap:6px}.opt button{padding:0 9px}#coverL{flex-basis:80px}}
-@media(max-width:600px){#ui{left:8px;right:8px;bottom:8px;padding:6px 12px 12px}.opt{display:grid;grid-template-columns:1fr 1fr}#coverL{grid-column:1/-1}.opt label:not(#coverL){justify-content:space-between}select{max-width:62%}#look{width:auto}}
+html,body{height:100%;margin:0;overflow:hidden;background:#1d4a86;color:var(--ink);font:500 16px/1.35 "Zen Maru Gothic",ui-rounded,"Hiragino Maru Gothic ProN",system-ui,sans-serif}
+#stage{position:fixed;inset:0;touch-action:none;cursor:grab;outline:none}
+#stage.held{cursor:grabbing}
+#stage canvas{width:100%;height:100%;display:block}
+h1{position:fixed;left:22px;top:16px;margin:0;font-size:clamp(24px,3vw,36px);font-weight:700;line-height:1.1;pointer-events:none;text-shadow:0 1px 14px #0c2350a0,0 0 3px #0c235070}
+#stick{position:fixed;width:116px;height:116px;margin:-58px;border:2px solid #fff6e273;border-radius:50%;pointer-events:none}
+#stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:#fff6e28c}
+#msg{position:fixed;inset:0;z-index:5;display:grid;place-content:center;text-align:center;padding:24px;font-size:20px;background:#1d4a86;pointer-events:none;transition:opacity .8s}
+@media(prefers-reduced-motion:reduce){#msg{transition:none}}
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="Animated view above clouds over an archipelago. Drag or press the left and right arrows to look around, scroll or press E and Q to change altitude. W and S or the up and down arrows fly faster and slower, A and D turn, Shift hurries. Space pauses, H hides the controls, F is full screen."></canvas>
+<div id="stage" tabindex="0" role="img" aria-label="Animated view above clouds over an archipelago. Drag or press the left and right arrows to look around, scroll or press E and Q to change altitude. W and S or the up and down arrows fly faster and slower, A and D turn, Shift hurries. Space pauses, H hides the controls, F is full screen."><canvas id="c"></canvas></div>
+<div id="stick" hidden><i></i></div>
+<h1>Above the archipelago</h1>
 <div id="msg" role="status">Raising islands…</div>
-<div id="ui">
-  <div class="row time">
-    <button id="play" type="button">Pause</button>
-    <span id="clock">00:00</span>
-    <input id="hour" type="range" min="0" max="24" step="0.02" aria-label="Time of day">
-  </div>
-  <div class="row opt">
-    <label id="coverL" for="cover">Clouds <input id="cover" type="range" min="0" max="1" step="0.01"></label>
-    <label for="sq">Squalls <select id="sq"><option value="0">Off</option><option value="1">A few</option><option value="2">Many</option></select></label>
-    <label for="speed">Day <select id="speed"><option value="0">Hold sun</option><option value="600">10 min</option><option value="240">4 min</option><option value="60">1 min</option></select></label>
-    <label for="qual">Detail <select id="qual"><option value="auto">Auto</option><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option></select></label>
-    <button id="look" type="button">Look up</button>
-    <button id="seed" type="button">New islands</button>
-    <button id="full" type="button">Full screen</button>
-  </div>
-</div>
 <script type="module" src="main.js"></script>
 </body>
 </html>

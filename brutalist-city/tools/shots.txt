@@ -1,4 +1,4 @@
-# Places and hours at which the port is compared with the original: tools/shots.mjs and native/src/shots.rs.
+# Places and hours at which pictures are taken: tools/shots.mjs and native/src/shots.rs.
 # camera: fly, walk+ and walk- (one side of the street or the other), or a tripod: meters beside the flight, height (0: that of
 # the flight), radians away from the avenue, radians upward. A tick is a thirtieth of a second.
 #

@@ -1,4 +1,4 @@
-//! The scene as a live wallpaper: the three calls that `wallpaper-app/INTERFACE.md` asks for.
+//! The scene as a live wallpaper: the calls that `wallpaper-app/INTERFACE.md` asks for.
 
 use crate::camera::Camera;
 use crate::film::{Film, Ride, Shot};
@@ -8,6 +8,7 @@ use crate::places::PLACES;
 use crate::resolution::Resolution;
 use crate::scene::{Effort, Now, Scene, PAUSE};
 use controls::Moves;
+use std::time::Instant;
 use wgpu::*;
 
 /// What can change from one frame to the next.
@@ -27,10 +28,8 @@ pub struct Input<'a> {
     pub day: u32,
     /// Whether GSR 2 makes a larger picture out of small ones. Only `new` looks at it.
     pub gsr2: bool,
-    /// The frames that are asked for in a second.
-    pub rate: f32,
-    /// The share of the window's pixels to draw along an edge, or 0 for as many as there is time for.
-    pub resolution: f32,
+    /// Whether Apple's MetalFX does so in its place. Only `new` looks at it, too.
+    pub metalfx: bool,
     /// What a hand has done since the last frame. Where `on` is 0 nobody can: the scene only plays.
     pub moves: Moves,
 }
@@ -56,6 +55,8 @@ pub struct Wallpaper {
     ride: Ride,
     /// The choices that make a land, as they were last obeyed: how often there is to be another one, and how much sand.
     asked: [f32; 2],
+    /// When the last picture was drawn. In the scene time may pass more slowly than by a clock.
+    drawn: Instant,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -127,9 +128,7 @@ impl Wallpaper {
         let view = if place < PLACES.len() { place } else { 0 };
         let gpu = Gpu { device, queue, timer: None };
         // the size does not matter yet
-        let effort = Effort { fine: effort(quality).0, samples: 4, upscale: 1., turn: 3. };
-        let mut resolution = Resolution::new(1., first.gsr2);
-        resolution.choose(first.resolution);
+        let effort = Effort { fine: effort(quality).0, samples: 4, upscale: 1., metalfx: first.metalfx, turn: 3. };
         let mut scene = Scene::new(gpu, format, effort, [16, 16], view);
         let share = |i, default| setting(first.settings, i, default).clamp(0., 1.);
         // that takes a while: until then there is the first one
@@ -137,7 +136,7 @@ impl Wallpaper {
         scene.make(land, false);
         Self {
             scene,
-            resolution,
+            resolution: Resolution::new(1., first.gsr2 || first.metalfx),
             place,
             page: 0.5,
             tilt: [0.; 2],
@@ -147,6 +146,7 @@ impl Wallpaper {
             film: Film::default(),
             ride: Ride::Not,
             asked: [5, 6].map(|k| setting(first.settings, k, 0.)),
+            drawn: Instant::now(),
         }
     }
 
@@ -159,8 +159,14 @@ impl Wallpaper {
         let small = (most / width.max(height).max(1) as f32).min(1.);
         let window = [width, height].map(|n| (n as f32 * small) as u32);
         self.resolution.limit(window, sharp / within(density, 0.5, 10.) / small);
-        self.fit();
-        self.resolution.largest().into()
+        self.fit()
+    }
+
+    /// Draws the land at this share of the pixels it has by itself, or, if it is `native`, of those of the window. Nothing else
+    /// changes. Returns the size to draw at: with a share of its own the picture stays as large, and is only less sharp.
+    pub fn scale(&mut self, share: f32, native: bool) -> (u32, u32) {
+        self.resolution.scale(share, native);
+        self.fit()
     }
 
     /// The size that the land is drawn at just now.
@@ -168,24 +174,12 @@ impl Wallpaper {
         self.scene.drawn()
     }
 
-    fn fit(&mut self) {
+    fn fit(&mut self) -> (u32, u32) {
         self.resolution.fit(&mut self.scene);
         if let Some(c) = &mut self.camera {
             c.resize(self.scene.size().map(|n| n as f32));
         }
-    }
-
-    /// Holds the frame rate that is asked for, with more or fewer pixels, or draws as many as somebody chose. `rest`: this
-    /// frame says nothing about how fast it is.
-    fn keep_pace(&mut self, input: &Input, dt: f32, rest: bool) {
-        self.resolution.aim(input.rate);
-        let chosen = self.resolution.choose(input.resolution);
-        if rest {
-            self.resolution.rest();
-        }
-        if self.resolution.feel(dt * 1000.) || chosen {
-            self.fit();
-        }
+        self.resolution.largest().into()
     }
 
     /// Does what a hand wants. The view stays where that leaves it until another place is chosen.
@@ -225,21 +219,21 @@ impl Wallpaper {
     pub fn frame(&mut self, target: &TextureView, input: &Input) {
         let back = input.dt == 0.;
         let dt = within(input.dt, 0., 0.1);
+        self.scene.passed(std::mem::replace(&mut self.drawn, Instant::now()).elapsed().as_secs_f32());
         let place = setting(input.settings, 0, 0.).max(0.) as usize;
         let mut comes = false;
         if place != self.place || back && place == ANOTHER_EACH_TIME {
             self.place = place;
-            self.scene.visit(if place < PLACES.len() { place } else { (self.scene.place() + 1) % PLACES.len() });
-            comes = true;
+            let next = (self.scene.place() + 1) % PLACES.len();
+            // who chooses the place they are at gets back to where it is seen from
+            comes = self.scene.visit(if place < PLACES.len() { place } else { next }) || self.scene.making().is_none();
         }
         let asked = [5, 6].map(|k| setting(input.settings, k, 0.));
         let chosen = std::mem::replace(&mut self.asked, asked) != asked;
         if chosen || back {
             // only somebody who has just asked for a new land wants to see how it is made
-            self.scene.make(origin(input.settings, input.day), chosen && !back);
-            comes |= chosen;
+            comes |= self.scene.make(origin(input.settings, input.day), chosen && !back);
         }
-        comes &= self.scene.making().is_none();
         comes |= self.scene.work(dt);
         if comes {
             self.camera = None;
@@ -255,7 +249,6 @@ impl Wallpaper {
         }
         // while everything stands still one can look and walk around
         let time = if input.moves.pause > 0 && !back { PAUSE } else { dt };
-        self.keep_pace(input, dt, back || comes || self.scene.making().is_some());
         self.obey(&input.moves, dt);
         self.run(time);
         let share = |rate: f32| if back { 1. } else { 1. - (-dt * rate).exp() };

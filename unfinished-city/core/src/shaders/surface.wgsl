@@ -30,7 +30,7 @@ struct Strokes {
   at: f32,
 }
 fn strokes(uv: vec2f, scale: vec2f, jitter: f32) -> Strokes {
-  let mpp = scale * vec2f(0.62, 0.8) * select(1.0, pow(frame.px, -0.5), frame.px > 1.0);
+  let mpp = scale * vec2f(0.62, 0.8) * select(1.0, pow(frame.grain, -0.5), frame.grain > 1.0);
   let lx = log2(max(mpp.x, 1e-5));
   let i = floor(lx);
   let column = h1(i32(floor(uv.x * exp2(-i) * 0.22)) * 3 + i32(i));

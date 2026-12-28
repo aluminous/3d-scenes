@@ -8,6 +8,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 controls = { path = "../../../controls" }
+metalfx = { path = "../../../metalfx" }
 brutalist-city = { path = "../../../brutalist-city/core" }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan"] }
 pollster = "0.4"

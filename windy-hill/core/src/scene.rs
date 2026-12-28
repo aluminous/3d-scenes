@@ -254,7 +254,7 @@ impl Scene {
         let panorama = Panorama::new(&gpu, &atlas.billows, &atlas.repeat, effort.panorama);
         let mist = Mist::new(&gpu, &layouts);
         let lamps = Lamps::new(&gpu, &layouts);
-        let page = Page::new(&gpu, &layouts, &press, &mist, &lamps.near, size);
+        let page = Page::new(&gpu, &layouts, &press, &mist, &lamps.near, size, 1.);
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let shades = [0, 1].map(|_| {
             gpu.texture("shadow", [SHADOW_SIZE, SHADOW_SIZE, 1], SHADE, usage, 1, 1).create_view(&Default::default())
@@ -452,8 +452,14 @@ impl Scene {
     }
 
     pub fn resize(&mut self, size: [u32; 2]) {
-        if size != self.page.size {
-            self.page = Page::new(&self.gpu, &self.layouts, &self.press, &self.mist, &self.lamps.near, size);
+        self.scale(size, 1.);
+    }
+
+    /// Draws at this size as if the page had `finer` times as many pixels along an edge: ink, glow and grain keep their measure.
+    /// Only the pictures that are drawn into are made anew.
+    pub fn scale(&mut self, size: [u32; 2], finer: f64) {
+        if (size, finer) != (self.page.size, self.page.finer) {
+            self.page = Page::new(&self.gpu, &self.layouts, &self.press, &self.mist, &self.lamps.near, size, finer);
         }
     }
 
@@ -598,7 +604,7 @@ impl Scene {
         frame.colors = [p.sun, p.shade, p.fog, p.top, p.mid, p.hor, a, b, c, d, e, p.ink, p.air].map(|c| four(c, 1.));
         let mist = if self.effort.extras { palette.mist * (1.25 - air.wind * 0.8) } else { 0. };
         let lamps = if self.effort.extras { sstep(0.08, 0.18, palette.night) } else { 0. };
-        frame.mist = [mist, lamps, 0., 0.].map(|v| v as f32);
+        frame.mist = [mist, lamps, self.page.finer, 0.].map(|v| v as f32);
 
         for crown in &mut self.stage.crowns {
             crown.sort(&self.gpu, &self.stage.index, from, palette.dir);

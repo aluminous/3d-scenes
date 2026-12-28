@@ -5,7 +5,6 @@ use crate::prelude::*;
 
 /// Fills a level block with houses: outline, centre, distance from the middle of the map.
 pub fn fill_block(city: &mut City, cx: &Ctx, p: &[P2], c: P2, d: f64) {
-    step!("fillBlock");
     let dens = cx.dens(c[0], c[1]);
     let front = cx.front(c[0], c[1]);
     let detail = Detail::at(d);
@@ -50,7 +49,6 @@ fn verge(city: &mut City, cx: &Ctx, lot: &[P2], c: P2) {
 }
 /// Fills one lot; `front` lowers houses near the shore.
 pub fn fill_lot(city: &mut City, cx: &Ctx, lot: &[P2], c: P2, detail: Detail, front: f64) {
-    step!("fillLot");
     let rng = &mut city.rng;
     let dens = clamp(cx.dens(c[0], c[1]) + rng.range(-0.08, 0.08), 0.0, 1.0);
     let some = 26.0 * pow(rng.next(), 1.4);
@@ -67,7 +65,6 @@ pub fn fill_lot(city: &mut City, cx: &Ctx, lot: &[P2], c: P2, detail: Detail, fr
 }
 /// A lot that is left green.
 fn green(city: &mut City, lot: &[P2]) {
-    step!("pocketGreen");
     let q = inset(lot, 1.5);
     if q.len() < 3 {
         return;

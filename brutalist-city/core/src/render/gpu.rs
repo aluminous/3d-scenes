@@ -198,7 +198,14 @@ impl Gpu {
         })
     }
 
-    fn texture(&self, label: &str, size: [u32; 3], format: TextureFormat, mips: u32, usage: TextureUsages) -> Texture {
+    pub fn texture(
+        &self,
+        label: &str,
+        size: [u32; 3],
+        format: TextureFormat,
+        mips: u32,
+        usage: TextureUsages,
+    ) -> Texture {
         let usage = if self.readable { usage | TextureUsages::COPY_SRC } else { usage };
         self.device.create_texture(&TextureDescriptor {
             label: Some(label),

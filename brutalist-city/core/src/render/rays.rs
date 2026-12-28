@@ -19,8 +19,6 @@ use crate::people;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Vec3};
 use std::ops::Range;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use wgpu::*;
 
 /// What is found out with rays, on a card that can trace them. The rest is guessed, as it is on all other cards. And what they may
@@ -40,23 +38,6 @@ pub struct Traced {
     pub people: bool,
     /// Rays pass between leaves. Without this, a twig is as solid as the sheet that its leaves are cut out of.
     pub leaves: bool,
-    /// Corners of people that the graphics card puts far away are put back. On trial, like the rest.
-    pub mended: bool,
-    /// How people are posed.
-    pub posing: Posing,
-}
-
-/// An Adreno 830 puts corners that hang on two bones in wrong places. These are ways to write the same thing down for its compiler.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Posing {
-    /// Each corner on its own, and then the triangles get their colors.
-    Steps,
-    /// Both bones in a loop.
-    Loop,
-    /// Both bones for every corner, even if it hangs on one.
-    Whole,
-    /// The way it goes wrong.
-    Plain,
 }
 
 impl Traced {
@@ -76,13 +57,6 @@ impl Traced {
             things: has(parts, 4),
             people: has(parts, 5),
             leaves: has(parts, 6),
-            mended: has(parts, 7),
-            posing: match () {
-                _ if has(parts, 8) => Posing::Steps,
-                _ if has(parts, 9) => Posing::Loop,
-                _ if has(parts, 10) => Posing::Whole,
-                _ => Posing::Plain,
-            },
         }
     }
 }
@@ -279,9 +253,7 @@ pub struct Rays {
 
 /// Everybody nearby.
 struct Folk {
-    /// Each with how many jobs there are for every part.
-    pipelines: Vec<(ComputePipeline, u32)>,
-    look: Look,
+    pipeline: ComputePipeline,
     layout: BindGroupLayout,
     tree: Blas,
     poses: TextureView,
@@ -389,7 +361,7 @@ impl Rays {
 
     /// The meshes of people have arrived. `poses`: see folk_pose.wgsl.
     pub fn add_folk(&mut self, gpu: &Gpu, base: &BindGroupLayout, stock: &Stock, poses: &TextureView) {
-        self.folk = Some(Folk::new(gpu, base, stock, poses, self.traced));
+        self.folk = Some(Folk::new(gpu, base, stock, poses));
     }
 
     /// Begins the scene of another frame.
@@ -488,14 +460,6 @@ impl Rays {
         encoder.build_acceleration_structures(&trees, [&self.scene]);
         drop(trees);
         self.waiting.clear();
-        if let Some(folk) = self.folk.as_mut().filter(|f| f.count > 0) {
-            folk.look.on(gpu, &folk.places, folk.count, encoder);
-        }
-    }
-
-    /// Where the people are that rays meet, in words. None until somebody has been there for a while.
-    pub fn people(&self) -> Option<&str> {
-        self.folk.as_ref()?.look.found.as_deref()
     }
 }
 
@@ -517,27 +481,25 @@ impl Waiting {
 }
 
 impl Folk {
-    fn new(gpu: &Gpu, base: &BindGroupLayout, stock: &Stock, poses: &TextureView, traced: Traced) -> Self {
+    fn new(gpu: &Gpu, base: &BindGroupLayout, stock: &Stock, poses: &TextureView) -> Self {
         let mut kinds = vec![(13, Holds::Texture)];
         kinds.extend((40..44).map(|i| (i, Holds::List)));
         kinds.extend([44, 45].map(|i| (i, Holds::Fill)));
         let layout = gpu.layout("folk for rays", ShaderStages::COMPUTE, &kinds);
-        let module = gpu.module("folk for rays", &Self::shader(traced));
-        let worker = |entry| gpu.worker("folk for rays", &module, entry, &[base, &layout]);
-        let pipelines = match traced.posing {
-            Posing::Steps => vec![(worker("place_corners"), 3), (worker("paint_placed"), 1)],
-            _ => vec![(worker("pose_for_rays"), 1)],
-        };
+        let source = wgsl!(
+            "common" "frame" "noise" "surface" "instance" "instance_paint" "folk_pose" "cloth" "tops" "legwear" "skin"
+            "belongings" "folk" "side" "folk_rays"
+        );
+        let module = gpu.module("folk for rays", &[&skeleton(), source].concat());
         let descriptor = CreateBlasDescriptor {
             label: Some("folk"),
             flags: AccelerationStructureFlags::PREFER_FAST_BUILD,
             update_mode: AccelerationStructureUpdateMode::Build,
         };
         let size = BlasGeometrySizeDescriptors::Triangles { descriptors: vec![Self::size(MOST_POSED)] };
-        let places = BufferUsages::STORAGE | BufferUsages::BLAS_INPUT | BufferUsages::COPY_SRC;
+        let places = BufferUsages::STORAGE | BufferUsages::BLAS_INPUT;
         Self {
-            pipelines,
-            look: Look::default(),
+            pipeline: gpu.worker("folk for rays", &module, "pose_for_rays", &[base, &layout]),
             layout,
             tree: gpu.device.create_blas(&descriptor, size),
             poses: poses.clone(),
@@ -548,21 +510,6 @@ impl Folk {
             list: Vec::new(),
             count: 0,
         }
-    }
-
-    fn shader(traced: Traced) -> String {
-        let source = wgsl!(
-            "common" "frame" "noise" "surface" "instance" "instance_paint" "folk_pose" "cloth" "tops" "legwear" "skin"
-            "belongings" "folk" "side" "folk_rays"
-        );
-        const POSED: &str = "var figure = posed(";
-        assert!(source.contains(POSED), "place_folk in folk_pose.wgsl has changed");
-        let source = match traced.posing {
-            Posing::Loop => source.replace(POSED, "var figure = posed_in_a_loop("),
-            Posing::Whole => source.replace(POSED, "var figure = posed_by_both("),
-            Posing::Steps | Posing::Plain => source.to_string(),
-        };
-        format!("{}const MENDED = {};\n{source}", skeleton(), traced.mended)
     }
 
     fn size(triangles: u32) -> BlasTriangleGeometrySizeDescriptor {
@@ -583,86 +530,11 @@ impl Folk {
         all.extend((40..).zip(buffers.map(Buffer::as_entire_binding)));
         let group = gpu.bind("folk for rays", &self.layout, &all);
         let mut pass = gpu.work(encoder, "folk for rays");
+        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, base, &[]);
         pass.set_bind_group(1, &group, &[]);
-        for (pipeline, jobs) in &self.pipelines {
-            pass.set_pipeline(pipeline);
-            pass.dispatch_workgroups(self.list.len() as u32, *jobs, 1);
-        }
+        pass.dispatch_workgroups(self.list.len() as u32, 1, 1);
     }
-}
-
-/// Looks once at where the graphics card has put people. A wrong place far away would make a tree that rays never get out of.
-#[derive(Default)]
-struct Look {
-    frame: u32,
-    copy: Option<(Buffer, u32)>,
-    /// 1 when the copy is there.
-    state: Arc<AtomicU32>,
-    found: Option<String>,
-}
-
-impl Look {
-    fn on(&mut self, gpu: &Gpu, places: &Buffer, triangles: u32, encoder: &mut CommandEncoder) {
-        const WHEN: u32 = 4;
-        self.frame = self.frame.saturating_add(1);
-        if self.frame == WHEN {
-            let size = u64::from(triangles) * 36;
-            let copy = gpu.buffer("look at folk", BufferUsages::MAP_READ, size);
-            encoder.copy_buffer_to_buffer(places, 0, &copy, 0, size);
-            self.copy = Some((copy, triangles));
-        } else if let Some((copy, triangles)) = &self.copy {
-            if self.frame == WHEN + 1 {
-                let state = self.state.clone();
-                copy.slice(..).map_async(MapMode::Read, move |r| state.store(u32::from(r.is_ok()), SeqCst));
-            } else if self.state.load(SeqCst) == 1 {
-                let bytes = copy.slice(..).get_mapped_range();
-                self.found = bytes.ok().map(|b| people_at(bytemuck::cast_slice(&b), *triangles));
-                self.copy = None;
-            }
-        }
-    }
-}
-
-/// `places`: three corners for each triangle. Tells which are broken, and the first of these in bits.
-fn people_at(places: &[[[f32; 3]; 3]], triangles: u32) -> String {
-    const FARTHEST: f32 = 1000.;
-    let (mut broken, mut far, mut large) = (Vec::<Range<usize>>::new(), 0_f32, 0_f32);
-    let mut sum = 0.;
-    let mut samples = Vec::new();
-    for (i, corners) in places.iter().enumerate() {
-        if corners.as_flattened().iter().all(|x| x.abs() < FARTHEST) {
-            let [a, b, c] = corners.map(Vec3::from_array);
-            far = far.max(a.length());
-            let sides = [(b - a).length(), (c - a).length()];
-            large = large.max(sides[0]).max(sides[1]);
-            sum += f64::from(sides[0] + sides[1]);
-            continue;
-        }
-        match broken.last_mut().filter(|r| r.end == i) {
-            Some(run) => run.end += 1,
-            None => {
-                broken.push(i..i + 1);
-                let bits = corners.as_flattened().iter().map(|x| format!("{:08x}", x.to_bits()));
-                samples.push(bits.collect::<Vec<_>>().join(" "));
-            }
-        }
-    }
-    let count: usize = broken.iter().map(Range::len).sum();
-    let usual = sum / (2 * (places.len() - count).max(1)) as f64;
-    let mut told = format!(
-        "People for rays: {triangles} triangles, {count} broken, others up to {far:.1} m away, {large:.2} m large, on average {usual:.5} m"
-    );
-    if count > 0 {
-        let runs: Vec<_> = broken.iter().take(24).map(|r| format!("{}-{}", r.start, r.end - 1)).collect();
-        told += &format!(
-            ". Broken in {} runs: {}. Bits: {}",
-            broken.len(),
-            runs.join(" "),
-            samples[..samples.len().min(3)].join(", ")
-        );
-    }
-    told
 }
 
 /// Takes a thing from where it was modeled to its place, as `sized_and_turned` in instance.wgsl does. Row by row.
@@ -885,31 +757,6 @@ mod tests {
         let row = |i: usize| m[i] * model.x + m[i + 1] * model.y + m[i + 2] * model.z + m[i + 3];
         let found = Vec3::new(row(0), row(4), row(8));
         assert!((found - right).length() < 1e-5, "{found} should be {right}");
-    }
-
-    #[test]
-    fn people_in_wrong_places_are_noticed() {
-        let near = [[3., 4., 0.], [3., 4.1, 0.], [3.2, 4., 0.]];
-        let lost = [[f32::NAN, 0., 0.], [0.; 3], [0.; 3]];
-        let far = [[0., 0., 9000.], [0.; 3], [0.; 3]];
-        let told = people_at(&[near], 1);
-        assert!(
-            told.ends_with("1 triangles, 0 broken, others up to 5.0 m away, 0.20 m large, on average 0.15000 m"),
-            "{told}"
-        );
-        let told = people_at(&[near, lost, far, near, far], 5);
-        assert!(told.contains(" 3 broken, others up to 5.0 m"), "{told}");
-        assert!(told.contains("in 2 runs: 1-2 4-4. Bits: 7fc00000 00000000"), "{told}");
-    }
-
-    #[test]
-    fn people_can_be_posed_in_every_way() {
-        for posing in [Posing::Steps, Posing::Loop, Posing::Whole, Posing::Plain] {
-            let source = Folk::shader(Traced { posing, ..Traced::without(0) });
-            if let Err(e) = naga::front::wgsl::parse_str(&source) {
-                panic!("{posing:?}: {}", e.emit_to_string(&source));
-            }
-        }
     }
 
     #[test]

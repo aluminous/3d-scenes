@@ -11,7 +11,6 @@ fn roof_tree(city: &mut City, q: P2, y: f64, s: f64, r: f64) {
 
 /// The observation tower: three strands wind round a glass shaft and carry ring-shaped decks.
 pub fn tower(city: &mut City, cx: &Ctx, plot: &Plot) {
-    step!("L_.tower");
     let c = plot.c;
     park_ground(city, cx, plot.p, 0.8, &[[c[0], c[1], 40.0, 40.0]]);
     let works = Observation { c };
@@ -99,7 +98,6 @@ impl Observation {
 
 /// A stepped stone skyscraper: turrets on its shoulders, a cage of ribs, a copper bell on top.
 pub fn crown(city: &mut City, _cx: &Ctx, plot: &Plot) {
-    step!("L_.crown");
     let r = fit_rect(plot.p);
     let w = r.w.min(r.d * 1.5) * 0.94;
     let works = Crown { f: Axes::new(r.c, r.u), w, d: (r.d * 0.94).min(w), turn: atan2(r.u[1], r.u[0]) };
@@ -211,7 +209,6 @@ impl Crown {
 
 /// Three rounded towers of unequal height, tied together by glazed bridges.
 pub fn trio(city: &mut City, _cx: &Ctx, plot: &Plot) {
-    step!("L_.trio");
     let r = fit_rect(plot.p);
     let (f, size) = (Axes::new(r.c, r.u), r.w.min(r.d * 1.2));
     city.b.at(plot.c[0], plot.c[1]);
@@ -311,7 +308,6 @@ fn glazed_bridge(b: &mut Builder, from: P2, to: P2, less: f64, y: f64) {
 
 /// A glass tower that turns as it rises.
 pub fn twist(city: &mut City, _cx: &Ctx, plot: &Plot) {
-    step!("L_.twist");
     const FLOORS: usize = 64;
     const FOOT: f64 = 14.0;
     const HEIGHT: f64 = 292.0;
@@ -347,7 +343,6 @@ pub fn twist(city: &mut City, _cx: &Ctx, plot: &Plot) {
 
 /// A tower with gardens on its steps and a cone of floating rings on top.
 pub fn halo(city: &mut City, _cx: &Ctx, plot: &Plot) {
-    step!("L_.halo");
     let r = fit_rect(plot.p);
     let radius = r.w.min(r.d) * 0.86 * 0.5;
     let turn = atan2(r.u[1], r.u[0]);
@@ -403,7 +398,6 @@ fn floating_rings(b: &mut Builder, c: P2, radius: f64) {
 
 /// Six-sided glass columns packed together, climbing in a spiral.
 pub fn basalt(city: &mut City, _cx: &Ctx, plot: &Plot) {
-    step!("L_.basalt");
     const HEIGHTS: [f64; 7] = [306.0, 262.0, 226.0, 192.0, 158.0, 128.0, 100.0];
     const TINTS: [Rgb; 4] =
         [[176.0, 204.0, 216.0], [120.0, 152.0, 178.0], [160.0, 194.0, 210.0], [140.0, 176.0, 198.0]];

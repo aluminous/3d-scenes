@@ -21,7 +21,7 @@ use crate::sites::Site;
 use crate::sky::{self, Lamps, Sky};
 use crate::slides::Slides;
 use crate::streamers::Streamers;
-use crate::terrain::{self, Terrain};
+use crate::terrain::{self, Rush, Terrain};
 use crate::track::{Kind as Sort, Track};
 use crate::upscale::{Small, Upscale};
 use crate::work::{now, Work};
@@ -67,6 +67,8 @@ pub struct Effort {
     /// How many times larger each way the picture is than the land is drawn. 1: just as large. Otherwise there is one
     /// sample a pixel, and GSR 2 puts many small pictures together (`upscale.rs`).
     pub upscale: f32,
+    /// Whether Apple's MetalFX does that in its place, where it can.
+    pub metalfx: bool,
     /// How far `Now::lean` may turn the view to either side, in degrees.
     pub turn: f32,
 }
@@ -244,6 +246,8 @@ pub struct Scene {
     crept: f32,
     /// The time of the grains that hop: slow for an eye close to the sand.
     hopped: f32,
+    /// See `passed`.
+    passed: Option<f32>,
     /// How far away things are sharp when one lies on the sand.
     focus: Option<f32>,
     /// The hour, the eye in the last frame, and the lamp.
@@ -396,8 +400,9 @@ impl Scene {
                 ..Default::default()
             })
         });
-        let haze = Haze::new(&gpu, COMMON, &sky, &frame, &samplers);
-        let module = |name: &str, text: &str| gpu.module(name, &format!("{COMMON}{text}"));
+        let common = metalfx::brighter(format) + COMMON;
+        let haze = Haze::new(&gpu, &common, &sky, &frame, &samplers);
+        let module = |name: &str, text: &str| gpu.module(name, &format!("{common}{text}"));
         let [ground, rock, behind, upscale, smoke, blur, glare, last] = [
             (
                 "ground",
@@ -466,7 +471,7 @@ impl Scene {
             gpu.pipeline(&Look { label: "glare", module: &glare, fragment, layouts: &[&layout, &two], ..plain })
         });
         let finish = Look { label: "last", module: &last, layouts: &[&layout, &four], target: format, ..plain };
-        let hops = Hops::new(&gpu, COMMON, &layout, finish);
+        let hops = Hops::new(&gpu, &common, &layout, finish);
         let last = gpu.pipeline(&finish);
         let patterns = [ripples(&gpu), noise(&gpu), tile::tile(&gpu), moon::picture(&gpu)];
         let corners = ground::corners();
@@ -529,6 +534,7 @@ impl Scene {
             clock: 240.,
             crept: 0.,
             hopped: 0.,
+            passed: None,
             focus: None,
             hour: PLACES[place].hour,
             eye: [0.; 3],
@@ -549,6 +555,8 @@ impl Scene {
     /// Where somebody is who flies, and how high. `now.stand` only tells how they turn their head. What comes next is worked
     /// out on the way.
     fn fly(&mut self, now: &Now) -> Option<(Stand, f64)> {
+        // one land at a time is enough to make
+        let terrain = (!self.waits()).then_some(&self.terrain);
         let here = &mut self.here;
         let flying = here.flight.as_mut()?;
         let p = &mut here.as_it_is;
@@ -567,7 +575,7 @@ impl Scene {
         };
         if let Some(flights) = &mut flying.flights {
             let there = (&here.land, &here.charts[..]);
-            flights.go_on(&self.gpu, &self.outcrops.own, (now.dt, now.hour), there, &self.terrain);
+            flights.go_on(&self.gpu, &self.outcrops.own, (self.passed.unwrap_or(now.dt), now.hour), there, terrain);
         }
         Some((stand, q.height))
     }
@@ -649,7 +657,7 @@ impl Scene {
     ) {
         let small = effort.upscale > 1.;
         if small && up.is_none() {
-            *up = Some(Upscale::new(gpu, upscale, layout));
+            *up = Some(Upscale::new(gpu, upscale, layout, effort.metalfx));
         }
         land[usize::from(small)].get_or_insert_with(|| {
             let ground = Look {
@@ -697,7 +705,9 @@ impl Scene {
         let samples = if up.is_some() { 1 } else { effort.samples };
         let own = |format| {
             let size = [drawn[0], drawn[1], 1];
-            let t = gpu.texture("land", size, format, TextureUsages::RENDER_ATTACHMENT, 1, samples);
+            // with several samples to a pixel nothing reads it
+            let usage = if samples > 1 { TextureUsages::RENDER_ATTACHMENT } else { usage };
+            let t = gpu.texture("land", size, format, usage, 1, samples);
             t.create_view(&Default::default())
         };
         let many = (samples > 1).then(|| own(LIGHT));
@@ -735,7 +745,7 @@ impl Scene {
                 }
             })
             .collect();
-        let small = up.map(|up| up.small(gpu, drawn, [&sides[0].light, &sides[1].light]));
+        let small = up.map(|up| up.small(gpu, drawn, &depth, [&sides[0].light, &sides[1].light]));
         Screen {
             size,
             sides,
@@ -769,9 +779,7 @@ impl Scene {
     }
 
     pub fn resize(&mut self, size: [u32; 2]) {
-        if size != self.screen.size {
-            self.renew(size);
-        }
+        self.fit(size, self.effort.upscale);
     }
 
     fn renew(&mut self, size: [u32; 2]) {
@@ -789,12 +797,20 @@ impl Scene {
 
     /// How many times larger each way the picture is than the land is drawn (`Effort::upscale`).
     pub fn set_upscale(&mut self, by: f32) {
-        let upscale = if by.is_finite() { by.clamp(1., 3.) } else { 1. };
-        if upscale != self.effort.upscale {
+        self.fit(self.screen.size, by);
+    }
+
+    /// Both at once. Only the pictures that are drawn into are made again.
+    pub fn fit(&mut self, size: [u32; 2], upscale: f32) {
+        let upscale = if upscale.is_finite() { upscale.clamp(1., 3.) } else { 1. };
+        let other = upscale != self.effort.upscale;
+        if other {
             self.effort.upscale = upscale;
             let layouts = [&self.layout, &self.one, &self.outcrops.layout, &self.outcrops.own];
             Self::prepare(&self.gpu, layouts, &self.modules, self.effort, &mut self.land, &mut self.up);
-            self.renew(self.screen.size);
+        }
+        if other || size != self.screen.size {
+            self.renew(size);
         }
     }
 
@@ -835,15 +851,29 @@ impl Scene {
         self.here.as_it_is.at
     }
 
-    pub fn visit(&mut self, place: usize) {
+    /// Goes to a place. If its land is still to be made, that takes a while, and until then there is the place of the first
+    /// land, unless the new one is shown as it grows. Returns whether we are somewhere else now.
+    pub fn visit(&mut self, place: usize) -> bool {
         self.wanted = place.min(PLACES.len() - 1);
         self.fade = 0.;
-        self.come();
+        if self.come() {
+            return true;
+        }
+        // its land may take minutes. Until then there is the place as it was in the beginning
+        let elsewhere = self.waits() && !self.above() && self.here.place != self.wanted;
+        if elsewhere {
+            let p = PLACES[self.wanted];
+            let known = self.stands_on(Origin::default(), p.land);
+            let land = if known { self.here.land.bare() } else { load(p.land) };
+            self.enter(Origin::default(), self.wanted, p, land);
+        }
+        elsewhere
     }
 
     /// Makes a new land from a number, with so much sand. That takes some seconds of all that the graphics card
-    /// can do. `open`: the land is shown from above meanwhile. Otherwise we stay where we are, and it takes longer.
-    pub fn make(&mut self, origin: Origin, open: bool) {
+    /// can do. `open`: the land is shown from above meanwhile. Otherwise we stay where we are, and it takes longer. Returns whether we are
+    /// there now, as nothing had to be made.
+    pub fn make(&mut self, origin: Origin, open: bool) -> bool {
         if origin != self.terrain.origin {
             self.terrain = Terrain::new(origin);
             if let Some(map) = &mut self.map {
@@ -852,7 +882,7 @@ impl Scene {
         }
         self.open = open;
         self.fade = 0.;
-        self.come();
+        self.come()
     }
 
     /// The land that is wanted.
@@ -869,69 +899,95 @@ impl Scene {
         (self.here.origin, self.here.place) != (self.terrain.origin, self.wanted)
     }
 
+    /// What lies in the middle and how wide the picture is, in meters, while a new land is shown from above. For tests.
+    pub fn from_above(&self) -> Option<([f32; 2], f32)> {
+        self.map.as_ref().filter(|_| self.above()).and_then(Map::seen)
+    }
+
     /// Whether a new land is shown from above, because it is still being made.
     fn above(&self) -> bool {
         self.waits() && self.open && !self.terrain.origin.is_first() && self.map.is_some()
     }
 
+    /// So many seconds have passed since the last picture by a clock. Whoever lets time pass more slowly in the scene has to say
+    /// so before each `work`: what is made beside the pictures has to know how quick the graphics card is.
+    pub fn passed(&mut self, seconds: f32) {
+        self.passed = Some(seconds);
+    }
+
     /// Has to be called before each frame. Goes on with the land that is waited for, if there is one, and goes there once it is
     /// made. Returns whether it came just now: then everything is somewhere else.
     pub fn work(&mut self, dt: f32) -> bool {
-        if !self.waits() {
-            if self.here.flight.as_ref().is_some_and(|f| f.over()) {
-                self.fade += dt;
-                if self.fade >= FADE {
-                    self.fly_on();
-                    self.fade = FADE;
+        if self.waits() {
+            let which = PLACES[self.wanted].land;
+            let moves = self.above() && self.map.as_ref().is_some_and(Map::moves);
+            let rush = match self.open {
+                false => Rush::Beside,
+                true if moves => Rush::Moving,
+                true => Rush::Still,
+            };
+            self.terrain.go_on(&self.gpu, which, self.passed.unwrap_or(dt), rush);
+            if self.open && self.map.is_none() {
+                self.map = Some(Map::new(&self.gpu, self.format));
+            }
+            if self.terrain.has(which) {
+                // who comes down from above gets there first
+                if dt > 0. && self.above() && self.map.as_ref().is_some_and(|m| !m.arrived()) {
+                    return false;
                 }
-                return false;
+                // what is shown now goes dark first
+                self.fade += dt;
+                if self.fade < FADE && dt > 0. {
+                    return false;
+                }
+                self.fade = FADE;
+                return self.come();
             }
-            self.fade = (self.fade - dt).max(0.);
-            return false;
         }
-        let which = PLACES[self.wanted].land;
-        // nobody should notice what is made while something else is shown
-        self.terrain.go_on(&self.gpu, which, dt, if self.open { 0.040 } else { 0.006 });
-        if self.open && self.map.is_none() {
-            self.map = Some(Map::new(&self.gpu, self.format));
-        }
-        if self.terrain.has(which) {
-            // what is shown now goes dark first
+        // what is shown goes on meanwhile
+        if self.here.flight.as_ref().is_some_and(|f| f.over()) && !self.above() {
             self.fade += dt;
-            if self.fade < FADE && dt > 0. {
-                return false;
+            if self.fade >= FADE {
+                self.fly_on();
+                self.fade = FADE;
             }
-            self.fade = FADE;
+        } else {
+            self.fade = (self.fade - dt).max(0.);
         }
-        self.come()
+        false
     }
 
     /// Goes to the place that is wanted, if it is there. Returns whether it came just now.
     fn come(&mut self) -> bool {
-        let place = self.wanted;
-        let comes = self.waits() && self.terrain.has(PLACES[place].land);
-        if comes {
-            self.enter(place, self.terrain.place(place));
-            if let Some(map) = &mut self.map {
-                map.forget();
-            }
+        let (place, origin) = (self.wanted, self.terrain.origin);
+        if !self.waits() {
+            return false;
         }
-        comes
+        let p = self.terrain.place(place);
+        let known = self.stands_on(origin, p.land);
+        let land = if known { Some(self.here.land.bare()) } else { self.terrain.land(p.land) };
+        let Some(land) = land else { return false };
+        self.enter(origin, place, p, land);
+        if let Some(map) = &mut self.map {
+            map.forget();
+        }
+        true
+    }
+
+    /// Whether it is this land that is here. Flights go over other parts of it.
+    fn stands_on(&self, origin: Origin, which: Which) -> bool {
+        (self.here.origin, self.here.as_it_is.land) == (origin, which) && self.here.flight.is_none()
     }
 
     /// Goes to a place that is a little different from the one in the list. To find better ones.
     pub fn try_out(&mut self, place: usize, as_it_is: Place) {
         self.wanted = place;
-        self.enter(place, as_it_is);
+        if let Some(land) = self.terrain.land(as_it_is.land) {
+            self.enter(self.terrain.origin, place, as_it_is, land);
+        }
     }
 
-    fn enter(&mut self, place: usize, as_it_is: Place) {
-        let origin = self.terrain.origin;
-        let old = &self.here;
-        // flights go over other parts of it
-        let known = (old.origin, old.as_it_is.land) == (origin, as_it_is.land) && old.flight.is_none();
-        let land = if known { Some(old.land.bare()) } else { self.terrain.land(as_it_is.land) };
-        let Some(land) = land else { return };
+    fn enter(&mut self, origin: Origin, place: usize, as_it_is: Place, land: Land) {
         let (p, flight) = Self::take_off(&self.gpu, origin, as_it_is, &land);
         let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
         self.here = Self::go(&self.gpu, shared, (origin, place), p, land);

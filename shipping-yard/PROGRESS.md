@@ -37,7 +37,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 - Phones and tablets draw 60 frames a second, to save the battery. All others follow the screen. The settings offer other rates, and a fixed resolution, which is then a share of what the screen really has.
 - The page, the Android app and the Mac window are controlled alike: `App::obey` takes what the hands did, as `../controls` tells it. Space holds still whatever moves by itself, while doors, flights and the visitor still move. The tour waits.
 - In the app a hand ends the move between views. It starts again once that setting or the view is chosen anew.
-- Automatic quality starts from the card's name, times a few pictures out of sight, then moves resolution and foliage detail before it changes the tier. After a passing slowdown it climbs back once.
+- On the page, automatic quality starts from the card's name, times a few pictures out of sight, then moves resolution and foliage detail before it changes the tier. After a passing slowdown it climbs back once. In the wallpaper the app measures instead and only says how much to draw: the scene then works out fewer pixels, fills in the rest over several frames as ever, and leaves out small foliage. At a resolution that somebody chose, all foliage stays.
 - All detail levels of a plant share the same limbs, big leaves and fronds, so nothing drops out as the visitor walks away. That changed the shape of every plant a little, once.
 - Rain does not make each leaf reflect its surroundings. Wet leaves only shine more.
 - When the clock jumps by hours, the light in the shade starts anew instead of blending over from the old hour.
@@ -74,7 +74,7 @@ Nothing is open in this folder. Bringing the scene to other platforms happens in
 
 ## What the wallpaper calls
 
-`../wallpaper-app/scenes/shipping-yard` uses this crate without default features and maps it to the three calls of `../wallpaper-app/INTERFACE.md`. These have to keep working:
+`../wallpaper-app/scenes/shipping-yard` uses this crate without default features and maps it to the calls of `../wallpaper-app/INTERFACE.md`. These have to keep working:
 
 - `scene::Builder::new(light).finish()`, `app::App::new(yard)`
 - `App`: `own_time`, `hour_to`, `tour`, `set_tour`, `raining`, `windy`, `place`, `go`, `settle`, `narrow`, `aspect`, `aside`, `obey(&Moves)`, `update(seconds)`, `yard.world.bank.drop_data()` (`yard.world.drop_data()` frees the ground as well, 2 MB more)

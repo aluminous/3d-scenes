@@ -8,6 +8,7 @@ description = "The unfinished city on a web page: hands the core a canvas, and t
 crate-type = ["cdylib"]
 
 [dependencies]
+controls = { path = "../../controls" }
 js-sys = "0.3"
 unfinished-city-core = { path = "../core" }
 wasm-bindgen = "=0.2.130"

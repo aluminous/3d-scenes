@@ -84,7 +84,7 @@ export class Motion {
   #deaf() {
     removeEventListener('devicemotion', this.onMotion);
     removeEventListener('deviceorientation', this.onOrientation);
-    this.sea().rest();
+    this.sea()?.rest();
     store.set(null);
   }
 
@@ -105,7 +105,7 @@ export class Motion {
       if (Math.abs(dot) > 0.6 * G) this.votes += Math.sign(dot);
       if (Math.abs(this.votes) > 4 && this.sign !== Math.sign(this.votes)) {
         this.sign = Math.sign(this.votes);
-        this.sea().rest(); // what was felt so far was upside down
+        this.sea()?.rest(); // what was felt so far was upside down
       }
     }
     const s = this.sign / G;
@@ -119,6 +119,6 @@ export class Motion {
     this.heard = true;
     // Turn with the screen
     const turn = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
-    this.sea().feel(x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn), z, dt);
+    this.sea()?.feel(x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn), z, dt);
   }
 }

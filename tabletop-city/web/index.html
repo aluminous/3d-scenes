@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tabletop city</title>
+<meta name="claude:search" content="A procedurally generated 3D city seen from the air through a tilt-shift lens, so it looks like a miniature model. Choose a river city, a harbour, hills, islands, ringed canals or a mountain valley, then zoom in to street level: pedestrians, crossings, traffic signals, buses, cafés. Switch between a white and blue paper model and a realistic look with texture, relief and reflectivity maps, change the light from day to golden hour to night, fly to landmarks, tap to focus, or generate a new city. A WebGPU showcase, like a toy city builder diorama.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="panel.css">
+<style>
+:root{color-scheme:light;--ink:#10324a;--blue:#0a6fc2}
+[hidden]{display:none!important}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#8fc3e6;color:var(--ink);font:500 16px/1.35 Jost,Futura,"Century Gothic",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}
+canvas:active{cursor:grabbing}
+canvas:focus-visible{outline:3px solid #fff;outline-offset:-5px}
+header::before{content:"";position:fixed;left:0;top:0;width:min(760px,100vw);height:210px;background:radial-gradient(ellipse at 0 0,rgb(6 52 96/.62),transparent 68%);z-index:-1}
+header{position:fixed;left:24px;top:20px;pointer-events:none;color:#fff;text-shadow:0 1px 14px rgb(0 40 80/.55),0 0 2px rgb(0 40 80/.35)}
+h1{margin:0;font-weight:500;font-size:34px;line-height:1.05;letter-spacing:-.01em}
+#facts{margin:5px 0 0;font-size:15px;font-weight:500}
+#ping{position:fixed;width:54px;height:54px;margin:-27px;border:2px solid #fff;border-radius:50%;opacity:0;pointer-events:none;box-shadow:0 0 0 1px rgb(0 50 90/.35)}
+#ping.go{animation:ping .7s ease-out}
+@keyframes ping{0%{opacity:1;transform:scale(1.5)}60%{opacity:1;transform:scale(.8)}100%{opacity:0;transform:scale(.8)}}
+#load{position:fixed;z-index:5;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;text-align:center;background:linear-gradient(#2f8fd0,#a9d3ec 62%,#f4f8fa 62.2%);transition:opacity .9s,visibility .9s}
+#load svg{width:min(420px,76vw);height:auto;display:block}
+#load b{font-weight:500;font-size:34px;line-height:1.05}
+#stage{margin:0;min-height:1.4em;max-width:44ch}
+#bar{width:min(300px,70vw);height:6px;border-radius:3px;background:#cfdfe9;overflow:hidden}
+#fill{height:100%;width:2%;background:var(--blue);transition:width .25s}
+.ready #load{opacity:0;visibility:hidden}
+body:not(.ready) header,.aside header{visibility:hidden}
+.word{top:104px}
+@media(max-width:600px){header{left:16px;top:14px}h1{font-size:30px}#facts{max-width:30ch}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Aerial view of a miniature city. Drag to orbit, scroll to zoom, W A S D to move, left and right arrows to turn."></canvas>
+<header><h1>Tabletop city</h1><p id="facts"></p></header>
+<div id="ping"></div>
+
+<div id="load">
+  <svg viewBox="0 0 420 190" aria-hidden="true"><g fill="#fff"><path d="M20 190V96h44v94zM70 190V60h38v130zM114 190v-82h50v82zM256 190V78h46v112zM308 190v-68h38v68zM352 190V92h48v98z"/><path d="M272 78V54h14v24zM278 54V26h2v28z"/></g><g fill="#c4dbe9"><path d="M64 96l8 5v89h-8zM108 60l8 6v124h-8zM164 108l8 5v77h-8zM302 78l8 6v106h-8zM346 122l8 5v63h-8zM400 92l8 6v92h-8z"/></g><path fill="#0a7fd0" d="M172 190c30-26-6-44 26-66 14-10 22-12 26-20h10c0 12-10 18-14 28-10 22 34 34 36 58z"/><g fill="#a5c5d8"><path d="M28 106h28v5H28zM28 118h28v5H28zM28 130h28v5H28zM28 142h28v5H28zM78 72h22v5H78zM78 84h22v5H78zM78 96h22v5H78zM78 108h22v5H78zM78 120h22v5H78zM122 120h34v5h-34zM122 132h34v5h-34zM122 144h34v5h-34zM264 90h30v5h-30zM264 102h30v5h-30zM264 114h30v5h-30zM264 126h30v5h-30zM316 134h22v5h-22zM316 146h22v5h-22zM360 104h32v5h-32zM360 116h32v5h-32zM360 128h32v5h-32z"/></g></svg>
+  <b>Tabletop city</b><p id="stage" role="status">Loading</p><div id="bar" role="progressbar" aria-label="Building the city" aria-valuemin="0" aria-valuemax="100" aria-valuenow="2"><div id="fill"></div></div>
+</div>
+
+<script type="module" src="page.js"></script>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

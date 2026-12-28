@@ -9,10 +9,9 @@ four kilometres that repeats, so one can fly for ever.
 | Folder | |
 |---|---|
 | `core/` | The scene in Rust on [wgpu](https://wgpu.rs). It knows nothing of browsers or phones. |
-| `web/` | The page around it, for browsers with WebGPU. Others are shown the first version. |
+| `web/` | The page around it, for browsers with WebGPU. |
 | `wallpaper/` | What the app in [`../wallpaper-app`](../wallpaper-app) lists it by. The calls that the app makes are in `core/src/wallpaper.rs`. |
-| `index.html`, `js/` | The first version, in JavaScript and WebGL 2. It stays as the measure of what the picture should look like, and needs no build: serve the folder and open it. |
-| `tools/` | Checks for both versions in a browser: pictures, movement, controls. See [its README](tools/README.md). |
+| `tools/` | Checks in a browser: pictures, movement, controls. See [its README](tools/README.md). |
 
 ## Build
 
@@ -46,14 +45,15 @@ The same on the page and in the app, as in [every scene](../controls/src/hands.r
 | | |
 |---|---|
 | drag, left and right arrows | look around |
-| W A S D, up and down arrows; in the app the left thumb, too | leave the sheet and fly |
+| W A S D, up and down arrows, a push in the lower left | leave the sheet and fly |
 | E and Q | up and down |
 | Shift | faster |
 | wheel, two fingers | look closer |
 | Space | time stands still; one can still look and fly |
 
 Only on the page: 1 to 9 choose a sheet, L moves the light, N is night, B the
-flip-book, F fills the screen, H hides the lettering, K lists the keys.
+flip-book, F fills the screen, H hides the controls. The buttons come from
+`wallpaper/scene.json` and [`../controls/web`](../controls).
 
 While somebody does something, and for 25 seconds after, no sheet turns by
 itself. Whoever has flown off is left there until they choose a sheet. As a mere
@@ -80,21 +80,28 @@ The whole city is one table of faces, strokes, people and leaves, in groups of
 
 Shadow maps are only drawn anew when the sun or the view has moved far enough,
 and the large one a slice at a time. All randomness comes from fixed seeds,
-drawn in the same order as in the first version, so both build the same city,
-down to the last stroke.
+so the city is always the same, down to the last stroke.
 
 Skiffs, freighters and airships keep to lanes that clear every wall (`lanes.rs`).
 Whoever changes the city finds out from the tests whether a lane is blocked, or
 whether a camera comes too close to something, and where.
 
-## Where it differs from the first version
+## The first version
+
+The scene began in JavaScript and WebGL 2. That version is gone from here since
+December 2026, but stays in the history: `git show 58ba7ed:unfinished-city/js/engine.js`,
+for one. New since then:
 
 - Flocks of birds, up to 2,048 in each, and station clocks that tell the time.
   `FLOCKS=0` leaves the flocks out of `draw`'s pictures.
 - As a wallpaper it takes in the time of day (the sun's bearing), the home
   screen that shows, and how the phone is tilted. All of it is optional.
+- The wallpaper app says how much of the resolution to draw. The pencil's measure
+  goes along with it, so lines stay as wide as they were on the screen, and grain
+  and hatching stay where they were. The web page still judges for itself how fast
+  the computer is, in `web/page.js`.
 
-Otherwise the picture is the same. Over 46 views, by day and by night, both drawn
+Otherwise the picture was the same when both were compared. Over 46 views, by day and by night, both drawn
 in software, a fifth of a percent of all pixels are off by more than 16 levels
 of 255, all of them along edges. In Chromium, again in software and on a page of
 780 x 1440 pixels, a frame takes two thirds of the time that it takes in the first

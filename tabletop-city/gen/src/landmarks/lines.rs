@@ -52,7 +52,6 @@ struct Footing {
 /// Finds room for columns: close to their own place along the line, but never on a road, and clear of the lines people
 /// walk along if that is possible. Failing that, two columns to the sides carry a longer beam.
 fn footing(city: &City, path: &Path, d: f64, stand: &Stand) -> Option<Footing> {
-    step!("footing", None);
     const NEAR: [f64; 11] = [0.0, 3.0, -3.0, 6.0, -6.0, 9.0, -9.0, 12.0, -12.0, 15.0, -15.0];
     const SIDES: [f64; 5] = [0.0, 4.0, -4.0, 8.0, -8.0];
     let (road, way) = (city.on_streets(), city.on_walks());
@@ -92,7 +91,6 @@ fn footing(city: &City, path: &Path, d: f64, stand: &Stand) -> Option<Footing> {
 }
 /// Columns and the beam they carry.
 fn bent(city: &mut City, cx: &Ctx, path: &Path, d: f64, at: &Footing, stand: &Stand, wet: bool) {
-    step!("bent");
     let stone = concrete();
     let (p, t) = (path.at(d + at.shift), path.dir(d + at.shift));
     let f = Axes::new([p[0], p[2]], [t[0], t[2]]);
@@ -131,7 +129,6 @@ fn parapet(side: f64, half: f64, h: f64) -> [P2; 4] {
 
 /// The expressway on its columns. `skip` tells where something else carries it: point and distance along it.
 pub fn expressway(city: &mut City, cx: &Ctx, path: &Line, skip: &dyn Fn(P3, f64) -> bool) {
-    step!("expressway");
     let stone = concrete();
     let deck = [[-13.0, -1.6], [-6.0, -2.8], [6.0, -2.8], [13.0, -1.6], [13.0, 0.0], [-13.0, 0.0]];
     city.b.chunked(path, &deck, &stone, 40);
@@ -169,7 +166,6 @@ fn road_lamps(b: &mut Builder, p: P3, u: P2) {
 
 /// The railway on its columns.
 pub fn railway(city: &mut City, cx: &Ctx, path: &Line, skip: &dyn Fn(f64) -> bool) {
-    step!("railway");
     let stone = concrete();
     let deck = [[-5.6, -1.2], [-3.0, -2.2], [3.0, -2.2], [5.6, -1.2], [5.6, 0.0], [-5.6, 0.0]];
     city.b.chunked(path, &deck, &stone, 40);
@@ -201,7 +197,6 @@ fn gantry(b: &mut Builder, p: P3, u: P2) {
 /// Distances along the railway of up to n good places for stations: straight, clear of water and of the expressway,
 /// and far from each other. `clear` rules out others: point and distance along the line.
 pub fn pick_stations(cx: &Ctx, path: &Line, n: usize, clear: &dyn Fn(P3, f64) -> bool) -> Vec<f64> {
-    step!("pickStations", Vec::new());
     let mut spots = Vec::new();
     for d in every(0.0, path.len, 40.0) {
         let (a, b, p) = (path.dir(d - 60.0), path.dir(d + 60.0), path.at(d));
@@ -223,7 +218,6 @@ pub fn pick_stations(cx: &Ctx, path: &Line, n: usize, clear: &dyn Fn(P3, f64) ->
 /// A station: a glazed vault over the track and two platforms, with its middle d metres along the line; usually 170 m
 /// long in 22 bays.
 pub fn station(city: &mut City, cx: &Ctx, path: &Line, d: f64, len: f64, n: usize) {
-    step!("station");
     let (stone, paving, road) = (concrete(), city.mats.walk, city.on_streets());
     let bay = len / n as f64;
     for i in 0..n {
@@ -266,7 +260,6 @@ fn vault(b: &mut Builder, from: &[P3; 11], to: &[P3; 11], ribbed: bool) {
 
 /// The bridges of the river city, its expressway, and its railway with the stations.
 pub fn infrastructure(city: &mut City, cx: &Ctx) {
-    step!("infrastructure");
     let Some(grid) = &cx.river else { return };
     expressway(city, cx, &grid.road, &|_, _| false);
     railway(city, cx, &grid.track, &|_| false);

@@ -229,6 +229,7 @@ name = "forest"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "glam",
  "grow",
  "libm",
@@ -995,6 +996,7 @@ name = "web"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
+ "controls",
  "forest",
  "glam",
  "grow",

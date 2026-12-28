@@ -3,11 +3,24 @@
   "name": "Cube of sea",
   "about": "A block of real waves with a yacht in it. Turn it by its sides, stir it, or tip the phone.",
   "color": "#8fbcc4",
-  "uses": ["tilt", "down", "page", "touch", "look", "zoom"],
+  "uses": ["tilt", "down", "page", "touch", "look", "zoom", "resolution", "hdr"],
+  "theme": { "ink": "#f2faf8", "paper": "#042832", "accent": "#ff6b3d", "round": 16 },
   "settings": [
-    { "name": "Cube", "choices": ["Sandbank", "Reef", "Deep sea", "Ice"], "default": 0 },
-    { "name": "Waves", "from": 0, "to": 1, "default": 0.35 },
-    { "name": "Yacht", "choices": ["Cruising", "At anchor"], "default": 0 },
-    { "name": "Zoom", "from": 1, "to": 2, "default": 1 }
+    { "id": "cube", "name": "Cube", "choices": ["Sandbank", "Reef", "Deep sea", "Ice"], "default": 0 },
+    { "id": "waves", "name": "Waves", "from": 0, "to": 1, "default": 0.35 },
+    { "id": "yacht", "name": "Yacht", "choices": ["Cruising", "At anchor"], "default": 0, "wallpaper_only": true },
+    { "id": "zoom", "name": "Zoom", "from": 1, "to": 2, "default": 1, "wallpaper_only": true }
+  ],
+  "live": [
+    { "id": "cube", "pictures": "cubes.svg" },
+    { "id": "waves", "words": [[0.05, "Flat calm"], [0.22, "Light breeze"], [0.42, "Fresh breeze"], [0.62, "Strong breeze"], [0.84, "Near gale"], [1, "Gale"]] },
+    { "id": "pads", "name": "Tilt and steer", "own": true },
+    { "id": "still", "name": "Stand still", "toggle": true },
+    { "id": "again", "name": "Water and yacht", "actions": [{ "id": "reset", "name": "Start over" }] }
+  ],
+  "sections": [
+    { "name": "Cube", "controls": ["cube", "zoom", "still", "again"] },
+    { "name": "Sea", "controls": ["waves", "yacht", "pads", "motion"] },
+    { "name": "Performance", "controls": ["performance"] }
   ]
 }

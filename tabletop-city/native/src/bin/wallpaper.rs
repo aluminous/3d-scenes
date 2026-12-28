@@ -28,8 +28,16 @@ fn main() {
     let (page, tilt) = (one("page", 0.5), list("tilt", &[0.0, 0.0]));
     let hour = list("hour", &[12.0]);
     let gsr2 = one("gsr2", 0.0) > 0.5;
-    let mut input =
-        Input { dt: 0.0, hour: hour[0], settings: &before, page: 0.5, tilt: [0.0; 2], gsr2, moves: Default::default() };
+    let mut input = Input {
+        dt: 0.0,
+        hour: hour[0],
+        settings: &before,
+        page: 0.5,
+        tilt: [0.0; 2],
+        gsr2,
+        metalfx: false,
+        moves: Default::default(),
+    };
 
     let (gpu, card) = open(one("rays", 0.0) > 0.5);
     let start = Instant::now();

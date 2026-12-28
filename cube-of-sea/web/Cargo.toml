@@ -9,6 +9,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 console_error_panic_hook = "0.1"
+controls = { path = "../../controls" }
 cube-of-sea = { path = "../core" }
 js-sys = "0.3"
 wasm-bindgen = "=0.2.130"

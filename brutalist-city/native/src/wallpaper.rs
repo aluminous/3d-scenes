@@ -1,4 +1,4 @@
-//! Tries out the scene as a live wallpaper, through the three calls that the app makes.
+//! Tries out the scene as a live wallpaper, through the four calls that the app makes.
 
 use crate::device;
 use brutalist_city::render::Traced;
@@ -23,9 +23,8 @@ pub fn try_out(args: &[String]) {
         page: 0.5,
         tilt: [0.; 2],
         gsr2,
+        metalfx: false,
         traced: Traced::ALL,
-        rate: 30.,
-        resolution: 0.,
         moves: Moves::default(),
     };
     for (quality, name) in (0..).zip(["low", "medium", "high"]) {

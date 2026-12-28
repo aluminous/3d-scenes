@@ -1,7 +1,8 @@
 // Page furniture: loading, input and controls. The scene itself is Rust.
 import init, { Stage, views } from "./yard.js";
 import { Ambience } from "./sound.js";
-import { hands, RATES, RESOLUTIONS } from "./hands.js";
+import { hands } from "./hands.js";
+import { panel } from "./panel.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -14,6 +15,7 @@ const keep = {
 };
 let stage = null;
 let sound = null;
+let controls; // the panel, once the yard is there
 
 // ---------------------------------------------------------------- loading
 
@@ -95,6 +97,7 @@ function pixels() {
   return [Math.max(16, Math.round(w * k)), Math.max(16, Math.round(h * k))];
 }
 
+let shown; // the scene.json
 let was; // the visitor's place, handed over when a new version of the page loads
 async function boot() {
   if (!navigator.gpu) {
@@ -102,6 +105,8 @@ async function boot() {
     return stop("This browser cannot draw the live yard", "The scene needs WebGPU. A current Chrome, Edge or Safari has it; on a phone, opening this page in the browser itself often helps.");
   }
   try {
+    const about = fetch("scene.json").then((r) => r.json());
+    about.catch(() => {}); // as below
     const ready = init({ module_or_path: program("yard_bg.wasm") });
     ready.catch(() => {}); // reported below, if it gets that far
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
@@ -110,7 +115,8 @@ async function boot() {
     await ready;
     [canvas.width, canvas.height] = pixels();
     names = views();
-    stage = await Stage.create(canvas, keep.get("detail", 3), card, small, linked(), (f, s) => { progress(0.2 + 0.8 * f, s); return breathe(); });
+    shown = await about;
+    stage = await Stage.create(canvas, keep.get("quality", 3), card, small, linked(), (f, s) => { progress(0.2 + 0.8 * f, s); return breathe(); });
   } catch (e) {
     console.error(e);
     postcards();
@@ -126,9 +132,9 @@ async function boot() {
   const upright = () => canvas.width <= canvas.height, before = upright();
   fit(); // the window may have changed meanwhile, and with its shape the first view
   if (upright() !== before) stage.place(stage.view());
-  controls();
-  if (was?.rain) $("rain").click();
-  if (was?.clock) $("clock").click();
+  furnish();
+  if (was?.rain) face.set_control("rain", 1);
+  if (was?.clock) face.set_control("passes", 1);
   if (was?.pose) stage.stand(...was.pose, was.hour, was.own === true); // last, as it settles the weather
   refresh();
   $("cover").classList.add("open");
@@ -156,26 +162,16 @@ function loop(t) {
   const hit = stage.tapped();
   if (hit === 1) sound?.door();
   if (hit === 2) sound?.rustle();
+  controls.look(t);
   if ((beat = (beat + 1) % 15) === 0) refresh();
   requestAnimationFrame(loop);
 }
 
-const clockText = (h) => {
-  const m = Math.round((h % 24) * 12) * 5 % 1440;
-  return new Date(2000, 0, 1, Math.floor(m / 60), m % 60).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-};
+/** What the scene does not tell the controls by itself. */
 function refresh() {
-  const h = stage.hour();
-  if (document.activeElement !== $("hour") || !$("hour").matches(":active")) $("hour").value = h;
-  const s = clockText(h);
-  if ($("now").value !== s) { $("now").value = s; $("hour").setAttribute("aria-valuetext", s); }
-  mark(stage.view());
-  $("tour").setAttribute("aria-pressed", stage.touring());
   sound?.update(stage.air());
-  if (!$("panel").hidden) {
-    const [ms, w, h, triangles] = stage.info();
-    $("stats").textContent = `${(1000 / ms).toFixed(0)} frames a second at ${w} × ${h}, ${(triangles / 1e6).toFixed(1)} million triangles`;
-  }
+  const [ms, w, h, triangles] = stage.info();
+  controls.info("speed", `${(1000 / ms).toFixed(0)} frames a second at ${w} × ${h}, ${(triangles / 1e6).toFixed(1)} million triangles`);
 }
 function fit() {
   const [w, h] = pixels();
@@ -193,26 +189,26 @@ const hand = hands({
   canvas,
   scene: () => stage,
   stick: $("stick"),
-  used: () => seen(),
-  digit: (n) => { if (n <= names.length) go(n - 1); },
+  used: () => controls?.quiet(1600),
+  tap: () => controls?.tapped(),
+  digit: (n) => { if (n <= names.length) face.set_control("view", n - 1); },
   keys: {
     Space: () => pause(!stage.paused()),
-    KeyH: () => ui(document.body.classList.contains("quiet")),
-    KeyR: () => $("rain").click(),
-    KeyM: () => $("sound").click(),
-    KeyT: () => $("tour").click(),
-    KeyF: () => $("full").click(),
+    KeyH: () => controls.toggle(),
+    KeyR: () => flip("rain"),
+    KeyM: () => flip("sound"),
+    KeyT: () => flip("tour"),
+    KeyF: () => controls.fill(),
   },
 });
 function pause(on) {
   stage.set_pause(on);
-  if (on) hint("Everything stands still. Space lets it go on.");
-  else $("hint").classList.add("gone");
+  if (on) controls.say("Everything stands still. Space lets it go on.", 9000);
+  else controls.quiet();
 }
 
 addEventListener("keydown", (e) => {
   if (e.key === "Tab") document.body.classList.add("tabbing"); // show where the focus is, also on the picture
-  if (e.key === "Escape" && stage) panel(false);
 });
 addEventListener("pointerdown", () => document.body.classList.remove("tabbing"));
 // After a mouse has used a control the keys go back to walking, or Space would press it again.
@@ -222,106 +218,43 @@ addEventListener("click", (e) => {
 
 // ---------------------------------------------------------------- controls
 
-let hinted = false;
-function hint(s, ms = 9000) {
-  const h = $("hint");
-  h.textContent = s;
-  h.classList.remove("gone");
-  clearTimeout(hint.t);
-  hint.t = setTimeout(() => h.classList.add("gone"), ms);
-}
-function seen() {
-  if (!hinted) { hinted = true; clearTimeout(hint.t); hint.t = setTimeout(() => $("hint").classList.add("gone"), 1600); }
-}
-function mark(i) {
-  for (const b of $("spots").querySelectorAll("[data-i]")) {
-    const on = Number(b.dataset.i) === i;
-    if ((b.getAttribute("aria-pressed") === "true") === on) continue;
-    b.setAttribute("aria-pressed", on);
-    if (on) b.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "nearest", inline: "center" });
-  }
-}
-function go(i) {
-  stage.set_tour(false);
-  stage.go(i);
-  mark(i);
-  seen();
-  try { history.replaceState(null, "", "#" + slug(names[i])); } catch { /* some frames forbid it */ }
-}
-addEventListener("hashchange", () => { const i = stage ? linked() : -1; if (i >= 0) go(i); });
-function ui(on) {
-  const inside = document.activeElement?.closest(".ui, #show");
-  document.body.classList.toggle("quiet", !on);
-  $("show").hidden = on;
-  if (!on) panel(false);
-  if (inside) $(on ? "hide" : "show").focus();
-}
-function panel(on) {
-  if (on && $("panel").hidden) refresh();
-  if (!on && $("panel").contains(document.activeElement)) $("gear").focus();
-  $("panel").hidden = !on;
-  $("gear").setAttribute("aria-expanded", on);
-}
-const flip = (b) => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); return on; };
+/** The yard as the controls see it: with sound, which is the page's own, and links to the viewpoints. */
+const face = {
+  control: (id) => (id === "sound" ? Number(sound?.on ?? false) : stage.control(id)),
+  set_control(id, value) {
+    if (id === "sound") return listen(value > 0.5);
+    stage.set_control(id, value);
+    if (id !== "view") return;
+    try { history.replaceState(null, "", "#" + slug(names[value])); } catch { /* some frames forbid it */ }
+  },
+  act() {},
+  news: () => stage.news(),
+};
+const flip = (id) => face.set_control(id, face.control(id) ? 0 : 1);
 
-/** Fills a row of the settings with buttons, one of them pressed, and keeps the choice for the next visit. Returns what is chosen now. */
-function choice(id, list, first, use) {
-  const chosen = keep.get(id, first);
-  const buttons = list.map(([value, name]) => {
-    const b = Object.assign(document.createElement("button"), { textContent: name });
-    b.setAttribute("aria-pressed", value === chosen);
-    b.onclick = () => {
-      buttons.forEach((o) => o.setAttribute("aria-pressed", o === b));
-      keep.set(id, value);
-      use(value);
-    };
-    return b;
+function listen(on) {
+  if (on === (sound?.on ?? false)) return;
+  try { sound ??= new Ambience(); } catch { return controls.say("Sound is not available here", 6000); }
+  sound.toggle(on);
+  sound.update(stage.air());
+}
+addEventListener("hashchange", () => { const i = stage ? linked() : -1; if (i >= 0) face.set_control("view", i); });
+
+function furnish() {
+  controls = panel({
+    about: shown, scene: () => stage && face, canvas, keep,
+    changed(id) { if (id === "resolution") resized = 1; }, // what somebody chose is a share of what the screen really has
   });
-  $(id).replaceChildren(...buttons);
-  return chosen;
-}
-
-function controls() {
-  const tour = Object.assign(document.createElement("button"), { id: "tour", textContent: "Tour" });
-  tour.setAttribute("aria-pressed", false);
-  tour.onclick = () => stage.set_tour(flip(tour));
-  $("spots").append(tour, ...names.map((name, i) => {
-    const b = Object.assign(document.createElement("button"), { textContent: name });
-    b.dataset.i = i;
-    b.setAttribute("aria-pressed", false);
-    b.onclick = () => go(i);
-    return b;
-  }));
-  $("hour").oninput = (e) => { stage.set_hour(Number(e.target.value)); refresh(); };
-  $("clock").onclick = () => stage.set_clock(flip($("clock")));
-  $("rain").onclick = () => stage.set_rain(flip($("rain")));
-  $("sound").onclick = () => {
-    try { sound ??= new Ambience(); } catch { return hint("Sound is not available here"); }
-    sound.toggle(flip($("sound")));
-    sound.update(stage.air());
-  };
-  $("gear").onclick = () => panel($("panel").hidden);
-  $("hide").onclick = () => ui(false);
-  $("show").onclick = () => ui(true);
-  $("wind").value = keep.get("wind", 0.55);
-  $("wind").oninput = (e) => { stage.set_wind(Number(e.target.value)); keep.set("wind", Number(e.target.value)); };
-  stage.set_wind(Number($("wind").value));
-  choice("detail", [[3, "Auto"], [0, "Light"], [1, "Medium"], [2, "Full"]], 3, (n) => stage.set_quality(n));
-  stage.set_resolution(choice("resolution", RESOLUTIONS, 0, (share) => { stage.set_resolution(share); resized = 1; }));
-  stage.set_rate(choice("rate", RATES, 60, (fps) => stage.set_rate(fps)));
-  const root = document.documentElement;
-  if (root.requestFullscreen) $("full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => hint("Full screen is not available here"));
-  else $("full").hidden = true;
-  $("lift").hidden = !touchy;
+  controls.restore(["view", "sound"]);
   hand.size();
-  hand.lift($("up"), $("down"));
-  hint(touchy ? "Left thumb walks, right thumb looks. Tap doors and leaves." : "Drag to look, W A S D to walk. Click doors and leaves.");
-  refresh();
+  hand.lift(controls.up, controls.down);
+  controls.say(touchy ? "Left thumb walks, right thumb looks. Tap doors and leaves."
+    : "Drag to look, W A S D to walk, E and Q to rise and sink. Click doors and leaves. H hides the controls.", 9000);
 }
 
 // Keep the visitor where they stand when the page is updated under them.
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => stage ? { pose: [...stage.pose()].slice(0, 5), hour: stage.hour(), own: stage.own_time(), clock: $("clock").getAttribute("aria-pressed") === "true", rain: $("rain").getAttribute("aria-pressed") === "true" } : was ?? {});
+hot?.snapshot?.(() => stage ? { pose: [...stage.pose()].slice(0, 5), hour: stage.hour(), own: stage.own_time(), clock: !!stage.control("passes"), rain: !!stage.control("rain") } : was ?? {});
 if (hot?.ready) hot.ready((d) => { was = d; boot(); }); else { was = hot?.data; boot(); }
 // for tests
 window.yard = () => stage;

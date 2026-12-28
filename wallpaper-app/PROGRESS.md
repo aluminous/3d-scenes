@@ -3,8 +3,9 @@
 Ready to build and try: **yes**, with eight scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city, six forests) and a test scene. In an Android 14 emulator every scene draws and the checks below pass (the six forests came later, and what was tried with them is under "Done"; check 7 was made with some of the scenes); the main ones pass on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Changes the scenes got after e5e17b3 have only been checked on a computer.
 
 ## Needs a person
+- **The wallpaper's manners on a real phone** (README, "As a wallpaper"), such as a Galaxy Fold 7. Only the drawing thread's part was tested, against a pretend scene; the Java compiles but has not run. Does Samsung's launcher send `onZoomChanged` for its drawer, and does its wallpaper screen let one pick home or lock and keep the settings apart? Does the change of resolution show when the drawer closes, and does a scene that is too slow settle at fewer pixels without going back and forth? Does unlocking stutter with one scene on both screens? Does the last picture show at the first start after a restart, on both of the Fold's displays?
 - **A real phone.** The speed is known (below), warmth, battery and memory are not. Does the brutalist city start now, and does "ready in" get shorter from the second benchmark on? Setting a wallpaper several times in a row is worth trying, because an emulator's graphics driver once stopped there.
-- **Ray tracing and GSR 2 on a real phone**, in the brutalist city and the tabletop city. The Adreno 830 offers both. In the brutalist city rays take about a second a frame there, and GSR 2 saves next to nothing (its `PROGRESS.md` has the numbers). The benchmark "Parts of ray tracing" of the brutalist city says why: people are posed wrongly there. Three remedies are in, and their result is wanted. The tabletop city has not been measured. Do they look right? If a scene stops, its page should say that the extra is switched off again.
+- **Ray tracing and GSR 2 on a real phone**, in the brutalist city and the tabletop city. The Adreno 830 offers both. In the brutalist city rays took about a second a frame there, because its compiler gets `unpack4xU8` wrong when the result is an index. Without that, a frame takes 60 ms on a warm phone, against 27 without rays. GSR 2 saves next to nothing (its `PROGRESS.md` has the numbers). The tabletop city has not been measured. Do they look right? If a scene stops, its page should say that the extra is switched off again.
 - **Hands on a real phone and a game controller.** Every scene can be controlled by hand (README), but only an emulator's fingers and test pictures have tried it. Is a drag too quick or too slow, does the thumb stick lie well, does a swipe from the edge still lead back?
 - An app signed on another computer has another key (`android/test.keystore`), and has to be uninstalled first.
 
@@ -19,22 +20,22 @@ adb shell am start -n app.scenes/.Main
 ```
 
 Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
-1. The picker shows a card for each scene. Tapping one opens the scene, playing, with its settings in a drawer.
-2. Time of day, detail, water color and speed change the picture. The drawer closes with a pull down or a tap on its handle, and leaves a small icon that opens it by tap or pull. A drag on the scene turns the view, two fingers zoom, and where one can walk a thumb at the lower left brings up a stick; where one can fly there are buttons for up and down.
+1. The picker shows a card for each scene. Tapping one opens the scene, playing, with its settings in the common controls.
+2. Time of day, detail, water color and speed change the picture. A tap on the scene puts the controls aside, and the last one used stays at hand and leads back. A drag on the scene turns the view, two fingers zoom, and where one can walk a thumb at the lower left brings up a stick; where one can fly there are buttons for up and down.
 3. **Set as wallpaper** opens Android's preview. After setting it, home and lock screen show it, and the card in the picker has a tick.
 4. The settings gear in Android's preview opens the same scene page.
 5. With another app in front, the `scene` threads use no processor time.
 6. `adb emu sensor set acceleration 5:8:0` tips the water of the test scene and of the cube of sea on the home screen.
 7. **Show the speed** puts the numbers over every scene, and **Benchmark** compares detail levels, times of day, one setting's choices or every scene.
 8. Turning the screen, and leaving and coming back quickly while it loads, do no harm.
-9. **Ray tracing** and **GSR 2** in both cities: the scene is made again with each switch, and the preview and the wallpaper follow. Where the graphics chip can't trace rays, that switch is grey and says why. `adb shell am force-stop app.scenes` within five seconds of switching one on stands for a driver that fails: the page then says that it is switched off again, and it is.
+9. **Ray tracing** and **GSR 2** in both cities: the scene is made again with each switch, goes on where it was, and the preview and the wallpaper follow. Where the graphics chip can't trace rays, that switch is grey and says why. `adb shell am force-stop app.scenes` within five seconds of switching one on stands for a driver that fails: the page then says that it is switched off again, and it is.
 
 In an emulator on a Mac no scene starts: its Vulkan driver says itself that it is not certified, so wgpu hides it. To try the app there, set `flags` in `adapter/driver.rs` to `InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER` for the time being, start the emulator with `-gpu host`, and take a system image of Android 17 (API 37.1; 37.0 has no working Vulkan there). It can't trace rays.
 
 Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with the first lines of any crash.
 
 ## Done
-- `INTERFACE.md`: three calls, one struct of inputs.
+- `INTERFACE.md`: the calls, one struct of inputs.
 - The adapter, the drawing thread with its tests, the picker, the scene page, one wallpaper service per scene, and the build.
 - Fixed after the archipelago session read the code: a lost graphics device or a late graphics error now makes the scene again instead of ending the app, and one that keeps failing is tried ever more rarely; a lost surface is replaced; a null window is no longer released; `CARGO_TARGET_DIR` works.
 - The settings panel moves aside for a camera cutout instead of getting narrower (found in the emulator, and right when looked at again).
@@ -57,7 +58,12 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Rays took the way through Vulkan (`adapter/driver.rs`) for the first time, on a Mac with Mesa's software driver. Both cities come out as they do on Metal; what went wrong before is in their notes. That driver takes fewer triangles than wgpu asks for, so the app does not offer rays on it. To try that, lower `max_blas_primitive_count` in `limits_for_rays` for the time being.
 - The time that the graphics chip spends on a frame is right on Apple's chips, too: they can only read the clock where a pass ends, and the readings are fetched once the frame is done.
 - Hands: fingers, mouse, keys and game controllers mean the same in every scene, on the web, on Android and on the Mac. What they mean is worked out in `../controls`, and each scene gets it as `Moves` (INTERFACE.md). ABI 5. The wallpaper itself gets none of it.
-- A choice of resolution and of up to as many frames a second as the screen shows. Only the overgrown yard and the brutalist city follow the resolution so far, as a trial. The other scenes still have ways of their own to draw less when it gets slow.
+- The common controls of `../controls` for every scene, as on the web pages; the drawer is only for phones without a usable WebView. `controls/tests/app.test.mjs` goes through all of them with a made-up phone. The Mac has them, too, and `scenes controls` presses each of them there.
+- MetalFX and HDR on the Mac, with a switch for each (`macos/README.md`). ABI 6. Android does not offer them; the app for phones still builds.
+- Whoever switches rays, GSR 2 or MetalFX in one of the two cities keeps the view and everything in it, to compare. ABI 7. `tools/pictures.py` can switch on the way (`then=1`): from the air, on foot and on a round trip the pictures before and after show the same.
+- Manners of a wallpaper: still at first and then by and by up to speed, less work behind the drawer and on a warm phone, settings for home and lock screen, one copy of a scene for both, and the last picture while it loads. ABI 8, for that picture.
+- The app alone judges whether the phone keeps up, and tells each scene how much to draw; `dt` is only time. ABI 8: `share` and `native` in place of `rate` and `resolution`, and a call `scale`. Scenes used to work it out from `dt`, each in its own way, and took frames that the app left out on purpose for a slow phone.
+- A choice of resolution and of up to as many frames a second as the screen shows. Every scene follows the resolution now.
 
 ## Speed on a phone
 
@@ -80,7 +86,7 @@ Taken from a picture of the page while turn 9 of 16 ran, so mostly from one turn
 - Add the tropical seaside. Its scene is finished and its wallpaper calls are next in its own folder.
 
 ## Blocked
-- This session's computer may not reach dl.google.com, so it has no NDK, SDK or emulator. Builds and emulator runs happen in the archipelago session.
+- Cloud sessions have no emulator (no KVM). Some can't reach dl.google.com for the SDK either; the session of December 2026 could, and built the app.
 
 ## Choices made
 - A scene that does not compile at the moment is left out of the build with a warning, so one port in the middle of a change cannot stop the app.

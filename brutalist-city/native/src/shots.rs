@@ -1,4 +1,4 @@
-//! Pictures of certain places and hours, the same ones that tools/shots.mjs takes of the original.
+//! Pictures of certain places and hours, the same ones that tools/shots.mjs takes of the page.
 
 use crate::device::{self, Pixels, paper};
 use brutalist_city::body;

@@ -4,7 +4,6 @@ use crate::prelude::*;
 
 /// A windmill at height y that looks along the angle `face`, s times the usual size.
 pub fn windmill(city: &mut City, c: P2, y: f64, face: f64, s: f64) {
-    step!("windmill");
     let brick = mat(layer::MASONRY, pal::BRICK[1]).seed(9.0).tone(244.0);
     let thatch = mat(layer::TILES, [104.0, 88.0, 66.0]).tone(226.0);
     let white = plain([242.0, 240.0, 232.0]).tone(253.0);
@@ -49,7 +48,6 @@ pub fn windmill(city: &mut City, c: P2, y: f64, face: f64, s: f64) {
 }
 /// A modern wind turbine on level ground.
 pub fn turbine(city: &mut City, c: P2, face: f64) {
-    step!("turbine");
     const HUB: f64 = 92.0;
     let (white, u) = (metal([240.0, 242.0, 243.0], 254.0), [cos(face), sin(face)]);
     let ahead = |d: f64| [c[0] + u[0] * d, c[1] + u[1] * d];

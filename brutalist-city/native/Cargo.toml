@@ -2,7 +2,7 @@
 name = "native"
 version = "0.1.0"
 edition = "2024"
-description = "Draws the city without a window: pictures to compare, numbers to compare, and timing."
+description = "Draws the city without a window: pictures to compare, and timing."
 publish = false
 
 [dependencies]

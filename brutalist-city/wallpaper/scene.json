@@ -3,29 +3,45 @@
   "name": "Brutalist city",
   "about": "An endless avenue of concrete towers, halls and gardens, full of people.",
   "color": "#8f979d",
-  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "resolution", "rays", "gsr2"],
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "resolution", "rays", "gsr2", "hdr"],
+  "theme": { "ink": "#eceae4", "paper": "#161718", "accent": "#ff4526", "round": 0 },
   "settings": [
-    { "name": "Way", "choices": ["Fly", "Walk"], "default": 0 },
-    { "name": "Speed", "from": 0, "to": 1, "default": 0.4 },
+    { "id": "way", "name": "Way", "choices": ["Fly", "Walk"], "default": 0 },
+    { "id": "travel", "name": "Speed", "from": 0, "to": 1, "default": 0.4 },
     {
+      "id": "weather",
       "name": "Weather",
       "choices": ["By itself", "Clear", "Haze", "Overcast", "Rain", "Storm", "Mist", "Snow"],
       "default": 0
     }
   ],
+  "live": [
+    {
+      "id": "place",
+      "name": "Place",
+      "choices": ["Great hall", "High street", "Blossom", "Canal", "Pale noon", "Blue hour", "Ember dusk", "Storm"]
+    },
+    { "id": "passes", "name": "Let the day pass", "toggle": true }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["place", "way", "travel", "motion"] },
+    { "name": "Weather", "controls": ["hour", "passes", "weather", "sound"] },
+    { "name": "Performance", "controls": ["performance"] }
+  ],
   "benchmark": {
     "name": "Parts of ray tracing",
-    "parts": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves", "mended", "steps", "loop", "whole"],
+    "parts": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves"],
     "cases": [
       { "name": "By day, no rays", "hour": 15 },
-      { "name": "City and things", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves"] },
-      { "name": "Only getting ready, as it was", "hour": 15, "with": ["things", "people", "leaves"] },
-      { "name": "The same in two steps", "hour": 15, "with": ["things", "people", "leaves", "steps"] },
-      { "name": "The same in a loop", "hour": 15, "with": ["things", "people", "leaves", "loop"] },
-      { "name": "The same with both bones", "hour": 15, "with": ["things", "people", "leaves", "whole"] },
+      { "name": "Only getting ready", "hour": 15, "with": ["things", "people", "leaves"] },
+      { "name": "Reflections", "hour": 15, "with": ["mirrors", "things", "people", "leaves"] },
+      { "name": "Light from all sides", "hour": 15, "with": ["sky", "things", "people", "leaves"] },
+      { "name": "Light thrown back", "hour": 15, "with": ["bounce", "things", "people", "leaves"] },
+      { "name": "All rays", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves"] },
+      { "name": "All rays, without people", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves"] },
       { "name": "At night, no rays", "hour": 23 },
-      { "name": "At night, all rays, two steps", "hour": 23, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "steps"] },
-      { "name": "By day, all rays, two steps", "hour": 15, "with": ["mirrors", "lamps", "sky", "bounce", "things", "leaves", "people", "steps"] }
+      { "name": "Shadows of lamps at night", "hour": 23, "with": ["lamps", "things", "people", "leaves"] },
+      { "name": "At night, all rays", "hour": 23, "with": ["mirrors", "lamps", "sky", "bounce", "things", "people", "leaves"] }
     ]
   }
 }

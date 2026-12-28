@@ -1,6 +1,6 @@
 # Port to Rust and WebGPU
 
-The page in `parts/` stays as the reference. The port is a Rust core on wgpu (`core/`) without any browser code. Thin shells carry it: a web page (`web/`), an Android live wallpaper (through `../wallpaper-app/INTERFACE.md`), and a program that takes pictures and times without a window (`native/`).
+The original page, in JavaScript and WebGL 2, was the reference: "the page" below. Since December 2026 it is only in the history. The port is a Rust core on wgpu (`core/`) without any browser code. Thin shells carry it: a web page (`web/`), an Android live wallpaper (through `../wallpaper-app/INTERFACE.md`), and a program that takes pictures and times without a window (`native/`).
 
 **Where it stands:** the port is finished. It looks like the page, draws a frame 2.8 to 7 times as fast on the same software driver, and has some things that the page does not have. **It has never run on a real graphics card or phone**, because there is none here.
 
@@ -15,7 +15,7 @@ The page in `parts/` stays as the reference. The port is a Rust core on wgpu (`c
 
 ## Picture
 
-`tools/compare/compare.sh` takes the same moment with the page and with the port, on the same software driver (SwiftShader), without what only the port has. Mean difference of a color, of 255:
+A tool took the same moment with the page and with the port, on the same software driver (SwiftShader), without what only the port has. Mean difference of a color, of 255:
 
 | | right after the port | now |
 |---|---|---|
@@ -80,6 +80,7 @@ WebGPU has no geometry shaders. Compute shaders with indirect draws do that work
 - On foot anywhere, E takes off for a free flight over the hill, up to 130 m high and 460 m from its middle.
 - The panel says how many frames a second the page draws and how long each one takes.
 - As a wallpaper: the view follows the home screen and the tilt of the phone, and a swipe sends a gust. Without those inputs it looks right too. On the app's own page and in the Mac window it is controlled as on the web.
+- As a wallpaper it leaves to the app how much to draw (`scale`): fewer pixels all over and fewer, wider blades of grass, while ink, glow, specks and flowers keep their measure. The web page still looks after its own speed (`hold` in `web/page.js`).
 
 ## Repaired on the way
 
@@ -94,7 +95,7 @@ WebGPU has no geometry shaders. Compute shaders with indirect draws do that work
 - In motion, frame by frame, at all places and on the flights: nothing pops or flickers (before the last change to the rocks).
 - Three long runs with touches, flights, gusts, other sizes and settings: 7 hours of busy use, 35 hours of quiet use, and 2.6 busy hours with the version before the islands. No error, and memory stays level.
 - The same moment gives the same picture in every run, to the last bit (11 pictures, three runs each), and in the browser the same as without one (five pictures; in one of them 48 of 518,400 pixels differ a little).
-- `wallpaper check`: odd sizes, hours and settings, within the limits that the app asks for. The app's own crate for this scene builds with this core and draws through the app's calls, which fit this scene as they are.
+- `wallpaper check`: odd sizes, hours and settings, within the limits that the app asks for, and that a change of resolution between two frames leaves everything after it the same to the last bit. The app's own crate for this scene builds with this core and draws through the app's calls, which fit this scene as they are.
 - The controls of the web page, a browser without WebGPU, and a graphics driver that stops.
 - `cargo clippy` without a warning, `cargo test`.
 
@@ -114,9 +115,9 @@ Each of these is worth deciding with a phone in hand.
 
 ## Choices made
 
-- WebGPU only. Browsers without it get a plain message; the original page still runs there.
+- WebGPU only. Browsers without it get a plain message.
 - Rocks are carved when the scene loads, not stored. At high quality they would be up to 58 MB to download; carving takes about two seconds on a software driver.
-- Pictures are kept with the bottom row first, as in WebGL, until the last pass. That keeps the shaders comparable with the original's.
+- Pictures are kept with the bottom row first, as in WebGL, until the last pass. That kept the shaders comparable with the original's.
 - The wind's sound belongs to the web page, not to the core.
-- The wallpaper turns the view a little at some places when the screen is upright, because they were framed for a wide page. The web page shows them as the original does.
+- The wallpaper turns the view a little at some places when the screen is upright, because they were framed for a wide page. The web page shows them as the original did.
 - `extras` switches off what the original does not have; low quality on the phone does so.

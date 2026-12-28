@@ -42,10 +42,16 @@ unsafe extern "system" fn Java_app_scenes_Native_window(env: JNIEnv, _: JClass, 
     player(p).window(window);
 }
 #[no_mangle]
-unsafe extern "system" fn Java_app_scenes_Native_show(_: JNIEnv, _: JClass, p: jlong, visible: jboolean) { player(p).show(visible != 0); }
+unsafe extern "system" fn Java_app_scenes_Native_show(_: JNIEnv, _: JClass, p: jlong, visible: jboolean, at_once: jboolean) { player(p).show_as(visible != 0, at_once != 0); }
 #[no_mangle]
-unsafe extern "system" fn Java_app_scenes_Native_look(env: JNIEnv, _: JClass, p: jlong, quality: jint, fps: jfloat, settings: JFloatArray, extras: jint, resolution: jfloat) {
-    player(p).look(Look { quality: quality.clamp(0, 2) as u32, fps, settings: self::settings(&env, &settings), extras: extras as u32, resolution });
+unsafe extern "system" fn Java_app_scenes_Native_goOn(_: JNIEnv, _: JClass, p: jlong) { player(p).go_on(); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_cover(_: JNIEnv, _: JClass, p: jlong, covered: jboolean) { player(p).cover(covered != 0); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_still(mut env: JNIEnv, _: JClass, p: jlong, base: JString) { player(p).still(Some(text(&mut env, &base)).filter(|b| !b.is_empty()).map(Into::into)); }
+#[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_look(env: JNIEnv, _: JClass, p: jlong, quality: jint, fps: jfloat, settings: JFloatArray, extras: jint, resolution: jfloat, most: jfloat) {
+    player(p).look(Look { quality: quality.clamp(0, 2) as u32, fps, settings: self::settings(&env, &settings), extras: extras as u32, resolution, most });
 }
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_clock(_: JNIEnv, _: JClass, p: jlong, hour: jfloat, rate: jfloat) { player(p).clock(hour, rate); }

@@ -1,12 +1,12 @@
 # Port to Rust and WebGPU: where it stands
 
-The original page (`index.html`, `js/`) is kept as the reference. Flaws found in it on the way are fixed in both versions.
+The original page, in JavaScript and WebGL 2, was the reference. Flaws found in it on the way were fixed in both versions. Since December 2026 it is only in the history, see `README.md`.
 
 | Step | State |
 | --- | --- |
 | Bugs of the original | looked for before and during the port, about 95 fixed, see below |
 | Port: city, halls, things, vehicles, people, traffic, weather, renderer | done |
-| Numbers compared with the original (`tools/numbers.mjs`) | all the same, about 65 million values in seven sets |
+| Numbers compared with the original | all the same, about 65 million values in seven sets |
 | Picture compared with the original (`tools/shots.txt`) | matched: 16 views differ by 0.3 to 1.1 of 255 on average. Since then it goes its own way on purpose, see "Beyond the original" |
 | Speed compared with the original | matched, then faster: see "Speed" |
 | Review of the Rust code by fresh eyes | done: renderer and shells, city and halls, people and traffic, shaders, and once more everything that came after |
@@ -50,7 +50,7 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 | medium | 1038 x 2308 | 0.65 million | 270 ms | 234 MB |
 | high | 1080 x 2400 | 1.2 million | 407 ms | 297 MB |
 
-- When frames come late for the rate that is asked for, it draws fewer pixels, in steps of about a quarter, and tries more again after a while. Page and wallpaper share the code for that, `controls/src/pace.rs`. A step cannot be seen happening, as earlier frames go on being used.
+- The app says what share of these pixels to draw, `Wallpaper::scale`. The finished picture keeps its size, and only what comes before it shrinks. A change cannot be seen happening, as earlier frames go on being used. The page has nobody to tell it: when frames come late, it draws fewer pixels by itself, in steps of about a quarter, and tries more again after a while, with `controls/src/pace.rs`.
 - It is ready after 3 seconds, nearly all of it for compiling shaders and baking textures. The app keeps the compiled shaders for the next start, where the phone's driver takes part.
 - The processor needs about 1 ms for a frame, and up to 3 ms more when a stretch of the city is built, where the original takes up to 22.
 - 9,000 frames at a stretch, through all hours and weathers and with changes of size and quality, ran without a failure and without growing: the scene itself keeps 13.5 MB.
@@ -99,12 +99,16 @@ A trial on the same Apple M5. How far pictures made of fewer pixels are from tho
 - When nothing moves, both flicker about as little.
 - Tried without gain: jitter that repeats sooner, counting frames, comparing colors in gamma.
 
+## In a browser
+
+- What the city hides is not left out there. The lists are only used once a frame has shown that they are right, and that frame cannot be counted: wgpu 31 does not hand `occlusion_query_set` on to the browser. Until December 2026 the page lost a frame over it. Judging the lists without the counts would make the page faster, but it would not notice a driver that draws nothing from them.
+
 ## Choices
 
-- A core library without any browser code (`core/`), a small program that makes pictures and numbers without a window (`native/`), a web shell (`web/`).
-- Everything that decides what the city looks like works in 64-bit floats with the same order of random draws as the original, so that both can be compared number by number, not just by eye.
-- Shaders are written by hand in WGSL. Browsers without WebGPU get the original page.
-- The sound stays in JavaScript (`js/audio.js`), as it is made with the browser's own audio.
+- A core library without any browser code (`core/`), a small program that makes pictures without a window (`native/`), a web shell (`web/`).
+- Everything that decides what the city looks like works in 64-bit floats with the same order of random draws as the original, so that both could be compared number by number, not just by eye.
+- Shaders are written by hand in WGSL. Browsers without WebGPU get a message.
+- The sound stays in JavaScript (`web/sound.js`), as it is made with the browser's own audio.
 - Nothing beyond `Limits::downlevel_defaults()`, no optional features. Rays need both, so nothing else may depend on them.
 
 ## Fixed in both versions
@@ -127,14 +131,13 @@ A trial on the same Apple M5. How far pictures made of fewer pixels are from tho
   - `stones` and `road` are accepted now.
 - One shader for every material, 285 KB of SPIR-V, was taken for the cause at first and is now four, of about 130 KB at most, with the same picture. It may not have been needed.
 - Try it on more phones and graphics cards, and in Firefox and Safari. So far it has run on software drivers, on that phone and on an Apple M5. Vulkan's validation layer finds nothing wrong with it, in all three qualities and through jumps and changes of size, and no data races.
-- People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs` and `js/gait.js`).
-- **Rays take about a second a frame on the Adreno 830.** The app's benchmark at 1470 x 1630: neither 18.5 ms, rays 1020, GSR 2 19.2 (turns 17.7 and 20.7), both 1076. Read before the last two turns, so the first two numbers are from one turn each. The processor is busy for 155 to 289 ms of it, against 2.1 without rays. On the M5 rays add about half to a frame, so something in particular must go wrong here. The app's benchmark "Parts of ray tracing" (its cases are in `wallpaper/scene.json`) tells the parts of `Traced` apart. Its first result, by day: getting ready 4 ms, light thrown back 2, reflections 133, light from all sides 792, and at night shadows of lamps 145. All together with nothing but the city to meet: 13 ms. With things and people: 900, and 685 without gaps between leaves. Light thrown back looks only for the city and is quick although the rest is in the scene, too. So it is not the rays, nor what is built, but what they meet.
-  - The second result, at 1014 x 2366, says that it is the people. By day without rays 16.0, city alone 25.6, with a thousand things 28.5, with people instead of things **638**, with both 898. Things gathered in one tree for each stretch made no difference (29.8), so that was taken out again. The tree of all people (52,000 triangles, new in every frame, `PREFER_FAST_BUILD`) must be very bad for rays there. Built with `PREFER_FAST_TRACE` it made the driver give up ("Device is lost").
-  - The third and fourth results say why. **Corners that hang on two bones come out of `pose_for_rays` in wrong places there**: those that are about half on each at up to infinity (6,022 of 50,838 triangles are more than 1 km off), those almost all on one bone a meter or more off. Corners on one bone are right to the millimeter, compared with the same frame posed on Mesa's software driver. Two corners that hang on different bones with the same share got the very same bits. So it is the blending in `posed` (folk_pose.wgsl) that goes wrong, whatever is blended. Its code gives no reason for that, and nobody has seen it go wrong in the vertex shader. It looks like a fault of the driver's compiler, but that is not proven. A tree with infinite corners in it is met by every ray, hence 638 ms and more, or the driver gives up.
-  - With such corners put back (`mended`), all rays with people and things took 64.8 ms by day, where the phone, warm, took 27.5 without rays and 52.2 without people, and 61.8 at night. That proves the cause of the slowness, but it is no remedy: many corners stay a little wrong. It should go.
-  - A tree for each person was as fast as one for all (64.8 and 64.3), and slower when built with care (81.5). Taken out again.
-  - Next to be measured there: three other ways to write the same thing down (`Posing` in `rays.rs`): one corner at a time and the colors in a second step, both bones in a loop, and both bones without returning early. Right is "0 broken, 0.56 m large, on average 0.11972 m" at 15 h. The rows with all rays use the two steps, and nothing is mended there. The simplest way that is right should stay, and `Look`, `mended` and the other ways should go. If none is right, rays leave people out.
-  - To draw such cases on Mesa's software driver, the question about leaves has to be taken out of `rays.wgsl` for the test, as it crashes there.
+- People on the stairs of the halls take the ordinary walk, tilted: 0.7 m a step on treads of 0.43 m. They need a gait of their own, one tread at a time (`gait.rs`).
+- **Rays took about a second a frame on the Adreno 830, because of a fault in its compiler. Avoided since 28 December 2026.** By day at 1014 x 2366, medium: 640 to 980 ms, or "Device is lost". Now 60 ms, and 64 at night, on a warm phone that takes 27 without rays and 54 without people. On a cool one it takes 16 without rays and 28.5 without people; with people it has not been measured cool.
+  - `corner_of` in folk_rays.wgsl took the two bones of a corner and the share of the second out of one number with `unpack4xU8`. With the second bone as an index, `REST` in folk_pose.wgsl was read far behind its end, as if the share had not been cut off: 5 + 85 * 256 instead of 5. So 6,022 of 50,838 triangles were more than 1 km off, some at infinity, and every ray had to go through a tree with these in it. What naga makes of `unpack4xU8` is valid and right.
+  - Shifts, `extractBits` and `unpack4x8unorm` * 255 all work there, checked with the places of all people read back: the same as on Mesa's software driver. The shifts stayed (`bytes_of`). The vertex shader gets its bytes one by one from the card and never had the trouble.
+  - **Whoever takes an index into an array out of a packed number should not use `unpack4xU8`.** Nowhere else in this scene is it used.
+  - What did not help and is gone again: things of a stretch gathered in one tree (28.5 and 29.8 ms), a tree for each person (64.8 and 64.3), a tree of people built with care (81.5), and other ways to blend the bones.
+  - To draw single parts of `Traced` on Mesa's software driver, the question about leaves has to be taken out of `rays.wgsl` for the test, as it crashes there. The benchmark "Parts of ray tracing" in the app has the parts one by one.
 - GSR 2 saves next to nothing on that phone. How both look there is still to be said. If colors are wrong with rays, the structs that go from function to function are the first thing to look at (`Met`, which has a `bool`), as with the lamps above.
 
 ## Tried and left out

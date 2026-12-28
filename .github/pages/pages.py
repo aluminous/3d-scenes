@@ -14,9 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENES = json.loads((ROOT / '.github/pages/scenes.json').read_text())
-NOT_PAGES = {'wallpaper-app', 'controls', 'shared'}
+NOT_PAGES = {'wallpaper-app', 'controls', 'metalfx', 'shared'}
 # what several scenes are built with: a change there is one of theirs, too
-SHARED = ['controls', 'shared/timer', 'shared/web']
+SHARED = ['controls', 'metalfx', 'shared/timer', 'shared/web']
 
 
 def committed(folder):

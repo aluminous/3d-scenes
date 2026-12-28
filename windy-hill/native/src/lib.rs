@@ -17,6 +17,11 @@ pub fn canvas(device: &Device, size: [u32; 2]) -> Texture {
     headless::canvas(device, size, FORMAT)
 }
 
+/// The bytes of a picture, four to a pixel.
+pub fn pixels(Gpu { device, queue, .. }: &Gpu, texture: &Texture) -> Vec<u8> {
+    headless::bytes(device, queue, texture, 0)
+}
+
 /// Writes a picture to a PNG file.
 pub fn save(path: &str, Gpu { device, queue, .. }: &Gpu, texture: &Texture) {
     headless::save_canvas(path, device, queue, texture);

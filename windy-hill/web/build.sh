@@ -6,4 +6,5 @@ mkdir -p "$1"
 out=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
 ../shared/web/wasm.sh web "$out" -q
-cp web/index.html web/page.js "$out"
+# how the controls look and work is the same in every scene; which there are stands in scene.json
+cp web/index.html web/page.js ../controls/web/{hands.js,panel.js,panel.css} wallpaper/scene.json "$out"

@@ -158,7 +158,6 @@ impl Place for RiverPlace {
 
 /// Builds the river city.
 pub fn build_city(seed: f64) -> (City, Ctx) {
-    step!("buildCity", begin(seed));
     let (mut city, mut cx) = begin(seed);
     ground::lay_ground(&mut city, &mut cx);
     (city, cx)

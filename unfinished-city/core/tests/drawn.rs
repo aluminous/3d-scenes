@@ -50,6 +50,40 @@ fn it_draws_whatever_comes() {
     assert!((0.03..0.5).contains(&ink), "{:.1} % of the page is ink", ink * 100.0);
 }
 
+/// Another share of the resolution is another size, and the same page: nothing on it moves or begins anew.
+#[test]
+fn a_share_changes_only_the_size() {
+    let Some(mut easel) = easel() else { return };
+    let mut city = Wallpaper::new(easel.device.clone(), easel.queue.clone(), Easel::FORMAT, 1, &usual());
+    let whole = city.resize(300, 600, 1.0, 1);
+    assert_eq!(whole, (300, 600));
+    for _ in 0..14 * 30 {
+        city.stage.step(1.0 / 30.0, &Stick::default());
+    }
+    city.stage.look(0.1, 0.05);
+    let mut mean = |city: &mut Wallpaper, size: (u32, u32)| {
+        let page = easel.page(size.into());
+        for _ in 0..3 {
+            city.frame(&page, &Input { dt: 1e-6, ..usual() });
+            easel.wait();
+        }
+        let page = easel.read();
+        page.chunks_exact(4).map(|p| p[0] as f64).sum::<f64>() * 4.0 / page.len() as f64
+    };
+    let usually = mean(&mut city, whole);
+    let was = format!("{:?}", city.stage.state());
+    // a drawer that opens and closes
+    for _ in 0..50 {
+        assert_eq!((city.scale(0.4, false), city.scale(1.0, false)), ((120, 240), whole));
+    }
+    assert_eq!(city.scale(0.4, false), (120, 240));
+    assert_eq!(was, format!("{:?}", city.stage.state()));
+    // the share outlives a turned phone
+    assert_eq!((city.resize(600, 300, 1.0, 1), city.resize(300, 600, 1.0, 1)), ((240, 120), (120, 240)));
+    let less = mean(&mut city, (120, 240));
+    assert!((less - usually).abs() < 4.0, "the page is {less:.1} bright and not {usually:.1}");
+}
+
 /// A sheet's clock goes round, and nobody sees it.
 #[test]
 fn it_runs_for_days() {
@@ -162,7 +196,7 @@ fn flight_stops_short_of_walls() {
     let walls = Walls::new(&Table::new(&site.b.plots, &site.b.r));
     let mut stage = Stage::new(easel.device.clone(), easel.queue.clone(), Easel::FORMAT, 2, true);
     let size = [210, 150];
-    stage.resize(Fit { size, px: 0.5, margin: [0.0; 4], spare: 2.0 });
+    stage.resize(Fit { size, px: 0.5, grain: 0.5, margin: [0.0; 4], spare: 2.0 });
     let page = easel.page(size);
     // metres along the canyon, share of its width, height, turned from the canyon's own direction by, up, fast
     let flights = [

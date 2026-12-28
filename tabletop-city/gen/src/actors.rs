@@ -52,7 +52,6 @@ enum Course {
 
 impl Actors {
     pub fn new(city: &City, cx: &Ctx) -> Self {
-        step!("makeActors", Self::default());
         const FAR_OFF: [f32; 4] = [1e5, 1e5, 0.0, 1.0];
         const WHITE: Mat = plain([240.0, 238.0, 232.0]).tone(252.0);
         const BLUE: Mat = plain([30.0, 120.0, 200.0]).flag(flag::BLUE).tone(236.0);

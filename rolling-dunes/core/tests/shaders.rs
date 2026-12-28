@@ -1,5 +1,6 @@
 //! Every shader must be one that all graphics interfaces accept. This names the line if not.
 use naga::valid::{Capabilities, ValidationFlags, Validator};
+use wgpu::TextureFormat;
 
 #[test]
 fn shaders_are_valid() {
@@ -28,11 +29,15 @@ fn shaders_are_valid() {
             _ => &["grain.wgsl", "common.wgsl"],
         };
         let text: String = before.iter().copied().chain([&*name]).map(read).collect();
-        match naga::front::wgsl::parse_str(&text) {
-            Err(e) => wrong.push(format!("{name}: {}", e.emit_to_string(&text))),
-            Ok(module) => {
-                if let Err(e) = Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module) {
-                    wrong.push(format!("{name}: {}", e.emit_to_string(&text)));
+        // for a screen that ends at white, and for one that can be brighter
+        for screen in [TextureFormat::Rgba8Unorm, TextureFormat::Rgba16Float] {
+            let text = metalfx::brighter(screen) + &text;
+            match naga::front::wgsl::parse_str(&text) {
+                Err(e) => wrong.push(format!("{name}: {}", e.emit_to_string(&text))),
+                Ok(module) => {
+                    if let Err(e) = Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module) {
+                        wrong.push(format!("{name}: {}", e.emit_to_string(&text)));
+                    }
                 }
             }
         }

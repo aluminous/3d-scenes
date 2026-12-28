@@ -12,7 +12,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Scanner;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -20,7 +22,7 @@ import org.json.JSONObject;
 /** What the app knows of one scene: its scene.json, and what was chosen for it. */
 final class Scene {
     /** A slider when choices is null. */
-    static final class Setting { String name; String[] choices; float from, to, first; }
+    static final class Setting { String id, name; String[] choices; float from, to, first; }
     /** One thing that the scene wants compared in its benchmark, on top of what every scene has. hour is NaN if it stays as it was chosen. */
     static final class Trial { String name; float hour; int extras; }
 
@@ -32,6 +34,8 @@ final class Scene {
     private static final int PARTS = 8;
 
     String id, name, about;
+    /** All of its scene.json, for Panel. */
+    final String json;
     int color;
     boolean hour, tilt, down, page, touch;
     /** What can be done by hand while the scene has the whole screen to itself. walk: with a thumb stick. */
@@ -74,6 +78,7 @@ final class Scene {
     private Scene(JSONObject o) throws JSONException {
         id = o.getString("id");
         name = o.getString("name");
+        json = o.toString();
         about = o.getString("about");
         color = Color.parseColor(o.getString("color"));
         String uses = o.getJSONArray("uses").toString();
@@ -92,6 +97,7 @@ final class Scene {
         for (int i = 0; i < a.length(); i++) {
             JSONObject s = a.getJSONObject(i);
             Setting t = new Setting();
+            t.id = s.optString("id");
             t.name = s.getString("name");
             t.first = (float) s.getDouble("default");
             JSONArray names = s.optJSONArray("choices");
@@ -137,6 +143,25 @@ final class Scene {
     String library() { return "libscene_" + id + ".so"; }
     ComponentName wallpaper(Context c) { return new ComponentName(c, "app.scenes.Wallpaper_" + id); }
     SharedPreferences chosen(Context c) { return c.getSharedPreferences("scene_" + id, Context.MODE_PRIVATE); }
+    static final String HOME = "home", LOCK = "lock";
+    /** What concerns the phone more than the picture. There is one choice of these for all screens, so that they can share one running copy of the scene. */
+    private static final Set<String> SHARED = Set.of("quality", "fps", "resolution", "rays", "gsr2", "why", "fell");
+    /** What was chosen for a wallpaper when it was set, for one screen. What is SHARED is not in here. */
+    SharedPreferences chosen(Context c, String screen) { return c.getSharedPreferences("scene_" + id + "_" + screen, Context.MODE_PRIVATE); }
+    boolean isSet(Context c, String screen) { return chosen(c, screen).getBoolean("set", false); }
+    /** Gives a screen what is chosen on the scene's page just now. */
+    void set(Context c, String screen) { copy(chosen(c), chosen(c, screen)); }
+    static void copy(SharedPreferences from, SharedPreferences to) {
+        SharedPreferences.Editor e = to.edit().clear().putBoolean("set", true);
+        for (Map.Entry<String, ?> one : from.getAll().entrySet()) {
+            Object v = one.getValue();
+            if (SHARED.contains(one.getKey())) continue;
+            if (v instanceof Boolean) e.putBoolean(one.getKey(), (Boolean) v);
+            else if (v instanceof Integer) e.putInt(one.getKey(), (Integer) v);
+            else if (v instanceof Float) e.putFloat(one.getKey(), (Float) v);
+        }
+        e.apply();
+    }
     static String key(Setting s) { return "own " + s.name; }
     float[] values(SharedPreferences p) {
         float[] v = new float[settings.size()];
@@ -172,6 +197,8 @@ final class Scene {
         try (InputStream in = c.getAssets().open("thumb/" + id + ".webp")) { return BitmapFactory.decodeStream(in); }
         catch (IOException e) { return null; }
     }
+    /** The last picture on a screen, see Native.still. */
+    File stillFile(Context c, String screen) { return new File(c.getCacheDir(), "still_" + id + "_" + screen); }
     File crashFile(Context c) { return new File(c.getFilesDir(), "crash_" + id + ".txt"); }
     /** Compiled shaders, for a quicker start. Android clears this folder whenever the app or the system is updated. */
     File keepFile(Context c) { return new File(c.getCodeCacheDir(), "shaders_" + id + ".bin"); }

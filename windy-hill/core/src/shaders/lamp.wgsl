@@ -24,7 +24,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V {
   var p = LAMP;
   var bright = 0.0;
   if ii == 0u {
-    let r = max(7.0, d*F.right.w*4.0)*(1.0 + 2.6*at_us);
+    let r = max(7.0, d*F.right.w/F.mist.z*4.0)*(1.0 + 2.6*at_us);
     // well in front of the gallery: that far out the depth of a pixel is only known to some metres
     p += eye/d*20.0 + (F.right.xyz*q.x + F.up.xyz*(q.y*2.0 - 1.0))*r;
     bright = 0.65 + 0.35*at_us;

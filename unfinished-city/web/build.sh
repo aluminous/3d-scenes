@@ -6,6 +6,4 @@ cd "$(dirname "$0")"
 rm -rf dist && mkdir -p dist
 # every browser with WebGPU has simd128, and with it the textures are drawn in less time
 ../../shared/web/wasm.sh --simd --name city unfinished-city-web dist
-# the page shares its lettering with the first version, and falls back on that where there is no WebGPU
-cp index.html page.js dist/
-mkdir dist/js && cp ../js/*.js dist/js/
+cp index.html page.js lettering.js ../wallpaper/scene.json ../../controls/web/hands.js ../../controls/web/panel.js ../../controls/web/panel.css dist/

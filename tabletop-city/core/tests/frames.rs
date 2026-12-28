@@ -52,8 +52,16 @@ fn canvas(device: &Device, (width, height): (u32, u32)) -> TextureView {
 fn run(quality: u32, features: Features, gsr2: bool) {
     let (device, queue) = device(features);
     let river = [0.0, 0.0, 0.0, 0.0, 0.4];
-    let first =
-        Input { dt: 0.0, hour: 12.0, settings: &river, page: 0.5, tilt: [0.0; 2], gsr2, moves: Moves::default() };
+    let first = Input {
+        dt: 0.0,
+        hour: 12.0,
+        settings: &river,
+        page: 0.5,
+        tilt: [0.0; 2],
+        gsr2,
+        metalfx: false,
+        moves: Moves::default(),
+    };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, quality, &first);
     let mut draw = |size: Option<(u32, u32)>, frames: usize, hour: f32, settings: &[f32]| {
         let size = size.unwrap_or((1080, 2400));
@@ -64,7 +72,7 @@ fn run(quality: u32, features: Features, gsr2: bool) {
             let page = i as f32 / frames as f32;
             wallpaper.frame(
                 &target,
-                &Input { dt, hour, settings, page, tilt: [page, -page], gsr2, moves: Moves::default() },
+                &Input { dt, hour, settings, page, tilt: [page, -page], gsr2, metalfx: false, moves: Moves::default() },
             );
             device.poll(PollType::Poll).expect("the device is gone");
         }
@@ -108,6 +116,7 @@ fn hands_take_over_and_views_take_it_back() {
         page: 0.5,
         tilt: [0.0; 2],
         gsr2: false,
+        metalfx: false,
         moves: Moves { on: 1, ..Moves::default() },
     };
     let mut w = Wallpaper::new(device.clone(), queue, FORMAT, 0, &begin);
@@ -159,6 +168,122 @@ fn hands_take_over_and_views_take_it_back() {
     pass(&mut w, &afar, 1, Moves { zoom: 2.0, ..still });
     let home = pass(&mut w, &afar, 1, Moves { on: 0, ..still });
     assert!(home.d > near.d * 1.5 && w.time() > time);
+}
+
+/// The app says how much to draw. Neither the camera nor the clock notices, not even in the middle of a flight.
+fn scaled(gsr2: bool) {
+    let (device, queue) = device(Features::empty());
+    let trip = [0.0, 0.0, 0.0, 2.0, 0.4];
+    let begin = Input {
+        dt: 0.0,
+        hour: 12.0,
+        settings: &trip,
+        page: 0.5,
+        tilt: [0.0; 2],
+        gsr2,
+        metalfx: false,
+        moves: Moves::default(),
+    };
+    let make = || Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &begin);
+    let (mut w, mut other) = (make(), make());
+    // 800 x 1000 is where the camera chooses its distance: no rounding may push it over
+    let whole = w.resize(800, 1000, 2.75, 1);
+    assert_eq!(other.resize(800, 1000, 2.75, 1), whole);
+    // as it was before there were shares
+    assert_eq!(whole, if gsr2 { (524, 655) } else { (436, 545) });
+    let all = w.drawn();
+    assert_eq!(all, if gsr2 { [262, 328] } else { [436, 545] });
+    let mut size = whole;
+    // at first in view, then on the way to the next one
+    let steps = [(1.0, false), (0.8, false), (0.4, false), (0.2, false), (0.4, true), (1.0, true), (1.0, false)];
+    for i in 0..300 {
+        if i % 3 == 0 {
+            let (share, native) = steps[i / 3 % steps.len()];
+            let (goal, now, time) = (w.camera().goal, w.camera().now, w.time());
+            size = w.scale(share, native);
+            assert_eq!((w.camera().goal, w.camera().now, w.time()), (goal, now, time));
+            let wide = if native { 800.0 } else { all[0] as f32 } * share;
+            assert!((w.drawn()[0] as f32 - wide).abs() <= 1.0, "{share} {native}: {:?}", w.drawn());
+            // GSR 2 fills in the rest as long as there is enough to go by; without it nothing does
+            match (gsr2, native) {
+                (true, true) => assert_eq!(size, (800, 1000)),
+                (true, false) if share > 0.7 => assert_eq!(size, whole),
+                (true, false) => assert!(size.0 < whole.0 && size.0 <= w.drawn()[0] * 3 + 2),
+                (false, _) => assert_eq!([size.0, size.1], w.drawn()),
+            }
+        }
+        let input = Input { dt: if i == 0 { 0.0 } else { 0.1 }, ..begin };
+        w.frame(&canvas(&device, size), &input);
+        other.frame(&canvas(&device, whole), &input);
+        device.poll(PollType::Poll).expect("the device is gone");
+        assert_eq!((w.camera().now, w.time()), (other.camera().now, other.time()), "frame {i}");
+    }
+    // a turned phone keeps the share
+    w.scale(0.5, false);
+    let turned = w.resize(1000, 800, 2.75, 1);
+    assert!(turned.0 < whole.1 && w.drawn()[0] <= all[1] / 2 + 1);
+    // never more than the device can hold
+    w.resize(9000, 100, 2.75, 1);
+    assert_eq!(w.scale(1.0, true).0, 4096);
+}
+#[test]
+fn fewer_pixels_change_nothing_else() {
+    std::thread::scope(|s| {
+        s.spawn(|| scaled(false));
+        s.spawn(|| scaled(true));
+    });
+}
+
+/// Whoever switches rays on or off sees the same as before, wherever the camera was.
+#[test]
+fn another_device_goes_on_where_the_last_one_was() {
+    let trip = [0.0, 0.0, 0.0, 2.0, 0.4];
+    let begin = Input {
+        dt: 0.0,
+        hour: 12.0,
+        settings: &trip,
+        page: 0.5,
+        tilt: [0.0; 2],
+        gsr2: false,
+        metalfx: false,
+        moves: Moves { on: 1, ..Moves::default() },
+    };
+    let open = |features| {
+        let (device, queue) = device(features);
+        // see `trace`
+        let complain = |e: Error| assert!(e.to_string().contains("is used before it is built"), "{e}");
+        device.on_uncaptured_error(std::sync::Arc::new(complain));
+        (device, queue)
+    };
+    let draw = |w: &mut Wallpaper, device: &Device, frames: usize, input: Input| {
+        // the app tells each new one the share after its size
+        w.resize(1080, 2400, 2.0, 0);
+        let target = canvas(device, w.scale(0.4, false));
+        for i in 0..frames {
+            w.frame(&target, &Input { dt: if i == 0 { 0.0 } else { 0.1 }, ..input });
+            device.poll(PollType::Poll).expect("the device is gone");
+        }
+        (w.camera().goal, w.camera().now, w.time())
+    };
+    let by_hand = Moves { look: [0.1, 0.02], zoom: 1.02, ..begin.moves };
+    // by itself on its way to another view, and led by a hand; each time with another new view, too
+    for (frames, moves, view) in [(250, begin.moves, 2.0), (20, by_hand, 2.0), (30, begin.moves, 1.0)] {
+        let settings = [0.0, 0.0, 0.0, view, 0.4];
+        let input = Input { settings: &settings, moves, ..begin };
+        let (one, queue) = open(Features::empty());
+        let mut w = Wallpaper::new(one.clone(), queue, FORMAT, 0, &input);
+        let was = draw(&mut w, &one, frames, input);
+        let (two, queue) = open(Features::EXPERIMENTAL_RAY_QUERY);
+        let calm = Input { moves: begin.moves, ..input };
+        let mut w = Wallpaper::again(two.clone(), queue, FORMAT, 0, &calm, w.leave());
+        assert_eq!(draw(&mut w, &two, 1, calm), was);
+        assert!(draw(&mut w, &two, 5, calm).2 > was.2);
+        // but another city begins where cities do
+        let (one, queue) = open(Features::empty());
+        let hills = Input { settings: &[2.0, 0.0, 0.0, view, 0.4], ..calm };
+        let mut w = Wallpaper::again(one.clone(), queue, FORMAT, 0, &hills, w.leave());
+        assert_eq!(draw(&mut w, &one, 1, hills).2, 0.0);
+    }
 }
 
 /// Draws a city with these rays while everything changes on which they depend.
@@ -221,7 +346,7 @@ fn whatever_happens_does_no_harm() {
     let (device, queue) = device(Features::empty());
     let mut settings = [0.0, 0.0, 0.0, 0.0, 0.4];
     let (mut hour, mut page, mut tilt) = (12.0, 0.5, [0.0; 2]);
-    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt, gsr2, moves: Moves::default() };
+    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt, gsr2, metalfx: false, moves: Moves::default() };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, 1, &first);
     let mut target = canvas(&device, wallpaper.resize(1080, 2400, 2.75, 1));
     for _ in 0..frames {
@@ -244,6 +369,9 @@ fn whatever_happens_does_no_harm() {
         if rng.chance(0.006) {
             (settings[2], settings[3], settings[4]) = (rng.int(0, 1) as f32, rng.int(0, 2) as f32, rng.next() as f32);
         }
+        if rng.chance(0.005) {
+            target = canvas(&device, wallpaper.scale(rng.pick(&[1.0, 0.75, 0.4, 0.2, f32::NAN]), rng.chance(0.3)));
+        }
         page = (page + rng.range(-0.1, 0.1) as f32).clamp(0.0, 1.0);
         tilt = tilt.map(|t: f32| (t + rng.range(-0.1, 0.1) as f32).clamp(-1.0, 1.0));
         let mut some = |most: f64| if rng.chance(0.1) { rng.range(-most, most) as f32 } else { 0.0 };
@@ -258,7 +386,7 @@ fn whatever_happens_does_no_harm() {
             tap: [0.5 + some(0.5), 0.5 + some(0.5), some(3.0).max(0.0).ceil()],
             ..Moves::default()
         };
-        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt, gsr2, moves });
+        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt, gsr2, metalfx: false, moves });
         device.poll(PollType::Poll).expect("the device is gone");
     }
 }

@@ -127,6 +127,10 @@ impl Scene {
     pub fn cube(&self) -> usize {
         self.on.number
     }
+    /// The number of the cube that people want to see, which may still be under way.
+    pub fn wanted(&self) -> usize {
+        self.wanted
+    }
     /// Changes over to another cube as soon as `work` has it ready.
     pub fn choose(&mut self, number: usize) {
         self.wanted = number.min(CUBES.len() - 1);
@@ -242,6 +246,10 @@ impl Scene {
     /// water is worked out in it, see `Renderer::resize`.
     pub fn resize(&mut self, [w, h]: [f64; 2], margins: Margins, [width, height]: [u32; 2], share: f64) {
         self.camera.layout(w, h, margins);
+        self.sharpen([width, height], share);
+    }
+    /// Changes only how many pixels it is drawn with.
+    pub fn sharpen(&mut self, [width, height]: [u32; 2], share: f64) {
         self.renderer.resize(width, height, share);
         self.stale = true;
     }

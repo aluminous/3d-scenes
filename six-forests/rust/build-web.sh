@@ -5,6 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 rm -rf dist
 mkdir -p dist
-cp -r crates/web/page/. ../assets dist/
+cp -r crates/web/page/. ../assets ../wallpaper/scene.json dist/
+cp ../../controls/web/hands.js ../../controls/web/panel.js ../../controls/web/panel.css dist/
 ../../shared/web/wasm.sh web dist/pkg
 du -sh dist/pkg/web_bg.wasm

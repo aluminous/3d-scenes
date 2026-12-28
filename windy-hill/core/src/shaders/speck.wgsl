@@ -21,7 +21,7 @@ fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V {
   let at = bird.at + bird.way*S.since;
   let d = distance(at, F.cam.xyz);
   // never thinner than the page can show
-  let size = max(1.15, d*F.right.w*5.0);
+  let size = max(1.15, d*F.right.w/F.mist.z*5.0);
   let c = i % 6u;
   var p = vec3f(BODY[c], 0.0);
   if i >= 6u {

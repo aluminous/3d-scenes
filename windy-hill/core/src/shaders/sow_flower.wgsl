@@ -37,7 +37,7 @@ fn grow(U: Tile, ii: i32) {
   let w = sway(p, s.z);
   let h = (0.34 + 0.30*s.x)*(0.7 + 0.6*nz(p/3.3).x)*win*(1.0 + 0.35*dr);
   let c = vec3f(p.x, hg.x + h, p.y) + vec3f(w.x, -dot(w, w)*0.5, w.y)*h;
-  let sz = max(U.lod.w*(0.7 + 0.6*s.y), d*F.right.w*1.1)*win;
+  let sz = max(U.lod.w*(0.7 + 0.6*s.y), d*F.right.w/F.mist.z*1.1)*win;
   let poppy = mix(vec3f(0.90, 0.24, 0.12), vec3f(0.97, 0.55, 0.14), step(0.68, s.y));
   let daisy = mix(vec3f(0.98, 0.97, 0.92), vec3f(0.98, 0.86, 0.30), step(0.80, s.y));
   let lit = shadow_at(c)*mix(0.3, 1.0, cloud_shade_v(p));

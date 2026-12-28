@@ -56,7 +56,6 @@ const TOWERS: f64 = 104.0;
 
 /// A suspension bridge from s0 to s1 along a line.
 pub fn suspend(city: &mut City, cx: &Ctx, path: &Line, s0: f64, s1: f64) -> Span {
-    step!("suspend", Span::default());
     let (road, steel) = (Stretch { path, s0, s1 }, metal([198.0, 209.0, 217.0], 252.0));
     let l = s1 - s0;
     let towers = [s0 + l * 0.2, s1 - l * 0.2];
@@ -164,7 +163,6 @@ impl Leaf {
 }
 /// A cable-stayed bridge from s0 to s1 along a line, with two leaf-shaped towers up to height h.
 pub fn stayed(city: &mut City, path: &Line, s0: f64, s1: f64, h: f64) -> Span {
-    step!("stayed", Span::default());
     let (road, white) = (Stretch { path, s0, s1 }, metal([234.0, 238.0, 241.0], 253.0));
     let l = s1 - s0;
     let towers = [s0 + l * 0.24, s1 - l * 0.24];

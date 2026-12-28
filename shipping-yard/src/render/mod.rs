@@ -183,6 +183,11 @@ impl Shaders {
 pub struct Renderer {
     pub gpu: Gpu,
     pub quality: Quality,
+    /// Whether Apple's MetalFX puts the frames together, where it can, and what does so for this size.
+    metalfx: bool,
+    scaler: Option<metalfx::Temporal>,
+    /// How far beside the middle of its pixels this frame is taken: in both directions, the picture reaching from -1 to 1.
+    jitter: (f32, f32),
     out: (u32, u32),
     size: (u32, u32),
     /// Canvas and internal size to take on with the next frame.
@@ -417,12 +422,15 @@ impl Renderer {
         let (maps, fog, full, inner) = (
             Maps::new(&gpu, quality.shadow),
             Fog::new(&gpu, quality.fog),
-            Full::new(&gpu, out),
-            Inner::new(&gpu, size),
+            Full::new(&gpu, out, false),
+            Inner::new(&gpu, size, false),
         );
         Self {
             b: Groups::new(&gpu, &l, &s, &maps, &fog, &full, &inner),
             quality,
+            metalfx: false,
+            scaler: None,
+            jitter: (0.0, 0.0),
             out,
             size,
             want: (out, size),
@@ -473,6 +481,38 @@ impl Renderer {
         self.want = (out, render_size(out, scale));
     }
 
+    /// Lets MetalFX put the frames together from now on, if this chip can do that.
+    pub fn use_metalfx(&mut self) {
+        self.metalfx = metalfx::can(&self.gpu.dev);
+        self.renew(true, true);
+    }
+
+    /// Other pictures of the canvas or of the frame. The old ones go first, or a turned phone would hold two sets for a moment.
+    fn renew(&mut self, full: bool, inner: bool) {
+        self.scaler = None;
+        // more than MetalFX can do is left to our own
+        let ours = |a: u32, b: u32| a as f32 / b as f32 > 2.99;
+        let by_it = self.metalfx && !ours(self.out.0, self.size.0) && !ours(self.out.1, self.size.1);
+        let other = by_it != self.inner.ways.is_some();
+        if full || other {
+            self.full = Full::new(&self.gpu, (1, 1), false);
+            self.full = Full::new(&self.gpu, self.out, by_it);
+            self.since_cut = 0;
+        }
+        if inner || other {
+            self.inner = Inner::new(&self.gpu, (1, 1), false);
+            self.inner = Inner::new(&self.gpu, self.size, by_it);
+        }
+        self.scaler = targets::scaler(&self.gpu, &self.full, &self.inner);
+        if self.scaler.is_some() {
+            self.since_cut = 0; // it begins anew
+        } else if by_it {
+            self.metalfx = false;
+            return self.renew(true, true);
+        }
+        self.regroup();
+    }
+
     pub fn set_quality(&mut self, q: Quality) {
         let was = std::mem::replace(&mut self.quality, q);
         if (Quality { detail: was.detail, ..q }) == was {
@@ -494,25 +534,15 @@ impl Renderer {
         self.b = Groups::new(&self.gpu, &self.l, &self.s, &self.maps, &self.fog, &self.full, &self.inner);
     }
 
-    /// Take on a new size, once per frame however often it changed. The old
-    /// pictures go first, or a turned phone would hold two sets for a moment.
+    /// Take on a new size, once per frame however often it changed.
     fn refit(&mut self) {
         let (out, size) = self.want;
         if (out, size) == (self.out, self.size) {
             return;
         }
-        if out != self.out {
-            self.out = out;
-            self.full = Full::new(&self.gpu, (1, 1));
-            self.full = Full::new(&self.gpu, out);
-            self.since_cut = 0;
-        }
-        if size != self.size {
-            self.size = size;
-            self.inner = Inner::new(&self.gpu, (1, 1));
-            self.inner = Inner::new(&self.gpu, size);
-        }
-        self.regroup();
+        let (full, inner) = (out != self.out, size != self.size);
+        (self.out, self.size) = (out, size);
+        self.renew(full, inner);
     }
 
     pub fn frame(&mut self, world: &World, f: &FrameIn, target: &TextureView) {
@@ -607,6 +637,7 @@ impl Renderer {
         let period = (8.0 * (ow as f32 / rw as f32).powi(2)).ceil().clamp(8.0, 32.0) as u32;
         let k = self.n % period + 1;
         let jit = ((halton(k, 2) - 0.5) * 2.0 / rw as f32, (halton(k, 3) - 0.5) * 2.0 / rh as f32);
+        self.jitter = jit;
         let vp_nj = projection(eye, (0.0, 0.0));
         let hist_ok = self.since_cut > 0;
         // a new size alone keeps the last view: the fog still looks back through it
@@ -858,7 +889,15 @@ impl Renderer {
     fn finish(&self, enc: &mut CommandEncoder, f: &FrameIn, target: &TextureView) {
         let a = (self.n % 2) as usize;
         let bloom = &self.full.bloom;
-        self.quad(enc, "temporal", &self.full.hist[a].v, &self.p.taa, Some(&self.b.taa[a]));
+        if let (Some(scaler), Some(ways)) = (&self.scaler, &self.inner.ways) {
+            self.quad(enc, "ways", &ways.v, &self.p.ways, Some(&self.b.taa[a]));
+            let size = [self.size.0 as f32, self.size.1 as f32];
+            let shift = [-0.5 * self.jitter.0 * size[0], 0.5 * self.jitter.1 * size[1]];
+            let shot = metalfx::Shot { shift, way: size.map(|n| -n), fresh: self.since_cut == 0 };
+            scaler.run(&self.gpu.dev, &self.gpu.q, enc, shot);
+        } else {
+            self.quad(enc, "temporal", &self.full.hist[a].v, &self.p.taa, Some(&self.b.taa[a]));
+        }
         self.quad(enc, "bloom down", &bloom[0].v, &self.p.down, Some(&self.b.first[a]));
         for (small, large) in bloom[1..].iter().zip(&self.b.bloom) {
             self.quad(enc, "bloom down", &small.v, &self.p.down, Some(large));

@@ -17,7 +17,6 @@ mod paint {
 
 /// A long front with a domed middle, corner towers and steep slate roofs. It faces the water.
 pub fn hotel(city: &mut City, cx: &Ctx, plot: &Plot) {
-    step!("L_.hotel");
     use paint::*;
     let o = long_box(plot.p);
     let inland = |b: f64| {
@@ -112,7 +111,6 @@ fn great_dome(b: &mut Builder, c: P2) {
 
 /// A hall by the lake: a saddle-shaped timber roof on thin columns round a glass drum.
 pub fn saddle(city: &mut City, _: &Ctx, plot: &Plot) {
-    step!("L_.saddle");
     const N: usize = 56;
     const RINGS: usize = 7;
     let (c, o) = (plot.c, long_box(plot.p));

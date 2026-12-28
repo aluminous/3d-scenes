@@ -1,7 +1,6 @@
 // Connects the page to the forest, which lives in web_bg.wasm: loading, the frame loop, and passing things to and fro.
 import init, { Forest } from "./pkg/web.js";
 import { Controls } from "./controls.js";
-import { listen } from "./input.js";
 import { drawMap } from "./map.js";
 import { Sound } from "./sound.js";
 
@@ -12,8 +11,6 @@ const phone =
   /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ||
   (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
 const testing = new URLSearchParams(location.search).has("test");
-/** Pictures closer together than this many milliseconds only cost power. */
-const SHORTEST_FRAME = 9.5;
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -101,15 +98,18 @@ function run(forest, controls, sound) {
     const thunder = forest.thunder();
     if (thunder) sound.thunder(thunder[0], thunder[1]);
     if (sound.on) sound.update(forest.sounds());
-    if (frames++ % 6 === 0) controls.tick();
+    if (frames++ % 6 === 0 && forest.ready()) controls.tick();
   };
   const loop = (now) => {
-    const passed = now - last;
-    if (passed >= SHORTEST_FRAME) {
+    if (forest.due(now)) {
+      const passed = now - last;
       last = now;
       try {
         if (forest.lost()) fail("The graphics driver reset. Reload the page to grow the forest again.");
-        else draw(passed);
+        else {
+          if (forest.ready()) controls.look(now);
+          draw(passed);
+        }
       } catch (error) {
         fail("The forest stopped", error);
       }
@@ -170,7 +170,7 @@ async function start(saved) {
   }
   const { isFallbackAdapter, architecture, description } = adapter.info;
   const software = isFallbackAdapter || /swiftshader|llvmpipe|software/i.test(`${architecture} ${description}`);
-  await init();
+  const [about] = await Promise.all([fetch("scene.json").then((reply) => reply.json()), init()]);
   const forest = await Forest.open(canvas, saved.seed ?? 42, phone, software, calm);
   let controls = null; // until everything is loaded
   window.claude?.hot?.snapshot?.(() => (controls ? remember(forest, controls) : saved));
@@ -182,13 +182,12 @@ async function start(saved) {
   restore(forest, saved);
 
   const sound = new Sound();
-  controls = new Controls(forest, sound, (seed) =>
+  controls = new Controls(about, forest, sound, (seed) =>
     regrow(forest, controls, seed).catch((error) => fail("The new forest failed to grow", error)),
   );
   controls.brighten(saved.bright ?? false);
-  listen(canvas, forest, controls);
+  window.forest = forest; // for whoever looks into it from outside
   if (testing) {
-    window.forest = forest;
     $("load").hidden = true;
     return;
   }

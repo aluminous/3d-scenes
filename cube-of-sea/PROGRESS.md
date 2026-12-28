@@ -1,15 +1,16 @@
 # Progress
 
-A cube of sea with a yacht in it, ported from WebGL to Rust and WebGPU (wgpu), for the web and for an Android live
+A cube of sea with a yacht in it, in Rust and WebGPU (wgpu), for the web and for an Android live
 wallpaper from the same core. Everything on the list for this scene is done but a try on a real phone.
 
-- `webgl/`: the WebGL original, which stays as the reference. Serve the folder over HTTP to run it.
-- `core/`: the port. Simulation and drawing, without any platform code. `core/src/wallpaper.rs` is its face for a wallpaper,
+- `core/`: simulation and drawing, without any platform code. `core/src/wallpaper.rs` is its face for a wallpaper,
   which `core/tests/` drives as a phone would (`cargo test --release`).
-- `web/`: the web page around the core. `build.sh` makes `web/dist`, with the original in it for browsers without WebGPU.
+- `web/`: the web page around the core. `build.sh` makes `web/dist`.
 - `wallpaper/`: what the app in `../wallpaper-app` needs to know about the scene.
-- `tools/`: tests of both pages in a browser, and checks of the port against the original: numbers, pictures and speed. See
-  its `README.md`. `core/examples/` has the port's half of the comparisons.
+- `tools/`: tests of the page in a browser, and checks of pictures and speed. See its `README.md`.
+
+The scene is a port from JavaScript and WebGL 2, "the original" below. That is gone from here since December 2026, but stays in
+the history, along with the tools that compared the two: `git show 58ba7ed:cube-of-sea/webgl/js/main.js`, for one.
 
 ## Done
 
@@ -18,7 +19,7 @@ wallpaper from the same core. Everything on the list for this scene is done but 
   floe the other way.
 - All shaders and passes. The pictures match in all four cubes (table below).
 - Web page on the Rust core, tested with mouse, touch, keyboard, phone motion, change of cube, loss of the graphics device,
-  reduced motion, and with the WebGL original where there is no WebGPU.
+  reduced motion, and without WebGPU, where it says what it needs.
 - Wallpaper: runs through its own calls in all four cubes, also with odd sizes, sensors that give nonsense, changes of cube and
   quality, and for minutes on end. The water runs to whichever side the phone is tipped, and shaking throws it up. The yacht
   and the animals take another course after every start.
@@ -26,9 +27,14 @@ wallpaper from the same core. Everything on the list for this scene is done but 
   finger stirs the water, lifts the yacht, or turns the block from its sides and from beside it; two fingers turn and zoom
   from anywhere. W A S D or the left stick drive the yacht, the left and right arrows or the right stick turn the view, E and
   Q raise and lower it, and while it is paused every finger turns. The view stays as it was turned. The page has the same keys.
-- Page and wallpaper keep up with a slow or hot device: while pictures come late, the water is worked out for fewer pixels,
-  step by step, and for more again once there is time. On battery saver the wallpaper does the same.
-- Bug check of the original by two reviewers. The fixes are in both versions.
+- The buttons on the page are those that all scenes have, made from `wallpaper/scene.json` by `../controls/web`, with the two pads
+  for tilting and steering among them.
+- The page keeps up with a slow or hot device: while pictures come late, the water is worked out for fewer pixels, step by step,
+  and for more again once there is time. Only after that the whole picture gets softer.
+- The wallpaper judges nothing itself: the app tells it how much to draw (`Wallpaper::scale`), and it saves in the same order.
+  Down to a share of 0.63 only the water and the ground get softer. If somebody chose a share of the display's resolution, all
+  of it is drawn at that.
+- Bug check of the original by two reviewers. The fixes went into both versions.
 - Code review of the port by fresh reviewers: simulation, drawing and page, and later twice more what had come since.
 
 ### What WebGPU gives it
@@ -65,12 +71,10 @@ two or three rounds, each the median of 5. High is 1280x800, low is 390x844.
 - The largest differences are in the finest threads of light under water. There the original is the less exact one: its sums of
   waves use the sines of the graphics chip. With exact sines in a copy of it, the difference in the close view of the sand
   goes from 1.61 to 0.87, and in the view from above from 1.48 to 0.80.
-- Chromium draws WebGL and WebGPU with two different software drivers here, so times of the two pages in a browser do not
-  compare. On a real device they do: open the page with `#speed` at the end of its address.
 
 ## Next
 
-1. A real phone: motion, speed and power can't be judged here. The page with `#speed` shows both versions side by side.
+1. A real phone: motion, speed and power can't be judged here. The page with `#speed` at the end of its address measures itself.
 2. The app in the Android emulator once more: it last ran there with commit e5e17b3. What came since was tried through the
    app's own calls, but only on a computer.
 3. Ideas: light that follows the time of day, HDR displays.
@@ -78,7 +82,7 @@ two or three rounds, each the median of 5. High is 1280x800, low is 390x844.
 ## Choices
 
 - No engine or framework beyond wgpu and glam. The core works in f64 and hands f32 to the graphics chip.
-- Shaders are written for WebGPU only. Where a browser lacks it, the web page shows the WebGL original.
+- Shaders are written for WebGPU only. Where a browser lacks it, the web page says so.
 - No local variables of a struct type in the shaders: wgpu gives every struct a memory layout, and strict Vulkan drivers
   turn down such variables. No arrays in workgroup memory either: SwiftShader loses the device over them.
 - Four samples a pixel at every quality. The original takes two at low quality, but WebGPU knows only one or four.
@@ -93,6 +97,4 @@ two or three rounds, each the median of 5. High is 1280x800, low is 390x844.
   gain that shows here.
 - The things in the water are drawn with `discard`, which may keep some phone chips from skipping hidden ones early. Only a
   real phone can tell whether that matters.
-- If a phone is late for another reason than the water, the wallpaper keeps its softest water for nothing. The web page notices
-  that. The wallpaper should learn it only if a real phone shows the need.
 - Now and then the whale knocks the yacht over for a second or two, in both versions.

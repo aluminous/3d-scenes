@@ -8,5 +8,5 @@ P=${1:-release}
 quick=''
 [ "$P" = release ] || quick=--no-opt
 ../shared/web/wasm.sh --name yard --profile "$P" $quick overgrown-yard dist --lib --no-default-features
-cp web/* ../controls/web/*.js dist/
+cp web/* ../controls/web/*.{js,css} wallpaper/scene.json dist/
 ls -la dist

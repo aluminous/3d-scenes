@@ -10,7 +10,7 @@ const { chromium } = createRequire(import.meta.url)('playwright'); // import wou
 
 // ---------------------------------------------------------------- pages
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
 
 /** Serves a folder to this machine for as long as the program runs. Returns its address. */
 export async function serve(folder) {
@@ -29,7 +29,6 @@ export async function serve(folder) {
 
 const SOFTWARE = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 const SWITCHES = {
-  webgl: SOFTWARE,
   webgpu: [
     ...SOFTWARE, '--enable-unsafe-webgpu', '--enable-features=Vulkan',
     '--use-vulkan=swiftshader', '--use-webgpu-adapter=swiftshader',
@@ -45,11 +44,11 @@ const NOISE = /ERR_FAILED|GPU stall|GL_CLOSE_PATH|external Instance reference/;
 /**
  * Opens a page, and tells of everything that goes wrong in it.
  *   gpu: which of the SWITCHES; size: of the window; touch: on a phone; calm: for somebody who wants less motion
- *   live: with its own clock, see `before`; only: the one cube that the original gets ready; block: what not to load
- *   spoil: 'device' for a browser that has WebGPU but gives no device, 'shader' for one that turns down a shader
+ *   live: with its own clock, see `before`; block: what not to load
+ *   spoil: 'device' for a browser that has WebGPU but gives no device; fails: errors are expected
  */
 export async function open(url, how = {}) {
-  const { gpu = 'webgl', size = [1280, 800], touch = false, calm = false, live, only, spoil, block = /^https:/ } = how;
+  const { gpu = 'webgpu', size = [1280, 800], touch = false, calm = false, live, spoil, fails, block = /^https:/ } = how;
   const browser = (browsers[gpu] ??= await chromium.launch({ args: SWITCHES[gpu] }));
   const page = await browser.newPage({
     viewport: { width: size[0], height: size[1] },
@@ -61,11 +60,11 @@ export async function open(url, how = {}) {
   page.on('pageerror', (e) => say(false, e.stack ?? e));
   page.on('console', (m) => {
     if (NOISE.test(m.text())) return;
-    if (m.type() === 'error') say(false, m.text());
+    if (m.type() === 'error' && !fails) say(false, m.text());
     if (m.type() === 'warning') console.log('    ', m.text());
   });
   await page.route(block, (r) => r.abort());
-  await page.addInitScript(before, { live, only, spoil });
+  await page.addInitScript(before, { live, spoil });
   await page.goto(url);
   return page;
 }
@@ -79,7 +78,7 @@ export async function stop() {
 }
 
 /** In the page, before its own scripts run. */
-async function before({ live, only, spoil }) {
+function before({ live, spoil }) {
   // Dice that fall the same way every time
   let a = 1;
   window.shuffle = (seed) => { a = seed; };
@@ -119,22 +118,13 @@ async function before({ live, only, spoil }) {
     return sum.map(Math.round);
   };
 
-  // The graphics device of the port, to wait for
+  // The graphics device, to wait for
   if (window.GPUAdapter) {
     const ask = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = async function (...what) {
       if (spoil === 'device') throw new DOMException('There is no device', 'OperationError');
       return (window.device = await ask.apply(this, what));
     };
-  }
-  if (spoil === 'shader') {
-    const make = GPUDevice.prototype.createShaderModule;
-    GPUDevice.prototype.createShaderModule = function (what) { return make.call(this, { ...what, code: `${what.code} nonsense` }); };
-  }
-
-  if (only) {
-    const { CUBES } = await import('/js/cubes.js');
-    for (const c of CUBES) if (c.id !== only) c.ready = new Promise(() => {});
   }
 }
 

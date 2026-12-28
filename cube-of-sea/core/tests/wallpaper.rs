@@ -173,14 +173,47 @@ fn can_be_made_again() {
     phone.check("after a change of quality");
 }
 
-/// Then it works the water out for fewer pixels, step by step: wallpaper.rs has the tests of that.
 #[test]
-fn copes_with_late_pictures() {
-    let mut phone = Phone::new(0, &cube(1));
-    for _ in 0..130 {
-        phone.draw(&Input { dt: 0.05, ..cube(1) });
+fn draws_as_much_as_it_is_told() {
+    let mut phone = Phone::new(0, &USUAL);
+    let window = [1080, 2340];
+    phone.resize(window[0], window[1], 2.6, 0);
+    let usual = phone.size;
+    assert_eq!(usual, [679, 1472], "a million pixels at low quality");
+    phone.run(2.0, &USUAL);
+    let state = |phone: &mut Phone| {
+        let (view, moving) = (phone.wallpaper.camera().now(), phone.wallpaper.camera().moving);
+        (view.eye, view.clip, moving, phone.wallpaper.world().time, phone.wallpaper.world().boat.pos)
+    };
+    let before = state(&mut phone);
+    let mut scale = |share, native| {
+        phone.size = phone.wallpaper.scale(share, native).into();
+        assert_eq!(state(&mut phone), before, "nothing moves");
+        phone.size
+    };
+    assert_eq!(scale(1.0, false), usual);
+    assert_eq!(scale(0.7, false), usual, "only the water gets softer at first");
+    let less = scale(0.4, false);
+    assert!(less[0] < usual[0] && less[1] < usual[1]);
+    assert!(scale(0.2, false)[0] < less[0]);
+    assert_eq!(scale(0.5, true), window.map(|v| v / 2));
+    assert_eq!(scale(1.0, true), [945, 2048], "all of the window, but no more than the device can");
+    assert_eq!(scale(f32::NAN, false), usual);
+
+    // The window's own, where the device can. The share stays when the window changes, also with the quality
+    phone.resize(900, 1800, 2.6, 0);
+    phone.size = phone.wallpaper.scale(1.0, true).into();
+    assert_eq!(phone.size, [900, 1800]);
+    for (width, quality) in [(1000, 0), (108, 0), (108, 1)] {
+        phone.resize(width, 234, 0.26, quality);
+        assert_eq!(phone.size, [width, 234]);
     }
-    phone.check("after late pictures");
+    // Back and forth between pictures
+    for share in [0.4, 1.0, 0.4, 0.2, 0.7, 1.0] {
+        phone.size = phone.wallpaper.scale(share, false).into();
+        phone.draw(&USUAL);
+    }
+    phone.check("after changes of resolution");
 }
 
 #[test]

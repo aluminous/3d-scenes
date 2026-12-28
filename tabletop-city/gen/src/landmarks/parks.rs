@@ -9,13 +9,11 @@ const PATH: Mat = mat(layer::PAVERS, [206.0, 190.0, 158.0]).kind(kind::PATH).ton
 
 /// A small park.
 pub fn pocket(city: &mut City, cx: &Ctx, plot: &Plot) {
-    step!("L_.pocket");
     park_ground(city, cx, plot.p, 1.0, &[]);
 }
 
 /// A park with a lake and a pavilion.
 pub fn park(city: &mut City, cx: &Ctx, plot: &Plot) {
-    step!("L_.park");
     let (c, o) = (plot.c, obb(plot.p));
     let rx = o.w.min(o.d) * 0.24;
     let rz = rx * 0.72;
@@ -58,7 +56,6 @@ fn pavilion(b: &mut Builder, c: P2) {
 
 /// A paved square with a fountain and a ring of trees.
 pub fn square(city: &mut City, _cx: &Ctx, plot: &Plot) {
-    step!("L_.square");
     let c = plot.c;
     let paving = city.mats.walk.tint([204.0, 190.0, 166.0]).tone(248.0);
     city.g.cap_any(&scale_poly(plot.p, 0.92), 0.45, &paving, 0.12);
@@ -83,7 +80,6 @@ pub fn square(city: &mut City, _cx: &Ctx, plot: &Plot) {
 
 /// An open square: people circle its middle at distance r and cross it from side to side.
 pub fn plaza(city: &mut City, p: &[P2], c: P2, r: f64, y: f64) {
-    step!("plaza");
     let y = y + city.g.yo;
     let round = ngon(c, r, r, 14).into_iter().map(|q| up(q, y)).collect();
     city.walk(round, 1.6, WalkKind::Plaza, true);
@@ -104,7 +100,6 @@ pub fn plaza(city: &mut City, p: &[P2], c: P2, r: f64, y: f64) {
 
 /// Lawn, winding paths and trees; `holes` are ellipses without trees: x, z, rx, rz.
 pub fn park_ground(city: &mut City, _cx: &Ctx, p: &[P2], dense: f64, holes: &[[f64; 4]]) {
-    step!("parkGround");
     let q = scale_poly(p, 0.985);
     city.g.cap_any(&grow(&tidy(p, 1.5), -3.5), 0.46, &city.mats.grass, 0.12);
     let frame = Rect { c: centroid(&q), ..obb(&q) };
@@ -172,7 +167,6 @@ fn park_trees(city: &mut City, p: &[P2], frame: &Rect, dense: f64, holes: &[[f64
 
 /// Paves over the slivers of lawn that are left where paths meet; `half` is half the width of the paths.
 fn pave_slivers(g: &mut Builder, paths: &[Path], half: f64, y: f64, m: &Mat) {
-    step!("paveSlivers");
     let mut lawn = Raster::over(paths);
     for cell in lawn.pave(paths, half) {
         for next in lawn.beside(cell) {

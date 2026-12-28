@@ -45,7 +45,8 @@ struct Frame {
   shaft: vec4f,
   // the lens: where it is sharp (m), how fast that is lost, the largest blur (pixels), how far it is open
   lens: vec4f,
-  // how much mist there is, how much light fireflies give
+  // how much mist there is, how much light fireflies give, how many times as many pixels along an edge the page has that
+  // ink, specks and flowers are meant for
   mist: vec4f,
   // which view this is, where its parts of two lists begin, and how long the first of them is (`pick.wgsl`)
   rocks: vec4u,

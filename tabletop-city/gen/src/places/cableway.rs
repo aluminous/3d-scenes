@@ -14,7 +14,6 @@ const GAP: f64 = 40.0;
 /// A cable car over `stops`: x, z, height of the rope above the ground. The first and the last are stations, the others
 /// masts; more masts come in where the rope would hang too low.
 pub fn cableway(city: &mut City, cx: &Ctx, stops: &[P3], cabins: usize) {
-    step!("cableway");
     let Some(last) = stops.len().checked_sub(1).filter(|n| *n > 0) else { return };
     let u = unit([stops[0][0], stops[0][1]], [stops[last][0], stops[last][1]]);
     let mut stops = stops.to_vec();
@@ -86,7 +85,6 @@ struct Roofs {
 impl Roofs {
     fn new(city: &City, cx: &Ctx, o: P2, e: P2) -> Self {
         let u = unit(o, e);
-        step!("roofsBelow", Self { o, u, list: Vec::new() });
         let len = hypot(e[0] - o[0], e[1] - o[1]);
         // how high a rope can hang at most
         let most = |s: f64| {
