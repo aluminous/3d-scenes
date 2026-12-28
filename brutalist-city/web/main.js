@@ -1,6 +1,6 @@
 // The page around the city: its controls, and the workers that build the city.
 import init, { City, build, folk } from './web.js';
-import { Sound } from './webgl/audio.js';
+import { Sound } from './sound.js';
 import { hands } from './hands.js';
 import { panel } from './panel.js';
 
@@ -10,7 +10,7 @@ const phone = matchMedia('(pointer: coarse)').matches;
 const test = globalThis.__test || {};
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
-let canvas = $('view');
+const canvas = $('view');
 /** @type {City} */
 let city;
 
@@ -198,7 +198,6 @@ function play() {
 }
 
 function furnish(about) {
-  $('panel').remove(); // that one belongs to the page in webgl/
   controls = panel({ about, scene: () => face, canvas, keep });
   // the rest is as the city has it: with less motion, nothing moves by itself
   controls.restore(['place', 'way', 'travel', 'hour', 'passes', 'weather', 'sound']);
@@ -226,8 +225,8 @@ function take_hands(about) {
 
 // ---------------------------------------------------------------- the beginning
 
-// When a new version of the page takes over while it is open, it goes on from the same place. This is what both versions of
-// the page keep for that, the one in webgl/ too.
+// When a new version of the page takes over while it is open, it goes on from the same place. This is what
+// the page keeps for that.
 const hot = globalThis.claude?.hot;
 const kinds = ['clear', 'haze', 'overcast', 'rain', 'storm', 'fog', 'snow'];
 const save = () => (
@@ -241,10 +240,15 @@ function resume({ d, time, kind, auto, flow }) {
   city.jump_to_weather(Math.max(0, kinds.indexOf(kind)), auto);
 }
 
+/** Instead of the city. */
+function refuse(why) {
+  say(why);
+  $('track').hidden = true;
+}
+
 const bar = part => { $('bar').style.width = part * 100 + '%'; };
 
 async function open() {
-  if (!navigator.gpu) throw new Error('no WebGPU');
   const url = new URL('./web_bg.wasm', import.meta.url);
   const compile = async () => WebAssembly.compile(await (await fetch(url)).arrayBuffer());
   const about = await (await fetch(new URL('./scene.json', import.meta.url))).json();
@@ -261,16 +265,18 @@ async function open() {
 }
 
 async function start(saved) {
+  if (!await navigator.gpu?.requestAdapter()) {
+    refuse('This city is drawn with WebGPU, which this browser or its graphics card does not offer. A current Chrome, Edge or Safari usually does.');
+    return;
+  }
   let about;
   try {
     about = await open();
     if (saved?.d) resume(saved);
   } catch (e) {
-    // the page as it was before, for browsers without WebGPU. A canvas can only be used in one way, so that needs another one
-    console.warn(e);
+    console.error(e);
     for (const worker of workers) worker.terminate();
-    canvas.replaceWith(canvas = canvas.cloneNode());
-    await import('./webgl/main.js');
+    refuse('The city could not be built on this device. The browser console has the details.');
     return;
   }
   hot?.snapshot?.(save);
