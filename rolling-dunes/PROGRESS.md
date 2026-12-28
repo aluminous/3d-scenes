@@ -48,7 +48,7 @@ All of this comes from software drivers (Mesa's llvmpipe, and SwiftShader in Chr
 | Sand that slides (`check slides`) | In 12 seconds of full wind 1.4 m³ come to a stretch of 1100 m², no heap gets higher than half a meter and no hole deeper than 20 cm, and nothing runs faster than 1 m/s. The dust off the edge fills the sky on both sides of whoever stands behind it |
 | Sand that runs over the ground (`check slides`) | At twelve moments the simulated piece holds 0.91 to 1.01 of the sand that the drawing counts on, and it keeps changing. Half of the streamers are wider than 0.34 m, and their middles 1 m apart |
 | Sizes of the grains (`cargo test`) | By weight half is finer than 0.27 mm. They differ by 0.49 phi (Folk and Ward), fines under 0.125 mm are 2.4 % of the weight, and 1 grain in 100 is dark. In dunes: 0.16 to 0.30 mm, 0.35 to 0.7 phi, dark ones under 2 % |
-| Never black | No black pixel at 10 places through a day with jumps of the clock (`check days`). Mean brightness never under 42 of 255 |
+| Never black | No black pixel at 10 places through a day with jumps of the clock (`check days`). Mean brightness never under 41 of 255 |
 | Sand beside rock (`cargo test`) | Two walls and a boulder: a corner gets at least 1.3 times what lies before the straight wall, the tail behind the boulder gets lower with distance, before it lies nothing, and nothing is steeper than sand can lie |
 | The page in Chromium | All ten places load and draw, four of them also with GSR 2, and the browser has nothing to say about them. One finger, two fingers, the thumb stick, the buttons for up and down, taps, mouse, wheel and keys do what they should, and the clock goes to midnight. If the graphics device is taken away, the page asks for another one and goes on. If something breaks, it says so and offers to start again |
 | The same land as before (nine places, `native`) | Against a build from before the common controls, in the same moment: not one pixel is different |
@@ -90,6 +90,7 @@ A phone may gain more or less than that: nobody has measured it there yet. The c
 - Sand that has blown into the cracks of a rock has the mean color of all sand, not that of the sand beside it.
 - Bare ground is one kind, damp mud with salt. Gravel plains, shrubs and rows of small dunes on thin sheets are missing.
 - Grains that lie on the ground never move by themselves. Only what flies does, and what slides.
+- Dust behind the edge at "Slip face" shows faint square patches against the sky.
 - Sand slides at "Slip face" only. Other slip faces show traces of old slides, which are drawn and stay as they are.
 - The land goes round after 2 or 8 km, and its rocks stand in the same spots again, though broken in another way.
 - All flights go over the same two wide lands, the sand sea and the crescents with rocks, only at other spots of them. There are about 40 and 17 of those.
