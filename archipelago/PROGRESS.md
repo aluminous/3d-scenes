@@ -37,7 +37,7 @@
 
 ## Choices made
 - `core/glsl` is the source of the shaders. The first page, with a copy of its own, is only in the history.
-- WebGPU only. The page could draw through WebGL 2 as well until 28 December 2026. That made its file about five times as large, and needed code of its own for smaller texture copies.
+- WebGPU only. The page could draw through WebGL 2 as well until 28 December 2026. That made its file more than three times as large, and needed code of its own for smaller texture copies.
 - The Android app stays targeted at Android 16 and run on 11 and up. A higher target changes nothing in what can be drawn: that comes from the graphics driver. Android 17 brings nothing new for wallpapers.
 
 ## Tried and dropped
