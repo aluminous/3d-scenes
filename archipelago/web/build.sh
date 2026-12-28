@@ -1,7 +1,6 @@
 #!/bin/bash
 # web/build.sh out-dir [cargo options]: the page as static files. Serve them over http: browsers do not load modules from files.
 # Needs the wasm32-unknown-unknown target, wasm-bindgen 0.2.130 and binaryen's wasm-opt.
-# With WebGPU alone it is about a fifth of the size: web/build.sh out --no-default-features --features webgpu
 set -e
 OUT=$(mkdir -p "$1" && cd "$1" && pwd); shift; cd "$(dirname "$0")/.."; T=${CARGO_TARGET_DIR:-target}
 cargo build --release -p web --target wasm32-unknown-unknown "$@"

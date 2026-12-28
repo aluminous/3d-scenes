@@ -1,4 +1,4 @@
-//! The scene on a web canvas, through WebGPU or WebGL 2.
+//! The scene on a web canvas, through WebGPU.
 use archipelago::{Gpu, Scene, State};
 use controls::{Beat, Hands, Panel};
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
@@ -18,21 +18,21 @@ fn start() { std::panic::set_hook(Box::new(|p| error(&p.to_string()))); }
 /// `day`: how many seconds a day takes, 0 to hold the sun. `resolution`: the share of the screen's pixels that somebody has chosen, 0 for what suits the
 /// level. `size`: of the view, in points.
 #[wasm_bindgen]
-pub struct Engine { scene: Scene, surface: Surface<'static>, config: SurfaceConfiguration, adapter: String, hidden: Option<Texture>, lost: Arc<AtomicBool>,
+pub struct Engine { scene: Scene, surface: Surface<'static>, config: SurfaceConfiguration, lost: Arc<AtomicBool>,
     hands: Hands, beat: Beat, day: f64, resolution: f32, size: [f64; 2] }
 
 fn fail(e: impl std::fmt::Display) -> JsValue { JsValue::from_str(&e.to_string()) }
 
 #[wasm_bindgen]
 impl Engine {
-    /// Opens the canvas and builds the world. `webgpu`: use WebGPU, else WebGL 2. `view`: as `state` gives it; its last two
+    /// Opens the canvas and builds the world. `view`: as `state` gives it; its last two
     /// numbers can be left out.
-    pub async fn create(canvas: web_sys::HtmlCanvasElement, webgpu: bool, level: usize, dice: u32, seed: u32, view: Vec<f64>) -> Result<Engine, JsValue> {
+    pub async fn create(canvas: web_sys::HtmlCanvasElement, level: usize, dice: u32, seed: u32, view: Vec<f64>) -> Result<Engine, JsValue> {
         let [hour, cover, squalls, yaw, pitch, alt, t, cx, cz] = view.get(..9).unwrap_or(&[]).try_into().map_err(fail)?;
         let (course, pace) = (view.get(9).copied().unwrap_or(0.0), view.get(10).copied().unwrap_or(1.0));
         let state = State { hour, cover, squalls: squalls as usize, seed, yaw, pitch, alt, t, cx, cz, course, pace, ..Default::default() };
         let mut d = InstanceDescriptor::new_without_display_handle();
-        d.backends = if webgpu { Backends::BROWSER_WEBGPU } else { Backends::GL };
+        d.backends = Backends::BROWSER_WEBGPU;
         let instance = Instance::new(d);
         let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
         let adapter = instance.request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, compatible_surface: Some(&surface), ..Default::default() }).await.map_err(fail)?;
@@ -49,20 +49,17 @@ impl Engine {
         config.format = format;
         config.view_formats = vec![];
         config.alpha_mode = CompositeAlphaMode::Opaque;
-        let info = adapter.get_info();
         let scene = Scene::new(Gpu::new(device, queue), state, level, format, dice).await;
-        Ok(Engine { scene, surface, config, adapter: format!("{} {:?}", info.name, info.backend), hidden: None, lost,
+        Ok(Engine { scene, surface, config,  lost,
             hands: Hands::new(true), beat: Beat::new(60.0), day: 0.0, resolution: 0.0, size: [1280.0, 800.0] })
     }
     /// True once the browser has taken the graphics device away; nothing is drawn after that.
     pub fn lost(&self) -> bool { self.lost.load(Ordering::Relaxed) }
-    pub fn adapter(&self) -> String { self.adapter.clone() }
     /// Returns the canvas size, in pixels, packed as width * 65536 + height. The caller sets it on the canvas first.
     pub fn resize(&mut self, w: f64, h: f64, dpr: f64) -> u32 {
         self.size = [w, h];
         self.scene.fixed = (self.resolution > 0.0).then_some(self.resolution as f64);
         let [w, h] = self.scene.resize(w, h, dpr);
-        self.hidden = None;
         self.config.width = w;
         self.config.height = h;
         w << 16 | h
@@ -97,32 +94,11 @@ impl Engine {
         (s.seed, s.cx, s.cz) = (seed, 0.0, 0.0);
         self.scene.build_land().await;
     }
-    /// For timing: see Scene::skip.
-    pub fn skip(&mut self, steps: u32) { self.scene.skip = steps; }
     pub fn render(&mut self, dt: f64) {
         self.go(dt);
         let t = match self.surface.get_current_texture() { CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => t, _ => return };
         self.scene.render(&t.texture.create_view(&Default::default()), dt);
         self.scene.gpu.queue.present(t);
-    }
-    /// Draws a frame out of sight, at the screen's size.
-    pub fn render_hidden(&mut self, dt: f64) {
-        let t = self.hidden.get_or_insert_with(|| self.scene.gpu.device.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 }, mip_level_count: 1,
-            sample_count: 1, dimension: TextureDimension::D2, format: self.config.format, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None }));
-        self.scene.render(&t.create_view(&Default::default()), dt);
-    }
-    /// The hidden frame's pixels, as red, green, blue, alpha.
-    pub async fn pixels(&self) -> Vec<u8> {
-        let mut px = self.scene.gpu.read(self.hidden.as_ref().expect("call render_hidden first")).await;
-        if self.config.format == TextureFormat::Bgra8Unorm { px.chunks_mut(4).for_each(|p| p.swap(0, 2)); }
-        px
-    }
-    /// Lets go of all graphics memory.
-    pub fn close(self) { self.scene.gpu.device.destroy(); }
-    /// Resolves when the GPU has finished everything sent so far (WebGPU only).
-    pub fn done(&self) -> js_sys::Promise {
-        let q = &self.scene.gpu.queue;
-        js_sys::Promise::new(&mut |ok, _| q.on_submitted_work_done(move || { let _ = ok.call0(&JsValue::NULL); }))
     }
 }
 controls::page_hands!(Engine, hands);

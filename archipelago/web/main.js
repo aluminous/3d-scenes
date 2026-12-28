@@ -1,4 +1,4 @@
-// The page around the engine: which one to open, how much detail the device can take, and starting again when the browser takes the graphics device away.
+// The page around the engine: how much detail the device can take, and starting again when the browser takes the graphics device away.
 // The scene itself is in ../core, and web/src/lib.rs is what is called here. What hands do and how the controls work is the same in every scene: ../../controls.
 import load, {Engine} from './web.js';
 import {hands} from './hands.js';
@@ -14,36 +14,27 @@ const SEEDS=[7,21,42,77]; // the islands to choose from, as in wallpaper-app/sce
 
 // All that a new engine needs to go on where the last one was. view: see Engine.state. qual: the detail that was chosen, 4 for what the device can take.
 const S={view:[HOURS[hash()]??15.8,.5,0,0,-.62,5.1,40,0,0,0,1],seed:SEEDS[0],still:calm,qual:4};
-let cv=$('c'), engine=null, controls, busy=true, level=AUTO, began=0;
+let cv=$('c'), engine=null, controls, busy=true, level=AUTO, began=0, soon=0; // soon: how often in a row the device was lost right away
 
 /* ---------- the engine ---------- */
-// WebGL first: on the phones tried so far it is faster than WebGPU. #webgpu in the address turns that round, to compare.
-// One whose device was lost right away is not tried again.
-const poor=new Set(); let kind;
-const kinds=()=>{ const all=navigator.gpu?[false,true]:[false]; return (hash()==='webgpu'?all.reverse():all).filter(k=>!poor.has(k)); };
-
 function size(){
   if(busy) return;
   const z=engine.resize(innerWidth,innerHeight,devicePixelRatio||1); cv.width=z>>>16; cv.height=z&65535; engine.configure();
 }
-// Opens the first engine that works. Each try gets a canvas of its own, because a canvas stays with the kind it was first used for.
 async function start(){
-  busy=true; await load(); const why=[];
-  for(const webgpu of kinds()){
-    const fresh=cv.cloneNode(); cv.replaceWith(fresh); cv=fresh;
-    cv.addEventListener('webglcontextlost',e=>{ e.preventDefault(); if(fresh===cv) again(); });
-    try{
-      engine=await Engine.create(cv,webgpu,level,1+Math.random()*2e9|0,S.seed,S.view);
-      engine.set_control('still',+S.still); engine.calm(calm); kind=webgpu; began=performance.now(); busy=false; size(); hand.size(); controls?.restore(KNOWN); return;
-    }catch(e){ why.push(e?.message||e); }
-  }
-  console.error(why.join('; ')); throw Error('This scene needs WebGL 2 with float render targets, or WebGPU, which this browser or device does not offer.');
+  busy=true;
+  if(!await navigator.gpu?.requestAdapter()) throw Error('This scene is drawn with WebGPU, which this browser or its graphics card does not offer. A current Chrome, Edge or Safari usually does.');
+  await load(); const fresh=cv.cloneNode(); cv.replaceWith(fresh); cv=fresh; // each engine gets a canvas of its own
+  try{
+    engine=await Engine.create(cv,level,1+Math.random()*2e9|0,S.seed,S.view);
+    engine.set_control('still',+S.still); engine.calm(calm); began=performance.now(); busy=false; size(); hand.size(); controls?.restore(KNOWN);
+  }catch(e){ console.error(e); throw Error('The scene could not start on this device. The browser console has the details.'); }
 }
 // The browser may take the graphics device away, for instance from a page in the background. Then all is built again where it was.
 async function again(){
   if(busy) return; busy=true;
-  if(performance.now()-began<1e4) poor.add(kind);
-  if(!kinds().length){ say('The graphics driver keeps resetting. Reload the page to continue.'); return; }
+  soon=performance.now()-began<1e4?soon+1:0;
+  if(soon>1){ say('The graphics driver keeps resetting. Reload the page to continue.'); return; }
   say('Raising islands…'); try{ save(); engine.free(); }catch{} engine=null;
   try{ await start(); msg.style.opacity=0; }catch(e){ say(e.message); }
 }
@@ -89,7 +80,7 @@ function tell(now){ // the speed, once a second
   if(!told.time){ told.frames=0; told.time=now; }else told.frames++;
   if(now-told.time<1000) return;
   const rate=1000*told.frames/(now-told.time); told.frames=0; told.time=now;
-  controls.info('speed',`${rate.toFixed(rate<10?1:0)} frames a second, ${cv.width}\u00a0×\u00a0${cv.height}\u00a0pixels, ${kind?'WebGPU':'WebGL'}`);
+  controls.info('speed',`${rate.toFixed(rate<10?1:0)} frames a second, ${cv.width}\u00a0×\u00a0${cv.height}\u00a0pixels`);
 }
 document.addEventListener('visibilitychange',()=>{ told.time=0; if(!busy) engine.rest(); });
 function tick(now){
