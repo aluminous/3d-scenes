@@ -31,7 +31,7 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130; 
 - `gen/` makes the places, their streets, traffic and people: only numbers, no graphics. Its `lib.rs` has a map of the modules.
 - `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` lets a compute shader pick the trees, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. `rays.rs` and `finder.rs` are for graphics cards that can trace rays, `series.rs` and `moves.rs` for GSR 2. The shaders are in `core/src/shaders/`.
 - `core/src/wallpaper.rs` is what the Android app calls; `wallpaper/` has its settings and its thumbnail. The app is in `wallpaper-app/`, next to this folder.
-- `web/` is the shell for browsers: `src/lib.rs` hands the core to `page.js`. `places.webp` has the pictures in the place picker. The controls come from `wallpaper/scene.json` and `../controls/web`.
+- `web/` is the shell for browsers: `src/lib.rs` hands the core to `page.js`. The controls come from `wallpaper/scene.json`, with `places.webp` for the pictures in the place picker, and `../controls/web`.
 - `native/` has the tools that take pictures, compare them (`compare`) and measure time.
 - `tools/page.mjs` clicks through the web page.
 

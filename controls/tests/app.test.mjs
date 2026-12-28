@@ -1,4 +1,5 @@
 // The controls as the app shows them, for every scene that is in it: wallpaper-app/android/panel.html with a phone that is made up.
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
@@ -11,7 +12,7 @@ const PAGE = text("wallpaper-app/android/panel.html").replace("/*panel.css*/", (
   .replace("/*panel.js*/", () => ["hands.js", "panel.js"].map(plain).join("\n"));
 const SCENES = readdirSync(new URL("wallpaper-app/scenes/", root))
   .map((name) => [`${name}/wallpaper/scene.json`, `wallpaper-app/scenes/${name}/wallpaper/scene.json`].find((f) => existsSync(new URL(f, root))))
-  .map((file) => JSON.parse(text(file)));
+  .map((file) => JSON.parse(execFileSync("python3", ["wallpaper-app/tools/inline.py", file], { cwd: root, encoding: "utf8", maxBuffer: 1e8 })));
 
 let playwright, browser;
 try { playwright = createRequire(import.meta.url)("playwright"); } catch { /* then all of it is skipped */ }
@@ -68,6 +69,16 @@ for (const about of SCENES) test(`${about.name}: everything that can be set is t
   }
   const wanted = new Set(Object.keys(values).filter((id) => id !== "benchmark" && id !== "license").concat("tools"));
   assert.deepEqual([...seen].sort(), [...wanted].sort());
+  // the pictures have come along, and can be drawn
+  const pictures = await page.locator(".pictures span").evaluateAll((all) => Promise.all(all.map(async (e) => {
+    const image = new Image();
+    image.src = getComputedStyle(e).backgroundImage.slice(5, -2);
+    await image.decode();
+    return image.naturalWidth;
+  })));
+  const pictured = about.live?.find((l) => l.pictures);
+  assert.equal(pictures.length, pictured ? about.settings.find((s) => s.id === pictured.id).choices.length : 0);
+  assert.ok(pictures.every(Boolean));
   assert.deepEqual(errors, []);
   await page.close();
 });

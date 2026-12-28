@@ -32,14 +32,12 @@ h1{margin:0;font-weight:500;font-size:34px;line-height:1.05;letter-spacing:-.01e
 #fill{height:100%;width:2%;background:var(--blue);transition:width .25s}
 .ready #load{opacity:0;visibility:hidden}
 body:not(.ready) header,.aside header{visibility:hidden}
-.pictures span{aspect-ratio:240/142}
 .word{top:104px}
-[data-look="1"] .pictures span{background-position-y:100%}
 @media(max-width:600px){header{left:16px;top:14px}h1{font-size:30px}#facts{max-width:30ch}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
-<body data-look="0">
+<body>
 <canvas id="view" tabindex="0" aria-label="Aerial view of a miniature city. Drag to orbit, scroll to zoom, W A S D to move, left and right arrows to turn."></canvas>
 <header><h1>Tabletop city</h1><p id="facts"></p></header>
 <div id="ping"></div>

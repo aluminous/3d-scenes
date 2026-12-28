@@ -24,7 +24,7 @@
     { "id": "miniature", "name": "Miniature", "from": 0, "to": 1, "default": 0.4 }
   ],
   "live": [
-    { "id": "place", "pictures": "places.webp" },
+    { "id": "place", "pictures": "places.webp", "rows": "look" },
     { "id": "another", "name": "Or one that nobody has seen", "actions": [{ "id": "new", "name": "New city" }] },
     { "id": "view", "name": "View", "choices": [], "changes": true },
     { "id": "drift", "name": "Drift slowly when left alone", "toggle": true },

@@ -10,6 +10,8 @@ Needs ANDROID_HOME with an NDK, build-tools and a platform, a JDK, and Rust with
          Set AAPT2, ANDROID_JAR for the classes and ANDROID_RES for the system's resources."""
 import json, os, re, shutil, subprocess, sys, zipfile
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+from inline import inline
 
 APP = Path(__file__).resolve().parent.parent
 HERE, OUT = APP / "android", APP / "out"
@@ -56,7 +58,7 @@ def read(folder):
         need(f, folder.name, f"no wallpaper/{name}")
         return f
     f, thumb = find("scene.json"), find("thumb.webp")
-    s = json.loads(f.read_text())
+    s = inline(f)
     need(set(s) - {"benchmark", "live"} == {"id", "name", "about", "color", "uses", "settings", "sections", "theme"}, f, "needs exactly id, name, about, color, uses, settings, sections and theme, and may have benchmark and live")
     need(re.fullmatch(r"[a-z][a-z0-9_]*", s["id"]), f, "id: small letters, digits and _")
     need(re.fullmatch(r"#[0-9a-fA-F]{6}", s["color"]), f, "color: #rrggbb")

@@ -183,9 +183,7 @@ const keep = { // what somebody chooses is kept for the next visit
 };
 
 function listen(about) {
-  // the pictures of the places are in the look of the city
-  const changed = (id, value) => { if (id === 'look') document.body.dataset.look = value; };
-  controls = panel({ about, scene: () => busy ? null : face, canvas, keep, changed });
+  controls = panel({ about, scene: () => busy ? null : face, canvas, keep });
   // the city has begun with these
   controls.restore(['place', 'city', 'view', 'light', 'look', 'drift']);
   addEventListener('hashchange', () => {
@@ -325,7 +323,6 @@ async function begin() {
   const [place, seed] = wanted.place ? [wanted.place, wanted.seed ?? FIRST] : linked() ?? ['river', wanted.seed ?? FIRST];
   const look = wanted.mode ?? 0;
   city = table.build(place, seed, wanted.light ?? 'day', look, phone, calm);
-  document.body.dataset.look = look;
   describe();
   say('Shaping the clouds', 0.5);
   for (let share = 0; share < 1;) {
