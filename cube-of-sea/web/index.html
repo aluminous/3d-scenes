@@ -38,14 +38,12 @@
 <div id="message" role="alert" hidden><p></p></div>
 
 <script type="module">
-  // WebGPU where it works, and the WebGL original elsewhere. With #speed both, one after the other
-  if (location.hash === '#speed') await import('./js/speed.js');
-  else try {
-    if (!await navigator.gpu?.requestAdapter()) throw 'There is no WebGPU here.';
-    await (await import('./js/main.js')).app.start;
-  } catch (e) {
-    console.warn(e);
-    location.replace(`webgl/index.html${location.search}`);
+  // With #speed at the end of the address it measures how fast each cube is drawn
+  if (await navigator.gpu?.requestAdapter()) await import(location.hash === '#speed' ? './js/speed.js' : './js/main.js');
+  else {
+    document.getElementById('loading').hidden = true;
+    document.getElementById('message').hidden = false;
+    document.querySelector('#message p').textContent = 'This scene is drawn with WebGPU, which this browser or its graphics card does not offer. A current Chrome, Edge or Safari usually does.';
   }
 </script>
 </body>

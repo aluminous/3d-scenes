@@ -1,9 +1,9 @@
 //! cargo run --release --example pictures -- <output folder> [name ...]
 //!
-//! Draws the pictures listed in tools/pictures.txt without a window, as tools/pictures.mjs does with the original.
+//! Draws the pictures listed in tools/pictures.txt without a window. tools/compare-pictures.py
+//! compares two sets of them.
 //! With FRAMES=5 in the environment it draws each of them five more times, and tells the median of the times that takes.
-//! With SHARE=0.7 it works out the water for fewer pixels, see `Renderer::resize`. SHOAL=1 leaves in the shoal of small fish,
-//! which the original does not have.
+//! With SHARE=0.7 it works out the water for fewer pixels, see `Renderer::resize`. SHOAL=1 leaves in the shoal of small fish.
 
 use std::fs::{self, File};
 use std::io::BufWriter;

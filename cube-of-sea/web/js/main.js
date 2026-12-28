@@ -347,4 +347,5 @@ function broken(e) {
   console.error(e);
   fail('The scene could not start on this device. The browser console has the details.');
 }
-app.start = start(); // if that fails, index.html turns to the original
+app.start = start();
+app.start.catch(broken);
