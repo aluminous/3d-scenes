@@ -91,11 +91,8 @@ fn grow(U: Tile, ii: i32) {
     h *= (1.0 + 0.45*pf)*mix(1.0, sstep(0.42, 0.95, distance(p, F.cam.xz)), pf);
   }
   let n = normalize(vec3f(-hg.y, 1.0, -hg.z));
-  var w = wind_at(p);
   // right before the eye every tremble of the wind would show
-  if d < 3.5 {
-    w = mix(wind_felt(p, s.z), w, sstep(2.0, 3.5, d));
-  }
+  let w = calm_wind_at(p, sstep(3.5, 2.0, d));
   let ph = s.z*6.283;
   let fl = sin(F.cam.w*(3.2 + s.y*2.4) + ph + dot(p, vec2f(0.7, 0.4)))*(0.05 + 0.13*w.z)*(0.4 + F.wind.z);
   let ca = (N1.z + s.y*0.45)*9.0;
@@ -127,4 +124,9 @@ fn grow(U: Tile, ii: i32) {
   let low = b*mix(vec3f(0.40, 0.52, 0.48), vec3f(0.84, 0.90, 0.8), farK);
   let high = (b*(1.12 + 0.34*w.z) + vec3f(0.05, 0.045, 0.0)*w.z)*(1.0 + bk*0.7*lit);
   keep(U, blade(root, h, wd, lean, n, sd, fog_it(light(low*k2, lit), root), fog_it(light(high*k2, lit), root)));
+}
+
+@compute @workgroup_size(64)
+fn sow_grass(@builtin(workgroup_id) id: vec3u, @builtin(local_invocation_index) k: u32) {
+  sow(id.x, k);
 }

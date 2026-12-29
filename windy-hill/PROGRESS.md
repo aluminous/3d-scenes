@@ -2,9 +2,11 @@
 
 The original page, in JavaScript and WebGL 2, was the reference: "the page" below. Since December 2026 it is only in the history. The port is a Rust core on wgpu (`core/`) without any browser code. Thin shells carry it: a web page (`web/`), an Android live wallpaper (through `../wallpaper-app/INTERFACE.md`), and a program that takes pictures and times without a window (`native/`).
 
-**Where it stands:** the port is finished. It looks like the page, draws a frame 2.8 to 7 times as fast on the same software driver, and has some things that the page does not have. **It has never run on a real graphics card or phone**, because there is none here.
+**Where it stands:** the port is finished. It looks like the page, draws a frame 2.8 to 7 times as fast on the same software driver, and has some things that the page does not have. It runs in the app on a phone with an Adreno 830 (28.7 ms a frame at medium detail, see `../wallpaper-app/PROGRESS.md`), but whoever worked on it had only software drivers.
 
-**Next:** a look at it on a phone and on a graphics card, then the choices under "Held back".
+**On that phone, tall grass and small flowers were missing** from 26 to 28 December 2026. Only `sow_grass` and `sow_flower` had `wind_felt` in them, with a loop of 16 steps that read a texture; slabs and turf are sown the same way without it, and were there. So the driver most likely refused both, and the app went on with shaders that do nothing. Played on a computer (`REFUSE='sow_grass!'`, see `../wallpaper-app/adapter/driver.rs`), the picture is the same as the phone's. Now the steps are written out, and grass does without them. **Not yet seen on the phone.** If something is still missing, the app's message names the shader: each kind that grows, and `bend`, now begins in a function of its own name.
+
+**Next:** a look at the grass on that phone, one on a graphics card, then the choices under "Held back".
 
 **Left undone** when work was suspended on 24 December, 22:15 UTC. The islands and the clean edges of the rocks came last, so with them in:
 
@@ -32,7 +34,7 @@ What grew since then, and why:
   - The cliff south of the hill shows its rock. On the page it is green nearly all over.
   - Flowers sway: they lean when a gust comes and swing back, about three quarters of a swing a second. On the page they follow every
     tremble of the wind at once, about 10 changes of direction a second, and some snap round their stem when they lean past a
-    certain angle. Blades of grass within 3 m of the eye have the calmer wind too. So flowers stand elsewhere than on the page. The numbers above are from before this.
+    certain angle. Blades of grass within 3 m of the eye have a calmer wind, too, but no swing. So flowers stand elsewhere than on the page. The numbers above are from before this.
   - Slabs of rock end in clean edges. On the page some end in a row of saw teeth when seen from close by, because the corners of the mesh miss the bent joints. On the coarser mesh for phones a few teeth are left.
   - The stern of the rowing boat follows its hull. On the page it is a flat brown board.
   - The brush marks on the last hills lie across the slope instead of standing upright like curtains.

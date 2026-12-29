@@ -16,7 +16,7 @@ pub const HILL: &str = join!("frame" "common" "shadow" "gbuf" "lattice" "dash" "
 pub const PLAIN: &str = join!("frame" "common" "gbuf" "lattice" "dash" "land" "coast" "plain");
 pub const ISLE: &str = join!("frame" "common" "gbuf" "lattice" "land" "isle");
 pub const SOW_GRASS: &str =
-    join!("frame" "common" "stirred" "shadow" "lattice" "pave" "land" "grown" "sow" "blades" "sway" "sow_grass");
+    join!("frame" "common" "stirred" "shadow" "lattice" "pave" "land" "grown" "sow" "blades" "sow_grass");
 pub const SOW_SLAB: &str = join!("frame" "common" "shadow" "lattice" "pave" "grown" "sow" "sow_slab");
 pub const SOW_TURF: &str =
     join!("frame" "common" "stirred" "shadow" "lattice" "pave" "grown" "sow" "blades" "sow_turf");

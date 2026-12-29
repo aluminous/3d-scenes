@@ -34,3 +34,8 @@ fn grow(U: Tile, ii: i32) {
   let push_ = pack2x16float(wind_at(p).xy + stirred(p).xy);
   keep(U, Grown(vec4u(bitcast<vec3u>(root), number), vec4u(bitcast<u32>(sz), push_, kind, bitcast<u32>(lit))));
 }
+
+@compute @workgroup_size(64)
+fn sow_weed(@builtin(workgroup_id) id: vec3u, @builtin(local_invocation_index) k: u32) {
+  sow(id.x, k);
+}

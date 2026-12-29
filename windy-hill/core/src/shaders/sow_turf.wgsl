@@ -47,3 +47,8 @@ fn grow(U: Tile, ii: i32) {
   b = mix(b, vec3f(0.80, 0.72, 0.36), step(0.93, s.y)*0.7)*mix(1.0, 0.45, step(s.x, 0.14))*mix(1.0, 0.78, un);
   keep(U, blade(root, h, wd, lean, n, sd, fog_it(light(b*vec3f(0.36, 0.46, 0.42), lit), root), fog_it(light(b*1.12, lit), root)));
 }
+
+@compute @workgroup_size(64)
+fn sow_turf(@builtin(workgroup_id) id: vec3u, @builtin(local_invocation_index) k: u32) {
+  sow(id.x, k);
+}

@@ -18,12 +18,8 @@ impl Blooms {
     pub fn new(gpu: &Gpu, layouts: &Layouts) -> Self {
         let layout = gpu.layout("blooms", ShaderStages::COMPUTE, &[(0, Kind::Output)]);
         let flowers = Stream::new(gpu, "blooms", 1 << 16);
-        Self {
-            program: gpu.compute("bend", shaders::BEND, &[&layouts.frame, &layout], &[]),
-            bound: Self::bind(gpu, &layout, &flowers),
-            layout,
-            flowers,
-        }
+        let [program] = gpu.steps("bend", shaders::BEND, &[&layouts.frame, &layout], &[], ["bend"]);
+        Self { program, bound: Self::bind(gpu, &layout, &flowers), layout, flowers }
     }
 
     fn bind(gpu: &Gpu, layout: &BindGroupLayout, flowers: &Stream) -> BindGroup {

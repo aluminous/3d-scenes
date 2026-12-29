@@ -44,3 +44,8 @@ fn grow(U: Tile, ii: i32) {
   let color = pack_color(light(select(daisy, poppy, kind == 0), lit));
   keep(U, Grown(vec4u(bitcast<vec3u>(c), bitcast<u32>(sz)), vec4u(color, bitcast<vec2u>(vec2f(f32(kind), s.z*6.28)), 0u)));
 }
+
+@compute @workgroup_size(64)
+fn sow_flower(@builtin(workgroup_id) id: vec3u, @builtin(local_invocation_index) k: u32) {
+  sow(id.x, k);
+}
