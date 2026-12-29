@@ -703,10 +703,16 @@ impl Scene {
             gpu.texture("picture", [w, h, 1], LIGHT, usage, 1, 1).create_view(&Default::default())
         };
         let samples = if up.is_some() { 1 } else { effort.samples };
+        // with several samples to a pixel nothing reads it: it is needed only while the land is drawn, and stays on the
+        // graphics chip if that can do so. Browsers may not know this yet
+        const PASSING: TextureUsages = if cfg!(target_arch = "wasm32") {
+            TextureUsages::RENDER_ATTACHMENT
+        } else {
+            TextureUsages::RENDER_ATTACHMENT.union(TextureUsages::TRANSIENT_ATTACHMENT)
+        };
         let own = |format| {
             let size = [drawn[0], drawn[1], 1];
-            // with several samples to a pixel nothing reads it
-            let usage = if samples > 1 { TextureUsages::RENDER_ATTACHMENT } else { usage };
+            let usage = if samples > 1 { PASSING } else { usage };
             let t = gpu.texture("land", size, format, usage, 1, samples);
             t.create_view(&Default::default())
         };

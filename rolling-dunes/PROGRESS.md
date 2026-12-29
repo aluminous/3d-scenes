@@ -33,6 +33,8 @@ One phone has run it: Adreno 830, Android 17. **These numbers are nine rounds ol
 - The page in the browser: "Grains", the slowest place, holds 60 frames a second at 822 × 1676. That is 58 % of the pixels its screen has there.
 - "Fallen rocks" in the page with GSR 2: 60 frames a second since rocks were made quicker, about 40 before.
 
+On a Mac the land's samples and depths, which nothing reads once it is drawn, no longer take up memory: at 2560 × 1600 and high quality the app has 540 MB instead of 745, at the same speed. A phone may save as much or nothing: that has not been measured.
+
 **Next, on that phone:** the benchmark, against the app from before this round. How long a new land takes, and whether the next land of "Endless flight" is there after two flights, without a late frame meanwhile. If it is not, a third flight goes over the same land. The places that matter for the benchmark are "Grains" and "Fallen rocks", the heaviest on a software driver, and "Slip face"; once with GSR 2 as what it compares. Battery and warmth over a day are not known either.
 
 ## Checked
