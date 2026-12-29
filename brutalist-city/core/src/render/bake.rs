@@ -78,7 +78,7 @@ pub fn bake(gpu: &Gpu, poses: &Poses, fallen: &TextureView) -> (Noise, Surfaces)
     (noise, Surfaces { layout, group, leaves, poses })
 }
 
-/// Paints textures with shaders. All of it goes to the graphics card in one go.
+/// Paints textures with shaders, one layer after another.
 struct Baker<'a> {
     gpu: &'a Gpu,
     encoder: CommandEncoder,
@@ -103,12 +103,17 @@ impl<'a> Baker<'a> {
         }
     }
 
-    /// Fills in the smaller versions.
+    /// Fills in the smaller versions. The graphics card gets each layer by itself and is waited for: every pass holds some
+    /// memory until it is done, and with all of them on their way at once that came to about 1 GB on a Mac. (A browser does
+    /// not let anybody wait, and needs no waiting.)
     fn finish(&mut self, texture: &Texture, dimension: TextureViewDimension) -> TextureView {
         for layer in 0..texture.depth_or_array_layers() {
             for step in self.shrink.steps(self.gpu, texture, layer) {
                 step.run(&self.shrink, &mut self.encoder);
             }
+            let layer = std::mem::replace(&mut self.encoder, self.gpu.encoder("bake"));
+            self.gpu.submit(layer);
+            let _ = self.gpu.device.poll(PollType::wait_indefinitely());
         }
         texture.create_view(&TextureViewDescriptor { dimension: Some(dimension), ..Default::default() })
     }

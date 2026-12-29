@@ -52,6 +52,7 @@ The wallpaper on a screen of 1080 x 2400, on the faster driver:
 
 - The app says what share of these pixels to draw, `Wallpaper::scale`. The finished picture keeps its size, and only what comes before it shrinks. A change cannot be seen happening, as earlier frames go on being used. The page has nobody to tell it: when frames come late, it draws fewer pixels by itself, in steps of about a quarter, and tries more again after a while, with `controls/src/pace.rs`.
 - It is ready after 3 seconds, nearly all of it for compiling shaders and baking textures. The app keeps the compiled shaders for the next start, where the phone's driver takes part.
+- Textures are baked a layer at a time, and each is waited for. All at once they held almost 1 GB for a moment on a Mac: the app now needs 720 MB at most while the city loads instead of 1.6 GB, in the same time.
 - The processor needs about 1 ms for a frame, and up to 3 ms more when a stretch of the city is built, where the original takes up to 22.
 - 9,000 frames at a stretch, through all hours and weathers and with changes of size and quality, ran without a failure and without growing: the scene itself keeps 13.5 MB.
 - `MemoryHints::MemoryUsage` is right for a wallpaper. With the default, wgpu holds on to 480 MB once the highest quality has been used.
