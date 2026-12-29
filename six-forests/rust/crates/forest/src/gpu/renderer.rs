@@ -88,7 +88,7 @@ impl Renderer {
     /// Draw one frame into `out`, which has the format given to `new` or `set_format`.
     pub fn draw(&mut self, step: &Step, out: &wgpu::TextureView) {
         let gpu = &self.gpu;
-        self.targets.fit(gpu, step);
+        self.targets.fit(gpu, step, self.post.newest());
         self.common.upload(gpu, step);
         self.scatter.set_share(gpu, step.quality.grass);
         self.plants.gather(gpu, step, &self.world);

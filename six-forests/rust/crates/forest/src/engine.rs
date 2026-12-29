@@ -23,6 +23,8 @@ pub struct Step {
     /// For the scene, and for the picture that is made from it, which may have more pixels.
     pub frame: Frame,
     pub picture: Frame,
+    /// The size that the picture would have if no share had taken pixels from it.
+    pub whole: (u32, u32),
     pub quality: Quality,
     /// Seconds since the last picture.
     pub dt: f64,
@@ -56,6 +58,12 @@ pub struct ShadowWork {
     /// The far map is drawn in several frames: this is the share of it for this frame, from 0 to 1. A new one starts at
     /// 0, and takes the place of the old one when it reaches 1.
     pub far: Range<f32>,
+}
+
+/// Whether a picture of one size, made larger or smaller, is one of the other. Sizes are rounded to whole pixels.
+fn same_shape((w, h): (u32, u32), (width, height): (u32, u32)) -> bool {
+    let [w, h, width, height] = [w, h, width, height].map(f64::from);
+    w > 0.0 && (w * height - h * width).abs() <= (w + h + width + height) * 0.5 + 0.5
 }
 
 impl ShadowWork {
@@ -156,8 +164,10 @@ pub struct Engine {
     /// The near and the far shadow map in use, and the far one that is being drawn.
     shadows: [Shadow; 2],
     coming: Shadow,
-    /// Frames since work on that one began, and whether there was a light to cast shadows in the last frame.
+    /// Frames since work on that one began, how many the near map lasts meanwhile (`Quality::near`, or more), and whether
+    /// there was a light to cast shadows in the last frame.
     turn: u32,
+    near: u32,
     sun_was_on: bool,
     snap: bool,
     /// Pictures blended into the current one.
@@ -226,6 +236,7 @@ impl Engine {
             shadows: [Shadow::default(); 2],
             coming: Shadow::default(),
             turn: 0,
+            near: 1,
             sun_was_on: false,
             snap: true,
             age: 0,
@@ -256,7 +267,8 @@ impl Engine {
     }
 
     /// How many pixels the picture and the scene have for one point of the page. A smaller share takes them from the
-    /// scene, and the picture keeps its size. It only grows where a native share asks for a scene that is larger.
+    /// scene, and by its square root from the picture too, as the lens and the film cost the same for every pixel of that.
+    /// A native share leaves the picture as it is, or lets it grow where it asks for a scene that is larger.
     fn densities(&self) -> (f64, f64) {
         if self.exact {
             return (self.dpr, self.dpr);
@@ -267,7 +279,8 @@ impl Engine {
             let scene = self.dpr * self.share;
             (picture.max(scene), scene)
         } else {
-            (picture, self.dpr.min(scene_dpr) * scale * self.share)
+            let scene = self.dpr.min(scene_dpr) * scale * self.share;
+            ((picture * self.share.sqrt()).max(scene), scene)
         }
     }
 
@@ -282,6 +295,13 @@ impl Engine {
         let (picture, scene) = self.densities();
         let share = scene / picture;
         (pixels(f64::from(width) * share), pixels(f64::from(height) * share))
+    }
+
+    /// The size of such a picture if the share took nothing from it.
+    fn whole_size(&self, size: (u32, u32)) -> (u32, u32) {
+        let more = if self.native || self.exact { 1.0 } else { self.dpr.min(self.quality.dpr) / self.densities().0 };
+        let [width, height] = [size.0, size.1].map(|side| pixels(f64::from(side) * more.max(1.0)));
+        (width, height)
     }
 
     /// Starts the next picture afresh, after a jump in place or time.
@@ -334,7 +354,7 @@ impl Engine {
         self.count_afresh();
 
         let size = (width, height);
-        self.age = if self.snap || self.last.size != size { 0 } else { self.age + 1 };
+        self.age = if self.snap || !same_shape(self.last.size, size) { 0 } else { self.age + 1 };
         let view = View::new(&self.rig, self.sway, size, self.scene_size(size), self.frames);
         let now = self.remember(&view, dt);
         let last = if self.snap { now } else { self.last };
@@ -349,7 +369,8 @@ impl Engine {
         Step {
             frame,
             picture: view.of_picture(frame),
-            quality: self.quality,
+            whole: self.whole_size(size),
+            quality: Quality { near: self.near, ..self.quality },
             dt,
             cam: view.eye,
             planes: view.planes(),
@@ -502,6 +523,13 @@ impl Engine {
             ShadowWork { near: true, far: 0.0..1.0 }
         } else {
             let Quality { near, far, .. } = self.quality;
+            if self.turn == 0 {
+                // Only here, or a part of the far map would be left out. With fewer pixels than usual the near one takes
+                // turns with it at every quality, as shadow maps have no pixels to save
+                let fewer = self.share < 1.0 && !self.native && !self.exact;
+                self.near = if fewer { near.max(2) } else { near };
+            }
+            let near = self.near;
             let (turn, part, parts) = (self.turn, self.turn / near, far / near);
             self.turn = (turn + 1) % far;
             let share = |parts_done: u32| parts_done as f32 / parts as f32;
@@ -1027,9 +1055,10 @@ mod tests {
         }
     }
 
-    /// The picture gets as many pixels as the screen has, up to a limit; the scene only its share of them.
+    /// The picture gets as many pixels as the screen has, up to a limit; the scene only its share of them. With a smaller
+    /// one the picture shrinks as well, but less, and goes on being filled in.
     #[test]
-    fn a_smaller_share_takes_pixels_from_the_scene_only() {
+    fn a_smaller_share_takes_pixels_from_the_scene_most_of_all() {
         let mut engine = Engine::new(Arc::new(generate(42)), Tier::High, 1);
         assert_eq!(engine.resolution(300.0, 200.0), (300, 200));
         assert_eq!(engine.scene_size((300, 200)), (300, 200));
@@ -1038,13 +1067,31 @@ mod tests {
         assert_eq!(picture, (600, 400));
         engine.update(0.016, 600, 400);
         engine.share = 0.5;
-        assert_eq!(engine.resolution(300.0, 200.0), picture);
-        let Step { frame, picture, .. } = engine.update(0.016, 600, 400);
-        let share = engine.quality.scene_dpr / engine.quality.dpr * 0.5;
-        assert_eq!(frame.res.y, (400.0 * share).round() as f32);
-        assert_eq!((picture.res.y, picture.age), (400.0, 1.0));
-        assert!((f64::from(frame.sharp) - share).abs() < 1e-3);
-        assert!(f64::from((frame.pix * frame.sharp - picture.pix).abs()) < 1e-6);
+        let (width, height) = engine.resolution(300.0, 200.0);
+        assert_eq!((width, height), (424, 283));
+        let Step { frame, picture, whole, .. } = engine.update(0.016, width, height);
+        assert_eq!(whole, (600, 400));
+        assert_eq!(frame.res.y, (200.0 * engine.quality.scene_dpr * 0.5).round() as f32);
+        assert_eq!((picture.res.y, picture.age, picture.reset), (283.0, 1.0, 0.0));
+        let share = engine.quality.scene_dpr / engine.quality.dpr * 0.5f64.sqrt();
+        assert!((f64::from(frame.sharp) - share).abs() < 3e-3);
+        assert!(f64::from((frame.pix * frame.sharp - picture.pix).abs()) < 1e-5);
+        engine.share = 0.01;
+        let (width, _) = engine.resolution(300.0, 200.0);
+        assert!(width >= engine.scene_size((width, 200)).0, "never fewer than the scene");
+    }
+
+    /// A window that is turned starts afresh, and one that is only larger or smaller does not.
+    #[test]
+    fn the_last_picture_serves_as_long_as_it_has_the_same_shape() {
+        for (w, h) in [(1080, 2400), (2560, 1600), (333, 217)] {
+            for share in [0.2f64, 0.42, 0.5, 0.58, 0.67, 0.77, 0.88, 0.99] {
+                let small = [w, h].map(|side| pixels(f64::from(side) * share.sqrt()));
+                assert!(same_shape((w, h), small.into()) && same_shape(small.into(), (w, h)));
+            }
+            assert!(!same_shape((w, h), (h, w)) && !same_shape((w, h), (w, h * 9 / 10)));
+        }
+        assert!(!same_shape((0, 0), (100, 100)));
     }
 
     /// A share of the screen's own pixels knows no limit of the scene's.
@@ -1058,8 +1105,9 @@ mod tests {
             engine.share = 0.2;
             let picture = engine.resolution(300.0, 200.0);
             engine.native = false;
+            engine.share = 1.0;
             assert_eq!(engine.resolution(300.0, 200.0), picture, "it takes no fewer pixels than usual to fill in");
-            engine.native = true;
+            (engine.share, engine.native) = (0.2, true);
             assert_eq!(engine.scene_size(picture), (180, 120));
         }
     }
@@ -1196,6 +1244,34 @@ mod tests {
                     }
                 }
                 assert_eq!(done, 1.0);
+            }
+        }
+    }
+
+    /// Whenever the share changes, each far map gets all of its parts, one after another.
+    #[test]
+    fn no_part_of_a_shadow_map_is_left_out() {
+        let world = Arc::new(generate(42));
+        for tier in Tier::ALL {
+            for change in 1..=2 * tier.quality().far {
+                let mut engine = Engine::new(world.clone(), tier, 1);
+                engine.pose(&Pose { hour: 12.0, ..pose() });
+                let (mut done, mut whole, mut since) = (0.0, 0, 0);
+                for frame in 0..60 {
+                    engine.share = if (change..change + 25).contains(&frame) { 0.5 } else { 1.0 };
+                    let Step { shadows: ShadowWork { near, far }, quality, .. } = engine.update(0.016, 480, 270);
+                    since = if near { 0 } else { since + 1 };
+                    assert!(since < quality.near, "the near map is {since} frames old");
+                    if frame == change + 20 {
+                        assert!(quality.near == 2);
+                    }
+                    if !far.is_empty() {
+                        assert_eq!(far.start, if done == 1.0 { 0.0 } else { done });
+                        done = far.end;
+                        whole += u32::from(done == 1.0);
+                    }
+                }
+                assert!(whole >= 60 / tier.quality().far - 1);
             }
         }
     }

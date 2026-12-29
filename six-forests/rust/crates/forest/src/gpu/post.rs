@@ -104,6 +104,11 @@ impl Post {
         Pass::new(gpu, "develop", &shader, ["vs_develop", "fs_develop"], &reads, &[format])
     }
 
+    /// Which one in `PictureTargets::history` is the last picture.
+    pub fn newest(&self) -> usize {
+        self.newest
+    }
+
     /// The pictures on the screen have another format from now on.
     pub fn set_format(&mut self, gpu: &Gpu, format: TextureFormat) {
         self.develop = Self::film(gpu, format);
@@ -189,7 +194,7 @@ impl Post {
         painter.paint(&self.develop, &inputs.develop[shown], &[out]);
     }
 
-    fn inputs(&self, gpu: &Gpu, Targets { scene, picture }: &Targets, effects: &Effects) -> Inputs {
+    fn inputs(&self, gpu: &Gpu, Targets { scene, picture, .. }: &Targets, effects: &Effects) -> Inputs {
         let PictureTargets { history, merged, blurs, down, up, .. } = picture;
         let smallest = &down[5];
         let brightness = self.meter.brightness.as_entire_binding();

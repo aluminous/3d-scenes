@@ -117,8 +117,8 @@ impl Wallpaper {
     }
 
     /// Draws at this share of the resolution from now on: of what the scene has by itself at this quality or, if `native`,
-    /// of what the window has. Returns the size to draw at, which stays the same in most cases: only the scene in it gets
-    /// fewer pixels, and the picture fills up over several frames.
+    /// of what the window has. Returns the size to draw at. That shrinks less than the scene in it, which gets the fewest
+    /// pixels, and the picture fills up over several frames; with a native share it stays the same in most cases.
     pub fn scale(&mut self, share: f32, native: bool) -> (u32, u32) {
         let engine = &mut self.scene.engine;
         (engine.share, engine.native) = (f64::from(share).clamp(0.2, 1.0), native);

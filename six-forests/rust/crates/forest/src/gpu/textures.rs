@@ -98,9 +98,9 @@ impl Packer {
                 pass.draw(0..3, 0..1);
             }
         }
-        self.halver.fill(gpu, &mut enc, &arrays.color);
-        self.halver.fill(gpu, &mut enc, &arrays.normal);
         gpu.queue.submit([enc.finish()]);
+        self.halver.fill(gpu, &arrays.color);
+        self.halver.fill(gpu, &arrays.normal);
         Arrays { color: self.squeezed(gpu, arrays.color, atlas.cutout), ..arrays }
     }
 
@@ -141,9 +141,7 @@ impl Packer {
 
     /// Fill all smaller copies of a texture from its largest one.
     pub fn fill_mips(&self, gpu: &Gpu, texture: &wgpu::Texture) {
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        self.halver.fill(gpu, &mut enc, texture);
-        gpu.queue.submit([enc.finish()]);
+        self.halver.fill(gpu, texture);
     }
 }
 
@@ -165,18 +163,24 @@ impl Halver {
         Halver { layout, pipeline, sampler }
     }
 
-    fn fill(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, texture: &wgpu::Texture) {
+    /// The GPU gets one layer after another and is waited for. Every pass holds some memory until it is done: with all of
+    /// them on their way at once, that came to about 1 GB on a Mac. (In a browser nobody can wait, and the call does
+    /// nothing.)
+    fn fill(&self, gpu: &Gpu, texture: &wgpu::Texture) {
         for layer in 0..texture.depth_or_array_layers() {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
             for level in 1..texture.mip_level_count() {
                 let from = one_level(texture, layer, level - 1);
                 let items = [wgpu::BindingResource::Sampler(&self.sampler), wgpu::BindingResource::TextureView(&from)];
                 let bind = gpu.bind("halve", &self.layout, &items);
                 let to = one_level(texture, layer, level);
-                let mut pass = draw_into(enc, "halve", &to, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+                let mut pass = draw_into(&mut enc, "halve", &to, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &bind, &[]);
                 pass.draw(0..3, 0..1);
             }
+            gpu.queue.submit([enc.finish()]);
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         }
     }
 }

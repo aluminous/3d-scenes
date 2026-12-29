@@ -152,8 +152,8 @@ pub struct Quality {
     pub d1: f32,
     /// Twigs up to so many metres away have leaves of their own, and not just a picture of them.
     pub twigs: f32,
-    /// The near shadow map is redrawn once in so many frames, the far one once in `far` frames. It takes that long to
-    /// draw it, a part at a time, between two turns of the near one.
+    /// The near shadow map is redrawn once in so many frames, or in two if fewer pixels are drawn than usual, and the far
+    /// one once in `far` frames. It takes that long to draw it, a part at a time, between two turns of the near one.
     pub near: u32,
     pub far: u32,
     /// Whether the mountains on the horizon show every crest.
