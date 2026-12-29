@@ -338,16 +338,17 @@ impl Programs {
             }
         };
         let crops = [
-            ("sow grass", source::SOW_GRASS),
-            ("sow slabs", source::SOW_SLAB),
-            ("sow turf", source::SOW_TURF),
-            ("sow flowers", source::SOW_FLOWER),
-            ("sow weeds", source::SOW_WEED),
+            ("sow_grass", source::SOW_GRASS),
+            ("sow_slab", source::SOW_SLAB),
+            ("sow_turf", source::SOW_TURF),
+            ("sow_flower", source::SOW_FLOWER),
+            ("sow_weed", source::SOW_WEED),
         ];
         let first = crops::fields();
         let sow = std::array::from_fn(|i| {
-            let (label, text) = crops[i];
-            gpu.compute(label, text, &[&l.frame, &l.world, &l.sow], &[("FIELD", first[i])])
+            let (name, text) = crops[i];
+            let [only] = gpu.steps(name, text, &[&l.frame, &l.world, &l.sow], &[("FIELD", first[i])], [name]);
+            only
         });
         let reckon = gpu.compute("reckon", source::RECKON, &[&l.reckon], &[]);
         let pick = gpu.steps("pick", source::PICK, &[&l.frame, &l.pick], &[], ["look", "add", "put"]);

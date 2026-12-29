@@ -22,9 +22,10 @@ const FIELDS = 11u;
 // The first field of this kind
 override FIELD: u32;
 
-@compute @workgroup_size(64)
-fn cs(@builtin(workgroup_id) id: vec3u, @builtin(local_invocation_index) k: u32) {
-  let chunk = chunks[fields[FIELD].chunk + id.x];
+// The k-th plant of this group. Every kind begins in a function of its own name: that is what the wallpaper app tells when the driver
+// of a phone refuses a shader
+fn sow(group: u32, k: u32) {
+  let chunk = chunks[fields[FIELD].chunk + group];
   let U = tiles[chunk >> 8u];
   let i = (chunk & 255u)*64u + k;
   if i < U.count {

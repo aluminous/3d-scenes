@@ -62,6 +62,8 @@ unsafe extern "system" fn Java_app_scenes_Native_touch(_: JNIEnv, _: JClass, p: 
 #[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_screen(_: JNIEnv, _: JClass, p: jlong, rate: jfloat) { player(p).screen(rate); }
 #[no_mangle]
+unsafe extern "system" fn Java_app_scenes_Native_headroom(_: JNIEnv, _: JClass, p: jlong, times: jfloat) { player(p).headroom(times); }
+#[no_mangle]
 unsafe extern "system" fn Java_app_scenes_Native_control(_: JNIEnv, _: JClass, p: jlong, thumb: jboolean) { player(p).control(thumb != 0); }
 /// All that a hand can do, by a number, as in Native.java.
 #[no_mangle]

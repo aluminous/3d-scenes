@@ -18,7 +18,9 @@ import android.view.Display;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import java.util.Calendar;
+import java.util.function.Consumer;
 
 /** One running copy of a scene: gives it a window and keeps it in step with the settings, the clock, the battery and the sensors. Everything here runs on the main thread. */
 final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener, SensorEventListener, PowerManager.OnThermalStatusChangedListener, DisplayManager.DisplayListener {
@@ -28,6 +30,8 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
     /** How near the phone is to being hot, 1 for hot: from where on to save, and from where on not any more. */
     private static final float WARM = 0.85f, COOL = 0.75f;
     private static final int FEEL = 15000; // milliseconds from one look at that to the next
+    /** How many times brighter than a white page a scene is to be at most. */
+    private static final float MOST = 4;
     private static final int ENOUGH = 300; // frames after which an extra has shown that it does no harm
 
     final Scene scene;
@@ -40,17 +44,24 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
     /** The battery saver went on or off, or the phone's clock was set or moved to another time zone. */
     private final BroadcastReceiver changes = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { if (player != 0) { look(); clock(); } } };
     private long player;
+    private final SurfaceView view;
+    private final boolean canBright;
+    private float asked; // the view for how bright
+    private final Consumer<Display> brighter = d -> bright();
     private boolean visible, sensing, hot, warm, warming, trying;
     private int extras;
     private long proven; // the number of the frame with which the trial of the extras ends
     private final Handler later = new Handler(Looper.getMainLooper());
     private final Runnable prove = this::prove, feel = this::feel;
 
-    /** The context must belong to the display it is shown on. */
-    Stage(Context c, Scene s) {
+    /** The context must belong to the display it is shown on. view: what the app shows it in; a wallpaper has none, and so no HDR. */
+    Stage(Context c, Scene s) { this(c, s, null); }
+    Stage(Context c, Scene s, SurfaceView v) {
         context = c;
         scene = s;
+        view = v;
         display = c.getDisplay();
+        canBright = view != null && s.bright(display);
         own = chosen = s.chosen(c);
         power = c.getSystemService(PowerManager.class);
         sensors = c.getSystemService(SensorManager.class);
@@ -92,6 +103,7 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
             onDisplayChanged(display.getDisplayId());
             power.addThermalStatusListener(this); // answers at once with how things stand
             feel();
+            if (canBright && display.isHdrSdrRatioAvailable()) display.registerHdrSdrRatioChangedListener(context.getMainExecutor(), brighter);
             look();
             clock();
         } else {
@@ -99,6 +111,7 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
             context.getSystemService(DisplayManager.class).unregisterDisplayListener(this);
             power.removeThermalStatusListener(this);
             later.removeCallbacks(feel);
+            if (canBright) display.unregisterHdrSdrRatioChangedListener(brighter);
         }
         sense();
         if (on && goOn) Native.goOn(player); else Native.show(player, on, atOnce);
@@ -143,9 +156,21 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
         if (hot || power.isPowerSaveMode()) fps = Math.min(fps, SPARING);
         else if (warm) fps = fps > 30 ? 30 : Math.min(fps, MILD);
         int now = scene.extras(chosen);
+        if (canBright && chosen.getBoolean("hdr", false)) now |= Scene.HDR;
         if (now != extras) { extras = now; proven = frames() + ENOUGH; Native.loss(player); prove(); } // what was lost before is not their fault
+        bright();
         Native.look(player, chosen.getInt("quality", 1), fps, scene.values(own), extras, chosen.getFloat("resolution", 0), hot || power.isPowerSaveMode() ? LESS : 1);
     }
+    /** Brighter than a white page only as far as the display goes just now, and not at all while there is something to save. */
+    private void bright() {
+        if (player == 0 || !canBright) return;
+        boolean on = (extras & Scene.HDR) != 0;
+        float most = hot || warm || power.isPowerSaveMode() ? 1 : MOST;
+        Native.headroom(player, on ? Math.min(display.getHdrSdrRatio(), most) : 1);
+        if (asked != (asked = on ? most : 0)) view.setDesiredHdrHeadroom(asked);
+    }
+    /** How many times brighter than a white page the scene can be at this moment, or 0 without HDR. */
+    float brightness() { return (extras & Scene.HDR) == 0 ? 0 : Math.max(1, Math.min(display.getHdrSdrRatio(), asked)); }
     /**
      * Keeps a trial going for as long as the scene is on show and has drawn too little with its extras. It has to begin before the drawing thread hears of them. See Scene.trial.
      * If the graphics device is lost meanwhile, the extra does not get to try again. Rays never quite pass: a chip may hang only once the scene comes to some other place.

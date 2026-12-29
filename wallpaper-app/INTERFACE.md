@@ -47,7 +47,7 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 ## The core must
 
 - be a library with no browser code (`web-sys`, `wasm-bindgen`), no window, no thread, clock or timer of its own. The web page is a separate thin crate.
-- use the `Device` it is given, and draw to `format`: `Rgba8Unorm`, holding display-ready (already sRGB encoded) values. On a Mac it is `Bgra8Unorm`, or `Rgba16Float` if HDR is on.
+- use the `Device` it is given, and draw to `format`: `Rgba8Unorm`, holding display-ready (already sRGB encoded) values. On a Mac it is `Bgra8Unorm`. With HDR it is `Rgba16Float` everywhere, still holding values of sRGB; the adapter makes light of them where the window wants that.
 - if it has something brighter than white to show: go beyond 1 where `format` is `Rgba16Float`, with `metalfx::brighter` ([`metalfx`](../metalfx/README.md) at the top of the repository). The adapter fits that to what the screen can do (`headroom`), so the scene need not ask.
 - work within `Limits::downlevel_defaults()` (compute is fine) or say which limits it raises, and treat every `Features` flag as optional.
 - if it can trace rays: do so whenever the device has `Features::EXPERIMENTAL_RAY_QUERY`, and only then. The app asks for that feature only while rays are switched on, and makes the scene again when that changes. Say which limits rays need on top.

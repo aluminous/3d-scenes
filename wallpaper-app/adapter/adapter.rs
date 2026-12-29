@@ -63,6 +63,11 @@ fn format() -> TextureFormat {
     match std::env::var("SCENES_FORMAT").as_deref() { Ok("rgb10") => TextureFormat::Rgb10a2Unorm, _ => TextureFormat::Bgra8Unorm }
 }
 
+/// What a window takes with HDR. On Android only the one with light in it, and not values of sRGB, has the white of a page as bright as that of other windows.
+#[cfg(any(target_os = "android", target_os = "macos"))]
+const BRIGHT: SurfaceColorSpace = if LIGHT { SurfaceColorSpace::ExtendedSrgbLinear } else { SurfaceColorSpace::ExtendedSrgb };
+const LIGHT: bool = !cfg!(target_os = "macos");
+
 #[allow(dead_code)] // a phone uses one, a computer the other
 enum Target { Window(Surface<'static>, SurfaceConfiguration, *mut c_void), Hidden(Texture) }
 
@@ -199,7 +204,7 @@ impl<C: Core> Stage<C> {
             let software = adapter.get_info().device_type == DeviceType::Cpu;
             let usual = C::limits(adapter.limits());
             let for_rays = C::limits_for_rays(usual.clone());
-            let mut offered = C::EXTRAS & if cfg!(target_os = "macos") { !0 } else { !(METALFX | HDR) };
+            let mut offered = C::EXTRAS & if cfg!(target_os = "macos") { !0 } else { !METALFX };
             if !adapter.features().contains(Features::EXPERIMENTAL_RAY_QUERY) || !for_rays.check_limits(&adapter.limits()) { offered &= !RAYS; }
             let (device, queue) = loop {
                 let rays = wanted & offered & RAYS != 0;
@@ -275,7 +280,7 @@ impl<C: Core> Stage<C> {
         let to = if enlarges { (width, height) } else { own };
         if new || self.finish.as_ref().is_none_or(|f| f.size() != [own.0, own.1]) {
             let (format, screen) = self.formats();
-            self.finish = Some(Finish::new(&self.device, &self.queue, own.into(), to.into(), format, screen));
+            self.finish = Some(Finish::new(&self.device, &self.queue, own.into(), to.into(), format, screen, LIGHT));
         }
         Some(to)
     }
@@ -283,7 +288,7 @@ impl<C: Core> Stage<C> {
     fn texture(&self, width: u32, height: u32) -> Texture { texture(&self.device, width, height, self.formats().1) }
 
     #[cfg(target_os = "android")]
-    fn target(&self, window: *mut c_void, width: u32, height: u32) -> Option<Target> {
+    fn target(&self, window: *mut c_void, width: u32, height: u32, format: TextureFormat) -> Option<Target> {
         use raw_window_handle::*;
         if window.is_null() { return Some(Target::Hidden(self.texture(width, height))); }
         let raw = AndroidNdkWindowHandle::new(std::ptr::NonNull::new(window)?);
@@ -292,33 +297,43 @@ impl<C: Core> Stage<C> {
             raw_display_handle: Some(RawDisplayHandle::Android(AndroidDisplayHandle::new())), raw_window_handle: RawWindowHandle::AndroidNdk(raw) }) };
         let surface = surface.map_err(|e| note(&format!("No surface: {e}"))).ok()?;
         let mut config = surface.get_default_config(&self.adapter, width, height)?;
-        config.format = format();
+        config.format = format;
+        config.color_space = SurfaceColorSpace::Srgb;
+        if format == TextureFormat::Rgba16Float {
+            config.color_space = BRIGHT;
+            if !surface.get_capabilities(&self.adapter).color_spaces(format).contains(SurfaceColorSpaces::EXTENDED_SRGB_LINEAR) {
+                // it ends like any other extra that a driver can't do: the app switches it off again
+                trouble("HDR: the graphics driver does not take a picture that is brighter than white for this window.");
+                self.lost.store(true, Ordering::Relaxed);
+                return None;
+            }
+        }
         config.present_mode = PresentMode::Fifo;
         surface.configure(&self.device, &config);
         Some(Target::Window(surface, config, window))
     }
     /// `window` is a CAMetalLayer.
     #[cfg(target_os = "macos")]
-    fn target(&self, window: *mut c_void, width: u32, height: u32) -> Option<Target> {
+    fn target(&self, window: *mut c_void, width: u32, height: u32, format: TextureFormat) -> Option<Target> {
         if window.is_null() { return Some(Target::Hidden(self.texture(width, height))); }
         // Safety: the shell keeps the layer until after detach, which drops the surface.
         let surface = unsafe { self.instance.create_surface_unsafe(SurfaceTargetUnsafe::CoreAnimationLayer(window)) };
         let surface = surface.map_err(|e| note(&format!("No surface: {e}"))).ok()?;
         let mut config = surface.get_default_config(&self.adapter, width, height)?;
-        config.format = self.formats().1;
+        config.format = format;
         config.present_mode = PresentMode::Fifo;
         // named, or a screen that can show more colors makes all of them too strong
-        config.color_space = if config.format == TextureFormat::Rgba16Float { SurfaceColorSpace::ExtendedSrgb } else { SurfaceColorSpace::Srgb };
+        config.color_space = if format == TextureFormat::Rgba16Float { BRIGHT } else { SurfaceColorSpace::Srgb };
         surface.configure(&self.device, &config);
         Some(Target::Window(surface, config, window))
     }
     #[cfg(not(any(target_os = "android", target_os = "macos")))]
-    fn target(&self, _: *mut c_void, width: u32, height: u32) -> Option<Target> { Some(Target::Hidden(self.texture(width, height))) }
+    fn target(&self, _: *mut c_void, width: u32, height: u32, _: TextureFormat) -> Option<Target> { Some(Target::Hidden(self.texture(width, height))) }
 
     /// Shows a picture in the window, which stretches it. False if this window can't take one.
     fn show(&mut self, window: *mut c_void, rgba: &[u8], width: u32, height: u32) -> bool {
         if format() != TextureFormat::Rgba8Unorm || width.max(height) > self.device.limits().max_texture_dimension_2d { return false; }
-        let Some(Target::Window(s, mut config, _)) = self.target(window, width, height) else { return false };
+        let Some(Target::Window(s, mut config, _)) = self.target(window, width, height, format()) else { return false };
         if !s.get_capabilities(&self.adapter).usages.contains(TextureUsages::COPY_DST) { return false; }
         config.usage |= TextureUsages::COPY_DST;
         s.configure(&self.device, &config);
@@ -332,7 +347,8 @@ impl<C: Core> Stage<C> {
     }
     pub fn cover(&mut self, window: *mut c_void, width: u32, height: u32, color: [f32; 3], picture: Option<(&[u8], u32, u32)>) {
         if picture.is_some_and(|(rgba, w, h)| self.show(window, rgba, w, h)) { return; }
-        let Some(target) = self.target(window, width, height) else { return };
+        // Android holds the color of the app, which needs no HDR. A Mac's layer had better stay as it is
+        let Some(target) = self.target(window, width, height, if LIGHT { format() } else { self.formats().1 }) else { return };
         let (view, shown) = match &target {
             Target::Hidden(t) => (t.create_view(&Default::default()), None),
             Target::Window(s, ..) => match s.get_current_texture() {
@@ -360,8 +376,8 @@ impl<C: Core> Stage<C> {
         let Some((w, h)) = self.fit(true) else { return false };
         if !C::FIXED_QUALITY { self.quality = quality; }
         self.shown = None;
-        self.target = self.target(window, w, h);
-        self.target.is_some()
+        self.target = self.target(window, w, h, self.formats().1);
+        self.target.is_some() || self.lost.load(Ordering::Relaxed) // then `frame` tells
     }
 
     pub fn detach(&mut self) {
@@ -422,7 +438,7 @@ impl<C: Core> Stage<C> {
                 CurrentSurfaceTexture::Lost => {
                     let (window, width, height) = (*window, config.width, config.height);
                     self.target = None; // the window takes a new surface only once the old one is gone
-                    self.target = self.target(window, width, height);
+                    self.target = self.target(window, width, height, self.formats().1);
                     return SKIPPED;
                 }
                 _ => return SKIPPED,
@@ -487,7 +503,7 @@ impl<C: Core> Stage<C> {
             TextureFormat::Bgra8Unorm => [p[2], p[1], p[0], p[3]],
             TextureFormat::Rgb10a2Unorm => { let v = u32::from_le_bytes([p[0], p[1], p[2], p[3]]); [(v >> 2) as u8, (v >> 12) as u8, (v >> 22) as u8, 255] }
             TextureFormat::Rgba16Float => {
-                let c = [0, 2, 4].map(|i| half(u16::from_le_bytes([p[i], p[i + 1]])));
+                let c = [0, 2, 4].map(|i| half(u16::from_le_bytes([p[i], p[i + 1]]))).map(|v| if !LIGHT { v } else if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 });
                 most = c.iter().fold(most, |m, v| m.max(*v));
                 let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
                 [r, g, b, 255]

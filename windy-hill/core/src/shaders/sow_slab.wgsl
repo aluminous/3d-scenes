@@ -14,3 +14,8 @@ fn grow(U: Tile, ii: i32) {
   let H = mix(0.030, 0.125, ty)*h*sstep(NEAR3D, NEAR3D*0.78, d);
   keep(U, Grown(vec4u(vec2u(id), bitcast<vec2u>(C)), vec4u(bitcast<vec2u>(vec2f(H, ty)), 0u, 0u)));
 }
+
+@compute @workgroup_size(64)
+fn sow_slab(@builtin(workgroup_id) id: vec3u, @builtin(local_invocation_index) k: u32) {
+  sow(id.x, k);
+}

@@ -65,9 +65,14 @@ fn mask_at(p: vec2f) -> vec2f {
 
 // gust fronts: two noise layers advected at different speeds. xy = push, z = gust
 fn wind_at(p: vec2f) -> vec3f {
+  return calm_wind_at(p, 0.0);
+}
+
+// calm: from 0 to 1, how much of its trembling is left out
+fn calm_wind_at(p: vec2f, calm: f32) -> vec3f {
   let T = F.wind.w;
-  let a = nz((p - F.wind.xy*T)/120.0).x;
-  let b = nz((p - F.wind.xy*T*1.4)/37.0 + 0.37).z;
+  let a = textureSampleLevel(t_noise, s_noise, (p - F.wind.xy*T)/120.0, calm*3.5).x;
+  let b = textureSampleLevel(t_noise, s_noise, (p - F.wind.xy*T*1.4)/37.0 + 0.37, calm*5.0).z;
   let g = sstep(0.40, 0.74, a*0.62 + b*0.38);
   let s = F.wind.z;
   var w = vec3f(F.wind.xy*(0.12 + 0.25*s + g*(0.25 + 1.1*s)), g*(0.35 + 0.9*s));

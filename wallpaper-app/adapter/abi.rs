@@ -17,7 +17,7 @@ pub const RAYS: u32 = 1;
 pub const GSR2: u32 = 2;
 /// The same with Apple's MetalFX, on a Mac. With both of them, this one does it. Scenes that know how everything moves bring it themselves; for all others the adapter enlarges the finished picture.
 pub const METALFX: u32 = 4;
-/// A picture that can be brighter than a white page, on a Mac.
+/// A picture that can be brighter than a white page: on a Mac, and in Android's app but not in its wallpapers.
 pub const HDR: u32 = 8;
 /// From this bit on, each leaves out one part of what a scene does with its extras. Only the benchmark asks for that, to find out what a part costs. Which bit is which part
 /// says `benchmark` in the `scene.json`, in the same order.

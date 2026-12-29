@@ -9,7 +9,7 @@ struct Bloom {
 @group(1) @binding(0) var<storage, read_write> flowers: array<Bloom>;
 
 @compute @workgroup_size(64)
-fn cs(@builtin(global_invocation_id) id: vec3u) {
+fn bend(@builtin(global_invocation_id) id: vec3u) {
   // the last 64 may be more than there are
   if id.x < arrayLength(&flowers) {
     let f = flowers[id.x].a;

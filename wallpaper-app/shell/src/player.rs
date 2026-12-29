@@ -254,7 +254,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
                 let mut size = Cost::default();
                 unsafe { (api.cost)(p, &mut size) }
                 let mut rgba = vec![0; size.width as usize * size.height as usize * 4];
-                if !rgba.is_empty() && unsafe { (api.picture)(p, &Input { dt: 1e-3, ..input }, size.width, size.height, rgba.as_mut_ptr()) } && still::save(&still, size.width, size.height, &rgba, input.hour, &input.settings).is_ok() {
+                if !rgba.is_empty() && unsafe { (api.picture)(p, &Input { dt: 1e-3, headroom: 1.0, ..input }, size.width, size.height, rgba.as_mut_ptr()) } && still::save(&still, size.width, size.height, &rgba, input.hour, &input.settings).is_ok() {
                     kept.insert(still, (Instant::now(), input.settings));
                 }
                 s = shared.lock();
