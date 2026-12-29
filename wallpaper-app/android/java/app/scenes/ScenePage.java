@@ -35,7 +35,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private SharedPreferences chosen, general; // for this scene, and for the app
     private Stage stage;
     private SurfaceView view;
-    private View hour, rays, gsr2; // the last two: switches for what the scene can do besides, if it can
+    private View hour, rays, gsr2, hdr; // all but the first: switches for what the scene can do besides, if it can
     private TextView speed, aboutRays;
     private FrameLayout root;
     private Hands hands;
@@ -58,7 +58,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         view.getHolder().addCallback(this);
         view.setOnTouchListener((v, e) -> { stage.touch(e, v.getWidth(), v.getHeight()); return true; });
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
-        stage = new Stage(this, scene);
+        stage = new Stage(this, scene, view);
         if (scene.byHand()) {
             stage.control();
             view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // what lies over it has the name
@@ -182,14 +182,18 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         String[] rates = highest > 61 ? new String[] { "30", "60", "Highest, " + Math.round(highest) } : new String[] { "30", "60" };
         list.addView(Ui.choice(this, "Frames a second", rates, fps == 30 ? 0 : fps == 60 || rates.length < 3 ? 1 : 2, i -> chosen.edit().putInt("fps", i == 0 ? 30 : i == 1 ? 60 : 0).apply()));
         if ((scene.can & Scene.RAYS) != 0) {
-            list.addView(rays = extra(Scene.RAYS, "rays"));
+            list.addView(rays = extra(Scene.names(Scene.RAYS), "rays"));
             list.addView(aboutRays = note("True reflections, soft shadows and light from all sides. Much more work for the phone."));
         }
         if ((scene.can & Scene.GSR2) != 0) {
-            list.addView(gsr2 = extra(Scene.GSR2, "gsr2"));
+            list.addView(gsr2 = extra(Scene.names(Scene.GSR2), "gsr2"));
             TextView about = note("Draws fewer pixels and fills in the others: less work for the phone, and a little softer. Snapdragon Game Super Resolution 2, by Qualcomm. Tap here for its license.");
             about.setOnClickListener(v -> license());
             list.addView(about);
+        }
+        if (scene.bright(getDisplay())) {
+            list.addView(hdr = extra(Scene.names(Scene.HDR), "hdr"));
+            list.addView(note("The sun and lamps are brighter than white, as far as the screen goes. Only here in the app: Android has no HDR for live wallpapers."));
         }
 
         list.addView(Ui.choice(this, "Show the speed, for every scene", new String[] { "Off", "On" }, general.getBoolean("speed", false) ? 1 : 0, i -> { general.edit().putBoolean("speed", i == 1).apply(); watch(true); }));
@@ -201,12 +205,12 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
 
     private void bench() { measuring = true; startActivity(new Intent(this, BenchPage.class).putExtra("scene", scene.id)); }
     private void license() { message("The license of GSR 2", Scene.asset(this, "gsr2-license.txt")); }
-    private View extra(int which, String key) { return Ui.choice(this, Scene.names(which), new String[] { "Off", "On" }, chosen.getBoolean(key, false) ? 1 : 0, i -> chosen.edit().putBoolean(key, i == 1).apply()); }
+    private View extra(String name, String key) { return Ui.choice(this, name, new String[] { "Off", "On" }, chosen.getBoolean(key, false) ? 1 : 0, i -> chosen.edit().putBoolean(key, i == 1).apply()); }
     /** Puts a switch up once more, as it is set now. */
-    private View again(View old, int which, String key) {
+    private View again(View old, String name, String key) {
         if (old == null) return null; // the panel sees it by itself
         ViewGroup list = (ViewGroup) old.getParent();
-        View now = extra(which, key);
+        View now = extra(name, key);
         int at = list.indexOfChild(old);
         list.removeViewAt(at);
         list.addView(now, at);
@@ -226,7 +230,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
             else if ((can & Scene.RAYS) == 0) {
                 if (chosen.getBoolean("rays", false)) { // a quick finger, or the driver has changed its mind
                     chosen.edit().putBoolean("rays", false).apply();
-                    rays = again(rays, Scene.RAYS, "rays");
+                    rays = again(rays, Scene.names(Scene.RAYS), "rays");
                 }
                 String why = "This phone's graphics chip can't trace rays, or its driver doesn't say so.";
                 if (panel != null) panel.noRays(why);
@@ -247,7 +251,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private final Runnable tell = new Runnable() {
         @Override public void run() {
             float[] s = stage.speed();
-            if (s != null && s[4] > 0) speed.setText(String.format(Locale.ROOT, "%.0f frames a second\nlongest gap %.0f ms\ngraphics %s\nprocessor %.1f ms\npicture %.0f x %.0f", s[0], s[1], s[3] > 0 ? String.format(Locale.ROOT, "%.1f ms", s[3]) : "not known", s[2], s[4], s[5]));
+            if (s != null && s[4] > 0) speed.setText(String.format(Locale.ROOT, "%.0f frames a second\nlongest gap %.0f ms\ngraphics %s\nprocessor %.1f ms\npicture %.0f x %.0f", s[0], s[1], s[3] > 0 ? String.format(Locale.ROOT, "%.1f ms", s[3]) : "not known", s[2], s[4], s[5]) + (stage.brightness() > 0 ? String.format(Locale.ROOT, "\nHDR, up to %.1f x white", stage.brightness()) : ""));
             speed.postDelayed(this, 1000);
         }
     };
@@ -311,7 +315,9 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         if (which == 0) return false;
         String loss = chosen.getString("why", "");
         chosen.edit().remove("fell").remove("why").apply();
-        if (which == Scene.RAYS) rays = again(rays, which, "rays"); else gsr2 = again(gsr2, which, "gsr2");
+        if (which == Scene.RAYS) rays = again(rays, Scene.names(which), "rays");
+        else if (which == Scene.GSR2) gsr2 = again(gsr2, Scene.names(which), "gsr2");
+        else hdr = again(hdr, Scene.names(which), "hdr");
         String title = Scene.names(which) + " is switched off again";
         String text = (loss.isEmpty() ? "The app stopped shortly after " + scene.name + " had started with it." : "The graphics chip gave up on " + scene.name + " with it.")
             + " Perhaps this phone's graphics driver can't do it well enough. You can switch it on once more.";

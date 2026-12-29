@@ -39,6 +39,7 @@ final class Panel extends WebView {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable late = () -> gone("The controls did not come up.");
     private final float dp;
+    private final boolean bright;
     private volatile float[] regions = {};
     /** Why rays can't be traced here, or null. */
     private volatile String noRays;
@@ -50,6 +51,7 @@ final class Panel extends WebView {
         this.scene = scene;
         this.page = page;
         chosen = scene.chosen(c);
+        bright = scene.bright(c.getDisplay());
         general = c.getSharedPreferences("app", Context.MODE_PRIVATE);
         dp = getResources().getDisplayMetrics().density;
         setBackgroundColor(0);
@@ -124,6 +126,7 @@ final class Panel extends WebView {
                 if (scene.resolution) v.put("resolution", chosen.getFloat("resolution", 0));
                 if ((scene.can & Scene.RAYS) != 0) v.put("rays", on(chosen, "rays", false));
                 if ((scene.can & Scene.GSR2) != 0) v.put("gsr2", on(chosen, "gsr2", false)).put("license", 1);
+                if (bright) v.put("hdr", on(chosen, "hdr", false));
                 v.put("overlay", on(general, "speed", false)).put("benchmark", 1);
                 if (noRays != null) no.put("rays", noRays);
                 return new JSONObject().put("values", v).put("refuses", no).toString();
@@ -135,7 +138,7 @@ final class Panel extends WebView {
             switch (id) {
                 case "day": e.putInt("day", Math.round(v)); break;
                 case "hour": e.putFloat("hour", Math.min(v, 23.99f)); break;
-                case "motion": case "rays": case "gsr2": e.putBoolean(id, v > 0.5f); break;
+                case "motion": case "rays": case "gsr2": case "hdr": e.putBoolean(id, v > 0.5f); break;
                 case "quality": e.putInt("quality", Math.round(v)); break;
                 case "rate": e.putInt("fps", Math.round(v)); break;
                 case "resolution": e.putFloat("resolution", v); break;

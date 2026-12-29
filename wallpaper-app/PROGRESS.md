@@ -59,11 +59,12 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The time that the graphics chip spends on a frame is right on Apple's chips, too: they can only read the clock where a pass ends, and the readings are fetched once the frame is done.
 - Hands: fingers, mouse, keys and game controllers mean the same in every scene, on the web, on Android and on the Mac. What they mean is worked out in `../controls`, and each scene gets it as `Moves` (INTERFACE.md). ABI 5. The wallpaper itself gets none of it.
 - The common controls of `../controls` for every scene, as on the web pages; the drawer is only for phones without a usable WebView. `controls/tests/app.test.mjs` goes through all of them with a made-up phone. The Mac has them, too, and `scenes controls` presses each of them there.
-- MetalFX and HDR on the Mac, with a switch for each (`macos/README.md`). ABI 6. Android does not offer them; the app for phones still builds.
+- MetalFX and HDR on the Mac, with a switch for each (`macos/README.md`). ABI 6. Since then Android's app has HDR as well, see below.
 - Whoever switches rays, GSR 2 or MetalFX in one of the two cities keeps the view and everything in it, to compare. ABI 7. `tools/pictures.py` can switch on the way (`then=1`): from the air, on foot and on a round trip the pictures before and after show the same.
 - Manners of a wallpaper: still at first and then by and by up to speed, less work behind the drawer and on a warm phone, settings for home and lock screen, one copy of a scene for both, and the last picture while it loads. ABI 8, for that picture.
 - The app alone judges whether the phone keeps up, and tells each scene how much to draw; `dt` is only time. ABI 8: `share` and `native` in place of `rate` and `resolution`, and a call `scale`. Scenes used to work it out from `dt`, each in its own way, and took frames that the app left out on purpose for a slow phone.
 - A choice of resolution and of up to as many frames a second as the screen shows. Every scene follows the resolution now.
+- HDR in Android's app, with a switch (README, "HDR"). In an Android 17 emulator, whose screen has no HDR, so the switch was forced on there: Android gets the window in linear extended sRGB, white and all colors look the same as without, and a start that fails switches it off again. **Nobody has seen it brighter than white on a phone yet.** Live wallpapers can't have it; the README says why.
 
 ## Speed on a phone
 

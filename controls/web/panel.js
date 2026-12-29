@@ -20,7 +20,7 @@ const COMMON = {
   quality: { name: "Detail", choices: ["Low", "Medium", "High"], default: 1, kept: true },
   rays: { name: "Ray tracing", toggle: true, about: "True reflections, soft shadows and light from all sides. Much more work." },
   metalfx: { name: "MetalFX", toggle: true, about: "Draws fewer pixels, and Apple's MetalFX fills in the others." },
-  hdr: { name: "HDR", toggle: true, about: "The sun and lamps are brighter than white, as far as the screen goes." },
+  hdr: { name: "HDR", toggle: true, about: "The sun and lamps are brighter than white, as far as the screen goes. Not in live wallpapers on Android." },
   motion: { name: "Move with the phone", toggle: true },
   sound: { name: "Sound", toggle: true },
   tools: { name: "More", actions: [{ id: "benchmark", name: "Benchmark" }, { id: "license", name: "License of GSR 2" }] },

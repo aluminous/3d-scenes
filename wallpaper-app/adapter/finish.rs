@@ -1,5 +1,5 @@
 //! The way from the picture of a scene to the window, where that is not the scene's own last pass: MetalFX makes it larger if the scene can't, and what is brighter than a
-//! white page is fitted to what the screen can do just now. Only a Mac has any of this.
+//! white page is fitted to what the screen can do just now. Only a Mac has MetalFX.
 use wgpu::*;
 
 const SHADER: &str = "
@@ -17,10 +17,12 @@ fn seen(uv: vec2f) -> vec4f { return textureSampleLevel(picture, smooth_, uv, 0.
 @fragment fn into_one(v: Out) -> @location(0) vec4f { return vec4f(clamp(seen(v.uv).rgb/room.z, vec3f(0.), vec3f(1.)), 1.); }
 @fragment fn out_of_one(v: Out) -> @location(0) vec4f { return vec4f(fit(seen(v.uv).rgb*room.z), 1.); }
 @fragment fn fitted(v: Out) -> @location(0) vec4f { return vec4f(fit(seen(v.uv).rgb), 1.); }
+@fragment fn fitted_light(v: Out) -> @location(0) vec4f { return vec4f(light_of(fit(seen(v.uv).rgb)), 1.); }
+fn light_of(c: vec3f) -> vec3f { return select(pow((c + 0.055)/1.055, vec3f(2.4)), c/12.92, c <= vec3f(0.04045)); }
 // Everything up to three quarters of what the screen can do stays as it is. What is above goes up more and more slowly, and what is as bright as the picture gets is as bright as the screen.
 fn fit(value: vec3f) -> vec3f {
   let c = max(value, vec3f(0.));
-  let light = select(pow((c + 0.055)/1.055, vec3f(2.4)), c/12.92, c <= vec3f(0.04045));
+  let light = light_of(c);
   let most = min(max(light.r, max(light.g, light.b)), room.x);
   let knee = 0.75*room.y;
   if room.y >= room.x || most <= knee { return min(c, vec3f(room.z)); }
@@ -35,8 +37,8 @@ fn fit(value: vec3f) -> vec3f {
 pub struct Finish { picture: TextureView, size: [u32; 2], first: Option<(RenderPipeline, BindGroup, TextureView)>, scaler: Option<metalfx::Spatial>, last: RenderPipeline, group: BindGroup, room: Buffer, hdr: bool, shown: f32 }
 
 impl Finish {
-    /// `from`: the size that the scene draws at, `to`: that of the window. `format` and `screen` are those of the two pictures.
-    pub fn new(device: &Device, queue: &Queue, from: [u32; 2], to: [u32; 2], format: TextureFormat, screen: TextureFormat) -> Self {
+    /// `from`: the size that the scene draws at, `to`: that of the window. `format` and `screen` are those of the two pictures. `light`: with HDR the window takes light and not values of sRGB.
+    pub fn new(device: &Device, queue: &Queue, from: [u32; 2], to: [u32; 2], format: TextureFormat, screen: TextureFormat, light: bool) -> Self {
         let hdr = format == TextureFormat::Rgba16Float;
         let texture = |size: [u32; 2], usage| device.create_texture(&TextureDescriptor {
             label: Some("finish"), size: Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
@@ -64,7 +66,7 @@ impl Finish {
             multiview_mask: None, cache: None,
         });
         let picture = texture(from, drawn);
-        let mut finish = Finish { picture: view(&picture), size: from, first: None, scaler: None, last: pipeline(if hdr { "fitted" } else { "as_it_is" }, screen), group: group(&picture), room: room.clone(), hdr, shown: 0.0 };
+        let mut finish = Finish { picture: view(&picture), size: from, first: None, scaler: None, last: pipeline(if hdr && light { "fitted_light" } else if hdr { "fitted" } else { "as_it_is" }, screen), group: group(&picture), room: room.clone(), hdr, shown: 0.0 };
         if from[0] < to[0] && from[1] < to[1] {
             let (small, large) = (if hdr { texture(from, drawn) } else { picture.clone() }, texture(to, metalfx::OUTPUT));
             if let Some(scaler) = metalfx::Spatial::new(device, queue, &small, &large, metalfx::Light::Shown) {

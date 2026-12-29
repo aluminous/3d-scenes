@@ -47,6 +47,16 @@ Every scene can draw 30 or 60 frames a second, or as many as the display shows i
 
 The app measures the frames and tells the scene how much to draw (`shell/src/share.rs`), as only the app knows whether a frame was late or left out on purpose. How to draw less is up to the scene: see "How much to draw" in `INTERFACE.md`.
 
+## HDR
+
+Seven of the scenes can let the sun and lamps be brighter than white; the windy hill and the unfinished city are ink on paper. The switch **HDR** is off at first. It is there on Android 15 or later, on a screen that says how much brighter than white it can be (`isHdrSdrRatioAvailable`).
+
+- **Only in the app.** Android gives a live wallpaper no way to ask for it, up to Android 17: `setDesiredHdrHeadroom` is there for views, for the windows of apps and for a `SurfaceControl`, and a wallpaper has none of these. A layer of its own over the wallpaper was tried (`ASurfaceControl_createFromWindow`), but Android makes a wallpaper's window without the handle that this needs. Brighter values by themselves are cut off at white, or white no longer matches that of other apps.
+- A scene goes up to 4 times as bright as white. How much the screen has to give changes with its brightness, and the picture follows (`adapter/finish.rs`). A warm phone and battery saver keep it at white.
+- White has to stay as bright as in every other app. Android does that only for a window with *linear* extended sRGB that asks for more itself, so that is what the adapter hands over.
+- If a phone can't do it after all, the switch goes off again and the scene's page says why, as with the other extras.
+- **Show the speed** also tells how many times brighter than white it can be at that moment. Screenshots don't show HDR.
+
 ## Ray tracing and GSR 2
 
 Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched. It then goes on where it was, with the same view, time, weather, traffic and people, and the last picture stays until the new one is there: so one can compare them.

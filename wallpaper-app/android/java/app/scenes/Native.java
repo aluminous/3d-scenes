@@ -19,6 +19,8 @@ final class Native {
     static native void still(long player, String base);
     /** extras: those that are switched on, see Scene.extras. resolution: the share of the window's, or 0 for as much as the chip can do in time, but no more than `most` of what the scene has by itself. */
     static native void look(long player, int quality, float fps, float[] settings, int extras, float resolution, float most);
+    /** How many times brighter than a white page the scene can be just now, if HDR is on. */
+    static native void headroom(long player, float times);
     /** The hour now, and how many hours pass in a second. */
     static native void clock(long player, float hour, float rate);
     /** Acceleration in g along the screen's right and up edges and out of the screen. */

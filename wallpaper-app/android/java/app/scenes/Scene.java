@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.os.Build;
+import android.view.Display;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -29,7 +31,7 @@ final class Scene {
     static final int REAL_TIME = 0, FIXED = 1, FAST = 2;
     static final int FAST_DAY = 600; // seconds
     /** Extras: what some scenes can do on some phones, if it is switched on. The same bits as in adapter/abi.rs. */
-    static final int RAYS = 1, GSR2 = 2;
+    static final int RAYS = 1, GSR2 = 2, HDR = 8;
     /** From this bit on, each leaves out one part of what a scene does with rays. */
     private static final int PARTS = 8;
 
@@ -92,7 +94,7 @@ final class Scene {
         walk = uses.contains("\"walk\"");
         fly = uses.contains("\"fly\"");
         resolution = uses.contains("\"resolution\"");
-        can = (uses.contains("\"rays\"") ? RAYS : 0) | (uses.contains("\"gsr2\"") ? GSR2 : 0);
+        can = (uses.contains("\"rays\"") ? RAYS : 0) | (uses.contains("\"gsr2\"") ? GSR2 : 0) | (uses.contains("\"hdr\"") ? HDR : 0);
         JSONArray a = o.getJSONArray("settings");
         for (int i = 0; i < a.length(); i++) {
             JSONObject s = a.getJSONObject(i);
@@ -145,7 +147,7 @@ final class Scene {
     SharedPreferences chosen(Context c) { return c.getSharedPreferences("scene_" + id, Context.MODE_PRIVATE); }
     static final String HOME = "home", LOCK = "lock";
     /** What concerns the phone more than the picture. There is one choice of these for all screens, so that they can share one running copy of the scene. */
-    private static final Set<String> SHARED = Set.of("quality", "fps", "resolution", "rays", "gsr2", "why", "fell");
+    private static final Set<String> SHARED = Set.of("quality", "fps", "resolution", "rays", "gsr2", "hdr", "why", "fell");
     /** What was chosen for a wallpaper when it was set, for one screen. What is SHARED is not in here. */
     SharedPreferences chosen(Context c, String screen) { return c.getSharedPreferences("scene_" + id + "_" + screen, Context.MODE_PRIVATE); }
     boolean isSet(Context c, String screen) { return chosen(c, screen).getBoolean("set", false); }
@@ -168,9 +170,11 @@ final class Scene {
         for (int i = 0; i < v.length; i++) v[i] = p.getFloat(key(settings.get(i)), settings.get(i).first);
         return v;
     }
-    /** The extras that are switched on. */
+    /** Whether the scene can be brighter than a white page on this display, in the app. The call that keeps white as bright as it is elsewhere came with Android 15, and not for wallpapers. */
+    boolean bright(Display d) { return (can & HDR) != 0 && Build.VERSION.SDK_INT >= 35 && d.isHdrSdrRatioAvailable(); }
+    /** The extras that are switched on, without HDR. */
     int extras(SharedPreferences p) { return can & ((p.getBoolean("rays", false) ? RAYS : 0) | (p.getBoolean("gsr2", false) ? GSR2 : 0)); }
-    static String names(int extras) { return extras == RAYS ? "Ray tracing" : extras == GSR2 ? "GSR 2" : extras == 0 ? "Neither" : "Both"; }
+    static String names(int extras) { return extras == HDR ? "HDR" : extras == RAYS ? "Ray tracing" : extras == GSR2 ? "GSR 2" : extras == 0 ? "Neither" : "Both"; }
 
     /** How many copies of the scene are new to their extras. */
     private int onTrial;
@@ -185,11 +189,15 @@ final class Scene {
         catch (IOException e) { /* then without */ }
     }
     private void recover(Context c) { if (trialFile(c).delete()) takeBack(c, ""); }
-    /** Switches an extra off that the graphics driver has failed at. Of both, rays are the more daring. The scene's page tells. why: in the driver's words, or empty if the app did not live to hear them. */
+    /** Switches an extra off that the graphics driver has failed at. Without a word about which it was, rays are the most daring, and then HDR. The scene's page tells. why: in the driver's words, or empty if the app did not live to hear them. */
     void takeBack(Context c, String why) {
         SharedPreferences p = chosen(c);
-        int on = extras(p), off = (on & RAYS) != 0 ? RAYS : on;
-        p.edit().putBoolean("rays", false).putBoolean("gsr2", (on & ~off & GSR2) != 0).putString("why", why).putInt("fell", off).apply();
+        boolean bright = p.getBoolean("hdr", false);
+        int on = extras(p), off = bright && (why.startsWith("HDR") || (on & RAYS) == 0) ? HDR : (on & RAYS) != 0 ? RAYS : on;
+        SharedPreferences.Editor e = p.edit();
+        if (off == HDR) e.putBoolean("hdr", false);
+        else e.putBoolean("rays", false).putBoolean("gsr2", (on & ~off & GSR2) != 0);
+        e.putString("why", why).putInt("fell", off).apply();
     }
     private File trialFile(Context c) { return new File(c.getFilesDir(), "trial_" + id); }
 
