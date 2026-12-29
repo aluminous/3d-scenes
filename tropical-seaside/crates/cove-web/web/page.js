@@ -322,7 +322,7 @@ function move(dt) {
 
 const flip = id => face.set_control(id, face.control(id) ? 0 : 1);
 const DOES = {
-  Space: () => flip('passes'), KeyT: () => { flip('hand'); hint(); }, KeyM: () => flip('sound'),
+  Space: () => flip('passes'), KeyT: () => { flip('hand'); hint(true); }, KeyM: () => flip('sound'),
   KeyH: () => controls.toggle(), KeyF: () => controls.fill(),
   Equal: () => cove.zoom(0.18), Minus: () => cove.zoom(-0.18),
 };
@@ -347,7 +347,7 @@ document.addEventListener('visibilitychange', () => { sound.hush(document.hidden
 const face = {
   control: id => id === 'hand' ? +touching : id === 'sound' ? +sound.on : id === 'quality' ? chosen : cove.control(id),
   set_control(id, v) {
-    if (id === 'hand') { hold(v > 0); hint(); }
+    if (id === 'hand') { hold(v > 0); hint(true); }
     else if (id === 'sound') { if (v !== +sound.on) sound.toggle().catch(() => controls.say('There is no sound here.', 5000)); }
     else if (id === 'quality') {
       chosen = v;
@@ -370,12 +370,14 @@ function changed(id, v) {
 }
 addEventListener('hashchange', () => { const i = slugs.indexOf(location.hash.slice(1)); if (i >= 0 && cove) cove.set_control('view', i); });
 
-function hint() {
+/** For the "i". `now`: at once, too, as a finger does something else from now on. */
+function hint(now) {
   const finger = coarse.matches;
   const text = touching
     ? finger ? 'Drag one finger through the water or the sand; a second finger looks around.' : 'Drag through the water or the sand. The right button looks around.'
     : finger ? 'Drag to look, push in the lower left to walk. Tap the water, the sand or the camp fire; that also puts the controls aside.' : 'Drag to look, W A S D to walk, E and Q to fly up and down. Click the water, the sand or the camp fire; that also puts the controls aside.';
-  controls.say(text, 10000);
+  controls.help(text);
+  if (now) controls.say(text, 6000);
 }
 function hold(on) { touching = on; stage.classList.toggle('touch', on); }
 

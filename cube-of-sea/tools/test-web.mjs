@@ -84,10 +84,11 @@ const parts = {
       await down({ x, y });
       await move({ x: x + dx, y: y + dy });
     };
-    const hint = await word();
+    await page.click('.ask');
+    const hint = await page.innerText('.help');
     await page.keyboard.press('h');
     await wait(6); // until the yacht has arrived
-    say(hint && !(await page.isVisible('.bar')), 'H puts the controls aside; the hint was:', hint);
+    say(hint && !(await page.isVisible('.bar, .help')), 'H puts the controls aside, and with them what the "i" told:', hint);
     for (const name of ['yacht', 'water']) {
       await move(await find(name));
       const shape = await cursor();
@@ -102,8 +103,7 @@ const parts = {
     await wait(0.5);
     const stirred = await picture('mouse-stir');
     await up();
-    await page.waitForTimeout(1600);
-    say(!(await word()) && lit(stirred), 'the hint goes after two things tried, mean colour', stirred);
+    say(!(await word()) && lit(stirred), 'the water is stirred, mean colour', stirred);
 
     const [before, turned] = await hold(dials, 0.4, () => drag(w * 0.93, h * 0.62, -120, 0), up);
     const by = turned.course - before.course;

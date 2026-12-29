@@ -178,3 +178,18 @@ it("what is said while there is news comes after it", async () => {
   await page.waitForTimeout(900);
   assert.ok(await page.locator(".word").isHidden());
 });
+
+it("what the scene is, is there for those who ask", async () => {
+  await page.evaluate(() => p.help("A sea of sand.", "Drag to look around."));
+  const help = page.locator(".help"), info = page.locator(".ask");
+  assert.ok(await help.isHidden());
+  await info.click(); // without a title it is in the bar
+  assert.equal(await help.innerText(), "A sea of sand.\n\nDrag to look around.");
+  await page.keyboard.press("Escape");
+  assert.ok(await help.isHidden() && await page.locator(".bar").isVisible());
+  await info.click();
+  await page.evaluate(() => p.tapped());
+  assert.ok(await help.isHidden() && await page.locator(".bar").isHidden());
+  await page.evaluate(() => { p.toggle(); p.help("Another one."); });
+  assert.equal(await info.count(), 1);
+});

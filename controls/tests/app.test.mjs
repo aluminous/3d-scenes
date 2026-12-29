@@ -32,7 +32,7 @@ function state({ settings, uses }) {
 }
 
 for (const about of SCENES) test(`${about.name}: everything that can be set is there`, { skip: !playwright && "no Playwright" }, async () => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true }), errors = [];
+  const page = await browser.newPage({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true }), errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const values = state(about);
   await page.addInitScript(([about, values]) => {
@@ -46,11 +46,28 @@ for (const about of SCENES) test(`${about.name}: everything that can be set is t
   await page.route("https://scenes.invalid/", (r) => r.fulfill({ contentType: "text/html", body: PAGE }));
   await page.goto("https://scenes.invalid/");
   await page.waitForFunction("window.stands");
+  // what the scene is stands behind the "i", and nothing of it is shown unasked
+  const help = page.locator(".help"), info = page.locator("h1 .ask");
+  assert.ok(await help.isHidden() && await page.locator(".word").isHidden());
+  await info.tap();
+  assert.match(await help.innerText(), new RegExp(about.about.slice(0, 20)));
+  const [i, h, bar] = await Promise.all([info, help, page.locator("#use")].map((e) => e.boundingBox()));
+  assert.ok(h.y >= i.y + 30 && h.y >= bar.y + bar.height && h.x >= 0 && h.x + h.width <= 360, "the card lies below the title");
+  await info.tap();
+  assert.ok(await help.isHidden());
+  // the names of the sections all have room, and so has each choice
+  const cut = () => page.evaluate(() => [...document.querySelectorAll(".tabs, .choices:not(.strip)")].filter((e) => {
+    const all = [...e.children].filter((b) => b.checkVisibility()), rows = Map.groupBy(all, (b) => b.offsetTop);
+    // nothing sticks out, and no choice is left over on a line of its own
+    return e.scrollWidth > e.clientWidth + 1 || !e.matches(".grid, .acts") && rows.size > 1 && [...rows.values()].at(-1).length < rows.values().next().value.length;
+  }).map((e) => e.textContent));
+  assert.deepEqual(await cut(), []);
   const seen = new Set();
   for (const { name } of about.sections) {
     const tab = page.locator(".tabs button", { hasText: name });
     if (!(await tab.isVisible())) continue; // nothing in it is for the app
     if (await tab.getAttribute("aria-expanded") !== "true") await tab.tap();
+    assert.deepEqual(await cut(), []);
     for (const id of await page.locator(".control:visible").evaluateAll((all) => all.map((e) => e.dataset.id))) {
       seen.add(id);
       const c = page.locator(`[data-id="${id}"]`), slider = c.locator("input");

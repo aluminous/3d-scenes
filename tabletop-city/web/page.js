@@ -343,8 +343,8 @@ async function begin() {
     setInterval(() => controls.look(performance.now()), 150);
     return;
   }
-  controls.say(touchy ? 'Drag to turn the city, pinch to come closer, move it with two fingers. Tap to see it sharp there and without the controls, twice to fly in.'
-    : 'Drag to turn the city, scroll to come closer, drag with the right button to move it. Click to see it sharp there and without the controls, twice to fly in.', 14000);
+  controls.help(touchy ? 'Drag to turn the city, pinch to come closer, move it with two fingers. Tap to see it sharp there and without the controls, twice to fly in.'
+    : 'Drag to turn the city, scroll to come closer, drag with the right button to move it. Click to see it sharp there and without the controls, twice to fly in.');
   requestAnimationFrame(frame);
 }
 begin().catch(e => {

@@ -218,8 +218,8 @@ function take_hands(about) {
   canvas.setAttribute('aria-label', 'A flight or a stroll through a brutalist city. Drag to look around, scroll to zoom, '
     + 'W and S for the pace, A and D to step aside.');
   document.addEventListener('visibilitychange', () => city.rest());
-  controls.say(phone ? 'Drag to look around, pinch to zoom. The left thumb goes up and down for the pace.'
-    : 'Drag to look around, scroll to zoom. W and S for the pace, A and D to step aside, Shift to hurry, Space to stop. H hides the controls.', 9000);
+  controls.help(phone ? 'Drag to look around, pinch to zoom. The left thumb goes up and down for the pace.'
+    : 'Drag to look around, scroll to zoom. W and S for the pace, A and D to step aside, Shift to hurry, Space to stop. H hides the controls.');
   report();
 }
 

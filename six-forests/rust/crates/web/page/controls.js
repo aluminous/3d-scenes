@@ -102,7 +102,7 @@ export class Controls {
     });
     this.#wireSeed();
     this.world();
-    this.#panel.say(WELCOME, 14000);
+    this.#panel.help(WELCOME);
   }
 
   /** Whether the brightest things are shown brighter than white. Nothing where that is not to be had. */
@@ -163,7 +163,7 @@ export class Controls {
     const touring = s.mode === "tour";
     if (this.#toured && !touring && !this.#told) {
       this.#told = true;
-      this.#panel.say(ON_FOOT, 9000);
+      this.#panel.help(ON_FOOT);
     }
     this.#toured = touring;
     const where = s.place + (s.freezing ? ". Cold enough here for the rain to fall as snow" : "");

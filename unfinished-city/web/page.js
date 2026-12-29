@@ -206,8 +206,8 @@ async function begin() {
     await open(Math.max(0, asked()));
   } catch (e) { console.error(e); return tell('Something went wrong while setting out the city. Reloading usually fixes it.'); }
   page.classList.add('on'); follow(); requestAnimationFrame(loop);
-  controls.say(touch ? 'Drag to look around, spread two fingers to look closer. Push in the lower left to leave the sheet and fly. Tap the picture to see it without the controls.'
-    : 'Drag to look around, scroll to look closer. W, A, S and D leave the sheet and fly. Click the picture, or press H, to see it without the controls.', 14000);
+  controls.help(touch ? 'Drag to look around, spread two fingers to look closer. Push in the lower left to leave the sheet and fly. Tap the picture to see it without the controls.'
+    : 'Drag to look around, scroll to look closer. W, A, S and D leave the sheet and fly. Click the picture, or press H, to see it without the controls.');
 }
 /* for looking at it from outside, as the tests do */
 window.city = { get board() { return board; }, get names() { return names; }, pace, fit, resize, get controls() { return controls; } };

@@ -301,8 +301,8 @@ function wire(about) {
     b.addEventListener('pointerdown', hold(1));
     for (const end of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(end, hold(0));
   }
-  controls.say(touchy ? 'Drag to look, pinch to zoom. Touch the grass to part it, or the water to stir it. Flick for a gust.'
-    : 'Drag to look, scroll to zoom, W A S D to walk, Shift to run, E and Q to fly up and down. The pointer stirs grass and water. H hides the controls.', 14000);
+  controls.help(touchy ? 'Drag to look, pinch to zoom. Touch the grass to part it, or the water to stir it. Flick for a gust.'
+    : 'Drag to look, scroll to zoom, W A S D to walk, Shift to run, E and Q to fly up and down. The pointer stirs grass and water. H hides the controls.');
 }
 
 /* ───────── start ───────── */

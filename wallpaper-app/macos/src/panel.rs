@@ -233,7 +233,7 @@ fn page(scene: &Scene, chosen: &Chosen) -> String {
     // a < could end the script
     let now = json!({ "about": about, "is": chosen.state(scene) }).to_string().replace('<', "\\u003c");
     // the window's title has the name, and `desktop=1` makes a wallpaper
-    let style = concat!(include_str!("../../../controls/web/panel.css"), "header{display:none!important}.word{top:12px}body{cursor:default}");
+    let style = concat!(include_str!("../../../controls/web/panel.css"), "h1>span,#use{display:none!important}.word{top:12px}body{cursor:default}");
     let script = [include_str!("phone.js").replace("/*now*/", &now), plain(include_str!("../../../controls/web/hands.js")), plain(include_str!("../../../controls/web/panel.js"))].join("\n");
     include_str!("../../android/panel.html").replace("/*panel.css*/", style).replace("/*panel.js*/", &script)
 }

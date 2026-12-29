@@ -242,14 +242,15 @@ addEventListener("hashchange", () => { const i = stage ? linked() : -1; if (i >=
 
 function furnish() {
   controls = panel({
+    title: null, // the only one is on the way in
     about: shown, scene: () => stage && face, canvas, keep,
     changed(id) { if (id === "resolution") resized = 1; }, // what somebody chose is a share of what the screen really has
   });
   controls.restore(["view", "sound"]);
   hand.size();
   hand.lift(controls.up, controls.down);
-  controls.say(touchy ? "Left thumb walks, right thumb looks. Tap doors and leaves."
-    : "Drag to look, W A S D to walk, E and Q to rise and sink. Click doors and leaves. H hides the controls.", 9000);
+  controls.help(touchy ? "Left thumb walks, right thumb looks. Tap doors and leaves."
+    : "Drag to look, W A S D to walk, E and Q to rise and sink. Click doors and leaves. H hides the controls.");
 }
 
 // Keep the visitor where they stand when the page is updated under them.

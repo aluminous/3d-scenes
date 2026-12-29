@@ -248,7 +248,7 @@ async function start() {
   if (much > 0) dunes.set_control('sand', limit(Math.round(much), 0, 2));
   if (wanted.hour !== undefined) dunes.set_control('hour', wanted.hour);
   if (wanted.upscale !== undefined) dunes.set_control('gsr2', +!!wanted.upscale);
-  controls.say(advice, 14000);
+  controls.help(advice);
   if (wanted.manual) {
     cover.remove();
     return;

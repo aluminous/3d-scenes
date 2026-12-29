@@ -77,9 +77,8 @@ async function start() {
 /** The page follows: the scene shows a cube for the first time, or another one than before. */
 function entered() {
   const cube = (app.cube = CUBES[app.sea.cube()]);
-  used.clear(); // another cube, another hint
   document.body.dataset.cube = cube.id;
-  app.controls.say(cube.hint, 14000);
+  app.controls.help(cube.hint);
   canvas.setAttribute('aria-label', `${cube.about} W A S D drive the yacht, the left and right arrows turn the view, E and Q raise and lower it, plus and minus zoom, space pauses, 1 to 4 change the cube, H hides the controls.`);
   pace.times.length = pace.sum = 0;
   app.fit = true;
@@ -91,10 +90,7 @@ function choose(i) {
 
 // ---------------------------------------------------------------- controls
 
-const used = new Set(); // what has been tried out so far
 function onUse(what) {
-  used.add(what);
-  if (used.size > 1) app.controls.quiet(1500); // the hint has done its work
   if (app.paused && what !== 'view') setPaused(false);
 }
 

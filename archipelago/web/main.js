@@ -107,8 +107,8 @@ async function boot(kept){
   }catch(e){ say(e.message); return; }
   msg.style.opacity=0;
   if(hash()==='still'){ window.scene={S,save,size,face,controls,get engine(){ return engine; },set level(v){ level=v; detail(); },again,raise}; return; } // for tests: they draw frame by frame
-  controls.say(touchy?'Drag to look around, spread two fingers to go lower. Push in the lower left to turn and set the pace. Tap the picture to see it without the controls.'
-    :'Drag to look around, scroll to go higher and lower. W and S set the pace, A and D turn. Click the picture, or press H, to see it without the controls.',14000);
+  controls.help(touchy?'Drag to look around, spread two fingers to go lower. Push in the lower left to turn and set the pace. Tap the picture to see it without the controls.'
+    :'Drag to look around, scroll to go higher and lower. W and S set the pace, A and D turn. Click the picture, or press H, to see it without the controls.');
   requestAnimationFrame(tick);
 }
 const hot=window.claude?.hot; hot?.snapshot?.(()=>({S:save()})); hot?.ready?hot.ready(boot):boot(hot?.data);

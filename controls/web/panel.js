@@ -16,7 +16,7 @@ const COMMON = {
   rate: { name: "Frames a second", ...pairs(RATES), default: 1, kept: true },
   gsr2: { name: "Upscaling", choices: ["Off", "GSR 2"], default: 0, kept: true },
   speed: { name: "Speed", info: true },
-  overlay: { name: "Show the speed, in every scene", toggle: true },
+  overlay: { name: "Show the speed in all scenes", toggle: true },
   quality: { name: "Detail", choices: ["Low", "Medium", "High"], default: 1, kept: true },
   rays: { name: "Ray tracing", toggle: true, about: "True reflections, soft shadows and light from all sides. Much more work." },
   metalfx: { name: "MetalFX", toggle: true, about: "Draws fewer pixels, and Apple's MetalFX fills in the others." },
@@ -33,6 +33,7 @@ const GROUPS = {
 
 const ICONS = {
   hide: "M6 9.5l6 6 6-6",
+  info: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v5.5M12 7.5v.1",
   back: "M6 14.5l6-6 6 6",
   full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   up: "M12 19V5M6 11l6-6 6 6",
@@ -93,9 +94,11 @@ export function sections(about, app = false) {
  * A scene may also have refuses(id): why a control can't be used here, in words. With controls that have `changes` in
  * their description it has choices(id): the names of what there is to choose from now.
  *
+ * title: the heading that the "i" goes next to once help() has said what there is to know. Without one it goes into the bar.
+ *
  * own: what only this page has, by id: the element for a control with `own` in its description, such as a map.
  */
-export function panel({ about, scene, canvas, keep, changed = () => {}, app = false, shown = () => {}, own = {} }) {
+export function panel({ about, scene, canvas, keep, changed = () => {}, app = false, shown = () => {}, own = {}, title = document.querySelector("h1") }) {
   for (const [name, value] of Object.entries(about.theme ?? {})) document.documentElement.style.setProperty(`--${name}`, name === "round" ? `${value}px` : value);
   const all = new Map(); // id: { about, value, show(value), row }
   const tabs = make("div", { className: "tabs" });
@@ -104,6 +107,19 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
   const word = make("p", { className: "word", hidden: true });
   word.setAttribute("role", "status");
   const root = make("div", { className: "panel" });
+  // what the scene is and how one moves in it, for those who ask
+  const card = make("div", { className: "help", id: "help", hidden: true });
+  const info = button({ className: "ask", innerHTML: icon("info"), title: "About this scene" });
+  info.setAttribute("aria-label", "About this scene");
+  info.setAttribute("aria-controls", "help");
+  const tell = (on) => {
+    card.hidden = !on;
+    info.setAttribute("aria-expanded", on);
+    if (on && title) card.style.top = `${Math.round((title.closest("header") ?? title).getBoundingClientRect().bottom + 8)}px`;
+    shown(aside);
+  };
+  info.onclick = () => tell(card.hidden);
+  card.onclick = () => tell(false);
 
   // where one is: this stays while the controls are put aside
   let open = 0; // the section
@@ -114,7 +130,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
   const groups = sections(about, app).map(({ name, controls }, i) => {
     const group = make("section", { hidden: i > 0 });
     group.setAttribute("aria-label", name);
-    for (const c of controls) if (!c.own || own[c.id]) group.append(row(c, name, i));
+    for (const c of controls) if (!c.own || own[c.id]) group.append(row(c, name, i, controls.length === 1));
     const tab = button({ textContent: name, onclick: () => (i === open ? hide() : show(i)) });
     tab.setAttribute("aria-controls", "sheet");
     tabs.append(tab);
@@ -135,10 +151,10 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
   const lift = make("div", { className: "lift", hidden: true }, up, down);
   back.onclick = (e) => show(open, !e.detail);
   root.append(sheet, make("div", { className: "bar" }, tabs, tools), back);
-  document.body.append(word, lift, root);
+  document.body.append(word, card, lift, root);
 
-  /** One control: its name, what it is set to, and the thing itself. */
-  function row(c, section, index) {
+  /** One control: its name, what it is set to, and the thing itself. `only`: there is nothing else in its section. */
+  function row(c, section, index, only) {
     const label = make("span", { textContent: c.name, id: `label-${c.id}` });
     const says = make("output", {});
     const e = make("div", { className: "control" }, make("div", { className: "name" }, label, says));
@@ -181,9 +197,12 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
         });
         e.hidden = known.every((v) => v === undefined);
       };
-      e.append(group(list, label));
+      const box = group(list, label);
+      box.classList.add("acts");
+      e.append(box);
     } else if (c.choices || c.toggle) {
-      if (c.toggle || c.choices.join() === "Off,On") e.classList.add("toggle");
+      const turned = c.choices?.join() === "On,Off"; // off comes first everywhere
+      if (c.toggle || turned || c.choices.join() === "Off,On") e.classList.add("toggle");
       let names = c.choices ?? ["Off", "On"], list = [];
       const values = c.values ?? names.map((_, i) => i);
       const value = (i) => values[i] ?? i;
@@ -202,8 +221,13 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
       };
       it.text = () => names[nearest(it.value)] ?? "";
       it.show = (v) => list.forEach((b, i) => b.setAttribute("aria-pressed", i === nearest(v)));
-      const box = group(fresh(), label, names.length > 5 && !c.pictures);
-      if (c.pictures) box.classList.add("pictures");
+      const box = group(turned ? fresh().toReversed() : fresh(), label, names.length > 5 && !c.pictures && !only);
+      if (only && names.length > 5) box.classList.add("grid");
+      if (c.pictures) {
+        box.classList.add("pictures");
+        box.style.setProperty("--few", names.length === 4 ? 4 : Math.min(names.length, 3)); // no picture is left over on a phone
+        box.style.setProperty("--all", Math.min(names.length, 6));
+      }
       if (c.rows) { // each choice of another control has a row of pictures
         it.look = () => {
           const { about: { choices }, value = 0 } = all.get(c.rows);
@@ -219,7 +243,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
           if (now.join() === names.join()) return;
           names = [...now];
           box.replaceChildren(...fresh());
-          box.classList.toggle("strip", names.length > 5);
+          box.classList.toggle("strip", names.length > 5 && !only);
           if (it.value !== undefined) it.show(it.value);
         };
       }
@@ -247,8 +271,28 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
     const g = make("div", { className: strip ? "choices strip" : "choices" }, ...list);
     g.setAttribute("role", "group");
     g.setAttribute("aria-labelledby", label.id);
+    g.addEventListener("scroll", () => fade(g), { passive: true });
     return g;
   }
+  /** Lets a row fade out on the side where it goes on. */
+  function fade(strip) {
+    const left = strip.scrollLeft, right = strip.scrollWidth - strip.clientWidth - left;
+    strip.style.setProperty("--left", left > 2 ? "28px" : "0px");
+    strip.style.setProperty("--right", right > 2 ? "28px" : "0px");
+  }
+  /** Fits what is open to the room there is. */
+  function fit() {
+    tabs.classList.remove("tight");
+    tabs.classList.toggle("tight", tabs.scrollWidth > tabs.clientWidth + 1);
+    const seen = (what) => sheet.querySelectorAll(`section:not([hidden]) ${what}`);
+    for (const strip of seen(".strip")) fade(strip);
+    for (const box of seen(".choices:not(.strip, .grid, .pictures, .acts)")) { // closer together rather than one left over on a second line
+      box.classList.remove("tight");
+      const all = [...box.children].filter((e) => !e.hidden);
+      box.classList.toggle("tight", all.length > 1 && all.at(-1).offsetTop > all[0].offsetTop);
+    }
+  }
+  new ResizeObserver(fit).observe(root);
   function alone(e, on) {
     root.classList.toggle("alone", on);
     e.classList.toggle("held", on);
@@ -268,6 +312,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
     look();
     sheet.scrollTop = groups[i].top;
     const { tab, group } = groups[i];
+    fit();
     tabs.scrollTo({ left: tab.offsetLeft - (tabs.clientWidth - tab.offsetWidth) / 2 });
     for (const strip of group.querySelectorAll(".strip")) {
       const b = strip.querySelector("[aria-pressed=true]");
@@ -286,6 +331,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
   function hide() {
     if (aside) return;
     groups[open].top = sheet.scrollTop;
+    if (!card.hidden) tell(false);
     aside = true;
     lay();
     look();
@@ -308,7 +354,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
   }
   for (const what of ["pointerdown", "pointermove", "keydown"]) addEventListener(what, wake, { passive: true });
 
-  addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") card.hidden ? hide() : tell(false); });
 
   function fill() {
     const page = document.documentElement;
@@ -381,6 +427,11 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
     toggle: () => (aside ? show(open, true) : hide()),
     /** Somebody has tapped the picture: they want to see it. */
     tapped: () => hide(),
+    /** What the scene is and how one moves in it, each on lines of its own. It is shown to those who ask for it. */
+    help(...lines) {
+      card.replaceChildren(...lines.filter(Boolean).map((l) => make("p", { textContent: l })));
+      if (!info.isConnected) title ? title.append(info) : tools.prepend(info);
+    },
     /** Says something for a while, in milliseconds. News of the scene goes first. */
     say(text, long) {
       said = text;

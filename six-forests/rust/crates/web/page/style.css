@@ -68,6 +68,7 @@ header h1 {
 .bar,
 .sheet,
 .word,
+.help,
 .lift,
 .panel .back {
   background: var(--wood);

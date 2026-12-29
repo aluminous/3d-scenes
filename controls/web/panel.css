@@ -6,31 +6,43 @@
 .panel button:disabled{opacity:.4;cursor:default;background:none}
 .panel button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 .panel :focus-visible,.lift :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.panel svg,.lift svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.panel svg,.lift svg,.ask svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
-.bar,.sheet,.lift,.back,.word{background:color-mix(in srgb,var(--paper) 90%,transparent);border-radius:var(--round)}
+.bar,.sheet,.lift,.back,.word,.help{background:color-mix(in srgb,var(--paper) 90%,transparent);border-radius:var(--round)}
 .bar{display:flex;padding:4px}
 .tabs{flex:1;min-width:0;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;position:relative}
 .tabs button{flex:1 0 auto;padding:6px 10px}
-.tabs button[aria-expanded=true]{box-shadow:inset 0 -3px var(--accent)}
+.tabs button{background:linear-gradient(var(--accent),var(--accent)) 50% 100%/0 3px no-repeat;transition:background-size .15s}
+.tabs button[aria-expanded=true]{background-size:calc(100% - 20px) 3px}
+.tabs.tight{gap:0}
+.tabs.tight button{padding-inline:clamp(1px,.8vw,3px);font-size:min(13px,3.3vw)}
 .tools{display:flex;flex:none;border-left:1px solid color-mix(in srgb,var(--ink) 25%,transparent);margin-left:4px;padding-left:4px}
 .tools button{padding:6px 11px}
 
 .sheet{position:relative;max-height:min(46dvh,340px);overflow-y:auto;overscroll-behavior:contain;padding:6px 8px;transition:background .15s}
 .control{padding:4px 8px 6px;border-radius:calc(var(--round)*.6);transition:opacity .15s}
-.name{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.name{text-wrap:balance;display:flex;min-width:0;justify-content:space-between;gap:12px;align-items:baseline}
 .name span{opacity:.8}
 .name output{font-variant-numeric:tabular-nums;text-align:right}
 .plain .name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .control small{display:block;font-size:13px;opacity:.75;padding:2px 0 4px;text-wrap:pretty}
 .control.off .choices{opacity:.4}
-.toggle{flex-wrap:wrap}
-.toggle small{flex-basis:100%}
-.choices{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 0 -8px;position:relative}
-.toggle{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.toggle .choices{margin:0;flex:none}
-.pictures{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));margin:4px 0 4px}
-.panel .pictures button{padding:5px 5px 6px}
+/* choices share a track that is as wide as a slider */
+.choices{display:flex;flex-wrap:wrap;gap:2px;margin:5px 0 2px;padding:3px;position:relative;border-radius:calc(var(--round)*.6);background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.panel .choices button{flex:1 1 auto;min-height:38px;border-radius:max(0px,calc(var(--round)*.6 - 3px))}
+.panel .choices.tight button{padding-inline:4px;font-size:14px}
+.toggle{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px}
+.toggle .choices{grid-column:2}
+.toggle small{grid-column:1/-1}
+.acts{background:none;padding:0;gap:6px}
+.panel .acts button{flex:0 1 auto;min-height:44px;background:color-mix(in srgb,var(--ink) 12%,transparent);border-radius:calc(var(--round)*.6)}
+@media (hover:hover){.panel .acts button:hover:enabled{background:color-mix(in srgb,var(--ink) 22%,transparent)}}
+.strip{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(90deg,transparent,#000 var(--left,0px),#000 calc(100% - var(--right,0px)),transparent)}
+.panel .strip button{flex:1 0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
+.panel .grid button{white-space:normal;line-height:1.2}
+.pictures{display:grid;grid-template-columns:repeat(var(--all),minmax(0,1fr));gap:4px;background:none;padding:0}
+.panel .pictures button{padding:5px 5px 6px;border-radius:calc(var(--round)*.6)}
 .pictures span{display:block;aspect-ratio:5/3;margin-bottom:4px;border-radius:calc(var(--round)*.4)}
 .panel input[type=range]{appearance:none;-webkit-appearance:none;display:block;width:100%;height:40px;margin:0;background:linear-gradient(var(--ink),var(--ink)) center/100% 2px no-repeat;cursor:pointer;touch-action:pan-y}
 .panel input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--accent);border:0}
@@ -55,13 +67,25 @@
 .lift{position:fixed;right:max(12px,var(--safe-right,env(safe-area-inset-right,0px)));bottom:calc(76px + var(--safe-bottom,env(safe-area-inset-bottom,0px)));display:grid;padding:4px;color:var(--ink)}
 .lift button{width:48px;min-height:48px;padding:0;display:grid;place-items:center;touch-action:none;-webkit-user-select:none;user-select:none}
 .word{position:fixed;left:20px;top:calc(76px + var(--safe-top,0px));margin:0;padding:8px 16px;max-width:min(86vw,46ch);color:var(--ink);font-variant-numeric:tabular-nums;pointer-events:none}
-.panel [hidden],.lift[hidden],.word[hidden],.panel .back[hidden]{display:none}
+/* the "i" next to the title, and what it opens */
+.ask{display:inline-grid;place-items:center;width:44px;height:44px;margin:-14px 0 -14px 2px;padding:0;vertical-align:middle;color:inherit;background:none;border:0;border-radius:50%;cursor:pointer;pointer-events:auto}
+.ask svg{filter:drop-shadow(0 0 3px #0006)}
+.ask[aria-expanded=true]{background:color-mix(in srgb,currentColor 22%,transparent)}
+.ask:focus-visible{outline:2px solid var(--accent);outline-offset:-4px}
+.tools .ask{margin:0;border-radius:calc(var(--round)*.6)}
+.tools .ask svg{filter:none}
+.aside .ask{display:none}
+.help{position:fixed;z-index:1;left:max(12px,var(--safe-left,0px));right:max(12px,var(--safe-right,0px));top:calc(76px + var(--safe-top,0px));max-width:46ch;padding:12px 16px;color:var(--ink);cursor:pointer;text-wrap:pretty}
+.help p{margin:0;font-size:15px;line-height:1.4}
+.help p+p{margin-top:8px;opacity:.8}
+.panel [hidden],.lift[hidden],.word[hidden],.help[hidden],.panel .back[hidden]{display:none}
 body.aside h1{display:none}
 @media (max-width:600px){ /* full screen is a matter of the browser there */
-  .choices.strip{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-8px}
-  .choices button{flex:none;padding:6px 11px}
+  .choices button{padding:6px 9px}
+  .pictures{grid-template-columns:repeat(var(--few),minmax(0,1fr))}
+  .panel .pictures button{font-size:14px}
   .tabs button{padding:6px 5px;font-size:14px}
-  .tools button:first-child{display:none}
+  .tools button[title^="Full"]{display:none}
 }
 @media (max-height:480px){.sheet{max-height:calc(100dvh - 84px - var(--safe-top,0px) - var(--safe-bottom,0px))}}
 @media (prefers-reduced-motion:reduce){.panel *,.panel{transition:none!important;animation:none!important}}

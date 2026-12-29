@@ -44,6 +44,9 @@ They are made for trying things out: change something, look at it, change it som
 - A tap on the picture, H, or the arrow at the right puts all of it aside. One button stays, with the control used last and how it is set, such as "Dust 80 %". It fades after eight seconds and comes back with the next touch or move of the mouse.
 - That button, or H, goes back to the same section, scrolled as it was, with that control lit up for a moment. After H the arrow keys change it at once.
 
+- The "i" next to the title opens what the scene is and how one moves in it, given with `help(...)`. Nothing of that is shown unasked, as it lies over the picture.
+- Choices share a track as wide as a slider. More than five of them stay in one row that scrolls, and fades out where it goes on. With nothing else in their section, they get a grid.
+
 To use them:
 
 - In Rust, the class that JavaScript sees is a `Panel` (`set`, `act`, `get`, `news`) and gets its calls with `controls::page_panel!(Stage);`. The scene has the last word: the page asks it ten times a second how everything stands. So a tour that a hand has stopped, or an hour that goes on, is seen by itself.

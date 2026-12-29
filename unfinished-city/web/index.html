@@ -27,12 +27,13 @@
   /* what is written on the sheet sits in its upper margin, never on the drawing, and so stays when the controls are put aside */
   #head { position: absolute; top: var(--st); left: var(--ml); right: var(--mr); height: calc(var(--mt) - var(--st)); display: flex; align-items: center; justify-content: space-between; gap: 22px; margin: 0; pointer-events: none; transition: opacity .35s, visibility .35s; }
   #title, #name { margin: 0; font: inherit; }
-  body.aside #title { display: block; }
+  #title { display: flex; align-items: center; gap: 6px; }
+  body.aside #title { display: flex; }
   #name { opacity: .74; }
   .bare #head { opacity: 0; visibility: hidden; }
 
   /* the controls are slips of paper laid on the sheet */
-  .bar, .sheet, .word, .lift, .panel .back { background: var(--paper); box-shadow: 0 0 0 1.2px var(--ink), 4px 5px 0 1px color-mix(in srgb, var(--ink) 16%, transparent); }
+  .bar, .sheet, .word, .help, .lift, .panel .back { background: var(--paper); box-shadow: 0 0 0 1.2px var(--ink), 4px 5px 0 1px color-mix(in srgb, var(--ink) 16%, transparent); }
   .panel .back { border-radius: var(--round); }
   .panel.alone .sheet { box-shadow: none; }
   #stick { position: fixed; width: 116px; height: 116px; margin: -58px; border: 1.5px solid var(--ink); border-radius: 50%; pointer-events: none; }

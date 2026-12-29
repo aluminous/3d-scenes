@@ -21,11 +21,12 @@
     { "id": "dust", "name": "Dust", "from": 0, "to": 1, "default": 0.25 },
     { "id": "look", "name": "Look", "choices": ["Photo", "True color"], "default": 0 },
     { "id": "camera", "name": "Camera", "choices": ["Still", "Slow moves"], "default": 0 },
-    { "id": "often", "name": "Land", "choices": ["The first one", "Another each day", "Another each week"], "default": 0, "wallpaper_only": true },
-    { "id": "sand", "name": "Sand", "choices": ["Deep", "Thin, with bare flats", "Little, on bare ground"], "default": 0 }
+    { "id": "often", "name": "Land", "choices": ["The first", "New each day", "New each week"], "default": 0, "wallpaper_only": true },
+    { "id": "sand", "name": "Sand", "choices": ["Deep", "Thin", "Little"], "default": 0 }
   ],
   "live": [
     { "id": "place", "default": 1 },
+    { "id": "sand", "about": "Thin sand leaves bare flats between the dunes, and little sand lies on bare ground." },
     { "id": "passes", "name": "Let the day pass", "toggle": true },
     { "id": "camera", "name": "Movement", "choices": ["Still", "Slow moves", "Tour of all places"] },
     {
