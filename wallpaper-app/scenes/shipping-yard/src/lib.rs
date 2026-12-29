@@ -27,11 +27,21 @@ fn sharpness((w, h): (u32, u32), tier: usize, share: f32, native: bool) -> f32 {
     if native { share } else { share * (PIXELS[tier] / (w * h) as f32).sqrt().min(1.0) }
 }
 
+/// The size of the finished picture. It shrinks with the share as well, but by its square root: what the last passes do costs the same for each of its pixels.
+fn picture((w, h): (u32, u32), share: f32, native: bool) -> (u32, u32) {
+    let part = if native { 1.0 } else { share.sqrt() };
+    let [w, h] = [w, h].map(|v| ((v as f32 * part).round() as u32).max(16));
+    (w, h)
+}
+
 impl Yard {
-    /// Draws at the resolution and detail that the app asks for. The renderer takes on a new size with the next frame and keeps what it has gathered.
-    fn fit(&mut self) {
-        self.renderer.resize(self.size, sharpness(self.size, self.tier, self.share, self.native));
+    /// Draws at the resolution and detail that the app asks for. The renderer takes on a new size with the next frame and keeps what it has gathered. Returns the size of the picture.
+    fn fit(&mut self) -> (u32, u32) {
+        let picture = picture(self.size, self.share, self.native);
+        let sharp = sharpness(self.size, self.tier, self.share, self.native) * self.size.0 as f32 / picture.0 as f32;
+        self.renderer.resize_within(self.size, picture, sharp.min(1.0));
         self.renderer.quality.detail = Quality::tier(self.tier).detail * if self.native { 1.0 } else { controls::detail(self.share) };
+        picture
     }
 }
 
@@ -65,13 +75,11 @@ impl Core for Yard {
         self.size = (width.max(16), height.max(16));
         self.app.aspect = self.size.0 as f32 / self.size.1 as f32;
         self.renderer.set_quality(Quality::tier(self.tier));
-        self.fit();
-        self.size
+        self.fit()
     }
     fn scale(&mut self, share: f32, native: bool) -> (u32, u32) {
         (self.share, self.native) = (share, native);
-        self.fit();
-        self.size
+        self.fit()
     }
     fn frame(&mut self, target: &TextureView, i: &Input) {
         let app = &mut self.app;
@@ -127,7 +135,11 @@ mod tests {
         for (share, native) in [(0.2, false), (1.0, true), (0.4, true), (1.0, false)] {
             yard.frame(&target.v, &i);
             let before = place(&mut yard);
-            assert_eq!(yard.scale(share, native), window, "the renderer fills in the rest");
+            let shown = yard.scale(share, native);
+            assert_eq!(shown, picture(window, share, native));
+            assert_eq!(shown == window, share == 1.0 || native, "the finished picture shrinks too, unless somebody chose");
+            let target = yard.renderer.gpu.target("test", shown.0, shown.1, format);
+            yard.frame(&target.v, &Input { dt: 0.0, ..i });
             assert_eq!(place(&mut yard), before);
             let (w, h) = yard.renderer.render_size();
             match (share, native) {

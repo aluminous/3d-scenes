@@ -125,6 +125,8 @@ pub struct Pipes {
     /// The way of each pixel since the last frame, for MetalFX.
     pub ways: RenderPipeline,
     pub down: RenderPipeline,
+    /// A picture as it is, larger or smaller.
+    pub stretch: RenderPipeline,
     pub up: RenderPipeline,
     pub expose: ComputePipeline,
     pub last: RenderPipeline,
@@ -286,6 +288,7 @@ impl Pipes {
             taa: gpu.full("temporal", &taa, "fs_main", &[f, &l.taa], HDR, None),
             ways: gpu.full("ways", &taa, "fs_ways", &[f, &l.taa], GFMT[3], None),
             down: gpu.full("bloom down", &post, "fs_down", &[f, &l.one], HDR, None),
+            stretch: gpu.full("stretch", &post, "fs_stretch", &[f, &l.one], HDR, None),
             up: gpu.full("bloom up", &post, "fs_up", &[f, &l.one], HDR, Some(lerp)),
             expose: gpu.compute("exposure", &post, "cs_expose", &[f, &l.expose]),
             last: gpu.full("grade", &post, "fs_final", &[f, &l.last], format, None),

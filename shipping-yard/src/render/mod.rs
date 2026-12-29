@@ -192,6 +192,8 @@ pub struct Renderer {
     size: (u32, u32),
     /// Canvas and internal size to take on with the next frame.
     want: ((u32, u32), (u32, u32)),
+    /// The size of the window or page, which the finished picture may fall short of.
+    canvas: (u32, u32),
     l: Layouts,
     p: Pipes,
     tp: Tiered,
@@ -422,7 +424,7 @@ impl Renderer {
         let (maps, fog, full, inner) = (
             Maps::new(&gpu, quality.shadow),
             Fog::new(&gpu, quality.fog),
-            Full::new(&gpu, out, false),
+            Full::new(&gpu, out, out, false),
             Inner::new(&gpu, size, false),
         );
         Self {
@@ -434,6 +436,7 @@ impl Renderer {
             out,
             size,
             want: (out, size),
+            canvas: out,
             l,
             p,
             tp,
@@ -478,6 +481,12 @@ impl Renderer {
 
     /// New canvas size and/or internal resolution scale.
     pub fn resize(&mut self, out: (u32, u32), scale: f32) {
+        self.resize_within(out, out, scale);
+    }
+
+    /// The same if the finished picture has fewer pixels than the canvas, and whoever shows it makes it larger.
+    pub fn resize_within(&mut self, canvas: (u32, u32), out: (u32, u32), scale: f32) {
+        self.canvas = canvas;
         self.want = (out, render_size(out, scale));
     }
 
@@ -488,6 +497,7 @@ impl Renderer {
     }
 
     /// Other pictures of the canvas or of the frame. The old ones go first, or a turned phone would hold two sets for a moment.
+    /// Only what has been gathered over the last frames is taken along, if the canvas keeps its shape.
     fn renew(&mut self, full: bool, inner: bool) {
         self.scaler = None;
         // more than MetalFX can do is left to our own
@@ -495,9 +505,17 @@ impl Renderer {
         let by_it = self.metalfx && !ours(self.out.0, self.size.0) && !ours(self.out.1, self.size.1);
         let other = by_it != self.inner.ways.is_some();
         if full || other {
-            self.full = Full::new(&self.gpu, (1, 1), false);
-            self.full = Full::new(&self.gpu, self.out, by_it);
-            self.since_cut = 0;
+            let at = 1 - (self.n % 2) as usize;
+            let last = &self.full.hist[at];
+            let goes_on =
+                !by_it && !other && self.since_cut > 0 && same_shape((last.t.width(), last.t.height()), self.out);
+            let last = goes_on.then(|| last.clone());
+            self.full = Full::new(&self.gpu, (1, 1), (1, 1), false);
+            self.full = Full::new(&self.gpu, self.out, self.canvas, by_it);
+            match last {
+                Some(last) => self.stretch(&last, &self.full.hist[at]),
+                None => self.since_cut = 0,
+            }
         }
         if inner || other {
             self.inner = Inner::new(&self.gpu, (1, 1), false);
@@ -511,6 +529,14 @@ impl Renderer {
             return self.renew(true, true);
         }
         self.regroup();
+    }
+
+    /// Lays a picture over all of another one.
+    fn stretch(&self, from: &Tex, to: &Tex) {
+        let group = self.gpu.group("one", &self.l.one, &[(0, BindingResource::TextureView(&from.v))]);
+        let mut enc = self.gpu.dev.create_command_encoder(&CommandEncoderDescriptor { label: Some("stretch") });
+        self.quad(&mut enc, "stretch", &to.v, &self.p.stretch, Some(&group));
+        self.gpu.q.submit([enc.finish()]);
     }
 
     pub fn set_quality(&mut self, q: Quality) {
@@ -984,6 +1010,12 @@ impl Renderer {
 fn render_size(out: (u32, u32), scale: f32) -> (u32, u32) {
     let f = |v: u32| ((v as f32 * scale / 2.0).round() as u32 * 2).max(16);
     (f(out.0), f(out.1))
+}
+
+/// Whether a picture of one size, made larger or smaller, is one of the other. Sizes are whole pixels, cut off or rounded.
+fn same_shape((w, h): (u32, u32), (width, height): (u32, u32)) -> bool {
+    let [w, h, width, height] = [w, h, width, height].map(|v| v as f32);
+    (w * height - h * width).abs() <= w + h + width + height
 }
 
 const _: () = assert!(size_of::<Inst>() == 96);

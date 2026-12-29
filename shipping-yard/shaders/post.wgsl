@@ -26,6 +26,8 @@
   return vec4f(c, 1.0);
 }
 
+@fragment fn fs_stretch(i: FsQuad) -> @location(0) vec4f { return textureSampleLevel(src_t, samp, i.uv, 0.0); }
+
 struct Eye { ev: f32 };
 @group(1) @binding(1) var<storage, read_write> eye: Eye;
 @compute @workgroup_size(1)

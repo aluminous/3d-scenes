@@ -66,14 +66,16 @@ impl Fog {
     }
 }
 
-/// Pictures at the size of the canvas.
+/// Pictures at the size of the finished one.
 pub struct Full {
     /// The same one twice where MetalFX writes it, which keeps the earlier frames itself.
     pub hist: [Rc<Own>; 2],
+    /// Half as large as the canvas, and ever smaller. If they shrank with the picture, the glow would reach farther, and
+    /// the eye would take the night for brighter.
     pub bloom: Vec<Own>,
 }
 impl Full {
-    pub fn new(gpu: &Gpu, (w, h): (u32, u32), metalfx: bool) -> Self {
+    pub fn new(gpu: &Gpu, (w, h): (u32, u32), canvas: (u32, u32), metalfx: bool) -> Self {
         let hist = if metalfx {
             let one = gpu.tex("history", [w, h, 1], 1, TextureDimension::D2, HDR, metalfx::OUTPUT);
             let one = Rc::new(Own(Tex { v: one.create_view(&Default::default()), t: one }));
@@ -81,7 +83,7 @@ impl Full {
         } else {
             ["history a", "history b"].map(|label| Rc::new(Own(gpu.target(label, w, h, HDR))))
         };
-        let size = |i: usize| ((w >> (i + 1)).max(1), (h >> (i + 1)).max(1));
+        let size = |i: usize| ((canvas.0 >> (i + 1)).max(1), (canvas.1 >> (i + 1)).max(1));
         // at least one, however small the canvas
         let bloom = (0..BLOOM)
             .map(size)
