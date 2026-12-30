@@ -315,7 +315,7 @@ pub(crate) async fn beside(o: &Outcrop, round: [i32; 2], land: &Land, like: &Ras
     }
     let mut all = Raster { from: like.from, cell: like.cell, n: like.n, v: vec![NONE; like.v.len()] };
     for (i, some) in all.v.chunks_mut(256).enumerate() {
-        work.step(4).await;
+        work.step(14).await;
         for (k, v) in some.iter_mut().enumerate() {
             *v = rough.at(like.point(i * 256 + k));
         }
@@ -608,7 +608,7 @@ pub(crate) async fn raise(
                 age: p.age,
             };
         }
-        work.step(all as u32 / 90).await;
+        work.step(all as u32 / 60).await;
         if k > 0 {
             // What sticks out at one height alone is a thorn, and what goes in there a slit: neither lasts. And what leans
             // out too far over nothing breaks off
@@ -625,13 +625,13 @@ pub(crate) async fn raise(
                 thick[i] = if p.thick >= 1e3 { p.thick } else { p.thick.clamp(low, high).min(hangs) };
             }
             stands.keep(&mut values, &thick, 3. * size, cell < 2.4 * size, few, 0.3 * cell);
-            work.step(all as u32 / 150).await;
+            work.step(all as u32 / 120).await;
             for (p, v) in this.iter_mut().zip(&values) {
                 p.inside = *v;
             }
             let height = (first + (k - 1) as f32) * cell;
             surface.next(k - 1, height, &values, &plan, |i| (this[i].open, this[i].age));
-            work.step(all as u32 / 24 + 1).await;
+            work.step(all as u32 / 50 + 1).await;
         }
         std::mem::swap(&mut below, &mut this);
         std::mem::swap(&mut this, &mut above);
@@ -654,7 +654,7 @@ pub(crate) async fn raise(
             }
         }
         if i % 256 == 0 {
-            work.step(8).await;
+            work.step(16).await;
         }
     }
 
@@ -668,7 +668,7 @@ pub(crate) async fn raise(
     };
     let mut known = Vec::with_capacity(knots.len());
     for some in knots.chunks(64) {
-        work.step(40).await;
+        work.step(8).await;
         known.extend(some.iter().map(|k| (soft(0.35, 0.65, broken(k.at)) * 15.).round() as u8));
     }
     // so many corners will come: a stone has about 50 of them
@@ -681,7 +681,7 @@ pub(crate) async fn raise(
         let mut whose = Vec::with_capacity(quads.len());
         for (i, q) in quads.iter().enumerate() {
             if i % 16 == 0 {
-                work.step(4 + 2 * (many * many) as u32).await;
+                work.step(1 + (many * many) as u32 / 2).await;
             }
             let four = q.knots.map(|k| &knots[k as usize]);
             let flat = four.iter().map(|k| k.n[2]).fold(f32::MAX, f32::min) > 0.8;

@@ -436,8 +436,7 @@ impl Broken {
         for job in crowd.jobs() {
             let mut breaking = crowd.begin(job, land);
             let body = loop {
-                // it stops more often than others
-                if let Some(body) = breaking.go_on(4) {
+                if let Some(body) = breaking.go_on(1) {
                     break body;
                 }
                 work.stop().await;

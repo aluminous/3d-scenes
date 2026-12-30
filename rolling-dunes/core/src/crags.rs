@@ -365,7 +365,7 @@ impl Wall<'_> {
         let mut on = vec![None; spots.len()];
         for (i, (s, on)) in spots.iter().zip(&mut on).enumerate() {
             if i % 64 == 0 {
-                work.step(4).await;
+                work.step(8).await;
             }
             let q = self.along(s.at);
             *on = Self::find(&beds, q);
@@ -439,7 +439,7 @@ impl Wall<'_> {
         heap.corners.reserve(room + 96 * blocks.len());
         let mut shapes = BTreeMap::new();
         for (number, b) in &blocks {
-            work.step(10).await;
+            work.step(6).await;
             shapes.insert(*number, self.shape(b));
         }
         for (number, b) in &blocks {
@@ -467,7 +467,7 @@ impl Wall<'_> {
         }
         let mut hidden = Vec::with_capacity(on.len());
         for some in on.chunks(64) {
-            work.step(30).await;
+            work.step(6).await;
             let of = |n: Number| little.get(&n).copied().unwrap_or(Some(n));
             hidden.extend(some.iter().map(|n| n.and_then(of).is_some_and(|n| blocks.contains_key(&n))));
         }

@@ -246,7 +246,9 @@ impl Drifts {
         // the middle of so many
         let mut few = Raster { cell: more.cell * every as f32, n: [n, n], v: vec![0.; n * n], ..more };
         for (i, few) in few.v.iter_mut().enumerate() {
-            work.step(1).await;
+            if i % 16 == 0 {
+                work.step(1).await;
+            }
             let first = i / n * every * w + i % n * every;
             let all = (0..every * every).map(|k| more.v[first + k / every * w + k % every]);
             *few = all.sum::<f32>() / (every * every) as f32;
@@ -284,7 +286,7 @@ pub async fn sand(like: &Raster, land: &Land, middle: [f32; 2], work: &mut Work)
     let mut sand = like.clone();
     for i in 0..sand.v.len() {
         if i % 64 == 0 {
-            work.step(24).await;
+            work.step(8).await;
         }
         let p = sand.point(i);
         sand.v[i] = land.height(p[0] + middle[0], p[1] + middle[1]);
