@@ -91,7 +91,6 @@ two or three rounds, each the median of 5. High is 1280x800, low is 390x844.
 
 ## Held off, with reasons
 
-- 120 pictures a second on a 120 Hz screen (web page): half would do and save power, one line in `tick` of `web/js/main.js`.
 - Going without the runtime checks in shaders: 1.7 % faster, but needs `unsafe`, and only works natively.
 - Leaving out the 60 % of the reef that lie deep down, in the view through the surface: one more pair of pipelines, and no
   gain that shows here.
