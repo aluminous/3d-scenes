@@ -44,7 +44,16 @@ Learned on the way, to carry into the port:
 
 *As built:* one wind and one start give dunes of one size. A sea of sand has old ones and young ones, so the great one grows in two generations, by the same rules. First giants, on a coarse grid, under winds that come from three sides in turn, and with more sand in some places than in others. Then, for a far shorter time, the wind that blows today: smaller dunes form on the backs of the giants and in the hollows between them, and run along. If 20 m³ of sand a year pass over each meter across the wind, the first takes about 3500 years and the second about 200. The highest crest now lies 280 m above the deepest hollow. Within 200 m the land rises by some 40 m in most places, by about 10 m where it is quietest, and by 100 m and more where it is wildest. How large dunes get is a matter of age and sand here. Whether the height of the lower air also sets a limit, as Andreotti and others found in 2009, is disputed (Gunn and others 2022).
 
-*As built:* **what lies below the sand.** Rocks used to be thrown over the land by chance. Now a map of the bedrock decides where they stand. Sand seas fill basins, so in most places the floor lies deep and no rock looks out. But a plate of layered sandstone, a little tilted, crosses each land. On one side it dips under the sand bit by bit. On the other it ends at a scarp, which winds and has bays cut into it. Such scarps wear back and leave stumps standing in front, lined up with the joints of the rock: the farther out, the smaller and rarer. So rocks come in company, along one line, and where the sand is deep there are none. Their long sides follow the joints, as the crack pattern of all of them does. The plate is also the floor for the wind: where it lies high there is little sand to build with, and dunes stay low and patchy there; behind it they grow. No source gave numbers for how many stumps there are or how deep the sand lies, so those are set by eye.
+*As built:* **what lies below the sand.** Sand seas fill basins, so in most places the floor lies deep and no rock looks out. But through each land runs what is left of a tableland of layered sandstone. In Wadi Rum it went like this (Migoń and Goudie 2014): joints cut a table of rock into pieces, water and wind widened them into clefts and corridors, and what stands today are mountains, some tens to some hundreds of meters high, in a plain that sand has covered. The Acacus at the edge of the Sahara is such a massif too: in the west it ends in a high scarp, in the east it goes under below the ridges of a sand sea.
+
+Here the same comes about by rule:
+
+- Two sets of joints cut the table into pieces about as wide as they are high. The farther a piece lies from the middle line of the table, the longer the weather has been at it. Along that line the pieces stand close together, as one wall with gaps in it; farther out they are mesas, then towers that stand alone, and then there are none. Two of three still have their full height, the others end at the top of a lower layer.
+- The ground on which all of this stands rises and falls along the way. So here a wall stands in the open, with a stony plain before its foot, and there only its peaks look out of the sand.
+- Smaller rocks lie where that ground is close to the surface. Where the sand is deep there are none.
+- The wind that grows the dunes meets all of it. Air is held up before a wall and stands still behind it, so sand comes to lie some way off a steep foot, climbs up what is less steep, and fills the lee, as in the wind tunnel (Tsoar 1983). Where hard ground lies high there is little sand to build with, and dunes stay low and patchy.
+
+The table is 105 m high in the sand sea and 48 m in the ridges, which is little for Wadi Rum. No source gave numbers for how much is gone at which distance, or how deep the sand lies, so those are set by eye. Before that a plate of rock with a scarp decided where single rocks stood, and still before that chance did: they were small and scattered, and nothing tied them together.
 
 *As built:* the simulation lets sand slide along eight ways only. That gives slip faces flat facets, with a zigzag at their foot and teeth along their edge. Afterwards each edge is made a smooth line, and the sand below it is laid as it lies when it is poured over such an edge: equally steep everywhere, so that a face fans out where its crest bends.
 
@@ -73,7 +82,7 @@ Not measured but assumed: how fast sand loses its color. It loses 63 % of its re
 **What is still missing** if one lays the pictures side by side, and which process it probably is:
 
 - *Whole districts differ.* Over the Rub' al Khali sand turns from pale at the coast of the Gulf to dark red in the east and south. New sand comes in pale, full of shell and lime, and mixes on its way inland with older, red sand. One land is too small for that (it would change by a hundredth), so each new land gets a color of its own instead. See below.
-- *Brown, rough floors* in one of the pictures. Probably gravel and coarse sand that stayed when the rest blew away, with large ripples on it. The scene has only one kind of floor.
+- *Brown, rough floors* in one of the pictures. Probably gravel and coarse sand that stayed when the rest blew away, with large ripples on it. The scene has grey clay, and broken stones before its tableland, but not this.
 - *Rows of small dunes on the red sheets.* They are smaller than what the simulation can grow on such a wide land.
 - *Dark dots:* shrubs. No plants grow here.
 
@@ -132,18 +141,20 @@ The lower two test pictures use the same land. Ripples come from hopping and cre
 - The air pocket behind each edge is not swept row by row. Each step takes the one of the step before and carries it on by eight cells, as dunes hardly change from one step to the next.
 - Sand slides over long ways first, 16 cells at a time, then over ever shorter ones, so that even a high slope settles in a few rounds.
 
-The places are found by comparing. Of each place on the first land the scene knows how the ground rises and falls round about, near and far, and most of all where one looks. On the new land it takes the spot that is most like that. "Fallen rocks" goes to where a large rock and its company fill the view.
+The places are found by comparing. Of each place on the first land the scene knows how the ground rises and falls round about, near and far, and most of all where one looks. On the new land it takes the spot that is most like that.
+
+Among rocks that does not work, as no two walls are alike. For "Fallen rocks" and "View from the rocks" the scene tries many spots and judges what a picture from there would be made of: for the one a wall that the sun reaches, with blocks before it in the sand; for the other firm rock under one's feet, crags to both sides, and dunes far below between them. It does so roughly for all of the land, and then exactly for the best few, whose walls are really made for that.
 
 ### Land without an end
 
 *As built:* "Endless flight" is a row of flights of 40 to 60 seconds each, with a moment of dark between them. It was one flight at one height at first, over land that was exchanged ahead of the viewer. That went on for ever and looked the same for ever.
 
-- **Nine kinds.** Over the sand sea: far over the dunes, down from 13 m to a single grain, from a grain up again, low over the ripples, along a crest, and over a crest from behind. Where rocks stand: between them, round one of them, and high over rows of crescents. What has not been there for longest comes next, but not after one that shows much the same: near and wide take turns.
-- **Where.** On a land the scene looks for crests that stand free, so that light reaches both of their sides, and for groups of rocks. Each flight begins and ends near one of those.
+- **Fourteen kinds.** Over the sand sea: far over the dunes, down from 13 m to a single grain, from a grain up again, low over the ripples, along a crest, and over a crest from behind. Among smaller rocks: between them, round one of them, and high over rows of crescents. And at the tableland, where one kind of land goes over into the next: up the sand and through a gap between two walls, along a wall, low over deep sand toward one and up over its top, from the stony plain into the dunes, and high over all of it. What has not been there for longest comes next, but not after one that shows much the same: near and wide take turns.
+- **Where.** On a land the scene looks for crests that stand free, so that light reaches both of their sides, for groups of rocks, and for stretches of the tableland where walls, sand and bare ground meet. Each flight begins and ends near one of those.
 - **Which way.** Of each kind 160 ways are tried out on the heights of the land. A way is bad if ground stands before the eye, if the eye has to rise and fall or turn fast, if it comes close to rock, or if there is nothing to see: rocks have to be in view and not behind a dune, and whoever flies far has to see far. The best one is taken.
 - **How fast, and how high.** Wide flights go like an airplane: straight on, at one height above the sea, so that crests come nearer, pass below and the land falls away behind them. One looks out of the front, the side or the floor, and the view turns by 7 degrees at most. They take 34 to 46 seconds. The speed comes from the height, about 1.5 · h^0.6 m/s: a small drone 20 m up goes at 9 m/s, a slow airplane 200 m up at 36. In proportion that is quicker near the ground, where one expects it, and calm everywhere. A flight round something keeps its height, too, and one down to the grains sinks as from a crane. Only what is close, such as ripples, a crest or rocks, is followed up and down.
 - **In which light.** The sun stands ahead, to one side or behind, in turn: about 14, 90 and 155 degrees from where one looks at the moment that matters most, such as when one goes over the crest. Within some 36 degrees round that the scene takes the light in which sunny slopes and shade lie side by side, and in which no flight begins in the dark. The hour stays what it is; only the sky turns, and that while it is dark.
-- **Other land.** While one flies, the finer squares round the next site are grown: 2 m, 0.5 m and 0.25 m a cell in the sand sea, 0.5 m where rocks stand. The wind goes over them for some milliseconds with each picture, and the rest is cut into pieces of a fraction of a millisecond. Every third land has rocks. If the next one is not ready after two flights, there is a third one over the same land, from another way and in another light.
+- **Other land.** While one flies, the finer squares round the next site are grown: 2 m, 0.5 m and 0.25 m a cell in the sand sea, 0.5 m in the ridges. The wind goes over them for some milliseconds with each picture, and the rest is cut into pieces of a fraction of a millisecond. One comes to the tableland in the ridges, crests in the sand sea, the tableland there, smaller rocks in the ridges, crests again, and then it begins anew elsewhere. If the next one is not ready after two flights, there is a third one over the same land, from another way and in another light.
 
 ## 3. Sand at every distance
 
@@ -172,7 +183,7 @@ What decides is how much ground one pixel covers:
 | Stuff | Quartz: 33 of 44 samples from the Sahara hold hardly anything else, and mica, ore and bits of rock together stay under 2 % (Pastore and others 2021) | Quartz: coated with iron, clear or milky. One grain in a hundred is dark ore |
 | Ore | Heavier, so its grains lie next to quartz about twice their size | Half as large as the quartz |
 
-Counted one by one, the middling grain is only 0.19 mm wide, because it takes many small ones to weigh as much as a large one. The grains that hop follow the same sizes, as they do in life. With smaller grains the eye at "Grains" had to come closer, from 20 to 11 mm above the sand. It has gone back a little since, to 15.
+Counted one by one, the middling grain is only 0.19 mm wide, because it takes many small ones to weigh as much as a large one. The grains that hop follow the same sizes, as they do in life. How high the eye is at "Grains" follows from how large they get in the picture: the longer side of the picture shows 26.5 mm of sand at its lower edge. That is about 3 cm up in a tall picture and half of that in a wide one. Closer than that they look like pebbles.
 
 *As built:* on ripples the heap is laid out twice, once 1.7 times as large. Chance decides grain by grain which of the two one sees: on a crest 68 of 100 are coarse, in a trough 10. A few more dark grains of ore lie on the crests. From afar, where no grain can be seen, crests get darker by a tenth instead.
 
@@ -228,7 +239,8 @@ Composed for a tall screen first: a calm sky in the upper third for clock and ic
 | Middle | **Along the crest** | photo 3 | A sharp brink leading into the picture, ripples at the feet |
 | Close | **Ripple field** | photos 4, 6 | Eye at knee height, ripples in the foreground |
 | Close | **Slip face** | | Avalanches below a brink |
-| Close | **Fallen rocks** | photo 10 | A wall of broken sandstone, its blocks half buried in rippled sand |
+| Middle | **View from the rocks** | photo 10 | One stands on a cracked slab between two crags, the dunes far below, mesas in the haze |
+| Close | **Fallen rocks** | photo 10 | A wall of broken sandstone in a low sun, blocks before it half buried in rippled sand |
 | Close | **Grains** | | A finger's breadth above the sand, shallow focus, grains hopping past |
 | All | **Endless flight** | | One flight after the other: from 120 m above the dunes to a finger's width above the sand, along crests and past rocks, toward the sun, across and away from it |
 
@@ -242,7 +254,16 @@ Composed for a tall screen first: a calm sky in the upper third for clock and ic
 4. Each face breaks on: pieces come off it one after the other, down to the grain. A chip has a face of its own, and between two of them there is a step.
 5. What has stood still for long carries desert varnish, a brown to black skin of iron and manganese about a thousandth of a millimeter thick. It is missing where rock broke not long ago, and in the lowest meter, where sand flies against it.
 
-Every rock, joint and chip is thrown by itself. No picture of rock is laid out again, so nothing repeats. From near by a rock consists of up to some thousand blocks, whose edges are cut up finely enough to be ragged. Farther away it is broken into fewer and larger ones. Each of the three nearest throws its own shadow on itself and on the sand, and keeps some of the sky from it.
+Every rock, joint and chip is thrown by itself. No picture of rock is laid out again, so nothing repeats. From near by a rock consists of up to some thousand blocks, whose edges are cut up finely enough to be ragged. Farther away it is broken into fewer and larger ones.
+
+*As built:* **what a wall looks like.** The pieces of the tableland are too large to be heaps of blocks. Each is one surface without a hole: all points that are as far behind the joints around the piece as the weather has got there.
+
+- All pieces of a land share their layers. The lowest is about half of the height and stands as a wall. Thin ones above it crumble into a slope, which leaves a ledge between two cliffs. Then come thick ones again, and pale ones at the top, which wear into domes. In the thick ones joints cut columns that bulge out between them.
+- Within 85 m of the eye blocks grow out of the wall where its joints lie close together. At first each stood out by its own chance, and a wall looked like books in a shelf. In life a layer wears back as a whole, some farther than others, and the blocks at corners fall first.
+- Rock parts evenly along its layers and roughly across them. So the top of a layer is smooth, with long joints, thin sheets that have come off, and sand where it lies low, and a face that stands upright is all chips and steps. The slab at "View from the rocks" is the top of such a layer.
+- Farther away the shader paints joints, blocks and hollows, and leaves them out as soon as a pixel covers more than they do.
+
+Its shadow comes from four pictures of the rocks that the lamp takes, the finest reaches 16 m round somebody who stands there, the widest 6 km. The nearer one is to what throws a shadow, the sharper is its edge.
 
 *As built:* **sand that piles up against rock.** Wind that carries sand loses its strength where rock stands in its way, and drops it there. For each half meter round a rock the scene asks from how many sides, and how closely, rock keeps the wind off:
 
@@ -254,9 +275,9 @@ Every rock, joint and chip is thrown by itself. No picture of rock is laid out a
 
 This is a surface as such winds leave it, not a simulation of them. Real winds, above all, turn and come back over years.
 
-Still missing from photo 10: the view from the top of the rocks, and its clouds.
+Still missing from photo 10: its clouds.
 
-*As built:* there is no bare ground anywhere, unless one asks for it ("Sand", section 2). Hard ground lies 30 m below the hollows, so barchans have nothing to stand on, and their place is now **Crescent ridges**: rows of ridges whose crests wind and join, seen from 66 m up. Only rocks look out of the sand.
+*As built:* bare ground shows only before the tableland, unless one asks for more ("Sand", section 2). There it is hard rock under a pavement of broken stones, dark with varnish, which the wind has left behind: flat pieces with some corners, a few centimeters to half a meter wide, each thrown by itself. Everywhere else hard ground lies 30 m below the hollows, so barchans have nothing to stand on, and their place is now **Crescent ridges**: rows of ridges whose crests wind and join, seen from 66 m up.
 
 **Hours:** noon is pale and flat, so the clock lingers at a low sun. At night the moon is the same sun, far dimmer, in the same dust, with stars that dust swallows toward the horizon.
 
@@ -276,6 +297,7 @@ Within `Limits::downlevel_defaults()`, no optional features.
 | Shadows | Same | For every point the height of the horizon toward the sun, in one sweep over the land, by the processor, one square of land a frame. Gives soft edges, and serves ground and plumes alike |
 | Ripples, avalanches | Every few frames, close places only | Compute |
 | Ground | Every frame | Squares of 16 × 16 cells that get finer toward the viewer and where the land bends, chosen anew for every frame, four samples a pixel for the crests |
+| Rock | Every frame. Its shadows only when the lamp or the eye has moved enough | All of it lies in a few large buffers and is drawn in some ten steps. Each piece is made anew, finer or coarser, as the eye comes nearer or goes |
 | Blown sand | Every frame, at half or quarter resolution | |
 | Film look | Every frame | Exposure, white balance, curve, glow round the sun, grain against banding |
 
@@ -285,7 +307,7 @@ Within `Limits::downlevel_defaults()`, no optional features.
 
 *As built:* the land can be drawn smaller than the picture, and made large again by Snapdragon GSR 2. That method shifts every small picture by another part of a pixel, and gathers what many of them show. It fits this scene, because the ground stands still and nearly all the time goes into it. With it the land is drawn at 0.8 of its usual width and height, and the picture is up to twice as wide and high as that. The sky's dust, flying grains and the film look come after it, so they are never made up from old pictures. It can be switched on and is off at first: phones that can draw every pixel should.
 
-**Land:** the sand sea is 8 km at 8 m a cell and goes round, with squares of 2 km at 2 m, 512 m at 0.5 m and 256 m at 0.25 m where one stands, and two such squares before the star dune. The pan, now a sand sea of ridges, is 2 km at 2 m with 512 m at 0.5 m. Each finer square is grown on from the wider one, which also tells it how the wind comes in.
+**Land:** the sand sea is 8 km at 8 m a cell and goes round, with squares of 2 km at 2 m, 512 m at 0.5 m and 256 m at 0.25 m where one stands, and two such squares before the star dune. The pan, now a sand sea of ridges, is 2 km at 2 m with two squares of 512 m at 0.5 m, one of them round the rocks. Each finer square is grown on from the wider one, which also tells it how the wind comes in.
 
 **Traps already known:**
 
@@ -312,7 +334,7 @@ Each step ends in pictures to look at. The riskiest come early.
 
 1. **The dunes stand still.** No time-lapse.
 2. **Both looks,** the photo look by default and true color as a setting.
-3. **Rocks far and halfway** first. Rocks to stand beside came later, and are in.
+3. **Rocks far and halfway** first. Rocks to stand beside came later, and then whole walls, with a view from the top.
 
 ## 9. The study
 
@@ -335,6 +357,8 @@ Photos are numbered in the order they were sent, the drawing of dune types being
 Land:
 
 - USGS, [A study of global sand seas](https://pubs.usgs.gov/pp/1052/report.pdf) and [Saudi Arabia's northern sand seas](https://pubs.usgs.gov/of/1983/0749/report.pdf), and [Erg](https://en.wikipedia.org/wiki/Erg_(landform)): sand seas fill basins
+- Migoń and Goudie 2014, [Sandstone geomorphology of South-West Jordan](https://qg.web.amu.edu.pl/qg/archives/2014/QG_33_3_123-130.pdf): how a tableland became the mountains of Wadi Rum, how high they are and which layers they consist of; and Migoń, Goudie, Allison and Rosser 2005, [Footslope ramps there](https://dro.dur.ac.uk/2830) (abstract only)
+- The [Acacus](https://asartdata.uniroma1.it/atlas/location/libya/tadrart-acacus) and the [Tadrart Rouge](https://en.wikipedia.org/wiki/Tadrart_Rouge), between Libya and Algeria, where a massif of sandstone meets a sand sea, and [Wadi Rum](https://yichuans.github.io/datasheet/output/site/wadi-rum-protected-area)
 - [Scarps in sandstone, their joints and their stumps](https://etheses.durham.ac.uk/id/eprint/4910/1/4910_2379-vol1.PDF), [Rock escarpments, a review](https://ui.adsabs.harvard.edu/abs/2019ESRv..19602890D) (abstract only) and [Scarp retreat](https://en.wikipedia.org/wiki/Scarp_retreat)
 
 Sand:
@@ -362,7 +386,7 @@ Rock:
 - Loope and Burberry 2018, [Joints in the Navajo Sandstone](https://eas2.unl.edu/~dloope/pdf/LoopeBurberryGeosphere2018.pdf): joints that end at older ones, slabs that break into blocks
 - [Joint spacing and layer thickness in the Ordos Basin](https://link.springer.com/article/10.1186/s40677-025-00332-w) (from a summary)
 - [Joints and the sizes of the blocks below a cliff](https://esurf.copernicus.org/articles/9/1073/2021/)
-- Sand beside rock: Tsoar 1983, [Wind tunnel modeling of echo and climbing dunes](https://cris.bgu.ac.il/en/publications/wind-tunnel-modeling-of-echo-and-climbing-dunes-3/); Hesp 1981, [The formation of shadow dunes](https://researchnow.flinders.edu.au/en/publications/the-formation-of-shadow-dunes/), and Hesp and Smyth 2017, [Nebkha flow dynamics and shadow dune formation](https://researchnow.flinders.edu.au/en/publications/nebkha-flow-dynamics-and-shadow-dune-formation/) (from summaries). Huang 2023, [Straw checkerboard barriers](https://esurf.copernicus.org/articles/11/167/2023/): between low walls sand gathers along the sides and lies lower in the middle. None of them measured corners between rocks; how high sand lies there is our guess
+- Sand beside rock: Tsoar 1983, [Wind tunnel modeling of echo and climbing dunes](https://cris.bgu.ac.il/en/publications/wind-tunnel-modeling-of-echo-and-climbing-dunes-3/) (from a summary), with Tsoar, White and Berman 1996 on [how far before a cliff sand comes to lie](https://research.engineering.ucdavis.edu/wind/wp-content/uploads/sites/17/2014/03/tsoar-white-berman-1996.pdf); Hesp 1981, [The formation of shadow dunes](https://researchnow.flinders.edu.au/en/publications/the-formation-of-shadow-dunes/), and Hesp and Smyth 2017, [Nebkha flow dynamics and shadow dune formation](https://researchnow.flinders.edu.au/en/publications/nebkha-flow-dynamics-and-shadow-dune-formation/) (from summaries). Huang 2023, [Straw checkerboard barriers](https://esurf.copernicus.org/articles/11/167/2023/): between low walls sand gathers along the sides and lies lower in the middle. None of them measured corners between rocks; how high sand lies there is our guess
 - [Desert varnish](https://en.wikipedia.org/wiki/Desert_varnish), [mushroom rocks](https://en.wikipedia.org/wiki/Mushroom_rock) and how high sand grinds, and [Tassili n'Ajjer](https://whc.unesco.org/en/list/179), sandstone that joints cut into towers
 
 Wind:
@@ -386,6 +410,7 @@ The rest:
 - Deliot and Belcour 2023, [Glints by counting](https://arxiv.org/abs/2306.05051)
 - Andreotti and others 2009, [Giant dunes and the height of the lower air](https://www.nature.com/articles/nature07787.pdf), and Gunn and others 2022, [What sets aeolian dune height?](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9065025/), who find no sign of such a limit
 - Schatz and Herrmann, [Flow separation behind dunes](https://arxiv.org/abs/cond-mat/0510212)
+- Felzenszwalb and Huttenlocher 2012, Distance transforms of sampled functions: how far it is from each point to the next wall
 - Bouchaud, Cates, Prakash and Edwards 1994, [A model for the dynamics of sandpile surfaces](https://jp1.journaldephysique.org/10.1051/jp1:1994195) (abstract only)
 - Cornwall and others 2018, [four kinds of grain flow on a slip face](https://pure.ulster.ac.uk/en/publications/morphometric-analysis-of-slipface-processes-of-an-aeolian-dune-im-2/), and Sherman and others 2022, [grain flows on barchans](https://experts.arizona.edu/en/publications/barchan-slipface-grainflows-characteristics-and-kinematics/) (abstracts only)
 - Qualcomm, [Snapdragon GSR 2](https://github.com/SnapdragonStudios/snapdragon-gsr), BSD 3-clause license

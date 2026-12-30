@@ -582,7 +582,8 @@ fn main() {
         ("back again", Input { dt: 0., ..plain }),
         ("another place", Input { settings: &[4., 1., 1., 1.], ..plain }),
         ("sand up close", Input { settings: &[7., 0.5, 0.2, 0.], ..plain }),
-        ("another each time", Input { settings: &[10., 0., 0., 0.], dt: 0., ..plain }),
+        ("from the rocks", Input { settings: &[10., 0.5, 0.25, 0.], ..plain }),
+        ("another each time", Input { settings: &[11., 0., 0., 0.], dt: 0., ..plain }),
         ("another land", Input { settings: &[3., 0.5, 0.25, 0., 0., 1.], ..plain }),
         ("the day after", Input { settings: &[3., 0.5, 0.25, 0., 0., 1.], day: 20_001, dt: 0., ..plain }),
         ("the first land again", Input { settings: &[3., 0.5, 0.25, 0., 0., 0.], ..plain }),
@@ -625,7 +626,7 @@ fn main() {
         ("a finger at night", Input { hour: 1., moves: Moves { look: [0.5, 0.], ..one }, ..plain }),
         ("two taps", Input { moves: Moves { tap: [0.5, 0.8, 2.], ..hand }, ..plain }),
     ];
-    let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 7, &odd[8].1);
+    let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 7, &odd[9].1);
     if matches!(half.as_deref(), None | Some("days")) {
         days(&device, &queue, &mut w, plain, &places);
         assert_eq!(0, wrong.load(Ordering::Relaxed));
@@ -657,7 +658,7 @@ fn main() {
         }
         let mut size = w.resize(wide, high, density, quality);
         let mut t = picture(&device, size);
-        for (i, (name, input)) in odd.iter().enumerate().skip(if n > 1 { 5 } else { 0 }) {
+        for (i, (name, input)) in odd.iter().enumerate().skip(if n > 1 { 6 } else { 0 }) {
             let before = wrong.load(Ordering::Relaxed);
             if i % 4 == 3 {
                 // more or fewer pixels, between any two frames

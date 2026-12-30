@@ -1,26 +1,16 @@
 # Rolling dunes: where it stands
 
-Everything in `PLAN.md` is built: the land, the light, sand at every distance, blowing dust, sliding sand, rocks far and near, ten places, night, new lands on request, a flight without an end, the wallpaper and the web page. On the page, and on the scene's page in the app, one can walk and fly about.
+Everything in `PLAN.md` is built: the land, the light, sand at every distance, blowing dust, sliding sand, a tableland of rock to stand before and to look down from, eleven places, night, new lands on request, a flight without an end, the wallpaper and the web page. On the page, and on the scene's page in the app, one can walk and fly about.
 
-The last round was about the wind. It used to be the same everywhere, but for gusts that all came at one short beat. Now each dune gets its own: crests in the sand sea often 1.35 times the wind of flat ground and more, hollows and small dunes in the lee of large ones much less. Gusts are as strong and as long as somebody measured in a storm, from seconds to lulls of some minutes. So in a wide view some crests smoke while others rest, and the low dust in the hollows gets thicker and thinner as gusts pass. The dust off a crest starts softly at the edge now, instead of behind a straight seam, and has no square patches from close by.
+The last round was about rock. It used to be small and scattered. Now what is left of a tableland of sandstone looks out of the sand, as in Wadi Rum in Jordan or in the south of Algeria: a wall with gaps along its middle, then mesas, then towers, 105 m high in the sand sea and 48 m in the ridges, with smaller rocks round about. The dunes have been blown anew round all of that, so sand lies before the walls, climbs up their feet and fills the lee behind them, and here and there a stony plain looks out at their foot. "View from the rocks" is new: one stands on a cracked slab between two crags, high above the dunes. "Fallen rocks" lies before a wall now. And the endless flight shows how one kind of land goes over into the next: from deep sand up to a wall and over its top, through a gap, along a face, from the stony plain into the dunes.
 
-The round before was about the color of the sand, after pictures from above. The simulation carries the color along with the sand now: what the wind keeps going is pale, and hollows where nothing moves are red. On ripples the coarse and the dark grains lie on the crests, which used to be lighter than the troughs and are darker now, as in nature. The new setting "Sand" lets grey, flat ground look out between the dunes; by default the sand is as deep as before. And a new land is a piece of the Rub' al Khali: long ridges, stars, giant crescents or ridges across the wind, as often as they are found there, and as red as there. What the pictures show and the scene does not is listed in `PLAN.md`, section 2.
+The round before was about the wind. Each dune gets its own now: crests in the sand sea often 1.35 times the wind of flat ground and more, hollows and small dunes in the lee of large ones much less. Gusts are as strong and as long as somebody measured in a storm, from seconds to lulls of some minutes. So in a wide view some crests smoke while others rest.
 
-Before that it was about the grains. Close to them the endless flight trembled, because places on the land were known only to half a millimeter, and that is a lot from a centimeter above the sand. Now they are known exactly, for the eye and for the ground under it. The eye also stays a little higher there: 15 to 16 mm instead of 11 to 12. Since then its height follows from how large the grains get in the picture (`lens::over_grains`): at the lower edge the longer side of the picture shows 26.5 mm of sand, tall or wide. That is about 3 cm up in a tall picture, where grains had looked like pebbles, and half of that in a wide one.
-
-Before that it was about two things. **Speed:** a frame takes 10 to 40 % less than before, and side by side the pictures look the same. **Camera:** wide shots are flown like an airplane now, straight on at one height and at a speed that suits it, in the endless flight and at the first four places. They used to go up and down with the ground.
-
-Before that the dunes were brought together with what the other scenes share. Hands mean the same here as there (`../controls`), so there is a thumb stick now, game controllers work, two taps lead to a spot, and Space lets everything stand still. Resolution and frames a second can be chosen on the page and in the app by the same code, and GSR 2 is a switch of the app instead of a setting.
-
-Before that it was about the flight without an end. It was one flight at one height, over land that was exchanged ahead of the viewer. Now it is a row of flights, one after the other: over a crest, down to a single grain, past rocks and round them, along a crest, low over ripples, far over the dunes. Each has the sun ahead, to one side or behind, and the land for the next ones is made meanwhile.
-
-Earlier it was about the land as a whole. A map of the bedrock decides where rocks stand: in company along a worn scarp where it comes up, none where the sand is deep. The wind that grows dunes runs on the graphics card now, so that anybody can have a new land from a number. And the camera can move by itself.
-
-Still earlier, rocks became quicker to draw and let sand pile up in their corners. Then came rock and grains: rocks break along layers and joints now, down to their grain, and there is a place beside them. The sand has the sizes and shapes that were measured in dunes, with small chips in the gaps. Still earlier, trying it on a phone led to dunes of many sizes, dust, streamers and slides that are simulated, gusts, a moon that looks like one, fingers in the app, and GSR 2 as an option.
+Before that, one round after the other: the color of the sand, which the simulation carries along, ripples with the coarse and dark grains on their crests, and the setting "Sand" for bare ground between the dunes; grains that no longer tremble and look like sand, not pebbles; a frame that takes 10 to 40 % less; wide shots as from an airplane; the controls that all scenes share (`../controls`); the endless flight as a row of flights; new lands from a number; rocks that break along layers and joints; dunes of many sizes, dust, streamers and slides that are simulated, a moon that looks like one, and GSR 2. How each of them works now stands in `PLAN.md`, and what was learned on the way at the end of this page.
 
 ## On a phone
 
-One phone has run it: Adreno 830, Android 17. **These numbers are nine rounds old**, so without the simulated dust, streamers and slides, without rocks close by, and on smaller land. On a software driver dust and slides take about an eighth of a frame at "Slip face", and the streamers less than a hundredth.
+One phone has run it: Adreno 830, Android 17. **These numbers are ten rounds old**, so without the simulated dust, streamers and slides, without rocks close by, and on smaller land. On a software driver dust and slides take about an eighth of a frame at "Slip face", and the streamers less than a hundredth.
 
 - The app's benchmark, in milliseconds a frame, as fast as it can. 33 are enough for 30 frames a second, 17 for 60:
 
@@ -99,7 +89,7 @@ A phone may gain more or less than that: nobody has measured it there yet. The c
 
 - How fast sand loses its color is a guess, and far quicker than in nature. So the pattern is physics, but not the time it takes.
 - Sand that has blown into the cracks of a rock has the mean color of all sand, not that of the sand beside it.
-- Bare ground is one kind, damp mud with salt. Gravel plains, shrubs and rows of small dunes on thin sheets are missing.
+- Bare ground is of two kinds, damp mud with salt, and stones before the tableland. Gravel with large ripples, shrubs, and rows of small dunes on thin sheets are missing.
 - Grains that lie on the ground never move by themselves. Only what flies does, and what slides.
 - The wind has one direction everywhere. Giant dunes turn a weak wind at night, and gusts sway; neither is in it. Dust devils and dust fronts are missing too.
 - How many meters a second the setting "Wind" stands for is a guess: about 7 at half and 14 at full, ten meters above the ground.
@@ -108,11 +98,13 @@ A phone may gain more or less than that: nobody has measured it there yet. The c
 - The wind does not follow the hour: the sources do not agree on when it is strongest.
 - Slides at "Slip face" follow the setting, not the gusts that pass there.
 - Sand slides at "Slip face" only. Other slip faces show traces of old slides, which are drawn and stay as they are.
-- The land goes round after 2 or 8 km, and its rocks stand in the same spots again, though broken in another way.
+- The land goes round after 2 or 8 km. From high above the ridges one can see the same walls again two kilometers farther on.
+- How high the tableland is, how much of it is gone where, and how deep the sand lies before it are set by eye. No source had numbers for that.
 - All flights go over the same two wide lands, the sand sea and the crescents with rocks, only at other spots of them. There are about 40 and 17 of those.
 - In the flight one can turn the head and set the pace, but not leave the way.
 - When the hour is dragged during a flight the sun goes on from where it is, so it may leave the side it was given. The next flight has it right again.
-- A rock changes its form at 300, 800 and 1700 m from the eye. Whoever flies toward it can see that.
+- A wall is made anew, and finer, as the eye comes nearer: in the ridges at 110, 260, 600, 1300 and 3000 m, in the sand sea at half as much again. Between 85 and 55 m blocks grow out of it. Whoever flies toward one can see that.
+- At one step of the slab at "View from the rocks" the shade lies in a comb of fine stripes, and some thin spikes stand on the outline of the crag at "Fallen rocks".
 - How thick and how fast slides are is set by eye. The papers on them that would have numbers could not be read.
 - With GSR 2 edges show small steps while the view moves fast, and while sand blows if there are only a few frames a second.
 - The sky has not been compared in numbers with `study/sky.py`, only by eye with the photos.
@@ -121,10 +113,19 @@ A phone may gain more or less than that: nobody has measured it there yet. The c
 ## Not done
 
 - **Furrows.** A finger drew them once, and they did not look like furrows in sand, so they are switched off. `marks.rs` and the shader still have them: `touch=` in `native` shows one.
-- **The view from the top of the rocks** (photo 10), with its clouds. One can fly up there, but no place starts there.
+- **Clouds,** as in photo 10. The sky has dust in it, and nothing else.
 
 ## Learned
 
+- **Rock needs a reason to be where it is.** Single rocks looked like props even when a map of the bedrock put them in line. One tableland that has worn down settles all of it at once: where there is a wall and where only towers, that they share their layers, where the ground comes up, and where the sand is deep.
+- **A heap does not grow.** A rock of ten meters can be a heap of blocks. In a wall of a hundred most of them would never be seen, and light falls through between the others. As one surface, as far behind its joints as the weather has got there, it has no gap anywhere.
+- **What wears back together has to stand together.** At first each block of a crag stood out by its own chance, and the wall looked like books in a shelf. In life a whole layer wears back, and corners go first.
+- **Along its layers rock parts smoothly, across them roughly.** A slab with the same chips all over looked like a gravel path. And sand in every hollow of it looked like the veins of marble: on a slab it lies where the rock lies low, and ends in tongues along the wind.
+- **Leave out only what is surely hidden.** The side of a block was not drawn if another block was close to it, and the back of one never. In one crag that left a hole through which one saw the sky. Now a side is left out only if the next block holds all of its corners.
+- **Code that never runs can still take time.** The ground learned to draw stones, and at "Grains", where there is none, a frame took a fifth longer on a software driver. Squares with nothing but sand have a program of their own now, which draws the same picture. Whether a phone's graphics card minds unused code as much is not known.
+- **Look for work that is thrown away.** Walls far away took most of the time at each start. They were cut into thousands of blocks smaller than the squares they are drawn with, and those were asked for nothing. Without them the same picture is there in less than half the time.
+- **A list that grows is a piece of work that nobody can cut.** When it is full, all of it is copied to where there is twice the room. For the triangles of a wall that took 17 ms at once. Now the room is asked for beforehand.
+- **Where light only just grazes a face, every small thing throws a long shadow.** Walls were speckled there, and it flickered. All that is uneven on a face can get no more light together than the smooth face would.
 - **Smooth can be slow, and a check for one does not see the other.** When the view had learned to come down evenly, a new land took 11 s longer, on any graphics card. How much that may do at once was learned from steps of wind, but only from work worth half a step or more, and a step on the first, small grid is worth a quarter: so it never learned anything, and did one step with each picture. Much of the rest went in pieces that were said to take 0.2 ms and took 0.02. Only lands that were there already had been tried. The check now counts how long it takes, too, for a land from nothing.
 - **What nobody sees on a still picture shows once it moves.** While a land was made the pictures came late now and then, and as long as the view stood still that was fine. But the search for the places ended just when the view set out, so the longest wait of all fell on its first picture. Now all of that goes in small pieces, the graphics card gets 8 ms of work at once instead of 40 while the view moves, and long work is counted by what it costs: looking for still air over the wide land took as long as ten steps of wind, and nobody had counted it.
 - **What waits in silence looks broken.** Whoever chose a place while the app still made its land got nothing at all, for as long as that took, and each further choice threw away what was half made. The first land is always there, so it stands in now. No check had chosen a place on a land that was not ready.
