@@ -202,9 +202,10 @@ fn place(t: Triangle, w: vec3f, up: vec4f, eye: vec3f, far: f32, least: f32) -> 
   } else {
     in_ -= EVEN*dot(in_, up.xyz)*up.xyz;
     if of_wall(t.all_.z) {
-      // none stands out farther than that
-      let way = f32((t.all_.z >> 20u) & 255u)*(2.*PI/256.);
-      p -= vec3f(cos(way), sin(way), 0.)*13.*up.w*sunk(away);
+      // which way it comes out, and how far (`of_wall` in `rocks.rs`)
+      let turn = f32((t.all_.z >> 20u) & 15u)*(2.*PI/16.);
+      let way = normalize(vec3f(cos(turn), sin(turn), f32((t.all_.z >> 24u) & 3u) - 1.));
+      p -= way*0.08*f32((t.all_.z >> 14u) & 63u)*sunk(away);
     } else {
       p.z -= 20.*up.w*sunk_stone(t.all_.z, away);
     }

@@ -1315,6 +1315,42 @@ mod tests {
         assert!(near > 1000 && far > 500 && stay * 100 > all * 88);
     }
 
+    /// The blocks before a wall go into it where the eye is farther away, until nothing of them shows on either side of it.
+    #[test]
+    fn blocks_vanish_in_their_wall() {
+        let land = crate::load(crate::places::Which::Rocks);
+        let (mut all, mut old, mut new) = (0, 0, 0);
+        let (mut most, mut sum) = (0f32, 0.);
+        for (i, o) in land.outcrops.iter().enumerate().filter(|(_, o)| o.mesa.is_some()).step_by(25) {
+            let b = crate::rocks::breaking(*o, i, 0, o.at, 0, [0.; 2], &land).finish();
+            let (wall, rest): (Vec<_>, Vec<_>) = b.triangles.iter().partition(|t| t.own >> 30 != 0);
+            // whether a line from there straight up goes out of it once more than into it
+            let inside = |p: V3| {
+                let over = |t: &&&crate::rocks::Triangle| {
+                    let [a, b, c] = t.points.map(|q| [q.at[0] - p[0], q.at[1] - p[1], q.at[2] - p[2]]);
+                    let turn = |a: V3, b: V3| a[0] * b[1] - a[1] * b[0];
+                    let [u, v, w] = [turn(b, c), turn(c, a), turn(a, b)];
+                    (u > 0.) == (v > 0.) && (v > 0.) == (w > 0.) && (u * a[2] + v * b[2] + w * c[2]) / (u + v + w) > 0.
+                };
+                wall.iter().filter(over).count() % 2 == 1
+            };
+            for t in rest.iter().filter(|t| t.own >> 29 == 1).step_by(23) {
+                let way = crate::rocks::way((t.own >> 20 & 63) as usize);
+                let by = |deep: f32| [0, 1, 2].map(|k| t.points[0].at[k] - way[k] * deep);
+                let deep = (t.own >> 14 & 63) as f32 * 0.08;
+                all += 1;
+                new += usize::from(!inside(by(deep)));
+                old += usize::from(!inside(by(1.3 * f32::from(t.up[3]) / 12.7)));
+                (most, sum) = (most.max(deep), sum + deep);
+            }
+        }
+        println!(
+            "{all} corners: {old} outside as before, {new} now; {:.2} m in the mean, {most} at most",
+            sum / all as f32
+        );
+        assert!(all > 5000 && new * 100 < all);
+    }
+
     /// There are no holes: whoever stands in the open never sees a wall from behind.
     #[test]
     fn nobody_sees_through() {

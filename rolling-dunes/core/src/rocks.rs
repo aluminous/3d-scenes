@@ -119,11 +119,17 @@ pub(crate) struct Corner {
 const OF_WALL: u32 = 1 << 29;
 const LOOSE: u32 = 1 << 28;
 
-/// The number of a block that belongs to a wall (`crags.rs`) which looks that way: in bits 20 to 27 stands the direction in which
-/// it comes out of that, and in bit 28 whether the layers there are thin.
-pub(crate) fn of_wall(own: u32, n: V3, thin: bool) -> u32 {
-    let way = (n[1].atan2(n[0]) / std::f32::consts::TAU * 256.).round() as i32 & 255;
-    OF_WALL | u32::from(thin) << 28 | (way as u32) << 20 | own & 0xfffff
+/// The number of a block that belongs to a wall (`crags.rs`): in bits 20 to 25 stands in which of the `WAYS` it comes out of
+/// that, in bits 14 to 19 how far it does so, in steps of 8 cm, and in bit 28 whether the layers there are thin.
+pub(crate) fn of_wall(own: u32, (way, out): (usize, f32), thin: bool) -> u32 {
+    let out = (out / 0.08).ceil().clamp(0., 63.) as u32;
+    OF_WALL | u32::from(thin) << 28 | (way as u32) << 20 | out << 14 | own & 0x3fff
+}
+/// Down, level, and up, and to 16 sides each time.
+pub(crate) const WAYS: usize = 48;
+pub(crate) fn way(number: usize) -> V3 {
+    let (s, c) = ((number % 16) as f32 * std::f32::consts::TAU / 16.).sin_cos();
+    unit([c, s, (number / 16) as f32 - 1.])
 }
 
 /// The number of a stone that lies by itself: in bits 20 to 27 stands at which distance it is gone, in steps of so many meters.
@@ -477,6 +483,11 @@ impl Hull {
     /// How far it reaches this way, with only the first `n` planes.
     pub fn reach(corners: &[V3], n: V3) -> f32 {
         corners.iter().map(|c| dot(*c, n)).fold(f32::MIN, f32::max)
+    }
+    /// How far it is from a point in it to its surface that way.
+    pub fn over(&self, p: V3, way: V3) -> f32 {
+        let far = self.planes.iter().map(|(n, d)| (dot(*n, way), d - dot(*n, p)));
+        far.filter(|(toward, _)| *toward > 1e-3).map(|(toward, d)| d / toward).fold(f32::MAX, f32::min)
     }
     /// Whether a point lies in it, or no farther than that before one of its faces.
     pub fn has(&self, p: V3, off: f32) -> bool {
