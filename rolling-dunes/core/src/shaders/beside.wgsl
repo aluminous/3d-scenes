@@ -5,7 +5,7 @@ struct From_lamp { from_: vec4f, right: vec4f, up: vec4f, to: vec4f }
 // Along the same three ways the middle of what such a picture should tell of round the eye, and 1 / how far that goes from there.
 // The last two of both: along the light again, for all that it knows
 struct From_eye { at: vec4f, sure: vec4f }
-const PILES = 8; // for so many of them there is room for a picture of the sand beside it (`piles.rs`)
+const PILES = 10; // for so many of them there is room for a picture of the sand beside it (`piles.rs`)
 struct Outcrops {
   boxes: array<From_lamp, 4>, // the finest first, and each round the one before
   eyes: array<From_eye, 4>,

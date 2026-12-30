@@ -283,7 +283,7 @@ Most walls are far away, though, and at first more than half of all this work we
 
 This is a surface as such winds leave it, not a simulation of them. Real winds, above all, turn and come back over years.
 
-The graphics card has room for the piles of eight rocks. Six show at once, first of all those that are close by and in the picture. As somebody goes on others take their turn, and each pile takes a second to come or to go: nobody should see sand jump.
+The graphics card has room for the piles of ten rocks. Eight show at once, first of all those that are close by and in the picture: along the flights past rocks, the nearest one in the picture without its pile is then 130 m away. As somebody goes on others take their turn, and each pile takes a second to come or to go: nobody should see sand jump.
 
 Still missing from photo 10: its clouds.
 

@@ -5,14 +5,15 @@ use crate::ahead::Gaze;
 use crate::crowd::{middle, Crowd};
 
 /// So many pictures there is room for. `PILES` in `beside.wgsl`.
-pub const PILES: usize = 8;
+pub const PILES: usize = 10;
 /// So many should show at once. The room for the others is for those that are about to go.
-const MANY: usize = 6;
+const MANY: usize = 8;
 /// How many seconds the sand beside a rock takes to come, or to go.
 const CHANGE: f32 = 1.;
-/// A rock out of the picture counts as if it were so many times farther away, and one whose sand shows already as if it were so
-/// much nearer, or two would take turns.
+/// A rock out of the picture counts as if it were so many times farther away, one that comes into it as soon as the eye turns a
+/// little as if it were so many times, and one whose sand shows already as if it were so much nearer, or two would take turns.
 const ASIDE: f32 = 2.5;
+const BESIDE: f32 = 1.7;
 const STAYS: f32 = 0.85;
 
 /// The sand beside a rock of a certain kind, and how much of it has come, 0 to 1.
@@ -35,12 +36,17 @@ impl Piles {
     pub fn right(&self, crowd: &Crowd, gaze: &Gaze) -> Vec<(usize, usize)> {
         let some = crowd.close.iter().filter_map(|&i| {
             let r = &crowd.rocks[i];
-            let (kind, _) = r.piled()?;
+            // what lies all in the sand has nothing beside it
+            let (kind, _) = r.piled().filter(|_| r.from[0] < r.to[0])?;
             let (middle, half) = middle(r.from, r.to);
-            // the sand reaches farther than the rock, and the eye may turn a little
-            let seen = gaze.catches(middle, half, 15. + 0.25 * r.away);
+            // the sand reaches farther than the rock
+            let aside = match [4., 15. + 0.25 * r.away].map(|near| gaze.catches(middle, half, near)) {
+                [true, _] => 1.,
+                [_, true] => BESIDE,
+                _ => ASIDE,
+            };
             let stays = self.0.iter().flatten().any(|p| p.rock == i);
-            Some((r.away * if seen { 1. } else { ASIDE } * if stays { STAYS } else { 1. }, (i, *kind)))
+            Some((r.away * aside * if stays { STAYS } else { 1. }, (i, *kind)))
         });
         let mut some: Vec<_> = some.collect();
         some.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
@@ -159,6 +165,7 @@ mod tests {
             }
             long += 1;
         }
-        assert!((long as f32) * STEP < 3.5 * CHANGE);
+        // so many at a time as there is room for besides those that show
+        assert!((long as f32) * STEP < (MANY.div_ceil(PILES - MANY) as f32 + 0.5) * CHANGE);
     }
 }
