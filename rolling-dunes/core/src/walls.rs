@@ -386,6 +386,15 @@ impl Plan {
         [self.from[0] + (i % self.n[0]) as f32 * self.cell, self.from[1] + (i / self.n[0]) as f32 * self.cell]
     }
 
+    /// Whether a point of the grid may lie in a shape.
+    fn has(&self, p: &Poly) -> bool {
+        let [from, to] = p.ends();
+        (0..2).all(|k| {
+            let on = |v: f32| (v - self.from[k]) / self.cell;
+            on(from[k]).ceil() <= on(to[k]).floor()
+        })
+    }
+
     /// Goes to all points in a shape, with how far inside each lies and which side is closest.
     async fn each(&mut self, p: &Poly, work: &mut Work, mut what: impl FnMut(&mut Column, [f32; 2], f32, usize)) {
         let [from, to] = p.ends();
@@ -406,10 +415,19 @@ impl Plan {
     }
 }
 
-/// Cuts shapes along two sets of joints until none is much wider than that.
-fn split(all: Vec<Poly>, joints: &[[f32; 2]; 2], wide: f32, dice: &mut Dice) -> Vec<Poly> {
+/// Cuts shapes along two sets of joints until none is much wider than that. Leaves out those that nobody `wants`.
+fn split(
+    all: Vec<Poly>,
+    joints: &[[f32; 2]; 2],
+    wide: f32,
+    dice: &mut Dice,
+    wants: impl Fn(&Poly) -> bool,
+) -> Vec<Poly> {
     let (mut left, mut done) = (all, vec![]);
     while let Some(p) = left.pop() {
+        if !wants(&p) {
+            continue;
+        }
         let long = joints.map(|w| p.long(w)).map(|l| l[1] - l[0]);
         if long[0].max(long[1]) < wide * dice.between(0.7, 1.7) {
             done.push(p);
@@ -455,7 +473,7 @@ pub(crate) async fn raise(
         [y / x.hypot(y), -x / x.hypot(y)]
     };
     let joints = [normal(1), normal(2)];
-    let towers = split(vec![quad.clone()], &joints, 23. * size, &mut dice);
+    let towers = split(vec![quad.clone()], &joints, 23. * size, &mut dice, |_| true);
     let all_of_it = quad;
     for t in &towers {
         // whole slabs have come off, and so the face of the wall goes from joint to joint
@@ -765,7 +783,11 @@ impl Shape<'_> {
         let (m, at, size) = (self.m, self.o.at, self.m.size());
         let pack = &self.layers.0[k];
         for (t, tower) in towers.iter().enumerate() {
-            for (c, p) in split(vec![tower.clone()], joints, pack.apart, dice).iter().enumerate() {
+            // From far away most blocks are smaller than a square of the grid, and only those with a point of it in them count.
+            // Close by all are cut, so that they are the same ones in each kind.
+            let wants = |p: &Poly| plan.cell < 10. * size.sqrt() || plan.has(p);
+            let blocks = split(vec![tower.clone()], joints, pack.apart, dice, wants);
+            for (c, p) in blocks.iter().enumerate() {
                 let block = stir(t as i32 * 64 + c as i32, pack.joints as i32, self.own);
                 // a block has flat sides, however the wall bends; but splinters do not stand out by themselves
                 let middle = p.middle();

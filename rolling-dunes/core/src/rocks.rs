@@ -1328,7 +1328,9 @@ impl Body {
 /// on the foot.
 async fn lift(t: &Raster, sand: &Raster, drifts: &Drifts, work: &mut Work) -> Raster {
     let to = [0, 1].map(|k| t.from[k] + t.n[k] as f32 * t.cell);
-    let mut r = Raster::new(t.from, to, 1.5, 0.);
+    // nobody passes over those that are only known so roughly
+    let cell = if t.cell < 3. { 1.5 } else { t.cell };
+    let mut r = Raster::new(t.from, to, cell, 0.);
     for i in 0..t.v.len() {
         if i % 64 == 0 {
             work.step(2).await;

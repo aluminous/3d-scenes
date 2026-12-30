@@ -971,22 +971,27 @@ mod tests {
     use crate::places::{Which, PLACES};
     use crate::scene::load;
 
-    /// How long it takes to break all that is seen from a place, one after the other.
+    /// How long it takes to break all that is seen from a place, one after the other, and what takes how much of that.
     #[test]
     #[ignore = "only tells numbers"]
     fn how_long() {
         for p in &PLACES {
             let land = load(p.land);
-            let t = std::time::Instant::now();
-            let all = crate::work::now(Broken::new(&land, p.at, &mut Work::default()));
-            let took = t.elapsed().as_secs_f32();
-            let near = all.bodies.iter().filter(|b| b.0 .1 < NEAR).count();
-            println!(
-                "{}: {took:.2} s for {} rocks, {near} of them near, {} triangles",
-                p.name,
-                all.bodies.len(),
-                all.left
-            );
+            let crowd = Crowd::new(&land, p.at);
+            let mut sums = std::collections::BTreeMap::<(bool, usize), (usize, f32, usize)>::new();
+            for job in crowd.jobs() {
+                let t = std::time::Instant::now();
+                let body = crowd.begin(job, &land).finish();
+                let sum = sums.entry((crowd.rocks[job.0].outcrop.mesa.is_some(), job.1)).or_default();
+                sum.0 += 1;
+                sum.1 += t.elapsed().as_secs_f32();
+                sum.2 += body.triangles.len();
+            }
+            println!("{}: {:.2} s", p.name, sums.values().map(|s| s.1).sum::<f32>());
+            for ((wall, kind), (n, took, all)) in sums {
+                let what = if wall { "walls" } else { "rocks" };
+                println!("  {what} {kind}: {n:4} in {took:.2} s, {all:7} triangles");
+            }
         }
     }
 
