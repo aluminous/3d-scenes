@@ -26,7 +26,7 @@ fn cs_init(@builtin(global_invocation_id) id: vec3u) {
   if (km >= b.x && km < b.y) {
     let g = 9.81; let u = max(F.wind.z, 0.6);
     // capillary ripples travel faster than gravity alone allows
-    let w = sqrt(g * km * (1.0 + km * km / 134000.0));
+    var w = sqrt(g * km * (1.0 + km * km / 134000.0));
     // young wind sea over a short fetch
     let fetch = 9000.0;
     let wp = 22.0 * pow(g * g / (u * fetch), 1.0 / 3.0);
@@ -43,6 +43,7 @@ fn cs_init(@builtin(global_invocation_id) id: vec3u) {
     // a little swell from elsewhere, so the open sea never looks combed
     s += 0.018 * exp(-sq(w - 0.95) / 0.03);
     let s2 = s * dd * (0.5 * g / w) / km * exp(-km * km * 0.0005);
+    w = max(round(w * LAP / TAU), 1.0) * TAU / LAP; // every wave goes round in a lap
     o = vec4f(gauss(vec3u(id.xy, c + 71u)) * sqrt(s2) * dk * 0.5, w, 1.0);
   }
   h0[(c * N + id.y) * N + id.x] = o;

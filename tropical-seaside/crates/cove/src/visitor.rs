@@ -91,6 +91,8 @@ pub struct Visitor {
     pub calm: bool,
     idle: f32,
     sway: Vec2,
+    /// How far a shell turns the head to the right and up, whatever the visitor looks at.
+    pub aside: Vec2,
 }
 
 impl Visitor {
@@ -112,10 +114,21 @@ impl Visitor {
             calm: false,
             idle: 0.0,
             sway: Vec2::ZERO,
+            aside: Vec2::ZERO,
         }
     }
 
-    pub fn go(&mut self, v: &View, cam: &mut Camera) {
+    /// The camera without what only sways it.
+    pub fn steady(&self, cam: &Camera) -> Camera {
+        Camera { yaw: cam.yaw - self.sway.x, pitch: cam.pitch - self.sway.y, ..*cam }
+    }
+
+    pub fn gliding(&self) -> bool {
+        self.glide.is_some()
+    }
+
+    /// Glide to a view, in so many seconds or in as many as the way asks for, or cut to it when the visitor wants calm.
+    pub fn go(&mut self, v: &View, time: Option<f32>, cam: &mut Camera) {
         let mut to = Camera::looking(v.pos, v.at, v.fov);
         // turn the short way round
         let turn = std::f32::consts::TAU;
@@ -128,10 +141,11 @@ impl Visitor {
         self.flying = false;
         if self.calm {
             *cam = to;
+            self.sway = Vec2::ZERO;
             self.glide = None;
         } else {
-            let time = (cam.pos.distance(to.pos) * 0.045 + 1.3).min(3.4);
-            self.glide = Some(Glide { from: *cam, to, t: 0.0, time });
+            let time = time.unwrap_or((cam.pos.distance(to.pos) * 0.045 + 1.3).min(3.4));
+            self.glide = Some(Glide { from: self.steady(cam), to, t: 0.0, time });
         }
     }
 
@@ -151,8 +165,7 @@ impl Visitor {
     #[allow(clippy::too_many_arguments)]
     pub fn step(&mut self, input: &Input, dt: f32, cam: &mut Camera, aspect: f32, land: &Terrain, water: &mut Water, swell: f32) {
         let moving = input.walk.length_squared() > 1e-4 || input.rise != 0.0;
-        cam.yaw -= self.sway.x;
-        cam.pitch -= self.sway.y;
+        *cam = self.steady(cam);
         if let Some(g) = &mut self.glide {
             g.t += dt / g.time;
             let k = smooth(0.0, 1.0, g.t);
@@ -189,6 +202,7 @@ impl Visitor {
         } else {
             vec2((self.idle * 0.31).sin() + 0.6 * (self.idle * 0.73).sin(), (self.idle * 0.43 + 1.0).sin()) * 0.0016
         };
+        self.sway += self.aside;
         cam.yaw += self.sway.x;
         cam.pitch += self.sway.y;
         self.hand(input, dt, cam, aspect, land, water);

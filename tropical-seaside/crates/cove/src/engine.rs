@@ -14,7 +14,7 @@ use crate::sea::{Sea, SeaQuality};
 use crate::shared::Shared;
 use crate::sky::{self, Sky, SkyQuality};
 use crate::terrain::*;
-use crate::visitor::{Input, VIEWS, Visitor};
+use crate::visitor::{Input, VIEWS, View, Visitor};
 use crate::water::{Water, WaterQuality};
 use crate::world::{Stage, World, WorldInputs, WorldQuality};
 use glam::{UVec4, Vec2, Vec3, vec2, vec3, vec4};
@@ -248,7 +248,7 @@ impl Engine {
         tick(0.58, "Hanging the sun").await;
         let light = Light::new(&g, &sky, &world.shadow_array);
         let post = Post::new(&g, &s, &light, out_format, q.shafts);
-        let t = post.targets(&g, size, q.scale, &water, None);
+        let t = post.targets(&g, &s, size, q.scale, &water, None);
         let mut sea = Sea::new(&g, &s, &light, &water, &SeaQuality { sectors: q.sectors, spacing: 0.27, drops: q.drops });
         let floats = Floats::new(&g, &s, &water, &world.land.v, bodies, camp.bodies.len() as u32);
         sea.attach(&g, &water, &floats.buf, &t);
@@ -370,13 +370,14 @@ impl Engine {
     }
 
     pub fn resize(&mut self, size: (u32, u32), scale: f32) {
-        if self.t.out != size {
-            self.count = 0;
-        } else if self.quality.scale == scale {
+        if (self.t.out, self.quality.scale) == (size, scale) {
             return;
         }
+        if !self.t.same_shape(size) {
+            self.count = 0;
+        }
         self.quality.scale = scale;
-        self.t = self.post.targets(&self.g, size, scale, &self.water, Some(&self.t));
+        self.t = self.post.targets(&self.g, &self.s, size, scale, &self.water, Some(&self.t));
         self.sea.attach(&self.g, &self.water, &self.floats.buf, &self.t);
         self.glow.attach(&self.g, &self.t);
     }
@@ -398,7 +399,12 @@ impl Engine {
 
     /// Glide to one of [`VIEWS`], or cut to it when the visitor wants calm.
     pub fn go(&mut self, view: usize) {
-        self.visitor.go(&VIEWS[view % VIEWS.len()], &mut self.camera);
+        self.glide(&VIEWS[view % VIEWS.len()], None);
+    }
+
+    /// The same to any view, and in so many seconds.
+    pub fn glide(&mut self, view: &View, time: Option<f32>) {
+        self.visitor.go(view, time, &mut self.camera);
         if self.visitor.calm {
             self.count = 0;
         }
@@ -413,8 +419,22 @@ impl Engine {
         }
     }
 
+    pub fn gliding(&self) -> bool {
+        self.visitor.gliding()
+    }
+
+    /// Turn the head by so much to the right and up, on top of where the visitor looks.
+    pub fn turn_aside(&mut self, by: Vec2) {
+        self.visitor.aside = by;
+    }
+
+    /// How much of the detail in leaves and branches to keep, for a card that has too much to do. 1 is all that the quality has.
+    pub fn thin_out(&mut self, share: f32) {
+        self.world.reach = self.quality.reach * share;
+    }
+
     pub fn place(&self) -> [f32; 6] {
-        let c = &self.camera;
+        let c = self.visitor.steady(&self.camera);
         [c.pos.x, c.pos.y, c.pos.z, c.yaw, c.pitch, c.fov]
     }
 
@@ -429,7 +449,27 @@ impl Engine {
         self.visitor.calm = calm;
     }
 
+    /// Start the clock over after a lap: numbers that grow for days get too coarse to move anything smoothly. Sea, foam and
+    /// clouds go on as they were, but gulls, falling leaves and smoke jump.
+    fn lap(&mut self) {
+        self.time -= LAP;
+        self.frame.cam.w -= LAP as f32;
+        self.water.lap();
+        self.sky.lap();
+        self.world.lap();
+    }
+
+    /// Draw the picture `dt` seconds after the last one. With 0 everything stands still, and it is taken that nobody has
+    /// looked for a while.
     pub fn render(&mut self, view: &TextureView, dt: f32) {
+        // out of sight if possible, but not after more than a few hours
+        if self.time > LAP && dt == 0.0 || self.time > 4.0 * LAP {
+            self.lap();
+        }
+        // a number that stays exact in the shaders; whatever counts frames does so in powers of two
+        if self.count >= 1 << 21 {
+            self.count -= 1 << 20;
+        }
         // the solver keeps a fixed step; when frames are slow the whole scene slows with it
         let dt = dt.min(self.water.longest());
         self.time += dt as f64;

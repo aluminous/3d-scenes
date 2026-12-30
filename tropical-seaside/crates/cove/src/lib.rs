@@ -21,6 +21,7 @@ mod shared;
 mod sky;
 pub mod terrain;
 mod visitor;
+pub mod wallpaper;
 mod water;
 mod wgsl;
 mod world;

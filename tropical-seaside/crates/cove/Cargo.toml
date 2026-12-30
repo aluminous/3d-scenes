@@ -8,3 +8,5 @@ description = "Castaway cove: procedural seaside scene, simulation and renderer.
 wgpu = { workspace = true, features = ["wgsl", "std"] }
 glam.workspace = true
 bytemuck.workspace = true
+metalfx = { path = "../../../metalfx" }
+controls = { path = "../../../controls" }

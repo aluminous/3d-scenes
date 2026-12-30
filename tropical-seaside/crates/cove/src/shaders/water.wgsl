@@ -42,7 +42,7 @@ fn cubic(t: texture_2d<f32>, uv: vec2f) -> vec4f {
 
 // White water heaves and tumbles: lumps a metre or so across, riding with the flow.
 fn heave(p: vec2f, dr: vec4f, wa: f32) -> f32 {
-  let a = textureSampleLevel(t_noise, s_rep, (p - dr.xy) / 6.1 + F.cam.w * 0.013, 0.5); let b = textureSampleLevel(t_noise, s_rep, (p - dr.zw) / 6.1 - F.cam.w * 0.013, 0.5);
+  let a = textureSampleLevel(t_noise, s_rep, (p - dr.xy) / 6.1 + F.cam.w * 51.0 / LAP, 0.5); let b = textureSampleLevel(t_noise, s_rep, (p - dr.zw) / 6.1 - F.cam.w * 51.0 / LAP, 0.5);
   return mix(b.g, a.g, wa) - 0.45 + 0.6 * (mix(b.b, a.b, wa) - 0.5);
 }
 

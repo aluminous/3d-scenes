@@ -4,6 +4,7 @@
 const PI = 3.14159265;
 const TAU = 6.2831853;
 const SWELLS = 6;
+const LAP = 3900.0; // the clock may start over after so many seconds, see frame.rs
 
 struct Frame {
   vp: mat4x4f,        // current, jittered

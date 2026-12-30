@@ -1,6 +1,6 @@
 //! The sea: a shallow-water solver in the cove, wind waves everywhere, foam, caustics and marks in the sand.
 
-use crate::frame::{Frame, SWELLS};
+use crate::frame::{Frame, LAP, SWELLS};
 use crate::gfx::*;
 use crate::noise::{Rng, smooth};
 use crate::shared::Shared;
@@ -299,7 +299,8 @@ impl Water {
         // significant height is four times the standard deviation
         let rms = (SHARE.iter().map(|a| a * a * 0.5).sum::<f32>()).sqrt();
         for i in 0..SWELLS {
-            let w = std::f32::consts::TAU / PERIOD[i];
+            // a whole number of times in a lap of the clock
+            let w = std::f32::consts::TAU * (LAP as f32 / PERIOD[i]).round() / LAP as f32;
             let k = w / (9.81 * OFFSHORE).sqrt();
             let a = ANGLE[i].to_radians();
             let d = vec2(a.sin(), a.cos());
@@ -371,6 +372,11 @@ impl Water {
         f.misc.y = keep;
     }
 
+    /// Start the clock over, a lap back.
+    pub fn lap(&mut self) {
+        self.clock -= LAP;
+    }
+
     /// Time the scene clock should show to agree with the solver.
     pub fn clock(&self) -> f64 {
         self.clock
@@ -378,9 +384,11 @@ impl Water {
 
     pub fn update(&mut self, g: &Gfx, s: &Shared, mips: &MipGen, enc: &mut CommandEncoder, wind: f32, dt: f32) {
         self.frame += 1;
-        let count = (dt / (self.stride() * 1.05)).ceil().clamp(1.0, 4.0);
-        self.solve(g, s, enc, count as u32, dt / count);
-        self.surface(s, enc);
+        if dt > 0.0 {
+            let count = (dt / (self.stride() * 1.05)).ceil().clamp(1.0, 4.0);
+            self.solve(g, s, enc, count as u32, dt / count);
+            self.surface(s, enc);
+        }
         enc.clear_buffer(&self.bins, 0, None);
 
         // wind waves

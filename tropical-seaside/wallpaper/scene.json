@@ -1,0 +1,38 @@
+{
+  "id": "tropical_seaside",
+  "name": "Castaway cove",
+  "about": "A tropical beach with a tent under old trees, palms, a moored boat and turquoise surf.",
+  "color": "#5fa9b8",
+  "theme": { "ink": "#f8ecd3", "paper": "#0c3337", "accent": "#e4553b", "round": 14 },
+  "uses": ["hour", "page", "tilt", "touch", "look", "zoom", "walk", "fly", "resolution", "hdr"],
+  "settings": [
+    {
+      "id": "view",
+      "name": "View",
+      "choices": [
+        "Under the trees", "At the camp", "Water's edge", "In the surf", "From the rocks", "From the sea",
+        "Another each time"
+      ],
+      "default": 0,
+      "wallpaper_only": ["Another each time"]
+    },
+    { "id": "tour", "name": "Move between views", "choices": ["Off", "On"], "default": 0, "wallpaper_only": true },
+    { "id": "burns", "name": "Camp fire", "choices": ["After dark", "Always", "Out"], "default": 0, "wallpaper_only": true },
+    { "id": "wind", "name": "Wind", "from": 0, "to": 14, "default": 5 },
+    { "id": "swell", "name": "Swell", "from": 0.2, "to": 1.6, "default": 0.7 },
+    { "id": "clouds", "name": "Clouds", "from": 0, "to": 1, "default": 0.38 }
+  ],
+  "live": [
+    { "id": "hand", "name": "Dragging", "choices": ["Looks around", "Touches water and sand"], "default": 0 },
+    { "id": "fire", "name": "Camp fire", "toggle": true },
+    { "id": "passes", "name": "Let the day pass", "toggle": true },
+    { "id": "wind", "step": 0.5, "unit": "m/s" },
+    { "id": "swell", "step": 0.05, "unit": "m" },
+    { "id": "clouds", "step": 0.02 }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["view", "tour", "hand", "fire", "burns", "motion"] },
+    { "name": "Weather", "controls": ["hour", "passes", "wind", "swell", "clouds", "sound"] },
+    { "name": "Performance", "controls": ["performance"] }
+  ]
+}

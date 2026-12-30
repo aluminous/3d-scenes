@@ -27,7 +27,8 @@ fn load(p: vec2i) -> vec3f { return textureLoad(t_img, clamp(p, vec2i(0), vec2i(
   c *= exposure;
   let q = i.uv - 0.5;
   c *= 1.0 - dot(q, q) * 0.42;
-  var o = film(c);
+  let by = above(c);
+  var o = film(c / by);
   // grade: lift greens and turquoise a touch, warm the lights, cool the shadows
   let l = lum(o);
   o = mix(vec3f(l), o, 1.16);
@@ -36,5 +37,5 @@ fn load(p: vec2i) -> vec3f { return textureLoad(t_img, clamp(p, vec2i(0), vec2i(
   o = sat3(o);
   let srgb = select(1.055 * pow(o, vec3f(1.0 / 2.4)) - 0.055, o * 12.92, o <= vec3f(0.0031308));
   let g = hash2i(px, u32(F.misc.x)).x - 0.5;
-  return vec4f(srgb + g * (1.5 / 255.0), 1.0);
+  return vec4f(brighter(srgb, by) + g * (1.5 / 255.0), 1.0);
 }

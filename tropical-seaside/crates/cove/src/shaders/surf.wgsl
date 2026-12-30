@@ -60,8 +60,8 @@ fn cs_foam(@builtin(global_invocation_id) id: vec3u) {
   let front = max(-dot(g, v) / max(speed, 0.05), 0.0);
   // a crest does not give way everywhere at once
   let at = F.sim.xy + (vec2f(p) + 0.5) * dx;
-  let hold = textureSampleLevel(t_noise, s_rep, at * vec2f(0.043, 0.018) + vec2f(0.0, F.cam.w * 0.011), 0.0).r * 0.75
-           + textureSampleLevel(t_noise, s_rep, at * vec2f(0.17, 0.09) - vec2f(0.0, F.cam.w * 0.02), 0.0).b * 0.35;
+  let hold = textureSampleLevel(t_noise, s_rep, at * vec2f(0.043, 0.018) + vec2f(0.0, F.cam.w * 43.0 / LAP), 0.0).r * 0.75
+           + textureSampleLevel(t_noise, s_rep, at * vec2f(0.17, 0.09) - vec2f(0.0, F.cam.w * 78.0 / LAP), 0.0).b * 0.35;
   let ease = 0.72 + 1.15 * smoothstep(0.42, 0.68, hold);
   var brk = smoothstep(0.10 * ease, 0.40 * ease, rise) * smoothstep(0.03, 0.10, h)
           + smoothstep(0.22 * ease, 0.62 * ease, front) * smoothstep(0.3, 1.2, speed) * smoothstep(0.03, 0.12, h);

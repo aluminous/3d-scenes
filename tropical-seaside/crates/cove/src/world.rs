@@ -1,7 +1,7 @@
 //! Solid world on the GPU: geometry pool, instances, culling, shadow cascades and draws.
 
 use crate::camera::Camera;
-use crate::frame::{CASCADES, Frame};
+use crate::frame::{CASCADES, Frame, LAP};
 use crate::gfx::*;
 use crate::mesh::*;
 use crate::shared::Shared;
@@ -346,7 +346,8 @@ pub struct World {
     cascades: [(Mat4, Vec4); CASCADES],
     due: [bool; CASCADES],
     last_key: Vec3,
-    reach: f32,
+    /// Scales the distances at which things lose detail.
+    pub reach: f32,
     pub land: Tex,
     p_solid: RenderPipeline,
     p_solid_part: RenderPipeline,
@@ -608,6 +609,11 @@ impl World {
             f.csm[i] = self.cascades[i].0;
             f.csm_info[i] = self.cascades[i].1;
         }
+    }
+
+    /// The clock has started over, a lap back.
+    pub fn lap(&mut self) {
+        self.shown.iter_mut().for_each(|s| s.since -= LAP as f32);
     }
 
     /// Choose what every view draws this frame.

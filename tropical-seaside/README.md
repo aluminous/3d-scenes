@@ -30,7 +30,8 @@ With `--time` it also lists how long each pass and each step of the start took. 
 | Path | What it holds |
 |---|---|
 | `crates/cove` | The scene and its renderer. Knows nothing about the web, so other shells can use it. |
-| `crates/cove-web` | A thin WebAssembly shell, and the page around it in `web/`. The controls come from `web/scene.json` and `../controls/web`. |
+| `crates/cove-web` | A thin WebAssembly shell, and the page around it in `web/`. The controls come from `wallpaper/scene.json` and `../controls/web`. |
+| `wallpaper/` | What the wallpaper app wants to know: the controls, which the page shares, and a picture for its list. The calls that the app makes are in `crates/cove/src/wallpaper.rs`. |
 | `crates/cove-shot` | Draws single pictures from the command line. |
 
 In `crates/cove/src`, each Rust file has shaders of a similar name in `shaders/`:
@@ -61,6 +62,11 @@ controls, F is full screen, M is sound.
 
 ## Good to know
 
+- As a wallpaper it shows one of the six views, or goes from one to the next every 40 seconds. Changing home screens and
+  tilting the phone turn the head, and a finger draws through water and sand. A change of quality takes a new `Engine`.
+- The clock starts over after 65 minutes (`LAP`), when nobody looks, or after 4 hours and 20 minutes if somebody always does.
+  Swell, waves and foam repeat exactly after that time, so anything new that follows the clock should do so as well, or it
+  jumps then, as gulls and falling leaves do.
 - Units are metres. y points up with the waterline at 0, and the open sea lies towards -z.
 - Everything grows from fixed seeds, so the cove is the same on every visit. Each kind of thing has its own `Rng`, which
   is drawn from in a fixed order: one call more or less changes all that this generator places afterwards.

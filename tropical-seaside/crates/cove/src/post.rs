@@ -94,18 +94,23 @@ pub struct Post {
     p_up: RenderPipeline,
     p_expose: ComputePipeline,
     p_final: RenderPipeline,
+    l_stretch: BindGroupLayout,
+    p_stretch: RenderPipeline,
     ev: Buffer,
 }
 
 impl Targets {
-    /// Give back the memory at once rather than when the browser gets round to it. Keeps what `Post::targets` can use
-    /// again: the picture so far, when only the render size changes.
-    fn free(&self, out: (u32, u32)) {
+    /// Give back the memory at once rather than when the browser gets round to it, but not that of the picture so far:
+    /// `Post::targets` may still want it.
+    fn free(&self) {
         let sized = self.gbuf.iter().chain(&self.ao).chain([&self.depth, &self.lit, &self.under, &self.under_depth, &self.shafts]);
         sized.for_each(|t| t.t.destroy());
-        if self.out != out {
-            self.hist.iter().chain(&self.seen).chain(&self.bloom).for_each(|t| t.t.destroy());
-        }
+    }
+
+    /// Whether a picture of this size shows the same, only larger or smaller.
+    pub fn same_shape(&self, out: (u32, u32)) -> bool {
+        let aspect = |s: (u32, u32)| s.0 as f32 / s.1 as f32;
+        (aspect(out) / aspect(self.out) - 1.0).abs() < 0.02
     }
 }
 
@@ -154,8 +159,13 @@ impl Post {
         let ev = g.buffer("exposure", 16, BufferUsages::STORAGE);
 
         let l_final = g.layout(FS, &[B::Tex, B::Tex, B::Buf]);
-        let m = g.shader("final", &[&common, "const SHARPEN = 0.55;", wgsl!("final")]);
+        let beyond = metalfx::brighter(out_format);
+        let m = g.shader("final", &[&common, "const SHARPEN = 0.55;", &beyond, wgsl!("final")]);
         let p_final = g.fullscreen("final", &[l0, &l_final], &m, "fs", &[target(out_format)]);
+
+        let l_stretch = g.layout(FS, &[B::Tex, B::Tex]);
+        let m = g.shader("stretch", &[&common, wgsl!("stretch")]);
+        let p_stretch = g.fullscreen("stretch", &[l0, &l_stretch], &m, "fs", &[target(HDR), target(TextureFormat::R16Float)]);
         Self {
             l_ao,
             l_light,
@@ -174,13 +184,15 @@ impl Post {
             p_up,
             p_expose,
             p_final,
+            l_stretch,
+            p_stretch,
             ev,
         }
     }
 
     /// Make what a picture of size `out` needs. `old` is what was used so far, and of no use afterwards.
-    pub fn targets(&self, g: &Gfx, out: (u32, u32), scale: f32, water: &Water, old: Option<&Targets>) -> Targets {
-        old.iter().for_each(|t| t.free(out));
+    pub fn targets(&self, g: &Gfx, s: &Shared, out: (u32, u32), scale: f32, water: &Water, old: Option<&Targets>) -> Targets {
+        old.iter().for_each(|t| t.free());
         let part = |n: u32, k: f32| ((n as f32 * k).round() as u32).max(8);
         let size = (part(out.0, scale), part(out.1, scale));
         let half = (size.0.div_ceil(2), size.1.div_ceil(2));
@@ -201,6 +213,12 @@ impl Post {
                 (1..=BLOOM as u32).map(|i| g.tex("bloom", (out.0 >> i).max(1), (out.1 >> i).max(1), HDR, RT)).collect::<Vec<_>>(),
             ),
         };
+        if let Some(t) = old.filter(|t| t.out != out) {
+            if t.same_shape(out) {
+                g.once(|enc| self.stretch(g, s, enc, t, &hist, &seen));
+            }
+            t.hist.iter().chain(&t.seen).chain(&t.bloom).for_each(|t| t.t.destroy());
+        }
 
         let b_ao = g.bind("ao", &self.l_ao, &[R::V(&depth.v), R::V(&gbuf[1].v), R::V(&ao[1].v)]);
         let b_blur = g.bind("ao blur", &self.l_ao, &[R::V(&depth.v), R::V(&gbuf[1].v), R::V(&ao[0].v)]);
@@ -254,6 +272,18 @@ impl Post {
             b_up,
             b_expose,
             b_final,
+        }
+    }
+
+    fn stretch(&self, g: &Gfx, s: &Shared, enc: &mut CommandEncoder, from: &Targets, hist: &[Tex; 2], seen: &[Tex; 2]) {
+        for k in 0..2 {
+            let from = g.bind("stretch", &self.l_stretch, &[R::V(&from.hist[k].v), R::V(&from.seen[k].v)]);
+            let black = Some(Color::BLACK);
+            let mut p = color_pass(enc, "stretch", &[(&hist[k].v, black), (&seen[k].v, black)], None);
+            p.set_pipeline(&self.p_stretch);
+            p.set_bind_group(0, &s.bind, &[]);
+            p.set_bind_group(1, &from, &[]);
+            p.draw(0..3, 0..1);
         }
     }
 

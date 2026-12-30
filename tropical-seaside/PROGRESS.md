@@ -29,19 +29,23 @@ build it.
 - Shadow maps beyond the nearest one take turns and hold only what the view can meet. No shade goes missing while
   walking, or while turning by up to 180 degrees a second at 15 frames a second.
 
+- A wallpaper (`crates/cove/src/wallpaper.rs`): the calls that `../wallpaper-app/INTERFACE.md` asks for, with the six
+  views, a slow tour, the camp fire, wind, swell and clouds as settings. Drawn on a computer through the app's own calls:
+  views, hours, home screens, tilt, hands, any share of the pixels, a change of quality, and brighter than white. The views
+  of the page look the same as before.
+- The clock starts over, so nothing gets coarse after hours, and the sea goes on as if nothing had happened.
+- A change of resolution keeps the picture so far, stretched, instead of starting with grain.
+
 ## In progress
 
-- Nothing. Work is paused since 24 December 2026, 22:15 UTC. The version on main is complete and works.
+- Nothing.
 
 ## Next
 
-- Shape the core for `../wallpaper-app/INTERFACE.md`: asked for, not started. On paper its three calls fit. Missing are
-  - a thin `wallpaper.rs` that maps them onto `Engine::new`, `resize` and `render`; a change of quality means a new engine;
-  - a way to look around without walking: the six views as a setting, or a slow camera path;
-  - a clock that wraps, see "Held off";
-  - a list of the limits it needs above `downlevel_defaults()`. Today it asks for WebGPU's defaults, and its water uses all
-    16 textures that a shader may have;
-  - `wallpaper/scene.json` and `wallpaper/thumb.webp`.
+- Try the wallpaper on a phone: its speed, and whether coming back after hours, when the whole sky is painted at once, shows
+  as a stutter.
+- Look at the page in a browser once more: the engine has changed for the wallpaper, and so has the place of its
+  `scene.json`. It builds, and Chrome's shader compiler takes all shaders, but it has not run in a browser since.
 - Browser checks not repeated on the last build: window sizes with the engine running, and memory. The last change to the
   layout was measured at 18 window sizes without the engine.
 
@@ -57,7 +61,6 @@ Worth knowing, but each has a price or needs a real device to judge.
 | Let palms and trees close by cast the shade of their simpler versions | A quarter fewer triangles in the shadow maps | Tried: palms paint broad stripes on themselves, and trees shade the sand more than their crowns explain |
 | Draw the nearest things first | 6 % fewer pixels drawn only to be covered | Tried and counted: too little for the code it takes |
 | Keep marks in the sand in 16 bits | 7 MB | Needs packing by hand in two shaders |
-| Count time and frames in whole periods instead of since the start | Smooth motion after about ten hours, and soft noise after three days | Matters for a wallpaper, not for a page: do it with the port |
 | Rounder tops on the tallest clouds | A few of them rise to a point | Tried eleven ways: rounder in one place, a new spike in another |
 | Compile the engine while it downloads | A shorter start | The loading bar could no longer tell how far the download is |
 

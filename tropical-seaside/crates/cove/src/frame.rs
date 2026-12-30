@@ -4,6 +4,8 @@ use glam::{Mat4, UVec4, Vec4};
 
 pub const SWELLS: usize = 6;
 pub const CASCADES: usize = 4;
+/// Seconds after which the clock may start over: the sea and its foam repeat after that long. The same as in `common.wgsl`.
+pub const LAP: f64 = 3900.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, Default)]
@@ -105,4 +107,17 @@ pub fn scatter() -> [[UVec4; 32]; 2] {
         out[i / 512][i / 16 % 32][i / 4 % 4] |= (r * 256 / (N * N) as u32) << (i % 4 * 8);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shaders_know_how_long_a_lap_is() {
+        assert!(include_str!("shaders/common.wgsl").contains(&format!("const LAP = {LAP:?};")));
+        // foam comes in generations of 1.3 seconds
+        let rounds = LAP / 1.3;
+        assert!((rounds - rounds.round()).abs() < 1e-6);
+    }
 }

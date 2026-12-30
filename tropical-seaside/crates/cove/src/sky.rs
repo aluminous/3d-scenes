@@ -1,6 +1,6 @@
 //! Atmosphere tables, cloud panorama, reflections and ambient light.
 
-use crate::frame::Frame;
+use crate::frame::{Frame, LAP};
 use crate::gfx::*;
 use crate::shared::Shared;
 use crate::wgsl::wgsl;
@@ -41,6 +41,8 @@ pub struct Sky {
     /// Which panorama is shown first, shown second and being painted.
     order: [usize; 3],
     times: [f32; 3],
+    /// What the clock has lost by starting over. The clouds drift on regardless.
+    gone: f64,
     tile: u32,
     /// Panoramas still to repaint quickly after a change of light.
     hurry: u32,
@@ -170,6 +172,7 @@ impl Sky {
             pano,
             order: [0, 1, 2],
             times: [0.0; 3],
+            gone: 0.0,
             tile: 0,
             hurry: 0,
             rush: 4,
@@ -238,12 +241,20 @@ impl Sky {
         self.hurry = 0;
     }
 
+    /// The clock has started over, a lap back.
+    pub fn lap(&mut self) {
+        self.gone += LAP;
+        self.times = self.times.map(|t| t - LAP as f32);
+    }
+
     pub fn update(&mut self, g: &Gfx, s: &Shared, mips: &MipGen, enc: &mut CommandEncoder, f: &Frame, cover: f32) {
         self.frame += 1;
         let time = f.cam.w;
         let (tw, th) = (self.pano[0].t.width() / TILES, self.pano[0].t.height() / TILES);
         let quality = self.quality;
-        let note = |i: u32, origin, time| {
+        let gone = self.gone;
+        let note = |i: u32, origin, time: f32| {
+            let time = (gone + time as f64) as f32;
             let data = CloudPass { origin, time, cover, quality, pad: [0.0; 3] };
             g.queue.write_buffer(&self.passes, i as u64 * 256, bytemuck::bytes_of(&data));
         };

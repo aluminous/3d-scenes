@@ -100,7 +100,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "controls",
- "glam",
+ "glam 0.34.4",
  "metalfx",
  "timer",
  "wgpu",
@@ -206,6 +206,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cove"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "controls",
+ "glam 0.30.10",
+ "metalfx",
+ "wgpu",
+]
+
+[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -232,7 +243,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "controls",
- "glam",
+ "glam 0.34.4",
  "half",
  "metalfx",
  "wgpu",
@@ -311,7 +322,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "controls",
- "glam",
+ "glam 0.34.4",
  "grow",
  "libm",
  "wgpu",
@@ -339,6 +350,15 @@ dependencies = [
  "futures-task",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "glam"
+version = "0.30.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19fc433e8437a212d1b6f1e68c7824af3aed907da60afa994e7f542d18d12aa9"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]
@@ -830,7 +850,7 @@ dependencies = [
  "bytemuck",
  "controls",
  "fontdue",
- "glam",
+ "glam 0.34.4",
  "js-sys",
  "metalfx",
  "wasm-bindgen",
@@ -1122,6 +1142,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "scene-tropical-seaside"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "controls",
+ "cove",
+ "log",
+ "metalfx",
+ "pollster",
+ "raw-window-handle",
+ "wgpu",
+]
+
+[[package]]
 name = "scene-unfinished-city"
 version = "0.1.0"
 dependencies = [
@@ -1233,7 +1267,7 @@ version = "0.1.0"
 dependencies = [
  "controls",
  "forest",
- "glam",
+ "glam 0.34.4",
  "grow",
  "image-webp",
  "miniz_oxide 0.9.1",
