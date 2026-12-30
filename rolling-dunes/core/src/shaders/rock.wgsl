@@ -738,14 +738,19 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   let open = v.light.x*(1. - 0.5*sat(s.hollow))*(1. - 0.6*s.crack)*s.sky;
   let from_ = p + n0*select(0.06 + 0.05*min(v.more.x, 3.), 0.10, wall_);
   var sun = v.light.y*s.lamp;
-  let facing = dot(n, lamp);
+  // The flatter it comes in, the more of what is uneven lies in the shade of the rest, and the less of that there is to see
+  let grazes = dot(n0, lamp);
+  let facing = mix(grazes, dot(n, lamp), 0.3 + 0.7*smoothstep(0., 0.45, grazes));
   // what looks away gets nothing of it anyway
   if sun > 0. && facing > -0.25 {
-    // where the lamp only just gets over a face, that would lie in the shade of its own steps in the lamp's picture
-    let grazes = dot(n0, lamp);
     // the lamp cuts the chips of a wall otherwise than the eye does: what is so close to a point may be that point itself
     let itself = select(vec3f(0.), 0.04*n0 + 0.2*lamp, wall_);
-    sun *= beside_rock(from_ + itself, n0*(1. + 2.2*sat(1. - 2.5*grazes)), across)*smoothstep(-0.12, 0.05, grazes);
+    // all of it together gets no more than a smooth face would
+    let even = max(grazes + 0.04, 0.);
+    let less = max(1. - even/0.55, 0.);
+    let all_ = even/(even + 0.04*less*less + 1e-5);
+    // where the lamp only just gets over a face, that would lie in the shade of its own steps in the lamp's picture
+    sun *= all_*beside_rock(from_ + itself, n0*(1. + 2.2*sat(1. - 2.5*grazes)), across);
   }
   let m = max(facing, 0.);
   let v_n = max(dot(n, -d), 0.03);
