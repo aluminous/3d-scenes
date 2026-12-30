@@ -25,7 +25,7 @@ pub enum Kind {
 
 /// The way the wind of today blows, in degrees from x toward y. Light, ripples and dust of all places go with it.
 pub const TODAY: [f32; 2] = [35., 80.];
-/// So much sand at least covers the plate of rock wherever nothing stands out of it.
+/// So much sand at least covers the plate of rock in the beginning, wherever nothing stands out of it.
 pub(crate) const COVER: f32 = 1.2;
 
 /// How deep the sand lies.
@@ -186,11 +186,71 @@ impl Ground {
         now(self.all_sands(&mut Work::default()))
     }
 
+    /// Where sand lies on rock that belongs to the dunes: it leads up there from the foot of the rock. What lies on top of a
+    /// wall by itself does not, and the rock shows that (`rock.wgsl`).
+    async fn climbs(&self, heights: &[f32], work: &mut Work) -> Vec<bool> {
+        /// Sand lies no steeper than that, with some room to spare.
+        const STEEP: f32 = 0.85;
+        let [w, h] = self.size.map(|n| n as i32);
+        let next = |i: usize, dx: i32, dy: i32| {
+            let (x, y) = (i as i32 % w + dx, i as i32 / w + dy);
+            if self.round {
+                Some((y.rem_euclid(h) * w + x.rem_euclid(w)) as usize)
+            } else {
+                ((0..w).contains(&x) && (0..h).contains(&y)).then_some((y * w + x) as usize)
+            }
+        };
+        const SIDES: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        let mut on: Vec<bool> = self.stone.iter().map(|s| !s).collect();
+        work.stop().await;
+        let thick = |i: usize| self.sand[i] >= 0.25 * self.cell;
+        let near = |i: usize, j: usize| (heights[i] - heights[j]).abs() < STEEP * self.cell;
+        let mut open: Vec<usize> = vec![];
+        let some: Vec<usize> = (0..on.len()).filter(|i| self.stone[*i] && thick(*i)).collect();
+        work.stop().await;
+        for i in &some {
+            let from = SIDES.iter().filter_map(|(x, y)| next(*i, *x, *y)).any(|j| !self.stone[j] && near(*i, j));
+            if from {
+                open.push(*i);
+            }
+        }
+        work.step(1 + some.len() as u32 / 200).await;
+        let mut many = 0;
+        while let Some(i) = open.pop() {
+            if !std::mem::replace(&mut on[i], true) {
+                open.extend(
+                    (SIDES.iter().filter_map(|(x, y)| next(i, *x, *y))).filter(|j| !on[*j] && thick(*j) && near(i, *j)),
+                );
+                many += 1;
+                if many % 256 == 0 {
+                    work.step(2).await;
+                }
+            }
+        }
+        // It ends before the edge of a cliff, or it would hang down there like a curtain
+        let edge: Vec<usize> = (some.into_iter())
+            .filter(|i| {
+                on[*i]
+                    && (0..25).any(|k| {
+                        let (x, y) = (k % 5 - 2, k / 5 - 2);
+                        let far = (x as f32).hypot(y as f32) * self.cell;
+                        next(*i, x, y).is_some_and(|j| heights[*i] - heights[j] > 1.3 * far + 0.5)
+                    })
+            })
+            .collect();
+        work.step(1 + edge.len() as u32 / 64).await;
+        for i in edge {
+            on[i] = false;
+        }
+        on
+    }
+
     pub(crate) async fn all_sands(&self, work: &mut Work) -> Vec<f32> {
         let mut heights = self.heights();
         work.stop().await;
         let w = self.size[0];
-        let bare = |i: usize| self.stone[i] && self.sand[i] < 0.25 * self.cell;
+        let climbs = self.climbs(&heights, work).await;
+        let bare = |i: usize| !climbs[i];
         let mut known = Vec::with_capacity(heights.len());
         for y in 0..self.size[1] {
             known.extend((0..w).map(|x| {
@@ -222,12 +282,18 @@ impl Ground {
             let i = i / (w / 2) * 2 * w + i % (w / 2) * 2;
             [i, i + 1, i + w, i + w + 1].iter().map(|k| v(*k)).sum::<f32>() / 4.
         };
-        if self.floor.shows {
+        // what stands out of the ground is no part of it
+        let sand = |i: usize| if self.stone[i] { COVERED } else { self.sand[i].min(COVERED) };
+        let thin = (0..w * h).any(|i| sand(i) < COVERED);
+        work.stop().await;
+        if thin {
+            let byte = |v: f32| (v * 255.).round() as u8;
             for y in 0..h / 2 {
-                // rock is not a part of the floor
-                let sand = |i: usize| if self.rock[i] > self.floor.high + 0.01 { COVERED } else { self.sand[i] };
-                let row = (0..w / 2).map(|x| (four(y * (w / 2) + x, &sand) / COVERED).min(1.));
-                skin.cover.extend(row.map(|v| (v * 255.).round() as u8));
+                skin.cover.extend((0..w / 2).map(|x| byte(four(y * (w / 2) + x, &sand) / COVERED)));
+                if self.floor.shows {
+                    let clay = |i: usize| f32::from(u8::from(self.rock[i] <= self.floor.high + 0.01));
+                    skin.clay.extend((0..w / 2).map(|x| byte(four(y * (w / 2) + x, &clay))));
+                }
                 work.step(w as u32 / 64).await;
             }
         }
@@ -260,8 +326,7 @@ impl Ground {
     }
 
     async fn finely(&self, size: [usize; 2], cell: f32, corner: [f32; 2], work: &mut Work) -> Vec<f32> {
-        let heights = self.heights();
-        work.step(5 * STOP).await;
+        let heights = self.all_sands(work).await;
         self.between(&heights, size, cell, corner, work).await
     }
 
@@ -379,7 +444,10 @@ pub(crate) async fn stand(
     let mut on = vec![false; to.rock.len()];
     for (number, o) in all {
         let k = 100 + number as u32 * 31;
-        let far = o.half[0].max(o.half[1]) * 2.2;
+        let far = match &o.mesa {
+            None => o.half[0].max(o.half[1]) * 2.2,
+            Some(m) => m.corners.iter().flatten().fold(0f32, |far, c| far.max(c.abs())),
+        };
         // as the land goes round, each may come in from the other side, too
         let by = side.map_or(vec![0.], |s| vec![-s, 0., s]);
         for (bx, by) in by.iter().flat_map(|a| by.iter().map(move |b| (*a, *b))) {
@@ -392,6 +460,14 @@ pub(crate) async fn stand(
                 work.step(1 + ends[0].len() as u32 / 8).await;
                 for i in ends[0].clone() {
                     let (x, y) = (to.corner[0] + i as f32 * cell - bx, to.corner[1] + j as f32 * cell - by);
+                    if let Some(m) = &o.mesa {
+                        let (h, i) = (m.bulk(o.at, [x - o.at[0], y - o.at[1]], cell), j * wide + i);
+                        if h > to.rock[i] {
+                            to.rock[i] = h;
+                            on[i] = true;
+                        }
+                        continue;
+                    }
                     let [u, v] = o.place(number, x, y);
                     let r = u.hypot(v);
                     if r > 2.2 {
@@ -486,12 +562,12 @@ pub struct Recipe {
 impl Recipe {
     pub fn new(kind: Kind, seed: u32) -> Self {
         let dice = |k: i32| crate::rocks::hash(seed as i32, k, 4711);
-        let (side, size) = match kind {
-            Kind::Erg => (8192., 1.),
-            Kind::Pan => (2048., 0.4),
+        let (side, size, tall) = match kind {
+            Kind::Erg => (8192., 1., 90. + 30. * dice(11)),
+            Kind::Pan => (2048., 0.4, 42. + 14. * dice(11)),
         };
         let turns = [[1, 1], [1, 0], [0, 1], [1, -1], [1, 2], [2, 1]][(dice(1) * 5.99) as usize];
-        let bed = Bedrock { side, size, turns, at: dice(2), much: 0.3 + 0.45 * dice(3), seed };
+        let bed = Bedrock { side, size, turns, at: dice(2), much: 0.3 + 0.45 * dice(3), seed, tall };
         let rocks = bed.outcrops().into();
         let r = &REGIONS[region(seed)];
         let first = dice(4) * 360.;
@@ -503,8 +579,8 @@ impl Recipe {
     /// The land of the scene as it was from the beginning, but for the bedrock.
     pub fn first(kind: Kind) -> Self {
         let bed = match kind {
-            Kind::Erg => Bedrock { side: 8192., size: 1., turns: [1, 1], at: 0.86, much: 0.5, seed: 1 },
-            Kind::Pan => Bedrock { side: 2048., size: 0.4, turns: [1, 1], at: 0.05, much: 0.5, seed: 1 },
+            Kind::Erg => Bedrock { side: 8192., size: 1., turns: [1, 1], at: 0.86, much: 0.5, seed: 1, tall: 105. },
+            Kind::Pan => Bedrock { side: 2048., size: 0.4, turns: [1, 1], at: 0.05, much: 0.5, seed: 1, tall: 48. },
         };
         let rocks = bed.outcrops().into();
         Self {
@@ -524,7 +600,9 @@ impl Recipe {
         TODAY[self.kind as usize]
     }
 
-    /// Gives a ground its bedrock, and lets the surface be as high as `heights` tells.
+    /// Gives a ground its bedrock, and lets the surface be as high as `heights` tells. `least`: so thick at least the sand lies
+    /// on the plate, in meters.
+    #[allow(clippy::too_many_arguments)]
     pub fn lay(
         &self,
         size: [usize; 2],
@@ -533,8 +611,9 @@ impl Recipe {
         round: bool,
         heights: &[f32],
         floor: Floor,
+        least: f32,
     ) -> Ground {
-        now(self.lays(size, cell, corner, round, heights, floor, &mut Work::default()))
+        now(self.lays(size, cell, corner, round, heights, floor, least, &mut Work::default()))
     }
 
     /// The plate of rock below the sand.
@@ -560,13 +639,14 @@ impl Recipe {
         round: bool,
         heights: &[f32],
         floor: Floor,
+        least: f32,
         work: &mut Work,
     ) -> Ground {
         let mut rock = self.plate(size, cell, corner, work).await;
         rock.iter_mut().for_each(|r| *r = r.max(floor.high));
         let mut ground = Ground { size, cell, corner, sand: vec![], rock, round, stone: vec![], floor, red: vec![] };
         // the floor may lie bare, the rock beside it does not
-        let least = |r: f32| if floor.shows { (r - floor.high).min(COVER) } else { COVER };
+        let least = |r: f32| if floor.shows { (r - floor.high).min(least) } else { least };
         ground.sand = heights.iter().zip(&ground.rock).map(|(h, r)| (h - r).max(least(*r))).collect();
         let all = self.rocks.iter().copied().enumerate();
         let rocks = stand(all, Some(self.bed.side), &mut ground, work).await;
@@ -608,7 +688,7 @@ impl Recipe {
                 sands[i] + low[i] * (plate + 0.3 * (sands[i] - plate).max(0.) - sands[i])
             })
             .collect();
-        let ground = self.lay([n; 2], cell, [0.; 2], true, &heights, Floor::DEEP);
+        let ground = self.lay([n; 2], cell, [0.; 2], true, &heights, Floor::DEEP, COVER);
         let near = (0..n * n).map(|i| if rocky(i) > 0.02 || ground.stone[i] || also[i] { 1. } else { 0. }).collect();
         let near = soft(near, 14).iter().map(|v| (v * 12.).min(1.)).map(|v| v * v * (3. - 2. * v)).collect();
         (ground, near)
@@ -637,8 +717,8 @@ impl Recipe {
                         work.step(12).await;
                     }
                 }
-                let mut ground =
-                    self.lays([n; 2], cell, [0.; 2], true, &flat, Floor { high: 0., shows: false }, work).await;
+                let floor = Floor { high: 0., shows: false };
+                let mut ground = self.lays([n; 2], cell, [0.; 2], true, &flat, floor, COVER, work).await;
                 // over the plate it lies on top of that
                 for i in 0..n * n {
                     ground.sand[i] = ground.sand[i].max(flat[i] * f32::from(ground.sand[i] > 0.));
@@ -651,7 +731,7 @@ impl Recipe {
                 let (n, cell) = (512, 4.);
                 let sand = numbers(n, cell, -DEEP.high, 14., 0.032, self.seed + 21, work).await;
                 let flat: Vec<f32> = sand.iter().map(|s| s + DEEP.high).collect();
-                let mut ground = self.lays([n; 2], cell, [0.; 2], true, &flat, DEEP, work).await;
+                let mut ground = self.lays([n; 2], cell, [0.; 2], true, &flat, DEEP, COVER, work).await;
                 ground.red = vec![[1.; 2]; n * n];
                 (ground, 300)
             }
@@ -682,7 +762,7 @@ impl Recipe {
         let heights = first.finely([n; 2], cell, [0.; 2], work).await;
         work.stop().await;
         let floor = self.floor(&heights);
-        let mut ground = self.lays([n; 2], cell, [0.; 2], true, &heights, floor, work).await;
+        let mut ground = self.lays([n; 2], cell, [0.; 2], true, &heights, floor, 0., work).await;
         self.stir(&mut ground, long, high, work).await;
         ground.red = first.reds(1, [n; 2], cell, [0.; 2], work).await;
         (ground, steps)
@@ -703,7 +783,7 @@ impl Recipe {
         let work = &mut Work::default();
         let Level { cell, corner, heights, skin } = land::raw(file, work).await;
         let floor = self.floor(&heights);
-        let mut ground = self.lays([land::N; 2], cell, corner, true, &heights, floor, work).await;
+        let mut ground = self.lays([land::N; 2], cell, corner, true, &heights, floor, 0., work).await;
         ground.red = skin.reds(work).await;
         (ground, 150)
     }
@@ -725,7 +805,7 @@ impl Recipe {
         let corner = [0, 1]
             .map(|k| from.corner[k] + ((middle[k] - 512. * cell - from.corner[k]) / from.cell).round() * from.cell);
         let heights = from.finely([n; 2], cell, corner, work).await;
-        let mut ground = self.lays([n; 2], cell, corner, false, &heights, from.floor, work).await;
+        let mut ground = self.lays([n; 2], cell, corner, false, &heights, from.floor, 0., work).await;
         if self.kind == Kind::Erg && cell > 1. {
             self.stir(&mut ground, 18., 0.9, work).await;
             ground.red = from.reds(0, [n; 2], cell, corner, work).await;

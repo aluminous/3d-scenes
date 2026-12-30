@@ -1,0 +1,840 @@
+//! The tableland (`bedrock.rs`), and what the ages have left of it: walls, mesas and towers of sandstone, whose feet lie under
+//! the sand. All over a land the same layers lie one on the other: thick ones that stand as walls, thin ones that crumble
+//! into a slope, thick ones again, and pale ones at the top, which wear into domes. Joints cut each piece into columns that
+//! bulge out between them. Unlike smaller rocks (`rocks.rs`) such a piece is not a heap of blocks but one surface without a
+//! hole: that of all points that are as far behind the face of the wall as the weather has got there.
+
+use crate::land::Land;
+use crate::lens::{cross, dot, unit, V3};
+use crate::rocks::{
+    again, bytes, cut, hash, noise, stir, Corner, Dice, Ground, Heap, Outcrop, Part, Place, Poly, Raster, NONE,
+};
+use crate::work::Work;
+
+/// The surface is made of squares of this size, in meters, or of larger ones far away.
+pub const FINEST: f32 = 1.1;
+
+/// A piece of the tableland between four joints.
+#[derive(Clone, Copy, Debug)]
+pub struct Mesa {
+    /// Where the joints cross, against its middle, round to the left. The second and the fourth side run along the tableland.
+    pub corners: [[f32; 2]; 4],
+    /// How far its wall stands back from each joint, from one corner to the next, in meters.
+    pub back: [f32; 4],
+    /// Where the weather gets at it from the side. Beyond the others the next piece is close.
+    pub free: [bool; 4],
+    /// How high the lowest layer lies at its middle, and how that rises toward x and y.
+    pub foot: f32,
+    pub dip: [f32; 2],
+    /// How much of the layers is still there, in meters from the lowest one, and how much there was.
+    pub kept: f32,
+    pub tall: f32,
+    /// See `Bedrock::units`.
+    pub units: [f32; 3],
+    /// The number of its layers.
+    pub strata: u32,
+}
+
+/// Layers without a parting between them, that stand and fall together.
+struct Pack {
+    from: f32,
+    to: f32,
+    /// 0: thick and dark. 1: pale, worn round. 2: thin ones. `rock.wgsl` knows them.
+    kind: u32,
+    /// Packs with the same number have the same joints, about so far apart.
+    joints: u32,
+    apart: f32,
+    /// How far it stands back from what lies below, more or less, how round its lower and its upper edge are, and how deep
+    /// the groove is where it begins. All in meters.
+    ledge: f32,
+    round: [f32; 2],
+    groove: f32,
+}
+
+/// All packs, from the lowest up.
+pub struct Layers(Vec<Pack>);
+
+/// How far a round edge has gone back `at` so many meters from where it ends. `r`: how round it is.
+fn bent(at: f32, r: f32) -> f32 {
+    if at >= r {
+        return 0.;
+    }
+    let v = 1. - at.max(0.) / r;
+    r * (1. - (1. - v * v).sqrt())
+}
+
+/// The smaller one, without an edge where they are the same.
+fn least(a: f32, b: f32, round: f32) -> f32 {
+    let near = (round - (a - b).abs()).max(0.);
+    a.min(b) - near * near / (4. * round)
+}
+
+impl Mesa {
+    /// Against one of 100 m.
+    fn size(&self) -> f32 {
+        self.tall / 100.
+    }
+
+    /// The same piece where the land has gone round (`rocks::again`): some have lost more there. It has the number `number`.
+    pub fn again(self, number: usize, seed: u32) -> Self {
+        let own = hash(number as i32, seed as i32, 517);
+        if seed == 0 || own > 0.45 {
+            return self;
+        }
+        let less = self.units[if own < 0.2 { 0 } else { 2 }] * self.tall;
+        Self { kept: self.kept.min(less), ..self }
+    }
+
+    /// Where the pale layers begin.
+    fn domes(&self) -> f32 {
+        self.units[2] * self.tall
+    }
+
+    pub fn layers(&self) -> Layers {
+        let mut dice = Dice::new(stir(self.strata as i32, 17, 5));
+        let size = self.size();
+        let less = size.sqrt();
+        let ends = [self.units[0], self.units[1], self.units[2], 1.].map(|u| u * self.tall);
+        let mut packs = Vec::<Pack>::new();
+        // where it stands on lower ground, more of the lowest looks out
+        let mut w = -0.5 * self.tall;
+        let (mut joints, mut apart, mut last) = (0, 0., 9);
+        while w < ends[3] - 0.01 {
+            let unit = ends.iter().position(|e| w < e - 0.01).unwrap_or(3);
+            let [thick, wide] = match unit {
+                1 => [less * dice.between(1.4, 3.6), size * dice.between(4., 6.5)],
+                3 => [less * dice.between(8., 15.), size * dice.between(12., 19.)],
+                _ => [less * dice.between(8., 21.), size * dice.between(8., 14.)],
+            };
+            // the last pack of its kind ends where they end
+            let left = ends[unit] - w;
+            let thick = if thick > 0.6 * left { left } else { thick };
+            // most joints go on into the next pack
+            if unit != last || dice.roll() < 0.25 {
+                (joints, apart) = (joints + 1, wide);
+            }
+            let ledge = match unit {
+                1 => 1.05 * thick,
+                3 if last == 3 => 0.,
+                _ => size * (0.4 + 4.2 * dice.roll().powi(2)),
+            };
+            last = unit;
+            let mut round = |share: f32| (share * thick * dice.between(0.6, 1.3)).clamp(0.3, 3.4 * size);
+            let round = [round(0.10), round(0.26)];
+            packs.push(Pack {
+                from: w,
+                to: w + thick,
+                kind: [0, 2, 0, 1][unit],
+                joints,
+                apart,
+                ledge,
+                round,
+                groove: size * (0.4 + 2.4 * dice.roll().powi(2)) * if unit == 1 { 0.4 } else { 1. },
+            });
+            w += thick;
+        }
+        Layers(packs)
+    }
+
+    /// A number from 0 to 1 that changes from place to place, in the same way on all pieces. `at`: where the middle of this one
+    /// is on the land; `long`: in meters, if it were 100 m high.
+    fn on(&self, at: [f32; 2], p: [f32; 2], long: f32, k: u32) -> f32 {
+        let [x, y] = [0, 1].map(|i| (at[i] + p[i]) / (long * self.size()));
+        noise(x, y, self.strata.wrapping_mul(73).wrapping_add(k))
+    }
+
+    /// How far a point lies behind the face of the free walls, behind the clefts, and behind the joints that never opened: less
+    /// than 0 beyond them.
+    fn behind(&self, at: [f32; 2], p: [f32; 2]) -> [f32; 3] {
+        let size = self.size();
+        // bays and spurs, which go on from one piece to the next
+        let bays = size * (18. * (self.on(at, p, 48., 1) - 0.5) + 9. * (self.on(at, p, 19., 2) - 0.5));
+        let mut out = [1e3f32; 3];
+        let far: [f32; 4] = std::array::from_fn(|k| {
+            let (a, b) = (self.corners[k], self.corners[(k + 1) % 4]);
+            let (x, y) = (b[0] - a[0], b[1] - a[1]);
+            let far = (x * (p[1] - a[1]) - y * (p[0] - a[0])) / x.hypot(y).max(1e-6);
+            let far = far - if self.free[k] { (self.back[k] + bays).max(0.5) } else { self.back[k] };
+            let kind = if self.free[k] { 0 } else { 1 + usize::from(self.back[k] < 1.) };
+            out[kind] = out[kind].min(far);
+            far
+        });
+        for k in 0..4 {
+            let (a, b) = (far[k], far[(k + 1) % 4]);
+            let r = 17. * size;
+            // corners that stand free are worn round
+            if self.free[k] && self.free[(k + 1) % 4] && a < r && b < r {
+                out[0] = out[0].min(r - (r - a).hypot(r - b));
+            }
+        }
+        out
+    }
+
+    /// How broad the ledge below a pack is at a point: some are broad here and gone there.
+    fn ledge(&self, layers: &Layers, k: usize, at: [f32; 2], p: [f32; 2]) -> f32 {
+        layers.0[k].ledge * (2.4 * self.on(at, p, 31., 10 + k as u32) - 0.3).max(0.05)
+    }
+
+    /// How high it is where nothing but its top was worn: domes, so far behind the edge of their foot, or what is flat.
+    fn cap(&self, at: [f32; 2], p: [f32; 2], behind: f32) -> f32 {
+        if self.kept > self.domes() + 0.01 {
+            let high = (self.tall - self.domes()) * (0.55 + 0.45 * self.on(at, p, 38., 90));
+            let t = 1. - (behind / (24. * self.size())).clamp(0., 1.);
+            self.domes() + high * (1. - t * t).sqrt()
+        } else {
+            // it was not worn down everywhere by as much
+            self.kept - 7. * self.size() * (self.on(at, p, 26., 91) - 0.55).max(0.)
+        }
+    }
+
+    /// How high its layers lie at a point, against its foot at the middle.
+    fn lies(&self, p: [f32; 2]) -> f32 {
+        self.foot + self.dip[0] * p[0] + self.dip[1] * p[1]
+    }
+
+    /// The height of the rock at a point, roughly. `NONE`: there is none. `p`: against its middle.
+    pub fn top(&self, layers: &Layers, at: [f32; 2], p: [f32; 2]) -> f32 {
+        self.top_after(layers, at, p, 0.)
+    }
+
+    /// The same if its walls stood so much farther back.
+    fn top_after(&self, layers: &Layers, at: [f32; 2], p: [f32; 2], back: f32) -> f32 {
+        let [free, cleft, shut] = self.behind(at, p);
+        if free < back || cleft < 0. || shut < 0. {
+            return NONE;
+        }
+        let mut left = free - back;
+        for (k, pack) in layers.0.iter().enumerate().take_while(|(_, l)| l.from < self.kept.min(self.domes()) - 0.01) {
+            left -= self.ledge(layers, k, at, p);
+            if left < 0. {
+                return self.lies(p) + pack.from;
+            }
+        }
+        self.lies(p) + self.cap(at, p, left)
+    }
+
+    /// The height of the rock as the wind meets it: without ledges, and all one where joints never opened. On a grid with so
+    /// large cells a wall would be a row of steps, so it rises within a few of them. `NONE`: there is none.
+    pub fn bulk(&self, at: [f32; 2], p: [f32; 2], cell: f32) -> f32 {
+        let [free, cleft, shut] = self.behind(at, p);
+        let far = free.min(cleft);
+        if far < 0. || shut < -0.75 * cell {
+            return NONE;
+        }
+        let cap = if self.kept > self.domes() + 0.01 {
+            let t = 1. - (far / (30. * self.size())).min(1.);
+            self.domes() + 0.8 * (self.tall - self.domes()) * (1. - t * t)
+        } else {
+            0.97 * self.kept
+        };
+        self.lies(p) + cap.min(4. * (far + 0.5 * cell))
+    }
+
+    /// How far from its middle it reaches.
+    pub fn reach(&self) -> f32 {
+        self.corners.iter().map(|c| c[0].hypot(c[1])).fold(0., f32::max)
+    }
+}
+
+/// How high the tableland stands beside a piece of it, and up to which height there is rock for sure. `like`: on which grid,
+/// with that piece in its middle; `round`: how often the land has gone round there.
+pub(crate) async fn beside(o: &Outcrop, round: [i32; 2], land: &Land, like: &Raster, work: &mut Work) -> [Raster; 2] {
+    let side = land.levels[0].side();
+    // nobody needs to know it as exactly as the piece itself
+    let long = [0, 1].map(|k| like.n[k] as f32 * like.cell);
+    let cell = o.mesa.map_or(1., |m| 0.022 * m.tall).max(like.cell);
+    let mut rough = Raster::new(like.from, [0, 1].map(|k| like.from[k] + long[k]), cell, NONE);
+    let mut sure = rough.clone();
+    let middle = [0, 1].map(|k| like.from[k] + long[k] / 2.);
+    // all of them have the same layers
+    let mut layers = None;
+    for (number, n) in land.outcrops.iter().enumerate() {
+        let Some(m) = &n.mesa else { continue };
+        // against the middle of the grid, where `o` is
+        let turns = [0, 1].map(|k| ((n.at[k] - o.at[k]) / side).round());
+        let by = [0, 1].map(|k| n.at[k] - o.at[k] - turns[k] * side);
+        let m = m.again(number, again([0, 1].map(|k| round[k] - turns[k] as i32)));
+        let layers = layers.get_or_insert_with(|| m.layers());
+        let own = by[0].hypot(by[1]) < 1.;
+        let reach = [0, 1].map(|k| m.corners.iter().map(|c| c[k].abs()).fold(0., f32::max));
+        if own || (0..2).any(|k| by[k].abs() > reach[k] + long[k] / 2.) {
+            continue;
+        }
+        let at = [0, 1].map(|k| middle[k] + by[k]);
+        let [a, b, c, d] = rough.cells([0, 1].map(|k| at[k] - reach[k]), [0, 1].map(|k| at[k] + reach[k]));
+        for j in c..=d {
+            work.step(1 + (b - a) as u32 / 2).await;
+            for i in a..=b {
+                let i = j * rough.n[0] + i;
+                let p = rough.point(i);
+                let p = [p[0] - at[0], p[1] - at[1]];
+                rough.v[i] = rough.v[i].max(m.top(layers, n.at, p));
+                sure.v[i] = sure.v[i].max(m.top_after(layers, n.at, p, 0.12 * m.tall) - 0.10 * m.tall);
+            }
+        }
+    }
+    work.step(like.v.len() as u32 / 128).await;
+    let v = (0..like.v.len()).map(|i| rough.at(like.point(i))).collect();
+    [Raster { from: like.from, cell: like.cell, n: like.n, v }, sure]
+}
+
+// ───── the surface ─────
+
+/// What does not change with height, for each point of a grid.
+struct Plan {
+    n: [usize; 2],
+    from: [f32; 2],
+    cell: f32,
+    points: Vec<Column>,
+}
+
+/// One point seen from above.
+#[derive(Clone, Copy, Default)]
+struct Column {
+    /// How far it lies behind the free walls, behind the clefts to the next pieces, and behind the joints that never opened.
+    free: f32,
+    cleft: f32,
+    shut: f32,
+    /// How high the next piece is beyond such a joint. What stands higher is worn, and stands back by so much.
+    beyond: f32,
+    back: f32,
+    /// Beside the oldest joints water has cut gaps here and there: how far beside one it lies, how wide that is, and above
+    /// which height.
+    beside: f32,
+    gap: f32,
+    gully: f32,
+    /// How much lower this tower is than others.
+    lower: f32,
+    /// How high the sand is, and the rock, if only its top was worn.
+    sand: f32,
+    cap: f32,
+    /// Unevenness of the wall in two parts, and how deep it is hollowed out where sand flies against its foot.
+    rough: [f32; 2],
+    foot: f32,
+    /// How far the wall has stepped back up to the pack that we are at. And there: how far the weather has got in along the
+    /// joints, which block that is in, how much deeper that lies than its neighbors, and how long ago it broke.
+    stepped: f32,
+    groove: f32,
+    block: u32,
+    relief: f32,
+    age: f32,
+    /// How much lower the top is toward the joints of its block, and how high the rock is here.
+    round: f32,
+    top: f32,
+}
+
+impl Plan {
+    fn point(&self, i: usize) -> [f32; 2] {
+        [self.from[0] + (i % self.n[0]) as f32 * self.cell, self.from[1] + (i / self.n[0]) as f32 * self.cell]
+    }
+
+    /// Goes to all points in a shape, with how far inside each lies and which side is closest.
+    async fn each(&mut self, p: &Poly, work: &mut Work, mut what: impl FnMut(&mut Column, [f32; 2], f32, usize)) {
+        let [from, to] = p.ends();
+        let on = |v: f32, k: usize| ((v - self.from[k]) / self.cell).clamp(0., self.n[k] as f32 - 1.);
+        let [a, b, c, d] =
+            [on(from[0], 0).ceil(), on(to[0], 0), on(from[1], 1).ceil(), on(to[1], 1)].map(|v| v as usize);
+        for y in c..=d {
+            for x in a..=b {
+                let i = y * self.n[0] + x;
+                let at = self.point(i);
+                let (far, side) = p.inside(at);
+                if far >= 0. {
+                    what(&mut self.points[i], at, far, side);
+                }
+            }
+            work.step(1 + (b.max(a) - a) as u32 / 8).await;
+        }
+    }
+}
+
+/// Cuts shapes along two sets of joints until none is much wider than that.
+fn split(all: Vec<Poly>, joints: &[[f32; 2]; 2], wide: f32, dice: &mut Dice) -> Vec<Poly> {
+    let (mut left, mut done) = (all, vec![]);
+    while let Some(p) = left.pop() {
+        let long = joints.map(|w| p.long(w)).map(|l| l[1] - l[0]);
+        if long[0].max(long[1]) < wide * dice.between(0.7, 1.7) {
+            done.push(p);
+        } else {
+            left.extend(cut(&p, joints, dice).into_iter().filter(|p| p.0.len() > 2));
+        }
+    }
+    done
+}
+
+/// How large the blocks are that lie at its foot, in meters: under most walls a few, under some a whole slope of them.
+pub(crate) fn fallen(m: &Mesa, dice: &mut Dice) -> Vec<f32> {
+    let size = m.size();
+    let many = if dice.roll() < 0.28 { dice.between(40., 110.) } else { dice.between(3., 14.) };
+    (0..many as usize).map(|_| size.sqrt() * (1.6 / dice.roll().max(0.03).powf(0.6)).min(11.)).collect()
+}
+
+/// Raises one piece. `cell`: nothing is smaller, in meters. `sure`: up to which height there is rock beside it (`beside`).
+pub(crate) async fn raise(
+    place: &Place,
+    m: &Mesa,
+    cell: f32,
+    ground: Ground<'_>,
+    sure: &Raster,
+    heap: &mut Heap,
+    work: &mut Work,
+) {
+    let Place { o, number, seed, home, .. } = *place;
+    let size = m.size();
+    let layers = m.layers();
+    let quad = Poly(m.corners.to_vec());
+    let [from, to] = quad.ends();
+    let from = from.map(|v| v - 1.5 * cell);
+    let n = [0, 1].map(|k| ((to[k] - from[k]) / cell + 2.5) as usize);
+    let all = n[0] * n[1];
+    let mut plan = Plan { n, from, cell, points: vec![Column { free: -1e3, ..Column::default() }; all] };
+    let mut dice = Dice::new(stir(number as i32, seed as i32, 23));
+
+    // ───── towers: between joints that go through all layers ─────
+    let normal = |k: usize| {
+        let (p, q) = (m.corners[k], m.corners[(k + 1) % 4]);
+        let (x, y) = (q[0] - p[0], q[1] - p[1]);
+        [y / x.hypot(y), -x / x.hypot(y)]
+    };
+    let joints = [normal(1), normal(2)];
+    let towers = split(vec![quad], &joints, 23. * size, &mut dice);
+    for t in &towers {
+        // whole slabs have come off, and so the face of the wall goes from joint to joint
+        let back = 4.5 * size * dice.roll().powi(2);
+        let gaps: Vec<f32> =
+            t.0.iter().map(|_| if dice.roll() < 0.24 { size * dice.between(0.8, 3.6) } else { 0. }).collect();
+        let deep = size * dice.between(6., 30.);
+        let gully = m.kept * dice.between(-0.2, 0.8);
+        let lower = if dice.roll() < 0.25 { size * dice.between(1., 9.) } else { 0. };
+        plan.each(t, work, |c, at, far, side| {
+            let [free, cleft, shut] = m.behind(o.at, at);
+            let gully = if gaps[side] > 0. && free - back < deep { gully } else { 1e3 };
+            *c = Column { free: free - back, cleft, shut, beside: far, gap: gaps[side], gully, lower, ..*c };
+        })
+        .await;
+    }
+
+    // ───── what of it looks out of the sand, and how high it is ─────
+    let closed: Vec<([f32; 2], f32)> = (0..4)
+        .filter(|k| m.back[*k] < 1. && !m.free[*k])
+        .map(|k| (normal(k), m.corners[k][0] * normal(k)[0] + m.corners[k][1] * normal(k)[1] - m.back[k]))
+        .collect();
+    let last = layers.0.iter().take_while(|p| p.from < m.domes() - 0.01).count();
+    let (mut deepest, mut highest) = (f32::MAX, f32::MIN);
+    for i in 0..all {
+        let p = plan.point(i);
+        let c = &mut plan.points[i];
+        if c.free < -900. {
+            // beyond its sides nothing of it stands, but the grid has to know how far that is
+            [c.free, c.cleft, c.shut] = m.behind(o.at, p);
+            c.gully = 1e3;
+        }
+        c.sand = ground(o.at[0] + p[0], o.at[1] + p[1]) - m.lies(p);
+        deepest = deepest.min(c.sand);
+        work.step(1).await;
+        c.beyond = 1e3;
+        c.back = size * (2. + 20. * (m.on(o.at, p, 21., 6) - 0.35).max(0.));
+        if c.shut < 24. * size {
+            let far = |(n, d): &([f32; 2], f32)| d - p[0] * n[0] - p[1] * n[1];
+            if let Some(joint) = closed.iter().min_by(|a, b| far(a).total_cmp(&far(b))) {
+                let out = [0, 1].map(|k| o.at[k] + p[k] + joint.0[k] * (far(joint) + 0.03 * m.tall) + home[k]);
+                c.beyond = (sure.at(out) - m.lies(p)).max(-1e3) + 0.05 * m.tall;
+            }
+        }
+        if c.free.min(c.shut) < -9. * size {
+            continue;
+        }
+        let behind = c.free - (0..last).map(|k| m.ledge(&layers, k, o.at, p)).sum::<f32>();
+        c.cap = m.cap(o.at, p, behind) - if m.kept > m.domes() + 0.01 { 0.5 } else { 1. } * c.lower;
+        highest = highest.max(c.cap);
+        c.rough = [3, 4].map(|k| 1.5 * size * (m.on(o.at, p, 6.5, k) - 0.5));
+        c.foot = 13. * size * (m.on(o.at, p, 24., 5) - 0.52).clamp(0., 0.4);
+        if i % 4 == 0 {
+            work.step(1).await;
+        }
+    }
+    let first = ((deepest - 4. * cell.min(2.)) / cell).floor();
+    let many = (highest / cell + 2. - first).ceil().max(0.) as usize;
+
+    // ───── layer by layer ─────
+    let shape = Shape { o: &o, m, layers: &layers, own: stir(number as i32, seed as i32, 77) };
+    let mut surface = Surface::new(n);
+    let (mut now, mut set) = (0, u32::MAX);
+    let mut values = vec![0f32; all];
+    for k in 0..many {
+        let w = (first + k as f32) * cell;
+        let at = layers.0.iter().position(|p| w < p.to).unwrap_or(layers.0.len() - 1);
+        while now <= at {
+            if std::mem::replace(&mut set, layers.0[now].joints) != set {
+                shape.joints(&mut plan, now, &towers, &joints, &mut dice, work).await;
+            }
+            shape.pack(&mut plan, now, now < last, work).await;
+            now += 1;
+        }
+        let pack = &layers.0[at];
+        let (below, above) = (w - pack.from, pack.to - w);
+        // where one pack lies on the other the softest layers are, and there the wall goes in
+        let worn = bent(below, pack.round[0])
+            + bent(above, pack.round[1])
+            + pack.groove * (1. - below / (0.5 + 0.7 * size)).max(0.);
+        let (s, c) = (w / (3.1 * size)).sin_cos();
+        let blunt = size * if pack.kind == 1 { 3.4 } else { 1.7 };
+        for (v, p) in values.iter_mut().zip(&plan.points) {
+            let h = ((w - p.sand) / (6.5 * size)).clamp(0., 1.);
+            let uneven = p.rough[0] * c + p.rough[1] * s;
+            let less = worn + uneven + p.foot * 4. * h * (1. - h);
+            let mut own = least(p.free - p.stepped - p.groove - p.relief - less, p.top - w, blunt);
+            own = least(own, p.cleft - 0.5 * (worn + p.groove + uneven), blunt);
+            if w > p.gully {
+                // the higher, the longer water has been at it
+                let wide = p.gap * (0.45 + 0.9 * (w - p.gully) / (p.cap - p.gully).max(1.)).min(1.6);
+                own = least(own, p.beside - wide - 0.4 * uneven, blunt);
+            }
+            if w > p.beyond {
+                own = least(own, p.shut - p.back - 0.7 * (worn + p.groove + p.relief + uneven), blunt);
+            }
+            *v = own.min(p.shut);
+        }
+        work.step(all as u32 / 90).await;
+        surface.next(k, w, &values, &plan, |i| {
+            let p = &plan.points[i];
+            // hollows see less of the sky
+            let hole = (p.groove + p.relief + worn) / (2.4 * size);
+            (1. / (1. + 0.55 * hole * hole), pack.kind, p.age)
+        });
+        work.step(all as u32 / 24 + 1).await;
+    }
+    surface.smooth();
+    work.stop().await;
+
+    // ───── to where it belongs ─────
+    let to_place = |p: V3| [o.at[0] + p[0] + home[0], o.at[1] + p[1] + home[1], m.lies([p[0], p[1]]) + p[2]];
+    let up = bytes(unit([-m.dip[0], -m.dip[1], 1.]), 0.5);
+    let own = stir(number as i32, seed as i32, 41) & 0x3fff_ffff;
+    // what stands against the next piece is not to be seen
+    let hidden = |mid: V3| {
+        closed.iter().any(|(n, d)| {
+            let far = d - mid[0] * n[0] - mid[1] * n[1];
+            let out = [0, 1].map(|k| o.at[k] + mid[k] + n[k] * (far + 0.03 * m.tall) + home[k]);
+            far < 0.35 * cell + 0.1 && sure.at(out) > m.lies([mid[0], mid[1]]) + mid[2]
+        })
+    };
+    let Surface { knots, mut quads, tops, .. } = surface;
+    quads.sort_by_key(|q| q.tile);
+    for tile in quads.chunk_by(|a, b| a.tile == b.tile) {
+        work.step(1 + tile.len() as u32 / 2).await;
+        let first = heap.corners.len() as u32 / 3;
+        let mut ends = [[f32::MAX; 3], [f32::MIN; 3]];
+        for q in tile {
+            let four = q.knots.map(|k| &knots[k as usize]);
+            if hidden([0, 1, 2].map(|k| four.iter().map(|q| q.at[k]).sum::<f32>() / 4.)) {
+                continue;
+            }
+            let long = |a: usize, b: usize| (0..3).map(|k| (four[a].at[k] - four[b].at[k]).powi(2)).sum::<f32>();
+            let two = if long(0, 2) <= long(1, 3) { [[0, 1, 2], [0, 2, 3]] } else { [[1, 2, 3], [1, 3, 0]] };
+            for t in two {
+                let at = t.map(|k| to_place(four[k].at));
+                let n = cross([0, 1, 2].map(|k| at[1][k] - at[0][k]), [0, 1, 2].map(|k| at[2][k] - at[0][k]));
+                if dot(n, n) < 1e-9 {
+                    continue;
+                }
+                let face = bytes(unit(n), q.age);
+                for (k, at) in t.into_iter().zip(at) {
+                    (0..3).for_each(|i| (ends[0][i], ends[1][i]) = (ends[0][i].min(at[i]), ends[1][i].max(at[i])));
+                    let soft = bytes(four[k].n.map(|v| v / 1.75), four[k].open);
+                    heap.corners.push(Corner { at, soft, face, up, own: own | (q.kind + 1) << 30 });
+                }
+            }
+        }
+        let count = heap.corners.len() as u32 / 3 - first;
+        if count > 0 {
+            let half = [0, 1, 2].map(|k| (ends[1][k] - ends[0][k]) / 2.);
+            let middle = [0, 1, 2].map(|k| (ends[0][k] + ends[1][k]) / 2.);
+            let largest = half[0].hypot(half[1]).hypot(half[2]);
+            heap.parts.push(Part { first, count, middle, half, largest });
+        }
+    }
+    for i in 0..heap.tops.v.len() {
+        let p = heap.tops.point(i);
+        let p = [0, 1].map(|k| p[k] - o.at[k] - home[k]);
+        let [x, y] = [0, 1].map(|k| ((p[k] - from[k]) / cell).round());
+        if x >= 0. && y >= 0. && x < n[0] as f32 && y < n[1] as f32 {
+            let top = tops[y as usize * n[0] + x as usize];
+            if top > NONE {
+                heap.tops.v[i] = m.lies(p) + top;
+            }
+        }
+        if i % 256 == 0 {
+            work.step(8).await;
+        }
+    }
+}
+
+/// What a piece is, for what changes from pack to pack.
+struct Shape<'a> {
+    o: &'a Outcrop,
+    m: &'a Mesa,
+    layers: &'a Layers,
+    own: u32,
+}
+
+impl Shape<'_> {
+    /// Finds the blocks between the joints of a pack, and how far the weather has got in along those.
+    async fn joints(
+        &self,
+        plan: &mut Plan,
+        k: usize,
+        towers: &[Poly],
+        joints: &[[f32; 2]; 2],
+        dice: &mut Dice,
+        work: &mut Work,
+    ) {
+        let (m, at, size) = (self.m, self.o.at, self.m.size());
+        let pack = &self.layers.0[k];
+        for (t, tower) in towers.iter().enumerate() {
+            for (c, p) in split(vec![tower.clone()], joints, pack.apart, dice).iter().enumerate() {
+                let block = stir(t as i32 * 64 + c as i32, pack.joints as i32, self.own);
+                plan.each(p, work, |c, q, far, side| {
+                    let (a, b) = (p.0[side], p.0[(side + 1) % p.0.len()]);
+                    let long = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
+                    // where on the joint: it is as open there for the block on its other side
+                    let on = [q[0] + (b[1] - a[1]) / long * far, q[1] - (b[0] - a[0]) / long * far];
+                    let open = m.on(at, on, 14., 30 + pack.joints);
+                    let old = tower.inside(q).0 < far + 1e-3;
+                    let deep = size * (0.35 + 8. * (open - 0.42).max(0.).powf(1.4) + if old { 1. } else { 0. });
+                    let wide = (0.9 * deep + 0.9 * size).min(0.32 * pack.apart) * if pack.kind == 1 { 1.5 } else { 1. };
+                    let round = if pack.kind == 1 { 6.5 * bent(far / (0.55 * pack.apart), 1.) } else { 0. };
+                    (c.groove, c.block, c.round) = (deep * bent(far / wide, 1.), block, size * round);
+                })
+                .await;
+            }
+        }
+    }
+
+    /// Goes on to the next pack. `wall`: its wall steps back from what lies below.
+    async fn pack(&self, plan: &mut Plan, k: usize, wall: bool, work: &mut Work) {
+        let (m, at, size) = (self.m, self.o.at, self.m.size());
+        let domes = m.kept > m.domes() + 0.01;
+        for i in 0..plan.points.len() {
+            if i % 32 == 0 {
+                work.step(3).await;
+            }
+            let p = plan.point(i);
+            let c = &mut plan.points[i];
+            if c.free < -9. * size {
+                continue;
+            }
+            if wall && c.free < 60. * size {
+                c.stepped += m.ledge(self.layers, k, at, p);
+            }
+            let own = |j: i32| hash(c.block as i32, k as i32 * 8 + j, 91);
+            // some blocks stand back, and out of a few a part has fallen
+            let gone = own(0) < 0.07;
+            let more = 1.5 * hash(c.block as i32, 5, 92).powi(2) + 0.35 * own(1);
+            c.relief = size * (more + if gone { 1. + 3. * own(2) } else { 0. });
+            c.age = if gone { 0.35 + 0.4 * own(3) } else { 0.80 + 0.20 * own(3) };
+            let loss = hash(c.block as i32, 6, 93);
+            let less = if domes {
+                0.6 * c.groove + c.round + 2.5 * size * loss
+            } else {
+                0.5 * c.groove + 4. * size * (loss - 0.6).max(0.)
+            };
+            c.top = c.cap - less;
+        }
+    }
+}
+
+/// A corner of the surface.
+struct Knot {
+    at: V3,
+    /// Which way the surface looks here.
+    n: V3,
+    /// How much of the sky the hollow lets in where it lies, 0 to 1.
+    open: f32,
+}
+
+/// Four corners of it, round to the left as seen from outside, and what it is made of.
+struct Quad {
+    knots: [u32; 4],
+    tile: [u16; 3],
+    kind: u32,
+    age: f32,
+}
+
+const NOTHING: u32 = u32::MAX;
+
+/// The surface on its way, from one height to the next. It goes through each cell of the grid whose corners are not all
+/// inside or all outside, with one knot in it.
+struct Surface {
+    n: [usize; 2],
+    knots: Vec<Knot>,
+    quads: Vec<Quad>,
+    /// How high the rock is at each point.
+    tops: Vec<f32>,
+    /// How far inside the points of the last height lie, and that height.
+    last: (Vec<f32>, f32),
+    /// Which knots the cells below the last height have, and those above it.
+    cells: [Vec<u32>; 2],
+}
+
+impl Surface {
+    fn new(n: [usize; 2]) -> Self {
+        let none = vec![NOTHING; n[0] * n[1]];
+        Self {
+            n,
+            knots: vec![],
+            quads: vec![],
+            tops: vec![NONE; n[0] * n[1]],
+            last: (vec![], 0.),
+            cells: [none.clone(), none],
+        }
+    }
+
+    /// Goes on with the next height `w`, the number `k`. `what`: how open to the sky a point is, what it is made of, and how
+    /// long ago it broke.
+    fn next(&mut self, k: usize, w: f32, now: &[f32], plan: &Plan, what: impl Fn(usize) -> (f32, u32, f32)) {
+        let [a, b] = self.n;
+        let mut now = now.to_vec();
+        // at the sides of the grid there is nothing
+        for i in 0..a * b {
+            let (x, y) = (i % a, i / a);
+            if x == 0 || y == 0 || x == a - 1 || y == b - 1 {
+                now[i] = now[i].min(-0.01);
+            }
+        }
+        let (last, w0) = std::mem::replace(&mut self.last, (now, w));
+        if last.is_empty() {
+            return;
+        }
+        let now = &self.last.0;
+        let step = w - w0;
+        let [below, above] = &mut self.cells;
+        std::mem::swap(below, above);
+        above.fill(NOTHING);
+        for y in 0..b - 1 {
+            for x in 0..a - 1 {
+                let i = y * a + x;
+                let four = [i, i + 1, i + a, i + a + 1];
+                let v = [four.map(|i| last[i]), four.map(|i| now[i])];
+                let inside = v.iter().flatten().filter(|v| **v > 0.).count();
+                if inside == 0 || inside == 8 {
+                    continue;
+                }
+                // in the middle of where the surface crosses the sides of the cell
+                let (mut sum, mut many) = ([0f32; 3], 0.);
+                let mut add = |p: V3, q: V3, s: f32, t: f32| {
+                    if (s > 0.) != (t > 0.) {
+                        let u = (s / (s - t)).clamp(0.05, 0.95);
+                        (0..3).for_each(|k| sum[k] += p[k] + (q[k] - p[k]) * u);
+                        many += 1.;
+                    }
+                };
+                let corner = |k: usize, z: usize| [(k % 2) as f32, (k / 2) as f32, z as f32];
+                for (z, v) in v.iter().enumerate() {
+                    for (p, q) in [(0, 1), (2, 3), (0, 2), (1, 3)] {
+                        add(corner(p, z), corner(q, z), v[p], v[q]);
+                    }
+                }
+                for p in 0..4 {
+                    add(corner(p, 0), corner(p, 1), v[0][p], v[1][p]);
+                }
+                let from = plan.point(i);
+                let at = [
+                    from[0] + sum[0] / many * plan.cell,
+                    from[1] + sum[1] / many * plan.cell,
+                    w0 + sum[2] / many * step,
+                ];
+                let open = four.iter().map(|i| what(*i).0).sum::<f32>() / 4.;
+                above[i] = self.knots.len() as u32;
+                self.knots.push(Knot { at, n: [0.; 3], open });
+            }
+        }
+        // a face for each side of a cell that goes from inside to outside
+        let quads = &mut self.quads;
+        let mut face = |i: usize, knots: [u32; 4], turn: bool| {
+            if knots.contains(&NOTHING) {
+                return;
+            }
+            let [p, q, r, s] = knots;
+            let (_, kind, age) = what(i);
+            let tile = [i % a / 10, i / a / 10, k / 10].map(|v| v as u16);
+            quads.push(Quad { knots: if turn { [s, r, q, p] } else { [p, q, r, s] }, tile, kind, age });
+        };
+        for y in 1..b - 1 {
+            for x in 1..a - 1 {
+                let i = y * a + x;
+                let s = last[i];
+                // along x and y, at the last height
+                let t = last[i + 1];
+                if (s > 0.) != (t > 0.) {
+                    let own = if s > t { i } else { i + 1 };
+                    face(own, [below[i - a], below[i], above[i], above[i - a]], s <= 0.);
+                }
+                let t = last[i + a];
+                if (s > 0.) != (t > 0.) {
+                    let own = if s > t { i } else { i + a };
+                    face(own, [below[i], below[i - 1], above[i - 1], above[i]], s <= 0.);
+                }
+                // and up
+                let t = now[i];
+                if (s > 0.) != (t > 0.) {
+                    face(i, [above[i - a - 1], above[i - a], above[i], above[i - 1]], s <= 0.);
+                    if s > 0. {
+                        self.tops[i] = w0 + step * s / (s - t);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Which way it looks at each knot: as the faces round about do.
+    fn smooth(&mut self) {
+        for q in &self.quads {
+            let p = q.knots.map(|k| self.knots[k as usize].at);
+            let by = |a: usize, b: usize| [0, 1, 2].map(|k| p[b][k] - p[a][k]);
+            let n = cross(by(0, 2), by(1, 3));
+            for k in q.knots {
+                let to = &mut self.knots[k as usize].n;
+                (0..3).for_each(|k| to[k] += n[k]);
+            }
+        }
+        for k in &mut self.knots {
+            k.n = unit(k.n);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bedrock::Bedrock;
+
+    fn some() -> Vec<Outcrop> {
+        Bedrock { side: 8192., size: 1., turns: [1, 1], at: 0.4, much: 0.5, seed: 3, tall: 105. }.mesas()
+    }
+
+    /// Walls are steep, and most tops flat or round.
+    #[test]
+    fn they_stand_as_walls() {
+        let all = some();
+        let (mut steep, mut flat, mut rock) = (0, 0, 0);
+        for o in all.iter().take(60) {
+            let m = o.mesa.as_ref().expect("a piece of it");
+            let layers = m.layers();
+            let on = |x: f32, y: f32| m.top(&layers, o.at, [x, y]);
+            for i in 0..40 * 40 {
+                let (x, y) = ((i % 40 - 20) as f32 * 4.7, (i / 40 - 20) as f32 * 4.7);
+                let here = on(x, y);
+                if here > NONE {
+                    rock += 1;
+                    let by = [on(x + 1.5, y), on(x - 1.5, y), on(x, y + 1.5), on(x, y - 1.5)];
+                    let falls = by.iter().map(|z| (here - z) / 1.5).fold(0., f32::max);
+                    steep += usize::from(falls > 2.);
+                    flat += usize::from(falls < 0.5);
+                }
+            }
+        }
+        println!("{rock} points: {} % steep, {} % flat", steep * 100 / rock, flat * 100 / rock);
+        assert!(rock > 5000 && steep * 100 > rock * 3 && flat * 100 > rock * 45);
+    }
+}

@@ -145,7 +145,7 @@ impl Base {
             From::File(file) => {
                 let recipe = Rc::new(Recipe::first(kind));
                 let Level { cell, corner, heights, skin } = land::raw(file, work).await;
-                let mut ground = recipe.lays([N; 2], cell, corner, true, &heights, Floor::DEEP, work).await;
+                let mut ground = recipe.lays([N; 2], cell, corner, true, &heights, Floor::DEEP, 0., work).await;
                 ground.red = skin.reds(work).await;
                 (Rc::new(terrain::Base { recipe, ground }), Some((heights, skin)))
             }

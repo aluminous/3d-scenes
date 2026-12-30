@@ -6,6 +6,10 @@
 //!
 //! lays the bedrock of the scene under a land that was grown without it. With 0 STEPS only the finer squares are made.
 //!
+//!     blow bed erg|pan SEED OUT.f32
+//!
+//! writes only what lies under the sand: how high the hard ground is, with the rocks on it, at 1024 x 1024 points.
+//!
 //!     blow sights
 //!
 //! has to be run after the land or a place of the scene has changed (`core/src/spots.rs`).
@@ -66,7 +70,7 @@ fn again(args: &[String]) {
     let works = Rc::new(Works::new(&gpu));
     let steps: usize = steps.parse().expect("a number");
     if steps == 0 {
-        let land = recipe.lay([n; 2], cell, corner, true, &before.heights(), Floor::DEEP);
+        let land = recipe.lay([n; 2], cell, corner, true, &before.sands(), Floor::DEEP, 0.);
         let land = Ground { red: before.red, ..land };
         return look(&gpu, Grown::new(&gpu, works, recipe, land), out, rest);
     }
@@ -140,6 +144,15 @@ fn main() {
     }
     if args[0] == "again" {
         return again(&args[1..]);
+    }
+    if args[0] == "bed" {
+        let kind = if args[1] == "erg" { Kind::Erg } else { Kind::Pan };
+        let seed = args[2].parse().expect("a number");
+        let recipe = if seed == 0 { Recipe::first(kind) } else { Recipe::new(kind, seed) };
+        let (n, floor) = (land::N, Floor { high: -200., shows: true });
+        let g = recipe.lay([n; 2], recipe.bed.side / n as f32, [0.; 2], true, &vec![-200.; n * n], floor, 0.);
+        let all: Vec<u8> = g.rock.iter().flat_map(|v| v.to_le_bytes()).collect();
+        return std::fs::write(&args[3], all).expect("cannot write");
     }
     let [kind, seed, out, rest @ ..] = &args[..] else { panic!("erg|pan SEED OUT [CELL X Y]…") };
     let kind = if kind == "erg" { Kind::Erg } else { Kind::Pan };

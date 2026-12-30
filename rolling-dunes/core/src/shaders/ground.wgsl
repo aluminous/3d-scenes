@@ -357,15 +357,16 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   return o;
 }
 
-// The ground between the dunes, where the wind has blown away all sand down to where the ground water keeps it damp: grey
-// clay and silt, with crusts of gypsum and salt that dry up and break into plates
+// The ground between the dunes, where the wind has blown away all sand. Far from rock that is down to where the ground water
+// keeps it damp: grey clay and silt, with crusts of gypsum and salt that dry up and break into plates. Before the tableland it
+// is hard rock with what has come down from there: a pavement of stones that sand and wind have left behind, dark with varnish
 struct Bare {
   much: f32,    // 0 where sand hides it, 1 where it lies open
   color: vec3f,
   slope: vec2f, // what the plates add to it
 }
-// `thick`: how thick the sand lies there, in meters; `wide`: how much of it a pixel covers
-fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
+// `thick`: how thick the sand lies there, in meters; `wide`: how much of it a pixel covers; `clay`: 1, or 0 for stone
+fn bare(p: vec2f, thick: f32, wide: f32, clay: f32) -> Bare {
   var o = Bare(0., vec3f(0.), vec2f(0.));
   if thick > 0.6 { return o; }
   // thin sand lies in sheets with ragged edges, a little longer along the wind, wherever the ground is lower
@@ -378,6 +379,7 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   let soft = 0.015 + 0.05*sat(wide/6.);
   o.much = 1. - smoothstep(-soft, soft, thick - 0.05 + low);
   if o.much == 0. { return o; }
+  if clay < hash(vec2i(floor(p/0.4)), 93u)*0.98 + 0.01 { return stony(o.much, p, wide, vec4f(large, some.x, small.x, tiny.x)); }
   // grey all over; darker where it is damp, and paler where salt has come up with the water and dried
   let salt = 0.55*some.y + 0.22*small.y + 0.23*tiny.y;
   o.color = vec3f(0.300, 0.276, 0.236)*(1. + 0.9*(salt - 0.5) + 0.5*(large - 0.5));
@@ -408,6 +410,52 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
     o.slope = near_*(-one.xy/max(one.z, 0.01)*0.30*rim*(1. - gap) + 0.05*(vec2f(one.w, fract(one.w*7.)) - 0.5));
     o.color *= 1. + near_*(0.16*(one.w - 0.5) + 0.20*rim*(1. - gap) - 0.35*gap);
   }
+  return o;
+}
+
+// Stones side by side, the large ones thinly spread, with sand between them. `n`: noise of four sizes
+fn stony(much: f32, p: vec2f, wide: f32, n: vec4f) -> Bare {
+  var o = Bare(much, vec3f(0.), vec2f(0.));
+  // here more of them, there fewer
+  let many = sat(0.62 + 1.1*(n.x - 0.5) + 1.3*(n.y - 0.5) + 0.8*(n.z - 0.5) + 0.5*(n.w - 0.5));
+  let sand = f.sand.rgb*0.80;
+  let stone = mix(vec3f(0.120, 0.074, 0.054), vec3f(0.215, 0.128, 0.086), sat(0.5 + 2.*(n.z - 0.5) + n.w - 0.5));
+  var color = mix(sand, stone, 0.80*many);
+  var slope = vec2f(0.);
+  // each by itself, in three sizes
+  var size = 0.62;
+  for (var k = 0u; k < 3u; k++) {
+    let seen = 1. - smoothstep(0.10, 0.45, wide/size);
+    if seen <= 0. { size *= 0.36; continue; }
+    let g = p/size + vec2f(f32(k)*17.3, f32(k)*5.1);
+    let cell = vec2i(floor(g));
+    var best = vec4f(0.); // which way it slopes, how high it is there, and its own number
+    for (var i = 0; i < 4; i++) {
+      let c = cell + select(vec2i(0), vec2i(sign(fract(g) - 0.5)), vec2<bool>((i & 1) == 1, (i & 2) == 2));
+      let a = three(c, 101u + k);
+      if a.z > many*select(0.92, 0.30, k == 0u) { continue; }
+      let b = three(c, 111u + k);
+      let wide_ = 0.20 + 0.26*b.x;
+      let turn = b.y*6.283;
+      let to = g - vec2f(c) - 0.5 - 0.42*(a.xy - 0.5);
+      let at = vec2f(to.x*cos(turn) + to.y*sin(turn), to.y*cos(turn) - to.x*sin(turn))*vec2f(1., 1.25 + 0.5*b.z)/wide_;
+      // not quite round: the corners are worn
+      let far = pow(pow(abs(at.x), 2.8) + pow(abs(at.y), 2.8), 1./2.8);
+      let high = 1. - far;
+      if high > best.z*1.0 && far < 1. {
+        let out = at/max(length(at), 1e-3)*smoothstep(0.35, 0.95, far)*1.5;
+        best = vec4f(vec2f(out.x*cos(turn) - out.y*sin(turn), out.x*sin(turn) + out.y*cos(turn)), high, b.z);
+      }
+    }
+    if best.z > 0. {
+      let on = seen*smoothstep(0., 0.10, best.z);
+      color = mix(color, stone*(0.65 + 0.9*best.w), on);
+      slope = mix(slope, best.xy, on);
+    }
+    size *= 0.36;
+  }
+  o.color = color;
+  o.slope = slope;
   return o;
 }
 
@@ -469,7 +517,7 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   color *= 1. + (1.1*(s1 - 0.5)*whole + 0.16*(s2 - 0.5))*far_off;
 
   // where there is no sand
-  let ground = bare(p, s.skin.y*1.275 + max(piled.x, 0.), wide);
+  let ground = bare(p, s.skin.y*1.275 + max(piled.x, 0.), wide, s.skin.z);
   if ground.much > 0. {
     color = mix(color, ground.color*(1. + 0.5*(color/sand - 1.)), ground.much);
     slope += ground.slope*ground.much;

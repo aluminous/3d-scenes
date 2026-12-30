@@ -37,6 +37,7 @@ mod tile;
 pub mod track;
 mod upscale;
 pub mod wallpaper;
+pub mod walls;
 pub mod wind;
 pub mod work;
 

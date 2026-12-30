@@ -3,7 +3,7 @@
 use rolling_dunes::rocks::{noise, Outcrop};
 
 const fn o(x: f32, y: f32, along: f32, long: f32, wide: f32, top: f32) -> Outcrop {
-    Outcrop { at: [x, y], along, half: [long, wide], top }
+    Outcrop { at: [x, y], along, half: [long, wide], top, mesa: None }
 }
 
 /// Those that the land was grown with. Later they made way for others (`bedrock.rs` of the core).

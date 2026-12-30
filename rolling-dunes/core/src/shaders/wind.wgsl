@@ -30,6 +30,7 @@ const LIFT = 1.68;
 const LEAN = vec2f(0.72, 0.86);
 const THRESHOLD = 0.55; // the pressure at which sand starts to move, against that on flat ground
 const POCKET = 0.249;   // behind a crest the air stands still up to a line that falls by this much: 14 degrees
+const FRONT = 0.8;      // before a wall it does so below a line that rises by this much: from about 1.2 heights away
 const REPOSE = 0.637;   // the slope at which sand comes to rest: 32.5 degrees
 const LOOK = 8;         // so many rows against the wind are looked at in one step
 const TURNED = 2.;      // so many square meters of sand that went by have exchanged all of the uppermost layer,
@@ -68,6 +69,12 @@ fn a_at(p: vec2i, rows: i32, size: vec2i) -> f32 {
   roof = max(roof, a_at(p, 6, size) - 6.*drop);
   roof = max(roof, a_at(p, 7, size) - 7.*drop);
   roof = max(roof, a_at(p, 8, size) - 8.*drop);
+  // sand is never that steep, so this is for rock alone (Tsoar 1983: sand comes to lie at some distance from a cliff, and
+  // climbs what is less steep)
+  let rise = n.way*FRONT;
+  roof = max(roof, a_at(p, -1, size) - rise);
+  roof = max(roof, a_at(p, -2, size) - 2.*rise);
+  roof = max(roof, a_at(p, -4, size) - 4.*rise);
   let edge = min(min(p.x, p.y), min(size.x - 1 - p.x, size.y - 1 - p.y));
   if n.round_ < 0.5 && edge < LOOK { roof = max(roof, textureLoad(c_t, p, 0).x); }
   textureStore(to_one, p, vec4f(roof, 0., 0., 0.));
@@ -217,13 +224,20 @@ fn spot(p: vec2i, size: vec2i) -> vec3f {
 // Sand slides down wherever the ground is steeper than it can lie, the steepest way. Between each four points of the grid that
 // is found once, so no way is better than another, and what leaves a point comes to its neighbors. On a long slope that takes
 // many steps from cell to cell, so first it is done over longer ways. a point: sand, ground
-fn corner(a: vec2f, b: vec2f, c: vec2f, d: vec2f, far: f32) -> vec2f { // a b above, c d below
-  let g = 0.5*vec2f(b.y + d.y - a.y - c.y, c.y + d.y - a.y - b.y);
+fn falls(a: vec2f, b: vec2f) -> f32 { // from b to a; bare rock above has nothing to give, however steep it is
+  return select(0., b.y - a.y, select(a.x, b.x, b.y > a.y) > 0.01);
+}
+fn some(much: f32, a: vec2f, b: vec2f) -> f32 { // no more than there is where it comes from
+  return clamp(0.5*much, -0.2*a.x, 0.2*b.x);
+}
+// How much goes from b to a, from d to c, from c to a, and from d to b. a b above, c d below
+fn corner(a: vec2f, b: vec2f, c: vec2f, d: vec2f, far: f32) -> vec4f {
+  let by = vec4f(falls(a, b), falls(c, d), falls(a, c), falls(b, d));
+  let g = 0.5*vec2f(by.x + by.y, by.z + by.w);
   let steep = length(g);
-  let over = max(steep - REPOSE*n.cell*far, 0.);
-  // no more than there is where it comes from
-  let there = min(min(a.x, b.x), min(c.x, d.x));
-  return g/max(steep, 1e-6)*min(0.42*over, 0.5*there);
+  let to = g/max(steep, 1e-6)*0.42*max(steep - REPOSE*n.cell*far, 0.);
+  let there = vec4f(by != vec4f(0.));
+  return vec4f(some(to.x, a, b), some(to.x, c, d), some(to.y, a, c), some(to.y, b, d))*there;
 }
 fn grain(p: vec2i, size: vec2i) -> vec2f {
   let land = textureLoad(b_t, on(p, size), 0).xy;
@@ -245,7 +259,7 @@ fn slid(p: vec2i, s: i32) -> vec4f {
   let f1 = corner(b, c, e, g, far);
   let f2 = corner(d, e, h, i, far);
   let f3 = corner(e, g, i, j, far);
-  let come = 0.5*(f1.x + f3.x - f0.x - f2.x + f2.y + f3.y - f0.y - f1.y);
+  let come = f3.x + f3.z - f0.y - f0.w + f1.y - f1.z - f2.x + f2.w;
   return vec4f(max(e.x + come*alive(p), 0.), e.y - e.x, 0., 0.);
 }
 @compute @workgroup_size(8, 8) fn cs_slide(@builtin(global_invocation_id) id: vec3u) {

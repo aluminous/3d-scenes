@@ -239,7 +239,7 @@ async fn even(more: &mut Raster, some: &[usize], wall: &impl Fn(usize) -> bool, 
 impl Drifts {
     pub(crate) async fn new(more: Raster, tops: &Raster, sand: &Raster, work: &mut Work) -> Self {
         let near = away(tops, |i| tops.v[i] > NONE, work).await;
-        let sky = Sky { tops };
+        let sky = Sky { tops, far: 4 };
         let [w, h] = more.n;
         let every = w.max(h).div_ceil(SIDE);
         let n = (w.min(h) / every).min(SIDE);

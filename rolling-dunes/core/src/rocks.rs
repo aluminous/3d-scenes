@@ -4,10 +4,13 @@
 //! lose their hold, fall, and lie in the sand round about. `outcrops.rs` draws them.
 //!
 //! No two are the same: all of it hangs on one number, and nothing is laid out twice.
+//!
+//! The pieces of a tableland (`bedrock.rs`) are too large to be a heap of blocks: `walls.rs` makes those.
 
 use crate::drifts::{self, Drifts};
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
+use crate::walls::{self, Mesa};
 use crate::work::{Anywhere, Work};
 use std::ops::Range;
 
@@ -21,9 +24,11 @@ pub struct Outcrop {
     pub half: [f32; 2],
     /// The height of its top.
     pub top: f32,
+    /// What it is if it is a piece of the tableland.
+    pub mesa: Option<Mesa>,
 }
 
-fn stir(x: i32, y: i32, k: u32) -> u32 {
+pub(crate) fn stir(x: i32, y: i32, k: u32) -> u32 {
     let mut n =
         (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ k.wrapping_mul(0xcb1a_b31f);
     n = (n ^ (n >> 13)).wrapping_mul(0x5bd1_e995);
@@ -58,41 +63,49 @@ impl Outcrop {
     }
 }
 
-struct Dice(u32);
+pub(crate) struct Dice(u32);
 
 impl Dice {
+    pub fn new(seed: u32) -> Self {
+        let mut dice = Self(seed | 1);
+        for _ in 0..4 {
+            dice.roll();
+        }
+        dice
+    }
     /// From 0 to 1.
-    fn roll(&mut self) -> f32 {
+    pub fn roll(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
         (self.0 >> 8) as f32 / (1 << 24) as f32
     }
     /// From -1 to 1, mostly near 0.
-    fn odd(&mut self) -> f32 {
+    pub fn odd(&mut self) -> f32 {
         (self.roll() + self.roll() + self.roll()) / 1.5 - 1.
     }
-    fn between(&mut self, a: f32, b: f32) -> f32 {
+    pub fn between(&mut self, a: f32, b: f32) -> f32 {
         a + (b - a) * self.roll()
     }
 }
 
 /// One corner of a triangle.
 #[derive(Clone, Copy)]
-struct Corner {
+pub(crate) struct Corner {
     /// Against the middle of everything.
-    at: V3,
+    pub at: V3,
     /// Which way and how far this corner goes out when each face goes out by 1 that can lose chips, divided by 1.75; how much
     /// of the sky is to be seen there.
-    soft: [i8; 4],
+    pub soft: [i8; 4],
     /// Which way the face looks; how long ago it broke, 0 to 1.
-    face: [i8; 4],
+    pub face: [i8; 4],
     /// Which way was up for the block when its layers were laid down; how large it is, in tens of meters.
-    up: [i8; 4],
-    own: u32,
+    pub up: [i8; 4],
+    /// A number of its own. The highest two bits: 0 for a block, more for a wall (`walls.rs`).
+    pub own: u32,
 }
 
-fn bytes(v: V3, w: f32) -> [i8; 4] {
+pub(crate) fn bytes(v: V3, w: f32) -> [i8; 4] {
     [v[0], v[1], v[2], w].map(|c| (c.clamp(-1., 1.) * 127.).round() as i8)
 }
 
@@ -104,7 +117,7 @@ pub struct Triangle {
     pub face: [i8; 4],
     pub up: [i8; 4],
     pub own: u32,
-    /// How high the corners are above the ground, in quarters of a meter; then 1 if all of it is so high up that this will do.
+    /// How high the corners are above the ground, in halves of a meter; then 1 if all of it is so high up that this will do.
     pub high: [u8; 4],
 }
 
@@ -119,13 +132,13 @@ pub struct Point {
 impl Triangle {
     fn new(t: &[Corner], ground: &Raster) -> Self {
         let above = |k: usize| t[k].at[2] - ground.at([t[k].at[0], t[k].at[1]]);
-        let quarters = |k: usize| (above(k) * 4.).round().clamp(0., 255.) as u8;
+        let halves = |k: usize| (above(k) * 2.).round().clamp(0., 255.) as u8;
         Self {
             points: [0, 1, 2].map(|k| Point { at: t[k].at, soft: t[k].soft }),
             face: t[0].face,
             up: t[0].up,
             own: t[0].own,
-            high: [quarters(0), quarters(1), quarters(2), u8::from((0..3).all(|k| above(k) > 3.))],
+            high: [halves(0), halves(1), halves(2), u8::from((0..3).all(|k| above(k) > 4.))],
         }
     }
 }
@@ -198,11 +211,11 @@ pub struct Raster {
 pub const NONE: f32 = -1e6;
 
 impl Raster {
-    fn new(from: [f32; 2], to: [f32; 2], cell: f32, v: f32) -> Self {
+    pub fn new(from: [f32; 2], to: [f32; 2], cell: f32, v: f32) -> Self {
         let n = [0, 1].map(|k| ((to[k] - from[k]) / cell).ceil().max(1.) as usize);
         Self { from, cell, n, v: vec![v; n[0] * n[1]] }
     }
-    fn on(&self, p: [f32; 2]) -> Option<usize> {
+    pub fn on(&self, p: [f32; 2]) -> Option<usize> {
         let [i, j] = [0, 1].map(|k| ((p[k] - self.from[k]) / self.cell).floor());
         let inside = i >= 0. && j >= 0. && i < self.n[0] as f32 && j < self.n[1] as f32;
         inside.then(|| j as usize * self.n[0] + i as usize)
@@ -224,7 +237,7 @@ impl Raster {
             .expect("two")
     }
     /// The cells that a box covers: first and last column, first and last row.
-    fn cells(&self, from: [f32; 2], to: [f32; 2]) -> [usize; 4] {
+    pub fn cells(&self, from: [f32; 2], to: [f32; 2]) -> [usize; 4] {
         let k = |v: f32, k: usize| (((v - self.from[k]) / self.cell).floor().max(0.) as usize).min(self.n[k] - 1);
         [k(from[0], 0), k(to[0], 0), k(from[1], 1), k(to[1], 1)]
     }
@@ -266,10 +279,10 @@ impl Raster {
 
 /// A shape without dents, seen from above. Its corners go round to the left.
 #[derive(Clone, Debug)]
-struct Poly(Vec<[f32; 2]>);
+pub(crate) struct Poly(pub Vec<[f32; 2]>);
 
 impl Poly {
-    fn ends(&self) -> [[f32; 2]; 2] {
+    pub fn ends(&self) -> [[f32; 2]; 2] {
         let mut r = [[f32::MAX; 2], [f32::MIN; 2]];
         for p in &self.0 {
             for k in 0..2 {
@@ -279,7 +292,7 @@ impl Poly {
         }
         r
     }
-    fn middle(&self) -> [f32; 2] {
+    pub fn middle(&self) -> [f32; 2] {
         let (mut sum, mut all) = ([0.; 2], 0.);
         for i in 1..self.0.len() - 1 {
             let (a, b, c) = (self.0[0], self.0[i], self.0[i + 1]);
@@ -296,12 +309,12 @@ impl Poly {
         }
     }
     /// How long it is this way.
-    fn long(&self, way: [f32; 2]) -> [f32; 2] {
+    pub fn long(&self, way: [f32; 2]) -> [f32; 2] {
         let all = self.0.iter().map(|p| p[0] * way[0] + p[1] * way[1]);
         all.fold([f32::MAX, f32::MIN], |r, v| [r[0].min(v), r[1].max(v)])
     }
     /// What lies on either side of a line: n . p < d, and the rest.
-    fn split(&self, n: [f32; 2], d: f32) -> [Poly; 2] {
+    pub fn split(&self, n: [f32; 2], d: f32) -> [Poly; 2] {
         let mut out = [Poly(vec![]), Poly(vec![])];
         for (i, a) in self.0.iter().enumerate() {
             let b = self.0[(i + 1) % self.0.len()];
@@ -317,7 +330,7 @@ impl Poly {
         out
     }
     /// How far inside a point lies, less than 0 outside, and the side it is closest to.
-    fn inside(&self, p: [f32; 2]) -> (f32, usize) {
+    pub fn inside(&self, p: [f32; 2]) -> (f32, usize) {
         let mut near = (f32::MAX, 0);
         for (i, a) in self.0.iter().enumerate() {
             let b = self.0[(i + 1) % self.0.len()];
@@ -430,11 +443,11 @@ impl Lie {
 }
 
 /// Collects blocks as triangles.
-struct Heap {
-    corners: Vec<Corner>,
-    parts: Vec<Part>,
+pub(crate) struct Heap {
+    pub corners: Vec<Corner>,
+    pub parts: Vec<Part>,
     /// With the height of its top wherever it is.
-    tops: Raster,
+    pub tops: Raster,
 }
 
 impl Heap {
@@ -577,7 +590,7 @@ impl Heap {
 }
 
 /// Which way the joints run that cut a shape, and where.
-fn cut(p: &Poly, joints: &[[f32; 2]; 2], dice: &mut Dice) -> [Poly; 2] {
+pub(crate) fn cut(p: &Poly, joints: &[[f32; 2]; 2], dice: &mut Dice) -> [Poly; 2] {
     let long = joints.map(|w| p.long(w));
     let wide = long.map(|l| l[1] - l[0]);
     let mut k = usize::from(wide[1] > wide[0]);
@@ -596,6 +609,12 @@ fn cut(p: &Poly, joints: &[[f32; 2]; 2], dice: &mut Dice) -> [Poly; 2] {
 
 /// A rock on its way to being broken.
 pub type Breaking = Anywhere<Body>;
+
+/// After a land has gone round so often, other rocks stand on the same spots (`breaking`): the same ones come again only after
+/// some of these rounds.
+pub fn again(by: [i32; 2]) -> u32 {
+    (by[0] + by[1] * 2).rem_euclid(4) as u32
+}
 
 /// Which rock, and how fine: see `body`.
 pub fn breaking(
@@ -618,17 +637,117 @@ pub fn breaking(
 /// asks goes on with it when there is time (`Breaking`).
 async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], finest: f32, middle: [f32; 2], land: Land) -> Body {
     let mut work = Work::default();
-    let mut dice = Dice(stir(number as i32, seed as i32, 7) | 1);
-    for _ in 0..4 {
-        dice.roll();
-    }
+    let mut dice = Dice::new(stir(number as i32, seed as i32, 7));
     // against where the list says it is
     let moved = [at[0] - o.at[0], at[1] - o.at[1]];
+    let place = Place { o, number, seed, finest, home: [0, 1].map(|k| moved[k] - middle[k]) };
+    let ground = |x: f32, y: f32| land.height(x + moved[0], y + moved[1]);
+    // the pieces of the tableland have others beside them
+    let (mut heap, beside, fallen, thick) = match o.mesa.map(|m| m.again(number, seed)) {
+        None => {
+            let (heap, fallen, thick) = blocks(&place, &ground, &mut dice, &mut work).await;
+            (heap, None, fallen, thick)
+        }
+        Some(m) => {
+            let cell = finest.max(walls::FINEST);
+            let reach = m.reach() + 24.;
+            let from = [0, 1].map(|k| at[k] - middle[k] - reach);
+            let tops = Raster::new(from, from.map(|v| v + 2. * reach), cell.max(1.), NONE);
+            let side = land.levels[0].side();
+            let round = moved.map(|v| (v / side).round() as i32);
+            let [beside, sure] = walls::beside(&o, round, &land, &tops, &mut work).await;
+            let mut heap = Heap { corners: vec![], parts: vec![], tops };
+            walls::raise(&place, &m, cell, &ground, &sure, &mut heap, &mut work).await;
+            (heap, Some(beside), walls::fallen(&m, &mut dice), 2.6 * m.tall / 100.)
+        }
+    };
+
+    // ───── what lies at its foot ─────
+    let mut sand = drifts::sand(&heap.tops, &land, middle, &mut work).await;
+    let laid = stones(&mut heap, &fallen, finest, thick, &mut dice, &mut work, &sand, beside.as_ref()).await;
+    // for sand and light all rock is the same
+    let all = match beside {
+        None => heap.tops.clone(),
+        Some(mut all) => {
+            for (all, own) in all.v.iter_mut().zip(&heap.tops.v) {
+                *all = all.max(*own);
+            }
+            all
+        }
+    };
+    // sand came with the wind, before most of the small ones and after the large ones
+    let more = drifts::pile(&heap.tops, &sand, land.wind, seed + number as u32 * 7, &mut work).await;
+    let drifts = Drifts::new(more, &all, &sand, &mut work).await;
+    for s in &laid {
+        work.step(4).await;
+        let up = drifts.more.smooth(s.at).max(0.) * s.rises;
+        for c in &mut heap.corners[s.corners.clone()] {
+            c.at[2] += up;
+        }
+        for p in &mut heap.parts[s.parts.clone()] {
+            p.middle[2] += up;
+        }
+    }
+    for (sand, more) in sand.v.iter_mut().zip(&drifts.more.v) {
+        *sand += more;
+    }
+
+    // ───── how much of the sky each corner sees ─────
+    let open = Sky { tops: &all, far: if o.mesa.is_some() { 6 } else { 4 } };
+    // each corner is in several triangles, which come one after the other
+    let mut last = [(V3::default(), [0i8; 4], 0i8); 16];
+    let mut next = 0;
+    for c in &mut heap.corners {
+        let known = last.iter().find(|l| l.0 == c.at && l.1 == c.soft).map(|l| l.2);
+        let share = match known {
+            Some(share) => share,
+            None => {
+                work.step(1).await;
+                // hollows in a wall let in less of it
+                let own = if c.own >> 30 > 0 { f32::from(c.soft[3]) / 127. } else { 1. };
+                let share = (open.seen(c.at, c.soft) * own * 127.) as i8;
+                last[next] = (c.at, c.soft, share);
+                next = (next + 1) % last.len();
+                share
+            }
+        };
+        c.soft[3] = share;
+    }
+    let (triangles, parts) = heap.sorted(&sand, &mut work).await;
+    let tops = heap.tops;
+    let mut balls = Vec::with_capacity(triangles.len());
+    for some in triangles.chunks(256) {
+        work.step(16).await;
+        balls.extend(some.iter().map(Ball::new));
+    }
+    let end = |sign: f32| {
+        [0, 1, 2].map(|k| parts.iter().map(|p| p.middle[k] * sign + p.half[k]).fold(f32::MIN, f32::max) * sign)
+    };
+    let (from, to) = (end(-1.), end(1.));
+    let lift = lift(&tops, &sand, &drifts, &mut work).await;
+    Body { triangles, balls, parts, from, to, lift, drifts }
+}
+
+/// Which rock is made, where and how fine.
+pub(crate) struct Place {
+    pub o: Outcrop,
+    pub number: usize,
+    pub seed: u32,
+    pub finest: f32,
+    /// From where the list says things are to where they are, against the middle of everything.
+    pub home: [f32; 2],
+}
+
+/// How high the ground is.
+pub(crate) type Ground<'a> = &'a (dyn Fn(f32, f32) -> f32 + Sync);
+
+/// A rock as a heap of blocks. Also how large those were that have fallen, and how thick most of its layers are.
+async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut Work) -> (Heap, Vec<f32>, f32) {
+    let Place { o, number, seed, finest, home, .. } = *place;
     let (s, c) = (o.along + 14. * dice.odd()).to_radians().sin_cos();
     let tilt = dice.between(6., 21.).to_radians();
     let lie = Lie { at: o.at, turn: [s, c], tilt: [tilt.sin(), tilt.cos()] };
     let [a, b] = o.half;
-    let ground = |x: f32, y: f32| land.height(x + moved[0], y + moved[1]);
     // how deep the sand lies round about
     let sand = (0..24)
         .map(|k| {
@@ -661,7 +780,7 @@ async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], finest: f32, m
         if wide[0].max(wide[1]) < across * dice.between(0.7, 1.6) {
             done.push(p);
         } else {
-            towers.extend(cut(&p, &joints, &mut dice).into_iter().filter(|p| p.0.len() > 2));
+            towers.extend(cut(&p, &joints, dice).into_iter().filter(|p| p.0.len() > 2));
         }
     }
     let k = seed.wrapping_mul(977) + number as u32 * 53 + 400;
@@ -826,14 +945,13 @@ async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], finest: f32, m
     // ───── their shapes ─────
     let pad = 14.;
     let reach = a.hypot(b) * 1.35 + pad;
-    let here = [0, 1].map(|k| at[k] - middle[k]);
+    let here = [0, 1].map(|k| o.at[k] + home[k]);
     let from = [0, 1].map(|k| here[k] - reach);
     let mut heap = Heap {
         corners: vec![],
         parts: vec![],
         tops: Raster::new(from, [0, 1].map(|k| here[k] + reach), cell.max(0.5), NONE),
     };
-    let home = [0, 1].map(|k| moved[k] - middle[k]);
     let to_place = |p: V3| {
         let q = lie.point(p);
         [q[0] + home[0], q[1] + home[1], q[2]]
@@ -952,58 +1070,7 @@ async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], finest: f32, m
         heap.add(&hull, &faces, &age, &loose, &to_place, above, b.own);
     }
 
-    // ───── what lies at its foot ─────
-    let mut sand = drifts::sand(&heap.tops, &land, middle, &mut work).await;
-    let laid = stones(&mut heap, &fallen, finest, thick, &mut dice, &mut work, &sand).await;
-    // sand came with the wind, before most of the small ones and after the large ones
-    let more = drifts::pile(&heap.tops, &sand, land.wind, seed + number as u32 * 7, &mut work).await;
-    let drifts = Drifts::new(more, &heap.tops, &sand, &mut work).await;
-    for s in &laid {
-        work.step(4).await;
-        let up = drifts.more.smooth(s.at).max(0.) * s.rises;
-        for c in &mut heap.corners[s.corners.clone()] {
-            c.at[2] += up;
-        }
-        for p in &mut heap.parts[s.parts.clone()] {
-            p.middle[2] += up;
-        }
-    }
-    for (sand, more) in sand.v.iter_mut().zip(&drifts.more.v) {
-        *sand += more;
-    }
-
-    // ───── how much of the sky each corner sees ─────
-    let open = Sky { tops: &heap.tops };
-    // each corner is in several triangles, which come one after the other
-    let mut last = [(V3::default(), [0i8; 4], 0i8); 16];
-    let mut next = 0;
-    for c in &mut heap.corners {
-        let known = last.iter().find(|l| l.0 == c.at && l.1 == c.soft).map(|l| l.2);
-        let share = match known {
-            Some(share) => share,
-            None => {
-                work.step(1).await;
-                let share = (open.seen(c.at, c.soft) * 127.) as i8;
-                last[next] = (c.at, c.soft, share);
-                next = (next + 1) % last.len();
-                share
-            }
-        };
-        c.soft[3] = share;
-    }
-    let (triangles, parts) = heap.sorted(&sand, &mut work).await;
-    let tops = heap.tops;
-    let mut balls = Vec::with_capacity(triangles.len());
-    for some in triangles.chunks(256) {
-        work.step(16).await;
-        balls.extend(some.iter().map(Ball::new));
-    }
-    let end = |sign: f32| {
-        [0, 1, 2].map(|k| parts.iter().map(|p| p.middle[k] * sign + p.half[k]).fold(f32::MIN, f32::max) * sign)
-    };
-    let (from, to) = (end(-1.), end(1.));
-    let lift = lift(&tops, &sand, &drifts, &mut work).await;
-    Body { triangles, balls, parts, from, to, lift, drifts }
+    (heap, fallen, thick)
 }
 
 /// One that is small enough to lie on sand that came later.
@@ -1025,6 +1092,7 @@ async fn stones(
     dice: &mut Dice,
     work: &mut Work,
     ground: &Raster,
+    beside: Option<&Raster>,
 ) -> Vec<Stone> {
     // how far each point is from the rock, in cells
     let t = &heap.tops;
@@ -1064,6 +1132,9 @@ async fn stones(
         let Some(i) = tops.on(q) else { continue };
         // nor so far out that nobody knows how high the sand is
         if i % w == 0 || i % w + 1 == w || i < w || i + w >= w * h {
+            continue;
+        }
+        if beside.is_some_and(|b| b.v[i] > ground.v[i] + 0.4) {
             continue;
         }
         let on_rock = away[i] == 0.;
@@ -1129,6 +1200,8 @@ fn stone(heap: &mut Heap, at: V3, size: f32, on_rock: bool, dice: &mut Dice) {
 /// How much of the sky is to be seen between the rocks.
 pub(crate) struct Sky<'a> {
     pub tops: &'a Raster,
+    /// How many of the distances to look at.
+    pub far: usize,
 }
 
 impl Sky<'_> {
@@ -1147,7 +1220,7 @@ impl Sky<'_> {
                 continue;
             }
             let mut steep = 0f32;
-            for far in [1., 2.4, 6., 15.] {
+            for far in &[1., 2.4, 6., 15., 40., 100.][..self.far] {
                 let far = far * c;
                 let h = self.tops.at([p[0] + w[0] * far, p[1] + w[1] * far]);
                 steep = steep.max((h - p[2]) / far);

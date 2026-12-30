@@ -169,7 +169,7 @@ struct Spot {
   shade: vec2f, // how far above us all of the light passes; how far off is what keeps it away
   still: vec2f, // how far above us the wind passes, and less than 0 where it comes to the ground; how fast it is (`speeds.rs`)
   cell: f32,
-  skin: vec2f, // how red the sand is (`coat`), and how thick it lies: 1 hides what is below
+  skin: vec3f, // how red the sand is (`coat`), how thick it lies: 1 hides what is below; and that is 0 stone or 1 clay
 }
 // Whether a pixel, which reaches this far both ways, takes less than a point of a picture, `point` meters wide. Then there is
 // nothing to be averaged, and the graphics card should not try to: that takes it several times as long
@@ -182,9 +182,9 @@ fn add(s: ptr<function, Spot>, p: vec2f, dx: vec2f, dy: vec2f, k: i32, w: f32) {
   } else {
     (*s).slope += w*textureSampleGrad(slope_t, round_, at + 0.5/1024., k, dx*level.z, dy*level.z).xy;
   }
-  let skin = textureSampleLevel(skin_t, round_, at + 0.25/1024., k, 0.).xyz;
+  let skin = textureSampleLevel(skin_t, round_, at + 0.25/1024., k, 0.);
   (*s).open += w*skin.x;
-  (*s).skin += w*skin.yz;
+  (*s).skin += w*skin.yzw;
   let turned = ((u32(f.middle.z) >> u32(k)) & 1u) == 1u;
   (*s).shade += w*textureSampleLevel(shade_t, round_, select(at, at.yx, turned) + 0.5/1024., k, 0.).xy;
   (*s).still += w*textureSampleLevel(still_t, round_, at + 0.5/512., k, 0.).xy;
@@ -196,7 +196,7 @@ fn within(p: vec2f, k: i32) -> f32 { // 1 inside the window of a square of the l
   return select(0., smoothstep(0., f.shown.y, edge), f.levels[k].z > 0.);
 }
 fn spot(p: vec2f, dx: vec2f, dy: vec2f) -> Spot {
-  var s = Spot(vec2f(0.), 0., vec2f(0.), vec2f(0.), 0., vec2f(0.));
+  var s = Spot(vec2f(0.), 0., vec2f(0.), vec2f(0.), 0., vec3f(0.));
   var left = 1.;
   for (var k = 3; k >= 1; k--) {
     let w = within(p, k)*left;

@@ -31,6 +31,9 @@ pub struct Skin {
     pub red: Vec<u8>,
     /// How thick the sand lies on the hard ground, 0 to 255 for `COVERED` meters and more. Nothing: so thick everywhere.
     pub cover: Vec<u8>,
+    /// How much of that ground is clay, as damp hollows leave it, and not stone, as it is before the tableland (`bedrock.rs`).
+    /// Nothing: none.
+    pub clay: Vec<u8>,
 }
 
 /// Sand that lies so thick, in meters, shows nothing of what is below.

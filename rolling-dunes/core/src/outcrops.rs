@@ -5,19 +5,30 @@ use crate::drifts::{self, Drifts};
 use crate::gpu::*;
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
-use crate::rocks::{self, Ball, Body, Breaking, Outcrop, Part, Raster, Triangle};
+use crate::rocks::{self, again, Ball, Body, Breaking, Outcrop, Part, Raster, Triangle};
 use crate::work::Work;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use wgpu::*;
 
-/// Farther away than this, in meters, nobody sees them for the haze.
+/// Farther away than this, in meters, nobody sees them for the haze, and nobody sees the tableland.
 const REACH: f32 = 5000.;
+const FAR: f32 = 9000.;
 /// A small one is too small to be seen even from there: from so many times its height.
 const SEEN: f32 = 350.;
 /// How near a rock has to be for blocks no smaller than this, in meters.
 const FORMS: [(f32, f32); 4] = [(300., 0.), (800., 1.7), (1700., 3.4), (REACH, 6.)];
+/// The same for a piece of the tableland, and how large the squares are that its surface is made of.
+const WALLS: [(f32, f32); 5] = [(140., 0.), (420., 2.2), (1200., 4.4), (3000., 8.), (FAR, 14.)];
+
+fn kinds(o: &Outcrop) -> &'static [(f32, f32)] {
+    if o.mesa.is_some() {
+        &WALLS
+    } else {
+        &FORMS
+    }
+}
 /// So many have shadows of their own, of so many points each way.
 const DARK: usize = 3;
 const POINTS: u32 = 2048;
@@ -46,7 +57,7 @@ struct Form {
 }
 
 /// Where a land begins anew the same rock again would be noticed, and so would another one on every such spot: some are not
-/// there. `by`: how often it has gone round.
+/// there. `by`: how often it has gone round. The tableland goes on instead, more or less worn (`Mesa::again`).
 fn gone(by: [i32; 2]) -> bool {
     let chance = (by[0] * 31 + by[1] * 17).rem_euclid(997) as u32;
     by != [0, 0] && (chance.wrapping_mul(2_654_435_761) >> 16) % 100 < 35
@@ -213,12 +224,13 @@ impl Rock {
     /// Into which form it should be broken now, if it is not fine enough. Who has been closer sees no harm in having it finer.
     fn wants(&self, eye: V3) -> Option<usize> {
         let far = self.far(eye);
-        let kind = FORMS.iter().position(|f| far < f.0).unwrap_or(FORMS.len() - 1);
+        let forms = kinds(&self.outcrop);
+        let kind = forms.iter().position(|f| far < f.0).unwrap_or(forms.len() - 1);
         self.form.as_ref().is_none_or(|f| f.kind > kind).then_some(kind)
     }
 
     fn begin(&self, kind: usize, middle: [f32; 2], land: &Land) -> Breaking {
-        rocks::breaking(self.outcrop, self.number, self.seed, self.at, FORMS[kind].1, middle, land)
+        rocks::breaking(self.outcrop, self.number, self.seed, self.at, kinds(&self.outcrop)[kind].1, middle, land)
     }
 }
 
@@ -240,15 +252,15 @@ impl Broken {
         let list = land.outcrops.clone();
         let mut rocks = vec![];
         let side = land.levels[0].side();
-        let round = (REACH / side).ceil() as i32;
         for (number, o) in list.iter().enumerate() {
+            let reach = if o.mesa.is_some() { FAR } else { REACH.min(o.top * SEEN) };
+            let round = (reach / side).ceil() as i32;
             for k in 0..(2 * round + 1).pow(2) {
                 let by = [k % (2 * round + 1) - round, k / (2 * round + 1) - round];
                 let at = [0, 1].map(|i| o.at[i] + by[i] as f32 * side);
                 let here = [0, 1].map(|i| at[i] - middle[i]);
-                // the same one comes again only after some of these rounds
-                let seed = (by[0] + by[1] * 2).rem_euclid(4) as u32;
-                if here[0].hypot(here[1]) < REACH.min(o.top * SEEN) && !gone(by) {
+                let seed = again(by);
+                if here[0].hypot(here[1]) < reach && (o.mesa.is_some() || !gone(by)) {
                     let radius = o.half[0].hypot(o.half[1]);
                     rocks.push(Rock { number, seed, outcrop: *o, at, here, radius, form: None });
                 }
@@ -259,7 +271,8 @@ impl Broken {
         for (i, r) in rocks.iter().enumerate() {
             let Some(kind) = r.wants([0.; 3]) else { continue };
             let new = jobs.len();
-            let job = if kind + 1 == FORMS.len() { *known.entry((r.number, r.seed)).or_insert(new) } else { new };
+            let job =
+                if kind + 1 == kinds(&r.outcrop).len() { *known.entry((r.number, r.seed)).or_insert(new) } else { new };
             if job == new {
                 jobs.push(r.begin(kind, middle, land));
                 of.push(i);
@@ -468,7 +481,7 @@ impl Outcrops {
     /// as it spares the graphics card seven of eight: those that look away, those beside the picture, and all the cuts that
     /// a triangle far away got because of a near one. Returns how far away the nearest is.
     fn look(&mut self, gpu: &Gpu, near: &[usize], eye: V3, planes: &[V3; 4], pixel: f32) -> f32 {
-        let mut nearest = REACH;
+        let mut nearest = FAR;
         self.draws.clear();
         self.chosen.clear();
         let mut lists: [Vec<u32>; CUTS.len()] = Default::default();
