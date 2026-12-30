@@ -448,7 +448,7 @@ impl Land {
         work: &mut Work,
     ) -> Sweep {
         let mut all = Sweeping::new(self, level, to, drop);
-        while !all.go_on(self, wider, 64) {
+        while !all.go_on(self, wider, 32) {
             work.stop().await;
         }
         all.found

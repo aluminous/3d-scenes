@@ -313,8 +313,13 @@ fn upscaled() {
 
 /// How many milliseconds this thread has worked by now. While it waits for a software driver that does not count.
 fn worked() -> f32 {
-    let all = std::fs::read_to_string("/proc/thread-self/schedstat").expect("only Linux tells that");
-    all.split(' ').next().and_then(|n| n.parse::<f64>().ok()).expect("a number") as f32 / 1e6
+    extern "C" {
+        fn clock_gettime(clock: i32, time: *mut [i64; 2]) -> i32;
+    }
+    let own = if cfg!(target_os = "macos") { 16 } else { 3 };
+    let mut time = [0; 2];
+    assert_eq!(unsafe { clock_gettime(own, &mut time) }, 0, "there is no such clock");
+    (time[0] as f64 * 1e3 + time[1] as f64 / 1e6) as f32
 }
 
 /// While somebody waits for a new land they see it from above, and then come down to the place. That has to look like one

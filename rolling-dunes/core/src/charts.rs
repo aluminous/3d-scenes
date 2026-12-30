@@ -105,7 +105,7 @@ impl Chart {
         // where the wind comes to the ground, less than 0
         let both = |i: usize| [if over[i] > 0. { over[i] } else { over[i].max(-0.5) }, speeds.at(i)];
         let both: Vec<f32> = (0..m * m).flat_map(both).collect();
-        work.step(3 * STOP).await;
+        work.step(5 * STOP).await;
         let still = small(&both, work).await;
         let blocks = Arc::new(Blocks::new(level, k == 0, work).await);
         Self { slopes, skin, still, air, speeds, blocks }

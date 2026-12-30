@@ -263,7 +263,7 @@ Every rock, joint and chip is thrown by itself. No picture of rock is laid out a
 - Rock parts evenly along its layers and roughly across them. So the top of a layer is smooth, with long joints, thin sheets that have come off, and sand where it lies low, and a face that stands upright is all chips and steps. The slab at "View from the rocks" is the top of such a layer.
 - Farther away the shader paints joints, blocks and hollows, and leaves them out as soon as a pixel covers more than they do.
 
-Its shadow comes from four pictures of the rocks that the lamp takes, the finest reaches 16 m round somebody who stands there, the widest 6 km. The nearer one is to what throws a shadow, the sharper is its edge.
+Its shadow comes from four pictures of the rocks that the lamp takes, the finest reaches 16 m round somebody who stands there, the widest 6 km. The nearer one is to what throws a shadow, the sharper is its edge. For each region of such a picture it is known how far away the first rock in it is, so sand that lies open to the lamp finds that out with one look.
 
 *As built:* **sand that piles up against rock.** Wind that carries sand loses its strength where rock stands in its way, and drops it there. For each half meter round a rock the scene asks from how many sides, and how closely, rock keeps the wind off:
 
@@ -296,8 +296,8 @@ Within `Limits::downlevel_defaults()`, no optional features.
 | Sky, light from the sky | When sun or dust have moved enough to see | Twelve wavelengths, not three, stored as colors. Affordable because it is rare |
 | Shadows | Same | For every point the height of the horizon toward the sun, in one sweep over the land, by the processor, one square of land a frame. Gives soft edges, and serves ground and plumes alike |
 | Ripples, avalanches | Every few frames, close places only | Compute |
-| Ground | Every frame | Squares of 16 × 16 cells that get finer toward the viewer and where the land bends, chosen anew for every frame, four samples a pixel for the crests |
-| Rock | Every frame. Its shadows only when the lamp or the eye has moved enough | All of it lies in a few large buffers and is drawn in some ten steps. Each piece is made anew, finer or coarser, as the eye comes nearer or goes |
+| Ground | Every frame | Squares of 16 × 16 cells that get finer toward the viewer and where the land bends, chosen anew for every frame, four samples a pixel for the crests. Three programs: one for sand alone, one for sand that may lie in the shade or the drift of a rock, one where bare ground looks out as well |
+| Rock | Every frame. Its shadows only when the lamp or the eye has moved enough | All of it lies in a few large buffers and is drawn in some ten steps, after the ground that is nearer than all of it. Each piece is made anew, finer or coarser, as the eye comes nearer or goes. That goes in small steps beside many pictures, and so does finding out what the lamp sees |
 | Blown sand | Every frame, at half or quarter resolution | |
 | Film look | Every frame | Exposure, white balance, curve, glow round the sun, grain against banding |
 

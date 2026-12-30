@@ -157,7 +157,7 @@ pub async fn find(
     let mut bare = Vec::with_capacity(n * n);
     for j in 0..n {
         bare.extend((0..n).map(|i| rocky(i as f32 * step, j as f32 * step)));
-        work.step(n as u32 / 8).await;
+        work.step(n as u32 / 3).await;
     }
     // rocks close by, or far ahead
     let rocks_at = |i: usize, to: f32, far: f32| {
@@ -171,7 +171,7 @@ pub async fn find(
         let mut v = unlike(land, *place, &known(*place)[0], [0; 2], n, 2, true, work).await;
         for (i, v) in v.iter_mut().enumerate() {
             if i % n == 0 {
-                work.step(n as u32 / 8).await;
+                work.step(n as u32 / 5).await;
             }
             let close = [0., 0.25, 0.5, 0.75].map(|k| rocks_at(i, k * 360., 8. * land.cell));
             *v += 0.5 * close.iter().fold(rocks_at(i, 0., 0.), |a, b| a.max(*b));
