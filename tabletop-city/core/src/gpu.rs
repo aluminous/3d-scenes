@@ -35,8 +35,6 @@ pub enum Kind {
     Compare,
     /// a buffer that shaders read
     List,
-    /// a buffer that they also write
-    Tally,
     /// written by a compute shader
     Canvas(TextureFormat),
     CanvasVolume(TextureFormat),
@@ -61,7 +59,6 @@ impl Kind {
         match self {
             Kind::Uniform => buffer(BufferBindingType::Uniform),
             Kind::List => buffer(BufferBindingType::Storage { read_only: true }),
-            Kind::Tally => buffer(BufferBindingType::Storage { read_only: false }),
             Kind::Texture => texture(smooth, D2, false),
             Kind::Layers => texture(smooth, D2Array, false),
             Kind::Volume => texture(smooth, D3, false),

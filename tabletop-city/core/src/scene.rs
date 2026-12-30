@@ -475,8 +475,8 @@ impl Scene {
         let detail = Detail { eye: shot.stand.p, fine: 820.0, small: TREE_PIXELS * pixel };
         let clock = [self.time, dt];
         let eyes = &self.bindings.eyes;
-        self.shades.draw(gpu, encoder, &self.stage, &self.shadows, &eyes[1..], &view, &detail, clock);
-        self.stage.forest.pick(gpu, encoder, Part::Picture, &view.seen, &detail);
+        self.shades.draw(gpu, encoder, &mut self.stage, &self.shadows, &eyes[1..], &view, &detail, clock);
+        self.stage.forest.pick(gpu, Part::Picture, &view.seen, &detail);
         if let Some(rays) = &mut self.stage.rays {
             rays.build(gpu, encoder);
         }

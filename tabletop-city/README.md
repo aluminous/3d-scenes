@@ -29,7 +29,7 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130; 
 ## What is where
 
 - `gen/` makes the places, their streets, traffic and people: only numbers, no graphics. Its `lib.rs` has a map of the modules.
-- `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` lets a compute shader pick the trees, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. `rays.rs` and `finder.rs` are for graphics cards that can trace rays, `series.rs` and `moves.rs` for GSR 2. The shaders are in `core/src/shaders/`.
+- `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` picks the trees to draw, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. `rays.rs` and `finder.rs` are for graphics cards that can trace rays, `series.rs` and `moves.rs` for GSR 2. The shaders are in `core/src/shaders/`.
 - `core/src/wallpaper.rs` is what the Android app calls; `wallpaper/` has its settings and its thumbnail. The app is in `wallpaper-app/`, next to this folder.
 - `web/` is the shell for browsers: `src/lib.rs` hands the core to `page.js`. The controls come from `wallpaper/scene.json`, with `places.webp` for the pictures in the place picker, and `../controls/web`.
 - `native/` has the tools that take pictures, compare them (`compare`) and measure time.
@@ -44,7 +44,7 @@ By day it looks the same as the original did. It adds:
 - **Wallpaper**: the light changes little by little all day long, with a dawn, a sun that wanders and a dusk (`by_the_clock` in `core/src/light.rs`). The home screens shift the view, and tilting the phone moves the camera a little; without either it looks right too.
 - **In your hands in the app, too**: where the city is not behind icons, it does what fingers, mouse, keys and sticks ask for, as on the page (`Wallpaper::obey`; `controls/` next to this folder says what they mean). Round trips and drifting end with the first touch and begin again when another view is chosen.
 - **Fewer pixels when nobody would see them**: the app says what share of its resolution the wallpaper draws at (`Wallpaper::scale`), and camera, clock and city go on as they were. With GSR 2 or MetalFX only the part that is drawn shrinks at first, and the picture itself from a share of 0.7 on; without it the whole picture does, and the display stretches it. The page judges for itself how fast the graphics card is (`adapt` in `web/page.js`).
-- **Less work**: a compute shader picks trees one by one and how finely each is drawn (the original did it for whole groups), shadows of all that stands still are kept while the view hardly moves, and walls that face away are left out. On phones the blur far from the focus and textures on slanted surfaces cost less.
+- **Less work**: only trees in sight are drawn, each as finely as it needs (the original did it for whole groups), shadows of all that stands still are kept while the view hardly moves, and walls that face away are left out. On phones the blur far from the focus and textures on slanted surfaces cost less.
 
 ## Rays
 

@@ -57,7 +57,6 @@ const FINISH: [VertexAttribute; 4] = vertex_attr_array![1 => Snorm8x4, 2 => Floa
 const BARK: [VertexAttribute; 2] = vertex_attr_array![1 => Float32x3, 2 => Float32x2];
 const LEAF: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x2];
 const PLACED: [VertexAttribute; 4] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x2];
-const TREE: [VertexAttribute; 1] = vertex_attr_array![5 => Uint32];
 const THING: [VertexAttribute; 3] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4];
 const STEP: [VertexAttribute; 1] = vertex_attr_array![9 => Float32x3];
 const FIGURE: [VertexAttribute; 4] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4, 8 => Unorm8x4];
@@ -111,7 +110,7 @@ impl Looks {
         };
         let solid = |copies| [corners::<[f32; 3]>(&PLACE), corners::<Finish>(&FINISH), copies];
         let still = &solid(None)[..2];
-        let bark = [corners::<[f32; 3]>(&PLACE), corners::<Bark>(&BARK), copies::<u32>(&TREE)];
+        let bark = [corners::<[f32; 3]>(&PLACE), corners::<Bark>(&BARK), copies::<Placed>(&PLACED)];
         let leaf = [corners::<LeafVertex>(&LEAF), None, copies::<Placed>(&PLACED)];
         let placed = solid(copies::<Placed>(&PLACED));
         let (thing, figure) = (solid(copies::<Thing>(&THING)), solid(copies::<Figure>(&FIGURE)));
@@ -167,7 +166,7 @@ impl Looks {
             // leaves are left out
             leaf: placed.clone(),
             placed,
-            tree: make("vs_tree", "fs_tree", copies::<u32>(&TREE), Hides::Yes),
+            tree: make("vs_tree", "fs_tree", copies::<Placed>(&PLACED), Hides::Yes),
             thing: make("vs_thing", "fs", copies::<Thing>(&THING), Hides::Yes),
             figure: make("vs_figure", "fs", copies::<Figure>(&FIGURE), Hides::Yes),
             water: Some(make("vs_still", "fs_water", None, Hides::Yes)),
@@ -195,12 +194,13 @@ impl Looks {
         let (place, finish) = (corners::<[f32; 3]>(&PLACE), corners::<Finish>(&FINISH));
         let still = make("city", "vs_still", std::slice::from_ref(&place));
         let placed = copies::<Placed>(&PLACED);
+        let trees = make("placed", "vs_placed", &[place.clone(), None, placed.clone()]);
         Self {
             land: still.clone(),
             split: still.clone(),
             still,
-            placed: make("placed", "vs_placed", &[place.clone(), None, placed.clone()]),
-            tree: make("tree", "vs_tree", &[place.clone(), None, copies::<u32>(&TREE)]),
+            tree: trees.clone(),
+            placed: trees,
             leaf: make("leaf", "vs_leaf", &[corners::<LeafVertex>(&LEAF), None, placed]),
             thing: make("thing", "vs_thing", &[place.clone(), finish.clone(), copies::<Thing>(&THING)]),
             figure: make("figure", "vs_figure", &[place, finish, copies::<Figure>(&FIGURE)]),

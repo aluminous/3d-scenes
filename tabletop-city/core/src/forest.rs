@@ -1,10 +1,11 @@
-//! Trees. There are too many to draw them all, or to let the processor look at each: for every picture a compute
-//! shader picks those that can be seen and a shape that is fine enough, and the graphics card draws its own lists.
+//! Trees. There are too many to draw them all: for every picture those are picked that can be seen, each with a shape that is
+//! fine enough. A compute shader did that until December 2026, and the graphics card drew its lists by itself. On an Adreno
+//! 830 no tree was to be seen then. So the processor picks them, and they are drawn in the same way as all that moves.
 
-use bytemuck::{Pod, Zeroable};
+use std::ops::Range;
+
 use tabletop_gen::actors::{tree, Grove};
 use tabletop_gen::draw::{Mesh, Placed, TreeVertex};
-use wgpu::util::DrawIndexedIndirectArgs;
 use wgpu::*;
 
 use crate::gpu::*;
@@ -31,154 +32,122 @@ impl Detail {
     pub const COARSE: Self = Self { eye: [0.0; 3], fine: 0.0, small: 1e9 };
 }
 
-/// For `shaders/pick.wgsl`; the order is that of the shader.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
-struct Ask {
-    sides: [[f32; 4]; 6],
-    eye: [f32; 3],
-    fine: f32,
-    starts: [u32; 4],
-    small: f32,
-    _pad: [u32; 3],
-}
-
 /// The trees that one pass draws.
 struct Pick {
-    ask: Buffer,
-    lists: Buffer,
-    draws: Buffer,
-    group: BindGroup,
-}
-impl Drop for Pick {
-    fn drop(&mut self) {
-        [&self.ask, &self.lists, &self.draws].into_iter().for_each(Buffer::destroy);
-    }
+    /// where they stand; those of a kind and shape follow each other
+    places: Buffer,
+    /// and which those are, for each kind and shape
+    spans: [[Range<u32>; LEVELS]; KINDS],
 }
 pub struct Forest {
-    /// where each tree stands; those of a kind follow each other
+    /// where each tree stands, for what rays meet; those of a kind follow each other
     pub places: Buffer,
     pub list: Vec<Placed>,
-    /// the finest shape of each kind
-    fine: [Shape; KINDS],
+    shapes: [[Shape; LEVELS]; KINDS],
     /// a ball round each
-    balls: Buffer,
+    balls: Vec<[f32; 4]>,
     starts: [u32; KINDS + 1],
-    /// the draws before anything is on the lists
-    empty: Buffer,
     picks: [Pick; 3],
-    pipeline: ComputePipeline,
+    /// kept from pass to pass to save memory from being asked for: the numbers of those of one kind, and the places of all
+    found: [Vec<u32>; LEVELS],
+    chosen: Vec<Placed>,
 }
 
 impl Drop for Forest {
     fn drop(&mut self) {
-        [&self.places, &self.balls, &self.empty].into_iter().for_each(Buffer::destroy);
+        self.places.destroy();
+        self.picks.iter().for_each(|p| p.places.destroy());
     }
 }
 
 impl Forest {
     pub fn new(gpu: &Gpu, groves: &[Grove], shapes: &mut Shapes) -> Self {
-        let mut places: Vec<Placed> = vec![];
-        let mut balls: Vec<[f32; 4]> = vec![];
+        let mut list: Vec<Placed> = vec![];
+        let mut balls = vec![];
         let mut starts = [0; KINDS + 1];
-        let mut fine: [Shape; KINDS] = Default::default();
-        let mut draws = vec![];
-        for kind in 0..KINDS {
+        let shapes = std::array::from_fn(|kind| {
             let mesh = |detail| tree(detail, kind as u8, 5.0 + kind as f64);
             let ball = Ball::round(mesh(2).v.iter().map(|v| v.pos));
             for t in groves.iter().filter(|g| usize::from(g.kind) == kind).flat_map(|g| &g.list) {
                 let Ball { p, r } = ball.placed(t);
                 balls.push([p[0], p[1], p[2], r].map(|v| v as f32));
-                places.push(*t);
+                list.push(*t);
             }
-            starts[kind + 1] = places.len() as u32;
-            let levels = [far_shape(kind), mesh(1), mesh(2)].map(|m| shapes.tree(&m));
-            fine[kind] = levels[LEVELS - 1].clone();
-            for shape in levels {
-                draws.push(DrawIndexedIndirectArgs {
-                    index_count: shape.indices.len() as u32,
-                    instance_count: 0,
-                    first_index: shape.indices.start,
-                    base_vertex: shape.base,
-                    first_instance: 0,
-                });
-            }
-        }
-        let list = places.clone();
+            starts[kind + 1] = list.len() as u32;
+            [far_shape(kind), mesh(1), mesh(2)].map(|m| shapes.tree(&m))
+        });
         // buffers must not be empty
-        balls.resize(balls.len().max(1), [0.0; 4]);
-        places.resize(places.len().max(1), Placed::zeroed());
-
-        let kinds = [Kind::Uniform, Kind::List, Kind::Tally, Kind::Tally];
-        let layout = gpu.layout("pick", ShaderStages::COMPUTE, &kinds);
-        let module = gpu.module("pick", &[include_str!("shaders/pick.wgsl")]);
-        let balls = gpu.filled("balls", BufferUsages::STORAGE, &balls);
-        let draws: Vec<u8> = draws.iter().flat_map(|d| d.as_bytes()).copied().collect();
-        let pick = |_| {
-            let ask = gpu.buffer("ask", BufferUsages::UNIFORM, size_of::<Ask>() as u64);
-            let usage = BufferUsages::STORAGE | BufferUsages::VERTEX;
-            let lists = gpu.buffer("lists of trees", usage, places.len() as u64 * 4 * LEVELS as u64);
-            let usage = BufferUsages::STORAGE | BufferUsages::INDIRECT;
-            let draws = gpu.buffer("draws", usage, draws.len() as u64);
-            let resources = [&ask, &balls, &lists, &draws].map(Buffer::as_entire_binding);
-            let group = gpu.bind("pick", &layout, &resources);
-            Pick { ask, lists, draws, group }
-        };
+        let size = (list.len().max(1) * size_of::<Placed>()) as u64;
+        let places = gpu.buffer("trees", BufferUsages::STORAGE, size);
+        gpu.write(&places, &list);
+        let pick =
+            |_| Pick { places: gpu.buffer("picked trees", BufferUsages::VERTEX, size), spans: Default::default() };
         Self {
-            picks: [0, 1, 2].map(pick),
-            starts,
-            empty: gpu.filled("no trees", BufferUsages::COPY_SRC, &draws),
-            places: gpu.filled("trees", BufferUsages::STORAGE, &places),
+            places,
             list,
-            fine,
-            pipeline: gpu.compute("pick", &module, &[&layout]),
+            shapes,
             balls,
+            starts,
+            picks: [0, 1, 2].map(pick),
+            found: Default::default(),
+            chosen: vec![],
         }
     }
 
     /// The finest shape of each kind of tree, and how many there are of it.
     pub fn kinds(&self) -> [(Shape, u32); KINDS] {
-        std::array::from_fn(|kind| (self.fine[kind].clone(), self.starts[kind + 1] - self.starts[kind]))
+        std::array::from_fn(|kind| (self.shapes[kind][LEVELS - 1].clone(), self.starts[kind + 1] - self.starts[kind]))
     }
-    fn of(&self, part: Part) -> Option<&Pick> {
-        match part {
-            Part::Picture | Part::Shapes => Some(&self.picks[0]),
-            Part::Still => Some(&self.picks[1]),
-            Part::Lasting => Some(&self.picks[2]),
-            Part::Movers => None,
-        }
-    }
-    /// Picks the trees for one pass.
-    pub fn pick(&self, gpu: &Gpu, encoder: &mut CommandEncoder, part: Part, seen: &Sides, detail: &Detail) {
-        let Some(pick) = self.of(part) else { return };
-        let ask = Ask {
-            sides: seen.0.map(|s| s.map(|v| v as f32)),
-            eye: detail.eye.map(|v| v as f32),
-            fine: detail.fine as f32,
-            starts: self.starts,
-            small: detail.small as f32,
-            _pad: [0; 3],
-        };
-        gpu.write(&pick.ask, &[ask]);
-        encoder.copy_buffer_to_buffer(&self.empty, 0, &pick.draws, 0, self.empty.size());
-        let mut pass = gpu.work(encoder, "pick");
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &pick.group, &[]);
-        pass.dispatch_workgroups(self.starts[KINDS].div_ceil(64), 1, 1);
-    }
-    /// Draws the trees that were picked. Their corners must be bound, and `places` for the shader.
-    pub fn draw(&self, pass: &mut RenderPass, part: Part) {
-        let Some(pick) = self.of(part) else { return };
-        for kind in 0..KINDS {
-            let (start, end) = (u64::from(self.starts[kind]), u64::from(self.starts[kind + 1]));
-            // near ones first
-            for level in (0..LEVELS).rev().filter(|_| end > start) {
-                let from = start * LEVELS as u64 + level as u64 * (end - start);
-                pass.set_vertex_buffer(2, pick.lists.slice(from * 4..(from + end - start) * 4));
-                let draw = (kind * LEVELS + level) * size_of::<DrawIndexedIndirectArgs>();
-                pass.draw_indexed_indirect(&pick.draws, draw as u64);
+    /// Picks the trees for one pass: those that can be seen, each with the shape that is fine enough.
+    pub fn pick(&mut self, gpu: &Gpu, part: Part, seen: &Sides, detail: &Detail) {
+        let Some(pick) = of(part).map(|i| &mut self.picks[i]) else { return };
+        let sides = seen.0.map(|s| s.map(|v| v as f32));
+        let (eye, fine, small) = (detail.eye.map(|v| v as f32), detail.fine as f32, detail.small as f32);
+        self.chosen.clear();
+        for (kind, spans) in pick.spans.iter_mut().enumerate() {
+            self.found.iter_mut().for_each(Vec::clear);
+            for i in self.starts[kind]..self.starts[kind + 1] {
+                let [x, y, z, r] = self.balls[i as usize];
+                if sides.iter().any(|s| s[0] * x + s[1] * y + s[2] * z + s[3] < -r) {
+                    continue;
+                }
+                let away = ((x - eye[0]).powi(2) + (y - eye[1]).powi(2) + (z - eye[2]).powi(2)).sqrt();
+                let level = if away < fine {
+                    2
+                } else if r < away * small {
+                    0
+                } else {
+                    1
+                };
+                self.found[level].push(i);
+            }
+            for (span, found) in spans.iter_mut().zip(&self.found) {
+                let from = self.chosen.len() as u32;
+                self.chosen.extend(found.iter().map(|&i| self.list[i as usize]));
+                *span = from..self.chosen.len() as u32;
             }
         }
+        gpu.write(&pick.places, &self.chosen);
+    }
+    /// Draws the trees that were picked. Their corners must be bound.
+    pub fn draw(&self, pass: &mut RenderPass, part: Part) {
+        let Some(pick) = of(part).map(|i| &self.picks[i]) else { return };
+        pass.set_vertex_buffer(2, pick.places.slice(..));
+        for (shapes, spans) in self.shapes.iter().zip(&pick.spans) {
+            // near ones first
+            for (shape, span) in shapes.iter().zip(spans).rev().filter(|(_, span)| !span.is_empty()) {
+                pass.draw_indexed(shape.indices.clone(), shape.base, span.clone());
+            }
+        }
+    }
+}
+/// Which list a pass draws.
+fn of(part: Part) -> Option<usize> {
+    match part {
+        Part::Picture | Part::Shapes => Some(0),
+        Part::Still => Some(1),
+        Part::Lasting => Some(2),
+        Part::Movers => None,
     }
 }
 

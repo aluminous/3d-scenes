@@ -110,7 +110,7 @@ impl Shades {
         &mut self,
         gpu: &Gpu,
         encoder: &mut CommandEncoder,
-        stage: &Stage,
+        stage: &mut Stage,
         looks: &Looks,
         eyes: &[BindGroup],
         view: &View,
@@ -118,11 +118,11 @@ impl Shades {
         [time, dt]: [f64; 2],
     ) {
         let shown = self.shown;
-        let map = |encoder: &mut CommandEncoder, label, i: usize, to, part| {
+        let mut map = |encoder: &mut CommandEncoder, label, i: usize, to, part| {
             let seen = Sides::of(&shown[i].clip);
             // where a tree covers a few pixels only, a simple shape will do
             let detail = if shown[i].grain > 0.35 { &Detail::COARSE } else { detail };
-            stage.forest.pick(gpu, encoder, part, &seen, detail);
+            stage.forest.pick(gpu, part, &seen, detail);
             let mut pass = gpu.draw(encoder, label, &[], Some(to));
             pass.set_bind_group(0, &eyes[i], &[]);
             stage.draw(&mut pass, looks, &View { part, seen, ..*view });

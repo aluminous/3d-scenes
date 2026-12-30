@@ -32,8 +32,8 @@ fn vs_placed(c: Corner, at: Placed) -> Point {
     return point(placed(at, c.pos), turned(at, c.nor.xyz), c.uv, mat, c.col);
 }
 @vertex
-fn vs_tree(c: Bark, @location(5) number: u32) -> Point {
-    return point(placed(tree(number), c.pos), turned(tree(number), c.nor), c.uv, vec4f(0.), vec4f(trees[number][6], 0., 1.));
+fn vs_tree(c: Bark, at: Placed) -> Point {
+    return point(placed(at, c.pos), turned(at, c.nor), c.uv, vec4f(0.), vec4f(at.own, 0., 1.));
 }
 @vertex
 fn vs_leaf(c: Leaf, at: Placed) -> Point {
