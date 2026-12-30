@@ -1,17 +1,29 @@
-//! Where on a land a flight is worth it: at crests that stand free, so that the light reaches them from both sides, and where
-//! many rocks stand together. The widest square of the land is enough to find that out.
+//! Where on a land a flight is worth it: at crests that stand free, so that the light reaches them from both sides, where many
+//! rocks stand together, and along the edge of the tableland, where walls, sand and bare ground meet. The widest square of
+//! the land is enough to find that out.
 
 use crate::land::{Land, Level, N};
-use crate::make::Kind;
-use crate::rocks::Outcrop;
+use crate::relief::rough;
+use crate::rocks::{Outcrop, Raster};
 use crate::work::Work;
+
+/// What there is at a site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum What {
+    Crest,
+    /// Many small rocks, or towers.
+    Stones,
+    /// Walls on one side, and open land on the other.
+    Ridge,
+}
 
 /// A spot to fly round.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Site {
+    pub what: What,
     /// On the crest, or amid the rocks.
     pub at: [f32; 2],
-    /// Which way the crest runs there, in degrees, with its steep side to the right.
+    /// Which way the crest runs there, in degrees, with its steep side to the right. Or the ridge, with its walls to the left.
     pub along: f32,
     /// Where the sand lies almost flat, not far off: somebody can go down to single grains there.
     pub flat: [f32; 2],
@@ -57,16 +69,19 @@ impl High<'_> {
 const RUN: [f32; 3] = [30., 60., 90.];
 const OFF: f32 = 13.;
 
-/// The best sites of a land, of which this is the widest square.
-pub async fn find(kind: Kind, level: &Level, wind: f32, stones: &[Outcrop], work: &mut Work) -> Vec<Site> {
-    match kind {
-        Kind::Erg => crests(level, wind, stones, work).await,
-        Kind::Pan => rocks(level, stones, work).await,
+/// The best sites of this sort. The widest square of the land is enough.
+pub async fn find(what: What, land: &Land, work: &mut Work) -> Vec<Site> {
+    match what {
+        What::Crest => crests(land, work).await,
+        What::Stones => stones(land, work).await,
+        What::Ridge => ridges(land, work).await,
     }
 }
 
-/// Crests that stand free, the best first, none close to another one. `wind`: which way it blows, in degrees.
-async fn crests(level: &Level, wind: f32, rocks: &[Outcrop], work: &mut Work) -> Vec<Site> {
+/// Crests that stand free, the best first, none close to another one.
+async fn crests(land: &Land, work: &mut Work) -> Vec<Site> {
+    let level = &*land.levels[0];
+    let wind = land.wind[1].atan2(land.wind[0]).to_degrees();
     let high = High(level);
     let step = (3. / level.cell).ceil() as usize;
     // where the land begins anew it has other rocks
@@ -102,7 +117,7 @@ async fn crests(level: &Level, wind: f32, rocks: &[Outcrop], work: &mut Work) ->
                     - 2.5 * high.hides(p, to + 180.)
                     - 1.2 * high.hides(p, to);
                 if worth > 0.4 {
-                    found.push(Site { at: p, along: to + 90., flat: p, worth });
+                    found.push(Site { what: What::Crest, at: p, along: to + 90., flat: p, worth });
                 }
             }
         }
@@ -111,7 +126,7 @@ async fn crests(level: &Level, wind: f32, rocks: &[Outcrop], work: &mut Work) ->
     apart(&mut found, 320., level.side());
     work.stop().await;
     for s in &mut found {
-        let gap = rocks.iter().map(|o| away(s.at, o.at, level.side()) - o.half[0]).fold(f32::MAX, f32::min);
+        let gap = land.outcrops.iter().map(|o| away(s.at, o.at, level.side()) - o.half[0]).fold(f32::MAX, f32::min);
         s.worth -= (60. - gap).clamp(0., 60.) * 0.02;
         // before the crest, as the wind comes, where it is least steep
         let some = (0..40).map(|k| {
@@ -125,17 +140,36 @@ async fn crests(level: &Level, wind: f32, rocks: &[Outcrop], work: &mut Work) ->
     found
 }
 
-/// Where many rocks stand together, the best first.
-async fn rocks(level: &Level, rocks: &[Outcrop], work: &mut Work) -> Vec<Site> {
+/// Where many small rocks stand together, or towers that one can get round, the best first.
+async fn stones(land: &Land, work: &mut Work) -> Vec<Site> {
+    let level = &*land.levels[0];
     let high = High(level);
-    let large = |o: &Outcrop| (o.half[0] * o.half[1]).sqrt();
+    // how much there is to see of each
+    let shows = |o: &Outcrop| {
+        let wide = o.mesa.map_or(o.half[0], |m| m.reach());
+        let sand = (0..8).map(|k| high.at(ahead(o.at, k as f32 * 45., wide + 6.))).sum::<f32>() / 8.;
+        let out = |less: f32, by: f32| ((o.top - sand - less) / by).clamp(0., 1.);
+        match o.mesa {
+            Some(_) if wide > 48. => 0.,
+            Some(_) => 1.4 * out(9., 20.),
+            None => ((o.half[0] * o.half[1]).sqrt() / 9.).min(1.6) * out(0.5, 4.),
+        }
+    };
+    let mut rocks: Vec<(&Outcrop, f32)> = vec![];
+    for o in land.outcrops.iter() {
+        work.step(1).await;
+        let much = shows(o);
+        if much > 0.1 {
+            rocks.push((o, much));
+        }
+    }
     let mut found = vec![];
     let inside = |v: f32| (0.15..0.85).contains(&(v / level.side()));
-    for o in rocks.iter().filter(|o| large(o) > 5. && o.at.into_iter().all(inside)) {
+    for (o, _) in rocks.iter().filter(|o| o.1 > 0.5 && o.0.at.into_iter().all(inside)) {
         let (mut much, mut middle) = (0., [0.; 2]);
-        for r in rocks {
+        for (r, large) in &rocks {
             let far = away(o.at, r.at, level.side());
-            let counts = (large(r) / 9.).min(1.6) * (1. - far / 130.).max(0.);
+            let counts = large * (1. - far / 130.).max(0.);
             much += counts;
             let by =
                 [0, 1].map(|k| (r.at[k] - o.at[k] + level.side() * 1.5).rem_euclid(level.side()) - level.side() / 2.);
@@ -143,15 +177,90 @@ async fn rocks(level: &Level, rocks: &[Outcrop], work: &mut Work) -> Vec<Site> {
         }
         let at = [0, 1].map(|k| (o.at[k] + middle[k] / much).rem_euclid(level.side()));
         // more than so many are too many
-        found.push(Site { at, along: 0., flat: at, worth: much.min(7.) - 6. * (high.slope(at, 30.) - 0.08).max(0.) });
+        let worth = much.min(7.) - 6. * (high.slope(at, 30.) - 0.08).max(0.);
+        found.push(Site { what: What::Stones, at, along: 0., flat: at, worth });
         work.step(2).await;
     }
     apart(&mut found, 170., level.side());
     found
 }
 
-/// The same crest more exactly, as the finer squares of the land have it.
+/// The edge of the tableland, the best parts of it first.
+async fn ridges(land: &Land, work: &mut Work) -> Vec<Site> {
+    /// How large the squares are that are looked at one by one, in meters, and how many of them to each side of a site.
+    const CELL: f32 = 24.;
+    const MANY: i32 = 7;
+    /// Lower rock is no wall.
+    const WALL: f32 = 8.;
+    let level = &*land.levels[0];
+    let side = level.side();
+    let n = (side / CELL).round();
+    let mut rock = Raster::new([0.; 2], [side - 0.5 * CELL; 2], side / n, 0.);
+    rough(land, &mut rock, work).await;
+    let n = n as i32;
+    let at = |i: i32, j: i32| (j.rem_euclid(n) * n + i.rem_euclid(n)) as usize;
+    let mut sand = vec![0.; rock.v.len()];
+    let mut bare = vec![0.; rock.v.len()];
+    for i in 0..rock.v.len() {
+        if i % 32 == 0 {
+            work.step(2).await;
+        }
+        let p = rock.point(i);
+        (sand[i], bare[i]) = (High(level).at(p), level.bare(p));
+    }
+    let mut found = vec![];
+    for o in land.outcrops.iter().filter(|o| o.mesa.is_some()) {
+        work.step(24).await;
+        for k in 0..9 {
+            // on it, and somewhat beside it to each side
+            let by = [k % 3 - 1, k / 3 - 1].map(|v| v as f32 * 4.6);
+            let [x, y] = [0, 1].map(|k| (o.at[k] / rock.cell + by[k]).floor() as i32);
+            if [x, y].iter().any(|v| !(n / 16..n - n / 16).contains(v)) {
+                continue;
+            }
+            let (mut walls, mut high, mut stony, mut middle) = (0., 0., 0., [0.; 2]);
+            let (mut open, mut sum, mut squares) = (0., 0., 0.);
+            for (i, j) in (-MANY..=MANY).flat_map(|j| (-MANY..=MANY).map(move |i| (i, j))) {
+                let k = at(x + i, y + j);
+                if rock.v[k] > WALL {
+                    walls += 1.;
+                    high += rock.v[k];
+                    middle = [middle[0] + i as f32, middle[1] + j as f32];
+                } else {
+                    open += 1.;
+                    stony += bare[k];
+                    sum += sand[k];
+                    squares += sand[k] * sand[k];
+                }
+            }
+            if walls < 1. {
+                continue;
+            }
+            let all = ((2 * MANY + 1) * (2 * MANY + 1)) as f32;
+            let sat = |v: f32| v.clamp(0., 1.);
+            let share: f32 = walls / all;
+            let off = middle.map(|v| v / walls / MANY as f32);
+            let dunes = (squares / open - (sum / open) * (sum / open)).max(0.).sqrt();
+            let worth = 1.4 * sat((share - 0.04) / 0.14) * sat((0.62 - share) / 0.25)
+                + 0.9 * sat((high / walls - WALL) / 26.)
+                + 0.9 * sat(off[0].hypot(off[1]) / 0.42)
+                + 0.6 * sat(stony / open / 0.10)
+                + 0.5 * sat(dunes / 6.);
+            let p = [x, y].map(|v| (v as f32 + 0.5) * rock.cell);
+            // the walls lie to the left of the way it runs
+            let along = off[1].atan2(off[0]).to_degrees() - 90.;
+            found.push(Site { what: What::Ridge, at: p, along, flat: p, worth });
+        }
+    }
+    apart(&mut found, 320., side);
+    found
+}
+
+/// The same crest more exactly, as the finer squares of the land have it. Another site is where it is.
 pub fn finer(site: Site, land: &Land) -> Site {
+    if site.what != What::Crest {
+        return site;
+    }
     let high = |p: [f32; 2]| land.height(p[0], p[1]);
     let sharp = |p: [f32; 2]| {
         let near = |far: f32| 0.5 * (high(ahead(p, site.along + 90., far)) + high(ahead(p, site.along - 90., far)));

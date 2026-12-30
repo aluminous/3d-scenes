@@ -5,6 +5,7 @@
 use crate::land::Land;
 use crate::lens::{fit, Stand};
 use crate::places::{Place, PLACES};
+use crate::relief::Tops;
 use crate::track::cruise;
 
 /// A point on a round trip, as seen from the viewpoint: how far ahead and to the right it lies, in meters, how many times higher
@@ -140,6 +141,8 @@ impl Line {
         const POINTS: usize = 160;
         const SIDE: f32 = 6.;
         let (by, way) = (turned(self.by, p.to), turned([1., 0.], p.to - self.goes));
+        // rocks near the place are known exactly, and the others roughly
+        let rocks = Tops::new(land);
         let mut fast = 20.;
         let mut height = 0.;
         // how fast it goes depends on how high it is, and that on how far it comes
@@ -149,7 +152,8 @@ impl Line {
                 let far = (i as f32 / (POINTS - 1) as f32 - 0.5) * self.long * fast;
                 let at = |aside: f32| {
                     let q = [by[0] + way[0] * far - way[1] * aside, by[1] + way[1] * far + way[0] * aside];
-                    land.floor(p.at[0] + q[0], p.at[1] + q[1])
+                    let q = [p.at[0] + q[0], p.at[1] + q[1]];
+                    land.floor(q[0], q[1]).max(land.height(q[0], q[1]) + rocks.at(q))
                 };
                 let here = at(0.);
                 sum += here / POINTS as f32;

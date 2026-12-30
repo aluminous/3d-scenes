@@ -12,10 +12,11 @@ use crate::make::{Floor, Ground, Kind, Making, Origin, Recipe};
 use crate::outcrops::Broken;
 use crate::places::{Place, Which, PLACES};
 use crate::plume::Chance;
-use crate::sites::{self, Site};
+use crate::relief::Relief;
+use crate::sites::{self, Site, What};
 use crate::sky;
 use crate::terrain::{self, Pace, Terrain};
-use crate::track::{self, Kind as Sort, Track};
+use crate::track::{self, Kind as Sort, Track, MOST_BAD};
 use crate::wind::Works;
 use crate::work::{now, Bits, Work};
 use std::rc::Rc;
@@ -28,8 +29,6 @@ const EACH: u32 = 2;
 /// So many ways are tried for each flight, and for the very first one, for which everybody waits.
 const TRIES: usize = 160;
 const FEW: usize = 40;
-/// A way that is worse than that (`track.rs`) is only taken if there is nothing else at all.
-const MOST_BAD: f32 = 0.45;
 /// How many pieces of about 0.2 ms the processor works out for each second that passes, and how many with one picture. And how
 /// long the graphics card may take at once, in seconds.
 const PIECES: f32 = 600.;
@@ -45,19 +44,30 @@ fn pieces(dt: f32) -> usize {
     (dt * PIECES).clamp(AT_ONCE[0], AT_ONCE[1]) as usize
 }
 
-/// What one can see on a land of a kind.
-fn sorts(kind: Kind) -> &'static [Sort] {
-    match kind {
-        Kind::Erg => &[Sort::Over, Sort::Down, Sort::Far, Sort::Crest, Sort::Ripples, Sort::Up],
-        Kind::Pan => &[Sort::Rocks, Sort::High, Sort::Round],
-    }
+/// A land of this kind, and what one goes there for.
+type Goal = (Kind, What);
+
+/// Where one goes, one after the other: from the crests to the edge of the tableland and back, now in a sand sea and now where
+/// little sand lies on hard ground.
+const TOUR: [Goal; 5] = [
+    (Kind::Pan, What::Ridge),
+    (Kind::Erg, What::Crest),
+    (Kind::Erg, What::Ridge),
+    (Kind::Pan, What::Stones),
+    (Kind::Erg, What::Crest),
+];
+
+/// What one can see at a site.
+fn sorts(what: What) -> Vec<Sort> {
+    Sort::ALL.into_iter().filter(|s| s.suits(what)).collect()
 }
 
 /// The finer squares round a site: how large their cells are.
-fn cells(kind: Kind) -> &'static [f32] {
-    match kind {
-        Kind::Erg => &[2., 0.5, 0.25],
-        Kind::Pan => &[0.5],
+fn cells((kind, what): Goal) -> &'static [f32] {
+    match (kind, what) {
+        (Kind::Erg, What::Crest) => &[2., 0.5, 0.25],
+        (Kind::Erg, _) => &[2., 0.5],
+        (Kind::Pan, _) => &[0.5],
     }
 }
 
@@ -81,8 +91,10 @@ fn turned(v: V3, by: f32) -> V3 {
 
 impl Plan {
     /// Tries out so many ways of a kind near a site. Nothing: all of them go more badly than `most` (`track.rs`).
+    #[allow(clippy::too_many_arguments)]
     pub async fn new(
         land: Land,
+        relief: Rc<Relief>,
         site: Site,
         sort: Sort,
         light: usize,
@@ -91,8 +103,7 @@ impl Plan {
         (tries, most): (usize, f32),
     ) -> Option<Self> {
         let work = &mut Work::default();
-        let rocks = land.outcrops.clone();
-        let chart = track::Chart { land: &land, rocks: &rocks };
+        let chart = track::Chart { land: &land, relief: &relief };
         let mut best: Option<(f32, Self)> = None;
         for (bad, track) in track::best(sort, &chart, &site, c, tries, work).await {
             if bad > most {
@@ -125,7 +136,8 @@ struct Base {
     land: Rc<terrain::Base>,
     level: Arc<Level>,
     chart: Arc<Chart>,
-    sites: Vec<Site>,
+    /// By `What`.
+    sites: [Vec<Site>; 3],
 }
 
 /// What a base is made from.
@@ -171,7 +183,13 @@ impl Base {
                 (level, Chart::new(&land, 0, None, work).await.into())
             }
         };
-        let sites = sites::find(kind, &level, recipe.today(), &recipe.rocks, work).await;
+        let mut sites = [vec![], vec![], vec![]];
+        let bare = Land::new(vec![level.clone()], recipe.rocks.clone(), wind(recipe));
+        for (_, what) in TOUR.iter().filter(|t| t.0 == kind) {
+            if sites[*what as usize].is_empty() {
+                sites[*what as usize] = sites::find(*what, &bare, work).await;
+            }
+        }
         Self { land, level, chart, sites }
     }
 }
@@ -185,6 +203,7 @@ fn wind(recipe: &Recipe) -> [f32; 2] {
 struct Found {
     base: Rc<Base>,
     land: Land,
+    relief: Rc<Relief>,
     site: Site,
     atlas: Atlas,
     rocks: Broken,
@@ -196,6 +215,7 @@ pub struct Stop {
     kind: Kind,
     pub site: Site,
     base: Rc<Base>,
+    relief: Rc<Relief>,
     pub land: Land,
     pub atlas: Atlas,
     pub pictures: Pictures,
@@ -205,7 +225,7 @@ pub struct Stop {
 
 /// What a scout has to look for.
 struct Task {
-    kind: Kind,
+    goal: Goal,
     base: Result<Rc<Base>, From>,
     known: Option<(Arc<Level>, Arc<Chart>)>,
     /// Where flights went over this land before.
@@ -222,13 +242,14 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
     let work = &mut Work::default();
     let base = match task.base {
         Ok(base) => base,
-        Err(from) => Rc::new(Base::new(&desk, task.kind, from, task.known).await),
+        Err(from) => Rc::new(Base::new(&desk, task.goal.0, from, task.known).await),
     };
     // one of the best where nobody has been yet
     let new = |s: &&Site| task.seen.iter().all(|p| (p[0] - s.at[0]).hypot(p[1] - s.at[1]) > 100.);
-    let mut good: Vec<&Site> = base.sites.iter().filter(new).take(10).collect();
+    let sites = &base.sites[task.goal.1 as usize];
+    let mut good: Vec<&Site> = sites.iter().filter(new).take(10).collect();
     if good.is_empty() {
-        good = base.sites.iter().take(10).collect();
+        good = sites.iter().take(10).collect();
     }
     let mut site = **good.get((task.chance.next() * good.len() as f32) as usize)?;
 
@@ -237,7 +258,7 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
     let outcrops = recipe.rocks.clone();
     let mut land = Land::new(vec![base.level.clone()], outcrops.clone(), wind(recipe));
     let mut last: Option<Ground> = None;
-    for cell in cells(task.kind) {
+    for cell in cells(task.goal) {
         let middle = if *cell < 0.4 { [0, 1].map(|k| (site.at[k] + site.flat[k]) / 2.) } else { site.at };
         let from = last.as_ref().unwrap_or(&base.land.ground);
         let begun = recipe.window(from, *cell, middle, work).await;
@@ -247,9 +268,7 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
         let level = land::leveled(ground.cell, ground.corner, sands, skin, work).await;
         land.levels.push(level.into());
         land = Land::new(land.levels, outcrops.clone(), land.wind);
-        if task.kind == Kind::Erg {
-            site = sites::finer(site, &land);
-        }
+        site = sites::finer(site, &land);
         last = Some(ground);
     }
     land.red = recipe.red;
@@ -257,10 +276,15 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
     // all of that takes much memory
     desk.borrow_mut().clear();
 
+    // the rocks first, as one flies between them
+    let rocks = Broken::new(&land, site.flat, work).await;
+    land.rocks = rocks.tops();
+    let relief = Rc::new(Relief::new(&land, site.at, work).await);
+    land.rocks.clear();
     let mut plan = None;
     for (sort, most) in task.sorts.iter().map(|s| (*s, MOST_BAD)).chain(task.sorts.iter().map(|s| (*s, f32::MAX))) {
         let c = (task.chance.next() * 1e6) as u32;
-        plan = Plan::new(land.bare(), site, sort, task.light, task.hour, c, (TRIES, most)).await;
+        plan = Plan::new(land.bare(), relief.clone(), site, sort, task.light, task.hour, c, (TRIES, most)).await;
         if plan.is_some() {
             break;
         }
@@ -268,27 +292,26 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
     let plan = plan?;
     let lamp = turned(lamp(task.hour), plan.noon(task.hour));
     let atlas = Atlas::new(land.bare(), vec![base.chart.clone()], site.flat, Some(lamp)).await;
-    let rocks = Broken::new(&land, site.flat, work).await;
-    Some(Found { base, land, site, atlas, rocks, plan })
+    Some(Found { base, land, relief, site, atlas, rocks, plan })
 }
 
 /// Goes ahead and gets the next land ready.
 struct Scout {
-    kind: Kind,
+    goal: Goal,
     search: Errand<Option<Found>>,
     found: Option<(Found, Pictures, Filling)>,
 }
 
 enum Report {
     Busy,
-    /// There is nothing to be found on a land of this kind.
-    Lost(Kind),
+    /// There is nothing like that to be found.
+    Lost(Goal),
     Ready(Box<Stop>),
 }
 
 impl Scout {
     fn new(works: Rc<Works>, task: Task) -> Self {
-        Self { kind: task.kind, search: Errand::new(works, Pace::default(), |desk| search(desk, task)), found: None }
+        Self { goal: task.goal, search: Errand::new(works, Pace::default(), |desk| search(desk, task)), found: None }
     }
 
     fn go_on(&mut self, gpu: &Gpu, own: &wgpu::BindGroupLayout, dt: f32) -> Report {
@@ -296,14 +319,15 @@ impl Scout {
             if !filling.go_on(gpu, pictures, &found.land, &found.atlas, BYTES) || !found.rocks.go_on(gpu, own) {
                 return Report::Busy;
             }
-            let Some((Found { base, land, site, atlas, rocks, plan }, pictures, _)) = self.found.take() else {
+            let Some((Found { base, land, relief, site, atlas, rocks, plan }, pictures, _)) = self.found.take() else {
                 return Report::Busy;
             };
-            return Report::Ready(Stop { kind: self.kind, site, base, land, atlas, pictures, rocks, plan }.into());
+            let kind = self.goal.0;
+            return Report::Ready(Stop { kind, site, base, relief, land, atlas, pictures, rocks, plan }.into());
         }
         match self.search.go_on(gpu, dt, MOST, pieces(dt)) {
             None => Report::Busy,
-            Some(None) => Report::Lost(self.kind),
+            Some(None) => Report::Lost(self.goal),
             Some(Some(found)) => {
                 self.found = Some((found, Pictures::new(gpu), Filling::default()));
                 Report::Busy
@@ -337,6 +361,8 @@ pub struct Flights {
     lights: [u32; LIGHTS.len()],
     kind: Kind,
     site: Site,
+    /// The rocks round about it.
+    relief: Rc<Relief>,
     bases: [Option<Rc<Base>>; 2],
     /// Over which sites flights have gone.
     seen: Vec<(Kind, [f32; 2])>,
@@ -347,8 +373,8 @@ pub struct Flights {
     scout: Option<Scout>,
     /// The next land, once it is ready.
     next: Option<Box<Stop>>,
-    /// On a land of this kind there is nothing to be found.
-    empty: [bool; 2],
+    /// What there is not on any land.
+    empty: Vec<Goal>,
 }
 
 /// For how many flights a kind has to wait longer if the one before shows much the same.
@@ -371,22 +397,21 @@ impl Flights {
         let fine = land.levels.last().expect("a square");
         let to = land.wind[1].atan2(land.wind[0]).to_degrees();
         // the best crest within the finer squares
-        let all = now(sites::find(Kind::Erg, &land.levels[0], to, &land.outcrops, work));
+        let all = now(sites::find(What::Crest, land, work));
         let far = |s: &Site| {
             let [x, y] = [0, 1].map(|k| s.at[k] - fine.corner[k] - fine.side() / 2.);
             x.hypot(y) - 40. * s.worth
         };
         let some = all.into_iter().min_by(|a, b| far(a).total_cmp(&far(b)));
-        let site = sites::finer(
-            some.unwrap_or(Site { at: PLACES[4].at, along: to + 90., flat: PLACES[7].at, worth: 0. }),
-            land,
-        );
+        let none = Site { what: What::Crest, at: PLACES[4].at, along: to + 90., flat: PLACES[7].at, worth: 0. };
+        let site = sites::finer(some.unwrap_or(none), land);
+        let relief = Rc::new(now(Relief::new(land, site.at, work)));
         let mut chance = Chance(origin.seed.wrapping_mul(7919).wrapping_add(17));
         let hour = PLACES[PLACE].hour;
         let first = [Sort::Over, Sort::Down, Sort::Ripples];
         let plan = first.iter().find_map(|sort| {
             let c = (chance.next() * 1e6) as u32;
-            now(Plan::new(land.bare(), site, *sort, 0, hour, c, (FEW, f32::MAX)))
+            now(Plan::new(land.bare(), relief.clone(), site, *sort, 0, hour, c, (FEW, f32::MAX)))
         });
         let plan = plan.expect("one can always go down");
         // everybody should see grains soon
@@ -406,6 +431,7 @@ impl Flights {
             lights: [LONG_AGO; LIGHTS.len()],
             kind: Kind::Erg,
             site,
+            relief,
             bases: [None, None],
             seen: vec![(Kind::Erg, site.at)],
             planning: None,
@@ -413,7 +439,7 @@ impl Flights {
             vain: 0,
             scout: None,
             next: None,
-            empty: [false; 2],
+            empty: vec![],
         };
         flights.begin(&plan);
         (flights, plan)
@@ -454,15 +480,17 @@ impl Flights {
             self.go_on_planning(pieces(dt));
             return;
         }
-        let Some(terrain) = terrain.filter(|_| self.next.is_none() && !self.empty[Kind::Erg as usize]) else { return };
+        let Some(terrain) = terrain.filter(|_| self.next.is_none()) else { return };
         if self.scout.is_none() {
-            self.send(hour, land, charts, terrain);
+            let goals = (0..TOUR.len()).map(|k| TOUR[(self.lands as usize + k) % TOUR.len()]);
+            let Some(goal) = goals.into_iter().find(|g| !self.empty.contains(g)) else { return };
+            self.send(goal, hour, land, charts, terrain);
         }
         let report = self.scout.as_mut().map_or(Report::Busy, |s| s.go_on(gpu, own, dt));
         match report {
             Report::Busy => {}
-            Report::Lost(kind) => {
-                self.empty[kind as usize] = true;
+            Report::Lost(goal) => {
+                self.empty.push(goal);
                 self.scout = None;
             }
             Report::Ready(stop) => {
@@ -484,14 +512,15 @@ impl Flights {
             }
         }
         let c = &mut self.chance;
-        let some = self::sorts(self.kind);
+        let some = self::sorts(self.site.what);
         let sort = some[oldest(|k| after(self.now, sorts, some[k]), 0..some.len(), c)];
         let light = oldest(|k| lights[k] as f32, 0..LIGHTS.len(), c);
         // if there is no way like this, another kind has its turn
         self.sorts[sort as usize] = self.flown;
         let c = (c.next() * 1e6) as u32;
         let most = if self.vain < 4 { MOST_BAD } else { f32::MAX };
-        self.planning = Some(Bits::new(Plan::new(land.bare(), self.site, sort, light, hour, c, (TRIES, most))));
+        let relief = self.relief.clone();
+        self.planning = Some(Bits::new(Plan::new(land.bare(), relief, self.site, sort, light, hour, c, (TRIES, most))));
     }
 
     fn go_on_planning(&mut self, pieces: usize) {
@@ -502,9 +531,8 @@ impl Flights {
     }
 
     /// Sends somebody ahead.
-    fn send(&mut self, hour: f32, land: &Land, charts: &[Arc<Chart>], terrain: &Terrain) {
-        // rocks now and then
-        let kind = if self.lands.is_multiple_of(3) && !self.empty[Kind::Pan as usize] { Kind::Pan } else { Kind::Erg };
+    fn send(&mut self, goal: Goal, hour: f32, land: &Land, charts: &[Arc<Chart>], terrain: &Terrain) {
+        let (kind, what) = goal;
         let base = self.bases[kind as usize].clone().ok_or_else(|| {
             let which = if kind == Kind::Pan { Which::Pan } else { Which::Crest };
             let file = crate::scene::files(which)[0];
@@ -529,11 +557,11 @@ impl Flights {
         self.chance.next();
         let light = oldest(|k| lights[k] as f32, 0..LIGHTS.len(), &mut chance);
         let mut sorts: Vec<(f32, Sort)> =
-            sorts(kind).iter().map(|s| (after(before, last, *s) + 1.8 * chance.next(), *s)).collect();
+            sorts(what).iter().map(|s| (after(before, last, *s) + 1.8 * chance.next(), *s)).collect();
         sorts.sort_by(|a, b| a.0.total_cmp(&b.0));
         let sorts = sorts.into_iter().map(|s| s.1).collect();
         let seen = self.seen.iter().filter(|s| s.0 == kind).map(|s| s.1).collect();
-        let task = Task { kind, base, known, seen, sorts, light, hour, chance };
+        let task = Task { goal, base, known, seen, sorts, light, hour, chance };
         self.scout = Some(Scout::new(self.works.clone(), task));
     }
 
@@ -551,7 +579,7 @@ impl Flights {
     pub fn next(&mut self, land: &Land, hour: f32) -> Next {
         if self.here >= EACH {
             if let Some(stop) = self.next.take() {
-                (self.here, self.kind, self.site) = (0, stop.kind, stop.site);
+                (self.here, self.kind, self.site, self.relief) = (0, stop.kind, stop.site, stop.relief.clone());
                 self.lands += 1;
                 // after a while one may come back
                 if self.seen.len() > 24 {

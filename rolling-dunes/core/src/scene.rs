@@ -16,6 +16,7 @@ use crate::marks::{self, Marks};
 use crate::outcrops::{self, Outcrops};
 use crate::places::{Place, Which, PLACES};
 use crate::plume::Plume;
+use crate::relief::Relief;
 use crate::shadows::Shadows;
 use crate::sites::Site;
 use crate::sky::{self, Lamps, Sky};
@@ -27,6 +28,7 @@ use crate::upscale::{Small, Upscale};
 use crate::work::{now, Work};
 use crate::{air, moon, pack, tile};
 use controls::Moves;
+use std::rc::Rc;
 use std::sync::Arc;
 use wgpu::*;
 
@@ -1062,9 +1064,11 @@ impl Scene {
 
     /// Flies over this land near a site once. `light`: from ahead, across or from behind. For tests.
     pub fn try_flight(&mut self, land: Land, site: Site, sort: Sort, chance: u32, light: usize, hour: f32) -> bool {
-        let Some(plan) = now(Plan::new(land.bare(), site, sort, light, hour, chance, (160, f32::MAX))) else {
-            return false;
-        };
+        let mut land = land;
+        self.outcrops.enter(&self.gpu, site.flat, &mut land);
+        let relief = Rc::new(now(Relief::new(&land, site.at, &mut Work::default())));
+        let plan = now(Plan::new(land.bare(), relief, site, sort, light, hour, chance, (160, f32::MAX)));
+        let Some(plan) = plan else { return false };
         self.try_land(flights::PLACE, plan.place(&site, hour), land);
         self.here.flight = Some(Flying::new(plan, None));
         true

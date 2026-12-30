@@ -31,17 +31,12 @@ use rolling_dunes::lens::Stand;
 use rolling_dunes::make;
 use rolling_dunes::pack;
 use rolling_dunes::places::{Which, PLACES};
-use rolling_dunes::sites::{self, Site};
+use rolling_dunes::sites::{self, Site, What};
 use rolling_dunes::track::Kind;
 use rolling_dunes::work::{now, Work};
 use rolling_dunes::{Effort, Gpu, Now, Scene};
 use std::collections::HashMap;
 use std::time::Instant;
-
-const KINDS: [Kind; 9] = {
-    use Kind::*;
-    [Far, Down, Up, Ripples, Crest, Over, Rocks, Round, High]
-};
 
 struct Shot<'a>(HashMap<&'a str, &'a str>);
 
@@ -80,10 +75,14 @@ fn main() {
 }
 
 /// A land to fly over, and the best site there: that of the scene, or one with finer squares that `blow` has made.
-fn land_for(stop: Option<&str>, rocky: bool) -> (Land, Site) {
+fn land_for(stop: Option<&str>, what: What) -> (Land, Site) {
     let work = &mut Work::default();
-    let (land, pan) = match stop {
-        None => (rolling_dunes::load(if rocky { Which::Pan } else { Which::Crest }), rocky),
+    let land = match stop {
+        None => rolling_dunes::load(match what {
+            What::Crest => Which::Crest,
+            What::Stones => Which::Pan,
+            What::Ridge => Which::Rocks,
+        }),
         Some(stop) => {
             let pan = stop.rsplit('/').next().is_some_and(|n| n.starts_with('p'));
             let mut land = rolling_dunes::load(if pan { Which::Pan } else { Which::Crest });
@@ -93,17 +92,15 @@ fn land_for(stop: Option<&str>, rocky: bool) -> (Land, Site) {
                 land.levels[0] = land::read(&all).into();
             }
             land.levels.extend(files.map(|f| land::read(&f).into()));
-            (Land::new(land.levels, land.outcrops, land.wind), pan)
+            Land::new(land.levels, land.outcrops, land.wind)
         }
     };
-    let kind = if pan { make::Kind::Pan } else { make::Kind::Erg };
-    let wind = land.wind[1].atan2(land.wind[0]).to_degrees();
-    let all = now(sites::find(kind, &land.levels[0], wind, &land.outcrops, work));
+    let all = now(sites::find(what, &land, work));
     let fine = land.levels.last().expect("a square");
     let far =
         |s: &Site| [0, 1].map(|k| s.at[k] - fine.corner[k] - fine.side() / 2.).iter().fold(0f32, |a, b| a.hypot(*b));
     let site = *all.iter().min_by(|a, b| far(a).total_cmp(&far(b))).expect("a site");
-    let site = if pan { site } else { sites::finer(site, &land) };
+    let site = sites::finer(site, &land);
     (land, site)
 }
 
@@ -157,7 +154,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         p.noon = shot.number("noon", p.noon);
         p.slides = p.slides.map(|(edge, down, every)| (edge, down, shot.number("slides", every)));
         match shot.0.get("stop").filter(|_| !shot.0.contains_key("flight")) {
-            Some(stop) => scene.try_land(i, p, land_for(Some(stop), false).0),
+            Some(stop) => scene.try_land(i, p, land_for(Some(stop), What::Crest).0),
             None => scene.try_out(i, p),
         }
     }
@@ -165,10 +162,10 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         // which kind, chance, and where the light comes from
         let mut v = v.split('/');
         let kind = v.next().expect("a kind");
-        let kind = KINDS.iter().find(|k| format!("{k:?}").to_lowercase() == kind).expect("such a kind");
+        let kind = Kind::ALL.iter().find(|k| format!("{k:?}").to_lowercase() == kind).expect("such a kind");
         let mut number = || v.next().map_or(0, |v| v.parse::<u32>().expect("a number"));
-        let rocky = matches!(kind, Kind::Rocks | Kind::Round | Kind::High);
-        let (land, site) = land_for(shot.0.get("stop").copied(), rocky);
+        let what = [What::Crest, What::Ridge, What::Stones].into_iter().find(|w| kind.suits(*w));
+        let (land, site) = land_for(shot.0.get("stop").copied(), what.expect("some site"));
         println!("{site:.0?}");
         let (chance, light) = (number(), number() as usize);
         assert!(scene.try_flight(land, site, *kind, chance, light, shot.number("hour", 16.4)), "no such way");

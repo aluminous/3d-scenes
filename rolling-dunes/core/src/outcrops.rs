@@ -438,6 +438,12 @@ impl Broken {
         Self::all(crowd, bodies)
     }
 
+    /// How high those near the middle reach, as `Land::rocks` will have them.
+    pub fn tops(&self) -> Vec<Raster> {
+        let near = self.bodies.iter().filter(|b| b.0 .1 < NEAR);
+        near.map(|(_, body)| body.lift.moved(self.crowd.middle)).collect()
+    }
+
     /// Hands some more of them to the graphics card. Returns whether all are there.
     pub fn go_on(&mut self, gpu: &Gpu, own: &BindGroupLayout) -> bool {
         let mut some = 0;
@@ -452,6 +458,13 @@ impl Broken {
         }
         false
     }
+}
+
+/// How high the rocks near a point of the land reach, as `Land::rocks` will have them once somebody is there. For tests.
+pub fn tops(land: &Land, middle: [f32; 2]) -> Vec<Raster> {
+    let crowd = Crowd::new(land, middle);
+    let jobs = crowd.jobs().into_iter().filter(|j| j.1 < NEAR);
+    finish(jobs.map(|j| crowd.begin(j, land)).collect()).iter().map(|b| b.lift.moved(middle)).collect()
 }
 
 /// A rock on its way: first it is broken, and then the graphics card gets it bit by bit.

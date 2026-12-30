@@ -19,6 +19,12 @@
 //!
 //! tells which places among the rocks would be found on a land of the scene (`core/src/lookouts.rs`), or only near a point.
 //!
+//!     blow ways erg|pan crest|stones|ridge OUT SITE [MANY]
+//!
+//! finds ways to fly near a site of the land of the scene (`core/src/track.rs`), so MANY of each kind (4), and tells how badly
+//! each goes. `OUT.f32` holds how high the sand lies round it, how high rock stands above that and how bare the ground is, each
+//! at 640 x 640 points a meter apart; `OUT.txt` where each way is after each second.
+//!
 //!     blow sights
 //!
 //! has to be run after the land or a place of the scene has changed (`core/src/spots.rs`).
@@ -31,11 +37,73 @@ use rolling_dunes::land::{self, Level, SKIN};
 use rolling_dunes::make::{Again, Floor, Ground, Grown, Kind, Making, Origin, Recipe, Sand, PIECE};
 use rolling_dunes::pack::{pack, Grid, MOST};
 use rolling_dunes::places::Which;
+use rolling_dunes::relief::Relief;
 use rolling_dunes::rocks;
+use rolling_dunes::sites::{self, What};
+use rolling_dunes::track::Kind as Way;
 use rolling_dunes::wind::Works;
+use rolling_dunes::work::{now, Work};
 use rolling_dunes::Gpu;
 use std::rc::Rc;
 use std::time::Instant;
+
+/// Ways near one of the sites of a land.
+fn ways(which: Which, what: What, out: &str, site: usize, many: u32) {
+    let mut land = rolling_dunes::load(which);
+    let start = Instant::now();
+    let all = now(sites::find(what, &land, &mut Work::default()));
+    println!("{} sites after {:.0} ms", all.len(), start.elapsed().as_secs_f32() * 1000.);
+    for (i, s) in all.iter().enumerate().take(12) {
+        println!("  {i}: {:.0?}, along {:.0}, worth {:.2}", s.at, s.along, s.worth);
+    }
+    let site = sites::finer(all[site], &land);
+    land.rocks = rolling_dunes::tops(&land, site.at);
+    let start = Instant::now();
+    let relief = now(Relief::new(&land, site.at, &mut Work::default()));
+    println!("the relief took {:.0} ms", start.elapsed().as_secs_f32() * 1000.);
+    const SIDE: usize = 640;
+    let point = |i: usize| [i % SIDE, i / SIDE].map(|v| v as f32 - SIDE as f32 / 2.);
+    let points = (0..SIDE * SIDE).map(|i| [site.at[0] + point(i)[0], site.at[1] + point(i)[1]]);
+    let points: Vec<[f32; 2]> = points.collect();
+    let kinds: [&dyn Fn([f32; 2]) -> f32; 3] =
+        [&|p| land.height(p[0], p[1]), &|p| relief.rock(p), &|p| land.levels[0].bare(p)];
+    let bytes: Vec<u8> = kinds.iter().flat_map(|k| points.iter().flat_map(|p| k(*p).to_le_bytes())).collect();
+    std::fs::write(format!("{out}.f32"), bytes).expect("cannot write");
+    let jobs: Vec<(Way, u32)> =
+        Way::ALL.into_iter().filter(|k| k.suits(what)).flat_map(|k| (0..many).map(move |c| (k, c))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found = std::sync::Mutex::new(vec![]);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some((kind, c)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let start = Instant::now();
+                    let best = rolling_dunes::best_way(&land, &relief, &site, *kind, *c);
+                    let took = start.elapsed().as_secs_f32() * 1000.;
+                    found.lock().expect("nobody stops").push((*kind as usize, *c, best, took));
+                }
+            });
+        }
+    });
+    let mut found = found.into_inner().expect("nobody stops");
+    found.sort_by_key(|f| (f.0, f.1));
+    let mut told = format!("{} {}\n", site.at[0], site.at[1]);
+    for (kind, c, best, took) in found {
+        let kind = Way::ALL[kind];
+        let Some((bad, track)) = best else {
+            println!("{kind:?} {c}: none, {took:.0} ms");
+            continue;
+        };
+        println!("{kind:?} {c}: {bad:.2}, {:.0} s, {took:.0} ms", track.long());
+        told += &format!("{kind:?}-{c} {bad:.2} {:.0}", track.heart);
+        for t in 0..=track.long() as usize {
+            let p = track.at(t as f32);
+            told += &format!(" {:.1},{:.1},{:.2},{:.1},{:.1}", p.at[0], p.at[1], p.height, p.to, p.pitch);
+        }
+        told += "\n";
+    }
+    std::fs::write(format!("{out}.txt"), told).expect("cannot write");
+}
 
 /// All rocks of a land from above.
 fn tops(which: Which, out: &str) {
@@ -305,6 +373,20 @@ fn main() {
             println!();
         }
         return println!("{:.1} s", start.elapsed().as_secs_f32());
+    }
+    if args[0] == "ways" {
+        let what = match &args[2][..] {
+            "crest" => What::Crest,
+            "stones" => What::Stones,
+            _ => What::Ridge,
+        };
+        let which = match (&args[1][..], what) {
+            ("erg", _) => Which::Crest,
+            (_, What::Ridge) => Which::Rocks,
+            _ => Which::Pan,
+        };
+        let number = |k: usize, default| args.get(k).map_or(default, |v| v.parse().expect("a number"));
+        return ways(which, what, &args[3], number(4, 0), number(5, 4) as u32);
     }
     if args[0] == "tops" {
         return tops(if args[1] == "erg" { Which::Star } else { Which::Pan }, &args[2]);

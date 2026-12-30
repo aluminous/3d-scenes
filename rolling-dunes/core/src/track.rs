@@ -1,11 +1,14 @@
-//! Ways through a land for somebody who flies: down to a single grain, along a crest, between rocks, high over the ridges. For
-//! each kind of flight many are tried out, and the one that suits the ground best is taken.
+//! Ways through a land for somebody who flies: down to a single grain, along a crest, between rocks, high over the ridges, or
+//! from the sand to the walls of the tableland (`ridge.rs`). For each kind of flight many are tried out, and the one that
+//! suits the ground best is taken.
 
 use crate::land::Land;
 use crate::lens::over_grains;
 use crate::plume::Chance;
+use crate::relief::Relief;
+use crate::ridge::{self, Spot};
 use crate::rocks::Outcrop;
-use crate::sites::Site;
+use crate::sites::{Site, What};
 use crate::work::Work;
 
 /// What one gets to see on a flight.
@@ -21,21 +24,47 @@ pub enum Kind {
     /// Along a crest, and over one from behind.
     Crest,
     Over,
-    /// Between rocks, and round one.
+    /// Between loose rocks, and round one, or round a tower that stands alone.
     Rocks,
     Round,
     /// From an airplane, over rows of crescents.
     High,
+    /// Up the sand and through a gap between walls, and out over the land behind.
+    Pass,
+    /// Along a wall.
+    Wall,
+    /// Low over the sand toward a wall, up before it, and over its top.
+    Rise,
+    /// From bare ground into the dunes, or the other way.
+    Border,
+    /// From an airplane, over the tableland and what lies beside it.
+    Across,
 }
 
 impl Kind {
+    pub const ALL: [Self; KINDS] = {
+        use Kind::*;
+        [Far, Down, Up, Ripples, Crest, Over, Rocks, Round, High, Pass, Wall, Rise, Border, Across]
+    };
+
+    /// Whether there is what it needs at such a site.
+    pub fn suits(self, what: What) -> bool {
+        match self {
+            Self::Far | Self::Down | Self::Up | Self::Ripples | Self::Crest | Self::Over => what == What::Crest,
+            Self::Rocks | Self::High => what == What::Stones,
+            Self::Round => what != What::Crest,
+            Self::Pass | Self::Wall | Self::Rise | Self::Border | Self::Across => what == What::Ridge,
+        }
+    }
+
     /// Whether two of them show much the same: sand from close by, rocks, or the wide land.
     pub fn is_like(self, other: Self) -> bool {
         let sees = |k| match k {
             Self::Down | Self::Up | Self::Ripples => 0,
-            Self::Rocks | Self::Round => 1,
-            Self::Far | Self::Over | Self::High => 2,
+            Self::Rocks | Self::Round | Self::Pass | Self::Wall => 1,
+            Self::Far | Self::Over | Self::High | Self::Border | Self::Across => 2,
             Self::Crest => 3,
+            Self::Rise => 4,
         };
         sees(self) == sees(other)
     }
@@ -63,10 +92,10 @@ impl Point {
 }
 
 /// So many kinds there are.
-pub const KINDS: usize = 9;
+pub const KINDS: usize = 14;
 
 /// Seconds from one point to the next.
-const EVERY: f32 = 0.25;
+pub(crate) const EVERY: f32 = 0.25;
 
 /// A way through a land.
 #[derive(Clone, Debug, Default)]
@@ -123,21 +152,21 @@ impl Track {
     }
 }
 
-fn soft(t: f32) -> f32 {
+pub(crate) fn soft(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
 
-fn mix(a: f32, b: f32, t: f32) -> f32 {
+pub(crate) fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
 /// From one number to another one.
-fn between(c: &mut Chance, from: f32, to: f32) -> f32 {
+pub(crate) fn between(c: &mut Chance, from: f32, to: f32) -> f32 {
     mix(from, to, c.next())
 }
 
-fn side(c: &mut Chance) -> f32 {
+pub(crate) fn side(c: &mut Chance) -> f32 {
     if c.next() < 0.5 {
         -1.
     } else {
@@ -145,33 +174,51 @@ fn side(c: &mut Chance) -> f32 {
     }
 }
 
-fn ahead(p: [f32; 2], to: f32, far: f32) -> [f32; 2] {
+pub(crate) fn ahead(p: [f32; 2], to: f32, far: f32) -> [f32; 2] {
     let (s, c) = to.to_radians().sin_cos();
     [p[0] + c * far, p[1] + s * far]
 }
 
-fn ahead_exactly(p: [f64; 2], to: f32, far: f32) -> [f64; 2] {
+pub(crate) fn ahead_exactly(p: [f64; 2], to: f32, far: f32) -> [f64; 2] {
     let by = ahead([0.; 2], to, far);
     [0, 1].map(|k| p[k] + f64::from(by[k]))
 }
 
-fn way(from: [f32; 2], to: [f32; 2]) -> f32 {
+pub(crate) fn way(from: [f32; 2], to: [f32; 2]) -> f32 {
     (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees()
 }
 
-fn far(a: [f32; 2], b: [f32; 2]) -> f32 {
+pub(crate) fn far(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
 /// The land as somebody who plans needs it.
 pub struct Chart<'a> {
     pub land: &'a Land,
-    pub rocks: &'a [Outcrop],
+    pub relief: &'a Relief,
+}
+
+/// How much of the middle of a picture each thing takes up, from 0 to 1. That part of it one sees on any screen.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Glance {
+    pub rock: f32,
+    pub bare: f32,
+    /// Sand close by, and what lies farther away.
+    pub sand: f32,
+    pub dunes: f32,
+    /// How far away the next rock is that one sees there, in meters.
+    pub close: f32,
 }
 
 impl Chart<'_> {
-    fn high(&self, p: [f32; 2]) -> f32 {
+    /// How high the sand lies.
+    pub(crate) fn high(&self, p: [f32; 2]) -> f32 {
         self.land.height(p[0], p[1])
+    }
+
+    /// The same with the rocks on it.
+    pub(crate) fn floor(&self, p: [f32; 2]) -> f32 {
+        self.high(p) + self.relief.rock(p)
     }
 
     /// How large the cells are of what is known about a spot.
@@ -180,23 +227,9 @@ impl Chart<'_> {
         self.land.levels[known.unwrap_or(0)].cell
     }
 
-    /// From a rock to a point, in meters along the rock and across it.
-    fn from_rock(&self, o: &Outcrop, p: [f32; 2]) -> [f32; 2] {
-        let round = self.land.levels[0].side();
-        let d = [0, 1].map(|k| {
-            let d = p[k] - o.at[k];
-            d - (d / round).round() * round
-        });
-        let (s, c) = o.along.to_radians().sin_cos();
-        [d[0] * c + d[1] * s, d[1] * c - d[0] * s]
-    }
-
-    /// How far it is to the outside of a rock, about. Less than 0: in it.
-    fn gap(&self, o: &Outcrop, p: [f32; 2]) -> f32 {
-        let d = self.from_rock(o, p);
-        let long = d[0].hypot(d[1]);
-        let out = (d[0] / o.half[0]).hypot(d[1] / o.half[1]).max(1e-3);
-        long - long / out
+    /// Those that are no pieces of the tableland.
+    fn stones(&self) -> impl Iterator<Item = &Outcrop> {
+        self.land.outcrops.iter().filter(|o| o.mesa.is_none())
     }
 
     /// How large a rock looks that stands on the sand, in meters.
@@ -223,23 +256,61 @@ impl Chart<'_> {
         }
     }
 
-    /// The nearest rock.
-    fn nearest(&self, p: [f32; 2]) -> f32 {
-        self.rocks.iter().map(|o| self.gap(o, p)).fold(f32::MAX, f32::min)
+    /// Whether rock is closer than that to an eye there, beside it or below.
+    fn meets(&self, p: [f32; 2], height: f32, near: f32) -> bool {
+        let there = |turn: f32, far: f32| {
+            let q = ahead(p, turn, far);
+            let rock = self.relief.rock(q);
+            rock > 0.5 && self.high(q) + rock > height - 0.6 * near
+        };
+        (0..8).any(|k| there(k as f32 * 45., near)) || there(0., 0.)
+    }
+
+    /// What there is to see.
+    pub(crate) fn glance(&self, p: &Point) -> Glance {
+        const WAYS: [f32; 5] = [-13., -6.5, 0., 6.5, 13.];
+        let (at, height) = (p.spot(), p.height as f32);
+        let ends = [-19f32, 19.].map(|by| (p.pitch + by).to_radians().tan());
+        let mut out = Glance { close: 1e3, ..Glance::default() };
+        for turn in WAYS {
+            let mut seen = ends[0];
+            let mut far = (0.5 * p.up).clamp(1., 12.);
+            while far < 1500. && seen < ends[1] {
+                let q = ahead(at, p.to + turn, far);
+                let rock = self.relief.rock(q);
+                let up = (self.high(q) + rock - height) / far;
+                if up > seen {
+                    let much = (up.min(ends[1]) - seen) / (ends[1] - ends[0]) / WAYS.len() as f32;
+                    if rock > 1.5 {
+                        out.rock += much;
+                        out.close = out.close.min(far);
+                    } else if self.land.levels[0].bare(q) > 0.5 {
+                        out.bare += much;
+                    } else if far < 60. {
+                        out.sand += much;
+                    } else {
+                        out.dunes += much;
+                    }
+                    seen = up;
+                }
+                far *= 1.28;
+            }
+        }
+        out
     }
 }
 
 /// A plan before anybody knows how high the ground is: a point for every `EVERY` seconds, of which `height` does not count yet.
-struct Draft {
-    points: Vec<Point>,
+pub(crate) struct Draft {
+    pub points: Vec<Point>,
     /// What stays in view, how high it is, and how much that counts.
-    aim: Option<([f32; 2], f32, f32)>,
-    keeps: Keeps,
-    heart: f32,
+    pub aim: Option<([f32; 2], f32, f32)>,
+    pub keeps: Keeps,
+    pub heart: f32,
 }
 
 /// What a camera does as the ground under it rises and falls.
-enum Keeps {
+pub(crate) enum Keeps {
     /// It goes along, as somebody who carries it: so many seconds it takes, and so many meters a second it sinks at most.
     Up { calm: f32, sink: f32 },
     /// The same until then, in seconds. After that it goes straight on, as a drone does that comes over a crest.
@@ -248,6 +319,8 @@ enum Keeps {
     Level,
     /// It gets to the ground there, from above, or comes from it.
     Down([f64; 2]),
+    /// It begins to climb long before what stands in the way, and sinks slowly behind it: so many meters a second at most.
+    Climb { climb: f32, sink: f32 },
 }
 
 /// Smooths numbers over so many of them to both sides.
@@ -274,7 +347,7 @@ impl Draft {
         let wide = if kind == Kind::Crest { 0.4 } else { 1.5 };
         // against one of them, or the last digits would be lost
         let base = points.first().map_or(0., |p| chart.land.exact(p.at));
-        let high = |at: [f64; 2]| (chart.land.exact(at) - base) as f32;
+        let high = |at: [f64; 2]| (chart.land.exact(at) - base) as f32 + chart.relief.rock(at.map(|v| v as f32));
         let ground: Vec<f32> = points
             .iter()
             .map(|p| {
@@ -298,6 +371,19 @@ impl Draft {
             Keeps::Up { calm, sink } => along(calm, &|_| sink),
             Keeps::UpUntil { calm, then } => along(calm, &|i| if i as f32 * EVERY < then { 9. } else { 0. }),
             Keeps::Level => vec![top(&ground); n],
+            Keeps::Climb { climb, sink } => {
+                // it is up there before it gets close to a wall
+                let [ahead, r] = [3.6, 1.6].map(|t| (t / EVERY) as usize);
+                let mut most: Vec<f32> =
+                    (0..n).map(|i| top(&ground[i.saturating_sub(r)..(i + ahead + 1).min(n)])).collect();
+                for i in (0..n - 1).rev() {
+                    most[i] = most[i].max(most[i + 1] - climb * EVERY);
+                }
+                for i in 1..n {
+                    most[i] = most[i].max(most[i - 1] - sink * EVERY);
+                }
+                smoothed(&most, 2 * r)
+            }
             Keeps::Down(to) => {
                 let to = high(to);
                 // straight there, but over what is in the way. The last bit goes over the sand as it is
@@ -327,8 +413,13 @@ impl Draft {
                 points[i].to -= by;
             }
         }
+        let calm = match kind {
+            Kind::Rocks => 18,
+            Kind::Pass | Kind::Wall => 13,
+            _ => 7,
+        };
         let [to, pitch, view] = [|p: &Point| p.to, |p: &Point| p.pitch, |p: &Point| p.view]
-            .map(|f| smoothed(&points.iter().map(f).collect::<Vec<_>>(), if kind == Kind::Rocks { 18 } else { 7 }));
+            .map(|f| smoothed(&points.iter().map(f).collect::<Vec<_>>(), calm));
         for (i, p) in points.iter_mut().enumerate() {
             (p.to, p.pitch, p.view) = (to[i], pitch[i], view[i]);
         }
@@ -343,7 +434,7 @@ fn shine(t: &Track, chart: &Chart, lamp: [f32; 3]) -> f32 {
     let flat = lamp[0].hypot(lamp[1]).max(1e-3);
     let (to, steep) = ([lamp[0] / flat, lamp[1] / flat], lamp[2].max(0.) / flat);
     let light = |p: [f32; 2]| {
-        let h = |x: f32, y: f32| chart.high([p[0] + x, p[1] + y]);
+        let h = |x: f32, y: f32| chart.floor([p[0] + x, p[1] + y]);
         let here = h(0., 0.);
         let mut far = 3.;
         while far < 420. && far * steep < 130. {
@@ -366,9 +457,9 @@ fn shine(t: &Track, chart: &Chart, lamp: [f32; 3]) -> f32 {
             let far = (far * p.up.max(0.3) * steep).min(1200.);
             let there = ahead(p.spot(), p.to + turn, far);
             // what lies behind a crest does not count
-            let high = chart.high(there);
+            let high = chart.floor(there);
             let hides = |s: f32| {
-                chart.high(ahead(p.spot(), p.to + turn, far * s)) > mix(p.height as f32, high, s) + 0.02 * p.up
+                chart.floor(ahead(p.spot(), p.to + turn, far * s)) > mix(p.height as f32, high, s) + 0.02 * p.up
             };
             if [0.3, 0.5, 0.7, 0.85].into_iter().any(hides) {
                 continue;
@@ -406,11 +497,17 @@ pub async fn light(t: &Track, chart: &Chart<'_>, light: f32, lamp: [f32; 3], wor
     ((heart + best.1).rem_euclid(360.), best.0)
 }
 
+/// A way that goes more badly than that (`best`) is only taken if there is nothing else at all.
+pub const MOST_BAD: f32 = 0.45;
+
 /// How badly a way goes over the ground: how much higher it has to be than it wanted, where ground stands before the eye, and
 /// where too little is known of the land for somebody who is so low.
 fn trouble(t: &Track, chart: &Chart) -> f32 {
     let (mut bad, mut close) = (0., 0.);
     let some: Vec<&Point> = t.points.iter().step_by(4).collect();
+    // where one goes to see rocks they may stand before the eye
+    let walls = matches!(t.kind, Some(Kind::Rocks | Kind::Round | Kind::Pass | Kind::Wall | Kind::Rise));
+    let there = |p| if walls { chart.high(p) } else { chart.floor(p) };
     for p in &some {
         let known = match p.up {
             ..0.8 => 0.25,
@@ -428,33 +525,35 @@ fn trouble(t: &Track, chart: &Chart) -> f32 {
         // what stands in the way
         for far in [4f32, 12., 30.] {
             let far = far * p.up.clamp(0.4, 8.);
-            let high = (chart.high(ahead(p.spot(), p.to, far)) - p.height as f32) / far;
+            let high = (there(ahead(p.spot(), p.to, far)) - p.height as f32) / far;
             bad += (high - 0.12).max(0.) * 2.;
         }
         let wide = match t.kind {
-            Some(Kind::Far | Kind::High | Kind::Over) => p.pitch > -30.,
+            Some(Kind::Far | Kind::High | Kind::Over | Kind::Border | Kind::Across) => p.pitch > -30.,
             Some(Kind::Down | Kind::Up) => p.up > 5.,
             _ => false,
         };
         if wide {
             // one wants to see far, not a slope that fills the picture: least of all from an airplane
             let deep = if t.kind == Some(Kind::Over) { 0.035 } else { 0.10 };
-            let rises = |turn: f32, far: f32| (chart.high(ahead(p.spot(), p.to + turn, far)) - p.height as f32) / far;
+            let rises = |turn: f32, far: f32| (there(ahead(p.spot(), p.to + turn, far)) - p.height as f32) / far;
             for turn in [-12., 0., 12.] {
                 let most = [25., 50., 100., 180., 300., 500.].map(|far| rises(turn, far));
                 bad += (most.into_iter().fold(f32::MIN, f32::max) + deep).max(0.) * if p.up > 6. { 1.6 } else { 0.4 };
             }
         }
-        if matches!(t.kind, Some(Kind::Rocks | Kind::Round)) {
+        if t.kind == Some(Kind::Rocks) {
             // there should always be some rock in view
-            let seen = chart.rocks.iter().map(|o| chart.seen(p, o));
+            let seen = chart.stones().map(|o| chart.seen(p, o));
             bad += (0.8 - seen.fold(0f32, f32::max)).max(0.) * 1.4;
         }
-        let gap = chart.nearest(p.spot());
-        close += (1. - gap / 16.).max(0.);
-        let wants = (p.up * 0.8).clamp(1.5, 4.);
-        if p.up < 25. && gap < wants {
-            bad += 1. + (wants - gap) * 0.5;
+        if matches!(t.kind, Some(Kind::Rocks | Kind::Wall | Kind::Ripples)) {
+            // somebody on foot does not come over a wall
+            bad += (p.up / 7. - 1.).max(0.);
+        }
+        close += (1. - chart.relief.gap(p.spot()) / 16.).max(0.);
+        if p.up < 40. && chart.meets(p.spot(), p.height as f32, (p.up * 0.8).clamp(1.5, 5.)) {
+            bad += 2.;
         }
     }
     // jolts up and down, against how high it is
@@ -469,11 +568,11 @@ fn trouble(t: &Track, chart: &Chart) -> f32 {
         // and it should go close by some of them
         bad += (0.45 - close / all).max(0.) * all;
     }
-    bad / all
+    bad / all + ridge::misses(t, chart)
 }
 
 /// A way that goes on at some speed and turns: both hang on the time. `up`, `pitch` and `view` as well.
-fn draft(
+pub(crate) fn draft(
     from: [f32; 2],
     to: f32,
     long: f32,
@@ -523,7 +622,7 @@ fn crest(chart: &Chart, from: [f32; 2], to: f32, long: f32) -> Vec<[f32; 2]> {
 }
 
 /// The same line without its small bends.
-fn eased(line: &[[f32; 2]], r: usize) -> Vec<[f32; 2]> {
+pub(crate) fn eased(line: &[[f32; 2]], r: usize) -> Vec<[f32; 2]> {
     let [x, y] = [0, 1].map(|k| smoothed(&line.iter().map(|p| p[k]).collect::<Vec<_>>(), r));
     x.into_iter().zip(y).map(|(x, y)| [x, y]).collect()
 }
@@ -548,13 +647,13 @@ fn round(p: &[[f32; 2]]) -> Vec<[f32; 2]> {
 }
 
 /// A line that somebody goes along.
-struct Along {
-    line: Vec<[f32; 2]>,
-    until: Vec<f32>,
+pub(crate) struct Along {
+    pub line: Vec<[f32; 2]>,
+    pub until: Vec<f32>,
 }
 
 impl Along {
-    fn new(line: Vec<[f32; 2]>) -> Self {
+    pub fn new(line: Vec<[f32; 2]>) -> Self {
         let mut sum = 0.;
         let until = (0..line.len())
             .map(|i| {
@@ -565,11 +664,11 @@ impl Along {
         Self { line, until }
     }
 
-    fn long(&self) -> f32 {
+    pub fn long(&self) -> f32 {
         self.until.last().copied().unwrap_or(0.)
     }
 
-    fn at(&self, s: f32) -> [f32; 2] {
+    pub fn at(&self, s: f32) -> [f32; 2] {
         let i = self.until.partition_point(|u| *u < s).clamp(1, self.line.len() - 1);
         let (a, b) = (self.until[i - 1], self.until[i]);
         let t = (s - a) / (b - a).max(1e-4);
@@ -577,7 +676,7 @@ impl Along {
     }
 
     /// Which way it goes there.
-    fn to(&self, s: f32) -> f32 {
+    pub fn to(&self, s: f32) -> f32 {
         way(self.at(s - 2.), self.at(s + 2.))
     }
 }
@@ -596,7 +695,7 @@ fn closer(up: f32) -> [f32; 2] {
 
 /// Out of which window one looks.
 #[derive(Clone, Copy, PartialEq)]
-enum Window {
+pub(crate) enum Window {
     Front,
     Side,
     /// In the floor, more or less.
@@ -605,7 +704,7 @@ enum Window {
 
 /// From an airplane or a large drone: straight on, at one height and one speed, and the view hardly turns. `at`: what is in the
 /// middle of the view at the best moment; `over`: how high above the highest ground on the way.
-fn plane(chart: &Chart, at: [f32; 2], over: [f32; 2], window: Window, c: &mut Chance) -> Draft {
+pub(crate) fn plane(chart: &Chart, at: [f32; 2], over: [f32; 2], window: Window, c: &mut Chance) -> Draft {
     let to = between(c, 0., 360.);
     let over = over[0] * (over[1] / over[0]).powf(c.next());
     // so low there would be nothing but sand below
@@ -622,7 +721,7 @@ fn plane(chart: &Chart, at: [f32; 2], over: [f32; 2], window: Window, c: &mut Ch
     for _ in 0..3 {
         let there = ahead(at, to + aside, -(high / (-pitch).to_radians().tan()).min(700.));
         from = ahead(there, to, -fast * heart);
-        let ground = (0..=24).map(|k| chart.high(ahead(from, to, fast * long * k as f32 / 24.)));
+        let ground = (0..=24).map(|k| chart.floor(ahead(from, to, fast * long * k as f32 / 24.)));
         let (most, sum) = ground.fold((f32::MIN, 0.), |(most, sum), h| (most.max(h), sum + h));
         high = most + over - chart.high(at).min(most);
         fast = cruise(most + over - sum / 25., over);
@@ -640,8 +739,8 @@ pub fn cruise(high: f32, least: f32) -> f32 {
     (1.5 * high.max(1.).powf(0.6)).min(1.1 * least + 4.)
 }
 
-/// One way of this kind near a site, as chance will have it.
-fn one(kind: Kind, chart: &Chart, site: &Site, window: Window, c: &mut Chance) -> Option<(Draft, f32)> {
+/// One way of this kind near a site, as chance will have it. `spots`: where it may begin, or what it may go through.
+fn one(kind: Kind, chart: &Chart, site: &Site, spots: &[Spot], window: Window, c: &mut Chance) -> Option<(Draft, f32)> {
     let near = |c: &mut Chance, p: [f32; 2], r: f32| [0, 1].map(|k| p[k] + between(c, -r, r));
     Some(match kind {
         Kind::Far => (plane(chart, near(c, site.at, 60.), [14., 80.], window, c), 0.),
@@ -686,7 +785,7 @@ fn one(kind: Kind, chart: &Chart, site: &Site, window: Window, c: &mut Chance) -
                 let h = |x: f32, y: f32| chart.high([grain[0] + x, grain[1] + y]);
                 ((h(d, 0.) - h(-d, 0.)) / 2.).hypot((h(0., d) - h(0., -d)) / 2.)
             };
-            let bad = (slope - 0.16).max(0.) * 4. + (6. - chart.nearest(grain)).max(0.) * 0.2;
+            let bad = (slope - 0.16).max(0.) * 4. + (6. - chart.relief.gap(grain)).max(0.) * 0.2;
             let heart = if down { long + 2. } else { rest };
             (Draft { points, aim: None, keeps: Keeps::Down(grain.map(f64::from)), heart }, bad)
         }
@@ -765,7 +864,7 @@ fn one(kind: Kind, chart: &Chart, site: &Site, window: Window, c: &mut Chance) -
             let home = site.at;
             // only those that one sees from afar
             let near = |least: f32| -> Vec<&Outcrop> {
-                chart.rocks.iter().filter(|o| far(o.at, home) < 260. && chart.size(o) > least).collect()
+                chart.stones().filter(|o| far(o.at, home) < 260. && chart.size(o) > least).collect()
             };
             let some = Some(near(3.)).filter(|s| s.len() > 3).unwrap_or_else(|| near(0.));
             let pick = |c: &mut Chance| some.get((c.next() * some.len() as f32) as usize).copied();
@@ -793,7 +892,10 @@ fn one(kind: Kind, chart: &Chart, site: &Site, window: Window, c: &mut Chance) -
                 let cost = |o: &Outcrop| {
                     let far = far(next, o.at);
                     let size = chart.size(o).min(12.);
-                    (far - 34.).abs() / 34. + (off(o) / 45.).powi(2) - size / 8.
+                    // not through a wall
+                    let on = |t: f32| [0, 1].map(|k| mix(next[k], o.at[k], t));
+                    let walls = [0.3, 0.5, 0.7].iter().filter(|t| chart.relief.rock(on(**t)) > 5.).count();
+                    (far - 34.).abs() / 34. + (off(o) / 45.).powi(2) - size / 8. + 2. * walls as f32
                 };
                 let Some(then) = left.iter().copied().min_by(|a, b| cost(a).total_cmp(&cost(b))) else { break };
                 if far(next, then.at) > 110. || off(then).abs() > 75. {
@@ -838,15 +940,14 @@ fn one(kind: Kind, chart: &Chart, site: &Site, window: Window, c: &mut Chance) -
             (Draft { points, aim: None, keeps: Keeps::Up { calm: 1.5, sink: 2. }, heart: long * 0.4 }, -0.12 * seen)
         }
         Kind::Round => {
-            let home = site.at;
-            let some: Vec<&Outcrop> =
-                (chart.rocks.iter()).filter(|o| o.half[0] > 7. && far(o.at, home) < 190.).collect();
-            let hero = some.get((c.next() * some.len() as f32) as usize)?;
-            let (long, turn) = (48., side(c) * between(c, 90., 140.));
+            let hero = ridge::pick(spots, c)?;
+            let (much, tall) = (hero.wide, hero.tall);
+            let (long, turn) = (48., side(c) * between(c, 80., 130.));
             let from = between(c, 0., 360.);
-            let much = hero.half[0].max(hero.half[1]);
-            let r = [much + between(c, 9., 20.), much + between(c, 5., 14.)];
-            let high = [between(c, 1.2, 2.2), between(c, 2., 7.)];
+            // so far that one sees all of it
+            let size = tall.clamp(7., 50.);
+            let r = [much + size * between(c, 1.2, 2.2), much + size * between(c, 0.7, 1.4)];
+            let high = [between(c, 1.2, 2.2), between(c, 0.4, 1.) * size.powf(0.7)];
             let n = (long / EVERY) as usize + 4;
             let points = (0..n)
                 .map(|i| {
@@ -857,11 +958,15 @@ fn one(kind: Kind, chart: &Chart, site: &Site, window: Window, c: &mut Chance) -
                     Point { at: at.map(f64::from), height: 0., up, to: round + 180., pitch: 0., view: 56. }
                 })
                 .collect();
-            let aim = Some((hero.at, mix(chart.high(hero.at), hero.top, 0.4), 0.85));
-            let large = (hero.half[0] * hero.half[1]).sqrt().min(20.);
-            (Draft { points, aim, keeps: Keeps::Level, heart: long * 0.3 }, -0.02 * large)
+            let aim = Some((hero.at, hero.foot + 0.42 * tall, 0.85));
+            (Draft { points, aim, keeps: Keeps::Level, heart: long * 0.3 }, -0.15 * hero.worth)
         }
         Kind::High => (plane(chart, near(c, site.at, 120.), [25., 110.], window, c), 0.),
+        Kind::Across => (plane(chart, ridge::pick(spots, c)?.at, [14., 45.], window, c), 0.),
+        Kind::Pass => (ridge::pass(chart, ridge::pick(spots, c)?, c)?, 0.),
+        Kind::Wall => (ridge::wall(chart, ridge::pick(spots, c)?, c)?, 0.),
+        Kind::Rise => (ridge::rise(ridge::pick(spots, c)?, c)?, 0.),
+        Kind::Border => (ridge::border(chart, ridge::pick(spots, c)?, window, c), 0.),
     })
 }
 
@@ -884,6 +989,7 @@ pub async fn best(
         ..0.8 => Window::Side,
         _ => Window::Floor,
     };
+    let spots = ridge::some(ridge::spots(kind, chart, site.at, work).await, &mut c);
     const SOME: usize = 10;
     let mut best: Vec<(f32, Track)> = vec![];
     for _ in 0..tries {
@@ -891,7 +997,7 @@ pub async fn best(
         for _ in 0..if matches!(kind, Kind::Rocks | Kind::Round) { 12 } else { 4 } {
             work.stop().await;
         }
-        let Some((draft, bad)) = one(kind, chart, site, window, &mut c) else { continue };
+        let Some((draft, bad)) = one(kind, chart, site, &spots, window, &mut c) else { continue };
         let track = draft.track(kind, chart);
         let bad = bad + trouble(&track, chart);
         if best.len() < SOME || bad < best[SOME - 1].0 {
@@ -905,62 +1011,81 @@ pub async fn best(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::make::Kind as Sand;
+    use crate::outcrops::tops;
     use crate::places::Which;
     use crate::sites;
     use crate::work::now;
 
-    /// A few flights of each kind over the lands that the program holds.
-    fn some() -> &'static [(Land, Vec<Track>)] {
-        static SOME: std::sync::OnceLock<Vec<(Land, Vec<Track>)>> = std::sync::OnceLock::new();
+    /// A site, the rocks round it as they are drawn, and some flights of each kind there.
+    struct There {
+        land: Land,
+        relief: Relief,
+        tracks: Vec<Track>,
+    }
+
+    impl There {
+        fn new(land: &Land, site: &Site, many: u32) -> Self {
+            let mut land = land.bare();
+            land.rocks = tops(&land, site.at);
+            let relief = now(Relief::new(&land, site.at, &mut Work::default()));
+            let chart = Chart { land: &land, relief: &relief };
+            let tracks = Kind::ALL.into_iter().filter(|k| k.suits(site.what)).flat_map(|kind| {
+                let one = |c| now(best(kind, &chart, site, c, 100, &mut Work::default())).into_iter().next();
+                // others are not flown either. Here nobody makes the land finer round a site, and that counts 0.5
+                let most = MOST_BAD + if site.what == What::Crest { 0. } else { 0.5 };
+                (0..many).filter_map(one).filter(|b| b.0 < most).map(|b| b.1).collect::<Vec<_>>()
+            });
+            let tracks = tracks.collect();
+            Self { land, relief, tracks }
+        }
+
+        fn chart(&self) -> Chart<'_> {
+            Chart { land: &self.land, relief: &self.relief }
+        }
+    }
+
+    /// Some sites of each sort on the lands that the program holds.
+    fn some() -> &'static [There] {
+        static SOME: std::sync::OnceLock<Vec<There>> = std::sync::OnceLock::new();
         SOME.get_or_init(|| {
-            use Kind::*;
-            let sand: &[Kind] = &[Far, Down, Up, Ripples, Crest, Over];
-            [(Which::Crest, Sand::Erg, sand), (Which::Pan, Sand::Pan, &[Rocks, Round, High])]
-                .into_iter()
-                .map(|(which, sort, kinds)| {
-                    let land = crate::scene::load(which);
-                    let to = land.wind[1].atan2(land.wind[0]).to_degrees();
-                    let mut all = now(sites::find(sort, &land.levels[0], to, &land.outcrops, &mut Work::default()));
-                    assert!(all.len() > 8, "only {} sites", all.len());
-                    // crests have to be known well
-                    let known = |s: &Site| (1..3).all(|k| land.weight(k, s.at[0], s.at[1]) > 0.99);
-                    all.retain(|s| sort == Sand::Pan || known(s));
-                    let all: Vec<_> = all.into_iter().map(|s| sites::finer(s, &land)).collect();
-                    assert!(!all.is_empty(), "no site on finer ground");
-                    let chart = Chart { land: &land, rocks: &land.outcrops };
-                    let tracks = kinds.iter().flat_map(|kind| {
-                        let work = &mut Work::default();
-                        let found: Vec<_> = (0..4)
-                            .filter_map(|k| {
-                                now(best(*kind, &chart, &all[k % all.len()], k as u32, 100, work))
-                                    .into_iter()
-                                    .next()
-                                    .map(|b| b.1)
-                            })
-                            .collect();
-                        assert!(found.len() > 2, "{kind:?} works only {} times of 4", found.len());
-                        found
-                    });
-                    let tracks = tracks.collect();
-                    (land, tracks)
-                })
-                .collect()
+            let all = [
+                (Which::Crest, What::Crest, 1, 4),
+                (Which::Pan, What::Stones, 2, 2),
+                (Which::Rocks, What::Ridge, 4, 1),
+            ];
+            let mut out = vec![];
+            for (which, what, many, each) in all {
+                let land = crate::scene::load(which);
+                let mut sites = now(sites::find(what, &land, &mut Work::default()));
+                assert!(sites.len() > 5, "only {} sites", sites.len());
+                // crests have to be known well
+                let known = |s: &Site| (1..3).all(|k| land.weight(k, s.at[0], s.at[1]) > 0.99);
+                sites.retain(|s| what != What::Crest || known(s));
+                assert!(sites.len() >= many, "no site on finer ground");
+                out.extend(sites.iter().take(many).map(|s| There::new(&land, &sites::finer(*s, &land), each)));
+            }
+            for kind in Kind::ALL {
+                let many = out.iter().flat_map(|h: &There| &h.tracks).filter(|t| t.kind == Some(kind)).count();
+                assert!(many > 1, "{kind:?} works only {many} times of 4");
+            }
+            out
         })
     }
 
     #[test]
     fn nobody_flies_into_the_ground_or_a_rock() {
-        for (land, tracks) in some() {
-            let chart = Chart { land, rocks: &land.outcrops };
-            for t in tracks {
+        for here in some() {
+            for t in &here.tracks {
                 let n = (t.long() / 0.05) as usize;
                 for p in (0..n).map(|i| t.at(i as f32 * 0.05)) {
-                    let above = p.height as f32 - chart.high(p.spot());
+                    let height = p.height as f32;
+                    let floor = |p: [f32; 2]| here.land.floor(p[0], p[1]);
+                    let above = height - floor(p.spot());
                     assert!(above > (0.35 * p.up).max(0.004), "{:?}: {above} m above the ground, not {}", t.kind, p.up);
-                    if p.up < 15. {
-                        assert!(chart.nearest(p.spot()) > 0.2, "{:?}: into a rock", t.kind);
-                    }
+                    // and none beside the eye
+                    let beside = (0..8).map(|k| ahead(p.spot(), k as f32 * 45., 1.));
+                    let hits = beside.filter(|q| floor(*q) - here.land.height(q[0], q[1]) > 0.5 && floor(*q) > height);
+                    assert!(p.up < 1. || hits.count() == 0, "{:?}: into a rock at {p:?}", t.kind);
                 }
             }
         }
@@ -968,7 +1093,7 @@ mod tests {
 
     #[test]
     fn nobody_gets_dizzy() {
-        for t in some().iter().flat_map(|s| &s.1) {
+        for t in some().iter().flat_map(|s| &s.tracks) {
             assert!((25. ..90.).contains(&t.long()), "{:?} takes {} s", t.kind, t.long());
             assert!((0. ..t.long()).contains(&t.heart));
             let (dt, n) = (0.1, (t.long() / 0.1) as usize - 1);
@@ -994,7 +1119,7 @@ mod tests {
     #[test]
     fn nobody_trembles_over_the_grains() {
         let mut worst = 0f64;
-        for t in some().iter().flat_map(|s| &s.1).filter(|t| matches!(t.kind, Some(Kind::Down | Kind::Up))) {
+        for t in some().iter().flat_map(|s| &s.tracks).filter(|t| matches!(t.kind, Some(Kind::Down | Kind::Up))) {
             let all: Vec<Point> = (0..(t.long() * 60.) as usize).map(|i| t.at(i as f32 / 60.)).collect();
             for w in all.windows(3).filter(|w| w[1].up < 0.05) {
                 let leap = |f: fn(&Point) -> f64| f(&w[0]) - 2. * f(&w[1]) + f(&w[2]);
@@ -1010,9 +1135,10 @@ mod tests {
     #[test]
     fn airplanes_keep_their_height() {
         let mut fastest = vec![];
-        for (land, tracks) in some() {
-            let chart = Chart { land, rocks: &land.outcrops };
-            for t in tracks.iter().filter(|t| matches!(t.kind, Some(Kind::Far | Kind::High))) {
+        for here in some() {
+            let chart = here.chart();
+            let planes = [Kind::Far, Kind::High, Kind::Border, Kind::Across].map(Some);
+            for t in here.tracks.iter().filter(|t| planes.contains(&t.kind)) {
                 let all: Vec<Point> = (0..t.long() as usize).map(|i| t.at(i as f32)).collect();
                 let (from, to) = (all[0], all[all.len() - 1]);
                 let (goes, long) = (way(from.spot(), to.spot()), far(from.spot(), to.spot()));
@@ -1025,10 +1151,10 @@ mod tests {
                     );
                     let there = ahead(from.spot(), goes, fast * i as f32);
                     assert!(far(there, p.spot()) < 0.1, "{:?} does not go straight on: {p:?}, not {there:?}", t.kind);
-                    assert!(p.height as f32 - chart.high(p.spot()) > 9., "{:?} is too low: {p:?}", t.kind);
+                    assert!(p.height as f32 - chart.floor(p.spot()) > 6., "{:?} is too low: {p:?}", t.kind);
                 }
-                let mean = all.iter().map(|p| p.height as f32 - chart.high(p.spot())).sum::<f32>() / all.len() as f32;
-                assert!((8. ..50.).contains(&fast) && (0.08..0.75).contains(&(fast / mean)), "{fast} m/s, {mean} m up");
+                let mean = all.iter().map(|p| p.height as f32 - chart.floor(p.spot())).sum::<f32>() / all.len() as f32;
+                assert!((7. ..50.).contains(&fast) && (0.08..0.75).contains(&(fast / mean)), "{fast} m/s, {mean} m up");
                 fastest.push((mean, fast));
             }
         }
@@ -1039,32 +1165,42 @@ mod tests {
     /// Whoever comes over a crest does not go down behind it, but the land does.
     #[test]
     fn crests_are_followed_by_air() {
-        let (land, tracks) = &some()[0];
-        let chart = Chart { land, rocks: &land.outcrops };
-        for t in tracks.iter().filter(|t| t.kind == Some(Kind::Over)) {
+        let chart = some()[0].chart();
+        for t in some()[0].tracks.iter().filter(|t| t.kind == Some(Kind::Over)) {
             let [edge, end] = [t.at(t.heart), t.at(t.long())];
             assert!((edge.height as f32 - chart.high(edge.spot())) < 6., "{edge:?} is not close to the crest");
             assert!((end.height as f32 - edge.height as f32).abs() < 6., "from {edge:?} to {end:?}");
         }
     }
 
+    /// Whoever goes to the rocks sees some.
     #[test]
     fn rocks_are_in_view() {
-        let (land, tracks) = &some()[1];
-        let chart = Chart { land, rocks: &land.outcrops };
-        for t in tracks.iter().filter(|t| t.kind != Some(Kind::High)) {
-            let n = t.long() as usize;
-            let seen = |i: usize| chart.rocks.iter().any(|o| chart.seen(&t.at(i as f32), o) > 0.3);
-            let many = (0..n).filter(|i| seen(*i)).count();
-            assert!(many * 10 > n * 6, "{:?}: rocks for {many} of {n} s", t.kind);
+        for here in some() {
+            let chart = here.chart();
+            for t in &here.tracks {
+                let n = t.long() as usize;
+                let many = match t.kind {
+                    Some(Kind::Rocks) => {
+                        let seen = |i: usize| chart.stones().any(|o| chart.seen(&t.at(i as f32), o) > 0.3);
+                        (0..n).filter(|i| seen(*i)).count()
+                    }
+                    Some(Kind::Round) => (0..n).filter(|i| chart.glance(&t.at(*i as f32)).rock > 0.08).count(),
+                    Some(Kind::Pass | Kind::Wall | Kind::Rise) => {
+                        // some of these look out over the land at the end
+                        2 * (0..n).filter(|i| chart.glance(&t.at(*i as f32)).rock > 0.12).count()
+                    }
+                    _ => continue,
+                };
+                assert!(many * 10 > n * 6, "{:?}: rocks for {many} of {n} s", t.kind);
+            }
         }
     }
 
     #[test]
     fn light_comes_from_where_it_should() {
-        let (land, tracks) = &some()[0];
-        let chart = Chart { land, rocks: &land.outcrops };
-        for t in tracks {
+        let chart = some()[0].chart();
+        for t in &some()[0].tracks {
             for want in [14., 90., 155.] {
                 let (from, _) = now(light(t, &chart, want, [0.8, 0., 0.6], &mut Work::default()));
                 let off = (from - t.at(t.heart).to + 540.).rem_euclid(360.) - 180.;

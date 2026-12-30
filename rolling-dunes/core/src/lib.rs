@@ -25,7 +25,9 @@ pub mod pack;
 pub mod places;
 mod plume;
 mod pool;
+pub mod relief;
 pub mod resolution;
+mod ridge;
 pub mod rocks;
 mod scene;
 mod shadows;
@@ -46,6 +48,21 @@ pub mod work;
 
 pub use gpu::{Gpu, Timer};
 pub use scene::{load, Effort, Now, Scene, PAUSE};
+
+/// The best way of a kind near a site, and how badly it goes, 0 if well. For `blow` (`native`).
+pub fn best_way(
+    land: &land::Land,
+    relief: &relief::Relief,
+    site: &sites::Site,
+    kind: track::Kind,
+    chance: u32,
+) -> Option<(f32, track::Track)> {
+    let chart = track::Chart { land, relief };
+    work::now(track::best(kind, &chart, site, chance, 160, &mut work::Work::default())).into_iter().next()
+}
+
+/// How high the rocks near a point of a land reach (`Land::rocks`). For `blow` (`native`).
+pub use outcrops::tops;
 
 /// What the scene has to know about its own land to find places on others. `blow` (`native`) writes it down.
 pub fn sights() -> Vec<u8> {
