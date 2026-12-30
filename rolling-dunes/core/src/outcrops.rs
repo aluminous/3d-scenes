@@ -43,9 +43,12 @@ const PIXELS: f32 = 18.;
 /// such an angle.
 const MOVED: f32 = 0.02;
 const TURNED: f32 = 0.025;
-/// How much of a rock is broken in one frame, in pieces of about 0.2 ms, and how many triangles go to the graphics card.
-const PIECES: usize = 10;
+/// How much of a rock is broken in one frame, in pieces of about 0.2 ms, and how much if it is also found out anew what is in the
+/// picture; and how many triangles go to the graphics card.
+const PIECES: [usize; 2] = [10, 4];
 const TRIANGLES: usize = 1 << 13;
+/// How many triangles are looked at in one frame for a picture that the lamp will take, if there is no hurry.
+const CAUGHT: usize = 1 << 15;
 
 fn kinds(o: &Outcrop) -> &'static [(f32, f32)] {
     if o.mesa.is_some() {
@@ -122,6 +125,21 @@ struct Taken {
     buffer: Buffer,
     group: BindGroup,
     view: TextureView,
+}
+
+/// A picture that the lamp will take as soon as it is known what is in it.
+struct Catching {
+    k: usize,
+    shot: Shot,
+    eye: V3,
+    /// Whether the last one is out of date because a rock has changed.
+    changed: bool,
+    /// What may throw a shadow there: the kind, the rock, and where that stands (`Rock::moved`). And how many parts of the last
+    /// of them have been looked at.
+    left: Vec<(usize, Rc<Form>, (V3, u32))>,
+    done: usize,
+    lists: Lists,
+    firsts: Firsts,
 }
 
 #[repr(C)]
@@ -401,8 +419,9 @@ impl Crowd {
         best.map(|(_, i, kind)| (i, kind))
     }
 
-    /// Forgets those that are far finer than anybody would see from here.
-    fn forget(&mut self, eye: V3) {
+    /// Forgets those that are far finer than anybody would see from here. Whether there were any.
+    fn forget(&mut self, eye: V3) -> bool {
+        let mut any = false;
         for r in &mut self.rocks {
             while r.forms.len() > 1 && r.forms[0].0 < SHARED {
                 let (first, next) = (r.forms[0].0, r.forms[1].0);
@@ -410,8 +429,10 @@ impl Crowd {
                     break;
                 }
                 self.pool.leave(r.forms.remove(0).1.room);
+                any = true;
             }
         }
+        any
     }
 }
 
@@ -503,6 +524,7 @@ pub struct Outcrops {
     pipeline: RenderPipeline,
     taken: [Taken; SHOTS],
     firsts: [Firsts; SHOTS],
+    catching: Option<Catching>,
     /// The rocks with a picture of the sand beside them, and which kind each was then.
     piles: Vec<(usize, usize)>,
     /// One layer for each of these pictures, and `firsts` in the last.
@@ -626,6 +648,7 @@ impl Outcrops {
             pipeline,
             taken,
             firsts: std::array::from_fn(|_| Firsts::new()),
+            catching: None,
             piles: vec![],
             sand,
             beside,
@@ -655,13 +678,14 @@ impl Outcrops {
         self.crowd = broken.crowd;
         self.piles.clear();
         self.coming = None;
+        self.catching = None;
         self.seen = None;
         self.taken.iter_mut().for_each(|t| t.shot = None);
         land.rocks = self.tops();
     }
 
-    /// Goes on with one that has come near. Whether it is done.
-    fn go_on(&mut self, gpu: &Gpu, land: &Land, eye: V3) -> bool {
+    /// Goes on with one that has come near, by so many pieces. Whether it is done.
+    fn go_on(&mut self, gpu: &Gpu, land: &Land, eye: V3, pieces: usize) -> bool {
         let (job, coming) = match self.coming.take() {
             Some(b) => b,
             None => {
@@ -670,7 +694,7 @@ impl Outcrops {
             }
         };
         let coming = match coming {
-            Coming::Breaking(mut breaking) => match breaking.go_on(PIECES) {
+            Coming::Breaking(mut breaking) => match breaking.go_on(pieces) {
                 None => Coming::Breaking(breaking),
                 Some(body) => {
                     let room = self.crowd.pool.room(gpu, &self.own, body.triangles.len() as u32, 0);
@@ -682,7 +706,10 @@ impl Outcrops {
                 self.crowd.pool.write(gpu, room, from, &body.triangles[from..to]);
                 if to == body.triangles.len() {
                     self.crowd.give(job, *body, room);
-                    self.crowd.forget(eye);
+                    if self.crowd.forget(eye) {
+                        // others will have their room
+                        self.stop();
+                    }
                     return true;
                 }
                 Coming::Going(body, room, to)
@@ -765,31 +792,57 @@ impl Outcrops {
         nearest
     }
 
-    /// Finds out what the lamp sees in picture number `k`.
-    fn catch(&mut self, gpu: &Gpu, k: usize, shot: &Shot, eye: V3) {
-        let Self { crowd, near, lists, firsts, .. } = self;
-        lists.clear(crowd.pool.pages());
-        firsts[k].clear();
+    /// Begins to find out what the lamp sees in picture number `k`, instead of in another one.
+    fn begin(&mut self, k: usize, shot: Shot, eye: V3) {
+        self.stop();
+        let Self { crowd, near, .. } = self;
         let point = shot.point();
-        for (_, i) in near.iter() {
+        let form = |(_, i): &(f32, usize)| {
             let r = &crowd.rocks[*i];
             // no finer than this picture can show, but there is no use in having others than those that are seen
             let mut right = r.right;
             while right + 1 < kinds(&r.outcrop).len() && finest(&r.outcrop, right + 1) < 3. * point {
                 right += 1;
             }
-            let Some((kind, form)) = r.form(right) else { continue };
-            let (moved, bits) = r.moved(*kind, crowd.side);
-            let shot = Shot { middle: less(shot.middle, moved), ..*shot };
-            if form.parts.is_empty() || !shot.catches(form.middle, form.half) {
-                continue;
-            }
-            let lists = &mut lists.0[form.room.page];
-            for p in form.parts.iter().filter(|p| p.largest > 0.8 * point && shot.catches(p.middle, p.half)) {
-                if p.of_wall && (0..3).map(|k| (p.middle[k] - eye[k]).abs() - p.half[k]).fold(0., f32::max) > GROWN {
+            let (kind, form) = r.form(right)?;
+            let moved = r.moved(*kind, crowd.side);
+            let shot = Shot { middle: less(shot.middle, moved.0), ..shot };
+            (!form.parts.is_empty() && shot.catches(form.middle, form.half)).then(|| (*kind, form.clone(), moved))
+        };
+        let (mut lists, mut firsts) = (Lists::default(), Firsts::new());
+        lists.clear(crowd.pool.pages());
+        firsts.clear();
+        let changed = std::mem::take(&mut self.taken[k].changed);
+        let left = near.iter().filter_map(form).collect();
+        self.catching = Some(Catching { k, shot, eye, changed, left, done: 0, lists, firsts });
+    }
+
+    /// Forgets about that picture for now.
+    fn stop(&mut self) {
+        if let Some(c) = self.catching.take() {
+            self.taken[c.k].changed |= c.changed;
+        }
+    }
+
+    /// Goes on to find out what is in that picture, for so many triangles. After the last of them the lamp can take it.
+    fn catch(&mut self, gpu: &Gpu, mut triangles: usize) {
+        let Some(c) = &mut self.catching else { return };
+        let point = c.shot.point();
+        while let Some((kind, form, (moved, bits))) = c.left.last() {
+            let shot = Shot { middle: less(c.shot.middle, *moved), ..c.shot };
+            let lists = &mut c.lists.0[form.room.page];
+            while let Some(p) = form.parts.get(c.done) {
+                if triangles == 0 {
+                    return;
+                }
+                c.done += 1;
+                let far = (0..3).map(|k| (p.middle[k] - c.eye[k]).abs() - p.half[k]).fold(0., f32::max);
+                if p.largest <= 0.8 * point || !shot.catches(p.middle, p.half) || p.of_wall && far > GROWN {
+                    triangles -= 1;
                     continue;
                 }
-                firsts[k].add(&shot, p.middle, p.half.map(|h| h + 0.1 * p.largest));
+                triangles = triangles.saturating_sub(p.count as usize);
+                c.firsts.add(&shot, p.middle, p.half.map(|h| h + 0.1 * p.largest));
                 for number in p.first..p.first + p.count {
                     // what looks away from the lamp has something before it that does not
                     let ball = &form.balls[number as usize];
@@ -809,21 +862,21 @@ impl Outcrops {
                     lists[cuts].push(what);
                 }
             }
+            c.left.pop();
+            c.done = 0;
         }
-        let taken = &mut self.taken[k];
-        taken.eye = eye;
-        self.lists.join(&mut self.all, &mut taken.draws);
+        let Some(c) = self.catching.take() else { return };
+        let taken = &mut self.taken[c.k];
+        (taken.next, taken.eye) = (Some(c.shot), c.eye);
+        c.lists.join(&mut self.all, &mut taken.draws);
         write(gpu, &mut taken.list, &self.all);
+        self.firsts[c.k] = c.firsts;
     }
 
-    /// Breaks the rocks that come near, and finds out which triangles to draw. `high`: how high the eye is above what lies below
-    /// it; `pixel`: how much of the view one takes, in radians.
+    /// Finds out which triangles to draw, and breaks the rocks that come near. No frame does much of all that at once. `high`: how
+    /// high the eye is above what lies below it; `pixel`: how much of the view one takes, in radians.
     #[allow(clippy::too_many_arguments)]
     pub fn choose(&mut self, gpu: &Gpu, land: &mut Land, eye: V3, high: f32, planes: &[V3; 4], pixel: f32, lamp: V3) {
-        if self.go_on(gpu, land, eye) {
-            land.rocks = self.tops();
-            self.seen = None;
-        }
         // as long as the eye hardly moves or turns all stays the same
         let still = self.seen.is_some_and(|(from, by, before, size)| {
             let off = |a: V3, b: V3| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt();
@@ -852,6 +905,10 @@ impl Outcrops {
         }
         self.pile(gpu);
         self.aim(gpu, lamp, eye, high);
+        if self.go_on(gpu, land, eye, PIECES[usize::from(!still)]) {
+            land.rocks = self.tops();
+            self.seen = None;
+        }
     }
 
     /// The nearest rocks get a picture of the sand beside them.
@@ -877,8 +934,8 @@ impl Outcrops {
         piles.truncate(many);
     }
 
-    /// Finds out which pictures the lamp has to take now: at once those where a shadow would be missing or clearly wrong, and
-    /// else one of them, as long as the lamp or the eye moves.
+    /// Finds out which pictures the lamp has to take: now those where a shadow would be missing or clearly wrong, and else one of
+    /// them after the other, as long as the lamp or the eye moves.
     fn aim(&mut self, gpu: &Gpu, lamp: V3, eye: V3, high: f32) {
         let foot = [eye[0], eye[1], eye[2] - high];
         let mut soon: Option<(f32, usize, Shot)> = None;
@@ -893,11 +950,14 @@ impl Outcrops {
             }
         }
         if now.is_empty() {
-            now.extend(soon.map(|(_, k, shot)| (k, shot)));
+            if let (None, Some((_, k, shot))) = (&self.catching, soon) {
+                self.begin(k, shot, eye);
+            }
+            self.catch(gpu, CAUGHT);
         }
         for (k, shot) in now {
-            self.catch(gpu, k, &shot, eye);
-            self.taken[k].next = Some(shot);
+            self.begin(k, shot, eye);
+            self.catch(gpu, usize::MAX);
         }
     }
 
@@ -965,7 +1025,7 @@ impl Outcrops {
             self.run(&mut pass, &t.draws, &t.list);
             drop(pass);
             let t = &mut self.taken[k];
-            (t.shot, t.changed) = (Some(shot), false);
+            t.shot = Some(shot);
         }
         if new {
             self.known.many[0] = self.piles.len() as f32;
@@ -1034,7 +1094,7 @@ mod tests {
                         let mut breaking = rocks::breaking(*o, i, 0, o.at, finest(o, kind), o.at, &land);
                         let b = loop {
                             let t = std::time::Instant::now();
-                            let b = breaking.go_on(PIECES);
+                            let b = breaking.go_on(PIECES[0]);
                             longest = longest.max(t.elapsed().as_secs_f32() * 1000.);
                             if let Some(b) = b {
                                 break b;
