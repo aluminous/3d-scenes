@@ -1,7 +1,7 @@
 //! Which rocks stand round a place, in which of their forms, and which of these have to be broken next. From near by a rock
 //! (`rocks.rs`, `walls.rs`) is whole; the farther away, the fewer and larger its triangles are.
 
-use crate::ahead::{Gaze, Wants};
+use crate::ahead::{Gaze, Wants, SOON};
 use crate::drifts::Drifts;
 use crate::gpu::Gpu;
 use crate::land::Land;
@@ -36,9 +36,9 @@ const WORK: [[f32; 2]; SHARED] = [[17., 8.], [7.5, 2.6], [4.7, 1.3]];
 /// so much each second.
 const PIECES: usize = 10;
 const MOVING: (f32, f32) = (240., 4.);
-const HURRY: (f32, f32) = (1.25, 900.);
-/// How many triangles go to the graphics card in one frame, if there are 60 a second.
-pub const TRIANGLES: usize = 1 << 13;
+const HURRY: (f32, f32) = (1.25, 1500.);
+/// How many triangles go to the graphics card in one frame, if there are 60 a second and there is no hurry.
+const TRIANGLES: usize = 1 << 13;
 
 fn kinds(wall: bool) -> &'static [(f32, f32)] {
     if wall {
@@ -154,12 +154,16 @@ pub struct Rock {
 impl Rock {
     fn far(&self, eye: V3) -> f32 {
         let (half, d) = (self.half, [0, 1].map(|k| eye[k] - self.here[k]));
-        if !self.wall {
-            return (d[0].hypot(d[1]) - half[0].hypot(half[1])).max(0.);
-        }
-        let [s, c] = self.along;
         let beyond = |d: f32, half: f32| (d.abs() - half).max(0.);
-        beyond(d[0] * c + d[1] * s, half[0]).hypot(beyond(d[1] * c - d[0] * s, half[1]))
+        let level = if self.wall {
+            let [s, c] = self.along;
+            beyond(d[0] * c + d[1] * s, half[0]).hypot(beyond(d[1] * c - d[0] * s, half[1]))
+        } else {
+            beyond(d[0].hypot(d[1]), half[0].hypot(half[1]))
+        };
+        // nobody knows how high it is before there is any of it, and some lie under the sand
+        let below = if self.to[2] < self.from[2] { 0. } else { (eye[2] - self.to[2]).max(0.) };
+        level.hypot(below)
     }
 
     pub fn kinds(&self) -> &'static [(f32, f32)] {
@@ -373,8 +377,8 @@ impl Crowd {
         self.give(job, body, room, points);
     }
 
-    /// From now on this rock, and all that are the same, have this kind of body.
-    pub fn give(&mut self, (rock, kind): (usize, usize), body: Body, room: Room, points: Corners) {
+    /// From now on this rock, and all that are the same, have this kind of body. Returns whether one of them should show it now.
+    pub fn give(&mut self, (rock, kind): (usize, usize), body: Body, room: Room, points: Corners) -> bool {
         // of a body without any triangles the box is less than empty, and is in no picture
         let (from, to) = (body.from, body.to);
         let (middle, half) = middle(from, to);
@@ -388,10 +392,12 @@ impl Crowd {
             beside: (kind < NEAR).then_some((body.lift, body.drifts)),
         });
         let (number, seed, side) = (self.rocks[rock].number, self.rocks[rock].seed, self.side);
+        let mut shows = false;
         let mut add = |r: &mut Rock| {
             let k = r.forms.partition_point(|f| f.0 < kind);
             r.forms.insert(k, (kind, form.clone()));
             r.best = r.form(r.right).map(|f| f.0);
+            shows |= r.best == Some(kind);
             let (moved, _) = r.moved(kind, side);
             (0..3).for_each(|k| r.from[k] = r.from[k].min(from[k] + moved[k]));
             (0..3).for_each(|k| r.to[k] = r.to[k].max(to[k] + moved[k]));
@@ -405,19 +411,23 @@ impl Crowd {
         if kind < NEAR && !self.close.contains(&rock) {
             self.close.push(rock);
         }
+        shows
     }
 
-    /// Which rocks are in a picture, and which kind is right for each. Not those that are so far away that they are `SHARED`:
-    /// they are broken in a moment, and nobody sees them change.
-    pub fn seen(&self, gaze: Gaze) -> impl Iterator<Item = (usize, usize)> + '_ {
-        let near = move |r: &Rock| (0..2).all(|k| (r.here[k] - gaze.eye[k]).abs() < 1200.);
-        self.rocks.iter().enumerate().filter(move |(_, r)| near(r)).filter_map(move |(i, r)| {
+    /// Which rocks are in a picture, the nearest first, and which kind is right for each. Not those that are so far away that
+    /// they are `SHARED`: they are broken in a moment, and nobody sees them change.
+    pub fn seen(&self, gaze: Gaze) -> impl Iterator<Item = (usize, usize)> {
+        let near = |r: &Rock| (0..2).all(|k| (r.here[k] - gaze.eye[k]).abs() < 1200.);
+        let some = self.rocks.iter().enumerate().filter(|(_, r)| near(r)).filter_map(|(i, r)| {
             let far = r.far(gaze.eye);
             let kind = r.due(far);
             let (middle, half) = r.boxed();
             // the eye may turn a little before anybody asks again
-            (kind < SHARED && gaze.catches(middle, half, 0.15 * far)).then_some((i, kind))
-        })
+            (kind < SHARED && gaze.catches(middle, half, 0.15 * far)).then_some((far, (i, kind)))
+        });
+        let mut some: Vec<_> = some.collect();
+        some.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        some.into_iter().map(|s| s.1)
     }
 
     /// Finds out how far away each rock is, and which kind would be right for it. Returns those that should show another kind
@@ -434,51 +444,48 @@ impl Crowd {
         others
     }
 
-    /// Which rock has to be broken next, and into which kind. `way`: what somebody will need who goes a known way, and which
-    /// second that is.
-    pub fn next(&self, gaze: &Gaze, way: Option<(&Wants, f32)>) -> Option<(usize, usize)> {
-        let first = way.and_then(|(wants, now)| wants.first(now, |i, kind| self.rocks[i].there(kind)));
-        if let Some((rock, kind, true)) = first {
+    /// Which rock has to be broken next, and into which kind. `wants`: what will be needed, as far as anybody knows.
+    pub fn next(&self, gaze: &Gaze, wants: &Wants) -> Option<(usize, usize)> {
+        let first = wants.first(|i, kind| self.rocks[i].there(kind));
+        if let Some((rock, kind, _)) = first.filter(|f| f.2 < 1.) {
             return Some((rock, kind));
         }
-        let mut best: Option<(f32, usize, usize)> = None;
+        // what is far away takes no time, but should not have to wait for all that is near. And somebody may turn round
+        let (mut quick, mut other) = (None::<(f32, usize, usize)>, None::<(f32, usize, usize)>);
         for (i, r) in self.rocks.iter().enumerate() {
-            let Some(kind) = r.needs().filter(|_| best.is_none_or(|b| r.away < b.0)) else { continue };
+            let Some(kind) = r.needs() else { continue };
             let (middle, half) = r.boxed();
-            let late = if gaze.catches(middle, half, 0.) {
-                r.away
-            } else if way.is_none() {
-                // somebody may turn round
-                50. + 3. * r.away
-            } else {
+            let sees = gaze.catches(middle, half, 0.);
+            if !sees && !wants.free() {
                 continue;
-            };
+            }
+            let late = if sees { r.away } else { 50. + 3. * r.away };
+            let best = if sees && kind >= SHARED { &mut quick } else { &mut other };
             if best.is_none_or(|b| late < b.0) {
-                best = Some((late, i, kind));
+                *best = Some((late, i, kind));
             }
         }
-        best.map(|b| (b.1, b.2)).or(first.map(|f| (f.0, f.1)))
+        let first = first.map(|f| (f.2, f.0, f.1));
+        quick.or(first.filter(|f| f.0 < SOON)).or(other).or(first).map(|b| (b.1, b.2))
     }
 
-    /// How many pieces to break in a frame of `dt` seconds. `still`: whether nothing else changes; `way`: see `next`; `doing`:
-    /// which rock is being broken into which kind, and how much of that is done.
-    pub fn pieces(
-        &self,
-        dt: f32,
-        still: bool,
-        way: Option<(&Wants, f32)>,
-        doing: Option<((usize, usize), usize)>,
-    ) -> usize {
+    /// How much to do in a frame of `dt` seconds: how many pieces to break, and how many triangles to give to the graphics card.
+    /// `still`: whether nothing else changes; `wants`: see `next`; `doing`: which rock is being broken into which kind, and how
+    /// much of that is done.
+    pub fn much(&self, dt: f32, still: bool, wants: &Wants, doing: Option<((usize, usize), usize)>) -> (usize, usize) {
         let left = |rock: usize, kind| {
             let (r, done) = (&self.rocks[rock], doing.filter(|d| d.0 == (rock, kind)).map_or(0, |d| d.1));
             let all = if r.there(kind) { 0. } else { r.work(kind) };
             (all - done as f32).max(0.1 * all)
         };
-        let hurry = way.map_or(0., |(wants, now)| (HURRY.0 * wants.rate(now, left)).min(HURRY.1));
+        let hurry = (HURRY.0 * wants.rate(left)).min(HURRY.1);
         // if a picture has taken long, the next one must not take longer still
         let dt = dt.min(0.05);
         let some = if still { PIECES } else { ((dt * MOVING.0).max(MOVING.1) as usize).min(PIECES) };
-        some.max((dt * hurry).ceil() as usize)
+        let pieces = some.max((dt * hurry).ceil() as usize);
+        // whoever has few pictures a second has more time for each
+        let more = (dt * 60.).max(pieces as f32 / PIECES as f32).max(1.);
+        (pieces, (TRIANGLES as f32 * more) as usize)
     }
 
     /// Forgets those that are far finer than anybody would see from here, but none that anybody `keeps`. Whether there were any.
@@ -589,6 +596,8 @@ mod tests {
     use crate::ahead::Way;
     use crate::places::{Which, PLACES};
     use crate::scene::load;
+    use crate::sites::{self, What};
+    use crate::work::now;
 
     /// How long it takes to break all that is seen from a place, one after the other, and what takes how much of that.
     #[test]
@@ -651,43 +660,17 @@ mod tests {
         }
     }
 
-    /// Two flights past walls, one after the other. While a wall is in the picture it must not be far coarser than it should be,
-    /// and none may change close before the eye.
-    #[test]
-    fn walls_are_ready_in_time() {
-        use crate::flights::{Plan, READY};
-        use crate::relief::Relief;
-        use crate::sites::{self, What};
-        use crate::track::Kind as Sort;
-        use crate::work::now;
-        const STEPS: f32 = 20.;
-        let mut land = load(Which::Rocks);
-        let site = now(sites::find(What::Ridge, &land, &mut Work::default()))[1];
-        let mut broken = now(Broken::new(&land, site.flat, &mut Work::default()));
-        land.rocks = broken.tops();
-        let relief = Rc::new(now(Relief::new(&land, site.at, &mut Work::default())));
-        let plan = |sort| {
-            let plan = Plan::new(land.bare(), relief.clone(), site, sort, 0, 15., 3, (30, f32::MAX));
-            now(plan).expect("there is a way")
-        };
-        let plans = [plan(Sort::Wall), plan(Sort::Across)];
-        let long = plans[0].track.long();
-        let all = long + plans[1].track.long();
-        let way = |t: f32| {
-            let (k, t) = if t < long { (0, t) } else { (1, t - long) };
-            (t < plans[k].track.long()).then(|| plans[k].gaze(t, site.flat, [1200., 900.]))
-        };
-        now(broken.ahead(&land, (0..READY).filter_map(|t| way(t as f32)), &mut Work::default()));
-        let Broken { mut crowd, bodies, .. } = broken;
-        for (job, body) in bodies {
-            crowd.give_all(job, body, Room::default());
-        }
-
+    /// Somebody goes a way among rocks, which is known beforehand or not. For how many seconds a wall in the picture is far
+    /// coarser than it should be; how many of them change there, and how many of those close before the eye.
+    fn go(crowd: &mut Crowd, land: &Land, way: &dyn Fn(f32) -> Option<Gaze>, known: bool) -> (f32, usize, usize) {
+        const STEP: f32 = 1. / 20.;
         let (mut wants, mut coming) = (Wants::default(), None);
         let (mut late, mut close, mut changes) = (0., 0, 0);
         for i in 0.. {
-            let time = i as f32 / STEPS;
-            let Some(gaze) = way(time).filter(|_| time < all) else { break };
+            let time = i as f32 * STEP;
+            let Some(gaze) = way(time) else { break };
+            // where one flight ends and the next begins all may change
+            let leaps = way(time + 0.5).is_none() || way(time - 0.5).is_none();
             crowd.judge(gaze.eye);
             let mut any = false;
             for r in crowd.rocks.iter_mut().filter(|r| r.right < SHARED) {
@@ -695,21 +678,23 @@ mod tests {
                 let (kind, (moved, _)) = (*kind, r.moved(*kind, crowd.side));
                 let sees = gaze.catches([0, 1, 2].map(|k| form.middle[k] + moved[k]), form.half, 0.);
                 any |= sees && kind > r.right && r.until(r.right) > 1.3 * r.away;
-                // where one flight ends and the next begins all may change
                 let new = r.shows.replace(kind).is_some_and(|was| was != kind);
-                if new && sees && time > 0.5 && (time - long).abs() > 0.5 {
+                if new && sees && !leaps {
                     changes += 1;
                     close += usize::from(r.away < 60.);
                 }
             }
-            late += if any { 1. / STEPS } else { 0. };
+            late += if any { STEP } else { 0. };
             // as `Outcrops::choose`
-            wants.look(&Way { now: time, at: &way }, |gaze| crowd.seen(gaze));
+            if known {
+                wants.look(&Way { now: time, at: way }, |gaze| crowd.seen(gaze));
+            } else {
+                wants.guess(&gaze, STEP, false, |gaze| crowd.seen(gaze));
+            }
             let doing = coming.as_ref().map(|(job, _, done)| (*job, *done));
-            for _ in 0..crowd.pieces(1. / STEPS, false, Some((&wants, time)), doing) {
+            for _ in 0..crowd.much(STEP, false, &wants, doing).0 {
                 if coming.is_none() {
-                    let job = crowd.next(&gaze, Some((&wants, time)));
-                    coming = job.map(|job| (job, crowd.begin(job, &land), 0));
+                    coming = crowd.next(&gaze, &wants).map(|job| (job, crowd.begin(job, land), 0));
                 }
                 let Some((job, mut breaking, done)) = coming.take() else { break };
                 match breaking.go_on(1) {
@@ -721,7 +706,68 @@ mod tests {
                 }
             }
         }
-        println!("{all:.0} s: walls too coarse for {late:.1} s; {changes} changes, {close} of them close");
+        println!("walls too coarse for {late:.1} s; {changes} changes, {close} of them close");
+        (late, changes, close)
+    }
+
+    /// Rocks round there with all that somebody sees at once, or in the first seconds.
+    fn round(land: &Land, middle: [f32; 2], first: impl Iterator<Item = Gaze>) -> Crowd {
+        let mut broken = now(Broken::new(land, middle, &mut Work::default()));
+        now(broken.ahead(land, first, &mut Work::default()));
+        let Broken { mut crowd, bodies, .. } = broken;
+        for (job, body) in bodies {
+            crowd.give_all(job, body, Room::default());
+        }
+        crowd
+    }
+
+    /// Two flights past walls, one after the other. While a wall is in the picture it must not be far coarser than it should be,
+    /// and none may change close before the eye.
+    #[test]
+    fn walls_are_ready_in_time() {
+        use crate::flights::{Plan, READY};
+        use crate::relief::Relief;
+        use crate::track::Kind as Sort;
+        let mut land = load(Which::Rocks);
+        let site = now(sites::find(What::Ridge, &land, &mut Work::default()))[1];
+        land.rocks = now(Broken::new(&land, site.flat, &mut Work::default())).tops();
+        let relief = Rc::new(now(Relief::new(&land, site.at, &mut Work::default())));
+        let plan = |sort| {
+            let plan = Plan::new(land.bare(), relief.clone(), site, sort, 0, 15., 3, (30, f32::MAX));
+            now(plan).expect("there is a way")
+        };
+        let plans = [plan(Sort::Wall), plan(Sort::Across)];
+        let long = plans[0].track.long();
+        let way = |t: f32| {
+            let (k, t) = if t < long { (0, t) } else { (1, t - long) };
+            (0. ..plans[k].track.long()).contains(&t).then(|| plans[k].gaze(t, site.flat, [1200., 900.]))
+        };
+        let mut crowd = round(&land, site.flat, (0..READY).filter_map(|t| way(t as f32)));
+        let (late, changes, close) = go(&mut crowd, &land, &way, true);
         assert!(late < 1. && close == 0 && changes > 0);
+    }
+
+    /// The same for somebody who steers past walls, and toward them. Nobody knows beforehand where they go.
+    #[test]
+    fn walls_are_ready_for_whoever_steers() {
+        use crate::lens::Lens;
+        let land = load(Which::Rocks);
+        let site = now(sites::find(What::Ridge, &land, &mut Work::default()))[1];
+        let [s, c] = <[f32; 2]>::from(site.along.to_radians().sin_cos());
+        // how high they are, how far beside the walls, which way they go against these, and for how long
+        for (up, beside, turn, long) in [(10., 40., 0., 40.), (30., 60., 0., 25.), (30., 0., 70., 20.)] {
+            let (speed, to) = (1.5 + 1.2 * up, site.along + turn);
+            let (east, north) = (to.to_radians().cos(), to.to_radians().sin());
+            let way = |t: f32| {
+                let far = speed * (t - long / 2.);
+                let at = [site.at[0] + s * beside + east * far, site.at[1] - c * beside + north * far];
+                let height = land.height(at[0], at[1]).max(land.height(site.flat[0], site.flat[1])) + up;
+                let eye = [at[0] - site.flat[0], at[1] - site.flat[1], height];
+                let planes = Lens::new(eye.map(f64::from), to, -6., 74., [1200., 900.]).planes();
+                (0. ..long).contains(&t).then_some(Gaze { eye, planes })
+            };
+            let (late, ..) = go(&mut round(&land, site.flat, way(0.).into_iter()), &land, &way, false);
+            assert!(late < 0.1 * long, "{up} m up, {turn} degrees toward the walls");
+        }
     }
 }

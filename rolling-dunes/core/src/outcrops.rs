@@ -4,7 +4,7 @@
 
 use crate::ahead::{Gaze, Wants, Way};
 use crate::cast::{self, Firsts, Shot, POINTS, SHOTS};
-use crate::crowd::{finish, less, middle, Broken, Corners, Crowd, Form, Rock, TRIANGLES};
+use crate::crowd::{finish, less, middle, Broken, Corners, Crowd, Form, Rock, NEAR};
 use crate::drifts;
 use crate::gpu::*;
 use crate::land::Land;
@@ -127,7 +127,7 @@ pub struct Outcrops {
     /// What is in the picture, and for both halves of that what there is to draw.
     picture: Picture,
     drawn: [(Buffer, Vec<Draw>); 2],
-    /// What will be needed by somebody who goes a known way. And whether all is there that anybody needs by now.
+    /// What will be needed, as far as anybody knows. And whether all is there that anybody needs by now.
     wants: Wants,
     done: bool,
     /// Whether this picture has enough to do already.
@@ -348,48 +348,66 @@ impl Outcrops {
         self.picture.forget();
     }
 
-    /// Goes on with one that has come near, or will. `now`: which second of a known way it is. `much`: how many pieces are broken,
-    /// or how many triangles go to the graphics card. Whether it is done.
-    fn go_on(&mut self, gpu: &Gpu, land: &Land, gaze: &Gaze, now: Option<f32>, much: (usize, usize)) -> bool {
-        let (job, coming) = match self.coming.take() {
-            Some(b) => b,
-            None => {
-                let way = now.map(|now| (&self.wants, now));
-                let job = self.crowd.next(gaze, way);
-                self.done = job.is_none();
-                let Some(job) = job else { return false };
-                (job, Coming::Breaking(self.crowd.begin(job, land), 0))
-            }
-        };
-        let coming = match coming {
-            Coming::Breaking(mut breaking, done) => match breaking.go_on(much.0) {
-                None => Coming::Breaking(breaking, done + much.0),
-                Some(body) => {
-                    let count = body.triangles.len();
-                    let room = self.crowd.pool.room(gpu, &self.own, count as u32, 0);
+    /// Goes on with those that have come near, or will: breaks so many pieces, and gives so many triangles to the graphics card.
+    fn go_on(&mut self, gpu: &Gpu, land: &mut Land, gaze: &Gaze, (mut pieces, mut triangles): (usize, usize)) {
+        let (mut shows, mut near, mut any) = (false, false, false);
+        // small ones take less than one picture has time for
+        loop {
+            let (job, coming) = match self.coming.take() {
+                Some(coming) => coming,
+                None if pieces == 0 => break,
+                None => {
+                    // to find out which one it is takes about as long as a piece
+                    pieces -= 1;
+                    let job = self.crowd.next(gaze, &self.wants);
+                    self.done = job.is_none();
+                    let Some(job) = job else { break };
+                    (job, Coming::Breaking(self.crowd.begin(job, land), 0))
+                }
+            };
+            let (body, room, from, mut points) = match coming {
+                Coming::Going(body, room, from, points) => (body, room, from, points),
+                Coming::Breaking(mut breaking, done) => {
+                    let before = pieces;
+                    let body = std::iter::from_fn(|| {
+                        pieces = pieces.checked_sub(1)?;
+                        Some(breaking.go_on(1))
+                    });
+                    let Some(body) = body.flatten().next() else {
+                        self.coming = Some((job, Coming::Breaking(breaking, done + before)));
+                        break;
+                    };
+                    let room = self.crowd.pool.room(gpu, &self.own, body.triangles.len() as u32, 0);
                     let points = Corners::new(job.1, &body);
-                    Coming::Going(body.into(), room, 0, points)
+                    (body.into(), room, 0, points)
                 }
-            },
-            Coming::Going(body, room, from, mut points) => {
-                let to = (from + much.1).min(body.triangles.len());
-                self.crowd.pool.write(gpu, room, from, &body.triangles[from..to]);
-                points.add(job.1, &body.triangles[from..to]);
-                if to == body.triangles.len() {
-                    self.crowd.give(job, *body, room, points);
-                    let Self { crowd, wants, changes, .. } = self;
-                    let fades = |i, kind| changes.iter().flatten().any(|c| (c.rock, c.from) == (i, kind));
-                    if crowd.forget(|i, kind| wants.keeps(i, kind) || fades(i, kind)) {
-                        // others will have their room
-                        self.stop();
-                    }
-                    return true;
-                }
-                Coming::Going(body, room, to, points)
+            };
+            let to = (from + triangles).min(body.triangles.len());
+            triangles -= to - from;
+            self.crowd.pool.write(gpu, room, from, &body.triangles[from..to]);
+            points.add(job.1, &body.triangles[from..to]);
+            if to < body.triangles.len() {
+                self.coming = Some((job, Coming::Going(body, room, to, points)));
+                break;
             }
-        };
-        self.coming = Some((job, coming));
-        false
+            (any, near) = (true, near | (job.1 < NEAR));
+            shows |= self.crowd.give(job, *body, room, points);
+        }
+        if any {
+            let Self { crowd, wants, changes, .. } = self;
+            let fades = |i, kind| changes.iter().flatten().any(|c| (c.rock, c.from) == (i, kind));
+            if crowd.forget(|i, kind| wants.keeps(i, kind) || fades(i, kind)) {
+                // others will have their room, but not in this picture
+                self.stop();
+                near = true;
+            }
+        }
+        if near {
+            land.rocks = self.tops();
+        }
+        if shows {
+            self.picture.forget();
+        }
     }
 
     /// Finds out what is in the picture, and tells the graphics card. Returns whether it had to look at all.
@@ -507,23 +525,21 @@ impl Outcrops {
         self.waits = all && !self.waits;
         self.pile(gpu);
         self.aim(gpu, lamp, eye, high);
-        let new = way.as_ref().is_some_and(|way| self.wants.look(way, |gaze| self.crowd.seen(gaze)));
-        self.done &= still && !new;
+        let (seen, rests) = (|gaze| self.crowd.seen(gaze), still && self.done);
+        let new = match way {
+            Some(way) => self.wants.look(&way, seen),
+            None => self.wants.guess(&gaze, dt, rests, seen),
+        };
+        self.done = rests && !new;
         if self.done || self.waits {
             return;
         }
-        let now = way.map(|w| w.now);
         let doing = self.coming.as_ref().and_then(|(job, coming)| match coming {
             Coming::Breaking(_, done) => Some((*job, *done)),
             Coming::Going(..) => None,
         });
-        let pieces = self.crowd.pieces(dt, still, now.map(|now| (&self.wants, now)), doing);
-        // whoever has few pictures a second has more time for each
-        let triangles = (TRIANGLES as f32 * (dt * 60.).clamp(1., 4.)) as usize;
-        if self.go_on(gpu, land, &gaze, now, (pieces, triangles)) {
-            land.rocks = self.tops();
-            self.picture.forget();
-        }
+        let much = self.crowd.much(dt, still, &self.wants, doing);
+        self.go_on(gpu, land, &gaze, much);
     }
 
     /// Lets these rocks show the kind that they should. If somebody would see that, they go over into that bit by bit.
