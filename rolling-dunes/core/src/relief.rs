@@ -224,10 +224,10 @@ mod tests {
             r.v[i] = 5.;
         }
         let gap = now(gap(&r, &mut Work::default()));
-        for i in 0..r.v.len() {
+        for (i, far) in gap.v.iter().enumerate() {
             let p = r.point(i);
             let should = rocks.iter().map(|q| (p[0] - q[0]).hypot(p[1] - q[1])).fold(f32::MAX, f32::min);
-            assert!((gap.v[i] - should).abs() < 0.05, "{} instead of {should} at {p:?}", gap.v[i]);
+            assert!((far - should).abs() < 0.05, "{far} instead of {should} at {p:?}");
         }
     }
 

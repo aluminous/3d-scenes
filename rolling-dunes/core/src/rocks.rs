@@ -101,10 +101,23 @@ pub(crate) struct Corner {
     pub face: [i8; 4],
     /// Which way was up for the block when its layers were laid down; how large it is, in tens of meters.
     pub up: [i8; 4],
-    /// A number of its own. The highest two bits: 0 for a block. For a wall (`walls.rs`) 1 where thick layers end and thin ones
-    /// begin, 2 where thin ones end, and 3 where the pale ones begin; in bits 13 to 28 how far above the first corner of its
-    /// triangle that is (`walls::seam`); and only 13 bits are its own.
+    /// A number of its own. The highest two bits: 0 for a block; then the next one says whether it belongs to a wall
+    /// (`of_wall`). For a wall itself (`walls.rs`) the highest bits are 1 where thick layers end and thin ones begin, 2 where
+    /// thin ones end, and 3 where the pale ones begin; in bits 13 to 28 is how far above the first corner of its triangle that
+    /// is (`walls::seam`); and only 13 bits are its own.
     pub own: u32,
+    /// Of a wall: how much it is broken into blocks there, 0 to 15, and 16 more if those hide it.
+    pub broken: u8,
+}
+
+/// The bit in `Corner::own` of a block that belongs to a wall.
+const OF_WALL: u32 = 1 << 29;
+
+/// The number of a block that belongs to a wall (`crags.rs`) which looks that way: in bits 20 to 27 stands the direction in which
+/// it comes out of that, and in bit 28 whether the layers there are thin.
+pub(crate) fn of_wall(own: u32, n: V3, thin: bool) -> u32 {
+    let way = (n[1].atan2(n[0]) / std::f32::consts::TAU * 256.).round() as i32 & 255;
+    OF_WALL | u32::from(thin) << 28 | (way as u32) << 20 | own & 0xfffff
 }
 
 pub(crate) fn bytes(v: V3, w: f32) -> [i8; 4] {
@@ -117,6 +130,8 @@ pub(crate) fn bytes(v: V3, w: f32) -> [i8; 4] {
 pub struct Triangle {
     pub points: [Point; 3],
     pub face: [i8; 4],
+    /// For a wall only the first two are part of that way. The others have, four bits for each corner, how much it is broken
+    /// there, and then one for each whether blocks hide it.
     pub up: [i8; 4],
     pub own: u32,
     /// How high the corners are above the ground, in halves of a meter; then 1 if all of it is so high up that this will do.
@@ -135,10 +150,18 @@ impl Triangle {
     fn new(t: &[Corner], ground: &Raster) -> Self {
         let above = |k: usize| t[k].at[2] - ground.at([t[k].at[0], t[k].at[1]]);
         let halves = |k: usize| (above(k) * 2.).round().clamp(0., 255.) as u8;
+        let mut up = t[0].up;
+        if t[0].own >> 30 > 0 {
+            let bits = (0..3).fold(0u16, |all, k| {
+                let b = u16::from(t[k].broken);
+                all | (b & 15) << (4 * k) | (b >> 4) << (12 + k)
+            });
+            [up[2], up[3]] = bits.to_le_bytes().map(|b| b as i8);
+        }
         Self {
             points: [0, 1, 2].map(|k| Point { at: t[k].at, soft: t[k].soft }),
             face: t[0].face,
-            up: t[0].up,
+            up,
             own: t[0].own,
             high: [halves(0), halves(1), halves(2), u8::from((0..3).all(|k| above(k) > 4.))],
         }
@@ -161,6 +184,8 @@ pub struct Ball {
     pub face: V3,
     /// How large chips are that can stand out of it or leave a hole in it (`rock.wgsl`).
     pub chips: f32,
+    /// Which of its corners blocks hide, one bit for each.
+    pub hidden: u8,
 }
 
 impl Ball {
@@ -169,8 +194,10 @@ impl Ball {
         let middle = [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) / 3.);
         let far = |p: V3| (0..3).map(|k| (p[k] - middle[k]).powi(2)).sum::<f32>();
         let face = [0, 1, 2].map(|k| f32::from(t.face[k]) / 127.);
-        let chips = 0.3 * (f32::from(t.up[3]) / 12.7).min(5.);
-        Self { middle, radius: far(a).max(far(b)).max(far(c)).sqrt(), face, chips }
+        let wall = t.own >> 30 > 0;
+        let chips = if wall { 1.5 } else { 0.3 * (f32::from(t.up[3]) / 12.7).min(5.) };
+        let hidden = if wall { t.up[3] as u8 >> 4 & 7 } else { 0 };
+        Self { middle, radius: far(a).max(far(b)).max(far(c)).sqrt(), face, chips, hidden }
     }
 }
 
@@ -183,6 +210,8 @@ pub struct Part {
     pub half: V3,
     /// How far the largest of them reaches from its middle.
     pub largest: f32,
+    /// Whether these are blocks of a wall, which are only there close by.
+    pub of_wall: bool,
 }
 
 /// Rock in one of its forms: whole blocks, or only the largest for an eye far away.
@@ -363,17 +392,17 @@ struct Block {
 }
 
 /// All that has no dents: what lies below each of some planes, n . p < d.
-struct Hull {
-    planes: Vec<(V3, f32)>,
+pub(crate) struct Hull {
+    pub planes: Vec<(V3, f32)>,
 }
 
 impl Hull {
     /// How far it reaches this way, with only the first `n` planes.
-    fn reach(corners: &[V3], n: V3) -> f32 {
+    pub fn reach(corners: &[V3], n: V3) -> f32 {
         corners.iter().map(|c| dot(*c, n)).fold(f32::MIN, f32::max)
     }
     /// Its faces: the number of the plane, and the corners, which go round to the left as seen from outside.
-    fn faces(&self, middle: V3, size: f32) -> Vec<(usize, Vec<V3>)> {
+    pub fn faces(&self, middle: V3, size: f32) -> Vec<(usize, Vec<V3>)> {
         let mut all = Vec::with_capacity(self.planes.len());
         let (mut face, mut left): (Vec<V3>, Vec<V3>) = (vec![], vec![]);
         for (i, (n, d)) in self.planes.iter().enumerate() {
@@ -455,7 +484,7 @@ pub(crate) struct Heap {
 impl Heap {
     /// Adds a block. `faces`: with the way each looks, how old it is, and whether it is to be seen at all.
     #[allow(clippy::too_many_arguments)]
-    fn add(
+    pub fn add(
         &mut self,
         hull: &Hull,
         faces: &[(usize, Vec<V3>)],
@@ -466,6 +495,7 @@ impl Heap {
         own: u32,
     ) {
         let first = self.corners.len() as u32 / 3;
+        let of_wall = own & OF_WALL != 0;
         let mut ends = [[f32::MAX; 3], [f32::MIN; 3]];
         for (_, face) in faces {
             for p in face {
@@ -509,7 +539,7 @@ impl Heap {
                     let long = dot(by, by).sqrt().max(1.75);
                     turn(by.map(|v| v / long))
                 });
-                Corner { at: lie(*p), soft: bytes(soft, 1.), face: flat, up, own }
+                Corner { at: lie(*p), soft: bytes(soft, 1.), face: flat, up, own, broken: 0 }
             };
             let round: Vec<Corner> = face.iter().map(|p| corner(p, None)).collect();
             // small stones have to do with few triangles, as there are thousands of them
@@ -528,7 +558,7 @@ impl Heap {
         let count = self.corners.len() as u32 / 3 - first;
         if count > 0 {
             let half = [0, 1, 2].map(|k| (ends[1][k] - ends[0][k]) / 2.);
-            self.parts.push(Part { first, count, middle, half, largest: radius });
+            self.parts.push(Part { first, count, middle, half, largest: radius, of_wall });
         }
     }
 
@@ -538,7 +568,7 @@ impl Heap {
             let class = p.largest.max(0.05).log2().floor() as i32;
             let tile = 14. * (class as f32).exp2();
             let [i, j] = [0, 1].map(|k| (p.middle[k] / tile).floor() as i32);
-            (class, j, if j % 2 == 0 { i } else { -i })
+            (p.of_wall, class, j, if j % 2 == 0 { i } else { -i })
         };
         let mut order: Vec<&Part> = self.parts.iter().collect();
         order.sort_by_cached_key(|p| key(p));
@@ -560,13 +590,14 @@ impl Heap {
             let middle = [0, 1, 2].map(|k| (from[k] + to[k]) / 2.);
             let largest = some.iter().map(|p| p.largest).fold(0., f32::max);
             let half = [0, 1, 2].map(|k| (to[k] - from[k]) / 2.);
-            parts.push(Part { first, count: triangles.len() as u32 - first, middle, half, largest });
+            let count = triangles.len() as u32 - first;
+            parts.push(Part { first, count, middle, half, largest, of_wall: some[0].of_wall });
         }
         (triangles, parts)
     }
 
     /// Notes how high a face lies that looks up.
-    fn cover(&mut self, face: &[V3], n: V3) {
+    pub fn cover(&mut self, face: &[V3], n: V3) {
         if n[2] < 0.3 {
             return;
         }
@@ -1081,7 +1112,7 @@ async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut W
                 heap.cover(&face, unit([0, 1, 2].map(|k| n[k] - zero[k])));
             }
         }
-        heap.add(&hull, &faces, &age, &loose, &to_place, above, b.own);
+        heap.add(&hull, &faces, &age, &loose, &to_place, above, b.own & (OF_WALL - 1));
     }
 
     (heap, fallen, thick)
@@ -1233,7 +1264,7 @@ fn stone(heap: &mut Heap, at: V3, size: f32, on_rock: bool, dice: &mut Dice) {
     let hull = Hull { planes };
     let faces = hull.faces([0.; 3], size);
     let own = (dice.roll() * 16777216.) as u32 ^ (dice.roll() * 16777216.) as u32 >> 3 << 8;
-    heap.add(&hull, &faces, &age, &vec![0.8; age.len()], &lie, up, own);
+    heap.add(&hull, &faces, &age, &vec![0.8; age.len()], &lie, up, own & (OF_WALL - 1));
 }
 
 /// How much of the sky is to be seen between the rocks.

@@ -5,6 +5,7 @@
 //! hole: that of all points that are as far behind the face of the wall as the weather has got there.
 
 use crate::bedrock::{noise, soft};
+use crate::crags::{Spot, Wall};
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
 use crate::rocks::{
@@ -154,19 +155,24 @@ impl Mesa {
     /// How far a point lies behind the face of the free walls, behind the clefts, and behind the joints that never opened: less
     /// than 0 beyond them.
     fn behind(&self, at: [f32; 2], p: [f32; 2]) -> [f32; 3] {
+        self.behind_as(at, p, p)
+    }
+
+    /// The same if walls went on straight from how they lie at the point `r`.
+    fn behind_as(&self, at: [f32; 2], p: [f32; 2], r: [f32; 2]) -> [f32; 3] {
         let size = self.size();
         // joints are straight for some tens of meters only
-        let bent = |k: u32| size * (17. * (self.on(at, p, 105., k) - 0.5) + 6. * (self.on(at, p, 37., k + 1) - 0.5));
+        let bent = |k: u32| size * (17. * (self.on(at, r, 105., k) - 0.5) + 6. * (self.on(at, r, 37., k + 1) - 0.5));
         let q = [p[0] + bent(50), p[1] + bent(52)];
         // bays and spurs, which go on from one piece to the next
-        let bays = size * (38. * (self.on(at, p, 62., 1) - 0.5) + 15. * (self.on(at, p, 23., 2) - 0.5));
+        let bays = size * (38. * (self.on(at, r, 62., 1) - 0.5) + 15. * (self.on(at, r, 23., 2) - 0.5));
         let mut out = [1e3f32; 3];
         let far: [f32; 4] = std::array::from_fn(|k| {
             let (a, b) = (self.corners[k], self.corners[(k + 1) % 4]);
             let (x, y) = (b[0] - a[0], b[1] - a[1]);
             let far = (x * (q[1] - a[1]) - y * (q[0] - a[0])) / x.hypot(y).max(1e-6);
             // a cleft is broad here and narrow there
-            let wide = |b: f32| if b < 1. { b } else { b * (0.35 + 1.3 * self.on(at, p, 80., 54)) };
+            let wide = |b: f32| if b < 1. { b } else { b * (0.35 + 1.3 * self.on(at, r, 80., 54)) };
             let far = far - if self.free[k] { (self.back[k] + bays).max(0.5) } else { wide(self.back[k]) };
             let kind = if self.free[k] { 0 } else { 1 + usize::from(self.back[k] < 1.) };
             out[kind] = out[kind].min(far);
@@ -332,6 +338,11 @@ struct Column {
     /// How high the next piece is beyond such a joint. What stands higher is worn, and stands back by so much.
     beyond: f32,
     back: f32,
+    /// How thick the slab was that came off this tower, and the middle of the block that we are at.
+    off: f32,
+    middle: [f32; 2],
+    /// `free` and `cleft` where the face of the wall is bent as smoothly as the joints are.
+    smooth: [f32; 2],
     /// Beside the oldest joints water has cut gaps here and there: how far beside one it lies, how wide that is, and above
     /// which height.
     beside: f32,
@@ -468,7 +479,9 @@ pub(crate) async fn raise(
         plan.each(t, work, |c, at, far, side| {
             let [free, cleft, shut] = m.behind(o.at, at);
             let gully = if gaps[side] > 0. && free - back < deep { gully } else { 1e3 };
-            *c = Column { free: free - back, cleft, shut, beside: far, gap: gaps[side], gully, lower, ..*c };
+            let smooth = [free - back, cleft];
+            let (off, beside, gap) = (back, far, gaps[side]);
+            *c = Column { free: free - back, off, smooth, cleft, shut, beside, gap, gully, lower, ..*c };
         })
         .await;
     }
@@ -511,7 +524,7 @@ pub(crate) async fn raise(
         let behind = c.free - (0..last).map(|k| m.ledge(&layers, k, o.at, p, c.worn)).sum::<f32>();
         c.cap = m.cap(o.at, p, behind) - if m.kept > m.domes() + 0.01 { 0.5 } else { 1. } * c.lower;
         highest = highest.max(c.cap);
-        c.rough = [3, 4].map(|k| 1.5 * size * (m.on(o.at, p, 6.5, k) - 0.5));
+        c.rough = [3, 4].map(|k| 0.7 * size * (m.on(o.at, p, 6.5, k) - 0.5));
         c.foot = 13. * size * (m.on(o.at, p, 24., 5) - 0.52).clamp(0., 0.4);
         if i % 4 == 0 {
             work.step(1).await;
@@ -587,7 +600,7 @@ pub(crate) async fn raise(
                 values[i] = p.inside.clamp(low, high).min(hangs);
                 thick[i] = if p.thick >= 1e3 { p.thick } else { p.thick.clamp(low, high).min(hangs) };
             }
-            stands.keep(&mut values, &thick, 3. * size, few, 0.3 * cell);
+            stands.keep(&mut values, &thick, 3. * size, cell < 2.4 * size, few, 0.3 * cell);
             work.step(all as u32 / 150).await;
             for (p, v) in this.iter_mut().zip(&values) {
                 p.inside = *v;
@@ -604,10 +617,83 @@ pub(crate) async fn raise(
 
     // ───── to where it belongs ─────
     let to_place = |p: V3| [o.at[0] + p[0] + home[0], o.at[1] + p[1] + home[1], m.lies([p[0], p[1]]) + p[2]];
-    let up = bytes(unit([-m.dip[0], -m.dip[1], 1.]), 0.5);
+    let layers_up = unit([-m.dip[0], -m.dip[1], 1.]);
+    let Surface { knots, mut quads, tops, .. } = surface;
+    for i in 0..heap.tops.v.len() {
+        let p = heap.tops.point(i);
+        let p = [0, 1].map(|k| p[k] - o.at[k] - home[k]);
+        let [x, y] = [0, 1].map(|k| ((p[k] - from[k]) / cell).round());
+        if x >= 0. && y >= 0. && x < n[0] as f32 && y < n[1] as f32 {
+            let top = tops[y as usize * n[0] + x as usize];
+            if top > NONE {
+                heap.tops.v[i] = m.lies(p) + top;
+            }
+        }
+        if i % 256 == 0 {
+            work.step(8).await;
+        }
+    }
+
+    // ───── where it is broken into blocks. Near by those are there, and they hide what lies behind ─────
+    let broken = |p: V3| {
+        let at = [p[0], p[1]];
+        let here = [p[0] + 0.6 * p[2], p[1] - 0.5 * p[2]];
+        // the pale layers wear round instead
+        let pale = soft(-6. * size, 2. * size, p[2] - m.domes());
+        0.70 * m.worn(o.at, at) + 1.3 * m.on(o.at, here, 62., 61) - 0.40 - 0.7 * pale
+    };
+    let mut known = Vec::with_capacity(knots.len());
+    for some in knots.chunks(64) {
+        work.step(12).await;
+        known.extend(some.iter().map(|k| (soft(0.35, 0.65, broken(k.at)) * 15.).round() as u8));
+    }
+    if cell < 2.1 * size.sqrt() {
+        let many = (cell / 0.45).ceil() as usize;
+        let (mut spots, mut whose) = (vec![], vec![]);
+        for (i, q) in quads.iter().enumerate() {
+            if i % 16 == 0 {
+                work.step(2).await;
+            }
+            let four = q.knots.map(|k| &knots[k as usize]);
+            let flat = four.iter().map(|k| k.n[2]).fold(f32::MAX, f32::min) > 0.8;
+            let p = four[0].at;
+            if flat || p[2] + m.lies([p[0], p[1]]) + 2. < ground(o.at[0] + p[0], o.at[1] + p[1]) {
+                continue;
+            }
+            whose.push(i);
+            for k in 0..many * many {
+                let [x, y] = [k % many, k / many].map(|v| (v as f32 + 0.5) / many as f32);
+                let much = [(1. - x) * (1. - y), x * (1. - y), x * y, (1. - x) * y];
+                let mix = |v: [V3; 4]| [0, 1, 2].map(|c| (0..4).map(|k| v[k][c] * much[k]).sum::<f32>());
+                spots.push(Spot { at: mix(four.map(|k| k.at)), n: mix(four.map(|k| k.n)) });
+            }
+        }
+        let wall = Wall {
+            packs: layers.0.iter().filter(|p| p.kind != 1).map(|p| (p.from, p.to, p.kind == 2)).collect(),
+            joints,
+            ends: joints.map(|j| all_of_it.long(j)),
+            broken: &broken,
+            to_place: &to_place,
+            up: layers_up,
+            seed: stir(number as i32, seed as i32, 59),
+        };
+        let covered = wall.crust(&spots, cell / many as f32, heap, work).await;
+        // a knot is hidden if all round it is
+        let mut open = vec![true; quads.len()];
+        for (i, covered) in whose.iter().zip(covered.chunks(many * many)) {
+            open[*i] = !covered.iter().all(|c| *c);
+        }
+        let mut seen = vec![false; knots.len()];
+        for (q, _) in quads.iter().zip(&open).filter(|(_, open)| **open) {
+            q.knots.iter().for_each(|k| seen[*k as usize] = true);
+        }
+        known.iter_mut().zip(&seen).filter(|(_, seen)| !**seen).for_each(|(k, _)| *k |= 16);
+        work.stop().await;
+    }
+
+    let up = bytes(layers_up, 0.5);
     let own = stir(number as i32, seed as i32, 41) & 0x1fff;
     let ends = m.units.map(|u| u * m.tall);
-    let Surface { knots, mut quads, tops, .. } = surface;
     quads.sort_by_key(|q| q.tile);
     for tile in quads.chunk_by(|a, b| a.tile == b.tile) {
         work.step(1 + tile.len() as u32 / 2).await;
@@ -633,7 +719,8 @@ pub(crate) async fn raise(
                 for (k, at) in t.into_iter().zip(at) {
                     (0..3).for_each(|i| (box_[0][i], box_[1][i]) = (box_[0][i].min(at[i]), box_[1][i].max(at[i])));
                     let soft = bytes(four[k].n.map(|v| v / 1.75), four[k].open);
-                    heap.corners.push(Corner { at, soft, face, up, own });
+                    let broken = known[q.knots[k] as usize];
+                    heap.corners.push(Corner { at, soft, face, up, own, broken });
                 }
             }
         }
@@ -642,21 +729,7 @@ pub(crate) async fn raise(
             let half = [0, 1, 2].map(|k| (box_[1][k] - box_[0][k]) / 2.);
             let middle = [0, 1, 2].map(|k| (box_[0][k] + box_[1][k]) / 2.);
             let largest = half[0].hypot(half[1]).hypot(half[2]);
-            heap.parts.push(Part { first, count, middle, half, largest });
-        }
-    }
-    for i in 0..heap.tops.v.len() {
-        let p = heap.tops.point(i);
-        let p = [0, 1].map(|k| p[k] - o.at[k] - home[k]);
-        let [x, y] = [0, 1].map(|k| ((p[k] - from[k]) / cell).round());
-        if x >= 0. && y >= 0. && x < n[0] as f32 && y < n[1] as f32 {
-            let top = tops[y as usize * n[0] + x as usize];
-            if top > NONE {
-                heap.tops.v[i] = m.lies(p) + top;
-            }
-        }
-        if i % 256 == 0 {
-            work.step(8).await;
+            heap.parts.push(Part { first, count, middle, half, largest, of_wall: false });
         }
     }
 }
@@ -690,7 +763,19 @@ impl Shape<'_> {
         for (t, tower) in towers.iter().enumerate() {
             for (c, p) in split(vec![tower.clone()], joints, pack.apart, dice).iter().enumerate() {
                 let block = stir(t as i32 * 64 + c as i32, pack.joints as i32, self.own);
+                // a block has flat sides, however the wall bends; but splinters do not stand out by themselves
+                let middle = p.middle();
+                let worn = m.worn(at, middle);
+                let wide = joints.map(|w| p.long(w)).map(|l| l[1] - l[0]);
+                let most =
+                    size * soft(0.35, 0.75, wide[0].min(wide[1]) / pack.apart) * if pack.kind == 1 { 1.2 } else { 3.4 };
+                let turned = [94, 95].map(|j| 0.3 * (hash(block as i32, 9, j) - 0.5));
                 plan.each(p, work, |c, q, far, side| {
+                    let [free, cleft, _] = m.behind_as(at, q, middle);
+                    let turn = turned[0] * (q[0] - middle[0]) + turned[1] * (q[1] - middle[1]);
+                    c.free = (free - c.off + turn).clamp(c.smooth[0] - most, c.smooth[0] + most);
+                    c.cleft = (cleft + turn).clamp(c.smooth[1] - 0.6 * most, c.smooth[1] + 0.6 * most);
+                    (c.middle, c.worn) = (middle, worn);
                     let (a, b) = (p.0[side], p.0[(side + 1) % p.0.len()]);
                     let long = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
                     // where on the joint: it is as open there for the block on its other side
@@ -715,13 +800,12 @@ impl Shape<'_> {
             if i % 32 == 0 {
                 work.step(3).await;
             }
-            let p = plan.point(i);
             let c = &mut plan.points[i];
             if c.free < -9. * size {
                 continue;
             }
             if wall {
-                c.stepped += m.ledge(self.layers, k, at, p, c.worn);
+                c.stepped += m.ledge(self.layers, k, at, c.middle, c.worn);
             }
             let own = |j: i32| hash(c.block as i32, k as i32 * 8 + j, 91);
             // some blocks stand back, and out of a few a part has fallen
@@ -758,9 +842,9 @@ impl Stands {
 
     /// Takes away what hangs in the air, and what is so thin that it would have fallen long ago. `now`: how far inside the
     /// points of the next height lie; `thick`: the same without the joints that never opened, and very far right beside one if
-    /// the next piece goes on there; `least`: nothing thinner stands; `few`: fewer points beside such a joint are a splinter;
-    /// `gone`: how far outside they are from now on.
-    fn keep(&mut self, now: &mut [f32], thick: &[f32], least: f32, few: usize, gone: f32) {
+    /// the next piece goes on there; `least`: nothing thinner stands; `fine`: nor what is only two points wide; `few`: fewer
+    /// points beside such a joint are a splinter; `gone`: how far outside they are from now on.
+    fn keep(&mut self, now: &mut [f32], thick: &[f32], least: f32, fine: bool, few: usize, gone: f32) {
         let [a, b] = self.n;
         self.seen.fill(false);
         let first = self.last.is_empty();
@@ -771,7 +855,7 @@ impl Stands {
             self.piece.clear();
             self.piece.push(start);
             self.seen[start] = true;
-            let (mut next, mut held, mut most, mut beyond) = (0, first, 0f32, false);
+            let (mut next, mut held, mut most, mut beyond, mut wide) = (0, first, 0f32, false, !fine);
             while let Some(&i) = self.piece.get(next) {
                 next += 1;
                 held |= !first && self.last[i];
@@ -784,6 +868,7 @@ impl Stands {
                 let (x, y) = (i % a, i / a);
                 let beside =
                     [(x > 0, i.wrapping_sub(1)), (x + 1 < a, i + 1), (y > 0, i.wrapping_sub(a)), (y + 1 < b, i + a)];
+                wide |= beside.iter().all(|(there, k)| *there && now[*k] > 0.);
                 for (_, k) in beside.into_iter().filter(|(there, _)| *there) {
                     if now[k] > 0. && !std::mem::replace(&mut self.seen[k], true) {
                         self.piece.push(k);
@@ -793,7 +878,7 @@ impl Stands {
             if beyond && self.piece.len() >= few {
                 continue;
             }
-            if !held || 2. * most < least {
+            if !held || !wide || 2. * most < least {
                 self.piece.iter().for_each(|i| now[*i] = -gone);
             }
         }

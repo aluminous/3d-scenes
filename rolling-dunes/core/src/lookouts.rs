@@ -294,7 +294,7 @@ fn noon(place: usize, to: f32, points: &[[f32; 3]], spot: &impl Fn([f32; 2]) -> 
     // on the land of the scene it was chosen by eye
     let first = noon - there;
     let light = |by: f32| {
-        let sun = lamps(hour, to + first + by).sun;
+        let sun = lamps(hour, (to + first + by).to_radians()).sun;
         let many = points.iter().filter(|p| lit(**p, sun, spot)).count();
         many as f32 / points.len().max(1) as f32 - 0.004 * by.abs()
     };
@@ -464,7 +464,7 @@ impl Finder<'_> {
             let p = place.at;
             let eye = spot(p).floor + PLACES[FALLEN].up;
             // where the wall is that we see
-            let wall: Vec<[f32; 3]> = (0..27)
+            let mut points: Vec<[f32; 3]> = (0..27)
                 .filter_map(|i| {
                     let (s, c) = (place.to + (i % 9) as f32 * 5. - 20.).to_radians().sin_cos();
                     let steep = [0.05, 0.16, 0.30][i / 9];
@@ -473,8 +473,15 @@ impl Finder<'_> {
                     Some([p[0] + c * far, p[1] + s * far, eye + steep * far])
                 })
                 .collect();
-            let (noon, light) = noon(FALLEN, place.to, &wall, &spot);
-            *good += 2.5 * light;
+            // and the sand before it
+            points.extend((0..12).map(|i| {
+                let (s, c) = (place.to + (i % 4) as f32 * 11. - 16.5).to_radians().sin_cos();
+                let far = [5., 10., 18.][i / 4];
+                let q = [p[0] + c * far, p[1] + s * far];
+                [q[0], q[1], spot(q).floor]
+            }));
+            let (noon, light) = noon(FALLEN, place.to, &points, &spot);
+            *good += 6. * light;
             place.noon = place.to + noon;
         }
         spots
@@ -502,7 +509,7 @@ pub async fn find(land: &Land, work: &mut Work) -> Vec<(usize, Place)> {
 }
 
 /// Where the middle of the finer square lies that holds both of them, from the first on the land of the scene.
-pub const AHEAD: [f32; 2] = [-26., -97.];
+pub const AHEAD: [f32; 2] = [-35., -20.];
 /// The lowest rock that one stands on.
 const LEAST: f32 = 7.;
 /// So many spots are looked at exactly, and so many meters to each side of them.

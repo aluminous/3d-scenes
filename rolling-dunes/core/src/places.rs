@@ -193,12 +193,12 @@ pub static PLACES: [Place; 11] = [
     Place {
         name: "Fallen rocks",
         land: Which::Rocks,
-        at: [1470., 652.],
+        at: [360., 1870.],
         up: 1.5,
-        to: 95.,
+        to: 10.,
         pitch: 4.,
         view: 56.,
-        noon: 2.,
+        noon: 277.,
         page: [1., 6.],
         hour: 16.3,
         ..ANY
@@ -220,13 +220,13 @@ pub static PLACES: [Place; 11] = [
     Place {
         name: "View from the rocks",
         land: Which::Rocks,
-        at: [1471., 805.],
+        at: [388., 1887.],
         up: 1.7,
         on_rock: true,
-        to: 255.,
+        to: 210.,
         pitch: -11.,
         view: 74.,
-        noon: 310.,
+        noon: 265.,
         page: [0.3, 8.],
         hour: 15.6,
         ..ANY

@@ -30,6 +30,8 @@ const WALLS: [(f32, f32); 6] = [(160., 1.6), (375., 2.6), (870., 4.6), (1900., 8
 const SHARED: usize = 3;
 /// Sand has piled up beside those of these kinds, and the camera keeps off them.
 const NEAR: usize = 2;
+/// The blocks of a wall (`crags.rs`) are gone at this distance: `rock.wgsl` lets them grow.
+const GROWN: f32 = 85.;
 
 /// So many of them have a picture of the sand beside them.
 const PILES: usize = 3;
@@ -109,10 +111,11 @@ struct Lists(Vec<[Vec<u32>; CUTS.len()]>);
 
 /// One of the pictures that the lamp takes.
 struct Taken {
-    /// As it is, as it should be next, and whether any rock has changed since.
+    /// As it is, as it should be next, and whether any rock has changed since. And where the eye was.
     shot: Option<Shot>,
     next: Option<Shot>,
     changed: bool,
+    eye: V3,
     list: Buffer,
     draws: Vec<Draw>,
     /// How the card sees through it.
@@ -154,10 +157,14 @@ fn less(a: V3, b: V3) -> V3 {
 /// Into how many pieces each side of a triangle goes: `wants` tells for the way from one corner to another. All that hangs on
 /// that side alone, so its neighbor cuts it at the same points, and no gap opens. Returns what `CUTS` the triangle needs, and
 /// what the graphics card has to know: its number, and the three sides.
-fn cut(number: u32, corners: &[V3; 3], wants: impl Fn(V3, V3) -> f32) -> (usize, u32) {
-    let [a, b, c] = *corners;
-    let sides = [(a, b), (b, c), (c, a)].map(|(p, q)| {
-        let wants = wants(p, q);
+///
+/// Between two corners that are `hidden` (one bit for each) nobody sees anything.
+fn cut(number: u32, corners: &[V3; 3], hidden: u8, wants: impl Fn(V3, V3) -> f32) -> (usize, u32) {
+    let sides = [(0, 1), (1, 2), (2, 0)].map(|(p, q)| {
+        if hidden >> p & hidden >> q & 1 == 1 {
+            return 0;
+        }
+        let wants = wants(corners[p], corners[q]);
         CUTS.iter().position(|n| *n as f32 >= wants).unwrap_or(CUTS.len() - 1)
     });
     let most = sides[0].max(sides[1]).max(sides[2]);
@@ -552,7 +559,7 @@ impl Outcrops {
             ],
         );
         let taken = std::array::from_fn(|k| {
-            let buffer = gpu.buffer("lamp", BufferUsages::UNIFORM, 80);
+            let buffer = gpu.buffer("lamp", BufferUsages::UNIFORM, 96);
             let bound = [
                 (0, buffer.as_entire_binding()),
                 (11, BindingResource::TextureView(noise.0)),
@@ -563,6 +570,7 @@ impl Outcrops {
                 shot: None,
                 next: None,
                 changed: false,
+                eye: [0.; 3],
                 list: gpu.buffer("rocks to draw", BufferUsages::VERTEX, 1 << 14),
                 draws: vec![],
                 group,
@@ -707,6 +715,9 @@ impl Outcrops {
             for p in &form.parts {
                 let out = [0, 1, 2].map(|k| ((p.middle[k] - eye[k]).abs() - p.half[k]).max(0.));
                 let far = dot(out, out).sqrt().max(0.3);
+                if p.of_wall && far > GROWN + MOVED * nearest.max(10.) {
+                    continue;
+                }
                 // stones smaller than two pixels only flicker
                 if p.largest * 1.1 > 1.2 * far * pixel && seen(p.middle, p.half, 0.1 * p.largest) {
                     parts.push((far, p));
@@ -733,7 +744,7 @@ impl Outcrops {
                         lists[0].push(own << 12 | bits);
                         continue;
                     }
-                    let (cuts, what) = cut(own, &form.points[number as usize], |p, q| {
+                    let (cuts, what) = cut(own, &form.points[number as usize], ball.hidden, |p, q| {
                         // the point of that side which is nearest
                         let (p, way) = (less(p, eye), less(q, p));
                         let long = dot(way, way);
@@ -751,7 +762,7 @@ impl Outcrops {
     }
 
     /// Finds out what the lamp sees in picture number `k`.
-    fn catch(&mut self, gpu: &Gpu, k: usize, shot: &Shot) {
+    fn catch(&mut self, gpu: &Gpu, k: usize, shot: &Shot, eye: V3) {
         let Self { crowd, near, lists, .. } = self;
         lists.clear(crowd.pool.pages());
         let point = shot.point();
@@ -770,9 +781,13 @@ impl Outcrops {
             }
             let lists = &mut lists.0[form.room.page];
             for p in form.parts.iter().filter(|p| p.largest > 0.8 * point && shot.catches(p.middle, p.half)) {
+                if p.of_wall && (0..3).map(|k| (p.middle[k] - eye[k]).abs() - p.half[k]).fold(0., f32::max) > GROWN {
+                    continue;
+                }
                 for number in p.first..p.first + p.count {
                     // what looks away from the lamp has something before it that does not
-                    if dot(form.balls[number as usize].face, shot.to) > 0.12 {
+                    let ball = &form.balls[number as usize];
+                    if dot(ball.face, shot.to) > 0.12 {
                         continue;
                     }
                     let own = form.room.first + number;
@@ -781,7 +796,7 @@ impl Outcrops {
                         continue;
                     }
                     // chips have to be where the eye sees them, or some would lie in the shade of what is not there
-                    let (cuts, what) = cut(own, &form.points[number as usize], |p, q| {
+                    let (cuts, what) = cut(own, &form.points[number as usize], ball.hidden, |p, q| {
                         let way = less(p, q);
                         (dot(way, way).sqrt() / (15. * point).max(0.3)).min(4.)
                     });
@@ -790,6 +805,7 @@ impl Outcrops {
             }
         }
         let taken = &mut self.taken[k];
+        taken.eye = eye;
         self.lists.join(&mut self.all, &mut taken.draws);
         write(gpu, &mut taken.list, &self.all);
     }
@@ -829,7 +845,7 @@ impl Outcrops {
             self.seen = Some((eye, by, *planes, pixel));
         }
         self.pile(gpu);
-        self.aim(gpu, lamp, [eye[0], eye[1], eye[2] - high], high);
+        self.aim(gpu, lamp, eye, high);
     }
 
     /// The nearest rocks get a picture of the sand beside them.
@@ -857,7 +873,8 @@ impl Outcrops {
 
     /// Finds out which pictures the lamp has to take now: at once those where a shadow would be missing or clearly wrong, and
     /// else one of them, as long as the lamp or the eye moves.
-    fn aim(&mut self, gpu: &Gpu, lamp: V3, foot: V3, high: f32) {
+    fn aim(&mut self, gpu: &Gpu, lamp: V3, eye: V3, high: f32) {
+        let foot = [eye[0], eye[1], eye[2] - high];
         let mut soon: Option<(f32, usize, Shot)> = None;
         let mut now = vec![];
         for (k, t) in self.taken.iter().enumerate() {
@@ -873,7 +890,7 @@ impl Outcrops {
             now.extend(soon.map(|(_, k, shot)| (k, shot)));
         }
         for (k, shot) in now {
-            self.catch(gpu, k, &shot);
+            self.catch(gpu, k, &shot, eye);
             self.taken[k].next = Some(shot);
         }
     }
@@ -908,7 +925,8 @@ impl Outcrops {
             // nobody sees chips there that are smaller than a point
             let more = [self.crowd.side, shot.point().max(0.05), 0., 0.];
             let [a, b, c, d] = rows;
-            gpu.queue.write_buffer(&t.buffer, 0, bytemuck::cast_slice(&[a, b, c, d, more]));
+            let eye = [t.eye[0], t.eye[1], t.eye[2], 0.];
+            gpu.queue.write_buffer(&t.buffer, 0, bytemuck::cast_slice(&[a, b, c, d, more, eye]));
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shade of rocks"),
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
