@@ -7,6 +7,7 @@ mod cast;
 mod charts;
 mod crags;
 mod crests;
+mod crowd;
 mod desk;
 mod drifts;
 pub mod film;
@@ -24,6 +25,7 @@ mod marks;
 mod moon;
 mod outcrops;
 pub mod pack;
+mod picture;
 pub mod places;
 mod plume;
 mod pool;
@@ -64,7 +66,7 @@ pub fn best_way(
 }
 
 /// How high the rocks near a point of a land reach (`Land::rocks`). For `blow` (`native`).
-pub use outcrops::tops;
+pub use crowd::tops;
 
 /// What the scene has to know about its own land to find places on others. `blow` (`native`) writes it down.
 pub fn sights() -> Vec<u8> {

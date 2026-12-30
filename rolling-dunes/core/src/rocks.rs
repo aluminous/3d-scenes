@@ -7,10 +7,10 @@
 //!
 //! The pieces of a tableland (`bedrock.rs`) are too large to be a heap of blocks: `walls.rs` makes those.
 
+use crate::crowd;
 use crate::drifts::{self, Drifts};
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
-use crate::outcrops;
 use crate::walls::{self, Mesa};
 use crate::work::{Anywhere, Work};
 use std::ops::Range;
@@ -762,7 +762,7 @@ impl Shape {
 }
 
 /// Breaks the rock. `seed`: another one makes another rock on the same spot. `at`: where it is, if not where the list says,
-/// as the land goes round. `kind`: how fine (`outcrops::finest`). `middle`: where the middle of everything lies on the land.
+/// as the land goes round. `kind`: how fine (`crowd::finest`). `middle`: where the middle of everything lies on the land.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn shape(
     o: Outcrop,
@@ -774,14 +774,14 @@ pub(crate) async fn shape(
     land: &Land,
     work: &mut Work,
 ) -> Shape {
-    let finest = outcrops::finest(&o, kind);
+    let finest = crowd::finest(&o, kind);
     let mut dice = Dice::new(stir(number as i32, seed as i32, 7));
     // against where the list says it is
     let moved = [at[0] - o.at[0], at[1] - o.at[1]];
     let place = Place { o, number, seed, finest, home: [0, 1].map(|k| moved[k] - middle[k]) };
     let ground = |x: f32, y: f32| land.height(x + moved[0], y + moved[1]);
     // which stones this form of it still has
-    let there = |size: f32| outcrops::lasts(&o, size) >= outcrops::until(&o, kind);
+    let there = |size: f32| crowd::lasts(&o, size) >= crowd::until(&o, kind);
     // the pieces of the tableland have others beside them
     let (mut heap, beside, fallen) = match o.mesa.map(|m| m.again(number, seed)) {
         None => {
@@ -810,7 +810,7 @@ pub(crate) async fn shape(
         }
         Fallen::Wall(lying, alone) => (lying, alone),
     };
-    let laid = stones(&mut heap, lying, |size| outcrops::lasts(&o, size), &sand, &rock, beside.as_ref(), work).await;
+    let laid = stones(&mut heap, lying, |size| crowd::lasts(&o, size), &sand, &rock, beside.as_ref(), work).await;
     // for sand and light all rock is the same
     let all = match beside {
         None => heap.tops.clone(),

@@ -5,12 +5,12 @@
 
 use crate::ahead::Gaze;
 use crate::charts::{Atlas, Chart, Filling, Pictures};
+use crate::crowd::Broken;
 use crate::desk::{blown, laid, made, Errand, Shared};
 use crate::gpu::Gpu;
 use crate::land::{self, Land, Level, N};
 use crate::lens::{fit, Lens, V3};
 use crate::make::{Floor, Ground, Kind, Making, Origin, Recipe};
-use crate::outcrops::Broken;
 use crate::places::{Place, Which, PLACES};
 use crate::plume::Chance;
 use crate::relief::Relief;
