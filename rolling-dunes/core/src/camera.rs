@@ -44,8 +44,8 @@ pub struct Camera {
     middle: [f32; 2],
     view: f32,
     size: [f32; 2],
-    /// The viewpoint, for a tall picture.
-    home: Stand,
+    /// The place, whose viewpoint is for a tall picture.
+    home: Place,
     /// Where the fingers want us to be, and where we are, which follows a little behind.
     want: Stand,
     is: Stand,
@@ -101,16 +101,19 @@ fn share(dt: f32, rate: f32) -> f32 {
     1. - (-dt * rate).exp()
 }
 
+fn viewpoint(p: &Place, size: [f32; 2]) -> Stand {
+    Stand { at: [0.; 2], up: p.high(size), to: p.to, pitch: fit(p.pitch, size) }
+}
+
 impl Camera {
     /// At the viewpoint of a place. `size`: of the picture.
     pub fn new(p: &Place, land: &Land, size: [f32; 2]) -> Self {
-        let home = Stand { at: [0.; 2], up: p.up, to: p.to, pitch: p.pitch };
-        let stand = Stand { pitch: fit(p.pitch, size), ..home };
+        let stand = viewpoint(p, size);
         Self {
             middle: p.at,
             view: p.view,
             size,
-            home,
+            home: *p,
             want: stand,
             is: stand,
             under: land.exact(p.at.map(f64::from)),
@@ -132,14 +135,15 @@ impl Camera {
         self.size = size;
         if still_there {
             // whoever is still on the way there goes on from where they are
-            let before = self.want.pitch;
+            let before = self.want;
             self.want = self.viewpoint();
-            self.is.pitch += self.want.pitch - before;
+            self.is.pitch += self.want.pitch - before.pitch;
+            self.is.up *= self.want.up / before.up;
         }
     }
 
     fn viewpoint(&self) -> Stand {
-        Stand { pitch: fit(self.home.pitch, self.size), ..self.home }
+        viewpoint(&self.home, self.size)
     }
 
     /// Goes back to the viewpoint, the short way round.
@@ -207,6 +211,8 @@ impl Camera {
         let far = at[0].hypot(at[1]);
         let at = if far > ROAM { at.map(|v| v * ROAM / far) } else { at };
         let low = lowest(land, self.middle[0] + at[0], self.middle[1] + at[1]);
+        // the viewpoint itself may be lower
+        let low = if self.home.grains { low.min(self.home.high(self.size)) } else { low };
         let ground = self.ground(land, at);
         let most = HIGH.max((self.ground(land, self.want.at) - ground) as f32 + self.want.up);
         self.want.at = at;
@@ -738,8 +744,8 @@ mod tests {
             let (s, height) = settle(&mut c, &land);
             let p = &PLACES[place];
             let off = (s.to - p.to).rem_euclid(360.);
-            assert!(s.at == [0.; 2] && s.up == p.up && off.min(360. - off) < 0.01, "{s:?}");
-            assert!((height - land.height(p.at[0], p.at[1]) - p.up).abs() < 1e-3);
+            assert!(s.at == [0.; 2] && s.up == p.high([400., 860.]) && off.min(360. - off) < 0.01, "{s:?}");
+            assert!((height - land.height(p.at[0], p.at[1]) - s.up).abs() < 1e-3);
         }
     }
 

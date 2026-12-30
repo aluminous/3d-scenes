@@ -1,5 +1,7 @@
 //! The places one can look from.
 
+use crate::lens::over_grains;
+
 /// A landscape and its finer parts (`grow`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Which {
@@ -17,6 +19,8 @@ pub struct Place {
     /// Where the viewer stands, in meters from the corner of the land, and how high above the ground.
     pub at: [f32; 2],
     pub up: f32,
+    /// Here the eye is as high as the grains need it (`Place::high`), and not `up`.
+    pub grains: bool,
     /// The way we look, in degrees from x toward y, and up.
     pub to: f32,
     pub pitch: f32,
@@ -41,11 +45,23 @@ pub struct Place {
     pub slides: Option<([f32; 2], f32, f32)>,
 }
 
+impl Place {
+    /// How high the eye is above the ground at the viewpoint, in a picture of this size.
+    pub fn high(&self, size: [f32; 2]) -> f32 {
+        if self.grains {
+            over_grains(self.pitch, self.view, size)
+        } else {
+            self.up
+        }
+    }
+}
+
 const ANY: Place = Place {
     name: "",
     land: Which::Crest,
     at: [0.; 2],
     up: 2.,
+    grains: false,
     to: 0.,
     pitch: 0.,
     view: 50.,
@@ -148,7 +164,8 @@ pub static PLACES: [Place; 10] = [
     Place {
         name: "Grains",
         at: [6098.5, 3939.25],
-        up: 0.015,
+        up: 0.03,
+        grains: true,
         to: 40.,
         pitch: -21.,
         view: 30.,

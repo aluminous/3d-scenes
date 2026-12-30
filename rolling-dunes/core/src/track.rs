@@ -2,6 +2,7 @@
 //! each kind of flight many are tried out, and the one that suits the ground best is taken.
 
 use crate::land::Land;
+use crate::lens::over_grains;
 use crate::plume::Chance;
 use crate::rocks::Outcrop;
 use crate::sites::Site;
@@ -77,6 +78,17 @@ pub struct Track {
 }
 
 impl Track {
+    /// How high the eye is above the ground for a picture of this size, where the way is `up` high. The way itself is made for
+    /// any picture; close to the grains the eye keeps away from them as far as that one needs it.
+    pub fn clear(&self, up: f32, size: [f32; 2]) -> f32 {
+        if !matches!(self.kind, Some(Kind::Down | Kind::Up)) {
+            return up;
+        }
+        let [pitch, view] = closer(GRAINS);
+        let near = soft((0.4 / up).ln() / (0.4f32 / GRAINS).ln());
+        up * (over_grains(pitch, view, size) / GRAINS).powf(near)
+    }
+
     /// How many seconds it takes.
     pub fn long(&self) -> f32 {
         self.points.len().saturating_sub(4) as f32 * EVERY

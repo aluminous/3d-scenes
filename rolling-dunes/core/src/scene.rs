@@ -567,9 +567,10 @@ impl Scene {
         flying.time += now.dt * flying.haste;
         let q = flying.plan.track.at(flying.time);
         p.view = q.view;
+        let up = flying.plan.track.clear(q.up, size);
         let stand = Stand {
             at: [0, 1].map(|k| (q.at[k] - f64::from(p.at[k])) as f32),
-            up: q.up,
+            up,
             to: q.to + turn,
             pitch: fit(q.pitch, size) + pitch - fit(p.pitch, size),
         };
@@ -577,7 +578,7 @@ impl Scene {
             let there = (&here.land, &here.charts[..]);
             flights.go_on(&self.gpu, &self.outcrops.own, (self.passed.unwrap_or(now.dt), now.hour), there, terrain);
         }
-        Some((stand, q.height))
+        Some((stand, q.height + f64::from(up - q.up)))
     }
 
     /// The next flight begins, here or elsewhere.
@@ -1184,6 +1185,7 @@ impl Scene {
             None => {
                 let to = p.to.to_radians();
                 let gone = [to.sin() * now.aside * p.page[0], -to.cos() * now.aside * p.page[0]];
+                p.up = p.high(size);
                 let eye =
                     Self::eye(&self.here.land, &p, gone, self.here.land.exact(p.at.map(f64::from)) + f64::from(p.up));
                 let to = p.to - now.aside * p.page[1] - now.lean[0];

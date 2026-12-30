@@ -96,11 +96,11 @@ static WAYS: [Way; PLACES.len()] = [
     Way::Round {
         points: &[
             [0., 0., 1., 0., 0.],
-            [0.006, 0.012, 1.2, 0., 0.],
-            [0.02, 0.004, 1.9, 0., -2.],
-            [0.008, -0.012, 1.3, 0., 0.],
+            [0.012, 0.024, 1.2, 0., 0.],
+            [0.04, 0.008, 1.9, 0., -2.],
+            [0.016, -0.024, 1.3, 0., 0.],
         ],
-        toward: 0.06,
+        toward: 0.12,
         leg: 12.,
     },
     Way::Round {
@@ -184,10 +184,14 @@ fn round(points: &[Point], toward: f32, leg: f32, p: &Place, time: f32, size: [f
     ];
     let [ahead, right, high, turn, pitch]: Point =
         std::array::from_fn(|k| (0..4).map(|j| w[j] * points[(i + n - 1 + j) % n][k]).sum());
-    let up = p.up * high.max(0.3);
+    let first = p.high(size);
+    // over the grains it goes as far as it is high
+    let much = if p.grains { first / p.up } else { 1. };
+    let ([ahead, right], toward) = ([ahead * much, right * much], toward * much);
+    let up = first * high.max(0.3);
     // whatever moves us, what we look at stays in the middle
     let round = right.atan2(toward - ahead).to_degrees();
-    let down = ((up - p.up) / toward).atan().to_degrees();
+    let down = ((up - first) / toward).atan().to_degrees();
     Stand { at: turned([ahead, right], p.to), up, to: p.to + round - turn, pitch: fit(p.pitch - down + pitch, size) }
 }
 
@@ -324,7 +328,11 @@ mod tests {
             let Way::Round { points, toward, leg } = way else { continue };
             let stand = |time: f32| round(points, *toward, *leg, p, time, SIZE);
             let first = stand(0.);
-            assert!(first.at == [0.; 2] && (first.up - p.up).abs() < 1e-4 && first.to == p.to, "{}: {first:?}", p.name);
+            assert!(
+                first.at == [0.; 2] && (first.up - p.high(SIZE)).abs() < 1e-4 && first.to == p.to,
+                "{}: {first:?}",
+                p.name
+            );
             let step = 1. / 30.;
             let at = |k: i32| stand(k as f32 * step);
             for k in 0..(points.len() as f32 * leg * 2. / step) as i32 {

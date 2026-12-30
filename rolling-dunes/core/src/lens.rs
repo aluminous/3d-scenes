@@ -39,6 +39,19 @@ pub fn fit(pitch: f32, size: [f32; 2]) -> f32 {
     (pitch.to_radians().tan() * size[1] / size[0].max(size[1]).max(1.)).atan().to_degrees()
 }
 
+/// So much sand, in meters, the longer side of a picture shows where it is nearest to the eye. With less of it the largest
+/// grains look like pebbles.
+const SAND: f32 = 0.0265;
+
+/// How high the eye has to be above the grains, so that they get this large at the lower edge of the picture and no larger.
+/// `pitch` is that of a tall picture. A wide one sees less of what lies right before the eye, so there the eye goes lower.
+pub fn over_grains(pitch: f32, view: f32, size: [f32; 2]) -> f32 {
+    let half = (view.to_radians() / 2.).tan();
+    let below = half * size[1] / size[0].max(size[1]).max(1.);
+    let (s, c) = (-fit(pitch, size)).to_radians().sin_cos();
+    (SAND / 2. / half * (s + below * c)).max(0.004)
+}
+
 /// An eye that takes a picture.
 #[derive(Clone, Copy, Debug)]
 pub struct Lens {
@@ -113,5 +126,28 @@ impl Lens {
             far += (high * 0.7).max(far * 0.01);
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::places::PLACES;
+
+    /// Grains get as large in a tall picture as in a wide one, at the viewpoint and at the end of a flight.
+    #[test]
+    fn grains_are_as_large_in_any_picture() {
+        let p = PLACES.iter().find(|p| p.grains).expect("grains");
+        for size in [[1080., 2340.], [2340., 1080.], [1200., 1600.], [1920., 1080.], [1000., 1000.]] {
+            for (pitch, view) in [(p.pitch, p.view), (-21., 32.)] {
+                let up = over_grains(pitch, view, size);
+                let lens = Lens::new([0., 0., up.into()], 0., fit(pitch, size), view, size);
+                // how far the ground is at the lower edge, straight ahead, and how much of it the longer side takes there
+                let ray = lens.ray([0.5, 1.]);
+                let far = -up / ray[2] * (0..3).map(|i| ray[i] * lens.ahead[i]).sum::<f32>();
+                let sand = 2. * far * lens.half[0].max(lens.half[1]);
+                assert!((sand / SAND - 1.).abs() < 1e-3, "{size:?}: {sand} m of sand, from {up} m");
+            }
+        }
     }
 }
