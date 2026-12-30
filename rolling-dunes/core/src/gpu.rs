@@ -351,7 +351,7 @@ pub struct Timer {
     counter: Option<Counter>,
 }
 
-/// How many points and pixels were worked out for each part of the land: rock, ground and sky.
+/// How many points and pixels were worked out for each part of the land: ground before all rock, rock, other ground and sky.
 struct Counter {
     set: QuerySet,
     counts: Buffer,
@@ -361,7 +361,7 @@ struct Counter {
 
 impl Timer {
     /// How many things are counted.
-    const PARTS: u32 = 3;
+    const PARTS: u32 = 4;
 
     pub fn new(device: &Device) -> Self {
         let counter = device.features().contains(Features::PIPELINE_STATISTICS_QUERY).then(|| {
@@ -398,7 +398,7 @@ impl Timer {
         }
     }
 
-    /// Waits for the frame, and tells how many points and pixels were worked out for rock, ground and sky. Nothing if the
+    /// Waits for the frame, and tells how many points and pixels were worked out for each part of the land. Nothing if the
     /// graphics card cannot count.
     pub fn counts(&self, device: &Device) -> Vec<[u64; 2]> {
         let Some(c) = &self.counter else { return vec![] };

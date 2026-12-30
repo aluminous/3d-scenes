@@ -2,7 +2,7 @@
 //! cut up finely enough that their edges can be ragged; the farther away, the fewer and larger these are. All triangles lie in
 //! a few large buffers (`pool.rs`), so that a handful of steps draws a whole tableland.
 
-use crate::cast::{Shot, POINTS, SHOTS};
+use crate::cast::{self, Firsts, Shot, POINTS, SHOTS};
 use crate::drifts::{self, Drifts};
 use crate::gpu::*;
 use crate::land::Land;
@@ -502,8 +502,10 @@ pub struct Outcrops {
     group: BindGroup,
     pipeline: RenderPipeline,
     taken: [Taken; SHOTS],
+    firsts: [Firsts; SHOTS],
     /// The rocks with a picture of the sand beside them, and which kind each was then.
     piles: Vec<(usize, usize)>,
+    /// One layer for each of these pictures, and `firsts` in the last.
     sand: Texture,
     beside: Buffer,
     known: Beside,
@@ -546,7 +548,7 @@ impl Outcrops {
         let dark = gpu.texture("shade of rocks", size, TextureFormat::Depth16Unorm, usage, 1, 1);
         let usage = TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING;
         let n = drifts::SIDE as u32;
-        let sand = gpu.texture("sand beside rocks", [n, n, PILES as u32], TextureFormat::Rgba16Float, usage, 1, 1);
+        let sand = gpu.texture("sand beside rocks", [n, n, PILES as u32 + 1], TextureFormat::Rgba16Float, usage, 1, 1);
         let beside = gpu.buffer("beside rocks", BufferUsages::UNIFORM, std::mem::size_of::<Beside>());
         let nearest = gpu.device.create_sampler(&SamplerDescriptor::default());
         let group = gpu.bind(
@@ -623,6 +625,7 @@ impl Outcrops {
             group,
             pipeline,
             taken,
+            firsts: std::array::from_fn(|_| Firsts::new()),
             piles: vec![],
             sand,
             beside,
@@ -764,8 +767,9 @@ impl Outcrops {
 
     /// Finds out what the lamp sees in picture number `k`.
     fn catch(&mut self, gpu: &Gpu, k: usize, shot: &Shot, eye: V3) {
-        let Self { crowd, near, lists, .. } = self;
+        let Self { crowd, near, lists, firsts, .. } = self;
         lists.clear(crowd.pool.pages());
+        firsts[k].clear();
         let point = shot.point();
         for (_, i) in near.iter() {
             let r = &crowd.rocks[*i];
@@ -785,6 +789,7 @@ impl Outcrops {
                 if p.of_wall && (0..3).map(|k| (p.middle[k] - eye[k]).abs() - p.half[k]).fold(0., f32::max) > GROWN {
                     continue;
                 }
+                firsts[k].add(&shot, p.middle, p.half.map(|h| h + 0.1 * p.largest));
                 for number in p.first..p.first + p.count {
                     // what looks away from the lamp has something before it that does not
                     let ball = &form.balls[number as usize];
@@ -913,9 +918,26 @@ impl Outcrops {
         )
     }
 
+    /// Closer to the eye than this none of them is in the picture.
+    pub fn clear(&self) -> f32 {
+        self.seen.map_or(0., |(_, nearest, ..)| (1. - MOVED) * nearest)
+    }
+
+    /// Whether rocks may do anything to the sand in this box: throw a shadow there, or have some piled up beside them.
+    pub fn reach(&self, middle: V3, half: V3) -> bool {
+        let beside =
+            |w: &[f32; 4]| (0..2).all(|k| middle[k] + half[k] > w[k] && middle[k] - half[k] < w[k] + w[3] / w[2]);
+        let shade = |(t, firsts): (&Taken, &Firsts)| t.next.or(t.shot).is_some_and(|s| firsts.shade(&s, middle, half));
+        self.known.wide[..self.piles.len()].iter().any(beside) || self.taken.iter().zip(&self.firsts).any(shade)
+    }
+
     /// The lamp takes its pictures (`aim`).
     pub fn shade(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder) {
         let mut new = self.known.many[0] != self.piles.len() as f32;
+        if self.taken.iter().any(|t| t.next.is_some()) {
+            let firsts = Firsts::pack(&self.firsts);
+            gpu.patch(&self.sand, PILES as u32, cast::TILES as u32, bytemuck::cast_slice(&firsts));
+        }
         for k in 0..SHOTS {
             let Some(shot) = self.taken[k].next.take() else { continue };
             new = true;

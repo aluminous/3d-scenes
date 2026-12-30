@@ -5,6 +5,7 @@
 use crate::land::{Land, Level, COVERED, N, SKIN};
 use crate::work::{Work, STOP};
 use std::collections::HashSet;
+use std::ops::Range;
 use std::sync::Arc;
 
 /// Cells along the side of a square.
@@ -50,6 +51,35 @@ impl Square {
             Square { at: [self.at[0] + side[0] as f32 * size, self.at[1] + side[1] as f32 * size], size }
         })
     }
+}
+
+/// What there is to work out in a square of ground: nothing but open sand, also what rocks near by do to it, or also hard ground
+/// that looks out. Each has a program of its own (`scene.rs`), as code that is never needed takes time, too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Needs {
+    Sand,
+    Rock,
+    Bare,
+}
+
+/// A square that is to be drawn.
+#[derive(Clone, Copy, Debug)]
+pub struct Chosen {
+    /// Its corner, the size of a cell, and how far away the square it is a quarter of takes over.
+    pub square: [f32; 4],
+    pub needs: Needs,
+    /// Whether it reaches farther away than the nearest rock. The others are drawn before all rock, as they may hide some.
+    pub behind: bool,
+}
+
+/// Those that come one after the other and are drawn alike.
+pub fn runs(all: &[Chosen]) -> impl Iterator<Item = (&Chosen, Range<u32>)> {
+    let mut to = 0;
+    all.chunk_by(|a, b| (a.needs, a.behind) == (b.needs, b.behind)).map(move |some| {
+        let from = to;
+        to += some.len() as u32;
+        (&some[0], from..to)
+    })
 }
 
 /// What is known of the blocks of a level, without a look at each point.
@@ -315,10 +345,10 @@ impl Ground {
         Square { at: [-ALL / 2.; 2], size: ALL }
     }
 
-    /// Puts what is to be drawn into `out`, more or less from near to far: corner, size of a cell, and how far away the square
-    /// it is a quarter of takes over. First those with nothing but sand, then those where hard ground may look out.
-    pub fn choose(&self, land: &Land, view: &View, out: &mut [Vec<[f32; 4]>; 2]) {
-        out.iter_mut().for_each(Vec::clear);
+    /// Puts what is to be drawn into `out`, more or less from near to far. `clear`: up to where no rock is in the picture;
+    /// `rocky`: whether rocks may do anything to the sand in a box, given by its middle and how far it goes from there.
+    pub fn choose(&self, land: &Land, view: &View, clear: f32, rocky: impl Fn(V3, V3) -> bool, out: &mut Vec<Chosen>) {
+        out.clear();
         let mut open = vec![(Self::all(), 1e9)];
         while let Some((s, until)) = open.pop() {
             if s.near(view.eye) > REACH || self.veil.hidden.contains(&s.key()) {
@@ -335,10 +365,21 @@ impl Ground {
             if s.near(view.eye) < cut {
                 open.extend(s.quarters(view.eye).map(|q| (q, cut)));
             } else {
-                let to = &mut out[usize::from(self.bare(land, &s))];
-                to.push([s.at[0], s.at[1], s.size / SIDE as f32, until]);
+                let cell = s.size / SIDE as f32;
+                // the apron that hides the seams hangs down a little (`ground.wgsl`)
+                let (middle, high) = ([0, 1].map(|k| s.at[k] + half[k]), half[2] + 0.7 * cell + 0.02);
+                let needs = if self.bare(land, &s) {
+                    Needs::Bare
+                } else if rocky([middle[0], middle[1], (lo + hi) / 2.], [half[0], half[1], high]) {
+                    Needs::Rock
+                } else {
+                    Needs::Sand
+                };
+                let behind = (0..3).map(|k| (to[k].abs() + half[k]).powi(2)).sum::<f32>() > clear * clear;
+                out.push(Chosen { square: [s.at[0], s.at[1], cell, until], needs, behind });
             }
         }
+        out.sort_by_key(|c| c.behind);
     }
 
     /// To be called while the viewer stays, or can only be at one of `eyes`: finds out, a few squares at a time, which ones the
@@ -516,9 +557,14 @@ mod tests {
             let a = turn as f32 * std::f32::consts::FRAC_PI_2;
             let (s, c) = a.sin_cos();
             let v = View { planes: [[c, s, 0.], [-s, c, 0.], [c, s, 0.], [-s, c, 0.]], ..*v };
-            let mut part = Default::default();
-            g.choose(land, &v, &mut part);
-            out.extend(part.iter().flatten().map(|p| Square { at: [p[0], p[1]], size: p[2] * SIDE as f32 }));
+            let mut part = vec![];
+            g.choose(land, &v, 30., |middle, _| middle[0] > 0., &mut part);
+            assert_eq!(
+                part.len() as u32,
+                runs(&part).fold(0, |to, (_, r)| if r.start == to { r.end } else { u32::MAX })
+            );
+            assert!(part.is_sorted_by_key(|c| c.behind));
+            out.extend(part.iter().map(|c| Square { at: [c.square[0], c.square[1]], size: c.square[2] * SIDE as f32 }));
         }
         out
     }

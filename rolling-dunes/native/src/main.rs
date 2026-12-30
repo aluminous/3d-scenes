@@ -240,9 +240,9 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let all = start.elapsed().as_secs_f32();
     let frames = shot.number("frames", 0.) as u32;
     let ([triangles, steps], dark, [room, used]) = scene.rocks();
-    let [sand, bare] = scene.squares();
+    let ([open, near, bare], runs) = scene.squares();
     let mut told = format!(
-        "{all:.2} s, {entered:.2} of them to get there, {sand} squares of sand and {bare} with more to them, {triangles} triangles of rock in {steps} steps, {dark:?} for their shadows, {used} of {room} there"
+        "{all:.2} s, {entered:.2} of them to get there, {open} squares of open sand, {near} near rock and {bare} with bare ground in {runs} steps, {triangles} triangles of rock in {steps} steps, {dark:?} for their shadows, {used} of {room} there"
     );
     if frames > 0 {
         now.dt = 1. / 60.;
@@ -337,7 +337,7 @@ fn passes(gpu: &Gpu, least: &mut Vec<(&'static str, f64)>) -> String {
         }
     }
     let mut told = String::new();
-    let counts = timer.counts(&gpu.device).into_iter().zip(["rock", "ground", "sky"]);
+    let counts = timer.counts(&gpu.device).into_iter().zip(["ground before them", "rock", "ground", "sky"]);
     for (c, name) in counts.filter(|(c, _)| c[1] > 0) {
         told += &format!("; {name}: {:.0} thousand points, {:.2} million pixels", c[0] as f64 / 1e3, c[1] as f64 / 1e6);
     }

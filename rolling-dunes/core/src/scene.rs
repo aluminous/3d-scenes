@@ -5,7 +5,7 @@ use crate::charts::{shrink, Atlas, Chart, Filling, Pictures};
 use crate::crests::Crests;
 use crate::flights::{self, Flights, Next, Plan};
 use crate::gpu::*;
-use crate::ground::{self, Ground, View};
+use crate::ground::{self, runs, Chosen, Ground, Needs, View};
 use crate::haze::Haze;
 use crate::hops::Hops;
 use crate::land::{self, Land, LEVELS};
@@ -214,17 +214,16 @@ pub struct Scene {
     samplers: [Sampler; 3],
     /// The ripples, noise, single grains, and the face of the moon.
     patterns: [TextureView; 4],
-    /// Ground that is all sand, ground with more to it, the sky and rock, with several samples a pixel and with one. Each is made
-    /// when it is needed.
+    /// The ground, by what it `Needs`, the sky and rock, with several samples a pixel and with one. Each is made when it is needed.
     modules: [ShaderModule; 4],
-    land: [Option<[RenderPipeline; 4]>; 2],
+    land: [Option<[RenderPipeline; 5]>; 2],
     up: Option<Upscale>,
     outcrops: Outcrops,
     /// The triangles of a square of ground, how many corners they have, and where the squares lie.
     corners: Buffer,
     corner_count: u32,
     squares: Buffer,
-    chosen: [Vec<[f32; 4]>; 2],
+    chosen: Vec<Chosen>,
     /// The smoke, and what takes the dots out of it.
     smoke: [RenderPipeline; 2],
     plume: Plume,
@@ -524,7 +523,7 @@ impl Scene {
             corners,
             corner_count,
             squares,
-            chosen: Default::default(),
+            chosen: vec![],
             smoke,
             plume,
             streamers,
@@ -663,7 +662,7 @@ impl Scene {
         [layout, one, beside, own]: [&BindGroupLayout; 4],
         [ground, behind, upscale, rock]: &[ShaderModule; 4],
         effort: Effort,
-        land: &mut [Option<[RenderPipeline; 4]>; 2],
+        land: &mut [Option<[RenderPipeline; 5]>; 2],
         up: &mut Option<Upscale>,
     ) {
         let small = effort.upscale > 1.;
@@ -693,8 +692,10 @@ impl Scene {
             let sky = Look { label: "sky", module: behind, layouts: &[layout], buffers: &[], depth, ..ground };
             let layouts: &[_] = &[layout, own, beside];
             let rock = Look { label: "rock", module: rock, layouts, buffers: &outcrops::LAYOUT, ..ground };
-            let [sand, bare] = [0., 1.].map(|v| gpu.pipeline_with(&ground, &[("BARE", v)]));
-            [sand, bare, gpu.pipeline(&sky), gpu.pipeline(&rock)]
+            // as `Needs` has them
+            let [open, some, bare] = [[0., 0.], [1., 0.], [1., 1.]]
+                .map(|[rocks, bare]| gpu.pipeline_with(&ground, &[("ROCKS", rocks), ("BARE", bare)]));
+            [open, some, bare, gpu.pipeline(&sky), gpu.pipeline(&rock)]
         });
     }
 
@@ -860,9 +861,10 @@ impl Scene {
         self.wanted
     }
 
-    /// How many squares of ground were drawn last: those with nothing but sand, and those with more to them.
-    pub fn squares(&self) -> [usize; 2] {
-        [0, 1].map(|k| self.chosen[k].len())
+    /// How many squares of ground were drawn last, by what they need, and in how many steps.
+    pub fn squares(&self) -> ([usize; 3], usize) {
+        let of = |n: Needs| self.chosen.iter().filter(|c| c.needs == n).count();
+        ([Needs::Sand, Needs::Rock, Needs::Bare].map(of), runs(&self.chosen).count())
     }
 
     /// Where the middle of everything lies on the land: the viewpoint of the place.
@@ -1279,15 +1281,12 @@ impl Scene {
             here.ground.move_on();
         }
         self.eye = eye;
-        here.ground.choose(&here.land, &view(eye), &mut self.chosen);
-        let mut from = 0;
-        for some in &mut self.chosen {
-            some.truncate(SQUARES - from);
-            self.gpu.queue.write_buffer(&self.squares, 16 * from as u64, bytemuck::cast_slice(some));
-            from += some.len();
-        }
-
-        self.outcrops.choose(&self.gpu, &mut self.here.land, eye, up_, &lens.planes(), pixel, lamp);
+        self.outcrops.choose(&self.gpu, &mut here.land, eye, up_, &lens.planes(), pixel, lamp);
+        let rocky = |middle: V3, half: V3| self.outcrops.reach(middle, half);
+        here.ground.choose(&here.land, &view(eye), self.outcrops.clear(), rocky, &mut self.chosen);
+        self.chosen.truncate(SQUARES);
+        let squares: Vec<_> = self.chosen.iter().map(|c| c.square).collect();
+        self.gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&squares));
 
         let here = &self.here;
         let land = &here.land;
@@ -1370,28 +1369,27 @@ impl Scene {
         self.outcrops.shade(gpu, &mut encoder);
         let up = self.up.as_ref().zip(screen.small.as_ref());
         let side = &screen.sides[up.map_or(0, |(up, _)| up.side())];
-        if let Some([sand, bare, behind, rock]) = &self.land[usize::from(up.is_some())] {
+        if let Some([open, some, bare, behind, rock]) = &self.land[usize::from(up.is_some())] {
             let to = up.map_or(&side.light, |(_, small)| &small.light);
             let mut pass = gpu.draw(&mut encoder, "land", to, screen.many.as_ref(), Some(&screen.depth));
             pass.set_bind_group(0, &here.group, &[]);
             pass.set_bind_group(2, self.outcrops.group(), &[]);
-            // rocks first: they hide much of the ground
-            pass.set_pipeline(rock);
-            gpu.count(&mut pass, 0, |pass| self.outcrops.draw(pass));
-            pass.set_pipeline(sand);
-            pass.set_bind_group(1, self.streamers.group(), &[]);
-            pass.set_vertex_buffer(0, self.squares.slice(..));
-            pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);
-            let [some, more] = self.squares().map(|n| n as u32);
-            gpu.count(&mut pass, 1, |pass| {
-                pass.draw_indexed(0..self.corner_count, 0, 0..some);
-                if more > 0 {
-                    pass.set_pipeline(bare);
-                    pass.draw_indexed(0..self.corner_count, 0, some..some + more);
+            let ground = |pass: &mut RenderPass, behind: bool| {
+                pass.set_bind_group(1, self.streamers.group(), &[]);
+                pass.set_vertex_buffer(0, self.squares.slice(..));
+                pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);
+                for (like, squares) in runs(&self.chosen).filter(|(c, _)| c.behind == behind) {
+                    pass.set_pipeline([open, some, bare][like.needs as usize]);
+                    pass.draw_indexed(0..self.corner_count, 0, squares);
                 }
-            });
+            };
+            // a dune may hide rocks, and what rocks hide is much of the ground
+            gpu.count(&mut pass, 0, |pass| ground(pass, false));
+            pass.set_pipeline(rock);
+            gpu.count(&mut pass, 1, |pass| self.outcrops.draw(pass));
+            gpu.count(&mut pass, 2, |pass| ground(pass, true));
             pass.set_pipeline(behind);
-            gpu.count(&mut pass, 2, |pass| pass.draw(0..3, 0..1));
+            gpu.count(&mut pass, 3, |pass| pass.draw(0..3, 0..1));
         }
         if let Some((up, small)) = up {
             up.draw(gpu, &mut encoder, &here.group, small, &side.light);

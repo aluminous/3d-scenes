@@ -362,6 +362,8 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
 // is hard rock with what has come down from there: a pavement of stones that sand and wind have left behind, dark with varnish
 // Most squares of ground show nothing of that, and are drawn without all of it (`ground.rs`): that takes a fifth less time
 override BARE: bool = true;
+// And most of them have no rock that throws a shadow there, or has sand piled up beside it
+override ROCKS: bool = true;
 struct Bare {
   much: f32,    // 0 where sand hides it, 1 where it lies open
   color: vec3f,
@@ -590,7 +592,8 @@ fn past_stones(b: Bare, x: vec2f, w: vec2f, wide: f32) -> f32 {
   let lamp = f.lamp.xyz;
   var s = spot(p, dx, dy);
   // beside rock it lies higher, and out of the wind
-  let piled = drift(p);
+  var piled = vec4f(0., 0., 0., 1.);
+  if ROCKS { piled = drift(p); }
   s.slope += piled.yz;
   s.still.x = max(s.still.x, 0.5*piled.x);
   let soft = select(0., blurred(1./far), f.size.w > 0.);
@@ -662,7 +665,7 @@ fn past_stones(b: Bare, x: vec2f, w: vec2f, wide: f32) -> f32 {
   let n = normalize(vec3f(-slope, 1.));
   let open = s.open*piled.w;
   var sun = lit(s.shade, max(piled.x, 0.), s.cell)*new_.sun;
-  if sun > 0. { sun *= beside_rock(at, vec3f(0.), px); }
+  if ROCKS && sun > 0. { sun *= beside_rock(at, vec3f(0.), px); }
   if sun > 0. && ground.many > 0. && f.lamp.w > 0.01 {
     let to = d.xy/min(d.z - dot(s.slope, d.xy), -0.035);
     sun *= past_stones(ground, p + to*ground.high, lamp.xy/max(lamp.z - dot(s.slope, lamp.xy), 0.03), wide);

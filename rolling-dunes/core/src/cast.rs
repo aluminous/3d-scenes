@@ -2,6 +2,7 @@
 //! one before, and all of them round the eye. Whatever lies behind what such a picture shows is in the shade (`beside.wgsl`).
 //! The fine ones tell of what is close to its shadow, and the wide ones of what is far away, whose shadow has soft edges.
 
+use crate::gpu::half;
 use crate::lens::{cross, dot, unit, V3};
 
 pub const SHOTS: usize = 4;
@@ -95,6 +96,69 @@ impl Shot {
     }
 }
 
+/// So many tiles lie along each side of a picture.
+pub const TILES: usize = 128;
+
+/// For every tile of a picture how far from the lamp the first thing is that may put something into the shade there, as a share
+/// of the way from where the picture begins to where it ends. Most of the land has no rock between itself and the lamp, and
+/// finds that out with one look at this (`beside.wgsl`). The numbers have 16 bits (`half`), and are never more than what is true.
+pub struct Firsts(Vec<u16>);
+
+impl Firsts {
+    pub fn new() -> Self {
+        Self(vec![0; TILES * TILES])
+    }
+
+    /// There is nothing, not even at the far end.
+    pub fn clear(&mut self) {
+        self.0.fill(half(2.) as u16);
+    }
+
+    /// In which rows and columns a box lies, or whatever is so many meters beside it along the picture, and how far away its
+    /// nearest and farthest points are. Nothing: the picture does not show it.
+    fn tiles(shot: &Shot, middle: V3, half: V3, more: [f32; 2]) -> Option<([[usize; 2]; 2], [f32; 2])> {
+        let to = [0, 1, 2].map(|k| middle[k] - shot.middle[k]);
+        let reach = |w: V3| (0..3).map(|k| w[k].abs() * half[k]).sum::<f32>();
+        let mut tiles = [[0; 2]; 2];
+        // the rows of a picture begin at the top
+        for (k, way) in [shot.up.map(|v| -v), shot.right].into_iter().enumerate() {
+            let (at, far) = (dot(to, way), reach(way) + more[k]);
+            let tile = |v: f32| (0.5 + 0.5 * v / shot.half[1 - k]) * TILES as f32;
+            let [from, to] = [tile(at - far), tile(at + far)];
+            if to < 0. || from >= TILES as f32 {
+                return None;
+            }
+            tiles[k] = [from.max(0.) as usize, (to as usize).min(TILES - 1)];
+        }
+        let deep = |far: f32| (dot(to, shot.to) + far + shot.before) / (shot.before + shot.behind);
+        Some((tiles, [deep(-reach(shot.to)), deep(reach(shot.to))]))
+    }
+
+    /// Something in this box throws a shadow. It counts for all from where `hidden` would ask for it: that looks up to 4.4 points
+    /// to each side, and for soft edges as far as 5 points along the ground and one more.
+    pub fn add(&mut self, shot: &Shot, middle: V3, half: V3) {
+        let points = [1, 0].map(|k| 5. * shot.point() + 10. * shot.half[k] / POINTS as f32);
+        let Some(([rows, [a, b]], [near, _])) = Self::tiles(shot, middle, half, points) else { return };
+        let near = self::half((near - 3e-4).max(0.)) as u16;
+        for row in rows[0]..=rows[1] {
+            self.0[row * TILES + a..=row * TILES + b].iter_mut().for_each(|v| *v = near.min(*v));
+        }
+    }
+
+    /// Whether anything in this box may lie in the shade of what the picture shows.
+    pub fn shade(&self, shot: &Shot, middle: V3, half: V3) -> bool {
+        let Some(([rows, [a, b]], [near, far])) = Self::tiles(shot, middle, half, [0.; 2]) else { return false };
+        let far = self::half(far.max(0.)) as u16;
+        let first = |row: usize| self.0[row * TILES + a..=row * TILES + b].iter().fold(u16::MAX, |v, w| v.min(*w));
+        near < 1. && (rows[0]..=rows[1]).any(|row| first(row) <= far)
+    }
+
+    /// Those of all pictures, tile by tile.
+    pub fn pack(all: &[Self; SHOTS]) -> Vec<[u16; SHOTS]> {
+        (0..TILES * TILES).map(|i| std::array::from_fn(|k| all[k].0[i])).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,6 +192,55 @@ mod tests {
             assert!((0. ..=1.).contains(&q[2]), "{high}: {q:?}");
             assert!(s.catches(p, [0.; 3]));
         }
+    }
+
+    /// Whatever `hidden` may find round a spot is known to the tile that the spot lies in, and to a box round the spot.
+    #[test]
+    fn tiles_know_all_that_is_first() {
+        let mut dice = Dice::new(8);
+        let (mut open, mut tried) = (0, 0);
+        for i in 0..400 {
+            let k = i % SHOTS;
+            let foot = [dice.between(-900., 900.), dice.between(-900., 900.), dice.between(-20., 120.)];
+            let s = Shot::new(k, lamp(dice.between(1., 89.), dice.between(0., 360.)), foot, dice.between(0., 90.));
+            let mut all: [Firsts; SHOTS] = std::array::from_fn(|_| Firsts::new());
+            all.iter_mut().for_each(Firsts::clear);
+            for _ in 0..5 {
+                let wide = [s.wide, s.wide, s.wide.min(200.)];
+                let middle = [0, 1, 2].map(|k| foot[k] + 1.2 * wide[k] * dice.between(-1., 1.));
+                let half = [0; 3].map(|_| s.wide * 0.1 * dice.roll());
+                all[k].add(&s, middle, half);
+                let packed = Firsts::pack(&all);
+                for _ in 0..200 {
+                    let spot = [0, 1, 2].map(|k| middle[k] + half[k] * dice.between(-1., 1.));
+                    // on the ground a soft edge is as wide both ways, and there are more points one way
+                    let more = [5.9, 4.9 * s.half[0] / s.half[1] + 1.];
+                    let more = [0, 1].map(|i| more[i] * 2. * s.half[i] / POINTS as f32 * dice.between(-1., 1.));
+                    let beside = |far: f32| {
+                        [0, 1, 2].map(|k| spot[k] + s.right[k] * more[0] + s.up[k] * more[1] + s.to[k] * far)
+                    };
+                    let q = on(&s, beside(0.));
+                    if q[0].abs() < 0.999 && q[1].abs() < 0.999 && (0. ..1.).contains(&q[2]) {
+                        let [x, y] = [0.5 + 0.5 * q[0], 0.5 - 0.5 * q[1]].map(|v| (v * TILES as f32) as usize);
+                        assert!(packed[y * TILES + x][k] as u32 <= super::half(q[2]), "{q:?}");
+                    }
+                    // the ground lies somewhere behind
+                    let p = beside(s.behind * dice.roll());
+                    if on(&s, p).iter().all(|v| v.abs() < 0.98) {
+                        let half = [0; 3].map(|_| s.wide * 0.05 * dice.roll());
+                        let middle = [0, 1, 2].map(|k| p[k] + half[k] * dice.between(-0.999, 0.999));
+                        assert!(all[k].shade(&s, middle, half), "{p:?}");
+                    }
+                }
+            }
+            for _ in 0..100 {
+                let p = [0, 1, 2].map(|k| s.middle[k] + s.wide * [0.6, 0.6, 0.05][k] * dice.between(-1., 1.));
+                tried += 1;
+                open += usize::from(!all[k].shade(&s, p, [s.wide * 0.01; 3]));
+            }
+        }
+        println!("{open} of {tried} boxes of ground lie open");
+        assert!(open > tried / 2, "too much of the ground may be in the shade: only {open} of {tried} boxes are not");
     }
 
     /// The first is the finest, and a small step does not ask for new ones.
