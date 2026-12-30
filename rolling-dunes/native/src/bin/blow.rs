@@ -10,6 +10,11 @@
 //!
 //! writes only what lies under the sand: how high the hard ground is, with the rocks on it, at 1024 x 1024 points.
 //!
+//!     blow tops erg|pan OUT.f32
+//!
+//! writes how high the land of the scene is with all rocks as they are drawn, and then without them, at 2048 x 2048 points.
+//! Also tells which walls have splinters that hang on nothing.
+//!
 //!     blow sights
 //!
 //! has to be run after the land or a place of the scene has changed (`core/src/spots.rs`).
@@ -21,10 +26,139 @@ use native::*;
 use rolling_dunes::land::{self, Level, SKIN};
 use rolling_dunes::make::{Again, Floor, Ground, Grown, Kind, Making, Origin, Recipe, Sand, PIECE};
 use rolling_dunes::pack::{pack, Grid, MOST};
+use rolling_dunes::places::Which;
+use rolling_dunes::rocks;
 use rolling_dunes::wind::Works;
 use rolling_dunes::Gpu;
 use std::rc::Rc;
 use std::time::Instant;
+
+/// All rocks of a land from above.
+fn tops(which: Which, out: &str) {
+    let land = rolling_dunes::load(which);
+    let (n, side) = (2 * land::N, land.levels[0].side());
+    let cell = side / n as f32;
+    let sand: Vec<f32> = (0..n * n).map(|i| land.height((i % n) as f32 * cell, (i / n) as f32 * cell)).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let high = std::sync::Mutex::new(sand.clone());
+    let work = || {
+        while let Some((i, o)) = {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            land.outcrops.get(i).map(|o| (i, o))
+        } {
+            let fine = if o.mesa.is_some() { 1.6 * (o.mesa.map_or(1., |m| m.tall) / 100.).sqrt() } else { 1.7 };
+            let b = rocks::breaking(*o, i, 0, o.at, fine, [0.; 2], &land).finish();
+            let mut high = high.lock().expect("nobody stops");
+            for t in &b.triangles {
+                let p = t.points.map(|p| p.at);
+                let ends = [0, 1].map(|k| {
+                    let v = p.map(|p| p[k] / cell);
+                    [v[0].min(v[1]).min(v[2]).ceil() as i32, v[0].max(v[1]).max(v[2]).floor() as i32]
+                });
+                let by = |a: usize, b: usize, q: [f32; 2]| {
+                    (p[b][0] - p[a][0]) * (q[1] - p[a][1]) - (p[b][1] - p[a][1]) * (q[0] - p[a][0])
+                };
+                let all = by(0, 1, [p[2][0], p[2][1]]);
+                if all <= 1e-6 {
+                    continue;
+                }
+                for y in ends[1][0]..=ends[1][1] {
+                    for x in ends[0][0]..=ends[0][1] {
+                        let q = [x as f32 * cell, y as f32 * cell];
+                        let w = [by(1, 2, q), by(2, 0, q), by(0, 1, q)];
+                        if w.iter().all(|w| *w >= -1e-3) {
+                            let z = (0..3).map(|k| w[k] * p[k][2]).sum::<f32>() / all;
+                            let k = y.rem_euclid(n as i32) as usize * n + x.rem_euclid(n as i32) as usize;
+                            high[k] = high[k].max(z);
+                        }
+                    }
+                }
+            }
+            drop(high);
+            if o.mesa.is_some() {
+                splinters(i, &b);
+            }
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(work);
+        }
+    });
+    let high = high.into_inner().expect("nobody stops");
+    let all: Vec<u8> = high.iter().chain(&sand).flat_map(|v| v.to_le_bytes()).collect();
+    std::fs::write(out, all).expect("cannot write");
+}
+
+/// Tells of the parts of a wall that hang together with few others.
+fn splinters(number: usize, b: &rocks::Body) {
+    let mut names = std::collections::HashMap::new();
+    let mut up: Vec<usize> = vec![];
+    fn top(up: &mut [usize], mut i: usize) -> usize {
+        while up[i] != i {
+            up[i] = up[up[i]];
+            i = up[i];
+        }
+        i
+    }
+    let walls: Vec<_> = b.triangles.iter().filter(|t| t.own >> 30 != 0).collect();
+    let of: Vec<usize> = (walls.iter())
+        .map(|t| {
+            let k = t.points.map(|p| {
+                *names.entry(p.at.map(f32::to_bits)).or_insert_with(|| {
+                    up.push(up.len());
+                    up.len() - 1
+                })
+            });
+            for j in [1, 2] {
+                let (a, b) = (top(&mut up, k[0]), top(&mut up, k[j]));
+                up[a] = b;
+            }
+            k[0]
+        })
+        .collect();
+    let mut many = std::collections::BTreeMap::<usize, (usize, [f32; 3])>::new();
+    let mut edges = std::collections::HashMap::<([u32; 3], [u32; 3]), i32>::new();
+    let mut ends = std::collections::BTreeMap::<usize, [[f32; 3]; 2]>::new();
+    for (t, k) in walls.iter().zip(of) {
+        let k = top(&mut up, k);
+        let one = many.entry(k).or_insert((0, t.points[0].at));
+        one.0 += 1;
+        let e = ends.entry(k).or_insert([[f32::MAX; 3], [f32::MIN; 3]]);
+        for p in &t.points {
+            for i in 0..3 {
+                e[0][i] = e[0][i].min(p.at[i]);
+                e[1][i] = e[1][i].max(p.at[i]);
+            }
+        }
+        for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+            let [a, b] = [a, b].map(|i: usize| t.points[i].at.map(f32::to_bits));
+            *edges.entry((a, b)).or_default() += 1;
+            *edges.entry((b, a)).or_default() -= 1;
+        }
+    }
+    let mut open = std::collections::BTreeMap::<usize, usize>::new();
+    for ((a, _), n) in &edges {
+        if *n > 0 {
+            *open.entry(top(&mut up, names[a])).or_default() += 1;
+        }
+    }
+    for (k, m) in many.iter().filter(|m| m.1 .0 < 60) {
+        let e = ends[k];
+        println!(
+            "  {} triangles, {} open edges, from {:.1?} to {:.1?}",
+            m.0,
+            open.get(k).copied().unwrap_or(0),
+            e[0],
+            e[1]
+        );
+    }
+    let small: Vec<_> = many.values().filter(|m| m.0 < 60).collect();
+    println!("{number}: {} triangles in {} parts, {} of them small", walls.len(), many.len(), small.len());
+    for (n, at) in small.iter().take(6) {
+        println!("    {n} at {:.0} {:.0} {:.0}", at[0], at[1], at[2]);
+    }
+}
 
 fn again(args: &[String]) {
     let [kind, old, out, steps, rest @ ..] = args else { panic!("again erg|pan OLD.f32 OUT STEPS") };
@@ -144,6 +278,9 @@ fn main() {
     }
     if args[0] == "again" {
         return again(&args[1..]);
+    }
+    if args[0] == "tops" {
+        return tops(if args[1] == "erg" { Which::Star } else { Which::Pan }, &args[2]);
     }
     if args[0] == "bed" {
         let kind = if args[1] == "erg" { Kind::Erg } else { Kind::Pan };

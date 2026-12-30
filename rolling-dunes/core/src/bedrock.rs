@@ -26,7 +26,7 @@ pub struct Bedrock {
     pub tall: f32,
 }
 
-fn soft(a: f32, b: f32, x: f32) -> f32 {
+pub(crate) fn soft(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
@@ -36,7 +36,7 @@ fn hash(x: i32, y: i32, k: u32) -> f32 {
 }
 
 /// Smooth noise from -1 to 1 that begins anew after `round` numbers.
-fn noise(x: f32, y: f32, round: i32, k: u32) -> f32 {
+pub(crate) fn noise(x: f32, y: f32, round: i32, k: u32) -> f32 {
     let (i, j) = (x.floor(), y.floor());
     let (u, v) = (soft(0., 1., x - i), soft(0., 1., y - j));
     let at = |a: i32, b: i32| hash((i as i32 + a).rem_euclid(round), (j as i32 + b).rem_euclid(round), k);
@@ -160,10 +160,13 @@ impl Bedrock {
         rise * self.tall + 9. * self.size * self.waves(x, y, 1500., 6)
     }
 
-    /// How high the ground of hard rock lies, against the floor of the hollows, in meters.
+    /// How high the ground of hard rock lies, against the floor of the hollows, in meters. Here a plain of stone goes on for
+    /// some way before the foot of the tableland, with a few dunes on it, and there it sinks under the sand at once.
     pub fn high(&self, x: f32, y: f32) -> f32 {
         let far = self.outside(x, y) / self.size;
-        self.foot(x, y) - self.size * (34. * soft(0., 620., far) + 0.012 * far - 5. * self.waves(x, y, 420., 7))
+        let plain = 700. * soft(-0.1, 0.6, self.waves(x, y, 1500., 11));
+        let falls = 34. * soft(plain, plain + 620., far) + 0.012 * far.min(1200.);
+        self.foot(x, y) - self.size * (falls - 5. * self.waves(x, y, 420., 7))
     }
 
     /// How rocky a place is: 0 where the sand is deep, 1 where stone lies everywhere under a thin cover.
@@ -221,9 +224,10 @@ impl Bedrock {
                 };
                 if !shut[k] {
                     // what stands alone has worn back from all sides
-                    size * (4. + 11. * own * own + 9. * far.min(1.5))
+                    size * (5. + 24. * own * own + 9. * far.min(1.5))
                 } else if own < 0.52 {
-                    0.15
+                    // a little into the next one, or there would be a slit
+                    -0.12
                 } else if own < 0.84 {
                     size * (1.5 + 9. * (own - 0.52))
                 } else {
@@ -252,7 +256,9 @@ impl Bedrock {
                 kept: kept * self.tall,
                 tall: self.tall,
                 units: self.units(),
+                old: (far / 1.5).min(1.),
                 strata: self.seed,
+                side: self.side,
             };
             all.push(Outcrop { at, along, half, top: foot + kept * self.tall, mesa: Some(mesa) });
         }

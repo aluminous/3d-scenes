@@ -192,6 +192,7 @@ struct Look {
   color: vec3f,
   old: f32,      // how much of the dark skin there is
   grain: f32,
+  sand: f32,     // how much of it lies in cracks and on ledges
 }
 
 // Chips of ever smaller size, from number `first` on, as far as a pixel shows them. `s`: how large the first ones are
@@ -249,7 +250,7 @@ fn block(p: vec3f, up: vec3f, n0: vec3f, own: u32, size: f32, age: f32, high: f3
   let raw = mix(vec3f(0.185, 0.105, 0.062), vec3f(0.27, 0.165, 0.098), sat(0.5 + band + 0.35*c.tone + 0.8*patch_.y));
   let skin = mix(vec3f(0.060, 0.043, 0.036), vec3f(0.094, 0.063, 0.048), sat(0.5 + c.tone + 0.5*band));
   let color = mix(raw, skin, smoothstep(0.15, 0.75, old));
-  return Look(normalize(n0 + g - n0*dot(n0, g)), hollow, c.crack, c.tone, rubbed, color, old, gritty.w);
+  return Look(normalize(n0 + g - n0*dot(n0, g)), hollow, c.crack, c.tone, rubbed, color, old, gritty.w, 0.);
 }
 
 // Smooth noise in space: how it changes along each way, and in w its number, -1 to 1. It begins anew after 256 cells
@@ -279,6 +280,78 @@ fn turned_cloud(p: vec3f, turn: vec2f, much: vec2f) -> vec4f {
   return vec4f(c.x*turn.x + c.y*turn.y, c.y*turn.x - c.x*turn.y, c.z, c.w)*vec4f(much.xxy, 1.);
 }
 fn shown(px: f32, size: f32) -> f32 { return 1. - smoothstep(0.12, 0.45, px/size); }
+
+// Cracks that cut what lies flat into plates: how far it is to the next one, in cells, and which way; chance, one number for
+// each plate. Among the nearest four only, as with `chip`
+fn plate(p: vec2f, k: f32) -> vec4f {
+  let i = floor(p);
+  let t = p - i;
+  let side = select(vec2f(-1.), vec2f(1.), t > vec2f(0.5));
+  var a = 9.;
+  var b = 9.;
+  var to = vec2f(0.);
+  var to2 = vec2f(1.);
+  var own = 0.;
+  for (var n = 0u; n < 4u; n++) {
+    let c = vec2f(f32(n & 1u), f32(n >> 1u))*side;
+    let r = dice(vec3f(i + c, k), 3.);
+    let d = c + 0.08 + 0.84*r.xy - t;
+    let far = dot(d, d);
+    let nearer = far < a;
+    let second = !nearer && far < b;
+    to2 = select(select(to2, d, second), to, nearer);
+    b = select(select(b, far, second), a, nearer);
+    to = select(to, d, nearer);
+    own = select(own, r.z, nearer);
+    a = select(a, far, nearer);
+  }
+  let over = to2 - to;
+  let long = max(length(over), 0.01);
+  return vec4f(0.5*(b - a)/long, over/long, own);
+}
+// What lies flat: thin layers that have broken off one after the other, each a low step, and plates with cracks between them.
+// `uneven`: smooth chance of two sizes. Returns how the surface leans, and in w how much sand has gathered there
+struct Top { g: vec3f, sand: f32, crack: f32, tone: f32 }
+fn top(p: vec3f, h: f32, n0: vec3f, uneven: vec2f, much: f32, px: f32) -> Top {
+  var o_ = Top(vec3f(0.), 0., 0., 0.);
+  let leans = length(n0.xy);
+  let falls = n0.xy/max(leans, 1e-3);
+  // ───── steps: along each layer that ends here ─────
+  for (var k = 0; k < 2; k++) {
+    let thick = select(0.62, 0.17, k == 1);
+    let see = shown(px, select(0.22, 0.08, k == 1))*much;
+    if see <= 0. { continue; }
+    let t = (h + 0.16*uneven.x + 0.07*uneven.y)/thick + 0.37*f32(k);
+    let r = fract(t);
+    let own = hash(vec2i(i32(floor(t)), k), 47u);
+    // how much of the way up is the step: it is steep, and the rest nearly level
+    let wide = clamp(0.42*leans/max(n0.z, 0.3), 0.02, 0.6);
+    let up_ = smoothstep(1. - wide - 0.02, 1. - 0.8*wide, r)*step(0.25, own);
+    o_.g += see*vec3f(falls*(1.5*up_ - 0.75*leans*(1. - up_)), 0.);
+    o_.sand = max(o_.sand, see*smoothstep(1. - wide - 0.30, 1. - wide - 0.02, r)*(1. - up_)*smoothstep(-0.05, 0.25, uneven.y + 0.4*own - 0.1)*0.9);
+    o_.tone += see*(own - 0.5)*0.5;
+  }
+  // ───── cracks ─────
+  let q = vec2f(0.8*p.x + 0.6*p.y, 0.8*p.y - 0.6*p.x) + 0.22*uneven;
+  for (var k = 0; k < 2; k++) {
+    let size = select(3.1, 0.93, k == 1);
+    let see = shown(px, select(0.20, 0.07, k == 1))*much;
+    if see <= 0. { continue; }
+    let c = plate(q*vec2f(1., 1.45)/size, f32(k) + 5.);
+    // some are broad and full of sand, others only a line
+    let open = select(0.012 + 0.16*sat(uneven.x + 0.25), 0.05*sat(uneven.y + 0.12 + 0.35*(c.w - 0.5)), k == 1);
+    let far = 0.8*c.x*size;
+    let line = 1. - smoothstep(open, open + 0.03 + px, far);
+    let edge = 1. - smoothstep(0., select(0.26, 0.10, k == 1), far - open);
+    let way = vec2f(0.8*c.y - 0.6*c.z*1.45, 0.6*c.y + 0.8*c.z*1.45);
+    o_.g += see*vec3f(way*edge*edge*(1. - line)*select(0.85, 0.5, k == 1), 0.);
+    let broad = smoothstep(0.02, 0.05, open);
+    o_.sand = max(o_.sand, see*line*broad);
+    o_.crack = max(o_.crack, see*line*(1. - broad)*0.8);
+    o_.tone += see*(c.w - 0.5)*0.5;
+  }
+  return o_;
+}
 
 // A wall. It is all one, so nothing here may hang on a single triangle
 fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32) -> Look {
@@ -310,6 +383,11 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32) 
   let gritty = grit(p, up, n0, px);
   g -= gritty.xyz;
   let hollow = 0.6*c.hollow + layer.x*steep*0.75*thin + 1.1*pit*steep;
+  // ───── tops and ledges ─────
+  var on = Top(vec3f(0.), 0., 0., 0.);
+  let lies = smoothstep(0.66, 0.88, n0.z);
+  if lies > 0. && px < 0.10 { on = top(p, h, n0, vec2f(b.w, e.w), lies, px); }
+  g += on.g;
 
   // ───── its color ─────
   let rubbed = 1. - smoothstep(0.3, 2.2, high + 0.8*c.tone);
@@ -317,8 +395,10 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32) 
   let run = 0.8*turned_cloud(p, vec2f(0.540, 0.841), vec2f(1./2.3, 1./41.)).w
     + 0.7*turned_cloud(p + 7.1, vec2f(-0.754, 0.657), vec2f(1./0.71, 1./17.)).w*shown(px, 0.71);
   let patch_ = turned_cloud(p + 211., vec2f(0.878, -0.479), vec2f(1./23., 1./13.)).w + 0.6*b.w;
-  let old = sat(0.78*age + 0.12*c.tone + 0.50*patch_ + 0.38*run*steep - 0.30*pit)*(1. - 0.6*rubbed);
-  let tint = sat(0.5 + 0.55*layer.z*thin + 0.25*c.tone + 0.40*pack);
+  // whole stretches have lost their skin not long ago
+  let region = cloud(vec3f(p.xy/83., h/41.) + 91.3).w;
+  let old = sat(0.66*age + 0.12*c.tone + 0.95*region + 0.45*patch_ + 0.38*run*steep - 0.30*pit*steep + 0.25*lies)*(1. - 0.6*rubbed);
+  let tint = sat(0.5 + 0.55*layer.z*thin + 0.25*c.tone + 0.40*pack + 0.5*on.tone);
   var raw = mix(vec3f(0.205, 0.092, 0.050), vec3f(0.320, 0.160, 0.086), tint);
   var skin = mix(vec3f(0.058, 0.035, 0.028), vec3f(0.108, 0.060, 0.043), tint);
   if kind == 2u {
@@ -329,7 +409,7 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32) 
     skin = mix(vec3f(0.056, 0.034, 0.029), vec3f(0.140, 0.078, 0.055), tint);
   }
   let color = mix(raw, skin, smoothstep(0.10, 0.80, old));
-  return Look(normalize(n0 + g - n0*dot(n0, g)), hollow, 0.7*c.crack, c.tone, rubbed, color, old, gritty.w);
+  return Look(normalize(n0 + g - n0*dot(n0, g)), hollow, max(0.7*c.crack, on.crack), c.tone, rubbed, color, old, gritty.w, on.sand);
 }
 
 @fragment fn fs(v: Out) -> @location(0) vec4f {
@@ -360,7 +440,7 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32) 
   let uneven = soft_noise(vec2f(dot(p, vec3f(0.8, 0.5, 0.3)), dot(p, vec3f(-0.4, 0.7, -0.6)))/19., blur - 4.2).x - 0.5;
   let fills = smoothstep(0.62, 0.86, n0.z)*(1. - smoothstep(0.40, 0.66, v.light.x - 0.35*s.hollow - 0.30*uneven));
   let drift = 1. - smoothstep(0.02, 0.22, v.light.z - 0.22*(s.tone + s.hollow + 0.4) - 0.10*n.z);
-  let sandy = max(max(lies, fills), drift);
+  let sandy = max(max(max(lies, fills), drift), s.sand);
   n = normalize(mix(n, normalize(n0 + vec3f(0., 0., 0.6)), 0.85*fills));
   color = mix(color, f.sand.rgb*(0.92 + 0.16*s.grain), sandy);
 
@@ -383,10 +463,22 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32) 
   c += l.sun.rgb*sun*fres*a2/(PI*q*q)*0.25*sat(m*3.)*(1. - sandy)*(0.15 + 0.35*s.old);
   c += color/PI*l.glow.rgb*sat(facing*0.8 + 0.2)*sun;
   let dome = max(l.sky[0].rgb + 0.667*(l.sky[1].rgb*n.x + l.sky[2].rgb*n.y + l.sky[3].rgb*n.z), vec3f(0.));
-  let sheet = f.sand.rgb/PI*(l.sun.rgb*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
-  // light comes back from the sand, and from the rock around, which gives little
-  let low = 1./(1. + max(v.light.z, 0.)*0.08);
-  let bounce = sheet*(0.5 - 0.5*n.z)*(0.40 + 0.60*open)*low + sheet*0.14*(1. - open);
+  // light comes back from the sand, and from the rock around, which gives little. A wall that looks away from the lamp throws
+  // its own shadow before its foot, and only from beyond that much comes back: the lower the lamp, the farther away that is
+  let high = max(v.light.z, 0.);
+  var beyond = 1.;
+  if is_wall(v.own) {
+    let foot = (high + 14.)*length(lamp.xy)/max(lamp.z, 0.05)*sat(0.5 - 2.*dot(n0.xy, lamp.xy));
+    beyond = (high + 2.)/sqrt((high + 2.)*(high + 2.) + foot*foot);
+  } else {
+    beyond = 1./(1. + high*0.08);
+  }
+  let sunny = l.sun.rgb*max(lamp.z, 0.08)*0.8*beyond + l.glow.rgb*0.3;
+  let sheet = f.sand.rgb/PI*(sunny + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
+  // rock is dark, but what looks away from the lamp has the lit walls before it, and a low lamp shines straight on those
+  let across_ = sat(0.55 - 0.65*dot(n0.xy, lamp.xy))*sat(lamp.z*8.);
+  let rocks = vec3f(0.170, 0.088, 0.056)*(l.sun.rgb/PI*0.5*across_ + l.sky[0].rgb);
+  let bounce = sheet*(0.5 - 0.5*n.z)*(0.40 + 0.60*open) + rocks*(1. - open)*sqrt(open)*1.3;
   c += color*(dome*open + bounce);
   c += dome*open*0.04*pow(1. - v_n, 4.)*2.*(1. - sandy);
 

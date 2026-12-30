@@ -26,7 +26,7 @@ pub enum Kind {
 /// The way the wind of today blows, in degrees from x toward y. Light, ripples and dust of all places go with it.
 pub const TODAY: [f32; 2] = [35., 80.];
 /// So much sand at least covers the plate of rock in the beginning, wherever nothing stands out of it.
-pub(crate) const COVER: f32 = 1.2;
+pub(crate) const COVER: f32 = 0.4;
 
 /// How deep the sand lies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -580,7 +580,7 @@ impl Recipe {
     pub fn first(kind: Kind) -> Self {
         let bed = match kind {
             Kind::Erg => Bedrock { side: 8192., size: 1., turns: [1, 1], at: 0.86, much: 0.5, seed: 1, tall: 105. },
-            Kind::Pan => Bedrock { side: 2048., size: 0.4, turns: [1, 1], at: 0.05, much: 0.5, seed: 1, tall: 48. },
+            Kind::Pan => Bedrock { side: 2048., size: 0.4, turns: [1, 1], at: 0.05, much: 0.8, seed: 1, tall: 48. },
         };
         let rocks = bed.outcrops().into();
         Self {
