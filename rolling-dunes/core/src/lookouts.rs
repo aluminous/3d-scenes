@@ -1,12 +1,13 @@
 //! Finds the two places among the walls of a tableland (`walls.rs`): where one stands on a rock and looks out between others
 //! over the dunes, and where fallen blocks lie before a wall that the low sun reaches. No two of them are alike, so nothing
 //! is compared with the land of the scene (as `spots.rs` does): each spot is judged by what a picture from there would be made
-//! of. First roughly for all of the land, and then exactly for the best few, whose walls are raised for that.
+//! of. First roughly for all of the land, then closely for the best few, and at last exactly for the best of these: only
+//! there walls are raised as they will be drawn, as that takes by far the longest.
 
 use crate::land::Land;
 use crate::outcrops::finest;
 use crate::places::{Place, Which, PLACES};
-use crate::rocks::{body, Raster};
+use crate::rocks::{buried, shape, Raster};
 use crate::sky::lamps;
 use crate::work::{now, Work};
 use std::collections::hash_map::{Entry, HashMap};
@@ -24,15 +25,18 @@ struct Wide {
     bare: Vec<bool>,
 }
 
-/// A part of it with the rock as it is drawn. `rubble`: square meters of stones and blocks in each square meter.
+/// A part of it more finely. `stand`: where the feet are of somebody who stands there (`Land::floor`), who keeps a little off
+/// the edges. `rubble`: square meters of stones and blocks in each square meter, as far as that is known.
 struct Near {
     sand: Raster,
     floor: Raster,
+    stand: Raster,
     rubble: Raster,
 }
 
-/// How high a wall reaches above the sand, and the stones before it.
-type Known = HashMap<(usize, [i32; 2]), (Raster, Raster)>;
+/// How high a wall reaches above the sand, the same for somebody who stands on it, and the stones before it: by number, by how
+/// often the land has gone round there, and by which of its forms that is.
+type Known = HashMap<(usize, [i32; 2], usize), [Raster; 3]>;
 
 /// What is at a point.
 #[derive(Clone, Copy)]
@@ -44,6 +48,8 @@ struct Spot {
 
 /// Something rises above the sand by more than any stone.
 const ROCK: f32 = 1.5;
+/// How much work it is to look round from a spot (`around`).
+const LOOK: u32 = 110;
 
 impl Wide {
     async fn new(land: &Land, work: &mut Work) -> Self {
@@ -54,7 +60,7 @@ impl Wide {
         let mut bare = Vec::with_capacity(n * n);
         for i in 0..n * n {
             if i % 32 == 0 {
-                work.step(4).await;
+                work.step(2).await;
             }
             let p = [(i % n) as f32 * cell, (i / n) as f32 * cell];
             sand.push(land.height(p[0], p[1]));
@@ -68,7 +74,7 @@ impl Wide {
             let reach = m.reach();
             let [from, to] = [-1., 1.].map(|s| [0, 1].map(|k| ((o.at[k] + s * reach) / cell).floor() as i32));
             for y in from[1]..=to[1] {
-                work.step(2 * (to[0] - from[0]) as u32).await;
+                work.step((to[0] - from[0]) as u32 / 2).await;
                 for x in from[0]..=to[0] {
                     let p = [x as f32 * cell - o.at[0], y as f32 * cell - o.at[1]];
                     let i = y.rem_euclid(n as i32) as usize * n + x.rem_euclid(n as i32) as usize;
@@ -91,59 +97,72 @@ impl Wide {
 }
 
 impl Near {
-    /// The square around a point. `known`: the walls that have been raised already.
-    async fn new(land: &Land, wide: &Wide, at: [f32; 2], known: &mut Known, work: &mut Work) -> Self {
-        /// So far around it all walls are raised, and so far the square reaches.
-        const RAISED: f32 = 44.;
+    /// The square around a point. `exact`: walls up to so far away stand there as they will be drawn, and the others as they
+    /// look from afar, which takes a tenth of the time. `known`: those that have been raised already.
+    async fn new(land: &Land, wide: &Wide, at: [f32; 2], exact: f32, known: &mut Known, work: &mut Work) -> Self {
+        /// So far around it is known better than `wide` tells, and so far the square reaches.
+        const CLOSE: f32 = 56.;
         const REACH: f32 = 110.;
         let side = land.levels[0].side();
         let empty = Raster::new(at.map(|v| v - REACH), at.map(|v| v + REACH), 1., 0.);
         let mut sand = empty.clone();
         for i in 0..sand.v.len() {
             if i % 32 == 0 {
-                work.step(4).await;
+                work.step(2).await;
             }
             let p = sand.point(i);
             sand.v[i] = land.height(p[0], p[1]);
         }
-        let mut near = Self { floor: sand.clone(), sand, rubble: empty };
-        let mut raised = vec![];
+        let mut near = Self { floor: sand.clone(), stand: sand.clone(), sand, rubble: empty.clone() };
+        let close = |p: [f32; 2]| (p[0] - at[0]).hypot(p[1] - at[1]) < CLOSE;
         for (number, o) in land.outcrops.iter().enumerate() {
             let Some(m) = &o.mesa else { continue };
             let turns = [0, 1].map(|k| ((at[k] - o.at[k]) / side).round() as i32);
             let there = [0, 1].map(|k| o.at[k] + turns[k] as f32 * side);
-            if m.nearest([0, 1].map(|k| at[k] - there[k])) > RAISED {
+            let far = m.nearest([0, 1].map(|k| at[k] - there[k]));
+            if far > CLOSE {
                 continue;
             }
+            let kind = if far > exact { 2 } else { 0 };
             // where the land has gone round others may stand (`rocks::again`), but nobody looks from there
-            if let Entry::Vacant(place) = known.entry((number, turns)) {
-                let b = body(*o, number, 0, there, finest(o, 0), [0.; 2], land.bare()).await;
-                let mut rubble = Raster { v: vec![0.; b.lift.v.len()], ..b.lift.clone() };
-                for t in b.triangles.iter().filter(|t| t.own >> 30 == 0) {
-                    let [p, q, r] = t.points.map(|p| p.at);
+            if let Entry::Vacant(place) = known.entry((number, turns, kind)) {
+                let wall = shape(*o, number, 0, there, finest(o, kind), [0.; 2], land, work).await;
+                let tops = &wall.heap.tops;
+                let up = (0..tops.v.len()).map(|i| (tops.v[i] - wall.sand.at(tops.point(i))).max(0.)).collect();
+                let mut rubble = Raster { v: vec![0.; tops.v.len()], ..tops.clone() };
+                for t in wall.heap.corners.chunks(3).filter(|t| t[0].own >> 30 == 0 && !buried(t, &wall.sand)) {
+                    let [p, q, r] = [0, 1, 2].map(|k| t[k].at);
                     let (a, b) = ([q[0] - p[0], q[1] - p[1]], [r[0] - p[0], r[1] - p[1]]);
                     if let Some(i) = rubble.on([(p[0] + q[0] + r[0]) / 3., (p[1] + q[1] + r[1]) / 3.]) {
                         rubble.v[i] += 0.5 * (a[0] * b[1] - a[1] * b[0]).max(0.) / (rubble.cell * rubble.cell);
                     }
                 }
-                place.insert((b.lift, rubble));
+                place.insert([Raster { v: up, ..tops.clone() }, wall.lift(work).await, rubble]);
+                work.stop().await;
             }
-            raised.push((number, turns));
+            let Some([up, lift, rubble]) = known.get(&(number, turns, kind)) else { continue };
+            // close by, and where it is
+            let from = [0, 1].map(|k| up.from[k].clamp(at[k] - CLOSE, at[k] + CLOSE));
+            let to = [0, 1].map(|k| (up.from[k] + up.n[k] as f32 * up.cell).clamp(at[k] - CLOSE, at[k] + CLOSE));
+            let [left, right, top, bottom] = empty.cells(from, to);
+            for y in top..=bottom {
+                work.step((right - left) as u32 / 8).await;
+                for i in y * empty.n[0] + left..=y * empty.n[0] + right {
+                    let p = empty.point(i);
+                    near.floor.v[i] = near.floor.v[i].max(near.sand.v[i] + up.smooth(p));
+                    near.stand.v[i] = near.stand.v[i].max(near.sand.v[i] + lift.smooth(p));
+                    near.rubble.v[i] = near.rubble.v[i].max(rubble.at(p));
+                }
+            }
         }
         for i in 0..near.sand.v.len() {
             if i % 32 == 0 {
-                work.step(4).await;
+                work.step(1).await;
             }
-            let p = near.sand.point(i);
-            let mut up = 0f32;
-            for (lift, rubble) in raised.iter().filter_map(|k| known.get(k)) {
-                up = up.max(lift.smooth(p));
-                near.rubble.v[i] = near.rubble.v[i].max(rubble.at(p));
+            let p = empty.point(i);
+            if !close(p) {
+                near.floor.v[i] = near.floor.v[i].max(wide.at(p).floor);
             }
-            // beyond them it is known roughly
-            let far = (p[0] - at[0]).hypot(p[1] - at[1]) > RAISED + 12.;
-            let rough = if far { wide.at(p).floor } else { f32::MIN };
-            near.floor.v[i] = (near.sand.v[i] + up).max(rough);
         }
         near
     }
@@ -307,6 +326,13 @@ fn noon(place: usize, to: f32, points: &[[f32; 3]], spot: &impl Fn([f32; 2]) -> 
     })
 }
 
+/// The points of a square round another one, `apart` meters from each other, so many to each side.
+fn square(about: [f32; 2], apart: f32, many: i32) -> impl Iterator<Item = [f32; 2]> {
+    let all = 2 * many + 1;
+    (0..all * all)
+        .map(move |i| [about[0] + (i % all - many) as f32 * apart, about[1] + (i / all - many) as f32 * apart])
+}
+
 fn angle(k: usize) -> f32 {
     k as f32 * 360. / WAYS as f32
 }
@@ -338,7 +364,7 @@ fn way(worth: impl Fn(usize) -> f32) -> (f32, usize) {
 struct Finder<'a> {
     land: &'a Land,
     wide: Wide,
-    /// The walls that have been raised already, by number and how often the land has gone round there.
+    /// The walls that have been raised already.
     known: Known,
 }
 
@@ -347,7 +373,8 @@ impl Finder<'_> {
     async fn rough(&self, work: &mut Work) -> Vec<(f32, Place)> {
         let wide = &self.wide;
         let mut out = vec![];
-        for i in 0..wide.n * wide.n {
+        // every second one each way is enough
+        for i in (0..wide.n * wide.n).filter(|i| i % wide.n % 2 + i / wide.n % 2 == 0) {
             let (here, over) = (wide.floor[i], wide.floor[i] - wide.sand[i]);
             if over < LEAST {
                 continue;
@@ -359,7 +386,7 @@ impl Finder<'_> {
             if flat.count() < 3 {
                 continue;
             }
-            work.step(48).await;
+            work.step(LOOK).await;
             let all = around(p, here, here + PLACES[LOOKOUT].up, |p| wide.at(p));
             let (good, k) = way(|k| outlook(&all, k, over));
             out.push((good, there(LOOKOUT, p, k, 0.)));
@@ -367,22 +394,22 @@ impl Finder<'_> {
         out
     }
 
-    /// The same exactly, for all points around one of them.
-    async fn lookouts(&mut self, about: [f32; 2], work: &mut Work) -> Vec<(f32, Place)> {
-        let near = Near::new(self.land, &self.wide, about, &mut self.known, work).await;
+    /// The same closely, for points around one of them: all of them, with the walls as they will be drawn, or only some.
+    async fn lookouts(&mut self, about: [f32; 2], exactly: bool, work: &mut Work) -> Vec<(f32, Place)> {
+        let (exact, apart, many) = if exactly { (18., 1., 8) } else { (-1., 2., 7) };
+        let near = Near::new(self.land, &self.wide, about, exact, &mut self.known, work).await;
         let spot = |p: [f32; 2]| near.at(&self.wide, p);
         let mut out: Vec<(f32, Place)> = vec![];
         let mut most = f32::MIN;
-        for i in 0..(2 * REACH + 1).pow(2) {
-            let p = [i % (2 * REACH + 1), i / (2 * REACH + 1)].map(|v| v as f32 - REACH as f32);
-            let p = [about[0] + p[0], about[1] + p[1]];
+        for p in square(about, apart, many) {
+            work.step(1).await;
             let Some(on) = near.floor.on(p) else { continue };
             let (here, over) = (near.floor.v[on], near.floor.v[on] - near.sand.v[on]);
             if over < LEAST || !level(p, 1., here, 0.42, &spot) {
                 continue;
             }
-            work.step(48).await;
-            let all = around(p, here, here + PLACES[LOOKOUT].up, spot);
+            work.step(LOOK).await;
+            let all = around(p, here, near.stand.v[on] + PLACES[LOOKOUT].up, spot);
             let (good, k) = way(|k| outlook(&all, k, over));
             if good + 1.5 < most {
                 continue;
@@ -411,20 +438,18 @@ impl Finder<'_> {
         const FREE: f32 = 6.;
         let wide = &self.wide;
         let mut out = vec![];
-        let many = (far / wide.cell) as i32;
-        for i in 0..(2 * many + 1).pow(2) {
-            let by = [i % (2 * many + 1), i / (2 * many + 1)].map(|v| (v - many) as f32 * wide.cell);
-            let p = [about[0] + by[0], about[1] + by[1]];
+        let apart = 2. * wide.cell;
+        for p in square(about, apart, (far / apart) as i32) {
             let here = wide.at(p).floor;
             let rock = |k: usize| {
                 let (s, c) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
                 wide.at([p[0] + c * FREE, p[1] + s * FREE]).rock
             };
-            work.step(8).await;
+            work.step(1).await;
             if wide.at(p).rock || (0..8).any(rock) {
                 continue;
             }
-            work.step(48).await;
+            work.step(LOOK).await;
             let all = around(p, here, here + PLACES[FALLEN].up, |p| wide.at(p));
             let (good, k) = way(|k| before(&all, k, &[0.; WAYS]));
             out.push((good, there(FALLEN, p, k, 0.)));
@@ -432,20 +457,20 @@ impl Finder<'_> {
         out
     }
 
-    /// Where one could stand on the sand before a wall, not far from a point.
-    async fn fallen(&mut self, about: [f32; 2], work: &mut Work) -> Vec<(f32, Place)> {
-        let near = Near::new(self.land, &self.wide, about, &mut self.known, work).await;
+    /// The same closely, for points around one of them. What lies before a wall is known only if that is raised.
+    async fn fallen(&mut self, about: [f32; 2], exactly: bool, work: &mut Work) -> Vec<(f32, Place)> {
+        let (exact, apart, many, best) = if exactly { (36., 2., 12, 160) } else { (-1., 4., 8, 40) };
+        let near = Near::new(self.land, &self.wide, about, exact, &mut self.known, work).await;
         let spot = |p: [f32; 2]| near.at(&self.wide, p);
         let mut spots: Vec<(f32, Place)> = vec![];
-        for i in 0..60 * 60 {
-            let p = [i % 60, i / 60].map(|v| (v as f32 - 30.) * 2.);
-            let p = [about[0] + p[0], about[1] + p[1]];
+        for p in square(about, apart, many) {
+            work.step(1).await;
             let Some(on) = near.floor.on(p) else { continue };
-            let here = near.floor.v[on];
+            let here = near.stand.v[on];
             if here > near.sand.v[on] + 0.3 || !level(p, 2., here, 0.30, &spot) {
                 continue;
             }
-            work.step(64).await;
+            work.step(LOOK + 20).await;
             let all = around(p, here, here + PLACES[FALLEN].up, spot);
             let stones: [f32; WAYS] = std::array::from_fn(|k| {
                 let (s, c) = angle(k).to_radians().sin_cos();
@@ -458,9 +483,9 @@ impl Finder<'_> {
             spots.push((good, there(FALLEN, p, k, 0.)));
         }
         spots.sort_by(|a, b| b.0.total_cmp(&a.0));
-        spots.truncate(160);
+        spots.truncate(best);
         for (good, place) in &mut spots {
-            work.step(64).await;
+            work.step(LOOK).await;
             let p = place.at;
             let eye = spot(p).floor + PLACES[FALLEN].up;
             // where the wall is that we see
@@ -486,25 +511,45 @@ impl Finder<'_> {
         }
         spots
     }
+
+    async fn close(&mut self, number: usize, about: [f32; 2], exactly: bool, work: &mut Work) -> Vec<(f32, Place)> {
+        if number == LOOKOUT {
+            self.lookouts(about, exactly, work).await
+        } else {
+            self.fallen(about, exactly, work).await
+        }
+    }
+
+    /// The best that there is near some spots, which were judged roughly.
+    async fn choose(&mut self, number: usize, spots: Vec<(f32, Place)>, work: &mut Work) -> Option<Place> {
+        let mut all = vec![];
+        for (_, p) in spots {
+            all.extend(best(self.close(number, p.at, false, work).await, 1, 0.));
+        }
+        let mut found: Option<(f32, Place)> = None;
+        for (good, p) in best(all, MANY, 0.) {
+            // those that are left will hardly turn out better than they look now
+            if found.as_ref().is_some_and(|f| f.0 > good) {
+                break;
+            }
+            let own = self.close(number, p.at, true, work).await;
+            found = best(own.into_iter().chain(found).collect(), 1, 0.).pop();
+        }
+        found.map(|f| f.1)
+    }
 }
 
 /// Where they are, on a land of which only the widest square is known. A land without a tableland has no such places, but there
 /// is none.
 pub async fn find(land: &Land, work: &mut Work) -> Vec<(usize, Place)> {
     let mut finder = Finder { land, wide: Wide::new(land, work).await, known: Known::new() };
-    let mut all = vec![];
-    for (_, p) in best(finder.rough(work).await, MANY, 45.) {
-        all.extend(finder.lookouts(p.at, work).await);
-    }
-    let Some((_, lookout)) = best(all, 1, 0.).pop() else { return vec![] };
+    let spots = best(finder.rough(work).await, MANY, 45.);
+    let Some(lookout) = finder.choose(LOOKOUT, spots, work).await else { return vec![] };
     // the other lies in the same finer square, and well inside it
     let (s, c) = (lookout.to - PLACES[LOOKOUT].to).to_radians().sin_cos();
     let middle = [lookout.at[0] + AHEAD[0] * c - AHEAD[1] * s, lookout.at[1] + AHEAD[0] * s + AHEAD[1] * c];
-    let mut all = vec![];
-    for (_, p) in best(finder.walls(middle, 160., work).await, 3, 50.) {
-        all.extend(finder.fallen(p.at, work).await);
-    }
-    let fallen = best(all, 1, 0.).pop().map_or(there(FALLEN, lookout.at, 0, 0.), |f| f.1);
+    let spots = best(finder.walls(middle, 160., work).await, 3, 50.);
+    let fallen = finder.choose(FALLEN, spots, work).await.unwrap_or(there(FALLEN, lookout.at, 0, 0.));
     vec![(LOOKOUT, lookout), (FALLEN, fallen)]
 }
 
@@ -512,9 +557,8 @@ pub async fn find(land: &Land, work: &mut Work) -> Vec<(usize, Place)> {
 pub const AHEAD: [f32; 2] = [-35., -20.];
 /// The lowest rock that one stands on.
 const LEAST: f32 = 7.;
-/// So many spots are looked at exactly, and so many meters to each side of them.
+/// So many spots are looked at closely.
 const MANY: usize = 5;
-const REACH: usize = 13;
 
 /// Whether one can stand there, and take a few steps: no point of the ground close by is much higher or lower. `step`: that
 /// goes twice as far to each side.
@@ -538,8 +582,8 @@ pub fn first(which: Which, near: Option<[f32; 2]>) -> [Vec<(f32, Place)>; 2] {
         };
         let (mut a, mut b) = (vec![], vec![]);
         for p in spots {
-            a.extend(finder.lookouts(p, work).await);
-            b.extend(finder.fallen(p, work).await);
+            a.extend(finder.lookouts(p, true, work).await);
+            b.extend(finder.fallen(p, true, work).await);
         }
         [best(a, 12, 6.), best(b, 12, 10.)]
     })
@@ -554,7 +598,7 @@ mod tests {
     /// A land with the walls that stand near a point.
     fn raised(land: Land, at: [f32; 2]) -> Near {
         let wide = now(Wide::new(&land, &mut Work::default()));
-        now(Near::new(&land, &wide, at, &mut Known::new(), &mut Work::default()))
+        now(Near::new(&land, &wide, at, 44., &mut Known::new(), &mut Work::default()))
     }
 
     /// Both places lie in one finer square: one high on a rock with nothing in front of it, one on the sand. That is so for

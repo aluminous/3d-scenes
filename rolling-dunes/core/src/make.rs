@@ -463,7 +463,7 @@ pub(crate) async fn stand(
                 continue;
             }
             for j in ends[1].clone() {
-                work.step(1 + ends[0].len() as u32 / 5).await;
+                work.step(1 + ends[0].len() as u32 * 2 / 7).await;
                 for i in ends[0].clone() {
                     let (x, y) = (to.corner[0] + i as f32 * cell - bx, to.corner[1] + j as f32 * cell - by);
                     if let Some(m) = &o.mesa {

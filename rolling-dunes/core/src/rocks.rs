@@ -169,7 +169,7 @@ impl Triangle {
 }
 
 /// Whether nobody ever sees that, as it is under the sand: its corners are deeper than sand can rise between them.
-fn buried(t: &[Corner], ground: &Raster) -> bool {
+pub(crate) fn buried(t: &[Corner], ground: &Raster) -> bool {
     let long = (0..3)
         .map(|k| (0..3).map(|i| (t[k].at[i] - t[(k + 1) % 3].at[i]).powi(2)).sum::<f32>().sqrt())
         .fold(0., f32::max);
@@ -259,13 +259,8 @@ impl Raster {
         Self { from: [0, 1].map(|k| self.from[k] + by[k]), ..self.clone() }
     }
     pub fn point(&self, i: usize) -> [f32; 2] {
-        [(i % self.n[0]) as f32 + 0.5, (i / self.n[0]) as f32 + 0.5]
-            .into_iter()
-            .zip(self.from)
-            .map(|(k, from)| from + k * self.cell)
-            .collect::<Vec<_>>()
-            .try_into()
-            .expect("two")
+        let on = [i % self.n[0], i / self.n[0]];
+        [0, 1].map(|k| self.from[k] + (on[k] as f32 + 0.5) * self.cell)
     }
     /// The cells that a box covers: first and last column, first and last row.
     pub fn cells(&self, from: [f32; 2], to: [f32; 2]) -> [usize; 4] {
@@ -668,22 +663,37 @@ pub fn breaking(
     Breaking::anywhere(body(o, number, seed, at, finest, middle, land.bare()))
 }
 
+/// A rock before anybody asks how it looks: its blocks, the stones at its foot, and the sand that has come to it.
+pub(crate) struct Shape {
+    pub heap: Heap,
+    /// How high the sand lies.
+    pub sand: Raster,
+    drifts: Drifts,
+    /// The tops of it and of all rock that stands beside it.
+    all: Raster,
+}
+
+impl Shape {
+    /// How high it reaches above the sand, for the camera.
+    pub async fn lift(&self, work: &mut Work) -> Raster {
+        lift(&self.heap.tops, &self.sand, &self.drifts, work).await
+    }
+}
+
 /// Breaks the rock. `seed`: another one makes another rock on the same spot. `at`: where it is, if not where the list says,
 /// as the land goes round. `finest`: no block is smaller, in meters; 0 for all there are.
 /// `middle`: where the middle of everything lies on the land.
-///
-/// The largest rocks take a third of a second. So that no picture has to wait for that, this stops now and then: whoever
-/// asks goes on with it when there is time (`Breaking`).
-pub(crate) async fn body(
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn shape(
     o: Outcrop,
     number: usize,
     seed: u32,
     at: [f32; 2],
     finest: f32,
     middle: [f32; 2],
-    land: Land,
-) -> Body {
-    let mut work = Work::default();
+    land: &Land,
+    work: &mut Work,
+) -> Shape {
     let mut dice = Dice::new(stir(number as i32, seed as i32, 7));
     // against where the list says it is
     let moved = [at[0] - o.at[0], at[1] - o.at[1]];
@@ -692,7 +702,7 @@ pub(crate) async fn body(
     // the pieces of the tableland have others beside them
     let (mut heap, beside, fallen, thick) = match o.mesa.map(|m| m.again(number, seed)) {
         None => {
-            let (heap, fallen, thick) = blocks(&place, &ground, &mut dice, &mut work).await;
+            let (heap, fallen, thick) = blocks(&place, &ground, &mut dice, work).await;
             (heap, None, fallen, thick)
         }
         Some(m) => {
@@ -702,18 +712,18 @@ pub(crate) async fn body(
             let tops = Raster::new(from, from.map(|v| v + 2. * reach), cell.max(1.), NONE);
             let side = land.levels[0].side();
             let round = moved.map(|v| (v / side).round() as i32);
-            let [beside, sure] = walls::beside(&o, round, &land, &tops, &mut work).await;
+            let [beside, sure] = walls::beside(&o, round, land, &tops, work).await;
             let mut heap = Heap { corners: vec![], parts: vec![], tops };
-            walls::raise(&place, &m, cell, &ground, &sure, &mut heap, &mut work).await;
+            walls::raise(&place, &m, cell, &ground, &sure, &mut heap, work).await;
             (heap, Some(beside), walls::fallen(&m, &mut dice), 2.6 * m.tall / 100.)
         }
     };
 
     // ───── what lies at its foot ─────
-    let mut sand = drifts::sand(&heap.tops, &land, middle, &mut work).await;
+    let mut sand = drifts::sand(&heap.tops, land, middle, work).await;
     // a wall is a surface with squares of some size, but that says nothing about what lies there
     let least = if o.mesa.is_some() && finest < 2. { 0.25 } else { finest };
-    let laid = stones(&mut heap, &fallen, least, thick, &mut dice, &mut work, &sand, beside.as_ref()).await;
+    let laid = stones(&mut heap, &fallen, least, thick, &mut dice, work, &sand, beside.as_ref()).await;
     // for sand and light all rock is the same
     let all = match beside {
         None => heap.tops.clone(),
@@ -725,8 +735,8 @@ pub(crate) async fn body(
         }
     };
     // sand came with the wind, before most of the small ones and after the large ones
-    let more = drifts::pile(&heap.tops, &sand, land.wind, seed + number as u32 * 7, &mut work).await;
-    let drifts = Drifts::new(more, &all, &sand, &mut work).await;
+    let more = drifts::pile(&heap.tops, &sand, land.wind, seed + number as u32 * 7, work).await;
+    let drifts = Drifts::new(more, &all, &sand, work).await;
     for s in &laid {
         work.step(4).await;
         let up = drifts.more.smooth(s.at).max(0.) * s.rises;
@@ -740,6 +750,16 @@ pub(crate) async fn body(
     for (sand, more) in sand.v.iter_mut().zip(&drifts.more.v) {
         *sand += more;
     }
+    Shape { heap, sand, drifts, all }
+}
+
+/// The same with all that it takes to draw it.
+///
+/// The largest rocks take a third of a second. So that no picture has to wait for that, this stops now and then: whoever
+/// asks goes on with it when there is time (`Breaking`).
+async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], finest: f32, middle: [f32; 2], land: Land) -> Body {
+    let mut work = Work::default();
+    let Shape { mut heap, sand, drifts, all } = shape(o, number, seed, at, finest, middle, &land, &mut work).await;
 
     // ───── how much of the sky each corner sees ─────
     let open = Sky { tops: &all, far: if o.mesa.is_some() { 6 } else { 4 } };
