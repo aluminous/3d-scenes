@@ -4,9 +4,9 @@ The original page, in JavaScript with three.js, was the reference. Since Decembe
 
 **Done; nothing is blocked.** Rays are a trial, see below. What could not be checked: phones, so the speed there is unknown, and Safari and Firefox. All but the rays was measured without a graphics card.
 
-## Open
+## On a phone
 
-- **Are the trees back on an Adreno 830?** (Android 17.) A screenshot of the wallpaper from 30 December 2026 shows the promenade of the river city without a single tree, where software drivers draw them. Three things set trees apart from all that was there: a compute shader picked them, the card took their number from a buffer (`draw_indexed_indirect`, with which the brutalist city drew nothing on that phone either, see its `PROGRESS.md`), and the vertex shader read their places from a storage buffer. Which one it was is not known. All three are gone: the processor picks the trees (`forest.rs`), and they are drawn like vehicles, which the screenshot does show. The pictures are the same on a software driver. **Not yet seen on the phone.** Picking takes 0.07 to 0.25 ms a frame at the phone's settings on the computer it was written on.
+- **Trees show on an Adreno 830** (Android 17) since 30 December 2026, and wakes begin at the bow: both seen there in a trial build of da777c8. Before that there was not a single tree. Three things set trees apart from all that was there: a compute shader picked them, the card took their number from a buffer (`draw_indexed_indirect`, with which the brutalist city drew nothing on that phone either, see its `PROGRESS.md`), and the vertex shader read their places from a storage buffer. All three went at once, so which one it was is not known. Now the processor picks the trees (`forest.rs`), and they are drawn like vehicles. The pictures are the same on a software driver. Picking takes 0.07 to 0.25 ms a frame at the phone's settings on the computer it was written on; on the phone it has not been measured.
 
 ## How close it is
 
@@ -41,7 +41,7 @@ The original page, in JavaScript with three.js, was the reference. Since Decembe
 ## Done
 
 - The generator, the renderer, the web page, the wallpaper calls with home screen position and tilt, thumbnail and settings.
-- Optimization: only trees in sight are drawn, each as finely as it needs (picked by the processor since 30 December 2026, see "Open"), shadows of all that stands still are kept while the view hardly moves, walls that face away are left out, near things are drawn first (a pixel is painted 1.4 to 1.8 times on average). On phones the blur far from the focus and textures on slanted surfaces cost less.
+- Optimization: only trees in sight are drawn, each as finely as it needs (picked by the processor since 30 December 2026, see "On a phone"), shadows of all that stands still are kept while the view hardly moves, walls that face away are left out, near things are drawn first (a pixel is painted 1.4 to 1.8 times on average). On phones the blur far from the focus and textures on slanted surfaces cost less.
 - Improvements beyond the original: see `README.md`.
 - Controls like those of the other scenes, on the page, in the original and in the app: drag or left and right arrows turn, W A S D and up and down arrows move, E and Q go up and down, Shift hurries, Space stops the traffic.
 - Review of all Rust code by fresh eyes, in seven parts. What was clear-cut is fixed, in both versions where both had the fault.
