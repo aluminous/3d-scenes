@@ -1,6 +1,7 @@
 //! What the shaders are told about each frame. The order of the fields is that of `shaders/frame.wgsl`.
 
 use bytemuck::{Pod, Zeroable};
+use tabletop_gen::actors::Wake;
 
 use crate::light::*;
 
@@ -44,7 +45,7 @@ pub struct Frame {
     pub grain: f32,
     pub fine: f32,
     pub _pad: u32,
-    pub boats: [[f32; 4]; 8],
+    pub wakes: [Wake; 8],
 }
 
 impl Frame {

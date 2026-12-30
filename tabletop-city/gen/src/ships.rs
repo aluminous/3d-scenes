@@ -30,6 +30,26 @@ pub fn vessel(kind: u8) -> Buf {
     })
 }
 
+/// The hull of a vessel of a kind in `boat`.
+const fn hull(kind: u8) -> Hull {
+    match kind {
+        boat::FERRY => Hull::small(46.0, 10.0),
+        boat::FREIGHTER => Hull::small(58.0, 11.0),
+        boat::LAUNCH => Hull::small(13.0, 4.4),
+        boat::CONTAINER_SHIP => Hull::new(196.0, 28.0, 0.78, 0.86),
+        boat::CRUISE_SHIP => Hull::new(228.0, 30.0, 0.72, 0.86),
+        boat::SAILING_BOAT | boat::YACHT => Hull::new(11.0, 3.3, 0.45, 0.688),
+        boat::CANAL_BOAT => Hull::new(19.0, 4.0, 0.8, 0.774),
+        boat::LAKE_STEAMER => Hull::new(66.0, 9.0, 0.56, 0.602),
+        _ => Hull::new(24.0, 8.4, 0.5, 0.86),
+    }
+}
+/// How long and how wide a vessel is.
+pub fn size(kind: u8) -> P2 {
+    let Hull { len, wide, .. } = hull(kind);
+    [len, wide]
+}
+
 /// A hull seen from above.
 struct Hull {
     len: f64,
@@ -85,7 +105,7 @@ fn windows(b: &mut Builder, x: f64, l: f64, w: f64, from: f64, to: f64) {
 /// A ferry with windows on two decks.
 fn ferry(b: &mut Builder) {
     const Y: f64 = 2.2;
-    let hull = Hull::small(46.0, 10.0);
+    let hull = hull(boat::FERRY);
     hull.build(b, [0.86, 0.96], -0.6, Y, &WHITE.tone(246.0), &DECK);
     for i in 0..2 {
         let (i, y) = (i as f64, Y + i as f64 * 2.6);
@@ -107,7 +127,7 @@ fn freighter(b: &mut Builder) {
         plain([214.0, 158.0, 52.0]),
         plain([92.0, 126.0, 96.0]),
     ];
-    Hull::small(58.0, 11.0).build(b, [0.86, 0.96], -0.6, Y, &plain([150.0, 60.0, 44.0]).tone(246.0), &DECK);
+    hull(boat::FREIGHTER).build(b, [0.86, 0.96], -0.6, Y, &plain([150.0, 60.0, 44.0]).tone(246.0), &DECK);
     for i in 0..6 {
         for j in 0..2 {
             for k in 0..1 + (i * 7 + j) % 2 {
@@ -122,7 +142,7 @@ fn freighter(b: &mut Builder) {
 }
 fn launch(b: &mut Builder) {
     const Y: f64 = 1.1;
-    let hull = Hull::small(13.0, 4.4);
+    let hull = hull(boat::LAUNCH);
     hull.build(b, [0.86, 0.96], -0.6, Y, &plain([30.0, 70.0, 120.0]).tone(246.0), &DECK);
     b.loft(&hull.at(0.7, 0.62), &hull.at(0.56, 0.5), Y, Y + 1.5, &WINDOW);
     b.cap(&hull.at(0.58, 0.52), Y + 1.5, &WHITE);
@@ -130,7 +150,7 @@ fn launch(b: &mut Builder) {
 
 fn container_ship(b: &mut Builder) {
     const Y: f64 = 9.0;
-    let hull = Hull::new(196.0, 28.0, 0.78, 0.86);
+    let hull = hull(boat::CONTAINER_SHIP);
     b.loft(&hull.at(0.9, 0.97), &hull.at(0.97, 0.985), -0.8, 1.4, &RED);
     hull.build(b, [0.97, 0.985], 1.4, Y, &BLUE, &STEEL);
     let mut rng = Rng::new(31.0);
@@ -162,7 +182,7 @@ fn container_ship(b: &mut Builder) {
 
 fn cruise_ship(b: &mut Builder) {
     const Y: f64 = 9.5;
-    let hull = Hull::new(228.0, 30.0, 0.72, 0.86);
+    let hull = hull(boat::CRUISE_SHIP);
     b.loft(&hull.at(0.9, 0.96), &hull.at(0.96, 0.98), -0.8, 1.2, &BLUE);
     hull.build(b, [0.96, 0.98], 1.2, Y, &WHITE, &DECK);
     for i in 0..2 {
@@ -224,7 +244,7 @@ fn half_width(deck: &[P2], x: f64) -> Option<f64> {
 /// A sailing boat under way, or moored, with a bare mast and its sail under a cover.
 fn sailing_boat(b: &mut Builder, moored: bool) {
     const Y: f64 = 1.1;
-    let hull = Hull::new(11.0, 3.3, 0.45, 0.688);
+    let hull = hull(boat::SAILING_BOAT);
     b.loft(&hull.at(0.55, 0.88), &hull.at(1.0, 1.0), -0.5, Y, &WHITE);
     b.cap(&hull.at(0.98, 1.0), Y, &DECK);
     b.loft(&hull.at(0.5, 0.42), &hull.at(0.36, 0.34), Y, 1.8, &WINDOW);
@@ -260,14 +280,14 @@ fn sail(b: &mut Builder, foot: [P2; 2], top: P2, bulge: f64) {
 /// A low boat for sightseeing on canals, with a glass roof.
 fn canal_boat(b: &mut Builder) {
     const X: f64 = -0.8;
-    Hull::new(19.0, 4.0, 0.8, 0.774).build(b, [0.8, 0.95], -0.5, 0.8, &BLUE, &WHITE);
+    hull(boat::CANAL_BOAT).build(b, [0.8, 0.95], -0.5, 0.8, &BLUE, &WHITE);
     b.walls(&plan(X, 14.0, 3.3), 0.8, 1.9, &WINDOW);
     b.prism(&plan(X, 14.4, 3.5), 1.9, 2.1, &WHITE);
     b.prism(&plan(X, 11.0, 1.8), 2.1, 2.16, &WINDOW);
 }
 
 fn tug(b: &mut Builder) {
-    Hull::new(24.0, 8.4, 0.5, 0.86).build(b, [0.84, 0.95], -0.6, 2.6, &BLUE, &DECK);
+    hull(boat::TUG).build(b, [0.84, 0.95], -0.6, 2.6, &BLUE, &DECK);
     b.prism(&plan(2.0, 8.0, 5.0), 2.6, 5.4, &WHITE);
     b.prism(&plan(2.6, 5.0, 4.2), 5.4, 8.0, &WHITE);
     windows(b, 2.6, 5.0, 4.2, 6.0, 7.4);
@@ -279,7 +299,7 @@ const GOLD: Mat = metal([216.0, 172.0, 74.0], 250.0);
 
 /// A steamer for trips on the lake, with paddle wheels.
 fn steamer(b: &mut Builder) {
-    let hull = Hull::new(66.0, 9.0, 0.56, 0.602);
+    let hull = hull(boat::LAKE_STEAMER);
     hull.build(b, [0.7, 0.94], -0.6, 2.4, &WHITE, &DECK);
     let stripe = scale_about(&hull.at(1.0, 1.0), 1.004, [0.0; 2]);
     b.walls(&stripe, 0.1, 0.7, &BLUE);

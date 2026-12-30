@@ -53,8 +53,19 @@ struct Frame {
     grain: f32,
     // how many pixels are drawn for each one that is shown, along an edge: patterns are as fine as if all were drawn
     fine: f32,
-    // bow waves: place, direction times speed
-    boats: array<vec4f, 8>,
+    // of the first eight boats
+    wakes: array<Wake, 8>,
+}
+// What a boat does to the water.
+struct Wake {
+    // of the boat
+    middle: vec2f,
+    // where it is heading, 1 long
+    ahead: vec2f,
+    // half of its length and of its width
+    half: vec2f,
+    // from 0, for no wake, to 1
+    force: f32,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> to_clip: mat4x4f;

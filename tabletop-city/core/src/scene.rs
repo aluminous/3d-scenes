@@ -462,7 +462,7 @@ impl Scene {
         // the size of a pixel, seen from the eye, of those that are drawn and those that are shown
         let [drawn, pixel] = [canvas.drawn, canvas.shown].map(|size| 2.0 * shot.spread[1] / f64::from(size[1]));
         (f.grain, f.fine) = (drawn as f32, (pixel / drawn) as f32);
-        f.boats = self.world.actors.boats;
+        f.wakes = self.world.actors.wakes;
         self.bindings.tell(gpu, f, &[shot.clip, near.clip, far.clip, ways(&shot)]);
 
         if self.sky_due {

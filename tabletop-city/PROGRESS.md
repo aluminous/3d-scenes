@@ -4,6 +4,10 @@ The original page, in JavaScript with three.js, was the reference. Since Decembe
 
 **Done; nothing is blocked.** Rays are a trial, see below. What could not be checked: phones, so the speed there is unknown, and Safari and Firefox. All but the rays was measured without a graphics card.
 
+## Open
+
+- **No trees on an Adreno 830** (Android 17), seen in a screenshot of the wallpaper on 30 December 2026: the promenade of the river city is bare, where software drivers draw trees. Trees are the only thing here whose number a shader counts (`draw_indexed_indirect` in `forest.rs`). The brutalist city drew nothing that way on the same phone, see its `PROGRESS.md`, so that is the first suspect; it has not been tried.
+
 ## How close it is
 
 - **Picture**: 41 pictures of all places, looks and lights at 1280 x 800, both versions with the same software driver. On average the port differs by 0.19 of 255, at most by 0.47. The gaps that remain: tree shadows seen from high above have simpler outlines, flecks in falling water lie a little differently, and some trees in the middle distance are finer than in the original. With the improvements below it differs by 0.07 to 0.53 by day and in the golden hour, and by 0.2 to 1.8 at night, when lights were added.
@@ -97,7 +101,7 @@ On the same M5, with the wallpaper's sizes for a screen of 1080 x 2400 with 440 
 - **People** walked through walls, over water, on roads and inside parapets, blinked, and jumped at the ends of bridges. Along the canals they crossed streets without looking, and vehicles drove through them: 302 times in a quarter of an hour in the first canal city, now 10.
 - **Bridges**: pavements hung beside the deck, light strips lay across the roads along the bank, cables of the cable-stayed bridges ended far beyond the bridge.
 - **Trees** stood on roads, in houses, in the car park and, where the river bends, beside their strips of grass on the promenade; cable cars drove through treetops and, in most hill cities, through roofs.
-- **Boats and ships** sailed over land and through piers, lighthouses and yachts.
+- **Boats and ships** sailed over land and through piers, lighthouses and yachts. Their bow waves met far ahead of the bow; now they begin at the stem and follow the hull.
 - **Ground**: a mountain road ran in a slot up to 55 m deep, sheets of card stood on roads in the paper look, the waterfront of the canals had holes, the river city's railway ran through the stadium with 33 of 80 numbers.
 - **Flicker**: at the foot of terraced houses, on flat roofs and on market stalls.
 - **Hanging in the air or sunk**: chimneys, lighthouses, lamps, bus shelters, balcony walls.

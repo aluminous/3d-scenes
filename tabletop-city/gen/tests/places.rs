@@ -159,5 +159,6 @@ fn check_lists(w: &World) {
         fits("leaves", c);
         finite("leaves", c.list.iter().flat_map(|t| t.m.iter().flatten().chain(&t.own)));
     }
-    finite("waves", w.actors.boats.iter().flatten());
+    let wakes = w.actors.wakes.iter().flat_map(|w| [w.middle, w.ahead, w.half, [w.force, 0.0]]);
+    finite("wakes", wakes.flatten().collect::<Vec<_>>().iter());
 }

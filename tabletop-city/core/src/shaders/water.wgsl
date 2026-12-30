@@ -1,21 +1,27 @@
 // The sea, the river, ponds. Alpha tells the lens how strongly the water mirrors what stands behind it.
 
-// White water behind a boat, and which way its bow waves tilt the surface.
-fn wake(p: vec2f, boat: vec4f) -> vec3f {
-    let r = p - boat.xy;
-    let s = length(boat.zw);
-    let d = boat.zw / s;
-    let side = vec2f(-d.y, d.x);
-    let x = -dot(r, d);
+// White water along a boat and behind it, and which way its bow waves tilt the surface.
+fn wake(p: vec2f, boat: Wake) -> vec3f {
+    let r = p - boat.middle;
+    let side = vec2f(-boat.ahead.y, boat.ahead.x);
+    let long = boat.half.x;
+    let wide = boat.half.y;
+    // how far behind the bow, and how far from the line that the boat follows
+    let x = long - dot(r, boat.ahead);
     let y = abs(dot(r, side));
-    if x < -s * 14. || x > 210. || y > 60. {
+    let reach = 60. + long * 1.2;
+    if boat.force <= 0. || x < 0. || x > reach * 2.6 || y > wide + x * .3 + 6. {
         return vec3f(0.);
     }
-    let tail = exp(-max(x, 0.) / 85.) * rise(-s * 13., s * 2., x);
-    let off = (y - (x * .2 + s * 2.6)) / (1.1 + x * .022);
-    let arm = exp(-off * off);
-    let wide = y / (s * 2.2 + x * .012);
-    let churn = exp(-wide * wide) * rise(0., 12., x) * .8;
+    let tail = boat.force * exp(-x / reach) * rise(reach * 2.6, reach * 1.8, x);
+    // the bow waves part at the stem, run along the hull as it gets wider, and leave it in a straight line
+    let q = 1. - saturate(x / (long * .8));
+    let off = (y - wide * sqrt(1. - q * q) - x * .2) / (.5 + min(wide * .12, 1.1) + x * .022);
+    let arm = exp(-off * off) * rise(0., wide, x);
+    // what the screw stirs up behind the stern
+    let after = x - 2. * long;
+    let across = y / (wide * .9 + max(after, 0.) * .035);
+    let churn = exp(-across * across) * rise(-wide, wide, after) * .8;
     return vec3f((arm * .75 + churn) * tail, side * sign(dot(r, side)) * arm * tail * .25);
 }
 
@@ -32,7 +38,7 @@ fn fs(p: Point) -> @location(0) vec4f {
     var n = waves(at.xz, frame.time, 1.35, max(size.x, size.y));
     var foam = 0.;
     for (var i = 0; i < 8; i++) {
-        let w = wake(at.xz, frame.boats[i]);
+        let w = wake(at.xz, frame.wakes[i]);
         foam += w.x;
         n += vec3f(w.y, 0., w.z);
     }
