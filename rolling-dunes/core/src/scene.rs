@@ -214,16 +214,17 @@ pub struct Scene {
     samplers: [Sampler; 3],
     /// The ripples, noise, single grains, and the face of the moon.
     patterns: [TextureView; 4],
-    /// The ground, the sky and rock, with several samples a pixel and with one. Each is made when it is needed.
+    /// Ground that is all sand, ground with more to it, the sky and rock, with several samples a pixel and with one. Each is made
+    /// when it is needed.
     modules: [ShaderModule; 4],
-    land: [Option<[RenderPipeline; 3]>; 2],
+    land: [Option<[RenderPipeline; 4]>; 2],
     up: Option<Upscale>,
     outcrops: Outcrops,
     /// The triangles of a square of ground, how many corners they have, and where the squares lie.
     corners: Buffer,
     corner_count: u32,
     squares: Buffer,
-    chosen: Vec<[f32; 4]>,
+    chosen: [Vec<[f32; 4]>; 2],
     /// The smoke, and what takes the dots out of it.
     smoke: [RenderPipeline; 2],
     plume: Plume,
@@ -523,7 +524,7 @@ impl Scene {
             corners,
             corner_count,
             squares,
-            chosen: vec![],
+            chosen: Default::default(),
             smoke,
             plume,
             streamers,
@@ -662,7 +663,7 @@ impl Scene {
         [layout, one, beside, own]: [&BindGroupLayout; 4],
         [ground, behind, upscale, rock]: &[ShaderModule; 4],
         effort: Effort,
-        land: &mut [Option<[RenderPipeline; 3]>; 2],
+        land: &mut [Option<[RenderPipeline; 4]>; 2],
         up: &mut Option<Upscale>,
     ) {
         let small = effort.upscale > 1.;
@@ -692,7 +693,8 @@ impl Scene {
             let sky = Look { label: "sky", module: behind, layouts: &[layout], buffers: &[], depth, ..ground };
             let layouts: &[_] = &[layout, own, beside];
             let rock = Look { label: "rock", module: rock, layouts, buffers: &outcrops::LAYOUT, ..ground };
-            [gpu.pipeline(&ground), gpu.pipeline(&sky), gpu.pipeline(&rock)]
+            let [sand, bare] = [0., 1.].map(|v| gpu.pipeline_with(&ground, &[("BARE", v)]));
+            [sand, bare, gpu.pipeline(&sky), gpu.pipeline(&rock)]
         });
     }
 
@@ -858,9 +860,9 @@ impl Scene {
         self.wanted
     }
 
-    /// How many squares of ground were drawn last.
-    pub fn squares(&self) -> usize {
-        self.chosen.len()
+    /// How many squares of ground were drawn last: those with nothing but sand, and those with more to them.
+    pub fn squares(&self) -> [usize; 2] {
+        [0, 1].map(|k| self.chosen[k].len())
     }
 
     /// Where the middle of everything lies on the land: the viewpoint of the place.
@@ -1278,8 +1280,12 @@ impl Scene {
         }
         self.eye = eye;
         here.ground.choose(&here.land, &view(eye), &mut self.chosen);
-        self.chosen.truncate(SQUARES);
-        self.gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&self.chosen));
+        let mut from = 0;
+        for some in &mut self.chosen {
+            some.truncate(SQUARES - from);
+            self.gpu.queue.write_buffer(&self.squares, 16 * from as u64, bytemuck::cast_slice(some));
+            from += some.len();
+        }
 
         self.outcrops.choose(&self.gpu, &mut self.here.land, eye, up_, &lens.planes(), pixel, lamp);
 
@@ -1364,7 +1370,7 @@ impl Scene {
         self.outcrops.shade(gpu, &mut encoder);
         let up = self.up.as_ref().zip(screen.small.as_ref());
         let side = &screen.sides[up.map_or(0, |(up, _)| up.side())];
-        if let Some([ground, behind, rock]) = &self.land[usize::from(up.is_some())] {
+        if let Some([sand, bare, behind, rock]) = &self.land[usize::from(up.is_some())] {
             let to = up.map_or(&side.light, |(_, small)| &small.light);
             let mut pass = gpu.draw(&mut encoder, "land", to, screen.many.as_ref(), Some(&screen.depth));
             pass.set_bind_group(0, &here.group, &[]);
@@ -1372,11 +1378,18 @@ impl Scene {
             // rocks first: they hide much of the ground
             pass.set_pipeline(rock);
             gpu.count(&mut pass, 0, |pass| self.outcrops.draw(pass));
-            pass.set_pipeline(ground);
+            pass.set_pipeline(sand);
             pass.set_bind_group(1, self.streamers.group(), &[]);
             pass.set_vertex_buffer(0, self.squares.slice(..));
             pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);
-            gpu.count(&mut pass, 1, |pass| pass.draw_indexed(0..self.corner_count, 0, 0..self.chosen.len() as u32));
+            let [some, more] = self.squares().map(|n| n as u32);
+            gpu.count(&mut pass, 1, |pass| {
+                pass.draw_indexed(0..self.corner_count, 0, 0..some);
+                if more > 0 {
+                    pass.set_pipeline(bare);
+                    pass.draw_indexed(0..self.corner_count, 0, some..some + more);
+                }
+            });
             pass.set_pipeline(behind);
             gpu.count(&mut pass, 2, |pass| pass.draw(0..3, 0..1));
         }

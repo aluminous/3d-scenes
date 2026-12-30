@@ -360,6 +360,8 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
 // The ground between the dunes, where the wind has blown away all sand. Far from rock that is down to where the ground water
 // keeps it damp: grey clay and silt, with crusts of gypsum and salt that dry up and break into plates. Before the tableland it
 // is hard rock with what has come down from there: a pavement of stones that sand and wind have left behind, dark with varnish
+// Most squares of ground show nothing of that, and are drawn without all of it (`ground.rs`): that takes a fifth less time
+override BARE: bool = true;
 struct Bare {
   much: f32,    // 0 where sand hides it, 1 where it lies open
   color: vec3f,
@@ -629,7 +631,8 @@ fn past_stones(b: Bare, x: vec2f, w: vec2f, wide: f32) -> f32 {
   color *= 1. + (1.1*(s1 - 0.5)*whole + 0.16*(s2 - 0.5))*far_off;
 
   // where there is no sand
-  let ground = bare(p, s.skin.y*1.275 + max(piled.x, 0.), wide, s.skin.z, d.xy/min(d.z - dot(s.slope, d.xy), -0.035));
+  var ground = Bare(0., vec3f(0.), vec2f(0.), 0., 0., 0., 0.);
+  if BARE { ground = bare(p, s.skin.y*1.275 + max(piled.x, 0.), wide, s.skin.z, d.xy/min(d.z - dot(s.slope, d.xy), -0.035)); }
   if ground.many > 0. {
     color = mix(color, ground.color, ground.stone);
     slope = mix(slope, s.slope + ground.slope, ground.stone);

@@ -6,6 +6,7 @@ struct Outcrops {
   boxes: array<From_lamp, 4>, // the finest first, and each round the one before
   wide: array<vec4f, 3>, // the corner of a picture of the sand beside one of them; 1 / its side; which part of that is in use
   many: vec4f,           // how many there are of sand, and of the lamp; how long the longest shadow is, in meters
+  full: vec4f,           // for each of the lamp's 1 if there is anything in it
 }
 @group(2) @binding(0) var<uniform> o: Outcrops;
 @group(2) @binding(1) var dark_t: texture_depth_2d_array;
@@ -73,16 +74,16 @@ fn beside_rock(p: vec3f, off: vec3f, px: f32) -> f32 {
   let first = 0.6*SHARP/max(o.many.z, 1e-3); // the shadow has to be longer than that for one to be asked at all
   let in_a = within_dark(p, a);
   var dark = 0.;
-  if in_a > 0. { dark = in_a*hidden(p, off, a, b.from_.w, 1., 0, px); }
+  if in_a > 0. && o.full.x > 0. { dark = in_a*hidden(p, off, a, b.from_.w, 1., 0, px); }
   if dark > 0.99 { return 0.; }
   let in_b = within_dark(p, b);
-  if in_b > 0. && (in_a < 1. || b.from_.w*first < 1.) { dark += in_b*hidden(p, off, b, c.from_.w, 1. - in_a, 1, px); }
+  if in_b > 0. && o.full.y > 0. && (in_a < 1. || b.from_.w*first < 1.) { dark += in_b*hidden(p, off, b, c.from_.w, 1. - in_a, 1, px); }
   if dark > 0.99 { return 0.; }
   let in_c = within_dark(p, c);
-  if in_c > 0. && (in_b < 1. || c.from_.w*first < 1.) { dark += in_c*hidden(p, off, c, d.from_.w, 1. - in_b, 2, px); }
+  if in_c > 0. && o.full.z > 0. && (in_b < 1. || c.from_.w*first < 1.) { dark += in_c*hidden(p, off, c, d.from_.w, 1. - in_b, 2, px); }
   if dark > 0.99 { return 0.; }
   let in_d = within_dark(p, d);
-  if in_d > 0. && (in_c < 1. || d.from_.w*first < 1.) { dark += in_d*hidden(p, off, d, 1e6, 1. - in_c, 3, px); }
+  if in_d > 0. && o.full.w > 0. && (in_c < 1. || d.from_.w*first < 1.) { dark += in_d*hidden(p, off, d, 1e6, 1. - in_c, 3, px); }
   return sat(1. - dark);
 }
 // What sand has piled up beside them (`drifts.rs`): how much higher it lies, how that rises along both ways, and how much of

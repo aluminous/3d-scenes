@@ -635,7 +635,8 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   // ───── hollows, where the wind took out grain after grain: broad ones that lie along the layers ─────
   let bent = q + vec3f(0., 0., 0.9*sin(p.x*0.21 + 1.7*sin(p.y*0.17)));
   let a = turned_cloud(bent, vec2f(0.829, 0.559), vec2f(1./6.4, 1./2.1));
-  let b = turned_cloud(bent + 31.7, vec2f(-0.323, 0.946), vec2f(1./2.7, 1./0.93))*shown(px, 0.93);
+  var b = vec4f(0.);
+  if px < 0.42 { b = turned_cloud(bent + 31.7, vec2f(-0.323, 0.946), vec2f(1./2.7, 1./0.93))*shown(px, 0.93); }
   var e = vec4f(0.);
   if px < 0.12 { e = turned_cloud(bent + 17.3, vec2f(-0.904, -0.427), vec2f(1./1.06, 1./0.37))*shown(px, 0.37); }
   let deep = 0.62*a.w + 0.40*b.w + 0.18*e.w;
@@ -696,8 +697,9 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   let rubbed = 1. - smoothstep(0.3, 2.2, high + 0.8*c.tone);
   // water that ran down has left dark streaks, and beside them the rock is paler
   let runs = p + 0.13*e.w;
-  let run = smoothstep(-0.06, 0.34, turned_cloud(runs, vec2f(0.540, 0.841), vec2f(1./2.1, 1./39.)).w
-    + 0.55*turned_cloud(runs + 7.1, vec2f(-0.754, 0.657), vec2f(1./0.61, 1./13.)).w*shown(px, 0.61)) - 0.40;
+  var wet = turned_cloud(runs, vec2f(0.540, 0.841), vec2f(1./2.1, 1./39.)).w;
+  if px < 0.27 { wet += 0.55*turned_cloud(runs + 7.1, vec2f(-0.754, 0.657), vec2f(1./0.61, 1./13.)).w*shown(px, 0.61); }
+  let run = smoothstep(-0.06, 0.34, wet) - 0.40;
   let old = sat(0.54*age + 0.12*c.tone + has_skin(p, h, b.w) + 0.38*run*steep - 0.30*pit*steep + 0.80*lies - 0.9*fresh + 0.35*broken)*(1. - 0.6*rubbed);
   let tint = sat(0.5 + 0.55*layer.z*thin + 0.25*c.tone + 0.40*pack + 0.5*on.tone + 0.5*tone);
   let made_of = stone(tint, fine, pale);
@@ -836,6 +838,8 @@ fn thin_layers(w: f32, px: f32, thick: f32) -> vec3f {
 
 // Grains of sand that hold together, and how rough that is. Looked at from the side that shows most. In w: how light
 fn grit(p: vec3f, up: vec3f, n: vec3f, px: f32) -> vec4f {
+  // from afar all of it is one even tone
+  if px > 0.25 { return vec4f(0., 0., 0., 0.5); }
   let x = normalize(cross(up, vec3f(0.31, 0.95, 0.05)));
   let y = cross(up, x);
   let a = vec3f(dot(p, x), dot(p, y), dot(p, up));
@@ -845,17 +849,23 @@ fn grit(p: vec3f, up: vec3f, n: vec3f, px: f32) -> vec4f {
   var v = y;
   if w.x > w.y && w.x > w.z { at = a.yz; u = y; v = up; } else if w.y > w.z { at = a.xz; v = up; }
   let blur = log2(max(px*256., 0.001));
-  let turn = vec2f(0.8*at.x + 0.6*at.y, 0.8*at.y - 0.6*at.x);
-  let s = textureSampleLevel(noise_t, round_, turn/3.1, blur - 1.63);
-  let t = textureSampleLevel(noise_t, round_, at.yx/0.517, blur + 0.95);
+  let turn = vec2f(0.8*at.x + 0.6*at.y, 0.8*at.y - 0.6*at.x)/3.1;
+  let s = textureSampleLevel(noise_t, round_, turn, blur - 1.63);
   // how that goes up along both ways
   let e1 = max(0.024, px);
-  let e2 = max(0.004, px);
-  let s1 = vec2f(textureSampleLevel(noise_t, round_, (turn + vec2f(e1, 0.))/3.1, blur - 1.63).r, textureSampleLevel(noise_t, round_, (turn + vec2f(0., e1))/3.1, blur - 1.63).r) - s.r;
-  let t1 = vec2f(textureSampleLevel(noise_t, round_, (at.yx + vec2f(e2, 0.))/0.517, blur + 0.95).g, textureSampleLevel(noise_t, round_, (at.yx + vec2f(0., e2))/0.517, blur + 0.95).g) - t.g;
-  let g1 = vec2f(0.8*s1.x - 0.6*s1.y, 0.6*s1.x + 0.8*s1.y)/e1*0.20;
-  let g2 = t1.yx/e2*0.040;
-  let g = g1 + g2;
-  let light = 0.5 + 0.7*(s.g - 0.5) + 0.7*(t.b - 0.5)*(1. - smoothstep(0.002, 0.02, px)) + 0.3*(t.r - 0.5);
+  let s1 = vec2f(textureSampleLevel(noise_t, round_, turn + vec2f(e1/3.1, 0.), blur - 1.63).r, textureSampleLevel(noise_t, round_, turn + vec2f(0., e1/3.1), blur - 1.63).r) - s.r;
+  let much = 1. - smoothstep(0.12, 0.25, px);
+  var g = vec2f(0.8*s1.x - 0.6*s1.y, 0.6*s1.x + 0.8*s1.y)/e1*0.20*much;
+  var light = 0.5 + 0.7*(s.g - 0.5)*much;
+  // and the same again, finer
+  if px < 0.05 {
+    let few = 1. - smoothstep(0.025, 0.05, px);
+    let to = at.yx/0.517;
+    let t = textureSampleLevel(noise_t, round_, to, blur + 0.95);
+    let e2 = max(0.004, px);
+    let t1 = vec2f(textureSampleLevel(noise_t, round_, to + vec2f(e2/0.517, 0.), blur + 0.95).g, textureSampleLevel(noise_t, round_, to + vec2f(0., e2/0.517), blur + 0.95).g) - t.g;
+    g += t1.yx/e2*0.040*few;
+    light += 0.7*(t.b - 0.5)*(1. - smoothstep(0.002, 0.02, px)) + 0.3*(t.r - 0.5)*few;
+  }
   return vec4f(u*g.x + v*g.y, light);
 }

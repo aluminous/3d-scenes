@@ -2,8 +2,8 @@
 //! still where the land is even. They are chosen anew for every picture; the graphics card gets their corners and looks up the
 //! heights itself (`ground.wgsl`).
 
-use crate::land::{Land, Level, N};
-use crate::work::Work;
+use crate::land::{Land, Level, COVERED, N, SKIN};
+use crate::work::{Work, STOP};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -17,6 +17,8 @@ const LARGER: f32 = 4.;
 const ALL: f32 = 32768.;
 /// Farther than this the haze hides the land, or the next dune does.
 const REACH: f32 = 13000.;
+/// Under more sand than this, in meters, nothing of the hard ground can be seen: `bare` in `ground.wgsl`.
+const HIDDEN: f32 = 0.71;
 
 type V3 = [f32; 3];
 
@@ -54,6 +56,8 @@ impl Square {
 pub struct Blocks {
     /// Lowest and highest points of ever larger blocks. The smallest are `BLOCK` cells wide.
     spans: Vec<Vec<[f32; 2]>>,
+    /// Whether hard ground may look out of the sand in each of these. Nothing: nowhere.
+    bare: Vec<Vec<bool>>,
     /// How far off the land lies from flat cells, at most, for cells as wide as those of the level, twice as wide, and so on.
     /// Each block has `BENT` of them along its side.
     bends: Vec<Vec<f32>>,
@@ -107,7 +111,40 @@ impl Blocks {
         for k in 0..WIDER {
             bends.push(Self::bent(level, round, k, work).await);
         }
-        Self { spans: all, bends }
+        Self { spans: all, bare: Self::thin(level, round, work).await, bends }
+    }
+
+    /// In which blocks so little sand lies that the ground below may be seen.
+    async fn thin(level: &Level, round: bool, work: &mut Work) -> Vec<Vec<bool>> {
+        let thin = |cover: &u8| f32::from(*cover) / 255. * COVERED < HIDDEN;
+        if !level.skin.cover.iter().any(thin) {
+            return vec![];
+        }
+        work.step(STOP).await;
+        let (m, each) = (N / BLOCK, SKIN * BLOCK / N);
+        let on = |i: usize| if round { (i + SKIN - 1) & (SKIN - 1) } else { i.saturating_sub(1).min(SKIN - 1) };
+        let mut all = vec![Vec::with_capacity(m * m)];
+        for y in 0..m {
+            // what is seen between two points hangs on both
+            all[0].extend((0..m).map(|x| {
+                let row = |j: usize| &level.skin.cover[on(y * each + j) * SKIN..][..SKIN];
+                (0..each + 2).any(|j| (0..each + 2).any(|i| thin(&row(j)[on(x * each + i)])))
+            }));
+            work.step(8).await;
+        }
+        let mut m = m;
+        while m > 1 {
+            let (from, half) = (&all[all.len() - 1], m / 2);
+            let any = |i: usize| {
+                let at = i / half * 2 * m + i % half * 2;
+                from[at] || from[at + 1] || from[at + m] || from[at + m + 1]
+            };
+            let to = (0..half * half).map(any).collect();
+            all.push(to);
+            m = half;
+        }
+        work.stop().await;
+        all
     }
 
     /// How far off the middle of a cell lies from its ends, at most in each block, for cells `1 << k` times as wide.
@@ -154,22 +191,29 @@ impl Blocks {
         most * much.min(1.).powi(2)
     }
 
-    /// Between which heights the ground lies in a square, or in a little more of it. `at`: from the corner of the level.
-    fn span(&self, at: [f32; 2], size: f32, cell: f32) -> [f32; 2] {
+    /// The blocks that hold a square, or a little more: how much larger than the smallest they are, and their numbers. `at`:
+    /// from the corner of the level.
+    fn round(at: [f32; 2], size: f32, cell: f32) -> (usize, impl Iterator<Item = usize>) {
         let wanted = size / 2. / (cell * BLOCK as f32);
-        let k = (wanted.max(1.).log2().ceil() as usize).min(self.spans.len() - 1);
-        let m = N / BLOCK >> k;
+        let k = (wanted.max(1.).log2().ceil() as usize).min((N / BLOCK).ilog2() as usize);
+        let m = ((N / BLOCK) >> k) as isize;
         let wide = cell * (BLOCK << k) as f32;
         let [x, y] = at.map(|v| (v / wide).floor() as isize);
         let [x1, y1] = at.map(|v| ((v + size) / wide).floor() as isize);
-        let mut r = [f32::MAX, f32::MIN];
-        for j in y..=y1.min(y + m as isize - 1) {
-            for i in x..=x1.min(x + m as isize - 1) {
-                let b = self.spans[k][(j & (m as isize - 1)) as usize * m + (i & (m as isize - 1)) as usize];
-                r = [r[0].min(b[0]), r[1].max(b[1])];
-            }
-        }
-        r
+        let on = move |i: isize| (i & (m - 1)) as usize;
+        (k, (y..=y1.min(y + m - 1)).flat_map(move |j| (x..=x1.min(x + m - 1)).map(move |i| on(j) * m as usize + on(i))))
+    }
+
+    /// Between which heights the ground lies in a square.
+    fn span(&self, at: [f32; 2], size: f32, cell: f32) -> [f32; 2] {
+        let (k, all) = Self::round(at, size, cell);
+        all.map(|i| self.spans[k][i]).fold([f32::MAX, f32::MIN], |r, b| [r[0].min(b[0]), r[1].max(b[1])])
+    }
+
+    /// Whether hard ground may look out of the sand in it.
+    fn bare(&self, at: [f32; 2], size: f32, cell: f32) -> bool {
+        let (k, mut all) = Self::round(at, size, cell);
+        self.bare.get(k).is_some_and(|bare| all.any(|i| bare[i]))
     }
 }
 
@@ -214,54 +258,53 @@ impl Ground {
         (far * far - above * above).max(0.).sqrt()
     }
 
+    /// The levels of the land that show in a square, the finest first: what is known of each, where the corner of the square
+    /// lies in it, and how wide its cells are.
+    fn there<'a>(&'a self, land: &'a Land, s: &Square) -> impl Iterator<Item = (&'a Blocks, [f32; 2], f32)> {
+        let (at, size) = ([self.middle[0] + s.at[0], self.middle[1] + s.at[1]], s.size);
+        let mut whole = false;
+        let all = land.levels.iter().zip(&self.blocks).enumerate().rev();
+        all.filter_map(move |(k, (level, blocks))| {
+            let lo = [at[0] - level.corner[0], at[1] - level.corner[1]];
+            // nothing of a wider level is left to be seen where a finer one is whole
+            if whole || k > 0 && lo.iter().any(|v| v + size < 0. || *v > level.side()) {
+                return None;
+            }
+            let end = |i: usize| [at[0] + size * (i % 2) as f32, at[1] + size * (i / 2) as f32];
+            whole = (0..4).map(end).all(|[x, y]| land.weight(k, x, y) >= 1.);
+            Some((&**blocks, lo, level.cell))
+        })
+    }
+
     /// How far off the land lies from the cells of a square, at most.
     fn bend(&self, land: &Land, s: &Square) -> f32 {
-        let at = [self.middle[0] + s.at[0], self.middle[1] + s.at[1]];
-        let [_, more] = land.piled(at, s.size);
+        let [_, more] = land.piled([self.middle[0] + s.at[0], self.middle[1] + s.at[1]], s.size);
         if more > 0. {
             return f32::MAX;
         }
-        let mut most = 0f32;
-        for (k, level) in land.levels.iter().enumerate().rev() {
-            let lo = [at[0] - level.corner[0], at[1] - level.corner[1]];
-            if k > 0 && lo.iter().any(|v| v + s.size < 0. || *v > level.side()) {
-                continue;
-            }
-            most = most.max(self.blocks[k].bend(lo, s.size / SIDE as f32, level.cell));
-            if (0..4).all(|i| land.weight(k, at[0] + s.size * (i % 2) as f32, at[1] + s.size * (i / 2) as f32) >= 1.) {
-                break;
-            }
-        }
-        most
+        self.there(land, s).map(|(blocks, at, cell)| blocks.bend(at, s.size / SIDE as f32, cell)).fold(0., f32::max)
+    }
+
+    /// Whether hard ground may look out of the sand in a square.
+    fn bare(&self, land: &Land, s: &Square) -> bool {
+        self.there(land, s).any(|(blocks, at, cell)| blocks.bare(at, s.size, cell))
     }
 
     /// Between which heights the ground lies in a square, at the widest.
     fn span(&self, land: &Land, s: &Square) -> [f32; 2] {
         let at = [self.middle[0] + s.at[0], self.middle[1] + s.at[1]];
-        let ends = [at, [at[0] + s.size, at[1]], [at[0], at[1] + s.size], [at[0] + s.size, at[1] + s.size]];
         let mut r = [f32::MAX, f32::MIN];
-        for (k, level) in land.levels.iter().enumerate().rev() {
-            let own = |v: [f32; 2]| [v[0] - level.corner[0], v[1] - level.corner[1]];
-            let (lo, hi) = (own(ends[0]), own(ends[3]));
-            if k > 0 && (0..2).any(|i| hi[i] < 0. || lo[i] > level.side()) {
-                continue;
-            }
-            if s.size < level.cell * 2. {
+        for (blocks, lo, cell) in self.there(land, s) {
+            if s.size < cell * 2. {
                 // so small that blocks say little about it
-                let mid = [at[0] + s.size / 2., at[1] + s.size / 2.];
-                for p in ends.iter().chain([&mid]) {
-                    let h = land.height(p[0], p[1]);
-                    r = [r[0].min(h), r[1].max(h)];
+                for [x, y] in [[0., 0.], [1., 0.], [0., 1.], [1., 1.], [0.5, 0.5]] {
+                    let h = land.height(at[0] + x * s.size, at[1] + y * s.size);
+                    r = [r[0].min(h - s.size * 0.2), r[1].max(h + s.size * 0.2)];
                 }
-                r = [r[0] - s.size * 0.2, r[1] + s.size * 0.2];
                 break;
             }
-            let b = self.blocks[k].span(lo, s.size, level.cell);
+            let b = blocks.span(lo, s.size, cell);
             r = [r[0].min(b[0]), r[1].max(b[1])];
-            // nothing of a wider level is left to be seen where a finer one is whole
-            if ends.iter().all(|p| land.weight(k, p[0], p[1]) >= 1.) {
-                break;
-            }
         }
         let more = land.piled(at, s.size);
         // ripples stand out a little
@@ -273,9 +316,9 @@ impl Ground {
     }
 
     /// Puts what is to be drawn into `out`, more or less from near to far: corner, size of a cell, and how far away the square
-    /// it is a quarter of takes over.
-    pub fn choose(&self, land: &Land, view: &View, out: &mut Vec<[f32; 4]>) {
-        out.clear();
+    /// it is a quarter of takes over. First those with nothing but sand, then those where hard ground may look out.
+    pub fn choose(&self, land: &Land, view: &View, out: &mut [Vec<[f32; 4]>; 2]) {
+        out.iter_mut().for_each(Vec::clear);
         let mut open = vec![(Self::all(), 1e9)];
         while let Some((s, until)) = open.pop() {
             if s.near(view.eye) > REACH || self.veil.hidden.contains(&s.key()) {
@@ -292,7 +335,8 @@ impl Ground {
             if s.near(view.eye) < cut {
                 open.extend(s.quarters(view.eye).map(|q| (q, cut)));
             } else {
-                out.push([s.at[0], s.at[1], s.size / SIDE as f32, until]);
+                let to = &mut out[usize::from(self.bare(land, &s))];
+                to.push([s.at[0], s.at[1], s.size / SIDE as f32, until]);
             }
         }
     }
@@ -472,9 +516,9 @@ mod tests {
             let a = turn as f32 * std::f32::consts::FRAC_PI_2;
             let (s, c) = a.sin_cos();
             let v = View { planes: [[c, s, 0.], [-s, c, 0.], [c, s, 0.], [-s, c, 0.]], ..*v };
-            let mut part = vec![];
+            let mut part = Default::default();
             g.choose(land, &v, &mut part);
-            out.extend(part.iter().map(|p| Square { at: [p[0], p[1]], size: p[2] * SIDE as f32 }));
+            out.extend(part.iter().flatten().map(|p| Square { at: [p[0], p[1]], size: p[2] * SIDE as f32 }));
         }
         out
     }
@@ -527,6 +571,35 @@ mod tests {
                 let h = land.height(middle[0] + u, middle[1] + v);
                 assert!(h >= lo && h <= hi, "{size} m: {h} is not in {lo}..{hi}");
             }
+        }
+    }
+
+    /// Nowhere in a square that says so may the ground below look out, and most of them say so.
+    #[test]
+    fn sand_hides_the_ground() {
+        for (which, middle) in [(Which::Rocks, [360., 1870.]), (Which::Crest, [2200., 1250.])] {
+            let land = load(which);
+            let g = Ground::new(blocks(&land), middle);
+            let (mut bare, mut all) = (0, 0);
+            for i in 0..20_000u32 {
+                let r = |k: u32| (i.wrapping_mul(0x9e37_79b9).rotate_left(k * 7) % 10007) as f32 / 10007.;
+                let size = 1000. / 2f32.powi((i % 14) as i32);
+                let s = Square { at: [(r(1) - 0.5) * 1800., (r(2) - 0.5) * 1800.], size };
+                all += 1;
+                if g.bare(&land, &s) {
+                    bare += 1;
+                    continue;
+                }
+                for k in 0..40 {
+                    let p = [0.618, 0.755].map(|by| (k as f32 * by).fract() * size);
+                    let p = [0, 1].map(|i| middle[i] + s.at[i] + p[i]);
+                    let shows = |k: usize| land.weight(k, p[0], p[1]) > 0. && land.levels[k].bare(p) > 0.;
+                    let finest = (0..land.levels.len()).rev().find(|k| land.weight(*k, p[0], p[1]) >= 1.).unwrap();
+                    assert!((finest..land.levels.len()).all(|k| !shows(k)), "{size} m: {p:?} lies bare");
+                }
+            }
+            println!("{bare} of {all} squares may show hard ground");
+            assert!(bare < all / 2 && (bare > 0 || which == Which::Crest), "{bare} of {all}");
         }
     }
 

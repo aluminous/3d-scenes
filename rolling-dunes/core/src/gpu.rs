@@ -204,6 +204,11 @@ impl Gpu {
     }
 
     pub fn pipeline(&self, look: &Look) -> RenderPipeline {
+        self.pipeline_with(look, &[])
+    }
+
+    /// `constants`: what the shader leaves open (`override`) for what is seen.
+    pub fn pipeline_with(&self, look: &Look, constants: &[(&str, f64)]) -> RenderPipeline {
         let module = look.module;
         let buffers: Vec<_> = look.buffers.iter().cloned().map(Some).collect();
         self.device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -231,7 +236,7 @@ impl Gpu {
             fragment: Some(FragmentState {
                 module,
                 entry_point: Some(look.fragment),
-                compilation_options: Default::default(),
+                compilation_options: PipelineCompilationOptions { constants, ..Default::default() },
                 targets: &[Some(ColorTargetState {
                     format: look.target,
                     blend: look.blend,

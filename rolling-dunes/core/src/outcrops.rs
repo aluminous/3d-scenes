@@ -133,6 +133,8 @@ struct Beside {
     wide: [[f32; 4]; PILES],
     /// How many there are of sand, and of the lamp, and how long the longest shadow is, in meters.
     many: [f32; 4],
+    /// For each picture of the lamp 1 if there is anything in it.
+    full: [f32; SHOTS],
 }
 
 /// For each point of a cut triangle: which part of the way it is to the second and to the third corner, and 1 if the triangle is
@@ -920,6 +922,7 @@ impl Outcrops {
             new = true;
             let rows = shot.rows();
             self.known.boxes[k] = rows;
+            self.known.full[k] = if self.taken[k].draws.is_empty() { 0. } else { 1. };
             self.known.many[1..3].copy_from_slice(&[SHOTS as f32, self.crowd.high / (-shot.to[2]).max(0.01)]);
             let t = &self.taken[k];
             // nobody sees chips there that are smaller than a point
