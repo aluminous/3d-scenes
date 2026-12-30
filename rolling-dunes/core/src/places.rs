@@ -1,5 +1,6 @@
 //! The places one can look from.
 
+use crate::land::Land;
 use crate::lens::over_grains;
 
 /// A landscape and its finer parts (`grow`).
@@ -19,6 +20,8 @@ pub struct Place {
     /// Where the viewer stands, in meters from the corner of the land, and how high above the ground.
     pub at: [f32; 2],
     pub up: f32,
+    /// One stands on a rock there, not on the sand.
+    pub on_rock: bool,
     /// Here the eye is as high as the grains need it (`Place::high`), and not `up`.
     pub grains: bool,
     /// The way we look, in degrees from x toward y, and up.
@@ -54,6 +57,16 @@ impl Place {
             self.up
         }
     }
+
+    /// The height of what one stands on at the viewpoint. `land`: with its rocks, or a place on one of them is not known yet.
+    pub fn foot(&self, land: &Land) -> f64 {
+        let at = self.at.map(f64::from);
+        if self.on_rock {
+            land.exact_floor(at)
+        } else {
+            land.exact(at)
+        }
+    }
 }
 
 const ANY: Place = Place {
@@ -61,6 +74,7 @@ const ANY: Place = Place {
     land: Which::Crest,
     at: [0.; 2],
     up: 2.,
+    on_rock: false,
     grains: false,
     to: 0.,
     pitch: 0.,

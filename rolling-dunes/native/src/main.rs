@@ -150,6 +150,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         p.at = shot.pair("at", '/').unwrap_or(p.at);
         p.to = shot.number("to", p.to);
         p.up = shot.number("up", p.up);
+        p.on_rock = shot.number("rock", f32::from(u8::from(p.on_rock))) > 0.;
         p.grains &= !shot.0.contains_key("up");
         p.pitch = shot.number("pitch", p.pitch);
         p.view = shot.number("view", p.view);

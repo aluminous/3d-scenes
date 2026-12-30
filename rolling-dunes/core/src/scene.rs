@@ -209,7 +209,7 @@ pub struct Scene {
     one: BindGroupLayout,
     two: BindGroupLayout,
     four: BindGroupLayout,
-    samplers: [Sampler; 2],
+    samplers: [Sampler; 3],
     /// The ripples, noise, single grains, and the face of the moon.
     patterns: [TextureView; 4],
     /// The ground, the sky and rock, with several samples a pixel and with one. Each is made when it is needed.
@@ -369,7 +369,7 @@ pub fn load(which: Which) -> Land {
 }
 
 /// What every land needs for its pictures.
-type Shared<'a> = (&'a BindGroupLayout, &'a Sky, &'a Buffer, &'a [Sampler; 2], &'a [TextureView; 4]);
+type Shared<'a> = (&'a BindGroupLayout, &'a Sky, &'a Buffer, &'a [Sampler; 3], &'a [TextureView; 4]);
 
 impl Scene {
     pub fn new(gpu: Gpu, format: TextureFormat, effort: Effort, size: [u32; 2], place: usize) -> Self {
@@ -383,23 +383,27 @@ impl Scene {
             both,
             &[
                 Uniform, Uniform, sampler, sampler, Layers, Texture, Layers, Layers, Layers, Layers, Texture, Texture,
-                Exact, Texture, Texture, Texture,
+                Exact, Texture, Texture, Texture, sampler,
             ],
         );
         let one = gpu.layout("one", ShaderStages::FRAGMENT, &[Texture]);
         let two = gpu.layout("two", ShaderStages::FRAGMENT, &[Texture; 2]);
         let four = gpu.layout("four", ShaderStages::FRAGMENT, &[Texture; 4]);
-        let samplers = [AddressMode::ClampToEdge, AddressMode::Repeat].map(|mode| {
-            gpu.device.create_sampler(&SamplerDescriptor {
-                address_mode_u: mode,
-                address_mode_v: mode,
-                mag_filter: FilterMode::Linear,
-                min_filter: FilterMode::Linear,
-                mipmap_filter: MipmapFilterMode::Linear,
-                anisotropy_clamp: if mode == AddressMode::Repeat { 8 } else { 1 },
-                ..Default::default()
-            })
-        });
+        let linear = SamplerDescriptor {
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            mipmap_filter: MipmapFilterMode::Linear,
+            ..Default::default()
+        };
+        let mode = AddressMode::Repeat;
+        let round = SamplerDescriptor { address_mode_u: mode, address_mode_v: mode, ..linear };
+        // the last one is for `textureGather`: not all graphics cards leave the smaller pictures alone there by themselves
+        let samplers = [
+            linear,
+            SamplerDescriptor { anisotropy_clamp: 8, ..round.clone() },
+            SamplerDescriptor { lod_max_clamp: 0., mipmap_filter: MipmapFilterMode::Nearest, ..round },
+        ]
+        .map(|s| gpu.device.create_sampler(&s));
         let common = metalfx::brighter(format) + COMMON;
         let haze = Haze::new(&gpu, &common, &sky, &frame, &samplers);
         let module = |name: &str, text: &str| gpu.module(name, &format!("{common}{text}"));
@@ -484,8 +488,9 @@ impl Scene {
         let shared = (&layout, &sky, &frame, &samplers, &patterns);
         let mut here = Self::go(&gpu, shared, (Origin::default(), place), p, land);
         here.flight = flight;
-        let mut outcrops = Outcrops::new(&gpu, &rock);
+        let mut outcrops = Outcrops::new(&gpu, &rock, (&patterns[1], &samplers[2]));
         outcrops.enter(&gpu, p.at, &mut here.land);
+        here.eyes = Self::eyes(&here.land, &p).into();
         let terrain = Terrain::new(Origin::default());
         let mut land = [None, None];
         let mut up = None;
@@ -1000,7 +1005,13 @@ impl Scene {
         let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
         self.here = Self::go(&self.gpu, shared, (origin, place), p, land);
         self.here.flight = flight;
+        self.settle(&p);
+    }
+
+    /// The rocks come as well.
+    fn settle(&mut self, p: &Place) {
         self.outcrops.enter(&self.gpu, p.at, &mut self.here.land);
+        self.here.eyes = Self::eyes(&self.here.land, p).into();
         self.focus = None;
         self.forget();
     }
@@ -1024,11 +1035,6 @@ impl Scene {
         pictures: Pictures,
     ) -> Here {
         let (_, _, _, samplers, patterns) = shared;
-        // one may stand anywhere on the way from the first page to the last
-        let (s, c) = p.to.to_radians().sin_cos();
-        let first = land.exact(p.at.map(f64::from)) + f64::from(p.up);
-        let eyes = [-1., -0.5, 0., 0.5, 1.]
-            .map(|k: f32| Self::eye(&land, &p, [s * p.page[0] * k, -c * p.page[0] * k], first).map(|v| v as f32));
         let slides = p.slides.map(|(edge, down, _)| Slides::new(gpu, &land, edge, down, &patterns[1], samplers));
         let group = Self::group(gpu, shared, &pictures, slides.as_ref());
         Here {
@@ -1036,7 +1042,7 @@ impl Scene {
             place,
             as_it_is: p,
             ground: Ground::new(atlas.charts.iter().map(|c| c.blocks.clone()).collect(), p.at),
-            eyes: eyes.into(),
+            eyes: Self::eyes(&land, &p).into(),
             crest_pieces: gpu.filled("crests", BufferUsages::VERTEX, &atlas.crests.all),
             crests: atlas.crests,
             charts: atlas.charts,
@@ -1066,9 +1072,7 @@ impl Scene {
     pub fn try_land(&mut self, place: usize, p: Place, land: Land) {
         let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
         self.here = Self::go(&self.gpu, shared, (Origin::default(), place), p, land);
-        self.outcrops.enter(&self.gpu, p.at, &mut self.here.land);
-        self.focus = None;
-        self.forget();
+        self.settle(&p);
     }
 
     /// What the shaders read.
@@ -1099,15 +1103,23 @@ impl Scene {
                 seen(moon),
                 // or anything, where nothing slides
                 seen(slides.map_or(noise, Slides::look)),
+                BindingResource::Sampler(&samplers[2]),
             ],
         )
     }
 
-    /// The eye of somebody who has gone aside from the viewpoint, where it is `first` high: as high, but not in the sand.
-    fn eye(land: &Land, p: &Place, aside: [f32; 2], first: f64) -> [f64; 3] {
+    /// The eye of somebody who has gone aside from the viewpoint: as high as there, but not in the ground.
+    fn eye(land: &Land, p: &Place, aside: [f32; 2]) -> [f64; 3] {
         let [x, y] = aside.map(f64::from);
         let ground = land.exact_floor([f64::from(p.at[0]) + x, f64::from(p.at[1]) + y]);
-        [x, y, first.max(ground + f64::from(p.up) * 0.7)]
+        [x, y, (p.foot(land) + f64::from(p.up)).max(ground + f64::from(p.up) * 0.7)]
+    }
+
+    /// One may stand anywhere on the way from the first page to the last.
+    fn eyes(land: &Land, p: &Place) -> [V3; 5] {
+        let (s, c) = p.to.to_radians().sin_cos();
+        [-1., -0.5, 0., 0.5, 1.]
+            .map(|k: f32| Self::eye(land, p, [s * p.page[0] * k, -c * p.page[0] * k]).map(|v| v as f32))
     }
 
     /// The picture of soft noise that the gusts are made of.
@@ -1187,8 +1199,7 @@ impl Scene {
                 let to = p.to.to_radians();
                 let gone = [to.sin() * now.aside * p.page[0], -to.cos() * now.aside * p.page[0]];
                 p.up = p.high(size);
-                let eye =
-                    Self::eye(&self.here.land, &p, gone, self.here.land.exact(p.at.map(f64::from)) + f64::from(p.up));
+                let eye = Self::eye(&self.here.land, &p, gone);
                 let to = p.to - now.aside * p.page[1] - now.lean[0];
                 (Lens::new(eye, to, fit(p.pitch, size) + now.lean[1], p.view, size), p.up)
             }
@@ -1407,7 +1418,9 @@ impl Scene {
             pass.set_pipeline(&self.glare[way]);
             pass.draw(0..3, 0..1);
         }
-        let hop = up_ < 5. && now.wind > 0.05;
+        // none of them gets up to somebody on a rock
+        let sand = here.land.exact([0, 1].map(|k| f64::from(p.at[k]) + exact[k]));
+        let hop = exact[2] - sand < 5. && now.wind > 0.05;
         if hop {
             self.hops.step(gpu, &mut encoder, &here.group);
         }

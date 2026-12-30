@@ -116,7 +116,7 @@ impl Camera {
             home: *p,
             want: stand,
             is: stand,
-            under: land.exact(p.at.map(f64::from)),
+            under: p.foot(land),
             hold: None,
             held: false,
             pace: PACE.0,

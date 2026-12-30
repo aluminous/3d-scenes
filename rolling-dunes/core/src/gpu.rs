@@ -166,16 +166,33 @@ impl Gpu {
     }
 
     pub fn layout(&self, label: &str, visibility: ShaderStages, kinds: &[Kind]) -> BindGroupLayout {
-        let entries: Vec<_> = (0..)
-            .zip(kinds)
+        self.layout_of(label, visibility, (0..).zip(kinds.iter().copied()))
+    }
+
+    /// With the number that each has in the shader.
+    pub fn layout_of(
+        &self,
+        label: &str,
+        visibility: ShaderStages,
+        kinds: impl Iterator<Item = (u32, Kind)>,
+    ) -> BindGroupLayout {
+        let entries: Vec<_> = kinds
             .map(|(binding, kind)| BindGroupLayoutEntry { binding, visibility, ty: kind.ty(), count: None })
             .collect();
         self.device.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some(label), entries: &entries })
     }
 
     pub fn bind(&self, label: &str, layout: &BindGroupLayout, resources: &[BindingResource]) -> BindGroup {
-        let entries: Vec<_> =
-            (0..).zip(resources).map(|(binding, r)| BindGroupEntry { binding, resource: r.clone() }).collect();
+        self.bind_of(label, layout, (0..).zip(resources.iter().cloned()))
+    }
+
+    pub fn bind_of<'a>(
+        &self,
+        label: &str,
+        layout: &BindGroupLayout,
+        resources: impl Iterator<Item = (u32, BindingResource<'a>)>,
+    ) -> BindGroup {
+        let entries: Vec<_> = resources.map(|(binding, resource)| BindGroupEntry { binding, resource }).collect();
         self.device.create_bind_group(&BindGroupDescriptor { label: Some(label), layout, entries: &entries })
     }
 

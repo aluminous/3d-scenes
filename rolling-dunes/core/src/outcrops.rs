@@ -489,14 +489,16 @@ pub struct Outcrops {
 }
 
 impl Outcrops {
-    /// `module`: of `rock.wgsl`.
-    pub fn new(gpu: &Gpu, module: &ShaderModule) -> Self {
+    /// `module`: of `rock.wgsl`. `noise`: the picture of it, and how that is read.
+    pub fn new(gpu: &Gpu, module: &ShaderModule, noise: (&TextureView, &Sampler)) -> Self {
         let layout = gpu.layout(
             "beside rocks",
             ShaderStages::VERTEX_FRAGMENT,
             &[Kind::Uniform, Kind::Depths, Kind::Nearest, Kind::Layers],
         );
-        let lamp = gpu.layout("lamp", ShaderStages::VERTEX, &[Kind::Uniform]);
+        // with the numbers that `common.wgsl` gives them
+        let lamp = [(0, Kind::Uniform), (11, Kind::Texture), (16, Kind::Sampler)];
+        let lamp = gpu.layout_of("lamp", ShaderStages::VERTEX, lamp.into_iter());
         let own = gpu.layout("rock", ShaderStages::VERTEX, &[Kind::Input]);
         let (mut points, mut order, mut cuts) = (vec![], vec![], vec![]);
         for n in CUTS {
@@ -538,13 +540,19 @@ impl Outcrops {
         );
         let taken = std::array::from_fn(|k| {
             let buffer = gpu.buffer("lamp", BufferUsages::UNIFORM, 80);
+            let bound = [
+                (0, buffer.as_entire_binding()),
+                (11, BindingResource::TextureView(noise.0)),
+                (16, BindingResource::Sampler(noise.1)),
+            ];
+            let group = gpu.bind_of("lamp", &lamp, bound.into_iter());
             Taken {
                 shot: None,
                 next: None,
                 changed: false,
                 list: gpu.buffer("rocks to draw", BufferUsages::VERTEX, 1 << 14),
                 draws: vec![],
-                group: gpu.bind("lamp", &lamp, &[buffer.as_entire_binding()]),
+                group,
                 buffer,
                 view: dark.create_view(&TextureViewDescriptor {
                     dimension: Some(TextureViewDimension::D2),
@@ -759,13 +767,10 @@ impl Outcrops {
                         lists[0].push(own << 12 | bits);
                         continue;
                     }
+                    // chips have to be where the eye sees them, or some would lie in the shade of what is not there
                     let (cuts, what) = cut(own, &form.points[number as usize], |p, q| {
                         let way = less(p, q);
-                        if dot(way, way) > 1.5 * 1.5 {
-                            2.
-                        } else {
-                            1.
-                        }
+                        (dot(way, way).sqrt() / (15. * point).max(0.3)).min(4.)
                     });
                     lists[cuts].push(what);
                 }

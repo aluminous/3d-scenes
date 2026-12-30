@@ -354,6 +354,17 @@ struct Column {
     top: f32,
 }
 
+/// One point of the grid.
+#[derive(Clone, Copy, Default)]
+struct Point {
+    /// How far inside the rock it lies, in meters, less than 0 outside; and the same as `Stands::keep` wants to know it.
+    inside: f32,
+    thick: f32,
+    /// How much of the sky a hollow there lets in, and how long ago it broke.
+    open: f32,
+    age: f32,
+}
+
 impl Plan {
     fn point(&self, i: usize) -> [f32; 2] {
         [self.from[0] + (i % self.n[0]) as f32 * self.cell, self.from[1] + (i / self.n[0]) as f32 * self.cell]
@@ -510,9 +521,12 @@ pub(crate) async fn raise(
     let mut stands = Stands::new(n);
     let few = ((7. * size / cell).powi(2) as usize).max(7);
     let (mut now, mut set) = (0, u32::MAX);
+    // the one below, the one that is next to go on the surface, and the one above that
+    let [mut below, mut this, mut above] = [(); 3].map(|()| vec![Point::default(); all]);
     let mut values = vec![0f32; all];
     let mut thick = vec![0f32; all];
-    for k in 0..many {
+    let mut kinds = [0; 2];
+    for k in 0..=many {
         let w = (first + k as f32) * cell;
         let at = layers.0.iter().position(|p| w < p.to).unwrap_or(layers.0.len() - 1);
         while now <= at {
@@ -523,14 +537,13 @@ pub(crate) async fn raise(
             now += 1;
         }
         let pack = &layers.0[at];
-        let (below, above) = (w - pack.from, pack.to - w);
+        let (up, down) = (w - pack.from, pack.to - w);
         // where one pack lies on the other the softest layers are, and there the wall goes in
-        let worn = bent(below, pack.round[0])
-            + bent(above, pack.round[1])
-            + pack.groove * (1. - below / (0.5 + 0.7 * size)).max(0.);
+        let worn =
+            bent(up, pack.round[0]) + bent(down, pack.round[1]) + pack.groove * (1. - up / (0.5 + 0.7 * size)).max(0.);
         let (s, c) = (w / (3.1 * size)).sin_cos();
         let blunt = size * if pack.kind == 1 { 3.4 } else { 1.7 };
-        for ((v, thick), p) in values.iter_mut().zip(&mut thick).zip(&plan.points) {
+        for (to, p) in above.iter_mut().zip(&plan.points) {
             let h = ((w - p.sand) / (6.5 * size)).clamp(0., 1.);
             let uneven = p.rough[0] * c + p.rough[1] * s;
             let less = worn + uneven + p.foot * 4. * h * (1. - h);
@@ -544,20 +557,44 @@ pub(crate) async fn raise(
             if w > p.beyond {
                 own = least(own, p.shut - p.back - 0.7 * (worn + p.groove + p.relief + uneven), 5. * blunt);
             }
-            // beyond a joint it goes on in the next piece, and that holds it, too
-            *thick = if p.shut < 1.5 * cell && w < p.beyond { 1e3 } else { own };
-            *v = own.min(p.shut);
-        }
-        work.step(all as u32 / 90).await;
-        stands.keep(&mut values, &thick, 3. * size, few, 0.3 * cell);
-        work.step(all as u32 / 200).await;
-        surface.next(k, w, &values, &plan, |i| {
-            let p = &plan.points[i];
             // hollows see less of the sky
             let hole = (p.groove + p.relief + worn) / (2.4 * size);
-            (1. / (1. + 0.55 * hole * hole), pack.kind, p.age)
-        });
-        work.step(all as u32 / 24 + 1).await;
+            *to = Point {
+                inside: own.min(p.shut),
+                // beyond a joint it goes on in the next piece, and that holds it, too
+                thick: if p.shut < 1.5 * cell && w < p.beyond { 1e3 } else { own },
+                open: 1. / (1. + 0.55 * hole * hole),
+                age: p.age,
+            };
+        }
+        work.step(all as u32 / 90).await;
+        kinds = [kinds[1], pack.kind];
+        if k > 0 {
+            // What sticks out at one height alone is a thorn, and what goes in there a slit: neither lasts. And what leans
+            // out too far over nothing breaks off
+            for (i, p) in this.iter().enumerate() {
+                let (a, b) = (if k > 1 { below[i].inside } else { p.inside }, above[i].inside);
+                let (low, high) = (a.min(b) - 0.3 * cell, a.max(b) + 0.3 * cell);
+                let mut hangs = f32::MAX;
+                if k > 1 && a <= 0. && p.inside > 0. {
+                    let beside = [1, n[0]].into_iter().flat_map(|d| [i.checked_sub(d), Some(i + d)]).flatten();
+                    let held = beside.filter_map(|i| below.get(i)).any(|p| p.inside > 0.);
+                    hangs = if held { a + 0.7 * cell } else { -0.3 * cell };
+                }
+                values[i] = p.inside.clamp(low, high).min(hangs);
+                thick[i] = if p.thick >= 1e3 { p.thick } else { p.thick.clamp(low, high).min(hangs) };
+            }
+            stands.keep(&mut values, &thick, 3. * size, few, 0.3 * cell);
+            work.step(all as u32 / 150).await;
+            for (p, v) in this.iter_mut().zip(&values) {
+                p.inside = *v;
+            }
+            let height = (first + (k - 1) as f32) * cell;
+            surface.next(k - 1, height, &values, &plan, |i| (this[i].open, kinds[0], this[i].age));
+            work.step(all as u32 / 24 + 1).await;
+        }
+        std::mem::swap(&mut below, &mut this);
+        std::mem::swap(&mut this, &mut above);
     }
     surface.smooth();
     work.stop().await;

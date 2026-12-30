@@ -50,6 +50,7 @@ struct Light {
 @group(0) @binding(13) var tile_t: texture_2d<f32>; // `tile.wgsl`
 @group(0) @binding(14) var moon_t: texture_2d<f32>; // `moon.rs`
 @group(0) @binding(15) var slide_t: texture_2d<f32>; // `slides.wgsl`
+@group(0) @binding(16) var finest_: sampler; // for `textureGather`
 
 const PI = 3.14159265;
 fn sat(x: f32) -> f32 { return clamp(x, 0., 1.); }

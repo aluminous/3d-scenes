@@ -83,7 +83,7 @@ impl Slides {
         edge: [f32; 2],
         down: f32,
         noise: &TextureView,
-        samplers: &[Sampler; 2],
+        samplers: &[Sampler; 3],
     ) -> Self {
         use Kind::{Sampler, Texture, Uniform};
         let (s, c) = down.to_radians().sin_cos();
