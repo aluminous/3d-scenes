@@ -776,8 +776,9 @@ impl Scene {
         self.screen.small.as_ref().map_or(self.screen.size, |s| s.size)
     }
 
-    /// How many triangles of rock were drawn last, and in how many steps.
-    pub fn rocks(&self) -> [usize; 2] {
+    /// How many triangles of rock were drawn last, in how many steps, how many of them for their shadows, near to far, and for
+    /// how many there is room and how many there are.
+    pub fn rocks(&self) -> ([usize; 2], [usize; 4], [usize; 2]) {
         self.outcrops.count()
     }
 
@@ -1263,7 +1264,7 @@ impl Scene {
         self.chosen.truncate(SQUARES);
         self.gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&self.chosen));
 
-        self.outcrops.choose(&self.gpu, &mut self.here.land, eye, &lens.planes(), pixel, lamp);
+        self.outcrops.choose(&self.gpu, &mut self.here.land, eye, up_, &lens.planes(), pixel, lamp);
 
         let here = &self.here;
         let land = &here.land;

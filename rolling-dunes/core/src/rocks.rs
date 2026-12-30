@@ -649,7 +649,7 @@ async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], finest: f32, m
             (heap, None, fallen, thick)
         }
         Some(m) => {
-            let cell = finest.max(walls::FINEST);
+            let cell = finest;
             let reach = m.reach() + 24.;
             let from = [0, 1].map(|k| at[k] - middle[k] - reach);
             let tops = Raster::new(from, from.map(|v| v + 2. * reach), cell.max(1.), NONE);

@@ -25,9 +25,9 @@ pub enum Kind {
     /// Layers of numbers that are read one by one, never blended.
     Exact,
     Sampler,
-    /// Layers of depths, and what compares them with another depth.
+    /// Layers of depths, and what finds the nearest four of them.
     Depths,
-    Compare,
+    Nearest,
     /// Layers that a compute shader writes.
     Canvas,
 }
@@ -58,7 +58,7 @@ impl Kind {
                 view_dimension: D2Array,
                 multisampled: false,
             },
-            Kind::Compare => BindingType::Sampler(SamplerBindingType::Comparison),
+            Kind::Nearest => BindingType::Sampler(SamplerBindingType::NonFiltering),
             Kind::Canvas => BindingType::StorageTexture {
                 access: StorageTextureAccess::WriteOnly,
                 format: LIGHT,

@@ -241,10 +241,10 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     }
     let all = start.elapsed().as_secs_f32();
     let frames = shot.number("frames", 0.) as u32;
-    let [triangles, steps] = scene.rocks();
+    let ([triangles, steps], dark, [room, used]) = scene.rocks();
     let squares = scene.squares();
     let mut told = format!(
-        "{all:.2} s, {entered:.2} of them to get there, {squares} squares of ground, {triangles} triangles of rock in {steps} steps"
+        "{all:.2} s, {entered:.2} of them to get there, {squares} squares of ground, {triangles} triangles of rock in {steps} steps, {dark:?} for their shadows, {used} of {room} there"
     );
     if frames > 0 {
         now.dt = 1. / 60.;

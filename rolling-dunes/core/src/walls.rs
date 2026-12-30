@@ -11,9 +11,6 @@ use crate::rocks::{
 };
 use crate::work::Work;
 
-/// The surface is made of squares of this size, in meters, or of larger ones far away.
-pub const FINEST: f32 = 1.1;
-
 /// A piece of the tableland between four joints.
 #[derive(Clone, Copy, Debug)]
 pub struct Mesa {
@@ -228,6 +225,11 @@ impl Mesa {
             0.97 * self.kept
         };
         self.lies(p) + cap.min(4. * (far + 0.5 * cell))
+    }
+
+    /// No point of it is higher than this.
+    pub fn highest(&self, p: [f32; 2]) -> f32 {
+        self.lies(p) + self.kept
     }
 
     /// How far from its middle it reaches.

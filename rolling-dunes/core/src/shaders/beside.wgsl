@@ -1,46 +1,87 @@
 // What rocks (`outcrops.rs`) do to the light of sand, and of other rock.
-// How the lamp sees one: its middle, and 1 / half of what its picture shows; then three ways that stand square
-struct From_lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
+// What the lamp sees of them (`cast.rs`): where that begins, and how wide a point is, in meters; then three ways that stand
+// square, and 1 / how far it goes along each: to the right and up from the middle, and all the way away from the lamp
+struct From_lamp { from_: vec4f, right: vec4f, up: vec4f, to: vec4f }
 struct Outcrops {
-  boxes: array<From_lamp, 3>,
-  wide: array<vec4f, 3>, // the corner of the picture of its sand; 1 / its side; which part of that is in use
-  many: vec4f,           // how many there are
+  boxes: array<From_lamp, 4>, // the finest first, and each round the one before
+  wide: array<vec4f, 3>, // the corner of a picture of the sand beside one of them; 1 / its side; which part of that is in use
+  many: vec4f,           // how many there are of sand, and of the lamp; how long the longest shadow is, in meters
 }
 @group(2) @binding(0) var<uniform> o: Outcrops;
 @group(2) @binding(1) var dark_t: texture_depth_2d_array;
-@group(2) @binding(2) var darker: sampler_comparison;
+@group(2) @binding(2) var nearest_: sampler;
 @group(2) @binding(3) var sand_t: texture_2d_array<f32>;
 
-const DARK = 2048.; // the side of the lamp's pictures
-// How much of the lamp rock number `k` leaves here. `p`: against the middle of everything; `px`: what a pixel covers
-fn behind_rock(p: vec3f, k: i32, px: f32) -> f32 {
-  let b = o.boxes[k];
-  let to = (p - b.middle.xyz)*b.middle.w;
-  let q = vec3f(dot(to, b.right.xyz), dot(to, b.up.xyz), dot(to, b.to.xyz));
-  if max(abs(q.x), abs(q.y)) > 0.998 || q.z < -1. { return 1.; }
-  let at = vec2f(0.5 + 0.5*q.x, 0.5 - 0.5*q.y);
-  let deep = min(0.5 + 0.5*q.z, 1.);
-  // how far away is what hides the lamp? The farther, the softer its edge
-  var sum = 0.;
-  var all_ = 0.;
-  let look = 0.012*8.*b.middle.w*0.5 + 2./DARK;
-  for (var i = 0; i < 6; i++) {
-    let a = f32(i)*2.39996;
-    let r = sqrt((f32(i) + 0.5)/6.)*look;
-    let i_ = vec2i(clamp((at + r*vec2f(cos(a), sin(a)))*DARK, vec2f(0.), vec2f(DARK - 1.)));
-    let d = textureLoad(dark_t, i_, k, 0);
-    if d < deep - 0.0005 { sum += d; all_ += 1.; }
+const DARK = 2048.; // points along the side of the lamp's pictures
+// The farther away what hides the lamp, the softer the edge of its shadow: so many meters for each
+const SOFT = 0.0065;
+// A picture tells of what is so many of its points away, or farther, up to where the next one takes over: there its edge is
+// about as soft as a point is wide. So none has to be blurred by many points, and none is too coarse
+const SHARP = 0.45/SOFT;
+// Whether the lamp sees that point in such a picture, 0 to 1: toward the edge less and less
+fn within_dark(p: vec3f, b: From_lamp) -> f32 {
+  let q = p - b.from_.xyz;
+  return sat((0.98 - max(abs(dot(q, b.right.xyz))*b.right.w, abs(dot(q, b.up.xyz))*b.up.w))/0.08);
+}
+// Which part of all that is so far away a picture has to tell of. `near`: of what is nearer than it is meant for;
+// `ways`: from where on it is meant for, and from where on the next one
+fn told(far: vec4f, near: f32, ways: vec2f) -> vec4f {
+  let a = clamp(far/(0.8*ways.x) - 0.75, vec4f(0.), vec4f(1.));
+  let b = clamp(far/(0.8*ways.y) - 0.75, vec4f(0.), vec4f(1.));
+  return select(vec4f(0.), (near + (1. - near)*a)*(1. - b), far > vec4f(0.));
+}
+// How much of the lamp is hidden there by what picture number `k` tells of. `off`: see `beside_rock`; `px`: what a pixel covers
+fn hidden(p: vec3f, off: vec3f, b: From_lamp, next: f32, near: f32, k: i32, px: f32) -> f32 {
+  let point = b.from_.w;
+  let ways = SHARP*vec2f(point, next);
+  let q = p + 1.3*point*near*off - b.from_.xyz;
+  let at = vec2f(0.5 + 0.5*b.right.w*dot(q, b.right.xyz), 0.5 - 0.5*b.up.w*dot(q, b.up.xyz))*DARK;
+  let deep = dot(q, b.to.xyz);
+  let long = 1./b.to.w;
+  let meter = 0.5*DARK*vec2f(b.right.w, b.up.w); // so many points it has
+  // what hides the lamp, and how far away is it?
+  var sum = vec2f(0.);
+  for (var i = 0; i < 4; i++) {
+    let a = f32(i)*1.5708 + 0.4;
+    let c = round(at + 3.3*vec2f(cos(a), sin(a)));
+    let far = deep - long*textureGather(dark_t, nearest_, c/DARK, k);
+    let w = told(far, near, ways);
+    sum += vec2f(dot(w, far), dot(w, vec4f(1.)));
   }
-  if all_ == 0. { return 1.; }
-  let far = max(0.5 + 0.5*q.z - sum/all_, 0.); // of twice the half size
-  let soft = max(max(0.0065*far, 0.35*px*b.middle.w), 1.1/DARK);
-  var lit_ = 0.;
-  for (var i = 0; i < 10; i++) {
+  if sum.y < 0.01 { return 0.; }
+  let soft = clamp(SOFT*sum.x/sum.y, max(point, 0.35*px), 5.*point)*meter;
+  var dark = 0.;
+  for (var i = 0; i < 8; i++) {
     let a = f32(i)*2.39996 + 0.7;
-    let r = sqrt((f32(i) + 0.5)/10.)*soft;
-    lit_ += textureSampleCompareLevel(dark_t, darker, at + r*vec2f(cos(a), sin(a)), k, deep);
+    let to = at + sqrt((f32(i) + 0.5)/8.)*soft*vec2f(cos(a), sin(a)) - 0.5;
+    let t = fract(to);
+    let w = told(deep - long*textureGather(dark_t, nearest_, (floor(to) + 1.)/DARK, k), near, ways);
+    dark += mix(mix(w.w, w.z, t.x), mix(w.x, w.y, t.x), t.y);
   }
-  return lit_/10.;
+  return dark/8.;
+}
+// The share of the lamp that all of them leave. `off`: which way it goes off the rock that the point itself is on, if any
+fn beside_rock(p: vec3f, off: vec3f, px: f32) -> f32 {
+  if o.many.y == 0. { return 1.; }
+  // from the finest to the widest. Written out one by one, as drivers do not like to look up these in a loop
+  let a = o.boxes[0];
+  let b = o.boxes[1];
+  let c = o.boxes[2];
+  let d = o.boxes[3];
+  let first = 0.6*SHARP/max(o.many.z, 1e-3); // the shadow has to be longer than that for one to be asked at all
+  let in_a = within_dark(p, a);
+  var dark = 0.;
+  if in_a > 0. { dark = in_a*hidden(p, off, a, b.from_.w, 1., 0, px); }
+  if dark > 0.99 { return 0.; }
+  let in_b = within_dark(p, b);
+  if in_b > 0. && (in_a < 1. || b.from_.w*first < 1.) { dark += in_b*hidden(p, off, b, c.from_.w, 1. - in_a, 1, px); }
+  if dark > 0.99 { return 0.; }
+  let in_c = within_dark(p, c);
+  if in_c > 0. && (in_b < 1. || c.from_.w*first < 1.) { dark += in_c*hidden(p, off, c, d.from_.w, 1. - in_b, 2, px); }
+  if dark > 0.99 { return 0.; }
+  let in_d = within_dark(p, d);
+  if in_d > 0. && (in_c < 1. || d.from_.w*first < 1.) { dark += in_d*hidden(p, off, d, 1e6, 1. - in_c, 3, px); }
+  return sat(1. - dark);
 }
 // What sand has piled up beside them (`drifts.rs`): how much higher it lies, how that rises along both ways, and how much of
 // the sky one sees from there
@@ -55,12 +96,4 @@ fn drift(p: vec2f) -> vec4f {
     }
   }
   return sum;
-}
-// The share of the lamp that all of them leave
-fn beside_rock(p: vec3f, px: f32) -> f32 {
-  var left = 1.;
-  for (var k = 0; k < i32(o.many.x); k++) {
-    if left > 0. { left *= behind_rock(p, k, px); }
-  }
-  return left;
 }

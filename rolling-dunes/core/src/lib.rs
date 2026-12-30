@@ -2,6 +2,7 @@
 pub mod air;
 pub mod bedrock;
 pub mod camera;
+mod cast;
 mod charts;
 mod crests;
 mod desk;
@@ -22,6 +23,7 @@ mod outcrops;
 pub mod pack;
 pub mod places;
 mod plume;
+mod pool;
 pub mod resolution;
 pub mod rocks;
 mod scene;

@@ -98,8 +98,9 @@ struct Triangle { a: vec4u, b: vec4u, c: vec4u, all_: vec4u }
 
 // How much of each corner a point has. `which`: the number of the triangle, and for each of its sides into how many pieces it
 // goes, less one. Where that is fewer than the triangle has, points move to the next one that its neighbor has, too
-fn shares(part: vec2f, which: u32) -> vec3f {
-  let w = vec3f(1. - part.x - part.y, part);
+fn shares(part: vec3f, which: u32) -> vec3f {
+  let w = vec3f(1. - part.x - part.y, part.xy);
+  if part.z == 1. { return w; }
   let many = vec3f(vec3u(which, which >> 4u, which >> 8u) & vec3u(15u)) + 1.;
   if w.z < 1e-4 {
     let k = round(w.y*many.x)/many.x;
@@ -114,6 +115,10 @@ fn shares(part: vec2f, which: u32) -> vec3f {
     return vec3f(k, 0., 1. - k);
   }
   return w;
+}
+// A triangle that is not cut may stand elsewhere, too, as the land goes round: so many lands away
+fn elsewhere(part: vec3f, which: u32) -> vec2f {
+  return part.z*vec2f(f32(i32(which << 28u) >> 28u), f32(i32(which << 24u) >> 28u));
 }
 // Where that is, how much of the sky it sees, and which way chips go in. `far`: nobody sees chips smaller than so much of the way from there to the eye
 struct Place { at: vec3f, open: f32, soft: vec3f }
@@ -142,11 +147,13 @@ fn shade(p: vec2f, high: f32) -> f32 {
   return lit(sum, high, cell);
 }
 
-@vertex fn vs(@location(0) part: vec2f, @location(1) which: u32) -> Out {
+@vertex fn vs(@location(0) part: vec3f, @location(1) which: u32) -> Out {
   let t = rock[which >> 12u];
   let w = shares(part, which);
   let up = unpack4x8snorm(t.all_.y);
-  let to = place(t, w, up, f.eye.xyz, 0.7*f.eye.w, 0.);
+  let by = vec3f(elsewhere(part, which)/f.levels[0].z, 0.);
+  var to = place(t, w, up, f.eye.xyz - by, 0.7*f.eye.w, 0.);
+  to.at += by;
   // a wall is round from one triangle to the next, a block has edges
   var face = unpack4x8snorm(t.all_.x);
   if is_wall(t.all_.z) { face = vec4f(to.soft, face.w); }
@@ -162,15 +169,15 @@ fn shade(p: vec2f, high: f32) -> f32 {
 }
 
 // The same as the lamp sees it
-@vertex fn vs_dark(@location(0) part: vec2f, @location(1) which: u32) -> @builtin(position) vec4f {
+@vertex fn vs_dark(@location(0) part: vec3f, @location(1) which: u32) -> @builtin(position) vec4f {
   let t = rock[which >> 12u];
-  // what looks away from the lamp has something before it that does not
-  if dot(unpack4x8snorm(t.all_.x).xyz, d.to.xyz) > 0.12 { return vec4f(0., 0., -1., 1.); }
-  let p = place(t, shares(part, which), unpack4x8snorm(t.all_.y), vec3f(0.), 0., 0.05).at;
-  let to = (p - d.middle.xyz)*d.middle.w;
-  return vec4f(dot(to, d.right.xyz), dot(to, d.up.xyz), 0.5 + 0.5*dot(to, d.to.xyz), 1.);
+  let p = place(t, shares(part, which), unpack4x8snorm(t.all_.y), vec3f(0.), 0., d.more.y).at;
+  let q = p + vec3f(elsewhere(part, which)*d.more.x, 0.) - d.from_.xyz;
+  // what stands before all that it shows counts as if it stood where that begins
+  return vec4f(dot(q, d.right.xyz)*d.right.w, dot(q, d.up.xyz)*d.up.w, max(dot(q, d.to.xyz)*d.to.w, 0.), 1.);
 }
-struct Lamp { middle: vec4f, right: vec4f, up: vec4f, to: vec4f }
+// As `From_lamp`; then the side of the land, and how small a chip can be
+struct Lamp { from_: vec4f, right: vec4f, up: vec4f, to: vec4f, more: vec4f }
 @group(0) @binding(0) var<uniform> d: Lamp;
 
 // ───── what it looks like ─────
@@ -359,11 +366,11 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32) 
 
   // ───── the light ─────
   let open = v.light.x*(1. - 0.5*sat(s.hollow))*(1. - 0.6*s.crack);
-  let from_ = p + n0*(0.06 + 0.10*min(v.up.w, 3.)*0.5);
+  let from_ = p + n0*select(0.06 + 0.05*min(v.up.w, 3.), 0.10, is_wall(v.own));
   var sun = v.light.y;
   let facing = dot(n, lamp);
   // what looks away gets nothing of it anyway
-  if sun > 0. && facing > -0.25 { sun *= beside_rock(from_, across); }
+  if sun > 0. && facing > -0.25 { sun *= beside_rock(from_, n0, across); }
   let m = max(facing, 0.);
   let v_n = max(dot(n, -d), 0.03);
   var c = color/PI*l.sun.rgb*m*sun;

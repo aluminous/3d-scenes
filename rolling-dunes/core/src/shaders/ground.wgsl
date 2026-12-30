@@ -544,7 +544,7 @@ fn stony(much: f32, p: vec2f, wide: f32, n: vec4f) -> Bare {
   let n = normalize(vec3f(-slope, 1.));
   let open = s.open*piled.w;
   var sun = lit(s.shade, max(piled.x, 0.), s.cell)*new_.sun;
-  if sun > 0. { sun *= beside_rock(at, px); }
+  if sun > 0. { sun *= beside_rock(at, vec3f(0.), px); }
   var ripple_shade = 1.;
   let near_ = (1. - smoothstep(0.10, 0.25, wide/f.ripples.x))*min(size, 1.); // no shadow takes more than all
   if near_ > 0.02 && sun > 0. && lamp.z > 0. {
