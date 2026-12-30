@@ -5,7 +5,7 @@ struct Out {
   @location(0) @interpolate(perspective, centroid) way: vec4f,   // from the eye; how far down it was moved (`gone`), in meters
   @location(1) @interpolate(perspective, centroid) face: vec4f, // which way it looks; how long ago it broke, 0 to 1
   @location(2) @interpolate(perspective, centroid) more: vec2f, // how large a block is, or how far above the next seam a point on a wall lies, in meters; how much a wall is broken into blocks there
-  @location(3) @interpolate(flat) own: vec2u, // its number; which way was up when its layers were laid down
+  @location(3) @interpolate(flat) own: vec2u, // its number; which way was up when its layers were laid down, and see `vs_change`
   @location(4) @interpolate(perspective, centroid) light: vec4f, // how much of the sky it sees; how much of the lamp the land leaves; how high above the sand it is; how much dust hangs over that
 }
 
@@ -230,7 +230,7 @@ fn shade(p: vec2f, high: f32) -> f32 {
   return lit(sum, high, cell);
 }
 
-@vertex fn vs(@location(0) part: vec3f, @location(1) which: u32) -> Out {
+fn corner(part: vec3f, which: u32) -> Out {
   let t = rock[which >> 12u];
   let w = shares(part, which);
   let up = up_there(t);
@@ -253,6 +253,16 @@ fn shade(p: vec2f, high: f32) -> f32 {
   seen_at = vec4f(seen_at.xy + f.face.zw*seen_at.w, seen_at.zw);
   return Out(seen_at, vec4f(way, to.down), vec4f(normalize(face.xyz), face.w), vec2f(size, to.broken), vec2u(t.all_.z, pack4x8snorm(vec4f(up.xyz, 0.))),
     vec4f(sat(to.open), shade(to.at.xy, high), high, dusty(on_wind(to.at.xy), f.wind.w)));
+}
+
+@vertex fn vs(@location(0) part: vec3f, @location(1) which: u32) -> Out { return corner(part, which); }
+// Of a rock that goes over from one kind into another. Which one that is, and whether it is the old kind, has come along with
+// `part.z`
+@vertex fn vs_change(@location(0) part: vec3f, @location(1) which: u32) -> Out {
+  let code = floor(part.z*0.5);
+  var out = corner(vec3f(part.xy, part.z - 2.*code), which);
+  out.own.y |= u32(code) << 24u;
+  return out;
 }
 
 // The same as the lamp sees it
@@ -316,9 +326,12 @@ fn block(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32,
   var g = DEEP*c.g + vec3f(on.g, 0.);
   // thin layers, some of them softer: they stand back a little
   let bend = 0.10*sin(p.x*0.9 + 2.*sin(p.y*0.7)) + 0.05*sin(p.y*3.1 + p.x*2.3);
-  let layer = thin_layers(dot(p, up) + bend, px, 0.42);
-  g += up*layer.y*wall;
-  let hollow = c.hollow + layer.x*wall*0.5;
+  let h = dot(p, up);
+  let s = sheets(p, h, up, 1.7, px);
+  let much = length(s.g);
+  let layer = thin_layers(s.at + bend, px*much, min(s.thick, 0.42), 3)*max(1., 1.3*s.much);
+  g += s.g*(min(much, 1.6)/much)*layer.y*wall;
+  let hollow = c.hollow + layer.x*wall*0.5 + 0.5*s.foot*wall;
   g -= gritty.xyz*(1. - 0.55*on.lies);
 
   // ───── its color ─────
@@ -662,8 +675,17 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   let pack = cloud(vec3f(p.xy/170., h/8.3) + 5.7).w;
   let thin = 0.35 + 1.5*sat(1.5*pack + 0.30);
   let bend = 0.75*cloud(vec3f(p.xy/21., h/14.)).w + 0.35*a.w + 0.2*b.w;
-  let layer = thin_layers(h + bend, px, select(2.3, 1.3, fine > 0.5));
-  g += 1.6*up*layer.y*steep*thin;
+  var layer = thin_layers(h + bend, px, select(2.3, 1.3, fine > 0.5), 1);
+  var slopes = up*layer.y;
+  if px < 0.22 {
+    var s = Sheets(h, up, 0.40, 0., 0.);
+    if fine < 0.5 { s = sheets(p, h, up, select(1.7, 2.5, pale > 0.5), px); }
+    let much = length(s.g);
+    let few = thin_layers(s.at + bend, px*much, s.thick, 2)*select(1., s.much*(1. + 0.4*pale)/thin, s.much > 0.);
+    layer += vec3f(few.x + 0.5*s.foot/thin, 0., few.z);
+    slopes += s.g*(min(much, 1.6)/much)*few.y;
+  }
+  g += 1.6*slopes*steep*thin;
   // ───── and what has chipped off: little where a layer still lies as it was laid down ─────
   let lies = lies_flat(n0.z);
   // as much as on the blocks beside it, if there are any
@@ -716,7 +738,7 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   return Look(normalize(n1 + g - n1*dot(n1, g)), hollow, crack, c.tone, rubbed, color, old);
 }
 
-@fragment fn fs(v: Out) -> @location(0) vec4f {
+fn looks(v: Out) -> vec4f {
   let far = length(v.way.xyz);
   let d = v.way.xyz/far;
   let p = v.way.xyz + f.eye.xyz;
@@ -820,13 +842,59 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   c = c*left + air_at(v.at.xy)*(1. - left);
   return vec4f(max(c, vec3f(0.)), 1./far);
 }
+@fragment fn fs(v: Out) -> @location(0) vec4f { return looks(v); }
+// A rock that changes is there twice, and each part of a pixel shows one of both
+struct Some { @location(0) color: vec4f, @builtin(sample_mask) parts: u32 }
+@fragment fn fs_change(v: Out) -> Some {
+  let code = (v.own.y >> 24u) - 1u;
+  let come = dot(o.come, vec4f(vec4u(code >> 1u) == vec4u(0u, 1u, 2u, 3u)));
+  // in no order that anybody sees. Where many pictures make one (`f.face`), another one each time
+  let r = fract(52.9829189*fract(dot(v.at.xy + 5.588238*fract(vec2f(4096., 2731.)*f.face.zw)*64., vec2f(0.06711056, 0.00583715))));
+  let parts = dot(vec4u(fract(r + vec4f(0., 0.5, 0.25, 0.75)) < vec4f(come)), vec4u(1u, 2u, 4u, 8u));
+  return Some(looks(v), select(parts, parts ^ 15u, (code & 1u) == 1u));
+}
 
-// Thin layers in the rock: how far each stands back, how that changes with height, and how light it is. `thick`: how thick
-// the thickest are
-fn thin_layers(w: f32, px: f32, thick: f32) -> vec3f {
+// ───── layers within layers ─────
+
+// Rivers have laid down this sand, in dunes that moved along under water. Before each of them it slid down, sheet upon sheet,
+// and the next dune cut off its top. So a thick layer is made of sets, each of them some hands to some meters thick, and in
+// most of these the sheets lie aslant: all of them more or less the way the rivers went, steep above, and flatter toward
+// their foot. Where the water was fast and shallow they lie flat
+struct Sheets {
+  at: f32,    // how far this is up across them, in meters
+  g: vec3f,   // how fast that grows along each way
+  thick: f32, // how thick the thickest are
+  foot: f32,  // 1 right where a set begins
+  much: f32,  // how much one sees of them where they lie aslant, and else 0
+}
+// `h`: how high it is across the layers; `size`: how thick a set is
+fn sheets(p: vec3f, h: f32, up: vec3f, size: f32, px: f32) -> Sheets {
+  // sets are not equally thick everywhere: they lie side by side as spoons do
+  let v = (h + 0.40*sin(p.x*0.131 + 1.9*sin(p.y*0.083)) + 0.17*sin(p.y*0.31 + 1.3*sin(p.x*0.17)))/size;
+  let i = floor(v);
+  let r = 0.62*dice4(vec4f(i - 1., i, i + 1., 0.) + 640.).xyz + vec3f(-1., 0., 1.);
+  let t = v - i;
+  let first = t < r.y;
+  let from_ = select(r.y, r.x, first);
+  let thick = (select(r.z, r.y, first) - from_)*size;
+  let high = (t - from_)*size;
+  let own = dice4(vec4f(0., 31., 67., 103.) + i - select(0., 1., first) + 520.);
+  let foot = (1. - smoothstep(0., 0.05 + px, high))*0.05/(0.05 + px);
+  if own.y > 0.72 { return Sheets(h, up, 0.71, foot, 0.); }
+  let way = 0.35 + 1.2*(own.x - 0.5);
+  let to = normalize(cross(vec3f(-sin(way), cos(way), 0.), up));
+  let steep = 0.34 + 0.26*own.z;
+  let root = sqrt(max(high/thick, 0.03));
+  let across = dot(p.xy, vec2f(-sin(way), cos(way)))/2.3 + own.w*50.;
+  return Sheets(dot(p, to)*steep + 2.*thick*root + 0.22*sin(across), to*steep + up/root, 0.36, foot, 1. + 0.8*own.w);
+}
+
+// Thin layers in the rock: how far each stands back, how that changes across them, and how light it is. `thick`: how thick
+// the thickest are; `many`: of how many sizes there are some
+fn thin_layers(w: f32, px: f32, thick: f32, many: i32) -> vec3f {
   var out = vec3f(0.);
   var size = thick;
-  for (var k = 0; k < 3; k++) {
+  for (var k = 0; k < many; k++) {
     let shown = 1. - smoothstep(0.07, 0.30, px/size);
     if shown > 0. {
       let t = w/size;

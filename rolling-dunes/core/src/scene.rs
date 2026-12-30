@@ -1,5 +1,6 @@
 //! The scene: loads the land of a place, and draws a frame.
 
+use crate::ahead::{Gaze, Way};
 use crate::camera::Camera;
 use crate::charts::{shrink, Atlas, Chart, Filling, Pictures};
 use crate::crests::Crests;
@@ -13,7 +14,7 @@ use crate::lens::{fit, mix, Lens, Stand, V3};
 use crate::make::{Origin, Recipe};
 use crate::map::Map;
 use crate::marks::{self, Marks};
-use crate::outcrops::{self, Outcrops};
+use crate::outcrops::{self, Outcrops, Sight};
 use crate::places::{Place, Which, PLACES};
 use crate::plume::Plume;
 use crate::relief::Relief;
@@ -151,6 +152,8 @@ struct Flying {
     enough: bool,
     /// What comes after that. Nothing: it is the only one.
     flights: Option<Flights>,
+    /// How long all flights over this land took before this one, in seconds.
+    since: f32,
     /// How fast it goes, against how it is usually, and how fast it should.
     haste: f32,
     wanted_haste: f32,
@@ -158,7 +161,18 @@ struct Flying {
 
 impl Flying {
     fn new(plan: Plan, flights: Option<Flights>) -> Box<Self> {
-        Self { plan, time: 0., enough: false, flights, haste: 1., wanted_haste: 1. }.into()
+        Self { plan, time: 0., enough: false, flights, since: 0., haste: 1., wanted_haste: 1. }.into()
+    }
+
+    /// What somebody will see by this second of all flights over this land, as far as that is known. `at`: the middle of the
+    /// place; `size`: of the picture.
+    fn gaze(&self, time: f32, at: [f32; 2], size: [f32; 2]) -> Option<Gaze> {
+        let (time, long) = (time - self.since, self.plan.track.long());
+        if time < long {
+            return Some(self.plan.gaze(time, at, size));
+        }
+        let next = self.flights.as_ref()?.after(long - self.time)?;
+        (time < long + next.track.long()).then(|| next.gaze(time - long, at, size))
     }
 
     /// Whether it is time to let it go dark.
@@ -216,7 +230,7 @@ pub struct Scene {
     patterns: [TextureView; 4],
     /// The ground, by what it `Needs`, the sky and rock, with several samples a pixel and with one. Each is made when it is needed.
     modules: [ShaderModule; 4],
-    land: [Option<[RenderPipeline; 5]>; 2],
+    land: [Option<[RenderPipeline; 6]>; 2],
     up: Option<Upscale>,
     outcrops: Outcrops,
     /// The triangles of a square of ground, how many corners they have, and where the squares lie.
@@ -504,7 +518,7 @@ impl Scene {
         let screen = Self::screen(&gpu, [&one, &two, &four], effort, up.as_ref(), size);
         let plume = Plume::new(&gpu, &two, &samplers);
         let streamers = Streamers::new(&gpu, &one, &patterns[1], &samplers[1]);
-        Self {
+        let mut scene = Self {
             gpu,
             effort,
             sky,
@@ -548,7 +562,9 @@ impl Scene {
             hour: PLACES[place].hour,
             eye: [0.; 3],
             lamp: [0.; 3],
-        }
+        };
+        scene.look_ahead();
+        scene
     }
 
     /// Begins to fly, if that is what one does at this place. Returns the place as it is then.
@@ -584,6 +600,7 @@ impl Scene {
             pitch: fit(q.pitch, size) + pitch - fit(p.pitch, size),
         };
         if let Some(flights) = &mut flying.flights {
+            flights.size = size;
             let there = (&here.land, &here.charts[..]);
             flights.go_on(&self.gpu, &self.outcrops.own, (self.passed.unwrap_or(now.dt), now.hour), there, terrain);
         }
@@ -595,6 +612,7 @@ impl Scene {
         let Some(mut flying) = self.here.flight.take() else { return };
         let hour = self.hour;
         let next = flying.flights.as_mut().map(|f| f.next(&self.here.land, hour));
+        flying.since += flying.plan.track.long();
         (flying.time, flying.enough) = (0., false);
         match next {
             None => {}
@@ -610,7 +628,7 @@ impl Scene {
                 let p = plan.place(&site, hour);
                 self.here = Self::arrive(&self.gpu, shared, (old.origin, old.place), p, land, atlas, pictures);
                 self.outcrops.take(&self.gpu, rocks, &mut self.here.land);
-                flying.plan = plan;
+                (flying.plan, flying.since) = (plan, 0.);
             }
         }
         self.here.flight = Some(flying);
@@ -651,6 +669,11 @@ impl Scene {
 
     /// How a flight goes on: which way it is, and how many seconds have passed. `skip`: goes to this second first. For tests.
     pub fn flying(&mut self, skip: Option<f32>) -> Option<(&Track, f32)> {
+        let flying = self.here.flight.as_ref()?;
+        // whoever takes one picture after the other hardly leaps
+        if skip.is_some_and(|to| (to - flying.time).abs() > 0.05) {
+            self.forget();
+        }
         let flying = self.here.flight.as_mut()?;
         flying.time = skip.unwrap_or(flying.time);
         Some((&flying.plan.track, flying.time))
@@ -662,7 +685,7 @@ impl Scene {
         [layout, one, beside, own]: [&BindGroupLayout; 4],
         [ground, behind, upscale, rock]: &[ShaderModule; 4],
         effort: Effort,
-        land: &mut [Option<[RenderPipeline; 5]>; 2],
+        land: &mut [Option<[RenderPipeline; 6]>; 2],
         up: &mut Option<Upscale>,
     ) {
         let small = effort.upscale > 1.;
@@ -692,10 +715,11 @@ impl Scene {
             let sky = Look { label: "sky", module: behind, layouts: &[layout], buffers: &[], depth, ..ground };
             let layouts: &[_] = &[layout, own, beside];
             let rock = Look { label: "rock", module: rock, layouts, buffers: &outcrops::LAYOUT, ..ground };
+            let change = Look { vertex: "vs_change", fragment: "fs_change", ..rock };
             // as `Needs` has them
             let [open, some, bare] = [[0., 0.], [1., 0.], [1., 1.]]
                 .map(|[rocks, bare]| gpu.pipeline_with(&ground, &[("ROCKS", rocks), ("BARE", bare)]));
-            [open, some, bare, gpu.pipeline(&sky), gpu.pipeline(&rock)]
+            [open, some, bare, gpu.pipeline(&sky), gpu.pipeline(&rock), gpu.pipeline(&change)]
         });
     }
 
@@ -813,6 +837,7 @@ impl Scene {
         if let Some(up) = &mut self.up {
             up.forget();
         }
+        self.outcrops.leap();
     }
 
     /// How many times larger each way the picture is than the land is drawn (`Effort::upscale`).
@@ -1014,6 +1039,15 @@ impl Scene {
         self.here = Self::go(&self.gpu, shared, (origin, place), p, land);
         self.here.flight = flight;
         self.settle(&p);
+        self.look_ahead();
+    }
+
+    /// Whoever begins to fly here finds the first rocks on the way broken.
+    fn look_ahead(&mut self) {
+        let Some(flying) = &self.here.flight else { return };
+        let (at, size) = (self.here.as_it_is.at, self.screen.size.map(|n| n as f32));
+        let way = (0..flights::READY).map(|t| flying.plan.gaze(t as f32, at, size));
+        self.outcrops.ahead(&self.gpu, &mut self.here.land, way);
     }
 
     /// The rocks come as well.
@@ -1075,6 +1109,7 @@ impl Scene {
         let Some(plan) = plan else { return false };
         self.try_land(flights::PLACE, plan.place(&site, hour), land);
         self.here.flight = Some(Flying::new(plan, None));
+        self.look_ahead();
         true
     }
 
@@ -1281,7 +1316,11 @@ impl Scene {
             here.ground.move_on();
         }
         self.eye = eye;
-        self.outcrops.choose(&self.gpu, &mut here.land, eye, up_, &lens.planes(), pixel, lamp);
+        let sight = Sight { gaze: Gaze { eye, planes: lens.planes() }, high: up_, pixel, lamp, dt: now.dt };
+        let flying = here.flight.as_ref();
+        let at = |time: f32| flying?.gaze(time, p.at, size);
+        let way = flying.map(|f| Way { now: f.since + f.time, at: &at });
+        self.outcrops.choose(&self.gpu, &mut here.land, &sight, way);
         let rocky = |middle: V3, half: V3| self.outcrops.reach(middle, half);
         here.ground.choose(&here.land, &view(eye), self.outcrops.clear(), rocky, &mut self.chosen);
         self.chosen.truncate(SQUARES);
@@ -1369,7 +1408,7 @@ impl Scene {
         self.outcrops.shade(gpu, &mut encoder);
         let up = self.up.as_ref().zip(screen.small.as_ref());
         let side = &screen.sides[up.map_or(0, |(up, _)| up.side())];
-        if let Some([open, some, bare, behind, rock]) = &self.land[usize::from(up.is_some())] {
+        if let Some([open, some, bare, behind, rock, change]) = &self.land[usize::from(up.is_some())] {
             let to = up.map_or(&side.light, |(_, small)| &small.light);
             let mut pass = gpu.draw(&mut encoder, "land", to, screen.many.as_ref(), Some(&screen.depth));
             pass.set_bind_group(0, &here.group, &[]);
@@ -1386,7 +1425,7 @@ impl Scene {
             // a dune may hide rocks, and what rocks hide is much of the ground
             gpu.count(&mut pass, 0, |pass| ground(pass, false));
             pass.set_pipeline(rock);
-            gpu.count(&mut pass, 1, |pass| self.outcrops.draw(pass));
+            gpu.count(&mut pass, 1, |pass| self.outcrops.draw(pass, change));
             gpu.count(&mut pass, 2, |pass| ground(pass, true));
             pass.set_pipeline(behind);
             gpu.count(&mut pass, 3, |pass| pass.draw(0..3, 0..1));

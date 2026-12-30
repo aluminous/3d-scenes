@@ -87,10 +87,6 @@ impl Pool {
         self.0.get(page).map(|p| &p.group)
     }
 
-    pub fn pages(&self) -> usize {
-        self.0.len()
-    }
-
     /// How many triangles it has room for, and how many of these are in use.
     pub fn size(&self) -> [usize; 2] {
         let all: u64 = self.0.iter().map(|p| p.buffer.size() / std::mem::size_of::<Triangle>() as u64).sum();

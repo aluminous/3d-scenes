@@ -868,7 +868,7 @@ pub(crate) async fn raise(
             let half = [0, 1, 2].map(|k| (box_[1][k] - box_[0][k]) / 2.);
             let middle = [0, 1, 2].map(|k| (box_[0][k] + box_[1][k]) / 2.);
             let largest = half[0].hypot(half[1]).hypot(half[2]);
-            heap.parts.push(Part { first, count, middle, half, largest, gone: f32::MAX });
+            heap.parts.push(Part { first, count, middle, half, largest, ball: 0., gone: f32::MAX });
         }
     }
     without

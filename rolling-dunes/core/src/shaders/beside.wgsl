@@ -7,6 +7,7 @@ struct Outcrops {
   wide: array<vec4f, 3>, // the corner of a picture of the sand beside one of them; 1 / its side; which part of that is in use
   many: vec4f,           // how many there are of sand, and of the lamp; how long the longest shadow is, in meters
   full: vec4f,           // for each of the lamp's 1 if there is anything in it
+  come: vec4f,           // of four rocks that go over from one kind into another: which share of the pixels shows the new one
 }
 @group(2) @binding(0) var<uniform> o: Outcrops;
 @group(2) @binding(1) var dark_t: texture_depth_2d_array;

@@ -1,4 +1,5 @@
 //! Rolling dunes: the land, the light and the renderer. No browser code, no window, no clock of its own.
+mod ahead;
 pub mod air;
 pub mod bedrock;
 pub mod camera;

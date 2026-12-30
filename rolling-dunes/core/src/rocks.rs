@@ -200,28 +200,73 @@ pub(crate) fn buried(t: &[Corner], ground: &Raster) -> bool {
     t.iter().all(|c| c.at[2] < ground.at([c.at[0], c.at[1]]) - 0.25 - 0.4 * long)
 }
 
-/// A ball round a triangle, and which way that looks: enough to leave out most of those that nobody sees.
+/// A ball round a triangle, and which way that looks: enough to leave out most of those that nobody sees. For each picture
+/// that has to be read for some 100,000 of them, so it is as small as it can be: all is told against the part that the triangle
+/// belongs to (`Balls`).
 #[derive(Clone, Copy, Debug)]
 pub struct Ball {
-    pub middle: V3,
-    pub radius: f32,
-    pub face: V3,
-    /// How large chips are that can stand out of it or leave a hole in it (`rock.wgsl`).
-    pub chips: f32,
-    /// Which of its corners blocks hide, one bit for each.
-    pub hidden: u8,
+    middle: [u16; 3],
+    radius: u8,
+    /// `chips` in steps of 5 cm, and `hidden` in the last three bits.
+    more: u8,
+    /// As in `Triangle`.
+    face: [i8; 3],
+}
+
+/// What it takes to read the balls of a part.
+#[derive(Clone, Copy)]
+pub struct Balls {
+    /// Where the box of the part begins, seen from the eye, and how large a step is there. The same for the radius.
+    from: V3,
+    step: V3,
+    size: f32,
+}
+
+/// The ball itself: its middle, and how large it is.
+fn ball(t: &Triangle) -> (V3, f32) {
+    let [a, b, c] = t.points.map(|p| p.at);
+    let middle = [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) / 3.);
+    let far = |p: V3| (0..3).map(|k| (p[k] - middle[k]).powi(2)).sum::<f32>();
+    (middle, far(a).max(far(b)).max(far(c)).sqrt())
 }
 
 impl Ball {
-    fn new(t: &Triangle) -> Self {
-        let [a, b, c] = t.points.map(|p| p.at);
-        let middle = [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) / 3.);
-        let far = |p: V3| (0..3).map(|k| (p[k] - middle[k]).powi(2)).sum::<f32>();
-        let face = [0, 1, 2].map(|k| f32::from(t.face[k]) / 127.);
+    fn new(t: &Triangle, all: &Balls) -> Self {
+        let (middle, radius) = ball(t);
         let wall = t.own >> 30 > 0;
-        let chips = if wall { 1.5 } else { 0.3 * (f32::from(t.up[3]) / 12.7).min(5.) };
+        let chips = if wall { 1.5 } else { 0.3 * (f32::from(t.up[3]) / 12.7).clamp(0., 5.) };
         let hidden = if wall { t.up[3] as u8 >> 4 & 7 } else { 0 };
-        Self { middle, radius: far(a).max(far(b)).max(far(c)).sqrt(), face, chips, hidden }
+        Self {
+            middle: [0, 1, 2].map(|k| ((middle[k] - all.from[k]) / all.step[k]).round() as u16),
+            radius: (radius / all.size).ceil() as u8,
+            more: (chips * 20.).ceil() as u8 | hidden << 5,
+            face: [t.face[0], t.face[1], t.face[2]],
+        }
+    }
+
+    pub fn face(&self) -> V3 {
+        self.face.map(|v| f32::from(v) * (1. / 127.))
+    }
+
+    /// How large chips are that can stand out of it or leave a hole in it (`rock.wgsl`).
+    pub fn chips(&self) -> f32 {
+        f32::from(self.more & 31) * 0.05
+    }
+
+    /// Which of its corners blocks hide, one bit for each.
+    pub fn hidden(&self) -> u8 {
+        self.more >> 5
+    }
+}
+
+impl Balls {
+    /// The way from the eye to the middle of a ball.
+    pub fn to(&self, b: &Ball) -> V3 {
+        [0, 1, 2].map(|k| self.from[k] + f32::from(b.middle[k]) * self.step[k])
+    }
+
+    pub fn radius(&self, b: &Ball) -> f32 {
+        f32::from(b.radius) * self.size
     }
 }
 
@@ -234,8 +279,21 @@ pub struct Part {
     pub half: V3,
     /// How far the largest of them reaches from its middle.
     pub largest: f32,
+    /// How large the largest ball round one of their triangles is, once these are known.
+    pub ball: f32,
     /// At this distance all of them are gone.
     pub gone: f32,
+}
+
+impl Part {
+    /// For an eye there.
+    pub fn balls(&self, eye: V3) -> Balls {
+        Balls {
+            from: [0, 1, 2].map(|k| self.middle[k] - self.half[k] - eye[k]),
+            step: self.half.map(|h| (h * 2. / 65535.).max(1e-6)),
+            size: (self.ball / 255.).max(1e-6),
+        }
+    }
 }
 
 /// Rock in one of its forms: whole blocks, or only the largest for an eye far away.
@@ -580,7 +638,7 @@ impl Heap {
         let count = self.corners.len() as u32 / 3 - first;
         if count > 0 {
             let half = [0, 1, 2].map(|k| (ends[1][k] - ends[0][k]) / 2.);
-            self.parts.push(Part { first, count, middle, half, largest: radius, gone: gone(own) });
+            self.parts.push(Part { first, count, middle, half, largest: radius, ball: 0., gone: gone(own) });
         }
     }
 
@@ -613,7 +671,7 @@ impl Heap {
             let largest = some.iter().map(|p| p.largest).fold(0., f32::max);
             let half = [0, 1, 2].map(|k| (to[k] - from[k]) / 2.);
             let count = triangles.len() as u32 - first;
-            parts.push(Part { first, count, middle, half, largest, gone: some[0].gone });
+            parts.push(Part { first, count, middle, half, largest, ball: 0., gone: some[0].gone });
         }
         (triangles, parts)
     }
@@ -811,12 +869,15 @@ async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], kind: usize, m
         };
         c.soft[3] = share;
     }
-    let (triangles, parts) = heap.sorted(&sand, &mut work).await;
+    let (triangles, mut parts) = heap.sorted(&sand, &mut work).await;
     let tops = heap.tops;
     let mut balls = Vec::with_capacity(triangles.len());
-    for some in triangles.chunks(256) {
-        work.step(16).await;
-        balls.extend(some.iter().map(Ball::new));
+    for p in &mut parts {
+        work.step(1 + p.count / 16).await;
+        let some = &triangles[p.first as usize..][..p.count as usize];
+        p.ball = some.iter().map(|t| ball(t).1).fold(0., f32::max);
+        let all = p.balls([0.; 3]);
+        balls.extend(some.iter().map(|t| Ball::new(t, &all)));
     }
     let end = |sign: f32| {
         [0, 1, 2].map(|k| parts.iter().map(|p| p.middle[k] * sign + p.half[k]).fold(f32::MIN, f32::max) * sign)
@@ -1385,24 +1446,6 @@ impl Sky<'_> {
             sum / all
         } else {
             0.3
-        }
-    }
-}
-
-impl Body {
-    /// The same one somewhere else.
-    pub fn moved(&self, by: [f32; 2]) -> Self {
-        let to = |p: V3| [p[0] + by[0], p[1] + by[1], p[2]];
-        Self {
-            triangles: (self.triangles.iter())
-                .map(|t| Triangle { points: t.points.map(|p| Point { at: to(p.at), ..p }), ..*t })
-                .collect(),
-            balls: self.balls.iter().map(|b| Ball { middle: to(b.middle), ..*b }).collect(),
-            parts: self.parts.iter().map(|p| Part { middle: to(p.middle), ..*p }).collect(),
-            from: to(self.from),
-            to: to(self.to),
-            lift: self.lift.moved(by),
-            drifts: self.drifts.moved(by),
         }
     }
 }

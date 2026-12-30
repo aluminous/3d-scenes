@@ -3,11 +3,12 @@
 //! after that, in small pieces, so that no picture has to wait. Where that takes too long, the next flight goes over the same
 //! land once more.
 
+use crate::ahead::Gaze;
 use crate::charts::{Atlas, Chart, Filling, Pictures};
 use crate::desk::{blown, laid, made, Errand, Shared};
 use crate::gpu::Gpu;
 use crate::land::{self, Land, Level, N};
-use crate::lens::V3;
+use crate::lens::{fit, Lens, V3};
 use crate::make::{Floor, Ground, Kind, Making, Origin, Recipe};
 use crate::outcrops::Broken;
 use crate::places::{Place, Which, PLACES};
@@ -26,6 +27,10 @@ use std::sync::Arc;
 pub const PLACE: usize = 9;
 /// So many flights go over one land, if the next one is there by then.
 const EACH: u32 = 2;
+/// So many seconds of the first flight over a land have all rocks ready before it begins. The others come on the way.
+pub const READY: usize = 12;
+/// Whether the next land comes in time is known so many seconds before a flight is over.
+const LAST: f32 = 12.;
 /// So many ways are tried for each flight, and for the very first one, for which everybody waits.
 const TRIES: usize = 160;
 const FEW: usize = 40;
@@ -122,6 +127,15 @@ impl Plan {
     pub fn noon(&self, hour: f32) -> f32 {
         let l = lamp(hour);
         (self.from - l[1].atan2(l[0]).to_degrees()).rem_euclid(360.)
+    }
+
+    /// What somebody sees by this second. `at`: the middle of the place; `size`: of the picture.
+    pub fn gaze(&self, time: f32, at: [f32; 2], size: [f32; 2]) -> Gaze {
+        let q = self.track.at(time);
+        let up = q.height + f64::from(self.track.clear(q.up, size) - q.up);
+        let eye = [q.at[0] - f64::from(at[0]), q.at[1] - f64::from(at[1]), up];
+        let lens = Lens::new(eye, q.to, fit(q.pitch, size), q.view, size);
+        Gaze { eye: lens.eye, planes: lens.planes() }
     }
 
     /// The place where all of this flight is seen from.
@@ -234,6 +248,8 @@ struct Task {
     sorts: Vec<Sort>,
     light: usize,
     hour: f32,
+    /// Of the picture.
+    size: [f32; 2],
     chance: Chance,
 }
 
@@ -277,7 +293,7 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
     desk.borrow_mut().clear();
 
     // the rocks first, as one flies between them
-    let rocks = Broken::new(&land, site.flat, work).await;
+    let mut rocks = Broken::new(&land, site.flat, work).await;
     land.rocks = rocks.tops();
     let relief = Rc::new(Relief::new(&land, site.at, work).await);
     land.rocks.clear();
@@ -290,6 +306,7 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
         }
     }
     let plan = plan?;
+    rocks.ahead(&land, (0..READY).map(|t| plan.gaze(t as f32, site.flat, task.size)), work).await;
     let lamp = turned(lamp(task.hour), plan.noon(task.hour));
     let atlas = Atlas::new(land.bare(), vec![base.chart.clone()], site.flat, Some(lamp)).await;
     Some(Found { base, land, relief, site, atlas, rocks, plan })
@@ -347,6 +364,8 @@ pub enum Next {
 pub struct Flights {
     origin: Origin,
     works: Rc<Works>,
+    /// Of the picture.
+    pub size: [f32; 2],
     chance: Chance,
     /// Chance hangs on the hour as well, once that is known.
     lucky: bool,
@@ -421,6 +440,7 @@ impl Flights {
         let mut flights = Self {
             origin,
             works: Rc::new(Works::new(gpu)),
+            size: [1.; 2],
             chance,
             lucky: false,
             flown: LONG_AGO,
@@ -561,8 +581,13 @@ impl Flights {
         sorts.sort_by(|a, b| a.0.total_cmp(&b.0));
         let sorts = sorts.into_iter().map(|s| s.1).collect();
         let seen = self.seen.iter().filter(|s| s.0 == kind).map(|s| s.1).collect();
-        let task = Task { goal, base, known, seen, sorts, light, hour, chance };
+        let task = Task { goal, base, known, seen, sorts, light, hour, size: self.size, chance };
         self.scout = Some(Scout::new(self.works.clone(), task));
+    }
+
+    /// The next flight, if it goes over the same land, as far as anybody knows so many seconds before this one is over.
+    pub fn after(&self, left: f32) -> Option<&Plan> {
+        self.planned.as_ref().filter(|_| self.here < EACH || self.next.is_none() && left < LAST)
     }
 
     /// Whether it is known already how the next flight goes.
