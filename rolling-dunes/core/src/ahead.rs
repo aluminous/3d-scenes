@@ -76,6 +76,17 @@ impl Wants {
         Some((w.rock, w.kind, w.from < now + SOON))
     }
 
+    /// How much has to be done each second for all of it to be there in time. `left`: how much one rock still takes in a kind.
+    pub fn rate(&self, now: f32, left: impl Fn(usize, usize) -> f32) -> f32 {
+        let mut sum = 0.;
+        let each = self.all.iter().map(|w| {
+            sum += left(w.rock, w.kind);
+            // it may have come into the picture up to a second before
+            sum / (w.from - 1. - now).max(0.5)
+        });
+        each.fold(0., f32::max)
+    }
+
     /// Whether this rock will still be needed in this kind, or in one that this can stand in for.
     pub fn keeps(&self, rock: usize, kind: usize) -> bool {
         self.all.iter().any(|w| w.rock == rock && w.kind <= kind + 1)
@@ -103,6 +114,9 @@ mod tests {
         assert_eq!(wants.first(0., |r, k| (r, k) == (3, 1)), Some((3, 0, false)));
         assert_eq!(wants.first(0., |r, _| r == 3), Some((7, 2, false)));
         assert!(wants.keeps(7, 2) && wants.keeps(7, 1) && !wants.keeps(7, 0) && !wants.keeps(4, 0));
+        // 8 pieces within 4 seconds are less in a hurry than 88 within 11, and these less than 288 within 19
+        assert_eq!(wants.rate(0., |r, k| if r == 7 { 200. } else { [80., 8.][k] }), 288. / 19.);
+        assert_eq!(wants.rate(0., |r, k| if r == 7 { 0. } else { [80., 8.][k] }), 88. / 11.);
         // what is over is forgotten, and whoever leaps ahead begins there
         wants.look(&Way { now: 35., at: &|_| None }, seen);
         assert!(!wants.keeps(7, 2) && wants.keeps(3, 0));

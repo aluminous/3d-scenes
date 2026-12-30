@@ -848,8 +848,8 @@ struct Some { @location(0) color: vec4f, @builtin(sample_mask) parts: u32 }
 @fragment fn fs_change(v: Out) -> Some {
   let code = (v.own.y >> 24u) - 1u;
   let come = dot(o.come, vec4f(vec4u(code >> 1u) == vec4u(0u, 1u, 2u, 3u)));
-  // in no order that anybody sees. Where many pictures make one (`f.face`), another one each time
-  let r = fract(52.9829189*fract(dot(v.at.xy + 5.588238*fract(vec2f(4096., 2731.)*f.face.zw)*64., vec2f(0.06711056, 0.00583715))));
+  // in no order that anybody sees, and in another one each time, as many pictures make one
+  let r = fract(52.9829189*fract(dot(v.at.xy + 5.588238*floor(64.*fract(997.*come)), vec2f(0.06711056, 0.00583715))));
   let parts = dot(vec4u(fract(r + vec4f(0., 0.5, 0.25, 0.75)) < vec4f(come)), vec4u(1u, 2u, 4u, 8u));
   return Some(looks(v), select(parts, parts ^ 15u, (code & 1u) == 1u));
 }

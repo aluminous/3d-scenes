@@ -4,7 +4,7 @@
 
 use crate::ahead::{Gaze, Wants, Way};
 use crate::cast::{self, Firsts, Shot, POINTS, SHOTS};
-use crate::crowd::{finish, less, middle, Broken, Corners, Crowd, Form, Rock, MOVING, PIECES, TRIANGLES};
+use crate::crowd::{finish, less, middle, Broken, Corners, Crowd, Form, Rock, TRIANGLES};
 use crate::drifts;
 use crate::gpu::*;
 use crate::land::Land;
@@ -109,7 +109,8 @@ pub struct Sight {
 
 /// A rock on its way: first it is broken, and then the graphics card gets it bit by bit.
 enum Coming {
-    Breaking(Breaking),
+    /// So much of it is done.
+    Breaking(Breaking, usize),
     /// So many triangles are there, and their corners as `Form` has them.
     Going(Box<Body>, Room, usize, Corners),
 }
@@ -129,6 +130,8 @@ pub struct Outcrops {
     /// What will be needed by somebody who goes a known way. And whether all is there that anybody needs by now.
     wants: Wants,
     done: bool,
+    /// Whether this picture has enough to do already.
+    waits: bool,
     /// Which rocks change now, and whether the next picture has nothing to do with the last one.
     changes: [Option<Change>; CHANGES],
     leaps: bool,
@@ -265,6 +268,7 @@ impl Outcrops {
             drawn: std::array::from_fn(|_| (gpu.buffer("rocks to draw", BufferUsages::VERTEX, 1 << 16), vec![])),
             wants: Wants::default(),
             done: false,
+            waits: false,
             changes: [None; CHANGES],
             leaps: true,
             all: vec![],
@@ -344,9 +348,9 @@ impl Outcrops {
         self.picture.forget();
     }
 
-    /// Goes on with one that has come near, or will, by so many pieces. `now`: which second of a known way it is. Whether it is
-    /// done.
-    fn go_on(&mut self, gpu: &Gpu, land: &Land, gaze: &Gaze, now: Option<f32>, pieces: usize) -> bool {
+    /// Goes on with one that has come near, or will. `now`: which second of a known way it is. `much`: how many pieces are broken,
+    /// or how many triangles go to the graphics card. Whether it is done.
+    fn go_on(&mut self, gpu: &Gpu, land: &Land, gaze: &Gaze, now: Option<f32>, much: (usize, usize)) -> bool {
         let (job, coming) = match self.coming.take() {
             Some(b) => b,
             None => {
@@ -354,12 +358,12 @@ impl Outcrops {
                 let job = self.crowd.next(gaze, way);
                 self.done = job.is_none();
                 let Some(job) = job else { return false };
-                (job, Coming::Breaking(self.crowd.begin(job, land)))
+                (job, Coming::Breaking(self.crowd.begin(job, land), 0))
             }
         };
         let coming = match coming {
-            Coming::Breaking(mut breaking) => match breaking.go_on(pieces) {
-                None => Coming::Breaking(breaking),
+            Coming::Breaking(mut breaking, done) => match breaking.go_on(much.0) {
+                None => Coming::Breaking(breaking, done + much.0),
                 Some(body) => {
                     let count = body.triangles.len();
                     let room = self.crowd.pool.room(gpu, &self.own, count as u32, 0);
@@ -368,7 +372,7 @@ impl Outcrops {
                 }
             },
             Coming::Going(body, room, from, mut points) => {
-                let to = (from + TRIANGLES).min(body.triangles.len());
+                let to = (from + much.1).min(body.triangles.len());
                 self.crowd.pool.write(gpu, room, from, &body.triangles[from..to]);
                 points.add(job.1, &body.triangles[from..to]);
                 if to == body.triangles.len() {
@@ -388,8 +392,8 @@ impl Outcrops {
         false
     }
 
-    /// Finds out what is in the picture, and tells the graphics card.
-    fn look(&mut self, gpu: &Gpu, gaze: Gaze, pixel: f32) {
+    /// Finds out what is in the picture, and tells the graphics card. Returns whether it had to look at all.
+    fn look(&mut self, gpu: &Gpu, gaze: Gaze, pixel: f32) -> bool {
         let new = self.picture.look(&self.crowd, &self.changes, gaze, pixel);
         for (half, (list, draws)) in
             self.picture.halves.iter().zip(&mut self.drawn).zip(new).filter(|h| h.1).map(|h| h.0)
@@ -401,6 +405,7 @@ impl Outcrops {
             }
             write(gpu, list, &self.all);
         }
+        new[1]
     }
 
     /// Begins to find out what the lamp sees in picture number `k`, instead of in another one.
@@ -492,17 +497,30 @@ impl Outcrops {
         self.change(dt);
         // as long as the eye hardly moves or turns all stays the same
         let still = self.picture.holds(&gaze, pixel);
+        let mut all = false;
         if !still {
             let others = self.crowd.judge(eye);
             self.show(&others, &gaze, pixel);
-            self.look(gpu, gaze, pixel);
+            all = self.look(gpu, gaze, pixel);
         }
+        // to look at all takes long enough: what else there is to do waits for the next picture, but not again and again
+        self.waits = all && !self.waits;
         self.pile(gpu);
         self.aim(gpu, lamp, eye, high);
         let new = way.as_ref().is_some_and(|way| self.wants.look(way, |gaze| self.crowd.seen(gaze)));
         self.done &= still && !new;
-        let pieces = if still { PIECES } else { ((dt * MOVING.0) as usize).clamp(MOVING.1, PIECES) };
-        if !self.done && self.go_on(gpu, land, &gaze, way.map(|w| w.now), pieces) {
+        if self.done || self.waits {
+            return;
+        }
+        let now = way.map(|w| w.now);
+        let doing = self.coming.as_ref().and_then(|(job, coming)| match coming {
+            Coming::Breaking(_, done) => Some((*job, *done)),
+            Coming::Going(..) => None,
+        });
+        let pieces = self.crowd.pieces(dt, still, now.map(|now| (&self.wants, now)), doing);
+        // whoever has few pictures a second has more time for each
+        let triangles = (TRIANGLES as f32 * (dt * 60.).clamp(1., 4.)) as usize;
+        if self.go_on(gpu, land, &gaze, now, (pieces, triangles)) {
             land.rocks = self.tops();
             self.picture.forget();
         }
@@ -593,7 +611,7 @@ impl Outcrops {
                 soon = Some((stale, k, new));
             }
         }
-        if now.is_empty() {
+        if now.is_empty() && !self.waits {
             if let (None, Some((_, k, shot))) = (&self.catching, soon) {
                 self.begin(k, shot, eye);
             }
