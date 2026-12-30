@@ -27,6 +27,8 @@ pub(crate) struct Wall<'a> {
     pub to_place: &'a (dyn Fn(V3) -> V3 + Sync),
     /// Which way its layers lie.
     pub up: V3,
+    /// How much larger its blocks are than those of a wall some 50 m high.
+    pub large: f32,
     pub seed: u32,
 }
 
@@ -54,8 +56,38 @@ struct Beds {
 struct Skin {
     points: usize,
     n: V3,
+    /// How many of its points look so far toward each side that the rock ends there: for each way the lower and the upper one.
+    faces: [[usize; 2]; 3],
     /// Between which numbers it lies along both sets of joints, and across the layers.
     ends: [V3; 2],
+    /// Whether it goes on a little beyond the joint on that side, and the block does as well.
+    beyond: [[bool; 2]; 2],
+}
+
+impl Skin {
+    fn middle(&self) -> V3 {
+        [0, 1, 2].map(|c| (self.ends[0][c] + self.ends[1][c]) / 2.)
+    }
+
+    const NONE: Self = Self {
+        points: 0,
+        n: [0.; 3],
+        faces: [[0; 2]; 3],
+        ends: [[f32::MAX; 3], [f32::MIN; 3]],
+        beyond: [[false; 2]; 2],
+    };
+
+    /// Adds a point, given along the joints and across the layers, and which way it looks there.
+    fn add(&mut self, at: V3, toward: V3, n: V3) {
+        self.points += 1;
+        for c in 0..3 {
+            self.faces[c][0] += usize::from(toward[c] < -0.5);
+            self.faces[c][1] += usize::from(toward[c] > 0.5);
+            self.n[c] += n[c];
+            self.ends[0][c] = self.ends[0][c].min(at[c]);
+            self.ends[1][c] = self.ends[1][c].max(at[c]);
+        }
+    }
 }
 
 /// The number of a block: of its beds, of the layer among them, and of the joints on both ways.
@@ -63,8 +95,11 @@ type Number = [usize; 4];
 
 struct Block {
     number: Number,
-    /// Between which numbers it lies, as in `Skin`.
+    /// Between which numbers it lies, as in `Skin`, and where the middle of the surface behind it is.
     ends: [V3; 2],
+    middle: V3,
+    /// Which of the two joints it looks toward.
+    main: usize,
     /// Which way the wall looks there, and how far each of its sides does so, -1 to 1: for each way the lower and the upper one.
     n: V3,
     out: [[f32; 2]; 3],
@@ -95,10 +130,14 @@ impl Wall<'_> {
             // a thick pack is several times as thick as a bed in it
             while w < to - 0.01 {
                 let thin = *all_thin || dice.roll() < 0.35;
-                let end = w + if thin { dice.between(2., 5.) } else { dice.between(3., 7.) };
-                let end = if to - end < 1.5 { *to } else { end };
-                let thick = if thin { dice.between(0.45, 1.0) } else { dice.between(1.3, 2.7) };
-                let wide = if thin { dice.between(1.0, 2.0) } else { dice.between(1.5, 3.0) };
+                let mut long = |thin_: [f32; 2], other: [f32; 2]| {
+                    let [a, b] = if thin { thin_ } else { other };
+                    self.large * dice.between(a, b)
+                };
+                let end = w + long([2., 5.], [3., 7.]);
+                let end = if to - end < 1.5 * self.large { *to } else { end };
+                let thick = long([0.45, 1.0], [1.3, 2.7]);
+                let wide = long([1.0, 2.0], [1.5, 3.0]);
                 let mut all = vec![];
                 let mut from = w;
                 while from < end - 0.01 {
@@ -108,57 +147,116 @@ impl Wall<'_> {
                     from = to;
                 }
                 let joints = lines(self.ends[0], wide, dice);
-                found.push(Beds { from: w, to: end, joints, all, thin: *all_thin, out: dice.between(0., 0.3) });
+                found.push(Beds {
+                    from: w,
+                    to: end,
+                    joints,
+                    all,
+                    thin: *all_thin,
+                    out: self.large * dice.between(0., 0.3),
+                });
                 w = end;
             }
         }
         found
     }
 
-    /// What a block is like, or none if nothing stands there by itself.
+    /// A point, or a way, along both sets of joints and across the layers.
+    fn along(&self, p: V3) -> V3 {
+        let [a, b] = self.joints;
+        [a[0] * p[0] + a[1] * p[1], b[0] * p[0] + b[1] * p[1], p[2]]
+    }
+
+    /// Which block a point given like that lies in.
+    fn find(beds: &[Beds], q: V3) -> Option<Number> {
+        let p = beds.partition_point(|b| b.to <= q[2]);
+        let some = beds.get(p).filter(|b| q[2] >= b.from)?;
+        let k = some.all.partition_point(|b| b.to <= q[2]).min(some.all.len() - 1);
+        Some([p, k, between(&some.joints, q[0])?, between(&some.all[k].joints, q[1])?])
+    }
+
+    /// Between which numbers a block lies if no weather had got at it.
+    fn lines(beds: &[Beds], [p, k, u, v]: Number) -> [[f32; 2]; 3] {
+        let (some, bed) = (&beds[p], &beds[p].all[k]);
+        [[some.joints[u], some.joints[u + 1]], [bed.joints[v], bed.joints[v + 1]], [bed.from, bed.to]]
+    }
+
+    /// Toward which joints a surface looks on the whole, and to which side of them.
+    fn main(&self, n: V3) -> (usize, usize) {
+        let q = self.along(n);
+        let c = usize::from(q[1].abs() > q[0].abs());
+        (c, usize::from(q[c] > 0.))
+    }
+
+    /// If the surface only just goes through a joint there: a point on the other side of that.
+    fn little(&self, beds: &[Beds], number: Number, skin: &Skin, area: f32) -> Option<V3> {
+        let (c, side) = self.main(skin.n);
+        let lines = Self::lines(beds, number);
+        let wide = lines[1 - c][1] - lines[1 - c][0];
+        let high = if skin.faces[2][1] * 8 > skin.points {
+            skin.ends[1][2] - skin.ends[0][2]
+        } else {
+            lines[2][1] - lines[2][0]
+        };
+        (area * self.along(skin.n)[c].abs() < 0.4 * wide * high).then(|| {
+            let mut q = skin.middle();
+            q[c] = lines[c][1 - side] + if side == 1 { -0.05 } else { 0.05 };
+            q
+        })
+    }
+
+    /// What a block is like, or none if nothing stands there by itself. `area`: of one point of the surface.
     fn block(&self, beds: &[Beds], number: Number, skin: &Skin, area: f32) -> Option<Block> {
         let [p, k, u, v] = number;
-        let (some, bed) = (&beds[p], &beds[p].all[k]);
         let mut dice = Dice::new(stir((p * 64 + k) as i32, (u * 512 + v) as i32, self.seed));
         let n = unit(skin.n);
-        let middle = [0, 1, 2].map(|c| (skin.ends[0][c] + skin.ends[1][c]) / 2.);
-        let chance = dice.roll();
-        let at = self.cross(middle[0], middle[1]);
-        let broken = (self.broken)([at[0], at[1], middle[2]]) + 0.12 * dice.odd();
-        // on what lies flat nothing breaks off, and here and there one is gone already
-        if area < 0.2 || n[2] > 0.72 || chance < 0.12 || broken < 0.5 {
+        // a slit, or a splinter: it looks to all sides at once
+        if dot(skin.n, n) < 0.5 * skin.points as f32 {
             return None;
         }
-        let stands = some.out + 0.08 + 0.55 * dice.roll().powi(2);
-        let lines = [[some.joints[u], some.joints[u + 1]], [bed.joints[v], bed.joints[v + 1]], [bed.from, bed.to]];
-        let [a, b] = self.joints;
-        let ways = [[a[0], a[1], 0.], [b[0], b[1], 0.], [0., 0., 1.]];
-        let out = ways.map(|w| [-dot(n, w), dot(n, w)]);
+        let middle = skin.middle();
+        let at = self.cross(middle[0], middle[1]);
+        let broken = (self.broken)([at[0], at[1], middle[2]]) + 0.12 * dice.odd();
+        // on what lies flat nothing breaks off
+        if skin.points as f32 * area < 0.2 || n[2] > 0.72 || broken < 0.5 {
+            return None;
+        }
+        let stands = beds[p].out + self.large * (0.08 + 0.55 * dice.roll().powi(2));
+        let lines = Self::lines(beds, number);
+        let mut out = self.along(n).map(|v| [-v, v]);
+        for (out, faces) in out.iter_mut().zip(skin.faces) {
+            for (out, faces) in out.iter_mut().zip(faces) {
+                // round an edge it looks there as well, even if not on the whole
+                if faces * 8 > skin.points {
+                    *out = out.max(0.25);
+                }
+            }
+        }
         let mut ends = [[0.; 3]; 2];
         for c in 0..3 {
             for (side, sign) in [(0, -1.), (1, 1.)] {
                 // how far the surface comes this way, and how much farther the block
                 let reach = skin.ends[side][c] * sign + if c == 2 { 0.5 * stands } else { stands };
-                let line = lines[c][side] * sign;
+                let line = if c < 2 && skin.beyond[c][side] { f32::MAX } else { lines[c][side] * sign };
                 ends[side][c] = sign * if out[c][side] > 0.2 { line.min(reach) } else { line };
             }
             if ends[1][c] - ends[0][c] < 0.15 {
                 return None;
             }
         }
-        // what stands out as a thin slab goes farther in: nothing holds a blade
+        // It has to reach well into the rock that holds it, and what stands out as a thin slab goes in farther: nothing holds a
+        // blade
         let high = ends[1][2] - ends[0][2];
         for c in 0..2 {
             let least = 0.55 * high.min(ends[1][1 - c] - ends[0][1 - c]);
-            let less = (least - (ends[1][c] - ends[0][c])).max(0.);
-            if out[c][1] > 0.2 {
-                ends[0][c] -= less;
-            } else if out[c][0] > 0.2 {
-                ends[1][c] += less;
+            if out[c][1] > 0.2 && out[c][0] <= 0.2 {
+                ends[0][c] = ends[0][c].min(skin.ends[0][c] - 0.5).min(ends[1][c] - least);
+            } else if out[c][0] > 0.2 && out[c][1] <= 0.2 {
+                ends[1][c] = ends[1][c].max(skin.ends[1][c] + 0.5).max(ends[0][c] + least);
             }
         }
         let old = if dice.roll() < 0.08 { dice.between(0.15, 0.5) } else { dice.between(0.75, 1.) };
-        Some(Block { number, ends, n, out, old })
+        Some(Block { number, ends, middle, main: self.main(n).0, n, out, old })
     }
 
     /// Where a joint of the first set and one of the second cross.
@@ -236,7 +334,6 @@ impl Wall<'_> {
     /// Lays blocks where they belong. `spots`: points all over its surface, `apart` meters from each other. Returns which of
     /// these lie behind a block.
     pub async fn crust(&self, spots: &[Spot], apart: f32, heap: &mut Heap, work: &mut Work) -> Vec<bool> {
-        let [a, b] = self.joints;
         let mut dice = Dice::new(stir(self.seed as i32, 3, 811));
         let beds = self.beds(&mut dice);
         // ───── through which blocks the surface goes ─────
@@ -246,36 +343,71 @@ impl Wall<'_> {
             if i % 64 == 0 {
                 work.step(4).await;
             }
-            let q = [a[0] * s.at[0] + a[1] * s.at[1], b[0] * s.at[0] + b[1] * s.at[1], s.at[2]];
-            let Some(p) = beds.iter().position(|p| q[2] >= p.from && q[2] < p.to) else { continue };
-            let Some(k) = beds[p].all.iter().position(|b| q[2] < b.to) else { continue };
-            let Some(u) = between(&beds[p].joints, q[0]) else { continue };
-            let Some(v) = between(&beds[p].all[k].joints, q[1]) else { continue };
-            *on = Some([p, k, u, v]);
-            let skin = skins.entry([p, k, u, v]).or_insert(Skin { points: 0, n: [0.; 3], ends: [q, q] });
-            skin.points += 1;
-            for c in 0..3 {
-                skin.n[c] += s.n[c];
-                skin.ends[0][c] = skin.ends[0][c].min(q[c]);
-                skin.ends[1][c] = skin.ends[1][c].max(q[c]);
+            let q = self.along(s.at);
+            *on = Self::find(&beds, q);
+            if let Some(n) = on {
+                skins.entry(*n).or_insert(Skin::NONE).add(q, self.along(s.n), s.n);
             }
         }
+        // what comes only a little way through a joint belongs to the block on its other side
+        let area = apart * apart;
+        let mut little = BTreeMap::new();
+        for (n, skin) in &skins {
+            work.step(1).await;
+            if let Some(q) = self.little(&beds, *n, skin, area) {
+                little.insert(*n, Self::find(&beds, q));
+            }
+        }
+        for n in little.keys() {
+            work.step(1).await;
+            let own = skins.remove(n).expect("one of them");
+            let Some(skin) = little[n].and_then(|to| skins.get_mut(&to).filter(|_| !little.contains_key(&to))) else {
+                continue;
+            };
+            let (c, side) = self.main(own.n);
+            skin.beyond[c][side] = true;
+            skin.faces[c][side] = skin.points;
+            skin.ends[0][c] = skin.ends[0][c].min(own.ends[0][c]);
+            skin.ends[1][c] = skin.ends[1][c].max(own.ends[1][c]);
+        }
+        // blocks would be larger than all there is of a needle
+        let thin = |skin: &Skin| {
+            let (c, side) = self.main(skin.n);
+            [1.2, 2.4, 3.6].iter().any(|far| {
+                let mut q = skin.middle();
+                q[c] += far * self.large * if side == 1 { -1. } else { 1. };
+                Self::find(&beds, q).and_then(|n| skins.get(&n)).is_some_and(|other| dot(other.n, skin.n) < 0.)
+            })
+        };
         let mut blocks = BTreeMap::new();
         for (number, skin) in &skins {
-            work.step(1).await;
-            if let Some(b) = self.block(&beds, *number, skin, skin.points as f32 * apart * apart) {
+            work.step(2).await;
+            if let Some(b) = self.block(&beds, *number, skin, area).filter(|_| !thin(skin)) {
                 blocks.insert(*number, b);
             }
         }
-        // where only one of them would stand the wall is whole
-        let alone = |[p, k, u, v]: &Number| {
-            let near = |a: usize| a.saturating_sub(1)..=a + 1;
-            let all = near(*k).flat_map(|k| near(*u).flat_map(move |u| near(*v).map(move |v| [k, u, v])));
-            all.filter(|[k, u, v]| blocks.contains_key(&[*p, *k, *u, *v])).count() < 5
-        };
-        let some: Vec<Number> = blocks.keys().filter(|n| alone(n)).copied().collect();
-        work.step(some.len() as u32 + 4).await;
-        for n in &some {
+        // ───── where the wall shows ─────
+        let whose = |n: Number| little.get(&n).copied().unwrap_or(Some(n)).filter(|n| blocks.contains_key(n));
+        let mut gone = vec![];
+        for (number, b) in &blocks {
+            work.step(2).await;
+            let lines = Self::lines(&beds, *number);
+            let next = |c: usize, side: usize| {
+                let mut q = b.middle;
+                q[c] = lines[c][side] + if side == 0 { -0.1 } else { 0.1 };
+                Self::find(&beds, q).and_then(whose).map(|n| &blocks[&n])
+            };
+            // those on both sides of it along the wall, and whether such a one stands at a corner
+            let c = 1 - b.main;
+            let beside = [0, 1].map(|side| next(c, side));
+            let many = [beside[0], beside[1], next(2, 0), next(2, 1)].iter().flatten().count();
+            // none stands out alone, and none has fallen next to a corner, where one would see through
+            let corner = beside.iter().flatten().any(|b| b.out[c].iter().any(|v| *v > 0.2));
+            if many < 2 || many == 4 && !corner && dice.roll() < 0.14 {
+                gone.push(*number);
+            }
+        }
+        for n in &gone {
             blocks.remove(n);
         }
         // ───── the blocks ─────
@@ -299,6 +431,12 @@ impl Wall<'_> {
             };
             self.lay(b, beds[b.number[0]].thin, beside, heap);
         }
-        on.iter().map(|n| n.is_some_and(|n| blocks.contains_key(&n))).collect()
+        let mut hidden = Vec::with_capacity(on.len());
+        for some in on.chunks(64) {
+            work.step(3).await;
+            let of = |n: Number| little.get(&n).copied().unwrap_or(Some(n));
+            hidden.extend(some.iter().map(|n| n.and_then(of).is_some_and(|n| blocks.contains_key(&n))));
+        }
+        hidden
     }
 }

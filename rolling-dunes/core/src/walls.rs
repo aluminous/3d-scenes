@@ -644,15 +644,18 @@ pub(crate) async fn raise(
     };
     let mut known = Vec::with_capacity(knots.len());
     for some in knots.chunks(64) {
-        work.step(12).await;
+        work.step(40).await;
         known.extend(some.iter().map(|k| (soft(0.35, 0.65, broken(k.at)) * 15.).round() as u8));
     }
     if cell < 2.1 * size.sqrt() {
-        let many = (cell / 0.45).ceil() as usize;
-        let (mut spots, mut whose) = (vec![], vec![]);
+        let large = (size / 0.48).sqrt().max(0.8);
+        let many = (cell / (0.45 * large)).ceil() as usize;
+        // all of the room at once: it would take long to move so many
+        let mut spots = Vec::with_capacity(quads.len() * many * many);
+        let mut whose = Vec::with_capacity(quads.len());
         for (i, q) in quads.iter().enumerate() {
             if i % 16 == 0 {
-                work.step(2).await;
+                work.step(4 + 2 * (many * many) as u32).await;
             }
             let four = q.knots.map(|k| &knots[k as usize]);
             let flat = four.iter().map(|k| k.n[2]).fold(f32::MAX, f32::min) > 0.8;
@@ -675,6 +678,7 @@ pub(crate) async fn raise(
             broken: &broken,
             to_place: &to_place,
             up: layers_up,
+            large,
             seed: stir(number as i32, seed as i32, 59),
         };
         let covered = wall.crust(&spots, cell / many as f32, heap, work).await;
