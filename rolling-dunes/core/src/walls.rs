@@ -307,6 +307,10 @@ pub(crate) async fn beside(o: &Outcrop, round: [i32; 2], land: &Land, like: &Ras
                 let i = j * rough.n[0] + i;
                 let p = rough.point(i);
                 let p = [p[0] - at[0], p[1] - at[1]];
+                // however its walls are bent, nothing of it stands so far out
+                if quad.inside(p).0 < -17. * m.size() {
+                    continue;
+                }
                 let behind = m.behind(n.at, p);
                 let top = |back: f32| m.top_after(layers, n.at, p, behind, back * m.tall);
                 rough.v[i] = rough.v[i].max(top(0.));
@@ -321,7 +325,6 @@ pub(crate) async fn beside(o: &Outcrop, round: [i32; 2], land: &Land, like: &Ras
             *v = rough.at(like.point(i * 256 + k));
         }
     }
-    work.stop().await;
     [all, sure]
 }
 
@@ -351,7 +354,7 @@ struct Column {
     /// `free` and `cleft` where the face of the wall is bent as smoothly as the joints are.
     smooth: [f32; 2],
     /// Beside the oldest joints water has cut gaps here and there: how far beside one it lies, how wide that is, and above
-    /// which height.
+    /// which height. Less than 0: it is in no tower.
     beside: f32,
     gap: f32,
     gully: f32,
@@ -393,15 +396,6 @@ impl Plan {
         [self.from[0] + (i % self.n[0]) as f32 * self.cell, self.from[1] + (i / self.n[0]) as f32 * self.cell]
     }
 
-    /// Whether a point of the grid may lie in a shape.
-    fn has(&self, p: &Poly) -> bool {
-        let [from, to] = p.ends();
-        (0..2).all(|k| {
-            let on = |v: f32| (v - self.from[k]) / self.cell;
-            on(from[k]).ceil() <= on(to[k]).floor()
-        })
-    }
-
     /// Goes to all points in a shape, with how far inside each lies and which side is closest.
     async fn each(&mut self, p: &Poly, work: &mut Work, mut what: impl FnMut(&mut Column, [f32; 2], f32, usize)) {
         let [from, to] = p.ends();
@@ -422,19 +416,10 @@ impl Plan {
     }
 }
 
-/// Cuts shapes along two sets of joints until none is much wider than that. Leaves out those that nobody `wants`.
-fn split(
-    all: Vec<Poly>,
-    joints: &[[f32; 2]; 2],
-    wide: f32,
-    dice: &mut Dice,
-    wants: impl Fn(&Poly) -> bool,
-) -> Vec<Poly> {
-    let (mut left, mut done) = (all, vec![]);
+/// Cuts a shape along two sets of joints until no piece is much wider than that.
+fn split(all: Poly, joints: &[[f32; 2]; 2], wide: f32, dice: &mut Dice) -> Vec<Poly> {
+    let (mut left, mut done) = (vec![all], vec![]);
     while let Some(p) = left.pop() {
-        if !wants(&p) {
-            continue;
-        }
         let long = joints.map(|w| p.long(w)).map(|l| l[1] - l[0]);
         if long[0].max(long[1]) < wide * dice.between(0.7, 1.7) {
             done.push(p);
@@ -445,43 +430,60 @@ fn split(
     done
 }
 
-/// Where rock and sand meet round a piece, for so many ways from its middle outward. None where it goes on in the next one.
-struct Foot([Option<[f32; 2]>; Foot::WAYS]);
+/// Where rock and sand meet round a piece, for so many ways from its middle outward. That is found out for each way as soon as
+/// somebody asks: from far away hardly any stone is there to lie on it.
+struct Foot<'a> {
+    m: &'a Mesa,
+    layers: Layers,
+    at: [f32; 2],
+    ground: Ground<'a>,
+    /// None where it goes on in the next piece.
+    ways: [Option<Option<[f32; 2]>>; Foot::WAYS],
+    /// How many have been found out since that was counted as work.
+    new: u32,
+}
 
-impl Foot {
+impl<'a> Foot<'a> {
     const WAYS: usize = 72;
 
     /// That is known from its outline alone, so it is the same in each of its forms.
-    async fn new(m: &Mesa, at: [f32; 2], ground: Ground<'_>, work: &mut Work) -> Self {
-        let layers = m.layers();
+    fn new(m: &'a Mesa, at: [f32; 2], ground: Ground<'a>) -> Self {
+        Self { m, layers: m.layers(), at, ground, ways: [None; Self::WAYS], new: 0 }
+    }
+
+    fn way(&mut self, k: usize) -> Option<[f32; 2]> {
+        if let Some(known) = self.ways[k] {
+            return known;
+        }
+        let Self { m, at, ground, .. } = *self;
         let reach = m.reach();
-        let mut points = [None; Self::WAYS];
-        for (k, point) in points.iter_mut().enumerate() {
-            work.step(8).await;
-            let (s, c) = (k as f32 / Self::WAYS as f32 * std::f32::consts::TAU).sin_cos();
-            let p = |far: f32| [c * far, s * far];
-            let rock = |far: f32| {
-                let [x, y] = p(far);
-                m.top(&layers, at, [x, y]) > ground(at[0] + x, at[1] + y) + 0.4
-            };
-            // from far away toward its middle, and then more closely
-            let step = reach / 20.;
-            let Some(first) = (1..20).map(|k| reach - k as f32 * step).find(|far| rock(*far)) else { continue };
+        let (s, c) = (k as f32 / Self::WAYS as f32 * std::f32::consts::TAU).sin_cos();
+        let p = |far: f32| [c * far, s * far];
+        let rock = |far: f32| {
+            let [x, y] = p(far);
+            m.top(&self.layers, at, [x, y]) > ground(at[0] + x, at[1] + y) + 0.4
+        };
+        // from far away toward its middle, and then more closely
+        let step = reach / 20.;
+        let first = (1..20).map(|k| reach - k as f32 * step).find(|far| rock(*far));
+        let point = first.and_then(|first| {
             let (mut inside, mut outside) = (first, first + step);
             for _ in 0..5 {
                 let half = (inside + outside) / 2.;
                 *if rock(half) { &mut inside } else { &mut outside } = half;
             }
             let [free, cleft, shut] = m.behind(at, p(outside));
-            *point = (shut > free.min(cleft).min(0.)).then_some(p(outside));
-        }
-        Self(points)
+            (shut > free.min(cleft).min(0.)).then_some(p(outside))
+        });
+        self.new += 1;
+        self.ways[k] = Some(point);
+        point
     }
 
     /// The point of it on the way from the middle to another one.
-    fn toward(&self, p: [f32; 2]) -> Option<[f32; 2]> {
+    fn toward(&mut self, p: [f32; 2]) -> Option<[f32; 2]> {
         let way = (p[1].atan2(p[0]) / std::f32::consts::TAU).rem_euclid(1.) * Self::WAYS as f32;
-        let (a, b) = (self.0[way as usize % Self::WAYS]?, self.0[(way as usize + 1) % Self::WAYS]?);
+        let (a, b) = (self.way(way as usize % Self::WAYS)?, self.way((way as usize + 1) % Self::WAYS)?);
         Some([0, 1].map(|k| a[k] + (b[k] - a[k]) * way.fract()))
     }
 }
@@ -491,12 +493,12 @@ impl Foot {
 /// that it stays there if the sand comes to lie a little higher.
 pub(crate) async fn scree(place: &Place, m: &Mesa, ground: Ground<'_>, there: Has<'_>, work: &mut Work) -> Vec<Lying> {
     let Place { o, number, seed, home, .. } = *place;
-    let foot = Foot::new(m, o.at, ground, work).await;
+    let mut foot = Foot::new(m, o.at, ground);
     let side = |k: usize| (m.corners[k], m.corners[(k + 1) % 4]);
     let long = [0, 1, 2, 3].map(side).map(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]));
     let round = long.iter().sum::<f32>();
     // from some point of its sides to the foot there
-    let some = |dice: &mut Dice| {
+    let some = |dice: &mut Dice, foot: &mut Foot| {
         let (mut on, mut k) = (dice.roll() * round, 0);
         while k < 3 && on > long[k] {
             on -= long[k];
@@ -509,28 +511,22 @@ pub(crate) async fn scree(place: &Place, m: &Mesa, ground: Ground<'_>, there: Ha
     let fallen = fallen(m, &mut dice);
     let (own, thick) = (dice.stir(), 2.6 * m.size());
     // where that was, and how far it has spread
-    let falls: Vec<_> = (0..1 + (round / 60.) as i32)
-        .map(|k| {
-            let mut dice = Dice::new(stir(own as i32, k, 5));
-            let wide = thick * dice.between(2., 7.);
-            ((0..6).find_map(|_| some(&mut dice)), wide)
-        })
-        .collect();
+    let falls = 1 + (round / 60.) as usize;
+    let fall = |k: usize, foot: &mut Foot| {
+        let mut dice = Dice::new(stir(own as i32, k as i32, 5));
+        let wide = thick * dice.between(2., 7.);
+        ((0..6).find_map(|_| some(&mut dice, foot)), wide)
+    };
     let mut all = vec![];
-    for (k, (size, mut dice)) in pieces(&fallen, 0.7 * round, 0.25, thick, own).enumerate() {
-        if k % 16 == 0 {
-            work.step(1).await;
-        }
-        if !there(size) {
-            continue;
-        }
+    for (size, mut dice) in pieces(&fallen, 0.7 * round, 0.25, thick, own, there) {
         let (from, far) = if dice.roll() < 0.8 {
-            let (from, wide) = falls[((dice.roll() * falls.len() as f32) as usize).min(falls.len() - 1)];
+            let (from, wide) = fall(((dice.roll() * falls as f32) as usize).min(falls - 1), &mut foot);
             // the largest go on farthest
             (from, wide * dice.roll().powf(0.8) * (0.4 + 1.1 * dice.roll().powi(2) + 0.12 * size.min(4.)))
         } else {
-            (some(&mut dice), rolls(size, &mut dice))
+            (some(&mut dice, &mut foot), rolls(size, &mut dice))
         };
+        work.step(1 + 8 * std::mem::take(&mut foot.new)).await;
         let Some(from) = from else { continue };
         let (s, c) = (dice.roll() * std::f32::consts::TAU).sin_cos();
         let at = [o.at[0] + home[0] + from[0] + c * far, o.at[1] + home[1] + from[1] + s * far];
@@ -565,7 +561,7 @@ pub(crate) async fn raise(
     let from = from.map(|v| v - 1.5 * cell);
     let n = [0, 1].map(|k| ((to[k] - from[k]) / cell + 2.5) as usize);
     let all = n[0] * n[1];
-    let mut plan = Plan { n, from, cell, points: vec![Column { free: -1e3, ..Column::default() }; all] };
+    let mut plan = Plan { n, from, cell, points: vec![Column { free: -1e3, beside: -1., ..Column::default() }; all] };
     let mut dice = Dice::new(stir(number as i32, seed as i32, 23));
 
     // ───── towers: between joints that go through all layers ─────
@@ -575,7 +571,7 @@ pub(crate) async fn raise(
         [y / x.hypot(y), -x / x.hypot(y)]
     };
     let joints = [normal(1), normal(2)];
-    let towers = split(vec![quad.clone()], &joints, 23. * size, &mut dice, |_| true);
+    let towers = split(quad.clone(), &joints, 23. * size, &mut dice);
     let all_of_it = quad;
     for t in &towers {
         // whole slabs have come off, and so the face of the wall goes from joint to joint
@@ -606,6 +602,9 @@ pub(crate) async fn raise(
         .await;
     }
 
+    // From here on a square of the grid is larger than a block. Close by blocks are cut out, the same ones in each form
+    let far = cell >= 10. * size.sqrt();
+
     // ───── what of it looks out of the sand, and how high it is ─────
     let closed: Vec<([f32; 2], f32)> = (0..4)
         .filter(|k| m.back[*k] < 1. && !m.free[*k])
@@ -630,6 +629,9 @@ pub(crate) async fn raise(
         c.sand = ground(o.at[0] + p[0], o.at[1] + p[1]) - m.lies(p);
         deepest = deepest.min(c.sand);
         work.step(1).await;
+        if far {
+            c.middle = p;
+        }
         c.beyond = 1e3;
         c.back = size * (2. + 20. * (m.on(o.at, p, 21., 6) - 0.35).max(0.));
         if c.shut < 24. * size {
@@ -667,8 +669,14 @@ pub(crate) async fn raise(
         let w = (first + k as f32) * cell;
         let at = layers.0.iter().position(|p| w < p.to).unwrap_or(layers.0.len() - 1);
         while now <= at {
-            if std::mem::replace(&mut set, layers.0[now].joints) != set {
-                shape.joints(&mut plan, now, &towers, &joints, &mut dice, work).await;
+            // what lies deep in the sand has no blocks that anybody could see
+            let Pack { to, joints: these, .. } = layers.0[now];
+            if (!far || to > first * cell) && std::mem::replace(&mut set, these) != set {
+                if far {
+                    shape.somewhere(&mut plan, now, work).await;
+                } else {
+                    shape.joints(&mut plan, now, &towers, &joints, &mut dice, work).await;
+                }
             }
             shape.pack(&mut plan, now, now < last, work).await;
             now += 1;
@@ -733,7 +741,7 @@ pub(crate) async fn raise(
         std::mem::swap(&mut this, &mut above);
     }
     surface.smooth();
-    work.stop().await;
+    work.step(surface.quads.len() as u32 / 24).await;
 
     // ───── to where it belongs ─────
     let to_place = |p: V3| [o.at[0] + p[0] + home[0], o.at[1] + p[1] + home[1], m.lies([p[0], p[1]]) + p[2]];
@@ -887,6 +895,16 @@ struct Shape<'a> {
     own: u32,
 }
 
+/// What is the same for all of a block.
+struct Between {
+    number: u32,
+    middle: [f32; 2],
+    worn: f32,
+    /// How far its sides stand out from how the wall bends, at most, and how they are turned.
+    most: f32,
+    turned: [f32; 2],
+}
+
 impl Shape<'_> {
     /// Finds the blocks between the joints of a pack, and how far the weather has got in along those.
     async fn joints(
@@ -898,42 +916,71 @@ impl Shape<'_> {
         dice: &mut Dice,
         work: &mut Work,
     ) {
-        let (m, at, size) = (self.m, self.o.at, self.m.size());
         let pack = &self.layers.0[k];
         for (t, tower) in towers.iter().enumerate() {
-            // From far away most blocks are smaller than a square of the grid, and only those with a point of it in them count.
-            // Close by all are cut, so that they are the same ones in each kind.
-            let wants = |p: &Poly| plan.cell < 10. * size.sqrt() || plan.has(p);
-            let blocks = split(vec![tower.clone()], joints, pack.apart, dice, wants);
-            for (c, p) in blocks.iter().enumerate() {
-                let block = stir(t as i32 * 64 + c as i32, pack.joints as i32, self.own);
-                // a block has flat sides, however the wall bends; but splinters do not stand out by themselves
-                let middle = p.middle();
-                let worn = m.worn(at, middle);
+            for (c, p) in split(tower.clone(), joints, pack.apart, dice).iter().enumerate() {
+                let number = stir(t as i32 * 64 + c as i32, pack.joints as i32, self.own);
                 let wide = joints.map(|w| p.long(w)).map(|l| l[1] - l[0]);
-                let most =
-                    size * soft(0.35, 0.75, wide[0].min(wide[1]) / pack.apart) * if pack.kind == 1 { 1.2 } else { 3.4 };
-                let turned = [94, 95].map(|j| 0.3 * (hash(block as i32, 9, j) - 0.5));
+                let block = self.block(pack, number, p.middle(), wide[0].min(wide[1]));
                 plan.each(p, work, |c, q, far, side| {
-                    let [free, cleft, _] = m.behind_as(at, q, middle);
-                    let turn = turned[0] * (q[0] - middle[0]) + turned[1] * (q[1] - middle[1]);
-                    c.free = (free - c.off + turn).clamp(c.smooth[0] - most, c.smooth[0] + most);
-                    c.cleft = (cleft + turn).clamp(c.smooth[1] - 0.6 * most, c.smooth[1] + 0.6 * most);
-                    (c.middle, c.worn) = (middle, worn);
                     let (a, b) = (p.0[side], p.0[(side + 1) % p.0.len()]);
                     let long = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
                     // where on the joint: it is as open there for the block on its other side
                     let on = [q[0] + (b[1] - a[1]) / long * far, q[1] - (b[0] - a[0]) / long * far];
-                    let open = m.on(at, on, 14., 30 + pack.joints);
                     let old = tower.inside(q).0 < far + 1e-3;
-                    let deep = size * (0.35 + 8. * (open - 0.42).max(0.).powf(1.4) + if old { 1. } else { 0. });
-                    let wide = (0.9 * deep + 0.9 * size).min(0.32 * pack.apart) * if pack.kind == 1 { 1.5 } else { 1. };
-                    let round = if pack.kind == 1 { 6.5 * bent(far / (0.55 * pack.apart), 1.) } else { 0. };
-                    (c.groove, c.block, c.round) = (deep * bent(far / wide, 1.), block, size * round);
+                    self.set(c, pack, &block, q, far, on, old);
                 })
                 .await;
             }
         }
+    }
+
+    /// The same from far away: each point of the grid lies somewhere in a block of its own, and nobody has to cut that out.
+    async fn somewhere(&self, plan: &mut Plan, k: usize, work: &mut Work) {
+        let pack = &self.layers.0[k];
+        // as wide as most of them are
+        let wide = 0.85 * pack.apart;
+        for i in 0..plan.points.len() {
+            if i % 16 == 0 {
+                work.step(3).await;
+            }
+            let q = plan.point(i);
+            let c = &mut plan.points[i];
+            if c.beside < 0. {
+                continue;
+            }
+            let number = stir(i as i32, pack.joints as i32, self.own);
+            let by = [96, 97].map(|j| (hash(number as i32, 9, j) - 0.5) * wide);
+            let block = self.block(pack, number, [q[0] - by[0], q[1] - by[1]], wide);
+            let far = wide / 2. - by[0].abs().max(by[1].abs());
+            self.set(c, pack, &block, q, far.min(c.beside), q, c.beside < far);
+        }
+    }
+
+    /// `narrow`: how wide it is along its shorter sides.
+    fn block(&self, pack: &Pack, number: u32, middle: [f32; 2], narrow: f32) -> Between {
+        let most = self.m.size() * soft(0.35, 0.75, narrow / pack.apart) * if pack.kind == 1 { 1.2 } else { 3.4 };
+        let turned = [94, 95].map(|j| 0.3 * (hash(number as i32, 9, j) - 0.5));
+        Between { number, middle, worn: self.m.worn(self.o.at, middle), most, turned }
+    }
+
+    /// Notes what a point `q` of a block is like. The next joint is `far` away, and that is at the point `on`. `old`: it is one
+    /// of those that go through all layers.
+    #[allow(clippy::too_many_arguments)]
+    fn set(&self, c: &mut Column, pack: &Pack, block: &Between, q: [f32; 2], far: f32, on: [f32; 2], old: bool) {
+        let (m, at, size) = (self.m, self.o.at, self.m.size());
+        let Between { number, middle, worn, most, turned } = *block;
+        // a block has flat sides, however the wall bends; but splinters do not stand out by themselves
+        let [free, cleft, _] = m.behind_as(at, q, middle);
+        let turn = turned[0] * (q[0] - middle[0]) + turned[1] * (q[1] - middle[1]);
+        c.free = (free - c.off + turn).clamp(c.smooth[0] - most, c.smooth[0] + most);
+        c.cleft = (cleft + turn).clamp(c.smooth[1] - 0.6 * most, c.smooth[1] + 0.6 * most);
+        (c.middle, c.worn) = (middle, worn);
+        let open = m.on(at, on, 14., 30 + pack.joints);
+        let deep = size * (0.35 + 8. * (open - 0.42).max(0.).powf(1.4) + if old { 1. } else { 0. });
+        let wide = (0.9 * deep + 0.9 * size).min(0.32 * pack.apart) * if pack.kind == 1 { 1.5 } else { 1. };
+        let round = if pack.kind == 1 { 6.5 * bent(far / (0.55 * pack.apart), 1.) } else { 0. };
+        (c.groove, c.block, c.round) = (deep * bent(far / wide, 1.), number, size * round);
     }
 
     /// Goes on to the next pack. `wall`: its wall steps back from what lies below.
@@ -1370,7 +1417,8 @@ mod tests {
                 for t in b.triangles.iter().filter(|t| t.own >> 30 != 0) {
                     made.0.add(t.points.map(|p| p.at.map(f64::from)));
                 }
-                let more = &b.drifts.more;
+                let (_, sand) = b.beside.as_ref().expect("it is near");
+                let more = &sand.more;
                 for (i, v) in more.v.iter().enumerate().filter(|(_, v)| **v > 0.) {
                     let [x, y] = more.point(i).map(f64::from);
                     for (a, b) in [(-1., 0.), (1., 0.), (0., -1.), (0., 1.), (0., 0.)] {

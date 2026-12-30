@@ -26,7 +26,7 @@ use crate::streamers::Streamers;
 use crate::terrain::{self, Rush, Terrain};
 use crate::track::{Kind as Sort, Track};
 use crate::upscale::{Small, Upscale};
-use crate::work::{now, Work};
+use crate::work::{now, together, Work};
 use crate::{air, moon, pack, tile};
 use controls::Moves;
 use std::rc::Rc;
@@ -495,7 +495,8 @@ impl Scene {
         let finish = Look { label: "last", module: &last, layouts: &[&layout, &four], target: format, ..plain };
         let hops = Hops::new(&gpu, &common, &layout, finish);
         let last = gpu.pipeline(&finish);
-        let patterns = [ripples(&gpu), noise(&gpu), tile::tile(&gpu), moon::picture(&gpu)];
+        let patterns: [fn(&Gpu) -> TextureView; 4] = [ripples, noise, tile::tile, moon::picture];
+        let patterns = together(patterns, |make| make(&gpu)).try_into().expect("as many");
         let corners = ground::corners();
         let corner_count = corners.len() as u32;
         let corners = gpu.filled("corners", BufferUsages::INDEX, &corners);
@@ -716,10 +717,11 @@ impl Scene {
             let layouts: &[_] = &[layout, own, beside];
             let rock = Look { label: "rock", module: rock, layouts, buffers: &outcrops::LAYOUT, ..ground };
             let change = Look { vertex: "vs_change", fragment: "fs_change", ..rock };
-            // as `Needs` has them
-            let [open, some, bare] = [[0., 0.], [1., 0.], [1., 1.]]
-                .map(|[rocks, bare]| gpu.pipeline_with(&ground, &[("ROCKS", rocks), ("BARE", bare)]));
-            [open, some, bare, gpu.pipeline(&sky), gpu.pipeline(&rock), gpu.pipeline(&change)]
+            // the first three as `Needs` has them
+            let ground =
+                [[0., 0.], [1., 0.], [1., 1.]].map(|[rocks, bare]| (ground, vec![("ROCKS", rocks), ("BARE", bare)]));
+            let all = ground.into_iter().chain([sky, rock, change].map(|l| (l, vec![])));
+            together(all, |(look, open)| gpu.pipeline_with(&look, &open)).try_into().expect("as many")
         });
     }
 

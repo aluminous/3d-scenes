@@ -36,8 +36,8 @@ const TRIES: usize = 160;
 const FEW: usize = 40;
 /// How many pieces of about 0.2 ms the processor works out for each second that passes, and how many with one picture. And how
 /// long the graphics card may take at once, in seconds.
-const PIECES: f32 = 600.;
-const AT_ONCE: [f32; 2] = [5., 20.];
+const PIECES: f32 = 900.;
+const AT_ONCE: [f32; 2] = [5., 30.];
 const MOST: f32 = 0.005;
 /// So many bytes go to the graphics card with each picture.
 const BYTES: usize = 1 << 19;

@@ -13,6 +13,7 @@ use crate::picture::{cut, Change, Draw, Picture, CHANGES, CUTS};
 use crate::piles::{Piles, PILES};
 use crate::pool::Room;
 use crate::rocks::{Body, Breaking, Raster};
+use crate::work::{now, Work};
 use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
@@ -329,7 +330,7 @@ impl Outcrops {
             self.leaps = true;
             return;
         }
-        let crowd = Crowd::new(land, middle);
+        let crowd = now(Crowd::new(land, middle, &mut Work::default()));
         let jobs = crowd.jobs();
         let bodies = finish(jobs.iter().map(|j| crowd.begin(*j, land)).collect());
         self.take(gpu, Broken::all(crowd, jobs.into_iter().zip(bodies).collect()), land);

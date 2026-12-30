@@ -306,7 +306,7 @@ mod tests {
     use crate::places::{Which, PLACES};
     use crate::pool::Room;
     use crate::scene::load;
-    use crate::work::Work;
+    use crate::work::{now, Work};
     use std::collections::HashSet;
     use std::rc::Rc;
 
@@ -316,7 +316,7 @@ mod tests {
         use crate::lens::Lens;
         let place = PLACES.iter().find(|p| p.land == Which::Rocks).expect("rocks");
         let land = load(place.land);
-        let mut crowd = Crowd::new(&land, place.at);
+        let mut crowd = now(Crowd::new(&land, place.at, &mut Work::default()));
         let jobs = crowd.jobs();
         let bodies = finish(jobs.iter().map(|j| crowd.begin(*j, &land)).collect());
         let (mut page, mut first) = (0, 0);
@@ -396,7 +396,6 @@ mod tests {
         use crate::relief::Relief;
         use crate::sites::{self, What};
         use crate::track::Kind as Sort;
-        use crate::work::now;
         const SIZE: [f32; 2] = [1080., 2400.];
         for (which, what, sort) in [(Which::Rocks, What::Ridge, Sort::Pass), (Which::Star, What::Ridge, Sort::Wall)] {
             let mut land = load(which);

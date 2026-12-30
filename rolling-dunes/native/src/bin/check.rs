@@ -402,7 +402,8 @@ fn flights(seed: u32, lands: usize) {
         }
         let from = scene.as_it_is().noon - (16.6 - 12.) / 6. * 100.;
         let off = ((from - track.at(track.heart).to + 540.).rem_euclid(360.) - 180.).abs();
-        println!("  {:?} at {:.0?}, the sun {off:.0} degrees to one side", track.kind.expect("a kind"), scene.at());
+        let (kind, long) = (track.kind.expect("a kind"), track.long());
+        println!("  {kind:?} at {:.0?} for {long:.0} s, the sun {off:.0} degrees to one side", scene.at());
         kinds.push(track.kind);
         lights.push(off);
         // two flights over each land
@@ -416,7 +417,10 @@ fn flights(seed: u32, lands: usize) {
                 assert!(start.elapsed().as_secs() < 1200, "the next land is never ready");
             }
             let pictures = times.len() - before_all;
-            println!("  the next land after {:.0} s, beside {pictures} pictures", start.elapsed().as_secs_f32());
+            println!(
+                "  the next land beside {pictures} pictures: {:.0} s if there are 30 a second",
+                pictures as f32 / 30.
+            );
         }
         scene.flying(Some(track.long()));
         while scene.flying(None).expect("nobody flies").1 > 0. {

@@ -237,6 +237,7 @@ async fn even(more: &mut Raster, some: &[usize], wall: &impl Fn(usize) -> bool, 
 }
 
 impl Drifts {
+    /// `sand`: how high it lies with what has come to the rock.
     pub(crate) async fn new(more: Raster, tops: &Raster, sand: &Raster, work: &mut Work) -> Self {
         let near = away(tops, |i| tops.v[i] > NONE, work).await;
         let sky = Sky { tops, far: 4 };
@@ -266,7 +267,7 @@ impl Drifts {
             if near[there] < 16. {
                 work.step(1).await;
                 let p = few.point(i);
-                open = sky.seen([p[0], p[1], sand.v[there] + v], [0, 0, 127, 0]);
+                open = sky.seen([p[0], p[1], sand.v[there] - more.v[there] + v], [0, 0, 127, 0]);
             } else if x % 64 == 0 {
                 work.step(1).await;
             }

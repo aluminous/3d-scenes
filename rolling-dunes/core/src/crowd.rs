@@ -8,7 +8,7 @@ use crate::land::Land;
 use crate::lens::V3;
 use crate::pool::{Pool, Room};
 use crate::rocks::{self, again, Ball, Body, Breaking, Outcrop, Part, Raster, Triangle, NONE};
-use crate::work::Work;
+use crate::work::{now, together, Work};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -30,7 +30,7 @@ const SHARED: usize = 3;
 pub const NEAR: usize = 2;
 /// About how much work it is to break a rock into each of the finer kinds: so many pieces (`PIECES`) for each square of its
 /// surface along half its length and half its width, or for each meter of these if it is not a piece of the tableland.
-const WORK: [[f32; 2]; SHARED] = [[17., 8.], [7.5, 2.6], [4.7, 1.3]];
+const WORK: [[f32; 2]; SHARED] = [[17., 6.5], [7.5, 1.5], [4.1, 0.45]];
 /// How much of a rock is broken in one frame, in pieces of about 0.15 ms, if nothing else changes. Else so much each second, but
 /// at least so much at once. And more than either if some would come too late: so many times what that seems to take, but at most
 /// so much each second.
@@ -113,7 +113,7 @@ pub struct Form {
     pub parts: Vec<Part>,
     pub middle: V3,
     pub half: V3,
-    /// Only of a rock that is near: for the camera (`Body::lift`), and the sand beside it.
+    /// See `Body::beside`.
     pub beside: Option<(Raster, Drifts)>,
 }
 
@@ -256,29 +256,8 @@ impl Rock {
 }
 
 /// Breaks them all, on as many processors as there are.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn finish(jobs: Vec<Breaking>) -> Vec<Body> {
-    use std::sync::Mutex;
-    let many = std::thread::available_parallelism().map_or(1, |n| n.get()).min(jobs.len());
-    let mut made: Vec<Option<Body>> = jobs.iter().map(|_| None).collect();
-    let open = Mutex::new(jobs.into_iter().zip(&mut made));
-    let next = || open.lock().ok()?.next();
-    std::thread::scope(|s| {
-        for _ in 0..many {
-            s.spawn(|| {
-                while let Some((job, to)) = next() {
-                    *to = Some(job.finish());
-                }
-            });
-        }
-    });
-    made.into_iter().flatten().collect()
-}
-
-/// A page has only one.
-#[cfg(target_arch = "wasm32")]
-pub fn finish(jobs: Vec<Breaking>) -> Vec<Body> {
-    jobs.into_iter().map(Breaking::finish).collect()
+    together(jobs, Breaking::finish)
 }
 
 /// All rocks round a place, and room for their triangles.
@@ -309,11 +288,12 @@ fn rises(o: &Outcrop, land: &Land) -> f32 {
 
 impl Crowd {
     /// Finds out which there are.
-    pub fn new(land: &Land, middle: [f32; 2]) -> Self {
+    pub async fn new(land: &Land, middle: [f32; 2], work: &mut Work) -> Self {
         let list = land.outcrops.clone();
         let side = land.levels[0].side();
         let (mut rocks, mut high) = (vec![], 0f32);
         for (number, o) in list.iter().enumerate() {
+            work.step(if o.mesa.is_some() { 256 } else { 1 }).await;
             let up = rises(o, land);
             if up < 0.5 {
                 continue;
@@ -388,15 +368,8 @@ impl Crowd {
         // of a body without any triangles the box is less than empty, and is in no picture
         let (from, to) = (body.from, body.to);
         let (middle, half) = middle(from, to);
-        let form = Rc::new(Form {
-            room,
-            points,
-            balls: body.balls,
-            parts: body.parts,
-            middle,
-            half,
-            beside: (kind < NEAR).then_some((body.lift, body.drifts)),
-        });
+        let form =
+            Rc::new(Form { room, points, balls: body.balls, parts: body.parts, middle, half, beside: body.beside });
         let (number, seed, side) = (self.rocks[rock].number, self.rocks[rock].seed, self.side);
         let mut shows = false;
         let mut add = |r: &mut Rock| {
@@ -541,7 +514,7 @@ impl Broken {
 
     /// Breaks one after the other.
     pub async fn new(land: &Land, middle: [f32; 2], work: &mut Work) -> Self {
-        let crowd = Crowd::new(land, middle);
+        let crowd = Crowd::new(land, middle, work).await;
         let mut bodies = vec![];
         for job in crowd.jobs() {
             bodies.push((job, broken(crowd.begin(job, land), work).await));
@@ -569,8 +542,8 @@ impl Broken {
 
     /// How high those near the middle reach, as `Land::rocks` will have them.
     pub fn tops(&self) -> Vec<Raster> {
-        let near = self.bodies.iter().filter(|b| b.0 .1 < NEAR);
-        near.map(|(_, body)| body.lift.moved(self.crowd.middle)).collect()
+        let near = self.bodies.iter().filter_map(|(_, body)| body.beside.as_ref());
+        near.map(|(lift, _)| lift.moved(self.crowd.middle)).collect()
     }
 
     /// Hands some more of them to the graphics card. Returns whether all are there.
@@ -591,9 +564,10 @@ impl Broken {
 
 /// How high the rocks near a point of the land reach, as `Land::rocks` will have them once somebody is there. For tests.
 pub fn tops(land: &Land, middle: [f32; 2]) -> Vec<Raster> {
-    let crowd = Crowd::new(land, middle);
+    let crowd = now(Crowd::new(land, middle, &mut Work::default()));
     let jobs = crowd.jobs().into_iter().filter(|j| j.1 < NEAR);
-    finish(jobs.map(|j| crowd.begin(j, land)).collect()).iter().map(|b| b.lift.moved(middle)).collect()
+    let near = finish(jobs.map(|j| crowd.begin(j, land)).collect());
+    near.iter().filter_map(|b| Some(b.beside.as_ref()?.0.moved(middle))).collect()
 }
 
 #[cfg(test)]
@@ -603,7 +577,6 @@ mod tests {
     use crate::places::{Which, PLACES};
     use crate::scene::load;
     use crate::sites::{self, What};
-    use crate::work::now;
 
     /// How long it takes to break all that is seen from a place, one after the other, and what takes how much of that.
     #[test]
@@ -611,7 +584,7 @@ mod tests {
     fn how_long() {
         for p in &PLACES {
             let land = load(p.land);
-            let crowd = Crowd::new(&land, p.at);
+            let crowd = now(Crowd::new(&land, p.at, &mut Work::default()));
             let mut sums = std::collections::BTreeMap::<(bool, usize), (usize, f32, usize)>::new();
             for job in crowd.jobs() {
                 let t = std::time::Instant::now();

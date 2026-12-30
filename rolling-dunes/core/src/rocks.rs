@@ -312,9 +312,8 @@ pub struct Body {
     /// Between which points all of it lies.
     pub from: V3,
     pub to: V3,
-    /// For the camera: how high it reaches above the sand.
-    pub lift: Raster,
-    pub drifts: Drifts,
+    /// Only of one that is near (`crowd::NEAR`): how high it reaches above the sand, for the camera, and the sand beside it.
+    pub beside: Option<(Raster, Drifts)>,
 }
 
 /// Numbers on a grid.
@@ -429,7 +428,7 @@ impl Poly {
     }
     /// What lies on either side of a line: n . p < d, and the rest.
     pub fn split(&self, n: [f32; 2], d: f32) -> [Poly; 2] {
-        let mut out = [Poly(vec![]), Poly(vec![])];
+        let mut out = [(); 2].map(|()| Poly(Vec::with_capacity(self.0.len() + 2)));
         for (i, a) in self.0.iter().enumerate() {
             let b = self.0[(i + 1) % self.0.len()];
             let (s, t) = (n[0] * a[0] + n[1] * a[1] - d, n[0] * b[0] + n[1] * b[1] - d);
@@ -758,9 +757,9 @@ pub fn breaking(
 /// A rock before anybody asks how it looks: its blocks, the stones at its foot, and the sand that has come to it.
 pub(crate) struct Shape {
     pub heap: Heap,
-    /// How high the sand lies.
+    /// How high the sand lies, and how much of that has come to it.
     pub sand: Raster,
-    drifts: Drifts,
+    more: Raster,
     /// The tops of it and of all rock that stands beside it.
     all: Raster,
 }
@@ -768,7 +767,7 @@ pub(crate) struct Shape {
 impl Shape {
     /// How high it reaches above the sand, for the camera.
     pub async fn lift(&self, work: &mut Work) -> Raster {
-        lift(&self.heap.tops, &self.sand, &self.drifts, work).await
+        lift(&self.heap.tops, &self.sand, &self.more, work).await
     }
 }
 
@@ -834,10 +833,9 @@ pub(crate) async fn shape(
     };
     // sand came with the wind, before most of the small ones and after the large ones
     let more = drifts::pile(&heap.tops, &sand, land.wind, seed + number as u32 * 7, work).await;
-    let drifts = Drifts::new(more, &all, &sand, work).await;
     for s in &laid {
         work.step(4).await;
-        let up = drifts.more.smooth(s.at).max(0.) * s.rises;
+        let up = more.smooth(s.at).max(0.) * s.rises;
         for c in &mut heap.corners[s.corners.clone()] {
             c.at[2] += up;
         }
@@ -845,10 +843,10 @@ pub(crate) async fn shape(
             p.middle[2] += up;
         }
     }
-    for (sand, more) in sand.v.iter_mut().zip(&drifts.more.v) {
+    for (sand, more) in sand.v.iter_mut().zip(&more.v) {
         *sand += more;
     }
-    Shape { heap, sand, drifts, all }
+    Shape { heap, sand, more, all }
 }
 
 /// The same with all that it takes to draw it.
@@ -857,7 +855,7 @@ pub(crate) async fn shape(
 /// asks goes on with it when there is time (`Breaking`).
 async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], kind: usize, middle: [f32; 2], land: Land) -> Body {
     let mut work = Work::default();
-    let Shape { mut heap, sand, drifts, all } = shape(o, number, seed, at, kind, middle, &land, &mut work).await;
+    let Shape { mut heap, sand, more, all } = shape(o, number, seed, at, kind, middle, &land, &mut work).await;
 
     // ───── how much of the sky each corner sees ─────
     let open = Sky { tops: &all, far: if o.mesa.is_some() { 6 } else { 4 } };
@@ -894,8 +892,12 @@ async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], kind: usize, m
         [0, 1, 2].map(|k| parts.iter().map(|p| p.middle[k] * sign + p.half[k]).fold(f32::MIN, f32::max) * sign)
     };
     let (from, to) = (end(-1.), end(1.));
-    let lift = lift(&tops, &sand, &drifts, &mut work).await;
-    Body { triangles, balls, parts, from, to, lift, drifts }
+    let mut beside = None;
+    if kind < crowd::NEAR {
+        let lift = lift(&tops, &sand, &more, &mut work).await;
+        beside = Some((lift, Drifts::new(more, &all, &sand, &mut work).await));
+    }
+    Body { triangles, balls, parts, from, to, beside }
 }
 
 /// Which rock is made, where and how fine.
@@ -958,7 +960,6 @@ async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut W
     let k = seed.wrapping_mul(977) + number as u32 * 53 + 400;
     let steps = [1., dice.between(0.55, 0.80), dice.between(0.22, 0.42)];
     for p in &done {
-        work.step(48).await;
         let mid = p.middle();
         let q = lie.point([mid[0], mid[1], 0.]);
         let [u, v] = o.place(number, q[0], q[1]);
@@ -974,6 +975,7 @@ async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut W
         let gully = dice.between(0.25, 0.8);
         let [from, to] = p.ends();
         let [i0, i1, j0, j1] = high.cells(from, to);
+        work.step(3 + ((i1 - i0 + 1) * (j1 - j0 + 1)) as u32 / 8).await;
         for j in j0..=j1 {
             for i in i0..=i1 {
                 let i = j * high.n[0] + i;
@@ -1010,9 +1012,8 @@ async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut W
 
     // what is as thin as a needle does not stand for long
     let r = (((thick * 1.1 + 0.04 * b) / cell).round() as usize).max(1);
-    work.stop().await;
+    work.step(high.v.len() as u32 / 32).await;
     let kept = high.lowest(r).highest(r);
-    work.stop().await;
     high.v = high.v.iter().zip(&kept.v).map(|(a, b)| a.min(b + thick * 0.8)).collect();
 
     // ───── layers ─────
@@ -1039,10 +1040,8 @@ async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut W
 
     let least = finest.max(thick * (0.22 + 0.11 * thick));
     // ───── blocks, from the lowest layer to the highest ─────
-    work.stop().await;
     let worn = high.lowest(((0.6 / cell).round() as usize).max(1));
     let inner = high.lowest(((thick * 1.2).max(finest) / cell).ceil() as usize);
-    work.stop().await;
     let mut taken: Vec<Vec<bool>> = vec![];
     let mut blocks: Vec<Block> = vec![];
     // how large those were that have fallen
@@ -1060,7 +1059,7 @@ async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut W
         let mut open: Vec<(Poly, u32)> =
             done.iter().enumerate().map(|(k, p)| (p.clone(), stir(k as i32, bed.pack as i32, seed + 77))).collect();
         while let Some((p, id)) = open.pop() {
-            work.step(2).await;
+            work.step(1).await;
             let mut own = Dice(id | 1);
             own.roll();
             own.roll();
@@ -1273,22 +1272,25 @@ pub(crate) struct Lying {
 
 /// Blocks that fell broke when they came down: a few large ones, and ever more small ones, for so many meters of foot. `least`:
 /// the smallest; `thick`: how thick most layers are; `own`: another number makes others.
-pub(crate) fn pieces(
-    fallen: &[f32],
+pub(crate) fn pieces<'a>(
+    fallen: &'a [f32],
     foot: f32,
     least: f32,
     thick: f32,
     own: u32,
-) -> impl Iterator<Item = (f32, Dice)> + '_ {
-    let many = ((foot * 1.8 * (0.5 / least).powi(2)) as usize).min(STONES);
-    (0..fallen.len() + many).map(move |k| {
+    there: Has<'a>,
+) -> impl Iterator<Item = (f32, Dice)> + 'a {
+    let most = thick * 1.3;
+    let many = if there(most) { ((foot * 1.8 * (0.5 / least).powi(2)) as usize).min(STONES) } else { 0 };
+    let one = move |k| {
         let mut dice = Dice::new(stir(own as i32, k as i32, 3));
         let size = match fallen.get(k) {
             Some(size) => size * dice.between(0.35, 0.9),
-            None => (least / dice.roll().max(1e-4).sqrt()).min(thick * 1.3),
+            None => (least / dice.roll().max(1e-4).sqrt()).min(most),
         };
         (size, dice)
-    })
+    };
+    (0..fallen.len() + many).map(one).filter(move |one| there(one.0))
 }
 
 /// How far outward a stone goes from the foot of the rock: the larger, the farther it can roll, but most stay close.
@@ -1313,13 +1315,8 @@ async fn scattered(
     if edge.is_empty() {
         return all;
     }
-    for (k, (size, mut dice)) in pieces(fallen, edge.len() as f32 * t.cell, 0.16, thick, own).enumerate() {
-        if k % 16 == 0 {
-            work.step(1).await;
-        }
-        if !there(size) {
-            continue;
-        }
+    for (size, mut dice) in pieces(fallen, edge.len() as f32 * t.cell, 0.16, thick, own, there) {
+        work.step(1).await;
         let p = t.point(edge[((dice.roll() * edge.len() as f32) as usize).min(edge.len() - 1)]);
         let far = rolls(size, &mut dice);
         let (s, c) = (dice.roll() * std::f32::consts::TAU).sin_cos();
@@ -1463,7 +1460,7 @@ impl Sky<'_> {
 
 /// How high rock, or sand on its foot, stands above the land, softly, for somebody who passes over it. `sand`: with what lies
 /// on the foot.
-async fn lift(t: &Raster, sand: &Raster, drifts: &Drifts, work: &mut Work) -> Raster {
+async fn lift(t: &Raster, sand: &Raster, more: &Raster, work: &mut Work) -> Raster {
     let to = [0, 1].map(|k| t.from[k] + t.n[k] as f32 * t.cell);
     // nobody passes over those that are only known so roughly
     let cell = if t.cell < 3. { 1.5 } else { t.cell };
@@ -1472,7 +1469,7 @@ async fn lift(t: &Raster, sand: &Raster, drifts: &Drifts, work: &mut Work) -> Ra
         if i % 64 == 0 {
             work.step(2).await;
         }
-        let more = drifts.more.v[i];
+        let more = more.v[i];
         let up = more.max(t.v[i] - sand.v[i] + more);
         if up > 0. {
             if let Some(k) = r.on(t.point(i)) {
