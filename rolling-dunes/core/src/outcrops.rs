@@ -56,7 +56,7 @@ fn against(o: &Outcrop) -> f32 {
     o.mesa.map_or(1., |m| (m.tall / 100.).sqrt())
 }
 /// No block, or no square of a surface, is smaller than this in a rock of this kind.
-fn finest(o: &Outcrop, kind: usize) -> f32 {
+pub(crate) fn finest(o: &Outcrop, kind: usize) -> f32 {
     kinds(o)[kind].1 * against(o)
 }
 
@@ -937,8 +937,27 @@ impl Outcrops {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::places::Which;
+    use crate::places::{Which, PLACES};
     use crate::scene::load;
+
+    /// How long it takes to break all that is seen from a place, one after the other.
+    #[test]
+    #[ignore = "only tells numbers"]
+    fn how_long() {
+        for p in &PLACES {
+            let land = load(p.land);
+            let t = std::time::Instant::now();
+            let all = crate::work::now(Broken::new(&land, p.at, &mut Work::default()));
+            let took = t.elapsed().as_secs_f32();
+            let near = all.bodies.iter().filter(|b| b.0 .1 < NEAR).count();
+            println!(
+                "{}: {took:.2} s for {} rocks, {near} of them near, {} triangles",
+                p.name,
+                all.bodies.len(),
+                all.left
+            );
+        }
+    }
 
     /// How much there is of it, and how long it takes to break it.
     #[test]

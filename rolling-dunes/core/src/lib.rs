@@ -15,6 +15,7 @@ mod haze;
 mod hops;
 pub mod land;
 pub mod lens;
+pub mod lookouts;
 pub mod make;
 mod map;
 mod marks;

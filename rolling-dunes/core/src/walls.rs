@@ -249,6 +249,11 @@ impl Mesa {
         self.lies(p) + self.kept
     }
 
+    /// How far away it is from a point, or a little less; 0 inside. `p`: against its middle.
+    pub fn nearest(&self, p: [f32; 2]) -> f32 {
+        (-self.quad().inside(p).0).max(0.)
+    }
+
     /// How far from its middle it reaches.
     pub fn reach(&self) -> f32 {
         self.quad().0.iter().map(|c| c[0].hypot(c[1])).fold(0., f32::max)
@@ -847,10 +852,10 @@ impl Surface {
         let [a, b] = self.n;
         let mut now = now.to_vec();
         // at the sides of the grid there is nothing
-        for i in 0..a * b {
+        for (i, v) in now.iter_mut().enumerate() {
             let (x, y) = (i % a, i / a);
             if x == 0 || y == 0 || x == a - 1 || y == b - 1 {
-                now[i] = now[i].min(-0.01);
+                *v = v.min(-0.01);
             }
         }
         let (last, w0) = std::mem::replace(&mut self.last, (now, w));
@@ -1090,7 +1095,7 @@ mod tests {
         let mut dice = Dice::new(7);
         for (i, o) in &walls {
             for _ in 0..60 {
-                let (turn, far) = (dice.between(0., 6.283), dice.between(5., 90.));
+                let (turn, far) = (dice.between(0., std::f32::consts::TAU), dice.between(5., 90.));
                 let from = [o.at[0] + far * turn.cos(), o.at[1] + far * turn.sin()];
                 // on the sand or on top of the rock, or somewhat above that
                 let mut z = sand(from[0] as f64, from[1] as f64);

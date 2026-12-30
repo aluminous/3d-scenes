@@ -18,10 +18,12 @@ const SOFT = 0.0065;
 // A picture tells of what is so many of its points away, or farther, up to where the next one takes over: there its edge is
 // about as soft as a point is wide. So none has to be blurred by many points, and none is too coarse
 const SHARP = 0.45/SOFT;
-// Whether the lamp sees that point in such a picture, 0 to 1: toward the edge less and less
+// Whether the lamp sees that point in such a picture, 0 to 1: toward the edge less and less, and so toward its far end, or
+// all that lies behind that would be in the shade of nothing
 fn within_dark(p: vec3f, b: From_lamp) -> f32 {
   let q = p - b.from_.xyz;
-  return sat((0.98 - max(abs(dot(q, b.right.xyz))*b.right.w, abs(dot(q, b.up.xyz))*b.up.w))/0.08);
+  let aside = max(abs(dot(q, b.right.xyz))*b.right.w, abs(dot(q, b.up.xyz))*b.up.w);
+  return sat((0.98 - max(aside, dot(q, b.to.xyz)*b.to.w))/0.08);
 }
 // Which part of all that is so far away a picture has to tell of. `near`: of what is nearer than it is meant for;
 // `ways`: from where on it is meant for, and from where on the next one

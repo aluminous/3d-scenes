@@ -128,6 +128,6 @@ mod tests {
         for r in all {
             give(&mut free, r);
         }
-        assert_eq!(free, [0..10_000]);
+        assert!(free.len() == 1 && free[0] == (0..10_000));
     }
 }

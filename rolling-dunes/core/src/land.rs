@@ -189,12 +189,12 @@ pub(crate) async fn raw(mut bytes: &[u8], work: &mut Work) -> Level {
     let (cell, corner) = (word(), [word(), word()]);
     let heights = unpacked(&mut bytes, None, work).await;
     assert_eq!(heights.n, N, "land of another size");
-    // then how red the sand is and how thick it lies, if that is known
+    // then how red the sand is and how thick it lies, if that is known. No numbers: this is not, but what follows is
     let mut skin = Skin::default();
     for to in [&mut skin.red, &mut skin.cover] {
         if !bytes.is_empty() {
             let from = unpacked(&mut bytes, None, work).await;
-            assert_eq!(from.n, SKIN, "a skin of another size");
+            assert!([0, SKIN].contains(&from.n), "a skin of another size");
             *to = from.numbers().iter().map(|v| (v * 255.).round() as u8).collect();
         }
     }
@@ -634,11 +634,32 @@ mod grown {
             if PLACES[..i].iter().any(|p| p.land == *land) {
                 continue;
             }
-            for level in load(*land).levels.iter() {
+            let land = load(*land);
+            for level in land.levels.iter() {
                 let slopes = now(level.slopes(true, &mut Work::default()));
                 let slopes: Vec<[f32; 2]> = slopes.chunks_exact(2).map(|s| [s[0], s[1]]).collect();
+                // below a wall and at its foot nobody sees it
+                let mut seen = vec![true; N * N];
+                for o in land.outcrops.iter().filter(|_| level.cell < 2.) {
+                    let Some(m) = &o.mesa else { continue };
+                    let far = m.reach() + 4.;
+                    // against the corner of the square. The land goes round
+                    let (side, middle) = (land.levels[0].side(), 0.5 * level.side());
+                    let at = [0, 1].map(|k| (o.at[k] - level.corner[k] - middle + 0.5 * side).rem_euclid(side));
+                    let at = at.map(|v| v - 0.5 * side + middle);
+                    let ends = [0, 1].map(|k| {
+                        let on = |v: f32| (v / level.cell).clamp(0., N as f32) as usize;
+                        on(at[k] - far)..on(at[k] + far)
+                    });
+                    for y in ends[1].clone() {
+                        for x in ends[0].clone() {
+                            let near = m.nearest([x as f32 * level.cell - at[0], y as f32 * level.cell - at[1]]);
+                            seen[y * N + x] &= near > 3.;
+                        }
+                    }
+                }
                 let mut steep: Vec<f32> = (0..N * N)
-                    .filter(|i| [i % N, i / N].iter().all(|k| (3..N - 3).contains(k)))
+                    .filter(|i| seen[*i] && [i % N, i / N].iter().all(|k| (3..N - 3).contains(k)))
                     .map(|i| slopes[i][0].hypot(slopes[i][1]).atan().to_degrees())
                     .collect();
                 let over = steep.iter().filter(|s| **s > 35.5).count() as f32 / steep.len() as f32;
@@ -654,11 +675,30 @@ mod grown {
         }
     }
 
+    /// Where the hard ground shows in the wide land it does so in the finer squares, about as much of it.
+    #[test]
+    fn finer_squares_leave_the_same_ground_bare() {
+        for land in [Which::Crest, Which::Star, Which::Pan, Which::Rocks] {
+            let levels = load(land).levels;
+            for fine in levels[1..].iter() {
+                let points = (0..SKIN * SKIN).step_by(7);
+                let all = points.clone().count() as f32;
+                let at = |i: usize| [(i % SKIN) as f32, (i / SKIN) as f32].map(|k| (2. * k + 1.) * fine.cell);
+                let share = |l: &super::Level| {
+                    points.clone().map(|i| l.bare([0, 1].map(|k| fine.corner[k] + at(i)[k]))).sum::<f32>() / all
+                };
+                let (wide, own) = (share(&levels[0]), share(fine));
+                println!("{land:?}, {} m: {own:.3} of it bare, {wide:.3} as the wide land has it", fine.cell);
+                assert!((wide - own).abs() < 0.08, "{land:?}, {} m: {own} and {wide}", fine.cell);
+            }
+        }
+    }
+
     /// The wind keeps the sand of crests going, so that is pale, and what lies still in hollows is red. Finer squares have the
     /// same color as the wide ones they lie in.
     #[test]
     fn hollows_are_red_and_crests_pale() {
-        for land in [Which::Crest, Which::Star, Which::Pan] {
+        for land in [Which::Crest, Which::Star, Which::Pan, Which::Rocks] {
             let levels = load(land).levels;
             let wide = &levels[0];
             // against how high it is within 200 m or so

@@ -745,7 +745,7 @@ mod tests {
             let p = &PLACES[place];
             let off = (s.to - p.to).rem_euclid(360.);
             assert!(s.at == [0.; 2] && s.up == p.high([400., 860.]) && off.min(360. - off) < 0.01, "{s:?}");
-            assert!((height - land.height(p.at[0], p.at[1]) - s.up).abs() < 1e-3);
+            assert!((height - land.floor(p.at[0], p.at[1]) - s.up).abs() < 1e-3);
         }
     }
 

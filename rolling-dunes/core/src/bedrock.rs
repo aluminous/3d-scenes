@@ -347,7 +347,7 @@ mod tests {
         }
     }
 
-    /// Rocks stand together, and most of the land has none.
+    /// Every land has its tableland. Rocks stand close to that, and most of the land has none.
     #[test]
     fn deep_sand_has_no_rocks() {
         for seed in 0..12 {
@@ -362,7 +362,8 @@ mod tests {
                 b.mesas().len(),
                 rocky / 100
             );
-            assert!((40..900).contains(&all.len()) && (200..3000).contains(&rocky) && deep == 0, "{} rocks", all.len());
+            assert!((150..900).contains(&all.len()), "{} rocks", all.len());
+            assert!(rocky < 2000 && deep == 0, "{rocky} points of 10000 are rocky, {deep} rocks stand in deep sand");
         }
     }
 

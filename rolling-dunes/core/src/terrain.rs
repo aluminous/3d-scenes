@@ -4,6 +4,7 @@
 use crate::desk::{blown, laid, Errand, Shared};
 use crate::gpu::Gpu;
 use crate::land::{self, Land, Level};
+use crate::lookouts::{self, AHEAD};
 use crate::make::{Ground, Kind, Making, Origin, Recipe};
 use crate::map::Sight;
 use crate::places::{Place, Which, PLACES};
@@ -18,7 +19,7 @@ use std::sync::Arc;
 
 pub fn kind(which: Which) -> Kind {
     match which {
-        Which::Pan => Kind::Pan,
+        Which::Pan | Which::Rocks => Kind::Pan,
         Which::Star | Which::Crest => Kind::Erg,
     }
 }
@@ -37,12 +38,14 @@ struct Piece {
     red: f32,
 }
 
-/// The finer squares of each piece: how large their cells are, and where their middle is, seen from the first of the places.
+/// The finer squares of each piece: how large their cells are, and where their middle is, seen from the first of the places as
+/// it is on the first land. Where one looks another way from there on a new one they lie that way, too.
 fn squares(which: Which) -> &'static [(f32, [f32; 2])] {
     match which {
         Which::Star => &[(2., [201., -318.]), (0.5, [73., -134.])],
         Which::Crest => &[(2., [90., -40.]), (0.5, [60., -40.]), (0.25, [16., -16.])],
         Which::Pan => &[(0.5, [66., 70.])],
+        Which::Rocks => &[(0.5, AHEAD)],
     }
 }
 
@@ -150,7 +153,7 @@ pub struct Terrain {
     pub origin: Origin,
     works: Option<Rc<Works>>,
     bases: [Option<Rc<Base>>; 2],
-    pieces: [Option<Piece>; 3],
+    pieces: [Option<Piece>; 4],
     work: Option<Work>,
     pace: Pace,
 }
@@ -161,7 +164,7 @@ impl Terrain {
             origin,
             works: None,
             bases: [None, None],
-            pieces: [const { None }; 3],
+            pieces: [const { None }; 4],
             work: None,
             pace: Pace::default(),
         }
@@ -292,16 +295,33 @@ async fn piece(desk: Shared, which: Which, base: Rc<Base>, known: Rc<Known>) -> 
     let Base { recipe, ground } = &*base;
     let (sands, skin) = (ground.all_sands(work).await, ground.skin(None, work).await);
     let mut levels: Vec<Arc<Level>> = vec![land::leveled(ground.cell, ground.corner, sands, skin, work).await.into()];
-    let mut places = spots::find(which, &levels[0], &recipe.rocks, |x, y| recipe.bed.rocky(x, y), work).await;
+    let to = recipe.today().to_radians();
+    let wind = [to.cos(), to.sin()];
+    // among the rocks each land has places of its own, with another way to look
+    let own = if which == Which::Rocks {
+        lookouts::find(&Land::new(levels.clone(), recipe.rocks.clone(), wind), work).await
+    } else {
+        vec![]
+    };
+    let mut places = if which == Which::Rocks {
+        spots::of(which)
+            .iter()
+            .map(|i| (*i, own.iter().find(|o| o.0 == *i).map_or(PLACES[*i].at, |o| o.1.at)))
+            .collect()
+    } else {
+        spots::find(which, &levels[0], |x, y| recipe.bed.rocky(x, y), work).await
+    };
+    let turned = own.first().map_or(0f32, |(i, p)| p.to - PLACES[*i].to).to_radians().sin_cos();
     known.to.set(Some(places[0].1));
     // the view sets out with this picture, so nothing more is done beside it
     work.step(150 * STOP).await;
 
     let mut last: Option<Ground> = None;
     for (cell, by) in squares(which) {
-        let at = places[0].1;
+        let (at, (s, c)) = (places[0].1, turned);
         let from = last.as_ref().unwrap_or(ground);
-        let begun = recipe.window(from, *cell, [at[0] + by[0], at[1] + by[1]], work).await;
+        let middle = [at[0] + by[0] * c - by[1] * s, at[1] + by[0] * s + by[1] * c];
+        let begun = recipe.window(from, *cell, middle, work).await;
         let ground = blown(&desk, begun).await;
         known.squares.set(levels.len());
         let sands = ground.all_sands(work).await;
@@ -309,7 +329,7 @@ async fn piece(desk: Shared, which: Which, base: Rc<Base>, known: Rc<Known>) -> 
         let level = land::leveled(ground.cell, ground.corner, sands, skin, work).await;
         let k = levels.len();
         let reach = if k == 1 { 24. } else { 5. } * if which == Which::Pan { 0.6 } else { 1. };
-        for (place, at) in places.iter_mut().filter(|p| ![3, 8].contains(&p.0)) {
+        for (place, at) in places.iter_mut().filter(|p| which != Which::Rocks && p.0 != 3) {
             *at = spots::finer(*place, *at, &level, k, reach, work).await;
         }
         levels.push(level.into());
@@ -317,7 +337,11 @@ async fn piece(desk: Shared, which: Which, base: Rc<Base>, known: Rc<Known>) -> 
     }
 
     let (outcrops, red) = (recipe.rocks.clone(), recipe.red);
-    let land = Land::new(levels.clone(), outcrops.clone(), [1., 0.]);
-    let places = places.into_iter().map(|(number, at)| (number, spots::place(number, at, &land))).collect();
+    let land = Land::new(levels.clone(), outcrops.clone(), wind);
+    let place = |(i, at): (usize, [f32; 2])| {
+        let own = own.iter().find(|o| o.0 == i).map(|o| o.1);
+        (i, own.unwrap_or_else(|| spots::place(i, at, &land)))
+    };
+    let places = places.into_iter().map(place).collect();
     Piece { levels, outcrops, places, red }
 }

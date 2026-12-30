@@ -238,7 +238,8 @@ struct Look {
   color: vec3f,
   old: f32,      // how much of the dark skin there is
   grain: f32,
-  sand: f32,     // how much of it lies in cracks and on ledges
+  sand: f32,     // how much of it lies in cracks and on ledges, and how deep it is on what lies flat
+  bed: f32,
   joint: f32,    // 1 in a joint; how much of the lamp and of the sky gets down there
   lamp: f32,
   sky: f32,
@@ -299,7 +300,7 @@ fn block(p: vec3f, up: vec3f, n0: vec3f, own: u32, size: f32, age: f32, high: f3
   let raw = mix(vec3f(0.210, 0.104, 0.060), vec3f(0.315, 0.170, 0.097), sat(0.5 + band + 0.35*c.tone + 0.8*patch_.y));
   let skin = mix(vec3f(0.076, 0.048, 0.038), vec3f(0.126, 0.075, 0.054), sat(0.5 + c.tone + 0.5*band));
   let color = mix(raw, skin, smoothstep(0.15, 0.75, old));
-  return Look(normalize(n0 + g - n0*dot(n0, g)), hollow, c.crack, c.tone, rubbed, color, old, gritty.w, 0., 0., 1., 1.);
+  return Look(normalize(n0 + g - n0*dot(n0, g)), hollow, c.crack, c.tone, rubbed, color, old, gritty.w, 0., 0., 0., 1., 1.);
 }
 
 // Smooth noise in space: how it changes along each way, and in w its number, -1 to 1. It begins anew after 256 cells
@@ -434,7 +435,7 @@ fn top(p: vec2f, a: vec3f, b: vec3f, rough: f32, open: f32, px: f32) -> Top {
   o_.g += breaks*see*slope/steep*thick*6.*e*(1. - e)/wide;
   o_.tone += see*0.35*(fract(k*0.618) - 0.5);
   // the more, the less wind gets there
-  o_.sand = 0.225 - 0.08*a.z - 0.45*sat(0.42 - open);
+  o_.sand = 0.235 - 0.08*a.z - 0.45*sat(0.42 - open);
   return o_;
 }
 
@@ -477,10 +478,15 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   // ───── tops and ledges ─────
   var on = Top(0., 9., vec2f(0.), 0., 0., vec4f(1., 0., 0., 0.), 0.);
   var sand = 0.;
+  var bed = 0.;
   if lies > 0. && px < 0.12 {
     on = top(p.xy, broad(p), narrow(p), c.hollow, open, px);
     g += vec3f(on.g, 0.)*lies;
-    sand = lies*smoothstep(-0.006 - 0.2*px, 0.012 + 0.2*px, on.low + 0.05*c.hollow + 0.02*(gritty.w - 0.5) - on.sand);
+    // the wind draws the edges of the sand out into tongues, and beyond them only some grains are left
+    let along = vec2f(dot(p.xy, f.wind.xy), dot(p.xy, vec2f(-f.wind.y, f.wind.x)))/vec2f(11., 2.6);
+    let tongue = soft_noise(along, log2(max(px*100., 1.))).x - 0.5;
+    bed = on.low + 0.016*c.hollow + 0.10*tongue + 0.012*(gritty.w - 0.5) - on.sand;
+    sand = lies*max(smoothstep(-0.004 - 0.2*px, 0.010 + 0.2*px, bed), 0.55*smoothstep(-0.055, 0.005, bed + 0.05*(gritty.w - 0.5)));
     // layers that end on a slope: each is a low step. They lie as they did before anything broke off
     let leans = length(n0.xy);
     let t = (h + down + 0.10*b.w)/0.23;
@@ -515,13 +521,15 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   let side = (on.way.w + select(-on.way.z, on.way.z, across > 0.))/max(abs(across), 0.02);
   let lamp = 1. - joint*(1. - smoothstep(0.7, 1.3, side*max(f.lamp.z, 0.05)/on.deep));
   let sky = 1. - joint*0.7*on.deep/(on.deep + 0.08);
-  return Look(normalize(n0 + g - n0*dot(n0, g)), hollow, 0.7*c.crack*(1. - sand)*smoothstep(-0.05, 0.45, b.w), c.tone, rubbed, color, old, gritty.w, sand, joint, lamp, sky);
+  return Look(normalize(n0 + g - n0*dot(n0, g)), hollow, 0.7*c.crack*(1. - sand)*smoothstep(-0.05, 0.45, b.w), c.tone, rubbed, color, old, gritty.w, sand, bed, joint, lamp, sky);
 }
 
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let far = length(v.way.xyz);
   let d = v.way.xyz/far;
   let p = v.way.xyz + f.eye.xyz;
+  let dx = dpdx(v.way.xy);
+  let dy = dpdy(v.way.xy);
   let across = far*f.eye.w;
   let up = v.up.xyz;
   let lamp = f.lamp.xyz;
@@ -548,8 +556,15 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   let fills = smoothstep(0.62, 0.86, n0.z)*(1. - smoothstep(0.40, 0.66, v.light.x - 0.35*s.hollow - 0.30*uneven));
   let drift = 1. - smoothstep(0.02, 0.22, v.light.z - 0.22*(s.tone + s.hollow + 0.4) - 0.10*n.z);
   let sandy = max(max(max(lies, fills), drift), max(s.sand, s.joint));
-  n = normalize(mix(n, normalize(n0 + vec3f(0., 0., 0.6)), max(0.85*fills, max(s.sand, s.joint))));
-  color = mix(color, f.sand.rgb*(0.92 + 0.16*s.grain), sandy);
+  // where it lies deep enough it has ripples, as the sand below
+  var wave = vec3f(0.);
+  if s.bed > 0.004 && px < 1.5*f.ripples.x {
+    let r = ripples(rippled(p.xy, bent_there(p.xy)), dx, dy);
+    wave = vec3f(f.wind.xy*r.x + vec2f(-f.wind.y, f.wind.x)*r.y, r.z)*min(f.ripples.y, 1.)*smoothstep(0.004, 0.05, s.bed);
+  }
+  let bed = normalize(vec3f(n0.xy, n0.z + 0.6) - vec3f(wave.xy, 0.)*(n0.z + 0.6));
+  n = normalize(mix(n, bed, max(0.85*fills, max(s.sand, s.joint))));
+  color = mix(color, f.sand.rgb*(0.92 + 0.16*s.grain - 0.09*wave.z), sandy);
 
   // ───── the light ─────
   let open = v.light.x*(1. - 0.5*sat(s.hollow))*(1. - 0.6*s.crack)*s.sky;
@@ -560,7 +575,9 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   if sun > 0. && facing > -0.25 {
     // where the lamp only just gets over a face, that would lie in the shade of its own steps in the lamp's picture
     let grazes = dot(n0, lamp);
-    sun *= beside_rock(from_, n0*(1. + 2.2*sat(1. - 2.5*grazes)), across)*smoothstep(-0.12, 0.05, grazes);
+    // the lamp cuts the chips of a wall otherwise than the eye does: what is so close to a point may be that point itself
+    let itself = select(vec3f(0.), 0.04*n0 + 0.2*lamp, is_wall(v.own));
+    sun *= beside_rock(from_ + itself, n0*(1. + 2.2*sat(1. - 2.5*grazes)), across)*smoothstep(-0.12, 0.05, grazes);
   }
   let m = max(facing, 0.);
   let v_n = max(dot(n, -d), 0.03);
@@ -586,10 +603,11 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   }
   let sunny = l.sun.rgb*max(lamp.z, 0.08)*0.8*beyond + l.glow.rgb*0.3;
   let sheet = f.sand.rgb/PI*(sunny + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
-  // rock is dark, but what looks away from the lamp has the lit walls before it, and a low lamp shines straight on those
-  let across_ = sat(0.55 - 0.65*dot(n0.xy, lamp.xy))*sat(lamp.z*8.);
+  // rock is dark, but what looks away from the lamp has the lit walls before it, and a low lamp shines straight on those. Some
+  // of it finds its way into every niche
+  let across_ = max(sat(0.55 - 0.65*dot(n0.xy, lamp.xy)), 0.25)*sat(lamp.z*8.);
   let rocks = vec3f(0.170, 0.088, 0.056)*(l.sun.rgb/PI*0.5*across_ + l.sky[0].rgb);
-  let bounce = sheet*(0.5 - 0.5*n.z)*(0.40 + 0.60*open) + rocks*(1. - open)*sqrt(open)*1.3;
+  let bounce = sheet*(0.5 - 0.5*n.z)*(0.40 + 0.60*open) + rocks*(1. - open)*max(sqrt(open), 0.4*(1. - s.crack))*1.3;
   c += color*(dome*open + bounce);
   c += dome*open*0.04*pow(1. - v_n, 4.)*2.*(1. - sandy);
 

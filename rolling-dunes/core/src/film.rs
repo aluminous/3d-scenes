@@ -103,13 +103,20 @@ static WAYS: [Way; PLACES.len()] = [
         toward: 0.12,
         leg: 12.,
     },
+    // to and fro before the wall
     Way::Round {
-        points: &[[0., 0., 1., 0., 0.], [3., 7., 1.3, 0., 0.], [9., 4., 2.6, 0., 0.], [6., -5., 1.7, 0., 0.]],
-        toward: 22.,
-        leg: 14.,
+        points: &[[0., 0., 1., 0., 0.], [1.2, 2.2, 1.25, 0., 0.], [3.2, 0.4, 1.7, 0., 0.], [1.4, -2., 1.3, 0., 0.]],
+        toward: 20.,
+        leg: 13.,
     },
     // here it goes on by itself (`flights.rs`)
     Way::Round { points: &[[0., 0., 1., 0., 0.]], toward: 400., leg: 24. },
+    // a few steps on the rock
+    Way::Round {
+        points: &[[0., 0., 1., 0., 0.], [1.2, -0.8, 1.05, 3., 0.], [2., 0.4, 1.15, 0., 0.], [0.6, 1., 1.05, -3., 0.]],
+        toward: 60.,
+        leg: 14.,
+    },
 ];
 
 /// A line over the ground that is there.

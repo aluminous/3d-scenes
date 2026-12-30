@@ -454,6 +454,7 @@ pub(crate) struct Heap {
 
 impl Heap {
     /// Adds a block. `faces`: with the way each looks, how old it is, and whether it is to be seen at all.
+    #[allow(clippy::too_many_arguments)]
     fn add(
         &mut self,
         hull: &Hull,
@@ -638,7 +639,15 @@ pub fn breaking(
 ///
 /// The largest rocks take a third of a second. So that no picture has to wait for that, this stops now and then: whoever
 /// asks goes on with it when there is time (`Breaking`).
-async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], finest: f32, middle: [f32; 2], land: Land) -> Body {
+pub(crate) async fn body(
+    o: Outcrop,
+    number: usize,
+    seed: u32,
+    at: [f32; 2],
+    finest: f32,
+    middle: [f32; 2],
+    land: Land,
+) -> Body {
     let mut work = Work::default();
     let mut dice = Dice::new(stir(number as i32, seed as i32, 7));
     // against where the list says it is
@@ -1120,7 +1129,7 @@ async fn stones(
     let falls: Vec<([f32; 2], f32)> = (0..if wall { 1 + (all / 60.) as usize } else { 0 })
         .map(|_| {
             let e = edge[((dice.roll() * edge.len() as f32) as usize).min(edge.len() - 1)];
-            (tops.point(e), thick * dice.between(1.6, 5.))
+            (tops.point(e), thick * dice.between(2., 7.))
         })
         .collect();
     let mut list: Vec<f32> = vec![];
@@ -1145,7 +1154,8 @@ async fn stones(
         let mut q = [p[0] + turn.cos() * far, p[1] + turn.sin() * far];
         if !falls.is_empty() && dice.roll() < 0.8 {
             let (from, wide) = falls[((dice.roll() * falls.len() as f32) as usize).min(falls.len() - 1)];
-            let far = wide * dice.roll().powf(0.8) * (0.4 + 1.1 * dice.roll().powi(2));
+            // the largest go on farthest
+            let far = wide * dice.roll().powf(0.8) * (0.4 + 1.1 * dice.roll().powi(2) + 0.12 * size.min(4.));
             q = [from[0] + turn.cos() * far, from[1] + turn.sin() * far];
         }
         let Some(i) = tops.on(q) else { continue };
@@ -1185,9 +1195,12 @@ async fn stones(
     laid
 }
 
-/// A stone by itself: most are longer than wide, and wider than thick, as the layers were they come from.
+/// A stone by itself: most are longer than wide, and wider than thick, as the layers were they come from. The large ones are
+/// what lay between two joints and two layers, and nearly as thick as wide.
 fn stone(heap: &mut Heap, at: V3, size: f32, on_rock: bool, dice: &mut Dice) {
-    let half = [size * 0.5, size * dice.between(0.28, 0.46), size * dice.between(0.14, 0.36)];
+    let large = ((size - 0.5) / 1.2).clamp(0., 1.);
+    let wide = dice.between(0.28 + 0.06 * large, 0.46 + 0.03 * large);
+    let half = [size * 0.5, size * wide, size * wide.min(dice.between(0.14 + 0.1 * large, 0.36 + 0.1 * large))];
     let turn = dice.roll() * std::f32::consts::TAU;
     let (s, c) = turn.sin_cos();
     // it lies on a broad side, more or less

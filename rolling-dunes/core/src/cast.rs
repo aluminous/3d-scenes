@@ -120,7 +120,7 @@ mod tests {
             let high = dice.between(1., 89.);
             let foot = [dice.between(-900., 900.), dice.between(-900., 900.), dice.between(-20., 120.)];
             let s = Shot::new(i % SHOTS, lamp(high, dice.between(0., 360.)), foot, dice.between(0., 90.));
-            let (far, way) = (s.wide * 0.97 * dice.roll(), dice.between(0., 6.283));
+            let (far, way) = (s.wide * 0.97 * dice.roll(), dice.between(0., std::f32::consts::TAU));
             let up = (0.7 * s.wide).min(240.) * dice.between(-1., 1.);
             let p = [foot[0] + far * way.cos(), foot[1] + far * way.sin(), foot[2] + up];
             let q = on(&s, p);

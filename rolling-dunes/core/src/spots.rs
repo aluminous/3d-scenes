@@ -3,8 +3,8 @@
 //! most nearly in the same way. As the wind blows the same way there, the light then falls just as well.
 
 use crate::land::{Land, Level, N};
+use crate::lookouts::{FALLEN, LOOKOUT};
 use crate::places::{Place, Which, PLACES};
-use crate::rocks::Outcrop;
 use crate::work::Work;
 
 /// Which way one looks, against the way of the place, in degrees, and how much that counts.
@@ -134,7 +134,9 @@ pub fn of(which: Which) -> &'static [usize] {
     match which {
         Which::Star => &[0],
         Which::Crest => &[4, 1, 2, 5, 7],
-        Which::Pan => &[6, 3, 8],
+        Which::Pan => &[6, 3],
+        // these are found in another way (`lookouts.rs`)
+        Which::Rocks => &[LOOKOUT, FALLEN],
     }
 }
 
@@ -146,7 +148,6 @@ const TOGETHER: f32 = 130.;
 pub async fn find(
     which: Which,
     land: &Level,
-    rocks: &[Outcrop],
     rocky: impl Fn(f32, f32) -> f32,
     work: &mut Work,
 ) -> Vec<(usize, [f32; 2])> {
@@ -165,7 +166,7 @@ pub async fn find(
         bare[on((i / n) as f32 * step + s * far) * n + on((i % n) as f32 * step + c * far)]
     };
     let mut maps: Vec<(usize, Vec<f32>)> = vec![];
-    for place in of(which).iter().filter(|p| **p != 8) {
+    for place in of(which) {
         let p = &PLACES[*place];
         let mut v = unlike(land, *place, &known(*place)[0], [0; 2], n, 2, true, work).await;
         for (i, v) in v.iter_mut().enumerate() {
@@ -191,7 +192,6 @@ pub async fn find(
     let mut found = vec![];
     if which == Which::Pan {
         found.extend(maps.iter().map(|(place, v)| (*place, at(best(v)))));
-        found.push((8, before_rocks(land, rocks, work).await));
         return found;
     }
     // where the first one is good, and the others are not far
@@ -220,58 +220,6 @@ pub async fn find(
         found.push((*place, [0, 1].map(|k| from[k] + by[k] * step)));
     }
     found
-}
-
-/// Where one stands before a rock as large as can be, with others round about and nothing in the way.
-async fn before_rocks(land: &Level, rocks: &[Outcrop], work: &mut Work) -> [f32; 2] {
-    let p = &PLACES[8];
-    let (s, c) = p.to.to_radians().sin_cos();
-    let side = land.side();
-    let away = |a: [f32; 2], o: &Outcrop| {
-        [0, 1].map(|k| {
-            let d = a[k] - o.at[k];
-            d - (d / side).round() * side
-        })
-    };
-    let high = |x: f32, y: f32| {
-        let on = |v: f32| (v / land.cell).round().rem_euclid(N as f32) as usize % N;
-        land.heights[on(y) * N + on(x)]
-    };
-    let mut best = (f32::MAX, [0.; 2]);
-    for o in rocks.iter().filter(|o| o.half[0] > 12.) {
-        // the rock may stand a little to the right, farther or nearer
-        for k in 0..30 {
-            work.step(rocks.len() as u32 / 64 + 1).await;
-            let far = o.half[0] * 0.6 + o.half[1] * 0.5 + 14. + 9. * (k % 5) as f32;
-            let aside = -14. + 6. * (k / 5) as f32;
-            let at = [o.at[0] - c * far + s * aside, o.at[1] - s * far - c * aside];
-            let mut bad = 0.;
-            for r in rocks {
-                let d = away(at, r);
-                let (ahead, right) = (-d[0] * c - d[1] * s, -d[0] * s + d[1] * c);
-                let gap = d[0].hypot(d[1]) - r.half[0];
-                if gap < 9. {
-                    bad += 1. + (9. - gap) * 0.2;
-                } else if ahead > 0. && ahead < 140. && right.abs() < ahead * 0.6 {
-                    // more of them, and larger ones, are better
-                    bad -= (r.half[1] / ahead).min(0.5);
-                }
-            }
-            let here = high(at[0], at[1]);
-            for far in [6., 14., 24.] {
-                for turn in [-0.4f32, 0., 0.4] {
-                    let (s, c) = (p.to.to_radians() + turn).sin_cos();
-                    // no ground in the way, and not a steep one
-                    let up = (high(at[0] + c * far, at[1] + s * far) - here) / far;
-                    bad += (up.abs() - 0.10).max(0.) * 3.;
-                }
-            }
-            if bad < best.0 {
-                best = (bad, at);
-            }
-        }
-    }
-    best.1
 }
 
 /// The same place more exactly, as a finer square tells: up to `reach` meters away. `k`: which square from the widest on.
@@ -350,7 +298,7 @@ mod tests {
     fn places_are_found_again() {
         for which in [Which::Star, Which::Crest] {
             let land = load(which);
-            for (place, at) in now(find(which, &land.levels[0], &[], |_, _| 0., &mut Work::default())) {
+            for (place, at) in now(find(which, &land.levels[0], |_, _| 0., &mut Work::default())) {
                 let p = PLACES[place].at;
                 let far = (at[0] - p[0]).hypot(at[1] - p[1]);
                 println!("{}: {far:.0} m away", PLACES[place].name);

@@ -15,6 +15,10 @@
 //! writes how high the land of the scene is with all rocks as they are drawn, and then without them, at 2048 x 2048 points.
 //! Also tells which walls have splinters that hang on nothing.
 //!
+//!     blow lookouts erg|pan [X/Y]
+//!
+//! tells which places among the rocks would be found on a land of the scene (`core/src/lookouts.rs`), or only near a point.
+//!
 //!     blow sights
 //!
 //! has to be run after the land or a place of the scene has changed (`core/src/spots.rs`).
@@ -169,10 +173,11 @@ fn again(args: &[String]) {
         .collect();
     let n = 1024;
     let (sand, rock) = all.split_at(n * n);
-    // where it had other rocks
-    let stone: Vec<bool> = rock.iter().map(|r| *r > -20.).collect();
     let cell = recipe.bed.side / n as f32;
     let corner = [0.; 2];
+    // where it had other rocks: they stand on the plate below the sand, and that itself is none, even where it lies bare
+    let plate = |i: usize| recipe.bed.high((i % n) as f32 * cell, (i / n) as f32 * cell).max(Floor::DEEP.high);
+    let stone: Vec<bool> = rock.iter().enumerate().map(|(i, r)| *r > plate(i)).collect();
     // `grow` writes how thick the loose sand is and how red, then how red its surface, and what lies below; `blow` the last two
     let numbers = |ending| {
         let all = std::fs::read(old.replace(".f32", ending)).ok()?;
@@ -257,9 +262,12 @@ fn write(g: &Ground, wider: Option<&Level>, path: String) -> Level {
     pack(&grid, &mut bytes);
     let level = level(g, wider);
     // nobody sees a smaller step
-    for (skin, step) in [(&level.skin.red, 80.), (&level.skin.cover, 255.)].iter().filter(|s| !s.0.is_empty()) {
+    let skins = [(&level.skin.red, 80.), (&level.skin.cover, 255.)];
+    let last = skins.iter().rposition(|s| !s.0.is_empty()).map_or(0, |k| k + 1);
+    for (skin, step) in &skins[..last] {
         let numbers: Vec<f32> = skin.iter().map(|v| f32::from(*v) / 255.).collect();
-        pack(&Grid::new(SKIN, &numbers, 1. / step), &mut bytes);
+        // one that is not known, before one that is, has no numbers
+        pack(&Grid::new(if skin.is_empty() { 0 } else { SKIN }, &numbers, 1. / step), &mut bytes);
     }
     std::fs::write(path.replace(".f32", ".bin"), bytes).expect("cannot write");
     println!("{path}: {} m cells from {:?}", g.cell, g.corner);
@@ -278,6 +286,25 @@ fn main() {
     }
     if args[0] == "again" {
         return again(&args[1..]);
+    }
+    if args[0] == "lookouts" {
+        let start = Instant::now();
+        let which = if args[1] == "erg" { Which::Crest } else { Which::Rocks };
+        let near =
+            args.get(2).map(|p| p.split_once('/').expect("X/Y")).map(|(x, y)| [x, y].map(|v| v.parse().unwrap()));
+        for all in rolling_dunes::lookouts::first(which, near) {
+            for (good, p) in all {
+                println!(
+                    "at={:.0}/{:.0},to={:.0},noon={:.0}  {good:.1}",
+                    p.at[0],
+                    p.at[1],
+                    p.to,
+                    p.noon.rem_euclid(360.)
+                );
+            }
+            println!();
+        }
+        return println!("{:.1} s", start.elapsed().as_secs_f32());
     }
     if args[0] == "tops" {
         return tops(if args[1] == "erg" { Which::Star } else { Which::Pan }, &args[2]);

@@ -349,6 +349,7 @@ fn hollows(land: &Land) -> [f32; 2] {
 /// The squares of the land that was there from the beginning, from the widest on.
 pub(crate) fn files(which: Which) -> &'static [&'static [u8]] {
     const ERG: &[u8] = include_bytes!("../data/erg.bin");
+    const PAN: &[u8] = include_bytes!("../data/pan.bin");
     match which {
         Which::Crest => &[
             ERG,
@@ -357,7 +358,8 @@ pub(crate) fn files(which: Which) -> &'static [&'static [u8]] {
             include_bytes!("../data/erg-feet.bin"),
         ],
         Which::Star => &[ERG, include_bytes!("../data/erg-star.bin"), include_bytes!("../data/erg-star-fine.bin")],
-        Which::Pan => &[include_bytes!("../data/pan.bin"), include_bytes!("../data/pan-near.bin")],
+        Which::Pan => &[PAN, include_bytes!("../data/pan-near.bin")],
+        Which::Rocks => &[PAN, include_bytes!("../data/pan-rocks.bin")],
     }
 }
 

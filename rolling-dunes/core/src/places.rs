@@ -11,6 +11,8 @@ pub enum Which {
     Star,
     /// Crescents in long rows, one behind the other.
     Pan,
+    /// The same land, finer where the walls of its tableland end (`lookouts.rs`).
+    Rocks,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -89,7 +91,7 @@ const ANY: Place = Place {
     slides: None,
 };
 
-pub static PLACES: [Place; 10] = [
+pub static PLACES: [Place; 11] = [
     Place {
         name: "The great dune",
         land: Which::Star,
@@ -190,14 +192,14 @@ pub static PLACES: [Place; 10] = [
     },
     Place {
         name: "Fallen rocks",
-        land: Which::Pan,
-        at: [1360., 940.],
+        land: Which::Rocks,
+        at: [1470., 652.],
         up: 1.5,
-        to: 67.,
+        to: 95.,
         pitch: 4.,
         view: 56.,
-        noon: 20.,
-        page: [2., 6.],
+        noon: 2.,
+        page: [1., 6.],
         hour: 16.3,
         ..ANY
     },
@@ -213,6 +215,20 @@ pub static PLACES: [Place; 10] = [
         hour: 16.4,
         page: [0., 8.],
         flies: true,
+        ..ANY
+    },
+    Place {
+        name: "View from the rocks",
+        land: Which::Rocks,
+        at: [1471., 805.],
+        up: 1.7,
+        on_rock: true,
+        to: 255.,
+        pitch: -11.,
+        view: 74.,
+        noon: 310.,
+        page: [0.3, 8.],
+        hour: 15.6,
         ..ANY
     },
 ];
