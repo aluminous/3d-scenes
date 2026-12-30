@@ -9,7 +9,7 @@ use crate::crags::{Spot, Wall};
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
 use crate::rocks::{
-    again, bytes, cut, hash, stir, Corner, Dice, Ground, Heap, Outcrop, Part, Place, Poly, Raster, NONE,
+    again, bytes, cut, hash, stir, Corner, Dice, Ground, Heap, Outcrop, Part, Place, Poly, Raster, NONE, STONES,
 };
 use crate::work::Work;
 
@@ -313,9 +313,15 @@ pub(crate) async fn beside(o: &Outcrop, round: [i32; 2], land: &Land, like: &Ras
             }
         }
     }
-    work.step(like.v.len() as u32 / 128).await;
-    let v = (0..like.v.len()).map(|i| rough.at(like.point(i))).collect();
-    [Raster { from: like.from, cell: like.cell, n: like.n, v }, sure]
+    let mut all = Raster { from: like.from, cell: like.cell, n: like.n, v: vec![NONE; like.v.len()] };
+    for (i, some) in all.v.chunks_mut(256).enumerate() {
+        work.step(4).await;
+        for (k, v) in some.iter_mut().enumerate() {
+            *v = rough.at(like.point(i * 256 + k));
+        }
+    }
+    work.stop().await;
+    [all, sure]
 }
 
 // ───── the surface ─────
@@ -665,6 +671,8 @@ pub(crate) async fn raise(
         work.step(40).await;
         known.extend(some.iter().map(|k| (soft(0.35, 0.65, broken(k.at)) * 15.).round() as u8));
     }
+    // so many corners will come: a stone has about 50 of them
+    let room = 6 * quads.len() + if cell < 2. { 50 * STONES } else { 0 };
     if cell < 2.1 * size.sqrt() {
         let large = (size / 0.48).sqrt().max(0.8);
         let many = (cell / (0.45 * large)).ceil() as usize;
@@ -699,18 +707,29 @@ pub(crate) async fn raise(
             large,
             seed: stir(number as i32, seed as i32, 59),
         };
-        let covered = wall.crust(&spots, cell / many as f32, heap, work).await;
+        let covered = wall.crust(&spots, cell / many as f32, room, heap, work).await;
+        work.stop().await;
         // a knot is hidden if all round it is
         let mut open = vec![true; quads.len()];
-        for (i, covered) in whose.iter().zip(covered.chunks(many * many)) {
-            open[*i] = !covered.iter().all(|c| *c);
+        for (i, (quad, covered)) in whose.iter().zip(covered.chunks(many * many)).enumerate() {
+            open[*quad] = !covered.iter().all(|c| *c);
+            if i % 256 == 0 {
+                work.step(4).await;
+            }
         }
         let mut seen = vec![false; knots.len()];
-        for (q, _) in quads.iter().zip(&open).filter(|(_, open)| **open) {
-            q.knots.iter().for_each(|k| seen[*k as usize] = true);
+        for (i, (q, open)) in quads.iter().zip(&open).enumerate() {
+            if *open {
+                q.knots.iter().for_each(|k| seen[*k as usize] = true);
+            }
+            if i % 256 == 0 {
+                work.step(4).await;
+            }
         }
         known.iter_mut().zip(&seen).filter(|(_, seen)| !**seen).for_each(|(k, _)| *k |= 16);
         work.stop().await;
+    } else {
+        heap.corners.reserve(room);
     }
 
     let up = bytes(layers_up, 0.5);

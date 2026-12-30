@@ -401,6 +401,10 @@ impl Hull {
     pub fn reach(corners: &[V3], n: V3) -> f32 {
         corners.iter().map(|c| dot(*c, n)).fold(f32::MIN, f32::max)
     }
+    /// Whether a point lies in it, or no farther than that before one of its faces.
+    pub fn has(&self, p: V3, off: f32) -> bool {
+        self.planes.iter().all(|(n, d)| dot(*n, p) < d + off)
+    }
     /// Its faces: the number of the plane, and the corners, which go round to the left as seen from outside.
     pub fn faces(&self, middle: V3, size: f32) -> Vec<(usize, Vec<V3>)> {
         let mut all = Vec::with_capacity(self.planes.len());
@@ -1118,6 +1122,9 @@ async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut W
     (heap, fallen, thick)
 }
 
+/// No more than so many stones lie at the foot of one rock.
+pub(crate) const STONES: usize = 3600;
+
 /// One that is small enough to lie on sand that came later.
 struct Stone {
     at: [f32; 2],
@@ -1152,7 +1159,7 @@ async fn stones(
     let all = edge.len() as f32 * t.cell;
     // so many for each meter of its foot that are larger than half a meter
     let least = finest.max(0.16);
-    let many = (all * 1.8 * (0.5 / least).powf(2.0)).min(3600.) as usize;
+    let many = ((all * 1.8 * (0.5 / least).powf(2.0)) as usize).min(STONES);
     let cell = t.cell;
     let tops = heap.tops.clone();
     let wall = beside.is_some();

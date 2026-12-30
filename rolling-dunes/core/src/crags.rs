@@ -4,7 +4,7 @@
 //! tell, and `rock.wgsl` paints them.
 
 use crate::lens::{dot, unit, V3};
-use crate::rocks::{of_wall, stir, Dice, Heap, Hull};
+use crate::rocks::{hash, of_wall, stir, Dice, Heap, Hull};
 use crate::work::Work;
 use std::collections::BTreeMap;
 
@@ -37,6 +37,8 @@ struct Bed {
     to: f32,
     from: f32,
     joints: Vec<f32>,
+    /// How far it stands out all along the wall, in meters: some are harder than others.
+    out: f32,
 }
 
 /// Some layers through which other joints go.
@@ -106,6 +108,15 @@ struct Block {
     old: f32,
 }
 
+/// A block as it is laid: its faces, how long ago each of them broke, less than 0 for one that nobody sees, and how loosely it
+/// lies there.
+struct Shape {
+    hull: Hull,
+    faces: Vec<(usize, Vec<V3>)>,
+    age: Vec<f32>,
+    loose: Vec<f32>,
+}
+
 /// Lines at no two equal distances, about so far apart, from one end to the other.
 fn lines(ends: [f32; 2], apart: f32, dice: &mut Dice) -> Vec<f32> {
     let mut all = vec![ends[0] - apart * dice.roll()];
@@ -143,7 +154,9 @@ impl Wall<'_> {
                 while from < end - 0.01 {
                     let to = from + thick * (0.7 * dice.odd()).exp();
                     let to = if end - to < 0.5 * thick { end } else { to };
-                    all.push(Bed { from, to, joints: lines(self.ends[1], 1.25 * wide, dice) });
+                    let hard = hash(found.len() as i32, all.len() as i32, self.seed ^ 0x33);
+                    let out = self.large * 0.36 * hard * hard;
+                    all.push(Bed { from, to, joints: lines(self.ends[1], 1.25 * wide, dice), out });
                     from = to;
                 }
                 let joints = lines(self.ends[0], wide, dice);
@@ -153,7 +166,7 @@ impl Wall<'_> {
                     joints,
                     all,
                     thin: *all_thin,
-                    out: self.large * dice.between(0., 0.3),
+                    out: self.large * dice.between(0., 0.22),
                 });
                 w = end;
             }
@@ -221,7 +234,6 @@ impl Wall<'_> {
         if skin.points as f32 * area < 0.2 || n[2] > 0.72 || broken < 0.5 {
             return None;
         }
-        let stands = beds[p].out + self.large * (0.08 + 0.55 * dice.roll().powi(2));
         let lines = Self::lines(beds, number);
         let mut out = self.along(n).map(|v| [-v, v]);
         for (out, faces) in out.iter_mut().zip(skin.faces) {
@@ -232,13 +244,20 @@ impl Wall<'_> {
                 }
             }
         }
+        // The weather gets at a layer as a whole, and only a little more or less at a single block of it. What stands out at a
+        // corner has fallen first
+        let stands = beds[p].out + beds[p].all[k].out + self.large * (0.05 + 0.17 * dice.roll().powi(2));
+        let corner = out[..2].iter().all(|out| out.iter().any(|v| *v > 0.2));
+        let stands = if corner { 0.5 * stands } else { stands };
         let mut ends = [[0.; 3]; 2];
         for c in 0..3 {
             for (side, sign) in [(0, -1.), (1, 1.)] {
                 // how far the surface comes this way, and how much farther the block
-                let reach = skin.ends[side][c] * sign + if c == 2 { 0.5 * stands } else { stands };
                 let line = if c < 2 && skin.beyond[c][side] { f32::MAX } else { lines[c][side] * sign };
-                ends[side][c] = sign * if out[c][side] > 0.2 { line.min(reach) } else { line };
+                let skin = skin.ends[side][c] * sign;
+                // layers part where the next one begins, all along the wall
+                let parts = c == 2 && line - skin < 0.5 * self.large;
+                ends[side][c] = sign * if out[c][side] > 0.2 && !parts { line.min(skin + stands) } else { line };
             }
             if ends[1][c] - ends[0][c] < 0.15 {
                 return None;
@@ -266,7 +285,8 @@ impl Wall<'_> {
         [(u * b[1] - v * a[1]) / turned, (v * a[0] - u * b[0]) / turned]
     }
 
-    fn lay(&self, b: &Block, thin: bool, beside: impl Fn(usize, usize) -> bool, heap: &mut Heap) {
+    /// What is left of a block.
+    fn shape(&self, b: &Block) -> Shape {
         let [p, k, u, v] = b.number;
         let mut dice = Dice::new(stir((p * 64 + k) as i32, (u * 512 + v) as i32, self.seed ^ 0x77));
         let ends = &b.ends;
@@ -279,14 +299,12 @@ impl Wall<'_> {
         for c in 0..3 {
             for (side, sign) in [(0, -1.), (1, 1.)] {
                 let shows = b.out[c][side] > 0.2;
-                // it turns about the middle of its face. Its other sides touch the next ones
-                let turn = if shows { 0.06 } else { 0. };
+                // It turns about the middle of its face. Its other sides touch the next ones, and layers part evenly
+                let turn = if shows && c < 2 { 0.06 } else { 0. };
                 let n = unit([0, 1, 2].map(|i| ways[c][i] * sign + turn * dice.odd()));
                 let on = [0, 1, 2].map(|i| middle[i] + ways[c][i] * (ends[side][c] - dot(middle, ways[c])));
                 planes.push((n, dot(n, on)));
-                // nobody ever sees its back, nor what the next one covers
-                let hidden = b.out[c][side] < -0.75 || !shows && beside(c, side);
-                age.push(if hidden { -1. } else { b.old });
+                age.push(b.old);
                 loose.push(if shows { 1. } else { 0. });
                 if shows {
                     free.push(n);
@@ -321,19 +339,25 @@ impl Wall<'_> {
         }
         let hull = Hull { planes };
         let faces = hull.faces(middle, most);
-        for (i, face) in &faces {
-            if hull.planes[*i].0[2] > 0.3 {
+        Shape { hull, faces, age, loose }
+    }
+
+    fn lay(&self, b: &Block, thin: bool, s: &Shape, heap: &mut Heap) {
+        let [p, k, u, v] = b.number;
+        for (i, face) in &s.faces {
+            let n = s.hull.planes[*i].0;
+            if n[2] > 0.3 {
                 let face: Vec<V3> = face.iter().map(|p| (self.to_place)(*p)).collect();
-                heap.cover(&face, hull.planes[*i].0);
+                heap.cover(&face, n);
             }
         }
         let own = stir((p * 64 + k) as i32, (u * 512 + v) as i32, self.seed ^ 0x55);
-        heap.add(&hull, &faces, &age, &loose, self.to_place, self.up, of_wall(own, b.n, thin));
+        heap.add(&s.hull, &s.faces, &s.age, &s.loose, self.to_place, self.up, of_wall(own, b.n, thin));
     }
 
-    /// Lays blocks where they belong. `spots`: points all over its surface, `apart` meters from each other. Returns which of
-    /// these lie behind a block.
-    pub async fn crust(&self, spots: &[Spot], apart: f32, heap: &mut Heap, work: &mut Work) -> Vec<bool> {
+    /// Lays blocks where they belong. `spots`: points all over its surface, `apart` meters from each other. `room`: so many
+    /// corners will come after theirs. Returns which of the points lie behind a block.
+    pub async fn crust(&self, spots: &[Spot], apart: f32, room: usize, heap: &mut Heap, work: &mut Work) -> Vec<bool> {
         let mut dice = Dice::new(stir(self.seed as i32, 3, 811));
         let beds = self.beds(&mut dice);
         // ───── through which blocks the surface goes ─────
@@ -411,29 +435,39 @@ impl Wall<'_> {
             blocks.remove(n);
         }
         // ───── the blocks ─────
-        for b in blocks.values() {
+        // room for all of it at once, as it would take long to move so much
+        heap.corners.reserve(room + 96 * blocks.len());
+        let mut shapes = BTreeMap::new();
+        for (number, b) in &blocks {
+            work.step(10).await;
+            shapes.insert(*number, self.shape(b));
+        }
+        for (number, b) in &blocks {
             work.step(12).await;
-            // whether the one beside it in the same layer stands out as far
-            let beside = |c: usize, side: usize| {
-                if c == 2 {
-                    return false;
+            // nobody sees a side that the next one in the same layer covers
+            let mut covered = vec![];
+            for (i, face) in &shapes[number].faces {
+                let (c, side) = (i / 2, i % 2);
+                if c > 1 || b.out[c][side] > 0.2 {
+                    continue;
                 }
-                let mut number = b.number;
-                number[2 + c] = if side == 0 { number[2 + c].wrapping_sub(1) } else { number[2 + c] + 1 };
-                blocks.get(&number).is_some_and(|n| {
-                    let other = 1 - c;
-                    let covers = |c: usize| {
-                        (b.out[c][0] <= 0.2 || n.ends[0][c] < b.ends[0][c] + 0.05)
-                            && (b.out[c][1] <= 0.2 || n.ends[1][c] > b.ends[1][c] - 0.05)
-                    };
-                    covers(other) && covers(2)
-                })
-            };
-            self.lay(b, beds[b.number[0]].thin, beside, heap);
+                let mut next = *number;
+                next[2 + c] = if side == 0 { next[2 + c].wrapping_sub(1) } else { next[2 + c] + 1 };
+                if shapes.get(&next).is_some_and(|s| face.iter().all(|p| s.hull.has(*p, 0.01))) {
+                    covered.push(*i);
+                }
+            }
+            let shape = shapes.get_mut(number).expect("each has one");
+            covered.iter().for_each(|i| shape.age[*i] = -1.);
+            self.lay(b, beds[number[0]].thin, shape, heap);
+        }
+        // even to forget so many takes a while
+        while shapes.pop_first().is_some() {
+            work.step(2).await;
         }
         let mut hidden = Vec::with_capacity(on.len());
         for some in on.chunks(64) {
-            work.step(3).await;
+            work.step(30).await;
             let of = |n: Number| little.get(&n).copied().unwrap_or(Some(n));
             hidden.extend(some.iter().map(|n| n.and_then(of).is_some_and(|n| blocks.contains_key(&n))));
         }
