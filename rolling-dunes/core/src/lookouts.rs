@@ -5,10 +5,10 @@
 //! there walls are raised as they will be drawn, as that takes by far the longest.
 
 use crate::land::Land;
-use crate::outcrops::finest;
 use crate::places::{Place, Which, PLACES};
-use crate::rocks::{buried, shape, Raster};
+use crate::rocks::{self, buried, shape, Raster};
 use crate::sky::lamps;
+use crate::walls;
 use crate::work::{now, Work};
 use std::collections::hash_map::{Entry, HashMap};
 
@@ -17,12 +17,14 @@ pub const LOOKOUT: usize = 10;
 pub const FALLEN: usize = 8;
 
 /// All of the land in few points: how high the sand lies, how high the rock, and whether that ground is bare. It goes round.
+/// `rubble`: square meters of large stones in each square meter, as far as somebody has asked for them (`strew`).
 struct Wide {
     n: usize,
     cell: f32,
     sand: Vec<f32>,
     floor: Vec<f32>,
     bare: Vec<bool>,
+    rubble: Vec<f32>,
 }
 
 /// A part of it more finely. `stand`: where the feet are of somebody who stands there (`Land::floor`), who keeps a little off
@@ -82,7 +84,26 @@ impl Wide {
                 }
             }
         }
-        Self { n, cell, sand, floor, bare }
+        Self { n, cell, sand, floor, bare, rubble: vec![0.; n * n] }
+    }
+
+    /// Finds out where large stones lie before the walls that stand no farther from a point than that.
+    async fn strew(&mut self, land: &Land, about: [f32; 2], far: f32, work: &mut Work) {
+        let side = land.levels[0].side();
+        for (number, o) in land.outcrops.iter().enumerate() {
+            let Some(m) = &o.mesa else { continue };
+            let to = [0, 1].map(|k| about[k] - o.at[k]);
+            if m.nearest(to.map(|v| v - (v / side).round() * side)) > far {
+                continue;
+            }
+            let place = rocks::Place { o: *o, number, seed: 0, finest: 0., home: [0.; 2] };
+            for stone in walls::scree(&place, m, &|x, y| land.height(x, y), &|size| size > 0.6, work).await {
+                let i = self.on(stone.at);
+                if self.floor[i] < self.sand[i] + ROCK {
+                    self.rubble[i] += 0.7 * (stone.size / self.cell).powi(2);
+                }
+            }
+        }
     }
 
     fn on(&self, p: [f32; 2]) -> usize {
@@ -126,7 +147,7 @@ impl Near {
             let kind = if far > exact { 2 } else { 0 };
             // where the land has gone round others may stand (`rocks::again`), but nobody looks from there
             if let Entry::Vacant(place) = known.entry((number, turns, kind)) {
-                let wall = shape(*o, number, 0, there, finest(o, kind), [0.; 2], land, work).await;
+                let wall = shape(*o, number, 0, there, kind, [0.; 2], land, work).await;
                 let tops = &wall.heap.tops;
                 let up = (0..tops.v.len()).map(|i| (tops.v[i] - wall.sand.at(tops.point(i))).max(0.)).collect();
                 let mut rubble = Raster { v: vec![0.; tops.v.len()], ..tops.clone() };
@@ -237,6 +258,15 @@ fn around(at: [f32; 2], foot: f32, eye: f32, spot: impl Fn([f32; 2]) -> Spot) ->
             seen = up;
         }
         out
+    })
+}
+
+/// How much of the picture stones on the ground take, for each of the `WAYS`. `on`: how much of the ground they cover.
+fn strewn(at: [f32; 2], on: impl Fn([f32; 2]) -> f32) -> [f32; WAYS] {
+    std::array::from_fn(|k| {
+        let (s, c) = angle(k).to_radians().sin_cos();
+        let ways = [6., 7., 8., 9., 10., 12., 14., 16., 18., 21., 24., 28.];
+        ways.iter().map(|far| on([at[0] + c * far, at[1] + s * far]).min(1.) * 9. / far).sum()
     })
 }
 
@@ -449,9 +479,10 @@ impl Finder<'_> {
             if wide.at(p).rock || (0..8).any(rock) {
                 continue;
             }
-            work.step(LOOK).await;
+            work.step(LOOK + 20).await;
             let all = around(p, here, here + PLACES[FALLEN].up, |p| wide.at(p));
-            let (good, k) = way(|k| before(&all, k, &[0.; WAYS]));
+            let stones = strewn(p, |p| wide.rubble[wide.on(p)]);
+            let (good, k) = way(|k| before(&all, k, &stones));
             out.push((good, there(FALLEN, p, k, 0.)));
         }
         out
@@ -472,13 +503,7 @@ impl Finder<'_> {
             }
             work.step(LOOK + 20).await;
             let all = around(p, here, here + PLACES[FALLEN].up, spot);
-            let stones: [f32; WAYS] = std::array::from_fn(|k| {
-                let (s, c) = angle(k).to_radians().sin_cos();
-                let on = |far: f32| near.rubble.at([p[0] + c * far, p[1] + s * far]).max(0.);
-                // as much of the picture as they take
-                let ways = [6., 7., 8., 9., 10., 12., 14., 16., 18., 21., 24., 28.];
-                ways.iter().map(|far| on(*far).min(1.) * 9. / far).sum()
-            });
+            let stones = strewn(p, |p| near.rubble.at(p).max(0.));
             let (good, k) = way(|k| before(&all, k, &stones));
             spots.push((good, there(FALLEN, p, k, 0.)));
         }
@@ -548,6 +573,7 @@ pub async fn find(land: &Land, work: &mut Work) -> Vec<(usize, Place)> {
     // the other lies in the same finer square, and well inside it
     let (s, c) = (lookout.to - PLACES[LOOKOUT].to).to_radians().sin_cos();
     let middle = [lookout.at[0] + AHEAD[0] * c - AHEAD[1] * s, lookout.at[1] + AHEAD[0] * s + AHEAD[1] * c];
+    finder.wide.strew(land, middle, 200., work).await;
     let spots = best(finder.walls(middle, 160., work).await, 3, 50.);
     let fallen = finder.choose(FALLEN, spots, work).await.unwrap_or(there(FALLEN, lookout.at, 0, 0.));
     vec![(LOOKOUT, lookout), (FALLEN, fallen)]

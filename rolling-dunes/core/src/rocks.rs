@@ -10,6 +10,7 @@
 use crate::drifts::{self, Drifts};
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
+use crate::outcrops;
 use crate::walls::{self, Mesa};
 use crate::work::{Anywhere, Work};
 use std::ops::Range;
@@ -87,6 +88,10 @@ impl Dice {
     pub fn between(&mut self, a: f32, b: f32) -> f32 {
         a + (b - a) * self.roll()
     }
+    /// Any number.
+    pub fn stir(&mut self) -> u32 {
+        (self.roll() * 16777216.) as u32
+    }
 }
 
 /// One corner of a triangle.
@@ -110,14 +115,33 @@ pub(crate) struct Corner {
     pub broken: u8,
 }
 
-/// The bit in `Corner::own` of a block that belongs to a wall.
+/// The bit in `Corner::own` of a block that belongs to a wall, and without that the one of a stone that lies by itself.
 const OF_WALL: u32 = 1 << 29;
+const LOOSE: u32 = 1 << 28;
 
 /// The number of a block that belongs to a wall (`crags.rs`) which looks that way: in bits 20 to 27 stands the direction in which
 /// it comes out of that, and in bit 28 whether the layers there are thin.
 pub(crate) fn of_wall(own: u32, n: V3, thin: bool) -> u32 {
     let way = (n[1].atan2(n[0]) / std::f32::consts::TAU * 256.).round() as i32 & 255;
     OF_WALL | u32::from(thin) << 28 | (way as u32) << 20 | own & 0xfffff
+}
+
+/// The number of a stone that lies by itself: in bits 20 to 27 stands at which distance it is gone, in steps of so many meters.
+/// From the farthest on it always stays.
+fn loose(own: u32, until: f32) -> u32 {
+    // it lies before the rock whose distance counts, and has to be gone in time
+    let far = ((until - 12.) / STEP).clamp(1., 255.) as u32;
+    LOOSE | far << 20 | own & 0xfffff
+}
+const STEP: f32 = 8.;
+
+/// At which distance a block has sunk into the wall that it belongs to, or a stone into the sand: `rock.wgsl` does that.
+fn gone(own: u32) -> f32 {
+    match (own >> 28, own >> 20 & 255) {
+        (2 | 3, _) => 85.,
+        (1, far) if far < 255 => far as f32 * STEP,
+        _ => f32::MAX,
+    }
 }
 
 pub(crate) fn bytes(v: V3, w: f32) -> [i8; 4] {
@@ -210,8 +234,8 @@ pub struct Part {
     pub half: V3,
     /// How far the largest of them reaches from its middle.
     pub largest: f32,
-    /// Whether these are blocks of a wall, which are only there close by.
-    pub of_wall: bool,
+    /// At this distance all of them are gone.
+    pub gone: f32,
 }
 
 /// Rock in one of its forms: whole blocks, or only the largest for an eye far away.
@@ -494,7 +518,6 @@ impl Heap {
         own: u32,
     ) {
         let first = self.corners.len() as u32 / 3;
-        let of_wall = own & OF_WALL != 0;
         let mut ends = [[f32::MAX; 3], [f32::MIN; 3]];
         for (_, face) in faces {
             for p in face {
@@ -557,7 +580,7 @@ impl Heap {
         let count = self.corners.len() as u32 / 3 - first;
         if count > 0 {
             let half = [0, 1, 2].map(|k| (ends[1][k] - ends[0][k]) / 2.);
-            self.parts.push(Part { first, count, middle, half, largest: radius, of_wall });
+            self.parts.push(Part { first, count, middle, half, largest: radius, gone: gone(own) });
         }
     }
 
@@ -567,7 +590,7 @@ impl Heap {
             let class = p.largest.max(0.05).log2().floor() as i32;
             let tile = 14. * (class as f32).exp2();
             let [i, j] = [0, 1].map(|k| (p.middle[k] / tile).floor() as i32);
-            (p.of_wall, class, j, if j % 2 == 0 { i } else { -i })
+            (p.gone.to_bits(), class, j, if j % 2 == 0 { i } else { -i })
         };
         let mut order: Vec<&Part> = self.parts.iter().collect();
         order.sort_by_cached_key(|p| key(p));
@@ -590,7 +613,7 @@ impl Heap {
             let largest = some.iter().map(|p| p.largest).fold(0., f32::max);
             let half = [0, 1, 2].map(|k| (to[k] - from[k]) / 2.);
             let count = triangles.len() as u32 - first;
-            parts.push(Part { first, count, middle, half, largest, of_wall: some[0].of_wall });
+            parts.push(Part { first, count, middle, half, largest, gone: some[0].gone });
         }
         (triangles, parts)
     }
@@ -650,17 +673,17 @@ pub fn again(by: [i32; 2]) -> u32 {
     (by[0] + by[1] * 2).rem_euclid(4) as u32
 }
 
-/// Which rock, and how fine: see `body`.
+/// Which rock, and in which of its forms: see `shape`.
 pub fn breaking(
     o: Outcrop,
     number: usize,
     seed: u32,
     at: [f32; 2],
-    finest: f32,
+    kind: usize,
     middle: [f32; 2],
     land: &Land,
 ) -> Breaking {
-    Breaking::anywhere(body(o, number, seed, at, finest, middle, land.bare()))
+    Breaking::anywhere(body(o, number, seed, at, kind, middle, land.bare()))
 }
 
 /// A rock before anybody asks how it looks: its blocks, the stones at its foot, and the sand that has come to it.
@@ -681,29 +704,31 @@ impl Shape {
 }
 
 /// Breaks the rock. `seed`: another one makes another rock on the same spot. `at`: where it is, if not where the list says,
-/// as the land goes round. `finest`: no block is smaller, in meters; 0 for all there are.
-/// `middle`: where the middle of everything lies on the land.
+/// as the land goes round. `kind`: how fine (`outcrops::finest`). `middle`: where the middle of everything lies on the land.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn shape(
     o: Outcrop,
     number: usize,
     seed: u32,
     at: [f32; 2],
-    finest: f32,
+    kind: usize,
     middle: [f32; 2],
     land: &Land,
     work: &mut Work,
 ) -> Shape {
+    let finest = outcrops::finest(&o, kind);
     let mut dice = Dice::new(stir(number as i32, seed as i32, 7));
     // against where the list says it is
     let moved = [at[0] - o.at[0], at[1] - o.at[1]];
     let place = Place { o, number, seed, finest, home: [0, 1].map(|k| moved[k] - middle[k]) };
     let ground = |x: f32, y: f32| land.height(x + moved[0], y + moved[1]);
+    // which stones this form of it still has
+    let there = |size: f32| outcrops::lasts(&o, size) >= outcrops::until(&o, kind);
     // the pieces of the tableland have others beside them
-    let (mut heap, beside, fallen, thick) = match o.mesa.map(|m| m.again(number, seed)) {
+    let (mut heap, beside, fallen) = match o.mesa.map(|m| m.again(number, seed)) {
         None => {
             let (heap, fallen, thick) = blocks(&place, &ground, &mut dice, work).await;
-            (heap, None, fallen, thick)
+            (heap, None, Fallen::Heap(fallen, thick))
         }
         Some(m) => {
             let cell = finest;
@@ -714,16 +739,20 @@ pub(crate) async fn shape(
             let round = moved.map(|v| (v / side).round() as i32);
             let [beside, sure] = walls::beside(&o, round, land, &tops, work).await;
             let mut heap = Heap { corners: vec![], parts: vec![], tops };
-            walls::raise(&place, &m, cell, &ground, &sure, &mut heap, work).await;
-            (heap, Some(beside), walls::fallen(&m, &mut dice), 2.6 * m.tall / 100.)
+            let alone = walls::raise(&place, &m, cell, &ground, &sure, &mut heap, work).await;
+            (heap, Some(beside), Fallen::Wall(walls::scree(&place, &m, &ground, &there, work).await, alone))
         }
     };
 
     // ───── what lies at its foot ─────
     let mut sand = drifts::sand(&heap.tops, land, middle, work).await;
-    // a wall is a surface with squares of some size, but that says nothing about what lies there
-    let least = if o.mesa.is_some() && finest < 2. { 0.25 } else { finest };
-    let laid = stones(&mut heap, &fallen, least, thick, &mut dice, work, &sand, beside.as_ref()).await;
+    let (lying, rock) = match fallen {
+        Fallen::Heap(sizes, thick) => {
+            (scattered(&heap.tops, &sizes, thick, dice.stir(), &sand, &there, work).await, heap.tops.clone())
+        }
+        Fallen::Wall(lying, alone) => (lying, alone),
+    };
+    let laid = stones(&mut heap, lying, |size| outcrops::lasts(&o, size), &sand, &rock, beside.as_ref(), work).await;
     // for sand and light all rock is the same
     let all = match beside {
         None => heap.tops.clone(),
@@ -757,9 +786,9 @@ pub(crate) async fn shape(
 ///
 /// The largest rocks take a third of a second. So that no picture has to wait for that, this stops now and then: whoever
 /// asks goes on with it when there is time (`Breaking`).
-async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], finest: f32, middle: [f32; 2], land: Land) -> Body {
+async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], kind: usize, middle: [f32; 2], land: Land) -> Body {
     let mut work = Work::default();
-    let Shape { mut heap, sand, drifts, all } = shape(o, number, seed, at, finest, middle, &land, &mut work).await;
+    let Shape { mut heap, sand, drifts, all } = shape(o, number, seed, at, kind, middle, &land, &mut work).await;
 
     // ───── how much of the sky each corner sees ─────
     let open = Sky { tops: &all, far: if o.mesa.is_some() { 6 } else { 4 } };
@@ -809,6 +838,8 @@ pub(crate) struct Place {
 
 /// How high the ground is.
 pub(crate) type Ground<'a> = &'a (dyn Fn(f32, f32) -> f32 + Sync);
+/// Whether a rock has stones of some size.
+pub(crate) type Has<'a> = &'a (dyn Fn(f32) -> bool + Sync);
 
 /// A rock as a heap of blocks. Also how large those were that have fallen, and how thick most of its layers are.
 async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut Work) -> (Heap, Vec<f32>, f32) {
@@ -1136,7 +1167,7 @@ async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut W
                 heap.cover(&face, unit([0, 1, 2].map(|k| n[k] - zero[k])));
             }
         }
-        heap.add(&hull, &faces, &age, &loose, &to_place, above, b.own & (OF_WALL - 1));
+        heap.add(&hull, &faces, &age, &loose, &to_place, above, b.own & (LOOSE - 1));
     }
 
     (heap, fallen, thick)
@@ -1154,69 +1185,94 @@ struct Stone {
     rises: f32,
 }
 
-/// Blocks that fell broke when they came down: a few large ones close by, ever more small ones, some of them far out. At the
-/// foot of a wall (there is something `beside` it) most of them lie where it came down last, and elsewhere there are few.
-#[allow(clippy::too_many_arguments)]
-async fn stones(
-    heap: &mut Heap,
+/// What has come down from a rock: from a heap of blocks some of so many meters, whose layers are so thick, and from a wall
+/// whatever lies there. That one is so high without the blocks that stand out of it close by: from afar those are not there.
+enum Fallen {
+    Heap(Vec<f32>, f32),
+    Wall(Vec<Lying>, Raster),
+}
+
+/// A stone, where it lies, how large it is, and dice of its own: with those it is the same one in each form of the rock.
+pub(crate) struct Lying {
+    pub at: [f32; 2],
+    pub size: f32,
+    pub dice: Dice,
+}
+
+/// Blocks that fell broke when they came down: a few large ones, and ever more small ones, for so many meters of foot. `least`:
+/// the smallest; `thick`: how thick most layers are; `own`: another number makes others.
+pub(crate) fn pieces(
     fallen: &[f32],
-    finest: f32,
+    foot: f32,
+    least: f32,
     thick: f32,
-    dice: &mut Dice,
-    work: &mut Work,
+    own: u32,
+) -> impl Iterator<Item = (f32, Dice)> + '_ {
+    let many = ((foot * 1.8 * (0.5 / least).powi(2)) as usize).min(STONES);
+    (0..fallen.len() + many).map(move |k| {
+        let mut dice = Dice::new(stir(own as i32, k as i32, 3));
+        let size = match fallen.get(k) {
+            Some(size) => size * dice.between(0.35, 0.9),
+            None => (least / dice.roll().max(1e-4).sqrt()).min(thick * 1.3),
+        };
+        (size, dice)
+    })
+}
+
+/// How far outward a stone goes from the foot of the rock: the larger, the farther it can roll, but most stay close.
+pub(crate) fn rolls(size: f32, dice: &mut Dice) -> f32 {
+    -(1. - dice.roll() * 0.999).ln() * (2.2 + 2.5 * size.min(2.)) * if dice.roll() < 0.12 { 3.5 } else { 1. }
+}
+
+/// The stones round a heap of blocks. `there`: whether this form of it still has some of that size.
+async fn scattered(
+    t: &Raster,
+    fallen: &[f32],
+    thick: f32,
+    own: u32,
     ground: &Raster,
-    beside: Option<&Raster>,
-) -> Vec<Stone> {
+    there: Has<'_>,
+    work: &mut Work,
+) -> Vec<Lying> {
     // how far each point is from the rock, in cells
-    let t = &heap.tops;
-    let [w, h] = t.n;
     let away = drifts::away(t, |i| t.v[i] > ground.v[i] + 0.4, work).await;
-    let edge: Vec<usize> = (0..w * h).filter(|i| away[*i] > 0. && away[*i] < 1.5).collect();
-    let mut laid = vec![];
+    let edge: Vec<usize> = (0..t.v.len()).filter(|i| away[*i] > 0. && away[*i] < 1.5).collect();
+    let mut all = vec![];
     if edge.is_empty() {
-        return laid;
+        return all;
     }
-    let all = edge.len() as f32 * t.cell;
-    // so many for each meter of its foot that are larger than half a meter
-    let least = finest.max(0.16);
-    let many = ((all * 1.8 * (0.5 / least).powf(2.0)) as usize).min(STONES);
-    let cell = t.cell;
-    let tops = heap.tops.clone();
-    let wall = beside.is_some();
-    // where it came down, and how far that has spread
-    let falls: Vec<([f32; 2], f32)> = (0..if wall { 1 + (all / 60.) as usize } else { 0 })
-        .map(|_| {
-            let e = edge[((dice.roll() * edge.len() as f32) as usize).min(edge.len() - 1)];
-            (tops.point(e), thick * dice.between(2., 7.))
-        })
-        .collect();
-    let mut list: Vec<f32> = vec![];
-    for size in fallen {
-        list.push(size * dice.between(0.35, 0.9));
-    }
-    for _ in 0..many {
-        list.push((least / dice.roll().max(1e-4).sqrt()).min(thick * 1.3));
-    }
-    for size in list {
-        work.step(10).await;
-        if size < finest * 0.8 {
+    for (k, (size, mut dice)) in pieces(fallen, edge.len() as f32 * t.cell, 0.16, thick, own).enumerate() {
+        if k % 16 == 0 {
+            work.step(1).await;
+        }
+        if !there(size) {
             continue;
         }
-        // from some point at the foot outward: the larger, the farther it can roll, but most stay close
-        let e = edge[((dice.roll() * edge.len() as f32) as usize).min(edge.len() - 1)];
-        let far =
-            -(1. - dice.roll() * 0.999).ln() * (2.2 + 2.5 * size.min(2.)) * if dice.roll() < 0.12 { 3.5 } else { 1. };
-        let turn = dice.roll() * std::f32::consts::TAU;
-        let mut p = tops.point(e);
-        p = [p[0] + (dice.roll() - 0.5) * cell, p[1] + (dice.roll() - 0.5) * cell];
-        let mut q = [p[0] + turn.cos() * far, p[1] + turn.sin() * far];
-        if !falls.is_empty() && dice.roll() < 0.8 {
-            let (from, wide) = falls[((dice.roll() * falls.len() as f32) as usize).min(falls.len() - 1)];
-            // the largest go on farthest
-            let far = wide * dice.roll().powf(0.8) * (0.4 + 1.1 * dice.roll().powi(2) + 0.12 * size.min(4.));
-            q = [from[0] + turn.cos() * far, from[1] + turn.sin() * far];
-        }
-        let Some(i) = tops.on(q) else { continue };
+        let p = t.point(edge[((dice.roll() * edge.len() as f32) as usize).min(edge.len() - 1)]);
+        let far = rolls(size, &mut dice);
+        let (s, c) = (dice.roll() * std::f32::consts::TAU).sin_cos();
+        let by = [dice.roll() - 0.5, dice.roll() - 0.5].map(|v| v * t.cell);
+        all.push(Lying { at: [p[0] + by[0] + c * far, p[1] + by[1] + s * far], size, dice });
+    }
+    all
+}
+
+/// Lays stones on the sand, and small ones on the ledges of a heap of blocks, too. `until`: at which distance one of that size
+/// is gone; `tops`: the rock; `beside`: that beside it, if it is a wall.
+async fn stones(
+    heap: &mut Heap,
+    lying: Vec<Lying>,
+    until: impl Fn(f32) -> f32,
+    ground: &Raster,
+    tops: &Raster,
+    beside: Option<&Raster>,
+    work: &mut Work,
+) -> Vec<Stone> {
+    let mut laid = vec![];
+    let [w, h] = tops.n;
+    for Lying { at, size, mut dice } in lying {
+        work.step(9).await;
+        let Some(i) = tops.on(at) else { continue };
         // nor so far out that nobody knows how high the sand is
         if i % w == 0 || i % w + 1 == w || i < w || i + w >= w * h {
             continue;
@@ -1224,12 +1280,12 @@ async fn stones(
         if beside.is_some_and(|b| b.v[i] > ground.v[i] + 0.4) {
             continue;
         }
-        let on_rock = away[i] == 0.;
+        let on_rock = tops.v[i] > ground.v[i] + 0.4;
         // on ledges only small ones stay
         let mut lowest = tops.v[i];
         if on_rock {
             // nobody here knows how deep the plates are worn that a wall is made of there (`rock.wgsl`)
-            if wall || size > 0.5 || i <= w || i + w + 1 >= tops.v.len() {
+            if beside.is_some() || size > 0.5 {
                 continue;
             }
             let all = [i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1].map(|k| tops.v[k]);
@@ -1238,12 +1294,12 @@ async fn stones(
                 continue;
             }
         }
-        let z = if on_rock { lowest - 0.12 } else { ground.smooth(q) };
+        let z = if on_rock { lowest - 0.12 } else { ground.smooth(at) };
         let (corners, parts) = (heap.corners.len(), heap.parts.len());
-        stone(heap, [q[0], q[1], z], size, on_rock, dice);
+        stone(heap, [at[0], at[1], z], size, on_rock, until(size), &mut dice);
         if !on_rock && size < 1.3 {
             laid.push(Stone {
-                at: q,
+                at,
                 corners: corners..heap.corners.len(),
                 parts: parts..heap.parts.len(),
                 rises: ((1.5 - size) * 1.1).clamp(0.25, 1.),
@@ -1254,8 +1310,8 @@ async fn stones(
 }
 
 /// A stone by itself: most are longer than wide, and wider than thick, as the layers were they come from. The large ones are
-/// what lay between two joints and two layers, and nearly as thick as wide.
-fn stone(heap: &mut Heap, at: V3, size: f32, on_rock: bool, dice: &mut Dice) {
+/// what lay between two joints and two layers, and nearly as thick as wide. `until`: at which distance it is gone.
+fn stone(heap: &mut Heap, at: V3, size: f32, on_rock: bool, until: f32, dice: &mut Dice) {
     let large = ((size - 0.5) / 1.2).clamp(0., 1.);
     let wide = dice.between(0.28 + 0.06 * large, 0.46 + 0.03 * large);
     let half = [size * 0.5, size * wide, size * wide.min(dice.between(0.14 + 0.1 * large, 0.36 + 0.1 * large))];
@@ -1290,8 +1346,8 @@ fn stone(heap: &mut Heap, at: V3, size: f32, on_rock: bool, dice: &mut Dice) {
     let age: Vec<f32> = planes.iter().map(|_| (old + 0.3 * dice.odd()).clamp(0., 1.)).collect();
     let hull = Hull { planes };
     let faces = hull.faces([0.; 3], size);
-    let own = (dice.roll() * 16777216.) as u32 ^ (dice.roll() * 16777216.) as u32 >> 3 << 8;
-    heap.add(&hull, &faces, &age, &vec![0.8; age.len()], &lie, up, own & (OF_WALL - 1));
+    let own = dice.stir();
+    heap.add(&hull, &faces, &age, &vec![0.8; age.len()], &lie, up, loose(own, until));
 }
 
 /// How much of the sky is to be seen between the rocks.

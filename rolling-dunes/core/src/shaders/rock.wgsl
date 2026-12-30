@@ -84,6 +84,12 @@ fn is_wall(own: u32) -> bool { return own >= 0x40000000u; }
 fn of_wall(own: u32) -> bool { return (own >> 29u) == 1u; }
 // The blocks of a wall are there only near the eye: from here to there they sink into it
 fn sunk(far: f32) -> f32 { return smoothstep(55., 85., far); }
+// A stone that lies by itself sinks into the sand before the forms of the rock begin that do without it (`loose` in `rocks.rs`)
+fn sunk_stone(own: u32, far: f32) -> f32 {
+  if (own >> 28u) != 1u || ((own >> 20u) & 255u) == 255u { return 0.; }
+  let until = f32((own >> 20u) & 255u)*8.;
+  return smoothstep(0.7*until, until, far);
+}
 // How far above the first corner of its triangle its layers end, and others begin
 fn seam(own: u32) -> f32 { return (f32((own >> 13u) & 0xffffu) - 32768.)*0.001; }
 
@@ -199,6 +205,8 @@ fn place(t: Triangle, w: vec3f, up: vec4f, eye: vec3f, far: f32, least: f32) -> 
       // none stands out farther than that
       let way = f32((t.all_.z >> 20u) & 255u)*(2.*PI/256.);
       p -= vec3f(cos(way), sin(way), 0.)*13.*up.w*sunk(away);
+    } else {
+      p.z -= 20.*up.w*sunk_stone(t.all_.z, away);
     }
   }
   return Place(p - 1.75*in_*deep, soft.w, soft.xyz, 1.75*soft.z*deep, over, here.more.x);

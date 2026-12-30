@@ -30,8 +30,6 @@ const WALLS: [(f32, f32); 6] = [(160., 1.6), (375., 2.6), (870., 4.6), (1900., 8
 const SHARED: usize = 3;
 /// Sand has piled up beside those of these kinds, and the camera keeps off them.
 const NEAR: usize = 2;
-/// The blocks of a wall (`crags.rs`) are gone at this distance: `rock.wgsl` lets them grow.
-const GROWN: f32 = 85.;
 
 /// So many of them have a picture of the sand beside them.
 const PILES: usize = 3;
@@ -63,6 +61,16 @@ fn against(o: &Outcrop) -> f32 {
 /// No block, or no square of a surface, is smaller than this in a rock of this kind.
 pub(crate) fn finest(o: &Outcrop, kind: usize) -> f32 {
     kinds(o)[kind].1 * against(o)
+}
+/// Up to which distance a kind is right, in meters.
+pub(crate) fn until(o: &Outcrop, kind: usize) -> f32 {
+    kinds(o)[kind].0 * against(o)
+}
+/// Up to which distance a stone of this size is there: the kinds that follow do without it, as from there it is hardly more
+/// than a dot.
+pub(crate) fn lasts(o: &Outcrop, size: f32) -> f32 {
+    let least = |kind: usize| if o.mesa.is_some() { until(o, kind - 1) / 300. } else { 0.8 * finest(o, kind) };
+    until(o, (1..kinds(o).len()).take_while(|k| size > least(*k)).last().unwrap_or(0))
 }
 
 /// A rock as it can be drawn. For each triangle there are its corners and a ball round it.
@@ -262,9 +270,8 @@ impl Rock {
         beyond(d[0] * c + d[1] * s, o.half[0]).hypot(beyond(d[1] * c - d[0] * s, o.half[1]))
     }
 
-    /// Up to which distance a kind is right.
     fn until(&self, kind: usize) -> f32 {
-        kinds(&self.outcrop)[kind].0 * against(&self.outcrop)
+        until(&self.outcrop, kind)
     }
 
     /// Finds out which kind would be right for an eye so far away. That does not go back and forth with every step.
@@ -376,7 +383,7 @@ impl Crowd {
         // see `Rock::moved`
         let by = if kind < SHARED { r.by } else { [r.seed as i32, 0] };
         let at = [0, 1].map(|k| r.outcrop.at[k] + by[k] as f32 * self.side);
-        rocks::breaking(r.outcrop, r.number, r.seed, at, finest(&r.outcrop, kind), self.middle, land)
+        rocks::breaking(r.outcrop, r.number, r.seed, at, kind, self.middle, land)
     }
 
     /// From now on this rock, and all that are the same, have this kind of body.
@@ -746,7 +753,7 @@ impl Outcrops {
             for p in &form.parts {
                 let out = [0, 1, 2].map(|k| ((p.middle[k] - eye[k]).abs() - p.half[k]).max(0.));
                 let far = dot(out, out).sqrt().max(0.3);
-                if p.of_wall && far > GROWN + MOVED * nearest.max(10.) {
+                if far > p.gone + MOVED * nearest.max(10.) {
                     continue;
                 }
                 // stones smaller than two pixels only flicker
@@ -837,7 +844,7 @@ impl Outcrops {
                 }
                 c.done += 1;
                 let far = (0..3).map(|k| (p.middle[k] - c.eye[k]).abs() - p.half[k]).fold(0., f32::max);
-                if p.largest <= 0.8 * point || !shot.catches(p.middle, p.half) || p.of_wall && far > GROWN {
+                if p.largest <= 0.8 * point || !shot.catches(p.middle, p.half) || far > p.gone {
                     triangles -= 1;
                     continue;
                 }
@@ -1091,7 +1098,7 @@ mod tests {
                     let t = std::time::Instant::now();
                     let (mut most, mut all, mut parts, mut longest, mut n) = (0, 0, 0, 0f32, 0);
                     for (i, o) in list.iter().enumerate().filter(|(_, o)| o.mesa.is_some() == mesa).step_by(4) {
-                        let mut breaking = rocks::breaking(*o, i, 0, o.at, finest(o, kind), o.at, &land);
+                        let mut breaking = rocks::breaking(*o, i, 0, o.at, kind, o.at, &land);
                         let b = loop {
                             let t = std::time::Instant::now();
                             let b = breaking.go_on(PIECES[0]);

@@ -118,8 +118,8 @@ fn tops(which: Which, out: &str) {
             let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             land.outcrops.get(i).map(|o| (i, o))
         } {
-            let fine = if o.mesa.is_some() { 1.6 * (o.mesa.map_or(1., |m| m.tall) / 100.).sqrt() } else { 1.7 };
-            let b = rocks::breaking(*o, i, 0, o.at, fine, [0.; 2], &land).finish();
+            let kind = if o.mesa.is_some() { 0 } else { 1 };
+            let b = rocks::breaking(*o, i, 0, o.at, kind, [0.; 2], &land).finish();
             let mut high = high.lock().expect("nobody stops");
             for t in &b.triangles {
                 let p = t.points.map(|p| p.at);

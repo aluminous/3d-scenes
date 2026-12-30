@@ -9,7 +9,8 @@ use crate::crags::{Spot, Wall};
 use crate::land::Land;
 use crate::lens::{cross, dot, unit, V3};
 use crate::rocks::{
-    again, bytes, cut, hash, stir, Corner, Dice, Ground, Heap, Outcrop, Part, Place, Poly, Raster, NONE, STONES,
+    again, bytes, cut, hash, pieces, rolls, stir, Corner, Dice, Ground, Has, Heap, Lying, Outcrop, Part, Place, Poly,
+    Raster, NONE, STONES,
 };
 use crate::work::Work;
 
@@ -444,14 +445,109 @@ fn split(
     done
 }
 
+/// Where rock and sand meet round a piece, for so many ways from its middle outward. None where it goes on in the next one.
+struct Foot([Option<[f32; 2]>; Foot::WAYS]);
+
+impl Foot {
+    const WAYS: usize = 72;
+
+    /// That is known from its outline alone, so it is the same in each of its forms.
+    async fn new(m: &Mesa, at: [f32; 2], ground: Ground<'_>, work: &mut Work) -> Self {
+        let layers = m.layers();
+        let reach = m.reach();
+        let mut points = [None; Self::WAYS];
+        for (k, point) in points.iter_mut().enumerate() {
+            work.step(8).await;
+            let (s, c) = (k as f32 / Self::WAYS as f32 * std::f32::consts::TAU).sin_cos();
+            let p = |far: f32| [c * far, s * far];
+            let rock = |far: f32| {
+                let [x, y] = p(far);
+                m.top(&layers, at, [x, y]) > ground(at[0] + x, at[1] + y) + 0.4
+            };
+            // from far away toward its middle, and then more closely
+            let step = reach / 20.;
+            let Some(first) = (1..20).map(|k| reach - k as f32 * step).find(|far| rock(*far)) else { continue };
+            let (mut inside, mut outside) = (first, first + step);
+            for _ in 0..5 {
+                let half = (inside + outside) / 2.;
+                *if rock(half) { &mut inside } else { &mut outside } = half;
+            }
+            let [free, cleft, shut] = m.behind(at, p(outside));
+            *point = (shut > free.min(cleft).min(0.)).then_some(p(outside));
+        }
+        Self(points)
+    }
+
+    /// The point of it on the way from the middle to another one.
+    fn toward(&self, p: [f32; 2]) -> Option<[f32; 2]> {
+        let way = (p[1].atan2(p[0]) / std::f32::consts::TAU).rem_euclid(1.) * Self::WAYS as f32;
+        let (a, b) = (self.0[way as usize % Self::WAYS]?, self.0[(way as usize + 1) % Self::WAYS]?);
+        Some([0, 1].map(|k| a[k] + (b[k] - a[k]) * way.fract()))
+    }
+}
+
+/// The stones that have come down from a piece. Most of them lie where it came down last, and elsewhere there are few. `there`:
+/// whether it has some of that size. Where each of them lies depends on its own dice and the four corners of the piece, so
+/// that it stays there if the sand comes to lie a little higher.
+pub(crate) async fn scree(place: &Place, m: &Mesa, ground: Ground<'_>, there: Has<'_>, work: &mut Work) -> Vec<Lying> {
+    let Place { o, number, seed, home, .. } = *place;
+    let foot = Foot::new(m, o.at, ground, work).await;
+    let side = |k: usize| (m.corners[k], m.corners[(k + 1) % 4]);
+    let long = [0, 1, 2, 3].map(side).map(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]));
+    let round = long.iter().sum::<f32>();
+    // from some point of its sides to the foot there
+    let some = |dice: &mut Dice| {
+        let (mut on, mut k) = (dice.roll() * round, 0);
+        while k < 3 && on > long[k] {
+            on -= long[k];
+            k += 1;
+        }
+        let (a, b) = side(k);
+        foot.toward([0, 1].map(|i| a[i] + (b[i] - a[i]) * on / long[k].max(1e-3)))
+    };
+    let mut dice = Dice::new(stir(number as i32, seed as i32, 7));
+    let fallen = fallen(m, &mut dice);
+    let (own, thick) = (dice.stir(), 2.6 * m.size());
+    // where that was, and how far it has spread
+    let falls: Vec<_> = (0..1 + (round / 60.) as i32)
+        .map(|k| {
+            let mut dice = Dice::new(stir(own as i32, k, 5));
+            let wide = thick * dice.between(2., 7.);
+            ((0..6).find_map(|_| some(&mut dice)), wide)
+        })
+        .collect();
+    let mut all = vec![];
+    for (k, (size, mut dice)) in pieces(&fallen, 0.7 * round, 0.25, thick, own).enumerate() {
+        if k % 16 == 0 {
+            work.step(1).await;
+        }
+        if !there(size) {
+            continue;
+        }
+        let (from, far) = if dice.roll() < 0.8 {
+            let (from, wide) = falls[((dice.roll() * falls.len() as f32) as usize).min(falls.len() - 1)];
+            // the largest go on farthest
+            (from, wide * dice.roll().powf(0.8) * (0.4 + 1.1 * dice.roll().powi(2) + 0.12 * size.min(4.)))
+        } else {
+            (some(&mut dice), rolls(size, &mut dice))
+        };
+        let Some(from) = from else { continue };
+        let (s, c) = (dice.roll() * std::f32::consts::TAU).sin_cos();
+        let at = [o.at[0] + home[0] + from[0] + c * far, o.at[1] + home[1] + from[1] + s * far];
+        all.push(Lying { at, size, dice });
+    }
+    all
+}
+
 /// How large the blocks are that lie at its foot, in meters: under most walls a few, under some a whole slope of them.
-pub(crate) fn fallen(m: &Mesa, dice: &mut Dice) -> Vec<f32> {
+fn fallen(m: &Mesa, dice: &mut Dice) -> Vec<f32> {
     let size = m.size();
     let many = if dice.roll() < 0.28 { dice.between(40., 110.) } else { dice.between(3., 14.) };
     (0..many as usize).map(|_| size.sqrt() * (1.6 / dice.roll().max(0.03).powf(0.6)).min(11.)).collect()
 }
 
 /// Raises one piece. `cell`: nothing is smaller, in meters. `sure`: up to which height there is rock beside it (`beside`).
+/// Gives back how high it is without the blocks that stand out of it close by.
 pub(crate) async fn raise(
     place: &Place,
     m: &Mesa,
@@ -460,7 +556,7 @@ pub(crate) async fn raise(
     sure: &Raster,
     heap: &mut Heap,
     work: &mut Work,
-) {
+) -> Raster {
     let Place { o, number, seed, home, .. } = *place;
     let size = m.size();
     let layers = m.layers();
@@ -658,6 +754,8 @@ pub(crate) async fn raise(
         }
     }
 
+    let without = heap.tops.clone();
+
     // ───── where it is broken into blocks. Near by those are there, and they hide what lies behind ─────
     let broken = |p: V3| {
         let at = [p[0], p[1]];
@@ -770,9 +868,10 @@ pub(crate) async fn raise(
             let half = [0, 1, 2].map(|k| (box_[1][k] - box_[0][k]) / 2.);
             let middle = [0, 1, 2].map(|k| (box_[0][k] + box_[1][k]) / 2.);
             let largest = half[0].hypot(half[1]).hypot(half[2]);
-            heap.parts.push(Part { first, count, middle, half, largest, of_wall: false });
+            heap.parts.push(Part { first, count, middle, half, largest, gone: f32::MAX });
         }
     }
+    without
 }
 
 /// How far above the first corner of a triangle the layers end, as `rock.wgsl` reads it: in millimeters, up to 32 m.
@@ -1187,6 +1286,35 @@ mod tests {
         }
     }
 
+    /// Whoever comes closer to a wall sees more stones before it, but those that were there lie where they lay. Nor do they go
+    /// elsewhere when the land gets a finer square.
+    #[test]
+    fn stones_stay_where_they_are() {
+        let [land, mut coarse] = [(); 2].map(|()| crate::load(crate::places::Which::Rocks));
+        coarse.levels.truncate(1);
+        let fine = land.levels[1].window();
+        let within = |o: &Outcrop| (0..2).all(|k| o.at[k] > fine.from[k] + 60. && o.at[k] < fine.to[k] - 60.);
+        let (mut all, mut stay, mut near, mut far) = (0, 0, 0, 0);
+        for (i, o) in land.outcrops.iter().enumerate().filter(|(_, o)| o.mesa.is_some() && within(o)).step_by(3) {
+            let stones = |kind: usize, land: &Land| {
+                let b = crate::rocks::breaking(*o, i, 0, o.at, kind, [0.; 2], land).finish();
+                let loose = b.triangles.into_iter().filter(|t| t.own >> 28 == 1);
+                loose.map(|t| (t.own, t.points[0].at)).collect::<std::collections::HashMap<_, _>>()
+            };
+            let here = stones(0, &land);
+            near += here.len();
+            for others in [stones(1, &land), stones(2, &land), stones(1, &coarse)] {
+                far += others.len();
+                for (own, at) in others {
+                    all += 1;
+                    stay += usize::from(here.get(&own).is_some_and(|p| (p[0] - at[0]).hypot(p[1] - at[1]) < 1.5));
+                }
+            }
+        }
+        println!("{near} stones close by, {far} in other forms, {stay} of those at the same spot");
+        assert!(near > 1000 && far > 500 && stay * 100 > all * 88);
+    }
+
     /// There are no holes: whoever stands in the open never sees a wall from behind.
     #[test]
     fn nobody_sees_through() {
@@ -1201,8 +1329,7 @@ mod tests {
         let made = std::sync::Mutex::new((columns, vec![0f32; n * n]));
         let work = || {
             while let Some((i, o)) = walls.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                let cell = 1.6 * o.mesa.map_or(1., |m| (m.tall / 100.).sqrt());
-                let b = crate::rocks::breaking(**o, *i, 0, o.at, cell, [0.; 2], &land).finish();
+                let b = crate::rocks::breaking(**o, *i, 0, o.at, 0, [0.; 2], &land).finish();
                 let mut made = made.lock().expect("nobody stops");
                 for t in b.triangles.iter().filter(|t| t.own >> 30 != 0) {
                     made.0.add(t.points.map(|p| p.at.map(f64::from)));
