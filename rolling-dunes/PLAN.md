@@ -267,7 +267,7 @@ Every rock, joint and chip is thrown by itself. No picture of rock is laid out a
 - Each block that has fallen, and each one that stands out, has dice of its own, thrown by where it is and not in the order in which the wall is made. So nearly all of them are still there when the wall is made anew for an eye that has come nearer.
 - Farther away the shader paints joints, blocks and hollows, and leaves them out as soon as a pixel covers more than they do.
 
-Its shadow comes from four pictures of the rocks that the lamp takes, the finest reaches 16 m round somebody who stands there, the widest 6 km. The nearer one is to what throws a shadow, the sharper is its edge. For each region of such a picture it is known how far away the first rock in it is, so sand that lies open to the lamp finds that out with one look.
+Its shadow comes from four pictures of the rocks that the lamp takes, the finest reaches 16 m round somebody who stands there, the widest 6 km. Toward the sun they reach 2.5 times as far, because whoever looks that way sees the shadows themselves and not what throws them. The nearer one is to what throws a shadow, the sharper is its edge. As the eye goes on, each picture is taken anew now and then, but where one hands over to the next goes with the eye all the time, so nobody sees that. For each region of such a picture it is known how far away the first rock in it is, so sand that lies open to the lamp finds that out with one look. When a rock goes over into a finer or coarser form, only that rock is looked at again, and the new picture is taken in the middle of that: before, the shadows were still those of the old form for a while.
 
 *As built:* **walls are ready before one gets there.** To break a large wall as finely as an eye close by needs it takes the processor one or two tenths of a second, the largest even half a second, and that has to go in pieces beside many pictures. In a flight the way is known beforehand. So the scene looks along it, a minute ahead, and writes down which rock will be needed how fine, and from when on. About how much work each of them is is known as well, so it can tell how much has to be done each second to have all of them in time, and it does a quarter more. The old form then goes over into the new one within 0.8 seconds. Where somebody steers by hand nobody knows the way, but for some seconds it will be on and on. So there the scene looks five seconds ahead, as if they went on like that.
 
@@ -280,6 +280,8 @@ Its shadow comes from four pictures of the rocks that the lamp takes, the finest
 - Large blocks were there before the sand, and it buries their feet. Small stones lie on it.
 
 This is a surface as such winds leave it, not a simulation of them. Real winds, above all, turn and come back over years.
+
+The graphics card has room for the piles of eight rocks. Six show at once, first of all those that are close by and in the picture. As somebody goes on others take their turn, and each pile takes a second to come or to go: nobody should see sand jump.
 
 Still missing from photo 10: its clouds.
 

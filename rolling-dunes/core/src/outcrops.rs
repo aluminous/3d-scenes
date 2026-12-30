@@ -3,28 +3,39 @@
 //! whole tableland.
 
 use crate::ahead::{Gaze, Wants, Way};
-use crate::cast::{self, Firsts, Shot, POINTS, SHOTS};
+use crate::cast::{self, Added, Firsts, Shot, POINTS, SHOTS};
 use crate::crowd::{finish, less, middle, Broken, Corners, Crowd, Form, Rock, NEAR};
 use crate::drifts;
 use crate::gpu::*;
 use crate::land::Land;
 use crate::lens::{dot, V3};
-use crate::picture::{cut, Change, Draw, Lists, Picture, CHANGES, CUTS};
+use crate::picture::{cut, Change, Draw, Picture, CHANGES, CUTS};
+use crate::piles::{Piles, PILES};
 use crate::pool::Room;
 use crate::rocks::{Body, Breaking, Raster};
+use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use wgpu::*;
 
-/// So many of them have a picture of the sand beside them.
-const PILES: usize = 3;
 /// How many seconds it takes until a rock has gone over from one kind into another. The next ones wait for that.
 const CHANGE: f32 = 0.8;
 /// Nobody sees that of a rock that is no more than so many pixels high.
 const SMALL: f32 = 12.;
 /// How many triangles are looked at in one frame for a picture that the lamp will take, if there is no hurry.
 const CAUGHT: usize = 1 << 15;
+
+/// A rock, its kind, and where its triangles are: in which buffer, and from which on.
+type Known = (usize, usize, usize, u32);
+
+/// What the lamp sees of one rock in one of its pictures: some triangles that are cut in the same way (`CUTS`).
+struct Caught {
+    what: Known,
+    cuts: usize,
+    list: Vec<u32>,
+    firsts: Added,
+}
 
 /// One of the pictures that the lamp takes.
 struct Taken {
@@ -33,6 +44,11 @@ struct Taken {
     next: Option<Shot>,
     changed: bool,
     eye: V3,
+    /// As it would be if it were taken now.
+    due: Option<Shot>,
+    /// Which rocks it shows, in order. And what is known about it: if some rocks change the others do not have to be looked at.
+    shows: Vec<Known>,
+    caught: Vec<Caught>,
     list: Buffer,
     draws: Vec<Draw>,
     /// How the card sees through it.
@@ -46,23 +62,28 @@ struct Catching {
     k: usize,
     shot: Shot,
     eye: V3,
-    /// Whether the last one is out of date because a rock has changed.
+    /// Whether the last one is out of date because a rock has changed, and whether it is right but for that.
     changed: bool,
-    /// What may throw a shadow there: the kind, the rock, and where that stands (`Rock::moved`). And how many parts of the last
+    same: bool,
+    /// What may throw a shadow there: which rock, its form, and where that stands (`Rock::moved`). And how many parts of the last
     /// of them have been looked at.
-    left: Vec<(usize, Rc<Form>, (V3, u32))>,
+    left: Vec<(Known, Rc<Form>, (V3, u32))>,
     done: usize,
-    lists: Lists,
+    /// What has been found of that one, and of all before.
+    lists: [Vec<u32>; CUTS.len()],
     firsts: Firsts,
+    found: Vec<Caught>,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct Beside {
-    /// See `Shot::rows`.
+    /// See `Shot::rows`, and `Shot::from`.
     boxes: [[[f32; 4]; 4]; SHOTS],
-    /// For each picture of sand its corner, 1 / its side, and which part of it is in use.
+    eyes: [[[f32; 4]; 2]; SHOTS],
+    /// For each picture of sand its corner, 1 / its side, and which part of it is in use. And how much of that sand has come.
     wide: [[f32; 4]; PILES],
+    there: [[f32; 4]; PILES],
     /// How many there are of sand, and of the lamp, and how long the longest shadow is, in meters.
     many: [f32; 4],
     /// For each picture of the lamp 1 if there is anything in it.
@@ -151,12 +172,14 @@ pub struct Outcrops {
     taken: [Taken; SHOTS],
     firsts: [Firsts; SHOTS],
     catching: Option<Catching>,
-    /// The rocks with a picture of the sand beside them, and which kind each was then.
-    piles: Vec<(usize, usize)>,
+    /// The rocks with a picture of the sand beside them.
+    piles: Piles,
     /// One layer for each of these pictures, and `firsts` in the last.
     sand: Texture,
     beside: Buffer,
+    /// What `beside` should hold, and what it holds.
     known: Beside,
+    told: Option<Beside>,
 }
 
 impl Outcrops {
@@ -227,6 +250,9 @@ impl Outcrops {
                 next: None,
                 changed: false,
                 eye: [0.; 3],
+                due: None,
+                shows: vec![],
+                caught: vec![],
                 list: gpu.buffer("rocks to draw", BufferUsages::VERTEX, 1 << 14),
                 draws: vec![],
                 group,
@@ -283,10 +309,11 @@ impl Outcrops {
             taken,
             firsts: std::array::from_fn(|_| Firsts::new()),
             catching: None,
-            piles: vec![],
+            piles: Piles::default(),
             sand,
             beside,
             known: Beside::default(),
+            told: None,
         }
     }
 
@@ -312,14 +339,14 @@ impl Outcrops {
     pub fn take(&mut self, gpu: &Gpu, mut broken: Broken, land: &mut Land) {
         while !broken.go_on(gpu, &self.own) {}
         self.crowd = broken.crowd;
-        self.piles.clear();
+        self.piles = Piles::default();
         self.coming = None;
         self.catching = None;
         self.picture.forget();
         self.wants = Wants::default();
         self.changes = [None; CHANGES];
         self.leaps = true;
-        self.taken.iter_mut().for_each(|t| t.shot = None);
+        self.taken.iter_mut().for_each(|t| (t.shot, t.caught) = (None, vec![]));
         land.rocks = self.tops();
     }
 
@@ -427,11 +454,14 @@ impl Outcrops {
     }
 
     /// Begins to find out what the lamp sees in picture number `k`, instead of in another one.
-    fn begin(&mut self, k: usize, shot: Shot, eye: V3) {
+    fn begin(&mut self, k: usize, new: Shot, eye: V3) {
         self.stop();
-        let crowd = &self.crowd;
+        let (crowd, t) = (&self.crowd, &mut self.taken[k]);
+        // if only some rocks have changed, whatever is known of the others still holds
+        let same = t.next.is_none() && t.shot.is_some_and(|s| t.changed && s.stale(&new) == 0.);
+        let (shot, eye) = t.shot.filter(|_| same).map_or((new, eye), |s| (s, t.eye));
         let point = shot.point();
-        let form = |r: &Rock| {
+        let form = |(i, r): (usize, &Rock)| {
             let (middle, half) = middle(r.from, r.to);
             r.best.filter(|_| shot.catches(middle, half))?;
             // no finer than this picture can show, but there is no use in having others than those that are seen
@@ -440,29 +470,41 @@ impl Outcrops {
                 right += 1;
             }
             let (kind, form) = r.form(right)?;
-            Some((*kind, form.clone(), r.moved(*kind, crowd.side)))
+            Some(((i, *kind, form.room.page, form.room.first), form.clone(), r.moved(*kind, crowd.side)))
         };
-        let (lists, mut firsts) = (Lists::default(), Firsts::new());
+        let mut left: Vec<_> = crowd.rocks.iter().enumerate().filter_map(form).collect();
+        let mut found = vec![];
+        if same {
+            let all: HashSet<Known> = left.iter().map(|l| l.0).collect();
+            found = std::mem::take(&mut t.caught);
+            found.retain(|c| all.contains(&c.what));
+            let there: HashSet<Known> = found.iter().map(|c| c.what).collect();
+            left.retain(|l| !there.contains(&l.0));
+        }
+        let mut firsts = Firsts::new();
         firsts.clear();
-        let changed = std::mem::take(&mut self.taken[k].changed);
-        let left = crowd.rocks.iter().filter_map(form).collect();
-        self.catching = Some(Catching { k, shot, eye, changed, left, done: 0, lists, firsts });
+        let (changed, lists) = (std::mem::take(&mut t.changed), Default::default());
+        self.catching = Some(Catching { k, shot, eye, changed, same, left, done: 0, lists, firsts, found });
     }
 
     /// Forgets about that picture for now.
     fn stop(&mut self) {
         if let Some(c) = self.catching.take() {
-            self.taken[c.k].changed |= c.changed;
+            let t = &mut self.taken[c.k];
+            t.changed |= c.changed;
+            if c.same {
+                t.caught = c.found;
+            }
         }
     }
 
     /// Goes on to find out what is in that picture, for so many triangles. After the last of them the lamp can take it.
     fn catch(&mut self, gpu: &Gpu, mut triangles: usize) {
+        let hurry = triangles == usize::MAX;
         let Some(c) = &mut self.catching else { return };
         let point = c.shot.point();
-        while let Some((kind, form, (moved, bits))) = c.left.last() {
+        while let Some((what, form, (moved, bits))) = c.left.last() {
             let (shot, eye) = (Shot { middle: less(c.shot.middle, *moved), ..c.shot }, less(c.eye, *moved));
-            let lists = c.lists.page(form.room.page);
             while let Some(p) = form.parts.get(c.done) {
                 if triangles == 0 {
                     return;
@@ -482,36 +524,66 @@ impl Outcrops {
                         continue;
                     }
                     let own = form.room.first + number;
-                    if *kind > 0 || point > 0.3 {
-                        lists[0].push(own << 12 | bits);
+                    if what.1 > 0 || point > 0.3 {
+                        c.lists[0].push(own << 12 | bits);
                         continue;
                     }
                     // chips have to be where the eye sees them, or some would lie in the shade of what is not there
-                    let (cuts, what) = cut(own, &form.points.of(number), ball.hidden(), |p, q| {
+                    let (cuts, one) = cut(own, &form.points.of(number), ball.hidden(), |p, q| {
                         let way = less(p, q);
                         (dot(way, way) / (15. * point).max(0.3).powi(2)).min(16.)
                     });
-                    lists[cuts].push(what);
+                    c.lists[cuts].push(one);
                 }
             }
+            // whatever it is, there is something to tell that it has been looked at
+            let firsts = c.firsts.take();
+            c.found.push(Caught { what: *what, cuts: 0, list: c.lists[0].clone(), firsts });
+            for (cuts, list) in c.lists.iter().enumerate().skip(1).filter(|l| !l.1.is_empty()) {
+                c.found.push(Caught { what: *what, cuts, list: list.clone(), firsts: Added::default() });
+            }
+            c.lists.iter_mut().for_each(Vec::clear);
             c.left.pop();
             c.done = 0;
         }
-        let Some(c) = self.catching.take() else { return };
-        let taken = &mut self.taken[c.k];
-        (taken.next, taken.eye) = (Some(c.shot), c.eye);
-        self.all.clear();
-        taken.draws.clear();
-        c.lists.join(0, &mut self.all, &mut taken.draws);
-        write(gpu, &mut taken.list, &self.all);
-        self.firsts[c.k] = c.firsts;
+        // where a rock goes over into another kind its shadow does so in the middle of that
+        let t = &mut self.taken[c.k];
+        let new = |x: &&Change| c.found.iter().any(|f| f.what.0 == x.rock && t.shows.binary_search(&f.what).is_err());
+        let done = self.changes.iter().flatten().filter(new).map(|x| x.done).reduce(f32::max);
+        if !hurry && done.is_some_and(|d| d < 0.5) {
+            return;
+        }
+        let Some(mut c) = self.catching.take() else { return };
+        let mut shows: Vec<Known> = c.found.iter().map(|f| f.what).collect();
+        shows.sort_unstable();
+        shows.dedup();
+        // some changes make no difference there
+        if !c.same || shows != t.shows {
+            self.all.clear();
+            t.draws.clear();
+            // what is cut into the most pieces is nearest, and hides others
+            c.found.sort_unstable_by_key(|f| (std::cmp::Reverse(f.cuts), f.what.2));
+            for some in c.found.chunk_by(|a, b| (a.cuts, a.what.2) == (b.cuts, b.what.2)) {
+                let first = self.all.len() as u32;
+                some.iter().for_each(|f| self.all.extend_from_slice(&f.list));
+                let list = first..self.all.len() as u32;
+                if !list.is_empty() {
+                    t.draws.push(Draw { page: some[0].what.2, cuts: some[0].cuts, code: 0, list });
+                }
+            }
+            write(gpu, &mut t.list, &self.all);
+            c.found.iter().for_each(|f| c.firsts.put(&f.firsts));
+            self.firsts[c.k] = c.firsts;
+            (t.next, t.eye, t.shows) = (Some(c.shot), c.eye, shows);
+        }
+        t.caught = c.found;
     }
 
     /// Finds out which triangles to draw, and breaks the rocks that come near. No frame does much of all that at once. `way`: how
     /// it goes on, if somebody knows that.
     pub fn choose(&mut self, gpu: &Gpu, land: &mut Land, sight: &Sight, way: Option<Way>) {
         let Sight { gaze, high, pixel, lamp, dt } = *sight;
-        let eye = gaze.eye;
+        let (eye, leaps) = (gaze.eye, self.leaps);
         self.change(dt);
         // as long as the eye hardly moves or turns all stays the same
         let still = self.picture.holds(&gaze, pixel);
@@ -523,7 +595,7 @@ impl Outcrops {
         }
         // to look at all takes long enough: what else there is to do waits for the next picture, but not again and again
         self.waits = all && !self.waits;
-        self.pile(gpu);
+        self.pile(gpu, &gaze, dt, leaps);
         self.aim(gpu, lamp, eye, high);
         let (seen, rests) = (|gaze| self.crowd.seen(gaze), still && self.done);
         let new = match way {
@@ -555,7 +627,8 @@ impl Outcrops {
                 let changing = changes.iter().flatten().any(|c| c.rock == *i);
                 let Some(free) = changes.iter().position(Option::is_none).filter(|_| !changing) else { continue };
                 changes[free] = Some(Change { rock: *i, from, done: 0. });
-                (known.come[free], known.many[0]) = (0., -1.);
+                known.come[free] = 0.;
+                outdate(taken, r);
             } else {
                 changes.iter_mut().filter(|c| c.is_some_and(|c| c.rock == *i)).for_each(|c| *c = None);
                 outdate(taken, r);
@@ -570,15 +643,9 @@ impl Outcrops {
     fn change(&mut self, dt: f32) {
         for (c, come) in self.changes.iter_mut().zip(&mut self.known.come) {
             let Some(change) = c else { continue };
-            let before = change.done;
             change.done += dt / CHANGE;
-            let r = &self.crowd.rocks[change.rock];
-            if before < 0.5 && change.done >= 0.5 {
-                outdate(&mut self.taken, r);
-            }
             let t = change.done.min(1.);
             *come = t * t * (3. - 2. * t);
-            self.known.many[0] = -1.;
             if t >= 1. {
                 // the old one is not drawn any more
                 *c = None;
@@ -587,29 +654,19 @@ impl Outcrops {
         }
     }
 
-    /// The nearest rocks get a picture of the sand beside them.
-    fn pile(&mut self, gpu: &Gpu) {
+    /// Those that matter most show the sand beside them.
+    fn pile(&mut self, gpu: &Gpu, gaze: &Gaze, dt: f32, leaps: bool) {
         let Self { crowd, piles, sand, known, .. } = self;
-        let mut near = crowd.close.clone();
-        near.sort_unstable_by(|a, b| crowd.rocks[*a].away.total_cmp(&crowd.rocks[*b].away));
-        let some = near.into_iter().filter_map(|i| {
-            let (kind, form) = crowd.rocks[i].forms.first()?;
-            Some((i, *kind, &form.beside.as_ref()?.1))
-        });
-        let mut many = 0;
-        for (k, (rock, kind, d)) in some.take(PILES).enumerate() {
-            many = k + 1;
-            if piles.get(k) == Some(&(rock, kind)) {
-                continue;
-            }
-            piles.truncate(k);
-            piles.push((rock, kind));
+        let right = piles.right(crowd, gaze);
+        for k in piles.go_on(&right, dt, leaps) {
+            let form = piles.0[k].and_then(|p| crowd.rocks[p.rock].of(p.kind));
+            let Some((_, d)) = form.and_then(|f| f.1.beside.as_ref()) else { continue };
             gpu.patch(sand, k as u32, d.n as u32, bytemuck::cast_slice(&d.map));
             let side = drifts::SIDE as f32;
             known.wide[k] = [d.more.from[0], d.more.from[1], 1. / (d.cell * side), (d.n as f32 - 0.5) / side];
-            known.many[0] = -1.;
         }
-        piles.truncate(many);
+        known.there = piles.come().map(|come| [come, 0., 0., 0.]);
+        known.many[0] = piles.many() as f32;
     }
 
     /// Finds out which pictures the lamp has to take: now those where a shadow would be missing or clearly wrong, and else one of
@@ -618,8 +675,9 @@ impl Outcrops {
         let foot = [eye[0], eye[1], eye[2] - high];
         let mut soon: Option<(f32, usize, Shot)> = None;
         let mut now = vec![];
-        for (k, t) in self.taken.iter().enumerate() {
+        for (k, t) in self.taken.iter_mut().enumerate() {
             let new = Shot::new(k, lamp, foot, high);
+            t.due = Some(new);
             let stale = t.shot.map_or(9., |s| s.stale(&new).max(if t.changed { 0.5 } else { 0. }));
             if stale >= 1. {
                 now.push((k, new));
@@ -667,19 +725,18 @@ impl Outcrops {
         let beside =
             |w: &[f32; 4]| (0..2).all(|k| middle[k] + half[k] > w[k] && middle[k] - half[k] < w[k] + w[3] / w[2]);
         let shade = |(t, firsts): (&Taken, &Firsts)| t.next.or(t.shot).is_some_and(|s| firsts.shade(&s, middle, half));
-        self.known.wide[..self.piles.len()].iter().any(beside) || self.taken.iter().zip(&self.firsts).any(shade)
+        let mut piles = self.piles.0.iter().zip(&self.known.wide).filter(|p| p.0.is_some());
+        piles.any(|p| beside(p.1)) || self.taken.iter().zip(&self.firsts).any(shade)
     }
 
     /// The lamp takes its pictures (`aim`).
     pub fn shade(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder) {
-        let mut new = self.known.many[0] != self.piles.len() as f32;
         if self.taken.iter().any(|t| t.next.is_some()) {
             let firsts = Firsts::pack(&self.firsts);
             gpu.patch(&self.sand, PILES as u32, cast::TILES as u32, bytemuck::cast_slice(&firsts));
         }
         for k in 0..SHOTS {
             let Some(shot) = self.taken[k].next.take() else { continue };
-            new = true;
             let rows = shot.rows();
             self.known.boxes[k] = rows;
             self.known.full[k] = if self.taken[k].draws.is_empty() { 0. } else { 1. };
@@ -706,9 +763,12 @@ impl Outcrops {
             let t = &mut self.taken[k];
             t.shot = Some(shot);
         }
-        if new {
-            self.known.many[0] = self.piles.len() as f32;
+        for (t, eye) in self.taken.iter().zip(&mut self.known.eyes) {
+            *eye = t.shot.zip(t.due).map_or([[0.; 4]; 2], |(shot, due)| shot.from(&due));
+        }
+        if self.told != Some(self.known) {
             gpu.queue.write_buffer(&self.beside, 0, bytemuck::bytes_of(&self.known));
+            self.told = Some(self.known);
         }
     }
 

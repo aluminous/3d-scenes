@@ -232,6 +232,12 @@ impl Rock {
         self.forms.iter().find(|f| f.0 == kind)
     }
 
+    /// The kind with a picture of the sand beside it that fits what one sees of it, if there is one.
+    pub fn piled(&self) -> Option<&(usize, Rc<Form>)> {
+        let shows = self.shows.and_then(|kind| self.of(kind)).filter(|f| f.1.beside.is_some());
+        shows.or(self.forms.first()).filter(|f| f.1.beside.is_some())
+    }
+
     /// The one to be seen: just as fine as it should be, or finer, or else the best there is. `right`: which one should be.
     pub fn form(&self, right: usize) -> Option<&(usize, Rc<Form>)> {
         self.forms.iter().rev().find(|f| f.0 <= right).or(self.forms.first())

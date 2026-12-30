@@ -26,6 +26,7 @@ mod moon;
 mod outcrops;
 pub mod pack;
 mod picture;
+mod piles;
 pub mod places;
 mod plume;
 mod pool;
