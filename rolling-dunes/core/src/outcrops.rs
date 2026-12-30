@@ -694,8 +694,8 @@ impl Outcrops {
             for p in &form.parts {
                 let out = [0, 1, 2].map(|k| ((p.middle[k] - eye[k]).abs() - p.half[k]).max(0.));
                 let far = dot(out, out).sqrt().max(0.3);
-                // stones smaller than a pixel only flicker
-                if p.largest * 1.1 > 0.6 * far * pixel && seen(p.middle, p.half, 0.1 * p.largest) {
+                // stones smaller than two pixels only flicker
+                if p.largest * 1.1 > 1.2 * far * pixel && seen(p.middle, p.half, 0.1 * p.largest) {
                     parts.push((far, p));
                 }
             }

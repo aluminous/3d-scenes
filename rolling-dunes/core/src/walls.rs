@@ -40,7 +40,7 @@ pub struct Mesa {
 struct Pack {
     from: f32,
     to: f32,
-    /// 0: thick and dark. 1: pale, worn round. 2: thin ones. `rock.wgsl` knows them.
+    /// 0: thick and dark. 1: pale, worn round. 2: thin ones.
     kind: u32,
     /// Packs with the same number have the same joints, about so far apart.
     joints: u32,
@@ -525,7 +525,6 @@ pub(crate) async fn raise(
     let [mut below, mut this, mut above] = [(); 3].map(|()| vec![Point::default(); all]);
     let mut values = vec![0f32; all];
     let mut thick = vec![0f32; all];
-    let mut kinds = [0; 2];
     for k in 0..=many {
         let w = (first + k as f32) * cell;
         let at = layers.0.iter().position(|p| w < p.to).unwrap_or(layers.0.len() - 1);
@@ -568,7 +567,6 @@ pub(crate) async fn raise(
             };
         }
         work.step(all as u32 / 90).await;
-        kinds = [kinds[1], pack.kind];
         if k > 0 {
             // What sticks out at one height alone is a thorn, and what goes in there a slit: neither lasts. And what leans
             // out too far over nothing breaks off
@@ -590,7 +588,7 @@ pub(crate) async fn raise(
                 p.inside = *v;
             }
             let height = (first + (k - 1) as f32) * cell;
-            surface.next(k - 1, height, &values, &plan, |i| (this[i].open, kinds[0], this[i].age));
+            surface.next(k - 1, height, &values, &plan, |i| (this[i].open, this[i].age));
             work.step(all as u32 / 24 + 1).await;
         }
         std::mem::swap(&mut below, &mut this);
@@ -602,13 +600,14 @@ pub(crate) async fn raise(
     // ───── to where it belongs ─────
     let to_place = |p: V3| [o.at[0] + p[0] + home[0], o.at[1] + p[1] + home[1], m.lies([p[0], p[1]]) + p[2]];
     let up = bytes(unit([-m.dip[0], -m.dip[1], 1.]), 0.5);
-    let own = stir(number as i32, seed as i32, 41) & 0x3fff_ffff;
+    let own = stir(number as i32, seed as i32, 41) & 0x1fff;
+    let ends = m.units.map(|u| u * m.tall);
     let Surface { knots, mut quads, tops, .. } = surface;
     quads.sort_by_key(|q| q.tile);
     for tile in quads.chunk_by(|a, b| a.tile == b.tile) {
         work.step(1 + tile.len() as u32 / 2).await;
         let first = heap.corners.len() as u32 / 3;
-        let mut ends = [[f32::MAX; 3], [f32::MIN; 3]];
+        let mut box_ = [[f32::MAX; 3], [f32::MIN; 3]];
         for q in tile {
             let four = q.knots.map(|k| &knots[k as usize]);
             let long = |a: usize, b: usize| (0..3).map(|k| (four[a].at[k] - four[b].at[k]).powi(2)).sum::<f32>();
@@ -620,17 +619,23 @@ pub(crate) async fn raise(
                     continue;
                 }
                 let face = bytes(unit(n), q.age);
+                // where the layers end that this lies in or next to
+                let w = t.map(|k| four[k].at[2]);
+                let middle = (w[0] + w[1] + w[2]) / 3.;
+                let k = (0..3).min_by(|a, b| (ends[*a] - middle).abs().total_cmp(&(ends[*b] - middle).abs()));
+                let k = k.unwrap_or(0);
+                let own = own | seam(ends[k] - w[0]) << 13 | (k as u32 + 1) << 30;
                 for (k, at) in t.into_iter().zip(at) {
-                    (0..3).for_each(|i| (ends[0][i], ends[1][i]) = (ends[0][i].min(at[i]), ends[1][i].max(at[i])));
+                    (0..3).for_each(|i| (box_[0][i], box_[1][i]) = (box_[0][i].min(at[i]), box_[1][i].max(at[i])));
                     let soft = bytes(four[k].n.map(|v| v / 1.75), four[k].open);
-                    heap.corners.push(Corner { at, soft, face, up, own: own | (q.kind + 1) << 30 });
+                    heap.corners.push(Corner { at, soft, face, up, own });
                 }
             }
         }
         let count = heap.corners.len() as u32 / 3 - first;
         if count > 0 {
-            let half = [0, 1, 2].map(|k| (ends[1][k] - ends[0][k]) / 2.);
-            let middle = [0, 1, 2].map(|k| (ends[0][k] + ends[1][k]) / 2.);
+            let half = [0, 1, 2].map(|k| (box_[1][k] - box_[0][k]) / 2.);
+            let middle = [0, 1, 2].map(|k| (box_[0][k] + box_[1][k]) / 2.);
             let largest = half[0].hypot(half[1]).hypot(half[2]);
             heap.parts.push(Part { first, count, middle, half, largest });
         }
@@ -649,6 +654,11 @@ pub(crate) async fn raise(
             work.step(8).await;
         }
     }
+}
+
+/// How far above the first corner of a triangle the layers end, as `rock.wgsl` reads it: in millimeters, up to 32 m.
+fn seam(above: f32) -> u32 {
+    ((above * 1000.).round().clamp(-32768., 32767.) + 32768.) as u32
 }
 
 /// What a piece is, for what changes from pack to pack.
@@ -796,11 +806,10 @@ struct Knot {
     open: f32,
 }
 
-/// Four corners of it, round to the left as seen from outside, and what it is made of.
+/// Four corners of it, round to the left as seen from outside.
 struct Quad {
     knots: [u32; 4],
     tile: [u16; 3],
-    kind: u32,
     age: f32,
 }
 
@@ -833,9 +842,8 @@ impl Surface {
         }
     }
 
-    /// Goes on with the next height `w`, the number `k`. `what`: how open to the sky a point is, what it is made of, and how
-    /// long ago it broke.
-    fn next(&mut self, k: usize, w: f32, now: &[f32], plan: &Plan, what: impl Fn(usize) -> (f32, u32, f32)) {
+    /// Goes on with the next height `w`, the number `k`. `what`: how open to the sky a point is, and how long ago it broke.
+    fn next(&mut self, k: usize, w: f32, now: &[f32], plan: &Plan, what: impl Fn(usize) -> (f32, f32)) {
         let [a, b] = self.n;
         let mut now = now.to_vec();
         // at the sides of the grid there is nothing
@@ -899,9 +907,9 @@ impl Surface {
                 return;
             }
             let [p, q, r, s] = knots;
-            let (_, kind, age) = what(i);
+            let (_, age) = what(i);
             let tile = [i % a / 10, i / a / 10, k / 10].map(|v| v as u16);
-            quads.push(Quad { knots: if turn { [s, r, q, p] } else { [p, q, r, s] }, tile, kind, age });
+            quads.push(Quad { knots: if turn { [s, r, q, p] } else { [p, q, r, s] }, tile, age });
         };
         for y in 1..b - 1 {
             for x in 1..a - 1 {
