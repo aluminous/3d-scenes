@@ -13,13 +13,13 @@ struct Yard { app: App, renderer: Renderer, tier: usize, share: f32, native: boo
 /// The most pixels to work out at each quality, unless somebody chose a share of the window's resolution. The renderer fills in the rest over several frames.
 const PIXELS: [f32; 3] = [0.5e6, 0.9e6, 1.6e6];
 
-// the order of wallpaper/scene.json
-fn view(i: &Input) -> usize { i.settings[0] as usize }
-fn tour(i: &Input) -> bool { i.settings[1] > 0.5 }
+controls::settings!(Setting: view, tour, rain, wind);
+fn view(i: &Input) -> usize { i.settings[Setting::view as usize] as usize }
+fn tour(i: &Input) -> bool { i.settings[Setting::tour as usize] > 0.5 }
 fn set(app: &mut App, i: &Input) {
     app.hour_to = i.hour;
-    app.raining = i.settings[2] > 0.5;
-    app.windy = i.settings[3];
+    app.raining = i.settings[Setting::rain as usize] > 0.5;
+    app.windy = i.settings[Setting::wind as usize];
 }
 
 /// The share of the window's resolution to work out, along an edge.
@@ -103,6 +103,9 @@ export_scene!(Yard);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_are_those_of_the_file() { assert_eq!(Setting::IDS, controls::setting_ids(include_str!("../../../../shipping-yard/wallpaper/scene.json"))); }
 
     #[test]
     fn a_share_of_its_own_pixels_or_of_the_window() {
