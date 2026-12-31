@@ -52,7 +52,7 @@ pub const VIEWS: [View; 11] = [
     View {
         name: "Under the oak",
         wide: shot([-4.6, 1.5, 166.0], [3.0, 4.6, 60.0], 50.0),
-        tall: shot([-6.6, 1.5, 169.0], [1.0, 6.5, 60.0], 50.0),
+        tall: shot([-5.0, 1.35, 169.0], [-1.5, 6.8, 60.0], 50.0),
     },
     View {
         name: "Poppies",

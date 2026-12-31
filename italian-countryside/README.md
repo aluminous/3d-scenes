@@ -2,7 +2,7 @@
 
 Italian countryside on a clear day in June, drawn live: a white gravel path for bicycles comes from a farmed plain, passes an old oak, poppies and wheat, climbs a green hill, crosses rough pastures, and follows a brook through a wood to the head of a mountain valley, where a wide waterfall comes down. There are eleven places to see it from, and one can walk, fly, or ride the whole path by bicycle. The hours run from early morning to evening. The sky is always clear, and nobody else is there.
 
-A core in Rust draws it with WebGPU (wgpu). The land, everything that grows, the farms, the rock wall and the water are worked out while it loads; stones, bark, leaves and petals have their surfaces from free scans (20 MB in `assets/`, all CC0, see `assets/CREDITS.txt`). Thin shells carry the core: a web page, and a program that takes pictures without a window. It is not in the wallpaper app yet.
+A core in Rust draws it with WebGPU (wgpu). The land, everything that grows, the farms, the rock wall and the water are worked out while it loads; stones, bark, leaves and petals have their surfaces from free scans (22 MB in `assets/`, all CC0, see `assets/CREDITS.txt`). Thin shells carry the core: a web page, and a program that takes pictures without a window. It is not in the wallpaper app yet.
 
 How far it is, what it costs and what is held back: `PROGRESS.md`.
 
@@ -11,7 +11,7 @@ How far it is, what it costs and what is held back: `PROGRESS.md`.
 Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindgen` 0.2.130 and `wasm-opt`.
 
 - `web/build.sh OUT` makes the web page: static files, to be served over http.
-- `cargo run --profile quick -p native -- "OUT.png:view=1,hour=9,frames=12"` takes a picture. Water and fine grass need some ten frames to settle. `native/src/main.rs` lists all keys; `--time` measures each pass, `--count` says what the triangles are spent on, and `--map OUT.png` draws the land from above.
+- `cargo run --profile quick -p native -- "OUT.png:view=1,hour=9,frames=12"` takes a picture. Water and fine grass need some ten frames to settle. `native/src/main.rs` lists all keys; `--time` measures each pass, `--count` says what the triangles are spent on, `--scale 0.5` draws as coarsely as the page does where the frame rate drops, and `--map OUT.png` draws the land from above.
 - `COUNTRY_SHADERS=core/src/shaders` lets that program read the shaders from disk, so a change to one needs no build.
 - `cargo test -p italian-countryside` checks what is easily broken unseen: the numbers that Rust and the shaders share, the track (no steep pieces, none in the fields, the farm's drive meets it), the edge of the waterfall, the places, and what may be left out of a shadow map.
 - `tools/` made the files in `assets/`: `fetch.py` downloads the scans, `pack.py` and `rocks.mjs` pack them. Nobody needs it to build the scene.
@@ -48,6 +48,7 @@ The same on the page as in every scene; `../controls/` says what hands do.
 - Some rules exist twice, in Rust and in WGSL, and must give the same answer, or grass grows on the track: the way of the track and of the farm's drive, and how far it is to them (`land.rs` and `land.wgsl`, a test compares the numbers); the curve on which the water falls (`water.rs` and `fall_lib.wgsl`).
 - How finely something is drawn follows from one measure, how large it looks. A shadow map gets things as the picture shows them where a pixel is as large as one of the map's (`Shadows::coarse`).
 - Four of the five shadow maps follow the eye and take turns, so the cost of a frame shows only over four of them.
+- Blades of grass are lit as if they leaned upwards, so that a meadow looks even. They must hardly shine then, or all of them would mirror the sun at once and turn white.
 - Grass is thinner where the detail is lower, with wider blades and greener ground below. What is seen farther off takes the color of the ground, which knows the same fields.
 - Browsers check WGSL more strictly than wgpu does. After a change to a shader, open the page once: all programs are made while loading, so one look finds every mistake.
 - It keeps to WebGPU's default limits and asks for no extra features.

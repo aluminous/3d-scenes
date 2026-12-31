@@ -1,6 +1,6 @@
 //! Draws the scene to PNG files without a window.
 //!
-//! native [--size WxH] [--quality low|medium|high] [--time] [--map FILE] [--assets FOLDER] SHOT...
+//! native [--size WxH] [--quality low|medium|high] [--scale SHARE] [--time] [--map FILE] [--assets FOLDER] SHOT...
 //! where SHOT is `out.png:key=value,key=value,...`; keys: hour, wind, frames, dt.
 //! view=N looks from one of the views; pos=x/y/z (y above the ground), at=x/y/z and fov (upright, in degrees) change it
 //! from there on. s=N stands on the track so many metres from its beginning and looks along it.
@@ -8,6 +8,7 @@
 //! ride=1 gets on the bicycle.
 //! --count tells what takes the most triangles, in thousands for the picture and for the shadows: the mean of the last four
 //! frames, as the shadow maps take turns. Give it eight frames or more.
+//! --scale renders this share of the pixels along an edge, as the page does where the frame rate drops.
 //! --time tells how long each pass of a frame took on average over all but the first. --map draws the land from above,
 //! --heights x0/z0/x1/z1 prints how high it is along a line, and --track 20 where the track is every 20 metres.
 
@@ -86,6 +87,7 @@ static FAULTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(
 fn main() {
     let mut size = (1280u32, 720u32);
     let mut quality = Quality::high();
+    let mut scale = None;
     let mut shots = vec![];
     let mut time = false;
     let mut count = false;
@@ -106,6 +108,7 @@ fn main() {
                     other => panic!("unknown quality {other:?}"),
                 }
             }
+            "--scale" => scale = Some(args.next().expect("a share").parse().expect("number")),
             "--assets" => assets = args.next().expect("a folder").into(),
             "--map" => map::draw(&args.next().expect("a file")),
             "--heights" => map::heights(&args.next().expect("x0/z0/x1/z1")),
@@ -118,6 +121,7 @@ fn main() {
     if shots.is_empty() {
         return;
     }
+    quality.scale = scale.unwrap_or(quality.scale);
     let must = if time { Features::TIMESTAMP_QUERY } else { Features::empty() };
     let card = headless::open(must, Features::empty(), |_, _| Limits::default());
     println!("adapter: {}", card.name);
