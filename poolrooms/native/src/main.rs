@@ -18,7 +18,7 @@
 //!     raw=1                        also writes OUT_FOLDER/name.png.raw, the light before it is developed
 //!
 //! `quality`: 0 to 2, and `rays`, `spread` and `spacing` to change what it says about light (`bake::Care`): those of the first picture
-//! count. `frames`: how many to time after the picture.
+//! count. `frames`: how many to time after the picture. Tells about memory, too.
 use native::*;
 use poolrooms::bake::Sun;
 use poolrooms::math::*;
@@ -129,6 +129,7 @@ impl<'a> Shot<'a> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (out, shots) = args.split_first().expect("where should the pictures go?");
+    std::fs::create_dir_all(out).expect("a folder for the pictures");
     let shots: Vec<_> =
         shots.iter().map(|a| a.split_once(':').unwrap_or((a, ""))).map(|(n, l)| (n, Shot::new(l))).collect();
     let (_, first) = shots.first().expect("which pictures?");
@@ -238,8 +239,26 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         for (pass, ms) in parts {
             report += &format!(" {pass} {:.1}", ms / count as f64);
         }
+        report += &memory(&scene.gpu.device).unwrap_or_default();
     }
     report
+}
+
+/// How much memory the driver was asked for, and for what most of it. Some drivers don't tell.
+fn memory(device: &wgpu::Device) -> Option<String> {
+    let report = device.generate_allocator_report()?;
+    let mut parts: HashMap<&str, u64> = HashMap::new();
+    for one in &report.allocations {
+        *parts.entry(&one.name).or_default() += one.size;
+    }
+    let mut parts: Vec<_> = parts.into_iter().collect();
+    parts.sort_by_key(|p| std::cmp::Reverse(p.1));
+    let mb = |bytes: u64| bytes as f64 / 1e6;
+    let mut told = format!("\n    {:.0} MB of memory:", mb(report.total_allocated_bytes));
+    for (name, bytes) in parts.into_iter().take(12) {
+        told += &format!(" {name} {:.1},", mb(bytes));
+    }
+    Some(told)
 }
 
 /// What there is at a place of the picture, counted from 0 to 1 from its left and its top.

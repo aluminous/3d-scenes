@@ -233,32 +233,45 @@ fn share_of(l: Light, p: vec3f, n: vec3f) -> f32 {
 }
 // The light that comes straight from flat lights on the same side of the water. How much would come is known; rays, about so many of
 // them, only find out how much of each light is hidden.
+// One loop goes through all rays to all lights: a loop for the rays in one for the lights, with what a ray does in a third, is more than
+// the driver of an Adreno 830 has been seen to take.
 fn straight(p: vec3f, n: vec3f, turn: f32, rays: f32) -> vec3f {
     var all_ = 0.0;
     for (var k = 0u; k < job.lights.x; k++) {
         if (lights.all[k].at.y * p.y > 0.0) { all_ += share_of(lights.all[k], p, n) * dot(lights.all[k].glow.xyz, BRIGHT); }
     }
     var sum = vec3f(0.0);
-    for (var k = 0u; k < job.lights.x; k++) {
-        let l = lights.all[k];
-        if (l.at.y * p.y <= 0.0) { continue; }
-        let light = l.glow.xyz * share_of(l, p, n);
-        let bright = dot(light, BRIGHT);
-        if (bright < max(1e-4, 5e-4 * all_)) { continue; }
-        let count = i32(clamp(rays * bright / all_, 2.0, 24.0));
-        var seen = 0.0;
-        var could = 0.0;
-        for (var j = 0; j < count; j++) {
-            let place = fract(vec2f(0.754877666, 0.569840291) * f32(j) + vec2f(turn, turn * 7.13)) * 2.0 - 1.0;
-            let to = l.at.xyz + l.up.xyz * 0.05 + (l.u.xyz * place.x + l.v.xyz * place.y) * 0.99;
-            let way = to - p;
-            let far = max(dot(way, way), 0.01);
-            let worth = max(dot(way, n), 0.0) * max(-dot(way, l.up.xyz), 0.0) / (far * far);
-            if (worth <= 0.0) { continue; }
-            could += worth;
-            if (clear_way(p, to)) { seen += worth; }
+    // the light it is about, what would come from there, and how many rays are left for it
+    var k = 0u;
+    var light = vec3f(0.0);
+    var left = 0;
+    var seen = 0.0;
+    var could = 0.0;
+    for (var i = 0; i < 2200; i++) {
+        if (left == 0) {
+            if (could > 0.0) { sum += light * (seen / could); }
+            if (k == job.lights.x) { break; }
+            let l = lights.all[k];
+            k++;
+            seen = 0.0;
+            could = 0.0;
+            if (l.at.y * p.y <= 0.0) { continue; }
+            light = l.glow.xyz * share_of(l, p, n);
+            let bright = dot(light, BRIGHT);
+            if (bright < max(1e-4, 5e-4 * all_)) { continue; }
+            left = i32(clamp(rays * bright / all_, 2.0, 24.0));
+            light *= exp(-ABSORB * select(0.0, distance(p, l.at.xyz), p.y < 0.0));
         }
-        if (could > 0.0) { sum += light * exp(-ABSORB * select(0.0, distance(p, l.at.xyz), p.y < 0.0)) * (seen / could); }
+        left--;
+        let l = lights.all[k - 1u];
+        let place = fract(vec2f(0.754877666, 0.569840291) * f32(left) + vec2f(turn, turn * 7.13)) * 2.0 - 1.0;
+        let to = l.at.xyz + l.up.xyz * 0.05 + (l.u.xyz * place.x + l.v.xyz * place.y) * 0.99;
+        let way = to - p;
+        let far = max(dot(way, way), 0.01);
+        let worth = max(dot(way, n), 0.0) * max(-dot(way, l.up.xyz), 0.0) / (far * far);
+        if (worth <= 0.0) { continue; }
+        could += worth;
+        if (clear_way(p, to)) { seen += worth; }
     }
     return sum;
 }

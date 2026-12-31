@@ -41,6 +41,7 @@ fn before(mouth: usize) -> Stand {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (out, keys) = args.split_first().expect("where should the pictures go?");
+    std::fs::create_dir_all(out).expect("a folder for the pictures");
     let keys: HashMap<_, _> = keys.iter().map(|a| a.split_once('=').expect("key=value")).collect();
     let word = |name: &str, default: &'static str| keys.get(name).copied().unwrap_or(default).to_string();
     let number = |name: &str, default: &'static str| word(name, default).parse::<f64>().expect("a number");
