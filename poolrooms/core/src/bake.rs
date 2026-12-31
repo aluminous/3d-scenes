@@ -1,0 +1,262 @@
+//! Works out the light of the maze on the graphics card (`bake.wgsl`, `smooth.wgsl`): the pipelines, and what one piece of work needs.
+
+use crate::finish::{shine, Shine, GLOWS};
+use crate::gpu::*;
+use crate::lists::{tables, BYTES, PROBE_BYTES};
+use crate::math::*;
+use crate::mesh::Glowing;
+use crate::site::Lamp;
+use wgpu::*;
+
+/// How carefully light is worked out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Care {
+    /// Pixels along the side of a chunk's picture of light, at most 256, and how many tiles apart they are at best.
+    pub side: u32,
+    pub spacing: f64,
+    /// Rays for each of them, and for each place in the air, in each of the [`ROUNDS`].
+    pub rays: u32,
+    pub spread: u32,
+}
+/// So many times light is handed on from place to place.
+pub const ROUNDS: u32 = 12;
+
+/// The sun as it stands over one level of the maze.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sun {
+    /// Where it is.
+    pub to: V3,
+    pub light: [f64; 3],
+}
+impl Sun {
+    /// Where it seems to be from under water.
+    pub fn under(&self) -> V3 {
+        let [x, _, z] = self.to.map(|v| v / 1.333);
+        [x, (1. - x * x - z * z).sqrt(), z]
+    }
+}
+
+/// `Job` in `bake.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Job {
+    pub corner: [f32; 4],
+    pub known: [f32; 4],
+    pub sun: [f32; 4],
+    pub sun_under: [f32; 4],
+    pub sunlight: [f32; 4],
+    pub counts: [u32; 4],
+    pub lights: [u32; 4],
+    pub turn: [[f32; 4]; 3],
+}
+impl Job {
+    pub fn set_sun(&mut self, sun: Option<Sun>) {
+        let Some(sun) = sun else { return };
+        let four = |[x, y, z]: V3, w: f64| [x, y, z, w].map(|v| v as f32);
+        self.sun = four(sun.to, 0.);
+        self.sun_under = four(sun.under(), 0.);
+        self.sunlight = four(sun.light, 1.);
+    }
+}
+
+/// `Light` in `bake.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Light {
+    at: [f32; 4],
+    u: [f32; 4],
+    v: [f32; 4],
+    up: [f32; 4],
+    glow: [f32; 4],
+}
+/// At most so many flat lights and lamps shine on a chunk.
+pub const FLAT: usize = 36;
+pub const LAMPS: usize = 20;
+
+impl Light {
+    /// `base`: where the graphics card begins to count.
+    pub fn flat(l: &Glowing, base: [f64; 2]) -> Self {
+        let four = |[x, y, z]: V3, w: f64| [x, y, z, w].map(|v| v as f32);
+        let at = [l.at[0] - base[0], l.at[1], l.at[2] - base[1]];
+        Self { at: four(at, 0.), u: four(l.u, 0.), v: four(l.v, 0.), up: four(l.up, 0.), glow: GLOWS[l.glow as usize] }
+    }
+    pub fn lamp(l: &Lamp, base: [f64; 2]) -> Self {
+        let u = norm(if l.up[1].abs() > 0.9 { [1., 0., 0.] } else { cross(l.up, [0., 1., 0.]) });
+        let v = cross(l.up, u);
+        let side = l.radius * 0.8;
+        let as_flat = Glowing { at: l.at, u: mul(u, side), v: mul(v, side), up: l.up, glow: l.glow };
+        let mut light = Self::flat(&as_flat, base);
+        light.at[3] = l.radius as f32;
+        light
+    }
+}
+/// About how much of a light arrives at a box, to sort out the ones that matter.
+pub fn arrives(at: V3, power: f64, lo: V3, hi: V3) -> f64 {
+    let far: f64 = (0..3).map(|i| (lo[i] - at[i]).max(at[i] - hi[i]).max(0.).powi(2)).sum();
+    power / (far + 16.)
+}
+pub fn power(glow: u8, area: f64) -> f64 {
+    f64::from(GLOWS[glow as usize][1]) * area
+}
+/// Whether rays that spread find it by themselves.
+pub fn is_lamp(glow: u8) -> bool {
+    shine(glow) == Shine::Lamp
+}
+
+/// The kinds of work.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Work {
+    Spread,
+    Gather,
+    Glint,
+    /// Both rounds of it.
+    Smooth,
+}
+
+/// So many jobs fit into one frame.
+pub const JOBS: u64 = 96;
+
+pub struct Baker {
+    pub care: Care,
+    spread: ComputePipeline,
+    gather: ComputePipeline,
+    glint: ComputePipeline,
+    smooth: [ComputePipeline; 2],
+    rays: BindGroupLayout,
+    grain: BindGroupLayout,
+    canvases: BindGroupLayout,
+    raw: [TextureView; 3],
+    jobs: Buffer,
+    pub tables: Buffer,
+}
+
+/// What a chunk is bound to while its light is worked out.
+pub struct Bound {
+    spread: BindGroup,
+    measure: BindGroup,
+    smooth: [BindGroup; 2],
+}
+
+/// What all chunks of a window share: what rays meet, the light in the air, and the pictures of light, one for each chunk that is
+/// drawn.
+pub struct Pictures {
+    pub world: Buffer,
+    pub probes: Buffer,
+    /// The light, and in alpha the share of it that came by way of the water.
+    pub light: Texture,
+    /// Where that has passed the water, how strong a lens the waves are, and how blurred it is.
+    pub path: Texture,
+    canvases: BindGroup,
+}
+
+const JOB: u64 = size_of::<Job>() as u64;
+
+impl Baker {
+    pub fn new(gpu: &Gpu, care: Care) -> Self {
+        let bake = gpu.module(
+            "bake",
+            &[include_str!("shaders/common.wgsl"), include_str!("shaders/world.wgsl"), include_str!("shaders/bake.wgsl")],
+        );
+        let smooth = gpu.module("smooth", &[include_str!("shaders/smooth.wgsl")]);
+        let all = ShaderStages::COMPUTE;
+        let rays = gpu.layout(
+            "rays",
+            all,
+            &[Kind::List, Kind::Output, Kind::List, Kind::Slot(JOB), Kind::Uniform, Kind::Uniform],
+        );
+        let canvases = gpu.layout("canvases", all, &[Kind::Canvas(LIGHT), Kind::Canvas(LIGHT), Kind::CanvasLayers(LIGHT)]);
+        let grain = gpu.layout(
+            "grain",
+            all,
+            &[Kind::List, Kind::Slot(JOB), Kind::Pixels, Kind::Pixels, Kind::Canvas(LIGHT), Kind::CanvasLayers(LIGHT)],
+        );
+        let usage = TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING;
+        let raw = ["raw", "shimmer", "once"].map(|name| {
+            gpu.texture(&plain(name, [care.side, care.side, 1], LIGHT, usage)).create_view(&Default::default())
+        });
+        Self {
+            care,
+            spread: gpu.compute(&bake, "spread", &[&rays]),
+            gather: gpu.compute(&bake, "gather", &[&rays, &canvases]),
+            glint: gpu.compute(&bake, "glint", &[&rays, &canvases]),
+            smooth: ["smooth_out", "finish"].map(|name| gpu.compute(&smooth, name, &[&grain])),
+            rays,
+            grain,
+            canvases,
+            raw,
+            jobs: gpu.buffer("jobs", BufferUsages::UNIFORM, JOBS * SLOT),
+            tables: gpu.filled("tables", BufferUsages::UNIFORM, &tables()),
+        }
+    }
+
+    /// `layers`: how many chunks can be drawn at a time.
+    pub fn pictures(&self, gpu: &Gpu, layers: u32) -> Pictures {
+        let usage = TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING;
+        let size = [self.care.side, self.care.side, layers];
+        let [light, path] = ["light", "path"].map(|name| gpu.texture(&plain(name, size, LIGHT, usage)));
+        let all = stack_of(&path);
+        let canvases =
+            gpu.bind("canvases", &self.canvases, &[view(&self.raw[0]), view(&self.raw[1]), view(&all)]);
+        Pictures {
+            world: gpu.buffer("world", BufferUsages::STORAGE, BYTES),
+            probes: gpu.buffer("probes", BufferUsages::STORAGE, PROBE_BYTES * 64),
+            light,
+            path,
+            canvases,
+        }
+    }
+
+    /// `open`: the places in the air, `samples`: those on the surfaces.
+    pub fn bound(&self, gpu: &Gpu, to: &Pictures, open: &Buffer, samples: &Buffer, lights: &Buffer) -> Bound {
+        let job = || part(&self.jobs, 0, JOB);
+        let rays = |of: &Buffer| {
+            let all = [
+                to.world.as_entire_binding(),
+                to.probes.as_entire_binding(),
+                of.as_entire_binding(),
+                job(),
+                lights.as_entire_binding(),
+                self.tables.as_entire_binding(),
+            ];
+            gpu.bind("rays", &self.rays, &all)
+        };
+        let light = stack_of(&to.light);
+        let [raw, shimmer, once] = &self.raw;
+        let grain = |from: &TextureView, to: &TextureView| {
+            let all =
+                [samples.as_entire_binding(), job(), view(from), view(shimmer), view(to), view(&light)];
+            gpu.bind("grain", &self.grain, &all)
+        };
+        Bound { spread: rays(open), measure: rays(samples), smooth: [grain(raw, once), grain(once, raw)] }
+    }
+
+    /// Does some work. `job` is the number of a place for what it needs to know, to be used once before the next submission.
+    pub fn work(&self, gpu: &Gpu, encoder: &mut CommandEncoder, to: &Pictures, bound: &Bound, what: Work, i: u64, job: Job) {
+        let offset = i * SLOT;
+        gpu.write(&self.jobs, offset, &[job]);
+        let groups = (job.counts[1] - job.counts[0]).div_ceil(64);
+        let (label, steps): (_, &[(&ComputePipeline, &BindGroup)]) = match what {
+            Work::Spread => ("spread", &[(&self.spread, &bound.spread)]),
+            Work::Gather => ("gather", &[(&self.gather, &bound.measure)]),
+            Work::Glint => ("glint", &[(&self.glint, &bound.measure)]),
+            Work::Smooth => ("smooth", &[(&self.smooth[0], &bound.smooth[0]), (&self.smooth[1], &bound.smooth[1])]),
+        };
+        for (pipeline, group) in steps {
+            let mut pass = gpu.work(encoder, label);
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, *group, &[offset as u32]);
+            if matches!(what, Work::Gather | Work::Glint) {
+                pass.set_bind_group(1, &to.canvases, &[]);
+            }
+            pass.dispatch_workgroups(groups, 1, 1);
+        }
+    }
+}
+
+/// All layers of a texture.
+pub fn stack_of(texture: &Texture) -> TextureView {
+    texture.create_view(&TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..Default::default()
+    })
+}

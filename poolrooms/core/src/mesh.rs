@@ -1,0 +1,299 @@
+//! Turns the sheets of a chunk into what the graphics card draws, and says where on them light is to be measured.
+
+use crate::finish::GLOWS;
+use crate::math::*;
+use crate::sheet::{Form, Point, Sheet, GLOW};
+use crate::tiles::CHUNK;
+
+/// A corner of a triangle, as `scene.wgsl` reads it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Corner {
+    /// From the corner of the chunk, in 256ths of a tile.
+    pub at: [i16; 4],
+    /// Where the surface points. For a light: how many tiles wide it is.
+    pub up: [i8; 4],
+    /// Along the first side of the tiles. For a light: how many tiles high it is.
+    pub along: [i8; 4],
+    /// Which tile this is, in 128ths of one.
+    pub tile: [i16; 2],
+    /// Where in the pictures of light, in 128ths of a pixel. For a light: how far from its corner, in 128ths of a tile.
+    pub light: [u16; 2],
+    pub marks: [u8; 4],
+}
+
+/// A place where light is measured, and the pixel it goes to, as `bake.wgsl` reads it.
+pub type Sample = [u32; 4];
+
+/// A flat light: its middle, half of either side, and which one it is in `finish::GLOWS`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glowing {
+    pub at: V3,
+    pub u: V3,
+    pub v: V3,
+    pub up: V3,
+    pub glow: u8,
+}
+
+#[derive(Default)]
+pub struct Mesh {
+    pub corners: Vec<Corner>,
+    /// Three for each triangle: of all that is above the water, and of what is under it.
+    pub above: Vec<u32>,
+    pub under: Vec<u32>,
+    pub samples: Vec<Sample>,
+    pub lights: Vec<Glowing>,
+    /// How far apart light is measured, in tiles.
+    pub spacing: f64,
+}
+
+/// Light is measured this far inside the edge of a sheet, so that it is clear on which side of a corner it is.
+const INSIDE: f64 = 0.03;
+/// Flat sheets reach this much farther than they should, so that nothing shines through where many small ones end at a large one.
+const LAP: f64 = 1. / 256.;
+/// Water bends what is under it, so there sheets are made of pieces no larger than this.
+const PIECE: f64 = 4.;
+
+/// `side`: how many pixels wide and high the pictures of light are. `spacing`: how far apart to measure it, or farther if there is
+/// not enough room.
+pub fn mesh(at: [i32; 2], sheets: &[Sheet], side: u32, spacing: f64) -> Mesh {
+    let mut lit: Vec<&Sheet> = sheets.iter().filter(|s| s.marks[3] & GLOW == 0).collect();
+    let mut spacing = spacing;
+    let places = loop {
+        // the highest first, so that rows waste little
+        lit.sort_by_key(|s| {
+            let [w, h] = grid(s, spacing);
+            (std::cmp::Reverse(w.min(h)), std::cmp::Reverse(w.max(h)))
+        });
+        if let Some(places) = pack(lit.iter().map(|s| grid(s, spacing)), side) {
+            break places;
+        }
+        spacing *= 1.25;
+    };
+    let mut mesh = Mesh { spacing, ..Mesh::default() };
+    let corner = [f64::from(at[0]), 0., f64::from(at[1])];
+    for (sheet, place) in lit.into_iter().zip(places) {
+        measure(&mut mesh, corner, sheet, grid(sheet, spacing), place);
+    }
+    for sheet in sheets.iter().filter(|s| s.marks[3] & GLOW != 0) {
+        glow(&mut mesh, corner, sheet);
+    }
+    mesh
+}
+
+/// How many places to measure light at, along either side of a sheet.
+fn grid(sheet: &Sheet, spacing: f64) -> [u32; 2] {
+    sheet.size.map(|n| (n / spacing - 1e-6).ceil().max(1.) as u32 + 1)
+}
+
+/// Where a sheet's light goes in the picture. `turned`: the first side runs downwards.
+#[derive(Clone, Copy)]
+struct Place {
+    at: [u32; 2],
+    turned: bool,
+}
+/// Puts rectangles into a square, row by row. They come with the highest first. None if there is not enough room.
+fn pack(sizes: impl Iterator<Item = [u32; 2]>, side: u32) -> Option<Vec<Place>> {
+    let (mut x, mut y, mut high) = (0, 0, 0);
+    sizes
+        .map(|[a, b]| {
+            let (w, h) = (a.max(b), a.min(b));
+            if x + w > side {
+                (x, y, high) = (0, y + high, 0);
+            }
+            high = high.max(h);
+            let place = Place { at: [x, y], turned: b > a };
+            x += w;
+            (w <= side && y + h <= side).then_some(place)
+        })
+        .collect()
+}
+
+fn small(v: V3) -> [i8; 3] {
+    v.map(|v| (v * 127.).round() as i8)
+}
+fn corner(from: V3, p: &Point, tile: [f64; 2], light: [f64; 2], marks: [u8; 4], size: [i8; 2]) -> Corner {
+    let at = sub(p.at, from).map(|v| (v * 256.).round() as i16);
+    let ([a, b, c], [d, e, f]) = (small(p.up), small(p.along));
+    Corner {
+        at: [at[0], at[1], at[2], 0],
+        up: [a, b, c, size[0]],
+        along: [d, e, f, size[1]],
+        tile: tile.map(|v| (v * 128.).round() as i16),
+        light: light.map(|v| (v * 128.).round() as u16),
+        marks,
+    }
+}
+
+/// Where a sheet is cut into pieces: along `u` a bent one at every tile.
+fn cuts(sheet: &Sheet) -> [Vec<f64>; 2] {
+    let flat = matches!(sheet.form, Form::Flat { .. });
+    [0, 1].map(|i| {
+        let long = sheet.size[i];
+        let piece = match (flat, i) {
+            (false, 0) => 1.,
+            _ if sheet.under => PIECE,
+            _ => long,
+        };
+        let count = (long / piece - 1e-6).ceil().max(1.) as usize;
+        (0..=count).map(|k| (k as f64 * piece).min(long)).collect()
+    })
+}
+
+/// Two triangles for each piece, going round the right way for whoever sees the front.
+fn weave(to: &mut Vec<u32>, corners: &[Corner], first: usize, [w, h]: [usize; 2]) {
+    let id = |i: usize, j: usize| (first + j * w + i) as u32;
+    for j in 1..h {
+        for i in 1..w {
+            let four = [id(i - 1, j - 1), id(i, j - 1), id(i, j), id(i - 1, j)];
+            let at = four.map(|c| corners[c as usize].at.map(f64::from));
+            let side = |a: usize, b: usize| -> V3 { std::array::from_fn(|k| at[b][k] - at[a][k]) };
+            let up: V3 = std::array::from_fn(|k| f64::from(corners[four[0] as usize].up[k]));
+            let [a, b, c, d] = four;
+            to.extend(if dot(cross(side(0, 1), side(0, 2)), up) > 0. { [a, b, c, a, c, d] } else { [a, c, b, a, d, c] });
+        }
+    }
+}
+
+fn measure(mesh: &mut Mesh, from: V3, sheet: &Sheet, [w, h]: [u32; 2], place: Place) {
+    let pixel = |s: f64, t: f64| {
+        let p = [s / sheet.size[0] * f64::from(w - 1), t / sheet.size[1] * f64::from(h - 1)];
+        let p = if place.turned { [p[1], p[0]] } else { p };
+        [p[0] + f64::from(place.at[0]) + 0.5, p[1] + f64::from(place.at[1]) + 0.5]
+    };
+    let flat = matches!(sheet.form, Form::Flat { .. });
+    let first = mesh.corners.len();
+    let [us, vs] = cuts(sheet);
+    for (j, &t) in vs.iter().enumerate() {
+        for (i, &s) in us.iter().enumerate() {
+            let lap = |i: usize, n: usize| match (flat, i) {
+                (false, _) => 0.,
+                (_, 0) => -LAP,
+                _ if i + 1 == n => LAP,
+                _ => 0.,
+            };
+            let (u, v) = (s + lap(i, us.len()), t + lap(j, vs.len()));
+            let tile = [sheet.first[0] + u, sheet.first[1] + v];
+            mesh.corners.push(corner(from, &sheet.point(u, v), tile, pixel(s, t), sheet.marks, [0; 2]));
+        }
+    }
+    let to = if sheet.under { &mut mesh.under } else { &mut mesh.above };
+    weave(to, &mesh.corners, first, [us.len(), vs.len()]);
+
+    for j in 0..h {
+        for i in 0..w {
+            let [s, t] = [i, j].iter().zip([w, h]).zip(sheet.size).map(|((&i, n), long)| f64::from(i) / f64::from(n - 1) * long).collect::<Vec<_>>()[..] else {
+                unreachable!()
+            };
+            let inside = |v: f64, long: f64| clamp(v, INSIDE.min(long / 2.), long - INSIDE.min(long / 2.));
+            let p = sheet.point(inside(s, sheet.size[0]), inside(t, sheet.size[1]));
+            let [x, y, z] = sub(p.at, from).map(|v| ((v + 64.) * 256.).round() as u32 & 0xffff);
+            let [a, b] = if place.turned { [j, i] } else { [i, j] };
+            let [px, py] = [place.at[0] + a, place.at[1] + b];
+            let last = if place.turned { [h - 1, w - 1] } else { [w - 1, h - 1] };
+            // which of the pixels beside it belong to the same sheet: left, right, above, below
+            let beside = u32::from(a > 0) | u32::from(a < last[0]) << 1 | u32::from(b > 0) << 2 | u32::from(b < last[1]) << 3;
+            let up = small(p.up).map(|v| u32::from(v as u8));
+            let whole = sheet.point(s, t).at;
+            mesh.samples.push([
+                x | y << 16,
+                z | px << 16 | py << 24,
+                up[0] | up[1] << 8 | up[2] << 16 | beside << 24,
+                turn(whole, p.up),
+            ]);
+        }
+    }
+}
+
+/// How far the rays of a sample are turned, in 65536ths. Neighbours get turns far apart, and sheets that meet in a line the same.
+fn turn(at: V3, up: V3) -> u32 {
+    let tall = up[1].abs() > 0.7;
+    let [a, b] = if tall { [at[0], at[2]] } else { [at[0] + at[2], at[1]] };
+    ((a * 0.754_877_666 + b * 0.569_840_291).rem_euclid(1.) * 65536.) as u32 & 0xffff
+}
+
+fn glow(mesh: &mut Mesh, from: V3, sheet: &Sheet) {
+    let first = mesh.corners.len();
+    let [us, vs] = cuts(sheet);
+    let size = sheet.size.map(|n| n.min(127.) as i8);
+    for &t in &vs {
+        for &s in &us {
+            let tile = [sheet.first[0] + s, sheet.first[1] + t];
+            mesh.corners.push(corner(from, &sheet.point(s, t), tile, [s, t], sheet.marks, size));
+        }
+    }
+    let to = if sheet.under { &mut mesh.under } else { &mut mesh.above };
+    weave(to, &mesh.corners, first, [us.len(), vs.len()]);
+    let half = |a: [f64; 2], b: [f64; 2]| mul(sub(sheet.point(b[0], b[1]).at, sheet.point(a[0], a[1]).at), 0.5);
+    let [w, h] = sheet.size;
+    let glow = sheet.marks[0];
+    debug_assert!(usize::from(glow) < GLOWS.len());
+    mesh.lights.push(Glowing {
+        at: sheet.middle(),
+        u: half([0., h / 2.], [w, h / 2.]),
+        v: half([w / 2., 0.], [w / 2., h]),
+        up: sheet.point(w / 2., h / 2.).up,
+        glow,
+    });
+}
+
+/// Whether the chunk with its corner at `at` is the one that has to draw something with its middle there.
+pub fn owns(at: [i32; 2], middle: V3) -> bool {
+    let within = |v: f64, from: i32| (from..from + CHUNK).contains(&(v.floor() as i32));
+    within(middle[0], at[0]) && within(middle[2], at[1])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::faces::faces;
+    use crate::finish::{light, paints, DAY};
+    use crate::solid::{cuboid, Solid};
+
+    fn room() -> Mesh {
+        let mut s = Solid::new([64, 128]);
+        s.carve(cuboid([68, 1, 132], [120, 20, 180]), 0);
+        s.carve(cuboid([80, -8, 140], [100, 1, 164]), 0);
+        s.cover(cuboid([80, 20, 140], [100, 21, 164]), light(DAY));
+        mesh(s.at, &faces(&s, &paints()), 192, 1.)
+    }
+
+    #[test]
+    fn each_place_has_a_pixel_of_its_own() {
+        let m = room();
+        assert_eq!(m.spacing, 1.);
+        let mut seen = std::collections::HashSet::new();
+        for [_, b, _, _] in &m.samples {
+            assert!(seen.insert(b >> 16), "two samples go to {}", b >> 16);
+        }
+        assert_eq!(m.lights.len(), 1);
+        let l = m.lights[0];
+        assert_eq!((l.at, l.up), ([90., 20., 152.], [0., -1., 0.]));
+        assert_eq!((len(l.u), len(l.v)), (10., 12.));
+    }
+
+    #[test]
+    fn triangles_show_their_fronts() {
+        let m = room();
+        for three in m.above.chunks(3).chain(m.under.chunks(3)) {
+            let c = [0, 1, 2].map(|i| m.corners[three[i] as usize]);
+            let at = c.map(|c| [0, 1, 2].map(|i| f64::from(c.at[i])));
+            let up = [0, 1, 2].map(|i| f64::from(c[0].up[i]));
+            assert!(dot(cross(sub(at[1], at[0]), sub(at[2], at[0])), up) > 0.);
+        }
+        assert!(!m.under.is_empty());
+    }
+
+    #[test]
+    fn a_crowded_chunk_gets_fewer_measurements() {
+        let mut s = Solid::new([0, 0]);
+        for x in 0..16 {
+            for z in 0..16 {
+                s.carve(cuboid([x * 4, 0, z * 4], [x * 4 + 2, 90, z * 4 + 2]), 0);
+            }
+        }
+        let m = mesh(s.at, &faces(&s, &paints()), 128, 1.);
+        assert!(m.spacing > 1.);
+        assert!(m.samples.iter().all(|s| s[1] >> 16 & 0xff < 128 && s[1] >> 24 < 128));
+    }
+}

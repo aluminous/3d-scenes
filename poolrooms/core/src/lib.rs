@@ -1,0 +1,18 @@
+//! Poolrooms: an endless maze of tiled rooms and still water. This is everything but the window it is shown in: the maze and what
+//! it is built of, its light, whoever wanders through it, and the renderer.
+
+pub mod bake;
+pub mod chance;
+pub mod faces;
+pub mod finish;
+pub mod gpu;
+pub mod lists;
+pub mod math;
+pub mod mesh;
+pub mod near;
+pub mod scene;
+pub mod sheet;
+pub mod site;
+pub mod solid;
+pub mod tiles;
+pub mod waves;

@@ -1,0 +1,14 @@
+[package]
+name = "native"
+version = "0.1.0"
+edition = "2021"
+description = "Draws the poolrooms without a window: pictures, maps of the maze, and timing."
+
+[dependencies]
+headless = { path = "../../shared/headless" }
+poolrooms = { path = "../core" }
+wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "vulkan", "metal"] }
+
+[[bin]]
+name = "native"
+path = "src/main.rs"

@@ -1,0 +1,38 @@
+// What all shaders share. Lengths are in tiles of 15 cm.
+
+struct Tables {
+    colours: array<vec4f, 20>,
+    layouts: array<vec4f, 8>,
+    glows: array<vec4f, 16>,
+    bounce: array<vec4f, 256>,
+}
+
+// How much of the light water takes away with every tile.
+const ABSORB = vec3f(0.066, 0.0112, 0.0085);
+
+// How much light water throws back that comes with this slope: 1 from straight above, 0 along it.
+fn fresnel(c: f32) -> f32 {
+    let a = clamp(1.0 - c, 0.0, 1.0);
+    let b = a * a;
+    return 0.02 + 0.98 * b * b * a;
+}
+
+// Colours on their way to the finished picture: ten bits are enough for all of them once they are squeezed like this.
+fn squeeze(c: vec3f) -> vec3f { return sqrt(max(c, vec3f(0.0)) / (1.0 + max(c, vec3f(0.0)))); }
+fn unsqueeze(c: vec3f) -> vec3f {
+    let v = min(c * c, vec3f(0.998));
+    return v / (1.0 - v);
+}
+fn bright(c: vec3f) -> f32 { return dot(c, vec3f(0.27, 0.62, 0.11)); }
+
+// Chance, always the same for the same place.
+fn hash(p: vec2f) -> f32 {
+    var q = fract(vec3f(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+fn hash3(p: vec2f) -> vec3f {
+    var q = fract(vec3f(p.xyx) * vec3f(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yxz + 33.33);
+    return fract((q.xxy + q.yzz) * q.zyx);
+}
