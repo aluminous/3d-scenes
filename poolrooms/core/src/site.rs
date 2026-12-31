@@ -158,7 +158,7 @@ fn turned_back(step: Step) -> Step {
 }
 
 /// How wide the tiles around an arch are. Wide enough to cover the corners of all tiles that reach into it.
-const TRIM: f64 = 1.5;
+pub const TRIM: f64 = 1.;
 
 /// A room under construction.
 pub struct Site<'a> {
@@ -391,6 +391,8 @@ impl Site<'_> {
         let n = f64::from(around(radius, span[1] - span[0], 1));
         let step = (span[1] - span[0]) / n;
         let side = if front { -1. } else { 1. };
+        let mid = self.frame.point([u, y, f64::from(v)]);
+        self.works.solid.trim(mid, self.frame.way([0., 0., side]), radius, TRIM);
         // where the water stands along its inner and its outer edge, in tiles from its beginning: between those both parts are drawn
         let dips = y + radius * span[0].sin() < -1e-6;
         let [inner, outer] = [radius, radius + TRIM].map(|r| ((-y / r).max(-1.).asin() - span[0]) / step);

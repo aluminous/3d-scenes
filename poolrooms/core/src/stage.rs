@@ -595,7 +595,7 @@ impl Stage {
         let far = if way[1] < 0. { far.min(-from[1] / way[1]) } else { far };
         let to = add(from, mul(way, (far - 2.5).max(0.)));
         let feet = self.body.at[1].max(1.);
-        let taste = Taste { wade: 0.2, swim: 1.5 };
+        let taste = Taste { wade: 0.2, swim: 1.5, dive: 17. };
         (self.route, self.sent) = (Route::default(), None);
         // into a slide?
         let end = add(from, mul(way, far));

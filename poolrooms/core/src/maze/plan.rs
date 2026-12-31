@@ -92,7 +92,7 @@ pub enum Style {
 }
 
 /// How high the walls under a vault are: nobody who comes in through one of them may hit their head.
-pub const VAULT: i32 = 15;
+pub const VAULT: i32 = 16;
 
 #[derive(Clone, Debug)]
 pub struct Room {
@@ -138,7 +138,7 @@ impl Room {
         match (self.style, self.kind) {
             (Style::Vault, Kind::Street) => [VAULT, VAULT + 4][usize::from(end)],
             (Style::Vault, _) => [VAULT, VAULT + 11][usize::from(end)],
-            (Style::Tunnel, _) => 14,
+            (Style::Tunnel, _) => 16,
             (Style::Ribs, _) if end => self.tall - 2,
             _ => self.tall,
         }

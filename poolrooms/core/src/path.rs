@@ -8,11 +8,13 @@ use std::collections::{BinaryHeap, HashMap};
 /// Ways are looked for on a grid as wide as this. The middles of all doors lie on it.
 const GRID: i32 = 2;
 
-/// What somebody likes: how much longer a way through water counts, where one can stand and where one has to swim.
+/// What somebody likes: how much longer a way through water counts, where one can stand and where one has to swim, and how many tiles
+/// they would rather go around than get into deep water and out of it again.
 #[derive(Clone, Copy, Debug)]
 pub struct Taste {
     pub wade: f64,
     pub swim: f64,
+    pub dive: f64,
 }
 
 struct Node {
@@ -24,6 +26,15 @@ struct Node {
 
 fn place([i, j]: [i32; 2]) -> [f64; 2] {
     [i, j].map(|n| f64::from(n * GRID))
+}
+
+/// Whether there is something to stand on that is not under deep water.
+fn dry(ground: &dyn Ground, at: [f64; 2], feet: f64) -> bool {
+    floor(ground, at, feet.max(1.)) > -2.6
+}
+/// The same, and one does not slip into the water either, walking by.
+fn firm(ground: &dyn Ground, at: [f64; 2], feet: f64) -> bool {
+    [[0.6, 0.], [-0.6, 0.], [0., 0.6], [0., -0.6]].iter().all(|by| dry(ground, [at[0] + by[0], at[1] + by[1]], feet))
 }
 
 /// How much one would rather not be at a place, for every tile.
@@ -101,7 +112,7 @@ pub fn find(ground: &dyn Ground, from: V3, to: [f64; 2], taste: Taste, most: usi
                 continue;
             }
             let long = f64::from(GRID) * if a * b == 0 { 1. } else { std::f64::consts::SQRT_2 };
-            let climb = if below - feet > 2.5 { 14. } else { 0. } + if feet - below > 2.5 { 3. } else { 0. };
+            let climb = if (below - feet).abs() > 2.5 { taste.dive / 2. } else { 0. };
             let cost = cost + long * (1. + dislike(ground, there, below, taste)) + climb;
             if nodes.get(&next).is_none_or(|n| n.cost > cost) {
                 nodes.insert(next, Node { cost, from: at, feet: below, done: false });
@@ -144,6 +155,14 @@ impl Route {
         let (a, b) = (self.points[i], self.points[(i + 1).min(last)]);
         Some([mix(a[0], b[0], t), mix(a[1], b[1], t)])
     }
+    /// Where to walk to from `at`: straight on to a place a little ahead, but not across a corner of the water that the way leads around.
+    pub fn next(&self, ground: &dyn Ground, at: [f64; 2], feet: f64) -> Option<[f64; 2]> {
+        let clear = |p: &[f64; 2]| {
+            let on_the_way = |i: i32| [0, 1].map(|k| mix(at[k], p[k], f64::from(i) / 6.));
+            !dry(ground, at, feet) || !dry(ground, *p, feet) || (1..6).all(|i| firm(ground, on_the_way(i), feet))
+        };
+        [4., 3., 2.].into_iter().filter_map(|far| self.ahead(far)).find(clear).or_else(|| self.ahead(1.))
+    }
     pub fn end(&self) -> Option<[f64; 2]> {
         self.points.last().copied()
     }
@@ -178,8 +197,9 @@ impl Route {
         for _ in 0..60 {
             for i in 1..points.len().max(2) - 1 {
                 let to = [0, 1].map(|k| points[i][k] * 0.4 + (points[i - 1][k] + points[i + 1][k]) * 0.3);
-                let level = |p: [f64; 2]| floor(ground, p, feet.max(1.)) > -2.6;
-                if stands(ground, to, feet.max(1.)).is_some() && level(to) == level(points[i]) {
+                let as_dry = dry(ground, to, feet) == dry(ground, points[i], feet);
+                let as_firm = firm(ground, to, feet) || !firm(ground, points[i], feet);
+                if as_dry && as_firm && stands(ground, to, feet.max(1.)).is_some() {
                     points[i] = to;
                 }
             }
@@ -206,7 +226,7 @@ mod tests {
     fn pass_all(seed: u64, deep: i32, block: [i32; 2]) {
         let maze = Maze::new(Level { seed, deep });
         let land = Land::new(&maze);
-        let taste = Taste { wade: 0.2, swim: 3. };
+        let taste = Taste { wade: 0.2, swim: 3., dive: 60. };
         let plan = maze.plan(block);
         let (mut found, mut all) = (0, 0);
         for id in 0..plan.rooms.len() {
@@ -221,6 +241,9 @@ mod tests {
                 match find(&land, [from[0], feet, from[1]], to, taste, 900) {
                     Some(way) => {
                         found += 1;
+                        // nobody has to swim through an opening, unless there is only water behind it
+                        let wet = |p: &[f64; 2]| !dry(&land, *p, 1.);
+                        assert!(wet(&from) || wet(&to) || !way.iter().any(wet), "deep water in {exit:?}");
                         let mut route = Route::default();
                         route.join(&land, &way, feet);
                         assert!(route.left() > 8. && route.left() < 160., "{exit:?} {}", route.left());

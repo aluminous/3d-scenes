@@ -2,7 +2,7 @@
 
 use crate::finish::*;
 use crate::sheet::{Form, Marks, Sheet, GLOW};
-use crate::solid::{stack, Solid};
+use crate::solid::{stack, Cutout, Solid};
 use crate::tiles::{CHUNK, HIGH, LOW};
 
 const SIDE: usize = CHUNK as usize;
@@ -16,7 +16,25 @@ pub fn faces(solid: &Solid, paints: &[Paint]) -> Vec<Sheet> {
     for way in [1, -1] {
         lying(solid, paints, way, &mut all);
     }
+    all.extend(solid.cutouts.iter().filter(|c| solid.is_cut(c)).map(|c| cut(solid, paints, c)));
     all
+}
+
+/// A single tile that is cut.
+fn cut(solid: &Solid, paints: &[Paint], &Cutout { at, axis, way, line }: &Cutout) -> Sheet {
+    let across = 2 - axis;
+    let (mut to, mut corner) = (at, at.map(f64::from));
+    to[axis] += way;
+    corner[axis] += f64::from(way.max(0));
+    let (mut u, mut up) = ([0.; 3], [0.; 3]);
+    (u[across], up[axis]) = (1., f64::from(way));
+    Sheet {
+        form: Form::Cut { at: corner, u, v: [0., 1., 0.], up, line },
+        size: [1.; 2],
+        first: [at[across] - solid.at[across / 2], at[1]].map(f64::from),
+        marks: marks(solid, paints, at, to),
+        under: at[1] < 0,
+    }
 }
 
 /// What a face is covered with. `at`: the solid tile, `to`: the one it faces.
@@ -36,10 +54,8 @@ fn role(solid: &Solid, at: [i32; 3], to: [i32; 3]) -> Role {
     match to[1] - y {
         1 => {
             let bit = stack(y, y + 1);
-            let drop = [[1, 0], [-1, 0], [0, 1], [0, -1]].iter().any(|[a, b]| {
-                let (x, z) = (x + a, z + b);
-                solid.column(x, z) & bit == 0
-            });
+            // the corners of a pool have a tile, too
+            let drop = (0..9).any(|i| solid.column(x + i % 3 - 1, z + i / 3 - 1) & bit == 0);
             match (y + 1 < 0, drop) {
                 (false, false) => Role::Floor,
                 (false, true) => Role::Edge,
@@ -224,6 +240,6 @@ mod tests {
             })
             .map(|s| s.size[0] * s.size[1])
             .sum();
-        assert_eq!(long, f64::from(2 * (20 + 14)));
+        assert_eq!(long, f64::from(2 * (20 + 14) + 4));
     }
 }

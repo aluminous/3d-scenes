@@ -15,6 +15,9 @@ pub const BENT: u8 = 16;
 pub enum Form {
     /// `at` is a corner. `u` and `v`: along its sides, each as long as a tile.
     Flat { at: V3, u: V3, v: V3, up: V3 },
+    /// The same, but of the only tile there is just the part where `line[0] * s + line[1] * t > line[2]`: along something round, whole
+    /// tiles lie on it, and those beside them are cut.
+    Cut { at: V3, u: V3, v: V3, up: V3, line: V3 },
     /// Around the axis `v` through `at`. The tiles go from `x` to `y`, beginning at the angle `from`, `step` each. `out`: seen from
     /// outside, as a column is.
     Bent { at: V3, x: V3, y: V3, v: V3, radius: f64, from: f64, step: f64, out: bool },
@@ -49,7 +52,9 @@ impl Sheet {
     /// `s` and `t` count tiles.
     pub fn point(&self, s: f64, t: f64) -> Point {
         match self.form {
-            Form::Flat { at, u, v, up } => Point { at: add(at, add(mul(u, s), mul(v, t))), up, along: norm(u) },
+            Form::Flat { at, u, v, up } | Form::Cut { at, u, v, up, .. } => {
+                Point { at: add(at, add(mul(u, s), mul(v, t))), up, along: norm(u) }
+            }
             Form::Bent { at, x, y, v, radius, from, step, out } => {
                 let (sin, cos) = (from + step * s).sin_cos();
                 let away = add(mul(x, cos), mul(y, sin));

@@ -99,7 +99,7 @@ impl Wander {
             time: 0.,
             still: 0.,
             was: [0.; 2],
-            taste: Taste { wade: 0.2, swim: 3. },
+            taste: Taste { wade: 0.2, swim: 3., dive: 60. },
             light: Light::Any,
         }
     }
@@ -155,7 +155,7 @@ impl Wander {
                 return [0.; 2];
             }
         }
-        let Some(next) = self.route.ahead(4.) else { return [0.; 2] };
+        let Some(next) = self.route.next(ground, at, body.at[1]) else { return [0.; 2] };
         // the eyes are ahead of the feet, as far as they can see, and wander, too
         let eye = body.eye();
         let seen = |p: &[f64; 2]| {
@@ -389,6 +389,75 @@ mod tests {
             }
         }
         println!("at most {longest} rooms away, found in {:.1} ms at most", slowest * 1e3);
+    }
+    /// Whether a picture shows hardly anything but near walls: no water, and nothing farther away.
+    fn dull(land: &Land, eye: V3, gaze: Gaze) -> bool {
+        let ahead = ahead(gaze.turn, gaze.up);
+        let right = norm(cross(ahead, [0., 1., 0.]));
+        let high = cross(right, ahead);
+        let (mut open, mut wet) = (0, 0);
+        for i in 0..45 {
+            let (x, y) = (f64::from(i % 9 - 4) / 4., f64::from(i / 9 - 2) / 2.);
+            let way = norm(add(ahead, add(mul(right, x), mul(high, y * 0.56))));
+            let far = march(land, eye, way, 80., |_| {}).unwrap_or(80.);
+            open += i32::from(far > 18.);
+            wet += i32::from(eye[1] + way[1] * far < -0.5);
+        }
+        open < 9 && wet < 5
+    }
+    /// Tells how they spend their time: `cargo test -p poolrooms what_they_see -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn what_they_see() {
+        // for how long, since when, and what it was
+        type Times = Vec<(f64, f64, String)>;
+        let walk = |n: u64| {
+            let level = Level { seed: 7 + n, deep: (n % 5) as i32 };
+            let maze = Maze::new(level);
+            let land = Land::new(&maze);
+            let mut body = Body::at(&land, maze.spots([0, 0])[0].eye);
+            let mut one = Wander::new(n, 0., 0.);
+            let mut all = [Times::new(), Times::new()];
+            let mut since: [Option<(f64, String)>; 2] = [None, None];
+            for i in 0..20 * 600 {
+                let want = one.step(&maze, &land, &body, 0.05);
+                body.step(&land, want, 0.05);
+                one.slides();
+                if i % 5 != 0 {
+                    continue;
+                }
+                let eye = body.eye();
+                for (k, is) in [dull(&land, eye, one.gaze), body.at[1] < -3.].into_iter().enumerate() {
+                    if !is {
+                        all[k].extend(since[k].take().map(|(from, about)| (one.time - from, from, about)));
+                    } else if since[k].is_none() {
+                        let kind = maze.room_at([eye[0], eye[2]]).map(|(b, id)| maze.plan(b).rooms[id].kind);
+                        let to = add(eye, mul(ahead(one.gaze.turn, one.gaze.up), 9.));
+                        let [eye, to] = [eye, to].map(|p| p.map(|v| format!("{v:.1}")).join("/"));
+                        let does = if one.stop.is_some() && one.route.left() < 1.5 { "stands" } else { "walks" };
+                        let about =
+                            format!("{does} {kind:?} seed={},level={},eye={eye},to={to}", level.seed, level.deep);
+                        since[k] = Some((one.time, about));
+                    }
+                }
+            }
+            all
+        };
+        let all: Vec<[Times; 2]> = std::thread::scope(|s| {
+            let runs: Vec<_> = (0..12).map(|n| s.spawn(move || walk(n))).collect();
+            runs.into_iter().map(|r| r.join().unwrap()).collect()
+        });
+        for (k, what) in ["looks at near walls only", "is in deep water"].into_iter().enumerate() {
+            let mut times: Vec<_> = all.iter().flat_map(|a| &a[k]).collect();
+            times.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let share = |least: f64| times.iter().map(|t| t.0).filter(|t| *t >= least).sum::<f64>() / 72.;
+            let count = |least: f64| times.iter().filter(|t| t.0 >= least).count();
+            println!("{what}: {:.1} % of the time, {} times", share(0.), count(0.));
+            println!("  for more than 4 s: {:.1} %, {} times", share(4.), count(4.));
+            for (long, from, about) in times.iter().take(24) {
+                println!("    {long:.1} s from {from:.0} s: {about}");
+            }
+        }
     }
     fn stroll(seed: u64, deep: i32) {
         let maze = Maze::new(Level { seed, deep });

@@ -93,7 +93,7 @@ pub fn mesh(at: [i32; 2], sheets: &[Sheet], lamps: &[Lamp], side: u32, spacing: 
 /// ends: where two of them meet both find the same light, and no edge shows on a smooth ceiling. Where one that is bent is narrow,
 /// its middle is enough.
 fn marks_on(sheet: &Sheet, spacing: f64) -> [Vec<f64>; 2] {
-    if let Form::Flat { at, u, v, .. } = sheet.form {
+    if let Form::Flat { at, u, v, .. } | Form::Cut { at, u, v, .. } = sheet.form {
         return [(u, 0), (v, 1)].map(|(way, i)| {
             let long = sheet.size[i];
             // how far it is from its beginning to the first line of the grid
@@ -163,7 +163,7 @@ fn corner(from: V3, p: &Point, tile: [f64; 2], light: [f64; 2], marks: [u8; 4], 
 /// bends smoothly. `places`: where light is measured, for the picture of it has to be stretched evenly over each piece.
 fn cuts(sheet: &Sheet, places: &[Vec<f64>; 2]) -> [Vec<f64>; 2] {
     let bend = match sheet.form {
-        Form::Flat { .. } => None,
+        Form::Flat { .. } | Form::Cut { .. } => None,
         Form::Bent { step, .. } | Form::Ring { step, .. } | Form::Pipe { step, .. } => Some(step.abs()),
     };
     let winds = matches!(sheet.form, Form::Pipe { .. });
@@ -211,7 +211,7 @@ fn weave(to: &mut Vec<u32>, corners: &[Corner], first: usize, [w, h]: [usize; 2]
 /// How much farther a sheet reaches than it should at each end, along `u` and `v`, so that no gap is left to look through.
 fn laps(sheet: &Sheet) -> [[f64; 2]; 2] {
     match sheet.form {
-        Form::Flat { .. } => [[LAP; 2]; 2],
+        Form::Flat { .. } | Form::Cut { .. } => [[LAP; 2]; 2],
         // rings lie a little in front of the end of what is bent
         Form::Bent { .. } => [[0.; 2], [PROUD + LAP; 2]],
         Form::Pipe { .. } => [[0.; 2]; 2],
@@ -247,7 +247,21 @@ fn measure(mesh: &mut Mesh, from: V3, sheet: &Sheet, places: [Vec<f64>; 2], plac
     let [across, along] = laps(sheet);
     // what a ring laps over shows as a joint
     let ring = matches!(sheet.form, Form::Ring { .. });
-    for part in parts {
+    if let Form::Cut { line, .. } = sheet.form {
+        let whole = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]].map(|p| p.map(|v| v * (1. + 2. * LAP) - LAP));
+        let first = mesh.corners.len() as u32;
+        let part = beyond(&whole, line);
+        for &[s, t] in &part {
+            let tile = [sheet.first[0] + s, sheet.first[1] + t];
+            mesh.corners.push(corner(from, &sheet.point(s, t), tile, pixel(s, t), marks, [0; 2]));
+        }
+        let to = if sheet.under { &mut mesh.under } else { &mut mesh.above };
+        let front = dot(cross(sheet.point(1., 0.).along, [0., 1., 0.]), sheet.point(0., 0.).up) > 0.;
+        for i in 2..part.len() as u32 {
+            to.extend([first, first + if front { i - 1 } else { i }, first + if front { i } else { i - 1 }]);
+        }
+    }
+    for part in parts.into_iter().filter(|_| !matches!(sheet.form, Form::Cut { .. })) {
         let first = mesh.corners.len();
         let way = flat.then(|| sheet.point((part[0] + part[1]) / 2., 0.));
         for &t in &vs {
@@ -267,7 +281,7 @@ fn measure(mesh: &mut Mesh, from: V3, sheet: &Sheet, places: [Vec<f64>; 2], plac
 
     let [w, h] = [0, 1].map(|i| places[i].len() as u32);
     let (ahead, end) = match sheet.form {
-        Form::Flat { .. } => (0., INSIDE),
+        Form::Flat { .. } | Form::Cut { .. } => (0., INSIDE),
         Form::Bent { .. } | Form::Pipe { .. } => (CLEAR, INSIDE),
         Form::Ring { row, .. } => (0., if sheet.size[1] > 1. { CLEAR / row } else { INSIDE }),
     };
@@ -293,6 +307,23 @@ fn measure(mesh: &mut Mesh, from: V3, sheet: &Sheet, places: [Vec<f64>; 2], plac
             ]);
         }
     }
+}
+
+/// What is left of a figure without corners that point inwards where `line[0] * s + line[1] * t > line[2]`.
+fn beyond(figure: &[[f64; 2]], line: V3) -> Vec<[f64; 2]> {
+    let off = |p: [f64; 2]| line[0] * p[0] + line[1] * p[1] - line[2];
+    let next = figure.iter().cycle().skip(1);
+    let mut left = Vec::new();
+    for (&a, &b) in figure.iter().zip(next) {
+        let (da, db) = (off(a), off(b));
+        if da > 0. {
+            left.push(a);
+        }
+        if (da > 0.) != (db > 0.) {
+            left.push([0, 1].map(|i| mix(a[i], b[i], da / (da - db))));
+        }
+    }
+    left
 }
 
 /// How far the rays of a sample are turned, in 65536ths. Neighbours get turns far apart, and sheets that meet in a line the same.

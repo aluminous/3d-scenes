@@ -47,9 +47,19 @@ pub enum Cut {
     },
 }
 
+/// A tile that a ring of others cuts, as one sees it along `axis` from the side `way` (1 or -1). `line`: as in `sheet::Form::Cut`.
+#[derive(Clone, Copy, Debug)]
+pub struct Cutout {
+    pub at: [i32; 3],
+    pub axis: usize,
+    pub way: i32,
+    pub line: V3,
+}
+
 pub struct Solid {
     /// The tile in its corner.
     pub at: [i32; 2],
+    pub cutouts: Vec<Cutout>,
     /// One bit for each tile of a column, the lowest first.
     solid: Vec<u128>,
     hollow: Vec<u128>,
@@ -77,6 +87,7 @@ impl Solid {
         let all = |bits| vec![bits; SIDE * SIDE];
         Self {
             at,
+            cutouts: vec![],
             solid: all(u128::MAX),
             hollow: all(0),
             peek: all(0),
@@ -243,6 +254,35 @@ impl Solid {
         }
     }
 
+    /// Cuts the flat tiles around something round, so that none of them reaches into it. `mid`: its middle, on the faces that look along
+    /// `up`. The cuts lie under the ring around it, which is `trim` wide.
+    pub fn trim(&mut self, mid: V3, up: V3, r: f64, trim: f64) {
+        let axis = if up[0].abs() > 0.5 { 0 } else { 2 };
+        let (across, way) = (2 - axis, up[axis].signum() as i32);
+        let around = |c: f64| (c - r - 2.).floor() as i32..(c + r + 2.).ceil() as i32;
+        for (y, side) in around(mid[1]).flat_map(|y| around(mid[across]).map(move |side| (y, side))) {
+            let mut at = [0, y, 0];
+            (at[axis], at[across]) = (mid[axis].round() as i32 - way.max(0), side);
+            let off = [f64::from(side) + 0.5 - mid[across], f64::from(y) + 0.5 - mid[1]];
+            let (near, far) = reaches(off);
+            let ours = [0, 2].iter().all(|&i| (0..CHUNK).contains(&(at[i] - self.at[i / 2])));
+            if !ours || near >= r || far <= r + trim {
+                continue;
+            }
+            // straight across the way out, which hardly differs from the ring over the width of a tile
+            let [a, b] = off.map(|v| v / off[0].hypot(off[1]));
+            let line = [a, b, r + trim / 2. - a * (off[0] - 0.5) - b * (off[1] - 0.5)];
+            self.cutouts.push(Cutout { at, axis, way, line });
+        }
+    }
+    /// Whether a tile still has that cut, and one sees it.
+    pub fn is_cut(&self, cut: &Cutout) -> bool {
+        let [x, y, z] = cut.at;
+        let (i, bit) = (self.index(x, z), stack(y, y + 1));
+        let to = if cut.axis == 0 { [x + cut.way, z] } else { [x, z + cut.way] };
+        self.solid[i] & self.none[cut.axis][i] & !self.column(to[0], to[1]) & bit != 0
+    }
+
     /// The solid tiles of a column, one bit each. It may lie one tile outside.
     pub fn column(&self, x: i32, z: i32) -> u128 {
         self.solid[self.index(x, z)]
@@ -282,11 +322,15 @@ impl Solid {
     }
 }
 
+/// How far the nearest and the farthest part of a tile are from the origin. `a`, `b`: its middle.
+fn reaches([a, b]: [f64; 2]) -> (f64, f64) {
+    let near = (a.abs() - 0.5).max(0.).hypot((b.abs() - 0.5).max(0.));
+    (near, (a.abs() + 0.5).hypot(b.abs() + 0.5))
+}
 /// How something round meets the tiles, for a hole of radius `r` around the origin. `a`, `b`: the middle of a tile. `trim`: how wide
 /// the sheet is that lies around its rim, 0 for none. `across`: the axes across it, `along` the one it runs along.
 pub fn hole(r: f64, trim: f64, [a, b]: [f64; 2], along: usize) -> Cut {
-    let near = (a.abs() - 0.5).max(0.).hypot((b.abs() - 0.5).max(0.));
-    let far = (a.abs() + 0.5).hypot(b.abs() + 0.5);
+    let (near, far) = reaches([a, b]);
     if a.hypot(b) < r {
         return Cut::Hollow;
     }
@@ -294,7 +338,8 @@ pub fn hole(r: f64, trim: f64, [a, b]: [f64; 2], along: usize) -> Cut {
         return Cut::Same;
     }
     let mut none = [false; 3];
-    none[along] = far <= r + trim;
+    // what the sheet does not hide must not reach into the hole: it is cut (`Solid::trim`)
+    none[along] = trim > 0. && (far <= r + trim || near < r);
     Cut::Behind { lined: [0, 1, 2].map(|axis| axis != along), none, peek: near < r }
 }
 /// The same for something solid.

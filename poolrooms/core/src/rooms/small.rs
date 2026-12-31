@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// How thick the walls are that have alcoves in them.
+const THICK: i32 = 5;
+/// Whether something in such a wall, `long` tiles from end to end, is too near to its end for an alcove.
+pub fn corner(lane: i32, long: i32) -> bool {
+    lane - 4 < THICK || lane + 4 > long - THICK
+}
+
 impl Plot<'_> {
     /// A corner to rest in.
     pub(super) fn nook(&mut self) {
@@ -140,7 +147,7 @@ impl Plot<'_> {
     pub(super) fn alcoves(&mut self) {
         let (w, d, floor) = (self.w, self.d, self.floor);
         self.shell();
-        let thick = 5;
+        let thick = THICK;
         self.rim = f64::from(thick);
         let tall = self.tall;
         let paint = self.s.paint;
@@ -151,7 +158,9 @@ impl Plot<'_> {
             let long = self.long(side);
             for lane in Self::lanes(long) {
                 let door = !self.clear(side, lane - 2, lane + 2);
-                let corner = lane - 4 < thick || lane + 4 > long - thick;
+                let window = |g: &Gap| g.side == side && g.form == Form::Window && (g.at[0]..g.at[1]).contains(&lane);
+                let window = self.gaps.iter().any(window);
+                let corner = corner(lane, long);
                 if corner && !door {
                     continue;
                 }
@@ -164,10 +173,12 @@ impl Plot<'_> {
                 };
                 let mut s = s.turned([2, 1, 0, 3][side]);
                 if door && corner {
-                    // two of these may cross here, and what is round does not go through each other
-                    s.carve([-5, floor, 0], [5, 14, thick]);
+                    // two of these may cross here, and what is round does not go through each other. It shows all of an arch
+                    s.carve([-6, floor, 0], [6, 16, thick]);
+                } else if window {
+                    s.carve([-5, floor, 0], [5, 15, thick]);
                 } else if door {
-                    s.arch([-5, 5], [floor, 10], [0, thick], [Some(paint); 2]);
+                    s.arch([-5, 5], [floor, 10], [0, thick], [Some(paint), None]);
                 } else {
                     let end = thick - 1;
                     s.arch([-4, 4], [floor, 8], [0, end], [Some(paint), None]);

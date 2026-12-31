@@ -1,7 +1,7 @@
 //! What leads through the walls between two rooms.
 
 use super::Gap;
-use crate::finish::{paint, skin, Theme, NIGHT, SMOOTH};
+use crate::finish::{paint, skin, Role, Theme, NIGHT, SMOOTH};
 use crate::maze::{Door, Form, Kind, Room, Style};
 use crate::site::{Frame, Site, Works};
 use crate::tiles::*;
@@ -48,36 +48,53 @@ pub fn open(works: &mut Works, door: &Door, rooms: [&Room; 2]) {
     // it is covered like the room one comes from
     let first = usize::from(rooms[1].deep < rooms[0].deep);
     let mut s = works.site(frame, rooms[first].paint);
-    let trims = [Some(rooms[0].paint), Some(rooms[1].paint)];
+    // the niches of a room with alcoves stand in front of its walls, but not of its corners
+    let trims = |lane: i32| {
+        rooms.map(|r| {
+            let inside = r.inside();
+            let along = mid + lane - inside[1 - door.way];
+            let long = inside[3 - door.way] - inside[1 - door.way];
+            let hidden = r.kind == Kind::Alcoves && door.form != Form::Porthole && !super::small::corner(along, long);
+            (!hidden).then_some(r.paint)
+        })
+    };
     let roof = rooms.map(|r| r.roof(door.way)).into_iter().min().unwrap_or(HIGH);
     let floor = if rooms.iter().all(|r| r.wet) { WADE } else { door.floor };
     let half = door.form.half(door.wide);
     let lanes = (0..door.wide).map(|i| (2 * i + 1 - door.wide) * CELL / 2);
+    let round = rooms.iter().any(|r| r.kind == Kind::Alcoves);
     match door.form {
         Form::Open => s.carve([-half, floor, 0], [half, roof, WALL]),
         Form::Door => s.carve([-half, floor, 0], [half, roof.min(floor + 14), WALL]),
         Form::Slot => s.carve([-half, floor, 0], [half, (roof - 2).clamp(15, 26), WALL]),
-        Form::Arch => arch(&mut s, 0, 5, [floor, roof.min(15)], trims),
+        Form::Arch => arch(&mut s, 0, floor, trims(0)),
         // so large that nobody hits their head, if nothing stands beside it
-        Form::Moon if roof >= floor + 16 && !rooms.iter().any(|r| (r.kind, r.style) == (Kind::Street, Style::Ribs)) => {
-            s.tunnel([0., f64::from(floor) + 6.6], 7.2, floor, [0, WALL], trims);
+        Form::Moon if roof >= floor + 15 && !rooms.iter().any(|r| narrow(r)) => {
+            s.tunnel([0., f64::from(floor) + 6.6], 7.2, floor, [0, WALL], trims(0));
         }
-        Form::Moon => arch(&mut s, 0, 5, [floor, roof.min(15)], trims),
-        Form::Wide if roof >= 15 && (door.cell[0] + door.cell[1]) % 2 == 0 => {
+        Form::Moon => arch(&mut s, 0, floor, trims(0)),
+        Form::Wide if !round && roof >= 15 && (door.cell[0] + door.cell[1]) % 2 == 0 => {
             s.carve([-half, floor, 0], [half, 15, WALL]);
             for lane in lanes.skip(1) {
-                s.column([f64::from(lane - CELL / 2), 2.], 1.5, [floor, 15], crate::finish::Role::Wall);
+                s.column([f64::from(lane - CELL / 2), 2.], 1.5, [floor, 15], Role::Wall);
             }
         }
         Form::Wide => {
             for lane in lanes {
-                arch(&mut s, lane, 6, [floor, roof.min(16)], trims);
+                arch(&mut s, lane, floor, trims(lane));
             }
         }
         Form::Water => {
             s.carve([-7, -9, 0], [7, 1, WALL]);
-            let spring = roof.min(24) - 13;
-            s.arch([-13, 13], [1, spring.max(2)], [0, WALL], trims);
+            if roof >= 25 {
+                s.arch([-13, 13], [1, 11], [0, WALL], trims(0));
+            } else {
+                // under a low roof an arch as wide as this would begin at one's knees: a beam on two columns in the water
+                s.carve([-13, 1, 0], [13, 14, WALL]);
+                for u in [-5., 5.] {
+                    s.column([u, 2.], 1.5, [-9, 14], Role::Wall);
+                }
+            }
         }
         Form::Window => {
             for lane in lanes {
@@ -85,7 +102,7 @@ pub fn open(works: &mut Works, door: &Door, rooms: [&Room; 2]) {
             }
         }
         Form::Porthole => {
-            s.porthole([0., 9.], 3.2, [0, WALL], trims);
+            s.porthole([0., 9.], 3.2, [0, WALL], trims(0));
         }
     }
     // a step where one comes down into the water
@@ -100,9 +117,14 @@ pub fn open(works: &mut Works, door: &Door, rooms: [&Room; 2]) {
     }
 }
 
-fn arch(s: &mut Site, u: i32, r: i32, [floor, top]: [i32; 2], trims: [Option<u8>; 2]) {
-    let spring = (top - r).min(floor + 9);
-    s.arch([u - r, u + r], [floor, spring], [0, WALL], trims);
+/// Whether something stands against the walls of a room between its lanes.
+fn narrow(room: &Room) -> bool {
+    room.kind == Kind::Arcades || (room.kind, room.style) == (Kind::Street, Style::Ribs)
+}
+
+/// They all are equally high, also those that one wades through.
+fn arch(s: &mut Site, u: i32, floor: i32, trims: [Option<u8>; 2]) {
+    s.arch([u - 5, u + 5], [floor, 10], [0, WALL], trims);
 }
 
 /// The dark at the end of a slide.

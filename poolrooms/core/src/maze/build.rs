@@ -187,7 +187,71 @@ mod tests {
     use crate::faces::faces;
     use crate::mesh::mesh;
     use crate::near::Maze as _;
+    use crate::sheet::{Form, Sheet};
+    use crate::site::TRIM;
+    use crate::solid::stack;
+    use crate::walk::{testing::Land, Ground as _};
 
+    /// Whether a point is just behind something round, which one sees from inside.
+    fn behind(sheet: &Sheet, p: V3) -> bool {
+        let Form::Bent { at, x, y, v, radius, from, step, out: false } = sheet.form else { return false };
+        let off = sub(p, at);
+        let along = dot(off, v);
+        let turn = ((dot(off, y).atan2(dot(off, x)) - from) / step).rem_euclid(TAU / step.abs());
+        let beyond = (dot(off, off) - along * along).max(0.).sqrt() - radius;
+        (0.0..sheet.size[1]).contains(&along) && turn < sheet.size[0] && (0.0..2.).contains(&beyond)
+    }
+    /// What is wrong with the rings of tiles around the round openings of a block, and how many there are.
+    fn broken_rings(level: Level, block: [i32; 2]) -> (Vec<String>, usize) {
+        let maze = Maze::new(level);
+        let land = Land::new(&maze);
+        let solid = |p: V3| {
+            let [x, y, z] = p.map(|v| v.floor() as i32);
+            land.column(x, z) & stack(y, y + 1) != 0
+        };
+        let side = BLOCK / CHUNK;
+        let chunks = (0..side * side).map(|i| [block[0] * side + i % side, block[1] * side + i / side]);
+        let sheets: Vec<Sheet> = chunks.flat_map(|at| maze.build(at).sheets).collect();
+        let fault = |ring: &Sheet, up: V3| {
+            let count = (ring.size[0] * 4.).ceil();
+            (0..=count as i32).find_map(|i| {
+                let p = ring.point(f64::from(i) / count * ring.size[0], 0.96).at;
+                let front = add(p, mul(up, 0.3));
+                let what = match () {
+                    // what is round may go into the floor
+                    _ if solid(front) && solid(add(front, [0., 1., 0.])) => "something stands in front of it",
+                    _ if sheets.iter().any(|s| behind(s, add(p, mul(up, 0.04)))) => "it goes through a vault",
+                    _ if !solid(add(p, mul(up, -0.3))) => "nothing is behind it",
+                    _ => return None,
+                };
+                let room = maze.room_at([p[0] + up[0], p[2] + up[2]]).map(|(b, id)| maze.plan(b).rooms[id].kind);
+                Some(format!("{what}: {level:?}, at {p:.1?}, seen along {up:.0?}, in {room:?}"))
+            })
+        };
+        let rings: Vec<_> = sheets
+            .iter()
+            .filter_map(|s| match s.form {
+                Form::Ring { up, row, .. } if row == TRIM => Some((s, up)),
+                _ => None,
+            })
+            .collect();
+        (rings.iter().filter_map(|(ring, up)| fault(ring, *up)).collect(), rings.len())
+    }
+    #[test]
+    fn rings_of_tiles_are_whole() {
+        let look = |n: i32| broken_rings(Level { seed: 7 + n as u64, deep: n % 5 }, [n % 7, n / 7]);
+        let (mut faults, mut all) = (vec![], 0);
+        std::thread::scope(|s| {
+            let runs: Vec<_> = (0..48).map(|n| s.spawn(move || look(n))).collect();
+            for run in runs {
+                let (some, count) = run.join().unwrap();
+                faults.extend(some);
+                all += count;
+            }
+        });
+        faults.iter().for_each(|f| println!("{f}"));
+        assert!(all > 3000 && faults.is_empty(), "{} of {all} rings are not whole", faults.len());
+    }
     /// `cargo test -p poolrooms crowds -- --ignored --nocapture` tells how full the chunks are.
     #[test]
     #[ignore]

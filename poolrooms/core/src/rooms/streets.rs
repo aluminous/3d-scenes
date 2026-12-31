@@ -47,8 +47,8 @@ impl Plot<'_> {
                 for (i, &v) in lanes.iter().enumerate() {
                     let [a, b] = [v - 8, v + 8].map(|v| v.clamp(0, d));
                     if !round[i] {
-                        self.s.carve([0, WADE, a], [w, 14, b]);
-                        self.tall = 14;
+                        self.s.carve([0, WADE, a], [w, 16, b]);
+                        self.tall = 16;
                         if self.mood != Mood::Glow {
                             self.above([3, v - 3, w - 3, v + 3]);
                         }
@@ -56,8 +56,8 @@ impl Plot<'_> {
                         // it is wider than the street: a groove before either end shows all of the ring around it
                         let ends = [i - 1, i + 1].map(|j| !round[j]);
                         let [v0, v1] = [a + if ends[0] { 2 } else { 0 }, b - if ends[1] { 2 } else { 0 }];
-                        self.s.carve([-2, WADE, a], [w + 2, 14, v0]);
-                        self.s.carve([-2, WADE, v1], [w + 2, 14, b]);
+                        self.s.carve([-2, WADE, a], [w + 2, 16, v0]);
+                        self.s.carve([-2, WADE, v1], [w + 2, 16, b]);
                         self.s.tunnel([6., MIDDLE], ROUND, WADE, [v0, v1], ends.map(|e| e.then_some(self.s.paint)));
                     }
                     let side = if i % 2 == 1 { 1. } else { -1. };

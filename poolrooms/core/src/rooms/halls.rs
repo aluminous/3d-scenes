@@ -234,7 +234,11 @@ impl Plot<'_> {
             for v in Self::lanes(d) {
                 let mut s = self.s.from(u - 1, v);
                 let mut s = s.turned(1);
-                s.arch([-6, 6], [spring, spring], [0, 2], [paint, paint]);
+                s.arch([-5, 5], [spring, spring], [0, 2], [paint, paint]);
+                // the arches rest on consoles, so that there is room for the tiles around them
+                for u in [-6, 5] {
+                    s.fill([u, spring - 2, 0], [u + 1, spring, 2]);
+                }
             }
         }
         for (i, u) in (0..).zip(Self::lanes(w)) {
@@ -302,7 +306,7 @@ impl Plot<'_> {
                     _ => self.s.from(PIER + 2, lane),
                 };
                 let mut s = s.turned([2, 1, 0, 3][side]);
-                s.arch([-6, 6], [1, 11], [0, 4], [paint, paint]);
+                s.arch([-5, 5], [1, 11], [0, 4], [paint, paint]);
             }
         }
         let pool = [PIER + 9, PIER + 9, w - PIER - 9, d - PIER - 9];
@@ -334,7 +338,7 @@ impl Plot<'_> {
             for v in Self::lanes(d) {
                 let mut s = self.s.from(u - 2, v);
                 let mut s = s.turned(1);
-                s.arch([-6, 6], [1, 9], [0, 4], [paint, paint]);
+                s.arch([-5, 5], [1, 10], [0, 4], [paint, paint]);
             }
         }
         let pool = [a + 7, 9, b - 7, d - 9];

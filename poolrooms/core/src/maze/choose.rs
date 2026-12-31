@@ -1,7 +1,7 @@
 //! Decides what the rooms of a plan are. Streets and landmarks are light, and the farther a room lies from them, the darker it gets.
 //! But some of those at the very end are bright, or hold something: going on should be worth it.
 
-use super::plan::{Kind, Level, Mood, Plan, Room, Style};
+use super::plan::{Form, Kind, Level, Mood, Plan, Room, Style};
 use crate::chance::Chance;
 use crate::finish::{paint, Theme, LEAD_ON, THEMES};
 
@@ -29,6 +29,9 @@ pub fn choose(level: Level, plan: &mut Plan, chance: &mut Chance) {
 
     let count = plan.rooms.len();
     let leaves: Vec<bool> = (0..count).map(|i| plan.rooms[i].doors <= 1).collect();
+    // nor does anybody look into these from another room
+    let openings = |i| plan.doors.iter().filter(|d| d.rooms.contains(&Some(i))).count();
+    let shut: Vec<bool> = (0..count).map(|i| openings(i) <= 1).collect();
     // each street looks the same all along
     let streets = plan.rooms.iter().map(|r| r.street).max().unwrap_or(0) as usize + 1;
     let moods: Vec<Mood> = (0..streets).map(|_| street_light(weather, chance)).collect();
@@ -47,6 +50,9 @@ pub fn choose(level: Level, plan: &mut Plan, chance: &mut Chance) {
             Kind::Street => {
                 (room.mood, room.paint, room.tall) = (moods[street], paints[street], talls[street]);
                 room.style = styles[street];
+                if room.style == Style::Ribs {
+                    room.tall = room.tall.max(18);
+                }
                 room.wet = room.style == Style::Tunnel;
             }
             Kind::Canal => {
@@ -65,12 +71,12 @@ pub fn choose(level: Level, plan: &mut Plan, chance: &mut Chance) {
                 room.paint = paint(if dark { Theme::Night } else { themes[0] }, look(chance, 0.7)) | LEAD_ON;
                 room.tall = chance.whole(36, 46);
                 if matches!(room.kind, Kind::Cistern | Kind::Squares) {
-                    room.tall = chance.whole(20, 26);
+                    room.tall = chance.whole(24, 28);
                 }
             }
             _ => {
                 room.mood = room_light(weather, room.deep, leaves[i], before, chance);
-                room.kind = kind(room, leaves[i], chance);
+                room.kind = kind(room, shut[i], chance);
                 let theme = match room.mood {
                     Mood::Glow | Mood::Dark if chance.yes(0.35) => Theme::Night,
                     _ if chance.yes(0.35) => themes[1],
@@ -79,7 +85,7 @@ pub fn choose(level: Level, plan: &mut Plan, chance: &mut Chance) {
                 room.paint = paint(theme, look(chance, 0.5));
                 let least = room.size()[0].min(room.size()[1]);
                 room.tall = match least {
-                    1 => chance.whole(15, 19),
+                    1 => chance.whole(16, 19),
                     2 => chance.whole(18, 25),
                     _ => chance.whole(22, 32),
                 };
@@ -123,6 +129,13 @@ pub fn choose(level: Level, plan: &mut Plan, chance: &mut Chance) {
         (room.kind, room.wet) = (Kind::Chute, false);
         if room.mood == Mood::Dark {
             room.mood = Mood::Glow;
+        }
+    }
+    // one comes to alcoves through one of them, and they have round tops
+    for door in &mut plan.doors {
+        let alcoves = door.rooms.iter().flatten().any(|&i| plan.rooms[i].kind == Kind::Alcoves);
+        if alcoves && matches!(door.form, Form::Door | Form::Slot | Form::Open | Form::Moon) {
+            door.form = Form::Arch;
         }
     }
 }
@@ -186,7 +199,8 @@ fn room_light(weather: Weather, deep: i32, leaf: bool, before: Mood, chance: &mu
     }
 }
 
-fn kind(room: &Room, leaf: bool, chance: &mut Chance) -> Kind {
+/// `shut`: whether there is only one opening.
+fn kind(room: &Room, shut: bool, chance: &mut Chance) -> Kind {
     use Kind::*;
     let [w, d] = room.size();
     let dark = matches!(room.mood, Mood::Glow | Mood::Dark | Mood::Dim);
@@ -199,7 +213,7 @@ fn kind(room: &Room, leaf: bool, chance: &mut Chance) -> Kind {
             (Shallow, 2.),
             (Benches, 1.5),
             (Well, if_(dark, 1.5)),
-            (Stairs, if_(leaf, 2.)),
+            (Stairs, if_(shut, 4.)),
             (Nook, 1.),
         ]),
         (1, _) => chance.weigh(&[(Shallow, 2.), (Showers, 1.), (Benches, 2.)]),
