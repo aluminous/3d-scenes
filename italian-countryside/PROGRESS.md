@@ -1,0 +1,48 @@
+# Strada bianca: progress
+
+Written in Rust on wgpu from the start, so there is no older version to match. `README.md` says what is where and how to build it.
+
+## Needs a person
+
+- **Speed on a real graphics card and on a phone.** Everything so far ran on software drivers, which show whether the picture is right but not how fast a real device draws it. Safari and Firefox are untested too.
+- **A listen.** Nobody has heard the sound yet.
+
+## What it costs
+
+Triangles, as the mean of four frames, since the shadow maps take turns. Graphics memory as wgpu counts it, at the first place.
+
+| Detail | In view | In the shadow maps | Memory |
+|---|---|---|---|
+| low (phones), 585 x 1266 | 0.6 to 1.3 million | 0.3 to 0.7 million | 263 MB |
+| medium, 16:9 | 0.8 to 2.1 million | 0.6 to 1.3 million | 484 MB |
+| high, 1920 x 1080 | 1.2 to 2.7 million | 0.9 to 1.7 million | 606 MB |
+
+Most of it is grass and wheat on the plain, and trees in the wood. The processor needs 2 to 3 ms a frame in the browser. A visitor downloads 20 MB of pictures. The page is there after 13 to 14 seconds on four cores with a software driver.
+
+## Done
+
+- The land: the plain with its fields and the farm, the green hill, rough pastures, and a wooded valley that leads to the waterfall. At first the fall stood right beside the meadow, which looked put on; now 700 m of pasture and wood lie in between, and it first shows from the pastures, far off.
+- The track with its wheel ruts, the farm's drive with cypresses, fences, poles with wires, a cycle path sign, bales of hay, a bicycle and a bench by the pool.
+- Grass, wild oats, brome and wheat; poppies, daisies, cornflowers, buttercups and white umbels; oaks, elms, olives, poplars, cypresses, pines, firs, broom and bushes.
+- The rock wall, the waterfall with ledges and boulders at its edge, mist that drifts, a rainbow, the pool and the stream with rapids.
+- Eleven places, each composed for wide and for upright screens. Walking, flying, and riding the whole track.
+- The page: the controls that all scenes share, three detail levels, resolution that follows the speed, sound, messages where WebGPU is missing.
+
+## Held off
+
+Worth knowing, but each has a price or needs a real device to judge.
+
+| What | Gain | Why not yet |
+|---|---|---|
+| The four calls of `../wallpaper-app/INTERFACE.md` | The scene in the app on Android and on a Mac | A piece of work of its own. The core has no browser code, but its pictures would have to be packed into the app, smaller |
+| Slight blur of what is very close, and glare round the sun | Closer to a photograph | Not tried. The blur is one more pass at full size, which phones would feel |
+| Fewer plants where the frame rate drops | A steady rate on weak phones | The page gives up pixels first; whether that is enough only a phone can tell |
+| Swallows, butterflies | More life | Not tried |
+| An end for the fence on the green hill | It just stops on the grass | One has to look for it |
+| Softer borders where the rock cuts the falling water | They are dark and jagged at the far left of the fall | They show only from close by |
+
+## Choices made
+
+- The core crate holds no browser code, asks for no optional graphics features and stays within WebGPU's default limits.
+- Scans give the surfaces, the leaves and petals, and three sorts of boulders. All other shapes are made by code: the land, trees, plants, houses, the rock wall. So little repeats, and the download stays small.
+- No scanned or photographed place is copied: the land is made up.

@@ -379,3 +379,27 @@ pub fn camera(v: &Shot, land: &Land) -> Camera {
     // what is looked at may be a point in the air: heights there count from the valley
     Camera::looking(on(v.pos), if v.at.y > 20.0 { v.at } else { on(v.at) }, v.fov)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_offers_the_same_places() {
+        let page = include_str!("../../wallpaper/scene.json");
+        let names = VIEWS.map(|v| format!("\"{}\"", v.name)).join(", ");
+        assert!(page.contains(&format!("{names}\n")), "scene.json should list {names}");
+    }
+
+    #[test]
+    fn one_stands_above_the_ground_and_no_deeper_than_the_ankles_at_every_place() {
+        let land = Land::build();
+        for (v, tall) in VIEWS.iter().flat_map(|v| [(v, false), (v, true)]) {
+            let p = camera(&v.shot(tall), &land).pos;
+            let at = vec2(p.x, p.z);
+            assert!(p.y > land.height(at) + 0.6, "{} (tall: {tall}) is only {} m above the ground", v.name, p.y - land.height(at));
+            let deep = land.water(at).unwrap_or(0.0);
+            assert!(deep < 0.35, "{} (tall: {tall}) stands {deep} m deep in the water", v.name);
+        }
+    }
+}

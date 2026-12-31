@@ -22,6 +22,7 @@ Run these in the scene's folder. Each tool's source says at its top what else it
 | archipelago | `cargo run --release -p native -- 280 180 1 8.5 0 -0.62 5 4x.05,2x.05 OUT.png` |
 | brutalist-city | `cargo run --profile quick -p native -- shots tools/shots.txt OUT` |
 | cube-of-sea | in `core`: `cargo run --release --example pictures -- OUT` |
+| italian-countryside | `cargo run --profile quick -p native -- --size 320x180 "OUT.png:view=1,hour=9,frames=12"` |
 | rolling-dunes | `cargo run --profile quick -p native -- OUT a:place=1,hour=18.2,size=200x300` |
 | shipping-yard | `cargo run --profile fast --bin shot -- view=1 hour=19 size=320x180 out=OUT.png` |
 | six-forests | in `rust`: `cargo run --release -p shot -- ../assets VIEWS.json OUT --size 240x135 --tier low` |

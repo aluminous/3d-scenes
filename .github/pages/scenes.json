@@ -2,6 +2,7 @@
   "archipelago": "web/build.sh \"$OUT\"",
   "brutalist-city": "web/build.sh \"$OUT\"",
   "cube-of-sea": "web/build.sh && cp -r web/dist/. \"$OUT\"",
+  "italian-countryside": "web/build.sh \"$OUT\"",
   "rolling-dunes": "web/build.sh \"$OUT\"",
   "shipping-yard": "./build.sh && cp -r dist/. \"$OUT\"",
   "six-forests": "rust/build-web.sh && cp -r rust/dist/. \"$OUT\"",
