@@ -2,6 +2,7 @@
 //! Poolrooms on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
 use canvas::{Canvas, Reports};
 use controls::{guess, page_hands, page_panel, Beat, Change, Hands, Pace, Panel};
+use poolrooms::bake::Care;
 use poolrooms::gpu::Gpu;
 use poolrooms::maze::LANDMARKS;
 use poolrooms::scene::QUALITIES;
@@ -49,12 +50,14 @@ page_panel!(Pool);
 #[wasm_bindgen]
 impl Pool {
     /// Opens the canvas; then call `load` until it returns 1. `quality`: 0 to 2, or -1 for what suits the `card`, which may be
-    /// `small`, in a phone. `at`: what `stand` returned, to go back there, or nothing.
+    /// `small`, in a phone. `rough`: with little care for the light, for tests that have no time to wait for it. `at`: what
+    /// `stand` returned, to go back there, or nothing.
     pub async fn open(
         canvas: web_sys::HtmlCanvasElement,
         card: String,
         small: bool,
         quality: i32,
+        rough: bool,
         at: Vec<f64>,
     ) -> Result<Pool, JsValue> {
         let window = [canvas.width(), canvas.height()];
@@ -63,7 +66,12 @@ impl Pool {
         let Canvas { surface, config, device, queue, reports, .. } = canvas;
         let gpu = Gpu { device, queue, brief: canvas::brief(), timer: None };
         let quality = usize::try_from(quality).unwrap_or_else(|_| guess(&card, small)).min(QUALITIES.len() - 1);
-        let mut stage = Stage::new(gpu, config.format, QUALITIES[quality], window, 0, Light::Any, Show::Stroll);
+        let mut effort = QUALITIES[quality];
+        if rough {
+            effort.care = Care { side: 64, spacing: 6., rays: 8, spread: 2 };
+            effort.pace /= 4.;
+        }
+        let mut stage = Stage::new(gpu, config.format, effort, window, 0, Light::Any, Show::Stroll);
         if let Some(stand) = Stand::read(&at) {
             stage.begin(stand);
         }
@@ -145,13 +153,18 @@ impl Pool {
         if std::mem::take(&mut self.other) {
             self.fit();
         }
-        let moves = self.hands.next(seconds);
-        self.tapped |= moves.tap[2] == 1.;
-        self.stage.pass(&Now { dt: seconds.into(), moves: &moves, aside: [0.; 2], touch: None });
+        self.pass(seconds);
         if let Success(t) | Suboptimal(t) = self.surface.get_current_texture() {
             self.stage.draw(&t.texture.create_view(&Default::default()));
             self.stage.scene.gpu.queue.present(t);
         }
+    }
+
+    /// The same without the drawing, for tests that have no time to look at every picture.
+    pub fn pass(&mut self, seconds: f32) {
+        let moves = self.hands.next(seconds);
+        self.tapped |= moves.tap[2] == 1.;
+        self.stage.pass(&Now { dt: seconds.into(), moves: &moves, aside: [0.; 2], touch: None });
     }
 
     /// Where one is, for `open`: level, x, z, and which way one looks, to the right and up.

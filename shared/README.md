@@ -6,8 +6,8 @@ Each scene is its own program with its own renderer. This folder holds the few p
 |---|---|---|
 | `web/wasm.sh` | Compiles a crate to WebAssembly, runs wasm-bindgen and wasm-opt. The options are at its top. | every scene's `build.sh` for the web page |
 | `headless/` | A graphics device without a window, a canvas, reading it back, PNG files. [How to draw every scene with it](headless/README.md), also without a graphics card | every scene's tool for pictures and timing |
-| `canvas/` | A web page's canvas with a graphics device behind it, and what the browser reports about it | the pages of archipelago, brutalist-city, cube-of-sea, tabletop-city, unfinished-city and windy-hill; six-forests for a part of it |
-| `timer/` | How long each pass of a frame takes on the graphics card | the cores of brutalist-city, rolling-dunes, tabletop-city and windy-hill, and their tools |
+| `canvas/` | A web page's canvas with a graphics device behind it, and what the browser reports about it | the pages of archipelago, brutalist-city, cube-of-sea, poolrooms, tabletop-city, unfinished-city and windy-hill; six-forests for a part of it |
+| `timer/` | How long each pass of a frame takes on the graphics card | the cores of brutalist-city, poolrooms, rolling-dunes, tabletop-city and windy-hill, and their tools |
 
 The crates are no workspace of their own: a scene names them by path, and they are built with the scene's versions, as its
 `Cargo.lock` has them. So after a change here, build the scenes that use it.

@@ -9,8 +9,9 @@ const touchy = matchMedia('(pointer:coarse)').matches;
 const small = Math.min(screen.width, screen.height) < 700;
 const limit = (x, a, b) => Math.min(b, Math.max(a, x));
 
-// For tests: a script that runs before this one can set window.__OPT = {manual: true, quality, at, dpr}.
-// With `manual` the page stands still but for what window.__step(seconds) lets happen. It hands over the scene as window.__pool.
+// For tests: a script that runs before this one can set window.__OPT = {manual: true, quality, rough, at, dpr}.
+// With `manual` the page stands still but for what window.__step(seconds, seen) lets happen; if it is not `seen`, nothing is
+// drawn. It hands over the scene as window.__pool.
 const wanted = window.__OPT ?? {};
 /** Nobody sees more pixels than this to one of the page. */
 const SHARP = wanted.dpr ?? (small ? 3 : 2);
@@ -52,11 +53,12 @@ function resize() {
 
 /* ───────── each frame ───────── */
 
-/** One picture, `seconds` after the last one. */
-function step(seconds, now) {
+/** Lets `seconds` pass, and draws a picture if somebody sees it. */
+function step(seconds, now, seen = true) {
   resize();
   hand.look();
-  pool.draw(seconds);
+  if (seen) pool.draw(seconds);
+  else pool.pass(seconds);
   if (pool.tapped()) controls.tapped();
   controls.look(now);
   stand = pool.stand();
@@ -208,7 +210,7 @@ function changed(id, value) {
 /** Opens the scene and tells it how everything stands. `at`: where one was. */
 async function open(at = []) {
   const {vendor = '', architecture = ''} = (await navigator.gpu.requestAdapter())?.info ?? {};
-  const next = await Pool.open(canvas, `${vendor} ${architecture}`, small, wanted.quality ?? -1, at);
+  const next = await Pool.open(canvas, `${vendor} ${architecture}`, small, wanted.quality ?? -1, !!wanted.rough, at);
   [pool, here, size] = [next, true, ''];
   if (window.__OPT) window.__pool = pool;
   resize();
@@ -230,7 +232,7 @@ async function start() {
   hand.lift(controls.up, controls.down);
   controls.help(story, advice);
   if (wanted.manual) {
-    window.__step = seconds => step(seconds, performance.now());
+    window.__step = (seconds, seen) => step(seconds, performance.now(), seen);
     cover.remove();
     return;
   }

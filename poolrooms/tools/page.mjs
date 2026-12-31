@@ -12,6 +12,7 @@ import {extname, join} from 'node:path';
 const {chromium} = createRequire(import.meta.url)('playwright');
 const [folder, pictures] = process.argv.slice(2);
 const [width, height] = (process.env.SIZE || '480x300').split('x').map(Number);
+const dpr = .6; // pixels for each of the window's, as nobody looks closely
 if (pictures) mkdirSync(pictures, {recursive: true});
 
 const types = {'.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.json': 'application/json'};
@@ -54,7 +55,7 @@ async function visit(opt, {size = {width, height}, before, expected = /^$/} = {}
     said.add(text);
     check('no errors', false, text);
   });
-  await page.addInitScript(o => { window.__OPT = o; }, {quality: 0, dpr: 1, ...opt});
+  await page.addInitScript(o => { window.__OPT = o; }, {quality: 0, rough: true, dpr, ...opt});
   if (before) await page.addInitScript(before);
   await page.goto(address);
   return page;
@@ -78,30 +79,31 @@ if (wrong) await end();
 
 /* ───────── what helps ───────── */
 
-/** Lets seconds pass, in steps. */
-const pass = (seconds, step = .1) => page.evaluate(async ([n, step]) => {
+/** Lets seconds pass, in steps. Only what is looked at is drawn: that takes long without a graphics card. */
+const pass = (seconds, step = .1, seen = false) => page.evaluate(async ([n, step, seen]) => {
   for (let i = 0; i < n; i++) {
-    __step(step);
+    __step(step, seen);
     await __pool.settled();
   }
-}, [Math.ceil(seconds/step - 1e-6), step]);
+}, [Math.ceil(seconds/step - 1e-6), step, seen]);
 /** Lets time pass until one is where one wanted to go, and some more. Returns what the page has said meanwhile. */
 const arrive = () => page.evaluate(async () => {
   let word = '';
-  for (let i = 0; i < 600; i++) {
-    __step(.1);
+  for (let i = 0; i < 900; i++) {
+    __step(.1, false);
     await __pool.settled();
     const e = document.querySelector('.word');
     if (!e.hidden) word = e.textContent;
     if (__pool.control('elsewhere') === 1) break;
   }
-  for (let i = 0; i < 3; i++) __step(.4);
+  await new Promise(r => setTimeout(r, 400)); // the controls look around every now and then
+  __step(.1, false);
   return word;
 });
 let number = 0;
 /** The picture as it is: brightness, how much neighbours differ, and a small copy to compare with others. */
 async function look(name) {
-  await pass(.02, .02);
+  await pass(1.2, .6, true); // the light meter follows only while pictures are drawn
   if (pictures) await page.screenshot({timeout: 300000, path: join(pictures, `${String(++number).padStart(2, '0')}_${name}.png`)});
   // in a small window the controls cover most of it
   const png = await page.screenshot({timeout: 300000, style: 'body > :not(canvas) {visibility: hidden !important}'});
@@ -130,7 +132,7 @@ const open = async name => {
 /** Uses a control, and lets one frame tell the page about it. */
 const press = async (id, name) => {
   await page.click(button(id, name));
-  await pass(.02, .02);
+  await pass(.02, .02, id === 'resolution'); // what is drawn gets its size when it is drawn
 };
 const slide = async (id, v) => {
   await page.locator(`[data-id=${id}] input`).fill(String(v));
@@ -142,14 +144,13 @@ const stand = () => page.evaluate(() => __pool.stand());
 const show = v => v.map(n => n.toFixed(2)).join(' ');
 /** How far one has come, ahead and to the right, and how far one has turned. */
 const between = (a, b) => {
-  const [x, z] = [b[1] - a[1], b[2] - a[2]], [sin, cos] = [Math.sin(a[3]), Math.cos(a[3])];
-  return {ahead: x*sin - z*cos, right: x*cos + z*sin, turn: b[3] - a[3], up: b[4] - a[4]};
+  const [x, z] = [b[1] - a[1], b[2] - a[2]], [sin, cos] = [Math.sin(a[3]), Math.cos(a[3])], round = 2*Math.PI;
+  return {ahead: x*sin - z*cos, right: x*cos + z*sin, turn: ((b[3] - a[3])%round + 1.5*round)%round - round/2, up: b[4] - a[4]};
 };
 const told = d => Object.entries(d).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ');
 
 /* ───────── the picture, and what is shown ───────── */
 
-await pass(1);
 const first = await look('first');
 check('there is a picture', first.edges > 1 && first.mean > 30, `brightness ${first.mean.toFixed(0)}, edges ${first.edges.toFixed(1)}`);
 let a = await stand();
@@ -165,7 +166,7 @@ const word = await arrive();
 check('a hall to go to', /Basin/.test(await about()) && await pressed('hall', 'Great basin') && /on the way/i.test(word), `${await about()}, “${word}”`);
 await look('basin');
 await press('show', 'Walk yourself');
-check('walking oneself', await pressed('show', 'Walk yourself') && /T lets the visitor go on/.test(await page.innerText('.word')), await page.innerText('.word'));
+check('walking oneself', await pressed('show', 'Walk yourself') && /lets the visitor go on alone/.test(await page.innerText('.word')), await page.innerText('.word'));
 await page.focus('#c');
 const hold = async (key, seconds = .6) => {
   const a = await stand();
@@ -184,18 +185,19 @@ for (const [key, name, good] of [
   check(`key ${key}: ${name}`, good(d), told(d));
 }
 await page.keyboard.press('Space');
-await pass(.4, .1);
+await pass(3); // light still comes to where one could walk now
+await look('pause');
 const quiet = await look('paused');
 await pass(2, .5);
-const later = await look('paused');
+const later = await look('still paused');
 const moved = await hold('ArrowRight', .3);
 check('Space: all stands still, but one can look around', differ(quiet, later) < .3 && moved.turn > .1, `differs by ${differ(quiet, later).toFixed(2)}, ${told(moved)}`);
 check('and the page says so', /Space lets it go on/.test(await page.innerText('.word')));
 await page.keyboard.press('Space');
 await pass(1, .5);
 const awake = await look('goes on');
-await pass(1, .5);
-check('Space again: the water moves', differ(awake, await look('water')) > .3);
+const wavy = differ(awake, await look('water'));
+check('Space again: the water moves', wavy > .3, `differs by ${wavy.toFixed(2)}`);
 await page.keyboard.press('t');
 await pass(.02, .02);
 check('key t: they stroll again', await pressed('show', 'Stroll'));
@@ -216,7 +218,7 @@ await page.mouse.move(middle[0] - 30, middle[1] + 10);
 await pass(.1, .1);
 await page.mouse.move(middle[0] - 60, middle[1] + 20);
 await pass(.1, .1);
-await page.waitForTimeout(150); // held still, so that it is not thrown
+await page.waitForTimeout(150); // or it would throw the view
 await page.mouse.up();
 await pass(.2, .1);
 b = between(a, await stand());
@@ -249,6 +251,7 @@ async function push(from, to, seconds) {
   for (let i = 1; i <= 4; i++) await touch('touchMove', [[0, 1].map(k => from[k] + (to[k] - from[k])*i/4)]);
   await pass(seconds, .1);
   const thumb = await page.isVisible('#stick');
+  await page.waitForTimeout(150); // or it would throw the view
   await touch('touchEnd', []);
   await pass(.2, .1);
   return {thumb, ...between(a, await stand())};
@@ -276,14 +279,13 @@ check('a picture stands still', Math.hypot(a[1] - b[1], a[2] - b[2]) < 1.5, `${s
 // the next one waits for its light, too
 await page.evaluate(async ([x, z]) => {
   for (let i = 0; i < 300; i++) {
-    __step(.5);
+    __step(.5, false);
     await __pool.settled();
     const s = __pool.stand();
     if (Math.hypot(s[1] - x, s[2] - z) > 20) break;
   }
 }, [a[1], a[2]]);
 b = await stand();
-await pass(2, .5);
 const another = await look('another picture');
 check('and gives way to another', Math.hypot(a[1] - b[1], a[2] - b[2]) > 20 && another.edges > 1, await about());
 
