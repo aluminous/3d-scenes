@@ -7,7 +7,7 @@ usage: shaders.py path/to/naga
 import re, shutil, subprocess, os, sys, tempfile
 NAGA = sys.argv[1]
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'core')
-ORDER = 'full.vert noise bake3 bake2 bakeW wx bakeT common terrain max enc carve plant tree.vert tree.frag shadow ground cloud resolve paint splat.vert splat.frag light.vert light.frag beam.vert beam.frag bolt.vert bolt.frag bird.vert bird.frag'  # decides the order of the uniforms
+ORDER = 'full.vert noise bake3 bake2 bakeW wx bakeT common terrain max enc carve plant tree.vert tree.frag shadow ground cloud resolve paint splat.vert splat.frag light.vert light.frag beam.vert beam.frag bolt.vert bolt.frag bird.vert bird.frag windows'  # decides the order of the uniforms
 src = {n: open(os.path.join(ROOT, 'glsl', n + '.glsl')).read() for n in ORDER.split()}
 HEAD = '#version 450 core\n' + ''.join(f'#define {k} {v}.\n' for k, v in dict(TP=56, WP=38, N3=128, SHN=768, PN=1280).items())
 TEX = ['tT', 'tN', 'tW', 'tW0', 'tS', 'tX', 'tL', 'tR', 'tC', 'tD', 'tE', 'tG', 'tH', 'tSh', 't3']
@@ -87,7 +87,7 @@ def conv(name, t, stage, loc, screen, points):
 tmp = tempfile.mkdtemp(); out = os.path.join(tmp, 'shaders'); os.mkdir(out); rows = ''  # the old ones stay until all the new ones are there
 for name, fs, v, df, screen in P:
     loc = {}; used = {}; points = v in ('splat.vert', 'light.vert')
-    vs = ('' if v == 'full.vert' else src[C] + '\n' + (src['terrain'] if v in ('tree.vert', 'light.vert', 'beam.vert') else '')) + src[v]
+    vs = ('' if v == 'full.vert' else src[C] + '\n' + (src['terrain'] if v in ('tree.vert', 'light.vert', 'beam.vert') else '') + (src['windows'] if v in ('tree.vert', 'light.vert') else '')) + src[v]
     for k, (stage, body) in enumerate((('vert', vs), ('frag', '\n'.join(src[x] for x in fs)))):
         defs = '' if df == NC else df; h, t = conv(name, body, stage, loc, screen, points)
         f = f'{tmp}/{name}.{stage}'; w = f'{out}/{name}.{stage}.wgsl'; open(f, 'w').write(h + defs + t)

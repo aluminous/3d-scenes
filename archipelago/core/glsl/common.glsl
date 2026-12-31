@@ -1,5 +1,5 @@
 uniform vec3 uCam,uR,uU,uF,uL,uSunD,uSun,uLit,uShade,uBase,uHaze,uZen,uHor;
-uniform vec2 uTan,uRes,uW1,uW2,uShC; uniform float uT,uCover,uDay,uNight,uFrame,uGlow;
+uniform vec2 uTan,uRes,uW1,uW2,uShC; uniform float uT,uCover,uNight,uFrame,uGlow;
 uniform sampler2D tT,tN,tW,tW0,tS,tX,tL; uniform highp sampler3D t3; uniform float uLamp,uLate; // tL: light spilled by every lamp and window
 const float CB=1.25,CT=4.75,SHR=24.;
 // squall cells. uSq: xy centre, z rain radius, w rain strength. uSr: x cloud radius, y cloud strength, z lightning, w seed
