@@ -794,3 +794,20 @@ impl Outcrops {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::numbers::{layout, ours};
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn what_shadows_need_is_the_same_for_the_shaders() {
+        let ours = ours! { super::Beside: boxes, eyes, wide, there, many, full, come };
+        let text = concat!(
+            include_str!("shaders/grain.wgsl"),
+            include_str!("shaders/common.wgsl"),
+            include_str!("shaders/beside.wgsl")
+        );
+        assert_eq!(layout(text, "Outcrops"), ours);
+    }
+}

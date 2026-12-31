@@ -31,7 +31,7 @@ fn shaders_are_valid() {
         let text: String = before.iter().copied().chain([&*name]).map(read).collect();
         // for a screen that ends at white, and for one that can be brighter
         for screen in [TextureFormat::Rgba8Unorm, TextureFormat::Rgba16Float] {
-            let text = metalfx::brighter(screen) + &text;
+            let text = metalfx::brighter(screen) + &text + &rolling_dunes::numbers::numbers();
             match naga::front::wgsl::parse_str(&text) {
                 Err(e) => wrong.push(format!("{name}: {}", e.emit_to_string(&text))),
                 Ok(module) => {

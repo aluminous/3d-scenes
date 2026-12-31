@@ -510,3 +510,17 @@ impl Bench {
         gpu.submit(encoder);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::numbers::{layout, ours};
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn what_the_wind_needs_is_the_same_for_the_shader() {
+        let ours = ours! { super::Now:
+            row, side, shift, way, cell, dt, strength, reach, creep, round_ = round + 0, wide, finer, corner, fade,
+        };
+        assert_eq!(layout(include_str!("shaders/wind.wgsl"), "Now").0, ours.0);
+    }
+}

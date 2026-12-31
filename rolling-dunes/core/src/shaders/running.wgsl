@@ -1,6 +1,6 @@
 // How much sand runs over the ground somewhere. It comes from one small piece (`streamers.rs`) that is laid over all of the
 // land: bent, and in two sizes that take turns from place to place, or one would see the same again and again.
-const PIECE = vec2f(32., 16.); // in meters, along the wind and across
+// PIECE: how large it is, in meters, along the wind and across
 const RUNS = 5.; // how fast it moves over the ground, in meters a second
 const MEAN = 0.0975; // of the piece, over many moments (`check slides` looks at it)
 
