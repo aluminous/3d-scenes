@@ -59,6 +59,8 @@ millisecond per frame.
   pictures a second, is off: it saves power, but is a matter of taste.
 - Moving between home screens moves the eye sideways and turns it a little.
   Tilt does the same, less.
+- Without its border the page has no frame at all, so nothing shows there that the
+  keyboard is on the picture. The page remembers this choice for the next visit.
 - Browsers without WebGPU get a message, not the first version.
 
 ## Tried and left out

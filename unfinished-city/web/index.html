@@ -31,6 +31,7 @@
   body.aside #title { display: flex; }
   #name { opacity: .74; }
   .bare #head { opacity: 0; visibility: hidden; }
+  .bare #page:focus-visible { outline: 0; } /* or H would frame the page again */
 
   /* the controls are slips of paper laid on the sheet */
   .bar, .sheet, .word, .help, .lift, .panel .back { background: var(--paper); box-shadow: 0 0 0 1.2px var(--ink), 4px 5px 0 1px color-mix(in srgb, var(--ink) 16%, transparent); }

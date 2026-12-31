@@ -19,7 +19,7 @@
   ],
   "live": [
     { "id": "turns", "choices": ["Off", "On"], "values": [1, 0], "default": 1 },
-    { "id": "border", "choices": ["Off", "On"], "values": [1, 0], "default": 1 },
+    { "id": "border", "choices": ["Off", "On"], "values": [1, 0], "default": 1, "kept": true },
     { "id": "night", "choices": ["Off", "On"], "default": 0 },
     { "id": "flip", "choices": ["Off", "On"], "about": "Every line is drawn again, twelve times a second." },
     { "id": "hold", "name": "Hold still", "toggle": true },
