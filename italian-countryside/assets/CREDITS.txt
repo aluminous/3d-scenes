@@ -1,0 +1,15 @@
+Scanned materials, plants and rocks. All are CC0 (public domain); credit is given with thanks.
+
+Poly Haven (polyhaven.com)
+  Ground: stadium_limestone_gravel_floor (the track), withered_grass, farm_soil
+  Buildings and fences: castle_wall_varriation, clay_roof_tiles_02, rough_wood
+  Models, simplified: rock_face_01, rock_face_02, rock_moss_set_01
+ambientCG (ambientcg.com)
+  Ground003, Ground037, Ground062S, Rock022, Rock045, Bark012
+  Foliage001, 002, 003, 004, 006, 008, FlowerSet001
+  LeafSet013, 014, 016, 019, 020, 024, 025, 026
+
+tools/fetch.py downloads them, tools/pack.py and tools/rocks.mjs make the files in this folder out of them.
+
+Atlas layout: *_c colour, *_n normal x / normal y / roughness, *_m height / occlusion (plants: cut-out / light that shines through).
+The land, the trees, grasses, buildings, fences and the bicycle, the waterfall, water, mist, sky and light are made by code.
