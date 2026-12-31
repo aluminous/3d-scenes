@@ -9,6 +9,8 @@ use controls::detail;
 pub use controls::Moves;
 use wgpu::*;
 
+controls::settings!(Setting: place, wind, lines);
+
 /// What can change from one frame to the next.
 #[derive(Clone, Copy, Debug)]
 pub struct Input<'a> {
@@ -16,7 +18,7 @@ pub struct Input<'a> {
     pub dt: f32,
     /// From 0 to 24.
     pub hour: f32,
-    /// In the order of `wallpaper/scene.json`: the place, the wind, whether there are ink lines.
+    /// In the order of `wallpaper/scene.json`, see `Setting`.
     pub settings: &'a [f32],
     /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
     pub page: f32,
@@ -162,8 +164,8 @@ pub fn hour_of(light: f64) -> f64 {
 }
 
 /// A setting, or its default if there is none.
-fn setting(all: &[f32], i: usize, default: f64) -> f64 {
-    all.get(i).map(|v| f64::from(*v)).filter(|v| v.is_finite()).unwrap_or(default)
+fn setting(all: &[f32], which: Setting, default: f64) -> f64 {
+    all.get(which as usize).map(|v| f64::from(*v)).filter(|v| v.is_finite()).unwrap_or(default)
 }
 
 /// A number between two others, whatever comes.
@@ -174,7 +176,7 @@ fn within(v: f32, lo: f64, hi: f64) -> f64 {
 impl Wallpaper {
     /// Makes the world and paints its first clouds.
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
-        let place = setting(first.settings, 0, 0.) as usize;
+        let place = setting(first.settings, Setting::place, 0.) as usize;
         let view = if place < VIEWS.len() { place } else { 0 };
         let hour = light(first.hour.into());
         let gpu = Gpu { device, queue, timer: None };
@@ -229,12 +231,12 @@ impl Wallpaper {
         let dt = within(input.dt, 0., 0.1);
         let scene = &mut self.scene;
         scene.pick_hour(light(input.hour.into()));
-        scene.air.wind = clamp(setting(input.settings, 1, 0.5), 0., 1.);
-        scene.layer = u32::from(setting(input.settings, 2, 0.) >= 0.5);
+        scene.air.wind = clamp(setting(input.settings, Setting::wind, 0.5), 0., 1.);
+        scene.layer = u32::from(setting(input.settings, Setting::lines, 0.) >= 0.5);
         let touch = input.moves.map_or(input.touch, |m| self.hand.touches(m, dt));
         scene.pointer = touch.filter(|t| t.iter().all(|v| v.is_finite())).map(|t| t.map(f64::from));
 
-        let place = setting(input.settings, 0, 0.) as usize;
+        let place = setting(input.settings, Setting::place, 0.) as usize;
         let back = dt == 0.;
         // without a hand it plays again from the place that was picked
         let left = input.moves.is_none() && self.hand.took;
@@ -349,8 +351,9 @@ mod tests {
     }
 
     #[test]
-    fn places_are_listed_in_order() {
+    fn settings_are_those_of_the_file() {
         let json = include_str!("../../wallpaper/scene.json");
+        assert_eq!(Setting::IDS, controls::setting_ids(json));
         let mut at = 0;
         for name in VIEWS.iter().map(|v| v.name).chain(["Another each time", "Round trip"]) {
             at +=

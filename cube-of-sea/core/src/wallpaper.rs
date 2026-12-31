@@ -292,3 +292,13 @@ fn is_open(world: &World, from: [f64; 2], to: [f64; 2]) -> bool {
     };
     (1..=9).all(|i| [-0.9, 0.0, 0.9].iter().all(|across| deep(i as f64 / 8.0, *across)))
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn settings_are_those_of_the_file() {
+        // as `update` takes them apart
+        let ids = controls::setting_ids(include_str!("../../wallpaper/scene.json"));
+        assert_eq!(ids, ["cube", "waves", "yacht", "zoom"]);
+    }
+}

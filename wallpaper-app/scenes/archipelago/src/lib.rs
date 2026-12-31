@@ -9,10 +9,10 @@ struct Archipelago { scene: Scene, view: [f64; 2],
     /// How far a hand has turned the view, without what the page and the tilt add.
     turned: f64 }
 
-// the order of wallpaper/scene.json
-fn squalls(i: &Input) -> usize { i.settings[0] as usize }
-fn cover(i: &Input) -> f64 { i.settings[1] as f64 }
-fn seed(i: &Input) -> u32 { [7, 21, 42, 77][(i.settings[2] as usize).min(3)] }
+controls::settings!(Setting: squalls, clouds, islands);
+fn squalls(i: &Input) -> usize { i.settings[Setting::squalls as usize] as usize }
+fn cover(i: &Input) -> f64 { i.settings[Setting::clouds as usize] as f64 }
+fn seed(i: &Input) -> u32 { [7, 21, 42, 77][(i.settings[Setting::islands as usize] as usize).min(3)] }
 /// Changing home screens looks to the side, and so, a little, does turning the phone.
 fn yaw(i: &Input) -> f64 { (i.page as f64 - 0.5) * 0.5 + i.tilt[0] as f64 * 0.12 }
 
@@ -49,3 +49,9 @@ impl Core for Archipelago {
     }
 }
 export_scene!(Archipelago);
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn settings_are_those_of_the_file() { assert_eq!(super::Setting::IDS, controls::setting_ids(include_str!("../../../../archipelago/wallpaper/scene.json"))); }
+}

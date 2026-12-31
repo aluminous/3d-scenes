@@ -6,6 +6,8 @@ use controls::Moves;
 use glam::{Vec2, vec2, vec3};
 use wgpu::*;
 
+controls::settings!(Setting: view, tour, burns, wind, swell, clouds);
+
 /// What can change from one frame to the next.
 #[derive(Clone, Copy, Debug)]
 pub struct Input<'a> {
@@ -13,7 +15,7 @@ pub struct Input<'a> {
     pub dt: f32,
     /// From 0 to 24.
     pub hour: f32,
-    /// In the order of `wallpaper/scene.json`: view, tour, camp fire, wind, swell, clouds.
+    /// In the order of `wallpaper/scene.json`, see `Setting`.
     pub settings: &'a [f32],
     /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
     pub page: f32,
@@ -71,8 +73,8 @@ pub struct Wallpaper {
 }
 
 /// A setting, or its default if there is none.
-fn setting(all: &[f32], i: usize, default: f32) -> f32 {
-    all.get(i).copied().filter(|v| v.is_finite()).unwrap_or(default)
+fn setting(all: &[f32], which: Setting, default: f32) -> f32 {
+    all.get(which as usize).copied().filter(|v| v.is_finite()).unwrap_or(default)
 }
 
 /// A number between two others, whatever comes.
@@ -82,7 +84,7 @@ fn within(v: f32, lo: f32, hi: f32) -> f32 {
 
 /// The settings that are choices: the view, whether there is a tour, and the fire.
 fn choices(all: &[f32]) -> [usize; 3] {
-    [0, 1, 2].map(|i| setting(all, i, 0.0) as usize)
+    [Setting::view, Setting::tour, Setting::burns].map(|which| setting(all, which, 0.0) as usize)
 }
 
 /// Left alone the fire burns from dusk to dawn.
@@ -209,12 +211,12 @@ impl Wallpaper {
     fn set(&mut self, input: &Input, back: bool) {
         let s = &mut self.engine.settings;
         let hour = if input.hour.is_finite() { input.hour.rem_euclid(24.0) } else { 12.0 };
-        let cloud = setting(input.settings, 5, 0.38).clamp(0.0, 1.0);
+        let cloud = setting(input.settings, Setting::clouds, 0.38).clamp(0.0, 1.0);
         let far = (hour - s.hour).abs();
         let (hours, clouds) = (far.min(24.0 - far), (cloud - s.cloud).abs());
         (s.hour, s.cloud) = (hour, cloud);
-        s.wind = setting(input.settings, 3, 5.0).clamp(0.0, 14.0);
-        s.swell = setting(input.settings, 4, 0.7).clamp(0.2, 1.6);
+        s.wind = setting(input.settings, Setting::wind, 5.0).clamp(0.0, 14.0);
+        s.swell = setting(input.settings, Setting::swell, 0.7).clamp(0.2, 1.6);
         // small steps the sky takes by itself, bit by bit
         if hours > if back { 0.3 } else { 1.2 } || clouds > 0.3 {
             self.engine.settle();
@@ -320,6 +322,11 @@ mod tests {
             }
         }
         assert_eq!(sizes((300, 400), 2, (1.0, false)), ((300, 400), 1.0), "a small window gets all it has");
+    }
+
+    #[test]
+    fn settings_are_those_of_the_file() {
+        assert_eq!(Setting::IDS, controls::setting_ids(include_str!("../../../wallpaper/scene.json")));
     }
 
     #[test]
