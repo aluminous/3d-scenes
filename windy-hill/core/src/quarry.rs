@@ -14,9 +14,9 @@ use crate::world::World;
 use std::ops::Range;
 use wgpu::*;
 
-/// Rocks that lean on one, and how many of their sides there is room for. `job.wgsl` has the same.
-const LEANING: usize = 6;
-const LEANING_SIDES: usize = 5 * SIDES;
+/// Rocks that lean on one, and how many of their sides there is room for.
+pub const LEANING: usize = 6;
+pub const LEANING_SIDES: usize = 5 * SIDES;
 /// How often the triangles of a ball are cut in four before a rock is carved out of it. With the fewest cuts a strip of the ball is
 /// one patch.
 const FINEST: usize = 6;

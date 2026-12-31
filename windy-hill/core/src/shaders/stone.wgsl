@@ -1,9 +1,9 @@
 // How one rock is cut (`rocks.rs`)
 struct Carving {
   // the sides of the body
-  planes: array<vec4f, 26>,
+  planes: array<vec4f, ROCK_SIDES>,
   // where its blocks sit, and how proud
-  blocks: array<vec4f, 7>,
+  blocks: array<vec4f, ROCK_BLOCKS>,
   // size of a flake, seed
   flake: vec4f,
   // mean radius, relief, tilt, depth of the cracks

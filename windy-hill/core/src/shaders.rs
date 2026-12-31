@@ -1,4 +1,6 @@
-//! The shaders, each joined from the pieces it needs. All of them know where the places are.
+//! The shaders, each joined from the pieces it needs. All of them know where the places are, and gets the `numbers`.
+
+use crate::{clouds, crops, lamps, land, mist, quarry, rocks, scene, starlings, stir};
 
 macro_rules! join {
     ($($piece:literal)*) => {
@@ -70,3 +72,39 @@ pub const FLOCK: &str = join!("starling" "flock");
 pub const DRIFT: &str = join!("frame" "common" "bank" "petal" "drift");
 pub const GATHER: &str = join!("frame" "common" "swarm" "lamps" "gather");
 pub const MIST: &str = join!("frame" "common" "shadow" "veil" "mist");
+
+/// What is counted or measured in Rust and needed in shaders, too, as text for them. It can stand anywhere in a shader.
+pub fn numbers() -> String {
+    let counts = [
+        ("FIELDS", crops::FIELDS as u32),
+        ("FLIES", lamps::FLIES),
+        ("FLIES_LOW", lamps::FLIES_LOW),
+        ("FLIES_DAY", lamps::FLIES_DAY),
+    ];
+    // these are for places as well, which can be below zero
+    let places = [
+        ("STIR_CELLS", stir::N),
+        ("LAMPS_ACROSS", lamps::ACROSS),
+        ("LAMPS_MOST", lamps::MOST),
+        ("LOBES", clouds::LOBES as u32),
+        ("ROCK_SIDES", rocks::SIDES as u32),
+        ("ROCK_BLOCKS", rocks::BLOCKS as u32),
+        ("LEANING", quarry::LEANING as u32),
+        ("LEANING_SIDES", quarry::LEANING_SIDES as u32),
+    ];
+    let measures = [
+        ("HALF", land::HALF),
+        ("HN", land::HN as f64),
+        ("COUNTRY_WIDE", crops::WIDE),
+        ("COUNTRY_CELLS", crops::CELLS as f64),
+        ("VALLEY_WIDE", mist::FLOOR),
+        ("STIR_CELL", stir::CELL),
+        ("FLOCK_LAP", starlings::LONG),
+        ("GUST_PACE", scene::GUST_PACE),
+    ];
+    let mut text = String::from("\n");
+    text.extend(counts.map(|(name, n)| format!("const {name} = {n}u;\n")));
+    text.extend(places.map(|(name, n)| format!("const {name} = {n};\n")));
+    text.extend(measures.map(|(name, x)| format!("const {name} = {x:?};\n")));
+    text
+}
