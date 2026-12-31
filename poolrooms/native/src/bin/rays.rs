@@ -9,6 +9,7 @@ use poolrooms::lists::{slot, Lists, ACROSS, BYTES};
 use poolrooms::math::*;
 use poolrooms::maze::{Level, Maze};
 use poolrooms::near::Maze as _;
+use poolrooms::shaders;
 use poolrooms::solid::{stack, Solid};
 use poolrooms::tiles::CHUNK;
 use poolrooms::walk::{march, Ground};
@@ -77,14 +78,7 @@ fn main() {
         })
         .collect();
 
-    let module = gpu.module(
-        "rays",
-        &[
-            include_str!("../../../core/src/shaders/common.wgsl"),
-            include_str!("../../../core/src/shaders/world.wgsl"),
-            RAYS,
-        ],
-    );
+    let module = gpu.module("rays", shaders::rays() + RAYS);
     let layout = gpu.layout("rays", ShaderStages::COMPUTE, &[Kind::List, Kind::Output, Kind::List, Kind::Output]);
     let pipeline = gpu.compute(&module, "ask", &[&layout]);
     let probes = gpu.buffer("probes", BufferUsages::STORAGE, 64);

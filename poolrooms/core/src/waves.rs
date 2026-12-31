@@ -3,17 +3,18 @@
 use crate::chance::Chance;
 use crate::gpu::*;
 use crate::math::*;
+use crate::shaders;
 use crate::tiles::TILE;
 use wgpu::*;
 
 /// The square of water that repeats, in tiles.
-const WIDE: f64 = 32.;
+pub const WIDE: f64 = 32.;
 /// Twelve waves of each size. From how many to how many of them fit into the square, and how steep all of a size are together.
 const SIZES: [([f64; 2], f64); 4] = [([1.2, 3.2], 0.020), ([4., 8.], 0.034), ([9., 17.], 0.034), ([18., 34.], 0.030)];
-const EACH: usize = 12;
-/// How strong the lenses are: so many tiles light is moved for a slope of 1. Also in `water_light` in `scene.wgsl`.
-const WEAKEST: f64 = 0.2;
-const STEP: f64 = 2.2;
+pub const EACH: usize = 12;
+/// How strong the lenses are, the weakest one and each compared with the one before: so many tiles light is moved for a slope of 1.
+pub const WEAKEST: f64 = 0.2;
+pub const STEP: f64 = 2.2;
 /// Pixels of the picture of the slopes.
 const SLOPES: u32 = 256;
 /// How far the sheet of light reaches over the square on each side, as a share of it.
@@ -79,7 +80,7 @@ impl Waves {
             })
             .collect();
 
-        let module = gpu.module("waves", &[include_str!("shaders/waves.wgsl")]);
+        let module = gpu.module("waves", shaders::waves());
         let numbers_layout = gpu.layout("wave numbers", ShaderStages::VERTEX_FRAGMENT, &[Kind::Uniform]);
         let lenses_layout = gpu.layout("lenses", ShaderStages::VERTEX, &[Kind::Pixels, Kind::Pixels]);
         let halve_layout = gpu.layout("halve", ShaderStages::FRAGMENT, &[Kind::Pixels, Kind::Pixels]);
@@ -177,4 +178,15 @@ fn focus(lens: f64, strength: f64) -> [f64; 4] {
     let all = bend.iter().zip(share).map(|(b, s)| (b * s).powi(2)).sum::<f64>().sqrt();
     let help = clamp(0.5 / all, 0.6, 2.2);
     share.map(|s| s * help)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shaders::tests::same;
+
+    #[test]
+    fn shaders_know_the_same_fields() {
+        same!(Uniform, "Waves" in shaders::waves(), all lens strength more);
+    }
 }

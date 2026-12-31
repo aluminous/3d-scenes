@@ -122,8 +122,9 @@ pub fn paint(theme: Theme, variant: u8) -> u8 {
 }
 
 /// All paints: those of [`paint`], and the same with [`LINE`], with [`LEAD_ON`], and with both.
+pub const PAINTS: u8 = 2 * LEAD_ON;
 pub fn paints() -> Vec<Paint> {
-    (0..2 * LEAD_ON)
+    (0..PAINTS)
         .map(|i| {
             let mut p = scheme(THEMES[(i % LINE / VARIANTS) as usize], i % VARIANTS);
             if i & LINE != 0 {

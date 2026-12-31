@@ -148,6 +148,8 @@ pub struct Near {
     wanted: Option<Vec<[i32; 2]>>,
 }
 
+/// Nothing is to be seen that is farther away, in tiles: it grows dark there (`known_yet` in `scene.wgsl`).
+pub const FARTHEST: f64 = 206.;
 /// Chunks up to this many rows from the edge of the window have only the light in the air: more needs all that is around them.
 const RIM: i32 = 1;
 /// Layers for all others, and a few more for those that linger.
@@ -474,19 +476,18 @@ impl Near {
         // a little more, as the view may turn a little
         let high = (eye.fov / 2. + 0.1).tan();
         const ROWS: i32 = 56;
-        const FAR: f64 = 206.;
         let across = (f64::from(ROWS) * aspect.clamp(0.3, 4.)) as i32;
         for j in 0..=ROWS {
             for i in 0..=across {
                 let [x, y] = [(i, across), (j, ROWS)].map(|(n, of)| 2. * f64::from(n) / f64::from(of) - 1.);
                 let way = add(ahead, add(mul(right, x * high * aspect), mul(up, y * high)));
                 let way = norm(way);
-                let far = look(eye.at, way, FAR);
+                let far = look(eye.at, way, FARTHEST);
                 // and once more where water throws it back
                 let water = -eye.at[1] / way[1].min(-1e-9);
                 if way[1] < 0. && water < far {
                     let from = add(eye.at, mul(way, water));
-                    look(from, [way[0], -way[1], way[2]], FAR - water);
+                    look(from, [way[0], -way[1], way[2]], FARTHEST - water);
                 }
             }
         }

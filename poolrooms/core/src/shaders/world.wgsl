@@ -2,10 +2,9 @@
 // A place is counted in tiles from the corner of the window of 512 x 512 tiles that is there; which one that is does not matter, as
 // the lists begin again after so many.
 
-const COLUMNS = 262144u;   // then what is in them,
+// First come the columns, then what is in each of them, and then the same as the columns, but for 8 x 8 of them at a time.
 const EXTRAS = COLUMNS;
-const COARSE = 393216u;    // then the same as the columns, but for 8 x 8 of them at a time
-const LOWEST = 32;         // tiles below the water
+const COARSE = COLUMNS + COLUMNS / 2u;
 const NOTHING = 0xffffffffu;
 
 fn column(at: vec2i) -> u32 {
@@ -126,7 +125,7 @@ fn paint_at(at: vec2i, y: f32) -> u32 {
     let i = column(at);
     let four = world[EXTRAS + (i >> 1u)];
     let two = select(four.xy, four.zw, (i & 1u) == 1u);
-    return select(two.x, two.y, y >= 22.0) >> 24u;
+    return select(two.x, two.y, y >= HALFWAY) >> 24u;
 }
 
 // Colours packed into 32 bits: nine for each, and five for how bright all of them are.

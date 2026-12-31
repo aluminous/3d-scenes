@@ -9,7 +9,6 @@ struct Shade {
     // where the sun is
     sun: vec4f,
 }
-struct Places { all: array<vec4f, 64> }
 @group(0) @binding(0) var<uniform> shade: Shade;
 @group(0) @binding(1) var<uniform> tables: Tables;
 @group(0) @binding(2) var<uniform> places: Places;
@@ -23,7 +22,7 @@ fn seen(at: vec4i, which: u32) -> vec4f {
     let place = places.all[which];
     return shade.clip * vec4f(vec3f(at.xyz) / 256.0 + vec3f(place.x, 0.0, place.y), 1.0);
 }
-fn is_sky(marks: vec4u) -> bool { return (marks.w & 128u) != 0u && tables.glows[marks.x].w == 2.0; }
+fn is_sky(marks: vec4u) -> bool { return (marks.w & GLOW) != 0u && tables.glows[marks.x].w == SKY; }
 // The sun only comes in through a pane that it stands behind.
 fn lets_in(in: Corner) -> bool { return is_sky(in.marks) && dot(in.up.xyz, shade.sun.xyz) < 0.0; }
 

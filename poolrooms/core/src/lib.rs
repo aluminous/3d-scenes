@@ -19,6 +19,7 @@ pub mod rings;
 pub mod rooms;
 pub mod scene;
 pub mod shade;
+pub mod shaders;
 pub mod shapes;
 pub mod sheet;
 pub mod site;

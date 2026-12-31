@@ -1,12 +1,9 @@
 // Everything one sees: tiles, lights and water. The same surfaces are drawn up to three times: what is under water into a picture of
 // its own, what stands above it upside down into another one, for the reflections, and then all of it as it is.
-// `scene.rs` puts a constant before this: how many times the edge of a shadow is looked at (`TAPS`).
+// `TAPS`, from `shaders.rs`: how many times the edge of a shadow is looked at.
 
-// of each chunk: where it is (x, z), the layer of its light, and a number of its own with, behind the point, how far that light has
-// taken the place of a rougher one
-struct Places { all: array<vec4f, 64> }
 // of each ring on the water: where it is (x, z), how many seconds old, and how strong. How many there are comes first in `count`.
-struct Rings { all: array<vec4f, 12>, count: vec4f }
+struct Rings { all: array<vec4f, RINGS>, count: vec4f }
 
 @group(0) @binding(2) var<uniform> places: Places;
 @group(0) @binding(3) var net_a: texture_2d<f32>;
@@ -31,8 +28,6 @@ struct Rings { all: array<vec4f, 12>, count: vec4f }
 @group(2) @binding(1) var mirror_depth: texture_depth_2d;
 @group(2) @binding(2) var under: texture_2d<f32>;
 @group(2) @binding(3) var under_depth: texture_depth_2d;
-
-const DENSE = 1.333;
 
 // ---- water ----
 
@@ -73,7 +68,7 @@ fn ring(r: f32, age: f32, much: f32, blur: f32) -> vec2f {
     let wide = long * (0.7 + 0.5 * age);
     let off = (r - 0.5 * pace * age) / wide;
     if (abs(off) > 2.6) { return vec2f(0.0); }
-    let high = (0.10 + 0.25 * much) * exp(-off * off - age * 0.7) / sqrt(1.0 + r * 0.6) * smoothstep(0.0, long * 0.4, r)
+    let high = (0.10 + 0.25 * much) * exp(-off * off - age * RINGS_FADE) / sqrt(1.0 + r * 0.6) * smoothstep(0.0, long * 0.4, r)
         * saturate(1.5 - 2.0 * blur / long);
     let course = k * (r - pace * age);
     return high * vec2f(cos(course), -k * sin(course));
@@ -101,13 +96,13 @@ fn ring_light(q: vec2f, lens: f32, blur: f32) -> f32 {
 // The net of light that waves throw. `q`: where the light passes the water. `lens`: how strong a lens they are, see `waves.rs`.
 // `blur`: how far the light of one source is spread there. 1 on average.
 fn water_light(q: vec2f, lens: f32, blur: f32) -> f32 {
-    let k = log2(max(lens, 1e-3) / 0.2) / log2(2.2);
+    let k = log2(max(lens, 1e-3) / WEAKEST_LENS) / log2(NEXT_LENS);
     let at = vec4f(clamp(k, 0.0, 7.0));
     let a = max(1.0 - abs(at - vec4f(0.0, 1.0, 2.0, 3.0)), vec4f(0.0));
     let b = max(1.0 - abs(at - vec4f(4.0, 5.0, 6.0, 7.0)), vec4f(0.0));
-    let pixels = f32(textureDimensions(net_a).x) / 32.0;
+    let pixels = f32(textureDimensions(net_a).x) / NET;
     let level = log2(max(blur * pixels, 1.0));
-    let uv = q / 32.0;
+    let uv = q / NET;
     let net = dot(textureSampleLevel(net_a, again, uv, level), a) + dot(textureSampleLevel(net_b, again, uv, level), b);
     // a little more than there is: on a screen the brightest lines cannot be as bright as they are
     return max(mix(1.0, net, smoothstep(-2.5, 0.0, k) * view.ways.z * 1.35), 0.0) * ring_light(q, lens, blur);
@@ -144,7 +139,7 @@ fn sunny_there(p: vec3f) -> f32 {
     if (hit.y == MISSED) { return 0.0; }
     let q = p + view.sun.xyz * hit.x - normal_of(hit.y) * 0.5;
     let g = glow_at(vec2i(floor(q.xz)), hit.z);
-    return select(0.0, 1.0, g >= 0 && tables.glows[max(g, 0)].w == 2.0);
+    return select(0.0, 1.0, g >= 0 && tables.glows[max(g, 0)].w == SKY);
 }
 // How far a ray may go, `far` at most, without leaving what is known.
 fn within(o: vec3f, d: vec3f, far: f32) -> f32 {
@@ -328,7 +323,7 @@ fn coat(in: Surface) -> vec3f {
     let far = length(to_eye);
     let wide = fwidth(in.tile);
     let up = normalize(in.up);
-    glows = (in.marks.w & 128u) != 0u;
+    glows = (in.marks.w & GLOW) != 0u;
     if (glows) {
         lies = vec3f(0.0);
         return glowing(in, wide);
@@ -337,8 +332,8 @@ fn coat(in: Surface) -> vec3f {
     var colour = tables.colours[in.marks.x];
     // bands of another colour
     let row = in.at.y - up.y * 0.01;
-    if ((in.marks.w & 1u) != 0u && abs(up.y) < 0.5 && row > -1.0 && row < 1.0) { colour = tables.colours[in.marks.z]; }
-    if ((in.marks.w & 2u) != 0u && abs(up.y) < 0.5) {
+    if ((in.marks.w & WATERLINE) != 0u && abs(up.y) < 0.5 && row > -1.0 && row < 1.0) { colour = tables.colours[in.marks.z]; }
+    if ((in.marks.w & LEAD) != 0u && abs(up.y) < 0.5) {
         let storey = row - select(0.0, 24.0, row > 24.0);
         if (storey > 8.0 && storey < 9.0) { colour = tables.colours[in.marks.z]; }
     }
@@ -347,7 +342,7 @@ fn coat(in: Surface) -> vec3f {
     if (plan.w != 0.0) { base = mix(base, mix(vec3f(0.40, 0.39, 0.36), colour.xyz, 0.15), joint); }
     shine = colour.w;
     // an opening that is too deep to be looked into
-    if ((in.marks.w & 4u) != 0u) {
+    if ((in.marks.w & UNLIT) != 0u) {
         base = vec3f(0.0);
         shine = 0.0;
     }
@@ -369,7 +364,7 @@ fn haze(c: vec3f, light: vec3f, far: f32) -> vec3f {
     let veil = 1.0 - exp(-far * view.ways.y);
     return mix(c, light * vec3f(0.27, 0.31, 0.32), veil) * known_yet(far);
 }
-fn known_yet(far: f32) -> f32 { return 1.0 - smoothstep(170.0, 206.0, far); }
+fn known_yet(far: f32) -> f32 { return 1.0 - smoothstep(FARTHEST - 36.0, FARTHEST, far); }
 @fragment
 fn tiles(in: Surface) -> @location(0) vec4f {
     let c = coat(in);
@@ -516,13 +511,13 @@ fn glaze(in: Surface, rays: bool) -> vec4f {
         if (rays && share > 0.004) {
             let r = reflect(v, n);
             var seen = vec3f(0.0);
-            if ((in.marks.w & 8u) != 0u) {
+            if ((in.marks.w & INSIDE) != 0u) {
                 // inside a tube rays would meet the rough pile of tiles that they take it for
                 seen = light_near(in.at, r) * 0.5;
             } else {
                 let spread = view.eye.w * 2.0 + select(0.0, bend * 2.0, plastic_);
                 // rays know what is bent only roughly, as a pile of tiles
-                let o = in.at + up * select(0.03, 0.8, (in.marks.w & 16u) != 0u);
+                let o = in.at + up * select(0.03, 0.8, (in.marks.w & BENT) != 0u);
                 seen = min(met(o, r, spread), vec3f(0.7 / max(spread, 0.01)));
             }
             c = mix(c, seen, min(share, 0.9));
@@ -550,7 +545,7 @@ fn pool(@location(0) at: vec2f, @builtin(instance_index) which: u32) -> Water {
 }
 
 fn slope_at(p: vec2f, pixel: f32) -> vec2f {
-    let uv = p / 32.0;
+    let uv = p / NET;
     // waves smaller than a pixel do not count
     let seen = saturate(1.3 - pixel * vec4f(0.10, 0.28, 0.6, 1.2));
     let a = textureSampleLevel(coarse_, again, uv, 0.0);

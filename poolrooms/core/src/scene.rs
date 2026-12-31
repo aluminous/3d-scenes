@@ -5,11 +5,12 @@ use crate::gpu::*;
 use crate::lists::slot;
 use crate::math::*;
 use crate::mesh::Corner;
-use crate::near::{Chunk, Maze, Near};
+use crate::near::{Chunk, Maze, Near, FARTHEST};
 use crate::post::{Develop, Film, Post};
 use crate::ride::{self, Tube};
 use crate::rings::{Rings, RINGS};
 use crate::shade::Shade;
+use crate::shaders;
 use crate::shapes::{Point, Shapes};
 use crate::things::{self, Drawn, Things};
 use crate::waves::Waves;
@@ -177,7 +178,7 @@ impl Scene {
         let near_layout = gpu.layout("near", both, &Near::kinds());
         let near = Near::new(&gpu, &baker, &near_layout, [eye.at[0], eye.at[2]]);
         let waves = Waves::new(&gpu, quality.nets, 160);
-        let module = gpu.module("scene", &shader(quality).each_ref().map(|s| s.as_str()));
+        let module = gpu.module("scene", shaders::scene(quality));
 
         let frame_layout = gpu.layout(
             "frame",
@@ -257,7 +258,7 @@ impl Scene {
         let surface_look =
             [surfaces("tiles", "glazed", &all, SAMPLES), surfaces("tiles for the water", "tiles", &all[..2], 1)];
         let mirror_look = quality.mirrors.then(|| surfaces("tiles that mirror", "mirrors", &all, SAMPLES));
-        let toys = gpu.module("things", &toy_shader(quality).each_ref().map(|s| s.as_str()));
+        let toys = gpu.module("things", shaders::toys(quality));
         let shapes = Shapes::new();
         let point = VertexBufferLayout {
             array_stride: size_of::<Point>() as u64,
@@ -305,7 +306,7 @@ impl Scene {
         let tube_layout = gpu.layout("tube", both, &[Kind::Uniform]);
         let tube_look = gpu.pipeline(&Look {
             label: "tube",
-            module: &gpu.module("ride", &ride_shader()),
+            module: &gpu.module("ride", shaders::ride()),
             vertex: "wall",
             fragment: Some("plastic"),
             layouts: &[&frame_layout, &tube_layout],
@@ -616,9 +617,6 @@ pub fn draw_chunk(pass: &mut RenderPass, c: &Chunk, range: std::ops::Range<u32>)
     pass.draw_indexed(range, 0, i..i + 1);
 }
 
-/// Nothing is to be seen that is farther away, in tiles. `haze` in `scene.wgsl` sees to that.
-const FARTHEST: f64 = 206.;
-
 /// Whether some of a box may be in the picture.
 pub fn in_sight(clip: &Mat4, lo: V3, hi: V3) -> bool {
     let mut beyond = [true; 5];
@@ -629,26 +627,6 @@ pub fn in_sight(clip: &Mat4, lo: V3, hi: V3) -> bool {
         }
     }
     !beyond.contains(&true)
-}
-
-/// The parts of the shader for the inside of a slide.
-pub fn ride_shader() -> [&'static str; 3] {
-    [include_str!("shaders/common.wgsl"), include_str!("shaders/view.wgsl"), include_str!("shaders/ride.wgsl")]
-}
-/// The parts of the shader that draws the maze.
-pub fn shader(quality: Quality) -> [String; 6] {
-    [
-        format!("const TAPS = {};\n", quality.taps),
-        include_str!("shaders/common.wgsl").into(),
-        include_str!("shaders/view.wgsl").into(),
-        include_str!("shaders/world.wgsl").into(),
-        include_str!("shaders/scene.wgsl").into(),
-        include_str!("shaders/things.wgsl").into(),
-    ]
-}
-/// The same for what lies around in it.
-pub fn toy_shader(quality: Quality) -> [String; 2] {
-    [shader(quality).concat(), include_str!("shaders/toys.wgsl").into()]
 }
 
 impl Canvases {
@@ -680,5 +658,16 @@ impl Canvases {
             mirror,
             under,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shaders::tests::same;
+
+    #[test]
+    fn shaders_know_the_same_fields() {
+        same!(View, "View" in shaders::ride(), clip eye ahead sun sun_under sunlight shade size ways known);
     }
 }

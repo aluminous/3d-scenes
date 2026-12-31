@@ -15,11 +15,16 @@ pub const PROBES: usize = 16 * 16 * 32;
 pub const PROBE_BYTES: u64 = PROBES as u64 * 24;
 /// For a place within a wall.
 const NOTHING: u32 = u32::MAX;
+/// Every column has two paints: one for what is lower than this, and one for the rest.
+pub const HALFWAY: i32 = 22;
+/// What rays know of a paint is the colour of these, one after the other, and that many there are for all paints.
+const PARTS: [Role; 4] = [Role::Floor, Role::Wall, Role::Ceiling, Role::PoolFloor];
+pub const BOUNCES: usize = PAINTS as usize * PARTS.len();
 
 pub struct Lists {
     /// Four words for each column, the lowest tile first.
     columns: Vec<[u32; 4]>,
-    /// Two for each: what glows in it, and its paints, one below 22 tiles and one above.
+    /// Two for each: what glows in it, and its two paints, see [`HALFWAY`].
     extras: Vec<[u32; 2]>,
     /// For 8 x 8 columns at a time: where any of them is solid.
     coarse: Vec<[u32; 4]>,
@@ -90,7 +95,7 @@ fn extra(solid: &Solid, x: i32, z: i32) -> [u32; 2] {
             u32::from(solid.paint_at([x, LOW + air.trailing_zeros() as i32, z]))
         }
     };
-    let mut two = [paint(LOW, 22) << 24, paint(22, HIGH) << 24];
+    let mut two = [paint(LOW, HALFWAY) << 24, paint(HALFWAY, HIGH) << 24];
     let mut found = 0;
     let mut y = LOW;
     while y < HIGH && found < 2 {
@@ -110,10 +115,10 @@ fn extra(solid: &Solid, x: i32, z: i32) -> [u32; 2] {
 /// What shaders know about finishes: `Tables` in `common.wgsl`.
 pub fn tables() -> Vec<[f32; 4]> {
     let mut all = COLOURS.to_vec();
-    all.extend((0..8).map(|i| LAYOUTS.get(i).copied().unwrap_or_default()));
+    all.extend(LAYOUTS);
     all.extend(GLOWS);
     for paint in paints() {
-        for role in [Role::Floor, Role::Wall, Role::Ceiling, Role::PoolFloor] {
+        for role in PARTS {
             let skin = paint.skins[role as usize];
             let [r, g, b, _] = COLOURS[skin.colour as usize];
             let [u, v, _, joint] = LAYOUTS[skin.layout as usize];
@@ -129,7 +134,20 @@ pub const JOINT: f32 = 0.4;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shaders::{self, tests::fields};
     use crate::solid::cuboid;
+
+    #[test]
+    fn shaders_know_the_same_tables() {
+        let (parts, size) = fields(&shaders::bake(), "Tables");
+        let all = [0, COLOURS.len(), LAYOUTS.len(), GLOWS.len(), BOUNCES];
+        let begins = all.iter().scan(0, |at, n| {
+            *at += n * 16;
+            Some(*at)
+        });
+        assert_eq!(parts.iter().map(|p| p.1).chain([size]).collect::<Vec<_>>(), begins.collect::<Vec<_>>());
+        assert_eq!(size, tables().len() * 16);
+    }
 
     #[test]
     fn rays_find_what_is_there() {
@@ -152,6 +170,5 @@ mod tests {
         assert_eq!(slot([-1, 9]), 15);
         let ends: Vec<_> = l.parts(63).iter().map(|(at, bytes)| at + bytes.len() as u64).collect();
         assert_eq!(ends, [COLUMNS * 16, COLUMNS * 24, BYTES]);
-        assert_eq!(tables().len(), 20 + 8 + 16 + 512);
     }
 }

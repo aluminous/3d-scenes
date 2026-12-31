@@ -3,27 +3,9 @@
 // measured on every surface (`gather`). What comes there through the water or off it is kept apart (`glint`), together with where the
 // light of the two brightest lamps or windows has passed the water: only this part shimmers when there are waves. A little smoothing (`smooth_out`) takes away the last grain.
 
-struct Job {
-    // of the chunk; w: the layer its light goes to, or how much a round of `spread` counts against those before it
-    corner: vec4f,
-    // from where to where the maze is known: x, z, x, z
-    known: vec4f,
-    // where the sun stands, seen from the air and from under water, and its light. w of the light: whether there is one
-    sun: vec4f,
-    sun_under: vec4f,
-    sunlight: vec4f,
-    // the first one to work out, the one after the last, rays for each, which round this is
-    counts: vec4u,
-    // how many flat lights there are, the lamps after them, and w: where the chunk's part of the probes begins
-    lights: vec4u,
-    // how the rays of this round are turned
-    turn_x: vec4f,
-    turn_y: vec4f,
-    turn_z: vec4f,
-}
 // `at`: its middle, w: half its area or, for a lamp, its radius. `u`, `v`: half of either side
 struct Light { at: vec4f, u: vec4f, v: vec4f, up: vec4f, glow: vec4f }
-struct Lights { all: array<Light, 84> }
+struct Lights { all: array<Light, LIGHTS> }
 
 @group(0) @binding(0) var<storage, read> world: array<vec4u>;
 @group(0) @binding(1) var<storage, read_write> probes: array<u32>;
@@ -39,7 +21,6 @@ struct Lights { all: array<Light, 84> }
 const GOLDEN = 0.61803398875;
 const BRIGHT = vec3f(0.3, 0.6, 0.1);
 const REACH = 220.0;
-const DENSE = 1.333;
 
 fn reach(o: vec3f, d: vec3f) -> f32 {
     let safe = select(d.xz, vec2f(1e-6), abs(d.xz) < vec2f(1e-6));
@@ -63,7 +44,7 @@ fn sunny(p: vec3f) -> bool {
     let q = p + job.sun.xyz * hit.x - normal_of(hit.y) * 0.5;
     let g = glow_at(vec2i(floor(q.xz)), hit.z);
     if (g < 0) { return false; }
-    return tables.glows[g].w == 2.0;
+    return tables.glows[g].w == SKY;
 }
 // Its light on a surface that looks along `n`.
 fn sun_on(p: vec3f, n: vec3f) -> vec3f {
@@ -160,7 +141,7 @@ fn spread(@builtin(global_invocation_id) id: vec3u) {
     var plus = mat3x3f(vec3f(0.0), vec3f(0.0), vec3f(0.0));
     var minus = plus;
     let rays = job.counts.z;
-    let turn = mat3x3f(job.turn_x.xyz, job.turn_y.xyz, job.turn_z.xyz);
+    let turn = mat3x3f(job.turn[0].xyz, job.turn[1].xyz, job.turn[2].xyz);
     for (var j = 0u; j < rays; j++) {
         let y = 1.0 - 2.0 * (f32(j) + 0.5) / f32(rays);
         let r = sqrt(max(1.0 - y * y, 0.0));
@@ -207,7 +188,8 @@ fn edge(a: vec3f, b: vec3f, n: vec3f) -> f32 {
     return dot(cross(from_, to), n) * angle;
 }
 // How much of what comes to `p` from all sides comes from a flat light, if nothing is in between. `n`: where the surface there looks.
-fn share_of(l: Light, p: vec3f, n: vec3f) -> f32 {
+fn share_of(k: u32, p: vec3f, n: vec3f) -> f32 {
+    let l = lights.all[k];
     let c = l.at.xyz - p;
     if (dot(c, l.up.xyz) >= 0.0) { return 0.0; }
     var a = c - l.u.xyz - l.v.xyz;
@@ -216,8 +198,8 @@ fn share_of(l: Light, p: vec3f, n: vec3f) -> f32 {
     // where its edge goes below what can be seen from there, and where it comes up again
     var sinks = vec3f(0.0);
     var rises = vec3f(0.0);
-    for (var k = 0; k < 4; k++) {
-        let b = c + select(-l.u.xyz, l.u.xyz, k < 2) + select(-l.v.xyz, l.v.xyz, k == 1 || k == 2);
+    for (var i = 0; i < 4; i++) {
+        let b = c + select(-l.u.xyz, l.u.xyz, i < 2) + select(-l.v.xyz, l.v.xyz, i == 1 || i == 2);
         let to = dot(b, n);
         if (high > 0.0 || to > 0.0) {
             let cut = a + (b - a) * clamp(high / (high - to + 1e-7), 0.0, 1.0);
@@ -238,7 +220,7 @@ fn share_of(l: Light, p: vec3f, n: vec3f) -> f32 {
 fn straight(p: vec3f, n: vec3f, turn: f32, rays: f32) -> vec3f {
     var all_ = 0.0;
     for (var k = 0u; k < job.lights.x; k++) {
-        if (lights.all[k].at.y * p.y > 0.0) { all_ += share_of(lights.all[k], p, n) * dot(lights.all[k].glow.xyz, BRIGHT); }
+        if (lights.all[k].at.y * p.y > 0.0) { all_ += share_of(k, p, n) * dot(lights.all[k].glow.xyz, BRIGHT); }
     }
     var sum = vec3f(0.0);
     // the light it is about, what would come from there, and how many rays are left for it
@@ -256,7 +238,7 @@ fn straight(p: vec3f, n: vec3f, turn: f32, rays: f32) -> vec3f {
             seen = 0.0;
             could = 0.0;
             if (l.at.y * p.y <= 0.0) { continue; }
-            light = l.glow.xyz * share_of(l, p, n);
+            light = l.glow.xyz * share_of(k - 1u, p, n);
             let bright = dot(light, BRIGHT);
             if (bright < max(1e-4, 5e-4 * all_)) { continue; }
             left = i32(clamp(rays * bright / all_, 2.0, 24.0));
@@ -368,23 +350,18 @@ fn worth(k: u32, p: vec3f, n: vec3f) -> f32 {
     return bright * size * leaves * comes / (far + size) * select(1.0, 0.06, same && p.y > 0.0);
 }
 
-// What comes from one light to `p` by way of the water.
-struct Glint {
-    // its colour; w: how bright it would be if nothing stood in between
-    light: vec4f,
-    // where it passes the water, seen from `p` (x, z), how strong a lens the waves are there, and how far apart the places are
-    way: vec4f,
-}
-const NO_GLINT = Glint(vec4f(0.0), vec4f(0.0));
+// A glint is what comes from one light to `p` by way of the water. [0]: its colour, and how bright it would be if nothing stood in
+// between. [1]: where it passes the water, seen from `p` (x, z), how strong a lens the waves are there, and how far apart the places are.
+// (No structs: handed from function to function, they once gave wrong colours on an Adreno 830.)
 
 // `lit`: what arrives there. `all`: how bright it could be; `way`, `apart`: the sums of the places, and of their squares.
-fn glint_of(lit: vec3f, all: f32, way: vec3f, apart: f32) -> Glint {
-    if (all <= 0.0) { return NO_GLINT; }
+fn glint_of(lit: vec3f, all: f32, way: vec3f, apart: f32) -> mat2x4f {
+    if (all <= 0.0) { return mat2x4f(); }
     let mean = way / all;
-    return Glint(vec4f(lit, all), vec4f(mean, sqrt(max(apart / all - dot(mean.xy, mean.xy), 0.0))));
+    return mat2x4f(vec4f(lit, all), vec4f(mean, sqrt(max(apart / all - dot(mean.xy, mean.xy), 0.0))));
 }
 
-fn by_water(k: u32, p: vec3f, n: vec3f) -> Glint {
+fn by_water(k: u32, p: vec3f, n: vec3f) -> mat2x4f {
     let l = lights.all[k];
     let lamp = k >= job.lights.x;
     let size = select(4.0 * length(l.u.xyz) * length(l.v.xyz) / 3.14159, l.at.w * l.at.w, lamp) / 16.0;
@@ -446,10 +423,10 @@ fn by_water(k: u32, p: vec3f, n: vec3f) -> Glint {
     return glint_of(lit, all_, way, apart);
 }
 // The sun, off the water. Below it, it is drawn with every frame.
-fn sun_by_water(p: vec3f, n: vec3f) -> Glint {
+fn sun_by_water(p: vec3f, n: vec3f) -> mat2x4f {
     let back = vec3f(job.sun.x, -job.sun.y, job.sun.z);
     let comes = dot(back, n);
-    if (job.sunlight.w == 0.0 || p.y <= 0.0 || comes <= 0.0) { return NO_GLINT; }
+    if (job.sunlight.w == 0.0 || p.y <= 0.0 || comes <= 0.0) { return mat2x4f(); }
     let u = across(n);
     let v = cross(n, u);
     let light = job.sunlight.xyz * (fresnel(job.sun.y) * comes / 9.0);
@@ -461,7 +438,7 @@ fn sun_by_water(p: vec3f, n: vec3f) -> Glint {
         lit += light;
     }
     let long = p.y / job.sun.y;
-    return Glint(vec4f(lit, 9.0 * dot(light, BRIGHT)), vec4f(back.xz * long, 2.0 * long, 0.0));
+    return mat2x4f(vec4f(lit, 9.0 * dot(light, BRIGHT)), vec4f(back.xz * long, 2.0 * long, 0.0));
 }
 
 fn largest(v: vec4f) -> i32 {
@@ -506,25 +483,25 @@ fn glint(@builtin(global_invocation_id) id: vec3u) {
             which.z = k;
         }
     }
-    var a = NO_GLINT;
-    var b = NO_GLINT;
-    var c = NO_GLINT;
+    var a = mat2x4f();
+    var b = mat2x4f();
+    var c = mat2x4f();
     if (best.x > 1e-4) { a = by_water(which.x, p, n); }
     if (best.y > 1e-4) { b = by_water(which.y, p, n); }
     if (best.z > 1e-4) { c = by_water(which.z, p, n); }
     let d = sun_by_water(p, n);
 
     // Two of them get a net of their own. The third brightest is taken off both, so that nothing jumps where it takes the place of one.
-    let could = vec4f(a.light.w, b.light.w, c.light.w, d.light.w);
-    let does = vec4f(dot(a.light.xyz, BRIGHT), dot(b.light.xyz, BRIGHT), dot(c.light.xyz, BRIGHT), dot(d.light.xyz, BRIGHT));
+    let could = vec4f(a[0].w, b[0].w, c[0].w, d[0].w);
+    let does = vec4f(dot(a[0].xyz, BRIGHT), dot(b[0].xyz, BRIGHT), dot(c[0].xyz, BRIGHT), dot(d[0].xyz, BRIGHT));
     let rank = does + could * 1e-3;
     let first = largest(rank);
     let left = select(rank, vec4f(-1.0), vec4i(0, 1, 2, 3) == vec4i(first));
     let second = largest(left);
     let rest = max(largest_of(select(left, vec4f(-1.0), vec4i(0, 1, 2, 3) == vec4i(second))), 0.0);
     let numbers = vec4f(vec3f(which), 1000.0);
-    var one = vec4f(pick(first, a.way, b.way, c.way, d.way));
-    var two = vec4f(pick(second, a.way, b.way, c.way, d.way));
+    var one = vec4f(pick(first, a[1], b[1], c[1], d[1]));
+    var two = vec4f(pick(second, a[1], b[1], c[1], d[1]));
     var by = max(vec2f(one_of(rank, first), one_of(rank, second)) - rest, vec2f(1e-9));
     // always in the same order, whichever of them is the brighter one here
     if (one_of(numbers, first) > one_of(numbers, second)) {
@@ -537,7 +514,7 @@ fn glint(@builtin(global_invocation_id) id: vec3u) {
     textureStore(way_a, pixel, vec4f(one.xyz, mix(one.w, two.w, share)));
     textureStore(way_b, pixel, vec4f(two.xyz, share));
     let sum = dot(rank, vec4f(1.0));
-    textureStore(shimmer, pixel, vec4f(a.light.xyz + b.light.xyz + c.light.xyz + d.light.xyz, saturate((by.x + by.y) / max(sum, 1e-9))));
+    textureStore(shimmer, pixel, vec4f(a[0].xyz + b[0].xyz + c[0].xyz + d[0].xyz, saturate((by.x + by.y) / max(sum, 1e-9))));
 }
 fn largest_of(v: vec4f) -> f32 { return max(max(v.x, v.y), max(v.z, v.w)); }
 fn one_of(v: vec4f, i: i32) -> f32 { return dot(v, select(vec4f(0.0), vec4f(1.0), vec4i(0, 1, 2, 3) == vec4i(i))); }

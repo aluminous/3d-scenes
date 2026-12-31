@@ -5,6 +5,7 @@ use crate::gpu::*;
 use crate::lists::{tables, BYTES, PROBE_BYTES};
 use crate::math::*;
 use crate::mesh::Glowing;
+use crate::shaders;
 use crate::site::Lamp;
 use wgpu::*;
 
@@ -20,6 +21,8 @@ pub struct Care {
 }
 /// So many times light is handed on from place to place.
 pub const ROUNDS: u32 = 12;
+/// How much slower light is in water than in air. That is what bends it.
+pub const DENSE: f64 = 1.333;
 
 /// The sun as it stands over one level of the maze.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,7 +34,7 @@ pub struct Sun {
 impl Sun {
     /// Where it seems to be from under water.
     pub fn under(&self) -> V3 {
-        let [x, _, z] = self.to.map(|v| v / 1.333);
+        let [x, _, z] = self.to.map(|v| v / DENSE);
         [x, (1. - x * x - z * z).sqrt(), z]
     }
 }
@@ -154,15 +157,8 @@ const JOB: u64 = size_of::<Job>() as u64;
 
 impl Baker {
     pub fn new(gpu: &Gpu, care: Care) -> Self {
-        let bake = gpu.module(
-            "bake",
-            &[
-                include_str!("shaders/common.wgsl"),
-                include_str!("shaders/world.wgsl"),
-                include_str!("shaders/bake.wgsl"),
-            ],
-        );
-        let smooth = gpu.module("smooth", &[include_str!("shaders/smooth.wgsl")]);
+        let bake = gpu.module("bake", shaders::bake());
+        let smooth = gpu.module("smooth", shaders::smooth());
         let all = ShaderStages::COMPUTE;
         let rays = gpu.layout(
             "rays",
@@ -270,4 +266,16 @@ impl Baker {
 /// All layers of a texture.
 pub fn stack_of(texture: &Texture) -> TextureView {
     texture.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shaders::tests::same;
+
+    #[test]
+    fn shaders_know_the_same_fields() {
+        same!(Job, "Job" in shaders::bake(), corner known sun sun_under sunlight counts lights turn);
+        same!(Light, "Light" in shaders::bake(), at u v up glow);
+    }
 }

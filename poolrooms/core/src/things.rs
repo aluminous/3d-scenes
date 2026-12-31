@@ -274,7 +274,7 @@ impl Live {
     }
 }
 
-/// So many can be drawn at once, and so many of them throw a shadow. Also in `things.wgsl`.
+/// So many can be drawn at once, and so many of them throw a shadow.
 pub const MOST: usize = 40;
 const SHADOWS: usize = 8;
 /// Farther away nothing is drawn, and nothing throws a shadow.
@@ -436,6 +436,15 @@ impl Things {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::QUALITIES;
+    use crate::shaders::{self, tests::same};
+
+    #[test]
+    fn shaders_know_the_same_fields() {
+        let shader = shaders::scene(QUALITIES[0]);
+        same!(One, "Thing" in shader, at turn size skins);
+        same!(List, "Things" in shader, count all);
+    }
 
     /// Water from wall to wall, with a pillar in it.
     struct Pond;

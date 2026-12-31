@@ -2,10 +2,10 @@
 
 use crate::math::*;
 
-/// So many at once. Also in `scene.wgsl`.
+/// So many at once.
 pub const RINGS: usize = 12;
 /// How much of one is gone after a second (`ring` in `scene.wgsl`), and after how many of them nothing is to be seen any more.
-const FADES: f64 = 0.7;
+pub const FADES: f64 = 0.7;
 const LASTS: f64 = 7.;
 
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +55,14 @@ impl Rings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::QUALITIES;
+    use crate::shaders::{self, tests::fields};
+
+    #[test]
+    fn shaders_know_as_many() {
+        let (_, size) = fields(&shaders::scene(QUALITIES[0]), "Rings");
+        assert_eq!(size, size_of_val(&Rings::default().list([0.; 2], 0.)));
+    }
 
     #[test]
     fn a_new_ring_takes_the_place_of_the_weakest() {

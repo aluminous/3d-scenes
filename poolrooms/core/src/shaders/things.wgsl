@@ -11,7 +11,7 @@ struct Thing {
     skins: array<vec4f, 4>,
 }
 // `count`: how many there are, and how many of them throw shadows
-struct Things { count: vec4f, all: array<Thing, 40> }
+struct Things { count: vec4f, all: array<Thing, THINGS> }
 @group(0) @binding(14) var<uniform> things: Things;
 
 fn turned(v: vec3f, q: vec4f) -> vec3f {

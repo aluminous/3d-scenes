@@ -10,7 +10,7 @@ struct Ring {
     up: vec4f,
 }
 struct Tube {
-    rings: array<Ring, 104>,
+    rings: array<Ring, TUBE_RINGS>,
     // its parts, the nearest four: where each begins, its colour, what of it lets light in, and how much of that is outside. If that
     // is less than 0: now more and now less.
     parts: array<vec4f, 4>,
@@ -24,7 +24,6 @@ struct Tube {
 
 const PI = 3.14159265;
 const TAU = 6.2831853;
-const SIDES = 48u;
 // what is nearer is not drawn
 const NEAR = 0.1;
 
@@ -41,10 +40,10 @@ struct Wall {
 fn wall(@builtin(vertex_index) i: u32) -> Wall {
     let k = i % 6u;
     let quad = i / 6u;
-    let x = quad % SIDES + select(0u, 1u, k == 1u || k == 2u || k == 4u);
-    let y = quad / SIDES + select(0u, 1u, k == 2u || k == 4u || k == 5u);
+    let x = quad % TUBE_SIDES + select(0u, 1u, k == 1u || k == 2u || k == 4u);
+    let y = quad / TUBE_SIDES + select(0u, 1u, k == 2u || k == 4u || k == 5u);
     let ring = tube.rings[y];
-    let a = TAU * f32(x) / f32(SIDES);
+    let a = TAU * f32(x) / f32(TUBE_SIDES);
     let own = vec2f(cos(a), sin(a)) * tube.more.z;
     var out: Wall;
     out.at = ring.at.xyz + ring.right.xyz * own.x + ring.up.xyz * own.y;

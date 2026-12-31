@@ -18,8 +18,9 @@ struct Ring {
 /// So many rings the tube is drawn with, and so many of these are behind whoever slides.
 pub const RINGS: usize = 104;
 const BEHIND: i32 = 34;
-/// The corners of all triangles between them, with 48 sides around.
-pub const CORNERS: u32 = (RINGS as u32 - 1) * 48 * 6;
+/// Its sides, and the corners of all triangles between those rings.
+pub const SIDES: u32 = 48;
+pub const CORNERS: u32 = (RINGS as u32 - 1) * SIDES * 6;
 /// `Tube` in `ride.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -346,6 +347,13 @@ fn bright(light: V3) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shaders::{self, tests::same};
+
+    #[test]
+    fn shaders_know_the_same_fields() {
+        same!(Ring, "Ring" in shaders::ride(), at right up);
+        same!(Tube, "Tube" in shaders::ride(), rings parts first last more);
+    }
 
     fn slide(at: V3, leaves: bool) -> Slide {
         let mut way = Track::new(at, 0.5, 0.);

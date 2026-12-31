@@ -147,10 +147,11 @@ const FLANGE: f64 = 0.75;
 const JOINT: usize = 16;
 const OPEN: usize = 14;
 const SIDES: u32 = 40;
-/// What closes a tube where one can not look any farther into it.
-const DARK: Marks = [NIGHT, SMOOTH, 0, 4];
+/// What closes a tube where one can not look any farther into it, and the mark for that: no light is ever seen on it.
+const DARK: Marks = [NIGHT, SMOOTH, 0, UNLIT];
+pub const UNLIT: u8 = 4;
 /// Added to the last mark for the inside of a tube: what rays know of it is too rough for it to mirror anything.
-const INSIDE: u8 = 8;
+pub const INSIDE: u8 = 8;
 /// Farther from the middle of a room there is nothing that belongs to it.
 const FAR: i32 = 512;
 fn turned_back(step: Step) -> Step {

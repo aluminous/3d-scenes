@@ -6,6 +6,7 @@ use crate::math::*;
 use crate::mesh::Corner;
 use crate::near::Chunk;
 use crate::scene::{draw_chunk, in_sight};
+use crate::shaders;
 use wgpu::*;
 
 /// How far it reaches from the middle, in tiles.
@@ -42,7 +43,7 @@ pub struct Shade {
 impl Shade {
     /// `side`: how many pixels wide and high its maps are.
     pub fn new(gpu: &Gpu, tables: &Buffer, places: &Buffer, side: u32) -> Self {
-        let module = gpu.module("shade", &[include_str!("shaders/common.wgsl"), include_str!("shaders/shade.wgsl")]);
+        let module = gpu.module("shade", shaders::shade());
         let all = gpu.layout("shade", ShaderStages::VERTEX, &[Kind::Uniform, Kind::Uniform, Kind::Uniform]);
         let above = gpu.layout("heights", ShaderStages::FRAGMENT, &[Kind::Depth]);
         let corners = VertexBufferLayout {
@@ -164,4 +165,15 @@ fn clip(sun: Sun, mid: V3, side: u32) -> Mat4 {
     let across = add(mul(right, whole(dot(mid, right))), mul(up, whole(dot(mid, up))));
     let at = add(across, mul(ahead, dot(mid, ahead) - 220.));
     mul4(&ortho(REACH, 0., 440.), &seen_from(at, right, up, ahead))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shaders::tests::same;
+
+    #[test]
+    fn shaders_know_the_same_fields() {
+        same!(Uniform, "Shade" in shaders::shade(), clip sun);
+    }
 }

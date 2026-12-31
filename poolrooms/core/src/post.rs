@@ -1,6 +1,7 @@
 //! From the picture of the maze to the one on the screen (`post.wgsl`): glow, a light meter, and the look of film.
 
 use crate::gpu::*;
+use crate::shaders;
 use wgpu::*;
 
 /// The longer side of the picture that glow is made of. It is always this large, so that a finer or coarser picture is not brighter.
@@ -66,9 +67,7 @@ pub struct Film {
 
 impl Post {
     pub fn new(gpu: &Gpu, format: TextureFormat) -> Self {
-        let brighter = metalfx::brighter(format);
-        let module =
-            gpu.module("post", &[&brighter, include_str!("shaders/common.wgsl"), include_str!("shaders/post.wgsl")]);
+        let module = gpu.module("post", shaders::post(format));
         let kinds = [Kind::Uniform, Kind::Texture, Kind::Texture, Kind::Texture, Kind::Sampler];
         let layout = gpu.layout("post", ShaderStages::FRAGMENT, &kinds);
         let kept = gpu.layout("kept", ShaderStages::FRAGMENT, &[Kind::Texture; 3]);
@@ -166,5 +165,16 @@ impl Post {
             step("glow", &self.grow, &film.down[i], &film.levels[i - 1], true);
         }
         step("post", &self.post, &film.last, to, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shaders::tests::same;
+
+    #[test]
+    fn shaders_know_the_same_fields() {
+        same!(Uniform, "Post" in shaders::post(TextureFormat::Rgba8Unorm), size how more);
     }
 }

@@ -1,11 +1,15 @@
 // What all shaders share. Lengths are in tiles of 15 cm.
 
+// `finish.rs`. The last: for each paint how much light four parts of a room send back: floor, wall, ceiling and pool
 struct Tables {
-    colours: array<vec4f, 20>,
-    layouts: array<vec4f, 8>,
-    glows: array<vec4f, 16>,
-    bounce: array<vec4f, 512>,
+    colours: array<vec4f, COLOURS>,
+    layouts: array<vec4f, LAYOUTS>,
+    glows: array<vec4f, GLOWS>,
+    bounce: array<vec4f, BOUNCES>,
 }
+// of each chunk: where it is (x, z), the layer of its light, and a number of its own with, behind the point, how far that light has
+// taken the place of a rougher one
+struct Places { all: array<vec4f, PLACES> }
 
 // How much of the light water takes away with every tile.
 const ABSORB = vec3f(0.066, 0.0112, 0.0085);

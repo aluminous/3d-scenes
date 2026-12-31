@@ -197,8 +197,8 @@ impl Gpu {
         })
     }
 
-    pub fn module(&self, label: &str, parts: &[&str]) -> ShaderModule {
-        let mut source = parts.concat();
+    /// `source`: one of `shaders.rs`.
+    pub fn module(&self, label: &str, mut source: String) -> ShaderModule {
         // Graphics cards leave out hidden pixels by themselves; software drivers only do so when they are told.
         let early = !source.contains("discard") && !source.contains("frag_depth");
         if early && self.device.features().contains(Features::SHADER_EARLY_DEPTH_TEST) {
