@@ -163,7 +163,9 @@ fn plant(i: VO, c: vec4f, m: vec4f) -> GOut {
     let up = vec3f(i.lie.x, sqrt(max(1.0 - dot(i.lie, i.lie), 0.02)), i.lie.y);
     return g_out(alb, mix(i.more.x, 1.0, 0.6), normalize(up + n * 0.25), 1.0, CLS_TURF, 0.55, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
   }
-  return g_out(alb, i.more.x, n, clamp(m.z, 0.35 + 0.25 * twig, 1.0), CLS_LEAF, thin, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
+  // blades point every way, though they are lit much alike: a few steps off, hardly any two mirror the sun at once
+  let matt = select(0.0, mix(0.72, 1.0, smoothstep(2.0, 12.0, 0.05 / i.pos.z)), i.layer == 0u && petal < 0.5);
+  return g_out(alb, i.more.x, n, clamp(max(m.z, matt), 0.35 + 0.25 * twig, 1.0), CLS_LEAF, thin, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
 }
 
 @fragment fn fs_blade(i: VO) -> GOut {
