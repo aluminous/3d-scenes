@@ -43,12 +43,14 @@ fn fallen(y: f32, b: vec4f) -> f32 { return sqrt(max(F.lip.y + b.x - y, 0.0) * 2
 
 fn thick(t: f32) -> f32 { return 0.30 + 0.34 * t + 0.09 * t * t; } // half of it, in metres
 
-// How far streams stray sideways at a place: they lean as they fall, and their edges are torn.
+// How far streams stray sideways at a place `s` after `t` seconds: they lean as they fall, and their edges are torn.
+fn leaning(s: f32, t: f32) -> f32 {
+  return (textureSampleLevel(t_water, s_rep, vec2f(s * 0.013 + 0.13, t * 0.07), 2.0).a - 0.5) * 4.6 * min(t * 0.35, 1.0);
+}
 fn stray(p: vec3f) -> f32 {
   let s = p.x - F.lip.x; let t = sqrt(max(F.lip.y - p.y, 0.0) * 2.0 / GRAV);
-  let lean = textureSampleLevel(t_water, s_rep, vec2f(s * 0.013 + 0.13, t * 0.07), 2.0).a - 0.5;
   let torn = textureSampleLevel(t_water, s_rep, vec2f(s * 0.052 + 0.71, t / 2.4 - F.flow.x), 1.0).a - 0.5;
-  return lean * 4.6 * min(t * 0.35, 1.0) + torn * 2.4 * sat(t * 0.6);
+  return leaning(s, t) + torn * 2.4 * sat(t * 0.6);
 }
 
 struct Drop { s: f32, t: f32, q: f32, give: f32 };

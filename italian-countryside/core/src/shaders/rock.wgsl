@@ -64,6 +64,14 @@ fn over(a: Mat, b: Mat, t: f32) -> Mat { // b shows first where it stands higher
   return Mat(mix(a.c, b.c, w), mix(a.h, b.h, w), mix(a.n, b.n, w), mix(a.rough, b.rough, w), mix(a.ao, b.ao, w));
 }
 
+// Washed stones, small and large, beside the water and on its bed. `n1`, `n2`: slow and faster noise at the place, as in `turf_at`.
+fn shingle(p: vec2f, dx: vec2f, dy: vec2f, n1: vec4f, n2: vec4f) -> Mat {
+  var r = flat_mat(M_GRAVEL, p, 1.6, dx, dy, n1.g); let coarse = flat_mat(M_STONES, p, 3.4, dx, dy, n2.r);
+  r = over(r, coarse, smoothstep(0.35, 0.65, n1.r));
+  r.c = mix(r.c, vec3f(lum(r.c)), 0.55); r.c = r.c * (0.35 + 1.1 * r.h) * vec3f(0.86, 0.86, 0.82) * mix(0.75, 1.2, n1.b);
+  return r;
+}
+
 fn steep_basis(n: vec3f) -> mat2x3f { // to the right and up along a face
   let r = normalize(vec3f(n.z, 0.0, -n.x) + vec3f(1e-4, 0.0, 0.0));
   return mat2x3f(r, cross(n, r));
@@ -95,6 +103,8 @@ fn rock_at(p: vec3f, n: vec3f, dx: vec3f, dy: vec3f, n1: vec4f, n2: vec4f, mossy
   let moss = mossy * smoothstep(0.22, 0.62, n.y + (n1.r - 0.5) * 0.7 + (r.ao - 0.8) * 0.5);
   r.c = mix(r.c, mix(vec3f(0.050, 0.070, 0.018), vec3f(0.115, 0.125, 0.038), n2.r), moss * 0.92); r.rough = mix(r.rough, 0.95, moss);
   let wet = wet_at(p) * (1.0 - moss * 0.6);
-  r.c *= mix(1.0, 0.40, wet); r.rough = mix(max(r.rough, 0.55), 0.24, wet);
+  // bumps too small to be seen spread what a wet face mirrors, or it would sparkle from afar
+  let blunt = mix(0.24, 0.52, smoothstep(0.015, 0.12, max(length(dx), length(dy))));
+  r.c *= mix(1.0, 0.40, wet); r.rough = mix(max(r.rough, 0.55), blunt, wet);
   return Rock(r, wet);
 }

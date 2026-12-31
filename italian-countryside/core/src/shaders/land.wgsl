@@ -64,6 +64,13 @@ fn lane_at(p: vec2f) -> f32 {
   return joined(joined(track, drive(p)), max(distance(p, vec2f(122.6, -829.2)) - 3.4, 0.9));
 }
 
+// How high the water stands beside the pool and the stream; elsewhere deep below the ground.
+fn level_at(p: vec2f) -> f32 {
+  let q = near_uv(p) * LAND_N - 0.5; let i = floor(q); let f = q - i; let uv = (i + 1.0) / LAND_N;
+  let v = textureGather(0, t_cover, s_clamp, uv, 2) * 255.0 + textureGather(1, t_cover, s_clamp, uv, 2) * (255.0 / 256.0) - 64.0;
+  return mix(mix(v.w, v.z, f.x), mix(v.x, v.y, f.x), f.y);
+}
+
 fn near_uv(p: vec2f) -> vec2f { return p / (LAND_N * NEAR_STEP) + 0.5; }
 fn far_uv(p: vec2f) -> vec2f { return p / (LAND_N * FAR_STEP) + 0.5; }
 

@@ -150,9 +150,7 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
   let rocky = max(cliff, mix(bare, smoothstep(0.42, 0.62, bare * 0.70 + (n2.b - 0.5) * 0.75 + (n1.r - 0.5) * 0.45), slope) - fallow);
   if (rocky > 0.0) {
     // washed stones where it is flat, and rock where it is steep
-    var r = flat_mat(M_GRAVEL, p, 1.6, dx, dy, n1.g); let coarse = flat_mat(M_STONES, p, 3.4, dx, dy, n2.r);
-    r = over(r, coarse, smoothstep(0.35, 0.65, n1.r));
-    r.c = mix(r.c, vec3f(lum(r.c)), 0.55); r.c = r.c * (0.35 + 1.1 * r.h) * vec3f(0.86, 0.86, 0.82) * mix(0.75, 1.2, n1.b);
+    var r = shingle(p, dx, dy, n1, n2);
     var steep = rock_at(i.world, n, dx3, dy3, n1, n2, 0.62);
     // it lies in steps, dark in their corners
     let step = fract((i.world.y + 0.17 * i.world.x + (n1.r - 0.5) * 7.0 + (n2.r - 0.5) * 2.4) * 0.41);
@@ -164,10 +162,13 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
     m = over(m, r, rocky * (1.0 - k)); m = over(m, steep.m, rocky * k);
     wet = rocky * mix(flat_wet, steep.wet, k); thin *= 1.0 - rocky;
   }
+  // beside the water it is dark and wet, as far as the waves reach
+  let soaked = (1.0 - far) * smoothstep(0.30, 0.04, i.world.y - level_at(p) + (n2.g - 0.5) * 0.34 + (n1.b - 0.5) * 0.20 + (m.h - 0.5) * 0.16);
+  m.c *= mix(1.0, 0.40, soaked); wet = max(wet, soaked);
   // between blades nothing shines
   let grassy = (1.0 - track) * (1.0 - rocky) * (1.0 - fallow);
   m.n = mix(m.n, sod.n, short * grassy); m.ao *= mix(1.0, sod.ao, grassy);
-  m.rough = mix(m.rough, 1.0, grassy);
+  m.rough = mix(mix(m.rough, 1.0, grassy), 0.24 + 0.3 * m.h, soaked);
   if (grassy < 0.5) { cls = CLS_SOLID; }
 
   // bumps
@@ -192,10 +193,18 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
   if (blanket > 0.0) {
     let k = crowns(p); let seen = 1.0 - smoothstep(2.5, 9.0, foot);
     let tuft = textureSampleLevel(t_noise, s_rep, p * 0.31, max(log2(foot * 0.31 * 512.0), 0.0));
-    n = normalize(mix(n, up + vec3f(k.x + (tuft.r - 0.5) * 1.4, 0.0, k.y + (tuft.b - 0.5) * 1.4) * 1.5 * seen, blanket));
+    // nearer by one sees that it is scrub, and how little light gets there between the trees
+    // (two samples turned against each other, or one would see the noise repeat)
+    let turned = vec2f(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
+    let twigs = textureSampleLevel(t_noise, s_rep, p * 0.87 + 0.6, max(log2(foot * 0.87 * 512.0) - 0.8, 0.0))
+      + textureSampleLevel(t_noise, s_rep, turned * 1.13, max(log2(foot * 1.13 * 512.0) - 0.8, 0.0)) - 0.5;
+    let b = crowns((p + (tuft.rb - 0.5) * 3.4) * 3.0 + 17.0); let scrub = 1.0 - smoothstep(0.9, 3.2, foot);
+    let round = mix(k.xy, k.xy * 0.45 + b.xy * 0.70 + (twigs.rb - 0.5) * 2.2, scrub) + (tuft.rb - 0.5) * 1.6;
+    n = normalize(mix(n, up + vec3f(round.x, 0.0, round.y) * 1.5 * seen, blanket));
     let leaf = mix(vec3f(0.036, 0.060, 0.017), vec3f(0.078, 0.104, 0.028), k.w) * (0.62 + 0.76 * tuft.g) * stand_tone(p);
-    m.c = mix(m.c, leaf * mix(0.74, mix(1.15, 0.22, k.z), seen), blanket);
-    m.ao = mix(m.ao, mix(0.7, mix(1.0, 0.35, k.z), seen), blanket);
+    let gap = mix(k.z, sat(max(k.z * 0.6, b.z * 0.85) + (0.5 - twigs.g) * 1.3), scrub);
+    m.c = mix(m.c, leaf * mix(0.74, mix(1.15, 0.22, gap), seen) * mix(1.0, 0.62, scrub), blanket);
+    m.ao = mix(m.ao, mix(0.7, mix(1.0, 0.30, gap), seen), blanket);
   }
   // the uneven tops of a sward
   if (cls == CLS_TURF) {

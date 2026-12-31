@@ -41,5 +41,8 @@ struct Out { @location(0) c: vec4f, @location(1) n: vec4f };
 
 @fragment fn fs_solid(i: VO) -> Out {
   let c = textureSample(t_mat, samp, i.uv * 16.0, i.layer);
-  return Out(vec4f(c.rgb, 1.0), vec4f(normalize(i.nrm.xyz) * 0.5 + 0.5, i.nrm.w));
+  // as grey as the bark is near by, see things.wgsl, and darker, as a crown stands round it
+  let b = c.rgb * c.rgb;
+  let grey = mix(b, vec3f(dot(b, vec3f(0.2126, 0.7152, 0.0722))), 0.55) * vec3f(0.80, 0.70, 0.62) * mix(0.55, 1.15, c.a) * 0.62;
+  return Out(vec4f(sqrt(grey), 1.0), vec4f(normalize(i.nrm.xyz) * 0.5 + 0.5, i.nrm.w));
 }

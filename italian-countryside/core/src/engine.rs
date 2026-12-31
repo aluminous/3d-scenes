@@ -22,7 +22,7 @@ use crate::stage::{Copies, Stage, World};
 use crate::visitor::{Input, VIEWS, Visitor, camera};
 use crate::water::Water;
 use crate::{afar, trees, woods};
-use glam::{UVec4, Vec2, Vec3, vec2, vec3, vec4};
+use glam::{Mat4, UVec4, Vec2, Vec3, vec2, vec3, vec4};
 use wgpu::*;
 
 /// What the visitor can change.
@@ -112,6 +112,8 @@ pub struct Engine {
     time: f64,
     /// How far the gusts have travelled, going round where their pattern repeats.
     gone: Vec2,
+    /// From 0, the picture stands still, to 1, it moves.
+    stir: f32,
     frame: Frame,
     scatter: [[UVec4; 32]; 2],
     count: u32,
@@ -120,6 +122,12 @@ pub struct Engine {
     pub built: String,
     /// The scans, kept for whoever wants to look at them.
     pub scans: [Set; 2],
+}
+
+/// By how many pixels, on average, two points beside `mid` have moved in a picture of this size.
+fn shift(before: &Mat4, now: &Mat4, mid: Vec3, side: Vec3, size: Vec2) -> f32 {
+    let far = |p: Vec3| ((now.project_point3(p) - before.project_point3(p)).truncate() * size * 0.5).length();
+    (far(mid - side) + far(mid + side)) * 0.5
 }
 
 fn halton(mut i: u32, b: u32) -> f32 {
@@ -213,6 +221,7 @@ impl Engine {
             settings: Settings::default(),
             time: 0.0,
             gone: Vec2::ZERO,
+            stir: 0.0,
             frame: Frame::default(),
             scatter: scatter(),
             count: 0,
@@ -267,7 +276,10 @@ impl Engine {
         let turn = |every: f64| (self.time / every).fract() as f32;
         f.flow = vec4(turn(2.4), turn(1.7), 46.0 * turn(46.0 / 2.6), 46.0 * turn(46.0 / (0.8 + 5.0 * 0.35)));
         f.reach = meadow::reach(self.quality.reach * self.trim).into();
-        f.look = vec4(8.0, 0.0, 1.6 / 255.0, 1.0);
+        // what moves loses fine detail in the temporal filter, which some more sharpening makes up for
+        let moved = shift(&f.vp_prev, &f.vp_cur, c.pos + c.fwd() * 25.0, c.right() * t.x * 15.0, vec2(ow, oh));
+        self.stir += (smooth(0.02, 0.25, moved) - self.stir) * (1.0 - (-dt / 0.2).exp());
+        f.look = vec4(self.stir, 0.0, 1.6 / 255.0, 1.0);
         f.scatter = self.scatter;
     }
 

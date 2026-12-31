@@ -18,10 +18,10 @@ fn load(p: vec2i) -> vec3f { return textureLoad(t_img, clamp(p, vec2i(0), vec2i(
   let px = vec2i(i.pos.xy);
   let c0 = load(px);
   let n = load(px + vec2i(0, -1)); let s = load(px + vec2i(0, 1)); let w = load(px + vec2i(-1, 0)); let e = load(px + vec2i(1, 0));
-  // sharpen by local contrast, in a compressed range so that bright spots get no rims
+  // sharpen by local contrast, in a compressed range so that bright spots get no rims; more while the picture moves
   let l0 = lum(c0); let ln = lum(n); let ls = lum(s); let lw = lum(w); let le = lum(e);
   let lo = min(l0, min(min(ln, ls), min(lw, le))); let hi = max(l0, max(max(ln, ls), max(lw, le)));
-  let amt = sqrt(sat(min(lo, 1.0) / max(hi, 1e-4))) * 0.45;
+  let amt = sqrt(sat(min(lo, 1.0) / max(hi, 1e-4))) * mix(0.45, 0.80, F.look.x);
   var c = max(c0 + (4.0 * c0 - n - s - w - e) * amt * 0.25, c0 * 0.5);
   c = mix(c, textureSampleLevel(t_bloom, s_clamp, i.uv, 0.0).rgb, 0.05);
   c *= exposure * F.look.w;

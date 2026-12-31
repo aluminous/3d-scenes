@@ -50,6 +50,16 @@ pub struct Cliff {
     pub drawn: usize,
 }
 
+/// The bed of rock at a point of the wall, by the height at which it passes behind the middle of the waterfall.
+fn bed(x: f32, y: f32) -> f32 {
+    y + 0.17 * (x - LIP.x) + 2.4 * fbm2(vec2(x / 45.0, y / 45.0), 2, 204)
+}
+
+/// How high a bed lies at `x`.
+fn height_of(bed_: f32, x: f32) -> f32 {
+    (0..5).fold(bed_ - 0.17 * (x - LIP.x), |y, _| y + bed_ - bed(x, y))
+}
+
 /// How far the rock stands out from the wall, in metres, and how much of it there is; `steep`: how much the land rises there on a metre.
 fn rock(x: f32, y: f32, steep: f32) -> (f32, f32) {
     let warp = fbm2(vec2(x / 60.0, y / 60.0), 3, 201);
@@ -58,7 +68,7 @@ fn rock(x: f32, y: f32, steep: f32) -> (f32, f32) {
     let b = fbm2(vec2(x / 15.0 + warp * 0.9, y / 48.0), 3, 203);
     let mut d = 3.4 + 5.2 * a + 2.3 * b;
     // beds of rock, each broken into blocks that stand out by different amounts
-    let lay = y + 0.17 * (x - LIP.x) + 2.4 * fbm2(vec2(x / 45.0, y / 45.0), 2, 204);
+    let lay = bed(x, y);
     for (thick, out, wide, seed) in [(6.3, 1.9, 15.0, 205u32), (2.6, 1.05, 6.5, 206), (1.5, 0.55, 3.4, 207)] {
         let k = lay / thick + 0.3 * fbm2(vec2(x / (wide * 4.0), lay / (thick * 3.0)), 2, seed + 10);
         let i = k.floor();
@@ -101,7 +111,8 @@ fn washed(s: f32) -> f32 {
     smooth(LIP_WIDE * 0.5 + 4.0, LIP_WIDE * 0.5, s.abs())
 }
 
-/// Its points row by row from below, `(columns, rows, points)`.
+/// Its points row by row from below, `(columns, rows, points)`. A row follows a bed of rock, or ledges would look like the teeth of
+/// a comb where they cross from one row to the next. Below and above the wall, all points of a column are the same.
 fn surface(land: &Land) -> (usize, usize, Vec<Vec3>) {
     let cols = (2.0 * REACH / STEP / BLOCK as f32).ceil() as usize * BLOCK + 1;
     let x_of = |i: usize| LIP.x - REACH + i as f32 * STEP;
@@ -126,16 +137,22 @@ fn surface(land: &Land) -> (usize, usize, Vec<Vec3>) {
         let s = x_of(i) - LIP.x;
         p.1 += washed(s) * (parting(s) + ledge(s).x + 0.7 * fbm2(vec2(s / 5.0, 3.3), 3, 208));
     }
-    let tall = profile.iter().map(|p| p.1 - p.2[8]).fold(0.0, f32::max) + 3.0;
-    let wall = (tall / STEP).ceil() as usize;
+    // the rock stands out over ground that may fall away
+    let below = |i: usize| {
+        let (z0, _, ys, _) = &profile[i];
+        [2.0, 7.0, 13.0].iter().map(|d| land.smooth_height(vec2(x_of(i), z0 - 6.0 + d))).fold(ys[14], f32::min) - 2.5
+    };
+    let lows: Vec<f32> = (0..cols).map(below).collect();
+    let first_bed = (0..cols).map(|i| bed(x_of(i), lows[i])).fold(f32::MAX, f32::min);
+    let last_bed = (0..cols).map(|i| bed(x_of(i), profile[i].1)).fold(f32::MIN, f32::max);
+    let wall = ((last_bed - first_bed) / STEP).ceil() as usize + 1;
     let rows = (wall + OVER.len()).div_ceil(BLOCK) * BLOCK + 1;
     let wall = rows - 1 - OVER.len();
     let mut out = vec![Vec3::ZERO; cols * rows];
     for i in 0..cols {
         let x = x_of(i);
         let (z0, hi, ys, top) = &profile[i];
-        // the rock stands out over ground that may fall away
-        let lo = [2.0, 7.0, 13.0].iter().map(|d| land.smooth_height(vec2(x, z0 - 6.0 + d))).fold(ys[14], f32::min) - 2.5;
+        let lo = lows[i];
         let (_, ahead) = scarp_foot(x);
         let n = vec2(-ahead, 1.0).normalize();
         let reached = |y: f32| {
@@ -146,8 +163,8 @@ fn surface(land: &Land) -> (usize, usize, Vec<Vec3>) {
         };
         let mut first = None;
         for j in 0..=wall {
-            let v = j as f32 / wall as f32;
-            let y = mix(lo, *hi, v);
+            let y = height_of(first_bed + j as f32 * STEP, x).clamp(lo, *hi);
+            let v = (y - lo) / (hi - lo);
             let (z, steep) = reached(y);
             // the edge itself is always rock
             let (d, whole) = rock(x, y, steep + smooth(0.90, 0.97, v));
@@ -158,7 +175,7 @@ fn surface(land: &Land) -> (usize, usize, Vec<Vec3>) {
             }
         }
         // from where it begins it goes straight down into the ground
-        if let Some(first) = first.filter(|j| *j < wall / 2) {
+        if let Some(first) = first.filter(|j| out[j * cols + i].y < 0.5 * (lo + hi)) {
             let from = out[first * cols + i];
             for j in 0..first {
                 let p = &mut out[j * cols + i];
@@ -185,13 +202,16 @@ pub struct Wall {
 impl Wall {
     pub fn new(land: &Land) -> Self {
         let (cols, rows, points) = surface(land);
-        let at = |i: usize, j: usize| points[j.min(rows - 1) * cols + i.min(cols - 1)];
+        let at = |i: usize, j: usize| points[j * cols + i.min(cols - 1)];
         let normals = (0..cols * rows)
             .map(|k| {
                 let (i, j) = (k % cols, k / cols);
                 let across = at(i + 1, j) - at(i.saturating_sub(1), j);
-                let up = at(i, j + 1) - at(i, j.saturating_sub(1));
-                across.cross(up).normalize_or(Vec3::Z)
+                // points of a column may be the same
+                let here = at(i, j);
+                let above = (j + 1..rows).map(|j| at(i, j)).find(|p| *p != here).unwrap_or(here);
+                let below = (0..j).rev().map(|j| at(i, j)).find(|p| *p != here).unwrap_or(here);
+                across.cross(above - below).normalize_or(Vec3::Z)
             })
             .collect();
         Self { cols, rows, points, normals }
@@ -207,8 +227,9 @@ impl Wall {
             let k = ((s + REACH) / STEP).clamp(0.0, self.cols as f32 - 2.0);
             let (i, f) = (k as usize, k.fract());
             let at = |i: usize| {
-                let front = (0..5).map(|j| self.points[(top - j) * self.cols + i].z).fold(f32::MIN, f32::max);
                 let edge = self.points[top * self.cols + i];
+                let front = (0..=top).rev().map(|j| self.points[j * self.cols + i]).take_while(|p| p.y > edge.y - 2.8);
+                let front = front.map(|p| p.z).fold(f32::MIN, f32::max);
                 vec3(edge.y - parting(i as f32 * STEP - REACH), front, edge.z)
             };
             at(i).lerp(at(i + 1), f)
@@ -247,7 +268,8 @@ impl Wall {
 
     /// Points where something could grow, and others for rocks that stick out: all, with which way they face.
     pub fn spots(&self) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
-        self.points.iter().copied().zip(self.normals.iter().copied())
+        let new = |k: &usize| *k < self.cols || self.points[*k] != self.points[*k - self.cols];
+        (0..self.points.len()).filter(new).map(|k| (self.points[k], self.normals[k]))
     }
 }
 
@@ -294,11 +316,13 @@ impl Cliff {
                             let v = |a: usize, b: usize| ((j + b * step) * cols + i + a * step) as u32;
                             // the shorter diagonal keeps edges sharp
                             let p = |k: u32| points[k as usize];
-                            if p(v(0, 0)).distance_squared(p(v(1, 1))) < p(v(1, 0)).distance_squared(p(v(0, 1))) {
-                                idx.extend([v(0, 0), v(1, 0), v(1, 1), v(0, 0), v(1, 1), v(0, 1)]);
+                            let two = if p(v(0, 0)).distance_squared(p(v(1, 1))) < p(v(1, 0)).distance_squared(p(v(0, 1))) {
+                                [[v(0, 0), v(1, 0), v(1, 1)], [v(0, 0), v(1, 1), v(0, 1)]]
                             } else {
-                                idx.extend([v(0, 0), v(1, 0), v(0, 1), v(1, 0), v(1, 1), v(0, 1)]);
-                            }
+                                [[v(0, 0), v(1, 0), v(0, 1)], [v(1, 0), v(1, 1), v(0, 1)]]
+                            };
+                            let real = |t: &[u32; 3]| p(t[0]) != p(t[1]) && p(t[1]) != p(t[2]) && p(t[2]) != p(t[0]);
+                            idx.extend(two.into_iter().filter(real).flatten());
                         }
                     }
                     first..idx.len() as u32
@@ -352,7 +376,7 @@ impl Cliff {
             self.draws[v].clear();
             let Some(sight) = sight else { continue };
             let level = (near > FAR || v > 3) as usize;
-            for b in self.blocks.iter().filter(|b| sight.sees_box(b.mid, b.half)) {
+            for b in self.blocks.iter().filter(|b| !b.idx[level].is_empty() && sight.sees_box(b.mid, b.half)) {
                 self.draws[v].push(b.idx[level].clone());
                 self.drawn += if v == 0 { b.idx[level].len() / 3 } else { 0 };
             }

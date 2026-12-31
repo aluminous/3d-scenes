@@ -27,7 +27,7 @@ struct Frame {
   lip: vec4f,         // the middle of the edge that the water falls from, w: half as wide as it is
   flow: vec4f,        // how far the falling water's two patterns have moved, how far the mist has risen and drifted, in metres
   reach: vec4f,       // how far the layers of the meadow go
-  look: vec4f,        // x: distance in focus, y: size of the blur, z: grain, w: exposure
+  look: vec4f,        // x: whether the picture moves, z: grain, w: exposure
   csm: array<mat4x4f, 5>,
   csm_info: array<vec4f, 5>, // texel size in metres, depth range in metres, 1 / map size
   scatter: array<vec4u, 64>, // blue noise, 32 by 32 texels of 8 bits

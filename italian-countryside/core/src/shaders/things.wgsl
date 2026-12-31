@@ -234,7 +234,9 @@ fn paint(k: u32) -> vec4f {
       ao *= mix(1.0, mix(stone.ao, soft.ao, moss), close);
     }
     alb = mix(alb, green, moss);
-    wet = wet_at(p) * (1.0 - 0.6 * moss);
+    // and where the stream laps at them
+    let lapped = smoothstep(0.09, 0.02, p.y - level_at(p.xz) + (k.g - 0.5) * 0.10);
+    wet = max(wet_at(p) * (1.0 - 0.6 * moss), lapped);
     alb *= mix(1.0, 0.42, wet); rough = mix(max(rough, 0.6), 0.22, wet);
   }
   return g_out(alb, i.more.x * ao, n, rough, CLS_SOLID, 0.0, wet, i.more.y, velocity_of(i.pos.xy, i.prev));
@@ -296,7 +298,8 @@ fn far_picture(v: VI, d: vec2f) -> Far { // `d`: towards the one who looks
   let luck = grain(i.pos.xy);
   let layer = select(i.layers.x, i.layers.y, fract(luck * 7.0 + 0.5) < i.part);
   let c = textureSampleBias(t_far_c, s_aniso, i.uv, layer, F.jitter.z); let m = textureSampleBias(t_far_n, s_aniso, i.uv, layer, F.jitter.z);
-  if (c.a < 0.22 + 0.5 * luck) { discard; }
+  // smaller pictures would let more and more of the sky through
+  if (c.a < 0.14 + 0.40 * luck) { discard; }
   // the whole crown is a ball with a bright and a dark side
   let q = vec2f(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0);
   let to = normalize(F.cam.xz - i.foot + vec2f(1e-3, 0.0));
@@ -313,8 +316,8 @@ struct FS { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) 
 @vertex fn vs_far_shadow(v: VI) -> FS {
   let to = normalize(F.sun.xz);
   let f = far_picture(v, to);
-  // behind the picture that the visitor sees, or it would throw its shadow on that
-  let back = abs(v.pos.x) * f.c.scale * 0.8;
+  // it leans back behind the picture that the visitor sees, or it would throw its shadow on that; its foot stays in place
+  let back = abs(v.pos.x) * f.c.scale * mix(1.05, 0.08, v.uv.y);
   return FS(L.vp * vec4f(f.at - vec3f(to.x, 0.0, to.y) * back, 1.0), v.uv, f.layers.x);
 }
 @fragment fn fs_far_shadow(i: FS) { if (textureSample(t_far_c, s_rep, i.uv, i.layer).a < 0.45) { discard; } }

@@ -69,7 +69,7 @@ impl Maps {
         });
         let cover = g.tex_full(
             "cover",
-            Extent3d { width: n, height: n, depth_or_array_layers: 2 },
+            Extent3d { width: n, height: n, depth_or_array_layers: 3 },
             1,
             TextureFormat::Rgba8Unorm,
             up,
@@ -78,7 +78,16 @@ impl Maps {
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let first = land.cover.iter().map(|c: &Cover| [c.tall, c.wheat, c.wood, c.bare].map(byte));
         let second = land.cover.iter().map(|c| [c.dry, c.poppies, c.daisies, c.tone].map(byte));
-        let texels: Vec<[u8; 4]> = first.chain(second).collect();
+        // how high the water stands beside pool and stream: metres above -64, and what is left in parts of 256
+        let block = |k: usize| land::along(land::STREAM, land::near_place(k % 64 * 16 + 8, k / 64 * 16 + 8)).0 < 70.0;
+        let watered: Vec<bool> = (0..64 * 64).map(block).collect();
+        let third = (0..N * N).map(|k| {
+            let (x, y) = (k % N, k / N);
+            let level = watered[y / 16 * 64 + x / 16].then(|| land::level(land::near_place(x, y), 4.0)).flatten();
+            let [high, low] = level.map_or(0, |l| ((l + 64.0) * 256.0) as u16).to_be_bytes();
+            [high, low, 0, 0]
+        });
+        let texels: Vec<[u8; 4]> = first.chain(second).chain(third).collect();
         g.queue.write_texture(
             cover.t.as_image_copy(),
             bytemuck::cast_slice(&texels),

@@ -151,7 +151,7 @@ impl Water {
             .collect();
         sheet(&rows);
 
-        let m = g.shader("water", &[wgsl!("common"), wgsl!("land"), wgsl!("gbuf"), wgsl!("water")]);
+        let m = g.shader("water", &[wgsl!("common"), wgsl!("land"), wgsl!("gbuf"), wgsl!("rock"), wgsl!("water")]);
         let attrs = vertex_attr_array![0 => Float32x3, 1 => Float32x4, 2 => Float32];
         let buffers = [Some(VertexBufferLayout { array_stride: 32, step_mode: VertexStepMode::Vertex, attributes: &attrs })];
         let pipe = g.raster(Raster {

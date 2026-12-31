@@ -297,6 +297,15 @@ pub fn stream_at(p: Vec2) -> (f32, f32) {
     ((s + uneven * smooth(60.0, 30.0, s)).max(0.0), (t + 0.085 * fbm2(p / 5.0, 2, 47) * stair(t)).min(last))
 }
 
+/// How high the water stands at a place, if the pool or the stream is no more than `beside` metres away.
+pub fn level(p: Vec2, beside: f32) -> Option<f32> {
+    if p.distance(vec2(POOL.x, POOL.z)) < POOL_R + 4.0 + beside {
+        return Some(POOL.y);
+    }
+    let (d, t) = stream_at(p);
+    (d < 12.0 + beside).then(|| stream_level(t))
+}
+
 /// Where the middle of the stream is, by the same measure as `stream_level`.
 pub fn streamed(t: f32) -> Vec2 {
     let i = (t.max(0.0) as usize).min(STREAM.len() - 2);
@@ -693,15 +702,7 @@ impl Land {
 
     /// How deep the water is, if there is any.
     pub fn water(&self, p: Vec2) -> Option<f32> {
-        let (d, t) = stream_at(p);
-        let level = if p.distance(vec2(POOL.x, POOL.z)) < POOL_R + 4.0 {
-            POOL.y
-        } else if d < 12.0 {
-            stream_level(t)
-        } else {
-            return None;
-        };
-        Some(level - self.smooth_height(p)).filter(|d| *d > 0.0)
+        Some(level(p, 0.0)? - self.smooth_height(p)).filter(|d| *d > 0.0)
     }
 
     /// How many metres of the track there are from its beginning on.
