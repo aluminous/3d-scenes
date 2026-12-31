@@ -8,6 +8,8 @@ use crate::track::{curve, sides, Step};
 pub type Marks = [u8; 4];
 /// Its first mark is not a colour but what glows.
 pub const GLOW: u8 = 128;
+/// It is bent, so rays know it only as a pile of tiles.
+pub const BENT: u8 = 16;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Form {

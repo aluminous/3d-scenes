@@ -2,7 +2,7 @@
 
 use crate::finish::{GLOWS, LAYOUTS, SMOOTH};
 use crate::math::*;
-use crate::sheet::{Form, Point, Sheet, GLOW};
+use crate::sheet::{Form, Point, Sheet, BENT, GLOW};
 use crate::site::{Lamp, PROUD};
 use crate::tiles::CHUNK;
 
@@ -231,25 +231,39 @@ fn measure(mesh: &mut Mesh, from: V3, sheet: &Sheet, places: [Vec<f64>; 2], plac
         let p = if place.turned { [p[1], p[0]] } else { p };
         [p[0] + f64::from(place.at[0]) + 0.5, p[1] + f64::from(place.at[1]) + 0.5]
     };
-    let first = mesh.corners.len();
     let [us, vs] = cuts(sheet, &places);
-    for (j, &t) in vs.iter().enumerate() {
-        for (i, &s) in us.iter().enumerate() {
-            let lap = |i: usize, n: usize, [before, after]: [f64; 2]| match i {
-                0 => -before,
-                _ if i + 1 == n => after,
-                _ => 0.,
-            };
-            let [across, along] = laps(sheet);
-            let (u, v) = (s + lap(i, us.len(), across), t + lap(j, vs.len(), along));
-            // what a ring laps over shows as a joint
-            let ring = matches!(sheet.form, Form::Ring { .. });
-            let tile = [sheet.first[0] + u, sheet.first[1] + if ring { t } else { v }];
-            mesh.corners.push(corner(from, &sheet.point(u, v), tile, pixel(s, t), sheet.marks, [0; 2]));
-        }
+    let mut marks = sheet.marks;
+    if matches!(sheet.form, Form::Bent { .. } | Form::Pipe { .. }) {
+        marks[3] |= BENT;
     }
-    let to = if sheet.under { &mut mesh.under } else { &mut mesh.above };
-    weave(to, &mesh.corners, first, [us.len(), vs.len()]);
+    // along a bend every tile is flat and looks its own way, unless there are none
+    let flat = matches!(sheet.form, Form::Bent { .. }) && marks[1] != SMOOTH;
+    let parts: Vec<&[f64]> = if flat { us.windows(2).collect() } else { vec![&us] };
+    let end = |s: f64, all: &[f64], [before, after]: [f64; 2]| match s {
+        s if s == all[0] => s - before,
+        s if s == all[all.len() - 1] => s + after,
+        _ => s,
+    };
+    let [across, along] = laps(sheet);
+    // what a ring laps over shows as a joint
+    let ring = matches!(sheet.form, Form::Ring { .. });
+    for part in parts {
+        let first = mesh.corners.len();
+        let way = flat.then(|| sheet.point((part[0] + part[1]) / 2., 0.));
+        for &t in &vs {
+            for &s in part {
+                let (u, v) = (end(s, &us, across), end(t, &vs, along));
+                let tile = [sheet.first[0] + u, sheet.first[1] + if ring { t } else { v }];
+                let mut p = sheet.point(u, v);
+                if let Some(way) = way {
+                    (p.up, p.along) = (way.up, way.along);
+                }
+                mesh.corners.push(corner(from, &p, tile, pixel(s, t), marks, [0; 2]));
+            }
+        }
+        let to = if sheet.under { &mut mesh.under } else { &mut mesh.above };
+        weave(to, &mesh.corners, first, [part.len(), vs.len()]);
+    }
 
     let [w, h] = [0, 1].map(|i| places[i].len() as u32);
     let (ahead, end) = match sheet.form {

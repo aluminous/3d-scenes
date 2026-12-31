@@ -30,7 +30,7 @@
   ],
   "sections": [
     { "name": "Place", "controls": ["show", "every", "hall", "trip", "motion"] },
-    { "name": "Mood", "controls": ["light", "waves", "haze", "sound"] },
+    { "name": "Mood", "controls": ["light", "waves", "haze"] },
     { "name": "Performance", "controls": ["performance"] }
   ]
 }

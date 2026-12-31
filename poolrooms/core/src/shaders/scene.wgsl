@@ -191,6 +191,7 @@ struct Corner {
 struct Surface {
     @builtin(position) clip: vec4f,
     @location(0) at: vec3f,
+    // every tile on a bend is flat and has one direction, plastic is as round as it looks
     @location(1) up: vec3f,
     @location(2) along: vec3f,
     @location(3) tile: vec2f,
@@ -247,7 +248,10 @@ fn tile_at(p: vec2f, wide: vec2f, plan: vec4f, seed: f32) {
     q.x += plan.z / size.x * (row - 2.0 * floor(row * 0.5));
     let w = max(wide / size, vec2f(1e-4));
     let g = plan.w / size;
-    let j = joints(q, w, g);
+    // Where they are finer than a few pixels only as much grey is left as they have on average, or they would swim. That is so sooner
+    // in the pictures that the water shows: waves bend those once more.
+    let fine = w * select(1.0, 1.7, view.ahead.w > 0.0);
+    let j = mix(joints(q, w, g), g, smoothstep(vec2f(0.22), vec2f(0.5), fine));
     joint = 1.0 - (1.0 - j.x) * (1.0 - j.y);
     own = hash3(floor(q) + seed * vec2f(157.0, 311.0));
     clear_ = saturate(1.6 - max(w.x, w.y) * 2.2);
@@ -438,12 +442,9 @@ fn mirrored(p: vec3f, r: vec3f) -> vec3f {
     return unsqueeze(textureSampleLevel(mirror, smooth_, on_screen(at), 0.0).xyz);
 }
 
-// What one sees from `p` in the direction `r` if there is no picture of it: a ray through the room, as when its light was worked out.
+// What one sees from `o` in the direction `r` if there is no picture of it: a ray through the room, as when its light was worked out.
 // `spread`: how far apart the rays of two pixels get with every tile.
-fn met(p: vec3f, r: vec3f, n: vec3f, spread: f32) -> vec3f {
-    // rays know what is bent only roughly, as a pile of tiles
-    let bent = max(max(abs(n.x), abs(n.y)), abs(n.z)) < 0.999;
-    let o = p + n * select(0.03, 0.8, bent);
+fn met(o: vec3f, r: vec3f, spread: f32) -> vec3f {
     if (is_solid(o)) { return lies * 0.5; }
     let hit = trace(o, r, within(o, r, 90.0));
     if (hit.y == MISSED) { return vec3f(0.0); }
@@ -493,17 +494,14 @@ fn glaze(in: Surface, rays: bool) -> vec4f {
     let v = normalize(in.at - view.eye.xyz);
     let far = distance(in.at, view.eye.xyz);
     if (glows) { return finish(haze(c, c * 3.2, far), 1.0, in.clip.xy); }
-    // every tile on a bend is flat, so each mirrors something else; plastic is as round as it looks
     let plastic_ = tables.layouts[in.marks.y].w == 0.0;
-    var up = normalize(cross(down, right));
-    up *= select(-1.0, 1.0, dot(up, in.up) > 0.0);
-    if (plastic_) { up = normalize(in.up); }
+    let up = normalize(in.up);
     let along = normalize(in.along);
     var side = cross(up, along);
     // which way the tiles are counted across
     side *= select(-1.0, 1.0, dot(side, right) * across.x + dot(side, down) * across.y >= 0.0);
     var n = normalize(up + along * lean.x + side * lean.y);
-    if (up.y > 0.9 && in.at.y < 4.0) {
+    if (up.y > 0.9 && in.at.y < 4.0 && !plastic_) {
         // puddles fill the joints, and what is wet is darker
         let damp = patches(in.at.xz, 3.0) * 0.65 + patches(in.at.xz, 10.0) * 0.35;
         let film = smoothstep(0.50, 0.60, damp) * step(in.at.y, 1.5);
@@ -523,7 +521,9 @@ fn glaze(in: Surface, rays: bool) -> vec4f {
                 seen = light_near(in.at, r) * 0.5;
             } else {
                 let spread = view.eye.w * 2.0 + select(0.0, bend * 2.0, plastic_);
-                seen = min(met(in.at, r, up, spread), vec3f(0.7 / max(spread, 0.01)));
+                // rays know what is bent only roughly, as a pile of tiles
+                let o = in.at + up * select(0.03, 0.8, (in.marks.w & 16u) != 0u);
+                seen = min(met(o, r, spread), vec3f(0.7 / max(spread, 0.01)));
             }
             c = mix(c, seen, min(share, 0.9));
         } else {

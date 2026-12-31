@@ -48,7 +48,7 @@ fn plastic(in: Skin, rays: bool) -> vec4f {
     let edge = grows(max(dot(n, -v), 0.0));
     let share = mix(0.045 + 0.7 * edge, 0.75 + 0.2 * edge, steel);
     var seen = light_near(in.at, r) * 0.5;
-    if (rays && in.at.y >= 0.0) { seen = min(met(in.at, r, n, bends), vec3f(0.7 / max(bends, 0.01))); }
+    if (rays && in.at.y >= 0.0) { seen = min(met(in.at + n * 0.1, r, bends), vec3f(0.7 / max(bends, 0.01))); }
     c = mix(c, seen * mix(vec3f(1.0), in.skin.xyz, steel), share);
     c += view.sunlight.xyz * (sun * share * 14.0 * smoothstep(0.985, 0.9995, dot(r, view.sun.xyz)));
     if (in.at.y < 0.0) {

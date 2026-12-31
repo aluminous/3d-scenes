@@ -10,7 +10,7 @@ const small = Math.min(screen.width, screen.height) < 700;
 const limit = (x, a, b) => Math.min(b, Math.max(a, x));
 
 // For tests: a script that runs before this one can set window.__OPT = {manual: true, quality, at, dpr}.
-// With `manual` the page stands still. It hands over the scene as window.__pool.
+// With `manual` the page stands still but for what window.__step(seconds) lets happen. It hands over the scene as window.__pool.
 const wanted = window.__OPT ?? {};
 /** Nobody sees more pixels than this to one of the page. */
 const SHARP = wanted.dpr ?? (small ? 3 : 2);
@@ -52,6 +52,16 @@ function resize() {
 
 /* ───────── each frame ───────── */
 
+/** One picture, `seconds` after the last one. */
+function step(seconds, now) {
+  resize();
+  hand.look();
+  pool.draw(seconds);
+  if (pool.tapped()) controls.tapped();
+  controls.look(now);
+  stand = pool.stand();
+}
+
 function frame(now) {
   if (pool.lost()) {
     reopen();
@@ -60,14 +70,8 @@ function frame(now) {
   const ms = document.hidden ? undefined : pool.due(now);
   // the screen may show more pictures than are asked for
   if (ms !== undefined) {
-    const dt = limit(ms/1000, 0, .1);
     try {
-      resize();
-      hand.look();
-      pool.draw(dt);
-      if (pool.tapped()) controls.tapped();
-      controls.look(now);
-      stand = pool.stand();
+      step(limit(ms/1000, 0, .1), now);
     } catch (e) {
       // better a word than a black picture
       console.error(e);
@@ -226,6 +230,7 @@ async function start() {
   hand.lift(controls.up, controls.down);
   controls.help(story, advice);
   if (wanted.manual) {
+    window.__step = seconds => step(seconds, performance.now());
     cover.remove();
     return;
   }

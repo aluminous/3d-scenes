@@ -65,7 +65,7 @@ pub struct Quality {
 /// For small phones, for phones and laptops, and for large graphics cards.
 pub const QUALITIES: [Quality; 3] = [
     Quality {
-        care: Care { side: 96, spacing: 2., rays: 96, spread: 32 },
+        care: Care { side: 112, spacing: 2., rays: 96, spread: 32 },
         shade: 1024,
         taps: 4,
         mirrors: false,
