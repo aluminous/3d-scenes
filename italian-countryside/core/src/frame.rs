@@ -18,6 +18,7 @@ pub struct Frame {
     pub fwd: Vec4,
     pub res: Vec4,
     pub out_res: Vec4,
+    /// Of this frame in ndc; by how many levels scanned pictures are read finer than the pixels, and the same as a factor.
     pub jitter: Vec4,
     pub sun: Vec4,
     pub sun_col: Vec4,

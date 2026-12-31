@@ -202,9 +202,11 @@ fn branches(s: &Sort, r: &mut Rng) -> (Vec<Node>, Vec<(Vec3, f32)>) {
             // branches leave the trunk upwards and level out, and wander on their way
             let q = nodes[k].at;
             let out = ((q.x * q.x + q.z * q.z).sqrt() / s.wide).min(1.0);
-            let bent = vec3(fbm3(q * 0.8 / step.max(0.2) * 0.3, 2, 5), fbm3(q * 0.24 / step.max(0.2), 2, 6), fbm3(q * 0.24 / step.max(0.2), 2, 7));
+            let bent =
+                vec3(fbm3(q * 0.8 / step.max(0.2) * 0.3, 2, 5), fbm3(q * 0.24 / step.max(0.2), 2, 6), fbm3(q * 0.24 / step.max(0.2), 2, 7));
             let lift = s.rise + 0.55 * (1.0 - out).powi(2) * (1.0 - s.stem);
-            let dir = (pull[k].normalize_or(Vec3::Y) + Vec3::Y * lift + bent * s.twist * 1.3 + r.dir() * s.twist * 0.22).normalize_or(Vec3::Y);
+            let dir =
+                (pull[k].normalize_or(Vec3::Y) + Vec3::Y * lift + bent * s.twist * 1.3 + r.dir() * s.twist * 0.22).normalize_or(Vec3::Y);
             if dir.dot(last[k]) > 0.985 {
                 continue;
             }
@@ -279,8 +281,18 @@ fn open(shoots: &mut [Shoot], s: &Sort) {
         let from = t.at + t.dir * size * 0.5;
         let out = vec3(t.n.x, 0.0, t.n.z).normalize_or(Vec3::X);
         let side = vec3(out.z, 0.0, -out.x);
-        let ways = [Vec3::Y, (Vec3::Y + out).normalize(), out, (side + Vec3::Y * 0.5).normalize(), (Vec3::Y * 0.5 - side).normalize(), (out - Vec3::Y * 0.6).normalize()];
-        let sum: f32 = ways.iter().map(|w| (-0.42 * (1..=4).map(|k| full.get(&key(from + *w * cell * k as f32)).copied().unwrap_or(0.0)).sum::<f32>()).exp()).sum();
+        let ways = [
+            Vec3::Y,
+            (Vec3::Y + out).normalize(),
+            out,
+            (side + Vec3::Y * 0.5).normalize(),
+            (Vec3::Y * 0.5 - side).normalize(),
+            (out - Vec3::Y * 0.6).normalize(),
+        ];
+        let sum: f32 = ways
+            .iter()
+            .map(|w| (-0.42 * (1..=4).map(|k| full.get(&key(from + *w * cell * k as f32)).copied().unwrap_or(0.0)).sum::<f32>()).exp())
+            .sum();
         t.open = sum / ways.len() as f32;
     }
 }
@@ -394,7 +406,8 @@ fn grow(s: &Sort, seed: u64, first: u8, sorts: &[Vec<Twig>]) -> Vec<Mesh> {
             let shape = vec3(1.0 / s.wide, 2.0 / (s.tall - s.clear), 1.0 / s.wide);
             let out = ((at - mid) * shape).normalize_or(Vec3::Y);
             let of_mass = (at - *mass).normalize_or(Vec3::Y);
-            let dir = (along * 0.60 + out * 0.38 + of_mass * 0.20 + Vec3::Y * s.up + r.dir() * 0.80 * s.spread.max(0.4)).normalize_or(Vec3::Y);
+            let dir =
+                (along * 0.60 + out * 0.38 + of_mass * 0.20 + Vec3::Y * s.up + r.dir() * 0.80 * s.spread.max(0.4)).normalize_or(Vec3::Y);
             // leaves turn to the light, some more than others
             let light = (Vec3::Y * 0.75 + out * 0.55 + r.dir() * 0.75).normalize_or(Vec3::Y);
             let side = dir.cross(light).normalize_or(Vec3::X);
@@ -430,12 +443,22 @@ fn grow(s: &Sort, seed: u64, first: u8, sorts: &[Vec<Twig>]) -> Vec<Mesh> {
                 });
                 continue;
             }
-            let v = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(a, b)| {
-                let p = foot + (t.dir * b + t.side * (a - 0.5)) * size;
+            // near by the picture is folded along its middle and hangs over at its end, so that it is never seen as a line
+            let fold = if level == 1 { 0.24 } else { 0.0 };
+            let mut point = |a: f32, b: f32| {
+                let back = fold * ((a - 0.5).abs() * 2.0 - 0.5) + fold * 0.7 * b * b;
+                let p = foot + (t.dir * b + t.side * (a - 0.5) - face * back) * size;
                 let l = Look { ao: ao * mix(0.86, 1.0, b), sway: t.sway + 0.20 * b, phase: t.phase, layer: first + (k % SPRAYS) as u8 };
-                m.put(p, t.n + (t.side * (a - 0.5) + t.dir * (b - 0.35)) * 0.8, 0.0, vec2(a, 1.0 - b), l)
-            });
-            m.quad(Part::Spray, v[0], v[1], v[2], v[3]);
+                m.put(p, t.n + (t.side * (a - 0.5) + t.dir * (b - 0.35)) * (0.8 + fold * 1.5), 0.0, vec2(a, 1.0 - b), l)
+            };
+            if level == 1 {
+                let v = [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (0.0, 1.0), (0.5, 1.0), (1.0, 1.0)].map(|(a, b)| point(a, b));
+                m.quad(Part::Spray, v[0], v[1], v[3], v[4]);
+                m.quad(Part::Spray, v[1], v[2], v[4], v[5]);
+            } else {
+                let v = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(a, b)| point(a, b));
+                m.quad(Part::Spray, v[0], v[1], v[2], v[3]);
+            }
         }
         levels.push(m);
     }
@@ -484,7 +507,20 @@ fn wood(m: &mut Mesh, nodes: &[Node], s: &Sort, level: usize, thin: f32, sway: &
             sways = (0..=last).filter(keep).map(|i| sways[i]).collect();
         }
         let r = path[0].1;
-        let sides = [if r > 0.14 { 18 } else if r > 0.05 { 7 } else if r > 0.018 { 5 } else { 3 }, 5, 4, 3][level];
+        let sides = [
+            if r > 0.14 {
+                18
+            } else if r > 0.05 {
+                7
+            } else if r > 0.018 {
+                5
+            } else {
+                3
+            },
+            5,
+            4,
+            3,
+        ][level];
         let around = (r * 6.28 / 1.3).round().clamp(1.0, 4.0);
         let n = path.len() - 1;
         // old trunks are uneven and widen to their roots
@@ -540,17 +576,86 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         stage.kind(levels.into_iter().zip(FAR.map(|f| f * size)).collect())
     };
     let p = &mut t.portraits;
-    t.old_oak = add(&Sort { tall: 13.5, clear: 3.3, wide: 7.6, trunk: 0.50, clumps: 92, clump: 0.21, lean: vec2(-1.2, 0.6), cards: 33000, twig: 0.27, twist: 0.9, stem: 0.16, rise: 0.30, ..OAK }, 1, p);
+    t.old_oak = add(
+        &Sort {
+            tall: 13.5,
+            clear: 3.3,
+            wide: 7.6,
+            trunk: 0.50,
+            clumps: 92,
+            clump: 0.21,
+            lean: vec2(-1.2, 0.6),
+            cards: 33000,
+            twig: 0.27,
+            twist: 0.9,
+            stem: 0.16,
+            rise: 0.30,
+            ..OAK
+        },
+        1,
+        p,
+    );
     t.oaks.push(add(&OAK, 2, p));
     t.oaks.push(add(&Sort { tall: 10.0, clear: 1.9, wide: 5.6, trunk: 0.34, clumps: 52, cards: 11600, ..OAK }, 3, p));
     t.oaks.push(add(&Sort { tall: 14.0, clear: 3.4, wide: 6.0, trunk: 0.42, shell: 0.55, rise: 0.25, ..OAK }, 4, p));
-    let elm = Sort { tall: 11.0, clear: 1.8, wide: 3.9, trunk: 0.24, clumps: 34, clump: 0.34, stem: 0.55, rise: 0.35, cells: ELM_TWIG, twig: 0.32, cards: 9000, up: 0.4, loose: 0.4, ..OAK };
+    let elm = Sort {
+        tall: 11.0,
+        clear: 1.8,
+        wide: 3.9,
+        trunk: 0.24,
+        clumps: 34,
+        clump: 0.34,
+        stem: 0.55,
+        rise: 0.35,
+        cells: ELM_TWIG,
+        twig: 0.32,
+        cards: 9000,
+        up: 0.4,
+        loose: 0.4,
+        ..OAK
+    };
     t.elms.push(add(&elm, 5, p));
     t.elms.push(add(&Sort { tall: 7.5, clear: 1.0, wide: 3.1, trunk: 0.15, ..elm }, 6, p));
-    let bush = Sort { tall: 3.1, clear: 0.15, wide: 1.9, trunk: 0.045, clumps: 22, clump: 0.42, shell: 0.5, stem: 0.4, twig: 0.25, cards: 3300, stems: 5, shoot: 1.9, leaves: 6, loose: 0.12, ..elm };
+    let bush = Sort {
+        tall: 3.1,
+        clear: 0.15,
+        wide: 1.9,
+        trunk: 0.045,
+        clumps: 22,
+        clump: 0.42,
+        shell: 0.5,
+        stem: 0.4,
+        twig: 0.25,
+        cards: 3300,
+        stems: 5,
+        shoot: 1.9,
+        leaves: 6,
+        loose: 0.12,
+        ..elm
+    };
     t.bushes.push(add(&bush, 7, p));
     t.bushes.push(add(&Sort { tall: 2.2, wide: 1.7, cells: OAK_TWIG, twig: 0.24, ..bush }, 8, p));
-    let olive = Sort { tall: 5.2, clear: 1.25, wide: 2.7, trunk: 0.25, clumps: 24, clump: 0.36, shell: 0.55, stem: 0.10, rise: 0.25, twist: 1.3, cells: OLIVE_TWIG, twig: 0.34, cards: 4000, up: 0.35, shoot: 1.8, leaves: 5, spread: 0.7, loose: 0.15, ..OAK };
+    let olive = Sort {
+        tall: 5.2,
+        clear: 1.25,
+        wide: 2.7,
+        trunk: 0.25,
+        clumps: 24,
+        clump: 0.36,
+        shell: 0.55,
+        stem: 0.10,
+        rise: 0.25,
+        twist: 1.3,
+        cells: OLIVE_TWIG,
+        twig: 0.34,
+        cards: 4000,
+        up: 0.35,
+        shoot: 1.8,
+        leaves: 5,
+        spread: 0.7,
+        loose: 0.15,
+        ..OAK
+    };
     t.olives.push(add(&olive, 9, p));
     t.olives.push(add(&Sort { tall: 4.5, clear: 1.0, wide: 2.5, trunk: 0.29, ..olive }, 10, p));
     let flame: fn(f32) -> f32 = |t| (smooth(-0.10, 0.16, t) * (1.0 - t.powf(2.1))).max(0.0).powf(0.75);
@@ -579,15 +684,98 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
     };
     t.cypresses.push(add(&cypress, 11, p));
     t.cypresses.push(add(&Sort { tall: 10.0, wide: 0.95, clumps: 90, cards: 8000, ..cypress }, 12, p));
-    let poplar = Sort { tall: 19.0, clear: 1.6, wide: 2.3, trunk: 0.27, clumps: 100, clump: 0.38, shell: 0.6, stem: 0.9, rise: 0.8, twig: 0.42, cards: 7000, cells: POPLAR_TWIG, up: 0.9, shoot: 1.8, leaves: 5, spread: 0.7, loose: 0.2, twist: 0.2, skin: 0.35, ..cypress };
+    let poplar = Sort {
+        tall: 19.0,
+        clear: 1.6,
+        wide: 2.3,
+        trunk: 0.27,
+        clumps: 100,
+        clump: 0.38,
+        shell: 0.6,
+        stem: 0.9,
+        rise: 0.8,
+        twig: 0.42,
+        cards: 7000,
+        cells: POPLAR_TWIG,
+        up: 0.9,
+        shoot: 1.8,
+        leaves: 5,
+        spread: 0.7,
+        loose: 0.2,
+        twist: 0.2,
+        skin: 0.35,
+        ..cypress
+    };
     t.poplars.push(add(&poplar, 13, p));
     let dome: fn(f32) -> f32 = |t| (1.0 - t * t * 0.92).max(0.0).sqrt() * smooth(-0.25, 0.12, t);
-    let pine = Sort { tall: 13.5, clear: 9.6, wide: 5.4, trunk: 0.33, form: dome, clumps: 58, clump: 0.21, shell: 0.35, stem: 0.10, rise: 0.10, twist: 0.35, cells: PINE_TWIG, twig: 0.42, cards: 6000, up: 0.7, shoot: 1.6, leaves: 5, spread: 0.9, loose: 0.2, ..OAK };
+    let pine = Sort {
+        tall: 13.5,
+        clear: 9.6,
+        wide: 5.4,
+        trunk: 0.33,
+        form: dome,
+        clumps: 58,
+        clump: 0.21,
+        shell: 0.35,
+        stem: 0.10,
+        rise: 0.10,
+        twist: 0.35,
+        cells: PINE_TWIG,
+        twig: 0.42,
+        cards: 6000,
+        up: 0.7,
+        shoot: 1.6,
+        leaves: 5,
+        spread: 0.9,
+        loose: 0.2,
+        ..OAK
+    };
     t.pines.push(add(&pine, 14, p));
-    let broom = Sort { tall: 1.75, clear: 0.05, wide: 1.15, trunk: 0.03, clumps: 16, clump: 0.42, stem: 0.4, stems: 7, rise: 0.6, twist: 0.2, cells: BROOM_TWIG, twig: 0.52, cards: 520, up: 0.9, shoot: 1.35, leaves: 4, spread: 0.4, loose: 0.0, ..OAK };
+    let broom = Sort {
+        tall: 1.75,
+        clear: 0.05,
+        wide: 1.15,
+        trunk: 0.03,
+        clumps: 16,
+        clump: 0.42,
+        stem: 0.4,
+        stems: 7,
+        rise: 0.6,
+        twist: 0.2,
+        cells: BROOM_TWIG,
+        twig: 0.52,
+        cards: 520,
+        up: 0.9,
+        shoot: 1.35,
+        leaves: 4,
+        spread: 0.4,
+        loose: 0.0,
+        ..OAK
+    };
     t.brooms.push(add(&broom, 15, p));
     let cone: fn(f32) -> f32 = |t| (1.02 - t).max(0.02) * smooth(-0.08, 0.05, t);
-    let fir = Sort { tall: 8.5, clear: 0.4, wide: 2.1, trunk: 0.14, form: cone, clumps: 90, clump: 0.26, shell: 0.55, stem: 0.96, rise: -0.05, twist: 0.12, cells: CYPRESS_TWIG, twig: 0.50, cards: 3000, up: 0.1, shoot: 1.7, leaves: 5, spread: 0.7, loose: 0.0, ..OAK };
+    let fir = Sort {
+        tall: 8.5,
+        clear: 0.4,
+        wide: 2.1,
+        trunk: 0.14,
+        form: cone,
+        clumps: 90,
+        clump: 0.26,
+        shell: 0.55,
+        stem: 0.96,
+        rise: -0.05,
+        twist: 0.12,
+        cells: CYPRESS_TWIG,
+        twig: 0.50,
+        cards: 3000,
+        up: 0.1,
+        shoot: 1.7,
+        leaves: 5,
+        spread: 0.7,
+        loose: 0.0,
+        ..OAK
+    };
     t.firs.push(add(&fir, 16, p));
     t
 }

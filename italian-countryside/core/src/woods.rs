@@ -134,7 +134,15 @@ pub fn plant(land: &Land, t: &Trees) -> Vec<(u16, Copy)> {
                 if luck < crowd * 0.30 && w.free(p, mix(3.0, 0.6, land::grove(p))) {
                     let dark = 0.5 + 0.5 * fbm2(p / 60.0, 2, 64);
                     let pick = w.r.f();
-                    let kinds = if pick < 0.62 { &t.oaks } else if pick < 0.90 { &t.elms } else if dark > 0.55 { &t.cypresses } else { &t.pines };
+                    let kinds = if pick < 0.62 {
+                        &t.oaks
+                    } else if pick < 0.90 {
+                        &t.elms
+                    } else if dark > 0.55 {
+                        &t.cypresses
+                    } else {
+                        &t.pines
+                    };
                     w.crowd(kinds, p, 0.60, 1.08, 3.0 * smooth(34.0, 60.0, lane));
                 } else if luck > 1.0 - crowd * 0.22 && w.free(p, 1.0) {
                     w.tree(&t.bushes, p, 0.8, 1.4);
@@ -206,7 +214,13 @@ pub fn plant(land: &Land, t: &Trees) -> Vec<(u16, Copy)> {
         let (off, _) = land::valley(p);
         let up = land.normal(p).y;
         let dry = land.water(p).is_none_or(|deep| deep < -1.5);
-        if off < 7.0 || up < 0.60 || !dry || land.lane(p).abs() < 4.5 || land.cover_at(p).bare > 0.9 || fbm2(p / 13.0, 3, 69) < mix(0.06, 0.26, smooth(0.80, 0.95, up)) {
+        if off < 7.0
+            || up < 0.60
+            || !dry
+            || land.lane(p).abs() < 4.5
+            || land.cover_at(p).bare > 0.9
+            || fbm2(p / 13.0, 3, 69) < mix(0.06, 0.26, smooth(0.80, 0.95, up))
+        {
             continue;
         }
         let kinds = if w.r.f() < 0.14 { &t.brooms } else { &t.bushes };
@@ -230,7 +244,13 @@ pub fn plant(land: &Land, t: &Trees) -> Vec<(u16, Copy)> {
             if luck < smooth(0.35, 0.8, land::wooded(p, steep)) * mix(1.0, 0.55, smooth(1800.0, 3900.0, r)) {
                 // firs and pines keep to themselves
                 let dark = fbm2(p / 90.0, 2, 68) + 0.25 * w.r.s();
-                let kinds = if near > 0.0 || dark < 0.22 { &t.oaks } else if w.r.f() < 0.7 { &t.firs } else { &t.pines };
+                let kinds = if near > 0.0 || dark < 0.22 {
+                    &t.oaks
+                } else if w.r.f() < 0.7 {
+                    &t.firs
+                } else {
+                    &t.pines
+                };
                 let more = if dark < 0.22 { 1.0 } else { 1.15 };
                 w.crowd(kinds, p, lo * more, hi * more, 3.4);
             } else if luck > 1.0 - 0.015 * (step / 25.0) * (step / 25.0) {

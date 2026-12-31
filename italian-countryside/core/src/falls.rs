@@ -57,7 +57,10 @@ impl Sheet {
                 // across it, crowded in the middle, and back from its front
                 let u = ((r.f() + r.f() + r.f() + r.f() - 2.0) * 0.73).clamp(-1.1, 1.1);
                 let b = (-(1.0 - r.f()).ln() * 0.30).min(1.4);
-                let nose = 0.16 * u.abs().powf(1.6) + 0.05 * (u * 3.1 + lumps[0]).sin() + 0.05 * (u * 7.1 + lumps[1]).sin() + 0.03 * (u * 15.8 + lumps[2]).sin();
+                let nose = 0.16 * u.abs().powf(1.6)
+                    + 0.05 * (u * 3.1 + lumps[0]).sin()
+                    + 0.05 * (u * 7.1 + lumps[1]).sin()
+                    + 0.03 * (u * 15.8 + lumps[2]).sin();
                 let p = vec2(w * (u * (0.34 + 0.85 * b.powf(0.55)) + bend * b * b), -l * (nose + b));
                 let back = strand * r.range(0.4, 1.4) * (0.35 + 1.3 * b) / LONG * all;
                 let d = vec2(back / l * w * (u * 0.55 + (r.f() + r.f() - 1.0) * 0.4), -back);
@@ -149,7 +152,8 @@ impl Falls {
         let p_veil = g.fullscreen("falls", &[&s.layout, &light.layout, &l_veil], &m, "fs", &[target(HDR)]);
         let l_up = g.layout(FS, &[B::Buf, B::Tex, B::Depth, B::Tex]);
         let m = g.shader("falls over all", &[wgsl!("common"), wgsl!("fall_lib"), wgsl!("falls_up")]);
-        let over = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::OneMinusSrcAlpha, operation: BlendOperation::Add };
+        let over =
+            BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::OneMinusSrcAlpha, operation: BlendOperation::Add };
         // the alpha of the picture is a mark for the temporal filter, which stays
         let keep = BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
         let lit = blended(HDR, BlendState { color: over, alpha: keep });

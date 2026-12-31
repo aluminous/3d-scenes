@@ -1,11 +1,9 @@
 //! Grasses and flowers of the meadow, each in several levels of detail.
 
-use crate::atlas::{
-    self, BLADES, BROME, BUTTERCUP, CORNFLOWER, CRANESBILL, Cell, DAISY, HEART, LANCE, LOBED, OAT, UMBEL, WEED,
-};
+use crate::atlas::{self, BLADES, BROME, BUTTERCUP, CORNFLOWER, CRANESBILL, Cell, DAISY, HEART, LANCE, LOBED, OAT, UMBEL, WEED};
 use crate::mesh::*;
-use crate::props::pebble;
 use crate::noise::{Rng, mix, smooth};
+use crate::props::pebble;
 use crate::stage::Stage;
 use glam::{Quat, Vec3, vec3};
 use std::f32::consts::{PI, TAU};
@@ -116,7 +114,12 @@ fn seeds(r: &mut Rng, cells: &[Cell], stems: usize, tall: f32, size: f32, fine: 
             let a = turn + c as f32 * PI * 0.5;
             let side = Quat::from_rotation_arc(Vec3::Y, dir) * vec3(a.cos(), 0.0, a.sin());
             // the panicle starts some way down the stem
-            m.leaf(cell, top.at - dir * h * 0.12, dir * h, side * w, 0.35, 0.0, if fine == 0 { 2 } else { 1 }, |_| Look { ao: 1.0, sway: 1.0, phase, ..G });
+            m.leaf(cell, top.at - dir * h * 0.12, dir * h, side * w, 0.35, 0.0, if fine == 0 { 2 } else { 1 }, |_| Look {
+                ao: 1.0,
+                sway: 1.0,
+                phase,
+                ..G
+            });
         }
     }
     m
@@ -134,7 +137,10 @@ fn poppy(m: &mut Mesh, r: &mut Rng, at: Vec3, face: Vec3, size: f32, open: f32, 
         let up = q * (out * rise.cos() + Vec3::Y * rise.sin()) * size;
         let right = q * vec3(a.cos(), 0.0, a.sin()) * size * if n == 2 { 1.9 } else { 1.18 };
         let cell = atlas::PETAL[r.below(atlas::PETAL.len())];
-        m.leaf(cell, at, up, right, r.range(0.05, 0.55), if fine == 0 { 0.30 } else { 0.0 }, [3, 1, 1][fine.min(2)], |t| Look { ao: mix(0.55, 1.0, t), ..l });
+        m.leaf(cell, at, up, right, r.range(0.05, 0.55), if fine == 0 { 0.30 } else { 0.0 }, [3, 1, 1][fine.min(2)], |t| Look {
+            ao: mix(0.55, 1.0, t),
+            ..l
+        });
     }
     if fine == 0 {
         m.disc(HEART[0], at + q * Vec3::Y * size * 0.16, face, size * 0.24, -0.15, 6, l);
@@ -199,14 +205,32 @@ fn poppy_plant(seed: u64, fine: usize) -> Mesh {
 
 /// Flowers on thin stems from one foot. `flower` sets one on its stem's end.
 #[allow(clippy::too_many_arguments)]
-fn posy(r: &mut Rng, stems: usize, tall: f32, leaves: &[Cell], leaf: f32, fine: usize, half: f32, mut flower: impl FnMut(&mut Mesh, &mut Rng, Vec3, Vec3, f32)) -> Mesh {
+fn posy(
+    r: &mut Rng,
+    stems: usize,
+    tall: f32,
+    leaves: &[Cell],
+    leaf: f32,
+    fine: usize,
+    half: f32,
+    mut flower: impl FnMut(&mut Mesh, &mut Rng, Vec3, Vec3, f32),
+) -> Mesh {
     let mut m = Mesh::default();
     if fine < 2 {
         rosette(&mut m, r, leaves, if fine == 0 { 6 } else { 3 }, leaf, 0.75, fine);
     }
     for k in 0..stems {
         let yaw = (k as f32 / stems as f32 + r.f() * 0.25) * TAU;
-        let ribs = arc(Vec3::ZERO, yaw, r.range(0.05, 0.30), r.range(-0.1, 0.35), tall * r.range(0.65, 1.05), half, [5, 2, 1][fine.min(2)], |_| 1.0);
+        let ribs = arc(
+            Vec3::ZERO,
+            yaw,
+            r.range(0.05, 0.30),
+            r.range(-0.1, 0.35),
+            tall * r.range(0.65, 1.05),
+            half,
+            [5, 2, 1][fine.min(2)],
+            |_| 1.0,
+        );
         let phase = r.f();
         stalk(&mut m, &ribs, phase, tall);
         // a small leaf or two on the stem
@@ -257,7 +281,16 @@ fn wheat(seed: u64, stems: usize, wide: f32, fine: usize, fat: f32) -> Mesh {
         let yaw = (k as f32 * 0.618 + r.f() * 0.3) * TAU;
         let foot = vec3(yaw.sin(), 0.0, -yaw.cos()) * r.f().sqrt() * wide;
         let phase = r.f();
-        let ribs = arc(foot, r.f() * TAU, r.range(0.0, 0.10), r.range(0.05, 0.4), tall * r.range(0.86, 1.06), 0.0016 * fat, [3, 1, 1, 1][fine], |_| 1.0);
+        let ribs = arc(
+            foot,
+            r.f() * TAU,
+            r.range(0.0, 0.10),
+            r.range(0.05, 0.4),
+            tall * r.range(0.86, 1.06),
+            0.0016 * fat,
+            [3, 1, 1, 1][fine],
+            |_| 1.0,
+        );
         let shade = |h: f32| Look { ao: mix(0.25, 1.0, smooth(0.15, 0.95, h / tall)), sway: (h / tall).max(0.0).powf(1.5), phase, ..G };
         if fine < 2 {
             m.stem(&ribs, BLADES[7], |t| shade(t * tall));
@@ -274,7 +307,8 @@ fn wheat(seed: u64, stems: usize, wide: f32, fine: usize, fat: f32) -> Mesh {
             1 | 2 => &[(0.0, 0.004), (0.5, 0.007), (1.0, 0.0)],
             _ => &[(0.0, 0.007), (1.0, 0.0)],
         };
-        let ear: Vec<Rib> = outline.iter().map(|(t, h)| Rib { at: top + dir * long * *t, half: h * mix(1.0, fat, 0.8), t: 0.1 + 0.8 * t }).collect();
+        let ear: Vec<Rib> =
+            outline.iter().map(|(t, h)| Rib { at: top + dir * long * *t, half: h * mix(1.0, fat, 0.8), t: 0.1 + 0.8 * t }).collect();
         m.stem(&ear, BLADES[7], |_| shade(tall));
         // beards
         for j in 0..[8, 2, 0, 0][fine] {
@@ -311,7 +345,7 @@ fn bunch(seed: u64, n: usize, wide: f32, tall: f32, mut one: impl FnMut(&mut Mes
 pub fn grow(stage: &mut Stage) -> Plants {
     let mut p = Plants::default();
     let sorts = [
-        Tuft { blades: 30, pieces: 3, tall: TALL[0], wide: 0.105, half: 0.0018, lean: 0.55, curl: 0.9 },
+        Tuft { blades: 34, pieces: 2, tall: TALL[0], wide: 0.110, half: 0.0024, lean: 0.55, curl: 0.9 },
         Tuft { blades: 20, pieces: 5, tall: TALL[1], wide: 0.075, half: 0.0021, lean: 0.42, curl: 1.15 },
         Tuft { blades: 18, pieces: 6, tall: TALL[2], wide: 0.080, half: 0.0026, lean: 0.30, curl: 1.25 },
     ];
@@ -340,7 +374,9 @@ pub fn grow(stage: &mut Stage) -> Plants {
     let far = [4.5, 12.0, 1e9];
     stage.name = "pebbles";
     for (k, layer) in [(0, 0), (1, 5)] {
-        p.pebbles[k] = (0..5).map(|v| stage.kind(vec![(pebble(950 + v, 2, layer), 3.0), (pebble(950 + v, 1, layer), 9.0), (pebble(950 + v, 0, layer), 1e9)])).collect();
+        p.pebbles[k] = (0..5)
+            .map(|v| stage.kind(vec![(pebble(950 + v, 2, layer), 3.0), (pebble(950 + v, 1, layer), 9.0), (pebble(950 + v, 0, layer), 1e9)]))
+            .collect();
     }
     for s in 0..4u64 {
         stage.name = "flowers and tall grasses";
@@ -380,7 +416,12 @@ pub fn grow(stage: &mut Stage) -> Plants {
             })
         }));
         stage.name = "wheat";
-        p.wheat[0].push(stage.kind(vec![(wheat(860 + s, 6, 0.10, 0, 1.0), 5.0), (wheat(860 + s, 6, 0.10, 1, 1.9), 8.5), (wheat(860 + s, 6, 0.10, 2, 2.3), 17.0), (wheat(860 + s, 6, 0.10, 3, 3.2), 1e9)]));
+        p.wheat[0].push(stage.kind(vec![
+            (wheat(860 + s, 6, 0.10, 0, 1.0), 5.0),
+            (wheat(860 + s, 6, 0.10, 1, 1.9), 8.5),
+            (wheat(860 + s, 6, 0.10, 2, 2.3), 17.0),
+            (wheat(860 + s, 6, 0.10, 3, 3.2), 1e9),
+        ]));
         stage.name = "wheat farther off";
         p.wheat[1].push(stage.kind(vec![(wheat(870 + s, 10, 0.33, 1, 1.9), 22.0), (wheat(870 + s, 10, 0.33, 3, 4.5), 1e9)]));
         stage.name = "wheat far off";

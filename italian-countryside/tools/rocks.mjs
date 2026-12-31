@@ -56,7 +56,7 @@ function add(label, m, triangles) {
 }
 
 for (const name of ['rock_face_01', 'rock_face_02']) for (const triangles of [6000, 1600, 360]) add(name, load(name, 0), triangles);
-for (const mesh of [0, 1, 2, 3, 4, 5]) for (const triangles of [1400, 300]) add('rock_moss_set_01 ' + mesh, load('rock_moss_set_01', mesh), triangles);
+for (const mesh of [0, 1, 2, 3, 4, 5]) for (const triangles of [4900, 1400, 300]) add('rock_moss_set_01 ' + mesh, load('rock_moss_set_01', mesh), triangles);
 const head = Buffer.alloc(4);
 head.writeUInt32LE(parts.length);
 fs.writeFileSync(HERE + '/../assets/rocks.bin', Buffer.concat([head, ...parts]));

@@ -8,6 +8,7 @@ const M_THATCH = 4;
 const M_SCHIST = 5;
 const M_LICHEN = 6;
 const M_CLODS = 11;
+const M_SWARD = 15;
 
 struct Mat { c: vec3f, h: f32, n: vec2f, rough: f32, ao: f32 };
 
@@ -38,6 +39,24 @@ fn steep_mat(k: i32, p: vec3f, n: vec3f, size: f32, dx: vec3f, dy: vec3f) -> Mat
   let gy = select(vec2f(dy.x, -dy.y), vec2f(dy.z, -dy.y), side) / size;
   let c = textureSampleGrad(t_mat_c, s_aniso, q, k, gx, gy); let m = textureSampleGrad(t_mat_n, s_aniso, q, k, gx, gy);
   return Mat(c.rgb * c.rgb, c.a, m.xy * 2.0 - 1.0, m.z, m.w);
+}
+
+// The grain of a surface on something that is seen from close by, whose own picture is too coarse for that: its colour as a share
+// of its mean, its height, how it turns the normal, and its hollows. `luck` picks the side from which the picture is laid on it.
+struct Grain { c: vec3f, h: f32, n: vec3f, ao: f32 };
+fn grain_on(k: i32, p: vec3f, n: vec3f, size: f32, dx: vec3f, dy: vec3f, luck: f32) -> Grain {
+  var w = n * n; w *= w; w /= w.x + w.y + w.z;
+  var q = p.xz; var gx = dx.xz; var gy = dy.xz; var right = vec3f(1.0, 0.0, 0.0); var up = vec3f(0.0, 0.0, -1.0);
+  if (luck > w.y) {
+    up = vec3f(0.0, 1.0, 0.0);
+    q = vec2f(p.x, -p.y); gx = vec2f(dx.x, -dx.y); gy = vec2f(dy.x, -dy.y);
+    if (luck > w.y + w.z) { right = vec3f(0.0, 0.0, 1.0); q.x = p.z; gx.x = dx.z; gy.x = dy.z; }
+  }
+  let c = textureSampleGrad(t_mat_c, s_aniso, q / size, k, gx / size, gy / size);
+  let m = textureSampleGrad(t_mat_n, s_aniso, q / size, k, gx / size, gy / size);
+  let mean = textureSampleLevel(t_mat_c, s_rep, q / size, k, 8.0);
+  let d = m.xy * 2.0 - 1.0;
+  return Grain(c.rgb * c.rgb / max(mean.rgb * mean.rgb, vec3f(0.004)), c.a - mean.a, right * d.x + up * d.y, m.w);
 }
 
 fn over(a: Mat, b: Mat, t: f32) -> Mat { // b shows first where it stands higher

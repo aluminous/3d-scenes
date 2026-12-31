@@ -185,7 +185,26 @@ impl Post {
         let b_up = bloom[1..].iter().map(one).collect();
         let b_expose = g.bind("exposure", &self.l_expose, &[R::V(&bloom[2].v), R::B(&self.ev)]);
         let b_final = [0, 1].map(|k| g.bind("final", &self.l_final, &[R::V(&hist[k].v), R::V(&bloom[0].v), R::B(&self.ev)]));
-        Targets { size, out, gbuf, depth, lit, ao, hist, seen, bloom, b_ao, b_blur, b_light, b_taa, b_first, b_down, b_up, b_expose, b_final }
+        Targets {
+            size,
+            out,
+            gbuf,
+            depth,
+            lit,
+            ao,
+            hist,
+            seen,
+            bloom,
+            b_ao,
+            b_blur,
+            b_light,
+            b_taa,
+            b_first,
+            b_down,
+            b_up,
+            b_expose,
+            b_final,
+        }
     }
 
     fn stretch(&self, g: &Gfx, s: &Shared, enc: &mut CommandEncoder, from: &Targets, hist: &[Tex; 2], seen: &[Tex; 2]) {

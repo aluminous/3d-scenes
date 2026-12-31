@@ -81,11 +81,8 @@ impl Pictures for Page {
             // the scene can do without a picture, and the page says that one is missing
             Err(_) => return,
         };
-        let from = CopyExternalImageSourceInfo {
-            source: ExternalImageSource::ImageBitmap(bitmap.clone()),
-            origin: Origin2d::ZERO,
-            flip_y: false,
-        };
+        let from =
+            CopyExternalImageSourceInfo { source: ExternalImageSource::ImageBitmap(bitmap.clone()), origin: Origin2d::ZERO, flip_y: false };
         let to_all = CopyExternalImageDestInfo {
             texture: to,
             mip_level: 0,
@@ -139,15 +136,27 @@ page_panel!(Country);
 impl Country {
     /// `tier`: 0 light, 1 medium, 2 full; `suits`: the one for this card. `get(file)` promises a picture, `tell(share, what)` hears how
     /// far the work is.
-    pub async fn open(canvas: HtmlCanvasElement, tier: usize, suits: usize, calm: bool, get: Function, tell: Function) -> Result<Country, JsValue> {
+    pub async fn open(
+        canvas: HtmlCanvasElement,
+        tier: usize,
+        suits: usize,
+        calm: bool,
+        get: Function,
+        tell: Function,
+    ) -> Result<Country, JsValue> {
         let size = [canvas.width().max(1), canvas.height().max(1)];
         let mut d = InstanceDescriptor::new_without_display_handle();
         d.backends = Backends::BROWSER_WEBGPU;
         let instance = Instance::new(d);
         let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
-        let options = RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, compatible_surface: Some(&surface), ..Default::default() };
+        let options = RequestAdapterOptions {
+            power_preference: PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        };
         let adapter = instance.request_adapter(&options).await.map_err(fail)?;
-        let (device, queue) = adapter.request_device(&DeviceDescriptor { required_limits: Limits::default(), ..Default::default() }).await.map_err(fail)?;
+        let (device, queue) =
+            adapter.request_device(&DeviceDescriptor { required_limits: Limits::default(), ..Default::default() }).await.map_err(fail)?;
         let lost = Arc::new(AtomicBool::new(false));
         let gone = lost.clone();
         device.set_device_lost_callback(move |why, message| {
@@ -175,13 +184,14 @@ impl Country {
         let quality = [Quality::low(), Quality::medium(), Quality::high()][tier.min(2)];
         let page = Page { get };
         let all = queue.clone();
-        let mut engine = Engine::build(Gfx::new(device.clone(), queue.clone()), config.format, (size[0], size[1]), quality, &page, async |k, what| {
-            let _ = tell.call2(&JsValue::NULL, &k.into(), &what.into());
-            // what is given to the card at once takes memory until it is done
-            let _ = JsFuture::from(settled(&all)).await;
-            breathe().await;
-        })
-        .await;
+        let mut engine =
+            Engine::build(Gfx::new(device.clone(), queue.clone()), config.format, (size[0], size[1]), quality, &page, async |k, what| {
+                let _ = tell.call2(&JsValue::NULL, &k.into(), &what.into());
+                // what is given to the card at once takes memory until it is done
+                let _ = JsFuture::from(settled(&all)).await;
+                breathe().await;
+            })
+            .await;
         engine.set_calm(calm);
         // the detail is given, so the pace is asked for nothing but the number of pixels
         let mut pace = Pace::new(2, Some(2));

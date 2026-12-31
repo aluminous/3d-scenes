@@ -167,15 +167,15 @@ fn plant(i: VO, c: vec4f, m: vec4f) -> GOut {
 }
 
 @fragment fn fs_blade(i: VO) -> GOut {
-  return plant(i, textureSample(t_leaf_c, s_aniso, i.uv, 0), textureSample(t_leaf_n, s_aniso, i.uv, 0));
+  return plant(i, textureSampleBias(t_leaf_c, s_aniso, i.uv, 0, F.jitter.z), textureSampleBias(t_leaf_n, s_aniso, i.uv, 0, F.jitter.z));
 }
 
 @fragment fn fs_leaf(i: VO) -> GOut {
-  let c = textureSample(t_leaf_c, s_aniso, i.uv, i.layer);
-  let m = textureSample(t_leaf_n, s_aniso, i.uv, i.layer);
+  let c = textureSampleBias(t_leaf_c, s_aniso, i.uv, i.layer, F.jitter.z);
+  let m = textureSampleBias(t_leaf_n, s_aniso, i.uv, i.layer, F.jitter.z);
   // smaller copies of the picture lose thin parts of the cut-out
   let q = i.uv * 2048.0; let foot = max(dot(dpdx(q), dpdx(q)), dot(dpdy(q), dpdy(q)));
-  if (c.a * (1.0 + 0.18 * max(0.5 * log2(foot), 0.0)) < 0.5) { discard; }
+  if (c.a * (1.0 + 0.18 * max(0.5 * log2(foot) + F.jitter.z, 0.0)) < 0.5) { discard; }
   return plant(i, c, m);
 }
 
@@ -197,8 +197,10 @@ fn paint(k: u32) -> vec4f {
 
 @fragment fn fs_solid(i: VO) -> GOut {
   let uv = i.uv * 16.0;
-  let c = textureSample(t_mat_c, s_aniso, uv, i.layer);
-  let m = textureSample(t_mat_n, s_aniso, uv, i.layer);
+  let p = world_at(i.pos.xy * F.res.zw, i.pos.z);
+  let dx = dpdx(p) * F.jitter.w; let dy = dpdy(p) * F.jitter.w;
+  let c = textureSampleBias(t_mat_c, s_aniso, uv, i.layer, F.jitter.z);
+  let m = textureSampleBias(t_mat_n, s_aniso, uv, i.layer, F.jitter.z);
   let line = fwidth(uv.y * 14.0);
   if (i.layer == 15u) {
     let k = u32(uv.x * 16.0);
@@ -208,24 +210,34 @@ fn paint(k: u32) -> vec4f {
     return g_out(c.rgb * board * i.tint.rgb, i.more.x, normalize(i.nrm), c.a, CLS_SOLID, 0.0, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
   }
   let n0 = normalize(i.nrm); let b = cross(n0, i.side); let d = m.xy * 2.0 - 1.0;
-  let n = normalize(n0 + (i.side * d.x + b * d.y) * select(1.0, 1.7, i.layer == 7u));
+  var n = normalize(n0 + (i.side * d.x + b * d.y) * select(1.0, 1.7, i.layer == 7u));
   var alb = c.rgb * c.rgb * i.tint.rgb;
   // the scanned bark is of a young tree with algae on it; old ones are grey and rough
   if (i.layer == 7u) { alb = mix(alb, vec3f(lum(alb)), 0.55) * vec3f(0.80, 0.70, 0.62) * mix(0.55, 1.15, c.a); }
   // sun and lichen have taken the red out of old tiles
   if (i.layer == 10u) { alb = mix(alb, vec3f(lum(alb)), 0.42) * vec3f(0.92, 0.86, 0.80); }
-  var rough = m.z; var wet = 0.0;
+  var rough = m.z; var wet = 0.0; var ao = m.w;
   if (i.layer >= 12u) {
     // rocks: greyer than those that were scanned, mossy on top, dark where the spray wets them
-    let p = world_at(i.pos.xy * F.res.zw, i.pos.z);
     alb = mix(alb, vec3f(lum(alb)), 0.55) * 1.05;
     let k = textureSampleLevel(t_noise, s_rep, p.xz * 0.35 + p.y * 0.2, 2.0);
-    let moss = smoothstep(0.45, 0.85, n.y + (k.r - 0.5) * 0.9) * 0.55;
-    alb = mix(alb, mix(vec3f(0.050, 0.068, 0.018), vec3f(0.105, 0.115, 0.035), k.b), moss);
+    var moss = smoothstep(0.45, 0.85, n.y + (k.r - 0.5) * 0.9) * 0.55;
+    var green = mix(vec3f(0.050, 0.068, 0.018), vec3f(0.105, 0.115, 0.035), k.b);
+    let close = smoothstep(12.0, 5.0, distance(p, F.cam.xyz));
+    if (close > 0.0) {
+      let luck = grain(i.pos.xy);
+      let stone = grain_on(M_LICHEN, p, n0, 0.95, dx, dy, luck); let soft = grain_on(M_MOSS, p, n0, 0.60, dx, dy, luck);
+      moss = mix(moss, 0.92 * smoothstep(0.42, 0.74, moss * 1.4 + (soft.h - stone.h) * 0.9), close);
+      alb *= mix(vec3f(1.0), clamp(stone.c, vec3f(0.35), vec3f(1.9)), 0.75 * close);
+      green *= mix(vec3f(1.0), clamp(vec3f(lum(soft.c)), vec3f(0.25), vec3f(2.2)) * vec3f(0.86, 0.80, 0.80), close);
+      n = normalize(n + mix(stone.n * 0.9, soft.n * 1.1, moss) * close);
+      ao *= mix(1.0, mix(stone.ao, soft.ao, moss), close);
+    }
+    alb = mix(alb, green, moss);
     wet = wet_at(p) * (1.0 - 0.6 * moss);
     alb *= mix(1.0, 0.42, wet); rough = mix(max(rough, 0.6), 0.22, wet);
   }
-  return g_out(alb, i.more.x * m.w, n, rough, CLS_SOLID, 0.0, wet, i.more.y, velocity_of(i.pos.xy, i.prev));
+  return g_out(alb, i.more.x * ao, n, rough, CLS_SOLID, 0.0, wet, i.more.y, velocity_of(i.pos.xy, i.prev));
 }
 
 // Sprays of many twigs in one picture.
@@ -238,7 +250,7 @@ fn paint(k: u32) -> vec4f {
 }
 
 @fragment fn fs_spray(i: VO) -> GOut {
-  let c = textureSample(t_far_c, s_aniso, i.uv, i.layer); let m = textureSample(t_far_n, s_aniso, i.uv, i.layer);
+  let c = textureSampleBias(t_far_c, s_aniso, i.uv, i.layer, F.jitter.z); let m = textureSampleBias(t_far_n, s_aniso, i.uv, i.layer, F.jitter.z);
   if (c.a < 0.10 + 0.74 * grain(i.pos.xy)) { discard; }
   let alb = sq3(c.rgb / c.a) * vec3f(0.98, 0.86, 0.72) * i.tint.rgb;
   let q = m.xyz / c.a * 2.0 - 1.0;
@@ -283,7 +295,7 @@ fn far_picture(v: VI, d: vec2f) -> Far { // `d`: towards the one who looks
 @fragment fn fs_far(i: FO) -> GOut {
   let luck = grain(i.pos.xy);
   let layer = select(i.layers.x, i.layers.y, fract(luck * 7.0 + 0.5) < i.part);
-  let c = textureSample(t_far_c, s_aniso, i.uv, layer); let m = textureSample(t_far_n, s_aniso, i.uv, layer);
+  let c = textureSampleBias(t_far_c, s_aniso, i.uv, layer, F.jitter.z); let m = textureSampleBias(t_far_n, s_aniso, i.uv, layer, F.jitter.z);
   if (c.a < 0.22 + 0.5 * luck) { discard; }
   // the whole crown is a ball with a bright and a dark side
   let q = vec2f(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0);

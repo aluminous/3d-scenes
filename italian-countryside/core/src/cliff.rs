@@ -80,7 +80,8 @@ fn rock(x: f32, y: f32, steep: f32) -> (f32, f32) {
 }
 
 /// Rocks that part the water at its edge, from west to east: how far from the middle, half as wide as they are, how high.
-pub const PARTS: [(f32, f32, f32); 6] = [(-14.8, 0.8, 0.9), (-9.3, 1.1, 1.2), (-2.6, 0.5, 0.6), (5.8, 1.5, 1.4), (11.6, 0.6, 0.8), (16.4, 0.8, 1.0)];
+pub const PARTS: [(f32, f32, f32); 6] =
+    [(-14.8, 0.8, 0.9), (-9.3, 1.1, 1.2), (-2.6, 0.5, 0.6), (5.8, 1.5, 1.4), (11.6, 0.6, 0.8), (16.4, 0.8, 1.0)];
 /// Between them the edge is broken into ledges: how much higher each is than the edge on the whole, and how much farther in front.
 const LEDGES: [(f32, f32); 7] = [(1.1, -1.0), (0.2, 0.9), (-0.5, -0.9), (-0.9, 0.9), (0.5, -1.4), (-0.3, 1.1), (1.2, -0.6)];
 
@@ -89,7 +90,10 @@ fn parting(s: f32) -> f32 {
 }
 
 fn ledge(s: f32) -> Vec2 {
-    PARTS.iter().zip(&LEDGES[1..]).fold(LEDGES[0].into(), |v: Vec2, ((at, half, _), next)| v.lerp((*next).into(), smooth(-half - 0.35, half + 0.35, s - at)))
+    PARTS
+        .iter()
+        .zip(&LEDGES[1..])
+        .fold(LEDGES[0].into(), |v: Vec2, ((at, half, _), next)| v.lerp((*next).into(), smooth(-half - 0.35, half + 0.35, s - at)))
 }
 
 /// 1 where the river goes over the edge.
@@ -233,7 +237,9 @@ impl Wall {
     /// Where it comes out of the ground, from west to east, and which way it faces there.
     pub fn foot(&self, land: &Land) -> Vec<(Vec3, Vec3)> {
         let up = |i: usize| {
-            let k = (0..self.rows - 1 - OVER.len()).map(|j| j * self.cols + i).find(|k| self.points[*k].y > land.height(vec2(self.points[*k].x, self.points[*k].z)))?;
+            let k = (0..self.rows - 1 - OVER.len())
+                .map(|j| j * self.cols + i)
+                .find(|k| self.points[*k].y > land.height(vec2(self.points[*k].x, self.points[*k].z)))?;
             Some((self.points[k], self.normals[k]))
         };
         (0..self.cols).filter_map(up).collect()
@@ -258,7 +264,17 @@ impl Cliff {
             .map(|k| {
                 let (i, j) = ((k % cols) as i32, (k / cols) as i32);
                 let mut hidden = 0.0;
-                for (di, dj, w) in [(3, 0, 1.0), (-3, 0, 1.0), (0, 3, 1.6), (0, -3, 0.4), (7, 0, 0.7), (-7, 0, 0.7), (0, 7, 1.2), (4, 5, 0.8), (-4, 5, 0.8)] {
+                for (di, dj, w) in [
+                    (3, 0, 1.0),
+                    (-3, 0, 1.0),
+                    (0, 3, 1.6),
+                    (0, -3, 0.4),
+                    (7, 0, 0.7),
+                    (-7, 0, 0.7),
+                    (0, 7, 1.2),
+                    (4, 5, 0.8),
+                    (-4, 5, 0.8),
+                ] {
                     let far = vec2(di as f32, dj as f32).length() * STEP;
                     hidden += w * (out(i + di, j + dj, k) / far).clamp(0.0, 1.2);
                 }

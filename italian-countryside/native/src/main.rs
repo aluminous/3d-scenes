@@ -240,7 +240,10 @@ fn main() {
         headless::save(path, [size.0, size.1], &headless::rgb(&headless::bytes(&device, &queue, &canvas, 0)));
         let mean = |n: usize| n as f32 / frames.min(4) as f32;
         let [seen, ground, cast] = drawn.map(|n| mean(n) / 1e6);
-        println!("{path}: {frames} frames in {:.2} s, {seen:.2} M triangles and {ground:.2} M of ground and rock in view, {cast:.2} M casting shadows", t.elapsed().as_secs_f32());
+        println!(
+            "{path}: {frames} frames in {:.2} s, {seen:.2} M triangles and {ground:.2} M of ground and rock in view, {cast:.2} M casting shadows",
+            t.elapsed().as_secs_f32()
+        );
         kinds.sort_by_key(|(_, [a, b])| std::cmp::Reverse(a + b));
         for (name, n) in kinds.iter().take(26) {
             let [a, b] = n.map(|n| mean(n) / 1e3);

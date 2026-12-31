@@ -67,10 +67,10 @@ impl Rocks {
         let faces = (0..2).map(|_| stage.kind(next(3).iter().map(both_sides).zip([22.0, 60.0, 1e9]).collect())).collect();
         let boulders = (0..6)
             .map(|_| {
-                let mut all = next(2);
-                let (far, farther) = (all[1].coarse(7.0), all[1].coarse(4.0));
+                let mut all = next(3);
+                let (far, farther) = (all[2].coarse(7.0), all[2].coarse(4.0));
                 all.extend([far, farther, Mesh::default()]);
-                stage.kind(all.into_iter().zip([9.0, 34.0, 110.0, 520.0, 1e9]).collect())
+                stage.kind(all.into_iter().zip([4.0, 11.0, 34.0, 110.0, 520.0, 1e9]).collect())
             })
             .collect();
         Self { faces, boulders }
@@ -119,7 +119,19 @@ impl Rocks {
                 let p = vec3(edge.x + s, edge.y + b[0] - 0.7 - 0.22 * size, edge.z + b[1] - back);
                 let tint = grey(&mut own, 0.95);
                 let lean = vec2(own.s(), own.s()) * 0.25;
-                stones.push((self.boulders[own.below(6)], Copy { pos: p, yaw: own.f() * 6.28, lean, scale: size, stretch: own.range(0.75, 1.1), tint, give: 0.0, ..Default::default() }));
+                stones.push((
+                    self.boulders[own.below(6)],
+                    Copy {
+                        pos: p,
+                        yaw: own.f() * 6.28,
+                        lean,
+                        scale: size,
+                        stretch: own.range(0.75, 1.1),
+                        tint,
+                        give: 0.0,
+                        ..Default::default()
+                    },
+                ));
             }
         }
         // along the stream, and across it where it goes down a step
@@ -172,7 +184,9 @@ impl Rocks {
             slabs.push((at + vec2(-dir.y, dir.x) * side, size, k, at - dir * 5.0));
         }
         // and on the slope from where the whole of the fall is seen
-        for (x, z, size, k) in [(106.6, -823.6, 0.62, 0), (109.4, -827.2, 0.95, 1), (104.0, -829.6, 0.8, 0), (101.0, -826.0, 0.45, 1), (108.0, -834.0, 1.1, 0)] {
+        for (x, z, size, k) in
+            [(106.6, -823.6, 0.62, 0), (109.4, -827.2, 0.95, 1), (104.0, -829.6, 0.8, 0), (101.0, -826.0, 0.45, 1), (108.0, -834.0, 1.1, 0)]
+        {
             slabs.push((vec2(x, z), size, k, vec2(108.0, -816.0)));
         }
         for k in 0..110 {
@@ -187,7 +201,15 @@ impl Rocks {
         for (p, scale, k, to) in slabs {
             let ahead = (to - p).normalize_or(Vec2::Y);
             let tint = grey(&mut r, 0.9);
-            let c = Copy { pos: land.at(p) - Vec3::Y * 1.02 * scale, yaw: ahead.x.atan2(ahead.y) + 0.35 * r.s(), scale, stretch: r.range(0.85, 1.1), tint, give: 0.0, ..Default::default() };
+            let c = Copy {
+                pos: land.at(p) - Vec3::Y * 1.02 * scale,
+                yaw: ahead.x.atan2(ahead.y) + 0.35 * r.s(),
+                scale,
+                stretch: r.range(0.85, 1.1),
+                tint,
+                give: 0.0,
+                ..Default::default()
+            };
             out.push((self.faces[k], c));
             // the scan of a wall is open at its back, where a boulder closes it
             let q = p - ahead * 1.0 * scale;
@@ -209,12 +231,35 @@ impl Rocks {
                 if luck < 0.30 {
                     let size = mix(0.10, 0.75, r.f().powi(2));
                     let tint = grey(&mut r, 0.9);
-                    let c = Copy { pos: at - Vec3::Y * 0.3 * size, yaw: r.f() * 6.28, lean: vec2(r.s(), r.s()) * 0.3, scale: size, stretch: r.range(0.8, 1.1), tint, give: 0.0, ..Default::default() };
+                    let c = Copy {
+                        pos: at - Vec3::Y * 0.3 * size,
+                        yaw: r.f() * 6.28,
+                        lean: vec2(r.s(), r.s()) * 0.3,
+                        scale: size,
+                        stretch: r.range(0.8, 1.1),
+                        tint,
+                        give: 0.0,
+                        ..Default::default()
+                    };
                     out.push((self.boulders[r.below(6)], c));
                 } else if luck < 0.85 {
-                    let kinds = if luck < 0.36 { &trees.firs } else if luck < 0.42 { &trees.brooms } else { &trees.bushes };
+                    let kinds = if luck < 0.36 {
+                        &trees.firs
+                    } else if luck < 0.42 {
+                        &trees.brooms
+                    } else {
+                        &trees.bushes
+                    };
                     let green = vec3(r.range(0.8, 1.1), 1.0, r.range(0.75, 1.0)) * r.range(0.78, 1.08);
-                    let c = Copy { pos: at - Vec3::Y * 0.1, yaw: r.f() * 6.28, scale: r.range(0.14, 0.55), stretch: r.range(0.9, 1.15), tint: green, reach: 5, ..Default::default() };
+                    let c = Copy {
+                        pos: at - Vec3::Y * 0.1,
+                        yaw: r.f() * 6.28,
+                        scale: r.range(0.14, 0.55),
+                        stretch: r.range(0.9, 1.15),
+                        tint: green,
+                        reach: 5,
+                        ..Default::default()
+                    };
                     out.push((any(kinds, &mut r), c));
                 }
             }
@@ -245,7 +290,14 @@ impl Rocks {
             let damp = smooth(LIP_WIDE * 0.5 + 1.0, LIP_WIDE * 0.5 + 6.0, from_fall);
             if n.y > 0.52 && luck > 1.0 - 0.10 * damp {
                 let green = vec3(r.range(0.8, 1.1), 1.0, r.range(0.75, 1.0)) * r.range(0.8, 1.05);
-                let c = Copy { pos: p - Vec3::Y * 0.10, yaw: r.f() * 6.28, tint: green, dry: r.range(0.0, 0.35), reach: 5, ..Default::default() };
+                let c = Copy {
+                    pos: p - Vec3::Y * 0.10,
+                    yaw: r.f() * 6.28,
+                    tint: green,
+                    dry: r.range(0.0, 0.35),
+                    reach: 5,
+                    ..Default::default()
+                };
                 if luck > 1.0 - 0.012 * damp {
                     let bush = if r.f() < 0.3 { any(&trees.firs, &mut r) } else { any(&trees.bushes, &mut r) };
                     out.push((bush, Copy { scale: r.range(0.18, 0.62), dry: 0.0, ..c }));

@@ -209,7 +209,11 @@ fn plant(land: &Land, p: &Plants, layer: usize, at: Vec2, r: &mut Rng) -> Option
             return None;
         }
         let small = [0.007, 0.012, 0.05][layer];
-        out.scale = if shore { mix([0.02, 0.04, 0.08][layer], [0.10, 0.20, 0.36][layer], r.f().powi(3)) } else { mix(small, small * 4.0, r.f().powi(4)) };
+        out.scale = if shore {
+            mix([0.02, 0.04, 0.08][layer], [0.10, 0.20, 0.36][layer], r.f().powi(3))
+        } else {
+            mix(small, small * 4.0, r.f().powi(4))
+        };
         out.pos = vec3(at.x, land.height(at) - out.scale * r.range(0.1, 0.4), at.y);
         out.lean = vec2(r.s(), r.s()) * 0.3;
         out.give = 0.0;
@@ -332,7 +336,13 @@ fn plant(land: &Land, p: &Plants, layer: usize, at: Vec2, r: &mut Rng) -> Option
     if layer < 2 && r.f() < 0.35 {
         high *= r.range(0.45, 0.8);
     }
-    let k = if high < 0.19 { 0 } else if high < 0.46 { 1 } else { 2 };
+    let k = if high < 0.19 {
+        0
+    } else if high < 0.46 {
+        1
+    } else {
+        2
+    };
     out.scale = (high / TALL[k]).clamp(0.35, 1.5);
     Some((any(&p.grass[k][far], r), out))
 }

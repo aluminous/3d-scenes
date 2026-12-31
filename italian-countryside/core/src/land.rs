@@ -7,8 +7,8 @@
 //! What is computed here for the plants is computed again in `land.wgsl` for the ground, and both have to agree.
 
 use crate::noise::*;
-use std::future::Future;
 use glam::{Vec2, Vec3, vec2, vec3};
+use std::future::Future;
 
 /// Cells along each side of both height maps.
 pub const N: usize = 1024;
@@ -563,12 +563,22 @@ impl Land {
         c = blend(c, beside, plain * (1.0 - smooth(52.0, 58.0, d)));
         // the lane of poppies: meadow on the left, wheat behind a fence on the right
         let poppy = smooth(70.0, 100.0, p.y) * (1.0 - smooth(290.0, 330.0, p.y));
-        let meadow = Cover { tall: 0.42 + 0.25 * patch, dry: 0.14 + 0.32 * broad, poppies: 0.55 * patch, daisies: 0.55, tone: 0.5, ..Default::default() };
+        let meadow = Cover {
+            tall: 0.42 + 0.25 * patch,
+            dry: 0.14 + 0.32 * broad,
+            poppies: 0.55 * patch,
+            daisies: 0.55,
+            tone: 0.5,
+            ..Default::default()
+        };
         let beside = if lane < 0.0 { meadow } else { blend(meadow, gold, smooth(7.0, 8.5, d)) };
         c = blend(c, beside, poppy * (1.0 - smooth(46.0, 58.0, d)));
         // the hill is grazed
-        let hill = smooth(88.0, 60.0, p.y) * smooth(-400.0, -360.0, p.y) * smooth(150.0, 100.0, vec2((p.x + 60.0) * 0.8, (p.y + 170.0) * 0.45).length());
-        let pasture = Cover { tall: 0.10 + 0.07 * patch, dry: 0.10 + 0.12 * broad, daisies: 0.30 * patch, tone: 0.30, ..Default::default() };
+        let hill = smooth(88.0, 60.0, p.y)
+            * smooth(-400.0, -360.0, p.y)
+            * smooth(150.0, 100.0, vec2((p.x + 60.0) * 0.8, (p.y + 170.0) * 0.45).length());
+        let pasture =
+            Cover { tall: 0.10 + 0.07 * patch, dry: 0.10 + 0.12 * broad, daisies: 0.30 * patch, tone: 0.30, ..Default::default() };
         c = blend(c, pasture, hill);
         // rough pastures at the foot of the mountain, and long thin grass in the valley
         let (into, _) = front(p);
@@ -752,11 +762,14 @@ fn wooded_at(p: Vec2, steep: f32, into: f32, valley: (f32, f32)) -> f32 {
     // the hill, the plain and the pastures stay open
     let open = smooth(330.0, 230.0, (p - vec2(-60.0, -200.0)).length()).max(smooth(250.0, 330.0, p.y) * smooth(420.0, 300.0, p.x.abs()));
     // single groves gather into the wood that covers the mountain
-    let mountain = smooth(-0.05, 0.16, patch + 0.50 * smooth(-90.0, 50.0, into) - 0.34) * smooth(520.0, 380.0, into) * smooth(-200.0, -80.0, into);
+    let mountain =
+        smooth(-0.05, 0.16, patch + 0.50 * smooth(-90.0, 50.0, into) - 0.34) * smooth(520.0, 380.0, into) * smooth(-200.0, -80.0, into);
     let grove = grove_at(valley);
     let floor = smooth(9.0, -3.0, valley.0 + 14.0 * patch) * (1.0 - grove);
     let fall = smooth(74.0, 48.0, p.distance(vec2(LIP.x, LIP.z + 24.0)));
-    ((hills.max(slopes) * (1.0 - open)).max(slopes * 0.9).max(mountain).max(grove * 0.92)) * (1.0 - fall.max(floor)) * smooth(1.75, 1.25, steep)
+    ((hills.max(slopes) * (1.0 - open)).max(slopes * 0.9).max(mountain).max(grove * 0.92))
+        * (1.0 - fall.max(floor))
+        * smooth(1.75, 1.25, steep)
 }
 
 /// Metres into the mountain from its foot, and how high it rises there.
@@ -826,7 +839,10 @@ pub fn shape(p: Vec2) -> f32 {
             let bent = p.x + 0.3 * d + 40.0 * fbm2(p / 120.0, 2, 38);
             let gully = fbm2(vec2(bent / 82.0, d / 420.0), 3, 33) * 24.0 + fbm2(p / 34.0, 3, 39) * 4.0;
             let back = (d - wide).max(0.0);
-            h += high * up + gully * (4.0 * t * (1.0 - t)).min(1.0) + 0.10 * back.min(900.0) + 13.0 * fbm2(p / 130.0, 3, 34) * smooth(0.0, 120.0, back);
+            h += high * up
+                + gully * (4.0 * t * (1.0 - t)).min(1.0)
+                + 0.10 * back.min(900.0)
+                + 13.0 * fbm2(p / 130.0, 3, 34) * smooth(0.0, 120.0, back);
         }
     }
     let aside = (p.x - LIP.x).abs();
@@ -868,7 +884,12 @@ pub fn shape(p: Vec2) -> f32 {
     let front = smooth(-3.0, 6.0, p.y - foot);
     if s < 90.0 && front > 0.0 {
         h = mix(h, smax(h, water + 0.7 + 0.012 * s, 1.5), front * smooth(85.0, 45.0, s));
-        let bank = water + if s < 4.6 { (-0.85 + 0.045 * s * s) * (1.0 - 0.6 * stream_white(t)) } else { 0.1 + 0.9 * smooth(4.6, 10.0, s) + (s - 4.6).powf(1.4) * 0.05 + 0.6 * (s - 26.0).max(0.0) };
+        let bank = water
+            + if s < 4.6 {
+                (-0.85 + 0.045 * s * s) * (1.0 - 0.6 * stream_white(t))
+            } else {
+                0.1 + 0.9 * smooth(4.6, 10.0, s) + (s - 4.6).powf(1.4) * 0.05 + 0.6 * (s - 26.0).max(0.0)
+            };
         h = mix(h, smin(h, bank, 1.2), front * smooth(90.0, 60.0, s));
     }
     let q = p - vec2(POOL.x, POOL.z);
@@ -879,7 +900,8 @@ pub fn shape(p: Vec2) -> f32 {
     let s = (q.length() * (1.0 + 0.10 * (q.y.atan2(q.x) * 3.0).sin()) + 4.5 * fbm2(p / 13.0, 2, 46)).max(0.0);
     if s < 90.0 && front > 0.0 {
         h = mix(h, smax(h, POOL.y + 0.9 + 0.01 * s, 1.5), front * smooth(85.0, 55.0, s) * smooth(5.0, 9.0, aside));
-        let bank = if s < POOL_R { POOL.y - 3.5 * (1.0 - (s / POOL_R).powi(2)) - 0.2 } else { POOL.y - 0.2 + (s - POOL_R).powf(1.25) * 0.30 };
+        let bank =
+            if s < POOL_R { POOL.y - 3.5 * (1.0 - (s / POOL_R).powi(2)) - 0.2 } else { POOL.y - 0.2 + (s - POOL_R).powf(1.25) * 0.30 };
         h = mix(h, smin(h, bank, 1.0), front * smooth(60.0, 44.0, s));
     }
     h
@@ -928,7 +950,13 @@ mod tests {
         let mut r = crate::noise::Rng::new(5);
         for _ in 0..200000 {
             let p = vec2(r.s(), r.s()) * 1000.0;
-            let near = land.track.iter().step_by(4).map(|m| vec2(m.pos.x, m.pos.z).distance(p)).fold(drive(p).0.abs(), f32::min).min(p.distance(END));
+            let near = land
+                .track
+                .iter()
+                .step_by(4)
+                .map(|m| vec2(m.pos.x, m.pos.z).distance(p))
+                .fold(drive(p).0.abs(), f32::min)
+                .min(p.distance(END));
             if near > 12.0 {
                 assert!(land.lane(p).abs() > 7.0, "{p}: {} m, but {}", near, land.lane(p));
             }

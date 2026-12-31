@@ -31,7 +31,7 @@ MODELS = ["rock_face_01", "rock_face_02", "rock_moss_set_01"]
 
 # ambientCG at 1K
 AMBIENTCG = """
-    Ground062S Ground037 Ground003 Rock022 Rock045 Bark012
+    Ground062S Ground037 Ground003 Grass004 Rock022 Rock045 Bark012
     Foliage001 Foliage002 Foliage003 Foliage004 Foliage006 Foliage008 FlowerSet001
     LeafSet013 LeafSet014 LeafSet016 LeafSet019 LeafSet020 LeafSet024 LeafSet025 LeafSet026
 """.split()

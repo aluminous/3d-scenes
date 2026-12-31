@@ -17,7 +17,7 @@ struct Frame {
   fwd: vec4f,         // w: near plane
   res: vec4f,         // render size, 1 / size
   out_res: vec4f,     // output size, 1 / size
-  jitter: vec4f,      // xy: this frame's jitter in ndc
+  jitter: vec4f,      // this frame's jitter in ndc; by how many levels scanned pictures are read finer than the pixels, and the same as a factor
   sun: vec4f,         // towards the sun
   sun_col: vec4f,     // its irradiance at the ground, w: the same above the air
   wind: vec4f,        // direction xz, strength 0 to 1, how much the plants are widened with distance

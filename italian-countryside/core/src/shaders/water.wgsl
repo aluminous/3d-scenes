@@ -15,6 +15,18 @@ fn carried(p: vec2f, v: vec2f, size: f32, lod: f32) -> vec4f {
   return mix(x, y, abs(2.0 * a - 1.0));
 }
 
+// The same for foam, sharp in every direction, and drawn out by `along` the way that the water goes.
+fn strung(p: vec2f, v: vec2f, size: f32, dx: vec2f, dy: vec2f, along: vec2f) -> vec4f {
+  let a = fract(F.cam.w / 2.6); let b = fract(F.cam.w / 2.6 + 0.5);
+  var x = vec4f(0.0); var y = vec4f(0.0);
+  for (var k = -1.0; k < 1.5; k += 1.0) {
+    x += textureSampleGrad(t_noise, s_aniso, (p + along * k - v * (a * 2.6)) / size, dx / size, dy / size);
+    y += textureSampleGrad(t_noise, s_aniso, (p + along * k - v * (b * 2.6)) / size + 0.47, dx / size, dy / size);
+  }
+  // the mean of three is duller than each of them
+  return (mix(x, y, abs(2.0 * a - 1.0)) / 3.0 - 0.5) * 1.35 + 0.5;
+}
+
 fn web_noise(p: vec2f, foot: f32) -> f32 { return textureSampleLevel(t_noise, s_rep, p * 0.043, max(log2(foot * 0.043 * 512.0), 0.0)).r * 2.0 - 1.0; }
 
 @fragment fn fs(i: VO) -> GOut {
@@ -47,22 +59,28 @@ fn web_noise(p: vec2f, foot: f32) -> f32 { return textureSampleLevel(t_noise, s_
   let path = deep * (1.0 + 1.0 / max(-v.y, 0.3));
   let clear = exp(-path * vec3f(0.85, 0.34, 0.36));
   let churn = i.flow.z;
+  let brook = above || distance(p, F.fall.xz) > 46.0;
   // bubbles make it pale
-  let milk = smoothstep(0.20, 1.0, churn) * select(1.0, 0.25, above);
+  let milk = smoothstep(0.20, 1.0, churn) * select(select(1.0, 0.55, brook), 0.25, above);
   let depths = mix(vec3f(0.022, 0.070, 0.066), vec3f(0.19, 0.31, 0.29), milk);
   var c = mix(stones * clear + depths * (1.0 - clear), depths, milk * 0.8);
   // foam, thick where the water falls and in strings farther on
-  let brook = above || distance(p, F.fall.xz) > 46.0;
   // it is drawn out where the river makes for the edge
   let drawn = select(vec2f(1.0), vec2f(1.5, 0.35), above); let fp = p * drawn; let fv = speed * drawn;
-  let web = carried(fp, fv, select(9.0, 3.6, brook), lod + select(0.0, 1.3, brook));
-  let fine = carried(fp + 3.0, fv * 1.1, select(2.6, 1.3, brook), lod + select(1.2, 2.0, brook)); let tiny = carried(fp + 7.0, fv, 0.55, lod + 3.2);
+  let fx = dx * drawn * F.jitter.w; let fy = dy * drawn * F.jitter.w;
+  let along = fv / max(length(fv), 0.6) * select(0.0, 1.0, brook);
+  let web = strung(fp, fv, select(9.0, 3.6, brook), fx, fy, along * 0.42);
+  let fine = strung(fp + 3.0, fv * 1.1, select(2.6, 1.3, brook), fx, fy, along * 0.16); let tiny = strung(fp + 7.0, fv, 0.55, fx, fy, along * 0.06);
   let edge = smoothstep(0.25, 0.05, deep) * (0.05 + 0.25 * churn);
   let strings = select(web.a * 0.50 + fine.a * 0.32 + fine.r * 0.24 + tiny.b * 0.16, web.a * 0.36 + fine.a * 0.34 + web.r * 0.26 + tiny.b * 0.30, brook);
-  let less = select(0.0, 0.11, brook);
+  let less = select(0.0, 0.10, brook);
   let foam = smoothstep(1.08 + less - churn * 0.74 - edge, 1.34 + less - churn * 0.62 - edge, strings);
-  // it is not flat, and water shows through it
-  let lumpy = (0.40 + 0.62 * fine.r + 0.36 * web.r) * (0.62 + 0.62 * tiny.r);
+  // it lies in heaps, which are bright towards the sun, and water shows through it
+  let sunward = normalize(F.sun.xz) * drawn;
+  let fine2 = strung(fp + 3.0 + sunward * 0.09, fv * 1.1, select(2.6, 1.3, brook), fx, fy, along * 0.16);
+  let tiny2 = strung(fp + 7.0 + sunward * 0.035, fv, 0.55, fx, fy, along * 0.06);
+  let relief = clamp((fine.r - fine2.r) * 3.0 + (tiny.r - tiny2.r) * 1.8, -0.55, 0.45);
+  let lumpy = (0.34 + 0.56 * fine.r + 0.34 * web.r) * (0.58 + 0.60 * tiny.r) * (1.0 + relief);
   c = mix(c, vec3f(0.72, 0.77, 0.78) * min(lumpy, 1.05), foam * (0.55 + 0.42 * smoothstep(0.25, 0.75, fine.b * 0.5 + tiny.b * 0.5)));
 
   // what stands round about hides part of the sky that it would mirror

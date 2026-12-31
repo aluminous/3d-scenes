@@ -40,11 +40,11 @@ pub fn paint(g: &Gfx, mips: &MipGen, mat: &Set, plants: &Set, list: &[Portrait])
         mipmap_filter: MipmapFilterMode::Linear,
         ..Default::default()
     });
-    let layout = g.layout(VF, &[B::UniDyn, B::TexArr, B::TexArr, B::Samp]);
+    let layout = g.layout(VF, &[B::UniDyn, B::TexArr, B::TexArr, B::Samp, B::TexArr]);
     let bind = g.bind(
         "portraits",
         &layout,
-        &[R::Win(&views, std::mem::size_of::<View>() as u64), R::V(&plants.c.v), R::V(&mat.c.v), R::S(&samp)],
+        &[R::Win(&views, std::mem::size_of::<View>() as u64), R::V(&plants.c.v), R::V(&mat.c.v), R::S(&samp), R::V(&plants.n.v)],
     );
     let m = g.shader("portraits", &[wgsl!("portrait")]);
     let attrs = vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm16x2, 3 => Unorm8x4];
@@ -85,8 +85,9 @@ pub fn paint(g: &Gfx, mips: &MipGen, mat: &Set, plants: &Set, list: &[Portrait])
         g.once(|enc| {
             for (mesh, from) in &jobs {
                 let verts = g.buffer_init("portrait", &mesh.verts, BufferUsages::VERTEX);
-                let idx = [Part::Solid, Part::Leaf]
-                    .map(|part| (mesh.idx[part as usize].len() as u32, g.buffer_init("portrait", &mesh.idx[part as usize], BufferUsages::INDEX)));
+                let idx = [Part::Solid, Part::Leaf].map(|part| {
+                    (mesh.idx[part as usize].len() as u32, g.buffer_init("portrait", &mesh.idx[part as usize], BufferUsages::INDEX))
+                });
                 for v in from {
                     g.queue.write_buffer(&views, step * layer as u64, bytemuck::bytes_of(v));
                     let (vc, vn) = (one(&c, layer), one(&n, layer));

@@ -53,11 +53,11 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
   // whatever hides the sky is lit itself, and leaves let some of the sun through
   let amb = ambient(n) * open + F.sun_col.rgb * (max(l.y, 0.0) * (1.0 - open) * 0.080 / PI) * vec3f(0.90, 1.0, 0.56);
   if (cls == CLS_LEAF) {
-    // leaves and blades: wrapped front light, and light that comes through from behind
+    // leaves and blades: light from the front, a little of it round their bends, and light that comes through from behind
     let seen = smoothstep(-0.30, 0.30, dot(n, v));
     let ln = mix(-nl, nl, seen);
-    let front = sat(ln * 0.78 + 0.22);
-    let back = sat(-ln * 0.65 + 0.40);
+    let front = sat(ln * 0.92 + 0.08);
+    let back = sat(-ln * 0.90 + 0.14);
     let halo = 0.45 + 1.7 * pow(sat(dot(-v, l)), 4.0);
     // what green leaves let through is yellower than they are; petals keep their colour
     let green = sat((alb.g - max(alb.r, alb.b)) / max(alb.g, 1e-3) * 3.0 + 0.25) * smoothstep(1.7, 1.1, alb.r / max(alb.g, 1e-3));
@@ -68,9 +68,9 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
     // pale straw passes on most of the light that it gets
     let deep = ao / (1.0 - 0.75 * (1.0 - ao) * sqrt(alb));
     c += (alb * amb + glow * ambient(-n) * (open * thin * 0.42)) * deep * filtered * 1.18;
-    let sheen = max(1.25 - 1.35 * rough, 0.0);
+    let sheen = max(1.55 - 1.45 * rough, 0.0);
     let ng = select(-n, n, dot(n, v) > 0.0);
-    c += e * min(ggx(ng, v, l, rough, 0.04), 0.12) * sheen;
+    c += e * min(ggx(ng, v, l, rough * 0.85, 0.04), 0.22) * sheen;
     let r = reflect(-v, ng);
     c += env_at(r, max(rough, 0.5)) * fresnel(max(abs(dot(n, v)), 0.35), 0.03) * 0.36 * sheen * ao * ao * open * smoothstep(-0.2, 0.5, r.y);
   } else if (cls == CLS_TURF) {

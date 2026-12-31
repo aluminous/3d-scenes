@@ -53,7 +53,8 @@ fn bar(points: &[Vec3], r: f32, sides: usize, paint: Paint) -> Mesh {
 }
 
 fn ring(mid: Vec3, r: f32, thick: f32, around: usize, sides: usize, paint: Paint) -> Mesh {
-    let points: Vec<_> = (0..=around).map(|k| mid + vec3((k as f32 / around as f32 * TAU).cos(), (k as f32 / around as f32 * TAU).sin(), 0.0) * r).collect();
+    let points: Vec<_> =
+        (0..=around).map(|k| mid + vec3((k as f32 / around as f32 * TAU).cos(), (k as f32 / around as f32 * TAU).sin(), 0.0) * r).collect();
     bar(&points, thick, sides, paint)
 }
 
@@ -100,8 +101,21 @@ fn wires(spans: &[(Vec3, Vec3, f32)], half: f32) -> Mesh {
 fn post(r: &mut Rng, high: f32, thick: f32, sides: usize) -> Mesh {
     let mut m = Mesh::default();
     let turn = r.f() * 9.0;
-    let path = [(vec3(0.0, -0.25, 0.0), thick * 1.1), (vec3(r.s() * 0.02, high * 0.5, r.s() * 0.02), thick), (vec3(r.s() * 0.03, high - 0.012, r.s() * 0.03), thick * 0.9), (vec3(0.0, high, 0.0), thick * 0.72), (vec3(0.0, high + 0.004, 0.0), 0.001)];
-    m.tube(&path, sides, 1.0, 1.2, |a, p, _| 1.0 + 0.22 * fbm3(vec3(a.cos(), p.y * 0.6, a.sin()) * 1.3 + turn, 2, 31), |t| still(mix(0.45, 1.0, smooth(0.0, 0.5, t)), WOOD));
+    let path = [
+        (vec3(0.0, -0.25, 0.0), thick * 1.1),
+        (vec3(r.s() * 0.02, high * 0.5, r.s() * 0.02), thick),
+        (vec3(r.s() * 0.03, high - 0.012, r.s() * 0.03), thick * 0.9),
+        (vec3(0.0, high, 0.0), thick * 0.72),
+        (vec3(0.0, high + 0.004, 0.0), 0.001),
+    ];
+    m.tube(
+        &path,
+        sides,
+        1.0,
+        1.2,
+        |a, p, _| 1.0 + 0.22 * fbm3(vec3(a.cos(), p.y * 0.6, a.sin()) * 1.3 + turn, 2, 31),
+        |t| still(mix(0.45, 1.0, smooth(0.0, 0.5, t)), WOOD),
+    );
     m
 }
 
@@ -117,7 +131,17 @@ fn board(m: &mut Mesh, r: &mut Rng, a: Vec3, b: Vec3, up: Vec3, wide: f32, thick
     let side = way.cross(up).normalize();
     let up = side.cross(way);
     let (x, y, c) = (wide * 0.5, thick * 0.5, thick * 0.2);
-    let rim = [vec2(x, c - y), vec2(x, y - c), vec2(x - c, y), vec2(c - x, y), vec2(-x, y - c), vec2(-x, c - y), vec2(c - x, -y), vec2(x - c, -y)].map(|p| side * p.x + up * p.y);
+    let rim = [
+        vec2(x, c - y),
+        vec2(x, y - c),
+        vec2(x - c, y),
+        vec2(c - x, y),
+        vec2(-x, y - c),
+        vec2(-x, c - y),
+        vec2(c - x, -y),
+        vec2(x - c, -y),
+    ]
+    .map(|p| side * p.x + up * p.y);
     let (shift, l) = (vec2(r.f(), r.f()) * 7.0, still(0.95, WOOD));
     let mut round = 0.0;
     for k in 0..8 {
@@ -144,7 +168,9 @@ fn bench(r: &mut Rng) -> Mesh {
         rail(&mut m, r, vec3(x, 0.385, 0.24), vec3(x, 0.375, -0.30), 0.036);
     }
     // three to sit on and two to lean against
-    for (y, z, up) in [(0.437, -0.155, Vec3::Y), (0.434, -0.008, Vec3::Y), (0.438, 0.139, Vec3::Y), (0.605, -0.272, back), (0.775, -0.314, back)] {
+    for (y, z, up) in
+        [(0.437, -0.155, Vec3::Y), (0.434, -0.008, Vec3::Y), (0.438, 0.139, Vec3::Y), (0.605, -0.272, back), (0.775, -0.314, back)]
+    {
         let (a, b) = (vec3(-0.90 + r.s() * 0.015, y, z), vec3(0.90 + r.s() * 0.015, y + r.s() * 0.005, z));
         board(&mut m, r, a, b, up, 0.137, 0.036);
     }
@@ -156,8 +182,21 @@ const POLE: f32 = 7.4;
 const ARMS: [(f32, f32); 2] = [(POLE - 0.35, 0.78), (POLE - 1.0, 0.62)];
 fn pole() -> Mesh {
     let mut m = Mesh::default();
-    let path = [(vec3(0.0, -0.4, 0.0), 0.145), (vec3(0.02, 2.4, 0.0), 0.13), (vec3(0.03, 5.0, 0.02), 0.112), (vec3(0.0, POLE - 0.02, 0.0), 0.095), (vec3(0.0, POLE + 0.03, 0.0), 0.01)];
-    m.tube(&path, 12, 2.0, 1.6, |a, p, _| 1.0 + 0.05 * fbm3(vec3(a.cos(), p.y * 0.3, a.sin()) * 2.0, 2, 33), |t| still(mix(0.6, 1.0, smooth(0.0, 0.2, t)), WOOD));
+    let path = [
+        (vec3(0.0, -0.4, 0.0), 0.145),
+        (vec3(0.02, 2.4, 0.0), 0.13),
+        (vec3(0.03, 5.0, 0.02), 0.112),
+        (vec3(0.0, POLE - 0.02, 0.0), 0.095),
+        (vec3(0.0, POLE + 0.03, 0.0), 0.01),
+    ];
+    m.tube(
+        &path,
+        12,
+        2.0,
+        1.6,
+        |a, p, _| 1.0 + 0.05 * fbm3(vec3(a.cos(), p.y * 0.3, a.sin()) * 2.0, 2, 33),
+        |t| still(mix(0.6, 1.0, smooth(0.0, 0.2, t)), WOOD),
+    );
     for (y, half) in ARMS {
         block(&mut m, vec3(-half - 0.08, y - 0.05, 0.09), vec3(half + 0.08, y + 0.05, 0.18), 1.2, WOOD, 0.9);
         for side in [-1.0, 1.0] {
@@ -165,7 +204,14 @@ fn pole() -> Mesh {
             m.add(&bar(&[at, at + Vec3::Y * 0.07], 0.009, 5, Paint::Steel), Quat::IDENTITY, 1.0, Vec3::ZERO);
             let mut bell = Mesh::default();
             let up = |d: f32| at + Vec3::Y * d;
-            bell.tube(&[(up(0.05), 0.030), (up(0.075), 0.036), (up(0.10), 0.024), (up(0.125), 0.030), (up(0.16), 0.018), (up(0.165), 0.001)], 9, 1.0, 1.0, |_, _, _| 1.0, |_| still(1.0, 0));
+            bell.tube(
+                &[(up(0.05), 0.030), (up(0.075), 0.036), (up(0.10), 0.024), (up(0.125), 0.030), (up(0.16), 0.018), (up(0.165), 0.001)],
+                9,
+                1.0,
+                1.0,
+                |_, _, _| 1.0,
+                |_| still(1.0, 0),
+            );
             m.add(&coat(bell, Paint::White), Quat::IDENTITY, 1.0, Vec3::ZERO);
         }
     }
@@ -198,14 +244,22 @@ fn wall(m: &mut Mesh, a: Vec3, b: Vec3, high: f32, gable: f32, holes: &[Hole]) {
     };
     sort(&mut xs);
     sort(&mut ys);
-    let dim = |y: f32| still(mix(0.62, 1.0, smooth(-0.1, 1.2, y)) * mix(1.0, 0.72, smooth(high - 0.9, high, y) * (gable == 0.0) as u8 as f32), WALL);
+    let dim = |y: f32| {
+        still(mix(0.62, 1.0, smooth(-0.1, 1.2, y)) * mix(1.0, 0.72, smooth(high - 0.9, high, y) * (gable == 0.0) as u8 as f32), WALL)
+    };
     for y in ys.windows(2) {
         for x in xs.windows(2) {
             let mid = vec2(x[0] + x[1], y[0] + y[1]) * 0.5;
             if holes.iter().any(|h| mid.x > h.at[0] && mid.x < h.at[1] && mid.y > h.at[2] && mid.y < h.at[3]) {
                 continue;
             }
-            plate(m, [at(x[0], y[0]), at(x[1], y[0]), at(x[0], y[1]), at(x[1], y[1])], SIZE, vec2(x[0], 12.0 - y[1]), [dim(y[0]), dim(y[1])]);
+            plate(
+                m,
+                [at(x[0], y[0]), at(x[1], y[0]), at(x[0], y[1]), at(x[1], y[1])],
+                SIZE,
+                vec2(x[0], 12.0 - y[1]),
+                [dim(y[0]), dim(y[1])],
+            );
         }
     }
     if gable > 0.0 {
@@ -230,7 +284,13 @@ fn wall(m: &mut Mesh, a: Vec3, b: Vec3, high: f32, gable: f32, holes: &[Hole]) {
         let slab = |m: &mut Mesh, lo: f32, hi: f32, more: f32, front: f32| {
             let c = |x: f32, y: f32, z: f32| at(x, y) + out * z;
             let l = [still(1.0, SCHIST); 2];
-            plate(m, [c(x0 - more, lo, front), c(x1 + more, lo, front), c(x0 - more, hi, front), c(x1 + more, hi, front)], 1.5, Vec2::ZERO, l);
+            plate(
+                m,
+                [c(x0 - more, lo, front), c(x1 + more, lo, front), c(x0 - more, hi, front), c(x1 + more, hi, front)],
+                1.5,
+                Vec2::ZERO,
+                l,
+            );
             plate(m, [c(x0 - more, hi, front), c(x1 + more, hi, front), c(x0 - more, hi, 0.0), c(x1 + more, hi, 0.0)], 1.5, Vec2::ZERO, l);
         };
         slab(m, y1, y1 + 0.17, 0.14, 0.025);
@@ -242,8 +302,20 @@ fn wall(m: &mut Mesh, a: Vec3, b: Vec3, high: f32, gable: f32, holes: &[Hole]) {
                 let (from, to) = if side < 0.0 { (x0 - half - 0.02, x0 - 0.02) } else { (x1 + 0.02, x1 + half + 0.02) };
                 let mut leaf = Mesh::default();
                 let c = |x: f32, y: f32, z: f32| at(x, y) + out * z;
-                plate(&mut leaf, [c(from, y0, 0.05), c(to, y0, 0.05), c(from, y1, 0.05), c(to, y1, 0.05)], 1.0, Vec2::ZERO, [still(1.0, 0); 2]);
-                plate(&mut leaf, [c(from, y0, 0.0), c(from, y0, 0.05), c(from, y1, 0.0), c(from, y1, 0.05)], 1.0, Vec2::ZERO, [still(1.0, 0); 2]);
+                plate(
+                    &mut leaf,
+                    [c(from, y0, 0.05), c(to, y0, 0.05), c(from, y1, 0.05), c(to, y1, 0.05)],
+                    1.0,
+                    Vec2::ZERO,
+                    [still(1.0, 0); 2],
+                );
+                plate(
+                    &mut leaf,
+                    [c(from, y0, 0.0), c(from, y0, 0.05), c(from, y1, 0.0), c(from, y1, 0.05)],
+                    1.0,
+                    Vec2::ZERO,
+                    [still(1.0, 0); 2],
+                );
                 plate(&mut leaf, [c(to, y0, 0.05), c(to, y0, 0.0), c(to, y1, 0.05), c(to, y1, 0.0)], 1.0, Vec2::ZERO, [still(1.0, 0); 2]);
                 m.add(&coat(leaf, Paint::Shutter), Quat::IDENTITY, 1.0, Vec3::ZERO);
             }
@@ -295,7 +367,14 @@ fn house(m: &mut Mesh, lo: Vec2, hi: Vec2, high: f32, rise: f32, r: &mut Rng) {
         }
     }
     let mut top = Mesh::default();
-    top.tube(&[(vec3(lo.x - side, ridge - 0.02, mid), 0.11), (vec3(hi.x + side, ridge - 0.02, mid), 0.11)], 8, 1.0, 1.4, |_, _, _| 1.0, |_| still(1.0, TILES));
+    top.tube(
+        &[(vec3(lo.x - side, ridge - 0.02, mid), 0.11), (vec3(hi.x + side, ridge - 0.02, mid), 0.11)],
+        8,
+        1.0,
+        1.4,
+        |_, _, _| 1.0,
+        |_| still(1.0, TILES),
+    );
     m.add(&top, Quat::IDENTITY, 1.0, Vec3::ZERO);
 }
 
@@ -322,12 +401,16 @@ fn tower(m: &mut Mesh, at: Vec2, half: f32, high: f32, rise: f32, openings: bool
         wall(m, a, b, high, 0.0, &holes);
         let mid = vec3(at.x, high + rise, at.y);
         let out = (b - a).normalize().cross(Vec3::Y);
-        let (p, q) = (a + Vec3::Y * (high - 0.05) + out * 0.4 - (b - a).normalize() * 0.4, b + Vec3::Y * (high - 0.05) + out * 0.4 + (b - a).normalize() * 0.4);
+        let (p, q) = (
+            a + Vec3::Y * (high - 0.05) + out * 0.4 - (b - a).normalize() * 0.4,
+            b + Vec3::Y * (high - 0.05) + out * 0.4 + (b - a).normalize() * 0.4,
+        );
         let n = (q - p).cross(mid - p);
         let l = still(1.0, TILES);
         let wide = p.distance(q);
         let long = mid.distance((p + q) * 0.5);
-        let v = [(p, vec2(0.0, long)), (q, vec2(wide, long)), (mid, vec2(wide * 0.5, 0.0))].map(|(p, uv)| m.put(p, n, 0.0, whole(uv / 4.4), l));
+        let v =
+            [(p, vec2(0.0, long)), (q, vec2(wide, long)), (mid, vec2(wide * 0.5, 0.0))].map(|(p, uv)| m.put(p, n, 0.0, whole(uv / 4.4), l));
         m.tri(Part::Solid, v[0], v[1], v[2]);
         plate(m, [q - out * 0.5, p - out * 0.5, q, p], 1.4, Vec2::ZERO, [still(0.4, WOOD); 2]);
     }
@@ -352,7 +435,8 @@ fn wheel(m: &mut Mesh, hub: Vec3, fine: bool) {
         let side = if i % 2 == 0 { 0.028 } else { -0.028 };
         let lean = if i % 4 < 2 { 0.35 } else { -0.35 };
         let p = |a: f32, r: f32| hub + vec3(a.cos() * r, a.sin() * r, 0.0);
-        let ribs = [Rib { at: p(a + lean, 0.018) + Vec3::Z * side, half: 0.0011, t: 0.5 }, Rib { at: p(a, WHEEL - 0.040), half: 0.0011, t: 0.5 }];
+        let ribs =
+            [Rib { at: p(a + lean, 0.018) + Vec3::Z * side, half: 0.0011, t: 0.5 }, Rib { at: p(a, WHEEL - 0.040), half: 0.0011, t: 0.5 }];
         spokes.stem(&ribs, BLADES[3], |_| still(1.0, 0));
     }
     put(spokes);
@@ -377,10 +461,31 @@ fn bicycle(fine: bool) -> Mesh {
     for s in [-1.0, 1.0] {
         put(bar(&[crank + z * s * 0.03, rear + z * s * 0.052], 0.0085, sides, c));
         put(bar(&[seat + vec3(0.0, -0.06, s * 0.012), rear + z * s * 0.052], 0.0075, sides, c));
-        put(bar(&[neck + vec3(0.0, -0.015, s * 0.042), neck + vec3(0.032, -0.12, s * 0.046), neck + vec3(0.088, -0.26, s * 0.046), front + z * s * 0.046], 0.0095, sides, c));
+        put(bar(
+            &[
+                neck + vec3(0.0, -0.015, s * 0.042),
+                neck + vec3(0.032, -0.12, s * 0.046),
+                neck + vec3(0.088, -0.26, s * 0.046),
+                front + z * s * 0.046,
+            ],
+            0.0095,
+            sides,
+            c,
+        ));
         // the bars sweep back to the grips
         let mid = head + vec3(-0.035, 0.145, 0.0);
-        put(bar(&[mid, mid + vec3(0.045, 0.015, s * 0.10), mid + vec3(0.03, 0.045, s * 0.20), mid + vec3(-0.07, 0.045, s * 0.265), mid + vec3(-0.17, 0.035, s * 0.285)], 0.0105, sides, Paint::Chrome));
+        put(bar(
+            &[
+                mid,
+                mid + vec3(0.045, 0.015, s * 0.10),
+                mid + vec3(0.03, 0.045, s * 0.20),
+                mid + vec3(-0.07, 0.045, s * 0.265),
+                mid + vec3(-0.17, 0.035, s * 0.285),
+            ],
+            0.0105,
+            sides,
+            Paint::Chrome,
+        ));
         put(bar(&[mid + vec3(-0.075, 0.045, s * 0.266), mid + vec3(-0.19, 0.034, s * 0.289)], 0.0155, sides, Paint::Leather));
         // pedals
         let arm = vec3(0.10, -0.13, 0.0) * s;
@@ -392,7 +497,8 @@ fn bicycle(fine: bool) -> Mesh {
     put(bar(&[seat, seat + vec3(-0.032, 0.115, 0.0)], 0.0115, sides, Paint::Chrome));
     // mudguards
     for (hub, from, to) in [(rear, 0.10f32, PI + 0.35), (front, 0.95, PI + 0.55)] {
-        let arc: Vec<_> = (0..=16).map(|k| mix(from, to, k as f32 / 16.0)).map(|a| hub + vec3(a.cos(), a.sin(), 0.0) * (WHEEL + 0.022)).collect();
+        let arc: Vec<_> =
+            (0..=16).map(|k| mix(from, to, k as f32 / 16.0)).map(|a| hub + vec3(a.cos(), a.sin(), 0.0) * (WHEEL + 0.022)).collect();
         let mut guard = Mesh::default();
         for w in arc.windows(2) {
             let up = [(w[0] - hub).normalize(), (w[1] - hub).normalize()];
@@ -413,7 +519,10 @@ fn bicycle(fine: bool) -> Mesh {
     // saddle
     let mut saddle = Mesh::default();
     let s = seat + vec3(-0.045, 0.145, 0.0);
-    let path: Vec<_> = [(-0.135, 0.004), (-0.115, 0.066), (-0.06, 0.078), (0.0, 0.052), (0.06, 0.028), (0.125, 0.020), (0.142, 0.004)].iter().map(|(x, r)| (s + vec3(*x, 0.0, 0.0), *r)).collect();
+    let path: Vec<_> = [(-0.135, 0.004), (-0.115, 0.066), (-0.06, 0.078), (0.0, 0.052), (0.06, 0.028), (0.125, 0.020), (0.142, 0.004)]
+        .iter()
+        .map(|(x, r)| (s + vec3(*x, 0.0, 0.0), *r))
+        .collect();
     saddle.tube(&path, 12, 1.0, 1.0, |a, _, _| if a.sin() * 0.0 + a.cos() < 0.0 { 1.0 } else { 0.9 }, |_| still(1.0, 0));
     for v in &mut saddle.verts {
         v.pos[1] = s.y + (v.pos[1] - s.y) * if v.pos[1] > s.y { 0.42 } else { 0.7 };
@@ -440,7 +549,12 @@ fn bicycle(fine: bool) -> Mesh {
                 let q = vec2(a.cos(), a.sin());
                 let k = (q.x.abs().powf(4.0) + q.y.abs().powf(4.0)).powf(-0.25);
                 let p = |x: f32, w: f32, y: f32| b + vec3(q.x * k * x, y, q.y * k * w);
-                basket.add(&bar(&[p(0.095, 0.135, -0.10), p(0.130, 0.175, 0.11)], 0.0055, 4, Paint::Wicker), Quat::IDENTITY, 1.0, Vec3::ZERO);
+                basket.add(
+                    &bar(&[p(0.095, 0.135, -0.10), p(0.130, 0.175, 0.11)], 0.0055, 4, Paint::Wicker),
+                    Quat::IDENTITY,
+                    1.0,
+                    Vec3::ZERO,
+                );
             }
         }
     }
@@ -458,7 +572,17 @@ fn sign() -> Mesh {
     let disc = |r: f32, z: f32, paint: Paint| {
         let mut d = Mesh::default();
         let c = d.put(mid + Vec3::Z * z, Vec3::Z, 0.0, Vec2::ZERO, still(1.0, 0));
-        let rim: Vec<u32> = (0..36).map(|k| d.put(mid + vec3((k as f32 / 36.0 * TAU).cos() * r, (k as f32 / 36.0 * TAU).sin() * r, z), Vec3::Z, 0.0, Vec2::ZERO, still(1.0, 0))).collect();
+        let rim: Vec<u32> = (0..36)
+            .map(|k| {
+                d.put(
+                    mid + vec3((k as f32 / 36.0 * TAU).cos() * r, (k as f32 / 36.0 * TAU).sin() * r, z),
+                    Vec3::Z,
+                    0.0,
+                    Vec2::ZERO,
+                    still(1.0, 0),
+                )
+            })
+            .collect();
         (0..36).for_each(|k| d.tri(Part::Solid, c, rim[k], rim[(k + 1) % 36]));
         coat(d, paint)
     };
@@ -490,7 +614,12 @@ fn bale(r: &mut Rng, sides: usize) -> Mesh {
     let mut m = Mesh::default();
     let (wide, big) = (0.62, 0.76);
     let turn = r.f() * 9.0;
-    let path = [(vec3(0.0, big * 0.96, -wide), big * 0.97), (vec3(0.0, big * 0.96, -wide * 0.4), big), (vec3(0.0, big * 0.96, wide * 0.4), big), (vec3(0.0, big * 0.96, wide), big * 0.97)];
+    let path = [
+        (vec3(0.0, big * 0.96, -wide), big * 0.97),
+        (vec3(0.0, big * 0.96, -wide * 0.4), big),
+        (vec3(0.0, big * 0.96, wide * 0.4), big),
+        (vec3(0.0, big * 0.96, wide), big * 0.97),
+    ];
     let lumpy = move |a: f32, p: Vec3, _: f32| 1.0 + 0.035 * fbm3(vec3(a.cos() * 2.0, a.sin() * 2.0, p.z * 1.2) + turn, 3, 41);
     m.tube(&path, sides, 5.0, 1.0, lumpy, |_| still(0.95, THATCH));
     for v in &mut m.verts {
@@ -506,7 +635,13 @@ fn bale(r: &mut Rng, sides: usize) -> Mesh {
             .map(|k| {
                 let a = k as f32 / sides as f32 * TAU;
                 let q = vec3(a.cos(), a.sin(), 0.0) * big * 0.97;
-                m.put((mid + q).max(vec3(-9.0, 0.03, -9.0)), (Vec3::Z * z + q * 0.25).normalize(), 0.0, whole(vec2(4.0 + a * 2.0, 4.0 + 0.7)), l)
+                m.put(
+                    (mid + q).max(vec3(-9.0, 0.03, -9.0)),
+                    (Vec3::Z * z + q * 0.25).normalize(),
+                    0.0,
+                    whole(vec2(4.0 + a * 2.0, 4.0 + 0.7)),
+                    l,
+                )
             })
             .collect();
         for k in 0..sides {
@@ -533,7 +668,13 @@ pub fn pebble(seed: u64, fine: usize, layer: u8) -> Mesh {
         for i in 0..=n {
             let p = point(i % n, j);
             let nrm = p / vec3(1.0, flat * flat, long * long);
-            m.put(p + Vec3::Y * flat * 0.45, nrm, 0.0, whole(vec2(turn % 1.0 + i as f32 / n as f32 * 0.4, j as f32 / rows as f32 * 0.2)), still(mix(0.5, 1.0, smooth(-0.6, 0.5, p.y)), layer));
+            m.put(
+                p + Vec3::Y * flat * 0.45,
+                nrm,
+                0.0,
+                whole(vec2(turn % 1.0 + i as f32 / n as f32 * 0.4, j as f32 / rows as f32 * 0.2)),
+                still(mix(0.5, 1.0, smooth(-0.6, 0.5, p.y)), layer),
+            );
         }
     }
     for j in 0..rows as u32 {
@@ -611,7 +752,11 @@ pub fn place(stage: &mut Stage, land: &Land) -> Vec<(u16, Copy)> {
     once(&mut out, wires(&spans, 0.0016), 160.0, base, wire * 1.5);
 
     // rustic rails on the left, with crossed poles between the posts
-    for (a, b, off) in [(vec2(20.0, 250.0), vec2(1.0, 208.0), -3.8), (vec2(-20.0, -38.0), vec2(-54.0, -76.0), 3.9), (vec2(114.0, -748.0), vec2(118.0, -800.0), 3.6)] {
+    for (a, b, off) in [
+        (vec2(20.0, 250.0), vec2(1.0, 208.0), -3.8),
+        (vec2(-20.0, -38.0), vec2(-54.0, -76.0), 3.9),
+        (vec2(114.0, -748.0), vec2(118.0, -800.0), 3.6),
+    ] {
         let line = beside(land, land.progress(a), land.progress(b), 2.3, off);
         let base = line[line.len() / 2].0;
         let mut m = Mesh::default();
@@ -649,14 +794,26 @@ pub fn place(stage: &mut Stage, land: &Land) -> Vec<(u16, Copy)> {
     let kinds: Vec<u16> = [farm, plain, barn, church].into_iter().map(|m| stage.kind(vec![(m, 1e9)])).collect();
     let mut build = |kind: usize, p: Vec2, d: Vec2, light: f32| {
         // as deep as its lowest corner
-        let low = [vec2(7.0, 5.0), vec2(-7.0, 5.0), vec2(7.0, -5.0), vec2(-7.0, -5.0)].iter().map(|o| land.smooth_height(p + *o)).fold(f32::MAX, f32::min);
+        let low = [vec2(7.0, 5.0), vec2(-7.0, 5.0), vec2(7.0, -5.0), vec2(-7.0, -5.0)]
+            .iter()
+            .map(|o| land.smooth_height(p + *o))
+            .fold(f32::MAX, f32::min);
         let y = mix(low, land.smooth_height(p), 0.5);
         out.push((kinds[kind], Copy { pos: vec3(p.x, y, p.y), yaw: yaw(d), tint: stone * light, give: 0.0, ..Default::default() }));
     };
     build(0, FARM, facing, 1.0);
     build(2, FARM + vec2(8.0, 27.0), vec2(-facing.y, facing.x), 0.95);
     // single farms on the slopes, and a village round its church
-    for (x, z, dx, dz, k) in [(-610.0, 260.0, 0.8, 0.6, 1), (-590.0, 281.0, -0.6, 0.8, 2), (470.0, 40.0, -0.9, 0.3, 1), (-420.0, -520.0, 0.5, 0.86, 1), (640.0, -190.0, -0.7, 0.7, 1), (300.0, 640.0, -0.3, 0.95, 1), (322.0, 655.0, 0.95, 0.3, 2), (-330.0, 690.0, 0.9, -0.2, 1)] {
+    for (x, z, dx, dz, k) in [
+        (-610.0, 260.0, 0.8, 0.6, 1),
+        (-590.0, 281.0, -0.6, 0.8, 2),
+        (470.0, 40.0, -0.9, 0.3, 1),
+        (-420.0, -520.0, 0.5, 0.86, 1),
+        (640.0, -190.0, -0.7, 0.7, 1),
+        (300.0, 640.0, -0.3, 0.95, 1),
+        (322.0, 655.0, 0.95, 0.3, 2),
+        (-330.0, 690.0, 0.9, -0.2, 1),
+    ] {
         build(k, vec2(x, z), vec2(dx, dz).normalize(), r.range(0.85, 1.1));
     }
     for (hill, around, count) in [(vec2(-1180.0, -640.0), 62.0, 26), (vec2(1240.0, 260.0), 50.0, 15), (vec2(-820.0, 1330.0), 55.0, 17)] {
@@ -676,12 +833,22 @@ pub fn place(stage: &mut Stage, land: &Land) -> Vec<(u16, Copy)> {
     }
 
     // hay in the mown fields
-    let bales: Vec<u16> = (0..3).map(|_| stage.kind(vec![(bale(&mut r, 26), 60.0), (bale(&mut r, 10), 420.0), (Mesh::default(), 1e9)])).collect();
-    for (at, turn, count) in [(vec2(26.0, 392.0), 0.3, 9), (vec2(150.0, 200.0), 1.1, 10), (vec2(-120.0, 170.0), 0.7, 8), (vec2(150.0, -330.0), 0.2, 7)] {
+    let bales: Vec<u16> =
+        (0..3).map(|_| stage.kind(vec![(bale(&mut r, 26), 60.0), (bale(&mut r, 10), 420.0), (Mesh::default(), 1e9)])).collect();
+    for (at, turn, count) in
+        [(vec2(26.0, 392.0), 0.3, 9), (vec2(150.0, 200.0), 1.1, 10), (vec2(-120.0, 170.0), 0.7, 8), (vec2(150.0, -330.0), 0.2, 7)]
+    {
         for k in 0..count {
             let p = at + Vec2::from_angle(turn).rotate(vec2((k % 4) as f32 * 19.0 + r.s() * 6.0, (k / 4) as f32 * 22.0 + r.s() * 6.0));
             if land.lane(p).abs() > 7.0 && land.water(p).is_none() && land.cover_at(p).wood < 0.1 && land.normal(p).y > 0.97 {
-                let c = Copy { pos: land.at(p) - Vec3::Y * 0.02, yaw: turn + r.s() * 0.5, scale: r.range(0.95, 1.08), tint: vec3(1.5, 1.32, 0.95) * r.range(0.85, 1.1), give: 0.0, ..Default::default() };
+                let c = Copy {
+                    pos: land.at(p) - Vec3::Y * 0.02,
+                    yaw: turn + r.s() * 0.5,
+                    scale: r.range(0.95, 1.08),
+                    tint: vec3(1.5, 1.32, 0.95) * r.range(0.85, 1.1),
+                    give: 0.0,
+                    ..Default::default()
+                };
                 out.push((bales[k % 3], c));
             }
         }
@@ -690,7 +857,17 @@ pub fn place(stage: &mut Stage, land: &Land) -> Vec<(u16, Copy)> {
     // the poles themselves
     let kind = stage.kind(vec![(pole(), 1e9)]);
     for (p, d) in &along {
-        out.push((kind, Copy { pos: *p, yaw: yaw(*d), lean: vec2(r.s(), r.s()) * 0.02, tint: old(&mut r) * vec3(1.0, 0.92, 0.84), give: 0.0, ..Default::default() }));
+        out.push((
+            kind,
+            Copy {
+                pos: *p,
+                yaw: yaw(*d),
+                lean: vec2(r.s(), r.s()) * 0.02,
+                tint: old(&mut r) * vec3(1.0, 0.92, 0.84),
+                give: 0.0,
+                ..Default::default()
+            },
+        ));
     }
 
     // signs of the cycle path, turned to those who come
@@ -709,6 +886,9 @@ pub fn place(stage: &mut Stage, land: &Land) -> Vec<(u16, Copy)> {
     // a bicycle against the rails
     let kind = stage.kind(vec![(bicycle(true), 24.0), (bicycle(false), 130.0), (Mesh::default(), 1e9)]);
     let d = land.mark(land.progress(land.rest)).dir;
-    out.push((kind, Copy { pos: land.at(land.rest), yaw: (-d.y).atan2(d.x), lean: vec2(d.y, -d.x) * 0.19, give: 0.0, ..Default::default() }));
+    out.push((
+        kind,
+        Copy { pos: land.at(land.rest), yaw: (-d.y).atan2(d.x), lean: vec2(d.y, -d.x) * 0.19, give: 0.0, ..Default::default() },
+    ));
     out
 }

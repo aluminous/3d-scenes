@@ -11,7 +11,7 @@ struct Light { vp: mat4x4f };
 @vertex fn vs_shadow(@location(0) p: vec3f) -> @builtin(position) vec4f { return L.vp * vec4f(p, 1.0); }
 
 @fragment fn fs(i: VO) -> GOut {
-  let dx3 = dpdx(i.world); let dy3 = dpdy(i.world);
+  let dx3 = dpdx(i.world) * F.jitter.w; let dy3 = dpdy(i.world) * F.jitter.w;
   let foot = max(length(dx3), length(dy3));
   var n = normalize(i.nrm.xyz);
   // broken rock has edges

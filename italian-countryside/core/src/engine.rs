@@ -2,26 +2,26 @@
 
 use crate::assets::{Loader, Pictures, Set};
 use crate::camera::{Camera, NEAR};
+use crate::cliff::{Cliff, Wall};
+use crate::falls::Falls;
 use crate::frame::*;
 use crate::gfx::*;
 use crate::ground::{Ground, Maps};
 use crate::land::{self, LIP, Land, POOL};
-use crate::cliff::{Cliff, Wall};
-use crate::falls::Falls;
 use crate::meadow::{self, Meadow};
-use crate::rocks::Rocks;
-use crate::water::Water;
 use crate::noise::smooth;
 use crate::plants;
-use crate::props;
 use crate::post::*;
+use crate::props;
+use crate::rocks::Rocks;
 use crate::shadows::Shadows;
 use crate::shared::Shared;
 use crate::sight::Sight;
 use crate::sky::{self, Sky};
 use crate::stage::{Copies, Stage, World};
-use crate::{afar, trees, woods};
 use crate::visitor::{Input, VIEWS, Visitor, camera};
+use crate::water::Water;
+use crate::{afar, trees, woods};
 use glam::{UVec4, Vec2, Vec3, vec2, vec3, vec4};
 use wgpu::*;
 
@@ -151,7 +151,8 @@ impl Engine {
         let land = Land::raise(async |k| tick(0.03 + 0.07 * k, "Raising the hills").await).await;
         let loader = Loader::new(&g);
         let ground = loader.ground(&g, &mips, pictures, q.less, async |k| tick(0.10 + 0.30 * k, "Spreading gravel and soil").await).await;
-        let plants = loader.plants(&g, &mips, pictures, q.less, async |k| tick(0.40 + 0.15 * k, "Gathering leaves and flowers").await).await;
+        let plants =
+            loader.plants(&g, &mips, pictures, q.less, async |k| tick(0.40 + 0.15 * k, "Gathering leaves and flowers").await).await;
         tick(0.56, "Growing trees").await;
         let mut stage = Stage::default();
         let grown = trees::grow_all(&mut stage);
@@ -232,7 +233,9 @@ impl Engine {
         let n = (8.0 * (ow / w) * (ow / w)).ceil() as u32;
         let k = self.count % n + 1;
         let jitter = vec2(halton(k, 2) - 0.5, halton(k, 3) - 0.5) * 2.0 / vec2(w, h);
-        f.jitter = jitter.extend(0.0).extend(0.0);
+        // the temporal filter puts together what several frames show, so that pictures may be finer than the pixels
+        let finer = (w / ow).log2() - 0.7;
+        f.jitter = vec4(jitter.x, jitter.y, finer, finer.exp2());
         f.vp = c.proj(aspect, jitter) * view;
         f.vp_cur = c.proj(aspect, Vec2::ZERO) * view;
         f.vp_prev = if self.count == 0 { f.vp_cur } else { prev.vp_cur };
@@ -356,7 +359,9 @@ impl Engine {
         self.cliff.choose(at, &eye, &suns);
         self.water.choose(&eye);
         self.meadow.sow(&self.land, at, &self.g.queue, &self.world.insts, self.count == 0);
-        self.world.choose(&self.g, at, narrow, self.shadows.coarse(), &eye, &suns, |view, sight, lists| self.meadow.list(view, at, share, sight, lists));
+        self.world.choose(&self.g, at, narrow, self.shadows.coarse(), &eye, &suns, |view, sight, lists| {
+            self.meadow.list(view, at, share, sight, lists)
+        });
         self.g.queue.write_buffer(&self.s.frame, 0, bytemuck::bytes_of(&self.frame));
 
         let mut enc = self.g.device.create_command_encoder(&Default::default());

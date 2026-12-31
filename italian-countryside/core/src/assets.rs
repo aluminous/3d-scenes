@@ -5,8 +5,9 @@ use crate::wgsl::wgsl;
 use wgpu::*;
 
 /// Surfaces in the order of their layers; the shaders have the same numbers.
-pub const GROUND: [&str; 15] = [
+pub const GROUND: [&str; 16] = [
     "gravel", "stones", "moss", "soil", "thatch", "schist", "lichen", "bark", "wood", "wall", "tiles", "clods", "face", "crag", "boulder",
+    "sward",
 ];
 /// Sheets of plants.
 pub const PLANTS: usize = 2;
@@ -50,7 +51,16 @@ impl Loader {
     }
 
     /// Makes an array of the pictures `names`, `size` texels wide, a layer after each `tick`.
-    async fn set(&self, g: &Gfx, mips: &MipGen, from: &impl Pictures, names: &[String], full: u32, size: u32, mut tick: impl AsyncFnMut(f32)) -> Set {
+    async fn set(
+        &self,
+        g: &Gfx,
+        mips: &MipGen,
+        from: &impl Pictures,
+        names: &[String],
+        full: u32,
+        size: u32,
+        mut tick: impl AsyncFnMut(f32),
+    ) -> Set {
         let f = TextureFormat::Rgba8Unorm;
         let all = Extent3d { width: size, height: size, depth_or_array_layers: names.len() as u32 };
         let arr = |label| g.tex_full(label, all, size.ilog2() + 1, f, STORE, TextureDimension::D2);

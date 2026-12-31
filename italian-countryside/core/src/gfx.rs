@@ -152,7 +152,9 @@ impl Gfx {
         if let Ok(dir) = std::env::var("COUNTRY_DUMP") {
             let _ = std::fs::write(format!("{dir}/{}.wgsl", label.replace(' ', "_")), parts.join("\n"));
         }
-        let m = self.device.create_shader_module(ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(parts.join("\n").into()) });
+        let m = self
+            .device
+            .create_shader_module(ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(parts.join("\n").into()) });
         #[cfg(not(target_arch = "wasm32"))]
         complain(label, &m, parts);
         m

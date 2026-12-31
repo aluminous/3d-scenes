@@ -58,10 +58,13 @@ impl Maps {
             g.upload(&t.t, &out, n * 8);
             t
         };
-        let near_lie = lie("lie of the land", &land.near, land::NEAR_STEP, &|x, y| [land.lane[y * N + x], openness(&land.near, x, y) * shade[y * N + x]]);
+        let near_lie = lie("lie of the land", &land.near, land::NEAR_STEP, &|x, y| {
+            [land.lane[y * N + x], openness(&land.near, x, y) * shade[y * N + x]]
+        });
         let far_lie = lie("lie of the far land", &land.far, land::FAR_STEP, &|x, y| {
             let (at, k) = ((vec2(x as f32, y as f32) + 0.5) * land::FAR_STEP - land::FAR_HALF, y * N + x);
-            let slope = vec2(land.far[(k + 1).min(N * N - 1)] - land.far[k], land.far[(k + N).min(N * N - 1)] - land.far[k]) / land::FAR_STEP;
+            let slope =
+                vec2(land.far[(k + 1).min(N * N - 1)] - land.far[k], land.far[(k + N).min(N * N - 1)] - land.far[k]) / land::FAR_STEP;
             [land::wooded(at, slope.length()), 1.0]
         });
         let cover = g.tex_full(
@@ -84,7 +87,22 @@ impl Maps {
         );
         let layout = g.layout(
             VF,
-            &[B::TexNf, B::TexNf, B::Tex, B::Tex, B::TexArr, B::TexArr, B::TexArr, B::TexArr, B::TexArr, B::Buf, B::Buf, B::Tex, B::TexArr, B::TexArr],
+            &[
+                B::TexNf,
+                B::TexNf,
+                B::Tex,
+                B::Tex,
+                B::TexArr,
+                B::TexArr,
+                B::TexArr,
+                B::TexArr,
+                B::TexArr,
+                B::Buf,
+                B::Buf,
+                B::Tex,
+                B::TexArr,
+                B::TexArr,
+            ],
         );
         let bind = |turf: &Tex| {
             g.bind(

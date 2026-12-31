@@ -49,21 +49,61 @@ const fn shot(pos: [f32; 3], at: [f32; 3], fov: f32) -> Shot {
 }
 
 pub const VIEWS: [View; 11] = [
-    View { name: "Under the oak", wide: shot([-4.6, 1.5, 166.0], [3.0, 4.6, 60.0], 50.0), tall: shot([-6.6, 1.5, 169.0], [1.0, 6.5, 60.0], 50.0) },
-    View { name: "Poppies", wide: shot([8.0, 1.0, 232.0], [-3.0, 0.9, 190.0], 46.0), tall: shot([5.4, 1.2, 230.0], [-5.0, 1.2, 190.0], 46.0) },
-    View { name: "Across the plain", wide: shot([80.6, 0.9, 520.0], [77.0, 1.6, 420.0], 42.0), tall: shot([80.6, 1.0, 520.0], [85.0, 7.0, 420.0], 42.0) },
-    View { name: "Green hill", wide: shot([-14.0, 1.6, -28.0], [-54.0, 6.0, -151.0], 48.0), tall: shot([-14.0, 1.7, -28.0], [-72.0, 6.0, -150.0], 46.0) },
-    View { name: "Up to the farm", wide: shot([-50.0, 1.9, -53.0], [-190.0, 5.0, -74.0], 34.0), tall: shot([-59.0, 1.9, -51.0], [-190.0, 3.0, -64.0], 48.0) },
-    View { name: "Three trees", wide: shot([-75.2, 1.7, -117.0], [-68.0, 5.0, -212.0], 38.0), tall: shot([-75.2, 1.7, -117.0], [-72.0, 6.5, -212.0], 40.0) },
+    View {
+        name: "Under the oak",
+        wide: shot([-4.6, 1.5, 166.0], [3.0, 4.6, 60.0], 50.0),
+        tall: shot([-6.6, 1.5, 169.0], [1.0, 6.5, 60.0], 50.0),
+    },
+    View {
+        name: "Poppies",
+        wide: shot([8.0, 1.0, 232.0], [-3.0, 0.9, 190.0], 46.0),
+        tall: shot([5.4, 1.2, 230.0], [-5.0, 1.2, 190.0], 46.0),
+    },
+    View {
+        name: "Across the plain",
+        wide: shot([80.6, 0.9, 520.0], [77.0, 1.6, 420.0], 42.0),
+        tall: shot([80.6, 1.0, 520.0], [85.0, 7.0, 420.0], 42.0),
+    },
+    View {
+        name: "Green hill",
+        wide: shot([-14.0, 1.6, -28.0], [-54.0, 6.0, -151.0], 48.0),
+        tall: shot([-14.0, 1.7, -28.0], [-72.0, 6.0, -150.0], 46.0),
+    },
+    View {
+        name: "Up to the farm",
+        wide: shot([-50.0, 1.9, -53.0], [-190.0, 5.0, -74.0], 34.0),
+        tall: shot([-59.0, 1.9, -51.0], [-190.0, 3.0, -64.0], 48.0),
+    },
+    View {
+        name: "Three trees",
+        wide: shot([-75.2, 1.7, -117.0], [-68.0, 5.0, -212.0], 38.0),
+        tall: shot([-75.2, 1.7, -117.0], [-72.0, 6.5, -212.0], 40.0),
+    },
     View {
         name: "Below the mountain",
         wide: shot([-12.0, 1.5, -414.0], [32.0, 5.3, -504.0], 46.0),
         tall: shot([-12.0, 1.5, -414.0], [25.5, 6.8, -507.0], 46.0),
     },
-    View { name: "Into the wood", wide: shot([57.5, 1.55, -579.0], [75.0, 22.0, -677.5], 50.0), tall: shot([57.5, 1.55, -579.0], [75.0, 27.0, -677.5], 48.0) },
-    View { name: "Brook in the wood", wide: shot([92.0, 1.6, -625.0], [103.0, 2.6, -655.0], 52.0), tall: shot([93.0, 1.7, -626.0], [106.0, 4.0, -655.0], 56.0) },
-    View { name: "Beside the stream", wide: shot([120.5, 1.3, -738.0], [138.0, 45.0, -836.5], 60.0), tall: shot([121.5, 1.3, -752.0], [135.0, 26.0, -820.0], 52.0) },
-    View { name: "Waterfall", wide: shot([119.1, 1.8, -819.0], [150.0, 27.0, -880.0], 67.0), tall: shot([116.3, 1.6, -795.0], [146.0, 44.0, -880.0], 60.0) },
+    View {
+        name: "Into the wood",
+        wide: shot([57.5, 1.55, -579.0], [75.0, 22.0, -677.5], 50.0),
+        tall: shot([57.5, 1.55, -579.0], [75.0, 27.0, -677.5], 48.0),
+    },
+    View {
+        name: "Brook in the wood",
+        wide: shot([92.0, 1.6, -625.0], [103.0, 2.6, -655.0], 52.0),
+        tall: shot([93.0, 1.7, -626.0], [106.0, 4.0, -655.0], 56.0),
+    },
+    View {
+        name: "Beside the stream",
+        wide: shot([120.5, 1.3, -738.0], [138.0, 45.0, -836.5], 60.0),
+        tall: shot([121.5, 1.3, -752.0], [135.0, 26.0, -820.0], 52.0),
+    },
+    View {
+        name: "Waterfall",
+        wide: shot([119.1, 1.8, -819.0], [150.0, 27.0, -880.0], 67.0),
+        tall: shot([116.3, 1.6, -795.0], [146.0, 44.0, -880.0], 60.0),
+    },
 ];
 
 const EYE: f32 = 1.62;
@@ -281,7 +321,11 @@ impl Visitor {
         let side = vec2(-dir.y, dir.x);
         let at = vec2(m.pos.x, m.pos.z) + side * 0.80;
         self.walked += self.pace * dt;
-        let shake = if self.calm { 0.0 } else { ((self.walked * 1.9).sin() * 0.006 + (self.walked * 4.7).sin() * 0.003) * (self.pace / RIDE).min(1.5) };
+        let shake = if self.calm {
+            0.0
+        } else {
+            ((self.walked * 1.9).sin() * 0.006 + (self.walked * 4.7).sin() * 0.003) * (self.pace / RIDE).min(1.5)
+        };
         let goal = vec3(at.x, land.height(at).max(m.pos.y - 0.1) + 1.72 + shake, at.y);
         let k = 1.0 - (-dt * 5.0).exp();
         cam.pos += (goal - cam.pos) * if cam.pos.distance(goal) > 3.0 { 1.0 - (-dt * 2.0).exp() } else { k.max(0.35) };
@@ -318,7 +362,13 @@ impl Visitor {
         }
         // the higher, the faster
         let soar = mix(6.0, 60.0, smooth(3.0, 160.0, self.height - ground)) * if input.run { 2.4 } else { 1.0 };
-        let pace = if self.flying { soar } else if input.run { 6.0 } else { 2.4 };
+        let pace = if self.flying {
+            soar
+        } else if input.run {
+            6.0
+        } else {
+            2.4
+        };
         let want = (fwd * stick.y + right * stick.x) * pace;
         self.vel += (want - self.vel) * (1.0 - (-dt * if self.flying { 3.0 } else { 9.0 }).exp());
         if stick == Vec2::ZERO && self.vel.length() < 0.02 {

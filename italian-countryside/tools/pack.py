@@ -1,7 +1,7 @@
 """Packs the scans in work/ into the pictures the page loads.
 
     python3 pack.py            everything
-    python3 pack.py ground     only the surfaces:  ../assets/ground/NAME_{c,n,m}.jpg
+    python3 pack.py ground     only the surfaces:  ../assets/ground/NAME_{c,n,m}.jpg; with names behind it, only those
     python3 pack.py plants     only the plants:    ../assets/plants{0,1}_{c,n,m}.jpg and ../core/src/atlas.rs
 
 _c is colour. _n is normal x, normal y and roughness. _m is height and occlusion; for plants, the cut-out and how much
@@ -39,6 +39,7 @@ GROUND = [
     ("face", "rock_face_01", 0.0),
     ("crag", "rock_face_02", 0.0),
     ("boulder", "rock_moss_set_01", 0.0),
+    ("sward", "Grass004", 0.9),
 ]
 
 
@@ -91,7 +92,7 @@ def ground():
     folder = OUT / "ground"
     folder.mkdir(parents=True, exist_ok=True)
     total = 0
-    for name, source, flat in GROUND:
+    for name, source, flat in [g for g in GROUND if not sys.argv[2:] or g[0] in sys.argv[2:]]:
         fit = lambda x: np.asarray(x if x.size == (S, S) else x.resize((S, S), Image.LANCZOS), float)
         c = lin(fit(scan(source, "Color")))
         c *= (c.mean((0, 1)) / np.maximum(soften(c, 90), 1e-4)) ** flat
@@ -231,7 +232,7 @@ class Canvas:
     def __init__(self, w, h):
         self.w, self.h = w, h
         self.c, self.n = np.zeros((h, w, 3)), np.zeros((h, w, 3))
-        self.a, self.rough, self.thin = (np.zeros((h, w)) for _ in range(3))
+        self.a, self.rough, self.thin, self.lit = (np.zeros((h, w)) for _ in range(4))
 
     def lay(self, x, y, c, n, a, rough, thin):
         """Puts arrays with their top left corner at x, y."""
@@ -246,9 +247,20 @@ class Canvas:
         mix = lambda m, v: ((v[of] if isinstance(v, np.ndarray) else v) * (k if m.ndim == 2 else k[..., None])
                             + m[to] * (old if m.ndim == 2 else old[..., None])) / (new if m.ndim == 2 else new[..., None])
         self.c[to], self.n[to], self.rough[to], self.thin[to] = mix(self.c, c), mix(self.n, n), mix(self.rough, rough), mix(self.thin, thin)
+        self.lit[to] = mix(self.lit, 1.0)
         self.a[to] = k + old
 
-    def leaf(self, s, x, y, angle, long, squash=1.0, tilt=(0.0, 0.0), shade=1.0, roll=0.0):
+    def dim(self, x, y, a, wide, drop, much):
+        """What lies behind a leaf gets less light, most of all right below it."""
+        pad = int(3 * wide) + 1
+        soft = soften(np.pad(a, pad), wide)
+        h, w = soft.shape
+        x, y = x - pad, y - pad + int(drop)
+        x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + w, self.w), min(y + h, self.h)
+        if x1 > x0 and y1 > y0:
+            self.lit[y0:y1, x0:x1] *= 1 - much * np.clip(soft[y0 - y : y1 - y, x0 - x : x1 - x], 0, 1)
+
+    def leaf(self, s, x, y, angle, long, squash=1.0, tilt=(0.0, 0.0), shade=1.0, dim=0.0):
         """A leaf whose stalk ends at x, y and which points to `angle` (0 up, clockwise)."""
         h, w = s.a.shape
         k = long / h
@@ -274,6 +286,8 @@ class Canvas:
         three = lambda m: np.dstack([take(m[..., i]) for i in range(3)])
         n = three(near.n)
         nx, ny = n[..., 0] * ca + n[..., 1] * sa + tilt[0], -n[..., 0] * sa + n[..., 1] * ca + tilt[1]
+        if dim:
+            self.dim(x0, y0, alpha, long * 0.06, long * 0.13, dim)
         self.lay(x0, y0, np.clip(three(near.c), 0, 1) * shade, np.dstack([nx, ny, np.maximum(n[..., 2], 0.3)]), alpha, take(near.rough), take(near.thin))
 
     def twig(self, points, width, colour=(0.07, 0.05, 0.03)):
@@ -296,7 +310,9 @@ class Canvas:
         self.lay(0, 0, c, n, a, np.full_like(a, 0.8), np.zeros_like(a))
 
     def sprite(self):
-        return Sprite(self.c, self.n, self.a, self.rough, self.thin)
+        # on the whole it is as bright as without the shade
+        lit = self.lit / ((self.lit * self.a).sum() / self.a.sum())
+        return Sprite(self.c * lit[..., None], self.n, self.a, self.rough, self.thin)
 
 
 # ---- flowers that are drawn
@@ -502,9 +518,9 @@ def leafy(leaves, w=400, h=400, *, count, long, spread, bend=0.0, colours, side=
                 art.twig(twig, wood if twig is main else wood * 0.6)
         s, colour = R.choice(leaves), R.choice(colours)
         depth = i / len(marks)
-        shade = (0.55 + 0.45 * depth) * R.uniform(0.85, 1.15)
+        shade = (0.62 + 0.38 * depth) * R.uniform(0.80, 1.20)
         tilt = (R.uniform(-0.55, 0.55), R.uniform(-0.45, 0.55))
-        art.leaf(s.recolour(colour), x, y, angle, long * R.uniform(0.75, 1.15), R.uniform(*squash), tilt, shade)
+        art.leaf(s.recolour(colour), x, y, angle, long * R.uniform(0.75, 1.15), R.uniform(*squash), tilt, shade, 0.80)
     return art.sprite()
 
 
@@ -519,7 +535,7 @@ def sprays(sources, w, h, count, long, spread, colours):
         angle = (1 if i % 2 else -1) * spread * R.uniform(0.4, 1.1) * (1 - 0.8 * t * t)
         s = R.choice(sources)
         art.leaf(s.recolour(R.choice(colours), 0.35), x, y, angle, long * R.uniform(0.7, 1.1) * (1.1 - 0.4 * t), R.uniform(0.7, 1.0),
-                 (R.uniform(-0.5, 0.5), R.uniform(-0.3, 0.5)), (0.55 + 0.45 * t) * R.uniform(0.85, 1.15))
+                 (R.uniform(-0.5, 0.5), R.uniform(-0.3, 0.5)), (0.55 + 0.45 * t) * R.uniform(0.85, 1.15), 0.65)
     return art.sprite()
 
 
@@ -625,16 +641,16 @@ def plants():
     twigs = Sheet(2048)
     oak = [(0.085, 0.135, 0.026), (0.070, 0.118, 0.022), (0.105, 0.155, 0.030)]
     for i in range(5):
-        twigs.add("OAK_TWIG", leafy(whole["OAK"], count=30, long=118, spread=1.05, bend=0.10, colours=oak, side_twigs=4))
+        twigs.add("OAK_TWIG", leafy(whole["OAK"], count=38, long=84, spread=1.05, bend=0.10, colours=oak, side_twigs=6))
     elm = [(0.090, 0.150, 0.030), (0.075, 0.130, 0.026), (0.115, 0.170, 0.036)]
     for i in range(4):
-        twigs.add("ELM_TWIG", leafy(whole["ELM"], count=34, long=104, spread=0.95, bend=0.12, colours=elm, side_twigs=4))
+        twigs.add("ELM_TWIG", leafy(whole["ELM"], count=42, long=78, spread=0.95, bend=0.12, colours=elm, side_twigs=6))
     olive = [(0.105, 0.135, 0.070), (0.085, 0.115, 0.055), (0.21, 0.235, 0.175), (0.13, 0.16, 0.09)]
     for i in range(4):
         twigs.add("OLIVE_TWIG", leafy(whole["LANCE"], count=54, long=92, spread=0.75, bend=0.16, colours=olive, side_twigs=5, wood=4.0))
     poplar = [(0.10, 0.165, 0.034), (0.082, 0.140, 0.028), (0.125, 0.185, 0.045)]
     for i in range(3):
-        twigs.add("POPLAR_TWIG", leafy(whole["BEECH"], count=34, long=82, spread=1.25, bend=0.08, colours=poplar, side_twigs=4, droop=0.25))
+        twigs.add("POPLAR_TWIG", leafy(whole["BEECH"], count=40, long=72, spread=1.25, bend=0.08, colours=poplar, side_twigs=5, droop=0.25))
     cypress = [(0.030, 0.062, 0.020), (0.038, 0.075, 0.024), (0.026, 0.052, 0.018)]
     for i in range(3):
         twigs.add("CYPRESS_TWIG", sprays(whole["SPRAY"], 300, 400, 9, 215, 0.62, cypress))
@@ -658,5 +674,5 @@ def plants():
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     jobs = {"ground": ground, "plants": plants}
-    for name in sys.argv[1:] or jobs:
+    for name in [n for n in sys.argv[1:] if n in jobs] or jobs:
         jobs[name]()

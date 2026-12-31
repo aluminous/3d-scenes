@@ -52,12 +52,13 @@ fn crowns(p: vec2f) -> vec4f {
   return vec4f(at, smoothstep(0.35, 1.05, best), f32(id >> 24u) / 255.0);
 }
 
+fn sq3(v: vec3f) -> vec3f { return v * v; }
 fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
 
 @fragment fn fs(i: VO) -> GOut {
   let p = i.world.xz;
   let away = i.world - F.cam.xyz; let dist = length(away); let v = -away / dist;
-  let dx3 = dpdx(i.world); let dy3 = dpdy(i.world);
+  let dx3 = dpdx(i.world) * F.jitter.w; let dy3 = dpdy(i.world) * F.jitter.w;
   let dx = dx3.xz; let dy = dy3.xz;
   let foot = max(length(dx), length(dy));
   let far = beyond(p);
@@ -73,7 +74,17 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
   // tufts and stalks that are too small to be sown
   let fine1 = textureSampleGrad(t_noise, s_aniso, p * 0.37, dx * 0.37, dy * 0.37); let fine2 = textureSampleGrad(t_noise, s_aniso, p * 1.7 + 0.4, dx * 1.7, dy * 1.7);
   let grainy = ((fine1.g - 0.5) * 1.10 + (fine1.r - 0.5) * 0.80) * smoothstep(1.4, 0.3, foot) + (fine2.g - 0.5) * 1.25 * smoothstep(0.35, 0.08, foot);
-  let turf = g.turf * max(1.0 + grainy, 0.25) * mix(vec3f(1.0), vec3f(1.16, 1.0, 0.80), sat((fine1.b - 0.45) * 1.6) * smoothstep(1.4, 0.3, foot) * (1.0 - c.wheat));
+  // short turf as it looks from above: blade beside blade, and in clumps
+  let short = smoothstep(0.62, 0.30, c.tall) * (1.0 - c.wheat) * (1.0 - 0.8 * sat(c.bare)) * smoothstep(0.42, 0.10, foot) * (1.0 - far);
+  var sod = Mat(vec3f(1.0), 0.5, vec2f(0.0), 1.0, 1.0);
+  if (short > 0.0) {
+    sod = flat_mat(M_SWARD, p, 1.25, dx, dy, n1.b); let clump = flat_mat(M_SWARD, p + 7.3, 3.3, dx, dy, n1.g);
+    let mean = max(sq3(textureSampleLevel(t_mat_c, s_rep, p, M_SWARD, 9.0).rgb), vec3f(0.002));
+    let share = pow(clamp(sod.c / mean, vec3f(0.10), vec3f(3.0)), vec3f(1.2)) * pow(clamp(vec3f(lum(clump.c) / lum(mean)), vec3f(0.12), vec3f(2.6)), vec3f(1.8));
+    sod.c = mix(vec3f(1.0), clamp(mix(share, vec3f(lum(share)), 0.35), vec3f(0.12), vec3f(2.4)), short);
+    sod.n = (sod.n * 0.8 + clump.n * 1.1) * short; sod.ao = mix(1.0, sod.ao * clump.ao, short); sod.h = clump.h;
+  }
+  let turf = g.turf * sod.c * max(1.0 + grainy * (1.0 - 0.5 * short), 0.25) * mix(vec3f(1.0), vec3f(1.16, 1.0, 0.80), sat((fine1.b - 0.45) * 1.6) * smoothstep(1.4, 0.3, foot) * (1.0 - c.wheat));
   let clods = mix(vec3f(0.165, 0.110, 0.066), vec3f(0.235, 0.170, 0.110), sat(c.tone + (n1.g - 0.5) * 0.6)) * (0.80 + 0.35 * sq(sin(dot(p, vec2f(0.8, 0.6)) * 2.2 + n1.r * 6.0)) * smoothstep(0.8, 0.1, foot));
 
   // steep ground is rock, and so is the bed of the stream
@@ -90,7 +101,9 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
   let middle = 1.0 - smoothstep(0.16, 0.44, d + (n2.b - 0.5) * 0.35);
 
   var m = Mat(turf, 0.5, vec2f(0.0), 0.9, 1.0);
-  if (near > 0.0 && (cliff < 1.0 || track > 0.0)) {
+  if (short > 0.97) {
+    m.h = sod.h;
+  } else if (near > 0.0 && (cliff < 1.0 || track > 0.0)) {
     let under = flat_mat(M_SOIL, p, 2.3, dx, dy, n1.g);
     let straw = flat_mat(M_THATCH, p, 1.9, dx, dy, n1.r);
     var s = under;
@@ -99,7 +112,7 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
     let sward = sat(1.15 - c.tall * 2.2) * (1.0 - c.wheat) * (1.0 - c.bare) * smoothstep(0.20, 0.55, 0.62 + (n2.r - 0.5) * 0.9 - 0.4 * c.dry);
     // and between tufts there are moss and small herbs
     let herbs = mix(0.62 * (1.0 - c.wheat) * smoothstep(0.30, 0.55, n2.g * 0.6 + n1.b * 0.4), 0.92, F.misc.w) * (1.0 - c.bare);
-    s.c = mix(s.c, turf * (0.45 + 1.1 * s.h), max(sward, herbs) * 0.85);
+    s.c = mix(s.c, turf * mix(0.45 + 1.1 * s.h, 1.0, short), max(max(sward, herbs) * 0.85, short * 0.92));
     m = Mat(mix(m.c, s.c, near), s.h, s.n * near, mix(0.9, s.rough, near), mix(1.0, s.ao, near));
   }
   let sight = 1.0 - smoothstep(0.25, 0.9, foot);
@@ -153,6 +166,7 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
   }
   // between blades nothing shines
   let grassy = (1.0 - track) * (1.0 - rocky) * (1.0 - fallow);
+  m.n = mix(m.n, sod.n, short * grassy); m.ao *= mix(1.0, sod.ao, grassy);
   m.rough = mix(m.rough, 1.0, grassy);
   if (grassy < 0.5) { cls = CLS_SOLID; }
 

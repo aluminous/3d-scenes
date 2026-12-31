@@ -78,7 +78,11 @@ impl Water {
                         let d = q.length();
                         let speed = q.normalize_or_zero() * 2.6 * (-d / 14.0).exp() + out * 0.7;
                         let churn = (-(d / 13.0).powi(2)).exp() + 0.42 * (-d / 26.0).exp();
-                        Vertex { pos: [p.x, POOL.y, p.y], flow: [speed.x, speed.y, churn.min(1.1), 0.35 + 0.65 * (-d / 12.0).exp()], tilt: 0.0 }
+                        Vertex {
+                            pos: [p.x, POOL.y, p.y],
+                            flow: [speed.x, speed.y, churn.min(1.1), 0.35 + 0.65 * (-d / 12.0).exp()],
+                            tilt: 0.0,
+                        }
                     })
                     .collect()
             })
@@ -115,7 +119,8 @@ impl Water {
             let x = ((s / (half + 12.0) * 0.5 + 0.5) * 128.0 - 0.5).clamp(0.0, 126.99);
             Vec4::from(brink[x as usize]).lerp(brink[x as usize + 1].into(), x.fract())
         };
-        let upstream = (0..60).rev().map(|j| (if j < 7 { [0.0, 0.4, 0.9, 1.6, 2.6, 4.0, 5.8][j] } else { 8.0 + (j - 7) as f32 * 4.0 }, 0.0));
+        let upstream =
+            (0..60).rev().map(|j| (if j < 7 { [0.0, 0.4, 0.9, 1.6, 2.6, 4.0, 5.8][j] } else { 8.0 + (j - 7) as f32 * 4.0 }, 0.0));
         let falling = [0.07, 0.14, 0.22, 0.32, 0.44, 0.58, 0.75, 0.95].map(|t| (0.0, t));
         let rows: Vec<Vec<Vertex>> = upstream
             .chain(falling)
@@ -135,7 +140,11 @@ impl Water {
                         let z = edge.z + at.y * near - back + (at.w * t - 1.5 * smooth(0.5, 0.95, t)) * runs - (1.0 - runs) * near;
                         let speed = mix(1.2, 3.3, smooth(12.0, 0.0, back));
                         let churn = 0.25 + 0.55 * smooth(12.0, 0.0, back) + 0.20 * t;
-                        Vertex { pos: [x + s * (1.0 - 0.24 * smooth(4.0, 40.0, back)), y, z], flow: [0.0, speed, churn, 0.5], tilt: 9.81 * t / at.w }
+                        Vertex {
+                            pos: [x + s * (1.0 - 0.24 * smooth(4.0, 40.0, back)), y, z],
+                            flow: [0.0, speed, churn, 0.5],
+                            tilt: 9.81 * t / at.w,
+                        }
                     })
                     .collect()
             })

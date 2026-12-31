@@ -72,7 +72,12 @@ impl Stage {
     }
 
     pub fn stats(&self) -> String {
-        format!("{} kinds, {:.2} M triangles, {:.1} MB", self.kinds.len(), self.idx.len() as f32 / 3e6, (self.verts.len() * 24 + self.idx.len() * 4) as f32 / 1e6)
+        format!(
+            "{} kinds, {:.2} M triangles, {:.1} MB",
+            self.kinds.len(),
+            self.idx.len() as f32 / 3e6,
+            (self.verts.len() * 24 + self.idx.len() * 4) as f32 / 1e6
+        )
     }
 }
 
@@ -153,7 +158,15 @@ impl Copies {
 
 impl World {
     /// `fixed`: copies that stay, which get the first places in the buffer. `layout`: of the group with the land and the copies.
-    pub fn new(g: &Gfx, s: &Shared, layout: &BindGroupLayout, light: &BindGroupLayout, stage: Stage, copies: Copies, mut fixed: Vec<(u16, Copy)>) -> Self {
+    pub fn new(
+        g: &Gfx,
+        s: &Shared,
+        layout: &BindGroupLayout,
+        light: &BindGroupLayout,
+        stage: Stage,
+        copies: Copies,
+        mut fixed: Vec<(u16, Copy)>,
+    ) -> Self {
         let square = |c: &Copy| ((c.pos.x / SQUARE).floor() as i32, (c.pos.z / SQUARE).floor() as i32);
         fixed.sort_by_key(|(_, c)| square(c));
         let packed: Vec<Instance> = fixed.iter().map(|(_, c)| c.pack()).collect();
@@ -233,7 +246,16 @@ impl World {
     /// `narrow`: how much smaller the angle of view is than usual, as a share of it. `coarse`: distance from which each view
     /// shows things at best.
     #[allow(clippy::too_many_arguments)]
-    pub fn choose(&mut self, g: &Gfx, eye: Vec3, narrow: f32, coarse: [f32; CASCADES + 1], picture: &Sight, suns: &[Option<Sight>; CASCADES], meadow: impl Fn(usize, &Sight, &mut Lists)) {
+    pub fn choose(
+        &mut self,
+        g: &Gfx,
+        eye: Vec3,
+        narrow: f32,
+        coarse: [f32; CASCADES + 1],
+        picture: &Sight,
+        suns: &[Option<Sight>; CASCADES],
+        meadow: impl Fn(usize, &Sight, &mut Lists),
+    ) {
         self.all.clear();
         self.drawn = [0; 2];
         let views = std::iter::once(Some(picture)).chain(suns.iter().map(|s| s.as_ref()));
