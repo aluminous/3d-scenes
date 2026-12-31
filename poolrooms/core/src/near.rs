@@ -46,6 +46,8 @@ pub struct Chunk {
     open_count: u32,
     samples: Buffer,
     count: u32,
+    /// How far apart they are, in tiles.
+    spacing: f64,
     shining: Buffer,
     /// Flat lights and lamps that shine on it, and whether that is worked out for all of its neighbours.
     shine: [u32; 2],
@@ -62,7 +64,7 @@ impl Chunk {
         let Works { solid, sheets, lamps, things, spots, paints, .. } = works;
         let mut all = faces(&solid, &paints);
         all.extend(sheets);
-        let Mesh { corners, mut above, under, samples, lights, .. } =
+        let Mesh { corners, mut above, under, samples, lights, spacing } =
             mesh(solid.at, &all, &lamps, care.side, care.spacing);
         let (above_count, under_count) = (above.len() as u32, under.len() as u32);
         above.extend(under);
@@ -92,6 +94,7 @@ impl Chunk {
             open_count: lists.open.len() as u32,
             samples: gpu.filled("samples", BufferUsages::STORAGE, &samples),
             count: samples.len() as u32,
+            spacing,
             shining: gpu.buffer("shining", BufferUsages::UNIFORM, ((FLAT + LAMPS) * size_of::<Light>()) as u64),
             lights,
             shine: [0; 2],
@@ -136,9 +139,9 @@ pub struct Near {
     wanted: Option<Vec<[i32; 2]>>,
 }
 
-/// Chunks up to this many rows from the edge of the window are not drawn: their light comes from what is around them.
+/// Chunks up to this many rows from the edge of the window have only the light in the air: more needs all that is around them.
 const RIM: i32 = 1;
-/// Layers for all that are drawn, and a few more for those that linger.
+/// Layers for all others, and a few more for those that linger.
 const LAYERS: u32 = ((ACROSS - 2 * RIM) * (ACROSS - 2 * RIM) + 8) as u32;
 
 impl Near {
@@ -181,7 +184,7 @@ impl Near {
         let [x, z] = self.corner;
         [local(x, 0), local(z, 1), local(x + ACROSS, 0), local(z + ACROSS, 1)]
     }
-    /// Light that has been worked out does not appear at once. `share`: how much of the way it gets with this step.
+    /// Light that has been measured does not appear at once. `share`: how much of the way it gets with this step.
     pub fn wake(&mut self, share: f64) {
         for c in self.chunks.iter_mut().flatten().filter(|c| c.layer.is_some()) {
             c.awake = (c.awake + share).min(1.);
@@ -392,7 +395,7 @@ impl Near {
         };
         let slice = ((left / each) as u32).next_multiple_of(64).clamp(256, 8192);
         let to = if what == Work::Smooth { chunk.count } else { (from + slice).min(chunk.count) };
-        let mut job = self.job(chunk, sun, [from, to, rays, 0]);
+        let mut job = self.job(chunk, sun, [from, to, rays, (chunk.spacing * 256.) as u32]);
         job.corner[3] = m.layer as f32;
         baker.work(gpu, encoder, &self.pictures, chunk.bound.as_ref()?, what, i, job);
         let took = f64::from(to - from) * each;
@@ -446,7 +449,7 @@ impl Near {
         // a little more, as the view may turn a little
         let high = (eye.fov / 2. + 0.1).tan();
         const ROWS: i32 = 56;
-        const FAR: f64 = 150.;
+        const FAR: f64 = 206.;
         let across = (f64::from(ROWS) * aspect.clamp(0.3, 4.)) as i32;
         for j in 0..=ROWS {
             for i in 0..=across {
@@ -468,6 +471,7 @@ impl Near {
                 }
             }
         }
+        seen.retain(|at| self.within(*at, RIM));
         seen
     }
 }

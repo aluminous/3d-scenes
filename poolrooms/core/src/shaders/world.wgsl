@@ -47,38 +47,44 @@ fn is_solid(at: vec3f) -> bool {
     return any((bits & span(row(at.y), row(at.y))) != vec4u(0u));
 }
 
-const NUDGE = 0.0007;
 const MISSED = 6.0;
 
 // Follows a ray until it meets something solid, but no farther than `far`. Returns how far that is, the face it meets, 0 to 5 for
 // one that looks along +x -x +y -y +z -z, and the height of the tile, counted from the lowest.
+// It goes from column to column and never asks where it is by its length alone: that is not exact enough for rays along an axis.
 fn trace(o: vec3f, d: vec3f, far: f32) -> vec3f {
     let safe = select(d, vec3f(1e-7), abs(d) < vec3f(1e-7));
     let over = 1.0 / safe;
-    let ahead = select(vec2f(0.0), vec2f(1.0), safe.xz > vec2f(0.0));
-    let faces = select(vec2f(0.0, 4.0), vec2f(1.0, 5.0), safe.xz > vec2f(0.0));
+    let forward = safe.xz > vec2f(0.0);
+    let ahead = select(vec2i(0), vec2i(1), forward);
+    let next = select(vec2i(-1), vec2i(1), forward);
+    let faces = select(vec2f(0.0, 4.0), vec2f(1.0, 5.0), forward);
     var t = 0.0;
     var face = 2.0;
+    var cell = vec2i(floor(o.xz + d.xz * 0.0007));
     var full = vec2i(0x7fffffff);
     for (var i = 0; i < 320; i++) {
-        let p = o + d * (t + NUDGE);
-        let cell = vec2i(floor(p.xz));
-        let block = cell >> vec2u(3u);
         let y0 = o.y + d.y * t;
+        let block = cell >> vec2u(3u);
         if (any(block != full)) {
-            let ends = ((vec2f(block) + ahead) * 8.0 - o.xz) * over.xz;
-            let end = min(ends.x, ends.y);
+            let ends = (vec2f((block + ahead) * 8) - o.xz) * over.xz;
+            let end = max(min(ends.x, ends.y), t);
             let y1 = o.y + d.y * min(end, far);
             if (all((world[coarse(cell)] & span(row(min(y0, y1)), row(max(y0, y1)))) == vec4u(0u))) {
+                if (end >= far) { break; }
                 t = end;
-                face = select(faces.y, faces.x, ends.x < ends.y);
-                if (t >= far) { break; }
+                let sideways = ends.x < ends.y;
+                face = select(faces.y, faces.x, sideways);
+                // it leaves the block at one of its sides, somewhere along it
+                let along = clamp(vec2i(floor(o.xz + d.xz * t)), block * 8, block * 8 + 7);
+                let out = block * 8 + select(vec2i(-1), vec2i(8), forward);
+                cell = select(vec2i(along.x, out.y), vec2i(out.x, along.y), sideways);
                 continue;
             }
             full = block;
         }
-        let ends = (vec2f(cell) + ahead - o.xz) * over.xz;
-        let end = min(ends.x, ends.y);
+        let ends = (vec2f(cell + ahead) - o.xz) * over.xz;
+        let end = max(min(ends.x, ends.y), t);
         let y1 = o.y + d.y * min(end, far);
         let hit = world[column(cell)] & span(row(min(y0, y1)), row(max(y0, y1)));
         if (any(hit != vec4u(0u))) {
@@ -89,9 +95,11 @@ fn trace(o: vec3f, d: vec3f, far: f32) -> vec3f {
             let level = f32(y - LOWEST) + select(1.0, 0.0, up);
             return vec3f((level - o.y) * over.y, select(2.0, 3.0, up), f32(y));
         }
+        if (end >= far) { break; }
         t = end;
-        face = select(faces.y, faces.x, ends.x < ends.y);
-        if (t >= far) { break; }
+        let sideways = ends.x < ends.y;
+        face = select(faces.y, faces.x, sideways);
+        cell += select(vec2i(0, next.y), vec2i(next.x, 0), sideways);
     }
     return vec3f(far, MISSED, 0.0);
 }

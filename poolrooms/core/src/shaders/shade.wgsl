@@ -45,7 +45,11 @@ fn shadow(in: Corner, @builtin(instance_index) which: u32) -> @builtin(position)
 }
 @fragment
 fn below(@builtin(position) at: vec4f) {
-    // this picture is only half as fine: where it has missed the edge of a pane, nothing may let the sun through
-    let pane = textureLoad(heights, vec2i(at.xy) / 2, 0);
-    if (pane > 0.0 && at.z > pane) { discard; }
+    // that picture is only half as fine: at the edge of a pane it may have missed what lies beside it
+    let here = vec2i(at.xy);
+    let side = (here & vec2i(1)) * 2 - 1;
+    for (var k = 0; k < 4; k++) {
+        let pane = textureLoad(heights, here / 2 + side * vec2i(k & 1, k >> 1u), 0);
+        if (pane > 0.0 && at.z > pane) { discard; }
+    }
 }

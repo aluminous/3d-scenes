@@ -1,5 +1,5 @@
 // Takes the last grain out of the light on a sheet of tiles, without letting it run over the sheet's edge, and puts what comes by way
-// of the water to it.
+// of the water to it. `counts.w` of the job: how far apart the places are where light has been measured, in 256ths of a tile.
 
 struct Job { corner: vec4f, known: vec4f, sun: vec4f, sun_under: vec4f, sunlight: vec4f, counts: vec4u }
 
@@ -9,6 +9,9 @@ struct Job { corner: vec4f, known: vec4f, sun: vec4f, sun_under: vec4f, sunlight
 @group(0) @binding(3) var shimmer: texture_2d<f32>;
 @group(0) @binding(4) var once: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(5) var light: texture_storage_2d_array<rgba16float, write>;
+@group(0) @binding(6) var way_a: texture_2d<f32>;
+@group(0) @binding(7) var way_b: texture_2d<f32>;
+@group(0) @binding(8) var path: texture_storage_2d_array<rgba16float, write>;
 
 // What is around a pixel, as far as it belongs to the same sheet.
 fn around(at: vec2i, beside: u32) -> vec4f {
@@ -40,6 +43,22 @@ fn smooth_out(@builtin(global_invocation_id) id: vec3u) {
     textureStore(once, at, around(at, s.z >> 24u));
 }
 
+// For either of the two nets of light: 1, or less where the place it is taken from jumps between a pixel and those beside it, as it
+// belongs to different lights there. In between it would be squeezed together to a bundle of lines.
+fn steady(at: vec2i, beside: u32) -> vec2f {
+    let a = textureLoad(way_a, at, 0).xy;
+    let b = textureLoad(way_b, at, 0).xy;
+    var jump = vec2f(0.0);
+    for (var k = 0u; k < 4u; k++) {
+        if (((beside >> k) & 1u) == 0u) { continue; }
+        let step = i32(k & 1u) * 2 - 1;
+        let there = at + select(vec2i(step, 0), vec2i(0, step), k > 1u);
+        jump = max(jump, vec2f(distance(a, textureLoad(way_a, there, 0).xy), distance(b, textureLoad(way_b, there, 0).xy)));
+    }
+    let spacing = f32(job.counts.w) / 256.0;
+    return 1.0 - smoothstep(vec2f(3.0), vec2f(5.0), jump / spacing);
+}
+
 @compute @workgroup_size(64)
 fn finish(@builtin(global_invocation_id) id: vec3u) {
     let i = job.counts.x + id.x;
@@ -50,5 +69,12 @@ fn finish(@builtin(global_invocation_id) id: vec3u) {
     let moves = textureLoad(shimmer, at, 0);
     let whole = still + moves.xyz;
     let bright = vec3f(0.3, 0.6, 0.1);
-    textureStore(light, at, i32(job.corner.w), vec4f(whole, moves.w * dot(moves.xyz, bright) / max(dot(whole, bright), 1e-6)));
+    let a = textureLoad(way_a, at, 0);
+    let b = textureLoad(way_b, at, 0);
+    let by = vec2f(1.0 - b.w, b.w) * steady(at, s.z >> 24u);
+    let nets = by.x + by.y;
+    let layer = i32(job.corner.w);
+    textureStore(light, at, layer, vec4f(whole, moves.w * nets * dot(moves.xyz, bright) / max(dot(whole, bright), 1e-6)));
+    textureStore(path, at, layer * 2, a);
+    textureStore(path, at, layer * 2 + 1, vec4f(b.xyz, by.y / max(nets, 1e-6)));
 }

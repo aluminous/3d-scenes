@@ -5,7 +5,8 @@ use crate::gpu::*;
 use crate::math::*;
 use crate::mesh::Corner;
 use crate::near::Chunk;
-use crate::scene::draw_chunk;
+use crate::scene::{draw_chunk, in_sight};
+use crate::tiles::CHUNK;
 use wgpu::*;
 
 /// How far it reaches from the middle, in tiles.
@@ -87,9 +88,9 @@ impl Shade {
             drawn: None,
         }
     }
-    /// How high the lowest panes are.
-    pub fn lowest(&self) -> &TextureView {
-        &self.heights[1]
+    /// How high the highest panes are, and the lowest ones.
+    pub fn heights(&self) -> &[TextureView; 2] {
+        &self.heights
     }
 
     /// What is shown now is somewhere else.
@@ -111,6 +112,12 @@ impl Shade {
         let clip = clip(sun, [mid[0] - base[0], 0., mid[1] - base[1]], self.side);
         let [x, y, z] = sun.to.map(|v| v as f32);
         gpu.write(&self.uniform, 0, &[Uniform { clip, sun: [x, y, z, 0.] }]);
+        let within = |c: &&&Chunk| {
+            let [x, z] = [0, 1].map(|i| f64::from(c.corner()[i]) - base[i]);
+            let side = f64::from(CHUNK);
+            in_sight(&clip, [x, c.tall[0], z], [x + side, c.tall[1], z + side])
+        };
+        let seen: Vec<&Chunk> = seen.iter().filter(within).copied().collect();
         let mut there: Vec<_> = seen.iter().map(|c| c.at).collect();
         there.sort();
         let now = Some(([mid, base], there));
@@ -138,7 +145,7 @@ impl Shade {
                 draw_chunk(&mut pass, c, 0..c.above);
             }
             pass.set_pipeline(&self.shadow);
-            for c in seen {
+            for c in &seen {
                 draw_chunk(&mut pass, c, 0..c.above + c.under);
             }
         }

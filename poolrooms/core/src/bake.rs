@@ -70,7 +70,7 @@ pub struct Light {
     glow: [f32; 4],
 }
 /// At most so many flat lights and lamps shine on a chunk.
-pub const FLAT: usize = 36;
+pub const FLAT: usize = 64;
 pub const LAMPS: usize = 20;
 
 impl Light {
@@ -125,7 +125,7 @@ pub struct Baker {
     rays: BindGroupLayout,
     grain: BindGroupLayout,
     canvases: BindGroupLayout,
-    raw: [TextureView; 3],
+    raw: [TextureView; 5],
     jobs: Buffer,
     pub tables: Buffer,
 }
@@ -169,15 +169,15 @@ impl Baker {
             all,
             &[Kind::List, Kind::Output, Kind::List, Kind::Slot(JOB), Kind::Uniform, Kind::Uniform],
         );
-        let canvases =
-            gpu.layout("canvases", all, &[Kind::Canvas(LIGHT), Kind::Canvas(LIGHT), Kind::CanvasLayers(LIGHT)]);
+        let canvases = gpu.layout("canvases", all, &[Kind::Canvas(LIGHT); 4]);
+        let (pixels, layers) = (Kind::Pixels, Kind::CanvasLayers(LIGHT));
         let grain = gpu.layout(
             "grain",
             all,
-            &[Kind::List, Kind::Slot(JOB), Kind::Pixels, Kind::Pixels, Kind::Canvas(LIGHT), Kind::CanvasLayers(LIGHT)],
+            &[Kind::List, Kind::Slot(JOB), pixels, pixels, Kind::Canvas(LIGHT), layers, pixels, pixels, layers],
         );
         let usage = TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING;
-        let raw = ["raw", "shimmer", "once"].map(|name| {
+        let raw = ["raw", "shimmer", "once", "way a", "way b"].map(|name| {
             gpu.texture(&plain(name, [care.side, care.side, 1], LIGHT, usage)).create_view(&Default::default())
         });
         Self {
@@ -200,8 +200,8 @@ impl Baker {
         let usage = TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING;
         let make = |name, layers| gpu.texture(&plain(name, [self.care.side, self.care.side, layers], LIGHT, usage));
         let (light, path) = (make("light", layers), make("path", layers * 2));
-        let all = stack_of(&path);
-        let canvases = gpu.bind("canvases", &self.canvases, &[view(&self.raw[0]), view(&self.raw[1]), view(&all)]);
+        let [raw, shimmer, _, a, b] = &self.raw;
+        let canvases = gpu.bind("canvases", &self.canvases, &[raw, shimmer, a, b].map(view));
         Pictures {
             world: gpu.buffer("world", BufferUsages::STORAGE, BYTES),
             probes: gpu.buffer("probes", BufferUsages::STORAGE, PROBE_BYTES * 64),
@@ -225,11 +225,11 @@ impl Baker {
             ];
             gpu.bind("rays", &self.rays, &all)
         };
-        let light = stack_of(&to.light);
-        let [raw, shimmer, once] = &self.raw;
+        let (light, path) = (stack_of(&to.light), stack_of(&to.path));
+        let [raw, shimmer, once, a, b] = &self.raw;
         let grain = |from: &TextureView, to: &TextureView| {
-            let all = [samples.as_entire_binding(), job(), view(from), view(shimmer), view(to), view(&light)];
-            gpu.bind("grain", &self.grain, &all)
+            let all = [from, shimmer, to, &light, a, b, &path].map(view);
+            gpu.bind("grain", &self.grain, &[[samples.as_entire_binding(), job()].as_slice(), &all].concat())
         };
         Bound { spread: rays(open), measure: rays(samples), smooth: [grain(raw, once), grain(once, raw)] }
     }

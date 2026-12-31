@@ -187,6 +187,7 @@ impl Scene {
                 Kind::Sampler,
                 Kind::Compare,
                 Kind::Uniform,
+                Kind::Depth,
             ],
         );
         let water_layout =
@@ -217,11 +218,12 @@ impl Scene {
                 view(&waves.slopes[0]),
                 view(&waves.slopes[1]),
                 view(&shade.depth),
-                view(shade.lowest()),
+                view(&shade.heights()[1]),
                 sampler(&smooth),
                 sampler(&again),
                 sampler(&compare),
                 ring_list.as_entire_binding(),
+                view(&shade.heights()[0]),
             ],
         );
         let surfaces = |label, fragment, layouts, samples| {
@@ -412,7 +414,7 @@ impl Scene {
         let local = |p: V3| [p[0] - base[0], p[1], p[2] - base[1]];
         let eye = local(self.eye.at);
         let mut places = [[0f32; 4]; 64];
-        let mut seen: Vec<&Chunk> = self.near.chunks().filter(|c| c.layer.is_some() && !self.hidden).collect();
+        let mut seen: Vec<&Chunk> = self.near.chunks().filter(|_| !self.hidden).collect();
         for c in &seen {
             let [x, z] = c.corner();
             let own = f64::from(c.at[0].rem_euclid(97) * 31 + c.at[1].rem_euclid(89) * 17);
@@ -547,10 +549,10 @@ pub fn draw_chunk(pass: &mut RenderPass, c: &Chunk, range: std::ops::Range<u32>)
 }
 
 /// Nothing is to be seen that is farther away, in tiles. `haze` in `scene.wgsl` sees to that.
-const FARTHEST: f64 = 146.;
+const FARTHEST: f64 = 206.;
 
 /// Whether some of a box may be in the picture.
-fn in_sight(clip: &Mat4, lo: V3, hi: V3) -> bool {
+pub fn in_sight(clip: &Mat4, lo: V3, hi: V3) -> bool {
     let mut beyond = [true; 5];
     for k in 0..8 {
         let [x, y, _, w] = put(clip, std::array::from_fn(|i| if k >> i & 1 == 0 { lo[i] } else { hi[i] }));

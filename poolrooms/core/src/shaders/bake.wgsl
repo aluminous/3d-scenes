@@ -23,7 +23,7 @@ struct Job {
 }
 // `at`: its middle, w: half its area or, for a lamp, its radius. `u`, `v`: half of either side
 struct Light { at: vec4f, u: vec4f, v: vec4f, up: vec4f, glow: vec4f }
-struct Lights { all: array<Light, 56> }
+struct Lights { all: array<Light, 84> }
 
 @group(0) @binding(0) var<storage, read> world: array<vec4u>;
 @group(0) @binding(1) var<storage, read_write> probes: array<u32>;
@@ -33,9 +33,11 @@ struct Lights { all: array<Light, 56> }
 @group(0) @binding(5) var<uniform> tables: Tables;
 @group(1) @binding(0) var raw: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(1) var shimmer: texture_storage_2d<rgba16float, write>;
-@group(1) @binding(2) var path: texture_storage_2d_array<rgba16float, write>;
+@group(1) @binding(2) var way_a: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(3) var way_b: texture_storage_2d<rgba16float, write>;
 
 const GOLDEN = 0.61803398875;
+const BRIGHT = vec3f(0.3, 0.6, 0.1);
 const REACH = 220.0;
 const DENSE = 1.333;
 
@@ -79,17 +81,15 @@ fn sun_on(p: vec3f, n: vec3f) -> vec3f {
     return job.sunlight.xyz * 0.97 * c * job.sun.y / job.sun_under.y * exp(-ABSORB * long);
 }
 
-// The light that comes to `o` from the direction `d`. `chance`, from 0 to 1, decides whether water lets it through. `all`: also what
-// comes straight from a light through or off the water.
+// The light that comes to `o` from the direction `d`. `chance`, from 0 to 1, decides whether water lets it through. `all_of_it`: also
+// what comes straight from a light.
 fn look(o0: vec3f, d0: vec3f, chance: f32, all_of_it: bool) -> vec3f {
     var o = o0;
     var d = d0;
     var tint = vec3f(1.0);
     var hit = trace(o, d, reach(o, d));
     var p = o + d * hit.x;
-    var crossed = false;
     if (o.y * p.y < 0.0) {
-        crossed = true;
         let s = o - d * (o.y / d.y);
         let c = abs(d.y);
         if (o.y > 0.0) {
@@ -120,10 +120,7 @@ fn look(o0: vec3f, d0: vec3f, chance: f32, all_of_it: bool) -> vec3f {
     let n = normal_of(hit.y);
     let q = p - n * 0.5;
     let g = glow_at(vec2i(floor(q.xz)), hit.z);
-    if (g >= 0) {
-        if (crossed && !all_of_it) { return vec3f(0.0); }
-        return tables.glows[g].xyz * tint;
-    }
+    if (g >= 0) { return select(vec3f(0.0), tables.glows[g].xyz * tint, all_of_it); }
     let front = p + n * 0.5;
     var part = 1u;
     if (hit.y == 2.0) { part = 0u; }
@@ -198,6 +195,74 @@ fn blend(old: u32, new_: vec3f, share: f32) -> u32 {
     return pack_light(mix(unpack_light(old), new_, share));
 }
 
+// What the edge of something flat adds to how much of the view it takes, for whoever is in the middle and looks along `n`. `a`, `b`:
+// where it begins and ends. This is the formula of Lambert, with angles worked out as in "Real-Time Polygonal-Light Shading".
+fn edge(a: vec3f, b: vec3f, n: vec3f) -> f32 {
+    let from_ = normalize(a);
+    let to = normalize(b);
+    let x = dot(from_, to);
+    let y = abs(x);
+    let v = (0.8543985 + (0.4965155 + 0.0145206 * y) * y) / (3.4175940 + (4.1616724 + y) * y);
+    let angle = select(0.5 * inverseSqrt(max(1.0 - x * x, 1e-7)) - v, v, x > 0.0);
+    return dot(cross(from_, to), n) * angle;
+}
+// How much of what comes to `p` from all sides comes from a flat light, if nothing is in between. `n`: where the surface there looks.
+fn share_of(l: Light, p: vec3f, n: vec3f) -> f32 {
+    let c = l.at.xyz - p;
+    if (dot(c, l.up.xyz) >= 0.0) { return 0.0; }
+    var a = c - l.u.xyz - l.v.xyz;
+    var high = dot(a, n);
+    var sum = 0.0;
+    // where its edge goes below what can be seen from there, and where it comes up again
+    var sinks = vec3f(0.0);
+    var rises = vec3f(0.0);
+    for (var k = 0; k < 4; k++) {
+        let b = c + select(-l.u.xyz, l.u.xyz, k < 2) + select(-l.v.xyz, l.v.xyz, k == 1 || k == 2);
+        let to = dot(b, n);
+        if (high > 0.0 || to > 0.0) {
+            let cut = a + (b - a) * clamp(high / (high - to + 1e-7), 0.0, 1.0);
+            if (high <= 0.0) { rises = cut; }
+            if (to <= 0.0) { sinks = cut; }
+            sum += edge(select(cut, a, high > 0.0), select(cut, b, to > 0.0), n);
+        }
+        a = b;
+        high = to;
+    }
+    if (any(sinks != vec3f(0.0)) && any(rises != vec3f(0.0))) { sum += edge(sinks, rises, n); }
+    return abs(sum);
+}
+// The light that comes straight from flat lights on the same side of the water. How much would come is known; rays, about so many of
+// them, only find out how much of each light is hidden.
+fn straight(p: vec3f, n: vec3f, turn: f32, rays: f32) -> vec3f {
+    var all_ = 0.0;
+    for (var k = 0u; k < job.lights.x; k++) {
+        if (lights.all[k].at.y * p.y > 0.0) { all_ += share_of(lights.all[k], p, n) * dot(lights.all[k].glow.xyz, BRIGHT); }
+    }
+    var sum = vec3f(0.0);
+    for (var k = 0u; k < job.lights.x; k++) {
+        let l = lights.all[k];
+        if (l.at.y * p.y <= 0.0) { continue; }
+        let light = l.glow.xyz * share_of(l, p, n);
+        let bright = dot(light, BRIGHT);
+        if (bright < max(1e-4, 5e-4 * all_)) { continue; }
+        let count = i32(clamp(rays * bright / all_, 2.0, 24.0));
+        var seen = 0.0;
+        var could = 0.0;
+        for (var j = 0; j < count; j++) {
+            let place = fract(vec2f(0.754877666, 0.569840291) * f32(j) + vec2f(turn, turn * 7.13)) * 2.0 - 1.0;
+            let to = l.at.xyz + l.up.xyz * 0.05 + (l.u.xyz * place.x + l.v.xyz * place.y) * 0.99;
+            let way = to - p;
+            let far = max(dot(way, way), 0.01);
+            let worth = max(dot(way, n), 0.0) * max(-dot(way, l.up.xyz), 0.0) / (far * far);
+            if (worth <= 0.0) { continue; }
+            could += worth;
+            if (clear_way(p, to)) { seen += worth; }
+        }
+        if (could > 0.0) { sum += light * exp(-ABSORB * select(0.0, distance(p, l.at.xyz), p.y < 0.0)) * (seen / could); }
+    }
+    return sum;
+}
+
 // One of the places where light is measured: see `mesh.rs`.
 fn sample_at(s: vec4u) -> vec3f {
     return vec3f(f32(s.x & 0xffffu), f32(s.x >> 16u), f32(s.y & 0xffffu)) / 256.0 - 64.0 + job.corner.xyz;
@@ -239,7 +304,7 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
         let d = u * (r * cos(a)) + v * (r * sin(a)) + n * sqrt(1.0 - far);
         sum += look(start.xyz, d, fract(f32(j) * 0.754877666 + turn), false);
     }
-    sum /= f32(rays);
+    sum = sum / f32(rays) + straight(start.xyz, n, turn, f32(rays) * 0.25);
     for (var k = job.lights.x; k < job.lights.y; k++) {
         // through the water its light is a matter for `glint`
         if (lights.all[k].at.y * start.y > 0.0) {
@@ -291,7 +356,6 @@ struct Glint {
     way: vec4f,
 }
 const NO_GLINT = Glint(vec4f(0.0), vec4f(0.0));
-const BRIGHT = vec3f(0.3, 0.6, 0.1);
 
 // `lit`: what arrives there. `all`: how bright it could be; `way`, `apart`: the sums of the places, and of their squares.
 fn glint_of(lit: vec3f, all: f32, way: vec3f, apart: f32) -> Glint {
@@ -400,11 +464,10 @@ fn glint(@builtin(global_invocation_id) id: vec3u) {
     let pixel = vec2i(vec2u((s.y >> 16u) & 255u, s.y >> 24u));
     let start = off(sample_at(s), n);
     let p = start.xyz;
-    let layer = i32(job.corner.w) * 2;
     if (start.w == 0.0) {
         textureStore(shimmer, pixel, vec4f(0.0));
-        textureStore(path, pixel, layer, vec4f(0.0));
-        textureStore(path, pixel, layer + 1, vec4f(0.0));
+        textureStore(way_a, pixel, vec4f(0.0));
+        textureStore(way_b, pixel, vec4f(0.0));
         return;
     }
     // the three lights that matter most
@@ -451,8 +514,8 @@ fn glint(@builtin(global_invocation_id) id: vec3u) {
         by = by.yx;
     }
     let share = by.y / (by.x + by.y);
-    textureStore(path, pixel, layer, vec4f(one.xyz, mix(one.w, two.w, share)));
-    textureStore(path, pixel, layer + 1, vec4f(two.xyz, share));
+    textureStore(way_a, pixel, vec4f(one.xyz, mix(one.w, two.w, share)));
+    textureStore(way_b, pixel, vec4f(two.xyz, share));
     let sum = dot(rank, vec4f(1.0));
     textureStore(shimmer, pixel, vec4f(a.light.xyz + b.light.xyz + c.light.xyz + d.light.xyz, saturate((by.x + by.y) / max(sum, 1e-9))));
 }

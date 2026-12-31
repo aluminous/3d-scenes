@@ -2,7 +2,8 @@
 // its own, what stands above it upside down into another one, for the reflections, and then all of it as it is.
 // `scene.rs` puts a constant before this: how many times the edge of a shadow is looked at (`TAPS`).
 
-// of each chunk: where it is (x, z), the layer of its light, and a number of its own with, behind the point, how bright it is yet
+// of each chunk: where it is (x, z), the layer of its light, and a number of its own with, behind the point, how far that light has
+// taken the place of a rougher one
 struct Places { all: array<vec4f, 64> }
 // of each ring on the water: where it is (x, z), how many seconds old, and how strong. How many there are comes first in `count`.
 struct Rings { all: array<vec4f, 12>, count: vec4f }
@@ -13,10 +14,11 @@ struct Rings { all: array<vec4f, 12>, count: vec4f }
 @group(0) @binding(5) var coarse_: texture_2d<f32>;
 @group(0) @binding(6) var fine_: texture_2d<f32>;
 @group(0) @binding(7) var shade_: texture_depth_2d_array;
-@group(0) @binding(8) var panes_: texture_depth_2d;
+@group(0) @binding(8) var lowest_: texture_depth_2d;
 @group(0) @binding(9) var smooth_: sampler;
 @group(0) @binding(10) var again: sampler;
 @group(0) @binding(11) var compare_: sampler_comparison;
+@group(0) @binding(13) var highest_: texture_depth_2d;
 @group(0) @binding(12) var<uniform> rings: Rings;
 
 // what is known about the part of the maze that is shown
@@ -113,25 +115,67 @@ fn water_light(q: vec2f, lens: f32, blur: f32) -> f32 {
 
 // ---- sun ----
 
-fn below_pane(at: vec4f, uv: vec2f, map: i32) -> f32 {
-    let texel = 1.5 / vec2f(textureDimensions(shade_));
-    var sum = 0.0;
-    for (var k = 0; k < TAPS; k++) {
-        // a spiral of places, the same for every pixel: noise would flicker
-        let r = sqrt((f32(k) + 0.5) / f32(TAPS));
-        let a = f32(k) * 2.39996;
-        sum += textureSampleCompareLevel(shade_, compare_, uv + vec2f(cos(a), sin(a)) * r * texel, map, at.z);
-    }
-    return sum / f32(TAPS);
+// Whether the sun gets to a place `to` texels of the map to the right and down. `slant`: how much nearer to the sun the surface is
+// there, for every texel.
+fn shines_at(at: vec4f, uv: vec2f, slant: vec2f, to: vec2f, map: i32) -> f32 {
+    let texel = 1.0 / f32(textureDimensions(shade_).x);
+    return textureSampleCompareLevel(shade_, compare_, uv + to * texel, map, at.z + dot(slant, to));
 }
-// How much of the sun gets to `p`. Of two panes in the same line of light, one map knows the higher one and the other the lower one.
-fn sunny(p: vec3f) -> f32 {
+fn around(turn: f32) -> vec2f { return vec2f(cos(turn), sin(turn)); }
+// How much of the sun comes through the panes of one map. Its edges are as soft as a few texels are wide.
+fn below_pane(at: vec4f, uv: vec2f, slant: vec2f, map: i32) -> f32 {
+    let wide = 2.5;
+    // nearly everywhere a ring around the place tells that no edge of a shadow is near
+    let ring = wide / cos(3.1416 / f32(TAPS));
+    var sum = shines_at(at, uv, slant, vec2f(0.0), map);
+    for (var k = 0; k < TAPS; k++) { sum += shines_at(at, uv, slant, around(f32(k) * 6.2832 / f32(TAPS)) * ring, map); }
+    if (sum == 0.0 || sum == f32(TAPS + 1)) { return sum / f32(TAPS + 1); }
+    let many = 4 * TAPS;
+    sum = 0.0;
+    for (var k = 0; k < many; k++) {
+        // a spiral of places, the same for every pixel: noise would flicker
+        sum += shines_at(at, uv, slant, around(f32(k) * 2.39996) * wide * sqrt((f32(k) + 0.5) / f32(many)), map);
+    }
+    return sum / f32(many);
+}
+// The same farther away than the maps reach: a ray towards the sun, as when light is worked out.
+fn sunny_there(p: vec3f) -> f32 {
+    let hit = trace(p, view.sun.xyz, within(p, view.sun.xyz, 220.0));
+    if (hit.y == MISSED) { return 0.0; }
+    let q = p + view.sun.xyz * hit.x - normal_of(hit.y) * 0.5;
+    let g = glow_at(vec2i(floor(q.xz)), hit.z);
+    return select(0.0, 1.0, g >= 0 && tables.glows[max(g, 0)].w == 2.0);
+}
+// How far a ray may go, `far` at most, without leaving what is known.
+fn within(o: vec3f, d: vec3f, far: f32) -> f32 {
+    let safe = select(d.xz, vec2f(1e-6), abs(d.xz) < vec2f(1e-6));
+    let ends = (select(view.known.xy, view.known.zw, safe > vec2f(0.0)) - o.xz) / safe;
+    return max(min(far, min(ends.x, ends.y) - 0.01), 0.0);
+}
+// How much of the sun gets to `p` on a surface that looks towards `n`. Of two panes in the same line of light, one map knows the
+// higher one and the other the lower one.
+fn sunny(p: vec3f, n: vec3f) -> f32 {
     let at = view.shade * vec4f(p, 1.0);
     let uv = at.xy * vec2f(0.5, -0.5) + 0.5;
-    if (any(abs(at.xy) > vec2f(0.995))) { return 0.0; }
-    let high = below_pane(at, uv, 0);
-    if (high == 1.0 || at.z > textureLoad(panes_, vec2i(uv * vec2f(textureDimensions(panes_))), 0)) { return high; }
-    return max(high, below_pane(at, uv, 1));
+    if (any(abs(at.xy) > vec2f(0.99))) { return sunny_there(p); }
+    // how that surface runs through the map
+    let m = transpose(view.shade);
+    let size = vec3f(dot(m[0].xyz, m[0].xyz), dot(m[1].xyz, m[1].xyz), dot(m[2].xyz, m[2].xyz));
+    let leans = vec3f(dot(n, m[0].xyz), dot(n, m[1].xyz), dot(n, m[2].xyz)) / size;
+    let slant = vec2f(-leans.x, leans.y) / max(leans.z, 1e-4) * 2.0 / f32(textureDimensions(shade_).x);
+    // the highest and the lowest pane around there, on the way to the sun
+    let here = vec2i(uv * vec2f(textureDimensions(lowest_)));
+    var top = textureLoad(highest_, here, 0);
+    var low = textureLoad(lowest_, here, 0);
+    for (var k = 0; k < 4; k++) {
+        let beside = here + vec2i(k & 1, k >> 1u) * 4 - 2;
+        top = max(top, textureLoad(highest_, beside, 0));
+        low = min(low, textureLoad(lowest_, beside, 0));
+    }
+    if (at.z > top) { return 0.0; }
+    let high = below_pane(at, uv, slant, 0);
+    if (high == 1.0 || at.z > low) { return high; }
+    return max(high, below_pane(at, uv, slant, 1));
 }
 
 // ---- tiles ----
@@ -214,12 +258,29 @@ fn tile_at(p: vec2f, wide: vec2f, plan: vec4f, seed: f32) {
     lean = sign(to) * near * near * 0.55 * saturate(1.0 - max(wide.x, wide.y) / 0.05) + (own.yz - 0.5) * 0.024 * clear_;
 }
 
+// The light in the air in front of a surface: rougher than what is measured on it, but known farther away.
+fn light_near(p: vec3f, up: vec3f) -> vec3f {
+    let faces = select(vec3f(0.0, 2.0, 4.0), vec3f(1.0, 3.0, 5.0), up < vec3f(0.0));
+    var sum = vec3f(0.0);
+    for (var i = 0; i < 3; i++) {
+        let share = up[i] * up[i];
+        if (share > 0.02) { sum += light_at(p + up * 2.0, faces[i]) * share; }
+    }
+    return sum;
+}
+
 // Light that lies on a surface: what has been measured, with nets of light in what came by way of the water, and the sun.
 fn light_on(in: Surface, up: vec3f, pixel: f32) -> vec3f {
     let uv = in.light / f32(textureDimensions(light_).x);
     let layer = i32(in.more.x);
-    let l = textureSampleLevel(light_, smooth_, uv, layer, 0.0);
+    let awake = fract(in.more.y) * 1.002;
+    var l = vec4f(0.0);
+    if (awake > 0.0) { l = textureSampleLevel(light_, smooth_, uv, layer, 0.0); }
     var light = l.xyz;
+    if (awake < 0.995) {
+        light = mix(light_near(in.at, up), light, awake);
+        l.w *= awake;
+    }
     if (l.w > 0.004) {
         let one = textureSampleLevel(path_, smooth_, uv, layer * 2, 0.0);
         let two = textureSampleLevel(path_, smooth_, uv, layer * 2 + 1, 0.0);
@@ -232,13 +293,13 @@ fn light_on(in: Surface, up: vec3f, pixel: f32) -> vec3f {
     if (view.sunlight.w > 0.0) {
         if (in.at.y >= 0.0) {
             let c = dot(up, view.sun.xyz);
-            if (c > 0.0) { light += view.sunlight.xyz * (c * sunny(in.at + up * 0.05)); }
+            if (c > 0.0) { light += view.sunlight.xyz * (c * sunny(in.at + up * 0.05, up)); }
         } else {
             let c = dot(up, view.sun_under.xyz);
             if (c > 0.0) {
                 let long = -in.at.y / view.sun_under.y;
                 let q = in.at + view.sun_under.xyz * long;
-                let s = sunny(vec3f(q.x, 0.03, q.z));
+                let s = sunny(vec3f(q.x, 0.03, q.z), vec3f(0.0, 1.0, 0.0));
                 if (s > 0.0) {
                     // even shallow water has small waves that are strong enough for it
                     let net = water_light(q.xz, 0.7 + 0.3 * long, max(0.02 + long * 0.008, pixel));
@@ -256,11 +317,10 @@ fn coat(in: Surface) -> vec3f {
     let far = length(to_eye);
     let wide = fwidth(in.tile);
     let up = normalize(in.up);
-    let awake = fract(in.more.y) * 1.002;
     glows = (in.marks.w & 128u) != 0u;
     if (glows) {
         lies = vec3f(0.0);
-        return glowing(in, wide) * awake;
+        return glowing(in, wide);
     }
     let plan = tables.layouts[in.marks.y];
     var colour = tables.colours[in.marks.x];
@@ -282,7 +342,7 @@ fn coat(in: Surface) -> vec3f {
     }
 
     let pixel = far * view.eye.w / max(abs(dot(up, to_eye / far)), 0.15);
-    lies = light_on(in, up, pixel) * awake;
+    lies = light_on(in, up, pixel);
     var c = base * lies;
     if (in.at.y < 0.0) {
         // the way through the water to the eye
@@ -293,11 +353,12 @@ fn coat(in: Surface) -> vec3f {
     return c;
 }
 
-// Damp air: far things grow pale in the light that is there, and what is farther away than anything is lit yet lies in the dark.
+// Damp air: far things grow pale in the light that is there, and where nothing has been built yet it is dark.
 fn haze(c: vec3f, light: vec3f, far: f32) -> vec3f {
     let veil = 1.0 - exp(-far * view.ways.y);
-    return mix(c, light * vec3f(0.27, 0.31, 0.32), veil) * (1.0 - smoothstep(124.0, 146.0, far));
+    return mix(c, light * vec3f(0.27, 0.31, 0.32), veil) * known_yet(far);
 }
+fn known_yet(far: f32) -> f32 { return 1.0 - smoothstep(170.0, 206.0, far); }
 @fragment
 fn tiles(in: Surface) -> @location(0) vec4f {
     let c = coat(in);
@@ -338,13 +399,19 @@ fn on_screen(p: vec3f) -> vec2f {
 // How far away something is along the line of sight `v`, from its depth.
 fn far_away(depth: f32, v: vec3f) -> f32 { return view.sun.w / max(depth, 1e-6) / dot(v, view.ahead.xyz); }
 
+// Walls begin at the water in that picture. Whether the line of sight to `q` passes above that, where one sees what is behind them.
+// `at`: some place on the water, or on the floor.
+fn past_the_wall(at: vec3f, q: vec3f) -> bool {
+    let meets = mix(view.eye.xyz, q, saturate((view.eye.y - at.y) / max(view.eye.y - q.y, 1e-3)));
+    return is_solid(vec3f(meets.x, 0.5 - at.y, meets.z));
+}
 // What one sees from `p` in the direction `r`, in the picture of the room upside down. That is as the water mirrors it; for something
 // a little higher, like the floor beside it, it is nearly the same.
 fn mirrored(p: vec3f, r: vec3f) -> vec3f {
     let there = vec2f(textureDimensions(mirror_depth));
-    // where `p` itself is in that picture; what is mirrored lies behind it. For a floor a little lower: there walls begin in it, and
-    // nothing may be seen that is behind them.
-    let at = vec3f(p.x, -p.y - select(0.0, 0.2, p.y > 0.0), p.z);
+    // where `p` itself is in that picture; what is mirrored lies behind it. A little lower, and more so for a floor: walls only begin
+    // there, and that picture is only half as fine.
+    let at = vec3f(p.x, -p.y - max(select(0.0, 0.2, p.y > 0.0), 3.0 * view.eye.w * distance(p, view.eye.xyz)), p.z);
     let down = vec3f(r.x, -r.y, r.z);
     var long = 0.0;
     // first how far away it is if the water is still, then how far where the wave sends the eye instead
@@ -353,7 +420,11 @@ fn mirrored(p: vec3f, r: vec3f) -> vec3f {
         if (any(abs(to - 0.5) >= vec2f(0.5))) { break; }
         let ray = at + down * long - view.eye.xyz;
         let far = far_away(textureLoad(mirror_depth, vec2i(to * there), 0), normalize(ray)) - length(ray);
-        long = clamp(long + far, 0.0, 160.0);
+        long = clamp(long + far, 0.0, 210.0);
+        if (past_the_wall(at, at + down * long)) {
+            long = 0.0;
+            break;
+        }
     }
     let c = textureSampleLevel(mirror, smooth_, on_screen(at + down * long), 0.0);
     if (c.w > 0.9) { return unsqueeze(c.xyz); }
@@ -366,10 +437,8 @@ fn met(p: vec3f, r: vec3f, n: vec3f) -> vec3f {
     let bent = max(max(abs(n.x), abs(n.y)), abs(n.z)) < 0.999;
     let o = p + n * select(0.03, 0.8, bent);
     if (is_solid(o)) { return lies * 0.5; }
-    let safe = select(r.xz, vec2f(1e-6), abs(r.xz) < vec2f(1e-6));
-    let ends = (select(view.known.xy, view.known.zw, safe > vec2f(0.0)) - o.xz) / safe;
-    let hit = trace(o, r, max(min(90.0, min(ends.x, ends.y) - 0.01), 0.0));
-    if (hit.y == 6.0) { return vec3f(0.0); }
+    let hit = trace(o, r, within(o, r, 90.0));
+    if (hit.y == MISSED) { return vec3f(0.0); }
     let q = o + r * hit.x;
     let up = normal_of(hit.y);
     let g = glow_at(vec2i(floor((q - up * 0.5).xz)), hit.z);
@@ -486,7 +555,7 @@ fn water(in: Water) -> @location(0) vec4f {
     // the sun itself, broken up by the waves
     if (view.sunlight.w > 0.0) {
         let glint = smoothstep(0.9994, 0.99985, dot(r, view.sun.xyz) + pixel * 0.0002);
-        if (glint > 0.0) { above += view.sunlight.xyz * (glint * 60.0 * sunny(p + vec3f(0.0, 0.05, 0.0))); }
+        if (glint > 0.0) { above += view.sunlight.xyz * (glint * 60.0 * sunny(p + vec3f(0.0, 0.05, 0.0), vec3f(0.0, 1.0, 0.0))); }
     }
 
     // and what lies under it
@@ -498,6 +567,6 @@ fn water(in: Water) -> @location(0) vec4f {
     if (below_.w < 0.9) { below_ = textureSampleLevel(under, smooth_, uv, 0.0); }
 
     let share = fresnel(max(dot(-v, n), 0.0));
-    let c = mix(unsqueeze(below_.xyz), above, share) * (1.0 - smoothstep(124.0, 146.0, far));
+    let c = mix(unsqueeze(below_.xyz), above, share) * known_yet(far);
     return finish(c, 1.0, in.clip.xy);
 }
