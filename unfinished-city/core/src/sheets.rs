@@ -115,11 +115,11 @@ impl Tour {
         let (rail, stairs) = (site.rails[0].x, wall(STAIR_Z + STAIR_W / 2.0, STAIR_SIDE, 90.0).o);
         let [island, s] = ISLANDS[1];
         let sights = [
-            sight(gx(1480.0), 306.0, 1480.0, 10.0, 620.0, 0.9),
-            sight(rail(1960.0), 226.0, 1960.0, 60.0, 420.0, 0.75),
+            sight(gx(GATE_Z), 306.0, GATE_Z, 10.0, 620.0, 0.9),
+            sight(rail(TERMINUS_Z[0]), 226.0, TERMINUS_Z[0], 60.0, 420.0, 0.75),
             sight(gx(island) + s * gw(island), 340.0, island, 40.0, 330.0, 0.5),
-            sight(gx(2830.0) - 0.36 * gw(2830.0), 330.0, 2830.0, 60.0, 420.0, 0.55),
-            sight(gx(3180.0), 470.0, 3180.0, 90.0, 330.0, 0.6),
+            sight(gx(FALLS_Z) - 0.36 * gw(FALLS_Z), 330.0, FALLS_Z, 60.0, 420.0, 0.55),
+            sight(gx(HANGING_Z), 470.0, HANGING_Z, 90.0, 330.0, 0.6),
             sight(stairs[0], 270.0, stairs[2], 40.0, 420.0, 0.62),
             sight(gx(520.0), 640.0, 520.0, 120.0, 620.0, 0.55),
         ];
@@ -176,7 +176,7 @@ impl Tour {
     }
     /// Among the crowd, then up over their heads and through the ring.
     fn through_the_gate(&self, t: f64) -> Camera {
-        let (d, gate) = (&self.approach, 1480.0);
+        let (d, gate) = (&self.approach, GATE_Z);
         let (e, a, b) = (d.at(0.022, 0.8, 2.5), d.at(0.022, 0.8, 0.0), d.at(0.122, 0.8, 0.0));
         let fall = (b[1] - a[1]) / (b[2] - a[2]);
         let z = e[2] + gone(t, 0.35, 0.9, 12.0) + gone((t - 9.0).max(0.0), 0.0, 14.0, 14.0);

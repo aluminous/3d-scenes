@@ -24,7 +24,7 @@ struct Frame {
   m: vec3f, lamp_on: f32,        // towards the moon
   sun_e: vec3f, cover: f32,      // cover: how cloudy
   moon_e: vec3f, haze: f32,
-  sun_disc: vec3f, cold: f32,
+  sun_disc: vec3f, spare: f32,
   cloud_l: vec3f, jit: f32,      // light on the clouds; which of 64 dither patterns
   cloud_sun: vec3f, shadow_on: f32,
   cirrus: vec3f, night: f32,

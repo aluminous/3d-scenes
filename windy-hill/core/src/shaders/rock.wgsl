@@ -1,5 +1,5 @@
 // Paints the rocks. On the page each pixel once, however many small triangles meet there: the first pass has noted what is in front
-// (`lay.wgsl`), and `seen.wgsl` picks the colour up. In the tarn, which is small, straight away
+// (`lay.wgsl`), and the second looks that up (`laid.wgsl`). In the tarn, which is small, straight away
 
 // how far one pixel to the right and one up lead along the grain, in metres
 var<private> dX: vec3f;

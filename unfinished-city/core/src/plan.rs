@@ -11,6 +11,16 @@ pub const ISLANDS: [P2; 3] = [[905.0, 0.34], [2330.0, -0.36], [3480.0, 0.3]];
 pub const STAIR_Z: f64 = 3700.0;
 pub const STAIR_W: f64 = 190.0;
 pub const STAIR_SIDE: f64 = 1.0;
+/// How far along the other landmarks are: the ring that the camera flies through,
+pub const GATE_Z: f64 = 1480.0;
+/// the aqueduct that has sprung a river,
+pub const FALLS_Z: f64 = 2830.0;
+/// the houses that were built downwards,
+pub const HANGING_Z: f64 = 3180.0;
+/// and the glazed vault over the slow line, from and to.
+pub const TERMINUS_Z: P2 = [1960.0, 2160.0];
+/// The middle of the vault.
+pub const TERMINUS_MIDDLE: f64 = (TERMINUS_Z[0] + TERMINUS_Z[1]) / 2.0;
 
 /// The shortest way from b to a, given that both repeat.
 pub fn apart(a: f64, b: f64) -> f64 {
