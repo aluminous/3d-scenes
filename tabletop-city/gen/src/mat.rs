@@ -1,89 +1,106 @@
-//! What a surface is made of. The numbers are read by the shaders.
+//! What a surface is made of.
 
 use crate::math::*;
 use crate::random::Rng;
 
 pub type Rgb = [f64; 3];
 
-/// Layers of the texture maps.
-pub mod layer {
-    pub const GLASS: u8 = 0;
-    pub const GLASSDARK: u8 = 1;
-    pub const RIBBON: u8 = 2;
-    pub const PIERS: u8 = 3;
-    pub const BRICK: u8 = 4;
-    pub const GRID: u8 = 5;
-    pub const MASONRY: u8 = 6;
-    pub const BALCONY: u8 = 7;
-    pub const PANEL: u8 = 8;
-    pub const ARCH: u8 = 9;
-    pub const STUCCO: u8 = 10;
-    pub const LOUVER: u8 = 11;
-    pub const SHOP: u8 = 12;
-    pub const GRAVEL: u8 = 13;
-    pub const TILES: u8 = 14;
-    pub const SEAM: u8 = 15;
-    pub const STONE: u8 = 16;
-    pub const PAVERS: u8 = 17;
-    pub const ASPHALT: u8 = 18;
-    pub const GRASS: u8 = 19;
-    pub const COUNT: usize = 20;
-    pub const NONE: u8 = 255;
+/// Numbers with names. `ALL` tells them to the shaders, which know them as LAYER_GLASS and so on: see core/src/code.rs.
+macro_rules! numbers {
+    ($(#[$about:meta])* mod $list:ident { $($(#[$what:meta])* $name:ident = $number:literal,)+ }) => {
+        $(#[$about])*
+        pub mod $list {
+            $($(#[$what])* pub const $name: u8 = $number;)+
+            pub const ALL: &[(&str, u8)] = &[$((stringify!($name), $number)),+];
+        }
+    };
 }
-/// Kinds of surface with a pattern or a behaviour of their own.
-pub mod kind {
-    pub const NONE: u8 = 0;
-    pub const STREET: u8 = 1;
-    pub const AVENUE: u8 = 2;
-    pub const HIGHWAY: u8 = 3;
-    pub const RAIL: u8 = 4;
-    pub const CROSS: u8 = 5;
-    pub const PATH: u8 = 6;
-    pub const PITCH: u8 = 7;
-    pub const HELIPAD: u8 = 8;
-    pub const GROUND: u8 = 9;
-    pub const SOLAR: u8 = 10;
-    pub const METAL: u8 = 11;
-    pub const LEAF: u8 = 12;
-    pub const GLASSPANE: u8 = 13;
-    pub const LAND: u8 = 14;
-    pub const CARD: u8 = 15;
-}
-/// BLUE stays blue in the paper look; WARM, RED, COLOUR and HEAD glow at night.
-pub mod flag {
-    pub const NONE: u8 = 0;
-    pub const BLUE: u8 = 1;
-    pub const WARM: u8 = 2;
-    pub const RED: u8 = 3;
-    pub const COLOUR: u8 = 4;
-    pub const HEAD: u8 = 5;
 
-    // Lamps that shine as the last number of `Thing::b` says.
-    /// brake lights: 1
-    pub const TAIL: u8 = 6;
-    /// indicators: 2 and 4
-    pub const LEFT: u8 = 7;
-    pub const RIGHT: u8 = 8;
-    /// the sign on a taxi, which other cars do not have: 8
-    pub const TAXI: u8 = 9;
-    /// signals for the traffic: 1, 2 and 4
-    pub const SIGNAL_RED: u8 = 10;
-    pub const SIGNAL_AMBER: u8 = 11;
-    pub const SIGNAL_GREEN: u8 = 12;
-    /// signals for people: 8 to walk, 16 to hurry
-    pub const SIGNAL_WAIT: u8 = 13;
-    pub const SIGNAL_WALK: u8 = 14;
-
-    /// cloth that is light blue in the paper look
-    pub const CLOTH: u8 = 21;
+numbers! {
+    /// Layers of the texture maps.
+    mod layer {
+        GLASS = 0,
+        GLASSDARK = 1,
+        RIBBON = 2,
+        PIERS = 3,
+        BRICK = 4,
+        GRID = 5,
+        MASONRY = 6,
+        BALCONY = 7,
+        PANEL = 8,
+        ARCH = 9,
+        STUCCO = 10,
+        LOUVER = 11,
+        SHOP = 12,
+        GRAVEL = 13,
+        TILES = 14,
+        SEAM = 15,
+        STONE = 16,
+        PAVERS = 17,
+        ASPHALT = 18,
+        GRASS = 19,
+    }
 }
+numbers! {
+    /// Kinds of surface with a pattern or a behaviour of their own.
+    mod kind {
+        NONE = 0,
+        STREET = 1,
+        AVENUE = 2,
+        HIGHWAY = 3,
+        RAIL = 4,
+        CROSS = 5,
+        PATH = 6,
+        PITCH = 7,
+        HELIPAD = 8,
+        GROUND = 9,
+        SOLAR = 10,
+        METAL = 11,
+        LEAF = 12,
+        GLASSPANE = 13,
+        LAND = 14,
+        CARD = 15,
+    }
+}
+numbers! {
+    /// BLUE stays blue in the paper look; WARM, RED, COLOUR and HEAD glow at night.
+    mod flag {
+        NONE = 0,
+        BLUE = 1,
+        WARM = 2,
+        RED = 3,
+        COLOUR = 4,
+        HEAD = 5,
+
+        // Lamps that shine as the last number of `Thing::b` says.
+        /// brake lights: 1
+        TAIL = 6,
+        /// indicators: 2 and 4
+        LEFT = 7,
+        RIGHT = 8,
+        /// the sign on a taxi, which other cars do not have: 8
+        TAXI = 9,
+        /// signals for the traffic: 1, 2 and 4
+        SIGNAL_RED = 10,
+        SIGNAL_AMBER = 11,
+        SIGNAL_GREEN = 12,
+        /// signals for people: 8 to walk, 16 to hurry
+        SIGNAL_WAIT = 13,
+        SIGNAL_WALK = 14,
+
+        /// cloth that is light blue in the paper look
+        CLOTH = 21,
+    }
+}
+/// In the place of a layer: only a colour.
+pub const UNTEXTURED: u8 = 255;
 /// Width of a bay and height of a floor, in metres, of the facade layers.
 pub const BAY: [f64; 13] = [4.0, 3.6, 4.2, 4.4, 4.2, 5.0, 4.6, 5.2, 4.0, 5.0, 4.2, 4.0, 6.0];
 pub const FLOOR: [f64; 13] = [4.6, 4.4, 4.4, 4.6, 4.2, 4.8, 4.4, 3.9, 3.9, 5.2, 4.2, 4.0, 5.6];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mat {
-    /// texture layer; `layer::NONE` is untextured
+    /// texture layer, or `UNTEXTURED`
     pub layer: u8,
     pub seed: f64,
     pub kind: u8,
@@ -105,7 +122,7 @@ pub const fn mat(layer: u8, tint: Rgb) -> Mat {
 }
 /// A plain colour without a texture.
 pub const fn plain(tint: Rgb) -> Mat {
-    mat(layer::NONE, tint)
+    mat(UNTEXTURED, tint)
 }
 /// Bare or painted metal.
 pub const fn metal(tint: Rgb, tone: f64) -> Mat {

@@ -8,8 +8,8 @@ fn asphalt(c: vec3f, dx: vec2f, dy: vec2f) -> vec3f {
     if dist > 330. {
         return c;
     }
-    let mean = textureSampleLevel(colour_map, maps, vec2f(.5), ASPHALT, 12.).rgb;
-    let fine = textureSampleGrad(colour_map, maps, spot.xz * .29, ASPHALT, dx * .29, dy * .29).rgb;
+    let mean = textureSampleLevel(colour_map, maps, vec2f(.5), LAYER_ASPHALT, 12.).rgb;
+    let fine = textureSampleGrad(colour_map, maps, spot.xz * .29, LAYER_ASPHALT, dx * .29, dy * .29).rgb;
     return mix(c, mix(mean, c, .34) * mix(vec3f(1.), fine / mean, .85), rise(330., 130., dist));
 }
 // 1 on a painted line of half width w, d metres from its middle; thin lines grow pale far away.
@@ -27,9 +27,9 @@ fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy:
     if look > .001 {
         // card has no grain
         wear = noise(vec3f(spot.xz / 60., .2)).r;
-        let own = select(ASPHALT, layer, layer < 20);
+        let own = select(LAYER_ASPHALT, layer, layer < LAYERS);
         var t = textureSampleGrad(colour_map, maps, spot.xz * .06, own, dx * .06, dy * .06).rgb;
-        if layer == ASPHALT || layer > 20 {
+        if layer == LAYER_ASPHALT || layer >= LAYERS {
             t = asphalt(t, dx, dy);
         }
         photo = tint * (t * t) * 1.75 * (.8 + .4 * wear);
@@ -38,11 +38,11 @@ fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy:
     var yellow = 0.;
     var lamps = 0.;
     switch kind {
-        case STREET: {
+        case KIND_STREET: {
             white = line(x, .09) * step(fract(y / 9.), .5) * .9 + line(a - hw + select(2.4, .5, hw < 5.5), .06) * .6;
             lamps = 1.;
         }
-        case AVENUE: {
+        case KIND_AVENUE: {
             yellow = line(a - .32, .1);
             if hw > 11. {
                 yellow *= .8;
@@ -57,12 +57,12 @@ fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy:
             }
             lamps = 1.;
         }
-        case HIGHWAY: {
+        case KIND_HIGHWAY: {
             white = (line(a - 4.3, .12) + line(a - 8., .12)) * step(fract(y / 14.), .42) + line(a - 11.6, .13)
                 + line(a - .9, .13);
             lamps = .8;
         }
-        case RAIL: {
+        case KIND_RAIL: {
             let b = abs(a - 2.5);
             let sleeper = step(fract(y / 1.3), .34) * step(b, 1.3);
             let near = rise(900., 250., dist);
@@ -73,15 +73,15 @@ fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy:
             card *= 1. - .13 * sleeper * near;
             card = mix(card, vec3f(.42, .5, .6), rail * .8);
         }
-        case CROSSING: {
+        case KIND_CROSS: {
             white = step(fract(x / 1.25 + .25), .5) * rise(700., 300., dist) + .5 * rise(300., 700., dist);
             white *= .85;
             lamps = 1.;
         }
-        case PATH: {
+        case KIND_PATH: {
             photo = tint * .62 * (.85 + .3 * wear);
         }
-        case PITCH: {
+        case KIND_PITCH: {
             let mown = step(.5, fract(x / 13.));
             photo = tint * mix(.42, .55, mown);
             card *= mix(.95, 1.02, mown);
@@ -93,7 +93,7 @@ fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy:
             }
             rough = .95;
         }
-        case HELIPAD: {
+        case KIND_HELIPAD: {
             let s = abs(uv);
             photo = tint * .5;
             let letter = step(s.x, 2.4) * step(s.y, 2.8) * max(step(1.5, s.x), step(s.y, .45));
@@ -106,7 +106,7 @@ fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy:
             photo *= mix(vec3f(1.), mix(vec3f(1.5, 1.4, 1.2), vec3f(.9, 1.15, .7), rise(.4, .6, c)), far);
         }
     }
-    if kind < 3 && dist < 260. {
+    if kind <= KIND_AVENUE && dist < 260. {
         patches(x, y, hw, kind);
     }
     white = saturate(white);
@@ -118,7 +118,7 @@ fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy:
     photo = mix(photo, vec3f(.72, .48, .08), saturate(yellow) * .8);
     card = mix(card, vec3f(.94), saturate(white + yellow) * .85);
     if lamps > 0. {
-        let p = vec2f(a - select(hw - 1.2, 9.5, kind == HIGHWAY), rest(y, 26.) - 13.);
+        let p = vec2f(a - select(hw - 1.2, 9.5, kind == KIND_HIGHWAY), rest(y, 26.) - 13.);
         glow = lamps * exp(-dot(p, p) / 46.) * .55 * frame.night * .8;
         photo = max(photo, vec3f(.05));
     }
@@ -127,7 +127,7 @@ fn ground(layer: i32, kind: i32, uv: vec2f, hw: f32, tint: vec3f, dx: vec2f, dy:
 fn patches(x: f32, y: f32, hw: f32, kind: i32) {
     let k = rise(260., 170., dist);
     let h = hash(vec2f(floor(y / 37.), floor(dot(spot.xz, vec2f(.004, .0031)))));
-    let lane = hw * select(.5, .36, kind == STREET) * select(-1., 1., h > .5);
+    let lane = hw * select(.5, .36, kind == KIND_STREET) * select(-1., 1., h > .5);
     let q = vec2f(x - lane, (fract(y / 37.) - .5) * 37. - (h - .5) * 22.);
     let r = length(q);
     let cover = (1. - rise(.33, .36, r)) * k;
@@ -155,7 +155,7 @@ fn textured(p: Point, layer: i32, flag: i32, tint: vec3f, dx: vec2f, dy: vec2f, 
     }
     var uv = p.uv * .25;
     let near = rise(RELIEF_REACH, RELIEF_REACH * .55, dist);
-    let deep = near > 0. && layer < 13;
+    let deep = near > 0. && layer <= LAYER_SHOP;
     if deep {
         // walk along the line of sight through the relief
         let eye = vec3f(dot(to_eye, across), dot(to_eye, up), dot(to_eye, normal));
@@ -186,16 +186,16 @@ fn textured(p: Point, layer: i32, flag: i32, tint: vec3f, dx: vec2f, dy: vec2f, 
         }
         open_sun = mix(1., 1. - saturate(k * 7.), near);
     }
-    if layer == PAVERS && dist < 420. {
+    if layer == LAYER_PAVERS && dist < 420. {
         // smaller stones close by
-        let z = select(2., 3., flag == 2);
+        let z = select(2., 3., flag == FLAG_WARM);
         let k = rise(420., 230., dist);
         a = mix(a, textureSampleGrad(colour_map, maps, uv * z, layer, gx * z, gy * z), k);
         f = mix(f, textureSampleGrad(finish_map, maps, uv * z, layer, gx * z, gy * z), k);
         r = mix(r, textureSampleGrad(relief_map, maps, uv * z, layer, gx * z, gy * z), k);
     }
     var c = a.rgb;
-    if layer == ASPHALT {
+    if layer == LAYER_ASPHALT {
         c = asphalt(c, dx, dy);
     }
     c *= c;
@@ -212,22 +212,22 @@ fn textured(p: Point, layer: i32, flag: i32, tint: vec3f, dx: vec2f, dy: vec2f, 
     let blend = rise(.35, 1.1, footprint);
     let cell = floor(uv * 4.);
     let one = mix(hash(cell + seed * 3.1), .5, blend);
-    if glass > .02 && layer < 13 {
+    if glass > .02 && layer <= LAYER_SHOP {
         windows(uv, cell, layer, seed, one, blend, across, up);
     }
 
     let pane = mix(vec3f(.20, .30, .43), vec3f(.42, .52, .64), one * .6);
-    card = mix(card * (.955 + .1 * f.a), pane, glass * select(.84, .5, layer < 2));
-    if layer >= 13 {
+    card = mix(card * (.955 + .1 * f.a), pane, glass * select(.84, .5, layer <= LAYER_GLASSDARK));
+    if layer > LAYER_SHOP {
         card *= .93 + .16 * dot(c, vec3f(.33));
     }
-    if layer == 19 {
+    if layer == LAYER_GRASS {
         card = vec3f(dot(card, vec3f(.333))) * vec3f(1., .995, .97);
     }
-    if layer == 12 {
+    if layer == LAYER_SHOP {
         card = mix(card, c * .5 + .35, .15 * (1. - a.a));
     }
-    if layer == PAVERS && flag == 2 {
+    if layer == LAYER_PAVERS && flag == FLAG_WARM {
         // lamps along brick lanes
         let q = vec2f(abs(p.uv.x * 4.) - 3.4, rest(p.uv.y * 4., 21.) - 10.5);
         glow = (.22 + .78 * exp(-dot(q, q) / 50.)) * .3 * frame.night;
@@ -239,10 +239,10 @@ fn windows(uv: vec2f, cell: vec2f, layer: i32, seed: f32, one: f32, blend: f32, 
     crooked = (across * (one - .5) + up * (other - .5)) * .075 * rise(1500., 200., dist);
     let near = rise(900., 300., dist);
     let blind = step(1. - other * .75, fract(uv.y * 4.)) * step(.45, one);
-    photo = mix(photo, vec3f(.42, .39, .33) * (.6 + .5 * one), blind * glass * .55 * near * f32(layer >= 2));
+    photo = mix(photo, vec3f(.42, .39, .33) * (.6 + .5 * one), blind * glass * .55 * near * f32(layer > LAYER_GLASSDARK));
     rough = mix(rough, .35, blind * .5 * near);
     photo *= mix(1., .7 + .6 * one, glass * .5);
-    if layer < 2 {
+    if layer <= LAYER_GLASSDARK {
         photo *= mix(1., .55, glass);
     }
     let light = room_light(cell, layer, seed, other, blend);
@@ -252,10 +252,10 @@ fn windows(uv: vec2f, cell: vec2f, layer: i32, seed: f32, one: f32, blend: f32, 
 
 // Surfaces of one colour, and lamps.
 fn plain(p: Point, kind: i32, flag: i32, tint: vec3f) {
-    if kind == METAL {
+    if kind == KIND_METAL {
         rough = .38;
         shine = .55;
-    } else if kind == PANE {
+    } else if kind == KIND_GLASSPANE {
         rough = .08;
         shine = .8;
         glass = .8;
@@ -266,7 +266,7 @@ fn plain(p: Point, kind: i32, flag: i32, tint: vec3f) {
         card = mix(card, vec3f(.93), bar);
         photo = mix(photo, vec3f(.6), bar);
         shine *= 1. - bar * .8;
-    } else if kind == SOLAR {
+    } else if kind == KIND_SOLAR {
         let g = fract(p.uv * 2.);
         let bar = 1. - step(.06, g.x) * step(.06, g.y);
         photo = mix(photo, vec3f(.45), bar * .6);
@@ -280,43 +280,43 @@ fn plain(p: Point, kind: i32, flag: i32, tint: vec3f) {
     }
     let night = frame.night;
     switch flag {
-        case 0: {}
-        case 1: { card = tint * 1.05; }
-        case 2: { glow = frame.lit; }
-        case 3: {
+        case FLAG_NONE: {}
+        case FLAG_BLUE: { card = tint * 1.05; }
+        case FLAG_WARM: { glow = frame.lit; }
+        case FLAG_RED: {
             // warning lights blink; what is part of a crane has a whole number here, and glows steadily
             let beat = abs(fract(frame.time * .5 + p.mat.y) - .5) * 2.;
             glow = night * select(mix(1.2, 5., rise(.35, .65, beat)), 3., fract(p.mat.y) == 0.);
             glow_colour = vec3f(1., .12, .06);
             card = mix(card, vec3f(.9, .5, .45), .5);
         }
-        case 4: {
+        case FLAG_COLOUR: {
             glow = night * 1.7;
             glow_colour = tint * 1.6;
         }
-        case 5: {
+        case FLAG_HEAD: {
             glow = night * 2.6;
             glow_colour = tint;
         }
-        case 6: {
+        case FLAG_TAIL: {
             // brakes
             glow = p.mat.y;
             glow_colour = vec3f(1., .07, .04);
             card = mix(card, vec3f(.88, .46, .42), .6);
         }
-        case 7, 8, 9: {
+        case FLAG_LEFT, FLAG_RIGHT, FLAG_TAXI: {
             // indicators, then the sign of a taxi
             glow = p.mat.y;
-            glow_colour = select(vec3f(1., .46, .05), vec3f(1., .86, .5), flag == 9);
+            glow_colour = select(vec3f(1., .46, .05), vec3f(1., .86, .5), flag == FLAG_TAXI);
             card = mix(card, vec3f(.95, .80, .58), .6);
         }
         default: {
             // signals: red, amber, green, stop, walk
             glow = p.mat.y;
             glow_colour = vec3f(.05, .95, .38);
-            if flag == 10 || flag == 13 {
+            if flag == FLAG_SIGNAL_RED || flag == FLAG_SIGNAL_WAIT {
                 glow_colour = vec3f(1., .05, .03);
-            } else if flag == 11 {
+            } else if flag == FLAG_SIGNAL_AMBER {
                 glow_colour = vec3f(1., .50, .04);
             }
             photo = glow_colour * .10;
@@ -336,17 +336,18 @@ fn fs(p: Point) -> @location(0) vec4f {
     let gx = dpdx(p.uv * .25) * frame.fine;
     let gy = dpdy(p.uv * .25) * frame.fine;
     let tint = p.col.rgb * p.col.rgb;
-    if kind > 0 && kind < 10 {
+    if kind > KIND_NONE && kind <= KIND_GROUND {
         ground(layer, kind, p.uv, p.mat.y, tint, dx, dy);
-    } else if layer < 32 {
+    } else if layer < LAYERS {
         textured(p, layer, flag, tint, dx, dy, gx, gy);
     } else {
         plain(p, kind, flag, tint);
     }
     // pools of light below street lamps
-    var lamps = select(1.9, 4.6, layer == ASPHALT);
-    if (kind > 0 && kind <= 5) || (layer == PAVERS && flag == 2) {
+    var lamps = select(1.9, 4.6, layer == LAYER_ASPHALT);
+    if (kind > KIND_NONE && kind <= KIND_CROSS) || (layer == LAYER_PAVERS && flag == FLAG_WARM) {
         lamps = 0.;
     }
-    return finished(tint, lamps, (flag == 3 || (flag > 5 && flag < 15)) && layer > 32, false, layer < 2);
+    let lamp = flag == FLAG_RED || (flag >= FLAG_TAIL && flag <= FLAG_SIGNAL_WALK);
+    return finished(tint, lamps, lamp && layer >= LAYERS, false, layer <= LAYER_GLASSDARK);
 }

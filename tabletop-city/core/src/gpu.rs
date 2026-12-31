@@ -2,6 +2,7 @@
 
 use wgpu::*;
 
+use crate::code::numbers;
 use crate::timer::Timer;
 
 /// Colours on the way to the finished picture.
@@ -163,8 +164,9 @@ impl Gpu {
         })
     }
 
+    /// Shaders can also use all of `code::numbers`.
     pub fn module(&self, label: &str, parts: &[&str]) -> ShaderModule {
-        let mut source = parts.concat();
+        let mut source = parts.concat() + &numbers();
         // Graphics cards leave out hidden pixels by themselves; software drivers only do so when they are told.
         let early = !source.contains("discard") && !source.contains("frag_depth");
         if early && self.device.features().contains(Features::SHADER_EARLY_DEPTH_TEST) {
