@@ -1,7 +1,7 @@
 //! Along the kerbs: signals, lamps, parked cars and bus stops.
 
 use super::furnish::Crew;
-use super::{Prop, Signal};
+use super::{Prop, PropKind, Signal};
 use crate::prelude::*;
 use crate::roads::{Arm, Edge, AMBER, CLEAR};
 use crate::vehicles::CARS;
@@ -70,13 +70,19 @@ impl Crew<'_> {
         let (w, kerb) = (arm.w, arm.w + 0.85);
         let enters = !net.edges[arm.edge].lanes[1 - arm.end].is_empty();
         if enters {
-            stand(if w > 9.0 { "mastL" } else { "mast" }, arm.ds + arm.k * -kerb * 0.9 - 0.2, -kerb, 1.0, 1.0);
+            stand(
+                if w > 9.0 { PropKind::LongMast } else { PropKind::Mast },
+                arm.ds + arm.k * -kerb * 0.9 - 0.2,
+                -kerb,
+                1.0,
+                1.0,
+            );
         }
         if let (Some(_), Some([z0, z1]), false) = (zebra, arm.zebra, arm.plain) {
             let middle = (z0 + z1) / 2.0;
-            stand("stand", middle + arm.k * w + if enters { 1.9 } else { 0.0 }, kerb, -1.0, 1.1);
+            stand(PropKind::Stand, middle + arm.k * w + if enters { 1.9 } else { 0.0 }, kerb, -1.0, 1.1);
             if !enters {
-                stand("stand", middle - arm.k * w, -kerb, 1.0, 1.1);
+                stand(PropKind::Stand, middle - arm.k * w, -kerb, 1.0, 1.1);
             }
         }
     }
@@ -114,7 +120,7 @@ impl Crew<'_> {
         let size = if e.w > 9.0 || e.quay { 1.0 } else { 0.78 };
         for s in every(first(13.0 - e.u0, STEP), road.to - 3.0, STEP).filter(|&s| s >= road.from + 3.0) {
             let odd = round(s / STEP) % 2.0 != 0.0;
-            let kind = if e.av && !e.deck && odd && road.r < 1100.0 { "banner" } else { "lamp" };
+            let kind = if e.av && !e.deck && odd && road.r < 1100.0 { PropKind::Banner } else { PropKind::Lamp };
             for k in [-1.0, 1.0] {
                 let free = |p: P3| !self.site.shaded(p, 1.7) && !self.site.built(p);
                 let mut tries = [0.0, 2.4, -2.4, 3.8, -3.8].iter().map(|o| road.side(s + o, k * (e.w + out)));
@@ -132,7 +138,7 @@ impl Crew<'_> {
             let h = e.heading(s);
             let house = |k: f64| [1.4, 3.6, 5.8].iter().any(|o| self.site.built(road.side(s, k * (e.w + o)).0));
             if e.one == 0 && house(1.0) && house(-1.0) {
-                self.add("lantern", Prop::new(e.spot(s), [h[0], 0.0, h[1]], (e.w + 1.6) / 4.2));
+                self.add(PropKind::Lantern, Prop::new(e.spot(s), [h[0], 0.0, h[1]], (e.w + 1.6) / 4.2));
                 continue;
             }
             for k in [-1.0, 1.0] {
@@ -145,7 +151,7 @@ impl Crew<'_> {
                 };
                 let mut tries = [0.0, 2.2, -2.2].iter().map(|o| road.side(s + o, k * (e.w + 0.35)).0);
                 if let Some(p) = tries.find(free) {
-                    self.add("post", Prop::new(p, [h[1] * k, 0.0, -h[0] * k], 1.15));
+                    self.add(PropKind::Post, Prop::new(p, [h[1] * k, 0.0, -h[0] * k], 1.15));
                 }
             }
         }
@@ -176,9 +182,9 @@ impl Crew<'_> {
         }
         let turned = if self.rng.chance(0.04) { -1.0 } else { 1.0 };
         let (kind, col) = match q {
-            ..0.52 => ("car0", self.rng.pick(CARS)),
-            ..0.9 => ("car4", self.rng.pick(CARS)),
-            _ => ("car1", self.rng.pick(&VANS)),
+            ..0.52 => (PropKind::Saloon, self.rng.pick(CARS)),
+            ..0.9 => (PropKind::Estate, self.rng.pick(CARS)),
+            _ => (PropKind::Van, self.rng.pick(&VANS)),
         };
         let p = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0 + 0.01, (a[2] + b[2]) / 2.0];
         let h = std::array::from_fn(|i| (b[i] - a[i]) * k * turned);
@@ -213,7 +219,7 @@ impl Crew<'_> {
     }
     /// A shelter that faces the road in direction f, and people who wait.
     fn bus_stop(&mut self, p: P3, f: P2) {
-        self.add("stop", Prop::new(p, [f[0], 0.0, f[1]], 1.08));
+        self.add(PropKind::Stop, Prop::new(p, [f[0], 0.0, f[1]], 1.08));
         for i in 0..self.rng.int(1, 5) {
             let (t, sits) = (self.rng.range(-1.7, 1.7), i < 2);
             let (x, h) = if sits {

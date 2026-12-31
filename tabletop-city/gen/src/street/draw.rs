@@ -2,12 +2,12 @@
 
 use indexmap::IndexMap;
 
-use super::{prop, Kit, Prop, Signal};
+use super::shapes::prop;
+use super::{Kit, Prop, PropKind, Signal};
 use crate::draw::*;
 use crate::prelude::*;
 use crate::roads::{RoadNet, CYCLE};
 use crate::traffic::Traffic;
-use crate::vehicles::vehicle;
 
 /// Side of the squares into which the things are sorted.
 const SIDE: f64 = 90.0;
@@ -23,12 +23,12 @@ pub struct Furniture {
 }
 /// All things of a kind.
 pub struct PropSet {
-    pub kind: &'static str,
+    pub kind: PropKind,
     /// close by, further away
     pub near: Crowd<Thing>,
     pub far: Option<Crowd<Thing>>,
     squares: Vec<Square>,
-    /// see `reach`
+    /// see `Facts`
     reach: P2,
     /// the signals in both lists
     shown: [Vec<Signal>; 2],
@@ -39,27 +39,6 @@ struct Square {
     things: Vec<(u8, Prop)>,
 }
 
-/// Which vehicle a kind of thing is.
-fn parked(kind: &str) -> Option<usize> {
-    let digit = kind.strip_prefix("car").or_else(|| kind.strip_prefix("lot"));
-    digit.and_then(|d| d.parse().ok())
-}
-/// Up to which distance the fine shape of a kind is drawn, and up to which any.
-fn reach(kind: &str) -> P2 {
-    match kind {
-        "mast" | "mastL" => [95.0, 760.0],
-        "stand" => [95.0, 420.0],
-        "lamp" | "banner" => [95.0, 720.0],
-        "lantern" | "cafe" => [95.0, 460.0],
-        "post" => [95.0, 1900.0],
-        "bench" => [95.0, 260.0],
-        "stop" => [95.0, 560.0],
-        "kiosk" => [95.0, 620.0],
-        "bike" => [f64::INFINITY, 170.0],
-        "lot0" | "lot4" => [170.0, 2700.0],
-        _ => [170.0, 1150.0],
-    }
-}
 /// Which lamps of a signal shine now, see `flag`.
 fn lights(net: &RoadNet, traffic: &Traffic, s: &Signal) -> f32 {
     let cars = match traffic.sig[s.j * 2 + s.g] {
@@ -81,8 +60,8 @@ fn lights(net: &RoadNet, traffic: &Traffic, s: &Signal) -> f32 {
 impl Furniture {
     pub fn new(kit: &Kit) -> Self {
         Self {
-            sets: kit.list.iter().map(|(kind, list)| PropSet::new(kind, list)).collect(),
-            parked: kit.list.iter().filter(|(kind, _)| parked(kind).is_some()).map(|(_, list)| list.len()).sum(),
+            sets: kit.list.iter().map(|(kind, list)| PropSet::new(*kind, list)).collect(),
+            parked: kit.list.iter().filter(|(kind, _)| kind.parked()).map(|(_, list)| list.len()).sum(),
             seen: None,
         }
     }
@@ -98,7 +77,7 @@ impl Furniture {
 }
 
 impl PropSet {
-    fn new(kind: &'static str, list: &[Prop]) -> Self {
+    fn new(kind: PropKind, list: &[Prop]) -> Self {
         let mut squares: IndexMap<[i32; 2], Square> = IndexMap::new();
         for (i, o) in list.iter().enumerate() {
             let [x, y, z] = o.p;
@@ -107,14 +86,12 @@ impl PropSet {
             let square = squares.entry([u as i32, v as i32]).or_insert_with(|| Square { c, things: Vec::new() });
             square.things.push(((i * 41) as u8, *o));
         }
-        let vehicle_kind = parked(kind);
-        let shape = |fine| vehicle_kind.map_or_else(|| prop(kind, fine), |k| vehicle(k, fine));
-        let reach = reach(kind);
-        let most = if vehicle_kind.is_some() { 500 } else { 700 };
+        let reach = kind.facts().reach;
+        let most = if kind.parked() { 500 } else { 700 };
         Self {
             kind,
-            near: Crowd::new(shape(true), list.len().min(most)),
-            far: reach[0].is_finite().then(|| Crowd::new(shape(false), list.len().min(9000))),
+            near: Crowd::new(prop(kind, true), list.len().min(most)),
+            far: reach[0].is_finite().then(|| Crowd::new(prop(kind, false), list.len().min(9000))),
             squares: squares.into_values().collect(),
             reach,
             shown: Default::default(),
