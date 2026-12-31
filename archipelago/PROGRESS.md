@@ -6,7 +6,7 @@
 - **The web page on a phone, with WebGPU** (`web/`). It used WebGL first until 28 December 2026, as that was about 10% faster on the phone (below). Is it still fast enough, and how long does it take to start?
 
 ## Done
-- The web page has everything the first one, on WebGL 2, had: time, clouds, squalls, length of a day, detail (steps down by itself), looking around by finger, mouse and keys, height, pace and course of the flight (new, as in the app), other islands, full screen, hours by name in the address, no lightning and a pause at the start for those who want little motion. Stepped alike in the same browser, the two pages differed by 0.002 of 255 on average. New: it builds the scene again where it was when the browser takes the graphics device away.
+- The web page has everything the first one, on WebGL 2, had: time, clouds, squalls, length of a day, detail (up and down by itself, as `controls/src/pace.rs` finds that the card keeps up), looking around by finger, mouse and keys, height, pace and course of the flight (new, as in the app), other islands, full screen, hours by name in the address, no lightning and a pause at the start for those who want little motion. Stepped alike in the same browser, the two pages differed by 0.002 of 255 on average. New: it builds the scene again where it was when the browser takes the graphics device away.
 - The page's program is below 0.4 MB compressed. With WebGL in it, it was 1.2 MB.
 - The scene, its engine and the web version are in this folder. Build output is not. The first Android app was taken out once the shared one did everything it did; it is in the history up to f6d32de.
 - The engine fits the shared wallpaper app: the adapter in `wallpaper-app/scenes/archipelago` drives it as it is.
