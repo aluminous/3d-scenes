@@ -91,6 +91,8 @@ A trial from 31 December 2026: `Traced::baked`, see `README.md`. So far only on 
 - Once everything is found, a frame costs the software driver the same as without rays, within what two runs without rays differ: 1007 ms of work against 1093 and 1043 in `street`, 1002 against 1103 and 957 in `night`. The city looks up one texel more, and the lighting saves twelve looks at the map of heights.
 - While light is being looked for, the passes `baking` and now and then `settle` come on top, for `Quality::baked` texels a frame with some 32 rays each, and more where these meet something. If a card finds that too much, that number is the one to lower: it only takes longer then.
 - The first round for a stretch has about 170,000 to 460,000 texels, so at 1,024 a frame it is there after three to eight seconds at 60 frames a second.
+- Without rays no pixel of six pictures from `tools/shots.txt` differs from before.
+- Faint streaks show where many narrow faces meet, as on the wall around the round gate of `canal`: texels of faces side by side do not line up.
 - Compared with all rays, places in the shade are about as bright, and there is less grain at dusk. Mirrors, shadows of lamps and shade on people and cars are not in it.
 - Two degrees of the sun are looked for anew without a jump: half of the old light goes in each of four rounds.
 

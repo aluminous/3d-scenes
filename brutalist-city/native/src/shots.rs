@@ -72,6 +72,9 @@ fn go(scene: &mut Scene, pose: &Pose, share: f64) {
 
 /// Lets time stand still until all light that stays has been found, if there shall be any.
 fn bake(scene: &mut Scene, view: &TextureView) {
+    if !scene.renderer.quality.traced.bakes() {
+        return;
+    }
     // more at once, as nobody waits for the next frame
     let texels = std::mem::replace(&mut scene.renderer.quality.baked, 1 << 14);
     loop {
