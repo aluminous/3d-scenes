@@ -10,23 +10,17 @@ use brutalist_city::resolution::Resolution;
 use brutalist_city::scene::{FASTEST_FLIGHT, FASTEST_WALK, STOPS, Scene};
 use brutalist_city::stretch::Key;
 use brutalist_city::{body, builder::Chunk, parcel};
+use canvas::{Canvas, Reports};
 use controls::{Beat, Change, Hands, Pace, Panel, page_hands, page_panel};
 use std::fmt::Display;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use wasm_bindgen::prelude::*;
 use wgpu::*;
-
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn error(message: &str);
-}
 
 /// Puts the reason for a crash in the browser's console.
 #[wasm_bindgen(start)]
 fn start() {
-    std::panic::set_hook(Box::new(|p| error(&p.to_string())));
+    canvas::report_panics();
 }
 
 fn fail(e: impl Display) -> JsValue {
@@ -54,7 +48,7 @@ pub struct City {
     scene: Scene,
     surface: Surface<'static>,
     config: SurfaceConfiguration,
-    lost: Arc<AtomicBool>,
+    reports: Arc<Reports>,
     hands: Hands,
     /// Which pictures of the screen get a frame, and with how many pixels.
     beat: Beat,
@@ -87,36 +81,9 @@ impl City {
     /// cannot do what is needed.
     pub async fn open(canvas: web_sys::HtmlCanvasElement, phone: bool, calm: bool) -> Result<City, JsValue> {
         let size = [canvas.width(), canvas.height()];
-        let mut d = InstanceDescriptor::new_without_display_handle();
-        d.backends = Backends::BROWSER_WEBGPU;
-        let instance = Instance::new(d);
-        let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
-        let options = RequestAdapterOptions {
-            power_preference: PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        };
-        let adapter = instance.request_adapter(&options).await.map_err(fail)?;
-        let required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-        let wanted = DeviceDescriptor { required_limits, ..Default::default() };
-        let (device, queue) = adapter.request_device(&wanted).await.map_err(fail)?;
-        let lost = Arc::new(AtomicBool::new(false));
-        let gone = lost.clone();
-        device.set_device_lost_callback(move |why, message| {
-            gone.store(true, Ordering::Relaxed);
-            error(&format!("the graphics device is gone ({why:?}): {message}"));
-        });
-        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| error(&e.to_string())));
-
-        // the scene writes colors as the screen wants them
-        let formats = surface.get_capabilities(&adapter).formats;
-        let plain = formats.into_iter().find(|f| f.remove_srgb_suffix() == *f);
-        let mut config =
-            surface.get_default_config(&adapter, size[0], size[1]).ok_or_else(|| fail("no canvas format"))?;
-        config.format = plain.ok_or_else(|| fail("no plain canvas format"))?;
-        config.view_formats = vec![];
-        config.alpha_mode = CompositeAlphaMode::Opaque;
-        surface.configure(&device, &config);
+        let canvas = Canvas::open(canvas, Limits::downlevel_defaults()).await.map_err(fail)?;
+        canvas.configure();
+        let Canvas { surface, config, device, queue, reports, .. } = canvas;
 
         // a browser that refuses a shader or runs out of memory goes on without a word unless it is asked
         let kinds = [ErrorFilter::Validation, ErrorFilter::Internal, ErrorFilter::OutOfMemory];
@@ -142,7 +109,7 @@ impl City {
         pace.open(0.);
         let (hands, beat) = (Hands::new(true), Beat::new(60.));
         let (chosen, stop) = (3, None);
-        Ok(City { scene, surface, config, lost, hands, beat, pace, resolution, pixels, detail, chosen, stop })
+        Ok(City { scene, surface, config, reports, hands, beat, pace, resolution, pixels, detail, chosen, stop })
     }
 
     /// To be called when the canvas has another size.
@@ -210,7 +177,7 @@ impl City {
 
     /// The browser has taken the graphics device away. Nothing is drawn any more.
     pub fn lost(&self) -> bool {
-        self.lost.load(Ordering::Relaxed)
+        self.reports.lost()
     }
 
     /// Stretches of the city that are needed and not there yet, the most urgent first: for each whether it is one of the far

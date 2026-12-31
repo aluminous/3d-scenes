@@ -9,6 +9,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+canvas = { path = "../../shared/canvas" }
 brutalist-city = { path = "../core" }
 controls = { path = "../../controls" }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "webgpu"] }

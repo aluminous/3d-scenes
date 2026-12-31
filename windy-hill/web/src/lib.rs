@@ -1,8 +1,8 @@
 #![cfg(target_arch = "wasm32")]
 //! Windy hill on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
+use canvas::{Canvas, Reports};
 use controls::{page_panel, Beat, Panel};
 use std::fmt::Display;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 use wgpu::*;
@@ -10,16 +10,10 @@ use windy_hill::views::VIEWS;
 use windy_hill::wallpaper::{hour_of, light};
 use windy_hill::{Effort, Gpu, Scene, Steps};
 
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn error(message: &str);
-}
-
 /// Puts the reason for a crash in the browser's console.
 #[wasm_bindgen(start)]
 fn start() {
-    std::panic::set_hook(Box::new(|p| error(&p.to_string())));
+    canvas::report_panics();
 }
 
 fn fail(e: impl Display) -> JsValue {
@@ -31,7 +25,7 @@ pub struct Hill {
     scene: Scene,
     surface: Surface<'static>,
     config: SurfaceConfiguration,
-    lost: Arc<AtomicBool>,
+    reports: Arc<Reports>,
     /// Which pictures of the screen get a frame.
     beat: Beat,
     /// The hour of the day that somebody has chosen: at night, many have the same light.
@@ -55,43 +49,16 @@ impl Hill {
         hour: Option<f64>,
     ) -> Result<Hill, JsValue> {
         let size = [canvas.width(), canvas.height()];
-        let mut d = InstanceDescriptor::new_without_display_handle();
-        d.backends = Backends::BROWSER_WEBGPU;
-        let instance = Instance::new(d);
-        let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
-        let options = RequestAdapterOptions {
-            power_preference: PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        };
-        let adapter = instance.request_adapter(&options).await.map_err(fail)?;
-        let limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-        let wanted = DeviceDescriptor { required_limits: limits, ..Default::default() };
-        let (device, queue) = adapter.request_device(&wanted).await.map_err(fail)?;
-        let lost = Arc::new(AtomicBool::new(false));
-        let gone = lost.clone();
-        device.set_device_lost_callback(move |why, message| {
-            gone.store(true, Ordering::Relaxed);
-            error(&format!("the graphics device is gone ({why:?}): {message}"));
-        });
-        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| error(&e.to_string())));
-
-        // the scene writes colors as the screen wants them
-        let formats = surface.get_capabilities(&adapter).formats;
-        let plain = formats.into_iter().find(|f| f.remove_srgb_suffix() == *f);
-        let mut config =
-            surface.get_default_config(&adapter, size[0], size[1]).ok_or_else(|| fail("no canvas format"))?;
-        config.format = plain.ok_or_else(|| fail("no plain canvas format"))?;
-        config.view_formats = vec![];
-        config.alpha_mode = CompositeAlphaMode::Opaque;
-        surface.configure(&device, &config);
+        let canvas = Canvas::open(canvas, Limits::downlevel_defaults()).await.map_err(fail)?;
+        canvas.configure();
+        let Canvas { surface, config, device, queue, reports, .. } = canvas;
 
         let fine = clouds > 4096;
         let starlings = if fine { 8192 } else { 4096 };
         let effort = Effort { panorama: clouds, tiles: 120., blades: 0.8, samples, fine, starlings, extras: true };
         let gpu = Gpu { device, queue, timer: None };
         let scene = Scene::new(gpu, config.format, effort, size, place.min(VIEWS.len() - 1), hour);
-        Ok(Hill { scene, surface, config, lost, beat: Beat::new(60.), chosen: 0., resolution: 0. })
+        Ok(Hill { scene, surface, config, reports, beat: Beat::new(60.), chosen: 0., resolution: 0. })
     }
 
     /// Paints a little of the first clouds. Returns how much of them is there, from 0 to 1.
@@ -108,7 +75,7 @@ impl Hill {
 
     /// The browser has taken the graphics device away. Nothing is drawn any more.
     pub fn lost(&self) -> bool {
-        self.lost.load(Ordering::Relaxed)
+        self.reports.lost()
     }
 
     /// To be called after the canvas has changed its size.

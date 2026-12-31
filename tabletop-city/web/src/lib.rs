@@ -3,9 +3,9 @@
 //! other half.
 
 use std::fmt::Display;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 
+use canvas::{Canvas, Reports};
 use controls::{Beat, Panel};
 use tabletop_city::camera::{Pose, Steer};
 use tabletop_city::gen::city::PlaceId;
@@ -17,27 +17,14 @@ use tabletop_city::wallpaper::light;
 use wasm_bindgen::prelude::*;
 use wgpu::*;
 
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn error(message: &str);
-}
-
 /// Puts the reason for a crash in the browser's console.
 #[wasm_bindgen(start)]
 fn start() {
-    std::panic::set_hook(Box::new(|p| error(&p.to_string())));
+    canvas::report_panics();
 }
 
 fn fail(e: impl Display) -> JsValue {
     JsError::new(&e.to_string()).into()
-}
-
-/// What the browser has reported about the graphics device.
-#[derive(Default)]
-struct Reports {
-    lost: AtomicBool,
-    errors: AtomicBool,
 }
 
 /// A canvas with a graphics device, before there is a city.
@@ -52,41 +39,9 @@ pub struct Table {
 #[wasm_bindgen]
 impl Table {
     pub async fn open(canvas: web_sys::HtmlCanvasElement) -> Result<Table, JsValue> {
-        let size = [canvas.width(), canvas.height()];
-        let mut d = InstanceDescriptor::new_without_display_handle();
-        d.backends = Backends::BROWSER_WEBGPU;
-        let instance = Instance::new(d);
-        let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
-        let options = RequestAdapterOptions {
-            power_preference: PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        };
-        let adapter = instance.request_adapter(&options).await.map_err(fail)?;
-        let limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-        let wanted = DeviceDescriptor { required_limits: limits, ..Default::default() };
-        let (device, queue) = adapter.request_device(&wanted).await.map_err(fail)?;
-        let reports = Arc::new(Reports::default());
-        let r = reports.clone();
-        device.set_device_lost_callback(move |why, message| {
-            r.lost.store(true, Relaxed);
-            error(&format!("the graphics device is gone ({why:?}): {message}"));
-        });
-        let r = reports.clone();
-        device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
-            r.errors.store(true, Relaxed);
-            error(&e.to_string());
-        }));
-
-        // the scene writes colours as the screen wants them
-        let formats = surface.get_capabilities(&adapter).formats;
-        let plain = formats.into_iter().find(|f| f.remove_srgb_suffix() == *f);
-        let mut config =
-            surface.get_default_config(&adapter, size[0], size[1]).ok_or_else(|| fail("no canvas format"))?;
-        config.format = plain.ok_or_else(|| fail("no plain canvas format"))?;
-        config.view_formats = vec![];
-        config.alpha_mode = CompositeAlphaMode::Opaque;
-        surface.configure(&device, &config);
+        let canvas = Canvas::open(canvas, Limits::downlevel_defaults()).await.map_err(fail)?;
+        canvas.configure();
+        let Canvas { surface, config, device, queue, reports, .. } = canvas;
         Ok(Table { gpu: Gpu { device, queue, timer: None }, surface, config, reports })
     }
 
@@ -164,11 +119,11 @@ impl City {
     }
     /// The browser has taken the graphics device away. Nothing is drawn any more.
     pub fn lost(&self) -> bool {
-        self.reports.lost.load(Relaxed)
+        self.reports.lost()
     }
     /// The browser did not accept something: at least a part of the picture is missing.
     pub fn refused(&self) -> bool {
-        self.reports.errors.load(Relaxed)
+        self.reports.errors()
     }
     /// To be called after the canvas has changed its size.
     pub fn resize(&mut self, width: u32, height: u32) {
