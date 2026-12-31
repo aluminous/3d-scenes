@@ -1022,6 +1022,10 @@ const _: () = assert!(size_of::<Inst>() == 96);
 
 #[cfg(test)]
 mod tests {
+    use std::mem::offset_of;
+
+    use wgpu::naga;
+
     use super::*;
     use crate::app::App;
     use crate::scene::Builder;
@@ -1056,5 +1060,30 @@ mod tests {
                 r.gpu.dev.poll(PollType::Poll).expect("the device is gone");
             }
         }
+    }
+
+    /// Name and offset of each field, in order.
+    macro_rules! layout {
+        ($($field:ident)*) => { [$((stringify!($field), offset_of!(Frame, $field))),*] };
+    }
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn layout_matches_the_shaders() {
+        // what else is in that file needs constants from elsewhere
+        let common = include_str!("../../shaders/common.wgsl");
+        let from = common.find("struct Frame {").expect("the struct");
+        let to = from + common[from..].find("\n};").expect("its end") + 3;
+        let module = naga::front::wgsl::parse_str(&common[from..to]).expect("common.wgsl");
+        let (_, theirs) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Frame")).expect("the struct");
+        let naga::TypeInner::Struct { members, span } = &theirs.inner else { panic!("Frame is not a struct") };
+        let theirs: Vec<_> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset as usize)).collect();
+        #[rustfmt::skip]
+        let ours = layout! {
+            view_proj view_proj_nj prev_view_proj cascades cascade_info cam right up fwd sun_dir sun_col
+            sky_sun wind size out_size jitter time fog env misc gi_min gi_dim player touches open
+        };
+        assert_eq!(theirs, ours);
+        assert_eq!(*span as usize, size_of::<Frame>());
     }
 }
