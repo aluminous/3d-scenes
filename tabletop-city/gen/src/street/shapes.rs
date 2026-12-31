@@ -2,7 +2,9 @@
 //!
 //! x points where a thing faces, y up and z to the right.
 
+use super::kinds::{Look, PropKind};
 use crate::prelude::*;
+use crate::vehicles::vehicle;
 
 const STEEL: Mat = metal([92.0, 98.0, 106.0], 208.0);
 const PALE: Mat = metal([206.0, 210.0, 214.0], 240.0);
@@ -25,32 +27,15 @@ const AHEAD: P2 = [1.0, 0.0];
 const RIGHT: P2 = [0.0, 1.0];
 
 /// Shape of a thing; `fine` for close by.
-pub fn prop(kind: &str, fine: bool) -> Buf {
-    single(|b| {
-        let mut s = Shape { b, fine };
-        match kind {
-            "mast" => s.mast(5.6, &[5.25]),
-            "mastL" => s.mast(8.2, &[4.45, 7.75]),
-            "stand" => s.stand(),
-            "lamp" => s.lamp(),
-            "banner" => {
-                s.lamp();
-                s.banner();
-            }
-            "lantern" => s.lantern(),
-            "post" => s.post(),
-            "bench" => s.bench(),
-            "cafe" => s.cafe(),
-            "stop" => s.bus_stop(),
-            "kiosk" => s.kiosk(),
-            "bike" => s.bike(),
-            _ => {}
-        }
-    })
+pub fn prop(kind: PropKind, fine: bool) -> Buf {
+    match kind.facts().look {
+        Look::Own(draw) => single(|b| draw(&mut Shape { b, fine })),
+        Look::Vehicle(kind) => vehicle(kind, fine),
+    }
 }
 
 /// A thing under construction.
-struct Shape<'a> {
+pub struct Shape<'a> {
     b: &'a mut Builder,
     fine: bool,
 }
@@ -120,7 +105,7 @@ impl Shape<'_> {
         self.disc([x, y - 0.19, z + 0.13], RIGHT, 0.135, &lens(flag::SIGNAL_WALK));
     }
     /// A signal for the traffic with an arm over the lanes, which carries further signals.
-    fn mast(&mut self, arm: f64, over_lanes: &[f64]) {
+    pub(super) fn mast(&mut self, arm: f64, over_lanes: &[f64]) {
         self.tube([0.0, FOOT, 0.0], [0.0, 6.4, 0.0], 0.12, self.corners(8, 4), &STEEL);
         self.tube([0.0, 6.1, 0.0], [0.0, 6.55, arm], 0.08, self.corners(6, 3), &STEEL);
         if self.fine {
@@ -134,7 +119,7 @@ impl Shape<'_> {
         self.walk_signal([0.16, 2.35, 0.34]);
     }
     /// A small post with a signal for people, and a button to press.
-    fn stand(&mut self) {
+    pub(super) fn stand(&mut self) {
         self.tube([0.0, FOOT, 0.0], [0.0, 3.1, 0.0], 0.07, self.corners(6, 3), &STEEL);
         self.walk_signal([0.0, 2.7, 0.2]);
         if self.fine {
@@ -143,7 +128,7 @@ impl Shape<'_> {
     }
 
     /// A tall street lamp with an arm.
-    fn lamp(&mut self) {
+    pub(super) fn lamp(&mut self) {
         let (n, k) = (self.corners(7, 4), self.corners(5, 3));
         self.tube([0.0, FOOT, 0.0], [0.0, 8.3, 0.0], 0.085, n, &STEEL);
         if self.fine {
@@ -159,6 +144,10 @@ impl Shape<'_> {
             self.block(head, [0.7, 0.55], [9.0, 9.16], &STEEL);
             self.block(head, [0.5, 0.42], [8.78, 9.0], &GLOW);
         }
+    }
+    pub(super) fn lamp_with_banner(&mut self) {
+        self.lamp();
+        self.banner();
     }
     /// A blue flag along the road, between two rods on the lamp post.
     fn banner(&mut self) {
@@ -177,7 +166,7 @@ impl Shape<'_> {
         }
     }
     /// A lantern on a wire across a lane, which is 8.4 m wide.
-    fn lantern(&mut self) {
+    pub(super) fn lantern(&mut self) {
         for side in [-1.0, 1.0] {
             self.tube([0.0, 5.7, side * 4.2], [0.0, 5.3, 0.0], 0.022, 3, &STEEL);
         }
@@ -187,7 +176,7 @@ impl Shape<'_> {
         self.b.lathe(MIDDLE, &[[0.34, 4.86], [0.06, 5.08]], n, &DARK);
     }
     /// A low lamp post for paths and quays.
-    fn post(&mut self) {
+    pub(super) fn post(&mut self) {
         self.tube([0.0, FOOT, 0.0], [0.0, 3.35, 0.0], 0.055, self.corners(7, 4), &DARK);
         if self.fine {
             self.b.lathe(MIDDLE, &[[0.17, FOOT], [0.16, 0.35], [0.09, 0.6], [0.06, 0.7]], 8, &DARK);
@@ -197,7 +186,7 @@ impl Shape<'_> {
         self.b.lathe(MIDDLE, &[[0.27, 3.85], [0.1, 4.05], [0.03, 4.18]], n, &DARK);
     }
 
-    fn bench(&mut self) {
+    pub(super) fn bench(&mut self) {
         if self.fine {
             for x in [-0.14, 0.02, 0.18] {
                 self.block([x, 0.0], [0.13, 1.8], [0.46 - 0.05, 0.46], &WOOD);
@@ -217,7 +206,7 @@ impl Shape<'_> {
         }
     }
     /// A table with four chairs below a striped parasol.
-    fn cafe(&mut self) {
+    pub(super) fn cafe(&mut self) {
         self.tube([0.0; 3], [0.0, 2.75, 0.0], 0.035, 4, &PALE);
         const RIBS: usize = 8;
         for i in 0..RIBS {
@@ -261,7 +250,7 @@ impl Shape<'_> {
         }
     }
     /// A shelter with a bench and a sign, on a base that shows only where the ground falls away from the road.
-    fn bus_stop(&mut self) {
+    pub(super) fn bus_stop(&mut self) {
         self.block([0.0, 0.4], [1.8, 5.6], [-1.8, -0.06], &STONE);
         self.block(MIDDLE, [1.6, 4.4], [2.5, 2.64], &WHITE);
         for z in [-2.0, 2.0] {
@@ -282,7 +271,7 @@ impl Shape<'_> {
         }
     }
     /// An eight-sided stall with a pointed roof.
-    fn kiosk(&mut self) {
+    pub(super) fn kiosk(&mut self) {
         let ring = |r: f64| ngon_turned(MIDDLE, r, r, 8, PI / 8.0);
         self.b.prism_top(&ring(1.55), 0.0, 0.95, &BLUE, &WHITE);
         self.b.walls(&ring(1.4), 0.95, 2.1, &LIT_ROOM);
@@ -291,7 +280,7 @@ impl Shape<'_> {
         self.b.loft(&ring(1.62), &ring(0.1), 2.7, 3.7, &BLUE);
         self.b.lathe(MIDDLE, &[[0.09, 3.6], [0.14, 3.85], [0.0, 4.05]], 6, &WHITE);
     }
-    fn bike(&mut self) {
+    pub(super) fn bike(&mut self) {
         const SPOKES: usize = 8;
         for hub in [-0.52, 0.52] {
             let rim = |i: usize, r: f64| {

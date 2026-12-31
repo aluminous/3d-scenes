@@ -1,7 +1,7 @@
 //! Along paths and quays and round squares: benches, cafés, kiosks, low lamps and bicycles.
 
 use super::furnish::{Crew, PAD};
-use super::Prop;
+use super::{Prop, PropKind};
 use crate::prelude::*;
 use crate::walks::WayLine;
 
@@ -93,7 +93,7 @@ impl Crew<'_> {
         for s in every(21.0, path.len() - 8.0, 24.0) {
             let k = self.landward(path, s);
             if let Some(([x, y, z], n)) = self.free_on_quay(path, s, [0.0, 3.0, -3.0], k * 3.1, [1.6, 2.6]) {
-                self.add("post", Prop::new([x, y + 0.07, z], [n[0], 0.0, n[1]], 1.15));
+                self.add(PropKind::Post, Prop::new([x, y + 0.07, z], [n[0], 0.0, n[1]], 1.15));
             }
         }
     }
@@ -111,7 +111,7 @@ impl Crew<'_> {
         ]));
         let ([x, _, z], n) = path.beside(s, k * 5.4);
         let kiosk = Prop::new([x, PAD, z], [-n[0] * k, 0.0, -n[1] * k], 1.1);
-        self.add("kiosk", Prop { col: Some(KIOSK), ..kiosk });
+        self.add(PropKind::Kiosk, Prop { col: Some(KIOSK), ..kiosk });
         for t in [-3.3, 3.3] {
             let p = path.beside(s + t, k * 4.6).0;
             if !self.site.shaded(p, 1.8) {
@@ -134,7 +134,7 @@ impl Crew<'_> {
         for (s, k) in every(16.0, path.len() - 7.0, 26.0).zip([1.0, -1.0].into_iter().cycle()) {
             let (p, n) = path.beside(s, k * 2.6);
             if !self.site.wet(p) && self.free_in_park(path, s, p, 1.4, 1.75) {
-                self.add("post", Prop::new([p[0], p[1] - 0.06, p[2]], [n[0], 0.0, n[1]], 1.15));
+                self.add(PropKind::Post, Prop::new([p[0], p[1] - 0.06, p[2]], [n[0], 0.0, n[1]], 1.15));
             }
         }
     }
@@ -172,7 +172,7 @@ impl Crew<'_> {
             let b = a + TAU / 28.0;
             let post = out([cos(b), sin(b)], 4.6);
             if i % 2 == 0 && self.open(post, 0.8) && !self.site.shaded(post, 1.3) {
-                self.add("post", Prop::new(post, [u[0], 0.0, u[1]], 1.25));
+                self.add(PropKind::Post, Prop::new(post, [u[0], 0.0, u[1]], 1.25));
             }
             let bench = out(u, 2.7);
             if self.open(bench, 1.2) && !self.site.shaded(bench, 1.5) {
@@ -212,7 +212,7 @@ impl Crew<'_> {
                     let a = self.rng.range(-0.16, 0.16);
                     let h = [n[0] * cos(a) - n[1] * sin(a), n[1] * cos(a) + n[0] * sin(a)];
                     let col = Some(self.rng.pick(&BIKES));
-                    self.add("bike", Prop { col, ..Prop::new(p, [h[0] * k, 0.0, h[1] * k], 1.08) });
+                    self.add(PropKind::Bike, Prop { col, ..Prop::new(p, [h[0] * k, 0.0, h[1] * k], 1.08) });
                 }
                 s += 0.62;
             }
@@ -222,7 +222,7 @@ impl Crew<'_> {
 
     /// A bench that faces direction h, and perhaps somebody on it.
     fn bench(&mut self, p: P3, h: P2) {
-        self.add("bench", Prop::new(p, [h[0], 0.0, h[1]], 1.08));
+        self.add(PropKind::Bench, Prop::new(p, [h[0], 0.0, h[1]], 1.08));
         for t in [-0.5, 0.5] {
             if self.rng.chance(0.42) {
                 self.stay([p[0] - h[1] * t, p[1], p[2] + h[0] * t], h, true);
@@ -234,7 +234,7 @@ impl Crew<'_> {
         let a = self.rng.next() * TAU;
         let h = [cos(a), sin(a)];
         let col = Some(self.rng.pick(&CLOTHS));
-        self.add("cafe", Prop { col, ..Prop::new(p, [h[0], 0.0, h[1]], 1.1) });
+        self.add(PropKind::Cafe, Prop { col, ..Prop::new(p, [h[0], 0.0, h[1]], 1.1) });
         for i in 0..4 {
             if self.rng.chance(0.6) {
                 let b = i as f64 / 4.0 * TAU + 0.4;
