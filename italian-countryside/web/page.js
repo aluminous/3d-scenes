@@ -165,9 +165,9 @@ async function reopen(asked = false) {
     if (!asked) losses.soon = performance.now() - losses.came < 20000 ? losses.soon + 1 : 1;
     if (losses.soon > 3) throw new Error('lost again and again');
     const old = country, at = old.stands(), [, tier] = old.tiers();
-    say(0, asked ? 'Setting out again' : 'The graphics driver took a rest');
     cover.className = '';
     document.body.append(cover);
+    say(0, asked ? 'Setting out again' : 'The graphics driver took a rest');
     await breath();
     // takes every call and does nothing
     [country, here] = [new Proxy({}, {get: () => () => {}, set: () => true}), false];
@@ -229,8 +229,8 @@ const face = {
   news: () => undefined,
 };
 const flip = id => face.set_control(id, face.control(id) ? 0 : 1);
+/** Goes to the place with this number, or to the last one if there are not so many. */
 const place = n => country.set_control('place', n - 1);
-const LAST = 11; // the waterfall
 
 /** The controls, once it is known which there are. */
 let controls;
@@ -250,8 +250,8 @@ const hand = hands({
       if (still) controls.say('Everything stands still. Space lets it go on.', 6000);
       else controls.quiet();
     },
-    Digit0: () => place(LAST),
-    Numpad0: () => place(LAST),
+    Digit0: () => place(99),
+    Numpad0: () => place(99),
     KeyH: () => controls.toggle(),
     KeyT: () => flip('ride'),
     KeyF: () => controls.fill(),
@@ -310,11 +310,7 @@ async function start() {
   $('again').onclick = () => location.reload();
   controls.restore(['place', 'ride', 'sound']);
   if (wanted.tier !== undefined) country.set_control('quality', wanted.tier);
-  const place = limit(wanted.place ?? 0, 0, 8);
-  if (place) {
-    country.set_control('place', place);
-  }
-  for (const id of ['hour', 'wind']) if (wanted[id] !== undefined) country.set_control(id, wanted[id]);
+  for (const id of ['place', 'hour', 'wind']) if (wanted[id] !== undefined) country.set_control(id, wanted[id]);
   controls.help(advice);
   if (wanted.manual) {
     cover.remove();

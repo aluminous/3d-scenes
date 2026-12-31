@@ -163,7 +163,7 @@ pub fn plant(land: &Land, t: &Trees) -> Vec<(u16, Copy)> {
 
     // broom and single bushes on the verges and slopes
     for _ in 0..900 {
-        let m = land.mark(w.r.f() * land.track.len() as f32);
+        let m = land.mark(w.r.f() * land.end());
         let side = if w.r.f() < 0.5 { -1.0 } else { 1.0 };
         let p = vec2(m.pos.x, m.pos.z) + vec2(-m.dir.y, m.dir.x) * side * w.r.range(4.4, 42.0);
         let spot = fbm2(p / 26.0, 2, 66);
@@ -201,7 +201,7 @@ pub fn plant(land: &Land, t: &Trees) -> Vec<(u16, Copy)> {
 
     // low bushes that sheep leave alone, on the slopes of the valley
     for _ in 0..12000 {
-        let m = land.mark(land.track.len() as f32 - w.r.f() * 420.0);
+        let m = land.mark(land.end() - w.r.f() * 420.0);
         let p = vec2(m.pos.x, m.pos.z) + vec2(w.r.s(), w.r.s()) * 130.0;
         let (off, _) = land::valley(p);
         let up = land.normal(p).y;

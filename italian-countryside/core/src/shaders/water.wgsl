@@ -1,9 +1,10 @@
 // The pool and the stream: a surface that shows its bed where it is shallow, foam where it is churned, and mirrors the sky.
 
-struct VO { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location(1) flow: vec4f, @location(2) prev: vec3f };
+struct VO { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location(1) flow: vec4f, @location(2) prev: vec3f, @location(3) tilt: f32 };
 
-@vertex fn vs(@location(0) p: vec3f, @location(1) flow: vec4f) -> VO { // `flow`: metres a second along x and z, how churned, how rough
-  return VO(F.vp * vec4f(p, 1.0), p, flow, (F.vp_prev * vec4f(p, 1.0)).xyw);
+// `flow`: metres a second along x and z, how churned, how rough; `tilt`: how much it falls on a metre to the south.
+@vertex fn vs(@location(0) p: vec3f, @location(1) flow: vec4f, @location(2) tilt: f32) -> VO {
+  return VO(F.vp * vec4f(p, 1.0), p, flow, (F.vp_prev * vec4f(p, 1.0)).xyw, tilt);
 }
 
 // Pattern that is carried along: two copies set out in turn, and each fades before it is drawn out too far.
@@ -19,6 +20,7 @@ fn web_noise(p: vec2f, foot: f32) -> f32 { return textureSampleLevel(t_noise, s_
 @fragment fn fs(i: VO) -> GOut {
   let p = i.world.xz;
   let away = i.world - F.cam.xyz; let dist = length(away); let v = away / dist;
+  let above = i.world.y > F.lip.y - 9.0; // the river before it falls
   let dx = dpdx(p); let dy = dpdy(p); let foot = max(length(dx), length(dy));
   let q = near_uv(p);
   let lane = textureSampleLevel(t_lie, s_clamp, q, 0.0);
@@ -33,12 +35,12 @@ fn web_noise(p: vec2f, foot: f32) -> f32 { return textureSampleLevel(t_noise, s_
   let hit = vec2f(clamp(p.x, F.fall.x - F.lip.w, F.fall.x + F.lip.w), F.fall.z);
   let far_off = distance(p, hit); let run = (p - hit) / max(far_off, 0.1);
   let bend = web_noise(p, foot) * 5.0;
-  let swell = (cos(far_off * 2.1 - F.cam.w * 5.2 + bend) * 0.16 + cos(far_off * 3.7 - F.cam.w * 6.6 + bend * 1.7) * 0.10) * exp(-far_off / 17.0) * smoothstep(46.0, 40.0, far_off);
+  let swell = (cos(far_off * 2.1 - F.cam.w * 5.2 + bend) * 0.16 + cos(far_off * 3.7 - F.cam.w * 6.6 + bend * 1.7) * 0.10) * exp(-far_off / 17.0) * smoothstep(46.0, 40.0, far_off) * select(1.0, 0.0, above);
   let slope = vec2f(hx - h0, hz - h0) / e * (0.05 + 0.33 * rough) + run * swell;
-  let n = normalize(vec3f(-slope.x, 1.0, -slope.y));
+  let n = normalize(vec3f(-slope.x, 1.0, i.tilt - slope.y));
 
   // what the light shows of the bed
-  let bed = spline(t_near, q); let deep = max(i.world.y - bed, 0.0);
+  let bed = spline(t_near, q); let deep = clamp(i.world.y - bed, 0.0, select(99.0, 1.1, above));
   let bent = p + (v.xz / max(-v.y, 0.25) * 0.55 - slope * 0.5) * min(deep, 1.5);
   let g = textureSampleGrad(t_mat_c, s_aniso, bent / 2.4, 1, dx / 2.4, dy / 2.4);
   let stones = g.rgb * g.rgb * vec3f(0.42, 0.44, 0.38);
@@ -46,13 +48,15 @@ fn web_noise(p: vec2f, foot: f32) -> f32 { return textureSampleLevel(t_noise, s_
   let clear = exp(-path * vec3f(0.85, 0.34, 0.36));
   let churn = i.flow.z;
   // bubbles make it pale
-  let milk = smoothstep(0.20, 1.0, churn);
+  let milk = smoothstep(0.20, 1.0, churn) * select(1.0, 0.25, above);
   let depths = mix(vec3f(0.022, 0.070, 0.066), vec3f(0.19, 0.31, 0.29), milk);
   var c = mix(stones * clear + depths * (1.0 - clear), depths, milk * 0.8);
   // foam, thick where the water falls and in strings farther on
-  let brook = distance(p, F.fall.xz) > 46.0;
-  let web = carried(p, speed, select(9.0, 3.6, brook), lod + select(0.0, 1.3, brook));
-  let fine = carried(p + 3.0, speed * 1.1, select(2.6, 1.3, brook), lod + select(1.2, 2.0, brook)); let tiny = carried(p + 7.0, speed, 0.55, lod + 3.2);
+  let brook = above || distance(p, F.fall.xz) > 46.0;
+  // it is drawn out where the river makes for the edge
+  let drawn = select(vec2f(1.0), vec2f(1.5, 0.35), above); let fp = p * drawn; let fv = speed * drawn;
+  let web = carried(fp, fv, select(9.0, 3.6, brook), lod + select(0.0, 1.3, brook));
+  let fine = carried(fp + 3.0, fv * 1.1, select(2.6, 1.3, brook), lod + select(1.2, 2.0, brook)); let tiny = carried(fp + 7.0, fv, 0.55, lod + 3.2);
   let edge = smoothstep(0.25, 0.05, deep) * (0.05 + 0.25 * churn);
   let strings = select(web.a * 0.50 + fine.a * 0.32 + fine.r * 0.24 + tiny.b * 0.16, web.a * 0.36 + fine.a * 0.34 + web.r * 0.26 + tiny.b * 0.30, brook);
   let less = select(0.0, 0.11, brook);

@@ -11,7 +11,7 @@ use crate::shadows::BIAS;
 use crate::shared::Shared;
 use crate::sight::Sight;
 use crate::wgsl::wgsl;
-use glam::{Vec3, vec2, vec3};
+use glam::{Vec2, Vec3, vec2, vec3};
 use wgpu::*;
 
 /// How far it goes to both sides of the waterfall, metres between its points, and points to a block that is drawn at once.
@@ -79,11 +79,22 @@ fn rock(x: f32, y: f32, steep: f32) -> (f32, f32) {
     (d.max(0.4) * near - 2.6 * (1.0 - near), near)
 }
 
-/// Rocks that part the water at its edge: how far from the middle, half as wide as they are, how high.
-const PARTS: [(f32, f32, f32); 5] = [(-10.4, 0.9, 2.3), (-3.1, 0.45, 1.0), (6.8, 1.7, 3.1), (12.6, 0.6, 1.5), (17.4, 0.7, 2.0)];
+/// Rocks that part the water at its edge, from west to east: how far from the middle, half as wide as they are, how high.
+pub const PARTS: [(f32, f32, f32); 6] = [(-14.8, 0.8, 0.9), (-9.3, 1.1, 1.2), (-2.6, 0.5, 0.6), (5.8, 1.5, 1.4), (11.6, 0.6, 0.8), (16.4, 0.8, 1.0)];
+/// Between them the edge is broken into ledges: how much higher each is than the edge on the whole, and how much farther in front.
+const LEDGES: [(f32, f32); 7] = [(1.1, -1.0), (0.2, 0.9), (-0.5, -0.9), (-0.9, 0.9), (0.5, -1.4), (-0.3, 1.1), (1.2, -0.6)];
 
 fn parting(s: f32) -> f32 {
     PARTS.iter().map(|(at, half, high)| high * smooth(1.9, 0.6, ((s - at) / half).abs())).fold(0.0, f32::max)
+}
+
+fn ledge(s: f32) -> Vec2 {
+    PARTS.iter().zip(&LEDGES[1..]).fold(LEDGES[0].into(), |v: Vec2, ((at, half, _), next)| v.lerp((*next).into(), smooth(-half - 0.35, half + 0.35, s - at)))
+}
+
+/// 1 where the river goes over the edge.
+fn washed(s: f32) -> f32 {
+    smooth(LIP_WIDE * 0.5 + 4.0, LIP_WIDE * 0.5, s.abs())
 }
 
 /// Its points row by row from below, `(columns, rows, points)`.
@@ -109,7 +120,7 @@ fn surface(land: &Land) -> (usize, usize, Vec<Vec3>) {
         let part = &tops[i.saturating_sub(3)..(i + 4).min(cols)];
         p.1 = part.iter().sum::<f32>() / part.len() as f32;
         let s = x_of(i) - LIP.x;
-        p.1 += smooth(LIP_WIDE * 0.5 + 4.0, LIP_WIDE * 0.5, s.abs()) * (parting(s) + 1.1 * fbm2(vec2(s / 7.0, 3.3), 3, 208));
+        p.1 += washed(s) * (parting(s) + ledge(s).x + 0.7 * fbm2(vec2(s / 5.0, 3.3), 3, 208));
     }
     let tall = profile.iter().map(|p| p.1 - p.2[8]).fold(0.0, f32::max) + 3.0;
     let wall = (tall / STEP).ceil() as usize;
@@ -136,7 +147,7 @@ fn surface(land: &Land) -> (usize, usize, Vec<Vec3>) {
             let (z, steep) = reached(y);
             // the edge itself is always rock
             let (d, whole) = rock(x, y, steep + smooth(0.90, 0.97, v));
-            let d = d * (1.0 - 0.75 * smooth(0.93, 1.0, v));
+            let d = d * (1.0 - 0.75 * smooth(0.93, 1.0, v)) + washed(x - LIP.x) * ledge(x - LIP.x).y * smooth(0.72, 0.97, v);
             out[j * cols + i] = vec3(x + n.x * d, y, z + n.y * d);
             if whole > 0.75 && first.is_none() {
                 first = Some(j);
@@ -187,28 +198,34 @@ impl Wall {
     pub fn brink(&self) -> (Vec3, [[f32; 4]; 128]) {
         let half = LIP_WIDE * 0.5;
         let top = self.rows - 1 - OVER.len();
-        // height and front of the rock's edge without the stones that part the water
+        // height and front of the rock's edge without the stones that part the water, and how far back its top is
         let edge = |s: f32| {
             let k = ((s + REACH) / STEP).clamp(0.0, self.cols as f32 - 2.0);
             let (i, f) = (k as usize, k.fract());
             let at = |i: usize| {
                 let front = (0..5).map(|j| self.points[(top - j) * self.cols + i].z).fold(f32::MIN, f32::max);
-                vec2(self.points[top * self.cols + i].y - parting(i as f32 * STEP - REACH), front)
+                let edge = self.points[top * self.cols + i];
+                vec3(edge.y - parting(i as f32 * STEP - REACH), front, edge.z)
             };
             at(i).lerp(at(i + 1), f)
         };
         let inside: Vec<_> = (0..=40).map(|k| edge(half * (k as f32 / 20.0 - 1.0))).collect();
-        let mean = inside.iter().sum::<glam::Vec2>() / inside.len() as f32;
+        let mean = inside.iter().sum::<Vec3>() / inside.len() as f32;
         let mid = vec3(LIP.x, mean.x + 0.7, mean.y);
         let table = std::array::from_fn(|k| {
             let s = ((k as f32 + 0.5) / 64.0 - 1.0) * (half + 12.0);
-            let e = edge(s) - mean;
-            let main = smooth(half + 0.4, half - 1.8, s.abs()) * (0.80 + 0.55 * fbm2(vec2(s / 6.0, 7.7), 3, 209)) * smooth(0.9, 0.1, parting(s));
+            let e = edge(s) - vec3(mean.x, mean.y, mean.y);
+            let gaps = PARTS.iter().map(|(at, half, _)| smooth(half * 0.6, half * 0.6 + 1.9, (s - at).abs())).product::<f32>();
+            let main = smooth(half + 0.4, half - 1.8, s.abs()) * (0.80 + 0.55 * fbm2(vec2(s / 6.0, 7.7), 3, 209)) * gaps;
             // a few threads of water find their own way beside it
             let side = [(half + 3.1, 0.9, 0.62), (half + 5.6, 0.4, 0.45), (-half - 2.4, 0.5, 0.5), (-half - 6.0, 0.7, 0.36)];
             let more = side.iter().map(|(at, wide, much)| much * (-((s - at) / wide).powi(2)).exp()).fold(0.0, f32::max);
+            // but not out of the middle of the rock
+            let more = more * smooth(3.2, 1.6, e.x);
             let give = main.max(more).clamp(0.0, 1.2);
-            [e.x.clamp(-4.0, 4.0), e.y.clamp(-5.0, 9.0) + 0.1, give, 2.3 + 1.2 * give]
+            // threads come from between the stones and run down close to the rock
+            let thread = smooth(half - 0.6, half + 1.4, s.abs());
+            [e.x - 1.5 * thread, mix(e.y, e.z, thread) + 0.1, give, mix(2.3 + 1.2 * give, 1.5, thread)]
         });
         (mid, table)
     }
@@ -337,5 +354,29 @@ impl Cliff {
         for d in &self.draws[view] {
             p.draw_indexed(d.clone(), 0, 0..1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_river_goes_over_the_rock_and_threads_come_out_of_it() {
+        let wall = Wall::new(&Land::build());
+        let (edge, brink) = wall.brink();
+        let mut river = 0;
+        for (k, [up, front, give, _]) in brink.into_iter().enumerate() {
+            let s = ((k as f32 + 0.5) / 64.0 - 1.0) * (LIP_WIDE * 0.5 + 12.0);
+            let rock = wall.points[(wall.rows - 1 - OVER.len()) * wall.cols + ((s + REACH) / STEP).round() as usize];
+            let (above, before) = (edge.y + up - rock.y, edge.z + front - rock.z);
+            if s.abs() < LIP_WIDE * 0.5 && give > 0.5 {
+                river += 1;
+                assert!(above > 0.3 && above < 1.2 && before > 0.0, "{above} m over the rock and {before} m before it at {s}");
+            } else if s.abs() > LIP_WIDE * 0.5 + 1.5 {
+                assert!(above < -0.3 && before < 0.9, "{above} m over the rock and {before} m before it at {s}");
+            }
+        }
+        assert!(river > 30, "{river} of 80");
     }
 }

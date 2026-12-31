@@ -17,8 +17,10 @@ fn curtain(o: Drop, foot: f32) -> f32 {
   let d = textureSampleGrad(t_water, s_aniso, vec2f(o.s / 9.3 + o.q * 0.050, t / 0.6 - F.flow.x * 4.0), vec2f(foot / 9.3, 0.0), vec2f(0.0, fy / 0.6));
   // a sheet of strands where it leaves the edge, torn into comets as it falls
   let broken = smoothstep(0.1, 1.5, t);
-  let much = max(o.give + (a.a + b.a - 1.0) * 1.3 * broken, 0.0);
-  let sheet = 3.2 * a.b + 2.3 * d.b;
+  let much = max(o.give + (a.a + b.a - 1.0) * 1.3 * broken * sat(o.give * 4.0 - 0.1), 0.0);
+  // clear water bends over the edge; white threads begin in it, here sooner and there later
+  var sheet = 3.2 * a.b + 2.3 * d.b;
+  sheet *= smoothstep(0.0, 0.42, o.t * (0.40 + 0.80 * sat(sheet * 0.6)));
   let torn = 4.4 * a.r + 4.0 * b.r + 3.6 * c.g + 0.9 * a.b + 0.5 * d.b;
   let rho = mix(sheet, torn, broken) * much;
   // it stands out where much comes down
@@ -35,7 +37,7 @@ fn curtain_soft(o: Drop, foot: f32) -> f32 {
   let a = textureSampleGrad(t_water, s_aniso, vec2f(o.s / 27.0 + o.q * 0.016, t / 2.4 - F.flow.x), vec2f(foot / 27.0, 0.0), vec2f(0.0, fy / 2.4));
   let b = textureSampleGrad(t_water, s_aniso, vec2f(0.37 - o.s / 19.0 + o.q * 0.022, t / 1.7 - F.flow.y), vec2f(foot / 19.0, 0.0), vec2f(0.0, fy / 1.7));
   let broken = smoothstep(0.1, 1.5, t);
-  let much = max(o.give + (a.a + b.a - 1.0) * 1.3 * broken, 0.0);
+  let much = max(o.give + (a.a + b.a - 1.0) * 1.3 * broken * sat(o.give * 4.0 - 0.1), 0.0);
   let rho = mix(5.0 * a.b, 4.4 * a.r + 4.0 * b.r + 2.2 * a.g + 1.4 * a.b, broken) * much;
   let out = 0.32 + 0.40 * sat(rho * 0.22);
   return rho * exp(-sq(o.q / out)) / out;
@@ -94,7 +96,8 @@ fn beam(c: f32, g: f32) -> f32 { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g 
   let water_at = curtain_at(o, dir);
   let hit = o + dir * water_at;
   if (water_at > 0.0 && hit.y > F.fall.y - 4.0 && water_at < reach + 6.0) {
-    let c = drop_at(hit);
+    let aside = stray(hit);
+    let c = drop_at(hit, aside);
     let h = thick(c.t);
     let slope = abs(dir.z + 3.2 * dir.y / (GRAV * max(c.t, 0.3)));
     let half = min(1.25 * h / max(slope, 0.16), h * 5.0);
@@ -105,19 +108,19 @@ fn beam(c: f32, g: f32) -> f32 { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g 
     let amb = (ambient(vec3f(0.0, 1.0, 0.0)) * 0.45 + ambient(vec3f(0.0, 0.0, 1.0)) * 0.65) * 0.55;
     // clear and green where it bends over the edge, white once it has torn
     let young = smoothstep(0.75, 0.10, c.t);
-    let tint = mix(vec3f(0.97, 0.98, 1.0), vec3f(0.36, 0.55, 0.50), young * 0.8);
+    let tint = mix(vec3f(0.97, 0.98, 1.0), vec3f(0.36, 0.55, 0.50), young * 0.5);
     var left = 1.0; var col = vec3f(0.0);
     for (var j = 0.0; j < N; j += 1.0) {
       let d = water_at - half + (j + luck) * step;
       if (d > reach || left < 0.02) { break; }
       let q = o + dir * d;
-      let w = drop_at(q);
+      let w = drop_at(q, aside);
       if (abs(w.q) > 1.6 || q.y > F.lip.y + 3.0) { continue; }
       let rho = curtain(w, foot);
       if (rho < 0.004) { continue; }
       // how much water the sunlight has passed on its way here, close by and farther off
-      let near = curtain_soft(drop_at(q + l * (0.30 * h + 0.2)), foot);
-      let far = curtain_soft(drop_at(q + l * (1.1 * h + 0.6)), foot * 1.5);
+      let near = curtain_soft(drop_at(q + l * (0.30 * h + 0.2), aside), foot);
+      let far = curtain_soft(drop_at(q + l * (1.1 * h + 0.6), aside), foot * 1.5);
       let bright = 0.20 + 0.80 * exp(-0.26 * near - 0.34 * far);
       let deep = 0.35 + 0.65 * smoothstep(-1.1, 1.0, w.q);
       let a = 1.0 - exp(-rho * step / h * 0.55);

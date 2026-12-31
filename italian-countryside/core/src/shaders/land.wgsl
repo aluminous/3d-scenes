@@ -50,12 +50,18 @@ fn drive(p: vec2f) -> f32 {
   return distance(w, vec2f(0.92525, 0.37935) * 65.82) * select(-1.0, 1.0, off > 0.0);
 }
 
-// Distance from the middle of the track and of the drive as one, `joined` in `land.rs`.
+// Two distances from the middle of roads as one, the same as in `land.rs`.
+fn joined(a: f32, b: f32) -> f32 {
+  let x = abs(a); let y = abs(b); let k = max(1.0 - abs(x - y) / 3.0, 0.0);
+  return max(min(x, y) - k * k * 0.75, k * 0.8) * select(1.0, -1.0, select(b, a, x < y) < 0.0);
+}
+
+// Distance from the middle of the track, of the farm's drive, or from the trampled place at the end, `Land::lane` in `land.rs`.
 fn lane_at(p: vec2f) -> f32 {
-  let track = textureSampleLevel(t_lie, s_clamp, near_uv(p), 0.0).z; let side = drive(p);
-  let a = abs(track); let b = abs(side);
-  let k = max(1.0 - abs(a - b) / 3.0, 0.0);
-  return max(min(a, b) - k * k * 0.75, k * 0.8) * sign(select(side, track, a < b));
+  let uv = near_uv(p); let v = textureGather(2, t_lie, s_clamp, uv); let size = abs(v);
+  let jump = max(max(v.x, v.y), max(v.z, v.w)) - min(min(v.x, v.y), min(v.z, v.w)) > 8.0;
+  let track = select(textureSampleLevel(t_lie, s_clamp, uv, 0.0).z, min(min(size.x, size.y), min(size.z, size.w)), jump);
+  return joined(joined(track, drive(p)), max(distance(p, vec2f(122.6, -829.2)) - 3.4, 0.9));
 }
 
 fn near_uv(p: vec2f) -> vec2f { return p / (LAND_N * NEAR_STEP) + 0.5; }

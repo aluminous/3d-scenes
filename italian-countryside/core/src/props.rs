@@ -1,7 +1,7 @@
 //! What people have left in the country: poles with wires, fences, houses, bales of hay, a sign, and a bicycle.
 
 use crate::atlas::BLADES;
-use crate::land::Land;
+use crate::land::{END, LIP, Land};
 use crate::mesh::{Copy, Look, Mesh, Part, Rib, whole};
 use crate::noise::{Rng, fbm3, mix, smooth};
 use crate::stage::Stage;
@@ -109,6 +109,46 @@ fn rail(m: &mut Mesh, r: &mut Rng, a: Vec3, b: Vec3, thick: f32) {
     let turn = r.f() * 9.0;
     let path: Vec<_> = (0..=3).map(|k| (a.lerp(b, k as f32 / 3.0) + Vec3::Y * r.s() * 0.012, thick * r.range(0.86, 1.1))).collect();
     m.tube(&path, 7, 1.0, 1.2, |ang, p, _| 1.0 + 0.16 * fbm3(vec3(ang.cos(), p.x + p.z, ang.sin()) + turn, 2, 32), |_| still(0.92, WOOD));
+}
+
+/// A board from `a` to `b` with broken edges; `up` is out of its broad side.
+fn board(m: &mut Mesh, r: &mut Rng, a: Vec3, b: Vec3, up: Vec3, wide: f32, thick: f32) {
+    let way = (b - a).normalize();
+    let side = way.cross(up).normalize();
+    let up = side.cross(way);
+    let (x, y, c) = (wide * 0.5, thick * 0.5, thick * 0.2);
+    let rim = [vec2(x, c - y), vec2(x, y - c), vec2(x - c, y), vec2(c - x, y), vec2(-x, y - c), vec2(-x, c - y), vec2(c - x, -y), vec2(x - c, -y)].map(|p| side * p.x + up * p.y);
+    let (shift, l) = (vec2(r.f(), r.f()) * 7.0, still(0.95, WOOD));
+    let mut round = 0.0;
+    for k in 0..8 {
+        let (p, q) = (rim[k], rim[(k + 1) % 8]);
+        plate(m, [a + q, a + p, b + q, b + p], 1.1, shift + vec2(round, 0.0), [l; 2]);
+        round += p.distance(q);
+    }
+    for (at, out) in [(a, -way), (b, way)] {
+        let v = rim.map(|p| m.put(at + p, out, 0.0, whole(shift + vec2(p.dot(side), p.dot(up)) / 1.1), l));
+        for k in 1..7 {
+            let (p, q) = if out == way { (v[k + 1], v[k]) } else { (v[k], v[k + 1]) };
+            m.tri(Part::Solid, v[0], p, q);
+        }
+    }
+}
+
+/// A bench of old boards. Who sits on it looks along z.
+fn bench(r: &mut Rng) -> Mesh {
+    let mut m = Mesh::default();
+    let back = vec3(0.0, 0.24, 0.97).normalize();
+    for x in [-0.60f32, 0.62] {
+        m.add(&post(r, 0.415, 0.052, 10), Quat::IDENTITY, 1.0, vec3(x, 0.0, 0.15));
+        rail(&mut m, r, vec3(x, -0.2, -0.13), vec3(x, 0.89, -0.40), 0.043);
+        rail(&mut m, r, vec3(x, 0.385, 0.24), vec3(x, 0.375, -0.30), 0.036);
+    }
+    // three to sit on and two to lean against
+    for (y, z, up) in [(0.437, -0.155, Vec3::Y), (0.434, -0.008, Vec3::Y), (0.438, 0.139, Vec3::Y), (0.605, -0.272, back), (0.775, -0.314, back)] {
+        let (a, b) = (vec3(-0.90 + r.s() * 0.015, y, z), vec3(0.90 + r.s() * 0.015, y + r.s() * 0.005, z));
+        board(&mut m, r, a, b, up, 0.137, 0.036);
+    }
+    m
 }
 
 /// A telegraph pole with two arms.
@@ -533,8 +573,8 @@ pub fn place(stage: &mut Stage, land: &Land) -> Vec<(u16, Copy)> {
     let wire = Vec3::splat(0.10);
 
     // telegraph poles along the plain
-    let along = beside(land, 24.0, 520.0, 45.0, 6.8);
-    let base = along[5].0;
+    let along = beside(land, -291.0, 520.0, 45.0, 6.8);
+    let base = along[12].0;
     let mut spans = vec![];
     let ends = |(p, d): &(Vec3, Vec2)| {
         let side = vec3(-d.y, 0.0, d.x);
@@ -659,6 +699,12 @@ pub fn place(stage: &mut Stage, land: &Land) -> Vec<(u16, Copy)> {
         let (p, d) = beside(land, s, s, 1.0, off)[0];
         out.push((kind, Copy { pos: p, yaw: yaw(-d) + 0.12, lean: vec2(0.02, -0.015), give: 0.0, ..Default::default() }));
     }
+
+    // a bench before the waterfall
+    let to = vec2(LIP.x, LIP.z);
+    let kind = stage.kind(vec![(bench(&mut r), 90.0), (Mesh::default(), 1e9)]);
+    let p = END + (to - END).normalize().perp() * 3.7;
+    out.push((kind, Copy { pos: land.at(p), yaw: yaw(to - p), tint: vec3(1.12, 1.05, 0.96), give: 0.0, ..Default::default() }));
 
     // a bicycle against the rails
     let kind = stage.kind(vec![(bicycle(true), 24.0), (bicycle(false), 130.0), (Mesh::default(), 1e9)]);

@@ -1,6 +1,6 @@
 //! Scanned rocks: where they lie, and what stands on the rock wall.
 
-use crate::cliff::Wall;
+use crate::cliff::{PARTS, Wall};
 use crate::land::{self, LIP, LIP_WIDE, Land, POOL, POOL_R};
 use crate::mesh::{Copy, Look, Mesh, Part, Vertex, whole};
 use crate::noise::{Rng, fbm2, mix, smooth};
@@ -79,6 +79,7 @@ impl Rocks {
     /// Boulders and slabs on the ground, and pieces of rock, bushes and grass on the wall.
     pub fn place(&self, land: &Land, wall: &Wall, trees: &Trees, plants: &Plants) -> Vec<(u16, Copy)> {
         let mut out = vec![];
+        let mut stones = vec![];
         let mut r = Rng::new(77);
         let grey = |r: &mut Rng, k: f32| vec3(1.0, r.range(0.95, 1.0), r.range(0.86, 0.98)) * r.range(0.75, 1.15) * k;
         let mut lay = |r: &mut Rng, kind: u16, p: Vec2, scale: f32, deep: f32| {
@@ -104,6 +105,21 @@ impl Rocks {
             let size = mix(0.12, 0.85, r.f().powi(3)) * mix(1.0, 1.7, smooth(-0.2, -1.0, a.sin()));
             if land.lane(p).abs() > 3.4 + size {
                 lay(&mut r, any(&self.boulders, &mut Rng::new((a * 1e6) as u64)), p, size, 0.35);
+            }
+        }
+        // on the edge that the river goes over: large ones that part it, and small ones round them
+        let (edge, brink) = wall.brink();
+        let mut own = Rng::new(301);
+        for (at, half, _) in PARTS {
+            for k in 0..5 {
+                let size = if k == 0 { half * 0.95 + 0.35 } else { own.range(0.25, 0.7) };
+                let s = at + if k == 0 { 0.0 } else { own.s() * (half + 1.6) };
+                let b = brink[((s / (LIP_WIDE * 0.5 + 12.0) * 0.5 + 0.5) * 128.0) as usize];
+                let back = if k == 0 { 0.75 * size } else { own.range(0.2, 3.0) };
+                let p = vec3(edge.x + s, edge.y + b[0] - 0.7 - 0.22 * size, edge.z + b[1] - back);
+                let tint = grey(&mut own, 0.95);
+                let lean = vec2(own.s(), own.s()) * 0.25;
+                stones.push((self.boulders[own.below(6)], Copy { pos: p, yaw: own.f() * 6.28, lean, scale: size, stretch: own.range(0.75, 1.1), tint, give: 0.0, ..Default::default() }));
             }
         }
         // along the stream, and across it where it goes down a step
@@ -139,7 +155,7 @@ impl Rocks {
         }
         // slabs that come out of the grass beside the last part of the track: where, how large, which, and to where they face
         let mut slabs = vec![];
-        let end = land.track.len() as f32;
+        let end = land.end();
         for (back, side, size, k) in [
             (30.0, -5.4, 0.85, 1),
             (47.0, 6.5, 0.62, 0),
@@ -167,6 +183,7 @@ impl Rocks {
             lay(&mut r, self.boulders[k % 6], p, size, 0.4);
         }
 
+        out.extend(stones);
         for (p, scale, k, to) in slabs {
             let ahead = (to - p).normalize_or(Vec2::Y);
             let tint = grey(&mut r, 0.9);

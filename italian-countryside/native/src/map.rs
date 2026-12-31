@@ -59,7 +59,7 @@ pub fn draw(path: &str) {
     let heights = |from: f32, to: f32| land.track.iter().skip(from as usize).take((to - from) as usize).map(|m| m.pos.y);
     println!(
         "track: {} m, from {:.1} m to {:.1} m",
-        land.track.len(),
+        land.end(),
         heights(0.0, 1e4).fold(f32::MAX, f32::min),
         heights(0.0, 1e4).fold(f32::MIN, f32::max)
     );
@@ -81,6 +81,6 @@ pub fn track(step: &str) {
     let land = Land::build();
     let step: usize = step.parse().expect("number");
     for (s, m) in land.track.iter().enumerate().step_by(step) {
-        println!("{s:5} m: {:7.1} {:6.1} {:7.1}, towards {:5.2} {:5.2}", m.pos.x, m.pos.y, m.pos.z, m.dir.x, m.dir.y);
+        println!("{:5} m: {:7.1} {:6.1} {:7.1}, towards {:5.2} {:5.2}", s as f32 - land.start, m.pos.x, m.pos.y, m.pos.z, m.dir.x, m.dir.y);
     }
 }

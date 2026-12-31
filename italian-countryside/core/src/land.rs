@@ -20,11 +20,17 @@ pub const NEAR_HALF: f32 = N as f32 * NEAR_STEP * 0.5;
 pub const FAR_HALF: f32 = N as f32 * FAR_STEP * 0.5;
 /// How far from the track its distance is known.
 pub const LANE_FAR: f32 = 60.0;
+/// No two neighbouring cells on one side of the track differ that much in their distance from it.
+const JUMP: f32 = 8.0;
 
 /// Metres that the track goes up in one at most.
 const STEEPEST: f32 = 0.17;
-/// The middle of the track from the plain to the waterfall.
+/// The middle of the track from the plain to the waterfall. It comes from farther off: its metres count from where visitors ride.
 const TRACK: &[[f32; 2]] = &[
+    [58.0, 1070.0],
+    [70.0, 970.0],
+    [98.0, 870.0],
+    [104.0, 780.0],
     [92.0, 700.0],
     [88.0, 640.0],
     [84.0, 560.0],
@@ -56,6 +62,12 @@ const TRACK: &[[f32; 2]] = &[
     [118.0, -804.0],
     [120.0, -826.0],
 ];
+
+/// How many of these points lie before that.
+const BEFORE: usize = 4;
+/// The trampled place by the pool where the track ends, and how far it is worn all over.
+pub const END: Vec2 = vec2(122.6, -829.2);
+const END_R: f32 = 3.4;
 
 /// The drive of the farm: from its door straight down the knoll between two rows of cypresses, then round a bend to the track.
 /// Where it begins, which way it goes, how far to the bend, the radius of that and how much it turns.
@@ -176,8 +188,9 @@ pub struct Land {
     /// Distance from the middle of the track, to the right positive, for the cells of the near map.
     pub lane: Vec<f32>,
     pub cover: Vec<Cover>,
-    /// The track, a point to every metre.
+    /// The track, a point to every metre, and how many of them lie before its beginning.
     pub track: Vec<Mark>,
+    pub start: f32,
     /// Where the bicycle leans against the rails; the grass is trodden down there.
     pub rest: Vec2,
 }
@@ -244,6 +257,11 @@ fn joined(track: f32, drive: f32) -> f32 {
     let (a, b) = (track.abs(), drive.abs());
     let k = (1.0 - (a - b).abs() / 3.0).max(0.0);
     (a.min(b) - k * k * 0.75).max(k * 0.8).copysign(if a < b { track } else { drive })
+}
+
+/// The same with all that is worn like it: the track, whose distance is given, the drive and the place at the end.
+fn roads(track: f32, p: Vec2) -> f32 {
+    joined(joined(track, drive(p).0), (p.distance(END) - END_R).max(0.9))
 }
 
 /// Steps that the stream goes down between two points of [`STREAM`], with pools between them.
@@ -373,7 +391,7 @@ impl Land {
 
     /// The same bit by bit: `tick` hears how much is done, from 0 to 1.
     pub async fn raise(mut tick: impl AsyncFnMut(f32)) -> Self {
-        let mut land = Self { near: vec![], far: vec![], lane: vec![], cover: vec![], track: vec![], rest: Vec2::ZERO };
+        let mut land = Self { near: vec![], far: vec![], lane: vec![], cover: vec![], track: vec![], start: 0.0, rest: Vec2::ZERO };
         // the track, first without heights
         let mut line = vec![];
         for i in 0..TRACK.len() - 1 {
@@ -415,6 +433,7 @@ impl Land {
             let (a, b) = (flat[i.saturating_sub(1)], flat[(i + 1).min(flat.len() - 1)]);
             land.track.push(Mark { pos: vec3(flat[i].x, heights[i], flat[i].y), dir: (b - a).normalize() });
         }
+        land.start = land.progress(TRACK[BEFORE].into());
         let m = land.mark(land.progress(vec2(4.0, 217.0)));
         land.rest = vec2(m.pos.x, m.pos.z) + vec2(m.dir.y, -m.dir.x) * 3.24;
 
@@ -518,7 +537,7 @@ impl Land {
     /// What grows at a place.
     fn grown(&self, p: Vec2, lane: f32, steep: f32) -> Cover {
         let f = field(p);
-        let d = joined(lane, drive(p).0).abs();
+        let d = roads(lane, p).abs();
         let mut c = crop(f.id);
         // the strip along the track is left to itself
         let edge = smooth(1.0, 5.0, f.edge);
@@ -625,7 +644,7 @@ impl Land {
 
     /// Distance from the middle of the track, to the right positive as one walks to the waterfall, or of the farm's drive.
     pub fn lane(&self, p: Vec2) -> f32 {
-        joined(self.off_track(p), drive(p).0)
+        roads(self.off_track(p), p)
     }
 
     fn off_track(&self, p: Vec2) -> f32 {
@@ -636,9 +655,9 @@ impl Land {
         let i = q.floor();
         let (f, k) = (q - i, i.y as usize * N + i.x as usize);
         let v = [self.lane[k], self.lane[k + 1], self.lane[k + N], self.lane[k + N + 1]];
-        // the sign jumps where the nearest point does
-        if v.iter().any(|a| a.abs() > 30.0) {
-            return v[0];
+        // beyond the end of the track, and where it is too far off to count, the side jumps from one cell to the next
+        if v.iter().fold(f32::MIN, |a, b| a.max(*b)) - v.iter().fold(f32::MAX, |a, b| a.min(*b)) > JUMP {
+            return v.iter().fold(LANE_FAR, |a, b| a.min(b.abs()));
         }
         mix(mix(v[0], v[1], f.x), mix(v[2], v[3], f.x), f.y)
     }
@@ -675,9 +694,14 @@ impl Land {
         Some(level - self.smooth_height(p)).filter(|d| *d > 0.0)
     }
 
+    /// How many metres of the track there are from its beginning on.
+    pub fn end(&self) -> f32 {
+        self.track.len() as f32 - self.start
+    }
+
     /// The point of the track so many metres from its beginning.
     pub fn mark(&self, s: f32) -> Mark {
-        let s = s.clamp(0.0, self.track.len() as f32 - 1.001);
+        let s = (s + self.start).clamp(0.0, self.track.len() as f32 - 1.001);
         let (a, b) = (self.track[s as usize], self.track[s as usize + 1]);
         Mark { pos: a.pos.lerp(b.pos, s.fract()), dir: a.dir.lerp(b.dir, s.fract()).normalize() }
     }
@@ -685,7 +709,7 @@ impl Land {
     /// How far along the track its nearest point is.
     pub fn progress(&self, p: Vec2) -> f32 {
         let near = |m: &Mark| vec2(m.pos.x, m.pos.z).distance_squared(p);
-        (0..self.track.len()).min_by(|a, b| near(&self.track[*a]).total_cmp(&near(&self.track[*b]))).unwrap_or(0) as f32
+        (0..self.track.len()).min_by(|a, b| near(&self.track[*a]).total_cmp(&near(&self.track[*b]))).unwrap_or(0) as f32 - self.start
     }
 }
 
@@ -870,6 +894,7 @@ mod tests {
         let land = Land::build();
         let last = land.track.last().unwrap().pos;
         assert!(last.distance(POOL) < 60.0, "{last}");
+        assert!(land.mark(land.end()).pos.distance(last) < 0.1 && (land.end() - 1632.0).abs() < 3.0, "{} m", land.end());
         for w in land.track.windows(9) {
             let climb = (w[8].pos.y - w[0].pos.y).abs() / 8.0;
             assert!(climb < STEEPEST + 0.01, "{climb} at {}", w[0].pos);
@@ -889,8 +914,24 @@ mod tests {
             format!("let w = vec2f(u - {DRIVE_LONG:?}, v + {DRIVE_BEND:?});"),
             format!("if (atan2(w.x, w.y) < {DRIVE_TURN:?})"),
             format!("vec2f({:.5}, {:.5}) * {DRIVE_BEND:?}", DRIVE_TURN.sin(), DRIVE_TURN.cos()),
+            format!("max(distance(p, vec2f({:?}, {:?})) - {END_R:?}, 0.9)", END.x, END.y),
+            format!("> {JUMP:?};"),
         ] {
             assert!(s.contains(&line), "{line}");
+        }
+    }
+
+    #[test]
+    fn no_track_leads_through_the_fields() {
+        // what is far from both roads is so between the cells as well
+        let land = Land::build();
+        let mut r = crate::noise::Rng::new(5);
+        for _ in 0..200000 {
+            let p = vec2(r.s(), r.s()) * 1000.0;
+            let near = land.track.iter().step_by(4).map(|m| vec2(m.pos.x, m.pos.z).distance(p)).fold(drive(p).0.abs(), f32::min).min(p.distance(END));
+            if near > 12.0 {
+                assert!(land.lane(p).abs() > 7.0, "{p}: {} m, but {}", near, land.lane(p));
+            }
         }
     }
 

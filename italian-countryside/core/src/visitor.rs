@@ -156,7 +156,7 @@ impl Visitor {
             let m = land.mark(s);
             let ahead = m.dir.dot(vec2(cam.yaw.sin(), -cam.yaw.cos())) >= 0.0;
             // from the far end there is only the way back
-            let way = if s > land.track.len() as f32 - 60.0 { false } else { ahead || s < 60.0 };
+            let way = if s > land.end() - 60.0 { false } else { ahead || s < 60.0 };
             self.glide = None;
             self.aside = Vec2::ZERO;
             self.ride = Some((s, if way { 1.0 } else { -1.0 }));
@@ -258,7 +258,7 @@ impl Visitor {
     /// Along the track by bicycle. The head turns where the visitor wants, and comes back by itself.
     fn roll(&mut self, input: &Input, dt: f32, cam: &mut Camera, land: &Land) {
         let Some((s, way)) = &mut self.ride else { return };
-        let end = land.track.len() as f32 - 6.0;
+        let end = land.end() - 6.0;
         let here = land.mark(*s);
         let ahead = land.mark((*s + *way * 9.0).clamp(4.0, end));
         let climb = (ahead.pos.y - here.pos.y) / 9.0;

@@ -52,6 +52,8 @@ fn crowns(p: vec2f) -> vec4f {
   return vec4f(at, smoothstep(0.35, 1.05, best), f32(id >> 24u) / 255.0);
 }
 
+fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
+
 @fragment fn fs(i: VO) -> GOut {
   let p = i.world.xz;
   let away = i.world - F.cam.xyz; let dist = length(away); let v = -away / dist;
@@ -158,9 +160,10 @@ fn crowns(p: vec2f) -> vec4f {
   let bumps = (1.0 - far) * (1.0 - smoothstep(0.04, 0.35, foot));
   if (bumps > 0.0) {
     let h0 = relief(p, lane);
-    let gx = lane_at(p + vec2f(1.0, 0.0)) - lane_at(p - vec2f(1.0, 0.0));
-    let gz = lane_at(p + vec2f(0.0, 1.0)) - lane_at(p - vec2f(0.0, 1.0));
-    let slope = clamp(vec2f(gx, gz) * 0.5, vec2f(-1.0), vec2f(1.0));
+    // where roads meet, the distance may jump on one side
+    let gx = lesser(lane_at(p + vec2f(1.0, 0.0)) - lane, lane - lane_at(p - vec2f(1.0, 0.0)));
+    let gz = lesser(lane_at(p + vec2f(0.0, 1.0)) - lane, lane - lane_at(p - vec2f(0.0, 1.0)));
+    let slope = clamp(vec2f(gx, gz), vec2f(-1.0), vec2f(1.0));
     let hx = relief(p + vec2f(e, 0.0), lane + slope.x * e) - h0; let hz = relief(p + vec2f(0.0, e), lane + slope.y * e) - h0;
     n = normalize(n - vec3f(hx, 0.0, hz) / e * bumps);
   }
