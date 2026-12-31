@@ -303,25 +303,25 @@ fn fs(tile: Tile) -> Maps {
     colour *= 1. - .16 * smoothstep(.55, .9, clouded(vec2f(u.x * 14., u.y), 4.));
 
     switch tile.layer {
-        case 0u: { curtain_wall(p); }
-        case 1u: { dark_wall(p); }
-        case 2u: { ribbons(p); }
-        case 3u: { piers(p); }
-        case 4u: { brick(u, p); }
-        case 5u: { deep_grid(p); }
-        case 6u: { masonry(u, p); }
-        case 7u: { balconies(p); }
-        case 8u: { panels(p, chance); }
-        case 9u: { arches(u, p); }
-        case 10u: { stucco(p, layer, n); }
-        case 11u: { louvers(p); }
-        case 12u: { shops(p, cell, chance); }
-        case 13u: { gravel(u, grain, fine); }
-        case 14u: { roof_tiles(u); }
-        case 15u: { standing_seams(u, p); }
-        case 16u: { stone(p); }
-        case 17u: { pavers(u, n); }
-        case 18u: {
+        case LAYER_GLASS: { curtain_wall(p); }
+        case LAYER_GLASSDARK: { dark_wall(p); }
+        case LAYER_RIBBON: { ribbons(p); }
+        case LAYER_PIERS: { piers(p); }
+        case LAYER_BRICK: { brick(u, p); }
+        case LAYER_GRID: { deep_grid(p); }
+        case LAYER_MASONRY: { masonry(u, p); }
+        case LAYER_BALCONY: { balconies(p); }
+        case LAYER_PANEL: { panels(p, chance); }
+        case LAYER_ARCH: { arches(u, p); }
+        case LAYER_STUCCO: { stucco(p, layer, n); }
+        case LAYER_LOUVER: { louvers(p); }
+        case LAYER_SHOP: { shops(p, cell, chance); }
+        case LAYER_GRAVEL: { gravel(u, grain, fine); }
+        case LAYER_TILES: { roof_tiles(u); }
+        case LAYER_SEAM: { standing_seams(u, p); }
+        case LAYER_STONE: { stone(p); }
+        case LAYER_PAVERS: { pavers(u, n); }
+        case LAYER_ASPHALT: {
             // asphalt
             colour = vec3f(.62 + .55 * (clouded(u * 5., 20.) - .5) + .3 * (grain - .5));
             height = .5 + .12 * fine;

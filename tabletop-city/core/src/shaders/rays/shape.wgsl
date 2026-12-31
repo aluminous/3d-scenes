@@ -10,7 +10,7 @@ fn fs(p: Point) -> @location(0) vec4f {
 // While one look gives way to the other, as in land.wgsl.
 @fragment
 fn fs_split(p: Point) -> @location(0) vec4f {
-    let stacked = i32(p.mat.z + .5) == CARD;
+    let stacked = i32(p.mat.z + .5) == KIND_CARD;
     if stacked == (look_at(p.spot) > .5) {
         discard;
     }
@@ -36,10 +36,10 @@ fn shape_of(p: Point) -> vec4f {
         // card mirrors nothing, and far away it does not matter: see surface.wgsl
         return shape;
     }
-    if kind == PANE {
+    if kind == KIND_GLASSPANE {
         return vec4f(fold(n), fold(n));
     }
-    if layer >= PAVERS || (kind > 0 && kind < 10) {
+    if layer >= LAYER_PAVERS || (kind > KIND_NONE && kind <= KIND_GROUND) {
         return shape;
     }
     // blurred, because the relief of a wall moves its windows a little

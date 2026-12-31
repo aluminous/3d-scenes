@@ -3,14 +3,14 @@
 @fragment
 fn fs(p: Point) -> @location(0) vec4f {
     begin(p);
-    return land(p, i32(p.mat.z + .5) == CARD);
+    return land(p, i32(p.mat.z + .5) == KIND_CARD);
 }
 // While a new look spreads, both grounds are there: inside the circle one shows, outside the other. Kept apart because
 // all that may be discarded is hidden later, and so costs more.
 @fragment
 fn fs_split(p: Point) -> @location(0) vec4f {
     begin(p);
-    let stacked = i32(p.mat.z + .5) == CARD;
+    let stacked = i32(p.mat.z + .5) == KIND_CARD;
     if stacked == (look > .5) {
         discard;
     }

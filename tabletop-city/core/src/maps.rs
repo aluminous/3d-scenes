@@ -22,7 +22,7 @@ impl Maps {
     /// `side` is the number of pixels along each tile.
     pub fn paint(gpu: &Gpu, side: u32) -> Self {
         let mut encoder = gpu.encoder("maps");
-        let layers = layer::COUNT as u32;
+        let layers = layer::ALL.len() as u32;
         let format = TextureFormat::Rgba8Unorm;
         let stack = |label| {
             let usage =

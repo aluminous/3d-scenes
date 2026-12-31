@@ -27,24 +27,7 @@ struct Finish {
 @group(2) @binding(4) var<storage, read> squares: array<Member>;
 @group(2) @binding(5) var<storage, read> movers: array<Member>;
 
-// What a ray looks for, as in rays.rs. Of all that stands still: houses, streets and trees; the ground of the paper look; that
-// of the realistic one; water.
-const CITY = 1u;
-const SHEETS = 2u;
-const SLOPES = 4u;
-const WATER = 8u;
-// Of all that moves: vehicles and things in the street; people and dogs; the leaves of trees nearby.
-const THINGS = 1u;
-const FOLK = 2u;
-const LEAVES = 4u;
-
-// Sorts of members.
-const SQUARE = 0u;
-const POND = 1u;
-const THING = 2u;
-const SOMEBODY = 3u;
-const LEAF = 4u;
-const TREE = 5u;
+// What a ray looks for, and sorts of members, come from rays.rs.
 
 // Where a ray has ended.
 struct Met {
