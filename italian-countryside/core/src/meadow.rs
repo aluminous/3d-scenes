@@ -217,7 +217,8 @@ fn plant(land: &Land, p: &Plants, layer: usize, at: Vec2, r: &mut Rng) -> Option
         out.pos = vec3(at.x, land.height(at) - out.scale * r.range(0.1, 0.4), at.y);
         out.lean = vec2(r.s(), r.s()) * 0.3;
         out.give = 0.0;
-        let tone = r.range(0.75, 1.25);
+        // the stream brings stones of many kinds from the mountain, few as pale as those on the track
+        let tone = if shore { mix(0.34, 0.95, r.f().powf(1.6)) } else { r.range(0.75, 1.25) };
         out.tint = vec3(1.0, r.range(0.95, 1.0), r.range(0.84, 0.98)) * tone;
         let list = &p.pebbles[(shore && r.f() < 0.6 || r.f() < 0.15) as usize];
         return Some((list[r.below(list.len())], out));

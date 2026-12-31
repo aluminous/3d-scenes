@@ -97,7 +97,7 @@ pub const VIEWS: [View; 11] = [
     View {
         name: "Beside the stream",
         wide: shot([120.5, 1.3, -738.0], [138.0, 45.0, -836.5], 60.0),
-        tall: shot([121.5, 1.3, -752.0], [135.0, 26.0, -820.0], 52.0),
+        tall: shot([121.5, 1.3, -752.0], [135.0, 33.5, -820.0], 52.0),
     },
     View {
         name: "Waterfall",

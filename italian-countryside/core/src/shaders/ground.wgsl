@@ -142,6 +142,8 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
     road = over(road, turfy, middle * 0.62);
     let bright = 0.80 + 0.26 * wheel + (n1.g - 0.5) * 0.42 + (n2.g - 0.5) * 0.30;
     road.c *= bright;
+    // everything on it is covered with dust, which does not shine
+    road.rough = max(road.rough, 0.94);
     m = over(m, road, track);
     thin *= 1.0 - track;
   }

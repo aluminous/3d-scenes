@@ -70,7 +70,7 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
     c += (alb * amb + glow * ambient(-n) * (open * thin * 0.42)) * deep * filtered * 1.18;
     let sheen = max(1.55 - 1.45 * rough, 0.0);
     let ng = select(-n, n, dot(n, v) > 0.0);
-    c += e * min(ggx(ng, v, l, rough * 0.85, 0.04), 0.22) * sheen;
+    c += e * min(ggx(ng, v, l, rough * 0.85, 0.04), 0.13) * sheen;
     let r = reflect(-v, ng);
     c += env_at(r, max(rough, 0.5)) * fresnel(max(abs(dot(n, v)), 0.35), 0.03) * 0.36 * sheen * ao * ao * open * smoothstep(-0.2, 0.5, r.y);
   } else if (cls == CLS_TURF) {

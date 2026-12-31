@@ -238,6 +238,10 @@ fn paint(k: u32) -> vec4f {
     let lapped = smoothstep(0.09, 0.02, p.y - level_at(p.xz) + (k.g - 0.5) * 0.10);
     wet = max(wet_at(p) * (1.0 - 0.6 * moss), lapped);
     alb *= mix(1.0, 0.42, wet); rough = mix(max(rough, 0.6), 0.22, wet);
+  } else if (i.layer == 0u || i.layer == 5u) {
+    // pebbles
+    wet = smoothstep(0.16, 0.05, p.y - level_at(p.xz));
+    alb *= mix(1.0, 0.45, wet); rough = mix(rough, 0.24, wet);
   }
   return g_out(alb, i.more.x * ao, n, rough, CLS_SOLID, 0.0, wet, i.more.y, velocity_of(i.pos.xy, i.prev));
 }
