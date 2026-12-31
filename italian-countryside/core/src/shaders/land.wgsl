@@ -60,6 +60,13 @@ fn spline(t: texture_2d<f32>, uv: vec2f) -> f32 {
 // Where the near map ends and the far one takes over: 0 near, 1 far.
 fn beyond(p: vec2f) -> f32 { return smoothstep(930.0, 1000.0, max(abs(p.x), abs(p.y))); }
 
+// In some places of a wood the crowns are darker, in others yellower.
+fn stand_tone(p: vec2f) -> vec3f {
+  let a = textureSampleLevel(t_noise, s_rep, p * 0.0021, 2.0); let b = textureSampleLevel(t_noise, s_rep, p * 0.0083 + 0.3, 2.0);
+  let k = sat((a.r * 0.6 + b.g * 0.4 - 0.5) * 2.6 + 0.5);
+  return mix(vec3f(0.60, 0.74, 0.78), vec3f(1.22, 1.12, 0.92), k);
+}
+
 struct Field { id: u32, edge: f32 };
 fn field(p0: vec2f) -> Field {
   let p = p0 + vec2f(lumps(p0 / 260.0, 21u), lumps(p0 / 260.0, 22u)) * 26.0;
@@ -137,8 +144,10 @@ fn turf_at(p: vec2f, foot: f32) -> Turf {
   let dry = sat(c.dry + patchy * 0.45 + (n3.r - 0.5) * 0.35);
   let green = mix(vec3f(0.058, 0.098, 0.018), vec3f(0.092, 0.128, 0.026), sat(c.tone * 0.7 + n1.b * 0.5 - 0.1));
   var turf = mix(green, vec3f(0.215, 0.172, 0.078), dry * 0.85);
-  turf = mix(turf, vec3f(0.42, 0.030, 0.012), sat(c.poppies * smoothstep(0.42, 0.72, n1.r + (n2.r - 0.5) * 0.4) * 0.42));
-  turf = mix(turf, vec3f(0.42, 0.42, 0.33), sat(c.daisies * smoothstep(0.45, 0.8, n1.b + (n2.b - 0.5) * 0.5) * 0.12));
+  // flowers colour a field from afar, but not the ground below them
+  let mingled = smoothstep(0.08, 0.50, foot);
+  turf = mix(turf, vec3f(0.42, 0.030, 0.012), mingled * sat(c.poppies * smoothstep(0.42, 0.72, n1.r + (n2.r - 0.5) * 0.4) * 0.42));
+  turf = mix(turf, vec3f(0.42, 0.42, 0.33), mingled * sat(c.daisies * smoothstep(0.45, 0.8, n1.b + (n2.b - 0.5) * 0.5) * 0.12));
   // what is left to grow stands in tussocks, with darker herbs between
   let wild = smoothstep(0.16, 0.36, c.tall) * (1.0 - c.wheat);
   turf = mix(turf, vec3f(0.030, 0.058, 0.015), wild * 0.62 * smoothstep(0.52, 0.66, n1.b * 0.62 + n2.r * 0.38));

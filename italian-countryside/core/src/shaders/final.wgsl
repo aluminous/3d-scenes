@@ -8,7 +8,7 @@
 fn film(x: vec3f) -> vec3f {
   let k = 0.10; let w = vec3f(0.27, 0.58, 0.15);
   let v = max(x * (1.0 - k) + k * dot(x, w), vec3f(0.0));
-  let f = 1.0 - exp(-pow(v, vec3f(1.14, 1.12, 1.09)) * vec3f(1.27, 1.25, 1.21));
+  let f = 1.0 - exp(-pow(v, vec3f(1.07, 1.05, 1.03)) * vec3f(1.27, 1.25, 1.21));
   return sat3((f - k * dot(f, w)) / (1.0 - k));
 }
 
@@ -29,7 +29,7 @@ fn load(p: vec2i) -> vec3f { return textureLoad(t_img, clamp(p, vec2i(0), vec2i(
   c *= 1.0 - dot(q, q) * 0.40;
   var o = film(c);
   let l = lum(o);
-  o = mix(vec3f(l), o, 1.10);
+  o = mix(vec3f(l), o, 1.15);
   o = mix(o, o * vec3f(1.035, 1.005, 0.950), smoothstep(0.35, 1.0, l));
   o = mix(o, o * vec3f(0.955, 1.01, 1.04), smoothstep(0.35, 0.0, l));
   // blue leans towards teal, as on film

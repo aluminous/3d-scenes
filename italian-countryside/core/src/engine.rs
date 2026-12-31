@@ -60,7 +60,7 @@ pub struct Quality {
 impl Quality {
     /// Phones and small integrated graphics.
     pub fn low() -> Self {
-        Self { scale: 0.75, shadow: 1024, less: 1, thick: 0.45, reach: 0.7, fine: 0.5 }
+        Self { scale: 0.75, shadow: 1024, less: 1, thick: 0.55, reach: 0.7, fine: 0.5 }
     }
     pub fn medium() -> Self {
         Self { scale: 0.85, shadow: 1536, less: 0, thick: 0.7, reach: 0.85, fine: 0.7 }
@@ -255,7 +255,9 @@ impl Engine {
         let was = self.gone;
         self.gone = (was + wd * (2.0 + strength * 7.0) * dt) % 1000.0;
         f.gust = vec4(self.gone.x, self.gone.y, was.x, was.y);
-        f.misc = vec4(self.count as f32, dt, 0.0, 0.0);
+        // where less grass is sown its blades are wider, and the ground below them greener
+        let thin = 1.0 - self.quality.thick;
+        f.misc = vec4(self.count as f32, dt, 1.0 + thin, thin);
         f.fall = vec4(self.edge.x, POOL.y, self.edge.z + 14.5, LIP.y);
         f.lip = self.edge.extend(land::LIP_WIDE * 0.5);
         // whole turns of each pattern, so that it stays exact however long the page is open

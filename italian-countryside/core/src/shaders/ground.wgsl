@@ -68,7 +68,11 @@ fn crowns(p: vec2f) -> vec4f {
   let lane = lie.z; let open = mix(lie.w, 1.0, far);
 
   let g = turf_at(p, foot);
-  let n1 = g.n1; let n2 = g.n2; let c = g.c; let turf = g.turf; let rows = g.rows;
+  let n1 = g.n1; let n2 = g.n2; let c = g.c; let rows = g.rows;
+  // tufts and stalks that are too small to be sown
+  let fine1 = textureSampleGrad(t_noise, s_aniso, p * 0.37, dx * 0.37, dy * 0.37); let fine2 = textureSampleGrad(t_noise, s_aniso, p * 1.7 + 0.4, dx * 1.7, dy * 1.7);
+  let grainy = ((fine1.g - 0.5) * 1.10 + (fine1.r - 0.5) * 0.80) * smoothstep(1.4, 0.3, foot) + (fine2.g - 0.5) * 1.25 * smoothstep(0.35, 0.08, foot);
+  let turf = g.turf * max(1.0 + grainy, 0.25) * mix(vec3f(1.0), vec3f(1.16, 1.0, 0.80), sat((fine1.b - 0.45) * 1.6) * smoothstep(1.4, 0.3, foot) * (1.0 - c.wheat));
   let clods = mix(vec3f(0.165, 0.110, 0.066), vec3f(0.235, 0.170, 0.110), sat(c.tone + (n1.g - 0.5) * 0.6)) * (0.80 + 0.35 * sq(sin(dot(p, vec2f(0.8, 0.6)) * 2.2 + n1.r * 6.0)) * smoothstep(0.8, 0.1, foot));
 
   // steep ground is rock, and so is the bed of the stream
@@ -88,11 +92,11 @@ fn crowns(p: vec2f) -> vec4f {
     let under = flat_mat(M_SOIL, p, 2.3, dx, dy, n1.g);
     let straw = flat_mat(M_THATCH, p, 1.9, dx, dy, n1.r);
     var s = under;
-    s.c *= vec3f(0.62, 0.60, 0.50); straw_tone(&s, straw, sat(0.10 + 0.75 * c.dry + (n2.g - 0.5)));
+    s.c = mix(s.c, vec3f(lum(s.c)), 0.45) * vec3f(0.60, 0.60, 0.50); straw_tone(&s, straw, sat(0.10 + 0.75 * c.dry + (n2.g - 0.5)));
     // short thick turf leaves little of it bare
     let sward = sat(1.15 - c.tall * 2.2) * (1.0 - c.wheat) * (1.0 - c.bare) * smoothstep(0.20, 0.55, 0.62 + (n2.r - 0.5) * 0.9 - 0.4 * c.dry);
     // and between tufts there are moss and small herbs
-    let herbs = 0.62 * (1.0 - c.wheat) * (1.0 - c.bare) * smoothstep(0.30, 0.55, n2.g * 0.6 + n1.b * 0.4);
+    let herbs = mix(0.62 * (1.0 - c.wheat) * smoothstep(0.30, 0.55, n2.g * 0.6 + n1.b * 0.4), 0.92, F.misc.w) * (1.0 - c.bare);
     s.c = mix(s.c, turf * (0.45 + 1.1 * s.h), max(sward, herbs) * 0.85);
     m = Mat(mix(m.c, s.c, near), s.h, s.n * near, mix(0.9, s.rough, near), mix(1.0, s.ao, near));
   }
@@ -168,7 +172,7 @@ fn crowns(p: vec2f) -> vec4f {
     let k = crowns(p); let seen = 1.0 - smoothstep(2.5, 9.0, foot);
     let tuft = textureSampleLevel(t_noise, s_rep, p * 0.31, max(log2(foot * 0.31 * 512.0), 0.0));
     n = normalize(mix(n, up + vec3f(k.x + (tuft.r - 0.5) * 1.4, 0.0, k.y + (tuft.b - 0.5) * 1.4) * 1.5 * seen, blanket));
-    let leaf = mix(vec3f(0.036, 0.060, 0.017), vec3f(0.078, 0.104, 0.028), k.w) * (0.62 + 0.76 * tuft.g);
+    let leaf = mix(vec3f(0.036, 0.060, 0.017), vec3f(0.078, 0.104, 0.028), k.w) * (0.62 + 0.76 * tuft.g) * stand_tone(p);
     m.c = mix(m.c, leaf * mix(0.74, mix(1.15, 0.22, k.z), seen), blanket);
     m.ao = mix(m.ao, mix(0.7, mix(1.0, 0.35, k.z), seen), blanket);
   }

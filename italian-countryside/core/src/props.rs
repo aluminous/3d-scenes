@@ -92,7 +92,8 @@ fn wires(spans: &[(Vec3, Vec3, f32)], half: f32) -> Mesh {
                 Rib { at: a.lerp(*b, t) - Vec3::Y * sag * 4.0 * t * (1.0 - t), half, t: 0.4 }
             })
             .collect();
-        m.stem(&ribs, BLADES[3], |_| still(1.0, 0));
+        // piece by piece, each turned to the eye by its own direction: a wire that leads away would twist otherwise
+        ribs.windows(2).for_each(|pair| m.stem(pair, BLADES[3], |_| still(1.0, 0)));
     }
     m
 }

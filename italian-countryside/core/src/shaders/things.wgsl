@@ -117,7 +117,7 @@ fn across(v: VI, n: vec3f, eye: vec3f) -> vec3f {
   let to = F.cam.xyz - s.now; let away = length(to);
   let side = across(v, s.n, to / max(away, 1e-3));
   // never thinner than most of a pixel, or it would flicker
-  let half = max(abs(v.nrm.w) * BLADE_HALF * s.c.scale, away * F.up.w * F.res.w * 0.55) * sign(v.nrm.w) * smoothstep(0.0, 0.3, s.grown);
+  let half = max(abs(v.nrm.w) * BLADE_HALF * s.c.scale * F.misc.z, away * F.up.w * F.res.w * 0.62) * sign(v.nrm.w) * smoothstep(0.0, 0.3, s.grown);
   var n = s.n;
   if ((u32(v.mat.w * 255.0 + 0.5) & STEM) != 0u) { n = normalize(cross(side, s.n)); }
   // round across, and like its neighbours from afar
@@ -132,7 +132,7 @@ struct Light { vp: mat4x4f };
 @vertex fn vs_solid_shadow(v: VI) -> @builtin(position) vec4f { return L.vp * vec4f(stand(v).now, 1.0); }
 @vertex fn vs_blade_shadow(v: VI) -> @builtin(position) vec4f {
   let s = stand(v);
-  let half = max(abs(v.nrm.w) * BLADE_HALF * s.c.scale, 0.0022) * sign(v.nrm.w);
+  let half = max(abs(v.nrm.w) * BLADE_HALF * s.c.scale * F.misc.z, 0.0022) * sign(v.nrm.w);
   return L.vp * vec4f(s.now + across(v, s.n, F.sun.xyz) * half, 1.0);
 }
 struct SO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) layer: u32 };
@@ -207,6 +207,8 @@ fn paint(k: u32) -> vec4f {
   var alb = c.rgb * c.rgb * i.tint.rgb;
   // the scanned bark is of a young tree with algae on it; old ones are grey and rough
   if (i.layer == 7u) { alb = mix(alb, vec3f(lum(alb)), 0.55) * vec3f(0.80, 0.70, 0.62) * mix(0.55, 1.15, c.a); }
+  // sun and lichen have taken the red out of old tiles
+  if (i.layer == 10u) { alb = mix(alb, vec3f(lum(alb)), 0.42) * vec3f(0.92, 0.86, 0.80); }
   var rough = m.z; var wet = 0.0;
   if (i.layer >= 12u) {
     // rocks: greyer than those that were scanned, mossy on top, dark where the spray wets them
@@ -269,7 +271,7 @@ fn far_picture(v: VI, d: vec2f) -> Far { // `d`: towards the one who looks
 @vertex fn vs_far(v: VI) -> FO {
   let c = copies[listed[v.copy] & 0xffffffu];
   let f = far_picture(v, normalize(F.cam.xz - c.pos.xz + vec2f(1e-3, 0.0)));
-  let tint = unpack4x8unorm(f.c.tint).rgb * 2.0;
+  let tint = unpack4x8unorm(f.c.tint).rgb * 2.0 * stand_tone(c.pos.xz);
   return FO(F.vp * vec4f(f.at, 1.0), v.uv, (F.vp_prev * vec4f(f.at, 1.0)).xyw, f.yaw, tint, 1.0, f.layers, f.part, c.pos.xz);
 }
 
@@ -283,7 +285,8 @@ fn far_picture(v: VI, d: vec2f) -> Far { // `d`: towards the one who looks
   let to = normalize(F.cam.xz - i.foot + vec2f(1e-3, 0.0));
   let ball = normalize(vec3f(to.y * q.x, q.y * 0.9 + 0.25, -to.x * q.x) + vec3f(to.x, 0.0, to.y) * sqrt(max(1.0 - dot(q, q), 0.05)));
   let side = 0.5 + 0.5 * dot(ball, F.sun.xyz);
-  let alb = sq3(c.rgb / c.a) * vec3f(0.98, 0.86, 0.72) * i.tint * mix(0.42, 1.22, smoothstep(0.15, 0.95, side));
+  let tint = mix(i.tint, vec3f(lum(i.tint)), 0.40) * vec3f(0.94, 0.88, 0.80);
+  let alb = sq3(c.rgb / c.a) * tint * mix(0.46, 1.08, smoothstep(0.15, 0.95, side));
   let n = normalize(m.xyz / c.a * 2.0 - 1.0);
   return g_out(alb, m.w / c.a, turned(n, i.yaw), 0.8, CLS_LEAF, 0.55, 0.0, i.open, velocity_of(i.pos.xy, i.prev));
 }

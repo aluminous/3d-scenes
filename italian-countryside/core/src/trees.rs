@@ -73,6 +73,8 @@ struct Sort {
     spread: f32,
     /// Metres that shoots stand off from the branches.
     loose: f32,
+    /// Share of the shoots that close the outside of the crown, wherever the branches are.
+    skin: f32,
 }
 
 const ROUND: fn(f32) -> f32 = |t| (1.0 - (t * 2.0 - 0.86).abs().powf(2.4) * 0.78).max(0.0).powf(0.62);
@@ -98,6 +100,7 @@ const OAK: Sort = Sort {
     leaves: 6,
     spread: 1.0,
     loose: 0.55,
+    skin: 0.0,
 };
 
 struct Node {
@@ -370,8 +373,23 @@ fn grow(s: &Sort, seed: u64, first: u8, sorts: &[Vec<Twig>]) -> Vec<Mesh> {
             };
             let (n, f) = (&nodes[k], &nodes[nodes[k].from]);
             // thin twigs that are not drawn carry them away from the branch
-            let at = f.at.lerp(n.at, r.f()) + r.dir() * r.f() * s.loose;
-            let along = (n.at - f.at).normalize_or(Vec3::Y);
+            let mut at = f.at.lerp(n.at, r.f()) + r.dir() * r.f() * s.loose;
+            let mut along = (n.at - f.at).normalize_or(Vec3::Y);
+            if r.f() < s.skin {
+                let t = loop {
+                    let t = r.f();
+                    if r.f() < (s.form)(t) {
+                        break t;
+                    }
+                };
+                let a = r.f() * std::f32::consts::TAU;
+                let round = vec3(a.cos(), 0.0, a.sin());
+                let high = (s.tall - s.clear) * t;
+                let lumps = 1.0 + 0.28 * fbm3(vec3(round.x * 1.4, high * 0.9 / s.wide, round.z * 1.4) + seed as f32, 3, 9);
+                let out = (s.form)(t) * s.wide * lumps * mix(0.62, 0.96, r.f().sqrt());
+                at = vec3(s.lean.x, 0.0, s.lean.y) * t + round * out + Vec3::Y * (s.clear + high);
+                along = (Vec3::Y + round * 0.45).normalize();
+            }
             let (mass, _) = masses.iter().min_by(|a, b| a.0.distance_squared(at).total_cmp(&b.0.distance_squared(at))).unwrap();
             let shape = vec3(1.0 / s.wide, 2.0 / (s.tall - s.clear), 1.0 / s.wide);
             let out = ((at - mid) * shape).normalize_or(Vec3::Y);
@@ -479,7 +497,7 @@ fn wood(m: &mut Mesh, nodes: &[Node], s: &Sort, level: usize, thin: f32, sway: &
         m.tube(&path, sides, around, 2.2, shape, |t| {
             let i = (t * n as f32).round() as usize;
             let deep = smooth(0.0, s.clear * 0.6, path[i].0.y);
-            Look { ao: mix(0.9, 0.55, deep), sway: sways[i], phase: 0.5, layer: 7 }
+            Look { ao: mix(1.0, 0.70, deep), sway: sways[i], phase: 0.5, layer: 7 }
         });
     }
 }
@@ -544,23 +562,24 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         form: flame,
         clumps: 110,
         clump: 0.42,
-        shell: 0.7,
+        shell: 0.70,
         stem: 0.92,
         rise: 0.9,
-        twist: 0.2,
+        twist: 0.12,
         cells: CYPRESS_TWIG,
-        twig: 0.66,
-        cards: 3000,
-        up: 1.7,
-        shoot: 1.5,
-        leaves: 4,
-        spread: 0.35,
-        loose: 0.0,
+        twig: 0.36,
+        cards: 11000,
+        up: 2.4,
+        shoot: 1.6,
+        leaves: 5,
+        spread: 0.30,
+        loose: 0.10,
+        skin: 0.92,
         ..OAK
     };
     t.cypresses.push(add(&cypress, 11, p));
-    t.cypresses.push(add(&Sort { tall: 10.0, wide: 0.95, clumps: 90, ..cypress }, 12, p));
-    let poplar = Sort { tall: 19.0, clear: 1.6, wide: 2.3, trunk: 0.27, clumps: 100, clump: 0.38, shell: 0.6, stem: 0.9, rise: 0.8, twig: 0.42, cards: 7000, cells: POPLAR_TWIG, up: 0.9, shoot: 1.8, leaves: 5, spread: 0.7, ..cypress };
+    t.cypresses.push(add(&Sort { tall: 10.0, wide: 0.95, clumps: 90, cards: 8000, ..cypress }, 12, p));
+    let poplar = Sort { tall: 19.0, clear: 1.6, wide: 2.3, trunk: 0.27, clumps: 100, clump: 0.38, shell: 0.6, stem: 0.9, rise: 0.8, twig: 0.42, cards: 7000, cells: POPLAR_TWIG, up: 0.9, shoot: 1.8, leaves: 5, spread: 0.7, loose: 0.2, twist: 0.2, skin: 0.35, ..cypress };
     t.poplars.push(add(&poplar, 13, p));
     let dome: fn(f32) -> f32 = |t| (1.0 - t * t * 0.92).max(0.0).sqrt() * smooth(-0.25, 0.12, t);
     let pine = Sort { tall: 13.5, clear: 9.6, wide: 5.4, trunk: 0.33, form: dome, clumps: 58, clump: 0.21, shell: 0.35, stem: 0.10, rise: 0.10, twist: 0.35, cells: PINE_TWIG, twig: 0.42, cards: 6000, up: 0.7, shoot: 1.6, leaves: 5, spread: 0.9, loose: 0.2, ..OAK };
