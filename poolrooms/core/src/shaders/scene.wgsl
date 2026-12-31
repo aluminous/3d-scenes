@@ -1,7 +1,6 @@
 // Everything one sees: tiles, lights and water. The same surfaces are drawn up to three times: what is under water into a picture of
 // its own, what stands above it upside down into another one, for the reflections, and then all of it as it is.
-// `scene.rs` puts two constants before this: how many times the edge of a shadow is looked at (`TAPS`), and whether glazed tiles
-// mirror the room by following rays through it (`RAYS`).
+// `scene.rs` puts a constant before this: how many times the edge of a shadow is looked at (`TAPS`).
 
 struct View {
     clip: mat4x4f,
@@ -384,20 +383,24 @@ fn grows(c: f32) -> f32 {
     return b * b * a;
 }
 
-// The same tiles as the eye sees them: glazed, and here and there with a film of water on the floor.
-@fragment
-fn glazed(in: Surface) -> @location(0) vec4f {
+// The same tiles as the eye sees them: glazed, and here and there with a film of water on the floor. `rays`: whether walls mirror the
+// room, by following a ray through it.
+fn glaze(in: Surface, rays: bool) -> vec4f {
+    // browsers let nobody ask for these once pixels have gone different ways
+    let right = dpdx(in.at);
+    let down = dpdy(in.at);
+    let across = vec2f(dpdx(in.tile.y), dpdy(in.tile.y));
     var c = coat(in);
     let v = normalize(in.at - view.eye.xyz);
     let far = distance(in.at, view.eye.xyz);
     if (glows) { return finish(haze(c, c * 3.2, far), 1.0, in.clip.xy); }
     // every tile on a bend is flat, so each mirrors something else
-    var up = normalize(cross(dpdy(in.at), dpdx(in.at)));
+    var up = normalize(cross(down, right));
     up *= select(-1.0, 1.0, dot(up, in.up) > 0.0);
     let along = normalize(in.along);
     var side = cross(up, along);
     // which way the tiles are counted across
-    side *= select(-1.0, 1.0, dot(side, dpdx(in.at)) * dpdx(in.tile.y) + dot(side, dpdy(in.at)) * dpdy(in.tile.y) >= 0.0);
+    side *= select(-1.0, 1.0, dot(side, right) * across.x + dot(side, down) * across.y >= 0.0);
     var n = normalize(up + along * lean.x + side * lean.y);
     if (up.y > 0.9 && in.at.y < 4.0) {
         // puddles fill the joints, and what is wet is darker
@@ -411,7 +414,7 @@ fn glazed(in: Surface) -> @location(0) vec4f {
         c = mix(c, mirrored(in.at, vec3f(r.x, max(r.y, 0.01), r.z)), share);
     } else {
         let share = shine * (1.0 - 0.85 * joint) * (0.042 + 0.958 * grows(dot(n, -v)));
-        if (RAYS) {
+        if (rays) {
             if (share > 0.004) { c = mix(c, met(in.at, reflect(v, n), up), min(share, 0.9)); }
         } else {
             c = mix(c, lies * 0.35, min(share, 0.6));
@@ -419,6 +422,10 @@ fn glazed(in: Surface) -> @location(0) vec4f {
     }
     return finish(haze(c, lies, far), 1.0, in.clip.xy);
 }
+@fragment
+fn glazed(in: Surface) -> @location(0) vec4f { return glaze(in, false); }
+@fragment
+fn mirrors(in: Surface) -> @location(0) vec4f { return glaze(in, true); }
 
 // ---- the surface of the water ----
 

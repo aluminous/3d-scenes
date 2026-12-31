@@ -4,6 +4,7 @@ use crate::chance::Chance;
 use crate::maze::{Kind, Level, Maze, Mood};
 use crate::scene::Eye;
 use crate::site::Spot;
+use crate::stage::Light;
 
 /// How many blocks to look at before choosing, and how many places in each.
 const BLOCKS: usize = 3;
@@ -21,6 +22,8 @@ struct Found {
 pub struct Picks {
     seed: u64,
     chance: Chance,
+    /// What somebody would rather see.
+    pub light: Light,
     /// The level that is looked at now, and what has been found there so far.
     maze: Option<Maze>,
     found: Vec<Found>,
@@ -33,7 +36,7 @@ pub struct Picks {
 impl Picks {
     pub fn new(seed: u64, luck: u64) -> Self {
         let chance = Chance::at(luck, &[17]);
-        Self { seed, chance, maze: None, found: vec![], looked: 0, kinds: vec![], moods: vec![] }
+        Self { seed, chance, light: Light::Any, maze: None, found: vec![], looked: 0, kinds: vec![], moods: vec![] }
     }
 
     /// Looks at one more block. Returns the next picture once there is enough to choose from.
@@ -55,6 +58,24 @@ impl Picks {
                 return there;
             }
         }
+    }
+    /// In one of the great halls of this level.
+    pub fn hall(&mut self, deep: i32, hall: Kind) -> Option<(Maze, Eye)> {
+        let maze = Maze::new(Level { seed: self.seed, deep });
+        for _ in 0..400 {
+            let block = [0; 2].map(|_: i32| self.chance.whole(-FAR, FAR));
+            if maze.level.landmark(block) != hall {
+                continue;
+            }
+            let of = |spot: &Spot| {
+                let (block, id) = maze.room_at([spot.eye[0], spot.eye[2]])?;
+                Some(maze.plan(block).rooms[id].kind)
+            };
+            if let Some(spot) = maze.spots(block).into_iter().find(|s| of(s) == Some(hall)) {
+                return Some((maze, Eye::looking(spot.eye, spot.to, spot.fov)));
+            }
+        }
+        None
     }
     /// A good place to begin: always the same.
     pub fn first(&mut self) -> (Maze, Eye) {
@@ -84,7 +105,7 @@ impl Picks {
                 let f = &self.found[i];
                 let kind = new(self.kinds.iter().rev().position(|k| *k == f.kind), 12);
                 let mood = new(self.moods.iter().rev().position(|m| *m == f.mood), 3);
-                (i, f.spot.worth.powi(2) * kind * mood)
+                (i, f.spot.worth.powi(2) * kind * mood * self.light.likes(f.mood))
             })
             .collect();
         let best = self.found.swap_remove(self.chance.weigh(&weights));
@@ -116,5 +137,32 @@ mod tests {
         assert!(kinds.iter().collect::<HashSet<_>>().len() > 12, "{kinds:?}");
         let twice = kinds.windows(2).filter(|w| w[0] == w[1]).count();
         assert!(twice < 4, "{kinds:?}");
+    }
+
+    #[test]
+    fn whoever_likes_the_dark_gets_it() {
+        for (light, wanted) in [(Light::Dark, true), (Light::Bright, false)] {
+            let mut picks = Picks::new(7, 1);
+            picks.light = light;
+            let dark = |mood| matches!(mood, Mood::Dim | Mood::Glow | Mood::Dark);
+            let fits = (0..30).filter(|_| {
+                let (maze, eye) = picks.any();
+                let (block, id) = maze.room_at([eye.at[0], eye.at[2]]).expect("in a room");
+                dark(maze.plan(block).rooms[id].mood) == wanted
+            });
+            assert!(fits.count() > 24, "{light:?}");
+        }
+    }
+
+    #[test]
+    fn every_hall_can_be_found() {
+        let mut picks = Picks::new(7, 5);
+        for hall in crate::maze::LANDMARKS {
+            for deep in [0, 4] {
+                let (maze, eye) = picks.hall(deep, hall).expect("there are many");
+                let (block, id) = maze.room_at([eye.at[0], eye.at[2]]).expect("in a room");
+                assert_eq!(maze.plan(block).rooms[id].kind, hall);
+            }
+        }
     }
 }

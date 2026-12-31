@@ -41,7 +41,7 @@ fn main() {
     let start = Instant::now();
     let quality = QUALITIES[number("quality", "0") as usize];
     let mut stage = Stage::new(gpu, FORMAT, quality, size, number("luck", "0") as u64, show);
-    stage.every = number("each", "12");
+    stage.wishes.every = number("each", "12");
     while stage.load(4e6) < 1. {
         wait(&stage.scene.gpu.device);
     }

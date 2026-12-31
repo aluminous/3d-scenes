@@ -51,7 +51,7 @@ pub struct Quality {
     /// Pixels along the side of the shadow maps, and how many of them are looked at for the edge of a shadow.
     pub shade: u32,
     pub taps: u32,
-    /// Whether glazed walls mirror the room.
+    /// Whether glazed walls can mirror the room, see [`Scene::mirrors`].
     pub mirrors: bool,
     /// Pixels along the side of the nets of light.
     pub nets: u32,
@@ -117,6 +117,8 @@ pub struct Scene {
     pub damp: f64,
     pub nets: f64,
     pub exposure: f64,
+    /// Whether glazed walls mirror the room. That takes a ray through it for every pixel of them.
+    pub mirrors: bool,
     /// How much of the picture from before [`Scene::turn_over`] is still to be seen, and how bright all is, 0 for black.
     pub before: f64,
     pub shown: f64,
@@ -128,7 +130,9 @@ pub struct Scene {
     /// How far the light meter gets with this frame.
     pub ease: f64,
     frame: BindGroup,
+    /// Tiles as they are, in the pictures for the water, and with the room in them.
     surface_look: [RenderPipeline; 2],
+    mirror_look: Option<RenderPipeline>,
     water_look: RenderPipeline,
     water_layout: BindGroupLayout,
     near_layout: BindGroupLayout,
@@ -218,10 +222,10 @@ impl Scene {
                 samples,
             })
         };
-        let surface_look = [
-            surfaces("tiles", "glazed", &[&frame_layout, &near_layout, &water_layout], SAMPLES),
-            surfaces("tiles in a mirror", "tiles", &[&frame_layout, &near_layout], 1),
-        ];
+        let all = [&frame_layout, &near_layout, &water_layout];
+        let surface_look =
+            [surfaces("tiles", "glazed", &all, SAMPLES), surfaces("tiles for the water", "tiles", &all[..2], 1)];
+        let mirror_look = quality.mirrors.then(|| surfaces("tiles that mirror", "mirrors", &all, SAMPLES));
         let flat = VertexBufferLayout {
             array_stride: 8,
             step_mode: VertexStepMode::Vertex,
@@ -254,6 +258,7 @@ impl Scene {
             damp: 1.,
             nets: 1.,
             exposure: 1.,
+            mirrors: quality.mirrors,
             before: 0.,
             shown: 1.,
             canvases,
@@ -264,6 +269,7 @@ impl Scene {
             ease: 1.,
             frame,
             surface_look,
+            mirror_look,
             water_look,
             water_layout,
             near_layout,
@@ -426,7 +432,7 @@ impl Scene {
         }
         let colours = [Some(paint(&c.many, Some(&c.whole_view)))];
         let mut pass = gpu.draw(&mut encoder, "scene", &colours, Some(depths(&c.many_depth, false)));
-        pass.set_pipeline(&self.surface_look[0]);
+        pass.set_pipeline(self.mirror_look.as_ref().filter(|_| self.mirrors).unwrap_or(&self.surface_look[0]));
         pass.set_bind_group(0, &self.frame, &[0]);
         pass.set_bind_group(1, &self.near.group, &[]);
         pass.set_bind_group(2, &c.water, &[]);
@@ -475,9 +481,8 @@ fn in_sight(clip: &Mat4, lo: V3, hi: V3) -> bool {
 
 /// The parts of the shader that draws the maze.
 pub fn shader(quality: Quality) -> [String; 4] {
-    let Quality { taps, mirrors, .. } = quality;
     [
-        format!("const TAPS = {taps};\nconst RAYS = {mirrors};\n"),
+        format!("const TAPS = {};\n", quality.taps),
         include_str!("shaders/common.wgsl").into(),
         include_str!("shaders/world.wgsl").into(),
         include_str!("shaders/scene.wgsl").into(),

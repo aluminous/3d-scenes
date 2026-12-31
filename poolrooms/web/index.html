@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Poolrooms</title>
+<meta name="claude:search" content="A live 3D maze of the poolrooms: endless tiled halls, canals, stairs and still, clear pools with nets of light on their floors, sunlit here and dark there, and nobody in it. Visitors stroll along, watch a slideshow of quiet places, or walk and swim on their own, find water slides that lead to deeper levels, and now and then a pool toy. Light is baked while one walks. Realistic real-time WebGPU, written in Rust.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="modulepreload" href="web.js">
+<link rel="preload" href="web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sulphur+Point:wght@400;700&display=swap">
+<link rel="stylesheet" href="panel.css">
+<link rel="preload" href="scene.json" as="fetch" crossorigin>
+<style>
+:root{color-scheme:light;--tile:#e9f1ec;--joint:#c9d8d2;--deep:#5fb3b3}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#9fcfca;color:#11393f;font:400 16px/1.4 "Sulphur Point","Century Gothic","Avenir Next",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas.held{cursor:grabbing}
+h1{position:fixed;left:24px;top:18px;margin:0;font-size:clamp(28px,3.4vw,42px);font-weight:700;line-height:1.05;color:#fff;pointer-events:none;text-shadow:0 1px 12px #11393fa0,0 0 3px #11393f90}
+#stick{position:fixed;width:116px;height:116px;margin:-58px;border:2px solid #ffffff80;border-radius:50%;pointer-events:none}
+#stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:#ffffff99}
+/* a wall of tiles, and water that rises before it as far as the scene has come */
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:16px;text-align:center;padding:24px;transition:opacity 1.4s;
+  background:linear-gradient(var(--joint) 2px,transparent 2px) 0 0/44px 44px,linear-gradient(90deg,var(--joint) 2px,transparent 2px) 0 0/44px 44px,var(--tile)}
+#load::before{content:"";position:absolute;inset:auto 0 0;height:calc(var(--full,0)*100%);background:linear-gradient(color-mix(in srgb,var(--deep) 55%,transparent),#1f7f88cc);border-top:3px solid #ffffffd0;transition:height .5s linear}
+#load p{position:relative;margin:0;font-size:20px;max-width:44ch;background:#f3f8f3f2;border-radius:5px;padding:10px 20px}
+#load button{position:relative;justify-self:center;background:#11393f;color:#f3f8f3;border:0;border-radius:5px;font:inherit;min-height:44px;padding:6px 24px;cursor:pointer}
+#load.done{opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#load,#load::before{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Live 3D view of an endless maze of tiled halls and pools. W A S D walk, the arrow keys left and right turn the view, Space lets everything stand still."></canvas>
+<div id="stick" hidden><i></i></div>
+<h1>Poolrooms</h1>
+<div id="load" role="status"><p id="loadt">Letting the water in</p><button id="again" hidden>Start again</button></div>
+<script type="module" src="page.js"></script>
+</body>
+</html>

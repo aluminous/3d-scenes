@@ -5,6 +5,7 @@ use crate::chance::Chance;
 use crate::math::*;
 use crate::maze::{Form, Kind, Maze, Mood, Place};
 use crate::path::{find, footing, Route, Taste};
+use crate::stage::Light;
 use crate::walk::{Body, Ground};
 
 /// How fast they stroll, in tiles a second.
@@ -57,6 +58,8 @@ pub struct Wander {
     was: [f64; 2],
     /// Whether they go into the water where there is a way around.
     taste: Taste,
+    /// Which rooms they would rather see.
+    pub light: Light,
 }
 
 impl Wander {
@@ -72,6 +75,7 @@ impl Wander {
             still: 0.,
             was: [0.; 2],
             taste: Taste { wade: 0.2, swim: 3. },
+            light: Light::Any,
         }
     }
     /// Stays for some seconds to look at something.
@@ -205,7 +209,9 @@ impl Wander {
                         _ if room.doors < 2 => 0.5,
                         _ => 1.2,
                     };
-                    let light = if room.mood == Mood::Dark { 0.6 } else { 1. };
+                    // whoever likes the dark still has to get there
+                    let light = 0.15 + self.light.likes(room.mood);
+                    let light = if room.mood == Mood::Dark { 0.6 * light } else { light };
                     // one door of several lanes is still one door
                     let lanes = exits.iter().filter(|e| e.to == exit.to && e.out == exit.out).count();
                     let form = if exit.form == Form::Water { 0.8 } else { 1. };

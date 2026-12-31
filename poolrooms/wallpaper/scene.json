@@ -1,0 +1,36 @@
+{
+  "id": "poolrooms",
+  "name": "Poolrooms",
+  "about": "An endless maze of tiled halls and still pools, bright here and dark there, with nobody in it.",
+  "color": "#8fc7c4",
+  "theme": { "ink": "#11393f", "paper": "#f3f8f3", "accent": "#e8623d", "round": 5 },
+  "uses": ["page", "tilt", "touch", "look", "zoom", "walk", "resolution", "hdr"],
+  "settings": [
+    { "id": "show", "name": "Show", "choices": ["Stroll", "Pictures"], "default": 0 },
+    { "id": "every", "name": "Next picture after", "from": 15, "to": 120, "step": 5, "unit": "s", "default": 40 },
+    { "id": "light", "name": "Rooms", "choices": ["All", "Bright", "Dark"], "default": 0 },
+    { "id": "waves", "name": "Water", "from": 0, "to": 1, "words": [[0.12, "Still"], [0.6, "Gentle"], [1, "Lively"]], "default": 0.4 },
+    { "id": "haze", "name": "Air", "from": 0, "to": 1, "words": [[0.12, "Clear"], [0.6, "Damp"], [1, "Steamy"]], "default": 0.4 }
+  ],
+  "live": [
+    { "id": "show", "choices": ["Stroll", "Pictures", "Walk yourself"] },
+    {
+      "id": "hall",
+      "name": "Go to",
+      "choices": ["Columns", "Great basin", "Rotunda", "Terraces", "Slides", "Cistern", "Square pools", "Court", "Arcades"]
+    },
+    {
+      "id": "trip",
+      "name": "Anywhere",
+      "actions": [
+        { "id": "elsewhere", "name": "Another place" },
+        { "id": "down", "name": "One level down" }
+      ]
+    }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["show", "every", "hall", "trip", "motion"] },
+    { "name": "Mood", "controls": ["light", "waves", "haze", "sound"] },
+    { "name": "Performance", "controls": ["performance"] }
+  ]
+}

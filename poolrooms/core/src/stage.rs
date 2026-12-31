@@ -1,10 +1,9 @@
 //! What goes on in the scene, the same for the page and the wallpaper: somebody strolls through the maze, or it is shown in one
 //! picture after the other, or a hand leads the way.
 
-use crate::chance::Chance;
 use crate::gpu::Gpu;
 use crate::math::*;
-use crate::maze::{Level, Maze};
+use crate::maze::{Kind, Level, Maze, Mood, LANDMARKS};
 use crate::near::Maze as _;
 use crate::path::{find, footing, Route, Taste};
 use crate::picks::Picks;
@@ -23,6 +22,69 @@ pub enum Show {
     Pictures,
     /// Whoever looks leads the way.
     Hand,
+}
+
+/// Which rooms somebody would rather see.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Light {
+    /// As they come: now bright, now dark.
+    Any,
+    Bright,
+    Dark,
+}
+impl Light {
+    pub const ALL: [Light; 3] = [Light::Any, Light::Bright, Light::Dark];
+    /// How much a room is to their taste, 1 at most.
+    pub fn likes(self, mood: Mood) -> f64 {
+        let dark = matches!(mood, Mood::Dim | Mood::Glow | Mood::Dark);
+        match self {
+            Light::Any => 1.,
+            Light::Bright if !dark => 1.,
+            Light::Dark if dark => 1.,
+            _ => 0.03,
+        }
+    }
+}
+
+/// What somebody can choose, apart from what is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wishes {
+    /// Seconds for each picture.
+    pub every: f64,
+    pub light: Light,
+    /// How lively the water is, and how damp the air, from 0 to 1.
+    pub waves: f64,
+    pub haze: f64,
+}
+impl Default for Wishes {
+    fn default() -> Self {
+        Self { every: 40., light: Light::Any, waves: 0.4, haze: 0.4 }
+    }
+}
+
+/// Where somebody stands and looks. Whoever has these numbers can come back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    /// How many levels down.
+    pub deep: i32,
+    /// Along x and z, in tiles.
+    pub at: [f64; 2],
+    /// To the right and up, in radians.
+    pub turn: f64,
+    pub up: f64,
+}
+/// Farther away tiles can not be counted any more.
+const FARTHEST: f64 = 1e8;
+impl Stand {
+    /// None if these are not five numbers that make sense.
+    pub fn read(of: &[f64]) -> Option<Self> {
+        let &[deep, x, z, turn, up] = of else { return None };
+        let fine = of.iter().all(|v| v.is_finite()) && (0. ..1e6).contains(&deep) && x.abs().max(z.abs()) < FARTHEST;
+        fine.then_some(Self { deep: deep as i32, at: [x, z], turn: turn.rem_euclid(TAU), up: clamp(up, -UP, UP) })
+    }
+    pub fn write(&self) -> [f64; 5] {
+        [f64::from(self.deep), self.at[0], self.at[1], self.turn, self.up]
+    }
 }
 
 /// What can be new with every frame.
@@ -58,7 +120,6 @@ pub struct Stage {
     pub scene: Scene,
     maze: Maze,
     seed: u64,
-    chance: Chance,
     /// What was chosen, and what is shown: a hand may have taken over.
     chosen: Show,
     show: Show,
@@ -76,8 +137,7 @@ pub struct Stage {
     since: f64,
     soft: f64,
     loaded: bool,
-    /// Seconds for each picture.
-    pub every: f64,
+    pub wishes: Wishes,
     /// How far everything has come that moves by itself, in seconds.
     time: f64,
 }
@@ -98,7 +158,6 @@ impl Stage {
         let mut stage = Self {
             maze,
             seed,
-            chance: Chance::at(luck, &[91]),
             chosen: show,
             show,
             body: Body::falling(eye.at, [0.; 3]),
@@ -112,13 +171,26 @@ impl Stage {
             since: 0.,
             soft: 1.6,
             loaded: false,
-            every: 30.,
+            wishes: Wishes::default(),
             time: 0.,
             scene,
         };
         stage.scene.go(stage.seen());
         stage.scene.shown = 0.;
         stage
+    }
+
+    /// Begins at a place that somebody has been to. Only before anything is shown.
+    pub fn begin(&mut self, stand: Stand) {
+        let Stand { deep, at, turn, up } = stand;
+        self.maze = Maze::new(Level { seed: self.seed, deep });
+        self.eye = Eye { at: [at[0], 1. + crate::walk::EYE, at[1]], turn, up, fov: VIEW };
+        self.scene.go(self.seen());
+    }
+    /// Where one is.
+    pub fn stand(&self) -> Stand {
+        let Eye { at, turn, up, .. } = self.eye;
+        Stand { deep: self.maze.level.deep, at: [at[0], at[2]], turn: turn.rem_euclid(TAU), up }
     }
 
     /// Works on the light of what is seen first: `rays` at a time. Returns how much of it there is, from 0 to 1.
@@ -157,15 +229,31 @@ impl Stage {
         }
         match show {
             // the first picture is wherever one is
-            Show::Pictures => (self.goal, self.since) = (None, self.every),
+            Show::Pictures => (self.goal, self.since) = (None, self.wishes.every),
             _ if was == Show::Pictures => self.settle(),
             _ => self.lead(),
         }
     }
     /// Goes to some other place, rather soon. `deep`: so many levels farther down.
     pub fn elsewhere(&mut self, deep: i32) {
-        let (maze, eye) = self.picks.on(self.maze.level.deep + deep);
+        self.picks.light = self.wishes.light;
+        let there = self.picks.on(self.maze.level.deep + deep);
+        self.head(there);
+    }
+    /// Goes to one of the great halls, somewhere on this level.
+    pub fn visit(&mut self, hall: Kind) {
+        if let Some(there) = self.picks.hall(self.maze.level.deep, hall) {
+            self.head(there);
+        }
+    }
+    fn head(&mut self, (maze, eye): (Maze, Eye)) {
         self.goal = Some(Goal { maze, eye, show: self.show, soft: 1.2, waits: false });
+    }
+    /// Which of [`LANDMARKS`] one is in, if it is one.
+    pub fn hall(&self) -> Option<usize> {
+        let (block, id) = self.maze.room_at([self.eye.at[0], self.eye.at[2]])?;
+        let kind = self.maze.plan(block).rooms[id].kind;
+        LANDMARKS.iter().position(|k| *k == kind)
     }
     /// Whether one is on the way to some other place that is not ready yet.
     pub fn awaits(&self) -> bool {
@@ -214,6 +302,7 @@ impl Stage {
     pub fn pass(&mut self, now: &Now) {
         // while everything stands still one can look and walk around
         let time = if now.moves.pause > 0 { 0. } else { now.dt };
+        let soon = if self.loaded && now.dt > 0. { 1. - (-now.dt * 3.).exp() } else { 1. };
         if now.dt == 0. && self.loaded {
             // nobody has looked: whatever was about to change has changed
             self.since += 60.;
@@ -232,6 +321,8 @@ impl Stage {
             self.since += time;
         }
         self.time += time;
+        self.scene.wind += (0.1 + 2.25 * self.wishes.waves - self.scene.wind) * soon;
+        self.scene.damp += (2.5 * self.wishes.haze - self.scene.damp) * soon;
         self.travel(now.dt);
         self.develop(now.dt);
         self.scene.time = self.time;
@@ -336,6 +427,7 @@ impl Stage {
 
     fn stroll(&mut self, dt: f64) {
         let near = &self.scene.near;
+        self.wander.light = self.wishes.light;
         let mut want = self.wander.step(&self.maze, near, &self.body, dt);
         // where there is no light yet nobody goes
         let next = [0, 1].map(|i| self.body.at[i * 2] + want[i] * 6.);
@@ -351,6 +443,7 @@ impl Stage {
     /// Finds the next picture.
     fn pictures(&mut self) {
         if self.goal.is_none() {
+            self.picks.light = self.wishes.light;
             if let Some((maze, eye)) = self.picks.next() {
                 self.goal = Some(Goal { maze, eye, show: Show::Pictures, soft: 2.8, waits: true });
             }
@@ -374,7 +467,7 @@ impl Stage {
             return;
         }
         let ready = self.scene.prepare_next(&goal.maze, eye, rays * if goal.waits { 1. } else { 3. });
-        if !ready || goal.waits && self.since < self.every || self.scene.before > 0. {
+        if !ready || goal.waits && self.since < self.wishes.every || self.scene.before > 0. {
             return;
         }
         let Some(goal) = self.goal.take() else { return };
