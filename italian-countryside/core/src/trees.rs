@@ -71,6 +71,8 @@ struct Sort {
     shoot: f32,
     leaves: usize,
     spread: f32,
+    /// Metres that shoots stand off from the branches.
+    loose: f32,
 }
 
 const ROUND: fn(f32) -> f32 = |t| (1.0 - (t * 2.0 - 0.86).abs().powf(2.4) * 0.78).max(0.0).powf(0.62);
@@ -88,13 +90,14 @@ const OAK: Sort = Sort {
     twist: 0.7,
     lean: Vec2::ZERO,
     cells: OAK_TWIG,
-    twig: 0.40,
-    cards: 9900,
+    twig: 0.29,
+    cards: 17400,
     up: 0.22,
     stems: 1,
     shoot: 2.0,
     leaves: 6,
     spread: 1.0,
+    loose: 0.55,
 };
 
 struct Node {
@@ -108,7 +111,7 @@ struct Node {
 /// Lets branches grow until they have reached all points of the crown. Returns them and the middles of the masses of leaves.
 fn branches(s: &Sort, r: &mut Rng) -> (Vec<Node>, Vec<(Vec3, f32)>) {
     let crown = s.tall - s.clear;
-    let step = (s.tall / 34.0).clamp(0.09, 0.42);
+    let step = (s.tall / 40.0).clamp(0.09, 0.42);
     let off = |h: f32| vec3(s.lean.x, 0.0, s.lean.y) * smooth(0.0, s.tall * 0.8, h);
     let mut masses = vec![];
     let turn = r.f() * 6.28;
@@ -125,7 +128,7 @@ fn branches(s: &Sort, r: &mut Rng) -> (Vec<Node>, Vec<(Vec3, f32)>) {
         let h = (s.clear + crown * t).min(s.tall - size * 0.6);
         masses.push((vec3(a.cos() * out, h, a.sin() * out) + off(h), size));
     }
-    let each = (2200 / s.clumps).clamp(8, 60);
+    let each = (3000 / s.clumps).clamp(8, 60);
     let mut points = vec![];
     for (c, size) in &masses {
         for _ in 0..each {
@@ -366,7 +369,8 @@ fn grow(s: &Sort, seed: u64, first: u8, sorts: &[Vec<Twig>]) -> Vec<Mesh> {
                 }
             };
             let (n, f) = (&nodes[k], &nodes[nodes[k].from]);
-            let at = f.at.lerp(n.at, r.f());
+            // thin twigs that are not drawn carry them away from the branch
+            let at = f.at.lerp(n.at, r.f()) + r.dir() * r.f() * s.loose;
             let along = (n.at - f.at).normalize_or(Vec3::Y);
             let (mass, _) = masses.iter().min_by(|a, b| a.0.distance_squared(at).total_cmp(&b.0.distance_squared(at))).unwrap();
             let shape = vec3(1.0 / s.wide, 2.0 / (s.tall - s.clear), 1.0 / s.wide);
@@ -518,17 +522,17 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         stage.kind(levels.into_iter().zip(FAR.map(|f| f * size)).collect())
     };
     let p = &mut t.portraits;
-    t.old_oak = add(&Sort { tall: 13.5, clear: 3.3, wide: 7.6, trunk: 0.50, clumps: 92, clump: 0.21, lean: vec2(-1.2, 0.6), cards: 15400, twig: 0.36, twist: 0.9, ..OAK }, 1, p);
+    t.old_oak = add(&Sort { tall: 13.5, clear: 3.3, wide: 7.6, trunk: 0.50, clumps: 92, clump: 0.21, lean: vec2(-1.2, 0.6), cards: 33000, twig: 0.27, twist: 0.9, stem: 0.16, rise: 0.30, ..OAK }, 1, p);
     t.oaks.push(add(&OAK, 2, p));
-    t.oaks.push(add(&Sort { tall: 10.0, clear: 1.9, wide: 5.6, trunk: 0.34, clumps: 52, cards: 6600, ..OAK }, 3, p));
+    t.oaks.push(add(&Sort { tall: 10.0, clear: 1.9, wide: 5.6, trunk: 0.34, clumps: 52, cards: 11600, ..OAK }, 3, p));
     t.oaks.push(add(&Sort { tall: 14.0, clear: 3.4, wide: 6.0, trunk: 0.42, shell: 0.55, rise: 0.25, ..OAK }, 4, p));
-    let elm = Sort { tall: 11.0, clear: 1.8, wide: 3.9, trunk: 0.24, clumps: 34, clump: 0.34, stem: 0.55, rise: 0.35, cells: ELM_TWIG, twig: 0.36, cards: 6600, up: 0.4, ..OAK };
+    let elm = Sort { tall: 11.0, clear: 1.8, wide: 3.9, trunk: 0.24, clumps: 34, clump: 0.34, stem: 0.55, rise: 0.35, cells: ELM_TWIG, twig: 0.32, cards: 9000, up: 0.4, loose: 0.4, ..OAK };
     t.elms.push(add(&elm, 5, p));
     t.elms.push(add(&Sort { tall: 7.5, clear: 1.0, wide: 3.1, trunk: 0.15, ..elm }, 6, p));
-    let bush = Sort { tall: 3.1, clear: 0.15, wide: 1.9, trunk: 0.045, clumps: 22, clump: 0.42, shell: 0.5, stem: 0.4, twig: 0.25, cards: 3300, stems: 5, shoot: 1.9, leaves: 6, ..elm };
+    let bush = Sort { tall: 3.1, clear: 0.15, wide: 1.9, trunk: 0.045, clumps: 22, clump: 0.42, shell: 0.5, stem: 0.4, twig: 0.25, cards: 3300, stems: 5, shoot: 1.9, leaves: 6, loose: 0.12, ..elm };
     t.bushes.push(add(&bush, 7, p));
     t.bushes.push(add(&Sort { tall: 2.2, wide: 1.7, cells: OAK_TWIG, twig: 0.24, ..bush }, 8, p));
-    let olive = Sort { tall: 5.2, clear: 1.25, wide: 2.7, trunk: 0.25, clumps: 24, clump: 0.36, shell: 0.55, stem: 0.10, rise: 0.25, twist: 1.3, cells: OLIVE_TWIG, twig: 0.34, cards: 4000, up: 0.35, shoot: 1.8, leaves: 5, spread: 0.7, ..OAK };
+    let olive = Sort { tall: 5.2, clear: 1.25, wide: 2.7, trunk: 0.25, clumps: 24, clump: 0.36, shell: 0.55, stem: 0.10, rise: 0.25, twist: 1.3, cells: OLIVE_TWIG, twig: 0.34, cards: 4000, up: 0.35, shoot: 1.8, leaves: 5, spread: 0.7, loose: 0.15, ..OAK };
     t.olives.push(add(&olive, 9, p));
     t.olives.push(add(&Sort { tall: 4.5, clear: 1.0, wide: 2.5, trunk: 0.29, ..olive }, 10, p));
     let flame: fn(f32) -> f32 = |t| (smooth(-0.10, 0.16, t) * (1.0 - t.powf(2.1))).max(0.0).powf(0.75);
@@ -551,6 +555,7 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         shoot: 1.5,
         leaves: 4,
         spread: 0.35,
+        loose: 0.0,
         ..OAK
     };
     t.cypresses.push(add(&cypress, 11, p));
@@ -558,12 +563,12 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
     let poplar = Sort { tall: 19.0, clear: 1.6, wide: 2.3, trunk: 0.27, clumps: 100, clump: 0.38, shell: 0.6, stem: 0.9, rise: 0.8, twig: 0.42, cards: 7000, cells: POPLAR_TWIG, up: 0.9, shoot: 1.8, leaves: 5, spread: 0.7, ..cypress };
     t.poplars.push(add(&poplar, 13, p));
     let dome: fn(f32) -> f32 = |t| (1.0 - t * t * 0.92).max(0.0).sqrt() * smooth(-0.25, 0.12, t);
-    let pine = Sort { tall: 13.5, clear: 9.6, wide: 5.4, trunk: 0.33, form: dome, clumps: 58, clump: 0.21, shell: 0.35, stem: 0.10, rise: 0.10, twist: 0.35, cells: PINE_TWIG, twig: 0.42, cards: 6000, up: 0.7, shoot: 1.6, leaves: 5, spread: 0.9, ..OAK };
+    let pine = Sort { tall: 13.5, clear: 9.6, wide: 5.4, trunk: 0.33, form: dome, clumps: 58, clump: 0.21, shell: 0.35, stem: 0.10, rise: 0.10, twist: 0.35, cells: PINE_TWIG, twig: 0.42, cards: 6000, up: 0.7, shoot: 1.6, leaves: 5, spread: 0.9, loose: 0.2, ..OAK };
     t.pines.push(add(&pine, 14, p));
-    let broom = Sort { tall: 1.75, clear: 0.05, wide: 1.15, trunk: 0.03, clumps: 16, clump: 0.42, stem: 0.4, stems: 7, rise: 0.6, twist: 0.2, cells: BROOM_TWIG, twig: 0.52, cards: 520, up: 0.9, shoot: 1.35, leaves: 4, spread: 0.4, ..OAK };
+    let broom = Sort { tall: 1.75, clear: 0.05, wide: 1.15, trunk: 0.03, clumps: 16, clump: 0.42, stem: 0.4, stems: 7, rise: 0.6, twist: 0.2, cells: BROOM_TWIG, twig: 0.52, cards: 520, up: 0.9, shoot: 1.35, leaves: 4, spread: 0.4, loose: 0.0, ..OAK };
     t.brooms.push(add(&broom, 15, p));
     let cone: fn(f32) -> f32 = |t| (1.02 - t).max(0.02) * smooth(-0.08, 0.05, t);
-    let fir = Sort { tall: 8.5, clear: 0.4, wide: 2.1, trunk: 0.14, form: cone, clumps: 90, clump: 0.26, shell: 0.55, stem: 0.96, rise: -0.05, twist: 0.12, cells: CYPRESS_TWIG, twig: 0.50, cards: 3000, up: 0.1, shoot: 1.7, leaves: 5, spread: 0.7, ..OAK };
+    let fir = Sort { tall: 8.5, clear: 0.4, wide: 2.1, trunk: 0.14, form: cone, clumps: 90, clump: 0.26, shell: 0.55, stem: 0.96, rise: -0.05, twist: 0.12, cells: CYPRESS_TWIG, twig: 0.50, cards: 3000, up: 0.1, shoot: 1.7, leaves: 5, spread: 0.7, loose: 0.0, ..OAK };
     t.firs.push(add(&fir, 16, p));
     t
 }

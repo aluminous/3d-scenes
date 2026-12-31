@@ -2,7 +2,7 @@
 
 use crate::cliff::Wall;
 use crate::land::{self, LIP, LIP_WIDE, Land, POOL, POOL_R};
-use crate::mesh::{Copy, Look, Mesh, Part, whole};
+use crate::mesh::{Copy, Look, Mesh, Part, Vertex, whole};
 use crate::noise::{Rng, fbm2, mix, smooth};
 use crate::plants::Plants;
 use crate::stage::Stage;
@@ -47,12 +47,24 @@ fn read() -> Vec<Mesh> {
         .collect()
 }
 
+/// The scan of a wall is a sheet, which shows from behind as well.
+fn both_sides(m: &Mesh) -> Mesh {
+    let mut m = m.clone();
+    let n = m.verts.len() as u32;
+    let back: Vec<Vertex> = m.verts.iter().map(|v| Vertex { nrm: v.nrm.map(|c| c.saturating_neg()), ..*v }).collect();
+    m.verts.extend(back);
+    let part = &mut m.idx[Part::Solid as usize];
+    let turned: Vec<u32> = part.chunks_exact(3).flat_map(|t| [t[0] + n, t[2] + n, t[1] + n]).collect();
+    part.extend(turned);
+    m
+}
+
 impl Rocks {
     pub fn new(stage: &mut Stage) -> Self {
         stage.name = "rocks";
         let mut all = read().into_iter();
         let mut next = |n: usize| all.by_ref().take(n).collect::<Vec<_>>();
-        let faces = (0..2).map(|_| stage.kind(next(3).into_iter().zip([22.0, 60.0, 1e9]).collect())).collect();
+        let faces = (0..2).map(|_| stage.kind(next(3).iter().map(both_sides).zip([22.0, 60.0, 1e9]).collect())).collect();
         let boulders = (0..6)
             .map(|_| {
                 let mut all = next(2);
@@ -125,10 +137,10 @@ impl Rocks {
                 lay(&mut r, self.boulders[k % 6], p, size, 0.3);
             }
         }
-        // slabs that come out of the grass beside the last part of the track
+        // slabs that come out of the grass beside the last part of the track: where, how large, which, and to where they face
+        let mut slabs = vec![];
         let end = land.track.len() as f32;
         for (back, side, size, k) in [
-            (12.0, -6.0, 1.1, 0),
             (30.0, -5.4, 0.85, 1),
             (47.0, 6.5, 0.62, 0),
             (64.0, -7.5, 1.3, 1),
@@ -140,11 +152,12 @@ impl Rocks {
             (270.0, -7.0, 1.0, 1),
         ] {
             let m = land.mark(end - back);
-            lay(&mut r, self.faces[k], vec2(m.pos.x, m.pos.z) + vec2(-m.dir.y, m.dir.x) * side, size, 1.0);
+            let (at, dir) = (vec2(m.pos.x, m.pos.z), m.dir);
+            slabs.push((at + vec2(-dir.y, dir.x) * side, size, k, at - dir * 5.0));
         }
         // and on the slope from where the whole of the fall is seen
-        for (x, z, size, k) in [(106.6, -823.6, 0.62, 0), (109.4, -827.2, 0.95, 1), (104.0, -829.6, 0.8, 0), (113.6, -824.8, 0.5, 1), (101.0, -826.0, 0.45, 1), (108.0, -834.0, 1.1, 0)] {
-            lay(&mut r, self.faces[k], vec2(x, z), size, 1.05);
+        for (x, z, size, k) in [(106.6, -823.6, 0.62, 0), (109.4, -827.2, 0.95, 1), (104.0, -829.6, 0.8, 0), (101.0, -826.0, 0.45, 1), (108.0, -834.0, 1.1, 0)] {
+            slabs.push((vec2(x, z), size, k, vec2(108.0, -816.0)));
         }
         for k in 0..110 {
             let m = land.mark(end - r.f() * 420.0);
@@ -152,6 +165,17 @@ impl Rocks {
             let p = vec2(m.pos.x, m.pos.z) + vec2(-m.dir.y, m.dir.x) * side * r.range(3.4, 22.0);
             let size = mix(0.06, 0.45, r.f().powi(3));
             lay(&mut r, self.boulders[k % 6], p, size, 0.4);
+        }
+
+        for (p, scale, k, to) in slabs {
+            let ahead = (to - p).normalize_or(Vec2::Y);
+            let tint = grey(&mut r, 0.9);
+            let c = Copy { pos: land.at(p) - Vec3::Y * 1.02 * scale, yaw: ahead.x.atan2(ahead.y) + 0.35 * r.s(), scale, stretch: r.range(0.85, 1.1), tint, give: 0.0, ..Default::default() };
+            out.push((self.faces[k], c));
+            // the scan of a wall is open at its back, where a boulder closes it
+            let q = p - ahead * 1.0 * scale;
+            let c = Copy { pos: land.at(q) - Vec3::Y * 0.55 * scale, yaw: c.yaw + 1.4, scale: 1.55 * scale, ..c };
+            out.push((self.boulders[2 + k], c));
         }
 
         // bushes, ferns and rubble where the wall comes out of the ground

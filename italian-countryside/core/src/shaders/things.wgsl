@@ -252,6 +252,7 @@ struct FO {
   @location(4) open: f32,
   @location(5) @interpolate(flat) layers: vec2u,
   @location(6) @interpolate(flat) part: f32,
+  @location(7) @interpolate(flat) foot: vec2f,
 };
 struct Far { at: vec3f, layers: vec2u, part: f32, c: Copy, yaw: vec2f };
 
@@ -269,7 +270,7 @@ fn far_picture(v: VI, d: vec2f) -> Far { // `d`: towards the one who looks
   let c = copies[listed[v.copy] & 0xffffffu];
   let f = far_picture(v, normalize(F.cam.xz - c.pos.xz + vec2f(1e-3, 0.0)));
   let tint = unpack4x8unorm(f.c.tint).rgb * 2.0;
-  return FO(F.vp * vec4f(f.at, 1.0), v.uv, (F.vp_prev * vec4f(f.at, 1.0)).xyw, f.yaw, tint, 1.0, f.layers, f.part);
+  return FO(F.vp * vec4f(f.at, 1.0), v.uv, (F.vp_prev * vec4f(f.at, 1.0)).xyw, f.yaw, tint, 1.0, f.layers, f.part, c.pos.xz);
 }
 
 @fragment fn fs_far(i: FO) -> GOut {
@@ -277,7 +278,12 @@ fn far_picture(v: VI, d: vec2f) -> Far { // `d`: towards the one who looks
   let layer = select(i.layers.x, i.layers.y, fract(luck * 7.0 + 0.5) < i.part);
   let c = textureSample(t_far_c, s_aniso, i.uv, layer); let m = textureSample(t_far_n, s_aniso, i.uv, layer);
   if (c.a < 0.22 + 0.5 * luck) { discard; }
-  let alb = sq3(c.rgb / c.a) * vec3f(0.98, 0.86, 0.72) * i.tint;
+  // the whole crown is a ball with a bright and a dark side
+  let q = vec2f(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0);
+  let to = normalize(F.cam.xz - i.foot + vec2f(1e-3, 0.0));
+  let ball = normalize(vec3f(to.y * q.x, q.y * 0.9 + 0.25, -to.x * q.x) + vec3f(to.x, 0.0, to.y) * sqrt(max(1.0 - dot(q, q), 0.05)));
+  let side = 0.5 + 0.5 * dot(ball, F.sun.xyz);
+  let alb = sq3(c.rgb / c.a) * vec3f(0.98, 0.86, 0.72) * i.tint * mix(0.42, 1.22, smoothstep(0.15, 0.95, side));
   let n = normalize(m.xyz / c.a * 2.0 - 1.0);
   return g_out(alb, m.w / c.a, turned(n, i.yaw), 0.8, CLS_LEAF, 0.55, 0.0, i.open, velocity_of(i.pos.xy, i.prev));
 }

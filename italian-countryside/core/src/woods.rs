@@ -213,24 +213,27 @@ pub fn plant(land: &Land, t: &Trees) -> Vec<(u16, Copy)> {
         w.tree(kinds, p, 0.16, 0.50);
     }
 
-    // woods of the land beyond, a crown for several trees
-    let (step, far) = (25.0, 3900.0);
-    let n = (2.0 * far / step) as i32;
-    for j in 0..n {
-        for i in 0..n {
+    // woods of the land beyond; the farthest have one crown for several trees
+    for (step, near, far, lo, hi) in [(14.5, 0.0, 2000.0, 0.70, 1.35), (25.0, 2000.0, 3900.0, 1.25, 1.9)] {
+        let n = (2.0 * far / step) as i32;
+        for (i, j) in (0..n * n).map(|k| (k % n, k / n)) {
             let h = h2(i, j, 92);
             let p = (vec2(i as f32, j as f32) + vec2((h & 1023) as f32, (h >> 10 & 1023) as f32) / 1023.0) * step - far;
             let r = p.length();
-            if p.abs().max_element() < NEAR_HALF - 26.0 || r > far {
+            if p.abs().max_element() < NEAR_HALF - 26.0 || r > far || r <= near {
                 continue;
             }
             let e = 16.0;
             let y = land.smooth_height(p);
             let steep = vec2(land.smooth_height(p + vec2(e, 0.0)) - y, land.smooth_height(p + vec2(0.0, e)) - y).length() / e;
             let luck = (h >> 20) as f32 / 4096.0;
-            if luck < smooth(0.35, 0.8, land::wooded(p, steep)) * mix(1.0, 0.55, smooth(1800.0, far, r)) {
-                w.crowd(&t.oaks, p, 1.25, 1.9, 3.4);
-            } else if luck > 0.985 {
+            if luck < smooth(0.35, 0.8, land::wooded(p, steep)) * mix(1.0, 0.55, smooth(1800.0, 3900.0, r)) {
+                // firs and pines keep to themselves
+                let dark = fbm2(p / 90.0, 2, 68) + 0.25 * w.r.s();
+                let kinds = if near > 0.0 || dark < 0.22 { &t.oaks } else if w.r.f() < 0.7 { &t.firs } else { &t.pines };
+                let more = if dark < 0.22 { 1.0 } else { 1.15 };
+                w.crowd(kinds, p, lo * more, hi * more, 3.4);
+            } else if luck > 1.0 - 0.015 * (step / 25.0) * (step / 25.0) {
                 w.tree(&t.elms, p, 0.8, 1.2);
             }
         }
