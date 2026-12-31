@@ -1,9 +1,9 @@
 //! The scene as a live wallpaper: the calls that `wallpaper-app/INTERFACE.md` asks for.
 
-use crate::camera::Camera;
 use crate::day::Round;
-use crate::film::{self, Film, Ride, Shot};
+use crate::film::Ride;
 use crate::gpu::Gpu;
+use crate::guide::Guide;
 use crate::make::{Origin, Sand};
 use crate::places::PLACES;
 use crate::plume::Chance;
@@ -56,11 +56,8 @@ pub struct Wallpaper {
     tilt: [f32; 2],
     wind: f32,
     dust: f32,
-    /// Somebody has moved the view.
-    camera: Option<Camera>,
-    /// The camera moves by itself, until somebody takes over.
-    film: Film,
-    /// That choice, as it was last obeyed.
+    guide: Guide,
+    /// The choice how the camera moves by itself, as it was last obeyed.
     ride: Ride,
     /// The choices that make a land, as they were last obeyed: how often there is to be another one, and how much sand.
     asked: [f32; 2],
@@ -153,8 +150,7 @@ impl Wallpaper {
             tilt: [0.; 2],
             wind: share(1, 0.5),
             dust: share(2, 0.25),
-            camera: None,
-            film: Film::default(),
+            guide: Guide::new(false),
             ride: Ride::Not,
             asked: [5, 6].map(|k| setting(first.settings, k, 0.)),
             drawn: Instant::now(),
@@ -187,43 +183,8 @@ impl Wallpaper {
 
     fn fit(&mut self) -> (u32, u32) {
         self.resolution.fit(&mut self.scene);
-        if let Some(c) = &mut self.camera {
-            c.resize(self.scene.size().map(|n| n as f32));
-        }
+        self.guide.resize(self.scene.size());
         self.resolution.largest().into()
-    }
-
-    /// Does what a hand wants. The view stays where that leaves it until another place is chosen.
-    fn obey(&mut self, m: &Moves, dt: f32) {
-        if m.on == 0 {
-            return;
-        }
-        // a finger that only taps does not take over
-        let acts = m.turns() || m.travels() || m.pan != [0.; 2] || m.zoom != 1. || m.tap[2] >= 2.;
-        let own = self.camera.is_some() || acts;
-        let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
-        let mut camera = self.camera.take().unwrap_or_else(|| Camera::new(self.scene.as_it_is(), land, size));
-        self.scene.obey(m, &mut camera, dt, true);
-        self.camera = own.then_some(camera);
-    }
-
-    /// Lets the film run, if one does.
-    fn run(&mut self, hour: f32, dt: f32) {
-        if self.film.ride == Ride::Not {
-            return;
-        }
-        if self.camera.as_ref().is_some_and(|c| !c.led()) {
-            // somebody has taken over
-            self.film.start(Ride::Not, false);
-            return;
-        }
-        let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
-        let (place, p) = (self.scene.place(), self.scene.as_it_is());
-        let mut shot = self.film.go_on(place, p, land, hour, size, dt);
-        if let Shot::To(to) | Shot::At { stand: to, .. } = &mut shot {
-            to.to -= (self.page * 2. - 1.) * p.page[1];
-        }
-        self.camera.get_or_insert_with(|| Camera::new(p, land, size)).lead(land, shot, dt);
     }
 
     /// Draws one frame.
@@ -259,30 +220,18 @@ impl Wallpaper {
             comes |= self.scene.make(origin(input.settings, input.day), chosen && !back);
         }
         comes |= self.scene.work(dt);
-        if comes {
-            self.camera = None;
-            self.film.start(self.ride, false);
-        }
         let ride = ride(input.settings);
-        if std::mem::replace(&mut self.ride, ride) != ride || back {
-            self.film.start(ride, false);
-            if ride == Ride::Not {
-                // nobody has gone anywhere by themselves
-                self.camera = self.camera.take().filter(|c| !c.led());
-            }
+        if std::mem::replace(&mut self.ride, ride) != ride {
+            self.guide.choose(&self.scene, ride, hour);
         }
-        // who comes to see it gets the view with the best light, unless they have gone elsewhere by themselves. Wide shots of a
-        // film find that on their own
-        let free =
-            self.camera.as_ref().is_none_or(Camera::led) && !(ride != Ride::Not && film::flown(self.scene.place()));
-        if (comes || back) && free && self.scene.look(hour) {
-            self.camera = None;
-            self.film.start(ride, false);
+        // who comes to see it gets the view with the best light, unless they have gone elsewhere by themselves
+        if comes || back && !self.guide.taken() {
+            self.guide.arrive(&mut self.scene, ride, hour);
         }
         // while everything stands still one can look and walk around
         let time = if input.moves.pause > 0 && !back { PAUSE } else { dt };
-        self.obey(&input.moves, dt);
-        self.run(hour, time);
+        self.guide.obey(&mut self.scene, &input.moves, dt, true);
+        self.guide.run(&self.scene, hour, self.page * 2. - 1., time);
         let share = |rate: f32| if back { 1. } else { 1. - (-dt * rate).exp() };
         let follow = |is: &mut f32, to: f32, rate: f32| *is += (to - *is) * share(rate);
         follow(&mut self.page, within(input.page, 0., 1.), 10.);
@@ -291,6 +240,7 @@ impl Wallpaper {
         // wind and dust take their time
         follow(&mut self.wind, setting(input.settings, 1, 0.5).clamp(0., 1.), 0.8);
         follow(&mut self.dust, setting(input.settings, 2, 0.25).clamp(0., 1.), 0.8);
+        let (stand, light) = self.guide.step(&self.scene, dt);
         let now = Now {
             dt: time,
             hour,
@@ -299,10 +249,10 @@ impl Wallpaper {
             photo: if setting(input.settings, 3, 0.) < 0.5 { 1. } else { 0. },
             aside: self.page * 2. - 1.,
             lean: [self.tilt[0] * 2.5, -self.tilt[1] * 1.8],
-            stand: self.camera.as_mut().map(|c| c.step(self.scene.land(), dt)),
+            stand,
             // the furrow of a finger does not look like one yet
             touch: None,
-            light: self.film.light(),
+            light,
         };
         self.scene.frame(target, &now);
     }

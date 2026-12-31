@@ -953,7 +953,7 @@ impl Scene {
     }
 
     /// Whether a new land is shown from above, because it is still being made.
-    fn above(&self) -> bool {
+    pub(crate) fn above(&self) -> bool {
         self.waits() && self.open && !self.terrain.origin.is_first() && self.map.is_some()
     }
 
