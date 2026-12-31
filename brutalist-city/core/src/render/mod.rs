@@ -7,6 +7,7 @@ mod frame;
 mod gpu;
 mod grass;
 mod hidden;
+mod numbers;
 mod petals;
 mod proof;
 mod rays;
@@ -27,7 +28,7 @@ use crate::climate::Climate;
 use crate::env::{Env, Weather};
 use crate::gait;
 use crate::kinds::Kind;
-use crate::life::{Beam, Mover};
+use crate::life::{Beam, Mover, lights};
 use crate::math::{Vec3, modulo, v3};
 use crate::path::{waves, wrap};
 use crate::people::{self, item};
@@ -1052,7 +1053,7 @@ fn thing(p: &crate::builder::Prop, at: Vec3) -> Instance {
     let [x, y, z] = at.as_vec3().to_array();
     let mut i = [0.; 20];
     i[..10].copy_from_slice(&[x, y, z, p.yaw, p.size, p.seed, p.tall, 0., p.light[0], p.light[1]]);
-    i[19] = 32.;
+    i[19] = f32::from(lights::PARKED);
     i
 }
 

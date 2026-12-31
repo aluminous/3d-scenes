@@ -20,12 +20,12 @@ use wgpu::*;
 pub const PIECE: usize = 32;
 /// Stretches of city that can be there at a time, and pieces that each can have.
 pub const MOST_STRETCHES: usize = 64;
-const MOST_PIECES: usize = 1024;
+pub const MOST_PIECES: usize = 1024;
 /// Parts of them: one for each shader that paints something in a stretch.
-const MOST_PARTS: usize = MOST_STRETCHES * PAINTERS;
+pub const MOST_PARTS: usize = MOST_STRETCHES * PAINTERS;
 /// Pixels across a small tile and a large one.
-const SMALL: u32 = 8;
-const LARGE: u32 = 32;
+pub const SMALL: u32 = 8;
+pub const LARGE: u32 = 32;
 
 /// The least and the greatest corner of a box.
 pub type Bounds = [[f32; 3]; 2];

@@ -12,7 +12,7 @@ use glam::DMat4 as Mat4;
 use wgpu::*;
 
 /// How far away the last of them stand, in meters.
-const SEEN: f64 = 22.;
+pub const SEEN: f64 = 22.;
 /// Meters across the map, and texels.
 const SIZE: f64 = 64.;
 const TEXELS: u32 = 512;
@@ -25,12 +25,12 @@ const DEEP: f64 = 3.;
 pub const GROUND: f32 = 2.;
 
 /// Tufts are looked for in squares of so many meters, all of a square at once.
-const SQUARE: f64 = 2.;
-const MOST_SQUARES: usize = 576;
+pub const SQUARE: f64 = 2.;
+pub const MOST_SQUARES: usize = 576;
 /// Tufts to a square, along an edge.
-const TUFTS: i64 = 16;
+pub const TUFTS: i64 = 16;
 /// How many can be drawn, and the bytes that each takes.
-const MOST: u64 = 16_384;
+pub const MOST: u64 = 16_384;
 const TUFT: u64 = 32;
 /// Blades in a tuft. Each has two corners at its foot, two halfway up and one at its tip.
 const BLADES: u16 = 16;

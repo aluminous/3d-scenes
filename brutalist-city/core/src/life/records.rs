@@ -6,12 +6,14 @@ use crate::math::*;
 use bytemuck::{Pod, Zeroable};
 
 /// Bits for the lights of a vehicle.
-pub(super) mod lights {
+pub mod lights {
     pub const BRAKES: u8 = 1;
     pub const LEFT: u8 = 2;
     pub const RIGHT: u8 = 4;
     /// Inside a bus.
     pub const SALOON: u8 = 8;
+    /// None of the lamps.
+    pub const PARKED: u8 = 32;
 }
 
 /// A vehicle, a boat or somebody on foot. Places are relative to the camera.
