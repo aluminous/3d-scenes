@@ -1,0 +1,113 @@
+//! What leads through the walls between two rooms.
+
+use super::Gap;
+use crate::finish::{paint, skin, Theme, NIGHT, SMOOTH};
+use crate::maze::{Door, Form, Room};
+use crate::site::{Frame, Site, Works};
+use crate::tiles::*;
+
+impl Form {
+    /// How wide an opening is, half of it. `wide`: over how many cells it goes.
+    pub fn half(self, wide: i32) -> i32 {
+        match self {
+            Form::Door => 4,
+            Form::Arch => 5,
+            Form::Slot => 3,
+            Form::Open | Form::Moon | Form::Portholes => 6,
+            Form::Wide | Form::Water => 8 * wide - 2,
+            Form::Window => 8 * wide - 3,
+        }
+    }
+}
+
+/// The opening as one of its rooms sees it, in the directions of the maze.
+pub fn gap(door: &Door, room: &Room, low: bool) -> Gap {
+    let inside = room.inside();
+    let half = door.form.half(door.wide);
+    let mid = door.cell[1 - door.way] * CELL + door.wide * CELL / 2 - inside[1 - door.way];
+    let side = match (door.way, low) {
+        (0, true) => 1,
+        (0, false) => 3,
+        (_, true) => 2,
+        _ => 0,
+    };
+    Gap { side, at: [mid - half, mid + half], form: door.form }
+}
+
+/// Builds one. `rooms`: those before and behind the wall.
+pub fn open(works: &mut Works, door: &Door, rooms: [&Room; 2]) {
+    let mid = door.cell[1 - door.way] * CELL + door.wide * CELL / 2;
+    let at = door.cell[door.way] * CELL - WALL / 2;
+    // `u` goes along the wall, `v` through it
+    let frame = match door.way {
+        0 => Frame { at: [at, mid], u: [0, 1], v: [1, 0] },
+        _ => Frame { at: [mid, at], u: [1, 0], v: [0, 1] },
+    };
+    // it is covered like the room one comes from
+    let first = usize::from(rooms[1].deep < rooms[0].deep);
+    let mut s = works.site(frame, rooms[first].paint);
+    let trims = [Some(rooms[0].paint), Some(rooms[1].paint)];
+    let roof = rooms.map(|r| r.roof(door.way)).into_iter().min().unwrap_or(HIGH);
+    let floor = if rooms.iter().all(|r| r.wet) { WADE } else { door.floor };
+    let half = door.form.half(door.wide);
+    let lanes = (0..door.wide).map(|i| (2 * i + 1 - door.wide) * CELL / 2);
+    match door.form {
+        Form::Open => s.carve([-half, floor, 0], [half, roof, WALL]),
+        Form::Door => s.carve([-half, floor, 0], [half, roof.min(floor + 14), WALL]),
+        Form::Slot => s.carve([-half, floor, 0], [half, (roof - 2).min(26), WALL]),
+        Form::Arch => arch(&mut s, 0, 5, [floor, roof.min(15)], trims),
+        Form::Moon if roof >= 15 => {
+            s.tunnel(0., f64::from(floor) + 5.5, 6.4, floor, [0, WALL]);
+        }
+        Form::Moon => s.carve([-4, floor, 0], [4, roof, WALL]),
+        Form::Wide if roof >= 15 && (door.cell[0] + door.cell[1]) % 2 == 0 => {
+            s.carve([-half, floor, 0], [half, 15, WALL]);
+            for lane in lanes.skip(1) {
+                s.column([f64::from(lane - CELL / 2), 2.], 1.5, [floor, 15], crate::finish::Role::Wall);
+            }
+        }
+        Form::Wide => {
+            for lane in lanes {
+                arch(&mut s, lane, 6, [floor, roof.min(16)], trims);
+            }
+        }
+        Form::Water => {
+            s.carve([-7, -9, 0], [7, 1, WALL]);
+            let spring = roof.min(24) - 13;
+            s.arch([-13, 13], [1, spring.max(2)], [0, WALL], trims);
+        }
+        Form::Window => {
+            for lane in lanes {
+                s.carve([lane - 5, 6, 0], [lane + 5, roof.min(15), WALL]);
+            }
+        }
+        Form::Portholes => {
+            for u in [-4., 0., 4.] {
+                s.porthole([u, 8.], 1.6, [0, WALL], trims);
+            }
+        }
+    }
+    // a step where one comes down into the water
+    if door.form.lets_through() && door.form != Form::Water && floor > 0 {
+        let wide = half + 1;
+        if rooms[0].wet {
+            s.painted(rooms[0].paint).fill([-wide, WADE - 1, -3], [wide, -1, 0]);
+        }
+        if rooms[1].wet {
+            s.painted(rooms[1].paint).fill([-wide, WADE - 1, WALL], [wide, -1, WALL + 3]);
+        }
+    }
+}
+
+fn arch(s: &mut Site, u: i32, r: i32, [floor, top]: [i32; 2], trims: [Option<u8>; 2]) {
+    let spring = (top - r).min(floor + 9);
+    s.arch([u - r, u + r], [floor, spring], [0, WALL], trims);
+}
+
+/// The dark at the end of a slide.
+pub const INSIDE: crate::finish::Skin = skin(NIGHT, SMOOTH);
+
+/// What nobody has planned: a wall of the dark.
+pub fn nothing() -> u8 {
+    paint(Theme::Night, 0)
+}

@@ -218,6 +218,13 @@ impl Scene {
         }
     }
 
+    /// Goes somewhere at once. What was near is forgotten if it is too far away.
+    pub fn go(&mut self, eye: Eye) {
+        self.eye = eye;
+        self.near.go([eye.at[0], eye.at[2]]);
+        self.ease = 1.;
+    }
+
     /// Builds and lights what is near. `rays`: how much work to do. Returns whether there was any.
     pub fn prepare(&mut self, maze: &dyn Maze, rays: f64) -> bool {
         self.near.step(&self.gpu, &self.baker, maze, [self.eye.at[0], self.eye.at[2]], rays)

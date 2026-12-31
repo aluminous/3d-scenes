@@ -56,7 +56,7 @@ pub struct Chunk {
 
 impl Chunk {
     fn new(gpu: &Gpu, works: Works, at: [i32; 2], care: Care, lists: &Lists) -> Self {
-        let Works { solid, sheets, lamps, things, spots, paints } = works;
+        let Works { solid, sheets, lamps, things, spots, paints, .. } = works;
         let mut all = faces(&solid, &paints);
         all.extend(sheets);
         let Mesh { corners, mut above, under, samples, lights, .. } = mesh(solid.at, &all, care.side, care.spacing);
@@ -141,6 +141,14 @@ impl Near {
             spare: (0..LAYERS).rev().collect(),
             measuring: None,
         }
+    }
+
+    /// Forgets everything: another level, or a place far away.
+    pub fn go(&mut self, eye: [f64; 2]) {
+        self.corner = eye.map(|v| (v / f64::from(CHUNK)).round() as i32 - ACROSS / 2);
+        self.chunks.iter_mut().for_each(|c| *c = None);
+        self.spare = (0..LAYERS).rev().collect();
+        self.measuring = None;
     }
 
     /// Where the graphics card begins to count tiles. What it knows repeats after [`WINDOW`], so this only changes by that much.

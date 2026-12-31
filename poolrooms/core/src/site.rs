@@ -7,6 +7,7 @@ use crate::math::*;
 use crate::mesh::owns;
 use crate::sheet::{around, Form, Marks, Sheet};
 use crate::solid::{cuboid, hole, post, Cuboid, Cut, Solid};
+use crate::tiles::CELL;
 
 /// Where a room's own directions point in the maze.
 #[derive(Clone, Copy, Debug)]
@@ -54,8 +55,8 @@ impl Frame {
             _ => [self.u, self.v][own / 2][0].abs().rem_euclid(2) as usize * 2 ^ 2,
         }
     }
-    /// The way back from the maze, for places across the given axis of the room.
-    fn back(&self, [x, z]: [f64; 2]) -> [f64; 2] {
+    /// The way back from the maze: where a place, x and z, is in the room, u and v.
+    pub fn back(&self, [x, z]: [f64; 2]) -> [f64; 2] {
         let (x, z) = (x - f64::from(self.at[0]), z - f64::from(self.at[1]));
         let dot = |a: [i32; 2]| f64::from(a[0]) * x + f64::from(a[1]) * z;
         [dot(self.u), dot(self.v)]
@@ -102,13 +103,20 @@ pub struct Works {
     pub things: Vec<Thing>,
     pub spots: Vec<Spot>,
     pub paints: Vec<Paint>,
+    /// Whether this is only to find out where the spots and things are, wherever they may be.
+    survey: bool,
 }
 impl Works {
     pub fn new(at: [i32; 2]) -> Self {
-        Self { solid: Solid::new(at), sheets: vec![], lamps: vec![], things: vec![], spots: vec![], paints: paints() }
+        let (sheets, lamps, things, spots) = (vec![], vec![], vec![], vec![]);
+        Self { solid: Solid::new(at), sheets, lamps, things, spots, paints: paints(), survey: false }
+    }
+    /// Finds all spots and things, but builds nothing.
+    pub fn survey() -> Self {
+        Self { survey: true, ..Self::new([i32::MIN / 4; 2]) }
     }
     fn owns(&self, p: V3) -> bool {
-        owns(self.solid.at, p)
+        self.survey || owns(self.solid.at, p)
     }
     pub fn site(&mut self, frame: Frame, paint: u8) -> Site<'_> {
         Site { works: self, frame, paint }
@@ -184,7 +192,7 @@ impl Site<'_> {
 
     fn sheet(&mut self, form: Form, size: [f64; 2], first: [f64; 2], marks: Marks, under: bool) {
         let sheet = Sheet { form, size, first, marks, under };
-        if self.works.owns(sheet.middle()) {
+        if !self.works.survey && self.works.owns(sheet.middle()) {
             self.works.sheets.push(sheet);
         }
     }
@@ -409,6 +417,53 @@ impl Site<'_> {
             self.fill([u0, y0 - 1, v], [u1, y0 + (i + 1) * rise, v + tread]);
         }
         v0 + count * tread
+    }
+
+    /// Where a slide comes out of the wall at `v`: a round hole, and a piece of tube that leans down a little. `tall`: how high the
+    /// wall is.
+    pub fn tube_end(&mut self, [u, y, v]: V3, tall: i32) {
+        let r = 4.4;
+        let v = v as i32;
+        let [a, b] = [-1., 1.].map(|s| [u, y].map(|c| (c + s * (r + 3.)).floor() as i32));
+        self.round(2, [a[0], a[1], v], [b[0] + 1, (b[1] + 1).min(tall), v + 1], |[p, q]| hole(r, TRIM, [p - u, q - y], 2));
+        self.works.solid.cover(self.frame.cuboid([a[0], a[1], v + 1], [b[0] + 1, b[1] + 1, v + 2]), own(skin(NIGHT, SMOOTH)));
+        let colour = [YELLOW, CORAL, SKY_BLUE, AQUA][(self.frame.at[0].div_euclid(CELL) as usize) % 4];
+        let marks = [colour, SMOOTH, 0, 0];
+        let n = around(r, TAU, 4);
+        let lean = norm([0., -0.16, -1.]);
+        let out = 8.;
+        for (radius, outer) in [(r, false), (r + 0.25, true)] {
+            for first in (0..n).step_by(PART as usize) {
+                let form = Form::Bent {
+                    at: self.frame.point([u, y, f64::from(v)]),
+                    x: self.frame.way([1., 0., 0.]),
+                    y: self.frame.way(norm([0., 1., -0.16])),
+                    v: self.frame.way(lean),
+                    radius,
+                    from: TAU * f64::from(first) / f64::from(n),
+                    step: TAU / f64::from(n),
+                    out: outer,
+                };
+                let count = f64::from((n - first).min(PART as u32));
+                self.sheet(form, [count, out], [0., 0.], marks, false);
+            }
+        }
+        // its lip
+        for first in (0..n).step_by(PART as usize) {
+            let form = Form::Ring {
+                at: self.frame.point(add([u, y, f64::from(v)], mul(lean, out))),
+                x: self.frame.way([1., 0., 0.]),
+                y: self.frame.way(norm([0., 1., -0.16])),
+                up: self.frame.way(lean),
+                radius: r - 0.2,
+                from: TAU * f64::from(first) / f64::from(n),
+                step: TAU / f64::from(n),
+                row: 0.8,
+            };
+            let count = f64::from((n - first).min(PART as u32));
+            self.sheet(form, [count, 1.], [0., 0.], marks, false);
+        }
+        self.frame_of([u, y], r, v, true, [0., TAU], self.trim());
     }
 
     /// A lamp in a wall. `way`: where it shines, in the room's own directions.

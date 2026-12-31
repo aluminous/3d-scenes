@@ -1,0 +1,175 @@
+//! Small rooms: a cell or two.
+
+use super::*;
+
+impl Plot<'_> {
+    /// A corner to rest in.
+    pub(super) fn nook(&mut self) {
+        let (w, d, tall) = (self.w, self.d, self.tall);
+        self.shell();
+        let [u, v] = self.mid();
+        match self.chance.whole(0, 2) {
+            0 => {
+                // a tub, just large enough for one
+                self.pool([3, d - 8, w - 3, d - 2], 5);
+                self.lamps([3, d - 8, w - 3, d - 2], 5);
+                self.above([4, d - 8, w - 4, d - 3]);
+            }
+            1 => {
+                self.bench(2);
+                let glow = self.pane();
+                self.window(2, [3, w - 3], [6, tall - 3], glow);
+            }
+            _ => {
+                self.bench(1);
+                self.bench(3);
+                self.above([w / 2 - 2, d / 2 - 2, w / 2 + 2, d / 2 + 2]);
+            }
+        }
+        self.look([u, 1.5], [u, 4., v * 2.], 66., 0.25);
+    }
+
+    /// Water so deep that one cannot see how deep, and a light far below.
+    pub(super) fn well(&mut self) {
+        let (w, d) = (self.w, self.d);
+        self.shell();
+        let [u, v] = self.mid();
+        let glow = self.wet_lamp;
+        let deep = 30;
+        if w.min(d) < 20 {
+            let v = if d > 20 { v.floor() + 4. } else { v };
+            let (a, b) = (u as i32, v as i32);
+            self.pool([a - 3, b - 3, a + 3, b + 3], deep);
+            for (y, way, side) in [(-24., [1., 0., 0.], -3.), (-15., [-1., 0., 0.], 3.), (-6., [1., 0., 0.], -3.)] {
+                self.s.lamp([u + side, y, v], way, 0.8, glow);
+            }
+            self.look([u, 1.5], [u, -6., v + 2.], 74., 0.8);
+        } else {
+            let r = f64::from(w.min(d)) / 2. - 7.;
+            self.s.pit([u, v], r, [-deep, self.floor]);
+            for i in 0..6 {
+                let a = TAU * f64::from(i) / 6. + 0.4;
+                let y = -5. - 4.4 * f64::from(i);
+                self.s.lamp([u + a.cos() * (r - 0.1), y, v + a.sin() * (r - 0.1)], [-a.cos(), 0., -a.sin()], 0.9, glow);
+            }
+            self.look([u, 3.], [u, -5., v + 3.], 72., 1.);
+        }
+        if !matches!(self.mood, Mood::Glow | Mood::Dark) {
+            self.above([w / 2 - 3, d / 2 - 3, w / 2 + 3, d / 2 + 3]);
+        }
+    }
+
+    /// Stalls along one wall, all of them under water by a hand.
+    pub(super) fn showers(&mut self) {
+        let (w, d, floor) = (self.w, self.d, self.floor);
+        self.shell();
+        let side = if self.gaps.iter().filter(|g| g.side == 1).count() > self.gaps.iter().filter(|g| g.side == 3).count() { 3 } else { 1 };
+        for v in 1..=(d - 1) / 7 {
+            let v = v * 7;
+            if self.clear(side, v - 1, v + 2) && v < d - 2 {
+                let [a, b] = self.at_wall(side, [v, v + 1], [0, 6], [floor - 1, 12]);
+                self.s.fill(a, b);
+            }
+        }
+        for v in Self::lanes(d) {
+            self.above([w / 2 - 2, v - 4, w / 2 + 2, v + 4]);
+        }
+        let [u, v] = self.mid();
+        self.look([if side == 1 { 3. } else { f64::from(w) - 3. }, 1.5], [u, 5., v * 2.], 66., 0.35);
+    }
+
+    /// They lead up to nothing but a window.
+    pub(super) fn stairs(&mut self) {
+        let (w, d) = (self.w, self.d);
+        let high = ((d - 12) / 2).min(14);
+        self.tall = 1 + high + 15;
+        // the ceiling goes up with them
+        self.s.carve([0, 1, 0], [w, 16, 8]);
+        for i in 0..high {
+            self.s.carve([0, 1, 6 + i * 2], [w, 17 + i, 8 + i * 2]);
+        }
+        self.s.carve([0, 1, 6 + high * 2], [w, self.tall, d]);
+        let end = self.s.stairs([0, w], 6, [1, 1 + high], [1, 2]);
+        self.s.fill([0, 0, end], [w, 1 + high, d]);
+        let glow = self.pane();
+        self.window(2, [2, w - 2], [high + 3, high + 13], glow);
+        let u = f64::from(w) / 2.;
+        self.look([u, 1.5], [u, f64::from(high) + 4., f64::from(d)], 66., 0.7);
+    }
+
+    /// A round pool with a light above it.
+    pub(super) fn ring(&mut self) {
+        let (w, d, tall) = (self.w, self.d, self.tall);
+        self.shell();
+        let [u, v] = self.mid();
+        let r = f64::from(w.min(d)) / 2. - 7.;
+        let deep = self.chance.whole(6, 14);
+        self.s.pit([u, v], r, [-deep, self.floor]);
+        match self.mood {
+            Mood::Sun => self.s.oculus([u, v], r * 0.62, tall, 7, SKY),
+            Mood::Day => self.s.oculus([u, v], r * 0.7, tall, 3, DAY),
+            Mood::Dull => self.s.oculus([u, v], r * 0.7, tall, 3, DULL),
+            Mood::Bright => self.s.oculus([u, v], r * 0.5, tall, 2, self.electric),
+            _ => {}
+        }
+        let glow = self.wet_lamp;
+        if matches!(self.mood, Mood::Glow | Mood::Dim | Mood::Dark) || self.chance.yes(0.3) {
+            let count = if r > 12. { 6 } else { 4 };
+            for i in 0..count {
+                let a = TAU * (f64::from(i) + 0.5) / f64::from(count);
+                let at = [u + a.cos() * (r - 0.1), -f64::from((deep - 2).min(5)), v + a.sin() * (r - 0.1)];
+                self.s.lamp(at, [-a.cos(), 0., -a.sin()], 0.9, glow);
+            }
+        }
+        if w.min(d) >= 44 {
+            for (a, b) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
+                self.s.column([u + a * (f64::from(w) / 2. - 7.), v + b * (f64::from(d) / 2. - 7.)], 2., [0, tall], Role::Wall);
+            }
+        }
+        self.look([4., 3.], [u + 2., 0., v + 4.], 66., 1.);
+    }
+
+    /// Niches all around, each of them an arch like those one comes through.
+    pub(super) fn alcoves(&mut self) {
+        let (w, d, floor) = (self.w, self.d, self.floor);
+        self.shell();
+        let thick = 5;
+        let tall = self.tall;
+        let paint = self.s.paint;
+        for (a, b) in [([0, 0], [w, thick]), ([0, d - thick], [w, d]), ([0, 0], [thick, d]), ([w - thick, 0], [w, d])] {
+            self.s.fill([a[0], floor - 1, a[1]], [b[0], tall, b[1]]);
+        }
+        for side in 0..4 {
+            let long = self.long(side);
+            for lane in Self::lanes(long) {
+                let door = !self.clear(side, lane - 2, lane + 2);
+                let corner = lane - 4 < thick || lane + 4 > long - thick;
+                if corner && !door {
+                    continue;
+                }
+                // seen from the middle of the wall, with `v` going into it
+                let mut s = match side {
+                    0 => self.s.from(lane, thick),
+                    1 => self.s.from(w - thick, lane),
+                    2 => self.s.from(lane, d - thick),
+                    _ => self.s.from(thick, lane),
+                };
+                let mut s = s.turned([2, 1, 0, 3][side]);
+                let end = if door { thick } else { thick - 1 };
+                s.arch([-4, 4], [floor, 8], [0, end], [Some(paint), None]);
+                if !door {
+                    s.fill([-4, floor - 1, 2], [4, floor.max(0) + 3, end]);
+                    s.lamp([0., 9.5, f64::from(end) - 0.05], [0., 0., -1.], 0.55, LAMP_WARM);
+                }
+            }
+        }
+        let pool = [10, 10, w - 10, d - 10];
+        if w.min(d) >= 28 && floor > 0 {
+            self.pool(pool, 6);
+            self.lamps(pool, 6);
+        }
+        self.above([w / 2 - 5, d / 2 - 5, w / 2 + 5, d / 2 + 5]);
+        let [u, v] = self.mid();
+        self.look([u - 6., 7.], [u + 4., 5., v * 2.], 66., 0.9);
+    }
+}

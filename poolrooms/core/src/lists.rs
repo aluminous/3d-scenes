@@ -148,6 +148,6 @@ mod tests {
         assert_eq!(slot([-1, 9]), 15);
         let ends: Vec<_> = l.parts(63).iter().map(|(at, bytes)| at + bytes.len() as u64).collect();
         assert_eq!(ends, [COLUMNS * 16, COLUMNS * 24, BYTES]);
-        assert_eq!(tables().len(), 20 + 8 + 16 + 256);
+        assert_eq!(tables().len(), 20 + 8 + 16 + 512);
     }
 }

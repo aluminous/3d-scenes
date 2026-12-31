@@ -120,24 +120,29 @@ pub const THEMES: [Theme; 8] = [
     Theme::Night,
 ];
 pub const VARIANTS: u8 = 4;
-/// Added to a paint: the floor of the pool in the colour of the bands, for lines along the ground.
+/// Added to a paint: the floor of the pool in the colour of the bands, for lines along the ground; and the band that leads on.
 pub const LINE: u8 = 32;
+pub const LEAD_ON: u8 = 64;
 
 /// The number of a colour scheme in one of its variants.
 pub fn paint(theme: Theme, variant: u8) -> u8 {
     theme as u8 * VARIANTS + variant % VARIANTS
 }
 
-/// All paints: those of [`paint`], then the same with [`LINE`].
+/// All paints: those of [`paint`], and the same with [`LINE`], with [`LEAD_ON`], and with both.
 pub fn paints() -> Vec<Paint> {
-    let base = THEMES.iter().flat_map(|&t| (0..VARIANTS).map(move |v| scheme(t, v)));
-    let mut all: Vec<Paint> = base.collect();
-    for i in 0..LINE as usize {
-        let mut p = all[i];
-        p.skins[Role::PoolFloor as usize].colour = p.accent;
-        all.push(p);
-    }
-    all
+    (0..2 * LEAD_ON)
+        .map(|i| {
+            let mut p = scheme(THEMES[(i % LINE / VARIANTS) as usize], i % VARIANTS);
+            if i & LINE != 0 {
+                p.skins[Role::PoolFloor as usize].colour = p.accent;
+            }
+            if i & LEAD_ON != 0 {
+                p.bands |= LEAD;
+            }
+            p
+        })
+        .collect()
 }
 
 fn scheme(theme: Theme, variant: u8) -> Paint {
@@ -276,6 +281,6 @@ mod tests {
         for glow in 0..GLOWS.len() as u8 {
             assert_eq!(cover(light(glow)), Cover::Light(glow));
         }
-        assert_eq!(paints().len(), 64);
+        assert_eq!(paints().len(), 128);
     }
 }

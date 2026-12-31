@@ -4,7 +4,7 @@ struct Tables {
     colours: array<vec4f, 20>,
     layouts: array<vec4f, 8>,
     glows: array<vec4f, 16>,
-    bounce: array<vec4f, 256>,
+    bounce: array<vec4f, 512>,
 }
 
 // How much of the light water takes away with every tile.
