@@ -91,7 +91,7 @@ Taken from a picture of the page while turn 9 of 16 ran, so mostly from one turn
 - Cloud sessions have no emulator (no KVM). Some can't reach dl.google.com for the SDK either; the session of December 2026 could, and built the app.
 
 ## Choices made
-- A scene that does not compile at the moment is left out of the build with a warning, so one port in the middle of a change cannot stop the app.
+- A scene that does not compile stops the build, now that all ten are in: an app without it would take that wallpaper off the phone when it is installed. `--skip-broken` leaves it out with a warning, as was usual while scenes were being ported.
 - One native library per scene, so each brings its own wgpu. The shell talks to them through a small C table (`adapter/abi.rs`). Cost: roughly 3 to 6 MB of wgpu per scene.
 - One wallpaper service per scene, so Android's picker lists each by name, and home and lock screen can differ.
 - 30 frames a second unless 60 or the screen's highest is chosen; 20 on battery saver or when the phone is hot. Sensors run only while a scene that uses them is on show.

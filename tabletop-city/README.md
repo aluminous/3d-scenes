@@ -85,4 +85,4 @@ On a Mac, Apple's MetalFX can put the pictures together in its place: `Quality::
 - Shaders must not pick from an array of constants with a variable: naga makes code of it that some Vulkan drivers refuse.
 - For tests, set `globalThis.TABLETOP = { still: true, place: 'hills', seed: 42, mode: 1, light: 'night' }` before the page's script runs. The page then stands still until `globalThis.tabletop.frame(seconds)` lets time pass.
 - No building copies a real landmark. The dense river city is the one to compare before and after a change.
-- The core has run on one graphics card, an Apple M5, without a browser; `PROGRESS.md` has its speed there. Phones have not been measured, and Safari and Firefox have not been tried.
+- Without a browser, the core has run on an Apple M5 and, in the wallpaper app, on a phone with an Adreno 830. `PROGRESS.md` has its speed on the first, `../wallpaper-app/PROGRESS.md` on the second. Safari and Firefox have not been tried.

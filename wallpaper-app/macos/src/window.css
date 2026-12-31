@@ -1,0 +1,4 @@
+/* What a window on a Mac changes about android/panel.html: its title has the name, and `desktop=1` makes a wallpaper. */
+h1>span,#use{display:none!important}
+.word{top:12px}
+body{cursor:default}

@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Builds the app, without Gradle. usage: build.py [arm64-v8a|x86_64] [--quick] [--test] [--check] [--trial] [--only=SCENE,...]
+"""Builds the app, without Gradle. usage: build.py [arm64-v8a|x86_64] [--quick] [--test] [--check] [--trial] [--only=SCENE,...] [--skip-broken]
 
 Needs ANDROID_HOME with an NDK, build-tools and a platform, a JDK, and Rust with the target for the phone.
 --quick  leaves out the slow optimizing, for trying things in an emulator
 --test   puts the test scene in too (it is always in when there is no other)
 --trial  an app of its own, "Scenes trial", that can be installed beside the usual one
 --only   only these scenes, by their folders
+--skip-broken  makes the app without the scenes that do not compile. Otherwise one of them stops the build: installing an app without a scene takes that wallpaper off the phone
 --check  does all that needs no Android tools beyond aapt2: checks every scene's files, makes the sources and compiles the Java.
          Set AAPT2, ANDROID_JAR for the classes and ANDROID_RES for the system's resources."""
 import json, os, re, shutil, subprocess, sys, zipfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 from inline import inline
+from panel import panel
 
 APP = Path(__file__).resolve().parent.parent
 HERE, OUT = APP / "android", APP / "out"
@@ -20,7 +22,7 @@ flags = {a for a in sys.argv[1:] if a.startswith("--")}
 abi = next((a for a in sys.argv[1:] if not a.startswith("--")), "arm64-v8a")
 only = next((f[7:].split(",") for f in flags if f.startswith("--only=")), None)
 flags = {f for f in flags if not f.startswith("--only=")}
-if flags - {"--quick", "--test", "--check", "--trial"} or abi not in ("arm64-v8a", "x86_64"): sys.exit(__doc__)
+if flags - {"--quick", "--test", "--check", "--trial", "--skip-broken"} or abi not in ("arm64-v8a", "x86_64"): sys.exit(__doc__)
 
 def run(*cmd, **kw):
     r = subprocess.run([str(c) for c in cmd], **kw)
@@ -107,6 +109,7 @@ if not check:
     for crate in ["shell"] + [c for _, _, c in scenes]:
         if subprocess.run(["cargo", "build", "--target", target, "--profile", profile, "-p", crate, "--lib"], cwd=APP, env=env).returncode:
             need(crate != "shell", crate, "does not build")
+            need("--skip-broken" in flags, crate, "does not build. --skip-broken makes the app without it")
             print(f"\n*** {crate} does not build at the moment, so this app comes WITHOUT it ***\n", file=sys.stderr)
             scenes = [x for x in scenes if x[2] != crate]
             continue
@@ -122,10 +125,7 @@ xml = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot
 quoted = lambda s: xml(s).replace("\\", "\\\\").replace("'", "\\'")
 trial = "--trial" in flags
 (gen / "assets/scenes.json").write_text(json.dumps([s for s, _, _ in scenes], ensure_ascii=False))
-# the controls: one script instead of modules, which a page without an address can't load
-web = lambda name: (APP.parent / "controls/web" / name).read_text()
-script = "\n".join(re.sub(r"^(import .*|export )", "", web(name), flags=re.M) for name in ("hands.js", "panel.js"))
-(gen / "assets/panel.html").write_text((HERE / "panel.html").read_text().replace("/*panel.css*/", web("panel.css")).replace("/*panel.js*/", script))
+(gen / "assets/panel.html").write_text(panel(), encoding="utf-8") # the controls
 # GSR 2 has a license that the app has to show
 if any("gsr2" in s["uses"] for s, _, _ in scenes):
     license = next((f for d in folders for f in (APP.parent / d.name).glob("core/**/gsr2-license.txt")), None)
