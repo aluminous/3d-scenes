@@ -16,7 +16,7 @@ The same as in the other scenes, see `../controls`. Drag or the left and right a
 
 ## Build
 
-- After changing a shader in `core/glsl`: `tools/shaders.py path/to/naga` (naga-cli 31).
+- After changing a shader in `core/glsl`: `tools/shaders.py path/to/naga` (naga-cli 31). A test tells if that was forgotten.
 - Web page: `web/build.sh out/web`, then serve `out/web` over HTTP.
 - Pictures without a window: `cargo run --release -p native`; `native/src/main.rs` says which numbers it takes.
 

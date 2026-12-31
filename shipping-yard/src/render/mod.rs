@@ -1019,3 +1019,42 @@ fn same_shape((w, h): (u32, u32), (width, height): (u32, u32)) -> bool {
 }
 
 const _: () = assert!(size_of::<Inst>() == 96);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::App;
+    use crate::scene::Builder;
+
+    /// A graphics device that does nothing: wgpu checks all shaders and everything else that it is told, and any complaint ends the test.
+    fn device() -> Gpu {
+        let mut d = InstanceDescriptor::new_without_display_handle();
+        d.backends = Backends::NOOP;
+        d.backend_options.noop.enable = true;
+        let adapter = pollster::block_on(Instance::new(d).request_adapter(&Default::default())).expect("no adapter");
+        let (dev, q) = pollster::block_on(adapter.request_device(&DeviceDescriptor::default())).expect("no device");
+        Gpu { dev, q }
+    }
+
+    #[test]
+    fn all_qualities_draw_without_complaints() {
+        let mut app = App::new(Builder::new(false).finish());
+        app.raining = true;
+        for (tier, format) in [(0, TextureFormat::Rgba8Unorm), (2, TextureFormat::Rgba16Float)] {
+            let size = (320, 180);
+            let mut r = Renderer::new(device(), &app.yard.world, size, 1.0, format, Quality::tier(tier));
+            let target = r.gpu.target("test", size.0, size.1, format);
+            for i in 0..12 {
+                app.hour_to = [12.0, 21.0][i / 6];
+                app.settle();
+                let f = app.update(1.0 / 30.0);
+                r.frame(&app.yard.world, &f, &target.v);
+                if i == 8 {
+                    r.set_quality(Quality::tier(1));
+                    r.resize((180, 320), 0.7);
+                }
+                r.gpu.dev.poll(PollType::Poll).expect("the device is gone");
+            }
+        }
+    }
+}

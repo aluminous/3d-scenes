@@ -84,6 +84,10 @@ pub struct Islands {
 } // 1280 bytes
 const _: () = assert!(core::mem::size_of::<Islands>() == 1280);
 
+/// Tells whether the sources have changed since: see the test in lib.rs.
+#[cfg(test)]
+pub const MADE_FROM: u64 = 0xc415a3df655903d5;
+
 /// Texture slots, in binding order.
 pub const tT: usize = 0;
 pub const tN: usize = 1;
