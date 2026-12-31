@@ -1,10 +1,10 @@
 // The pool and the stream: a surface that shows its bed where it is shallow, foam where it is churned, and mirrors the sky.
 
-struct VO { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location(1) flow: vec4f, @location(2) prev: vec3f, @location(3) tilt: f32 };
+struct VO { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location(1) flow: vec4f, @location(2) tilt: f32 };
 
 // `flow`: metres a second along x and z, how churned, how rough; `tilt`: how much it falls on a metre to the south.
 @vertex fn vs(@location(0) p: vec3f, @location(1) flow: vec4f, @location(2) tilt: f32) -> VO {
-  return VO(F.vp * vec4f(p, 1.0), p, flow, (F.vp_prev * vec4f(p, 1.0)).xyw, tilt);
+  return VO(F.vp * vec4f(p, 1.0), p, flow, tilt);
 }
 
 // Pattern that is carried along: two copies set out in turn, and each fades before it is drawn out too far.
@@ -116,5 +116,8 @@ fn web_noise(p: vec2f, foot: f32) -> f32 { return textureSampleLevel(t_noise, s_
     open = max(open, shown * 0.72);
     c = mix(c, vec3f(0.62, 0.68, 0.70) * (0.75 + 0.5 * web.r), shown * 0.52 * (1.0 - foam) * pow(1.0 - sat(dot(n, -v)), 3.0));
   }
-  return g_out(c, 1.0, n, mix(0.07 + 0.10 * rough + 0.12 * smoothstep(0.02, 0.4, foot), 0.8, foam), CLS_WATER, foam, 1.0 - foam, open, velocity_of(i.pos.xy, i.prev));
+  // foam and ripples were farther up a frame ago, or each frame would leave another copy of them; the bed in the shallows was not
+  let gone = speed * clamp(F.cam.w - F.cam_prev.w, 0.0, 0.1) * max(smoothstep(0.05, 0.40, foam), smoothstep(0.15, 0.50, deep));
+  let was = (F.vp_prev * vec4f(i.world - vec3f(gone.x, -i.tilt * gone.y, gone.y), 1.0)).xyw;
+  return g_out(c, 1.0, n, mix(0.07 + 0.10 * rough + 0.12 * smoothstep(0.02, 0.4, foot), 0.8, foam), CLS_WATER, foam, 1.0 - foam, open, velocity_of(i.pos.xy, was));
 }

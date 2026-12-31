@@ -13,7 +13,7 @@ Triangles, as the mean of four frames, since the shadow maps take turns. Graphic
 
 | Detail | In view | In the shadow maps | Memory |
 |---|---|---|---|
-| low (phones), 585 x 1266 | 0.6 to 1.2 million | 0.3 to 0.8 million | 278 MB |
+| low (phones), 585 x 1266 | 0.6 to 1.3 million | 0.3 to 0.8 million | 278 MB |
 | medium, 16:9 | 0.8 to 2.1 million | 0.6 to 1.4 million | 508 MB |
 | high, 1920 x 1080 | 1.2 to 3.1 million | 0.9 to 1.9 million | 629 MB |
 
