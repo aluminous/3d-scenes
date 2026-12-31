@@ -6,6 +6,7 @@ use crate::film::{self, Film, Ride, Shot};
 use crate::gpu::Gpu;
 use crate::make::{Origin, Sand};
 use crate::places::PLACES;
+use crate::plume::Chance;
 use crate::resolution::Resolution;
 use crate::scene::{Effort, Now, Scene, PAUSE};
 use controls::Moves;
@@ -19,7 +20,8 @@ pub struct Input<'a> {
     pub dt: f32,
     /// From 0 to 24.
     pub hour: f32,
-    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, camera, land, sand.
+    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, camera, land, sand, and
+    /// whether the hour is left to chance.
     pub settings: &'a [f32],
     /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
     pub page: f32,
@@ -27,6 +29,8 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Days since some Monday. There is another land every day or week, if somebody wants that.
     pub day: u32,
+    /// Another number each time somebody comes back.
+    pub luck: u32,
     /// Whether GSR 2 makes a larger picture out of small ones. Only `new` looks at it.
     pub gsr2: bool,
     /// Whether Apple's MetalFX does so in its place. Only `new` looks at it, too.
@@ -43,6 +47,8 @@ pub struct Wallpaper {
     resolution: Resolution,
     /// The choice of the place that was last obeyed.
     place: usize,
+    /// The hour, if that is left to chance.
+    lucky: Option<f32>,
     /// Knows which one is next, if there is to be another one each time.
     round: Round,
     /// What is followed a little behind: page, tilt, wind, dust.
@@ -141,6 +147,7 @@ impl Wallpaper {
             scene,
             resolution: Resolution::new(1., first.gsr2 || first.metalfx),
             place,
+            lucky: None,
             round: Round::new(first.day),
             page: 0.5,
             tilt: [0.; 2],
@@ -225,7 +232,19 @@ impl Wallpaper {
         let dt = within(input.dt, 0., 0.1);
         self.scene.passed(std::mem::replace(&mut self.drawn, Instant::now()).elapsed().as_secs_f32());
         let place = setting(input.settings, 0, 0.).max(0.) as usize;
-        let hour = if input.hour.is_finite() { input.hour.rem_euclid(24.) } else { 17. };
+        let hour = if setting(input.settings, 7, 0.) < 0.5 {
+            self.lucky = None;
+            if input.hour.is_finite() {
+                input.hour.rem_euclid(24.)
+            } else {
+                17.
+            }
+        } else {
+            // as with the place, there is another one whenever somebody comes back
+            let kept = self.lucky.filter(|_| !back);
+            let chosen = Some(place).filter(|p| *p < PLACES.len());
+            *self.lucky.insert(kept.unwrap_or_else(|| crate::day::lucky(chosen, Chance(input.luck).next())))
+        };
         let mut comes = false;
         if place != self.place || back && place == ANOTHER_EACH_TIME {
             self.place = place;

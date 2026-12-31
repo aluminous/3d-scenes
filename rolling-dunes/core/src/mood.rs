@@ -31,7 +31,7 @@ pub struct Lamp {
     pub to: V3,
     /// Where the sun is, and how golden its light, from 0 to 1. That stays in the sky for a while when it has set.
     sun: V3,
-    gold: f32,
+    pub gold: f32,
     /// How much brighter than the shade ground is that faces the lamp, against the shade.
     strong: f32,
     /// How well one sees the lamp itself.
