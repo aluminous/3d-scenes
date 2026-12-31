@@ -556,10 +556,10 @@ impl Finder<'_> {
                     Some([p[0] + c * far, p[1] + s * far, eye + steep * far])
                 })
                 .collect();
-            // and the sand before it
+            // and the sand before it, from where the picture begins
             points.extend((0..12).map(|i| {
                 let (s, c) = (place.to + (i % 4) as f32 * 11. - 16.5).to_radians().sin_cos();
-                let far = [5., 10., 18.][i / 4];
+                let far = [2.5, 5., 12.][i / 4];
                 let q = [p[0] + c * far, p[1] + s * far];
                 [q[0], q[1], spot(q).floor]
             }));
