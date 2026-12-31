@@ -409,6 +409,13 @@ impl Land {
         self.exact(p) + f64::from(self.rocks.iter().map(|r| r.smooth(on)).fold(0., f32::max))
     }
 
+    /// How high the sand lies at a point, and how high rock stands above that, for whoever asks for many points. Rocks that are
+    /// nowhere as high as `low` are left out: from high above they hardly show.
+    pub fn relief(&self, low: f32) -> impl Fn([f32; 2]) -> [f32; 2] + '_ {
+        let rocks: Vec<_> = self.rocks.iter().filter(|r| r.v.iter().any(|v| *v > low)).collect();
+        move |p| [self.height(p[0], p[1]), rocks.iter().map(|r| r.smooth(p)).fold(0., f32::max)]
+    }
+
     /// Between which heights sand that has piled up beside rock may lie, against that without it, in a square and a little round
     /// it. `at`: its corner.
     pub fn piled(&self, at: [f32; 2], size: f32) -> [f32; 2] {

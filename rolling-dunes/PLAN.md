@@ -314,9 +314,10 @@ Still missing from photo 10: its clouds.
 
 - Where the sun stands was chosen again for seven of the ten places, so that their evenings are at their best. Behind "The great dune" it now goes down right over the crest, and it used to be beside the picture. No other way within 36° would make an evening there worth more than 0.02 more, only at "Slip face" 0.06.
 - At another hour one stands there and looks another way, if that is worth 0.2 more. On open sand all ways are tried, 15° apart. "The great dune" can be seen from where it is known, a little to the right of that, and from its far side. So the sun comes up and goes down in the picture, and the moon rises in it. In the two hours after sunrise the six places where one may turn are worth 0.81 in a tall picture, and 0.36 as they are known. At noon there is nothing to gain, and nobody turns.
+- Often the sun stands right beside a picture, or its edge cuts it. Then one turns up to 6° toward it, and only if that is not enough one looks another way: so the sun sets on the flank of "The great dune", and the top of the dune stays in the picture. At its own hour each place is seen as it is known.
 - The scene looks for that when somebody comes to a place, or when the wallpaper is shown again, and never while they look. Whoever has turned by hand is left alone.
 - "Another each time" goes to a place that looks good at this hour. What each one is worth is known for every half hour, and it gets 0.06 more for each visit elsewhere, so none is left out.
-- A shot from an airplane may be flown from another side, round what it shows. The next one is always another shot than the last.
+- A shot from an airplane may be flown from another side, round what it shows, in steps of 30° or so, and then 5 or 10° more if that is better still. The next one is always another shot than the last.
 - On a new land the light suits a place from the beginning, as the ground there is like that of the known one. To look for a still better sun was tried: at 30 places on five lands it gained 0.001 on the whole, for 2 s more of waiting, so the scene does not.
 
 **Hours:** noon is pale and flat, so the clock lingers at a low sun. At night the moon is the same sun, far dimmer, in the same dust, with stars that dust swallows toward the horizon.

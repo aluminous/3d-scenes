@@ -64,6 +64,12 @@ impl Place {
         Self { at, to: self.to + turn, known: Some((self.at, self.to)), ..*self }
     }
 
+    /// The same view, turned by so many degrees more.
+    pub fn turned(&self, by: f32) -> Self {
+        let first = self.as_known();
+        Self { to: self.to + by, known: Some((first.at, first.to)), ..*self }
+    }
+
     /// The same place as it is known.
     pub fn as_known(&self) -> Self {
         let (at, to) = self.known.unwrap_or((self.at, self.to));

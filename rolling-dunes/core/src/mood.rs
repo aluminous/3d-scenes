@@ -57,6 +57,31 @@ impl Lamp {
         let turned = |[x, y, z]: V3| [x * c - y * s, y * c + x * s, z];
         Self { to: turned(self.to), sun: turned(self.sun), ..self }
     }
+
+    /// How well one sees the lamp in a picture, from 0 to 1: whether it stands there, not too near the edge, and how much of it
+    /// the land leaves free.
+    pub fn shows(&self, l: &Lens, ground: &impl Fn([f32; 2]) -> [f32; 2]) -> f32 {
+        let (to, floor) = (self.to, |p: [f32; 2]| ground(p).iter().sum::<f32>());
+        let deep = dot(to, l.ahead);
+        if deep < 0.1 {
+            return 0.;
+        }
+        let aside = [dot(to, l.right), dot(to, l.above)].map(|v| (v / deep).abs());
+        // with the light round it, it takes up a few degrees
+        let room = [0, 1].map(|k| (l.half[k].atan() - aside[k].atan()).to_degrees());
+        let inside = ramp(-1.5, 3.5, room[0]) * ramp(-1.5, 3.5, room[1]);
+        if inside == 0. {
+            return 0.;
+        }
+        // to one side of the middle it looks better than right there
+        let inside = inside * (0.92 + 0.08 * ramp(0., 0.3, aside[0] / l.half[0]));
+        // a sun that a crest cuts in half is still a sun
+        let some = [-0.7f32, 0., 0.7].map(|up| {
+            let high = to[2].asin() + up.to_radians();
+            free(l.eye, direction(to[1].atan2(to[0]), high), &floor)
+        });
+        self.seen * inside * some.iter().filter(|f| **f).count() as f32 / 3.
+    }
 }
 
 /// Ground at a point of the picture.
@@ -163,37 +188,13 @@ impl Sight {
         let much = ramp(0., 0.35, all / many);
         let apart = (squares / all - (sum / all).powi(2)).max(0.) + fine / all;
         Mood {
-            sun: lamp.seen * self.shows(to, &floor),
+            sun: lamp.shows(&self.lens, ground),
             // a lamp that hardly lights the ground hardly makes it glitter
             glitter: ramp(0., 0.35 * STRONG, lamp.strong) * sat(glitter / many / 0.25),
             shade: much * sat(apart.sqrt() / 0.45),
             // a little of the sky is enough if the sun is right behind the crest under it
             gold: lamp.gold * sat(gold / many / 0.32).max(ramp(0.35, 0.85, brim)),
         }
-    }
-
-    /// Whether the sun stands in the picture, not too near its edge, and how much of it the land leaves free.
-    fn shows(&self, to: V3, floor: &impl Fn([f32; 2]) -> f32) -> f32 {
-        let l = &self.lens;
-        let deep = dot(to, l.ahead);
-        if deep < 0.1 {
-            return 0.;
-        }
-        let aside = [dot(to, l.right), dot(to, l.above)].map(|v| (v / deep).abs());
-        // with the light round it, it takes up a few degrees
-        let room = [0, 1].map(|k| (l.half[k].atan() - aside[k].atan()).to_degrees());
-        let inside = ramp(-1.5, 3.5, room[0]) * ramp(-1.5, 3.5, room[1]);
-        if inside == 0. {
-            return 0.;
-        }
-        // to one side of the middle it looks better than right there
-        let inside = inside * (0.92 + 0.08 * ramp(0., 0.3, aside[0] / l.half[0]));
-        // a sun that a crest cuts in half is still a sun
-        let some = [-0.7f32, 0., 0.7].map(|up| {
-            let high = to[2].asin() + up.to_radians();
-            free(l.eye, direction(to[1].atan2(to[0]), high), floor)
-        });
-        inside * some.iter().filter(|f| **f).count() as f32 / 3.
     }
 }
 

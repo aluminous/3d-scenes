@@ -193,18 +193,21 @@ impl Line {
     }
 
     /// How good the pictures are that it gives in this light, from 0 to 1. Less than 0: there is a slope before the eye, or one
-    /// does not see what one should.
-    fn worth(&self, p: &Place, land: &Land, lamp: &Lamp, size: [f32; 2]) -> f32 {
+    /// does not see what one should. `ground`: `Land::relief`; `wind`: which way it blows.
+    fn worth(
+        &self,
+        p: &Place,
+        ground: &impl Fn([f32; 2]) -> [f32; 2],
+        wind: [f32; 2],
+        lamp: &Lamp,
+        size: [f32; 2],
+    ) -> f32 {
+        let floor = |q: [f32; 2]| ground(q).iter().sum::<f32>();
         // near enough for that
-        let flown = self.over(p, land, 40, &|_| 0.);
-        let ground = |q: [f32; 2]| {
-            let sand = land.height(q[0], q[1]);
-            [sand, land.floor(q[0], q[1]) - sand]
-        };
-        let floor = |q: [f32; 2]| land.floor(q[0], q[1]);
+        let flown = self.over(p, 40, &floor);
         let mut sum = 0.;
         for t in [0.15, 0.6] {
-            let stand = self.stand(&flown, p, land, t * self.long, size);
+            let stand = self.stand(&flown, p, &floor, t * self.long, size);
             let at = [0, 1].map(|k| p.at[k] + stand.at[k]);
             let rises = |to: f32, far: f32| {
                 let (s, c) = to.to_radians().sin_cos();
@@ -225,13 +228,13 @@ impl Line {
             }
             let lens =
                 Lens::new([at[0].into(), at[1].into(), flown.height.into()], stand.to, stand.pitch, p.view, size);
-            sum += Sight::new(&lens, &ground).mood(lamp, land.wind, &ground).worth();
+            sum += Sight::new(&lens, ground).mood(lamp, wind, ground).worth();
         }
         sum / 2.
     }
 
-    /// `points`: so many of the ground are looked at along the way. `rocks`: how high those reach that are only known roughly.
-    fn over(&self, p: &Place, land: &Land, points: usize, rocks: &impl Fn([f32; 2]) -> f32) -> Flown {
+    /// `points`: so many of the ground are looked at along the way. `floor`: how high that is, with its rocks.
+    fn over(&self, p: &Place, points: usize, floor: &impl Fn([f32; 2]) -> f32) -> Flown {
         /// So many meters to both sides of it as well.
         const SIDE: f32 = 6.;
         let (by, way) = (turned(self.by, p.to), turned([1., 0.], p.to - self.goes));
@@ -244,8 +247,7 @@ impl Line {
                 let far = (i as f32 / (points - 1) as f32 - 0.5) * self.long * fast;
                 let at = |aside: f32| {
                     let q = [by[0] + way[0] * far - way[1] * aside, by[1] + way[1] * far + way[0] * aside];
-                    let q = [p.at[0] + q[0], p.at[1] + q[1]];
-                    land.floor(q[0], q[1]).max(land.height(q[0], q[1]) + rocks(q))
+                    floor([p.at[0] + q[0], p.at[1] + q[1]])
                 };
                 let here = at(0.);
                 sum += here / points as f32;
@@ -259,7 +261,7 @@ impl Line {
     }
 
     /// Where we are after so many seconds.
-    fn stand(&self, f: &Flown, p: &Place, land: &Land, time: f32, size: [f32; 2]) -> Stand {
+    fn stand(&self, f: &Flown, p: &Place, floor: &impl Fn([f32; 2]) -> f32, time: f32, size: [f32; 2]) -> Stand {
         let at = [0, 1].map(|k| f.from[k] + f.by[k] * time);
         let to = match self.look {
             Look::Aside(right) => p.to - right,
@@ -269,7 +271,7 @@ impl Line {
                 p.to + (to - p.to + 180.).rem_euclid(360.) - 180.
             }
         };
-        let up = f.height - land.floor(p.at[0] + at[0], p.at[1] + at[1]);
+        let up = f.height - floor([p.at[0] + at[0], p.at[1] + at[1]]);
         Stand { at, up, to, pitch: fit(self.pitch, size) }
     }
 }
@@ -379,8 +381,16 @@ impl Film {
         /// What a shot is worth more for each that came after it, and what it has to be worth more if it is turned.
         const WAITED: f32 = 0.12;
         const TURN: f32 = 0.04;
+        /// Ways lie far apart. A little to one side of the best one the sun may be in the picture that stands right beside it.
+        /// So many degrees, and what the shot has to be worth more for each.
+        const LITTLE: [f32; 4] = [-5., 5., -10., 10.];
+        const DEGREE: f32 = 0.003;
+        /// Rocks lower than that hardly show, in meters.
+        const LOW: f32 = 3.;
         self.shots += 1;
         let seen = &mut self.seen[place];
+        let ground = land.relief(LOW);
+        let worth = |line: &Line| line.worth(p, &ground, land.wind, lamp, size);
         let mut best: Option<(f32, usize, Line)> = None;
         for (k, line) in lines.iter().enumerate() {
             let waited = (self.shots - seen[k]).min(lines.len() as u32 + 1);
@@ -389,14 +399,25 @@ impl Film {
             }
             for left in line.ways() {
                 let line = line.turned(*left);
-                let good = line.worth(p, land, lamp, size) + WAITED * waited as f32 - TURN * f32::from(*left != 0.);
+                let good = worth(&line) + WAITED * waited as f32 - TURN * f32::from(*left != 0.);
                 if best.is_none_or(|b| good > b.0) {
                     best = Some((good, k, line));
                 }
             }
         }
-        let (_, k, line) = best.expect("a shot");
+        let (_, k, from) = best.expect("a shot");
         seen[k] = self.shots;
+        let mut line = from;
+        if matches!(from.turns, Turns::Round(_)) {
+            let mut least = worth(&from);
+            for left in LITTLE {
+                let other = from.turned(left);
+                let good = worth(&other) - DEGREE * left.abs();
+                if good > least {
+                    (line, least) = (other, good);
+                }
+            }
+        }
         line
     }
 
@@ -435,11 +456,12 @@ impl Film {
                         let line = self.next(place, lines, &known, land, &Lamp::new(hour, p.noon), size);
                         // rocks near the place are known exactly, and the others roughly
                         let rocks = Tops::new(land);
-                        (line, line.over(&known, land, 160, &|q| rocks.at(q)))
+                        let top = |q: [f32; 2]| land.floor(q[0], q[1]).max(land.height(q[0], q[1]) + rocks.at(q));
+                        (line, line.over(&known, 160, &top))
                     }
                 };
                 self.line = Some((line, flown));
-                let mut stand = line.stand(&flown, &known, land, self.time, size);
+                let mut stand = line.stand(&flown, &known, &|q| land.floor(q[0], q[1]), self.time, size);
                 stand.at = [0, 1].map(|k| stand.at[k] + known.at[k] - p.at[k]);
                 (Shot::At { stand, height: flown.height.into(), cut }, line.long)
             }
@@ -555,8 +577,10 @@ mod tests {
             let land = load(p.land);
             for hour in [6.6, p.hour] {
                 let lamp = Lamp::new(hour, p.noon);
-                let mean =
-                    |all: &[Line]| all.iter().map(|l| l.worth(p, &land, &lamp, SIZE)).sum::<f32>() / all.len() as f32;
+                let mean = |all: &[Line]| {
+                    all.iter().map(|l| l.worth(p, &land.relief(0.), land.wind, &lamp, SIZE)).sum::<f32>()
+                        / all.len() as f32
+                };
                 let mut film = Film::default();
                 let all: Vec<Line> = (0..4).map(|_| film.next(i, lines, p, &land, &lamp, SIZE)).collect();
                 // a way is known by how high it goes, and how steeply one looks down there

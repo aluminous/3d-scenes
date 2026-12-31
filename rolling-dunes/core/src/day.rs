@@ -7,31 +7,45 @@ use crate::lens::{fit, Lens};
 use crate::mood::{Lamp, Sight};
 use crate::places::{Place, PLACES};
 
-/// How high the sand lies, and how high rock stands above that.
-fn ground(land: &Land) -> impl Fn([f32; 2]) -> [f32; 2] + '_ {
-    |q| {
-        let sand = land.height(q[0], q[1]);
-        [sand, land.floor(q[0], q[1]) - sand]
-    }
-}
-
-/// What somebody sees who looks from there.
-fn sight(p: &Place, size: [f32; 2], ground: &impl Fn([f32; 2]) -> [f32; 2]) -> Sight {
+/// The eye of somebody who looks from there.
+fn lens(p: &Place, size: [f32; 2], ground: &impl Fn([f32; 2]) -> [f32; 2]) -> Lens {
     let foot = ground(p.at);
     let foot = foot[0] + if p.on_rock { foot[1] } else { 0. };
     let eye = [p.at[0], p.at[1], foot + p.high(size)].map(f64::from);
-    Sight::new(&Lens::new(eye, p.to, fit(p.pitch, size), p.view, size), ground)
+    Lens::new(eye, p.to, fit(p.pitch, size), p.view, size)
 }
 
 /// A place as it looks best at this hour, and what such a picture is worth. That is the way it is known, unless there is a
-/// really good view somewhere else, and a much better one. `size`: of the picture.
+/// really good view somewhere else, and a much better one. If the sun stands right beside a picture, or its edge cuts it, one
+/// turns a little toward it. `size`: of the picture.
 pub fn seen(first: &Place, land: &Land, hour: f32, size: [f32; 2]) -> (Place, f32) {
     const GOOD: f32 = 0.4;
     const BETTER: f32 = 0.2;
-    let (lamp, ground) = (Lamp::new(hour, first.noon), ground(land));
-    let worth = |p: &Place| sight(p, size, &ground).mood(&lamp, land.wind, &ground).worth();
-    let own = worth(first);
-    let (mut best, mut least) = ((*first, own), GOOD.max(own + BETTER));
+    /// So many degrees, and what the picture has to be worth more for each.
+    const LITTLE: [f32; 6] = [-2., 2., -4., 4., -6., 6.];
+    const DEGREE: f32 = 0.006;
+    /// One has to see so much more of the sun then.
+    const MORE: f32 = 0.1;
+    let (lamp, ground) = (Lamp::new(hour, first.noon), land.relief(0.));
+    let lens = |p: &Place| lens(p, size, &ground);
+    let worth = |p: &Place| Sight::new(&lens(p), &ground).mood(&lamp, land.wind, &ground).worth();
+    let sun = |p: &Place| lamp.shows(&lens(p), &ground);
+    let toward = |(from, good): (Place, f32)| {
+        let (before, mut best, mut least) = (sun(&from), (from, good), good);
+        for by in LITTLE {
+            let p = from.turned(by);
+            if sun(&p) > before + MORE {
+                let good = worth(&p);
+                if good - DEGREE * by.abs() > least {
+                    (best, least) = ((p, good), good - DEGREE * by.abs());
+                }
+            }
+        }
+        best
+    };
+    // what the place is known for stays in the picture that way
+    let own = toward((*first, worth(first)));
+    let (mut best, mut least) = (None, GOOD.max(own.1 + BETTER));
     for other in first.others {
         let p = first.elsewhere(*other);
         // on a new land there may be a rock
@@ -40,10 +54,10 @@ pub fn seen(first: &Place, land: &Land, hour: f32, size: [f32; 2]) -> (Place, f3
         }
         let good = worth(&p);
         if good > least {
-            (best, least) = ((p, good), good);
+            (best, least) = (Some((p, good)), good);
         }
     }
-    best
+    best.map_or(own, toward)
 }
 
 /// So often a day it is known what the places are worth.
@@ -113,6 +127,9 @@ mod tests {
     fn places_turn_to_the_light() {
         for (i, p) in PLACES.iter().enumerate().filter(|(_, p)| !p.flies) {
             let land = there(p);
+            for size in [[300., 620.], [412., 915.], [768., 1024.], [800., 800.], [1280., 800.], [2560., 1080.]] {
+                assert!(seen(p, &land, p.hour, size).0.known.is_none(), "{} in {size:?}", p.name);
+            }
             for size in [[1080., 2340.], [1920., 1080.]] {
                 let (evening, own) = seen(p, &land, p.hour, size);
                 assert!(evening.known.is_none() && own > 0.4, "{} at {} h: worth {own}", p.name, p.hour);
@@ -136,9 +153,9 @@ mod tests {
     fn the_sun_stands_where_it_should() {
         for p in PLACES.iter().filter(|p| !p.flies) {
             let land = there(p);
-            let ground = ground(&land);
-            let sights =
-                [([1080., 2340.], 0.7), ([1920., 1080.], 0.3)].map(|(size, much)| (sight(p, size, &ground), much));
+            let ground = land.relief(0.);
+            let sights = [([1080., 2340.], 0.7), ([1920., 1080.], 0.3)]
+                .map(|(size, much)| (Sight::new(&lens(p, size, &ground), &ground), much));
             // the page shows a place at its own hour, so that matters most
             let hours = [(p.hour, 0.4), (16.3, 0.15), (16.8, 0.15), (17.2, 0.15), (17.6, 0.15)];
             let worth = |by: f32| {
@@ -186,5 +203,33 @@ mod tests {
         let first: std::collections::HashSet<_> = (0..30).map(|day| Round::new(day).next(0, 17.)).collect();
         println!("they begin with {first:?}");
         assert!(first.len() > 3);
+    }
+
+    /// Hardly ever the sun stands right beside a picture, or its edge cuts it, where one would only have to turn a little.
+    #[test]
+    fn the_edge_does_not_cut_the_sun() {
+        const SIZE: [f32; 2] = [1080., 2340.];
+        let (mut all, mut cut) = (0, 0);
+        for p in PLACES.iter().filter(|p| !p.flies) {
+            let land = there(p);
+            let ground = land.relief(0.);
+            for hour in (0..11).map(|k| 6.2 + 0.2 * k as f32).chain((0..16).map(|k| 15.5 + 0.2 * k as f32)) {
+                let lamp = Lamp::new(hour, p.noon);
+                let sun = |p: &Place| lamp.shows(&lens(p, SIZE, &ground), &ground);
+                let (is, worth) = seen(p, &land, hour, SIZE);
+                let most = [-5., 5.].map(|by| sun(&is.turned(by))).into_iter().fold(0., f32::max);
+                all += 1;
+                if most > sun(&is) + 0.5 {
+                    println!(
+                        "{} at {hour:.1} h, worth {worth:.2}: {:.2} of the sun and not {most:.2}",
+                        p.name,
+                        sun(&is)
+                    );
+                    cut += 1;
+                }
+            }
+        }
+        println!("{cut} of {all}");
+        assert!(cut * 50 < all);
     }
 }
