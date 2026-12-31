@@ -5,12 +5,18 @@ struct Post {
     size: vec4f,
     // how much of a new measurement counts, how bright all is wanted, seconds for the grain, how strong the glow is
     how: vec4f,
+    // how much is still to be seen of the picture before, and how bright all is: 0 is black
+    more: vec4f,
 }
 @group(0) @binding(0) var<uniform> post_: Post;
 @group(0) @binding(1) var picture: texture_2d<f32>;
 @group(0) @binding(2) var glow: texture_2d<f32>;
 @group(0) @binding(3) var measured: texture_2d<f32>;
 @group(0) @binding(4) var smooth_: sampler;
+// the picture before, with its glow, and how bright it was
+@group(1) @binding(0) var old_picture: texture_2d<f32>;
+@group(1) @binding(1) var old_glow: texture_2d<f32>;
+@group(1) @binding(2) var old_measured: texture_2d<f32>;
 
 struct Whole { @builtin(position) clip: vec4f, @location(0) uv: vec2f }
 @vertex
@@ -71,7 +77,7 @@ fn measure(in: Whole) -> @location(0) vec4f {
     return vec4f(sum.x / sum.y * share, 0.0, 0.0, share);
 }
 // The eye gets used to the dark, but not all the way: dark rooms stay darker than others.
-fn exposure() -> f32 { return post_.how.y * exp2(-0.62 * (textureLoad(measured, vec2i(0), 0).x + 0.7)); }
+fn exposure(measured_: f32) -> f32 { return post_.how.y * exp2(-0.62 * (measured_ + 0.7)); }
 
 // From light to what a screen shows, like film: bright things grow pale and never quite white.
 fn film(x: vec3f) -> vec3f { return 1.0 - exp(-x * (1.0 + 0.35 * x / (0.25 + x))); }
@@ -83,7 +89,14 @@ fn srgb(c: vec3f) -> vec3f {
 fn post(in: Whole) -> @location(0) vec4f {
     var c = unsqueeze(textureSampleLevel(picture, smooth_, in.uv, 0.0).xyz);
     c = mix(c, textureSampleLevel(glow, smooth_, in.uv, 0.0).xyz / 6.0, post_.how.w);
-    c *= exposure();
+    c *= exposure(textureLoad(measured, vec2i(0), 0).x);
+    let before = post_.more.x;
+    if (before > 0.0) {
+        var old = unsqueeze(textureSampleLevel(old_picture, smooth_, in.uv, 0.0).xyz);
+        old = mix(old, textureSampleLevel(old_glow, smooth_, in.uv, 0.0).xyz / 6.0, post_.how.w);
+        c = mix(c, old * exposure(textureLoad(old_measured, vec2i(0), 0).x), before);
+    }
+    c *= post_.more.y;
     let off = in.uv - 0.5;
     c *= 1.0 - 0.45 * dot(off, off);
     let by = above(c);

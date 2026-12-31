@@ -13,7 +13,8 @@ impl Form {
             Form::Door => 4,
             Form::Arch => 5,
             Form::Slot => 3,
-            Form::Open | Form::Moon | Form::Porthole => 6,
+            Form::Open | Form::Porthole => 6,
+            Form::Moon => 7,
             Form::Wide | Form::Water => 8 * wide - 2,
             Form::Window => 8 * wide - 3,
         }
@@ -54,12 +55,13 @@ pub fn open(works: &mut Works, door: &Door, rooms: [&Room; 2]) {
     match door.form {
         Form::Open => s.carve([-half, floor, 0], [half, roof, WALL]),
         Form::Door => s.carve([-half, floor, 0], [half, roof.min(floor + 14), WALL]),
-        Form::Slot => s.carve([-half, floor, 0], [half, (roof - 2).min(26), WALL]),
+        Form::Slot => s.carve([-half, floor, 0], [half, (roof - 2).clamp(15, 26), WALL]),
         Form::Arch => arch(&mut s, 0, 5, [floor, roof.min(15)], trims),
-        Form::Moon if roof >= 15 => {
-            s.tunnel(0., f64::from(floor) + 5.5, 6.4, floor, [0, WALL]);
+        // so large that nobody hits their head
+        Form::Moon if roof >= floor + 16 => {
+            s.tunnel(0., f64::from(floor) + 6.6, 7.2, floor, [0, WALL]);
         }
-        Form::Moon => s.carve([-4, floor, 0], [4, roof, WALL]),
+        Form::Moon => s.carve([-5, floor, 0], [5, roof, WALL]),
         Form::Wide if roof >= 15 && (door.cell[0] + door.cell[1]) % 2 == 0 => {
             s.carve([-half, floor, 0], [half, 15, WALL]);
             for lane in lanes.skip(1) {

@@ -14,6 +14,7 @@ const METER: usize = 4;
 struct Uniform {
     size: [f32; 4],
     how: [f32; 4],
+    more: [f32; 4],
 }
 
 /// How the picture is developed.
@@ -26,10 +27,17 @@ pub struct Develop {
     /// Seconds, for the grain.
     pub time: f64,
     pub glow: f64,
+    /// How much of the picture that was kept is still there, from 1 to 0.
+    pub before: f64,
+    /// 1 for a picture as it is, 0 for a black one.
+    pub shown: f64,
 }
 
 pub struct Post {
     layout: BindGroupLayout,
+    kept: BindGroupLayout,
+    /// The picture to dissolve from, its glow, and how bright it was. Or nothing.
+    before: BindGroup,
     shrink: RenderPipeline,
     halve: RenderPipeline,
     grow: RenderPipeline,
@@ -38,13 +46,14 @@ pub struct Post {
     uniform: Buffer,
     smooth: Sampler,
     /// One pixel: the logarithm of how bright it is.
-    meter: TextureView,
+    meter: Texture,
     dark: TextureView,
 }
 
 /// What depends on the size of the picture.
 pub struct Film {
     size: [f32; 4],
+    glow: Texture,
     levels: Vec<TextureView>,
     /// For the first step, those from each level to the next, back again, the meter, and the last step.
     first: BindGroup,
@@ -60,11 +69,14 @@ impl Post {
             gpu.module("post", &[&brighter, include_str!("shaders/common.wgsl"), include_str!("shaders/post.wgsl")]);
         let kinds = [Kind::Uniform, Kind::Texture, Kind::Texture, Kind::Texture, Kind::Sampler];
         let layout = gpu.layout("post", ShaderStages::FRAGMENT, &kinds);
+        let kept = gpu.layout("kept", ShaderStages::FRAGMENT, &[Kind::Texture; 3]);
         let look = |name, blend, target: TextureFormat| {
-            gpu.pipeline(&Look { blend, ..Look::picture(name, &module, name, &[&layout], &[target]) })
+            let layouts: &[&BindGroupLayout] = if name == "post" { &[&layout, &kept] } else { &[&layout] };
+            gpu.pipeline(&Look { blend, ..Look::picture(name, &module, name, layouts, &[target]) })
         };
-        let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
-        let one = |name| gpu.texture(&plain(name, [1, 1, 1], LIGHT, usage)).create_view(&Default::default());
+        let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC;
+        let one = |name| gpu.texture(&plain(name, [1, 1, 1], LIGHT, usage));
+        let dark = one("nothing").create_view(&Default::default());
         Self {
             shrink: look("shrink", Blend::Over, LIGHT),
             halve: look("halve", Blend::Over, LIGHT),
@@ -74,7 +86,9 @@ impl Post {
             uniform: gpu.buffer("post", BufferUsages::UNIFORM, size_of::<Uniform>() as u64),
             smooth: gpu.sampler("smooth", false, 1),
             meter: one("meter"),
-            dark: one("nothing"),
+            before: gpu.bind("kept", &kept, &[view(&dark), view(&dark), view(&dark)]),
+            dark,
+            kept,
             layout,
         }
     }
@@ -83,13 +97,14 @@ impl Post {
     pub fn film(&self, gpu: &Gpu, picture: &TextureView, size: [u32; 2]) -> Film {
         let [w, h] = size.map(|n| f64::from(n.max(1)));
         let small = [w, h].map(|n| (n * GLOW / w.max(h)).round().max(1.) as u32);
-        let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
-        let levels: Vec<_> = (0..LEVELS)
+        let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC;
+        let textures: Vec<_> = (0..LEVELS)
             .map(|i| {
                 let [w, h] = small.map(|n| (n >> i).max(1));
-                gpu.texture(&plain("glow", [w, h, 1], LIGHT, usage)).create_view(&Default::default())
+                gpu.texture(&plain("glow", [w, h, 1], LIGHT, usage))
             })
             .collect();
+        let levels: Vec<_> = textures.iter().map(|t| t.create_view(&Default::default())).collect();
         let bind = |from: &TextureView, glow: &TextureView, meter: &TextureView| {
             let all = [self.uniform.as_entire_binding(), view(from), view(glow), view(meter), sampler(&self.smooth)];
             gpu.bind("post", &self.layout, &all)
@@ -99,14 +114,34 @@ impl Post {
             first: bind(picture, &self.dark, &self.dark),
             down: levels.iter().map(|l| bind(l, &self.dark, &self.dark)).collect(),
             meter: bind(&levels[METER], &self.dark, &self.dark),
-            last: bind(picture, &levels[0], &self.meter),
+            last: bind(picture, &levels[0], &self.meter.create_view(&Default::default())),
+            glow: textures[0].clone(),
             levels,
         }
     }
 
+    /// Keeps the last picture, to dissolve from it. `picture`: what the maze was drawn on.
+    pub fn keep(&mut self, gpu: &Gpu, picture: &Texture, film: &Film) {
+        let mut encoder = gpu.encoder("keep");
+        let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
+        let copies = [picture, &film.glow, &self.meter].map(|from| {
+            let to = gpu.texture(&plain("kept", [from.width(), from.height(), 1], from.format(), usage));
+            encoder.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), from.size());
+            to.create_view(&Default::default())
+        });
+        gpu.queue.submit([encoder.finish()]);
+        self.before = gpu.bind("kept", &self.kept, &copies.each_ref().map(view));
+    }
+    /// It is not needed any more.
+    pub fn forget(&mut self, gpu: &Gpu) {
+        self.before = gpu.bind("kept", &self.kept, &[view(&self.dark), view(&self.dark), view(&self.dark)]);
+    }
+
     pub fn draw(&self, gpu: &Gpu, encoder: &mut CommandEncoder, film: &Film, to: &TextureView, how: Develop) {
         let more = [how.ease, how.exposure, how.time.rem_euclid(10.), how.glow].map(|v| v as f32);
-        gpu.write(&self.uniform, 0, &[Uniform { size: film.size, how: more }]);
+        let rest = [how.before, how.shown, 0., 0.].map(|v| v as f32);
+        gpu.write(&self.uniform, 0, &[Uniform { size: film.size, how: more, more: rest }]);
+        let meter = self.meter.create_view(&Default::default());
         let mut step = |label, look: &RenderPipeline, from: &BindGroup, to: &TextureView, keep: bool| {
             let mut target = paint(to, None);
             if keep {
@@ -115,13 +150,16 @@ impl Post {
             let mut pass = gpu.draw(encoder, label, &[Some(target)], None);
             pass.set_pipeline(look);
             pass.set_bind_group(0, from, &[]);
+            if label == "post" {
+                pass.set_bind_group(1, &self.before, &[]);
+            }
             pass.draw(0..3, 0..1);
         };
         step("glow", &self.shrink, &film.first, &film.levels[0], false);
         for i in 1..LEVELS {
             step("glow", &self.halve, &film.down[i - 1], &film.levels[i], false);
         }
-        step("meter", &self.measure, &film.meter, &self.meter, true);
+        step("meter", &self.measure, &film.meter, &meter, true);
         for i in (1..LEVELS).rev() {
             step("glow", &self.grow, &film.down[i], &film.levels[i - 1], true);
         }

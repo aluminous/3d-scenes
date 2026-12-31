@@ -27,24 +27,26 @@ struct Places { all: array<vec4f, 64> }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<uniform> tables: Tables;
 @group(0) @binding(2) var<uniform> places: Places;
-@group(0) @binding(3) var light_: texture_2d_array<f32>;
-@group(0) @binding(4) var path_: texture_2d_array<f32>;
-@group(0) @binding(5) var net_a: texture_2d<f32>;
-@group(0) @binding(6) var net_b: texture_2d<f32>;
-@group(0) @binding(7) var coarse_: texture_2d<f32>;
-@group(0) @binding(8) var fine_: texture_2d<f32>;
-@group(0) @binding(9) var shade_: texture_depth_2d_array;
-@group(0) @binding(10) var panes_: texture_depth_2d;
-@group(0) @binding(11) var smooth_: sampler;
-@group(0) @binding(12) var again: sampler;
-@group(0) @binding(13) var compare_: sampler_comparison;
+@group(0) @binding(3) var net_a: texture_2d<f32>;
+@group(0) @binding(4) var net_b: texture_2d<f32>;
+@group(0) @binding(5) var coarse_: texture_2d<f32>;
+@group(0) @binding(6) var fine_: texture_2d<f32>;
+@group(0) @binding(7) var shade_: texture_depth_2d_array;
+@group(0) @binding(8) var panes_: texture_depth_2d;
+@group(0) @binding(9) var smooth_: sampler;
+@group(0) @binding(10) var again: sampler;
+@group(0) @binding(11) var compare_: sampler_comparison;
 
-@group(1) @binding(0) var mirror: texture_2d<f32>;
-@group(1) @binding(1) var mirror_depth: texture_depth_2d;
-@group(1) @binding(2) var under: texture_2d<f32>;
-@group(1) @binding(3) var under_depth: texture_depth_2d;
-@group(1) @binding(4) var<storage, read> world: array<vec4u>;
-@group(1) @binding(5) var<storage, read> probes: array<u32>;
+// what is known about the part of the maze that is shown
+@group(1) @binding(0) var light_: texture_2d_array<f32>;
+@group(1) @binding(1) var path_: texture_2d_array<f32>;
+@group(1) @binding(2) var<storage, read> world: array<vec4u>;
+@group(1) @binding(3) var<storage, read> probes: array<u32>;
+
+@group(2) @binding(0) var mirror: texture_2d<f32>;
+@group(2) @binding(1) var mirror_depth: texture_depth_2d;
+@group(2) @binding(2) var under: texture_2d<f32>;
+@group(2) @binding(3) var under_depth: texture_depth_2d;
 
 const DENSE = 1.333;
 const NEAR = 0.4;

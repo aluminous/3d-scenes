@@ -1,0 +1,291 @@
+//! Whoever wanders through the maze: walks on its floors, up steps and down into the water, swims where that is deep, and climbs
+//! out again at any edge.
+
+use crate::math::*;
+use crate::solid::stack;
+use crate::tiles::*;
+
+/// What one walks on.
+pub trait Ground {
+    /// The solid tiles of a column, a bit for each (see [`stack`]).
+    fn column(&self, x: i32, z: i32) -> u128;
+}
+
+/// How high the eyes are above the feet.
+pub const EYE: f64 = 10.8;
+/// Half as wide as one is, and how high.
+const WIDE: f64 = 2.;
+const TALL: f64 = 12.4;
+/// How high up one steps: usually, and out of the water, which carries one.
+const STEP: f64 = 2.3;
+const LIFT: f64 = 3.3;
+/// From deep water one climbs onto whatever is no higher than this.
+const LEDGE: f64 = 2.2;
+/// Where the feet are while one swims.
+const AFLOAT: f64 = -8.9;
+/// How fast one falls, for every second.
+const FALL: f64 = 65.;
+
+/// Up to where something may be to step onto it.
+fn reach(feet: f64) -> f64 {
+    match feet {
+        f if f < -2.5 => LEDGE,
+        f if f < 0. => f + LIFT,
+        f => f + STEP,
+    }
+}
+/// Whatever stands in the way of somebody whose feet are at this height.
+fn blocks(feet: f64) -> u128 {
+    stack(reach(feet).floor() as i32, (feet.max(AFLOAT) + TALL).ceil() as i32)
+}
+
+/// The columns that a disc touches.
+fn under([x, z]: [f64; 2], r: f64) -> impl Iterator<Item = [i32; 2]> {
+    let [a, b, c, d] = [x - r, x + r, z - r, z + r].map(|v| v.floor() as i32);
+    (c..=d).flat_map(move |j| (a..=b).map(move |i| [i, j])).filter(move |&[i, j]| {
+        let off = |p: f64, n: i32| p - clamp(p, f64::from(n), f64::from(n + 1));
+        off(x, i).hypot(off(z, j)) < r
+    })
+}
+
+/// The floor under somebody at a place whose feet are at this height, or what can be stepped onto from there.
+pub fn floor(ground: &dyn Ground, at: [f64; 2], feet: f64) -> f64 {
+    let below = stack(LOW, (reach(feet) + 1e-6).floor() as i32);
+    let tops = under(at, 0.9).map(|[x, z]| 128 - (ground.column(x, z) & below).leading_zeros() as i32);
+    f64::from(tops.max().unwrap_or(0) + LOW)
+}
+
+/// Whether somebody can be there: how high their feet are then.
+pub fn stands(ground: &dyn Ground, at: [f64; 2], from: f64) -> Option<f64> {
+    let feet = floor(ground, at, from).max(AFLOAT);
+    let free = under(at, WIDE - 0.05).all(|[x, z]| ground.column(x, z) & blocks(feet) == 0);
+    free.then_some(feet)
+}
+
+pub struct Body {
+    /// Where the feet are.
+    pub at: V3,
+    /// Along x and z, in tiles a second.
+    pub speed: [f64; 2],
+    fall: f64,
+    /// How high the eyes are. They follow the feet softly.
+    eyes: f64,
+    /// Steps taken so far, and seconds spent in water.
+    pub steps: f64,
+    swum: f64,
+    /// How hard one hit the water with this step, if so.
+    pub splash: f64,
+}
+
+impl Body {
+    /// Somebody who stands at a place, as high as the floor below `eye` is.
+    pub fn at(ground: &dyn Ground, eye: V3) -> Self {
+        let place = [eye[0], eye[2]];
+        let feet = floor(ground, place, eye[1] - EYE).max(AFLOAT);
+        let at = [eye[0], feet, eye[2]];
+        Self { at, speed: [0.; 2], fall: 0., eyes: eye[1].max(feet + EYE - 1.), steps: 0., swum: 0., splash: 0. }
+    }
+    /// Somebody who falls from somewhere.
+    pub fn falling(at: V3, speed: V3) -> Self {
+        let feet = [at[0], at[1] - EYE, at[2]];
+        Self { at: feet, speed: [speed[0], speed[2]], fall: speed[1], eyes: at[1], steps: 0., swum: 0., splash: 0. }
+    }
+    pub fn eye(&self) -> V3 {
+        // a little up and down with every step, and with the water
+        let pace = (self.speed[0].hypot(self.speed[1]) / 9.).min(1.2);
+        let wet = self.depth();
+        let step = (self.steps * TAU).cos() * 0.11 * pace * (1. - wet);
+        let wave = ((self.swum * 1.9).sin() * 0.22 + (self.swum * 1.23).sin() * 0.12) * wet;
+        [self.at[0], self.eyes + step + wave, self.at[2]]
+    }
+    /// 0 on dry floors, 1 where one swims.
+    pub fn depth(&self) -> f64 {
+        sstep(0., AFLOAT, self.at[1])
+    }
+    /// Whether nothing holds the feet.
+    pub fn falls(&self) -> bool {
+        self.fall < -8. && self.at[1] > 0.
+    }
+
+    /// Goes on for `dt` seconds. `want`: how fast one would like to go along x and z, on dry ground.
+    pub fn step(&mut self, ground: &dyn Ground, want: [f64; 2], dt: f64) {
+        // water slows one down, and so does climbing
+        let slow = mix(1., 0.55, self.depth()) * (1. - 0.75 * sstep(2., 8., self.at[1] + EYE - self.eyes));
+        let grip = if self.falls() { 0.8 } else { mix(9., 3., self.depth()) };
+        for (is, to) in self.speed.iter_mut().zip(want) {
+            *is += (to * slow - *is) * (1. - (-dt * grip).exp());
+        }
+        let far = self.speed[0].hypot(self.speed[1]) * dt;
+        let parts = (far / 0.7).ceil().max(1.);
+        for _ in 0..parts as i32 {
+            let to = [0, 1].map(|i| self.at[i * 2] + self.speed[i] * dt / parts);
+            let free = clear(ground, to, self.at[1]);
+            (self.at[0], self.at[2]) = (free[0], free[1]);
+            let floor = floor(ground, free, self.at[1]);
+            // steps are climbed at once, only the eyes take their time
+            if floor > self.at[1] {
+                (self.at[1], self.fall) = (floor, 0.);
+            }
+        }
+        self.sink(floor(ground, [self.at[0], self.at[2]], self.at[1]), dt);
+
+        // what one sees goes up steps softly, and out of the water with some effort
+        let to = (self.at[1] + EYE - self.eyes) * (1. - (-dt * 10.).exp());
+        self.eyes = (self.eyes + clamp(to, -60. * dt, 15. * dt)).max(1.4);
+        let pace = self.speed[0].hypot(self.speed[1]);
+        self.steps += pace * dt / 5.2;
+        self.swum += dt;
+    }
+
+    /// Down to the floor, or as deep as one goes under.
+    fn sink(&mut self, floor: f64, dt: f64) {
+        self.splash = 0.;
+        let was = self.at[1];
+        for _ in 0..4 {
+            let dt = dt / 4.;
+            // short steps down are taken as steps
+            if self.at[1] - floor < 2.1 && self.at[1] >= 0. && self.fall > -6. {
+                self.at[1] = floor.max(self.at[1] - 20. * dt);
+                continue;
+            }
+            let y = self.at[1];
+            // water carries whoever is deep enough in it
+            let pull = if y < 0. { clamp((AFLOAT - y) / -AFLOAT, -1., 1.) } else { -1. };
+            self.fall += pull * FALL * dt;
+            if y < 0. {
+                self.fall *= (-dt * 5.).exp();
+            }
+            self.at[1] = y + self.fall * dt;
+            if self.at[1] <= floor {
+                (self.at[1], self.fall) = (floor, 0.);
+            }
+        }
+        if was >= 0. && self.at[1] < 0. {
+            self.splash = (-self.fall / 20.).min(1.6);
+        }
+    }
+}
+
+/// The nearest place outside of all walls.
+fn clear(ground: &dyn Ground, mut p: [f64; 2], feet: f64) -> [f64; 2] {
+    let walls = blocks(feet);
+    for _ in 0..6 {
+        // the nearest tile first: then the others along the same wall are far enough away
+        let mut near = (WIDE - 1e-6, [0.; 2]);
+        for [x, z] in under(p, WIDE) {
+            if ground.column(x, z) & walls == 0 {
+                continue;
+            }
+            let off = |p: f64, n: i32| p - clamp(p, f64::from(n), f64::from(n + 1));
+            let mut way = [off(p[0], x), off(p[1], z)];
+            let mut far = way[0].hypot(way[1]);
+            if far < 1e-9 {
+                // in the middle of one: out by the nearest side
+                let [a, b] = [p[0] - f64::from(x) - 0.5, p[1] - f64::from(z) - 0.5];
+                way = if a.abs() > b.abs() { [a.signum(), 0.] } else { [0., b.signum()] };
+                far = -0.5;
+            } else {
+                way = way.map(|v| v / far);
+            }
+            if far < near.0 {
+                near = (far, way);
+            }
+        }
+        if near.1 == [0.; 2] {
+            break;
+        }
+        for i in 0..2 {
+            p[i] += near.1[i] * (WIDE - near.0);
+        }
+    }
+    p
+}
+
+/// The maze without a graphics card: chunks are built when somebody asks for them.
+#[cfg(test)]
+pub mod testing {
+    use super::*;
+    use crate::near::Maze as _;
+    use crate::{maze::Maze, solid::Solid};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    pub struct Land<'a> {
+        pub maze: &'a Maze,
+        chunks: RefCell<HashMap<[i32; 2], Rc<Solid>>>,
+    }
+    impl<'a> Land<'a> {
+        pub fn new(maze: &'a Maze) -> Self {
+            Self { maze, chunks: RefCell::default() }
+        }
+    }
+    impl Ground for Land<'_> {
+        fn column(&self, x: i32, z: i32) -> u128 {
+            let at = [x, z].map(|n| n.div_euclid(CHUNK));
+            if let Some(c) = self.chunks.borrow().get(&at) {
+                return c.column(x, z);
+            }
+            let solid = Rc::new(self.maze.build(at).solid);
+            self.chunks.borrow_mut().insert(at, solid.clone());
+            solid.column(x, z)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A hall with a pool from x 20 to 40, steps into it at x 20 to 24, and a wall at x 60.
+    struct Hall;
+    impl Ground for Hall {
+        fn column(&self, x: i32, _: i32) -> u128 {
+            let top = match x {
+                20..=21 => -1,
+                22..=23 => -3,
+                24..=39 => -14,
+                60.. => 40,
+                _ => 1,
+            };
+            stack(LOW, top)
+        }
+    }
+
+    fn walk(body: &mut Body, want: [f64; 2], seconds: f64) -> f64 {
+        let mut low = f64::MAX;
+        for _ in 0..(seconds * 60.) as i32 {
+            body.step(&Hall, want, 1. / 60.);
+            low = low.min(body.eye()[1]);
+        }
+        low
+    }
+
+    #[test]
+    fn one_walks_into_the_water_swims_and_climbs_out() {
+        let mut body = Body::at(&Hall, [5., 12., 0.5]);
+        assert_eq!(body.at[1], 1.);
+        walk(&mut body, [8., 0.], 3.);
+        assert!(body.at[0] > 22. && body.at[1] < -2., "{:?}", body.at);
+        let low = walk(&mut body, [8., 0.], 2.);
+        assert!((AFLOAT - body.at[1]).abs() < 1.5 && low > 1., "{:?} {low}", body.at);
+        walk(&mut body, [8., 0.], 5.);
+        assert!(body.at[0] > 40. && body.at[1] == 1., "{:?}", body.at);
+        walk(&mut body, [8., 1.], 6.);
+        // at the wall one stops, and slides along it
+        assert!((body.at[0] - 58.).abs() < 1e-3 && body.at[2] > 3., "{:?}", body.at);
+        assert!((body.eye()[1] - 11.8).abs() < 0.3);
+    }
+
+    #[test]
+    fn whoever_falls_into_deep_water_comes_up_again() {
+        let mut body = Body::falling([30., 12., 0.5], [0., -20., 0.]);
+        let mut splash = 0f64;
+        for _ in 0..240 {
+            body.step(&Hall, [0.; 2], 1. / 60.);
+            splash = splash.max(body.splash);
+        }
+        assert!(splash > 0.5);
+        assert!((body.at[1] - AFLOAT).abs() < 0.2, "{:?}", body.at);
+    }
+}

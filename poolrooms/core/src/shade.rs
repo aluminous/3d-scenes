@@ -27,8 +27,8 @@ pub struct Shade {
     heights: [TextureView; 2],
     side: u32,
     uniform: Buffer,
-    /// Where it has its middle, and which chunks were in it.
-    drawn: Option<([f64; 2], Vec<[i32; 2]>)>,
+    /// Where it has its middle, where counting begins, and which chunks were in it.
+    drawn: Option<([[f64; 2]; 2], Vec<[i32; 2]>)>,
     all: BindGroup,
     above: [BindGroup; 2],
     panes: [RenderPipeline; 2],
@@ -92,6 +92,11 @@ impl Shade {
         &self.heights[1]
     }
 
+    /// What is shown now is somewhere else.
+    pub fn forget(&mut self) {
+        self.drawn = None;
+    }
+
     /// Brings it up to date. `eye`: x and z in the maze. `base`: where the graphics card begins to count. Returns the way into it.
     pub fn draw(
         &mut self,
@@ -108,7 +113,7 @@ impl Shade {
         gpu.write(&self.uniform, 0, &[Uniform { clip, sun: [x, y, z, 0.] }]);
         let mut there: Vec<_> = seen.iter().map(|c| c.at).collect();
         there.sort();
-        let now = Some((mid, there));
+        let now = Some(([mid, base], there));
         if self.drawn == now {
             return clip;
         }

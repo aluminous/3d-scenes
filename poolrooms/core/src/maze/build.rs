@@ -1,6 +1,6 @@
 //! Builds the maze, chunk by chunk, from its plan.
 
-use super::plan::{Door, Level, Plan, Room, N};
+use super::plan::{Door, Form, Level, Plan, Room, N};
 use crate::bake::Sun;
 use crate::chance::Chance;
 use crate::math::*;
@@ -11,6 +11,19 @@ use crate::tiles::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+
+/// A room of the maze: the block it is in, and its number there.
+pub type Place = ([i32; 2], usize);
+
+/// A way out of a room.
+#[derive(Clone, Copy, Debug)]
+pub struct Exit {
+    pub to: Place,
+    /// The middle of the opening, x and z, and which way it leads.
+    pub mid: [f64; 2],
+    pub out: [f64; 2],
+    pub form: Form,
+}
 
 /// One level of the maze, as far as anybody has asked for it.
 pub struct Maze {
@@ -39,13 +52,42 @@ impl Maze {
         plans.entry(block).or_insert_with(|| Rc::new(self.level.plan(block))).clone()
     }
     /// The room at a place, x and z in tiles.
-    pub fn room_at(&self, at: [f64; 2]) -> Option<(Rc<Plan>, usize)> {
-        let cell = at.map(|v| (v / f64::from(CELL)).floor() as i32);
-        let plan = self.plan(cell.map(|n| n.div_euclid(N)));
-        let id = plan.room_at(cell)?;
-        Some((plan, id))
+    pub fn room_at(&self, at: [f64; 2]) -> Option<Place> {
+        self.room_of(at.map(|v| (v / f64::from(CELL)).floor() as i32))
     }
-
+    fn room_of(&self, cell: [i32; 2]) -> Option<Place> {
+        let block = cell.map(|n| n.div_euclid(N));
+        Some((block, self.plan(block).room_at(cell)?))
+    }
+    /// All ways out of a room that one can walk or swim.
+    pub fn exits(&self, (block, id): Place) -> Vec<Exit> {
+        let plan = self.plan(block);
+        let mut exits = Vec::new();
+        for door in plan.doors.iter().filter(|d| d.form.lets_through()) {
+            let Some(end) = door.rooms.iter().position(|&r| r == Some(id)) else { continue };
+            // the cell on the other side
+            let mut cell = door.cell;
+            cell[door.way] -= end as i32;
+            let to = match door.rooms[1 - end] {
+                Some(other) => Some((block, other)),
+                None => self.room_of(cell),
+            };
+            let Some(to) = to else { continue };
+            // wide openings have columns in them, and canals water: there is a way beside it
+            let lanes: Vec<i32> = match door.form {
+                Form::Water => vec![CELL - 10, CELL + 10],
+                _ => (0..door.wide).map(|i| i * CELL + CELL / 2).collect(),
+            };
+            for lane in lanes {
+                let mut mid = door.cell.map(|n| f64::from(n * CELL));
+                mid[1 - door.way] += f64::from(lane);
+                let mut out = [0.; 2];
+                out[door.way] = 1. - 2. * end as f64;
+                exits.push(Exit { to, mid, out, form: door.form });
+            }
+        }
+        exits
+    }
     /// All openings of a room, and which of them leads to the street.
     fn gaps(plan: &Plan, id: usize) -> (Vec<Gap>, Option<usize>) {
         let room = &plan.rooms[id];
@@ -82,6 +124,13 @@ impl Maze {
         if let Some(low) = other.room_at(cell) {
             doors::open(works, door, [&other.rooms[low], high]);
         }
+    }
+
+    /// What there is to see in one room.
+    pub fn sights(&self, (block, id): Place) -> Works {
+        let mut works = Works::survey();
+        self.room(&mut works, &self.plan(block), id);
+        works
     }
 
     /// Good places for pictures in a block, the best first.

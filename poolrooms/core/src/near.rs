@@ -7,9 +7,11 @@ use crate::gpu::*;
 use crate::lists::{slot, Lists, ACROSS, PROBE_BYTES};
 use crate::math::*;
 use crate::mesh::{mesh, Glowing, Mesh};
+use crate::scene::Eye;
 use crate::site::{Lamp, Spot, Thing, Works};
 use crate::solid::stack;
 use crate::tiles::*;
+use crate::walk::Ground;
 use wgpu::*;
 
 /// Whatever the maze is made of: everything built in the chunk at this place, counted in chunks.
@@ -124,10 +126,14 @@ pub struct Near {
     /// The first of the chunks that are near.
     corner: [i32; 2],
     chunks: Vec<Option<Chunk>>,
-    pub pictures: Pictures,
+    pictures: Pictures,
+    /// All that shaders have to know of it.
+    pub group: BindGroup,
     /// Layers of the pictures that nobody uses.
     spare: Vec<u32>,
     measuring: Option<Measuring>,
+    /// The only chunks that need light, for somebody who does not move.
+    wanted: Option<Vec<[i32; 2]>>,
 }
 
 /// Chunks up to this many rows from the edge of the window are not drawn: their light comes from what is around them.
@@ -136,13 +142,23 @@ const RIM: i32 = 1;
 const LAYERS: u32 = ((ACROSS - 2 * RIM) * (ACROSS - 2 * RIM) + 8) as u32;
 
 impl Near {
-    pub fn new(gpu: &Gpu, baker: &Baker, eye: [f64; 2]) -> Self {
+    /// What is in `group`.
+    pub fn kinds() -> [Kind; 4] {
+        [Kind::Layers, Kind::Layers, Kind::List, Kind::List]
+    }
+    /// `layout`: of `group`, see [`Near::kinds`].
+    pub fn new(gpu: &Gpu, baker: &Baker, layout: &BindGroupLayout, eye: [f64; 2]) -> Self {
+        let pictures = baker.pictures(gpu, LAYERS);
+        let (light, path) = (stack_of(&pictures.light), stack_of(&pictures.path));
+        let all = [view(&light), view(&path), pictures.world.as_entire_binding(), pictures.probes.as_entire_binding()];
         Self {
             corner: eye.map(|v| (v / f64::from(CHUNK)).round() as i32 - ACROSS / 2),
             chunks: (0..ACROSS * ACROSS).map(|_| None).collect(),
-            pictures: baker.pictures(gpu, LAYERS),
+            group: gpu.bind("near", layout, &all),
+            pictures,
             spare: (0..LAYERS).rev().collect(),
             measuring: None,
+            wanted: None,
         }
     }
 
@@ -151,7 +167,7 @@ impl Near {
         self.corner = eye.map(|v| (v / f64::from(CHUNK)).round() as i32 - ACROSS / 2);
         self.chunks.iter_mut().for_each(|c| *c = None);
         self.spare = (0..LAYERS).rev().collect();
-        self.measuring = None;
+        (self.measuring, self.wanted) = (None, None);
     }
 
     /// Where the graphics card begins to count tiles. What it knows repeats after [`WINDOW`], so this only changes by that much.
@@ -208,8 +224,7 @@ impl Near {
         let far = |at: [i32; 2]| -> f64 {
             (0..2).map(|i| ((f64::from(at[i]) + 0.5) * f64::from(CHUNK) - eye[i]).powi(2)).sum()
         };
-        let all = (0..ACROSS * ACROSS).map(|i| [self.corner[0] + i % ACROSS, self.corner[1] + i / ACROSS]);
-        let missing = all.filter(|at| self.there(*at).is_none()).min_by(|a, b| far(*a).total_cmp(&far(*b)));
+        let missing = self.window().filter(|at| self.there(*at).is_none()).min_by(|a, b| far(*a).total_cmp(&far(*b)));
         if let Some(at) = missing {
             self.build(gpu, baker, maze, at);
             return true;
@@ -301,7 +316,8 @@ impl Near {
 
     /// The chunk that is to be measured next: the nearest one that has no light yet.
     fn next(&self, far: &impl Fn([i32; 2]) -> f64) -> Option<[i32; 2]> {
-        let dark = self.chunks().filter(|c| c.layer.is_none() && self.within(c.at, RIM));
+        let wanted = |at: [i32; 2]| self.wanted.as_ref().is_none_or(|w| w.contains(&at));
+        let dark = self.chunks().filter(|c| c.layer.is_none() && self.within(c.at, RIM) && wanted(c.at));
         dark.map(|c| c.at).min_by(|a, b| far(*a).total_cmp(&far(*b)))
     }
 
@@ -386,16 +402,99 @@ impl Near {
         Some(took + 1.)
     }
 
+    /// Whether all chunks are there.
+    pub fn built(&self) -> bool {
+        self.chunks.iter().zip(self.window()).all(|(_, at)| self.there(at).is_some())
+    }
+    fn window(&self) -> impl Iterator<Item = [i32; 2]> {
+        let [x, z] = self.corner;
+        (0..ACROSS * ACROSS).map(move |i| [x + i % ACROSS, z + i / ACROSS])
+    }
+
     /// How much of what is within `radius` tiles has its light, from 0 to 1.
     pub fn ready(&self, eye: [f64; 2], radius: f64) -> f64 {
         let near = |i: usize, n: i32| {
             let lo = f64::from(n * CHUNK);
             (lo - eye[i]).max(eye[i] - lo - f64::from(CHUNK)) < radius
         };
-        let all = (0..ACROSS * ACROSS).map(|i| [self.corner[0] + i % ACROSS, self.corner[1] + i / ACROSS]);
-        let asked: Vec<_> = all.filter(|at| self.within(*at, RIM) && near(0, at[0]) && near(1, at[1])).collect();
+        let asked: Vec<_> = match &self.wanted {
+            Some(all) => all.clone(),
+            None => self.window().filter(|at| self.within(*at, RIM) && near(0, at[0]) && near(1, at[1])).collect(),
+        };
         let done = asked.iter().filter(|at| self.there(**at).is_some_and(|c| c.layer.is_some())).count();
         done as f64 / asked.len().max(1) as f64
+    }
+
+    /// From now on only what can be seen from one place gets its light, or everything near again.
+    pub fn stay(&mut self, eye: Option<(&Eye, f64)>) {
+        self.wanted = eye.map(|(eye, aspect)| self.visible(eye, aspect));
+    }
+    pub fn stays(&self) -> bool {
+        self.wanted.is_some()
+    }
+    /// The chunks that somebody sees, also in the water. `aspect`: how many times as wide as high the picture is.
+    fn visible(&self, eye: &Eye, aspect: f64) -> Vec<[i32; 2]> {
+        let mut seen: Vec<[i32; 2]> = Vec::new();
+        let ahead = ahead(eye.turn, eye.up);
+        let right = norm(cross(ahead, [0., 1., 0.]));
+        let up = cross(right, ahead);
+        // a little more, as the view may turn a little
+        let high = (eye.fov / 2. + 0.1).tan();
+        const ROWS: i32 = 56;
+        let across = (f64::from(ROWS) * aspect.clamp(0.3, 4.)) as i32;
+        for j in 0..=ROWS {
+            for i in 0..=across {
+                let [x, y] = [(i, across), (j, ROWS)].map(|(n, of)| 2. * f64::from(n) / f64::from(of) - 1.);
+                let way = add(ahead, add(mul(right, x * high * aspect), mul(up, y * high)));
+                self.look_along(eye.at, norm(way), &mut |at| {
+                    if !seen.contains(&at) {
+                        seen.push(at);
+                    }
+                });
+            }
+        }
+        seen
+    }
+    /// Follows a ray until it meets something solid, and once more where water throws it back. Tells all chunks it comes through.
+    fn look_along(&self, from: V3, way: V3, see: &mut impl FnMut([i32; 2])) {
+        let (mut o, mut d, mut mirrored) = (from, way, false);
+        let mut left = 160.;
+        'ray: loop {
+            let mut t = 0.;
+            let mut water = None;
+            while t < left {
+                let p = add(o, mul(d, t + 1e-5));
+                let [x, z] = [p[0], p[2]].map(|v| v.floor() as i32);
+                see([x, z].map(|n| n.div_euclid(CHUNK)));
+                let end = |i: usize, n: i32| match d[i] {
+                    v if v > 1e-9 => (f64::from(n + 1) - o[i]) / v,
+                    v if v < -1e-9 => (f64::from(n) - o[i]) / v,
+                    _ => f64::MAX,
+                };
+                let next = end(0, x).min(end(2, z)).min(left).max(t + 1e-4);
+                let (a, b) = (o[1] + d[1] * t, o[1] + d[1] * next);
+                if self.column(x, z) & stack(a.min(b).floor() as i32, a.max(b).floor() as i32 + 1) != 0 {
+                    break;
+                }
+                if a >= 0. && b < 0. {
+                    water = Some(-o[1] / d[1]);
+                }
+                t = next;
+            }
+            match water {
+                Some(at) if !mirrored => {
+                    (o, d, mirrored) = (add(o, mul(d, at)), [d[0], -d[1], d[2]], true);
+                    left -= at;
+                }
+                _ => break 'ray,
+            }
+        }
+    }
+}
+
+impl Ground for Near {
+    fn column(&self, x: i32, z: i32) -> u128 {
+        Near::column(self, x, z)
     }
 }
 
