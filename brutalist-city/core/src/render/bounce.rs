@@ -10,10 +10,10 @@ use crate::math::Vec3;
 use wgpu::*;
 
 /// Points along the avenue, up, and across, and how far they are apart in meters.
-const POINTS: [u32; 3] = [64, 12, 24];
-const APART: f64 = 6.;
+pub const POINTS: [u32; 3] = [64, 12, 24];
+pub const APART: f64 = 6.;
 /// How many share a job in the shader, up and across.
-const JOB: [u32; 2] = [4, 8];
+pub const JOB: [u32; 2] = [4, 8];
 /// How many slices take another look in a frame, and how much of what they knew stays at most.
 const AGAIN: usize = 4;
 const KEEP: f32 = 0.8;

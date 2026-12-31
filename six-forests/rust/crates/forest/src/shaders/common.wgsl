@@ -1,7 +1,6 @@
 // Lighting shared by every material: one sun (or moon), sky light, lamps, shadows, clouds, wind.
 #include frame
-const HALF = 768.0;  // the map reaches this far from its middle, in metres
-const CELL = 1.5;
+// The map reaches HALF metres from its middle, and is CELL metres fine: see `numbers` in ../gpu/shader.rs
 
 @group(0) @binding(1) var s_lin: sampler;             // smooth, clamped
 @group(0) @binding(2) var s_rep: sampler;             // smooth, repeating
@@ -41,7 +40,6 @@ fn unpack_slope(t: vec2f, least: f32) -> vec3f {
   let n = t * 2.0 - 1.0;
   return vec3f(n.x, sqrt(max(least, 1.0 - dot(n, n))), n.y);
 }
-fn normal_at(p: vec2f) -> vec3f { return unpack_slope(textureSampleLevel(t_nr, s_lin, normal_uv(p), 0.0).xy, 0.01); }
 
 // ---- wind: a slow gust field travelling downwind
 fn gust(p: vec2f) -> f32 {

@@ -16,9 +16,10 @@ use wgpu::*;
 
 /// Lamps that can be lit at a time, those of cars among them.
 pub const MOST_LAMPS: usize = 400;
-/// Pixels across a tile of the picture, which has a bit for each lamp: see shaders/lamp.wgsl.
-const TILE: u32 = 32;
-const TILE_BYTES: u64 = MOST_LAMPS.div_ceil(32) as u64 * 4;
+/// Pixels across a tile of the picture, which has a bit for each lamp, and the numbers of 32 bits that takes.
+pub const TILE: u32 = 32;
+pub const TILE_WORDS: usize = MOST_LAMPS.div_ceil(32);
+const TILE_BYTES: u64 = TILE_WORDS as u64 * 4;
 
 /// Whatever a pass may read. Each has the same number in all shaders, see shaders/screen.wgsl.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -397,14 +398,14 @@ impl Passes {
         let fountains = wgsl!("common" "frame" "noise" "screen" "around" "shadow" "fountain");
         let fountains = in_the_air("fountains", fountains, "fountain_water", "paint_water");
         let (ways, steady) = if gsr2 {
-            let module = gpu.module("GSR 2", wgsl!("common" "frame" "full" "screen" "gsr2"));
+            let module = gpu.module("GSR 2", wgsl!("common" "frame" "full" "screen" "past" "gsr2"));
             let slots = &[Picture, History, Exposure, Ways];
             (
                 Some(full("ways", &module, "find_ways", light.clone(), &[Depth, Motion])),
                 full("GSR 2", &module, "paint_gsr2", light.clone(), slots),
             )
         } else {
-            let source = wgsl!("common" "frame" "full" "screen" "steady");
+            let source = wgsl!("common" "frame" "full" "screen" "past" "steady");
             (None, one("steady", source, "paint_steady", &[Depth, Motion, Picture, History]))
         };
 

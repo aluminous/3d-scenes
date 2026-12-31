@@ -57,7 +57,7 @@ public class BenchPage extends Activity {
         subjects.add("Detail");
         if (scene.hour) subjects.add("Time of day");
         for (Scene.Setting s : scene.settings) subjects.add(s.name);
-        if (scene.can != 0) subjects.add(EXTRAS);
+        if (compared() != 0) subjects.add(EXTRAS);
         if (scene.trialsName != null) subjects.add(scene.trialsName);
         subjects.add("Every scene");
 
@@ -93,7 +93,7 @@ public class BenchPage extends Activity {
         float[] now = scene.values(chosen);
         if (subject == 0) for (int i = 0; i < 3; i++) l.add(new Case(scene, DETAIL[i], i, hour, now, extras));
         else if (subject == subjects.size() - 1) for (Scene s : Scene.all(this)) l.add(new Case(s, s.name, quality, Stage.hour(s.chosen(this)), s.values(s.chosen(this)), s.extras(s.chosen(this))));
-        else if (subjects.get(subject).equals(EXTRAS)) { for (int e = 0; e <= scene.can; e++) if ((e & ~scene.can) == 0) l.add(new Case(scene, Scene.names(e), quality, hour, now, e)); }
+        else if (subjects.get(subject).equals(EXTRAS)) { for (int e = 0; e <= compared(); e++) if ((e & ~compared()) == 0) l.add(new Case(scene, Scene.names(e), quality, hour, now, e)); }
         else if (own()) for (Scene.Trial t : scene.trials) l.add(new Case(scene, t.name, quality, Float.isNaN(t.hour) ? hour : t.hour, now, t.extras));
         else if (subject < first) for (int h = 0; h < 24; h += 6) l.add(new Case(scene, h + ":00", quality, h, now, extras));
         else {
@@ -108,6 +108,8 @@ public class BenchPage extends Activity {
         return l;
     }
 
+    /** The extras that EXTRAS compares. HDR is not one: it is about how bright the picture may get, and is off in everything that is measured here. */
+    private int compared() { return scene.can & (Scene.RAYS | Scene.GSR2); }
     private boolean own() { return subjects.get(subject).equals(scene.trialsName); }
 
     private void start() {

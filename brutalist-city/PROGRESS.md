@@ -98,6 +98,14 @@ A trial on the same Apple M5. How far pictures made of fewer pixels are from tho
 - GSR 2 is quicker: a whole frame takes 8 ms instead of 9 at 1080 x 2400, 11 instead of 12 at 2560 x 1600, with half as many pixels along each edge. What it saves on the chips it was made for, only a phone can tell.
 - As Qualcomm has it, sharpened colors may go a little beyond those around them. In the dark that left patterns of dots in all that moved, so here they may not.
 - When nothing moves, both flicker about as little.
+- Two repairs came over from the tabletop city's twin of it later: a sharper look at the frame before, and a fresh start where something that moves has just been. Measured with a software driver at 960 x 540, half as many pixels along each edge, twelve frames in motion, which gives larger numbers than the table:
+
+| | Canal | Night | Street | People close by |
+| --- | --- | --- | --- | --- |
+| before | 5.2 | 3.5 | 5.7 | 5.6 |
+| with both | 4.9 | 3.1 | 4.7 | 5.4 |
+
+- People no longer leave trails on the pavement. `steady.wgsl` still comes closer (3.7 at the canal, 2.5 at night). What the repairs cost on a phone is not measured.
 - Tried without gain: jitter that repeats sooner, counting frames, comparing colors in gamma.
 
 ## In a browser
@@ -124,7 +132,7 @@ A trial on the same Apple M5. How far pictures made of fewer pixels are from tho
 
 ## Next
 
-- An Adreno 830 (Android 17, compiler E031.47.18.56) shows buildings, ground and the light of lamps as it should since 26 December 2026. Three things had been wrong there, none of which a software driver does:
+- An Adreno 830 (Android 17, compiler E031.47.18.56) shows buildings, ground and the light of lamps as it should since 26 December 2026. Three things had been wrong there, none of which a software driver does (all such faults of phones, from every scene, are in `../wallpaper-app/SCENES.md`):
   - It refused `stones` and `road` (ERROR_UNKNOWN). A constant vector indexed by the counter of a loop was not the reason: without it they were refused all the same, and `grass` was not. What sets the two apart from all other textures is `scatter()`, two loops, called in a third one. The three layers are now written out.
   - Buildings and ground were missing without any error. The phone has since said: the lists are right, the same pass draws the city well when it is told directly how many corners there are, and draws nothing when the count comes from a buffer (`draw_indexed_indirect`). Copying lists or calls first, handing the work over in two parts, and no list of corners at all changed nothing. Nobody knows why. Five other scenes draw that way on the same phone; what differs is that they repeat a small shape many times, while here each call is a single large one.
   - So the card is always told to draw all faces, and the lists put those left out in one point, so that nothing comes of them. `proof.rs` looks at one of the first frames, in which the picture is drawn without lists: both lists, and the pixels drawn from them and directly. The wallpaper app tells what was odd. `proof.rs` stays as a net for other phones. The grass still takes its count from a buffer, in the way of the other scenes: is it there on the phone, on a walk past a lawn?

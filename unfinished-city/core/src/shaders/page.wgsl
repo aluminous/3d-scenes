@@ -75,7 +75,7 @@ fn mirror(p: vec3f, rf: vec2f) -> f32 {
     if z < 1.0 && q.w > w * 1.004 + 0.3 && q.w < w * 1.12 + (s - last) * 1.3 + 4.0 {
       let a = textureLoad(strokes, j, 0);
       let b = textureLoad(forms, j, 0);
-      if (i32(b.a * 255.0 + 0.5) & 31) == WATER {
+      if (i32(b.a * 255.0 + 0.5) & 31) == SKIN_WATER {
         return 0.0;
       }
       let n = unfold(b.xy);
@@ -236,7 +236,7 @@ fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
       sun = sunlight(q, n, mpp) * mix(cloud, 0.72, ramp(1500.0, 3600.0, w));
     }
     var lit = ramp(-0.02, 0.42, nl) * sun;
-    if skin == FALL {
+    if skin == SKIN_FALL {
       lit = max(lit, 0.86);
     }
     let open = textureSampleLevel(corners, soft, t, 0.0).rg;
@@ -246,7 +246,7 @@ fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
     dark = mix(shade, mix(0.12, 0.01, saturate(nl * 1.6)), lit);
     let tone = g0.a - 128.0 / 255.0;
     dark += tone * select(1.0, 1.05 - 0.45 * dark, tone > 0.0);
-    if skin == WATER {
+    if skin == SKIN_WATER {
       let k = mirror(p, rf);
       dark = dark * 0.55 + k * ramp(0.08, 0.5, n2(vec2f(rf.x / 33.0, rf.y / 1.7), 14) + k * 0.55) * 0.92;
     }
@@ -268,7 +268,7 @@ fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
         let dz = abs(z - w) / min(z, w);
         var e = ramp(0.012, 0.05, dz - 2.5 * mpp / w);
         e = max(e, ramp(0.45, 0.9, 1.0 - dot(unfold(h.xy), n)) * 0.75 * step(dz, 0.05));
-        if skin == GREEN && (there & 31) == GREEN {
+        if skin == SKIN_GREEN && (there & 31) == SKIN_GREEN {
           e *= 0.55;
         }
         edge = max(edge, e * mix(1.0, 0.55, step(z, w)));
@@ -329,10 +329,10 @@ fn draw(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let glows = (what & 128) != 0 && !sky;
   var light = saturate((1.0 - dark / max(done, 0.2)) * 0.62 - 0.12) * done * select(1.0, 0.0, sky) * pow(left, 1.2) * (1.0 - 0.4 * mist.x);
   light += mist.x * 0.3 * done + textureSampleLevel(corners, soft, t, 0.0).b * 0.55 * done * pow(left, 0.7);
-  if !sky && skin == FALL {
+  if !sky && skin == SKIN_FALL {
     light = max(light, (0.6 - dark * 2.1) * done * pow(left, 0.6));
   }
-  if !sky && skin == WATER {
+  if !sky && skin == SKIN_WATER {
     light += 0.12 * done * (1.0 - dark);
   }
   light = saturate(light);

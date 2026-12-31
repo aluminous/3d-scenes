@@ -112,12 +112,14 @@ twin! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::gpu::wgsl;
+    use crate::render::numbers::numbers;
 
     /// Both sides have to agree on where every number is.
     #[test]
     fn twins_agree() {
-        let source = concat!(include_str!("../shaders/common.wgsl"), include_str!("../shaders/frame.wgsl"));
-        let module = naga::front::wgsl::parse_str(source).unwrap();
+        let source = [wgsl!("common" "frame"), &numbers()].concat();
+        let module = naga::front::wgsl::parse_str(&source).unwrap();
         let (_, frame) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Frame")).unwrap();
         let naga::TypeInner::Struct { members, span } = &frame.inner else { panic!("not a struct") };
         let theirs: Vec<_> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset as usize)).collect();

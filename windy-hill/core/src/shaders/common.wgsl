@@ -1,5 +1,4 @@
-const HALF = 400.0;
-const HN = 512.0;
+// Every shader also gets the numbers that `numbers` in shaders.rs lists, such as HALF and HN of the hill.
 
 fn sat(x: f32) -> f32 {
   return clamp(x, 0.0, 1.0);

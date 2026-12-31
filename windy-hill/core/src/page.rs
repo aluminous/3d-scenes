@@ -143,10 +143,10 @@ impl Page {
     ) -> Self {
         let size = size.map(|n| n.clamp(1, gpu.device.limits().max_texture_dimension_2d));
         const DRAWN: TextureUsages = TextureUsages::RENDER_ATTACHMENT;
-        // needed only while it is drawn on: a phone may keep it on the graphics chip. Browsers may not know this yet
-        const PASSING: TextureUsages =
-            if cfg!(target_arch = "wasm32") { DRAWN } else { DRAWN.union(TextureUsages::TRANSIENT_ATTACHMENT) };
         const READ: TextureUsages = DRAWN.union(TextureUsages::TEXTURE_BINDING);
+        // needed only while it is drawn on
+        let mut passing = DRAWN;
+        passing.set(TextureUsages::TRANSIENT_ATTACHMENT, gpu.brief);
         let half = halved(size);
         let quarter = size.map(|n| (n / 4).max(8));
         // it is blurred by its own pixels
@@ -157,7 +157,7 @@ impl Page {
         let picture = |label, size| make(label, size, COLOR, READ, 1);
         let (colors, normals) = (picture("colors", size), picture("normals", size));
         let depths = make("depths", size, DEPTH, READ, press.samples);
-        let raw = || ["raw colors", "raw normals"].map(|l| make(l, size, COLOR, PASSING, press.samples));
+        let raw = || ["raw colors", "raw normals"].map(|l| make(l, size, COLOR, passing, press.samples));
         let glow = [picture("glow", glowing), picture("glow", glowing)];
         let rays = [picture("rays", quarter), picture("rays", quarter)];
         let (inked, soft) = (picture("inked", size), picture("soft", half));
@@ -192,7 +192,7 @@ impl Page {
             laid,
             mirrored: gpu.bind("mirrored", &layouts.mirrored, &[(0, view(&mirror))]),
             mirror,
-            mirror_depths: make("depths in the mirror", half, DEPTH, PASSING, 1),
+            mirror_depths: make("depths in the mirror", half, DEPTH, passing, 1),
             colors,
             normals,
             depths,

@@ -10,8 +10,8 @@ use wgpu::*;
 /// Cells of the grid across the page all together, and slices of it in depth.
 const ACROSS: f64 = 9216.;
 const DEEP: u32 = 48;
-/// The map of the valley floor: metres along its side, and cells. `mist.wgsl` has the same width.
-const FLOOR: f64 = 6400.;
+/// The map of the valley floor: metres along its side, and cells.
+pub const FLOOR: f64 = 6400.;
 const CELLS: usize = 128;
 
 pub struct Mist {

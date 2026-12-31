@@ -5,7 +5,6 @@
 @group(0) @binding(0) var t_land: texture_2d<f32>;   // heights: for `fs_cut` as they were grown, for `fs_lean` with gullies
 @group(0) @binding(1) var t_grown: texture_2d<f32>;  // slope x and z as grown, nearness of the trail
 
-const CELL = 1.5;
 const RIM = 550.0;  // nothing changes this close to the middle of the map
 fn land(at: vec2i) -> f32 { return textureLoad(t_land, clamp(at, vec2i(0), vec2i(1023)), 0).r; }
 // Rise over run between two places `reach` texels to both sides

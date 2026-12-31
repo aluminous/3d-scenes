@@ -2,7 +2,7 @@
 
 A generated view from above the clouds: islands, sea, trees, weather and a whole day of light.
 
-It is written in Rust on wgpu, so it can run without a browser. The Android live wallpaper is the shared app in `../wallpaper-app`. There is no macOS app yet. The web page needs WebGPU.
+It is written in Rust on wgpu, so it can run without a browser. The Android live wallpaper is the shared app in `../wallpaper-app`, and `../wallpaper-app/macos` shows it on a Mac. The web page needs WebGPU.
 
 - `core/` the scene: land, light, squalls and drawing. Draws into any wgpu texture view. `core/glsl` is the source of the shaders, `core/shaders` is made from it.
 - `web/` the web page: `index.html`, `main.js` around the engine, and the engine on a canvas. The controls come from `wallpaper/scene.json` and `../controls/web`. `#still` is for tests: `window.scene` draws frame by frame.
@@ -16,7 +16,7 @@ The same as in the other scenes, see `../controls`. Drag or the left and right a
 
 ## Build
 
-- After changing a shader in `core/glsl`: `tools/shaders.py path/to/naga` (naga-cli 31).
+- After changing a shader in `core/glsl`: `tools/shaders.py path/to/naga` (naga-cli 31). A test tells if that was forgotten.
 - Web page: `web/build.sh out/web`, then serve `out/web` over HTTP.
 - Pictures without a window: `cargo run --release -p native`; `native/src/main.rs` says which numbers it takes.
 

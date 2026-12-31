@@ -2,24 +2,26 @@
 #[macro_use]
 mod adapter;
 
-use adapter::{abi::{HDR, METALFX}, Core, Input};
-use overgrown_yard::app::App;
+use adapter::{abi::{HDR, METALFX}, Core, Input, Moment};
+use overgrown_yard::app::{App, Pose};
 use overgrown_yard::render::{gpu::Gpu, Quality, Renderer};
 use overgrown_yard::scene::Builder;
 use wgpu::*;
 
-struct Yard { app: App, renderer: Renderer, tier: usize, share: f32, native: bool, size: (u32, u32), view: usize, tour: bool }
+struct Yard { app: App, renderer: Renderer, tier: usize, share: f32, native: bool, size: (u32, u32), view: usize, tour: bool,
+    /// Grown for the lowest quality, without the finest plants.
+    light: bool }
 
 /// The most pixels to work out at each quality, unless somebody chose a share of the window's resolution. The renderer fills in the rest over several frames.
 const PIXELS: [f32; 3] = [0.5e6, 0.9e6, 1.6e6];
 
-// the order of wallpaper/scene.json
-fn view(i: &Input) -> usize { i.settings[0] as usize }
-fn tour(i: &Input) -> bool { i.settings[1] > 0.5 }
+controls::settings!(Setting: view, tour, rain, wind);
+fn view(i: &Input) -> usize { i.settings[Setting::view as usize] as usize }
+fn tour(i: &Input) -> bool { i.settings[Setting::tour as usize] > 0.5 }
 fn set(app: &mut App, i: &Input) {
     app.hour_to = i.hour;
-    app.raining = i.settings[2] > 0.5;
-    app.windy = i.settings[3];
+    app.raining = i.settings[Setting::rain as usize] > 0.5;
+    app.windy = i.settings[Setting::wind as usize];
 }
 
 /// The share of the window's resolution to work out, along an edge.
@@ -51,7 +53,8 @@ impl Core for Yard {
     fn limits(phone: Limits) -> Limits { Limits::default().or_worse_values_from(&phone) }
 
     async fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, i: &Input) -> Self {
-        let mut app = App::new(Builder::new(quality == 0).finish());
+        let light = quality == 0;
+        let mut app = App::new(Builder::new(light).finish());
         app.own_time = false;
         app.narrow = true; // the views were chosen for this angle
         set(&mut app, i);
@@ -68,7 +71,17 @@ impl Core for Yard {
             let f = app.update(1.0 / 60.0);
             renderer.frame(&app.yard.world, &f, &hidden.v);
         }
-        Yard { app, renderer, tier: quality.min(2) as usize, share: 1.0, native: false, size, view: view(i), tour: tour(i) }
+        Yard { app, renderer, tier: quality.min(2) as usize, share: 1.0, native: false, size, view: view(i), tour: tour(i), light }
+    }
+    fn takes(&self, quality: u32) -> bool { !self.light || quality == 0 }
+    fn leave(self) -> Option<Moment> { Some(Box::new((self.view, self.app.leave()))) }
+    async fn again(device: Device, queue: Queue, format: TextureFormat, quality: u32, i: &Input, moment: Moment) -> Self {
+        let mut yard = Self::new(device, queue, format, quality, i).await;
+        if let Ok(moment) = moment.downcast::<(usize, (usize, Pose))>() {
+            let (view, stay) = *moment;
+            if view == yard.view { yard.app.go_on(stay); } // else another one has been chosen meanwhile
+        }
+        yard
     }
     fn resize(&mut self, width: u32, height: u32, _: f32, quality: u32) -> (u32, u32) {
         self.tier = quality.min(2) as usize;
@@ -105,6 +118,9 @@ mod tests {
     use super::*;
 
     #[test]
+    fn settings_are_those_of_the_file() { assert_eq!(Setting::IDS, controls::setting_ids(include_str!("../../../../shipping-yard/wallpaper/scene.json"))); }
+
+    #[test]
     fn a_share_of_its_own_pixels_or_of_the_window() {
         let window = (1080, 2400);
         let pixels = |tier, share, native| (window.0 * window.1) as f32 * sharpness(window, tier, share, native).powi(2);
@@ -129,6 +145,7 @@ mod tests {
         let mut yard = pollster::block_on(Yard::new(device, queue, format, 0, &i));
         let window = (800, 1000);
         assert_eq!(yard.resize(window.0, window.1, 2.0, 0), window);
+        assert!(yard.takes(0) && !yard.takes(1), "its plants are too few for more");
         let own = yard.renderer.render_size();
         let target = yard.renderer.gpu.target("test", window.0, window.1, format);
         let place = |y: &mut Yard| { let f = y.app.update(0.0); (f.pos, f.yaw, f.pitch, f.fov, f.t, f.sun) };

@@ -2,7 +2,7 @@
 
 The original page, in JavaScript with three.js, was the reference. Since December 2026 it is only in the history. What is where, and how to build it, is in `README.md`.
 
-**Done; nothing is blocked.** Rays are a trial, see below. What could not be checked: phones, so the speed there is unknown, and Safari and Firefox. All but the rays was measured without a graphics card.
+**Done; nothing is blocked.** Rays are a trial, see below. What could not be checked: Safari and Firefox. Phones are below and in `../wallpaper-app/PROGRESS.md`. All but the rays was measured without a graphics card.
 
 ## On a phone
 
@@ -71,6 +71,7 @@ On an Apple M5 with 10 graphics cores, macOS 27.3, with wgpu 31.0.1 and its expe
 - **Tests**: wgpu's device that does nothing builds no scenes for rays either, and then complains that they are missing. The tests let that one complaint pass.
 - **Vulkan**: Mesa's software driver (llvmpipe, 26.0.0-devel) draws the same pictures as the M5, in both looks, by day and at night, but for clouds, which differ without rays as well. It showed two faults that Metal had let pass. What comes or goes shrinks to nothing, and Vulkan forbids to put that into a scene: the driver never came back from it. Now it is left out. And rays had no guard against directions that are not numbers. Now they do, which costs about 1 % of a frame.
 - **Not tried**: graphics chips other than the M5, phones above all, and Direct3D 12.
+- **On an Adreno 830** expect no trouble from `unpack4xU8`, which made rays in the brutalist city read far outside a list there (its `PROGRESS.md`). `rays/met.wgsl` took the layer of a texture out of a number with it until 31 December 2026, and does it with shifts now.
 
 ## GSR 2, a trial
 

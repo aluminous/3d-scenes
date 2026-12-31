@@ -48,6 +48,8 @@ Only on the page: Space stops and goes on, 1 to 8 are the places, H hides the co
 
 ### How a frame is drawn
 
+Numbers that both Rust and shaders need, such as materials and the sizes of lists, are written once, in Rust. `render/numbers.rs` lists them, and every shader gets all of them.
+
 Everything is drawn relative to the camera, so numbers stay small however far one goes. Rows of pictures start at the bottom.
 
 1. Four shadow maps and a map of heights. The large ones are drawn less often and carried along, and by moonlight all of them (`shadows.rs`). Along with the heights come two maps of the ground: where the blossoms lie below the trees (`petals.rs`) and where lawns are (`grass.rs`).

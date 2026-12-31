@@ -1,15 +1,5 @@
-// Layers of the leaf pictures, as in species.rs. Sprays of these grow...
-const CYPRESS = 4;
-const BLOSSOM = 5;   // drawn, not photographed: r holds shade, and g marks the wood
-const FERN = 6;
-const SHRUB = 7;
-const MOSS = 8;
-const REED = 9;
-const FLOWER = 10;
-const LILY = 11;
-const PINE = 16;
-const WILLOW = 19;
-// ...and these have fallen: sheets of four by four different leaves, and a single petal
+// Layers of the leaf pictures. Sprays grow, LEAF_FERN and so on: see `Leaf` in species.rs. LEAF_BLOSSOM is drawn, not photographed:
+// r holds shade, and g marks the wood. These have fallen: sheets of four by four different leaves, and a single petal
 const MAPLES = 12;
 const SMALL = 13;    // birch, beech, willow and others
 const NEEDLES = 14;

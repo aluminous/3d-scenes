@@ -1,5 +1,5 @@
 // What the visitor sees around the canvas and does with it. The city itself is in Rust.
-import { panel } from './panel.js';
+import { keeper, panel } from './panel.js';
 
 const $ = id => document.getElementById(id);
 const limit = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -177,10 +177,7 @@ const face = {
   news: () => city.news(),
 };
 const flip = id => face.set_control(id, face.control(id) ? 0 : 1);
-const keep = { // what somebody chooses is kept for the next visit
-  get(id, other) { try { return JSON.parse(localStorage.getItem(`tabletop.${id}`)) ?? other; } catch { return other; } },
-  set(id, value) { try { localStorage.setItem(`tabletop.${id}`, JSON.stringify(value)); } catch { /* then it lasts until the page is closed */ } },
-};
+const keep = keeper('tabletop.'); // what somebody chooses is kept for the next visit
 
 function listen(about) {
   controls = panel({ about, scene: () => busy ? null : face, canvas, keep });
@@ -275,16 +272,16 @@ function touch() {
 
   // ahead, right, turn, back, up, fast
   const ways = {
-    w: [1, 0, 0, 0, 0, 0], arrowup: [1, 0, 0, 0, 0, 0], s: [-1, 0, 0, 0, 0, 0], arrowdown: [-1, 0, 0, 0, 0, 0],
-    d: [0, 1, 0, 0, 0, 0], a: [0, -1, 0, 0, 0, 0], arrowright: [0, 0, 1, 0, 0, 0], arrowleft: [0, 0, -1, 0, 0, 0],
+    KeyW: [1, 0, 0, 0, 0, 0], ArrowUp: [1, 0, 0, 0, 0, 0], KeyS: [-1, 0, 0, 0, 0, 0], ArrowDown: [-1, 0, 0, 0, 0, 0],
+    KeyD: [0, 1, 0, 0, 0, 0], KeyA: [0, -1, 0, 0, 0, 0], ArrowRight: [0, 0, 1, 0, 0, 0], ArrowLeft: [0, 0, -1, 0, 0, 0],
     '-': [0, 0, 0, 1, 0, 0], '+': [0, 0, 0, -1, 0, 0], '=': [0, 0, 0, -1, 0, 0],
-    e: [0, 0, 0, 0, 1, 0], q: [0, 0, 0, 0, -1, 0], shift: [0, 0, 0, 0, 0, 1],
+    KeyE: [0, 0, 0, 0, 1, 0], KeyQ: [0, 0, 0, 0, -1, 0], ShiftLeft: [0, 0, 0, 0, 0, 1], ShiftRight: [0, 0, 0, 0, 0, 1],
   };
-  // by key, not by what it types: that may differ when it is let go
+  // by key, not by what it types: that depends on the layout, and may differ when it is let go
   const held = new Map();
   const steer = () => city.steer(...[0, 1, 2, 3, 4, 5].map(i => limit([...held.values()].reduce((sum, way) => sum + way[i], 0), -1, 1)));
   addEventListener('keydown', e => {
-    const way = ways[e.key.toLowerCase()];
+    const way = ways[e.code] || ways[e.key];
     if (!way || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input') && e.code.startsWith('Arrow')) return;
     held.set(e.code, way);
     steer();

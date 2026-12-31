@@ -75,6 +75,7 @@ impl Can {
     }
 }
 
+#[derive(Clone)]
 pub struct Door {
     pub obj: usize,
     /// Hinge frame with the leaf closed.
@@ -125,7 +126,7 @@ pub struct Viewpoint {
 }
 
 /// Regular grid of ground heights for feet and planting.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Heights {
     h: Vec<f32>,
     nx: usize,
@@ -147,6 +148,7 @@ impl Heights {
 }
 
 /// A finished yard, ready to draw and walk in.
+#[derive(Clone)]
 pub struct Yard {
     pub world: World,
     pub doors: Vec<Door>,
@@ -456,32 +458,12 @@ impl Builder {
 
     // ------------------------------------------------------------ planting
 
-    fn motion(name: &str) -> (f32, f32) {
-        match name {
-            "coconut" => (0.45, 1.2),
-            "rain" | "fig" => (0.34, 1.0),
-            "slim" => (0.40, 1.0),
-            "fartree" => (0.10, 0.5),
-            "sapling" => (0.14, 1.0),
-            "areca" | "banana" | "fanpalm" | "papyrus" | "reeds" => (0.17, 1.0),
-            "heliconia" | "taro" | "treefern" => (0.11, 0.9),
-            "liana" => (0.30, 0.4),
-            "ivy_l" | "ivy_m" => (0.16, 0.6),
-            "ivy_s" | "ivy_n" | "pothos" | "pothos_n" | "bougain" | "pinkvine" => (0.11, 0.8),
-            "carpet" | "creeper" | "creeper_l" | "climber" => (0.02, 0.4),
-            "litter" => (0.0, 0.0),
-            "pads" => (0.0, 0.12),
-            "monstera" | "nest" | "bromeliad" | "fern" => (0.05, 0.7),
-            _ => (0.09, 0.8),
-        }
-    }
-
     fn put(&mut self, name: &str, m: Affine3A) -> usize {
         let id = self.fl.pick(name, &mut self.rng);
         self.put_id(name, id, m)
     }
     fn put_id(&mut self, name: &str, id: u32, m: Affine3A) -> usize {
-        let (sway, bob) = Self::motion(name);
+        let (sway, bob) = self.fl.wind(name);
         let s = m.x_axis.length();
         let r = &mut self.rng;
         let a = [r.f(), sway * s, bob * s, r.r(0.88, 1.12)];

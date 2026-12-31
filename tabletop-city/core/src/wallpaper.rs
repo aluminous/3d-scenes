@@ -232,7 +232,7 @@ impl Wallpaper {
         let quality = Quality { gsr2: first.gsr2 || first.metalfx, metalfx: first.metalfx, ..effort(quality).0 };
         let choice = choice(first.settings);
         let world = World::build(choice.0, choice.1, quality.much);
-        let mut scene = Scene::new(Gpu { device, queue, timer: None }, format, world, quality);
+        let mut scene = Scene::new(Gpu { device, queue, brief: true, timer: None }, format, world, quality);
         scene.begin_at(light(first.hour));
         scene.set_style(style(first.settings), true);
         while scene.load() < 1.0 {}
@@ -250,7 +250,7 @@ impl Wallpaper {
         let tall = clamp(2.0 - 2.0 * w / h, 0.0, 1.0);
         let stays = self.goes_on && tall == self.tall;
         self.tall = tall;
-        let unit = h.min(w * 1.2);
+        let unit = controls::drag_length(w, h);
         self.unit = [unit / within(density, 0.5, 10.0), unit / h];
         if !self.by_hand && !stays {
             self.jump();

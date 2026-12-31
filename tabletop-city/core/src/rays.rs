@@ -47,18 +47,23 @@ pub fn limits_for_rays(limits: Limits) -> Limits {
     }
 }
 
-/// What a ray may look for among all that stands still, as in `shaders/rays/scene.wgsl`.
+/// What a ray may look for among all that stands still.
 pub mod stands {
+    /// houses, streets and trees
     pub const CITY: u8 = 1;
-    /// The ground of the paper look, and that of the realistic one.
+    /// the ground of the paper look
     pub const SHEETS: u8 = 2;
+    /// that of the realistic one
     pub const SLOPES: u8 = 4;
     pub const WATER: u8 = 8;
 }
 /// And among all that moves.
 pub mod moves {
+    /// vehicles and things in the street
     pub const THINGS: u8 = 1;
+    /// people and dogs
     pub const FOLK: u8 = 2;
+    /// those of trees nearby
     pub const LEAVES: u8 = 4;
 }
 /// What a member is.
@@ -68,6 +73,8 @@ pub mod sort {
     pub const THING: u32 = 2;
     pub const SOMEBODY: u32 = 3;
     pub const LEAF: u32 = 4;
+    /// Only shaders say so, of what has no member.
+    pub const TREE: u32 = 5;
 }
 
 /// Something in a scene, as in `shaders/rays/scene.wgsl`.

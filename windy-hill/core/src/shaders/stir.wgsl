@@ -20,19 +20,16 @@ struct Stir {
 @group(0) @binding(1) var t_was: texture_2d<f32>;
 @group(0) @binding(2) var t_is: texture_storage_2d<rgba16float, write>;
 
-// `stir.rs` has the same: cells along a side, metres to a cell
-const N = 512;
-const CELL = 0.1;
 // how fast a ring runs, how wide a finger presses
 const PACE = 1.0;
 const WIDE = 0.25;
 
 fn was(i: vec2i) -> vec4f {
   // what was too far away is at rest
-  if any(abs(i - S.before) >= vec2i(N/2)) {
+  if any(abs(i - S.before) >= vec2i(STIR_CELLS/2)) {
     return vec4f(0.0);
   }
-  return textureLoad(t_was, i & vec2i(N - 1), 0);
+  return textureLoad(t_was, i & vec2i(STIR_CELLS - 1), 0);
 }
 
 // from the nearest point of a way to here
@@ -65,16 +62,16 @@ fn water(p: vec2f, a: vec2f, h: vec4f, T: f32) -> vec4f {
   let r = beside(S.ways[0], p);
   let s = dot(r, r)/(WIDE*WIDE);
   let press = S.press*(4.0*s - 4.0)/(WIDE*WIDE)*exp(-s);
-  let round = (dot(h, vec4f(1.0)) - 4.0*a.x)/(CELL*CELL);
+  let round = (dot(h, vec4f(1.0)) - 4.0*a.x)/(STIR_CELL*STIR_CELL);
   let v = (a.y + (round + press)*PACE*PACE*S.dt)*exp(-(0.5 + 5.0*smoothstep(-0.9, -0.2, T))*S.dt);
-  return vec4f(a.x + v*S.dt, v, (h.xz - h.yw)/(2.0*CELL));
+  return vec4f(a.x + v*S.dt, v, (h.xz - h.yw)/(2.0*STIR_CELL));
 }
 
 @compute @workgroup_size(8, 8)
 fn cs(@builtin(global_invocation_id) id: vec3u) {
   let at = vec2i(id.xy);
-  let i = S.middle + ((at - S.middle + N/2) & vec2i(N - 1)) - N/2;
-  let p = (vec2f(i) + 0.5)*CELL;
+  let i = S.middle + ((at - S.middle + STIR_CELLS/2) & vec2i(STIR_CELLS - 1)) - STIR_CELLS/2;
+  let p = (vec2f(i) + 0.5)*STIR_CELL;
   let x = vec2i(1, 0);
   let a = was(i);
   let r = was(i + x);

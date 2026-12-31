@@ -56,6 +56,14 @@ const clock = (hour) => {
 /** What only tells more about a control. In the app a setting takes nothing else from `live`. */
 const WORDS = ["about", "words", "unit", "pictures", "rows"];
 
+/** Choices that are kept for the next visit, where the browser allows it. All pages are on one site, so each has a `prefix` of its own. */
+export function keeper(prefix) {
+  return {
+    get(id, other) { try { return JSON.parse(localStorage.getItem(prefix + id)) ?? other; } catch { return other; } },
+    set(id, value) { try { localStorage.setItem(prefix + id, JSON.stringify(value)); } catch { /* then it lasts until the page is closed */ } },
+  };
+}
+
 /** The sections of a scene.json, each with its controls in full. `app`: for the app, where one sets up a wallpaper; otherwise for a page, where one only looks. */
 export function sections(about, app = false) {
   const all = new Map(Object.entries(COMMON).map(([id, c]) => [id, { id, ...c }]));
@@ -87,7 +95,7 @@ export function sections(about, app = false) {
  * about: the scene.json.
  * scene(): the scene, or nothing while there is none.
  * canvas: gets the keyboard back once the controls are put aside.
- * keep: where some choices stay for the next visit, get(id, other) and set(id, value).
+ * keep: a `keeper`, where some choices stay for the next visit.
  * changed(id, value): something is another way now, whoever has done that.
  * app: the panel lies over the scene in the app. shown(aside): the controls have come, or have been put aside.
  *
@@ -249,7 +257,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
       }
       e.append(box);
     } else {
-      const slider = make("input", { type: "range", min: c.from, max: c.to, step: c.step ?? (c.to - c.from) / 100 });
+      const slider = make("input", { type: "range", min: c.from, max: c.to, step: c.step ?? +((c.to - c.from) / 100).toPrecision(6) }); // rounded, or a hundred steps may go a hair past the end, and nobody gets there
       slider.setAttribute("aria-labelledby", label.id);
       it.text = () => (c.words ? (c.words.find(([to]) => it.value <= to) ?? c.words.at(-1))[1] : c.id === "hour" ? clock(it.value) : c.from === 0 && c.to === 1 ? `${Math.round(it.value * 100)}\u00a0%` : String(+it.value.toFixed(2)) + (c.unit ? `\u00a0${c.unit}` : ""));
       it.show = (v) => {

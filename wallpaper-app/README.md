@@ -2,12 +2,13 @@
 
 One Android app that holds the scenes as live wallpapers. Pick a scene, change its settings while it plays, and set it.
 
-- `INTERFACE.md` what a scene must offer.
+- `INTERFACE.md` what a scene must offer. `SCENES.md` what is particular about each scene, and what phone graphics drivers get wrong.
 - `scenes/` one small library per scene: its core from the scene's own folder, plus a few lines that map its calls. `scenes/test` is a pretend scene that shows every input.
 - `adapter/` turns a core into a library the app can load. Compiled into each scene library, with that scene's own wgpu. `driver.rs` sits between wgpu and the graphics driver: it keeps compiled shaders for the next start, asks again without optimizing when a driver refuses a shader, does without what that shader draws if it refuses again, and collects what went wrong.
 - `shell/` the drawing thread, pace, how much there is to draw, how a wallpaper comes to life, time of day, motion and the benchmark. Knows no graphics.
 - `android/` the screens and the wallpaper services, in Java without other libraries, and `build.py`.
 - `macos/` a trial of the same on a Mac, on Metal. See its README.
+- `tools/panel.py` puts the page with the controls together, for the app, for a Mac and for the test of the controls.
 - `tools/pictures.py` draws a scene library on a computer, through the same calls the app makes.
 
 ## Build
@@ -16,7 +17,7 @@ One Android app that holds the scenes as live wallpapers. Pick a scene, change i
 
 A scene's page in the app has the common controls of `../controls`, in a web page that lies over the picture (`Panel.java`, `panel.html`). Where that does not come up, as on a phone with an old WebView, a plain drawer with the same settings takes over.
 
-`android/build.py --trial` makes an app of its own, "Scenes trial", that can be installed beside the usual one. `--only=rolling-dunes` puts in only that scene; several go with commas.
+`android/build.py --trial` makes an app of its own, "Scenes trial", that can be installed beside the usual one. `--only=rolling-dunes` puts in only that scene; several go with commas. A scene that does not compile stops the build. `--skip-broken` makes the app without it instead, and installing that takes the wallpaper off the phone.
 It needs an NDK, build-tools and platform 36 (or 36.1) in the SDK, a JDK (11 or later), Python 3, and `rustup target add aarch64-linux-android x86_64-linux-android`.
 The app is signed with a test key, `android/test.keystore`, made on the first build. A phone takes an update only from the same key. It is not for giving the app to others.
 
@@ -49,7 +50,7 @@ The app measures the frames and tells the scene how much to draw (`shell/src/sha
 
 ## HDR
 
-Seven of the scenes can let the sun and lamps be brighter than white; the windy hill and the unfinished city are ink on paper. The switch **HDR** is off at first. It is there on Android 15 or later, on a screen that says how much brighter than white it can be (`isHdrSdrRatioAvailable`).
+Eight of the scenes can let the sun and lamps be brighter than white; the windy hill and the unfinished city are ink on paper. The switch **HDR** is off at first. It is there on Android 15 or later, on a screen that says how much brighter than white it can be (`isHdrSdrRatioAvailable`).
 
 - **Only in the app.** Android gives a live wallpaper no way to ask for it, up to Android 17: `setDesiredHdrHeadroom` is there for views, for the windows of apps and for a `SurfaceControl`, and a wallpaper has none of these. A layer of its own over the wallpaper was tried (`ASurfaceControl_createFromWindow`), but Android makes a wallpaper's window without the handle that this needs. Brighter values by themselves are cut off at white, or white no longer matches that of other apps.
 - A scene goes up to 4 times as bright as white. How much the screen has to give changes with its brightness, and the picture follows (`adapter/finish.rs`). A warm phone and battery saver keep it at white.
@@ -59,7 +60,7 @@ Seven of the scenes can let the sun and lamps be brighter than white; the windy 
 
 ## Ray tracing and GSR 2
 
-Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched. It then goes on where it was, with the same view, time, weather, traffic and people, and the last picture stays until the new one is there: so one can compare them.
+Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city can do both, the rolling dunes GSR 2. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched. It then goes on where it was, with the same view, time, weather, traffic and people, and the last picture stays until the new one is there: so one can compare them.
 
 - **Ray tracing** finds out what is mirrored and where light comes from, with Vulkan's ray queries. Few phones have them; on the others the switch is greyed out and says why. wgpu still calls its support an experiment.
 - **GSR 2** is Qualcomm's Snapdragon Game Super Resolution 2: the scene draws fewer pixels than it shows and fills in the others. It runs on any graphics chip. Its license is shown with the switch.

@@ -13,7 +13,7 @@ use super::bake::half;
 use super::gpu::{Gpu, Holds, wgsl};
 use super::solid::skeleton;
 use super::things::{Instance, Place, Stock};
-use crate::builder::{M, Vertex};
+use crate::builder::{M, Vertex, flag};
 use crate::kinds::Kind;
 use crate::people;
 use bytemuck::{Pod, Zeroable};
@@ -77,7 +77,7 @@ const MOST_MEMBERS: usize = 3072;
 const MOST_SIDES: u32 = 1 << 19;
 /// Triangles of people, and how many of them one job of the shader poses.
 const MOST_POSED: u32 = 100_000;
-const JOB: u32 = 64;
+pub const JOB: u32 = 64;
 const MOST_JOBS: usize = 4096;
 
 /// How far away things and people are still met, in meters.
@@ -86,8 +86,8 @@ pub const FOLK_MET: f64 = 70.;
 /// People closer than that have twice as many triangles.
 const FOLK_NEAR: f64 = 14.;
 
-/// Which sorts of things a ray looks for: `CITY` and what follows in rays.wgsl.
-mod sort {
+/// Which sorts of things a ray looks for.
+pub mod sort {
     pub const CITY: u8 = 1;
     pub const THING: u8 = 2;
     pub const FOLK: u8 = 4;
@@ -95,7 +95,7 @@ mod sort {
     pub const FAR: u8 = 8;
 }
 
-/// One face, as `Side` in shaders/rays.wgsl.
+/// One face, as `Side` in shaders/side.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 struct Side {
@@ -152,11 +152,11 @@ pub struct LampsAlong {
 }
 
 impl LampsAlong {
-    const PARTS: usize = 64;
-    const LONG: f32 = 8.;
-    const FROM: f32 = -96.;
+    pub const PARTS: usize = 64;
+    pub const LONG: f32 = 8.;
+    pub const FROM: f32 = -96.;
     /// How many there are, and then which.
-    const ROOM: usize = 16;
+    pub const ROOM: usize = 16;
     pub const BYTES: u64 = (Self::PARTS * Self::ROOM * 4) as u64;
 
     /// `lamps`: as in shaders/lamp.wgsl.
@@ -308,6 +308,12 @@ impl Rays {
             // most boxes are cream, whatever the color of the cab
             for box_side in sides.iter_mut().filter(|s| s.mat == M::Paint as u8 && s.seed == 11) {
                 box_side.color = root([0.62, 0.60, 0.54]);
+            }
+        }
+        if kind == Kind::Chair {
+            // plywood, the one wood that is not dark: see wood() in furniture.wgsl
+            for plywood in sides.iter_mut().filter(|s| s.mat == M::Wood as u8) {
+                plywood.color = root([0.396, 0.213, 0.094]);
             }
         }
         let place = self.take(gpu, &sides)?;
@@ -559,7 +565,7 @@ fn sides(corners: &[Vertex]) -> Vec<Side> {
 }
 
 fn side(f: &[Vertex; 4]) -> Side {
-    const INSIDE_OR_SPILL: u8 = 64 | 128;
+    const INSIDE_OR_SPILL: u8 = flag::INSIDE | flag::SPILL;
     let v = &f[0];
     let is = |m: M| v.mat == m as u8;
     let sum = f.iter().fold(Vec3::ZERO, |sum, v| sum + Vec3::from_array(v.normal.map(f32::from)));
@@ -597,7 +603,7 @@ fn root(color: [f32; 3]) -> [u8; 3] {
 /// everything else about them: concrete.wgsl, paving.wgsl, fittings.wgsl and so on.
 fn color_of(v: &Vertex) -> [f32; 3] {
     let mat = |m: M| m as u8;
-    let is_inside = v.flags & 64 != 0;
+    let is_inside = v.flags & flag::INSIDE != 0;
     let tone = f32::from(v.tone) / 255.;
     let part = v.seed;
     match v.mat {
@@ -709,8 +715,16 @@ fn paint_of(kind: Kind, seed: f32) -> [f32; 3] {
             p if p < 0.80 => [0.035, 0.20, 0.205],
             _ => [0.60, 0.42, 0.055],
         },
-        Kind::Sofa | Kind::Chair => {
-            [[0.31, 0.055, 0.03], [0.24, 0.12, 0.06], [0.05, 0.10, 0.12]][(seed * 5.) as usize % 3]
+        // upholstery: five of the colors of dye() in furniture.wgsl, a little brighter
+        Kind::Sofa => {
+            const DYES: [[f32; 3]; 5] = [
+                [0.330, 0.044, 0.024],
+                [0.061, 0.138, 0.127],
+                [0.055, 0.055, 0.062],
+                [0.242, 0.264, 0.286],
+                [0.528, 0.506, 0.462],
+            ];
+            DYES[(seed * 5.) as usize % 5]
         }
         _ => car_color(seed),
     }

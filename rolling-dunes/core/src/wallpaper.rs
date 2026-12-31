@@ -1,10 +1,12 @@
 //! The scene as a live wallpaper: the calls that `wallpaper-app/INTERFACE.md` asks for.
 
-use crate::camera::Camera;
-use crate::film::{Film, Ride, Shot};
+use crate::day::Round;
+use crate::film::Ride;
 use crate::gpu::Gpu;
+use crate::guide::Guide;
 use crate::make::{Origin, Sand};
 use crate::places::PLACES;
+use crate::plume::Chance;
 use crate::resolution::Resolution;
 use crate::scene::{Effort, Now, Scene, PAUSE};
 use controls::Moves;
@@ -18,7 +20,8 @@ pub struct Input<'a> {
     pub dt: f32,
     /// From 0 to 24.
     pub hour: f32,
-    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, camera, land, sand.
+    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, camera, land, sand, and
+    /// whether the hour is left to chance.
     pub settings: &'a [f32],
     /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
     pub page: f32,
@@ -26,6 +29,8 @@ pub struct Input<'a> {
     pub tilt: [f32; 2],
     /// Days since some Monday. There is another land every day or week, if somebody wants that.
     pub day: u32,
+    /// Another number each time somebody comes back.
+    pub luck: u32,
     /// Whether GSR 2 makes a larger picture out of small ones. Only `new` looks at it.
     pub gsr2: bool,
     /// Whether Apple's MetalFX does so in its place. Only `new` looks at it, too.
@@ -42,16 +47,17 @@ pub struct Wallpaper {
     resolution: Resolution,
     /// The choice of the place that was last obeyed.
     place: usize,
+    /// The hour, if that is left to chance.
+    lucky: Option<f32>,
+    /// Knows which one is next, if there is to be another one each time.
+    round: Round,
     /// What is followed a little behind: page, tilt, wind, dust.
     page: f32,
     tilt: [f32; 2],
     wind: f32,
     dust: f32,
-    /// Somebody has moved the view.
-    camera: Option<Camera>,
-    /// The camera moves by itself, until somebody takes over.
-    film: Film,
-    /// That choice, as it was last obeyed.
+    guide: Guide,
+    /// The choice how the camera moves by itself, as it was last obeyed.
     ride: Ride,
     /// The choices that make a land, as they were last obeyed: how often there is to be another one, and how much sand.
     asked: [f32; 2],
@@ -138,12 +144,13 @@ impl Wallpaper {
             scene,
             resolution: Resolution::new(1., first.gsr2 || first.metalfx),
             place,
+            lucky: None,
+            round: Round::new(first.day),
             page: 0.5,
             tilt: [0.; 2],
             wind: share(1, 0.5),
             dust: share(2, 0.25),
-            camera: None,
-            film: Film::default(),
+            guide: Guide::new(false),
             ride: Ride::Not,
             asked: [5, 6].map(|k| setting(first.settings, k, 0.)),
             drawn: Instant::now(),
@@ -176,43 +183,8 @@ impl Wallpaper {
 
     fn fit(&mut self) -> (u32, u32) {
         self.resolution.fit(&mut self.scene);
-        if let Some(c) = &mut self.camera {
-            c.resize(self.scene.size().map(|n| n as f32));
-        }
+        self.guide.resize(self.scene.size());
         self.resolution.largest().into()
-    }
-
-    /// Does what a hand wants. The view stays where that leaves it until another place is chosen.
-    fn obey(&mut self, m: &Moves, dt: f32) {
-        if m.on == 0 {
-            return;
-        }
-        // a finger that only taps does not take over
-        let acts = m.turns() || m.travels() || m.pan != [0.; 2] || m.zoom != 1. || m.tap[2] >= 2.;
-        let own = self.camera.is_some() || acts;
-        let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
-        let mut camera = self.camera.take().unwrap_or_else(|| Camera::new(self.scene.as_it_is(), land, size));
-        self.scene.obey(m, &mut camera, dt, true);
-        self.camera = own.then_some(camera);
-    }
-
-    /// Lets the film run, if one does.
-    fn run(&mut self, dt: f32) {
-        if self.film.ride == Ride::Not {
-            return;
-        }
-        if self.camera.as_ref().is_some_and(|c| !c.led()) {
-            // somebody has taken over
-            self.film.start(Ride::Not, false);
-            return;
-        }
-        let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
-        let (place, p) = (self.scene.place(), self.scene.as_it_is());
-        let mut shot = self.film.go_on(place, p, land, size, dt);
-        if let Shot::To(to) | Shot::At { stand: to, .. } = &mut shot {
-            to.to -= (self.page * 2. - 1.) * p.page[1];
-        }
-        self.camera.get_or_insert_with(|| Camera::new(p, land, size)).lead(land, shot, dt);
     }
 
     /// Draws one frame.
@@ -221,12 +193,25 @@ impl Wallpaper {
         let dt = within(input.dt, 0., 0.1);
         self.scene.passed(std::mem::replace(&mut self.drawn, Instant::now()).elapsed().as_secs_f32());
         let place = setting(input.settings, 0, 0.).max(0.) as usize;
+        let hour = if setting(input.settings, 7, 0.) < 0.5 {
+            self.lucky = None;
+            if input.hour.is_finite() {
+                input.hour.rem_euclid(24.)
+            } else {
+                17.
+            }
+        } else {
+            // as with the place, there is another one whenever somebody comes back
+            let kept = self.lucky.filter(|_| !back);
+            let chosen = Some(place).filter(|p| *p < PLACES.len());
+            *self.lucky.insert(kept.unwrap_or_else(|| crate::day::lucky(chosen, Chance(input.luck).next())))
+        };
         let mut comes = false;
         if place != self.place || back && place == ANOTHER_EACH_TIME {
             self.place = place;
-            let next = (self.scene.place() + 1) % PLACES.len();
+            let next = if place < PLACES.len() { place } else { self.round.next(self.scene.place(), hour) };
             // who chooses the place they are at gets back to where it is seen from
-            comes = self.scene.visit(if place < PLACES.len() { place } else { next }) || self.scene.making().is_none();
+            comes = self.scene.visit(next) || self.scene.making().is_none();
         }
         let asked = [5, 6].map(|k| setting(input.settings, k, 0.));
         let chosen = std::mem::replace(&mut self.asked, asked) != asked;
@@ -235,22 +220,18 @@ impl Wallpaper {
             comes |= self.scene.make(origin(input.settings, input.day), chosen && !back);
         }
         comes |= self.scene.work(dt);
-        if comes {
-            self.camera = None;
-            self.film.start(self.ride, false);
-        }
         let ride = ride(input.settings);
-        if std::mem::replace(&mut self.ride, ride) != ride || back {
-            self.film.start(ride, false);
-            if ride == Ride::Not {
-                // nobody has gone anywhere by themselves
-                self.camera = self.camera.take().filter(|c| !c.led());
-            }
+        if std::mem::replace(&mut self.ride, ride) != ride {
+            self.guide.choose(&self.scene, ride, hour);
+        }
+        // who comes to see it gets the view with the best light, unless they have gone elsewhere by themselves
+        if comes || back && !self.guide.taken() {
+            self.guide.arrive(&mut self.scene, ride, hour);
         }
         // while everything stands still one can look and walk around
         let time = if input.moves.pause > 0 && !back { PAUSE } else { dt };
-        self.obey(&input.moves, dt);
-        self.run(time);
+        self.guide.obey(&mut self.scene, &input.moves, dt, true);
+        self.guide.run(&self.scene, hour, self.page * 2. - 1., time);
         let share = |rate: f32| if back { 1. } else { 1. - (-dt * rate).exp() };
         let follow = |is: &mut f32, to: f32, rate: f32| *is += (to - *is) * share(rate);
         follow(&mut self.page, within(input.page, 0., 1.), 10.);
@@ -259,18 +240,19 @@ impl Wallpaper {
         // wind and dust take their time
         follow(&mut self.wind, setting(input.settings, 1, 0.5).clamp(0., 1.), 0.8);
         follow(&mut self.dust, setting(input.settings, 2, 0.25).clamp(0., 1.), 0.8);
+        let (stand, light) = self.guide.step(&self.scene, dt);
         let now = Now {
             dt: time,
-            hour: if input.hour.is_finite() { input.hour.rem_euclid(24.) } else { 17. },
+            hour,
             wind: self.wind,
             dust: self.dust,
             photo: if setting(input.settings, 3, 0.) < 0.5 { 1. } else { 0. },
             aside: self.page * 2. - 1.,
             lean: [self.tilt[0] * 2.5, -self.tilt[1] * 1.8],
-            stand: self.camera.as_mut().map(|c| c.step(self.scene.land(), dt)),
+            stand,
             // the furrow of a finger does not look like one yet
             touch: None,
-            light: self.film.light(),
+            light,
         };
         self.scene.frame(target, &now);
     }

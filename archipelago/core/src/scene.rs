@@ -387,7 +387,7 @@ impl Scene {
         let res = |w: u32, h: u32| [w as f32, h as f32];
         v = Globals {
             uCam: f(cam), uR: f(ur), uU: f(uu), uF: f(fw), uMoon: f(l.moon), uSid: (s.hour / 24.0 * 2.0 * PI) as f32, uDark: l.dark as f32, uMa: f(self.met.a), uMb: f(self.met.b), uTan: f(tan), uL: f(l.l), uSunD: f(l.l), uSun: f(l.sun), uLit: f(l.lit),
-            uShade: f(l.shade), uBase: f(l.base), uHaze: f(l.haze), uZen: f(l.zen), uHor: f(l.hor), uGlow: l.glow as f32, uNight: l.night as f32, uDay: (1.0 - l.night) as f32, uW1: f([wx % WP, wz % WP]), uW2: f([wx * 0.93, wz * 0.93]), uT: t as f32,
+            uShade: f(l.shade), uBase: f(l.base), uHaze: f(l.haze), uZen: f(l.zen), uHor: f(l.hor), uGlow: l.glow as f32, uNight: l.night as f32, uW1: f([wx % WP, wz % WP]), uW2: f([wx * 0.93, wz * 0.93]), uT: t as f32,
             uCover: ((s.cover - 0.5) * if s.cover < 0.5 { 0.62 } else { 0.3 }) as f32, uFrame: (self.frame % 1024) as f32, uShC: self.sh_at, uCan: res(can.width(), can.height()), uLate: late as f32, uLamp: (ss(0.08, 0.55, l.night) * (1.0 - 0.35 * late)) as f32,
             uRes: res(w, h), uBrush: Q[self.level].brush as f32, ..v
         };

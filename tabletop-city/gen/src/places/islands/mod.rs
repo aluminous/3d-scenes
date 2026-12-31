@@ -393,8 +393,8 @@ fn airport_road(city: &mut City, cx: &Ctx, road: &Line) {
 /// The railway with its stations, and the tunnels of both lines.
 fn rails(city: &mut City, cx: &Ctx, track: &Line) {
     railway(city, cx, track, &|_| false);
-    tunnels(city, cx, Way::Road, 27.0, 9.4);
-    tunnels(city, cx, Way::Track, 11.6, 8.8);
+    tunnels(city, cx, Way::Road);
+    tunnels(city, cx, Way::Track);
     city.stations = pick_stations(cx, track, 3, &|_, _| true);
     for d in city.stations.clone() {
         station(city, cx, track, d, 170.0, 22);

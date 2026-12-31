@@ -11,7 +11,7 @@
       "name": "Place",
       "choices": [
         "The great dune", "Sun over the erg", "Smoking crests", "Crescent ridges", "Along the crest", "Ripple field", "Slip face", "Grains",
-        "Fallen rocks", "Endless flight",
+        "Fallen rocks", "Endless flight", "View from the rocks",
         "Another each time"
       ],
       "default": 0,
@@ -22,12 +22,14 @@
     { "id": "look", "name": "Look", "choices": ["Photo", "True color"], "default": 0 },
     { "id": "camera", "name": "Camera", "choices": ["Still", "Slow moves"], "default": 0 },
     { "id": "often", "name": "Land", "choices": ["The first", "New each day", "New each week"], "default": 0, "wallpaper_only": true },
-    { "id": "sand", "name": "Sand", "choices": ["Deep", "Thin", "Little"], "default": 0 }
+    { "id": "sand", "name": "Sand", "choices": ["Deep", "Thin", "Little"], "default": 0 },
+    { "id": "chance", "name": "Random time of day", "choices": ["Off", "On"], "default": 0, "wallpaper_only": true }
   ],
   "live": [
     { "id": "place", "default": 1 },
     { "id": "sand", "about": "Thin sand leaves bare flats between the dunes, and little sand lies on bare ground." },
-    { "id": "passes", "name": "Let the day pass", "toggle": true },
+    { "id": "day", "choices": ["Real time", "Fixed", "Fast", "Random"], "default": 1 },
+    { "id": "chance", "about": "Each time you come back it is another hour, mostly near sunrise or sunset. The time of day above does not count then." },
     { "id": "camera", "name": "Movement", "choices": ["Still", "Slow moves", "Tour of all places"] },
     {
       "id": "land",
@@ -40,7 +42,7 @@
   ],
   "sections": [
     { "name": "Place", "controls": ["place"] },
-    { "name": "Weather", "controls": ["hour", "passes", "wind", "dust"] },
+    { "name": "Weather", "controls": ["hour", "chance", "wind", "dust"] },
     { "name": "Terrain", "controls": ["land", "often", "sand"] },
     { "name": "Camera", "controls": ["camera", "look", "motion"] },
     { "name": "Performance", "controls": ["performance"] }

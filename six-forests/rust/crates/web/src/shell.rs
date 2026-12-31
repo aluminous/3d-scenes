@@ -4,8 +4,7 @@ mod map;
 mod status;
 mod surface;
 
-use crate::pace::Pace;
-use controls::{Beat, Hands};
+use controls::{Beat, Change, Hands, Pace};
 use forest::{
     engine::Thunder,
     gpu::textures::{Atlas, BARK, GROUND, LEAF, Sources},
@@ -54,9 +53,10 @@ pub struct Forest {
     phase: Option<Phase>,
     seed: u32,
     thunder: Option<Thunder>,
+    /// The detail to begin with, and the most that the scene chooses by itself.
     tier: Tier,
     calm: bool,
-    /// How the machine keeps up, and whether the scene has to do less if it cannot. Else only its speed is measured.
+    /// How the machine keeps up, and whether the scene draws as much as that allows. Else somebody has chosen the detail.
     pace: Pace,
     adapts: bool,
     /// Frames that the graphics device has not finished yet, and whether it is gone for good.
@@ -91,6 +91,8 @@ impl Forest {
         let chance = (js_sys::Math::random() * f64::from(u32::MAX)) as u32;
         let options = Options { seed, chance, tier, quality: tier.quality(), format: canvas.format(), squeeze: true };
         let phase = Some(Phase::Loading(Box::new(Loader::new(gpu, options))));
+        let mut pace = Pace::new(tier as usize, None);
+        pace.open(0.0); // with all its pixels, until frames turn out to be slow
         Ok(Forest {
             canvas,
             phase,
@@ -98,7 +100,7 @@ impl Forest {
             thunder: None,
             tier,
             calm,
-            pace: Pace::default(),
+            pace,
             adapts: true,
             pending: Default::default(),
             lost,
@@ -169,6 +171,7 @@ impl Forest {
                 Progress::Working(label) => (Phase::Replanting(scene, grower), Some(Work { label, share: 0.5 })),
                 Progress::Done(world) => {
                     scene.set_world(Arc::new(*world));
+                    self.pace.rest(45); // growing it says nothing about how fast it is drawn
                     (Phase::Running(scene), None)
                 }
             },
@@ -212,15 +215,18 @@ impl Forest {
         let mut moves = self.hands.next(ms as f32 / 1000.0);
         moves.pause = self.still.into();
         moves.tap = [0.0; 3]; // what a tap does depends on the controls: the page calls `focus_at`
-        steer(&mut scene.engine, &moves, height.min(width * 1.2));
+        steer(&mut scene.engine, &moves, controls::drag_length(width, height));
         scene.engine.exact = self.resolution > 0.0;
-        self.pace.wanted_ms = 1000.0 / if self.beat.rate == 30.0 { 30.0 } else { 60.0 };
-        let too_slow = self.pace.tick(ms / 1000.0, self.adapts && !scene.engine.exact);
-        if let Some(tier) = scene.engine.s.tier.lower().filter(|_| too_slow) {
-            scene.engine.set_tier(tier);
-            self.pace.scale = 1.0;
+        if self.adapts && !scene.engine.exact {
+            let rate = if self.beat.rate > 0.0 { self.beat.rate } else { 60.0 };
+            self.pace.aim(rate);
+            // One long gap is a hitch, or a page that was hidden. Only many in a row are a slow machine
+            let gap = (ms as f32).min(3000.0 / rate);
+            if self.pace.judge(gap, None) == Change::Tier {
+                scene.engine.set_tier(Tier::ALL[self.pace.tier]);
+            }
         }
-        scene.engine.share = self.pace.scale;
+        scene.engine.share = if self.adapts { self.pace.scale().into() } else { 1.0 };
         scene.engine.dpr = if scene.engine.exact { dpr * self.resolution } else { dpr };
         let size = scene.engine.resolution(width, height);
         let Some(picture) = self.canvas.next(scene.gpu(), size) else { return };
@@ -251,7 +257,7 @@ impl Forest {
     }
 
     pub fn status(&self) -> Option<Status> {
-        self.scene().map(|scene| Status::of(&scene.engine, self.adapts, self.pace.frame_ms))
+        self.scene().map(|scene| Status::of(&scene.engine))
     }
 
     // ---- the world
@@ -274,42 +280,14 @@ impl Forest {
         self.world().map_or_else(Vec::new, |w| w.trail.iter().flat_map(|p| [p.x as f32, p.z as f32]).collect())
     }
 
-    // ---- time and weather
+    // ---- as it was left, such as before a reload. The rest goes through `set_control`
 
-    pub fn set_hour(&mut self, hour: f64) {
-        self.change(|scene| scene.engine.s.hour = hour);
-    }
-
-    pub fn toggle_time(&mut self) {
-        self.change(|scene| scene.engine.s.play = !scene.engine.s.play);
-    }
-
-    /// Hours that pass in a minute.
-    pub fn set_rate(&mut self, rate: f64) {
-        self.change(|scene| scene.engine.s.rate = rate);
-    }
-
-    /// Choose a weather by its place in `weather_names`.
-    pub fn set_weather(&mut self, index: usize) {
-        self.change(|scene| {
-            scene.engine.s.weather = Weather::ALL[index.min(Weather::ALL.len() - 1)];
-            scene.engine.s.auto = false;
-        });
-    }
-
-    /// Have the chosen weather at once, not blowing in slowly, such as after a reload.
+    /// Have the chosen weather at once, not blowing in slowly.
     pub fn settle(&mut self) {
         self.change(|scene| scene.engine.s.air = scene.engine.s.weather.air());
     }
 
-    /// Let the weather change by itself, or stop that.
-    pub fn toggle_changeable(&mut self) {
-        self.change(|scene| scene.engine.s.auto = !scene.engine.s.auto);
-    }
-
-    // ---- camera
-
-    /// Walk or fly on from an exact place, such as the one before a reload.
+    /// Walk or fly on from an exact place.
     pub fn resume(&mut self, mode: &str, x: f64, y: f64, z: f64, yaw: f64, pitch: f64) {
         let mode = status::mode_from(mode);
         self.change(|scene| {
@@ -318,6 +296,8 @@ impl Forest {
             rig.take(mode);
         });
     }
+
+    // ---- camera
 
     /// Go to a place on the map.
     pub fn jump(&mut self, x: f64, z: f64) {
@@ -330,11 +310,6 @@ impl Forest {
     /// Focus on a point of the picture, -1 to 1 with y up. Returns whether the lens took it.
     pub fn focus_at(&mut self, x: f64, y: f64) -> bool {
         self.scene_mut().is_some_and(|scene| scene.engine.focus_at(x, y).is_some())
-    }
-
-    /// Exposure in stops.
-    pub fn set_exposure(&mut self, ev: f64) {
-        self.change(|scene| scene.engine.s.ev = ev);
     }
 
     /// Whether the picture could show light brighter than white, on a screen that can.
@@ -397,13 +372,13 @@ impl controls::Panel for Forest {
             "rate" => self.beat.rate = value.max(0.0) as f32,
             "resolution" => self.resolution = value.clamp(0.0, 1.0),
             "quality" if self.scene().is_some() => {
-                self.adapts = number >= Tier::ALL.len();
-                if !self.adapts {
-                    self.pace.scale = 1.0;
-                }
+                let pick = Some(number).filter(|tier| *tier < Tier::ALL.len());
+                self.adapts = pick.is_none();
+                self.pace.choose(self.tier as usize, pick);
             }
             _ => {}
         }
+        let tier = Tier::ALL[self.pace.tier];
         self.change(|scene| {
             let engine = &mut scene.engine;
             match id {
@@ -432,11 +407,7 @@ impl controls::Panel for Forest {
                     engine.rig.lens.f = value.clamp(1.4, 16.0);
                 }
                 "ev" => engine.s.ev = value,
-                "quality" => {
-                    if let Some(tier) = Tier::ALL.get(number) {
-                        engine.set_tier(*tier);
-                    }
-                }
+                "quality" => engine.set_tier(tier),
                 _ => {}
             }
         });

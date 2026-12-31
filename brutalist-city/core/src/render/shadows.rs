@@ -121,9 +121,9 @@ impl HeightMap {
     /// Meters across, and texels.
     pub const SIZE: f64 = 640.;
     pub const TEXELS: u32 = 1024;
-    /// It looks down from here, as deep as this: see shaders/height.wgsl.
-    const TOP: f64 = 420.;
-    const DEEP: f64 = 440.;
+    /// It looks down from here, as deep as this.
+    pub const TOP: f64 = 420.;
+    pub const DEEP: f64 = 440.;
 
     pub fn new(eye: Vec3, ahead: Vec3) -> Self {
         let texel = Self::SIZE / f64::from(Self::TEXELS);

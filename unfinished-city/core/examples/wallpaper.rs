@@ -16,7 +16,7 @@ fn main() {
     let [w, h]: [u32; 2] = size.split('x').map(|x| x.parse().unwrap()).collect::<Vec<_>>().try_into().expect("a size like 1080x2340");
     fs::create_dir_all(&folder).unwrap();
 
-    let mut easel = Easel::new().expect("no graphics card");
+    let mut easel = Easel::new();
     println!("{}", easel.name);
     let mut settings = vec![];
     let (mut hour, mut page, mut tilt, mut density, mut quality) = (12.0, 0.5, [0.0; 2], w as f32 / 411.0, 1);

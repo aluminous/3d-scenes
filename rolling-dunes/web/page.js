@@ -118,7 +118,10 @@ async function reopen() {
     if (window.__OPT) window.__dunes = dunes;
     hand.size();
     dunes.set_control('land', land);
+    const own = day;
     controls.restore(['place']);
+    // whoever sets the hour, as this has just done, fixes it
+    if (own !== undefined) dunes.set_control('day', own);
     if (still) dunes.pause();
     resize();
     await begin();
@@ -157,10 +160,10 @@ function tell(now) {
 let here = false;
 /** Whether everything stands still. */
 let still = false;
-/** Where we are, and the number of the land there: what a scene that has to be opened again starts with. */
-let place, land = 0;
-/** The number of the endless flight. */
-const FLIGHT = 9;
+/** Where we are, the number of the land there, and where the hour comes from: what a scene that has to be opened again starts with. */
+let place, land = 0, day;
+/** The numbers of the endless flight, and of the last place. */
+const FLIGHT = 9, LAST = 10;
 
 /** The controls, once it is known which there are. */
 let controls;
@@ -175,7 +178,7 @@ const hand = hands({
     controls?.quiet(1600);
   },
   keys: {
-    Digit0: () => dunes.set_control('place', 9), Numpad0: () => dunes.set_control('place', 9),
+    Digit0: () => dunes.set_control('place', FLIGHT), Numpad0: () => dunes.set_control('place', FLIGHT),
     Space() {
       still = dunes.pause();
       if (still) controls.say('Everything stands still. Space lets it go on.', 6000);
@@ -198,6 +201,7 @@ const advice = touchy
 
 /** Something is another way now, whoever has done that. */
 function changed(id, value) {
+  if (id === 'day') day = value;
   if (id === 'place') {
     place = value;
     if (value === FLIGHT) {
@@ -234,7 +238,7 @@ async function start() {
   }
   await breath();
   controls = panel({about, scene: () => here ? dunes : null, canvas, keep, changed});
-  place = limit(wanted.place ?? controls.first('place'), 0, FLIGHT);
+  place = limit(wanted.place ?? controls.first('place'), 0, LAST);
   dunes = await Dunes.open(canvas, wanted.fine ?? .5, place, calm);
   here = true;
   if (window.__OPT) window.__dunes = dunes;

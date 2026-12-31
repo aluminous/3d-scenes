@@ -28,13 +28,16 @@ pub struct Input {
     pub run: bool,
 }
 
-struct Pose {
+/// Where somebody is, and how they look.
+#[derive(Clone, Copy)]
+pub struct Pose {
     pos: Vec3,
     yaw: f32,
     pitch: f32,
     fov: f32,
 }
 
+#[derive(Clone)]
 struct Flight {
     path: Vec<Vec3>,
     dist: Vec<f32>,
@@ -44,6 +47,7 @@ struct Flight {
     dur: f32,
 }
 
+#[derive(Clone)]
 struct Bird {
     obj: usize,
     phase: f32,
@@ -54,6 +58,7 @@ struct Bird {
     pos: Vec3,
 }
 
+#[derive(Clone)]
 struct Moth {
     obj: usize,
     home: Vec3,
@@ -61,6 +66,7 @@ struct Moth {
     pos: Vec3,
 }
 
+#[derive(Clone)]
 struct Falling {
     obj: usize,
     pos: Vec3,
@@ -79,6 +85,7 @@ pub enum Tap {
     Nothing,
 }
 
+#[derive(Clone)]
 pub struct App {
     pub yard: Yard,
     pub input: Input,
@@ -372,6 +379,15 @@ impl App {
     }
     pub fn camera(&self) -> (Vec3, f32, f32) {
         (self.pos, self.yaw, self.pitch)
+    }
+    /// The viewpoint last chosen and where the visitor is, or is flying to: what another yard needs to `go_on` from here.
+    pub fn leave(self) -> (usize, Pose) {
+        let here = Pose { pos: self.pos, yaw: self.yaw, pitch: self.pitch, fov: self.fov };
+        (self.view, self.flight.map_or(here, |f| f.to))
+    }
+    pub fn go_on(&mut self, (view, Pose { pos, yaw, pitch, fov }): (usize, Pose)) {
+        self.view = view;
+        self.put_at(&Viewpoint { pos, yaw, pitch, fov, ..Default::default() });
     }
 
     /// Fly to a viewpoint, over the rooftops when something is in the way.
@@ -1091,16 +1107,16 @@ mod tests {
     use crate::scene::Builder;
     use std::sync::OnceLock;
 
-    /// The world is slow to grow, so the tests share one builder's output.
+    /// The world is slow to grow, so it is grown once, and each test gets a copy.
     fn app() -> App {
-        static YARDS: OnceLock<std::sync::Mutex<Vec<App>>> = OnceLock::new();
-        let pool = YARDS.get_or_init(Default::default);
-        if let Some(a) = pool.lock().unwrap().pop() {
-            return a;
-        }
-        let mut a = App::new(Builder::new(true).finish());
-        a.settle();
-        a
+        static YARD: OnceLock<App> = OnceLock::new();
+        let grown = YARD.get_or_init(|| {
+            let mut a = App::new(Builder::new(true).finish());
+            a.yard.world.drop_data(); // only the graphics card needs that, and it is most of the yard
+            a.settle();
+            a
+        });
+        grown.clone()
     }
     fn run(a: &mut App, secs: f32) {
         for _ in 0..(secs * 60.0) as usize {
@@ -1521,6 +1537,27 @@ mod tests {
             let inside = w.solids.iter().any(|b| (b.local(l.pos).abs() - b.h).max_element() < -0.05);
             assert!(!inside, "a leaf inside something solid at {}", l.pos);
         }
+    }
+
+    #[test]
+    fn another_yard_goes_on_where_the_first_was_left() {
+        let mut a = app();
+        a.place(1);
+        a.input.mv = vec2(0.0, 1.0);
+        run(&mut a, 1.0);
+        a.look(0.4, 0.1);
+        let (at, fov) = (a.camera(), a.fov);
+        let mut b = app();
+        b.go_on(a.leave());
+        assert_eq!((b.camera(), b.fov, b.view), (at, fov, 1));
+        // one that was left in flight arrives
+        b.go(3);
+        run(&mut b, 0.5);
+        assert!(b.flight.is_some());
+        let mut c = app();
+        c.go_on(b.leave());
+        let v = c.yard.views[3];
+        assert!((c.pos - v.pos).length() < 0.1 && c.flight.is_none() && c.view == 3, "{}", c.pos);
     }
 
     #[test]

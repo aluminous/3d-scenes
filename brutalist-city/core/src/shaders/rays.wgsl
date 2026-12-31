@@ -17,13 +17,9 @@ const EVERYBODY = 0xffffffffu;
 @group(1) @binding(26) var<storage, read> members: array<Member>;
 @group(1) @binding(27) var sheets: texture_2d_array<f32>;   // `leaves` of surface.wgsl
 
-// What a ray looks for, `sort` in render/rays.rs.
-const STREETS = 1u;
-const THINGS = 2u;
-const PEOPLE = 4u;
-const TOWERS = 8u;              // on the skyline
-const NEARBY = 7u;
-const EVERYTHING = 15u;
+// What a ray looks for: STREETS, THINGS, PEOPLE and TOWERS, `sort` in render/rays.rs.
+const NEARBY = STREETS | THINGS | PEOPLE;
+const EVERYTHING = NEARBY | TOWERS;
 
 /// Where a ray has ended.
 struct Met {

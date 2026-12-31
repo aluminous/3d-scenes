@@ -2,29 +2,7 @@
 // share its light, fog and reflections. Every material has its own function in one of the files leaves, coachwork, vehicle,
 // cabin and furniture.
 
-// What a face is made of: the numbers of `M` in builder.rs.
-const M_METAL = 6u;
-const M_LEAF = 12u;
-const M_BARK = 18u;
-const M_PAINT = 19u;
-const M_CHROME = 20u;
-const M_RUBBER = 21u;
-const M_CAR_GLASS = 22u;
-const M_HEAD_LAMP = 23u;
-const M_TAIL_LAMP = 24u;
-const M_FURNITURE = 25u;
-const M_WOOD = 26u;
-const M_SHELL = 27u;
-const M_LIT_WINDOW = 28u;
-const M_POSTER = 33u;
-const M_CABIN = 38u;
-
-// The lights of a vehicle that are on.
-const BRAKES = 1u;
-const TURNS_LEFT = 2u;
-const TURNS_RIGHT = 4u;
-const LIT_INSIDE = 8u;
-const PARKED = 32u; // none of the lamps
+// What a face is made of, M_*, and which lights of a vehicle are on: see render/numbers.rs.
 
 struct Thing {
     @builtin(position) pixel: vec4f,
@@ -128,19 +106,19 @@ fn thing_paint(in: Thing) -> MovingPaint {
         case M_BARK: { bark(&s, p); }
         case M_PAINT: { coachwork(&s, p); }
         case M_CHROME: { bright_metal(&s, p); }
-        case M_RUBBER: { rubber(&s, p); }
+        case M_TYRE: { rubber(&s, p); }
         case M_CAR_GLASS: { dark_glass(&s, p); }
-        case M_HEAD_LAMP: {
+        case M_HEAD: {
             if p.part < 2u {
                 head_lamp(&s, p);
             } else {
                 taxi_sign(&s, p);
             }
         }
-        case M_TAIL_LAMP: { corner_lamp(&s, p); }
+        case M_TAIL: { corner_lamp(&s, p); }
         case M_CABIN: { cabin(&s, p); }
-        case M_LIT_WINDOW: { lit_window(&s, p); }
-        case M_FURNITURE: { furniture(&s, p); }
+        case M_BUS_WIN: { lit_window(&s, p); }
+        case M_CLOTH: { furniture(&s, p); }
         case M_WOOD: { wood(&s, p); }
         case M_SHELL: { shell(&s, p); }
         case M_POSTER: {

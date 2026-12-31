@@ -1,7 +1,7 @@
 // Four shadow maps, each covering a larger part of the street more coarsely.
 
 struct Shade {
-    map: i32,       // the first map that holds the point, or 4 if none does
+    map: i32,       // the first map that holds the point, or SHADOW_MAPS if none does
     at: vec3f,      // where in it, and how deep
 }
 
@@ -10,14 +10,14 @@ const SUN_RADIUS = 0.00465;
 
 fn shadow_map_of(p: vec3f, margin: f32) -> Shade {
     var at = vec3f(0.0);
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < i32(SHADOW_MAPS); i++) {
         at = (frame.shadow_views[i] * vec4f(p, 1.0)).xyz;
         let off = abs(at.xy - 0.5);
         if max(off.x, off.y) < 0.5 - margin && at.z < 1.0 {
             return Shade(i, at);
         }
     }
-    return Shade(4, at);
+    return Shade(i32(SHADOW_MAPS), at);
 }
 
 fn shadow_tap(uv: vec2f, map: i32, depth: f32) -> f32 {
@@ -27,7 +27,7 @@ fn shadow_tap(uv: vec2f, map: i32, depth: f32) -> f32 {
 /// 1 in the light, 0 in the shadow. One look is enough for a point in the air.
 fn quick_light(p: vec3f) -> f32 {
     let s = shadow_map_of(p, 0.008);
-    if s.map > 3 {
+    if s.map >= i32(SHADOW_MAPS) {
         return 1.0;
     }
     return shadow_tap(s.at.xy, s.map, s.at.z);
@@ -43,7 +43,7 @@ fn on_disc(i: i32, n: f32, turn: f32) -> vec2f {
 /// is the way the surface faces without bumps and roundings, `turn` differs from pixel to pixel.
 fn soft_light(p: vec3f, n: vec3f, plane: vec3f, turn: f32) -> f32 {
     let s = shadow_map_of(p, 0.016 + 0.04 * turn);
-    if s.map > 3 {
+    if s.map >= i32(SHADOW_MAPS) {
         return 1.0;
     }
     let texel = frame.shadow_texel[s.map];

@@ -357,26 +357,40 @@ fn slid(p: vec2f, dx: vec2f, dy: vec2f, wide: f32) -> Slid {
   return o;
 }
 
-// The ground between the dunes, where the wind has blown away all sand down to where the ground water keeps it damp: grey
-// clay and silt, with crusts of gypsum and salt that dry up and break into plates
+// The ground between the dunes, where the wind has blown away all sand. Far from rock that is down to where the ground water
+// keeps it damp: grey clay and silt, with crusts of gypsum and salt that dry up and break into plates. Before the tableland it
+// is hard rock with what has come down from there: a pavement of stones that sand and wind have left behind, dark with varnish
+// Most squares of ground show nothing of that, and are drawn without all of it (`ground.rs`): that takes a fifth less time
+override BARE: bool = true;
+// And most of them have no rock that throws a shadow there, or has sand piled up beside it
+override ROCKS: bool = true;
 struct Bare {
   much: f32,    // 0 where sand hides it, 1 where it lies open
   color: vec3f,
-  slope: vec2f, // what the plates add to it
+  slope: vec2f, // what the plates add to it, or how a stone lies
+  stone: f32,   // how much of the pixel is stone, and not the sand between
+  many: f32,    // how many stones there are, 0 to 1
+  high: f32,    // how high above the sand the eye meets one, in meters
+  sunk: f32,    // how deep they lie in the sand, in meters
 }
-// `thick`: how thick the sand lies there, in meters; `wide`: how much of it a pixel covers
-fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
-  var o = Bare(0., vec3f(0.), vec2f(0.));
-  if thick > 0.6 { return o; }
+// `thick`: how thick the sand lies there, in meters; `wide`: how much of it a pixel covers; `clay`: 1, or 0 for stone;
+// `w`: how far the eye's ray is off for every meter above the ground
+fn bare(p: vec2f, thick: f32, wide: f32, clay: f32, w: vec2f) -> Bare {
+  var o = Bare(0., vec3f(0.), vec2f(0.), 0., 0., 0., 0.);
+  if thick > 0.7 { return o; }
   // thin sand lies in sheets with ragged edges, a little longer along the wind, wherever the ground is lower
   let q = on_wind(p);
   let large = noise(vec2f(q.x/230., q.y/120.)).r;
   let some = noise(vec2f(q.x/61., q.y/37.) + 0.3).rg;
-  let small = noise(vec2f(q.x/14.7, q.y/8.3)).rg;
-  let tiny = noise(vec2f(q.x/2.9, q.y/1.7)).rg;
+  // from afar a pixel holds much of these, and shows their mean
+  let small = textureSampleLevel(noise_t, round_, vec2f(q.x/14.7 + q.y*0.047, q.y/8.3 - q.x*0.031), log2(max(wide, 0.01)*23.)).rg;
+  let tiny = textureSampleLevel(noise_t, round_, vec2f(q.x/2.9, q.y/1.7), log2(max(wide, 0.002)*115.)).rg;
   let low = 0.40*(large - 0.60) + 0.22*(some.x - 0.5) + 0.12*(small.x - 0.5) + 0.06*(tiny.x - 0.5);
+  let over = thick - 0.05 + low;
+  if over > 0.12 { return o; }
+  if clay < hash(vec2i(floor(p/0.4)), 93u)*0.98 + 0.01 { return stony(p, w, wide, vec4f(large, some.x, small.x, tiny.x), 1.6*max(over, 0.)); }
   let soft = 0.015 + 0.05*sat(wide/6.);
-  o.much = 1. - smoothstep(-soft, soft, thick - 0.05 + low);
+  o.much = 1. - smoothstep(-soft, soft, over);
   if o.much == 0. { return o; }
   // grey all over; darker where it is damp, and paler where salt has come up with the water and dried
   let salt = 0.55*some.y + 0.22*small.y + 0.23*tiny.y;
@@ -411,6 +425,178 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   return o;
 }
 
+// Stones side by side: sandstone breaks along its layers, so they are flat pieces with some corners. Each is a prism with up to
+// six sides, turned and drawn out its own way, that stands a little out of the sand.
+struct Chips {
+  much: f32,   // how much of the pixel they fill, or how much of the lamp
+  high: f32,   // where the ray meets the first one, in meters above the sand
+  slope: vec2f,
+  own: f32,    // a number of its own
+  side: f32,   // 0 on top of it, 1 on a side
+}
+// One size of them, in cells of `size` meters that have one each or none, and lie turned by `grid`. `many`: how many of the
+// cells have one; `sunk`: how deep they lie in the sand; `x`: where a ray meets the sand, or where it starts; it goes on by `w`
+// for each meter upward, from the height `from_`; `soft`: what a pixel covers
+fn chips(k: u32, grid: vec2f, size: f32, many: f32, sunk: f32, x_: vec2f, w_: vec2f, from_: f32, soft: f32) -> Chips {
+  var o = Chips(0., from_, vec2f(0.), 0., 0.);
+  let x = vec2f(dot(x_, grid), dot(x_, vec2f(-grid.y, grid.x)));
+  let w = vec2f(dot(w_, grid), dot(w_, vec2f(-grid.y, grid.x)));
+  let long = max(length(w), 1e-3);
+  // of a ray that comes in low only the last part counts, or many cells would have to be asked
+  let g = (x + w*min(0.13, 0.35/long)*size)/size;
+  let cell = floor(g);
+  let next = select(vec2f(-1.), vec2f(1.), fract(g) > vec2f(0.5));
+  for (var i = 0; i < 4; i++) {
+    let at = cell + next*vec2f(f32(i & 1), f32(i >> 1u));
+    let c = vec2i(at);
+    let a = three(c, 101u + k);
+    // they lie in groups
+    let group_ = sin(at.x*0.83 + 1.9*sin(at.y*0.37))*sin(at.y*0.71 + 1.7*sin(at.x*0.29));
+    if a.z >= many*(0.72 + 0.55*group_) { continue; }
+    let b = three(c, 111u + k);
+    let wide = size*(0.11 + 0.32*b.x*b.x);
+    let high = wide*(0.20 + 0.45*b.z) - sunk;
+    if high <= from_ { continue; }
+    let e = three(c, 121u + k);
+    let turn = vec2f(cos(b.y*6.283), sin(b.y*6.283));
+    let bend = vec2f(e.x - 0.5, 1. + 0.8*e.y); // askew, and narrower one way
+    let u = x - (at + 0.5 + 0.5*(a.xy - 0.5))*size;
+    let y = w*min(1., 0.7*size/(long*high));
+    let u1 = vec2f(dot(u, turn), dot(u, vec2f(-turn.y, turn.x)));
+    let y1 = vec2f(dot(y, turn), dot(y, vec2f(-turn.y, turn.x)));
+    let u2 = vec2f(u1.x + bend.x*u1.y, bend.y*u1.y);
+    let y2 = vec2f(y1.x + bend.x*y1.y, bend.y*y1.y);
+    let d = vec3f(u2.x, 0.5*u2.x + 0.866*u2.y, -0.5*u2.x + 0.866*u2.y);
+    var v = vec3f(y2.x, 0.5*y2.x + 0.866*y2.y, -0.5*y2.x + 0.866*y2.y);
+    v = select(v, vec3f(1e-4), abs(v) < vec3f(1e-4));
+    let more = wide*(0.62 + 0.38*e);
+    let less = -wide*(0.62 + 0.38*fract(7.31*e.yzx + b.x));
+    // between which heights the ray is inside
+    let t1 = (less - d)/v + from_;
+    let t2 = (more - d)/v + from_;
+    let in_ = min(t1, t2);
+    let out = max(t1, t2);
+    let low = clamp(max(in_.x, max(in_.y, in_.z)), from_, high);
+    let top = clamp(min(out.x, min(out.y, out.z)), from_, high);
+    // how deep it goes in, or how far it passes by
+    let mid = d + v*(0.5*(low + top) - from_);
+    let deep = min(more - mid, mid - less);
+    let much = sat(0.5 + min(deep.x, min(deep.y, deep.z))/soft);
+    if much <= 0. || (o.much > 0.5 && top <= o.high) { continue; }
+    // the side that is met, or on top the nearest edge
+    let up = d + v*(high - from_);
+    let rest = min(more - up, up - less);
+    let least = min(rest.x, min(rest.y, rest.z));
+    let which = vec3f(rest <= vec3f(least));
+    let away = which*select(vec3f(-1.), vec3f(1.), more - up < up - less);
+    let e2 = vec2f(away.x + 0.5*(away.y - away.z), 0.866*(away.y + away.z));
+    let e1 = vec2f(e2.x, bend.x*e2.x + bend.y*e2.y);
+    let e0 = vec2f(e1.x*turn.x - e1.y*turn.y, e1.x*turn.y + e1.y*turn.x);
+    let to = normalize(vec2f(e0.x*grid.x - e0.y*grid.y, e0.x*grid.y + e0.y*grid.x) + vec2f(1e-5, 0.));
+    let side = sat(0.5 - least/soft);
+    // its edges are worn, and it does not lie quite flat
+    let worn = 1. - smoothstep(0., 0.16*wide + soft, least);
+    o = Chips(max(o.much, much), top, -to*mix(0.45*worn*worn, 2.4, side) + 0.24*(e.yz - 0.5), b.z, side);
+  }
+  return o;
+}
+const VARNISH = vec3f(0.095, 0.060, 0.046);
+const FRESH = vec3f(0.300, 0.170, 0.108);
+const LARGEST = 0.66;  // the side of their cells, in meters
+const SMALLER = 0.36;  // that of the next ones against it
+const FEW = vec3f(0.30, 0.85, 1.30); // of so many cells a stone lies in one: the large ones are rare
+const GRID_0 = vec2f(0.939, 0.343);
+const GRID_1 = vec2f(0.296, 0.955);
+const GRID_2 = vec2f(-0.801, 0.598);
+// How far a pixel is too wide to tell one stone from the next: 1 if it sees each by itself
+fn singly(size: f32, wide: f32) -> f32 { return 1. - smoothstep(0.10, 0.40, wide/size); }
+// What such stones are, on top of those that are smaller. `old`: how long they have lain there
+fn laid(before: Bare, k: u32, grid: vec2f, size: f32, share: f32, p: vec2f, w: vec2f, wide: f32, old: f32) -> Bare {
+  var o = before;
+  let many = o.many*share;
+  let seen = singly(size, wide);
+  // Those too small to be seen by themselves. From the side they hide more of the sand between them
+  let all_ = many*(0.10 + 0.034*min(length(w), 5.))*(1. - seen)*(1. - smoothstep(0., 0.12*size, o.sunk));
+  let mean = mix(FRESH, VARNISH, 0.35 + 0.5*old);
+  var stone = o.stone + all_ - o.stone*all_;
+  o.color = mix(o.color, mean, all_/max(stone, 1e-4));
+  o.slope *= 1. - all_;
+  o.stone = stone;
+  if seen <= 0. { return o; }
+  let rough = noise(p/(size*2.7) + 0.37*f32(k)).rg - 0.5;
+  let c = chips(k, grid, size, many, o.sunk, p + 0.13*size*rough, w, 0., max(wide, 0.02*size));
+  let on = seen*c.much;
+  if on <= 0. || c.high < o.high { return o; }
+  // the top dark with varnish, the sides as red as where it broke
+  let own = fract(c.own*17.3);
+  var color = mix(FRESH, VARNISH, sat(0.25 + 0.5*old + 0.9*(own - 0.5) - 0.35*c.side + rough.x));
+  color = mix(color, vec3f(0.44, 0.30, 0.205), 0.8*step(0.93, own));
+  stone = o.stone + on - o.stone*on;
+  o.color = mix(o.color, color, on/max(stone, 1e-4));
+  o.slope = mix(o.slope, c.slope + 0.35*rough, on);
+  o.stone = stone;
+  o.high = c.high*on;
+  return o;
+}
+// `n`: noise of four sizes; `sunk`: how deep they lie in the sand
+fn stony(p: vec2f, w: vec2f, wide: f32, n: vec4f, sunk: f32) -> Bare {
+  var o = Bare(1. - smoothstep(0., 0.1, sunk), vec3f(0.), vec2f(0.), 0., 0., 0., sunk);
+  // here more of them, there fewer
+  o.many = max(sat(0.62 + 1.1*(n.x - 0.5) + 1.3*(n.y - 0.5) + 0.8*(n.z - 0.5) + 0.9*(n.w - 0.5)), 1e-3);
+  let old = sat(0.5 + 2.*(n.z - 0.5) + n.w - 0.5);
+  // grit lies everywhere between them, in pieces of a few millimeters
+  var grit = 0.5;
+  let single = 1. - smoothstep(0.004, 0.02, wide);
+  if single > 0. { grit = mix(0.5, smoothstep(0.30, 0.70, textureSampleLevel(noise_t, round_, p/1.4, max(log2(wide/0.0045), 0.)).b), single); }
+  o.color = mix(FRESH, VARNISH, 0.35 + 0.5*old);
+  o.stone = 0.75*o.many*o.much*grit;
+  o = laid(o, 2u, GRID_2, LARGEST*SMALLER*SMALLER, FEW.z, p, w, wide, old);
+  o = laid(o, 1u, GRID_1, LARGEST*SMALLER, FEW.y, p, w, wide, old);
+  o = laid(o, 0u, GRID_0, LARGEST, FEW.x, p, w, wide, old);
+  // pits and grains, on all that is large enough
+  let near_ = o.stone*(1. - smoothstep(0.006, 0.03, wide));
+  if near_ > 0. {
+    let fine = noise(p/0.41 + 2.*o.high).rgb - 0.5;
+    o.slope += near_*0.9*fine.xy;
+    o.color *= 1. + near_*(0.9*fine.x + 0.5*fine.z);
+  }
+  return o;
+}
+// How much of the lamp the stones of one size leave. `x`: where, `high`: how high above the sand; `w`: toward the lamp
+fn past(b: Bare, k: u32, grid: vec2f, size: f32, share: f32, x: vec2f, w: vec2f, wide: f32) -> f32 {
+  let seen = singly(size, wide);
+  if seen <= 0. { return 1.; }
+  let rough = noise(x/(size*2.7) + 0.37*f32(k)).rg - 0.5;
+  let c = chips(k, grid, size, b.many*share, b.sunk, x + 0.13*size*rough, w, b.high + 0.004*size, max(wide, 0.03*size));
+  return 1. - seen*c.much;
+}
+fn past_stones(b: Bare, x: vec2f, w: vec2f, wide: f32) -> f32 {
+  return past(b, 0u, GRID_0, LARGEST, FEW.x, x, w, wide)*past(b, 1u, GRID_1, LARGEST*SMALLER, FEW.y, x, w, wide)
+    *past(b, 2u, GRID_2, LARGEST*SMALLER*SMALLER, FEW.z, x, w, wide);
+}
+
+// How tongues of sand that came down a face lean to the side, and how pale they are. `way`: so many tenths of a right angle
+// from x toward y is the way they run
+fn tongues_down(p: vec2f, way: f32, wide: f32) -> vec2f {
+  let own = way - 40.*floor(way/40.);
+  let down = vec2f(cos(own*PI/20.), sin(own*PI/20.));
+  let at = vec2f(dot(p, vec2f(-down.y, down.x)) + 13.7*own, dot(p, down));
+  let large = textureSampleLevel(noise_t, round_, vec2f(at.x/7., at.y/90.), max(log2(wide*256./7.), 0.)).rg;
+  let small = textureSampleLevel(noise_t, round_, vec2f(at.x/1.9, at.y/31.), max(log2(wide*256./1.9), 0.)).gr;
+  return large - 0.5 + 0.35*(small - 0.5);
+}
+// They run straight down. Where a face bends each way has its own, and they give way to those of the next one. If all went by
+// the slope right at a point they would close to rings there
+fn tongues(p: vec2f, down: vec2f, wide: f32) -> vec2f {
+  let way = atan2(down.y, down.x)*20./PI;
+  let next = smoothstep(0.3, 0.7, fract(way));
+  var t = vec2f(0.);
+  if next < 1. { t += (1. - next)*tongues_down(p, floor(way), wide); }
+  if next > 0. { t += next*tongues_down(p, floor(way) + 1., wide); }
+  // where two are laid over each other they are as strong as one
+  return t/sqrt((1. - next)*(1. - next) + next*next);
+}
+
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let at = v.way + f.eye.xyz;
   let p = at.xy;
@@ -428,7 +614,8 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   let lamp = f.lamp.xyz;
   var s = spot(p, dx, dy);
   // beside rock it lies higher, and out of the wind
-  let piled = drift(p);
+  var piled = vec4f(0., 0., 0., 1.);
+  if ROCKS { piled = drift(p); }
   s.slope += piled.yz;
   s.still.x = max(s.still.x, 0.5*piled.x);
   let soft = select(0., blurred(1./far), f.size.w > 0.);
@@ -440,13 +627,13 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   var slope = s.slope;
   let size = ripple_size(s, v.slope.z);
   let waves = rippled(p, v.bent.xyz);
-  var r: vec4f;
-  if px < 3.*f.ripples.x {
-    r = ripples(waves, dx, dy);
-  } else {
-    // where a pixel holds some of them nothing is left but how rough they make the ground: the mean of all
+  let clear = ripples_clear(dx, dy);
+  var r = vec4f(0.);
+  if clear > 0. { r = ripples(waves, dx, dy); }
+  if clear < 1. {
+    // where a pixel holds a whole one nothing is left but how rough they make the ground: the mean of all
     let all_ = textureSampleLevel(ripple_t, round_, vec2f(0.5), 9.);
-    r = vec4f(all_.xy, all_.w, max(all_.z - all_.x*all_.x, 0.));
+    r = mix(vec4f(all_.xy, all_.w, max(all_.z - all_.x*all_.x, 0.)), r, vec4f(vec3f(clear), clear*clear));
   }
   let rs = r.xy*size;
   slope += rs.x*f.wind.xy + rs.y*vec2f(-f.wind.y, f.wind.x);
@@ -469,8 +656,12 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   color *= 1. + (1.1*(s1 - 0.5)*whole + 0.16*(s2 - 0.5))*far_off;
 
   // where there is no sand
-  let ground = bare(p, s.skin.y*1.275 + max(piled.x, 0.), wide);
-  if ground.much > 0. {
+  var ground = Bare(0., vec3f(0.), vec2f(0.), 0., 0., 0., 0.);
+  if BARE { ground = bare(p, s.skin.y*1.275 + max(piled.x, 0.), wide, s.skin.z, d.xy/min(d.z - dot(s.slope, d.xy), -0.035)); }
+  if ground.many > 0. {
+    color = mix(color, ground.color, ground.stone);
+    slope = mix(slope, s.slope + ground.slope, ground.stone);
+  } else if ground.much > 0. {
     color = mix(color, ground.color*(1. + 0.5*(color/sand - 1.)), ground.much);
     slope += ground.slope*ground.much;
   }
@@ -483,8 +674,8 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   let down = s.slope/max(steep, 0.001);
   let face = smoothstep(0.50, 0.60, steep)*(1. - new_.inside);
   if face > 0. {
-    let across = vec2f(dot(p, vec2f(-down.y, down.x)), dot(p, down));
-    let t = noise(vec2f(across.x/7., across.y/90.)).rg - 0.5 + 0.35*(noise(vec2f(across.x/1.9, across.y/31.)).gr - 0.5);
+    // here many came down not long ago, and there the wind has smoothed them
+    let t = tongues(p, down, wide)*(2.4*v.slope.z - 1.4);
     slope += face*0.16*t.x*vec2f(-down.y, down.x)*(1. - smoothstep(0.3, 2., wide));
     color *= 1. + face*0.10*t.y;
   }
@@ -496,7 +687,11 @@ fn bare(p: vec2f, thick: f32, wide: f32) -> Bare {
   let n = normalize(vec3f(-slope, 1.));
   let open = s.open*piled.w;
   var sun = lit(s.shade, max(piled.x, 0.), s.cell)*new_.sun;
-  if sun > 0. { sun *= beside_rock(at, px); }
+  if ROCKS && sun > 0. { sun *= beside_rock(at, vec3f(0.), px); }
+  if sun > 0. && ground.many > 0. && f.lamp.w > 0.01 {
+    let to = d.xy/min(d.z - dot(s.slope, d.xy), -0.035);
+    sun *= past_stones(ground, p + to*ground.high, lamp.xy/max(lamp.z - dot(s.slope, lamp.xy), 0.03), wide);
+  }
   var ripple_shade = 1.;
   let near_ = (1. - smoothstep(0.10, 0.25, wide/f.ripples.x))*min(size, 1.); // no shadow takes more than all
   if near_ > 0.02 && sun > 0. && lamp.z > 0. {

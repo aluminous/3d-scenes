@@ -2,14 +2,14 @@
 // The scene itself is in ../core, and web/src/lib.rs is what is called here. What hands do and how the controls work is the same in every scene: ../../controls.
 import load, {Engine} from './web.js';
 import {hands} from './hands.js';
-import {panel} from './panel.js';
+import {keeper, panel} from './panel.js';
 
 const $=id=>document.getElementById(id), msg=$('msg'), stage=$('stage');
 const say=text=>{ msg.textContent=text; msg.style.opacity=1; };
 const clamp=(v,least,most)=>Math.min(most,Math.max(least,v));
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches, touchy=matchMedia('(pointer: coarse)').matches;
 const HOURS={dawn:6.5,morning:8.5,noon:12,afternoon:15.8,sunset:17.5,dusk:18.4,night:23}, hash=()=>location.hash.slice(1);
-const AUTO=touchy?1:2; // detail to begin with, 0 low to 3 ultra
+const AUTO=touchy?1:2; // the most detail that is taken without asking, 0 low to 3 ultra
 const SEEDS=[7,21,42,77]; // the islands to choose from, as in wallpaper-app/scenes/archipelago/src/lib.rs
 
 // All that a new engine needs to go on where the last one was. view: see Engine.state. qual: the detail that was chosen, 4 for what the device can take.
@@ -26,7 +26,7 @@ async function start(){
   if(!await navigator.gpu?.requestAdapter()) throw Error('This scene is drawn with WebGPU, which this browser or its graphics card does not offer. A current Chrome, Edge or Safari usually does.');
   await load(); const fresh=cv.cloneNode(); cv.replaceWith(fresh); cv=fresh; // each engine gets a canvas of its own
   try{
-    engine=await Engine.create(cv,level,1+Math.random()*2e9|0,S.seed,S.view);
+    engine=await Engine.create(cv,level,S.qual===4,1+Math.random()*2e9|0,S.seed,S.view);
     engine.set_control('still',+S.still); engine.calm(calm); began=performance.now(); busy=false; size(); hand.size(); controls?.restore(KNOWN);
   }catch(e){ console.error(e); throw Error('The scene could not start on this device. The browser console has the details.'); }
 }
@@ -38,7 +38,7 @@ async function again(){
   say('Raising islands…'); try{ save(); engine.free(); }catch{} engine=null;
   try{ await start(); msg.style.opacity=0; }catch(e){ say(e.message); }
 }
-const save=()=>{ if(engine){ S.view=[...engine.state()]; S.still=!!engine.control('still'); } return S; };
+const save=()=>{ if(engine){ S.view=[...engine.state()]; S.still=!!engine.control('still'); if(S.qual===4) level=engine.found(); } return S; };
 async function raise(seed){
   if(busy) return; busy=true; S.seed=seed; controls?.say('Raising islands…',1e6);
   await new Promise(r=>setTimeout(r,60)); // lets the words show
@@ -47,13 +47,9 @@ async function raise(seed){
 
 /* ---------- controls ---------- */
 const KNOWN=['hour','islands','gaze','still','quality']; // what a new engine is given by other ways
-const keep={
-  get(k,other){ try{ return JSON.parse(localStorage.getItem('archipelago.'+k))??other; }catch{ return other; } },
-  set(k,v){ try{ localStorage.setItem('archipelago.'+k,JSON.stringify(v)); }catch{} },
-};
+const keep=keeper('archipelago.');
 const pick=q=>{ S.qual=q; level=q===4?AUTO:q; };
-let slow=0, seen=0;
-const detail=()=>{ slow=seen=0; if(busy) return; engine.level(level); size(); };
+const detail=()=>{ if(busy) return; engine.level(level,S.qual===4); size(); };
 // The engine as the controls see it: which islands there are and how much detail is the page's business, as both take a while.
 const face={
   control:id=>id==='islands'?SEEDS.indexOf(S.seed):id==='quality'?S.qual:id==='new'?+!busy:engine.control(id),
@@ -87,12 +83,9 @@ function tick(now){
   requestAnimationFrame(tick); if(busy) return;
   if(engine.lost()){ again(); return; }
   const ms=engine.due(now); if(ms===undefined) return; // not every picture of the screen gets a frame
-  const raw=ms/1000;
-  try{ hand.look(); engine.render(clamp(raw,0,.1)); }catch(e){ console.error(e); busy=true; say('The drawing stopped. Reload the page to continue.'); return; }
+  if(engine.judge(ms)) size(); // Auto: as much detail and as many pixels as the card has time for
+  try{ hand.look(); engine.render(clamp(ms/1000,0,.1)); }catch(e){ console.error(e); busy=true; say('The drawing stopped. Reload the page to continue.'); return; }
   controls.look(now); tell(now);
-  // Auto detail: a step down when frames stay slow
-  const rate=engine.control('rate');
-  if(S.qual===4&&raw<.5&&++seen>20){ slow=slow*.95+raw*.05; if(seen>70&&slow>(rate?1.6/rate:.027)&&level>0){ level--; detail(); } }
 }
 async function boot(kept){
   for(const k in S) if(typeof kept?.S?.[k]===typeof S[k]) S[k]=kept.S[k];
@@ -106,7 +99,7 @@ async function boot(kept){
     hand.lift(controls.up,controls.down);
   }catch(e){ say(e.message); return; }
   msg.style.opacity=0;
-  if(hash()==='still'){ window.scene={S,save,size,face,controls,get engine(){ return engine; },set level(v){ level=v; detail(); },again,raise}; return; } // for tests: they draw frame by frame
+  if(hash()==='still'){ window.scene={S,save,size,face,controls,get engine(){ return engine; },set level(v){ pick(v); detail(); },again,raise}; return; } // for tests: they draw frame by frame
   controls.help(touchy?'Drag to look around, spread two fingers to go lower. Push in the lower left to turn and set the pace. Tap the picture to see it without the controls.'
     :'Drag to look around, scroll to go higher and lower. W and S set the pace, A and D turn. Click the picture, or press H, to see it without the controls.');
   requestAnimationFrame(tick);

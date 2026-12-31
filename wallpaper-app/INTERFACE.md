@@ -17,13 +17,13 @@ fn scale(&mut self, share: f32, native: bool) -> (u32, u32);
 fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 ```
 
-`quality` is 0 low, 1 medium, 2 high. A core that cannot change it after `new` is simply made again; say so. `Input` is everything that can change between frames. Take what suits the scene and ignore the rest:
+`quality` is 0 low, 1 medium, 2 high. A core that cannot change it after `new` is simply made again; say so, or name the changes that it cannot make. `Input` is everything that can change between frames. Take what suits the scene and ignore the rest:
 
 | Field | Meaning | When there is none |
 |---|---|---|
 | `dt: f32` | seconds that have passed in the scene since the last frame, 0 to 0.1; never the time spent hidden. Smaller than on a clock while the app lets a wallpaper come to life by and by. Exactly 0 on the first frame after being hidden: a good moment to jump or start over | |
 | `hour: f32` | time of day, 0 to 24. Can jump | |
-| `settings: [f32]` | the scene's own settings, in the order its `scene.json` lists them | defaults |
+| `settings: [f32]` | the scene's own settings, in the order its `scene.json` lists them; `controls::settings!` gives them names, for a test to hold against the file | defaults |
 | `page: f32` | home screen position, 0 first to 1 last | 0.5 |
 | `tilt: [f32; 2]` | how far the phone is turned from how it is usually held, smoothed, -1 to 1: right edge down, top edge back | 0, 0 |
 | `down: [f32; 3]` | where gravity pulls, shaking included, in g, on screen axes: right, up, out of the screen | 0, -1, 0 |

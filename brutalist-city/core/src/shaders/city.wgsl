@@ -8,42 +8,7 @@
 //   graphic.wgsl   posters and inks                      place.wgsl     what all of them share
 //   fallen.wgsl    petals and leaves on the ground
 
-// Materials, `M` in builder.rs. The numbers that are missing belong to things and people.
-const M_CAST = 0u;          // concrete from smooth molds
-const M_BOARD = 1u;         // from upright boards
-const M_BOARDH = 2u;        // from level ones
-const M_RIB = 3u;           // with ridges
-const M_SOFFIT = 4u;        // seen from below
-const M_GLASS = 5u;
-const M_METAL = 6u;
-const M_ASPHALT = 7u;
-const M_WATER = 8u;
-const M_LAMP = 9u;
-const M_SOIL = 10u;
-const M_PEBBLE = 11u;
-const M_GLOW = 13u;
-const M_FAR = 14u;
-const M_SIGN = 15u;
-const M_PAVE = 16u;
-const M_BEACON = 17u;
-const M_WOOD = 26u;
-const M_COLOR = 30u;
-const M_CARPET = 31u;
-const M_FLOOR = 32u;
-const M_POSTER = 33u;
-const M_WORDS = 34u;
-const M_LAWN = 35u;
-const M_DOWNLIGHT = 36u;
-
-// Flags of a face, `flag` in builder.rs.
-const FLAG_SOLID_SIDES = 1u;    // no joints at the sides
-const FLAG_GRILLE = 2u;         // on soil: an iron grille lies over it
-const FLAG_SILL = 4u;           // below a sill
-const FLAG_SHELTER = 8u;        // below an overhang
-const FLAG_STAGGER = 16u;       // panels laid like bricks
-const FLAG_ROUND = 32u;         // runs around a curve
-const FLAG_INSIDE = 64u;        // indoors
-const FLAG_SPILL = 128u;        // a reveal that catches the light of its own window
+// Materials, M_*, and flags of a face, FLAG_*, come from `M` and `flag` in builder.rs, see render/numbers.rs.
 
 /// A corner of a face, `Vertex` in builder.rs, and the stretch of the city that it belongs to.
 struct Built {

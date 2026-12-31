@@ -15,8 +15,8 @@ macro_rules! wgsl {
     ($($part:literal)+) => { concat!($(include_str!(concat!("shaders/", $part, ".wgsl"))),+) };
 }
 const FACES: &str = wgsl!("common" "table" "faces");
-const SURFACE: &str = wgsl!("common" "normals" "skins" "facade" "table" "places" "rays" "whole" "surface");
-const GREEN: &str = wgsl!("common" "normals" "skins" "table" "card" "green");
+const SURFACE: &str = wgsl!("common" "normals" "facade" "table" "places" "rays" "whole" "surface");
+const GREEN: &str = wgsl!("common" "normals" "table" "card" "green");
 const TILES: &str = wgsl!("common" "whole" "tiles");
 const AROUND: &str = wgsl!("whole" "around");
 const CORNERS: &str = wgsl!("common" "normals" "rays" "whole" "corners");
@@ -25,7 +25,7 @@ const FLOCK: &str = wgsl!("common" "flock");
 const PIECES: &str = wgsl!("common" "table" "stroke" "pieces");
 const LINES: &str = wgsl!("common" "table" "card" "places" "stroke" "lines");
 const PEOPLE: &str = wgsl!("common" "table" "card" "people");
-const PAGE: &str = wgsl!("common" "normals" "skins" "rays" "whole" "page");
+const PAGE: &str = wgsl!("common" "normals" "rays" "whole" "page");
 
 /// How the sheet is to look at one moment, besides what the camera sees.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,8 +40,8 @@ pub struct Page {
     pub margin: [f64; 4],
     /// White pencil on black paper.
     pub night: bool,
-    /// Every line is drawn again a few times a second, as in a flip-book.
-    pub boil: bool,
+    /// On each leaf of a flip-book every line is drawn again, a little differently. There are five of them, over and over.
+    pub leaf: u8,
     /// The bearing of the canyon ahead.
     pub heading: f64,
 }
@@ -568,7 +568,7 @@ impl Engine {
             vanish: vanish.map(|x| x as f32),
             ruled: page.ruled as f32,
             spare: self.spare as f32,
-            leaf: if page.boil { ((page.time * 7.0).floor() % 5.0) as f32 } else { 0.0 },
+            leaf: page.leaf as f32,
             grain: self.grain as f32,
             _pad: [0.0; 2],
             puffs,
@@ -800,5 +800,40 @@ impl Fleet {
 
         let rows: Vec<Row> = now.wings.iter().take(WINGS).flat_map(|w| w.rows()).collect();
         gpu.queue.write_buffer(&self.rows, 0, bytemuck::cast_slice(&rows));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::offset_of;
+
+    use wgpu::naga;
+
+    use super::{Frame, PUFFS};
+
+    /// Name and offset of each field, in order.
+    macro_rules! layout {
+        ($($field:ident)*) => { [$((stringify!($field), offset_of!(Frame, $field))),*] };
+    }
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn layout_matches_the_shaders() {
+        // the rest of that file, and the number of puffs, may ask for constants from elsewhere
+        let common = include_str!("shaders/common.wgsl");
+        let from = common.find("struct Frame {").expect("the struct");
+        let to = from + common[from..].find("\n}").expect("its end") + 2;
+        let source = format!("const PUFFS = {PUFFS};\n{}", &common[from..to]);
+        let module = naga::front::wgsl::parse_str(&source).expect("common.wgsl");
+        let (_, theirs) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Frame")).expect("the struct");
+        let naga::TypeInner::Struct { members, span } = &theirs.inner else { panic!("Frame is not a struct") };
+        let theirs: Vec<_> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset as usize)).collect();
+        #[rustfmt::skip]
+        let ours = layout! {
+            view light eye time sun drawn ahead px across fine up night margin room size haze_size vanish
+            ruled spare leaf grain puffs puff_strength
+        };
+        assert_eq!(theirs, ours);
+        assert_eq!(*span as usize, size_of::<Frame>());
     }
 }

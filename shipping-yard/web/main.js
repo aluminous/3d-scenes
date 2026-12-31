@@ -2,17 +2,14 @@
 import init, { Stage, views } from "./yard.js";
 import { Ambience } from "./sound.js";
 import { hands } from "./hands.js";
-import { panel } from "./panel.js";
+import { keeper, panel } from "./panel.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
 const touchy = matchMedia("(pointer: coarse)").matches;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const small = touchy && Math.min(screen.width, screen.height) < 820;
-const keep = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem("yard." + k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("yard." + k, JSON.stringify(v)); } catch { /* private mode */ } },
-};
+const keep = keeper("yard.");
 let stage = null;
 let sound = null;
 let controls; // the panel, once the yard is there
@@ -98,7 +95,26 @@ function pixels() {
 }
 
 let shown; // the scene.json
-let was; // the visitor's place, handed over when a new version of the page loads
+let was; // the visitor's place, handed over when a new version of the page loads, or another yard is grown
+let card = ""; // the browser's words for the graphics card
+/** Grows a yard for this detail, with the visitor at that viewpoint. */
+async function grow(quality, view) {
+  stage = await Stage.create(canvas, quality, card, small, view, (f, s) => { progress(0.2 + 0.8 * f, s); return breathe(); });
+  stage.set_calm(calm.matches);
+}
+/** Puts the visitor back, and opens the curtain. */
+function enter() {
+  if (was?.rain) face.set_control("rain", 1);
+  if (was?.clock) face.set_control("passes", 1);
+  if (was?.pose) stage.stand(...was.pose, was.hour, was.own === true); // last, as it settles the weather
+  refresh();
+  $("cover").classList.add("open");
+  opening = [
+    setTimeout(() => document.body.classList.remove("loading"), 550), // once the title has gone
+    setTimeout(() => $("cover").hidden = true, 1500),
+  ];
+  requestAnimationFrame(loop);
+}
 async function boot() {
   if (!navigator.gpu) {
     postcards();
@@ -111,12 +127,12 @@ async function boot() {
     ready.catch(() => {}); // reported below, if it gets that far
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
     if (!adapter) throw new Error("no adapter");
-    const card = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(" ");
+    card = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(" ");
     await ready;
     [canvas.width, canvas.height] = pixels();
     names = views();
     shown = await about;
-    stage = await Stage.create(canvas, keep.get("quality", 3), card, small, linked(), (f, s) => { progress(0.2 + 0.8 * f, s); return breathe(); });
+    await grow(keep.get("quality", 3), linked());
   } catch (e) {
     console.error(e);
     postcards();
@@ -127,23 +143,39 @@ async function boot() {
       true,
     );
   }
-  stage.set_calm(calm.matches);
-  calm.addEventListener("change", () => stage.set_calm(calm.matches));
+  calm.addEventListener("change", () => stage?.set_calm(calm.matches));
   const upright = () => canvas.width <= canvas.height, before = upright();
   fit(); // the window may have changed meanwhile, and with its shape the first view
   if (upright() !== before) stage.place(stage.view());
   furnish();
-  if (was?.rain) face.set_control("rain", 1);
-  if (was?.clock) face.set_control("passes", 1);
-  if (was?.pose) stage.stand(...was.pose, was.hour, was.own === true); // last, as it settles the weather
-  refresh();
-  $("cover").classList.add("open");
-  opening = [
-    setTimeout(() => document.body.classList.remove("loading"), 550), // once the title has gone
-    setTimeout(() => $("cover").hidden = true, 1500),
-  ];
+  enter();
   if (document.hasFocus()) canvas.focus({ preventScroll: true });
-  requestAnimationFrame(loop);
+}
+
+const place = () => ({ pose: [...stage.pose()].slice(0, 5), hour: stage.hour(), own: stage.own_time(), clock: !!stage.control("passes"), rain: !!stage.control("rain") });
+
+/** A yard grown for the lowest detail lacks the finest plants. Whoever asks for more gets another one, and goes on where they were. */
+async function regrow() {
+  const quality = stage.control("quality"), held = stage.paused(), old = stage;
+  was = place();
+  stage = null; // hands and controls wait
+  const left = old.close();
+  opening.forEach(clearTimeout);
+  progress(0.2, "Growing the finest leaves");
+  $("cover").hidden = false;
+  document.body.classList.add("loading");
+  await breathe(); // or it would not fade in
+  $("cover").classList.remove("open");
+  try { await grow(quality, -1); } catch (e) {
+    console.error(e);
+    return stop("The yard would not open again", "Something went wrong while growing it for more detail. " + String(e?.message ?? e).slice(0, 160), true);
+  }
+  fit(); // the window may have changed meanwhile
+  controls.restore(KNOWN);
+  hand.size();
+  stage.set_pause(held);
+  enter();
+  stage.go_on(left); // also as wide as they saw it
 }
 
 // ---------------------------------------------------------------- frames
@@ -152,6 +184,7 @@ let beat = 0;
 let resized = 0;
 
 function loop(t) {
+  if (stage.thin()) return regrow();
   const ms = Math.min(stage.due(t), 200);
   if (!ms) return requestAnimationFrame(loop); // the screen shows more pictures than are asked for
   if (resized && t - resized > 120) { resized = 0; fit(); } // once the window rests; a new size empties the canvas, so draw right after
@@ -240,13 +273,14 @@ function listen(on) {
 }
 addEventListener("hashchange", () => { const i = stage ? linked() : -1; if (i >= 0) face.set_control("view", i); });
 
+const KNOWN = ["view", "sound"]; // what a new yard does not have to be told
 function furnish() {
   controls = panel({
     title: null, // the only one is on the way in
     about: shown, scene: () => stage && face, canvas, keep,
     changed(id) { if (id === "resolution") resized = 1; }, // what somebody chose is a share of what the screen really has
   });
-  controls.restore(["view", "sound"]);
+  controls.restore(KNOWN);
   hand.size();
   hand.lift(controls.up, controls.down);
   controls.help(touchy ? "Left thumb walks, right thumb looks. Tap doors and leaves."
@@ -255,7 +289,7 @@ function furnish() {
 
 // Keep the visitor where they stand when the page is updated under them.
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => stage ? { pose: [...stage.pose()].slice(0, 5), hour: stage.hour(), own: stage.own_time(), clock: !!stage.control("passes"), rain: !!stage.control("rain") } : was ?? {});
+hot?.snapshot?.(() => stage ? place() : was ?? {});
 if (hot?.ready) hot.ready((d) => { was = d; boot(); }); else { was = hot?.data; boot(); }
 // for tests
 window.yard = () => stage;

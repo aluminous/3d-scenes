@@ -9,7 +9,7 @@ use crate::flight::{gulls, Flocks, GULLS};
 use crate::flowers::{Flowers, KINDS};
 use crate::gpu::*;
 use crate::ground::in_sight;
-use crate::lamps::Lamps;
+use crate::lamps::{self, Lamps};
 use crate::land::{tarn, TARN};
 use crate::math::*;
 use crate::mist::Mist;
@@ -98,6 +98,9 @@ impl Gust {
         self.strength * sstep(-before, 8. - before, self.front) * sstep(past, past - 40., self.front)
     }
 }
+
+/// What `drift.wgsl` has to know of it.
+pub const GUST_PACE: f64 = Gust::PACE;
 
 /// One of the two shadow maps: half its width in metres, how far ahead of us it lies, and the smallest rock it shows.
 struct Shadow {
@@ -907,13 +910,13 @@ impl Scene {
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&set.mote);
         let p = &shown.palette;
-        // `swarm.wgsl` has the same numbers, so that none comes or goes at once
+        // `swarm.wgsl` goes by the same numbers, so that none comes or goes at once
         let motes = if p.night > 0.1 {
-            520
+            lamps::FLIES
         } else if p.dir[1] < 0.4 {
-            260
+            lamps::FLIES_LOW
         } else {
-            70
+            lamps::FLIES_DAY
         };
         pass.draw(0..6, 0..motes);
         // from where on it shines: `lamp.wgsl` has the same number

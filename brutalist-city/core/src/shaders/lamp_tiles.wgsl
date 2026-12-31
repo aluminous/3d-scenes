@@ -3,7 +3,7 @@
 @group(1) @binding(22) var<storage, read_write> found_lamps: array<u32>;
 
 var<workgroup> farthest: atomic<u32>;
-var<workgroup> found: array<atomic<u32>, WORDS>;
+var<workgroup> found: array<atomic<u32>, LAMP_WORDS>;
 
 /// One side of the pyramid that begins at the camera and ends with the tile. It faces inward.
 fn side(a: vec3f, b: vec3f, middle: vec3f) -> vec3f {
@@ -19,7 +19,7 @@ fn find_lamps(
     @builtin(local_invocation_id) part: vec3u,
     @builtin(local_invocation_index) me: u32,
 ) {
-    let corner = vec2i(tile.xy) * TILE + vec2i(part.xy) * 4;
+    let corner = vec2i(tile.xy) * LAMP_TILE + vec2i(part.xy) * 4;
     let last = vec2i(frame.size) - 1;
     var depth = 0.0;
     for (var i = 0; i < 16; i++) {
@@ -29,8 +29,8 @@ fn find_lamps(
     workgroupBarrier();
 
     let end = meters(bitcast<f32>(atomicLoad(&farthest)));
-    let low = vec2f(tile.xy) * f32(TILE) / frame.size;
-    let high = vec2f(tile.xy + 1u) * f32(TILE) / frame.size;
+    let low = vec2f(tile.xy) * f32(LAMP_TILE) / frame.size;
+    let high = vec2f(tile.xy + 1u) * f32(LAMP_TILE) / frame.size;
     let a = position_at(low, 1.0);
     let b = position_at(vec2f(high.x, low.y), 1.0);
     let c = position_at(high, 1.0);
@@ -45,7 +45,7 @@ fn find_lamps(
         }
     }
     workgroupBarrier();
-    if me < WORDS {
-        found_lamps[(tile.y * tiles.x + tile.x) * WORDS + me] = atomicLoad(&found[me]);
+    if me < LAMP_WORDS {
+        found_lamps[(tile.y * tiles.x + tile.x) * LAMP_WORDS + me] = atomicLoad(&found[me]);
     }
 }

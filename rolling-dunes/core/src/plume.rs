@@ -137,7 +137,7 @@ pub struct Plume {
 
 impl Plume {
     /// `seen_by`: two pictures, for the pass that draws the smoke. `samplers`: the scene's.
-    pub fn new(gpu: &Gpu, seen_by: &BindGroupLayout, samplers: &[Sampler; 2]) -> Self {
+    pub fn new(gpu: &Gpu, seen_by: &BindGroupLayout, samplers: &[Sampler; 3]) -> Self {
         use Kind::{Exact, Sampler, Texture, Uniform};
         let all = SLICES;
         let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;

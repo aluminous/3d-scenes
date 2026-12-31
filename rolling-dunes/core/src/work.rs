@@ -68,6 +68,33 @@ impl<T, F: ?Sized + Future<Output = T>> Bits<T, F> {
     }
 }
 
+/// Does several things on as many processors as there are, and is done when all are.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn together<A: Send, B: Send>(all: impl IntoIterator<Item = A>, what: impl Fn(A) -> B + Sync) -> Vec<B> {
+    use std::sync::Mutex;
+    let all: Vec<A> = all.into_iter().collect();
+    let many = std::thread::available_parallelism().map_or(1, |n| n.get()).min(all.len());
+    let mut made: Vec<Option<B>> = all.iter().map(|_| None).collect();
+    let open = Mutex::new(all.into_iter().zip(&mut made));
+    let next = || open.lock().ok()?.next();
+    std::thread::scope(|s| {
+        for _ in 0..many {
+            s.spawn(|| {
+                while let Some((a, to)) = next() {
+                    *to = Some(what(a));
+                }
+            });
+        }
+    });
+    made.into_iter().flatten().collect()
+}
+
+/// A page has only one.
+#[cfg(target_arch = "wasm32")]
+pub fn together<A, B>(all: impl IntoIterator<Item = A>, what: impl Fn(A) -> B) -> Vec<B> {
+    all.into_iter().map(what).collect()
+}
+
 /// Does work that could stop at once.
 pub fn now<T>(work: impl Future<Output = T>) -> T {
     let mut work = std::pin::pin!(work);

@@ -111,6 +111,10 @@ pub fn scatter() -> [[UVec4; 32]; 2] {
 
 #[cfg(test)]
 mod tests {
+    use std::mem::offset_of;
+
+    use wgpu::naga;
+
     use super::*;
 
     #[test]
@@ -119,5 +123,26 @@ mod tests {
         // foam comes in generations of 1.3 seconds
         let rounds = LAP / 1.3;
         assert!((rounds - rounds.round()).abs() < 1e-6);
+    }
+
+    /// Name and offset of each field, in order.
+    macro_rules! layout {
+        ($($field:ident)*) => { [$((stringify!($field), offset_of!(Frame, $field))),*] };
+    }
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn layout_matches_the_shaders() {
+        let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).expect("common.wgsl");
+        let (_, theirs) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Frame")).expect("the struct");
+        let naga::TypeInner::Struct { members, span } = &theirs.inner else { panic!("Frame is not a struct") };
+        let theirs: Vec<_> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset as usize)).collect();
+        #[rustfmt::skip]
+        let ours = layout! {
+            vp vp_cur vp_prev cam cam_prev right up fwd res out_res jitter sun key key_col top_col wind misc
+            sim land sky sea gust fire lamp swell csm csm_info scatter
+        };
+        assert_eq!(theirs, ours);
+        assert_eq!(*span as usize, size_of::<Frame>());
     }
 }

@@ -130,8 +130,9 @@ pub struct Stage {
     /// Time stands still. The reader can still look and fly around.
     pub holds: bool,
     night: bool,
-    /// Every line is drawn again a few times a second.
+    /// It is a flip-book: every line is drawn again, twelve times a second.
     pub boils: bool,
+    leaves: Leaves,
     /// The sheet stays, instead of making room for the next one after a while.
     pub stays: bool,
     pub lean: Lean,
@@ -142,6 +143,30 @@ pub struct Stage {
     /// What was drawn last, and for how long it has been the same.
     drew: Option<(Camera, Page, P2)>,
     settled: u32,
+}
+
+/// The leaves of a flip-book.
+#[derive(Default)]
+struct Leaves {
+    now: u8,
+    /// Seconds since the last one was due.
+    age: f64,
+}
+
+impl Leaves {
+    /// How long one lasts, and how much sooner the next one may come. The page and the app draw about as often as there are
+    /// leaves, never quite evenly, and each of their pictures is to be a new one.
+    const LAST: f64 = 1.0 / 12.0;
+    const EARLY: f64 = 0.02;
+
+    fn pass(&mut self, dt: f64) {
+        self.age += dt;
+        if self.age > Self::LAST - Self::EARLY {
+            self.now = (self.now + 1) % 5;
+            // not much sooner again and again, or one of them would be skipped by and by
+            self.age = (self.age - Self::LAST).clamp(-0.6 * Self::EARLY, 0.0);
+        }
+    }
 }
 
 /// How far a drawing has got after so many seconds.
@@ -194,6 +219,7 @@ impl Stage {
             holds: calm,
             night: false,
             boils: false,
+            leaves: Leaves::default(),
             stays: false,
             lean: Lean::default(),
             day: [0.0; 2],
@@ -458,6 +484,7 @@ impl Stage {
         self.idle += dt;
         if !self.holds {
             self.world += dt;
+            self.leaves.pass(dt);
             if self.free.is_none() {
                 self.t += dt * smooth(0.2, 1.1, self.drawn);
                 if self.seen() && self.left_alone() && (!self.stays || self.t > LONG) {
@@ -481,7 +508,7 @@ impl Stage {
             ruled: self.ruled,
             margin: self.fit.margin.map(|m| m * self.border.now),
             night: self.night,
-            boil: self.boils,
+            leaf: if self.boils { self.leaves.now } else { 0 },
             heading: (gx(z + 300.0) - gx(z)).atan2(300.0),
         }
     }
@@ -501,5 +528,32 @@ impl Stage {
         // a few more, until what is hidden has been sorted out
         self.settled = if same { self.settled + 1 } else { 0 };
         self.settled > 5
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flip_book_has_twelve_leaves_a_second() {
+        let turned = |dt: f64, seconds: f64| {
+            let (mut leaves, mut turned) = (Leaves::default(), 0);
+            for _ in 0..(seconds / dt).round() as usize {
+                let before = leaves.now;
+                leaves.pass(dt);
+                turned += usize::from(leaves.now != before);
+            }
+            turned
+        };
+        // drawn more often than that
+        for rate in [24.0, 30.0, 60.0, 120.0] {
+            let leaves = turned(1.0 / rate, 10.0);
+            assert!((119..=121).contains(&leaves), "{leaves} in ten seconds at {rate} pictures a second");
+        }
+        // drawn as the page and the app do it, each picture is a new leaf
+        for dt in [0.08, 1.0 / 12.0, 0.0834, 0.0889, 0.1, 0.12] {
+            assert_eq!(turned(dt, 100.0 * dt), 100, "every {dt} s");
+        }
     }
 }

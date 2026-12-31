@@ -24,7 +24,7 @@ impl Site {
 
     /// The Gate: a ring you fly through.
     fn gate(&mut self) {
-        let z = 1480.0;
+        let z = GATE_Z;
         let ro = gw(z) * 1.1;
         let ri = ro - 30.0;
         let f = &Frame::new([gx(z), 306.0, z], dgx(z).atan2(1.0));
@@ -104,7 +104,7 @@ impl Site {
     /// The Approach: a long ramp down to the Gate, and the people already on it.
     fn ramp(&mut self) {
         let (z0, z1, hw) = (1128.0, 1462.0, 9.5);
-        let ri = gw(1480.0) * 1.1 - 30.0;
+        let ri = gw(GATE_Z) * 1.1 - 30.0;
         let a = [gx(z0) + 0.7 * gw(z0), 262.0, z0];
         let c = [gx(z1) + 0.12 * gw(z1), 306.0 - ri * 0.8, z1];
         self.b.at(gx(1300.0), 1300.0);
@@ -187,7 +187,7 @@ impl Site {
 
     /// The Falls: a two-tier aqueduct that has sprung a river.
     fn falls(&mut self) {
-        let (z, y, hw, h) = (2830.0, 566.0, 13.0, 50.0);
+        let (z, y, hw, h) = (FALLS_Z, 566.0, 13.0, 50.0);
         self.b.at(gx(z), z);
         let [a, b] = self.ends(z, y, 0.0);
         let deck = self.sweep(Deck::new(a, b), 20, &road(hw, &|_| 5.0, 0.8), paved(120.0));
@@ -288,7 +288,7 @@ impl Site {
 
     /// The Hanging Quarter: houses that were built downwards.
     fn hanging(&mut self) {
-        let (z, y, hw, h) = (3180.0, 640.0, 25.0, 34.0);
+        let (z, y, hw, h) = (HANGING_Z, 640.0, 25.0, 34.0);
         self.b.at(gx(z), z);
         let [a, b] = self.ends(z, y, 24.0);
         let d = |s: f64| h + 40.0 * (2.0 * s - 1.0).abs().powi(3);
@@ -391,9 +391,9 @@ impl Site {
     /// The Terminus: a glazed vault over the slow line.
     fn terminus(&mut self) {
         const N: usize = 20;
-        let (z0, z1) = (1960.0, 2160.0);
+        let [z0, z1] = TERMINUS_Z;
         let (rx, ry) = (self.rails[0].x, self.rails[0].y);
-        self.b.at(rx(2060.0), 2060.0);
+        self.b.at(rx(TERMINUS_MIDDLE), TERMINUS_MIDDLE);
         // along the line, across it and above the rails
         let at = |z: f64, a: f64, y: f64| {
             let g = (rx(z + 1.0) - rx(z - 1.0)) / 2.0;

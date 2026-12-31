@@ -9,10 +9,10 @@ struct Archipelago { scene: Scene, view: [f64; 2],
     /// How far a hand has turned the view, without what the page and the tilt add.
     turned: f64 }
 
-// the order of wallpaper/scene.json
-fn squalls(i: &Input) -> usize { i.settings[0] as usize }
-fn cover(i: &Input) -> f64 { i.settings[1] as f64 }
-fn seed(i: &Input) -> u32 { [7, 21, 42, 77][(i.settings[2] as usize).min(3)] }
+controls::settings!(Setting: squalls, clouds, islands);
+fn squalls(i: &Input) -> usize { i.settings[Setting::squalls as usize] as usize }
+fn cover(i: &Input) -> f64 { i.settings[Setting::clouds as usize] as f64 }
+fn seed(i: &Input) -> u32 { [7, 21, 42, 77][(i.settings[Setting::islands as usize] as usize).min(3)] }
 /// Changing home screens looks to the side, and so, a little, does turning the phone.
 fn yaw(i: &Input) -> f64 { (i.page as f64 - 0.5) * 0.5 + i.tilt[0] as f64 * 0.12 }
 
@@ -41,7 +41,7 @@ impl Core for Archipelago {
         } else if i.dt == 0.0 && (s.s.t > 2e4 || s.s.cx.hypot(s.s.cz) > 2e3) { s.restart(); } // after hours of flying, or a long way by hand, back to the start while nobody has looked
         s.s.yaw = self.turned;
         // the length of a drag of 1, in points, as controls/src/hands.rs measures it
-        if i.moves.on > 0 { s.s.follow(&i.moves, self.view[1].min(self.view[0] * 1.2), i.dt as f64); } else { s.s.let_go(); }
+        if i.moves.on > 0 { s.s.follow(&i.moves, controls::drag_length(self.view[0], self.view[1]), i.dt as f64); } else { s.s.let_go(); }
         self.turned = s.s.yaw;
         s.paused = i.moves.on > 0 && i.moves.pause > 0;
         (s.s.hour, s.s.squalls, s.s.cover, s.s.yaw) = (i.hour as f64, squalls(i), cover(i), self.turned + yaw(i));
@@ -49,3 +49,9 @@ impl Core for Archipelago {
     }
 }
 export_scene!(Archipelago);
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn settings_are_those_of_the_file() { assert_eq!(super::Setting::IDS, controls::setting_ids(include_str!("../../../../archipelago/wallpaper/scene.json"))); }
+}

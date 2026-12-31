@@ -215,27 +215,40 @@ pub struct Hang {
     pub leaf: Option<Leaf>,
 }
 
-/// Pictures in the leaf atlas.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Leaf {
-    Redwood = 0,
-    Spruce = 1,
-    Maple = 2,
-    Birch = 3,
-    Cypress = 4,
-    Blossom = 5,
-    Fern = 6,
-    Shrub = 7,
-    Moss = 8,
-    Reed = 9,
-    Flower = 10,
-    Lily = 11,
-    Pine = 16,
-    Oak = 17,
-    Beech = 18,
-    Willow = 19,
-    Round = 20,
-    Sprig = 21,
+macro_rules! pictures {
+    ($(#[$about:meta])* $atlas:ident { $($name:ident = $layer:literal,)+ }) => {
+        $(#[$about])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum $atlas { $($name = $layer,)+ }
+
+        impl $atlas {
+            pub const ALL: &[$atlas] = &[$($atlas::$name),+];
+        }
+    };
+}
+
+pictures! {
+    /// Pictures in the leaf atlas. The shaders know them as LEAF_FERN and so on.
+    Leaf {
+        Redwood = 0,
+        Spruce = 1,
+        Maple = 2,
+        Birch = 3,
+        Cypress = 4,
+        Blossom = 5,
+        Fern = 6,
+        Shrub = 7,
+        Moss = 8,
+        Reed = 9,
+        Flower = 10,
+        Lily = 11,
+        Pine = 16,
+        Oak = 17,
+        Beech = 18,
+        Willow = 19,
+        Round = 20,
+        Sprig = 21,
+    }
 }
 
 impl Leaf {
@@ -249,26 +262,27 @@ impl Leaf {
     }
 }
 
-/// Pictures in the bark atlas.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Bark {
-    Redwood,
-    Spruce,
-    Birch,
-    Cherry,
-    Rock,
-    Wood,
-    Cypress,
-    Glow,
-    Maple,
-    Rocks,
-    Stump,
-    Log,
-    Rock2,
-    Pine,
-    Oak,
-    Beech,
-    Boulder,
+pictures! {
+    /// Pictures in the bark atlas. The shaders know them as BARK_ROCK and so on.
+    Bark {
+        Redwood = 0,
+        Spruce = 1,
+        Birch = 2,
+        Cherry = 3,
+        Rock = 4,
+        Wood = 5,
+        Cypress = 6,
+        Glow = 7,
+        Maple = 8,
+        Rocks = 9,
+        Stump = 10,
+        Log = 11,
+        Rock2 = 12,
+        Pine = 13,
+        Oak = 14,
+        Beech = 15,
+        Boulder = 16,
+    }
 }
 
 /// A bark and its tint, a place in [`tints`].

@@ -7,7 +7,11 @@
 // - A sharpened color stays among those around it. Theirs may go 0.075 beyond, which at night is more than there is light: in
 //   motion that left a pattern of dots everywhere.
 // - What moves by itself takes the pixels along its edges with it.
-// - Where nothing is known of the frames before, this one is smoothed, not sharpened.
+// - Where nothing is known of the frames before, this one is smoothed, not sharpened. That is also so where something that moves
+//   by itself has just been, or people and cars would leave trails.
+// - The frame before is looked up by a sharper curve, the one of steady.wgsl.
+//
+// The tabletop city has a twin, tabletop-city/core/src/shaders/lens/gsr2.wgsl. What helps one may help the other.
 //
 // Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
 // SPDX-License-Identifier: BSD-3-Clause, see gsr2-license.txt
@@ -24,8 +28,8 @@ fn least(v: vec4f) -> f32 {
     return min(min(v.x, v.y), min(v.z, v.w));
 }
 
-/// First pass, for each pixel drawn: how far everything has come across the picture since the frame before, and from 0 to 1 how
-/// much the depth jumps there.
+/// First pass, for each pixel drawn: how far everything has come across the picture since the frame before; from 0 to 1 how much
+/// the depth jumps there; and 1 where something moves by itself.
 @fragment
 fn find_ways(in: Full) -> @location(0) vec4f {
     // four times four depths in four looks. Of each, w and z are in its lower row, x and y in the upper one
@@ -48,8 +52,9 @@ fn find_ways(in: Full) -> @location(0) vec4f {
     let uv = in.uv + near.xy * texel;
     let there = clamp(vec2i(uv * frame.size), vec2i(0), vec2i(frame.size) - 1);
     var way = textureLoad(paint_motion, there, 0).rg;
-    if dot(way, way) == 0.0 && frame.calm < 1.0 {
-        // it stands still, and only the camera moves
+    let own = dot(way, way) > 0.0;
+    var by_camera = vec2f(0.0);
+    if own || frame.calm < 1.0 {
         var p: vec3f;
         if near.z >= 1.0 {
             p = normalize(position_at(uv, 1.0)) * 1e5;
@@ -58,8 +63,11 @@ fn find_ways(in: Full) -> @location(0) vec4f {
         }
         let before = frame.last_view * vec4f(p, 1.0);
         // what was behind the camera is as good as far outside of the picture
-        way = select(vec2f(9.0), uv + frame.jitter / frame.size - before.xy / before.w * 0.5 - 0.5, before.w > 0.0);
+        by_camera = select(vec2f(9.0), uv + frame.jitter / frame.size - before.xy / before.w * 0.5 - 0.5, before.w > 0.0);
     }
+    way = select(by_camera, way, own);
+    // leaves in the wind don't count
+    let moves = own && length((way - by_camera) * frame.size) > 1.5 * frame.fine;
 
     // the depth in the middle against that in all four corners. On one surface they are not farther apart than this
     var jumps = 0.0;
@@ -70,7 +78,7 @@ fn find_ways(in: Full) -> @location(0) vec4f {
         let corners = abs(vec4f(least(a), least(b), least(c), least(d)) - middle);
         jumps = saturate(1.0 - dot(saturate(apart / (corners + 1.19e-7)), vec4f(0.25)));
     }
-    return vec4f(way, jumps, 0.0);
+    return vec4f(way, jumps, select(0.0, 1.0, moves));
 }
 
 /// `open`: how much light the picture lets in.
@@ -95,7 +103,7 @@ fn curve(far: vec4f) -> vec4f {
     return (0.75 * y + y * y) * y * y;
 }
 
-/// Second pass, for each pixel of the finished picture.
+/// Second pass, for each pixel of the finished picture. Alpha is 1 where something moves by itself.
 @fragment
 fn paint_gsr2(in: Full) -> @location(0) vec4f {
     let size = vec2f(textureDimensions(history));
@@ -141,12 +149,16 @@ fn paint_gsr2(in: Full) -> @location(0) vec4f {
     let mean = (c * b_c + mat4x3f(w, e, s, n) * b) / all_b;
     let squares = (c * c * b_c + mat4x3f(w * w, e * e, s * s, n * n) * b) / all_b;
     let before = in.uv - way;
-    if frame.restart > 0.5 || any(before < vec2f(0.0)) || any(before > vec2f(1.0)) {
-        return vec4f(unpress(mean, open), 0.0);
+    // where something has moved on, what was behind it is not known
+    let moves = found.w > 0.5;
+    let left = !moves && textureSampleLevel(history, clamped, before, 0.0).a > 0.5;
+    let mark = select(0.0, 1.0, moves);
+    if frame.restart > 0.5 || left || any(before < vec2f(0.0)) || any(before > vec2f(1.0)) {
+        return vec4f(unpress(mean, open), mark);
     }
 
     // what was there a frame ago lasts if it fits in with these, and longer where the depth is even and little moves
-    let past = press(textureSampleLevel(history, clamped, before, 0.0).rgb, open);
+    let past = press(past_color(before), open);
     var lasts = 1.0 - jumps;
     lasts = min(lasts, mix(lasts, counts * 10.0, saturate(moved * 10.0)));
     lasts = min(lasts, mix(lasts, counts, saturate(moved * 0.05)));
@@ -160,5 +172,5 @@ fn paint_gsr2(in: Full) -> @location(0) vec4f {
     let fits = select(still, 1.0, all(past >= low) && all(past <= high));
     let kept = mix(clamp(past, low, high), past, fits);
     lasts = mix(min(lasts, 0.1), lasts, fits);
-    return vec4f(unpress(mix(kept, now, saturate(counts / max(1.192e-7, lasts + counts))), open), 0.0);
+    return vec4f(unpress(mix(kept, now, saturate(counts / max(1.192e-7, lasts + counts))), open), mark);
 }

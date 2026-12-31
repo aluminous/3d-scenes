@@ -149,13 +149,13 @@ function remember(forest, controls) {
 
 function restore(forest, saved) {
   if (saved.hour === undefined) return;
-  forest.set_hour(saved.hour);
-  forest.set_weather(saved.weather);
+  forest.set_control("hour", saved.hour);
+  forest.set_control("weather", saved.weather + 1); // 0 lets it change by itself, from this one on
   forest.settle();
-  forest.set_rate(saved.rate);
-  forest.set_exposure(saved.exposure);
-  if (saved.changeable) forest.toggle_changeable();
-  if (saved.running !== forest.status().running) forest.toggle_time();
+  if (saved.changeable) forest.set_control("weather", 0);
+  forest.set_control("passes", saved.rate);
+  if (!saved.running) forest.set_control("passes", 0); // which keeps the rate for whoever lets time run again
+  forest.set_control("ev", saved.exposure);
   if (saved.mode !== "tour") forest.resume(saved.mode, saved.x, saved.y, saved.z, saved.yaw, saved.pitch);
 }
 

@@ -20,7 +20,7 @@ mod umbrellas;
 mod viewer;
 mod walkers;
 
-pub use records::{Beam, Mover};
+pub use records::{Beam, Mover, lights};
 pub use viewer::Me;
 
 use crate::builder::Chunk;

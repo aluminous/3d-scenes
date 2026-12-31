@@ -10,3 +10,7 @@ glam.workspace = true
 bytemuck.workspace = true
 metalfx = { path = "../../../metalfx" }
 controls = { path = "../../../controls" }
+
+# for the tests: with a driver, even one that does nothing, wgpu brings the reader of shaders along
+[dev-dependencies]
+wgpu = { workspace = true, features = ["noop"] }

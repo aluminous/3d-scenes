@@ -34,7 +34,7 @@ pub struct Focus {
     pub shaded: u32,
     pub calm: u32,
     pub fresh: u32,
-    pub _pad: [u32; 3],
+    pub _pad: u32,
 }
 
 /// The pictures that the passes read and paint on.
@@ -73,11 +73,19 @@ enum Pic {
 use Pic::*;
 
 impl Pic {
-    /// Those that a canvas brings along; the last four only for GSR 2, and the very last for MetalFX.
+    /// Those that a canvas brings along, in the order from above.
     const OWN: [Pic; 19] = [
         Colour, Depth, Distances, Occlusion, Soft, Resolved, Steady, Half, Coarse, Blurred, Smooth, Bloom, Aside,
         FarBloom, FarAside, Moves, Ways, Before, Whole,
     ];
+    /// Whether a canvas needs it. What not every canvas needs comes last, or the others would lie elsewhere.
+    fn is_needed(self, gsr2: bool, metalfx: bool) -> bool {
+        match self {
+            Moves | Ways | Before => gsr2,
+            Whole => metalfx,
+            _ => true,
+        }
+    }
     /// Whether it has as many pixels as are drawn, not as many as are shown.
     fn is_drawn(self) -> bool {
         matches!(self, Colour | Depth | Distances | Occlusion | Soft | Resolved | Moves | Ways)
@@ -298,11 +306,11 @@ impl Lens {
         };
         // the samples never leave the tiles of a phone's graphics chip: there they need no memory
         let mut passing = TextureUsages::RENDER_ATTACHMENT;
-        passing.set(TextureUsages::TRANSIENT_ATTACHMENT, !cfg!(target_arch = "wasm32"));
+        passing.set(TextureUsages::TRANSIENT_ATTACHMENT, gpu.brief);
         let samples = (self.samples > 1).then(|| picture("samples", Colour, self.samples, passing));
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let mut own: Vec<TextureView> = Vec::new();
-        for pic in &Pic::OWN[..15 + if self.gsr2 { 3 } else { 0 } + usize::from(self.metalfx)] {
+        for pic in Pic::OWN.iter().filter(|pic| pic.is_needed(self.gsr2, self.metalfx)) {
             let taken = if pic.is_drawn() { None } else { kept.next() };
             own.push(taken.unwrap_or_else(|| match pic {
                 Steady if !self.gsr2 => own[Resolved as usize].clone(),
@@ -368,5 +376,35 @@ impl Lens {
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::offset_of;
+
+    use wgpu::naga;
+
+    use super::{Focus, FLAT, RISE};
+
+    /// Name and offset of each field, in order.
+    macro_rules! layout {
+        ($($field:ident)*) => { [$((stringify!($field), offset_of!(Focus, $field))),*] };
+    }
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn layout_matches_the_shaders() {
+        let module = naga::front::wgsl::parse_str(&[RISE, FLAT, include_str!("shaders/lens/head.wgsl")].concat()).expect("head.wgsl");
+        let (_, theirs) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Lens")).expect("the struct");
+        let naga::TypeInner::Struct { members, span } = &theirs.inner else { panic!("Lens is not a struct") };
+        let theirs: Vec<_> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset as usize)).collect();
+        #[rustfmt::skip]
+        let ours = layout! {
+            to_world before spread shift near far sky reach focus band blur max_blur step threshold bloom
+            exposure saturation time map sparkle shaded calm fresh
+        };
+        assert_eq!(theirs, ours);
+        assert_eq!(*span as usize, size_of::<Focus>());
     }
 }

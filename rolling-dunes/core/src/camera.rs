@@ -116,7 +116,7 @@ impl Camera {
             home: *p,
             want: stand,
             is: stand,
-            under: land.exact(p.at.map(f64::from)),
+            under: p.foot(land),
             hold: None,
             held: false,
             pace: PACE.0,
@@ -624,7 +624,7 @@ mod tests {
             film.start(Ride::Here, true);
             let (mut before, dt) = (step(&mut c, &land, 0.), 1. / 60.);
             for k in 0..60 * 40 {
-                c.lead(&land, film.go_on(place, &PLACES[place], &land, [400., 860.], dt), dt);
+                c.lead(&land, film.go_on(place, &PLACES[place], &land, PLACES[place].hour, [400., 860.], dt), dt);
                 let now = step(&mut c, &land, dt);
                 let (s, b) = (now.0, before.0);
                 let speed = (s.at[0] - b.at[0]).hypot(s.at[1] - b.at[1]).hypot(now.1 - before.1) / dt;
@@ -651,7 +651,7 @@ mod tests {
             let dt = 1. / 60.;
             let (mut before, mut cuts) = (step(&mut c, &land, 0.), 0);
             for _ in 0..60 * 90 {
-                let shot = film.go_on(place, &PLACES[place], &land, [400., 860.], dt);
+                let shot = film.go_on(place, &PLACES[place], &land, PLACES[place].hour, [400., 860.], dt);
                 let light = film.light();
                 c.lead(&land, shot, dt);
                 let now = step(&mut c, &land, dt);
@@ -745,7 +745,7 @@ mod tests {
             let p = &PLACES[place];
             let off = (s.to - p.to).rem_euclid(360.);
             assert!(s.at == [0.; 2] && s.up == p.high([400., 860.]) && off.min(360. - off) < 0.01, "{s:?}");
-            assert!((height - land.height(p.at[0], p.at[1]) - s.up).abs() < 1e-3);
+            assert!((height - land.floor(p.at[0], p.at[1]) - s.up).abs() < 1e-3);
         }
     }
 
@@ -758,7 +758,7 @@ mod tests {
         film.start(Ride::Here, false);
         let mut all = vec![];
         for _ in 0..60 * 60 {
-            let shot = film.go_on(i, p, &land, size, dt);
+            let shot = film.go_on(i, p, &land, p.hour, size, dt);
             c.lead(&land, shot, dt);
             let (s, height) = c.step(&land, dt);
             all.push(([s.at[0].into(), s.at[1].into(), height], s.up));

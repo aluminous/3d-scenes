@@ -7,9 +7,9 @@ use crate::shaders;
 use std::f64::consts::TAU;
 use wgpu::*;
 
-/// Cells along a side of the square, and metres to a cell. `stir.wgsl` has the same.
-const N: u32 = 512;
-const CELL: f64 = 0.1;
+/// Cells along a side of the square, and metres to a cell.
+pub const N: u32 = 512;
+pub const CELL: f64 = 0.1;
 /// Seconds until everything has come to rest.
 const REST: f64 = 8.;
 /// The longest step of time that the shader can take, and the most that is worked out at once, in seconds.

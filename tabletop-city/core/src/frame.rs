@@ -65,3 +65,34 @@ impl Frame {
         self.glow = l.glow as f32;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::mem::offset_of;
+
+    use wgpu::naga;
+
+    use super::Frame;
+
+    /// Name and offset of each field, in order.
+    macro_rules! layout {
+        ($($field:ident)*) => { [$((stringify!($field), offset_of!(Frame, $field))),*] };
+    }
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn layout_matches_the_shaders() {
+        let module = naga::front::wgsl::parse_str(crate::code::FRAME).expect("frame.wgsl");
+        let (_, theirs) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Frame")).expect("the struct");
+        let naga::TypeInner::Struct { members, span } = &theirs.inner else { panic!("Frame is not a struct") };
+        let theirs: Vec<_> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset as usize)).collect();
+        #[rustfmt::skip]
+        let ours = layout! {
+            sun_light sky_light ground_light zenith middle horizon cloud_sun cloud_sky near_shade far_shade
+            shade_step shade_spread sun night eye time wipe heights shore relief haze look_out look_in lit
+            glow sky_look cloud_mix drift close sea has_shore map grain fine wakes
+        };
+        assert_eq!(theirs, ours);
+        assert_eq!(*span as usize, size_of::<Frame>());
+    }
+}

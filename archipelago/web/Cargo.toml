@@ -7,6 +7,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
+canvas = { path = "../../shared/canvas" }
 archipelago = { path = "../core" }
 controls = { path = "../../controls" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "webgpu"] }

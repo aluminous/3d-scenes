@@ -123,7 +123,8 @@ impl Lens {
                 return Some(([0, 1, 2].map(|i| self.eye[i] + ray[i] * b), b));
             }
             before = far;
-            far += (high * 0.7).max(far * 0.01);
+            // on even for an eye that touches the ground
+            far += (high * 0.7).max(far * 0.01).max(1e-4);
         }
         None
     }
@@ -132,7 +133,24 @@ impl Lens {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::land::{Level, Skin, N};
     use crate::places::PLACES;
+
+    /// Whatever height the eye is told to have, the ground before it is found, and soon.
+    #[test]
+    fn an_eye_on_the_ground_sees_it() {
+        let level = Level { cell: 1., corner: [0.; 2], heights: vec![0.; N * N], skin: Skin::default() };
+        let land = Land::new(vec![level.into()], [].into(), [1., 0.]);
+        for up in [0., 1e-6, 0.02, 2., 60.] {
+            let lens = Lens::new([0., 0., up], 30., -20., 50., [1080., 2340.]);
+            let ray = lens.ray([0.5; 2]);
+            let (_, far) = lens.strike(&land, [500.; 2], ray, up as f32, 1000.).expect("the ground");
+            assert!((far + up as f32 / ray[2]).abs() < 0.02 * up as f32 + 1e-3, "{far} m from {up} m");
+        }
+        assert!(Lens::new([0.; 3], 30., 20., 50., [1080., 2340.])
+            .strike(&land, [500.; 2], [0., 0., 1.], 0., 1000.)
+            .is_none());
+    }
 
     /// Grains get as large in a tall picture as in a wide one, at the viewpoint and at the end of a flight.
     #[test]

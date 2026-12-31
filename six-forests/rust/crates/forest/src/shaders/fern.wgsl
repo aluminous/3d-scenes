@@ -66,7 +66,7 @@ const FRONDS = array<vec4f, 5>(
   vec4f(0.543, 0.657, 0.501, 0.973), vec4f(0.513, 0.627, 0.036, 0.489));
 const SHOOTS = array<vec4f, 3>(
   vec4f(0.165, 0.352, 0.0, 0.955), vec4f(0.378, 0.575, 0.0, 1.0), vec4f(0.590, 0.850, 0.0, 0.935));
-fn sheet() -> i32 { return select(FERN, WILLOW, BERRY); }
+fn sheet() -> i32 { return select(LEAF_FERN, LEAF_WILLOW, BERRY); }
 
 struct Tuft {
   @location(3) root: vec4f,   // its foot, how long its fronds are

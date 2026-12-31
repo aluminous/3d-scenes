@@ -5,9 +5,9 @@ use crate::land::Land;
 use crate::math::*;
 use bytemuck::{Pod, Zeroable};
 
-/// The most flat sides a rock can have, and the blocks it has cracked into. The shaders have the same.
+/// The most flat sides a rock can have, and the blocks it has cracked into.
 pub const SIDES: usize = 26;
-const BLOCKS: usize = 7;
+pub const BLOCKS: usize = 7;
 /// How far flakes stand out at most, in mean radii (`rise` in `stone.wgsl`).
 const PROUD: f64 = 0.1;
 /// How many loose stones there are, each lying about in many poses.

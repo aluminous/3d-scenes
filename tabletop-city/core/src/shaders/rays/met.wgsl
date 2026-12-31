@@ -7,6 +7,12 @@ struct Coat {
     glow: vec3f,
 }
 
+// The four bytes of a number, lowest first. Not with unpack4xU8: if one of its bytes says which layer or entry to read, as the
+// first one does here, the compiler for the Adreno 830 leaves the bytes above on it (brutalist-city/PROGRESS.md).
+fn bytes_of(word: u32) -> vec4i {
+    return vec4i((vec4u(word) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(0xffu));
+}
+
 // Light from the sky in this direction.
 fn sky_from(way: vec3f, look: f32) -> vec3f {
     let above = mix(frame.sky_light[0].rgb, frame.sky_light[1].rgb, look);
@@ -14,14 +20,14 @@ fn sky_from(way: vec3f, look: f32) -> vec3f {
     return mix(below, above, rise(-.08, .02, way.y));
 }
 
-// The sun, looked up in the maps of shadows.
+// The sun, looked up in the maps of shadows. They say nothing of what lies past their far end, see `sunlit` in around.wgsl.
 fn quick_shadow(p: vec3f, n: vec3f) -> f32 {
     let a = (frame.near_shade * vec4f(p + n * frame.shade_step.x * 1.6, 1.)).xyz;
-    if max(abs(a.x - .5), abs(a.y - .5)) < .49 {
+    if max(abs(a.x - .5), abs(a.y - .5)) < .49 && a.z < 1. {
         return textureSampleCompareLevel(near_map, shade_sampler, a.xy, a.z);
     }
     let b = (frame.far_shade * vec4f(p + n * frame.shade_step.y * 1.6, 1.)).xyz;
-    if max(abs(b.x - .5), abs(b.y - .5)) < .49 {
+    if max(abs(b.x - .5), abs(b.y - .5)) < .49 && b.z < 1. {
         return textureSampleCompareLevel(far_map, shade_sampler, b.xy, b.z);
     }
     return 1.;
@@ -73,7 +79,7 @@ fn coat_of(met: Met, p: vec3f, look: f32, wide: f32, lamps: bool) -> Coat {
         return Coat(leaves_of(paint.r, paint.g * 2., look), vec3f(0.));
     }
     let it = finishes[met.corners.x];
-    let mat = vec4i(unpack4xU8(it.mat));
+    let mat = bytes_of(it.mat);
     var col = unpack4x8unorm(it.col);
     if met.sort == POND {
         // it mirrors, too
@@ -87,42 +93,42 @@ fn coat_of(met: Met, p: vec3f, look: f32, wide: f32, lamps: bool) -> Coat {
     let layer = mat.x;
     let kind = mat.z;
     let flag = mat.w;
-    if kind == SOIL || kind == CARD {
+    if kind == KIND_LAND || kind == KIND_CARD {
         return Coat(country_of(col, p, look), vec3f(0.));
     }
     let uv = vec2f(it.u, it.v) * met.at.x + vec2f(finishes[met.corners.y].u, finishes[met.corners.y].v) * met.at.y
         + vec2f(finishes[met.corners.z].u, finishes[met.corners.z].v) * met.at.z;
-    var card = plain_card(tint, col.a, layer < 32);
+    var card = plain_card(tint, col.a, layer < LAYERS);
     var photo = tint;
     var glow = vec3f(0.);
     // a tile of the maps is about 17 m wide
     let level = log2(max(wide, .01) * f32(textureDimensions(colour_map).x) / 17.);
-    if kind > 0 && kind < 10 {
+    if kind > KIND_NONE && kind <= KIND_GROUND {
         // streets and paths
-        let own = select(ASPHALT, layer, layer < 20);
+        let own = select(LAYER_ASPHALT, layer, layer < LAYERS);
         let t = textureSampleLevel(colour_map, maps, p.xz * .06, own, level).rgb;
         photo = tint * (t * t) * 1.75;
-        if kind == PATH {
+        if kind == KIND_PATH {
             photo = tint * .62;
-        } else if kind == PITCH || kind == HELIPAD {
+        } else if kind == KIND_PITCH || kind == KIND_HELIPAD {
             photo = tint * .5;
         }
-        if kind < 4 || kind == CROSSING {
+        if kind <= KIND_HIGHWAY || kind == KIND_CROSS {
             // the light of lamps on the road is painted there
-            let q = vec2f(abs(uv.x) - select(f32(mat.y) - 1.2, 9.5, kind == HIGHWAY), rest(uv.y, 26.) - 13.);
+            let q = vec2f(abs(uv.x) - select(f32(mat.y) - 1.2, 9.5, kind == KIND_HIGHWAY), rest(uv.y, 26.) - 13.);
             glow = shining(WARM, look) * exp(-dot(q, q) / 46.) * .44 * frame.night;
         }
-    } else if layer < 20 {
+    } else if layer < LAYERS {
         // walls, roofs and pavements
         let a = textureSampleLevel(colour_map, maps, uv * .25, layer, level);
         let f = textureSampleLevel(finish_map, maps, uv * .25, layer, level);
         let c = a.rgb * a.rgb;
         photo = c * mix(vec3f(1.), tint * 1.12, a.a);
-        card = mix(card * (.955 + .1 * f.a), vec3f(.266, .366, .496), f.b * select(.84, .5, layer < 2));
-        if layer == GRASS {
+        card = mix(card * (.955 + .1 * f.a), vec3f(.266, .366, .496), f.b * select(.84, .5, layer <= LAYER_GLASSDARK));
+        if layer == LAYER_GRASS {
             card = vec3f(dot(card, vec3f(.333)));
         }
-        if layer > SHOP {
+        if layer > LAYER_SHOP {
             card *= .93 + .16 * dot(c, vec3f(.33));
         } else if f.b > .02 {
             // glass mirrors the sky, and at night there is light behind it
@@ -136,19 +142,19 @@ fn coat_of(met: Met, p: vec3f, look: f32, wide: f32, lamps: bool) -> Coat {
         }
     } else {
         // all that is plainly coloured, and lamps
-        if kind == PANE {
+        if kind == KIND_GLASSPANE {
             card = mix(card, vec3f(.62, .74, .86), .7);
             photo = photo * .4 + .1;
         }
         if flag > 19 || met.sort == SOMEBODY {
             card = mix(card, blue(max(flag, 20 + (mat.y & 3))), .8);
-        } else if flag == 1 {
+        } else if flag == FLAG_BLUE {
             card = tint * 1.05;
-        } else if flag == 2 {
+        } else if flag == FLAG_WARM {
             glow = shining(WARM, look) * frame.lit;
-        } else if lamps && flag == 4 {
+        } else if lamps && flag == FLAG_COLOUR {
             glow = shining(tint * 1.6, look) * frame.night * 1.7;
-        } else if lamps && flag == 5 {
+        } else if lamps && flag == FLAG_HEAD {
             glow = shining(tint, look) * frame.night * 2.6;
         }
     }

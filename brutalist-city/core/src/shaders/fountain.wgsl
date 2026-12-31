@@ -80,7 +80,7 @@ fn fountain_water(@location(5) foot: vec4f, @location(6) about: vec4f, @builtin(
     let across = normalize(cross(along, p));
     let pixel = away * 2.0 / (frame.zoom * frame.size.y);
     let wide = max(size.x, pixel * 0.7);
-    var covers = size.x / wide * ease(90.0, 60.0, away) * saturate(about.w);
+    var covers = size.x / wide * ease(FOUNTAIN_SEEN, FOUNTAIN_SEEN - 30.0, away) * saturate(about.w);
     let at = corner * 2.0 - 1.0;
     p += across * at.x * wide;
     if drops {

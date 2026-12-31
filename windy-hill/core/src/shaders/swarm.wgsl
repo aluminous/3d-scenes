@@ -1,8 +1,5 @@
 // What hangs in the air round the visitor: dust and seeds by day, fireflies at night
-// How many there are at night, while the sun is low, and by day. `scene.rs` has the same
-const FLIES = 520u;
-const LOW = 260u;
-const DAY = 70u;
+// There are FLIES of it at night, FLIES_LOW while the sun is low, and FLIES_DAY by day
 
 struct Mote {
   at: vec3f,
@@ -33,9 +30,9 @@ fn mote_at(i: u32) -> Mote {
   // at the edge of the swarm it goes over to the other side
   var there = abs(2.0*turn - 1.0)*sstep(23.0, 21.0, max(abs(t2.x), abs(t2.y)));
   // some come only when the sun sinks, others only as fireflies
-  if i >= LOW {
+  if i >= FLIES_LOW {
     there *= nt;
-  } else if i >= DAY {
+  } else if i >= FLIES_DAY {
     there *= max(nt, sstep(0.40, 0.30, F.sun.y));
   }
   p.x = t2.x + F.cam.x;

@@ -50,6 +50,10 @@ const [detail = "0", width = "400", height = "225"] = process.argv.slice(2);
     await draw("resized", 1);
     check("in full", await page.evaluate(() => { const c = document.getElementById("view"); return c.width === innerWidth && c.height === innerHeight; }));
     await page.evaluate((n) => yard().set_control("quality", n), detail === "0" ? 1 : 0);
+    if (detail === "0") { // for more than the lowest, another yard is grown
+      await page.evaluate(() => step(1));
+      await settled(page, { polling: 150 });
+    }
     await draw("detail changed", 2);
     end();
   } finally { await site.stop(); }

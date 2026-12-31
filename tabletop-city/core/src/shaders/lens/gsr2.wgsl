@@ -13,6 +13,8 @@
 // - On a slanted surface distances may differ more, see ways.wgsl.
 // - Alpha, how blurred a pixel will be, goes the same way as the colours.
 //
+// The brutalist city has a twin, brutalist-city/core/src/shaders/gsr2.wgsl. What helps one may help the other.
+//
 // Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
 // SPDX-License-Identifier: BSD-3-Clause, see gsr2-license.txt
 @group(0) @binding(2) var colour: texture_2d<f32>;

@@ -34,6 +34,8 @@ pub trait Core: Sized {
     const EXTRAS: u32 = 0;
     /// The core cannot change quality in `resize`: it is made again instead.
     const FIXED_QUALITY: bool = false;
+    /// Optional, for a core that can do so only sometimes: whether `resize` brings this quality. Where it does not, the core is made again.
+    fn takes(&self, _quality: u32) -> bool { !Self::FIXED_QUALITY }
     /// The limits the core needs, given what the phone has.
     fn limits(phone: Limits) -> Limits { Limits::downlevel_defaults().using_resolution(phone) }
     /// The same for tracing rays, given what it needs otherwise.
@@ -261,8 +263,7 @@ impl<C: Core> Stage<C> {
 
     /// Fits the core to the window, if that is `new`, and to how much there is to draw, and makes what stands between the two. Returns the size that the window has to have.
     fn fit(&mut self, new: bool) -> Option<(u32, u32)> {
-        let (enlarges, (width, height), density, (share, native)) = (self.enlarges(), self.window, self.density, self.scaled);
-        let quality = if C::FIXED_QUALITY { self.quality } else { self.asked };
+        let (enlarges, (width, height), density, quality, (share, native)) = (self.enlarges(), self.window, self.density, self.quality, self.scaled);
         let core = self.core.as_mut()?;
         let (w, h) = if enlarges {
             // most draw as many pixels as there are, and get a smaller window if MetalFX is to add the rest; some draw fewer anyway
@@ -373,8 +374,8 @@ impl<C: Core> Stage<C> {
     pub fn attach(&mut self, window: *mut c_void, width: u32, height: u32, density: f32, quality: u32) -> bool {
         (self.target, self.finish) = (None, None);
         (self.asked, self.window, self.density) = (quality, (width.max(1), height.max(1)), density);
+        if self.core.as_ref().is_some_and(|c| c.takes(quality)) { self.quality = quality; } // else `frame` asks for another core
         let Some((w, h)) = self.fit(true) else { return false };
-        if !C::FIXED_QUALITY { self.quality = quality; }
         self.shown = None;
         self.target = self.target(window, w, h, self.formats().1);
         self.target.is_some() || self.lost.load(Ordering::Relaxed) // then `frame` tells

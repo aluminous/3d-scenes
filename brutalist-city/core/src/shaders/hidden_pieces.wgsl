@@ -12,12 +12,10 @@ struct Part {
     faces: u32,             // how many it has
 }
 
-const PIECE = 32u;          // faces in a piece; the last one of a part can have fewer
-const MOST_PIECES = 1024u;  // of a stretch
 const SHARERS = 64u;
 
 @group(1) @binding(30) var<storage, read> farthest: array<f32>;
-@group(1) @binding(31) var<uniform> parts: array<Part, 256>;
+@group(1) @binding(31) var<uniform> parts: array<Part, MOST_PARTS>;
 /// Two for each piece: the least corner of the box around its faces and whether it was seen in the frame before, then the greatest
 /// corner.
 @group(1) @binding(32) var<storage, read_write> pieces: array<vec4u>;
@@ -46,7 +44,7 @@ fn in_view(low: vec3f, high: vec3f, look: bool) -> bool {
     if !look || nearest <= 0.0 {
         return true;
     }
-    let size = select(SMALL, LARGE, any(most.xy - least.xy > vec2f(f32(LARGE))));
+    let size = select(SMALL_TILE, LARGE_TILE, any(most.xy - least.xy > vec2f(f32(LARGE_TILE))));
     let start = vec2u(clamp(least.xy - 0.5, vec2f(0.0), frame.size - 1.0)) / size;
     let end = vec2u(clamp(most.xy + 0.5, vec2f(0.0), frame.size - 1.0)) / size;
     let front = least.z - 5e-7; // what is just as far away may be the piece itself
@@ -84,7 +82,7 @@ fn write(number: u32, me: u32) {
 }
 
 /// Those that were seen in the frame before. Most of them still are, so they hide most of the others.
-@compute @workgroup_size(64)
+@compute @workgroup_size(SHARERS)
 fn list_known(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_index) me: u32) {
     let s = parts[part.x];
     for (var i = me; i < s.pieces; i += SHARERS) {
@@ -99,7 +97,7 @@ fn list_known(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_inde
 }
 
 /// All that can be seen, once the tiles know what those hide.
-@compute @workgroup_size(64)
+@compute @workgroup_size(SHARERS)
 fn list_seen(@builtin(workgroup_id) part: vec3u, @builtin(local_invocation_index) me: u32) {
     let s = parts[part.x];
     for (var i = me; i < s.pieces; i += SHARERS) {

@@ -8,6 +8,7 @@ description = "Tabletop city on a web page."
 crate-type = ["cdylib"]
 
 [dependencies]
+canvas = { path = "../../shared/canvas" }
 tabletop-city = { path = "../core" }
 controls = { path = "../../controls" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "webgpu"] }

@@ -14,9 +14,9 @@ fn lamps_at(pixel: vec2i, depth: f32) -> vec3f {
     let seen = vec4f(p / away, select(1e4, away, depth < 1.0));
     let paint = vec4f(color.rgb * color.rgb / PI, share);
 
-    let tile = pixel / TILE;
-    let across = (i32(frame.size.x) + TILE - 1) / TILE;
-    let first = u32(tile.y * across + tile.x) * WORDS;
+    let tile = pixel / LAMP_TILE;
+    let across = (i32(frame.size.x) + LAMP_TILE - 1) / LAMP_TILE;
+    let first = u32(tile.y * across + tile.x) * LAMP_WORDS;
     let count = (u32(frame.lamps) + 31u) / 32u;
     var surface = vec3f(0.0);
     var air = vec3f(0.0);

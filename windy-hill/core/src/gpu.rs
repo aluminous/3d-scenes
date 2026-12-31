@@ -1,5 +1,6 @@
 //! Small helpers over wgpu: buffers, textures, bindings, pipelines.
 
+use crate::shaders::numbers;
 pub use timer::Timer;
 use wgpu::*;
 
@@ -18,6 +19,9 @@ pub const SLOT: u64 = 256;
 pub struct Gpu {
     pub device: Device,
     pub queue: Queue,
+    /// Whether textures that live no longer than one pass may be `TRANSIENT_ATTACHMENT`: phones keep them on the graphics chip
+    /// then, where they take up no memory. Not every browser knows this.
+    pub brief: bool,
     /// Measures every pass. Only for tests.
     pub timer: Option<Timer>,
 }
@@ -171,7 +175,7 @@ impl Gpu {
     }
 
     pub fn module(&self, label: &str, source: &str) -> ShaderModule {
-        let source = ShaderSource::Wgsl(source.into());
+        let source = ShaderSource::Wgsl([source, &numbers()].concat().into());
         let descriptor = ShaderModuleDescriptor { label: Some(label), source };
         // Safety: these are our own shaders. Their loops all end and their indices stay in range, so the guards are not needed.
         unsafe { self.device.create_shader_module_trusted(descriptor, ShaderRuntimeChecks::unchecked()) }

@@ -6,5 +6,5 @@ fn city_height(p: vec2f) -> f32 {
     if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
         return -20.0;
     }
-    return 420.0 - textureSampleLevel(height_map, nearest, uv, 0) * 440.0;
+    return HEIGHTS_TOP - textureSampleLevel(height_map, nearest, uv, 0) * HEIGHTS_DEEP;
 }

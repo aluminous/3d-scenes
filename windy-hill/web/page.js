@@ -1,6 +1,6 @@
 // What the visitor sees around the canvas and does with it. The scene itself is in Rust.
 import init, {Hill} from './web.js';
-import {panel} from './panel.js';
+import {keeper, panel} from './panel.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -56,7 +56,9 @@ function resize() {
 /* ───────── each frame ───────── */
 
 /** Milliseconds from one frame to the next, and how long the graphics card needs for one. */
-const pace = {mean: 16, busy: 16, slow: 0, fast: 0, time: 0};
+const pace = {mean: 16, busy: 16, slow: 0, fast: 0, wait: 900, later: 3300, raised: 1e9, time: 0};
+/** What `hold` has cut so far, the latest last: [what, as it was before]. */
+const cuts = [];
 
 function frame(now) {
   if (hill.lost()) {
@@ -100,25 +102,32 @@ function tell(now, begun) {
   });
 }
 
-/** Holds the frame rate: paints fewer clouds, then draws fewer blades of grass, then fewer pixels, then still fewer blades. */
+/**
+ * Holds the frame rate: paints fewer clouds, then draws fewer blades of grass, then fewer pixels, then still fewer blades.
+ * When there is time again, it takes back one cut after the other, the latest first.
+ */
 function hold(raw, dt) {
-  const p = pace, e = effort;
+  const p = pace, e = effort, beat = 1000/(hill.control('rate') || 60);
+  const cut = (what, to) => { cuts.push([what, e[what]]); e[what] = to; };
   p.mean += (Math.min(raw, 400) - p.mean)*.06;
   p.time += dt;
   if (p.time < 2) return;
-  if (p.mean > 24 && p.busy > 17) {
+  p.raised++;
+  if (p.mean > 1.44*beat && p.busy > 1.02*beat) {
     if (++p.slow > 45) {
       [p.slow, p.fast] = [0, -600];
-      if (e.tiles > 60) e.tiles = 60;
-      else if (e.blades > .55) e.blades *= .75;
-      else if (e.scale > .55 && !hill.control('resolution')) e.scale *= .85;
-      else if (e.blades > .25) e.blades *= .7;
+      if (p.raised < 900) [p.wait, p.later] = [p.later, 2*p.later]; // that was one too many: the next try comes later and later
+      if (e.tiles > 60) cut('tiles', 60);
+      else if (e.blades > .55) cut('blades', e.blades*.75);
+      else if (e.scale > .55 && !hill.control('resolution')) cut('scale', e.scale*.85);
+      else if (e.blades > .25) cut('blades', e.blades*.7);
     }
   } else p.slow = Math.max(0, p.slow - 2);
-  if (p.mean < 17.5) {
-    if (++p.fast > 900 && e.scale < 1) {
-      p.fast = -2400;
-      e.scale = Math.min(1, e.scale/.85);
+  if (p.mean < 1.05*beat) {
+    if (++p.fast > p.wait && cuts.length) {
+      const [what, before] = cuts.pop();
+      e[what] = before;
+      [p.fast, p.wait, p.raised] = [0, 900, 0];
     }
   } else p.fast = Math.min(p.fast, 0);
   hill.effort(e.tiles, e.blades);
@@ -171,10 +180,7 @@ const face = {
   news: () => hill.news(),
 };
 const flip = id => face.set_control(id, face.control(id) ? 0 : 1);
-const keep = { // what somebody chooses is kept for the next visit
-  get(id, other) { try { return JSON.parse(localStorage.getItem(`windy-hill.${id}`)) ?? other; } catch { return other; } },
-  set(id, value) { try { localStorage.setItem(`windy-hill.${id}`, JSON.stringify(value)); } catch { /* then it lasts until the page is closed */ } },
-};
+const keep = keeper('windy-hill.'); // what somebody chooses is kept for the next visit
 
 /** What the keys that are held down do. */
 let held = {};

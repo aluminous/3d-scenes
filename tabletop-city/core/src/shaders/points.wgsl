@@ -25,7 +25,7 @@ fn turned(at: Placed, n: vec3f) -> vec3f {
 @vertex
 fn vs_placed(c: Corner, at: Placed) -> Point {
     var mat = vec4f(c.mat);
-    if c.mat.w == 3u {
+    if c.mat.w == FLAG_RED {
         // a warning light blinks to a beat of its own
         mat.y = at.own.x;
     }
@@ -43,24 +43,24 @@ fn vs_leaf(c: Leaf, at: Placed) -> Point {
 fn bit(state: f32, value: f32) -> f32 {
     return rest(floor(state / value), 2.);
 }
-// How bright a lamp shines. Lamps of a vehicle: 6 brakes, 7 and 8 indicators, 9 the sign of a taxi. From 10 on they
-// belong to signals: red, amber and green for cars, then stop and walk for people.
-fn lamp_light(lamp: f32, state: f32, rhythm: f32) -> f32 {
+// How bright a lamp shines, which is a flag. From FLAG_SIGNAL_RED on they belong to signals: red, amber and green for cars,
+// then stop and walk for people.
+fn lamp_light(lamp: u32, state: f32, rhythm: f32) -> f32 {
     let night = frame.night;
-    if lamp == 6. {
+    if lamp == FLAG_TAIL {
         return bit(state, 1.) * (1.5 + night) + night * 1.1;
     }
-    if lamp == 7. || lamp == 8. {
-        return bit(state, select(4., 2., lamp == 7.)) * step(.5, fract(frame.time * 1.4 + rhythm)) * 2.6;
+    if lamp == FLAG_LEFT || lamp == FLAG_RIGHT {
+        return bit(state, select(4., 2., lamp == FLAG_LEFT)) * step(.5, fract(frame.time * 1.4 + rhythm)) * 2.6;
     }
-    if lamp == 9. {
+    if lamp == FLAG_TAXI {
         return .25 + night * 1.5;
     }
     let walk = floor(state / 8.);
     var on = 0.;
-    if lamp < 12.5 {
-        on = bit(state, select(select(4., 2., lamp < 11.5), 1., lamp < 10.5));
-    } else if lamp < 13.5 {
+    if lamp <= FLAG_SIGNAL_GREEN {
+        on = bit(state, select(select(4., 2., lamp <= FLAG_SIGNAL_AMBER), 1., lamp <= FLAG_SIGNAL_RED));
+    } else if lamp <= FLAG_SIGNAL_WAIT {
         on = step(walk, .5);
     } else {
         on = select(walk, step(.5, fract(frame.time * 1.3)), walk > 1.5);
@@ -69,13 +69,13 @@ fn lamp_light(lamp: f32, state: f32, rhythm: f32) -> f32 {
 }
 @vertex
 fn vs_thing(c: Corner, at: Thing) -> Point {
-    let lamp = f32(c.mat.w);
+    let lamp = c.mat.w;
     var mat = vec4f(c.mat);
     var col = c.col;
     if c.mat.y > 0u {
         col = vec4f(at.paint.rgb, col.a);
     }
-    if lamp >= 6. {
+    if lamp >= FLAG_TAIL {
         mat.y = lamp_light(lamp, floor(at.state.w + .5), at.paint.a);
     }
     return point(thing(at, c.pos, c.mat.w), heading(at) * c.nor.xyz, c.uv, mat, col);

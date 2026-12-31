@@ -3,6 +3,8 @@ use crate::{math::*, sheets::SHEETS, stage::*};
 use controls::Moves;
 use wgpu::{Device, Queue, TextureFormat, TextureView};
 
+controls::settings!(Setting: sheet, turns, night, flip, border);
+
 /// What can change from one frame to the next.
 #[derive(Clone, Copy, Debug)]
 pub struct Input<'a> {
@@ -21,19 +23,19 @@ pub struct Input<'a> {
 }
 impl Input<'_> {
     /// The choice that was made in a setting.
-    fn chosen(&self, i: usize, default: usize) -> usize {
-        self.settings.get(i).filter(|x| x.is_finite()).map_or(default, |x| x.round().max(0.0) as usize)
+    fn chosen(&self, which: Setting, default: usize) -> usize {
+        self.settings.get(which as usize).filter(|x| x.is_finite()).map_or(default, |x| x.round().max(0.0) as usize)
     }
     fn sheet(&self) -> usize {
-        self.chosen(0, 1).min(SHEETS.len() - 1)
+        self.chosen(Setting::sheet, 1).min(SHEETS.len() - 1)
     }
     /// The sheets follow each other.
     fn turns(&self) -> bool {
-        self.chosen(1, 0) == 0
+        self.chosen(Setting::turns, 0) == 0
     }
     /// White on black.
     fn black(&self) -> bool {
-        match self.chosen(2, 1) {
+        match self.chosen(Setting::night, 1) {
             0 => false,
             1 => !DAY.contains(&within(self.hour, 0.0, 24.0)),
             _ => true,
@@ -49,10 +51,10 @@ impl Input<'_> {
         }
     }
     fn boils(&self) -> bool {
-        self.chosen(3, 0) == 1
+        self.chosen(Setting::flip, 0) == 1
     }
     fn border(&self) -> bool {
-        self.chosen(4, 0) == 0
+        self.chosen(Setting::border, 0) == 0
     }
     fn by_hand(&self) -> bool {
         self.moves.on != 0
@@ -105,8 +107,7 @@ fn stick(m: &Moves) -> Stick {
 /// How far the hands turn the head, across and up, for a page that is `size` large and shows `fov` from top to bottom. A bearing grows to the left.
 fn turned(m: &Moves, size: [u32; 2], fov: f64) -> P2 {
     let [width, height] = size.map(|x| x as f64);
-    // hands count in drags over the shorter side, see `Moves::look`
-    let k = height.min(width * 1.2) / height * fov * DRAG;
+    let k = controls::drag_length(width, height) / height * fov * DRAG;
     let [right, up] = m.look.map(|x| within(x, -9.0, 9.0));
     [-right * k, up * k]
 }
@@ -166,7 +167,7 @@ impl Wallpaper {
         fit.size.into()
     }
 
-    /// For how many seconds a picture may stay before the next one is drawn. A flip-book has about eleven drawings a second.
+    /// For how many seconds a picture may stay before the next one is drawn. A flip-book has about twelve drawings a second, each a leaf of its own (`Leaves` in stage.rs).
     pub fn lasts(input: &Input) -> f32 {
         if input.boils() {
             0.08
@@ -235,6 +236,11 @@ mod tests {
 
     const WIDE: [u32; 2] = [1280, 800];
     const TALL: [u32; 2] = [1080, 2340];
+
+    #[test]
+    fn settings_are_those_of_the_file() {
+        assert_eq!(Setting::IDS, controls::setting_ids(include_str!("../../wallpaper/scene.json")));
+    }
 
     #[test]
     fn a_share_draws_less_of_the_same_page() {

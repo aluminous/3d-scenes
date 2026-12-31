@@ -1,5 +1,6 @@
 //! Small helpers over wgpu: buffers, textures, bindings, pipelines, and passes that can be timed.
 
+use super::numbers::numbers;
 use std::num::NonZeroU64;
 pub use timer::Timer;
 use wgpu::*;
@@ -233,8 +234,10 @@ impl Gpu {
         texture
     }
 
+    /// `source` can use all that is in numbers.rs.
     pub fn module(&self, label: &str, source: &str) -> ShaderModule {
-        let descriptor = ShaderModuleDescriptor { label: Some(label), source: ShaderSource::Wgsl(source.into()) };
+        let source = ShaderSource::Wgsl([source, &numbers()].concat().into());
+        let descriptor = ShaderModuleDescriptor { label: Some(label), source };
         // A graphics card may stop for good over a ray whose direction is not a number, so rays keep their guards.
         let checks =
             ShaderRuntimeChecks { ray_query_initialization_tracking: true, ..ShaderRuntimeChecks::unchecked() };

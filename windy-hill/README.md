@@ -48,4 +48,4 @@ For tests, `window.__OPT = {manual: true}` before the page's script lets it stan
 - Some rules exist twice, in Rust and in WGSL, and must give the same answer, or things float, sink or change as you come closer: the noise, the fields and woods, the river, the edge of the tarn, the shore, when a line of surf comes in, where the ground is bare, the choice of flowers, and where the lamp of the lighthouse is (`isles.rs` and `places.wgsl`).
 - Pictures are kept with the bottom row first until the last pass, as WebGL does it, because the shaders were made that way.
 - Browsers check WGSL more strictly than wgpu does. After a change to a shader, open the page once: all programs are made while loading, so one look finds every mistake.
-- Nothing here has run on a real graphics card yet, only on software drivers.
+- It was written with software drivers only. In the wallpaper app it has since run on a phone with an Adreno 830 and on an Apple M5; `PROGRESS.md`, `../wallpaper-app/PROGRESS.md` and `../wallpaper-app/macos/README.md` have the speed and what was wrong there.

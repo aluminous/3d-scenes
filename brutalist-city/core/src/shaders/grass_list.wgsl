@@ -19,32 +19,28 @@ struct Call {
     first_tuft: u32,
 }
 
-const CELL = 0.125;
-const MOST = 16384u;
-const SEEN = 22.0;          // as in grass.rs
-
 @group(1) @binding(0) var lawn_color: texture_2d<f32>;  // see lawn_map.wgsl
 @group(1) @binding(1) var lawn_height: texture_2d<f32>;
 @group(1) @binding(30) var<storage, read_write> tufts: array<Tuft>;
 @group(1) @binding(31) var<storage, read_write> call: Call;
-@group(1) @binding(32) var<uniform> squares: array<vec4f, 576>; // corner of each, then the number of its first cell
+@group(1) @binding(32) var<uniform> squares: array<vec4f, MOST_SQUARES>; // corner of each, then the number of its first cell
 
 fn height_at(place: vec2f) -> f32 {
     return textureSampleLevel(lawn_height, clamped, place, 0.0).r;
 }
 
-@compute @workgroup_size(16, 16)
+@compute @workgroup_size(TUFTS_ACROSS, TUFTS_ACROSS)
 fn list_tufts(@builtin(workgroup_id) number: vec3u, @builtin(local_invocation_id) id: vec3u) {
     let square = squares[number.x];
     let cell = square.zw + vec2f(id.xy);
     let own = rand22(cell);
     let more = rand22(cell.yx + 71.0);
-    let at = square.xy + (vec2f(id.xy) + own) * CELL;
+    let at = square.xy + (vec2f(id.xy) + own) * TUFTS_APART;
 
     let away = length(vec3f(at.x, frame.map.w, at.y));
     let share = min(1.0, pow(3.0 / away, 1.3)) * frame.lawns.w;
     // it grows out of the ground when it gets its turn
-    let grown = ease(0.0, 0.3, 1.0 - more.x / max(share, 1e-4)) * ease(SEEN, SEEN * 0.6, away) * (1.0 - 0.7 * frame.snow);
+    let grown = ease(0.0, 0.3, 1.0 - more.x / max(share, 1e-4)) * ease(GRASS_SEEN, GRASS_SEEN * 0.6, away) * (1.0 - 0.7 * frame.snow);
     if grown < 0.05 {
         return;
     }
@@ -60,7 +56,7 @@ fn list_tufts(@builtin(workgroup_id) number: vec3u, @builtin(local_invocation_id
     }
 
     let next = atomicAdd(&call.tufts, 1u);
-    if next >= MOST {
+    if next >= MOST_TUFTS {
         atomicSub(&call.tufts, 1u);
         return;
     }
