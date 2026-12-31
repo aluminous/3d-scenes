@@ -1,4 +1,4 @@
-//! Lets the scene play without a window, as fast as it can, and keeps some of its pictures.
+//! Lets the scene play without a window, as fast as it can, and keeps some of its pictures. Tells how much memory is in use, too.
 //!
 //!     film OUT_FOLDER key=value ...
 //!
@@ -107,7 +107,7 @@ fn main() {
             wait(&stage.scene.gpu.device);
             save(&format!("{out}/film{kept:02}.png"), &stage.scene.gpu, &target);
             let at = stage.eye().at.map(|v| v.round());
-            println!("film{kept:02}: {time:.1} s, at {at:?}, {}", stage.about());
+            println!("film{kept:02}: {time:.1} s, at {at:?}, {}, {}", stage.about(), memory(&stage.scene.gpu.device));
             kept += 1;
         }
     }

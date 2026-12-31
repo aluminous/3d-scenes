@@ -15,6 +15,16 @@ pub fn open() -> (Gpu, String) {
     (Gpu { device: card.device, queue: card.queue, brief: true, timer }, card.name)
 }
 
+/// How much memory is in use: what the driver was asked for, and the program as a whole. Not all systems tell.
+pub fn memory(device: &Device) -> String {
+    let card = device.generate_allocator_report().map(|r| r.total_allocated_bytes as f64 / 1e6);
+    let status = std::fs::read_to_string("/proc/self/status").ok();
+    let whole =
+        status.and_then(|s| s.lines().find(|l| l.starts_with("VmRSS"))?.split_whitespace().nth(1)?.parse().ok());
+    let told = |mb: Option<f64>| mb.map_or("?".into(), |mb| format!("{mb:.0}"));
+    format!("{} MB on the card, {} MB for the program", told(card), told(whole.map(|kb: f64| kb / 1e3)))
+}
+
 /// Something to draw on.
 pub fn canvas(device: &Device, size: [u32; 2]) -> Texture {
     headless::canvas(device, size, FORMAT)

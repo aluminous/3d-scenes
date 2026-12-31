@@ -314,6 +314,9 @@ impl Wander {
             let way = footing(ground, to, 1.).and_then(|to| find(ground, from, to, self.taste, 12000));
             let Some(way) = way else {
                 self.shut.push((here, exit.mid));
+                if self.shut.len() > MEMORY {
+                    self.shut.remove(0);
+                }
                 continue;
             };
             self.route.join(ground, &way, from[1]);

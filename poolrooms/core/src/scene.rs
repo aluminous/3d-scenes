@@ -45,7 +45,7 @@ struct View {
     sunlight: [f32; 4],
     shade: Mat4,
     size: [f32; 4],
-    ways: [f32; 4],
+    air: [f32; 4],
     known: [f32; 4],
 }
 
@@ -530,7 +530,7 @@ impl Scene {
             ahead: four(ahead, 0.),
             shade,
             size: [w, h, 1. / w, 1. / h].map(|v| v as f32),
-            ways: [self.wind, 0.0034 * self.damp, self.nets, self.time % 1024.].map(|v| v as f32),
+            air: [0.0034 * self.damp, self.nets, 0., 0.].map(|v| v as f32),
             known: self.near.known(),
             ..View::default()
         };
@@ -668,6 +668,6 @@ mod tests {
 
     #[test]
     fn shaders_know_the_same_fields() {
-        same!(View, "View" in shaders::ride(), clip eye ahead sun sun_under sunlight shade size ways known);
+        same!(View, "View" in shaders::ride(), clip eye ahead sun sun_under sunlight shade size air known);
     }
 }

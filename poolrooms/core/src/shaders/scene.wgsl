@@ -105,7 +105,7 @@ fn water_light(q: vec2f, lens: f32, blur: f32) -> f32 {
     let uv = q / NET;
     let net = dot(textureSampleLevel(net_a, again, uv, level), a) + dot(textureSampleLevel(net_b, again, uv, level), b);
     // a little more than there is: on a screen the brightest lines cannot be as bright as they are
-    return max(mix(1.0, net, smoothstep(-2.5, 0.0, k) * view.ways.z * 1.35), 0.0) * ring_light(q, lens, blur);
+    return max(mix(1.0, net, smoothstep(-2.5, 0.0, k) * view.air.y * 1.35), 0.0) * ring_light(q, lens, blur);
 }
 
 // ---- sun ----
@@ -362,7 +362,7 @@ fn coat(in: Surface) -> vec3f {
 
 // Damp air: far things grow pale in the light that is there, and where nothing has been built yet it is dark.
 fn haze(c: vec3f, light: vec3f, far: f32) -> vec3f {
-    let veil = 1.0 - exp(-far * view.ways.y);
+    let veil = 1.0 - exp(-far * view.air.x);
     return mix(c, light * vec3f(0.27, 0.31, 0.32), veil) * known_yet(far);
 }
 fn known_yet(far: f32) -> f32 { return 1.0 - smoothstep(FARTHEST - 36.0, FARTHEST, far); }

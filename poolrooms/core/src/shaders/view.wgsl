@@ -13,8 +13,8 @@ struct View {
     shade: mat4x4f,
     // width and height in pixels, and one divided by them
     size: vec4f,
-    // how high the waves are; how thick the air is, for each tile; how strong the nets of light are; seconds
-    ways: vec4f,
+    // how thick the air is, for each tile, and how strong the nets of light are
+    air: vec4f,
     // from where to where the maze is known: x, z, x, z
     known: vec4f,
 }
