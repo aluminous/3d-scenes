@@ -1,6 +1,6 @@
 // What the visitor sees around the canvas and does with it. The scene itself is in Rust.
 import init, {Hill} from './web.js';
-import {panel} from './panel.js';
+import {keeper, panel} from './panel.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -180,10 +180,7 @@ const face = {
   news: () => hill.news(),
 };
 const flip = id => face.set_control(id, face.control(id) ? 0 : 1);
-const keep = { // what somebody chooses is kept for the next visit
-  get(id, other) { try { return JSON.parse(localStorage.getItem(`windy-hill.${id}`)) ?? other; } catch { return other; } },
-  set(id, value) { try { localStorage.setItem(`windy-hill.${id}`, JSON.stringify(value)); } catch { /* then it lasts until the page is closed */ } },
-};
+const keep = keeper('windy-hill.'); // what somebody chooses is kept for the next visit
 
 /** What the keys that are held down do. */
 let held = {};

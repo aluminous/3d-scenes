@@ -2,7 +2,7 @@
 // sound, and light brighter than white.
 import { hands } from "./hands.js";
 import { drawMap, drawWalker, offMap } from "./map.js";
-import { panel } from "./panel.js";
+import { keeper, panel } from "./panel.js";
 
 const $ = (id) => document.getElementById(id);
 const brightScreen = matchMedia("(dynamic-range: high)");
@@ -17,22 +17,7 @@ const ON_FOOT = touch
   : "W A S D to walk, Shift to run, E and Q for height, drag or \u2190 \u2192 to look, scroll to zoom.";
 
 /** For the next visit, where that is allowed. */
-const keep = {
-  get(k, other) {
-    try {
-      return JSON.parse(localStorage.getItem(`six-forests.${k}`)) ?? other;
-    } catch {
-      return other;
-    }
-  },
-  set(k, v) {
-    try {
-      localStorage.setItem(`six-forests.${k}`, JSON.stringify(v));
-    } catch {
-      // a private window
-    }
-  },
-};
+const keep = keeper("six-forests.");
 
 /** A typed seed: up to nine digits as they are, anything else boiled down to a number. */
 function seedFrom(text) {

@@ -8,7 +8,7 @@ mod pace;
 mod panel;
 
 pub use beat::Beat;
-pub use hands::{By, Hands, Moves, Phase};
+pub use hands::{By, Hands, Moves, Phase, drag_length};
 pub use pace::{Change, Pace, detail, guess};
 pub use panel::{Panel, setting_ids};
 

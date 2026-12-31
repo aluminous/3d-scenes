@@ -56,6 +56,14 @@ const clock = (hour) => {
 /** What only tells more about a control. In the app a setting takes nothing else from `live`. */
 const WORDS = ["about", "words", "unit", "pictures", "rows"];
 
+/** Choices that are kept for the next visit, where the browser allows it. All pages are on one site, so each has a `prefix` of its own. */
+export function keeper(prefix) {
+  return {
+    get(id, other) { try { return JSON.parse(localStorage.getItem(prefix + id)) ?? other; } catch { return other; } },
+    set(id, value) { try { localStorage.setItem(prefix + id, JSON.stringify(value)); } catch { /* then it lasts until the page is closed */ } },
+  };
+}
+
 /** The sections of a scene.json, each with its controls in full. `app`: for the app, where one sets up a wallpaper; otherwise for a page, where one only looks. */
 export function sections(about, app = false) {
   const all = new Map(Object.entries(COMMON).map(([id, c]) => [id, { id, ...c }]));
@@ -87,7 +95,7 @@ export function sections(about, app = false) {
  * about: the scene.json.
  * scene(): the scene, or nothing while there is none.
  * canvas: gets the keyboard back once the controls are put aside.
- * keep: where some choices stay for the next visit, get(id, other) and set(id, value).
+ * keep: a `keeper`, where some choices stay for the next visit.
  * changed(id, value): something is another way now, whoever has done that.
  * app: the panel lies over the scene in the app. shown(aside): the controls have come, or have been put aside.
  *

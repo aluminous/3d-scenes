@@ -2,7 +2,7 @@
 import init, { City, build, folk } from './web.js';
 import { Sound } from './sound.js';
 import { hands } from './hands.js';
-import { panel } from './panel.js';
+import { keeper, panel } from './panel.js';
 
 const $ = id => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -142,10 +142,7 @@ let controls; // the panel, once there is a city
 let ready = false; // the city can be seen
 const usually = [0.2, 0.45]; // the speeds in the air and on foot to go back to after a stop
 const say = text => { $('say').textContent = text; };
-const keep = { // what somebody chooses is kept for the next visit
-  get(id, other) { try { return JSON.parse(localStorage.getItem('brutalist-city.' + id)) ?? other; } catch { return other; } },
-  set(id, value) { try { localStorage.setItem('brutalist-city.' + id, JSON.stringify(value)); } catch { /* then it lasts until the page is closed */ } },
-};
+const keep = keeper('brutalist-city.'); // what somebody chooses is kept for the next visit
 
 function report() {
   $('place').textContent = city.place;

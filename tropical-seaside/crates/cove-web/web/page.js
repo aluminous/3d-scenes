@@ -1,16 +1,13 @@
 // Castaway cove: the page around the scene. The scene itself is drawn by engine/cove_bg.wasm (Rust and wgpu);
 // this file loads it, passes on what the visitor does and keeps the picture fluent.
-import { panel } from './panel.js';
+import { keeper, panel } from './panel.js';
 import { Sound } from './sound.js';
 
 const ENGINE_BYTES = 1; // filled in by build-web.sh, for the loading bar
 const $ = id => document.getElementById(id);
 const stage = $('stage'), coarse = matchMedia('(pointer:coarse)'), still = matchMedia('(prefers-reduced-motion:reduce)');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const keep = {
-  get(k, other) { try { return JSON.parse(localStorage.getItem('cove-' + k)) ?? other; } catch { return other; } },
-  set(k, v) { try { localStorage.setItem('cove-' + k, JSON.stringify(v)); } catch { /* private window */ } },
-};
+const keep = keeper('cove-');
 
 const PIXELS = [1.5e6, 2.4e6, 3.9e6]; // most pixels on screen, by quality: low, medium, high
 const LEAST = 0.5; // smallest share of them to draw before scaling up

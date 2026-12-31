@@ -50,7 +50,7 @@ They are made for trying things out: change something, look at it, change it som
 To use them:
 
 - In Rust, the class that JavaScript sees is a `Panel` (`set`, `act`, `get`, `news`) and gets its calls with `controls::page_panel!(Stage);`. The scene has the last word: the page asks it ten times a second how everything stands. So a tour that a hand has stopped, or an hour that goes on, is seen by itself.
-- In the page, `panel({ about, scene, canvas, keep, changed })`, then `restore()` once the scene is there and whenever it had to be made again, and `look(now)` in every frame. `rolling-dunes/web/page.js` shows how.
+- In the page, `panel({ about, scene, canvas, keep: keeper("a-prefix."), changed })`, then `restore()` once the scene is there and whenever it had to be made again, and `look(now)` in every frame. `rolling-dunes/web/page.js` shows how.
 - The looks come from `theme` in the `scene.json`, and the font from the page.
 - What is the page's own, such as sound or links to places, goes in between: see `face` in `shipping-yard/web/main.js`.
 
