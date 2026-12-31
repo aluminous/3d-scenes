@@ -77,7 +77,7 @@ On a Mac, Apple's MetalFX can put the pictures together in its place: `Quality::
 
 - Metres, x east, y up, z south.
 - A place and a number always give the same city: `#harbour-42`. Every place opens with number 7, and the views were tuned on that one.
-- Random numbers are drawn in a fixed order, and all houses of a city share one stream of them. One more or one less changes every city. For anything new, begin a stream of its own (`Rng::new(seed + n)`) or use `hash2`.
+- Random numbers are drawn in a fixed order, and all houses of a city share one stream of them. One more or one less changes every city. For anything new, begin a stream of its own (`Rng::new(seed + n)`) or use `hash2`. `gen/tests/same.rs` tells when a city is another one.
 - The generator computes in 64-bit floats and takes its sines and powers from `libm`, so that every device gets the same city.
 - Relief exists twice: smooth ground for the realistic look and stacked card for the paper one (`gen/src/land.rs`). Check changes to roads and ground in both.
 - Pictures are painted with their lowest row first, as in WebGL; the last step of the lens turns them upright.

@@ -180,6 +180,23 @@ fn box_around<'a>(corners: impl IntoIterator<Item = &'a Vertex>) -> Option<Bound
     })
 }
 
+/// The solid corners of a stretch: those that each painter gets, and these again in pieces with a box around each.
+fn in_pieces(chunk: &Chunk) -> ([Range<u32>; PAINTERS], Vec<(Range<u32>, Bounds)>) {
+    let (faces, _) = chunk.verts[..chunk.solid as usize].as_chunks::<4>();
+    debug_assert!(faces.is_sorted_by_key(|f| painter(f[0].mat)), "only what comes from Key::build is in order");
+    let begins = |who| faces.partition_point(|f| painter(f[0].mat) < who) as u32 * 4;
+    let painted: [Range<u32>; PAINTERS] = std::array::from_fn(|who| begins(who)..begins(who + 1));
+    let pieces = painted
+        .iter()
+        .flat_map(|all| all.clone().step_by(PIECE * 4).map(|from| from..all.end.min(from + PIECE as u32 * 4)))
+        .filter_map(|corners| {
+            let bounds = box_around(&chunk.verts[corners.start as usize..corners.end as usize])?;
+            Some((corners, bounds))
+        })
+        .collect();
+    (painted, pieces)
+}
+
 /// A point of a stretch that begins at `z`, seen from the camera.
 fn place(p: [f32; 3], z: f64, eye: Vec3) -> Vec3 {
     v3(f64::from(p[0]) - eye.x, f64::from(p[1]) - eye.y, f64::from(p[2]) + z - eye.z)
@@ -423,18 +440,7 @@ impl Renderer {
     }
 
     pub fn add(&mut self, key: Key, mut chunk: Chunk) {
-        let (faces, _) = chunk.verts[..chunk.solid as usize].as_chunks::<4>();
-        debug_assert!(faces.is_sorted_by_key(|f| painter(f[0].mat)), "only what comes from Key::build is in order");
-        let begins = |who| faces.partition_point(|f| painter(f[0].mat) < who) as u32 * 4;
-        let painted: [Range<u32>; PAINTERS] = std::array::from_fn(|who| begins(who)..begins(who + 1));
-        let pieces: Vec<_> = painted
-            .iter()
-            .flat_map(|all| all.clone().step_by(PIECE * 4).map(|from| from..all.end.min(from + PIECE as u32 * 4)))
-            .filter_map(|corners| {
-                let bounds = box_around(&chunk.verts[corners.start as usize..corners.end as usize])?;
-                Some((corners, bounds))
-            })
-            .collect();
+        let (painted, pieces) = in_pieces(&chunk);
         let lawn = box_around(chunk.verts.iter().filter(|v| v.mat == M::Lawn as u8 && v.pos[1] < grass::GROUND));
         let vertices = self.gpu.filled("stretch", BufferUsages::VERTEX | self.gpu.for_rays(), &chunk.verts);
         let solid = &chunk.verts[..chunk.solid as usize];
@@ -1211,4 +1217,48 @@ fn halton(mut i: u64, base: u64) -> f64 {
         i /= base;
     }
     sum
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hidden::MOST_PIECES;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    /// Solid corners, corners, lights, things, people and routes in the stretches of the test below.
+    const STREET: [usize; 6] = [5_953_668, 5_956_228, 3241, 65_848, 5883, 790];
+    const SKYLINE: [usize; 6] = [176_236, 176_236, 0, 0, 0, 0];
+
+    /// A few hundred stretches. None has more pieces than there is room for, or numbers that are not finite. How much there is in
+    /// them tells whether it is still the same city: one random number more or less changes all that comes after it. Whoever means
+    /// to change the city puts in the numbers that the test tells.
+    #[test]
+    fn stretches_fit_and_stay_the_same() {
+        let near = (-120..120).map(Key::Near);
+        let far = (-20..20).map(Key::Far);
+        for (keys, much) in [(near.collect::<Vec<_>>(), STREET), (far.collect(), SKYLINE)] {
+            let next = AtomicUsize::new(0);
+            let build = || {
+                let mut all = [0; 6];
+                while let Some(key) = keys.get(next.fetch_add(1, Relaxed)) {
+                    let chunk = key.build();
+                    let (_, pieces) = in_pieces(&chunk);
+                    assert!(pieces.len() <= MOST_PIECES, "{key:?} has {} pieces", pieces.len());
+                    let numbers = chunk.verts.iter().flat_map(|v| v.pos.iter().chain(&v.uv).chain(&v.size));
+                    assert!(numbers.chain(&chunk.min).chain(&chunk.max).all(|n| n.is_finite()), "{key:?}");
+                    let lists = [chunk.lights.len(), chunk.props.len(), chunk.folk.len(), chunk.ways.len()];
+                    let found = [chunk.solid as usize, chunk.verts.len()].into_iter().chain(lists);
+                    all.iter_mut().zip(found).for_each(|(sum, n)| *sum += n);
+                }
+                all
+            };
+            let threads = std::thread::available_parallelism().map_or(1, usize::from);
+            let sums = std::thread::scope(|s| {
+                let workers: Vec<_> = (0..threads).map(|_| s.spawn(build)).collect();
+                workers.into_iter().map(|w| w.join().unwrap()).collect::<Vec<_>>()
+            });
+            let found: [usize; 6] = std::array::from_fn(|i| sums.iter().map(|all| all[i]).sum());
+            assert_eq!(found, much, "another city");
+        }
+    }
 }
