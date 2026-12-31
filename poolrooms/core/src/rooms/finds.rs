@@ -114,7 +114,7 @@ impl Plot<'_> {
         let [a, b] = self.at_wall(side, [at - 6, at + 6], [from - 2, from + 2], [3, 5]);
         self.s.block(a, b);
         let mid = [0, 2].map(|i| f64::from(a[i] + b[i]) / 2.);
-        let turn = if side % 2 == 0 { PI / 2. } else { 0. } + if other { PI } else { 0. };
+        let turn = if side.is_multiple_of(2) { PI / 2. } else { 0. } + if other { PI } else { 0. };
         self.s.thing(Thing { at: [mid[0], 1., mid[1]], turn, kind: What::Lounger, look: 0, size: 1. });
     }
 }
@@ -137,14 +137,14 @@ mod tests {
             let maze = Maze::new(Level { seed: seed.0, deep: seed.1 });
             let block = [i % blocks, i / blocks];
             let plan = maze.plan(block);
-            for id in 0..plan.rooms.len() {
+            for (id, room) in plan.rooms.iter().enumerate() {
                 rooms += 1;
                 let things = maze.sights((block, id)).things;
                 let floats = things.iter().filter(|t| !t.kind.hull().is_empty()).count();
                 with += usize::from(floats > 0);
                 crowds += usize::from(floats > 3);
                 if floats > 0 {
-                    println!("{block:?} {id} {:?} level {} {:?}", plan.rooms[id].kind, seed.1, things[0].kind);
+                    println!("{block:?} {id} {:?} level {} {:?}", room.kind, seed.1, things[0].kind);
                 }
                 for t in things {
                     *found.entry(format!("{:?}", t.kind)).or_default() += 1;

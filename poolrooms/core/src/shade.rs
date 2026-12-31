@@ -19,6 +19,9 @@ struct Uniform {
     sun: [f32; 4],
 }
 
+/// Where the maps have their middle, where counting begins, and which chunks are in them.
+type Drawn = ([[f64; 2]; 2], Vec<[i32; 2]>);
+
 pub struct Shade {
     /// Two maps: below the highest pane in each line of light, and below the lowest one.
     pub depth: TextureView,
@@ -27,8 +30,8 @@ pub struct Shade {
     heights: [TextureView; 2],
     side: u32,
     uniform: Buffer,
-    /// Where it has its middle, where counting begins, and which chunks were in it.
-    drawn: Option<([[f64; 2]; 2], Vec<[i32; 2]>)>,
+    /// What they were last drawn for.
+    drawn: Option<Drawn>,
     all: BindGroup,
     above: [BindGroup; 2],
     panes: [RenderPipeline; 2],

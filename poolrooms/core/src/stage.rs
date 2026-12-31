@@ -749,7 +749,7 @@ impl Stage {
     fn pictures(&mut self) {
         if self.goal.is_none() {
             self.picks.light = self.wishes.light;
-            if let Some((maze, eye)) = self.picks.next() {
+            if let Some((maze, eye)) = self.picks.seek() {
                 self.goal = Some(Goal { maze, eye, show: Show::Pictures, soft: 2.8, waits: true });
             }
         }

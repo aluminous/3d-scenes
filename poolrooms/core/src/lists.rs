@@ -100,7 +100,7 @@ fn extra(solid: &Solid, x: i32, z: i32) -> [u32; 2] {
             continue;
         };
         let end = (y..HIGH).find(|&y| solid.cover_at([x, y, z]) != of).unwrap_or(HIGH);
-        two[found] |= u32::from(glow) + 1 | ((y - LOW) as u32) << 8 | ((end - LOW) as u32) << 16;
+        two[found] |= (u32::from(glow) + 1) | ((y - LOW) as u32) << 8 | ((end - LOW) as u32) << 16;
         found += 1;
         y = end;
     }
@@ -140,12 +140,12 @@ mod tests {
         let l = Lists::new(&s);
         let i = (8 * SIDE + 6) as usize;
         assert_eq!(l.columns[i], words(!(stack(1, 20) | stack(25, 40))));
-        assert_eq!(l.extras[i][0], u32::from(DAY) + 1 | 52 << 8 | 53 << 16 | 5 << 24);
+        assert_eq!(l.extras[i][0], (u32::from(DAY) + 1) | (52 << 8) | (53 << 16) | (5 << 24));
         assert_eq!(l.extras[i][1], 9 << 24);
         assert_eq!(l.coarse[8 + 1], words(!(stack(1, 20) | stack(25, 40))));
         assert_eq!(l.coarse[0], words(u128::MAX));
         // a place in a wall, and one in the room
-        let at = |x: usize, y: usize, z: usize| (y / 4) << 8 | (z / 4) << 4 | x / 4;
+        let at = |x: usize, y: usize, z: usize| ((y / 4) << 8) | ((z / 4) << 4) | (x / 4);
         assert_eq!(l.dark[at(48, 40, 8)][0], NOTHING);
         assert_eq!(l.dark[at(8, 40, 8)][0], 0);
         assert_eq!(l.open.len(), l.dark.iter().filter(|d| d[0] == 0).count());

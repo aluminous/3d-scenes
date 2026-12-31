@@ -158,7 +158,7 @@ fn scheme(theme: Theme, variant: u8) -> Paint {
     let edge = if theme == Theme::Night { GREY } else { accent };
     let top = if ceiling == NIGHT { walls } else { SMOOTH };
     // on every other variant the edge of the pool has the colour of the floor
-    let rim = if variant % 2 == 0 { skin(edge, SQUARE) } else { skin(wall, SQUARE) };
+    let rim = if variant.is_multiple_of(2) { skin(edge, SQUARE) } else { skin(wall, SQUARE) };
     Paint {
         skins: [
             skin(floor, floors),

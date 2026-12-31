@@ -54,7 +54,7 @@ impl Frame {
     fn axis(&self, own: usize) -> usize {
         match own {
             1 => 1,
-            _ => [self.u, self.v][own / 2][0].abs().rem_euclid(2) as usize * 2 ^ 2,
+            _ => ([self.u, self.v][own / 2][0].abs().rem_euclid(2) as usize * 2) ^ 2,
         }
     }
     /// The way back from the maze: where a place, x and z, is in the room, u and v.

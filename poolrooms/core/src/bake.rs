@@ -234,7 +234,8 @@ impl Baker {
         Bound { spread: rays(open), measure: rays(samples), smooth: [grain(raw, once), grain(once, raw)] }
     }
 
-    /// Does some work. `job` is the number of a place for what it needs to know, to be used once before the next submission.
+    /// Does some work. `i` is the number of a place for `job`, to be used once before the next submission.
+    #[allow(clippy::too_many_arguments)]
     pub fn work(
         &self,
         gpu: &Gpu,

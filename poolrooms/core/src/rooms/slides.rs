@@ -27,7 +27,7 @@ pub fn fits(gaps: &[Gap], sides: [i32; 2], side: usize, at: i32) -> bool {
     let long = sides[side % 2];
     let deep = sides[1 - side % 2];
     // the walls at its lower and its higher end, and where on them this wall begins
-    let [low, high] = if side % 2 == 0 { [3, 1] } else { [0, 2] };
+    let [low, high] = if side.is_multiple_of(2) { [3, 1] } else { [0, 2] };
     let part = if side == 1 || side == 2 { [deep - BLOCK - 5, deep] } else { [0, BLOCK + 5] };
     clear(gaps, side, at - HALF, at + HALF)
         && (at - HALF > 5 || clear(gaps, low, part[0], part[1]))

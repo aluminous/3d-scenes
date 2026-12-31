@@ -47,7 +47,7 @@ impl Picks {
     }
 
     /// Looks at one more block. Returns the next picture once there is enough to choose from.
-    pub fn next(&mut self) -> Option<(Maze, Eye)> {
+    pub fn seek(&mut self) -> Option<(Maze, Eye)> {
         let deep = self.chance.whole(0, LEVELS - 1);
         self.look(deep)
     }

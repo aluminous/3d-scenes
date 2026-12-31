@@ -201,30 +201,16 @@ mod tests {
                 let mut sheets = faces(&works.solid, &works.paints);
                 sheets.extend(works.sheets);
                 let m = mesh(works.solid.at, &sheets, &works.lamps, side, spacing);
-                all.push((
-                    sheets.len(),
-                    m.corners.len(),
-                    m.above.len() + m.under.len(),
-                    m.samples.len(),
-                    m.spacing,
-                    at,
-                ));
+                let counts = [sheets.len(), m.corners.len(), m.above.len() + m.under.len(), m.samples.len()];
+                all.push((counts, m.spacing, at));
             }
             all.sort_by_key(|a| a.0);
-            let sum = |f: fn(&(usize, usize, usize, usize, f64, [i32; 2])) -> usize| {
-                all.iter().map(f).sum::<usize>() / all.len()
-            };
-            println!(
-                "{side}: mean sheets {} corners {} indices {} samples {}",
-                sum(|a| a.0),
-                sum(|a| a.1),
-                sum(|a| a.2),
-                sum(|a| a.3)
-            );
+            let mean = [0, 1, 2, 3].map(|i| all.iter().map(|a| a.0[i]).sum::<usize>() / all.len());
+            println!("{side}: mean sheets, corners, indices and samples {mean:?}");
             for a in all.iter().rev().take(5) {
                 println!("  {a:?}");
             }
-            let coarse = all.iter().filter(|a| a.4 > spacing).count();
+            let coarse = all.iter().filter(|a| a.1 > spacing).count();
             println!("  {coarse} of {} are coarser than wanted", all.len());
         }
     }

@@ -8,6 +8,9 @@ use crate::tiles::{BLOCK, CELL};
 /// Cells along the side of a block.
 pub const N: i32 = BLOCK / CELL;
 
+/// Where two rooms touch: which ones, across which axis, and the cells behind the wall.
+type Wall = ([usize; 2], usize, Vec<[i32; 2]>);
+
 /// What a room is. `rooms/` builds them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -542,7 +545,7 @@ impl Draft {
     fn join(&mut self) {
         self.outside();
         // all places where two rooms touch
-        let mut walls: Vec<([usize; 2], usize, Vec<[i32; 2]>)> = Vec::new();
+        let mut walls: Vec<Wall> = Vec::new();
         for i in 0..N * N {
             let at = [i % N, i / N];
             for way in [0, 1] {
@@ -643,13 +646,7 @@ impl Draft {
         }
     }
     /// Marks all streets and the landmark that can be reached by now.
-    fn reach(
-        &mut self,
-        reached: &mut [bool],
-        walls: &[([usize; 2], usize, Vec<[i32; 2]>)],
-        joined: &[bool],
-        hall: usize,
-    ) {
+    fn reach(&mut self, reached: &mut [bool], walls: &[Wall], joined: &[bool], hall: usize) {
         reached.fill(false);
         reached[hall] = true;
         loop {
