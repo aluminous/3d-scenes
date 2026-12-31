@@ -618,9 +618,10 @@ impl Stage {
         if m.travels() {
             (self.route, self.sent) = (Route::default(), None);
         }
-        self.route.pass([self.body.at[0], self.body.at[2]]);
-        if let Some(next) = self.route.ahead(3.).filter(|_| self.route.left() > 1.) {
-            let way = [next[0] - self.body.at[0], next[1] - self.body.at[2]];
+        let [x, feet, z] = self.body.at;
+        self.route.pass([x, z]);
+        if let Some(next) = self.route.next(&self.scene.near, [x, z], feet).filter(|_| self.route.left() > 1.) {
+            let way = [next[0] - x, next[1] - z];
             let long = way[0].hypot(way[1]).max(1e-6);
             want = way.map(|v| v / long * clamp(self.route.left() / 6., 0.3, 1.));
         }

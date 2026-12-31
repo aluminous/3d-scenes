@@ -190,8 +190,9 @@ struct Surface {
     @location(1) up: vec3f,
     @location(2) along: vec3f,
     @location(3) tile: vec2f,
-    // Where its light is. In a pixel that a surface covers only in part this must not lie beside it: that is the light of another one.
-    @location(4) @interpolate(perspective, centroid) light: vec2f,
+    // Where its light is, and how high it lies. In a pixel that a surface covers only in part this must not lie beside it: that is the
+    // light of another one, or a band of another colour.
+    @location(4) @interpolate(perspective, centroid) light: vec3f,
     @location(5) @interpolate(flat) marks: vec4u,
     // the layer of its light, a number for the chunk, and for lights how wide and high they are
     @location(6) @interpolate(flat) more: vec4f,
@@ -204,7 +205,7 @@ fn surface(in: Corner, @builtin(instance_index) which: u32) -> Surface {
     out.up = in.up.xyz;
     out.along = in.along.xyz;
     out.tile = vec2f(in.tile) / 128.0;
-    out.light = vec2f(in.light) / 128.0;
+    out.light = vec3f(vec2f(in.light) / 128.0, out.at.y);
     out.marks = in.marks;
     out.more = vec4f(place.z, place.w, in.up.w * 127.0, in.along.w * 127.0);
     var seen = out.at;
@@ -276,7 +277,7 @@ fn light_near(p: vec3f, up: vec3f) -> vec3f {
 
 // Light that lies on a surface: what has been measured, with nets of light in what came by way of the water, and the sun.
 fn light_on(in: Surface, up: vec3f, pixel: f32) -> vec3f {
-    let uv = in.light / f32(textureDimensions(light_).x);
+    let uv = in.light.xy / f32(textureDimensions(light_).x);
     let layer = i32(in.more.x);
     let awake = fract(in.more.y) * 1.002;
     var l = vec4f(0.0);
@@ -331,7 +332,7 @@ fn coat(in: Surface) -> vec3f {
     let plan = tables.layouts[in.marks.y];
     var colour = tables.colours[in.marks.x];
     // bands of another colour
-    let row = in.at.y - up.y * 0.01;
+    let row = in.light.z - up.y * 0.01;
     if ((in.marks.w & WATERLINE) != 0u && abs(up.y) < 0.5 && row > -1.0 && row < 1.0) { colour = tables.colours[in.marks.z]; }
     if ((in.marks.w & LEAD) != 0u && abs(up.y) < 0.5) {
         let storey = row - select(0.0, 24.0, row > 24.0);
@@ -378,7 +379,7 @@ fn glowing(in: Surface, wide: vec2f) -> vec3f {
     let size = in.more.zw;
     let kind = i32(glow.w);
     if (kind == 3) {
-        let r = length(in.light - 1.0);
+        let r = length(in.light.xy - 1.0);
         let lens = glow.xyz * (0.16 + 0.55 * smoothstep(0.75, 0.0, r)) * (1.0 - smoothstep(0.74, 0.80, r));
         return lens + glow.xyz * 0.012 * smoothstep(0.76, 0.84, r) + 0.05;
     }
@@ -406,10 +407,25 @@ fn on_screen(p: vec3f) -> vec2f {
 fn far_away(depth: f32, v: vec3f) -> f32 { return view.sun.w / max(depth, 1e-6) / dot(v, view.ahead.xyz); }
 
 // Walls begin at the water in that picture. Whether the line of sight to `q` passes above that, where one sees what is behind them.
-// `at`: some place on the water, or on the floor.
+// Floors are missing in it: what lies behind the low edge of a pool can well be seen. `at`: some place on the water, or on the floor.
 fn past_the_wall(at: vec3f, q: vec3f) -> bool {
     let meets = mix(view.eye.xyz, q, saturate((view.eye.y - at.y) / max(view.eye.y - q.y, 1e-3)));
-    return is_solid(vec3f(meets.x, 0.5 - at.y, meets.z));
+    return is_solid(vec3f(meets.x, 1.5 - at.y, meets.z));
+}
+// Whether the side of the floor or the bench that `p` lies on hides `q` in that picture, as it does near its edge.
+fn by_its_side(p: vec3f, q: vec3f) -> bool {
+    for (var k = 0.0; k < p.y - 0.5; k += 1.0) {
+        // where the line of sight gets to this height, and a few pixels before that, as the picture is a coarse one
+        let m = mix(view.eye.xz, q.xz, (view.eye.y + k) / (view.eye.y - q.y) * (1.0 - 8.0 * view.eye.w));
+        if (distance(m, view.eye.xz) < distance(p.xz, view.eye.xz) && !is_solid(vec3f(m.x, k + 0.5, m.y))) { return true; }
+    }
+    return false;
+}
+// The thing in that picture which hides `q`, or lies behind it.
+fn shown_at(q: vec3f) -> vec3f {
+    let v = normalize(q - view.eye.xyz);
+    let pixel = clamp(on_screen(q), vec2f(0.0), vec2f(0.9999)) * vec2f(textureDimensions(mirror_depth));
+    return view.eye.xyz + v * far_away(textureLoad(mirror_depth, vec2i(pixel), 0), v);
 }
 // What one sees from `p` in the direction `r`, in the picture of the room upside down. That is as the water mirrors it; for something
 // a little higher, like the floor beside it, it is nearly the same.
@@ -420,10 +436,18 @@ fn mirrored(p: vec3f, r: vec3f) -> vec3f {
     let at = vec3f(p.x, -p.y - max(select(0.0, 0.2, p.y > 0.0), 3.0 * view.eye.w * distance(p, view.eye.xyz)), p.z);
     let down = vec3f(r.x, -r.y, r.z);
     // as far away as it is where the water is still: to look again where the wave sends the eye makes edges ragged
-    let to = clamp(on_screen(at), vec2f(0.0), vec2f(0.9999));
-    let ray = at - view.eye.xyz;
-    let far = far_away(textureLoad(mirror_depth, vec2i(to * there), 0), normalize(ray)) - length(ray);
+    let far = distance(shown_at(at), view.eye.xyz) - distance(at, view.eye.xyz);
     var long = clamp(far, 0.0, 210.0);
+    if (by_its_side(p, at)) {
+        // One can see past it what is farther away. If that is too near, too, then the nearest that is in sight has to do.
+        long = 100.0;
+        var short = clamp(distance(shown_at(at + down * long), at), 0.5, long);
+        if (!by_its_side(p, at + down * short)) { long = short; }
+        for (var k = 0; k < 6 && short < long; k++) {
+            let mid = 2.0 / (1.0 / short + 1.0 / long);
+            if (by_its_side(p, at + down * mid)) { short = mid; } else { long = mid; }
+        }
+    }
     if (past_the_wall(at, at + down * long)) { long = 0.0; }
     // that picture is a coarse one: four looks at it let its edges run straight
     let uv = on_screen(at + down * long);
@@ -496,7 +520,7 @@ fn glaze(in: Surface, rays: bool) -> vec4f {
     // which way the tiles are counted across
     side *= select(-1.0, 1.0, dot(side, right) * across.x + dot(side, down) * across.y >= 0.0);
     var n = normalize(up + along * lean.x + side * lean.y);
-    if (up.y > 0.9 && in.at.y < 4.0 && !plastic_) {
+    if (up.y > 0.9 && in.at.y < 4.5 && !plastic_) {
         // puddles fill the joints, and what is wet is darker
         let damp = patches(in.at.xz, 3.0) * 0.65 + patches(in.at.xz, 10.0) * 0.35;
         let film = smoothstep(0.50, 0.60, damp) * step(in.at.y, 1.5);
@@ -553,8 +577,16 @@ fn slope_at(p: vec2f, pixel: f32) -> vec2f {
     return a.xy * seen.x + a.zw * seen.y + b.xy * seen.z + b.zw * seen.w + ring_slope(p, pixel);
 }
 
+// How far under the surface that lies which the picture of what is under water shows at a pixel. `v`: the line of sight, `far`: how far
+// away the surface is.
+fn deep_at(pixel: vec2i, v: vec3f, far: f32) -> f32 {
+    return far_away(textureLoad(under_depth, clamp(pixel, vec2i(0), vec2i(textureDimensions(under_depth)) - 1), 0), v) - far;
+}
+
 @fragment
 fn water(in: Water) -> @location(0) vec4f {
+    let right = dpdx(in.at);
+    let down = dpdy(in.at);
     let p = in.at;
     let v = normalize(p - view.eye.xyz);
     let far = distance(p, view.eye.xyz);
@@ -564,7 +596,8 @@ fn water(in: Water) -> @location(0) vec4f {
     let uv = in.clip.xy * view.size.zw;
 
     var r = reflect(v, n);
-    r.y = max(r.y, 0.015);
+    // what would go down meets the next wave, and is mirrored once more
+    r.y = max(abs(r.y), 0.015);
     r = normalize(r);
     var above = mirrored(p, r);
     // the sun itself, broken up by the waves
@@ -574,15 +607,26 @@ fn water(in: Water) -> @location(0) vec4f {
     }
 
     // and what lies under it
-    let there = vec2f(textureDimensions(under_depth));
-    // at the foot of a wall the middle of a pixel can lie above the water, and that picture has nothing there
-    var here = vec2i(uv * there);
-    if (textureLoad(under_depth, here, 0) == 0.0) { here.y += 1; }
-    let deep = far_away(textureLoad(under_depth, here, 0), v) - far;
+    let here = vec2i(uv * vec2f(textureDimensions(under_depth)));
+    var deep = deep_at(here, v, far);
+    // Where the water ends at a wall, the middle of a pixel can lie beyond it. That picture has nothing there, or a pool in the next
+    // room. Then a pixel beside it shows the wall, right under the surface.
+    var beside = vec2f(0.0);
+    let close = 0.5 + 2.0 * pixel;
+    if (deep > close + 3.0) {
+        let around = vec4f(deep_at(here - vec2i(1, 0), v, far), deep_at(here + vec2i(1, 0), v, far),
+            deep_at(here - vec2i(0, 1), v, far), deep_at(here + vec2i(0, 1), v, far));
+        let least = min(min(around.x, around.y), min(around.z, around.w));
+        if (least < close) {
+            deep = least;
+            beside = select(select(vec2f(0.0, select(1.0, -1.0, least == around.z)), vec2f(1.0, 0.0), least == around.y),
+                vec2f(-1.0, 0.0), least == around.x);
+        }
+    }
     let w = refract(v, n, 1.0 / DENSE);
-    let bottom = p + w * clamp(deep, 0.0, 100.0);
+    let bottom = p + right * beside.x + down * beside.y + w * clamp(deep, 0.0, 100.0);
     var below_ = textureSampleLevel(under, smooth_, on_screen(seems(vec3f(bottom.x, min(bottom.y, -0.01), bottom.z))), 0.0);
-    if (below_.w < 0.9) { below_ = textureLoad(under, here, 0); }
+    if (below_.w < 0.9) { below_ = textureLoad(under, here + vec2i(beside), 0); }
 
     let share = fresnel(max(dot(-v, n), 0.0));
     let c = mix(unsqueeze(below_.xyz), above, share) * known_yet(far);
