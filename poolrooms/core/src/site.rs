@@ -126,7 +126,7 @@ impl Works {
 /// Bent sheets are made in parts no longer than this, so that each lies near the chunk it belongs to.
 const PART: i32 = 16;
 /// How far a rim stands out from the tiles around it.
-const PROUD: f64 = 0.012;
+pub const PROUD: f64 = 0.012;
 /// How wide the tiles around an arch are. Wide enough to cover the corners of all tiles that reach into it.
 const TRIM: f64 = 1.5;
 

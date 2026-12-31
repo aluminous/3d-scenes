@@ -11,6 +11,36 @@ pub trait Ground {
     fn column(&self, x: i32, z: i32) -> u128;
 }
 
+/// Follows a line through the maze, for `far` tiles at most. Tells `see` of every column on the way. Returns how far away something
+/// solid is, if there is anything.
+pub fn march(ground: &dyn Ground, from: V3, way: V3, far: f64, mut see: impl FnMut([i32; 2])) -> Option<f64> {
+    let mut t = 0.;
+    while t < far {
+        let p = add(from, mul(way, t + 1e-5));
+        let [x, z] = [p[0], p[2]].map(|v| v.floor() as i32);
+        see([x, z]);
+        let end = |i: usize, n: i32| match way[i] {
+            v if v > 1e-9 => (f64::from(n + 1) - from[i]) / v,
+            v if v < -1e-9 => (f64::from(n) - from[i]) / v,
+            _ => f64::MAX,
+        };
+        let next = end(0, x).min(end(2, z)).min(far).max(t + 1e-4);
+        let (a, b) = (from[1] + way[1] * t, from[1] + way[1] * next);
+        let hit = ground.column(x, z) & stack(a.min(b).floor() as i32, a.max(b).floor() as i32 + 1);
+        if hit != 0 {
+            // the floor or the ceiling of this column, or its side
+            let inside = hit & stack(a.floor() as i32, a.floor() as i32 + 1) != 0;
+            let y = match way[1] > 0. {
+                true => f64::from(hit.trailing_zeros() as i32 + LOW),
+                false => f64::from(128 - hit.leading_zeros() as i32 + LOW),
+            };
+            return Some(if inside { t } else { (y - from[1]) / way[1] });
+        }
+        t = next;
+    }
+    None
+}
+
 /// How high the eyes are above the feet.
 pub const EYE: f64 = 10.8;
 /// Half as wide as one is, and how high.

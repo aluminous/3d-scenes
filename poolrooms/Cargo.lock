@@ -443,6 +443,7 @@ dependencies = [
 name = "native"
 version = "0.1.0"
 dependencies = [
+ "controls",
  "headless",
  "poolrooms",
  "wgpu",

@@ -55,6 +55,8 @@ pub struct Quality {
     pub mirrors: bool,
     /// Pixels along the side of the nets of light.
     pub nets: u32,
+    /// How many rays there may be in a second for the light of what comes near.
+    pub pace: f64,
 }
 /// For small phones, for phones and laptops, and for large graphics cards.
 pub const QUALITIES: [Quality; 3] = [
@@ -64,6 +66,7 @@ pub const QUALITIES: [Quality; 3] = [
         taps: 4,
         mirrors: false,
         nets: 256,
+        pace: 8e6,
     },
     Quality {
         care: Care { side: 128, spacing: 1.5, rays: 128, spread: 48 },
@@ -71,6 +74,7 @@ pub const QUALITIES: [Quality; 3] = [
         taps: 5,
         mirrors: false,
         nets: 512,
+        pace: 18e6,
     },
     Quality {
         care: Care { side: 192, spacing: 1., rays: 256, spread: 64 },
@@ -78,6 +82,7 @@ pub const QUALITIES: [Quality; 3] = [
         taps: 9,
         mirrors: true,
         nets: 512,
+        pace: 50e6,
     },
 ];
 
@@ -99,6 +104,7 @@ struct Canvases {
 
 pub struct Scene {
     pub gpu: Gpu,
+    pub quality: Quality,
     baker: Baker,
     pub near: Near,
     /// Another place that is made ready out of sight, and who is to look at it.
@@ -237,6 +243,7 @@ impl Scene {
         let canvases = Canvases::new(&gpu, size, &water_layout, &post);
         Self {
             gpu,
+            quality,
             baker,
             near,
             next: None,

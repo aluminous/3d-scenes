@@ -11,7 +11,7 @@ use crate::scene::Eye;
 use crate::site::{Lamp, Spot, Thing, Works};
 use crate::solid::stack;
 use crate::tiles::*;
-use crate::walk::Ground;
+use crate::walk::{march, Ground};
 use wgpu::*;
 
 /// Whatever the maze is made of: everything built in the chunk at this place, counted in chunks.
@@ -200,6 +200,11 @@ impl Near {
     }
     pub fn solid(&self, [x, y, z]: [i32; 3]) -> bool {
         self.column(x, z) & stack(y, y + 1) != 0 || !(LOW..HIGH).contains(&y)
+    }
+
+    /// Whether there is light at a place, x and z.
+    pub fn lit(&self, at: [f64; 2]) -> bool {
+        self.there(at.map(|v| (v / f64::from(CHUNK)).floor() as i32)).is_some_and(|c| c.layer.is_some())
     }
 
     fn within(&self, at: [i32; 2], rim: i32) -> bool {
@@ -441,54 +446,29 @@ impl Near {
         // a little more, as the view may turn a little
         let high = (eye.fov / 2. + 0.1).tan();
         const ROWS: i32 = 56;
+        const FAR: f64 = 150.;
         let across = (f64::from(ROWS) * aspect.clamp(0.3, 4.)) as i32;
         for j in 0..=ROWS {
             for i in 0..=across {
                 let [x, y] = [(i, across), (j, ROWS)].map(|(n, of)| 2. * f64::from(n) / f64::from(of) - 1.);
                 let way = add(ahead, add(mul(right, x * high * aspect), mul(up, y * high)));
-                self.look_along(eye.at, norm(way), &mut |at| {
+                let way = norm(way);
+                let mut see = |[x, z]: [i32; 2]| {
+                    let at = [x, z].map(|n| n.div_euclid(CHUNK));
                     if !seen.contains(&at) {
                         seen.push(at);
                     }
-                });
+                };
+                let far = march(self, eye.at, way, FAR, &mut see).unwrap_or(FAR);
+                // and once more where water throws it back
+                let water = -eye.at[1] / way[1].min(-1e-9);
+                if way[1] < 0. && water < far {
+                    let from = add(eye.at, mul(way, water));
+                    march(self, from, [way[0], -way[1], way[2]], FAR - water, &mut see);
+                }
             }
         }
         seen
-    }
-    /// Follows a ray until it meets something solid, and once more where water throws it back. Tells all chunks it comes through.
-    fn look_along(&self, from: V3, way: V3, see: &mut impl FnMut([i32; 2])) {
-        let (mut o, mut d, mut mirrored) = (from, way, false);
-        let mut left = 160.;
-        'ray: loop {
-            let mut t = 0.;
-            let mut water = None;
-            while t < left {
-                let p = add(o, mul(d, t + 1e-5));
-                let [x, z] = [p[0], p[2]].map(|v| v.floor() as i32);
-                see([x, z].map(|n| n.div_euclid(CHUNK)));
-                let end = |i: usize, n: i32| match d[i] {
-                    v if v > 1e-9 => (f64::from(n + 1) - o[i]) / v,
-                    v if v < -1e-9 => (f64::from(n) - o[i]) / v,
-                    _ => f64::MAX,
-                };
-                let next = end(0, x).min(end(2, z)).min(left).max(t + 1e-4);
-                let (a, b) = (o[1] + d[1] * t, o[1] + d[1] * next);
-                if self.column(x, z) & stack(a.min(b).floor() as i32, a.max(b).floor() as i32 + 1) != 0 {
-                    break;
-                }
-                if a >= 0. && b < 0. {
-                    water = Some(-o[1] / d[1]);
-                }
-                t = next;
-            }
-            match water {
-                Some(at) if !mirrored => {
-                    (o, d, mirrored) = (add(o, mul(d, at)), [d[0], -d[1], d[2]], true);
-                    left -= at;
-                }
-                _ => break 'ray,
-            }
-        }
     }
 }
 

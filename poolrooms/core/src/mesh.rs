@@ -3,7 +3,7 @@
 use crate::finish::{GLOWS, LAYOUTS, SMOOTH};
 use crate::math::*;
 use crate::sheet::{Form, Point, Sheet, GLOW};
-use crate::site::Lamp;
+use crate::site::{Lamp, PROUD};
 use crate::tiles::CHUNK;
 
 /// A corner of a triangle, as `scene.wgsl` reads it.
@@ -172,25 +172,37 @@ fn weave(to: &mut Vec<u32>, corners: &[Corner], first: usize, [w, h]: [usize; 2]
     }
 }
 
+/// How much farther a sheet reaches than it should at each end, along `u` and `v`, so that no gap is left to look through.
+fn laps(sheet: &Sheet) -> [[f64; 2]; 2] {
+    match sheet.form {
+        Form::Flat { .. } => [[LAP; 2]; 2],
+        // rings lie a little in front of the end of what is bent
+        Form::Bent { .. } => [[0.; 2], [PROUD + LAP; 2]],
+        // and what they begin at may be cut into larger pieces, which come nearer to the middle
+        Form::Ring { radius, step, row, .. } => [[0.; 2], [(radius * (1. - (step / 2.).cos()) + 0.012) / row, 0.]],
+    }
+}
+
 fn measure(mesh: &mut Mesh, from: V3, sheet: &Sheet, [w, h]: [u32; 2], place: Place) {
     let pixel = |s: f64, t: f64| {
         let p = [s / sheet.size[0] * f64::from(w - 1), t / sheet.size[1] * f64::from(h - 1)];
         let p = if place.turned { [p[1], p[0]] } else { p };
         [p[0] + f64::from(place.at[0]) + 0.5, p[1] + f64::from(place.at[1]) + 0.5]
     };
-    let flat = matches!(sheet.form, Form::Flat { .. });
     let first = mesh.corners.len();
     let [us, vs] = cuts(sheet);
     for (j, &t) in vs.iter().enumerate() {
         for (i, &s) in us.iter().enumerate() {
-            let lap = |i: usize, n: usize| match (flat, i) {
-                (false, _) => 0.,
-                (_, 0) => -LAP,
-                _ if i + 1 == n => LAP,
+            let lap = |i: usize, n: usize, [before, after]: [f64; 2]| match i {
+                0 => -before,
+                _ if i + 1 == n => after,
                 _ => 0.,
             };
-            let (u, v) = (s + lap(i, us.len()), t + lap(j, vs.len()));
-            let tile = [sheet.first[0] + u, sheet.first[1] + v];
+            let [across, along] = laps(sheet);
+            let (u, v) = (s + lap(i, us.len(), across), t + lap(j, vs.len(), along));
+            // what a ring laps over shows as a joint
+            let ring = matches!(sheet.form, Form::Ring { .. });
+            let tile = [sheet.first[0] + u, sheet.first[1] + if ring { t } else { v }];
             mesh.corners.push(corner(from, &sheet.point(u, v), tile, pixel(s, t), sheet.marks, [0; 2]));
         }
     }

@@ -74,6 +74,10 @@ impl Wander {
             taste: Taste { wade: 0.2, swim: 3. },
         }
     }
+    /// Stays for some seconds to look at something.
+    pub fn rest(&mut self, look: V3, seconds: f64) {
+        self.stop = Some(Stop { look, seconds });
+    }
     /// Begins anew from wherever they are.
     pub fn forget(&mut self) {
         (self.route, self.to, self.stop) = (Route::default(), None, None);

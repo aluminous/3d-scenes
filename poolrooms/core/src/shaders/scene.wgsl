@@ -133,7 +133,8 @@ struct Surface {
     @location(1) up: vec3f,
     @location(2) along: vec3f,
     @location(3) tile: vec2f,
-    @location(4) light: vec2f,
+    // Where its light is. In a pixel that a surface covers only in part this must not lie beside it: that is the light of another one.
+    @location(4) @interpolate(perspective, centroid) light: vec2f,
     @location(5) @interpolate(flat) marks: vec4u,
     // the layer of its light, a number for the chunk, and for lights how wide and high they are
     @location(6) @interpolate(flat) more: vec4f,
@@ -153,6 +154,8 @@ fn surface(in: Corner, @builtin(instance_index) which: u32) -> Surface {
     if (view.ahead.w == 1.0) { seen.y = -seen.y; }
     if (view.ahead.w == 2.0) { seen = seems(seen); }
     out.clip = view.clip * vec4f(seen, 1.0);
+    // no floor is ever seen from below: it would hide in the mirror what is above it
+    if (view.ahead.w == 1.0 && in.up.y > 0.7) { out.clip = vec4f(0.0, 0.0, -1.0, 1.0); }
     return out;
 }
 
@@ -319,8 +322,9 @@ fn far_away(depth: f32, v: vec3f) -> f32 { return NEAR / max(depth, 1e-6) / dot(
 // a little higher, like the floor beside it, it is nearly the same.
 fn mirrored(p: vec3f, r: vec3f) -> vec3f {
     let there = vec2f(textureDimensions(mirror_depth));
-    // where `p` itself is in that picture; what is mirrored lies behind it
-    var at = vec3f(p.x, -p.y, p.z);
+    // where `p` itself is in that picture; what is mirrored lies behind it. For a floor a little lower: there walls begin in it, and
+    // nothing may be seen that is behind them.
+    let at = vec3f(p.x, -p.y - select(0.0, 0.2, p.y > 0.0), p.z);
     let down = vec3f(r.x, -r.y, r.z);
     var long = 0.0;
     // first how far away it is if the water is still, then how far where the wave sends the eye instead
@@ -402,7 +406,7 @@ fn glazed(in: Surface) -> @location(0) vec4f {
         n = normalize(mix(n, up, film));
         let gloss = mix(shine * 0.5 * (1.0 - 0.8 * joint), 1.0, film);
         let share = gloss * (0.03 + 0.97 * grows(dot(n, -v)));
-        c *= 1.0 - 0.28 * film;
+        c *= 1.0 - 0.14 * film;
         let r = reflect(v, n);
         c = mix(c, mirrored(in.at, vec3f(r.x, max(r.y, 0.01), r.z)), share);
     } else {
