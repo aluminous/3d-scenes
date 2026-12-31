@@ -3,6 +3,7 @@
 //! made. They are only there close to the eye, and grow out of the wall as that comes nearer. From farther away nobody can
 //! tell, and `rock.wgsl` paints them.
 
+use crate::bedrock::soft;
 use crate::lens::{dot, unit, V3};
 use crate::rocks::{hash, of_wall, stir, way, Dice, Heap, Hull, WAYS};
 use crate::work::Work;
@@ -103,6 +104,9 @@ struct Block {
     /// Between which numbers it lies, as in `Skin`, and where the middle of the surface behind it is.
     ends: [V3; 2],
     middle: V3,
+    /// Between which numbers that surface lies, and which way it looks on the whole.
+    skin: [V3; 2],
+    n: V3,
     /// Which of the two joints it looks toward.
     main: usize,
     /// How far each of its sides looks the way that the wall does there, -1 to 1: for each way the lower and the upper one.
@@ -149,6 +153,10 @@ impl Shape {
 
 /// How uneven the distances between joints are: two of three times by no more than half, or twice as much.
 const UNEVEN: f32 = 1.6;
+
+/// How far joints of the same set are from parallel, in radians: in which way they run, and how steeply they stand. In 14 sets
+/// at outcrops it is 3.3 to 8.3 degrees and 2.3 to 4.7 (Whitaker and Engelder 2005, worked out from their table).
+const ASKEW: [f32; 2] = [0.12, 0.06];
 
 /// Lines at no two equal distances, about so far apart, from one end to the other. Some of them lie close together, and then
 /// there is none for a while.
@@ -340,7 +348,7 @@ impl Wall<'_> {
         // what lies deep has lost something that was before it, and that may not be long ago
         let fresh = own < 0.03 && dice.roll() < 0.45;
         let old = if fresh { dice.between(0.15, 0.5) } else { dice.between(0.85, 1.) };
-        Some(Block { number, points: skin.points, ends, middle, main, out, old })
+        Some(Block { number, points: skin.points, ends, middle, skin: skin.ends, n, main, out, old })
     }
 
     /// Where a joint of the first set and one of the second cross.
@@ -348,6 +356,41 @@ impl Wall<'_> {
         let [a, b] = self.joints;
         let turned = a[0] * b[1] - a[1] * b[0];
         [(u * b[1] - v * a[1]) / turned, (v * a[0] - u * b[0]) / turned]
+    }
+
+    /// What has become of a side of a block that shows: which way it looks now, and how far out it is; and whether some of it is
+    /// still as its joint has made it. `c`, `side`: which one that is; `n`: which way its joints look on the whole.
+    fn worn(&self, b: &Block, c: usize, side: usize, n: V3, dice: &mut Dice) -> (V3, f32, bool) {
+        let across = 1 - c;
+        let long = [across, 2].map(|c| b.ends[1][c] - b.ends[0][c]);
+        // Where a wall runs askew to its joints, weather takes the corners first: what shows comes closer to how the wall lies.
+        // That is less so on a side that is only there because the wall ends
+        let worn = 0.75 * dice.roll() * soft(0.1, 0.5, dot(n, b.n));
+        let n = unit([0, 1, 2].map(|i| n[i] + worn * (b.n[i] - n[i])));
+        // And no two joints are parallel. The longer one of them is, the straighter
+        let [turn, tilt] = [0, 1].map(|i| {
+            let most = 0.35 * self.large / long[i];
+            (3. * ASKEW[i] * dice.odd()).clamp(-most, most)
+        });
+        let n = unit([n[0] - turn * n[1], n[1] + turn * n[0], n[2] + tilt]);
+        let point = |out: f32, along: f32, w: f32| {
+            let [x, y] = if c == 0 { self.cross(out, along) } else { self.cross(along, out) };
+            [x, y, w]
+        };
+        let all = [(0, 0), (1, 0), (0, 1), (1, 1)];
+        // It has only lost something: nowhere does it stand farther out than the joint was
+        let joint = all.map(|(i, k)| dot(n, point(b.ends[side][c], b.ends[i][across], b.ends[k][2])));
+        let joint = joint.into_iter().fold(f32::MAX, f32::min);
+        // But the surface of the wall stays behind it, and that may go back toward one of its ends
+        let [toward, along, up] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|[o, a, w]| dot(b.n, point(o, a, w)));
+        let wall = all.map(|(i, k)| {
+            let (v, w) = (b.skin[i][across], b.skin[k][2]);
+            let back = (along * (v - b.middle[across]) + up * (w - b.middle[2])) / toward;
+            let out = if back.is_finite() { b.middle[c] - back } else { b.skin[side][c] };
+            dot(n, point(out.clamp(b.skin[0][c], b.skin[1][c]), v, w))
+        });
+        let wall = wall.into_iter().fold(f32::MIN, f32::max) + 0.05 * self.large;
+        (n, joint.max(wall), wall > joint + 0.02)
     }
 
     /// What is left of a block.
@@ -360,21 +403,31 @@ impl Wall<'_> {
         let middle = [at[0], at[1], middle[2]];
         let [j, l] = self.joints;
         let ways = [[j[0], j[1], 0.], [l[0], l[1], 0.], [0., 0., 1.]];
-        let (mut planes, mut age, mut loose, mut free) = (vec![], vec![], vec![], vec![]);
+        let (mut planes, mut age, mut loose, mut free, mut joints) = (vec![], vec![], vec![], vec![], vec![]);
         for c in 0..3 {
             for (side, sign) in [(0, -1.), (1, 1.)] {
                 let shows = b.out[c][side] > 0.2;
-                // It turns about the middle of its face. Its other sides touch the next ones, and layers part evenly
-                let turn = if shows && c < 2 { 0.06 } else { 0. };
-                let n = unit([0, 1, 2].map(|i| ways[c][i] * sign + turn * dice.odd()));
-                let on = [0, 1, 2].map(|i| middle[i] + ways[c][i] * (ends[side][c] - dot(middle, ways[c])));
-                planes.push((n, dot(n, on)));
+                // Its other sides touch the next ones, and layers part evenly
+                let n = ways[c].map(|v| v * sign);
+                let joint = (n, sign * ends[side][c]);
+                planes.push(if shows && c < 2 {
+                    let (n, out, both) = self.worn(b, c, side, n, &mut dice);
+                    joints.extend(both.then_some(joint));
+                    (n, out)
+                } else {
+                    joint
+                });
                 age.push(b.old);
                 loose.push(if shows { 1. } else { 0. });
                 if shows {
                     free.push(n);
                 }
             }
+        }
+        for joint in joints {
+            planes.push(joint);
+            age.push(b.old);
+            loose.push(1.);
         }
         let long = [0, 1, 2].map(|c| ends[1][c] - ends[0][c]);
         let (least, most) = (long[0].min(long[1]).min(long[2]), long[0].max(long[1]).max(long[2]));
@@ -567,5 +620,83 @@ impl Wall<'_> {
             hidden.extend(some.iter().map(|n| n.and_then(of).is_some_and(|n| blocks.contains_key(&n))));
         }
         hidden
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::work::now;
+
+    /// The blocks of a straight wall 60 m long and 12 m high that runs so many degrees askew to its joints: which way each of
+    /// their faces looks along the wall and up, in degrees, how large it is, and how far out the farthest of all corners is.
+    fn faces(askew: f32) -> (Vec<([f32; 2], f32)>, f32) {
+        let (n, t) = (
+            [askew.to_radians().cos(), askew.to_radians().sin()],
+            [-askew.to_radians().sin(), askew.to_radians().cos()],
+        );
+        let apart = 0.4;
+        let spot = |i: usize| {
+            let (along, z) = ((i % 150) as f32 * apart - 30., (i / 150) as f32 * apart + 0.2);
+            Spot { at: [t[0] * along, t[1] * along, z], n: [n[0], n[1], 0.] }
+        };
+        let spots: Vec<Spot> = (0..150 * 30).map(spot).collect();
+        let (mut all, mut out) = (vec![], 0f32);
+        for seed in 0..6 {
+            let wall = Wall {
+                packs: vec![(0., 12., false)],
+                joints: [[1., 0.], [0., 1.]],
+                ends: [[-40., 40.]; 2],
+                broken: &|_| 1.,
+                to_place: &|p| p,
+                up: [0., 0., 1.],
+                large: 1.,
+                seed,
+            };
+            let tops = crate::rocks::Raster::new([-50.; 2], [50.; 2], 1., 0.);
+            let mut heap = Heap { corners: vec![], parts: vec![], tops };
+            now(wall.crust(&spots, apart, 0, &mut heap, &mut Work::default()));
+            for t in heap.corners.chunks_exact(3) {
+                let [a, b, c] = [t[0].at, t[1].at, t[2].at];
+                let [u, v] = [b, c].map(|q| [q[0] - a[0], q[1] - a[1], q[2] - a[2]]);
+                let across = crate::lens::cross(u, v);
+                let size = dot(across, across).sqrt() / 2.;
+                let w = across.map(|v| v / (2. * size));
+                out = out.max(t.iter().map(|c| c.at[0] * n[0] + c.at[1] * n[1]).fold(f32::MIN, f32::max));
+                // what shows from before the wall
+                if size > 1e-6 && w[2].abs() < 0.5 && w[0] * n[0] + w[1] * n[1] > 0.3 {
+                    all.push(([w[1].atan2(w[0]).to_degrees(), w[2].asin().to_degrees()], size));
+                }
+            }
+        }
+        (all, out)
+    }
+
+    /// No two joints are parallel. How far they are from it has been measured at outcrops: 3.3 to 8.3 degrees in which way they
+    /// run and 2.3 to 4.7 in how steeply they stand. And where a wall runs askew to them, weather has made faces of every kind
+    /// between both.
+    #[test]
+    fn joints_scatter_as_in_life() {
+        let (mut all, out) = faces(0.);
+        // Half of a bell lies within 0.67 of its width. Where edges broke off, a face looks elsewhere, and that is not the joint
+        let sum: f32 = all.iter().map(|f| f.1).sum();
+        let [run, stand] = [0, 1].map(|k| {
+            all.sort_by(|a, b| a.0[k].abs().total_cmp(&b.0[k].abs()));
+            let mut left = sum / 2.;
+            let half = all.iter().find(|f| {
+                left -= f.1;
+                left < 0.
+            });
+            half.expect("there are some").0[k].abs() / 0.674
+        });
+        let (askew, far) = faces(40.);
+        let of = |some: &dyn Fn(f32) -> bool| askew.iter().filter(|f| some(f.0[0])).map(|f| f.1).sum::<f32>();
+        let between = of(&|v| (10. ..80.).contains(&v)) / of(&|_| true);
+        println!(
+            "{sum:.0} m2 of faces: joints scatter by {run:.1} and {stand:.1} degrees, up to {out:.2} m before the wall. Askew, \
+             {between:.2} of them look elsewhere, up to {far:.2} m"
+        );
+        assert!((3.3..8.3).contains(&run) && (2.3..4.7).contains(&stand) && between > 0.4);
+        assert!(out < 0.9 && far < 2.6);
     }
 }

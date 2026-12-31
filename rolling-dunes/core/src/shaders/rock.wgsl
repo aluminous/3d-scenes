@@ -415,7 +415,8 @@ fn line_(v: f32, k: f32) -> vec4f {
 }
 // What lies flat is one layer of rock. Long joints cut it, all of them more or less the same way, and from one to the next go
 // others, which are younger. Wind and frost have taken one thin sheet after the other off it, and sand lies where it is low.
-// `rough`: how what has chipped off shifts all edges
+// `rough`: how what has chipped off shifts all edges; `full`: 1 where so little of the sky is seen that sand gathers. What is
+// too small to be seen from afar leaves behind how low it lies on the average, or no sand would find hold there
 struct Top {
   low: f32,   // how far the rock lies below where it would be, in meters, and where the sand begins there
   sand: f32,
@@ -426,12 +427,14 @@ struct Top {
   tone: f32,
   foot: f32,  // 1 right at the foot of a step
 }
-fn top(p: vec2f, a: vec3f, b: vec3f, rough: f32, open: f32, px: f32) -> Top {
+fn top(p: vec2f, a: vec3f, b: vec3f, rough: f32, open: f32, full: f32, px: f32) -> Top {
   var o_ = Top(0., 0., vec2f(0.), 0., 0., vec4f(1., 0., 0., 0.), 0., 0.);
   // ───── joints, large and small ─────
   for (var k = 0; k < 2; k++) {
     let small = k == 1;
     let see = shown(px, select(0.20, 0.07, small));
+    let drop = select(0.20, 0.03, small);
+    o_.low += (1. - see)*0.25*drop;
     if see <= 0. { continue; }
     let n = select(vec2f(0.891, 0.454), vec2f(0.616, -0.788), small);
     let size = select(vec2f(2.7, 4.1), vec2f(1.25, 1.7), small);
@@ -449,7 +452,6 @@ fn top(p: vec2f, a: vec3f, b: vec3f, rough: f32, open: f32, px: f32) -> Top {
     // each plate has come off down to its own depth, and between two there is a step
     let own = dice4(vec4f(one.w*13. + two.w, one.w*13. + two.w + select(0., two.y, across) + select(one.y*13., 0., across),
       one.w*31. + two.z, one.z) + vec4f(0., 0., 7., 9.) + f32(k)*90. + 700.);
-    let drop = select(0.20, 0.03, small);
     let mine = drop*own.x*own.x*own.x;
     let other = drop*own.y*own.y*own.y;
     let wide = select(0.05, 0.025, small) + 0.6*px;
@@ -488,18 +490,18 @@ fn top(p: vec2f, a: vec3f, b: vec3f, rough: f32, open: f32, px: f32) -> Top {
   let e = sat(from_/wide);
   let thick = 0.034;
   let see = shown(px, 0.10);
-  o_.low += thick*(8.5 - k - e*e*(3. - 2.*e))*see;
+  o_.low += thick*mix(8. - high, 8.5 - k - e*e*(3. - 2.*e), see);
   // here they break off in a step, and there they thin out
   let breaks = smoothstep(0., 0.6, 1.7*b.x + 0.5*b.y)*0.35;
   o_.g += breaks*see*slope/steep*thick*6.*e*(1. - e)/wide;
   o_.foot = max(o_.foot, 2.*breaks*see*(1. - smoothstep(0., 0.045 + px, (1. - high + k)/steep)));
   o_.tone += see*0.35*(fract(k*0.618) - 0.5);
   // the more, the less wind gets there
-  o_.sand = 0.265 - 0.08*a.z - 0.45*sat(0.42 - open);
+  o_.sand = 0.265 - 0.08*a.z - max(0.45*sat(0.42 - open), 0.17*full);
   return o_;
 }
 
-// All that is on it
+// All that is on it. From so far away that its joints cannot be seen only the sand is left
 struct Lying {
   lies: f32,  // how much this lies flat, and 0 where nobody asks
   g: vec2f,
@@ -510,13 +512,16 @@ struct Lying {
   lamp: f32,
   sky: f32,
 }
-fn lying(p: vec3f, lies: f32, rough: f32, grain: f32, open: f32, px: f32) -> Lying {
-  let on = top(p.xy, broad(p), narrow(p), rough, open, px);
+fn lying(p: vec3f, lies: f32, rough: f32, grain: f32, open: f32, full: f32, px: f32) -> Lying {
+  let on = top(p.xy, broad(p)*shown(px, 2.9), narrow(p)*shown(px, 0.83), rough, open, full, px);
   // the wind draws the edges of the sand out into tongues, and beyond them only some grains are left
   let along = vec2f(dot(p.xy, f.wind.xy), dot(p.xy, vec2f(-f.wind.y, f.wind.x)))/vec2f(11., 2.6);
   let tongue = soft_noise(along, log2(max(px*100., 1.))).x - 0.5;
   let bed = on.low + 0.016*rough + 0.10*tongue + 0.012*(grain - 0.5) - on.sand;
-  let sand = lies*max(smoothstep(-0.004 - 0.2*px, 0.010 + 0.2*px, bed), 0.40*smoothstep(-0.035, 0.005, bed + 0.05*(grain - 0.5)));
+  // from afar as much of it as all patches together
+  let wide = 0.2*min(px, 0.1) + 0.12*(1. - shown(px, 0.20));
+  let sand = lies*max(smoothstep(-0.004 - wide, 0.010 + wide, bed), 0.40*smoothstep(-0.035, 0.005, bed + 0.05*(grain - 0.5))*shown(px, 0.20));
+  if px > 0.12 { return Lying(0., vec2f(0.), 0., sand, bed, 0., 1., 1.); }
   // sand on the ground of a joint lies in the shade of its side
   let joint = lies*on.line*(1. - sand);
   let across = dot(on.way.xy, f.lamp.xy);
@@ -720,7 +725,7 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
     let holds = sat(0.30 + 1.5*b.w + 1.3*e.w + 0.9*(own_ - 0.5));
     let wide = clamp((0.20 + 0.30*own_)*leans/max(n0.z, 0.3), 0.02, 0.6);
     let up_ = smoothstep(1. - wide - 0.03, 1. - 0.6*wide, r)*holds*smoothstep(0.10, 0.25, leans)*shown(px, 0.10);
-    g += lies*vec3f(n0.xy/max(leans, 1e-3)*(1.1*up_ - 0.5*leans*(1. - up_)*smoothstep(0.10, 0.25, leans)), 0.);
+    g += lies*vec3f(n0.xy/max(leans, 1e-3)*(1.1*up_ - 0.5*leans*(1. - up_)*smoothstep(0.10, 0.25, leans)*shown(px, 0.26)), 0.);
     fresh = max(fresh, lies*up_);
   }
 
@@ -756,8 +761,12 @@ fn looks(v: Out) -> vec4f {
   let flat_ = select(smoothstep(0.86, 0.98, abs(dot(n0, up))), lies_flat(n0.z), stands);
   let cut = chips(p, up, v.own.x, px, select(LARGE*min(v.more.x, 5.), 1.3, wall_), select(1u, 2u, wall_), EVEN*flat_);
   let gritty = grit(p, up, n0, px);
+  // sand gathers where little of the sky is seen, so much that it fills what is rough
+  let blur = log2(max(px*256., 0.001));
+  let uneven = soft_noise(vec2f(dot(p, vec3f(0.8, 0.5, 0.3)), dot(p, vec3f(-0.4, 0.7, -0.6)))/19., blur - 4.2).x - 0.5;
+  let full = 1. - smoothstep(0.40, 0.66, v.light.x - 0.30*uneven);
   var on = Lying(0., vec2f(0.), 0., 0., 0., 0., 1., 1.);
-  if stands && flat_ > 0. && px < 0.12 { on = lying(p, flat_, cut.hollow, gritty.w, v.light.x, px); }
+  if stands && flat_ > 0. { on = lying(p, flat_, cut.hollow, gritty.w, v.light.x, full, px); }
   var s: Look;
   if wall_ {
     s = wall(p, up, n0, v.own.x, v.face.w, v.light.z, px, v.way.w, v.more.x, v.more.y, far, cut, gritty, on);
@@ -772,10 +781,8 @@ fn looks(v: Out) -> vec4f {
   // sand lies wherever it finds hold
   let level = n.z + 0.35*(grain - 0.5);
   let lies = smoothstep(0.80, 0.97, level)*(1. - smoothstep(-0.10, 0.35, v.light.x - 0.75 - 0.6*s.hollow))*steps;
-  // in the corners of steps, which see little of the sky, so much that it fills what is rough
-  let blur = log2(max(px*256., 0.001));
-  let uneven = soft_noise(vec2f(dot(p, vec3f(0.8, 0.5, 0.3)), dot(p, vec3f(-0.4, 0.7, -0.6)))/19., blur - 4.2).x - 0.5;
-  let fills = smoothstep(0.62, 0.86, n0.z)*(1. - smoothstep(0.40, 0.66, v.light.x - 0.35*s.hollow - 0.30*uneven))*(1. - 0.85*on.lies);
+  // in the corners of steps, too
+  let fills = smoothstep(0.62, 0.86, n0.z)*(1. - smoothstep(0.40, 0.66, v.light.x - 0.35*s.hollow - 0.30*uneven))*(1. - 0.85*select(0., flat_, stands));
   let drift = 1. - smoothstep(0.02, 0.22, v.light.z - 0.22*(s.tone + s.hollow + 0.4) - 0.10*n.z);
   let sandy = max(max(max(lies, fills), drift), max(on.sand, on.joint));
   // where it lies deep enough it has ripples, as the sand below
@@ -793,9 +800,10 @@ fn looks(v: Out) -> vec4f {
   let open = v.light.x*(1. - 0.5*sat(s.hollow))*(1. - 0.6*s.crack)*on.sky;
   let from_ = p + n0*select(0.06 + 0.05*min(v.more.x, 3.), 0.10, wall_);
   var sun = v.light.y*on.lamp;
-  // The flatter it comes in, the more of what is uneven lies in the shade of the rest, and the less of that there is to see
+  // The flatter it comes in, the more of what is uneven lies in the shade of the rest, and the less of that there is to see:
+  // on the rough faces of blocks sooner than on the wall
   let grazes = dot(n0, lamp);
-  let facing = mix(grazes, dot(n, lamp), 0.3 + 0.7*smoothstep(0., 0.45, grazes));
+  let facing = mix(grazes, dot(n, lamp), 0.3 + 0.7*smoothstep(0., select(0.70, 0.45, wall_), grazes));
   // what looks away gets nothing of it anyway
   if sun > 0. && facing > -0.25 {
     // the lamp cuts the chips of a wall otherwise than the eye does: what is so close to a point may be that point itself

@@ -664,8 +664,7 @@ pub(crate) async fn raise(
     // ───── layer by layer ─────
     let shape = Shape { o: &o, m, layers: &layers, own: stir(number as i32, seed as i32, 77) };
     let mut surface = Surface::new(n);
-    let mut stands = Stands::new(n);
-    let few = ((7. * size / cell).powi(2) as usize).max(7);
+    let mut stands = Stands::new(n, cell, size);
     let (mut now, mut set) = (0, u32::MAX);
     // the one below, the one that is next to go on the surface, and the one above that
     let [mut below, mut this, mut above] = [(); 3].map(|()| vec![Point::default(); all]);
@@ -734,12 +733,12 @@ pub(crate) async fn raise(
                 values[i] = p.inside.clamp(low, high).min(hangs);
                 thick[i] = if p.thick >= 1e3 { p.thick } else { p.thick.clamp(low, high).min(hangs) };
             }
-            stands.keep(&mut values, &thick, 3. * size, cell < 2.4 * size, few, 0.3 * cell);
+            let height = (first + (k - 1) as f32) * cell;
+            stands.keep(&mut values, &thick, height, |i| m.on(o.at, plan.point(i), 20., 8));
             work.step(all as u32 / 120).await;
             for (p, v) in this.iter_mut().zip(&values) {
                 p.inside = *v;
             }
-            let height = (first + (k - 1) as f32) * cell;
             surface.next(k - 1, height, &values, &plan, |i| (this[i].open, this[i].age));
             work.step(all as u32 / 50 + 1).await;
         }
@@ -1024,25 +1023,31 @@ impl Shape<'_> {
 /// What stands, from one height to the next.
 struct Stands {
     n: [usize; 2],
-    /// Where there was rock at the last height; none yet at the first.
+    cell: f32,
+    size: f32,
+    /// Where there was rock at the last height, and up to which height that may stand; none yet at the first.
     last: Vec<bool>,
+    reach: Vec<f32>,
     seen: Vec<bool>,
     /// For work that is done again and again: what belongs together.
     piece: Vec<usize>,
 }
 
 impl Stands {
-    fn new(n: [usize; 2]) -> Self {
-        let none = vec![false; n[0] * n[1]];
-        Self { n, last: vec![], seen: none, piece: vec![] }
+    /// `size`: see `Mesa::size`.
+    fn new(n: [usize; 2], cell: f32, size: f32) -> Self {
+        let all = n[0] * n[1];
+        Self { n, cell, size, last: vec![], reach: vec![f32::MAX; all], seen: vec![false; all], piece: vec![] }
     }
 
     /// Takes away what hangs in the air, and what is so thin that it would have fallen long ago. `now`: how far inside the
     /// points of the next height lie; `thick`: the same without the joints that never opened, and very far right beside one if
-    /// the next piece goes on there; `least`: nothing thinner stands; `fine`: nor what is only two points wide; `few`: fewer
-    /// points beside such a joint are a splinter; `gone`: how far outside they are from now on.
-    fn keep(&mut self, now: &mut [f32], thick: &[f32], least: f32, fine: bool, few: usize, gone: f32) {
+    /// the next piece goes on there; `height`: which height that is; `firm`: how good the rock is at a point, 0 to 1.
+    fn keep(&mut self, now: &mut [f32], thick: &[f32], height: f32, firm: impl Fn(usize) -> f32) {
         let [a, b] = self.n;
+        let (cell, size) = (self.cell, self.size);
+        // Nothing thinner stands, nor what is only two points wide. Fewer points beside a joint that never opened are a splinter
+        let (least, fine, few) = (3. * size, cell < 2.4 * size, ((7. * size / cell).powi(2) as usize).max(7));
         self.seen.fill(false);
         let first = self.last.is_empty();
         for start in 0..a * b {
@@ -1053,30 +1058,57 @@ impl Stands {
             self.piece.push(start);
             self.seen[start] = true;
             let (mut next, mut held, mut most, mut beyond, mut wide) = (0, first, 0f32, false, !fine);
+            // on how many squares of the grid it stands: where its edge runs through one, on part of that
+            let mut on = 0.;
+            let share = |v: f32| (0.5 + v / cell).clamp(0., 1.);
+            let (mut core, mut reach) = (start, if first { f32::MAX } else { f32::MIN });
             while let Some(&i) = self.piece.get(next) {
                 next += 1;
-                held |= !first && self.last[i];
+                if !first && self.last[i] {
+                    (held, reach) = (true, reach.max(self.reach[i]));
+                }
                 // the skin of what stands beyond a joint; a splinter of it holds nothing
                 if thick[i] >= 1e3 {
                     beyond = true;
-                } else {
-                    most = most.max(thick[i]);
+                } else if thick[i] > most {
+                    (most, core) = (thick[i], i);
                 }
                 let (x, y) = (i % a, i / a);
                 let beside =
                     [(x > 0, i.wrapping_sub(1)), (x + 1 < a, i + 1), (y > 0, i.wrapping_sub(a)), (y + 1 < b, i + a)];
                 wide |= beside.iter().all(|(there, k)| *there && now[*k] > 0.);
+                on += share(now[i]);
                 for (_, k) in beside.into_iter().filter(|(there, _)| *there) {
-                    if now[k] > 0. && !std::mem::replace(&mut self.seen[k], true) {
+                    if now[k] <= 0. {
+                        on += share(now[k]);
+                    } else if !std::mem::replace(&mut self.seen[k], true) {
                         self.piece.push(k);
                     }
                 }
             }
+            let mut less = 0.;
             if beyond && self.piece.len() >= few {
-                continue;
+                reach = f32::MAX;
+            } else if !held || !wide || 2. * most < least {
+                less = f32::MAX;
+            } else {
+                // The narrower what is left, the sooner it falls, and the lower it stands. `broad`: a round one as large would be
+                // so wide
+                let broad = 1.13 * cell * on.sqrt();
+                let slim = (broad / (4.5 * size)).clamp(1.3, 4.5);
+                let tall = slim * broad * (0.6 + 0.9 * soft(0.2, 0.8, firm(core)));
+                reach = reach.min(height + tall);
+                // Slim ones become narrower toward the top, and that is round, if there are points enough to show it
+                let (left, end) = (reach - height, 0.5 * broad);
+                less = 0.45 * (1. - soft(2., 4.5, slim)) * (1. - left / tall);
+                less = most * less.max(if end > 2.5 * cell { (1. - left / end).max(0.).powi(2) } else { 0. });
+                if left < 0. {
+                    less = f32::MAX;
+                }
             }
-            if !held || !wide || 2. * most < least {
-                self.piece.iter().for_each(|i| now[*i] = -gone);
+            for i in &self.piece {
+                now[*i] = (now[*i] - less).max(-0.3 * cell);
+                self.reach[*i] = reach;
             }
         }
         self.last.clear();
@@ -1337,6 +1369,53 @@ mod tests {
                 t += step;
             }
             best.filter(|b| b.0 < most)
+        }
+    }
+
+    /// What little the ages have left of a wall stands no higher than it can: the narrower, the lower, and narrower toward the
+    /// top. A wide tower stands as before, and so does whatever goes on in the next piece.
+    #[test]
+    fn narrow_ones_stand_lower() {
+        const LOW: usize = 10;
+        const HIGH: usize = 60;
+        let n = [80, 20];
+        // where the middle of each is, and half its width: two posts and a tower, all of them on the same low wall
+        let all = [(8., 1.6), (22., 2.6), (44., 9.)];
+        for beyond in [false, true] {
+            let mut stands = Stands::new(n, 1., 0.5);
+            let (mut tops, mut wide) = ([0; 3], [[0; 2]; 3]);
+            for k in 0..HIGH {
+                let mut now: Vec<f32> = (0..n[0] * n[1])
+                    .map(|i| {
+                        let (x, y) = ((i % n[0]) as f32, (i / n[0]) as f32 - 9.5);
+                        let low = if k < LOW { (x - 1.5).min(56.5 - x).min(8.5 - y.abs()) } else { -9. };
+                        all.iter().map(|(at, half)| half - (x - at).hypot(y)).fold(low, f32::max)
+                    })
+                    .collect();
+                let next = |v: &f32| if beyond && *v > 0. { 1e6 } else { *v };
+                let thick: Vec<f32> = now.iter().map(next).collect();
+                stands.keep(&mut now, &thick, k as f32, |_| 0.5);
+                for (i, (at, half)) in all.iter().enumerate() {
+                    let on = (0..now.len()).filter(|p| now[*p] > 0. && ((p % n[0]) as f32 - at).abs() <= *half).count();
+                    if on > 0 {
+                        tops[i] = k + 1 - LOW;
+                    }
+                    for (w, at) in wide[i].iter_mut().zip([LOW + 1, LOW + tops[0] - 1]) {
+                        if k == at {
+                            *w = on;
+                        }
+                    }
+                }
+            }
+            println!("so high above the wall: {tops:?}, points near their foot and higher up: {wide:?}");
+            let all = HIGH - LOW;
+            assert_eq!(tops[2], all);
+            if beyond {
+                assert_eq!(tops[1], all);
+            } else {
+                assert!((3..=9).contains(&tops[0]) && tops[1] > tops[0] + 2 && tops[1] < 30, "{tops:?}");
+                assert!(wide[1][1] < wide[1][0] && wide[2][0] == wide[2][1], "{wide:?}");
+            }
         }
     }
 
