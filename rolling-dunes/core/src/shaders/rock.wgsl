@@ -780,8 +780,9 @@ fn looks(v: Out) -> vec4f {
   let sandy = max(max(max(lies, fills), drift), max(on.sand, on.joint));
   // where it lies deep enough it has ripples, as the sand below
   var wave = vec3f(0.);
-  if on.bed > 0.004 && px < 1.5*f.ripples.x {
-    let r = ripples(rippled(p.xy, bent_there(p.xy)), dx, dy);
+  let clear = ripples_clear(dx, dy);
+  if on.bed > 0.004 && clear > 0. {
+    let r = clear*ripples(rippled(p.xy, bent_there(p.xy)), dx, dy);
     wave = vec3f(f.wind.xy*r.x + vec2f(-f.wind.y, f.wind.x)*r.y, r.z)*min(f.ripples.y, 1.)*smoothstep(0.004, 0.05, on.bed);
   }
   let bed = normalize(vec3f(n0.xy, n0.z + 0.6) - vec3f(wave.xy, 0.)*(n0.z + 0.6));

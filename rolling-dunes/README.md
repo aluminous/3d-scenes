@@ -77,6 +77,7 @@ Rust 1.97, and for the web page the target `wasm32-unknown-unknown`, `wasm-bindg
 - What a pixel covers on the ground is worked out in the shader and not asked of the graphics card, which is wrong along the edges of patches. That is what keeps ripples and grains from flickering.
 - A flash that is smaller than a pixel blinks with every move, and out of focus it blinks as a whole disc. So a face in the heap flashes only where the picture of the heap does not mix it with its neighbor, and from where faces are too small or too blurred, `glitter` scatters glints that are a pixel wide and lie still on the ground.
 - Noise from a picture has kinks. Bend ripples with it, and rows of dark dots appear. Ripples are bent by sums of sines.
+- A pattern that is turned by the slope at each point closes to rings where the ground bends. `tongues` in `ground.wgsl` shows a way round that.
 - Browsers check WGSL more strictly than wgpu does: no `a*b ^ c` without brackets, for one. After a change to a shader, open the page once.
 - The places stand on crests that are a meter wide. Grow the first land differently, or change its bedrock, and they have to be found again by hand, and then `blow sights` has to be run; on new lands `spots.rs` and `lookouts.rs` find them.
 - The lamp takes its pictures of the rocks with the same program that places them for the eye, but with other numbers at the same binding. So nothing that both use in `rock.wgsl` may ask for `f`.

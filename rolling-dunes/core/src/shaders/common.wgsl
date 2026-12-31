@@ -284,6 +284,11 @@ fn ripples(w: Rippled, dx: vec2f, dy: vec2f) -> vec4f {
   }
   return vec4f(r.xy, r.w, max(r.z - r.x*r.x, 0.));
 }
+// How much of them can be told apart, where a pixel reaches this far both ways: 1 all, 0 nothing. Those hardly wider than two
+// pixels would make rings with the rows of pixels, like one fence behind another
+fn ripples_clear(dx: vec2f, dy: vec2f) -> f32 {
+  return 1. - smoothstep(0.36, 0.56, max(abs(dot(dx, f.wind.xy)), abs(dot(dy, f.wind.xy)))/f.ripples.x);
+}
 // How high they stand here: not on slip faces, not where the air is still
 fn ripples_vary(p: vec2f) -> f32 { return 0.55 + 0.9*noise(p/23. + 0.7).g; }
 // Nor where there is hardly any sand

@@ -135,7 +135,7 @@ The lower two test pictures use the same land. Ripples come from hopping and cre
 
 ### A new land while somebody waits
 
-*As built:* the same rules now also run on the graphics card. The two lands that the scene starts with are still grown on the processor, step by step as before, but a new one is made from a number while the visitor watches it from above: first the giants on a coarse grid, then the dunes of today on a finer one, then the finer squares round each place. That takes three short cuts:
+*As built:* the same rules now also run on the graphics card. The two lands that the scene starts with were grown on the processor, step by step; later the tableland was set into them, and the wind on the graphics card went over them once more. A new one is made from a number while the visitor watches it from above: first the giants on a coarse grid, then the dunes of today on a finer one, then the finer squares round each place. That takes three short cuts:
 
 - The wind over a relief is found without a Fourier transform: from pictures of the land at half the size again and again, weighted so that they give the same speed-up over a hill, to a few percent.
 - The air pocket behind each edge is not swept row by row. Each step takes the one of the step before and carries it on by eight cells, as dunes hardly change from one step to the next.
@@ -162,7 +162,7 @@ What decides is how much ground one pixel covers:
 
 | A pixel covers | What is drawn | How |
 |---|---|---|
-| over 3 cm (wide shots) | Dune shape. Ripples only change how the slope shines | Ripple slopes stored as average and spread, so they turn into a direction-dependent roughness and never shimmer |
+| over 3 cm (wide shots) | Dune shape. Ripples only change how the slope shines | Ripple slopes stored as average and spread, so they turn into a direction-dependent roughness and never shimmer. From three pixels a ripple down to two they fade into that |
 | 0.3 mm to 3 cm (standing) | Ripples as real relief with their own shadows | Height map from the ripple simulation, moved by the mesh nearby, by normals further off |
 | | Grains as fine speckle | Noise whose contrast falls with the square root of the number of grains in the pixel, as an average of real grains would |
 | | A rare glint | The number of mirror-like faces per pixel, by chance (Deliot and Belcour 2023). Sparse: sand is not glitter |
@@ -224,7 +224,7 @@ Sand flies where both together lift the wind over a threshold, and above that so
 
 What is assumed: half the setting is about 7 m/s ten meters above the ground, all of it 14. The sizes of the gusts come from what others found over deserts, large ones of some hundred meters and very large ones of a kilometer and more, not from one measurement. The wind has one direction everywhere, though giant dunes turn a weak wind at night by over 50° (Gadal and others 2022). And it does not follow the hour, because the sources do not agree: strongest by day in Iraq, at night in Kuwait, twice a day at the edge of the Empty Quarter. Air above the desert that turns in long rolls, dust devils and dust fronts are missing.
 
-*As built:* avalanches are simulated at "Slip face", on a stretch 40 m along the edge and 28 m down, in squares of 6 cm. There is the sand at rest and a layer that runs over it, an idea of Bouchaud and others (1994). The wind lets sand fall right behind the edge, now here and now there, 9 to 20 cm of it in a few seconds. When it lies too steep, a layer some centimeters thick breaks loose, takes sand along where the slope is steep, piles up at its front and along its sides, and comes to rest farther down. What leaves one square comes to the next, so no sand appears or vanishes while it slides; only the wind brings some, and slowly smooths old traces. How thick and how fast real ones are stood in no source that could be read, so those numbers are set by eye; the fastest run at 1 m/s. On all other slip faces the traces of old slides are only drawn. Ripples creep along as a whole instead of being simulated.
+*As built:* avalanches are simulated at "Slip face", on a stretch 40 m along the edge and 28 m down, in squares of 6 cm. There is the sand at rest and a layer that runs over it, an idea of Bouchaud and others (1994). The wind lets sand fall right behind the edge, now here and now there, 9 to 20 cm of it in a few seconds. When it lies too steep, a layer some centimeters thick breaks loose, takes sand along where the slope is steep, piles up at its front and along its sides, and comes to rest farther down. What leaves one square comes to the next, so no sand appears or vanishes while it slides; only the wind brings some, and slowly smooths old traces. How thick and how fast real ones are stood in no source that could be read, so those numbers are set by eye; the fastest run at 1 m/s. On all other slip faces the marks of old slides are only drawn: stripes that run straight down, a pattern of its own for each of forty ways, here strong and there almost gone. Ripples creep along as a whole instead of being simulated.
 
 ## 5. Places
 

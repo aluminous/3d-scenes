@@ -575,6 +575,28 @@ fn past_stones(b: Bare, x: vec2f, w: vec2f, wide: f32) -> f32 {
     *past(b, 2u, GRID_2, LARGEST*SMALLER*SMALLER, FEW.z, x, w, wide);
 }
 
+// How tongues of sand that came down a face lean to the side, and how pale they are. `way`: so many tenths of a right angle
+// from x toward y is the way they run
+fn tongues_down(p: vec2f, way: f32, wide: f32) -> vec2f {
+  let own = way - 40.*floor(way/40.);
+  let down = vec2f(cos(own*PI/20.), sin(own*PI/20.));
+  let at = vec2f(dot(p, vec2f(-down.y, down.x)) + 13.7*own, dot(p, down));
+  let large = textureSampleLevel(noise_t, round_, vec2f(at.x/7., at.y/90.), max(log2(wide*256./7.), 0.)).rg;
+  let small = textureSampleLevel(noise_t, round_, vec2f(at.x/1.9, at.y/31.), max(log2(wide*256./1.9), 0.)).gr;
+  return large - 0.5 + 0.35*(small - 0.5);
+}
+// They run straight down. Where a face bends each way has its own, and they give way to those of the next one. If all went by
+// the slope right at a point they would close to rings there
+fn tongues(p: vec2f, down: vec2f, wide: f32) -> vec2f {
+  let way = atan2(down.y, down.x)*20./PI;
+  let next = smoothstep(0.3, 0.7, fract(way));
+  var t = vec2f(0.);
+  if next < 1. { t += (1. - next)*tongues_down(p, floor(way), wide); }
+  if next > 0. { t += next*tongues_down(p, floor(way) + 1., wide); }
+  // where two are laid over each other they are as strong as one
+  return t/sqrt((1. - next)*(1. - next) + next*next);
+}
+
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let at = v.way + f.eye.xyz;
   let p = at.xy;
@@ -605,13 +627,13 @@ fn past_stones(b: Bare, x: vec2f, w: vec2f, wide: f32) -> f32 {
   var slope = s.slope;
   let size = ripple_size(s, v.slope.z);
   let waves = rippled(p, v.bent.xyz);
-  var r: vec4f;
-  if px < 3.*f.ripples.x {
-    r = ripples(waves, dx, dy);
-  } else {
-    // where a pixel holds some of them nothing is left but how rough they make the ground: the mean of all
+  let clear = ripples_clear(dx, dy);
+  var r = vec4f(0.);
+  if clear > 0. { r = ripples(waves, dx, dy); }
+  if clear < 1. {
+    // where a pixel holds a whole one nothing is left but how rough they make the ground: the mean of all
     let all_ = textureSampleLevel(ripple_t, round_, vec2f(0.5), 9.);
-    r = vec4f(all_.xy, all_.w, max(all_.z - all_.x*all_.x, 0.));
+    r = mix(vec4f(all_.xy, all_.w, max(all_.z - all_.x*all_.x, 0.)), r, vec4f(vec3f(clear), clear*clear));
   }
   let rs = r.xy*size;
   slope += rs.x*f.wind.xy + rs.y*vec2f(-f.wind.y, f.wind.x);
@@ -652,8 +674,8 @@ fn past_stones(b: Bare, x: vec2f, w: vec2f, wide: f32) -> f32 {
   let down = s.slope/max(steep, 0.001);
   let face = smoothstep(0.50, 0.60, steep)*(1. - new_.inside);
   if face > 0. {
-    let across = vec2f(dot(p, vec2f(-down.y, down.x)), dot(p, down));
-    let t = noise(vec2f(across.x/7., across.y/90.)).rg - 0.5 + 0.35*(noise(vec2f(across.x/1.9, across.y/31.)).gr - 0.5);
+    // here many came down not long ago, and there the wind has smoothed them
+    let t = tongues(p, down, wide)*(2.4*v.slope.z - 1.4);
     slope += face*0.16*t.x*vec2f(-down.y, down.x)*(1. - smoothstep(0.3, 2., wide));
     color *= 1. + face*0.10*t.y;
   }
