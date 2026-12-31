@@ -1,15 +1,19 @@
 // Where each of the grains is that hop, and how it looks from afar (`hop.wgsl`).
-// The ground where grains land: the land and its ripples (as in `ground.wgsl`), against the eye
-struct Floor { z: f32, s: Spot }
+// The ground where grains land: the land, the sand piled up beside rocks and the ripples (as in `ground.wgsl`), against the eye.
+// `piled`: how much of that is such sand, above the land that throws shadows
+struct Floor { z: f32, piled: f32, s: Spot }
 fn ground_at(p: vec2f) -> Floor {
   let far = max(distance(p, f.eye.xy), 0.5*f.ahead.w);
   let wide = far*f.ripples.w;
   let dx = vec2f(wide, 0.);
-  let s = spot(p, dx, dx.yx);
+  var s = spot(p, dx, dx.yx);
+  let piled = drift(p);
+  s.slope += piled.yz;
+  s.still.x = max(s.still.x, 0.5*piled.x);
   let fine = 1. - smoothstep(0.10, 0.20, wide/f.ripples.x);
-  var z = height_seen(p);
+  var z = height_seen(p) + piled.x;
   if fine > 0. { z += fine*ripple_size(s, ripples_vary(p))*0.02*f.ripples.x*ripples(rippled(p, bent_there(p)), dx, dx.yx).z; }
-  return Floor(z, s);
+  return Floor(z, max(piled.x, 0.), s);
 }
 @group(1) @binding(0) var<storage, read_write> grains: array<Grain>;
 const SQUARES = 5;
@@ -86,7 +90,8 @@ fn hop(k: u32) -> Grain {
   let axis = normalize(three(own + vec2i(0, i32(knocked)), 25u) - 0.5 + 1e-4);
   let a = 3.14159265*(mix(12., 65., g.z)*f.middle.w*select(-1., 1., h.y > 0.5) + 3.*f32(knocked));
   o.spin = vec4f(axis*sin(a), cos(a));
-  let sun = lit(from_.s.shade, z - from_.z, from_.s.cell);
+  var sun = lit(from_.s.shade, z - from_.z + from_.piled, from_.s.cell);
+  if sun > 0. { sun *= beside_rock(vec3f(p, z + f.eye.z), vec3f(0.), px); }
   // what one sees of it from afar
   var body = vec4f(0.);
   var flash = vec3f(0.);
