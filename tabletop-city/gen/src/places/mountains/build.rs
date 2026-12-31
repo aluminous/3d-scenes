@@ -114,8 +114,8 @@ impl Mountains {
         }
         stone_arches(city, cx, track, s0, s1);
         railway(city, cx, track, &|d| d > s0 - 6.0 && d < s1 + 6.0);
-        tunnels(city, cx, Way::Road, 27.0, 9.4);
-        tunnels(city, cx, Way::Track, 11.6, 8.8);
+        tunnels(city, cx, Way::Road);
+        tunnels(city, cx, Way::Track);
         city.stations = vec![mid];
         station(city, cx, track, mid, 150.0, 20);
         let (p, q) = (track.at(mid), track.at(along(track, -900.0, 140.0)));

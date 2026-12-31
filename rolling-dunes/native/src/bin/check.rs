@@ -661,6 +661,7 @@ fn main() {
         page: 0.5,
         tilt: [0.; 2],
         day: 20_000,
+        luck: 0,
         gsr2: false,
         metalfx: false,
         moves: Moves::default(),

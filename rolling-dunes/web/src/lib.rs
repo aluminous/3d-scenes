@@ -1,8 +1,8 @@
 #![cfg(target_arch = "wasm32")]
 //! Rolling dunes on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
 use controls::{page_hands, page_panel, Beat, Hands, Pace, Panel};
-use rolling_dunes::camera::Camera;
-use rolling_dunes::film::{self, Film, Ride, Shot};
+use rolling_dunes::film::Ride;
+use rolling_dunes::guide::Guide;
 use rolling_dunes::make::{Origin, Sand};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::resolution::Resolution;
@@ -32,6 +32,17 @@ fn fail(e: impl Display) -> JsValue {
     JsError::new(&e.to_string()).into()
 }
 
+/// The hour by the clock of whoever looks.
+fn clock() -> f32 {
+    let now = js_sys::Date::new_0();
+    now.get_hours() as f32 + now.get_minutes() as f32 / 60. + now.get_seconds() as f32 / 3600.
+}
+
+/// One left to chance that is worth seeing at a place.
+fn lucky(place: usize) -> f32 {
+    rolling_dunes::lucky(Some(place), js_sys::Math::random() as f32)
+}
+
 #[wasm_bindgen]
 pub struct Dunes {
     scene: Scene,
@@ -43,8 +54,7 @@ pub struct Dunes {
     now: Now,
     /// What was asked for. What is shown follows a little behind.
     asked: Asked,
-    camera: Camera,
-    film: Film,
+    guide: Guide,
     hands: Hands,
     /// Somebody has tapped the picture.
     tapped: bool,
@@ -62,14 +72,26 @@ pub struct Dunes {
     there: bool,
 }
 
+/// Where the hour comes from.
+#[derive(Clone, Copy, PartialEq)]
+enum Day {
+    /// The clock of whoever looks.
+    Real,
+    /// Somebody has chosen it, or the place has.
+    Fixed,
+    /// The day passes in two minutes.
+    Fast,
+    /// It is left to chance, once for each place.
+    Random,
+}
+
 /// How the controls stand.
 struct Asked {
     hour: f32,
     wind: f32,
     dust: f32,
     photo: f32,
-    /// The day passes by itself.
-    passes: bool,
+    day: Day,
     /// The number of the land, 0 is the one that the scene came with; and how much sand lies there: 0 hides all ground.
     seed: u32,
     sand: usize,
@@ -138,7 +160,6 @@ impl Dunes {
             size,
             place,
         );
-        let camera = Camera::new(scene.as_it_is(), scene.land(), size.map(|n| n as f32));
         let now = Now {
             dt: 0.,
             hour: PLACES[place].hour,
@@ -156,13 +177,12 @@ impl Dunes {
         // there is only one kind of picture: the pace is asked for nothing but the number of pixels
         let mut pace = Pace::new(2, Some(2));
         pace.open(0.);
-        let film = Film::default();
         let asked = Asked {
             hour: now.hour,
             wind: now.wind,
             dust: now.dust,
             photo: now.photo,
-            passes: false,
+            day: Day::Fixed,
             seed: 0,
             sand: 0,
             land: false,
@@ -177,8 +197,7 @@ impl Dunes {
             wrong,
             now,
             asked,
-            camera,
-            film,
+            guide: Guide::new(true),
             hands,
             tapped: false,
             calm,
@@ -278,11 +297,14 @@ impl Dunes {
         }
         let moves = self.hands.next(seconds);
         self.tapped |= moves.tap[2] == 1.;
-        self.scene.obey(&moves, &mut self.camera, seconds, !self.calm);
+        self.guide.obey(&mut self.scene, &moves, seconds, !self.calm);
         self.now.dt = if moves.pause > 0 { PAUSE } else { seconds };
         self.follow(seconds, moves.pause > 0);
-        self.run(self.now.dt);
-        self.now.stand = Some(self.camera.step(self.scene.land(), seconds));
+        // the light that it will have soon, if somebody has just asked for another hour
+        if self.guide.run(&self.scene, self.asked.hour, 0., self.now.dt) {
+            self.go((self.scene.place() + 1) % PLACES.len(), false);
+        }
+        (self.now.stand, self.now.light) = self.guide.step(&self.scene, seconds);
         if let Success(t) | Suboptimal(t) = self.surface.get_current_texture() {
             self.scene.frame(&t.texture.create_view(&Default::default()), &self.now);
             self.scene.gpu.queue.present(t);
@@ -305,13 +327,21 @@ impl Panel for Dunes {
         let a = &mut self.asked;
         match id {
             "place" => self.go(value as usize, !self.calm),
-            "hour" => (a.hour, a.passes) = (value.rem_euclid(24.), false),
-            "passes" => a.passes = value > 0.5,
+            "hour" => (a.hour, a.day) = (value.rem_euclid(24.), Day::Fixed),
+            "day" => {
+                a.day = [Day::Real, Day::Fixed, Day::Fast, Day::Random][(value as usize).min(3)];
+                if a.day == Day::Random {
+                    a.hour = lucky(self.scene.wanted());
+                }
+            }
             "wind" => a.wind = value.clamp(0., 1.),
             "dust" => a.dust = value.clamp(0., 1.),
             // 1: as a photo shows it, 0: colors as they are
             "look" => a.photo = if value < 0.5 { 1. } else { 0. },
-            "camera" => self.film(value as u32),
+            "camera" => {
+                let ride = [Ride::Not, Ride::Here, Ride::Tour][(value as usize).min(2)];
+                self.guide.choose(&self.scene, ride, a.hour);
+            }
             "land" => (a.land, a.seed) = (a.land || a.seed != value as u32, value as u32),
             "sand" => {
                 let sand = (value as usize).min(2);
@@ -345,11 +375,11 @@ impl Panel for Dunes {
         Some(match id {
             "place" => self.scene.wanted() as f32,
             "hour" => a.hour,
-            "passes" => a.passes as u32 as f32,
+            "day" => a.day as u32 as f32,
             "wind" => a.wind,
             "dust" => a.dust,
             "look" => 1. - a.photo,
-            "camera" => match self.film.ride {
+            "camera" => match self.guide.ride() {
                 Ride::Not => 0.,
                 Ride::Here => 1.,
                 Ride::Tour => 2.,
@@ -377,21 +407,6 @@ impl Panel for Dunes {
 }
 
 impl Dunes {
-    /// How the camera moves by itself: 0 not at all, 1 through this place, 2 through one place after the other. A hand that
-    /// moves the view stops it.
-    fn film(&mut self, ride: u32) {
-        self.film.start([Ride::Not, Ride::Here, Ride::Tour][ride.min(2) as usize], true);
-        self.now.light = 1.;
-        if ride > 0 {
-            self.lead(0.);
-        }
-    }
-
-    /// Whether it does.
-    fn filming(&self) -> bool {
-        self.film.ride != Ride::Not
-    }
-
     /// Makes the land that is asked for, and shows it from above meanwhile.
     fn make(&mut self) {
         self.scene.make(Origin { seed: self.asked.seed, sand: Sand::ALL[self.asked.sand] }, true);
@@ -410,22 +425,14 @@ impl Dunes {
     fn go(&mut self, place: usize, glide: bool) {
         let place = place.min(PLACES.len() - 1);
         if place == self.scene.wanted() && (self.scene.skip() || glide) {
-            self.film.enter();
-            if self.filming() {
-                return;
-            }
-            // at another hour than before that may be somewhere else
-            if self.scene.look(self.asked.hour) {
-                self.arrive();
-            } else {
-                self.camera.go_back();
-            }
-            return;
+            return self.guide.go_back(&mut self.scene, self.asked.hour);
         }
         let elsewhere = self.scene.visit(place);
-        if !self.asked.passes {
+        match self.asked.day {
             // the hour that suits it best
-            self.asked.hour = PLACES[place].hour;
+            Day::Fixed => self.asked.hour = PLACES[place].hour,
+            Day::Random => self.asked.hour = lucky(place),
+            Day::Real | Day::Fast => {}
         }
         self.pace.rest(REST);
         if elsewhere || self.scene.making().is_none() {
@@ -436,8 +443,10 @@ impl Dunes {
     /// Brings what is shown closer to what is asked for.
     fn follow(&mut self, dt: f32, still: bool) {
         let a = &mut self.asked;
-        if a.passes && !still {
-            a.hour = (a.hour + dt * 0.2) % 24.;
+        match a.day {
+            Day::Real => a.hour = clock(),
+            Day::Fast if !still => a.hour = (a.hour + dt * 0.2) % 24.,
+            _ => {}
         }
         let share = |rate: f32| if self.begun { 1. - (-dt * rate).exp() } else { 1. };
         // the short way round the clock
@@ -446,10 +455,6 @@ impl Dunes {
         for (is, to) in [(&mut self.now.wind, a.wind), (&mut self.now.dust, a.dust), (&mut self.now.photo, a.photo)] {
             *is += (to - *is) * share(2.);
         }
-    }
-
-    fn size(&self) -> [f32; 2] {
-        self.scene.size().map(|n| n as f32)
     }
 
     /// As many pixels from now on as there is time for, or as somebody chose.
@@ -466,43 +471,11 @@ impl Dunes {
             (self.config.width, self.config.height) = (width, height);
             self.surface.configure(&self.scene.gpu.device, &self.config);
         }
-        self.camera.resize(self.size());
+        self.guide.resize(self.scene.size());
     }
 
-    /// We stand somewhere else now, and see the place in its best light. Wide shots of a film find that on their own.
+    /// We stand somewhere else now.
     fn arrive(&mut self) {
-        if !self.filming() || !film::flown(self.scene.place()) {
-            self.scene.look(self.asked.hour);
-        }
-        self.camera = Camera::new(self.scene.as_it_is(), self.scene.land(), self.size());
-        self.film.enter();
-        if self.filming() {
-            self.lead(0.);
-        }
-    }
-
-    /// Lets the film run, if one does and nobody has taken over.
-    fn run(&mut self, dt: f32) {
-        if self.film.ride == Ride::Not || self.making().is_some() {
-            return;
-        }
-        if !self.camera.led() {
-            self.film(0);
-            return;
-        }
-        if self.lead(dt) {
-            self.go((self.scene.place() + 1) % PLACES.len(), false);
-        }
-    }
-
-    /// Whether it is time to go on to the next place.
-    fn lead(&mut self, dt: f32) -> bool {
-        let (place, size) = (self.scene.place(), self.size());
-        // the light that it will have soon, if somebody has just asked for another hour
-        let hour = self.asked.hour;
-        let shot = self.film.go_on(place, self.scene.as_it_is(), self.scene.land(), hour, size, dt);
-        self.camera.lead(self.scene.land(), shot, dt);
-        self.now.light = self.film.light();
-        matches!(shot, Shot::Over)
+        self.guide.arrive(&mut self.scene, self.guide.ride(), self.asked.hour);
     }
 }

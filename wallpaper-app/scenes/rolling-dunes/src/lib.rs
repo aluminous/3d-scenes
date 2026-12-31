@@ -9,21 +9,24 @@ use wgpu::*;
 /// The scene brings these calls itself; only the inputs are named a little differently.
 struct Dunes(Wallpaper);
 
-/// Days since a Monday, by the clock of the phone: some settings ask for another land each day or week.
-fn day() -> u32 {
+/// Days since a Monday, by the clock of the phone: some settings ask for another land each day or week. Then its milliseconds, for
+/// what is left to chance.
+fn clock() -> (u32, u32) {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     // that began on a Thursday
-    (since.as_secs() / 86400) as u32 + 3
+    ((since.as_secs() / 86400) as u32 + 3, since.as_millis() as u32)
 }
 
 fn input(i: &Input) -> wallpaper::Input<'_> {
+    let (day, luck) = clock();
     wallpaper::Input {
         dt: i.dt,
         hour: i.hour,
         settings: &i.settings,
         page: i.page,
         tilt: i.tilt,
-        day: day(),
+        day,
+        luck,
         gsr2: i.extras & GSR2 != 0,
         metalfx: i.extras & METALFX != 0,
         moves: i.moves,

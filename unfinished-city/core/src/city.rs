@@ -761,7 +761,7 @@ impl Site {
     fn walls(&mut self) {
         use Kind::*;
         /// Where they must stand tall enough to carry something: how far along, half how long.
-        const TALL: [P2; 3] = [[2830.0, 60.0], [3180.0, 70.0], [150.0, 40.0]];
+        const TALL: [P2; 3] = [[FALLS_Z, 60.0], [HANGING_Z, 70.0], [150.0, 40.0]];
         for (si, side) in [-1.0, 1.0].into_iter().enumerate() {
             let (mut z, mut last, mut tall) = (0.0, None, false);
             while z < P - 1.0 {
@@ -945,12 +945,12 @@ impl Site {
         use Crossing::*;
         /// Parts of the canyon that ordinary bridges must leave alone: where, half how long, from height, to height.
         const CLEAR: [[f64; 4]; 7] = [
-            [1480.0, 74.0, 0.0, 3000.0],
+            [GATE_Z, 74.0, 0.0, 3000.0],
             [1300.0, 130.0, 176.0, 470.0],
-            [2830.0, 78.0, 0.0, 3000.0],
-            [3180.0, 96.0, 350.0, 3000.0],
+            [FALLS_Z, 78.0, 0.0, 3000.0],
+            [HANGING_Z, 96.0, 350.0, 3000.0],
             [540.0, 430.0, 560.0, 3000.0],
-            [2060.0, 120.0, 180.0, 268.0],
+            [TERMINUS_MIDDLE, 120.0, 180.0, 268.0],
             [3790.0, 60.0, 0.0, 200.0],
         ];
         const ORDER: [Crossing; 18] =
@@ -1200,7 +1200,7 @@ impl Site {
     fn hulls(&mut self) {
         for b in self.blocks.concat() {
             let plain = !matches!(b.kind, Kind::Drum | Kind::Cantilever | Kind::Stair);
-            let taken = apart(b.zc, 1480.0).abs() < 110.0 || (b.side > 0.0 && apart(b.zc, 1290.0).abs() < 260.0);
+            let taken = apart(b.zc, GATE_Z).abs() < 110.0 || (b.side > 0.0 && apart(b.zc, 1290.0).abs() < 260.0);
             if self.r.next() > 0.6 || !plain || taken {
                 continue;
             }

@@ -639,7 +639,6 @@ impl Engine {
         f.snow = self.s.snow as f32;
         f.rain = rain as f32;
         f.cover = cover as f32;
-        f.cold = self.cold() as f32;
         f.flash_dir = self.storm.towards.as_vec3();
         // at night the eye is wide open, so lightning needs far less light to dazzle
         f.flash = (self.s.flash * (self.light.meter * 30.0).clamp(0.05, 1.0)) as f32;

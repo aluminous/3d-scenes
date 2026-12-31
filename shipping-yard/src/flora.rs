@@ -11,6 +11,8 @@ pub struct Species {
     keep: f32,
     fade: f32,
     sort: Sort,
+    /// How far the wind bends it, and how much its leaves bob.
+    wind: (f32, f32),
     make: Box<dyn Fn(usize) -> FMesh>,
 }
 
@@ -62,12 +64,36 @@ impl Species {
     }
 }
 
+/// `Species::wind` of a plant.
+fn wind(name: &str) -> (f32, f32) {
+    match name {
+        "coconut" => (0.45, 1.2),
+        "rain" | "fig" => (0.34, 1.0),
+        "slim" => (0.40, 1.0),
+        "fartree" => (0.10, 0.5),
+        "sapling" => (0.14, 1.0),
+        "areca" | "banana" | "fanpalm" | "papyrus" | "reeds" => (0.17, 1.0),
+        "heliconia" | "taro" | "treefern" => (0.11, 0.9),
+        "liana" => (0.30, 0.4),
+        "ivy_l" | "ivy_m" => (0.16, 0.6),
+        "ivy_s" | "ivy_n" | "pothos" | "pothos_n" | "bougain" | "pinkvine" => (0.11, 0.8),
+        "carpet" | "creeper" | "creeper_l" | "climber" => (0.02, 0.4),
+        "litter" => (0.0, 0.0),
+        "pads" => (0.0, 0.12),
+        "monstera" | "nest" | "bromeliad" | "fern" => (0.05, 0.7),
+        "pygmy" | "fanclump" | "spider" | "bush" | "loose" | "broad" | "hibiscus" | "jasmine" | "croton"
+        | "geranium" | "cordyline" | "turf" | "tuft" | "weeds" | "lotus" => (0.09, 0.8),
+        _ => panic!("nobody has said how the wind moves {name}"),
+    }
+}
+
 /// Leaf vertices, short and long indices of the whole list, full and light.
 const ROOM: [[usize; 3]; 2] = [[2_270_000, 4_050_000, 920_000], [575_000, 1_025_000, 0]];
 
 #[derive(Default)]
 pub struct Flora {
     ids: HashMap<&'static str, Vec<u32>>,
+    winds: HashMap<&'static str, (f32, f32)>,
 }
 
 impl Flora {
@@ -96,6 +122,11 @@ impl Flora {
         }
         let id = bank.leaf(lods, s.keep, s.fade);
         self.ids.entry(s.name).or_default().push(id);
+        self.winds.insert(s.name, s.wind);
+    }
+    /// `Species::wind`
+    pub fn wind(&self, name: &str) -> (f32, f32) {
+        *self.winds.get(name).unwrap_or_else(|| panic!("no species {name}"))
     }
     pub fn pick(&self, name: &str, rng: &mut Rng) -> u32 {
         let v = self.ids.get(name).unwrap_or_else(|| panic!("no species {name}"));
@@ -132,7 +163,7 @@ pub fn species() -> Vec<Species> {
     let mut v: Vec<Species> = vec![];
     fn sp(v: &mut Vec<Species>, name: &'static str, keep: f32, fade: f32, make: impl Fn(usize) -> FMesh + 'static) {
         let sort = if ["rain", "fig", "slim", "fartree"].contains(&name) { Sort::Tree } else { Sort::Plant };
-        v.push(Species { name, keep, fade, sort, make: Box::new(make) });
+        v.push(Species { name, keep, fade, sort, wind: wind(name), make: Box::new(make) });
     }
     let leaf = |len: f32, width: f32, droop: f32, rows: usize, shape: Shape| Leaf {
         len,
@@ -450,9 +481,17 @@ pub fn species() -> Vec<Species> {
             keep: 1.0,
             fade: 0.004,
             sort: Sort::Animal,
+            wind: (0.0, 0.0),
             make: Box::new(move |_| butterfly(0.55 + 0.75 * a)),
         });
-        v.push(Species { name: "bird", keep: 1.0, fade: 0.0008, sort: Sort::Animal, make: Box::new(move |_| bird(a)) });
+        v.push(Species {
+            name: "bird",
+            keep: 1.0,
+            fade: 0.0008,
+            sort: Sort::Animal,
+            wind: (0.0, 0.0),
+            make: Box::new(move |_| bird(a)),
+        });
     }
     v
 }

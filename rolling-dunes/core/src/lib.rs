@@ -15,6 +15,7 @@ pub mod film;
 mod flights;
 mod gpu;
 mod ground;
+pub mod guide;
 mod haze;
 mod hops;
 pub mod land;
@@ -53,6 +54,7 @@ pub mod walls;
 pub mod wind;
 pub mod work;
 
+pub use day::lucky;
 pub use gpu::{Gpu, Timer};
 pub use scene::{load, Effort, Now, Scene, PAUSE};
 
