@@ -1,5 +1,6 @@
 //! What the wind blows sand against: ridges and stumps of layered stone, roughly. What is seen of them later is far more
 //! ragged (`rocks.rs` of the core).
+use rolling_dunes::make::crags;
 use rolling_dunes::rocks::{noise, Outcrop};
 
 const fn o(x: f32, y: f32, along: f32, long: f32, wide: f32, top: f32) -> Outcrop {
@@ -30,24 +31,6 @@ pub static ERG: [Outcrop; 12] = [
     o(7968., 8040., 45., 80., 40., 40.),
     o(3152., 944., 170., 65., 30., 34.),
 ];
-
-/// Sharp ridges between soft valleys, 0 to about 1. `finest`: nothing smaller than this many meters.
-fn crags(x: f32, y: f32, size: f32, finest: f32, k: u32) -> f32 {
-    let (mut size, mut much, mut sum, mut all, mut k) = (size, 1., 0., 0., k);
-    while size > finest {
-        let v = 1. - (noise(x / size, y / size, k) * 2. - 1.).abs();
-        sum += v * v * much;
-        all += much;
-        much *= 0.55;
-        size *= 0.47;
-        k += 7;
-    }
-    if all > 0. {
-        sum / all
-    } else {
-        0.5
-    }
-}
 
 /// The hard ground under the sand: nearly flat, round 0.
 pub fn floor(x: f32, y: f32) -> f32 {
