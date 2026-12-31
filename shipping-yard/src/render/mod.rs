@@ -1019,3 +1019,71 @@ fn same_shape((w, h): (u32, u32), (width, height): (u32, u32)) -> bool {
 }
 
 const _: () = assert!(size_of::<Inst>() == 96);
+
+#[cfg(test)]
+mod tests {
+    use std::mem::offset_of;
+
+    use wgpu::naga;
+
+    use super::*;
+    use crate::app::App;
+    use crate::scene::Builder;
+
+    /// A graphics device that does nothing: wgpu checks all shaders and everything else that it is told, and any complaint ends the test.
+    fn device() -> Gpu {
+        let mut d = InstanceDescriptor::new_without_display_handle();
+        d.backends = Backends::NOOP;
+        d.backend_options.noop.enable = true;
+        let adapter = pollster::block_on(Instance::new(d).request_adapter(&Default::default())).expect("no adapter");
+        let (dev, q) = pollster::block_on(adapter.request_device(&DeviceDescriptor::default())).expect("no device");
+        Gpu { dev, q }
+    }
+
+    #[test]
+    fn all_qualities_draw_without_complaints() {
+        let mut app = App::new(Builder::new(false).finish());
+        app.raining = true;
+        for (tier, format) in [(0, TextureFormat::Rgba8Unorm), (2, TextureFormat::Rgba16Float)] {
+            let size = (320, 180);
+            let mut r = Renderer::new(device(), &app.yard.world, size, 1.0, format, Quality::tier(tier));
+            let target = r.gpu.target("test", size.0, size.1, format);
+            for i in 0..12 {
+                app.hour_to = [12.0, 21.0][i / 6];
+                app.settle();
+                let f = app.update(1.0 / 30.0);
+                r.frame(&app.yard.world, &f, &target.v);
+                if i == 8 {
+                    r.set_quality(Quality::tier(1));
+                    r.resize((180, 320), 0.7);
+                }
+                r.gpu.dev.poll(PollType::Poll).expect("the device is gone");
+            }
+        }
+    }
+
+    /// Name and offset of each field, in order.
+    macro_rules! layout {
+        ($($field:ident)*) => { [$((stringify!($field), offset_of!(Frame, $field))),*] };
+    }
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn layout_matches_the_shaders() {
+        // what else is in that file needs constants from elsewhere
+        let common = include_str!("../../shaders/common.wgsl");
+        let from = common.find("struct Frame {").expect("the struct");
+        let to = from + common[from..].find("\n};").expect("its end") + 3;
+        let module = naga::front::wgsl::parse_str(&common[from..to]).expect("common.wgsl");
+        let (_, theirs) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Frame")).expect("the struct");
+        let naga::TypeInner::Struct { members, span } = &theirs.inner else { panic!("Frame is not a struct") };
+        let theirs: Vec<_> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset as usize)).collect();
+        #[rustfmt::skip]
+        let ours = layout! {
+            view_proj view_proj_nj prev_view_proj cascades cascade_info cam right up fwd sun_dir sun_col
+            sky_sun wind size out_size jitter time fog env misc gi_min gi_dim player touches open
+        };
+        assert_eq!(theirs, ours);
+        assert_eq!(*span as usize, size_of::<Frame>());
+    }
+}

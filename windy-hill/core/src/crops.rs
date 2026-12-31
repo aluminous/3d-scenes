@@ -57,8 +57,8 @@ const fn ring(
     Ring { crop, level, size, from, to, width, height, joints, count }
 }
 
-/// How many rings there are. `sow.wgsl` and `reckon.wgsl` have the same number.
-const FIELDS: usize = 11;
+/// How many rings there are.
+pub const FIELDS: usize = 11;
 #[rustfmt::skip]
 const RINGS: [Ring; FIELDS] = [
     ring(Grass, 0, 3., [0., 8.], [0.0075, 0.40], 4, 2300), ring(Grass, 1, 7., [8., 24.], [0.013, 0.44], 3, 3700),
@@ -72,8 +72,8 @@ const RINGS: [Ring; FIELDS] = [
 
 /// Grass can go on over the border of the detailed ground, this far from the middle. For that the shader has to know how high the land
 /// lies there: on a grid with so many cells along its side. `sow_grass.wgsl` has the same numbers.
-const WIDE: f64 = 624.;
-const CELLS: usize = 156;
+pub const WIDE: f64 = 624.;
+pub const CELLS: usize = 156;
 
 fn beyond(gpu: &Gpu) -> TextureView {
     let at = |k: usize| k as f64 / CELLS as f64 * 2. * WIDE - WIDE;

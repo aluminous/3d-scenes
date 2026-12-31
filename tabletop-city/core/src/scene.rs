@@ -536,7 +536,7 @@ impl Scene {
             shaded: u32::from(self.quality.traced.sky),
             calm: turn.calm,
             fresh: u32::from(turn.fresh),
-            _pad: [0; 3],
+            _pad: 0,
         };
         self.lens.run(gpu, encoder, canvas, &focus, turn.odd, target);
     }

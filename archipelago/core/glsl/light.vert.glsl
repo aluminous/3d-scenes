@@ -1,7 +1,5 @@
 // Every window, street lamp and lighthouse as a small glowing point, drawn over the finished picture so it stays crisp
 layout(location=0) in vec4 aT; uniform sampler2D tE,tC; uniform vec2 uCan; out vec3 vC; out float vA;
-float hs(float n){ return fract(sin(n*12.9898)*43758.5453); }
-float awake(float id){ return smoothstep(0.,.10,uNight-.18-.55*hs(id+11.))*smoothstep(-.03,.03,hs(id+4.)-uLate*.62); }
 void main(){
   vec2 b=aT.xy+TP*floor((uCam.xz-aT.xy)/TP+.5); float kind=floor(aT.w), hue=fract(aT.w), id=aT.x*91.7+aT.y*37.3, rr=hs(id+7.); gl_PointSize=1.; gl_Position=vec4(2,2,0,1); vA=0.; vC=vec3(0);
   vec3 wp=vec3(b.x,max(H(b,1.),0.)+(kind>5.5?.012:kind>4.5?.097:.016),b.y), d=wp-uCam; float z=dot(d,uF), t=length(d); if(z<.3) return;

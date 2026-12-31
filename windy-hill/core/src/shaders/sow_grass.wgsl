@@ -1,7 +1,5 @@
-// Heights of the open country round the detailed ground: `crops.rs` has the same numbers
-const WIDE = 624.0;
-const CELLS = 156.0;
-const CELL = 2.0*WIDE/CELLS;
+// Heights of the open country round the detailed ground
+const CELL = 2.0*COUNTRY_WIDE/COUNTRY_CELLS;
 @group(2) @binding(5) var t_beyond: texture_2d<f32>;
 
 // like `h_grad`
@@ -9,7 +7,7 @@ fn ground_at(p: vec2f, out: bool) -> vec3f {
   if !out {
     return h_grad(p);
   }
-  let g = clamp((p + WIDE)/CELL, vec2f(0.0), vec2f(CELLS - 0.001));
+  let g = clamp((p + COUNTRY_WIDE)/CELL, vec2f(0.0), vec2f(COUNTRY_CELLS - 0.001));
   let i = vec2i(g);
   let f = g - vec2f(i);
   let a = textureLoad(t_beyond, i, 0).x;
@@ -37,7 +35,7 @@ fn grow(U: Tile, ii: i32) {
   let p = (vec2f(U.tile.xy) + r.xy)*U.lod.x;
   let rim = max(abs(p.x), abs(p.y));
   let out = rim > HALF - 2.0;
-  if rim > select(HALF - 2.0, WIDE - 4.0, U.wide > 0u) {
+  if rim > select(HALF - 2.0, COUNTRY_WIDE - 4.0, U.wide > 0u) {
     return;
   }
   let hg = ground_at(p, out);

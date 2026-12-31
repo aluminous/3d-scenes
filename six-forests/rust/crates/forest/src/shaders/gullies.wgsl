@@ -1,6 +1,7 @@
 #include hash
 // What water cuts into a slope: waves one cell long, lined up `across` it. Each cell has a phase of its own, so that they
-// branch and end. Height from -1 to 1, and its slope
+// branch and end. Height from -1 to 1, and its slope. `gullies` in grow/src/world/rim.rs is the same for single places: what stands
+// on the rim goes by that
 fn gullies(p: vec2f, across: vec2f) -> vec3f {
   const REACH = 1.15;
   let cell = floor(p);

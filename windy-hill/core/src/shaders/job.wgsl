@@ -1,8 +1,8 @@
 // Carving a rock out of a ball of points (`quarry.rs`)
 struct Job {
   // the sides of the rocks that lean on this one, and a sphere round each of those
-  sides: array<vec4f, 130>,
-  rocks: array<vec4f, 6>,
+  sides: array<vec4f, LEANING_SIDES>,
+  rocks: array<vec4f, LEANING>,
   // where the sides of each begin
   edges: array<vec4i, 2>,
   // where it stands; 1 if on the hill, -1 for a loose stone that lies about in many places

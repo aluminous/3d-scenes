@@ -2,7 +2,7 @@
 
 One Android app that holds the scenes as live wallpapers. Pick a scene, change its settings while it plays, and set it.
 
-- `INTERFACE.md` what a scene must offer. `SCENES.md` what is particular about each scene.
+- `INTERFACE.md` what a scene must offer. `SCENES.md` what is particular about each scene, and what phone graphics drivers get wrong.
 - `scenes/` one small library per scene: its core from the scene's own folder, plus a few lines that map its calls. `scenes/test` is a pretend scene that shows every input.
 - `adapter/` turns a core into a library the app can load. Compiled into each scene library, with that scene's own wgpu. `driver.rs` sits between wgpu and the graphics driver: it keeps compiled shaders for the next start, asks again without optimizing when a driver refuses a shader, does without what that shader draws if it refuses again, and collects what went wrong.
 - `shell/` the drawing thread, pace, how much there is to draw, how a wallpaper comes to life, time of day, motion and the benchmark. Knows no graphics.

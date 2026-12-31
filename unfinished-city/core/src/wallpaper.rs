@@ -167,7 +167,7 @@ impl Wallpaper {
         fit.size.into()
     }
 
-    /// For how many seconds a picture may stay before the next one is drawn. A flip-book has about eleven drawings a second.
+    /// For how many seconds a picture may stay before the next one is drawn. A flip-book has about twelve drawings a second, each a leaf of its own (`Leaves` in stage.rs).
     pub fn lasts(input: &Input) -> f32 {
         if input.boils() {
             0.08

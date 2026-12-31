@@ -80,7 +80,7 @@ fn drawn(v: Point, dx: vec2f, dy: vec2f, flags: i32) -> Forms {
   let f = facade(skin, v.uv, seed, mpp);
   var tone = f32(marks.y) / 255.0 + f.y + drift(v.uv, max(mpp.x, mpp.y), seed) * 0.28;
   var glows = f.z > 0.5;
-  if skin == GLASS && n.y < -0.05 {
+  if skin == SKIN_GLASS && n.y < -0.05 {
     tone -= 0.42;
     glows = false;
   }

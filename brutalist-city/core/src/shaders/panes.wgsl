@@ -1,13 +1,7 @@
 // Who is behind the windows, and which of their lamps are on. Whatever a window sheds its light on asks here too, and so does
 // a ray that has met one.
 
-// Kinds of windows by who is behind them, `pane` in builder.rs.
-const PANE_FLAT = 0u;
-const PANE_RED = 1u;            // flats with burnt red ceilings
-const PANE_OFFICE = 2u;
-const PANE_DARK = 3u;           // nobody is ever in
-const PANE_SHOP = 4u;
-const PANE_CAFE = 5u;
+// Kinds of windows by who is behind them, PANE_*, come from `pane` in builder.rs.
 
 fn room_seed(seed: f32, number: f32) -> f32 {
     return rand2(vec2f(number * 7.13 + seed * 311.0 + 3.0));

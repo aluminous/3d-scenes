@@ -17,10 +17,9 @@ struct Drift {
 @group(1) @binding(0) var<uniform> S: Drift;
 @group(1) @binding(1) var<storage, read_write> petals: array<Petal>;
 
-// how many a gust tears off in a second, how far from the middle at most, along its way and aside, and how fast it runs (as in `scene.rs`)
+// how many a gust tears off in a second, how far from the middle at most, along its way and aside
 const TORN = 2400.0;
 const NEAR = vec2f(22.0, 15.0);
-const PACE = 16.0;
 
 // how far the front of a gust that was sent off lags behind here, in metres (`wind_at`)
 fn lag(p: vec2f) -> f32 {
@@ -70,7 +69,7 @@ fn cs(@builtin(global_invocation_id) id: vec3u) {
       }
     } else if F.gust.z > 0.05 && c.y*f32(count) < TORN*F.gust.z*S.dt {
       // right at the front, most of them near us
-      let along = F.gust.w - d.x*PACE*S.dt;
+      let along = F.gust.w - d.x*GUST_PACE*S.dt;
       if abs(along - dot(S.middle, to)) > NEAR.x {
         return;
       }

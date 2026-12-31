@@ -3,26 +3,7 @@
 
 const WARM = vec3f(1., .62, .30);
 
-// Layers of the texture maps.
-const SHOP = 12;
-const PAVERS = 17;
-const ASPHALT = 18;
-const GRASS = 19;
-
-// Kinds of surface.
-const STREET = 1;
-const AVENUE = 2;
-const HIGHWAY = 3;
-const RAIL = 4;
-const CROSSING = 5;
-const PATH = 6;
-const PITCH = 7;
-const HELIPAD = 8;
-const SOLAR = 10;
-const METAL = 11;
-const PANE = 13;
-const SOIL = 14;
-const CARD = 15;
+// The numbers of layers of the texture maps, LAYER_*, kinds of surface, KIND_*, and flags, FLAG_*, come from gen/src/mat.rs.
 
 // Card of this tone, before any pattern. What is dark keeps some of its tint.
 fn plain_card(tint: vec3f, tone: f32, textured: bool) -> vec3f {
@@ -36,7 +17,7 @@ fn plain_card(tint: vec3f, tone: f32, textured: bool) -> vec3f {
 fn blue(flag: i32) -> vec3f {
     switch flag {
         case 20: { return vec3f(.035, .24, .66); }
-        case 21: { return vec3f(.06, .38, .80); }
+        case FLAG_CLOTH: { return vec3f(.06, .38, .80); }
         case 22: { return vec3f(.30, .60, .88); }
         case 23: { return vec3f(.05, .15, .34); }
         case 24: { return vec3f(.40, .52, .68); }
@@ -59,16 +40,16 @@ fn lit(room: vec2f, share: f32) -> f32 {
 fn room_light(cell: vec2f, layer: i32, seed: f32, other: f32, blend: f32) -> vec4f {
     // some houses are busier than others
     let busy = .35 + 1.1 * hash(vec2f(seed, 4.));
-    let share = select(.30, .9, layer == SHOP) * busy;
+    let share = select(.30, .9, layer == LAYER_SHOP) * busy;
     var on = lit(cell + seed * 5.3 + 2., share);
-    if layer < 3 {
+    if layer <= LAYER_RIBBON {
         // whole floors of offices
         on = max(on * .8, lit(vec2f(cell.y, seed), .13 * busy));
     }
     on = mix(on, share * frame.lit * .95, blend);
     let own = mix(other, .5, blend);
     var colour = mix(vec3f(1., .56, .24), vec3f(.86, .92, 1.), step(.8, own) * .8);
-    if layer == SHOP {
+    if layer == LAYER_SHOP {
         colour = mix(colour, vec3f(1., .75, .45), .5);
     }
     return vec4f(colour, on * (.35 + .95 * own));

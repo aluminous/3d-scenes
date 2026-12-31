@@ -1,7 +1,5 @@
 layout(location=0) in vec4 aT; uniform vec2 uOff,uJit; uniform float uCnt; uniform vec2 uRng; uniform int uSeg; uniform sampler2D tSh;
 out vec3 vN,vP,vO; out float vY,vShd,vRel,vTone,vGust,vLm; flat out float vK,vHue;
-float hs(float n){ return fract(sin(n*12.9898)*43758.5453); }
-float awake(float id){ return smoothstep(0.,.10,uNight-.18-.55*hs(id+11.))*smoothstep(-.03,.03,hs(id+4.)-uLate*.62); } // windows light up one by one at dusk and go dark towards midnight
 void main(){
   vec2 b=aT.xy+uOff; float kind=floor(aT.w), hue=fract(aT.w), id=aT.x*91.7+aT.y*37.3, dist=length(vec3(b.x,0.,b.y)-uCam), lod=max(0.,log2(dist*uTan.y*2./uRes.y/.027)+.3);
   float h=H(b,lod), S=aT.z*.052, keep=clamp(uRng.x-dist/uRng.y,0.,1.), u=float(gl_InstanceID)/uCnt; // distant groves thin out gradually, the survivors grow to fill in

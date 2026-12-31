@@ -6,7 +6,7 @@ struct Frame {
     steady_view: mat4x4f,       // to the screen without that shift: x and y run from -1 to 1, the lowest row first
     last_view: mat4x4f,         // `steady_view` of the frame before
     unview: mat4x4f,            // from a place on the screen, 0 to 1, and a depth back to a position
-    shadow_views: array<mat4x4f, 4>, // to a place in the shadow maps, 0 to 1, and a depth; the nearest and finest map first
+    shadow_views: array<mat4x4f, SHADOW_MAPS>, // to a place in the shadow maps, 0 to 1, and a depth; the nearest and finest map first
     shadow_texel: vec4f,        // how many meters a texel of each covers
     camera: vec3f,              // where it is in the city; z comes round every 3072 m, as every pattern on the ground does
     time: f32,                  // seconds; starts again after 28800, which is 8 hours

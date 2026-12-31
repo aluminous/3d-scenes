@@ -1,7 +1,6 @@
 // Lighting shared by every material: one sun (or moon), sky light, lamps, shadows, clouds, wind.
 #include frame
-const HALF = 768.0;  // the map reaches this far from its middle, in metres
-const CELL = 1.5;
+// The map reaches HALF metres from its middle, and is CELL metres fine: see `numbers` in ../gpu/shader.rs
 
 @group(0) @binding(1) var s_lin: sampler;             // smooth, clamped
 @group(0) @binding(2) var s_rep: sampler;             // smooth, repeating

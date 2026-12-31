@@ -1,7 +1,7 @@
 // People as rays meet them. The trees that rays look through know nothing of bones, so everybody nearby is posed in every frame:
 // where their triangles are goes into one list, and what each of these looks like into another.
 
-/// Up to 64 triangles of somebody, or of something they carry.
+/// Up to POSED_AT_ONCE triangles of somebody, or of something they carry.
 struct Part {
     somebody: u32,          // their number in the list of instances
     triangles: u32,         // how many
@@ -58,7 +58,7 @@ fn color_of_part(part: u32, p: Spot, who: Person) -> vec3f {
     return s.color;
 }
 
-@compute @workgroup_size(64)
+@compute @workgroup_size(POSED_AT_ONCE)
 fn pose_for_rays(@builtin(workgroup_id) job: vec3u, @builtin(local_invocation_index) i: u32) {
     let part = parts[job.x];
     if i >= part.triangles {
@@ -88,11 +88,11 @@ fn pose_for_rays(@builtin(workgroup_id) job: vec3u, @builtin(local_invocation_in
 
     let p = spot_at(middle, vec3f(0.06, 0.0, 0.0), vec3f(0.0, 0.06, 0.0));
     let color = sqrt(saturate(color_of_part(middle.what.x, p, person_with(p.seed))));
-    let inside = select(0u, SIDE_INSIDE, middle.light.x >= 0.0);
+    let inside = select(0u, FLAG_INSIDE, middle.light.x >= 0.0);
     let light = sqrt(saturate(vec2f(middle.light.x, middle.light.y / SIDE_LAMPS)));
     var side: Side;
     side.facing = pack4x8snorm(vec4f(normalize(facing.xyz + 1e-5), facing.w));
-    side.color = pack4x8unorm(vec4f(color, 0.0)) | (37u << 24u); // `M::Body` in builder.rs
+    side.color = pack4x8unorm(vec4f(color, 0.0)) | (M_BODY << 24u);
     side.about = pack4x8unorm(vec4f(0.0, 0.0, light)) | (inside << 8u);
     posed_sides[to] = side;
 }

@@ -135,10 +135,6 @@ impl Sea {
         let end = now() + ms;
         self.scene.work(true, || now() >= end)
     }
-    /// Changes over to another cube as soon as it is ready.
-    pub fn choose(&mut self, cube: usize) {
-        self.scene.choose(cube);
-    }
     /// Whether people wait for a cube.
     pub fn is_late(&self) -> bool {
         self.scene.is_late()

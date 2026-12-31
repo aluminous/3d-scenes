@@ -20,8 +20,6 @@ struct Turn {
 @group(0) @binding(1) var<storage, read> was: array<Starling>;
 @group(0) @binding(2) var<storage, read_write> now: array<Starling>;
 
-// `starlings.rs` has the same: after so many seconds everything that goes to and fro is where it began
-const LONG = 900.0;
 // those before and after a bird in the buffer are near it in the sheet as well: so many of them it minds
 const ROUND = 96;
 
@@ -39,7 +37,7 @@ fn chance(a: u32) -> vec3f {
 
 // to and fro `times` in that long time
 fn swing(times: f32, t: f32, late: f32) -> f32 {
-  return sin(t*times*6.2831853/LONG + late);
+  return sin(t*times*6.2831853/FLOCK_LAP + late);
 }
 
 // the place of a bird: a goes along the sheet, b across it, each from -1 to 1

@@ -6,8 +6,8 @@ use glam::{DVec3, Vec3Swizzles, dvec3};
 use grow::noise::clamp01;
 
 // The atmosphere, in kilometres and per kilometre.
-const GROUND: f64 = 6360.0;
-const TOP: f64 = 6460.0;
+pub const GROUND: f64 = 6360.0;
+pub const TOP: f64 = 6460.0;
 const RAYLEIGH: DVec3 = dvec3(5.802e-3, 13.558e-3, 33.1e-3);
 const MIE: f64 = 3.996e-3;
 const MIE_LOST: f64 = 4.44e-3; // scattered or absorbed

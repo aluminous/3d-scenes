@@ -69,7 +69,10 @@ export class Controls {
         Space: other("still"),
         KeyT: () => forest.set_control("mode", TOUR),
         KeyC: () => forest.set_control("mode", NEXT_MODE[forest.control("mode")]),
-        KeyP: () => forest.toggle_time(),
+        KeyP: () => {
+          const { running, rate } = forest.status();
+          forest.set_control("passes", running ? 0 : rate);
+        },
         KeyM: () => sound.toggle(),
         KeyH: () => this.#panel.toggle(),
         KeyF: () => this.#panel.fill(),

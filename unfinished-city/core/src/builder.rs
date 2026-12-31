@@ -4,13 +4,19 @@ use crate::math::*;
 use bytemuck::{Pod, Zeroable};
 use Skin::*;
 
-/// Surface patterns, see facade.wgsl.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Debug)]
-#[rustfmt::skip]
-pub enum Skin {
-    Plain, Panels, Windows, Ribs, Waffle, Floors, Under, Rock, Paving, Train, Shards, Water, Louvre, Green, Roof, Dark, White, Sign, Pipe,
-    Hull, Track, Glass, Fall, Steps, Cloth,
+macro_rules! skins {
+    ($($name:ident)+) => {
+        /// Surface patterns, see facade.wgsl. Shaders know them as SKIN_PANELS and so on.
+        #[repr(u8)]
+        #[derive(Clone, Copy, PartialEq, Debug)]
+        pub enum Skin { $($name,)+ }
+
+        const SKINS: &[Skin] = &[$($name,)+];
+    };
+}
+skins! {
+    Plain Panels Windows Ribs Waffle Floors Under Rock Paving Train Shards Water Louvre Green Roof Dark White Sign Pipe Hull Track
+    Glass Fall Steps Cloth
 }
 
 /// What kind of line it is; these can be added together.
@@ -26,6 +32,17 @@ pub mod line {
 }
 /// Added to a skin that is round or ragged and gets its outline from the picture itself.
 const EDGE: u8 = 64;
+
+/// What is numbered or measured here and needed in shaders, too, as text for them. It can stand anywhere in a shader.
+pub fn numbers() -> String {
+    let mut text: String =
+        SKINS.iter().map(|&skin| format!("const SKIN_{} = {};\n", format!("{skin:?}").to_uppercase(), skin as u8)).collect();
+    let lines = [("CORNER", line::CORNER), ("GUIDE", line::GUIDE), ("CABLE", line::CABLE), ("POLY", line::POLY)];
+    text.extend(lines.map(|(name, bit)| format!("const {name} = {bit}u;\n")));
+    let metres = [("NEAR", crate::lens::NEAR), ("FAR", crate::lens::FAR), ("PERIOD", crate::plan::P)];
+    text.extend(metres.map(|(name, m)| format!("const {name} = {m:?};\n")));
+    text + &format!("const OUTLINED = {EDGE};\nconst PUFFS = {};\n", crate::traffic::PUFFS)
+}
 
 /// How a line of a lattice is drawn, if at all: weight, feature size, kind.
 pub type Ink = Option<(f64, f64, u8)>;

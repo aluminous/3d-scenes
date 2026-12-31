@@ -46,8 +46,8 @@ async fn small(v: &[f32], work: &mut Work) -> Vec<u8> {
 
 /// One square of a land.
 pub struct Chart {
-    /// The slopes in all sizes; how much of the sky each point sees, how red the sand is and how thick it lies; and how the air
-    /// behind the dunes stands still.
+    /// The slopes in all sizes; how much of the sky each point sees, how red the sand is, how thick it lies and on what; and how
+    /// the air behind the dunes stands still.
     slopes: Vec<Vec<u8>>,
     skin: Vec<[u8; 4]>,
     still: Vec<u8>,
@@ -95,7 +95,8 @@ impl Chart {
             None => red.get(i).map_or(MIDDLING, |v| (v * 255.).round() as u8),
         };
         let cover = |i: usize| level.skin.cover.get(i).copied().unwrap_or(255);
-        let skin = (0..m * m).map(|i| [open[i], red(i), cover(i), 255]).collect();
+        let clay = |i: usize| level.skin.clay.get(i).copied().unwrap_or(0);
+        let skin = (0..m * m).map(|i| [open[i], red(i), cover(i), clay(i)]).collect();
         work.step(3 * STOP).await;
         let air = land.swept(k, land.wind, STILL, wider.map(|w| &w.air), work).await.straightened(work).await;
         let over: Vec<f32> = (0..m * m).map(|i| air.over[i / m * 2 * N + i % m * 2]).collect();
@@ -104,7 +105,7 @@ impl Chart {
         // where the wind comes to the ground, less than 0
         let both = |i: usize| [if over[i] > 0. { over[i] } else { over[i].max(-0.5) }, speeds.at(i)];
         let both: Vec<f32> = (0..m * m).flat_map(both).collect();
-        work.step(3 * STOP).await;
+        work.step(5 * STOP).await;
         let still = small(&both, work).await;
         let blocks = Arc::new(Blocks::new(level, k == 0, work).await);
         Self { slopes, skin, still, air, speeds, blocks }

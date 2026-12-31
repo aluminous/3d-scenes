@@ -3,8 +3,7 @@
 // street throw to it, relative to that of the sun: w is the average over all directions, xyz twice the average of light times
 // direction. That way dot(xyz, n) + w is what a surface gets that faces n.
 
-const POINTS = vec3f(64.0, 12.0, 24.0);
-const POINTS_APART = 6.0;
+const POINTS = vec3f(vec3u(POINTS_ALONG, POINTS_UP, POINTS_ACROSS));
 /// The lowest and leftmost corner of the grid, in meters from the middle of the street.
 const GRID_FROM = vec2f(-4.0, -72.0);
 

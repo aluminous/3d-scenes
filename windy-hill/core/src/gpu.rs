@@ -1,5 +1,6 @@
 //! Small helpers over wgpu: buffers, textures, bindings, pipelines.
 
+use crate::shaders::numbers;
 pub use timer::Timer;
 use wgpu::*;
 
@@ -174,7 +175,7 @@ impl Gpu {
     }
 
     pub fn module(&self, label: &str, source: &str) -> ShaderModule {
-        let source = ShaderSource::Wgsl(source.into());
+        let source = ShaderSource::Wgsl([source, &numbers()].concat().into());
         let descriptor = ShaderModuleDescriptor { label: Some(label), source };
         // Safety: these are our own shaders. Their loops all end and their indices stay in range, so the guards are not needed.
         unsafe { self.device.create_shader_module_trusted(descriptor, ShaderRuntimeChecks::unchecked()) }

@@ -15,7 +15,7 @@ struct Cloud {
   bound: vec4f,
   // height of its base, size, seed
   kind: vec4f,
-  lobes: array<vec4f, 16>,
+  lobes: array<vec4f, LOBES>,
 }
 @group(0) @binding(0) var<uniform> tile: Tile;
 @group(0) @binding(1) var<storage, read> clouds: array<Cloud>;
@@ -28,10 +28,9 @@ fn sstep(a: f32, b: f32, x: f32) -> f32 {
   return t*t*(3.0 - 2.0*t);
 }
 
-const NL = 16;
 const E0 = -0.035;
 const E1 = 1.05;
-var<private> L: array<vec4f, NL>;
+var<private> L: array<vec4f, LOBES>;
 var<private> I: vec4f;
 var<private> SD: vec3f;
 
@@ -50,7 +49,7 @@ fn smin(a: f32, b: f32, k: f32) -> f32 {
 
 fn body(p: vec3f) -> f32 {
   var d = 1e9;
-  for (var i = 0; i < NL; i++) {
+  for (var i = 0; i < LOBES; i++) {
     let s = L[i];
     if s.w <= 0.0 {
       break;

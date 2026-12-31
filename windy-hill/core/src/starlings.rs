@@ -21,8 +21,8 @@ const FAR: f64 = 260.;
 const ASIDE: f64 = 190.;
 /// Seconds until a hawk comes again, and how long it stays.
 const HAWK: [f64; 2] = [18., 3.4];
-/// After so many seconds everything that goes to and fro is where it began. `flock.wgsl` has the same.
-const LONG: f64 = 900.;
+/// After so many seconds everything that goes to and fro is where it began.
+pub const LONG: f64 = 900.;
 
 /// The same as `Turn` in `flock.wgsl`.
 #[repr(C)]

@@ -4,14 +4,26 @@ use crate::kinds::Kind;
 use crate::math::{TAU, Vec2, Vec3, round, v2, v3};
 use bytemuck::{Pod, Zeroable};
 
-/// What a face is made of. The shaders know these by number: see `shaders/surface.wgsl`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum M {
+macro_rules! materials {
+    ($($(#[$about:meta])* $name:ident,)+) => {
+        /// What a face is made of. Shaders know these as M_CAST, M_BOARD_H and so on: see render/numbers.rs.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u8)]
+        pub enum M { $($(#[$about])* $name,)+ }
+
+        impl M {
+            pub const ALL: &[M] = &[$(M::$name,)+];
+        }
+    };
+}
+
+materials! {
+    /// Concrete from smooth molds, from upright boards, from level ones, and with ridges.
     Cast,
     Board,
     BoardH,
     Rib,
+    /// Concrete seen from below.
     Soffit,
     Glass,
     Metal,
@@ -34,6 +46,7 @@ pub enum M {
     CarGlass,
     Head,
     Tail,
+    /// Furniture and street things.
     Cloth,
     Wood,
     Shell,
@@ -55,21 +68,31 @@ pub enum M {
 
 /// What the concrete shader has to know about a wall.
 pub mod flag {
+    /// No joints at the sides.
     pub const SOLID_SIDES: u8 = 1;
+    /// On soil: an iron grille lies over it.
     pub const GRILLE: u8 = 2;
+    /// Below a sill.
     pub const SILL: u8 = 4;
+    /// Below an overhang.
     pub const SHELTER: u8 = 8;
+    /// Panels laid like bricks.
     pub const STAGGER: u8 = 16;
+    /// Runs around a curve.
     pub const ROUND: u8 = 32;
+    /// Indoors.
     pub const INSIDE: u8 = 64;
+    /// A reveal that catches the light of its own window.
     pub const SPILL: u8 = 128;
 }
 
 /// Kinds of glass, by who is behind it.
 pub mod pane {
     pub const FLAT: i32 = 0;
+    /// Flats with burnt red ceilings.
     pub const RED: i32 = 1;
     pub const OFFICE: i32 = 2;
+    /// Nobody is ever in.
     pub const DARK: i32 = 3;
     pub const SHOP: i32 = 4;
     pub const CAFE: i32 = 5;

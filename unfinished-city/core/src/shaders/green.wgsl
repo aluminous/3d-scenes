@@ -46,5 +46,5 @@ fn leaf(v: Leaf) -> Forms {
   }
   let q = v.corner * 2.0 - 1.0;
   let n = normalize(vec3f(-v.ahead.z, 0.0, v.ahead.x) * q.x * 0.8 + vec3f(0.0, q.y * 0.7 + 0.35, 0.0) - v.ahead * 0.7);
-  return Forms(vec4f(0.5, 0.5, c.r * 0.8, 0.42), vec4f(fold(n), v.id, f32(GREEN | OUTLINED) / 255.0));
+  return Forms(vec4f(0.5, 0.5, c.r * 0.8, 0.42), vec4f(fold(n), v.id, f32(SKIN_GREEN | OUTLINED) / 255.0));
 }

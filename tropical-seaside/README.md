@@ -76,7 +76,7 @@ controls, F is full screen, M is sound.
 - It asks for WebGPU's default limits and no extra features. The water pass already uses all 16 textures that a shader
   stage may sample by default, so anything new there has to share one.
 - Shaders have to pass both naga and Tint, the compiler in Chrome. Tint refuses derivatives inside branches, so use
-  `textureSampleGrad` or `textureSampleLevel` there.
+  `textureSampleGrad` or `textureSampleLevel` there. What phone drivers get wrong: `../wallpaper-app/SCENES.md`.
 - `crates/cove-web/web/poster.jpg`, the picture behind the loading bar, is a render of the first view. Make it again when
   that view changes: `cargo run --profile shot -p cove-shot -- --size 1600x1000 --quality medium
   "poster.png:view=0,warm=2.4,frames=30"`, then save it as a progressive JPEG of quality 80.

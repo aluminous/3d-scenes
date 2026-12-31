@@ -21,7 +21,7 @@ pub struct Lod {
 
 /// Indices of two or four bytes; few detail levels have vertices enough for the
 /// long ones.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Indices {
     pub short: Vec<u16>,
     pub long: Vec<u32>,
@@ -59,6 +59,7 @@ fn solid(i: &[u32], at: impl Fn(u32) -> [f32; 3]) -> Vec<u32> {
     i.chunks_exact(3).filter(any).flatten().copied().collect()
 }
 
+#[derive(Clone)]
 pub struct MeshDef {
     pub kind: Kind,
     pub lods: Vec<Lod>,
@@ -83,7 +84,7 @@ impl MeshDef {
 /// Apparent size of a blade (its size over distance) that no longer needs its shape.
 const GRAIN: f32 = 0.004;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Bank {
     pub hv: Vec<HVert>,
     pub hi: Indices,
@@ -310,6 +311,7 @@ impl GiBox {
 }
 
 /// A container that nobody has opened yet. The light probes take it for a solid block.
+#[derive(Clone)]
 pub struct Shut {
     /// Its place among the doors, two to a container.
     pub pair: usize,
@@ -339,7 +341,7 @@ impl GVert {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Ground {
     pub v: Vec<GVert>,
     pub i: Vec<u32>,
@@ -352,7 +354,7 @@ pub struct Ground {
 pub const YARD: [f32; 4] = [-34.0, -44.0, 68.0, 78.0];
 pub const WATER_Y: f32 = -0.035;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct World {
     pub bank: Bank,
     pub insts: Vec<Inst>,

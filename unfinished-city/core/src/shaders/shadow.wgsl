@@ -1,5 +1,4 @@
 // Shadow maps: the city as the sun sees it.
-const PERIOD = 4096.0;
 struct Light {
   view: mat4x4f,
   sun: vec3f,

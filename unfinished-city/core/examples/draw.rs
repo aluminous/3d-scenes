@@ -21,7 +21,7 @@ fn main() {
     let [w, h, dense]: [f64; 3] =
         size.split('x').map(|x| x.parse().unwrap()).collect::<Vec<_>>().try_into().expect("a size like 390x720x2");
 
-    let mut easel = Easel::new().expect("no graphics card");
+    let mut easel = Easel::new();
     println!("{}", easel.name);
     let begun = Instant::now();
     let mut stage = Stage::new(easel.device.clone(), easel.queue.clone(), Easel::FORMAT, 0, true);
