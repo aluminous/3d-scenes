@@ -111,12 +111,12 @@ impl Rocks {
         let (edge, brink) = wall.brink();
         let mut own = Rng::new(301);
         for (at, half, _) in PARTS {
-            for k in 0..5 {
-                let size = if k == 0 { half * 0.95 + 0.35 } else { own.range(0.25, 0.7) };
+            for k in 0..6 {
+                let size = [half * 1.20 + 0.75, half * 0.8 + 0.45].get(k).copied().unwrap_or_else(|| own.range(0.25, 0.8));
                 let s = at + if k == 0 { 0.0 } else { own.s() * (half + 1.6) };
                 let b = brink[((s / (LIP_WIDE * 0.5 + 12.0) * 0.5 + 0.5) * 128.0) as usize];
-                let back = if k == 0 { 0.75 * size } else { own.range(0.2, 3.0) };
-                let p = vec3(edge.x + s, edge.y + b[0] - 0.7 - 0.22 * size, edge.z + b[1] - back);
+                let back = if k < 2 { (0.55 + 0.8 * k as f32) * size } else { own.range(0.2, 3.0) };
+                let p = vec3(edge.x + s, edge.y + b[0] - 0.7 - if k < 2 { 0.05 } else { 0.22 } * size, edge.z + b[1] - back);
                 let tint = grey(&mut own, 0.95);
                 let lean = vec2(own.s(), own.s()) * 0.25;
                 stones.push((

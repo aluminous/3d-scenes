@@ -16,11 +16,11 @@ fn curtain(o: Drop, foot: f32) -> f32 {
   let c = textureSampleGrad(t_water, s_aniso, vec2f(0.11 + o.s / 15.0 + o.q * 0.030, t / 2.4 - F.flow.x + 0.31), vec2f(foot / 15.0, 0.0), vec2f(0.0, fy / 2.4));
   let d = textureSampleGrad(t_water, s_aniso, vec2f(o.s / 9.3 + o.q * 0.050, t / 0.6 - F.flow.x * 4.0), vec2f(foot / 9.3, 0.0), vec2f(0.0, fy / 0.6));
   // a sheet of strands where it leaves the edge, torn into comets as it falls
-  let broken = smoothstep(0.1, 1.5, t);
+  let broken = smoothstep(0.4, 1.9, t);
   let much = max(o.give + (a.a + b.a - 1.0) * 1.3 * broken * sat(o.give * 4.0 - 0.1), 0.0);
-  // clear water bends over the edge; white threads begin in it, here sooner and there later
+  // clear water bends over the edge; white threads begin in it, here sooner and there later, and run together
   var sheet = 3.2 * a.b + 2.3 * d.b;
-  sheet *= smoothstep(0.0, 0.42, o.t * (0.40 + 0.80 * sat(sheet * 0.6)));
+  sheet *= smoothstep(0.10, 0.75, o.t * (0.25 + 1.10 * sat(sheet * 0.9 - 0.25)));
   let torn = 4.4 * a.r + 4.0 * b.r + 3.6 * c.g + 0.9 * a.b + 0.5 * d.b;
   let rho = mix(sheet, torn, broken) * much;
   // it stands out where much comes down

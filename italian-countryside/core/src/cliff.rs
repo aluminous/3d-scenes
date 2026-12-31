@@ -93,7 +93,8 @@ fn rock(x: f32, y: f32, steep: f32) -> (f32, f32) {
 pub const PARTS: [(f32, f32, f32); 6] =
     [(-14.8, 0.8, 0.9), (-9.3, 1.1, 1.2), (-2.6, 0.5, 0.6), (5.8, 1.5, 1.4), (11.6, 0.6, 0.8), (16.4, 0.8, 1.0)];
 /// Between them the edge is broken into ledges: how much higher each is than the edge on the whole, and how much farther in front.
-const LEDGES: [(f32, f32); 7] = [(1.1, -1.0), (0.2, 0.9), (-0.5, -0.9), (-0.9, 0.9), (0.5, -1.4), (-0.3, 1.1), (1.2, -0.6)];
+/// The outer ones are low, or the water would stand higher than its banks.
+const LEDGES: [(f32, f32); 7] = [(-0.7, -1.0), (0.3, 0.9), (-0.4, -0.9), (-0.8, 0.9), (0.6, -1.4), (0.1, 1.1), (-0.6, -0.6)];
 
 fn parting(s: f32) -> f32 {
     PARTS.iter().map(|(at, half, high)| high * smooth(1.9, 0.6, ((s - at) / half).abs())).fold(0.0, f32::max)

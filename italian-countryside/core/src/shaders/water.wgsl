@@ -84,6 +84,9 @@ fn web_noise(p: vec2f, foot: f32) -> f32 { return textureSampleLevel(t_noise, s_
   let along = fv / max(length(fv), 0.6) * select(0.0, 1.0, brook);
   let web = strung(fp, fv, select(9.0, 3.6, brook), fx, fy, along * 0.42);
   let fine = strung(fp + 3.0, fv * 1.1, select(2.6, 1.3, brook), fx, fy, along * 0.16); let tiny = strung(fp + 7.0, fv, 0.55, fx, fy, along * 0.06);
+  // the clear sheet that bends over the edge ends in strings, behind the white water: its churn tells how long it has been falling
+  let fallen = (churn - 0.80) * 5.0;
+  if (above && fallen > 0.24 + 0.60 * sat((web.a + fine.r - 1.0) * 1.7 + 0.5) + (grain(i.pos.xy) - 0.5) * 0.10) { discard; }
   let edge = smoothstep(0.25, 0.05, deep) * (0.05 + 0.25 * churn);
   let strings = select(web.a * 0.50 + fine.a * 0.32 + fine.r * 0.24 + tiny.b * 0.16, web.a * 0.36 + fine.a * 0.34 + web.r * 0.26 + tiny.b * 0.30, brook);
   let less = select(0.0, 0.10, brook);
