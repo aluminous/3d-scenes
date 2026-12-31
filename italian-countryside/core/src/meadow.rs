@@ -1,7 +1,7 @@
 //! What grows on the ground round the visitor. It is sown in tiles as they come near and always in the same way, in four
 //! layers: the closer, the denser.
 
-use crate::land::{Cover, Land};
+use crate::land::{Cover, Land, POOL};
 use crate::mesh::{Copy, Instance};
 use crate::noise::{Rng, fbm2, h2, mix, smooth};
 use crate::plants::{Plants, TALL};
@@ -180,6 +180,10 @@ fn plant(land: &Land, p: &Plants, layer: usize, at: Vec2, r: &mut Rng) -> Option
     let spots = 0.5 + 0.5 * fbm2(at / 1.7, 2, 51);
     let mut high = c.tall * r.range(0.72, 1.18) * mix(0.80, 1.22, spots);
     let mut chance = 1.0 - c.bare * 0.96 - c.wood * 0.6;
+    // a grazed slope is smooth from afar
+    if layer >= 2 {
+        chance *= smooth(0.11, 0.30, c.tall);
+    }
     if d < 2.3 {
         // on the track: some in its middle, more towards the edge
         let edge = smooth(1.45, 2.25, d + (spots - 0.5) * 0.5);
@@ -242,7 +246,9 @@ fn plant(land: &Land, p: &Plants, layer: usize, at: Vec2, r: &mut Rng) -> Option
 
     let tall = smooth(0.10, 0.45, high);
     let bloom = 0.5 + 0.5 * fbm2(at / 3.1, 3, 55);
-    let red = c.poppies * smooth(0.38, 0.66, bloom);
+    // where the spray reaches there are buttercups instead of poppies
+    let damp = smooth(95.0, 62.0, at.distance(vec2(POOL.x, POOL.z)));
+    let red = c.poppies * smooth(0.38, 0.66, bloom) * (1.0 - damp);
     let other = 0.5 + 0.5 * fbm2(at / 4.3 + 7.7, 3, 56);
     let white = c.daisies * smooth(0.40, 0.70, other);
     out.lean = vec2(r.s(), r.s()) * 0.05;
@@ -288,7 +294,7 @@ fn plant(land: &Land, p: &Plants, layer: usize, at: Vec2, r: &mut Rng) -> Option
             (out.tint, out.dry) = (Vec3::ONE, 0.15);
             return Some((any(&p.umbels, r), out));
         }
-        if pick(c.daisies * 0.050 * smooth(0.45, 0.7, 1.0 - other)) {
+        if pick(c.daisies * 0.050 * smooth(0.45, 0.7, 1.0 - other) + 0.17 * damp * smooth(0.36, 0.62, bloom)) {
             out.stretch = over(0.30);
             (out.tint, out.dry) = (Vec3::ONE, 0.0);
             return Some((any(&p.buttercups, r), out));

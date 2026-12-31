@@ -59,8 +59,8 @@ fn wet_at(p: vec3f) -> f32 {
 
 struct Rock { m: Mat, wet: f32 };
 
-// Layered grey rock with moss on its ledges. `n1`, `n2`: slow and faster noise at the place, as in `turf_at`.
-fn rock_at(p: vec3f, n: vec3f, dx: vec3f, dy: vec3f, n1: vec4f, n2: vec4f) -> Rock {
+// Layered grey rock with moss on its ledges. `n1`, `n2`: slow and faster noise at the place, as in `turf_at`; `mossy`: how much of it.
+fn rock_at(p: vec3f, n: vec3f, dx: vec3f, dy: vec3f, n1: vec4f, n2: vec4f, mossy: f32) -> Rock {
   var r = steep_mat(M_SCHIST, p, n, 8.0, dx, dy);
   let small = steep_mat(M_SCHIST, p + vec3f(3.1, 1.7, 5.3), n, 2.3, dx, dy);
   r.c = r.c * 0.55 + small.c * 0.55; r.n = r.n * 0.8 + small.n * 0.7; r.ao = min(r.ao, small.ao); r.h = 0.5 * (r.h + small.h);
@@ -73,7 +73,7 @@ fn rock_at(p: vec3f, n: vec3f, dx: vec3f, dy: vec3f, n1: vec4f, n2: vec4f) -> Ro
   r.c *= mix(1.0, 0.48, smoothstep(0.54, 0.72, stripe.r)); r.c = mix(r.c, vec3f(0.33, 0.32, 0.29), 0.45 * smoothstep(0.60, 0.80, stripe.b));
   let lichen = steep_mat(M_LICHEN, p, n, 3.4, dx, dy);
   r = over(r, lichen, 0.62 * smoothstep(0.42, 0.68, n1.b + (n2.g - 0.5) * 0.5));
-  let moss = smoothstep(0.22, 0.62, n.y + (n1.r - 0.5) * 0.7 + (r.ao - 0.8) * 0.5);
+  let moss = mossy * smoothstep(0.22, 0.62, n.y + (n1.r - 0.5) * 0.7 + (r.ao - 0.8) * 0.5);
   r.c = mix(r.c, mix(vec3f(0.050, 0.070, 0.018), vec3f(0.115, 0.125, 0.038), n2.r), moss * 0.92); r.rough = mix(r.rough, 0.95, moss);
   let wet = wet_at(p) * (1.0 - moss * 0.6);
   r.c *= mix(1.0, 0.40, wet); r.rough = mix(max(r.rough, 0.55), 0.24, wet);

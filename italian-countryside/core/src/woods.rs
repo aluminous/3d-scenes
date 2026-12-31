@@ -22,8 +22,8 @@ impl Planter<'_> {
     fn tree(&mut self, kinds: &[u16], p: Vec2, lo: f32, hi: f32) {
         let r = &mut self.r;
         let kind = kinds[r.below(kinds.len())];
-        let warm = r.f();
-        let light = r.range(0.80, 1.14);
+        let warm = 0.5 + 0.30 * r.s();
+        let light = r.range(0.86, 1.12);
         self.out.push((
             kind,
             Copy {
@@ -39,6 +39,13 @@ impl Planter<'_> {
                 reach: 5,
             },
         ));
+    }
+
+    /// The same in a wood, where only crowns show from afar: there the trees stand deeper, so that no stems are seen between them.
+    fn crowd(&mut self, kinds: &[u16], p: Vec2, lo: f32, hi: f32, deep: f32) {
+        self.tree(kinds, p, lo, hi);
+        let c = &mut self.out.last_mut().unwrap().1;
+        c.pos.y -= deep * c.scale;
     }
 
     /// Whether a crown of this width has room there.
@@ -128,7 +135,7 @@ pub fn plant(land: &Land, t: &Trees) -> Vec<(u16, Copy)> {
                     let dark = 0.5 + 0.5 * fbm2(p / 60.0, 2, 64);
                     let pick = w.r.f();
                     let kinds = if pick < 0.62 { &t.oaks } else if pick < 0.90 { &t.elms } else if dark > 0.55 { &t.cypresses } else { &t.pines };
-                    w.tree(kinds, p, 0.62, 1.02);
+                    w.crowd(kinds, p, 0.60, 1.08, 3.0 * smooth(34.0, 60.0, lane));
                 } else if luck > 1.0 - crowd * 0.22 && w.free(p, 1.0) {
                     w.tree(&t.bushes, p, 0.8, 1.4);
                 }
@@ -192,6 +199,20 @@ pub fn plant(land: &Land, t: &Trees) -> Vec<(u16, Copy)> {
         }
     }
 
+    // low bushes that sheep leave alone, on the slopes of the valley
+    for _ in 0..12000 {
+        let m = land.mark(land.track.len() as f32 - w.r.f() * 420.0);
+        let p = vec2(m.pos.x, m.pos.z) + vec2(w.r.s(), w.r.s()) * 130.0;
+        let (off, _) = land::valley(p);
+        let up = land.normal(p).y;
+        let dry = land.water(p).is_none_or(|deep| deep < -1.5);
+        if off < 7.0 || up < 0.60 || !dry || land.lane(p).abs() < 4.5 || land.cover_at(p).bare > 0.9 || fbm2(p / 13.0, 3, 69) < mix(0.06, 0.26, smooth(0.80, 0.95, up)) {
+            continue;
+        }
+        let kinds = if w.r.f() < 0.14 { &t.brooms } else { &t.bushes };
+        w.tree(kinds, p, 0.16, 0.50);
+    }
+
     // woods of the land beyond, a crown for several trees
     let (step, far) = (25.0, 3900.0);
     let n = (2.0 * far / step) as i32;
@@ -208,7 +229,7 @@ pub fn plant(land: &Land, t: &Trees) -> Vec<(u16, Copy)> {
             let steep = vec2(land.smooth_height(p + vec2(e, 0.0)) - y, land.smooth_height(p + vec2(0.0, e)) - y).length() / e;
             let luck = (h >> 20) as f32 / 4096.0;
             if luck < smooth(0.35, 0.8, land::wooded(p, steep)) * mix(1.0, 0.55, smooth(1800.0, far, r)) {
-                w.tree(&t.oaks, p, 1.25, 1.9);
+                w.crowd(&t.oaks, p, 1.25, 1.9, 3.4);
             } else if luck > 0.985 {
                 w.tree(&t.elms, p, 0.8, 1.2);
             }

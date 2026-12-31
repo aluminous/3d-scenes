@@ -31,7 +31,8 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
   let n = oct_dec(gn.xy);
   let rough = max(gn.z, 0.06);
   let cls = u32(gn.w * 3.0 + 0.5);
-  let ao = ga.a * textureSampleLevel(t_ao, s_clamp, i.uv, 0.0).r;
+  // blades and leaves already know how deep they stand
+  let ao = ga.a * mix(1.0, textureSampleLevel(t_ao, s_clamp, i.uv, 0.0).r, select(1.0, 0.45, cls == CLS_LEAF));
   let open = ge.a;
   let l = F.sun.xyz;
   let nl = dot(n, l);
@@ -63,7 +64,9 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
     c = e * (alb * front / PI + glow * (thin * back * halo * 0.34));
     // deep in the grass and in a crown the light has already passed other leaves
     let filtered = mix(vec3f(1.0, 1.08, 0.62), vec3f(1.0), sat(ao * ao * open + (1.0 - green) * 0.5));
-    c += (alb * amb + glow * ambient(-n) * (open * thin * 0.42)) * ao * filtered;
+    // pale straw passes on most of the light that it gets
+    let deep = ao / (1.0 - 0.75 * (1.0 - ao) * sqrt(alb));
+    c += (alb * amb + glow * ambient(-n) * (open * thin * 0.42)) * deep * filtered * 1.18;
     let sheen = max(1.25 - 1.35 * rough, 0.0);
     let ng = select(-n, n, dot(n, v) > 0.0);
     c += e * min(ggx(ng, v, l, rough, 0.04), 0.12) * sheen;

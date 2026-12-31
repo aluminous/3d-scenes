@@ -105,6 +105,7 @@ fn turf_at(p: vec2f, foot: f32) -> Turf {
   let n1 = textureSampleLevel(t_noise, s_rep, p * 0.021, max(log2(foot * 0.021 * 512.0), 0.0));
   let n2 = textureSampleLevel(t_noise, s_rep, p * 0.13 + 0.31, max(log2(foot * 0.13 * 512.0), 0.0));
   let n3 = textureSampleLevel(t_noise, s_rep, p * 0.0043 + 0.71, max(log2(foot * 0.0043 * 512.0), 0.0));
+  let tufts = textureSampleLevel(t_noise, s_rep, p * 0.052 + 0.17, max(log2(foot * 0.052 * 512.0), 0.0)).g;
 
   // what grows here
   var c: Cover;
@@ -138,6 +139,10 @@ fn turf_at(p: vec2f, foot: f32) -> Turf {
   var turf = mix(green, vec3f(0.215, 0.172, 0.078), dry * 0.85);
   turf = mix(turf, vec3f(0.42, 0.030, 0.012), sat(c.poppies * smoothstep(0.42, 0.72, n1.r + (n2.r - 0.5) * 0.4) * 0.42));
   turf = mix(turf, vec3f(0.42, 0.42, 0.33), sat(c.daisies * smoothstep(0.45, 0.8, n1.b + (n2.b - 0.5) * 0.5) * 0.12));
+  // what is left to grow stands in tussocks, with darker herbs between
+  let wild = smoothstep(0.16, 0.36, c.tall) * (1.0 - c.wheat);
+  turf = mix(turf, vec3f(0.030, 0.058, 0.015), wild * 0.62 * smoothstep(0.52, 0.66, n1.b * 0.62 + n2.r * 0.38));
+  turf *= mix(1.0, 0.50 + 1.05 * tufts, wild);
   let wheat = mix(vec3f(0.095, 0.140, 0.036), vec3f(0.335, 0.245, 0.098), sat(c.dry * 1.15 + (n1.r - 0.5) * 0.25)) * (0.88 + 0.24 * n2.g) * (1.0 - 0.45 * rows);
   turf = mix(turf, wheat, c.wheat);
   let forest = mix(vec3f(0.030, 0.052, 0.014), vec3f(0.052, 0.082, 0.020), n2.g);

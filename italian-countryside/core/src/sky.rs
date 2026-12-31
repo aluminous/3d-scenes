@@ -118,7 +118,7 @@ pub fn sun_at_ground(up: f32) -> Vec3 {
         let dt = len * 2.0 * a / n as f32;
         let h = (r * r + t * t + 2.0 * r * up * t).sqrt() - RG;
         let ray = vec3(0.005802, 0.013558, 0.0331) * (-h / 8.0).exp();
-        let mie = 0.01512 * (-h / 1.2).exp();
+        let mie = 0.01062 * (-h / 1.2).exp() + 0.1133 * (-h.max(0.0) / 0.30).exp();
         let oz = vec3(0.00065, 0.001881, 0.000085) * (1.0 - (h - 25.0).abs() / 15.0).max(0.0);
         od += (ray + mie + oz) * dt;
     }

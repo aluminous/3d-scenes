@@ -523,7 +523,7 @@ impl Land {
         c.wood = c.wood.max(wood);
         let near_fall = smooth(170.0, 100.0, p.distance(vec2(LIP.x, LIP.z)));
         let crag = smooth(0.95, 1.25, steep + 0.35 * (patch - 0.5)) * (1.0 - 0.75 * smooth(0.3, 0.7, broad));
-        c.bare = c.bare.max(smooth(1.45, 1.9, steep)).max(crag * 0.55).max(near_fall * smooth(0.8, 1.1, steep));
+        c.bare = c.bare.max(smooth(1.45, 1.9, steep)).max(crag * 0.55).max(near_fall * smooth(0.78, 1.02, steep + 1.1 * (patch - 0.66)));
         c.wood *= 1.0 - smooth(1.25, 1.7, steep);
         // stream, pool and their stones
         let (s, _) = stream_at(p);

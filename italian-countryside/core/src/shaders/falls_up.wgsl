@@ -2,6 +2,7 @@
 // water falls, so that the temporal filter follows it.
 @group(2) @binding(1) var t_veil: texture_2d<f32>;
 @group(2) @binding(2) var g_depth: texture_depth_2d;
+@group(2) @binding(3) var t_water: texture_2d<f32>;
 
 struct Out { @location(0) col: vec4f, @location(1) vel: vec4f };
 
@@ -13,22 +14,22 @@ struct Out { @location(0) col: vec4f, @location(1) vel: vec4f };
   let off = quarter();
   let q = vec2f(px - off) * 0.5; let b = vec2i(floor(q)); let f = fract(q);
   let last = top / 2;
-  var sum = vec4f(0.0); var all = 0.0; var falling = 0.0;
+  var sum = vec4f(0.0); var all = 0.0;
   for (var k = 0; k < 4; k++) {
     let o = vec2i(k & 1, k >> 1); let at = clamp(b + o, vec2i(0), last);
     let w2 = mix(1.0 - f, f, vec2f(o));
     let there = min(lin_z(max(textureLoad(g_depth, min(at * 2 + off, top), 0), 1e-6)), far);
     let w = (w2.x * w2.y + 1e-3) / (0.03 + abs(there / z - 1.0) * 6.0);
-    var c = textureLoad(t_veil, at, 0);
-    if (c.a > 1.5) { c.a -= 2.0; falling += w; }
-    sum += c * w; all += w;
+    sum += textureLoad(t_veil, at, 0) * w; all += w;
   }
   var o = Out(sum / all, vec4f(0.0));
-  if (falling > 0.5 * all) {
-    let ray = view_ray(i.uv); let dir = normalize(ray);
-    let at = curtain_at(F.cam.xyz, dir);
-    if (at > 0.0) {
-      let p = F.cam.xyz + dir * at;
+  // it falls wherever water comes over the edge, also where the rock shows through for a moment: whatever changed with the
+  // pattern would flicker
+  let ray = view_ray(i.uv); let len = length(ray); let dir = ray / len;
+  let at = curtain_at(F.cam.xyz, dir);
+  if (at > 0.0 && at < z * len + 2.0 && sum.a > 0.02 * all) {
+    let p = F.cam.xyz + dir * at;
+    if (p.y > F.fall.y && drop_at(p).give > 0.22) {
       let e = brink_at(p.x - F.lip.x);
       let t = max(fallen(p.y, e) - F.misc.y, 0.0);
       let was = vec3f(p.x, F.lip.y + e.x - 0.5 * GRAV * t * t, F.lip.z + e.y + e.w * t);

@@ -14,6 +14,8 @@ fn carried(p: vec2f, v: vec2f, size: f32, lod: f32) -> vec4f {
   return mix(x, y, abs(2.0 * a - 1.0));
 }
 
+fn web_noise(p: vec2f, foot: f32) -> f32 { return textureSampleLevel(t_noise, s_rep, p * 0.043, max(log2(foot * 0.043 * 512.0), 0.0)).r * 2.0 - 1.0; }
+
 @fragment fn fs(i: VO) -> GOut {
   let p = i.world.xz;
   let away = i.world - F.cam.xyz; let dist = length(away); let v = away / dist;
@@ -27,7 +29,12 @@ fn carried(p: vec2f, v: vec2f, size: f32, lod: f32) -> vec4f {
   let h0 = carried(p, speed, 5.0, lod).r + 0.45 * carried(p, speed * 1.2, 1.9, lod + 1.4).r;
   let hx = carried(p + vec2f(e, 0.0), speed, 5.0, lod).r + 0.45 * carried(p + vec2f(e, 0.0), speed * 1.2, 1.9, lod + 1.4).r;
   let hz = carried(p + vec2f(0.0, e), speed, 5.0, lod).r + 0.45 * carried(p + vec2f(0.0, e), speed * 1.2, 1.9, lod + 1.4).r;
-  let slope = vec2f(hx - h0, hz - h0) / e * (0.05 + 0.33 * rough);
+  // waves run out over the pool from where the water strikes, and die down on their way
+  let hit = vec2f(clamp(p.x, F.fall.x - F.lip.w, F.fall.x + F.lip.w), F.fall.z);
+  let far_off = distance(p, hit); let run = (p - hit) / max(far_off, 0.1);
+  let bend = web_noise(p, foot) * 5.0;
+  let swell = (cos(far_off * 2.1 - F.cam.w * 5.2 + bend) * 0.16 + cos(far_off * 3.7 - F.cam.w * 6.6 + bend * 1.7) * 0.10) * exp(-far_off / 17.0) * smoothstep(46.0, 40.0, far_off);
+  let slope = vec2f(hx - h0, hz - h0) / e * (0.05 + 0.33 * rough) + run * swell;
   let n = normalize(vec3f(-slope.x, 1.0, -slope.y));
 
   // what the light shows of the bed
@@ -48,7 +55,8 @@ fn carried(p: vec2f, v: vec2f, size: f32, lod: f32) -> vec4f {
   let fine = carried(p + 3.0, speed * 1.1, select(2.6, 1.3, brook), lod + select(1.2, 2.0, brook)); let tiny = carried(p + 7.0, speed, 0.55, lod + 3.2);
   let edge = smoothstep(0.25, 0.05, deep) * (0.05 + 0.25 * churn);
   let strings = select(web.a * 0.50 + fine.a * 0.32 + fine.r * 0.24 + tiny.b * 0.16, web.a * 0.36 + fine.a * 0.34 + web.r * 0.26 + tiny.b * 0.30, brook);
-  let foam = smoothstep(1.08 - churn * 0.74 - edge, 1.34 - churn * 0.62 - edge, strings);
+  let less = select(0.0, 0.11, brook);
+  let foam = smoothstep(1.08 + less - churn * 0.74 - edge, 1.34 + less - churn * 0.62 - edge, strings);
   // it is not flat, and water shows through it
   let lumpy = (0.40 + 0.62 * fine.r + 0.36 * web.r) * (0.62 + 0.62 * tiny.r);
   c = mix(c, vec3f(0.72, 0.77, 0.78) * min(lumpy, 1.05), foam * (0.55 + 0.42 * smoothstep(0.25, 0.75, fine.b * 0.5 + tiny.b * 0.5)));
@@ -60,6 +68,14 @@ fn carried(p: vec2f, v: vec2f, size: f32, lod: f32) -> vec4f {
     let far = 2.2 * k * k; let at = i.world + r * far;
     let h = textureLoad(t_near, vec2i(clamp(near_uv(at.xz), vec2f(0.001), vec2f(0.999)) * LAND_N), 0).r;
     open = min(open, sat((at.y - h) / (far * 0.10) + 0.5));
+  }
+  // the white water stands in the mirror of the pool
+  if (!brook && r.z < -0.02) {
+    let at = i.world + r * ((F.lip.z + 9.0 - i.world.z) / r.z);
+    let side = abs(at.x - F.lip.x) + (web.b - 0.5) * 9.0 + (fine.r - 0.5) * 8.0;
+    let shown = smoothstep(F.lip.w + 6.0, F.lip.w - 6.0, side) * step(at.y, F.lip.y);
+    open = max(open, shown * 0.72);
+    c = mix(c, vec3f(0.62, 0.68, 0.70) * (0.75 + 0.5 * web.r), shown * 0.52 * (1.0 - foam) * pow(1.0 - sat(dot(n, -v)), 3.0));
   }
   return g_out(c, 1.0, n, mix(0.07 + 0.10 * rough + 0.12 * smoothstep(0.02, 0.4, foot), 0.8, foam), CLS_WATER, foam, 1.0 - foam, open, velocity_of(i.pos.xy, i.prev));
 }

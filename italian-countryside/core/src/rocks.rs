@@ -142,12 +142,41 @@ impl Rocks {
             let m = land.mark(end - back);
             lay(&mut r, self.faces[k], vec2(m.pos.x, m.pos.z) + vec2(-m.dir.y, m.dir.x) * side, size, 1.0);
         }
+        // and on the slope from where the whole of the fall is seen
+        for (x, z, size, k) in [(106.6, -823.6, 0.62, 0), (109.4, -827.2, 0.95, 1), (104.0, -829.6, 0.8, 0), (113.6, -824.8, 0.5, 1), (101.0, -826.0, 0.45, 1), (108.0, -834.0, 1.1, 0)] {
+            lay(&mut r, self.faces[k], vec2(x, z), size, 1.05);
+        }
         for k in 0..110 {
             let m = land.mark(end - r.f() * 420.0);
             let side = if k % 2 == 0 { -1.0 } else { 1.0 };
             let p = vec2(m.pos.x, m.pos.z) + vec2(-m.dir.y, m.dir.x) * side * r.range(3.4, 22.0);
             let size = mix(0.06, 0.45, r.f().powi(3));
             lay(&mut r, self.boulders[k % 6], p, size, 0.4);
+        }
+
+        // bushes, ferns and rubble where the wall comes out of the ground
+        for (p, n) in wall.foot(land) {
+            let from_fall = (p.x - LIP.x).abs();
+            if from_fall < LIP_WIDE * 0.5 + 4.0 || r.f() < 0.25 {
+                continue;
+            }
+            let ahead = vec2(n.x, n.z).normalize_or(Vec2::Y);
+            for _ in 0..2 {
+                let q = vec2(p.x, p.z) + ahead * (0.2 + 4.5 * r.f() * r.f()) + ahead.perp() * r.s();
+                let luck = r.f();
+                let at = land.at(q);
+                if luck < 0.30 {
+                    let size = mix(0.10, 0.75, r.f().powi(2));
+                    let tint = grey(&mut r, 0.9);
+                    let c = Copy { pos: at - Vec3::Y * 0.3 * size, yaw: r.f() * 6.28, lean: vec2(r.s(), r.s()) * 0.3, scale: size, stretch: r.range(0.8, 1.1), tint, give: 0.0, ..Default::default() };
+                    out.push((self.boulders[r.below(6)], c));
+                } else if luck < 0.85 {
+                    let kinds = if luck < 0.36 { &trees.firs } else if luck < 0.42 { &trees.brooms } else { &trees.bushes };
+                    let green = vec3(r.range(0.8, 1.1), 1.0, r.range(0.75, 1.0)) * r.range(0.78, 1.08);
+                    let c = Copy { pos: at - Vec3::Y * 0.1, yaw: r.f() * 6.28, scale: r.range(0.14, 0.55), stretch: r.range(0.9, 1.15), tint: green, reach: 5, ..Default::default() };
+                    out.push((any(kinds, &mut r), c));
+                }
+            }
         }
 
         // on the wall

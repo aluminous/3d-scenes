@@ -19,10 +19,10 @@ fn cs_trans(@builtin(global_invocation_id) id: vec3u) {
   let d = lo + uv.x * (hi - lo);
   let mu = select(clamp((hh * hh - rho * rho - d * d) / (2.0 * r * d), -1.0, 1.0), 1.0, d < 1e-4);
   var od = vec3f(0.0);
-  let steps = 48.0;
+  let steps = 56.0;
   for (var i = 0.5; i < steps; i += 1.0) {
-    let t = d * i / steps;
-    od += medium(sqrt(r * r + t * t + 2.0 * r * mu * t) - RG).ext * (d / steps);
+    let t = d * sq(i / steps);
+    od += medium(sqrt(r * r + t * t + 2.0 * r * mu * t) - RG).ext * (d * 2.0 * i / (steps * steps));
   }
   textureStore(out, id.xy, vec4f(exp(-od), 1.0));
 }
@@ -48,8 +48,8 @@ fn cs_ms(@builtin(global_invocation_id) id: vec3u) {
     var tr = vec3f(1.0); var l = vec3f(0.0); var f = vec3f(0.0);
     let steps = 20.0;
     for (var i = 0.5; i < steps; i += 1.0) {
-      let dt = len / steps;
-      let p = vec3f(0.0, r, 0.0) + d * (i * dt);
+      let dt = len * 2.0 * i / (steps * steps);
+      let p = vec3f(0.0, r, 0.0) + d * (len * sq(i / steps));
       let pr = length(p);
       let m = medium(pr - RG);
       let sc = m.ray + m.mie;

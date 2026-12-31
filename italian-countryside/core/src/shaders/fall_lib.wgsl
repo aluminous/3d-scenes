@@ -35,3 +35,18 @@ fn curtain_at(o: vec3f, dir: vec3f) -> f32 {
 
 // For how long the water at a height has been falling.
 fn fallen(y: f32, b: vec4f) -> f32 { return sqrt(max(F.lip.y + b.x - y, 0.0) * 2.0 / GRAV); }
+
+fn thick(t: f32) -> f32 { return 0.30 + 0.34 * t + 0.09 * t * t; } // half of it, in metres
+
+struct Drop { s: f32, t: f32, q: f32, give: f32 };
+fn drop_at(p: vec3f) -> Drop {
+  let s = p.x - F.lip.x;
+  // streams lean and widen as they fall, and close up the gaps between them
+  let t0 = sqrt(max(F.lip.y - p.y, 0.0) * 2.0 / GRAV);
+  let lean = (textureSampleLevel(t_water, s_rep, vec2f(s * 0.013 + 0.13, t0 * 0.07), 2.0).a - 0.5) * 4.6 * min(t0 * 0.35, 1.0);
+  let u = s / (1.0 + 0.040 * t0) + lean;
+  let b = brink_at(u); let r = 0.25 + 0.75 * t0;
+  let give = b.z * mix(0.5, 0.2, sat(t0 * 0.4)) + mix(0.25, 0.4, sat(t0 * 0.4)) * (brink_at(u - r).z + brink_at(u + r).z);
+  let t = fallen(p.y, b);
+  return Drop(u, t, (p.z - F.lip.z - b.y - b.w * t) / thick(t), give);
+}

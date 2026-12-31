@@ -101,13 +101,19 @@ struct Light { vp: mat4x4f };
     m = over(m, road, track);
     thin *= 1.0 - track;
   }
-  let rocky = max(cliff, bare - fallow);
+  // on slopes it shows in slabs between the grass
+  let slope = smoothstep(0.93, 0.84, n.y);
+  let rocky = max(cliff, mix(bare, smoothstep(0.42, 0.62, bare * 0.70 + (n2.b - 0.5) * 0.75 + (n1.r - 0.5) * 0.45), slope) - fallow);
   if (rocky > 0.0) {
     // washed stones where it is flat, and rock where it is steep
     var r = flat_mat(M_GRAVEL, p, 1.6, dx, dy, n1.g); let coarse = flat_mat(M_STONES, p, 3.4, dx, dy, n2.r);
     r = over(r, coarse, smoothstep(0.35, 0.65, n1.r));
     r.c = mix(r.c, vec3f(lum(r.c)), 0.55); r.c = r.c * (0.35 + 1.1 * r.h) * vec3f(0.86, 0.86, 0.82) * mix(0.75, 1.2, n1.b);
-    let steep = rock_at(i.world, n, dx3, dy3, n1, n2);
+    var steep = rock_at(i.world, n, dx3, dy3, n1, n2, 0.62);
+    // it lies in steps, dark in their corners
+    let step = fract((i.world.y + 0.17 * i.world.x + (n1.r - 0.5) * 7.0 + (n2.r - 0.5) * 2.4) * 0.41);
+    let clear = smoothstep(0.42, 0.66, n1.g * 0.5 + n2.b * 0.5);
+    steep.m.c *= (0.42 + 0.34 * mix(0.75, smoothstep(0.0, 0.45, step), clear) + 0.24 * (n2.g - 0.3)) * vec3f(0.94, 0.975, 1.0);
     let flat_wet = max(wet_at(i.world), smoothstep(0.80, 0.97, bare) * 0.8) * 0.9;
     r.c *= mix(1.0, 0.45, flat_wet); r.rough = mix(r.rough, 0.25, flat_wet);
     let k = smoothstep(0.93, 0.80, n.y);

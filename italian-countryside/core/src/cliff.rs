@@ -50,8 +50,8 @@ pub struct Cliff {
     pub drawn: usize,
 }
 
-/// How far the rock stands out from the wall, in metres; `steep`: how much the land rises there on a metre.
-fn rock(x: f32, y: f32, steep: f32) -> f32 {
+/// How far the rock stands out from the wall, in metres, and how much of it there is; `steep`: how much the land rises there on a metre.
+fn rock(x: f32, y: f32, steep: f32) -> (f32, f32) {
     let warp = fbm2(vec2(x / 60.0, y / 60.0), 3, 201);
     // buttresses and gullies
     let a = fbm2(vec2(x / 36.0 + warp * 0.5, y / 150.0), 4, 202);
@@ -76,7 +76,7 @@ fn rock(x: f32, y: f32, steep: f32) -> f32 {
     d = mix(d, 0.9 + 0.22 * (d - 3.4), smooth(LIP_WIDE * 0.5 + 9.0, LIP_WIDE * 0.5 - 2.0, at));
     // it runs out in single crags where the slope is gentle enough for grass
     let near = smooth(0.85, 1.45, steep + 0.75 * warp + 0.35 * b) * smooth(REACH - 4.0, REACH - 24.0, at);
-    d.max(0.4) * near - 2.6 * (1.0 - near)
+    (d.max(0.4) * near - 2.6 * (1.0 - near), near)
 }
 
 /// Rocks that part the water at its edge: how far from the middle, half as wide as they are, how high.
@@ -129,13 +129,26 @@ fn surface(land: &Land) -> (usize, usize, Vec<Vec3>) {
             let steep = (ys[(k + 3).min(DEEP - 1)] - ys[k.saturating_sub(3)]) / ((k + 3).min(DEEP - 1) - k.saturating_sub(3)) as f32 * 2.0;
             (z0 - (k as f32 - 1.0 + t) * 0.5, steep)
         };
+        let mut first = None;
         for j in 0..=wall {
             let v = j as f32 / wall as f32;
             let y = mix(lo, *hi, v);
             let (z, steep) = reached(y);
             // the edge itself is always rock
-            let d = rock(x, y, steep + smooth(0.90, 0.97, v)) * (1.0 - 0.75 * smooth(0.93, 1.0, v));
+            let (d, whole) = rock(x, y, steep + smooth(0.90, 0.97, v));
+            let d = d * (1.0 - 0.75 * smooth(0.93, 1.0, v));
             out[j * cols + i] = vec3(x + n.x * d, y, z + n.y * d);
+            if whole > 0.75 && first.is_none() {
+                first = Some(j);
+            }
+        }
+        // from where it begins it goes straight down into the ground
+        if let Some(first) = first.filter(|j| *j < wall / 2) {
+            let from = out[first * cols + i];
+            for j in 0..first {
+                let p = &mut out[j * cols + i];
+                *p = vec3(from.x, p.y, from.z) + vec3(n.x, 0.0, n.y) * 0.12 * (from.y - p.y);
+            }
         }
         let edge = out[wall * cols + i];
         for (k, (back, below)) in OVER.iter().enumerate() {
@@ -198,6 +211,15 @@ impl Wall {
             [e.x.clamp(-4.0, 4.0), e.y.clamp(-5.0, 9.0) + 0.1, give, 2.3 + 1.2 * give]
         });
         (mid, table)
+    }
+
+    /// Where it comes out of the ground, from west to east, and which way it faces there.
+    pub fn foot(&self, land: &Land) -> Vec<(Vec3, Vec3)> {
+        let up = |i: usize| {
+            let k = (0..self.rows - 1 - OVER.len()).map(|j| j * self.cols + i).find(|k| self.points[*k].y > land.height(vec2(self.points[*k].x, self.points[*k].z)))?;
+            Some((self.points[k], self.normals[k]))
+        };
+        (0..self.cols).filter_map(up).collect()
     }
 
     /// Points where something could grow, and others for rocks that stick out: all, with which way they face.

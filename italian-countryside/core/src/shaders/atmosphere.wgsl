@@ -4,8 +4,10 @@
 const RG = 6360.0;
 const RT = 6460.0;
 const RAY = vec3f(0.005802, 0.013558, 0.0331);
-const MIE_S = 0.0145;   // summer haze over the valley: three times the clear-air value
+const MIE_S = 0.0100;   // twice the clear-air value
 const MIE_A = 0.00062;
+const HAZE = 0.11;      // the breath of fields and woods, which lies near the ground: hills lose their colour in it, the zenith does not
+const HAZE_H = 0.30;
 const OZO = vec3f(0.00065, 0.001881, 0.000085);
 const MIE_G = 0.78;
 
@@ -13,8 +15,9 @@ struct Medium { ray: vec3f, mie: f32, ext: vec3f };
 fn medium(h: f32) -> Medium {
   let r = RAY * exp(-h / 8.0);
   let m = exp(-h / 1.2);
+  let near = HAZE * exp(-max(h, 0.0) / HAZE_H);
   let o = OZO * max(0.0, 1.0 - abs(h - 25.0) / 15.0);
-  return Medium(r, MIE_S * m, r + (MIE_S + MIE_A) * m + o);
+  return Medium(r, MIE_S * m + near, r + (MIE_S + MIE_A) * m + near * 1.03 + o);
 }
 
 fn trans_uv(r: f32, mu: f32) -> vec2f {
