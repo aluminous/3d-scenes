@@ -1093,8 +1093,9 @@ impl Stands {
                 less = f32::MAX;
             } else {
                 // The narrower what is left, the sooner it falls, and the lower it stands. `broad`: a round one as large would be
-                // so wide
+                // so wide. The surface cuts all corners to the inside, so half a cell of that is not to be seen
                 let broad = 1.13 * cell * on.sqrt();
+                let broad = (broad - 0.55 * cell).max(0.35 * broad);
                 let slim = (broad / (4.5 * size)).clamp(1.3, 4.5);
                 let tall = slim * broad * (0.6 + 0.9 * soft(0.2, 0.8, firm(core)));
                 reach = reach.min(height + tall);
@@ -1373,21 +1374,23 @@ mod tests {
     }
 
     /// What little the ages have left of a wall stands no higher than it can: the narrower, the lower, and narrower toward the
-    /// top. A wide tower stands as before, and so does whatever goes on in the next piece.
+    /// top. A wide tower stands as before, and so does whatever goes on in the next piece. On a wider grid, from farther away,
+    /// they are drawn narrower, and then they are not higher for it.
     #[test]
     fn narrow_ones_stand_lower() {
         const LOW: usize = 10;
         const HIGH: usize = 60;
-        let n = [80, 20];
         // where the middle of each is, and half its width: two posts and a tower, all of them on the same low wall
         let all = [(8., 1.6), (22., 2.6), (44., 9.)];
-        for beyond in [false, true] {
-            let mut stands = Stands::new(n, 1., 0.5);
+        let mut close = [0; 3];
+        for (wider, beyond) in [(1, false), (1, true), (2, false)] {
+            let (n, cell) = ([80 / wider, 20 / wider], wider as f32);
+            let mut stands = Stands::new(n, cell, 0.5);
             let (mut tops, mut wide) = ([0; 3], [[0; 2]; 3]);
-            for k in 0..HIGH {
+            for k in (0..HIGH).step_by(wider) {
                 let mut now: Vec<f32> = (0..n[0] * n[1])
                     .map(|i| {
-                        let (x, y) = ((i % n[0]) as f32, (i / n[0]) as f32 - 9.5);
+                        let (x, y) = ((i % n[0]) as f32 * cell, (i / n[0]) as f32 * cell - 9.5);
                         let low = if k < LOW { (x - 1.5).min(56.5 - x).min(8.5 - y.abs()) } else { -9. };
                         all.iter().map(|(at, half)| half - (x - at).hypot(y)).fold(low, f32::max)
                     })
@@ -1396,9 +1399,10 @@ mod tests {
                 let thick: Vec<f32> = now.iter().map(next).collect();
                 stands.keep(&mut now, &thick, k as f32, |_| 0.5);
                 for (i, (at, half)) in all.iter().enumerate() {
-                    let on = (0..now.len()).filter(|p| now[*p] > 0. && ((p % n[0]) as f32 - at).abs() <= *half).count();
+                    let on = |p: &usize| now[*p] > 0. && ((p % n[0]) as f32 * cell - at).abs() <= *half;
+                    let on = (0..now.len()).filter(on).count();
                     if on > 0 {
-                        tops[i] = k + 1 - LOW;
+                        tops[i] = k + wider - LOW;
                     }
                     for (w, at) in wide[i].iter_mut().zip([LOW + 1, LOW + tops[0] - 1]) {
                         if k == at {
@@ -1412,9 +1416,12 @@ mod tests {
             assert_eq!(tops[2], all);
             if beyond {
                 assert_eq!(tops[1], all);
+            } else if wider > 1 {
+                assert!(tops[0] <= close[0] && tops[1] <= close[1], "{tops:?}");
             } else {
                 assert!((3..=9).contains(&tops[0]) && tops[1] > tops[0] + 2 && tops[1] < 30, "{tops:?}");
                 assert!(wide[1][1] < wide[1][0] && wide[2][0] == wide[2][1], "{wide:?}");
+                close = tops;
             }
         }
     }
