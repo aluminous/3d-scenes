@@ -18,6 +18,7 @@ const ABOUT = {
     { id: "place", default: 1 },
     { id: "view", name: "View", choices: [], changes: true },
     { id: "swell", name: "Swell", from: 0, to: 2, unit: "m", default: 1 },
+    { id: "surf", name: "Surf", from: 0.2, to: 1.6, default: 1 },
     { id: "sea", name: "Sea", from: 0, to: 1, words: [[0.3, "Calm"], [1, "Gale"]], default: 0.2 },
     { id: "map", name: "Map", own: true },
     { id: "lost", name: "Not on this page", own: true },
@@ -26,7 +27,7 @@ const ABOUT = {
   ],
   sections: [
     { name: "Place", controls: ["place", "view", "sea", "map", "lost"] },
-    { name: "Weather", controls: ["hour", "wind", "swell", ...Array.from({ length: 12 }, (_, i) => `s${i}`)] },
+    { name: "Weather", controls: ["hour", "wind", "swell", "surf", ...Array.from({ length: 12 }, (_, i) => `s${i}`)] },
     { name: "Terrain", controls: ["land"] },
     { name: "Performance", controls: ["resolution"] },
   ],
@@ -152,6 +153,13 @@ it("shows the choices that the scene has just now", async () => {
 it("names the unit of a slider", async () => {
   await page.click(".tabs button:text-is('Weather')");
   assert.equal(await page.innerText("[data-id=swell] output"), "1\u00a0m");
+});
+
+it("a slider reaches its end", async () => {
+  await page.click(".tabs button:text-is('Weather')");
+  await control("surf").locator("input").focus();
+  await page.keyboard.press("End");
+  assert.equal(await page.evaluate(() => is.surf), 1.6);
 });
 
 it("a slider can speak in words, and a page can put in something of its own", async () => {
