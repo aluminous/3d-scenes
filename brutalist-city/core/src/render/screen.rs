@@ -700,8 +700,8 @@ pub struct Context<'a> {
 }
 
 impl Screen {
-    /// `rays`: what these meet and what for, on a card that can trace them. `baked`: whether the city knows its light, see baked.rs. `gsr2`: whether that puts the frames together, and
-    /// `metalfx`: whether MetalFX does in its place.
+    /// `rays`: what these meet and what for, on a card that can trace them. `baked`: whether the city knows its light, see
+    /// baked.rs. `gsr2`: whether that puts the frames together, and `metalfx`: whether MetalFX does in its place.
     #[allow(clippy::too_many_arguments)] // everything comes together here
     pub fn new(
         gpu: &Gpu,

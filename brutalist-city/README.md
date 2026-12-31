@@ -85,7 +85,7 @@ The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limi
 `Traced::baked` is for those who want most of that look for about the price of a frame without rays. It takes the place of the four above: no ray goes out for a pixel. Buildings stand still, so rays look only once for how much light from all sides reaches each of their faces, and the lighting looks it up (`baked.rs`).
 
 - Every face outdoors has a tile in a large picture, with a texel in each corner at least and otherwise about one per meter. It holds the light of the sky, straight or thrown back by others, what sunny places throw back, and what lit windows shed.
-- A few tiles are filled in every frame (`Quality::baked` texels), the nearest stretch first, as far as 330 m away. What is not there yet is guessed, and the found light fades in.
+- A few tiles are filled in every frame (`Quality::baked` texels), the nearest stretch first, as far as 330 m away. What is not there yet is guessed, and the found light fades in. What a round of rays has found is smoothed within each face before it counts (`settle.wgsl`), and three more rounds follow when nothing else is due.
 - All of it is relative to how bright sky and sun are, so clouds and dusk need no new look. Rays go out again only when the sun has moved by 2 degrees, which is about eight minutes, or when clearly more or fewer windows are lit.
 - Sun and moon still throw their shadows through the shadow maps, which are sharper than one texel per meter. People, cars, trees and grass are lit as without rays, and so are rooms.
 

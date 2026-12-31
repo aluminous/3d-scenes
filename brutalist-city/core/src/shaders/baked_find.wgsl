@@ -10,8 +10,8 @@ fn city_vertex_baked(built: Built, @location(7) layer: f32, @location(8) place: 
     return corner;
 }
 
-/// The light that was found for this place on the face: square roots of that of the sky, and of sunny places and lit windows. Below 0 if
-/// nothing was found yet.
+/// The light that was found for this place on the face: square roots of that of the sky, and of sunny places and lit windows.
+/// Below 0 if nothing was found yet.
 fn baked_light(corner: Corner) -> vec2f {
     let layer = floor(corner.baked.z + 0.001);
     if layer < 0.0 || dither(corner.clip.xy, wrap(frame.number, 8.0)) >= (corner.baked.z - layer) * 1.02 {

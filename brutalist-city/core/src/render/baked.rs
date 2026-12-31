@@ -7,8 +7,8 @@
 //! picture belongs to a stretch of the city. In every frame some tiles of one stretch are filled, the nearest stretch first,
 //! until nothing is left to do. A stretch is worked on out of sight, and what was found is smoothed before it counts.
 //!
-//! Shaders: baking.wgsl fills the tiles, settle.wgsl smooths them, baked_find.wgsl looks them up while the city is painted, and all_round_baked.wgsl makes
-//! light of it.
+//! Shaders: baking.wgsl fills the tiles, settle.wgsl smooths them, baked_find.wgsl looks them up while
+//! the city is painted, and all_round_baked.wgsl makes light of it.
 
 use super::gpu::{BYTES, Gpu, Holds, LIGHT, Look, paint, part, slot, target, wgsl};
 use super::rays::{Rays, Traced};
