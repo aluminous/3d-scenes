@@ -41,13 +41,10 @@ pub struct Status {
     pub held: bool,
     pub exposure: f64,
     pub detail: String,
-    pub automatic: bool,
-    pub fps: f64,
 }
 
 impl Status {
-    /// `automatic`: the detail follows the speed of the machine, which takes `frame_ms` from one frame to the next.
-    pub fn of(engine: &Engine, automatic: bool, frame_ms: f64) -> Self {
+    pub fn of(engine: &Engine) -> Self {
         let (s, rig) = (&engine.s, &engine.rig);
         let name = |list: &[(&str, Mode)]| list.iter().find(|(_, m)| *m == rig.mode).map(|(n, _)| n.to_string());
         Status {
@@ -71,8 +68,6 @@ impl Status {
             held: rig.manual_focus.is_some(),
             exposure: s.ev,
             detail: TIERS.iter().find(|(_, t)| *t == s.tier).map(|(n, _)| n.to_string()).unwrap_or_default(),
-            automatic,
-            fps: 1000.0 / frame_ms,
         }
     }
 }

@@ -233,14 +233,6 @@ impl Tier {
             },
         }
     }
-
-    pub fn lower(self) -> Option<Tier> {
-        match self {
-            Tier::High => Some(Tier::Medium),
-            Tier::Medium => Some(Tier::Low),
-            Tier::Low => None,
-        }
-    }
 }
 
 /// What the page shows and lets people change.

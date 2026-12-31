@@ -167,6 +167,7 @@ impl Pace {
                     return Change::None;
                 }
                 (self.tier, self.step) = (tier, step);
+                self.best = self.best.max(tier); // it was not this tier that was too much
                 self.rest(30);
                 return if tier == was { Change::Step } else { Change::Tier };
             }
@@ -193,8 +194,9 @@ impl Pace {
                 && self.auto
                 && was < self.best
                 && self.calm >= LONG
-                && card.is_some_and(|c| c < 0.3 * beat)
+                && card.is_none_or(|c| c < 0.3 * beat)
             {
+                // where nobody can tell how busy the card is, only trying shows whether it manages; if it does not, `best` remembers
                 (self.tier, self.step, self.richer) = (was + 1, LEAST[was + 1] + 1, 0);
             } else {
                 return Change::None;
@@ -294,10 +296,39 @@ mod tests {
 
     #[test]
     fn a_passing_burden_does_not_lower_the_tier_for_good() {
+        for tells in [true, false] {
+            let mut p = Pace::new(2, None);
+            run(&mut p, 90.0, 10.0, tells);
+            assert!(p.tier < 2);
+            run(&mut p, 4.0, 90.0, tells);
+            assert_eq!((p.tier, p.step), (2, TOP), "the card tells: {tells}");
+        }
+    }
+
+    #[test]
+    fn a_card_that_does_not_tell_gets_one_try_at_a_richer_tier() {
         let mut p = Pace::new(2, None);
-        run(&mut p, 90.0, 10.0, true);
+        run(&mut p, 45.0, 120.0, false);
+        let found = p.tier;
+        assert!(found < 2);
+        for _ in 0..20 {
+            run(&mut p, 45.0, 30.0, false);
+            assert_eq!(p.tier, found);
+        }
+    }
+
+    #[test]
+    fn a_browser_that_holds_back_soon_after_a_richer_tier_is_not_held_against_it() {
+        let mut p = Pace::new(2, None);
+        run(&mut p, 90.0, 10.0, false);
+        while p.tier < 2 {
+            run(&mut p, 4.0, 1.0, false);
+        }
+        run_at(&mut p, 4.0, 60.0, false, 30.0);
+        run(&mut p, 4.0, 60.0, false);
+        run(&mut p, 90.0, 10.0, false);
         assert!(p.tier < 2);
-        run(&mut p, 4.0, 90.0, true);
+        run(&mut p, 4.0, 90.0, false);
         assert_eq!((p.tier, p.step), (2, TOP));
     }
 
