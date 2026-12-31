@@ -77,6 +77,48 @@ impl Mesh {
         self.idx.iter().map(|i| i.len() / 3).sum()
     }
 
+    /// The same shape from far away: what lies in one of `n` cells to a side becomes one point.
+    pub fn coarse(&self, n: f32) -> Mesh {
+        let at = |v: &Vertex| Vec3::from_array(v.pos);
+        let (lo, hi) = self.verts.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(at(v)), hi.max(at(v))));
+        let cell = (hi - lo).max_element() / n;
+        let mut points: std::collections::BTreeMap<[i32; 3], (u32, Vec3, Vec3, f32)> = Default::default();
+        let mut m = Mesh::default();
+        let to: Vec<u32> = self
+            .verts
+            .iter()
+            .map(|v| {
+                let key = ((at(v) - lo) / cell).floor().as_ivec3().to_array();
+                let next = points.len() as u32;
+                let p = points.entry(key).or_insert_with(|| {
+                    m.verts.push(*v);
+                    (next, Vec3::ZERO, Vec3::ZERO, 0.0)
+                });
+                p.1 += at(v);
+                p.2 += vec3(v.nrm[0] as f32, v.nrm[1] as f32, v.nrm[2] as f32);
+                p.3 += 1.0;
+                p.0
+            })
+            .collect();
+        for (k, sum, n, count) in points.values() {
+            let v = &mut m.verts[*k as usize];
+            v.pos = (*sum / *count).to_array();
+            v.nrm[..3].copy_from_slice(&unit(*n));
+        }
+        for (part, idx) in self.idx.iter().enumerate() {
+            let mut seen = std::collections::BTreeSet::new();
+            for t in idx.chunks_exact(3) {
+                let [a, b, c] = [to[t[0] as usize], to[t[1] as usize], to[t[2] as usize]];
+                let mut key = [a, b, c];
+                key.sort();
+                if a != b && b != c && c != a && seen.insert(key) {
+                    m.idx[part].extend([a, b, c]);
+                }
+            }
+        }
+        m
+    }
+
     pub fn put(&mut self, pos: Vec3, nrm: Vec3, side: f32, uv: Vec2, l: Look) -> u32 {
         let [x, y, z] = unit(nrm);
         self.verts.push(Vertex {

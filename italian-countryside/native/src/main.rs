@@ -6,6 +6,7 @@
 //! from there on. s=N stands on the track so many metres from its beginning and looks along it.
 //! To act like a visitor while the frames run: walk=right/forward walks, turn=right/up turns by so many degrees a second,
 //! ride=1 gets on the bicycle.
+//! --count tells what took the most triangles in the last frame, in thousands for the picture and for the shadows.
 //! --time tells how long each pass of a frame took on average over all but the first. --map draws the land from above, and
 //! --heights x0/z0/x1/z1 prints how high it is along a line, and --track 20 where the track is every 20 metres.
 
@@ -86,6 +87,7 @@ fn main() {
     let mut quality = Quality::high();
     let mut shots = vec![];
     let mut time = false;
+    let mut count = false;
     let mut assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -107,6 +109,7 @@ fn main() {
             "--map" => map::draw(&args.next().expect("a file")),
             "--heights" => map::heights(&args.next().expect("x0/z0/x1/z1")),
             "--track" => map::track(&args.next().expect("a number of metres")),
+            "--count" => count = true,
             "--time" => time = true,
             _ => shots.push(a),
         }
@@ -223,5 +226,8 @@ fn main() {
         }
         headless::save(path, [size.0, size.1], &headless::rgb(&headless::bytes(&device, &queue, &canvas, 0)));
         println!("{path}: {frames} frames in {:.2} s, {}", t.elapsed().as_secs_f32(), e.drawn());
+        if count {
+            print!("{}", e.most());
+        }
     }
 }

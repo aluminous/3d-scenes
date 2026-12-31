@@ -159,7 +159,9 @@ impl Meadow {
                 let hidden = n > 1 && vec2(off.x + s.half.x, off.z + s.half.z).length() < self.layers[n - 1].reach * share * 0.5;
                 if away < l.reach * share && !hidden && sight.sees_box(s.mid, s.half) {
                     for (kind, run) in &s.runs {
-                        lists.run(*kind, run.clone(), away.max([0.0, 5.0, 13.0][view]), 0);
+                        // half of it is enough to make the ground dark in the coarser shadows
+                        let run = if view == 2 { run.start..run.start + (run.len() as u32).div_ceil(2) } else { run.clone() };
+                        lists.run(*kind, run, away.max([0.0, 5.0, 13.0][view]), 0);
                     }
                 }
             }

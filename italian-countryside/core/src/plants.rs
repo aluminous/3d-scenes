@@ -308,6 +308,7 @@ pub fn grow(stage: &mut Stage) -> Plants {
         Tuft { blades: 18, pieces: 6, tall: TALL[2], wide: 0.080, half: 0.0026, lean: 0.30, curl: 1.25 },
     ];
     for (k, t) in sorts.iter().enumerate() {
+        stage.name = "grass";
         let s = 40 * k as u32;
         for v in 0..4 {
             let near = tuft(s + v, t, t.blades, t.pieces, 1.0);
@@ -315,22 +316,26 @@ pub fn grow(stage: &mut Stage) -> Plants {
             let far = tuft(s + v, t, t.blades / 2, 2, 1.8);
             p.grass[k][0].push(stage.kind(vec![(near, 5.0), (mid, 13.0), (far, 1e9)]));
         }
+        stage.name = "grass farther off";
         for v in 0..3 {
             let wide = Tuft { blades: 15, wide: 0.30, half: t.half * 2.6, ..*t };
             let a = tuft(s + 10 + v, &wide, 15, 2, 1.0);
             let b = tuft(s + 10 + v, &wide, 10, 1, 1.6);
             p.grass[k][1].push(stage.kind(vec![(a, 34.0), (b, 1e9)]));
         }
+        stage.name = "grass far off";
         for v in 0..3 {
             let broad = Tuft { blades: 9, wide: 0.75, half: t.half * 9.0, ..*t };
             p.grass[k][2].push(stage.kind(vec![(tuft(s + 20 + v, &broad, 9, 1, 1.0), 1e9)]));
         }
     }
     let far = [4.5, 12.0, 1e9];
+    stage.name = "pebbles";
     for (k, layer) in [(0, 0), (1, 5)] {
         p.pebbles[k] = (0..5).map(|v| stage.kind(vec![(pebble(950 + v, 2, layer), 3.0), (pebble(950 + v, 1, layer), 9.0), (pebble(950 + v, 0, layer), 1e9)])).collect();
     }
     for s in 0..4u64 {
+        stage.name = "flowers and tall grasses";
         let mut three = |make: &mut dyn FnMut(usize) -> Mesh| stage.kind((0..3).map(|f| (make(f), far[f])).collect());
         p.oats.push(three(&mut |f| seeds(&mut Rng::new(700 + s), OAT, 4, 0.72, 0.21, f)));
         p.brome.push(three(&mut |f| seeds(&mut Rng::new(720 + s), BROME, 4, 0.55, 0.17, f)));
@@ -366,11 +371,15 @@ pub fn grow(stage: &mut Stage) -> Plants {
                 m.disc(BUTTERCUP[r.below(2)], at, face, r.range(0.010, 0.0135), 0.45, [6, 4, 4][f], l);
             })
         }));
+        stage.name = "wheat";
         p.wheat[0].push(stage.kind(vec![(wheat(860 + s, 6, 0.10, 0), 5.0), (wheat(860 + s, 6, 0.10, 1), 1e9)]));
+        stage.name = "wheat farther off";
         p.wheat[1].push(stage.kind(vec![(wheat(870 + s, 10, 0.33, 1), 24.0), (wheat(870 + s, 10, 0.33, 2), 1e9)]));
+        stage.name = "wheat far off";
         p.wheat[2].push(stage.kind(vec![(wheat(880 + s, 9, 0.80, 2), 1e9)]));
     }
     // farther off a few larger flowers stand for many
+    stage.name = "bunches of flowers";
     for (k, (n, wide, size)) in [(7, 0.55, 0.075), (6, 1.1, 0.16)].into_iter().enumerate() {
         let red = bunch(900 + k as u64, n, wide, 0.55, |m, r, at, phase| {
             let face = vec3(r.range(-0.7, 0.7), 1.0, r.range(-0.7, 0.7));

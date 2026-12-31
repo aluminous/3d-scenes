@@ -488,6 +488,7 @@ const FAR: [f32; 5] = [15.0, 50.0, 125.0, 310.0, 1e9];
 
 pub fn grow_all(stage: &mut Stage) -> Trees {
     let mut t = Trees::default();
+    stage.name = "trees";
     let mut add = |s: &Sort, seed: u64, portraits: &mut Vec<Portrait>| {
         let first = portraits.len() as u8 * PICTURES;
         let mut r = Rng::new(seed + 500);

@@ -32,7 +32,7 @@ mod wgsl;
 mod woods;
 
 pub use camera::Camera;
-pub use engine::{Engine, HOURS, Quality, Settings};
+pub use engine::{Engine, HOURS, Quality, Settings, Sounds};
 pub use glam;
 pub use timer::Timer;
 pub use visitor::{Input, Shot, VIEWS, View, camera};

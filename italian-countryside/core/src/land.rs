@@ -7,6 +7,7 @@
 //! What is computed here for the plants is computed again in `land.wgsl` for the ground, and both have to agree.
 
 use crate::noise::*;
+use std::future::Future;
 use glam::{Vec2, Vec3, vec2, vec3};
 
 /// Cells along each side of both height maps.
@@ -320,7 +321,17 @@ pub fn crop(id: u32) -> Cover {
 }
 
 impl Land {
+    /// The land without any pause.
     pub fn build() -> Self {
+        let work = std::pin::pin!(Self::raise(async |_| ()));
+        match work.poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+            std::task::Poll::Ready(land) => land,
+            std::task::Poll::Pending => unreachable!("nothing here waits"),
+        }
+    }
+
+    /// The same bit by bit: `tick` hears how much is done, from 0 to 1.
+    pub async fn raise(mut tick: impl AsyncFnMut(f32)) -> Self {
         let mut land = Self { near: vec![], far: vec![], lane: vec![], cover: vec![], track: vec![], rest: Vec2::ZERO };
         // the track, first without heights
         let mut line = vec![];
@@ -384,6 +395,9 @@ impl Land {
         land.lane = vec![LANE_FAR; N * N];
         land.near = vec![0.0; N * N];
         for y in 0..N {
+            if y % 128 == 64 {
+                tick(0.40 * y as f32 / N as f32).await;
+            }
             for x in 0..N {
                 let (k, p) = (y * N + x, near_place(x, y));
                 let mut h = shape(p);
@@ -408,15 +422,43 @@ impl Land {
                 land.near[k] = h;
             }
         }
-        land.far = (0..N * N).map(|k| shape(far_place(k % N, k / N))).collect();
-        land.cover = (0..N * N)
-            .map(|k| {
-                let (x, y) = (k % N, k / N);
+        // far off, every other cell is enough, and lies between its neighbours
+        let coarse = |x: usize, y: usize| {
+            let p = far_place(x, y);
+            p.x.abs().max(p.y.abs()) > 0.42 * FAR_HALF && x + 1 < N && y + 1 < N
+        };
+        land.far = vec![0.0; N * N];
+        for y in 0..N {
+            if y % 128 == 64 {
+                tick(0.40 + 0.35 * y as f32 / N as f32).await;
+            }
+            for x in 0..N {
+                if x % 2 == 0 && y % 2 == 0 || !coarse(x, y) {
+                    land.far[y * N + x] = shape(far_place(x, y));
+                }
+            }
+        }
+        for y in 0..N {
+            for x in 0..N {
+                if (x % 2 == 1 || y % 2 == 1) && coarse(x, y) {
+                    let (l, r) = (x - x % 2, x + x % 2);
+                    let (u, d) = ((y - y % 2) * N, (y + y % 2) * N);
+                    land.far[y * N + x] = 0.25 * (land.far[u + l] + land.far[u + r] + land.far[d + l] + land.far[d + r]);
+                }
+            }
+        }
+        land.cover.reserve_exact(N * N);
+        for y in 0..N {
+            if y % 128 == 64 {
+                tick(0.75 + 0.25 * y as f32 / N as f32).await;
+            }
+            for x in 0..N {
                 let at = |x: usize, y: usize| land.near[y.min(N - 1) * N + x.min(N - 1)];
                 let slope = vec2(at(x + 1, y) - at(x.saturating_sub(1), y), at(x, y + 1) - at(x, y.saturating_sub(1))) / (2.0 * NEAR_STEP);
-                land.grown(near_place(x, y), land.lane[k], slope.length())
-            })
-            .collect();
+                let cover = land.grown(near_place(x, y), land.lane[y * N + x], slope.length());
+                land.cover.push(cover);
+            }
+        }
         land
     }
 
@@ -461,9 +503,9 @@ impl Land {
         let slope = smooth(-345.0, -400.0, p.y) * smooth(-250.0, -170.0, into + 40.0 * (broad - 0.5));
         let rough = Cover { tall: 0.34 + 0.30 * patch, dry: 0.30 + 0.35 * broad, daisies: 0.55 * patch, tone: 0.45, ..Default::default() };
         c = blend(c, rough, slope);
-        let (off, _) = valley(p);
+        let low = valley(p);
         let alp = Cover { tall: 0.28 + 0.24 * patch, dry: 0.08 + 0.14 * broad, daisies: 0.75 * patch, tone: 0.2, ..Default::default() };
-        c = blend(c, alp, smooth(14.0, -4.0, off));
+        c = blend(c, alp, smooth(14.0, -4.0, low.0));
         // verges
         let verge = (1.0 - smooth(3.4, 5.6, d)) * mix(1.0, 0.25, hill) * mix(1.0, 0.55, slope);
         let lush = Cover {
@@ -476,7 +518,8 @@ impl Land {
         };
         c = blend(c, lush, verge);
         // woods on steep ground and in patches; rock where it is steeper still
-        let wood = wooded(p, steep) * smooth(mix(7.0, 2.2, grove(p)), mix(14.0, 4.4, grove(p)), d);
+        let grove = grove_at(low);
+        let wood = wooded_at(p, steep, into, low) * smooth(mix(7.0, 2.2, grove), mix(14.0, 4.4, grove), d);
         c.wood = c.wood.max(wood);
         let near_fall = smooth(170.0, 100.0, p.distance(vec2(LIP.x, LIP.z)));
         let crag = smooth(0.95, 1.25, steep + 0.35 * (patch - 0.5)) * (1.0 - 0.75 * smooth(0.3, 0.7, broad));
@@ -616,6 +659,9 @@ fn spline(v: &[f32], q: Vec2) -> f32 {
 
 /// How much of a place is wood.
 pub fn wooded(p: Vec2, steep: f32) -> f32 {
+    wooded_at(p, steep, front(p).0, valley(p))
+}
+fn wooded_at(p: Vec2, steep: f32, into: f32, valley: (f32, f32)) -> f32 {
     let r = p.length();
     let patch = fbm2(p / 210.0, 4, 61) + 0.35 * fbm2(p / 70.0, 3, 62);
     let hills = smooth(0.13, 0.20, patch - 0.10 + 0.26 * smooth(500.0, 1800.0, r) * smooth(0.10, 0.45, steep));
@@ -623,19 +669,20 @@ pub fn wooded(p: Vec2, steep: f32) -> f32 {
     // the hill, the plain and the pastures stay open
     let open = smooth(330.0, 230.0, (p - vec2(-60.0, -200.0)).length()).max(smooth(250.0, 330.0, p.y) * smooth(420.0, 300.0, p.x.abs()));
     // single groves gather into the wood that covers the mountain
-    let (into, _) = front(p);
     let mountain = smooth(-0.05, 0.16, patch + 0.50 * smooth(-90.0, 50.0, into) - 0.34) * smooth(520.0, 380.0, into) * smooth(-200.0, -80.0, into);
-    let (off, _) = valley(p);
-    let grove = grove(p);
-    let floor = smooth(9.0, -3.0, off + 14.0 * patch) * (1.0 - grove);
+    let grove = grove_at(valley);
+    let floor = smooth(9.0, -3.0, valley.0 + 14.0 * patch) * (1.0 - grove);
     let fall = smooth(74.0, 48.0, p.distance(vec2(LIP.x, LIP.z + 24.0)));
     ((hills.max(slopes) * (1.0 - open)).max(slopes * 0.9).max(mountain).max(grove * 0.92)) * (1.0 - fall.max(floor)) * smooth(1.75, 1.25, steep)
 }
 
 /// Metres into the mountain from its foot, and how high it rises there.
 fn front(p: Vec2) -> (f32, f32) {
-    let ahead = (table(FRONT, p.x + 40.0)[1] - table(FRONT, p.x - 40.0)[1]) / 80.0;
     let [_, foot, high] = table(FRONT, p.x);
+    if p.y - foot > 460.0 {
+        return (-400.0, high); // nowhere near it
+    }
+    let ahead = (table(FRONT, p.x + 40.0)[1] - table(FRONT, p.x - 40.0)[1]) / 80.0;
     // spurs with hollows between them
     let foot = foot + 62.0 * fbm2(vec2(p.x / 190.0, 0.5), 3, 31);
     ((foot - p.y) / (1.0 + ahead * ahead).sqrt(), high)
@@ -650,7 +697,9 @@ pub fn valley(p: Vec2) -> (f32, f32) {
 
 /// Where the track goes through a wood on the floor of the valley.
 pub fn grove(p: Vec2) -> f32 {
-    let (off, t) = valley(p);
+    grove_at(valley(p))
+}
+fn grove_at((off, t): (f32, f32)) -> f32 {
     smooth(3.35, 3.75, t) * smooth(6.5, 6.0, t) * smooth(26.0, 6.0, off)
 }
 
@@ -697,7 +746,6 @@ pub fn shape(p: Vec2) -> f32 {
             h += high * up + gully * (4.0 * t * (1.0 - t)).min(1.0) + 0.10 * back.min(900.0) + 13.0 * fbm2(p / 130.0, 3, 34) * smooth(0.0, 120.0, back);
         }
     }
-    let (foot, ahead) = scarp_foot(p.x);
     let aside = (p.x - LIP.x).abs();
     // the river comes to the edge down a high valley
     let back = (LIP.z - p.y).max(0.0);
@@ -713,6 +761,10 @@ pub fn shape(p: Vec2) -> f32 {
     let water = stream_level(t);
     let (off, along_it) = valley(p);
     let last = (VALLEY.len() - 1) as f32;
+    if off >= 260.0 && s >= 90.0 {
+        return h;
+    }
+    let (foot, ahead) = scarp_foot(p.x);
     if off < 260.0 && along_it < last {
         let i = (along_it as usize).min(VALLEY.len() - 2);
         let steep = mix(VALLEY[i][3], VALLEY[i + 1][3], along_it - i as f32);
@@ -737,6 +789,9 @@ pub fn shape(p: Vec2) -> f32 {
         h = mix(h, smin(h, bank, 1.2), front * smooth(90.0, 60.0, s));
     }
     let q = p - vec2(POOL.x, POOL.z);
+    if q.length_squared() > 130.0 * 130.0 {
+        return h;
+    }
     let aside = s;
     let s = (q.length() * (1.0 + 0.10 * (q.y.atan2(q.x) * 3.0).sin()) + 4.5 * fbm2(p / 13.0, 2, 46)).max(0.0);
     if s < 90.0 && front > 0.0 {

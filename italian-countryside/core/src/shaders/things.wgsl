@@ -192,16 +192,16 @@ fn paint(k: u32) -> vec4f {
 
 @fragment fn fs_solid(i: VO) -> GOut {
   let uv = i.uv * 16.0;
+  let c = textureSample(t_mat_c, s_aniso, uv, i.layer);
+  let m = textureSample(t_mat_n, s_aniso, uv, i.layer);
+  let line = fwidth(uv.y * 14.0);
   if (i.layer == 15u) {
     let k = u32(uv.x * 16.0);
     let c = paint(k);
     // the boards of a shutter
-    let line = fwidth(uv.y * 14.0);
     let board = select(1.0, mix(0.62 + 0.5 * fract(uv.y * 14.0), 0.87, sat(line * 1.5)), k == 5u);
     return g_out(c.rgb * board * i.tint.rgb, i.more.x, normalize(i.nrm), c.a, CLS_SOLID, 0.0, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
   }
-  let c = textureSample(t_mat_c, s_aniso, uv, i.layer);
-  let m = textureSample(t_mat_n, s_aniso, uv, i.layer);
   let n0 = normalize(i.nrm); let b = cross(n0, i.side); let d = m.xy * 2.0 - 1.0;
   let n = normalize(n0 + (i.side * d.x + b * d.y) * select(1.0, 1.7, i.layer == 7u));
   var alb = c.rgb * c.rgb * i.tint.rgb;

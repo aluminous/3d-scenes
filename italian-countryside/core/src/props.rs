@@ -521,6 +521,7 @@ fn beside(land: &Land, from: f32, to: f32, step: f32, off: f32) -> Vec<(Vec3, Ve
 }
 
 pub fn place(stage: &mut Stage, land: &Land) -> Vec<(u16, Copy)> {
+    stage.name = "buildings, fences and poles";
     let mut out = vec![];
     let mut r = Rng::new(4711);
     let old = |r: &mut Rng| vec3(1.0, 0.97, 0.92) * r.range(0.85, 1.2);

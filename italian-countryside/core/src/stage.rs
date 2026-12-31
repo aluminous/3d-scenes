@@ -26,11 +26,14 @@ struct Kind {
     width: f32,
     /// Number of its first level among all levels.
     slot: usize,
+    name: &'static str,
 }
 
 /// All meshes, while they are made.
 #[derive(Default)]
 pub struct Stage {
+    /// What the next kinds are called in a log.
+    pub name: &'static str,
     verts: Vec<Vertex>,
     idx: Vec<u32>,
     kinds: Vec<Kind>,
@@ -57,7 +60,7 @@ impl Stage {
             .collect();
         let slot = self.slots;
         self.slots += levels.len();
-        self.kinds.push(Kind { levels, ball, width, slot });
+        self.kinds.push(Kind { levels, ball, width, slot, name: self.name });
         self.kinds.len() as u16 - 1
     }
 
@@ -262,6 +265,26 @@ impl World {
             self.draws[v].sort_by_key(|d| d.part);
         }
         g.queue.write_buffer(&self.listed, 0, bytemuck::cast_slice(&self.all));
+    }
+
+    /// What took the most triangles in the last frame, by name and level: thousands in the picture, and in the shadow maps drawn anew.
+    pub fn most(&self) -> String {
+        let mut all: Vec<(String, [usize; 2])> = vec![];
+        for (v, draws) in self.draws.iter().enumerate() {
+            for d in draws {
+                let owner = self.kinds.iter().find_map(|k| {
+                    let n = k.levels.iter().position(|l| l.parts[d.part] == d.idx && l.base == d.base)?;
+                    Some(format!("{} {n}", k.name))
+                });
+                let (name, n) = (owner.unwrap_or_default(), d.idx.len() / 3 * d.listed.len());
+                match all.iter_mut().find(|a| a.0 == name) {
+                    Some(a) => a.1[v.min(1)] += n,
+                    None => all.push((name, if v == 0 { [n, 0] } else { [0, n] })),
+                }
+            }
+        }
+        all.sort_by_key(|a| std::cmp::Reverse(a.1[0] + a.1[1]));
+        all.iter().take(26).map(|(name, [a, b])| format!("{:>8} {:>8}  {name}\n", a / 1000, b / 1000)).collect()
     }
 
     /// `view`: 0 the picture, then the shadows. The land's group has to be bound.

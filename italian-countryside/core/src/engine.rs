@@ -53,19 +53,36 @@ pub struct Quality {
     /// Share of the grass and flowers that is sown, and how far they reach.
     pub thick: f32,
     pub reach: f32,
+    /// How finely trees and everything else is drawn, as a share of the finest.
+    pub fine: f32,
 }
 
 impl Quality {
     /// Phones and small integrated graphics.
     pub fn low() -> Self {
-        Self { scale: 0.75, shadow: 1024, less: 1, thick: 0.45, reach: 0.7 }
+        Self { scale: 0.75, shadow: 1024, less: 1, thick: 0.45, reach: 0.7, fine: 0.5 }
     }
     pub fn medium() -> Self {
-        Self { scale: 0.85, shadow: 1536, less: 0, thick: 0.7, reach: 0.85 }
+        Self { scale: 0.85, shadow: 1536, less: 0, thick: 0.7, reach: 0.85, fine: 0.7 }
     }
     pub fn high() -> Self {
-        Self { scale: 1.0, shadow: 2048, less: 0, thick: 1.0, reach: 1.0 }
+        Self { scale: 1.0, shadow: 2048, less: 0, thick: 1.0, reach: 1.0, fine: 1.0 }
     }
+}
+
+/// How loud everything is where the visitor is, each from 0 to 1 but for the last ones.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sounds {
+    pub falls: f32,
+    pub brook: f32,
+    /// Leaves overhead.
+    pub wood: f32,
+    /// Crickets and larks: how near the ground is.
+    pub grass: f32,
+    /// How fast the bicycle rolls and how fast the visitor walks, in metres a second, and whether that is on the gravel.
+    pub wheels: f32,
+    pub steps: f32,
+    pub track: f32,
 }
 
 pub struct Engine {
@@ -88,6 +105,8 @@ pub struct Engine {
     post: Post,
     t: Targets,
     quality: Quality,
+    /// Share of the small detail that is kept for now, to go easy on the graphics card.
+    trim: f32,
     pub camera: Camera,
     pub settings: Settings,
     time: f64,
@@ -129,7 +148,7 @@ impl Engine {
         let s = Shared::new(&g, &mips);
         let sky = Sky::new(&g, &s, &mips);
         tick(0.03, "Raising the hills").await;
-        let land = Land::build();
+        let land = Land::raise(async |k| tick(0.03 + 0.07 * k, "Raising the hills").await).await;
         let loader = Loader::new(&g);
         let ground = loader.ground(&g, &mips, pictures, q.less, async |k| tick(0.10 + 0.30 * k, "Spreading gravel and soil").await).await;
         let plants = loader.plants(&g, &mips, pictures, q.less, async |k| tick(0.40 + 0.15 * k, "Gathering leaves and flowers").await).await;
@@ -188,6 +207,7 @@ impl Engine {
             post,
             t,
             quality: q,
+            trim: 1.0,
             camera,
             settings: Settings::default(),
             time: 0.0,
@@ -241,7 +261,7 @@ impl Engine {
         // whole turns of each pattern, so that it stays exact however long the page is open
         let turn = |every: f64| (self.time / every).fract() as f32;
         f.flow = vec4(turn(2.4), turn(1.7), 46.0 * turn(46.0 / 2.6), 46.0 * turn(46.0 / (0.8 + 5.0 * 0.35)));
-        f.reach = meadow::reach(self.quality.reach).into();
+        f.reach = meadow::reach(self.quality.reach * self.trim).into();
         f.look = vec4(8.0, 0.0, 1.6 / 255.0, 1.0);
         f.scatter = self.scatter;
     }
@@ -326,10 +346,10 @@ impl Engine {
         let aspect = self.t.out.0 as f32 / self.t.out.1 as f32;
         let suns = self.shadows.fit(&self.g, &mut self.frame, &self.camera, aspect, self.count);
         let eye = Sight::eye(&self.frame.vp_cur);
-        let (at, share) = (self.camera.pos, self.quality.reach);
+        let (at, share) = (self.camera.pos, self.quality.reach * self.trim);
         // who looks closer sees finer things
         let t = self.camera.tans(aspect);
-        let narrow = (t.x * t.y).sqrt() / 0.62;
+        let narrow = (t.x * t.y).sqrt() / (0.62 * self.quality.fine * self.trim);
         self.ground.choose(&self.g, at, &eye, &suns);
         self.cliff.choose(at, &eye, &suns);
         self.water.choose(&eye);
@@ -372,6 +392,41 @@ impl Engine {
         self.quality.scale
     }
 
+    /// Keep this share of the small detail from now on: grass that reaches less far, and coarser trees.
+    pub fn trim(&mut self, share: f32) {
+        self.trim = share.clamp(0.4, 1.0);
+    }
+
+    /// Number of the place in [`VIEWS`] where the visitor stands, until the first step or look round.
+    pub fn view(&self) -> Option<usize> {
+        self.visitor.place
+    }
+
+    /// Half the angle of view across the picture and upright, as tangents.
+    pub fn tans(&self) -> Vec2 {
+        self.camera.tans(self.t.out.0 as f32 / self.t.out.1 as f32)
+    }
+
+    /// What there is to hear where the visitor is.
+    pub fn sounds(&self) -> Sounds {
+        let at = self.camera.pos;
+        let p = vec2(at.x, at.z);
+        let high = (at.y - self.land.smooth_height(p)).max(0.0);
+        let near = smooth(60.0, 0.0, high);
+        let (off, t) = land::stream_at(p);
+        // hills in between take away the upper part of it
+        let far = at.distance(vec3(self.edge.x, POOL.y + 8.0, self.edge.z + 14.0));
+        Sounds {
+            falls: (1.0 + (far / 70.0).powi(2)).recip(),
+            brook: smooth(70.0, 4.0, off.hypot(high)) * smooth(11.0, 6.5, t),
+            wood: self.land.cover_at(p).wood * near,
+            grass: near,
+            wheels: if self.riding() { self.visitor.pace } else { 0.0 },
+            steps: if self.riding() || high > 2.4 { 0.0 } else { self.visitor.pace },
+            track: smooth(2.6, 1.6, self.land.lane(p).abs()),
+        }
+    }
+
     /// Time every pass from now on.
     pub fn time_with(&mut self, timer: Option<timer::Timer>) {
         self.g.timer = timer;
@@ -389,6 +444,11 @@ impl Engine {
     pub fn drawn(&self) -> String {
         let [seen, cast] = self.world.drawn.map(|n| n as f32 / 1e6);
         format!("{seen:.2} M triangles and {:.2} M of ground and rock in view, {cast:.2} M casting shadows", (self.ground.drawn as usize + self.cliff.drawn) as f32 / 1e6)
+    }
+
+    /// What takes the most triangles, for a log.
+    pub fn most(&self) -> String {
+        self.world.most()
     }
 
     pub fn eye(&self) -> Vec3 {

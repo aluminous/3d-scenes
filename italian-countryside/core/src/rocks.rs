@@ -49,10 +49,18 @@ fn read() -> Vec<Mesh> {
 
 impl Rocks {
     pub fn new(stage: &mut Stage) -> Self {
+        stage.name = "rocks";
         let mut all = read().into_iter();
         let mut next = |n: usize| all.by_ref().take(n).collect::<Vec<_>>();
         let faces = (0..2).map(|_| stage.kind(next(3).into_iter().zip([22.0, 60.0, 1e9]).collect())).collect();
-        let boulders = (0..6).map(|_| stage.kind(next(2).into_iter().zip([16.0, 1e9]).collect())).collect();
+        let boulders = (0..6)
+            .map(|_| {
+                let mut all = next(2);
+                let (far, farther) = (all[1].coarse(7.0), all[1].coarse(4.0));
+                all.extend([far, farther, Mesh::default()]);
+                stage.kind(all.into_iter().zip([9.0, 34.0, 110.0, 520.0, 1e9]).collect())
+            })
+            .collect();
         Self { faces, boulders }
     }
 

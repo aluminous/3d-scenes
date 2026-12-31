@@ -1,0 +1,31 @@
+{
+  "id": "italian_countryside",
+  "name": "Strada bianca",
+  "about": "Italian countryside on a clear day in June: a white gravel path past poppies, over a green hill and through a wood to a waterfall.",
+  "color": "#7c9a48",
+  "theme": { "ink": "#3b2f22", "paper": "#fbf3e2", "accent": "#b5482a", "round": 12 },
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution"],
+  "settings": [
+    {
+      "id": "place",
+      "name": "Place",
+      "choices": [
+        "Under the oak", "Poppies", "Across the plain", "Green hill", "Three trees", "Below the mountain", "Into the wood", "Beside the stream", "Waterfall",
+        "Another each time"
+      ],
+      "default": 0,
+      "wallpaper_only": ["Another each time"]
+    },
+    { "id": "wind", "name": "Wind", "from": 0, "to": 1, "default": 0.35 }
+  ],
+  "live": [
+    { "id": "ride", "name": "Ride along the path", "toggle": true },
+    { "id": "passes", "name": "Let the day pass", "toggle": true },
+    { "id": "hour", "from": 6.25, "to": 17.9, "default": 14.9, "about": "By the sun: it is highest at 12, and always up here." }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["place", "ride", "motion"] },
+    { "name": "Weather", "controls": ["hour", "passes", "wind", "sound"] },
+    { "name": "Performance", "controls": ["performance"] }
+  ]
+}

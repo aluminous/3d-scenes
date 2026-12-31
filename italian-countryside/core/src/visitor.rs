@@ -17,6 +17,8 @@ pub struct Input {
     pub look: Vec2,
     /// How much closer to look since the last frame, as a logarithm: 0 is no change, 0.69 halves the view.
     pub zoom: f32,
+    /// Everything stands still, the bicycle too. One can still look and walk around.
+    pub still: bool,
 }
 
 /// Where to stand, what to look at and how wide. Heights are above the ground there.
@@ -91,7 +93,7 @@ pub struct Visitor {
     lift: f32,
     /// How far along the track the bicycle is, and which way it goes.
     ride: Option<(f32, f32)>,
-    /// How fast it goes now.
+    /// Metres a second, on foot or by bicycle.
     pub pace: f32,
     /// Looking somewhere else than where the bicycle goes.
     aside: Vec2,
@@ -262,6 +264,9 @@ impl Visitor {
         let left = if *way > 0.0 { end - *s } else { *s - 4.0 };
         let want = RIDE * if input.run { 1.8 } else { 1.0 } * (1.0 - climb * 3.2).clamp(0.45, 1.7) * smooth(0.0, 14.0, left).max(0.02);
         self.pace += (want - self.pace) * (1.0 - (-dt * 0.8).exp());
+        if input.still {
+            self.pace = 0.0;
+        }
         *s = (*s + *way * self.pace * dt).clamp(4.0, end);
         if left < 0.4 {
             // turn round
@@ -317,6 +322,7 @@ impl Visitor {
         if stick == Vec2::ZERO && self.vel.length() < 0.02 {
             self.vel = Vec2::ZERO;
         }
+        self.pace = 0.0;
         if self.vel == Vec2::ZERO && self.afloat && !self.flying {
             return;
         }
@@ -357,6 +363,7 @@ impl Visitor {
         let k = 1.0 - (-dt * if (self.height - rest).abs() > 1.0 { 3.0 } else { 9.0 }).exp();
         self.height += (rest - self.height) * k;
         self.walked += went;
+        self.pace = went / dt.max(1e-3);
         let stride = if input.run { 1.05 } else { 0.72 };
         let speed = (went / dt.max(1e-3) / 2.4).min(1.0);
         let bob = if self.calm { 0.0 } else { (self.walked / stride * std::f32::consts::PI).sin().abs() * 0.026 * speed };

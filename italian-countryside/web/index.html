@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Strada bianca</title>
+<meta name="claude:search" content="A live 3D Italian countryside on a clear day in early June: a white gravel cycle path runs past an old oak, poppies and wheat, over a green hill with three trees, through rough pastures and a wood in a mountain valley to a great waterfall with mist and a rainbow. Visitors go between nine places, ride along the path by bicycle, walk or fly, look around, and change the wind and the time of day. Photorealistic real-time WebGPU, written in Rust.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="modulepreload" href="web.js">
+<link rel="preload" href="web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700&family=Cormorant:ital,wght@1,600&display=swap">
+<link rel="stylesheet" href="panel.css">
+<link rel="preload" href="scene.json" as="fetch" crossorigin>
+<style>
+:root{color-scheme:light;--ink:#3b2f22;--paper:#fbf3e2;--accent:#b5482a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#7fa6c4;color:var(--ink);font:500 16px/1.4 "Alegreya Sans","Gill Sans","Trebuchet MS",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas.held{cursor:grabbing}
+h1{position:fixed;left:max(22px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));margin:0;font:italic 600 clamp(32px,4vw,50px)/1.05 Cormorant,"Hoefler Text",Garamond,Georgia,serif;color:#fffaf0;pointer-events:none;text-shadow:0 1px 14px #1d3a5490,0 0 3px #1d3a5470}
+#stick{position:fixed;width:116px;height:116px;margin:-58px;border:2px solid #fffaf080;border-radius:50%;pointer-events:none}
+#stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:#fffaf08c}
+#load{position:fixed;z-index:5;inset:0;display:grid;place-content:center;gap:16px;background:linear-gradient(#4f86b5,#a9c9dc 58%,#7e9a4c 58.4%,#b59a55);color:#fffaf0;text-align:center;transition:opacity 1.6s;padding:24px}
+#load p{margin:0;font-size:21px;max-width:44ch;text-shadow:0 1px 8px #1d3a54a0}
+#load i{display:block;width:min(300px,70vw);height:6px;border-radius:3px;background:#1d3a5450;overflow:hidden;margin:auto}
+#load b{display:block;height:100%;width:0;background:#fffaf0;border-radius:3px;transition:width .5s}
+#load button{justify-self:center;font:inherit;border:0;border-radius:999px;background:var(--paper);color:var(--ink);padding:8px 24px}
+#load.done{opacity:0;pointer-events:none}
+#load.failed i{display:none}
+@media(prefers-reduced-motion:reduce){#load,#load b{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Live 3D view of the Italian countryside: a white gravel path through poppies and over green hills to a waterfall. W A S D walk, the arrow keys left and right turn the view, E and Q go up and down, T rides the bicycle, Space lets everything stand still."></canvas>
+<div id="stick" hidden><i></i></div>
+<h1>Strada bianca</h1>
+<div id="load" role="status"><p id="loadt">On the way to Umbria</p><i><b id="loadb"></b></i><button id="again" hidden>Start again</button></div>
+<script type="module" src="page.js"></script>
+</body>
+</html>
