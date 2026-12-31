@@ -101,9 +101,10 @@ const HOVERS: f64 = 2.;
 const FLICK: f64 = 1.5;
 const FORCE: f64 = 0.23;
 
-/// How many heights of the picture a drag over 1 is, which goes by the shorter side.
+/// How many heights of the picture a drag of 1 is.
 fn drag_unit([w, h]: [u32; 2]) -> f64 {
-    (1.2 * f64::from(w) / f64::from(h.max(1))).min(1.)
+    let [w, h] = [w, h].map(|n| f64::from(n.max(1)));
+    controls::drag_length(w, h) / h
 }
 
 /// How much work goes into a picture, and how many of its pixels go to a dp.

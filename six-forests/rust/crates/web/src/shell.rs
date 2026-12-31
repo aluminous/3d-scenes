@@ -215,7 +215,7 @@ impl Forest {
         let mut moves = self.hands.next(ms as f32 / 1000.0);
         moves.pause = self.still.into();
         moves.tap = [0.0; 3]; // what a tap does depends on the controls: the page calls `focus_at`
-        steer(&mut scene.engine, &moves, height.min(width * 1.2));
+        steer(&mut scene.engine, &moves, controls::drag_length(width, height));
         scene.engine.exact = self.resolution > 0.0;
         if self.adapts && !scene.engine.exact {
             let rate = if self.beat.rate > 0.0 { self.beat.rate } else { 60.0 };

@@ -107,8 +107,7 @@ fn stick(m: &Moves) -> Stick {
 /// How far the hands turn the head, across and up, for a page that is `size` large and shows `fov` from top to bottom. A bearing grows to the left.
 fn turned(m: &Moves, size: [u32; 2], fov: f64) -> P2 {
     let [width, height] = size.map(|x| x as f64);
-    // hands count in drags over the shorter side, see `Moves::look`
-    let k = height.min(width * 1.2) / height * fov * DRAG;
+    let k = controls::drag_length(width, height) / height * fov * DRAG;
     let [right, up] = m.look.map(|x| within(x, -9.0, 9.0));
     [-right * k, up * k]
 }

@@ -131,6 +131,11 @@ const TAP: f64 = 450.0;
 const TWICE: f64 = 380.0;
 /// A finger has less room than a mouse.
 const FINGER: f32 = 1.5;
+/// How long the drag is that counts as 1 in `Moves`: as the shorter side of the picture, or a little more on an upright screen.
+pub fn drag_length(width: f64, height: f64) -> f64 {
+    height.min(width * 1.2)
+}
+
 /// How fast keys and sticks turn the view, in drags over the picture per second.
 const TURN: f32 = 1.3;
 
@@ -228,9 +233,9 @@ impl Hands {
         self.size = [width.max(1.0), height.max(1.0)];
     }
 
-    /// The length that counts as 1: the shorter side, or a little more on an upright screen.
+    /// The length that counts as 1.
     fn unit(&self) -> f32 {
-        self.size[1].min(self.size[0] * 1.2)
+        drag_length(self.size[0].into(), self.size[1].into()) as f32
     }
     fn place(&self, at: [f32; 2]) -> [f32; 2] {
         [at[0] / self.size[0], at[1] / self.size[1]]

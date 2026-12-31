@@ -5,7 +5,7 @@
    controls work is the same in every scene: ../../controls.
 --------------------------------------------------------------------------- */
 import { hands } from './hands.js';
-import { panel } from './panel.js';
+import { keeper, panel } from './panel.js';
 import { letter } from './lettering.js';
 import init, { Board } from './city.js';
 
@@ -110,10 +110,7 @@ function keepPace(ms) {
 }
 
 /* -------------------------------- controls ------------------------------- */
-const keep = {
-  get(k, other) { try { return JSON.parse(localStorage.getItem(`unfinished-city.${k}`)) ?? other; } catch (e) { return other; } },
-  set(k, v) { try { localStorage.setItem(`unfinished-city.${k}`, JSON.stringify(v)); } catch (e) { /* private window */ } },
-};
+const keep = keeper('unfinished-city.');
 function flip(on) { board.boils = on; pace.times.length = 0; }
 /* the board as the controls see it, with what the page has to know as well */
 const face = {

@@ -2,7 +2,7 @@
 // The scene itself is in ../core, and web/src/lib.rs is what is called here. What hands do and how the controls work is the same in every scene: ../../controls.
 import load, {Engine} from './web.js';
 import {hands} from './hands.js';
-import {panel} from './panel.js';
+import {keeper, panel} from './panel.js';
 
 const $=id=>document.getElementById(id), msg=$('msg'), stage=$('stage');
 const say=text=>{ msg.textContent=text; msg.style.opacity=1; };
@@ -47,10 +47,7 @@ async function raise(seed){
 
 /* ---------- controls ---------- */
 const KNOWN=['hour','islands','gaze','still','quality']; // what a new engine is given by other ways
-const keep={
-  get(k,other){ try{ return JSON.parse(localStorage.getItem('archipelago.'+k))??other; }catch{ return other; } },
-  set(k,v){ try{ localStorage.setItem('archipelago.'+k,JSON.stringify(v)); }catch{} },
-};
+const keep=keeper('archipelago.');
 const pick=q=>{ S.qual=q; level=q===4?AUTO:q; };
 const detail=()=>{ if(busy) return; engine.level(level,S.qual===4); size(); };
 // The engine as the controls see it: which islands there are and how much detail is the page's business, as both take a while.

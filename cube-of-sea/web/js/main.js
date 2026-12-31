@@ -3,7 +3,7 @@
 // The scene itself is written in Rust, see ../core and src/lib.rs.
 
 import init, { Sea } from '../sea/sea.js';
-import { panel } from '../panel.js';
+import { keeper, panel } from '../panel.js';
 import { CUBES } from './cubes.js';
 import { Pad } from './pad.js';
 import { Motion } from './motion.js';
@@ -40,10 +40,7 @@ const memory = {
   set: (v) => { try { sessionStorage.setItem('cube-of-sea-cube', v); } catch { /* private window */ } },
 };
 /** And for the next visit, how to draw. */
-const keep = {
-  get(k, other) { try { return JSON.parse(localStorage.getItem(`cube-of-sea.${k}`)) ?? other; } catch { return other; } },
-  set(k, v) { try { localStorage.setItem(`cube-of-sea.${k}`, JSON.stringify(v)); } catch { /* private window */ } },
-};
+const keep = keeper('cube-of-sea.');
 const AUTO = 3; // the quality that suits the device
 
 async function start() {

@@ -250,7 +250,7 @@ impl Wallpaper {
         let tall = clamp(2.0 - 2.0 * w / h, 0.0, 1.0);
         let stays = self.goes_on && tall == self.tall;
         self.tall = tall;
-        let unit = h.min(w * 1.2);
+        let unit = controls::drag_length(w, h);
         self.unit = [unit / within(density, 0.5, 10.0), unit / h];
         if !self.by_hand && !stays {
             self.jump();

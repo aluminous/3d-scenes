@@ -2,17 +2,14 @@
 import init, { Stage, views } from "./yard.js";
 import { Ambience } from "./sound.js";
 import { hands } from "./hands.js";
-import { panel } from "./panel.js";
+import { keeper, panel } from "./panel.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
 const touchy = matchMedia("(pointer: coarse)").matches;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const small = touchy && Math.min(screen.width, screen.height) < 820;
-const keep = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem("yard." + k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("yard." + k, JSON.stringify(v)); } catch { /* private mode */ } },
-};
+const keep = keeper("yard.");
 let stage = null;
 let sound = null;
 let controls; // the panel, once the yard is there

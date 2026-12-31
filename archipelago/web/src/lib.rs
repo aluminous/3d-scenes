@@ -108,7 +108,7 @@ impl Engine {
         let mut m = self.hands.next(dt as f32);
         let s = &mut self.scene.s;
         m.pause = self.scene.paused as u32;
-        s.follow(&m, self.size[1].min(self.size[0] * 1.2), dt);
+        s.follow(&m, controls::drag_length(self.size[0], self.size[1]), dt);
         // night passes a little faster than day
         if !self.scene.paused && self.day > 0.0 { s.hour = (s.hour + dt * 24.0 / self.day * if s.hour > 19.6 || s.hour < 4.8 { 1.9 } else { 0.8 }) % 24.0; }
     }

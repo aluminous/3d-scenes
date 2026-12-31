@@ -125,18 +125,13 @@ impl Wallpaper {
         engine.resolution(self.window.0, self.window.1)
     }
 
-    /// Points across the shorter side of the window, by which hands measure a drag.
-    fn side(&self) -> f64 {
-        self.window.1.min(self.window.0 * 1.2)
-    }
-
     pub fn frame(&mut self, target: &wgpu::TextureView, input: &Input) {
         let appears = input.dt == 0.0;
         if input.moves.on == 0 {
             self.let_go();
         } else if !appears || self.by_hand() {
             // else nobody has seen yet where the camera is
-            let side = self.side();
+            let side = controls::drag_length(self.window.0, self.window.1);
             steer(&mut self.scene.engine, &input.moves, side);
         }
         self.follow(Settings::read(input.settings));

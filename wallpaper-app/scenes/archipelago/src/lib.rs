@@ -41,7 +41,7 @@ impl Core for Archipelago {
         } else if i.dt == 0.0 && (s.s.t > 2e4 || s.s.cx.hypot(s.s.cz) > 2e3) { s.restart(); } // after hours of flying, or a long way by hand, back to the start while nobody has looked
         s.s.yaw = self.turned;
         // the length of a drag of 1, in points, as controls/src/hands.rs measures it
-        if i.moves.on > 0 { s.s.follow(&i.moves, self.view[1].min(self.view[0] * 1.2), i.dt as f64); } else { s.s.let_go(); }
+        if i.moves.on > 0 { s.s.follow(&i.moves, controls::drag_length(self.view[0], self.view[1]), i.dt as f64); } else { s.s.let_go(); }
         self.turned = s.s.yaw;
         s.paused = i.moves.on > 0 && i.moves.pause > 0;
         (s.s.hour, s.s.squalls, s.s.cover, s.s.yaw) = (i.hour as f64, squalls(i), cover(i), self.turned + yaw(i));
