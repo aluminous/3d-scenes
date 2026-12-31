@@ -13,7 +13,9 @@ fn stir(mut z: u64) -> u64 {
 impl Chance {
     /// `what`: any numbers that say what is being decided, and where.
     pub fn at(seed: u64, what: &[i32]) -> Self {
-        let mix = |h: u64, w: &i32| stir(h.wrapping_add(0x9e37_79b9_7f4a_7c15) ^ (*w as u32 as u64).wrapping_mul(0xd6e8_feb8_6659_fd93));
+        let mix = |h: u64, w: &i32| {
+            stir(h.wrapping_add(0x9e37_79b9_7f4a_7c15) ^ (*w as u32 as u64).wrapping_mul(0xd6e8_feb8_6659_fd93))
+        };
         Self(what.iter().fold(stir(seed ^ 0x5851_f42d_4c95_7f2d), mix))
     }
 

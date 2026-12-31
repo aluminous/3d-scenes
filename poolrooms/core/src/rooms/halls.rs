@@ -25,7 +25,7 @@ impl Plot<'_> {
                 if (a - m).abs() < 13. && (b - n).abs() < 13. && !self.small() {
                     continue;
                 }
-                self.s.column([a, b], 2.3, [-10, tall], Role::Wall);
+                self.post([a, b], 2.3, [-10, tall]);
             }
         }
         self.above(clearing);
@@ -40,9 +40,10 @@ impl Plot<'_> {
                 self.s.lamp([f64::from(u), -4., f64::from(v)], [way, 0., 0.], 1., glow);
             }
         }
-        self.look([5., 5.], [m, 4., n], 62., 1.5);
-        self.look([f64::from(w) - 5., f64::from(d) - 7.], [m - 5., 0., n], 62., 1.3);
-        self.s.spot([m, 13., 5.], [m + 3., 3., n + 12.], 66., 1.2);
+        let lane = f64::from(LANE + STEP);
+        self.look([lane, 4.], [lane + 9., 3., f64::from(d)], 60., 1.5);
+        self.look([4., n], [f64::from(w), 1., n + 7.], 62., 1.4);
+        self.look([f64::from(w) - 5., f64::from(d) - 7.], [m - 5., 0., n], 62., 1.2);
     }
 
     /// A long pool for swimmers who never came.
@@ -111,7 +112,7 @@ impl Plot<'_> {
         let narrow = (r - 9.) / f64::from(rings);
         for i in 0..rings {
             let from = tall + i * 5;
-            self.s.shaft([m, n], r - narrow * f64::from(i), [from, from + 5], 0.);
+            self.s.hood([m, n], r - narrow * f64::from(i), [from, from + 5], 2);
         }
         let top = tall + rings * 5;
         let glow = match self.mood {
@@ -125,11 +126,11 @@ impl Plot<'_> {
         // the pool, and a round step in it
         let wide = r - 5.;
         self.s.pit([m, n], wide, [-3, 1]);
-        self.s.shaft([m, n], wide - 5., [-12, -3], 0.);
+        self.s.pit([m, n], wide - 5., [-12, -3]);
         let count = (r * TAU / 14.).round() as i32 / 4 * 4;
         for i in 0..count {
             let a = TAU * (f64::from(i) + 0.5) / f64::from(count);
-            self.s.column([m + a.cos() * r, n + a.sin() * r], 1.9, [0, tall], Role::Wall);
+            self.post([m + a.cos() * r, n + a.sin() * r], 1.9, [0, tall]);
         }
         let lamp = self.wet_lamp;
         for i in 0..8 {
@@ -137,8 +138,9 @@ impl Plot<'_> {
             let at = wide - 5.1;
             self.s.lamp([m + a.cos() * at, -6., n + a.sin() * at], [-a.cos(), 0., -a.sin()], 1., lamp);
         }
-        self.look([m - 8., 4.], [m, 4., n + 6.], 68., 1.6);
-        self.s.spot([4., 11.8, 4.], [m + 2., 2., n], 66., 1.3);
+        // between two of the columns
+        self.s.spot([m, 11.8, 2.5], [m, 6., n], 66., 1.6);
+        self.s.spot([m + 3., 5., n - wide + 3.], [m, f64::from(tall), n + 6.], 74., 1.2);
     }
 
     /// Steps on all sides, down into the water and up again to an island in the light.
@@ -167,7 +169,7 @@ impl Plot<'_> {
         }
         self.above([m - 9, n - 9, m + 9, n + 9]);
         for (u, v) in [(PIER, PIER), (w - PIER, PIER), (PIER, d - PIER), (w - PIER, d - PIER)] {
-            self.s.column([f64::from(u), f64::from(v)], 2.6, [-12, tall], Role::Wall);
+            self.post([f64::from(u), f64::from(v)], 2.6, [-12, tall]);
         }
         self.lamps([inset, inset, w - inset, d - inset], 4 - y);
         let [m, n] = self.mid();
@@ -196,7 +198,7 @@ impl Plot<'_> {
             self.windows(side, [18, tall - 5], 5);
         }
         self.lamps(pool, 10);
-        self.s.tube_end([m, 9., f64::from(d)], tall);
+        self.slide_end(14);
         self.look([m - 14., 4.], [m + 3., 6., n + 10.], 64., 1.5);
     }
 
@@ -218,7 +220,7 @@ impl Plot<'_> {
         for u in Self::piers(w) {
             self.s.fill([u - 1, spring + 1, 0], [u + 1, tall, d]);
             for v in Self::piers(d) {
-                self.s.fill([u - 2, -13, v - 2], [u + 2, tall, v + 2]);
+                self.pillar([u, v], 2, [-13, tall]);
             }
             for v in Self::lanes(d) {
                 let mut s = self.s.from(u - 1, v);

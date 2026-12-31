@@ -84,7 +84,11 @@ fn extra(solid: &Solid, x: i32, z: i32) -> [u32; 2] {
     let column = solid.column(x, z);
     let paint = |from: i32, to: i32| {
         let air = !column & stack(from, to);
-        if air == 0 { 0 } else { u32::from(solid.paint_at([x, LOW + air.trailing_zeros() as i32, z])) }
+        if air == 0 {
+            0
+        } else {
+            u32::from(solid.paint_at([x, LOW + air.trailing_zeros() as i32, z]))
+        }
     };
     let mut two = [paint(LOW, 22) << 24, paint(22, HIGH) << 24];
     let mut found = 0;

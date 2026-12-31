@@ -13,7 +13,7 @@ impl Plot<'_> {
                 if hollow && (a - m).abs() < 12. && (b - n).abs() < 12. {
                     continue;
                 }
-                self.s.column([a, b], r, [floor, tall], Role::Wall);
+                self.post([a, b], r, [floor, tall]);
             }
         }
     }
@@ -32,7 +32,6 @@ impl Plot<'_> {
         if w.min(d) >= 28 {
             self.columns(1.3, false);
         }
-        let [u, v] = self.mid();
         match self.mood {
             Mood::Glow | Mood::Dark => {
                 // a deep pool in the middle, and light in it
@@ -54,7 +53,7 @@ impl Plot<'_> {
                 }
             }
         }
-        self.look([4., 2.], [u + 3., 3., v + 6.], 64., 0.8);
+        self.view(1., 64., 0.8);
     }
 
     /// Dry, with benches to sit on and look at a wall of light.
@@ -64,7 +63,6 @@ impl Plot<'_> {
         self.windows(2, [5, tall - 4], 5);
         self.bench(1);
         self.bench(3);
-        let [u, v] = self.mid();
         if w >= 28 && d >= 28 {
             // two more, back to back
             self.s.fill([w / 2 - 3, 0, d / 2 - 7], [w / 2 + 3, 4, d / 2 + 7]);
@@ -74,7 +72,7 @@ impl Plot<'_> {
                 self.above([w / 2 - 4, a - 3, w / 2 + 4, a + 3]);
             }
         }
-        self.look([u - 2., 1.5], [u + 1., 6., v * 2.], 64., 0.5);
+        self.view(5., 64., 0.5);
     }
 
     /// A pool, and a light of the same shape above it.
@@ -93,14 +91,13 @@ impl Plot<'_> {
         self.above([11, 12, w - 11, d - 10]);
         if self.chance.yes(0.5) && w >= 28 {
             for (u, v) in [(6, 6), (w - 6, 6), (6, d - 6), (w - 6, d - 6)] {
-                self.s.fill([u - 1, 0, v - 1], [u + 1, tall, v + 1]);
+                self.pillar([u, v], 1, [0, tall]);
             }
         }
         if self.chance.yes(0.4) {
             self.windows(2, [6, tall - 4], 4);
         }
-        let [u, v] = self.mid();
-        self.look([4., 2.5], [u + 3., -2., v + 5.], 66., 1.);
+        self.view(-2., 66., 1.);
     }
 
     /// Steps from all sides down to deep water, and in large rooms up again to an island.
@@ -120,11 +117,10 @@ impl Plot<'_> {
         self.above([w / 2 - least / 5, d / 2 - least / 5, w / 2 + least / 5, d / 2 + least / 5]);
         if least >= 44 {
             for (u, v) in [(PIER, PIER), (w - PIER, PIER), (PIER, d - PIER), (w - PIER, d - PIER)] {
-                self.s.fill([u - 2, -14, v - 2], [u + 2, tall, v + 2]);
+                self.pillar([u, v], 2, [-14, tall]);
             }
         }
-        let [u, v] = self.mid();
-        self.look([3.5, 3.], [u + 1., -3., v + 2.], 68., 1.);
+        self.view(-2., 68., 1.);
     }
 
     /// Two long pools side by side.
@@ -218,15 +214,14 @@ impl Plot<'_> {
                 let half = if large { 3 } else { 4 };
                 self.s.fill([u - half, -deep, v - half], [u + half, 1, v + half]);
                 if tower {
-                    self.s.column([f64::from(u), f64::from(v)], 1.6, [1, tall], Role::Wall);
+                    self.post([f64::from(u), f64::from(v)], 1.6, [1, tall]);
                 } else {
                     self.above([u - 3, v - 3, u + 3, v + 3]);
                 }
             }
         }
         self.lamps(pool, deep);
-        let [u, v] = self.mid();
-        self.look([3., 2.5], [u + 2., 0., v + 6.], 64., 1.);
+        self.view(0., 64., 1.);
     }
 
     /// Square pillars, and light in every other bay.
@@ -237,7 +232,7 @@ impl Plot<'_> {
         self.shell();
         for u in Self::piers(w) {
             for v in Self::piers(d) {
-                self.s.fill([u - 2, floor - 1, v - 2], [u + 2, tall, v + 2]);
+                self.pillar([u, v], 2, [floor - 1, tall]);
             }
         }
         let odd = i32::from(self.chance.yes(0.5));
@@ -252,8 +247,7 @@ impl Plot<'_> {
                 }
             }
         }
-        let [u, v] = self.mid();
-        self.look([5., 2.], [u + 6., 5., v * 1.6], 64., 0.8);
+        self.view(4., 64., 0.8);
     }
     /// Whether a lane is not one of those at the walls, where doors may be.
     fn inner(&self, u: i32, v: i32) -> bool {
@@ -283,8 +277,7 @@ impl Plot<'_> {
         if self.mood == Mood::Dim {
             self.above([w / 2 - 6, d / 2 - 6, w / 2 + 6, d / 2 + 6]);
         }
-        let [u, v] = self.mid();
-        self.look([3., 2.5], [u + 1., -4., v + 3.], 68., 1.);
+        self.view(-3., 68., 1.);
     }
 
     /// Open to the sky, warm and bright. One does not find many of these.
@@ -310,25 +303,29 @@ impl Plot<'_> {
             self.s.fill([pool[0], -5, pool[1]], [pool[2], -2, pool[1] + 3]);
         }
         self.bench(2);
-        let [u, v] = self.mid();
-        self.look([4., 2.5], [u + 2., 1., v + 4.], 66., 1.2);
+        self.view(1., 66., 1.2);
+    }
+
+    /// A slide that comes out of the back wall, with water below it. `deep`: how deep the pool in front of it is.
+    pub(super) fn slide_end(&mut self, deep: i32) {
+        let Some(at) = self.free_lane(2, 7) else { return };
+        let d = self.d;
+        self.pool([at - 6, d - 12, at + 6, d], deep);
+        self.s.tube_end([f64::from(at), 9., f64::from(d)], self.tall);
     }
 
     /// Where slides from above end: one comes out of the wall over a deep pool.
     pub(super) fn landing(&mut self) {
-        let (w, d, tall) = (self.w, self.d, self.tall);
+        let (w, d) = (self.w, self.d);
         self.shell();
-        let mid = w / 2;
         let pool = [7, 7, w - 7, d - 7];
         self.pool(pool, 14);
-        self.pool([mid - 7, d - 8, mid + 7, d], 14);
-        self.s.stairs([7, w - 7], 7, [-14, -14], [1, 2]);
         for i in 0..4 {
             self.s.fill([7, -14, 7 + i * 2], [w - 7, -1 - i * 2, 9 + i * 2]);
         }
         self.lamps(pool, 14);
-        self.above([mid - 8, d / 2 - 8, mid + 8, d / 2 + 8]);
-        self.s.tube_end([f64::from(mid), 9., f64::from(d)], tall);
+        self.above([w / 2 - 8, d / 2 - 8, w / 2 + 8, d / 2 + 8]);
+        self.slide_end(14);
         let [u, v] = self.mid();
         self.look([u - 7., 3.], [u + 2., 4., v * 2.], 66., 1.);
     }

@@ -109,16 +109,8 @@ pub enum Theme {
     Bottle,
     Night,
 }
-pub const THEMES: [Theme; 8] = [
-    Theme::White,
-    Theme::Ivory,
-    Theme::Aqua,
-    Theme::Mint,
-    Theme::Rose,
-    Theme::Cobalt,
-    Theme::Bottle,
-    Theme::Night,
-];
+pub const THEMES: [Theme; 8] =
+    [Theme::White, Theme::Ivory, Theme::Aqua, Theme::Mint, Theme::Rose, Theme::Cobalt, Theme::Bottle, Theme::Night];
 pub const VARIANTS: u8 = 4;
 /// Added to a paint: the floor of the pool in the colour of the bands, for lines along the ground; and the band that leads on.
 pub const LINE: u8 = 32;
@@ -184,21 +176,21 @@ fn scheme(theme: Theme, variant: u8) -> Paint {
 
 /// What glows, and how brightly. The number after the colour says what it looks like, see [`Shine`].
 pub const GLOWS: [[f32; 4]; 16] = [
-    [2.9, 3.0, 3.0, 0.0],   // daylight behind frosted glass
-    [1.2, 1.3, 1.35, 0.0],  // the same on a dull day
-    [2.6, 2.75, 2.9, 1.0],  // a window
-    [0.55, 0.7, 0.95, 1.0], // a window in the evening
-    [1.9, 2.6, 3.7, 2.0],   // the open sky, with the sun somewhere in it
-    [2.1, 1.65, 1.02, 0.0], // electric light, warm
-    [1.35, 1.65, 1.75, 0.0], // and cold
-    [0.42, 0.55, 0.42, 0.0], // an old tube
+    [2.9, 3.0, 3.0, 0.0],     // daylight behind frosted glass
+    [1.2, 1.3, 1.35, 0.0],    // the same on a dull day
+    [2.6, 2.75, 2.9, 1.0],    // a window
+    [0.55, 0.7, 0.95, 1.0],   // a window in the evening
+    [1.9, 2.6, 3.7, 2.0],     // the open sky, with the sun somewhere in it
+    [2.1, 1.65, 1.02, 0.0],   // electric light, warm
+    [1.35, 1.65, 1.75, 0.0],  // and cold
+    [0.42, 0.55, 0.42, 0.0],  // an old tube
     [0.05, 0.085, 0.17, 2.0], // the night sky
-    [26.0, 25.0, 22.0, 3.0], // lamps: white,
-    [5.0, 21.0, 22.0, 3.0], // green like the water,
-    [27.0, 15.0, 5.5, 3.0], // warm,
-    [4.0, 9.0, 27.0, 3.0],  // blue
-    [27.0, 5.0, 3.0, 3.0],  // and red
-    [1.7, 1.25, 0.72, 0.0], // a dim warm strip
+    [26.0, 25.0, 22.0, 3.0],  // lamps: white,
+    [5.0, 21.0, 22.0, 3.0],   // green like the water,
+    [27.0, 15.0, 5.5, 3.0],   // warm,
+    [4.0, 9.0, 27.0, 3.0],    // blue
+    [27.0, 5.0, 3.0, 3.0],    // and red
+    [1.7, 1.25, 0.72, 0.0],   // a dim warm strip
     [0.0, 0.0, 0.0, 0.0],
 ];
 pub const DAY: u8 = 0;

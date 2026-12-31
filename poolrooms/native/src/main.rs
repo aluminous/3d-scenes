@@ -4,19 +4,18 @@
 //!
 //! writes OUT_FOLDER/name.png for each. The keys, all of them optional:
 //!
-//!     seed=7  level=0  size=1280x720  time=3  frames=0  care=1
+//!     seed=7  level=0  size=1280x720  time=3  frames=0  quality=1
 //!     block=0/0  spot=0            a good place in this block, the best first
 //!     kind=Rotunda  n=0            the best place in the n-th room of this kind that is found
 //!     eye=0/11/0  to=10/5/0  fov=62    somewhere else, in tiles
 //!     map=1                        prints the plan of the block
 //!     radius=70                    how much of the maze must have its light, in tiles around the eye
 //!
-//! `care`: how carefully light is worked out, 0 to 2. `frames`: how many to time after the picture.
+//! `quality`: 0 to 2, that of the first picture counts. `frames`: how many to time after the picture.
 use native::*;
-use poolrooms::bake::Care;
 use poolrooms::maze::{Level, Maze};
 use poolrooms::near::Maze as _;
-use poolrooms::scene::{Eye, Scene};
+use poolrooms::scene::{Eye, Scene, QUALITIES};
 use poolrooms::site::Spot;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -86,13 +85,9 @@ fn main() {
 
     let start = Instant::now();
     let (gpu, card) = open();
-    let care = [
-        Care { side: 96, spacing: 2., rays: 64, spread: 32 },
-        Care { side: 192, spacing: 1., rays: 128, spread: 48 },
-        Care { side: 192, spacing: 1., rays: 256, spread: 64 },
-    ][first.number("care", 1.) as usize];
+    let quality = QUALITIES[first.number("quality", 1.) as usize];
     let maze = first.maze();
-    let mut scene = Scene::new(gpu, FORMAT, care, first.size(), first.eye(&maze));
+    let mut scene = Scene::new(gpu, FORMAT, quality, first.size(), first.eye(&maze));
     wait(&scene.gpu.device);
     println!("{card}: loaded in {:.1} s", start.elapsed().as_secs_f64());
     for (name, shot) in &shots {
@@ -118,6 +113,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         steps += 1;
     }
     let lit = start.elapsed().as_secs_f64();
+    scene.near.wake(1.);
 
     scene.time = shot.number("time", 3.);
     let target = canvas(&scene.gpu.device, shot.size());

@@ -264,15 +264,16 @@ impl Site<'_> {
             }
         }
     }
-    /// Tiles lying around something round, one row after the other.
-    pub fn rim(&mut self, [u, v]: [f64; 2], radius: f64, y: f64, rows: u32, n: u32, marks: Marks) {
+    /// Tiles around something round, one row after the other: on a floor (`up` 1) or a ceiling (-1).
+    #[allow(clippy::too_many_arguments)]
+    pub fn rim(&mut self, [u, v]: [f64; 2], radius: f64, y: f64, up: f64, rows: u32, n: u32, marks: Marks) {
         let step = TAU / f64::from(n);
         for first in (0..n).step_by(PART as usize) {
             let form = Form::Ring {
-                at: self.frame.point([u, y + PROUD, v]),
+                at: self.frame.point([u, y + PROUD * up, v]),
                 x: self.frame.way([1., 0., 0.]),
                 y: self.frame.way([0., 0., 1.]),
-                up: [0., 1., 0.],
+                up: [0., up, 0.],
                 radius,
                 from: step * f64::from(first),
                 step,
@@ -286,11 +287,18 @@ impl Site<'_> {
     pub fn pit(&mut self, at: [f64; 2], r: f64, [y0, y1]: [i32; 2]) {
         self.shaft(at, r, [y0, y1], 2.);
         let n = around(r, TAU, 4);
-        let (edge, floor) = (self.marks(Role::Edge), self.marks(Role::Floor));
-        self.rim(at, r + 1., f64::from(y1), 1, n, floor);
-        self.rim(at, r, f64::from(y1), 1, n, edge);
+        let roles = if y1 < 0 { [Role::PoolEdge, Role::PoolFloor] } else { [Role::Edge, Role::Floor] };
+        let [edge, floor] = roles.map(|r| self.marks(r));
+        self.rim(at, r + 1., f64::from(y1), 1., 1, n, floor);
+        self.rim(at, r, f64::from(y1), 1., 1, n, edge);
     }
-    /// The same without the tiles around it: a round room, or the way up to a round light. `trim`: how much of what lies around
+    /// A round hole in the ceiling at `y0`, up to `y1`. `rows`: how many rows of tiles around it, 2 at least.
+    pub fn hood(&mut self, at: [f64; 2], r: f64, [y0, y1]: [i32; 2], rows: u32) {
+        self.shaft(at, r, [y0, y1], 2.);
+        let ceiling = self.marks(Role::Ceiling);
+        self.rim(at, r, f64::from(y0), -1., rows, around(r, TAU, 4), ceiling);
+    }
+    /// The same without the tiles around it. `trim`: how much of what lies around
     /// it something else covers.
     pub fn shaft(&mut self, [u, v]: [f64; 2], r: f64, [y0, y1]: [i32; 2], trim: f64) {
         let [a, b] = [-1., 1.].map(|s| [u, v].map(|c| (c + s * (r + 3.)).floor() as i32));
@@ -307,7 +315,7 @@ impl Site<'_> {
     }
     /// A round light over an opening in the ceiling.
     pub fn oculus(&mut self, at: [f64; 2], r: f64, ceiling: i32, deep: i32, glow: u8) {
-        self.shaft(at, r, [ceiling, ceiling + deep], 0.);
+        self.hood(at, r, [ceiling, ceiling + deep], 2);
         let [a, b] = [-1., 1.].map(|s| at.map(|c| (c + s * (r + 1.)).floor() as i32));
         let top = ceiling + deep;
         self.light([a[0], top, a[1]], [b[0] + 1, top + 1, b[1] + 1], glow);
@@ -378,7 +386,7 @@ impl Site<'_> {
         let paint = &self.works.paints[self.paint as usize];
         [paint.skins[Role::Edge as usize].colour, SQUARE, paint.accent, 0]
     }
-    /// A round hole through a wall.
+    /// A round window in a wall.
     pub fn porthole(&mut self, [u, y]: [f64; 2], r: f64, [v0, v1]: [i32; 2], trims: [Option<u8>; 2]) {
         let [a, b] = [-1., 1.].map(|s| [u, y].map(|c| (c + s * (r + 3.)).floor() as i32));
         self.round(2, [a[0], a[1], v0], [b[0] + 1, b[1] + 1, v1], |[p, q]| hole(r, TRIM, [p - u, q - y], 2));
@@ -386,7 +394,8 @@ impl Site<'_> {
         self.soffit([u, y], r, [v0, v1], [0., TAU], [wall; 2]);
         for (i, paint) in trims.into_iter().enumerate() {
             let Some(paint) = paint else { continue };
-            let marks = self.painted(paint).trim();
+            let mut marks = self.painted(paint).trim();
+            marks[1] = MOSAIC;
             self.frame_of([u, y], r, [v0, v1][i], i == 0, [0., TAU], marks);
         }
     }
@@ -425,8 +434,12 @@ impl Site<'_> {
         let r = 4.4;
         let v = v as i32;
         let [a, b] = [-1., 1.].map(|s| [u, y].map(|c| (c + s * (r + 3.)).floor() as i32));
-        self.round(2, [a[0], a[1], v], [b[0] + 1, (b[1] + 1).min(tall), v + 1], |[p, q]| hole(r, TRIM, [p - u, q - y], 2));
-        self.works.solid.cover(self.frame.cuboid([a[0], a[1], v + 1], [b[0] + 1, b[1] + 1, v + 2]), own(skin(NIGHT, SMOOTH)));
+        self.round(2, [a[0], a[1], v], [b[0] + 1, (b[1] + 1).min(tall), v + 1], |[p, q]| {
+            hole(r, TRIM, [p - u, q - y], 2)
+        });
+        self.works
+            .solid
+            .cover(self.frame.cuboid([a[0], a[1], v + 1], [b[0] + 1, b[1] + 1, v + 2]), own(skin(NIGHT, SMOOTH)));
         let colour = [YELLOW, CORAL, SKY_BLUE, AQUA][(self.frame.at[0].div_euclid(CELL) as usize) % 4];
         let marks = [colour, SMOOTH, 0, 0];
         let n = around(r, TAU, 4);
@@ -551,7 +564,8 @@ mod tests {
     fn a_tunnel_is_cut_at_the_water() {
         let mut works = Works::new([0, 0]);
         works.site(Frame::of([0, 0, 64, 64], 0, false).0, 0).tunnel(32., 6., 10., WADE, [10, 20]);
-        let ends: Vec<_> = works.sheets.iter().map(|s| (s.under, [0., s.size[0]].map(|u| s.point(u, 0.).at[1]))).collect();
+        let ends: Vec<_> =
+            works.sheets.iter().map(|s| (s.under, [0., s.size[0]].map(|u| s.point(u, 0.).at[1]))).collect();
         assert_eq!(ends.len(), 3);
         for (under, [a, b]) in ends {
             assert!(if under { a.max(b) < 1e-6 } else { a.abs() + b.abs() < 1e-6 }, "{under} {a} {b}");

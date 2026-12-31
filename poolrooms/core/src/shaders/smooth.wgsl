@@ -47,8 +47,8 @@ fn finish(@builtin(global_invocation_id) id: vec3u) {
     let s = samples[i];
     let at = vec2i(vec2u((s.y >> 16u) & 255u, s.y >> 24u));
     let still = around(at, s.z >> 24u).xyz;
-    let moves = textureLoad(shimmer, at, 0).xyz;
-    let whole = still + moves;
+    let moves = textureLoad(shimmer, at, 0);
+    let whole = still + moves.xyz;
     let bright = vec3f(0.3, 0.6, 0.1);
-    textureStore(light, at, i32(job.corner.w), vec4f(whole, dot(moves, bright) / max(dot(whole, bright), 1e-6)));
+    textureStore(light, at, i32(job.corner.w), vec4f(whole, moves.w * dot(moves.xyz, bright) / max(dot(whole, bright), 1e-6)));
 }

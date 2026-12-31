@@ -1,7 +1,7 @@
 // Works out the light in the rooms, once for every part of the maze that comes near.
 // First light spreads from place to place in the air (`spread`), a few rounds of it, so that it goes around corners. Then it is
-// measured on every surface (`gather`). What comes there through the water or off it is kept apart (`glint`), together with where it
-// has passed the water: only this part shimmers when there are waves. A little smoothing (`smooth_out`) takes away the last grain.
+// measured on every surface (`gather`). What comes there through the water or off it is kept apart (`glint`), together with where the
+// light of the two brightest lamps or windows has passed the water: only this part shimmers when there are waves. A little smoothing (`smooth_out`) takes away the last grain.
 
 struct Job {
     // of the chunk; w: the layer its light goes to, or how much a round of `spread` counts against those before it
@@ -283,6 +283,114 @@ fn worth(k: u32, p: vec3f, n: vec3f) -> f32 {
     return bright * size * leaves * comes / (far + size) * select(1.0, 0.06, same && p.y > 0.0);
 }
 
+// What comes from one light to `p` by way of the water.
+struct Glint {
+    // its colour; w: how bright it would be if nothing stood in between
+    light: vec4f,
+    // where it passes the water, seen from `p` (x, z), how strong a lens the waves are there, and how far apart the places are
+    way: vec4f,
+}
+const NO_GLINT = Glint(vec4f(0.0), vec4f(0.0));
+const BRIGHT = vec3f(0.3, 0.6, 0.1);
+
+// `lit`: what arrives there. `all`: how bright it could be; `way`, `apart`: the sums of the places, and of their squares.
+fn glint_of(lit: vec3f, all: f32, way: vec3f, apart: f32) -> Glint {
+    if (all <= 0.0) { return NO_GLINT; }
+    let mean = way / all;
+    return Glint(vec4f(lit, all), vec4f(mean, sqrt(max(apart / all - dot(mean.xy, mean.xy), 0.0))));
+}
+
+fn by_water(k: u32, p: vec3f, n: vec3f) -> Glint {
+    let l = lights.all[k];
+    let lamp = k >= job.lights.x;
+    let size = select(4.0 * length(l.u.xyz) * length(l.v.xyz) / 3.14159, l.at.w * l.at.w, lamp) / 16.0;
+    var lit = vec3f(0.0);
+    var all_ = 0.0;
+    var way = vec3f(0.0);
+    var apart = 0.0;
+    for (var j = 0u; j < 16u; j++) {
+        let place = (vec2f(f32(j & 3u), f32(j >> 2u)) + 0.5) / 2.0 - 1.0;
+        let from_ = l.at.xyz + l.up.xyz * 0.03 + l.u.xyz * place.x + l.v.xyz * place.y;
+        let same = p.y * from_.y > 0.0;
+        var q = vec3f(0.0);
+        let a = abs(from_.y);
+        let b = abs(p.y);
+        if (same) {
+            q = mix(p, vec3f(from_.x, -from_.y, from_.z), b / (a + b));
+        } else {
+            let flat_ = from_.xz - p.xz;
+            let long = length(flat_);
+            var x = 0.0;
+            if (p.y < 0.0) { x = long - bend(a, b, long); } else { x = bend(b, a, long); }
+            q = vec3f(p.x, 0.0, p.z) + vec3f(flat_.x, 0.0, flat_.y) * (x / max(long, 1e-4));
+        }
+        q.y = 0.0;
+        let la = distance(from_, q);
+        let lb = distance(p, q);
+        let leaves = dot(normalize(q - from_), l.up.xyz);
+        let comes = dot(normalize(q - p), n);
+        if (leaves <= 0.0 || comes <= 0.0) { continue; }
+        let c = b / max(lb, 1e-4);
+        // how much the water lets through or throws back, how far away the light seems, and how strong a lens a wave is
+        var share = 0.0;
+        var far = 0.0;
+        var lens = 0.0;
+        if (same) {
+            share = select(fresnel(c), step(0.0, DENSE * DENSE * (1.0 - c * c) - 1.0), p.y < 0.0);
+            far = la + lb;
+            lens = 2.0 * la * lb / far;
+        } else if (p.y < 0.0) {
+            share = 1.0 - fresnel(a / la);
+            far = la + lb / DENSE;
+            lens = 0.25 * la * lb / (la + 0.75 * lb);
+        } else {
+            share = 1.0 - fresnel(c);
+            far = la + lb * DENSE;
+            lens = 0.333 * la * lb / (la + DENSE * lb);
+        }
+        let wet_way = select(0.0, la, from_.y < 0.0) + select(0.0, lb, p.y < 0.0);
+        let light = l.glow.xyz * exp(-ABSORB * wet_way) * (share * size * leaves * comes / (far * far + size * 4.0));
+        let bright = dot(light, BRIGHT) + 1e-9;
+        all_ += bright;
+        way += vec3f(q.xz - p.xz, lens) * bright;
+        apart += dot(q.xz - p.xz, q.xz - p.xz) * bright;
+        if (!wet(q.xz)) { continue; }
+        let side = vec3f(0.0, 0.01, 0.0);
+        if (!clear_way(p, q + side * sign(p.y)) || !clear_way(q + side * sign(from_.y), from_)) { continue; }
+        lit += light;
+    }
+    return glint_of(lit, all_, way, apart);
+}
+// The sun, off the water. Below it, it is drawn with every frame.
+fn sun_by_water(p: vec3f, n: vec3f) -> Glint {
+    let back = vec3f(job.sun.x, -job.sun.y, job.sun.z);
+    let comes = dot(back, n);
+    if (job.sunlight.w == 0.0 || p.y <= 0.0 || comes <= 0.0) { return NO_GLINT; }
+    let u = across(n);
+    let v = cross(n, u);
+    let light = job.sunlight.xyz * (fresnel(job.sun.y) * comes / 9.0);
+    var lit = vec3f(0.0);
+    for (var j = 0; j < 9; j++) {
+        let o = p + u * (f32(j % 3) - 1.0) * 0.33 + v * (f32(j / 3) - 1.0) * 0.33;
+        let q = o + back * (o.y / job.sun.y);
+        if (o.y <= 0.0 || !wet(q.xz) || !sunny(vec3f(q.x, 0.01, q.z)) || !clear_way(o, vec3f(q.x, 0.01, q.z))) { continue; }
+        lit += light;
+    }
+    let long = p.y / job.sun.y;
+    return Glint(vec4f(lit, 9.0 * dot(light, BRIGHT)), vec4f(back.xz * long, 2.0 * long, 0.0));
+}
+
+fn largest(v: vec4f) -> i32 {
+    let most = max(max(v.x, v.y), max(v.z, v.w));
+    if (v.x == most) { return 0; }
+    if (v.y == most) { return 1; }
+    if (v.z == most) { return 2; }
+    return 3;
+}
+fn pick(i: i32, a: vec4f, b: vec4f, c: vec4f, d: vec4f) -> vec4f {
+    return select(select(a, b, i == 1), select(c, d, i == 3), i > 1);
+}
+
 @compute @workgroup_size(64)
 fn glint(@builtin(global_invocation_id) id: vec3u) {
     let i = job.counts.x + id.x;
@@ -292,113 +400,61 @@ fn glint(@builtin(global_invocation_id) id: vec3u) {
     let pixel = vec2i(vec2u((s.y >> 16u) & 255u, s.y >> 24u));
     let start = off(sample_at(s), n);
     let p = start.xyz;
-    var sum = vec3f(0.0);
-    var seen = 0.0;
-    // where it passes the water: twice the place, then how strong a lens the waves are; and the squares of the places
-    var way = vec3f(0.0);
-    var spread_ = 0.0;
-    if (start.w > 0.0) {
-        // the three lights that matter most
-        var best = vec3f(0.0);
-        var which = vec3u(0u);
-        for (var k = 0u; k < job.lights.y; k++) {
-            let w = worth(k, p, n);
-            if (w > best.x) {
-                best = vec3f(w, best.xy);
-                which = vec3u(k, which.xy);
-            } else if (w > best.y) {
-                best = vec3f(best.x, w, best.y);
-                which = vec3u(which.x, k, which.y);
-            } else if (w > best.z) {
-                best.z = w;
-                which.z = k;
-            }
-        }
-        for (var j = 0u; j < 48u; j++) {
-            let r = j / 16u;
-            let k = select(select(which.x, which.y, r == 1u), which.z, r == 2u);
-            if (select(select(best.x, best.y, r == 1u), best.z, r == 2u) < 1e-4) { continue; }
-            let l = lights.all[k];
-            let lamp = k >= job.lights.x;
-            let cell = vec2f(f32(j & 3u), f32((j >> 2u) & 3u));
-            let place = (cell + 0.5) / 2.0 - 1.0;
-            let from_ = l.at.xyz + l.up.xyz * 0.03 + l.u.xyz * place.x + l.v.xyz * place.y;
-            let same = p.y * from_.y > 0.0;
-            var q = vec3f(0.0);
-            let a = abs(from_.y);
-            let b = abs(p.y);
-            if (same) {
-                q = mix(p, vec3f(from_.x, -from_.y, from_.z), b / (a + b));
-            } else {
-                let flat_ = from_.xz - p.xz;
-                let long = length(flat_);
-                var x = 0.0;
-                if (p.y < 0.0) { x = long - bend(a, b, long); } else { x = bend(b, a, long); }
-                q = vec3f(p.x, 0.0, p.z) + vec3f(flat_.x, 0.0, flat_.y) * (x / max(long, 1e-4));
-            }
-            q.y = 0.0;
-            let la = distance(from_, q);
-            let lb = distance(p, q);
-            let leaves = dot(normalize(q - from_), l.up.xyz);
-            let comes = dot(normalize(q - p), n);
-            if (leaves <= 0.0 || comes <= 0.0) { continue; }
-            let c = b / max(lb, 1e-4);
-            // how much the water lets through or throws back, how far away the light seems, and how strong a lens a wave is
-            var share = 0.0;
-            var far = 0.0;
-            var lens = 0.0;
-            if (same) {
-                share = select(fresnel(c), step(0.0, DENSE * DENSE * (1.0 - c * c) - 1.0), p.y < 0.0);
-                far = la + lb;
-                lens = 2.0 * la * lb / far;
-            } else if (p.y < 0.0) {
-                share = 1.0 - fresnel(a / la);
-                far = la + lb / DENSE;
-                lens = 0.25 * la * lb / (la + 0.75 * lb);
-            } else {
-                share = 1.0 - fresnel(c);
-                far = la + lb * DENSE;
-                lens = 0.333 * la * lb / (la + DENSE * lb);
-            }
-            let size = select(4.0 * length(l.u.xyz) * length(l.v.xyz) / 3.14159, l.at.w * l.at.w, lamp) / 16.0;
-            let wet_way = select(0.0, la, from_.y < 0.0) + select(0.0, lb, p.y < 0.0);
-            let light = l.glow.xyz * exp(-ABSORB * wet_way) * (share * size * leaves * comes / (far * far + size * 4.0));
-            let bright = dot(light, vec3f(0.3, 0.6, 0.1)) + 1e-9;
-            seen += bright;
-            way += vec3f(q.xz - p.xz, lens) * bright;
-            spread_ += dot(q.xz - p.xz, q.xz - p.xz) * bright;
-            if (!wet(q.xz)) { continue; }
-            let side = vec3f(0.0, 0.01, 0.0);
-            if (!clear_way(p, q + side * sign(p.y)) || !clear_way(q + side * sign(from_.y), from_)) { continue; }
-            sum += light;
-        }
-        // the sun, off the water. Below it, it is drawn with every frame
-        if (job.sunlight.w > 0.0 && p.y > 0.0) {
-            let back = vec3f(job.sun.x, -job.sun.y, job.sun.z);
-            let comes = dot(back, n);
-            if (comes > 0.0) {
-                let u = across(n);
-                let v = cross(n, u);
-                let share = fresnel(job.sun.y) * comes / 9.0;
-                for (var j = 0; j < 9; j++) {
-                    let o = p + u * (f32(j % 3) - 1.0) * 0.33 + v * (f32(j / 3) - 1.0) * 0.33;
-                    let long = o.y / job.sun.y;
-                    let q = o + back * long;
-                    let light = job.sunlight.xyz * share;
-                    if (o.y <= 0.0 || !wet(q.xz) || !sunny(vec3f(q.x, 0.01, q.z)) || !clear_way(o, vec3f(q.x, 0.01, q.z))) { continue; }
-                    sum += light;
-                    let bright = dot(light, vec3f(0.3, 0.6, 0.1)) * 4.0;
-                    seen += bright;
-                    way += vec3f(q.xz - o.xz, 2.0 * long) * bright;
-                    spread_ += dot(q.xz - o.xz, q.xz - o.xz) * bright;
-                }
-            }
+    let layer = i32(job.corner.w) * 2;
+    if (start.w == 0.0) {
+        textureStore(shimmer, pixel, vec4f(0.0));
+        textureStore(path, pixel, layer, vec4f(0.0));
+        textureStore(path, pixel, layer + 1, vec4f(0.0));
+        return;
+    }
+    // the three lights that matter most
+    var best = vec3f(0.0);
+    var which = vec3u(0u);
+    for (var k = 0u; k < job.lights.y; k++) {
+        let w = worth(k, p, n);
+        if (w > best.x) {
+            best = vec3f(w, best.xy);
+            which = vec3u(k, which.xy);
+        } else if (w > best.y) {
+            best = vec3f(best.x, w, best.y);
+            which = vec3u(which.x, k, which.y);
+        } else if (w > best.z) {
+            best.z = w;
+            which.z = k;
         }
     }
-    if (seen > 0.0) {
-        way /= seen;
-        spread_ = sqrt(max(spread_ / seen - dot(way.xy, way.xy), 0.0));
+    var a = NO_GLINT;
+    var b = NO_GLINT;
+    var c = NO_GLINT;
+    if (best.x > 1e-4) { a = by_water(which.x, p, n); }
+    if (best.y > 1e-4) { b = by_water(which.y, p, n); }
+    if (best.z > 1e-4) { c = by_water(which.z, p, n); }
+    let d = sun_by_water(p, n);
+
+    // Two of them get a net of their own. The third brightest is taken off both, so that nothing jumps where it takes the place of one.
+    let could = vec4f(a.light.w, b.light.w, c.light.w, d.light.w);
+    let does = vec4f(dot(a.light.xyz, BRIGHT), dot(b.light.xyz, BRIGHT), dot(c.light.xyz, BRIGHT), dot(d.light.xyz, BRIGHT));
+    let rank = does + could * 1e-3;
+    let first = largest(rank);
+    let left = select(rank, vec4f(-1.0), vec4i(0, 1, 2, 3) == vec4i(first));
+    let second = largest(left);
+    let rest = max(largest_of(select(left, vec4f(-1.0), vec4i(0, 1, 2, 3) == vec4i(second))), 0.0);
+    let numbers = vec4f(vec3f(which), 1000.0);
+    var one = vec4f(pick(first, a.way, b.way, c.way, d.way));
+    var two = vec4f(pick(second, a.way, b.way, c.way, d.way));
+    var by = max(vec2f(one_of(rank, first), one_of(rank, second)) - rest, vec2f(1e-9));
+    // always in the same order, whichever of them is the brighter one here
+    if (one_of(numbers, first) > one_of(numbers, second)) {
+        let other = one;
+        one = two;
+        two = other;
+        by = by.yx;
     }
-    textureStore(shimmer, pixel, vec4f(sum, 1.0));
-    textureStore(path, pixel, i32(job.corner.w), vec4f(way, spread_));
+    let share = by.y / (by.x + by.y);
+    textureStore(path, pixel, layer, vec4f(one.xyz, mix(one.w, two.w, share)));
+    textureStore(path, pixel, layer + 1, vec4f(two.xyz, share));
+    let sum = dot(rank, vec4f(1.0));
+    textureStore(shimmer, pixel, vec4f(a.light.xyz + b.light.xyz + c.light.xyz + d.light.xyz, saturate((by.x + by.y) / max(sum, 1e-9))));
 }
+fn largest_of(v: vec4f) -> f32 { return max(max(v.x, v.y), max(v.z, v.w)); }
+fn one_of(v: vec4f, i: i32) -> f32 { return dot(v, select(vec4f(0.0), vec4f(1.0), vec4i(0, 1, 2, 3) == vec4i(i))); }

@@ -96,7 +96,8 @@ pub fn choose(level: Level, plan: &mut Plan, chance: &mut Chance) {
     }
     // where slides from above end: one such room in every block
     let fits = |r: &Room| r.deep > 0 && r.size()[0].min(r.size()[1]) >= 2;
-    let best = plan.rooms.iter().enumerate().filter(|(_, r)| fits(r)).min_by_key(|(_, r)| (r.area() - 6).abs() * 2 + r.deep);
+    let best =
+        plan.rooms.iter().enumerate().filter(|(_, r)| fits(r)).min_by_key(|(_, r)| (r.area() - 6).abs() * 2 + r.deep);
     if let Some((i, _)) = best {
         let room = &mut plan.rooms[i];
         (room.kind, room.wet, room.tall) = (Kind::Landing, false, room.tall.max(24));

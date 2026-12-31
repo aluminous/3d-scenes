@@ -195,15 +195,27 @@ impl Solid {
     pub fn column(&self, x: i32, z: i32) -> u128 {
         self.solid[self.index(x, z)]
     }
-    /// Those that have faces along an axis.
-    pub fn faced(&self, axis: usize, x: i32, z: i32) -> u128 {
-        let i = self.index(x, z);
-        self.solid[i] & !self.none[axis][i]
-    }
     /// Where faces show: in air, and in what is only partly solid.
     pub fn bare(&self, x: i32, z: i32) -> u128 {
         let i = self.index(x, z);
         !self.solid[i] | self.peek[i]
+    }
+    /// The solid tiles of a column that show a face to those of the column at `to`, along the x (0) or z (2) axis.
+    pub fn beside(&self, axis: usize, [x, z]: [i32; 2], to: [i32; 2]) -> u128 {
+        let (i, j) = (self.index(x, z), self.index(to[0], to[1]));
+        self.solid[i] & !self.none[axis][i] & self.show([self.solid[j], self.peek[j]], self.peek[i])
+    }
+    /// The same for the one above (`way` 1) or below (-1).
+    pub fn stacked(&self, x: i32, z: i32, way: i32) -> u128 {
+        let i = self.index(x, z);
+        // beyond the ends all is solid
+        let next = |bits: u128, end: u128| if way > 0 { bits >> 1 | end << 127 } else { bits << 1 | end };
+        self.solid[i] & !self.none[1][i] & self.show([next(self.solid[i], 1), next(self.peek[i], 0)], self.peek[i])
+    }
+    /// Which faces are bare towards tiles that are solid and peek as given. Two that peek around the same bend lie behind the same
+    /// sheet: there is nothing to be seen between them.
+    fn show(&self, [solid, peek]: [u128; 2], own: u128) -> u128 {
+        !solid | peek & !own
     }
     fn tile(&self, [x, y, z]: [i32; 3]) -> usize {
         self.index(x, z) * TALL + (y.clamp(LOW, HIGH - 1) - LOW) as usize
@@ -271,7 +283,7 @@ mod tests {
                 // a tile that has a top must not reach into the hole
                 let corner = (f64::from(x).max(25.).min(f64::from(x) + 1.) - 25.)
                     .hypot(f64::from(z).max(25.).min(f64::from(z) + 1.) - 25.);
-                if s.faced(1, x, z) & stack(0, 1) != 0 {
+                if s.stacked(x, z, 1) & stack(0, 1) != 0 {
                     assert!(corner >= r, "{x} {z} at {corner}");
                 }
             }

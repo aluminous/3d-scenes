@@ -37,7 +37,8 @@ impl Plot<'_> {
             }
             Style::Tunnel => {
                 // it is round only where nobody comes in from the side, and never at its ends
-                let round = |v: i32| v > LANE && v < d - LANE && self.clear(1, v - 6, v + 6) && self.clear(3, v - 6, v + 6);
+                let round =
+                    |v: i32| v > LANE && v < d - LANE && self.clear(1, v - 6, v + 6) && self.clear(3, v - 6, v + 6);
                 let round: Vec<bool> = lanes.iter().map(|&v| round(v)).collect();
                 for (i, &v) in lanes.iter().enumerate() {
                     if !round[i] {

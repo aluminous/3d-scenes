@@ -13,7 +13,7 @@ impl Form {
             Form::Door => 4,
             Form::Arch => 5,
             Form::Slot => 3,
-            Form::Open | Form::Moon | Form::Portholes => 6,
+            Form::Open | Form::Moon | Form::Porthole => 6,
             Form::Wide | Form::Water => 8 * wide - 2,
             Form::Window => 8 * wide - 3,
         }
@@ -81,10 +81,8 @@ pub fn open(works: &mut Works, door: &Door, rooms: [&Room; 2]) {
                 s.carve([lane - 5, 6, 0], [lane + 5, roof.min(15), WALL]);
             }
         }
-        Form::Portholes => {
-            for u in [-4., 0., 4.] {
-                s.porthole([u, 8.], 1.6, [0, WALL], trims);
-            }
+        Form::Porthole => {
+            s.porthole([0., 9.], 3.2, [0, WALL], trims);
         }
     }
     // a step where one comes down into the water

@@ -72,7 +72,7 @@ fn upright(solid: &Solid, paints: &[Paint], axis: usize, way: i32, all: &mut Vec
     for deep in 0..CHUNK {
         let mut open: [u128; SIDE] = std::array::from_fn(|side| {
             let ([x, _, z], [a, _, b]) = (place(deep, side as i32), place(deep + way, side as i32));
-            solid.faced(axis, x, z) & solid.bare(a, b)
+            solid.beside(axis, [x, z], [a, b])
         });
         for side in 0..SIDE {
             while open[side] != 0 {
@@ -85,10 +85,7 @@ fn upright(solid: &Solid, paints: &[Paint], axis: usize, way: i32, all: &mut Vec
                 }
                 let bits = stack(y0, y1);
                 let mut end = side;
-                while end < SIDE
-                    && open[end] & bits == bits
-                    && (y0..y1).all(|y| marks(deep, end as i32, y) == its)
-                {
+                while end < SIDE && open[end] & bits == bits && (y0..y1).all(|y| marks(deep, end as i32, y) == its) {
                     open[end] &= !bits;
                     end += 1;
                 }
@@ -116,9 +113,7 @@ fn lying(solid: &Solid, paints: &[Paint], way: i32, all: &mut Vec<Sheet>) {
     let mut heights: Vec<Vec<Option<Marks>>> = vec![Vec::new(); (HIGH - LOW) as usize];
     for side in 0..SIDE * SIDE {
         let (x, z) = (solid.at[0] + (side % SIDE) as i32, solid.at[1] + (side / SIDE) as i32);
-        let bare = solid.bare(x, z);
-        let beyond = if way > 0 { bare >> 1 } else { bare << 1 };
-        let mut open = solid.faced(1, x, z) & beyond;
+        let mut open = solid.stacked(x, z, way);
         while open != 0 {
             let i = open.trailing_zeros();
             open &= open - 1;
@@ -224,7 +219,9 @@ mod tests {
         let edge = paints[0].skins[Role::Edge as usize];
         let long: f64 = sheets
             .iter()
-            .filter(|s| s.marks[..2] == [edge.colour, edge.layout] && matches!(s.form, Form::Flat { up: [0., 1., 0.], .. }))
+            .filter(|s| {
+                s.marks[..2] == [edge.colour, edge.layout] && matches!(s.form, Form::Flat { up: [0., 1., 0.], .. })
+            })
             .map(|s| s.size[0] * s.size[1])
             .sum();
         assert_eq!(long, f64::from(2 * (20 + 14)));

@@ -53,6 +53,8 @@ pub struct Plot<'a> {
     /// The colours of its lamps: those in the ceiling, and those under water.
     pub electric: u8,
     pub wet_lamp: u8,
+    /// What stands in the way of a view: where, and half of how thick it is.
+    posts: Vec<([f64; 2], f64)>,
 }
 
 /// Where the front of a room is: a quarter turn, and whether it is mirrored.
@@ -62,14 +64,22 @@ fn front(room: &Room, gaps: &[Gap], main: Option<usize>) -> i32 {
         // these run along their longer side
         Kind::Street | Kind::Canal | Kind::Showers | Kind::Baths => i32::from(w > d) * 3,
         Kind::Basin | Kind::Arcades | Kind::Cistern | Kind::Columns => i32::from(w > d) * 3 + 2 * (room.seed & 1),
-        // a slide comes out of a wall without doors
+        // a slide comes out of the wall that has the most room for it
         Kind::Landing | Kind::Slides => {
-            let walk = |side: usize| gaps.iter().filter(|g| g.side == side).count();
-            let back = (0..4).min_by_key(|&s| (walk(s), (s as i32 - 2).abs())).unwrap_or(2);
-            back as i32 + 2
+            let free = |side: usize| lanes([w, d][side % 2]).filter(|&at| clear(gaps, side, at - 8, at + 8)).count();
+            (0..4).max_by_key(|&s| free(s)).unwrap_or(2) as i32 + 2
         }
         _ => main.map_or(0, |i| gaps[i].side as i32),
     }
+}
+
+/// The middles of the lanes along something this long.
+fn lanes(long: i32) -> impl Iterator<Item = i32> {
+    (0..(long + WALL) / STEP).map(|i| LANE + i * STEP)
+}
+/// Whether there is no opening in a wall from `a` to `b`.
+fn clear(gaps: &[Gap], side: usize, a: i32, b: i32) -> bool {
+    !gaps.iter().any(|g| g.side == side && g.at[0] < b + 1 && g.at[1] > a - 1)
 }
 
 impl<'a> Plot<'a> {
@@ -94,13 +104,9 @@ impl<'a> Plot<'a> {
         let mut street = street;
         let electric = if street.yes(0.5) { COLD } else { WARM };
         let wet_lamp = match room.mood {
-            Mood::Glow | Mood::Dark => street.weigh(&[
-                (LAMP_GREEN, 5.),
-                (LAMP, 3.),
-                (LAMP_BLUE, 2.),
-                (LAMP_WARM, 0.8),
-                (LAMP_RED, 0.25),
-            ]),
+            Mood::Glow | Mood::Dark => {
+                street.weigh(&[(LAMP_GREEN, 5.), (LAMP, 3.), (LAMP_BLUE, 2.), (LAMP_WARM, 0.8), (LAMP_RED, 0.25)])
+            }
             _ => LAMP,
         };
         Self {
@@ -117,6 +123,7 @@ impl<'a> Plot<'a> {
             street,
             electric,
             wet_lamp,
+            posts: Vec::new(),
         }
     }
 
@@ -163,16 +170,19 @@ impl<'a> Plot<'a> {
     fn pool(&mut self, [u0, v0, u1, v1]: [i32; 4], deep: i32) {
         self.s.carve([u0, -deep, v0], [u1, self.floor, v1]);
     }
-    /// The middles of the lanes along something this long.
     fn lanes(long: i32) -> impl Iterator<Item = i32> {
-        (0..(long + WALL) / STEP).map(|i| LANE + i * STEP)
+        lanes(long)
     }
     fn piers(long: i32) -> impl Iterator<Item = i32> {
         (1..(long + WALL) / STEP).map(|i| PIER + (i - 1) * STEP)
     }
-    /// Whether there is no opening in a wall from `a` to `b`.
     fn clear(&self, side: usize, a: i32, b: i32) -> bool {
-        !self.gaps.iter().any(|g| g.side == side && g.at[0] < b + 1 && g.at[1] > a - 1)
+        clear(&self.gaps, side, a, b)
+    }
+    /// The lane nearest to the middle of a wall where nothing opens within `half` of it.
+    fn free_lane(&self, side: usize, half: i32) -> Option<i32> {
+        let mid = self.long(side) / 2;
+        lanes(self.long(side)).filter(|l| self.clear(side, l - half, l + half)).min_by_key(|l| (l - mid).abs())
     }
     /// How long a wall is.
     fn long(&self, side: usize) -> i32 {
@@ -291,10 +301,71 @@ impl<'a> Plot<'a> {
             from = to + 1;
         }
     }
-    /// A good place for a picture: from somewhere on the floor towards something.
-    fn look(&mut self, [u, v]: [f64; 2], to: V3, fov: f64, worth: f64) {
-        let eye = [u, f64::from(self.floor) + EYE, v];
-        self.s.spot(eye, to, fov, worth);
+    /// A round column.
+    fn post(&mut self, at: [f64; 2], r: f64, ys: [i32; 2]) {
+        self.posts.push((at, r));
+        self.s.column(at, r, ys, Role::Wall);
+    }
+    /// A square one, `half` tiles to either side.
+    fn pillar(&mut self, [u, v]: [i32; 2], half: i32, [y0, y1]: [i32; 2]) {
+        self.posts.push(([u, v].map(f64::from), f64::from(half) * 1.2));
+        self.s.fill([u - half, y0, v - half], [u + half, y1, v + half]);
+    }
+    /// A good place for a picture: from somewhere on the floor towards something. If something stands right in front of the eye, it
+    /// steps aside.
+    fn look(&mut self, eye: [f64; 2], to: V3, fov: f64, worth: f64) {
+        let steps = (0..81).map(|i| [f64::from(i % 9 - 4), f64::from(i / 9 - 4)].map(|n| n * 1.5));
+        let places = steps.map(|[a, b]| ([eye[0] + a, eye[1] + b], a.hypot(b)));
+        let inside = |[u, v]: [f64; 2]| {
+            let long = [self.w, self.d].map(f64::from);
+            (1.8..long[0] - 1.8).contains(&u) && (1.8..long[1] - 1.8).contains(&v)
+        };
+        let best = places
+            .filter(|(p, _)| inside(*p))
+            .map(|(p, off)| (p, self.hidden(p, [to[0], to[2]]) + off * 0.02))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let [u, v] = best.map_or(eye, |b| b.0);
+        self.s.spot([u, f64::from(self.floor) + EYE, v], to, fov, worth);
+    }
+    /// A picture of the whole room, from one of its ends or, if it is wide, from a corner. `y`: how high one looks.
+    fn view(&mut self, y: f64, fov: f64, worth: f64) {
+        let [w, d] = [self.w, self.d].map(f64::from);
+        let far = self.chance.yes(0.5);
+        let end = |long: f64, near: f64| if far { [long - near, 0.] } else { [near, long] };
+        let (eye, to) = match (w < 14., d < 14.) {
+            (_, true) if w > d => {
+                let [a, b] = end(w, 1.9);
+                ([a, d / 2.], [b, d / 2. + 0.6])
+            }
+            (true, _) => {
+                let [a, b] = end(d, 1.9);
+                ([w / 2., a], [w / 2. + 0.6, b])
+            }
+            _ => {
+                let u = if far { [w - 3.2, w * 0.38] } else { [3.2, w * 0.62] };
+                let v = if self.chance.yes(0.5) { [d - 3.2, d * 0.36] } else { [3.2, d * 0.64] };
+                ([u[0], v[0]], [u[1], v[1]])
+            }
+        };
+        self.look(eye, [to[0], y, to[1]], fov, worth);
+    }
+    /// How much the posts nearby hide of a view.
+    fn hidden(&self, eye: [f64; 2], to: [f64; 2]) -> f64 {
+        let way = [to[0] - eye[0], to[1] - eye[1]];
+        let long = way[0].hypot(way[1]).max(1e-6);
+        let sum = self.posts.iter().map(|(at, r)| {
+            let p = [at[0] - eye[0], at[1] - eye[1]];
+            let far = p[0].hypot(p[1]);
+            if far < r + 1.5 {
+                return 100.;
+            }
+            let aside = ((p[0] * way[0] + p[1] * way[1]) / (far * long)).clamp(-1., 1.).acos();
+            // how wide it seems, and how near the middle of the picture it stands
+            let wide = (r / far).asin();
+            let middle = (1. - (aside - wide).max(0.) / 0.75).max(0.);
+            wide * wide * 4. * (middle + 2. * middle.powi(6))
+        });
+        sum.sum()
     }
     /// The middle of the room.
     fn mid(&self) -> [f64; 2] {

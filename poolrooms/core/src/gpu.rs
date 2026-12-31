@@ -39,6 +39,7 @@ pub enum Kind {
     /// Read pixel by pixel only.
     Pixels,
     Depth,
+    DepthLayers,
     Sampler,
     Compare,
     /// Written by a compute shader.
@@ -72,6 +73,7 @@ impl Kind {
             Kind::Volume => texture(smooth, D3),
             Kind::Pixels => texture(TextureSampleType::Float { filterable: false }, D2),
             Kind::Depth => texture(TextureSampleType::Depth, D2),
+            Kind::DepthLayers => texture(TextureSampleType::Depth, D2Array),
             Kind::Sampler => BindingType::Sampler(SamplerBindingType::Filtering),
             Kind::Compare => BindingType::Sampler(SamplerBindingType::Comparison),
             Kind::Canvas(format) => canvas(format, D2),

@@ -84,12 +84,12 @@ impl Waves {
         let lenses_layout = gpu.layout("lenses", ShaderStages::VERTEX, &[Kind::Pixels, Kind::Pixels]);
         let halve_layout = gpu.layout("halve", ShaderStages::FRAGMENT, &[Kind::Pixels, Kind::Pixels]);
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
-        let slopes = ["coarse slopes", "fine slopes"].map(|name| {
-            gpu.texture(&plain(name, [SLOPES, SLOPES, 1], LIGHT, usage)).create_view(&Default::default())
-        });
+        let slopes = ["coarse slopes", "fine slopes"]
+            .map(|name| gpu.texture(&plain(name, [SLOPES, SLOPES, 1], LIGHT, usage)).create_view(&Default::default()));
         let count = side.ilog2() - 2;
-        let nets = ["net", "wide net"]
-            .map(|name| gpu.texture(&TextureDescriptor { mip_level_count: count, ..plain(name, [side, side, 1], LIGHT, usage) }));
+        let nets = ["net", "wide net"].map(|name| {
+            gpu.texture(&TextureDescriptor { mip_level_count: count, ..plain(name, [side, side, 1], LIGHT, usage) })
+        });
         let levels: Vec<_> = (0..count).map(|i| [level(&nets[0], i), level(&nets[1], i)]).collect();
         let halving = levels.iter().map(|[a, b]| gpu.bind("halve", &halve_layout, &[view(a), view(b)])).collect();
         let uniform = gpu.buffer("waves", BufferUsages::UNIFORM, size_of::<Uniform>() as u64);

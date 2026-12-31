@@ -159,11 +159,11 @@ pub enum Form {
     Water,
     /// One can look through, but not walk.
     Window,
-    Portholes,
+    Porthole,
 }
 impl Form {
     pub fn lets_through(self) -> bool {
-        !matches!(self, Form::Window | Form::Portholes)
+        !matches!(self, Form::Window | Form::Porthole)
     }
 }
 
@@ -452,9 +452,9 @@ impl Draft {
             far[state(start, w)] = 0.;
         }
         let mut end = None;
-        while let Some(i) = (0..open.len()).min_by(|&a, &b| {
-            far[state(open[a].0, open[a].1)].total_cmp(&far[state(open[b].0, open[b].1)])
-        }) {
+        while let Some(i) = (0..open.len())
+            .min_by(|&a, &b| far[state(open[a].0, open[a].1)].total_cmp(&far[state(open[b].0, open[b].1)]))
+        {
             let (at, way) = open.swap_remove(i);
             let here = far[state(at, way)];
             let meets = |[a, b]: [i32; 2]| self.owner([at[0] + a, at[1] + b]).is_some_and(|o| ends(self, o));
@@ -639,7 +639,13 @@ impl Draft {
         }
     }
     /// Marks all streets and the landmark that can be reached by now.
-    fn reach(&mut self, reached: &mut [bool], walls: &[([usize; 2], usize, Vec<[i32; 2]>)], joined: &[bool], hall: usize) {
+    fn reach(
+        &mut self,
+        reached: &mut [bool],
+        walls: &[([usize; 2], usize, Vec<[i32; 2]>)],
+        joined: &[bool],
+        hall: usize,
+    ) {
         reached.fill(false);
         reached[hall] = true;
         loop {
@@ -696,7 +702,8 @@ impl Draft {
         } else if on {
             (Form::Open, 1)
         } else {
-            let grand = rooms.iter().any(|&r| self.plan.rooms[r].deep == 0 && self.plan.rooms[r].kind == self.plan.landmark);
+            let grand =
+                rooms.iter().any(|&r| self.plan.rooms[r].deep == 0 && self.plan.rooms[r].kind == self.plan.landmark);
             let wide = if long >= 3 && self.chance.yes(0.45) { self.chance.whole(2, 3.min(long - 1)) } else { 1 };
             let form = if grand && street.contains(&true) {
                 Form::Arch
@@ -718,7 +725,7 @@ impl Draft {
     }
     fn window(&mut self, rooms: [usize; 2], way: usize, cells: &[[i32; 2]]) {
         let long = cells.len() as i32;
-        let form = self.chance.weigh(&[(Form::Window, 3.), (Form::Portholes, 1.)]);
+        let form = self.chance.weigh(&[(Form::Window, 3.), (Form::Porthole, 1.)]);
         let wide = if form == Form::Window && long >= 2 { self.chance.whole(1, long.min(3)) } else { 1 };
         self.opening(rooms, way, cells, form, wide);
     }
@@ -789,7 +796,11 @@ impl Plan {
                 };
                 let what = here.map(|r| &self.rooms[r]).map_or("  ".into(), |r| {
                     let name = format!("{:?}", r.kind);
-                    if r.holds([x, z]) && r.cells[0] == x && r.cells[1] == z { name[..2].to_string() } else { "  ".into() }
+                    if r.holds([x, z]) && r.cells[0] == x && r.cells[1] == z {
+                        name[..2].to_string()
+                    } else {
+                        "  ".into()
+                    }
                 });
                 all += if x < bx + N { &what } else { "" };
             }

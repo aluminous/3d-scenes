@@ -50,8 +50,9 @@ pub struct Chunk {
     bound: Option<Bound>,
     /// How often light has been handed on in it.
     rounds: u32,
-    /// Where its light is, once it has been measured.
+    /// Where its light is, once it has been measured, and how far it is switched on: from 0 to 1.
     pub layer: Option<u32>,
+    pub awake: f64,
 }
 
 impl Chunk {
@@ -59,7 +60,8 @@ impl Chunk {
         let Works { solid, sheets, lamps, things, spots, paints, .. } = works;
         let mut all = faces(&solid, &paints);
         all.extend(sheets);
-        let Mesh { corners, mut above, under, samples, lights, .. } = mesh(solid.at, &all, care.side, care.spacing);
+        let Mesh { corners, mut above, under, samples, lights, .. } =
+            mesh(solid.at, &all, &lamps, care.side, care.spacing);
         let (above_count, under_count) = (above.len() as u32, under.len() as u32);
         above.extend(under);
         let tall = corners.iter().fold([f64::MAX, f64::MIN], |[lo, hi], c| {
@@ -94,6 +96,7 @@ impl Chunk {
             bound: None,
             rounds: 0,
             layer: None,
+            awake: 0.,
         }
     }
     /// Its corner in tiles.
@@ -154,6 +157,19 @@ impl Near {
     /// Where the graphics card begins to count tiles. What it knows repeats after [`WINDOW`], so this only changes by that much.
     pub fn base(&self) -> [f64; 2] {
         self.corner.map(|n| f64::from((n * CHUNK).div_euclid(WINDOW) * WINDOW))
+    }
+    /// From where to where the maze is known, seen from there: x, z, x, z.
+    pub fn known(&self) -> [f32; 4] {
+        let base = self.base();
+        let local = |n: i32, i: usize| (f64::from(n * CHUNK) - base[i]) as f32;
+        let [x, z] = self.corner;
+        [local(x, 0), local(z, 1), local(x + ACROSS, 0), local(z + ACROSS, 1)]
+    }
+    /// Light that has been worked out does not appear at once. `share`: how much of the way it gets with this step.
+    pub fn wake(&mut self, share: f64) {
+        for c in self.chunks.iter_mut().flatten().filter(|c| c.layer.is_some()) {
+            c.awake = (c.awake + share).min(1.);
+        }
     }
     pub fn chunks(&self) -> impl Iterator<Item = &Chunk> {
         self.chunks.iter().flatten()
@@ -258,10 +274,9 @@ impl Near {
     fn job(&self, chunk: &Chunk, sun: Option<Sun>, counts: [u32; 4]) -> Job {
         let base = self.base();
         let local = |n: i32, i: usize| (f64::from(n * CHUNK) - base[i]) as f32;
-        let [x, z] = self.corner;
         let mut job = Job {
             corner: [local(chunk.at[0], 0), 0., local(chunk.at[1], 1), 0.],
-            known: [local(x, 0), local(z, 1), local(x + ACROSS, 0), local(z + ACROSS, 1)],
+            known: self.known(),
             counts,
             lights: [chunk.shine[0], chunk.shine[1], 0, (slot(chunk.at) * crate::lists::PROBES) as u32],
             ..Job::default()
@@ -284,7 +299,14 @@ impl Near {
         jobs > 0
     }
 
-    /// One more round of light in the air of the chunk that has seen the fewest. Returns how many rays that took.
+    /// The chunk that is to be measured next: the nearest one that has no light yet.
+    fn next(&self, far: &impl Fn([i32; 2]) -> f64) -> Option<[i32; 2]> {
+        let dark = self.chunks().filter(|c| c.layer.is_none() && self.within(c.at, RIM));
+        dark.map(|c| c.at).min_by(|a, b| far(*a).total_cmp(&far(*b)))
+    }
+
+    /// One more round of light in the air of a chunk: of those around the one that is measured next, the one that has seen the
+    /// fewest. Returns how many rays that took.
     fn spread(
         &mut self,
         gpu: &Gpu,
@@ -294,7 +316,11 @@ impl Near {
         far: &impl Fn([i32; 2]) -> f64,
         i: u64,
     ) -> Option<f64> {
-        let behind = self.chunks().filter(|c| c.rounds < ROUNDS && self.within(c.at, 0));
+        let next = match &self.measuring {
+            Some(m) => self.chunks[m.slot].as_ref()?.at,
+            None => self.next(far)?,
+        };
+        let behind = Self::around(next).filter_map(|at| self.there(at)).filter(|c| c.rounds < ROUNDS);
         let at = behind.min_by(|a, b| a.rounds.cmp(&b.rounds).then(far(a.at).total_cmp(&far(b.at))))?.at;
         if self.there(at)?.shine == [0; 2] {
             self.shine(gpu, at);
@@ -325,8 +351,7 @@ impl Near {
         i: u64,
     ) -> Option<f64> {
         if self.measuring.is_none() {
-            let dark = self.chunks().filter(|c| c.layer.is_none() && self.within(c.at, RIM));
-            let at = dark.min_by(|a, b| far(a.at).total_cmp(&far(b.at)))?.at;
+            let at = self.next(far)?;
             if self.spare.is_empty() {
                 let farthest = self.chunks().filter(|c| c.layer.is_some() && !self.within(c.at, RIM));
                 let old = farthest.max_by(|a, b| far(a.at).total_cmp(&far(b.at)))?.at;

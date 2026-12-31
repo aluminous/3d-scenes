@@ -131,3 +131,52 @@ impl near::Maze for Maze {
         Some(self.sun)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::faces::faces;
+    use crate::mesh::mesh;
+    use crate::near::Maze as _;
+
+    /// `cargo test -p poolrooms crowds -- --ignored --nocapture` tells how full the chunks are.
+    #[test]
+    #[ignore]
+    fn crowds() {
+        for (side, spacing) in [(192, 1.), (96, 2.)] {
+            let maze = Maze::new(Level { seed: 7, deep: 0 });
+            let mut all = Vec::new();
+            for i in 0..64 {
+                let at = [i % 8, i / 8];
+                let works = maze.build(at);
+                let mut sheets = faces(&works.solid, &works.paints);
+                sheets.extend(works.sheets);
+                let m = mesh(works.solid.at, &sheets, &works.lamps, side, spacing);
+                all.push((
+                    sheets.len(),
+                    m.corners.len(),
+                    m.above.len() + m.under.len(),
+                    m.samples.len(),
+                    m.spacing,
+                    at,
+                ));
+            }
+            all.sort_by_key(|a| a.0);
+            let sum = |f: fn(&(usize, usize, usize, usize, f64, [i32; 2])) -> usize| {
+                all.iter().map(f).sum::<usize>() / all.len()
+            };
+            println!(
+                "{side}: mean sheets {} corners {} indices {} samples {}",
+                sum(|a| a.0),
+                sum(|a| a.1),
+                sum(|a| a.2),
+                sum(|a| a.3)
+            );
+            for a in all.iter().rev().take(5) {
+                println!("  {a:?}");
+            }
+            let coarse = all.iter().filter(|a| a.4 > spacing).count();
+            println!("  {coarse} of {} are coarser than wanted", all.len());
+        }
+    }
+}

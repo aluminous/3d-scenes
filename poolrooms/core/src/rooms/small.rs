@@ -7,7 +7,6 @@ impl Plot<'_> {
     pub(super) fn nook(&mut self) {
         let (w, d, tall) = (self.w, self.d, self.tall);
         self.shell();
-        let [u, v] = self.mid();
         match self.chance.whole(0, 2) {
             0 => {
                 // a tub, just large enough for one
@@ -26,7 +25,7 @@ impl Plot<'_> {
                 self.above([w / 2 - 2, d / 2 - 2, w / 2 + 2, d / 2 + 2]);
             }
         }
-        self.look([u, 1.5], [u, 4., v * 2.], 66., 0.25);
+        self.view(4., 66., 0.25);
     }
 
     /// Water so deep that one cannot see how deep, and a light far below.
@@ -63,7 +62,12 @@ impl Plot<'_> {
     pub(super) fn showers(&mut self) {
         let (w, d, floor) = (self.w, self.d, self.floor);
         self.shell();
-        let side = if self.gaps.iter().filter(|g| g.side == 1).count() > self.gaps.iter().filter(|g| g.side == 3).count() { 3 } else { 1 };
+        let side =
+            if self.gaps.iter().filter(|g| g.side == 1).count() > self.gaps.iter().filter(|g| g.side == 3).count() {
+                3
+            } else {
+                1
+            };
         for v in 1..=(d - 1) / 7 {
             let v = v * 7;
             if self.clear(side, v - 1, v + 2) && v < d - 2 {
@@ -74,8 +78,7 @@ impl Plot<'_> {
         for v in Self::lanes(d) {
             self.above([w / 2 - 2, v - 4, w / 2 + 2, v + 4]);
         }
-        let [u, v] = self.mid();
-        self.look([if side == 1 { 3. } else { f64::from(w) - 3. }, 1.5], [u, 5., v * 2.], 66., 0.35);
+        self.view(5., 64., 0.35);
     }
 
     /// They lead up to nothing but a window.
@@ -123,10 +126,10 @@ impl Plot<'_> {
         }
         if w.min(d) >= 44 {
             for (a, b) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
-                self.s.column([u + a * (f64::from(w) / 2. - 7.), v + b * (f64::from(d) / 2. - 7.)], 2., [0, tall], Role::Wall);
+                self.post([u + a * (f64::from(w) / 2. - 7.), v + b * (f64::from(d) / 2. - 7.)], 2., [0, tall]);
             }
         }
-        self.look([4., 3.], [u + 2., 0., v + 4.], 66., 1.);
+        self.view(-1., 66., 1.);
     }
 
     /// Niches all around, each of them an arch like those one comes through.
@@ -169,7 +172,6 @@ impl Plot<'_> {
             self.lamps(pool, 6);
         }
         self.above([w / 2 - 5, d / 2 - 5, w / 2 + 5, d / 2 + 5]);
-        let [u, v] = self.mid();
-        self.look([u - 6., 7.], [u + 4., 5., v * 2.], 66., 0.9);
+        self.view(3., 66., 0.9);
     }
 }

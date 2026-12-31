@@ -620,6 +620,7 @@ dependencies = [
  "bytemuck",
  "controls",
  "metalfx",
+ "naga",
  "timer",
  "wgpu",
 ]

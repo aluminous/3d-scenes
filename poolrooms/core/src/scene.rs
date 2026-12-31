@@ -1,14 +1,14 @@
 //! Draws the maze: what is near, its water, and everything on the way to the finished picture.
 
-use crate::bake::{stack_of, Baker, Care, Sun};
+use crate::bake::{stack_of, Baker, Care, Pictures, Sun};
 use crate::gpu::*;
+use crate::lists::slot;
 use crate::math::*;
 use crate::mesh::Corner;
 use crate::near::{Chunk, Maze, Near};
 use crate::post::{Develop, Film, Post};
 use crate::shade::Shade;
 use crate::waves::Waves;
-use crate::lists::slot;
 use wgpu::*;
 
 /// Who looks, and which way.
@@ -41,7 +41,45 @@ struct View {
     shade: Mat4,
     size: [f32; 4],
     ways: [f32; 4],
+    known: [f32; 4],
 }
+
+/// How much effort goes into the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Quality {
+    pub care: Care,
+    /// Pixels along the side of the shadow maps, and how many of them are looked at for the edge of a shadow.
+    pub shade: u32,
+    pub taps: u32,
+    /// Whether glazed walls mirror the room.
+    pub mirrors: bool,
+    /// Pixels along the side of the nets of light.
+    pub nets: u32,
+}
+/// For small phones, for phones and laptops, and for large graphics cards.
+pub const QUALITIES: [Quality; 3] = [
+    Quality {
+        care: Care { side: 96, spacing: 2., rays: 96, spread: 32 },
+        shade: 1024,
+        taps: 4,
+        mirrors: false,
+        nets: 256,
+    },
+    Quality {
+        care: Care { side: 128, spacing: 1.5, rays: 128, spread: 48 },
+        shade: 1536,
+        taps: 5,
+        mirrors: false,
+        nets: 512,
+    },
+    Quality {
+        care: Care { side: 192, spacing: 1., rays: 256, spread: 64 },
+        shade: 2048,
+        taps: 9,
+        mirrors: true,
+        nets: 512,
+    },
+];
 
 /// How near something can be and still be seen, in tiles. Also in `scene.wgsl`.
 const NEAREST: f64 = 0.4;
@@ -65,7 +103,10 @@ pub struct Scene {
     waves: Waves,
     pub eye: Eye,
     pub time: f64,
+    /// How high the waves are, how damp the air, and how strong the nets of light: 1 as usual.
     pub wind: f64,
+    pub damp: f64,
+    pub nets: f64,
     pub exposure: f64,
     canvases: Canvases,
     views: Buffer,
@@ -90,12 +131,11 @@ const CORNER: VertexBufferLayout<'static> = VertexBufferLayout {
 };
 
 impl Scene {
-    pub fn new(gpu: Gpu, format: TextureFormat, care: Care, size: [u32; 2], eye: Eye) -> Self {
-        let baker = Baker::new(&gpu, care);
+    pub fn new(gpu: Gpu, format: TextureFormat, quality: Quality, size: [u32; 2], eye: Eye) -> Self {
+        let baker = Baker::new(&gpu, quality.care);
         let near = Near::new(&gpu, &baker, [eye.at[0], eye.at[2]]);
-        let waves = Waves::new(&gpu, 512, 160);
-        let common = include_str!("shaders/common.wgsl");
-        let module = gpu.module("scene", &[common, include_str!("shaders/scene.wgsl")]);
+        let waves = Waves::new(&gpu, quality.nets, 160);
+        let module = gpu.module("scene", &shader(quality).iter().map(|s| s.as_str()).collect::<Vec<_>>());
 
         let both = ShaderStages::VERTEX_FRAGMENT;
         let frame_layout = gpu.layout(
@@ -111,6 +151,7 @@ impl Scene {
                 Kind::Texture,
                 Kind::Texture,
                 Kind::Texture,
+                Kind::DepthLayers,
                 Kind::Depth,
                 Kind::Sampler,
                 Kind::Sampler,
@@ -120,12 +161,12 @@ impl Scene {
         let water_layout = gpu.layout(
             "water",
             ShaderStages::FRAGMENT,
-            &[Kind::Texture, Kind::Depth, Kind::Texture, Kind::Depth],
+            &[Kind::Texture, Kind::Depth, Kind::Texture, Kind::Depth, Kind::List, Kind::List],
         );
 
         let views = gpu.buffer("views", BufferUsages::UNIFORM, 3 * SLOT);
         let places = gpu.buffer("places", BufferUsages::UNIFORM, 64 * 16);
-        let shade = Shade::new(&gpu, &baker.tables, &places);
+        let shade = Shade::new(&gpu, &baker.tables, &places, quality.shade);
         let post = Post::new(&gpu, format);
         let (smooth, again) = (gpu.sampler("smooth", false, 1), gpu.sampler("again", true, 1));
         let compare = gpu.device.create_sampler(&SamplerDescriptor {
@@ -150,18 +191,19 @@ impl Scene {
                 view(&waves.slopes[0]),
                 view(&waves.slopes[1]),
                 view(&shade.depth),
+                view(shade.lowest()),
                 sampler(&smooth),
                 sampler(&again),
                 sampler(&compare),
             ],
         );
-        let surfaces = |label, samples| {
+        let surfaces = |label, fragment, layouts, samples| {
             gpu.pipeline(&Look {
                 label,
                 module: &module,
                 vertex: "surface",
-                fragment: Some("tiles"),
-                layouts: &[&frame_layout],
+                fragment: Some(fragment),
+                layouts,
                 buffers: &[Some(CORNER)],
                 targets: &[COLOUR],
                 depth: Some(Hides::Yes),
@@ -170,7 +212,10 @@ impl Scene {
                 samples,
             })
         };
-        let surface_look = [surfaces("tiles", SAMPLES), surfaces("tiles in a mirror", 1)];
+        let surface_look = [
+            surfaces("tiles", "glazed", &[&frame_layout, &water_layout], SAMPLES),
+            surfaces("tiles in a mirror", "tiles", &[&frame_layout], 1),
+        ];
         let flat = VertexBufferLayout {
             array_stride: 8,
             step_mode: VertexStepMode::Vertex,
@@ -189,7 +234,7 @@ impl Scene {
             closed: false,
             samples: SAMPLES,
         });
-        let canvases = Canvases::new(&gpu, size, &water_layout, &post);
+        let canvases = Canvases::new(&gpu, size, &water_layout, &near.pictures, &post);
         Self {
             gpu,
             baker,
@@ -198,6 +243,8 @@ impl Scene {
             eye,
             time: 0.,
             wind: 1.,
+            damp: 1.,
+            nets: 1.,
             exposure: 1.,
             canvases,
             views,
@@ -214,7 +261,7 @@ impl Scene {
 
     pub fn resize(&mut self, size: [u32; 2]) {
         if size != self.canvases.size {
-            self.canvases = Canvases::new(&self.gpu, size, &self.water_layout, &self.post);
+            self.canvases = Canvases::new(&self.gpu, size, &self.water_layout, &self.near.pictures, &self.post);
         }
     }
 
@@ -239,19 +286,17 @@ impl Scene {
         let mut seen: Vec<&Chunk> = self.near.chunks().filter(|c| c.layer.is_some()).collect();
         for c in &seen {
             let [x, z] = c.corner();
-            let seed = (c.at[0].rem_euclid(97) * 31 + c.at[1].rem_euclid(89) * 17) as f32;
+            let own = f64::from(c.at[0].rem_euclid(97) * 31 + c.at[1].rem_euclid(89) * 17);
+            let layer = f64::from(c.layer.unwrap_or(0));
             places[slot(c.at)] =
-                [(f64::from(x) - base[0]) as f32, (f64::from(z) - base[1]) as f32, c.layer.unwrap_or(0) as f32, seed];
+                [f64::from(x) - base[0], f64::from(z) - base[1], layer, own + 0.998 * c.awake].map(|v| v as f32);
         }
         gpu.write(&self.places, 0, &places);
 
         let [w, h] = self.canvases.size.map(f64::from);
         let ahead = ahead(self.eye.turn, self.eye.up);
         let right = norm(cross(ahead, [0., 1., 0.]));
-        let clip = mul4(
-            &persp(self.eye.fov, w / h, NEAREST),
-            &seen_from(eye, right, cross(right, ahead), ahead),
-        );
+        let clip = mul4(&persp(self.eye.fov, w / h, NEAREST), &seen_from(eye, right, cross(right, ahead), ahead));
         // what is near hides what is far, so it is drawn first
         let far = |c: &Chunk| {
             let [x, z] = c.corner().map(|n| f64::from(n) + 32.);
@@ -274,7 +319,8 @@ impl Scene {
             ahead: four(ahead, 0.),
             shade,
             size: [w, h, 1. / w, 1. / h].map(|v| v as f32),
-            ways: [self.wind, 0., 1., 0.].map(|v| v as f32),
+            ways: [self.wind, 0.0034 * self.damp, self.nets, self.time % 1024.].map(|v| v as f32),
+            known: self.near.known(),
             ..View::default()
         };
         if let Some(sun) = sun {
@@ -301,11 +347,11 @@ impl Scene {
         let mut pass = gpu.draw(&mut encoder, "scene", &colours, Some(depths(&c.many_depth, false)));
         pass.set_pipeline(&self.surface_look[0]);
         pass.set_bind_group(0, &self.frame, &[0]);
+        pass.set_bind_group(1, &c.water, &[]);
         for c in &seen {
             draw_chunk(&mut pass, c, 0..c.above);
         }
         pass.set_pipeline(&self.water_look);
-        pass.set_bind_group(1, &c.water, &[]);
         for c in seen.iter().filter(|c| c.wet > 0) {
             pass.set_vertex_buffer(0, c.water.slice(..));
             let i = slot(c.at) as u32;
@@ -329,8 +375,19 @@ pub fn draw_chunk(pass: &mut RenderPass, c: &Chunk, range: std::ops::Range<u32>)
     pass.draw_indexed(range, 0, i..i + 1);
 }
 
+/// The parts of the shader that draws the maze.
+pub fn shader(quality: Quality) -> [String; 4] {
+    let Quality { taps, mirrors, .. } = quality;
+    [
+        format!("const TAPS = {taps};\nconst RAYS = {mirrors};\n"),
+        include_str!("shaders/common.wgsl").into(),
+        include_str!("shaders/world.wgsl").into(),
+        include_str!("shaders/scene.wgsl").into(),
+    ]
+}
+
 impl Canvases {
-    fn new(gpu: &Gpu, size: [u32; 2], water: &BindGroupLayout, post: &Post) -> Self {
+    fn new(gpu: &Gpu, size: [u32; 2], water: &BindGroupLayout, of: &Pictures, post: &Post) -> Self {
         let size = size.map(|n| n.max(1));
         let read = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let make = |name, size: [u32; 2], format, usage, samples| {
@@ -347,7 +404,18 @@ impl Canvases {
             size,
             many: make("scene", size, COLOUR, once, SAMPLES),
             many_depth: make("scene depth", size, DEPTH, once, SAMPLES),
-            water: gpu.bind("water", water, &[view(&mirror[0]), view(&mirror[1]), view(&under[0]), view(&under[1])]),
+            water: gpu.bind(
+                "water",
+                water,
+                &[
+                    view(&mirror[0]),
+                    view(&mirror[1]),
+                    view(&under[0]),
+                    view(&under[1]),
+                    of.world.as_entire_binding(),
+                    of.probes.as_entire_binding(),
+                ],
+            ),
             film: post.film(gpu, &whole, size),
             whole,
             mirror,
