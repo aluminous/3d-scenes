@@ -1,8 +1,8 @@
 //! Makes the calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check hands`,
-//! `check sharp`, `check days`, `check gusts`, `check places` and `check slides` do a part of it each, and `check days 0 3` only
-//! every third place, from place 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on
+//! `check light`, `check sharp`, `check days`, `check gusts`, `check places` and `check slides` do a part of it each, and
+//! `check days 0 3` only every third place, from place 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on
 //! over 4 lands, of the land with the number 5. `check zoom 5 3` waits for the land with the number 5 and comes down to place 3.
 
 use controls::Moves;
@@ -232,6 +232,35 @@ fn quick_hands(device: &Device, queue: &Queue, plain: Input) {
         assert!(moved > 2. && back < 1.5, "{name}");
         let none = apart(&first, &look(Moves { on: 0, ..moves }));
         assert!(none < 1.5, "{name} on a home screen");
+    }
+}
+
+/// Whoever comes back to a place in the morning sees the sun come up, as they saw it set. But who has turned away by hand is not
+/// turned round.
+fn best_light(device: &Device, queue: &Queue, plain: Input) {
+    for place in [1, 2, 4, 5] {
+        let settings = [place as f32, 0., 0.25, 0.];
+        let plain = Input { settings: &settings, ..plain };
+        let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 0, &plain);
+        let t = picture(device, w.resize(64, 138, 1., 0));
+        // how many points of the picture are as bright as the sun
+        let mut sun = |hour: f32, back: bool, moves: Moves| {
+            for dt in [if back { 0. } else { 0.1 }, 0.1] {
+                w.frame(&t.create_view(&Default::default()), &Input { hour, dt, moves, ..plain });
+            }
+            headless::bytes(device, queue, &t, 0).chunks(4).filter(|p| p[0].min(p[1]) > 235).count()
+        };
+        let still = Moves::default();
+        let [evening, morning, day] = [17., 7., 12.].map(|hour| sun(hour, true, still));
+        sun(7., true, still);
+        let away = sun(7., false, Moves { on: 1, look: [4., 0.], ..still });
+        let later = sun(7.1, true, still);
+        println!(
+            "{}: the sun has {evening} points in the evening, {morning} in the morning and {day} at noon; {away} once \
+             somebody has turned away, and {later} when they come back",
+            PLACES[place].name
+        );
+        assert!(evening > 20 && morning > 20 && day == 0 && away == 0 && later == 0);
     }
 }
 
@@ -698,6 +727,9 @@ fn main() {
     if matches!(half.as_deref(), None | Some("hands")) {
         quick_hands(&device, &queue, plain);
     }
+    if matches!(half.as_deref(), None | Some("light")) {
+        best_light(&device, &queue, plain);
+    }
     if matches!(half.as_deref(), None | Some("places")) {
         chosen_places(&device, &queue, plain, number(2));
     }
@@ -705,7 +737,7 @@ fn main() {
         as_sharp_as_told(&device, &queue, plain);
     }
     assert_eq!(0, wrong.load(Ordering::Relaxed));
-    if matches!(half.as_deref(), Some("hands" | "sharp" | "places")) {
+    if matches!(half.as_deref(), Some("hands" | "light" | "sharp" | "places")) {
         return;
     }
     upscaled();

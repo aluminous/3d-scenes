@@ -9,15 +9,14 @@ use crate::crowd::Broken;
 use crate::desk::{blown, laid, made, Errand, Shared};
 use crate::gpu::Gpu;
 use crate::land::{self, Land, Level, N};
-use crate::lens::{fit, Lens, V3};
 use crate::make::{Floor, Ground, Kind, Making, Origin, Recipe};
+use crate::mood::Lamp;
 use crate::places::{Place, Which, PLACES};
 use crate::plume::Chance;
 use crate::relief::Relief;
 use crate::sites::{self, Site, What};
-use crate::sky;
 use crate::terrain::{self, Pace, Terrain};
-use crate::track::{self, Kind as Sort, Track, MOST_BAD};
+use crate::track::{self, Kind as Sort, Lit, Track, LIGHTS, MOST_BAD};
 use crate::wind::Works;
 use crate::work::{now, Bits, Work};
 use std::rc::Rc;
@@ -41,8 +40,6 @@ const AT_ONCE: [f32; 2] = [5., 30.];
 const MOST: f32 = 0.005;
 /// So many bytes go to the graphics card with each picture.
 const BYTES: usize = 1 << 19;
-/// Where the light comes from, against the way one looks, in degrees to one side: from ahead, across, and from behind.
-const LIGHTS: [f32; 3] = [14., 90., 155.];
 
 /// How many pieces of work belong to a picture that comes so many seconds after the last one.
 fn pieces(dt: f32) -> usize {
@@ -79,19 +76,8 @@ fn cells((kind, what): Goal) -> &'static [f32] {
 /// A flight as it has been thought out.
 pub struct Plan {
     pub track: Track,
-    /// Which of `LIGHTS`, and where the light has to come from for that, in degrees from x toward y.
-    light: usize,
-    from: f32,
-}
-
-/// Where the sun or the moon is at this hour, if the sun is at 0 degrees at noon.
-fn lamp(hour: f32) -> V3 {
-    sky::lamp(&sky::lamps(hour, 0.))
-}
-
-fn turned(v: V3, by: f32) -> V3 {
-    let (s, c) = by.to_radians().sin_cos();
-    [v[0] * c - v[1] * s, v[1] * c + v[0] * s, v[2]]
+    /// The light it has to be in.
+    lit: Lit,
 }
 
 impl Plan {
@@ -102,22 +88,25 @@ impl Plan {
         relief: Rc<Relief>,
         site: Site,
         sort: Sort,
-        light: usize,
-        hour: f32,
+        fresh: [f32; LIGHTS.len()],
+        (hour, size): (f32, [f32; 2]),
         c: u32,
         (tries, most): (usize, f32),
     ) -> Option<Self> {
         let work = &mut Work::default();
         let chart = track::Chart { land: &land, relief: &relief };
+        let lamp = Lamp::new(hour, 0.);
         let mut best: Option<(f32, Self)> = None;
-        for (bad, track) in track::best(sort, &chart, &site, c, tries, work).await {
+        // nobody should wait long for the very first one
+        let some = if tries > FEW { usize::MAX } else { 3 };
+        for (bad, track) in track::best(sort, &chart, &site, c, tries, work).await.into_iter().take(some) {
             if bad > most {
                 break;
             }
-            let (from, shine) = track::light(&track, &chart, LIGHTS[light], lamp(hour), work).await;
-            let bad = bad - 0.3 * shine;
-            if best.as_ref().is_none_or(|b| bad < b.0) {
-                best = Some((bad, Self { track, light, from }));
+            let lit = track::light(&track, &chart, &lamp, size, fresh, work).await;
+            let good = lit.worth + fresh[lit.light] - bad;
+            if best.as_ref().is_none_or(|b| good > b.0) {
+                best = Some((good, Self { track: track.tilted(lit.tilt), lit }));
             }
         }
         best.map(|b| b.1)
@@ -125,16 +114,13 @@ impl Plan {
 
     /// Where the sun has to be at noon for this light at this hour.
     pub fn noon(&self, hour: f32) -> f32 {
-        let l = lamp(hour);
-        (self.from - l[1].atan2(l[0]).to_degrees()).rem_euclid(360.)
+        let to = Lamp::new(hour, 0.).to;
+        (self.lit.from - to[1].atan2(to[0]).to_degrees()).rem_euclid(360.)
     }
 
     /// What somebody sees by this second. `at`: the middle of the place; `size`: of the picture.
     pub fn gaze(&self, time: f32, at: [f32; 2], size: [f32; 2]) -> Gaze {
-        let q = self.track.at(time);
-        let up = q.height + f64::from(self.track.clear(q.up, size) - q.up);
-        let eye = [q.at[0] - f64::from(at[0]), q.at[1] - f64::from(at[1]), up];
-        let lens = Lens::new(eye, q.to, fit(q.pitch, size), q.view, size);
+        let lens = self.track.lens(time, at, size);
         Gaze { eye: lens.eye, planes: lens.planes() }
     }
 
@@ -246,7 +232,8 @@ struct Task {
     seen: Vec<[f32; 2]>,
     /// What one could do there, what one would like most first.
     sorts: Vec<Sort>,
-    light: usize,
+    /// What each light is worth because one has not seen it for long.
+    fresh: [f32; LIGHTS.len()],
     hour: f32,
     /// Of the picture.
     size: [f32; 2],
@@ -300,15 +287,16 @@ async fn search(desk: Shared, mut task: Task) -> Option<Found> {
     let mut plan = None;
     for (sort, most) in task.sorts.iter().map(|s| (*s, MOST_BAD)).chain(task.sorts.iter().map(|s| (*s, f32::MAX))) {
         let c = (task.chance.next() * 1e6) as u32;
-        plan = Plan::new(land.bare(), relief.clone(), site, sort, task.light, task.hour, c, (TRIES, most)).await;
+        let now = (task.hour, task.size);
+        plan = Plan::new(land.bare(), relief.clone(), site, sort, task.fresh, now, c, (TRIES, most)).await;
         if plan.is_some() {
             break;
         }
     }
     let plan = plan?;
     rocks.ahead(&land, (0..READY).map(|t| plan.gaze(t as f32, site.flat, task.size)), work).await;
-    let lamp = turned(lamp(task.hour), plan.noon(task.hour));
-    let atlas = Atlas::new(land.bare(), vec![base.chart.clone()], site.flat, Some(lamp)).await;
+    let lamp = Lamp::new(task.hour, plan.noon(task.hour));
+    let atlas = Atlas::new(land.bare(), vec![base.chart.clone()], site.flat, Some(lamp.to)).await;
     Some(Found { base, land, relief, site, atlas, rocks, plan })
 }
 
@@ -409,6 +397,15 @@ fn oldest(last: impl Fn(usize) -> f32, among: impl Iterator<Item = usize>, c: &m
     among.map(|k| (last(k) + 1.8 * c.next(), k)).min_by(|a, b| a.0.total_cmp(&b.0)).expect("something").1
 }
 
+/// What a light is worth for each flight that it was not there.
+const WAITED: f32 = 0.15;
+
+/// What each light is worth because one has not seen it for long, against how good the pictures are in it: whoever flies on
+/// sees the sun from all sides, but more often from where it does most. `lights`: when each was there last.
+fn fresh(lights: [u32; LIGHTS.len()], flown: u32, c: &mut Chance) -> [f32; LIGHTS.len()] {
+    lights.map(|last| WAITED * (flown + 1).saturating_sub(last).min(4) as f32 + 0.06 * c.next())
+}
+
 impl Flights {
     /// `land`: that of `Which::Crest`. Returns the first flight as well.
     pub fn new(gpu: &Gpu, origin: Origin, land: &Land) -> (Self, Plan) {
@@ -430,7 +427,9 @@ impl Flights {
         let first = [Sort::Over, Sort::Down, Sort::Ripples];
         let plan = first.iter().find_map(|sort| {
             let c = (chance.next() * 1e6) as u32;
-            now(Plan::new(land.bare(), relief.clone(), site, *sort, 0, hour, c, (FEW, f32::MAX)))
+            // the sun should be in the first picture
+            let toward = [1., 0., 0.];
+            now(Plan::new(land.bare(), relief.clone(), site, *sort, toward, (hour, [9., 20.]), c, (FEW, f32::MAX)))
         });
         let plan = plan.expect("one can always go down");
         // everybody should see grains soon
@@ -477,7 +476,7 @@ impl Flights {
         if let Some(sort) = plan.track.kind {
             self.sorts[sort as usize] = self.flown;
         }
-        self.lights[plan.light] = self.flown;
+        self.lights[plan.lit.light] = self.flown;
     }
 
     /// Goes on with what comes next. `land` and `charts`: those we fly over. `terrain`: what is known of other lands, or
@@ -526,7 +525,7 @@ impl Flights {
         let mut lights = self.lights;
         if let Some(next) = &self.next {
             // what comes there should not be here as well
-            lights[next.plan.light] = self.flown + 1;
+            lights[next.plan.lit.light] = self.flown + 1;
             if let Some(sort) = next.plan.track.kind {
                 sorts[sort as usize] = self.flown + 1;
             }
@@ -534,13 +533,13 @@ impl Flights {
         let c = &mut self.chance;
         let some = self::sorts(self.site.what);
         let sort = some[oldest(|k| after(self.now, sorts, some[k]), 0..some.len(), c)];
-        let light = oldest(|k| lights[k] as f32, 0..LIGHTS.len(), c);
+        let fresh = fresh(lights, self.flown, c);
         // if there is no way like this, another kind has its turn
         self.sorts[sort as usize] = self.flown;
         let c = (c.next() * 1e6) as u32;
         let most = if self.vain < 4 { MOST_BAD } else { f32::MAX };
-        let relief = self.relief.clone();
-        self.planning = Some(Bits::new(Plan::new(land.bare(), relief, self.site, sort, light, hour, c, (TRIES, most))));
+        let (relief, now) = (self.relief.clone(), (hour, self.size));
+        self.planning = Some(Bits::new(Plan::new(land.bare(), relief, self.site, sort, fresh, now, c, (TRIES, most))));
     }
 
     fn go_on_planning(&mut self, pieces: usize) {
@@ -568,20 +567,20 @@ impl Flights {
         // the one that is planned comes before, if this is not the last one here
         let before = self.planned.as_ref().filter(|_| self.here < EACH).map_or(self.now, |p| p.track.kind);
         if let Some(plan) = &self.planned {
-            lights[plan.light] = self.flown + 1;
+            lights[plan.lit.light] = self.flown + 1;
             if let Some(sort) = plan.track.kind {
                 last[sort as usize] = self.flown + 1;
             }
         }
         let mut chance = Chance(self.chance.0 ^ 0x5bd1_e995);
         self.chance.next();
-        let light = oldest(|k| lights[k] as f32, 0..LIGHTS.len(), &mut chance);
+        let fresh = fresh(lights, self.flown, &mut chance);
         let mut sorts: Vec<(f32, Sort)> =
             sorts(what).iter().map(|s| (after(before, last, *s) + 1.8 * chance.next(), *s)).collect();
         sorts.sort_by(|a, b| a.0.total_cmp(&b.0));
         let sorts = sorts.into_iter().map(|s| s.1).collect();
         let seen = self.seen.iter().filter(|s| s.0 == kind).map(|s| s.1).collect();
-        let task = Task { goal, base, known, seen, sorts, light, hour, size: self.size, chance };
+        let task = Task { goal, base, known, seen, sorts, fresh, hour, size: self.size, chance };
         self.scout = Some(Scout::new(self.works.clone(), task));
     }
 
@@ -626,5 +625,33 @@ impl Flights {
             }
             self.go_on_planning(usize::MAX);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever flies for long sees the sun from all sides, but more often from where it does most.
+    #[test]
+    fn light_varies() {
+        let mut c = Chance(5);
+        let (mut lights, mut flown) = ([2; LIGHTS.len()], 2);
+        let (mut row, many) = (vec![], 600);
+        for _ in 0..many {
+            let fresh = fresh(lights, flown, &mut c);
+            // what they are worth in an evening, more or less
+            let good = [0.86, 0.76, 0.66].map(|worth| worth + 0.2 * (c.next() - 0.5));
+            let best =
+                (0..LIGHTS.len()).max_by(|a, b| (good[*a] + fresh[*a]).total_cmp(&(good[*b] + fresh[*b]))).unwrap();
+            flown += 1;
+            lights[best] = flown;
+            row.push(best);
+        }
+        let share = [0, 1, 2].map(|k| row.iter().filter(|l| **l == k).count() as f32 / many as f32);
+        let twice = row.windows(2).filter(|w| w[0] == w[1]).count();
+        println!("toward, across, behind: {share:.2?}, the same twice in a row {twice} times");
+        assert!(share[0] > share[1] && share[1] > share[2] && share[2] > 0.15 && twice < many / 10);
+        assert!(row.windows(3).all(|w| w[0] != w[1] || w[1] != w[2]));
     }
 }

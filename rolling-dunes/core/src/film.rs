@@ -1,9 +1,11 @@
 //! How the camera moves by itself at each place. Close to the ground it goes on a round trip without a cut or a stop, along a
 //! crest or round a rock, and follows the ground. Wide shots are taken from an airplane: straight on, at one height above
-//! the sea, as fast as looks calm from there, and then comes a cut to the next one.
+//! the sea, as fast as looks calm from there, and then comes a cut to the next one. That is the one with the best light at this
+//! hour (`mood.rs`), turned as far as it has to be for that round what it shows.
 
 use crate::land::Land;
-use crate::lens::{fit, Stand};
+use crate::lens::{fit, Lens, Stand};
+use crate::mood::{Lamp, Sight};
 use crate::places::{Place, PLACES};
 use crate::relief::Tops;
 use crate::track::cruise;
@@ -13,7 +15,7 @@ use crate::track::cruise;
 type Point = [f32; 5];
 
 /// A way straight on. Places are given as seen from the viewpoint: so many meters ahead, and to the right.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 struct Line {
     /// Where it is in the middle of the shot.
     by: [f32; 2],
@@ -26,9 +28,19 @@ struct Line {
     over: f32,
     /// In seconds.
     long: f32,
+    turns: Turns,
 }
 
-#[derive(Debug)]
+/// How a shot may be turned, if the light is better there.
+#[derive(Clone, Copy, Debug)]
+enum Turns {
+    /// All the way round this point.
+    Round([f32; 2]),
+    /// It may go the other way.
+    Back,
+}
+
+#[derive(Clone, Copy, Debug)]
 enum Look {
     /// So many degrees to the right of the view from the viewpoint, all the time.
     Aside(f32),
@@ -50,32 +62,53 @@ enum Way {
     Lines(&'static [Line]),
 }
 
+/// What wide shots show: the great dune, the valley behind the first crest, and rows of crescents.
+const DUNE: Turns = Turns::Round([390., 0.]);
+const ERG: Turns = Turns::Round([400., 0.]);
+const ROWS: Turns = Turns::Round([200., 0.]);
+
 /// In the order of `PLACES`.
 static WAYS: [Way; PLACES.len()] = [
     Way::Lines(&[
         // past the great dune, which stays in the middle
-        Line { by: [-170., 40.], goes: 90., look: Look::To([390., 0.]), pitch: -5., over: 34., long: 40. },
+        Line { by: [-170., 40.], goes: 90., look: Look::To([390., 0.]), pitch: -5., over: 34., long: 40., turns: DUNE },
         // and toward it, over whatever lies before it
-        Line { by: [-260., 70.], goes: 0., look: Look::Aside(0.), pitch: -7., over: 26., long: 36. },
-        Line { by: [-230., 420.], goes: -4., look: Look::To([390., 40.]), pitch: -7., over: 60., long: 36. },
+        Line { by: [-260., 70.], goes: 0., look: Look::Aside(0.), pitch: -7., over: 26., long: 36., turns: DUNE },
+        Line {
+            by: [-230., 420.],
+            goes: -4.,
+            look: Look::To([390., 40.]),
+            pitch: -7.,
+            over: 60.,
+            long: 36.,
+            turns: DUNE,
+        },
     ]),
     Way::Lines(&[
         // toward the sun, over the crest and the valley behind it
-        Line { by: [510., -20.], goes: 0., look: Look::Aside(0.), pitch: -9., over: 24., long: 40. },
-        Line { by: [60., 0.], goes: 90., look: Look::Aside(0.), pitch: -11., over: 36., long: 36. },
+        Line { by: [510., -20.], goes: 0., look: Look::Aside(0.), pitch: -9., over: 24., long: 40., turns: ERG },
+        Line { by: [60., 0.], goes: 90., look: Look::Aside(0.), pitch: -11., over: 36., long: 36., turns: ERG },
         // down on the crests and their shadows
-        Line { by: [520., 60.], goes: 30., look: Look::Aside(12.), pitch: -30., over: 170., long: 34. },
+        Line { by: [520., 60.], goes: 30., look: Look::Aside(12.), pitch: -30., over: 170., long: 34., turns: ERG },
     ]),
     Way::Lines(&[
         // close along the crest
-        Line { by: [10., 3.], goes: 0., look: Look::Aside(0.), pitch: -8., over: 4., long: 32. },
-        Line { by: [10., 34.], goes: 0., look: Look::Aside(-32.), pitch: -10., over: 9., long: 34. },
+        Line { by: [10., 3.], goes: 0., look: Look::Aside(0.), pitch: -8., over: 4., long: 32., turns: Turns::Back },
+        Line {
+            by: [10., 34.],
+            goes: 0.,
+            look: Look::Aside(-32.),
+            pitch: -10.,
+            over: 9.,
+            long: 34.,
+            turns: Turns::Back,
+        },
     ]),
     Way::Lines(&[
-        Line { by: [130., -40.], goes: 0., look: Look::Aside(0.), pitch: -15., over: 46., long: 40. },
-        Line { by: [60., 0.], goes: 90., look: Look::Aside(14.), pitch: -18., over: 38., long: 38. },
+        Line { by: [130., -40.], goes: 0., look: Look::Aside(0.), pitch: -15., over: 46., long: 40., turns: ROWS },
+        Line { by: [60., 0.], goes: 90., look: Look::Aside(14.), pitch: -18., over: 38., long: 38., turns: ROWS },
         // straight down on the crescents, or nearly
-        Line { by: [260., 20.], goes: 38., look: Look::Aside(38.), pitch: -46., over: 210., long: 34. },
+        Line { by: [260., 20.], goes: 38., look: Look::Aside(38.), pitch: -46., over: 210., long: 34., turns: ROWS },
     ]),
     Way::Round {
         points: &[[0., 0., 1., 0., 0.], [9., 0.5, 1.3, 4., 0.], [18., 0., 2.6, 0., -2.], [8., -2., 1.7, -6., 0.]],
@@ -130,33 +163,92 @@ struct Flown {
 }
 
 /// From meters ahead and to the right of somebody who looks there to meters east and north.
-fn turned([ahead, right]: [f32; 2], to: f32) -> [f32; 2] {
+pub(crate) fn turned([ahead, right]: [f32; 2], to: f32) -> [f32; 2] {
     let (s, c) = to.to_radians().sin_cos();
     [ahead * c + right * s, ahead * s - right * c]
 }
 
 impl Line {
-    fn over(&self, p: &Place, land: &Land) -> Flown {
-        /// So many points of the ground are looked at along the way, and so many meters to both sides of it.
-        const POINTS: usize = 160;
+    /// All ways it may go, the one from here first: so many degrees to the left.
+    fn ways(&self) -> &'static [f32] {
+        match self.turns {
+            Turns::Round(_) => &[0., 30., -30., 60., -60., 95., -95., 135., -135., 180.],
+            Turns::Back => &[0., 180.],
+        }
+    }
+
+    fn turned(&self, left: f32) -> Self {
+        let about = if let Turns::Round(about) = self.turns { about } else { self.by };
+        // that is ahead and to the right
+        let (s, c) = left.to_radians().sin_cos();
+        let round = |p: [f32; 2]| {
+            let [x, y] = [0, 1].map(|k| p[k] - about[k]);
+            [about[0] + x * c + y * s, about[1] + y * c - x * s]
+        };
+        let look = match self.look {
+            Look::Aside(right) => Look::Aside(right - left),
+            Look::To(there) => Look::To(round(there)),
+        };
+        Self { by: round(self.by), goes: self.goes - left, look, ..*self }
+    }
+
+    /// How good the pictures are that it gives in this light, from 0 to 1. Less than 0: there is a slope before the eye, or one
+    /// does not see what one should.
+    fn worth(&self, p: &Place, land: &Land, lamp: &Lamp, size: [f32; 2]) -> f32 {
+        // near enough for that
+        let flown = self.over(p, land, 40, &|_| 0.);
+        let ground = |q: [f32; 2]| {
+            let sand = land.height(q[0], q[1]);
+            [sand, land.floor(q[0], q[1]) - sand]
+        };
+        let floor = |q: [f32; 2]| land.floor(q[0], q[1]);
+        let mut sum = 0.;
+        for t in [0.15, 0.6] {
+            let stand = self.stand(&flown, p, land, t * self.long, size);
+            let at = [0, 1].map(|k| p.at[k] + stand.at[k]);
+            let rises = |to: f32, far: f32| {
+                let (s, c) = to.to_radians().sin_cos();
+                (floor([at[0] + c * far, at[1] + s * far]) - flown.height) / far
+            };
+            if self.pitch > -25. {
+                let most = [-12., 0., 12.]
+                    .iter()
+                    .flat_map(|by| [25., 50., 100., 180., 300.].map(|far| rises(stand.to + by, far)))
+                    .fold(f32::MIN, f32::max);
+                sum -= (most + 0.05).max(0.) * 4.;
+            }
+            if let Look::To(there) = self.look {
+                let there = turned(there, p.to);
+                let far = (there[0] - stand.at[0]).hypot(there[1] - stand.at[1]);
+                let up = rises(stand.to, far).atan().to_degrees() - fit(self.pitch, size);
+                sum -= (up.abs() / 8. - 1.).max(0.);
+            }
+            let lens =
+                Lens::new([at[0].into(), at[1].into(), flown.height.into()], stand.to, stand.pitch, p.view, size);
+            sum += Sight::new(&lens, &ground).mood(lamp, land.wind, &ground).worth();
+        }
+        sum / 2.
+    }
+
+    /// `points`: so many of the ground are looked at along the way. `rocks`: how high those reach that are only known roughly.
+    fn over(&self, p: &Place, land: &Land, points: usize, rocks: &impl Fn([f32; 2]) -> f32) -> Flown {
+        /// So many meters to both sides of it as well.
         const SIDE: f32 = 6.;
         let (by, way) = (turned(self.by, p.to), turned([1., 0.], p.to - self.goes));
-        // rocks near the place are known exactly, and the others roughly
-        let rocks = Tops::new(land);
         let mut fast = 20.;
         let mut height = 0.;
         // how fast it goes depends on how high it is, and that on how far it comes
         for _ in 0..4 {
             let (mut high, mut sum) = (f32::MIN, 0.);
-            for i in 0..POINTS {
-                let far = (i as f32 / (POINTS - 1) as f32 - 0.5) * self.long * fast;
+            for i in 0..points {
+                let far = (i as f32 / (points - 1) as f32 - 0.5) * self.long * fast;
                 let at = |aside: f32| {
                     let q = [by[0] + way[0] * far - way[1] * aside, by[1] + way[1] * far + way[0] * aside];
                     let q = [p.at[0] + q[0], p.at[1] + q[1]];
-                    land.floor(q[0], q[1]).max(land.height(q[0], q[1]) + rocks.at(q))
+                    land.floor(q[0], q[1]).max(land.height(q[0], q[1]) + rocks(q))
                 };
                 let here = at(0.);
-                sum += here / POINTS as f32;
+                sum += here / points as f32;
                 high = high.max(here).max(at(SIDE)).max(at(-SIDE));
             }
             height = high + self.over;
@@ -236,6 +328,14 @@ const STAY: f32 = 2.;
 const FADE: f32 = 1.1;
 const LEAVE: f32 = 0.5;
 
+/// No place has more shots than that.
+const MOST: usize = 3;
+
+/// Whether the film of a place consists of wide shots, which begin anywhere.
+pub fn flown(place: usize) -> bool {
+    matches!(WAYS.get(place), Some(Way::Lines(_)))
+}
+
 /// The film that runs.
 #[derive(Default)]
 pub struct Film {
@@ -244,10 +344,11 @@ pub struct Film {
     time: f32,
     /// It comes out of the dark.
     dark: bool,
-    /// How many shots of each place there were: next time it is seen from somewhere else.
-    seen: [usize; PLACES.len()],
+    /// How many shots there were, and when each one of a place was there for the last time.
+    shots: u32,
+    seen: [[u32; MOST]; PLACES.len()],
     /// The one that runs.
-    line: Option<(&'static Line, Flown)>,
+    line: Option<(Line, Flown)>,
     light: f32,
 }
 
@@ -265,8 +366,42 @@ impl Film {
         self.dark = self.ride == Ride::Tour;
     }
 
-    /// Lets time pass at this place, `p`. `size`: of the picture.
-    pub fn go_on(&mut self, place: usize, p: &Place, land: &Land, size: [f32; 2], dt: f32) -> Shot {
+    /// The next shot of a place: the one that looks best in this light, and not the one from before if there is another.
+    fn next(
+        &mut self,
+        place: usize,
+        lines: &'static [Line],
+        p: &Place,
+        land: &Land,
+        lamp: &Lamp,
+        size: [f32; 2],
+    ) -> Line {
+        /// What a shot is worth more for each that came after it, and what it has to be worth more if it is turned.
+        const WAITED: f32 = 0.12;
+        const TURN: f32 = 0.04;
+        self.shots += 1;
+        let seen = &mut self.seen[place];
+        let mut best: Option<(f32, usize, Line)> = None;
+        for (k, line) in lines.iter().enumerate() {
+            let waited = (self.shots - seen[k]).min(lines.len() as u32 + 1);
+            if waited == 1 && lines.len() > 1 && seen[k] > 0 {
+                continue;
+            }
+            for left in line.ways() {
+                let line = line.turned(*left);
+                let good = line.worth(p, land, lamp, size) + WAITED * waited as f32 - TURN * f32::from(*left != 0.);
+                if best.is_none_or(|b| good > b.0) {
+                    best = Some((good, k, line));
+                }
+            }
+        }
+        let (_, k, line) = best.expect("a shot");
+        seen[k] = self.shots;
+        line
+    }
+
+    /// Lets time pass at this place, `p`. `hour`: of the day; `size`: of the picture.
+    pub fn go_on(&mut self, place: usize, p: &Place, land: &Land, hour: f32, size: [f32; 2], dt: f32) -> Shot {
         let place = place.min(WAYS.len() - 1);
         let tour = self.ride == Ride::Tour;
         self.time += dt;
@@ -291,13 +426,21 @@ impl Film {
                     }
                     (self.time, self.dark, self.line) = (0., true, None);
                 }
+                // wherever somebody stood who looked at the place before
+                let known = p.as_known();
                 let cut = self.line.is_none();
-                let (line, flown) = self.line.get_or_insert_with(|| {
-                    let line = &lines[self.seen[place] % lines.len()];
-                    self.seen[place] += 1;
-                    (line, line.over(p, land))
-                });
-                let stand = line.stand(flown, p, land, self.time, size);
+                let (line, flown) = match self.line {
+                    Some(line) => line,
+                    None => {
+                        let line = self.next(place, lines, &known, land, &Lamp::new(hour, p.noon), size);
+                        // rocks near the place are known exactly, and the others roughly
+                        let rocks = Tops::new(land);
+                        (line, line.over(&known, land, 160, &|q| rocks.at(q)))
+                    }
+                };
+                self.line = Some((line, flown));
+                let mut stand = line.stand(&flown, &known, land, self.time, size);
+                stand.at = [0, 1].map(|k| stand.at[k] + known.at[k] - p.at[k]);
                 (Shot::At { stand, height: flown.height.into(), cut }, line.long)
             }
         };
@@ -366,8 +509,9 @@ mod tests {
             let mut film = Film::default();
             film.start(Ride::Here, false);
             let step = 0.05;
-            let mut next = film.go_on(i, p, &land, SIZE, 0.);
-            for (k, line) in lines.iter().chain(*lines).enumerate() {
+            let mut next = film.go_on(i, p, &land, p.hour, SIZE, 0.);
+            for k in 0..2 * lines.len() {
+                let line = film.line.expect("a shot").0;
                 let mut all: Vec<(Stand, f32)> = vec![];
                 assert!(k == 0 || film.light() < 0.05, "{} {k}: {} light", p.name, film.light());
                 loop {
@@ -380,7 +524,7 @@ mod tests {
                     assert!(height - ground > line.over - 0.5, "{} {k}: {} m up", p.name, height - ground);
                     assert!((height - ground - stand.up).abs() < 0.01);
                     all.push((stand, height));
-                    next = film.go_on(i, p, &land, SIZE, step);
+                    next = film.go_on(i, p, &land, p.hour, SIZE, step);
                 }
                 assert!((all.len() as f32 * step - line.long).abs() < 0.2);
                 let (first, last) = (all[0], all[all.len() - 1]);
@@ -401,6 +545,31 @@ mod tests {
         }
     }
 
+    /// The next shot is the one with the best light, and never the one from before. In the evening they are as they were made,
+    /// or nearly, and in the morning most of them turn round.
+    #[test]
+    fn shots_look_for_the_light() {
+        let mut most = 0f32;
+        for (i, (way, p)) in WAYS.iter().zip(&PLACES).enumerate() {
+            let Way::Lines(lines) = way else { continue };
+            let land = load(p.land);
+            for hour in [6.6, p.hour] {
+                let lamp = Lamp::new(hour, p.noon);
+                let mean =
+                    |all: &[Line]| all.iter().map(|l| l.worth(p, &land, &lamp, SIZE)).sum::<f32>() / all.len() as f32;
+                let mut film = Film::default();
+                let all: Vec<Line> = (0..4).map(|_| film.next(i, lines, p, &land, &lamp, SIZE)).collect();
+                // a way is known by how high it goes, and how steeply one looks down there
+                assert!(all.windows(2).all(|w| (w[0].over, w[0].pitch) != (w[1].over, w[1].pitch)), "{} twice", p.name);
+                let (made, taken) = (mean(lines), mean(&all));
+                println!("{} at {hour} h: worth {made:.2} as they were made, and {taken:.2} as they are flown", p.name);
+                assert!(taken > made - 0.03 && taken > 0.5, "{} at {hour} h", p.name);
+                most = most.max(taken - made);
+            }
+        }
+        assert!(most > 0.3);
+    }
+
     /// A tour stays at each place for a while, and goes on from there in the dark.
     #[test]
     fn tours_go_on() {
@@ -409,7 +578,7 @@ mod tests {
         film.start(Ride::Tour, true);
         for place in [3, 6, 3, 9] {
             let (mut time, mut most, mut last) = (0., 0f32, 1f32);
-            while !matches!(film.go_on(place, &PLACES[place], &land, SIZE, 0.1), Shot::Over) {
+            while !matches!(film.go_on(place, &PLACES[place], &land, 17., SIZE, 0.1), Shot::Over) {
                 (time, most, last) = (time + 0.1, most.max(film.light()), film.light());
                 assert!(time < 60.);
             }

@@ -26,8 +26,10 @@
 //! at 640 x 640 points a meter apart; `OUT.txt` where each way is after each second.
 //!
 //!     blow sights
+//!     blow worths
 //!
-//! has to be run after the land or a place of the scene has changed (`core/src/spots.rs`).
+//! have to be run after the land or a place of the scene has changed (`core/src/spots.rs`), and the second also after the
+//! score of a view has (`core/src/day.rs`).
 //!
 //! `OUT.f32` holds the sand and then the rock of all of it, `OUT.red` how red it is, `OUT.bin` its surface as the scene reads
 //! it, `OUT-1.f32` that of the first finer square around a point, and so on. SEED 0 is the land of the scene. With `SAND=1`
@@ -351,6 +353,10 @@ fn main() {
     if args[0] == "sights" {
         let to = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/data/sights.bin");
         return std::fs::write(to, rolling_dunes::sights()).expect("cannot write");
+    }
+    if args[0] == "worths" {
+        let to = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/data/worths.bin");
+        return std::fs::write(to, rolling_dunes::worths()).expect("cannot write");
     }
     if args[0] == "again" {
         return again(&args[1..]);

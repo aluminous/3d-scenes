@@ -24,10 +24,10 @@ use crate::sky::{self, Lamps, Sky};
 use crate::slides::Slides;
 use crate::streamers::Streamers;
 use crate::terrain::{self, Rush, Terrain};
-use crate::track::{Kind as Sort, Track};
+use crate::track::{Kind as Sort, Track, LIGHTS};
 use crate::upscale::{Small, Upscale};
 use crate::work::{now, together, Work};
-use crate::{air, moon, pack, tile};
+use crate::{air, day, moon, pack, tile};
 use controls::Moves;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1022,6 +1022,29 @@ impl Scene {
         true
     }
 
+    /// Somebody comes to see the place at this hour, and it is shown from where it looks best then (`day.rs`). Returns whether
+    /// that is somewhere else than before.
+    pub fn look(&mut self, hour: f32) -> bool {
+        let first = self.here.as_it_is.as_known();
+        if first.others.is_empty() {
+            return false;
+        }
+        let (to, _) = day::seen(&first, &self.here.land, hour, self.screen.size.map(|n| n as f32));
+        let is = &mut self.here.as_it_is;
+        if to.at != is.at {
+            let (origin, place, land) = (self.here.origin, self.here.place, self.here.land.bare());
+            self.enter(origin, place, to, land);
+        } else if to.to != is.to {
+            *is = to;
+            self.here.eyes = Self::eyes(&self.here.land, &to).into();
+            self.focus = None;
+            self.forget();
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// Whether it is this land that is here. Flights go over other parts of it.
     fn stands_on(&self, origin: Origin, which: Which) -> bool {
         (self.here.origin, self.here.as_it_is.land) == (origin, which) && self.here.flight.is_none()
@@ -1102,12 +1125,15 @@ impl Scene {
         }
     }
 
-    /// Flies over this land near a site once. `light`: from ahead, across or from behind. For tests.
+    /// Flies over this land near a site once. `light`: from ahead, across or from behind, or as it is best. For tests.
     pub fn try_flight(&mut self, land: Land, site: Site, sort: Sort, chance: u32, light: usize, hour: f32) -> bool {
         let mut land = land;
         self.outcrops.enter(&self.gpu, site.flat, &mut land);
         let relief = Rc::new(now(Relief::new(&land, site.at, &mut Work::default())));
-        let plan = now(Plan::new(land.bare(), relief, site, sort, light, hour, chance, (160, f32::MAX)));
+        let mut fresh = [0.; LIGHTS.len()];
+        fresh.iter_mut().skip(light).take(1).for_each(|f| *f = 9.);
+        let then = (hour, self.screen.size.map(|n| n as f32));
+        let plan = now(Plan::new(land.bare(), relief, site, sort, fresh, then, chance, (160, f32::MAX)));
         let Some(plan) = plan else { return false };
         self.try_land(flights::PLACE, plan.place(&site, hour), land);
         self.here.flight = Some(Flying::new(plan, None));

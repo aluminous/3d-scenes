@@ -305,22 +305,19 @@ async fn piece(desk: Shared, which: Which, base: Rc<Base>, known: Rc<Known>) -> 
     } else {
         vec![]
     };
-    let mut places = if which == Which::Rocks {
-        spots::of(which)
-            .iter()
-            .map(|i| (*i, own.iter().find(|o| o.0 == *i).map_or(PLACES[*i].at, |o| o.1.at)))
-            .collect()
+    let (mut places, turned) = if which == Which::Rocks {
+        let at = |i: &usize| (*i, own.iter().find(|o| o.0 == *i).map_or(PLACES[*i].at, |o| o.1.at));
+        (spots::of(which).iter().map(at).collect(), own.first().map_or(0., |(i, p)| p.to - PLACES[*i].to))
     } else {
         spots::find(which, &levels[0], |x, y| recipe.bed.rocky(x, y), work).await
     };
-    let turned = own.first().map_or(0f32, |(i, p)| p.to - PLACES[*i].to).to_radians().sin_cos();
     known.to.set(Some(places[0].1));
     // the view sets out with this picture, so nothing more is done beside it
     work.step(150 * STOP).await;
 
     let mut last: Option<Ground> = None;
     for (cell, by) in squares(which) {
-        let (at, (s, c)) = (places[0].1, turned);
+        let (at, (s, c)) = (places[0].1, turned.to_radians().sin_cos());
         let from = last.as_ref().unwrap_or(ground);
         let middle = [at[0] + by[0] * c - by[1] * s, at[1] + by[0] * s + by[1] * c];
         let begun = recipe.window(from, *cell, middle, work).await;
@@ -332,7 +329,7 @@ async fn piece(desk: Shared, which: Which, base: Rc<Base>, known: Rc<Known>) -> 
         let k = levels.len();
         let reach = if k == 1 { 24. } else { 5. } * if which == Which::Pan { 0.6 } else { 1. };
         for (place, at) in places.iter_mut().filter(|p| which != Which::Rocks && p.0 != 3) {
-            *at = spots::finer(*place, *at, &level, k, reach, work).await;
+            *at = spots::finer(*place, turned, *at, &level, k, reach, work).await;
         }
         levels.push(level.into());
         last = Some(ground);
@@ -342,7 +339,7 @@ async fn piece(desk: Shared, which: Which, base: Rc<Base>, known: Rc<Known>) -> 
     let land = Land::new(levels.clone(), outcrops.clone(), wind);
     let place = |(i, at): (usize, [f32; 2])| {
         let own = own.iter().find(|o| o.0 == i).map(|o| o.1);
-        (i, own.unwrap_or_else(|| spots::place(i, at, &land)))
+        (i, own.unwrap_or_else(|| spots::place(i, turned, at, &land)))
     };
     let places = places.into_iter().map(place).collect();
     Piece { levels, outcrops, places, red }

@@ -712,7 +712,7 @@ mod tests {
         land.rocks = now(Broken::new(&land, site.flat, &mut Work::default())).tops();
         let relief = Rc::new(now(Relief::new(&land, site.at, &mut Work::default())));
         let plan = |sort| {
-            let plan = Plan::new(land.bare(), relief.clone(), site, sort, 0, 15., 3, (30, f32::MAX));
+            let plan = Plan::new(land.bare(), relief.clone(), site, sort, [0.; 3], (15., [9., 20.]), 3, (30, f32::MAX));
             now(plan).expect("there is a way")
         };
         let plans = [plan(Sort::Wall), plan(Sort::Across)];

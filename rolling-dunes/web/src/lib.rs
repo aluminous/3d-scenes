@@ -2,7 +2,7 @@
 //! Rolling dunes on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
 use controls::{page_hands, page_panel, Beat, Hands, Pace, Panel};
 use rolling_dunes::camera::Camera;
-use rolling_dunes::film::{Film, Ride, Shot};
+use rolling_dunes::film::{self, Film, Ride, Shot};
 use rolling_dunes::make::{Origin, Sand};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::resolution::Resolution;
@@ -58,6 +58,8 @@ pub struct Dunes {
     other: bool,
     /// Pictures have been shown. Before that nothing has to come bit by bit.
     begun: bool,
+    /// We have come to a place, and not only begun to load it.
+    there: bool,
 }
 
 /// How the controls stand.
@@ -185,6 +187,7 @@ impl Dunes {
             resolution,
             other: false,
             begun: false,
+            there: false,
         })
     }
 
@@ -266,7 +269,8 @@ impl Dunes {
         if std::mem::take(&mut self.asked.land) {
             self.make();
         }
-        if self.scene.work(seconds) {
+        // before the first picture nobody knew at which hour it would be
+        if self.scene.work(seconds) | !std::mem::replace(&mut self.there, true) {
             self.arrive();
         }
         if std::mem::take(&mut self.other) {
@@ -407,7 +411,13 @@ impl Dunes {
         let place = place.min(PLACES.len() - 1);
         if place == self.scene.wanted() && (self.scene.skip() || glide) {
             self.film.enter();
-            if !self.filming() {
+            if self.filming() {
+                return;
+            }
+            // at another hour than before that may be somewhere else
+            if self.scene.look(self.asked.hour) {
+                self.arrive();
+            } else {
                 self.camera.go_back();
             }
             return;
@@ -459,8 +469,11 @@ impl Dunes {
         self.camera.resize(self.size());
     }
 
-    /// We stand somewhere else now.
+    /// We stand somewhere else now, and see the place in its best light. Wide shots of a film find that on their own.
     fn arrive(&mut self) {
+        if !self.filming() || !film::flown(self.scene.place()) {
+            self.scene.look(self.asked.hour);
+        }
         self.camera = Camera::new(self.scene.as_it_is(), self.scene.land(), self.size());
         self.film.enter();
         if self.filming() {
@@ -485,7 +498,9 @@ impl Dunes {
     /// Whether it is time to go on to the next place.
     fn lead(&mut self, dt: f32) -> bool {
         let (place, size) = (self.scene.place(), self.size());
-        let shot = self.film.go_on(place, self.scene.as_it_is(), self.scene.land(), size, dt);
+        // the light that it will have soon, if somebody has just asked for another hour
+        let hour = self.asked.hour;
+        let shot = self.film.go_on(place, self.scene.as_it_is(), self.scene.land(), hour, size, dt);
         self.camera.lead(self.scene.land(), shot, dt);
         self.now.light = self.film.light();
         matches!(shot, Shot::Over)

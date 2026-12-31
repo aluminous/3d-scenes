@@ -3,7 +3,8 @@
 //! suits the ground best is taken.
 
 use crate::land::Land;
-use crate::lens::over_grains;
+use crate::lens::{fit, over_grains, Lens};
+use crate::mood::{Lamp, Sight};
 use crate::plume::Chance;
 use crate::relief::Relief;
 use crate::ridge::{self, Spot};
@@ -116,6 +117,49 @@ impl Track {
         let [pitch, view] = closer(GRAINS);
         let near = soft((0.4 / up).ln() / (0.4f32 / GRAINS).ln());
         up * (over_grains(pitch, view, size) / GRAINS).powf(near)
+    }
+
+    /// The eye that takes the picture of this second. `from`: where its map begins; `size`: of the picture.
+    pub fn lens(&self, time: f32, from: [f32; 2], size: [f32; 2]) -> Lens {
+        let q = self.at(time);
+        let up = q.height + f64::from(self.clear(q.up, size) - q.up);
+        let eye = [q.at[0] - f64::from(from[0]), q.at[1] - f64::from(from[1]), up];
+        Lens::new(eye, q.to, fit(q.pitch, size), q.view, size)
+    }
+
+    /// So many degrees the camera has to look up more, so that a sun ahead stands well inside the picture all the time. 0: it
+    /// is there already, or it stands so high that the horizon would sink below the middle.
+    fn tilt(&self, lamp: &Lamp, size: [f32; 2]) -> f32 {
+        const TOP: f32 = 0.72;
+        let mut most = 0f32;
+        for p in self.points.iter().step_by(8).filter(|p| self.leans(p) == 1.) {
+            let half = (p.view.to_radians() / 2.).tan();
+            // against half the height of the picture
+            let sun = lamp.to[2].asin().tan() / (half * size[1] / size[0].max(size[1]).max(1.));
+            let horizon = ((TOP - sun) * half).atan().to_degrees();
+            if horizon < 0. {
+                return 0.;
+            }
+            most = most.max(-horizon - p.pitch);
+        }
+        most
+    }
+
+    /// How far a camera may look up more there, from 0 to 1: not where it lies on the sand and looks at the grains.
+    fn leans(&self, p: &Point) -> f32 {
+        match self.kind {
+            Some(Kind::Down | Kind::Up) => soft((p.up / 1.2).ln() / (5f32 / 1.2).ln()),
+            _ => 1.,
+        }
+    }
+
+    /// The same way with a camera that looks up more.
+    pub fn tilted(&self, by: f32) -> Self {
+        let mut t = self.clone();
+        for p in &mut t.points {
+            p.pitch += by * self.leans(p);
+        }
+        t
     }
 
     /// How many seconds it takes.
@@ -427,74 +471,92 @@ impl Draft {
     }
 }
 
-/// How well the light falls on what one sees on the way: some of it should lie in the shade, but not all, and slopes that face
-/// the light and others should lie side by side. There should be no time when all of it is dark, least of all when the flight
-/// begins. `lamp`: where the light comes from.
-fn shine(t: &Track, chart: &Chart, lamp: [f32; 3]) -> f32 {
-    let flat = lamp[0].hypot(lamp[1]).max(1e-3);
-    let (to, steep) = ([lamp[0] / flat, lamp[1] / flat], lamp[2].max(0.) / flat);
-    let light = |p: [f32; 2]| {
-        let h = |x: f32, y: f32| chart.floor([p[0] + x, p[1] + y]);
-        let here = h(0., 0.);
-        let mut far = 3.;
-        while far < 420. && far * steep < 130. {
-            if h(to[0] * far, to[1] * far) > here + far * steep + 0.1 {
-                return 0.;
-            }
-            far *= 1.35;
-        }
-        let slope = [(h(1., 0.) - h(-1., 0.)) / 2., (h(0., 1.) - h(0., -1.)) / 2.];
-        let long = (1. + slope[0] * slope[0] + slope[1] * slope[1]).sqrt();
-        ((lamp[2] - slope[0] * lamp[0] - slope[1] * lamp[1]) / long).max(0.) / lamp[2].max(0.15)
-    };
-    let (mut all, mut lit, mut sum, mut squares) = (0f32, 0f32, 0., 0.);
-    let (mut times, mut dull) = (0., 0.);
-    for (i, p) in t.points.iter().step_by(28).enumerate() {
-        let before = (all, lit);
-        // left, right and in the middle, close by and farther on
-        let steep = if p.pitch < -30. { 0.2 } else { 1. };
-        for (turn, far) in [(-14., 2.2), (12., 2.6), (0., 4.), (-10., 7.), (10., 8.), (-4., 16.), (8., 30.)] {
-            let far = (far * p.up.max(0.3) * steep).min(1200.);
-            let there = ahead(p.spot(), p.to + turn, far);
-            // what lies behind a crest does not count
-            let high = chart.floor(there);
-            let hides = |s: f32| {
-                chart.floor(ahead(p.spot(), p.to + turn, far * s)) > mix(p.height as f32, high, s) + 0.02 * p.up
-            };
-            if [0.3, 0.5, 0.7, 0.85].into_iter().any(hides) {
-                continue;
-            }
-            let v = light(there).min(2.5);
-            all += 1.;
-            lit += f32::from(u8::from(v > 0.05));
-            sum += v;
-            squares += v * v;
-        }
-        let counts = if i < 2 { 4. } else { 1. };
-        times += counts;
-        dull += counts * (1. - (lit - before.1) / (all - before.0).max(1.) / 0.45).max(0.);
-    }
-    let all = f32::max(all, 1.);
-    let mean = sum / all;
-    let uneven = (squares / all - mean * mean).max(0.).sqrt();
-    (lit / all / 0.6).min(1.) + 1.2 * uneven.min(0.7) - 2. * dull / times
+/// Light comes from ahead, across or from behind: so many degrees to one side of where one looks, or to the other.
+pub const LIGHTS: [&[f32]; 3] = [
+    &[0., 7., -7., 14., -14., 22., -22., 32., -32.],
+    &[56., -56., 70., -70., 85., -85., 100., -100.],
+    &[132., -132., 148., -148., 165., -165.],
+];
+
+/// The light that suits a flight.
+#[derive(Clone, Copy, Debug)]
+pub struct Lit {
+    /// Which of the `LIGHTS`.
+    pub light: usize,
+    /// Where it comes from, in degrees from x toward y.
+    pub from: f32,
+    /// How far the camera looks up for it, so that the sun is in the picture, in degrees.
+    pub tilt: f32,
+    /// How good the pictures are that one sees on the way (`Mood::worth`), on the whole.
+    pub worth: f32,
 }
 
-/// Where the light has to come from, in degrees from x toward y, so that it falls well: about `light` degrees to one side of
-/// where one looks. `lamp`: how high it stands. The second number tells how well it falls.
-pub async fn light(t: &Track, chart: &Chart<'_>, light: f32, lamp: [f32; 3], work: &mut Work) -> (f32, f32) {
-    let heart = t.at(t.heart).to;
-    let flat = lamp[0].hypot(lamp[1]);
-    let mut best = (f32::MIN, 0.);
-    for by in [0f32, -12., 12., -24., 24., -36., 36.].into_iter().flat_map(|by| [light + by, by - light]) {
-        let (s, c) = (heart + by).to_radians().sin_cos();
-        let good = shine(t, chart, [flat * c, flat * s, lamp[2]]) - (by.abs() - light).abs() * 0.004;
-        if good > best.0 {
-            best = (good, by);
+/// Finds the light in which a flight looks best. `lamp`: what shines at this hour; `size`: of the picture; `fresh`: what each
+/// of the `LIGHTS` is worth because one has not seen it for long.
+pub async fn light(
+    t: &Track,
+    chart: &Chart<'_>,
+    lamp: &Lamp,
+    size: [f32; 2],
+    fresh: [f32; LIGHTS.len()],
+    work: &mut Work,
+) -> Lit {
+    /// What it has to be worth for each degree that the camera looks away from the ground.
+    const TILT: f32 = 0.004;
+    let looks = t.at(t.heart).to;
+    let tilt = t.tilt(lamp, size);
+    // nothing is worth more than 1
+    let most = fresh.iter().copied().fold(f32::MIN, f32::max);
+    let some = |k: &usize| fresh[*k] > most - 1.;
+    let mut best: Option<(f32, Lit)> = None;
+    for (tilt, lights) in [(0., 0..LIGHTS.len()), (tilt, 0..usize::from(tilt > 0.))] {
+        let lights = lights.filter(some);
+        let all: Vec<(usize, f32)> = lights.flat_map(|k| LIGHTS[k].iter().map(move |by| (k, *by))).collect();
+        if all.is_empty() {
+            break;
         }
-        work.stop().await;
+        let from: Vec<f32> = all.iter().map(|a| a.1).collect();
+        let worths = judge(&t.tilted(tilt), chart, lamp, size, &from, work).await;
+        for ((light, by), worth) in all.into_iter().zip(worths) {
+            let good = worth + fresh[light] - TILT * tilt;
+            if best.is_none_or(|b| good > b.0) {
+                best = Some((good, Lit { light, from: (looks + by).rem_euclid(360.), tilt, worth }));
+            }
+        }
     }
-    ((heart + best.1).rem_euclid(360.), best.0)
+    best.expect("some light").1
+}
+
+/// How good the pictures are that one sees on a flight, on the whole, if the light comes from so many degrees beside where one
+/// looks when it matters most: for each of these numbers.
+pub(crate) async fn judge(
+    t: &Track,
+    chart: &Chart<'_>,
+    lamp: &Lamp,
+    size: [f32; 2],
+    from: &[f32],
+    work: &mut Work,
+) -> Vec<f32> {
+    /// Seconds from one moment that is looked at to the next.
+    const APART: f32 = 5.;
+    let ground = |p: [f32; 2]| [chart.high(p), chart.relief.rock(p)];
+    let turn = t.at(t.heart).to - lamp.to[1].atan2(lamp.to[0]).to_degrees();
+    let lamps: Vec<Lamp> = from.iter().map(|by| lamp.turned(turn + by)).collect();
+    let (mut sums, mut all) = (vec![0.; from.len()], 0.);
+    let mut time = 1.;
+    while time < t.long() {
+        // it matters most how a flight begins, and what it is made for
+        let counts = if time < APART || (time - t.heart).abs() < 0.5 * APART { 2. } else { 1. };
+        let sight = Sight::new(&t.lens(time, [0.; 2], size), &ground);
+        work.step(180).await;
+        for (sum, lamp) in sums.iter_mut().zip(&lamps) {
+            *sum += counts * sight.mood(lamp, chart.land.wind, &ground).worth();
+            work.step(110).await;
+        }
+        all += counts;
+        time += APART;
+    }
+    sums.into_iter().map(|s| s / all).collect()
 }
 
 /// A way that goes more badly than that (`best`) is only taken if there is nothing else at all.
@@ -1197,14 +1259,42 @@ mod tests {
         }
     }
 
+    /// Whoever flies toward a low sun has it in the picture, also in a wide one, which does not reach up far.
+    #[test]
+    fn the_sun_ahead_is_in_the_picture() {
+        let chart = some()[0].chart();
+        for size in [[1080., 2340.], [1920., 1080.]] {
+            let (mut all, mut seen) = (0, 0);
+            for t in some()[0].tracks.iter().filter(|t| !matches!(t.kind, Some(Kind::Down | Kind::Up))) {
+                let lamp = Lamp::new(16.9, 0.);
+                let lit = now(light(t, &chart, &lamp, size, [9., 0., 0.], &mut Work::default()));
+                let lens = t.tilted(lit.tilt).lens(t.heart, [0.; 2], size);
+                let to = lamp.to[1].atan2(lamp.to[0]).to_degrees();
+                let sun = lamp.turned(lit.from - to).to;
+                let deep = crate::lens::dot(sun, lens.ahead);
+                let up = crate::lens::dot(sun, lens.above) / deep / lens.half[1];
+                all += 1;
+                seen += i32::from(deep > 0. && up.abs() < 0.95);
+            }
+            println!("{size:?}: in {seen} of {all}");
+            assert!(seen * 10 > all * 8);
+        }
+    }
+
+    /// The light comes from where one wants it, and is as good there as it says.
     #[test]
     fn light_comes_from_where_it_should() {
         let chart = some()[0].chart();
+        let (lamp, size) = (Lamp::new(16.9, 0.), [1080., 2340.]);
         for t in &some()[0].tracks {
-            for want in [14., 90., 155.] {
-                let (from, _) = now(light(t, &chart, want, [0.8, 0., 0.6], &mut Work::default()));
-                let off = (from - t.at(t.heart).to + 540.).rem_euclid(360.) - 180.;
-                assert!((off.abs() - want).abs() < 40., "{off} instead of {want}");
+            for (k, ways) in LIGHTS.iter().enumerate() {
+                let mut fresh = [0.; LIGHTS.len()];
+                fresh[k] = 9.;
+                let lit = now(light(t, &chart, &lamp, size, fresh, &mut Work::default()));
+                let off = (lit.from - t.at(t.heart).to + 540.).rem_euclid(360.) - 180.;
+                assert!(lit.light == k && ways.iter().any(|by| (off - by).abs() < 0.1), "{off} for {k}");
+                let worth = now(judge(&t.tilted(lit.tilt), &chart, &lamp, size, &[off], &mut Work::default()))[0];
+                assert!((worth - lit.worth).abs() < 0.01, "{:?}: {worth}, not {}", t.kind, lit.worth);
             }
         }
     }

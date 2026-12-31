@@ -8,7 +8,8 @@
 //!     fine=0.35  upscale=1.5  steps=10  drift=0  frames=0  blow=0
 //!
 //! and at=X/Y  to  up  pitch  view  noon  slides to stand elsewhere (`places.rs`), or go=X/Y/UP/TO/PITCH to walk there from the
-//! viewpoint, as a visitor of the page can (`camera.rs`), or film=SECONDS for where a film is by then (`film.rs`).
+//! viewpoint, as a visitor of the page can (`camera.rs`), or film=SECONDS for where a film is by then (`film.rs`). look=1: from
+//! where the place looks best at that hour (`day.rs`).
 //!
 //! `time`: seconds that pass before the picture is taken, in so many `steps`. `frames`: how many to time after that.
 //! `drift`: by how much `aside` grows during that. `blow`: so many seconds of wind before all that, without pictures.
@@ -142,6 +143,11 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         scene.work(9.);
         println!("land {seed}: {:.0} s until {}", start.elapsed().as_secs_f32(), PLACES[i].name);
     }
+    if seed > 0 {
+        let p = scene.as_it_is().as_known();
+        let [turned, noon] = [p.to - PLACES[i].to, p.noon - PLACES[i].noon];
+        println!("{}: at {:.0?}, turned by {turned:.0}, and the sun by {noon:.0}", p.name, p.at);
+    }
     if ["at", "to", "up", "pitch", "view", "noon", "slides"].iter().any(|k| shot.0.contains_key(k)) {
         let mut p = *scene.as_it_is();
         p.at = shot.pair("at", '/').unwrap_or(p.at);
@@ -157,6 +163,11 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
             Some(stop) => scene.try_land(i, p, land_for(Some(stop), What::Crest).0),
             None => scene.try_out(i, p),
         }
+    }
+    if shot.0.contains_key("look") {
+        scene.look(shot.number("hour", 17.));
+        let p = scene.as_it_is();
+        println!("{}: from {:.0}/{:.0} to {:.0}", p.name, p.at[0], p.at[1], p.to);
     }
     let alone = shot.0.get("flight").map(|v| {
         // which kind, chance, and where the light comes from
@@ -186,7 +197,8 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
                 let size = shot.size().map(|n| n as f32);
                 let mut film = Film::default();
                 film.start(Ride::Here, false);
-                let mut go = |dt| film.go_on(i, scene.as_it_is(), scene.land(), size, dt);
+                let hour = shot.number("hour", 17.);
+                let mut go = |dt| film.go_on(i, scene.as_it_is(), scene.land(), hour, size, dt);
                 let mut left: f32 = t.parse().expect("a number");
                 let mut last = go(0.);
                 while left > 0. {

@@ -403,7 +403,7 @@ mod tests {
             let mut broken = now(Broken::new(&land, site.flat, &mut Work::default()));
             land.rocks = broken.tops();
             let relief = Rc::new(now(Relief::new(&land, site.at, &mut Work::default())));
-            let plan = Plan::new(land.bare(), relief, site, sort, 0, 15., 3, (30, f32::MAX));
+            let plan = Plan::new(land.bare(), relief, site, sort, [0.; 3], (15., [9., 20.]), 3, (30, f32::MAX));
             let plan = now(plan).expect("there is a way");
             let way = |t: f32| plan.gaze(t, site.flat, SIZE);
             now(broken.ahead(&land, (0..20).map(|t| way(t as f32)), &mut Work::default()));

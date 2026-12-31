@@ -8,6 +8,7 @@ mod charts;
 mod crags;
 mod crests;
 mod crowd;
+mod day;
 mod desk;
 mod drifts;
 pub mod film;
@@ -22,6 +23,7 @@ pub mod lookouts;
 pub mod make;
 mod map;
 mod marks;
+mod mood;
 mod moon;
 mod outcrops;
 pub mod pack;
@@ -72,4 +74,13 @@ pub use crowd::tops;
 /// What the scene has to know about its own land to find places on others. `blow` (`native`) writes it down.
 pub fn sights() -> Vec<u8> {
     spots::sights(scene::load)
+}
+
+/// How good each place looks through the day. `blow` (`native`) writes that down, too.
+pub fn worths() -> Vec<u8> {
+    day::worths(|p| {
+        let mut land = scene::load(p.land);
+        land.rocks = tops(&land, p.at);
+        land
+    })
 }

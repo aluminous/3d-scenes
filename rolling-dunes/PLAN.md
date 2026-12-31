@@ -129,6 +129,23 @@ The skies in the photos fit a depth of 0.35 to 1.6, but their shadows need less 
 
 *As built:* the sky and the haze take a thicker dust than the light of the sun does, so skies are peachy while shadows stay crisp. That is what the photos show, but no single real load of dust does it. In the true color look the difference is smaller.
 
+### A view worth looking at: sun, shade or gold
+
+*As built:* the scene looks for its views by itself, so it has to know a good one. Whoever writes about photos of dunes begins with the sun: where it stands ["anchors the image"](https://www.photocascadia.com/how-to-photograph-sand-dunes/), crests get the warm light, and what lies behind them the shade. How long the hour is golden depends on whom one asks: from when the sun is [6° below the horizon to 6° above](https://www.timeanddate.com/astronomy/golden-hour.html), or [from 4° below, or up to 10° above](https://en.wikipedia.org/wiki/Golden_hour_(photography)).
+
+So a picture gets four marks from 0 to 1 (`mood.rs`), from the land and the hour alone, before anybody has drawn it. About 85 points of it are looked at, evenly spread:
+
+- **Sun.** It stands in the picture, not too near the edge, and no crest or wall hides it. If a crest cuts it in half, that still counts for much.
+- **Glitter.** How much light the faces of the grains throw at the eye, with the same formula as in the shader. That is much where one looks toward a low sun, and almost nothing elsewhere.
+- **Shade.** How far light and shade lie apart on the ground, and on the two slopes of each ripple as long as the eye is close enough to see them.
+- **Gold.** How much ground the low sun lights, and how much of the glow round it is in the sky. Nothing while it stands higher than 17°, all of it from 7° on, and then less and less until it is 6° below the horizon. A strip of glow over a dark crest is enough.
+
+One of them makes a good picture, and more of them a better one. So what is missing is multiplied: 1 − (1 − 0.6 sun) (1 − 0.4 glitter) (1 − 0.7 shade) (1 − 0.5 gold). At night the moon does what the sun did, as soon as the sky is dark enough for it.
+
+These four numbers were chosen by eye, and how far one may trust the marks was measured: on 336 pictures of flights that were drawn for it. Within one of them the spots that count as bright are the bright ones (r = 0.70 for the middle one), and pictures that should have more contrast do (r = 0.55 and 0.71 in two sets). In 41 of the newer set the sun is drawn, and in just these it counts. To look at a picture takes 0.15 ms, and 0.09 ms more for each light it could stand in, so a flight or a place can be chosen from hundreds.
+
+The marks know nothing of what a picture is about. Left alone, they turned "Crescent ridges" to a wall of rock with a fine shade and no ridge. So each place says which ways one may turn there.
+
 ### Sand up close: works without grains as geometry
 
 The lower two test pictures use the same land. Ripples come from hopping and creeping grains (Nishimori and Ouchi 1993), which gives the forks and wandering lines for free. Single grains are two layers of round bumps placed by a hash in the shader. They blend into plain noise as a pixel grows larger than a grain. The handover works, but leaves a faint smooth band across the last picture, to be removed in milestone 3.
@@ -141,7 +158,7 @@ The lower two test pictures use the same land. Ripples come from hopping and cre
 - The air pocket behind each edge is not swept row by row. Each step takes the one of the step before and carries it on by eight cells, as dunes hardly change from one step to the next.
 - Sand slides over long ways first, 16 cells at a time, then over ever shorter ones, so that even a high slope settles in a few rounds. The slope is taken between four points at a time, so no way down is better than another. Points that are high and low by turns have no slope there: they are leveled by themselves.
 
-The places are found by comparing. Of each place on the first land the scene knows how the ground rises and falls round about, near and far, and most of all where one looks. On the new land it takes the spot that is most like that.
+The places are found by comparing. Of each place on the first land the scene knows how the ground rises and falls round about, near and far, and most of all where one looks. On the new land it takes the spot that is most like that. For "The great dune" that was not enough. The dune is only a few of the points that are compared, and on five new lands the best spot by them showed none, just a skyline 1.0 to 2.4° above the eye. On the first land it is 6.3°. So for this place the scene looks for the right skyline first, 60° of it, from spots 64 m apart and in every direction, as such a dune is as good from any side. Then it compares the ground round the best 300 of them. The view turns to the dune, and the sun with it. On the same five lands it finds dunes of 4.2 to 5.7° like that, whose flanks fall off on both sides.
 
 Among rocks that does not work, as no two walls are alike. For "Fallen rocks" and "View from the rocks" the scene tries many spots and judges what a picture from there would be made of: for the one a wall that the sun reaches, with blocks before it in the sand; for the other firm rock under one's feet, crags to both sides, and dunes far below between them. It does so roughly for all of the land, and then exactly for the best few, whose walls are really made for that.
 
@@ -153,7 +170,7 @@ Among rocks that does not work, as no two walls are alike. For "Fallen rocks" an
 - **Where.** On a land the scene looks for crests that stand free, so that light reaches both of their sides, for groups of rocks, and for stretches of the tableland where walls, sand and bare ground meet. Each flight begins and ends near one of those.
 - **Which way.** Of each kind 160 ways are tried out on the heights of the land. A way is bad if ground stands before the eye, if the eye has to rise and fall or turn fast, if it comes close to rock, or if there is nothing to see: rocks have to be in view and not behind a dune, and whoever flies far has to see far. The best one is taken.
 - **How fast, and how high.** Wide flights go like an airplane: straight on, at one height above the sea, so that crests come nearer, pass below and the land falls away behind them. One looks out of the front, the side or the floor, and the view turns by 7 degrees at most. They take 34 to 46 seconds. The speed comes from the height, about 1.5 · h^0.6 m/s: a small drone 20 m up goes at 9 m/s, a slow airplane 200 m up at 36. In proportion that is quicker near the ground, where one expects it, and calm everywhere. A flight round something keeps its height, too, and one down to the grains sinks as from a crane. Only what is close, such as ripples, a crest or rocks, is followed up and down.
-- **In which light.** The sun stands ahead, to one side or behind, in turn: about 14, 90 and 155 degrees from where one looks at the moment that matters most, such as when one goes over the crest. Within some 36 degrees round that the scene takes the light in which sunny slopes and shade lie side by side, and in which no flight begins in the dark. The hour stays what it is; only the sky turns, and that while it is dark.
+- **In which light.** The marks of section 2 settle that. For each of the best ways the scene tries 23 places for the sun, from ahead to behind, looks at a picture every five seconds, and takes the way and the light that are worth most together. If the sun stands ahead, the camera looks up as far as it has to so that all of it is in the picture, also in a wide one. That alone would send nearly every flight toward the sun. So each light is worth more the longer it has not been there: of 160 flights in a row 74 go toward the sun, 44 across and 42 away from it, and only three times does the same light come twice in a row. Their pictures are worth 0.81 on the whole. If the lights simply took turns it would be 0.77. The hour stays what it is; only the sky turns, and that while it is dark.
 - **Other land.** While one flies, the finer squares round the next site are grown: 2 m, 0.5 m and 0.25 m a cell in the sand sea, 0.5 m in the ridges. The wind goes over them for some milliseconds with each picture, and the rest is cut into pieces of a fraction of a millisecond. One comes to the tableland in the ridges, crests in the sand sea, the tableland there, smaller rocks in the ridges, crests again, and then it begins anew elsewhere. If the next one is not ready after two flights, there is a third one over the same land, from another way and in another light.
 
 ## 3. Sand at every distance
@@ -293,6 +310,15 @@ Still missing from photo 10: its clouds.
 
 *As built:* bare ground shows only before the tableland, unless one asks for more ("Sand", section 2). There it is hard rock under a pavement of broken stones, dark with varnish, which the wind has left behind: flat pieces with some corners, a few centimeters to half a meter wide, each thrown by itself. Everywhere else hard ground lies 30 m below the hollows, so barchans have nothing to stand on, and their place is now **Crescent ridges**: rows of ridges whose crests wind and join, seen from 66 m up.
 
+*As built:* **each place in its best light.** A place was made for the light of one evening hour, and at all others it was what it was: whoever looked at the wallpaper in the morning saw a flat slope with the sun at their back. Now it goes by the marks of section 2:
+
+- Where the sun stands was chosen again for seven of the ten places, so that their evenings are at their best. Behind "The great dune" it now goes down right over the crest, and it used to be beside the picture. No other way within 36° would make an evening there worth more than 0.02 more, only at "Slip face" 0.06.
+- At another hour one stands there and looks another way, if that is worth 0.2 more. On open sand all ways are tried, 15° apart. "The great dune" can be seen from where it is known, a little to the right of that, and from its far side. So the sun comes up and goes down in the picture, and the moon rises in it. In the two hours after sunrise the six places where one may turn are worth 0.81 in a tall picture, and 0.36 as they are known. At noon there is nothing to gain, and nobody turns.
+- The scene looks for that when somebody comes to a place, or when the wallpaper is shown again, and never while they look. Whoever has turned by hand is left alone.
+- "Another each time" goes to a place that looks good at this hour. What each one is worth is known for every half hour, and it gets 0.06 more for each visit elsewhere, so none is left out.
+- A shot from an airplane may be flown from another side, round what it shows. The next one is always another shot than the last.
+- On a new land the light suits a place from the beginning, as the ground there is like that of the known one. To look for a still better sun was tried: at 30 places on five lands it gained 0.001 on the whole, for 2 s more of waiting, so the scene does not.
+
 **Hours:** noon is pale and flat, so the clock lingers at a low sun. At night the moon is the same sun, far dimmer, in the same dust, with stars that dust swallows toward the horizon.
 
 **On the wallpaper:** `page` and `tilt` move the view a little, so near sand slides against far dunes. A finger draws a furrow that the wind fills again, and sets off an avalanche on a slip face. Settings: place, wind, dust, look (photo or true color).
@@ -415,6 +441,13 @@ Wind:
 - Li and others 2021, [Ten years of wind and dust at Qingtu Lake](https://essd.copernicus.org/articles/13/5819/2021/essd-13-5819-2021.html): dust in bursts, and how large the largest gusts are
 - [How deep the stirred air is, and the size of gusts](https://acp.copernicus.org/articles/11/6837/2011/acp-11-6837-2011.pdf), and Garcia-Carreras and others 2015, [the same over the Sahara](https://eprints.whiterose.ac.uk/84968/7/jas-d-13-0384.1.pdf) (from summaries)
 - When it blows: [the edge of the Empty Quarter](https://www.frontiersin.org/articles/10.3389/fenvs.2022.972380), [Iraq](https://khazna.ku.ac.ae/en/publications/dust-emission-and-transport-over-iraq-associated-with-the-summer-/), [the Shamal](https://earthobservatory.nasa.gov/images/92522) and [Kuwait](https://impacts.ucar.edu/en/publications/climatology-of-wind-variability-for-the-shagaya-region-in-kuwait/) (from summaries)
+
+Light in pictures:
+
+- [How to photograph sand dunes](https://www.photocascadia.com/how-to-photograph-sand-dunes/): the sun first, light on the crests and shade behind them, ripples that lead into the picture, and a low eye
+- [Golden hour](https://en.wikipedia.org/wiki/Golden_hour_(photography)), and [the same by other numbers](https://www.timeanddate.com/astronomy/golden-hour.html): how high the sun stands then, how warm its light is, and how long the shadows are
+- Sand is named among what glints in [Glints under area lights](https://arxiv.org/pdf/2408.13611v2); the marks use the scene's own formula
+- [How cameras are moved by programs](https://arxiv.org/html/2506.00974v1), a survey: ways are scored by what they show and how smooth they are. None was found that asks where the sun stands over a land
 
 The rest:
 
