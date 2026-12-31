@@ -6,10 +6,11 @@
 //!
 //!     seed=7  level=0  size=1280x720  time=3  frames=0  quality=1
 //!     block=0/0  spot=0            a good place in this block, the best first
-//!     kind=Rotunda  n=0            the best place in the n-th room of this kind that is found
+//!     kind=Rotunda  n=0  mood=Dark the best place in the n-th room of this kind that is found
 //!     eye=0/11/0  to=10/5/0  fov=62    somewhere else, in tiles
 //!     map=1                        prints the plan of the block
 //!     radius=70                    how much of the maze must have its light, in tiles around the eye
+//!     raw=1                        also writes OUT_FOLDER/name.png.raw, the light before it is developed
 //!
 //! `quality`: 0 to 2, that of the first picture counts. `frames`: how many to time after the picture.
 use native::*;
@@ -110,7 +111,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let radius = shot.number("radius", 0.);
     let mut steps = 0;
     while (radius == 0. && !scene.near.stays() || scene.near.ready([eye.at[0], eye.at[2]], radius) < 1.)
-        && scene.prepare(&maze, 4e6)
+        && scene.prepare(&maze, [eye.at[0], eye.at[2]], 4e6)
     {
         if radius == 0. && !scene.near.stays() && scene.near.built() {
             scene.stay(true);

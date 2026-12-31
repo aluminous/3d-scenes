@@ -2,6 +2,7 @@
 //! there is always a whole number of them.
 
 use crate::math::*;
+use crate::track::{curve, sides, Step};
 
 /// Colour, format, colour of the bands (`finish.rs`), and [`GLOW`] and the bands themselves.
 pub type Marks = [u8; 4];
@@ -17,6 +18,8 @@ pub enum Form {
     Bent { at: V3, x: V3, y: V3, v: V3, radius: f64, from: f64, step: f64, out: bool },
     /// Flat again, but the tiles run around `at`, and rows of them, each as wide as `row`, follow outwards from `radius`.
     Ring { at: V3, x: V3, y: V3, up: V3, radius: f64, from: f64, step: f64, row: f64 },
+    /// Around a way that bends from one step to another, `long` tiles farther on. Otherwise like `Bent`; the angle 0 is to the right.
+    Pipe { a: Step, b: Step, long: f64, radius: f64, from: f64, step: f64, out: bool },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -60,6 +63,17 @@ impl Sheet {
                 let away = add(mul(x, cos), mul(y, sin));
                 let along = add(mul(x, -sin), mul(y, cos));
                 Point { at: add(at, mul(away, radius + row * t)), up, along: mul(along, step.signum()) }
+            }
+            Form::Pipe { a, b, long, radius, from, step, out } => {
+                let (sin, cos) = (from + step * s).sin_cos();
+                let [x, y] = sides(norm(lerp(a.way, b.way, t / long)));
+                let away = add(mul(x, cos), mul(y, sin));
+                let along = add(mul(x, -sin), mul(y, cos));
+                Point {
+                    at: add(curve([a.at, b.at], [a.way, b.way], t / long), mul(away, radius)),
+                    up: mul(away, if out { 1. } else { -1. }),
+                    along: mul(along, step.signum()),
+                }
             }
         }
     }

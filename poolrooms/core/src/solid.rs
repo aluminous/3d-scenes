@@ -1,7 +1,9 @@
 //! What is solid and what is air in one chunk of the maze, tile by tile. All is solid at first, and rooms are carved out of it.
 //! What is round is covered by bent sheets of tiles (`sheet.rs`); the tiles behind them know that they need no faces of their own.
 
+use crate::math::*;
 use crate::tiles::{CHUNK, HIGH, LOW};
+use std::collections::HashMap;
 
 /// The chunk knows one tile more on each side, so that it can tell what its own ones touch.
 const RIM: i32 = 1;
@@ -188,6 +190,37 @@ impl Solid {
                     self.set(self.index(x, z), [y, y + 1], cut, coat);
                 }
             }
+        }
+    }
+
+    /// The same for something round that winds its `way` through a box. `cut` is told how far the middle of a tile is from the way,
+    /// if it is no farther than `reach`.
+    pub fn along(&mut self, b: Cuboid, way: &[V3], reach: f64, paint: u8, cut: impl Fn(f64) -> Cut) {
+        let around = |p: V3| {
+            let near = cuboid(p.map(|v| (v - reach).floor() as i32), p.map(|v| (v + reach).ceil() as i32));
+            Cuboid {
+                lo: std::array::from_fn(|i| near.lo[i].max(b.lo[i])),
+                hi: std::array::from_fn(|i| near.hi[i].min(b.hi[i])),
+            }
+        };
+        let mut near: HashMap<[i32; 3], f64> = HashMap::new();
+        for p in way {
+            let b = self.within(around(*p));
+            if b.empty() {
+                continue;
+            }
+            for z in b.lo[2]..b.hi[2] {
+                for y in b.lo[1]..b.hi[1] {
+                    for x in b.lo[0]..b.hi[0] {
+                        let far = len(sub([x, y, z].map(|n| f64::from(n) + 0.5), *p));
+                        let least = near.entry([x, y, z]).or_insert(f64::MAX);
+                        *least = least.min(far);
+                    }
+                }
+            }
+        }
+        for ([x, y, z], far) in near {
+            self.set(self.index(x, z), [y, y + 1], cut(far), [Some(paint), Some(0)]);
         }
     }
 

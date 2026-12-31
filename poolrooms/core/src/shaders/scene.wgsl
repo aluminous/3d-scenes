@@ -2,31 +2,11 @@
 // its own, what stands above it upside down into another one, for the reflections, and then all of it as it is.
 // `scene.rs` puts a constant before this: how many times the edge of a shadow is looked at (`TAPS`).
 
-struct View {
-    clip: mat4x4f,
-    // w: how wide a pixel is one tile away
-    eye: vec4f,
-    // which way it looks. w: 0 for the picture itself, 1 for the mirrored one, 2 for the one under water
-    ahead: vec4f,
-    // the sun as in `bake.wgsl`, and the way into its shadow maps
-    sun: vec4f,
-    sun_under: vec4f,
-    sunlight: vec4f,
-    shade: mat4x4f,
-    // width and height in pixels, and one divided by them
-    size: vec4f,
-    // how high the waves are; how thick the air is, for each tile; how strong the nets of light are; seconds
-    ways: vec4f,
-    // from where to where the maze is known: x, z, x, z
-    known: vec4f,
-}
 // of each chunk: where it is (x, z), the layer of its light, and a number of its own with, behind the point, how bright it is yet
 struct Places { all: array<vec4f, 64> }
 // of each ring on the water: where it is (x, z), how many seconds old, and how strong. How many there are comes first in `count`.
 struct Rings { all: array<vec4f, 12>, count: vec4f }
 
-@group(0) @binding(0) var<uniform> view: View;
-@group(0) @binding(1) var<uniform> tables: Tables;
 @group(0) @binding(2) var<uniform> places: Places;
 @group(0) @binding(3) var net_a: texture_2d<f32>;
 @group(0) @binding(4) var net_b: texture_2d<f32>;
@@ -51,7 +31,6 @@ struct Rings { all: array<vec4f, 12>, count: vec4f }
 @group(2) @binding(3) var under_depth: texture_depth_2d;
 
 const DENSE = 1.333;
-const NEAR = 0.4;
 
 // ---- water ----
 
@@ -296,6 +275,11 @@ fn coat(in: Surface) -> vec3f {
     var base = colour.xyz * (1.0 + (own.x - 0.5) * 0.08 * clear_);
     if (plan.w != 0.0) { base = mix(base, mix(vec3f(0.40, 0.39, 0.36), colour.xyz, 0.15), joint); }
     shine = colour.w;
+    // an opening that is too deep to be looked into
+    if ((in.marks.w & 4u) != 0u) {
+        base = vec3f(0.0);
+        shine = 0.0;
+    }
 
     let pixel = far * view.eye.w / max(abs(dot(up, to_eye / far)), 0.15);
     lies = light_on(in, up, pixel) * awake;
@@ -314,9 +298,6 @@ fn haze(c: vec3f, light: vec3f, far: f32) -> vec3f {
     let veil = 1.0 - exp(-far * view.ways.y);
     return mix(c, light * vec3f(0.27, 0.31, 0.32), veil) * (1.0 - smoothstep(124.0, 146.0, far));
 }
-// A little noise hides the steps between the shades that ten bits can tell apart.
-fn finish(c: vec3f, a: f32, at: vec2f) -> vec4f { return vec4f(squeeze(c) + (hash(at) - 0.5) / 1023.0, a); }
-
 @fragment
 fn tiles(in: Surface) -> @location(0) vec4f {
     let c = coat(in);
@@ -355,7 +336,7 @@ fn on_screen(p: vec3f) -> vec2f {
     return c.xy / c.w * vec2f(0.5, -0.5) + 0.5;
 }
 // How far away something is along the line of sight `v`, from its depth.
-fn far_away(depth: f32, v: vec3f) -> f32 { return NEAR / max(depth, 1e-6) / dot(v, view.ahead.xyz); }
+fn far_away(depth: f32, v: vec3f) -> f32 { return view.sun.w / max(depth, 1e-6) / dot(v, view.ahead.xyz); }
 
 // What one sees from `p` in the direction `r`, in the picture of the room upside down. That is as the water mirrors it; for something
 // a little higher, like the floor beside it, it is nearly the same.
@@ -407,7 +388,7 @@ fn met(p: vec3f, r: vec3f, n: vec3f) -> vec3f {
 }
 
 // Smooth chance: a new value every `32 / many` tiles. It repeats as everything does that the graphics card knows, every 512.
-fn noise(p: vec2f, many: f32) -> f32 {
+fn patches(p: vec2f, many: f32) -> f32 {
     let q = p * many / 32.0;
     let i = floor(q);
     let f = q - i;
@@ -444,7 +425,7 @@ fn glaze(in: Surface, rays: bool) -> vec4f {
     var n = normalize(up + along * lean.x + side * lean.y);
     if (up.y > 0.9 && in.at.y < 4.0) {
         // puddles fill the joints, and what is wet is darker
-        let damp = noise(in.at.xz, 3.0) * 0.65 + noise(in.at.xz, 10.0) * 0.35;
+        let damp = patches(in.at.xz, 3.0) * 0.65 + patches(in.at.xz, 10.0) * 0.35;
         let film = smoothstep(0.50, 0.60, damp) * step(in.at.y, 1.5);
         n = normalize(mix(n, up, film));
         let gloss = mix(shine * 0.5 * (1.0 - 0.8 * joint), 1.0, film);

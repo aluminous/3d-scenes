@@ -7,6 +7,7 @@
 pub mod doors;
 mod halls;
 mod large;
+mod slides;
 mod small;
 mod streets;
 
@@ -64,10 +65,17 @@ fn front(room: &Room, gaps: &[Gap], main: Option<usize>) -> i32 {
         // these run along their longer side
         Kind::Street | Kind::Canal | Kind::Showers | Kind::Baths => i32::from(w > d) * 3,
         Kind::Basin | Kind::Arcades | Kind::Cistern | Kind::Columns => i32::from(w > d) * 3 + 2 * (room.seed & 1),
-        // a slide comes out of the wall that has the most room for it
-        Kind::Landing | Kind::Slides => {
-            let free = |side: usize| lanes([w, d][side % 2]).filter(|&at| clear(gaps, side, at - 8, at + 8)).count();
-            (0..4).max_by_key(|&s| free(s)).unwrap_or(2) as i32 + 2
+        // a slide begins or ends at a wall where there is room for it: if one shoots out of it, or walks up to it, at the far end of
+        // a room, and if there are several, where most of them fit
+        Kind::Landing | Kind::Slides | Kind::Chute => {
+            let [x0, z0, x1, z1] = room.inside();
+            let sides = [x1 - x0, z1 - z0];
+            let free = |side: usize| lanes(sides[side % 2]).filter(|&at| clear(gaps, side, at - 8, at + 8)).count();
+            let best = |&side: &usize| match (room.kind, free(side)) {
+                (Kind::Slides, free) => (free, 0, 0),
+                (_, free) => (free.min(1), sides[1 - side % 2], free),
+            };
+            (0..4).max_by_key(best).unwrap_or(2) as i32 + 2
         }
         _ => main.map_or(0, |i| gaps[i].side as i32),
     }
@@ -148,6 +156,7 @@ impl<'a> Plot<'a> {
             Kind::DarkPool => self.dark_pool(),
             Kind::Sunroom => self.sunroom(),
             Kind::Landing => self.landing(),
+            Kind::Chute => self.chute(),
             Kind::Columns => self.hall_of_columns(),
             Kind::Basin => self.basin(),
             Kind::Rotunda => self.rotunda(),

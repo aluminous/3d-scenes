@@ -7,6 +7,7 @@ use crate::math::*;
 use crate::mesh::Corner;
 use crate::near::{Chunk, Maze, Near};
 use crate::post::{Develop, Film, Post};
+use crate::ride::{self, Tube};
 use crate::rings::{Rings, RINGS};
 use crate::shade::Shade;
 use crate::waves::Waves;
@@ -88,7 +89,7 @@ pub const QUALITIES: [Quality; 3] = [
 ];
 
 /// How near something can be and still be seen, in tiles. Also in `scene.wgsl`.
-const NEAREST: f64 = 0.4;
+pub const NEAREST: f64 = 0.4;
 
 /// The pictures that are drawn into, as large as the finished one asks for.
 struct Canvases {
@@ -121,6 +122,14 @@ pub struct Scene {
     pub rings: Rings,
     /// Whether glazed walls mirror the room. That takes a ray through it for every pixel of them.
     pub mirrors: bool,
+    /// The slide around somebody who is in one, whether nothing but that can be seen, and otherwise from where on the maze is.
+    pub tube: Option<Tube>,
+    pub hidden: bool,
+    pub nearest: f64,
+    /// How far the head of whoever looks is tipped over to the left.
+    pub roll: f64,
+    /// How wet their eyes are: 1 just after a splash, 0 a little later.
+    pub wet: f64,
     /// How much of the picture from before [`Scene::turn_over`] is still to be seen, and how bright all is, 0 for black.
     pub before: f64,
     pub shown: f64,
@@ -137,6 +146,8 @@ pub struct Scene {
     surface_look: [RenderPipeline; 2],
     mirror_look: Option<RenderPipeline>,
     water_look: RenderPipeline,
+    tube_look: RenderPipeline,
+    tube_data: (Buffer, BindGroup),
     water_layout: BindGroupLayout,
     near_layout: BindGroupLayout,
 }
@@ -250,6 +261,22 @@ impl Scene {
             closed: false,
             samples: SAMPLES,
         });
+        let tube_layout = gpu.layout("tube", both, &[Kind::Uniform]);
+        let tube_look = gpu.pipeline(&Look {
+            label: "tube",
+            module: &gpu.module("ride", &ride_shader()),
+            vertex: "wall",
+            fragment: Some("plastic"),
+            layouts: &[&frame_layout, &tube_layout],
+            buffers: &[],
+            targets: &[COLOUR],
+            depth: Some(Hides::Yes),
+            blend: Blend::Veil,
+            closed: false,
+            samples: SAMPLES,
+        });
+        let tube = gpu.buffer("tube", BufferUsages::UNIFORM, size_of::<Tube>() as u64);
+        let bound = gpu.bind("tube", &tube_layout, &[tube.as_entire_binding()]);
         let canvases = Canvases::new(&gpu, size, &water_layout, &post);
         Self {
             gpu,
@@ -266,6 +293,11 @@ impl Scene {
             exposure: 1.,
             rings: Rings::default(),
             mirrors: quality.mirrors,
+            tube: None,
+            hidden: false,
+            nearest: NEAREST,
+            roll: 0.,
+            wet: 0.,
             before: 0.,
             shown: 1.,
             canvases,
@@ -279,6 +311,8 @@ impl Scene {
             surface_look,
             mirror_look,
             water_look,
+            tube_look,
+            tube_data: (tube, bound),
             water_layout,
             near_layout,
         }
@@ -319,9 +353,9 @@ impl Scene {
         self.ease = 1.;
     }
 
-    /// Builds and lights what is near. `rays`: how much work to do. Returns whether there was any.
-    pub fn prepare(&mut self, maze: &dyn Maze, rays: f64) -> bool {
-        self.near.step(&self.gpu, &self.baker, maze, [self.eye.at[0], self.eye.at[2]], rays)
+    /// Builds and lights what is near a place, x and z. `rays`: how much work to do. Returns whether there was any.
+    pub fn prepare(&mut self, maze: &dyn Maze, at: [f64; 2], rays: f64) -> bool {
+        self.near.step(&self.gpu, &self.baker, maze, at, rays)
     }
 
     /// Makes another place ready while this one is shown, for somebody who does not move there. Returns whether it is.
@@ -340,14 +374,22 @@ impl Scene {
     }
     /// Shows that other place. The picture dissolves as `before` goes from 1 to 0.
     pub fn turn_over(&mut self) {
-        let Some((near, eye)) = &mut self.next else { return };
+        self.keep();
+        self.slip_over();
+    }
+    /// Keeps the picture that is shown now: whatever comes next, it dissolves into that.
+    pub fn keep(&mut self) {
         self.post.keep(&self.gpu, &self.canvases.whole, &self.canvases.film);
+        (self.before, self.ease) = (1., 1.);
+    }
+    /// The same while nothing is to be seen of either place.
+    pub fn slip_over(&mut self) {
+        let Some((near, eye)) = &mut self.next else { return };
         std::mem::swap(&mut self.near, near);
         std::mem::swap(&mut self.eye, eye);
         self.near.wake(1.);
         self.shade.forget();
         self.rings.forget();
-        (self.before, self.ease) = (1., 1.);
     }
     /// Somebody begins to walk where they only looked, or the other way round.
     pub fn stay(&mut self, still: bool) {
@@ -370,7 +412,7 @@ impl Scene {
         let local = |p: V3| [p[0] - base[0], p[1], p[2] - base[1]];
         let eye = local(self.eye.at);
         let mut places = [[0f32; 4]; 64];
-        let mut seen: Vec<&Chunk> = self.near.chunks().filter(|c| c.layer.is_some()).collect();
+        let mut seen: Vec<&Chunk> = self.near.chunks().filter(|c| c.layer.is_some() && !self.hidden).collect();
         for c in &seen {
             let [x, z] = c.corner();
             let own = f64::from(c.at[0].rem_euclid(97) * 31 + c.at[1].rem_euclid(89) * 17);
@@ -383,8 +425,10 @@ impl Scene {
 
         let [w, h] = self.canvases.size.map(f64::from);
         let ahead = ahead(self.eye.turn, self.eye.up);
-        let right = norm(cross(ahead, [0., 1., 0.]));
-        let clip = mul4(&persp(self.eye.fov, w / h, NEAREST), &seen_from(eye, right, cross(right, ahead), ahead));
+        let level = norm(cross(ahead, [0., 1., 0.]));
+        let (sin, cos) = self.roll.sin_cos();
+        let right = add(mul(level, cos), mul(cross(level, ahead), sin));
+        let clip = mul4(&persp(self.eye.fov, w / h, self.nearest), &seen_from(eye, right, cross(right, ahead), ahead));
         // what is near hides what is far, so it is drawn first
         let far = |c: &Chunk| {
             let [x, z] = c.corner().map(|n| f64::from(n) + 32.);
@@ -400,7 +444,10 @@ impl Scene {
         };
 
         let mut encoder = gpu.encoder("frame");
-        self.waves.draw(gpu, &mut encoder, self.time, self.wind);
+        if !self.hidden {
+            self.waves.draw(gpu, &mut encoder, self.time, self.wind);
+        }
+        let sun = sun.filter(|_| !self.hidden);
 
         let mut shade = [0f32; 16];
         if let Some(sun) = sun {
@@ -418,8 +465,9 @@ impl Scene {
             known: self.near.known(),
             ..View::default()
         };
+        one.sun[3] = self.nearest as f32;
         if let Some(sun) = sun {
-            one.sun = four(sun.to, 0.);
+            one.sun = four(sun.to, self.nearest);
             one.sun_under = four(sun.under(), 0.);
             one.sunlight = four(sun.light, 1.);
         }
@@ -429,7 +477,8 @@ impl Scene {
         }
 
         let c = &self.canvases;
-        for (i, name, [colour, depth]) in [(1u32, "mirror", &c.mirror), (2, "under water", &c.under)] {
+        let below = [(1u32, "mirror", &c.mirror), (2, "under water", &c.under)];
+        for (i, name, [colour, depth]) in below.into_iter().filter(|_| !self.hidden) {
             let mut pass = gpu.draw(&mut encoder, name, &[Some(paint(colour, None))], Some(depths(depth, true)));
             pass.set_pipeline(&self.surface_look[1]);
             pass.set_bind_group(0, &self.frame, &[i * SLOT as u32]);
@@ -450,6 +499,10 @@ impl Scene {
         pass.set_bind_group(0, &self.frame, &[0]);
         pass.set_bind_group(1, &self.near.group, &[]);
         pass.set_bind_group(2, &c.water, &[]);
+        if self.tube.is_some() {
+            // whoever is in a slide sees nothing of the maze but through its ends: that lies in front of all else
+            pass.set_viewport(0., 0., w as f32, h as f32, 0., 0.5);
+        }
         for c in seen.iter().filter(|c| shown(c, [0., c.tall[1]])) {
             draw_chunk(&mut pass, c, 0..c.above);
         }
@@ -459,10 +512,25 @@ impl Scene {
             let i = slot(c.at) as u32;
             pass.draw(0..c.wet, i..i + 1);
         }
+        if let Some(tube) = &self.tube {
+            gpu.write(&self.tube_data.0, 0, &[*tube]);
+            pass.set_viewport(0., 0., w as f32, h as f32, 0.5, 1.);
+            pass.set_pipeline(&self.tube_look);
+            pass.set_bind_group(1, &self.tube_data.1, &[]);
+            pass.draw(0..ride::CORNERS, 0..1);
+        }
         drop(pass);
 
         let (before, shown) = (self.before, self.shown);
-        let how = Develop { ease: self.ease, exposure: self.exposure, time: self.time, glow: 0.10, before, shown };
+        let how = Develop {
+            ease: self.ease,
+            exposure: self.exposure,
+            time: self.time,
+            glow: 0.10,
+            before,
+            shown,
+            wet: self.wet,
+        };
         self.post.draw(gpu, &mut encoder, &c.film, to, how);
         gpu.submit(encoder);
     }
@@ -493,11 +561,16 @@ fn in_sight(clip: &Mat4, lo: V3, hi: V3) -> bool {
     !beyond.contains(&true)
 }
 
+/// The parts of the shader for the inside of a slide.
+pub fn ride_shader() -> [&'static str; 3] {
+    [include_str!("shaders/common.wgsl"), include_str!("shaders/view.wgsl"), include_str!("shaders/ride.wgsl")]
+}
 /// The parts of the shader that draws the maze.
-pub fn shader(quality: Quality) -> [String; 4] {
+pub fn shader(quality: Quality) -> [String; 5] {
     [
         format!("const TAPS = {};\n", quality.taps),
         include_str!("shaders/common.wgsl").into(),
+        include_str!("shaders/view.wgsl").into(),
         include_str!("shaders/world.wgsl").into(),
         include_str!("shaders/scene.wgsl").into(),
     ]

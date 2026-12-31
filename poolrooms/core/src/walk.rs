@@ -51,6 +51,8 @@ const STEP: f64 = 2.3;
 const LIFT: f64 = 3.3;
 /// From deep water one climbs onto whatever is no higher than this.
 const LEDGE: f64 = 2.2;
+/// How high the eyes of somebody are who slides on their back.
+const LYING: f64 = 2.;
 /// Where the feet are while one swims.
 const AFLOAT: f64 = -8.9;
 /// How fast one falls, for every second.
@@ -105,6 +107,8 @@ pub struct Body {
     swum: f64,
     /// How hard one hit the water with this step, if so.
     pub splash: f64,
+    /// How far one lies on one's back: 0 for somebody who stands or swims.
+    lies: f64,
 }
 
 impl Body {
@@ -113,18 +117,28 @@ impl Body {
         let place = [eye[0], eye[2]];
         let feet = floor(ground, place, eye[1] - EYE).max(AFLOAT);
         let at = [eye[0], feet, eye[2]];
-        Self { at, speed: [0.; 2], fall: 0., eyes: eye[1].max(feet + EYE - 1.), steps: 0., swum: 0., splash: 0. }
+        Self {
+            at,
+            speed: [0.; 2],
+            fall: 0.,
+            eyes: eye[1].max(feet + EYE - 1.),
+            steps: 0.,
+            swum: 0.,
+            splash: 0.,
+            lies: 0.,
+        }
     }
-    /// Somebody who falls from somewhere.
-    pub fn falling(at: V3, speed: V3) -> Self {
-        let feet = [at[0], at[1] - EYE, at[2]];
-        Self { at: feet, speed: [speed[0], speed[2]], fall: speed[1], eyes: at[1], steps: 0., swum: 0., splash: 0. }
+    /// Somebody who comes out of a slide with their eyes here.
+    pub fn flung(eye: V3, speed: V3) -> Self {
+        let at = [eye[0], eye[1] - LYING, eye[2]];
+        let speeds = (speed[1], [speed[0], speed[2]]);
+        Self { at, speed: speeds.1, fall: speeds.0, eyes: eye[1], steps: 0., swum: 0., splash: 0., lies: 1. }
     }
     pub fn eye(&self) -> V3 {
         // a little up and down with every step, and with the water
         let pace = (self.speed[0].hypot(self.speed[1]) / 9.).min(1.2);
         let wet = self.depth();
-        let step = (self.steps * TAU).cos() * 0.11 * pace * (1. - wet);
+        let step = (self.steps * TAU).cos() * 0.11 * pace * (1. - wet) * (1. - self.lies);
         let wave = ((self.swum * 1.9).sin() * 0.22 + (self.swum * 1.23).sin() * 0.12) * wet;
         [self.at[0], self.eyes + step + wave, self.at[2]]
     }
@@ -134,14 +148,18 @@ impl Body {
     }
     /// Whether nothing holds the feet.
     pub fn falls(&self) -> bool {
-        self.fall < -8. && self.at[1] > 0.
+        (self.fall < -8. || self.lies > 0.9) && self.at[1] > 0.
     }
 
     /// Goes on for `dt` seconds. `want`: how fast one would like to go along x and z, on dry ground.
     pub fn step(&mut self, ground: &dyn Ground, want: [f64; 2], dt: f64) {
         // water slows one down, and so does climbing
-        let slow = mix(1., 0.55, self.depth()) * (1. - 0.75 * sstep(2., 8., self.at[1] + EYE - self.eyes));
-        let grip = if self.falls() { 0.8 } else { mix(9., 3., self.depth()) };
+        let climbs = if self.lies > 0. { 0. } else { sstep(2., 8., self.at[1] + EYE - self.eyes) };
+        let slow = mix(1., 0.55, self.depth()) * (1. - 0.75 * climbs);
+        let grip = match self.lies {
+            l if self.falls() => mix(0.8, 0.1, l),
+            l => mix(mix(9., 3., self.depth()), 4.2, l),
+        };
         for (is, to) in self.speed.iter_mut().zip(want) {
             *is += (to * slow - *is) * (1. - (-dt * grip).exp());
         }
@@ -150,8 +168,13 @@ impl Body {
         for _ in 0..parts as i32 {
             let to = [0, 1].map(|i| self.at[i * 2] + self.speed[i] * dt / parts);
             let free = clear(ground, to, self.at[1]);
-            (self.at[0], self.at[2]) = (free[0], free[1]);
             let floor = floor(ground, free, self.at[1]);
+            if self.lies > 0.2 && floor > self.at[1] + 1. {
+                // whoever comes flying does not get hold of the edge of a pool
+                self.speed = [0.; 2];
+                break;
+            }
+            (self.at[0], self.at[2]) = (free[0], free[1]);
             // steps are climbed at once, only the eyes take their time
             if floor > self.at[1] {
                 (self.at[1], self.fall) = (floor, 0.);
@@ -159,8 +182,13 @@ impl Body {
         }
         self.sink(floor(ground, [self.at[0], self.at[2]], self.at[1]), dt);
 
+        // whoever has landed gets up
+        if !self.falls() {
+            self.lies *= (-dt * 1.7).exp();
+            self.lies = if self.lies < 0.01 { 0. } else { self.lies };
+        }
         // what one sees goes up steps softly, and out of the water with some effort
-        let to = (self.at[1] + EYE - self.eyes) * (1. - (-dt * 10.).exp());
+        let to = (self.at[1] + mix(EYE, LYING, self.lies) - self.eyes) * (1. - (-dt * 10.).exp());
         self.eyes = (self.eyes + clamp(to, -60. * dt, 15. * dt)).max(1.4);
         let pace = self.speed[0].hypot(self.speed[1]);
         self.steps += pace * dt / 5.2;
@@ -309,13 +337,22 @@ mod tests {
 
     #[test]
     fn whoever_falls_into_deep_water_comes_up_again() {
-        let mut body = Body::falling([30., 12., 0.5], [0., -20., 0.]);
-        let mut splash = 0f64;
-        for _ in 0..240 {
+        // out of a slide that ends over it
+        let mut body = Body::flung([24., 6., 0.5], [22., -5., 0.]);
+        let (mut splash, mut low, mut was) = (0f64, f64::MAX, body.eye()[1]);
+        for _ in 0..300 {
             body.step(&Hall, [0.; 2], 1. / 60.);
             splash = splash.max(body.splash);
+            let y = body.eye()[1];
+            assert!((y - was).abs() < 0.8, "from {was} to {y}");
+            (low, was) = (low.min(y), y);
         }
-        assert!(splash > 0.5);
+        assert!(splash > 0.5 && (1. ..1.8).contains(&low), "{splash} {low}");
         assert!((body.at[1] - AFLOAT).abs() < 0.2, "{:?}", body.at);
+        assert!((32. ..38.1).contains(&body.at[0]), "{:?}", body.at);
+        // even much too fast one does not get over the edge
+        let mut body = Body::flung([26., 6., 0.5], [45., -5., 0.]);
+        walk(&mut body, [0.; 2], 5.);
+        assert!((34. ..38.1).contains(&body.at[0]) && body.at[1] < -8., "{:?}", body.at);
     }
 }

@@ -305,28 +305,4 @@ impl Plot<'_> {
         self.bench(2);
         self.view(1., 66., 1.2);
     }
-
-    /// A slide that comes out of the back wall, with water below it. `deep`: how deep the pool in front of it is.
-    pub(super) fn slide_end(&mut self, deep: i32) {
-        let Some(at) = self.free_lane(2, 7) else { return };
-        let d = self.d;
-        self.pool([at - 6, d - 12, at + 6, d], deep);
-        self.s.tube_end([f64::from(at), 9., f64::from(d)], self.tall);
-    }
-
-    /// Where slides from above end: one comes out of the wall over a deep pool.
-    pub(super) fn landing(&mut self) {
-        let (w, d) = (self.w, self.d);
-        self.shell();
-        let pool = [7, 7, w - 7, d - 7];
-        self.pool(pool, 14);
-        for i in 0..4 {
-            self.s.fill([7, -14, 7 + i * 2], [w - 7, -1 - i * 2, 9 + i * 2]);
-        }
-        self.lamps(pool, 14);
-        self.above([w / 2 - 8, d / 2 - 8, w / 2 + 8, d / 2 + 8]);
-        self.slide_end(14);
-        let [u, v] = self.mid();
-        self.look([u - 7., 3.], [u + 2., 4., v * 2.], 66., 1.);
-    }
 }

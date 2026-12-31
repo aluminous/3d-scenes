@@ -5,7 +5,8 @@ struct Post {
     size: vec4f,
     // how much of a new measurement counts, how bright all is wanted, seconds for the grain, how strong the glow is
     how: vec4f,
-    // how much is still to be seen of the picture before, and how bright all is: 0 is black
+    // how much is still to be seen of the picture before; how bright all is: 0 is black; and how wet the eyes are: 1 just after a
+    // splash, 0 a little later
     more: vec4f,
 }
 @group(0) @binding(0) var<uniform> post_: Post;
@@ -89,10 +90,36 @@ fn srgb(c: vec3f) -> vec3f {
     return select(1.055 * pow(max(c, vec3f(0.0031308)), vec3f(1.0 / 2.4)) - 0.055, 12.92 * c, c < vec3f(0.0031308));
 }
 
+// Water that runs down in front of the eyes: how high it stands at a point.
+fn film_of_water(p: vec2f) -> f32 {
+    let run = vec2f(p.x * 6.0, p.y * 2.2 + 5.0 * post_.more.z);
+    return noise(run) + 0.5 * noise(run * 2.7 + 3.0);
+}
+// How much foam there is. It tears, and sinks.
+fn foam(p: vec2f) -> f32 {
+    let gone = 1.0 - post_.more.z;
+    let q = p + vec2f(0.0, -0.5 * gone * gone);
+    let f = 0.55 * noise(q * 4.0) + 0.3 * noise(q * 11.0 + 5.0) + 0.15 * noise(q * 34.0 + 9.0);
+    let least = -0.3 + 2.4 * gone + 0.25 * (0.5 - p.y);
+    return smoothstep(least, least + 0.3, f);
+}
+
 @fragment
 fn post(in: Whole) -> @location(0) vec4f {
-    var c = unsqueeze(textureSampleLevel(picture, smooth_, in.uv, 0.0).xyz);
-    c = mix(c, textureSampleLevel(glow, smooth_, in.uv, 0.0).xyz / 6.0, post_.how.w);
+    var uv = in.uv;
+    var white = 0.0;
+    if (post_.more.z > 0.0) {
+        let p = vec2f(uv.x * post_.size.x * post_.size.w, uv.y);
+        let e = 0.01;
+        let h = film_of_water(p);
+        uv += vec2f(film_of_water(p + vec2f(e, 0.0)) - h, film_of_water(p + vec2f(0.0, e)) - h) / e * 0.022 * post_.more.z;
+        white = foam(p);
+    }
+    var c = unsqueeze(textureSampleLevel(picture, smooth_, uv, 0.0).xyz);
+    let around = textureSampleLevel(glow, smooth_, uv, 0.0).xyz / 6.0;
+    c = mix(c, around, post_.how.w);
+    // foam is as bright as all that is around
+    c = mix(c, (around + bright(around)) * vec3f(0.62, 0.68, 0.68), white * 0.92);
     c *= exposure(textureLoad(measured, vec2i(0), 0).x);
     let before = post_.more.x;
     if (before > 0.0) {

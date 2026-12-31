@@ -94,15 +94,34 @@ pub fn choose(level: Level, plan: &mut Plan, chance: &mut Chance) {
             }
         }
     }
-    // where slides from above end: one such room in every block
+    // where slides from above end: one such room in every block, rather one with a long way over the water
     let fits = |r: &Room| r.deep > 0 && r.size()[0].min(r.size()[1]) >= 2;
-    let best =
-        plan.rooms.iter().enumerate().filter(|(_, r)| fits(r)).min_by_key(|(_, r)| (r.area() - 6).abs() * 2 + r.deep);
+    let suits = |r: &Room| {
+        let long = r.size()[0].max(r.size()[1]);
+        (r.area() - 8).abs() * 2 + r.deep + if long < 3 { 12 } else { 0 }
+    };
+    let best = plan.rooms.iter().enumerate().filter(|(_, r)| fits(r)).min_by_key(|(_, r)| suits(r));
     if let Some((i, _)) = best {
         let room = &mut plan.rooms[i];
         (room.kind, room.wet, room.tall) = (Kind::Landing, false, room.tall.max(24));
         if matches!(room.mood, Mood::Dark) {
             room.mood = Mood::Day;
+        }
+    }
+    // and in some, at the very end of a blind way, one that leads on
+    let ends = (0..count).filter(|&i| {
+        let r = &plan.rooms[i];
+        leaves[i]
+            && r.deep > 0
+            && r.size()[0].min(r.size()[1]) >= 2
+            && r.kind != Kind::Landing
+            && r.kind != plan.landmark
+    });
+    if let Some(i) = ends.max_by_key(|&i| plan.rooms[i].deep).filter(|_| chance.yes(0.6)) {
+        let room = &mut plan.rooms[i];
+        (room.kind, room.wet) = (Kind::Chute, false);
+        if room.mood == Mood::Dark {
+            room.mood = Mood::Glow;
         }
     }
 }

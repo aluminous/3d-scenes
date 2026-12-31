@@ -135,8 +135,9 @@ fn corner(from: V3, p: &Point, tile: [f64; 2], light: [f64; 2], marks: [u8; 4], 
 fn cuts(sheet: &Sheet) -> [Vec<f64>; 2] {
     let bend = match sheet.form {
         Form::Flat { .. } => None,
-        Form::Bent { step, .. } | Form::Ring { step, .. } => Some(step.abs()),
+        Form::Bent { step, .. } | Form::Ring { step, .. } | Form::Pipe { step, .. } => Some(step.abs()),
     };
+    let winds = matches!(sheet.form, Form::Pipe { .. });
     let facets = |step: f64| match sheet.marks[1] {
         SMOOTH => (step / 0.16).ceil(),
         layout => (1. / f64::from(LAYOUTS[layout as usize][0])).round().min((step / 0.06).ceil()),
@@ -145,6 +146,7 @@ fn cuts(sheet: &Sheet) -> [Vec<f64>; 2] {
         let long = sheet.size[i];
         let piece = match (bend, i) {
             (Some(step), 0) => 1. / facets(step),
+            (_, 1) if winds => 2.,
             _ if sheet.under => PIECE,
             _ => long,
         };
@@ -178,6 +180,7 @@ fn laps(sheet: &Sheet) -> [[f64; 2]; 2] {
         Form::Flat { .. } => [[LAP; 2]; 2],
         // rings lie a little in front of the end of what is bent
         Form::Bent { .. } => [[0.; 2], [PROUD + LAP; 2]],
+        Form::Pipe { .. } => [[0.; 2]; 2],
         // and what they begin at may be cut into larger pieces, which come nearer to the middle
         Form::Ring { radius, step, row, .. } => [[0.; 2], [(radius * (1. - (step / 2.).cos()) + 0.012) / row, 0.]],
     }

@@ -36,3 +36,10 @@ fn hash3(p: vec2f) -> vec3f {
     q += dot(q, q.yxz + 33.33);
     return fract((q.xxy + q.yzz) * q.zyx);
 }
+// Soft hills from 0 to 1, about one for every two steps.
+fn noise(p: vec2f) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let s = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), s.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + 1.0), s.x), s.y);
+}

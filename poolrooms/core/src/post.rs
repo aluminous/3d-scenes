@@ -31,6 +31,8 @@ pub struct Develop {
     pub before: f64,
     /// 1 for a picture as it is, 0 for a black one.
     pub shown: f64,
+    /// How wet the eyes are: 1 just after a splash, 0 a little later.
+    pub wet: f64,
 }
 
 pub struct Post {
@@ -139,7 +141,7 @@ impl Post {
 
     pub fn draw(&self, gpu: &Gpu, encoder: &mut CommandEncoder, film: &Film, to: &TextureView, how: Develop) {
         let more = [how.ease, how.exposure, how.time.rem_euclid(10.), how.glow].map(|v| v as f32);
-        let rest = [how.before, how.shown, 0., 0.].map(|v| v as f32);
+        let rest = [how.before, how.shown, how.wet, 0.].map(|v| v as f32);
         gpu.write(&self.uniform, 0, &[Uniform { size: film.size, how: more, more: rest }]);
         let meter = self.meter.create_view(&Default::default());
         let mut step = |label, look: &RenderPipeline, from: &BindGroup, to: &TextureView, keep: bool| {

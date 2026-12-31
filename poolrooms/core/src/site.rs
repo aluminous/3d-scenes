@@ -7,7 +7,8 @@ use crate::math::*;
 use crate::mesh::owns;
 use crate::sheet::{around, Form, Marks, Sheet};
 use crate::solid::{cuboid, hole, post, Cuboid, Cut, Solid};
-use crate::tiles::CELL;
+use crate::tiles::{HIGH, LOW};
+use crate::track::{sides, Step, Track};
 
 /// Where a room's own directions point in the maze.
 #[derive(Clone, Copy, Debug)]
@@ -95,6 +96,24 @@ pub struct Spot {
     pub worth: f64,
 }
 
+/// A slide between this level and another one.
+#[derive(Clone, Debug)]
+pub struct Slide {
+    /// The way down, as far as it lies in this room.
+    pub way: Track,
+    pub colour: u8,
+    /// Whether it begins here and leads to the next level. Otherwise it comes from the one above, and ends here.
+    pub leaves: bool,
+}
+
+impl Slide {
+    /// Where one stands before one climbs into it, x and z.
+    pub fn front(&self) -> [f64; 2] {
+        let Step { at, .. } = self.way.at(-3.2);
+        [at[0], at[2]]
+    }
+}
+
 /// All that is built in one chunk.
 pub struct Works {
     pub solid: Solid,
@@ -102,16 +121,17 @@ pub struct Works {
     pub lamps: Vec<Lamp>,
     pub things: Vec<Thing>,
     pub spots: Vec<Spot>,
+    pub slides: Vec<Slide>,
     pub paints: Vec<Paint>,
     /// Whether this is only to find out where the spots and things are, wherever they may be.
     survey: bool,
 }
 impl Works {
     pub fn new(at: [i32; 2]) -> Self {
-        let (sheets, lamps, things, spots) = (vec![], vec![], vec![], vec![]);
-        Self { solid: Solid::new(at), sheets, lamps, things, spots, paints: paints(), survey: false }
+        let (sheets, lamps, things, spots, slides) = (vec![], vec![], vec![], vec![], vec![]);
+        Self { solid: Solid::new(at), sheets, lamps, things, spots, slides, paints: paints(), survey: false }
     }
-    /// Finds all spots and things, but builds nothing.
+    /// Finds all spots, things and slides, but builds nothing.
     pub fn survey() -> Self {
         Self { survey: true, ..Self::new([i32::MIN / 4; 2]) }
     }
@@ -127,6 +147,22 @@ impl Works {
 const PART: i32 = 16;
 /// How far a rim stands out from the tiles around it.
 pub const PROUD: f64 = 0.012;
+/// Slides are tubes: half of how wide they are inside, how thick they are, and how far the rings stand out that join their parts.
+pub const BORE: f64 = 4.4;
+pub const SHELL: f64 = 0.25;
+const FLANGE: f64 = 0.75;
+/// How long those parts are, how far one can look into the end of a slide, and how many sides it has.
+const JOINT: usize = 16;
+const OPEN: usize = 14;
+const SIDES: u32 = 40;
+/// What closes a tube where one can not look any farther into it.
+const DARK: Marks = [NIGHT, SMOOTH, 0, 4];
+/// Farther from the middle of a room there is nothing that belongs to it.
+const FAR: i32 = 512;
+fn turned_back(step: Step) -> Step {
+    Step { way: mul(step.way, -1.), ..step }
+}
+
 /// How wide the tiles around an arch are. Wide enough to cover the corners of all tiles that reach into it.
 const TRIM: f64 = 1.5;
 
@@ -428,55 +464,86 @@ impl Site<'_> {
         v0 + count * tread
     }
 
-    /// Where a slide comes out of the wall at `v`: a round hole, and a piece of tube that leans down a little. `tall`: how high the
-    /// wall is.
-    pub fn tube_end(&mut self, [u, y, v]: V3, tall: i32) {
-        let r = 4.4;
-        let v = v as i32;
-        let [a, b] = [-1., 1.].map(|s| [u, y].map(|c| (c + s * (r + 3.)).floor() as i32));
-        self.round(2, [a[0], a[1], v], [b[0] + 1, (b[1] + 1).min(tall), v + 1], |[p, q]| {
-            hole(r, TRIM, [p - u, q - y], 2)
-        });
-        self.works
-            .solid
-            .cover(self.frame.cuboid([a[0], a[1], v + 1], [b[0] + 1, b[1] + 1, v + 2]), own(skin(NIGHT, SMOOTH)));
-        let colour = [YELLOW, CORAL, SKY_BLUE, AQUA][(self.frame.at[0].div_euclid(CELL) as usize) % 4];
+    /// A slide that winds down through the room, from a wall to where it ends. `way`: down, in the room's own directions.
+    pub fn tube(&mut self, way: &Track, colour: u8) {
+        let frame = self.frame;
+        let way = way.moved(|p| frame.point(p), |w| frame.way(w));
+        let last = way.steps.len() - 1;
         let marks = [colour, SMOOTH, 0, 0];
-        let n = around(r, TAU, 4);
-        let lean = norm([0., -0.16, -1.]);
-        let out = 8.;
-        for (radius, outer) in [(r, false), (r + 0.25, true)] {
-            for first in (0..n).step_by(PART as usize) {
-                let form = Form::Bent {
-                    at: self.frame.point([u, y, f64::from(v)]),
-                    x: self.frame.way([1., 0., 0.]),
-                    y: self.frame.way(norm([0., 1., -0.16])),
-                    v: self.frame.way(lean),
-                    radius,
-                    from: TAU * f64::from(first) / f64::from(n),
-                    step: TAU / f64::from(n),
-                    out: outer,
-                };
-                let count = f64::from((n - first).min(PART as u32));
-                self.sheet(form, [count, out], [0., 0.], marks, false);
-            }
+        // from inside one sees only the end of it
+        let open = last.saturating_sub(OPEN);
+        self.pipe(&way, [0, last], BORE + SHELL, true, marks);
+        self.pipe(&way, [open, last], BORE, false, marks);
+        self.disc(way.steps[open], [0.02, BORE], DARK);
+        self.disc(way.steps[last], [BORE - 0.05, BORE + FLANGE], marks);
+        // it is made of parts that are screwed together
+        for i in (JOINT..last - 3).step_by(JOINT) {
+            self.flange(&way, i, marks);
         }
-        // its lip
-        for first in (0..n).step_by(PART as usize) {
-            let form = Form::Ring {
-                at: self.frame.point(add([u, y, f64::from(v)], mul(lean, out))),
-                x: self.frame.way([1., 0., 0.]),
-                y: self.frame.way(norm([0., 1., -0.16])),
-                up: self.frame.way(lean),
-                radius: r - 0.2,
-                from: TAU * f64::from(first) / f64::from(n),
-                step: TAU / f64::from(n),
-                row: 0.8,
-            };
-            let count = f64::from((n - first).min(PART as u32));
-            self.sheet(form, [count, 1.], [0., 0.], marks, false);
+        self.flange(&way, last - 1, marks);
+        let solid: Vec<_> = way.steps[..open].iter().map(|s| s.at).collect();
+        let all = cuboid([i32::MIN; 3], [i32::MAX; 3]);
+        let stands = |far| if far < BORE - 0.6 { Cut::Stands } else { Cut::Same };
+        self.works.solid.along(all, &solid, BORE, self.paint, stands);
+        self.slide(Slide { way, colour, leaves: false });
+    }
+    /// A slide that begins in the front of something solid: a round opening `way` leads into, straight along `v` at first and then
+    /// down. It has to begin a little in front of the wall, over a line between two tiles.
+    pub fn mouth(&mut self, way: &Track, colour: u8) {
+        let [u, y, front] = way.steps[0].at;
+        let wall = front.ceil() as i32;
+        let frame = self.frame;
+        let trim = self.trim();
+        let way = way.moved(|p| frame.point(p), |w| frame.way(w));
+        let last = way.steps.len() - 1;
+        let marks = [colour, SMOOTH, 0, 0];
+        self.pipe(&way, [0, last], BORE, false, marks);
+        self.disc(way.steps[last], [0.02, BORE], DARK);
+        // its lip stands out from the wall
+        self.disc(turned_back(way.steps[0]), [BORE - 0.05, BORE + FLANGE], marks);
+        self.pipe(&way, [0, 1], BORE + FLANGE, true, marks);
+        let inside: Vec<_> = way.steps[2..].iter().map(|s| s.at).collect();
+        // nothing in front of the wall is touched
+        let behind = frame.cuboid([-FAR, LOW, wall], [FAR, HIGH, wall + FAR]);
+        self.works.solid.along(behind, &inside, BORE + 1.5, self.paint, |far| match far {
+            f if f < BORE => Cut::Air,
+            // no farther out than whatever touches the air inside: the next ones may show a face to the room
+            f if f < BORE + 1.01 => Cut::Behind { none: [true; 3], peek: f < BORE + 0.87 },
+            _ => Cut::Same,
+        });
+        let [a, b] = [-1., 1.].map(|s| [u, y].map(|c| (c + s * (BORE + 3.)).floor() as i32));
+        self.round(2, [a[0], a[1], wall], [b[0] + 1, b[1] + 1, wall + 1], |[p, q]| hole(BORE, TRIM, [p - u, q - y], 2));
+        self.frame_of([u, y], BORE, wall, true, [0., TAU], [trim[0], MOSAIC, trim[2], trim[3]]);
+        self.slide(Slide { way, colour, leaves: true });
+    }
+    fn slide(&mut self, slide: Slide) {
+        let end = if slide.leaves { slide.way.steps[0] } else { slide.way.end() };
+        if self.works.owns(end.at) {
+            self.works.slides.push(slide);
         }
-        self.frame_of([u, y], r, v, true, [0., TAU], self.trim());
+    }
+    /// The wall of a tube between two steps of its way. This and what follows count in the maze's own directions.
+    fn pipe(&mut self, way: &Track, [from, to]: [usize; 2], radius: f64, out: bool, marks: Marks) {
+        for i in (from..to).step_by(8) {
+            let j = (i + 8).min(to);
+            let long = (j - i) as f64;
+            let step = TAU / f64::from(SIDES);
+            let form = Form::Pipe { a: way.steps[i], b: way.steps[j], long, radius, from: 0., step, out };
+            self.sheet(form, [f64::from(SIDES), long], [0., i as f64], marks, false);
+        }
+    }
+    /// A ring across a tube, seen from where it leads. `radii`: where it begins and ends.
+    fn disc(&mut self, step: Step, [from, to]: [f64; 2], marks: Marks) {
+        let [x, y] = sides(step.way);
+        let around = TAU / f64::from(SIDES);
+        let form = Form::Ring { at: step.at, x, y, up: step.way, radius: from, from: 0., step: around, row: to - from };
+        self.sheet(form, [f64::from(SIDES), 1.], [0., 0.], marks, false);
+    }
+    /// Where two parts of a tube are screwed together.
+    fn flange(&mut self, way: &Track, i: usize, marks: Marks) {
+        self.pipe(way, [i, i + 1], BORE + FLANGE, true, marks);
+        self.disc(way.steps[i + 1], [BORE, BORE + FLANGE], marks);
+        self.disc(turned_back(way.steps[i]), [BORE, BORE + FLANGE], marks);
     }
 
     /// A lamp in a wall. `way`: where it shines, in the room's own directions.

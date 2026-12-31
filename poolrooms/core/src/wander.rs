@@ -5,6 +5,7 @@ use crate::chance::Chance;
 use crate::math::*;
 use crate::maze::{Form, Kind, Maze, Mood, Place};
 use crate::path::{find, footing, Route, Taste};
+use crate::site::Slide;
 use crate::stage::Light;
 use crate::walk::{Body, Ground};
 
@@ -51,6 +52,8 @@ pub struct Wander {
     to: Option<Place>,
     seen: Vec<Place>,
     stop: Option<Stop>,
+    /// The slide that the route leads to.
+    slide: Option<Slide>,
     pub gaze: Gaze,
     /// Seconds since this began, seconds without getting on, and where that was.
     time: f64,
@@ -70,6 +73,7 @@ impl Wander {
             to: None,
             seen: Vec::new(),
             stop: None,
+            slide: None,
             gaze: Gaze::new(turn, up),
             time: 0.,
             still: 0.,
@@ -84,7 +88,11 @@ impl Wander {
     }
     /// Begins anew from wherever they are.
     pub fn forget(&mut self) {
-        (self.route, self.to, self.stop) = (Route::default(), None, None);
+        (self.route, self.to, self.stop, self.slide) = (Route::default(), None, None, None);
+    }
+    /// The slide in front of which they stand now, if they mean to take it.
+    pub fn slides(&mut self) -> Option<Slide> {
+        self.slide.take_if(|_| self.stop.is_none() && self.route.left() < 1.5)
     }
 
     /// Where to go for the next `dt` seconds: along x and z, in tiles a second. Turns `gaze`, too.
@@ -93,7 +101,7 @@ impl Wander {
         let at = [body.at[0], body.at[2]];
         self.route.pass(at);
         let left = self.route.left();
-        if left < 16. && self.stop.is_none() && !body.falls() {
+        if left < 16. && self.stop.is_none() && self.slide.is_none() && !body.falls() {
             self.plan(maze, ground, body);
         }
         // whoever gets nowhere tries something else
@@ -165,7 +173,7 @@ impl Wander {
             }
             // some like it wet
             self.taste.swim = self.chance.weigh(&[(3., 5.), (0.5, 1.2)]);
-            if !known && self.visit(maze, ground, here, from) {
+            if self.slide(maze, ground, here, from) || !known && self.visit(maze, ground, here, from) {
                 return;
             }
         }
@@ -185,6 +193,21 @@ impl Wander {
         let Some(way) = find(ground, from, to, self.taste, 5000) else { return false };
         self.route.join(ground, &way, from[1]);
         self.stop = Some(Stop { look: spot.to, seconds: self.chance.between(3.5, 8.) });
+        true
+    }
+
+    /// To a slide that begins in this room, rather often. Returns whether there is one.
+    fn slide(&mut self, maze: &Maze, ground: &dyn Ground, here: Place, from: V3) -> bool {
+        let slides = maze.sights(here).slides;
+        let Some(slide) = slides.into_iter().find(|s| s.leaves) else { return false };
+        if !self.chance.yes(0.6) {
+            return false;
+        }
+        let Some(to) = footing(ground, slide.front(), 1.) else { return false };
+        let Some(way) = find(ground, from, to, self.taste, 5000) else { return false };
+        self.route.join(ground, &way, from[1]);
+        self.stop = Some(Stop { look: slide.way.at(6.).at, seconds: self.chance.between(0.8, 2.) });
+        self.slide = Some(slide);
         true
     }
 
@@ -255,10 +278,12 @@ mod tests {
         let mut one = Wander::new(seed, 0., 0.);
         let dt = 1. / 20.;
         let mut rooms = HashSet::new();
-        let (mut swum, mut worst) = (0., 0f64);
+        let (mut swum, mut worst, mut slides) = (0., 0f64, 0);
         for _ in 0..(600. / dt) as i32 {
             let want = one.step(&maze, &land, &body, dt);
             body.step(&land, want, dt);
+            // they get to the front of slides, and here they turn around again
+            slides += i32::from(one.slides().is_some());
             worst = worst.max(one.still);
             let eye = body.eye();
             let tile = eye.map(|v| v.floor() as i32);
@@ -269,7 +294,7 @@ mod tests {
             }
         }
         println!(
-            "maze {seed} {deep}: {} rooms, {swum:.0} s in deep water, {worst:.1} s without getting on",
+            "maze {seed} {deep}: {} rooms, {slides} slides, {swum:.0} s in deep water, {worst:.1} s without getting on",
             rooms.len()
         );
         assert!(rooms.len() > 25 && worst < 6., "{} rooms, stuck for {worst} s", rooms.len());

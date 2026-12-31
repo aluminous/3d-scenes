@@ -41,7 +41,9 @@ pub enum Kind {
     Pillars,
     DarkPool,
     Sunroom,
+    /// Where slides end, and where they begin.
     Landing,
+    Chute,
 }
 pub const LANDMARKS: [Kind; 9] = [
     Kind::Columns,

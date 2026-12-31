@@ -177,31 +177,6 @@ impl Plot<'_> {
         self.look([m + 3., 4.], [m, 0., n], 66., 1.3);
     }
 
-    /// A high hall where slides come down from the walls.
-    pub(super) fn slides(&mut self) {
-        let (w, d, tall) = (self.w, self.d, self.tall);
-        self.shell();
-        let pool = [11, 11, w - 11, d - 9];
-        self.pool(pool, 14);
-        for i in 0..5 {
-            self.s.fill([11, -14, 11 + 2 * i], [w - 11, -1 - 2 * i, 13 + 2 * i]);
-        }
-        let [m, n] = self.mid();
-        if self.mood == Mood::Bright {
-            for u in Self::lanes(w) {
-                self.above([u - 3, 14, u + 3, d - 14]);
-            }
-        } else {
-            self.above([w / 2 - 14, d / 2 - 12, w / 2 + 14, d / 2 + 12]);
-        }
-        for side in [1, 3] {
-            self.windows(side, [18, tall - 5], 5);
-        }
-        self.lamps(pool, 10);
-        self.slide_end(14);
-        self.look([m - 14., 4.], [m + 3., 6., n + 10.], 64., 1.5);
-    }
-
     /// Rows of pillars in black water, joined by arches. Narrow ways lead from door to door.
     pub(super) fn cistern(&mut self) {
         let (w, d, tall) = (self.w, self.d, self.tall);

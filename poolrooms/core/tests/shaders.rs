@@ -1,7 +1,7 @@
 //! Every shader must be one that all graphics interfaces accept. This names the line if not.
 
 use naga::valid::{Capabilities, ValidationFlags, Validator};
-use poolrooms::scene::{shader, QUALITIES};
+use poolrooms::scene::{ride_shader, shader, QUALITIES};
 use wgpu::TextureFormat;
 
 #[test]
@@ -18,6 +18,7 @@ fn shaders_are_valid() {
     .map(|(name, parts)| (*name, parts.iter().map(read).collect()))
     .collect();
     all.extend(QUALITIES.map(|q| ("scene", shader(q).concat())));
+    all.push(("ride", ride_shader().concat()));
     // for a screen that ends at white, and for one that can be brighter
     for screen in [TextureFormat::Rgba8Unorm, TextureFormat::Rgba16Float] {
         all.push(("post", metalfx::brighter(screen) + &read(&"common") + &read(&"post")));

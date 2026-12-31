@@ -28,7 +28,8 @@ pub struct Rings {
 impl Rings {
     /// Something touches the water at a place, x and z. `much`: 0.1 for a drop, 1 for somebody who falls in. `now`: in seconds.
     pub fn add(&mut self, at: [f64; 2], much: f64, now: f64) {
-        self.all.retain(|r| (0. ..LASTS).contains(&(now - r.born)));
+        // some are still to come
+        self.all.retain(|r| (-LASTS..LASTS).contains(&(now - r.born)));
         if self.all.len() == RINGS {
             let weakest = (0..RINGS).min_by(|&a, &b| self.all[a].left(now).total_cmp(&self.all[b].left(now)));
             self.all.swap_remove(weakest.unwrap_or(0));
